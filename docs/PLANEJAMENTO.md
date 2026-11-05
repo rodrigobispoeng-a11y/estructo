@@ -1,8 +1,8 @@
 # ESTRUCTO — Planejamento integrado
 
-**Versão 0.6 • 05/11/2026 • Documento único e evolutivo**
+**Versão 0.7 • 05/11/2026 • Documento único e evolutivo**
 
-Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
+Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
 
 Este documento planeja o trabalho. Não registra como implementados recursos futuros, não certifica motores existentes, não executa validação normativa e não demonstra equivalência ao TQS. Ainda não houve execução de solver, comparação numérica com o TQS nem benchmark do visualizador.
 
@@ -585,6 +585,8 @@ Gerada do modelo por pavimento, com template do escritório:
 
   O importador terá teste com os dois arquivos reais: contagem de regras, destinos com vários níveis, linhas vazias (o de formas tem duas) e escolha da tabela pelo tipo de desenho.
 
+- [v0.7] **Padrão de desenho de armação**: camadas, textos, cotas, símbolos, escalas, tabelas e prancha estão especificados em `docs/desenho/PADRAO-DESENHO-ARMACAO.md`, a partir de DXFs de exemplo do TQS V22 (que ficam fora do repositório). Achados que mudam o plano: (1) o desenho de elemento usa níveis TQS 200–255, e a numeração 1–14 do `LAYERST-armaduras.DAT` é a da **prancha de plotagem**, então a conversão do escritório se aplica à folha; (2) a chamada de barra tem ordem fixa (`quantidade  N<marca>  ø <bitola>  [C/<esp>]  C=<compr>`) e texto corrente de 2,0 mm no papel; (3) tabela de ferros por elemento com resumo por aço e bitola; (4) prancha com desenhos em linhas, tabela no alto à direita e carimbo por variáveis embaixo à direita; (5) perfil de exportação "compatível TQS". **Pilar segue a referência Eberick** em conteúdo e arranjo; do TQS só a linguagem gráfica.
+
 ### 13.6 Pranchas e emissão
 Arrastar uma vista para a folha cria viewport vivo; o usuário ativa, cota, anota e ajusta o recorte no contexto do papel e retorna à folha. Carimbos consultam obra, número, título, revisão e escalas; folhas multiescala não mostram escala global falsa. Chamadas entre folhas, regiões dependentes e quebras têm referências atualizáveis. [v0.5] **Montagem automática** de folhas por empacotamento de vistas, respeitando margens e posições travadas; regenerar uma folha não desfaz o arranjo manual aceito.
 
@@ -922,5 +924,6 @@ Fontes consultadas em 04/11/2026; regras e limites normativos dependem dos texto
 | 0.4 | 04/11/2026 | TQS como referência absoluta e baseline; IV/VI; especificação aprofundada 1.0 em arquivo próprio; Revit para pranchas e TQS para armaduras |
 | 0.5 | 05/11/2026 | Planejamento e especificação fundidos num documento único; fases e gates unificados; objetivos finais com métricas e gates (1.2); estratégia de versões R0–R5 (proposta); lançamento com 3D simultâneo (5, G05A); robustez e critérios transparentes (7); colisão de armaduras (12, G03A); planta de formas e pranchas de armação (13.4–13.7, G11A); importação TQS (G04T); casos CT-C e CT-19 a CT-24; D-01 decidida (complementar o TQS primeiro); D-02, D-03, D-04 e D-06 decididas; código aberto e regras do repositório público; D-07 e P12; repositório `estructo` aprovado; modo de desenvolvimento com agentes (2.1); hardware de referência; D-06 e P10–P11; inventário corrigido (protensão do FNSvigas, integração TQS do CalcPunc/Nokkentved, pilha Streamlit); licenças; normas complementares; perguntas abertas |
 | 0.6 | 05/11/2026 | Inventário de menus, ferramentas, critérios e processamento do TQS V22 e proposta de acesso às ferramentas (fluxo + contexto + busca; SCIA, TQS e Revit) em `docs/interface/ACESSO-FERRAMENTAS.md` e ADR-0003; seções 3.2, 3.3 e 20.3 |
+| 0.7 | 05/11/2026 | Padrão de desenho de armação a partir dos DXFs de exemplo do TQS em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (seção 13.5); dois sistemas de numeração de camadas (elemento × prancha); pilar continua com a referência Eberick |
 
 Atualizar este arquivo quando houver decisão de produto, resultado de benchmark, conclusão de gate ou mudança de escopo. Registrar realizado e planejado separadamente; decisões detalhadas vão para o registro D-xx/ADR, não para este texto.

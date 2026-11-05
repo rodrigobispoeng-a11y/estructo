@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — Padrão de desenho de armação (pedido do Eng. Rodrigo, fora da fila)
+- Lidos os DXFs de exemplo do TQS V22 em `Estructo_v0.1\REF-TQS\DXF EXEMPLOS` (79 arquivos, 38 a fundo). Os DXFs **não** foram commitados (saída do TQS, com número de obra e código de desenho).
+- Novo `docs/desenho/PADRAO-DESENHO-ARMACAO.md`: formato, dois sistemas de camadas (elemento 200–255, prancha 1–14 = `LAYERST-armaduras`), categorias semânticas, tipos de linha, alturas de texto em papel, chamada de barra, cotas e símbolos, conteúdo por elemento, tabela de ferros e resumo, prancha e carimbo por variáveis, perfil de exportação "compatível TQS".
+- Pilar: conteúdo e arranjo seguem a referência Eberick (lembrete do Eng. Rodrigo em 05/11/2026); do TQS só a linguagem gráfica.
+- PLANEJAMENTO v0.7 (13.5 e histórico), ROADMAP (nota no D.2 e Fase F), DUVIDAS D-05 a D-08. Sem código, sem testes novos.
+- AGUARDA VALIDAÇÃO: conferência da especificação e respostas às dúvidas D-05 a D-08 (item F.1).
+
 ## 05/11/2026 — D.2A validada
 - VALIDADO por Eng. Rodrigo em 05/11/2026: ADR-0003 aprovado com as dez decisões da seção 8 de `docs/interface/ACESSO-FERRAMENTAS.md`, sem ajustes. D.2B entra na fila depois de D.1 e D.2.
 

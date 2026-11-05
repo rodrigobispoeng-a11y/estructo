@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — A.3 Decisões que a interface precisa [validação]
+- `docs/decisoes/ADR-0001-unidades.md` (Proposto): kN, m, kN·m, kPa internos; MPa para resistências e módulos; mm para armadura e detalhamento; rad internos; apresentação configurável (cm, tf, kgf, kgf/cm², graus) convertida só nas bordas, com teste dimensional; tf→kN com g = 9,80665.
+- `docs/decisoes/ADR-0002-toolkit-interface.md` (Proposto): PySide6 com Qt Widgets (LGPL-3.0), ribbon próprio alimentado pelo registro de comandos, `QDockWidget` e `QUndoStack`; renderer 3D fica para o G02.
+- `docs/inventario/LICENCAS.md`: dependências em uso e candidatas com licença e compatibilidade com GPL-3.0.
+- Sem código novo; suíte continua com 3 testes passando.
+- AGUARDA VALIDAÇÃO: Eng. Rodrigo aprovar (ou corrigir) o ADR-0001 (unidades) e o ADR-0002 (PySide6 + ribbon próprio).
+
 ## 05/11/2026 — A.2 Atalho de teste
 - `Abrir Estructo.cmd` chama `iniciar.ps1`: confere Git e Python 3.13 (`py -3.13` ou `python`), faz `git pull --ff-only` se não houver alterações locais, cria o `.venv` na primeira vez, reinstala dependências só quando o hash de `requirements*.txt` muda, roda a suíte e avisa em vermelho se falhar, abre o app com `pythonw`. Opção `-Versao <tag|main>` e `-SemTestes`.
 - Roteiro em `docs/TESTAR.md`.

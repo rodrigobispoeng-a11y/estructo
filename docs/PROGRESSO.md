@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — D.2.1 Leitor das tabelas de conversão de camadas (LAYERST.DAT)
+- `estructo/exportacao/camadas_tqs.py`: leitor no formato da PLANEJAMENTO 13.5 (NOME, nível_TQS, campo3, cor), uma tabela por tipo de desenho escolhido pelo usuário (formas, armaduras), linha inválida vira problema com número da linha (nunca exceção por conteúdo), detecção explicada de codificação (BOM → ASCII → UTF-8 → cp1252), gravação sem troca silenciosa de caracteres.
+- Arquivos sintéticos em `tests/dados/` com nomes e valores inventados (nenhuma tripla da 13.5); `.gitattributes` preserva fins de linha; `.gitignore` ignora o arquivo real em qualquer grafia.
+- Hipóteses conservadoras (recusar o que não se entende) em DUVIDAS D-13, para o Eng. Rodrigo conferir com os dois arquivos reais; teste com os reais fica no repositório privado `estructo-baselines`.
+- Revisão independente: 1ª rodada REPROVADA (número com milhares de dígitos derrubava a leitura; dados "sintéticos" copiavam valores reais da 13.5); 2ª rodada APROVADA (9c0b704).
+- Próximo: D.2.2 (tela).
+
 ## 05/11/2026 — C.12.2 Editor de vento
 - `estructo_ui/janelas/vento.py` (JanelaVento), aberto pelo botão da aba Cargas da janela Dados do edifício; dados com origem, direções (ângulo em °, Ca, largura), resultados por pavimento (cota N.O, z, S2, Vk, q em tf/m²) e forças por direção com total — tudo vindo de `estructo.cargas.vento`; faixa permanente "validado só contra os oráculos" (D-10, D-11); vento grava no mesmo OK/um passo de desfazer.
 - Velocidade convertida só na tela (a tabela global de grandezas e o ADR-0001 não mudaram; decisão de incluir "velocidade" no ADR fica para o Eng. Rodrigo).

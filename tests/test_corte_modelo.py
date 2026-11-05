@@ -130,11 +130,19 @@ def test_escala_vertical_proporcional_as_cotas(qtbot):
     assert corte.y_da_cota(5.20) - corte.y_da_cota(8.20) == pytest.approx((y_base - y_topo) * 3.00 / 21.30)
 
 
-def test_selecao_realca_celula_do_nucleo_e_negrito(qtbot):
+def test_selecao_discreta_so_a_ocorrencia_em_destaque(qtbot):
     corte = _corte(qtbot, _niveis("p"))
     reg = corte.estilo.registro
-    assert reg.destacados == ["Tipo 1", "Tipo 2", "Tipo 3"]
-    assert {r[0] for r in reg.rotulos if r[2]} == {"Tipo 1", "Tipo 2", "Tipo 3"}       # negrito
+    # selecionado pela tabela (pavimento inteiro): destaque na ocorrência mais baixa; as outras só marcadas
+    assert corte.ocorrencia_destacada() == ("p", 1)
+    assert reg.destacados == ["Tipo 1"] and reg.marcados == ["Tipo 2", "Tipo 3"]
+    assert [r[0] for r in reg.rotulos if r[2]] == ["Tipo 1"]                          # negrito só nele
+    # clique no andar do Tipo 3: o destaque passa para essa ocorrência
+    qtbot.mouseClick(corte, Qt.MouseButton.LeftButton, pos=QPoint(60, int(corte.y_da_cota(12.70))))
+    corte.grab()
+    reg = corte.estilo.registro
+    assert corte.ocorrencia_destacada() == ("p", 3)
+    assert reg.destacados == ["Tipo 3"] and reg.marcados == ["Tipo 1", "Tipo 2"]
     # Fundação de altura zero selecionada: rótulo em negrito com contorno
     corte = _corte(qtbot, _niveis("f"))
     assert corte.estilo.registro.destacados == ["Fundação"]
@@ -148,7 +156,8 @@ def test_fundacao_blocos_e_estacas_ou_sapatas(qtbot):
     corte = _corte(qtbot)
     reg = corte.estilo.registro
     assert corte.fundacao() == "estacas"
-    assert (reg.fundacao, reg.apoios, reg.estacas, reg.sapatas) == ("estacas", 4, 8, 0)
+    # uma estaca por bloco, como no desenho-modelo
+    assert (reg.fundacao, reg.apoios, reg.estacas, reg.sapatas) == ("estacas", 4, 4, 0)
     corte.definir_fundacao("sapatas")
     corte.grab()
     reg = corte.estilo.registro
@@ -230,3 +239,31 @@ def test_definir_cota_pelo_clique_na_cota_do_modelo_e_cancelar(qtbot, monkeypatc
         "Rooftop": pytest.approx(100.0), "Cobertura": pytest.approx(103.0)}
     j.corte.grab()
     assert j.corte.estilo.registro.marcadores[-1] == "+103,00m"
+
+
+def test_janela_ampliada_usa_o_mesmo_corte_e_devolve_ao_fechar(qtbot, monkeypatch):
+    j = _janela(qtbot)
+    painel = j.painel_corte
+    assert painel.botao_ampliar.text() == "Ampliar" and not painel.botao_ampliar.icon().isNull()
+    painel.botao_ampliar.click()
+    ampliada = painel.janela_ampliada
+    assert ampliada is not None and ampliada.isVisible()
+    assert painel.rolagem.window() is ampliada and painel.corte is j.corte         # mesmo widget
+    assert painel.aviso_ampliado.isVisible() and not painel.botao_ampliar.isEnabled()
+    assert ampliada.width() > painel.width()
+    # clique na cota funciona na janela ampliada
+    monkeypatch.setattr(JanelaEdificio, "pedir_cota", lambda self, titulo, atual: 50.0)
+    qtbot.wait(10)
+    terreo = next(n for n in j.corte.niveis() if n.titulo == "Térreo")
+    qtbot.mouseClick(j.corte, Qt.MouseButton.LeftButton,
+                     pos=QPoint(int(j.corte.x_coluna_cotas()), int(j.corte.y_da_cota(terreo.cota))))
+    assert {p.nome: p.cota for p in j.edificio().pavimentos}["Térreo"] == pytest.approx(50.0)
+    # Definir cota na janela ampliada aciona o mesmo modo do painel
+    ampliada.botao_definir_cota.click()
+    assert painel.botao_definir_cota.isChecked() and j.corte.modo_definir_cota
+    ampliada.botao_definir_cota.click()
+    assert not j.corte.modo_definir_cota
+    # recolher devolve o corte ao painel
+    painel.botao_recolher.click()
+    assert painel.janela_ampliada is None and painel.rolagem.window() is j
+    assert not painel.aviso_ampliado.isVisible() and painel.botao_ampliar.isEnabled()

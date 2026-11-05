@@ -28,7 +28,7 @@ from typing import Callable, Protocol, Sequence
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QGroupBox, QHBoxLayout, QLabel, QPushButton, QScrollArea, QToolButton, QVBoxLayout,
+    QComboBox, QDialog, QFrame, QGroupBox, QHBoxLayout, QLabel, QPushButton, QScrollArea, QToolButton, QVBoxLayout,
     QWidget,
 )
 
@@ -75,6 +75,7 @@ class Geometria:
     y_da_cota: Callable[[float], float]
     terreno: float | None = None
     fundacao: str = FUNDACAO_CORTE_PADRAO
+    destaque: tuple[str, int] | None = None     # (chave, repetição) da ocorrência selecionada em destaque
 
 
 # --- regras do desenho-modelo (funções puras, sem Qt de desenho; testadas à parte) ---------------
@@ -131,7 +132,8 @@ def cadeia_de_pes_direitos(niveis: Sequence[NivelCorte]) -> list[tuple[float, fl
 
 
 def formatar_marcador(cota: float) -> str:
-    """Marcador de nível como no desenho-modelo: sinal sempre explícito, 2 casas, sufixo "m" colado.
+    """Marcador de nível como no desenho-modelo: sinal sempre explícito, 2 casas, sufixo "m" colado,
+    sem preenchimento com zero à esquerda (ex.: "+0,00m", "+6,43m", "+61,35m"; hipótese D-07).
     Número no formato da apresentação (vírgula decimal, `unidades.formatar_numero`); a unidade fica
     sempre em metros, convenção de cota de nível em desenho (registrado em DUVIDAS D-07)."""
     valor = round(cota, 2)
@@ -240,7 +242,8 @@ class RegistroDesenho:
     estreitos: list[str] = field(default_factory=list)                    # títulos com andar só no núcleo
     pes_direitos: list[str] = field(default_factory=list)                 # textos da cadeia escritos
     marcadores: list[str] = field(default_factory=list)                   # textos dos marcadores escritos
-    destacados: list[str] = field(default_factory=list)                   # títulos com célula realçada
+    destacados: list[str] = field(default_factory=list)                   # a ocorrência selecionada (realce)
+    marcados: list[str] = field(default_factory=list)                     # outras ocorrências (traço na margem)
     terreno: float | None = None
     fundacao: str = ""
     apoios: int = 0          # pilares com bloco ou sapata
@@ -248,30 +251,40 @@ class RegistroDesenho:
     sapatas: int = 0
 
 
-class EstiloCorteModelo:
-    """Desenho-modelo do corte esquemático do Eng. Rodrigo (05/11/2026; DUVIDAS D-07). Regras:
+def _meio_px(v: float) -> float:
+    """Coordenada no meio do pixel: linha cosmética de 1 px nítida mesmo com antialias."""
+    return math.floor(v) + 0.5
 
-    - título "CORTE ESQUEMÁTICO" no topo, fonte técnica do tema (`TIPOGRAFIA.familia_tecnica`);
-    - prédio em contorno, largura sem escala: núcleo central (célula por andar com NOME à esquerda e
-      NÚMERO à direita, `numerar_niveis`: fundação 0, depois 1, 2, …) e duas colunas laterais de
-      células; lajes como linhas horizontais contínuas; rótulo de cada nível logo acima da sua laje;
-      o nível mais alto (cobertura) só tem a laje e o rótulo acima dela;
+
+class EstiloCorteModelo:
+    """Desenho-modelo do corte esquemático do Eng. Rodrigo (05/11/2026; DUVIDAS D-07), com cara de
+    desenho técnico: traço fino uniforme (caneta cosmética de 1 px), fonte técnica leve. Regras:
+
+    - título "CORTE ESQUEMÁTICO" no topo, fonte técnica do tema, espaçada;
+    - prédio em contorno fino, largura sem escala: núcleo central e duas colunas laterais; cada
+      célula é um retângulo recuado dentro do contorno (paredes em contorno duplo), e as lajes são a
+      faixa entre as células; na célula do núcleo, NOME à esquerda e NÚMERO à direita, embaixo
+      (`numerar_niveis`: fundação 0, depois 1, 2, …); o nível mais alto só tem a laje e o rótulo acima;
     - andares acima do último "Tipo" só com o núcleo (`acima_do_ultimo_tipo`, hipótese D-07);
-    - solo hachurado abaixo da linha do terreno (`cota_do_terreno`); sob o nível mais baixo, a
-      fundação esquemática sob os pilares: blocos sobre estacas ou sapatas (`Geometria.fundacao`,
-      só representação gráfica); uma Fundação de altura zero tem rótulo e número logo abaixo da linha;
-    - à direita: cadeia de cotas com o pé-direito entre níveis consecutivos (texto a 90°, token
-      `cota_desenho`), linha tracejada em cada nível e marcador "+00,00m" sublinhado com triângulo;
-    - seleção: célula do núcleo realçada (fundo, contorno grosso) e rótulo em negrito (não só cor).
+    - solo com hachura leve abaixo da linha do terreno (`cota_do_terreno`); sob o nível mais baixo,
+      a fundação esquemática sob os pilares: blocos sobre estacas ou sapatas (`Geometria.fundacao`,
+      só representação gráfica); a Fundação de altura zero tem rótulo e número logo abaixo da linha;
+    - à direita: linhas de nível tracejadas, cadeia de cotas com tiques oblíquos e o pé-direito entre
+      níveis consecutivos (texto a 90°, token `cota_desenho`), e marcador de nível "+0,00m" (sinal
+      sempre, sem zero à esquerda, `formatar_marcador`) sublinhado até o triângulo cheio;
+    - seleção discreta: só a ocorrência destacada (`Geometria.destaque`) tem a célula do núcleo com
+      contorno mais grosso na cor de seleção, fundo leve e rótulo/marcador em negrito; as outras
+      ocorrências do mesmo pavimento ganham só um traço na margem esquerda (não só cor: forma).
     """
 
     nome = "modelo"
     provisorio = False
     desenha_fundacao = True
     inclui_altura_do_topo = False      # o topo do desenho é a laje do nível mais alto
-    MARGEM_TOPO, MARGEM_BASE = 62, 52
-    COLUNA_DIREITA = 104.0             # px: cadeia de cotas + marcadores (região de clique "sobre a cota")
-    FRACAO_LATERAL = 0.26              # largura de cada coluna lateral / largura do corpo
+    MARGEM_TOPO, MARGEM_BASE = 66, 62
+    COLUNA_DIREITA = 112.0             # px: cadeia de cotas + marcadores (região de clique "sobre a cota")
+    FRACAO_LATERAL = 0.25              # largura de cada coluna lateral / largura do corpo
+    PX_MINIMO_COTA = 8                 # ≈ 6 pt a 96 dpi: abaixo disso o pé-direito não é escrito
 
     def __init__(self) -> None:
         self.registro = RegistroDesenho()
@@ -281,12 +294,20 @@ class EstiloCorteModelo:
 
     # --- auxiliares ------------------------------------------------------------------------------
     @staticmethod
-    def _fonte(px: int, negrito: bool = False) -> QFont:
-        f = QFont(TIPOGRAFIA.familia_tecnica)
+    def _fonte(px: float, negrito: bool = False, espaco: float = 0.4) -> QFont:
+        f = QFont()
+        f.setFamilies([TIPOGRAFIA.familia_tecnica, *TIPOGRAFIA.familias_tecnicas_alternativas])
         f.setStyleHint(QFont.StyleHint.TypeWriter)
-        f.setPixelSize(px)
-        f.setBold(negrito)
+        f.setPixelSize(max(int(round(px)), 1))
+        f.setWeight(QFont.Weight.DemiBold if negrito else QFont.Weight.Light)
+        f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, espaco)
         return f
+
+    @staticmethod
+    def _caneta(cor: str, largura: float = 0.0, estilo=Qt.PenStyle.SolidLine) -> QPen:
+        caneta = QPen(QColor(cor), largura, estilo)
+        caneta.setCosmetic(largura == 0.0)
+        return caneta
 
     def desenhar(self, pintor: QPainter, geometria: Geometria, niveis: Sequence[NivelCorte],
                  formatar: Callable[[float], str]) -> None:
@@ -295,211 +316,277 @@ class EstiloCorteModelo:
         niveis = ordenar(niveis)
         if not niveis:
             return
+        pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
         numeros = dict(zip(map(id, niveis), numerar_niveis(niveis)))
         estreito = dict(zip(map(id, niveis), acima_do_ultimo_tipo(niveis)))
+        destaque = geometria.destaque
+        principal = lambda n: destaque is not None and (n.chave, n.repeticao) == destaque  # noqa: E731
         grupos = agrupar_por_cota(niveis)
         ys = [y_da_cota(g[0].cota) for g in grupos]
-        faixas = [abs(a - b) for a, b in zip(ys, ys[1:])]
-        px = int(min(max(round((statistics.median(faixas) if faixas else 24) * 0.42), 8), 11))
+        faixas = [a - b for a, b in zip(ys, ys[1:])]
+        px = min(max(round((statistics.median(faixas) if faixas else 26) * 0.44), 10), 15)
         fonte, negrito = self._fonte(px), self._fonte(px, True)
-        fm = QFontMetrics(fonte)
-        alt_txt = fm.height()
+        alt_txt = QFontMetrics(fonte).height()
 
         x_cotas0, direita = self.faixa_x_cotas(area)
-        x_cadeia = x_cotas0 + alt_txt + 6               # linha da cadeia; texto girado à esquerda dela
-        x_b0, x_b1 = area.left() + 16, x_cotas0 - 18    # corpo largo (folga para a sapata nas bordas)
+        x_cadeia = _meio_px(x_cotas0 + 16)                       # texto girado à esquerda da linha
+        x_b0, x_b1 = _meio_px(area.left() + 22), _meio_px(x_cotas0 - 30)
         lateral = (x_b1 - x_b0) * self.FRACAO_LATERAL
-        x_n0, x_n1 = x_b0 + lateral, x_b1 - lateral     # núcleo
-        caneta = QPen(QColor(CORES.texto), 1.2)
+        x_n0, x_n1 = _meio_px(x_b0 + lateral), _meio_px(x_b1 - lateral)
+        fino = self._caneta(CORES.texto)
         fundo = QColor(CORES.fundo_vista)
+        # recuo horizontal das células igual em todos os andares (paredes alinhadas)
+        ins_x = min(max((statistics.median(faixas) if faixas else 26) * 0.12, 2.5), 10.0)
+        meio = ins_x * 0.6
 
-        # título
-        titulo = self._fonte(int(px * 1.6))
-        titulo.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 2)
+        # título fino e espaçado
+        titulo = self._fonte(px * 1.55, espaco=px * 0.35)
         pintor.setFont(titulo)
         pintor.setPen(QColor(CORES.texto))
-        pintor.drawText(QRectF(area.left(), 8, x_b1 - area.left() + 40, QFontMetrics(titulo).height()),
+        pintor.drawText(QRectF(x_b0, 10, direita - x_b0, QFontMetrics(titulo).height()),
                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, TITULO_CORTE)
 
-        # solo hachurado
+        # solo: hachura leve só abaixo do terreno
         terreno = reg.terreno = cota_do_terreno(niveis, geometria.terreno)
         x_solo1 = x_cotas0 - 4
         if terreno is not None:
-            y_t = y_da_cota(terreno)
-            solo = QRectF(area.left(), y_t, x_solo1 - area.left(), area.bottom() - y_t)
-            pintor.fillRect(solo, QBrush(QColor(CORES.borda_forte), Qt.BrushStyle.DiagCrossPattern))
-            pintor.setPen(QPen(QColor(CORES.texto), 1.6))
+            y_t = _meio_px(y_da_cota(terreno))
+            self._hachura(pintor, QRectF(area.left(), y_t, x_solo1 - area.left(), area.bottom() - y_t))
+            pintor.setPen(fino)
             pintor.drawLine(QPointF(area.left(), y_t), QPointF(x_solo1, y_t))
 
-        # andares (faixa de cada linha até a de cima), lajes e células
-        ins = 3.0
+        # contorno do prédio: corpo largo até a laje que fecha o último andar largo; acima, só o núcleo
+        bandas = []                     # (k, largos, só núcleo)
         for k, grupo in enumerate(grupos[:-1]):
-            y_bot, y_top = ys[k], ys[k + 1]
-            h = y_bot - y_top
             largos = [n for n in grupo if n.altura > 0] or grupo
             so_nucleo = all(estreito[id(n)] for n in largos)
             if so_nucleo:
                 reg.estreitos.extend(n.titulo for n in largos)
-            xa, xb = (x_n0, x_n1) if so_nucleo else (x_b0, x_b1)
-            pintor.setPen(caneta)
+            bandas.append((k, largos, so_nucleo))
+        topo_largo = max((k + 1 for k, _l, s in bandas if not s), default=None)
+        y_base = _meio_px(ys[0])
+        pintor.setPen(fino)
+        pintor.setBrush(fundo)
+        if topo_largo is not None:
+            pintor.drawRect(QRectF(x_b0, _meio_px(ys[topo_largo]), x_b1 - x_b0, y_base - _meio_px(ys[topo_largo])))
+        if any(s for _k, _l, s in bandas):
+            y_ini = _meio_px(ys[topo_largo]) if topo_largo is not None else y_base
+            pintor.drawRect(QRectF(x_n0, _meio_px(ys[-1]), x_n1 - x_n0, y_ini - _meio_px(ys[-1])))
+        if len(grupos) == 1:
+            pintor.drawLine(QPointF(x_b0, y_base), QPointF(x_b1, y_base))
+
+        # células recuadas (paredes em contorno duplo; laje = faixa entre células) e rótulos
+        for k, largos, so_nucleo in bandas:
+            y_bot, y_top = ys[k], ys[k + 1]
+            h = y_bot - y_top
+            ins = min(max(h * 0.12, 2.5), 10.0)
+            sel = any(principal(n) for n in largos)
+            outros = not sel and any(n.selecionado for n in largos)
+            pintor.setPen(fino)
             pintor.setBrush(fundo)
-            pintor.drawRect(QRectF(xa, y_top, xb - xa, h))
-            sel = any(n.selecionado for n in largos)
             if h >= 3 * ins:
                 if not so_nucleo:
-                    alt_lat = max(h * 0.72 - ins, ins)
-                    for xl0, xl1 in ((x_b0, x_n0), (x_n1, x_b1)):
-                        pintor.drawRect(QRectF(xl0 + ins, y_top + ins, xl1 - xl0 - 2 * ins, alt_lat))
-                celula = QRectF(x_n0 + ins, y_top + ins, x_n1 - x_n0 - 2 * ins, h - 2 * ins)
+                    for xl0, xl1 in ((x_b0 + ins_x, x_n0 - meio), (x_n1 + meio, x_b1 - ins_x)):
+                        pintor.drawRect(QRectF(_meio_px(xl0), _meio_px(y_top + ins), round(xl1 - xl0),
+                                               round(h - 2 * ins)))
+                celula = QRectF(_meio_px(x_n0 + meio), _meio_px(y_top + ins), round(x_n1 - x_n0 - 2 * meio),
+                                round(h - 2 * ins))
                 if sel:
-                    pintor.setBrush(QColor(CORES.selecao_lista))
-                    pintor.setPen(QPen(QColor(CORES.petroleo), 2.4))
-                    reg.destacados.extend(n.titulo for n in largos)
+                    pintor.setBrush(QColor(CORES.selecao_leve))
+                    pintor.setPen(QPen(QColor(CORES.petroleo), 1.6))
                 pintor.drawRect(celula)
                 pintor.setBrush(fundo)
-            elif sel:
-                reg.destacados.extend(n.titulo for n in largos)
-            # rótulo do nível logo acima da sua laje, dentro da célula do núcleo
-            ytxt = y_bot - ins - alt_txt if h >= alt_txt + 2 * ins else y_bot - alt_txt
-            self._rotulo(pintor, [n for n in grupo if n.altura > 0], numeros, x_n0, x_n1, ytxt, alt_txt,
-                         fonte, negrito, reg)
+            if sel:
+                reg.destacados.extend(n.titulo for n in largos if principal(n))
+            if outros:
+                reg.marcados.extend(n.titulo for n in largos if n.selecionado)
+                pintor.setPen(self._caneta(CORES.petroleo))
+                xm = _meio_px((x_b0 if not so_nucleo else x_n0) - 7)
+                pintor.drawLine(QPointF(xm, y_top + ins + 1), QPointF(xm, y_bot - ins - 1))
+            # rótulo na parte de baixo da célula do núcleo (fonte menor se a célula for baixa)
+            f_b, n_b, alt_b = fonte, negrito, alt_txt
+            if h - 2 * ins - 2 < alt_txt:
+                px_b = max(int((h - 2 * ins - 2) / 1.25), 7)
+                f_b, n_b = self._fonte(px_b), self._fonte(px_b, True)
+                alt_b = QFontMetrics(f_b).height()
+            ytxt = y_bot - ins - alt_b - 1
+            self._rotulo(pintor, [n for n in grupos[k] if n.altura > 0], numeros, principal,
+                         x_n0 + meio, x_n1 - meio, ytxt, alt_b, f_b, n_b, reg, encolher=True)
 
-        # nível mais alto: só a laje (largura do andar de baixo) e o rótulo acima dela
-        topo = grupos[-1]
-        if len(grupos) > 1:
-            abaixo = [n for n in grupos[-2] if n.altura > 0] or grupos[-2]
-            xa, xb = (x_n0, x_n1) if all(estreito[id(n)] for n in abaixo) else (x_b0, x_b1)
-        else:
-            xa, xb = x_b0, x_b1
-        pintor.setPen(QPen(QColor(CORES.texto), 1.6))
-        pintor.drawLine(QPointF(xa, ys[-1]), QPointF(xb, ys[-1]))
-        sup = [n for n in topo if n.altura > 0]
-        self._rotulo(pintor, sup, numeros, x_n0, x_n1, ys[-1] - alt_txt - 1, alt_txt, fonte, negrito, reg)
-        if any(n.selecionado for n in sup):
-            reg.destacados.extend(n.titulo for n in sup)
-            pintor.setPen(QPen(QColor(CORES.petroleo), 2.4))
+        # nível mais alto: rótulo acima da laje
+        sup = [n for n in grupos[-1] if n.altura > 0]
+        self._rotulo(pintor, sup, numeros, principal, x_n0, x_n1, ys[-1] - alt_txt - 2, alt_txt, fonte, negrito,
+                     reg, encolher=True)
+        if any(principal(n) for n in sup):
+            reg.destacados.extend(n.titulo for n in sup if principal(n))
+            pintor.setPen(QPen(QColor(CORES.petroleo), 1.6))
             pintor.setBrush(Qt.BrushStyle.NoBrush)
-            pintor.drawRect(QRectF(x_n0 + ins, ys[-1] - alt_txt - 2, x_n1 - x_n0 - 2 * ins, alt_txt + 1))
+            pintor.drawRect(QRectF(x_n0, ys[-1] - alt_txt - 3, x_n1 - x_n0, alt_txt + 1))
 
         # fundação esquemática sob os pilares do nível mais baixo
-        base = grupos[0]
-        y_base = ys[0]
-        largos_base = [n for n in base if n.altura > 0] or base
-        pilares = (x_n0, x_n1) if all(estreito[id(n)] for n in largos_base) else (x_b0, x_n0, x_n1, x_b1)
-        self._fundacao(pintor, geometria.fundacao, pilares, y_base, reg)
-        # níveis de altura zero (Fundação): rótulo e número logo abaixo da linha, entre os pilares do núcleo
+        so_nucleo_base = bandas[0][2] if bandas else False
+        pilares = (x_n0, x_n1) if so_nucleo_base else (x_b0, x_n0, x_n1, x_b1)
+        larg_bloco = min(max(lateral * 0.30, 14.0), 40.0)
+        self._fundacao(pintor, geometria.fundacao, pilares, y_base, larg_bloco, reg)
+        # níveis de altura zero (Fundação): rótulo logo abaixo da linha, entre os pilares do núcleo
         for k, grupo in enumerate(grupos):
             zeros = [n for n in grupo if n.altura == 0]
-            if zeros:
-                pintor.fillRect(QRectF(x_n0 + 11, ys[k] + 1, x_n1 - x_n0 - 22, alt_txt), QColor(CORES.fundo_vista))
-                self._rotulo(pintor, zeros, numeros, x_n0 + 11, x_n1 - 11, ys[k] + 1, alt_txt, fonte, negrito,
-                             reg, folga=2)
-                if any(n.selecionado for n in zeros):
-                    reg.destacados.extend(n.titulo for n in zeros)
-                    pintor.setPen(QPen(QColor(CORES.petroleo), 2.4))
-                    pintor.setBrush(Qt.BrushStyle.NoBrush)
-                    pintor.drawRect(QRectF(x_n0 + 11, ys[k] + 1, x_n1 - x_n0 - 22, alt_txt))
+            if not zeros:
+                continue
+            meia = larg_bloco * (0.65 if geometria.fundacao == "sapatas" else 0.5)   # metade do bloco/sapata
+            x0, x1 = x_n0 + meia + 4, x_n1 - meia - 4
+            y0 = ys[k] + 3
+            pintor.fillRect(QRectF(x0, y0, x1 - x0, alt_txt), fundo)
+            self._rotulo(pintor, zeros, numeros, principal, x0, x1, y0, alt_txt, fonte, negrito, reg, folga=3,
+                         encolher=True)
+            if any(principal(n) for n in zeros):
+                reg.destacados.extend(n.titulo for n in zeros if principal(n))
+                pintor.setPen(QPen(QColor(CORES.petroleo), 1.6))
+                pintor.setBrush(Qt.BrushStyle.NoBrush)
+                pintor.drawRect(QRectF(x0, y0, x1 - x0, alt_txt))
 
         # cadeia de cotas, linhas tracejadas e marcadores de nível
-        self._cotas(pintor, grupos, ys, niveis, x_b1, x_cadeia, x_cotas0, direita, fonte, negrito, reg)
+        self._cotas(pintor, grupos, ys, niveis, principal, x_b1, x_cadeia, direita, px, reg)
         pintor.setFont(fonte)
+        pintor.setBrush(Qt.BrushStyle.NoBrush)
 
-    def _rotulo(self, pintor, niveis_rotulo, numeros, x0, x1, y, alt_txt, fonte, negrito, reg,
-                folga: float = 6) -> None:
+    def _hachura(self, pintor: QPainter, regiao: QRectF) -> None:
+        """Hachura leve do solo: diagonais cruzadas finas, espaçadas (token `borda_forte`)."""
+        if regiao.height() <= 0 or regiao.width() <= 0:
+            return
+        pintor.save()
+        pintor.setClipRect(regiao)
+        pintor.setPen(self._caneta(CORES.borda_forte))
+        passo = 9.0
+        x0, x1, y0, y1 = regiao.left(), regiao.right(), regiao.top(), regiao.bottom()
+        alt = y1 - y0
+        x = x0 - alt
+        while x <= x1:
+            pintor.drawLine(QPointF(x, y0), QPointF(x + alt, y1))
+            pintor.drawLine(QPointF(x + alt, y0), QPointF(x, y1))
+            x += passo
+        pintor.restore()
+
+    def _rotulo(self, pintor, niveis_rotulo, numeros, principal, x0, x1, y, alt_txt, fonte, negrito, reg,
+                folga: float = 5, encolher: bool = False) -> None:
         if not niveis_rotulo:
             return
-        sel = any(n.selecionado for n in niveis_rotulo)
+        sel = any(principal(n) for n in niveis_rotulo)
         nome = " / ".join(n.titulo.upper() for n in niveis_rotulo)
         numero = "/".join(str(numeros[id(n)]) for n in niveis_rotulo)
         for n in niveis_rotulo:
-            reg.rotulos.append((n.titulo, numeros[id(n)], n.selecionado))
+            reg.rotulos.append((n.titulo, numeros[id(n)], principal(n)))
         f = negrito if sel else fonte
+        if encolher:                     # fonte menor (até 7 px) antes de cortar o nome com "…"
+            disponivel = x1 - x0 - 2 * folga - 8
+            t = f.pixelSize()
+            while t > 7 and QFontMetrics(f).horizontalAdvance(nome + numero) > disponivel:
+                t -= 1
+                f = self._fonte(t, sel)
         pintor.setFont(f)
         fm = QFontMetrics(f)
-        pintor.setPen(QColor(CORES.selecao_lista_texto if sel else CORES.texto))
+        pintor.setPen(QColor(CORES.texto))
         larg_num = fm.horizontalAdvance(numero)
-        texto = fm.elidedText(nome, Qt.TextElideMode.ElideRight, int(max(x1 - x0 - larg_num - 2 * folga - 6, 10)))
-        pintor.drawText(QRectF(x0 + folga, y, x1 - x0 - 2 * folga, alt_txt),
-                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, texto)
-        pintor.drawText(QRectF(x0 + folga, y, x1 - x0 - 2 * folga, alt_txt),
-                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, numero)
+        texto = fm.elidedText(nome, Qt.TextElideMode.ElideRight, int(max(x1 - x0 - larg_num - 2 * folga - 8, 10)))
+        caixa = QRectF(x0 + folga, y, x1 - x0 - 2 * folga, alt_txt)
+        pintor.drawText(caixa, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, texto)
+        pintor.drawText(caixa, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom, numero)
 
-    def _fundacao(self, pintor, tipo, pilares, y_base, reg) -> None:
-        pintor.setPen(QPen(QColor(CORES.texto), 1.2))
+    def _fundacao(self, pintor, tipo, pilares, y_base, larg, reg) -> None:
+        """Bloco sobre estaca (uma por bloco, como no desenho-modelo) ou sapata, sob cada pilar."""
+        fino = self._caneta(CORES.texto)
+        pintor.setPen(fino)
         pintor.setBrush(QColor(CORES.fundo_vista))
         reg.apoios = len(pilares)
+        alt_bloco = larg * 0.45
+        arranque = max(larg * 0.16, 3.0)
         for x in pilares:
-            pintor.drawRect(QRectF(x - 2.5, y_base, 5, 6))                       # arranque do pilar
-            y0 = y_base + 6
+            pintor.drawRect(QRectF(x - arranque / 2, y_base, arranque, 4))           # arranque do pilar
+            y0 = y_base + 4
             if tipo == "sapatas":
-                # sapata: pescoço trapezoidal sobre base retangular, apoiada no solo (sem estacas)
-                pintor.drawPolygon(QPolygonF([QPointF(x - 5, y0), QPointF(x + 5, y0), QPointF(x + 14, y0 + 8),
-                                              QPointF(x + 14, y0 + 14), QPointF(x - 14, y0 + 14),
-                                              QPointF(x - 14, y0 + 8)]))
+                # sapata: tronco de pirâmide sobre base retangular, apoiada no solo (sem estacas)
+                meia_base, meia_topo = larg * 0.65, arranque * 0.9
+                h_ped, h_base = alt_bloco * 0.55, alt_bloco * 0.45
+                pintor.drawPolygon(QPolygonF([
+                    QPointF(x - meia_topo, y0), QPointF(x + meia_topo, y0), QPointF(x + meia_base, y0 + h_ped),
+                    QPointF(x + meia_base, y0 + h_ped + h_base), QPointF(x - meia_base, y0 + h_ped + h_base),
+                    QPointF(x - meia_base, y0 + h_ped)]))
                 reg.sapatas += 1
             else:
-                pintor.drawRect(QRectF(x - 10, y0, 20, 11))                      # bloco
-                for dx in (-5.5, 5.5):
-                    pintor.drawRect(QRectF(x + dx - 2.5, y0 + 11, 5, 22))         # estaca
-                    reg.estacas += 1
+                pintor.drawRect(QRectF(x - larg / 2, y0, larg, alt_bloco))              # bloco
+                larg_est, comp_est = larg * 0.42, alt_bloco * 1.7
+                estaca = QRectF(x - larg_est / 2, y0 + alt_bloco, larg_est, comp_est)
+                pintor.drawRect(estaca)                                                 # estaca
+                for f in (0.33, 0.67):                                                  # linhas da estaca
+                    xe = estaca.left() + estaca.width() * f
+                    pintor.drawLine(QPointF(xe, estaca.top() + 1), QPointF(xe, estaca.bottom() - 1))
+                reg.estacas += 1
 
-    def _cotas(self, pintor, grupos, ys, niveis, x_b1, x_cadeia, x_cotas0, direita, fonte, negrito, reg) -> None:
-        cor_cota = QColor(CORES.cota_desenho)
-        fm = QFontMetrics(fonte)
-        alt_txt = fm.height()
-        # linhas tracejadas de nível
-        tracejado = QPen(QColor(CORES.texto_secundario), 1, Qt.PenStyle.DashLine)
+    def _cotas(self, pintor, grupos, ys, niveis, principal, x_b1, x_cadeia, direita, px, reg) -> None:
+        # linhas de nível tracejadas finas, do prédio até a coluna dos marcadores
+        tracejado = self._caneta(CORES.texto_secundario, estilo=Qt.PenStyle.CustomDashLine)
+        tracejado.setDashPattern([5, 4])
         pintor.setPen(tracejado)
         for y in ys:
-            pintor.drawLine(QPointF(x_b1 + 8, y), QPointF(direita, y))
-        # cadeia: linha, marcas oblíquas e pés-direitos girados 90°
-        pintor.setPen(QPen(cor_cota, 1.2))
+            pintor.drawLine(QPointF(x_b1 + 10, _meio_px(y)), QPointF(direita, _meio_px(y)))
+        # cadeia: linha fina, tiques oblíquos curtos
+        cota = self._caneta(CORES.cota_desenho)
+        pintor.setPen(cota)
         pintor.drawLine(QPointF(x_cadeia, ys[-1]), QPointF(x_cadeia, ys[0]))
         for y in ys:
-            pintor.drawLine(QPointF(x_cadeia - 3.5, y + 3.5), QPointF(x_cadeia + 3.5, y - 3.5))
-        for (a, b, dif), y_a, y_b in zip(cadeia_de_pes_direitos(niveis), ys, ys[1:]):
+            pintor.drawLine(QPointF(x_cadeia - 3, y + 3), QPointF(x_cadeia + 3, y - 3))
+        # pés-direitos: a maior fonte (até a dos rótulos) que cabe; mínimo ≈ 6 pt
+        for (_a, _b, dif), y_a, y_b in zip(cadeia_de_pes_direitos(niveis), ys, ys[1:]):
             texto = formatar_pe_direito(dif)
-            # a maior fonte (até a dos rótulos, mínimo 7 px) em que o texto cabe no intervalo, com folga
-            # de 5 px em cada ponta para não encostar no texto vizinho
-            px = next((t for t in range(fonte.pixelSize(), 6, -1)
-                       if QFontMetrics(self._fonte(t)).horizontalAdvance(texto) + 10 <= y_a - y_b), None)
-            if px is None:
-                continue                                     # não cabe: aparece com o zoom
-            pintor.setFont(self._fonte(px))
+            larg = lambda t: QFontMetrics(self._fonte(t, espaco=0)).horizontalAdvance(texto)  # noqa: E731
+            tamanho = next((t for t in range(int(px), self.PX_MINIMO_COTA - 1, -1)
+                            if larg(t) <= (y_a - y_b) - max(5.0, (y_a - y_b) * 0.2)),   # folga entre vizinhos
+                           None)
+            if tamanho is None and larg(self.PX_MINIMO_COTA) + 1 <= y_a - y_b:
+                tamanho = self.PX_MINIMO_COTA                # cabe só sem folga: ainda assim escreve
+            if tamanho is None:
+                continue                                     # não cabe nem com 6 pt: aparece com o zoom
+            f = self._fonte(tamanho, espaco=0)
+            pintor.setFont(f)
+            alt = QFontMetrics(f).height()
             pintor.save()
-            pintor.translate(x_cadeia - 2, (y_a + y_b) / 2)
+            pintor.translate(x_cadeia - 1, (y_a + y_b) / 2)
             pintor.rotate(-90)
-            pintor.drawText(QRectF(-(y_a - y_b) / 2, -alt_txt, y_a - y_b, alt_txt),
-                            Qt.AlignmentFlag.AlignCenter, texto)
+            pintor.drawText(QRectF(-(y_a - y_b) / 2, -alt, y_a - y_b, alt), Qt.AlignmentFlag.AlignCenter, texto)
             pintor.restore()
             reg.pes_direitos.append(texto)
-        # marcadores: texto sublinhado e triângulo cheio com o vértice na linha do nível
-        lado = max(alt_txt * 0.55, 6.0)
-        x_tri = direita - lado / 2 - 2
+        # marcadores: texto normal, sublinhado fino até o triângulo cheio (vértice na linha do nível)
+        fonte_m = self._fonte(max(px - 1, 9))
+        fm = QFontMetrics(fonte_m)
+        alt_txt = fm.height()
+        lado = min(max(alt_txt * 0.45, 5.0), 8.0)
+        x_tri = direita - lado * 0.6 - 1
 
         def prioridade(k):
             extremo = k in (0, len(grupos) - 1)
-            return (0 if any(n.selecionado for n in grupos[k]) else 1) + (0 if extremo else 2)
+            return (0 if any(principal(n) for n in grupos[k]) else 1) + (0 if extremo else 2)
         ocupados: list[tuple[float, float]] = []
         escritos: dict[int, str] = {}
         for k in sorted(range(len(grupos)), key=prioridade):
             y = ys[k]
-            faixa = (y - lado - alt_txt + 3, y)          # sobreposição de 3 px tolerada (folga do texto)
+            faixa = (y - lado - alt_txt + 2, y)
             if not all(faixa[1] <= a or faixa[0] >= b for a, b in ocupados):
                 continue
             ocupados.append(faixa)
-            sel = any(n.selecionado for n in grupos[k])
             texto = formatar_marcador(grupos[k][0].cota)
-            f = negrito if sel else fonte
-            f.setUnderline(True)
+            f = self._fonte(max(px - 1, 9), True) if any(principal(n) for n in grupos[k]) else fonte_m
             pintor.setFont(f)
+            larg = QFontMetrics(f).horizontalAdvance(texto)
+            y_sub = _meio_px(y - lado - 1)
+            x_txt = direita - lado * 1.3 - larg - 2
             pintor.setPen(QColor(CORES.texto))
-            pintor.drawText(QRectF(x_cotas0 + alt_txt + 10, y - lado - alt_txt - 1, direita - x_cotas0 - alt_txt - 10,
-                                   alt_txt), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom, texto)
-            f.setUnderline(False)
+            pintor.drawText(QRectF(x_txt, y_sub - alt_txt, larg + 2, alt_txt),
+                            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, texto)
+            pintor.setPen(self._caneta(CORES.texto))
+            pintor.drawLine(QPointF(x_txt - 2, y_sub), QPointF(direita - 1, y_sub))
             pintor.setBrush(QColor(CORES.texto))
             pintor.setPen(Qt.PenStyle.NoPen)
-            pintor.drawPolygon(QPolygonF([QPointF(x_tri - lado / 2, y - lado), QPointF(x_tri + lado / 2, y - lado),
+            pintor.drawPolygon(QPolygonF([QPointF(x_tri - lado * 0.55, y_sub), QPointF(x_tri + lado * 0.55, y_sub),
                                           QPointF(x_tri, y)]))
             escritos[k] = texto
         reg.marcadores = [escritos[k] for k in sorted(escritos)]
@@ -528,6 +615,7 @@ class CorteEsquematico(QWidget):
         self._niveis: list[NivelCorte] = []
         self._terreno: float | None = None
         self._fundacao = FUNDACAO_CORTE_PADRAO
+        self._ocorrencia: tuple[str, int] | None = None   # última ocorrência clicada no corte
         self._ignorados = 0
         self.modo_definir_cota = False
         self.setToolTip("Clique num nível para selecionar o pavimento; clique sobre a cota para defini-la.")
@@ -570,6 +658,17 @@ class CorteEsquematico(QWidget):
 
     def selecionados(self) -> list[NivelCorte]:
         return [n for n in self._niveis if n.selecionado]
+
+    def ocorrencia_destacada(self) -> tuple[str, int] | None:
+        """(chave, repetição) da ocorrência selecionada em destaque: a clicada no corte, se ainda
+        estiver selecionada; senão a mais baixa das selecionadas. As demais só ganham uma marca sutil."""
+        selecionados = self.selecionados()
+        if not selecionados:
+            return None
+        if self._ocorrencia in {(n.chave, n.repeticao) for n in selecionados}:
+            return self._ocorrencia
+        n = selecionados[0]
+        return n.chave, n.repeticao
 
     def ignorados(self) -> int:
         return self._ignorados
@@ -647,11 +746,14 @@ class CorteEsquematico(QWidget):
             if alvo is None and self.modo_definir_cota:
                 alvo = self.nivel_em(y)          # no modo, a faixa do nível também vale (cota da base)
             if alvo is not None:
+                self._ocorrencia = (alvo.chave, alvo.repeticao)
                 self.cotaClicada.emit(alvo.chave, alvo.repeticao)
             else:
-                chave = self.chave_em(y)
-                if chave is not None:
-                    self.nivelClicado.emit(chave)
+                nivel = self.nivel_em(y)
+                if nivel is not None:
+                    self._ocorrencia = (nivel.chave, nivel.repeticao)
+                    self.nivelClicado.emit(nivel.chave)
+                    self.update()
         super().mousePressEvent(evento)
 
     def paintEvent(self, _evento) -> None:  # noqa: N802
@@ -664,7 +766,8 @@ class CorteEsquematico(QWidget):
             p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Sem pavimentos válidos para desenhar")
         else:
             self.estilo.desenhar(p, Geometria(self.area_de_desenho(), self.y_da_cota, self._terreno,
-                                              self._fundacao), self._niveis, formatar_cota)
+                                              self._fundacao, self.ocorrencia_destacada()),
+                                 self._niveis, formatar_cota)
             if self._ignorados:
                 fm = QFontMetrics(self.font())
                 p.setPen(QColor(CORES.texto_secundario))
@@ -722,6 +825,12 @@ class PainelCorte(QGroupBox):
         linha_f.addWidget(self.rotulo_fundacao)
         linha_f.addWidget(self.seletor_fundacao)
         linha_f.addStretch(1)
+        # C.9.7: abre o mesmo corte (mesmo widget e estado) numa janela própria grande
+        self.botao_ampliar = QPushButton(icone("janela"), "Ampliar")
+        self.botao_ampliar.setObjectName("botaoAmpliarCorte")
+        self.botao_ampliar.setToolTip("Abrir o corte numa janela própria grande (o clique na cota funciona lá "
+                                      "também); fechar a janela devolve o corte ao painel.")
+        linha_f.addWidget(self.botao_ampliar)
         caixa.addLayout(linha_f)
         self.texto_cota_absoluta = QLabel(TEXTO_COTA_ABSOLUTA + ".")
         self.texto_cota_absoluta.setObjectName("textoCotaAbsoluta")
@@ -740,6 +849,23 @@ class PainelCorte(QGroupBox):
         self.rolagem.setFrameShape(QFrame.Shape.NoFrame)
         self.rolagem.setWidget(self.corte)
         caixa.addWidget(self.rolagem, 1)
+        # aviso no lugar do desenho enquanto ele está na janela ampliada (texto + ícone + botão)
+        self.aviso_ampliado = QWidget()
+        self.aviso_ampliado.setObjectName("avisoCorteAmpliado")
+        linha_a = QHBoxLayout(self.aviso_ampliado)
+        icone_a = QLabel()
+        icone_a.setPixmap(icone("janela").pixmap(16, 16))
+        linha_a.addWidget(icone_a, 0, Qt.AlignmentFlag.AlignTop)
+        texto_a = QLabel("O corte está aberto na janela ampliada.")
+        texto_a.setWordWrap(True)
+        linha_a.addWidget(texto_a, 1)
+        self.botao_recolher = QPushButton("Recolher ao painel")
+        self.botao_recolher.setObjectName("botaoRecolherCorte")
+        linha_a.addWidget(self.botao_recolher, 0, Qt.AlignmentFlag.AlignTop)
+        self.aviso_ampliado.hide()
+        caixa.addWidget(self.aviso_ampliado, 1)
+        self._caixa = caixa
+        self.janela_ampliada: JanelaCorteAmpliado | None = None
         self.nota = QLabel()
         self.nota.setObjectName("notaCorteProvisorio")
         self.nota.setWordWrap(True)
@@ -770,6 +896,32 @@ class PainelCorte(QGroupBox):
         self.seletor_fundacao.setCurrentIndex(self.seletor_fundacao.findData(inicial))
         self.corte.definir_fundacao(inicial)
         self.seletor_fundacao.currentIndexChanged.connect(self._ao_mudar_fundacao)
+        self.botao_ampliar.clicked.connect(self.ampliar)
+        self.botao_recolher.clicked.connect(self.recolher)
+
+    # --- janela ampliada ---------------------------------------------------------------------
+    def ampliar(self) -> "JanelaCorteAmpliado":
+        """Move a área do corte (o mesmo `CorteEsquematico`, com níveis, seleção, zoom e sinais) para
+        uma janela própria grande. Fechar a janela devolve o corte ao painel."""
+        if self.janela_ampliada is None:
+            self.janela_ampliada = JanelaCorteAmpliado(self)
+            self.aviso_ampliado.show()
+            self.botao_ampliar.setEnabled(False)
+        self.janela_ampliada.show()
+        self.janela_ampliada.raise_()
+        return self.janela_ampliada
+
+    def recolher(self) -> None:
+        if self.janela_ampliada is not None:
+            self.janela_ampliada.close()
+
+    def _ao_fechar_ampliada(self) -> None:
+        indice = self._caixa.indexOf(self.aviso_ampliado)
+        self._caixa.insertWidget(indice, self.rolagem, 1)
+        self.aviso_ampliado.hide()
+        self.botao_ampliar.setEnabled(True)
+        self.janela_ampliada = None
+        self.definir_zoom(self.zoom)
 
     @staticmethod
     def _ler_preferencias():
@@ -830,3 +982,59 @@ class PainelCorte(QGroupBox):
     def limpar_mensagem(self) -> None:
         self.mensagem_texto.clear()
         self.mensagem.hide()
+
+
+class JanelaCorteAmpliado(QDialog):
+    """Janela própria grande com o corte do painel (C.9.7). Não cria outro corte: recebe a área com
+    rolagem do painel (mesmo widget, mesmo estado e sinais) e a devolve ao fechar. Zoom e "Definir
+    cota" acionam os mesmos comandos do painel."""
+
+    def __init__(self, painel: PainelCorte) -> None:
+        super().__init__(painel.window())
+        self.setObjectName("janelaCorteAmpliado")
+        self.setWindowTitle("Corte esquemático (ampliado)")
+        self.setModal(False)
+        self.painel = painel
+        caixa = QVBoxLayout(self)
+        barra = QHBoxLayout()
+        self.botao_definir_cota = QPushButton(icone("selecionar"), "Definir cota")
+        self.botao_definir_cota.setCheckable(True)
+        self.botao_definir_cota.setChecked(painel.botao_definir_cota.isChecked())
+        self.botao_definir_cota.setToolTip(DICA_DEFINIR_COTA)
+        self.botao_definir_cota.toggled.connect(painel.botao_definir_cota.setChecked)
+        painel.botao_definir_cota.toggled.connect(self._sincronizar_modo)
+        barra.addWidget(self.botao_definir_cota)
+        for chave, nome_icone, dica in (("ajustar", "enquadrar", "Ajustar à janela"),
+                                        ("aproximar", "zoom_mais", "Aproximar"),
+                                        ("afastar", "zoom_menos", "Afastar")):
+            botao = QToolButton()
+            botao.setIcon(icone(nome_icone))
+            botao.setToolTip(dica)
+            botao.setAutoRaise(True)
+            botao.clicked.connect(painel.botoes_zoom[chave].click)
+            barra.addWidget(botao)
+        barra.addStretch(1)
+        fechar = QPushButton("Recolher ao painel")
+        fechar.clicked.connect(self.close)
+        barra.addWidget(fechar)
+        caixa.addLayout(barra)
+        caixa.addWidget(painel.rolagem, 1)
+        tela = painel.screen().availableGeometry() if painel.screen() else None
+        if tela is not None:
+            self.resize(max(int(tela.width() * 0.55), 640), max(int(tela.height() * 0.9), 600))
+        else:
+            self.resize(900, 1000)
+
+    def _sincronizar_modo(self, ativo: bool) -> None:
+        self.botao_definir_cota.blockSignals(True)
+        self.botao_definir_cota.setChecked(ativo)
+        self.botao_definir_cota.setText("Definir cota (ativo)" if ativo else "Definir cota")
+        self.botao_definir_cota.blockSignals(False)
+
+    def closeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        try:
+            self.painel.botao_definir_cota.toggled.disconnect(self._sincronizar_modo)
+        except (RuntimeError, TypeError):
+            pass
+        self.painel._ao_fechar_ampliada()
+        super().closeEvent(evento)

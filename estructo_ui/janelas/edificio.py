@@ -382,7 +382,7 @@ class JanelaEdificio(QDialog):
         self.divisor.addWidget(self.abas)
         self.divisor.setStretchFactor(0, 0)
         self.divisor.setStretchFactor(1, 1)
-        self.divisor.setSizes([380, 940])
+        self.divisor.setSizes([460, 860])          # C.9.7: corte mais largo (desenho-modelo)
         coluna.addWidget(self.divisor, 1)
 
         self.materiais = EditorMateriais(self.projeto)

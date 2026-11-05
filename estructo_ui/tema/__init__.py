@@ -43,6 +43,7 @@ class Cores:
     # C.9.7: cadeia de cotas (pé-direito) do corte esquemático, vermelho de cota como no
     # desenho-modelo do Eng. Rodrigo; token próprio (não é estado de erro). Contraste 5,6:1 no branco.
     cota_desenho: str = "#B71C1C"
+    selecao_leve: str = "#EAF6F4"      # C.9.7: fundo bem leve da ocorrência destacada no corte
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,7 @@ class Tipografia:
     # C.9.7: fonte técnica (monoespaçada, aspecto de CAD) dos desenhos esquemáticos; Qt cai para a
     # monoespaçada do sistema se faltar (QFont.StyleHint.TypeWriter)
     familia_tecnica: str = "Consolas"
+    familias_tecnicas_alternativas: tuple[str, ...] = ("JetBrains Mono", "DejaVu Sans Mono")
 
 
 @dataclass(frozen=True)

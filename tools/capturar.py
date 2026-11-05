@@ -107,7 +107,7 @@ def criar(nome: str):
     if nome == "edificio_corte_modelo" or nome.startswith("edificio_corte_modelo:"):
         # C.9.7: corte no desenho-modelo, edifício FICTÍCIO (nomes e cotas inventados; nada do desenho
         # enviado pelo Eng. Rodrigo). "edificio_corte_modelo:<variante>" com variantes separadas por "+":
-        # sapatas | provisorio | zoom | base (com zoom: rola ao pé) | sel_fundacao | sel_rooftop | terreno |
+        # sapatas | provisorio | zoom | base (com zoom: rola ao pé) | ampliar | sel_fundacao | sel_rooftop | terreno |
         # sem_selecao | aba=<aba>
         from estructo.modelo import Edificio, Obra, Pavimento, Projeto, Vento
         from estructo_ui.janelas.edificio import JanelaEdificio
@@ -139,6 +139,12 @@ def criar(nome: str):
                 QApplication.processEvents()
                 barra = janela.painel_corte.rolagem.verticalScrollBar()
                 barra.setValue(barra.maximum())
+        if "ampliar" in variantes:               # a janela ampliada do corte (botão "Ampliar")
+            janela.resize(1366, 768)
+            janela.show()
+            ampliada = janela.painel_corte.ampliar()
+            ampliada._janela_dona = janela       # mantém a janela viva enquanto a captura usa a ampliada
+            return ampliada
         return janela
     if nome.startswith("edificio_atp:"):
         # C.9.5: aba Gerais com o grupo da ATP no estado pedido (os mesmos sinais da edição pelo usuário):

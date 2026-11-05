@@ -79,6 +79,7 @@ Decisão de 05/11/2026: a implementação será feita por agentes de IA trabalha
 - **Regras invioláveis para os agentes:** nunca alterar um oráculo, uma tolerância ou um baseline para o teste passar; nunca marcar item concluído com teste falhando ou pulado; não inventar valor normativo (registrar em `DUVIDAS` e adotar a hipótese conservadora marcada).
 - **Revisão por lote** (como no MuroCalc): a cada 3 ou 4 itens, suíte completa e uma revisão independente; só erro de cálculo ou tela quebrada segura o commit.
 - **Execução no TQS é humana.** Os agentes preparam os modelos de caso e os extratores; o Eng. Rodrigo roda os casos no TQS e entrega as listagens. Esse é o gargalo previsível do R3 em diante; os casos CT/CT-C devem ser preparados em lotes.
+- **Ordem de execução do R0** (decisão de 05/11/2026): **interface primeiro**. Shell Conceito A, janelas de entrada de dados e configurações vêm antes do inventário e do protocolo TQS. Nenhuma tela mostra resultado de engenharia enquanto não houver cálculo validado. A fila concreta está em `docs/ROADMAP.md`.
 - **Repositório próprio no GitHub** (`estructo`, aprovado em 05/11/2026), com integração contínua rodando a suíte a cada push.
 
 ## 3. Interface — Conceito A

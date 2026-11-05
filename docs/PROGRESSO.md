@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — D.2B.5 Busca universal
+- `estructo_ui/busca.py`: `buscar(texto, registro, projeto)` com resultados agrupados na ordem Comandos (com caminho e atalho), Critérios (por nome, chave, grupo ou item da norma), Pavimentos, Materiais e Seções; até 8 por grupo; sem acento e sem caixa; várias palavras precisam aparecer todas. Elementos, vistas, casos e ajuda entram quando existirem.
+- Barra superior: o campo vira "Buscar comando, critério, pavimento… (Ctrl+F)"; a lista é refeita a cada tecla, com cabeçalho por grupo (não selecionável) e 520 px de largura. Escolher um comando executa; um critério abre a Central filtrada nele; um pavimento é selecionado na árvore e vira o pavimento de trabalho; material e seção são selecionados na árvore (a aba contextual aparece). Enter sem escolher usa o primeiro resultado.
+- Captura `docs/capturas/D2B-5.png` (a lista da busca foi desenhada por cima da janela pela ferramenta de captura, porque sem gerenciador de janelas ela não se posiciona sozinha). Testes: 342 passando.
+- Próximo: D.2B.6.
+
 ## 05/11/2026 — D.2B.4 ⚙ por grupo e Central de critérios filtrada
 - `estructo/criterios.py`: `ETAPA_DO_RESULTADO` liga cada resultado afetado a uma etapa do fluxo (combinações → Cargas; esforços, γz e 2ª ordem → Análise; dimensionamento e flechas → Dimensionamento) e `etapas_invalidadas(chaves)`. Só a invalidação direta; o que vem depois (armaduras, documentação) segue a invalidação por dependência do PLANEJAMENTO 8.3 quando houver cálculo. Teste confere que todo resultado do catálogo tem etapa.
 - Ribbon: todo grupo que declara critérios ganha o ⚙ no canto (ex.: Análise › Estabilidade, Cargas › Combinações, os Processar do Dimensionamento). O ⚙ abre a Central de critérios filtrada nos critérios do grupo. Comando novo "Alterados do padrão" na aba Critérios.

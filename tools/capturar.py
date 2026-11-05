@@ -101,6 +101,20 @@ def criar(nome: str):
                                  chaves=("inercia_pilares", "inercia_vigas", "inercia_lajes", "gama_z_nos_fixos"))
         janela.lista.selectRow(4)   # redução de rigidez das vigas
         return janela
+    if nome == "busca":
+        from estructo.modelo import Edificio, Material, Obra, Pavimento, Projeto, Secao
+        from estructo_ui.janela_principal import JanelaPrincipal
+        janela = JanelaPrincipal()
+        janela.definir_projeto(Projeto(obra=Obra("Residencial exemplo", autores=["Eng. Rodrigo"]), edificios=[
+            Edificio("Torre", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Térreo"),
+                                          Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8)])],
+            materiais=[Material("C30", "concreto", 30.0)],
+            secoes=[Secao("V 20x60", "retangular", {"b": 0.2, "h": 0.6})]))
+        janela.show()
+        janela.barra_topo.pesquisa.setText("viga")
+        janela._atualizar_busca("viga")
+        janela._popup_para_captura = janela.completador.popup()
+        return janela
     if nome == "lancadores":
         from estructo_ui.janela_principal import JanelaPrincipal
         janela = JanelaPrincipal()
@@ -154,7 +168,18 @@ def main() -> None:
     for _ in range(5):
         app.processEvents()
     destino.parent.mkdir(parents=True, exist_ok=True)
-    tela.grab().save(str(destino))
+    imagem = tela.grab()
+    popup = getattr(tela, "_popup_para_captura", None)
+    if popup is not None and popup.isVisible():
+        # janela flutuante (lista da busca): desenhada por cima, na posição em que aparece
+        from PySide6.QtGui import QPainter
+        pintor = QPainter(imagem)
+        campo = tela.barra_topo.pesquisa   # sem gerenciador de janelas a lista não se posiciona sozinha
+        canto = campo.mapTo(tela, campo.rect().bottomRight())
+        canto.setX(canto.x() - popup.width())
+        pintor.drawPixmap(canto, popup.grab())
+        pintor.end()
+    imagem.save(str(destino))
     print(destino)
 
 

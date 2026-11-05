@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QSize, QStringListModel, Qt, QTimer
+from PySide6.QtCore import QModelIndex, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QActionGroup, QKeySequence, QShortcut, QStandardItem, QStandardItemModel, QUndoStack
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
@@ -24,6 +24,7 @@ from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo_provisorio
 from estructo.unidades import formatar_numero, unidade_de_apresentacao
 from estructo_ui.barra_opcoes import OPCOES_DO_COMANDO, BarraOpcoes
+from estructo_ui.busca import Resultado, buscar
 from estructo_ui.comandos import RegistroComandos
 from estructo_ui.desfazer import AlterarValor
 from estructo_ui.inspector import Inspector
@@ -110,7 +111,7 @@ class BarraTopo(QWidget):
             self.botoes[id_] = botao
         self.pesquisa = QLineEdit()
         self.pesquisa.setObjectName("pesquisaComandos")
-        self.pesquisa.setPlaceholderText("Pesquisar comando (Ctrl+F)")
+        self.pesquisa.setPlaceholderText("Buscar comando, critério, pavimento… (Ctrl+F)")
         self.pesquisa.addAction(icone("pesquisar"), QLineEdit.ActionPosition.LeadingPosition)
         self.pesquisa.setFixedWidth(260)
         linha.addWidget(self.pesquisa)
@@ -786,13 +787,17 @@ class JanelaPrincipal(QMainWindow):
         self.pilha_desfazer.canRedoChanged.connect(self.barra_topo.botoes["editar.refazer"].setEnabled)
         self.barra_topo.botoes["editar.desfazer"].setEnabled(False)
         self.barra_topo.botoes["editar.refazer"].setEnabled(False)
-        # Pesquisa de comandos na barra superior
-        self._texto_para_comando = {r.texto_de_pesquisa(c): c.id for c in r.todos()}
-        self.completador = QCompleter(QStringListModel(sorted(self._texto_para_comando)), self)
-        self.completador.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-        self.completador.setFilterMode(Qt.MatchFlag.MatchContains)
-        self.barra_topo.pesquisa.setCompleter(self.completador)
-        self.completador.activated.connect(self._executar_da_pesquisa)
+        # Busca universal na barra superior (D.2B.5): o modelo do completador é refeito a cada tecla
+        self._resultados_busca: list[Resultado] = []
+        self.modelo_busca = QStandardItemModel(self)
+        self.completador = QCompleter(self.modelo_busca, self)
+        self.completador.setCompletionMode(QCompleter.CompletionMode.UnfilteredPopupCompletion)
+        self.completador.setMaxVisibleItems(16)
+        self.completador.popup().setObjectName("listaBusca")
+        self.completador.popup().setMinimumWidth(520)   # caminho e atalho não cabem nos 260 px do campo
+        self.completador.setWidget(self.barra_topo.pesquisa)
+        self.completador.activated[QModelIndex].connect(self._ao_escolher_na_busca)
+        self.barra_topo.pesquisa.textEdited.connect(self._atualizar_busca)
         self.barra_topo.pesquisa.returnPressed.connect(
             lambda: self._executar_da_pesquisa(self.barra_topo.pesquisa.text()))
 
@@ -808,16 +813,69 @@ class JanelaPrincipal(QMainWindow):
         self.barra_topo.pesquisa.setFocus()
         self.barra_topo.pesquisa.selectAll()
 
+    def _atualizar_busca(self, texto: str) -> None:
+        self._resultados_busca = buscar(texto, self.registro, self.projeto)
+        self.modelo_busca.clear()
+        grupo = None
+        for i, r in enumerate(self._resultados_busca):
+            if r.grupo != grupo:
+                grupo = r.grupo
+                cabecalho = QStandardItem(grupo.upper())
+                cabecalho.setFlags(Qt.ItemFlag.NoItemFlags)
+                fonte = cabecalho.font()
+                fonte.setBold(True)
+                cabecalho.setFont(fonte)
+                self.modelo_busca.appendRow(cabecalho)
+            item = QStandardItem(r.texto)
+            item.setData(i, Qt.ItemDataRole.UserRole)
+            self.modelo_busca.appendRow(item)
+        if self._resultados_busca:
+            self.completador.complete()
+        else:
+            self.completador.popup().hide()
+
+    def _ao_escolher_na_busca(self, indice: QModelIndex) -> None:
+        posicao = indice.data(Qt.ItemDataRole.UserRole)
+        if posicao is not None and 0 <= posicao < len(self._resultados_busca):
+            self.executar_resultado(self._resultados_busca[posicao])
+
     def _executar_da_pesquisa(self, texto: str) -> None:
-        id_comando = self._texto_para_comando.get(texto)
-        if id_comando is None:
-            achados = self.registro.pesquisar(texto)
-            if not achados:
-                self.statusBar().showMessage(f"Nenhum comando encontrado para '{texto}'", 4000)
-                return
-            id_comando = achados[0].id
+        """Enter sem escolher na lista: o primeiro resultado."""
+        if self.completador.popup().isVisible() and self.completador.popup().currentIndex().isValid():
+            return   # o completador já trata a escolha
+        resultados = buscar(texto, self.registro, self.projeto)
+        if not resultados:
+            self.statusBar().showMessage(f"Nenhum comando ou item encontrado para '{texto}'", 4000)
+            return
+        self.executar_resultado(resultados[0])
+
+    def executar_resultado(self, resultado: Resultado) -> None:
         self.barra_topo.pesquisa.clear()
-        self.registro.executar(id_comando)
+        self.completador.popup().hide()
+        if resultado.tipo == "comando":
+            self.registro.executar(resultado.alvo[0])
+        elif resultado.tipo == "criterio":
+            self.editar_criterios(assunto=resultado.rotulo, chaves=resultado.alvo)
+        else:
+            dado = ("pavimento", *resultado.alvo) if resultado.tipo == "pavimento" else (resultado.tipo, resultado.alvo[0])
+            self.selecionar_na_arvore(dado)
+            if resultado.tipo == "pavimento":
+                self._tornar_pavimento_atual()
+
+    def selecionar_na_arvore(self, dado: tuple) -> bool:
+        pendentes = [self.modelo_arvore.item(0)]
+        while pendentes:
+            item = pendentes.pop()
+            if item.data() == dado:
+                pai = item.parent()
+                while pai is not None:
+                    self.arvore.expand(pai.index())
+                    pai = pai.parent()
+                self.arvore.setCurrentIndex(item.index())
+                self.arvore.scrollTo(item.index())
+                return True
+            pendentes.extend(item.child(i) for i in range(item.rowCount()))
+        return False
 
     def _ao_trocar_aba(self, indice: int) -> None:
         if self.ribbon.etapa_atual:

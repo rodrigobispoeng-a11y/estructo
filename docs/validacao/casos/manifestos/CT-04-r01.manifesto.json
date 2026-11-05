@@ -4,7 +4,7 @@
   "caso": {
     "id_caso": "CT-04",
     "revisao": 1,
-    "titulo": "Liberações (rótulas), apoio elástico (viga sobre viga) e diafragma",
+    "titulo": "Liberações (rótulas), apoio elástico (viga sobre viga), diafragma e mecanismo",
     "versao_tqs": "V22",
     "build_tqs": "",
     "modulos_tqs": [],
@@ -12,7 +12,7 @@
     "norma_tqs": "NBR 6118:2014",
     "perfil_norma_estructo": "NBR 6118:2014 (só validação)",
     "modelo": "IV",
-    "modelo_descricao": "Dois edifícios de 1 pavimento em Modelo IV: CT04AB (vigas articuladas e viga contínua sobre viga, só carga vertical) e CT04C (quatro pilares, quatro vigas e laje, carga horizontal); comparação no pórtico espacial.",
+    "modelo_descricao": "Três edifícios de 1 pavimento em Modelo IV: CT04AB (vigas articuladas e viga contínua sobre viga, só carga vertical), CT04C (quatro pilares, quatro vigas e laje, carga horizontal) e CT04D (mecanismo proposital: viga articulada no único pilar, ponta livre); comparação no pórtico espacial.",
     "compatibilizacao": "compatibilizado",
     "criterios": [
       {
@@ -309,6 +309,28 @@
         "tolerancia_ref": "TOL-DESL-ELEM",
         "local": "topo de P1 a P4",
         "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      },
+      {
+        "id": "d-mecanismo",
+        "descricao": "O TQS acusa ou recusa o mecanismo de CT04D (viga articulada no único apoio, ponta livre)? (sim/não, pela listagem ou relatório de erros do processamento)",
+        "nivel": "VAL-03",
+        "grandeza": "adimensional",
+        "unidade": "",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DECISAO",
+        "local": "V4 de CT04D",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "d-resultado-liberado",
+        "descricao": "O TQS emite esforços de CT04D apesar do mecanismo? (sim/não)",
+        "nivel": "VAL-03",
+        "grandeza": "adimensional",
+        "unidade": "",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DECISAO",
+        "local": "CT04D",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
       }
     ],
     "limitacoes": [
@@ -327,6 +349,10 @@
       {
         "descricao": "Nome e efeito da articulação de extremidade de viga no pórtico e na grelha a conferir (D-19 P8).",
         "afeta_conclusao": true
+      },
+      {
+        "descricao": "CT04D é caso de falha: não há valor a comparar; o Estructo deve recusar o modelo com mensagem que aponte V4 e o nó livre, sem liberar resultado (PLANEJAMENTO 1.2 O1 e 19.3).",
+        "afeta_conclusao": false
       }
     ],
     "estado": "rascunho",

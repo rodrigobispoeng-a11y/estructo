@@ -80,3 +80,14 @@ def test_parametros_citam_o_mapa_de_calibracao(caminho):
     if m.id_caso.startswith("CT-C"):
         prefixos = {g.id.split("-", 1)[0] for g in m.grandezas}
         assert "ref" in prefixos and len(prefixos) >= 2
+
+
+def test_ct04_tem_caso_de_falha_de_mecanismo_como_decisao():
+    """PLANEJAMENTO 19.3: CT-04 compara mecanismos e o mecanismo é caso de falha obrigatório."""
+    m = mf.ler(CASOS / "manifestos" / "CT-04-r01.manifesto.json")
+    decisoes = {g.id: g for g in m.grandezas if g.id.startswith("d-")}
+    assert {"d-mecanismo", "d-resultado-liberado"} <= set(decisoes)
+    for g in decisoes.values():
+        assert g.tolerancia_ref == "TOL-DECISAO" and g.grandeza == "adimensional"
+    texto = (CASOS / "CT-04.md").read_text(encoding="utf-8")
+    assert "não liberar nenhum" in texto and "recusar" in texto

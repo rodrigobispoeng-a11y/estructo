@@ -19,7 +19,7 @@ comparar. Os casos são pequenos e cada um isola um efeito:
 | CT-01 | [CT-01.md](CT-01.md) | Barra: axial, flexão em dois planos, torção de equilíbrio | 01–03 | ELEM | IV | 1 | — |
 | CT-02 | [CT-02.md](CT-02.md) | Elemento girado 30°, viga excêntrica, momento no eixo × face | 01–03 | ELEM | IV | 1 | — |
 | CT-03 | [CT-03.md](CT-03.md) | Pórtico plano e espacial: reações, esforços concomitantes, deformada | 02–03 | ELEM | IV | 1 (2 edifícios) | — |
-| CT-04 | [CT-04.md](CT-04.md) | Rótulas, apoio elástico (viga sobre viga), diafragma | 00–03 | ELEM | IV | 1 (2 edifícios) | — |
+| CT-04 | [CT-04.md](CT-04.md) | Rótulas, apoio elástico (viga sobre viga), diafragma, mecanismo (caso de falha: decisão, sem número) | 00–03 | ELEM | IV | 1 (3 edifícios) | — |
 | CT-C1 | [CT-C1.md](CT-C1.md) | Ligação viga–pilar: trecho rígido; flexibilização | 03 | ELEM | IV | 3 (ref, A, B) | PC-10; PC-11 |
 | CT-C2 | [CT-C2.md](CT-C2.md) | MULAXI padrão × 1,0 | 03 | ELEM | IV | 2 (ref, A) | PC-12 |
 | CT-C3 | [CT-C3.md](CT-C3.md) | Divisor de torção de vigas; de lajes | 03 | ELEM | IV | 5 (ref, A1, A2, B1, B2) | PC-13; PC-22 |
@@ -34,7 +34,7 @@ de o caso ser executado, conferido e aceito, com as tolerâncias aprovadas.
 
 ## 2. Ordem sugerida de execução
 
-1. CT-01, CT-02 e a parte A/B do CT-04 (só carga vertical, sem vento: os mais simples).
+1. CT-01, CT-02 e as partes A/B e D do CT-04 (só carga vertical, sem vento: os mais simples).
 2. CT-03 e a parte C do CT-04 (força horizontal).
 3. Calibradores: CT-C1, CT-C2, CT-C3, CT-C4, CT-C5 (19.4: antes de qualquer edifício CT-06+).
 

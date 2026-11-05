@@ -85,19 +85,22 @@ class JanelaAplicarBiblioteca(QDialog):
         self.tabela.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
         coluna.addWidget(self.tabela, 1)
         mudam = [d for d in self.diferencas if d.acao != "igual"]
+        self.erros = bib.problemas(biblioteca)
         chaves = {c.chave for c in biblioteca.criterios}
         criterios_mudam = any(d.tipo == "critério" and d.acao != "igual" for d in self.diferencas)
         efeitos = afetados(chaves) if criterios_mudam else []
         self.resumo = QLabel(
             (f"{len(mudam)} alteração(ões)." if mudam else "A biblioteca não muda nada neste projeto.")
             + (" Serão invalidados: " + "; ".join(efeitos) + "." if efeitos else ""))
+        if self.erros:
+            self.resumo.setText("A biblioteca tem erros e não pode ser aplicada: " + " • ".join(self.erros))
         self.resumo.setObjectName("resumoBiblioteca")
         self.resumo.setWordWrap(True)
         coluna.addWidget(self.resumo)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("Aplicar")
-        self.barra.botao_aplicar.setEnabled(bool(mudam))
-        self.barra.motivo.setText("" if mudam else "Nada a aplicar")
+        self.barra.botao_aplicar.setEnabled(bool(mudam) and not self.erros)
+        self.barra.motivo.setText("Biblioteca com erros" if self.erros else ("" if mudam else "Nada a aplicar"))
         coluna.addWidget(self.barra)
         self.barra.aplicar.connect(self.accept)
         self.barra.cancelar.connect(self.reject)

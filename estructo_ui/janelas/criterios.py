@@ -95,9 +95,14 @@ class JanelaCriterios(QDialog):
         caixa = QVBoxLayout(self.grupo_sobrescritas)
         self.pilha = QStackedWidget()
         self.tabelas: dict[str, TabelaEditavel] = {}
+        # Sobrescritas que esta tela não mostra (chave fora do catálogo, escopo elemento) ficam
+        # intactas e voltam no resultado (revisão C.6–C.8).
+        self._ocultos = [copy.deepcopy(c) for c in projeto.criterios
+                         if c.chave not in cr.POR_CHAVE or c.escopo not in ESCOPOS_NA_TELA]
         originais: dict[str, list[Criterio]] = {}
         for c in projeto.criterios:
-            originais.setdefault(c.chave, []).append(c)
+            if c.chave in cr.POR_CHAVE and c.escopo in ESCOPOS_NA_TELA:
+                originais.setdefault(c.chave, []).append(c)
         self._originais = {c.id: c for c in projeto.criterios}
         for d in cr.CATALOGO:
             escopos = tuple(e for e in d.escopos if e in ESCOPOS_NA_TELA)
@@ -121,6 +126,9 @@ class JanelaCriterios(QDialog):
         caixa.addLayout(botoes)
         nota = QLabel("Precedência: padrão → escritório → edifício → pavimento → elemento (o mais específico "
                       "vence). Sobrescrita por elemento chega quando houver elementos no modelo.")
+        if self._ocultos:
+            nota.setText(nota.text() + f" {len(self._ocultos)} sobrescrita(s) fora desta tela (elemento ou "
+                         "critério desconhecido) ficam como estão.")
         nota.setWordWrap(True)
         nota.setStyleSheet(f"color:{CORES.texto_secundario};")
         caixa.addWidget(nota)
@@ -154,9 +162,12 @@ class JanelaCriterios(QDialog):
         quem = " em ".join(x for x in (c.autor, c.data) if x)
         return {"escopo": c.escopo, "alvo": alvo, "valor": float(c.valor), "quem": quem, "id": c.id}
 
-    def _id_do_alvo(self, escopo: str, nome: str) -> str:
+    def _id_do_alvo(self, escopo: str, nome: str, original: Criterio | None = None) -> str:
         if escopo == "escritório":
             return ""
+        # linha que não mudou de alvo mantém o id original, mesmo com nomes repetidos (revisão C.6–C.8)
+        if original is not None and original.escopo == escopo and self._linha(original)["alvo"] == nome:
+            return original.alvo
         for ident, texto in self.alvos.get(escopo, {}).items():
             if texto == nome:
                 return ident
@@ -168,9 +179,9 @@ class JanelaCriterios(QDialog):
             for linha in self.tabelas[d.chave].modelo.linhas:
                 escopo = str(linha.get("escopo") or "escritório")
                 valor = linha.get("valor")
-                c = Criterio(d.chave, valor if isinstance(valor, float) else float("nan"), escopo,
-                             self._id_do_alvo(escopo, str(linha.get("alvo") or "—")))
                 original = self._originais.get(linha.get("id"))
+                c = Criterio(d.chave, valor if isinstance(valor, float) else float("nan"), escopo,
+                             self._id_do_alvo(escopo, str(linha.get("alvo") or "—"), original))
                 if original is not None:
                     c.id = original.id
                     mudou = (original.valor, original.escopo, original.alvo) != (c.valor, c.escopo, c.alvo)
@@ -178,7 +189,7 @@ class JanelaCriterios(QDialog):
                 else:
                     c.autor, c.data = self.autor, self.hoje
                 resultado.append(c)
-        return resultado
+        return resultado + copy.deepcopy(self._ocultos)
 
     def chaves_alteradas(self) -> set[str]:
         def assinatura(lista):

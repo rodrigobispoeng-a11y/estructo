@@ -68,3 +68,24 @@ def test_aplicar_mantem_ids_e_o_que_a_biblioteca_nao_traz():
     assert sorted((c.chave, c.escopo, c.valor) for c in criterios) == [
         ("flecha_denominador", "escritório", 300.0), ("gama_c", "escritório", 1.4), ("gama_s", "edifício", 1.2)]
     assert projeto.materiais[1].modulo is None   # projeto intacto até o comando de desfazer aplicar
+
+
+def test_material_novo_e_criterios_ganham_id_proprio():
+    # revisão C.6–C.8: renomear C30 no projeto e reaplicar a biblioteca não pode repetir id
+    projeto = _projeto()
+    b = bib.do_projeto(projeto, "Esc")
+    projeto.materiais[0].nome = "C30 novo"
+    materiais, criterios = bib.aplicar(projeto, b)
+    ids = [m.id for m in materiais] + [c.id for c in criterios]
+    assert len(ids) == len(set(ids))
+    from estructo.modelo import validar
+    projeto.materiais, projeto.criterios = materiais, criterios
+    assert not [p for p in validar(projeto) if "ID repetido" in p.mensagem or "repetid" in p.mensagem]
+
+
+def test_biblioteca_com_erro_e_acusada():
+    b = bib.Biblioteca("ruim", [Material("C30", "concreto", 30.0)],
+                       [Criterio("gama_c", 9.0, "escritório"), Criterio("zzz", 1.0, "escritório")])
+    erros = bib.problemas(b)
+    assert any("faixa" in e for e in erros) and any("desconhecido" in e for e in erros)
+    assert bib.problemas(_biblioteca()) == []

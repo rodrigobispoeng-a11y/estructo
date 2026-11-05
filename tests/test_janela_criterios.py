@@ -114,3 +114,23 @@ def test_janela_principal_aplica_e_desfaz(qtbot, monkeypatch):
     assert jp.nos["Critérios"].child(0).text() == "Durabilidade e incêndio"
     jp.pilha_desfazer.undo()
     assert projeto.criterios == []
+
+
+def test_revisao_alvo_mantem_id_e_ocultos_ficam(qtbot):
+    # revisão C.6–C.8: dois edifícios com o mesmo nome não trocam o alvo; sobrescritas que a
+    # tela não mostra (elemento, chave desconhecida) voltam intactas e não contam como alteração
+    e1, e2 = Edificio("Torre"), Edificio("Torre")
+    projeto = Projeto(obra=Obra("X"), edificios=[e1, e2], criterios=[
+        Criterio("gama_s", 1.2, "edifício", e2.id), Criterio("gama_c", 1.5, "elemento", "V1"),
+        Criterio("zzz", 1.0, "escritório")])
+    j = _janela(qtbot, projeto)
+    novos = j.criterios()
+    assert [(c.chave, c.alvo) for c in novos] == [("gama_s", e2.id), ("gama_c", "V1"), ("zzz", "")]
+    assert j.chaves_alteradas() == set()
+    assert not j.barra.botao_aplicar.isEnabled()
+
+
+def test_nome_de_edificio_repetido_e_erro():
+    from estructo.modelo import ERRO, validar
+    projeto = Projeto(obra=Obra("X"), edificios=[Edificio("Torre"), Edificio("Torre")])
+    assert "edificios[1].nome" in {p.caminho for p in validar(projeto) if p.severidade == ERRO}

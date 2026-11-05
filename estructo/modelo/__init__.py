@@ -229,6 +229,8 @@ def validar(projeto: Projeto) -> list[Problema]:
         base = f"edificios[{i}]"
         if not e.nome.strip():
             p.append(Problema(ERRO, f"{base}.nome", "Edifício sem nome."))
+        elif [x.nome for x in projeto.edificios].count(e.nome) > 1:
+            p.append(Problema(ERRO, f"{base}.nome", f"Nome de edifício repetido: {e.nome}."))
         if not e.pavimentos:
             p.append(Problema(ERRO, f"{base}.pavimentos", f"{e.nome or 'Edifício'} sem pavimentos."))
         nomes: set[str] = set()
@@ -369,7 +371,8 @@ def validar(projeto: Projeto) -> list[Problema]:
                                   f"(NBR 6118:2014 tabela 7.1); confira onde este concreto é usado."))
     if projeto.incendio.trrf == 0:
         p.append(Problema(AVISO, "incendio.trrf", "TRRF não informado (NBR 14432)."))
-    elif not isinstance(projeto.incendio.trrf, int) or projeto.incendio.trrf < 0:
+    elif (not isinstance(projeto.incendio.trrf, int) or isinstance(projeto.incendio.trrf, bool)
+          or projeto.incendio.trrf < 0):
         p.append(Problema(ERRO, "incendio.trrf", "TRRF deve ser um número inteiro de minutos."))
     elif not projeto.incendio.origem_trrf.strip():
         p.append(Problema(AVISO, "incendio.origem_trrf", "Informe de onde vem o TRRF (NBR 14432, grupo, altura)."))

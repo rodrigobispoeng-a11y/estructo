@@ -72,3 +72,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Resolve com: o Eng. Rodrigo confirma a edição no catálogo da ABNT.
 - RESPONDIDA pelo Eng. Rodrigo em 05/11/2026: a edição é a **2023**; a de 2026 é apenas uma emenda. O perfil padrão passa a ser "NBR 6118:2023 + Emenda 2026" (renomear no código: ROADMAP D.0). As dúvidas D-01, D-02 e D-04 continuam, agora como "mudou entre a 2014 e a 2023 com a emenda?"; os valores do perfil 2023 da instalação do TQS servem de ponto de partida.
 
+
+## D-11 — Pilar em contato com o solo junto à fundação (aberta)
+- Data: 05/11/2026. Item: C.6 (achado da revisão independente).
+- Pergunta: a nota da tabela 7.2 da NBR 6118:2014 pede cobrimento nominal ≥ 45 mm no trecho de pilar em contato com o solo junto aos elementos de fundação. O redutor Δc = 5 mm (7.4.7.4) vale para esse trecho? E a edição 2023 com a emenda de 2026 mudou a nota?
+- Hipótese adotada: elemento próprio "pilar junto à fundação" com o maior entre 45 mm e a linha viga/pilar; o mínimo de 45 mm não é reduzido com controle rigoroso (`estructo/normas/durabilidade_6118.py`, origem marca D-11).
+- Resolve com: conferência do Eng. Rodrigo.

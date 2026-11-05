@@ -44,3 +44,13 @@ def test_entrada_invalida():
         cobrimento_nominal("V", "laje", N)
     with pytest.raises(ValueError):
         cobrimento_nominal("I", "parede", N)
+
+
+@pytest.mark.parametrize("caa,cp,rigoroso,esperado", [
+    # nota da tabela 7.2: ≥ 45 mm no pilar junto à fundação; acima disso vale a linha viga/pilar
+    ("I", False, False, 45), ("II", False, True, 45), ("III", False, False, 45), ("IV", False, False, 50),
+    ("IV", True, False, 55),
+])
+def test_pilar_junto_a_fundacao_minimo_45(caa, cp, rigoroso, esperado):
+    c = cobrimento_nominal(caa, "pilar junto à fundação", "NBR 6118:2014 (só validação)", cp, rigoroso)
+    assert c.valor == esperado and "D-11" in c.origem

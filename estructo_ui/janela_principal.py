@@ -24,6 +24,7 @@ from estructo.unidades import unidade_de_apresentacao
 from estructo_ui.comandos import RegistroComandos
 from estructo_ui.desfazer import AlterarValor
 from estructo_ui.inspector import Inspector
+from estructo_ui.janelas.edificio import JanelaEdificio, SubstituirEdificio
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto, atributos_do_projeto
 from estructo_ui.ribbon import ABAS, Ribbon
 from estructo_ui.tema import CORES
@@ -236,8 +237,11 @@ class JanelaPrincipal(QMainWindow):
         self.caminho_projeto = None
         raiz = QStandardItem(icone("edificio"), SEM_PROJETO)
         self.item_projeto = raiz
+        self.nos: dict[str, QStandardItem] = {}
         for nome, nome_icone in NOS_PROJETO:
-            raiz.appendRow(QStandardItem(icone(nome_icone), nome))
+            no = QStandardItem(icone(nome_icone), nome)
+            self.nos[nome] = no
+            raiz.appendRow(no)
         self.modelo_arvore.appendRow(raiz)
         self.arvore = QTreeView()
         self.arvore.setObjectName("arvoreProjeto")
@@ -246,6 +250,7 @@ class JanelaPrincipal(QMainWindow):
         self.arvore.setEditTriggers(QTreeView.EditTrigger.NoEditTriggers)
         self.arvore.expandAll()
         self.arvore.setSelectionMode(QTreeView.SelectionMode.ExtendedSelection)
+        self.arvore.doubleClicked.connect(self._ao_clicar_duas_vezes)
         coluna.addWidget(self.arvore, 1)
         caixa.setMinimumWidth(220)
         return caixa
@@ -379,6 +384,7 @@ class JanelaPrincipal(QMainWindow):
         perfil = self.projeto.perfil_unidades if self.projeto else "TQS"
         self.unidades.setText(f"Unidades: {unidade_de_apresentacao('forca', perfil)} · m · cm")
         self.lista_ocorrencias.clear()
+        self._atualizar_no_pavimentos()
         if self.projeto is None:
             self._estado("info", "Nenhum projeto aberto")
             return
@@ -392,6 +398,44 @@ class JanelaPrincipal(QMainWindow):
             self._estado("aviso", f"Projeto incompleto • {erros} pendência(s) em Ocorrências")
         else:
             self._estado("ok", "Dados do projeto completos")
+
+    def _atualizar_no_pavimentos(self) -> None:
+        no = self.nos["Pavimentos"]
+        no.removeRows(0, no.rowCount())
+        if self.projeto is None:
+            return
+        for e in self.projeto.edificios:
+            item_e = QStandardItem(icone("edificio"), e.nome or "(sem nome)")
+            item_e.setData(("edificio", e.id))
+            for pav in sorted(e.pavimentos, key=lambda p: -p.cota):
+                rotulo = pav.nome if pav.repeticoes == 1 else f"{pav.nome} (×{pav.repeticoes})"
+                item_p = QStandardItem(icone("pavimento"), rotulo)
+                item_p.setData(("pavimento", e.id))
+                item_e.appendRow(item_p)
+            no.appendRow(item_e)
+        self.arvore.expand(no.index())
+
+    def _ao_clicar_duas_vezes(self, indice) -> None:
+        item = self.modelo_arvore.itemFromIndex(indice)
+        dado = item.data() if item is not None else None
+        if item is self.nos["Pavimentos"]:
+            self.editar_edificio()
+        elif isinstance(dado, tuple) and dado[0] in ("edificio", "pavimento"):
+            self.editar_edificio(dado[1])
+
+    def editar_edificio(self, edificio_id: str | None = None) -> None:
+        """Abre Edifício e pavimentos (C.3). Sem edifício no projeto, cria o primeiro."""
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        if not self.projeto.edificios:
+            from estructo.modelo import Edificio
+            self.projeto.edificios.append(Edificio("Edifício"))
+            self.pilha_desfazer.resetClean()
+        alvo = next((e for e in self.projeto.edificios if e.id == edificio_id), self.projeto.edificios[0])
+        janela = JanelaEdificio(alvo, self)
+        if janela.exec():
+            self.pilha_desfazer.push(SubstituirEdificio(self.projeto, alvo, janela.edificio()))
 
     def _estado(self, nome_icone: str, texto: str) -> None:
         self.simbolo_estado.setPixmap(icone(nome_icone).pixmap(16, 16))
@@ -474,6 +518,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.novo", self.novo_projeto)
         r.definir_acao("projeto.abrir", self.abrir_projeto)
         r.definir_acao("projeto.salvar", self.salvar_projeto)
+        r.definir_acao("projeto.edificio", self.editar_edificio)
+        r.definir_acao("projeto.pavimentos", self.editar_edificio)
         r.definir_acao("janela.paineis", self._mostrar_menu_paineis)
         r.definir_acao("editar.desfazer", self.pilha_desfazer.undo)
         r.definir_acao("editar.refazer", self.pilha_desfazer.redo)

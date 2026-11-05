@@ -51,11 +51,62 @@ class Pavimento:
 
 
 @dataclass
+class Corpo:
+    """Parte do edifício separada por junta (ENT-02). Corpos não se unem por coincidência de nível."""
+    nome: str = ""
+    id: str = field(default_factory=novo_id)
+
+
+@dataclass
+class Junta:
+    nome: str = ""
+    corpo_a: str = ""          # id do corpo
+    corpo_b: str = ""
+    abertura: float = 0.02     # m
+    id: str = field(default_factory=novo_id)
+
+
+@dataclass(frozen=True)
+class InstanciaPavimento:
+    """Ocorrência real de um pavimento no edifício (um pavimento "Tipo" com 8 repetições gera 8)."""
+    pavimento_id: str
+    nome: str
+    indice: int        # 1..repeticoes
+    cota: float        # m
+    altura: float      # m
+
+
+@dataclass
 class Edificio:
     nome: str = "Edifício"
     uso: str = ""
-    pavimentos: list[Pavimento] = field(default_factory=list)
+    pavimentos: list[Pavimento] = field(default_factory=list)   # de baixo para cima
+    corpos: list[Corpo] = field(default_factory=list)
+    juntas: list[Junta] = field(default_factory=list)
     id: str = field(default_factory=novo_id)
+
+    def instancias(self) -> list[InstanciaPavimento]:
+        """Pavimentos expandidos pelas repetições, de baixo para cima.
+
+        A repetição k (1..n) de um pavimento com cota c e altura h fica na cota c + (k-1)·h."""
+        resultado = []
+        for pav in sorted(self.pavimentos, key=lambda p: p.cota):
+            n = pav.repeticoes if isinstance(pav.repeticoes, int) and pav.repeticoes >= 1 else 1
+            for k in range(1, n + 1):
+                nome = pav.nome if n == 1 else f"{pav.nome} {k}"
+                resultado.append(InstanciaPavimento(pav.id, nome, k, pav.cota + (k - 1) * pav.altura, pav.altura))
+        return resultado
+
+    def instancias_de(self, pavimento_id: str) -> list[InstanciaPavimento]:
+        """Quais ocorrências mudam quando o pavimento (o tipo) muda (ENT-03)."""
+        return [i for i in self.instancias() if i.pavimento_id == pavimento_id]
+
+    def encadear_cotas(self) -> None:
+        """Recalcula as cotas de baixo para cima: cota seguinte = cota + altura × repetições.
+        A cota do pavimento mais baixo fica como está."""
+        ordenados = sorted(self.pavimentos, key=lambda p: p.cota)
+        for anterior, atual in zip(ordenados, ordenados[1:]):
+            atual.cota = round(anterior.cota + anterior.altura * max(anterior.repeticoes, 1), 9)
 
 
 @dataclass
@@ -147,6 +198,21 @@ def validar(projeto: Projeto) -> list[Problema]:
             p.append(Problema(ERRO, f"{base}.pavimentos", f"{e.nome or 'Edifício'} sem pavimentos."))
         nomes: set[str] = set()
         cotas: list[float] = []
+        ids_corpos = {c.id for c in e.corpos}
+        nomes_corpos = [c.nome for c in e.corpos]
+        for k, corpo in enumerate(e.corpos):
+            if not corpo.nome.strip():
+                p.append(Problema(ERRO, f"{base}.corpos[{k}].nome", "Corpo sem nome."))
+            elif nomes_corpos.count(corpo.nome) > 1:
+                p.append(Problema(ERRO, f"{base}.corpos[{k}].nome", f"Nome de corpo repetido: {corpo.nome}."))
+        for k, junta in enumerate(e.juntas):
+            b = f"{base}.juntas[{k}]"
+            if junta.corpo_a not in ids_corpos or junta.corpo_b not in ids_corpos:
+                p.append(Problema(ERRO, b, f"Junta {junta.nome or k + 1}: corpos não encontrados."))
+            elif junta.corpo_a == junta.corpo_b:
+                p.append(Problema(ERRO, b, f"Junta {junta.nome or k + 1}: liga o corpo a ele mesmo."))
+            if not _finito(junta.abertura) or junta.abertura <= 0:
+                p.append(Problema(ERRO, f"{b}.abertura", f"Junta {junta.nome or k + 1}: abertura deve ser maior que zero."))
         for k, pav in enumerate(e.pavimentos):
             b = f"{base}.pavimentos[{k}]"
             if not pav.nome.strip():
@@ -164,8 +230,18 @@ def validar(projeto: Projeto) -> list[Problema]:
                 cotas.append(pav.cota)
             if pav.tipo not in TIPOS_PAVIMENTO:
                 p.append(Problema(ERRO, f"{b}.tipo", f"{pav.nome}: tipo desconhecido ({pav.tipo})."))
-            if not isinstance(pav.repeticoes, int) or pav.repeticoes < 1:
+            if not isinstance(pav.repeticoes, int) or isinstance(pav.repeticoes, bool) or pav.repeticoes < 1:
                 p.append(Problema(ERRO, f"{b}.repeticoes", f"{pav.nome}: repetições deve ser inteiro ≥ 1."))
+        ordenados = sorted((x for x in e.pavimentos if _finito(x.cota) and _finito(x.altura)
+                            and isinstance(x.repeticoes, int)), key=lambda x: x.cota)
+        for baixo, cima in zip(ordenados, ordenados[1:]):
+            topo = baixo.cota + baixo.altura * max(baixo.repeticoes, 1)
+            if topo > cima.cota + 1e-6:
+                p.append(Problema(ERRO, base, f"{baixo.nome} invade {cima.nome}: termina na cota "
+                                              f"{topo:.3f} m, acima de {cima.cota:.3f} m."))
+            elif topo < cima.cota - 1e-6:
+                p.append(Problema(AVISO, base, f"Vão entre {baixo.nome} (termina em {topo:.3f} m) e "
+                                               f"{cima.nome} ({cima.cota:.3f} m)."))
     for i, m in enumerate(projeto.materiais):
         b = f"materiais[{i}]"
         if not m.nome.strip():

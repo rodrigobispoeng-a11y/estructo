@@ -13,7 +13,7 @@ from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any
 
-from estructo.modelo import Criterio, Edificio, Material, Obra, Pavimento, Projeto, Secao
+from estructo.modelo import Corpo, Criterio, Edificio, Junta, Material, Obra, Pavimento, Projeto, Secao
 
 FORMATO = "estructo-projeto-provisorio"
 VERSAO_FORMATO = 1
@@ -50,9 +50,15 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
     try:
         bruto["obra"] = _construir(Obra, bruto.get("obra", {}), "obra")
         bruto["edificios"] = [
-            _construir(Edificio, {**e, "pavimentos": [_construir(Pavimento, p, f"edificios[{i}].pavimentos[{k}]")
-                                                      for k, p in enumerate(e.get("pavimentos", []))]},
-                       f"edificios[{i}]")
+            _construir(Edificio, {
+                **e,
+                "pavimentos": [_construir(Pavimento, p, f"edificios[{i}].pavimentos[{k}]")
+                               for k, p in enumerate(e.get("pavimentos", []))],
+                "corpos": [_construir(Corpo, c, f"edificios[{i}].corpos[{k}]")
+                           for k, c in enumerate(e.get("corpos", []))],
+                "juntas": [_construir(Junta, j, f"edificios[{i}].juntas[{k}]")
+                           for k, j in enumerate(e.get("juntas", []))]},
+                f"edificios[{i}]")
             for i, e in enumerate(bruto.get("edificios", []))]
         bruto["materiais"] = [_construir(Material, m, f"materiais[{i}]") for i, m in enumerate(bruto.get("materiais", []))]
         bruto["secoes"] = [_construir(Secao, s, f"secoes[{i}]") for i, s in enumerate(bruto.get("secoes", []))]

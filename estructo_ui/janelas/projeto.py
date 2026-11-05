@@ -48,7 +48,7 @@ def atributos_do_projeto(projeto: Projeto) -> Atributos:
 class AssistenteNovoProjeto(QWizard):
     """Três páginas curtas. Tudo pode ficar em branco: o projeto nasce incompleto e avisa."""
 
-    def __init__(self, pai=None) -> None:
+    def __init__(self, pai=None, perfil_padrao: str = "TQS") -> None:
         super().__init__(pai)
         self.setWindowTitle("Novo projeto")
         self.setWizardStyle(QWizard.WizardStyle.ModernStyle)
@@ -97,6 +97,7 @@ class AssistenteNovoProjeto(QWizard):
         self.perfil = QComboBox()
         for rotulo, dado in OPCOES_PERFIL:
             self.perfil.addItem(rotulo, dado)
+        self.perfil.setCurrentIndex(max(self.perfil.findData(perfil_padrao), 0))
         self.norma = QComboBox()
         self.norma.addItems(PERFIS_NORMA)
         self.norte = CampoNumerico("angulo", 0.0, minimo=-6.2832, maximo=6.2832, casas=1)

@@ -88,6 +88,14 @@ def criar(nome: str):
                                                    Material("C40", "concreto", 40.0)],
                           [Criterio("gama_c", 1.4, "escritório"), Criterio("flecha_denominador", 300.0, "escritório")])
         return JanelaAplicarBiblioteca(projeto, lida)
+    if nome == "configuracoes":
+        from PySide6.QtCore import QSettings
+        from estructo_ui.comandos import RegistroComandos
+        from estructo_ui.janelas.configuracoes import JanelaConfiguracoes
+        from estructo_ui.preferencias import Preferencias
+        import tempfile
+        temporario = QSettings(str(Path(tempfile.mkdtemp()) / "c.ini"), QSettings.Format.IniFormat)
+        return JanelaConfiguracoes(Preferencias(), RegistroComandos(temporario))
     raise SystemExit(f"tela desconhecida: {nome}")
 
 

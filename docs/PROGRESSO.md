@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — B.1 Tema visual
+- `estructo_ui/tema/`: tokens de cor, tipografia e espaços amostrados de `design/conceitos/estructo-modelagem-clara-v01.png`; folha de estilo Qt gerada só dos tokens; 38 ícones SVG de traço fino desenhados para o projeto (sem dependência externa); `tema/qt.py` aplica o tema (estilo Fusion + QSS).
+- Desvio do Conceito A: o verde-petróleo do botão principal passou de `#24928A` para `#1E7F78`, porque texto branco sobre a cor original tem contraste 3,8:1, abaixo de 4,5:1 (WCAG 2.1 AA). O sublinhado da aba e a seleção nas vistas mantêm as cores da imagem.
+- Página de amostra `python -m estructo_ui.amostra_tema`; captura `docs/capturas/B1.png` (gerada por `tools/capturar.py`, Qt offscreen; no Windows a fonte será Segoe UI).
+- Testes: 19 passando (tokens, contraste com oráculo WCAG, ícones SVG válidos, QSS só com tokens, amostra abre).
+- Próximo: B.2.
+
 ## 05/11/2026 — A.3 validada
 - VALIDADO por Eng. Rodrigo em 05/11/2026: ADR-0001 e ADR-0002 aprovados, com o ajuste pedido de apresentar força em tf como no TQS (núcleo continua em kN).
 - Próximo: B.1.

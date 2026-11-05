@@ -1,6 +1,6 @@
 # Acesso às ferramentas do Estructo — proposta
 
-**Versão 0.1 • 05/11/2026 • Estado: proposta, aguarda validação do Eng. Rodrigo (ADR-0003)**
+**Versão 0.1 • 05/11/2026 • Estado: aprovada pelo Eng. Rodrigo em 05/11/2026 (ADR-0003)**
 
 O Estructo vai ter centenas de comandos, centenas de critérios e dezenas de janelas de dados, como
 o TQS. Este documento inventaria como o TQS organiza isso (a partir das telas que o Eng. Rodrigo

@@ -108,7 +108,7 @@ Decisão de 05/11/2026: a implementação será feita por agentes de IA trabalha
 
 Abas do ribbon, em ordem única: Projeto, Modelagem, Vigas, Pilares, Lajes, Fundações, Protensão, Análise, Detalhamento e BIM. Abas adicionais só entram por necessidade comprovada.
 
-[v0.6] **[proposta]** Organização das ferramentas: `docs/interface/ACESSO-FERRAMENTAS.md` e ADR-0003. A partir do inventário de 40 telas do TQS V22, propõe três caminhos para qualquer ferramenta — pelo fluxo (barra de etapas, ideia do SCIA), pelo objeto (aba contextual, barra de opções e inspector, ideias do Revit) e pelo nome (busca universal e atalhos) — e configuração em três camadas (preferências do programa, critérios do projeto, bibliotecas do escritório), com a Central de critérios única aberta já filtrada pelo ⚙ de cada grupo. Aprovada, substitui a fila de abas acima pela barra de etapas com ribbon por etapa (no máximo 7 abas por etapa, contando Ver) e entra no ROADMAP como D.2B. A árvore, a seleção, o pavimento e o inspector permanecem estáveis ao trocar de ambiente.
+[v0.6] **Aprovada em 05/11/2026 (ADR-0003).** Organização das ferramentas: `docs/interface/ACESSO-FERRAMENTAS.md` e ADR-0003. A partir do inventário de 40 telas do TQS V22, propõe três caminhos para qualquer ferramenta — pelo fluxo (barra de etapas, ideia do SCIA), pelo objeto (aba contextual, barra de opções e inspector, ideias do Revit) e pelo nome (busca universal e atalhos) — e configuração em três camadas (preferências do programa, critérios do projeto, bibliotecas do escritório), com a Central de critérios única aberta já filtrada pelo ⚙ de cada grupo. Substitui a fila de abas acima pela barra de etapas com ribbon por etapa (no máximo 7 abas por etapa, contando Ver) e entra no ROADMAP como D.2B. A árvore, a seleção, o pavimento e o inspector permanecem estáveis ao trocar de ambiente.
 
 ### 3.3 Contrato de interação
 1. Seleção sincronizada entre árvore, desenho, 3D, propriedades e tabelas.
@@ -142,7 +142,7 @@ Abas do ribbon, em ordem única: Projeto, Modelagem, Vigas, Pilares, Lajes, Fund
 
 Os módulos compartilham o mesmo shell; a área central se adapta ao trabalho sem criar aplicações com identidades independentes.
 
-[v0.6] **[proposta]** Na proposta do ADR-0003 os ambientes acima viram etapas da barra vertical (Vigas, Pilares, Lajes, Fundações e Protensão passam a ser abas da etapa Dimensionamento, e Armaduras e Detalhamento viram as etapas Armaduras e Documentação); o mapa completo TQS → Estructo está na seção 4 de `docs/interface/ACESSO-FERRAMENTAS.md`.
+[v0.6] Com o ADR-0003 aprovado, os ambientes acima viram etapas da barra vertical (Vigas, Pilares, Lajes, Fundações e Protensão passam a ser abas da etapa Dimensionamento, e Armaduras e Detalhamento viram as etapas Armaduras e Documentação); o mapa completo TQS → Estructo está na seção 4 de `docs/interface/ACESSO-FERRAMENTAS.md`.
 
 ### 3.5 Referências visuais aprovadas
 As imagens são estudos de composição e interação, não capturas de software nem resultados verificados. Cotas, seções, barras, diagramas e valores são ilustrativos. A imagem escura da exploração inicial permanece no histórico, mas não orienta a identidade.
@@ -853,7 +853,7 @@ Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isol
 | D-06 | Versão do TQS usada como baseline | **Decidido em 05/11/2026: V22 plena é o baseline principal de aceite; V23 estudante é usada só como validação complementar** (conferência cruzada e diferenças entre versões), nunca como única evidência de um gate. **Em revisão (P13):** se a V25 for de uso contínuo e implementar a edição de norma adotada, ela passa a ser a candidata natural a baseline principal, porque o Python permite automatizar a extração dos resultados |
 
 ### 20.3 Decisões de arquitetura pendentes (ADR)
-Unidades canônicas (G00, aprovada), toolkit de interface (G00, aprovada), [v0.6] acesso às ferramentas (ADR-0003, G00, proposta), formato de projeto (G01), renderer (G02), motor vetorial 2D e kernel geométrico (G03), perfil IFC (G03), backend de solver (G04), caminho Trimble (recomendado: só verificador externo).
+Unidades canônicas (G00, aprovada), toolkit de interface (G00, aprovada), [v0.6] acesso às ferramentas (ADR-0003, G00, aprovada), formato de projeto (G01), renderer (G02), motor vetorial 2D e kernel geométrico (G03), perfil IFC (G03), backend de solver (G04), caminho Trimble (recomendado: só verificador externo).
 
 ## 21. Perguntas abertas ao Eng. Rodrigo [v0.5]
 - ~~P1. Substituir ou complementar o TQS no início (D-01)?~~ Respondida em 05/11/2026: complementar primeiro.

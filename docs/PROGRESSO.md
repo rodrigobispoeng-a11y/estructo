@@ -6,6 +6,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — D.2A validada
+- VALIDADO por Eng. Rodrigo em 05/11/2026: ADR-0003 aprovado com as dez decisões da seção 8 de `docs/interface/ACESSO-FERRAMENTAS.md`, sem ajustes. D.2B entra na fila depois de D.1 e D.2.
+
 ## 05/11/2026 — Acesso às ferramentas (pedido do Eng. Rodrigo, fora da fila) [validação]
 - Inventário de 40 telas do TQS V22 salvas pelo Eng. Rodrigo em `Estructo_v0.1\REF-TQS` (Gerenciador, abas de cada sistema, as 17 abas do Modelador, diálogos de pilar, viga e fundação, editor de critérios, tabela de cargas, processamento global, listagem de combinações). As telas e a listagem ficam fora do repositório (dados de obra e saída do TQS).
 - `docs/interface/ACESSO-FERRAMENTAS.md`: inventário, o que levar do SCIA e do Revit, proposta "fluxo + contexto + busca", mapa TQS → Estructo, regras de crescimento e como medir.

@@ -93,3 +93,16 @@ def test_janela_principal_aplica_e_desfaz(qtbot, monkeypatch):
     assert projeto.incendio.trrf == 60
     jp.pilha_desfazer.undo()
     assert projeto.incendio.trrf == 0
+
+
+def test_trrf_e_metodo_fora_da_lista_sao_mantidos(qtbot):
+    # revisão C.6–C.8: abrir e dar OK não pode trocar TRRF 45 por "não informado"
+    projeto = Projeto(obra=Obra("X"), incendio=Incendio(45, "exigência do corpo de bombeiros", "Método próprio"))
+    j = _janela(qtbot, projeto)
+    assert j.incendio() == projeto.incendio
+    assert not j.barra.botao_aplicar.isEnabled()
+
+
+def test_trrf_booleano_e_erro():
+    projeto = Projeto(obra=Obra("X"), incendio=Incendio(True, "x"))
+    assert "incendio.trrf" in {p.caminho for p in validar(projeto) if p.severidade == ERRO}

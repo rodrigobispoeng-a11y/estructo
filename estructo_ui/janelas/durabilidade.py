@@ -106,13 +106,16 @@ class JanelaDurabilidade(QDialog):
         self.trrf.addItem("não informado", 0)
         for minutos in d.TRRF_PADRAO:
             self.trrf.addItem(f"{minutos} min", minutos)
+        if self.trrf.findData(projeto.incendio.trrf) < 0:   # valor do arquivo fora da lista: mantém (revisão)
+            self.trrf.addItem(f"{projeto.incendio.trrf} min (do projeto)", projeto.incendio.trrf)
         self.trrf.setCurrentIndex(max(self.trrf.findData(projeto.incendio.trrf), 0))
         self.origem_trrf = QLineEdit(projeto.incendio.origem_trrf)
         self.origem_trrf.setPlaceholderText("ex.: NBR 14432 tabela A.1, ocupação A-2, altura 23 m")
         self.metodo = QComboBox()
         self.metodo.addItems(d.METODOS_INCENDIO)
-        if projeto.incendio.metodo in d.METODOS_INCENDIO:
-            self.metodo.setCurrentText(projeto.incendio.metodo)
+        if projeto.incendio.metodo not in d.METODOS_INCENDIO:
+            self.metodo.addItem(projeto.incendio.metodo)
+        self.metodo.setCurrentText(projeto.incendio.metodo)
         form.addRow("TRRF exigido", self.trrf)
         form.addRow("Origem do TRRF", self.origem_trrf)
         form.addRow("Método de verificação", self.metodo)

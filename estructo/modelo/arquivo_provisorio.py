@@ -13,6 +13,7 @@ from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any
 
+from estructo.modelo import NOMES_ANTIGOS_NORMA
 from estructo.modelo import (
     Corpo, Criterio, Edificio, Incendio, Junta, Material, Obra, Pavimento, Projeto, RegiaoDurabilidade, Secao,
 )
@@ -49,6 +50,8 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
         raise ArquivoInvalido(f"versão de formato {dados.get('versao_formato')} não suportada "
                               f"(esta versão lê {VERSAO_FORMATO})")
     bruto = dict(dados.get("projeto") or {})
+    if bruto.get("norma") in NOMES_ANTIGOS_NORMA:   # projeto salvo antes do D.0
+        bruto["norma"] = NOMES_ANTIGOS_NORMA[bruto["norma"]]
     try:
         bruto["obra"] = _construir(Obra, bruto.get("obra", {}), "obra")
         bruto["edificios"] = [

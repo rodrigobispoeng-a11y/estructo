@@ -1,0 +1,101 @@
+"""Preferências do programa (D.1), gravadas por usuário em QSettings (grupo "preferencias").
+
+Valem para o programa, não para o projeto: o perfil de unidades aqui é o padrão de projetos
+novos; cada projeto guarda o seu.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, fields
+from pathlib import Path
+
+from PySide6.QtCore import QSettings, QStandardPaths
+
+from estructo.desenho import camadas as cm
+from estructo.unidades import PERFIS
+
+IDIOMAS = (("Português (Brasil)", "pt-BR"),)
+TEMAS = (("Claro", "claro"),)               # escuro entra quando houver tokens validados
+INTERVALOS_RECUPERACAO = (1, 2, 5, 10, 15, 30)   # minutos
+
+
+def pasta_recuperacao_padrao() -> str:
+    base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
+    return str(Path(base or Path.home() / ".estructo") / "recuperacao")
+
+
+@dataclass
+class Preferencias:
+    perfil_unidades: str = "TQS"
+    idioma: str = "pt-BR"
+    tema: str = "claro"
+    pasta_projetos: str = ""
+    pasta_bibliotecas: str = ""
+    recuperacao: bool = True
+    intervalo_recuperacao: int = 5          # minutos
+    pasta_recuperacao: str = ""             # vazio = pasta padrão do usuário
+
+    def pasta_recuperacao_efetiva(self) -> str:
+        return self.pasta_recuperacao or pasta_recuperacao_padrao()
+
+
+def _valido(nome: str, valor) -> bool:
+    if nome == "perfil_unidades":
+        return valor in PERFIS
+    if nome == "idioma":
+        return valor in {v for _, v in IDIOMAS}
+    if nome == "tema":
+        return valor in {v for _, v in TEMAS}
+    if nome == "intervalo_recuperacao":
+        return valor in INTERVALOS_RECUPERACAO
+    return True
+
+
+def ler(configuracoes: QSettings) -> Preferencias:
+    """Lê com tolerância: valor ausente, de tipo errado ou fora das opções volta ao padrão."""
+    padrao = Preferencias()
+    valores = {}
+    for f in fields(Preferencias):
+        bruto = configuracoes.value(f"preferencias/{f.name}", getattr(padrao, f.name))
+        atual = getattr(padrao, f.name)
+        try:
+            if isinstance(atual, bool):
+                valor = bruto if isinstance(bruto, bool) else str(bruto).lower() in ("true", "1", "sim")
+            elif isinstance(atual, int):
+                valor = int(bruto)
+            else:
+                valor = str(bruto)
+        except (TypeError, ValueError):
+            valor = atual
+        valores[f.name] = valor if _valido(f.name, valor) else atual
+    return Preferencias(**valores)
+
+
+def gravar(configuracoes: QSettings, preferencias: Preferencias) -> None:
+    for f in fields(Preferencias):
+        configuracoes.setValue(f"preferencias/{f.name}", getattr(preferencias, f.name))
+    configuracoes.sync()
+
+
+# --- tabelas de camadas do escritório (D.2) ----------------------------------------------
+# Ficam por usuário, fora de projeto e de repositório (o LAYERST.DAT real é do escritório).
+def ler_tabelas_camadas(configuracoes: QSettings) -> dict[str, cm.TabelaCamadas]:
+    tabelas = {}
+    for tipo in cm.TIPOS_DESENHO:
+        texto = configuracoes.value(f"camadas/{tipo}/texto", "")
+        if texto:
+            try:
+                tabelas[tipo] = cm.ler_texto(str(texto), tipo, str(configuracoes.value(f"camadas/{tipo}/origem", "")))
+            except cm.ArquivoCamadasInvalido:
+                pass   # gravado por versão anterior e inválido agora: some da lista e pode ser reimportado
+    return tabelas
+
+
+def gravar_tabelas_camadas(configuracoes: QSettings, tabelas: dict[str, cm.TabelaCamadas]) -> None:
+    for tipo in cm.TIPOS_DESENHO:
+        tabela = tabelas.get(tipo)
+        if tabela is None:
+            configuracoes.remove(f"camadas/{tipo}")
+        else:
+            configuracoes.setValue(f"camadas/{tipo}/texto", tabela.para_texto())
+            configuracoes.setValue(f"camadas/{tipo}/origem", tabela.origem)
+    configuracoes.sync()

@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from estructo.criterios import POR_CHAVE
-from estructo.modelo import Criterio, Material, Projeto
+from estructo.modelo import ERRO, Criterio, Material, Projeto, novo_id, validar
 from estructo.modelo.arquivo_provisorio import ArquivoInvalido, _construir
 
 FORMATO = "estructo-biblioteca-provisoria"
@@ -115,8 +115,20 @@ def aplicar(projeto: Projeto, biblioteca: Biblioteca) -> tuple[list[Material], l
             novo.id = materiais[indice[m.nome]].id
             materiais[indice[m.nome]] = novo
         else:
+            novo.id = novo_id()   # id da biblioteca pode já existir no projeto (revisão C.6–C.8)
             materiais.append(novo)
     chaves = {c.chave for c in biblioteca.criterios}
     criterios = [copy.deepcopy(c) for c in projeto.criterios if not (c.escopo == "escritório" and c.chave in chaves)]
-    criterios += [copy.deepcopy(c) for c in biblioteca.criterios]
+    for c in biblioteca.criterios:
+        novo = copy.deepcopy(c)
+        novo.id = novo_id()
+        criterios.append(novo)
     return materiais, criterios
+
+
+def problemas(biblioteca: Biblioteca) -> list[str]:
+    """Erros dos materiais e critérios da biblioteca (faixa, chave desconhecida, nome repetido...).
+    Biblioteca com erro não se aplica."""
+    teste = Projeto(materiais=biblioteca.materiais, criterios=biblioteca.criterios)
+    return [p.mensagem for p in validar(teste)
+            if p.severidade == ERRO and p.caminho.startswith(("materiais", "criterios"))]

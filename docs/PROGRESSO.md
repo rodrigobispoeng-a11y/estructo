@@ -6,6 +6,27 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — D.2 Tabelas de camadas (LAYERST)
+- `estructo/desenho/camadas.py` (sem Qt): leitura estrita do `LAYERST.DAT` (`NOME,nível,campo3,cor`; CRLF, linhas vazias e última linha sem quebra aceitas; campo errado, cor fora do ACI 1–255, nome inválido e nível repetido são erro com o número da linha). Tabela por tipo de desenho (formas, armaduras) e `converter(tabelas, tipo, nível)`, nunca global. campo3 guardado como veio (DUVIDAS D-05).
+- Conferência com os arquivos reais (fora do Git, `/mnt/project-files/estructo/privado/`): formas 59 regras e 50 camadas de destino (DESNIVEL recebe 60–69; SECVIGA2 é o único com campo3 = 2); armaduras 10 regras, 10 camadas. O PLANEJAMENTO 13.5 dizia 58 regras nas formas: corrigido para 59.
+- `estructo_ui/janelas/camadas.py`: aba por tipo com nível, camada, cor (amostra para ACI 1–9) e campo3, resumo, origem, importar e remover; nota de que a de armaduras vale para a prancha (níveis 1–14). Tabelas gravadas por usuário (QSettings), não no projeto nem no repositório. Comando "Camadas CAD" no grupo Programa.
+- Captura `docs/capturas/D2.png` (dados sintéticos). Testes: 298 passando.
+- Próximo: D.2B (reorganizar o shell pelo ADR-0003; quebrar em sub-itens).
+
+## 05/11/2026 — D.1 Configurações (e revisão de C.6 a C.8)
+- Revisão independente de C.6–C.8: sem erro de cálculo; normas e itens conferidos (tabelas 7.1, 7.2, 11.1, 12.1, 13.3; 7.4.7.4; 15.5.3; 15.7.3). Corrigidos no commit anterior: alvo de critério trocava de edifício com nomes repetidos (agora nome de edifício repetido é erro e o id original é mantido); sobrescritas fora da tela eram apagadas; biblioteca aplicada sem validação e com id repetido; TRRF fora da lista virava "não informado"; pilar junto à fundação ≥ 45 mm (nota da tabela 7.2, DUVIDAS D-11). Fica para depois: checagem de tipo dos campos ao abrir arquivo provisório (hoje só nomes).
+- `estructo_ui/preferencias.py`: preferências do programa em QSettings (perfil de unidades de projetos novos, idioma, tema, pastas de projetos e bibliotecas, recuperação automática com intervalo e pasta); leitura tolerante (valor inválido volta ao padrão).
+- `estructo_ui/janelas/configuracoes.py`: abas Geral (perfil com a tabela de unidades de cada grandeza; TQS = tf, tf·m, tf/m³, cm, como `docs/inventario/TQSW.md` 2.3), Pastas e recuperação, Atalhos (edição, conflito bloqueia, troca entre comandos permitida, restaurar padrão). Idioma só pt-BR e tema só claro por enquanto.
+- Janela principal: comando Configurações; assistente de novo projeto usa o perfil das preferências; diálogos de arquivo partem das pastas padrão; cópia de recuperação periódica só com alterações não salvas, apagada ao salvar ou ao descartar; aviso em Ocorrências se há cópias ao abrir o programa.
+- Captura `docs/capturas/D1.png`. Testes: 282 passando.
+- Próximo: D.2.
+
+## 05/11/2026 — D.0 Perfil "NBR 6118:2023 + Emenda 2026"
+- `PERFIS_NORMA[0]` passa de "NBR 6118:2026" para "NBR 6118:2023 + Emenda 2026" (DUVIDAS D-10). Origens dos valores, docstrings, aviso da janela de critérios e textos de D-01, D-02 e D-04 acompanham.
+- Compatibilidade: `NOMES_ANTIGOS_NORMA` traduz o nome antigo ao abrir projeto provisório; no modelo em memória o nome antigo continua sendo erro de validação. Testes novos para os dois casos.
+- As capturas C4, C6 e C7 ainda mostram o nome antigo; são refeitas no D.3. Testes: 262 passando.
+- Próximo: D.1.
+
 ## 05/11/2026 — Edição da NBR 6118 (decisão do Eng. Rodrigo)
 - VALIDADO por Eng. Rodrigo em 05/11/2026: a edição vigente é a NBR 6118:2023; a de 2026 é emenda. DUVIDAS D-10 resolvida. CLAUDE.md, agente engenheiro-estrutural, PLANEJAMENTO (4.2, 19.1A, 22.1, histórico), ROADMAP E.4 e novo D.0 (renomear o perfil no código, com compatibilidade dos projetos salvos). Código ainda não alterado.
 

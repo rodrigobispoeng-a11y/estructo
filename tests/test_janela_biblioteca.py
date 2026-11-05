@@ -60,3 +60,11 @@ def test_arquivo_invalido_nao_aplica(qtbot, tmp_path):
     ruim = tmp_path / "ruim.json"
     ruim.write_text("{", encoding="utf-8")
     assert not jp.aplicar_biblioteca(str(ruim))
+
+
+def test_biblioteca_com_erro_nao_aplica(qtbot):
+    b = bib.Biblioteca("ruim", [Material("C40", "concreto", 40.0)], [Criterio("gama_c", 9.0, "escritório")])
+    j = JanelaAplicarBiblioteca(_projeto(), b)
+    qtbot.addWidget(j)
+    assert not j.barra.botao_aplicar.isEnabled()
+    assert "erros" in j.resumo.text()

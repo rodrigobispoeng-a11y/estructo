@@ -22,7 +22,7 @@ def test_padroes_do_catalogo(chave, padrao):
 
 
 def test_padrao_quando_nao_ha_sobrescrita():
-    v = cr.valor_efetivo("gama_c", [], "NBR 6118:2026")
+    v = cr.valor_efetivo("gama_c", [], "NBR 6118:2023 + Emenda 2026")
     assert (v.valor, v.escopo) == (1.4, "padrão")
     assert "12.1" in v.origem and "DUVIDAS D-04" in v.origem
     assert "D-04" not in cr.valor_efetivo("gama_c", [], "NBR 6118:2014 (só validação)").origem
@@ -46,14 +46,14 @@ def _sobrescritas():
     ({"edificio": "E1", "pavimento": "P1", "elemento": "V1"}, 1.8, "elemento"),
 ])
 def test_precedencia_mais_especifico_vence(onde, valor, escopo):
-    v = cr.valor_efetivo("gama_c", _sobrescritas(), "NBR 6118:2026", **onde)
+    v = cr.valor_efetivo("gama_c", _sobrescritas(), "NBR 6118:2023 + Emenda 2026", **onde)
     assert (v.valor, v.escopo) == (valor, escopo)
 
 
 def test_origem_mostra_quem_e_quando_e_nome_do_alvo():
-    v = cr.valor_efetivo("gama_c", _sobrescritas(), "NBR 6118:2026")
+    v = cr.valor_efetivo("gama_c", _sobrescritas(), "NBR 6118:2023 + Emenda 2026")
     assert v.origem == "escritório, por R em 05/11/2026"
-    v = cr.valor_efetivo("gama_c", _sobrescritas(), "NBR 6118:2026", edificio="E1", nomes={"E1": "Torre A"})
+    v = cr.valor_efetivo("gama_c", _sobrescritas(), "NBR 6118:2023 + Emenda 2026", edificio="E1", nomes={"E1": "Torre A"})
     assert v.origem == "edifício (Torre A)"
 
 

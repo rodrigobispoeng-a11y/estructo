@@ -20,7 +20,10 @@ TIPOS_PAVIMENTO = ("Fundação", "Térreo", "Tipo", "Cobertura", "Outro")
 TIPOS_MATERIAL = ("concreto", "aço passivo", "aço ativo")
 FORMAS_SECAO = ("retangular", "T", "L", "circular")
 AGREGADOS = ("basalto ou diabásio", "granito ou gnaisse", "calcário", "arenito")   # NBR 6118:2014 8.2.8
-PERFIS_NORMA = ("NBR 6118:2026", "NBR 6118:2014 (só validação)")
+# Perfil padrão: NBR 6118:2023 com a emenda de 2026 (decisão do Eng. Rodrigo, DUVIDAS D-10).
+PERFIS_NORMA = ("NBR 6118:2023 + Emenda 2026", "NBR 6118:2014 (só validação)")
+# Nomes antigos gravados em projetos provisórios → nome atual (D.0).
+NOMES_ANTIGOS_NORMA = {"NBR 6118:2026": PERFIS_NORMA[0]}
 
 
 def novo_id() -> str:
@@ -121,7 +124,7 @@ class Material:
     modulo: float | None = None       # MPa; None = calculado pela norma (C.4)
     peso_especifico: float = 25.0     # kN/m³
     agregado: str = "granito ou gnaisse"   # concreto: define αE (NBR 6118:2014 8.2.8)
-    origens: dict[str, str] = field(default_factory=dict)  # campo → "NBR 6118:2026 item ..." ou "usuário"
+    origens: dict[str, str] = field(default_factory=dict)  # campo → "NBR 6118:2014 item ..." ou "usuário"
     id: str = field(default_factory=novo_id)
 
 
@@ -226,6 +229,8 @@ def validar(projeto: Projeto) -> list[Problema]:
         base = f"edificios[{i}]"
         if not e.nome.strip():
             p.append(Problema(ERRO, f"{base}.nome", "Edifício sem nome."))
+        elif [x.nome for x in projeto.edificios].count(e.nome) > 1:
+            p.append(Problema(ERRO, f"{base}.nome", f"Nome de edifício repetido: {e.nome}."))
         if not e.pavimentos:
             p.append(Problema(ERRO, f"{base}.pavimentos", f"{e.nome or 'Edifício'} sem pavimentos."))
         nomes: set[str] = set()
@@ -366,7 +371,8 @@ def validar(projeto: Projeto) -> list[Problema]:
                                   f"(NBR 6118:2014 tabela 7.1); confira onde este concreto é usado."))
     if projeto.incendio.trrf == 0:
         p.append(Problema(AVISO, "incendio.trrf", "TRRF não informado (NBR 14432)."))
-    elif not isinstance(projeto.incendio.trrf, int) or projeto.incendio.trrf < 0:
+    elif (not isinstance(projeto.incendio.trrf, int) or isinstance(projeto.incendio.trrf, bool)
+          or projeto.incendio.trrf < 0):
         p.append(Problema(ERRO, "incendio.trrf", "TRRF deve ser um número inteiro de minutos."))
     elif not projeto.incendio.origem_trrf.strip():
         p.append(Problema(AVISO, "incendio.origem_trrf", "Informe de onde vem o TRRF (NBR 14432, grupo, altura)."))

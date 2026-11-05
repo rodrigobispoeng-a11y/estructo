@@ -130,3 +130,23 @@ def test_salvar_e_atomico(tmp_path, monkeypatch):
         salvar(projeto, caminho)
     assert caminho.read_text(encoding="utf-8") == original
     assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_projeto_salvo_com_nome_antigo_da_norma_abre_no_perfil_atual(tmp_path):
+    # D.0: o perfil "NBR 6118:2026" virou "NBR 6118:2023 + Emenda 2026" (DUVIDAS D-10)
+    import json
+    from estructo.modelo import PERFIS_NORMA, arquivo_provisorio
+    caminho = tmp_path / ("p" + arquivo_provisorio.EXTENSAO)
+    arquivo_provisorio.salvar(projeto_exemplo(), caminho)
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    dados["projeto"]["norma"] = "NBR 6118:2026"
+    caminho.write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")
+    lido = arquivo_provisorio.abrir(caminho)
+    assert lido.norma == "NBR 6118:2023 + Emenda 2026" == PERFIS_NORMA[0]
+    assert not [p for p in validar(lido) if p.caminho == "norma"]
+
+
+def test_norma_desconhecida_continua_erro():
+    projeto = projeto_exemplo()
+    projeto.norma = "NBR 6118:2026"   # o nome antigo só é aceito na leitura do arquivo
+    assert "norma" in _caminhos(validar(projeto))

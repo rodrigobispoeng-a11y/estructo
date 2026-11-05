@@ -1,7 +1,7 @@
 """Durabilidade pela NBR 6118:2014, seção 6 e 7 (classe de agressividade e cobrimento). Sem Qt.
 
 Valores numéricos da tabela 7.2 (cobrimento nominal com Δc = 10 mm) e da tabela 7.1
-(classe mínima de concreto). No perfil NBR 6118:2026 os mesmos valores são usados até a
+(classe mínima de concreto). No perfil NBR 6118:2023 + Emenda 2026 os mesmos valores são usados até a
 conferência (docs/DUVIDAS.md, D-02). Unidade: mm.
 """
 from __future__ import annotations
@@ -15,7 +15,10 @@ DESCRICAO_CAA = {  # tabela 6.1: agressividade e risco de deterioração (resumo
     "III": "forte (marinha, industrial)",
     "IV": "muito forte (industrial química, respingos de maré)",
 }
-ELEMENTOS = ("laje", "viga/pilar", "em contato com o solo")
+ELEMENTOS = ("laje", "viga/pilar", "em contato com o solo", "pilar junto à fundação")
+# Nota da tabela 7.2: trecho de pilar em contato com o solo junto à fundação tem c_nom ≥ 45 mm.
+# Mantido mesmo com controle rigoroso (hipótese conservadora, DUVIDAS D-11).
+COBRIMENTO_MINIMO_PILAR_FUNDACAO = 45.0
 
 # Tabela 7.2: cobrimento nominal (mm) para Δc = 10 mm
 _COBRIMENTO_CA = {
@@ -59,6 +62,11 @@ def _origem(norma: str, item: str) -> str:
 def cobrimento_nominal(caa: str, elemento: str, norma: str, protendido: bool = False,
                        controle_rigoroso: bool = False) -> Cobrimento:
     tabela = _COBRIMENTO_CP if protendido else _COBRIMENTO_CA
+    if elemento == "pilar junto à fundação":
+        base = cobrimento_nominal(caa, "viga/pilar", norma, protendido, controle_rigoroso)
+        valor = max(base.valor, COBRIMENTO_MINIMO_PILAR_FUNDACAO)
+        return Cobrimento(elemento, valor, _origem(norma, "tabela 7.2 e nota (mínimo 45 mm junto à fundação, "
+                                                          "DUVIDAS D-11)"))
     if elemento not in tabela:
         raise ValueError(f"elemento desconhecido: {elemento}")
     valor = float(tabela[elemento][_indice(caa)])

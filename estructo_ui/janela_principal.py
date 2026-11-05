@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QSize, QStringListModel, Qt
+from PySide6.QtCore import QSettings, QSize, QStringListModel, Qt, QTimer
 from PySide6.QtGui import QStandardItem, QStandardItemModel, QUndoStack
 from PySide6.QtWidgets import (
     QCheckBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
@@ -29,6 +29,9 @@ from estructo_ui.inspector import Inspector
 from estructo_ui.janela_principal_util import faixa_aviso
 from estructo.modelo import biblioteca
 from estructo_ui.janelas.biblioteca import JanelaAplicarBiblioteca, SubstituirPorBiblioteca
+from estructo_ui import preferencias as pref
+from estructo_ui.janelas.camadas import JanelaCamadas
+from estructo_ui.janelas.configuracoes import JanelaConfiguracoes
 from estructo_ui.janelas.criterios import JanelaCriterios, SubstituirCriterios
 from estructo_ui.janelas.durabilidade import JanelaDurabilidade, SubstituirDurabilidade
 from estructo_ui.janelas.edificio import JanelaEdificio, SubstituirEdificio
@@ -148,6 +151,10 @@ class JanelaPrincipal(QMainWindow):
         self.ribbon.setCurrentIndex(1)  # Modelagem, como no Conceito A
         self._ao_trocar_aba(1)
         self.registro = RegistroComandos(self.configuracoes, self)
+        self.preferencias = pref.ler(self.configuracoes)
+        self.temporizador_recuperacao = QTimer(self)
+        self.temporizador_recuperacao.setObjectName("temporizadorRecuperacao")
+        self.temporizador_recuperacao.timeout.connect(self.salvar_recuperacao)
         self.pilha_desfazer = QUndoStack(self)
         self.ribbon.comandoAcionado.connect(self.registro.executar)
         for id_, botao in self.barra_topo.botoes.items():
@@ -199,6 +206,8 @@ class JanelaPrincipal(QMainWindow):
         self._geometria_padrao = self.saveGeometry()
         self._estado_padrao = self.saveState(VERSAO_LAYOUT)
         self.restaurar_layout_do_usuario()
+        self._configurar_recuperacao()
+        self._avisar_recuperacao()
 
     # --- construção -------------------------------------------------------------------
     def _area_de_vistas(self, titulo: str, tipo: str) -> QTabWidget:
@@ -493,13 +502,71 @@ class JanelaPrincipal(QMainWindow):
         if janela.exec():
             self.pilha_desfazer.push(SubstituirCriterios(self.projeto, janela.criterios(), janela.norma.currentText()))
 
+    # --- configurações e recuperação (D.1) -------------------------------------------------
+    def abrir_configuracoes(self) -> None:
+        janela = JanelaConfiguracoes(self.preferencias, self.registro, self)
+        if janela.exec():
+            janela.aplicar_atalhos()
+            self.preferencias = janela.preferencias()
+            pref.gravar(self.configuracoes, self.preferencias)
+            self._configurar_recuperacao()
+            self.statusBar().showMessage("Configurações gravadas", 4000)
+
+    def editar_camadas(self) -> None:
+        """Tabelas de conversão de camadas do escritório (D.2), gravadas por usuário."""
+        janela = JanelaCamadas(pref.ler_tabelas_camadas(self.configuracoes), self)
+        if janela.exec():
+            pref.gravar_tabelas_camadas(self.configuracoes, janela.tabelas)
+            self.statusBar().showMessage("Tabelas de camadas gravadas", 4000)
+
+    def _configurar_recuperacao(self) -> None:
+        self.temporizador_recuperacao.stop()
+        if self.preferencias.recuperacao:
+            self.temporizador_recuperacao.start(self.preferencias.intervalo_recuperacao * 60_000)
+
+    def caminho_recuperacao(self) -> Path:
+        nome = (self.projeto.obra.nome if self.projeto else "") or "sem-nome"
+        seguro = "".join(ch if ch.isalnum() or ch in " -_" else "_" for ch in nome).strip() or "sem-nome"
+        return Path(self.preferencias.pasta_recuperacao_efetiva()) / f"{seguro}.recuperacao{arquivo_provisorio.EXTENSAO}"
+
+    def salvar_recuperacao(self) -> Path | None:
+        """Cópia do projeto com alterações não salvas; não mexe no arquivo do usuário."""
+        if self.projeto is None or self.pilha_desfazer.isClean() or not self.preferencias.recuperacao:
+            return None
+        destino = self.caminho_recuperacao()
+        try:
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            arquivo_provisorio.salvar(self.projeto, destino)
+        except (OSError, ValueError) as erro:
+            self.statusBar().showMessage(f"Recuperação automática falhou: {erro}", 8000)
+            return None
+        self.statusBar().showMessage(f"Cópia de recuperação: {destino}", 4000)
+        return destino
+
+    def arquivos_de_recuperacao(self) -> list[Path]:
+        pasta = Path(self.preferencias.pasta_recuperacao_efetiva())
+        return sorted(pasta.glob(f"*.recuperacao{arquivo_provisorio.EXTENSAO}")) if pasta.is_dir() else []
+
+    def _avisar_recuperacao(self) -> None:
+        copias = self.arquivos_de_recuperacao()
+        if copias:
+            self.lista_ocorrencias.addItem(
+                f"Há {len(copias)} cópia(s) de recuperação em {copias[0].parent}. Abra com Projeto › Abrir.")
+            self.statusBar().showMessage(f"Cópias de recuperação encontradas: {len(copias)}", 10000)
+
+    def _apagar_recuperacao(self) -> None:
+        try:
+            self.caminho_recuperacao().unlink(missing_ok=True)
+        except OSError:
+            pass
+
     def salvar_biblioteca(self, caminho: str | None = None) -> bool:
         """Grava materiais e critérios de escritório do projeto como biblioteca (C.8)."""
         if self.projeto is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return False
         if caminho is None:
-            sugestao = "biblioteca" + biblioteca.EXTENSAO
+            sugestao = str(Path(self.preferencias.pasta_bibliotecas or ".") / ("biblioteca" + biblioteca.EXTENSAO))
             caminho, _ = QFileDialog.getSaveFileName(
                 self, "Salvar como biblioteca", sugestao, f"Biblioteca Estructo (*{biblioteca.EXTENSAO})")
             if not caminho:
@@ -520,7 +587,7 @@ class JanelaPrincipal(QMainWindow):
             return False
         if caminho is None:
             caminho, _ = QFileDialog.getOpenFileName(
-                self, "Aplicar biblioteca", "", f"Biblioteca Estructo (*{biblioteca.EXTENSAO});;JSON (*.json)")
+                self, "Aplicar biblioteca", self.preferencias.pasta_bibliotecas, f"Biblioteca Estructo (*{biblioteca.EXTENSAO});;JSON (*.json)")
             if not caminho:
                 return False
         try:
@@ -565,12 +632,15 @@ class JanelaPrincipal(QMainWindow):
             QMessageBox.StandardButton.Save)
         if resposta == QMessageBox.StandardButton.Save:
             return self.salvar_projeto()
-        return resposta == QMessageBox.StandardButton.Discard
+        if resposta == QMessageBox.StandardButton.Discard:
+            self._apagar_recuperacao()   # descartar foi escolha do usuário
+            return True
+        return False
 
     def novo_projeto(self) -> None:
         if not self.pode_descartar_alteracoes():
             return
-        assistente = AssistenteNovoProjeto(self)
+        assistente = AssistenteNovoProjeto(self, self.preferencias.perfil_unidades)
         if assistente.exec():
             self.definir_projeto(assistente.projeto())
             self.pilha_desfazer.resetClean()  # projeto novo ainda não está em disco
@@ -581,7 +651,7 @@ class JanelaPrincipal(QMainWindow):
             return False
         if caminho is None:
             caminho, _ = QFileDialog.getOpenFileName(
-                self, "Abrir projeto", "", f"Projeto Estructo (*{arquivo_provisorio.EXTENSAO});;JSON (*.json)")
+                self, "Abrir projeto", self.preferencias.pasta_projetos, f"Projeto Estructo (*{arquivo_provisorio.EXTENSAO});;JSON (*.json)")
             if not caminho:
                 return False
         try:
@@ -598,7 +668,8 @@ class JanelaPrincipal(QMainWindow):
             return False
         caminho = self.caminho_projeto
         if como or caminho is None:
-            sugestao = (self.projeto.obra.nome or "projeto") + arquivo_provisorio.EXTENSAO
+            sugestao = str(Path(self.preferencias.pasta_projetos or ".")
+                           / ((self.projeto.obra.nome or "projeto") + arquivo_provisorio.EXTENSAO))
             caminho, _ = QFileDialog.getSaveFileName(
                 self, "Salvar projeto", sugestao, f"Projeto Estructo (*{arquivo_provisorio.EXTENSAO})")
             if not caminho:
@@ -610,6 +681,7 @@ class JanelaPrincipal(QMainWindow):
         except (OSError, ValueError) as erro:
             QMessageBox.critical(self, "Não foi possível salvar", f"{caminho}\n\n{erro}")
             return False
+        self._apagar_recuperacao()   # a cópia de recuperação perde a razão de existir
         self.caminho_projeto = caminho
         self.pilha_desfazer.setClean()
         situacao = " (incompleto)" if self.projeto.incompleto() else ""
@@ -629,6 +701,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.materiais", self.editar_materiais)
         r.definir_acao("projeto.secoes", self.editar_secoes)
         r.definir_acao("projeto.criterios", self.editar_criterios)
+        r.definir_acao("programa.configuracoes", self.abrir_configuracoes)
+        r.definir_acao("programa.camadas", self.editar_camadas)
         r.definir_acao("projeto.biblioteca_salvar", self.salvar_biblioteca)
         r.definir_acao("projeto.biblioteca_aplicar", self.aplicar_biblioteca)
         r.definir_acao("projeto.durabilidade", self.editar_durabilidade)

@@ -30,8 +30,8 @@ def test_controle_rigoroso_reduz_5mm():
     assert c.valor == 25 and "7.4.7.4" in c.origem
 
 
-def test_origem_no_perfil_2026_aponta_duvida():
-    assert "DUVIDAS D-02" in cobrimento_nominal("II", "laje", "NBR 6118:2026").origem
+def test_origem_no_perfil_padrao_aponta_duvida():
+    assert "DUVIDAS D-02" in cobrimento_nominal("II", "laje", "NBR 6118:2023 + Emenda 2026").origem
 
 
 @pytest.mark.parametrize("caa,ca,cp", [("I", 20, 25), ("II", 25, 30), ("III", 30, 35), ("IV", 40, 40)])
@@ -44,3 +44,13 @@ def test_entrada_invalida():
         cobrimento_nominal("V", "laje", N)
     with pytest.raises(ValueError):
         cobrimento_nominal("I", "parede", N)
+
+
+@pytest.mark.parametrize("caa,cp,rigoroso,esperado", [
+    # nota da tabela 7.2: ≥ 45 mm no pilar junto à fundação; acima disso vale a linha viga/pilar
+    ("I", False, False, 45), ("II", False, True, 45), ("III", False, False, 45), ("IV", False, False, 50),
+    ("IV", True, False, 55),
+])
+def test_pilar_junto_a_fundacao_minimo_45(caa, cp, rigoroso, esperado):
+    c = cobrimento_nominal(caa, "pilar junto à fundação", "NBR 6118:2014 (só validação)", cp, rigoroso)
+    assert c.valor == esperado and "D-11" in c.origem

@@ -1,7 +1,7 @@
 """Propriedades de materiais pela NBR 6118 (concreto e aço passivo). Sem Qt.
 
 Fórmulas conforme a NBR 6118:2014, item 8.2 (concreto) e 8.3 (aço). Para o perfil
-NBR 6118:2026 as mesmas fórmulas são usadas até a conferência dos itens alterados
+NBR 6118:2023 + Emenda 2026 as mesmas fórmulas são usadas até a conferência dos itens alterados
 (docs/DUVIDAS.md, D-01); a origem informa isso em cada valor.
 Unidades: MPa e kN/m³.
 """

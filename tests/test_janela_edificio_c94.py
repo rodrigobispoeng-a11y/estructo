@@ -8,7 +8,7 @@ from dataclasses import fields
 import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QUndoStack
-from PySide6.QtWidgets import QFrame, QLabel
+from PySide6.QtWidgets import QFrame, QGroupBox, QLabel
 
 from estructo.modelo import Edificio, Obra, Pavimento, Projeto
 from estructo_ui.janelas.edificio import (
@@ -152,11 +152,12 @@ def test_clique_direto_sobre_a_cota_abre_o_pedido(qtbot, monkeypatch):
     pedidos = []
     monkeypatch.setattr(JanelaEdificio, "pedir_cota", lambda self, titulo, atual: pedidos.append(titulo) or None)
     cobertura = next(n for n in j.corte.niveis() if n.titulo == "Cobertura")
-    qtbot.mouseClick(j.corte, Qt.MouseButton.LeftButton, pos=QPoint(20, int(j.corte.y_da_cota(cobertura.cota))))
+    x = int(j.corte.x_coluna_cotas())        # C.9.7: coluna das cotas do estilo (à direita no modelo)
+    qtbot.mouseClick(j.corte, Qt.MouseButton.LeftButton, pos=QPoint(x, int(j.corte.y_da_cota(cobertura.cota))))
     assert pedidos == ["Cobertura"]
     assert _cotas(j)["Cobertura"] == pytest.approx(31.80)   # cancelado: nada muda
     # na cota 0,00 (Fundação e Térreo juntos) vale o Térreo
-    qtbot.mouseClick(j.corte, Qt.MouseButton.LeftButton, pos=QPoint(20, int(j.corte.y_da_cota(0.0))))
+    qtbot.mouseClick(j.corte, Qt.MouseButton.LeftButton, pos=QPoint(x, int(j.corte.y_da_cota(0.0))))
     assert pedidos[-1] == "Térreo"
 
 
@@ -228,8 +229,11 @@ def test_gerais_tem_titulo_numero_e_descricao(qtbot):
     j.mostrar_aba("Gerais")
     assert j.titulo.text() == "Torre Norte" and j.numero.text() == "2026-031"
     assert j.descricao.toPlainText() == "linha 1\nlinha 2"
-    faixa = j.findChild(QFrame, "avisoNumeroProjeto")
-    assert "projeto inteiro" in faixa.findChildren(QLabel)[1].text()
+    # revisão de texto do D.4: a faixa "vale para o projeto inteiro" sob o número virou o título do grupo
+    # do projeto (com ⓘ); continua dito na tela que o número é do projeto inteiro
+    grupo = j.findChild(QGroupBox, "grupoProjeto")
+    assert j.numero.parent() is grupo and "todos os edifícios" in grupo.title()
+    assert "projeto inteiro" in grupo.botao_ajuda.texto()
     assert not j.barra.botao_aplicar.isEnabled()
     j.descricao.setPlainText("nova descrição\ncom duas linhas")
     assert j.barra.botao_aplicar.isEnabled()
@@ -337,6 +341,6 @@ def test_corte_desenha_nivel_de_altura_zero_e_agrupa_titulo(qtbot):
     assert corte.chave_em(corte.y_da_cota(1.5)) == "t"
     recebidos = []
     corte.cotaClicada.connect(lambda chave, rep: recebidos.append((chave, rep)))
-    qtbot.mouseClick(corte, Qt.MouseButton.LeftButton, pos=QPoint(20, int(corte.y_da_cota(3.0))))
+    qtbot.mouseClick(corte, Qt.MouseButton.LeftButton, pos=QPoint(int(corte.x_coluna_cotas()), int(corte.y_da_cota(3.0))))
     assert recebidos == [("c", 1)]
     corte.grab()                                                          # desenha sem erro

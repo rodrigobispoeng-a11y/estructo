@@ -53,7 +53,8 @@ def test_abas_presentes_na_ordem_e_corte_fixo_a_esquerda(qtbot):
     for nome in ABAS_EDIFICIO:
         j.mostrar_aba(nome)
         assert j.corte.isVisible() and len(j.corte.niveis()) == 13
-    assert "provisória" in j.painel_corte.nota.text()
+    # C.9.7: o desenho-modelo é o padrão; a nota "representação provisória" saiu
+    assert "provisória" not in j.painel_corte.nota.text()
 
 
 def test_destaque_so_com_a_aba_pavimentos_ativa(qtbot):
@@ -86,7 +87,8 @@ def test_gerais_identificacao_obra_norma_e_tipo_de_estrutura(qtbot):
     assert j.campos_obra["obra"].text() == "X" and j.campos_obra["obra"].isReadOnly()
     assert j.campos_obra["cliente"].text() == "Cliente S.A."
     assert j.campos_obra["local"].text() == "Recife, PE"
-    assert "armado e protendido" in j.tipo_estrutura.findChildren(QLabel)[1].text()
+    # revisão de texto do D.4: o tipo de estrutura virou linha "Estrutura" do formulário (antes, faixa)
+    assert "armado e protendido" in j.tipo_estrutura.text().lower()
     vazio = _janela(qtbot, projeto=Projeto(edificios=[_edificio()]))
     assert vazio.campos_obra["cliente"].text() == "—"
 

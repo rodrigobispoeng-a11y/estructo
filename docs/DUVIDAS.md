@@ -52,12 +52,19 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Migração: o formato provisório do projeto e o da biblioteca do escritório passam à versão 2. Ao ler um arquivo versão 1 com sobrescrita(s) de `flecha_denominador` e nenhuma de `flecha_denominador_vigas`, cada uma ganha uma cópia para vigas (id novo, mesmo valor, escopo, alvo, autor e data) e sai um aviso de leitura. Arquivo versão 2 não é migrado (nele, sobrescrita só de lajes é intencional). Testes em `tests/test_flecha_por_elemento.py` e `tests/test_criterios.py`.
 - Mudança de especificação no mesmo item (Eng. Rodrigo, 05/11/2026): o código dos critérios passou a ser "CR" + número sequencial global (CR1, CR2...), único e permanente; o tipo de elemento só agrupa. Os códigos antigos (GER-001, LAJ-002...) nunca foram publicados.
 
-## D-07 — Modelo padrão do corte esquemático do edifício (aberta)
+## D-07 — Modelo padrão do corte esquemático do edifício (respondida em 05/11/2026; regras de leitura do modelo como hipótese)
 - Data: 05/11/2026. Item: C.9.2.
 - Pergunta: o corte esquemático fixo à esquerda da janela Dados do edifício seguirá um desenho-modelo padrão, que recebe os títulos dos pavimentos e as cotas. O modelo será fornecido pelo Eng. Rodrigo.
-- Hipótese adotada: desenho provisório simples (níveis, títulos e cotas), em componente isolado com estilo de desenho trocável, marcado "representação provisória" na tela.
-- Resolve com: o modelo padrão do Eng. Rodrigo.
-- Situação em 05/11/2026: o Eng. Rodrigo pediu para deixar o desenho provisório por enquanto; ele envia o modelo depois.
+- Hipótese adotada (até C.9.6): desenho provisório simples (níveis, títulos e cotas), em componente isolado com estilo de desenho trocável, marcado "representação provisória" na tela.
+- Resposta (05/11/2026, item C.9.7): o Eng. Rodrigo enviou o desenho-modelo (imagem fora do repositório: pode ser projeto de cliente; testes e prints usam edifício fictício). Implementado como `EstiloCorteModelo` em `estructo_ui/widgets/corte_esquematico.py`, estilo padrão; o provisório continua disponível (`definir_estilo(EstiloCorteProvisorio())`) e só ele mostra a nota "representação provisória".
+- Regras lidas do modelo e adotadas (a conferir pelo Eng. Rodrigo; as marcadas HIPÓTESE não estão explícitas no desenho):
+  1. Numeração: Fundação = 0 (tipo Fundação ou, sem tipo, altura zero); os demais 1, 2, … contando as ocorrências de baixo para cima (repetições expandidas). Uma Fundação de altura zero na cota do Térreo mostra o "0" logo abaixo da linha e o Térreo o "1" acima, como no modelo.
+  2. Rótulo de cada nível (nome em maiúsculas à esquerda, número à direita) logo acima da sua laje, na célula do núcleo; o nível mais alto (cobertura) só tem a laje e o rótulo acima dela.
+  3. Estreitamento (HIPÓTESE): o andar de cada nível acima da última ocorrência de tipo "Tipo" é desenhado só com o núcleo; a laje do primeiro deles (no modelo, o ROOFTOP) é a cobertura do corpo largo e tem a largura total. Sem nenhum "Tipo", nada estreita.
+  4. Solo (HIPÓTESE): linha do terreno na `Vento.cota_terreno` se informada; senão na cota do primeiro pavimento de tipo Térreo; senão na do nível mais baixo que não é fundação. Hachura em xadrez diagonal (token `borda_forte`).
+  5. Fundação: só representação gráfica, escolhida no painel do corte ("Fundação: Blocos e estacas / Sapatas", pedido do Eng. Rodrigo em 05/11/2026), lembrada nas preferências do usuário (`preferencias/corte/fundacao`, leitura tolerante); desenhada sob os quatro pilares do corpo (bordas e núcleo), fora de escala. O modelo de dados ainda NÃO tem tipo de fundação (nenhum campo criado); quando tiver, o corte passa a ler do modelo e o seletor sai ou vira só leitura. Não há bloco especial ("bloco do elevador").
+  6. Cotas: marcador de nível com sinal sempre explícito, 2 casas, sufixo "m" colado (ex.: "+61,35m", "-1,90m"); separador decimal da apresentação do projeto (vírgula, `unidades.formatar_numero`), unidade sempre metro (convenção de cota de nível em desenho), ao contrário do modelo, que usa ponto decimal. Pé-direito na cadeia: diferença de cotas N.O consecutivas, m, 2 casas, sem unidade, cor `cota_desenho`; texto que não cabe no intervalo é omitido e aparece com o zoom.
+  7. Escala vertical proporcional às cotas N.O (o topo do desenho é a laje do nível mais alto); largura fixa, sem escala.
 
 ## D-08 — Cota absoluta dos pavimentos e `Projeto.cota_referencia` (respondida em 05/11/2026)
 - Data: 05/11/2026. Item: C.9.3.

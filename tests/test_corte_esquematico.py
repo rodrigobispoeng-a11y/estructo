@@ -21,13 +21,13 @@ def _niveis():
     return [NivelCorte("t", "Térreo", 0.0, 3.0), NivelCorte("c", "Cobertura", 3.0, 3.0, True)]
 
 
-def test_estilo_padrao_e_provisorio(qtbot):
-    corte = CorteEsquematico()
-    qtbot.addWidget(corte)
-    assert isinstance(corte.estilo, EstiloCorteProvisorio)
+def test_estilo_provisorio_continua_disponivel_com_a_nota(qtbot):
+    # C.9.7: o padrão passou a ser o desenho-modelo (tests/test_corte_modelo.py); o provisório
+    # continua trocável e só ele mostra a nota de representação provisória
     assert "provisória" in AVISO_PROVISORIO
-    painel = PainelCorte()
+    painel = PainelCorte(EstiloCorteProvisorio())
     qtbot.addWidget(painel)
+    assert isinstance(painel.corte.estilo, EstiloCorteProvisorio)
     assert "provisória" in painel.nota.text().lower()
 
 

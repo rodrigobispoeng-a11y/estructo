@@ -58,9 +58,10 @@ def _gravar(j: JanelaEdificio, pilha: QUndoStack) -> None:
 def test_padroes_do_edificio_novo(qtbot):
     j = _janela(qtbot)
     assert j.classe_escolhida() == CC3 and j.classe.currentText().startswith("CC3")
-    assert j.resumo_classe.text() == RESUMO_CASOS_TIPICOS[CC3]
+    # revisão de texto do D.4: o resumo da classe e a nota "adote CC3" saíram da tela para o ⓘ da classe
+    assert j.ajuda_classe.texto().startswith(RESUMO_CASOS_TIPICOS[CC3])
     assert ESCOPO_ATP[CC3] in j.escopo_atp.text()
-    assert "adote CC3" in j.nota_cc3.texto.text() and "5.3.3" in j.nota_cc3.texto.text()
+    assert "adote CC3" in j.ajuda_classe.texto() and "5.3.3" in j.ajuda_classe.texto()
     assert j.atp_responsavel.text() == "" and not j.atp_dispensada.isChecked()
     # CC3: a dispensa não existe (5.3.5); justificativa só com a dispensa marcada
     assert not j.atp_dispensada.isEnabled() and not j.atp_justificativa.isEnabled()
@@ -75,7 +76,7 @@ def test_resumo_e_escopo_acompanham_a_classe(qtbot):
     j = _janela(qtbot)
     for classe in (CC1, CC2, CC3):
         _classe(j, classe)
-        assert j.resumo_classe.text() == RESUMO_CASOS_TIPICOS[classe]
+        assert j.ajuda_classe.texto().startswith(RESUMO_CASOS_TIPICOS[classe])   # revisão de texto do D.4: ⓘ
         assert ESCOPO_ATP[classe] in j.escopo_atp.text()
         assert j.atp_dispensada.isEnabled() == (classe != CC3)
 
@@ -233,7 +234,7 @@ def test_sem_alteracao_preserva_valores_e_data(qtbot):
 def test_classe_desconhecida_preservada_ate_escolher(qtbot):
     j = _janela(qtbot, _edificio(classe_consequencia="CC9"))
     assert j.classe_escolhida() == "CC9"
-    assert "desconhecida" in j.resumo_classe.text()
+    assert "desconhecida" in j.ajuda_classe.texto()                  # revisão de texto do D.4: ⓘ da classe
     assert "CC9" in j.pendencias.text()
     assert not j.edificio_alterado()
     _classe(j, CC3)

@@ -32,3 +32,9 @@ Pendências: a licença de cada candidata é conferida de novo na versão escolh
 
 Não distribuído (direito autoral): a figura das isopletas da NBR 6123 e qualquer digitalização
 dela. O arquivo de isopletas é do escritório e fica fora do repositório (`docs/formatos/isopletas.md`).
+
+## Ícones
+
+Família única de ícones SVG de traço fino desenhada para o próprio Estructo (`estructo_ui/tema/icones/`),
+sem dependência externa; licença do projeto (GPL-3.0). D.4.1 acrescentou `ajuda.svg` (ⓘ do botão de
+ajuda), no mesmo traço (1,5 px, cantos arredondados, cor `texto_secundario`).

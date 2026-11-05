@@ -34,6 +34,11 @@ edifício; o OK dela devolve o `Vento`, guardado na janela e gravado no edifíci
 C.13.2: o botão "Definir redução…" da aba Cargas abre `JanelaReducao` do mesmo modo (cópia de trabalho,
 OK devolve a `ReducaoSobrecarga`, gravada com o OK desta janela no mesmo passo de desfazer). Um
 pavimento removido na tabela sai também da lista de pavimentos excluídos da redução.
+
+D.4.1 (pedido do Eng. Rodrigo, 05/11/2026; guia em `docs/interface/guia-de-textos.md`): rótulos curtos,
+faixas de uma linha, explicações longas no botão de ajuda ⓘ (`estructo_ui.widgets.ajuda`); dados do
+projeto inteiro (número, obra, norma) num grupo próprio na aba Gerais; espaçamentos em múltiplos do
+token `ESPACOS.unidade_px`. Comportamento inalterado.
 """
 from __future__ import annotations
 
@@ -68,8 +73,9 @@ from estructo_ui.janelas.materiais import EditorMateriais, SubstituirMateriais
 from estructo_ui.janelas.reducao import JanelaReducao, resumo_reducao
 from estructo_ui.janelas.vento import JanelaVento, resumo_vento
 from estructo_ui.ribbon import COMANDO_CRITERIOS_POR_TIPO
-from estructo_ui.tema import CORES
+from estructo_ui.tema import ESPACOS
 from estructo_ui.tema.qt import icone
+from estructo_ui.widgets.ajuda import BotaoAjuda, com_ajuda
 from estructo_ui.widgets.corte_esquematico import TEXTO_COTA_ABSOLUTA, NivelCorte, PainelCorte, formatar_cota
 
 COLUNAS_PAVIMENTOS = [
@@ -83,40 +89,97 @@ COLUNAS_PAVIMENTOS = [
 COLUNAS_CORPOS = [Coluna("nome", "Corpo", obrigatorio=True)]
 ABAS_EDIFICIO = ("Gerais", "Modelo", "Pavimentos", "Materiais", "Cobrimentos e incêndio", "Cargas", "Critérios",
                  "Gerenciamento")
-TIPO_ESTRUTURA = "Concreto armado e protendido (único escopo do Estructo)."
-COLUNAS_RESUMO_CRITERIOS = ("Tipo de elemento", "Critérios no catálogo", "Sobrescritas do escritório",
-                            "Sobrescritas do edifício/pavimentos")
+TIPO_ESTRUTURA = "Concreto armado e protendido"
+# D.4.1 (revisão de textos, guia em docs/interface/guia-de-textos.md): rótulos curtos e faixas de uma
+# linha na tela; explicação, norma completa e hipóteses no botão de ajuda (ⓘ).
+COLUNAS_RESUMO_CRITERIOS = ("Tipo de elemento", "No catálogo", "Escritório", "Este edifício")
 ROTULO_MODELO = {"IV": "Modelo IV — grelhas dos pavimentos + pórtico espacial",
                  "VI": "Modelo VI — lajes no modelo global"}
-AVISO_MODELO = ("Análise ainda não implementada: a escolha só fica registrada no edifício. "
-                "Padrão Modelo IV (hipótese, DUVIDAS D-05).")
-AVISO_NORMA_PROJETO = "A norma vale para o projeto inteiro: todos os edifícios, critérios e cobrimentos."
-AVISO_MATERIAIS_PROJETO = ("Os materiais valem para o projeto inteiro: a lista é a mesma em todos os edifícios "
-                           "(alterar aqui muda o projeto, não só este edifício).")
-AVISO_DURABILIDADE_PROJETO = ("Durabilidade e incêndio valem para o projeto inteiro: regiões e TRRF são os mesmos "
-                              "em todos os edifícios.")
-AVISO_NUMERO_PROJETO = "O número do projeto vale para o projeto inteiro: é o mesmo em todos os edifícios."
+AVISO_MODELO = "Análise ainda não implementada: a escolha só fica registrada."
+AJUDA_MODELO = ("A análise global ainda não existe no Estructo: o modelo escolhido fica gravado no edifício "
+                "e será usado quando houver análise.\n\nPadrão: Modelo IV (hipótese adotada até decisão; "
+                "dúvida D-05).")
+TITULO_GRUPO_PROJETO = "Projeto (todos os edifícios)"
+AJUDA_GRUPO_PROJETO = ("Estes dados são do projeto inteiro: valem para todos os edifícios.\n\n"
+                       "Obra, cliente e endereço se editam em Propriedades do projeto.")
+AVISO_NORMA_PROJETO = ("A norma vale para o projeto inteiro: todos os edifícios, critérios e cobrimentos.\n\n"
+                       "NBR 6118:2026 é o padrão. O perfil NBR 6118:2014 existe só para validar contra o TQS "
+                       "(V22/V23/V25 usam 2014).")
+AVISO_NORMA_2014 = "Perfil 2014: só para validar contra o TQS."
+AVISO_MATERIAIS_PROJETO = "Lista do projeto inteiro: a mesma em todos os edifícios."
+AJUDA_MATERIAIS_PROJETO = ("Os materiais pertencem ao projeto, não ao edifício: alterar aqui muda a lista de "
+                           "todos os edifícios. Grava com o OK desta janela.")
+AVISO_DURABILIDADE_PROJETO = "Regiões e TRRF do projeto inteiro: os mesmos em todos os edifícios."
+AJUDA_DURABILIDADE_PROJETO = ("Classe de agressividade por região, cobrimentos e situação de incêndio pertencem ao "
+                              "projeto: alterar aqui muda todos os edifícios. Grava com o OK desta janela.")
+AJUDA_TITULO = ("Título de apresentação em pranchas e relatórios. O nome continua sendo o identificador do "
+                "edifício no projeto.")
 # campos do Edificio que a janela edita; os demais (id, datas, campos futuros) passam do original intactos
 CAMPOS_EDITADOS = ("nome", "uso", "titulo", "descricao", "pavimentos", "corpos", "juntas", "modelo_estrutural",
                    "classe_consequencia", "atp_responsavel", "atp_dispensada", "atp_justificativa_dispensa",
                    "vida_util_projeto_anos", "vento", "reducao_sobrecarga")
 # C.9.5: textos da tela (os resumos normativos vêm do domínio, consequencia_6118)
-TITULO_GRUPO_ATP = "Avaliação técnica de projeto e vida útil"
+TITULO_GRUPO_ATP = "ATP e vida útil"
+AJUDA_ATP = ("Avaliação técnica de projeto (ATP) e vida útil de projeto, NBR 6118:2023/Em1:2026: classe de "
+             "consequência (5.3, tabela 5.1), ATP (5.3.4 a 5.3.6) e vida útil (6.2.4).")
 NOTA_DUVIDA_CC3 = "Na dúvida sobre a classe, adote CC3 (NBR 6118:2023/Em1:2026, 5.3.3)."
-ROTULO_DISPENSA = "ATP dispensada por acordo formalizado (só CC1 e CC2, 5.3.5)"
-AVISO_DISPENSA_DESMARCADA = ("Dispensa da ATP desmarcada: na CC3 a avaliação técnica de projeto é obrigatória "
-                             "(NBR 6118:2023/Em1:2026, 5.3.5). A justificativa escrita continua guardada.")
-AVISO_JUSTIFICATIVA = ("Justificativa obrigatória: registre o acordo entre projetista e contratante que dispensa "
-                       "a ATP (5.3.5).")
-AVISO_ATP_2014 = ("Não se aplica ao perfil NBR 6118:2014 (só validação): classe de consequência, ATP e vida útil de "
-                  "projeto são da NBR 6118:2023/Em1:2026. Os valores ficam guardados no edifício.")
+ROTULO_DISPENSA = "Dispensar ATP (acordo formal)"
+AJUDA_DISPENSA = ("A dispensa só existe em CC1 e CC2 (NBR 6118:2023/Em1:2026, 5.3.5), por acordo formalizado "
+                  "entre projetista e contratante. Registre o acordo na justificativa (documento, data e partes).")
+AVISO_DISPENSA_DESMARCADA = "Dispensa desmarcada: na CC3 a ATP é obrigatória (5.3.5). A justificativa fica guardada."
+AVISO_JUSTIFICATIVA = "Informe a justificativa da dispensa (5.3.5)."
+AVISO_ATP_2014 = "Não se aplica ao perfil 2014; os valores ficam guardados."
+AJUDA_ATP_2014 = ("Classe de consequência, ATP e vida útil de projeto são da NBR 6118:2023/Em1:2026. No perfil "
+                  "NBR 6118:2014 (só validação contra o TQS) o grupo fica desabilitado e os valores continuam "
+                  "gravados no edifício.")
+AJUDA_VIDA = (f"Vida útil de projeto em anos. Os procedimentos da NBR 6118:2023/Em1:2026 consideram "
+              f"{VIDA_UTIL_PROJETO_PADRAO_ANOS} anos (6.2.4); outro valor deve ser acordado com o contratante, "
+              "conferindo durabilidade e cobrimentos.")
+AJUDA_CORPOS = ("Corpos são partes do edifício separadas por junta. Corpos diferentes não se unem por "
+                "coincidência de nível.\n\nJunta: liga dois corpos; abertura em cm.")
+AJUDA_PAVIMENTOS = ("Lista de cima para baixo; selecione aqui ou no corte.\n\n"
+                    "Cota N.O: cota absoluta do nível osso (Z global do edifício).\n"
+                    "Altura: distância até o nível de cima (zero só na Fundação).\n"
+                    "Repetições: quantas vezes o pavimento se repete (tipo).\n\n"
+                    "Recalcular cotas: refaz as cotas de baixo para cima (cota + altura × repetições); "
+                    "a do pavimento mais baixo fica como está.")
+AJUDA_OCORRENCIAS = ("Um pavimento com repetições ocorre várias vezes no edifício. Alterar o pavimento muda "
+                     "todas as ocorrências listadas.")
+AJUDA_CRITERIOS = ("No catálogo: critérios disponíveis para o tipo.\n"
+                   "Escritório: sobrescritas do escritório (valem em todos os edifícios).\n"
+                   "Este edifício: sobrescritas do edifício e dos seus pavimentos.\n\n"
+                   "Os critérios seguem a norma em uso (aba Gerais). O que for alterado na janela de critérios "
+                   "grava com o OK daquela janela.")
+AJUDA_GERENCIAMENTO = ("Somente leitura. Datas do edifício em hora local: \"Modificado em\" muda com o OK que "
+                       "altera o edifício; \"—\" = desconhecida (arquivo anterior). A revisão do projeto sobe a "
+                       "cada alteração gravada.")
+AJUDA_COTA_DIALOGO = ("As cotas de todos os pavimentos se deslocam do mesmo valor; alturas e repetições não "
+                      "mudam.\n\nGrava com o OK da janela Dados do edifício (um passo de desfazer).")
 VIDA_UTIL_MAXIMA_ANOS = 500   # limite só do campo (digitação); o domínio exige inteiro > 0
+_U = ESPACOS.unidade_px       # espaçamentos em múltiplos do token (D.4.1)
 
 
 def aviso_vida_util(anos: int) -> str:
-    return (f"Vida útil de projeto de {anos} anos, diferente de {VIDA_UTIL_PROJETO_PADRAO_ANOS}: os procedimentos "
-            f"da norma consideram {VIDA_UTIL_PROJETO_PADRAO_ANOS} anos (NBR 6118:2023/Em1:2026, 6.2.4). "
-            "Confira durabilidade e cobrimentos com o contratante.")
+    return (f"{anos} anos, diferente do padrão de {VIDA_UTIL_PROJETO_PADRAO_ANOS} (6.2.4): "
+            "confira durabilidade e cobrimentos.")
+
+
+def _formulario(pai: QWidget | None = None) -> QFormLayout:
+    """Formulário com rótulos à esquerda e espaçamentos do tema (D.4.1)."""
+    formulario = QFormLayout(pai) if pai is not None else QFormLayout()
+    formulario.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+    formulario.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+    formulario.setHorizontalSpacing(3 * _U)
+    formulario.setVerticalSpacing(2 * _U)
+    return formulario
+
+
+def _nota(texto: str) -> QLabel:
+    """Texto secundário curto (cor pelo tema, papel "secundario")."""
+    rotulo = QLabel(texto)
+    rotulo.setWordWrap(True)
+    rotulo.setProperty("papel", "secundario")
+    return rotulo
 
 
 def rotulo_classe(classe: str) -> str:
@@ -267,19 +330,17 @@ class DialogoDefinirCota(QDialog):
         self.setObjectName("dialogoDefinirCota")
         self.setWindowTitle(f"Definir cota — {titulo_nivel}")
         coluna = QVBoxLayout(self)
-        coluna.addWidget(QLabel(f"<b>{titulo_nivel}</b>: cota atual {formatar_cota(cota_atual)}"))
-        formulario = QFormLayout()
+        coluna.setSpacing(2 * _U)
+        formulario = _formulario()
+        formulario.addRow("Cota atual", QLabel(formatar_cota(cota_atual)))
         un = u.unidade_de_apresentacao("comprimento")
         self.campo = CampoNumerico("comprimento", cota_atual, casas=3 if un == "m" else 1)
         self.campo.setObjectName("campoCotaAbsoluta")
-        formulario.addRow("Cota absoluta (N.O)", self.campo)
+        # D.4.1: a nota de duas linhas (deslocamento e gravação) passou para o ⓘ do campo
+        self.rotulo_campo = com_ajuda("Cota absoluta (N.O)", "Definir cota", AJUDA_COTA_DIALOGO)
+        formulario.addRow(self.rotulo_campo, self.campo)
         coluna.addLayout(formulario)
         coluna.addWidget(faixa_aviso(TEXTO_COTA_ABSOLUTA + ".", "info", "info"))
-        # duas linhas explícitas: rótulo com quebra automática em diálogo corta a última linha
-        nota = QLabel("As cotas de todos os pavimentos se deslocam do mesmo valor; alturas e repetições não mudam.\n"
-                      "Grava com o OK da janela Dados do edifício (um passo de desfazer).")
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
-        coluna.addWidget(nota)
         self.botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self.botoes.accepted.connect(self.accept)
         self.botoes.rejected.connect(self.reject)
@@ -335,10 +396,11 @@ class JanelaEdificio(QDialog):
             "Gerais": (self._aba_gerais(edificio), "edificio"),
             "Modelo": (self._aba_modelo(edificio), "eixos"),
             "Pavimentos": (self._aba_pavimentos(edificio), "pavimentos"),
-            "Materiais": (self._aba_do_projeto(self.materiais, AVISO_MATERIAIS_PROJETO, "avisoMateriaisProjeto"),
-                          "materiais"),
+            "Materiais": (self._aba_do_projeto(self.materiais, AVISO_MATERIAIS_PROJETO, AJUDA_MATERIAIS_PROJETO,
+                                               "avisoMateriaisProjeto"), "materiais"),
             "Cobrimentos e incêndio": (self._aba_do_projeto(rolagem_d, AVISO_DURABILIDADE_PROJETO,
-                                                            "avisoDurabilidadeProjeto"), "info"),
+                                                            AJUDA_DURABILIDADE_PROJETO, "avisoDurabilidadeProjeto"),
+                                       "info"),
             "Cargas": (self._aba_cargas(), "cargas"),
             "Critérios": (self._aba_criterios(), "criterios"),
             "Gerenciamento": (self._aba_gerenciamento(edificio), "menu"),
@@ -351,7 +413,7 @@ class JanelaEdificio(QDialog):
         self.pendencias = QLabel()
         self.pendencias.setObjectName("pendenciasEdificio")
         self.pendencias.setWordWrap(True)
-        self.pendencias.setStyleSheet(f"color:{CORES.texto_secundario};")
+        self.pendencias.setProperty("papel", "secundario")
         coluna.addWidget(self.pendencias)
         self.barra = BarraAplicarCancelar([self.tabela, self.tabela_corpos, self.tabela_juntas])
         self.barra.botao_aplicar.setText("Criar edifício" if novo else "OK")
@@ -404,42 +466,52 @@ class JanelaEdificio(QDialog):
 
     # --- montagem das abas -----------------------------------------------------------------
     def _aba_gerais(self, edificio: Edificio) -> QWidget:
-        """Duas colunas: identificação e tipo à esquerda; norma e ATP/vida útil (C.9.5) à direita,
-        porque o grupo da ATP depende do perfil normativo. Rolagem se a janela for baixa."""
+        """Duas colunas: edifício e projeto (número, obra, norma) à esquerda; ATP e vida útil (C.9.5)
+        à direita, porque o grupo da ATP depende do perfil normativo. Rolagem se a janela for baixa.
+        D.4.1: o que é do projeto inteiro fica num grupo com esse título (antes, uma faixa por campo)."""
         conteudo = QWidget()
+        conteudo.setMaximumWidth(1180)   # D.4.1 (V14): não esticar os campos em tela larga
         colunas = QHBoxLayout(conteudo)
+        colunas.setSpacing(3 * _U)
         coluna = QVBoxLayout()
         coluna_dir = QVBoxLayout()
+        for c in (coluna, coluna_dir):
+            c.setSpacing(3 * _U)
         colunas.addLayout(coluna, 1)
         colunas.addLayout(coluna_dir, 1)
-        dados = QGroupBox("Identificação")
-        formulario = QFormLayout(dados)
+
+        dados = QGroupBox("Edifício")
+        dados.setObjectName("grupoEdificio")
+        formulario = _formulario(dados)
         self.nome = QLineEdit(edificio.nome)
         self.nome.setObjectName("nomeEdificio")
         self.uso = QLineEdit(edificio.uso)
-        self.uso.setPlaceholderText("ex.: residencial, comercial, garagem")
+        self.uso.setPlaceholderText("residencial, comercial, garagem…")
         self.titulo = QLineEdit(edificio.titulo)
         self.titulo.setObjectName("tituloEdificio")
-        self.titulo.setPlaceholderText("título de apresentação (pranchas, relatórios); o nome continua o identificador")
+        self.titulo.setPlaceholderText("ex.: Torre Norte")
         self.descricao = QPlainTextEdit(edificio.descricao)
         self.descricao.setObjectName("descricaoEdificio")
-        self.descricao.setPlaceholderText("texto livre")
-        self.descricao.setFixedHeight(64)
-        formulario.addRow("Nome do edifício", self.nome)
-        formulario.addRow("Título do edifício", self.titulo)
+        self.descricao.setPlaceholderText("opcional")
+        self.descricao.setFixedHeight(16 * _U)
+        self.tipo_estrutura = QLabel(TIPO_ESTRUTURA)
+        self.tipo_estrutura.setObjectName("tipoEstrutura")
+        formulario.addRow("Nome", self.nome)
+        formulario.addRow(com_ajuda("Título", "Título", AJUDA_TITULO), self.titulo)
         formulario.addRow("Uso", self.uso)
         formulario.addRow("Descrição", self.descricao)
-        # número do projeto: do projeto inteiro (editável aqui, com faixa que diz isso)
+        formulario.addRow("Estrutura", self.tipo_estrutura)
+        coluna.addWidget(dados)
+
+        # dados do projeto inteiro: número (editável), obra (só leitura; edita-se em Propriedades do
+        # projeto) e norma em uso
+        projeto = com_ajuda(QGroupBox(TITULO_GRUPO_PROJETO), TITULO_GRUPO_PROJETO, AJUDA_GRUPO_PROJETO)
+        projeto.setObjectName("grupoProjeto")
+        formulario_p = _formulario(projeto)
         self.numero = QLineEdit(self.projeto.numero)
         self.numero.setObjectName("numeroProjeto")
         self.numero.setPlaceholderText("ex.: 2026-031")
-        caixa_numero = QVBoxLayout()
-        caixa_numero.setContentsMargins(0, 0, 0, 0)
-        caixa_numero.addWidget(self.numero)
-        self.aviso_numero = self._faixa(AVISO_NUMERO_PROJETO, "info", "info", "avisoNumeroProjeto")
-        caixa_numero.addWidget(self.aviso_numero)
-        formulario.addRow("Número do projeto", caixa_numero)
-        # dados da obra: pertencem ao projeto (editados no inspector do projeto); aqui só leitura
+        formulario_p.addRow("Nº do projeto", self.numero)
         obra = self.projeto.obra
         local = ", ".join(x for x in (obra.endereco, obra.cidade, obra.uf) if x)
         self.campos_obra: dict[str, QLineEdit] = {}
@@ -448,67 +520,63 @@ class JanelaEdificio(QDialog):
             campo = QLineEdit(valor or "—")
             campo.setObjectName(f"obra_{chave}")
             campo.setReadOnly(True)
-            campo.setToolTip("Dado da obra (projeto inteiro): edite em Propriedades do projeto.")
             self.campos_obra[chave] = campo
-            formulario.addRow(rotulo, campo)
-        coluna.addWidget(dados)
-
-        grupo_norma = QGroupBox("Norma em uso")
-        caixa_n = QVBoxLayout(grupo_norma)
-        linha_n = QFormLayout()
+            formulario_p.addRow(rotulo, campo)
         self.norma = QComboBox()
         self.norma.setObjectName("normaProjeto")
         self.norma.addItems(PERFIS_NORMA)
         self.norma.setCurrentText(self.projeto.norma)
-        linha_n.addRow("Perfil normativo do projeto", self.norma)
-        caixa_n.addLayout(linha_n)
-        caixa_n.addWidget(self._faixa(AVISO_NORMA_PROJETO, "info", "info", "avisoNormaProjeto"))
-        self.aviso_norma = self._faixa(AVISO_2014, "ambar", "aviso", "avisoNorma2014")
-        caixa_n.addWidget(self.aviso_norma)
+        self.rotulo_norma = com_ajuda("Norma", "Norma", AVISO_NORMA_PROJETO)
+        formulario_p.addRow(self.rotulo_norma, self.norma)
+        self.aviso_norma = self._faixa(AVISO_NORMA_2014, "ambar", "aviso", "avisoNorma2014",
+                                       ("Perfil NBR 6118:2014", AVISO_2014))
+        formulario_p.addRow(self.aviso_norma)
         self.faixa_invalidados = faixa_aviso("", "ambar", "aviso")
         self.faixa_invalidados.setObjectName("invalidados")
         self.invalidados = self.faixa_invalidados.findChildren(QLabel)[1]
         self.invalidados.setWordWrap(True)
-        caixa_n.addWidget(self.faixa_invalidados)
-        coluna_dir.addWidget(grupo_norma)
+        formulario_p.addRow(self.faixa_invalidados)
+        coluna.addWidget(projeto)
+        coluna.addStretch(1)
+
         coluna_dir.addWidget(self._grupo_atp(edificio))
         coluna_dir.addStretch(1)
-
-        grupo_tipo = QGroupBox("Tipo de estrutura")
-        caixa_t = QVBoxLayout(grupo_tipo)
-        self.tipo_estrutura = faixa_aviso(TIPO_ESTRUTURA, "info", "info")
-        self.tipo_estrutura.setObjectName("tipoEstrutura")
-        caixa_t.addWidget(self.tipo_estrutura)
-        coluna.addWidget(grupo_tipo)
-        coluna.addStretch(1)
         rolagem = QScrollArea()
         rolagem.setWidgetResizable(True)
         rolagem.setFrameShape(QFrame.Shape.NoFrame)
         rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        rolagem.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         rolagem.setWidget(conteudo)
         return rolagem
 
     @staticmethod
-    def _faixa(texto: str, tipo: str, nome_icone: str, nome: str) -> QFrame:
-        """Faixa (ícone + texto) com quebra de linha e o rótulo de texto acessível em `.texto`."""
+    def _faixa(texto: str, tipo: str, nome_icone: str, nome: str, ajuda: tuple[str, str] | None = None) -> QFrame:
+        """Faixa (ícone + texto) com quebra de linha e o rótulo de texto acessível em `.texto`;
+        `ajuda` = (título, texto) põe um ⓘ no fim da faixa com o detalhe (D.4.1)."""
         faixa = faixa_aviso(texto, tipo, nome_icone)
         faixa.setObjectName(nome)
         faixa.texto = faixa.findChildren(QLabel)[1]
         faixa.texto.setWordWrap(True)
+        if ajuda is not None:
+            faixa.botao_ajuda = BotaoAjuda(*ajuda)
+            faixa.layout().addWidget(faixa.botao_ajuda, 0, Qt.AlignmentFlag.AlignVCenter)
         return faixa
 
     def _grupo_atp(self, edificio: Edificio) -> QWidget:
         """C.9.5: classe de consequência (tabela 5.1), ATP (5.3.4 a 5.3.6) e vida útil (6.2.4).
-        Classe desconhecida no arquivo continua como item próprio até o usuário escolher."""
-        grupo = QGroupBox(TITULO_GRUPO_ATP)
+        Classe desconhecida no arquivo continua como item próprio até o usuário escolher.
+        D.4.1: um formulário só (rótulos alinhados); o resumo da classe e a nota da CC3 vão para o ⓘ
+        da classe; o detalhe da dispensa e da vida útil, para os ⓘ deles."""
+        grupo = com_ajuda(QGroupBox(TITULO_GRUPO_ATP), TITULO_GRUPO_ATP, AJUDA_ATP)
         grupo.setObjectName("grupoATP")
         caixa = QVBoxLayout(grupo)
-        self.faixa_atp_2014 = self._faixa(AVISO_ATP_2014, "ambar", "aviso", "avisoATP2014")
+        caixa.setSpacing(2 * _U)
+        self.faixa_atp_2014 = self._faixa(AVISO_ATP_2014, "ambar", "aviso", "avisoATP2014",
+                                          ("Perfil NBR 6118:2014", AJUDA_ATP_2014))
         caixa.addWidget(self.faixa_atp_2014)
         self.campos_atp = QWidget()   # desabilitado inteiro no perfil 2014 (a faixa acima continua legível)
-        caixa_c = QVBoxLayout(self.campos_atp)
-        caixa_c.setContentsMargins(0, 0, 0, 0)
-        formulario = QFormLayout()
+        formulario = _formulario(self.campos_atp)
+        formulario.setContentsMargins(0, 0, 0, 0)
         self.classe = QComboBox()
         self.classe.setObjectName("classeConsequencia")
         for c in CLASSES_CONSEQUENCIA:
@@ -516,42 +584,33 @@ class JanelaEdificio(QDialog):
         if edificio.classe_consequencia not in CLASSES_CONSEQUENCIA:
             self.classe.addItem(rotulo_classe(str(edificio.classe_consequencia)), edificio.classe_consequencia)
         self.classe.setCurrentIndex(self.classe.findData(edificio.classe_consequencia))
-        formulario.addRow("Classe de consequência", self.classe)
-        caixa_c.addLayout(formulario)
-        self.resumo_classe = QLabel()
-        self.resumo_classe.setObjectName("resumoClasse")
-        self.resumo_classe.setWordWrap(True)
-        self.resumo_classe.setStyleSheet(f"color:{CORES.texto_secundario};")
-        caixa_c.addWidget(self.resumo_classe)
-        self.escopo_atp = QLabel()
+        rotulo_classe_ = com_ajuda("Classe de consequência", "Classe de consequência", "")
+        self.ajuda_classe = rotulo_classe_.botao_ajuda   # texto do domínio, trocado com a classe
+        formulario.addRow(rotulo_classe_, self.classe)
+        self.escopo_atp = _nota("")
         self.escopo_atp.setObjectName("escopoATP")
-        self.escopo_atp.setWordWrap(True)
-        caixa_c.addWidget(self.escopo_atp)
-        self.nota_cc3 = self._faixa(NOTA_DUVIDA_CC3, "info", "info", "notaDuvidaCC3")
-        caixa_c.addWidget(self.nota_cc3)
+        formulario.addRow("", self.escopo_atp)
 
-        formulario_atp = QFormLayout()
         self.atp_responsavel = QLineEdit(edificio.atp_responsavel if isinstance(edificio.atp_responsavel, str) else "")
         self.atp_responsavel.setObjectName("atpResponsavel")
-        self.atp_responsavel.setPlaceholderText("avaliador independente (nome e registro profissional)")
-        formulario_atp.addRow("Responsável pela ATP", self.atp_responsavel)
+        self.atp_responsavel.setPlaceholderText("nome e registro profissional")
+        formulario.addRow("Responsável ATP", self.atp_responsavel)
         self.atp_dispensada = QCheckBox(ROTULO_DISPENSA)
         self.atp_dispensada.setObjectName("atpDispensada")
         self.atp_dispensada.setChecked(edificio.atp_dispensada is True)
-        formulario_atp.addRow("", self.atp_dispensada)
+        self.linha_dispensa = com_ajuda(self.atp_dispensada, "Dispensa da ATP", AJUDA_DISPENSA)
+        formulario.addRow("", self.linha_dispensa)
         self.atp_justificativa = QLineEdit(edificio.atp_justificativa_dispensa
                                            if isinstance(edificio.atp_justificativa_dispensa, str) else "")
         self.atp_justificativa.setObjectName("atpJustificativa")
-        self.atp_justificativa.setPlaceholderText("registro do acordo (documento, data, partes)")
-        formulario_atp.addRow("Justificativa da dispensa", self.atp_justificativa)
-        caixa_c.addLayout(formulario_atp)
+        self.atp_justificativa.setPlaceholderText("documento, data e partes do acordo")
+        formulario.addRow("Justificativa", self.atp_justificativa)
         self.aviso_justificativa = self._faixa(AVISO_JUSTIFICATIVA, "erro", "erro", "avisoJustificativaATP")
-        caixa_c.addWidget(self.aviso_justificativa)
+        formulario.addRow(self.aviso_justificativa)
         self.aviso_dispensa = self._faixa(AVISO_DISPENSA_DESMARCADA, "ambar", "aviso", "avisoDispensaDesmarcada")
         self.aviso_dispensa.hide()
-        caixa_c.addWidget(self.aviso_dispensa)
+        formulario.addRow(self.aviso_dispensa)
 
-        formulario_vida = QFormLayout()
         self.vida_util = QSpinBox()
         self.vida_util.setObjectName("vidaUtilProjeto")
         self.vida_util.setRange(1, VIDA_UTIL_MAXIMA_ANOS)
@@ -561,18 +620,20 @@ class JanelaEdificio(QDialog):
                                       and 1 <= vida <= VIDA_UTIL_MAXIMA_ANOS)
         self.vida_util.setValue(vida if self._vida_original_valida else VIDA_UTIL_PROJETO_PADRAO_ANOS)
         self._vida_tocada = False
-        formulario_vida.addRow("Vida útil de projeto", self.vida_util)
-        caixa_c.addLayout(formulario_vida)
+        self.vida_util.setMaximumWidth(30 * _U)
+        formulario.addRow(com_ajuda("Vida útil", "Vida útil de projeto", AJUDA_VIDA), self.vida_util)
         self.aviso_vida = self._faixa("", "ambar", "aviso", "avisoVidaUtil")
-        caixa_c.addWidget(self.aviso_vida)
+        formulario.addRow(self.aviso_vida)
         caixa.addWidget(self.campos_atp)
         return grupo
 
     def _aba_modelo(self, edificio: Edificio) -> QWidget:
         pagina = QWidget()
         coluna = QVBoxLayout(pagina)
-        grupo_modelo = QGroupBox("Modelo estrutural (análise global)")
+        coluna.setSpacing(3 * _U)
+        grupo_modelo = QGroupBox("Modelo estrutural")
         caixa_m = QVBoxLayout(grupo_modelo)
+        caixa_m.setSpacing(_U)
         self.grupo_modelo = QButtonGroup(self)
         self.botoes_modelo: dict[str, QRadioButton] = {}
         for k, modelo in enumerate(MODELOS_ESTRUTURAIS):
@@ -581,17 +642,16 @@ class JanelaEdificio(QDialog):
             botao.setChecked(edificio.modelo_estrutural == modelo)
             self.grupo_modelo.addButton(botao, k)
             self.botoes_modelo[modelo] = botao
-            descricao = QLabel(DESCRICOES_MODELO[modelo])
+            descricao = _nota(DESCRICOES_MODELO[modelo])
             descricao.setObjectName(f"descricaoModelo{modelo}")
-            descricao.setWordWrap(True)
-            descricao.setStyleSheet(f"color:{CORES.texto_secundario}; margin-left:22px;")
+            descricao.setContentsMargins(6 * _U, 0, 0, _U)   # alinhada ao texto do botão de rádio
             caixa_m.addWidget(botao)
             caixa_m.addWidget(descricao)
         if edificio.modelo_estrutural not in MODELOS_ESTRUTURAIS:
             caixa_m.addWidget(faixa_aviso(f"Modelo gravado no arquivo é desconhecido ({edificio.modelo_estrutural}): "
                                           "escolha um dos modelos acima.", "erro", "erro"))
-        self.aviso_modelo = faixa_aviso(AVISO_MODELO)
-        self.aviso_modelo.setObjectName("avisoModelo")
+        self.aviso_modelo = self._faixa(AVISO_MODELO, "ambar", "aviso", "avisoModelo",
+                                        ("Modelo estrutural", AJUDA_MODELO))
         caixa_m.addWidget(self.aviso_modelo)
         coluna.addWidget(grupo_modelo)
         coluna.addWidget(self._grupo_corpos(edificio), 1)
@@ -600,53 +660,57 @@ class JanelaEdificio(QDialog):
     def _aba_pavimentos(self, edificio: Edificio) -> QWidget:
         pagina = QWidget()
         caixa = QVBoxLayout(pagina)
-        caixa.addWidget(QLabel("<b>Pavimentos (de cima para baixo)</b> — selecione aqui ou no corte à esquerda"))
+        caixa.setSpacing(3 * _U)
+        grupo = com_ajuda(QGroupBox("Pavimentos"), "Pavimentos", AJUDA_PAVIMENTOS)
+        grupo.setObjectName("grupoPavimentos")
+        caixa_t = QVBoxLayout(grupo)
         linhas = [self._linha(p) for p in sorted(edificio.pavimentos, key=_ordem_vertical, reverse=True)]
         self.tabela = TabelaEditavel(COLUNAS_PAVIMENTOS, linhas)
         self.tabela.setObjectName("tabelaPavimentos")
-        caixa.addWidget(self.tabela, 3)
+        caixa_t.addWidget(self.tabela, 1)
         botoes = QHBoxLayout()
+        botoes.setSpacing(2 * _U)
         self.botao_adicionar = QPushButton("Adicionar acima")
         self.botao_adicionar_abaixo = QPushButton("Adicionar abaixo")
         self.botao_remover = QPushButton("Remover")
         self.botao_encadear = QPushButton("Recalcular cotas")
-        self.botao_encadear.setToolTip("Recalcula as cotas de baixo para cima (cota + altura × repetições); "
-                                       "a cota do pavimento mais baixo fica como está.")
+        self.botao_encadear.setToolTip("Cotas de baixo para cima: cota + altura × repetições.")
         for b in (self.botao_adicionar, self.botao_adicionar_abaixo, self.botao_remover, self.botao_encadear):
             botoes.addWidget(b)
         botoes.addStretch(1)
-        caixa.addLayout(botoes)
+        caixa_t.addLayout(botoes)
+        caixa.addWidget(grupo, 3)
         self.instancias = QLabel()
         self.instancias.setObjectName("quadroInstancias")
         self.instancias.setWordWrap(True)
         self.instancias.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.instancias.setStyleSheet(f"background:{CORES.fundo_painel}; border:1px solid {CORES.borda}; padding:6px;")
+        self.instancias.setContentsMargins(2 * _U, 2 * _U, 2 * _U, 2 * _U)
         rolagem = QScrollArea()
         rolagem.setWidgetResizable(True)
+        rolagem.setFrameShape(QFrame.Shape.NoFrame)
         rolagem.setWidget(self.instancias)
-        caixa.addWidget(QLabel("<b>Instâncias do pavimento selecionado</b>"))
-        caixa.addWidget(rolagem, 2)
+        grupo_i = com_ajuda(QGroupBox("Ocorrências"), "Ocorrências", AJUDA_OCORRENCIAS)
+        grupo_i.setObjectName("grupoOcorrencias")
+        QVBoxLayout(grupo_i).addWidget(rolagem)
+        caixa.addWidget(grupo_i, 2)
         return pagina
 
     @staticmethod
-    def _aba_do_projeto(conteudo: QWidget, aviso: str, nome: str) -> QWidget:
-        """Aba com dado do projeto (não do edifício): faixa informativa com ícone e texto no topo."""
+    def _aba_do_projeto(conteudo: QWidget, aviso: str, ajuda: str, nome: str) -> QWidget:
+        """Aba com dado do projeto (não do edifício): faixa de uma linha com ícone, texto e ⓘ no topo."""
         pagina = QWidget()
         coluna = QVBoxLayout(pagina)
-        faixa = faixa_aviso(aviso, "info", "info")
-        faixa.setObjectName(nome)
-        coluna.addWidget(faixa)
+        coluna.setSpacing(2 * _U)
+        coluna.addWidget(JanelaEdificio._faixa(aviso, "info", "info", nome, ("Dado do projeto", ajuda)))
         coluna.addWidget(conteudo, 1)
         return pagina
 
     def _grupo_corpos(self, edificio: Edificio) -> QWidget:
-        grupo_cj = QGroupBox("Corpos e juntas")
+        grupo_cj = com_ajuda(QGroupBox("Corpos e juntas"), "Corpos e juntas", AJUDA_CORPOS)
+        grupo_cj.setObjectName("grupoCorposJuntas")
         coluna = QVBoxLayout(grupo_cj)
-        nota = QLabel("Corpos são partes do edifício separadas por junta: não se unem por coincidência de nível.")
-        nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
-        coluna.addWidget(nota)
         linha_cj = QHBoxLayout()
+        linha_cj.setSpacing(3 * _U)
         self.tabela_corpos = TabelaEditavel(COLUNAS_CORPOS, [{"nome": c.nome, "id": c.id} for c in edificio.corpos])
         nomes = {c.id: c.nome for c in edificio.corpos}
         self.tabela_juntas = TabelaEditavel(
@@ -661,6 +725,7 @@ class JanelaEdificio(QDialog):
             mais.clicked.connect(lambda _=False, t=tabela, r=rotulo: self._adicionar_simples(t, r))
             menos.clicked.connect(lambda _=False, t=tabela: self._remover_selecionada(t))
             linha_b = QHBoxLayout()
+            linha_b.setSpacing(2 * _U)
             linha_b.addWidget(mais)
             linha_b.addWidget(menos)
             linha_b.addStretch(1)
@@ -674,6 +739,10 @@ class JanelaEdificio(QDialog):
         por tipo de elemento (C.10). A edição é na janela de critérios."""
         pagina = QWidget()
         coluna = QVBoxLayout(pagina)
+        grupo = com_ajuda(QGroupBox("Critérios por tipo de elemento"), "Critérios", AJUDA_CRITERIOS)
+        grupo.setObjectName("grupoResumoCriterios")
+        caixa = QVBoxLayout(grupo)
+        caixa.setSpacing(2 * _U)
         self.resumo_criterios = QTableWidget(len(cr.TIPOS_ELEMENTO_CRITERIO), len(COLUNAS_RESUMO_CRITERIOS))
         self.resumo_criterios.setObjectName("resumoCriterios")
         self.resumo_criterios.setHorizontalHeaderLabels(COLUNAS_RESUMO_CRITERIOS)
@@ -684,22 +753,15 @@ class JanelaEdificio(QDialog):
         cabecalho = self.resumo_criterios.horizontalHeader()
         cabecalho.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         cabecalho.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        coluna.addWidget(self.resumo_criterios, 1)
-        nota = QLabel("Sobrescritas do escritório valem para todos os edifícios; as do edifício e dos seus "
-                      "pavimentos, só para este. Critérios valem com a norma em uso (aba Gerais).")
-        nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
-        coluna.addWidget(nota)
+        caixa.addWidget(self.resumo_criterios, 1)
         linha = QHBoxLayout()
+        linha.setSpacing(2 * _U)
         self.botao_criterios = QPushButton(icone("criterios"), "Abrir critérios…")
         self.botao_criterios.setObjectName("atalhoCriterios")
         linha.addWidget(self.botao_criterios)
-        aviso = QLabel("Clique duas vezes num tipo para abrir os critérios dele. O que for alterado na "
-                       "janela de critérios grava com o OK daquela janela.")
-        aviso.setWordWrap(True)
-        aviso.setStyleSheet(f"color:{CORES.texto_secundario};")
-        linha.addWidget(aviso, 1)
-        coluna.addLayout(linha)
+        linha.addWidget(_nota("Duplo clique num tipo abre os critérios dele."), 1)
+        caixa.addLayout(linha)
+        coluna.addWidget(grupo, 1)
         self._preencher_resumo_criterios()
         return pagina
 
@@ -740,8 +802,10 @@ class JanelaEdificio(QDialog):
         """Somente leitura: o que o domínio já guarda; o que não existe aparece como "—"."""
         pagina = QWidget()
         coluna = QVBoxLayout(pagina)
-        grupo = QGroupBox("Controle do projeto (somente leitura)")
-        formulario = QFormLayout(grupo)
+        grupo = com_ajuda(QGroupBox("Controle do projeto"), "Controle do projeto", AJUDA_GERENCIAMENTO)
+        grupo.setObjectName("grupoGerenciamento")
+        grupo.setMaximumWidth(150 * _U)
+        formulario = _formulario(grupo)
         autores = ", ".join(self.projeto.obra.autores)
         self.campos_gerenciamento: dict[str, QLineEdit] = {}
         for chave, rotulo, valor in (
@@ -749,41 +813,39 @@ class JanelaEdificio(QDialog):
                 ("autores", "Autores", autores),
                 ("criado", "Criado em", formatar_data_hora(edificio.criado_em)),
                 ("alterado", "Modificado em", formatar_data_hora(edificio.modificado_em)),
-                ("id_edificio", "Identificador do edifício", edificio.id),
-                ("id_projeto", "Identificador do projeto", self.projeto.id)):
+                ("id_edificio", "ID do edifício", edificio.id),
+                ("id_projeto", "ID do projeto", self.projeto.id)):
             campo = QLineEdit(valor or "—")
             campo.setObjectName(f"gerenciamento_{chave}")
             campo.setReadOnly(True)
             self.campos_gerenciamento[chave] = campo
             formulario.addRow(rotulo, campo)
         coluna.addWidget(grupo)
-        nota = QLabel("Datas do edifício (hora local): \"Modificado em\" é atualizada pelo OK que altera o "
-                      "edifício; \"—\" = desconhecida (arquivo anterior). A revisão do projeto sobe a cada "
-                      "alteração gravada.")
-        nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
-        coluna.addWidget(nota)
         coluna.addStretch(1)
         return pagina
 
     def _aba_cargas(self) -> QWidget:
         """Acessos às janelas de cargas: vento (C.12.2) e redução de sobrecarga (C.13.2), cada uma em
-        janela própria. Nenhum dado é criado aqui; o que for editado nelas grava com o OK desta janela."""
+        janela própria. Nenhum dado é criado aqui; o que for editado nelas grava com o OK desta janela.
+        D.4.1: descrição e "grava com o OK" saíram da tela para o ⓘ de cada grupo (o resumo já diz
+        "alterado, grava com o OK" quando há mudança)."""
         pagina = QWidget()
         coluna = QVBoxLayout(pagina)
+        coluna.setSpacing(3 * _U)
         self.botoes_cargas: dict[str, QPushButton] = {}
-        for chave, titulo, texto, item, descricao in (
-                ("vento", "Vento (NBR 6123)", "Editor de vento…", "vento",
-                 "Velocidade básica, categoria de rugosidade, fatores e coeficientes de arrasto do edifício."),
-                ("reducao", "Redução de sobrecarga (NBR 6120)", "Definir redução…", "redução de sobrecarga",
-                 "Redução das cargas variáveis acumuladas nos pilares e fundações conforme o número de pavimentos.")):
-            grupo = QGroupBox(titulo)
-            caixa = QVBoxLayout(grupo)
-            rotulo = QLabel(descricao)
-            rotulo.setWordWrap(True)
-            rotulo.setStyleSheet(f"color:{CORES.texto_secundario};")
-            caixa.addWidget(rotulo)
-            linha = QHBoxLayout()
+        for chave, titulo, texto, ajuda in (
+                ("vento", "Vento (NBR 6123)", "Editor de vento…",
+                 "Velocidade básica, categoria de rugosidade, fatores e coeficientes de arrasto do edifício.\n\n"
+                 "O que for editado grava com o OK desta janela, junto com os demais dados do edifício "
+                 "(um passo de desfazer)."),
+                ("reducao", "Redução de sobrecarga (NBR 6120)", "Definir redução…",
+                 "Redução das cargas variáveis acumuladas nos pilares e fundações conforme o número de "
+                 "pavimentos.\n\nO que for editado grava com o OK desta janela, junto com os demais dados do "
+                 "edifício (um passo de desfazer).")):
+            grupo = com_ajuda(QGroupBox(titulo), titulo, ajuda)
+            grupo.setObjectName(f"grupo_{chave}")
+            linha = QHBoxLayout(grupo)
+            linha.setSpacing(2 * _U)
             botao = QPushButton(icone("cargas"), texto)
             botao.setObjectName(f"botao_{chave}")
             self.botoes_cargas[chave] = botao
@@ -802,12 +864,6 @@ class JanelaEdificio(QDialog):
                 self.resumo_reducao.setObjectName("resumoReducao")
                 self.resumo_reducao.setWordWrap(True)
                 linha.addWidget(self.resumo_reducao, 1)
-            caixa.addLayout(linha)
-            nota = QLabel(f"O que for editado ({item}) grava com o OK desta janela, junto com os demais dados do "
-                          "edifício (um passo de desfazer).")
-            nota.setWordWrap(True)
-            nota.setStyleSheet(f"color:{CORES.texto_secundario};")
-            caixa.addWidget(nota)
             coluna.addWidget(grupo)
         coluna.addStretch(1)
         self._mostrar_resumo_vento()
@@ -1050,7 +1106,7 @@ class JanelaEdificio(QDialog):
         self._gravar_cotas({p.id: p.cota for p in e.pavimentos})
         sinal = "+" if delta >= 0 else "−"
         self.painel_corte.mostrar_mensagem(
-            f"{titulo} na cota {formatar_cota(cota)}; todas as cotas deslocadas de {sinal}{formatar_cota(abs(delta))}. "
+            f"{titulo} em {formatar_cota(cota)} (todas as cotas {sinal}{formatar_cota(abs(delta))}). "
             "Grava com o OK.", "ok")
         return delta
 
@@ -1121,7 +1177,7 @@ class JanelaEdificio(QDialog):
         if norma != self._norma_original:
             # mesma regra da janela de critérios (C.7): a origem de todos os padrões muda com a norma
             afetados = cr.afetados({d.chave for d in cr.CATALOGO})
-            self.invalidados.setText("Ao aplicar, a troca de norma invalida: " + "; ".join(afetados) + ".")
+            self.invalidados.setText("Trocar a norma invalida: " + "; ".join(afetados) + ".")
             self.faixa_invalidados.show()
         else:
             self.invalidados.setText("Nenhum resultado será invalidado.")
@@ -1161,10 +1217,12 @@ class JanelaEdificio(QDialog):
         self.faixa_atp_2014.setVisible(not aplicavel)
         self.campos_atp.setEnabled(aplicavel)
         classe = self.classe_escolhida()
-        self.resumo_classe.setText(RESUMO_CASOS_TIPICOS.get(
-            classe, f"Classe gravada no arquivo é desconhecida ({classe}): escolha CC1, CC2 ou CC3."))
+        # D.4.1: o resumo da classe (domínio) e a nota da CC3 ficam no ⓘ da classe
+        resumo = RESUMO_CASOS_TIPICOS.get(
+            classe, f"Classe gravada no arquivo é desconhecida ({classe}): escolha CC1, CC2 ou CC3.")
+        self.ajuda_classe.definir_texto("Classe de consequência", f"{resumo}\n\n{NOTA_DUVIDA_CC3}")
         escopo = ESCOPO_ATP.get(classe)
-        self.escopo_atp.setText(f"<b>Escopo da ATP:</b> {escopo}" if escopo else "")
+        self.escopo_atp.setText(f"Escopo da ATP: {escopo}" if escopo else "")
         self.escopo_atp.setVisible(bool(escopo))
         dispensavel = atp_pode_ser_dispensada(classe)
         marcada = self.atp_dispensada.isChecked()
@@ -1227,8 +1285,10 @@ class JanelaEdificio(QDialog):
         selecionado aparece com a aba Pavimentos ativa."""
         e = e or self.edificio()
         sel = self.pavimento_selecionado() if self.abas.currentIndex() == ABAS_EDIFICIO.index("Pavimentos") else None
+        tipos = {p.id: p.tipo for p in e.pavimentos}           # C.9.7: regras do desenho-modelo
+        self.corte.definir_terreno(e.vento.cota_terreno if e.vento is not None else None)
         self.corte.definir_niveis([NivelCorte(i.pavimento_id, i.nome, i.cota, i.altura, i.pavimento_id == sel,
-                                              i.indice) for i in e.instancias()])
+                                              i.indice, tipos.get(i.pavimento_id, "")) for i in e.instancias()])
 
     def _ao_mudar_selecao(self) -> None:
         if not hasattr(self, "barra"):
@@ -1255,8 +1315,7 @@ class JanelaEdificio(QDialog):
             return
         inst = e.instancias_de(alvo.id)
         if len(inst) <= 1:
-            self.instancias.setText(f"<b>{alvo.nome}</b><br>Ocorre uma vez (cota {_comprimento(alvo.cota)}).")
+            self.instancias.setText(f"<b>{alvo.nome}</b>: ocorre uma vez (cota {_comprimento(alvo.cota)}).")
             return
         itens = "<br>".join(f"{i.nome}: cota {_comprimento(i.cota)}" for i in inst)
-        self.instancias.setText(f"<b>{alvo.nome}</b> se repete {len(inst)} vezes.<br>"
-                                f"Alterar este pavimento muda todas estas ocorrências:<br>{itens}")
+        self.instancias.setText(f"<b>{alvo.nome}</b> se repete {len(inst)} vezes; alterar muda todas:<br>{itens}")

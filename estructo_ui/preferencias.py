@@ -45,6 +45,13 @@ INTERVALO_MINIMO_MIN = 1
 INTERVALO_MAXIMO_MIN = 120
 
 
+# Representação gráfica da fundação no corte esquemático (C.9.7, pedido do Eng. Rodrigo em
+# 05/11/2026). Só desenho: o modelo ainda não tem tipo de fundação; quando tiver, o corte passa a
+# ler do modelo (DUVIDAS D-07).
+FUNDACOES_CORTE: dict[str, str] = {"estacas": "Blocos e estacas", "sapatas": "Sapatas"}
+FUNDACAO_CORTE_PADRAO = "estacas"
+
+
 # Tabelas de conversão de camadas CAD (D.2.2). São configuração do escritório/usuário, não dado de
 # engenharia do projeto: guarda-se só o CAMINHO do LAYERST.DAT e a codificação escolhida, por tipo
 # de desenho, sob "preferencias/camadas_cad/<tipo>/". O conteúdo do arquivo nunca é copiado (nem
@@ -127,6 +134,7 @@ class Preferencias:
         self.corrigidas_camadas: list[str] = []
         self.corrigidas_janela_3d: list[str] = []
         self.corrigidas_isopletas: list[str] = []
+        self.corrigidas_corte: list[str] = []
 
     # --- leitura tolerante ------------------------------------------------------------
     def _valor(self, chave: str):
@@ -256,6 +264,25 @@ class Preferencias:
 
     def remover_camadas_cad(self, tipo: TipoDesenho) -> None:
         self.configuracoes.remove(f"{PREFIXO}/camadas_cad/{TipoDesenho(tipo).value}")
+        self.configuracoes.sync()
+
+    # --- representação da fundação no corte esquemático (C.9.7) ----------------------------
+    def ler_fundacao_corte(self) -> str:
+        """Chave de `FUNDACOES_CORTE`. Leitura tolerante: valor estragado volta ao padrão e a chave
+        vai para `corrigidas_corte`."""
+        self.corrigidas_corte: list[str] = []
+        valor = self._valor("corte/fundacao")
+        if valor is None:
+            return FUNDACAO_CORTE_PADRAO
+        if isinstance(valor, str) and valor in FUNDACOES_CORTE:
+            return valor
+        self.corrigidas_corte.append("corte/fundacao")
+        return FUNDACAO_CORTE_PADRAO
+
+    def gravar_fundacao_corte(self, valor: str) -> None:
+        if valor not in FUNDACOES_CORTE:
+            raise ValueError(f"representação de fundação desconhecida: {valor!r}")
+        self.configuracoes.setValue(f"{PREFIXO}/corte/fundacao", valor)
         self.configuracoes.sync()
 
     # --- arquivo de isopletas do escritório (C.12.3b) --------------------------------------

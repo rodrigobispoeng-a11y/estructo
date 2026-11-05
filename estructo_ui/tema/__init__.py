@@ -40,6 +40,9 @@ class Cores:
     vermelho: str = "#C62828"          # erro (ícone e borda)
     vermelho_fundo: str = "#FDECEC"
     verde_ok: str = "#2E7D32"
+    # C.9.7: cadeia de cotas (pé-direito) do corte esquemático, vermelho de cota como no
+    # desenho-modelo do Eng. Rodrigo; token próprio (não é estado de erro). Contraste 5,6:1 no branco.
+    cota_desenho: str = "#B71C1C"
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,9 @@ class Tipografia:
     tamanho_base_pt: int = 9
     tamanho_titulo_pt: int = 11
     tamanho_aba_ribbon_pt: int = 10
+    # C.9.7: fonte técnica (monoespaçada, aspecto de CAD) dos desenhos esquemáticos; Qt cai para a
+    # monoespaçada do sistema se faltar (QFont.StyleHint.TypeWriter)
+    familia_tecnica: str = "Consolas"
 
 
 @dataclass(frozen=True)
@@ -164,6 +170,13 @@ QCheckBox::indicator:checked {{ background: {c.petroleo}; border: 1px solid {c.p
 QCheckBox::indicator:unchecked {{ background: {c.fundo_campo}; border: 1px solid {c.borda_forte}; border-radius: 2px; }}
 QGroupBox {{ border: 1px solid {c.borda}; border-radius: {e.raio_px}px; margin-top: 12px; padding-top: 6px; }}
 QGroupBox::title {{ subcontrol-origin: margin; left: 8px; padding: 0 4px; font-weight: 600; }}
+/* D.4.1: botão de ajuda (ⓘ) e janela explicativa (estructo_ui/widgets/ajuda.py) */
+QToolButton#botaoAjuda {{ padding: 0; border: 1px solid transparent; border-radius: {e.raio_px}px; }}
+QToolButton#botaoAjuda:focus {{ border: 1px solid {c.petroleo}; }}
+QFrame#janelaAjuda {{ background: {c.fundo_vista}; border: 1px solid {c.borda_forte}; border-radius: {e.raio_px}px; }}
+QLabel#tituloAjuda {{ font-weight: 600; color: {c.texto}; }}
+QLabel#textoAjuda {{ color: {c.texto}; }}
+QGroupBox[comAjuda="true"]::title {{ padding: 0 {e.icone_pequeno_px + 2 * e.unidade_px}px 0 4px; }}
 QScrollBar:vertical {{ width: 10px; background: transparent; }}
 QScrollBar::handle:vertical {{ background: {c.borda_forte}; border-radius: 4px; min-height: 24px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}

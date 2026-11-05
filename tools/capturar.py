@@ -104,6 +104,42 @@ def criar(nome: str):
         else:
             janela.definir_cota(terreo, 1, 812.40)
         return janela
+    if nome == "edificio_corte_modelo" or nome.startswith("edificio_corte_modelo:"):
+        # C.9.7: corte no desenho-modelo, edifício FICTÍCIO (nomes e cotas inventados; nada do desenho
+        # enviado pelo Eng. Rodrigo). "edificio_corte_modelo:<variante>" com variantes separadas por "+":
+        # sapatas | provisorio | zoom | base (com zoom: rola ao pé) | sel_fundacao | sel_rooftop | terreno |
+        # sem_selecao | aba=<aba>
+        from estructo.modelo import Edificio, Obra, Pavimento, Projeto, Vento
+        from estructo_ui.janelas.edificio import JanelaEdificio
+        from estructo_ui.widgets.corte_esquematico import EstiloCorteProvisorio
+        variantes = set(filter(None, nome.partition(":")[2].split("+")))
+        exemplo = Edificio("Torre Fictícia", "residencial", pavimentos=[
+            Pavimento("Fundação", -0.20, 0.0, "Fundação"), Pavimento("Térreo", -0.20, 3.40, "Térreo"),
+            Pavimento("Lazer", 3.20, 3.60, "Outro"), Pavimento("Tipo", 6.80, 2.95, "Tipo", repeticoes=12),
+            Pavimento("Rooftop", 42.20, 3.30, "Outro"), Pavimento("Reserva", 45.50, 2.40, "Outro"),
+            Pavimento("Cobertura", 47.90, 3.0, "Cobertura")], titulo="Torre Fictícia (exemplo)")
+        if "terreno" in variantes:
+            exemplo.vento = Vento(cota_terreno=1.10, origens={"cota_terreno": "levantamento (exemplo)"})
+        projeto = Projeto(obra=Obra("Exemplo fictício", autores=["Eng. Rodrigo"]), edificios=[exemplo])
+        janela = JanelaEdificio(exemplo, projeto=projeto)
+        aba = next((v.partition("=")[2] for v in variantes if v.startswith("aba=")), "Pavimentos")
+        janela.mostrar_aba(aba)
+        alvo = {"sel_fundacao": 0, "sel_rooftop": 4}
+        indice = next((alvo[v] for v in variantes if v in alvo), 3)
+        if "sem_selecao" not in variantes:
+            janela.selecionar_pavimento(exemplo.pavimentos[indice].id)
+        if "sapatas" in variantes:
+            janela.painel_corte.seletor_fundacao.setCurrentIndex(janela.painel_corte.seletor_fundacao.findData("sapatas"))
+        if "provisorio" in variantes:
+            janela.painel_corte.definir_estilo(EstiloCorteProvisorio())
+        if "zoom" in variantes:
+            janela.show()
+            janela.painel_corte.definir_zoom(2.0)
+            if "base" in variantes:              # rola até o pé do desenho (solo e fundação)
+                QApplication.processEvents()
+                barra = janela.painel_corte.rolagem.verticalScrollBar()
+                barra.setValue(barra.maximum())
+        return janela
     if nome.startswith("edificio_atp:"):
         # C.9.5: aba Gerais com o grupo da ATP no estado pedido (os mesmos sinais da edição pelo usuário):
         # padrao | cc2_dispensa | cc2_sem_justificativa | cc3_aviso | vida_60 | perfil_2014

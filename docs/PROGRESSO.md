@@ -6,6 +6,29 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — A.3 validada
+- VALIDADO por Eng. Rodrigo em 05/11/2026: ADR-0001 e ADR-0002 aprovados, com o ajuste pedido de apresentar força em tf como no TQS (núcleo continua em kN).
+- Próximo: B.1.
+
+## 05/11/2026 — A.3 Decisões que a interface precisa [validação]
+- `docs/decisoes/ADR-0001-unidades.md` (Proposto): kN, m, kN·m, kPa internos; MPa para resistências e módulos; mm para armadura e detalhamento; rad internos; apresentação configurável (cm, tf, kgf, kgf/cm², graus) convertida só nas bordas, com teste dimensional; tf→kN com g = 9,80665.
+- `docs/decisoes/ADR-0002-toolkit-interface.md` (Proposto): PySide6 com Qt Widgets (LGPL-3.0), ribbon próprio alimentado pelo registro de comandos, `QDockWidget` e `QUndoStack`; renderer 3D fica para o G02.
+- `docs/inventario/LICENCAS.md`: dependências em uso e candidatas com licença e compatibilidade com GPL-3.0.
+- Sem código novo; suíte continua com 3 testes passando.
+- AGUARDA VALIDAÇÃO: Eng. Rodrigo aprovar (ou corrigir) o ADR-0001 (unidades) e o ADR-0002 (PySide6 + ribbon próprio).
+
+## 05/11/2026 — A.2 Atalho de teste
+- `Abrir Estructo.cmd` chama `iniciar.ps1`: confere Git e Python 3.13 (`py -3.13` ou `python`), faz `git pull --ff-only` se não houver alterações locais, cria o `.venv` na primeira vez, reinstala dependências só quando o hash de `requirements*.txt` muda, roda a suíte e avisa em vermelho se falhar, abre o app com `pythonw`. Opção `-Versao <tag|main>` e `-SemTestes`.
+- Roteiro em `docs/TESTAR.md`.
+- **Pendência:** os scripts PowerShell não puderam ser executados na sessão na nuvem (Linux, sem PowerShell). A conferência real é o primeiro duplo clique do Eng. Rodrigo; qualquer erro volta como correção.
+- Próximo: A.3.
+
+## 05/11/2026 — A.1 Esqueleto do repositório
+- Pacotes `estructo/` (domínio, `__version__ = 0.1.0.dev0`) e `estructo_ui/` (janela principal vazia), `app.py`, `pytest.ini`, `requirements.txt` (PySide6-Essentials 6.12.0) e `requirements-dev.txt` (pytest 9.2.0, pytest-qt 4.5.0), CI em `windows-latest` com Qt `offscreen`.
+- Testes: 3 passando (versão, janela abre, `estructo/` não importa Qt). Executado na sessão na nuvem (Linux, Qt offscreen); o CI confirma no Windows.
+- Escolhido `PySide6-Essentials` (sem os módulos extras de 3D e web) até o ADR do renderer no G02.
+- Próximo: A.2.
+
 ## 05/11/2026 — Preparação dos agentes
 - Criados `CLAUDE.md`, `docs/ROADMAP.md` (ordem: interface primeiro, decisão do Eng. Rodrigo em
   05/11/2026), `.claude/agents/` (dev-interface, engenheiro-estrutural, integrador, revisor),

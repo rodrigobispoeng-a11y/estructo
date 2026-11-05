@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — D.3 [validação] Aceite da interface (material preparado)
+- `docs/TESTAR.md`, seção "Roteiro de aceite da interface (D.3)": 15 seções com passos verificáveis, caixas [ ] e referência aos prints; seção 13 com o que só se confere no Windows (escala 100/125/150 %, 1366×768, Segoe UI, dois monitores, fechar à força, LAYERST e isopletas reais); seção 14 com a decisão.
+- 66 prints em `docs/capturas/D3/` (com README) e `docs/capturas/D3.png`; `tools/capturar.py --lote-d3` regera tudo isolando as preferências reais.
+- `docs/interface/pendencias-conceito-a.md`: 14 itens bloqueados por ADR/etapa posterior, 22 melhorias visuais, 19 de comportamento, cada um com o item de origem.
+- Defeitos achados no preparo e corrigidos (c90f1c2): C1 pesquisa sem lista de sugestões (e execução dupla ao escolher na lista); V7 botão de fechar dos painéis invisível; C2 "completo" mostrado com avisos.
+- Revisão independente: 1ª rodada REPROVADA (título da seção 3 do roteiro apagado; faltava `D3.png`), corrigidos pelo coordenador; correções de código aprovadas.
+- Item `[validação]`: fica `[ ]`; a tag `ui-a-aceito` só depois da decisão.
+
+AGUARDA VALIDAÇÃO: Eng. Rodrigo seguir o "Roteiro de aceite da interface (D.3)" em `docs/TESTAR.md` no Windows (dois monitores, escala 100/125/150 %, atalhos no teclado ABNT2, recuperação após fechar à força, LAYERST.DAT reais e arquivo de isopletas do escritório), conferir os 66 prints de `docs/capturas/D3/` e `docs/interface/pendencias-conceito-a.md`, e decidir: aceitar a interface (tag `ui-a-aceito`), aceitar com correções (quais) ou não aceitar; e confirmar as decisões adotadas como recomendação (F11, pavimento padrão do Modelador, fechar a janela 3D devolve à divisão, D-14).
+
 ## 05/11/2026 — E.7 [validação] Proposta de tolerâncias (material preparado)
 - `docs/validacao/TOLERANCIAS.md` (v1-proposta): 41 ids TOL-… por grandeza, com métrica da 19.2 (|E − T| ≤ atol + rtol·escala), atol/rtol, escala do lado do TQS, domínios ELEM, EDIF e ISOL, regras gerais R1–R12 (sem tolerância para sinal/convenção/unidade; só após compatibilizar; normalizar a base do TQS; nunca ajustar para passar), o que fazer quando falha. Nenhum valor numérico estava fixado no PLANEJAMENTO: todos são proposta.
 - No domínio ISOL a ordem da 19.2 não é seguida (comprimento 0,5 % × área 2 %), declarado e justificado, com alternativa (comprimento 2 %).

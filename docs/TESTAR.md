@@ -84,6 +84,8 @@ Lembretes:
 - [ ] No cabeçalho de cada painel aparecem dois botões com ícones da família do programa: destacar
       (quadrado tracejado) e fechar (×), legíveis com a janela ativa (D3-64). Fechar some com o painel;
       ele volta pelo menu Painéis.
+
+### 3. Pesquisa de comandos e atalhos (D3-19, D3-20, D3-49)
 - [ ] Ctrl+F põe o cursor na pesquisa.
 - [ ] Digitar "consistencia" (sem acento) e Enter: executa "Consistência do modelo" (em construção).
       (D3-20)

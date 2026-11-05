@@ -126,6 +126,7 @@ class Preferencias:
         self.corrigidas: list[str] = []
         self.corrigidas_camadas: list[str] = []
         self.corrigidas_janela_3d: list[str] = []
+        self.corrigidas_isopletas: list[str] = []
 
     # --- leitura tolerante ------------------------------------------------------------
     def _valor(self, chave: str):
@@ -255,6 +256,32 @@ class Preferencias:
 
     def remover_camadas_cad(self, tipo: TipoDesenho) -> None:
         self.configuracoes.remove(f"{PREFIXO}/camadas_cad/{TipoDesenho(tipo).value}")
+        self.configuracoes.sync()
+
+    # --- arquivo de isopletas do escritório (C.12.3b) --------------------------------------
+    # Como as camadas CAD: só o CAMINHO do arquivo vai para cá; o conteúdo (digitalização da figura
+    # da NBR 6123, protegida por direito autoral) nunca é copiado nem para as preferências nem para
+    # o projeto, e é relido do disco a cada abertura do editor de vento.
+    def ler_isopletas(self) -> str | None:
+        """Caminho gravado do arquivo de isopletas, ou None. Leitura tolerante: valor que não é
+        caminho absoluto é ignorado e vai para `corrigidas_isopletas`."""
+        self.corrigidas_isopletas: list[str] = []
+        caminho = self._valor("isopletas/caminho")
+        if caminho is None:
+            return None
+        if not _pasta_valida(caminho):
+            self.corrigidas_isopletas.append("isopletas/caminho")
+            return None
+        return caminho
+
+    def gravar_isopletas(self, caminho: str) -> None:
+        if not _pasta_valida(caminho):
+            raise ValueError(f"caminho do arquivo de isopletas inválido: {caminho!r}")
+        self.configuracoes.setValue(f"{PREFIXO}/isopletas/caminho", caminho)
+        self.configuracoes.sync()
+
+    def remover_isopletas(self) -> None:
+        self.configuracoes.remove(f"{PREFIXO}/isopletas")
         self.configuracoes.sync()
 
     # --- janela 3D destacada do Modelador (C.14.2) ------------------------------------------

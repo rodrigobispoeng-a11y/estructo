@@ -4,6 +4,9 @@ Composição (Conceito A, painel "Ação de vento" e tabela de casos): à esquer
 NBR 6123 (V0, S1, categoria e classe para S2, grupo de S3, cota do terreno), cada um com a origem
 do valor; à direita, a tabela de direções de incidência (nome, ângulo, Ca, largura e origens) e os
 resultados somente leitura: por pavimento (cota N.O, z, S2, Vk, q) e forças de arrasto por direção.
+C.12.3b: a direita virou abas; a segunda é o mapa de isopletas (`vento_mapa.PainelMapaIsopletas`), onde
+o clique sugere V0 pelo arquivo do escritório e "Usar este V0" preenche V0 e a origem (confirmação do
+usuário; grava só com o OK).
 
 Nenhum cálculo aqui: S1, S2, S3, Vk, q e forças vêm de `estructo.cargas.vento`; descrições, tabelas e
 classe pela maior dimensão, de `estructo.normas.vento_6123`; validação e cota do terreno padrão, de
@@ -35,6 +38,8 @@ from estructo.normas.vento_6123 import (
 )
 from estructo_ui.entrada import BarraAplicarCancelar, CampoNumerico, Coluna, TabelaEditavel
 from estructo_ui.janela_principal_util import faixa_aviso
+from estructo_ui.janelas.vento_mapa import PainelMapaIsopletas
+from estructo_ui.preferencias import Preferencias
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone
 
@@ -140,11 +145,25 @@ def resumo_vento(vento: Vento | None) -> str:
     return ", ".join(partes) + "."
 
 
+def _preferencias_de(pai: QWidget | None) -> Preferencias:
+    """Preferências da janela principal (D.1), procuradas na cadeia de pais; sem janela principal
+    (testes, captura), as do usuário pelo mesmo `QSettings` da janela principal."""
+    w = pai
+    while w is not None:
+        p = getattr(w, "preferencias", None)
+        if isinstance(p, Preferencias):
+            return p
+        w = w.parent()
+    from estructo_ui import janela_principal   # import tardio: a janela principal importa esta
+    return Preferencias(janela_principal.configuracoes_do_usuario())
+
+
 class JanelaVento(QDialog):
     """Editor de vento. `edificio` é a cópia de trabalho da janela Dados do edifício (pavimentos
     atuais, ainda não gravados); não é alterado. `vento()` devolve os dados editados."""
 
-    def __init__(self, edificio: Edificio, pai: QWidget | None = None) -> None:
+    def __init__(self, edificio: Edificio, pai: QWidget | None = None,
+                 preferencias: Preferencias | None = None) -> None:
         super().__init__(pai)
         self.setObjectName("janelaVento")
         self.setWindowTitle(f"Vento (NBR 6123) — {edificio.nome}")
@@ -164,7 +183,13 @@ class JanelaVento(QDialog):
         direita.addWidget(self._grupo_direcoes())
         direita.addWidget(self._grupo_resultados())
         direita.setSizes([230, 470])
-        self.divisor.addWidget(direita)
+        # C.12.3b: abas à direita — direções e resultados (C.12.2) e o mapa de isopletas
+        self.abas = QTabWidget()
+        self.abas.setObjectName("abasVento")
+        self.abas.addTab(direita, icone("cargas"), "Direções e resultados")
+        self.painel_mapa = PainelMapaIsopletas(preferencias if preferencias is not None else _preferencias_de(pai))
+        self.abas.addTab(self.painel_mapa, icone("planta"), "Mapa de isopletas")
+        self.divisor.addWidget(self.abas)
         self.divisor.setStretchFactor(0, 0)
         self.divisor.setStretchFactor(1, 1)
         self.divisor.setSizes([460, 880])
@@ -189,6 +214,8 @@ class JanelaVento(QDialog):
         self.tabela.dadosAlterados.connect(self._atualizar)
         self.botao_adicionar.clicked.connect(self.adicionar_direcao)
         self.botao_remover.clicked.connect(self.remover_direcao)
+        self.botao_mapa.clicked.connect(self.mostrar_mapa)
+        self.painel_mapa.usarV0.connect(self.usar_v0_do_mapa)
         self.barra.aplicar.connect(self.accept)
         self.barra.cancelar.connect(self.reject)
         self._atualizar_sugestao_classe()
@@ -226,6 +253,10 @@ class JanelaVento(QDialog):
         f.addRow("V0", self.v0)
         self.origem_v0 = self._origem(orig.get("v0", ""), "origemV0", "ex.: isopleta da figura 1, local da obra")
         f.addRow("Origem", self.origem_v0)
+        self.botao_mapa = QPushButton(icone("planta"), "Escolher no mapa…")
+        self.botao_mapa.setObjectName("escolherV0NoMapa")
+        self.botao_mapa.setToolTip("Abre a aba Mapa de isopletas: clique no local da obra e confirme o V0 sugerido")
+        f.addRow("", self.botao_mapa)
         coluna.addWidget(g_v0)
 
         g_s1 = QGroupBox("Fator topográfico S1 (5.2)")
@@ -542,6 +573,17 @@ class JanelaVento(QDialog):
         self.origem_classe.setCursorPosition(0)
         self._atualizar()
         return classe
+
+    def mostrar_mapa(self) -> None:
+        self.abas.setCurrentWidget(self.painel_mapa)
+
+    def usar_v0_do_mapa(self, v0: float, texto_origem: str) -> None:
+        """Confirmação do usuário no mapa (C.12.3b): preenche V0 (m/s, unidade da norma e do domínio)
+        e a origem com o texto da consulta. Grava só com o OK."""
+        self.v0.definir_valor(velocidade_para_interna(v0, UNIDADE_VELOCIDADE))
+        self.origem_v0.setText(texto_origem)
+        self.origem_v0.setCursorPosition(0)
+        self._atualizar()
 
     # --- estado --------------------------------------------------------------------------
     def _ao_mudar_caso_s1(self) -> None:

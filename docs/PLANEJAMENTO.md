@@ -781,7 +781,8 @@ Baselines são imutáveis (entrada e saídas TQS, configuração, extração, en
 | CT-14 | Pilares e vigas com estados governantes distintos | Aço requerido, local/global, verificações |
 | CT-15 | Fundação com molas/contato e recalque | Compatibilidade e balanço |
 | CT-16 | Protensão, modos, vento dinâmico | Casos próprios por capacidade |
-| CT-17 | Edifício real canônico do usuário | Pipeline completo e ocorrências |
+| CT-17 | Edifício-exemplo padrão do TQS (decisão de 05/11/2026); modelo e saídas ficam no repositório privado | Pipeline completo e ocorrências |
+| CT-17b [v0.5, proposta] | Um edifício real do escritório, anonimizado, depois do CT-17 | Situações que o exemplo do TQS não cobre: transições, desníveis e congestionamento real de armaduras |
 | CT-18 | Edição e emissão após alteração | Invalidação, reconciliação, revisão |
 | CT-19 [v0.5] | Pavimento tipo replicado e editado | Sincronia planta/3D/árvore, latência |
 | CT-20 a CT-23 [v0.5] | Colisões (seção 12.6) | Detecção com oráculo, sem falso positivo |
@@ -838,7 +839,7 @@ Unidades canônicas (G00), formato de projeto (G01), renderer (G02), motor vetor
 - ~~P2. Quem desenvolve?~~ Respondida: agentes de IA trabalhando continuamente, com o Eng. Rodrigo validando e coordenando (2.1).
 - ~~P3. Para quem é o Estructo?~~ Respondida: uso próprio no início, depois código aberto (D-02).
 - ~~P12. Motores dos apps pagos~~ Respondida em 05/11/2026: **sim, tudo aberto**. Os motores entram no Estructo sob GPL-3.0, pelo processo de adaptação da seção 9.
-- P4. ~~Versão do TQS e Python~~ Respondida: V22 plena e V23 estudante, **nenhuma com integração Python**; há acesso a uma **V25 com Python**. Ainda abertas: quais módulos a V22 tem (Modelo VI, vento dinâmico, incremental, protensão)? Qual edifício real será o CT-17?
+- P4. ~~Versão do TQS e Python~~ Respondida: V22 plena e V23 estudante, **nenhuma com integração Python**; há acesso a uma **V25 com Python**. ~~Módulos da V22 e CT-17~~ Respondida em 05/11/2026: a V22 tem Modelo VI, vento dinâmico, efeito incremental e protensão. O CT-17 será o **edifício-exemplo padrão fornecido pelo próprio TQS**.
 - P13. Que tipo de acesso é o da V25 (licença plena e de uso contínuo, ou eventual)? Qual edição da NBR 6118 cada versão (V22, V23, V25) implementa? Isso decide D-06: comparar o Estructo, feito pela NBR 6118:2026, com uma versão do TQS de outra edição mistura diferença de norma com erro de cálculo.
 - ~~P5. Hardware~~ Respondida (14.4). Falta só a resolução do monitor usado nos ensaios.
 - ~~P6. DWG e padrão de camadas~~ Respondida: DWG, DXF, PDF e IFC; camadas e penas seguem o padrão do TQS, com a conversão do `LAYERST.DAT` do escritório na exportação (13.5).

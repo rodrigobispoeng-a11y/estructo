@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — B.6 Inspector genérico
+- `estructo/propriedades.py` (domínio): `Propriedade` e `DescricaoObjeto` declarativos (texto, número com grandeza, escolha, calculado), com validação da descrição e `valores_comuns` para seleção múltipla.
+- `estructo_ui/inspector.py`: monta grupos recolhíveis, campos da B.5, valores calculados como texto não editável e Aplicar/Cancelar a partir da descrição; nenhuma tela por objeto.
+- Janela principal: a seleção na árvore aparece no inspector; Aplicar grava pela pilha de desfazer (um passo por aplicação) e atualiza árvore, título e barra de estado. Hoje só o nó do projeto tem propriedades (nome e unidades de apresentação, provisório até a C.1); os demais nós avisam que os dados entram na Fase C.
+- Pendência: trocar o perfil de unidades muda a barra de estado, mas os campos ainda usam o perfil padrão (TQS). A troca em todos os campos entra com as configurações (D.1).
+- Lição: `qtbot.keyClicks` aborta com caracteres fora do ASCII (assert do QtTest); testes com acento usam `setText` + `textEdited`.
+- Captura `docs/capturas/B6.png`. Testes: 103 passando.
+- Próximo: C.1 (revisão do lote B.4 a B.6 antes).
+
 ## 05/11/2026 — B.5 Componentes de entrada
 - `estructo/unidades.py` (domínio, sem Qt): grandezas com unidade interna do ADR-0001, fatores de conversão (tf→kN com g = 9,80665), perfis de apresentação "TQS" (padrão: tf, tf·m, tf/m, tf/m², seções em cm) e "SI"; leitura e escrita de números no padrão brasileiro. Testes com oráculos calculados à mão (1 tf = 9,80665 kN; 1 kgf/cm² = 98,0665 kPa; 300 kgf/cm² = 29,41995 MPa).
 - `estructo_ui/entrada.py`: `CampoNumerico` (unidade fora do campo, conversão na borda, mínimo/máximo e validação extra, erro com ícone e texto, "(vários)" para seleção múltipla), `CampoEscolha` (com estado misto), `BarraAplicarCancelar` (Aplicar só com tudo válido e algo alterado, motivo escrito), `TabelaEditavel` (colunas declaradas, unidade no cabeçalho, célula inválida com ícone, fundo e dica).

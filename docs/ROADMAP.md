@@ -21,7 +21,7 @@ Referência: `docs/PLANEJAMENTO.md` seções 3 (Conceito A), 4.2 (cadastro), 7.2
 - [x] B.3 Painéis acopláveis e redimensionáveis, layout salvo por usuário, comando "Restaurar layout padrão"; troca de aba do ribbon preserva seleção e contexto
 - [x] B.4 Sistema de comandos: registro central de comandos (nome, ícone, atalho, aba do ribbon), pesquisa de comandos na barra superior, atalhos configuráveis, desfazer/refazer por comando com `QUndoStack` (arrastar contínuo = um desfazer)
 - [x] B.5 Componentes de entrada reutilizáveis: campo numérico com unidade de apresentação e conversão na borda, validação com estado inválido visível (texto + ícone, não só cor), aplicar/cancelar inequívocos, valores mistos em seleção múltipla, campo de escolha, tabela editável. Testes com pytest-qt
-- [ ] B.6 Inspector genérico: mostra as propriedades do objeto selecionado a partir de uma descrição declarativa (sem tela feita à mão por objeto); seleção sincronizada árvore ↔ inspector
+- [x] B.6 Inspector genérico: mostra as propriedades do objeto selecionado a partir de uma descrição declarativa (sem tela feita à mão por objeto); seleção sincronizada árvore ↔ inspector
 
 ## Fase C — Janelas de entrada de dados (PLANEJAMENTO 4.2)
 Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, sem Qt), com teste do modelo e teste da tela.

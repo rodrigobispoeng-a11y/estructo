@@ -14,8 +14,14 @@ from PySide6.QtWidgets import (
     QSplitter, QTabWidget, QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
 )
 
+import shiboken6
+
 import estructo
+from estructo.propriedades import ESCOLHA, TEXTO, DescricaoObjeto, Propriedade
+from estructo.unidades import PERFIS, unidade_de_apresentacao
 from estructo_ui.comandos import RegistroComandos
+from estructo_ui.desfazer import AlterarValor
+from estructo_ui.inspector import Inspector
 from estructo_ui.ribbon import ABAS, Ribbon
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
@@ -23,6 +29,12 @@ from estructo_ui.tema.qt import icone, icone_claro
 TITULO = "ESTRUCTO"
 SEM_PROJETO = "Sem projeto"
 VERSAO_LAYOUT = 1  # aumentar quando a disposição padrão dos painéis mudar
+# Provisório até o modelo de domínio (C.1): só identificação e unidades de apresentação.
+DESCRICAO_PROJETO = DescricaoObjeto("Projeto", "edificio", (
+    Propriedade("nome", "Nome", "Geral", TEXTO),
+    Propriedade("perfil_unidades", "Unidades de apresentação", "Unidades", ESCOLHA,
+                opcoes=tuple((f"{nome} ({unidade_de_apresentacao('forca', nome)})", nome) for nome in PERFIS)),
+))
 NOS_PROJETO = (
     ("Critérios", "criterios"), ("Materiais", "materiais"), ("Pavimentos", "pavimentos"),
     ("Vistas", "planta"), ("Ações", "cargas"), ("Modelo analítico", "eixos"),
@@ -183,6 +195,9 @@ class JanelaPrincipal(QMainWindow):
         for dock in self.paineis():
             self.menu_paineis.addAction(dock.toggleViewAction())
         self._ligar_comandos()
+        self.arvore.selectionModel().selectionChanged.connect(lambda *_: self._ao_selecionar())
+        self.inspector.aplicado.connect(self._aplicar_propriedades)
+        self.pilha_desfazer.indexChanged.connect(self._apos_alteracao)
 
         # Layout padrão guardado antes de aplicar o do usuário (B.3)
         self._geometria_padrao = self.saveGeometry()
@@ -217,7 +232,9 @@ class JanelaPrincipal(QMainWindow):
             barra.addAction(icone(nome), dica)
         coluna.addWidget(barra)
         self.modelo_arvore = QStandardItemModel()
+        self.projeto = {"nome": SEM_PROJETO, "perfil_unidades": "TQS"}
         raiz = QStandardItem(icone("edificio"), SEM_PROJETO)
+        self.item_projeto = raiz
         for nome, nome_icone in NOS_PROJETO:
             raiz.appendRow(QStandardItem(icone(nome_icone), nome))
         self.modelo_arvore.appendRow(raiz)
@@ -227,24 +244,15 @@ class JanelaPrincipal(QMainWindow):
         self.arvore.setModel(self.modelo_arvore)
         self.arvore.setEditTriggers(QTreeView.EditTrigger.NoEditTriggers)
         self.arvore.expandAll()
+        self.arvore.setSelectionMode(QTreeView.SelectionMode.ExtendedSelection)
         coluna.addWidget(self.arvore, 1)
         caixa.setMinimumWidth(220)
         return caixa
 
     def _conteudo_propriedades(self) -> QWidget:
-        caixa = QWidget()
-        coluna = QVBoxLayout(caixa)
-        self.rotulo_selecao = QLabel("Nada selecionado")
-        self.rotulo_selecao.setObjectName("rotuloSelecao")
-        self.rotulo_selecao.setStyleSheet("font-size:11pt; font-weight:600;")
-        coluna.addWidget(self.rotulo_selecao)
-        dica = QLabel("Selecione um item na árvore ou numa vista para ver as propriedades.")
-        dica.setWordWrap(True)
-        dica.setStyleSheet(f"color:{CORES.texto_secundario};")
-        coluna.addWidget(dica)
-        coluna.addStretch(1)
-        caixa.setMinimumWidth(260)
-        return caixa
+        self.inspector = Inspector()
+        self.inspector.setMinimumWidth(260)
+        return self.inspector
 
     def _montar_barra_de_estado(self) -> None:
         barra = self.statusBar()
@@ -314,6 +322,37 @@ class JanelaPrincipal(QMainWindow):
     def _mostrar_menu_paineis(self) -> None:
         botao = self.ribbon.botoes["janela.paineis"]
         self.menu_paineis.popup(botao.mapToGlobal(botao.rect().bottomLeft()))
+
+    # --- seleção ↔ inspector (B.6) --------------------------------------------------------
+    def _ao_selecionar(self) -> None:
+        itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
+        if not itens:
+            self.inspector.limpar()
+        elif itens == [self.item_projeto]:
+            self.inspector.mostrar(DESCRICAO_PROJETO, [self.projeto], self.projeto["nome"])
+        elif len(itens) == 1:
+            self.inspector.limpar(itens[0].text(), "Os dados deste item entram nas janelas de entrada da Fase C.")
+        else:
+            self.inspector.limpar(f"{len(itens)} itens selecionados", "Seleção de tipos diferentes.")
+
+    def _aplicar_propriedades(self, alteracoes: dict) -> None:
+        objetos = self.inspector.objetos
+        self.pilha_desfazer.beginMacro("Alterar propriedades")
+        for objeto in objetos:
+            for chave, valor in alteracoes.items():
+                self.pilha_desfazer.push(AlterarValor(
+                    f"Alterar {chave}", f"{id(objeto)}:{chave}", lambda o=objeto, k=chave: o.get(k),
+                    lambda v, o=objeto, k=chave: o.__setitem__(k, v), valor))
+        self.pilha_desfazer.endMacro()
+
+    def _apos_alteracao(self, _indice: int = 0) -> None:
+        if not shiboken6.isValid(self.modelo_arvore):
+            return  # janela sendo destruída
+        self.item_projeto.setText(self.projeto["nome"])
+        self.barra_topo.titulo.setText(f"{TITULO} | {self.projeto['nome']}")
+        perfil = self.projeto["perfil_unidades"]
+        self.unidades.setText(f"Unidades: {unidade_de_apresentacao('forca', perfil)} · m · cm")
+        self._ao_selecionar()
 
     # --- comportamento -----------------------------------------------------------------
     def _ligar_comandos(self) -> None:

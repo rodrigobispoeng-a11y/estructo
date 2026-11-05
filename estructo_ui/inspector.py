@@ -1,0 +1,202 @@
+"""Inspector genérico (B.6): monta os campos a partir de `DescricaoObjeto`.
+
+Grupos recolhíveis, rótulo à esquerda, campo à direita, unidade fora do campo, valores
+calculados em texto não editável e botão Aplicar no rodapé (Conceito A, item 5 do README de
+`design/conceitos/`). Seleção múltipla mostra "(vários)" onde os valores diferem.
+"""
+from __future__ import annotations
+
+from typing import Any, Sequence
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QFormLayout, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout,
+    QWidget,
+)
+
+from estructo.propriedades import (
+    CALCULADO, ESCOLHA, NUMERO, TEXTO, VALOR_MISTO, DescricaoObjeto, valores_comuns,
+)
+from estructo_ui.entrada import MISTO, BarraAplicarCancelar, CampoEscolha, CampoNumerico, Mensagem
+from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import icone
+
+
+class CampoTexto(QLineEdit):
+    textoAlterado = Signal(object)
+    validadeAlterada = Signal(bool)
+
+    def __init__(self, valor: Any, obrigatorio: bool = True) -> None:
+        super().__init__()
+        self.obrigatorio = obrigatorio
+        self._misto = valor is VALOR_MISTO
+        if self._misto:
+            self.setPlaceholderText(MISTO)
+        else:
+            self.setText("" if valor is None else str(valor))
+        self._original = self.text()
+        self._valido = True
+        self.mensagem = Mensagem()
+        self.textEdited.connect(self._ao_editar)
+
+    def valor(self) -> Any:
+        return VALOR_MISTO if self._misto and not self.text() else self.text().strip()
+
+    def valido(self) -> bool:
+        return self._valido
+
+    def alterado(self) -> bool:
+        return self._valido and self.valor() is not VALOR_MISTO and self.text() != self._original
+
+    def _ao_editar(self, texto: str) -> None:
+        valido = bool(texto.strip()) or not self.obrigatorio or (self._misto and not texto)
+        self.setProperty("estado", "" if valido else "invalido")
+        self.style().unpolish(self)
+        self.style().polish(self)
+        if valido:
+            self.mensagem.limpar()
+        else:
+            self.mensagem.mostrar("Campo obrigatório.")
+        if valido != self._valido:
+            self._valido = valido
+            self.validadeAlterada.emit(valido)
+        self.textoAlterado.emit(texto)
+
+
+class GrupoRecolhivel(QWidget):
+    def __init__(self, titulo: str) -> None:
+        super().__init__()
+        self.setObjectName(f"grupo_{titulo}")
+        coluna = QVBoxLayout(self)
+        coluna.setContentsMargins(0, 0, 0, 0)
+        coluna.setSpacing(0)
+        self.botao = QToolButton()
+        self.botao.setText(titulo)
+        self.botao.setCheckable(True)
+        self.botao.setChecked(True)
+        self.botao.setArrowType(Qt.ArrowType.DownArrow)
+        self.botao.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.botao.setStyleSheet(f"QToolButton {{ background:{CORES.grupo_inspector}; border:none; "
+                                 "font-weight:600; padding:4px; text-align:left; }")
+        self.botao.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        coluna.addWidget(self.botao)
+        self.corpo = QWidget()
+        self.formulario = QFormLayout(self.corpo)
+        self.formulario.setContentsMargins(8, 4, 4, 6)
+        self.formulario.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
+        coluna.addWidget(self.corpo)
+        self.botao.toggled.connect(self._alternar)
+
+    def _alternar(self, aberto: bool) -> None:
+        self.corpo.setVisible(aberto)
+        self.botao.setArrowType(Qt.ArrowType.DownArrow if aberto else Qt.ArrowType.RightArrow)
+
+
+class Inspector(QWidget):
+    """Mostra e edita as propriedades da seleção. `aplicado` leva {chave: valor interno}."""
+
+    aplicado = Signal(dict)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("inspector")
+        coluna = QVBoxLayout(self)
+        coluna.setContentsMargins(0, 0, 0, 0)
+        cabecalho = QHBoxLayout()
+        cabecalho.setContentsMargins(8, 8, 8, 4)
+        self.simbolo = QLabel()
+        self.titulo = QLabel("Nada selecionado")
+        self.titulo.setObjectName("rotuloSelecao")
+        self.titulo.setStyleSheet("font-size:11pt; font-weight:600;")
+        cabecalho.addWidget(self.simbolo)
+        cabecalho.addWidget(self.titulo, 1)
+        coluna.addLayout(cabecalho)
+        self.dica = QLabel("Selecione um item na árvore ou numa vista para ver as propriedades.")
+        self.dica.setWordWrap(True)
+        self.dica.setContentsMargins(8, 0, 8, 0)
+        self.dica.setStyleSheet(f"color:{CORES.texto_secundario};")
+        coluna.addWidget(self.dica)
+        self.rolagem = QScrollArea()
+        self.rolagem.setWidgetResizable(True)
+        self.rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
+        coluna.addWidget(self.rolagem, 1)
+        self.barra = BarraAplicarCancelar()
+        self.barra.setContentsMargins(8, 0, 8, 8)
+        coluna.addWidget(self.barra)
+        self.barra.aplicar.connect(self._aplicar)
+        self.barra.cancelar.connect(self._recarregar)
+        self.campos: dict[str, QWidget] = {}
+        self.grupos: dict[str, GrupoRecolhivel] = {}
+        self.descricao: DescricaoObjeto | None = None
+        self.objetos: list[dict[str, Any]] = []
+        self.limpar()
+
+    # --- API ---------------------------------------------------------------------------
+    def limpar(self, titulo: str = "Nada selecionado", dica: str | None = None) -> None:
+        self.descricao, self.objetos = None, []
+        self.campos, self.grupos = {}, {}
+        self.titulo.setText(titulo)
+        self.simbolo.clear()
+        self.dica.setText(dica or "Selecione um item na árvore ou numa vista para ver as propriedades.")
+        self.dica.show()
+        self.rolagem.setWidget(QWidget())
+        self.barra.campos = []
+        self.barra.hide()
+
+    def mostrar(self, descricao: DescricaoObjeto, objetos: Sequence[dict[str, Any]], titulo: str) -> None:
+        self.descricao, self.objetos = descricao, list(objetos)
+        self.simbolo.setPixmap(icone(descricao.icone).pixmap(20, 20))
+        self.titulo.setText(titulo if len(objetos) == 1 else f"{len(objetos)} × {descricao.tipo}")
+        self.dica.hide()
+        valores = valores_comuns(descricao, objetos)
+        conteudo = QWidget()
+        coluna = QVBoxLayout(conteudo)
+        coluna.setContentsMargins(0, 0, 0, 0)
+        coluna.setSpacing(2)
+        self.campos, self.grupos = {}, {}
+        self.barra.campos = []
+        for nome_grupo in descricao.grupos():
+            grupo = GrupoRecolhivel(nome_grupo)
+            self.grupos[nome_grupo] = grupo
+            for p in descricao.do_grupo(nome_grupo):
+                campo = self._criar_campo(p, valores[p.chave])
+                campo.setObjectName(f"campo_{p.chave}")
+                self.campos[p.chave] = campo
+                grupo.formulario.addRow(QLabel(p.rotulo), campo)
+                if p.editavel:
+                    self.barra.acompanhar(campo)
+                    if isinstance(campo, CampoTexto):
+                        grupo.formulario.addRow("", campo.mensagem)
+                        campo.textoAlterado.connect(lambda *_: self.barra.atualizar())
+            coluna.addWidget(grupo)
+        coluna.addStretch(1)
+        self.rolagem.setWidget(conteudo)
+        self.barra.show()
+        self.barra.atualizar()
+
+    def alteracoes(self) -> dict[str, Any]:
+        return {chave: campo.valor() for chave, campo in self.campos.items()
+                if hasattr(campo, "alterado") and campo.alterado()}
+
+    # --- interno -----------------------------------------------------------------------
+    def _criar_campo(self, p, valor) -> QWidget:
+        if p.tipo == NUMERO:
+            return CampoNumerico(p.grandeza, valor, minimo=p.minimo, maximo=p.maximo,
+                                 minimo_inclusivo=p.minimo_inclusivo, casas=p.casas, obrigatorio=p.obrigatorio)
+        if p.tipo == ESCOLHA:
+            return CampoEscolha(p.opcoes, valor)
+        if p.tipo == CALCULADO:
+            rotulo = QLabel(MISTO if valor is VALOR_MISTO else str(valor))
+            rotulo.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            return rotulo
+        assert p.tipo == TEXTO
+        return CampoTexto(valor, p.obrigatorio)
+
+    def _aplicar(self) -> None:
+        alteracoes = self.alteracoes()
+        if alteracoes:
+            self.aplicado.emit(alteracoes)
+
+    def _recarregar(self) -> None:
+        if self.descricao is not None:
+            self.mostrar(self.descricao, self.objetos, self.titulo.text())

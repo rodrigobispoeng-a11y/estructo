@@ -27,14 +27,7 @@ from estructo_ui.tema.qt import icone
 MISTO = "(vários)"
 
 
-class _Misto:
-    """Marcador de valor misto (seleção múltipla com valores diferentes)."""
-
-    def __repr__(self) -> str:
-        return "VALOR_MISTO"
-
-
-VALOR_MISTO = _Misto()
+from estructo.propriedades import VALOR_MISTO, _Misto  # marcador único domínio/tela
 
 
 class Mensagem(QWidget):

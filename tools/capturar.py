@@ -24,6 +24,13 @@ def criar(nome: str):
     if nome == "principal":
         from estructo_ui.janela_principal import JanelaPrincipal
         return JanelaPrincipal()
+    if nome == "inspector":
+        from PySide6.QtCore import QItemSelectionModel
+        from estructo_ui.janela_principal import JanelaPrincipal
+        janela = JanelaPrincipal()
+        janela.arvore.selectionModel().select(janela.item_projeto.index(),
+                                              QItemSelectionModel.SelectionFlag.ClearAndSelect)
+        return janela
     raise SystemExit(f"tela desconhecida: {nome}")
 
 

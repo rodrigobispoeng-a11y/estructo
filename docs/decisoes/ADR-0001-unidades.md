@@ -53,7 +53,9 @@ Regras:
   nenhum leitor devolve número sem passar pela conversão.
 
 ## Consequências
-- Os motores da família entram quase sem adaptação de unidades.
+- Os motores da família entram quase sem adaptação de força, comprimento e tensão. Ângulos são
+  exceção: alguns apps (MuroCalc, por exemplo) usam graus internos; a conversão fica na borda de
+  cada motor importado, com teste.
 - A comparação com o TQS exige converter tf/cm na importação, que já é testada (E.9).
 - Uma pequena biblioteca interna de unidades (sem dependência externa) fica em `estructo/unidades.py`
   na Fase B.5.

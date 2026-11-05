@@ -9,6 +9,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
+$aviso = $false
 
 function Escrever([string]$texto, [string]$cor = "Gray") { Write-Host $texto -ForegroundColor $cor }
 
@@ -20,8 +21,11 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 $pyCmd = $null
 $pyArgs = @()
 if (Get-Command py -ErrorAction SilentlyContinue) { $pyCmd = "py"; $pyArgs = @("-3.13") }
-elseif (Get-Command python -ErrorAction SilentlyContinue) { $pyCmd = "python" }
-else {
+elseif (Get-Command python -ErrorAction SilentlyContinue) {
+    & python -c "import sys; sys.exit(sys.version_info[:2] != (3, 13))" 2>$null
+    if ($LASTEXITCODE -eq 0) { $pyCmd = "python" }
+}
+if (-not $pyCmd) {
     Escrever "Python 3.13 não encontrado. Instale em https://www.python.org/downloads/ e abra o atalho de novo." Red
     exit 1
 }
@@ -33,14 +37,22 @@ if ($Versao) {
     Escrever "Mudando para a versão '$Versao'..." Cyan
     git checkout --quiet $Versao
     if ($LASTEXITCODE -ne 0) { Escrever "Não consegui mudar para '$Versao'." Red; exit 1 }
-    if ($Versao -eq "main") { git pull --ff-only --quiet }
+    if ($Versao -eq "main") {
+        git pull --ff-only --quiet
+        if ($LASTEXITCODE -ne 0) { Escrever "Não consegui atualizar a main (git pull). Seguindo com a versão local." Yellow; $aviso = $true }
+    }
 } else {
     $alteracoes = git status --porcelain --untracked-files=no
-    if ($alteracoes) {
+    git symbolic-ref -q HEAD *> $null
+    if ($LASTEXITCODE -ne 0) {
+        Escrever "Você está numa versão fixada (tag). Para voltar à mais recente: .\iniciar.ps1 -Versao main" Yellow
+        $aviso = $true
+    } elseif ($alteracoes) {
         Escrever "Há alterações locais não salvas no git; não vou atualizar o código." Yellow
+        $aviso = $true
     } else {
         git pull --ff-only --quiet
-        if ($LASTEXITCODE -ne 0) { Escrever "Não consegui atualizar o código (git pull). Seguindo com a versão local." Yellow }
+        if ($LASTEXITCODE -ne 0) { Escrever "Não consegui atualizar o código (git pull). Seguindo com a versão local." Yellow; $aviso = $true }
     }
 }
 $ErrorActionPreference = "Stop"
@@ -71,9 +83,13 @@ if ($hashAtual -ne $hashSalvo.Trim()) {
 # 4. Testes rápidos
 if (-not $SemTestes) {
     Escrever "Rodando os testes..." Cyan
+    $env:QT_QPA_PLATFORM = "offscreen"
     & $python -m pytest -q
-    if ($LASTEXITCODE -ne 0) {
+    $codigoTestes = $LASTEXITCODE
+    Remove-Item Env:QT_QPA_PLATFORM
+    if ($codigoTestes -ne 0) {
         Escrever "ATENÇÃO: há testes falhando nesta versão. O app vai abrir, mas não confie nela para aceite." Red
+        $aviso = $true
     } else {
         Escrever "Testes OK." Green
     }
@@ -83,3 +99,5 @@ if (-not $SemTestes) {
 Escrever "Abrindo o Estructo..." Cyan
 $pythonw = Join-Path $PSScriptRoot ".venv\Scripts\pythonw.exe"
 Start-Process -FilePath $pythonw -ArgumentList "app.py" -WorkingDirectory $PSScriptRoot
+
+if ($aviso) { Read-Host "Leia os avisos acima e tecle Enter para fechar esta janela" | Out-Null }

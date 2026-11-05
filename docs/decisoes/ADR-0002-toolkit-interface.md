@@ -21,7 +21,7 @@ decididos aqui (G02 e G03); este ADR só exige que o toolkit consiga hospedá-lo
 ## Evidências
 - A.1: `PySide6-Essentials` 6.12.0 instala por pip, abre a janela e passa no CI em `windows-latest`
   com Qt `offscreen`; os testes de tela usam pytest-qt.
-- Qt Widgets tem `QDockWidget` (painéis acopláveis e layout salvo com `saveState`), `QUndoStack`
+- Qt Widgets tem `QDockWidget` (painéis acopláveis, com o layout salvo por `QMainWindow.saveState`), `QUndoStack`
   (desfazer por comando), `QTreeView`/`QTableView` com modelos, e hospeda OpenGL/Vulkan (QOpenGLWidget,
   QWindow) e VTK, cobrindo os candidatos ao renderer do G02.
 - Imagens do Conceito A (`design/conceitos/`): ribbon, árvore, abas, inspector e área inferior,
@@ -33,6 +33,8 @@ GPL-3.0 (LGPL-3.0 é compatível), Windows 11, hardware de referência (RTX 3070
 ## Escolha proposta
 - **PySide6 com Qt Widgets**, versão fixada em `requirements.txt` (hoje `PySide6-Essentials==6.12.0`).
   Os módulos extras (`PySide6-Addons`: 3D, WebEngine, Charts) só entram quando um ADR pedir.
+  Atenção: Qt Charts, Qt Data Visualization e Qt Graphs são GPL-3.0 ou comercial (não LGPL).
+  Compatíveis com o Estructo GPL-3.0, mas tornam GPL a obra que os usar; registrar no LICENCAS.md.
 - **Ribbon próprio**: o Qt não tem ribbon nativo. Será um widget do Estructo (abas de `QTabBar` +
   grupos de `QToolButton`) alimentado pelo registro central de comandos (B.4), sem dependência
   externa.

@@ -70,4 +70,4 @@ Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, s
 - [ ] E.7 [validação] Proposta de tolerâncias por grandeza (`docs/validacao/TOLERANCIAS.md`)
 - [ ] E.8 [validação] Roteiros dos casos CT-C1 a CT-C5 e CT-01 a CT-04 para o Eng. Rodrigo modelar no TQS V22
 - [ ] E.9 Extratores das listagens do TQS em `estructo/tqs/`, com testes em listagens sintéticas
-- [ ] E.10 [validação] Aceite do G00 e proposta detalhada do G01 e do G02 neste ROADMAP. Tag `g00-aceito`
+- [ ] E.10 [validação] Aceite do G00 e proposta detalhada do G01 e do G02 neste ROADMAP. A proposta do G01 inclui o requisito de pastas do Eng. Rodrigo (PLANEJAMENTO 8.4: raiz de projetos separada da pasta do programa, uma pasta por projeto/edifício, como no TQS). Tag `g00-aceito`

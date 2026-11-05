@@ -19,6 +19,12 @@ C.9.4 (decisões do Eng. Rodrigo, 05/11/2026): edifício novo começa com a Fund
 de trabalho da janela (a cota é absoluta: Z global do edifício, DUVIDAS D-08); título, descrição,
 número do projeto e datas de criação/alteração; o OK que altera o edifício chama
 `marcar_alteracao_edificio`.
+
+C.9.5 (decisão do Eng. Rodrigo, 05/11/2026): na aba Gerais, o grupo "Avaliação técnica de projeto e
+vida útil" edita a classe de consequência, o responsável e a dispensa da ATP e a vida útil de projeto
+(NBR 6118:2023/Em1:2026 5.3, tabela 5.1 e 6.2.4). Resumos e regras vêm de
+`estructo.normas.consequencia_6118`; a tela só mostra e impede o estado que o domínio recusa.
+No perfil 2014 o grupo fica desabilitado, com faixa, e os valores são preservados.
 """
 from __future__ import annotations
 
@@ -29,17 +35,20 @@ from datetime import datetime
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QUndoCommand
 from PySide6.QtWidgets import (
-    QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView,
-    QLabel, QLineEdit, QPlainTextEdit, QPushButton, QRadioButton, QScrollArea, QSplitter, QTableWidget,
+    QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView,
+    QLabel, QLineEdit, QPlainTextEdit, QPushButton, QRadioButton, QScrollArea, QSpinBox, QSplitter, QTableWidget,
     QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from estructo import criterios as cr
 from estructo import unidades as u
 from estructo.modelo import (
-    DESCRICOES_MODELO, ERRO, MODELOS_ESTRUTURAIS, PERFIS_NORMA, TIPOS_PAVIMENTO,
+    DESCRICOES_MODELO, ERRO, MODELOS_ESTRUTURAIS, PERFIL_NORMA_2014, PERFIS_NORMA, TIPOS_PAVIMENTO,
     CotaInvalida, Corpo, Edificio, Junta, Pavimento, Projeto, marcar_alteracao_edificio, novo_edificio, novo_id,
     validar,
+)
+from estructo.normas.consequencia_6118 import (
+    CLASSES_CONSEQUENCIA, ESCOPO_ATP, RESUMO_CASOS_TIPICOS, VIDA_UTIL_PROJETO_PADRAO_ANOS, atp_pode_ser_dispensada,
 )
 from estructo_ui.entrada import BarraAplicarCancelar, CampoNumerico, Coluna, TabelaEditavel
 from estructo_ui.janela_principal_util import faixa_aviso
@@ -75,7 +84,32 @@ AVISO_DURABILIDADE_PROJETO = ("Durabilidade e incêndio valem para o projeto int
                               "em todos os edifícios.")
 AVISO_NUMERO_PROJETO = "O número do projeto vale para o projeto inteiro: é o mesmo em todos os edifícios."
 # campos do Edificio que a janela edita; os demais (id, datas, campos futuros) passam do original intactos
-CAMPOS_EDITADOS = ("nome", "uso", "titulo", "descricao", "pavimentos", "corpos", "juntas", "modelo_estrutural")
+CAMPOS_EDITADOS = ("nome", "uso", "titulo", "descricao", "pavimentos", "corpos", "juntas", "modelo_estrutural",
+                   "classe_consequencia", "atp_responsavel", "atp_dispensada", "atp_justificativa_dispensa",
+                   "vida_util_projeto_anos")
+# C.9.5: textos da tela (os resumos normativos vêm do domínio, consequencia_6118)
+TITULO_GRUPO_ATP = "Avaliação técnica de projeto e vida útil"
+NOTA_DUVIDA_CC3 = "Na dúvida sobre a classe, adote CC3 (NBR 6118:2023/Em1:2026, 5.3.3)."
+ROTULO_DISPENSA = "ATP dispensada por acordo formalizado (só CC1 e CC2, 5.3.5)"
+AVISO_DISPENSA_DESMARCADA = ("Dispensa da ATP desmarcada: na CC3 a avaliação técnica de projeto é obrigatória "
+                             "(NBR 6118:2023/Em1:2026, 5.3.5). A justificativa escrita continua guardada.")
+AVISO_JUSTIFICATIVA = ("Justificativa obrigatória: registre o acordo entre projetista e contratante que dispensa "
+                       "a ATP (5.3.5).")
+AVISO_ATP_2014 = ("Não se aplica ao perfil NBR 6118:2014 (só validação): classe de consequência, ATP e vida útil de "
+                  "projeto são da NBR 6118:2023/Em1:2026. Os valores ficam guardados no edifício.")
+VIDA_UTIL_MAXIMA_ANOS = 500   # limite só do campo (digitação); o domínio exige inteiro > 0
+
+
+def aviso_vida_util(anos: int) -> str:
+    return (f"Vida útil de projeto de {anos} anos, diferente de {VIDA_UTIL_PROJETO_PADRAO_ANOS}: os procedimentos "
+            f"da norma consideram {VIDA_UTIL_PROJETO_PADRAO_ANOS} anos (NBR 6118:2023/Em1:2026, 6.2.4). "
+            "Confira durabilidade e cobrimentos com o contratante.")
+
+
+def rotulo_classe(classe: str) -> str:
+    """"CC2 — consequência média": código e a primeira frase do resumo do domínio."""
+    resumo = RESUMO_CASOS_TIPICOS.get(classe)
+    return f"{classe} — {resumo.split('.')[0].lower()}" if resumo else f"{classe} (desconhecida)"
 
 
 def formatar_data_hora(iso: str) -> str:
@@ -320,6 +354,11 @@ class JanelaEdificio(QDialog):
         self.descricao.textChanged.connect(self._atualizar)
         self.norma.activated.connect(lambda *_: self._ao_mudar_norma())
         self.grupo_modelo.idToggled.connect(lambda *_: self._atualizar())
+        self.classe.activated.connect(lambda *_: self._ao_mudar_classe())
+        self.atp_responsavel.textEdited.connect(lambda *_: self._atualizar())
+        self.atp_dispensada.toggled.connect(lambda *_: self._ao_mudar_dispensa())
+        self.atp_justificativa.textEdited.connect(lambda *_: self._atualizar())
+        self.vida_util.valueChanged.connect(lambda *_: self._ao_mudar_vida())
         self.botao_criterios.clicked.connect(lambda: self.comandoPedido.emit("projeto.criterios"))
         self.tabela.dadosAlterados.connect(self._atualizar)
         self.tabela_corpos.dadosAlterados.connect(self._ao_mudar_corpos)
@@ -345,8 +384,14 @@ class JanelaEdificio(QDialog):
 
     # --- montagem das abas -----------------------------------------------------------------
     def _aba_gerais(self, edificio: Edificio) -> QWidget:
-        pagina = QWidget()
-        coluna = QVBoxLayout(pagina)
+        """Duas colunas: identificação e tipo à esquerda; norma e ATP/vida útil (C.9.5) à direita,
+        porque o grupo da ATP depende do perfil normativo. Rolagem se a janela for baixa."""
+        conteudo = QWidget()
+        colunas = QHBoxLayout(conteudo)
+        coluna = QVBoxLayout()
+        coluna_dir = QVBoxLayout()
+        colunas.addLayout(coluna, 1)
+        colunas.addLayout(coluna_dir, 1)
         dados = QGroupBox("Identificação")
         formulario = QFormLayout(dados)
         self.nome = QLineEdit(edificio.nome)
@@ -371,8 +416,7 @@ class JanelaEdificio(QDialog):
         caixa_numero = QVBoxLayout()
         caixa_numero.setContentsMargins(0, 0, 0, 0)
         caixa_numero.addWidget(self.numero)
-        self.aviso_numero = faixa_aviso(AVISO_NUMERO_PROJETO, "info", "info")
-        self.aviso_numero.setObjectName("avisoNumeroProjeto")
+        self.aviso_numero = self._faixa(AVISO_NUMERO_PROJETO, "info", "info", "avisoNumeroProjeto")
         caixa_numero.addWidget(self.aviso_numero)
         formulario.addRow("Número do projeto", caixa_numero)
         # dados da obra: pertencem ao projeto (editados no inspector do projeto); aqui só leitura
@@ -398,15 +442,17 @@ class JanelaEdificio(QDialog):
         self.norma.setCurrentText(self.projeto.norma)
         linha_n.addRow("Perfil normativo do projeto", self.norma)
         caixa_n.addLayout(linha_n)
-        caixa_n.addWidget(faixa_aviso(AVISO_NORMA_PROJETO, "info", "info"))
-        self.aviso_norma = faixa_aviso(AVISO_2014)
+        caixa_n.addWidget(self._faixa(AVISO_NORMA_PROJETO, "info", "info", "avisoNormaProjeto"))
+        self.aviso_norma = self._faixa(AVISO_2014, "ambar", "aviso", "avisoNorma2014")
         caixa_n.addWidget(self.aviso_norma)
         self.faixa_invalidados = faixa_aviso("", "ambar", "aviso")
         self.faixa_invalidados.setObjectName("invalidados")
         self.invalidados = self.faixa_invalidados.findChildren(QLabel)[1]
         self.invalidados.setWordWrap(True)
         caixa_n.addWidget(self.faixa_invalidados)
-        coluna.addWidget(grupo_norma)
+        coluna_dir.addWidget(grupo_norma)
+        coluna_dir.addWidget(self._grupo_atp(edificio))
+        coluna_dir.addStretch(1)
 
         grupo_tipo = QGroupBox("Tipo de estrutura")
         caixa_t = QVBoxLayout(grupo_tipo)
@@ -415,7 +461,92 @@ class JanelaEdificio(QDialog):
         caixa_t.addWidget(self.tipo_estrutura)
         coluna.addWidget(grupo_tipo)
         coluna.addStretch(1)
-        return pagina
+        rolagem = QScrollArea()
+        rolagem.setWidgetResizable(True)
+        rolagem.setFrameShape(QFrame.Shape.NoFrame)
+        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        rolagem.setWidget(conteudo)
+        return rolagem
+
+    @staticmethod
+    def _faixa(texto: str, tipo: str, nome_icone: str, nome: str) -> QFrame:
+        """Faixa (ícone + texto) com quebra de linha e o rótulo de texto acessível em `.texto`."""
+        faixa = faixa_aviso(texto, tipo, nome_icone)
+        faixa.setObjectName(nome)
+        faixa.texto = faixa.findChildren(QLabel)[1]
+        faixa.texto.setWordWrap(True)
+        return faixa
+
+    def _grupo_atp(self, edificio: Edificio) -> QWidget:
+        """C.9.5: classe de consequência (tabela 5.1), ATP (5.3.4 a 5.3.6) e vida útil (6.2.4).
+        Classe desconhecida no arquivo continua como item próprio até o usuário escolher."""
+        grupo = QGroupBox(TITULO_GRUPO_ATP)
+        grupo.setObjectName("grupoATP")
+        caixa = QVBoxLayout(grupo)
+        self.faixa_atp_2014 = self._faixa(AVISO_ATP_2014, "ambar", "aviso", "avisoATP2014")
+        caixa.addWidget(self.faixa_atp_2014)
+        self.campos_atp = QWidget()   # desabilitado inteiro no perfil 2014 (a faixa acima continua legível)
+        caixa_c = QVBoxLayout(self.campos_atp)
+        caixa_c.setContentsMargins(0, 0, 0, 0)
+        formulario = QFormLayout()
+        self.classe = QComboBox()
+        self.classe.setObjectName("classeConsequencia")
+        for c in CLASSES_CONSEQUENCIA:
+            self.classe.addItem(rotulo_classe(c), c)
+        if edificio.classe_consequencia not in CLASSES_CONSEQUENCIA:
+            self.classe.addItem(rotulo_classe(str(edificio.classe_consequencia)), edificio.classe_consequencia)
+        self.classe.setCurrentIndex(self.classe.findData(edificio.classe_consequencia))
+        formulario.addRow("Classe de consequência", self.classe)
+        caixa_c.addLayout(formulario)
+        self.resumo_classe = QLabel()
+        self.resumo_classe.setObjectName("resumoClasse")
+        self.resumo_classe.setWordWrap(True)
+        self.resumo_classe.setStyleSheet(f"color:{CORES.texto_secundario};")
+        caixa_c.addWidget(self.resumo_classe)
+        self.escopo_atp = QLabel()
+        self.escopo_atp.setObjectName("escopoATP")
+        self.escopo_atp.setWordWrap(True)
+        caixa_c.addWidget(self.escopo_atp)
+        self.nota_cc3 = self._faixa(NOTA_DUVIDA_CC3, "info", "info", "notaDuvidaCC3")
+        caixa_c.addWidget(self.nota_cc3)
+
+        formulario_atp = QFormLayout()
+        self.atp_responsavel = QLineEdit(edificio.atp_responsavel if isinstance(edificio.atp_responsavel, str) else "")
+        self.atp_responsavel.setObjectName("atpResponsavel")
+        self.atp_responsavel.setPlaceholderText("avaliador independente (nome e registro profissional)")
+        formulario_atp.addRow("Responsável pela ATP", self.atp_responsavel)
+        self.atp_dispensada = QCheckBox(ROTULO_DISPENSA)
+        self.atp_dispensada.setObjectName("atpDispensada")
+        self.atp_dispensada.setChecked(edificio.atp_dispensada is True)
+        formulario_atp.addRow("", self.atp_dispensada)
+        self.atp_justificativa = QLineEdit(edificio.atp_justificativa_dispensa
+                                           if isinstance(edificio.atp_justificativa_dispensa, str) else "")
+        self.atp_justificativa.setObjectName("atpJustificativa")
+        self.atp_justificativa.setPlaceholderText("registro do acordo (documento, data, partes)")
+        formulario_atp.addRow("Justificativa da dispensa", self.atp_justificativa)
+        caixa_c.addLayout(formulario_atp)
+        self.aviso_justificativa = self._faixa(AVISO_JUSTIFICATIVA, "erro", "erro", "avisoJustificativaATP")
+        caixa_c.addWidget(self.aviso_justificativa)
+        self.aviso_dispensa = self._faixa(AVISO_DISPENSA_DESMARCADA, "ambar", "aviso", "avisoDispensaDesmarcada")
+        self.aviso_dispensa.hide()
+        caixa_c.addWidget(self.aviso_dispensa)
+
+        formulario_vida = QFormLayout()
+        self.vida_util = QSpinBox()
+        self.vida_util.setObjectName("vidaUtilProjeto")
+        self.vida_util.setRange(1, VIDA_UTIL_MAXIMA_ANOS)
+        self.vida_util.setSuffix(" anos")
+        vida = edificio.vida_util_projeto_anos
+        self._vida_original_valida = (isinstance(vida, int) and not isinstance(vida, bool)
+                                      and 1 <= vida <= VIDA_UTIL_MAXIMA_ANOS)
+        self.vida_util.setValue(vida if self._vida_original_valida else VIDA_UTIL_PROJETO_PADRAO_ANOS)
+        self._vida_tocada = False
+        formulario_vida.addRow("Vida útil de projeto", self.vida_util)
+        caixa_c.addLayout(formulario_vida)
+        self.aviso_vida = self._faixa("", "ambar", "aviso", "avisoVidaUtil")
+        caixa_c.addWidget(self.aviso_vida)
+        caixa.addWidget(self.campos_atp)
+        return grupo
 
     def _aba_modelo(self, edificio: Edificio) -> QWidget:
         pagina = QWidget()
@@ -687,11 +818,28 @@ class JanelaEdificio(QDialog):
         editados = {"nome": self.nome.text().strip(), "uso": self.uso.text().strip(),
                     "titulo": self.titulo.text().strip(), "descricao": self.descricao.toPlainText(),
                     "pavimentos": pavimentos, "corpos": corpos, "juntas": juntas,
-                    "modelo_estrutural": self.modelo_estrutural()}
+                    "modelo_estrutural": self.modelo_estrutural(), **self.dados_atp()}
         assert set(editados) == set(CAMPOS_EDITADOS)
         for nome, valor in editados.items():
             setattr(e, nome, valor)
         return e
+
+    def classe_escolhida(self) -> str:
+        return self.classe.currentData()
+
+    def vida_util_escolhida(self):
+        """Inteiro do campo; valor gravado fora do alcance do campo continua até o usuário mexer."""
+        if self._vida_tocada or self._vida_original_valida:
+            return self.vida_util.value()
+        return self.original.vida_util_projeto_anos
+
+    def dados_atp(self) -> dict:
+        """Campos do C.9.5 como estão na tela (texto e sim/não sem conversão; vida útil em anos)."""
+        return {"classe_consequencia": self.classe_escolhida(),
+                "atp_responsavel": self.atp_responsavel.text().strip(),
+                "atp_dispensada": self.atp_dispensada.isChecked(),
+                "atp_justificativa_dispensa": self.atp_justificativa.text().strip(),
+                "vida_util_projeto_anos": self.vida_util_escolhida()}
 
     def numero_escolhido(self) -> str:
         return self.numero.text().strip()
@@ -702,6 +850,7 @@ class JanelaEdificio(QDialog):
                 or self.titulo.text() != self._titulo_original
                 or self.descricao.toPlainText() != self._descricao_original
                 or self.modelo_estrutural() != self._modelo_original
+                or any(valor != getattr(self.original, nome) for nome, valor in self.dados_atp().items())
                 or self.tabela.alterado() or self.tabela_corpos.alterado() or self.tabela_juntas.alterado())
 
     def edificio_para_gravar(self, agora: datetime | str | None = None) -> Edificio:
@@ -865,18 +1014,75 @@ class JanelaEdificio(QDialog):
         self.materiais.definir_norma(norma)
         self._atualizar()
 
+    # --- C.9.5: classe de consequência, ATP e vida útil ---------------------------------------
+    def atp_aplicavel(self) -> bool:
+        """O grupo vale no perfil escolhido? Só no 2014 não (perfil desconhecido: vale, conservador)."""
+        return self.norma.currentText() != PERFIL_NORMA_2014
+
+    def justificativa_pendente(self) -> bool:
+        return (self.atp_aplicavel() and self.atp_dispensada.isChecked()
+                and not self.atp_justificativa.text().strip())
+
+    def _ao_mudar_classe(self) -> None:
+        """Troca para classe sem dispensa (CC3) com a dispensa marcada: desmarca e avisa (5.3.5)."""
+        if self.atp_dispensada.isChecked() and not atp_pode_ser_dispensada(self.classe_escolhida()):
+            self.atp_dispensada.setChecked(False)
+            self.aviso_dispensa.show()
+        self._atualizar()
+
+    def _ao_mudar_dispensa(self) -> None:
+        if self.atp_dispensada.isChecked():
+            self.aviso_dispensa.hide()
+        self._atualizar()
+
+    def _ao_mudar_vida(self) -> None:
+        self._vida_tocada = True
+        self._atualizar()
+
+    def _atualizar_atp(self) -> None:
+        """Textos e habilitação do grupo; não altera nenhum valor (só `_ao_mudar_classe` desmarca)."""
+        aplicavel = self.atp_aplicavel()
+        self.faixa_atp_2014.setVisible(not aplicavel)
+        self.campos_atp.setEnabled(aplicavel)
+        classe = self.classe_escolhida()
+        self.resumo_classe.setText(RESUMO_CASOS_TIPICOS.get(
+            classe, f"Classe gravada no arquivo é desconhecida ({classe}): escolha CC1, CC2 ou CC3."))
+        escopo = ESCOPO_ATP.get(classe)
+        self.escopo_atp.setText(f"<b>Escopo da ATP:</b> {escopo}" if escopo else "")
+        self.escopo_atp.setVisible(bool(escopo))
+        dispensavel = atp_pode_ser_dispensada(classe)
+        marcada = self.atp_dispensada.isChecked()
+        # marcada numa classe sem dispensa (arquivo assim): continua habilitada para poder desmarcar
+        self.atp_dispensada.setEnabled(dispensavel or marcada)
+        self.atp_dispensada.setToolTip("" if dispensavel else
+                                       f"Na {classe} a ATP é obrigatória: a dispensa só existe em CC1 e CC2 (5.3.5).")
+        self.atp_justificativa.setEnabled(marcada)
+        pendente = self.justificativa_pendente()
+        self.atp_justificativa.setProperty("estado", "invalido" if pendente else "")
+        self.atp_justificativa.style().unpolish(self.atp_justificativa)
+        self.atp_justificativa.style().polish(self.atp_justificativa)
+        self.aviso_justificativa.setVisible(pendente)
+        vida = self.vida_util_escolhida()
+        diferente = aplicavel and vida != VIDA_UTIL_PROJETO_PADRAO_ANOS
+        self.aviso_vida.texto.setText(aviso_vida_util(vida) if diferente else "")
+        self.aviso_vida.setVisible(diferente)
+
     def _atualizar(self) -> None:
         if not hasattr(self, "barra"):
             return   # sinais emitidos durante a montagem
+        self._atualizar_atp()
         self.barra.atualizar()
         validas = self.tabela.valido() and self.tabela_corpos.valido() and self.tabela_juntas.valido()
         erros_dur = self.durabilidade.erros()
         erros_mat = self.materiais.erros()
         pode = (validas and self.alterado() and bool(self.nome.text().strip())
                 and self.durabilidade.tabela.valido() and not erros_dur
-                and self.materiais.tabela.valido() and not erros_mat)
+                and self.materiais.tabela.valido() and not erros_mat
+                and not self.justificativa_pendente())
         self.barra.botao_aplicar.setEnabled(pode)
-        if validas and not self.materiais.tabela.valido():
+        if validas and self.justificativa_pendente():
+            self.barra.motivo.setText("Falta a justificativa da dispensa da ATP (aba Gerais)")
+        elif validas and not self.materiais.tabela.valido():
             self.barra.motivo.setText("Há campo inválido em Materiais")
         elif validas and erros_mat:
             self.barra.motivo.setText("Há pendências em Materiais")
@@ -887,7 +1093,9 @@ class JanelaEdificio(QDialog):
         elif validas:
             self.barra.motivo.setText("")
         e = self.edificio()
-        erros = [p.mensagem for p in validar(Projeto(edificios=[e])) if p.severidade == ERRO
+        # norma escolhida na janela: as regras do C.9.5 não se aplicam ao perfil 2014 (domínio)
+        erros = [p.mensagem for p in validar(Projeto(edificios=[e], norma=self.norma.currentText()))
+                 if p.severidade == ERRO
                  and not p.caminho.startswith(("obra", "edificios[0].nome"))]
         if not self.nome.text().strip():
             erros.insert(0, "Edifício sem nome.")

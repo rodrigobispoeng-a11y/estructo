@@ -134,7 +134,7 @@ QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {{ background: {c.fundo_campo}; b
     border-radius: {e.raio_px}px; min-height: {e.altura_campo_px - 6}px; padding: 1px 6px; }}
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{ border: 1px solid {c.petroleo}; }}
 QLineEdit:read-only {{ background: {c.fundo_campo_somente_leitura}; border-color: {c.borda}; }}
-QLineEdit:disabled, QComboBox:disabled {{ color: {c.texto_desabilitado}; background: {c.fundo_campo_somente_leitura}; }}
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {c.texto_desabilitado}; background: {c.fundo_campo_somente_leitura}; }}
 QLineEdit[estado="invalido"] {{ border: 1px solid {c.vermelho}; background: {c.vermelho_fundo}; }}
 QLineEdit[estado="aviso"] {{ border: 1px solid {c.ambar}; background: {c.ambar_fundo}; }}
 

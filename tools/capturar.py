@@ -101,6 +101,29 @@ def criar(nome: str):
         else:
             janela.definir_cota(terreo, 1, 812.40)
         return janela
+    if nome.startswith("edificio_atp:"):
+        # C.9.5: aba Gerais com o grupo da ATP no estado pedido (os mesmos sinais da edição pelo usuário):
+        # padrao | cc2_dispensa | cc2_sem_justificativa | cc3_aviso | vida_60 | perfil_2014
+        janela = criar("edificio_cotas:Gerais")
+        estado = nome.partition(":")[2]
+        janela.atp_responsavel.setText("Eng. Avaliador (exemplo), CREA 000000")
+        janela.atp_responsavel.textEdited.emit(janela.atp_responsavel.text())
+        if estado in ("cc2_dispensa", "cc2_sem_justificativa", "cc3_aviso"):
+            janela.classe.setCurrentIndex(janela.classe.findData("CC2"))
+            janela.classe.activated.emit(janela.classe.currentIndex())
+            janela.atp_dispensada.setChecked(True)
+            if estado != "cc2_sem_justificativa":
+                janela.atp_justificativa.setText("Acordo de dispensa assinado em 05/11/2026 (exemplo)")
+                janela.atp_justificativa.textEdited.emit(janela.atp_justificativa.text())
+        if estado == "cc3_aviso":
+            janela.classe.setCurrentIndex(janela.classe.findData("CC3"))
+            janela.classe.activated.emit(janela.classe.currentIndex())
+        if estado in ("vida_60", "perfil_2014"):
+            janela.vida_util.setValue(60)
+        if estado == "perfil_2014":
+            janela.norma.setCurrentText("NBR 6118:2014 (só validação)")
+            janela.norma.activated.emit(janela.norma.currentIndex())
+        return janela
     if nome == "edificio_novo":
         from estructo.modelo import Obra, Projeto
         from estructo_ui.janelas.edificio import JanelaEdificio, edificio_novo

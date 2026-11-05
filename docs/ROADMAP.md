@@ -71,7 +71,7 @@ Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, s
 - [x] E.3 Hardware de referência: `tools/sistema.py` grava `docs/hardware/<maquina>.md` (ferramenta pronta e revisada; o arquivo do Predator depende de o Eng. Rodrigo rodar o script no Windows, ver `docs/TESTAR.md`)
 - [ ] E.4 [validação] Lista de dispositivos alterados da NBR 6118 entre 2014 e 2026 (`docs/normas/delta-6118-2014-2026.md`), só itens, tema e efeito, sem texto da norma
 - [x] E.5 Protocolo TQS (`docs/validacao/PROTOCOLO-TQS.md`) e esquema do manifesto de caso em código (`estructo/validacao/manifesto.py`) com testes em manifestos fictícios
-- [ ] E.6 Mapa dos parâmetros de calibração do TQS (`docs/validacao/parametros-calibracao.md`)
+- [x] E.6 Mapa dos parâmetros de calibração do TQS (`docs/validacao/parametros-calibracao.md`)
 - [ ] E.7 [validação] Proposta de tolerâncias por grandeza (`docs/validacao/TOLERANCIAS.md`)
 - [ ] E.8 [validação] Roteiros dos casos CT-C1 a CT-C5 e CT-01 a CT-04 para o Eng. Rodrigo modelar no TQS V22
 - [ ] E.9 Extratores das listagens do TQS em `estructo/tqs/`, com testes em listagens sintéticas

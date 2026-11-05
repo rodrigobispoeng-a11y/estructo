@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — E.6 Mapa dos parâmetros de calibração do TQS
+- `docs/validacao/parametros-calibracao.md`: parâmetros por subsistema (PC-NN permanentes), com nome no TQS (ou "a conferir no TQS V22"), efeito, equivalente no Estructo (CRn/campo/—), registro no manifesto e grau de certeza (A oficial, B secundária, S suposição). Proposta dos calibradores CT-C1 a CT-C5 para o E.8.
+- Limitação: os domínios da TQS (docs., www., dl.tqs.com.br) e repositorio.ifg.edu.br estavam bloqueados pela rede do ambiente; todas as fontes foram vistas só pelo resumo do buscador. Nenhum nome, caminho ou valor padrão conferido na V22.
+- Para o Eng. Rodrigo: D-17 (8 perguntas, com prioridade para a divisão por 1,4 nas listagens, MULAXI, divisores de torção, módulo de elasticidade ELU/ELS e o que usar no CT-17).
+- Revisão independente: 1ª rodada REPROVADA (grau de certeza com etiquetas inconsistentes e afirmações de maior impacto sem "a conferir" na linha); 2ª rodada APROVADA (c66fdc7).
+
 ## 05/11/2026 — C.14 Modelador
 - Pedido do Eng. Rodrigo: ambiente de edição da planta ("Modelador") ocupando a maior área possível, com ribbon própria de inserção, e 3D em tela dividida ou em janela separada (outro monitor) enquanto a principal fica no Modelador.
 - `estructo_ui/modelador.py` (RibbonModelador, AreaDesenho, JanelaVista3D, ContextoVistas, posicionar_janela): F11 ou "Abrir Modelador" (aba Modelagem) recolhe painéis e ribbon principal e restaura exatamente ao sair; ribbon do Modelador reaproveita os ids de lançamento das abas de elemento; seletor de pavimento (ocorrências do domínio, cota N.O); botão 3D com modos só planta, lado a lado, empilhados e janela própria (posição/monitor nas preferências, tela inexistente → principal). Vistas continuam "em construção — aguarda ADR (G02)".

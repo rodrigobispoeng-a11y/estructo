@@ -6,6 +6,25 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — Pausa (sessão na nuvem trocada a pedido do Eng. Rodrigo)
+- Próxima sessão começa por: (1) revisão independente de C.6 a C.8 (não chegou a terminar; C.6 já está na main sem revisão); (2) D.1.
+- D.1 em andamento, fora do repositório: `/mnt/project-files/estructo/wip/D1-configuracoes-em-andamento.patch` (aplicar com `git apply`). Tem `estructo_ui/preferencias.py` (Preferencias em QSettings, leitura tolerante), `estructo_ui/janelas/configuracoes.py` (abas Geral, Pastas e recuperação, Atalhos com conflito detectado) e a ligação na janela principal (comando programa.configuracoes, temporizador de recuperação, `salvar_recuperacao`, `arquivos_de_recuperacao`, perfil padrão no assistente de novo projeto). Falta: importar QTimer na janela principal, usar as pastas padrão nos diálogos de arquivo, apagar a cópia de recuperação ao salvar, avisar na abertura se há cópias, testes, captura D1.
+
+## 05/11/2026 — C.8 Bibliotecas do escritório
+- `estructo/modelo/biblioteca.py`: biblioteca = materiais + critérios de escopo escritório (os de edifício e pavimento dependem de ids e não viajam). Arquivo `*.estructo-biblioteca.json` provisório, gravação atômica, leitura estrita (campo desconhecido, versão diferente ou critério fora do escopo escritório é erro). `comparar` lista novo/substitui/igual; `aplicar` devolve listas novas: material com o mesmo nome é substituído mantendo o id do projeto, os que a biblioteca não traz ficam.
+- `estructo_ui/janelas/biblioteca.py`: janela de antes/depois (unidades do perfil do projeto) com os resultados que serão invalidados; Aplicar só habilita se algo muda; um passo de desfazer. Grupo "Biblioteca" no ribbon (Aplicar biblioteca, Salvar como biblioteca).
+- Captura `docs/capturas/C8.png`. Testes: 260 passando.
+- Pendência: pasta padrão das bibliotecas entra nas configurações (D.1).
+- Próximo: D.1.
+
+## 05/11/2026 — C.7 Critérios como objeto
+- `estructo/criterios.py`: catálogo com padrão, faixa, unidade, item da norma, escopos permitidos e resultados afetados (γc, γs, γf, redução de rigidez de pilares, vigas e lajes, limite de γz para nós fixos, flecha visual l/250). `valor_efetivo` segue padrão → escritório → edifício → pavimento → elemento, com texto de origem (escopo, alvo, autor, data). `afetados` lista o que é invalidado. Padrões da 2014 também no perfil 2026 (DUVIDAS D-04).
+- Domínio: `Criterio` passa a ser a sobrescrita (chave, valor, escopo, alvo, autor, data); validação acusa chave desconhecida, escopo não permitido, valor fora da faixa, alvo inexistente e sobrescrita repetida.
+- `estructo_ui/janelas/criterios.py`: lista com valor efetivo, padrão, faixa, item e de onde vem; sobrescritas do critério selecionado por escopo; "Ao aplicar, serão invalidados: ..."; norma do projeto com aviso quando o perfil 2014 (só validação) é escolhido. Comando Critérios do ribbon e duplo clique no nó; o nó mostra quantas sobrescritas há e ganha o filho "Durabilidade e incêndio".
+- Escopo "elemento" existe no domínio e no cálculo do valor efetivo, mas a tela só oferece escritório, edifício e pavimento até haver elementos no modelo.
+- Captura `docs/capturas/C7.png`. Testes: 252 passando.
+- Próximo: C.8.
+
 ## 05/11/2026 — C.6 Durabilidade e incêndio
 - `estructo/normas/durabilidade_6118.py`: CAA I a IV, cobrimento nominal por elemento (laje, viga/pilar, em contato com o solo; concreto armado e protendido) pela tabela 7.2, Δc = 5 mm com controle rigoroso (7.4.7.4), classe mínima de concreto pela tabela 7.1. Valores da 2014 também no perfil 2026 (DUVIDAS D-02); concreto protendido em contato com o solo usa hipótese conservadora marcada na origem.
 - Domínio: `RegiaoDurabilidade` (CAA, controle rigoroso, cobrimento do usuário por elemento com justificativa obrigatória) e `Incendio` (TRRF, origem do TRRF, método). Validação: região sem nome, CAA desconhecida, cobrimento alterado sem justificativa (erro); concreto abaixo da classe mínima da pior CAA, TRRF ausente ou sem origem (aviso). Arquivo provisório lê e grava os dois.

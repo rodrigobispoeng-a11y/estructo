@@ -26,3 +26,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta: os itens 8.2.5 (fct,m) e 8.2.8 (Eci) da NBR 6118:2014 dão uma expressão até C50 e outra de C55 a C90. Para 50 < fck < 55 a norma não diz qual usar, e a NBR 8953 só tem classes de 5 em 5 MPa. Vale aceitar fck fora das classes padronizadas?
 - Hipótese adotada: rejeitar 50 < fck < 55 como erro de validação ("use C50 ou C55"), em `estructo/modelo/__init__.py` (validar) e `estructo/normas/materiais_6118.py` (FAIXA_INDEFINIDA). Valores intermediários fora dessa faixa (ex.: 32 MPa) continuam aceitos, com a expressão da faixa a que pertencem.
 - Resolve com: decisão do Eng. Rodrigo (aceitar só classes da NBR 8953, ou definir um critério para a faixa).
+
+## D-04 — Padrões dos critérios na NBR 6118:2026 (aberta)
+- Data: 05/11/2026. Item: C.7.
+- Pergunta: os padrões do catálogo de critérios mudaram na edição 2026? São eles: γc e γs (tabela 12.1), γf (tabela 11.1), redução de rigidez 0,8/0,4/0,3 (15.7.3), limite γz ≤ 1,1 para nós fixos (15.5.3) e flecha visual l/250 (tabela 13.3).
+- Hipótese adotada: valores da NBR 6118:2014 também no perfil 2026. A origem mostra "padrão, NBR 6118:2014 <item> (perfil NBR 6118:2026: a conferir, DUVIDAS D-04)" (`estructo/criterios.py`). Para vigas usa-se 0,4, o caso As' ≠ As de 15.7.3 (o menor valor, conservador para a rigidez).
+- Resolve com: conferência do Eng. Rodrigo (entra no E.4, delta 2014→2026).

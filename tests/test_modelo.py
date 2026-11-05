@@ -24,7 +24,7 @@ def projeto_exemplo() -> Projeto:
         materiais=[Material("C30", "concreto", 30.0, origens={"resistencia": "usuário"}),
                    Material("CA-50", "aço passivo", 500.0, 210000.0, 78.5)],
         secoes=[Secao("V 20x60", "retangular", {"b": 0.20, "h": 0.60})],
-        criterios=[Criterio("cobrimento_vigas", 0.03, "comprimento", "NBR 6118:2026 7.4.7")],
+        criterios=[Criterio("gama_c", 1.5, "escritório", autor="Eng. Rodrigo", data="05/11/2026")],
     )
 
 

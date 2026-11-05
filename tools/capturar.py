@@ -67,6 +67,27 @@ def criar(nome: str):
             RegiaoDurabilidade("Fundação", "III", cobrimentos_usuario={"em contato com o solo": 50.0},
                                justificativa="exemplo: exigência do contratante")],
             incendio=Incendio(60, "NBR 14432 tabela A.1 (exemplo)")))
+    if nome == "criterios":
+        from estructo.modelo import Criterio, Edificio, Obra, Pavimento, Projeto
+        from estructo_ui.janelas.criterios import JanelaCriterios
+        e = Edificio("Torre A", pavimentos=[Pavimento("Tipo", 0.0, 3.0)])
+        janela = JanelaCriterios(Projeto(obra=Obra("exemplo", autores=["Eng. Rodrigo"]), edificios=[e], criterios=[
+            Criterio("inercia_vigas", 0.5, "escritório", autor="Eng. Rodrigo", data="05/11/2026"),
+            Criterio("inercia_vigas", 0.35, "pavimento", e.pavimentos[0].id, "Eng. Rodrigo", "05/11/2026")]))
+        janela.lista.selectRow(4)
+        return janela
+    if nome == "biblioteca":
+        from estructo.modelo import Criterio, Material, Obra, Projeto
+        from estructo.modelo.biblioteca import Biblioteca
+        from estructo_ui.janelas.biblioteca import JanelaAplicarBiblioteca
+        projeto = Projeto(obra=Obra("exemplo"), materiais=[Material("C30", "concreto", 30.0),
+                                                           Material("CA-50", "aço passivo", 500.0, None, 78.5)],
+                          criterios=[Criterio("gama_c", 1.5, "escritório")])
+        lida = Biblioteca("Escritório (exemplo)", [Material("C30", "concreto", 30.0),
+                                                   Material("CA-50", "aço passivo", 500.0, 200000.0, 78.5),
+                                                   Material("C40", "concreto", 40.0)],
+                          [Criterio("gama_c", 1.4, "escritório"), Criterio("flecha_denominador", 300.0, "escritório")])
+        return JanelaAplicarBiblioteca(projeto, lida)
     raise SystemExit(f"tela desconhecida: {nome}")
 
 

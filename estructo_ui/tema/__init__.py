@@ -112,7 +112,8 @@ QToolButton:hover {{ background: #EEF6F5; border-color: {c.selecao_lista}; }}
 QToolButton:pressed, QToolButton:checked {{ background: {c.selecao_lista}; border-color: {c.petroleo}; }}
 QToolButton:disabled {{ color: {c.texto_desabilitado}; }}
 
-QDockWidget {{ titlebar-close-icon: none; }}
+/* D.3 (V7): fechar e destacar dos painéis com os ícones da família própria (antes o de fechar ficava sem ícone) */
+QDockWidget {{ titlebar-close-icon: url("{icones}/fechar.svg"); titlebar-normal-icon: url("{icones}/janela.svg"); }}
 QDockWidget::title {{ background: {c.cabecalho_painel}; padding: 6px 8px; text-align: left; font-weight: 600; }}
 QWidget.painel {{ background: {c.fundo_painel}; }}
 
@@ -120,6 +121,10 @@ QTreeView, QTableView, QListView {{ background: {c.fundo_painel}; border: none;
     selection-background-color: {c.selecao_lista}; selection-color: {c.selecao_lista_texto};
     alternate-background-color: #F6F8FA; }}
 QTreeView::item {{ padding: 3px 2px; }}
+/* D.3 (C1): lista de sugestões da pesquisa de comandos, com borda e item escolhido destacado */
+QListView#listaPesquisaComandos {{ border: 1px solid {c.borda_forte}; padding: 2px; }}
+QListView#listaPesquisaComandos::item {{ padding: 3px 6px; }}
+QListView#listaPesquisaComandos::item:selected {{ background: {c.selecao_lista}; color: {c.selecao_lista_texto}; }}
 QTreeView::item:selected, QTableView::item:selected {{ background: {c.selecao_lista}; color: {c.selecao_lista_texto}; }}
 QHeaderView::section {{ background: {c.grupo_inspector}; border: none; border-right: 1px solid {c.borda};
     border-bottom: 1px solid {c.borda}; padding: 4px 6px; font-weight: 600; }}

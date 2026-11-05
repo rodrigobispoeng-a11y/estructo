@@ -1,11 +1,11 @@
 # Pendências da interface em relação ao Conceito A (material do D.3)
 
-Situação em 05/11/2026, ao fim das Fases B a D (950 testes passando). Consolida:
+Situação em 05/11/2026, ao fim das Fases B a D (962 testes passando após as correções C1, V7 e C2). Consolida:
 (1) as diferenças entre as capturas atuais (`docs/capturas/D3/`) e as imagens do Conceito A
 (`design/conceitos/`), e (2) as pendências de interface registradas no `docs/PROGRESSO.md`, com o
 item de origem. Itens marcados **[D.3]** foram achados agora, ao gerar as capturas do aceite.
 
-Nenhuma destas pendências foi corrigida no D.3 (o item só prepara o material). A ordem dentro de cada
+No D.3 foram corrigidas só C1, V7 e C2 (pedido do coordenador, antes do teste do Eng. Rodrigo); as demais continuam abertas. A ordem dentro de cada
 grupo é de importância, a mais alta primeiro. Pendências só de domínio ou de documentação (sem efeito
 visível na tela) ficam fora desta lista; continuam no PROGRESSO e no DUVIDAS.
 
@@ -38,7 +38,7 @@ visível na tela) ficam fora desta lista; continuam no PROGRESSO e no DUVIDAS.
 | V4 | Abas Vigas, Pilares, Lajes, Fundações, Protensão, Análise e BIM com um grupo só e poucos comandos. | Ribbon | B.2 |
 | V5 | Ícones próprios mais simples que os do Conceito A (pilar e viga isométricos, etc.); ícones de reservatório e muro emprestados de outros comandos. | Ribbon, árvore | B.2, C.11 |
 | V6 | Árvore: no Conceito A os pavimentos aparecem direto sob "Pavimentos" (Cobertura → Térreo, Fundações), com o pavimento ativo destacado em verde-claro. Hoje: Pavimentos → edifício → pavimento ×N (vários edifícios) e o pavimento ativo do Modelador não é destacado na árvore. Decidir se fica assim. | Painel Projeto | [D.3] |
-| V7 | Cabeçalho dos painéis: no Conceito A, "×" para fechar e alfinete (fixar) no Propriedades. Hoje só se vê o botão de destacar: o tema (`estructo_ui/tema/__init__.py`, `titlebar-close-icon: none`) tira o ícone do botão de fechar, que continua no lugar e clicável sem nada visível (fecha o painel; reabre-se pelo menu Painéis). Conferir no Windows. | Painéis | [D.3] |
+| V7 | ~~Botão de fechar dos painéis invisível (`titlebar-close-icon: none` no tema).~~ **CORRIGIDO no D.3**: o tema usa os ícones da família própria (`fechar.svg` para fechar, `janela.svg` para destacar) no cabeçalho de todos os painéis; teste em `tests/test_correcoes_d3.py`, captura D3-64. Fica do Conceito A só o alfinete (fixar) no Propriedades. Os ícones saem claros na captura offscreen (janela inativa); conferir o contraste no Windows. | Painéis | [D.3] |
 | V8 | Inspector estreito em 1366×768 (painel de 280 px): campos cortados ("Residencial Exemp…") e rolagem horizontal. (D3-16) | Inspector | [D.3] |
 | V9 | Texto da árvore cortado no painel padrão de 240 px ("Durabilidade e incên…"). (D3-02) | Painel Projeto | [D.3] |
 | V10 | Barra de estado: a mensagem temporária (ex.: "Lançar viga: comando em construção") é desenhada por cima do texto do estado e do rótulo "Comando:" (D3-18, D3-20). Confirmar no Windows; se repetir, mostrar a mensagem em lugar próprio. | Barra de estado | [D.3] |
@@ -59,8 +59,8 @@ visível na tela) ficam fora desta lista; continuam no PROGRESSO e no DUVIDAS.
 
 | # | Pendência | Onde | Origem |
 |---|---|---|---|
-| C1 | **Pesquisa de comandos sem lista de sugestões.** O `QStringListModel` passado ao `QCompleter` em `JanelaPrincipal._ligar_comandos` não tem dono e é recolhido pelo Python: `completador.model()` é `None` e a lista nunca aparece (D3-19). Enter continua executando o primeiro achado (D3-20). Além disso, o filtro do completador não ignora acento ("crit" acha "Critérios", "criterios" não acharia), ao contrário do Enter. Nenhum teste cobre a lista. | Barra superior | [D.3] (B.4) |
-| C2 | A barra de estado diz "Dados do projeto completos" e o resumo do assistente diz "Tudo certo para criar o projeto" mesmo com avisos listados em Ocorrências (ATP sem responsável, TRRF não informado); a linha de pendências só conta erros. (D3-02, D3-24) | Barra de estado, assistente | C.9.5 / [D.3] |
+| C1 | ~~Pesquisa de comandos sem lista de sugestões; filtro do completador sem ignorar acento.~~ **CORRIGIDO no D.3**: o modelo da lista tem dono (`JanelaPrincipal.modelo_pesquisa`) e é preenchido a cada tecla pela mesma busca do Enter (`RegistroComandos.pesquisar`: sem acento, sem caixa, prefixo primeiro); escolher na lista executa uma vez só (o Enter com a lista aberta não repete o comando); lista com borda e item escolhido destacado pelo tema. Testes em `tests/test_correcoes_d3.py`; capturas D3-19 e D3-63 (antes: D3-62). | Barra superior | [D.3] (B.4) |
+| C2 | ~~"Dados do projeto completos" e "Tudo certo para criar o projeto" com avisos listados.~~ **CORRIGIDO no D.3**: barra de estado diz "Dados do projeto completos, com N aviso(s) em Ocorrências" com ícone de aviso (e "Projeto incompleto • N pendência(s) e M aviso(s)" quando há os dois); o resumo do assistente ganhou a linha de situação com ícone + texto e não diz mais "Tudo certo" quando há aviso. Regra única em `janela_principal_util.situacao_dos_dados`. Testes em `tests/test_correcoes_d3.py`; capturas D3-65 e D3-66 (e D3-02, D3-24 regeradas). | Barra de estado, assistente | C.9.5 / [D.3] |
 | C3 | Inspector: campos numéricos sempre no perfil padrão (TQS); não seguem o perfil de unidades do projeto (as janelas de materiais e seções já seguem). | Inspector | B.6 (ficou para D.1 e não entrou) |
 | C4 | Caixas padrão do Qt em inglês (falta carregar a tradução `qtbase_pt_BR` no `app.py`); ex.: "Press shortcut" no editor de atalho (D3-49). | Todas as caixas padrão | D.1 / [D.3] |
 | C5 | A pesquisa de comandos lista dois comandos para os mesmos critérios (aba Critérios e aba Reservatórios/Muros). | Pesquisa | C.11 |

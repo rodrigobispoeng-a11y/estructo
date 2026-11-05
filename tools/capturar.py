@@ -310,6 +310,45 @@ class Composicao:
         return imagem
 
 
+class Recorte:
+    """Parte da janela, ampliada 2× (detalhes pequenos como os botões dos painéis)."""
+
+    def __init__(self, base, qual: str) -> None:
+        self.base, self.qual = base, qual
+
+    def resize(self, largura: int, altura: int) -> None:
+        self.base.resize(largura, altura)
+
+    def show(self) -> None:
+        self.base.show()
+
+    def grab(self):
+        from PySide6.QtCore import QRect, Qt
+        from PySide6.QtGui import QPainter, QPixmap
+        app = QApplication.instance()
+        for _ in range(5):
+            app.processEvents()
+        j = self.base
+        if self.qual == "d3_barra_de_estado":
+            barra = j.statusBar()
+            imagem = barra.grab()
+        else:
+            partes = []
+            for dock in (j.painel_projeto, j.painel_propriedades):
+                topo = dock.mapTo(j, dock.rect().topLeft())
+                partes.append(j.grab(QRect(topo.x(), topo.y(), dock.width(), 34)))
+            imagem = QPixmap(sum(p.width() for p in partes) + 24, max(p.height() for p in partes))
+            imagem.fill(Qt.GlobalColor.white)
+            pintor = QPainter(imagem)
+            x = 0
+            for p in partes:
+                pintor.drawPixmap(x, 0, p)
+                x += p.width() + 24
+            pintor.end()
+        return imagem.scaled(imagem.width() * 2, imagem.height() * 2,
+                             Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+
+
 def _criar_d3(nome: str):
     base, _, arg = nome.partition(":")
     if base == "d3_principal":
@@ -343,8 +382,8 @@ def _criar_d3(nome: str):
             return j.menu_paineis, ponto
         return Composicao(janela, preparar)
     if base in ("d3_pesquisa", "d3_pesquisa_enter"):
-        # "d3_pesquisa:<texto>": texto digitado na pesquisa; a lista de sugestões entra na imagem se o
-        # completador tiver modelo (no estado de 05/11/2026 ele fica sem modelo: ver D.3, pendências).
+        # "d3_pesquisa:<texto>": texto digitado na pesquisa, com a lista de sugestões aberta (desde a
+        # correção C1 do D.3; a lista vem de `JanelaPrincipal.sugerir_comandos`, a mesma busca do Enter).
         # "d3_pesquisa_enter:<texto>": Enter executa o primeiro comando achado (sem acento e sem caixa).
         janela = _principal()
         if base == "d3_pesquisa_enter":
@@ -353,18 +392,22 @@ def _criar_d3(nome: str):
             return janela
 
         def preparar(j):
+            from PySide6.QtCore import QPoint
             campo = j.barra_topo.pesquisa
             campo.setFocus()
             campo.setText(arg)
-            ponto = campo.mapTo(j, campo.rect().bottomLeft())
-            if j.completador.model() is None:
-                return campo, campo.mapTo(j, campo.rect().topLeft())   # só o campo (sem lista)
-            j.completador.setCompletionPrefix(arg)
-            j.completador.complete()
+            j.sugerir_comandos(arg)
             lista = j.completador.popup()
-            lista.resize(max(campo.width(), 360), min(lista.sizeHintForRow(0) * 9 + 6, 300))
-            return lista, ponto
+            linhas = max(1, min(j.completador.completionCount(), 10))
+            lista.resize(max(campo.width(), 420), lista.sizeHintForRow(0) * linhas + 8)
+            ponto = campo.mapTo(j, campo.rect().bottomLeft())
+            return lista, QPoint(min(ponto.x(), j.width() - lista.width()), ponto.y())
         return Composicao(janela, preparar)
+    if base in ("d3_cabecalho_paineis", "d3_barra_de_estado"):
+        # Recorte ampliado (2×) para conferir detalhes pequenos: cabeçalhos dos painéis Projeto e
+        # Propriedades (V7: fechar e destacar com ícones próprios) ou a barra de estado (C2).
+        janela = _principal()
+        return Recorte(janela, base)
     if base == "d3_novo_projeto":
         # "d3_novo_projeto:<n>" página n (1 a 4) do assistente, com dados de exemplo
         from estructo_ui.janelas.projeto import AssistenteNovoProjeto
@@ -507,7 +550,7 @@ ROTEIRO_D3 = [
     ("inspector-projeto", "d3_inspector", TELA),
     ("menu-paineis", "d3_menu_paineis", TELA),
     ("comando-em-construcao", "d3_em_construcao", TELA),
-    ("pesquisa-digitada-sem-lista-de-sugestoes", "d3_pesquisa:Crit", TELA),
+    ("pesquisa-lista-de-sugestoes-sem-acento", "d3_pesquisa:criterios", TELA),
     ("pesquisa-enter-executa-sem-acento", "d3_pesquisa_enter:consistencia", TELA),
     ("novo-projeto-1-identificacao", "d3_novo_projeto:1", None),
     ("novo-projeto-2-local", "d3_novo_projeto:2", None),
@@ -550,6 +593,13 @@ ROTEIRO_D3 = [
     ("modelador-empilhados", "d3_modelador:empilhado", TELA),
     ("modelador-3d-destacado", "d3_modelador:destacado", TELA),
     ("janela-3d-propria", "d3_modelador:janela_3d", "1000x640"),
+    # Correções pedidas após a preparação do material (C1, V7, C2 de docs/interface/pendencias-conceito-a.md).
+    # Cenário None = etapa histórica guardada (não é regerada; o lote só mantém a numeração).
+    ("correcao-c1-antes-pesquisa-sem-lista", None, None),
+    ("correcao-c1-depois-lista-de-sugestoes", "d3_pesquisa:consistencia", TELA),
+    ("correcao-v7-cabecalhos-dos-paineis-fechar-visivel", "d3_cabecalho_paineis", TELA),
+    ("correcao-c2-barra-de-estado-completo-com-avisos", "d3_barra_de_estado", TELA),
+    ("correcao-c2-resumo-do-assistente-com-avisos", "d3_novo_projeto:4", None),
 ]
 
 
@@ -560,6 +610,8 @@ def lote_d3(pasta: Path) -> None:
     for numero, entrada in enumerate(ROTEIRO_D3, start=1):
         descricao, cenario, tamanho = entrada[:3]
         arquivo = f"{numero:02d}-{descricao}"
+        if cenario is None:
+            continue
         ambiente = dict(os.environ, **(entrada[3] if len(entrada) > 3 else {}))
         comando = [sys.executable, __file__, cenario, str(pasta / f"{arquivo}.png")] + ([tamanho] if tamanho else [])
         subprocess.run(comando, check=True, env=ambiente)

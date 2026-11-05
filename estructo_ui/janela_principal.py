@@ -30,6 +30,7 @@ from estructo_ui.camadas_cad import CamadasCad
 from estructo_ui.comandos import ConflitoDeAtalho, RegistroComandos
 from estructo_ui.desfazer import AlterarValor
 from estructo_ui.inspector import Inspector
+from estructo_ui.janela_principal_util import situacao_dos_dados
 from estructo.modelo import biblioteca
 from estructo_ui.janelas.biblioteca import JanelaAplicarBiblioteca, SubstituirPorBiblioteca
 from estructo_ui.janelas.camadas_cad import JanelaCamadasCad
@@ -545,11 +546,7 @@ class JanelaPrincipal(QMainWindow):
             item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), p.mensagem)
             item.setToolTip(p.caminho)
             self.lista_ocorrencias.addItem(item)
-        erros = sum(p.severidade == ERRO for p in problemas)
-        if erros:
-            self._estado("aviso", f"Projeto incompleto • {erros} pendência(s) em Ocorrências")
-        else:
-            self._estado("ok", "Dados do projeto completos")
+        self._estado(*situacao_dos_dados(problemas))
 
     def _atualizar_unidades(self) -> None:
         # Sem projeto aberto, mostra o perfil das preferências (o que um projeto novo vai usar)
@@ -888,13 +885,18 @@ class JanelaPrincipal(QMainWindow):
         self.barra_topo.botoes["editar.refazer"].setEnabled(False)
         # Pesquisa de comandos na barra superior
         self._texto_para_comando = {r.texto_de_pesquisa(c): c.id for c in r.todos()}
-        self.completador = QCompleter(QStringListModel(sorted(self._texto_para_comando)), self)
-        self.completador.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-        self.completador.setFilterMode(Qt.MatchFlag.MatchContains)
+        # D.3 (C1): o modelo tem dono (a janela); antes era um temporário que o Python recolhia e a
+        # lista nunca aparecia. A lista é a mesma busca do Enter (`RegistroComandos.pesquisar`: sem
+        # acento, sem caixa, prefixo primeiro); o completador só mostra, sem filtrar de novo.
+        self.modelo_pesquisa = QStringListModel(self)
+        self.completador = QCompleter(self.modelo_pesquisa, self)
+        self.completador.setCompletionMode(QCompleter.CompletionMode.UnfilteredPopupCompletion)
+        self.completador.setMaxVisibleItems(10)
+        self.completador.popup().setObjectName("listaPesquisaComandos")
         self.barra_topo.pesquisa.setCompleter(self.completador)
         self.completador.activated.connect(self._executar_da_pesquisa)
-        self.barra_topo.pesquisa.returnPressed.connect(
-            lambda: self._executar_da_pesquisa(self.barra_topo.pesquisa.text()))
+        self.barra_topo.pesquisa.textEdited.connect(self.sugerir_comandos)
+        self.barra_topo.pesquisa.returnPressed.connect(self._enter_na_pesquisa)
 
     def _posicionar_atalhos(self) -> None:
         """Põe cada QAction onde o atalho dela vale e atualiza as dicas. Chamado de novo quando o
@@ -1088,6 +1090,26 @@ class JanelaPrincipal(QMainWindow):
         if sequencia.isEmpty():
             return False
         return sequencia[0].keyboardModifiers() == Qt.KeyboardModifier.NoModifier
+
+    def sugestoes_de_pesquisa(self, texto: str) -> list[str]:
+        """Textos da lista de sugestões para o que foi digitado (mesma ordem do Enter)."""
+        return [self.registro.texto_de_pesquisa(c) for c in self.registro.pesquisar(texto)]
+
+    def sugerir_comandos(self, texto: str) -> None:
+        sugestoes = self.sugestoes_de_pesquisa(texto)
+        self.modelo_pesquisa.setStringList(sugestoes)
+        if sugestoes:
+            self.completador.complete()
+        else:
+            self.completador.popup().hide()
+
+    def _enter_na_pesquisa(self) -> None:
+        # Com a lista aberta, o Enter chega aqui antes do `activated` do completador, que executa o
+        # item escolhido: executar aqui também repetiria o comando (D.3, C1).
+        lista = self.completador.popup()
+        if lista.isVisible() and lista.currentIndex().isValid():
+            return
+        self._executar_da_pesquisa(self.barra_topo.pesquisa.text())
 
     def _focar_pesquisa(self) -> None:
         self.barra_topo.pesquisa.setFocus()

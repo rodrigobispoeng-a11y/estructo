@@ -1,6 +1,6 @@
 # D.3 — Capturas de todas as janelas (aceite da interface)
 
-Estado do ramo em 05/11/2026 (950 testes passando). Geradas de uma vez por
+Estado do ramo em 05/11/2026 (962 testes passando, com as correções C1, V7 e C2). Geradas de uma vez por
 `python tools/capturar.py --lote-d3 docs/capturas/D3` (Qt offscreen, Linux; a fonte no Windows será a
 Segoe UI e o tamanho dos textos pode mudar um pouco). Cada captura roda num processo próprio, com as
 preferências do usuário isoladas num arquivo temporário (nenhum layout, atalho ou caminho real é lido
@@ -36,7 +36,7 @@ ou gravado).
 | 16 | `16-inspector-projeto.png` | Projeto selecionado na árvore → inspector com grupos e Aplicar/Cancelar | 1366×768 | B.6, C.2 |
 | 17 | `17-menu-paineis.png` | Menu "Painéis" (mostrar/ocultar cada painel) | 1366×768 | B.3 |
 | 18 | `18-comando-em-construcao.png` | "Lançar viga": aviso "em construção" no painel Comandos e na barra de estado | 1366×768 | B.4 |
-| 19 | `19-pesquisa-digitada-sem-lista-de-sugestoes.png` | Pesquisa de comandos com texto digitado: **a lista de sugestões não aparece** (defeito, ver pendências) | 1366×768 | B.4 |
+| 19 | `19-pesquisa-lista-de-sugestoes-sem-acento.png` | Pesquisa "criterios" (sem acento) com a lista de sugestões aberta | 1366×768 | B.4, correção C1 |
 | 20 | `20-pesquisa-enter-executa-sem-acento.png` | "consistencia" + Enter executa "Consistência do modelo" (sem acento) | 1366×768 | B.4 |
 | 21 | `21-novo-projeto-1-identificacao.png` | Assistente Novo projeto, página 1 | 560×440 | C.2 |
 | 22 | `22-novo-projeto-2-local.png` | Assistente, página 2 (local) | 560×440 | C.2 |
@@ -79,8 +79,14 @@ ou gravado).
 | 59 | `59-modelador-empilhados.png` | Modelador, planta + 3D empilhados | 1366×768 | C.14.2 |
 | 60 | `60-modelador-3d-destacado.png` | Modelador com o 3D em janela própria (a principal fica só com a planta) | 1366×768 | C.14.2 |
 | 61 | `61-janela-3d-propria.png` | A janela 3D própria (movível para outro monitor) | 1000×640 | C.14.2 |
+| 62 | `62-correcao-c1-antes-pesquisa-sem-lista.png` | Etapa antiga (era a 19): texto digitado e nenhuma lista (defeito C1) | 1366×768 | D.3 |
+| 63 | `63-correcao-c1-depois-lista-de-sugestoes.png` | Correção C1: "consistencia" mostra "Consistência do modelo — Modelagem" | 1366×768 | D.3 |
+| 64 | `64-correcao-v7-cabecalhos-dos-paineis-fechar-visivel.png` | Correção V7: cabeçalhos de Projeto e Propriedades com destacar e fechar (ampliado 2×) | recorte | D.3 |
+| 65 | `65-correcao-c2-barra-de-estado-completo-com-avisos.png` | Correção C2: barra de estado "completos, com 1 aviso(s)" com ícone de aviso (ampliado 2×) | recorte | D.3 |
+| 66 | `66-correcao-c2-resumo-do-assistente-com-avisos.png` | Correção C2: resumo do assistente com a linha de situação e sem "Tudo certo" | 560×440 | D.3 |
 
-Total: 61 capturas.
+Total: 66 capturas. As de 01 a 61 foram regeradas depois das correções (a barra de estado e os
+cabeçalhos dos painéis mudaram em todas as da janela principal); a 62 é a etapa antiga guardada.
 
 Não capturáveis em modo offscreen (conferir no Windows pelo roteiro do TESTAR): janela flutuando
 sobre outro monitor, arrastar painéis, escala de tela 125/150 %, barra de título nativa do Windows,

@@ -81,16 +81,15 @@ Lembretes:
 - [ ] Fechar o programa e abrir de novo: o layout volta como foi deixado.
 - [ ] Projeto → "Restaurar layout padrão": volta ao layout de D3-02.
 - [ ] Redimensionar os painéis pelas bordas; a área central acompanha.
-- [ ] No cabeçalho de cada painel: anotar quais botões aparecem. Na sessão do agente só o de
-      destacar é visível; o de fechar existe mas sem ícone (pendência V7). Clicar à direita dele fecha?
-
-### 3. Pesquisa de comandos e atalhos (D3-19, D3-20, D3-49)
+- [ ] No cabeçalho de cada painel aparecem dois botões com ícones da família do programa: destacar
+      (quadrado tracejado) e fechar (×), legíveis com a janela ativa (D3-64). Fechar some com o painel;
+      ele volta pelo menu Painéis.
 - [ ] Ctrl+F põe o cursor na pesquisa.
 - [ ] Digitar "consistencia" (sem acento) e Enter: executa "Consistência do modelo" (em construção).
       (D3-20)
-- [ ] Digitar "Crit": **conferir se aparece a lista de sugestões**. Na sessão do agente a lista não
-      aparece (defeito registrado nas pendências, D3-19); se no Windows ela também não aparecer, é o
-      mesmo defeito.
+- [ ] Digitar "criterios" (sem acento): a lista de sugestões abre embaixo do campo com os comandos de
+      critérios, os que começam pelo texto primeiro (D3-19). Setas para escolher e Enter (ou clique)
+      executa o comando **uma vez só**; o campo fica vazio. Texto sem achado ("xyzzy") fecha a lista.
 - [ ] Atalhos padrão: Ctrl+N (novo), Ctrl+O (abrir), Ctrl+S (salvar), Ctrl+Z/Ctrl+Y (desfazer/refazer),
       Ctrl+, (configurações), F11 (Modelador). Testar cada um **no teclado ABNT2** do notebook e do
       teclado externo (o Ctrl+, depende da posição da vírgula).
@@ -101,6 +100,9 @@ Lembretes:
 - [ ] Ctrl+N abre o assistente em 4 páginas: Identificação, Local, Unidades/norma/referencial, Resumo.
 - [ ] Deixar tudo em branco e avançar: o resumo lista as pendências e o projeto pode ser criado
       incompleto; a barra de estado diz "Projeto incompleto • N pendência(s)".
+- [ ] Preencher obra e edifício e ir ao resumo: só avisos (ATP, TRRF) → o resumo **não** diz "Tudo certo";
+      mostra "Dados do projeto completos, com N aviso(s)" com ícone âmbar (D3-66). Depois de criar, a
+      barra de estado diz o mesmo, "… em Ocorrências" (D3-65).
 - [ ] Preencher obra, autores e edifício; escolher perfil de unidades SI na página 3; criar: a barra
       de estado mostra as unidades do perfil escolhido.
 - [ ] Não existe mais o campo de cota de referência (decisão D-08; a cota vem do editor do edifício).

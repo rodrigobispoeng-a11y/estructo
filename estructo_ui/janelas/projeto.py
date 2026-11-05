@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
-    QComboBox, QFormLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout, QWizard,
+    QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout, QWizard,
     QWizardPage,
 )
 
@@ -11,7 +11,7 @@ from estructo.propriedades import ESCOLHA, NUMERO, TEXTO, DescricaoObjeto, Propr
 from estructo.unidades import PERFIS, unidade_de_apresentacao
 from estructo_ui.adaptador import Atributos, lista_para_texto, texto_para_lista
 from estructo_ui.entrada import CampoNumerico
-from estructo_ui.janela_principal_util import faixa_aviso
+from estructo_ui.janela_principal_util import faixa_aviso, situacao_dos_dados
 from estructo_ui.tema.qt import icone
 
 TEXTO_COTAS_ABSOLUTAS = "As cotas são absolutas (nível osso, N.O) e definidas na janela Dados do edifício."
@@ -131,8 +131,18 @@ class AssistenteNovoProjeto(QWizard):
         c4 = QVBoxLayout(self.p4)
         self.resumo = QLabel()
         self.resumo.setWordWrap(True)
+        # D.3 (C2): situação dos dados com ícone + texto, a mesma da barra de estado da janela principal
+        linha_situacao = QHBoxLayout()
+        self.simbolo_situacao = QLabel()
+        self.simbolo_situacao.setObjectName("simboloSituacaoResumo")
+        self.situacao = QLabel()
+        self.situacao.setObjectName("situacaoResumo")
+        self.situacao.setWordWrap(True)
+        linha_situacao.addWidget(self.simbolo_situacao)
+        linha_situacao.addWidget(self.situacao, 1)
         self.pendencias = QListWidget()
         c4.addWidget(self.resumo)
+        c4.addLayout(linha_situacao)
         c4.addWidget(self.pendencias, 1)
         self.addPage(self.p4)
         self.currentIdChanged.connect(self._ao_mudar_pagina)
@@ -162,10 +172,18 @@ class AssistenteNovoProjeto(QWizard):
         projeto = self.projeto()
         problemas = validar(projeto)
         erros = [p for p in problemas if p.severidade == ERRO]
-        self.resumo.setText(
-            f"<b>{projeto.obra.nome or '(obra sem nome)'}</b><br>"
-            + ("O projeto será criado <b>incompleto</b>. Você pode salvar e completar depois:" if erros
-               else "Tudo certo para criar o projeto."))
+        avisos = len(problemas) - len(erros)
+        if erros:
+            texto = "O projeto será criado <b>incompleto</b>. Você pode salvar e completar depois:"
+        elif avisos:
+            # D.3 (C2): antes dizia "Tudo certo" mesmo com avisos na lista abaixo
+            texto = "O projeto pode ser criado; confira os avisos abaixo:"
+        else:
+            texto = "Tudo certo para criar o projeto."
+        self.resumo.setText(f"<b>{projeto.obra.nome or '(obra sem nome)'}</b><br>{texto}")
+        nome_icone, situacao = situacao_dos_dados(problemas)
+        self.simbolo_situacao.setPixmap(icone(nome_icone).pixmap(16, 16))
+        self.situacao.setText(situacao.replace(" em Ocorrências", ""))
         self.pendencias.clear()
         for p in problemas:
             item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), p.mensagem)

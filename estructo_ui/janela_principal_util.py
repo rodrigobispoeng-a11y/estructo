@@ -16,3 +16,18 @@ def faixa_aviso(texto: str, tipo: str = "ambar", nome_icone: str = "aviso") -> Q
     linha.addWidget(simbolo)
     linha.addWidget(QLabel(texto), 1)
     return quadro
+
+
+def situacao_dos_dados(problemas) -> tuple[str, str]:
+    """(ícone, texto) do estado dos dados a partir dos problemas da validação do domínio
+    (`estructo.modelo.validar`). Só conta: erro = incompleto; aviso = completo, mas com aviso
+    (D.3, C2: antes "completos" escondia os avisos). Estado nunca só por cor: ícone + texto."""
+    from estructo.modelo import ERRO
+    erros = sum(p.severidade == ERRO for p in problemas)
+    avisos = len(problemas) - erros
+    if erros:
+        extra = f" e {avisos} aviso(s)" if avisos else ""
+        return "aviso", f"Projeto incompleto • {erros} pendência(s){extra} em Ocorrências"
+    if avisos:
+        return "aviso", f"Dados do projeto completos, com {avisos} aviso(s) em Ocorrências"
+    return "ok", "Dados do projeto completos"

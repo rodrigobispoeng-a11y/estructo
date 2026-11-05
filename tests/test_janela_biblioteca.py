@@ -60,3 +60,49 @@ def test_arquivo_invalido_nao_aplica(qtbot, tmp_path):
     ruim = tmp_path / "ruim.json"
     ruim.write_text("{", encoding="utf-8")
     assert not jp.aplicar_biblioteca(str(ruim))
+
+
+def test_invalidados_so_do_que_muda_e_incluem_materiais(qtbot):
+    # Revisão C.8: critério "igual" não invalida; material novo/substituído invalida.
+    from estructo.criterios import afetados
+    projeto = Projeto(obra=Obra("X"), materiais=[Material("C30", "concreto", 30.0)],
+                      criterios=[Criterio("gama_c", 1.5, "escritório"), Criterio("gama_s", 1.15, "escritório")])
+    # gama_c igual, gama_s muda: só os efeitos de gama_s
+    b = bib.Biblioteca("B", [], [Criterio("gama_c", 1.5, "escritório"), Criterio("gama_s", 1.2, "escritório")])
+    j = JanelaAplicarBiblioteca(projeto, b)
+    qtbot.addWidget(j)
+    assert j.resumo.text().endswith("Serão invalidados: " + "; ".join(afetados({"gama_s"})) + ".")
+    # só um material novo, critérios iguais: há invalidação (efeito de materiais)
+    b2 = bib.Biblioteca("B2", [Material("C40", "concreto", 40.0)], [Criterio("gama_c", 1.5, "escritório")])
+    j2 = JanelaAplicarBiblioteca(projeto, b2)
+    qtbot.addWidget(j2)
+    esperado = bib.afetados_por_aplicacao(projeto, b2)
+    assert esperado and "Serão invalidados: " + "; ".join(esperado) in j2.resumo.text()
+
+
+def test_erro_inesperado_na_leitura_vira_mensagem_sem_alterar_projeto(qtbot, monkeypatch, tmp_path):
+    # Revisão C.8: qualquer erro ao abrir a biblioteca vira mensagem; o projeto fica como estava.
+    from PySide6.QtWidgets import QMessageBox
+    from estructo_ui.janela_principal import JanelaPrincipal
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    projeto = _projeto()
+    jp.definir_projeto(projeto)
+    antes = (list(projeto.materiais), list(projeto.criterios))
+    mensagens = []
+    abrir_original = bib.abrir
+    monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a, **k: mensagens.append(a[2])))
+    for erro in (TypeError("tipo ruim"), ValueError("abc"), KeyError("x")):
+        def falhar(_caminho, erro=erro):
+            raise erro
+        monkeypatch.setattr(bib, "abrir", falhar)
+        assert not jp.aplicar_biblioteca(str(tmp_path / "qualquer.json"))
+    assert len(mensagens) == 3 and all("qualquer.json" in m for m in mensagens)
+    assert (projeto.materiais, projeto.criterios) == antes
+    assert jp.pilha_desfazer.count() == 0
+    # arquivo malformado (JSON quebrado) também só mostra mensagem
+    ruim = tmp_path / "ruim.json"
+    ruim.write_text("{", encoding="utf-8")
+    monkeypatch.setattr(bib, "abrir", abrir_original)
+    assert not jp.aplicar_biblioteca(str(ruim))
+    assert len(mensagens) == 4 and jp.pilha_desfazer.count() == 0

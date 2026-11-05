@@ -6,7 +6,7 @@ import copy
 from PySide6.QtGui import QColor, QUndoCommand
 from PySide6.QtWidgets import QDialog, QHeaderView, QLabel, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget
 
-from estructo.criterios import POR_CHAVE, afetados
+from estructo.criterios import POR_CHAVE
 from estructo.modelo import Criterio, Material, Projeto
 from estructo.modelo import biblioteca as bib
 from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
@@ -35,7 +35,7 @@ def descrever(valor, chave: str, perfil: str) -> str:
     if valor is None:
         d = POR_CHAVE.get(chave)
         return f"{_num(d.padrao)} (padrão)" if d else "—"
-    return _num(float(valor))
+    return _num(valor)   # o domínio garante float (biblioteca.abrir valida os tipos)
 
 
 class SubstituirPorBiblioteca(QUndoCommand):
@@ -85,9 +85,8 @@ class JanelaAplicarBiblioteca(QDialog):
         self.tabela.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
         coluna.addWidget(self.tabela, 1)
         mudam = [d for d in self.diferencas if d.acao != "igual"]
-        chaves = {c.chave for c in biblioteca.criterios}
-        criterios_mudam = any(d.tipo == "critério" and d.acao != "igual" for d in self.diferencas)
-        efeitos = afetados(chaves) if criterios_mudam else []
+        # só o que muda invalida (critério "igual" não), e material novo ou substituído também conta
+        efeitos = bib.afetados_por_aplicacao(projeto, biblioteca)
         self.resumo = QLabel(
             (f"{len(mudam)} alteração(ões)." if mudam else "A biblioteca não muda nada neste projeto.")
             + (" Serão invalidados: " + "; ".join(efeitos) + "." if efeitos else ""))

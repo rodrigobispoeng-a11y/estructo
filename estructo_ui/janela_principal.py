@@ -523,12 +523,18 @@ class JanelaPrincipal(QMainWindow):
                 self, "Aplicar biblioteca", "", f"Biblioteca Estructo (*{biblioteca.EXTENSAO});;JSON (*.json)")
             if not caminho:
                 return False
+        # Qualquer falha ao ler ou comparar a biblioteca vira mensagem ao usuário; o projeto não
+        # é tocado (nada é empilhado no desfazer antes do OK da janela de comparação).
         try:
             lida = biblioteca.abrir(caminho)
+            janela = JanelaAplicarBiblioteca(self.projeto, lida, self)
         except (OSError, biblioteca.ArquivoInvalido) as erro:
             QMessageBox.critical(self, "Não foi possível abrir", f"{caminho}\n\n{erro}")
             return False
-        janela = JanelaAplicarBiblioteca(self.projeto, lida, self)
+        except Exception as erro:  # noqa: BLE001 — arquivo externo: nenhum erro de leitura derruba a tela
+            QMessageBox.critical(self, "Não foi possível abrir",
+                                 f"{caminho}\n\nBiblioteca com conteúdo inesperado ({type(erro).__name__}: {erro}).")
+            return False
         if not janela.exec():
             return False
         materiais, criterios = janela.resultado()

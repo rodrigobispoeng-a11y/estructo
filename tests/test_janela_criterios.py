@@ -23,8 +23,8 @@ def _linha(j, chave):
 
 def test_lista_mostra_padrao_faixa_item_e_origem(qtbot):
     j = _janela(qtbot, _projeto())
-    critico, efetivo, padrao, faixa, item, n, origem = _linha(j, "gama_c")
-    assert (efetivo, padrao, faixa, n) == ("1,400", "1,400", "1,000 a 2,000", "—")
+    critico, efetivo, padrao, faixa, unidade, item, n, origem = _linha(j, "gama_c")
+    assert (efetivo, padrao, faixa, unidade, n) == ("1,400", "1,400", "1,000 a 2,000", "adim.", "—")
     assert "12.1" in item and origem.startswith("padrão, NBR 6118:2014 12.4.1")
     assert "DUVIDAS D-04" in origem
     assert _linha(j, "flecha_denominador")[1] == "250"
@@ -37,7 +37,7 @@ def test_sobrescrita_do_escritorio_muda_efetivo_e_mostra_invalidados(qtbot):
     j.adicionar()
     m = j.tabelas["gama_c"].modelo
     m.setData(m.index(0, 2), "1,5")
-    efetivo, origem = _linha(j, "gama_c")[1], _linha(j, "gama_c")[6]
+    efetivo, origem = _linha(j, "gama_c")[1], _linha(j, "gama_c")[7]
     assert efetivo == "1,500" and origem.startswith("escritório, por Eng. Rodrigo em ")
     assert "dimensionamento de vigas" in j.invalidados.text()
     assert j.barra.botao_aplicar.isEnabled()
@@ -57,7 +57,8 @@ def test_sobrescrita_por_pavimento_usa_id_e_aparece_na_origem(qtbot):
     m.setData(m.index(0, 2), "0,5")
     c = j.criterios()[0]
     assert c.alvo == projeto.edificios[0].pavimentos[0].id
-    assert "há valores por edifício/pavimento" in _linha(j, "inercia_vigas")[6]
+    assert _linha(j, "inercia_vigas")[6] == "1 (há valores por edifício/pavimento)"
+    assert "há valores" not in _linha(j, "inercia_vigas")[7]
     assert j.barra.botao_aplicar.isEnabled()
 
 
@@ -83,7 +84,7 @@ def test_trocar_para_2014_avisa_e_invalida_tudo(qtbot):
     j.norma.setCurrentIndex(1)
     j.norma.activated.emit(1)
     assert j.aviso_norma.isVisible()
-    assert "D-04" not in _linha(j, "gama_c")[6]
+    assert "D-04" not in _linha(j, "gama_c")[7]
     assert "verificação de flechas" in j.invalidados.text()
     assert j.barra.botao_aplicar.isEnabled()
 
@@ -114,3 +115,31 @@ def test_janela_principal_aplica_e_desfaz(qtbot, monkeypatch):
     assert jp.nos["Critérios"].child(0).text() == "Durabilidade e incêndio"
     jp.pilha_desfazer.undo()
     assert projeto.criterios == []
+
+
+def test_lista_tem_coluna_unidade_do_catalogo(qtbot):
+    # Revisão C.7 (ROADMAP C.7, PLANEJAMENTO 7.2): cada critério mostra a unidade de apresentação.
+    from estructo import criterios as cr
+    from estructo.unidades import unidade_de_apresentacao
+    from estructo_ui.janelas.criterios import COLUNAS_LISTA
+    j = _janela(qtbot, _projeto())
+    k = COLUNAS_LISTA.index("Unidade")
+    assert j.lista.horizontalHeaderItem(k).text() == "Unidade"
+    for r, d in enumerate(cr.CATALOGO):
+        esperado = unidade_de_apresentacao(d.grandeza, j.projeto.perfil_unidades) or "adim."
+        assert j.lista.item(r, k).text() == esperado
+    assert _linha(j, "flecha_denominador")[k] == "adim."
+
+
+def test_aviso_de_valores_locais_cabe_na_coluna(qtbot):
+    # Revisão C.7: o aviso "(há valores por edifício/pavimento)" não pode sair cortado.
+    projeto = _projeto(Criterio("inercia_vigas", 0.35, "pavimento", "x"))
+    projeto.criterios[0].alvo = projeto.edificios[0].pavimentos[0].id
+    j = _janela(qtbot, projeto)
+    from estructo import criterios as cr
+    from estructo_ui.janelas.criterios import COL_SOBRESCRITAS
+    r = [d.chave for d in cr.CATALOGO].index("inercia_vigas")
+    item = j.lista.item(r, COL_SOBRESCRITAS)
+    assert item.text() == "1 (há valores por edifício/pavimento)"
+    largura_texto = j.lista.fontMetrics().horizontalAdvance(item.text())
+    assert j.lista.columnWidth(COL_SOBRESCRITAS) >= largura_texto

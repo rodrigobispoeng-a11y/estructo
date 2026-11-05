@@ -52,7 +52,7 @@ class JanelaDurabilidade(QDialog):
         super().__init__(pai)
         self.setObjectName("janelaDurabilidade")
         self.setWindowTitle("Durabilidade e incêndio")
-        self.resize(940, 640)
+        self.resize(1000, 700)
         self.projeto = projeto
         coluna = QVBoxLayout(self)
 
@@ -74,29 +74,42 @@ class JanelaDurabilidade(QDialog):
         caixa_r.addWidget(self.legenda_caa)
         coluna.addWidget(grupo_r)
 
-        self.grupo_cob = QGroupBox("Cobrimento nominal da região selecionada")
+        self.grupo_cob = QGroupBox("Cobrimento nominal da região selecionada (NBR 6118 tabela 7.2)")
         grade = QGridLayout(self.grupo_cob)
-        for k, titulo in enumerate(("Elemento", "Norma", "Substituir por (opcional)", "Origem")):
+        for k, titulo in enumerate(("Elemento", "Concreto armado", "Concreto protendido", "Substituir por (opcional)",
+                                    "Origem")):
             grade.addWidget(QLabel(f"<b>{titulo}</b>"), 0, k)
-        self.rotulos_norma: dict[str, QLabel] = {}
+        # A tabela 7.2 tem valores diferentes para armado e protendido; as duas colunas aparecem
+        # sempre, para a tela nunca mostrar o cobrimento do armado num elemento protendido.
+        self.rotulos_norma: dict[str, QLabel] = {}        # concreto armado
+        self.rotulos_protendido: dict[str, QLabel] = {}   # concreto protendido
         self.campos_usuario: dict[str, CampoNumerico] = {}
         self.rotulos_origem: dict[str, QLabel] = {}
         for r, elemento in enumerate(d.ELEMENTOS, start=1):
             grade.addWidget(QLabel(elemento.capitalize()), r, 0)
             self.rotulos_norma[elemento] = QLabel("—")
+            self.rotulos_norma[elemento].setObjectName(f"cobrimento_armado_{elemento}")
             grade.addWidget(self.rotulos_norma[elemento], r, 1)
+            self.rotulos_protendido[elemento] = QLabel("—")
+            self.rotulos_protendido[elemento].setObjectName(f"cobrimento_protendido_{elemento}")
+            grade.addWidget(self.rotulos_protendido[elemento], r, 2)
             campo = CampoNumerico("comprimento_armadura", None, minimo=0.0, minimo_inclusivo=False, casas=0,
                                   obrigatorio=False)
             campo.setObjectName(f"cobrimento_{elemento}")
             self.campos_usuario[elemento] = campo
-            grade.addWidget(campo, r, 2)
+            grade.addWidget(campo, r, 3)
             origem = QLabel()
             origem.setWordWrap(True)
             origem.setStyleSheet(f"color:{CORES.texto_secundario};")
             self.rotulos_origem[elemento] = origem
-            grade.addWidget(origem, r, 3)
+            grade.addWidget(origem, r, 4)
             campo.editor.textEdited.connect(lambda *_, e=elemento: self._ao_editar_cobrimento(e))
-        grade.setColumnStretch(3, 1)
+        self.nota_protendido = QLabel("Elemento com armadura ativa (pré ou pós-tração) usa a coluna "
+                                      "\u201cConcreto protendido\u201d. Valor do usuário vale para os dois.")
+        self.nota_protendido.setWordWrap(True)
+        self.nota_protendido.setStyleSheet(f"color:{CORES.texto_secundario};")
+        grade.addWidget(self.nota_protendido, len(d.ELEMENTOS) + 1, 0, 1, 5)
+        grade.setColumnStretch(4, 1)
         coluna.addWidget(self.grupo_cob)
 
         grupo_f = QGroupBox("Situação de incêndio")
@@ -104,8 +117,12 @@ class JanelaDurabilidade(QDialog):
         self.trrf = QComboBox()
         self.trrf.setObjectName("trrf")
         self.trrf.addItem("não informado", 0)
-        for minutos in d.TRRF_PADRAO:
-            self.trrf.addItem(f"{minutos} min", minutos)
+        trrf_projeto = projeto.incendio.trrf
+        opcoes = sorted(set(d.TRRF_PADRAO) | ({trrf_projeto} if trrf_projeto else set()))
+        for minutos in opcoes:
+            # valor fora da lista padrão (ex.: IT estadual) é preservado, marcado como do projeto
+            texto = f"{minutos} min" if minutos in d.TRRF_PADRAO else f"{minutos} min (valor do projeto)"
+            self.trrf.addItem(texto, minutos)
         self.trrf.setCurrentIndex(max(self.trrf.findData(projeto.incendio.trrf), 0))
         self.origem_trrf = QLineEdit(projeto.incendio.origem_trrf)
         self.origem_trrf.setPlaceholderText("ex.: NBR 14432 tabela A.1, ocupação A-2, altura 23 m")
@@ -205,14 +222,22 @@ class JanelaDurabilidade(QDialog):
         for elemento in d.ELEMENTOS:
             if linha is None or linha.get("caa") not in d.CLASSES_AGRESSIVIDADE:
                 self.rotulos_norma[elemento].setText("—")
+                self.rotulos_protendido[elemento].setText("—")
                 self.rotulos_origem[elemento].setText("")
                 continue
-            c = d.cobrimento_nominal(linha["caa"], elemento, self.projeto.norma,
-                                     controle_rigoroso=linha.get("controle") == "sim")
-            self.rotulos_norma[elemento].setText(f"{formatar_numero(c.valor, 0)} mm")
+            controle = linha.get("controle") == "sim"
+            ca = d.cobrimento_nominal(linha["caa"], elemento, self.projeto.norma, controle_rigoroso=controle)
+            cp = d.cobrimento_nominal(linha["caa"], elemento, self.projeto.norma, protendido=True,
+                                      controle_rigoroso=controle)
+            self.rotulos_norma[elemento].setText(f"{formatar_numero(ca.valor, 0)} mm")
+            self.rotulos_protendido[elemento].setText(f"{formatar_numero(cp.valor, 0)} mm")
             usuario = linha.get("_cobrimentos", {}).get(elemento)
+            # origens iguais nas duas colunas, exceto a hipótese do protendido em contato com o solo,
+            # cujo texto já cita a tabela 7.2 e diz que a hipótese é só do protendido
+            origem = cp.origem
             self.rotulos_origem[elemento].setText(
-                f"usuário: {linha.get('justificativa') or '(falta justificativa)'}" if usuario is not None else c.origem)
+                f"usuário: {linha.get('justificativa') or '(falta justificativa)'}" if usuario is not None else origem)
+            self.rotulos_origem[elemento].setToolTip(f"Concreto armado: {ca.origem}\nConcreto protendido: {cp.origem}")
 
     def _atualizar(self) -> None:
         regioes, incendio = self.regioes(), self.incendio()

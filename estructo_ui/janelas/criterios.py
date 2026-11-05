@@ -18,19 +18,33 @@ from PySide6.QtWidgets import (
 
 from estructo import criterios as cr
 from estructo.modelo import ERRO, PERFIS_NORMA, Criterio, Projeto, validar
-from estructo.unidades import formatar_numero
+from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
 from estructo_ui.entrada import BarraAplicarCancelar, Coluna, TabelaEditavel
 from estructo_ui.janela_principal_util import faixa_aviso
 from estructo_ui.tema import CORES
 
 ESCOPOS_NA_TELA = ("escritório", "edifício", "pavimento")   # elementos ainda não existem no modelo
-COLUNAS_LISTA = ("Critério", "Valor efetivo", "Padrão", "Faixa", "Item (NBR 6118)", "Sobrescritas", "De onde vem")
+COLUNAS_LISTA = ("Critério", "Valor efetivo", "Padrão", "Faixa", "Unidade", "Item (NBR 6118)", "Sobrescritas",
+                 "De onde vem")
+COL_SOBRESCRITAS, COL_ORIGEM = COLUNAS_LISTA.index("Sobrescritas"), COLUNAS_LISTA.index("De onde vem")
+SEM_UNIDADE = "adim."
 AVISO_2014 = ("Perfil NBR 6118:2014 só para validar contra o TQS (V22/V23/V25 usam 2014). "
               "Projeto novo usa a NBR 6118:2026.")
 
 
 def _num(v: float) -> str:
     return formatar_numero(v, 3 if v < 10 else 0)
+
+
+def unidade(grandeza: str, perfil: str) -> str:
+    """Unidade de apresentação do critério; adimensional aparece como "adim."."""
+    return unidade_de_apresentacao(grandeza, perfil) or SEM_UNIDADE
+
+
+def _apresentar(valor: float, grandeza: str, perfil: str) -> str:
+    """Valor canônico (ADR-0001) convertido para a unidade de apresentação (conversão de borda)."""
+    un = unidade_de_apresentacao(grandeza, perfil)
+    return _num(de_interna(valor, grandeza, un) if un else valor)
 
 
 class SubstituirCriterios(QUndoCommand):
@@ -56,7 +70,7 @@ class JanelaCriterios(QDialog):
         super().__init__(pai)
         self.setObjectName("janelaCriterios")
         self.setWindowTitle("Critérios do projeto")
-        self.resize(1040, 680)
+        self.resize(1180, 700)
         self.projeto = projeto
         self.autor = projeto.obra.autores[0] if projeto.obra.autores else ""
         self.hoje = datetime.date.today().strftime("%d/%m/%Y")
@@ -218,17 +232,22 @@ class JanelaCriterios(QDialog):
         self.grupo_sobrescritas.setTitle(f"Sobrescritas de {d.rotulo} — muda: {', '.join(d.afeta)}")
 
     def _preencher_lista(self, criterios: list[Criterio], norma: str) -> None:
+        perfil = self.projeto.perfil_unidades
         for r, d in enumerate(cr.CATALOGO):
             efetivo = cr.valor_efetivo(d.chave, criterios, norma, nomes=self.nomes)
             n = sum(1 for c in criterios if c.chave == d.chave)
-            textos = (d.rotulo, _num(efetivo.valor), _num(d.padrao), f"{_num(d.minimo)} a {_num(d.maximo)}",
-                      d.item, str(n) if n else "—",
-                      efetivo.origem + (" (há valores por edifício/pavimento)" if
-                                        any(c.chave == d.chave and c.escopo != "escritório" for c in criterios) else ""))
+            locais = sum(1 for c in criterios if c.chave == d.chave and c.escopo != "escritório")
+            # o aviso de valores locais vai na coluna Sobrescritas (curta, ajustada ao conteúdo),
+            # e não no fim da origem, onde era cortado
+            sobrescritas = (f"{n} (há valores por edifício/pavimento)" if locais else str(n)) if n else "—"
+            textos = (d.rotulo, _apresentar(efetivo.valor, d.grandeza, perfil),
+                      _apresentar(d.padrao, d.grandeza, perfil),
+                      f"{_apresentar(d.minimo, d.grandeza, perfil)} a {_apresentar(d.maximo, d.grandeza, perfil)}",
+                      unidade(d.grandeza, perfil), d.item, sobrescritas, efetivo.origem)
             for k, texto in enumerate(textos):
                 item = QTableWidgetItem(texto)
                 item.setToolTip(texto)
-                if k in (1, 2, 5):
+                if k in (1, 2, COL_SOBRESCRITAS):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 if k == 1 and efetivo.escopo != "padrão":
                     fonte = item.font()

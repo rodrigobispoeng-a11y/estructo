@@ -93,3 +93,28 @@ def test_janela_principal_aplica_e_desfaz(qtbot, monkeypatch):
     assert projeto.incendio.trrf == 60
     jp.pilha_desfazer.undo()
     assert projeto.incendio.trrf == 0
+
+
+def test_janela_mostra_cobrimento_armado_e_protendido(qtbot):
+    # Revisão C.6: projeto protendido não pode ver só o cobrimento do armado.
+    # Tabela 7.2 (oráculo em test_durabilidade_6118), CAA II: laje CA 25 / CP 30; viga/pilar CA 30 / CP 35.
+    j = _janela(qtbot, Projeto(obra=Obra("X"), norma="NBR 6118:2014 (só validação)"))
+    assert (j.rotulos_norma["laje"].text(), j.rotulos_protendido["laje"].text()) == ("25 mm", "30 mm")
+    assert (j.rotulos_norma["viga/pilar"].text(), j.rotulos_protendido["viga/pilar"].text()) == ("30 mm", "35 mm")
+    # hipótese conservadora do protendido em contato com o solo aparece na origem
+    assert "protendido" in j.rotulos_origem["em contato com o solo"].text()
+    assert "Concreto armado" in j.rotulos_origem["laje"].toolTip()
+    # controle rigoroso (7.4.7.4, Δc = 5 mm) reduz as duas colunas
+    m = j.tabela.modelo
+    m.setData(m.index(0, 2), "sim")
+    assert (j.rotulos_norma["laje"].text(), j.rotulos_protendido["laje"].text()) == ("20 mm", "25 mm")
+
+
+def test_trrf_fora_da_lista_e_preservado(qtbot):
+    # Revisão C.6: TRRF de 45 min (fora da lista padrão) não pode virar "não informado" nem 0 ao OK.
+    projeto = Projeto(obra=Obra("X"), incendio=Incendio(45, "IT do Corpo de Bombeiros"))
+    j = _janela(qtbot, projeto)
+    assert j.trrf.currentData() == 45
+    assert "valor do projeto" in j.trrf.currentText()
+    assert j.incendio() == projeto.incendio
+    assert j.incendio().trrf == 45

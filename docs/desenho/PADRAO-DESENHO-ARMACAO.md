@@ -58,6 +58,12 @@ O conteúdo confere em parte (nível 2 = textos de posição, 5 = títulos de co
 7 = título do desenho, 1 = setas e marcadores preenchidos), mas a regra exata de remapeamento
 2xx → 1..14 não foi encontrada nos arquivos. Ver DUVIDAS D-05.
 
+**Confirmação pela instalação do TQS (05/11/2026, `docs/inventario/TQSW.md` 2.4):** o arquivo de
+critérios de desenho de armação fixa 220 = linhas de ferro, 221 = cotagem, 222 = título,
+202 = multiplicador, 223 = tabela de ferros variáveis, 224 = ferros em corte, 226 = corte,
+217 = círculo da posição, 219 = tabela de quantitativos; texto de ferros 0,20 cm de papel. As
+leituras da tabela 3.2 para esses níveis ficam confirmadas.
+
 ### 3.2 Categorias semânticas do Estructo
 
 Cada entidade da cena de armação tem uma categoria. A categoria é a fonte da verdade; o nível TQS e

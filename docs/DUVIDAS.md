@@ -38,11 +38,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta: nos DXFs de exemplo, o desenho de elemento usa níveis 200–255 e a prancha usa 1–14 (os números do `LAYERST-armaduras.DAT`). Qual é a regra exata de 2xx → 1..14? Ela é configurável no TQS (tabela de plotagem)? E o campo 3 do `LAYERST` é tipo de linha?
 - Hipótese adotada: aplicar a tabela de armaduras só à prancha; no desenho de elemento, manter os níveis observados (tabela da seção 3.2, editável).
 - Resolve com: o Eng. Rodrigo indica onde o TQS guarda esse remapeamento, ou um par de DXFs (elemento e prancha) do mesmo desenho.
+- Andamento (05/11/2026): os níveis do desenho de elemento foram confirmados no `DESARM.DAT` da instalação; o remapeamento deve estar nas tabelas de plotagem (`SUPORTE\NGE\TABPLT.rar`), ainda não aberto (`docs/inventario/TQSW.md` 2.5).
 
 ## D-06 — Perdas no peso do resumo de aço (aberta)
 - Data: 05/11/2026. Item: padrão de desenho de armação (seção 7.2).
 - Pergunta: o resumo do exemplo bate com a massa nominal sem perdas. O escritório soma perdas (ex.: 10%) no resumo da prancha?
 - Hipótese adotada: campo de perdas explícito, zero por padrão, sempre mostrado no resumo.
+- Andamento (05/11/2026): a instalação do TQS traz 7,5% de perda no peso da tabela como padrão (`DESARM.DAT`); o exemplo estudado usava outra configuração. Falta saber qual valor o escritório usa.
 - Resolve com: decisão do Eng. Rodrigo.
 
 ## D-07 — Significado de `RD=` na lista de ferros desenhada (aberta)
@@ -62,4 +64,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta: o `NBR-6120-2018.DAT` do TQS transcreve valores e descrições das tabelas da NBR 6120 (edição publicada em 2019). Pode ser distribuído junto com o Estructo (código aberto), ou cada usuário carrega o seu?
 - Hipótese adotada (conservadora): o arquivo fica fora do repositório; o Estructo traz o importador e uma tabela vazia de exemplo, e o escritório aponta para o seu arquivo. Também a confirmar: se os valores conferem com a NBR 6120:2019 em vigor.
 - Resolve com: decisão do Eng. Rodrigo.
+
+## D-10 — Edição da NBR 6118 do perfil padrão (aberta)
+- Data: 05/11/2026. Item: inventário da instalação do TQS.
+- Pergunta: a instalação do TQS V22 traz perfis NBR 6118:2014 e **NBR 6118:2023**; o PLANEJAMENTO adota a 2026 como padrão. A edição vigente é a 2023 (com emendas) ou existe uma 2026 publicada?
+- Hipótese adotada: manter "2026" como rótulo do perfil padrão até a conferência; os valores do perfil TQS 2023 servem de candidatos para o E.4.
+- Resolve com: o Eng. Rodrigo confirma a edição no catálogo da ABNT.
 

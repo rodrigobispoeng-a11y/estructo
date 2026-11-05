@@ -6,6 +6,10 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — Inventário da instalação do TQS (pedido do Eng. Rodrigo, fora da fila)
+- Explorada `C:\TQSW` (só leitura, só arquivos de texto). Novo `docs/inventario/TQSW.md`: perfis de norma (2014 × 2023), árvore de critérios, unidades, desenho de armação e formas, cores e plotagem, casos e combinações, catálogos, edifícios de exemplo. Cópias dos arquivos lidos fora do repositório.
+- Confirmados os níveis do desenho de armação (PADRAO-DESENHO-ARMACAO 3.1); andamento em D-05 e D-06; nova D-10 (edição da NBR 6118). ROADMAP: notas em D.1, E.4, E.6 e E.8. PLANEJAMENTO 13.6: saída BVBS. Sem código.
+
 ## 05/11/2026 — Tabela de cargas NBR 6120 (pedido do Eng. Rodrigo, fora da fila)
 - Recebido `NBR-6120-2018.DAT` (tabela de cargas do TQS; 22 tabelas, 534 cargas). Guardado fora do repositório (transcreve tabelas da ABNT).
 - Novo `docs/cargas/TABELA-CARGAS.md` (formato, conteúdo, comportamento, testes); PLANEJAMENTO 4.4 [v0.7]; ROADMAP D.2C; DUVIDAS D-09. Sem código.

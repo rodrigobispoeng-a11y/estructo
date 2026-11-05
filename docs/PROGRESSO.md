@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — Decisões do Eng. Rodrigo e C.9.6 remoção da cota de referência
+- Decisões: D-05 respondida (Modelo IV padrão); posição das abas Critérios, Reservatórios e Muros de arrimo aprovada; D-07 mantém o corte provisório até o modelo dele; D-06 respondida: critérios por elemento (flecha separada para vigas e lajes, item C.10.1b, em andamento); códigos dos critérios no formato CR1, CR2… (escolhido entre opções, porque "C30" colidiria com classe de concreto).
+- Texto base da NBR 6118:2023 ainda não chegou (a pasta `D:\OneDrive\PROJETOS\.NORMAS` não é acessível pela sessão na nuvem; Remote Control não oferece pastas do NOTE-RODRIGO). D-01, D-02 e D-04 seguem abertas.
+- C.9.6 (9b70171): `Projeto.cota_referencia` removido do domínio, do assistente Novo projeto e do inspector; arquivo antigo abre, valor ≠ 0 gera aviso de leitura (caixa, barra de estado e Ocorrências); leitura continua estrita para os demais campos. Prints 47–52 em `docs/capturas/C9/`.
+- Revisão independente: APROVADO. Testes: 489 passando no commit.
+- Pendências (não bloqueiam): redação da D-08 ainda cita "comentário de `Projeto.cota_referencia`" (hoje é o comentário de remoção); abrir arquivo com cota descartada não marca o projeto como alterado (o arquivo em disco mantém o campo até salvar).
+- Próximo: C.10.1b (em andamento), depois C.10.2.
+
 ## 05/11/2026 — NBR 6118:2023/Em1:2026 e C.9.5 classe de consequência e vida útil
 - O Eng. Rodrigo forneceu a Emenda 1:2026 (o PDF não entra no repositório). A NBR 6118:2026 é a 2023 + Emenda 1. Efeitos registrados, sem texto da norma, em `docs/normas/delta-6118-2023-em1-2026.md`; D-01, D-02 e D-04 continuam abertas (a Emenda não altera os itens usados; falta o texto base da 2023). 15.7.3 novo afeta PIL-001 (proposta de aviso para edifícios com menos de 4 pavimentos).
 - Complemento à D-08: a cota absoluta é a do nível osso da estrutura (N.O); rótulos da tela atualizados (9c341dd).

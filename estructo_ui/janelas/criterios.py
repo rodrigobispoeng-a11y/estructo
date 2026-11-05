@@ -2,7 +2,11 @@
 
 Lista do catálogo com valor efetivo, padrão, faixa, item da norma e de onde vem o valor; abaixo,
 as sobrescritas do critério selecionado por escopo (escritório, edifício, pavimento). Ao aplicar,
-a janela diz quais resultados serão invalidados. A norma do projeto também se escolhe aqui.
+a janela diz quais resultados e etapas serão invalidados. A norma do projeto também se escolhe aqui.
+
+D.2B.4 (ADR-0003, ACESSO-FERRAMENTAS 3.8): é a Central de critérios. O ⚙ de cada grupo do ribbon a
+abre filtrada nos critérios daquele grupo; o filtro "Alterados do padrão" mostra só os critérios
+com sobrescrita. Filtrar só esconde linhas: nada fora do filtro é perdido.
 """
 from __future__ import annotations
 
@@ -21,10 +25,12 @@ from estructo.modelo import ERRO, PERFIS_NORMA, Criterio, Projeto, validar
 from estructo.unidades import formatar_numero
 from estructo_ui.entrada import BarraAplicarCancelar, Coluna, TabelaEditavel
 from estructo_ui.janela_principal_util import faixa_aviso
+from estructo_ui.ribbon import etapa as etapa_do_fluxo
 from estructo_ui.tema import CORES
 
 ESCOPOS_NA_TELA = ("escritório", "edifício", "pavimento")   # elementos ainda não existem no modelo
 COLUNAS_LISTA = ("Critério", "Valor efetivo", "Padrão", "Faixa", "Item (NBR 6118)", "Sobrescritas", "De onde vem")
+TODOS, ALTERADOS, ASSUNTO = "todos", "alterados", "assunto"
 AVISO_2014 = ("Perfil NBR 6118:2014 só para validar contra o TQS (V22/V23/V25 usam 2014). "
               "Projeto novo usa a NBR 6118:2023 + Emenda 2026.")
 
@@ -52,10 +58,12 @@ class SubstituirCriterios(QUndoCommand):
 
 
 class JanelaCriterios(QDialog):
-    def __init__(self, projeto: Projeto, pai: QWidget | None = None) -> None:
+    def __init__(self, projeto: Projeto, pai: QWidget | None = None, *, assunto: str = "",
+                 chaves: tuple[str, ...] = (), so_alterados: bool = False) -> None:
         super().__init__(pai)
         self.setObjectName("janelaCriterios")
-        self.setWindowTitle("Critérios do projeto")
+        self.setWindowTitle("Central de critérios" + (f" — {assunto}" if assunto else ""))
+        self._chaves_assunto = tuple(k for k in chaves if k in cr.POR_CHAVE)
         self.resize(1040, 680)
         self.projeto = projeto
         self.autor = projeto.obra.autores[0] if projeto.obra.autores else ""
@@ -77,6 +85,15 @@ class JanelaCriterios(QDialog):
         self.norma.addItems(PERFIS_NORMA)
         self.norma.setCurrentText(projeto.norma)
         topo.addRow("Norma de concreto do projeto", self.norma)
+        self.filtro = QComboBox()
+        self.filtro.setObjectName("filtroCriterios")
+        self.filtro.addItem("Todos os critérios", TODOS)
+        self.filtro.addItem("Alterados do padrão", ALTERADOS)
+        if self._chaves_assunto:
+            self.filtro.addItem(f"Só os critérios de {assunto or 'este grupo'}", ASSUNTO)
+        self.filtro.setCurrentIndex(self.filtro.findData(
+            ASSUNTO if self._chaves_assunto else ALTERADOS if so_alterados else TODOS))
+        topo.addRow("Mostrar", self.filtro)
         coluna.addLayout(topo)
         self.aviso_norma = faixa_aviso(AVISO_2014)
         coluna.addWidget(self.aviso_norma)
@@ -148,6 +165,7 @@ class JanelaCriterios(QDialog):
 
         self.lista.currentCellChanged.connect(lambda r, *_: self._mostrar_sobrescritas(r))
         self.norma.activated.connect(lambda *_: self._atualizar())
+        self.filtro.currentIndexChanged.connect(lambda *_: self._aplicar_filtro())
         self.botao_adicionar.clicked.connect(self.adicionar)
         self.botao_remover.clicked.connect(self.remover)
         self.barra.aplicar.connect(self.accept)
@@ -155,6 +173,7 @@ class JanelaCriterios(QDialog):
         self.lista.selectRow(0)
         self._mostrar_sobrescritas(0)
         self._atualizar()
+        self._aplicar_filtro()
 
     # --- conversão ---------------------------------------------------------------------
     def _linha(self, c: Criterio) -> dict:
@@ -204,6 +223,31 @@ class JanelaCriterios(QDialog):
         return alteradas
 
     # --- ações -------------------------------------------------------------------------
+    def visiveis(self) -> list[str]:
+        return [d.chave for r, d in enumerate(cr.CATALOGO) if not self.lista.isRowHidden(r)]
+
+    def _aplicar_filtro(self) -> None:
+        modo = self.filtro.currentData()
+        criterios = self.criterios()
+        for r, d in enumerate(cr.CATALOGO):
+            if modo == ASSUNTO:
+                mostrar = d.chave in self._chaves_assunto
+            elif modo == ALTERADOS:
+                mostrar = any(c.chave == d.chave for c in criterios)
+            else:
+                mostrar = True
+            self.lista.setRowHidden(r, not mostrar)
+        visiveis = [r for r in range(len(cr.CATALOGO)) if not self.lista.isRowHidden(r)]
+        self.grupo_sobrescritas.setEnabled(bool(visiveis))
+        if visiveis:
+            atual = self.lista.currentRow()
+            if self.lista.isRowHidden(atual) or atual not in visiveis:
+                atual = visiveis[0]
+                self.lista.selectRow(atual)
+            self._mostrar_sobrescritas(atual)
+        else:
+            self.grupo_sobrescritas.setTitle("Nenhum critério alterado do padrão neste projeto")
+
     def chave_atual(self) -> str:
         r = self.lista.currentRow()
         return cr.CATALOGO[r if 0 <= r < len(cr.CATALOGO) else 0].chave
@@ -226,7 +270,9 @@ class JanelaCriterios(QDialog):
             return
         d = cr.CATALOGO[linha]
         self.pilha.setCurrentWidget(self.tabelas[d.chave])
-        self.grupo_sobrescritas.setTitle(f"Sobrescritas de {d.rotulo} — muda: {', '.join(d.afeta)}")
+        etapas = ", ".join(etapa_do_fluxo(n).nome for n in cr.etapas_invalidadas({d.chave}))
+        self.grupo_sobrescritas.setTitle(f"Sobrescritas de {d.rotulo} — muda: {', '.join(d.afeta)} "
+                                         f"(etapas: {etapas})")
 
     def _preencher_lista(self, criterios: list[Criterio], norma: str) -> None:
         for r, d in enumerate(cr.CATALOGO):
@@ -265,6 +311,9 @@ class JanelaCriterios(QDialog):
         else:
             self.barra.motivo.setText("" if alteradas else "Nada alterado")
         afetados = cr.afetados(alteradas)
-        self.invalidados.setText(("Ao aplicar, serão invalidados: " + "; ".join(afetados) + ".") if afetados
-                                 else "Nenhum resultado será invalidado.")
+        etapas = ", ".join(etapa_do_fluxo(n).nome for n in cr.etapas_invalidadas(alteradas))
+        self.invalidados.setText((f"Ao aplicar, serão invalidados: {'; '.join(afetados)} (etapas: {etapas}).")
+                                 if afetados else "Nenhum resultado será invalidado.")
         self.pendencias.setText(("Pendências: " + " • ".join(erros)) if erros else "Sem pendências nos critérios.")
+        if hasattr(self, "filtro") and self.filtro.currentData() == ALTERADOS:
+            self._aplicar_filtro()   # sobrescrita nova ou removida entra ou sai do filtro

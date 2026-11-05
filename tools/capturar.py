@@ -24,6 +24,30 @@ def criar(nome: str):
     if nome == "principal":
         from estructo_ui.janela_principal import JanelaPrincipal
         return JanelaPrincipal()
+    if nome == "etapas":
+        from estructo.modelo import Edificio, Obra, Pavimento, Projeto
+        from estructo_ui.janela_principal import JanelaPrincipal
+        janela = JanelaPrincipal()
+        janela.definir_projeto(Projeto(obra=Obra("Residencial exemplo", autores=["Eng. Rodrigo"]), edificios=[
+            Edificio("Torre", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Térreo"),
+                                          Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8),
+                                          Pavimento("Cobertura", 26.04, 3.0, "Cobertura")])]))
+        janela.barra_topo.pavimento.setCurrentIndex(1)
+        janela.trocar_etapa(5)
+        return janela
+    if nome == "contexto":
+        from PySide6.QtCore import QItemSelectionModel
+        from estructo.modelo import Edificio, Obra, Pavimento, Projeto, Secao
+        from estructo_ui.janela_principal import JanelaPrincipal
+        janela = JanelaPrincipal()
+        janela.definir_projeto(Projeto(obra=Obra("Residencial exemplo", autores=["Eng. Rodrigo"]), edificios=[
+            Edificio("Torre", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Térreo"),
+                                          Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8)])],
+            secoes=[Secao("V 20x60", "retangular", {"b": 0.20, "h": 0.60})]))
+        torre = janela.nos["Pavimentos"].child(0)
+        janela.arvore.selectionModel().select(torre.child(0).index(), QItemSelectionModel.SelectionFlag.ClearAndSelect)
+        janela.registro.executar("modelagem.viga")
+        return janela
     if nome == "inspector":
         from PySide6.QtCore import QItemSelectionModel
         from estructo_ui.janela_principal import JanelaPrincipal
@@ -67,6 +91,50 @@ def criar(nome: str):
             RegiaoDurabilidade("Fundação", "III", cobrimentos_usuario={"em contato com o solo": 50.0},
                                justificativa="exemplo: exigência do contratante")],
             incendio=Incendio(60, "NBR 14432 tabela A.1 (exemplo)")))
+    if nome == "central_filtrada":
+        from estructo.modelo import Criterio, Edificio, Obra, Pavimento, Projeto
+        from estructo_ui.janelas.criterios import JanelaCriterios
+        e = Edificio("Torre A", pavimentos=[Pavimento("Tipo", 0.0, 3.0)])
+        janela = JanelaCriterios(Projeto(obra=Obra("exemplo", autores=["Eng. Rodrigo"]), edificios=[e],
+                                         criterios=[Criterio("inercia_vigas", 0.35, autor="Eng. Rodrigo")]),
+                                 assunto="Estabilidade",
+                                 chaves=("inercia_pilares", "inercia_vigas", "inercia_lajes", "gama_z_nos_fixos"))
+        janela.lista.selectRow(4)   # redução de rigidez das vigas
+        return janela
+    if nome == "busca":
+        from estructo.modelo import Edificio, Material, Obra, Pavimento, Projeto, Secao
+        from estructo_ui.janela_principal import JanelaPrincipal
+        janela = JanelaPrincipal()
+        janela.definir_projeto(Projeto(obra=Obra("Residencial exemplo", autores=["Eng. Rodrigo"]), edificios=[
+            Edificio("Torre", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Térreo"),
+                                          Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8)])],
+            materiais=[Material("C30", "concreto", 30.0)],
+            secoes=[Secao("V 20x60", "retangular", {"b": 0.2, "h": 0.6})]))
+        janela.show()
+        janela.barra_topo.pesquisa.setText("viga")
+        janela._atualizar_busca("viga")
+        janela._popup_para_captura = janela.completador.popup()
+        return janela
+    if nome == "funcionalidades":
+        from estructo.modelo import Obra, Projeto
+        from estructo_ui.janelas.funcionalidades import JanelaFuncionalidades
+        return JanelaFuncionalidades(Projeto(obra=Obra("exemplo"), funcionalidades=["incendio", "protensao"]))
+    if nome == "tabela_cargas":
+        import tempfile
+        from estructo.cargas.biblioteca import ler_arquivo
+        from estructo_ui.janelas.tabela_cargas import JanelaTabelaCargas
+        from tests.test_biblioteca_cargas import SINTETICO   # valores fictícios: o arquivo real fica fora do Git
+        caminho = Path(tempfile.mkdtemp()) / "TABELA-EXEMPLO.DAT"
+        caminho.write_bytes(SINTETICO.encode("cp1252"))
+        janela = JanelaTabelaCargas(ler_arquivo(caminho), "TQS")
+        janela.arvore.setCurrentItem(janela.arvore.topLevelItem(0).child(3))
+        return janela
+    if nome == "lancadores":
+        from estructo_ui.janela_principal import JanelaPrincipal
+        janela = JanelaPrincipal()
+        janela.trocar_etapa(4)
+        janela.ribbon.setCurrentIndex(2)
+        return janela
     if nome == "criterios":
         from estructo.modelo import Criterio, Edificio, Obra, Pavimento, Projeto
         from estructo_ui.janelas.criterios import JanelaCriterios
@@ -114,7 +182,18 @@ def main() -> None:
     for _ in range(5):
         app.processEvents()
     destino.parent.mkdir(parents=True, exist_ok=True)
-    tela.grab().save(str(destino))
+    imagem = tela.grab()
+    popup = getattr(tela, "_popup_para_captura", None)
+    if popup is not None and popup.isVisible():
+        # janela flutuante (lista da busca): desenhada por cima, na posição em que aparece
+        from PySide6.QtGui import QPainter
+        pintor = QPainter(imagem)
+        campo = tela.barra_topo.pesquisa   # sem gerenciador de janelas a lista não se posiciona sozinha
+        canto = campo.mapTo(tela, campo.rect().bottomRight())
+        canto.setX(canto.x() - popup.width())
+        pintor.drawPixmap(canto, popup.grab())
+        pintor.end()
+    imagem.save(str(destino))
     print(destino)
 
 

@@ -1,6 +1,6 @@
 # Tabela de cargas (biblioteca de cargas da NBR 6120)
 
-**Versão 0.1 • 05/11/2026 • Especificação (nada implementado)**
+**Versão 0.2 • 05/11/2026 • Importador e janela de consulta implementados (D.2C); escolha no modelo entra com a etapa Cargas**
 
 O Eng. Rodrigo enviou em 05/11/2026 o arquivo `NBR-6120-2018.DAT`, a tabela de cargas que o TQS usa
 para escolher pesos específicos, cargas de revestimento, alvenarias e cargas variáveis por uso. O
@@ -14,7 +14,7 @@ formato, o comportamento e os testes com arquivo sintético.
 
 ## 1. Formato do arquivo
 
-Texto, codificação Latin-1 (Windows-1252), fim de linha CRLF, até 79 colunas.
+Texto, codificação Latin-1 (Windows-1252), fim de linha CRLF. O cabeçalho do arquivo pede até 79 colunas, mas o arquivo recebido tem linhas de até 122; o importador não impõe o limite.
 
 ```
 // comentário (linhas vazias e começadas por // são ignoradas)

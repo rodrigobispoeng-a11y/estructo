@@ -6,6 +6,72 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — D.3 Aceite da interface [validação]
+- Roteiro de aceite em `docs/TESTAR.md` (seção D.3): shell e etapas, projeto, critérios, aba contextual e barra de opções, busca, funcionalidades, preferências, camadas e cargas, com a captura de referência de cada parte, e a lista do que ainda falta em relação ao Conceito A.
+- Capturas refeitas com o shell novo e o perfil "NBR 6118:2023 + Emenda 2026" (B1, B2, B6, C2, C4 a C7, D2B-1-2, D2B-3, D2B-5); as demais não mudaram.
+- A tag `ui-a-aceito` só é criada depois do aceite.
+- AGUARDA VALIDAÇÃO: Eng. Rodrigo seguir o roteiro D.3 do `docs/TESTAR.md` no PC e aceitar a interface (ou listar o que corrigir); também seguem abertas as dúvidas D-01 a D-05, D-09 e D-11.
+
+## 05/11/2026 — Revisão do lote D.2B
+- Revisor independente: REPROVADO na primeira rodada, 8 achados, nenhum de cálculo. Todos corrigidos com teste:
+  1. Enter na busca caía no cabeçalho do grupo e não fazia nada; agora a lista começa no primeiro resultado e escolher um cabeçalho executa o primeiro. O teste novo digita de verdade.
+  2. "Editar pavimentos/edifício" chamado pela busca sem seleção quebrava; agora abre o primeiro edifício. "Pavimento de trabalho" sem seleção avisa.
+  3. Abrir ou criar outro projeto não cancelava o comando ativo (seções e unidades do projeto anterior); cancela.
+  4. Arquivo com `funcionalidades` de tipo errado quebrava a validação; agora é recusado ao abrir, e validar e `ligadas` toleram.
+  5. Com Incêndio desligada, o TRRF continuava editável pela Durabilidade; o bloco de incêndio sai da janela, e o valor do projeto fica como está.
+  6. Na Central, trocar de "Alterados" para "Todos" deixava o título errado; e o filtro "Alterados" não acompanhava sobrescrita nova ou removida. Corrigido.
+  7. Atalho personalizado gravado com id antigo (`vigas.lancar` etc.) se perdia; agora migra para o id novo.
+  8. Cota no seletor de pavimento com "m" fixo; usa a unidade de comprimento do perfil.
+- Testes: 388 passando.
+
+## 05/11/2026 — D.2C Biblioteca de cargas
+- `estructo/cargas/biblioteca.py` (sem Qt): leitura estrita do formato de tabela de cargas do TQS (`[tabela],unidade,var`, `{categoria}`, `descrição=valor` com o último `=` como separador). Erro com número da linha para linha sem `=`, valor não numérico, negativo ou não finito, unidade desconhecida, var diferente de 0/1, cabeçalho malformado, carga fora de tabela ou de categoria, tabela repetida ou vazia. Windows-1252 com UTF-8 aceito.
+- Unidades do arquivo viram grandezas internas (ADR-0001): kN/m3 peso específico, kN/m2 por área, kN/m e N/m linear, kN concentrada. `N/m` entrou em `estructo/unidades.py` (1 N/m = 0,001 kN/m). O valor e a unidade do arquivo ficam guardados para a origem e para exportar de volta (`para_texto`, ida e volta testada).
+- Faixas da tabela de divisórias sem posição ("1,0 < peso próprio < 2,0") viram dado estruturado. Aviso só quando uma categoria de faixas tem linha fora do padrão; um "<" em descrição comum ("h < 2,2 m") não é faixa.
+- Conferência com o arquivo real (fora do Git): 22 tabelas, 78 categorias, 534 cargas, 9 tabelas permanentes, 3 faixas, nenhum aviso; teste opcional roda só com o arquivo presente. O cabeçalho do arquivo pede 79 colunas, mas há linhas de 122; o importador não impõe o limite (TABELA-CARGAS.md atualizado).
+- `estructo_ui/janelas/tabela_cargas.py`: árvore tabela › categoria, busca sem acento, valores na unidade do perfil (tf/m², tf/m, tf, tf/m³ no TQS), aplicação e natureza, origem completa da carga selecionada, avisos da leitura, importar e remover. Modo de escolha devolve a carga e a origem (a entrada de cargas no modelo usa quando existir). Gravada por usuário (QSettings), fora do projeto e do repositório (DUVIDAS D-09). Comando Projeto › Bibliotecas › Tabela de cargas.
+- Captura `docs/capturas/D2C.png` (arquivo sintético com valores fictícios). Testes: 376 passando.
+- Próximo: D.3 [validação].
+
+## 05/11/2026 — D.2B.6 Funcionalidades por projeto
+- `estructo/funcionalidades.py` (sem Qt): catálogo da seção 3.12 (concreto armado, sempre ligado; incêndio, protensão, fundações profundas, lajes nervuradas e treliçadas, pré-moldados, alvenaria estrutural, sismo, instalações, mista aço-concreto). `Projeto.funcionalidades` guarda as opcionais ligadas; projeto novo começa com incêndio (o projeto já pede TRRF). Arquivo salvo antes recebe o mesmo padrão ao abrir. Validação: funcionalidade desconhecida, obrigatória na lista ou repetida é erro. Com incêndio desligado, o TRRF não informado deixa de ser cobrado (o TRRF inválido continua erro).
+- Ribbon: abas e botões declaram a funcionalidade (Protensão no Dimensionamento, Instalações no Modelo, Incêndio no Projeto). Com projeto aberto, o desligado sai do ribbon; sem projeto, tudo fica à vista. Ligar ou desligar mantém a aba em que o usuário estava.
+- Registro: comando de funcionalidade desligada não executa, nem por atalho; a janela pergunta se quer ligar, liga (com desfazer) e executa. A busca mostra esses comandos com "<funcionalidade> desligada: escolha para ativar" (regra 3.1.3).
+- `estructo_ui/janelas/funcionalidades.py`: uma caixa por funcionalidade com descrição; concreto armado travado; funcionalidade desconhecida do arquivo é preservada. Comando Projeto › Funcionalidades.
+- Os critérios ainda não dependem de funcionalidade (nenhum do catálogo é de protensão, sismo etc.); quando houver, a Central esconde os da funcionalidade desligada.
+- Captura `docs/capturas/D2B-6.png`. Testes: 350 passando.
+- D.2B concluída. Próximo: revisão independente do lote D.2B; depois D.2C.
+
+## 05/11/2026 — D.2B.5 Busca universal
+- `estructo_ui/busca.py`: `buscar(texto, registro, projeto)` com resultados agrupados na ordem Comandos (com caminho e atalho), Critérios (por nome, chave, grupo ou item da norma), Pavimentos, Materiais e Seções; até 8 por grupo; sem acento e sem caixa; várias palavras precisam aparecer todas. Elementos, vistas, casos e ajuda entram quando existirem.
+- Barra superior: o campo vira "Buscar comando, critério, pavimento… (Ctrl+F)"; a lista é refeita a cada tecla, com cabeçalho por grupo (não selecionável) e 520 px de largura. Escolher um comando executa; um critério abre a Central filtrada nele; um pavimento é selecionado na árvore e vira o pavimento de trabalho; material e seção são selecionados na árvore (a aba contextual aparece). Enter sem escolher usa o primeiro resultado.
+- Captura `docs/capturas/D2B-5.png` (a lista da busca foi desenhada por cima da janela pela ferramenta de captura, porque sem gerenciador de janelas ela não se posiciona sozinha). Testes: 342 passando.
+- Próximo: D.2B.6.
+
+## 05/11/2026 — D.2B.4 ⚙ por grupo e Central de critérios filtrada
+- `estructo/criterios.py`: `ETAPA_DO_RESULTADO` liga cada resultado afetado a uma etapa do fluxo (combinações → Cargas; esforços, γz e 2ª ordem → Análise; dimensionamento e flechas → Dimensionamento) e `etapas_invalidadas(chaves)`. Só a invalidação direta; o que vem depois (armaduras, documentação) segue a invalidação por dependência do PLANEJAMENTO 8.3 quando houver cálculo. Teste confere que todo resultado do catálogo tem etapa.
+- Ribbon: todo grupo que declara critérios ganha o ⚙ no canto (ex.: Análise › Estabilidade, Cargas › Combinações, os Processar do Dimensionamento). O ⚙ abre a Central de critérios filtrada nos critérios do grupo. Comando novo "Alterados do padrão" na aba Critérios.
+- Janela de critérios vira a Central: filtro Todos, Alterados do padrão (critérios com sobrescrita), ou só os critérios do grupo. Filtrar só esconde linhas; nada é perdido. O título das sobrescritas e o aviso de invalidação dizem também as etapas.
+- Captura `docs/capturas/D2B-4.png` (Central aberta pelo ⚙ de Estabilidade). Testes: 333 passando.
+- Próximo: D.2B.5.
+
+## 05/11/2026 — D.2B.3 Aba contextual e barra de opções
+- `estructo_ui/ribbon.py`: abas contextuais declaradas para edifício, pavimento, material e seção (comandos reais) além de viga, pilar e laje (em construção). `Ribbon.mostrar_contexto(tipo)` põe `Modificar | <tipo>` à direita, em verde-petróleo, e a deixa à frente; sem seleção, a aba sai e o ribbon volta à aba em que o usuário estava. A aba sobrevive à troca de etapa. Seleção de tipos diferentes ou de nó de grupo não tem aba (os "comandos comuns" de 3.5 ficam para quando houver elementos).
+- Comandos contextuais: Editar edifício, Editar pavimentos, Pavimento de trabalho (liga a árvore ao seletor da barra superior), Editar materiais, Editar seções.
+- `estructo_ui/barra_opcoes.py`: barra de opções do comando ativo, entre o ribbon e as vistas, com os campos da B.5 na unidade do perfil do projeto. Viga (seção do catálogo, DFS, referência, carga linear), pilar (seção, ângulo, inserção), laje (h obrigatório, carga). Enter aceita (campo inválido ou vazio recusa e diz qual), Esc cancela; os valores ficam guardados por comando enquanto o programa está aberto. Nenhum padrão é critério de norma: zero para DFS e cargas, h da laje em branco. O clique na planta entra com o G02; por enquanto aceitar registra "opções aceitas" no painel Comandos.
+- Esc só é atalho da janela enquanto há comando ativo, para não roubar o Esc das tabelas.
+- Captura `docs/capturas/D2B-3.png`. Testes: 327 passando.
+- Próximo: D.2B.4.
+
+## 05/11/2026 — D.2B.1 e D.2B.2 Registro por etapa e barra de etapas
+- D.2B quebrada em seis sub-itens no ROADMAP. Estes dois foram feitos juntos porque a declaração por etapa sem a barra deixaria o ribbon sem como trocar de etapa.
+- `estructo_ui/ribbon.py`: declaração `ETAPAS` (8 etapas da tabela 3.3, abas da tabela 3.4), `ABA_VER` comum, `CONTEXTUAIS` (viga, pilar, laje; mecanismo na D.2B.3) e `LIMITES` da seção 5. Grupos declaram os critérios do ⚙ e itens declaram palavras-chave. Dimensionamento gera as seis abas com os mesmos grupos (Processar, Resultados, Relatório). O ribbon monta todas as páginas uma vez e `mostrar_etapa` troca as que ficam à vista.
+- `estructo_ui/comandos.py`: `Comando` ganha `etapa`, `etapa_nome`, `contexto`, `criterios`, `palavras` e `caminho` ("Modelo › Estrutura › Criar"); busca por rótulo, caminho e palavras. Ids da fila antiga mantidos; `vigas.lancar`, `pilares.lancar`, `lajes.lancar` e `fundacoes.lancar` viraram apelidos dos criadores da etapa Modelo. Novo, Abrir, Salvar e Preferências (antes "Configurações") ficam no menu Arquivo; Capturas, na barra de estado.
+- Comandos novos sem ação (ex.: Mover, Vento, Diagramas, Dimensionar, Exportar) avisam "em construção", como os demais.
+- Janela principal: barra de etapas vertical à esquerda (Ctrl+1 a Ctrl+8; estado ⚠/✖/✓ fica para quando houver cálculo); abre na etapa Modelo; o texto do ambiente mostra "Etapa › Aba". Barra superior ganha o botão ≡ Arquivo, o seletor de pavimento (de cima para baixo, com a cota; mantém a escolha ao reconstruir) e Processar (F5, em construção). Trocar de etapa preserva seleção da árvore e pavimento.
+- Captura `docs/capturas/D2B-1-2.png` (etapa Dimensionamento com projeto de exemplo). Testes: 315 passando.
+- Próximo: D.2B.3.
+
 ## 05/11/2026 — D.2 Tabelas de camadas (LAYERST)
 - `estructo/desenho/camadas.py` (sem Qt): leitura estrita do `LAYERST.DAT` (`NOME,nível,campo3,cor`; CRLF, linhas vazias e última linha sem quebra aceitas; campo errado, cor fora do ACI 1–255, nome inválido e nível repetido são erro com o número da linha). Tabela por tipo de desenho (formas, armaduras) e `converter(tabelas, tipo, nível)`, nunca global. campo3 guardado como veio (DUVIDAS D-05).
 - Conferência com os arquivos reais (fora do Git, `/mnt/project-files/estructo/privado/`): formas 59 regras e 50 camadas de destino (DESNIVEL recebe 60–69; SECVIGA2 é o único com campo3 = 2); armaduras 10 regras, 10 camadas. O PLANEJAMENTO 13.5 dizia 58 regras nas formas: corrigido para 59.

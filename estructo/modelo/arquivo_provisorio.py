@@ -52,6 +52,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
     bruto = dict(dados.get("projeto") or {})
     if bruto.get("norma") in NOMES_ANTIGOS_NORMA:   # projeto salvo antes do D.0
         bruto["norma"] = NOMES_ANTIGOS_NORMA[bruto["norma"]]
+    if "funcionalidades" in bruto and not (isinstance(bruto["funcionalidades"], list)
+                                          and all(isinstance(f, str) for f in bruto["funcionalidades"])):
+        raise ArquivoInvalido("funcionalidades: esperada lista de textos")
     try:
         bruto["obra"] = _construir(Obra, bruto.get("obra", {}), "obra")
         bruto["edificios"] = [

@@ -62,6 +62,25 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
 )
 POR_CHAVE = {d.chave: d for d in CATALOGO}
 
+# Etapa do fluxo (ADR-0003, ACESSO-FERRAMENTAS 3.3) que produz cada resultado. Mudar um critério
+# invalida diretamente as etapas dos resultados em `afeta`; o que vem depois (armaduras,
+# documentação) segue pela invalidação por dependência (PLANEJAMENTO 8.3), quando houver cálculo.
+ETAPA_DO_RESULTADO = {
+    "combinações de ações": 3,
+    "análise global (esforços)": 4,
+    "estabilidade global (γz)": 4,
+    "efeitos de 2ª ordem": 4,
+    "dimensionamento de vigas": 5,
+    "dimensionamento de pilares": 5,
+    "dimensionamento de lajes": 5,
+    "verificação de flechas": 5,
+}
+
+
+def etapas_invalidadas(chaves) -> list[int]:
+    """Etapas que um novo cálculo precisa refazer quando os critérios `chaves` mudam, em ordem."""
+    return sorted({ETAPA_DO_RESULTADO[r] for r in afetados(chaves)})
+
 
 def origem_norma(definicao: DefinicaoCriterio, norma: str) -> str:
     if norma.startswith("NBR 6118:2014"):

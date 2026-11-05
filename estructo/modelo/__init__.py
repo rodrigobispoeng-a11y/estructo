@@ -13,6 +13,9 @@ from typing import Any
 
 from estructo.geometria.secoes import SecaoInvalida, validar_parametros
 from estructo.criterios import POR_CHAVE as POR_CHAVE_CRITERIO
+from estructo.funcionalidades import OBRIGATORIAS as FUNCIONALIDADES_OBRIGATORIAS
+from estructo.funcionalidades import PADRAO_PROJETO_NOVO as PADRAO_FUNCIONALIDADES
+from estructo.funcionalidades import POR_CHAVE as POR_CHAVE_FUNCIONALIDADE
 
 ERRO, AVISO = "erro", "aviso"
 
@@ -187,6 +190,8 @@ class Projeto:
     criterios: list[Criterio] = field(default_factory=list)
     regioes: list[RegiaoDurabilidade] = field(default_factory=lambda: [RegiaoDurabilidade()])
     incendio: Incendio = field(default_factory=Incendio)
+    # D.2B.6: opcionais ligadas (concreto armado é implícito); estructo.funcionalidades
+    funcionalidades: list[str] = field(default_factory=lambda: list(PADRAO_FUNCIONALIDADES))
     revisao: int = 0
     id: str = field(default_factory=novo_id)
 
@@ -342,6 +347,16 @@ def validar(projeto: Projeto) -> list[Problema]:
         if chave_unica in vistos_crit:
             p.append(Problema(ERRO, f"{b}.chave", f"{d.rotulo}: sobrescrita repetida no mesmo escopo e alvo."))
         vistos_crit.add(chave_unica)
+    if not isinstance(projeto.funcionalidades, list):
+        p.append(Problema(ERRO, "funcionalidades", "Funcionalidades devem ser uma lista."))
+    else:
+        for i, f in enumerate(projeto.funcionalidades):
+            if not isinstance(f, str) or f not in POR_CHAVE_FUNCIONALIDADE:
+                p.append(Problema(ERRO, f"funcionalidades[{i}]", f"Funcionalidade desconhecida: {f}."))
+            elif f in FUNCIONALIDADES_OBRIGATORIAS:
+                p.append(Problema(ERRO, f"funcionalidades[{i}]", f"{f} é sempre ligada; não vai na lista."))
+        if len(set(map(str, projeto.funcionalidades))) != len(projeto.funcionalidades):
+            p.append(Problema(ERRO, "funcionalidades", "Funcionalidade repetida."))
     if not projeto.regioes:
         p.append(Problema(ERRO, "regioes", "Nenhuma região de agressividade ambiental cadastrada."))
     nomes_regioes = [r.nome for r in projeto.regioes]
@@ -369,12 +384,14 @@ def validar(projeto: Projeto) -> list[Problema]:
                 p.append(Problema(AVISO, f"materiais[{i}].resistencia",
                                   f"{m.nome}: abaixo de C{minimo:g}, mínimo da CAA {pior} "
                                   f"(NBR 6118:2014 tabela 7.1); confira onde este concreto é usado."))
+    incendio_ligado = isinstance(projeto.funcionalidades, list) and "incendio" in projeto.funcionalidades
     if projeto.incendio.trrf == 0:
-        p.append(Problema(AVISO, "incendio.trrf", "TRRF não informado (NBR 14432)."))
+        if incendio_ligado:   # funcionalidade desligada: não cobra o TRRF (D.2B.6)
+            p.append(Problema(AVISO, "incendio.trrf", "TRRF não informado (NBR 14432)."))
     elif (not isinstance(projeto.incendio.trrf, int) or isinstance(projeto.incendio.trrf, bool)
           or projeto.incendio.trrf < 0):
         p.append(Problema(ERRO, "incendio.trrf", "TRRF deve ser um número inteiro de minutos."))
-    elif not projeto.incendio.origem_trrf.strip():
+    elif incendio_ligado and not projeto.incendio.origem_trrf.strip():
         p.append(Problema(AVISO, "incendio.origem_trrf", "Informe de onde vem o TRRF (NBR 14432, grupo, altura)."))
     ids = projeto.todos_os_ids()
     repetidos = {i for i in ids if ids.count(i) > 1}

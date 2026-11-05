@@ -9,10 +9,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QSize, QStringListModel, Qt, QTimer
-from PySide6.QtGui import QStandardItem, QStandardItemModel, QUndoStack
+from PySide6.QtCore import QModelIndex, QSettings, QSize, Qt, QTimer
+from PySide6.QtGui import QActionGroup, QKeySequence, QShortcut, QStandardItem, QStandardItemModel, QUndoStack
 from PySide6.QtWidgets import (
-    QCheckBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
+    QCheckBox, QComboBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
     QFileDialog, QMessageBox,
     QSplitter, QTabWidget, QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
 )
@@ -20,9 +20,12 @@ from PySide6.QtWidgets import (
 import shiboken6
 
 import estructo
+from estructo import funcionalidades as fn
 from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo_provisorio
-from estructo.unidades import unidade_de_apresentacao
+from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
+from estructo_ui.barra_opcoes import OPCOES_DO_COMANDO, BarraOpcoes
+from estructo_ui.busca import Resultado, buscar
 from estructo_ui.comandos import RegistroComandos
 from estructo_ui.desfazer import AlterarValor
 from estructo_ui.inspector import Inspector
@@ -31,19 +34,22 @@ from estructo.modelo import biblioteca
 from estructo_ui.janelas.biblioteca import JanelaAplicarBiblioteca, SubstituirPorBiblioteca
 from estructo_ui import preferencias as pref
 from estructo_ui.janelas.camadas import JanelaCamadas
+from estructo_ui.janelas.tabela_cargas import JanelaTabelaCargas
 from estructo_ui.janelas.configuracoes import JanelaConfiguracoes
 from estructo_ui.janelas.criterios import JanelaCriterios, SubstituirCriterios
 from estructo_ui.janelas.durabilidade import JanelaDurabilidade, SubstituirDurabilidade
+from estructo_ui.janelas.funcionalidades import JanelaFuncionalidades, SubstituirFuncionalidades
 from estructo_ui.janelas.edificio import JanelaEdificio, SubstituirEdificio
 from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
 from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto, atributos_do_projeto
-from estructo_ui.ribbon import ABAS, Ribbon
+from estructo_ui.ribbon import ABAS, ETAPAS, Ribbon, etapa
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
 
 TITULO = "ESTRUCTO"
 SEM_PROJETO = "Sem projeto"
+ETAPA_INICIAL = 2  # Modelo, como no Conceito A
 VERSAO_LAYOUT = 1  # aumentar quando a disposição padrão dos painéis mudar
 NOS_PROJETO = (
     ("Critérios", "criterios"), ("Materiais", "materiais"), ("Pavimentos", "pavimentos"), ("Seções", "viga"),
@@ -64,6 +70,15 @@ class BarraTopo(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         linha = QHBoxLayout(self)
         linha.setContentsMargins(10, 4, 10, 4)
+        # ≡ Arquivo (ACESSO-FERRAMENTAS 3.2): o menu é montado pela janela, a partir do registro
+        self.arquivo = QToolButton()
+        self.arquivo.setObjectName("botaoArquivo")
+        self.arquivo.setText("Arquivo")
+        self.arquivo.setIcon(icone_claro("menu"))
+        self.arquivo.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.arquivo.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.arquivo.setAutoRaise(True)
+        linha.addWidget(self.arquivo)
         logo = QLabel()
         logo.setPixmap(icone_claro("pavimentos").pixmap(22, 22))
         linha.addWidget(logo)
@@ -77,6 +92,14 @@ class BarraTopo(QWidget):
         self.ambiente.setObjectName("ambiente")
         linha.addWidget(self.ambiente)
         linha.addStretch(1)
+        rotulo_pavimento = QLabel("Pavimento")
+        linha.addWidget(rotulo_pavimento)
+        self.pavimento = QComboBox()
+        self.pavimento.setObjectName("seletorPavimento")
+        self.pavimento.setMinimumWidth(180)
+        self.pavimento.setToolTip("Pavimento de trabalho (vale em todas as etapas)")
+        linha.addWidget(self.pavimento)
+        linha.addSpacing(12)
         self.botoes: dict[str, QToolButton] = {}
         for id_, nome_icone, dica in (("projeto.salvar", "salvar", "Salvar (Ctrl+S)"),
                                       ("editar.desfazer", "desfazer", "Desfazer (Ctrl+Z)"),
@@ -91,10 +114,18 @@ class BarraTopo(QWidget):
             self.botoes[id_] = botao
         self.pesquisa = QLineEdit()
         self.pesquisa.setObjectName("pesquisaComandos")
-        self.pesquisa.setPlaceholderText("Pesquisar comando (Ctrl+F)")
+        self.pesquisa.setPlaceholderText("Buscar comando, critério, pavimento… (Ctrl+F)")
         self.pesquisa.addAction(icone("pesquisar"), QLineEdit.ActionPosition.LeadingPosition)
         self.pesquisa.setFixedWidth(260)
         linha.addWidget(self.pesquisa)
+        self.processar = QToolButton()
+        self.processar.setObjectName("topo_processar")
+        self.processar.setText("Processar")
+        self.processar.setIcon(icone_claro("resultados"))
+        self.processar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.processar.setAutoRaise(True)
+        linha.addWidget(self.processar)
+        self.botoes["analise.processar"] = self.processar
 
 
 class Vista(QWidget):
@@ -146,10 +177,10 @@ class JanelaPrincipal(QMainWindow):
         coluna_topo.setSpacing(0)
         coluna_topo.addWidget(self.barra_topo)
         coluna_topo.addWidget(self.ribbon)
+        self.barra_opcoes = BarraOpcoes()
+        coluna_topo.addWidget(self.barra_opcoes)
         self.setMenuWidget(topo)
         self.ribbon.currentChanged.connect(self._ao_trocar_aba)
-        self.ribbon.setCurrentIndex(1)  # Modelagem, como no Conceito A
-        self._ao_trocar_aba(1)
         self.registro = RegistroComandos(self.configuracoes, self)
         self.preferencias = pref.ler(self.configuracoes)
         self.temporizador_recuperacao = QTimer(self)
@@ -197,6 +228,10 @@ class JanelaPrincipal(QMainWindow):
         for dock in self.paineis():
             self.menu_paineis.addAction(dock.toggleViewAction())
         self._ligar_comandos()
+        self._montar_barra_de_etapas()
+        self.trocar_etapa(ETAPA_INICIAL)
+        self._atualizar_seletor_pavimento()
+        self.barra_topo.pavimento.currentIndexChanged.connect(self._ao_trocar_pavimento)
         self.arvore.selectionModel().selectionChanged.connect(lambda *_: self._ao_selecionar())
         self.inspector.aplicado.connect(self._aplicar_propriedades)
         self.pilha_desfazer.indexChanged.connect(self._apos_alteracao)
@@ -341,6 +376,7 @@ class JanelaPrincipal(QMainWindow):
     # --- seleção ↔ inspector (B.6) --------------------------------------------------------
     def _ao_selecionar(self) -> None:
         itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
+        self.ribbon.mostrar_contexto(self._tipo_da_selecao(itens))
         if not itens:
             self.inspector.limpar()
         elif itens == [self.item_projeto]:
@@ -390,6 +426,10 @@ class JanelaPrincipal(QMainWindow):
         perfil = self.projeto.perfil_unidades if self.projeto else "TQS"
         self.unidades.setText(f"Unidades: {unidade_de_apresentacao('forca', perfil)} · m · cm")
         self.lista_ocorrencias.clear()
+        ligadas = fn.ligadas(self.projeto.funcionalidades) if self.projeto else None
+        if ligadas != self.ribbon.ligadas:
+            self.ribbon.aplicar_funcionalidades(ligadas)
+        self._atualizar_seletor_pavimento()
         self._atualizar_no_pavimentos()
         self._atualizar_no_materiais()
         self._atualizar_no_criterios()
@@ -418,7 +458,7 @@ class JanelaPrincipal(QMainWindow):
             for pav in sorted(e.pavimentos, key=lambda p: -p.cota):
                 rotulo = pav.nome if pav.repeticoes == 1 else f"{pav.nome} (×{pav.repeticoes})"
                 item_p = QStandardItem(icone("pavimento"), rotulo)
-                item_p.setData(("pavimento", e.id))
+                item_p.setData(("pavimento", e.id, pav.id))
                 item_e.appendRow(item_p)
             no.appendRow(item_e)
         self.arvore.expand(no.index())
@@ -494,13 +534,41 @@ class JanelaPrincipal(QMainWindow):
         if janela.exec():
             self.pilha_desfazer.push(SubstituirSecoes(self.projeto, janela.secoes))
 
-    def editar_criterios(self) -> None:
+    def editar_criterios(self, assunto: str = "", chaves: tuple[str, ...] = (), so_alterados: bool = False) -> None:
+        """Central de critérios; pelo ⚙ de um grupo, já filtrada nos critérios dele (D.2B.4)."""
         if self.projeto is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return
-        janela = JanelaCriterios(self.projeto, self)
+        janela = JanelaCriterios(self.projeto, self, assunto=assunto, chaves=tuple(chaves), so_alterados=so_alterados)
         if janela.exec():
             self.pilha_desfazer.push(SubstituirCriterios(self.projeto, janela.criterios(), janela.norma.currentText()))
+
+    # --- funcionalidades (D.2B.6) ------------------------------------------------------------
+    def editar_funcionalidades(self) -> None:
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        janela = JanelaFuncionalidades(self.projeto, self)
+        if janela.exec():
+            self.pilha_desfazer.push(SubstituirFuncionalidades(self.projeto, janela.funcionalidades()))
+
+    def _confirmar_ativacao(self, nome: str, rotulo: str) -> bool:
+        resposta = QMessageBox.question(
+            self, "Funcionalidade desligada",
+            f"{rotulo} faz parte de {nome}, que está desligada neste projeto.\n\nLigar {nome} agora?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes)
+        return resposta == QMessageBox.StandardButton.Yes
+
+    def oferecer_funcionalidade(self, id_comando: str) -> None:
+        """Comando de funcionalidade desligada (busca ou atalho): oferece ligar e então executa."""
+        comando = self.registro.obter(id_comando)
+        nome = fn.nome(comando.funcionalidade)
+        if self.projeto is None or not self._confirmar_ativacao(nome, comando.rotulo):
+            self.statusBar().showMessage(f"{comando.rotulo}: {nome} está desligada neste projeto", 5000)
+            return
+        self.pilha_desfazer.push(SubstituirFuncionalidades(
+            self.projeto, list(self.projeto.funcionalidades) + [comando.funcionalidade]))
+        self.registro.executar(id_comando)
 
     # --- configurações e recuperação (D.1) -------------------------------------------------
     def abrir_configuracoes(self) -> None:
@@ -511,6 +579,15 @@ class JanelaPrincipal(QMainWindow):
             pref.gravar(self.configuracoes, self.preferencias)
             self._configurar_recuperacao()
             self.statusBar().showMessage("Configurações gravadas", 4000)
+
+    def editar_tabela_cargas(self) -> None:
+        """Biblioteca de cargas do escritório (D.2C), gravada por usuário como as camadas."""
+        perfil = self.projeto.perfil_unidades if self.projeto else self.preferencias.perfil_unidades
+        janela = JanelaTabelaCargas(pref.ler_biblioteca_cargas(self.configuracoes), perfil, self,
+                                    pasta=self.preferencias.pasta_bibliotecas)
+        if janela.exec() and janela.alterado:
+            pref.gravar_biblioteca_cargas(self.configuracoes, janela.biblioteca)
+            self.statusBar().showMessage("Tabela de cargas gravada", 4000)
 
     def editar_camadas(self) -> None:
         """Tabelas de conversão de camadas do escritório (D.2), gravadas por usuário."""
@@ -615,6 +692,7 @@ class JanelaPrincipal(QMainWindow):
         self.texto_estado.setText(texto)
 
     def definir_projeto(self, projeto: Projeto | None, caminho=None) -> None:
+        self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
         self.projeto, self.caminho_projeto = projeto, caminho
         self.pilha_desfazer.clear()
         self.pilha_desfazer.setClean()
@@ -701,8 +779,11 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.materiais", self.editar_materiais)
         r.definir_acao("projeto.secoes", self.editar_secoes)
         r.definir_acao("projeto.criterios", self.editar_criterios)
+        r.definir_acao("projeto.criterios_alterados", lambda: self.editar_criterios(so_alterados=True))
+        self.ribbon.criteriosPedidos.connect(self.editar_criterios)
         r.definir_acao("programa.configuracoes", self.abrir_configuracoes)
         r.definir_acao("programa.camadas", self.editar_camadas)
+        r.definir_acao("projeto.tabela_cargas", self.editar_tabela_cargas)
         r.definir_acao("projeto.biblioteca_salvar", self.salvar_biblioteca)
         r.definir_acao("projeto.biblioteca_aplicar", self.aplicar_biblioteca)
         r.definir_acao("projeto.durabilidade", self.editar_durabilidade)
@@ -711,7 +792,23 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("editar.desfazer", self.pilha_desfazer.undo)
         r.definir_acao("editar.refazer", self.pilha_desfazer.redo)
         r.definir_acao("programa.pesquisar", self._focar_pesquisa)
+        for id_comando in OPCOES_DO_COMANDO:
+            r.definir_acao(id_comando, lambda i=id_comando: self.iniciar_comando(i))
+        r.definir_acao("edificio.editar", lambda: self._editar_edificio_selecionado("edificio"))
+        r.definir_acao("pavimento.editar", lambda: self._editar_edificio_selecionado("pavimento"))
+        r.definir_acao("pavimento.tornar_atual", self._tornar_pavimento_atual)
+        r.definir_acao("material.editar", self.editar_materiais)
+        r.definir_acao("secao.editar", self.editar_secoes)
+        r.definir_acao("projeto.funcionalidades", self.editar_funcionalidades)
+        r.funcionalidade_ligada = self.ribbon.disponivel
+        r.funcionalidadeDesligada.connect(self.oferecer_funcionalidade)
         r.emConstrucao.connect(self._comando_em_construcao)
+        self.barra_opcoes.aceito.connect(self._opcoes_aceitas)
+        self.barra_opcoes.recusado.connect(self._opcoes_recusadas)
+        self.barra_opcoes.cancelado.connect(self._comando_cancelado)
+        self.atalho_cancelar = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
+        self.atalho_cancelar.activated.connect(self.barra_opcoes.cancelar)
+        self.atalho_cancelar.setEnabled(False)   # só com comando ativo: Esc segue normal nas tabelas
         for comando in r.todos():
             acao = r.qaction(comando.id, self)
             if self._tecla_simples(r.atalho(comando.id)):
@@ -725,17 +822,29 @@ class JanelaPrincipal(QMainWindow):
         for id_, botao in self.ribbon.botoes.items():
             if r.atalho(id_):
                 botao.setToolTip(f"{botao.text()} ({r.atalho(id_)})")
+        self.menu_arquivo = QMenu("Arquivo", self)
+        self.menu_arquivo.setObjectName("menuArquivo")
+        for id_ in ("projeto.novo", "projeto.abrir", "projeto.salvar", None, "programa.configuracoes"):
+            if id_ is None:
+                self.menu_arquivo.addSeparator()
+            else:
+                self.menu_arquivo.addAction(r.qaction(id_, self))
+        self.barra_topo.arquivo.setMenu(self.menu_arquivo)
         self.pilha_desfazer.canUndoChanged.connect(self.barra_topo.botoes["editar.desfazer"].setEnabled)
         self.pilha_desfazer.canRedoChanged.connect(self.barra_topo.botoes["editar.refazer"].setEnabled)
         self.barra_topo.botoes["editar.desfazer"].setEnabled(False)
         self.barra_topo.botoes["editar.refazer"].setEnabled(False)
-        # Pesquisa de comandos na barra superior
-        self._texto_para_comando = {r.texto_de_pesquisa(c): c.id for c in r.todos()}
-        self.completador = QCompleter(QStringListModel(sorted(self._texto_para_comando)), self)
-        self.completador.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-        self.completador.setFilterMode(Qt.MatchFlag.MatchContains)
-        self.barra_topo.pesquisa.setCompleter(self.completador)
-        self.completador.activated.connect(self._executar_da_pesquisa)
+        # Busca universal na barra superior (D.2B.5): o modelo do completador é refeito a cada tecla
+        self._resultados_busca: list[Resultado] = []
+        self.modelo_busca = QStandardItemModel(self)
+        self.completador = QCompleter(self.modelo_busca, self)
+        self.completador.setCompletionMode(QCompleter.CompletionMode.UnfilteredPopupCompletion)
+        self.completador.setMaxVisibleItems(16)
+        self.completador.popup().setObjectName("listaBusca")
+        self.completador.popup().setMinimumWidth(520)   # caminho e atalho não cabem nos 260 px do campo
+        self.completador.setWidget(self.barra_topo.pesquisa)
+        self.completador.activated[QModelIndex].connect(self._ao_escolher_na_busca)
+        self.barra_topo.pesquisa.textEdited.connect(self._atualizar_busca)
         self.barra_topo.pesquisa.returnPressed.connect(
             lambda: self._executar_da_pesquisa(self.barra_topo.pesquisa.text()))
 
@@ -751,19 +860,199 @@ class JanelaPrincipal(QMainWindow):
         self.barra_topo.pesquisa.setFocus()
         self.barra_topo.pesquisa.selectAll()
 
+    def _atualizar_busca(self, texto: str) -> None:
+        self._resultados_busca = buscar(texto, self.registro, self.projeto)
+        self.modelo_busca.clear()
+        grupo = None
+        for i, r in enumerate(self._resultados_busca):
+            if r.grupo != grupo:
+                grupo = r.grupo
+                cabecalho = QStandardItem(grupo.upper())
+                cabecalho.setFlags(Qt.ItemFlag.NoItemFlags)
+                fonte = cabecalho.font()
+                fonte.setBold(True)
+                cabecalho.setFont(fonte)
+                self.modelo_busca.appendRow(cabecalho)
+            item = QStandardItem(r.texto)
+            item.setData(i, Qt.ItemDataRole.UserRole)
+            self.modelo_busca.appendRow(item)
+        if self._resultados_busca:
+            self.completador.complete()
+            # o índice atual começa no cabeçalho do grupo: vai para o primeiro resultado
+            for linha in range(self.modelo_busca.rowCount()):
+                if self.modelo_busca.item(linha).data(Qt.ItemDataRole.UserRole) is not None:
+                    self.completador.popup().setCurrentIndex(self.modelo_busca.index(linha, 0))
+                    break
+        else:
+            self.completador.popup().hide()
+
+    def _ao_escolher_na_busca(self, indice: QModelIndex) -> None:
+        posicao = indice.data(Qt.ItemDataRole.UserRole)
+        if posicao is not None and 0 <= posicao < len(self._resultados_busca):
+            self.executar_resultado(self._resultados_busca[posicao])
+        elif self._resultados_busca:   # cabeçalho: o primeiro resultado
+            self.executar_resultado(self._resultados_busca[0])
+
     def _executar_da_pesquisa(self, texto: str) -> None:
-        id_comando = self._texto_para_comando.get(texto)
-        if id_comando is None:
-            achados = self.registro.pesquisar(texto)
-            if not achados:
-                self.statusBar().showMessage(f"Nenhum comando encontrado para '{texto}'", 4000)
-                return
-            id_comando = achados[0].id
+        """Enter sem escolher na lista: o primeiro resultado."""
+        atual = self.completador.popup().currentIndex()
+        if self.completador.popup().isVisible() and atual.data(Qt.ItemDataRole.UserRole) is not None:
+            return   # há resultado marcado na lista: o completador já trata a escolha
+        resultados = buscar(texto, self.registro, self.projeto)
+        if not resultados:
+            self.statusBar().showMessage(f"Nenhum comando ou item encontrado para '{texto}'", 4000)
+            return
+        self.executar_resultado(resultados[0])
+
+    def executar_resultado(self, resultado: Resultado) -> None:
         self.barra_topo.pesquisa.clear()
-        self.registro.executar(id_comando)
+        self.completador.popup().hide()
+        if resultado.tipo == "comando":
+            self.registro.executar(resultado.alvo[0])
+        elif resultado.tipo == "criterio":
+            self.editar_criterios(assunto=resultado.rotulo, chaves=resultado.alvo)
+        else:
+            dado = ("pavimento", *resultado.alvo) if resultado.tipo == "pavimento" else (resultado.tipo, resultado.alvo[0])
+            self.selecionar_na_arvore(dado)
+            if resultado.tipo == "pavimento":
+                self._tornar_pavimento_atual()
+
+    def selecionar_na_arvore(self, dado: tuple) -> bool:
+        pendentes = [self.modelo_arvore.item(0)]
+        while pendentes:
+            item = pendentes.pop()
+            if item.data() == dado:
+                pai = item.parent()
+                while pai is not None:
+                    self.arvore.expand(pai.index())
+                    pai = pai.parent()
+                self.arvore.setCurrentIndex(item.index())
+                self.arvore.scrollTo(item.index())
+                return True
+            pendentes.extend(item.child(i) for i in range(item.rowCount()))
+        return False
 
     def _ao_trocar_aba(self, indice: int) -> None:
-        self.barra_topo.ambiente.setText(self.ribbon.tabText(indice))
+        if self.ribbon.etapa_atual:
+            nome = etapa(self.ribbon.etapa_atual).nome
+            self.barra_topo.ambiente.setText(f"{nome} › {self.ribbon.tabText(indice)}")
+
+    # --- etapas (ADR-0003, ACESSO-FERRAMENTAS 3.3) ------------------------------------------
+    def _montar_barra_de_etapas(self) -> None:
+        barra = QToolBar("Etapas", self)
+        barra.setObjectName("barraEtapas")
+        barra.setOrientation(Qt.Orientation.Vertical)
+        barra.setMovable(False)
+        barra.setFloatable(False)
+        barra.setIconSize(QSize(22, 22))
+        barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+        barra.toggleViewAction().setVisible(False)   # não sai pelo menu de painéis
+        self.grupo_etapas = QActionGroup(self)
+        self.grupo_etapas.setExclusive(True)
+        self.acoes_etapa: dict[int, object] = {}
+        for e in ETAPAS:
+            id_comando = f"etapa.{e.numero}"
+            acao = self.registro.qaction(id_comando, self)
+            acao.setCheckable(True)
+            acao.setIcon(icone_claro(e.icone))
+            acao.setIconText(f"{e.numero}  {e.nome}")
+            atalho = self.registro.atalho(id_comando)
+            acao.setToolTip(f"Etapa {e.numero}: {e.nome} ({atalho})" if atalho else f"Etapa {e.numero}: {e.nome}")
+            self.grupo_etapas.addAction(acao)
+            barra.addAction(acao)
+            self.registro.definir_acao(id_comando, lambda n=e.numero: self.trocar_etapa(n))
+            self.acoes_etapa[e.numero] = acao
+        self.barra_etapas = barra
+        self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, barra)
+
+    @property
+    def etapa_atual(self) -> int:
+        return self.ribbon.etapa_atual
+
+    def trocar_etapa(self, numero: int) -> None:
+        """Troca o ribbon da etapa. Pavimento, seleção, vistas e inspector ficam (regra 3.1.4)."""
+        self.ribbon.mostrar_etapa(numero)
+        self.acoes_etapa[numero].setChecked(True)
+        self._ao_trocar_aba(self.ribbon.currentIndex())
+
+    # --- aba contextual e comando ativo (3.5 e 3.6) ----------------------------------------
+    @staticmethod
+    def _tipo_da_selecao(itens) -> str | None:
+        """Tipo comum da seleção na árvore, ou None (nada, nó de grupo ou tipos diferentes)."""
+        dados = [i.data() for i in itens]
+        if not dados or not all(isinstance(d, tuple) for d in dados):
+            return None
+        tipos = {d[0] for d in dados}
+        return tipos.pop() if len(tipos) == 1 else None
+
+    def _selecionados(self, tipo: str) -> list[tuple]:
+        itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
+        return [i.data() for i in itens if isinstance(i.data(), tuple) and i.data()[0] == tipo]
+
+    def _editar_edificio_selecionado(self, tipo: str) -> None:
+        """Comando contextual chamado também pela busca: sem seleção, abre o primeiro edifício."""
+        selecionados = self._selecionados(tipo)
+        self.editar_edificio(selecionados[0][1] if selecionados else None)
+
+    def _tornar_pavimento_atual(self) -> None:
+        selecionados = self._selecionados("pavimento")
+        if not selecionados:
+            self.statusBar().showMessage("Selecione um pavimento na árvore", 4000)
+        else:
+            combo = self.barra_topo.pavimento
+            combo.setCurrentIndex(max(combo.findData(selecionados[0][2]), 0))
+
+    def iniciar_comando(self, id_comando: str) -> None:
+        """Comando de criação: abre a barra de opções (o clique na planta entra no G02)."""
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        if self.barra_opcoes.ativo:
+            self.barra_opcoes.cancelar()
+        rotulo = self.registro.obter(id_comando).rotulo
+        self.barra_opcoes.iniciar(id_comando, rotulo, perfil=self.projeto.perfil_unidades,
+                                  secoes=[(s.nome, s.id) for s in self.projeto.secoes])
+        self.atalho_cancelar.setEnabled(True)
+        self.statusBar().showMessage(f"{rotulo}: confira as opções e clique na planta (Esc cancela)", 5000)
+
+    def _opcoes_aceitas(self, id_comando: str, _valores: dict) -> None:
+        rotulo = self.registro.obter(id_comando).rotulo
+        mensagem = f"{rotulo}: opções aceitas; o lançamento na planta entra com as vistas (G02)"
+        self.lista_comandos.addItem(mensagem)
+        self.statusBar().showMessage(mensagem, 5000)
+
+    def _opcoes_recusadas(self, _id_comando: str, campos: list) -> None:
+        self.statusBar().showMessage(f"Corrija antes de continuar: {', '.join(campos)}", 5000)
+
+    def _comando_cancelado(self, id_comando: str) -> None:
+        self.atalho_cancelar.setEnabled(False)
+        self.statusBar().showMessage(f"{self.registro.obter(id_comando).rotulo}: comando cancelado", 3000)
+
+    # --- pavimento de trabalho -------------------------------------------------------------
+    def _atualizar_seletor_pavimento(self) -> None:
+        combo = self.barra_topo.pavimento
+        anterior = combo.currentData()
+        combo.blockSignals(True)
+        combo.clear()
+        if self.projeto is not None:
+            varios = len(self.projeto.edificios) > 1
+            unidade = unidade_de_apresentacao("comprimento", self.projeto.perfil_unidades)
+            for e in self.projeto.edificios:
+                for pav in sorted(e.pavimentos, key=lambda p: -p.cota):
+                    nome = pav.nome or "(sem nome)"
+                    cota = formatar_numero(de_interna(pav.cota, "comprimento", unidade))
+                    texto = f"{nome}  ({cota} {unidade})"
+                    combo.addItem(f"{e.nome or '(sem nome)'} › {texto}" if varios else texto, pav.id)
+        if combo.count() == 0:
+            combo.addItem("—", None)
+        indice = combo.findData(anterior) if anterior is not None else -1
+        combo.setCurrentIndex(indice if indice >= 0 else 0)
+        combo.setEnabled(combo.currentData() is not None)
+        combo.blockSignals(False)
+        self.pavimento_atual = combo.currentData()
+
+    def _ao_trocar_pavimento(self, _indice: int) -> None:
+        self.pavimento_atual = self.barra_topo.pavimento.currentData()
 
     def _comando_em_construcao(self, id_comando: str) -> None:
         rotulo = self.registro.obter(id_comando).rotulo

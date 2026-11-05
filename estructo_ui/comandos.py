@@ -7,24 +7,39 @@ e (depois) a linha de comando. Atalhos podem ser trocados pelo usuário e ficam 
 from __future__ import annotations
 
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable
 
 from PySide6.QtCore import QObject, QSettings, Signal
 from PySide6.QtGui import QAction, QKeySequence
 
-from estructo_ui.ribbon import ABAS
+from estructo_ui.ribbon import ABA_VER, CONTEXTUAIS, ETAPAS, AbaRibbon
 from estructo_ui.tema.qt import icone
+
+
+FORA_DAS_ETAPAS = 0   # Arquivo, barra superior, barra de estado, aba Ver e abas contextuais
 
 
 @dataclass(frozen=True)
 class Comando:
+    """Um comando e o seu único lugar (ACESSO-FERRAMENTAS 3.1 e 5)."""
     id: str
     rotulo: str
     icone: str
     aba: str = ""
     grupo: str = ""
     atalho_padrao: str = ""
+    etapa: int = FORA_DAS_ETAPAS
+    etapa_nome: str = ""
+    contexto: tuple[str, ...] = ()     # tipos de seleção (aba contextual)
+    criterios: tuple[str, ...] = ()    # critérios do ⚙ do grupo
+    palavras: tuple[str, ...] = ()     # sinônimos para a busca
+    funcionalidade: str = ""           # estructo.funcionalidades; vazio = sempre disponível
+
+    @property
+    def caminho(self) -> str:
+        """Onde o comando mora, para a busca: 'Modelo › Estrutura › Criar'."""
+        return " › ".join(p for p in (self.etapa_nome, self.aba, self.grupo) if p)
 
 
 # Comandos fora do ribbon ou com atalho padrão (convenções do Windows)
@@ -40,10 +55,28 @@ ATALHOS_PADRAO = {
     "modelagem.laje": "L",
 }
 COMANDOS_EXTRAS = (
-    Comando("editar.desfazer", "Desfazer", "desfazer"),
-    Comando("editar.refazer", "Refazer", "refazer"),
-    Comando("programa.pesquisar", "Pesquisar comando", "pesquisar"),
+    Comando("projeto.novo", "Novo projeto", "novo", "Arquivo"),
+    Comando("projeto.abrir", "Abrir projeto", "abrir", "Arquivo"),
+    Comando("projeto.salvar", "Salvar projeto", "salvar", "Arquivo"),
+    Comando("programa.configuracoes", "Preferências", "menu", "Arquivo",
+            palavras=("configurações", "opções", "atalhos", "unidades", "recuperação")),
+    Comando("editar.desfazer", "Desfazer", "desfazer", "Barra superior"),
+    Comando("editar.refazer", "Refazer", "refazer", "Barra superior"),
+    Comando("programa.pesquisar", "Pesquisar comando", "pesquisar", "Barra superior", palavras=("buscar",)),
+    Comando("modelagem.capturas", "Capturas", "capturas", "Barra de estado", palavras=("snap", "ortogonal")),
 )
+# Barra de etapas (3.3): Ctrl+1 a Ctrl+8
+COMANDOS_ETAPA = tuple(Comando(f"etapa.{e.numero}", e.nome, e.icone, "Barra de etapas", palavras=("etapa",))
+                       for e in ETAPAS)
+ATALHOS_PADRAO.update({f"etapa.{e.numero}": f"Ctrl+{e.numero}" for e in ETAPAS})
+ATALHOS_PADRAO["analise.processar"] = "F5"
+# Ids da fila de 10 abas (B.2) que viraram outro comando no ADR-0003: continuam valendo.
+APELIDOS = {
+    "vigas.lancar": "modelagem.viga",
+    "pilares.lancar": "modelagem.pilar",
+    "lajes.lancar": "modelagem.laje",
+    "fundacoes.lancar": "modelagem.fundacao",
+}
 
 
 def normalizar(texto: str) -> str:
@@ -59,6 +92,7 @@ class ConflitoDeAtalho(ValueError):
 class RegistroComandos(QObject):
     executado = Signal(str)
     emConstrucao = Signal(str)
+    funcionalidadeDesligada = Signal(str)   # id do comando cuja funcionalidade está desligada (D.2B.6)
 
     def __init__(self, configuracoes: QSettings, pai: QObject | None = None) -> None:
         super().__init__(pai)
@@ -66,14 +100,32 @@ class RegistroComandos(QObject):
         self._comandos: dict[str, Comando] = {}
         self._acoes_executar: dict[str, Callable[[], None]] = {}
         self._qactions: dict[str, QAction] = {}
-        for aba in ABAS:
-            for grupo in aba.grupos:
-                for item in grupo.itens:
-                    self.registrar(Comando(item.id, item.rotulo, item.icone, aba.nome, grupo.nome,
-                                           ATALHOS_PADRAO.get(item.id, "")))
-        for comando in COMANDOS_EXTRAS:
-            self.registrar(Comando(comando.id, comando.rotulo, comando.icone, comando.aba, comando.grupo,
-                                   ATALHOS_PADRAO.get(comando.id, "")))
+        # Funcionalidades ligadas no projeto aberto; a janela troca este predicado (D.2B.6)
+        self.funcionalidade_ligada: Callable[[str], bool] = lambda _f: True
+        for etapa in ETAPAS:
+            for aba in etapa.abas:
+                self._registrar_aba(aba, etapa=etapa.numero, etapa_nome=etapa.nome)
+        self._registrar_aba(ABA_VER)
+        for contextual in CONTEXTUAIS:
+            self._registrar_aba(AbaRibbon(f"Modificar | {contextual.nome}", contextual.grupos),
+                                contexto=(contextual.tipo,))
+        # Atalho personalizado gravado com o id antigo (B.4) passa para o id novo (revisão D.2B)
+        for antigo, novo in APELIDOS.items():
+            chave = f"atalhos/{antigo}"
+            if configuracoes.contains(chave):
+                if not configuracoes.contains(f"atalhos/{novo}"):
+                    configuracoes.setValue(f"atalhos/{novo}", configuracoes.value(chave))
+                configuracoes.remove(chave)
+        for comando in COMANDOS_EXTRAS + COMANDOS_ETAPA:
+            self.registrar(replace(comando, atalho_padrao=ATALHOS_PADRAO.get(comando.id, "")))
+
+    def _registrar_aba(self, aba: AbaRibbon, **campos) -> None:
+        for grupo in aba.grupos:
+            for item in grupo.itens:
+                self.registrar(Comando(item.id, item.rotulo, item.icone, aba.nome, grupo.nome,
+                                       ATALHOS_PADRAO.get(item.id, ""), criterios=grupo.criterios,
+                                       palavras=item.palavras,
+                                       funcionalidade=item.funcionalidade or aba.funcionalidade, **campos))
 
     # --- cadastro -------------------------------------------------------------------
     def registrar(self, comando: Comando) -> None:
@@ -82,12 +134,11 @@ class RegistroComandos(QObject):
         self._comandos[comando.id] = comando
 
     def definir_acao(self, id_comando: str, funcao: Callable[[], None]) -> None:
-        self.obter(id_comando)
-        self._acoes_executar[id_comando] = funcao
+        self._acoes_executar[self.obter(id_comando).id] = funcao
 
     def obter(self, id_comando: str) -> Comando:
         try:
-            return self._comandos[id_comando]
+            return self._comandos[APELIDOS.get(id_comando, id_comando)]
         except KeyError:
             raise KeyError(f"comando inexistente: {id_comando}") from None
 
@@ -95,11 +146,21 @@ class RegistroComandos(QObject):
         return list(self._comandos.values())
 
     def implementado(self, id_comando: str) -> bool:
-        return id_comando in self._acoes_executar
+        return APELIDOS.get(id_comando, id_comando) in self._acoes_executar
+
+    def da_etapa(self, numero: int) -> list[Comando]:
+        return [c for c in self._comandos.values() if c.etapa == numero]
 
     # --- execução -------------------------------------------------------------------
+    def disponivel(self, id_comando: str) -> bool:
+        comando = self.obter(id_comando)
+        return not comando.funcionalidade or self.funcionalidade_ligada(comando.funcionalidade)
+
     def executar(self, id_comando: str) -> None:
-        self.obter(id_comando)
+        id_comando = self.obter(id_comando).id
+        if not self.disponivel(id_comando):   # vale também para atalho de teclado
+            self.funcionalidadeDesligada.emit(id_comando)
+            return
         funcao = self._acoes_executar.get(id_comando)
         if funcao is None:
             self.emConstrucao.emit(id_comando)
@@ -109,28 +170,30 @@ class RegistroComandos(QObject):
 
     # --- pesquisa -------------------------------------------------------------------
     def texto_de_pesquisa(self, comando: Comando) -> str:
-        return f"{comando.rotulo} — {comando.aba}" if comando.aba else comando.rotulo
+        return f"{comando.rotulo} — {comando.caminho}" if comando.caminho else comando.rotulo
 
     def pesquisar(self, texto: str) -> list[Comando]:
-        """Comandos cujo rótulo, aba ou grupo contém o texto (sem acento, sem caixa).
-        Os que começam pelo texto vêm primeiro."""
+        """Comandos cujo rótulo, caminho (etapa, aba, grupo) ou palavras-chave contêm o texto
+        (sem acento, sem caixa). Os que começam pelo texto vêm primeiro."""
         alvo = normalizar(texto.strip())
         if not alvo:
             return []
         achados = []
         for c in self._comandos.values():
             rotulo = normalizar(c.rotulo)
-            campos = " ".join((rotulo, normalizar(c.aba), normalizar(c.grupo)))
+            campos = " ".join((rotulo, normalizar(c.caminho), *(normalizar(p) for p in c.palavras)))
             if alvo in campos:
                 achados.append((0 if rotulo.startswith(alvo) else 1, rotulo, c))
         return [c for _, _, c in sorted(achados, key=lambda t: (t[0], t[1]))]
 
     # --- atalhos --------------------------------------------------------------------
     def atalho(self, id_comando: str) -> str:
-        padrao = self.obter(id_comando).atalho_padrao
+        comando = self.obter(id_comando)
+        id_comando, padrao = comando.id, comando.atalho_padrao
         return str(self.configuracoes.value(f"atalhos/{id_comando}", padrao))
 
     def definir_atalho(self, id_comando: str, sequencia: str) -> None:
+        id_comando = self.obter(id_comando).id
         normalizada = QKeySequence(sequencia).toString() if sequencia else ""
         if normalizada:
             for outro in self._comandos:
@@ -149,6 +212,7 @@ class RegistroComandos(QObject):
 
     def qaction(self, id_comando: str, pai: QObject) -> QAction:
         """QAction do comando, com ícone e atalho efetivo (criada uma vez)."""
+        id_comando = self.obter(id_comando).id
         if id_comando not in self._qactions:
             comando = self.obter(id_comando)
             acao = QAction(icone(comando.icone), comando.rotulo, pai)

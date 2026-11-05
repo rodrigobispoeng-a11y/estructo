@@ -99,3 +99,25 @@ def gravar_tabelas_camadas(configuracoes: QSettings, tabelas: dict[str, cm.Tabel
             configuracoes.setValue(f"camadas/{tipo}/texto", tabela.para_texto())
             configuracoes.setValue(f"camadas/{tipo}/origem", tabela.origem)
     configuracoes.sync()
+
+
+# --- tabela de cargas do escritório (D.2C) ----------------------------------------------
+# Também por usuário e fora do repositório: o arquivo transcreve a NBR 6120 (DUVIDAS D-09).
+def ler_biblioteca_cargas(configuracoes: QSettings):
+    from estructo.cargas import biblioteca as bc
+    texto = configuracoes.value("cargas/texto", "")
+    if not texto:
+        return None
+    try:
+        return bc.ler_texto(str(texto), str(configuracoes.value("cargas/origem", "")))
+    except bc.ArquivoCargasInvalido:
+        return None   # gravada por versão anterior e inválida agora: pode ser reimportada
+
+
+def gravar_biblioteca_cargas(configuracoes: QSettings, biblioteca) -> None:
+    if biblioteca is None:
+        configuracoes.remove("cargas")
+    else:
+        configuracoes.setValue("cargas/texto", biblioteca.para_texto())
+        configuracoes.setValue("cargas/origem", biblioteca.arquivo)
+    configuracoes.sync()

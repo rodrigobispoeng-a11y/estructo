@@ -13,6 +13,8 @@ from pathlib import Path
 class Cores:
     marinho: str = "#122E4E"          # barra de título
     marinho_texto: str = "#FFFFFF"
+    marinho_realce: str = "#24476F"   # passar o mouse na barra de título e na barra de etapas
+    marinho_borda: str = "#3B5B80"
     fundo_janela: str = "#F4F5F8"
     fundo_painel: str = "#FBFCFD"
     fundo_vista: str = "#FFFFFF"
@@ -93,6 +95,19 @@ QWidget#barraTitulo {{ background: {c.marinho}; }}
 QWidget#barraTitulo QLabel {{ color: {c.marinho_texto}; }}
 QLabel#tituloObra {{ font-size: {t.tamanho_titulo_pt}pt; font-weight: 600; color: {c.marinho_texto}; }}
 QLabel#ambiente {{ color: #C9D3E0; }}
+QWidget#barraTitulo QToolButton {{ color: {c.marinho_texto}; }}
+QWidget#barraTitulo QToolButton:hover {{ background: {c.marinho_realce}; border-color: {c.marinho_borda}; }}
+QWidget#barraTitulo QToolButton::menu-indicator {{ image: none; }}
+QListView#listaBusca {{ border: 1px solid {c.borda_forte}; }}
+QListView#listaBusca::item {{ padding: 3px 8px; }}
+QFrame#barraOpcoes {{ background: {c.ribbon_corpo}; border: none; border-bottom: 1px solid {c.borda};
+    border-left: 4px solid {c.petroleo}; }}
+QLabel#dicaBarraOpcoes {{ color: {c.texto_secundario}; }}
+QToolBar#barraEtapas {{ background: {c.marinho}; border: none; padding: 4px 2px; spacing: 2px; }}
+QToolBar#barraEtapas QToolButton {{ color: {c.marinho_texto}; font-size: 8pt; padding: 4px 2px; min-width: 84px; }}
+QToolBar#barraEtapas QToolButton:hover {{ background: {c.marinho_realce}; border-color: {c.marinho_borda}; }}
+QToolBar#barraEtapas QToolButton:checked {{ background: {c.petroleo}; border-color: {c.petroleo}; color: {c.marinho_texto};
+    font-weight: 700; }}
 
 QTabWidget#ribbon::pane {{ background: {c.ribbon_corpo}; border: none; border-bottom: 1px solid {c.borda}; }}
 QTabWidget#ribbon > QTabBar {{ background: {c.ribbon_abas}; }}

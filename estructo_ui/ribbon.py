@@ -1,20 +1,26 @@
-"""Ribbon do Conceito A: abas, grupos, comandos grandes e pequenos (até 3 por coluna).
+"""Ribbon por etapa (ADR-0003): 8 etapas, abas de cada etapa com a aba Ver comum, grupos em
+ordem fixa, comandos grandes e pequenos (até 3 por coluna).
 
 O Qt não tem ribbon nativo (ADR-0002); este widget é montado a partir de uma descrição
-declarativa (`ABAS`). Na B.4 os comandos passam a vir do registro central de comandos.
+declarativa (`ETAPAS`, `ABA_VER`, `CONTEXTUAIS`). O registro de comandos (B.4) lê a mesma
+declaração. Limites de crescimento em ACESSO-FERRAMENTAS seção 5 (`LIMITES`, conferidos em teste).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
+from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone
 
 GRANDE, PEQUENO = "grande", "pequeno"
+# ACESSO-FERRAMENTAS seção 5: etapas, abas por etapa (contando Ver), grupos por aba, grandes por grupo
+LIMITES = {"etapas": 8, "abas_por_etapa": 7, "grupos_por_aba": 8, "grandes_por_grupo": 3}
 
 
 @dataclass(frozen=True)
@@ -23,82 +29,255 @@ class ItemRibbon:
     rotulo: str
     icone: str
     tamanho: str = PEQUENO
+    palavras: tuple[str, ...] = ()     # sinônimos para a busca (ACESSO-FERRAMENTAS 5)
+    funcionalidade: str = ""           # estructo.funcionalidades; vazio = sempre disponível
 
 
 @dataclass(frozen=True)
 class GrupoRibbon:
     nome: str
     itens: tuple[ItemRibbon, ...]
+    criterios: tuple[str, ...] = ()    # chaves de estructo.criterios ligadas ao ⚙ do grupo
 
 
 @dataclass(frozen=True)
 class AbaRibbon:
     nome: str
     grupos: tuple[GrupoRibbon, ...] = field(default_factory=tuple)
+    funcionalidade: str = ""           # a aba toda some com a funcionalidade desligada (3.12)
 
 
-def _g(id_, rotulo, ic):
-    return ItemRibbon(id_, rotulo, ic, GRANDE)
+@dataclass(frozen=True)
+class Etapa:
+    numero: int
+    nome: str
+    icone: str
+    abas: tuple[AbaRibbon, ...]        # sem a aba Ver, que é comum a todas
 
 
-def _p(id_, rotulo, ic):
-    return ItemRibbon(id_, rotulo, ic, PEQUENO)
+@dataclass(frozen=True)
+class AbaContextual:
+    """Aba `Modificar | <tipo>` (3.5): aparece só com seleção daquele tipo."""
+    tipo: str
+    nome: str
+    grupos: tuple[GrupoRibbon, ...]
 
 
-# Ordem das abas: PLANEJAMENTO 3 e design/conceitos/README.md
-ABAS: tuple[AbaRibbon, ...] = (
-    AbaRibbon("Projeto", (
-        GrupoRibbon("Arquivo", (_g("projeto.novo", "Novo", "novo"), _g("projeto.abrir", "Abrir", "abrir"),
-                                _g("projeto.salvar", "Salvar", "salvar"))),
-        GrupoRibbon("Dados", (_g("projeto.edificio", "Edifício", "edificio"),
-                              _p("projeto.pavimentos", "Pavimentos", "pavimentos"),
-                              _p("projeto.materiais", "Materiais", "materiais"),
-                              _p("projeto.secoes", "Seções", "viga"))),
-        GrupoRibbon("Critérios", (_g("projeto.criterios", "Critérios", "criterios"),
-                                  _p("projeto.durabilidade", "Durabilidade", "info"),
-                                  _p("projeto.incendio", "Incêndio", "aviso"))),
-        GrupoRibbon("Biblioteca", (_p("projeto.biblioteca_aplicar", "Aplicar biblioteca", "abrir"),
-                                   _p("projeto.biblioteca_salvar", "Salvar como biblioteca", "salvar"))),
-        GrupoRibbon("Programa", (_g("programa.configuracoes", "Configurações", "menu"),
-                                 _p("programa.camadas", "Camadas CAD", "camadas"),
-                                 _p("janela.paineis", "Painéis", "camadas"),
-                                 _p("janela.restaurar_layout", "Restaurar layout padrão", "enquadrar"))),
+def _g(id_, rotulo, ic, *, palavras=(), funcionalidade=""):
+    return ItemRibbon(id_, rotulo, ic, GRANDE, tuple(palavras), funcionalidade)
+
+
+def _p(id_, rotulo, ic, *, palavras=(), funcionalidade=""):
+    return ItemRibbon(id_, rotulo, ic, PEQUENO, tuple(palavras), funcionalidade)
+
+
+# --- Declaração (ADR-0003; docs/interface/ACESSO-FERRAMENTAS.md 3.3 e 3.4) --------------
+# Grupos na ordem da regra 3.1.2 (Criar · Modificar · Verificar · Processar · Resultados · Relatório).
+# `criterios` de um grupo alimentam o ⚙ (D.2B.4); `palavras` de um item alimentam a busca.
+COEFICIENTES = ("gama_c", "gama_s", "gama_f")
+RIGIDEZ = ("inercia_pilares", "inercia_vigas", "inercia_lajes")
+
+
+def _dimensionamento(tipo: str, nome: str, icone_: str, criterios: tuple[str, ...],
+                     extra: tuple[GrupoRibbon, ...] = (), funcionalidade: str = "") -> AbaRibbon:
+    """Aba de dimensionamento: os mesmos grupos em todo tipo de elemento (3.4, etapa 5)."""
+    base = f"dimensionamento.{tipo}"
+    return AbaRibbon(nome, extra + (
+        GrupoRibbon("Processar", (_g(f"{base}.processar", "Dimensionar", icone_, palavras=("calcular",)),
+                                  _p(f"{base}.processar_selecionados", "Só os selecionados", icone_)),
+                    criterios),
+        GrupoRibbon("Resultados", (_g(f"{base}.resultados", "Resultados", "resultados"),
+                                   _p(f"{base}.por_que", "Por quê?", "info", palavras=("origem", "explicar")))),
+        GrupoRibbon("Relatório", (_g(f"{base}.memorial", "Memorial", "pranchas", palavras=("memória de cálculo",)),)),
+    ), funcionalidade)
+
+
+ABA_VER = AbaRibbon("Ver", (
+    GrupoRibbon("Janelas", (_g("janela.paineis", "Painéis", "camadas"),
+                            _p("janela.restaurar_layout", "Restaurar layout padrão", "enquadrar"))),
+    GrupoRibbon("Vista", (_g("ver.vista3d", "Vista 3D", "vista3d"), _p("ver.cortes", "Cortes", "planta"),
+                          _p("ver.isolar", "Isolar / ocultar", "selecionar"),
+                          _p("ver.visibilidade", "Visibilidade e filtros", "camadas"))),
+    GrupoRibbon("Consultar", (_p("ver.distancia", "Distância", "eixos"), _p("ver.area", "Área e CG", "laje"),
+                              _p("ver.inercia", "Inércia por pontos", "viga"))),
+))
+
+ETAPAS: tuple[Etapa, ...] = (
+    Etapa(1, "Projeto", "edificio", (
+        AbaRibbon("Projeto", (
+            GrupoRibbon("Dados", (_g("projeto.edificio", "Edifício", "edificio", palavras=("obra", "dados")),
+                                  _p("projeto.pavimentos", "Pavimentos", "pavimentos", palavras=("níveis", "pé-direito")))),
+            GrupoRibbon("Materiais e seções", (_g("projeto.materiais", "Materiais", "materiais",
+                                                  palavras=("concreto", "aço", "fck")),
+                                               _p("projeto.secoes", "Seções", "viga"))),
+            GrupoRibbon("Durabilidade e incêndio", (_p("projeto.durabilidade", "Durabilidade", "info",
+                                                       palavras=("cobrimento", "agressividade")),
+                                                    _p("projeto.incendio", "Incêndio", "aviso",
+                                                       palavras=("TRRF", "fogo"), funcionalidade="incendio"))),
+            GrupoRibbon("Funcionalidades", (_p("projeto.funcionalidades", "Funcionalidades", "menu",
+                                               palavras=("protensão", "ligar", "desligar")),)),
+        )),
+        AbaRibbon("Critérios", (
+            GrupoRibbon("Central", (_g("projeto.criterios", "Central de critérios", "criterios",
+                                       palavras=("coeficientes", "parâmetros")),
+                                    _p("projeto.criterios_alterados", "Alterados do padrão", "criterios",
+                                       palavras=("sobrescritas",))),
+                        COEFICIENTES + RIGIDEZ + ("gama_z_nos_fixos", "flecha_denominador")),
+        )),
+        AbaRibbon("Bibliotecas", (
+            GrupoRibbon("Biblioteca do escritório", (_p("projeto.biblioteca_aplicar", "Aplicar biblioteca", "abrir"),
+                                                     _p("projeto.biblioteca_salvar", "Salvar como biblioteca", "salvar"))),
+            GrupoRibbon("Tabela de cargas", (_g("projeto.tabela_cargas", "Tabela de cargas", "cargas",
+                                                palavras=("NBR 6120", "biblioteca de cargas", "peso específico",
+                                                          "revestimento", "sobrecarga")),)),
+            GrupoRibbon("Camadas CAD", (_g("programa.camadas", "Camadas CAD", "camadas",
+                                           palavras=("LAYERST", "layer", "DXF")),)),
+        )),
     )),
-    AbaRibbon("Modelagem", (
-        GrupoRibbon("Elementos", (_g("modelagem.pilar", "Pilar", "pilar"), _g("modelagem.viga", "Viga", "viga"),
-                                  _g("modelagem.laje", "Laje", "laje"), _g("modelagem.abertura", "Abertura", "abertura"))),
-        GrupoRibbon("Eixos", (_g("modelagem.eixos", "Eixos", "eixos"), _p("modelagem.inserir_eixo", "Inserir eixo", "eixos"),
-                              _p("modelagem.editar_eixos", "Editar eixos", "eixos"),
-                              _p("modelagem.numeracao", "Numeração", "menu"))),
-        GrupoRibbon("Cargas", (_g("modelagem.cargas", "Cargas", "cargas"), _p("modelagem.carga_pontual", "Carga pontual", "cargas"),
-                               _p("modelagem.carga_distribuida", "Carga distribuída", "cargas"),
-                               _p("modelagem.combinacoes", "Combinações", "criterios"))),
-        GrupoRibbon("Capturas", (_g("modelagem.capturas", "Capturas", "capturas"),)),
-        GrupoRibbon("Verificar", (_g("modelagem.verificar", "Verificar", "verificar"),
-                                  _p("modelagem.consistencia", "Consistência do modelo", "verificar"),
-                                  _p("modelagem.conectividade", "Conectividade", "eixos"))),
+    Etapa(2, "Modelo", "pilar", (
+        AbaRibbon("Estrutura", (
+            GrupoRibbon("Criar", (_g("modelagem.pilar", "Pilar", "pilar"), _g("modelagem.viga", "Viga", "viga"),
+                                  _g("modelagem.laje", "Laje", "laje"),
+                                  _p("modelagem.fundacao", "Fundação", "fundacoes", palavras=("sapata", "bloco")),
+                                  _p("modelagem.abertura", "Abertura", "abertura", palavras=("furo", "shaft")))),
+            GrupoRibbon("Pavimento", (_p("modelagem.copiar_planta", "Copiar planta", "pavimentos"),
+                                      _p("modelagem.numeracao", "Numeração", "menu", palavras=("renumerar",)))),
+            GrupoRibbon("Verificar", (_g("modelagem.verificar", "Verificar", "verificar"),
+                                      _p("modelagem.consistencia", "Consistência do modelo", "verificar"),
+                                      _p("modelagem.conectividade", "Conectividade", "eixos"))),
+        )),
+        AbaRibbon("Referências", (
+            GrupoRibbon("Eixos", (_g("modelagem.eixos", "Eixos", "eixos"),
+                                  _p("modelagem.inserir_eixo", "Inserir eixo", "eixos"),
+                                  _p("modelagem.editar_eixos", "Editar eixos", "eixos"))),
+            GrupoRibbon("Arquitetura", (_g("modelagem.referencia", "Referência externa", "abrir",
+                                           palavras=("DWG", "IFC", "arquitetura")),)),
+        )),
+        AbaRibbon("Editar", (
+            GrupoRibbon("Modificar", (_g("editar.mover", "Mover", "mao"), _p("editar.copiar", "Copiar", "novo"),
+                                      _p("editar.rodar", "Rodar", "refazer"), _p("editar.espelhar", "Espelhar", "eixos"))),
+            GrupoRibbon("Selecionar", (_p("editar.semelhantes", "Selecionar semelhantes", "selecionar"),
+                                       _p("editar.filtro", "Filtro de seleção", "camadas"))),
+        )),
+        AbaRibbon("Instalações", (
+            GrupoRibbon("Instalações", (_g("modelagem.furos", "Furos e shafts", "abertura"),
+                                        _p("modelagem.interferencias", "Interferências", "aviso"))),
+        ), "instalacoes"),
     )),
-    AbaRibbon("Vigas", (GrupoRibbon("Vigas", (_g("vigas.lancar", "Lançar viga", "viga"),
-                                              _p("vigas.editar", "Editar", "viga"), _p("vigas.apoios", "Apoios", "pilar"))),)),
-    AbaRibbon("Pilares", (GrupoRibbon("Pilares", (_g("pilares.lancar", "Lançar pilar", "pilar"),
-                                                  _p("pilares.editar", "Editar", "pilar"),
-                                                  _p("pilares.nascer_morrer", "Nasce / morre", "pavimentos"))),)),
-    AbaRibbon("Lajes", (GrupoRibbon("Lajes", (_g("lajes.lancar", "Lançar laje", "laje"),
-                                              _p("lajes.editar", "Editar", "laje"), _p("lajes.aberturas", "Aberturas", "abertura"))),)),
-    AbaRibbon("Fundações", (GrupoRibbon("Fundações", (_g("fundacoes.lancar", "Fundações", "fundacoes"),)),)),
-    AbaRibbon("Protensão", (GrupoRibbon("Protensão", (_g("protensao.cabos", "Cabos", "viga"),)),)),
-    AbaRibbon("Análise", (GrupoRibbon("Análise", (_g("analise.processar", "Processar", "resultados"),
-                                                  _p("analise.modelo_analitico", "Modelo analítico", "eixos"),
-                                                  _p("analise.acoes", "Ações", "cargas"))),)),
-    AbaRibbon("Detalhamento", (GrupoRibbon("Detalhamento", (_g("detalhamento.armaduras", "Armaduras", "viga"),
-                                                            _g("detalhamento.pranchas", "Pranchas", "pranchas"))),)),
-    AbaRibbon("BIM", (GrupoRibbon("BIM", (_g("bim.exportar_ifc", "Exportar IFC", "vista3d"),)),)),
+    Etapa(3, "Cargas", "cargas", (
+        AbaRibbon("Cargas", (
+            GrupoRibbon("Criar", (_g("modelagem.cargas", "Cargas", "cargas", palavras=("ações",)),
+                                  _p("modelagem.carga_pontual", "Carga pontual", "cargas", palavras=("concentrada",)),
+                                  _p("modelagem.carga_distribuida", "Carga distribuída", "cargas",
+                                     palavras=("linear", "área")))),
+        )),
+        AbaRibbon("Casos e combinações", (
+            GrupoRibbon("Combinações", (_g("modelagem.combinacoes", "Combinações", "criterios",
+                                           palavras=("casos", "ELU", "ELS")),), ("gama_f",)),
+        )),
+        AbaRibbon("Ações horizontais", (
+            GrupoRibbon("Ações", (_g("analise.acoes", "Ações", "cargas"),
+                                  _p("cargas.vento", "Vento", "cargas", palavras=("NBR 6123",)),
+                                  _p("cargas.desaprumo", "Desaprumo", "pilar", palavras=("imperfeições",)))),
+        )),
+    )),
+    Etapa(4, "Análise", "resultados", (
+        AbaRibbon("Modelos", (
+            GrupoRibbon("Processar", (_g("analise.processar", "Processar", "resultados"),
+                                      _p("analise.modelo_analitico", "Modelo analítico", "eixos",
+                                         palavras=("pórtico", "grelha"))),
+                        RIGIDEZ),
+        )),
+        AbaRibbon("Resultados", (
+            GrupoRibbon("Resultados", (_g("analise.diagramas", "Diagramas", "resultados", palavras=("esforços",)),
+                                       _p("analise.deformada", "Deformada", "vista3d"),
+                                       _p("analise.reacoes", "Reações", "fundacoes"))),
+        )),
+        AbaRibbon("Estabilidade", (
+            GrupoRibbon("Estabilidade", (_g("analise.estabilidade", "Estabilidade global", "verificar",
+                                            palavras=("gama z", "γz", "alfa")),), ("gama_z_nos_fixos",) + RIGIDEZ),
+        )),
+    )),
+    Etapa(5, "Dimensionamento", "viga", (
+        _dimensionamento("vigas", "Vigas", "viga", COEFICIENTES + ("flecha_denominador",)),
+        _dimensionamento("pilares", "Pilares", "pilar", COEFICIENTES),
+        _dimensionamento("lajes", "Lajes", "laje", COEFICIENTES + ("flecha_denominador",)),
+        _dimensionamento("fundacoes", "Fundações", "fundacoes", COEFICIENTES),
+        _dimensionamento("outros", "Outros", "pavimentos", COEFICIENTES),
+        _dimensionamento("protensao", "Protensão", "viga", COEFICIENTES, (
+            GrupoRibbon("Dados", (_g("protensao.cabos", "Cabos", "viga", palavras=("cordoalha",)),)),),
+            "protensao"),
+    )),
+    Etapa(6, "Armaduras", "viga", (
+        AbaRibbon("Editor", (
+            GrupoRibbon("Editor", (_g("detalhamento.armaduras", "Armaduras", "viga", palavras=("barras", "ferros")),)),
+        )),
+        AbaRibbon("Colisões", (
+            GrupoRibbon("Verificar", (_g("armaduras.colisoes", "Verificar colisões", "verificar"),)),
+        )),
+        AbaRibbon("Revisão", (
+            GrupoRibbon("Revisão", (_g("armaduras.reconciliar", "Reconciliar", "refazer",
+                                       palavras=("novo cálculo",)),)),
+        )),
+    )),
+    Etapa(7, "Documentação", "pranchas", (
+        AbaRibbon("Vistas", (GrupoRibbon("Criar", (_g("documentacao.vistas", "Vistas", "planta",
+                                                      palavras=("formas", "cortes", "elevações")),)),)),
+        AbaRibbon("Folhas", (GrupoRibbon("Folhas", (_g("detalhamento.pranchas", "Pranchas", "pranchas",
+                                                       palavras=("folhas", "carimbo")),)),)),
+        AbaRibbon("Anotar", (GrupoRibbon("Anotar", (_g("documentacao.cotas", "Cotas", "eixos"),
+                                                   _p("documentacao.textos", "Textos", "menu"))),)),
+        AbaRibbon("Tabelas", (GrupoRibbon("Tabelas", (_g("documentacao.lista_ferros", "Lista de ferros", "menu",
+                                                         palavras=("quantitativos", "aço")),)),)),
+        AbaRibbon("Emitir", (GrupoRibbon("Emitir", (_g("documentacao.exportar", "Exportar", "salvar",
+                                                       palavras=("DWG", "DXF", "PDF", "plotar")),)),)),
+    )),
+    Etapa(8, "BIM", "vista3d", (
+        AbaRibbon("IFC", (GrupoRibbon("IFC", (_g("bim.exportar_ifc", "Exportar IFC", "vista3d"),
+                                              _p("bim.importar_ifc", "Importar IFC", "abrir"))),)),
+        AbaRibbon("Coordenação", (GrupoRibbon("Coordenação", (_g("bim.bcf", "BCF", "info",
+                                                                  palavras=("conflitos", "coordenação")),)),)),
+        AbaRibbon("TQS", (GrupoRibbon("TQS", (_g("bim.importar_tqs", "Importar do TQS", "abrir",
+                                              palavras=("G04T", "baseline")),)),)),
+    )),
 )
+
+# Comandos de elemento: só na aba contextual (3.5); o mecanismo entra na D.2B.3.
+CONTEXTUAIS: tuple[AbaContextual, ...] = (
+    AbaContextual("edificio", "Edifício", (GrupoRibbon("Edifício", (_g("edificio.editar", "Editar edifício",
+                                                                         "edificio"),)),)),
+    AbaContextual("pavimento", "Pavimento", (
+        GrupoRibbon("Pavimento", (_g("pavimento.editar", "Editar pavimentos", "pavimentos"),)),
+        GrupoRibbon("Trabalho", (_g("pavimento.tornar_atual", "Pavimento de trabalho", "pavimento",
+                                    palavras=("atual", "ativar")),)),
+    )),
+    AbaContextual("material", "Material", (GrupoRibbon("Material", (_g("material.editar", "Editar materiais",
+                                                                       "materiais"),)),)),
+    AbaContextual("secao", "Seção", (GrupoRibbon("Seção", (_g("secao.editar", "Editar seções", "viga"),)),)),
+    AbaContextual("viga", "Viga", (GrupoRibbon("Tipo", (_g("vigas.editar", "Editar viga", "viga"),)),
+                                   GrupoRibbon("Apoios", (_g("vigas.apoios", "Apoios", "pilar"),)))),
+    AbaContextual("pilar", "Pilar", (GrupoRibbon("Tipo", (_g("pilares.editar", "Editar pilar", "pilar"),)),
+                                     GrupoRibbon("Pavimentos", (_g("pilares.nascer_morrer", "Nasce / morre",
+                                                                   "pavimentos"),)))),
+    AbaContextual("laje", "Laje", (GrupoRibbon("Tipo", (_g("lajes.editar", "Editar laje", "laje"),)),
+                                   GrupoRibbon("Aberturas", (_g("lajes.aberturas", "Aberturas", "abertura"),)))),
+)
+
+# Todas as abas fixas, sem repetição: as das etapas e a Ver no fim.
+ABAS: tuple[AbaRibbon, ...] = tuple(aba for etapa in ETAPAS for aba in etapa.abas) + (ABA_VER,)
+
+
+def etapa(numero: int) -> Etapa:
+    for e in ETAPAS:
+        if e.numero == numero:
+            return e
+    raise KeyError(f"etapa inexistente: {numero}")
 
 
 class _Grupo(QWidget):
-    def __init__(self, grupo: GrupoRibbon, ao_acionar) -> None:
+    def __init__(self, grupo: GrupoRibbon, ao_acionar, ao_pedir_criterios=None) -> None:
         super().__init__()
+        self.lancador: QToolButton | None = None
         self.setObjectName(f"grupoRibbon_{grupo.nome}")
         coluna = QVBoxLayout(self)
         coluna.setContentsMargins(4, 2, 4, 2)
@@ -136,39 +315,131 @@ class _Grupo(QWidget):
                 n_pequenos += 1
             self.botoes[item.id] = botao
         coluna.addLayout(linha, 1)
+        rodape = QHBoxLayout()
+        rodape.setSpacing(0)
         rotulo = QLabel(grupo.nome)
         rotulo.setProperty("class", "rotuloGrupoRibbon")
         rotulo.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        coluna.addWidget(rotulo)
+        rodape.addWidget(rotulo, 1)
+        if grupo.criterios and ao_pedir_criterios is not None:
+            # ⚙ no canto do grupo (3.1.2): abre a Central filtrada nos critérios deste grupo
+            self.lancador = QToolButton()
+            self.lancador.setObjectName("lancadorCriterios")
+            self.lancador.setIcon(icone("criterios"))
+            self.lancador.setIconSize(QSize(12, 12))
+            self.lancador.setAutoRaise(True)
+            self.lancador.setToolTip(f"Critérios de {grupo.nome}")
+            self.lancador.clicked.connect(lambda _=False: ao_pedir_criterios(grupo.nome, grupo.criterios))
+            rodape.addWidget(self.lancador, 0, Qt.AlignmentFlag.AlignRight)
+        coluna.addLayout(rodape)
 
 
 class Ribbon(QTabWidget):
+    """Abas da etapa atual mais a Ver (3.4). As páginas são montadas uma vez; trocar de etapa
+    só troca quais estão à vista, de modo que `botoes` tem todos os comandos do ribbon."""
     comandoAcionado = Signal(str)
+    criteriosPedidos = Signal(str, tuple)   # assunto (nome do grupo), chaves de critério
 
-    def __init__(self, abas: tuple[AbaRibbon, ...] = ABAS) -> None:
+    def __init__(self, etapas: tuple[Etapa, ...] = ETAPAS, ver: AbaRibbon = ABA_VER,
+                 contextuais: tuple[AbaContextual, ...] = CONTEXTUAIS) -> None:
         super().__init__()
         self.setObjectName("ribbon")
         self.setDocumentMode(True)
         self.botoes: dict[str, QToolButton] = {}
-        for aba in abas:
-            pagina = QWidget()
-            pagina.setObjectName("paginaRibbon")
-            pagina.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-            linha = QHBoxLayout(pagina)
-            linha.setContentsMargins(4, 4, 4, 2)
-            linha.setSpacing(4)
-            for i, grupo in enumerate(aba.grupos):
-                if i:
-                    separador = QFrame()
-                    separador.setFrameShape(QFrame.Shape.VLine)
-                    separador.setStyleSheet("color:#D3D8E0;")
-                    linha.addWidget(separador)
-                widget = _Grupo(grupo, self.comandoAcionado.emit)
-                self.botoes.update(widget.botoes)
-                linha.addWidget(widget)
-            linha.addStretch(1)
-            self.addTab(pagina, aba.nome)
+        self.lancadores: dict[tuple[str, str], QToolButton] = {}   # (aba, grupo) → ⚙
+        self._etapas = {e.numero: e for e in etapas}
+        self._paginas: dict[str, QWidget] = {}
+        for aba in [a for e in etapas for a in e.abas] + [ver]:
+            self._paginas[aba.nome] = self._pagina(aba)
+        self._contextuais = {c.tipo: (c, self._pagina(AbaRibbon(c.nome, c.grupos))) for c in contextuais}
+        self._ver = ver
+        self.etapa_atual = 0
+        self.contexto_atual: str | None = None
+        self._aba_antes_do_contexto = 0
+        self.ligadas: set[str] | None = None   # None: sem projeto, tudo à vista
+        self._funcionalidade_do_botao = {i.id: i.funcionalidade for e in etapas for a in e.abas
+                                         for g in a.grupos for i in g.itens if i.funcionalidade}
         self.setFixedHeight(122)
+        self.mostrar_etapa(etapas[0].numero)
+
+    def _pagina(self, aba: AbaRibbon) -> QWidget:
+        pagina = QWidget()
+        pagina.setObjectName("paginaRibbon")
+        pagina.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        linha = QHBoxLayout(pagina)
+        linha.setContentsMargins(4, 4, 4, 2)
+        linha.setSpacing(4)
+        for i, grupo in enumerate(aba.grupos):
+            if i:
+                separador = QFrame()
+                separador.setFrameShape(QFrame.Shape.VLine)
+                separador.setStyleSheet("color:#D3D8E0;")
+                linha.addWidget(separador)
+            widget = _Grupo(grupo, self.comandoAcionado.emit, self.criteriosPedidos.emit)
+            self.botoes.update(widget.botoes)
+            if widget.lancador is not None:
+                self.lancadores[(aba.nome, grupo.nome)] = widget.lancador
+            linha.addWidget(widget)
+        linha.addStretch(1)
+        return pagina
+
+    def disponivel(self, funcionalidade: str) -> bool:
+        return not funcionalidade or self.ligadas is None or funcionalidade in self.ligadas
+
+    def aplicar_funcionalidades(self, ligadas: set[str] | None) -> None:
+        """Esconde abas e botões de funcionalidades desligadas (3.12); None mostra tudo."""
+        self.ligadas = None if ligadas is None else set(ligadas)
+        for id_, funcionalidade in self._funcionalidade_do_botao.items():
+            self.botoes[id_].setVisible(self.disponivel(funcionalidade))
+        if self.etapa_atual:
+            aba = self.tabText(self.currentIndex())
+            numero, self.etapa_atual = self.etapa_atual, 0
+            self.mostrar_etapa(numero)
+            nomes = self.nomes_das_abas()
+            if aba in nomes:
+                self.setCurrentIndex(nomes.index(aba))
+
+    def mostrar_etapa(self, numero: int) -> None:
+        if numero == self.etapa_atual:
+            return
+        etapa_ = self._etapas[numero]
+        self.blockSignals(True)
+        while self.count():
+            self.removeTab(0)   # a página continua viva; só sai de vista
+        for aba in etapa_.abas + (self._ver,):
+            if self.disponivel(aba.funcionalidade):
+                self.addTab(self._paginas[aba.nome], aba.nome)
+        self.setCurrentIndex(0)
+        self.etapa_atual = numero
+        contexto, self.contexto_atual = self.contexto_atual, None
+        self._aba_antes_do_contexto = 0
+        self.mostrar_contexto(contexto)   # a seleção continua; a aba contextual também
+        self.blockSignals(False)
+        self.currentChanged.emit(self.currentIndex())
+
+    # --- aba contextual (3.5) --------------------------------------------------------------
+    @staticmethod
+    def rotulo_contextual(nome: str) -> str:
+        return f"Modificar | {nome}"
+
+    def mostrar_contexto(self, tipo: str | None) -> None:
+        """Mostra a aba `Modificar | <tipo>` à direita e a deixa à frente; `None` tira a aba e
+        volta à aba em que o usuário estava."""
+        if tipo is not None and tipo not in self._contextuais:
+            tipo = None
+        if tipo == self.contexto_atual:
+            return
+        if self.contexto_atual is not None:
+            self.removeTab(self.count() - 1)
+            self.setCurrentIndex(min(self._aba_antes_do_contexto, self.count() - 1))
+        self.contexto_atual = tipo
+        if tipo is None:
+            return
+        contextual, pagina = self._contextuais[tipo]
+        self._aba_antes_do_contexto = self.currentIndex()
+        indice = self.addTab(pagina, self.rotulo_contextual(contextual.nome))
+        self.tabBar().setTabTextColor(indice, QColor(CORES.petroleo))
+        self.setCurrentIndex(indice)
 
     def nomes_das_abas(self) -> list[str]:
         return [self.tabText(i) for i in range(self.count())]

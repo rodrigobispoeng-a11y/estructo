@@ -134,3 +134,78 @@ def test_nome_de_edificio_repetido_e_erro():
     from estructo.modelo import ERRO, validar
     projeto = Projeto(obra=Obra("X"), edificios=[Edificio("Torre"), Edificio("Torre")])
     assert "edificios[1].nome" in {p.caminho for p in validar(projeto) if p.severidade == ERRO}
+
+
+# --- D.2B.4: Central filtrada pelo ⚙ e "Alterados do padrão" ---------------------------
+def test_filtro_por_assunto_esconde_o_resto_sem_perder(qtbot):
+    projeto = _projeto(Criterio("flecha_denominador", 300.0))
+    j = JanelaCriterios(projeto, assunto="Estabilidade", chaves=("gama_z_nos_fixos", "inexistente"))
+    qtbot.addWidget(j)
+    assert j.windowTitle() == "Central de critérios — Estabilidade"
+    assert j.visiveis() == ["gama_z_nos_fixos"]
+    assert j.chave_atual() == "gama_z_nos_fixos"
+    assert [c.chave for c in j.criterios()] == ["flecha_denominador"]   # escondido não some
+    j.filtro.setCurrentIndex(j.filtro.findData("todos"))
+    assert len(j.visiveis()) == 8
+
+
+def test_filtro_alterados_do_padrao(qtbot):
+    j = JanelaCriterios(_projeto(Criterio("gama_s", 1.2)), so_alterados=True)
+    qtbot.addWidget(j)
+    assert j.visiveis() == ["gama_s"]
+    j.filtro.setCurrentIndex(j.filtro.findData("todos"))
+    j.lista.selectRow(0)
+    j.adicionar()          # nova sobrescrita de γc entra no filtro
+    j.filtro.setCurrentIndex(j.filtro.findData("alterados"))
+    assert j.visiveis() == ["gama_c", "gama_s"]
+    vazio = JanelaCriterios(_projeto(), so_alterados=True)
+    qtbot.addWidget(vazio)
+    assert vazio.visiveis() == [] and not vazio.grupo_sobrescritas.isEnabled()
+
+
+def test_invalidados_dizem_as_etapas(qtbot):
+    j = _janela(qtbot, _projeto())
+    j.lista.selectRow(2)   # γf
+    j.adicionar()
+    assert "(etapas: Cargas, Análise, Dimensionamento)" in j.invalidados.text()
+    assert "etapas: Cargas, Análise, Dimensionamento" in j.grupo_sobrescritas.title()
+
+
+def test_lancador_do_grupo_abre_a_central_filtrada(qtbot, monkeypatch):
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.ribbon import ETAPAS
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    jp.definir_projeto(_projeto())
+    abertas = []
+
+    def registrar(self):
+        abertas.append((self.windowTitle(), self.visiveis()))
+        return 0
+    monkeypatch.setattr(JanelaCriterios, "exec", registrar)
+    # todo grupo que declara critérios tem ⚙, e só ele
+    com_criterios = {(a.nome, g.nome) for e in ETAPAS for a in e.abas for g in a.grupos if g.criterios}
+    assert set(jp.ribbon.lancadores) == com_criterios
+    jp.trocar_etapa(4)
+    jp.ribbon.setCurrentIndex(2)   # Estabilidade
+    jp.ribbon.lancadores[("Estabilidade", "Estabilidade")].click()
+    assert abertas[-1] == ("Central de critérios — Estabilidade",
+                           ["inercia_pilares", "inercia_vigas", "inercia_lajes", "gama_z_nos_fixos"])
+    jp.registro.executar("projeto.criterios_alterados")
+    assert abertas[-1] == ("Central de critérios", [])
+
+
+def test_revisao_filtro_volta_a_mostrar_sobrescritas(qtbot):
+    j = JanelaCriterios(_projeto(), so_alterados=True)
+    qtbot.addWidget(j)
+    assert "Nenhum critério alterado" in j.grupo_sobrescritas.title()
+    j.filtro.setCurrentIndex(j.filtro.findData("todos"))
+    assert j.grupo_sobrescritas.isEnabled() and j.grupo_sobrescritas.title().startswith("Sobrescritas de")
+    j.filtro.setCurrentIndex(j.filtro.findData("alterados"))
+    j.filtro.setCurrentIndex(j.filtro.findData("todos"))
+    j.lista.selectRow(1)
+    j.adicionar()
+    j.filtro.setCurrentIndex(j.filtro.findData("alterados"))
+    assert j.visiveis() == ["gama_s"]
+    j.remover()   # remove a única sobrescrita: sai do filtro na hora
+    assert j.visiveis() == []

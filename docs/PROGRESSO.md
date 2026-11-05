@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.13.1 Redução de sobrecarga (domínio)
+- Feito em paralelo com o C.12.2 (tela do vento, ainda `[ ]`), fora da regra do "primeiro `[ ]`", porque os dois não se tocam (domínio × tela) e o Eng. Rodrigo pediu para seguir sem parar.
+- `estructo/normas/reducao_6120.py`, `estructo/cargas/reducao_sobrecarga.py`, `Edificio.reducao_sobrecarga`: redução desativada por padrão (0 %), tabela editável com origem por linha, tabela da NBR 6120:1980 2.2.1.8 só como modelo para conferência (não ativa nada), exclusões por tipo (padrão Térreo, Cobertura, Outro) e por pavimento, contagem de pisos acima do lance de pilar. Oráculos manuais refeitos pelo revisor.
+- Decisões adotadas como recomendação (D-12, para o Eng. Rodrigo): edição 2019 a conferir (fontes secundárias indicam os mesmos números da 1980), exclusões padrão, regra do conjunto contínuo de pisos não excluídos, cobertura fora da contagem.
+- Revisão independente: APROVADO (56b5aa7, 600 testes no commit).
+- Próximo: C.12.2 (em andamento) e C.13.2.
+
 ## 05/11/2026 — C.11 Abas Reservatórios e Muros de arrimo
 - Abas entre Fundações e Protensão (ordem aprovada); cada uma com Lançar e Editar "em construção" (sem efeito no modelo nem no desfazer) e atalho para os critérios do seu tipo (ids próprios `reservatorios.criterios` e `muros.criterios`, mesma ação de `abrir_criterios(tipo)`).
 - Revisão independente: APROVADO (ae01f51, 570 testes). Prints em `docs/capturas/C11/` 01–10 e `C11.png`.

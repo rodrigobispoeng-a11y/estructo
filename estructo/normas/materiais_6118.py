@@ -15,6 +15,13 @@ ALFA_E = {"basalto ou diabásio": 1.2, "granito ou gnaisse": 1.0, "calcário": 0
 AGREGADO_PADRAO = "granito ou gnaisse"
 
 FCK_MINIMO, FCK_MAXIMO = 20.0, 90.0     # 8.2.1: classes C20 a C90 (NBR 8953, grupos I e II)
+# Entre C50 e C55 a norma não define qual expressão usar (8.2.5 e 8.2.8 só cobrem até 50 e a
+# partir de 55). Hipótese conservadora (DUVIDAS D-03): esse intervalo aberto é rejeitado.
+FAIXA_INDEFINIDA = (50.0, 55.0)
+
+
+def fck_em_faixa_indefinida(fck: float) -> bool:
+    return FAIXA_INDEFINIDA[0] < fck < FAIXA_INDEFINIDA[1]
 ES_ACO_PASSIVO = 210_000.0              # MPa, 8.3.5
 PESO_ESPECIFICO_CONCRETO_ARMADO = 25.0  # kN/m³, 8.2.2
 PESO_ESPECIFICO_ACO = 78.5              # kN/m³, 8.3.3 (massa específica 7850 kg/m³)
@@ -73,7 +80,8 @@ def propriedades_concreto(fck: float, agregado: str, norma: str, modulo_usuario:
     resultado = [
         ValorNormativo("fck", fck, "MPa", "usuário"),
         ValorNormativo("αE", ALFA_E[agregado], "", _origem(norma, "8.2.8") + f", agregado {agregado}"),
-        ValorNormativo("Eci", eci, "MPa", _origem(norma, "8.2.8")),
+        ValorNormativo("Eci", eci, "MPa", _origem(norma, "8.2.8") + (
+            "" if modulo_usuario is None else "; só referência, o cálculo usa o Ecs do usuário")),
     ]
     if modulo_usuario is None:
         resultado.append(ValorNormativo("Ecs", modulo_secante(fck, agregado), "MPa", _origem(norma, "8.2.8")))

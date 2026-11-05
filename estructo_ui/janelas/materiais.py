@@ -49,7 +49,8 @@ def valores_efetivos(material: Material, norma: str) -> list[n.ValorNormativo]:
     if not isinstance(material.resistencia, float) or material.resistencia <= 0:
         return []
     if material.tipo == "concreto":
-        if material.agregado not in n.ALFA_E or not 20.0 <= material.resistencia <= 90.0:
+        if material.agregado not in n.ALFA_E or not 20.0 <= material.resistencia <= 90.0 \
+                or n.fck_em_faixa_indefinida(material.resistencia):
             return []
         valores = n.propriedades_concreto(material.resistencia, material.agregado, norma, material.modulo)
     elif material.tipo == "aço passivo":
@@ -146,7 +147,8 @@ class JanelaMateriais(QDialog):
             def num(chave):
                 v = linha.get(chave)
                 return v if isinstance(v, float) else float("nan")
-            original = self._originais.get(linha.get("id"))
+            # material novo: a base é o que _adicionar criou (revisão C.4, item 1)
+            original = self._originais.get(linha.get("id")) or linha.get("_base")
             origens = dict(original.origens) if original else dict(linha.get("_origens", {}))
             m = Material(str(linha.get("nome") or ""), str(linha.get("tipo") or "concreto"), num("resistencia"),
                          linha.get("modulo") if isinstance(linha.get("modulo"), float) else None,
@@ -170,6 +172,7 @@ class JanelaMateriais(QDialog):
             k += 1
         linha = self._linha(material)
         linha["_origens"] = material.origens
+        linha["_base"] = copy.deepcopy(material)
         self.tabela.modelo.adicionar_linha(linha)
         self.tabela.selectRow(self.tabela.modelo.rowCount() - 1)
 

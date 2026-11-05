@@ -75,3 +75,26 @@ def test_janela_principal_aplica_secoes(qtbot, monkeypatch):
     jp.registro.executar("projeto.secoes")
     assert [s.nome for s in projeto.secoes] == ["S1"]
     assert jp.nos["Seções"].child(0).text() == "S1"
+
+
+def _trocar_forma(j, forma):
+    j.forma.setCurrentText(forma)
+    j.forma.activated.emit(j.forma.currentIndex())
+
+
+def test_trocar_forma_limpa_overrides_e_guarda_parametros(qtbot):
+    # revisão C.5: override de J do retângulo não vale para o círculo; voltar ao retângulo mantém b
+    j = _janela(qtbot, Secao("S1", "retangular", {"b": 0.25, "h": 0.60}))
+    _digitar(j.campos_override["j"], "50000")
+    _trocar_forma(j, "circular")
+    assert j.secoes[0].overrides == {}
+    assert j.rotulos_origem["j"].text() == "calculado (exato)"
+    _trocar_forma(j, "retangular")
+    assert j.secoes[0].parametros == {"b": 0.25, "h": 0.60}
+
+
+def test_campo_invalido_mostra_motivo(qtbot):
+    j = _janela(qtbot, Secao("S1", "retangular", {"b": 0.20, "h": 0.60}))
+    _digitar(j.campos_parametros["b"], "abc")
+    assert not j.barra.botao_aplicar.isEnabled()
+    assert j.barra.motivo.text() == "Há campo inválido"

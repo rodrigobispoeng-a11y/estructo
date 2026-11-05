@@ -47,8 +47,9 @@ class SubstituirSecoes(QUndoCommand):
 class PreviaSecao(QWidget):
     """Desenho em escala da seção, com o centroide marcado."""
 
-    def __init__(self) -> None:
+    def __init__(self, perfil: str | None = None) -> None:
         super().__init__()
+        self.perfil = perfil
         self.setMinimumSize(220, 220)
         self.forma, self.parametros, self.erro = "retangular", {}, ""
 
@@ -92,7 +93,7 @@ class PreviaSecao(QWidget):
         pintor.drawLine(QPointF(cx - 8, cy), QPointF(cx + 8, cy))
         pintor.drawLine(QPointF(cx, cy - 8), QPointF(cx, cy + 8))
         pintor.setPen(QColor(CORES.texto_secundario))
-        un = unidade_de_apresentacao("dimensao_secao")
+        un = unidade_de_apresentacao("dimensao_secao", self.perfil)
         pintor.drawText(QPointF(x0, y0 - 6), f"{formatar_numero(de_interna(largura, 'dimensao_secao', un), 1)} {un}")
         pintor.save()
         pintor.translate(x0 - 8, y0 + altura * escala)
@@ -110,6 +111,7 @@ class JanelaSecoes(QDialog):
         self.projeto = projeto
         self.secoes = copy.deepcopy(projeto.secoes)
         self._carregando = False
+        self._parametros_guardados: dict[int, dict[str, float]] = {}
         linha = QHBoxLayout(self)
 
         esquerda = QVBoxLayout()
@@ -135,14 +137,15 @@ class JanelaSecoes(QDialog):
         self.form.addRow("Forma", self.forma)
         self.campos_parametros: dict[str, CampoNumerico] = {}
         for chave in ("b", "h", "bw", "bf", "hf", "d"):
-            campo = CampoNumerico("dimensao_secao", None, minimo=0.0, minimo_inclusivo=False, casas=1)
+            campo = CampoNumerico("dimensao_secao", None, minimo=0.0, minimo_inclusivo=False, casas=1,
+                                  unidade=unidade_de_apresentacao("dimensao_secao", projeto.perfil_unidades))
             campo.setObjectName(f"param_{chave}")
             self.campos_parametros[chave] = campo
             self.form.addRow(g.ROTULOS[chave], campo)
             campo.valorAlterado.connect(lambda *_: self._ao_editar())
             campo.validadeAlterada.connect(lambda *_: self._atualizar_estado())
         topo.addWidget(dados, 1)
-        self.previa = PreviaSecao()
+        self.previa = PreviaSecao(projeto.perfil_unidades)
         self.previa.setObjectName("previaSecao")
         caixa_previa = QGroupBox("Prévia (desenho da forma)")
         QVBoxLayout(caixa_previa).addWidget(self.previa)
@@ -163,7 +166,8 @@ class JanelaSecoes(QDialog):
             calc.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.rotulos_calculados[chave] = calc
             grade.addWidget(calc, r, 1)
-            override = CampoNumerico(grandeza, None, minimo=0.0, minimo_inclusivo=False, casas=1, obrigatorio=False)
+            override = CampoNumerico(grandeza, None, minimo=0.0, minimo_inclusivo=False, casas=1, obrigatorio=False,
+                                     unidade=unidade_de_apresentacao(grandeza, projeto.perfil_unidades))
             override.setObjectName(f"override_{chave}")
             if chave == "iyz":
                 override.setEnabled(False)   # produto de inércia não se substitui
@@ -264,8 +268,12 @@ class JanelaSecoes(QDialog):
             return
         forma = self.forma.currentText()
         if forma != s.forma:
+            # guarda os parâmetros da forma anterior para voltar a ela sem perder b, h... (revisão C.5)
+            guardados = self._parametros_guardados.setdefault(id(s), {})
+            guardados.update(s.parametros)
             s.forma = forma
-            s.parametros = {k: s.parametros.get(k, v) for k, v in g.PADROES[forma].items()}
+            s.parametros = {k: guardados.get(k, v) for k, v in g.PADROES[forma].items()}
+            s.overrides = {}   # override de outra forma não vale para a nova (revisão C.5)
             self._carregar(self.lista.currentRow())
 
     def _ao_editar(self) -> None:
@@ -318,5 +326,13 @@ class JanelaSecoes(QDialog):
                  if p.severidade == ERRO and p.caminho.startswith("secoes")]
         alterado = self.secoes != self.projeto.secoes
         self.barra.botao_aplicar.setEnabled(campos_validos and alterado and not erros)
-        self.barra.motivo.setText("" if alterado else "Nada alterado")
-        self.pendencias.setText(("Pendências: " + " • ".join(erros)) if erros else "Sem pendências nas seções.")
+        if not campos_validos:
+            self.barra.motivo.setText("Há campo inválido")
+        elif erros:
+            self.barra.motivo.setText("Há pendências")
+        else:
+            self.barra.motivo.setText("" if alterado else "Nada alterado")
+        texto = ("Pendências: " + " • ".join(erros)) if erros else "Sem pendências nas seções."
+        if s is not None and s.overrides:
+            texto += " Valores substituídos são fixos: não acompanham mudanças nas dimensões."
+        self.pendencias.setText(texto)

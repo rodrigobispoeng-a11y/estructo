@@ -91,3 +91,18 @@ def test_janela_principal_aplica_materiais(qtbot, monkeypatch):
     assert jp.nos["Materiais"].rowCount() == 6
     jp.pilha_desfazer.undo()
     assert projeto.materiais == [] and jp.nos["Materiais"].rowCount() == 0
+
+
+def test_material_novo_editado_vira_usuario(qtbot):
+    # revisão C.4: material adicionado na janela e mudado à mão não guarda a origem normativa
+    j = JanelaMateriais(_projeto())
+    qtbot.addWidget(j)
+    j.botao_concreto.click()
+    j.botao_aco.click()
+    m = j.tabela.modelo
+    m.setData(m.index(0, 5), "24")
+    m.setData(m.index(1, 2), "550")
+    novos = j.materiais()
+    assert novos[0].origens["peso_especifico"] == "usuário"
+    assert novos[1].origens["resistencia"] == "usuário"
+    assert novos[1].origens["peso_especifico"].startswith("NBR 6118")

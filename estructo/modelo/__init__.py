@@ -258,6 +258,11 @@ def validar(projeto: Projeto) -> list[Problema]:
         elif m.tipo == "concreto" and not 20.0 <= m.resistencia <= 90.0:
             # NBR 6118:2014 8.2.1: classes C20 a C90
             p.append(Problema(ERRO, f"{b}.resistencia", f"{m.nome}: fck fora das classes C20 a C90 (NBR 6118 8.2.1)."))
+        elif m.tipo == "concreto" and 50.0 < m.resistencia < 55.0:
+            # 8.2.5 e 8.2.8 não definem a expressão entre C50 e C55: rejeitado (DUVIDAS D-03)
+            p.append(Problema(ERRO, f"{b}.resistencia",
+                              f"{m.nome}: fck entre 50 e 55 MPa não tem expressão definida na NBR 6118 "
+                              "(8.2.5, 8.2.8); use C50 ou C55 (DUVIDAS D-03)."))
         if m.tipo == "concreto" and m.agregado not in AGREGADOS:
             p.append(Problema(ERRO, f"{b}.agregado", f"{m.nome}: agregado desconhecido ({m.agregado})."))
         if m.nome and [x.nome for x in projeto.materiais].count(m.nome) > 1:

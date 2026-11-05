@@ -70,3 +70,35 @@ def test_secao_l_tem_produto_de_inercia():
 def test_parametros_invalidos(forma, par, msg):
     with pytest.raises(SecaoInvalida, match=msg):
         propriedades(forma, par)
+
+
+def test_secao_l_inercias_e_torcao():
+    # Mesmas partes do teste anterior (yc = 0,15; zc = 0,25).
+    # Iy = Σ (b·h³/12 + A·(z − zc)²):
+    #   mesa 0,5 × 0,1³/12 = 0,0000416667 + 0,05 × (−0,20)² = 0,002     → 0,00204167
+    #   alma 0,2 × 0,5³/12 = 0,00208333   + 0,10 × 0,10² = 0,001        → 0,00308333
+    #   Iy = 0,005125
+    # Iz = Σ (h·b³/12 + A·(y − yc)²):
+    #   mesa 0,1 × 0,5³/12 = 0,00104167   + 0,05 × 0,10² = 0,0005       → 0,00154167
+    #   alma 0,5 × 0,2³/12 = 0,000333333  + 0,10 × (−0,05)² = 0,00025   → 0,000583333
+    #   Iz = 0,002125
+    # J (soma de retângulos, Roark tab. 10.7: J = a·b³·[1/3 − 0,21·(b/a)·(1 − b⁴/(12a⁴))]):
+    #   mesa 0,50 × 0,10: b/a = 0,2; b⁴/(12a⁴) = 0,000133333; 0,21 × 0,2 × 0,999866667 = 0,0419944
+    #        J1 = 0,5 × 0,001 × (0,333333333 − 0,0419944) = 0,000145669
+    #   alma 0,50 × 0,20: b/a = 0,4; b⁴/(12a⁴) = 0,00213333; 0,084 × 0,99786667 = 0,0838208
+    #        J2 = 0,5 × 0,008 × (0,333333333 − 0,0838208) = 0,000998050
+    #   J = 0,001143720
+    p = propriedades("L", {"bw": 0.20, "h": 0.60, "bf": 0.50, "hf": 0.10})
+    assert p.iy == pytest.approx(0.005125, rel=1e-5)
+    assert p.iz == pytest.approx(0.002125, rel=1e-5)
+    assert p.j == pytest.approx(0.001143720, rel=1e-5)
+    assert p.j_aproximado
+
+
+def test_secao_t_torcao():
+    # mesa 0,80 × 0,10: b/a = 0,125; b⁴/(12a⁴) = 0,0001/4,9152 = 0,0000203451
+    #   0,21 × 0,125 × 0,9999796549 = 0,0262494659; J1 = 0,8 × 0,001 × 0,3070838674 = 0,000245667
+    # alma 0,50 × 0,20: J2 = 0,000998050 (teste da seção L)
+    # J = 0,001243717
+    p = propriedades("T", {"bw": 0.20, "h": 0.60, "bf": 0.80, "hf": 0.10})
+    assert p.j == pytest.approx(0.001243717, rel=1e-5)

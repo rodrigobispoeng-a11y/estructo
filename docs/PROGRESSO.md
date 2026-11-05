@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.9 Janela "Dados do edifício" e C.10.1 códigos dos critérios
+- Pedidos do Eng. Rodrigo nesta data (com print de referência do TQS, que não entra no repositório): janela de configuração do edifício com corte esquemático, norma, Modelo IV/VI, pavimentos e níveis, atalho para critérios, materiais, cobrimentos, cargas (vento e redução de sobrecarga); aba Critérios no ribbon com critérios por tipo de elemento e identificação única; abas Reservatórios e Muros de arrimo. Viraram os itens C.9 a C.13 e a ordem das abas no PLANEJAMENTO 3 (posição das três abas novas: proposta a confirmar).
+- C.9.1: `Edificio.modelo_estrutural` (IV/VI), padrão IV como hipótese (DUVIDAS D-05).
+- C.9.2: `estructo_ui/janelas/edificio.py` refeita; corte em `estructo_ui/widgets/corte_esquematico.py` com estilo trocável, provisório até o modelo do Eng. Rodrigo (D-07); editores de materiais e durabilidade viraram widgets reutilizáveis; `AplicarDadosEdificio` grava tudo num passo; comando Novo edifício. Captura `docs/capturas/C9.png` e 29 etapas em `docs/capturas/C9/`.
+- C.10.1: `codigo` e `tipo_elemento` em cada critério (GER, EST, VIG, PIL, LAJ, FUN, RES, MUR + 3 dígitos), registro congelado em teste. Flecha l/250 como um critério só em Lajes (D-06). O código fica em coluna própria; o texto de origem não muda (redação do C.10 corrigida no ROADMAP após a revisão).
+- Revisão independente: C.9.1 e C.9.2 aprovados; C.10.1 reprovado só pela redação do ROADMAP ("na origem"), corrigida.
+- Testes: 346 passando.
+- Para o Eng. Rodrigo decidir: D-05 (modelo padrão), D-06 (flecha), D-07 (desenho do corte); campos que faltam no domínio para a aba Gerais (título do edifício separado do nome, número do projeto, descrição livre, datas de criação/alteração); corpos e juntas dentro da aba Modelo; edifício novo começa com Térreo na cota 0.
+- Pendências (sugestões da revisão, não bloqueiam): renomear corpo desfaz a ligação das juntas (vem do C.3; OK não bloqueia com erro de validação); cota/altura inteira no arquivo vira pendência falsa; revisão do projeto sobe 3–4 vezes por OK; textos antigos "Durabilidade e incêndio" na janela do edifício; sugestão de cota de novo pavimento deveria vir do domínio; aviso quando a norma da janela do edifício difere da gravada ao abrir critérios; colunas cortadas na aba Materiais; rolagem na aba Cobrimentos em 768 px.
+- Próximo: C.10.2.
+
 ## 05/11/2026 — Revisão independente de C.6 a C.8
 - 1ª rodada REPROVADA (5 defeitos), 2ª rodada APROVADA. Commits 3c7f363 (domínio) e 538b54a (telas).
 - C.6: tela mostra cobrimento de concreto armado e protendido (antes só armado, contra a segurança em projeto protendido); origem do protendido em contato com o solo com controle rigoroso mantém a marca de hipótese conservadora; TRRF fora da lista preservado; TRRF booleano é erro. Nota da tabela 7.2 sobre 45 mm no pilar junto à fundação registrada na D-02 (pendente).

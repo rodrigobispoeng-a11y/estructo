@@ -22,6 +22,20 @@ FORMAS_SECAO = ("retangular", "T", "L", "circular")
 AGREGADOS = ("basalto ou diabásio", "granito ou gnaisse", "calcário", "arenito")   # NBR 6118:2014 8.2.8
 PERFIS_NORMA = ("NBR 6118:2026", "NBR 6118:2014 (só validação)")
 
+# Estratégia de análise global do edifício (PLANEJAMENTO 6.1; nomes da documentação do TQS).
+# Só dado de entrada (C.9.1): nenhuma análise existe ainda.
+MODELO_IV, MODELO_VI = "IV", "VI"
+MODELOS_ESTRUTURAIS = (MODELO_IV, MODELO_VI)
+DESCRICOES_MODELO = {
+    MODELO_IV: ("Lajes de cada pavimento analisadas como grelhas; as reações das lajes são "
+                "transferidas ao pórtico espacial formado por vigas e pilares."),
+    MODELO_VI: ("Lajes integradas ao modelo global junto com vigas e pilares, contribuindo "
+                "também para a resposta às ações horizontais."),
+}
+# HIPÓTESE de padrão (DUVIDAS D-05): Modelo IV, o primeiro a ser validado (PLANEJAMENTO R3).
+# Decisão do Eng. Rodrigo pendente.
+MODELO_ESTRUTURAL_PADRAO = MODELO_IV
+
 
 def novo_id() -> str:
     return str(uuid.uuid4())
@@ -87,6 +101,7 @@ class Edificio:
     pavimentos: list[Pavimento] = field(default_factory=list)   # de baixo para cima
     corpos: list[Corpo] = field(default_factory=list)
     juntas: list[Junta] = field(default_factory=list)
+    modelo_estrutural: str = MODELO_ESTRUTURAL_PADRAO   # "IV" ou "VI" (MODELOS_ESTRUTURAIS); DUVIDAS D-05
     id: str = field(default_factory=novo_id)
 
     def instancias(self) -> list[InstanciaPavimento]:
@@ -226,6 +241,10 @@ def validar(projeto: Projeto) -> list[Problema]:
         base = f"edificios[{i}]"
         if not e.nome.strip():
             p.append(Problema(ERRO, f"{base}.nome", "Edifício sem nome."))
+        if e.modelo_estrutural not in MODELOS_ESTRUTURAIS:
+            p.append(Problema(ERRO, f"{base}.modelo_estrutural",
+                              f"{e.nome or 'Edifício'}: modelo estrutural desconhecido ({e.modelo_estrutural}); "
+                              f"use {' ou '.join(MODELOS_ESTRUTURAIS)}."))
         if not e.pavimentos:
             p.append(Problema(ERRO, f"{base}.pavimentos", f"{e.nome or 'Edifício'} sem pavimentos."))
         nomes: set[str] = set()

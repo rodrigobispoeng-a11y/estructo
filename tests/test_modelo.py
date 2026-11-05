@@ -154,3 +154,64 @@ def test_projeto_fora_de_utf8_e_recusado(tmp_path):
     ruim.write_bytes('{"obra": "Manaus ç"}'.encode("latin-1"))
     with pytest.raises(ArquivoInvalido, match="UTF-8"):
         abrir(ruim)
+
+
+# --- C.9.1: modelo estrutural do edifício (só dado de entrada) ---------------------------------
+
+def test_modelo_estrutural_padrao_e_iv():
+    # Hipótese de padrão (DUVIDAS D-05): Modelo IV, o primeiro a ser validado (PLANEJAMENTO R3).
+    from estructo.modelo import (
+        DESCRICOES_MODELO, MODELO_ESTRUTURAL_PADRAO, MODELO_IV, MODELO_VI, MODELOS_ESTRUTURAIS,
+    )
+    assert MODELOS_ESTRUTURAIS == ("IV", "VI")
+    assert MODELO_ESTRUTURAL_PADRAO == MODELO_IV == "IV"
+    assert Edificio().modelo_estrutural == "IV"
+    assert Edificio("Torre", "", [], [], []).modelo_estrutural == "IV"   # chamadas posicionais antigas
+    assert set(DESCRICOES_MODELO) == {MODELO_IV, MODELO_VI}
+    assert "grelha" in DESCRICOES_MODELO[MODELO_IV] and "pórtico" in DESCRICOES_MODELO[MODELO_IV]
+    assert "global" in DESCRICOES_MODELO[MODELO_VI] and "horizonta" in DESCRICOES_MODELO[MODELO_VI]
+
+
+@pytest.mark.parametrize("valor", ["IV", "VI"])
+def test_modelo_estrutural_valido(valor):
+    projeto = projeto_exemplo()
+    projeto.edificios[0].modelo_estrutural = valor
+    assert _caminhos(validar(projeto)) == set()
+
+
+@pytest.mark.parametrize("valor", ["V", "iv", "", None, 4])
+def test_modelo_estrutural_desconhecido_e_erro(valor):
+    projeto = projeto_exemplo()
+    projeto.edificios.append(Edificio("Torre B", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Térreo")]))
+    projeto.edificios[1].modelo_estrutural = valor
+    assert _caminhos(validar(projeto)) == {"edificios[1].modelo_estrutural"}
+    assert projeto.incompleto()
+
+
+def test_modelo_estrutural_ida_e_volta(tmp_path):
+    projeto = projeto_exemplo()
+    projeto.edificios[0].modelo_estrutural = "VI"
+    caminho = salvar(projeto, tmp_path / "vi.estructo.json")
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    assert dados["projeto"]["edificios"][0]["modelo_estrutural"] == "VI"
+    reaberto = abrir(caminho)
+    assert reaberto == projeto and reaberto.edificios[0].modelo_estrutural == "VI"
+
+
+def test_arquivo_antigo_sem_modelo_estrutural_abre_com_padrao():
+    dados = para_dicionario(projeto_exemplo())
+    del dados["projeto"]["edificios"][0]["modelo_estrutural"]   # arquivo gravado antes do C.9.1
+    reaberto = de_dicionario(dados)
+    assert reaberto.edificios[0].modelo_estrutural == "IV"
+    assert _caminhos(validar(reaberto)) == set()
+
+
+def test_arquivo_com_modelo_estrutural_desconhecido_abre_e_acusa_na_validacao():
+    # Mesmo critério de norma e tipo de pavimento: o arquivo é lido como está e `validar` aponta o
+    # campo (projeto incompleto), sem adivinhar um valor.
+    dados = para_dicionario(projeto_exemplo())
+    dados["projeto"]["edificios"][0]["modelo_estrutural"] = "VII"
+    reaberto = de_dicionario(dados)
+    assert reaberto.edificios[0].modelo_estrutural == "VII"
+    assert "edificios[0].modelo_estrutural" in _caminhos(validar(reaberto))
+    assert reaberto.incompleto()

@@ -34,3 +34,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta: os padrões do catálogo de critérios mudaram na edição 2026? São eles: γc e γs (tabela 12.1), γf (tabela 11.1), redução de rigidez 0,8/0,4/0,3 (15.7.3), limite γz ≤ 1,1 para nós fixos (15.5.3) e flecha visual l/250 (tabela 13.3).
 - Hipótese adotada: valores da NBR 6118:2014 também no perfil 2026. A origem mostra "padrão, NBR 6118:2014 <item> (perfil NBR 6118:2026: a conferir, DUVIDAS D-04)" (`estructo/criterios.py`). Para vigas usa-se 0,4, o caso As' ≠ As de 15.7.3 (o menor valor, conservador para a rigidez).
 - Resolve com: conferência do Eng. Rodrigo (entra no E.4, delta 2014→2026).
+
+## D-05 — Modelo estrutural padrão do edifício (aberta)
+- Data: 05/11/2026. Item: C.9.1.
+- Pergunta: qual modelo estrutural (IV = grelhas dos pavimentos + pórtico de vigas e pilares; VI = lajes no modelo global, PLANEJAMENTO 6.1) deve vir marcado num edifício novo e em arquivos antigos que não têm o campo?
+- Hipótese adotada: Modelo IV, por ser o primeiro a ser validado (PLANEJAMENTO, R3). Marcada como hipótese de padrão em `estructo/modelo/__init__.py` (`MODELO_ESTRUTURAL_PADRAO`, campo `Edificio.modelo_estrutural`). Arquivos provisórios sem o campo abrem com esse padrão. É só dado de entrada: nenhuma análise existe ainda.
+- Resolve com: decisão do Eng. Rodrigo.

@@ -117,7 +117,9 @@ ETAPAS: tuple[Etapa, ...] = (
         )),
         AbaRibbon("Critérios", (
             GrupoRibbon("Central", (_g("projeto.criterios", "Central de critérios", "criterios",
-                                       palavras=("coeficientes", "parâmetros")),),
+                                       palavras=("coeficientes", "parâmetros")),
+                                    _p("projeto.criterios_alterados", "Alterados do padrão", "criterios",
+                                       palavras=("sobrescritas",))),
                         COEFICIENTES + RIGIDEZ + ("gama_z_nos_fixos", "flecha_denominador")),
         )),
         AbaRibbon("Bibliotecas", (
@@ -267,8 +269,9 @@ def etapa(numero: int) -> Etapa:
 
 
 class _Grupo(QWidget):
-    def __init__(self, grupo: GrupoRibbon, ao_acionar) -> None:
+    def __init__(self, grupo: GrupoRibbon, ao_acionar, ao_pedir_criterios=None) -> None:
         super().__init__()
+        self.lancador: QToolButton | None = None
         self.setObjectName(f"grupoRibbon_{grupo.nome}")
         coluna = QVBoxLayout(self)
         coluna.setContentsMargins(4, 2, 4, 2)
@@ -306,16 +309,30 @@ class _Grupo(QWidget):
                 n_pequenos += 1
             self.botoes[item.id] = botao
         coluna.addLayout(linha, 1)
+        rodape = QHBoxLayout()
+        rodape.setSpacing(0)
         rotulo = QLabel(grupo.nome)
         rotulo.setProperty("class", "rotuloGrupoRibbon")
         rotulo.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        coluna.addWidget(rotulo)
+        rodape.addWidget(rotulo, 1)
+        if grupo.criterios and ao_pedir_criterios is not None:
+            # ⚙ no canto do grupo (3.1.2): abre a Central filtrada nos critérios deste grupo
+            self.lancador = QToolButton()
+            self.lancador.setObjectName("lancadorCriterios")
+            self.lancador.setIcon(icone("criterios"))
+            self.lancador.setIconSize(QSize(12, 12))
+            self.lancador.setAutoRaise(True)
+            self.lancador.setToolTip(f"Critérios de {grupo.nome}")
+            self.lancador.clicked.connect(lambda _=False: ao_pedir_criterios(grupo.nome, grupo.criterios))
+            rodape.addWidget(self.lancador, 0, Qt.AlignmentFlag.AlignRight)
+        coluna.addLayout(rodape)
 
 
 class Ribbon(QTabWidget):
     """Abas da etapa atual mais a Ver (3.4). As páginas são montadas uma vez; trocar de etapa
     só troca quais estão à vista, de modo que `botoes` tem todos os comandos do ribbon."""
     comandoAcionado = Signal(str)
+    criteriosPedidos = Signal(str, tuple)   # assunto (nome do grupo), chaves de critério
 
     def __init__(self, etapas: tuple[Etapa, ...] = ETAPAS, ver: AbaRibbon = ABA_VER,
                  contextuais: tuple[AbaContextual, ...] = CONTEXTUAIS) -> None:
@@ -323,6 +340,7 @@ class Ribbon(QTabWidget):
         self.setObjectName("ribbon")
         self.setDocumentMode(True)
         self.botoes: dict[str, QToolButton] = {}
+        self.lancadores: dict[tuple[str, str], QToolButton] = {}   # (aba, grupo) → ⚙
         self._etapas = {e.numero: e for e in etapas}
         self._paginas: dict[str, QWidget] = {}
         for aba in [a for e in etapas for a in e.abas] + [ver]:
@@ -348,8 +366,10 @@ class Ribbon(QTabWidget):
                 separador.setFrameShape(QFrame.Shape.VLine)
                 separador.setStyleSheet("color:#D3D8E0;")
                 linha.addWidget(separador)
-            widget = _Grupo(grupo, self.comandoAcionado.emit)
+            widget = _Grupo(grupo, self.comandoAcionado.emit, self.criteriosPedidos.emit)
             self.botoes.update(widget.botoes)
+            if widget.lancador is not None:
+                self.lancadores[(aba.nome, grupo.nome)] = widget.lancador
             linha.addWidget(widget)
         linha.addStretch(1)
         return pagina

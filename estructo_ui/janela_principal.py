@@ -527,11 +527,12 @@ class JanelaPrincipal(QMainWindow):
         if janela.exec():
             self.pilha_desfazer.push(SubstituirSecoes(self.projeto, janela.secoes))
 
-    def editar_criterios(self) -> None:
+    def editar_criterios(self, assunto: str = "", chaves: tuple[str, ...] = (), so_alterados: bool = False) -> None:
+        """Central de critérios; pelo ⚙ de um grupo, já filtrada nos critérios dele (D.2B.4)."""
         if self.projeto is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return
-        janela = JanelaCriterios(self.projeto, self)
+        janela = JanelaCriterios(self.projeto, self, assunto=assunto, chaves=tuple(chaves), so_alterados=so_alterados)
         if janela.exec():
             self.pilha_desfazer.push(SubstituirCriterios(self.projeto, janela.criterios(), janela.norma.currentText()))
 
@@ -734,6 +735,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.materiais", self.editar_materiais)
         r.definir_acao("projeto.secoes", self.editar_secoes)
         r.definir_acao("projeto.criterios", self.editar_criterios)
+        r.definir_acao("projeto.criterios_alterados", lambda: self.editar_criterios(so_alterados=True))
+        self.ribbon.criteriosPedidos.connect(self.editar_criterios)
         r.definir_acao("programa.configuracoes", self.abrir_configuracoes)
         r.definir_acao("programa.camadas", self.editar_camadas)
         r.definir_acao("projeto.biblioteca_salvar", self.salvar_biblioteca)

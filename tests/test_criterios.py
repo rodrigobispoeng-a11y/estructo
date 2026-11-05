@@ -81,3 +81,21 @@ def test_validacao_das_sobrescritas():
 def test_afetados_sem_repeticao():
     assert cr.afetados({"inercia_vigas", "inercia_lajes"}) == ["análise global (esforços)", "estabilidade global (γz)"]
     assert "verificação de flechas" in cr.afetados({"flecha_denominador"})
+
+
+# --- D.2B.4: etapas invalidadas -------------------------------------------------------
+def test_todo_resultado_afetado_tem_etapa():
+    from estructo.criterios import ETAPA_DO_RESULTADO
+    for d in cr.CATALOGO:
+        for r in d.afeta:
+            assert r in ETAPA_DO_RESULTADO, (d.chave, r)
+
+
+def test_etapas_invalidadas():
+    from estructo.criterios import etapas_invalidadas
+    # ACESSO-FERRAMENTAS 3.3: 3 Cargas (combinações), 4 Análise, 5 Dimensionamento
+    assert etapas_invalidadas({"gama_c"}) == [5]
+    assert etapas_invalidadas({"inercia_vigas"}) == [4]
+    assert etapas_invalidadas({"gama_f"}) == [3, 4, 5]
+    assert etapas_invalidadas({"flecha_denominador", "gama_z_nos_fixos"}) == [4, 5]
+    assert etapas_invalidadas(set()) == []

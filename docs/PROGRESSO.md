@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — D.2B.4 ⚙ por grupo e Central de critérios filtrada
+- `estructo/criterios.py`: `ETAPA_DO_RESULTADO` liga cada resultado afetado a uma etapa do fluxo (combinações → Cargas; esforços, γz e 2ª ordem → Análise; dimensionamento e flechas → Dimensionamento) e `etapas_invalidadas(chaves)`. Só a invalidação direta; o que vem depois (armaduras, documentação) segue a invalidação por dependência do PLANEJAMENTO 8.3 quando houver cálculo. Teste confere que todo resultado do catálogo tem etapa.
+- Ribbon: todo grupo que declara critérios ganha o ⚙ no canto (ex.: Análise › Estabilidade, Cargas › Combinações, os Processar do Dimensionamento). O ⚙ abre a Central de critérios filtrada nos critérios do grupo. Comando novo "Alterados do padrão" na aba Critérios.
+- Janela de critérios vira a Central: filtro Todos, Alterados do padrão (critérios com sobrescrita), ou só os critérios do grupo. Filtrar só esconde linhas; nada é perdido. O título das sobrescritas e o aviso de invalidação dizem também as etapas.
+- Captura `docs/capturas/D2B-4.png` (Central aberta pelo ⚙ de Estabilidade). Testes: 333 passando.
+- Próximo: D.2B.5.
+
 ## 05/11/2026 — D.2B.3 Aba contextual e barra de opções
 - `estructo_ui/ribbon.py`: abas contextuais declaradas para edifício, pavimento, material e seção (comandos reais) além de viga, pilar e laje (em construção). `Ribbon.mostrar_contexto(tipo)` põe `Modificar | <tipo>` à direita, em verde-petróleo, e a deixa à frente; sem seleção, a aba sai e o ribbon volta à aba em que o usuário estava. A aba sobrevive à troca de etapa. Seleção de tipos diferentes ou de nó de grupo não tem aba (os "comandos comuns" de 3.5 ficam para quando houver elementos).
 - Comandos contextuais: Editar edifício, Editar pavimentos, Pavimento de trabalho (liga a árvore ao seletor da barra superior), Editar materiais, Editar seções.

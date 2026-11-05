@@ -43,7 +43,7 @@ Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, s
   - [x] D.2B.1 Registro com etapa: declaração das 8 etapas, das abas de cada etapa (aba Ver comum) e dos grupos em ordem fixa (ACESSO-FERRAMENTAS 3.3 e 3.4); `Comando` ganha etapa, contexto, critérios e palavras; ids atuais mantidos; teste dos limites da seção 5 e de que todo comando aparece na busca
   - [x] D.2B.2 Barra de etapas vertical (Ctrl+1 a Ctrl+8) trocando o ribbon; estado de cada etapa (atual; ⚠/✖/✓ ficam para quando houver cálculo); barra superior com seletor de pavimento e botão Processar (F5, "em construção")
   - [x] D.2B.3 Aba contextual `Modificar | <tipo>` e barra de opções do comando ativo: mecanismo com teste (seleção na árvore de pavimento, material e seção; Esc cancela); comandos de elementos continuam "em construção"
-  - [ ] D.2B.4 Lançador ⚙ por grupo abrindo a Central de critérios filtrada no assunto; filtro "alterados do padrão"; cada critério declara as etapas que invalida
+  - [x] D.2B.4 Lançador ⚙ por grupo abrindo a Central de critérios filtrada no assunto; filtro "alterados do padrão"; cada critério declara as etapas que invalida
   - [ ] D.2B.5 Busca universal agrupada (comandos com caminho e atalho, critérios, pavimentos, materiais e seções; Ctrl+F)
   - [ ] D.2B.6 Funcionalidades por projeto (concreto armado sempre; protensão e as demais desligáveis) escondendo abas e comandos; busca oferece "ativar funcionalidade"
 - [ ] D.2C Biblioteca de cargas: importador do formato `NBR-6120-2018.DAT` do TQS em `estructo/` (sem Qt) e janela de consulta/escolha com busca, origem gravada em cada carga, apresentação em kN ou tf. Teste com arquivo sintético e teste opcional com o real (fora do Git). Especificação em `docs/cargas/TABELA-CARGAS.md`

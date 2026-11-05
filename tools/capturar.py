@@ -91,6 +91,22 @@ def criar(nome: str):
             RegiaoDurabilidade("Fundação", "III", cobrimentos_usuario={"em contato com o solo": 50.0},
                                justificativa="exemplo: exigência do contratante")],
             incendio=Incendio(60, "NBR 14432 tabela A.1 (exemplo)")))
+    if nome == "central_filtrada":
+        from estructo.modelo import Criterio, Edificio, Obra, Pavimento, Projeto
+        from estructo_ui.janelas.criterios import JanelaCriterios
+        e = Edificio("Torre A", pavimentos=[Pavimento("Tipo", 0.0, 3.0)])
+        janela = JanelaCriterios(Projeto(obra=Obra("exemplo", autores=["Eng. Rodrigo"]), edificios=[e],
+                                         criterios=[Criterio("inercia_vigas", 0.35, autor="Eng. Rodrigo")]),
+                                 assunto="Estabilidade",
+                                 chaves=("inercia_pilares", "inercia_vigas", "inercia_lajes", "gama_z_nos_fixos"))
+        janela.lista.selectRow(4)   # redução de rigidez das vigas
+        return janela
+    if nome == "lancadores":
+        from estructo_ui.janela_principal import JanelaPrincipal
+        janela = JanelaPrincipal()
+        janela.trocar_etapa(4)
+        janela.ribbon.setCurrentIndex(2)
+        return janela
     if nome == "criterios":
         from estructo.modelo import Criterio, Edificio, Obra, Pavimento, Projeto
         from estructo_ui.janelas.criterios import JanelaCriterios

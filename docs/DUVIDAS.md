@@ -149,3 +149,17 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Limitações registradas: distâncias na projeção equirretangular local centrada no ponto (erro da ordem de 1 % a centenas de km); o leitor não verifica cruzamento de isopletas de valores diferentes (arquivo inconsistente) nem se a sequência de valores é contínua.
 - Formato do arquivo (fora do repositório, direito autoral): `docs/formatos/isopletas.md`.
 - Resolve com: conferência do Eng. Rodrigo na NBR 6123 (edição adotada, D-10) e, se possível, de como o TQS lê V0 entre isopletas.
+
+## D-17 — Mapa dos parâmetros de calibração do TQS: conferências na V22 (aberta)
+- Data: 05/11/2026. Item: E.6. Arquivo: `docs/validacao/parametros-calibracao.md` (identificadores `PC-NN`).
+- Contexto: o mapa foi feito só com documentação pública. Os domínios da TQS (docs.tqs.com.br, tqs.com.br, dl.tqs.com.br) não abriram no ambiente do agente; as páginas oficiais foram conhecidas pelo resumo do buscador (grau A do mapa). Nenhum nome, caminho ou valor padrão foi conferido na V22.
+- Pergunta 1 (conferência geral): conferir na tela do TQS V22, para cada `PC-NN`, o nome exato, o caminho do menu e o valor padrão. Prioridade: PC-10, PC-11, PC-12, PC-13, PC-14, PC-22, PC-23, PC-24, PC-25, PC-50, PC-90 e PC-91. A V22 emite algum relatório textual dos critérios (que sirva de fonte documentada no manifesto, em vez de transcrição de tela)?
+- Pergunta 2 (divisão por 1,4): na V22, os esforços das combinações ELU nas listagens da grelha e do pórtico saem com os ponderadores divididos por 1,4 (PC-91)? Isso decide se o extrator (E.9) lê valores característicos-equivalentes ou de cálculo.
+- Pergunta 3 (módulo de elasticidade, PC-07): qual E a V22 usa no Pórtico ELU e no Pórtico ELS (fonte pública cita tangente inicial no ELU e secante no ELS)? O Estructo ainda não tem essa escolha.
+- Pergunta 4 (base do pórtico, PC-50): sem SISEs, a base é sempre engastada? (suposição do mapa).
+- Pergunta 5 (Modelo IV, PC-15 e PC-28): como a V22 representa o diafragma no Modelo IV e como transfere as cargas da grelha ao pórtico? Não foi achada fonte pública.
+- Pergunta 6 (redutor de vigas, PC-14): a V22 usa 0,4 para todas as vigas ou distingue 0,5 (As' = As)? O Estructo usa 0,4 (CR5, D-04).
+- Pergunta 7 (CT-17): o edifício-exemplo do TQS é processado em IV ou VI, com MULAXI ou efeito incremental, com SISEs ou base engastada? Define quais PC precisam de calibrador antes do CT-17.
+- Pergunta 8 (estabilidade, PC-71): confirma que a comparação de estabilidade é γz do Estructo × γz do TQS (e não FAVt), e qual ponderação da carga vertical (PC-74) foi usada?
+- Hipóteses adotadas (conservadoras): todo valor padrão citado vale só como "da fonte", não da V22; parâmetro sem nome público fica "nome a conferir no TQS V22"; o manifesto registra o nome como lido na tela e o `PC-NN` em `equivalente_estructo`; nenhuma leitura de arquivo de critérios do TQS fora do TQS.
+- Resolve com: conferência do Eng. Rodrigo na V22 e, se possível, liberação dos domínios da TQS para o agente reabrir as fontes e confirmar ou rebaixar o grau de certeza.

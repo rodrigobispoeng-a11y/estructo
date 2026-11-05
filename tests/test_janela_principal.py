@@ -4,9 +4,9 @@ import pytest
 from estructo_ui.janela_principal import JanelaPrincipal
 from estructo_ui.ribbon import ABAS, GRANDE
 
-# PLANEJAMENTO 3 (Critérios depois de Projeto, C.10.2); Reservatórios e Muros de arrimo entram no C.11
-ORDEM_PLANEJAMENTO = ["Projeto", "Critérios", "Modelagem", "Vigas", "Pilares", "Lajes", "Fundações", "Protensão",
-                      "Análise", "Detalhamento", "BIM"]
+# PLANEJAMENTO 3 (Critérios depois de Projeto, C.10.2; Reservatórios e Muros de arrimo depois de Fundações, C.11)
+ORDEM_PLANEJAMENTO = ["Projeto", "Critérios", "Modelagem", "Vigas", "Pilares", "Lajes", "Fundações", "Reservatórios",
+                      "Muros de arrimo", "Protensão", "Análise", "Detalhamento", "BIM"]
 
 
 @pytest.fixture

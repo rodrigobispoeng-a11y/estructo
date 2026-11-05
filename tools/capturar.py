@@ -171,6 +171,12 @@ def criar(nome: str):
         janela = JanelaPrincipal()
         janela.ribbon.setCurrentIndex(janela.ribbon.nomes_das_abas().index("Critérios"))
         return janela
+    if nome.startswith("principal_aba:"):
+        # C.11: janela principal com a aba <nome> do ribbon aberta (ex.: "principal_aba:Reservatórios")
+        from estructo_ui.janela_principal import JanelaPrincipal
+        janela = JanelaPrincipal()
+        janela.ribbon.setCurrentIndex(janela.ribbon.nomes_das_abas().index(nome.partition(":")[2]))
+        return janela
     if nome in ("biblioteca_avisos", "biblioteca_avisos_comparacao"):
         # C.10.1b/C.10.2: aplicar uma biblioteca formato versão 1 com sobrescrita da flecha. Passa pelo
         # caminho real (JanelaPrincipal.aplicar_biblioteca); a caixa "Biblioteca aberta com avisos" é

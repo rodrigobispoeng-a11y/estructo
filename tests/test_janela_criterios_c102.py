@@ -46,7 +46,6 @@ def principal(qtbot):
 def test_aba_criterios_logo_depois_de_projeto(principal):
     nomes = principal.ribbon.nomes_das_abas()
     assert nomes[:3] == ["Projeto", "Critérios", "Modelagem"]
-    assert "Reservatórios" not in nomes and "Muros de arrimo" not in nomes   # C.11
     # a janela continua abrindo em Modelagem (Conceito A)
     assert principal.ribbon.tabText(principal.ribbon.currentIndex()) == "Modelagem"
 

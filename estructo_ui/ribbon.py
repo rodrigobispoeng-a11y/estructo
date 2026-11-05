@@ -47,8 +47,8 @@ def _p(id_, rotulo, ic):
 
 
 # Aba Critérios (C.10.2): um comando por tipo de elemento abre a janela de critérios já na seção do
-# tipo. O C.11 (abas Reservatórios e Muros de arrimo) e a aba Critérios de Dados do edifício usam os
-# mesmos ids. Os tipos vêm do domínio (estructo.criterios.TIPOS_ELEMENTO_CRITERIO).
+# tipo. A aba Critérios de Dados do edifício usa os mesmos ids. Os tipos vêm do domínio
+# (estructo.criterios.TIPOS_ELEMENTO_CRITERIO).
 COMANDO_CRITERIOS = "criterios.abrir"
 COMANDO_CRITERIOS_POR_TIPO: dict[str, str] = {
     "Gerais": "criterios.gerais", "Estabilidade global": "criterios.estabilidade_global",
@@ -62,8 +62,16 @@ ICONE_TIPO_CRITERIO: dict[str, str] = {
 }
 assert tuple(COMANDO_CRITERIOS_POR_TIPO) == TIPOS_ELEMENTO_CRITERIO == tuple(ICONE_TIPO_CRITERIO)
 
+# C.11: atalho de uma aba de elemento para os critérios do seu tipo. Id próprio (o registro não aceita
+# id repetido e cada botão do ribbon tem um id); a ação é a mesma de COMANDO_CRITERIOS_POR_TIPO[tipo].
+ATALHO_CRITERIOS_DA_ABA: dict[str, str] = {
+    "reservatorios.criterios": "Reservatórios",
+    "muros.criterios": "Muros de arrimo",
+}
+assert set(ATALHO_CRITERIOS_DA_ABA.values()) <= set(TIPOS_ELEMENTO_CRITERIO)
+
 # Ordem das abas: PLANEJAMENTO 3 e design/conceitos/README.md (Critérios logo depois de Projeto,
-# decisão do Eng. Rodrigo em 05/11/2026; Reservatórios e Muros de arrimo entram no C.11)
+# decisão do Eng. Rodrigo em 05/11/2026; Reservatórios e Muros de arrimo depois de Fundações, C.11)
 ABAS: tuple[AbaRibbon, ...] = (
     AbaRibbon("Projeto", (
         GrupoRibbon("Arquivo", (_g("projeto.novo", "Novo", "novo"), _g("projeto.abrir", "Abrir", "abrir"),
@@ -109,6 +117,18 @@ ABAS: tuple[AbaRibbon, ...] = (
     AbaRibbon("Lajes", (GrupoRibbon("Lajes", (_g("lajes.lancar", "Lançar laje", "laje"),
                                               _p("lajes.editar", "Editar", "laje"), _p("lajes.aberturas", "Aberturas", "abertura"))),)),
     AbaRibbon("Fundações", (GrupoRibbon("Fundações", (_g("fundacoes.lancar", "Fundações", "fundacoes"),)),)),
+    # C.11: lançamento ainda sem ação (o registro informa "em construção"); nenhum cálculo de
+    # reservatório ou muro existe. O atalho de critérios abre a seção do tipo na janela de critérios.
+    AbaRibbon("Reservatórios", (
+        GrupoRibbon("Reservatórios", (_g("reservatorios.lancar", "Lançar reservatório", ICONE_TIPO_CRITERIO["Reservatórios"]),
+                                      _p("reservatorios.editar", "Editar", ICONE_TIPO_CRITERIO["Reservatórios"]))),
+        GrupoRibbon("Critérios", (_g("reservatorios.criterios", "Critérios de reservatórios", "criterios"),)),
+    )),
+    AbaRibbon("Muros de arrimo", (
+        GrupoRibbon("Muros de arrimo", (_g("muros.lancar", "Lançar muro", ICONE_TIPO_CRITERIO["Muros de arrimo"]),
+                                        _p("muros.editar", "Editar", ICONE_TIPO_CRITERIO["Muros de arrimo"]))),
+        GrupoRibbon("Critérios", (_g("muros.criterios", "Critérios de muros de arrimo", "criterios"),)),
+    )),
     AbaRibbon("Protensão", (GrupoRibbon("Protensão", (_g("protensao.cabos", "Cabos", "viga"),)),)),
     AbaRibbon("Análise", (GrupoRibbon("Análise", (_g("analise.processar", "Processar", "resultados"),
                                                   _p("analise.modelo_analitico", "Modelo analítico", "eixos"),

@@ -35,7 +35,7 @@ from estructo_ui.janelas.edificio import AplicarDadosEdificio, JanelaEdificio, e
 from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
 from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto, atributos_do_projeto
-from estructo_ui.ribbon import ABAS, COMANDO_CRITERIOS, COMANDO_CRITERIOS_POR_TIPO, Ribbon
+from estructo_ui.ribbon import ABAS, ATALHO_CRITERIOS_DA_ABA, COMANDO_CRITERIOS, COMANDO_CRITERIOS_POR_TIPO, Ribbon
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
 
@@ -681,6 +681,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.criterios", self.editar_criterios)
         r.definir_acao(COMANDO_CRITERIOS, self.editar_criterios)
         for tipo, id_comando in COMANDO_CRITERIOS_POR_TIPO.items():
+            r.definir_acao(id_comando, lambda t=tipo: self.abrir_criterios(t))
+        for id_comando, tipo in ATALHO_CRITERIOS_DA_ABA.items():   # C.11: abas Reservatórios e Muros
             r.definir_acao(id_comando, lambda t=tipo: self.abrir_criterios(t))
         r.definir_acao("projeto.biblioteca_salvar", self.salvar_biblioteca)
         r.definir_acao("projeto.biblioteca_aplicar", self.aplicar_biblioteca)

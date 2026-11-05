@@ -6,6 +6,10 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — Pausa (sessão na nuvem trocada a pedido do Eng. Rodrigo)
+- Próxima sessão começa por: (1) revisão independente de C.6 a C.8 (não chegou a terminar; C.6 já está na main sem revisão); (2) D.1.
+- D.1 em andamento, fora do repositório: `/mnt/project-files/estructo/wip/D1-configuracoes-em-andamento.patch` (aplicar com `git apply`). Tem `estructo_ui/preferencias.py` (Preferencias em QSettings, leitura tolerante), `estructo_ui/janelas/configuracoes.py` (abas Geral, Pastas e recuperação, Atalhos com conflito detectado) e a ligação na janela principal (comando programa.configuracoes, temporizador de recuperação, `salvar_recuperacao`, `arquivos_de_recuperacao`, perfil padrão no assistente de novo projeto). Falta: importar QTimer na janela principal, usar as pastas padrão nos diálogos de arquivo, apagar a cópia de recuperação ao salvar, avisar na abertura se há cópias, testes, captura D1.
+
 ## 05/11/2026 — C.8 Bibliotecas do escritório
 - `estructo/modelo/biblioteca.py`: biblioteca = materiais + critérios de escopo escritório (os de edifício e pavimento dependem de ids e não viajam). Arquivo `*.estructo-biblioteca.json` provisório, gravação atômica, leitura estrita (campo desconhecido, versão diferente ou critério fora do escopo escritório é erro). `comparar` lista novo/substitui/igual; `aplicar` devolve listas novas: material com o mesmo nome é substituído mantendo o id do projeto, os que a biblioteca não traz ficam.
 - `estructo_ui/janelas/biblioteca.py`: janela de antes/depois (unidades do perfil do projeto) com os resultados que serão invalidados; Aplicar só habilita se algo muda; um passo de desfazer. Grupo "Biblioteca" no ribbon (Aplicar biblioteca, Salvar como biblioteca).

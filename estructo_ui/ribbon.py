@@ -57,7 +57,9 @@ ABAS: tuple[AbaRibbon, ...] = (
         GrupoRibbon("Critérios", (_g("projeto.criterios", "Critérios", "criterios"),
                                   _p("projeto.durabilidade", "Durabilidade", "info"),
                                   _p("projeto.incendio", "Incêndio", "aviso"))),
-        GrupoRibbon("Programa", (_g("programa.configuracoes", "Configurações", "menu"),)),
+        GrupoRibbon("Programa", (_g("programa.configuracoes", "Configurações", "menu"),
+                                 _p("janela.paineis", "Painéis", "camadas"),
+                                 _p("janela.restaurar_layout", "Restaurar layout padrão", "enquadrar"))),
     )),
     AbaRibbon("Modelagem", (
         GrupoRibbon("Elementos", (_g("modelagem.pilar", "Pilar", "pilar"), _g("modelagem.viga", "Viga", "viga"),

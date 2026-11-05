@@ -7,10 +7,10 @@ identificadas como "em construção".
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSettings, QSize, Qt
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
-    QCheckBox, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow,
+    QCheckBox, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMenu,
     QSplitter, QTabWidget, QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
 )
 
@@ -21,11 +21,17 @@ from estructo_ui.tema.qt import icone, icone_claro
 
 TITULO = "ESTRUCTO"
 SEM_PROJETO = "Sem projeto"
+VERSAO_LAYOUT = 1  # aumentar quando a disposição padrão dos painéis mudar
 NOS_PROJETO = (
     ("Critérios", "criterios"), ("Materiais", "materiais"), ("Pavimentos", "pavimentos"),
     ("Vistas", "planta"), ("Ações", "cargas"), ("Modelo analítico", "eixos"),
     ("Resultados", "resultados"), ("Pranchas", "pranchas"),
 )
+
+
+def configuracoes_do_usuario() -> QSettings:
+    """Configurações por usuário do Windows (registro HKCU\\Software\\EstructoCalc\\Estructo)."""
+    return QSettings("EstructoCalc", "Estructo")
 
 
 def faixa_aviso(texto: str, tipo: str = "ambar", nome_icone: str = "aviso") -> QFrame:
@@ -111,8 +117,9 @@ class Vista(QWidget):
 
 
 class JanelaPrincipal(QMainWindow):
-    def __init__(self) -> None:
+    def __init__(self, configuracoes: QSettings | None = None) -> None:
         super().__init__()
+        self.configuracoes = configuracoes or configuracoes_do_usuario()
         self.setObjectName("janelaPrincipal")
         self.setWindowTitle(f"{TITULO} {estructo.__version__}")
         self.resize(1366, 768)
@@ -132,7 +139,7 @@ class JanelaPrincipal(QMainWindow):
         self.ribbon.currentChanged.connect(self._ao_trocar_aba)
         self.ribbon.setCurrentIndex(1)  # Modelagem, como no Conceito A
         self._ao_trocar_aba(1)
-        self.ribbon.comandoAcionado.connect(self._comando_em_construcao)
+        self.ribbon.comandoAcionado.connect(self._acionar)
 
         # Centro: duas áreas de vistas lado a lado
         self.vistas_esquerda = self._area_de_vistas("Planta", "planta")
@@ -166,6 +173,19 @@ class JanelaPrincipal(QMainWindow):
         self.resizeDocks([self.painel_ocorrencias], [130], Qt.Orientation.Vertical)
 
         self._montar_barra_de_estado()
+
+        self.menu_paineis = QMenu("Painéis", self)
+        for dock in self.paineis():
+            self.menu_paineis.addAction(dock.toggleViewAction())
+        self._acoes = {
+            "janela.restaurar_layout": self.restaurar_layout_padrao,
+            "janela.paineis": self._mostrar_menu_paineis,
+        }
+
+        # Layout padrão guardado antes de aplicar o do usuário (B.3)
+        self._geometria_padrao = self.saveGeometry()
+        self._estado_padrao = self.saveState(VERSAO_LAYOUT)
+        self.restaurar_layout_do_usuario()
 
     # --- construção -------------------------------------------------------------------
     def _area_de_vistas(self, titulo: str, tipo: str) -> QTabWidget:
@@ -257,7 +277,50 @@ class JanelaPrincipal(QMainWindow):
             barra.addPermanentWidget(caixa)
             self.capturas[nome] = caixa
 
+    # --- layout (B.3) --------------------------------------------------------------------
+    def paineis(self) -> list[QDockWidget]:
+        return [self.painel_projeto, self.painel_propriedades, self.painel_ocorrencias,
+                self.painel_processamento, self.painel_comandos]
+
+    def salvar_layout_do_usuario(self) -> None:
+        self.configuracoes.setValue("janela/geometria", self.saveGeometry())
+        self.configuracoes.setValue("janela/estado", self.saveState(VERSAO_LAYOUT))
+        self.configuracoes.setValue("janela/versao_layout", VERSAO_LAYOUT)
+        self.configuracoes.sync()
+
+    def restaurar_layout_do_usuario(self) -> bool:
+        if self.configuracoes.value("janela/versao_layout", 0, type=int) != VERSAO_LAYOUT:
+            return False  # layout salvo de outra versão: fica o padrão
+        geometria = self.configuracoes.value("janela/geometria")
+        estado = self.configuracoes.value("janela/estado")
+        if geometria is not None:
+            self.restoreGeometry(geometria)
+        return bool(estado is not None and self.restoreState(estado, VERSAO_LAYOUT))
+
+    def restaurar_layout_padrao(self) -> None:
+        self.restoreState(self._estado_padrao, VERSAO_LAYOUT)
+        for dock in self.paineis():
+            dock.setFloating(False)
+            dock.show()
+        self.painel_ocorrencias.raise_()
+        self.statusBar().showMessage("Layout padrão restaurado", 4000)
+
+    def closeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        self.salvar_layout_do_usuario()
+        super().closeEvent(evento)
+
+    def _mostrar_menu_paineis(self) -> None:
+        botao = self.ribbon.botoes["janela.paineis"]
+        self.menu_paineis.popup(botao.mapToGlobal(botao.rect().bottomLeft()))
+
     # --- comportamento -----------------------------------------------------------------
+    def _acionar(self, id_comando: str) -> None:
+        acao = self._acoes.get(id_comando)
+        if acao is None:
+            self._comando_em_construcao(id_comando)
+        else:
+            acao()
+
     def _ao_trocar_aba(self, indice: int) -> None:
         self.barra_topo.ambiente.setText(self.ribbon.tabText(indice))
 

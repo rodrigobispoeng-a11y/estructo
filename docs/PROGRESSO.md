@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — B.3 Painéis acopláveis e layout salvo
+- Painéis movíveis, flutuantes, fecháveis e redimensionáveis (`QDockWidget`). Layout (geometria e estado) salvo ao fechar, por usuário do Windows (`QSettings`, registro HKCU\\Software\\EstructoCalc\\Estructo), e restaurado ao abrir. `VERSAO_LAYOUT` descarta layouts de versões antigas.
+- Aba Projeto, grupo Programa: "Painéis" (mostrar/ocultar cada painel) e "Restaurar layout padrão".
+- Trocar de aba do ribbon não mexe na seleção da árvore (teste).
+- Os testes usam configurações temporárias (`tests/conftest.py`), para nunca sobrescrever o layout real.
+- Testes: 34 passando.
+- Próximo: B.4.
+
 ## 05/11/2026 — B.2 Janela principal
 - `estructo_ui/janela_principal.py`: barra superior azul-marinho (obra, ambiente atual que acompanha a aba, salvar, desfazer, refazer, pesquisa de comandos), ribbon, painel Projeto com árvore (Critérios, Materiais, Pavimentos, Vistas, Ações, Modelo analítico, Resultados, Pranchas), duas áreas de vistas lado a lado (Planta e 3D, vazias com aviso âmbar "em construção"), Propriedades à direita, Ocorrências/Processamento/Comandos embaixo, barra de estado (estado do modelo, linha de comando, coordenadas, unidades tf·m·cm, capturas).
 - `estructo_ui/ribbon.py`: ribbon próprio (ADR-0002) montado de uma descrição declarativa; abas na ordem do PLANEJAMENTO; comandos grandes e pequenos em até 3 linhas por coluna, grupos com nome e separador. Comando ainda sem ação registra "em construção" no painel Comandos e na barra de estado.

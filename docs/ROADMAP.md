@@ -1,0 +1,52 @@
+# Roadmap do Estructo
+
+Fila de trabalho dos agentes. Regra: pegar o **primeiro** `[ ]`, fazer só ele, marcar `[x]` com
+teste verde e registrar em `PROGRESSO.md`. Itens grandes podem ser quebrados aqui mesmo antes de
+começar. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO:` e só são marcados `[x]` depois da
+resposta do Eng. Rodrigo, registrada em PROGRESSO.
+
+Ordem escolhida pelo Eng. Rodrigo em 05/11/2026: **interface primeiro** (janelas, botões, layout,
+janelas de entrada de dados e configurações); inventário, protocolo TQS e análise depois.
+Enquanto não houver cálculo, nenhuma tela mostra resultado de engenharia: só entrada de dados.
+Referência: `docs/PLANEJAMENTO.md` seções 3 (Conceito A), 4.2 (cadastro), 7.2 (critérios) e 16.
+
+## Fase A — Base do repositório
+- [ ] A.1 Esqueleto: pacotes `estructo/` (domínio, sem Qt) e `estructo_ui/` (telas PySide6), `tests/` com teste de fumaça, `pytest.ini`, `requirements.txt` e `requirements-dev.txt` com versões fixas (PySide6, pytest, pytest-qt), `.gitignore` (inclui `.venv/`, `logs/`, `baselines/`, `privado/`), `app.py` que abre uma janela vazia, CI no GitHub Actions em `windows-latest` rodando a suíte com Qt em modo `offscreen`
+- [ ] A.2 Atalho de teste para o Eng. Rodrigo (`Abrir Estructo.cmd` + `iniciar.ps1`): cria o `.venv` na primeira vez; faz `git pull`; reinstala dependências só se `requirements*.txt` mudou; roda a suíte rápida e avisa se falhar; abre o app. Opção `-Versao <tag>` para voltar a uma versão aceita. Documentar em `docs/TESTAR.md`
+- [ ] A.3 [validação] Decisões que a interface precisa: ADR-0001 unidades canônicas (proposta do PLANEJAMENTO 8.2: SI kN·m na análise, mm na armadura, radianos internos; unidades de apresentação configuráveis) e ADR-0002 toolkit de interface (PySide6, LGPL, Qt 6; o renderer 3D continua para o ADR do G02). Registro de licenças em `docs/inventario/LICENCAS.md`
+
+## Fase B — Shell Conceito A (PLANEJAMENTO 3.1 a 3.3)
+- [ ] B.1 Tokens visuais em `estructo_ui/tema/` (cores, tipografia, espaçamentos, ícones) a partir de `design/conceitos/` (faixa azul-marinho, painéis claros, verde-petróleo para seleção, âmbar aviso, vermelho erro) e folha de estilo Qt. Página de amostra com todos os componentes; captura em `docs/capturas/B1.png`
+- [ ] B.2 Janela principal: barra superior (projeto ativo, salvar, desfazer/refazer, pesquisa de comandos), ribbon com as abas na ordem do PLANEJAMENTO (Projeto, Modelagem, Vigas, Pilares, Lajes, Fundações, Protensão, Análise, Detalhamento, BIM), árvore à esquerda, área central com abas de vista (vazias, identificadas "em construção"), inspector à direita, área inferior (Ocorrências, Processamento, Comandos), barra de estado (unidades, coordenadas, contexto). Comparar com `design/conceitos/estructo-modelagem-clara-v01.png`
+- [ ] B.3 Painéis acopláveis e redimensionáveis, layout salvo por usuário, comando "Restaurar layout padrão"; troca de aba do ribbon preserva seleção e contexto
+- [ ] B.4 Sistema de comandos: registro central de comandos (nome, ícone, atalho, aba do ribbon), pesquisa de comandos na barra superior, atalhos configuráveis, desfazer/refazer por comando com `QUndoStack` (arrastar contínuo = um desfazer)
+- [ ] B.5 Componentes de entrada reutilizáveis: campo numérico com unidade de apresentação e conversão na borda, validação com estado inválido visível (texto + ícone, não só cor), aplicar/cancelar inequívocos, valores mistos em seleção múltipla, campo de escolha, tabela editável. Testes com pytest-qt
+- [ ] B.6 Inspector genérico: mostra as propriedades do objeto selecionado a partir de uma descrição declarativa (sem tela feita à mão por objeto); seleção sincronizada árvore ↔ inspector
+
+## Fase C — Janelas de entrada de dados (PLANEJAMENTO 4.2)
+Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, sem Qt), com teste do modelo e teste da tela.
+- [ ] C.1 Modelo de domínio mínimo: Obra, Projeto, Edifício, Pavimento, Material, Seção, Critério, com IDs persistentes, validação e revisão; salvar/abrir em arquivo **provisório** (JSON identificado como formato provisório até o ADR de persistência do G01)
+- [ ] C.2 Assistente "Novo projeto" curto (ENT-01): identificação, local, autores, unidades de apresentação, norte, origem e referencial altimétrico; o projeto pode ser salvo incompleto, identificado como tal
+- [ ] C.3 Edifício e pavimentos (ENT-02, ENT-03): corpos, juntas, tabela de pavimentos com cotas, alturas, tipo e ocorrências; alterar um tipo mostra quais instâncias mudam
+- [ ] C.4 Materiais (ENT-04): concreto e aço com resistências, módulos, densidades; cada valor com origem (norma/item ou usuário) e domínio válido
+- [ ] C.5 Seções (ENT-05): forma paramétrica (retangular, T, L, circular) com prévia desenhada e propriedades calculadas (área, inércias, torção); overrides identificados. Propriedades geométricas com teste de oráculo manual
+- [ ] C.6 Durabilidade e incêndio (ENT-09, ENT-10): classe de agressividade por região, cobrimento nominal com item da norma, TRRF
+- [ ] C.7 Critérios como objeto (PLANEJAMENTO 7.2): tela com valor efetivo, padrão, faixa, unidade, referência normativa (só o item), escopo (escritório → edifício → pavimento → elemento) e de onde vem cada valor; edição de normas por projeto (NBR 6118:2026 padrão, perfil 2014 marcado "só validação")
+- [ ] C.8 Bibliotecas do escritório: salvar/importar conjuntos de materiais e critérios; comparação antes/depois ao aplicar uma biblioteca ao projeto
+
+## Fase D — Configurações do programa
+- [ ] D.1 Janela de configurações: unidades de apresentação, idioma dos rótulos, tema (claro padrão), atalhos, pastas padrão, recuperação automática
+- [ ] D.2 Tabelas de conversão de camadas para exportação CAD: importar os arquivos `LAYERST.DAT` (formas e armaduras, formato no PLANEJAMENTO 13.5), mostrar a tabela, uma por tipo de desenho. Teste com arquivo sintético no mesmo formato (o real fica fora do repositório)
+- [ ] D.3 [validação] Aceite da interface: roteiro de teste em `docs/TESTAR.md` (o que clicar e conferir), capturas de todas as janelas, lista do que ainda falta em relação ao Conceito A. Tag `ui-a-aceito`
+
+## Fase E — Inventário, protocolo TQS e decisões de base (restante do G00)
+- [ ] E.1 Inventário dos projetos da família, um arquivo por projeto em `docs/inventario/` (origem e versão conferidas, módulos, unidades, sinais, testes rodados, dependências, cópias divergentes, segredos apenas apontados, veredito). Quebrar em sub-itens por projeto: FNSvigas (com protensão), CalcPunc (com `importacao_tqs/` e `exportar_tqs.py`), Nokkentved, SapCalc, FundaCalc e BlocoCalc, MuroCalc e ProCalc
+- [ ] E.2 Matriz consolidada de reaproveitamento em `docs/inventario/README.md`
+- [ ] E.3 Hardware de referência: `tools/sistema.py` grava `docs/hardware/<maquina>.md`
+- [ ] E.4 [validação] Lista de dispositivos alterados da NBR 6118 entre 2014 e 2026 (`docs/normas/delta-6118-2014-2026.md`), só itens, tema e efeito, sem texto da norma
+- [ ] E.5 Protocolo TQS (`docs/validacao/PROTOCOLO-TQS.md`) e esquema do manifesto de caso em código (`estructo/validacao/manifesto.py`) com testes em manifestos fictícios
+- [ ] E.6 Mapa dos parâmetros de calibração do TQS (`docs/validacao/parametros-calibracao.md`)
+- [ ] E.7 [validação] Proposta de tolerâncias por grandeza (`docs/validacao/TOLERANCIAS.md`)
+- [ ] E.8 [validação] Roteiros dos casos CT-C1 a CT-C5 e CT-01 a CT-04 para o Eng. Rodrigo modelar no TQS V22
+- [ ] E.9 Extratores das listagens do TQS em `estructo/tqs/`, com testes em listagens sintéticas
+- [ ] E.10 [validação] Aceite do G00 e proposta detalhada do G01 e do G02 neste ROADMAP. Tag `g00-aceito`

@@ -1,0 +1,23 @@
+# Decisões de arquitetura (ADR)
+
+Um arquivo por decisão: `ADR-NNNN-<tema>.md`. Estado: Proposto → Aprovado (com data e
+"Eng. Rodrigo") → Substituído por ADR-NNNN. Só o Eng. Rodrigo muda o estado para Aprovado.
+
+Modelo:
+
+```
+# ADR-NNNN — <tema>
+Estado: Proposto | Data: <dd/mm/aaaa> | Gate: <Gxx>
+
+## Problema
+## Alternativas consideradas
+## Evidências (medições, protótipos, links)
+## Restrições (licença GPL-3.0, Windows, hardware de referência, PLANEJAMENTO)
+## Escolha proposta
+## Consequências
+## Condição de revisão
+```
+
+Decisões previstas no PLANEJAMENTO: unidades canônicas e toolkit de interface (Fase A.3),
+formato de projeto (G01), renderer 3D (G02), motor vetorial 2D, kernel geométrico, biblioteca DWG
+e perfil IFC (G03), backend de solver (G04).

@@ -25,5 +25,10 @@ Regras:
   conferir o modelo e o desfazer.
 - Captura: gere a imagem da janela com `widget.grab().save("docs/capturas/<item>.png")` em
   1366×768 e 1920×1080. Compare com o Conceito A e liste as diferenças restantes.
+- Prints das etapas (pedido do Eng. Rodrigo, 05/11/2026): a cada passo visível do trabalho
+  (estado inicial, cada janela/aba/estado novo, cada correção da revisão, estado final) salve
+  `docs/capturas/<item>/NN-descricao.png` (NN = 01, 02, ... em ordem; descrição curta em
+  minúsculas com hífen, ex.: `03-aba-atalhos-conflito.png`). Use `tools/capturar.py` ou
+  `widget.grab()`. Não apague etapas antigas; liste-as na resposta.
 
-Devolva: telas alteradas, testes, capturas salvas e diferenças restantes em relação ao Conceito A.
+Devolva: telas alteradas, testes, capturas salvas (final e etapas) e diferenças restantes em relação ao Conceito A.

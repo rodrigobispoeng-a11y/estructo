@@ -76,8 +76,10 @@ editar** essas pastas. Não escolher a pasta pelo maior número de versão sem c
 
 1. Ler ROADMAP e PROGRESSO; pegar **um** item (o primeiro `[ ]`). Se grande, quebrar em sub-itens.
 2. Cálculo novo: escrever o teste com oráculo primeiro; implementar; rodar até passar.
-3. Interface: rodar o app, capturar a tela em `docs/capturas/<item>.png`, comparar com
-   `design/conceitos/` (Conceito A).
+3. Interface: rodar o app, capturar a tela final em `docs/capturas/<item>.png`, comparar com
+   `design/conceitos/` (Conceito A). Pedido do Eng. Rodrigo (05/11/2026): guardar também os
+   prints das etapas do trabalho em `docs/capturas/<item>/NN-descricao.png` (01, 02, ... na
+   ordem: estado inicial, cada janela ou aba nova, correções da revisão, estado final).
 4. Revisor independente (agente `revisor`). Reprovado: até 3 rodadas; depois registrar bloqueio.
 5. Marcar `[x]`, anotar em PROGRESSO (data, item, o que mudou, pendências), commit em português,
    uma mudança por commit. **Não fazer push** (o Eng. Rodrigo publica).

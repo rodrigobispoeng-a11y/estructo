@@ -15,7 +15,7 @@ Responda **APROVADO** ou **REPROVADO** com lista objetiva:
    saída do próprio código. Nenhum oráculo, tolerância ou baseline foi alterado.
 3. Fórmulas citam a norma pelo item, sem texto de norma copiado; unidades coerentes com o ADR-0001.
 4. `estructo/` não importa Qt; telas não fazem cálculo; comandos passam pelo `QUndoStack`.
-5. Telas: capturas existem em `docs/capturas/`, seguem os tokens do Conceito A, estado não
+5. Telas: capturas existem em `docs/capturas/` (final `<item>.png` e etapas em `docs/capturas/<item>/`, para itens a partir de 05/11/2026), seguem os tokens do Conceito A, estado não
    indicado só por cor.
 6. Nada proibido entrou no repositório: saídas ou modelos do TQS, projetos de clientes, o
    `LAYERST.DAT` real, credenciais, texto de norma. Dependências novas têm licença registrada e

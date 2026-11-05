@@ -126,17 +126,6 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Limitações registradas: duas instâncias não travam o mesmo arquivo de projeto (fica para o ADR de persistência, G01); instância travada por mais de 180 s tem as cópias oferecidas pela outra; relógios diferentes com pasta de recuperação em rede podem enganar a presença (a tela recomenda pasta local).
 - Resolve com: revisão do Eng. Rodrigo.
 
-## D-16 — Leitura de V0 entre isopletas da NBR 6123 (aberta)
-- Data: 05/11/2026. Item: C.12.3a. (Número D-15 deixado livre para o item E.5, que corria em paralelo.)
-- Pergunta 1 (regra entre isopletas): o agente não sabe o que a NBR 6123 (1988 ou 2023) diz sobre o valor de V0 num ponto entre duas isopletas (adotar a maior, interpolar, outro critério). Não foi inventada regra normativa.
-- Hipótese adotada (conservadora), em `estructo/cargas/isopletas.py` (constante `DUVIDA`, origem gerada com "hipótese conservadora D-16"): V0 = maior valor entre as duas isopletas que cercam o ponto (a mais próxima e a primeira cruzada pelo raio que sai do ponto no sentido oposto a ela); sobre a linha (até 1 m), o valor dela; mesma isopleta dos dois lados (anel fechado), o valor dela. A interpolação linear pela distância existe como alternativa (`REGRA_INTERPOLACAO`), não é o padrão e a origem leva "NÃO conservadora".
-- Pergunta 2 (fora da faixa das linhas): ponto além da isopleta extrema (sem isopleta do outro lado) ou além do fim das linhas digitalizadas: hoje a consulta não devolve valor (V0 = None com o motivo, e a isopleta mais próxima como candidata) e o usuário informa V0. Adotar o valor da isopleta extrema seria aceitável? (Pode ser contra a segurança do lado de valores maiores.)
-- Pergunta 3 (regiões fechadas): se uma isopleta fechada cerca uma região (máximo ou mínimo local), dentro dela a regra adota o valor do anel. A norma diz algo sobre o interior?
-- Limitações registradas: distâncias na projeção equirretangular local centrada no ponto (erro da ordem de 1 % a centenas de km); o leitor não verifica cruzamento de isopletas de valores diferentes (arquivo inconsistente) nem se a sequência de valores é contínua.
-- Formato do arquivo (fora do repositório, direito autoral): `docs/formatos/isopletas.md`.
-- Resolve com: conferência do Eng. Rodrigo na NBR 6123 (edição adotada, D-10) e, se possível, de como o TQS lê V0 entre isopletas.
-
-
 ## D-15 — Protocolo TQS e manifesto de caso: pontos que a seção 19 não define (aberta)
 - Data: 05/11/2026. Item: E.5. Arquivos: `docs/validacao/PROTOCOLO-TQS.md` e `estructo/validacao/manifesto.py` (marcados "D-15").
 - Hipóteses adotadas (conservadoras):
@@ -150,3 +139,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   8. Quem confere e aceita é o Eng. Rodrigo; o código só exige `por` preenchido e datas AAAA-MM-DD em ordem (executado ≤ conferido ≤ aceito).
   9. Valores de critérios e parâmetros de calibração são guardados como texto, como lidos no TQS, sem conversão; a interpretação e o equivalente no Estructo vêm do mapa do E.6.
 - Resolve com: aprovação do protocolo pelo Eng. Rodrigo (pontos 1, 3 e 5 em especial) e resposta da P13.
+
+## D-16 — Leitura de V0 entre isopletas da NBR 6123 (aberta)
+- Data: 05/11/2026. Item: C.12.3a. (Número D-15 deixado livre para o item E.5, que corria em paralelo.)
+- Pergunta 1 (regra entre isopletas): o agente não sabe o que a NBR 6123 (1988 ou 2023) diz sobre o valor de V0 num ponto entre duas isopletas (adotar a maior, interpolar, outro critério). Não foi inventada regra normativa.
+- Hipótese adotada (conservadora), em `estructo/cargas/isopletas.py` (constante `DUVIDA`, origem gerada com "hipótese conservadora D-16"): V0 = maior valor entre as duas isopletas que cercam o ponto (a mais próxima e a primeira cruzada pelo raio que sai do ponto no sentido oposto a ela); sobre a linha (até 1 m), o valor dela; mesma isopleta dos dois lados (anel fechado), o valor dela. A interpolação linear pela distância existe como alternativa (`REGRA_INTERPOLACAO`), não é o padrão e a origem leva "NÃO conservadora".
+- Pergunta 2 (fora da faixa das linhas): ponto além da isopleta extrema (sem isopleta do outro lado) ou além do fim das linhas digitalizadas: hoje a consulta não devolve valor (V0 = None com o motivo, e a isopleta mais próxima como candidata) e o usuário informa V0. Adotar o valor da isopleta extrema seria aceitável? (Pode ser contra a segurança do lado de valores maiores.)
+- Pergunta 3 (regiões fechadas): se uma isopleta fechada cerca uma região (máximo ou mínimo local), dentro dela a regra adota o valor do anel. A norma diz algo sobre o interior?
+- Limitações registradas: distâncias na projeção equirretangular local centrada no ponto (erro da ordem de 1 % a centenas de km); o leitor não verifica cruzamento de isopletas de valores diferentes (arquivo inconsistente) nem se a sequência de valores é contínua.
+- Formato do arquivo (fora do repositório, direito autoral): `docs/formatos/isopletas.md`.
+- Resolve com: conferência do Eng. Rodrigo na NBR 6123 (edição adotada, D-10) e, se possível, de como o TQS lê V0 entre isopletas.

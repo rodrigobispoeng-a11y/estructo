@@ -31,6 +31,22 @@ def criar(nome: str):
         janela.arvore.selectionModel().select(janela.item_projeto.index(),
                                               QItemSelectionModel.SelectionFlag.ClearAndSelect)
         return janela
+    if nome == "novo_projeto":
+        from estructo_ui.janelas.projeto import AssistenteNovoProjeto
+        assistente = AssistenteNovoProjeto()
+        assistente.show()
+        assistente.next()
+        assistente.next()
+        return assistente
+    if nome == "edificio":
+        from estructo.modelo import Edificio, Pavimento
+        from estructo_ui.janelas.edificio import JanelaEdificio
+        exemplo = Edificio("Torre (exemplo)", pavimentos=[
+            Pavimento("Térreo", 0.0, 3.0, "Térreo"), Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8),
+            Pavimento("Cobertura", 26.04, 3.0, "Cobertura")])
+        janela = JanelaEdificio(exemplo)
+        janela.tabela.selectRow(1)
+        return janela
     raise SystemExit(f"tela desconhecida: {nome}")
 
 

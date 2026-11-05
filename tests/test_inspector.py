@@ -106,26 +106,32 @@ def _selecionar(janela, item):
 
 
 def test_arvore_e_inspector_sincronizados(qtbot):
+    from estructo.modelo import Obra, Projeto
     j = JanelaPrincipal()
     qtbot.addWidget(j)
     j.show()
     assert j.inspector.titulo.text() == "Nada selecionado"
     _selecionar(j, j.item_projeto)
+    assert j.inspector.descricao is None                           # sem projeto: só orientação
+    j.definir_projeto(Projeto(obra=Obra("Obra A")))
+    _selecionar(j, j.item_projeto)
     assert j.inspector.descricao.tipo == "Projeto"
-    nome = j.inspector.campos["nome"]
+    nome = j.inspector.campos["obra"]
     nome.setText("Edifício Teste")   # keyClicks do QtTest só aceita ASCII
     nome.textEdited.emit("Edifício Teste")
     j.inspector.barra.botao_aplicar.click()
+    assert j.projeto.obra.nome == "Edifício Teste"
     assert j.item_projeto.text() == "Edifício Teste"           # inspector → árvore
-    assert "Edifício Teste" in j.barra_topo.titulo.text()
+    assert "Edifício Teste *" in j.barra_topo.titulo.text()     # alterado, não salvo
     perfil = j.inspector.campos["perfil_unidades"]
     perfil.setCurrentIndex(perfil.findData("SI"))
     perfil.activated.emit(perfil.currentIndex())
     j.inspector.barra.botao_aplicar.click()
     assert j.unidades.text().startswith("Unidades: kN")
+    assert j.projeto.revisao == 2
     j.pilha_desfazer.undo()                                     # desfaz por comando
     assert j.unidades.text().startswith("Unidades: tf")
     j.pilha_desfazer.undo()
-    assert j.item_projeto.text() == "Sem projeto"
+    assert j.item_projeto.text() == "Obra A"
     _selecionar(j, j.item_projeto.child(1))
     assert j.inspector.titulo.text() == "Materiais" and j.inspector.descricao is None

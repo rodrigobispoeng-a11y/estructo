@@ -6,6 +6,30 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.3 Edifício e pavimentos
+- Domínio: `Corpo` e `Junta` (ENT-02) no edifício; `Edificio.instancias()` expande as repetições (repetição k na cota c + (k−1)·h, oráculo manual no teste); `instancias_de()` diz quais ocorrências mudam com o tipo (ENT-03); `encadear_cotas()`; validação acusa pavimento que invade o de cima (erro) e vão entre pavimentos (aviso), corpos repetidos e juntas inválidas.
+- `estructo_ui/janelas/edificio.py`: janela com nome e uso, tabela de pavimentos de cima para baixo (nome, tipo, cota, altura, repetições), quadro "Instâncias" do pavimento selecionado, adicionar acima, remover, recalcular cotas, corpos e juntas. Edita uma cópia; OK aplica com um passo de desfazer (`SubstituirEdificio`, mantém IDs).
+- Árvore: nó Pavimentos lista edifícios e pavimentos (com ×N); duplo clique ou Projeto > Edifício/Pavimentos abre a janela.
+- Arquivo provisório lê corpos e juntas (campos novos com padrão; arquivos antigos continuam abrindo).
+- Captura `docs/capturas/C3.png`. Testes: 155 passando.
+- Próximo: C.4.
+
+## 05/11/2026 — C.2 Novo projeto, salvar e abrir
+- `estructo_ui/janelas/projeto.py`: assistente "Novo projeto" em 4 páginas curtas (identificação e primeiro edifício; local; unidades, norma, norte, origem e cota de referência; resumo com pendências). Tudo pode ficar em branco: o projeto nasce incompleto e o resumo mostra o que falta.
+- Descrição declarativa do projeto (ENT-01) para o inspector, ligada ao domínio por `estructo_ui/adaptador.py` (chave → caminho do atributo, com conversão de lista de autores).
+- Janela: Novo (Ctrl+N), Abrir (Ctrl+O) e Salvar (Ctrl+S) funcionam pelo registro de comandos; título com `*` quando há alteração não salva; pergunta antes de descartar (novo, abrir, fechar); arquivo inválido mostra o motivo e não troca o projeto aberto.
+- Barra de estado e painel Ocorrências mostram as pendências da validação ("Projeto incompleto • N pendência(s)").
+- Testes rodam com as caixas de diálogo neutralizadas (`tests/conftest.py`), para nunca travarem.
+- Captura `docs/capturas/C2.png`. Testes: 143 passando.
+- Próximo: C.3.
+
+## 05/11/2026 — C.1 Modelo de domínio mínimo
+- `estructo/modelo/`: Obra, Projeto, Edifício, Pavimento, Material, Seção e Critério como dataclasses, em unidades internas (m, MPa, kN/m³, rad); IDs UUID persistentes; `Projeto.revisao` com `registrar_alteracao()`; `validar()` devolve problemas (erro ou aviso) com o caminho do campo; projeto com erro é "incompleto", mas pode ser salvo.
+- `estructo/modelo/arquivo_provisorio.py`: JSON identificado como provisório (`formato`, `versao_formato`, aviso), leitura estrita (campo desconhecido ou versão diferente = erro claro) e gravação atômica.
+- Critério guarda só o item da norma em `referencia`, nunca o texto.
+- Testes: 19 novos (validação campo a campo, ida e volta pelo arquivo, arquivo estranho recusado). Total 135.
+- Próximo: C.2 (assistente Novo projeto, ligando salvar/abrir na janela).
+
 ## 05/11/2026 — Revisão do lote B (B.1 a B.6)
 - Revisor independente; corrigido:
   - leitura de números: "1.500" e formas iguais (podem valer 1,5 ou 1500) agora são recusadas com pedido de esclarecimento; "1_000", "1,234.5" e milhar fora do lugar são inválidos;

@@ -9,3 +9,11 @@ def configuracoes_isoladas(tmp_path, monkeypatch):
     arquivo = str(tmp_path / "usuario.ini")
     monkeypatch.setattr("estructo_ui.janela_principal.configuracoes_do_usuario",
                         lambda: QSettings(arquivo, QSettings.Format.IniFormat))
+
+
+@pytest.fixture(autouse=True)
+def sem_dialogos_bloqueantes(monkeypatch):
+    """Ao fechar janelas no fim dos testes, alterações não salvas são descartadas sem perguntar."""
+    from PySide6.QtWidgets import QMessageBox
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Discard))
+    monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Ok))

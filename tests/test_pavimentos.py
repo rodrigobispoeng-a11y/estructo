@@ -1,0 +1,158 @@
+"""C.3: edifício, corpos, juntas, pavimentos, instâncias do tipo e encadeamento de cotas."""
+import pytest
+
+from estructo.modelo import AVISO, ERRO, Corpo, Edificio, Junta, Obra, Pavimento, Projeto, validar
+from estructo.modelo.arquivo_provisorio import abrir, salvar
+
+
+def edificio_exemplo() -> Edificio:
+    # Cálculo manual: Térreo 0,00 (h 3,00) → Tipo começa em 3,00, 8 × 2,88 = 23,04 → Cobertura em 26,04
+    return Edificio("Torre", pavimentos=[
+        Pavimento("Térreo", 0.0, 3.0, "Térreo"),
+        Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8),
+        Pavimento("Cobertura", 26.04, 3.0, "Cobertura"),
+    ])
+
+
+def _projeto(e: Edificio) -> Projeto:
+    return Projeto(obra=Obra("X", autores=["A"]), edificios=[e])
+
+
+def test_instancias_do_tipo():
+    e = edificio_exemplo()
+    tipo = e.pavimentos[1]
+    inst = e.instancias_de(tipo.id)
+    assert [i.nome for i in inst] == [f"Tipo {k}" for k in range(1, 9)]
+    # oráculo: cota da k-ésima repetição = 3,00 + (k − 1) × 2,88
+    assert [i.cota for i in inst] == pytest.approx([3.0 + (k - 1) * 2.88 for k in range(1, 9)])
+    assert inst[-1].cota == pytest.approx(23.16)
+    assert len(e.instancias()) == 10
+
+
+def test_encadear_cotas():
+    e = edificio_exemplo()
+    e.pavimentos[1].altura = 3.0
+    e.encadear_cotas()
+    # 3,00 + 8 × 3,00 = 27,00
+    assert e.pavimentos[2].cota == pytest.approx(27.0)
+    assert e.pavimentos[0].cota == 0.0
+
+
+def test_pavimento_que_invade_o_de_cima_e_erro():
+    e = edificio_exemplo()
+    e.pavimentos[1].altura = 3.0   # termina em 27,00, cobertura em 26,04
+    problemas = validar(_projeto(e))
+    assert any(p.severidade == ERRO and "invade" in p.mensagem for p in problemas)
+
+
+def test_vao_entre_pavimentos_e_aviso():
+    e = edificio_exemplo()
+    e.pavimentos[2].cota = 27.0
+    problemas = validar(_projeto(e))
+    assert any(p.severidade == AVISO and "Vão entre" in p.mensagem for p in problemas)
+    assert not any(p.severidade == ERRO for p in problemas)
+
+
+def test_corpos_e_juntas():
+    a, b = Corpo("Torre"), Corpo("Garagem")
+    e = edificio_exemplo()
+    e.corpos = [a, b]
+    e.juntas = [Junta("J1", a.id, b.id, 0.025)]
+    assert not [p for p in validar(_projeto(e)) if p.severidade == ERRO]
+    e.juntas.append(Junta("J2", a.id, a.id))
+    e.juntas.append(Junta("J3", a.id, "nao-existe"))
+    e.juntas.append(Junta("J4", a.id, b.id, 0.0))
+    mensagens = [p.mensagem for p in validar(_projeto(e)) if p.severidade == ERRO]
+    assert "Junta J2: liga o corpo a ele mesmo." in mensagens
+    assert "Junta J3: corpos não encontrados." in mensagens
+    assert "Junta J4: abertura deve ser maior que zero." in mensagens
+
+
+def test_corpos_e_juntas_no_arquivo(tmp_path):
+    a, b = Corpo("Torre"), Corpo("Garagem")
+    e = edificio_exemplo()
+    e.corpos, e.juntas = [a, b], [Junta("J1", a.id, b.id, 0.025)]
+    projeto = _projeto(e)
+    assert abrir(salvar(projeto, tmp_path / "p.estructo.json")) == projeto
+
+
+# --- janela (C.3) ---------------------------------------------------------------------
+from estructo_ui.janelas.edificio import JanelaEdificio  # noqa: E402
+
+
+def test_janela_mostra_de_cima_para_baixo_e_instancias(qtbot):
+    j = JanelaEdificio(edificio_exemplo())
+    qtbot.addWidget(j)
+    nomes = [l["nome"] for l in j.tabela.modelo.linhas]
+    assert nomes == ["Cobertura", "Tipo", "Térreo"]
+    j.tabela.selectRow(1)
+    texto = j.instancias.text()
+    assert "se repete 8 vezes" in texto and "Tipo 8: cota 23,160 m" in texto
+    assert not j.barra.botao_aplicar.isEnabled()
+
+
+def test_janela_edita_mantem_ids_e_encadeia(qtbot):
+    e = edificio_exemplo()
+    ids = [p.id for p in e.pavimentos]
+    j = JanelaEdificio(e)
+    qtbot.addWidget(j)
+    m = j.tabela.modelo
+    m.setData(m.index(1, 3), "3")            # altura do tipo: 2,88 → 3,00
+    assert "invade" in j.pendencias.text()
+    j.botao_encadear.click()
+    novo = j.edificio()
+    assert [p.id for p in novo.pavimentos] == ids
+    assert novo.pavimentos[2].cota == pytest.approx(27.0)    # 3 + 8 × 3
+    assert "Sem pendências" in j.pendencias.text()
+    assert j.barra.botao_aplicar.isEnabled()
+
+
+def test_janela_adiciona_pavimento_no_topo(qtbot):
+    j = JanelaEdificio(edificio_exemplo())
+    qtbot.addWidget(j)
+    j.botao_adicionar.click()
+    topo = j.tabela.modelo.linhas[0]
+    assert topo["cota"] == pytest.approx(29.04)    # cobertura 26,04 + 3,00
+    assert len(j.edificio().pavimentos) == 4
+
+
+def test_janela_corpos_e_juntas(qtbot):
+    j = JanelaEdificio(edificio_exemplo())
+    qtbot.addWidget(j)
+    j._adicionar_simples(j.tabela_corpos, "corpo")
+    j._adicionar_simples(j.tabela_corpos, "corpo")
+    j._adicionar_simples(j.tabela_juntas, "junta")
+    mj = j.tabela_juntas.modelo
+    mj.setData(mj.index(0, 1), "Corpo 1")
+    mj.setData(mj.index(0, 2), "Corpo 2")
+    e = j.edificio()
+    assert e.juntas[0].corpo_a == e.corpos[0].id and e.juntas[0].corpo_b == e.corpos[1].id
+    assert e.juntas[0].abertura == pytest.approx(0.02)
+
+
+def test_janela_principal_aplica_com_desfazer(qtbot, monkeypatch):
+    from estructo_ui.janela_principal import JanelaPrincipal
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    projeto = _projeto(edificio_exemplo())
+    jp.definir_projeto(projeto)
+    no = jp.nos["Pavimentos"].child(0)
+    assert [no.child(i).text() for i in range(no.rowCount())] == ["Cobertura", "Tipo (×8)", "Térreo"]
+
+    def exec_falso(self):
+        self.nome.setText("Torre B")
+        return 1
+    monkeypatch.setattr(JanelaEdificio, "exec", exec_falso)
+    jp.registro.executar("projeto.pavimentos")
+    assert projeto.edificios[0].nome == "Torre B"
+    assert jp.nos["Pavimentos"].child(0).text() == "Torre B"
+    jp.pilha_desfazer.undo()
+    assert projeto.edificios[0].nome == "Torre"
+
+
+def test_sem_projeto_avisa(qtbot):
+    from estructo_ui.janela_principal import JanelaPrincipal
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    jp.registro.executar("projeto.edificio")
+    assert "Crie ou abra" in jp.statusBar().currentMessage()

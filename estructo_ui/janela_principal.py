@@ -10,18 +10,22 @@ from __future__ import annotations
 from PySide6.QtCore import QSettings, QSize, QStringListModel, Qt
 from PySide6.QtGui import QStandardItem, QStandardItemModel, QUndoStack
 from PySide6.QtWidgets import (
-    QCheckBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMenu,
+    QCheckBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
+    QFileDialog, QMessageBox,
     QSplitter, QTabWidget, QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
 )
 
 import shiboken6
 
 import estructo
-from estructo.propriedades import ESCOLHA, TEXTO, DescricaoObjeto, Propriedade
-from estructo.unidades import PERFIS, unidade_de_apresentacao
+from estructo.modelo import ERRO, Projeto, validar
+from estructo.modelo import arquivo_provisorio
+from estructo.unidades import unidade_de_apresentacao
 from estructo_ui.comandos import RegistroComandos
 from estructo_ui.desfazer import AlterarValor
 from estructo_ui.inspector import Inspector
+from estructo_ui.janelas.edificio import JanelaEdificio, SubstituirEdificio
+from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto, atributos_do_projeto
 from estructo_ui.ribbon import ABAS, Ribbon
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
@@ -29,12 +33,6 @@ from estructo_ui.tema.qt import icone, icone_claro
 TITULO = "ESTRUCTO"
 SEM_PROJETO = "Sem projeto"
 VERSAO_LAYOUT = 1  # aumentar quando a disposição padrão dos painéis mudar
-# Provisório até o modelo de domínio (C.1): só identificação e unidades de apresentação.
-DESCRICAO_PROJETO = DescricaoObjeto("Projeto", "edificio", (
-    Propriedade("nome", "Nome", "Geral", TEXTO),
-    Propriedade("perfil_unidades", "Unidades de apresentação", "Unidades", ESCOLHA,
-                opcoes=tuple((f"{nome} ({unidade_de_apresentacao('forca', nome)})", nome) for nome in PERFIS)),
-))
 NOS_PROJETO = (
     ("Critérios", "criterios"), ("Materiais", "materiais"), ("Pavimentos", "pavimentos"),
     ("Vistas", "planta"), ("Ações", "cargas"), ("Modelo analítico", "eixos"),
@@ -198,6 +196,7 @@ class JanelaPrincipal(QMainWindow):
         self.arvore.selectionModel().selectionChanged.connect(lambda *_: self._ao_selecionar())
         self.inspector.aplicado.connect(self._aplicar_propriedades)
         self.pilha_desfazer.indexChanged.connect(self._apos_alteracao)
+        self.pilha_desfazer.cleanChanged.connect(self._ao_mudar_limpo)
 
         # Layout padrão guardado antes de aplicar o do usuário (B.3)
         self._geometria_padrao = self.saveGeometry()
@@ -228,15 +227,21 @@ class JanelaPrincipal(QMainWindow):
         coluna.setSpacing(0)
         barra = QToolBar()
         barra.setIconSize(QSize(16, 16))
+        self.barra_projeto = barra
         for nome, dica in (("novo", "Novo projeto"), ("abrir", "Abrir projeto"), ("salvar", "Salvar")):
-            barra.addAction(icone(nome), dica)
+            acao = barra.addAction(icone(nome), dica)
+            acao.triggered.connect(lambda _=False, n=nome: self.registro.executar(f"projeto.{n}"))
         coluna.addWidget(barra)
         self.modelo_arvore = QStandardItemModel()
-        self.projeto = {"nome": SEM_PROJETO, "perfil_unidades": "TQS"}
+        self.projeto: Projeto | None = None
+        self.caminho_projeto = None
         raiz = QStandardItem(icone("edificio"), SEM_PROJETO)
         self.item_projeto = raiz
+        self.nos: dict[str, QStandardItem] = {}
         for nome, nome_icone in NOS_PROJETO:
-            raiz.appendRow(QStandardItem(icone(nome_icone), nome))
+            no = QStandardItem(icone(nome_icone), nome)
+            self.nos[nome] = no
+            raiz.appendRow(no)
         self.modelo_arvore.appendRow(raiz)
         self.arvore = QTreeView()
         self.arvore.setObjectName("arvoreProjeto")
@@ -245,6 +250,7 @@ class JanelaPrincipal(QMainWindow):
         self.arvore.setEditTriggers(QTreeView.EditTrigger.NoEditTriggers)
         self.arvore.expandAll()
         self.arvore.setSelectionMode(QTreeView.SelectionMode.ExtendedSelection)
+        self.arvore.doubleClicked.connect(self._ao_clicar_duas_vezes)
         coluna.addWidget(self.arvore, 1)
         caixa.setMinimumWidth(220)
         return caixa
@@ -259,9 +265,9 @@ class JanelaPrincipal(QMainWindow):
         self.estado_modelo = QWidget()
         linha = QHBoxLayout(self.estado_modelo)
         linha.setContentsMargins(4, 0, 4, 0)
-        simbolo = QLabel()
-        simbolo.setPixmap(icone("info").pixmap(16, 16))
-        linha.addWidget(simbolo)
+        self.simbolo_estado = QLabel()
+        self.simbolo_estado.setPixmap(icone("info").pixmap(16, 16))
+        linha.addWidget(self.simbolo_estado)
         self.texto_estado = QLabel("Nenhum projeto aberto")
         self.texto_estado.setObjectName("textoEstado")
         linha.addWidget(self.texto_estado)
@@ -316,6 +322,9 @@ class JanelaPrincipal(QMainWindow):
         self.statusBar().showMessage("Layout padrão restaurado", 4000)
 
     def closeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        if not self.pode_descartar_alteracoes():
+            evento.ignore()
+            return
         self.salvar_layout_do_usuario()
         super().closeEvent(evento)
 
@@ -329,7 +338,11 @@ class JanelaPrincipal(QMainWindow):
         if not itens:
             self.inspector.limpar()
         elif itens == [self.item_projeto]:
-            self.inspector.mostrar(DESCRICAO_PROJETO, [self.projeto], self.projeto["nome"])
+            if self.projeto is None:
+                self.inspector.limpar(SEM_PROJETO, "Use Novo (Ctrl+N) ou Abrir (Ctrl+O) na aba Projeto.")
+            else:
+                self.inspector.mostrar(DESCRICAO_PROJETO, [atributos_do_projeto(self.projeto)],
+                                       self.projeto.obra.nome or "(obra sem nome)")
         elif len(itens) == 1:
             self.inspector.limpar(itens[0].text(), "Os dados deste item entram nas janelas de entrada da Fase C.")
         else:
@@ -344,20 +357,169 @@ class JanelaPrincipal(QMainWindow):
                     f"Alterar {chave}", f"{id(objeto)}:{chave}", lambda o=objeto, k=chave: o.get(k),
                     lambda v, o=objeto, k=chave: o.__setitem__(k, v), valor))
         self.pilha_desfazer.endMacro()
+        if self.projeto is not None:
+            self.projeto.registrar_alteracao()
 
     def _apos_alteracao(self, _indice: int = 0) -> None:
         if not shiboken6.isValid(self.modelo_arvore):
             return  # janela sendo destruída
-        self.item_projeto.setText(self.projeto["nome"])
-        self.barra_topo.titulo.setText(f"{TITULO} | {self.projeto['nome']}")
-        perfil = self.projeto["perfil_unidades"]
-        self.unidades.setText(f"Unidades: {unidade_de_apresentacao('forca', perfil)} · m · cm")
+        self.atualizar_estado_do_projeto()
         self._ao_selecionar()
+
+    # --- projeto: novo, abrir, salvar (C.2) ------------------------------------------------
+    def nome_do_projeto(self) -> str:
+        if self.projeto is None:
+            return SEM_PROJETO
+        return self.projeto.obra.nome or "(obra sem nome)"
+
+    def _ao_mudar_limpo(self, _limpo: bool) -> None:
+        if shiboken6.isValid(self.modelo_arvore):
+            self.atualizar_estado_do_projeto()
+
+    def atualizar_estado_do_projeto(self) -> None:
+        nome = self.nome_do_projeto()
+        alterado = self.projeto is not None and not self.pilha_desfazer.isClean()
+        self.item_projeto.setText(nome)
+        self.barra_topo.titulo.setText(f"{TITULO} | {nome}{' *' if alterado else ''}")
+        perfil = self.projeto.perfil_unidades if self.projeto else "TQS"
+        self.unidades.setText(f"Unidades: {unidade_de_apresentacao('forca', perfil)} · m · cm")
+        self.lista_ocorrencias.clear()
+        self._atualizar_no_pavimentos()
+        if self.projeto is None:
+            self._estado("info", "Nenhum projeto aberto")
+            return
+        problemas = validar(self.projeto)
+        for p in problemas:
+            item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), p.mensagem)
+            item.setToolTip(p.caminho)
+            self.lista_ocorrencias.addItem(item)
+        erros = sum(p.severidade == ERRO for p in problemas)
+        if erros:
+            self._estado("aviso", f"Projeto incompleto • {erros} pendência(s) em Ocorrências")
+        else:
+            self._estado("ok", "Dados do projeto completos")
+
+    def _atualizar_no_pavimentos(self) -> None:
+        no = self.nos["Pavimentos"]
+        no.removeRows(0, no.rowCount())
+        if self.projeto is None:
+            return
+        for e in self.projeto.edificios:
+            item_e = QStandardItem(icone("edificio"), e.nome or "(sem nome)")
+            item_e.setData(("edificio", e.id))
+            for pav in sorted(e.pavimentos, key=lambda p: -p.cota):
+                rotulo = pav.nome if pav.repeticoes == 1 else f"{pav.nome} (×{pav.repeticoes})"
+                item_p = QStandardItem(icone("pavimento"), rotulo)
+                item_p.setData(("pavimento", e.id))
+                item_e.appendRow(item_p)
+            no.appendRow(item_e)
+        self.arvore.expand(no.index())
+
+    def _ao_clicar_duas_vezes(self, indice) -> None:
+        item = self.modelo_arvore.itemFromIndex(indice)
+        dado = item.data() if item is not None else None
+        if item is self.nos["Pavimentos"]:
+            self.editar_edificio()
+        elif isinstance(dado, tuple) and dado[0] in ("edificio", "pavimento"):
+            self.editar_edificio(dado[1])
+
+    def editar_edificio(self, edificio_id: str | None = None) -> None:
+        """Abre Edifício e pavimentos (C.3). Sem edifício no projeto, cria o primeiro."""
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        if not self.projeto.edificios:
+            from estructo.modelo import Edificio
+            self.projeto.edificios.append(Edificio("Edifício"))
+            self.pilha_desfazer.resetClean()
+        alvo = next((e for e in self.projeto.edificios if e.id == edificio_id), self.projeto.edificios[0])
+        janela = JanelaEdificio(alvo, self)
+        if janela.exec():
+            self.pilha_desfazer.push(SubstituirEdificio(self.projeto, alvo, janela.edificio()))
+
+    def _estado(self, nome_icone: str, texto: str) -> None:
+        self.simbolo_estado.setPixmap(icone(nome_icone).pixmap(16, 16))
+        self.texto_estado.setText(texto)
+
+    def definir_projeto(self, projeto: Projeto | None, caminho=None) -> None:
+        self.projeto, self.caminho_projeto = projeto, caminho
+        self.pilha_desfazer.clear()
+        self.pilha_desfazer.setClean()
+        self.atualizar_estado_do_projeto()
+        self.arvore.selectionModel().clearSelection()
+        self._ao_selecionar()
+
+    def pode_descartar_alteracoes(self) -> bool:
+        """Pergunta antes de perder alterações não salvas. True = pode seguir."""
+        if self.projeto is None or self.pilha_desfazer.isClean():
+            return True
+        resposta = QMessageBox.question(
+            self, "Alterações não salvas", f"Salvar as alterações em '{self.nome_do_projeto()}'?",
+            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save)
+        if resposta == QMessageBox.StandardButton.Save:
+            return self.salvar_projeto()
+        return resposta == QMessageBox.StandardButton.Discard
+
+    def novo_projeto(self) -> None:
+        if not self.pode_descartar_alteracoes():
+            return
+        assistente = AssistenteNovoProjeto(self)
+        if assistente.exec():
+            self.definir_projeto(assistente.projeto())
+            self.pilha_desfazer.resetClean()  # projeto novo ainda não está em disco
+            self.atualizar_estado_do_projeto()
+
+    def abrir_projeto(self, caminho: str | None = None) -> bool:
+        if not self.pode_descartar_alteracoes():
+            return False
+        if caminho is None:
+            caminho, _ = QFileDialog.getOpenFileName(
+                self, "Abrir projeto", "", f"Projeto Estructo (*{arquivo_provisorio.EXTENSAO});;JSON (*.json)")
+            if not caminho:
+                return False
+        try:
+            projeto = arquivo_provisorio.abrir(caminho)
+        except (OSError, arquivo_provisorio.ArquivoInvalido) as erro:
+            QMessageBox.critical(self, "Não foi possível abrir", f"{caminho}\n\n{erro}")
+            return False
+        self.definir_projeto(projeto, caminho)
+        return True
+
+    def salvar_projeto(self, como: bool = False) -> bool:
+        if self.projeto is None:
+            self.statusBar().showMessage("Nenhum projeto aberto para salvar", 4000)
+            return False
+        caminho = self.caminho_projeto
+        if como or caminho is None:
+            sugestao = (self.projeto.obra.nome or "projeto") + arquivo_provisorio.EXTENSAO
+            caminho, _ = QFileDialog.getSaveFileName(
+                self, "Salvar projeto", sugestao, f"Projeto Estructo (*{arquivo_provisorio.EXTENSAO})")
+            if not caminho:
+                return False
+            if not caminho.endswith(".json"):
+                caminho += arquivo_provisorio.EXTENSAO
+        try:
+            arquivo_provisorio.salvar(self.projeto, caminho)
+        except (OSError, ValueError) as erro:
+            QMessageBox.critical(self, "Não foi possível salvar", f"{caminho}\n\n{erro}")
+            return False
+        self.caminho_projeto = caminho
+        self.pilha_desfazer.setClean()
+        situacao = " (incompleto)" if self.projeto.incompleto() else ""
+        self.statusBar().showMessage(f"Projeto salvo{situacao}: {caminho}", 6000)
+        self.atualizar_estado_do_projeto()
+        return True
 
     # --- comportamento -----------------------------------------------------------------
     def _ligar_comandos(self) -> None:
         r = self.registro
         r.definir_acao("janela.restaurar_layout", self.restaurar_layout_padrao)
+        r.definir_acao("projeto.novo", self.novo_projeto)
+        r.definir_acao("projeto.abrir", self.abrir_projeto)
+        r.definir_acao("projeto.salvar", self.salvar_projeto)
+        r.definir_acao("projeto.edificio", self.editar_edificio)
+        r.definir_acao("projeto.pavimentos", self.editar_edificio)
         r.definir_acao("janela.paineis", self._mostrar_menu_paineis)
         r.definir_acao("editar.desfazer", self.pilha_desfazer.undo)
         r.definir_acao("editar.refazer", self.pilha_desfazer.redo)

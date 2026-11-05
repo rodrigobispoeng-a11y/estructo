@@ -9,42 +9,53 @@ Janela larga em duas partes, aberta para editar um edifício ou ao criar um novo
   Materiais (editor do C.4), Cobrimentos e incêndio (editor do C.6), Cargas (vento C.12 e redução
   C.13 em construção), Critérios (resumo por tipo de elemento e atalho) e Gerenciamento (leitura).
 
-Norma, materiais, cobrimentos e critérios são do projeto inteiro, e a tela diz isso. O OK grava
-tudo num único comando do `QUndoStack` (`AplicarDadosEdificio`). Nenhum cálculo de engenharia
-aqui: cotas encadeadas e instâncias vêm do domínio.
+Norma, número do projeto, materiais, cobrimentos e critérios são do projeto inteiro, e a tela diz
+isso. O OK grava tudo num único comando do `QUndoStack` (`AplicarDadosEdificio`). Nenhum cálculo
+de engenharia aqui: cotas encadeadas, instâncias e a translação de cotas ("Definir cota", C.9.4)
+vêm do domínio.
+
+C.9.4 (decisões do Eng. Rodrigo, 05/11/2026): edifício novo começa com a Fundação de pé-direito
+0,00 m (`novo_edificio`); "Definir cota" no corte aplica `Edificio.definir_cota_absoluta` na cópia
+de trabalho da janela (a cota é absoluta: Z global do edifício, DUVIDAS D-08); título, descrição,
+número do projeto e datas de criação/alteração; o OK que altera o edifício chama
+`marcar_alteracao_edificio`.
 """
 from __future__ import annotations
 
 import copy
+from dataclasses import fields
+from datetime import datetime
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QUndoCommand
 from PySide6.QtWidgets import (
-    QButtonGroup, QComboBox, QDialog, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QPushButton, QRadioButton, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
-    QVBoxLayout, QWidget,
+    QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView,
+    QLabel, QLineEdit, QPlainTextEdit, QPushButton, QRadioButton, QScrollArea, QSplitter, QTableWidget,
+    QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from estructo import criterios as cr
 from estructo import unidades as u
 from estructo.modelo import (
     DESCRICOES_MODELO, ERRO, MODELOS_ESTRUTURAIS, PERFIS_NORMA, TIPOS_PAVIMENTO,
-    Corpo, Edificio, Junta, Pavimento, Projeto, novo_id, validar,
+    CotaInvalida, Corpo, Edificio, Junta, Pavimento, Projeto, marcar_alteracao_edificio, novo_edificio, novo_id,
+    validar,
 )
-from estructo_ui.entrada import BarraAplicarCancelar, Coluna, TabelaEditavel
+from estructo_ui.entrada import BarraAplicarCancelar, CampoNumerico, Coluna, TabelaEditavel
 from estructo_ui.janela_principal_util import faixa_aviso
 from estructo_ui.janelas.criterios import AVISO_2014, SubstituirCriterios
 from estructo_ui.janelas.durabilidade import EditorDurabilidade, SubstituirDurabilidade
 from estructo_ui.janelas.materiais import EditorMateriais, SubstituirMateriais
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone
-from estructo_ui.widgets.corte_esquematico import NivelCorte, PainelCorte, formatar_cota
+from estructo_ui.widgets.corte_esquematico import TEXTO_COTA_ABSOLUTA, NivelCorte, PainelCorte, formatar_cota
 
 COLUNAS_PAVIMENTOS = [
     Coluna("nome", "Pavimento", obrigatorio=True),
     Coluna("tipo", "Tipo", opcoes=TIPOS_PAVIMENTO),
     Coluna("cota", "Cota", grandeza="comprimento", casas=3, obrigatorio=True),
-    Coluna("altura", "Altura", grandeza="comprimento", casas=3, minimo=0.001, obrigatorio=True),
+    # altura ≥ 0 na tabela; zero só vale para o tipo Fundação, regra do domínio (C.9.3) mostrada nas pendências
+    Coluna("altura", "Altura", grandeza="comprimento", casas=3, minimo=0.0, obrigatorio=True),
     Coluna("repeticoes", "Repetições", grandeza="adimensional", casas=0, minimo=1, obrigatorio=True),
 ]
 COLUNAS_CORPOS = [Coluna("nome", "Corpo", obrigatorio=True)]
@@ -62,6 +73,19 @@ AVISO_MATERIAIS_PROJETO = ("Os materiais valem para o projeto inteiro: a lista �
                            "(alterar aqui muda o projeto, não só este edifício).")
 AVISO_DURABILIDADE_PROJETO = ("Durabilidade e incêndio valem para o projeto inteiro: regiões e TRRF são os mesmos "
                               "em todos os edifícios.")
+AVISO_NUMERO_PROJETO = "O número do projeto vale para o projeto inteiro: é o mesmo em todos os edifícios."
+# campos do Edificio que a janela edita; os demais (id, datas, campos futuros) passam do original intactos
+CAMPOS_EDITADOS = ("nome", "uso", "titulo", "descricao", "pavimentos", "corpos", "juntas", "modelo_estrutural")
+
+
+def formatar_data_hora(iso: str) -> str:
+    """ISO 8601 do domínio → dd/mm/aaaa hh:mm:ss para leitura; vazio → "—"; fora do formato, como está."""
+    if not iso:
+        return "—"
+    try:
+        return datetime.fromisoformat(iso).strftime("%d/%m/%Y %H:%M:%S")
+    except ValueError:
+        return iso
 
 
 def colunas_juntas(nomes_corpos: tuple[str, ...]) -> list[Coluna]:
@@ -73,11 +97,19 @@ def colunas_juntas(nomes_corpos: tuple[str, ...]) -> list[Coluna]:
 _comprimento = formatar_cota   # cota/altura na unidade de apresentação (conversão de borda, ADR-0001)
 
 
+def _ordem_vertical(p: Pavimento) -> tuple:
+    """Ordem de exibição de baixo para cima, a mesma do domínio (`Edificio.instancias`): na mesma
+    cota, a Fundação de altura zero vem antes do pavimento de cima (C.9.3). Cota inválida vai ao fim."""
+    cota = p.cota if isinstance(p.cota, float) and p.cota == p.cota else float("inf")
+    return (cota, 0 if p.altura == 0 else 1)
+
+
 # --- comandos (QUndoStack) -------------------------------------------------------------
 class SubstituirEdificio(QUndoCommand):
-    """Troca o conteúdo do edifício (mantém o objeto e o ID)."""
+    """Troca o conteúdo do edifício (mantém o objeto e o ID). Todos os campos do dataclass, menos o
+    ID, entram (título, descrição, datas e qualquer campo futuro, sem lista para esquecer)."""
 
-    CAMPOS = ("nome", "uso", "pavimentos", "corpos", "juntas", "modelo_estrutural")
+    CAMPOS = tuple(f.name for f in fields(Edificio) if f.name != "id")
 
     def __init__(self, projeto: Projeto, edificio: Edificio, novo: Edificio) -> None:
         super().__init__(f"Alterar {edificio.nome}")
@@ -113,13 +145,30 @@ class AdicionarEdificio(QUndoCommand):
         self.projeto.registrar_alteracao()
 
 
+class SubstituirNumeroProjeto(QUndoCommand):
+    """Número do projeto (`Projeto.numero`), dado do projeto inteiro editado na aba Gerais."""
+
+    def __init__(self, projeto: Projeto, numero: str) -> None:
+        super().__init__("Número do projeto")
+        self.projeto, self.antes, self.depois = projeto, projeto.numero, numero
+
+    def redo(self) -> None:
+        self.projeto.numero = self.depois
+        self.projeto.registrar_alteracao()
+
+    def undo(self) -> None:
+        self.projeto.numero = self.antes
+        self.projeto.registrar_alteracao()
+
+
 class AplicarDadosEdificio(QUndoCommand):
     """Um passo de desfazer para tudo o que a janela Dados do edifício grava: o edifício (novo ou
     alterado), a norma do projeto (mesmo comando da janela de critérios, C.7), os materiais (mesmo
     comando do C.4) e a durabilidade e incêndio (mesmo comando do C.6). Só entram as partes que mudaram."""
 
     def __init__(self, projeto: Projeto, alvo: Edificio | None, novo: Edificio, norma: str | None = None,
-                 durabilidade: tuple | None = None, materiais: list | None = None) -> None:
+                 durabilidade: tuple | None = None, materiais: list | None = None,
+                 numero: str | None = None) -> None:
         super().__init__()
         self.partes: list[QUndoCommand] = []
         if alvo is None:
@@ -128,6 +177,9 @@ class AplicarDadosEdificio(QUndoCommand):
         else:
             self.partes.append(SubstituirEdificio(projeto, alvo, novo))
             texto = f"Alterar {alvo.nome}"
+        if numero is not None and numero != projeto.numero:
+            self.partes.append(SubstituirNumeroProjeto(projeto, numero))
+            texto += ", número do projeto"
         if norma is not None and norma != projeto.norma:
             self.partes.append(SubstituirCriterios(projeto, projeto.criterios, norma))
             texto += ", norma do projeto"
@@ -148,14 +200,48 @@ class AplicarDadosEdificio(QUndoCommand):
             parte.undo()
 
 
-def edificio_novo(projeto: Projeto) -> Edificio:
-    """Edifício sugerido pelo comando "Novo edifício": nome livre no projeto e um Térreo na cota
-    0,00 para o corte não começar vazio (só ponto de partida da tela; o usuário edita tudo)."""
+def edificio_novo(projeto: Projeto, agora: datetime | str | None = None) -> Edificio:
+    """Edifício sugerido pelo comando "Novo edifício": nome livre no projeto e o conteúdo inicial do
+    domínio (`novo_edificio`: pavimento Fundação, pé-direito 0,00 m, decisão do Eng. Rodrigo de
+    05/11/2026, C.9.3) com as datas de criação e alteração."""
     nomes = {e.nome for e in projeto.edificios}
     k = len(projeto.edificios) + 1
     while f"Edifício {k}" in nomes:
         k += 1
-    return Edificio(f"Edifício {k}", pavimentos=[Pavimento("Térreo", 0.0, Pavimento().altura, "Térreo")])
+    return novo_edificio(f"Edifício {k}", agora)
+
+
+class DialogoDefinirCota(QDialog):
+    """Pede a cota absoluta de um nível (ocorrência de pavimento). Campo na unidade de apresentação;
+    `valor()` devolve m (unidade interna, ADR-0001). Não calcula nada: quem chama usa o domínio."""
+
+    def __init__(self, titulo_nivel: str, cota_atual: float, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("dialogoDefinirCota")
+        self.setWindowTitle(f"Definir cota — {titulo_nivel}")
+        coluna = QVBoxLayout(self)
+        coluna.addWidget(QLabel(f"<b>{titulo_nivel}</b>: cota atual {formatar_cota(cota_atual)}"))
+        formulario = QFormLayout()
+        un = u.unidade_de_apresentacao("comprimento")
+        self.campo = CampoNumerico("comprimento", cota_atual, casas=3 if un == "m" else 1)
+        self.campo.setObjectName("campoCotaAbsoluta")
+        formulario.addRow("Cota absoluta", self.campo)
+        coluna.addLayout(formulario)
+        coluna.addWidget(faixa_aviso(TEXTO_COTA_ABSOLUTA + ".", "info", "info"))
+        # duas linhas explícitas: rótulo com quebra automática em diálogo corta a última linha
+        nota = QLabel("As cotas de todos os pavimentos se deslocam do mesmo valor; alturas e repetições não mudam.\n"
+                      "Grava com o OK da janela Dados do edifício (um passo de desfazer).")
+        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        coluna.addWidget(nota)
+        self.botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        self.botoes.accepted.connect(self.accept)
+        self.botoes.rejected.connect(self.reject)
+        coluna.addWidget(self.botoes)
+        self.campo.validadeAlterada.connect(self.botoes.button(QDialogButtonBox.StandardButton.Ok).setEnabled)
+
+    def valor(self) -> float | None:
+        v = self.campo.valor()
+        return v if isinstance(v, float) and self.campo.valido() else None
 
 
 # --- janela ----------------------------------------------------------------------------
@@ -223,10 +309,15 @@ class JanelaEdificio(QDialog):
         coluna.addWidget(self.barra)
 
         self._nome_original, self._uso_original = edificio.nome, edificio.uso
+        self._titulo_original, self._descricao_original = edificio.titulo, edificio.descricao
+        self.relogio = lambda: None          # None = relógio local (carimbo do domínio); testes trocam
         self._norma_original = self.projeto.norma
         self._modelo_original = edificio.modelo_estrutural
         self.nome.textEdited.connect(lambda *_: self._atualizar())
         self.uso.textEdited.connect(lambda *_: self._atualizar())
+        self.titulo.textEdited.connect(lambda *_: self._atualizar())
+        self.numero.textEdited.connect(lambda *_: self._atualizar())
+        self.descricao.textChanged.connect(self._atualizar)
         self.norma.activated.connect(lambda *_: self._ao_mudar_norma())
         self.grupo_modelo.idToggled.connect(lambda *_: self._atualizar())
         self.botao_criterios.clicked.connect(lambda: self.comandoPedido.emit("projeto.criterios"))
@@ -238,6 +329,7 @@ class JanelaEdificio(QDialog):
         self.tabela.selectionModel().currentRowChanged.connect(lambda *_: self._ao_mudar_selecao())
         self.abas.currentChanged.connect(lambda *_: self._ao_mudar_selecao())
         self.corte.nivelClicado.connect(self._ao_clicar_no_corte)
+        self.corte.cotaClicada.connect(self.definir_cota)
         self.botao_adicionar.clicked.connect(self.adicionar_pavimento)
         self.botao_adicionar_abaixo.clicked.connect(lambda: self.adicionar_pavimento(abaixo=True))
         self.botao_remover.clicked.connect(lambda: self._remover_selecionada(self.tabela))
@@ -261,8 +353,28 @@ class JanelaEdificio(QDialog):
         self.nome.setObjectName("nomeEdificio")
         self.uso = QLineEdit(edificio.uso)
         self.uso.setPlaceholderText("ex.: residencial, comercial, garagem")
+        self.titulo = QLineEdit(edificio.titulo)
+        self.titulo.setObjectName("tituloEdificio")
+        self.titulo.setPlaceholderText("título de apresentação (pranchas, relatórios); o nome continua o identificador")
+        self.descricao = QPlainTextEdit(edificio.descricao)
+        self.descricao.setObjectName("descricaoEdificio")
+        self.descricao.setPlaceholderText("texto livre")
+        self.descricao.setFixedHeight(64)
         formulario.addRow("Nome do edifício", self.nome)
+        formulario.addRow("Título do edifício", self.titulo)
         formulario.addRow("Uso", self.uso)
+        formulario.addRow("Descrição", self.descricao)
+        # número do projeto: do projeto inteiro (editável aqui, com faixa que diz isso)
+        self.numero = QLineEdit(self.projeto.numero)
+        self.numero.setObjectName("numeroProjeto")
+        self.numero.setPlaceholderText("ex.: 2026-031")
+        caixa_numero = QVBoxLayout()
+        caixa_numero.setContentsMargins(0, 0, 0, 0)
+        caixa_numero.addWidget(self.numero)
+        self.aviso_numero = faixa_aviso(AVISO_NUMERO_PROJETO, "info", "info")
+        self.aviso_numero.setObjectName("avisoNumeroProjeto")
+        caixa_numero.addWidget(self.aviso_numero)
+        formulario.addRow("Número do projeto", caixa_numero)
         # dados da obra: pertencem ao projeto (editados no inspector do projeto); aqui só leitura
         obra = self.projeto.obra
         local = ", ".join(x for x in (obra.endereco, obra.cidade, obra.uf) if x)
@@ -338,7 +450,7 @@ class JanelaEdificio(QDialog):
         pagina = QWidget()
         caixa = QVBoxLayout(pagina)
         caixa.addWidget(QLabel("<b>Pavimentos (de cima para baixo)</b> — selecione aqui ou no corte à esquerda"))
-        linhas = [self._linha(p) for p in sorted(edificio.pavimentos, key=lambda p: -p.cota)]
+        linhas = [self._linha(p) for p in sorted(edificio.pavimentos, key=_ordem_vertical, reverse=True)]
         self.tabela = TabelaEditavel(COLUNAS_PAVIMENTOS, linhas)
         self.tabela.setObjectName("tabelaPavimentos")
         caixa.addWidget(self.tabela, 3)
@@ -469,8 +581,8 @@ class JanelaEdificio(QDialog):
         for chave, rotulo, valor in (
                 ("revisao", "Revisão do projeto", str(self.projeto.revisao)),
                 ("autores", "Autores", autores),
-                ("criado", "Criado em", ""),
-                ("alterado", "Última alteração em", ""),
+                ("criado", "Criado em", formatar_data_hora(edificio.criado_em)),
+                ("alterado", "Modificado em", formatar_data_hora(edificio.modificado_em)),
                 ("id_edificio", "Identificador do edifício", edificio.id),
                 ("id_projeto", "Identificador do projeto", self.projeto.id)):
             campo = QLineEdit(valor or "—")
@@ -479,8 +591,9 @@ class JanelaEdificio(QDialog):
             self.campos_gerenciamento[chave] = campo
             formulario.addRow(rotulo, campo)
         coluna.addWidget(grupo)
-        nota = QLabel("Datas de criação e de alteração ainda não são guardadas pelo projeto (—). "
-                      "A revisão sobe a cada alteração gravada.")
+        nota = QLabel("Datas do edifício (hora local): \"Modificado em\" é atualizada pelo OK que altera o "
+                      "edifício; \"—\" = desconhecida (arquivo anterior). A revisão do projeto sobe a cada "
+                      "alteração gravada.")
         nota.setWordWrap(True)
         nota.setStyleSheet(f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)
@@ -551,7 +664,7 @@ class JanelaEdificio(QDialog):
             if linha.get("id"):
                 pav.id = linha["id"]
             pavimentos.append(pav)
-        pavimentos.sort(key=lambda p: p.cota)
+        pavimentos.sort(key=_ordem_vertical)
         corpos = []
         for linha in self.tabela_corpos.modelo.linhas:
             corpo = Corpo(str(linha.get("nome") or ""))
@@ -568,9 +681,36 @@ class JanelaEdificio(QDialog):
             if linha.get("id"):
                 junta.id = linha["id"]
             juntas.append(junta)
-        e = Edificio(self.nome.text().strip(), self.uso.text().strip(), pavimentos, corpos, juntas,
-                     modelo_estrutural=self.modelo_estrutural())
-        e.id = self.original.id
+        # Parte de uma cópia do original: ID, datas e qualquer campo que a janela não edita passam
+        # intactos (correção do C.9.4: título, descrição e datas se perdiam no OK).
+        e = copy.deepcopy(self.original)
+        editados = {"nome": self.nome.text().strip(), "uso": self.uso.text().strip(),
+                    "titulo": self.titulo.text().strip(), "descricao": self.descricao.toPlainText(),
+                    "pavimentos": pavimentos, "corpos": corpos, "juntas": juntas,
+                    "modelo_estrutural": self.modelo_estrutural()}
+        assert set(editados) == set(CAMPOS_EDITADOS)
+        for nome, valor in editados.items():
+            setattr(e, nome, valor)
+        return e
+
+    def numero_escolhido(self) -> str:
+        return self.numero.text().strip()
+
+    def edificio_alterado(self) -> bool:
+        """O edifício (não as partes do projeto) mudou nesta janela?"""
+        return (self.novo or self.nome.text() != self._nome_original or self.uso.text() != self._uso_original
+                or self.titulo.text() != self._titulo_original
+                or self.descricao.toPlainText() != self._descricao_original
+                or self.modelo_estrutural() != self._modelo_original
+                or self.tabela.alterado() or self.tabela_corpos.alterado() or self.tabela_juntas.alterado())
+
+    def edificio_para_gravar(self, agora: datetime | str | None = None) -> Edificio:
+        """O edifício que o OK grava: o conteúdo da janela e, se o edifício mudou (ou é novo),
+        `modificado_em` atualizado pelo domínio (`marcar_alteracao_edificio`). Se só mudaram dados
+        do projeto (norma, materiais, número...), a data do edifício fica como estava."""
+        e = self.edificio()
+        if self.edificio_alterado():
+            marcar_alteracao_edificio(e, agora if agora is not None else self.relogio())
         return e
 
     # --- ações -------------------------------------------------------------------------
@@ -614,7 +754,43 @@ class JanelaEdificio(QDialog):
     def encadear_cotas(self) -> None:
         e = self.edificio()
         e.encadear_cotas()
-        novas = {p.id: p.cota for p in e.pavimentos}
+        self._gravar_cotas({p.id: p.cota for p in e.pavimentos})
+
+    def pedir_cota(self, titulo_nivel: str, cota_atual: float) -> float | None:
+        """Abre o diálogo de cota absoluta; devolve m ou None (cancelado). Separado para teste."""
+        dialogo = DialogoDefinirCota(titulo_nivel, cota_atual, self)
+        return dialogo.valor() if dialogo.exec() else None
+
+    def definir_cota(self, pavimento_id: str, repeticao: int = 1, cota: float | None = None) -> float | None:
+        """"Definir cota" (C.9.4): a ocorrência `repeticao` do pavimento passa a ter a cota absoluta
+        pedida e todas as cotas se deslocam pelo domínio (`Edificio.definir_cota_absoluta`), na cópia
+        de trabalho da janela; grava com o OK, num passo de desfazer. Erro (`CotaInvalida`) vira
+        mensagem e nada muda. Devolve o deslocamento (m) ou None."""
+        self.painel_corte.sair_do_modo_cota()
+        e = self.edificio()
+        inst = next((i for i in e.instancias() if i.pavimento_id == pavimento_id and i.indice == repeticao), None)
+        titulo = inst.nome if inst is not None else "Pavimento"
+        if cota is None:
+            if inst is None:
+                self.painel_corte.mostrar_mensagem("Nível não encontrado no edifício.", "erro")
+                return None
+            cota = self.pedir_cota(titulo, inst.cota)
+            if cota is None:
+                return None
+        try:
+            delta = e.definir_cota_absoluta(pavimento_id, cota, repeticao)
+        except CotaInvalida as erro:
+            self.painel_corte.mostrar_mensagem(f"Cota não definida: {erro}", "erro")
+            return None
+        self._gravar_cotas({p.id: p.cota for p in e.pavimentos})
+        sinal = "+" if delta >= 0 else "−"
+        self.painel_corte.mostrar_mensagem(
+            f"{titulo} na cota {formatar_cota(cota)}; todas as cotas deslocadas de {sinal}{formatar_cota(abs(delta))}. "
+            "Grava com o OK.", "ok")
+        return delta
+
+    def _gravar_cotas(self, novas: dict[str, float]) -> None:
+        """Escreve cotas (m) na tabela pela mesma conversão de borda da edição manual."""
         modelo = self.tabela.modelo
         coluna = next(k for k, c in enumerate(modelo.colunas) if c.chave == "cota")
         un = modelo.colunas[coluna].unidade_efetiva()
@@ -670,10 +846,8 @@ class JanelaEdificio(QDialog):
 
     # --- estado ------------------------------------------------------------------------
     def alterado(self) -> bool:
-        return (self.novo or self.nome.text() != self._nome_original or self.uso.text() != self._uso_original
-                or self.norma.currentText() != self._norma_original
-                or self.modelo_estrutural() != self._modelo_original
-                or self.tabela.alterado() or self.tabela_corpos.alterado() or self.tabela_juntas.alterado()
+        return (self.edificio_alterado() or self.norma.currentText() != self._norma_original
+                or self.numero.text().strip() != self.projeto.numero
                 or self.durabilidade.alterado() or self.materiais.alterado())
 
     def _ao_mudar_norma(self) -> None:
@@ -728,8 +902,8 @@ class JanelaEdificio(QDialog):
         selecionado aparece com a aba Pavimentos ativa."""
         e = e or self.edificio()
         sel = self.pavimento_selecionado() if self.abas.currentIndex() == ABAS_EDIFICIO.index("Pavimentos") else None
-        self.corte.definir_niveis([NivelCorte(i.pavimento_id, i.nome, i.cota, i.altura, i.pavimento_id == sel)
-                                   for i in e.instancias()])
+        self.corte.definir_niveis([NivelCorte(i.pavimento_id, i.nome, i.cota, i.altura, i.pavimento_id == sel,
+                                              i.indice) for i in e.instancias()])
 
     def _ao_mudar_selecao(self) -> None:
         if not hasattr(self, "barra"):

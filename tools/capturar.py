@@ -76,6 +76,31 @@ def criar(nome: str):
             janela.show()
             janela.painel_corte.definir_zoom(float(os.environ["ESTRUCTO_ZOOM"]))
         return janela
+    if nome == "edificio_cotas" or nome.startswith("edificio_cotas:"):
+        # C.9.4: exemplo com Fundação, título, descrição, número do projeto e datas; o Térreo recebe a
+        # cota absoluta 812,40 m pelo "Definir cota" (as demais cotas acompanham). "edificio_cotas:<aba>".
+        # ESTRUCTO_MODO_COTA=1: só ativa o modo, sem aplicar a cota (etapa anterior).
+        from estructo.modelo import Edificio, Obra, Pavimento, Projeto
+        from estructo_ui.janelas.edificio import JanelaEdificio
+        exemplo = Edificio("Torre (exemplo)", "residencial", pavimentos=[
+            Pavimento("Fundação", 0.0, 0.0, "Fundação"), Pavimento("Térreo", 0.0, 3.0, "Térreo"),
+            Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=10), Pavimento("Cobertura", 31.80, 3.0, "Cobertura"),
+            Pavimento("Ático", 34.80, 2.5, "Outro")],
+            titulo="Torre Norte — Residencial Exemplo", descricao="Edifício residencial de exemplo.\n"
+            "Cotas absolutas a partir do levantamento (exemplo).", criado_em="2026-11-05T09:12:00",
+            modificado_em="2026-11-05T14:30:00")
+        projeto = Projeto(obra=Obra("Residencial Exemplo", "Cliente (exemplo)", "Recife", "PE", "Rua Exemplo, 100",
+                                    ["Eng. Rodrigo"]), numero="2026-031", edificios=[exemplo], revisao=12)
+        janela = JanelaEdificio(exemplo, projeto=projeto)
+        aba = nome.partition(":")[2] or "Pavimentos"
+        janela.mostrar_aba(aba)
+        terreo = exemplo.pavimentos[1].id
+        janela.selecionar_pavimento(terreo)
+        if os.environ.get("ESTRUCTO_MODO_COTA"):
+            janela.painel_corte.botao_definir_cota.setChecked(True)
+        else:
+            janela.definir_cota(terreo, 1, 812.40)
+        return janela
     if nome == "edificio_novo":
         from estructo.modelo import Obra, Projeto
         from estructo_ui.janelas.edificio import JanelaEdificio, edificio_novo

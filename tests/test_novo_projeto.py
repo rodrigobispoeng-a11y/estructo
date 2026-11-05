@@ -68,7 +68,12 @@ def test_novo_pelo_comando(janela, monkeypatch):
     assert janela.projeto.obra.nome == "Obra Nova"
     assert janela.item_projeto.text() == "Obra Nova"
     assert "*" in janela.barra_topo.titulo.text()        # ainda não está em disco
-    assert "1 pendência" in janela.texto_estado.text()     # edifício ainda sem pavimentos (C.3)
+    # Mudança de especificação (Eng. Rodrigo, 05/11/2026, ROADMAP C.9.3 (a) e C.9.4): o edifício
+    # criado pelo assistente começa com o pavimento "Fundação" (pé-direito 0,00 m), então a antiga
+    # pendência "edifício sem pavimentos" (C.3) não existe mais.
+    assert [p.nome for p in janela.projeto.edificios[0].pavimentos] == ["Fundação"]
+    assert janela.projeto.edificios[0].criado_em != ""
+    assert "Dados do projeto completos" in janela.texto_estado.text()
 
 
 def test_projeto_incompleto_aparece_em_ocorrencias(janela):

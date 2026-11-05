@@ -481,9 +481,10 @@ class JanelaPrincipal(QMainWindow):
             janela.sincronizar_com_projeto()
         janela.comandoPedido.connect(atalho)
         if janela.exec():
+            # edificio_para_gravar: com "Modificado em" atualizado se o edifício mudou (C.9.4)
             self.pilha_desfazer.push(AplicarDadosEdificio(
-                self.projeto, None if novo else alvo, janela.edificio(), janela.norma_escolhida(),
-                janela.durabilidade_escolhida(), janela.materiais_escolhidos()))
+                self.projeto, None if novo else alvo, janela.edificio_para_gravar(), janela.norma_escolhida(),
+                janela.durabilidade_escolhida(), janela.materiais_escolhidos(), janela.numero_escolhido()))
 
     def editar_materiais(self) -> None:
         if self.projeto is None:

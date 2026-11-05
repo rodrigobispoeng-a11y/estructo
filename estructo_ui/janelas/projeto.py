@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
     QWizardPage,
 )
 
-from estructo.modelo import ERRO, PERFIS_NORMA, Edificio, Obra, Projeto, validar
+from estructo.modelo import ERRO, PERFIS_NORMA, Obra, Projeto, novo_edificio, validar
 from estructo.propriedades import ESCOLHA, NUMERO, TEXTO, DescricaoObjeto, Propriedade
 from estructo.unidades import PERFIS, unidade_de_apresentacao
 from estructo_ui.adaptador import Atributos, lista_para_texto, texto_para_lista
@@ -141,7 +141,8 @@ class AssistenteNovoProjeto(QWizard):
             referencial_altimetrico=self.referencial.text().strip(),
         )
         if self.edificio.text().strip():
-            projeto.edificios.append(Edificio(self.edificio.text().strip()))
+            # edifício novo começa com a Fundação, pé-direito 0,00 m (Eng. Rodrigo, 05/11/2026, C.9.3)
+            projeto.edificios.append(novo_edificio(self.edificio.text().strip()))
         return projeto
 
     def _ao_mudar_pagina(self, _id: int) -> None:

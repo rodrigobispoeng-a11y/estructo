@@ -336,7 +336,11 @@ def test_novo_edificio_ok_cria_e_desfaz(qtbot, monkeypatch):
     jp.ribbon.botoes["projeto.novo_edificio"].click()
     assert [e.nome for e in projeto.edificios] == ["Torre", "Edifício 2"]
     novo = projeto.edificios[1]
-    assert novo.modelo_estrutural == MODELO_VI and [p.nome for p in novo.pavimentos] == ["Térreo"]
+    # Mudança de especificação (não de oráculo de cálculo): até o C.9.2 o edifício novo começava com
+    # um Térreo; o Eng. Rodrigo decidiu em 05/11/2026 (ROADMAP C.9.3 (a)) que começa sempre com o
+    # pavimento "Fundação", tipo Fundação, pé-direito 0,00 m.
+    assert novo.modelo_estrutural == MODELO_VI and [p.nome for p in novo.pavimentos] == ["Fundação"]
+    assert novo.pavimentos[0].tipo == "Fundação" and novo.pavimentos[0].altura == 0.0
     assert jp.nos["Pavimentos"].rowCount() == 2
     assert jp.pilha_desfazer.count() == 1
     jp.pilha_desfazer.undo()

@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.9.3 e C.9.4 Fundação inicial, cota absoluta e campos de identificação
+- Decisões do Eng. Rodrigo: corpos e juntas na aba Modelo; edifício novo começa com "Fundação" de pé-direito 0,00 m; botão para definir a cota absoluta pelo corte esquemático, demais cotas acompanham; Z global = cota absoluta do editor do edifício, elevação na exportação IFC (D-08 respondida; `Projeto.cota_referencia` só informativa, manter ou remover pendente); entram título do edifício, número do projeto, descrição e datas de criação/alteração.
+- C.9.3 (0f497f0): `novo_edificio`, `TIPO_FUNDACAO`, altura 0 só para Fundação (uma repetição), `Edificio.definir_cota_absoluta` (translação, oráculo manual 812,40 − 8,76 = 803,64), `titulo`, `descricao`, `criado_em`, `modificado_em`, `Projeto.numero`, `marcar_alteracao_edificio`.
+- C.9.4 (5a74df5): botão "Definir cota" e clique sobre a cota no corte, diálogo com conversão na borda, tudo no mesmo OK/um desfazer; campos novos nas abas Gerais e Gerenciamento; `edificio()` parte de cópia do original (nenhum campo perdido). Dois testes de tela que esperavam "Térreo" inicial atualizados pela decisão, citada nos testes. Prints 30–36 em `docs/capturas/C9/`, `C9.png` atualizada.
+- Revisão independente: C.9.3 e C.9.4 APROVADOS. Testes: 429 passando.
+- Pendências (não bloqueiam): regerar o print 31 (seta "▶" no nível errado, capturado antes de um ajuste); `assert` em código de produção em `edificio.py`; mensagem de altura negativa na Fundação; `edificio_alterado` sem `strip`; `_ordem_vertical` só com float.
+- Próximo: C.10.2.
+
 ## 05/11/2026 — C.9 Janela "Dados do edifício" e C.10.1 códigos dos critérios
 - Pedidos do Eng. Rodrigo nesta data (com print de referência do TQS, que não entra no repositório): janela de configuração do edifício com corte esquemático, norma, Modelo IV/VI, pavimentos e níveis, atalho para critérios, materiais, cobrimentos, cargas (vento e redução de sobrecarga); aba Critérios no ribbon com critérios por tipo de elemento e identificação única; abas Reservatórios e Muros de arrimo. Viraram os itens C.9 a C.13 e a ordem das abas no PLANEJAMENTO 3 (posição das três abas novas: proposta a confirmar).
 - C.9.1: `Edificio.modelo_estrutural` (IV/VI), padrão IV como hipótese (DUVIDAS D-05).

@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — E.7 [validação] Proposta de tolerâncias (material preparado)
+- `docs/validacao/TOLERANCIAS.md` (v1-proposta): 41 ids TOL-… por grandeza, com métrica da 19.2 (|E − T| ≤ atol + rtol·escala), atol/rtol, escala do lado do TQS, domínios ELEM, EDIF e ISOL, regras gerais R1–R12 (sem tolerância para sinal/convenção/unidade; só após compatibilizar; normalizar a base do TQS; nunca ajustar para passar), o que fazer quando falha. Nenhum valor numérico estava fixado no PLANEJAMENTO: todos são proposta.
+- No domínio ISOL a ordem da 19.2 não é seguida (comprimento 0,5 % × área 2 %), declarado e justificado, com alternativa (comprimento 2 %).
+- Revisão independente do material: 1ª rodada REPROVADA (afirmação de que a ordem valia em todos os domínios); 2ª rodada APROVADA (431f54b).
+- Item `[validação]`: fica `[ ]` no ROADMAP. Pendência técnica: faltam as grandezas kN·m/m, cm²/m e Hz em `estructo.unidades` (D-18 P5) — item próprio.
+
+AGUARDA VALIDAÇÃO: tolerâncias TOL-… v1-proposta em `docs/validacao/TOLERANCIAS.md` (aprovação por id ou em bloco) e respostas da D-18, com a P1 (resolução de impressão das listagens da V22) bloqueante, a P2 (inversão no ISOL) e a P3 (nível da flecha ELS).
+
 ## 05/11/2026 — C.12.3b Mapa de isopletas no editor de vento
 - `estructo_ui/janelas/vento_mapa.py`, `estructo_ui/widgets/mapa_isopletas.py`, `estructo_ui/isopletas.py`: aba "Mapa de isopletas" no editor de vento e botão "Escolher no mapa…"; contorno das UFs (Natural Earth), isopletas do arquivo do escritório com valor em rótulo, zoom e arraste; clique mostra UF e V0 sugerido (regra conservadora D-16) ou "sem sugestão" com o motivo; "Usar este V0" só preenche o formulário (grava no OK, um desfazer). Só o caminho do arquivo vai para as preferências.
 - Revisão independente: APROVADO (0f2d003, 950 testes). Prints `docs/capturas/C12/` 14–23 e `C12-mapa-isopletas.png` (só isopletas sintéticas).

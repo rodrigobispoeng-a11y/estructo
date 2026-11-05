@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — Revisão independente de C.6 a C.8
+- 1ª rodada REPROVADA (5 defeitos), 2ª rodada APROVADA. Commits 3c7f363 (domínio) e 538b54a (telas).
+- C.6: tela mostra cobrimento de concreto armado e protendido (antes só armado, contra a segurança em projeto protendido); origem do protendido em contato com o solo com controle rigoroso mantém a marca de hipótese conservadora; TRRF fora da lista preservado; TRRF booleano é erro. Nota da tabela 7.2 sobre 45 mm no pilar junto à fundação registrada na D-02 (pendente).
+- C.7: coluna "Unidade" na lista de critérios; aviso de valores por edifício/pavimento legível.
+- C.8: objetos acrescentados pela biblioteca recebem id novo (antes podiam repetir id do projeto); leitura estrita (tipos, catálogo, faixa, repetições, UTF-8) e qualquer erro vira mensagem; "Serão invalidados" só considera o que muda e inclui materiais (`afetados_por_aplicacao`).
+- Prints das etapas em `docs/capturas/revisao-C6-C8/` (regra nova: prints de etapas em `docs/capturas/<item>/`). Capturas C6, C7 e C8 atualizadas. Testes: 300 passando.
+- Regras novas do Eng. Rodrigo nesta sessão: prints das etapas da interface; publicar o ramo de trabalho após cada commit (nunca na main nem forçado).
+- Para o Eng. Rodrigo decidir (não bloqueia): material novo ou substituído pela biblioteca invalida todos os resultados (hipótese conservadora, `RESULTADOS_MATERIAL`).
+- Sugestões em aberto (não bloqueiam): faixas de critérios permitem ir abaixo do padrão da norma sem aviso (`estructo/criterios.py`); sobrescritas órfãs ao excluir edifício/pavimento; registrar traceback em log no `except Exception` da abertura de biblioteca; origens longas cortadas nas colunas (texto completo no tooltip).
+- O patch de D.1 citado na pausa (`/mnt/project-files/estructo/wip/`) não está acessível nesta sessão: D.1 recomeça do zero.
+- Próximo: D.1.
+
 ## 05/11/2026 — Pausa (sessão na nuvem trocada a pedido do Eng. Rodrigo)
 - Próxima sessão começa por: (1) revisão independente de C.6 a C.8 (não chegou a terminar; C.6 já está na main sem revisão); (2) D.1.
 - D.1 em andamento, fora do repositório: `/mnt/project-files/estructo/wip/D1-configuracoes-em-andamento.patch` (aplicar com `git apply`). Tem `estructo_ui/preferencias.py` (Preferencias em QSettings, leitura tolerante), `estructo_ui/janelas/configuracoes.py` (abas Geral, Pastas e recuperação, Atalhos com conflito detectado) e a ligação na janela principal (comando programa.configuracoes, temporizador de recuperação, `salvar_recuperacao`, `arquivos_de_recuperacao`, perfil padrão no assistente de novo projeto). Falta: importar QTimer na janela principal, usar as pastas padrão nos diálogos de arquivo, apagar a cópia de recuperação ao salvar, avisar na abertura se há cópias, testes, captura D1.

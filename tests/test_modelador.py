@@ -362,3 +362,27 @@ def test_3d_destacado_antes_do_modelador_continua_destacado_ao_sair(janela):
     janela.registro.executar(md.COMANDO_3D_SO_PLANTA)
     janela.sair_do_modelador()
     assert janela.area.modo_3d == md.DESTACADO and janela.area.janela_3d.isVisible()
+
+
+def test_pavimento_repetido_sem_altura_nao_impede_abrir(qtbot, configuracoes, tmp_path):
+    """Revisão do C.14: altura ausente num pavimento repetido (o arquivo aceita) não derruba a
+    abertura; o seletor explica e Ocorrências aponta o problema."""
+    from estructo_ui.janela_principal import TEXTO_PAVIMENTOS_INVALIDOS
+    e = Edificio("Aurora", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Térreo"),
+                                       Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=3)])
+    dados = arquivo_provisorio.para_dicionario(Projeto(obra=Obra("Aurora"), edificios=[e]))
+    dados["projeto"]["edificios"][0]["pavimentos"][1]["altura"] = None
+    import json
+    caminho = tmp_path / "estragado.json"
+    caminho.write_text(json.dumps(dados), encoding="utf-8")
+    projeto = arquivo_provisorio.abrir(caminho)
+    assert projeto.edificios[0].pavimentos[1].altura is None      # o arquivo aceita
+    j = _janela(qtbot, configuracoes)
+    j.definir_projeto(projeto)                             # não lança
+    seletor = j.ribbon_modelador.seletor_pavimento
+    assert not seletor.isEnabled() and seletor.currentText() == TEXTO_PAVIMENTOS_INVALIDOS
+    assert j.contexto_vistas.pavimento is None
+    textos = [j.lista_ocorrencias.item(i).text() for i in range(j.lista_ocorrencias.count())]
+    assert any("Tipo" in t for t in textos), textos
+    j.entrar_no_modelador()                                # o Modelador abre do mesmo jeito
+    assert j.modelador_ativo

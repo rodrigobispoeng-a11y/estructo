@@ -50,6 +50,7 @@ from estructo_ui.tema.qt import icone, icone_claro
 
 TITULO = "ESTRUCTO"
 SEM_PROJETO = "Sem projeto"
+TEXTO_PAVIMENTOS_INVALIDOS = "Pavimentos com dados inválidos — veja Ocorrências"
 VERSAO_LAYOUT = 1  # aumentar quando a disposição padrão dos painéis mudar
 NOS_PROJETO = (
     ("Critérios", "criterios"), ("Materiais", "materiais"), ("Pavimentos", "pavimentos"), ("Seções", "viga"),
@@ -407,12 +408,18 @@ class JanelaPrincipal(QMainWindow):
         id_ = pav.edificio_id if pav else getattr(self, "_id_edificio_ativo", None)
         return next((e for e in self.projeto.edificios if e.id == id_), self.projeto.edificios[0])
 
+    @staticmethod
+    def _instancias(edificio):
+        """`Edificio.instancias()` protegido: None se os dados dos pavimentos estão estragados (ex.:
+        altura ausente num pavimento repetido, que o arquivo aceita); `validar()` aponta em Ocorrências."""
+        try:
+            return edificio.instancias()
+        except (TypeError, ValueError, AttributeError):
+            return None
+
     def _ocorrencias(self, edificio) -> list[PavimentoAtivo]:
         """Ocorrências do edifício (domínio: `Edificio.instancias()`), do topo para a base."""
-        try:
-            instancias = edificio.instancias()
-        except (TypeError, ValueError):     # dados estragados: Ocorrências já aponta
-            return []
+        instancias = self._instancias(edificio) or []
         return [PavimentoAtivo(edificio.id, i.pavimento_id, i.indice, i.nome) for i in reversed(instancias)]
 
     def _sincronizar_contexto_com_projeto(self) -> None:
@@ -436,12 +443,13 @@ class JanelaPrincipal(QMainWindow):
                                                 edificio.id if edificio else None)
         perfil = self.projeto.perfil_unidades if self.projeto else self.valores_preferencias.perfil_unidades
         ocorrencias = []
-        if edificio is not None:
-            por_chave = {(i.pavimento_id, i.indice): i for i in edificio.instancias()}
-            ocorrencias = [(o, md.rotulo_ocorrencia(por_chave[(o.pavimento_id, o.indice)], perfil))
-                           for o in self._ocorrencias(edificio)]
+        instancias = self._instancias(edificio) if edificio is not None else []
+        for i in reversed(instancias or []):     # uma só chamada protegida para ocorrências e rótulos
+            ocorrencias.append((PavimentoAtivo(edificio.id, i.pavimento_id, i.indice, i.nome),
+                                md.rotulo_ocorrencia(i, perfil)))
         vazio = ("Nenhum projeto aberto" if self.projeto is None else
-                 "Projeto sem edifício" if not edificios else "Edifício sem pavimentos")
+                 "Projeto sem edifício" if not edificios else
+                 TEXTO_PAVIMENTOS_INVALIDOS if instancias is None else "Edifício sem pavimentos")
         self.ribbon_modelador.definir_ocorrencias(ocorrencias, self.contexto_vistas.pavimento, vazio)
 
     def _escolher_edificio_ativo(self, edificio_id: str) -> None:

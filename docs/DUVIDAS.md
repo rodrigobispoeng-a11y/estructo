@@ -46,3 +46,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta: o limite visual de flecha (tabela 13.3, vão/250) vale para vigas e para lajes. Deve haver um critério para cada tipo (VIG e LAJ), com sobrescritas independentes?
 - Hipótese adotada: um só critério, `flecha_denominador`, código LAJ-002, classificado em Lajes, valendo para vigas e lajes. Duplicar exigiria uma chave nova e uma regra de migração para as sobrescritas já gravadas com `flecha_denominador` (hoje valem para os dois tipos); sem essa regra, um arquivo existente perderia a sobrescrita num dos tipos. Comentário `HIPÓTESE (DUVIDAS D-06)` em `estructo/criterios.py`. Se for separado, LAJ-002 continua com a chave atual e o critério de vigas ganha código novo (VIG-002), nunca reaproveitando códigos.
 - Resolve com: decisão do Eng. Rodrigo.
+
+## D-07 — Modelo padrão do corte esquemático do edifício (aberta)
+- Data: 05/11/2026. Item: C.9.2.
+- Pergunta: o corte esquemático fixo à esquerda da janela Dados do edifício seguirá um desenho-modelo padrão, que recebe os títulos dos pavimentos e as cotas. O modelo será fornecido pelo Eng. Rodrigo.
+- Hipótese adotada: desenho provisório simples (níveis, títulos e cotas), em componente isolado com estilo de desenho trocável, marcado "representação provisória" na tela.
+- Resolve com: o modelo padrão do Eng. Rodrigo.

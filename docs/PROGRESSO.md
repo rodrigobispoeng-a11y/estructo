@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.5 Seções
+- `estructo/geometria/secoes.py`: formas retangular, T, L e circular; área, centroide, Iy, Iz e Iyz por fórmulas de polígono (exatas); J de retângulo pela fórmula de Roark (tab. 10.7, erro < 1 %), de círculo exato, de T e L pela soma de retângulos, marcada como aproximada. Oráculos à mão: retângulo 20×60 (A 0,12 m², Iy 0,0036, Iz 0,0004, J 0,00126434 m⁴), quadrado frente a 0,1406·a⁴ (Saint-Venant), círculo d 40, T (A 0,18, zc 0,216667, Iy 0,00615, Iz 0,0046 m⁴) e L (Iyz −0,0015 m⁴).
+- Unidades novas `area_secao` (cm²) e `inercia` (cm⁴) nos perfis de apresentação.
+- `estructo_ui/janelas/secoes.py`: lista de seções, forma com só os parâmetros dela, prévia desenhada em escala com centroide, propriedades calculadas e campo "substituir por" com origem identificada; OK com um passo de desfazer. Nó "Seções" na árvore.
+- Captura `docs/capturas/C5.png`. Testes: 190 passando.
+- Próximo: C.6.
+
 ## 05/11/2026 — C.4 Materiais
 - `estructo/normas/materiais_6118.py`: Eci e Ecs (8.2.8, com αE por agregado e αi), fct,m, fctk,inf e fctk,sup (8.2.5), Es (8.3.5), pesos específicos (8.2.2 e 8.3.3), categorias CA-25/50/60. Fórmulas da NBR 6118:2014; no perfil 2026 a origem avisa que falta conferir (DUVIDAS D-01). Oráculos à mão: C30 granito Eci 30672,46 e Ecs 26838,40 MPa; C25 basalto Eci 33600 MPa; C60 Eci 41611,9 MPa; fct,m C30 2,896 e C70 4,586 MPa.
 - Domínio: `Material.agregado`; validação acusa fck fora de C20 a C90 (8.2.1), agregado desconhecido e nome repetido.

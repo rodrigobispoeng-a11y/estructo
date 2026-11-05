@@ -53,6 +53,12 @@ def criar(nome: str):
         janela = JanelaMateriais(Projeto(obra=Obra("exemplo"), materiais=list(BIBLIOTECA_PADRAO)))
         janela.tabela.selectRow(1)
         return janela
+    if nome == "secoes":
+        from estructo.modelo import Obra, Projeto, Secao
+        from estructo_ui.janelas.secoes import JanelaSecoes
+        return JanelaSecoes(Projeto(obra=Obra("exemplo"), secoes=[
+            Secao("V 20x60", "retangular", {"b": 0.20, "h": 0.60}),
+            Secao("VT 20x60", "T", {"bw": 0.20, "h": 0.60, "bf": 0.80, "hf": 0.10})]))
     raise SystemExit(f"tela desconhecida: {nome}")
 
 

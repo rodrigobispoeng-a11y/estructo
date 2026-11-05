@@ -37,6 +37,8 @@ GRANDEZAS: dict[str, Grandeza] = {g.nome: g for g in (
     Grandeza("pressao", "kPa", {"kPa": 1.0, "kN/m²": 1.0, "tf/m²": KN_POR_TF, "kgf/cm²": KN_POR_KGF * 1e4}),
     Grandeza("resistencia", "MPa", {"MPa": 1.0, "kgf/cm²": KN_POR_KGF * 1e4 / 1000, "kN/cm²": 10.0}),
     Grandeza("peso_especifico", "kN/m³", {"kN/m³": 1.0, "tf/m³": KN_POR_TF}),
+    Grandeza("area_secao", "m²", {"m²": 1.0, "cm²": 1e-4, "mm²": 1e-6}),
+    Grandeza("inercia", "m⁴", {"m⁴": 1.0, "cm⁴": 1e-8, "mm⁴": 1e-12}),
     Grandeza("angulo", "rad", {"rad": 1.0, "°": math.pi / 180}),
     Grandeza("adimensional", "", {"": 1.0, "%": 0.01}),
 )}
@@ -45,10 +47,10 @@ GRANDEZAS: dict[str, Grandeza] = {g.nome: g for g in (
 PERFIS: dict[str, dict[str, str]] = {
     "TQS": {"comprimento": "m", "dimensao_secao": "cm", "comprimento_armadura": "mm", "forca": "tf",
             "momento": "tf·m", "forca_por_comprimento": "tf/m", "pressao": "tf/m²", "resistencia": "MPa",
-            "peso_especifico": "tf/m³", "angulo": "°", "adimensional": ""},
+            "peso_especifico": "tf/m³", "area_secao": "cm²", "inercia": "cm⁴", "angulo": "°", "adimensional": ""},
     "SI": {"comprimento": "m", "dimensao_secao": "cm", "comprimento_armadura": "mm", "forca": "kN",
            "momento": "kN·m", "forca_por_comprimento": "kN/m", "pressao": "kN/m²", "resistencia": "MPa",
-           "peso_especifico": "kN/m³", "angulo": "°", "adimensional": ""},
+           "peso_especifico": "kN/m³", "area_secao": "cm²", "inercia": "cm⁴", "angulo": "°", "adimensional": ""},
 }
 PERFIL_PADRAO = "TQS"
 

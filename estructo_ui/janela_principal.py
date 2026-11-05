@@ -26,6 +26,7 @@ from estructo_ui.desfazer import AlterarValor
 from estructo_ui.inspector import Inspector
 from estructo_ui.janelas.edificio import JanelaEdificio, SubstituirEdificio
 from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
+from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto, atributos_do_projeto
 from estructo_ui.ribbon import ABAS, Ribbon
 from estructo_ui.tema import CORES
@@ -35,7 +36,7 @@ TITULO = "ESTRUCTO"
 SEM_PROJETO = "Sem projeto"
 VERSAO_LAYOUT = 1  # aumentar quando a disposição padrão dos painéis mudar
 NOS_PROJETO = (
-    ("Critérios", "criterios"), ("Materiais", "materiais"), ("Pavimentos", "pavimentos"),
+    ("Critérios", "criterios"), ("Materiais", "materiais"), ("Pavimentos", "pavimentos"), ("Seções", "viga"),
     ("Vistas", "planta"), ("Ações", "cargas"), ("Modelo analítico", "eixos"),
     ("Resultados", "resultados"), ("Pranchas", "pranchas"),
 )
@@ -424,6 +425,12 @@ class JanelaPrincipal(QMainWindow):
             item = QStandardItem(icone("materiais"), m.nome)
             item.setData(("material", m.id))
             no.appendRow(item)
+        no = self.nos["Seções"]
+        no.removeRows(0, no.rowCount())
+        for s in (self.projeto.secoes if self.projeto else []):
+            item = QStandardItem(icone("viga"), s.nome)
+            item.setData(("secao", s.id))
+            no.appendRow(item)
 
     def _ao_clicar_duas_vezes(self, indice) -> None:
         item = self.modelo_arvore.itemFromIndex(indice)
@@ -432,6 +439,8 @@ class JanelaPrincipal(QMainWindow):
             self.editar_edificio()
         elif item is self.nos["Materiais"] or (isinstance(dado, tuple) and dado[0] == "material"):
             self.editar_materiais()
+        elif item is self.nos["Seções"] or (isinstance(dado, tuple) and dado[0] == "secao"):
+            self.editar_secoes()
         elif isinstance(dado, tuple) and dado[0] in ("edificio", "pavimento"):
             self.editar_edificio(dado[1])
 
@@ -456,6 +465,14 @@ class JanelaPrincipal(QMainWindow):
         janela = JanelaMateriais(self.projeto, self)
         if janela.exec():
             self.pilha_desfazer.push(SubstituirMateriais(self.projeto, janela.materiais()))
+
+    def editar_secoes(self) -> None:
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        janela = JanelaSecoes(self.projeto, self)
+        if janela.exec():
+            self.pilha_desfazer.push(SubstituirSecoes(self.projeto, janela.secoes))
 
     def _estado(self, nome_icone: str, texto: str) -> None:
         self.simbolo_estado.setPixmap(icone(nome_icone).pixmap(16, 16))
@@ -541,6 +558,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.edificio", self.editar_edificio)
         r.definir_acao("projeto.pavimentos", self.editar_edificio)
         r.definir_acao("projeto.materiais", self.editar_materiais)
+        r.definir_acao("projeto.secoes", self.editar_secoes)
         r.definir_acao("janela.paineis", self._mostrar_menu_paineis)
         r.definir_acao("editar.desfazer", self.pilha_desfazer.undo)
         r.definir_acao("editar.refazer", self.pilha_desfazer.redo)

@@ -11,6 +11,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+from estructo.geometria.secoes import SecaoInvalida, validar_parametros
+
 ERRO, AVISO = "erro", "aviso"
 
 TIPOS_PAVIMENTO = ("Fundação", "Térreo", "Tipo", "Cobertura", "Outro")
@@ -127,6 +129,7 @@ class Secao:
     nome: str = ""
     forma: str = "retangular"
     parametros: dict[str, float] = field(default_factory=dict)   # m (b, h, bf, hf, d...)
+    overrides: dict[str, float] = field(default_factory=dict)    # propriedade → valor do usuário (m², m⁴)
     id: str = field(default_factory=novo_id)
 
 
@@ -265,11 +268,18 @@ def validar(projeto: Projeto) -> list[Problema]:
             p.append(Problema(ERRO, f"{b}.peso_especifico", f"{m.nome}: peso específico deve ser maior que zero."))
     for i, s in enumerate(projeto.secoes):
         b = f"secoes[{i}]"
-        if s.forma not in FORMAS_SECAO:
-            p.append(Problema(ERRO, f"{b}.forma", f"{s.nome}: forma desconhecida ({s.forma})."))
-        for chave, valor in s.parametros.items():
+        if not s.nome.strip():
+            p.append(Problema(ERRO, f"{b}.nome", "Seção sem nome."))
+        elif [x.nome for x in projeto.secoes].count(s.nome) > 1:
+            p.append(Problema(ERRO, f"{b}.nome", f"Nome de seção repetido: {s.nome}."))
+        try:
+            validar_parametros(s.forma, s.parametros)
+        except SecaoInvalida as erro:
+            sufixo = f".{erro.parametro}" if erro.parametro else ""
+            p.append(Problema(ERRO, f"{b}.parametros{sufixo}", f"{s.nome}: {erro}."))
+        for chave, valor in s.overrides.items():
             if not _finito(valor) or valor <= 0:
-                p.append(Problema(ERRO, f"{b}.parametros.{chave}", f"{s.nome}: {chave} deve ser maior que zero."))
+                p.append(Problema(ERRO, f"{b}.overrides.{chave}", f"{s.nome}: valor substituto de {chave} deve ser maior que zero."))
     ids = projeto.todos_os_ids()
     repetidos = {i for i in ids if ids.count(i) > 1}
     for i in sorted(repetidos):

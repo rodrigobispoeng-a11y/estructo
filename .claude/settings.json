@@ -16,8 +16,7 @@
       "PowerShell(git add:*)",
       "PowerShell(git commit:*)",
       "Read(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/**)",
-      "Edit(./**)",
-      "Write(./**)"
+      "Edit(./**)"
     ],
     "deny": [
       "Bash(git push:*)",
@@ -29,15 +28,7 @@
       "Edit(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/Nokkentved*/**)",
       "Edit(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/BlocoCalc*/**)",
       "Edit(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/MuroCalc*/**)",
-      "Edit(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/ProCalc*/**)",
-      "Write(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/FNSvigas*/**)",
-      "Write(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/SapCalc*/**)",
-      "Write(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/FundaCalc*/**)",
-      "Write(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/CalcPunc*/**)",
-      "Write(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/Nokkentved*/**)",
-      "Write(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/BlocoCalc*/**)",
-      "Write(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/MuroCalc*/**)",
-      "Write(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/ProCalc*/**)"
+      "Edit(D:/OneDrive/PROJETOS/.PROGRAMAÇÃO/ProCalc*/**)"
     ]
   }
 }

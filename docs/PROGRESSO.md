@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — A.1 Esqueleto do repositório
+- Pacotes `estructo/` (domínio, `__version__ = 0.1.0.dev0`) e `estructo_ui/` (janela principal vazia), `app.py`, `pytest.ini`, `requirements.txt` (PySide6-Essentials 6.12.0) e `requirements-dev.txt` (pytest 9.2.0, pytest-qt 4.5.0), CI em `windows-latest` com Qt `offscreen`.
+- Testes: 3 passando (versão, janela abre, `estructo/` não importa Qt). Executado na sessão na nuvem (Linux, Qt offscreen); o CI confirma no Windows.
+- Escolhido `PySide6-Essentials` (sem os módulos extras de 3D e web) até o ADR do renderer no G02.
+- Próximo: A.2.
+
 ## 05/11/2026 — Preparação dos agentes
 - Criados `CLAUDE.md`, `docs/ROADMAP.md` (ordem: interface primeiro, decisão do Eng. Rodrigo em
   05/11/2026), `.claude/agents/` (dev-interface, engenheiro-estrutural, integrador, revisor),

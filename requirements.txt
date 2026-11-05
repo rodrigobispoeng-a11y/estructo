@@ -1,0 +1,2 @@
+# Licenças registradas em docs/inventario/LICENCAS.md (item A.3)
+PySide6-Essentials==6.12.0

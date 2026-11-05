@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.1 Modelo de domínio mínimo
+- `estructo/modelo/`: Obra, Projeto, Edifício, Pavimento, Material, Seção e Critério como dataclasses, em unidades internas (m, MPa, kN/m³, rad); IDs UUID persistentes; `Projeto.revisao` com `registrar_alteracao()`; `validar()` devolve problemas (erro ou aviso) com o caminho do campo; projeto com erro é "incompleto", mas pode ser salvo.
+- `estructo/modelo/arquivo_provisorio.py`: JSON identificado como provisório (`formato`, `versao_formato`, aviso), leitura estrita (campo desconhecido ou versão diferente = erro claro) e gravação atômica.
+- Critério guarda só o item da norma em `referencia`, nunca o texto.
+- Testes: 19 novos (validação campo a campo, ida e volta pelo arquivo, arquivo estranho recusado). Total 135.
+- Próximo: C.2 (assistente Novo projeto, ligando salvar/abrir na janela).
+
 ## 05/11/2026 — Revisão do lote B (B.1 a B.6)
 - Revisor independente; corrigido:
   - leitura de números: "1.500" e formas iguais (podem valer 1,5 ou 1500) agora são recusadas com pedido de esclarecimento; "1_000", "1,234.5" e milhar fora do lugar são inválidos;

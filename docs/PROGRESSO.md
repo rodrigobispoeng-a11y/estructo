@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — E.5 Protocolo TQS e manifesto de caso
+- `docs/validacao/PROTOCOLO-TQS.md` (papéis e aprovações, versões do TQS, perfil de norma 19.1A, público × privado, ciclo do caso, estrutura do `estructo-baselines`, definição restrita de paridade declarada) e `estructo/validacao/manifesto.py` (esquema do manifesto de caso com leitura/gravação JSON estrita, estados, validação por caminho, hashes SHA-256; nenhum valor de tolerância ou de baseline), testes com manifestos fictícios.
+- Hipóteses adotadas como recomendação: DUVIDAS D-15. O texto da D-15 entrou no commit e143b3f (do C.12.3a), e o commit 27d73f4 reordenou o DUVIDAS.
+- O protocolo em si aguarda aprovação do Eng. Rodrigo (seção 9: amostragem da conferência, formato do relatório de comparação, publicação de comparações) — não bloqueia o restante.
+- Revisão independente: APROVADO (27d73f4, 107 testes).
+- Pendências (não bloqueiam): erro de chave repetida sem caminho completo; erros de cabeçalho param a leitura (registrar a exceção no protocolo); o comando de linha imprime "paridade declarada" mesmo sem conferir hashes (deve dizer "hashes não conferidos"); teste do SHA-256 não exercita `sha256_arquivo`; marca "(D-15)" faltando no protocolo para o VAL-00.
+
 ## 05/11/2026 — D.2.2 Tela das tabelas de camadas CAD
 - `estructo_ui/janelas/camadas_cad.py` (aba Detalhamento, grupo "Exportação CAD"), `estructo_ui/camadas_cad.py`, `estructo_ui/tema/aci.py`: importar LAYERST.DAT escolhendo o tipo de desenho e a codificação, uma aba por tipo, regras com cor ACI (amostra aproximada + número), codificação usada e problemas da leitura com linha; linhas recusadas pedem confirmação; arquivo sem regra válida é recusado; remover pergunta antes. Só caminho e codificação ficam nas preferências; o arquivo nunca é gravado; arquivo sumido vira aviso. Fora do desfazer (preferência do usuário). Decisões em DUVIDAS D-14 (8).
 - Revisão independente: APROVADO (bc31c0f, 723 testes). Prints `docs/capturas/D2/` 01–10 e `D2.png`.

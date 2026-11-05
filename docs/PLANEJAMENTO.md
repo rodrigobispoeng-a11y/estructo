@@ -69,7 +69,7 @@ O roadmap técnico (seção 16) leva muito tempo até o primeiro dimensionamento
 | R4 Edifício completo | Modelo VI, estabilidade e segunda ordem, dimensionamento integrado, reconciliação e produção | G08, G09, G10, G11, G11A |
 | R5 Capacidades avançadas | Construção incremental, reologia, protensão, dinâmica e liberação geral | G12, G13, G14, G15 |
 
-O R1 usa o que a família já faz hoje com o TQS: leitura da listagem GREANA, dos esforços exportados e da planta de formas em DXF (CalcPunc, Nokkentved), e escrita para o editor de armação do TQS por Python (CalcPunc/PavPlus). Isso também fornece a infraestrutura para extrair baselines na validação (seção 19).
+O R1 usa o que a família já faz hoje com o TQS: leitura da listagem GREANA, dos esforços exportados e da planta de formas em DXF (CalcPunc, Nokkentved), e escrita para o editor de armação do TQS por Python (CalcPunc/PavPlus). [v0.5] A leitura por arquivos texto e DXF funciona em todas as versões. A integração por Python só existe na **V25**: na V22 e na V23 o R1 trabalha apenas por arquivos, e a volta de armaduras para o TQS fica restrita à V25. Isso também fornece a infraestrutura para extrair baselines na validação (seção 19).
 
 ### 2.1 Modo de desenvolvimento: agentes de IA com coordenação do engenheiro [v0.5]
 Decisão de 05/11/2026: a implementação será feita por agentes de IA trabalhando de forma contínua (computador ligado 24 h), com o Eng. Rodrigo validando e coordenando. Consequências para o plano:
@@ -817,7 +817,7 @@ Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isol
 | D-03 | Resolução de colisão automática ou assistida | **Decidido em 05/11/2026: assistida, com menu de avisos e proposta automática por situação (12.4)** |
 | D-04 | Formatos de saída | **Decidido em 05/11/2026: DWG, DXF, PDF e IFC obrigatórios**; biblioteca DWG por ADR no G03 |
 | D-05 | Plataforma | Windows primeiro (o hardware de referência é Windows 11) |
-| D-06 | Versão do TQS usada como baseline | **Decidido em 05/11/2026: V22 plena é o baseline principal de aceite; V23 estudante é usada só como validação complementar** (conferência cruzada e diferenças entre versões), nunca como única evidência de um gate |
+| D-06 | Versão do TQS usada como baseline | **Decidido em 05/11/2026: V22 plena é o baseline principal de aceite; V23 estudante é usada só como validação complementar** (conferência cruzada e diferenças entre versões), nunca como única evidência de um gate. **Em revisão (P13):** se a V25 for de uso contínuo e implementar a edição de norma adotada, ela passa a ser a candidata natural a baseline principal, porque o Python permite automatizar a extração dos resultados |
 
 ### 20.3 Decisões de arquitetura pendentes (ADR)
 Unidades canônicas (G00), formato de projeto (G01), renderer (G02), motor vetorial 2D e kernel geométrico (G03), perfil IFC (G03), backend de solver (G04), caminho Trimble (recomendado: só verificador externo).
@@ -827,7 +827,8 @@ Unidades canônicas (G00), formato de projeto (G01), renderer (G02), motor vetor
 - ~~P2. Quem desenvolve?~~ Respondida: agentes de IA trabalhando continuamente, com o Eng. Rodrigo validando e coordenando (2.1).
 - ~~P3. Para quem é o Estructo?~~ Respondida: uso próprio no início, depois código aberto (D-02).
 - P12. Os motores dos apps pagos da família (SapataCalc, FundaCalc, CalcPunc, FNSvigas, Nokkentved, MuroCalc) podem entrar no Estructo como código aberto? Se não, o Estructo usa esses motores como dependência privada opcional, ou os reescreve.
-- P4. ~~Versão do TQS~~ Respondida: V22 plena e V23 estudante. Ainda abertas: quais módulos a V22 tem (Modelo VI, vento dinâmico, incremental, protensão)? O Python do editor de armação está ativo? Qual edifício real será o CT-17?
+- P4. ~~Versão do TQS e Python~~ Respondida: V22 plena e V23 estudante, **nenhuma com integração Python**; há acesso a uma **V25 com Python**. Ainda abertas: quais módulos a V22 tem (Modelo VI, vento dinâmico, incremental, protensão)? Qual edifício real será o CT-17?
+- P13. Que tipo de acesso é o da V25 (licença plena e de uso contínuo, ou eventual)? Qual edição da NBR 6118 cada versão (V22, V23, V25) implementa? Isso decide D-06: comparar o Estructo, feito pela NBR 6118:2026, com uma versão do TQS de outra edição mistura diferença de norma com erro de cálculo.
 - ~~P5. Hardware~~ Respondida (14.4). Falta só a resolução do monitor usado nos ensaios.
 - P6. ~~DWG~~ Respondida: DWG, DXF, PDF e IFC. Ainda aberta: existe padrão de penas e camadas do escritório (ou seguir o do TQS)?
 - P7. Escopo estrutural da primeira versão útil: vigas, pilares e lajes maciças? Nervuradas, treliçadas, protendidas e paredes de concreto entram quando?

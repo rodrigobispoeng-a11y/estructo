@@ -1,0 +1,96 @@
+"""Unidades canônicas e conversões de apresentação (ADR-0001). Sem Qt.
+
+O domínio guarda sempre a unidade interna da grandeza. A tela converte na borda com
+`para_interna` e `de_interna`. Fator tf→kN com g = 9,80665 m/s² (gravidade padrão, 3ª CGPM, 1901).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+G_PADRAO = 9.80665          # m/s²
+KN_POR_TF = G_PADRAO        # 1 tf = 1000 kg × 9,80665 m/s² = 9,80665 kN
+KN_POR_KGF = G_PADRAO / 1000
+
+
+@dataclass(frozen=True)
+class Grandeza:
+    nome: str
+    interna: str
+    fatores: dict[str, float]   # unidade → quanto vale 1 unidade em unidade interna
+
+    def fator(self, unidade: str) -> float:
+        try:
+            return self.fatores[unidade]
+        except KeyError:
+            raise ValueError(f"unidade '{unidade}' não serve para {self.nome}") from None
+
+
+GRANDEZAS: dict[str, Grandeza] = {g.nome: g for g in (
+    Grandeza("comprimento", "m", {"m": 1.0, "cm": 0.01, "mm": 0.001}),
+    Grandeza("dimensao_secao", "m", {"cm": 0.01, "m": 1.0, "mm": 0.001}),
+    Grandeza("comprimento_armadura", "mm", {"mm": 1.0, "cm": 10.0}),
+    Grandeza("forca", "kN", {"kN": 1.0, "tf": KN_POR_TF, "kgf": KN_POR_KGF, "N": 0.001}),
+    Grandeza("momento", "kN·m", {"kN·m": 1.0, "tf·m": KN_POR_TF, "kgf·m": KN_POR_KGF, "kN·cm": 0.01}),
+    Grandeza("forca_por_comprimento", "kN/m", {"kN/m": 1.0, "tf/m": KN_POR_TF}),
+    Grandeza("pressao", "kPa", {"kPa": 1.0, "kN/m²": 1.0, "tf/m²": KN_POR_TF, "kgf/cm²": KN_POR_KGF * 1e4}),
+    Grandeza("resistencia", "MPa", {"MPa": 1.0, "kgf/cm²": KN_POR_KGF * 1e4 / 1000, "kN/cm²": 10.0}),
+    Grandeza("peso_especifico", "kN/m³", {"kN/m³": 1.0, "tf/m³": KN_POR_TF}),
+    Grandeza("angulo", "rad", {"rad": 1.0, "°": math.pi / 180}),
+    Grandeza("adimensional", "", {"": 1.0, "%": 0.01}),
+)}
+
+# Perfis de apresentação. "TQS" é o padrão (pedido do Eng. Rodrigo, ADR-0001).
+PERFIS: dict[str, dict[str, str]] = {
+    "TQS": {"comprimento": "m", "dimensao_secao": "cm", "comprimento_armadura": "mm", "forca": "tf",
+            "momento": "tf·m", "forca_por_comprimento": "tf/m", "pressao": "tf/m²", "resistencia": "MPa",
+            "peso_especifico": "tf/m³", "angulo": "°", "adimensional": ""},
+    "SI": {"comprimento": "m", "dimensao_secao": "cm", "comprimento_armadura": "mm", "forca": "kN",
+           "momento": "kN·m", "forca_por_comprimento": "kN/m", "pressao": "kN/m²", "resistencia": "MPa",
+           "peso_especifico": "kN/m³", "angulo": "°", "adimensional": ""},
+}
+PERFIL_PADRAO = "TQS"
+
+
+def grandeza(nome: str) -> Grandeza:
+    try:
+        return GRANDEZAS[nome]
+    except KeyError:
+        raise ValueError(f"grandeza desconhecida: {nome}") from None
+
+
+def para_interna(valor: float, nome_grandeza: str, unidade: str) -> float:
+    return valor * grandeza(nome_grandeza).fator(unidade)
+
+
+def de_interna(valor: float, nome_grandeza: str, unidade: str) -> float:
+    return valor / grandeza(nome_grandeza).fator(unidade)
+
+
+def unidade_de_apresentacao(nome_grandeza: str, perfil: str = PERFIL_PADRAO) -> str:
+    return PERFIS[perfil][nome_grandeza]
+
+
+def ler_numero(texto: str) -> float:
+    """Número digitado no padrão brasileiro: vírgula decimal, ponto ou espaço de milhar opcionais.
+
+    Aceita também ponto decimal quando não há vírgula e o ponto não separa milhares ("2.5").
+    """
+    t = texto.strip().replace(" ", "").replace(" ", "")
+    if not t:
+        raise ValueError("vazio")
+    if "," in t:
+        t = t.replace(".", "").replace(",", ".")
+    elif t.count(".") > 1 or (t.count(".") == 1 and len(t.split(".")[1]) == 3 and len(t.split(".")[0].lstrip("-")) <= 3
+                               and t.split(".")[0].lstrip("-") not in ("", "0")):
+        t = t.replace(".", "")  # "30.672" = trinta mil seiscentos e setenta e dois
+    valor = float(t)
+    if not math.isfinite(valor):
+        raise ValueError("número inválido")
+    return valor
+
+
+def formatar_numero(valor: float, casas: int = 2) -> str:
+    """Formato brasileiro: vírgula decimal, ponto de milhar."""
+    texto = f"{valor:,.{casas}f}"
+    return texto.replace(",", "\u0000").replace(".", ",").replace("\u0000", ".")

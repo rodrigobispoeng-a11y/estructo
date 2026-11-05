@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — B.5 Componentes de entrada
+- `estructo/unidades.py` (domínio, sem Qt): grandezas com unidade interna do ADR-0001, fatores de conversão (tf→kN com g = 9,80665), perfis de apresentação "TQS" (padrão: tf, tf·m, tf/m, tf/m², seções em cm) e "SI"; leitura e escrita de números no padrão brasileiro. Testes com oráculos calculados à mão (1 tf = 9,80665 kN; 1 kgf/cm² = 98,0665 kPa; 300 kgf/cm² = 29,41995 MPa).
+- `estructo_ui/entrada.py`: `CampoNumerico` (unidade fora do campo, conversão na borda, mínimo/máximo e validação extra, erro com ícone e texto, "(vários)" para seleção múltipla), `CampoEscolha` (com estado misto), `BarraAplicarCancelar` (Aplicar só com tudo válido e algo alterado, motivo escrito), `TabelaEditavel` (colunas declaradas, unidade no cabeçalho, célula inválida com ícone, fundo e dica).
+- Hipótese registrada: "30.672" é lido como 30672 (ponto de milhar, padrão brasileiro); "2.5" e "0.125" como decimais.
+- Amostra atualizada; captura `docs/capturas/B5.png`. Testes: 94 passando.
+- Próximo: B.6.
+
 ## 05/11/2026 — B.4 Sistema de comandos
 - `estructo_ui/comandos.py`: registro central (id, rótulo, ícone, aba, grupo, atalho). Ribbon, botões da barra superior, pesquisa e atalhos passam por `RegistroComandos.executar`; comando sem ação avisa "em construção".
 - Pesquisa na barra superior (Ctrl+F) com sugestões; Enter executa o primeiro achado; a pesquisa ignora acento e caixa ("consistencia" acha "Consistência do modelo").

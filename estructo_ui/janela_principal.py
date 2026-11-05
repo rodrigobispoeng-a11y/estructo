@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QSize, QStringListModel, Qt
+from PySide6.QtCore import QSettings, QSize, QStringListModel, Qt, QTimer
 from PySide6.QtGui import QStandardItem, QStandardItemModel, QUndoStack
 from PySide6.QtWidgets import (
     QCheckBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
@@ -23,18 +23,22 @@ import estructo
 from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo_provisorio
 from estructo.unidades import unidade_de_apresentacao
-from estructo_ui.comandos import RegistroComandos
+from estructo_ui import recuperacao
+from estructo_ui.comandos import ConflitoDeAtalho, RegistroComandos
 from estructo_ui.desfazer import AlterarValor
 from estructo_ui.inspector import Inspector
 from estructo_ui.janela_principal_util import faixa_aviso
 from estructo.modelo import biblioteca
 from estructo_ui.janelas.biblioteca import JanelaAplicarBiblioteca, SubstituirPorBiblioteca
+from estructo_ui.janelas.configuracoes import JanelaConfiguracoes
 from estructo_ui.janelas.criterios import JanelaCriterios, SubstituirCriterios
 from estructo_ui.janelas.durabilidade import JanelaDurabilidade, SubstituirDurabilidade
 from estructo_ui.janelas.edificio import AplicarDadosEdificio, JanelaEdificio, edificio_novo
 from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
 from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto, atributos_do_projeto
+from estructo_ui.janelas.recuperacao import ABRIR, DESCARTAR, JanelaRecuperacao
+from estructo_ui.preferencias import Preferencias, ValoresPreferencias
 from estructo_ui.ribbon import ABAS, ATALHO_CRITERIOS_DA_ABA, COMANDO_CRITERIOS, COMANDO_CRITERIOS_POR_TIPO, Ribbon
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
@@ -128,6 +132,10 @@ class JanelaPrincipal(QMainWindow):
     def __init__(self, configuracoes: QSettings | None = None) -> None:
         super().__init__()
         self.configuracoes = configuracoes or configuracoes_do_usuario()
+        # Preferências do usuário (D.1): mesmo QSettings, chaves "preferencias/..."
+        self.preferencias = Preferencias(self.configuracoes)
+        self.valores_preferencias: ValoresPreferencias = self.preferencias.ler()
+        self._id_recuperacao: str | None = None   # nome da cópia de recuperação do projeto aberto
         self.setObjectName("janelaPrincipal")
         self.setWindowTitle(f"{TITULO} {estructo.__version__}")
         self.resize(1366, 768)
@@ -200,6 +208,12 @@ class JanelaPrincipal(QMainWindow):
         self._geometria_padrao = self.saveGeometry()
         self._estado_padrao = self.saveState(VERSAO_LAYOUT)
         self.restaurar_layout_do_usuario()
+
+        # Recuperação automática (D.1): o intervalo vem das preferências
+        self.temporizador_recuperacao = QTimer(self)
+        self.temporizador_recuperacao.setObjectName("temporizadorRecuperacao")
+        self.temporizador_recuperacao.timeout.connect(self.salvar_recuperacao)
+        self._aplicar_preferencias()
 
     # --- construção -------------------------------------------------------------------
     def _area_de_vistas(self, titulo: str, tipo: str) -> QTabWidget:
@@ -325,6 +339,9 @@ class JanelaPrincipal(QMainWindow):
         if not self.pode_descartar_alteracoes():
             evento.ignore()
             return
+        # Fechamento normal: o usuário salvou ou descartou; a cópia de recuperação não serve mais
+        self.temporizador_recuperacao.stop()
+        self._apagar_recuperacao()
         self.salvar_layout_do_usuario()
         super().closeEvent(evento)
 
@@ -381,8 +398,7 @@ class JanelaPrincipal(QMainWindow):
         alterado = self.projeto is not None and not self.pilha_desfazer.isClean()
         self.item_projeto.setText(nome)
         self.barra_topo.titulo.setText(f"{TITULO} | {nome}{' *' if alterado else ''}")
-        perfil = self.projeto.perfil_unidades if self.projeto else "TQS"
-        self.unidades.setText(f"Unidades: {unidade_de_apresentacao('forca', perfil)} · m · cm")
+        self._atualizar_unidades()
         self.lista_ocorrencias.clear()
         self._atualizar_no_pavimentos()
         self._atualizar_no_materiais()
@@ -404,6 +420,15 @@ class JanelaPrincipal(QMainWindow):
             self._estado("aviso", f"Projeto incompleto • {erros} pendência(s) em Ocorrências")
         else:
             self._estado("ok", "Dados do projeto completos")
+
+    def _atualizar_unidades(self) -> None:
+        # Sem projeto aberto, mostra o perfil das preferências (o que um projeto novo vai usar)
+        perfil = self.projeto.perfil_unidades if self.projeto else self.valores_preferencias.perfil_unidades
+        try:
+            forca = unidade_de_apresentacao('forca', perfil)
+        except KeyError:
+            forca = "?"   # perfil desconhecido no arquivo: validar() já aponta em Ocorrências
+        self.unidades.setText(f"Unidades: {forca} · m · cm")
 
     def _atualizar_no_pavimentos(self) -> None:
         no = self.nos["Pavimentos"]
@@ -528,7 +553,8 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return False
         if caminho is None:
-            sugestao = "biblioteca" + biblioteca.EXTENSAO
+            pasta = Path(self.preferencias.pasta_para_dialogo("bibliotecas"))
+            sugestao = str(pasta / ("biblioteca" + biblioteca.EXTENSAO))
             caminho, _ = QFileDialog.getSaveFileName(
                 self, "Salvar como biblioteca", sugestao, f"Biblioteca Estructo (*{biblioteca.EXTENSAO})")
             if not caminho:
@@ -549,7 +575,8 @@ class JanelaPrincipal(QMainWindow):
             return False
         if caminho is None:
             caminho, _ = QFileDialog.getOpenFileName(
-                self, "Aplicar biblioteca", "", f"Biblioteca Estructo (*{biblioteca.EXTENSAO});;JSON (*.json)")
+                self, "Aplicar biblioteca", self.preferencias.pasta_para_dialogo("bibliotecas"),
+                f"Biblioteca Estructo (*{biblioteca.EXTENSAO});;JSON (*.json)")
             if not caminho:
                 return False
         # Qualquer falha ao ler ou comparar a biblioteca vira mensagem ao usuário; o projeto não
@@ -589,6 +616,9 @@ class JanelaPrincipal(QMainWindow):
         self.texto_estado.setText(texto)
 
     def definir_projeto(self, projeto: Projeto | None, caminho=None, avisos_de_leitura=None) -> None:
+        # Troca de projeto só chega aqui depois de salvar ou descartar o anterior: a cópia dele sai
+        self._apagar_recuperacao()
+        self._id_recuperacao = None
         self.projeto, self.caminho_projeto = projeto, caminho
         self.avisos_de_leitura = list(avisos_de_leitura or [])
         self.pilha_desfazer.clear()
@@ -612,7 +642,7 @@ class JanelaPrincipal(QMainWindow):
     def novo_projeto(self) -> None:
         if not self.pode_descartar_alteracoes():
             return
-        assistente = AssistenteNovoProjeto(self)
+        assistente = AssistenteNovoProjeto(self, perfil_padrao=self.valores_preferencias.perfil_unidades)
         if assistente.exec():
             self.definir_projeto(assistente.projeto())
             self.pilha_desfazer.resetClean()  # projeto novo ainda não está em disco
@@ -623,7 +653,8 @@ class JanelaPrincipal(QMainWindow):
             return False
         if caminho is None:
             caminho, _ = QFileDialog.getOpenFileName(
-                self, "Abrir projeto", "", f"Projeto Estructo (*{arquivo_provisorio.EXTENSAO});;JSON (*.json)")
+                self, "Abrir projeto", self.preferencias.pasta_para_dialogo("projetos"),
+                f"Projeto Estructo (*{arquivo_provisorio.EXTENSAO});;JSON (*.json)")
             if not caminho:
                 return False
         avisos: list[str] = []
@@ -647,7 +678,11 @@ class JanelaPrincipal(QMainWindow):
             return False
         caminho = self.caminho_projeto
         if como or caminho is None:
-            sugestao = (self.projeto.obra.nome or "projeto") + arquivo_provisorio.EXTENSAO
+            nome = (self.projeto.obra.nome or "projeto") + arquivo_provisorio.EXTENSAO
+            # "Salvar como" de um projeto já salvo sugere a pasta dele; senão, a pasta de projetos (D.1)
+            pasta = (Path(self.caminho_projeto).parent if self.caminho_projeto
+                     else Path(self.preferencias.pasta_para_dialogo("projetos")))
+            sugestao = str(pasta / nome)
             caminho, _ = QFileDialog.getSaveFileName(
                 self, "Salvar projeto", sugestao, f"Projeto Estructo (*{arquivo_provisorio.EXTENSAO})")
             if not caminho:
@@ -659,6 +694,8 @@ class JanelaPrincipal(QMainWindow):
         except (OSError, ValueError) as erro:
             QMessageBox.critical(self, "Não foi possível salvar", f"{caminho}\n\n{erro}")
             return False
+        self._apagar_recuperacao()     # salvo normalmente: a cópia de recuperação não serve mais (D.1)
+        self._id_recuperacao = None
         self.caminho_projeto = caminho
         self.pilha_desfazer.setClean()
         situacao = " (incompleto)" if self.projeto.incompleto() else ""
@@ -692,20 +729,10 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("editar.desfazer", self.pilha_desfazer.undo)
         r.definir_acao("editar.refazer", self.pilha_desfazer.redo)
         r.definir_acao("programa.pesquisar", self._focar_pesquisa)
+        r.definir_acao("programa.configuracoes", self.abrir_configuracoes)
         r.emConstrucao.connect(self._comando_em_construcao)
-        for comando in r.todos():
-            acao = r.qaction(comando.id, self)
-            if self._tecla_simples(r.atalho(comando.id)):
-                # P, V, L...: só nas vistas, para não roubar a digitação em tabelas, listas e campos
-                acao.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-                self.centralWidget().addAction(acao)
-            else:
-                self.addAction(acao)
-        for id_, botao in self.barra_topo.botoes.items():
-            botao.setToolTip(f"{r.obter(id_).rotulo} ({r.atalho(id_)})" if r.atalho(id_) else r.obter(id_).rotulo)
-        for id_, botao in self.ribbon.botoes.items():
-            if r.atalho(id_):
-                botao.setToolTip(f"{botao.text()} ({r.atalho(id_)})")
+        self._posicionar_atalhos()
+        r.atalhosAlterados.connect(self._posicionar_atalhos)
         self.pilha_desfazer.canUndoChanged.connect(self.barra_topo.botoes["editar.desfazer"].setEnabled)
         self.pilha_desfazer.canRedoChanged.connect(self.barra_topo.botoes["editar.refazer"].setEnabled)
         self.barra_topo.botoes["editar.desfazer"].setEnabled(False)
@@ -719,6 +746,122 @@ class JanelaPrincipal(QMainWindow):
         self.completador.activated.connect(self._executar_da_pesquisa)
         self.barra_topo.pesquisa.returnPressed.connect(
             lambda: self._executar_da_pesquisa(self.barra_topo.pesquisa.text()))
+
+    def _posicionar_atalhos(self) -> None:
+        """Põe cada QAction onde o atalho dela vale e atualiza as dicas. Chamado de novo quando o
+        usuário troca atalhos nas configurações (D.1)."""
+        r = self.registro
+        for comando in r.todos():
+            acao = r.qaction(comando.id, self)
+            self.removeAction(acao)
+            self.centralWidget().removeAction(acao)
+            if self._tecla_simples(r.atalho(comando.id)):
+                # P, V, L...: só nas vistas, para não roubar a digitação em tabelas, listas e campos
+                acao.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+                self.centralWidget().addAction(acao)
+            else:
+                acao.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+                self.addAction(acao)
+        for id_, botao in self.barra_topo.botoes.items():
+            botao.setToolTip(f"{r.obter(id_).rotulo} ({r.atalho(id_)})" if r.atalho(id_) else r.obter(id_).rotulo)
+        for id_, botao in self.ribbon.botoes.items():
+            botao.setToolTip(f"{botao.text()} ({r.atalho(id_)})" if r.atalho(id_) else botao.text())
+        pesquisa = r.atalho("programa.pesquisar")
+        self.barra_topo.pesquisa.setPlaceholderText(f"Pesquisar comando ({pesquisa})" if pesquisa
+                                                    else "Pesquisar comando")
+
+    # --- configurações do programa e recuperação automática (D.1) ------------------------
+    def abrir_configuracoes(self, aba: str | None = None) -> bool:
+        """Janela de configurações. OK grava as preferências e aplica os atalhos no registro.
+        Preferência não é dado do projeto: não entra no desfazer."""
+        janela = JanelaConfiguracoes(self.valores_preferencias, self.registro, self,
+                                     perfil_do_projeto=self.projeto.perfil_unidades if self.projeto else None,
+                                     corrigidas=list(self.preferencias.corrigidas))
+        if aba:
+            janela.mostrar_aba(aba)
+        if not janela.exec():
+            return False
+        return self.aplicar_configuracoes(janela.valores(), janela.atalhos_alterados())
+
+    def aplicar_configuracoes(self, valores: ValoresPreferencias, atalhos: dict[str, str] | None = None) -> bool:
+        try:
+            if atalhos:
+                self.registro.definir_atalhos(atalhos)
+        except ConflitoDeAtalho as erro:
+            QMessageBox.critical(self, "Atalho em conflito", str(erro))
+            return False
+        pasta_antiga = self.valores_preferencias.recuperacao_pasta
+        self.preferencias.gravar(valores)
+        if valores.recuperacao_pasta != pasta_antiga or not valores.recuperacao_ativa:
+            self._apagar_recuperacao(pasta_antiga)   # a próxima cópia vai para a pasta nova
+        self._aplicar_preferencias()
+        self.statusBar().showMessage("Configurações aplicadas", 4000)
+        return True
+
+    def _aplicar_preferencias(self) -> None:
+        self.valores_preferencias = self.preferencias.ler()
+        v = self.valores_preferencias
+        if v.recuperacao_ativa:
+            self.temporizador_recuperacao.start(v.recuperacao_intervalo_min * 60_000)
+        else:
+            self.temporizador_recuperacao.stop()
+        self._atualizar_unidades()
+
+    def _apagar_recuperacao(self, pasta: str | None = None) -> None:
+        if self._id_recuperacao:
+            recuperacao.apagar_copia(pasta or self.valores_preferencias.recuperacao_pasta, self._id_recuperacao)
+
+    def salvar_recuperacao(self) -> Path | None:
+        """Grava a cópia de recuperação se há alterações não salvas (chamado pelo temporizador)."""
+        v = self.valores_preferencias
+        if not v.recuperacao_ativa or self.projeto is None:
+            return None
+        if self.pilha_desfazer.isClean():
+            self._apagar_recuperacao()     # desfeito até o estado salvo: nada a recuperar
+            return None
+        if self._id_recuperacao is None:
+            self._id_recuperacao = recuperacao.identificador_para(self.caminho_projeto, self.projeto.obra.nome)
+        try:
+            copia = recuperacao.gravar_copia(self.projeto, v.recuperacao_pasta, self._id_recuperacao,
+                                             self.caminho_projeto)
+        except (OSError, ValueError) as erro:
+            self.statusBar().showMessage(f"Cópia de recuperação não gravada: {erro}", 8000)
+            return None
+        self.statusBar().showMessage("Cópia de recuperação gravada", 3000)
+        return copia
+
+    def verificar_recuperacao(self) -> str | None:
+        """Na abertura do programa: se sobraram cópias, avisa e oferece abrir. Devolve a escolha."""
+        pasta = self.valores_preferencias.recuperacao_pasta
+        copias = recuperacao.listar_copias(pasta)
+        if not copias:
+            return None
+        janela = JanelaRecuperacao(copias, self)
+        janela.exec()
+        if janela.escolha == ABRIR and janela.copia_escolhida() is not None:
+            self.abrir_copia_de_recuperacao(janela.copia_escolhida())
+        elif janela.escolha == DESCARTAR:
+            for copia in copias:
+                recuperacao.apagar_copia(pasta, copia.identificador)
+        return janela.escolha
+
+    def abrir_copia_de_recuperacao(self, copia: recuperacao.CopiaRecuperacao) -> bool:
+        if not self.pode_descartar_alteracoes():
+            return False
+        avisos: list[str] = []
+        try:
+            projeto = arquivo_provisorio.abrir(copia.caminho, avisos)
+        except (OSError, arquivo_provisorio.ArquivoInvalido) as erro:
+            QMessageBox.critical(self, "Não foi possível abrir a cópia", f"{copia.caminho}\n\n{erro}")
+            return False
+        self.definir_projeto(projeto, copia.origem, avisos)
+        # A cópia continua com o mesmo nome até o usuário salvar (salvar apaga)
+        self._id_recuperacao = copia.identificador
+        self.pilha_desfazer.resetClean()     # o conteúdo recuperado ainda não está no arquivo original
+        self.atualizar_estado_do_projeto()
+        destino = copia.origem or "um arquivo novo"
+        self.statusBar().showMessage(f"Cópia de recuperação aberta. Salve para gravar em {destino}.", 10000)
+        return True
 
     @staticmethod
     def _tecla_simples(atalho: str) -> bool:

@@ -35,6 +35,7 @@ ATALHOS_PADRAO = {
     "editar.desfazer": "Ctrl+Z",
     "editar.refazer": "Ctrl+Y",
     "programa.pesquisar": "Ctrl+F",
+    "programa.configuracoes": "Ctrl+,",     # D.1: convenção de "Preferências" em vários programas
     "modelagem.pilar": "P",
     "modelagem.viga": "V",
     "modelagem.laje": "L",
@@ -56,9 +57,30 @@ class ConflitoDeAtalho(ValueError):
     pass
 
 
+def sequencia_normalizada(texto) -> str:
+    """Texto canônico do atalho ("ctrl+s" → "Ctrl+S"); vazio se não for um atalho válido."""
+    return QKeySequence(texto).toString() if isinstance(texto, str) and texto else ""
+
+
+def conflitos_de_atalho(mapa: dict[str, str]) -> dict[str, list[str]]:
+    """Para cada comando cujo atalho é igual ao de outro, a lista dos outros (D.1)."""
+    por_sequencia: dict[str, list[str]] = {}
+    for id_comando, texto in mapa.items():
+        normalizada = sequencia_normalizada(texto)
+        if normalizada:
+            por_sequencia.setdefault(normalizada, []).append(id_comando)
+    conflitos: dict[str, list[str]] = {}
+    for ids in por_sequencia.values():
+        if len(ids) > 1:
+            for id_comando in ids:
+                conflitos[id_comando] = [i for i in ids if i != id_comando]
+    return conflitos
+
+
 class RegistroComandos(QObject):
     executado = Signal(str)
     emConstrucao = Signal(str)
+    atalhosAlterados = Signal()
 
     def __init__(self, configuracoes: QSettings, pai: QObject | None = None) -> None:
         super().__init__(pai)
@@ -127,8 +149,42 @@ class RegistroComandos(QObject):
 
     # --- atalhos --------------------------------------------------------------------
     def atalho(self, id_comando: str) -> str:
+        """Atalho efetivo. Leitura tolerante (D.1): valor gravado que não é texto ou não é um atalho
+        válido volta ao padrão; texto vazio gravado é "sem atalho" de propósito."""
         padrao = self.obter(id_comando).atalho_padrao
-        return str(self.configuracoes.value(f"atalhos/{id_comando}", padrao))
+        valor = self.configuracoes.value(f"atalhos/{id_comando}", padrao)
+        if not isinstance(valor, str):
+            return padrao
+        if valor == "":
+            return ""
+        return sequencia_normalizada(valor) or padrao
+
+    def atalhos(self) -> dict[str, str]:
+        """Atalho efetivo de todos os comandos, na ordem do registro."""
+        return {id_comando: self.atalho(id_comando) for id_comando in self._comandos}
+
+    def definir_atalhos(self, mapa: dict[str, str]) -> None:
+        """Troca vários atalhos de uma vez (janela de configurações, D.1). Confere conflitos no
+        resultado final, de modo que trocar os atalhos de dois comandos entre si é permitido.
+        Atalho igual ao padrão não é gravado (segue o padrão se ele mudar numa versão futura)."""
+        for id_comando in mapa:
+            self.obter(id_comando)
+        final = self.atalhos() | {i: sequencia_normalizada(t) for i, t in mapa.items()}
+        conflitos = conflitos_de_atalho(final)
+        if conflitos:
+            id_comando = ([i for i in mapa if i in conflitos] or list(conflitos))[0]
+            outro = conflitos[id_comando][0]
+            raise ConflitoDeAtalho(f"{final[id_comando]} já é o atalho de '{self.obter(outro).rotulo}'")
+        for id_comando, texto in mapa.items():
+            normalizada = sequencia_normalizada(texto)
+            if normalizada == sequencia_normalizada(self.obter(id_comando).atalho_padrao):
+                self.configuracoes.remove(f"atalhos/{id_comando}")
+            else:
+                self.configuracoes.setValue(f"atalhos/{id_comando}", normalizada)
+            if id_comando in self._qactions:
+                self._qactions[id_comando].setShortcut(QKeySequence(normalizada))
+        self.configuracoes.sync()
+        self.atalhosAlterados.emit()
 
     def definir_atalho(self, id_comando: str, sequencia: str) -> None:
         normalizada = QKeySequence(sequencia).toString() if sequencia else ""
@@ -140,12 +196,14 @@ class RegistroComandos(QObject):
         self.configuracoes.sync()
         if id_comando in self._qactions:
             self._qactions[id_comando].setShortcut(QKeySequence(normalizada))
+        self.atalhosAlterados.emit()
 
     def restaurar_atalhos_padrao(self) -> None:
         self.configuracoes.remove("atalhos")
         self.configuracoes.sync()
         for id_comando, acao in self._qactions.items():
             acao.setShortcut(QKeySequence(self.atalho(id_comando)))
+        self.atalhosAlterados.emit()
 
     def qaction(self, id_comando: str, pai: QObject) -> QAction:
         """QAction do comando, com ícone e atalho efetivo (criada uma vez)."""

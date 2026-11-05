@@ -34,6 +34,7 @@ class Comando:
     contexto: tuple[str, ...] = ()     # tipos de seleção (aba contextual)
     criterios: tuple[str, ...] = ()    # critérios do ⚙ do grupo
     palavras: tuple[str, ...] = ()     # sinônimos para a busca
+    funcionalidade: str = ""           # estructo.funcionalidades; vazio = sempre disponível
 
     @property
     def caminho(self) -> str:
@@ -91,6 +92,7 @@ class ConflitoDeAtalho(ValueError):
 class RegistroComandos(QObject):
     executado = Signal(str)
     emConstrucao = Signal(str)
+    funcionalidadeDesligada = Signal(str)   # id do comando cuja funcionalidade está desligada (D.2B.6)
 
     def __init__(self, configuracoes: QSettings, pai: QObject | None = None) -> None:
         super().__init__(pai)
@@ -98,6 +100,8 @@ class RegistroComandos(QObject):
         self._comandos: dict[str, Comando] = {}
         self._acoes_executar: dict[str, Callable[[], None]] = {}
         self._qactions: dict[str, QAction] = {}
+        # Funcionalidades ligadas no projeto aberto; a janela troca este predicado (D.2B.6)
+        self.funcionalidade_ligada: Callable[[str], bool] = lambda _f: True
         for etapa in ETAPAS:
             for aba in etapa.abas:
                 self._registrar_aba(aba, etapa=etapa.numero, etapa_nome=etapa.nome)
@@ -113,7 +117,8 @@ class RegistroComandos(QObject):
             for item in grupo.itens:
                 self.registrar(Comando(item.id, item.rotulo, item.icone, aba.nome, grupo.nome,
                                        ATALHOS_PADRAO.get(item.id, ""), criterios=grupo.criterios,
-                                       palavras=item.palavras, **campos))
+                                       palavras=item.palavras,
+                                       funcionalidade=item.funcionalidade or aba.funcionalidade, **campos))
 
     # --- cadastro -------------------------------------------------------------------
     def registrar(self, comando: Comando) -> None:
@@ -140,8 +145,15 @@ class RegistroComandos(QObject):
         return [c for c in self._comandos.values() if c.etapa == numero]
 
     # --- execução -------------------------------------------------------------------
+    def disponivel(self, id_comando: str) -> bool:
+        comando = self.obter(id_comando)
+        return not comando.funcionalidade or self.funcionalidade_ligada(comando.funcionalidade)
+
     def executar(self, id_comando: str) -> None:
         id_comando = self.obter(id_comando).id
+        if not self.disponivel(id_comando):   # vale também para atalho de teclado
+            self.funcionalidadeDesligada.emit(id_comando)
+            return
         funcao = self._acoes_executar.get(id_comando)
         if funcao is None:
             self.emConstrucao.emit(id_comando)

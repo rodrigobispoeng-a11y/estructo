@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 import shiboken6
 
 import estructo
+from estructo import funcionalidades as fn
 from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo_provisorio
 from estructo.unidades import formatar_numero, unidade_de_apresentacao
@@ -36,6 +37,7 @@ from estructo_ui.janelas.camadas import JanelaCamadas
 from estructo_ui.janelas.configuracoes import JanelaConfiguracoes
 from estructo_ui.janelas.criterios import JanelaCriterios, SubstituirCriterios
 from estructo_ui.janelas.durabilidade import JanelaDurabilidade, SubstituirDurabilidade
+from estructo_ui.janelas.funcionalidades import JanelaFuncionalidades, SubstituirFuncionalidades
 from estructo_ui.janelas.edificio import JanelaEdificio, SubstituirEdificio
 from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
 from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
@@ -423,6 +425,9 @@ class JanelaPrincipal(QMainWindow):
         perfil = self.projeto.perfil_unidades if self.projeto else "TQS"
         self.unidades.setText(f"Unidades: {unidade_de_apresentacao('forca', perfil)} · m · cm")
         self.lista_ocorrencias.clear()
+        ligadas = fn.ligadas(self.projeto.funcionalidades) if self.projeto else None
+        if ligadas != self.ribbon.ligadas:
+            self.ribbon.aplicar_funcionalidades(ligadas)
         self._atualizar_seletor_pavimento()
         self._atualizar_no_pavimentos()
         self._atualizar_no_materiais()
@@ -536,6 +541,33 @@ class JanelaPrincipal(QMainWindow):
         janela = JanelaCriterios(self.projeto, self, assunto=assunto, chaves=tuple(chaves), so_alterados=so_alterados)
         if janela.exec():
             self.pilha_desfazer.push(SubstituirCriterios(self.projeto, janela.criterios(), janela.norma.currentText()))
+
+    # --- funcionalidades (D.2B.6) ------------------------------------------------------------
+    def editar_funcionalidades(self) -> None:
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        janela = JanelaFuncionalidades(self.projeto, self)
+        if janela.exec():
+            self.pilha_desfazer.push(SubstituirFuncionalidades(self.projeto, janela.funcionalidades()))
+
+    def _confirmar_ativacao(self, nome: str, rotulo: str) -> bool:
+        resposta = QMessageBox.question(
+            self, "Funcionalidade desligada",
+            f"{rotulo} faz parte de {nome}, que está desligada neste projeto.\n\nLigar {nome} agora?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes)
+        return resposta == QMessageBox.StandardButton.Yes
+
+    def oferecer_funcionalidade(self, id_comando: str) -> None:
+        """Comando de funcionalidade desligada (busca ou atalho): oferece ligar e então executa."""
+        comando = self.registro.obter(id_comando)
+        nome = fn.nome(comando.funcionalidade)
+        if self.projeto is None or not self._confirmar_ativacao(nome, comando.rotulo):
+            self.statusBar().showMessage(f"{comando.rotulo}: {nome} está desligada neste projeto", 5000)
+            return
+        self.pilha_desfazer.push(SubstituirFuncionalidades(
+            self.projeto, list(self.projeto.funcionalidades) + [comando.funcionalidade]))
+        self.registro.executar(id_comando)
 
     # --- configurações e recuperação (D.1) -------------------------------------------------
     def abrir_configuracoes(self) -> None:
@@ -755,6 +787,9 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("pavimento.tornar_atual", self._tornar_pavimento_atual)
         r.definir_acao("material.editar", self.editar_materiais)
         r.definir_acao("secao.editar", self.editar_secoes)
+        r.definir_acao("projeto.funcionalidades", self.editar_funcionalidades)
+        r.funcionalidade_ligada = self.ribbon.disponivel
+        r.funcionalidadeDesligada.connect(self.oferecer_funcionalidade)
         r.emConstrucao.connect(self._comando_em_construcao)
         self.barra_opcoes.aceito.connect(self._opcoes_aceitas)
         self.barra_opcoes.recusado.connect(self._opcoes_recusadas)

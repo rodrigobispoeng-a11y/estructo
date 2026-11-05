@@ -115,6 +115,10 @@ def criar(nome: str):
         janela._atualizar_busca("viga")
         janela._popup_para_captura = janela.completador.popup()
         return janela
+    if nome == "funcionalidades":
+        from estructo.modelo import Obra, Projeto
+        from estructo_ui.janelas.funcionalidades import JanelaFuncionalidades
+        return JanelaFuncionalidades(Projeto(obra=Obra("exemplo"), funcionalidades=["incendio", "protensao"]))
     if nome == "lancadores":
         from estructo_ui.janela_principal import JanelaPrincipal
         janela = JanelaPrincipal()

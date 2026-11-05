@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from estructo import criterios as cr
+from estructo.funcionalidades import nome as nome_funcionalidade
 from estructo.modelo import Projeto
 from estructo_ui.comandos import RegistroComandos, normalizar
 
@@ -46,6 +47,8 @@ def buscar(texto: str, registro: RegistroComandos, projeto: Projeto | None) -> l
     for c in comandos[:MAXIMO_POR_GRUPO]:
         atalho = registro.atalho(c.id)
         detalhe = c.caminho + (f"  ({atalho})" if atalho else "")
+        if not registro.disponivel(c.id):   # 3.1.3: nada some sem aviso
+            detalhe += f"  • {nome_funcionalidade(c.funcionalidade)} desligada: escolha para ativar"
         resultados.append(Resultado("Comandos", c.rotulo, detalhe, "comando", (c.id,)))
 
     achados = [d for d in cr.CATALOGO if _casa(termos, d.rotulo, d.chave, d.grupo, d.item)]

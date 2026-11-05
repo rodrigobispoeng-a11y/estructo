@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — D.2B.6 Funcionalidades por projeto
+- `estructo/funcionalidades.py` (sem Qt): catálogo da seção 3.12 (concreto armado, sempre ligado; incêndio, protensão, fundações profundas, lajes nervuradas e treliçadas, pré-moldados, alvenaria estrutural, sismo, instalações, mista aço-concreto). `Projeto.funcionalidades` guarda as opcionais ligadas; projeto novo começa com incêndio (o projeto já pede TRRF). Arquivo salvo antes recebe o mesmo padrão ao abrir. Validação: funcionalidade desconhecida, obrigatória na lista ou repetida é erro. Com incêndio desligado, o TRRF não informado deixa de ser cobrado (o TRRF inválido continua erro).
+- Ribbon: abas e botões declaram a funcionalidade (Protensão no Dimensionamento, Instalações no Modelo, Incêndio no Projeto). Com projeto aberto, o desligado sai do ribbon; sem projeto, tudo fica à vista. Ligar ou desligar mantém a aba em que o usuário estava.
+- Registro: comando de funcionalidade desligada não executa, nem por atalho; a janela pergunta se quer ligar, liga (com desfazer) e executa. A busca mostra esses comandos com "<funcionalidade> desligada: escolha para ativar" (regra 3.1.3).
+- `estructo_ui/janelas/funcionalidades.py`: uma caixa por funcionalidade com descrição; concreto armado travado; funcionalidade desconhecida do arquivo é preservada. Comando Projeto › Funcionalidades.
+- Os critérios ainda não dependem de funcionalidade (nenhum do catálogo é de protensão, sismo etc.); quando houver, a Central esconde os da funcionalidade desligada.
+- Captura `docs/capturas/D2B-6.png`. Testes: 350 passando.
+- D.2B concluída. Próximo: revisão independente do lote D.2B; depois D.2C.
+
 ## 05/11/2026 — D.2B.5 Busca universal
 - `estructo_ui/busca.py`: `buscar(texto, registro, projeto)` com resultados agrupados na ordem Comandos (com caminho e atalho), Critérios (por nome, chave, grupo ou item da norma), Pavimentos, Materiais e Seções; até 8 por grupo; sem acento e sem caixa; várias palavras precisam aparecer todas. Elementos, vistas, casos e ajuda entram quando existirem.
 - Barra superior: o campo vira "Buscar comando, critério, pavimento… (Ctrl+F)"; a lista é refeita a cada tecla, com cabeçalho por grupo (não selecionável) e 520 px de largura. Escolher um comando executa; um critério abre a Central filtrada nele; um pavimento é selecionado na árvore e vira o pavimento de trabalho; material e seção são selecionados na árvore (a aba contextual aparece). Enter sem escolher usa o primeiro resultado.

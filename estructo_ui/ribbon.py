@@ -30,6 +30,7 @@ class ItemRibbon:
     icone: str
     tamanho: str = PEQUENO
     palavras: tuple[str, ...] = ()     # sinônimos para a busca (ACESSO-FERRAMENTAS 5)
+    funcionalidade: str = ""           # estructo.funcionalidades; vazio = sempre disponível
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ class GrupoRibbon:
 class AbaRibbon:
     nome: str
     grupos: tuple[GrupoRibbon, ...] = field(default_factory=tuple)
+    funcionalidade: str = ""           # a aba toda some com a funcionalidade desligada (3.12)
 
 
 @dataclass(frozen=True)
@@ -61,12 +63,12 @@ class AbaContextual:
     grupos: tuple[GrupoRibbon, ...]
 
 
-def _g(id_, rotulo, ic, *, palavras=()):
-    return ItemRibbon(id_, rotulo, ic, GRANDE, tuple(palavras))
+def _g(id_, rotulo, ic, *, palavras=(), funcionalidade=""):
+    return ItemRibbon(id_, rotulo, ic, GRANDE, tuple(palavras), funcionalidade)
 
 
-def _p(id_, rotulo, ic, *, palavras=()):
-    return ItemRibbon(id_, rotulo, ic, PEQUENO, tuple(palavras))
+def _p(id_, rotulo, ic, *, palavras=(), funcionalidade=""):
+    return ItemRibbon(id_, rotulo, ic, PEQUENO, tuple(palavras), funcionalidade)
 
 
 # --- Declaração (ADR-0003; docs/interface/ACESSO-FERRAMENTAS.md 3.3 e 3.4) --------------
@@ -77,7 +79,7 @@ RIGIDEZ = ("inercia_pilares", "inercia_vigas", "inercia_lajes")
 
 
 def _dimensionamento(tipo: str, nome: str, icone_: str, criterios: tuple[str, ...],
-                     extra: tuple[GrupoRibbon, ...] = ()) -> AbaRibbon:
+                     extra: tuple[GrupoRibbon, ...] = (), funcionalidade: str = "") -> AbaRibbon:
     """Aba de dimensionamento: os mesmos grupos em todo tipo de elemento (3.4, etapa 5)."""
     base = f"dimensionamento.{tipo}"
     return AbaRibbon(nome, extra + (
@@ -87,7 +89,7 @@ def _dimensionamento(tipo: str, nome: str, icone_: str, criterios: tuple[str, ..
         GrupoRibbon("Resultados", (_g(f"{base}.resultados", "Resultados", "resultados"),
                                    _p(f"{base}.por_que", "Por quê?", "info", palavras=("origem", "explicar")))),
         GrupoRibbon("Relatório", (_g(f"{base}.memorial", "Memorial", "pranchas", palavras=("memória de cálculo",)),)),
-    ))
+    ), funcionalidade)
 
 
 ABA_VER = AbaRibbon("Ver", (
@@ -111,7 +113,7 @@ ETAPAS: tuple[Etapa, ...] = (
             GrupoRibbon("Durabilidade e incêndio", (_p("projeto.durabilidade", "Durabilidade", "info",
                                                        palavras=("cobrimento", "agressividade")),
                                                     _p("projeto.incendio", "Incêndio", "aviso",
-                                                       palavras=("TRRF", "fogo")))),
+                                                       palavras=("TRRF", "fogo"), funcionalidade="incendio"))),
             GrupoRibbon("Funcionalidades", (_p("projeto.funcionalidades", "Funcionalidades", "menu",
                                                palavras=("protensão", "ligar", "desligar")),)),
         )),
@@ -157,7 +159,7 @@ ETAPAS: tuple[Etapa, ...] = (
         AbaRibbon("Instalações", (
             GrupoRibbon("Instalações", (_g("modelagem.furos", "Furos e shafts", "abertura"),
                                         _p("modelagem.interferencias", "Interferências", "aviso"))),
-        )),
+        ), "instalacoes"),
     )),
     Etapa(3, "Cargas", "cargas", (
         AbaRibbon("Cargas", (
@@ -200,7 +202,8 @@ ETAPAS: tuple[Etapa, ...] = (
         _dimensionamento("fundacoes", "Fundações", "fundacoes", COEFICIENTES),
         _dimensionamento("outros", "Outros", "pavimentos", COEFICIENTES),
         _dimensionamento("protensao", "Protensão", "viga", COEFICIENTES, (
-            GrupoRibbon("Dados", (_g("protensao.cabos", "Cabos", "viga", palavras=("cordoalha",)),)),)),
+            GrupoRibbon("Dados", (_g("protensao.cabos", "Cabos", "viga", palavras=("cordoalha",)),)),),
+            "protensao"),
     )),
     Etapa(6, "Armaduras", "viga", (
         AbaRibbon("Editor", (
@@ -350,6 +353,9 @@ class Ribbon(QTabWidget):
         self.etapa_atual = 0
         self.contexto_atual: str | None = None
         self._aba_antes_do_contexto = 0
+        self.ligadas: set[str] | None = None   # None: sem projeto, tudo à vista
+        self._funcionalidade_do_botao = {i.id: i.funcionalidade for e in etapas for a in e.abas
+                                         for g in a.grupos for i in g.itens if i.funcionalidade}
         self.setFixedHeight(122)
         self.mostrar_etapa(etapas[0].numero)
 
@@ -374,6 +380,22 @@ class Ribbon(QTabWidget):
         linha.addStretch(1)
         return pagina
 
+    def disponivel(self, funcionalidade: str) -> bool:
+        return not funcionalidade or self.ligadas is None or funcionalidade in self.ligadas
+
+    def aplicar_funcionalidades(self, ligadas: set[str] | None) -> None:
+        """Esconde abas e botões de funcionalidades desligadas (3.12); None mostra tudo."""
+        self.ligadas = None if ligadas is None else set(ligadas)
+        for id_, funcionalidade in self._funcionalidade_do_botao.items():
+            self.botoes[id_].setVisible(self.disponivel(funcionalidade))
+        if self.etapa_atual:
+            aba = self.tabText(self.currentIndex())
+            numero, self.etapa_atual = self.etapa_atual, 0
+            self.mostrar_etapa(numero)
+            nomes = self.nomes_das_abas()
+            if aba in nomes:
+                self.setCurrentIndex(nomes.index(aba))
+
     def mostrar_etapa(self, numero: int) -> None:
         if numero == self.etapa_atual:
             return
@@ -382,7 +404,8 @@ class Ribbon(QTabWidget):
         while self.count():
             self.removeTab(0)   # a página continua viva; só sai de vista
         for aba in etapa_.abas + (self._ver,):
-            self.addTab(self._paginas[aba.nome], aba.nome)
+            if self.disponivel(aba.funcionalidade):
+                self.addTab(self._paginas[aba.nome], aba.nome)
         self.setCurrentIndex(0)
         self.etapa_atual = numero
         contexto, self.contexto_atual = self.contexto_atual, None

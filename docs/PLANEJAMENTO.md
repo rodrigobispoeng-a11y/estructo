@@ -104,7 +104,7 @@ Decisão de 05/11/2026: a implementação será feita por agentes de IA trabalha
 | Área inferior | Comandos, ocorrências, processamento e tabelas |
 | Barra de estado | Unidades, coordenadas, capturas, contexto e validade dos resultados |
 
-Abas do ribbon, em ordem única: Projeto, Modelagem, Vigas, Pilares, Lajes, Fundações, Protensão, Análise, Detalhamento e BIM. Abas adicionais só entram por necessidade comprovada. A árvore, a seleção, o pavimento e o inspector permanecem estáveis ao trocar de ambiente.
+Abas do ribbon, em ordem única: Projeto, Critérios, Modelagem, Vigas, Pilares, Lajes, Fundações, Reservatórios, Muros de arrimo, Protensão, Análise, Detalhamento e BIM. Abas adicionais só entram por necessidade comprovada. [05/11/2026] Critérios, Reservatórios e Muros de arrimo acrescentadas por decisão do Eng. Rodrigo; a posição das três é proposta do agente, a confirmar. A árvore, a seleção, o pavimento e o inspector permanecem estáveis ao trocar de ambiente.
 
 ### 3.3 Contrato de interação
 1. Seleção sincronizada entre árvore, desenho, 3D, propriedades e tabelas.

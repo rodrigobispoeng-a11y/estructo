@@ -1,5 +1,5 @@
 # ADR-0003 — Arquitetura de acesso às ferramentas
-Estado: Proposto | Data: 05/11/2026 | Gate: G00 (Fase D, antes do aceite da interface D.3)
+Estado: Aprovado por Eng. Rodrigo em 05/11/2026 (as dez decisões da seção 8, sem ajustes) | Proposto em: 05/11/2026 | Gate: G00 (Fase D, antes do aceite da interface D.3)
 
 ## Problema
 O programa final terá centenas de comandos e de critérios, como o TQS (só o modelador do TQS V22

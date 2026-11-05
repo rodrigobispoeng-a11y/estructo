@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.6 Durabilidade e incêndio
+- `estructo/normas/durabilidade_6118.py`: CAA I a IV, cobrimento nominal por elemento (laje, viga/pilar, em contato com o solo; concreto armado e protendido) pela tabela 7.2, Δc = 5 mm com controle rigoroso (7.4.7.4), classe mínima de concreto pela tabela 7.1. Valores da 2014 também no perfil 2026 (DUVIDAS D-02); concreto protendido em contato com o solo usa hipótese conservadora marcada na origem.
+- Domínio: `RegiaoDurabilidade` (CAA, controle rigoroso, cobrimento do usuário por elemento com justificativa obrigatória) e `Incendio` (TRRF, origem do TRRF, método). Validação: região sem nome, CAA desconhecida, cobrimento alterado sem justificativa (erro); concreto abaixo da classe mínima da pior CAA, TRRF ausente ou sem origem (aviso). Arquivo provisório lê e grava os dois.
+- `estructo_ui/janelas/durabilidade.py`: tabela de regiões, cobrimento da norma com o item e campo "substituir por", TRRF com origem, faixa dizendo que a verificação em incêndio (NBR 15200) ainda não existe. Comandos Durabilidade e Incêndio do ribbon e duplo clique em "Critérios" abrem a janela; OK com um passo de desfazer.
+- Correções da revisão de C.4/C.5 (commit anterior): origem "usuário" em material novo editado, troca de forma limpa overrides e guarda parâmetros, unidades da seção pelo perfil do projeto, Eci marcado como referência com Ecs do usuário, 50 < fck < 55 rejeitado (DUVIDAS D-03); oráculos novos para fctk, fronteira C50/C55, Iy/Iz/J da seção L e J da T.
+- Captura `docs/capturas/C6.png`. Testes: 225 passando.
+- Pendências: conferência humana dos números transcritos das tabelas 7.1 e 7.2 (D-02) e da decisão sobre fck 50–55 (D-03).
+- Próximo: C.7.
+
 ## 05/11/2026 — C.5 Seções
 - `estructo/geometria/secoes.py`: formas retangular, T, L e circular; área, centroide, Iy, Iz e Iyz por fórmulas de polígono (exatas); J de retângulo pela fórmula de Roark (tab. 10.7, erro < 1 %), de círculo exato, de T e L pela soma de retângulos, marcada como aproximada. Oráculos à mão: retângulo 20×60 (A 0,12 m², Iy 0,0036, Iz 0,0004, J 0,00126434 m⁴), quadrado frente a 0,1406·a⁴ (Saint-Venant), círculo d 40, T (A 0,18, zc 0,216667, Iy 0,00615, Iz 0,0046 m⁴) e L (Iyz −0,0015 m⁴).
 - Unidades novas `area_secao` (cm²) e `inercia` (cm⁴) nos perfis de apresentação.

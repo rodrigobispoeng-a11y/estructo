@@ -59,6 +59,14 @@ def criar(nome: str):
         return JanelaSecoes(Projeto(obra=Obra("exemplo"), secoes=[
             Secao("V 20x60", "retangular", {"b": 0.20, "h": 0.60}),
             Secao("VT 20x60", "T", {"bw": 0.20, "h": 0.60, "bf": 0.80, "hf": 0.10})]))
+    if nome == "durabilidade":
+        from estructo.modelo import Incendio, Obra, Projeto, RegiaoDurabilidade
+        from estructo_ui.janelas.durabilidade import JanelaDurabilidade
+        return JanelaDurabilidade(Projeto(obra=Obra("exemplo"), regioes=[
+            RegiaoDurabilidade("Superestrutura", "II"),
+            RegiaoDurabilidade("Fundação", "III", cobrimentos_usuario={"em contato com o solo": 50.0},
+                               justificativa="exemplo: exigência do contratante")],
+            incendio=Incendio(60, "NBR 14432 tabela A.1 (exemplo)")))
     raise SystemExit(f"tela desconhecida: {nome}")
 
 

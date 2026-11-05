@@ -24,6 +24,8 @@ from estructo.unidades import unidade_de_apresentacao
 from estructo_ui.comandos import RegistroComandos
 from estructo_ui.desfazer import AlterarValor
 from estructo_ui.inspector import Inspector
+from estructo_ui.janela_principal_util import faixa_aviso
+from estructo_ui.janelas.durabilidade import JanelaDurabilidade, SubstituirDurabilidade
 from estructo_ui.janelas.edificio import JanelaEdificio, SubstituirEdificio
 from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
 from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
@@ -45,18 +47,6 @@ NOS_PROJETO = (
 def configuracoes_do_usuario() -> QSettings:
     """Configurações por usuário do Windows (registro HKCU\\Software\\EstructoCalc\\Estructo)."""
     return QSettings("EstructoCalc", "Estructo")
-
-
-def faixa_aviso(texto: str, tipo: str = "ambar", nome_icone: str = "aviso") -> QFrame:
-    quadro = QFrame()
-    quadro.setProperty("aviso", tipo)
-    linha = QHBoxLayout(quadro)
-    linha.setContentsMargins(8, 4, 8, 4)
-    simbolo = QLabel()
-    simbolo.setPixmap(icone(nome_icone).pixmap(16, 16))
-    linha.addWidget(simbolo)
-    linha.addWidget(QLabel(texto), 1)
-    return quadro
 
 
 class BarraTopo(QWidget):
@@ -441,6 +431,8 @@ class JanelaPrincipal(QMainWindow):
             self.editar_materiais()
         elif item is self.nos["Seções"] or (isinstance(dado, tuple) and dado[0] == "secao"):
             self.editar_secoes()
+        elif item is self.nos["Critérios"]:
+            self.editar_durabilidade()
         elif isinstance(dado, tuple) and dado[0] in ("edificio", "pavimento"):
             self.editar_edificio(dado[1])
 
@@ -473,6 +465,14 @@ class JanelaPrincipal(QMainWindow):
         janela = JanelaSecoes(self.projeto, self)
         if janela.exec():
             self.pilha_desfazer.push(SubstituirSecoes(self.projeto, janela.secoes))
+
+    def editar_durabilidade(self) -> None:
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        janela = JanelaDurabilidade(self.projeto, self)
+        if janela.exec():
+            self.pilha_desfazer.push(SubstituirDurabilidade(self.projeto, janela.regioes(), janela.incendio()))
 
     def _estado(self, nome_icone: str, texto: str) -> None:
         self.simbolo_estado.setPixmap(icone(nome_icone).pixmap(16, 16))
@@ -559,6 +559,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.pavimentos", self.editar_edificio)
         r.definir_acao("projeto.materiais", self.editar_materiais)
         r.definir_acao("projeto.secoes", self.editar_secoes)
+        r.definir_acao("projeto.durabilidade", self.editar_durabilidade)
+        r.definir_acao("projeto.incendio", self.editar_durabilidade)
         r.definir_acao("janela.paineis", self._mostrar_menu_paineis)
         r.definir_acao("editar.desfazer", self.pilha_desfazer.undo)
         r.definir_acao("editar.refazer", self.pilha_desfazer.redo)

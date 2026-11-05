@@ -14,6 +14,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Hipótese adotada: usar as fórmulas da NBR 6118:2014 também no perfil 2026. Cada valor calculado mostra a origem "NBR 6118:2014 <item> (perfil NBR 6118:2026: a conferir, DUVIDAS D-01)" na janela de materiais e no arquivo (`estructo/normas/materiais_6118.py`).
 - Resolve com: o Eng. Rodrigo confere os itens na 2026 (vale entrar na lista do E.4, delta 2014→2026).
 
+## D-02 — Cobrimentos e classes mínimas na NBR 6118:2026 (aberta)
+- Data: 05/11/2026. Item: C.6.
+- Pergunta: as tabelas 7.1 (classe mínima de concreto) e 7.2 (cobrimento nominal) e o item 7.4.7.4 (Δc com controle rigoroso) mudaram na edição 2026?
+- Hipótese adotada: valores da NBR 6118:2014 também no perfil 2026; origem mostrada como "NBR 6118:2014 tabela 7.2 (perfil NBR 6118:2026: a conferir, DUVIDAS D-02)" (`estructo/normas/durabilidade_6118.py`).
+- Hipótese extra: para concreto protendido em contato com o solo, usa-se o maior entre a linha "em contato com o solo" e viga/pilar protendido (30, 35, 45, 55 mm), marcada como hipótese conservadora na origem.
+- Resolve com: conferência do Eng. Rodrigo (entra no E.4), inclusive da transcrição dos números das tabelas 7.1 e 7.2 nos testes.
+
 ## D-03 — fck entre 50 e 55 MPa (aberta)
 - Data: 05/11/2026. Item: C.4 (achado da revisão independente).
 - Pergunta: os itens 8.2.5 (fct,m) e 8.2.8 (Eci) da NBR 6118:2014 dão uma expressão até C50 e outra de C55 a C90. Para 50 < fck < 55 a norma não diz qual usar, e a NBR 8953 só tem classes de 5 em 5 MPa. Vale aceitar fck fora das classes padronizadas?

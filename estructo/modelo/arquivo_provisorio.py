@@ -13,7 +13,9 @@ from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any
 
-from estructo.modelo import Corpo, Criterio, Edificio, Junta, Material, Obra, Pavimento, Projeto, Secao
+from estructo.modelo import (
+    Corpo, Criterio, Edificio, Incendio, Junta, Material, Obra, Pavimento, Projeto, RegiaoDurabilidade, Secao,
+)
 
 FORMATO = "estructo-projeto-provisorio"
 VERSAO_FORMATO = 1
@@ -62,6 +64,10 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
             for i, e in enumerate(bruto.get("edificios", []))]
         bruto["materiais"] = [_construir(Material, m, f"materiais[{i}]") for i, m in enumerate(bruto.get("materiais", []))]
         bruto["secoes"] = [_construir(Secao, s, f"secoes[{i}]") for i, s in enumerate(bruto.get("secoes", []))]
+        if "regioes" in bruto:
+            bruto["regioes"] = [_construir(RegiaoDurabilidade, r, f"regioes[{i}]") for i, r in enumerate(bruto["regioes"])]
+        if "incendio" in bruto:
+            bruto["incendio"] = _construir(Incendio, bruto["incendio"], "incendio")
         bruto["criterios"] = [_construir(Criterio, c, f"criterios[{i}]") for i, c in enumerate(bruto.get("criterios", []))]
         return _construir(Projeto, bruto, "projeto")
     except TypeError as erro:  # tipo errado dentro de um campo

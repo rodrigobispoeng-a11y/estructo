@@ -7,7 +7,9 @@ diferente é erro explícito, nunca adivinhação. Campo ausente assume o padrã
 `Edificio.titulo`, `descricao`, `criado_em`, `modificado_em` e `Projeto.numero`, anteriores ao
 C.9.3, abrem vazios, isto é, data desconhecida; os campos do C.9.5, classe de consequência,
 ATP e vida útil, abrem com CC3, sem ATP e 50 anos; `Edificio.vento`, do C.12.1, abre como None,
-vento não informado, sem mudar a versão do formato). Valor
+vento não informado, sem mudar a versão do formato; `Edificio.reducao_sobrecarga`, do C.13.1,
+abre com a redução desativada e a tabela vazia, padrão conservador da DUVIDAS D-12, também sem
+mudar a versão do formato). Valor
 fora da lista permitida (norma, tipo de pavimento, modelo estrutural) é lido como está e apontado
 por `validar` com o caminho do campo, deixando o projeto incompleto.
 
@@ -36,8 +38,8 @@ from typing import Any
 
 from estructo.criterios import CHAVE_FLECHA_ANTIGA, CHAVE_FLECHA_VIGAS
 from estructo.modelo import (
-    Corpo, Criterio, DirecaoVento, Edificio, Incendio, Junta, Material, Obra, Pavimento, Projeto, RegiaoDurabilidade,
-    Secao, Vento,
+    Corpo, Criterio, DirecaoVento, Edificio, Incendio, Junta, LinhaReducao, Material, Obra, Pavimento, Projeto,
+    ReducaoSobrecarga, RegiaoDurabilidade, Secao, Vento,
 )
 
 FORMATO = "estructo-projeto-provisorio"
@@ -93,6 +95,27 @@ def _construir_vento(dados: Any, caminho: str) -> Vento | None:
         _construir(DirecaoVento, d, f"{caminho}.direcoes[{k}]") for k, d in enumerate(direcoes)]}, caminho)
 
 
+def _construir_reducao(dados: Any, caminho: str) -> ReducaoSobrecarga:
+    """Redução de sobrecarga do edifício (C.13.1). A ausência é tratada por quem chama (padrão)."""
+    if not isinstance(dados, dict):
+        raise ArquivoInvalido(f"{caminho}: esperado objeto")
+    tabela = dados.get("tabela", [])
+    if not isinstance(tabela, list):
+        raise ArquivoInvalido(f"{caminho}.tabela: esperada lista")
+    return _construir(ReducaoSobrecarga, {**dados, "tabela": [
+        _construir(LinhaReducao, l, f"{caminho}.tabela[{k}]") for k, l in enumerate(tabela)]}, caminho)
+
+
+def _campos_edificio(e: dict[str, Any], i: int) -> dict[str, Any]:
+    """Subobjetos do edifício. Campos ausentes ficam ausentes (o dataclass aplica o padrão)."""
+    if not isinstance(e, dict):
+        raise ArquivoInvalido(f"edificios[{i}]: esperado objeto")
+    extra: dict[str, Any] = {}
+    if "reducao_sobrecarga" in e:
+        extra["reducao_sobrecarga"] = _construir_reducao(e["reducao_sobrecarga"], f"edificios[{i}].reducao_sobrecarga")
+    return extra
+
+
 def migrar_flecha_para_vigas(criterios: list[Criterio]) -> tuple[list[Criterio], str | None]:
     """Migração D-06 das sobrescritas lidas de um arquivo do formato anterior à separação.
 
@@ -144,7 +167,8 @@ def de_dicionario(dados: dict[str, Any], avisos: list[str] | None = None) -> Pro
                            for k, c in enumerate(e.get("corpos", []))],
                 "juntas": [_construir(Junta, j, f"edificios[{i}].juntas[{k}]")
                            for k, j in enumerate(e.get("juntas", []))],
-                "vento": _construir_vento(e.get("vento"), f"edificios[{i}].vento")},
+                "vento": _construir_vento(e.get("vento"), f"edificios[{i}].vento"),
+                **_campos_edificio(e, i)},
                 f"edificios[{i}]")
             for i, e in enumerate(bruto.get("edificios", []))]
         bruto["materiais"] = [_construir(Material, m, f"materiais[{i}]") for i, m in enumerate(bruto.get("materiais", []))]

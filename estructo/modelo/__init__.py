@@ -22,6 +22,9 @@ from estructo.normas.vento_6123 import (
     CASO_S1_PLANO, CASO_S1_USUARIO, CASOS_S1, CATEGORIAS as CATEGORIAS_VENTO, CLASSES as CLASSES_VENTO,
     GRUPOS_S3, S1_MINIMO_NORMATIVO, TABELA_1 as TABELA_S2, V0_MAXIMO_ISOPLETAS, V0_MINIMO_ISOPLETAS,
 )
+from estructo.normas.reducao_6120 import (
+    ORIGEM_MODELO_1980, PERCENTUAL_MAXIMO, PERCENTUAL_MINIMO, tabela_modelo_1980,
+)
 
 ERRO, AVISO = "erro", "aviso"
 
@@ -177,6 +180,45 @@ class Vento:
     origens: dict[str, str] = field(default_factory=dict)
 
 
+@dataclass
+class LinhaReducao:
+    """Linha da tabela de redução das cargas variáveis (C.13.1, NBR 6120; DUVIDAS D-12).
+
+    Vale para `pisos` pisos ou mais, até a linha seguinte. `percentual` em % (0 a 100) da soma
+    das cargas variáveis dos pisos considerados. `origem` é obrigatória (item e edição da norma,
+    ou decisão do projetista)."""
+    pisos: int = 1
+    percentual: float = 0.0     # %, 0 a 100
+    origem: str = ""
+
+
+# HIPÓTESE CONSERVADORA (DUVIDAS D-12): sem o uso de cada piso no modelo, ficam fora da redução
+# (não reduzem e interrompem a contagem) os tipos cujo uso costuma ser excluído ou é desconhecido:
+# Térreo (garagem, salão, área de reunião), Cobertura e Outro. O tipo Fundação nunca é piso.
+TIPOS_EXCLUIDOS_REDUCAO_PADRAO = ("Térreo", "Cobertura", "Outro")
+
+
+@dataclass
+class ReducaoSobrecarga:
+    """Configuração da redução das cargas variáveis em pilares e fundações (C.13.1, NBR 6120).
+
+    Padrão (HIPÓTESE CONSERVADORA, DUVIDAS D-12): `ativada` False, tabela vazia, redução 0 %.
+    A tabela da NBR 6120:1980 2.2.1.8 só entra por ação do usuário (`carregar_modelo_1980`), como
+    modelo para conferência. `tipos_excluidos`: tipos de pavimento (TIPOS_PAVIMENTO) fora da
+    redução; `pavimentos_excluidos`: ids de pavimentos fora da redução (todas as ocorrências),
+    para usos excluídos num tipo que reduz (ex.: um "Tipo" usado como garagem). Contagem dos pisos
+    em `estructo.cargas.reducao_sobrecarga`."""
+    ativada: bool = False
+    tabela: list[LinhaReducao] = field(default_factory=list)
+    tipos_excluidos: list[str] = field(default_factory=lambda: list(TIPOS_EXCLUIDOS_REDUCAO_PADRAO))
+    pavimentos_excluidos: list[str] = field(default_factory=list)
+
+    def carregar_modelo_1980(self) -> None:
+        """Troca a tabela pelo modelo da NBR 6120:1980 2.2.1.8 (origem marcada "conferir na
+        NBR 6120:2019, D-12"). Não ativa a redução: ativar é decisão do usuário."""
+        self.tabela = [LinhaReducao(l.pisos, l.percentual, l.origem) for l in tabela_modelo_1980()]
+
+
 def _ordem_vertical(pav: Pavimento) -> tuple[float, int]:
     """Chave de ordenação de baixo para cima. Na mesma cota, o pavimento de altura zero (Fundação)
     vem antes: ele fica, por definição, na cota do pavimento de cima (C.9.3)."""
@@ -219,6 +261,8 @@ class Edificio:
     atp_justificativa_dispensa: str = ""        # registro do acordo de dispensa
     vida_util_projeto_anos: int = VIDA_UTIL_PROJETO_PADRAO_ANOS   # anos; 6.2.4
     vento: Vento | None = None  # C.12.1, NBR 6123; None = vento não informado (arquivos antigos)
+    # C.13.1, NBR 6120 (D-12): padrão desativada; arquivos antigos abrem desativados
+    reducao_sobrecarga: ReducaoSobrecarga = field(default_factory=ReducaoSobrecarga)
     id: str = field(default_factory=novo_id)
 
     def marcar_alteracao(self, agora: datetime | str | None = None) -> str:
@@ -544,6 +588,88 @@ def _validar_vento(e: Edificio, base: str) -> list[Problema]:
     return p
 
 
+def _validar_reducao(e: Edificio, base: str) -> list[Problema]:
+    """C.13.1: redução das cargas variáveis (NBR 6120; edição 2019 a conferir, DUVIDAS D-12).
+
+    ERRO: pisos não inteiro ou < 1, pisos repetidos, percentual fora de 0 a 100 %, linha sem
+    origem, linha do modelo da 1980 com valor alterado e origem do modelo mantida, tipo ou
+    pavimento excluído inexistente. AVISO: percentual que decresce com o número de pisos, redução
+    ativada sem tabela, ou ativada com valores do modelo da 1980 não conferidos na 2019."""
+    r = e.reducao_sobrecarga
+    nome = e.nome or "Edifício"
+    b = f"{base}.reducao_sobrecarga"
+    if not isinstance(r, ReducaoSobrecarga):
+        return [Problema(ERRO, b, f"{nome}: configuração da redução de sobrecarga inválida.")]
+    p: list[Problema] = []
+    if not isinstance(r.ativada, bool):
+        p.append(Problema(ERRO, f"{b}.ativada", f"{nome}: redução de sobrecarga ativada deve ser sim/não."))
+    if not isinstance(r.tabela, list):
+        p.append(Problema(ERRO, f"{b}.tabela", f"{nome}: tabela de redução deve ser uma lista."))
+        linhas: list = []
+    else:
+        linhas = r.tabela
+    modelo = {(l.pisos, float(l.percentual)) for l in tabela_modelo_1980()}
+    validas: list[tuple[int, float]] = []
+    vistos: set[int] = set()
+    usa_modelo = False
+    for k, linha in enumerate(linhas):
+        bl = f"{b}.tabela[{k}]"
+        if not isinstance(linha, LinhaReducao):
+            p.append(Problema(ERRO, bl, f"{nome}: linha {k + 1} da tabela de redução inválida."))
+            continue
+        pisos_ok = _inteiro(linha.pisos) and linha.pisos >= 1
+        if not pisos_ok:
+            p.append(Problema(ERRO, f"{bl}.pisos", f"{nome}: linha {k + 1}: número de pisos deve ser "
+                                                   f"inteiro ≥ 1 ({linha.pisos!r})."))
+        elif linha.pisos in vistos:
+            p.append(Problema(ERRO, f"{bl}.pisos", f"{nome}: linha {k + 1}: já existe linha para "
+                                                   f"{linha.pisos} pisos."))
+            pisos_ok = False
+        perc_ok = _finito(linha.percentual) and PERCENTUAL_MINIMO <= linha.percentual <= PERCENTUAL_MAXIMO
+        if not perc_ok:
+            p.append(Problema(ERRO, f"{bl}.percentual", f"{nome}: linha {k + 1}: percentual de redução "
+                                                        f"deve estar entre 0 e 100 % ({linha.percentual!r})."))
+        origem = linha.origem.strip() if isinstance(linha.origem, str) else ""
+        if not origem:
+            p.append(Problema(ERRO, f"{bl}.origem", f"{nome}: linha {k + 1}: informe a origem do valor "
+                                                    "(item e edição da NBR 6120 ou decisão do projetista)."))
+        elif origem == ORIGEM_MODELO_1980:
+            if pisos_ok and perc_ok and (linha.pisos, float(linha.percentual)) not in modelo:
+                p.append(Problema(ERRO, f"{bl}.origem", f"{nome}: linha {k + 1} alterada mantém a origem do "
+                                                        "modelo da NBR 6120:1980; informe a origem do novo valor."))
+            usa_modelo = True
+        if pisos_ok:
+            vistos.add(linha.pisos)
+            if perc_ok:
+                validas.append((linha.pisos, float(linha.percentual)))
+    ordenadas = sorted(validas)
+    for (n0, r0), (n1, r1) in zip(ordenadas, ordenadas[1:]):
+        if r1 < r0:
+            p.append(Problema(AVISO, f"{b}.tabela", f"{nome}: a redução decresce de {r0:g} % ({n0} pisos) "
+                                                    f"para {r1:g} % ({n1} pisos); confira a tabela."))
+    if r.ativada is True and not linhas:
+        p.append(Problema(AVISO, f"{b}.tabela", f"{nome}: redução ativada sem tabela; nenhuma redução é aplicada."))
+    if r.ativada is True and usa_modelo:
+        p.append(Problema(AVISO, f"{b}.tabela", f"{nome}: redução ativada com valores da NBR 6120:1980 2.2.1.8 "
+                                                "não conferidos na NBR 6120:2019 (DUVIDAS D-12)."))
+    if not isinstance(r.tipos_excluidos, list):
+        p.append(Problema(ERRO, f"{b}.tipos_excluidos", f"{nome}: tipos excluídos devem ser uma lista."))
+    else:
+        for k, tipo in enumerate(r.tipos_excluidos):
+            if tipo not in TIPOS_PAVIMENTO:
+                p.append(Problema(ERRO, f"{b}.tipos_excluidos[{k}]",
+                                  f"{nome}: tipo de pavimento excluído desconhecido ({tipo!r})."))
+    if not isinstance(r.pavimentos_excluidos, list):
+        p.append(Problema(ERRO, f"{b}.pavimentos_excluidos", f"{nome}: pavimentos excluídos devem ser uma lista."))
+    else:
+        ids = {pav.id for pav in e.pavimentos}
+        for k, pid in enumerate(r.pavimentos_excluidos):
+            if pid not in ids:
+                p.append(Problema(ERRO, f"{b}.pavimentos_excluidos[{k}]",
+                                  f"{nome}: pavimento excluído da redução não encontrado (id {pid!r})."))
+    return p
+
+
 def validar(projeto: Projeto) -> list[Problema]:
     """Problemas do projeto. ERRO deixa o projeto incompleto; AVISO só informa."""
     p: list[Problema] = []
@@ -592,6 +718,7 @@ def validar(projeto: Projeto) -> list[Problema]:
                                   f"{e.nome or 'Edifício'}: data de alteração anterior à de criação."))
         p.extend(_validar_consequencia(e, base, projeto.norma))
         p.extend(_validar_vento(e, base))
+        p.extend(_validar_reducao(e, base))
         if not e.pavimentos:
             p.append(Problema(ERRO, f"{base}.pavimentos", f"{e.nome or 'Edifício'} sem pavimentos."))
         nomes: set[str] = set()

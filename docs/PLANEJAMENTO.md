@@ -462,7 +462,7 @@ Python/PySide6 é a hipótese inicial. [v0.5] **Fronteiras de desempenho declara
 - Saídas e modelos do TQS (V22 plena e V23 estudante). Os baselines ficam num repositório **privado** separado (`estructo-baselines`). No público entram só os casos descritos, os extratores e os relatórios de comparação sem as listagens brutas. Publicar comparações nominais com o TQS depende da revisão do EULA.
 - Texto das normas ABNT, que tem direito autoral. O código cita o número do item e a fórmula, sem reproduzir o texto.
 - Projetos de clientes, inclusive o edifício canônico do CT-17. Ele fica no repositório privado, anonimizado se for usado em relatório.
-- Código dos apps pagos da família EstructoCalc, enquanto a pergunta P12 não for respondida.
+- Credenciais e integração com a conta do site EstructoCalc (`acesso_estructocalc.py` e afins). Os motores dos apps da família podem ser abertos (P12), mas o controle de acesso do site não entra no Estructo.
 
 Decisões de arquitetura pendentes, cada uma com ADR (problema, alternativas, evidências, restrições, escolha, condição de revisão): unidades canônicas (G00), formato de projeto (G01), renderer (G02), motor vetorial 2D (G03), kernel geométrico (G03), backend de solver (G04), perfil IFC (G03). Backend escolhido declara capacidades; parâmetro não suportado bloqueia a execução em vez de ser ignorado.
 
@@ -803,7 +803,7 @@ Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isol
 | R4 Colisão tratada como subproduto | Gate G03A e casos CT-20 a CT-23 |
 | R5 Gargalos de Python em solver, colisão e render | Fronteiras compiláveis declaradas na seção 10; contratos com arrays |
 | R6 Licenças de terceiros, DWG e EULA do TQS (inclusive a licença estudante V23) | Registro de licença por dependência; baselines TQS e projetos reais em repositório privado; revisão antes de publicar comparações |
-| R10 Código aberto expondo motores dos apps pagos da família | Pergunta P12 respondida antes do G00 terminar |
+| R10 Código aberto expondo segredos dos apps da família | Abrir os motores foi autorizado (P12). Antes de copiar cada módulo, varrer o código atrás de chaves, URLs privadas, dados de clientes e do controle de acesso do site |
 | R7 Deriva documental | Este documento único; decisões em registro D-xx/ADR; histórico curto |
 | R8 Agentes alterando oráculos ou acumulando dívida sem revisão | Regras invioláveis e pontos de validação da seção 2.1; revisão por lote; integração contínua |
 | R9 Execução manual dos casos no TQS como gargalo | Casos preparados em lotes pelos agentes; extratores automáticos das listagens |
@@ -837,7 +837,7 @@ Unidades canônicas (G00), formato de projeto (G01), renderer (G02), motor vetor
 - ~~P1. Substituir ou complementar o TQS no início (D-01)?~~ Respondida em 05/11/2026: complementar primeiro.
 - ~~P2. Quem desenvolve?~~ Respondida: agentes de IA trabalhando continuamente, com o Eng. Rodrigo validando e coordenando (2.1).
 - ~~P3. Para quem é o Estructo?~~ Respondida: uso próprio no início, depois código aberto (D-02).
-- P12. Os motores dos apps pagos da família (SapataCalc, FundaCalc, CalcPunc, FNSvigas, Nokkentved, MuroCalc) podem entrar no Estructo como código aberto? Se não, o Estructo usa esses motores como dependência privada opcional, ou os reescreve.
+- ~~P12. Motores dos apps pagos~~ Respondida em 05/11/2026: **sim, tudo aberto**. Os motores entram no Estructo sob GPL-3.0, pelo processo de adaptação da seção 9.
 - P4. ~~Versão do TQS e Python~~ Respondida: V22 plena e V23 estudante, **nenhuma com integração Python**; há acesso a uma **V25 com Python**. Ainda abertas: quais módulos a V22 tem (Modelo VI, vento dinâmico, incremental, protensão)? Qual edifício real será o CT-17?
 - P13. Que tipo de acesso é o da V25 (licença plena e de uso contínuo, ou eventual)? Qual edição da NBR 6118 cada versão (V22, V23, V25) implementa? Isso decide D-06: comparar o Estructo, feito pela NBR 6118:2026, com uma versão do TQS de outra edição mistura diferença de norma com erro de cálculo.
 - ~~P5. Hardware~~ Respondida (14.4). Falta só a resolução do monitor usado nos ensaios.

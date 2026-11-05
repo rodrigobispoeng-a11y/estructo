@@ -1,0 +1,171 @@
+"""Ribbon do Conceito A: abas, grupos, comandos grandes e pequenos (até 3 por coluna).
+
+O Qt não tem ribbon nativo (ADR-0002); este widget é montado a partir de uma descrição
+declarativa (`ABAS`). Na B.4 os comandos passam a vir do registro central de comandos.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtWidgets import (
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QTabWidget, QToolButton, QVBoxLayout, QWidget,
+)
+
+from estructo_ui.tema.qt import icone
+
+GRANDE, PEQUENO = "grande", "pequeno"
+
+
+@dataclass(frozen=True)
+class ItemRibbon:
+    id: str
+    rotulo: str
+    icone: str
+    tamanho: str = PEQUENO
+
+
+@dataclass(frozen=True)
+class GrupoRibbon:
+    nome: str
+    itens: tuple[ItemRibbon, ...]
+
+
+@dataclass(frozen=True)
+class AbaRibbon:
+    nome: str
+    grupos: tuple[GrupoRibbon, ...] = field(default_factory=tuple)
+
+
+def _g(id_, rotulo, ic):
+    return ItemRibbon(id_, rotulo, ic, GRANDE)
+
+
+def _p(id_, rotulo, ic):
+    return ItemRibbon(id_, rotulo, ic, PEQUENO)
+
+
+# Ordem das abas: PLANEJAMENTO 3 e design/conceitos/README.md
+ABAS: tuple[AbaRibbon, ...] = (
+    AbaRibbon("Projeto", (
+        GrupoRibbon("Arquivo", (_g("projeto.novo", "Novo", "novo"), _g("projeto.abrir", "Abrir", "abrir"),
+                                _g("projeto.salvar", "Salvar", "salvar"))),
+        GrupoRibbon("Dados", (_g("projeto.edificio", "Edifício", "edificio"),
+                              _p("projeto.pavimentos", "Pavimentos", "pavimentos"),
+                              _p("projeto.materiais", "Materiais", "materiais"),
+                              _p("projeto.secoes", "Seções", "viga"))),
+        GrupoRibbon("Critérios", (_g("projeto.criterios", "Critérios", "criterios"),
+                                  _p("projeto.durabilidade", "Durabilidade", "info"),
+                                  _p("projeto.incendio", "Incêndio", "aviso"))),
+        GrupoRibbon("Programa", (_g("programa.configuracoes", "Configurações", "menu"),
+                                 _p("janela.paineis", "Painéis", "camadas"),
+                                 _p("janela.restaurar_layout", "Restaurar layout padrão", "enquadrar"))),
+    )),
+    AbaRibbon("Modelagem", (
+        GrupoRibbon("Elementos", (_g("modelagem.pilar", "Pilar", "pilar"), _g("modelagem.viga", "Viga", "viga"),
+                                  _g("modelagem.laje", "Laje", "laje"), _g("modelagem.abertura", "Abertura", "abertura"))),
+        GrupoRibbon("Eixos", (_g("modelagem.eixos", "Eixos", "eixos"), _p("modelagem.inserir_eixo", "Inserir eixo", "eixos"),
+                              _p("modelagem.editar_eixos", "Editar eixos", "eixos"),
+                              _p("modelagem.numeracao", "Numeração", "menu"))),
+        GrupoRibbon("Cargas", (_g("modelagem.cargas", "Cargas", "cargas"), _p("modelagem.carga_pontual", "Carga pontual", "cargas"),
+                               _p("modelagem.carga_distribuida", "Carga distribuída", "cargas"),
+                               _p("modelagem.combinacoes", "Combinações", "criterios"))),
+        GrupoRibbon("Capturas", (_g("modelagem.capturas", "Capturas", "capturas"),)),
+        GrupoRibbon("Verificar", (_g("modelagem.verificar", "Verificar", "verificar"),
+                                  _p("modelagem.consistencia", "Consistência do modelo", "verificar"),
+                                  _p("modelagem.conectividade", "Conectividade", "eixos"))),
+    )),
+    AbaRibbon("Vigas", (GrupoRibbon("Vigas", (_g("vigas.lancar", "Lançar viga", "viga"),
+                                              _p("vigas.editar", "Editar", "viga"), _p("vigas.apoios", "Apoios", "pilar"))),)),
+    AbaRibbon("Pilares", (GrupoRibbon("Pilares", (_g("pilares.lancar", "Lançar pilar", "pilar"),
+                                                  _p("pilares.editar", "Editar", "pilar"),
+                                                  _p("pilares.nascer_morrer", "Nasce / morre", "pavimentos"))),)),
+    AbaRibbon("Lajes", (GrupoRibbon("Lajes", (_g("lajes.lancar", "Lançar laje", "laje"),
+                                              _p("lajes.editar", "Editar", "laje"), _p("lajes.aberturas", "Aberturas", "abertura"))),)),
+    AbaRibbon("Fundações", (GrupoRibbon("Fundações", (_g("fundacoes.lancar", "Fundações", "fundacoes"),)),)),
+    AbaRibbon("Protensão", (GrupoRibbon("Protensão", (_g("protensao.cabos", "Cabos", "viga"),)),)),
+    AbaRibbon("Análise", (GrupoRibbon("Análise", (_g("analise.processar", "Processar", "resultados"),
+                                                  _p("analise.modelo_analitico", "Modelo analítico", "eixos"),
+                                                  _p("analise.acoes", "Ações", "cargas"))),)),
+    AbaRibbon("Detalhamento", (GrupoRibbon("Detalhamento", (_g("detalhamento.armaduras", "Armaduras", "viga"),
+                                                            _g("detalhamento.pranchas", "Pranchas", "pranchas"))),)),
+    AbaRibbon("BIM", (GrupoRibbon("BIM", (_g("bim.exportar_ifc", "Exportar IFC", "vista3d"),)),)),
+)
+
+
+class _Grupo(QWidget):
+    def __init__(self, grupo: GrupoRibbon, ao_acionar) -> None:
+        super().__init__()
+        self.setObjectName(f"grupoRibbon_{grupo.nome}")
+        coluna = QVBoxLayout(self)
+        coluna.setContentsMargins(4, 2, 4, 2)
+        coluna.setSpacing(2)
+        linha = QHBoxLayout()
+        linha.setSpacing(2)
+        pequenos: QGridLayout | None = None
+        n_pequenos = 0
+        self.botoes: dict[str, QToolButton] = {}
+        for item in grupo.itens:
+            botao = QToolButton()
+            botao.setObjectName(item.id)
+            botao.setText(item.rotulo)
+            botao.setIcon(icone(item.icone))
+            botao.setToolTip(item.rotulo)
+            botao.setAutoRaise(True)
+            botao.clicked.connect(lambda _=False, i=item.id: ao_acionar(i))
+            if item.tamanho == GRANDE:
+                botao.setIconSize(QSize(32, 32))
+                botao.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+                botao.setMinimumWidth(56)
+                linha.addWidget(botao, 0, Qt.AlignmentFlag.AlignTop)
+                pequenos = None
+            else:
+                botao.setIconSize(QSize(16, 16))
+                botao.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+                if pequenos is None or n_pequenos == 3:
+                    container = QWidget()
+                    pequenos = QGridLayout(container)
+                    pequenos.setContentsMargins(0, 0, 0, 0)
+                    pequenos.setSpacing(0)
+                    linha.addWidget(container, 0, Qt.AlignmentFlag.AlignTop)
+                    n_pequenos = 0
+                pequenos.addWidget(botao, n_pequenos, 0, Qt.AlignmentFlag.AlignLeft)
+                n_pequenos += 1
+            self.botoes[item.id] = botao
+        coluna.addLayout(linha, 1)
+        rotulo = QLabel(grupo.nome)
+        rotulo.setProperty("class", "rotuloGrupoRibbon")
+        rotulo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        coluna.addWidget(rotulo)
+
+
+class Ribbon(QTabWidget):
+    comandoAcionado = Signal(str)
+
+    def __init__(self, abas: tuple[AbaRibbon, ...] = ABAS) -> None:
+        super().__init__()
+        self.setObjectName("ribbon")
+        self.setDocumentMode(True)
+        self.botoes: dict[str, QToolButton] = {}
+        for aba in abas:
+            pagina = QWidget()
+            pagina.setObjectName("paginaRibbon")
+            pagina.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            linha = QHBoxLayout(pagina)
+            linha.setContentsMargins(4, 4, 4, 2)
+            linha.setSpacing(4)
+            for i, grupo in enumerate(aba.grupos):
+                if i:
+                    separador = QFrame()
+                    separador.setFrameShape(QFrame.Shape.VLine)
+                    separador.setStyleSheet("color:#D3D8E0;")
+                    linha.addWidget(separador)
+                widget = _Grupo(grupo, self.comandoAcionado.emit)
+                self.botoes.update(widget.botoes)
+                linha.addWidget(widget)
+            linha.addStretch(1)
+            self.addTab(pagina, aba.nome)
+        self.setFixedHeight(122)
+
+    def nomes_das_abas(self) -> list[str]:
+        return [self.tabText(i) for i in range(self.count())]

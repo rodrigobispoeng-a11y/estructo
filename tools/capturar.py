@@ -1,0 +1,44 @@
+"""Captura de telas para docs/capturas/ (modo offscreen, sem abrir janela).
+
+Uso: python tools/capturar.py amostra docs/capturas/B1.png
+     python tools/capturar.py principal docs/capturas/B2.png
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from estructo_ui.tema.qt import aplicar_tema  # noqa: E402
+
+
+def criar(nome: str):
+    if nome == "amostra":
+        from estructo_ui.amostra_tema import AmostraTema
+        return AmostraTema()
+    if nome == "principal":
+        from estructo_ui.janela_principal import JanelaPrincipal
+        return JanelaPrincipal()
+    raise SystemExit(f"tela desconhecida: {nome}")
+
+
+def main() -> None:
+    nome, destino = sys.argv[1], Path(sys.argv[2])
+    app = QApplication.instance() or QApplication(sys.argv)
+    aplicar_tema(app)
+    tela = criar(nome)
+    tela.show()
+    for _ in range(5):
+        app.processEvents()
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    tela.grab().save(str(destino))
+    print(destino)
+
+
+if __name__ == "__main__":
+    main()

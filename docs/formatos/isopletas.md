@@ -71,6 +71,8 @@ caminho do campo (ex.: `features[3].properties.v0`, `features[2].geometry.coordi
 
 Regra conservadora adotada enquanto a norma não for conferida (DUVIDAS D-16): V0 é o maior
 valor entre as duas isopletas que cercam o ponto (a mais próxima e a primeira cruzada pelo raio
-no sentido oposto a ela). Sobre uma linha (até 1 m), o valor da linha. Fora da faixa coberta
-pelas linhas, nenhum valor (a tela pede V0 manual). A interpolação linear pela distância existe
+no sentido oposto a ela). Sobre uma linha (até 1 m), o valor da linha. Nenhum valor (a tela pede
+V0 manual) fora da faixa coberta pelas linhas e entre duas isopletas de mesmo valor (interior de
+anel fechado ou faixa entre duas linhas distintas de mesmo valor), onde o valor interno é
+desconhecido. A interpolação linear pela distância existe
 como alternativa, não é o padrão e não é conservadora. Detalhes no cabeçalho do módulo.

@@ -27,7 +27,9 @@ entre duas isopletas; a regra adotada é uma HIPÓTESE CONSERVADORA registrada e
    V0 = v_A + (v_B − v_A) · d_A / (d_A + d_B), d = menor distância do ponto a cada linha.
 4. Fora da cobertura das linhas, V0 = None com o motivo: (a) o ponto mais próximo de A é a
    extremidade de uma linha aberta (o ponto está além do fim das linhas); (b) o raio não cruza
-   nenhuma isopleta (o ponto está além da isopleta extrema). A isopleta A vai nas candidatas
+   nenhuma isopleta (o ponto está além da isopleta extrema); (c) A e B têm o mesmo valor
+   (interior de anel fechado ou faixa entre duas linhas distintas de mesmo valor): pode haver
+   máximo local acima da linha, o valor interno é desconhecido (nas duas regras). A isopleta A vai nas candidatas
    para a tela mostrar, mas o valor não é adotado: fora da faixa das linhas a norma não foi
    conferida (DUVIDA).
 
@@ -172,7 +174,14 @@ def _recusar_constante(nome):
 
 
 def _numero(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    """Número JSON finito e representável em float. Inteiro gigante (ex.: 10**400) não cabe em
+    float: `math.isfinite` lançaria OverflowError; aqui vira False (problema com o caminho)."""
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return False
+    try:
+        return math.isfinite(float(v))
+    except OverflowError:
+        return False
 
 
 def ler_isopletas(caminho) -> MapaIsopletas:
@@ -345,7 +354,10 @@ def _fmt(v: float) -> str:
 def _consultar(mapa: MapaIsopletas, lon: float, lat: float, regra: str) -> ConsultaV0:
     if regra not in REGRAS:
         raise ValueError(f"regra deve ser uma de {REGRAS}")
-    lon, lat = float(lon), float(lat)
+    try:
+        lon, lat = float(lon), float(lat)
+    except (OverflowError, TypeError, ValueError):
+        return ConsultaV0(math.nan, math.nan, None, regra, (), {}, "", "coordenadas do ponto inválidas.")
     if not (math.isfinite(lon) and math.isfinite(lat) and -180 <= lon <= 180 and -90 <= lat <= 90):
         return ConsultaV0(lon, lat, None, regra, (), {}, "", "coordenadas do ponto inválidas.")
     proj = ProjecaoLocal(lon, lat)
@@ -405,14 +417,17 @@ def _consultar(mapa: MapaIsopletas, lon: float, lat: float, regra: str) -> Consu
     cand_b = Candidata(iso_b.v0, d_b, iso_b.indice, "do outro lado")
     va, vb = iso_a.v0, iso_b.v0
     baixo, alto = sorted((va, vb))
+    if va == vb:
+        # Mesmo valor dos dois lados (interior de anel fechado ou faixa entre duas linhas distintas
+        # de mesmo valor): pode haver máximo local acima da linha; o valor interno é desconhecido.
+        # HIPÓTESE CONSERVADORA (D-16, critério ainda não aprovado pelo Eng. Rodrigo): sem valor.
+        return ConsultaV0(lon, lat, None, regra, (cand_a, cand_b), dist_valor, "",
+                          f"região entre isopletas de mesmo valor {_fmt(va)} m/s: valor interno "
+                          f"desconhecido — informe V0 manualmente ({DUVIDA}).")
     if regra == REGRA_MAIOR:
         v0 = alto
-        if va == vb:
-            origem = (f"isopleta {_fmt(va)} m/s dos dois lados {sufixo} ({ponto}), valor das linhas "
-                      f"adotado — hipótese conservadora {DUVIDA}")
-        else:
-            origem = (f"isopletas {_fmt(baixo)} e {_fmt(alto)} m/s {sufixo} ({ponto}), maior valor "
-                      f"adotado — hipótese conservadora {DUVIDA}")
+        origem = (f"isopletas {_fmt(baixo)} e {_fmt(alto)} m/s {sufixo} ({ponto}), maior valor "
+                  f"adotado — hipótese conservadora {DUVIDA}")
         motivo = f"entre as isopletas {_fmt(baixo)} e {_fmt(alto)} m/s; adotado o maior valor."
     else:
         v0 = va + (vb - va) * d_a / (d_a + d_b)

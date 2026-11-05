@@ -168,7 +168,10 @@ def _coord(c, caminho: str) -> tuple[float, float]:
     if (not isinstance(c, list) or len(c) < 2
             or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in c[:2])):
         raise ContornoInvalido(f"{caminho}: coordenada deve ser [lon, lat] numérica.")
-    lon, lat = float(c[0]), float(c[1])
+    try:
+        lon, lat = float(c[0]), float(c[1])
+    except OverflowError:   # inteiro JSON gigante (ex.: 10**400) não cabe em float
+        raise ContornoInvalido(f"{caminho}: coordenada numérica fora do alcance.") from None
     if not (math.isfinite(lon) and math.isfinite(lat) and -180 <= lon <= 180 and -90 <= lat <= 90):
         raise ContornoInvalido(f"{caminho}: coordenada fora de lon [-180, 180] e lat [-90, 90].")
     return lon, lat

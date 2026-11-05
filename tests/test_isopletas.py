@@ -196,12 +196,42 @@ def test_sobre_a_linha():
 
 
 def test_dentro_de_anel_fechado_mesmo_valor_dos_dois_lados():
+    # MUDANÇA DE CRITÉRIO para o lado conservador (revisão do C.12.3a), ainda NÃO aprovada pelo
+    # Eng. Rodrigo (DUVIDAS D-16). Antes: V0 = valor do anel. Agora: sem valor, porque dentro de
+    # uma região cercada por isopletas de mesmo valor pode haver máximo local acima da linha.
     # (10,7; 0,05): mais próxima é o lado de cima do anel C40 (lat 0,1; 0,05° = 5,560 km); o raio
-    # para o sul cruza o lado de baixo do mesmo anel (lat −0,1). Dos dois lados 40 → V0 = 40.
-    r = ler_isopletas(SINTETICO).consultar(10.7, 0.05)
-    assert r.v0 == 40.0
-    assert "isopleta 40 m/s dos dois lados" in r.origem
-    assert r.candidatas[0].distancia_km == pytest.approx(0.05 * KM_POR_GRAU, rel=1e-9)
+    # para o sul cruza o lado de baixo do mesmo anel (lat −0,1). Dos dois lados 40 → V0 = None.
+    m = ler_isopletas(SINTETICO)
+    for regra in ("maior", REGRA_INTERPOLACAO):
+        r = m.consultar(10.7, 0.05, regra=regra)
+        assert r.v0 is None and r.origem == ""
+        assert "região entre isopletas de mesmo valor 40 m/s" in r.motivo
+        assert DUVIDA in r.motivo
+        assert [(c.v0, c.papel) for c in r.candidatas] == [(40.0, "mais próxima"), (40.0, "do outro lado")]
+        assert r.candidatas[0].distancia_km == pytest.approx(0.05 * KM_POR_GRAU, rel=1e-9)
+        assert r.candidatas[1].distancia_km == pytest.approx(0.05 * KM_POR_GRAU, rel=1e-9)
+
+
+def test_faixa_entre_duas_linhas_distintas_de_mesmo_valor():
+    # Arquivo derivado do sintético: B35 trocada por 30. Ponto (10,05; 0): mais próxima A30
+    # (lon 10,0), raio para leste cruza a linha de lon 10,2, agora também 30 → mesmo valor dos
+    # dois lados, valor interno desconhecido → V0 = None (D-16, hipótese conservadora).
+    d = _base()
+    d["features"][1]["properties"]["v0"] = 30
+    r = ler_isopletas_bytes(_bytes(d), "x.geojson").consultar(10.05, 0.0)
+    assert r.v0 is None
+    assert "mesmo valor 30 m/s" in r.motivo
+    assert [c.indice for c in r.candidatas] == [0, 1]
+
+
+def test_inteiro_gigante_nao_da_excecao_crua():
+    # Inteiro JSON com 401 dígitos não cabe em float (OverflowError em float()/math.isfinite).
+    d = _base()
+    d["features"][0]["properties"]["v0"] = 10 ** 400
+    d["features"][1]["geometry"]["coordinates"][0] = [10 ** 400, 0]
+    assert _problemas(_bytes(d)) == ["features[0].properties.v0", "features[1].geometry.coordinates[0]"]
+    # Consulta com coordenada gigante: sem valor, sem exceção.
+    assert ler_isopletas(SINTETICO).consultar(10 ** 400, 0).v0 is None
 
 
 def test_fora_da_cobertura():
@@ -290,3 +320,10 @@ def test_contorno_invalido(tmp_path):
         carregar_contorno_ufs(p)
     with pytest.raises(ContornoInvalido):
         carregar_contorno_ufs(tmp_path / "nao_existe.geojson")
+    # Inteiro JSON gigante (10**400) numa coordenada: OverflowError tratado, caminho do campo.
+    anel = "[[" + "1" + "0" * 400 + ", 0], [1, 0], [1, 1], [0, 0]]"
+    p.write_text('{"type": "FeatureCollection", "features": [{"type": "Feature", "properties": '
+                 '{"uf": "XX"}, "geometry": {"type": "Polygon", "coordinates": [' + anel + ']}}]}',
+                 encoding="utf-8")
+    with pytest.raises(ContornoInvalido, match=r"features\[0\]\.geometry\.coordinates\[0\]\[0\]\[0\]"):
+        carregar_contorno_ufs(p)

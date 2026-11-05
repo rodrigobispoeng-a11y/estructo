@@ -839,7 +839,7 @@ Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isol
 | D-07 | Licença do código aberto | **Decidido em 05/11/2026: GPL-3.0** (arquivo `LICENSE`). Permite usar LibreDWG e CalculiX; cópias modificadas distribuídas precisam manter o código aberto |
 | D-03 | Resolução de colisão automática ou assistida | **Decidido em 05/11/2026: assistida, com menu de avisos e proposta automática por situação (12.4)** |
 | D-04 | Formatos de saída | **Decidido em 05/11/2026: DWG, DXF, PDF e IFC obrigatórios**; biblioteca DWG por ADR no G03 |
-| D-05 | Plataforma | Windows primeiro (o hardware de referência é Windows 11) |
+| D-05 | Plataforma | **Decidido em 05/11/2026: só Windows** (o hardware de referência é Windows 11) |
 | D-06 | Versão do TQS usada como baseline | **Decidido em 05/11/2026: V22 plena é o baseline principal de aceite; V23 estudante é usada só como validação complementar** (conferência cruzada e diferenças entre versões), nunca como única evidência de um gate. **Em revisão (P13):** se a V25 for de uso contínuo e implementar a edição de norma adotada, ela passa a ser a candidata natural a baseline principal, porque o Python permite automatizar a extração dos resultados |
 
 ### 20.3 Decisões de arquitetura pendentes (ADR)
@@ -855,7 +855,7 @@ Unidades canônicas (G00), formato de projeto (G01), renderer (G02), motor vetor
 - ~~P5. Hardware~~ Respondida (14.4). Falta só a resolução do monitor usado nos ensaios.
 - ~~P6. DWG e padrão de camadas~~ Respondida: DWG, DXF, PDF e IFC; camadas e penas seguem o padrão do TQS, com a conversão do `LAYERST.DAT` do escritório na exportação (13.5).
 - ~~P7. Escopo da primeira versão útil~~ Respondida em 05/11/2026: **vigas, pilares e lajes maciças**. Nervuradas, treliçadas, protendidas e paredes de concreto serão encaixadas depois, em refinamentos do roadmap.
-- P8. Só Windows está ok?
+- ~~P8. Plataforma~~ Respondida em 05/11/2026: só Windows.
 - ~~P9. Colisão~~ Respondida: assistida, com proposta automática por situação (12.4).
 - ~~P10. Repositório~~ Aprovado em 05/11/2026: repositório GitHub `estructo` para código e planejamento.
 - ~~P11. Licença V23~~ Resolvida por D-06: a V23 não é baseline de aceite, só validação complementar.

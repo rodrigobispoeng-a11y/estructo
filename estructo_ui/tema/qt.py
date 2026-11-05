@@ -30,9 +30,10 @@ def icone_claro(nome: str, cor: str = "#FFFFFF") -> QIcon:
     texto = caminho_icone(nome).read_text(encoding="utf-8")
     texto = texto.replace('stroke="#1E2633"', f'stroke="{cor}"')
     renderizador = QSvgRenderer(QByteArray(texto.encode("utf-8")))
-    imagem = QPixmap(48, 48)
+    imagem = QPixmap(96, 96)  # 2× para telas de alta densidade
     imagem.fill(Qt.GlobalColor.transparent)
     pintor = QPainter(imagem)
     renderizador.render(pintor)
     pintor.end()
+    imagem.setDevicePixelRatio(2.0)
     return QIcon(imagem)

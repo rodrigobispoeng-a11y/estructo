@@ -6,6 +6,7 @@ O domínio guarda sempre a unidade interna da grandeza. A tela converte na borda
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 
 G_PADRAO = 9.80665          # m/s²
@@ -71,19 +72,42 @@ def unidade_de_apresentacao(nome_grandeza: str, perfil: str = PERFIL_PADRAO) -> 
     return PERFIS[perfil][nome_grandeza]
 
 
-def ler_numero(texto: str) -> float:
-    """Número digitado no padrão brasileiro: vírgula decimal, ponto ou espaço de milhar opcionais.
+class NumeroAmbiguo(ValueError):
+    pass
 
-    Aceita também ponto decimal quando não há vírgula e o ponto não separa milhares ("2.5").
+
+_MILHAR = re.compile(r"^-?\d{1,3}(\.\d{3})+$")
+
+
+def ler_numero(texto: str) -> float:
+    """Número digitado no padrão brasileiro: vírgula decimal; ponto ou espaço de milhar opcionais.
+
+    Sem vírgula, um ponto só é decimal ("2.5", "0.125"). Formas que poderiam valer mil vezes
+    mais ou menos ("1.500": 1,5 ou 1500?) são recusadas com pedido de esclarecimento.
     """
-    t = texto.strip().replace(" ", "").replace(" ", "")
+    t = texto.strip().replace("\u00a0", "").replace(" ", "")
     if not t:
         raise ValueError("vazio")
+    if "_" in t or not re.fullmatch(r"-?[\d.,]+", t):
+        raise ValueError("número inválido")
     if "," in t:
-        t = t.replace(".", "").replace(",", ".")
-    elif t.count(".") > 1 or (t.count(".") == 1 and len(t.split(".")[1]) == 3 and len(t.split(".")[0].lstrip("-")) <= 3
-                               and t.split(".")[0].lstrip("-") not in ("", "0")):
-        t = t.replace(".", "")  # "30.672" = trinta mil seiscentos e setenta e dois
+        inteira, _, decimal = t.partition(",")
+        if "," in decimal or "." in decimal:
+            raise ValueError("número inválido")
+        if "." in inteira:
+            if not _MILHAR.match(inteira):
+                raise ValueError("separador de milhar fora do lugar")
+            inteira = inteira.replace(".", "")
+        t = f"{inteira}.{decimal}"
+    elif t.count(".") > 1:
+        if not _MILHAR.match(t):
+            raise ValueError("número inválido")
+        t = t.replace(".", "")
+    elif t.count(".") == 1:
+        inteira, decimal = t.split(".")
+        if len(decimal) == 3 and inteira.lstrip("-") not in ("", "0"):
+            raise NumeroAmbiguo(f"'{texto.strip()}' é ambíguo: use vírgula para decimal "
+                                f"({inteira},{decimal}) ou escreva sem ponto ({inteira}{decimal}).")
     valor = float(t)
     if not math.isfinite(valor):
         raise ValueError("número inválido")

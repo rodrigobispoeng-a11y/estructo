@@ -64,14 +64,14 @@ def test_unidade_errada_falha_alto():
 
 
 @pytest.mark.parametrize("texto,valor", [
-    ("20", 20.0), ("2,5", 2.5), ("-0,75", -0.75), ("1.234,5", 1234.5), ("30.672", 30672.0),
-    ("2.5", 2.5), ("0.125", 0.125), (" 12 ", 12.0), ("1 234,5", 1234.5),
+    ("20", 20.0), ("2,5", 2.5), ("-0,75", -0.75), ("1.234,5", 1234.5), ("30.672,0", 30672.0),
+    ("1.234.567", 1234567.0), ("2.5", 2.5), ("0.125", 0.125), (" 12 ", 12.0), ("1 234,5", 1234.5),
 ])
 def test_ler_numero_brasileiro(texto, valor):
     assert u.ler_numero(texto) == pytest.approx(valor)
 
 
-@pytest.mark.parametrize("texto", ["", "abc", "1,2,3", "nan", "inf"])
+@pytest.mark.parametrize("texto", ["", "abc", "1,2,3", "nan", "inf", "1_000", "1,234.5", "12.34,5", "1e3"])
 def test_ler_numero_invalido(texto):
     with pytest.raises(ValueError):
         u.ler_numero(texto)
@@ -80,3 +80,10 @@ def test_ler_numero_invalido(texto):
 def test_formatar_numero():
     assert u.formatar_numero(30672.0, 0) == "30.672"
     assert u.formatar_numero(-1234.5, 2) == "-1.234,50"
+
+
+@pytest.mark.parametrize("texto", ["1.500", "30.672", "-2.500"])
+def test_ler_numero_ambiguo_e_recusado(texto):
+    # "1.500" pode ser 1,5 (ponto decimal, hábito do TQS) ou 1500 (milhar brasileiro): erro de 1000×
+    with pytest.raises(u.NumeroAmbiguo, match="ambíguo"):
+        u.ler_numero(texto)

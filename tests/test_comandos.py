@@ -144,3 +144,14 @@ def test_janela_liga_desfazer_e_pesquisa(qtbot):
     assert j.barra_topo.pesquisa.text() == ""
     j._executar_da_pesquisa("xyzzy")
     assert "Nenhum comando" in j.statusBar().currentMessage()
+
+
+def test_atalho_de_uma_tecla_so_vale_nas_vistas(qtbot):
+    from PySide6.QtCore import Qt
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    viga = j.registro.qaction("modelagem.viga", j)
+    salvar = j.registro.qaction("projeto.salvar", j)
+    assert viga.shortcutContext() == Qt.ShortcutContext.WidgetWithChildrenShortcut
+    assert viga in j.centralWidget().actions() and viga not in j.actions()
+    assert salvar in j.actions()

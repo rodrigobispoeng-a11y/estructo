@@ -3,7 +3,7 @@ import pytest
 from PySide6.QtCore import Qt
 
 from estructo_ui.entrada import (
-    MISTO, VALOR_MISTO, BarraAplicarCancelar, CampoEscolha, CampoNumerico, Coluna, TabelaEditavel,
+    MISTO, NAO_DEFINIDO, VALOR_MISTO, BarraAplicarCancelar, CampoEscolha, CampoNumerico, Coluna, TabelaEditavel,
 )
 
 
@@ -95,7 +95,13 @@ def test_escolha_com_misto(qtbot):
     e.activated.emit(e.currentIndex())
     assert e.valor() == "C30" and e.findText(MISTO) < 0 and e.alterado()
     with pytest.raises(ValueError):
-        e.definir_valor("C99")
+        e.definir_valor("C99", estrito=True)
+    e.definir_valor("C99")
+    assert e.currentText() == "(C99 fora das opções)" and e.valor() is VALOR_MISTO
+    e.definir_valor(None)
+    assert e.currentText() == NAO_DEFINIDO and not e.alterado()
+    e.definir_valor("C25")
+    assert e.count() == 2
 
 
 def test_aplicar_so_com_tudo_valido_e_alterado(qtbot):
@@ -160,3 +166,42 @@ def test_tabela_adicionar_e_remover_linha_reindexa_erros(qtbot):
     assert m.rowCount() == 1 and (0, 1) in m.erros
     m.adicionar_linha({"nome": "C"})
     assert m.rowCount() == 2
+
+
+def test_redigitar_o_valor_exibido_nao_e_alteracao(qtbot):
+    # 10 kN aparece como 1,02 tf; digitar 1,02 de novo não pode mudar o valor guardado
+    c = _campo(qtbot, "forca", 10.0)
+    assert c.editor.text() == "1,02"
+    c.editor.clear()
+    qtbot.keyClicks(c.editor, "1,02")
+    assert not c.alterado()
+    c.editor.clear()
+    qtbot.keyClicks(c.editor, "1,03")
+    assert c.alterado()
+
+
+def test_numero_ambiguo_no_campo(qtbot):
+    c = _campo(qtbot, "comprimento", 3.0)
+    c.editor.clear()
+    qtbot.keyClicks(c.editor, "1.500")
+    assert not c.valido()
+    assert "ambíguo" in c.mensagem.texto.text()
+
+
+def test_misto_apagado_volta_a_misto(qtbot):
+    c = _campo(qtbot, "dimensao_secao", VALOR_MISTO)
+    qtbot.keyClicks(c.editor, "3")
+    qtbot.keyClick(c.editor, Qt.Key.Key_Backspace)
+    assert c.valido() and c.valor() is VALOR_MISTO and c.editor.placeholderText() == MISTO
+
+
+def test_tabela_celula_vazia_e_redigitar(qtbot):
+    t = TabelaEditavel(COLUNAS, [{"nome": "A", "cota": 10.0 / 3, "altura": 3.0}])
+    m = t.modelo
+    m.setData(m.index(0, 1), m.data(m.index(0, 1)))   # redigita "3,33"
+    assert not t.alterado()
+    m.setData(m.index(0, 1), "")
+    assert t.valido() and m.linhas[0]["cota"] is None
+    obrig = TabelaEditavel([Coluna("x", "X", grandeza="comprimento", obrigatorio=True)], [{"x": 1.0}])
+    obrig.modelo.setData(obrig.modelo.index(0, 0), "")
+    assert not obrig.valido()

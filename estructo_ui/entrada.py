@@ -25,6 +25,7 @@ from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone
 
 MISTO = "(vários)"
+NAO_DEFINIDO = "(não definido)"
 
 
 from estructo.propriedades import VALOR_MISTO, _Misto  # marcador único domínio/tela
@@ -102,8 +103,15 @@ class CampoNumerico(QWidget):
     def valido(self) -> bool:
         return self._valido
 
+    def _exibido(self, valor) -> str:
+        if valor is VALOR_MISTO or valor is None:
+            return repr(valor)
+        return u.formatar_numero(u.de_interna(valor, self.grandeza, self.unidade), self.casas)
+
     def alterado(self) -> bool:
-        return self._valido and self._valor is not self._original and self._valor != self._original
+        # compara o que se vê: redigitar "1,02 tf" sobre 10 kN não é alteração
+        return (self._valido and self._valor is not VALOR_MISTO
+                and self._exibido(self._valor) != self._exibido(self._original))
 
     def marcar_como_original(self) -> None:
         self._original = self._valor
@@ -123,8 +131,7 @@ class CampoNumerico(QWidget):
         u.grandeza(self.grandeza).fator(unidade)
         self.unidade = unidade
         self.rotulo_unidade.setText(unidade)
-        if self._valido:
-            self.definir_valor(self._valor)
+        self.definir_valor(self._valor)  # volta ao último valor válido, na unidade nova
 
     def texto_mensagem(self) -> str:
         return self.mensagem.texto.text() if self.mensagem.isVisible() or not self._valido else ""
@@ -143,11 +150,14 @@ class CampoNumerico(QWidget):
 
     def _interpretar(self, texto: str) -> tuple[float | None | _Misto, str | None]:
         if not texto.strip():
-            if self._valor is VALOR_MISTO or self.editor.placeholderText() == MISTO:
+            if self._original is VALOR_MISTO:
+                self.editor.setPlaceholderText(MISTO)
                 return VALOR_MISTO, None
             return None, ("Campo obrigatório." if self.obrigatorio else None)
         try:
             interno = u.para_interna(u.ler_numero(texto), self.grandeza, self.unidade)
+        except u.NumeroAmbiguo as erro:
+            return None, f"Valor ambíguo: {erro}"
         except ValueError:
             return None, "Valor inválido: digite um número (vírgula decimal)."
         erro = self._limites_texto(interno) or (self._validar_extra(interno) if self._validar_extra else None)
@@ -192,7 +202,7 @@ class CampoEscolha(QComboBox):
         for rotulo, dado in self._opcoes:
             self.addItem(rotulo, dado)
         self._original: Any = None
-        self.definir_valor(valor if valor is not None else (self._opcoes[0][1] if self._opcoes else None))
+        self.definir_valor(valor)
         self.marcar_como_original()
         self.activated.connect(self._ao_escolher)
 
@@ -201,19 +211,27 @@ class CampoEscolha(QComboBox):
             return VALOR_MISTO
         return self.currentData()
 
-    def definir_valor(self, valor: Any) -> None:
-        indice_misto = self.findText(MISTO)
+    def _remover_marcador(self) -> None:
+        if self.count() and self.itemData(0) is VALOR_MISTO:
+            self.removeItem(0)
+
+    def definir_valor(self, valor: Any, estrito: bool = False) -> None:
+        """Sem valor ou valor fora das opções vira um marcador sem escolha (não quebra a tela);
+        com `estrito=True`, valor fora das opções é erro."""
+        self._remover_marcador()
         if valor is VALOR_MISTO:
-            if indice_misto < 0:
-                self.insertItem(0, MISTO, VALOR_MISTO)
-            self.setCurrentIndex(0)
+            marcador = MISTO
+        elif valor is None:
+            marcador = NAO_DEFINIDO
+        elif self.findData(valor) < 0:
+            if estrito:
+                raise ValueError(f"opção inexistente: {valor!r}")
+            marcador = f"({valor} fora das opções)"
+        else:
+            self.setCurrentIndex(self.findData(valor))
             return
-        if indice_misto >= 0:
-            self.removeItem(indice_misto)
-        indice = self.findData(valor)
-        if indice < 0:
-            raise ValueError(f"opção inexistente: {valor!r}")
-        self.setCurrentIndex(indice)
+        self.insertItem(0, marcador, VALOR_MISTO)
+        self.setCurrentIndex(0)
 
     def marcar_como_original(self) -> None:
         self._original = self.valor()
@@ -226,11 +244,9 @@ class CampoEscolha(QComboBox):
 
     def _ao_escolher(self, _indice: int) -> None:
         if self.valor() is not VALOR_MISTO:
-            indice_misto = self.findText(MISTO)
-            if indice_misto >= 0:
-                atual = self.currentData()
-                self.removeItem(indice_misto)
-                self.setCurrentIndex(self.findData(atual))
+            atual = self.currentData()
+            self._remover_marcador()
+            self.setCurrentIndex(self.findData(atual))
             self.escolhaAlterada.emit(self.valor())
 
 
@@ -290,6 +306,7 @@ class Coluna:
     maximo: float | None = None
     opcoes: tuple[str, ...] = field(default_factory=tuple)  # escolha entre textos
     editavel: bool = True
+    obrigatorio: bool = False
 
     def unidade_efetiva(self) -> str | None:
         if self.grandeza is None:
@@ -366,6 +383,10 @@ class ModeloTabela(QAbstractTableModel):
             if coluna.opcoes and texto not in coluna.opcoes:
                 erro = f"Escolha uma das opções: {', '.join(coluna.opcoes)}."
             valor: Any = texto
+        elif not texto.strip():
+            valor = None
+            if coluna.obrigatorio:
+                erro = "Campo obrigatório."
         else:
             try:
                 valor = u.para_interna(u.ler_numero(texto), coluna.grandeza, coluna.unidade_efetiva())
@@ -374,6 +395,8 @@ class ModeloTabela(QAbstractTableModel):
                     erro = f"Valor inválido: mínimo {self._ap(coluna, interno_min)}."
                 if coluna.maximo is not None and valor > coluna.maximo:
                     erro = f"Valor inválido: máximo {self._ap(coluna, coluna.maximo)}."
+            except u.NumeroAmbiguo as e:
+                valor, erro = texto, f"Valor ambíguo: {e}"
             except ValueError:
                 valor, erro = texto, "Valor inválido: digite um número (vírgula decimal)."
         self.linhas[r][coluna.chave] = valor
@@ -405,8 +428,16 @@ class ModeloTabela(QAbstractTableModel):
     def valido(self) -> bool:
         return not self.erros
 
+    def _textos(self, linhas) -> list[list[str]]:
+        guardadas, self.linhas = self.linhas, linhas
+        try:
+            return [[self._texto(r, c) for c in self.colunas] for r in range(len(linhas))]
+        finally:
+            self.linhas = guardadas
+
     def alterado(self) -> bool:
-        return self.linhas != self._original
+        # compara o que se vê, como o CampoNumerico
+        return self._textos(self.linhas) != self._textos(self._original)
 
 
 class _DelegadoEscolha(QStyledItemDelegate):

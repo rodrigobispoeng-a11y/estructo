@@ -143,6 +143,7 @@ class RegistroComandos(QObject):
 
     def restaurar_atalhos_padrao(self) -> None:
         self.configuracoes.remove("atalhos")
+        self.configuracoes.sync()
         for id_comando, acao in self._qactions.items():
             acao.setShortcut(QKeySequence(self.atalho(id_comando)))
 

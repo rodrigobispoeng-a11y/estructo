@@ -208,7 +208,7 @@ class JanelaPrincipal(QMainWindow):
     def _area_de_vistas(self, titulo: str, tipo: str) -> QTabWidget:
         abas = QTabWidget()
         abas.setObjectName("vistas")
-        abas.setTabsClosable(True)
+        abas.setTabsClosable(False)  # fechar/abrir vistas entra com as vistas reais (G02)
         abas.setMovable(True)
         abas.addTab(Vista(tipo), titulo)
         return abas
@@ -363,8 +363,14 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("editar.refazer", self.pilha_desfazer.redo)
         r.definir_acao("programa.pesquisar", self._focar_pesquisa)
         r.emConstrucao.connect(self._comando_em_construcao)
-        for comando in r.todos():  # atalhos valem na janela toda
-            self.addAction(r.qaction(comando.id, self))
+        for comando in r.todos():
+            acao = r.qaction(comando.id, self)
+            if self._tecla_simples(r.atalho(comando.id)):
+                # P, V, L...: só nas vistas, para não roubar a digitação em tabelas, listas e campos
+                acao.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+                self.centralWidget().addAction(acao)
+            else:
+                self.addAction(acao)
         for id_, botao in self.barra_topo.botoes.items():
             botao.setToolTip(f"{r.obter(id_).rotulo} ({r.atalho(id_)})" if r.atalho(id_) else r.obter(id_).rotulo)
         for id_, botao in self.ribbon.botoes.items():
@@ -383,6 +389,14 @@ class JanelaPrincipal(QMainWindow):
         self.completador.activated.connect(self._executar_da_pesquisa)
         self.barra_topo.pesquisa.returnPressed.connect(
             lambda: self._executar_da_pesquisa(self.barra_topo.pesquisa.text()))
+
+    @staticmethod
+    def _tecla_simples(atalho: str) -> bool:
+        from PySide6.QtGui import QKeySequence
+        sequencia = QKeySequence(atalho)
+        if sequencia.isEmpty():
+            return False
+        return sequencia[0].keyboardModifiers() == Qt.KeyboardModifier.NoModifier
 
     def _focar_pesquisa(self) -> None:
         self.barra_topo.pesquisa.setFocus()

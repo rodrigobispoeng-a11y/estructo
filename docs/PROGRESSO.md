@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — Revisão do lote B (B.1 a B.6)
+- Revisor independente; corrigido:
+  - leitura de números: "1.500" e formas iguais (podem valer 1,5 ou 1500) agora são recusadas com pedido de esclarecimento; "1_000", "1,234.5" e milhar fora do lugar são inválidos;
+  - redigitar o valor exibido (10 kN mostrado como "1,02 tf") não conta como alteração nem regrava 10,003 kN (campo e tabela comparam o que se vê);
+  - atalhos de uma tecla (P, V, L) só valem com o foco nas vistas, para não roubar digitação em tabelas e listas;
+  - escolha sem valor ou com valor fora das opções mostra "(não definido)" ou "(X fora das opções)" em vez de quebrar o inspector;
+  - campo misto apagado volta a "(vários)"; tabela aceita célula numérica vazia (exceto coluna obrigatória); `sync()` ao restaurar atalhos; ícones claros em 2× para alta densidade; abas de vista sem botão de fechar até existirem vistas reais.
+- Fica para a D.1: os campos seguirem o perfil de unidades escolhido no projeto (hoje usam o padrão TQS).
+- Testes: 116 passando.
+
 ## 05/11/2026 — B.6 Inspector genérico
 - `estructo/propriedades.py` (domínio): `Propriedade` e `DescricaoObjeto` declarativos (texto, número com grandeza, escolha, calculado), com validação da descrição e `valores_comuns` para seleção múltipla.
 - `estructo_ui/inspector.py`: monta grupos recolhíveis, campos da B.5, valores calculados como texto não editável e Aplicar/Cancelar a partir da descrição; nenhuma tela por objeto.

@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — B.2 Janela principal
+- `estructo_ui/janela_principal.py`: barra superior azul-marinho (obra, ambiente atual que acompanha a aba, salvar, desfazer, refazer, pesquisa de comandos), ribbon, painel Projeto com árvore (Critérios, Materiais, Pavimentos, Vistas, Ações, Modelo analítico, Resultados, Pranchas), duas áreas de vistas lado a lado (Planta e 3D, vazias com aviso âmbar "em construção"), Propriedades à direita, Ocorrências/Processamento/Comandos embaixo, barra de estado (estado do modelo, linha de comando, coordenadas, unidades tf·m·cm, capturas).
+- `estructo_ui/ribbon.py`: ribbon próprio (ADR-0002) montado de uma descrição declarativa; abas na ordem do PLANEJAMENTO; comandos grandes e pequenos em até 3 linhas por coluna, grupos com nome e separador. Comando ainda sem ação registra "em construção" no painel Comandos e na barra de estado.
+- Comparação com `design/conceitos/estructo-modelagem-clara-v01.png`: mesma composição. Diferenças conhecidas: a barra de título do Windows continua nativa (a faixa azul-marinho fica logo abaixo dela); ícones próprios mais simples; abas das abas Vigas a BIM têm só um grupo por enquanto.
+- Captura `docs/capturas/B2.png`. Testes: 28 passando.
+- Próximo: B.3.
+
 ## 05/11/2026 — B.1 Tema visual
 - `estructo_ui/tema/`: tokens de cor, tipografia e espaços amostrados de `design/conceitos/estructo-modelagem-clara-v01.png`; folha de estilo Qt gerada só dos tokens; 38 ícones SVG de traço fino desenhados para o projeto (sem dependência externa); `tema/qt.py` aplica o tema (estilo Fusion + QSS).
 - Desvio do Conceito A: o verde-petróleo do botão principal passou de `#24928A` para `#1E7F78`, porque texto branco sobre a cor original tem contraste 3,8:1, abaixo de 4,5:1 (WCAG 2.1 AA). O sublinhado da aba e a seleção nas vistas mantêm as cores da imagem.

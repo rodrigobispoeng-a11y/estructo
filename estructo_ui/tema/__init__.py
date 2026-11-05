@@ -85,6 +85,7 @@ def icones_disponiveis() -> list[str]:
 def folha_de_estilo() -> str:
     """Folha de estilo Qt (QSS) do tema claro, gerada só a partir dos tokens."""
     c, t, e = CORES, TIPOGRAFIA, ESPACOS
+    icones = PASTA_ICONES.as_posix()
     return f"""
 * {{ font-family: "{t.familia}"; font-size: {t.tamanho_base_pt}pt; color: {c.texto}; }}
 QMainWindow, QDialog {{ background: {c.fundo_janela}; }}
@@ -118,6 +119,11 @@ QTreeView::item:selected, QTableView::item:selected {{ background: {c.selecao_li
 QHeaderView::section {{ background: {c.grupo_inspector}; border: none; border-right: 1px solid {c.borda};
     border-bottom: 1px solid {c.borda}; padding: 4px 6px; font-weight: 600; }}
 
+QWidget#paginaRibbon {{ background: {c.ribbon_corpo}; }}
+QTabBar::close-button {{ image: url("{icones}/fechar.svg"); subcontrol-position: right; }}
+QTabBar::close-button:hover {{ background: {c.selecao_lista}; border-radius: 2px; }}
+QDockWidget::close-button, QDockWidget::float-button {{ background: transparent; border: none; }}
+QDockWidget::close-button:hover, QDockWidget::float-button:hover {{ background: {c.selecao_lista}; }}
 QTabWidget#vistas::pane {{ border: 1px solid {c.borda}; background: {c.fundo_vista}; }}
 QTabWidget#vistas > QTabBar::tab {{ background: {c.fundo_janela}; padding: 6px 12px; border: 1px solid {c.borda};
     border-bottom: none; margin-right: 2px; }}

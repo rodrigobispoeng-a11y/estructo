@@ -1,0 +1,482 @@
+"""Componentes de entrada reutilizáveis (B.5).
+
+- `CampoNumerico`: valor guardado na unidade interna, mostrado na unidade de apresentação
+  (unidade fora do campo, como no Conceito A); validação com ícone e texto, nunca só cor;
+  valores mistos em seleção múltipla mostram "(vários)" e só mudam se o usuário digitar.
+- `CampoEscolha`: lista de opções, com estado misto.
+- `BarraAplicarCancelar`: Aplicar (principal) e Cancelar; Aplicar só fica ativo com tudo válido
+  e algo alterado.
+- `TabelaEditavel`: colunas declaradas (texto, número com grandeza, escolha), validação célula a
+  célula com ícone e dica.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Callable, Sequence
+
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt, Signal
+from PySide6.QtWidgets import (
+    QComboBox, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton,
+    QStyledItemDelegate, QTableView, QWidget,
+)
+
+from estructo import unidades as u
+from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import icone
+
+MISTO = "(vários)"
+NAO_DEFINIDO = "(não definido)"
+
+
+from estructo.propriedades import VALOR_MISTO, _Misto  # marcador único domínio/tela
+
+
+class Mensagem(QWidget):
+    """Linha de mensagem com ícone + texto (erro ou aviso)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        linha = QHBoxLayout(self)
+        linha.setContentsMargins(0, 0, 0, 0)
+        linha.setSpacing(4)
+        self.simbolo = QLabel()
+        self.texto = QLabel()
+        self.texto.setWordWrap(True)
+        linha.addWidget(self.simbolo, 0, Qt.AlignmentFlag.AlignTop)
+        linha.addWidget(self.texto, 1)
+        self.hide()
+
+    def mostrar(self, texto: str, tipo: str = "erro") -> None:
+        self.simbolo.setPixmap(icone("erro" if tipo == "erro" else "aviso").pixmap(14, 14))
+        cor = CORES.vermelho if tipo == "erro" else CORES.ambar
+        self.texto.setStyleSheet(f"color:{cor};")
+        self.texto.setText(texto)
+        self.show()
+
+    def limpar(self) -> None:
+        self.texto.clear()
+        self.hide()
+
+
+class CampoNumerico(QWidget):
+    """Campo numérico com grandeza física. `valor()` devolve sempre a unidade interna."""
+
+    valorAlterado = Signal(object)   # float interno, emitido só quando válido
+    validadeAlterada = Signal(bool)
+
+    def __init__(self, grandeza: str, valor: float | None = None, *, unidade: str | None = None,
+                 minimo: float | None = None, maximo: float | None = None, minimo_inclusivo: bool = True,
+                 casas: int = 2, obrigatorio: bool = True,
+                 validar: Callable[[float], str | None] | None = None) -> None:
+        super().__init__()
+        self.grandeza = grandeza
+        self.unidade = unidade or u.unidade_de_apresentacao(grandeza)
+        u.grandeza(grandeza).fator(self.unidade)  # falha cedo se a unidade não serve
+        self.minimo, self.maximo, self.minimo_inclusivo = minimo, maximo, minimo_inclusivo
+        self.casas, self.obrigatorio, self._validar_extra = casas, obrigatorio, validar
+        self._valor: float | None | _Misto = None
+        self._valido = True
+        self._original: float | None | _Misto = None
+
+        grade = QGridLayout(self)
+        grade.setContentsMargins(0, 0, 0, 0)
+        grade.setHorizontalSpacing(6)
+        grade.setVerticalSpacing(2)
+        self.editor = QLineEdit()
+        self.editor.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.rotulo_unidade = QLabel(self.unidade)
+        self.rotulo_unidade.setMinimumWidth(36)
+        self.mensagem = Mensagem()
+        grade.addWidget(self.editor, 0, 0)
+        grade.addWidget(self.rotulo_unidade, 0, 1)
+        grade.addWidget(self.mensagem, 1, 0, 1, 2)
+        grade.setColumnStretch(0, 1)
+        self.editor.textEdited.connect(self._ao_editar)
+        self.editor.editingFinished.connect(self._ao_terminar)
+        self.definir_valor(valor)
+        self.marcar_como_original()
+
+    # --- API ---------------------------------------------------------------------------
+    def valor(self) -> float | None | _Misto:
+        return self._valor
+
+    def valido(self) -> bool:
+        return self._valido
+
+    def _exibido(self, valor) -> str:
+        if valor is VALOR_MISTO or valor is None:
+            return repr(valor)
+        return u.formatar_numero(u.de_interna(valor, self.grandeza, self.unidade), self.casas)
+
+    def alterado(self) -> bool:
+        # compara o que se vê: redigitar "1,02 tf" sobre 10 kN não é alteração
+        return (self._valido and self._valor is not VALOR_MISTO
+                and self._exibido(self._valor) != self._exibido(self._original))
+
+    def marcar_como_original(self) -> None:
+        self._original = self._valor
+
+    def definir_valor(self, valor: float | None | _Misto) -> None:
+        self._valor = valor
+        if valor is VALOR_MISTO:
+            self.editor.clear()
+            self.editor.setPlaceholderText(MISTO)
+        else:
+            self.editor.setPlaceholderText("")
+            self.editor.setText("" if valor is None else
+                                u.formatar_numero(u.de_interna(valor, self.grandeza, self.unidade), self.casas))
+        self._definir_estado(None)
+
+    def definir_unidade(self, unidade: str) -> None:
+        u.grandeza(self.grandeza).fator(unidade)
+        self.unidade = unidade
+        self.rotulo_unidade.setText(unidade)
+        self.definir_valor(self._valor)  # volta ao último valor válido, na unidade nova
+
+    def texto_mensagem(self) -> str:
+        return self.mensagem.texto.text() if self.mensagem.isVisible() or not self._valido else ""
+
+    # --- interno -----------------------------------------------------------------------
+    def _limites_texto(self, valor_interno: float) -> str | None:
+        def ap(v: float) -> str:
+            return f"{u.formatar_numero(u.de_interna(v, self.grandeza, self.unidade), self.casas)} {self.unidade}".strip()
+        if self.minimo is not None:
+            if valor_interno < self.minimo or (not self.minimo_inclusivo and valor_interno == self.minimo):
+                sinal = "≥" if self.minimo_inclusivo else ">"
+                return f"Valor inválido: deve ser {sinal} {ap(self.minimo)}."
+        if self.maximo is not None and valor_interno > self.maximo:
+            return f"Valor inválido: deve ser ≤ {ap(self.maximo)}."
+        return None
+
+    def _interpretar(self, texto: str) -> tuple[float | None | _Misto, str | None]:
+        if not texto.strip():
+            if self._original is VALOR_MISTO:
+                self.editor.setPlaceholderText(MISTO)
+                return VALOR_MISTO, None
+            return None, ("Campo obrigatório." if self.obrigatorio else None)
+        try:
+            interno = u.para_interna(u.ler_numero(texto), self.grandeza, self.unidade)
+        except u.NumeroAmbiguo as erro:
+            return None, f"Valor ambíguo: {erro}"
+        except ValueError:
+            return None, "Valor inválido: digite um número (vírgula decimal)."
+        erro = self._limites_texto(interno) or (self._validar_extra(interno) if self._validar_extra else None)
+        return interno, erro
+
+    def _ao_editar(self, texto: str) -> None:
+        if texto:
+            self.editor.setPlaceholderText("")
+        valor, erro = self._interpretar(texto)
+        self._definir_estado(erro)
+        if erro is None:
+            self._valor = valor
+            if valor is not VALOR_MISTO:
+                self.valorAlterado.emit(valor)
+
+    def _ao_terminar(self) -> None:
+        if self._valido and isinstance(self._valor, float):
+            self.editor.setText(u.formatar_numero(u.de_interna(self._valor, self.grandeza, self.unidade), self.casas))
+
+    def _definir_estado(self, erro: str | None) -> None:
+        valido = erro is None
+        self.editor.setProperty("estado", "" if valido else "invalido")
+        self.editor.style().unpolish(self.editor)
+        self.editor.style().polish(self.editor)
+        if valido:
+            self.mensagem.limpar()
+            self.editor.setToolTip("")
+        else:
+            self.mensagem.mostrar(erro, "erro")
+            self.editor.setToolTip(erro)
+        if valido != self._valido:
+            self._valido = valido
+            self.validadeAlterada.emit(valido)
+
+
+class CampoEscolha(QComboBox):
+    escolhaAlterada = Signal(object)
+
+    def __init__(self, opcoes: Sequence[tuple[str, Any]], valor: Any = None) -> None:
+        super().__init__()
+        self._opcoes = list(opcoes)
+        for rotulo, dado in self._opcoes:
+            self.addItem(rotulo, dado)
+        self._original: Any = None
+        self.definir_valor(valor)
+        self.marcar_como_original()
+        self.activated.connect(self._ao_escolher)
+
+    def valor(self) -> Any:
+        if self.currentIndex() < 0 or self.currentData() is VALOR_MISTO:
+            return VALOR_MISTO
+        return self.currentData()
+
+    def _remover_marcador(self) -> None:
+        if self.count() and self.itemData(0) is VALOR_MISTO:
+            self.removeItem(0)
+
+    def definir_valor(self, valor: Any, estrito: bool = False) -> None:
+        """Sem valor ou valor fora das opções vira um marcador sem escolha (não quebra a tela);
+        com `estrito=True`, valor fora das opções é erro."""
+        self._remover_marcador()
+        if valor is VALOR_MISTO:
+            marcador = MISTO
+        elif valor is None:
+            marcador = NAO_DEFINIDO
+        elif self.findData(valor) < 0:
+            if estrito:
+                raise ValueError(f"opção inexistente: {valor!r}")
+            marcador = f"({valor} fora das opções)"
+        else:
+            self.setCurrentIndex(self.findData(valor))
+            return
+        self.insertItem(0, marcador, VALOR_MISTO)
+        self.setCurrentIndex(0)
+
+    def marcar_como_original(self) -> None:
+        self._original = self.valor()
+
+    def alterado(self) -> bool:
+        return self.valor() is not VALOR_MISTO and self.valor() != self._original
+
+    def valido(self) -> bool:
+        return True
+
+    def _ao_escolher(self, _indice: int) -> None:
+        if self.valor() is not VALOR_MISTO:
+            atual = self.currentData()
+            self._remover_marcador()
+            self.setCurrentIndex(self.findData(atual))
+            self.escolhaAlterada.emit(self.valor())
+
+
+class BarraAplicarCancelar(QWidget):
+    aplicar = Signal()
+    cancelar = Signal()
+
+    def __init__(self, campos: Sequence[QWidget] = ()) -> None:
+        super().__init__()
+        linha = QHBoxLayout(self)
+        linha.setContentsMargins(0, 6, 0, 0)
+        self.botao_cancelar = QPushButton("Cancelar")
+        self.botao_aplicar = QPushButton("Aplicar")
+        self.botao_aplicar.setProperty("papel", "principal")
+        self.botao_aplicar.setDefault(True)
+        self.motivo = QLabel()
+        self.motivo.setStyleSheet(f"color:{CORES.texto_secundario};")
+        linha.addWidget(self.motivo, 1)
+        linha.addWidget(self.botao_cancelar)
+        linha.addWidget(self.botao_aplicar)
+        self.botao_aplicar.clicked.connect(self.aplicar)
+        self.botao_cancelar.clicked.connect(self.cancelar)
+        self.campos: list[QWidget] = []
+        for campo in campos:
+            self.acompanhar(campo)
+        self.atualizar()
+
+    def acompanhar(self, campo: QWidget) -> None:
+        self.campos.append(campo)
+        for nome in ("valorAlterado", "validadeAlterada", "escolhaAlterada", "dadosAlterados"):
+            sinal = getattr(campo, nome, None)
+            if sinal is not None:
+                sinal.connect(lambda *_: self.atualizar())
+        self.atualizar()
+
+    def atualizar(self) -> None:
+        invalidos = [c for c in self.campos if not c.valido()]
+        alterados = any(c.alterado() for c in self.campos)
+        self.botao_aplicar.setEnabled(not invalidos and alterados)
+        if invalidos:
+            self.motivo.setText(f"Corrija {len(invalidos)} campo(s) inválido(s)")
+        elif not alterados:
+            self.motivo.setText("Nada alterado")
+        else:
+            self.motivo.setText("")
+
+
+# --- tabela editável -------------------------------------------------------------------
+@dataclass(frozen=True)
+class Coluna:
+    chave: str
+    titulo: str
+    grandeza: str | None = None           # None = texto
+    unidade: str | None = None
+    casas: int = 2
+    minimo: float | None = None
+    maximo: float | None = None
+    opcoes: tuple[str, ...] = field(default_factory=tuple)  # escolha entre textos
+    editavel: bool = True
+    obrigatorio: bool = False
+
+    def unidade_efetiva(self) -> str | None:
+        if self.grandeza is None:
+            return None
+        return self.unidade or u.unidade_de_apresentacao(self.grandeza)
+
+
+class ModeloTabela(QAbstractTableModel):
+    dadosAlterados = Signal()
+
+    def __init__(self, colunas: Sequence[Coluna], linhas: Sequence[dict[str, Any]] = ()) -> None:
+        super().__init__()
+        self.colunas = list(colunas)
+        self.linhas: list[dict[str, Any]] = [dict(l) for l in linhas]
+        self.erros: dict[tuple[int, int], str] = {}
+        self._original = [dict(l) for l in self.linhas]
+
+    def rowCount(self, pai=QModelIndex()) -> int:  # noqa: N802
+        return 0 if pai.isValid() else len(self.linhas)
+
+    def columnCount(self, pai=QModelIndex()) -> int:  # noqa: N802
+        return 0 if pai.isValid() else len(self.colunas)
+
+    def headerData(self, secao, orientacao, papel=Qt.ItemDataRole.DisplayRole):  # noqa: N802
+        if papel != Qt.ItemDataRole.DisplayRole:
+            return None
+        if orientacao == Qt.Orientation.Horizontal:
+            c = self.colunas[secao]
+            un = c.unidade_efetiva()
+            return f"{c.titulo} ({un})" if un else c.titulo
+        return str(secao + 1)
+
+    def flags(self, indice):
+        base = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+        if self.colunas[indice.column()].editavel:
+            base |= Qt.ItemFlag.ItemIsEditable
+        return base
+
+    def _texto(self, linha: int, coluna: Coluna) -> str:
+        valor = self.linhas[linha].get(coluna.chave)
+        if valor is None:
+            return ""
+        if coluna.grandeza is None:
+            return str(valor)
+        if isinstance(valor, str):  # texto inválido guardado para correção
+            return valor
+        return u.formatar_numero(u.de_interna(valor, coluna.grandeza, coluna.unidade_efetiva()), coluna.casas)
+
+    def data(self, indice, papel=Qt.ItemDataRole.DisplayRole):
+        r, k = indice.row(), indice.column()
+        coluna = self.colunas[k]
+        erro = self.erros.get((r, k))
+        if papel in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.EditRole):
+            return self._texto(r, coluna)
+        if papel == Qt.ItemDataRole.DecorationRole and erro:
+            return icone("erro")
+        if papel == Qt.ItemDataRole.ToolTipRole and erro:
+            return erro
+        if papel == Qt.ItemDataRole.TextAlignmentRole and coluna.grandeza is not None:
+            return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        if papel == Qt.ItemDataRole.BackgroundRole and erro:
+            from PySide6.QtGui import QColor
+            return QColor(CORES.vermelho_fundo)
+        return None
+
+    def setData(self, indice, texto, papel=Qt.ItemDataRole.EditRole):  # noqa: N802
+        if papel != Qt.ItemDataRole.EditRole:
+            return False
+        r, k = indice.row(), indice.column()
+        coluna = self.colunas[k]
+        texto = str(texto)
+        erro = None
+        if coluna.grandeza is None:
+            if coluna.opcoes and texto not in coluna.opcoes:
+                erro = f"Escolha uma das opções: {', '.join(coluna.opcoes)}."
+            valor: Any = texto
+        elif not texto.strip():
+            valor = None
+            if coluna.obrigatorio:
+                erro = "Campo obrigatório."
+        else:
+            try:
+                valor = u.para_interna(u.ler_numero(texto), coluna.grandeza, coluna.unidade_efetiva())
+                interno_min = coluna.minimo
+                if interno_min is not None and valor < interno_min:
+                    erro = f"Valor inválido: mínimo {self._ap(coluna, interno_min)}."
+                if coluna.maximo is not None and valor > coluna.maximo:
+                    erro = f"Valor inválido: máximo {self._ap(coluna, coluna.maximo)}."
+            except u.NumeroAmbiguo as e:
+                valor, erro = texto, f"Valor ambíguo: {e}"
+            except ValueError:
+                valor, erro = texto, "Valor inválido: digite um número (vírgula decimal)."
+        self.linhas[r][coluna.chave] = valor
+        if erro:
+            self.erros[(r, k)] = erro
+        else:
+            self.erros.pop((r, k), None)
+        self.dataChanged.emit(indice, indice)
+        self.dadosAlterados.emit()
+        return True
+
+    @staticmethod
+    def _ap(coluna: Coluna, interno: float) -> str:
+        return f"{u.formatar_numero(u.de_interna(interno, coluna.grandeza, coluna.unidade_efetiva()), coluna.casas)} {coluna.unidade_efetiva()}"
+
+    def adicionar_linha(self, linha: dict[str, Any] | None = None) -> None:
+        self.beginInsertRows(QModelIndex(), len(self.linhas), len(self.linhas))
+        self.linhas.append(dict(linha or {}))
+        self.endInsertRows()
+        self.dadosAlterados.emit()
+
+    def remover_linha(self, r: int) -> None:
+        self.beginRemoveRows(QModelIndex(), r, r)
+        del self.linhas[r]
+        self.erros = {(rr - (rr > r), kk): e for (rr, kk), e in self.erros.items() if rr != r}
+        self.endRemoveRows()
+        self.dadosAlterados.emit()
+
+    def valido(self) -> bool:
+        return not self.erros
+
+    def _textos(self, linhas) -> list[list[str]]:
+        guardadas, self.linhas = self.linhas, linhas
+        try:
+            return [[self._texto(r, c) for c in self.colunas] for r in range(len(linhas))]
+        finally:
+            self.linhas = guardadas
+
+    def alterado(self) -> bool:
+        # compara o que se vê, como o CampoNumerico
+        return self._textos(self.linhas) != self._textos(self._original)
+
+
+class _DelegadoEscolha(QStyledItemDelegate):
+    def __init__(self, opcoes: Sequence[str], pai=None) -> None:
+        super().__init__(pai)
+        self.opcoes = list(opcoes)
+
+    def createEditor(self, pai, opcao, indice):  # noqa: N802
+        editor = QComboBox(pai)
+        editor.addItems(self.opcoes)
+        return editor
+
+    def setEditorData(self, editor, indice):  # noqa: N802
+        editor.setCurrentText(indice.data(Qt.ItemDataRole.EditRole))
+
+    def setModelData(self, editor, modelo, indice):  # noqa: N802
+        modelo.setData(indice, editor.currentText())
+
+
+class TabelaEditavel(QTableView):
+    dadosAlterados = Signal()
+
+    def __init__(self, colunas: Sequence[Coluna], linhas: Sequence[dict[str, Any]] = ()) -> None:
+        super().__init__()
+        self.modelo = ModeloTabela(colunas, linhas)
+        self.setModel(self.modelo)
+        self.modelo.dadosAlterados.connect(self.dadosAlterados)
+        self.setAlternatingRowColors(True)
+        self.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
+        self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self._delegados = []
+        for k, coluna in enumerate(colunas):
+            if coluna.opcoes:
+                d = _DelegadoEscolha(coluna.opcoes, self)
+                self._delegados.append(d)
+                self.setItemDelegateForColumn(k, d)
+
+    def valido(self) -> bool:
+        return self.modelo.valido()
+
+    def alterado(self) -> bool:
+        return self.modelo.alterado()

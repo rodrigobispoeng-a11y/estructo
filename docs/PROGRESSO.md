@@ -6,6 +6,40 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — Revisão do lote B (B.1 a B.6)
+- Revisor independente; corrigido:
+  - leitura de números: "1.500" e formas iguais (podem valer 1,5 ou 1500) agora são recusadas com pedido de esclarecimento; "1_000", "1,234.5" e milhar fora do lugar são inválidos;
+  - redigitar o valor exibido (10 kN mostrado como "1,02 tf") não conta como alteração nem regrava 10,003 kN (campo e tabela comparam o que se vê);
+  - atalhos de uma tecla (P, V, L) só valem com o foco nas vistas, para não roubar digitação em tabelas e listas;
+  - escolha sem valor ou com valor fora das opções mostra "(não definido)" ou "(X fora das opções)" em vez de quebrar o inspector;
+  - campo misto apagado volta a "(vários)"; tabela aceita célula numérica vazia (exceto coluna obrigatória); `sync()` ao restaurar atalhos; ícones claros em 2× para alta densidade; abas de vista sem botão de fechar até existirem vistas reais.
+- Fica para a D.1: os campos seguirem o perfil de unidades escolhido no projeto (hoje usam o padrão TQS).
+- Testes: 116 passando.
+
+## 05/11/2026 — B.6 Inspector genérico
+- `estructo/propriedades.py` (domínio): `Propriedade` e `DescricaoObjeto` declarativos (texto, número com grandeza, escolha, calculado), com validação da descrição e `valores_comuns` para seleção múltipla.
+- `estructo_ui/inspector.py`: monta grupos recolhíveis, campos da B.5, valores calculados como texto não editável e Aplicar/Cancelar a partir da descrição; nenhuma tela por objeto.
+- Janela principal: a seleção na árvore aparece no inspector; Aplicar grava pela pilha de desfazer (um passo por aplicação) e atualiza árvore, título e barra de estado. Hoje só o nó do projeto tem propriedades (nome e unidades de apresentação, provisório até a C.1); os demais nós avisam que os dados entram na Fase C.
+- Pendência: trocar o perfil de unidades muda a barra de estado, mas os campos ainda usam o perfil padrão (TQS). A troca em todos os campos entra com as configurações (D.1).
+- Lição: `qtbot.keyClicks` aborta com caracteres fora do ASCII (assert do QtTest); testes com acento usam `setText` + `textEdited`.
+- Captura `docs/capturas/B6.png`. Testes: 103 passando.
+- Próximo: C.1 (revisão do lote B.4 a B.6 antes).
+
+## 05/11/2026 — B.5 Componentes de entrada
+- `estructo/unidades.py` (domínio, sem Qt): grandezas com unidade interna do ADR-0001, fatores de conversão (tf→kN com g = 9,80665), perfis de apresentação "TQS" (padrão: tf, tf·m, tf/m, tf/m², seções em cm) e "SI"; leitura e escrita de números no padrão brasileiro. Testes com oráculos calculados à mão (1 tf = 9,80665 kN; 1 kgf/cm² = 98,0665 kPa; 300 kgf/cm² = 29,41995 MPa).
+- `estructo_ui/entrada.py`: `CampoNumerico` (unidade fora do campo, conversão na borda, mínimo/máximo e validação extra, erro com ícone e texto, "(vários)" para seleção múltipla), `CampoEscolha` (com estado misto), `BarraAplicarCancelar` (Aplicar só com tudo válido e algo alterado, motivo escrito), `TabelaEditavel` (colunas declaradas, unidade no cabeçalho, célula inválida com ícone, fundo e dica).
+- Hipótese registrada: "30.672" é lido como 30672 (ponto de milhar, padrão brasileiro); "2.5" e "0.125" como decimais.
+- Amostra atualizada; captura `docs/capturas/B5.png`. Testes: 94 passando.
+- Próximo: B.6.
+
+## 05/11/2026 — B.4 Sistema de comandos
+- `estructo_ui/comandos.py`: registro central (id, rótulo, ícone, aba, grupo, atalho). Ribbon, botões da barra superior, pesquisa e atalhos passam por `RegistroComandos.executar`; comando sem ação avisa "em construção".
+- Pesquisa na barra superior (Ctrl+F) com sugestões; Enter executa o primeiro achado; a pesquisa ignora acento e caixa ("consistencia" acha "Consistência do modelo").
+- Atalhos padrão: Ctrl+N/O/S, Ctrl+Z/Y, Ctrl+F, P (pilar), V (viga), L (laje). Configuráveis por usuário (`QSettings`, chave `atalhos/<id>`), com recusa de conflito e "restaurar padrão". A tela de edição dos atalhos fica na D.1.
+- `estructo_ui/desfazer.py`: `AlterarValor` sobre `QUndoStack`; alterações do mesmo alvo num mesmo gesto se fundem (arrastar contínuo = um desfazer). Botões desfazer/refazer habilitam conforme a pilha.
+- Testes: 47 passando.
+- Próximo: B.5.
+
 ## 05/11/2026 — B.3 Painéis acopláveis e layout salvo
 - Painéis movíveis, flutuantes, fecháveis e redimensionáveis (`QDockWidget`). Layout (geometria e estado) salvo ao fechar, por usuário do Windows (`QSettings`, registro HKCU\\Software\\EstructoCalc\\Estructo), e restaurado ao abrir. `VERSAO_LAYOUT` descarta layouts de versões antigas.
 - Aba Projeto, grupo Programa: "Painéis" (mostrar/ocultar cada painel) e "Restaurar layout padrão".

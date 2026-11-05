@@ -138,6 +138,33 @@ class AmostraTema(QWidget):
         linha_listas.addWidget(tabela)
         coluna.addWidget(listas)
 
+        from estructo_ui.entrada import (
+            VALOR_MISTO, BarraAplicarCancelar, CampoEscolha, CampoNumerico, Coluna, TabelaEditavel,
+        )
+        comp = QGroupBox("Componentes de entrada (B.5): valores internos em kN e m, tela em tf e cm")
+        grade_comp = QGridLayout(comp)
+        b = CampoNumerico("dimensao_secao", 0.20, minimo=0.0, minimo_inclusivo=False, casas=1)
+        h = CampoNumerico("dimensao_secao", VALOR_MISTO, minimo=0.0, minimo_inclusivo=False, casas=1)
+        n = CampoNumerico("forca", 98.0665, minimo=0.0)
+        mat = CampoEscolha([("C25", "C25"), ("C30", "C30"), ("C35", "C35")], "C30")
+        for r, (rotulo, campo) in enumerate((("Largura (b)", b), ("Altura (h), seleção múltipla", h),
+                                             ("Carga (exemplo)", n), ("Material", mat))):
+            grade_comp.addWidget(QLabel(rotulo), r, 0)
+            grade_comp.addWidget(campo, r, 1)
+        n.editor.setText("-1")
+        n.editor.textEdited.emit("-1")
+        tabela_ed = TabelaEditavel(
+            [Coluna("nome", "Pavimento"), Coluna("cota", "Cota", grandeza="comprimento"),
+             Coluna("altura", "Altura", grandeza="comprimento", minimo=0.5),
+             Coluna("tipo", "Tipo", opcoes=("Tipo", "Térreo", "Cobertura"))],
+            [{"nome": "Tipo 01", "cota": 3.0, "altura": 3.0, "tipo": "Tipo"},
+             {"nome": "Térreo", "cota": 0.0, "altura": 3.0, "tipo": "Térreo"}])
+        tabela_ed.modelo.setData(tabela_ed.modelo.index(0, 2), "0,2")
+        tabela_ed.setMinimumHeight(110)
+        grade_comp.addWidget(tabela_ed, 4, 0, 1, 2)
+        grade_comp.addWidget(BarraAplicarCancelar([b, h, n, mat, tabela_ed]), 5, 0, 1, 2)
+        coluna.addWidget(comp)
+
         grupo_icones = QGroupBox("Ícones")
         grade_icones = QGridLayout(grupo_icones)
         for i, nome in enumerate(icones_disponiveis()):
@@ -156,7 +183,7 @@ class AmostraTema(QWidget):
         externo = QVBoxLayout(self)
         externo.setContentsMargins(0, 0, 0, 0)
         externo.addWidget(rolagem)
-        self.resize(1000, 1400)
+        self.resize(1000, 1850)
 
 
 def main() -> int:

@@ -7,14 +7,21 @@ identificadas como "em construção".
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QSettings, QSize, Qt
-from PySide6.QtGui import QStandardItem, QStandardItemModel
+from PySide6.QtCore import QSettings, QSize, QStringListModel, Qt
+from PySide6.QtGui import QStandardItem, QStandardItemModel, QUndoStack
 from PySide6.QtWidgets import (
-    QCheckBox, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMenu,
+    QCheckBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMenu,
     QSplitter, QTabWidget, QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
 )
 
+import shiboken6
+
 import estructo
+from estructo.propriedades import ESCOLHA, TEXTO, DescricaoObjeto, Propriedade
+from estructo.unidades import PERFIS, unidade_de_apresentacao
+from estructo_ui.comandos import RegistroComandos
+from estructo_ui.desfazer import AlterarValor
+from estructo_ui.inspector import Inspector
 from estructo_ui.ribbon import ABAS, Ribbon
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
@@ -22,6 +29,12 @@ from estructo_ui.tema.qt import icone, icone_claro
 TITULO = "ESTRUCTO"
 SEM_PROJETO = "Sem projeto"
 VERSAO_LAYOUT = 1  # aumentar quando a disposição padrão dos painéis mudar
+# Provisório até o modelo de domínio (C.1): só identificação e unidades de apresentação.
+DESCRICAO_PROJETO = DescricaoObjeto("Projeto", "edificio", (
+    Propriedade("nome", "Nome", "Geral", TEXTO),
+    Propriedade("perfil_unidades", "Unidades de apresentação", "Unidades", ESCOLHA,
+                opcoes=tuple((f"{nome} ({unidade_de_apresentacao('forca', nome)})", nome) for nome in PERFIS)),
+))
 NOS_PROJETO = (
     ("Critérios", "criterios"), ("Materiais", "materiais"), ("Pavimentos", "pavimentos"),
     ("Vistas", "planta"), ("Ações", "cargas"), ("Modelo analítico", "eixos"),
@@ -139,7 +152,11 @@ class JanelaPrincipal(QMainWindow):
         self.ribbon.currentChanged.connect(self._ao_trocar_aba)
         self.ribbon.setCurrentIndex(1)  # Modelagem, como no Conceito A
         self._ao_trocar_aba(1)
-        self.ribbon.comandoAcionado.connect(self._acionar)
+        self.registro = RegistroComandos(self.configuracoes, self)
+        self.pilha_desfazer = QUndoStack(self)
+        self.ribbon.comandoAcionado.connect(self.registro.executar)
+        for id_, botao in self.barra_topo.botoes.items():
+            botao.clicked.connect(lambda _=False, i=id_: self.registro.executar(i))
 
         # Centro: duas áreas de vistas lado a lado
         self.vistas_esquerda = self._area_de_vistas("Planta", "planta")
@@ -177,10 +194,10 @@ class JanelaPrincipal(QMainWindow):
         self.menu_paineis = QMenu("Painéis", self)
         for dock in self.paineis():
             self.menu_paineis.addAction(dock.toggleViewAction())
-        self._acoes = {
-            "janela.restaurar_layout": self.restaurar_layout_padrao,
-            "janela.paineis": self._mostrar_menu_paineis,
-        }
+        self._ligar_comandos()
+        self.arvore.selectionModel().selectionChanged.connect(lambda *_: self._ao_selecionar())
+        self.inspector.aplicado.connect(self._aplicar_propriedades)
+        self.pilha_desfazer.indexChanged.connect(self._apos_alteracao)
 
         # Layout padrão guardado antes de aplicar o do usuário (B.3)
         self._geometria_padrao = self.saveGeometry()
@@ -191,7 +208,7 @@ class JanelaPrincipal(QMainWindow):
     def _area_de_vistas(self, titulo: str, tipo: str) -> QTabWidget:
         abas = QTabWidget()
         abas.setObjectName("vistas")
-        abas.setTabsClosable(True)
+        abas.setTabsClosable(False)  # fechar/abrir vistas entra com as vistas reais (G02)
         abas.setMovable(True)
         abas.addTab(Vista(tipo), titulo)
         return abas
@@ -215,7 +232,9 @@ class JanelaPrincipal(QMainWindow):
             barra.addAction(icone(nome), dica)
         coluna.addWidget(barra)
         self.modelo_arvore = QStandardItemModel()
+        self.projeto = {"nome": SEM_PROJETO, "perfil_unidades": "TQS"}
         raiz = QStandardItem(icone("edificio"), SEM_PROJETO)
+        self.item_projeto = raiz
         for nome, nome_icone in NOS_PROJETO:
             raiz.appendRow(QStandardItem(icone(nome_icone), nome))
         self.modelo_arvore.appendRow(raiz)
@@ -225,24 +244,15 @@ class JanelaPrincipal(QMainWindow):
         self.arvore.setModel(self.modelo_arvore)
         self.arvore.setEditTriggers(QTreeView.EditTrigger.NoEditTriggers)
         self.arvore.expandAll()
+        self.arvore.setSelectionMode(QTreeView.SelectionMode.ExtendedSelection)
         coluna.addWidget(self.arvore, 1)
         caixa.setMinimumWidth(220)
         return caixa
 
     def _conteudo_propriedades(self) -> QWidget:
-        caixa = QWidget()
-        coluna = QVBoxLayout(caixa)
-        self.rotulo_selecao = QLabel("Nada selecionado")
-        self.rotulo_selecao.setObjectName("rotuloSelecao")
-        self.rotulo_selecao.setStyleSheet("font-size:11pt; font-weight:600;")
-        coluna.addWidget(self.rotulo_selecao)
-        dica = QLabel("Selecione um item na árvore ou numa vista para ver as propriedades.")
-        dica.setWordWrap(True)
-        dica.setStyleSheet(f"color:{CORES.texto_secundario};")
-        coluna.addWidget(dica)
-        coluna.addStretch(1)
-        caixa.setMinimumWidth(260)
-        return caixa
+        self.inspector = Inspector()
+        self.inspector.setMinimumWidth(260)
+        return self.inspector
 
     def _montar_barra_de_estado(self) -> None:
         barra = self.statusBar()
@@ -313,19 +323,101 @@ class JanelaPrincipal(QMainWindow):
         botao = self.ribbon.botoes["janela.paineis"]
         self.menu_paineis.popup(botao.mapToGlobal(botao.rect().bottomLeft()))
 
-    # --- comportamento -----------------------------------------------------------------
-    def _acionar(self, id_comando: str) -> None:
-        acao = self._acoes.get(id_comando)
-        if acao is None:
-            self._comando_em_construcao(id_comando)
+    # --- seleção ↔ inspector (B.6) --------------------------------------------------------
+    def _ao_selecionar(self) -> None:
+        itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
+        if not itens:
+            self.inspector.limpar()
+        elif itens == [self.item_projeto]:
+            self.inspector.mostrar(DESCRICAO_PROJETO, [self.projeto], self.projeto["nome"])
+        elif len(itens) == 1:
+            self.inspector.limpar(itens[0].text(), "Os dados deste item entram nas janelas de entrada da Fase C.")
         else:
-            acao()
+            self.inspector.limpar(f"{len(itens)} itens selecionados", "Seleção de tipos diferentes.")
+
+    def _aplicar_propriedades(self, alteracoes: dict) -> None:
+        objetos = self.inspector.objetos
+        self.pilha_desfazer.beginMacro("Alterar propriedades")
+        for objeto in objetos:
+            for chave, valor in alteracoes.items():
+                self.pilha_desfazer.push(AlterarValor(
+                    f"Alterar {chave}", f"{id(objeto)}:{chave}", lambda o=objeto, k=chave: o.get(k),
+                    lambda v, o=objeto, k=chave: o.__setitem__(k, v), valor))
+        self.pilha_desfazer.endMacro()
+
+    def _apos_alteracao(self, _indice: int = 0) -> None:
+        if not shiboken6.isValid(self.modelo_arvore):
+            return  # janela sendo destruída
+        self.item_projeto.setText(self.projeto["nome"])
+        self.barra_topo.titulo.setText(f"{TITULO} | {self.projeto['nome']}")
+        perfil = self.projeto["perfil_unidades"]
+        self.unidades.setText(f"Unidades: {unidade_de_apresentacao('forca', perfil)} · m · cm")
+        self._ao_selecionar()
+
+    # --- comportamento -----------------------------------------------------------------
+    def _ligar_comandos(self) -> None:
+        r = self.registro
+        r.definir_acao("janela.restaurar_layout", self.restaurar_layout_padrao)
+        r.definir_acao("janela.paineis", self._mostrar_menu_paineis)
+        r.definir_acao("editar.desfazer", self.pilha_desfazer.undo)
+        r.definir_acao("editar.refazer", self.pilha_desfazer.redo)
+        r.definir_acao("programa.pesquisar", self._focar_pesquisa)
+        r.emConstrucao.connect(self._comando_em_construcao)
+        for comando in r.todos():
+            acao = r.qaction(comando.id, self)
+            if self._tecla_simples(r.atalho(comando.id)):
+                # P, V, L...: só nas vistas, para não roubar a digitação em tabelas, listas e campos
+                acao.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+                self.centralWidget().addAction(acao)
+            else:
+                self.addAction(acao)
+        for id_, botao in self.barra_topo.botoes.items():
+            botao.setToolTip(f"{r.obter(id_).rotulo} ({r.atalho(id_)})" if r.atalho(id_) else r.obter(id_).rotulo)
+        for id_, botao in self.ribbon.botoes.items():
+            if r.atalho(id_):
+                botao.setToolTip(f"{botao.text()} ({r.atalho(id_)})")
+        self.pilha_desfazer.canUndoChanged.connect(self.barra_topo.botoes["editar.desfazer"].setEnabled)
+        self.pilha_desfazer.canRedoChanged.connect(self.barra_topo.botoes["editar.refazer"].setEnabled)
+        self.barra_topo.botoes["editar.desfazer"].setEnabled(False)
+        self.barra_topo.botoes["editar.refazer"].setEnabled(False)
+        # Pesquisa de comandos na barra superior
+        self._texto_para_comando = {r.texto_de_pesquisa(c): c.id for c in r.todos()}
+        self.completador = QCompleter(QStringListModel(sorted(self._texto_para_comando)), self)
+        self.completador.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self.completador.setFilterMode(Qt.MatchFlag.MatchContains)
+        self.barra_topo.pesquisa.setCompleter(self.completador)
+        self.completador.activated.connect(self._executar_da_pesquisa)
+        self.barra_topo.pesquisa.returnPressed.connect(
+            lambda: self._executar_da_pesquisa(self.barra_topo.pesquisa.text()))
+
+    @staticmethod
+    def _tecla_simples(atalho: str) -> bool:
+        from PySide6.QtGui import QKeySequence
+        sequencia = QKeySequence(atalho)
+        if sequencia.isEmpty():
+            return False
+        return sequencia[0].keyboardModifiers() == Qt.KeyboardModifier.NoModifier
+
+    def _focar_pesquisa(self) -> None:
+        self.barra_topo.pesquisa.setFocus()
+        self.barra_topo.pesquisa.selectAll()
+
+    def _executar_da_pesquisa(self, texto: str) -> None:
+        id_comando = self._texto_para_comando.get(texto)
+        if id_comando is None:
+            achados = self.registro.pesquisar(texto)
+            if not achados:
+                self.statusBar().showMessage(f"Nenhum comando encontrado para '{texto}'", 4000)
+                return
+            id_comando = achados[0].id
+        self.barra_topo.pesquisa.clear()
+        self.registro.executar(id_comando)
 
     def _ao_trocar_aba(self, indice: int) -> None:
         self.barra_topo.ambiente.setText(self.ribbon.tabText(indice))
 
     def _comando_em_construcao(self, id_comando: str) -> None:
-        rotulo = self.ribbon.botoes[id_comando].text() if id_comando in self.ribbon.botoes else id_comando
+        rotulo = self.registro.obter(id_comando).rotulo
         mensagem = f"{rotulo}: comando em construção"
         self.lista_comandos.addItem(mensagem)
         self.statusBar().showMessage(mensagem, 4000)

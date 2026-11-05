@@ -753,6 +753,16 @@ Cada baseline registra versão/revisão do TQS, módulos usados, edição normat
 
 Modelos não compatibilizados são classificados como comparação de idealizações, não aprovação ou reprovação do solver. Parâmetro TQS indisponível fica registrado como limitação e mantém o gate pendente quando afetar a conclusão.
 
+### 19.1A Duas edições da NBR 6118 [v0.5]
+As versões do TQS disponíveis (V22, V23 e V25) implementam a NBR 6118:2014. O Estructo adota a NBR 6118:2026 como padrão (decisão de 05/11/2026). Comparar diretamente misturaria diferença de norma com erro de cálculo. Por isso:
+
+- **As regras normativas são versionadas por edição** (já previsto em ENT-06). O Estructo terá um **perfil NBR 6118:2014** usado só para validação contra o TQS, e o perfil **NBR 6118:2026** como padrão dos projetos.
+- O perfil 2014 implementa **apenas os dispositivos que mudaram** entre as edições e que afetam grandezas comparadas: rigidez e redutores, estabilidade, dimensionamento e detalhamento. O resto é comum aos dois perfis.
+- **A paridade com o TQS é provada no perfil 2014.** Os casos CT e CT-C rodam nesse perfil e seguem as tolerâncias da 19.2.
+- **O perfil 2026 é validado por oráculos independentes:** cálculo manual documentado, exemplos resolvidos e comentários da norma. Para cada dispositivo alterado há um caso "delta 2014→2026" que roda o mesmo modelo nos dois perfis e explica a diferença item a item.
+- A análise estrutural pura (VAL-01 a VAL-03: geometria, ações e solver) é em grande parte independente da edição, e a comparação vale para os dois perfis. O G00 levanta a lista de dispositivos alterados entre 2014 e 2026, com o item de cada edição, e ela fica em `docs/normas/delta-6118-2014-2026.md`, sem reproduzir o texto da norma.
+- Projetos novos usam o perfil 2026. O perfil 2014 fica disponível para o usuário só como "modo de validação", identificado como tal na memória e nas pranchas.
+
 ### 19.2 Tolerâncias e divergências
 O comparador normaliza unidades, eixos, sinais, orientação, estações e localização eixo/face. Malhas diferentes são comparadas por regiões e estações físicas compatíveis. Picos junto a singularidades exigem regra de extração e estudo de malha.
 
@@ -804,6 +814,7 @@ Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isol
 | R4 Colisão tratada como subproduto | Gate G03A e casos CT-20 a CT-23 |
 | R5 Gargalos de Python em solver, colisão e render | Fronteiras compiláveis declaradas na seção 10; contratos com arrays |
 | R6 Licenças de terceiros, DWG e EULA do TQS (inclusive a licença estudante V23) | Registro de licença por dependência; baselines TQS e projetos reais em repositório privado; revisão antes de publicar comparações |
+| R11 Manter duas edições da NBR 6118 | Perfil 2014 restrito aos dispositivos alterados e usado só em validação; lista delta no G00 |
 | R10 Código aberto expondo segredos dos apps da família | Abrir os motores foi autorizado (P12). Antes de copiar cada módulo, varrer o código atrás de chaves, URLs privadas, dados de clientes e do controle de acesso do site |
 | R7 Deriva documental | Este documento único; decisões em registro D-xx/ADR; histórico curto |
 | R8 Agentes alterando oráculos ou acumulando dívida sem revisão | Regras invioláveis e pontos de validação da seção 2.1; revisão por lote; integração contínua |
@@ -840,7 +851,7 @@ Unidades canônicas (G00), formato de projeto (G01), renderer (G02), motor vetor
 - ~~P3. Para quem é o Estructo?~~ Respondida: uso próprio no início, depois código aberto (D-02).
 - ~~P12. Motores dos apps pagos~~ Respondida em 05/11/2026: **sim, tudo aberto**. Os motores entram no Estructo sob GPL-3.0, pelo processo de adaptação da seção 9.
 - P4. ~~Versão do TQS e Python~~ Respondida: V22 plena e V23 estudante, **nenhuma com integração Python**; há acesso a uma **V25 com Python**. ~~Módulos da V22 e CT-17~~ Respondida em 05/11/2026: a V22 tem Modelo VI, vento dinâmico, efeito incremental e protensão. O CT-17 será o **edifício-exemplo padrão fornecido pelo próprio TQS**.
-- P13. Que tipo de acesso é o da V25 (licença plena e de uso contínuo, ou eventual)? Qual edição da NBR 6118 cada versão (V22, V23, V25) implementa? Isso decide D-06: comparar o Estructo, feito pela NBR 6118:2026, com uma versão do TQS de outra edição mistura diferença de norma com erro de cálculo.
+- P13. Que tipo de acesso é o da V25 (licença plena e de uso contínuo, ou eventual)? ~~Edição da NBR 6118 por versão~~ Respondida em 05/11/2026: as três versões do TQS usam a **NBR 6118:2014**; o Estructo segue a **NBR 6118:2026** (ver 19.5).
 - ~~P5. Hardware~~ Respondida (14.4). Falta só a resolução do monitor usado nos ensaios.
 - ~~P6. DWG e padrão de camadas~~ Respondida: DWG, DXF, PDF e IFC; camadas e penas seguem o padrão do TQS, com a conversão do `LAYERST.DAT` do escritório na exportação (13.5).
 - P7. Escopo estrutural da primeira versão útil: vigas, pilares e lajes maciças? Nervuradas, treliçadas, protendidas e paredes de concreto entram quando?

@@ -65,3 +65,30 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Decisão do Eng. Rodrigo (05/11/2026): o Z global é a cota absoluta definida no editor do edifício. Portanto Z global = cota do pavimento; `Projeto.cota_referencia` não é somada ao Z (nem na tela, nem na memória, nem na futura exportação IFC) e fica só informativa. Citada em `estructo/modelo/__init__.py` (docstrings de `Pavimento` e `Edificio`, comentário de `Projeto.cota_referencia`) e no teste `test_projeto_sem_cota_referencia_e_z_e_a_cota_do_pavimento`.
 - Complemento do Eng. Rodrigo (05/11/2026): a cota absoluta é a do nível osso da estrutura (N.O), isto é, a face superior da estrutura, sem revestimento nem contrapiso.
 - Decisão do Eng. Rodrigo (05/11/2026): o campo `Projeto.cota_referencia` sai do projeto (item C.9.6). Arquivos provisórios antigos que o têm continuam abrindo; o valor é descartado com aviso.
+
+## D-09 — Nível do terreno para a altura z do vento (aberta)
+- Data: 05/11/2026. Item: C.12.1.
+- Pergunta: as cotas dos pavimentos são absolutas (Z global N.O, D-08), mas o S2 da NBR 6123 (5.3.3) usa a altura z acima do terreno. Qual cota é o terreno?
+- Hipótese adotada (conservadora): campo opcional `Vento.cota_terreno` (cota absoluta, com origem); sem ele, o terreno é a cota do pavimento de tipo Fundação (a menor, se houver mais de uma) ou, sem Fundação, a menor cota de pavimento. Medir z a partir do nível mais baixo dá z maior e, portanto, S2 maior. Pavimentos abaixo do terreno informado ficam sem vento. Em `estructo/modelo/__init__.py` (`cota_terreno_vento`), marcada como hipótese conservadora na origem do valor.
+- Ponto a decidir junto: terreno em desnível (cotas diferentes em cada fachada) e subsolos parcialmente enterrados; hoje vale uma cota única por edifício.
+- Resolve com: decisão do Eng. Rodrigo (e conferência de como o TQS define a cota do terreno para o vento).
+
+## D-10 — Edição da NBR 6123 e transcrição das tabelas 1 e 3 (aberta)
+- Data: 05/11/2026. Item: C.12.1.
+- Pergunta 1 (edição): o agente conhece o texto da NBR 6123:1988. Há registro de uma edição de dezembro de 2023 (com errata incorporada em abril de 2025) que, segundo trabalhos técnicos, acrescentou um capítulo sobre ensaios em túnel de vento e discute novo mapa de isopletas. O agente não tem o texto da 2023 e não sabe se mudaram a tabela 1 (b, p, Fr, zg), a tabela 3 (S3), os casos de S1 (5.2), a expressão de q (4.2) ou a faixa das isopletas (30 a 50 m/s).
+- Hipótese adotada: NBR 6123:1988 em `estructo/normas/vento_6123.py`; toda origem gerada leva "(edição 2023 a conferir, DUVIDAS D-10)".
+- Pergunta 2 (transcrição, como a D-02): os números foram transcritos de memória técnica e precisam de conferência humana na norma. Tabela 1 (zg; b e p para as classes A, B, C): I 250 m (1,10/0,06; 1,11/0,065; 1,12/0,07); II 300 m (1,00/0,085; 1,00/0,09; 1,00/0,10); III 350 m (0,94/0,10; 0,94/0,105; 0,93/0,115); IV 420 m (0,86/0,12; 0,85/0,125; 0,84/0,135); V 500 m (0,74/0,15; 0,73/0,16; 0,71/0,175). Fr (categoria II, vale para todas): 1,00/0,98/0,95. Tabela 3 (S3): grupos 1 a 5 = 1,10; 1,00; 0,95; 0,88; 0,83. Faixa das isopletas usada só para aviso: 30 a 50 m/s. Testes: `tests/test_vento_6123.py` (`test_tabela_1_transcrita`, `test_tabela_3_transcrita`).
+- Observação: o pedido do C.12.1 citava, como exemplo, S2 = 0,86·0,98·3^0,125 para categoria IV classe B; pela transcrição, 0,86 é o b da classe A, e o da classe B é 0,85 (o oráculo do teste usa 0,85). Conferir.
+- Pergunta 3 (citação): o subitem exato onde a NBR 6123:1988 define a força de arrasto Fa = Ca·q·Ae (seção 4) está citado de forma genérica ("seção 4"); conferir o número do subitem.
+- Resolve com: conferência do Eng. Rodrigo na edição vigente (e decisão de qual edição o Estructo adota como padrão).
+
+## D-11 — Hipóteses do cálculo do vento por pavimento (aberta)
+- Data: 05/11/2026. Item: C.12.1.
+- Hipóteses adotadas (conservadoras, marcadas em `estructo/normas/vento_6123.py` e `estructo/cargas/vento.py`):
+  1. z < 5 m acima do terreno usa S2 de z = 5 m (a tabela 2 da 1988 começa em "até 5 m"; a expressão de 5.3.3 daria valores menores perto do chão). Como S2 cresce com z, nunca reduz o valor.
+  2. Acima da altura gradiente zg da categoria, a expressão de S2 não é extrapolada: erro de validação.
+  3. Forças de arrasto por nível: níveis = cotas distintas das instâncias de pavimento (Fundação de altura zero e o pavimento na mesma cota formam um nível); faixa de influência do meio do andar de baixo ao meio do andar de cima (o mais baixo começa nele, o mais alto termina nele), recortada no terreno; Ae = largura da fachada perpendicular ao vento (informada por direção) × altura da faixa; q da faixa = q no topo da faixa (o maior da faixa). Fa = Ca·q·Ae. Platibanda, ático e reservatório acima do último nível não entram. A prática comum (e provavelmente o TQS) usa q na cota do próprio pavimento, o que dá forças um pouco menores.
+  4. Categoria, classe, Ca e largura únicos por edifício e por direção (sem variação de rugosidade por direção nem de largura por pavimento). Classe pode ser obtida com `classe_por_dimensao` (5.3.2), mas o usuário escolhe.
+  5. Ângulo da direção: sentido para onde o vento sopra, medido do eixo X global, anti-horário, em rad (convenção a confirmar contra o TQS).
+  6. S1 de talude ou morro (5.2 b) não é calculado: o usuário informa S1 e a origem é obrigatória.
+- Resolve com: decisão do Eng. Rodrigo sobre cada hipótese, em especial a 3 (q no topo da faixa ou na cota do pavimento), antes da comparação com o TQS.

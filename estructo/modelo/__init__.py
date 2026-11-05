@@ -18,6 +18,10 @@ from estructo.normas.consequencia_6118 import (
     CLASSE_CONSEQUENCIA_PADRAO, CLASSES_CONSEQUENCIA, RESUMO_CASOS_TIPICOS, VIDA_UTIL_PROJETO_PADRAO_ANOS,
     atp_pode_ser_dispensada,
 )
+from estructo.normas.vento_6123 import (
+    CASO_S1_PLANO, CASO_S1_USUARIO, CASOS_S1, CATEGORIAS as CATEGORIAS_VENTO, CLASSES as CLASSES_VENTO,
+    GRUPOS_S3, S1_MINIMO_NORMATIVO, TABELA_1 as TABELA_S2, V0_MAXIMO_ISOPLETAS, V0_MINIMO_ISOPLETAS,
+)
 
 ERRO, AVISO = "erro", "aviso"
 
@@ -134,6 +138,45 @@ class InstanciaPavimento:
     altura: float      # m
 
 
+@dataclass
+class DirecaoVento:
+    """Direção de incidência do vento (C.12.1). Dados informados pelo usuário, cada um com origem
+    em `origens` (campo → texto, ex.: {"ca": "NBR 6123:1988 figura 4, l1/l2 = 0,5, h/l1 = 3"}).
+
+    `angulo`: rad, sentido para onde o vento sopra, medido do eixo X global do edifício no
+    sentido anti-horário (convenção a confirmar contra o TQS, DUVIDAS D-11). `ca`: coeficiente de
+    arrasto (adimensional; 0 = não informado). `largura`: m, dimensão da fachada perpendicular ao
+    vento; a área efetiva de cada pavimento é largura × faixa de influência (HIPÓTESE, D-11)."""
+    nome: str = ""
+    angulo: float = 0.0          # rad
+    ca: float = 0.0              # adimensional; 0 = não informado
+    largura: float = 0.0         # m; 0 = não informada
+    origens: dict[str, str] = field(default_factory=dict)   # "ca", "largura" → origem do valor
+    id: str = field(default_factory=novo_id)
+
+
+@dataclass
+class Vento:
+    """Dados de vento do edifício pela NBR 6123:1988 (C.12.1; edição 2023 a conferir, D-10).
+
+    `v0`: m/s, velocidade básica (isopletas). `caso_s1`: um de `CASOS_S1` (5.2); `s1` só é usado no
+    caso talude ou morro, informado pelo usuário com origem. `categoria` (I..V, 5.3.1), `classe`
+    (A, B, C, 5.3.2) e `grupo_s3` (1..5, tabela 3); "" ou 0 = não informado.
+    `cota_terreno`: m, cota absoluta do terreno (mesmo referencial N.O dos pavimentos); None = a
+    cota do pavimento Fundação ou, sem ele, o nível mais baixo (HIPÓTESE CONSERVADORA, D-09).
+    `origens`: campo → texto de origem ("v0", "s1", "categoria", "classe", "grupo_s3",
+    "cota_terreno")."""
+    v0: float = 0.0              # m/s; 0 = não informado
+    caso_s1: str = CASO_S1_PLANO
+    s1: float = 1.0              # só no caso talude ou morro (valor do usuário)
+    categoria: str = ""          # I..V; "" = não informada
+    classe: str = ""             # A, B, C; "" = não informada
+    grupo_s3: int = 0            # 1..5; 0 = não informado
+    cota_terreno: float | None = None   # m, absoluta; None = Fundação ou nível mais baixo (D-09)
+    direcoes: list[DirecaoVento] = field(default_factory=list)
+    origens: dict[str, str] = field(default_factory=dict)
+
+
 def _ordem_vertical(pav: Pavimento) -> tuple[float, int]:
     """Chave de ordenação de baixo para cima. Na mesma cota, o pavimento de altura zero (Fundação)
     vem antes: ele fica, por definição, na cota do pavimento de cima (C.9.3)."""
@@ -175,6 +218,7 @@ class Edificio:
     atp_dispensada: bool = False                # 5.3.5: só CC1/CC2, por acordo formalizado
     atp_justificativa_dispensa: str = ""        # registro do acordo de dispensa
     vida_util_projeto_anos: int = VIDA_UTIL_PROJETO_PADRAO_ANOS   # anos; 6.2.4
+    vento: Vento | None = None  # C.12.1, NBR 6123; None = vento não informado (arquivos antigos)
     id: str = field(default_factory=novo_id)
 
     def marcar_alteracao(self, agora: datetime | str | None = None) -> str:
@@ -338,6 +382,8 @@ class Projeto:
         for e in self.edificios:
             ids.append(e.id)
             ids.extend(p.id for p in e.pavimentos)
+            if e.vento is not None and isinstance(e.vento.direcoes, list):
+                ids.extend(d.id for d in e.vento.direcoes)
         for lista in (self.materiais, self.secoes, self.criterios, self.regioes):
             ids.extend(x.id for x in lista)
         return ids
@@ -400,6 +446,104 @@ def _validar_consequencia(e: Edificio, base: str, norma: str) -> list[Problema]:
     return p
 
 
+def cota_terreno_vento(edificio: Edificio) -> tuple[float | None, str]:
+    """Cota absoluta (m) do terreno usada para medir z do vento, e a origem do valor.
+
+    `Vento.cota_terreno` informado manda. Sem ele, HIPÓTESE CONSERVADORA (DUVIDAS D-09): a cota do
+    pavimento de tipo Fundação (a menor, se houver mais de um) ou, sem Fundação, a menor cota de
+    pavimento. Medir z a partir do nível mais baixo dá z maior, logo S2 maior. None se não há
+    cota válida."""
+    vento = edificio.vento
+    if vento is not None and vento.cota_terreno is not None:
+        return vento.cota_terreno, (vento.origens.get("cota_terreno") or "usuário")
+    validos = [p for p in edificio.pavimentos if _finito(p.cota)]
+    fundacoes = [p.cota for p in validos if p.tipo == TIPO_FUNDACAO]
+    if fundacoes:
+        return min(fundacoes), "cota do pavimento Fundação (hipótese conservadora, DUVIDAS D-09)"
+    if validos:
+        return min(p.cota for p in validos), "menor cota de pavimento (hipótese conservadora, DUVIDAS D-09)"
+    return None, "sem pavimentos com cota válida"
+
+
+def _validar_vento(e: Edificio, base: str) -> list[Problema]:
+    """C.12.1: dados de vento (NBR 6123:1988 4.2, 5.2, 5.3, 5.4; edição 2023 a conferir, D-10).
+    Sem vento informado (None) não há problema a apontar: o vento é dado opcional até o G03."""
+    v = e.vento
+    if v is None:
+        return []
+    p: list[Problema] = []
+    nome = e.nome or "Edifício"
+    b = f"{base}.vento"
+    if not isinstance(v.origens, dict):
+        p.append(Problema(ERRO, f"{b}.origens", f"{nome}: origens do vento devem ser um dicionário."))
+        origens: dict = {}
+    else:
+        origens = v.origens
+    if not _finito(v.v0) or v.v0 <= 0:
+        p.append(Problema(ERRO, f"{b}.v0", f"{nome}: velocidade básica V0 deve ser maior que zero (m/s)."))
+    else:
+        if not V0_MINIMO_ISOPLETAS <= v.v0 <= V0_MAXIMO_ISOPLETAS:
+            p.append(Problema(AVISO, f"{b}.v0", f"{nome}: V0 = {v.v0:g} m/s fora da faixa das isopletas "
+                                                f"({V0_MINIMO_ISOPLETAS:g} a {V0_MAXIMO_ISOPLETAS:g} m/s, "
+                                                "NBR 6123:1988 5.1, figura 1); confira."))
+        if not str(origens.get("v0", "")).strip():
+            p.append(Problema(AVISO, f"{b}.origens", f"{nome}: informe a origem de V0 (local, isopleta)."))
+    if v.caso_s1 not in CASOS_S1:
+        p.append(Problema(ERRO, f"{b}.caso_s1", f"{nome}: caso de S1 desconhecido ({v.caso_s1}); "
+                                                f"use {', '.join(CASOS_S1)} (5.2)."))
+    elif v.caso_s1 == CASO_S1_USUARIO:
+        if not _finito(v.s1) or v.s1 <= 0:
+            p.append(Problema(ERRO, f"{b}.s1", f"{nome}: S1 de talude ou morro deve ser maior que zero (5.2 b)."))
+        elif v.s1 < S1_MINIMO_NORMATIVO:
+            p.append(Problema(AVISO, f"{b}.s1", f"{nome}: S1 = {v.s1:g} abaixo do menor valor da 5.2 "
+                                                f"({S1_MINIMO_NORMATIVO:g}); confira."))
+        if not str(origens.get("s1", "")).strip():
+            p.append(Problema(ERRO, f"{b}.origens", f"{nome}: S1 informado pelo usuário exige a origem "
+                                                    "(cálculo da 5.2 b, estudo topográfico)."))
+    if v.categoria not in CATEGORIAS_VENTO:
+        p.append(Problema(ERRO, f"{b}.categoria", f"{nome}: categoria de rugosidade não informada ou "
+                                                  f"inválida ({v.categoria!r}); use {', '.join(CATEGORIAS_VENTO)} (5.3.1)."))
+    if v.classe not in CLASSES_VENTO:
+        p.append(Problema(ERRO, f"{b}.classe", f"{nome}: classe não informada ou inválida ({v.classe!r}); "
+                                               f"use {', '.join(CLASSES_VENTO)} (5.3.2)."))
+    if isinstance(v.grupo_s3, bool) or v.grupo_s3 not in GRUPOS_S3:
+        p.append(Problema(ERRO, f"{b}.grupo_s3", f"{nome}: grupo de S3 não informado ou inválido "
+                                                 f"({v.grupo_s3!r}); use 1 a 5 (tabela 3)."))
+    if v.cota_terreno is not None and not _finito(v.cota_terreno):
+        p.append(Problema(ERRO, f"{b}.cota_terreno", f"{nome}: cota do terreno inválida."))
+    elif v.categoria in CATEGORIAS_VENTO and v.classe in CLASSES_VENTO:
+        terreno, _ = cota_terreno_vento(e)
+        cotas = [i.cota for i in e.instancias() if _finito(i.cota)]
+        zg = TABELA_S2[(v.categoria, v.classe)].zg
+        if terreno is not None and cotas and max(cotas) - terreno > zg:
+            p.append(Problema(ERRO, b, f"{nome}: pavimento a {max(cotas) - terreno:.2f} m do terreno, acima da "
+                                       f"altura gradiente da categoria {v.categoria} ({zg:g} m, 5.3.3)."))
+    if not isinstance(v.direcoes, list) or not v.direcoes:
+        p.append(Problema(AVISO, f"{b}.direcoes", f"{nome}: nenhuma direção de incidência do vento; "
+                                                  "forças de arrasto não calculadas."))
+        return p
+    nomes_dir = [d.nome for d in v.direcoes]
+    for k, d in enumerate(v.direcoes):
+        bd = f"{b}.direcoes[{k}]"
+        rotulo = d.nome or f"direção {k + 1}"
+        orig = d.origens if isinstance(d.origens, dict) else {}
+        if not d.nome.strip():
+            p.append(Problema(ERRO, f"{bd}.nome", f"{nome}: direção de vento sem nome."))
+        elif nomes_dir.count(d.nome) > 1:
+            p.append(Problema(ERRO, f"{bd}.nome", f"{nome}: nome de direção repetido ({d.nome})."))
+        if not _finito(d.angulo):
+            p.append(Problema(ERRO, f"{bd}.angulo", f"{rotulo}: ângulo inválido."))
+        if not _finito(d.ca) or d.ca <= 0:
+            p.append(Problema(ERRO, f"{bd}.ca", f"{rotulo}: coeficiente de arrasto Ca deve ser maior que zero."))
+        elif not str(orig.get("ca", "")).strip():
+            p.append(Problema(ERRO, f"{bd}.origens", f"{rotulo}: informe a origem de Ca "
+                                                     "(ex.: NBR 6123 figura 4, relações l1/l2 e h/l1)."))
+        if not _finito(d.largura) or d.largura <= 0:
+            p.append(Problema(ERRO, f"{bd}.largura", f"{rotulo}: largura da fachada perpendicular ao vento "
+                                                     "deve ser maior que zero (m)."))
+    return p
+
+
 def validar(projeto: Projeto) -> list[Problema]:
     """Problemas do projeto. ERRO deixa o projeto incompleto; AVISO só informa."""
     p: list[Problema] = []
@@ -447,6 +591,7 @@ def validar(projeto: Projeto) -> list[Problema]:
                 p.append(Problema(AVISO, f"{base}.modificado_em",
                                   f"{e.nome or 'Edifício'}: data de alteração anterior à de criação."))
         p.extend(_validar_consequencia(e, base, projeto.norma))
+        p.extend(_validar_vento(e, base))
         if not e.pavimentos:
             p.append(Problema(ERRO, f"{base}.pavimentos", f"{e.nome or 'Edifício'} sem pavimentos."))
         nomes: set[str] = set()

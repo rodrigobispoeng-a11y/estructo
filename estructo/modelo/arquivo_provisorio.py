@@ -6,7 +6,8 @@ diferente é erro explícito, nunca adivinhação. Campo ausente assume o padrã
 (ex.: `Edificio.modelo_estrutural` em arquivos anteriores ao C.9.1 abre como Modelo IV;
 `Edificio.titulo`, `descricao`, `criado_em`, `modificado_em` e `Projeto.numero`, anteriores ao
 C.9.3, abrem vazios, isto é, data desconhecida; os campos do C.9.5, classe de consequência,
-ATP e vida útil, abrem com CC3, sem ATP e 50 anos). Valor
+ATP e vida útil, abrem com CC3, sem ATP e 50 anos; `Edificio.vento`, do C.12.1, abre como None,
+vento não informado, sem mudar a versão do formato). Valor
 fora da lista permitida (norma, tipo de pavimento, modelo estrutural) é lido como está e apontado
 por `validar` com o caminho do campo, deixando o projeto incompleto.
 
@@ -35,7 +36,8 @@ from typing import Any
 
 from estructo.criterios import CHAVE_FLECHA_ANTIGA, CHAVE_FLECHA_VIGAS
 from estructo.modelo import (
-    Corpo, Criterio, Edificio, Incendio, Junta, Material, Obra, Pavimento, Projeto, RegiaoDurabilidade, Secao,
+    Corpo, Criterio, DirecaoVento, Edificio, Incendio, Junta, Material, Obra, Pavimento, Projeto, RegiaoDurabilidade,
+    Secao, Vento,
 )
 
 FORMATO = "estructo-projeto-provisorio"
@@ -76,6 +78,19 @@ def _aviso_cota_referencia(valor: Any) -> str | None:
     return (f"Cota de referência do projeto ({texto}) descartada: o campo foi removido "
             "(DUVIDAS D-08, item C.9.6). O Z global é só a cota absoluta N.O de cada pavimento, "
             "definida no editor do edifício; confira as cotas dos pavimentos.")
+
+
+def _construir_vento(dados: Any, caminho: str) -> Vento | None:
+    """Vento do edifício (C.12.1). Ausente ou null: None (vento não informado)."""
+    if dados is None:
+        return None
+    if not isinstance(dados, dict):
+        raise ArquivoInvalido(f"{caminho}: esperado objeto")
+    direcoes = dados.get("direcoes", [])
+    if not isinstance(direcoes, list):
+        raise ArquivoInvalido(f"{caminho}.direcoes: esperada lista")
+    return _construir(Vento, {**dados, "direcoes": [
+        _construir(DirecaoVento, d, f"{caminho}.direcoes[{k}]") for k, d in enumerate(direcoes)]}, caminho)
 
 
 def migrar_flecha_para_vigas(criterios: list[Criterio]) -> tuple[list[Criterio], str | None]:
@@ -128,7 +143,8 @@ def de_dicionario(dados: dict[str, Any], avisos: list[str] | None = None) -> Pro
                 "corpos": [_construir(Corpo, c, f"edificios[{i}].corpos[{k}]")
                            for k, c in enumerate(e.get("corpos", []))],
                 "juntas": [_construir(Junta, j, f"edificios[{i}].juntas[{k}]")
-                           for k, j in enumerate(e.get("juntas", []))]},
+                           for k, j in enumerate(e.get("juntas", []))],
+                "vento": _construir_vento(e.get("vento"), f"edificios[{i}].vento")},
                 f"edificios[{i}]")
             for i, e in enumerate(bruto.get("edificios", []))]
         bruto["materiais"] = [_construir(Material, m, f"materiais[{i}]") for i, m in enumerate(bruto.get("materiais", []))]

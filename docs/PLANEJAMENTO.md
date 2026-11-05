@@ -854,7 +854,7 @@ Unidades canônicas (G00), formato de projeto (G01), renderer (G02), motor vetor
 - P13. Que tipo de acesso é o da V25 (licença plena e de uso contínuo, ou eventual)? ~~Edição da NBR 6118 por versão~~ Respondida em 05/11/2026: as três versões do TQS usam a **NBR 6118:2014**; o Estructo segue a **NBR 6118:2026** (ver 19.5).
 - ~~P5. Hardware~~ Respondida (14.4). Falta só a resolução do monitor usado nos ensaios.
 - ~~P6. DWG e padrão de camadas~~ Respondida: DWG, DXF, PDF e IFC; camadas e penas seguem o padrão do TQS, com a conversão do `LAYERST.DAT` do escritório na exportação (13.5).
-- P7. Escopo estrutural da primeira versão útil: vigas, pilares e lajes maciças? Nervuradas, treliçadas, protendidas e paredes de concreto entram quando?
+- ~~P7. Escopo da primeira versão útil~~ Respondida em 05/11/2026: **vigas, pilares e lajes maciças**. Nervuradas, treliçadas, protendidas e paredes de concreto serão encaixadas depois, em refinamentos do roadmap.
 - P8. Só Windows está ok?
 - ~~P9. Colisão~~ Respondida: assistida, com proposta automática por situação (12.4).
 - ~~P10. Repositório~~ Aprovado em 05/11/2026: repositório GitHub `estructo` para código e planejamento.

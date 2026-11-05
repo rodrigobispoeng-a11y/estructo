@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from estructo.geometria.secoes import SecaoInvalida, validar_parametros
@@ -17,6 +18,9 @@ from estructo.criterios import POR_CHAVE as POR_CHAVE_CRITERIO
 ERRO, AVISO = "erro", "aviso"
 
 TIPOS_PAVIMENTO = ("Fundação", "Térreo", "Tipo", "Cobertura", "Outro")
+# Decisão do Eng. Rodrigo (05/11/2026, C.9.3): só o tipo Fundação aceita altura (pé-direito) zero;
+# a Fundação fica então na mesma cota do pavimento de cima, por definição.
+TIPO_FUNDACAO = "Fundação"
 TIPOS_MATERIAL = ("concreto", "aço passivo", "aço ativo")
 FORMAS_SECAO = ("retangular", "T", "L", "circular")
 AGREGADOS = ("basalto ou diabásio", "granito ou gnaisse", "calcário", "arenito")   # NBR 6118:2014 8.2.8
@@ -41,6 +45,28 @@ def novo_id() -> str:
     return str(uuid.uuid4())
 
 
+def carimbo_data_hora(agora: datetime | str | None = None) -> str:
+    """Data-hora local em ISO 8601 (ex.: "2026-11-05T14:30:00"), com precisão de segundos.
+
+    `agora` pode ser datetime, texto ISO 8601 (conferido) ou None (relógio local)."""
+    if agora is None:
+        agora = datetime.now()
+    if isinstance(agora, str):
+        datetime.fromisoformat(agora)          # ValueError se não for ISO 8601
+        return agora
+    if isinstance(agora, datetime):
+        return agora.isoformat(timespec="seconds")
+    raise TypeError(f"data-hora inválida: {agora!r}")
+
+
+def _iso_valido(texto: str) -> bool:
+    try:
+        datetime.fromisoformat(texto)
+    except ValueError:
+        return False
+    return True
+
+
 @dataclass(frozen=True)
 class Problema:
     severidade: str
@@ -60,9 +86,14 @@ class Obra:
 
 @dataclass
 class Pavimento:
+    """Pavimento do edifício.
+
+    `cota` é a cota ABSOLUTA do piso estrutural: a coordenada Z global do modelo do edifício, em m.
+    Será a elevação do pavimento na exportação IFC (ainda não implementada). Não se soma a ela
+    `Projeto.cota_referencia` (DUVIDAS D-08, decisão do Eng. Rodrigo)."""
     nome: str = ""
-    cota: float = 0.0          # m, cota estrutural do piso
-    altura: float = 3.0        # m, até o pavimento de cima
+    cota: float = 0.0          # m, cota absoluta do piso (Z global do edifício; DUVIDAS D-08)
+    altura: float = 3.0        # m, até o pavimento de cima (0 só para o tipo Fundação)
     tipo: str = "Tipo"
     repeticoes: int = 1        # ocorrências iguais (pavimento tipo)
     id: str = field(default_factory=novo_id)
@@ -94,22 +125,50 @@ class InstanciaPavimento:
     altura: float      # m
 
 
+def _ordem_vertical(pav: Pavimento) -> tuple[float, int]:
+    """Chave de ordenação de baixo para cima. Na mesma cota, o pavimento de altura zero (Fundação)
+    vem antes: ele fica, por definição, na cota do pavimento de cima (C.9.3)."""
+    return (pav.cota, 0 if pav.altura == 0 else 1)
+
+
+class CotaInvalida(ValueError):
+    """Pedido de `Edificio.definir_cota_absoluta` que não pode ser atendido."""
+
+
 @dataclass
 class Edificio:
+    """Edifício: pavimentos de baixo para cima, corpos e juntas.
+
+    As cotas dos pavimentos são absolutas: coordenada Z global do modelo do edifício (m), que será
+    a elevação dos pavimentos na exportação IFC. `Projeto.cota_referencia` não é somada a elas
+    (DUVIDAS D-08, decisão do Eng. Rodrigo: o Z global é a cota definida no editor do edifício).
+
+    `criado_em` e `modificado_em`: data-hora local ISO 8601 (ex.: "2026-11-05T14:30:00");
+    "" = desconhecido (arquivos anteriores ao C.9.3)."""
     nome: str = "Edifício"
     uso: str = ""
     pavimentos: list[Pavimento] = field(default_factory=list)   # de baixo para cima
     corpos: list[Corpo] = field(default_factory=list)
     juntas: list[Junta] = field(default_factory=list)
     modelo_estrutural: str = MODELO_ESTRUTURAL_PADRAO   # "IV" ou "VI" (MODELOS_ESTRUTURAIS); DUVIDAS D-05
+    titulo: str = ""            # título do edifício (texto de apresentação, separado do nome)
+    descricao: str = ""         # texto livre
+    criado_em: str = ""         # ISO 8601 data-hora local; "" = desconhecido
+    modificado_em: str = ""     # ISO 8601 data-hora local; "" = desconhecido
     id: str = field(default_factory=novo_id)
+
+    def marcar_alteracao(self, agora: datetime | str | None = None) -> str:
+        """Atualiza `modificado_em` (ver `marcar_alteracao_edificio`)."""
+        return marcar_alteracao_edificio(self, agora)
 
     def instancias(self) -> list[InstanciaPavimento]:
         """Pavimentos expandidos pelas repetições, de baixo para cima.
 
-        A repetição k (1..n) de um pavimento com cota c e altura h fica na cota c + (k-1)·h."""
+        A repetição k (1..n) de um pavimento com cota c e altura h fica na cota c + (k-1)·h.
+        Uma Fundação de altura zero gera uma ocorrência na mesma cota do pavimento de cima e vem
+        antes dele na lista."""
         resultado = []
-        for pav in sorted(self.pavimentos, key=lambda p: p.cota):
+        for pav in sorted(self.pavimentos, key=_ordem_vertical):
             n = pav.repeticoes if isinstance(pav.repeticoes, int) and pav.repeticoes >= 1 else 1
             for k in range(1, n + 1):
                 nome = pav.nome if n == 1 else f"{pav.nome} {k}"
@@ -122,10 +181,50 @@ class Edificio:
 
     def encadear_cotas(self) -> None:
         """Recalcula as cotas de baixo para cima: cota seguinte = cota + altura × repetições.
-        A cota do pavimento mais baixo fica como está."""
-        ordenados = sorted(self.pavimentos, key=lambda p: p.cota)
+        A cota do pavimento mais baixo fica como está. Uma Fundação de altura zero deixa o
+        pavimento seguinte na mesma cota dela."""
+        ordenados = sorted(self.pavimentos, key=_ordem_vertical)
         for anterior, atual in zip(ordenados, ordenados[1:]):
             atual.cota = round(anterior.cota + anterior.altura * max(anterior.repeticoes, 1), 9)
+
+    def definir_cota_absoluta(self, pavimento_id: str, cota: float, repeticao: int = 1) -> float:
+        """Faz a ocorrência `repeticao` (k, 1..n) do pavimento ficar na cota absoluta `cota` (m).
+
+        Translação vertical do edifício inteiro: todas as cotas se deslocam do mesmo
+        delta = cota − (cota_pavimento + (k−1)·altura); alturas e repetições não mudam. A base do
+        pavimento passa a ser cota − (k−1)·altura. Devolve o delta (m). Nada muda se houver erro.
+        Não atualiza `modificado_em` nem a revisão do projeto (cabe a quem chama)."""
+        pav = next((p for p in self.pavimentos if p.id == pavimento_id), None)
+        if pav is None:
+            raise CotaInvalida(f"pavimento não encontrado neste edifício (id {pavimento_id!r}).")
+        if not _finito(cota):
+            raise CotaInvalida(f"cota inválida: {cota!r} (informe um número finito, em m).")
+        n = pav.repeticoes if isinstance(pav.repeticoes, int) and not isinstance(pav.repeticoes, bool) \
+            and pav.repeticoes >= 1 else 1
+        if not isinstance(repeticao, int) or isinstance(repeticao, bool) or not 1 <= repeticao <= n:
+            raise CotaInvalida(f"{pav.nome}: repetição {repeticao!r} fora de 1..{n}.")
+        for p in self.pavimentos:
+            if not _finito(p.cota) or not _finito(p.altura):
+                raise CotaInvalida(f"{p.nome}: cota ou altura inválida; corrija antes de definir a cota.")
+        delta = cota - (pav.cota + (repeticao - 1) * pav.altura)
+        for p in self.pavimentos:
+            p.cota = round(p.cota + delta, 9)
+        return delta
+
+
+def marcar_alteracao_edificio(edificio: Edificio, agora: datetime | str | None = None) -> str:
+    """Grava em `edificio.modificado_em` a data-hora `agora` (ISO 8601 local; None = relógio)."""
+    edificio.modificado_em = carimbo_data_hora(agora)
+    return edificio.modificado_em
+
+
+def novo_edificio(nome: str = "Edifício", agora: datetime | str | None = None) -> Edificio:
+    """Edifício novo (decisão do Eng. Rodrigo, 05/11/2026, C.9.3): começa sempre com o pavimento
+    "Fundação", tipo Fundação, cota 0,00 m e altura (pé-direito) 0,00 m. `criado_em` e
+    `modificado_em` recebem `agora` (None = relógio local)."""
+    carimbo = carimbo_data_hora(agora)
+    return Edificio(nome, pavimentos=[Pavimento("Fundação", 0.0, 0.0, TIPO_FUNDACAO)],
+                    criado_em=carimbo, modificado_em=carimbo)
 
 
 @dataclass
@@ -186,12 +285,16 @@ class Incendio:
 @dataclass
 class Projeto:
     obra: Obra = field(default_factory=Obra)
+    numero: str = ""                         # número do projeto (texto livre, ex.: "2026-031")
     perfil_unidades: str = "TQS"
     norma: str = PERFIS_NORMA[0]
     norte: float = 0.0                       # rad, ângulo do norte em relação ao eixo Y do projeto
     origem_x: float = 0.0                    # m, coordenadas da origem local no referencial da obra
     origem_y: float = 0.0
-    cota_referencia: float = 0.0             # m, cota altimétrica do nível 0,00 do projeto
+    # m, cota altimétrica do nível 0,00 do projeto. Só informativa: NÃO é somada às cotas dos
+    # pavimentos, que já são o Z global (DUVIDAS D-08, decisão do Eng. Rodrigo). Manter ou remover
+    # o campo: pendente na D-08.
+    cota_referencia: float = 0.0
     referencial_altimetrico: str = ""        # ex.: "RN da prefeitura" (texto livre)
     edificios: list[Edificio] = field(default_factory=list)
     materiais: list[Material] = field(default_factory=list)
@@ -230,6 +333,8 @@ def validar(projeto: Projeto) -> list[Problema]:
         p.append(Problema(ERRO, "obra.nome", "Nome da obra não informado."))
     if not projeto.obra.autores:
         p.append(Problema(AVISO, "obra.autores", "Nenhum autor informado."))
+    if not isinstance(projeto.numero, str):
+        p.append(Problema(ERRO, "numero", "Número do projeto deve ser texto."))
     if projeto.norma not in PERFIS_NORMA:
         p.append(Problema(ERRO, "norma", f"Norma desconhecida: {projeto.norma}."))
     for nome in ("norte", "origem_x", "origem_y", "cota_referencia"):
@@ -245,10 +350,32 @@ def validar(projeto: Projeto) -> list[Problema]:
             p.append(Problema(ERRO, f"{base}.modelo_estrutural",
                               f"{e.nome or 'Edifício'}: modelo estrutural desconhecido ({e.modelo_estrutural}); "
                               f"use {' ou '.join(MODELOS_ESTRUTURAIS)}."))
+        for nome_campo in ("titulo", "descricao"):
+            if not isinstance(getattr(e, nome_campo), str):
+                p.append(Problema(ERRO, f"{base}.{nome_campo}", f"{e.nome or 'Edifício'}: {nome_campo} deve ser texto."))
+        datas_ok = {}
+        for nome_campo in ("criado_em", "modificado_em"):
+            valor = getattr(e, nome_campo)
+            if not isinstance(valor, str):
+                p.append(Problema(ERRO, f"{base}.{nome_campo}", f"{e.nome or 'Edifício'}: data deve ser texto ISO 8601."))
+            elif valor and not _iso_valido(valor):
+                # Data é registro de gerenciamento, não dado de engenharia: só avisa.
+                p.append(Problema(AVISO, f"{base}.{nome_campo}",
+                                  f"{e.nome or 'Edifício'}: data fora do formato ISO 8601 ({valor})."))
+            elif valor:
+                datas_ok[nome_campo] = datetime.fromisoformat(valor)
+        if len(datas_ok) == 2:
+            try:
+                invertidas = datas_ok["modificado_em"] < datas_ok["criado_em"]
+            except TypeError:          # uma com fuso e outra sem: não compara
+                invertidas = False
+            if invertidas:
+                p.append(Problema(AVISO, f"{base}.modificado_em",
+                                  f"{e.nome or 'Edifício'}: data de alteração anterior à de criação."))
         if not e.pavimentos:
             p.append(Problema(ERRO, f"{base}.pavimentos", f"{e.nome or 'Edifício'} sem pavimentos."))
         nomes: set[str] = set()
-        cotas: list[float] = []
+        cotas: list[tuple[float, bool]] = []
         ids_corpos = {c.id for c in e.corpos}
         nomes_corpos = [c.nome for c in e.corpos]
         for k, corpo in enumerate(e.corpos):
@@ -271,20 +398,28 @@ def validar(projeto: Projeto) -> list[Problema]:
             elif pav.nome in nomes:
                 p.append(Problema(ERRO, f"{b}.nome", f"Nome de pavimento repetido: {pav.nome}."))
             nomes.add(pav.nome)
-            if not _finito(pav.altura) or pav.altura <= 0:
+            altura_zero = _finito(pav.altura) and pav.altura == 0
+            if not _finito(pav.altura) or pav.altura < 0:
                 p.append(Problema(ERRO, f"{b}.altura", f"{pav.nome}: altura deve ser maior que zero."))
+            elif altura_zero and pav.tipo != TIPO_FUNDACAO:
+                p.append(Problema(ERRO, f"{b}.altura", f"{pav.nome}: altura deve ser maior que zero "
+                                                       f"(altura zero só no tipo {TIPO_FUNDACAO})."))
+            elif altura_zero and pav.repeticoes != 1:
+                p.append(Problema(ERRO, f"{b}.repeticoes", f"{pav.nome}: altura zero exige uma só repetição."))
             if not _finito(pav.cota):
                 p.append(Problema(ERRO, f"{b}.cota", f"{pav.nome}: cota inválida."))
-            elif any(abs(pav.cota - c) < 1e-6 for c in cotas):
+            elif any(abs(pav.cota - c) < 1e-6 and z == altura_zero for c, z in cotas):
+                # A Fundação de altura zero divide a cota com o pavimento de cima (C.9.3); dois
+                # pavimentos de altura não nula (ou duas Fundações de altura zero) não.
                 p.append(Problema(ERRO, f"{b}.cota", f"{pav.nome}: cota repetida no mesmo edifício."))
             else:
-                cotas.append(pav.cota)
+                cotas.append((pav.cota, altura_zero))
             if pav.tipo not in TIPOS_PAVIMENTO:
                 p.append(Problema(ERRO, f"{b}.tipo", f"{pav.nome}: tipo desconhecido ({pav.tipo})."))
             if not isinstance(pav.repeticoes, int) or isinstance(pav.repeticoes, bool) or pav.repeticoes < 1:
                 p.append(Problema(ERRO, f"{b}.repeticoes", f"{pav.nome}: repetições deve ser inteiro ≥ 1."))
         ordenados = sorted((x for x in e.pavimentos if _finito(x.cota) and _finito(x.altura)
-                            and isinstance(x.repeticoes, int)), key=lambda x: x.cota)
+                            and isinstance(x.repeticoes, int)), key=_ordem_vertical)
         for baixo, cima in zip(ordenados, ordenados[1:]):
             topo = baixo.cota + baixo.altura * max(baixo.repeticoes, 1)
             if topo > cima.cota + 1e-6:

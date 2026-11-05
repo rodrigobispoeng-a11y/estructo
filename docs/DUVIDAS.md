@@ -52,3 +52,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta: o corte esquemático fixo à esquerda da janela Dados do edifício seguirá um desenho-modelo padrão, que recebe os títulos dos pavimentos e as cotas. O modelo será fornecido pelo Eng. Rodrigo.
 - Hipótese adotada: desenho provisório simples (níveis, títulos e cotas), em componente isolado com estilo de desenho trocável, marcado "representação provisória" na tela.
 - Resolve com: o modelo padrão do Eng. Rodrigo.
+
+## D-08 — Cota absoluta dos pavimentos e `Projeto.cota_referencia` (respondida em 05/11/2026)
+- Data: 05/11/2026. Item: C.9.3.
+- Pergunta: a cota de cada pavimento passou a ser a cota absoluta, coordenada Z global do modelo do edifício, que será a elevação dos pavimentos na exportação IFC; ela pode ser definida pelo usuário (`Edificio.definir_cota_absoluta`). O projeto já tem `Projeto.cota_referencia` ("cota altimétrica do nível 0,00 do projeto"). Somar as duas contaria a altitude duas vezes. Qual manda?
+- Decisão do Eng. Rodrigo (05/11/2026): o Z global é a cota absoluta definida no editor do edifício. Portanto Z global = cota do pavimento; `Projeto.cota_referencia` não é somada ao Z (nem na tela, nem na memória, nem na futura exportação IFC) e fica só informativa. Citada em `estructo/modelo/__init__.py` (docstrings de `Pavimento` e `Edificio`, comentário de `Projeto.cota_referencia`) e no teste `test_cota_referencia_nao_e_somada`.
+- Pendência: decidir se o campo `Projeto.cota_referencia` é mantido (informativo) ou removido (exigiria regra para arquivos provisórios que já o têm). Até lá, continua no modelo, só informativo.

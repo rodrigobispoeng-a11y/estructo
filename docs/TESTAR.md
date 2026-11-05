@@ -17,5 +17,21 @@ No PowerShell, na pasta do Estructo:
 - `.\iniciar.ps1 -Versao g00-aceito` (ou outra marca `*-aceito`);
 - `.\iniciar.ps1 -Versao main` para voltar à mais recente.
 
+## Registrar o hardware de referência (Predator)
+Uma vez no notebook de referência (e de novo se trocar RAM, disco, driver de vídeo ou Windows).
+Com o notebook **na tomada** e o monitor que será usado nas medições conectado, no PowerShell
+(5.1 ou 7), na pasta do Estructo, depois de abrir o Estructo ao menos uma vez (para existir a `.venv`):
+1. `.venv\Scripts\python tools\sistema.py --stdout` e conferir na tela (leva alguns segundos);
+2. `.venv\Scripts\python tools\sistema.py` grava `docs\hardware\acer-predator-<modelo>.md`;
+3. conferir no arquivo: modelo, Windows, CPU, 16 GB de RAM, RTX 3070 com 8 GB de VRAM, escala
+   do monitor e o plano de energia (o ideal é "Alto desempenho" ou o modo Turbo do PredatorSense
+   durante as medições);
+4. abrir o arquivo e confirmar que não aparece seu nome, o nome do computador nem caminhos
+   `C:\Users\...` (o script já remove; é só uma conferência) e enviar o arquivo ao agente
+   (ou anexar à conversa) para ele entrar no repositório no próximo commit.
+
+Opções: `--saida arquivo.md` grava em outro lugar; `--nome escritorio-01` escolhe o nome do
+arquivo (segunda máquina, sem GPU dedicada, do G14V); `--sem-qt` pula os monitores.
+
 ## Roteiro de aceite de cada etapa
 Cada item `[validação]` de aceite traz aqui o roteiro: o que clicar e o que conferir.

@@ -82,7 +82,9 @@ editar** essas pastas. Não escolher a pasta pelo maior número de versão sem c
    ordem: estado inicial, cada janela ou aba nova, correções da revisão, estado final).
 4. Revisor independente (agente `revisor`). Reprovado: até 3 rodadas; depois registrar bloqueio.
 5. Marcar `[x]`, anotar em PROGRESSO (data, item, o que mudou, pendências), commit em português,
-   uma mudança por commit. **Não fazer push** (o Eng. Rodrigo publica).
+   uma mudança por commit. Depois do commit, **publicar** o ramo de trabalho com
+   `git push -u origin <ramo>` (autorizado pelo Eng. Rodrigo em 05/11/2026). Nunca push direto
+   na `main` nem forçado; a integração na `main` continua por PR aceito pelo Eng. Rodrigo.
 
 ## Comandos
 

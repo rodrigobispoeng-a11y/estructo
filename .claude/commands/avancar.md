@@ -23,7 +23,7 @@ Você é o coordenador do projeto Estructo. Execute exatamente uma iteração:
    - Item `[validação]`: **não marque `[x]`**. Faça commit do material preparado, registre em
      PROGRESSO o que o Eng. Rodrigo precisa decidir e termine com a linha
      `AGUARDA VALIDAÇÃO: <decisão pedida>`.
-   - Não fazer push.
+   - Publicar o ramo de trabalho com `git push -u origin <ramo>` (nunca na `main`, nunca forçado).
 5. Termine com um resumo de 3 linhas: item feito, testes, próximo item.
 
 Se todos os itens estiverem `[x]`, não faça nada além de dizer "ROADMAP CONCLUÍDO".

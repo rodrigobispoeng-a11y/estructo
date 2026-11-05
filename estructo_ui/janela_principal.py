@@ -25,6 +25,7 @@ from estructo_ui.comandos import RegistroComandos
 from estructo_ui.desfazer import AlterarValor
 from estructo_ui.inspector import Inspector
 from estructo_ui.janelas.edificio import JanelaEdificio, SubstituirEdificio
+from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto, atributos_do_projeto
 from estructo_ui.ribbon import ABAS, Ribbon
 from estructo_ui.tema import CORES
@@ -385,6 +386,7 @@ class JanelaPrincipal(QMainWindow):
         self.unidades.setText(f"Unidades: {unidade_de_apresentacao('forca', perfil)} · m · cm")
         self.lista_ocorrencias.clear()
         self._atualizar_no_pavimentos()
+        self._atualizar_no_materiais()
         if self.projeto is None:
             self._estado("info", "Nenhum projeto aberto")
             return
@@ -415,11 +417,21 @@ class JanelaPrincipal(QMainWindow):
             no.appendRow(item_e)
         self.arvore.expand(no.index())
 
+    def _atualizar_no_materiais(self) -> None:
+        no = self.nos["Materiais"]
+        no.removeRows(0, no.rowCount())
+        for m in (self.projeto.materiais if self.projeto else []):
+            item = QStandardItem(icone("materiais"), m.nome)
+            item.setData(("material", m.id))
+            no.appendRow(item)
+
     def _ao_clicar_duas_vezes(self, indice) -> None:
         item = self.modelo_arvore.itemFromIndex(indice)
         dado = item.data() if item is not None else None
         if item is self.nos["Pavimentos"]:
             self.editar_edificio()
+        elif item is self.nos["Materiais"] or (isinstance(dado, tuple) and dado[0] == "material"):
+            self.editar_materiais()
         elif isinstance(dado, tuple) and dado[0] in ("edificio", "pavimento"):
             self.editar_edificio(dado[1])
 
@@ -436,6 +448,14 @@ class JanelaPrincipal(QMainWindow):
         janela = JanelaEdificio(alvo, self)
         if janela.exec():
             self.pilha_desfazer.push(SubstituirEdificio(self.projeto, alvo, janela.edificio()))
+
+    def editar_materiais(self) -> None:
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        janela = JanelaMateriais(self.projeto, self)
+        if janela.exec():
+            self.pilha_desfazer.push(SubstituirMateriais(self.projeto, janela.materiais()))
 
     def _estado(self, nome_icone: str, texto: str) -> None:
         self.simbolo_estado.setPixmap(icone(nome_icone).pixmap(16, 16))
@@ -520,6 +540,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.salvar", self.salvar_projeto)
         r.definir_acao("projeto.edificio", self.editar_edificio)
         r.definir_acao("projeto.pavimentos", self.editar_edificio)
+        r.definir_acao("projeto.materiais", self.editar_materiais)
         r.definir_acao("janela.paineis", self._mostrar_menu_paineis)
         r.definir_acao("editar.desfazer", self.pilha_desfazer.undo)
         r.definir_acao("editar.refazer", self.pilha_desfazer.redo)

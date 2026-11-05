@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.4 Materiais
+- `estructo/normas/materiais_6118.py`: Eci e Ecs (8.2.8, com αE por agregado e αi), fct,m, fctk,inf e fctk,sup (8.2.5), Es (8.3.5), pesos específicos (8.2.2 e 8.3.3), categorias CA-25/50/60. Fórmulas da NBR 6118:2014; no perfil 2026 a origem avisa que falta conferir (DUVIDAS D-01). Oráculos à mão: C30 granito Eci 30672,46 e Ecs 26838,40 MPa; C25 basalto Eci 33600 MPa; C60 Eci 41611,9 MPa; fct,m C30 2,896 e C70 4,586 MPa.
+- Domínio: `Material.agregado`; validação acusa fck fora de C20 a C90 (8.2.1), agregado desconhecido e nome repetido.
+- `estructo_ui/janelas/materiais.py`: tabela de materiais (γ em tf/m³ no perfil TQS), quadro de valores efetivos com a origem de cada valor, módulo em branco = norma, valor digitado vira "usuário"; biblioteca padrão (C25 a C40, CA-50, CA-60) só com o que falta; OK com um passo de desfazer. Árvore lista os materiais; duplo clique abre.
+- Captura `docs/capturas/C4.png`. Testes: 172 passando.
+- AGUARDA (não bloqueia): DUVIDAS D-01, conferir na NBR 6118:2026 os itens 8.2.2, 8.2.5, 8.2.8 e 8.3.5.
+- Próximo: C.5.
+
 ## 05/11/2026 — C.3 Edifício e pavimentos
 - Domínio: `Corpo` e `Junta` (ENT-02) no edifício; `Edificio.instancias()` expande as repetições (repetição k na cota c + (k−1)·h, oráculo manual no teste); `instancias_de()` diz quais ocorrências mudam com o tipo (ENT-03); `encadear_cotas()`; validação acusa pavimento que invade o de cima (erro) e vão entre pavimentos (aviso), corpos repetidos e juntas inválidas.
 - `estructo_ui/janelas/edificio.py`: janela com nome e uso, tabela de pavimentos de cima para baixo (nome, tipo, cota, altura, repetições), quadro "Instâncias" do pavimento selecionado, adicionar acima, remover, recalcular cotas, corpos e juntas. Edita uma cópia; OK aplica com um passo de desfazer (`SubstituirEdificio`, mantém IDs).

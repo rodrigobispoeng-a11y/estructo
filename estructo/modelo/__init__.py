@@ -16,6 +16,7 @@ ERRO, AVISO = "erro", "aviso"
 TIPOS_PAVIMENTO = ("Fundação", "Térreo", "Tipo", "Cobertura", "Outro")
 TIPOS_MATERIAL = ("concreto", "aço passivo", "aço ativo")
 FORMAS_SECAO = ("retangular", "T", "L", "circular")
+AGREGADOS = ("basalto ou diabásio", "granito ou gnaisse", "calcário", "arenito")   # NBR 6118:2014 8.2.8
 PERFIS_NORMA = ("NBR 6118:2026", "NBR 6118:2014 (só validação)")
 
 
@@ -116,6 +117,7 @@ class Material:
     resistencia: float = 0.0          # MPa: fck (concreto) ou fyk/fptk (aço)
     modulo: float | None = None       # MPa; None = calculado pela norma (C.4)
     peso_especifico: float = 25.0     # kN/m³
+    agregado: str = "granito ou gnaisse"   # concreto: define αE (NBR 6118:2014 8.2.8)
     origens: dict[str, str] = field(default_factory=dict)  # campo → "NBR 6118:2026 item ..." ou "usuário"
     id: str = field(default_factory=novo_id)
 
@@ -250,6 +252,13 @@ def validar(projeto: Projeto) -> list[Problema]:
             p.append(Problema(ERRO, f"{b}.tipo", f"{m.nome}: tipo desconhecido ({m.tipo})."))
         if not _finito(m.resistencia) or m.resistencia <= 0:
             p.append(Problema(ERRO, f"{b}.resistencia", f"{m.nome}: resistência deve ser maior que zero."))
+        elif m.tipo == "concreto" and not 20.0 <= m.resistencia <= 90.0:
+            # NBR 6118:2014 8.2.1: classes C20 a C90
+            p.append(Problema(ERRO, f"{b}.resistencia", f"{m.nome}: fck fora das classes C20 a C90 (NBR 6118 8.2.1)."))
+        if m.tipo == "concreto" and m.agregado not in AGREGADOS:
+            p.append(Problema(ERRO, f"{b}.agregado", f"{m.nome}: agregado desconhecido ({m.agregado})."))
+        if m.nome and [x.nome for x in projeto.materiais].count(m.nome) > 1:
+            p.append(Problema(ERRO, f"{b}.nome", f"Nome de material repetido: {m.nome}."))
         if m.modulo is not None and (not _finito(m.modulo) or m.modulo <= 0):
             p.append(Problema(ERRO, f"{b}.modulo", f"{m.nome}: módulo deve ser maior que zero."))
         if not _finito(m.peso_especifico) or m.peso_especifico <= 0:

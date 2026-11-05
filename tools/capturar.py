@@ -47,6 +47,12 @@ def criar(nome: str):
         janela = JanelaEdificio(exemplo)
         janela.tabela.selectRow(1)
         return janela
+    if nome == "materiais":
+        from estructo.modelo import Obra, Projeto
+        from estructo_ui.janelas.materiais import BIBLIOTECA_PADRAO, JanelaMateriais
+        janela = JanelaMateriais(Projeto(obra=Obra("exemplo"), materiais=list(BIBLIOTECA_PADRAO)))
+        janela.tabela.selectRow(1)
+        return janela
     raise SystemExit(f"tela desconhecida: {nome}")
 
 

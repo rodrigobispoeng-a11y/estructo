@@ -267,3 +267,63 @@ def test_janela_ampliada_usa_o_mesmo_corte_e_devolve_ao_fechar(qtbot, monkeypatc
     painel.botao_recolher.click()
     assert painel.janela_ampliada is None and painel.rolagem.window() is j
     assert not painel.aviso_ampliado.isVisible() and painel.botao_ampliar.isEnabled()
+
+
+def _abrir_ampliada(qtbot):
+    j = _janela(qtbot)
+    ampliada = j.painel_corte.ampliar()
+    assert j.painel_corte.rolagem.window() is ampliada
+    return j, ampliada
+
+
+def _devolvido(j) -> bool:
+    painel = j.painel_corte
+    return (painel.janela_ampliada is None and painel.rolagem.window() is j and painel.rolagem.isVisible()
+            and not painel.aviso_ampliado.isVisible() and painel.botao_ampliar.isEnabled())
+
+
+def test_esc_na_ampliada_devolve_o_corte(qtbot):
+    j, ampliada = _abrir_ampliada(qtbot)
+    qtbot.keyClick(ampliada, Qt.Key.Key_Escape)          # reject() → done(): só esconde, sem closeEvent
+    assert not ampliada.isVisible()
+    assert _devolvido(j)
+    j.painel_corte.ampliar()                              # e pode ampliar de novo
+    assert j.painel_corte.janela_ampliada is not None
+
+
+def test_fechar_pela_barra_da_janela_devolve_o_corte(qtbot):
+    j, ampliada = _abrir_ampliada(qtbot)
+    assert ampliada.close()                               # o mesmo caminho do "X" da barra (closeEvent)
+    assert _devolvido(j)
+
+
+def test_recolher_com_a_ampliada_escondida(qtbot):
+    j, ampliada = _abrir_ampliada(qtbot)
+    # recolher pelo painel (botão "Recolher ao painel" do aviso) com a ampliada escondida
+    ampliada.blockSignals(True)
+    ampliada._devolvido = True                # simula o defeito antigo: escondida sem ter devolvido
+    ampliada.hide()
+    ampliada._devolvido = False
+    ampliada.blockSignals(False)
+    assert j.painel_corte.janela_ampliada is ampliada and not ampliada.isVisible()
+    j.painel_corte.botao_recolher.click()
+    assert _devolvido(j)
+    j, ampliada = _abrir_ampliada(qtbot)
+    # esconder sem passar por done/close (ex.: gerenciador de janelas): o hideEvent já devolve;
+    # recolher depois continua funcionando (idempotente)
+    ampliada.hide()
+    j.painel_corte.recolher()
+    assert _devolvido(j)
+    # recolher sem janela ampliada não faz nada
+    j.painel_corte.recolher()
+    assert _devolvido(j)
+
+
+def test_fechar_a_janela_do_edificio_fecha_a_ampliada(qtbot):
+    for terminar in ("reject", "accept", "close"):
+        j, ampliada = _abrir_ampliada(qtbot)
+        getattr(j, terminar)()
+        assert not ampliada.isVisible()
+        painel = j.painel_corte
+        assert painel.janela_ampliada is None and painel.rolagem.window() is j
+        assert painel.botao_ampliar.isEnabled()

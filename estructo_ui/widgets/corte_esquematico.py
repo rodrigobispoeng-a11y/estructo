@@ -912,12 +912,28 @@ class PainelCorte(QGroupBox):
         return self.janela_ampliada
 
     def recolher(self) -> None:
-        if self.janela_ampliada is not None:
-            self.janela_ampliada.close()
+        """Devolve o corte ao painel e fecha a janela ampliada, visível ou não (escondida por Esc,
+        pela barra da janela ou pelo fim da janela do edifício)."""
+        janela = self.janela_ampliada
+        if janela is not None:
+            janela.devolver()
+            janela.hide()
+            janela.deleteLater()
+
+    def hideEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        """A janela que contém o painel terminou ou foi escondida (OK, Cancelar, Esc, fechar): a
+        ampliada não sobrevive a ela. Minimizar não recolhe."""
+        if self.janela_ampliada is not None and not self.window().isMinimized():
+            self.recolher()
+        super().hideEvent(evento)
 
     def _ao_fechar_ampliada(self) -> None:
+        """Chamado uma vez pela janela ampliada ao devolver o corte (idempotente)."""
+        if self.janela_ampliada is None:
+            return
         indice = self._caixa.indexOf(self.aviso_ampliado)
         self._caixa.insertWidget(indice, self.rolagem, 1)
+        self.rolagem.show()               # reparentado a partir de uma janela escondida: volta visível
         self.aviso_ampliado.hide()
         self.botao_ampliar.setEnabled(True)
         self.janela_ampliada = None
@@ -995,6 +1011,7 @@ class JanelaCorteAmpliado(QDialog):
         self.setWindowTitle("Corte esquemático (ampliado)")
         self.setModal(False)
         self.painel = painel
+        self._devolvido = False
         caixa = QVBoxLayout(self)
         barra = QHBoxLayout()
         self.botao_definir_cota = QPushButton(icone("selecionar"), "Definir cota")
@@ -1014,7 +1031,10 @@ class JanelaCorteAmpliado(QDialog):
             botao.clicked.connect(painel.botoes_zoom[chave].click)
             barra.addWidget(botao)
         barra.addStretch(1)
+        self.botao_definir_cota.setAutoDefault(False)
         fechar = QPushButton("Recolher ao painel")
+        fechar.setObjectName("botaoRecolherAmpliado")
+        fechar.setAutoDefault(False)          # Enter não fecha a janela por engano
         fechar.clicked.connect(self.close)
         barra.addWidget(fechar)
         caixa.addLayout(barra)
@@ -1031,10 +1051,28 @@ class JanelaCorteAmpliado(QDialog):
         self.botao_definir_cota.setText("Definir cota (ativo)" if ativo else "Definir cota")
         self.botao_definir_cota.blockSignals(False)
 
-    def closeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+    def devolver(self) -> None:
+        """Devolve o corte ao painel (uma vez só). Chamado por toda forma de fechar: botão, barra da
+        janela (closeEvent), Esc/accept/reject (done), esconder (hideEvent) e `PainelCorte.recolher`."""
+        if self._devolvido:
+            return
+        self._devolvido = True
         try:
             self.painel.botao_definir_cota.toggled.disconnect(self._sincronizar_modo)
         except (RuntimeError, TypeError):
             pass
         self.painel._ao_fechar_ampliada()
+
+    def done(self, resultado: int) -> None:
+        # Esc chama reject() → done(): o QDialog só esconde, sem closeEvent
+        self.devolver()
+        super().done(resultado)
+
+    def closeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        self.devolver()
         super().closeEvent(evento)
+
+    def hideEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        if not self.isMinimized():                    # minimizar não devolve
+            self.devolver()
+        super().hideEvent(evento)

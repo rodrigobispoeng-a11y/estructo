@@ -69,7 +69,7 @@ O roadmap técnico (seção 16) leva muito tempo até o primeiro dimensionamento
 | R4 Edifício completo | Modelo VI, estabilidade e segunda ordem, dimensionamento integrado, reconciliação e produção | G08, G09, G10, G11, G11A |
 | R5 Capacidades avançadas | Construção incremental, reologia, protensão, dinâmica e liberação geral | G12, G13, G14, G15 |
 
-O R1 usa o que a família já faz hoje com o TQS: leitura da listagem GREANA, dos esforços exportados e da planta de formas em DXF (CalcPunc, Nokkentved), e escrita para o editor de armação do TQS por Python (CalcPunc/PavPlus). Isso também fornece a infraestrutura para extrair baselines na validação (seção 19).
+O R1 usa o que a família já faz hoje com o TQS: leitura da listagem GREANA, dos esforços exportados e da planta de formas em DXF (CalcPunc, Nokkentved), e escrita para o editor de armação do TQS por Python (CalcPunc/PavPlus). [v0.5] A leitura por arquivos texto e DXF funciona em todas as versões. A integração por Python só existe na **V25**: na V22 e na V23 o R1 trabalha apenas por arquivos, e a volta de armaduras para o TQS fica restrita à V25. Isso também fornece a infraestrutura para extrair baselines na validação (seção 19).
 
 ### 2.1 Modo de desenvolvimento: agentes de IA com coordenação do engenheiro [v0.5]
 Decisão de 05/11/2026: a implementação será feita por agentes de IA trabalhando de forma contínua (computador ligado 24 h), com o Eng. Rodrigo validando e coordenando. Consequências para o plano:
@@ -451,7 +451,18 @@ Para barras, testar formas retas, dobras de vários ângulos, ganchos e estribos
 
 Python/PySide6 é a hipótese inicial. [v0.5] **Fronteiras de desempenho declaradas desde o início**, para que os contratos nasçam com arrays e não com um objeto Python por barra: (1) montagem e solução esparsa; (2) BVH e consultas de colisão; (3) renderer; (4) remoção de linhas ocultas no motor de vistas. Cada uma pode ser numpy/scipy, biblioteca compilada existente ou módulo próprio compilado, decidido por medição.
 
-[v0.5] **Licenças:** OpenSees tem licença própria com restrições comerciais (usar só como referência de formulação e benchmark); CalculiX e Code_Aster são GPL (aceitáveis como processo externo, não incorporados); PySide6 é LGPL (ligação dinâmica). Toda dependência nova registra licença e modo de uso. Publicação de comparações nominais com o TQS no site exige revisão do EULA.
+[v0.5] **Licenças.** O Estructo será **código aberto sob GPL-3.0** (D-02 e D-07, 05/11/2026). Consequências:
+- Com licença GPL-3.0, bibliotecas GPL passam a ser compatíveis: LibreDWG para DWG, CalculiX e Code_Aster como solvers externos. Com licença permissiva (MIT/Apache), elas continuam só como processos externos, sem distribuição conjunta.
+- O SDK da ODA é proprietário e não pode ser redistribuído junto com código aberto. O DWG passa a depender do LibreDWG, cuja **escrita de DWG ainda é limitada**: risco a medir no G03 (abrir no AutoCAD e no TQS).
+- OpenSees tem licença própria com restrições; continua só como referência de formulação e benchmark, nunca incorporado.
+- PySide6 é LGPL, compatível com as duas opções.
+- Toda dependência nova registra licença e modo de uso.
+
+**O que nunca vai para o repositório público:**
+- Saídas e modelos do TQS (V22 plena e V23 estudante). Os baselines ficam num repositório **privado** separado (`estructo-baselines`). No público entram só os casos descritos, os extratores e os relatórios de comparação sem as listagens brutas. Publicar comparações nominais com o TQS depende da revisão do EULA.
+- Texto das normas ABNT, que tem direito autoral. O código cita o número do item e a fórmula, sem reproduzir o texto.
+- Projetos de clientes, inclusive o edifício canônico do CT-17. Ele fica no repositório privado, anonimizado se for usado em relatório.
+- Credenciais e integração com a conta do site EstructoCalc (`acesso_estructocalc.py` e afins). Os motores dos apps da família podem ser abertos (P12), mas o controle de acesso do site não entra no Estructo.
 
 Decisões de arquitetura pendentes, cada uma com ADR (problema, alternativas, evidências, restrições, escolha, condição de revisão): unidades canônicas (G00), formato de projeto (G01), renderer (G02), motor vetorial 2D (G03), kernel geométrico (G03), backend de solver (G04), perfil IFC (G03). Backend escolhido declara capacidades; parâmetro não suportado bloqueia a execução em vez de ser ignorado.
 
@@ -551,7 +562,18 @@ Gerada do modelo por pavimento, com template do escritório:
 - **Vigas**: elevação com barras longitudinais e trechos de estribos, seções transversais, formas das barras rebatidas com marca, quantidade, bitola, comprimento; vigas contínuas quebradas entre folhas com referência.
 - **Pilares** (referência Eberick): por pilar e lance, identificação do pavimento e níveis inferior e superior; seção com barras, estribos e grampos e correspondência com as vistas; duas vistas longitudinais ortogonais com dimensões, arranques, continuidade, emendas e ancoragens pela geometria efetiva; trechos e transições de estribos; formas das barras junto ao detalhe com marca, quantidade, diâmetro, dimensões de fabricação e comprimento desenvolvido; cotas geométricas, de fabricação e pelo eixo distinguidas, com convenção e escala de cada vista. Hierarquia de linhas, textos e preenchimentos legível na impressão; cor não é a única forma de distinguir. Ajustes de apresentação não alteram a geometria de engenharia. O detalhe 2D fica na área central com o pilar armado em 3D ao lado; selecionar uma marca localiza suas ocorrências nas duas representações. As dimensões do exemplo Eberick não são critério de cálculo.
 - **Lajes**: positivas e negativas em planta com faixas de distribuição, cortes, tabela.
-- Padrão de desenho conforme NBR 7191 (conferir edição), formatos e margens da NBR 10068 e espessuras de linha da NBR 8403, mais o padrão de penas e camadas do escritório.
+- Padrão de desenho conforme NBR 7191 (conferir edição), formatos e margens da NBR 10068 e espessuras de linha da NBR 8403.
+- [v0.5] **Camadas e penas seguem o padrão do TQS** (decisão de 05/11/2026). Internamente, cada entidade da cena documental tem uma categoria semântica (contorno de forma, barra, cota, texto de posição...) mapeada para a camada equivalente do TQS. Na exportação DWG/DXF, uma **tabela de conversão de camadas** leva as camadas TQS às camadas finais do CAD. Essa tabela é importada do arquivo `LAYERST.DAT` do escritório, que funciona como um CTB do AutoCAD. O arquivo fica no repositório privado até se confirmar que pode ser publicado. Há um arquivo por tipo de desenho; os dois, de **formas** e de **armaduras**, foram recebidos em 05/11/2026.
+
+  Formato observado no arquivo de formas: texto CSV, uma linha por regra, `NOME,nível_TQS,campo3,cor`. São 58 regras: por exemplo `VIGAS,1,0,7`, `PILARES,3,0,13`, `NOMEPIL,9,0,113`, `EIXOS,205,0,170`.
+  - `NOME` é a camada final no CAD. Vários níveis TQS podem ir para a mesma camada (os níveis 60 a 69 viram todos `DESNIVEL`).
+  - `nível_TQS` é o número da camada no TQS.
+  - `cor` parece ser o índice de cor do AutoCAD (ACI, de 1 a 255).
+  - `campo3` vale 0 em todas as linhas, menos em `SECVIGA2` (2). **Hipótese a confirmar:** é o tipo de linha (0 contínua, 2 tracejada).
+  
+  Os nomes coincidem com as camadas que o CalcPunc já lê na planta de formas do TQS (`NOMEPIL`, `DIMPIL`, `INSPIL`, `BURACO`, `VAZIOS`), o que confirma o mapeamento. O arquivo de **armaduras** tem o mesmo formato e 10 regras, todas com `campo3` = 0: `FERRO,6,0,160`, `FERROLONG,4,0,4`, `TEXTARM,2,0,50`, `TITULOS,7,0,124`, `INDICACAO,1,0,1`, `LINHAS,9,0,3`, `TITCORTE,5,0,113`, `HACHURA,14,0,9`, `LINHACOTA,3,0,3`, `BLOCOEPS,8,0,8`. Como os números de nível se repetem entre os dois arquivos com significados diferentes (o nível 6 é `PILHACH` nas formas e `FERRO` nas armaduras), **a tabela de conversão é escolhida pelo tipo de desenho**, nunca aplicada de forma global. A cena documental do Estructo marca cada folha ou vista como forma ou armadura.
+
+  O importador terá teste com os dois arquivos reais: contagem de regras, destinos com vários níveis, linhas vazias (o de formas tem duas) e escolha da tabela pelo tipo de desenho.
 
 ### 13.6 Pranchas e emissão
 Arrastar uma vista para a folha cria viewport vivo; o usuário ativa, cota, anota e ajusta o recorte no contexto do papel e retorna à folha. Carimbos consultam obra, número, título, revisão e escalas; folhas multiescala não mostram escala global falsa. Chamadas entre folhas, regiões dependentes e quebras têm referências atualizáveis. [v0.5] **Montagem automática** de folhas por empacotamento de vistas, respeitando margens e posições travadas; regenerar uma folha não desfaz o arranjo manual aceito.
@@ -731,6 +753,16 @@ Cada baseline registra versão/revisão do TQS, módulos usados, edição normat
 
 Modelos não compatibilizados são classificados como comparação de idealizações, não aprovação ou reprovação do solver. Parâmetro TQS indisponível fica registrado como limitação e mantém o gate pendente quando afetar a conclusão.
 
+### 19.1A Duas edições da NBR 6118 [v0.5]
+As versões do TQS disponíveis (V22, V23 e V25) implementam a NBR 6118:2014. O Estructo adota a NBR 6118:2026 como padrão (decisão de 05/11/2026). Comparar diretamente misturaria diferença de norma com erro de cálculo. Por isso:
+
+- **As regras normativas são versionadas por edição** (já previsto em ENT-06). O Estructo terá um **perfil NBR 6118:2014** usado só para validação contra o TQS, e o perfil **NBR 6118:2026** como padrão dos projetos.
+- O perfil 2014 implementa **apenas os dispositivos que mudaram** entre as edições e que afetam grandezas comparadas: rigidez e redutores, estabilidade, dimensionamento e detalhamento. O resto é comum aos dois perfis.
+- **A paridade com o TQS é provada no perfil 2014.** Os casos CT e CT-C rodam nesse perfil e seguem as tolerâncias da 19.2.
+- **O perfil 2026 é validado por oráculos independentes:** cálculo manual documentado, exemplos resolvidos e comentários da norma. Para cada dispositivo alterado há um caso "delta 2014→2026" que roda o mesmo modelo nos dois perfis e explica a diferença item a item.
+- A análise estrutural pura (VAL-01 a VAL-03: geometria, ações e solver) é em grande parte independente da edição, e a comparação vale para os dois perfis. O G00 levanta a lista de dispositivos alterados entre 2014 e 2026, com o item de cada edição, e ela fica em `docs/normas/delta-6118-2014-2026.md`, sem reproduzir o texto da norma.
+- Projetos novos usam o perfil 2026. O perfil 2014 fica disponível para o usuário só como "modo de validação", identificado como tal na memória e nas pranchas.
+
 ### 19.2 Tolerâncias e divergências
 O comparador normaliza unidades, eixos, sinais, orientação, estações e localização eixo/face. Malhas diferentes são comparadas por regiões e estações físicas compatíveis. Picos junto a singularidades exigem regra de extração e estudo de malha.
 
@@ -759,7 +791,8 @@ Baselines são imutáveis (entrada e saídas TQS, configuração, extração, en
 | CT-14 | Pilares e vigas com estados governantes distintos | Aço requerido, local/global, verificações |
 | CT-15 | Fundação com molas/contato e recalque | Compatibilidade e balanço |
 | CT-16 | Protensão, modos, vento dinâmico | Casos próprios por capacidade |
-| CT-17 | Edifício real canônico do usuário | Pipeline completo e ocorrências |
+| CT-17 | Edifício-exemplo padrão do TQS (decisão de 05/11/2026); modelo e saídas ficam no repositório privado | Pipeline completo e ocorrências |
+| CT-17b [v0.5, proposta] | Um edifício real do escritório, anonimizado, depois do CT-17 | Situações que o exemplo do TQS não cobre: transições, desníveis e congestionamento real de armaduras |
 | CT-18 | Edição e emissão após alteração | Invalidação, reconciliação, revisão |
 | CT-19 [v0.5] | Pavimento tipo replicado e editado | Sincronia planta/3D/árvore, latência |
 | CT-20 a CT-23 [v0.5] | Colisões (seção 12.6) | Detecção com oráculo, sem falso positivo |
@@ -780,7 +813,9 @@ Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isol
 | R3 Motor de desenho 2D subestimado | Gate G03 com ADR por protótipo; G11A com métrica |
 | R4 Colisão tratada como subproduto | Gate G03A e casos CT-20 a CT-23 |
 | R5 Gargalos de Python em solver, colisão e render | Fronteiras compiláveis declaradas na seção 10; contratos com arrays |
-| R6 Licenças de terceiros, DWG e EULA do TQS (inclusive a licença estudante V23) | Registro de licença por dependência; revisão antes de publicar comparações |
+| R6 Licenças de terceiros, DWG e EULA do TQS (inclusive a licença estudante V23) | Registro de licença por dependência; baselines TQS e projetos reais em repositório privado; revisão antes de publicar comparações |
+| R11 Manter duas edições da NBR 6118 | Perfil 2014 restrito aos dispositivos alterados e usado só em validação; lista delta no G00 |
+| R10 Código aberto expondo segredos dos apps da família | Abrir os motores foi autorizado (P12). Antes de copiar cada módulo, varrer o código atrás de chaves, URLs privadas, dados de clientes e do controle de acesso do site |
 | R7 Deriva documental | Este documento único; decisões em registro D-xx/ADR; histórico curto |
 | R8 Agentes alterando oráculos ou acumulando dívida sem revisão | Regras invioláveis e pontos de validação da seção 2.1; revisão por lote; integração contínua |
 | R9 Execução manual dos casos no TQS como gargalo | Casos preparados em lotes pelos agentes; extratores automáticos das listagens |
@@ -800,11 +835,12 @@ Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isol
 | ID | Decisão | Recomendação |
 |---|---|---|
 | D-01 | Começar como complemento do TQS ou substituí-lo desde o início | **Decidido em 05/11/2026: complemento primeiro (R1); análise própria a partir do R3** |
-| D-02 | Público: uso do escritório, venda pelo site EstructoCalc ou ambos | Escritório primeiro; venda depois do R4 |
+| D-02 | Público | **Decidido em 05/11/2026: uso próprio do Eng. Rodrigo no início, depois disponibilizado como código aberto** |
+| D-07 | Licença do código aberto | **Decidido em 05/11/2026: GPL-3.0** (arquivo `LICENSE`). Permite usar LibreDWG e CalculiX; cópias modificadas distribuídas precisam manter o código aberto |
 | D-03 | Resolução de colisão automática ou assistida | **Decidido em 05/11/2026: assistida, com menu de avisos e proposta automática por situação (12.4)** |
 | D-04 | Formatos de saída | **Decidido em 05/11/2026: DWG, DXF, PDF e IFC obrigatórios**; biblioteca DWG por ADR no G03 |
-| D-05 | Plataforma | Windows primeiro (o hardware de referência é Windows 11) |
-| D-06 | Versão do TQS usada como baseline | **Decidido em 05/11/2026: V22 plena é o baseline principal de aceite; V23 estudante é usada só como validação complementar** (conferência cruzada e diferenças entre versões), nunca como única evidência de um gate |
+| D-05 | Plataforma | **Decidido em 05/11/2026: só Windows** (o hardware de referência é Windows 11) |
+| D-06 | Versão do TQS usada como baseline | **Decidido em 05/11/2026: V22 plena é o baseline principal de aceite; V23 estudante é usada só como validação complementar** (conferência cruzada e diferenças entre versões), nunca como única evidência de um gate. **Em revisão (P13):** se a V25 for de uso contínuo e implementar a edição de norma adotada, ela passa a ser a candidata natural a baseline principal, porque o Python permite automatizar a extração dos resultados |
 
 ### 20.3 Decisões de arquitetura pendentes (ADR)
 Unidades canônicas (G00), formato de projeto (G01), renderer (G02), motor vetorial 2D e kernel geométrico (G03), perfil IFC (G03), backend de solver (G04), caminho Trimble (recomendado: só verificador externo).
@@ -812,12 +848,14 @@ Unidades canônicas (G00), formato de projeto (G01), renderer (G02), motor vetor
 ## 21. Perguntas abertas ao Eng. Rodrigo [v0.5]
 - ~~P1. Substituir ou complementar o TQS no início (D-01)?~~ Respondida em 05/11/2026: complementar primeiro.
 - ~~P2. Quem desenvolve?~~ Respondida: agentes de IA trabalhando continuamente, com o Eng. Rodrigo validando e coordenando (2.1).
-- P3. Para quem é o Estructo (D-02)?
-- P4. ~~Versão do TQS~~ Respondida: V22 plena e V23 estudante. Ainda abertas: quais módulos a V22 tem (Modelo VI, vento dinâmico, incremental, protensão)? O Python do editor de armação está ativo? Qual edifício real será o CT-17?
+- ~~P3. Para quem é o Estructo?~~ Respondida: uso próprio no início, depois código aberto (D-02).
+- ~~P12. Motores dos apps pagos~~ Respondida em 05/11/2026: **sim, tudo aberto**. Os motores entram no Estructo sob GPL-3.0, pelo processo de adaptação da seção 9.
+- P4. ~~Versão do TQS e Python~~ Respondida: V22 plena e V23 estudante, **nenhuma com integração Python**; há acesso a uma **V25 com Python**. ~~Módulos da V22 e CT-17~~ Respondida em 05/11/2026: a V22 tem Modelo VI, vento dinâmico, efeito incremental e protensão. O CT-17 será o **edifício-exemplo padrão fornecido pelo próprio TQS**.
+- P13. Que tipo de acesso é o da V25 (licença plena e de uso contínuo, ou eventual)? ~~Edição da NBR 6118 por versão~~ Respondida em 05/11/2026: as três versões do TQS usam a **NBR 6118:2014**; o Estructo segue a **NBR 6118:2026** (ver 19.5).
 - ~~P5. Hardware~~ Respondida (14.4). Falta só a resolução do monitor usado nos ensaios.
-- P6. ~~DWG~~ Respondida: DWG, DXF, PDF e IFC. Ainda aberta: existe padrão de penas e camadas do escritório (ou seguir o do TQS)?
-- P7. Escopo estrutural da primeira versão útil: vigas, pilares e lajes maciças? Nervuradas, treliçadas, protendidas e paredes de concreto entram quando?
-- P8. Só Windows está ok?
+- ~~P6. DWG e padrão de camadas~~ Respondida: DWG, DXF, PDF e IFC; camadas e penas seguem o padrão do TQS, com a conversão do `LAYERST.DAT` do escritório na exportação (13.5).
+- ~~P7. Escopo da primeira versão útil~~ Respondida em 05/11/2026: **vigas, pilares e lajes maciças**. Nervuradas, treliçadas, protendidas e paredes de concreto serão encaixadas depois, em refinamentos do roadmap.
+- ~~P8. Plataforma~~ Respondida em 05/11/2026: só Windows.
 - ~~P9. Colisão~~ Respondida: assistida, com proposta automática por situação (12.4).
 - ~~P10. Repositório~~ Aprovado em 05/11/2026: repositório GitHub `estructo` para código e planejamento.
 - ~~P11. Licença V23~~ Resolvida por D-06: a V23 não é baseline de aceite, só validação complementar.
@@ -872,6 +910,6 @@ Fontes consultadas em 04/11/2026; regras e limites normativos dependem dos texto
 | 0.2 | 04/11/2026 | Planejamento salvo; Conceito A consolidado; armaduras/IFC antecipados; Trimble como referência do visualizador |
 | 0.3 | 04/11/2026 | Referência Eberick no detalhamento de pilares |
 | 0.4 | 04/11/2026 | TQS como referência absoluta e baseline; IV/VI; especificação aprofundada 1.0 em arquivo próprio; Revit para pranchas e TQS para armaduras |
-| 0.5 | 05/11/2026 | Planejamento e especificação fundidos num documento único; fases e gates unificados; objetivos finais com métricas e gates (1.2); estratégia de versões R0–R5 (proposta); lançamento com 3D simultâneo (5, G05A); robustez e critérios transparentes (7); colisão de armaduras (12, G03A); planta de formas e pranchas de armação (13.4–13.7, G11A); importação TQS (G04T); casos CT-C e CT-19 a CT-24; D-01 decidida (complementar o TQS primeiro); D-03, D-04 e D-06 decididas; repositório `estructo` aprovado; modo de desenvolvimento com agentes (2.1); hardware de referência; D-06 e P10–P11; inventário corrigido (protensão do FNSvigas, integração TQS do CalcPunc/Nokkentved, pilha Streamlit); licenças; normas complementares; perguntas abertas |
+| 0.5 | 05/11/2026 | Planejamento e especificação fundidos num documento único; fases e gates unificados; objetivos finais com métricas e gates (1.2); estratégia de versões R0–R5 (proposta); lançamento com 3D simultâneo (5, G05A); robustez e critérios transparentes (7); colisão de armaduras (12, G03A); planta de formas e pranchas de armação (13.4–13.7, G11A); importação TQS (G04T); casos CT-C e CT-19 a CT-24; D-01 decidida (complementar o TQS primeiro); D-02, D-03, D-04 e D-06 decididas; código aberto e regras do repositório público; D-07 e P12; repositório `estructo` aprovado; modo de desenvolvimento com agentes (2.1); hardware de referência; D-06 e P10–P11; inventário corrigido (protensão do FNSvigas, integração TQS do CalcPunc/Nokkentved, pilha Streamlit); licenças; normas complementares; perguntas abertas |
 
 Atualizar este arquivo quando houver decisão de produto, resultado de benchmark, conclusão de gate ou mudança de escopo. Registrar realizado e planejado separadamente; decisões detalhadas vão para o registro D-xx/ADR, não para este texto.

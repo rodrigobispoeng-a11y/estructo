@@ -13,6 +13,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta: as fórmulas de Eci, Ecs (8.2.8) e fct (8.2.5), o Es do aço (8.3.5) e os pesos específicos (8.2.2) mudaram na edição 2026? O agente não tem o texto da 2026.
 - Hipótese adotada: usar as fórmulas da NBR 6118:2014 também no perfil 2026. Cada valor calculado mostra a origem "NBR 6118:2014 <item> (perfil NBR 6118:2026: a conferir, DUVIDAS D-01)" na janela de materiais e no arquivo (`estructo/normas/materiais_6118.py`).
 - Resolve com: o Eng. Rodrigo confere os itens na 2026 (vale entrar na lista do E.4, delta 2014→2026).
+- Atualização 05/11/2026: a NBR 6118:2026 é a 2023 + Emenda 1. A Emenda 1 não altera 8.2.2, 8.2.5, 8.2.8 nem 8.3.5 (só a definição de Eci em 8.1 passa a citar o módulo cordal da NBR 8522-1). Falta conferir o texto base da 2023. Detalhes em `docs/normas/delta-6118-2023-em1-2026.md`.
 
 ## D-02 — Cobrimentos e classes mínimas na NBR 6118:2026 (aberta)
 - Data: 05/11/2026. Item: C.6.
@@ -22,6 +23,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Hipótese extra: para concreto protendido em contato com o solo e com controle rigoroso (7.4.7.4), aplica-se a redução de 5 mm sobre o valor da hipótese acima; a origem mantém a marca de hipótese conservadora e cita 7.4.7.4 (revisão de C.6, 05/11/2026).
 - Pendência (revisão de C.6, 05/11/2026): a NBR 6118:2014 traz, numa nota da tabela 7.2, um cobrimento nominal mínimo maior (45 mm) para o trecho de pilar em contato com o solo junto aos elementos de fundação. Isso ainda **não** está representado: `cobrimento_nominal` não distingue esse trecho. Fica marcado por comentário `HIPÓTESE pendente (DUVIDAS D-02)` em `estructo/normas/durabilidade_6118.py` (função `cobrimento_nominal`). Hipótese conservadora até resolver: o usuário deve informar esse trecho como cobrimento do usuário (com justificativa) na região de durabilidade; quando houver o elemento pilar (G02), o valor passa a vir do código, com a origem citando a nota da tabela 7.2. Conferir também se a nota mudou na edição 2026.
 - Resolve com: conferência do Eng. Rodrigo (entra no E.4), inclusive da transcrição dos números das tabelas 7.1 e 7.2 nos testes.
+- Atualização 05/11/2026: a Emenda 1 da NBR 6118:2023 não altera as tabelas 7.1 e 7.2 nem 7.4.7.4. Falta conferir o texto base da 2023. Ver `docs/normas/delta-6118-2023-em1-2026.md`.
 
 ## D-03 — fck entre 50 e 55 MPa (aberta)
 - Data: 05/11/2026. Item: C.4 (achado da revisão independente).
@@ -34,6 +36,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta: os padrões do catálogo de critérios mudaram na edição 2026? São eles: γc e γs (tabela 12.1), γf (tabela 11.1), redução de rigidez 0,8/0,4/0,3 (15.7.3), limite γz ≤ 1,1 para nós fixos (15.5.3) e flecha visual l/250 (tabela 13.3).
 - Hipótese adotada: valores da NBR 6118:2014 também no perfil 2026. A origem mostra "padrão, NBR 6118:2014 <item> (perfil NBR 6118:2026: a conferir, DUVIDAS D-04)" (`estructo/criterios.py`). Para vigas usa-se 0,4, o caso As' ≠ As de 15.7.3 (o menor valor, conservador para a rigidez).
 - Resolve com: conferência do Eng. Rodrigo (entra no E.4, delta 2014→2026).
+- Atualização 05/11/2026: a Emenda 1 da NBR 6118:2023 não altera os valores padrão do catálogo. Ela acrescenta em 15.7.3 que, em edificações com menos de quatro pavimentos e elementos verticais pouco comprimidos (NSd < 0,1·Ac·fcd), a redução de rigidez desses elementos deve ser avaliada especificamente (afeta PIL-001; proposta: aviso na validação), e em 12.4.1 que outros γc podem ser exigidos em casos específicos. Falta conferir o texto base da 2023. Ver `docs/normas/delta-6118-2023-em1-2026.md`.
 
 ## D-05 — Modelo estrutural padrão do edifício (aberta)
 - Data: 05/11/2026. Item: C.9.1.

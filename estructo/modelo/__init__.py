@@ -97,8 +97,9 @@ class Pavimento:
     `cota` é a cota ABSOLUTA do nível osso da estrutura (N.O: face superior da estrutura, sem
     revestimento nem contrapiso; decisão do Eng. Rodrigo em 05/11/2026): a coordenada Z global do
     modelo do edifício, em m.
-    Será a elevação do pavimento na exportação IFC (ainda não implementada). Não se soma a ela
-    `Projeto.cota_referencia` (DUVIDAS D-08, decisão do Eng. Rodrigo)."""
+    Será a elevação do pavimento na exportação IFC (ainda não implementada). Não há outra cota a
+    somar: o antigo `Projeto.cota_referencia` foi removido (DUVIDAS D-08, item C.9.6, decisão do
+    Eng. Rodrigo)."""
     nome: str = ""
     cota: float = 0.0          # m, cota absoluta do nível osso, N.O (Z global do edifício; DUVIDAS D-08)
     altura: float = 3.0        # m, até o pavimento de cima (0 só para o tipo Fundação)
@@ -148,8 +149,9 @@ class Edificio:
     """Edifício: pavimentos de baixo para cima, corpos e juntas.
 
     As cotas dos pavimentos são absolutas: coordenada Z global do modelo do edifício (m), que será
-    a elevação dos pavimentos na exportação IFC. `Projeto.cota_referencia` não é somada a elas
-    (DUVIDAS D-08, decisão do Eng. Rodrigo: o Z global é a cota definida no editor do edifício).
+    a elevação dos pavimentos na exportação IFC (DUVIDAS D-08, decisão do Eng. Rodrigo: o Z global
+    é só a cota N.O definida no editor do edifício; o antigo `Projeto.cota_referencia` foi removido
+    no item C.9.6).
 
     `criado_em` e `modificado_em`: data-hora local ISO 8601 (ex.: "2026-11-05T14:30:00");
     "" = desconhecido (arquivos anteriores ao C.9.3).
@@ -309,11 +311,12 @@ class Projeto:
     norte: float = 0.0                       # rad, ângulo do norte em relação ao eixo Y do projeto
     origem_x: float = 0.0                    # m, coordenadas da origem local no referencial da obra
     origem_y: float = 0.0
-    # m, cota altimétrica do nível 0,00 do projeto. Só informativa: NÃO é somada às cotas dos
-    # pavimentos, que já são o Z global (DUVIDAS D-08, decisão do Eng. Rodrigo). Manter ou remover
-    # o campo: pendente na D-08.
-    cota_referencia: float = 0.0
-    referencial_altimetrico: str = ""        # ex.: "RN da prefeitura" (texto livre)
+    # O campo `cota_referencia` (cota do nível 0,00) foi removido no item C.9.6 (DUVIDAS D-08,
+    # decisão do Eng. Rodrigo): o Z global é só a cota absoluta N.O de cada pavimento, definida no
+    # editor do edifício. Arquivos provisórios antigos com o campo abrem e o descartam com aviso.
+    # Texto livre que descreve o referencial das cotas absolutas N.O dos pavimentos
+    # (ex.: "RN da prefeitura"). Só informativo: não entra em nenhum cálculo.
+    referencial_altimetrico: str = ""
     edificios: list[Edificio] = field(default_factory=list)
     materiais: list[Material] = field(default_factory=list)
     secoes: list[Secao] = field(default_factory=list)
@@ -408,7 +411,7 @@ def validar(projeto: Projeto) -> list[Problema]:
         p.append(Problema(ERRO, "numero", "Número do projeto deve ser texto."))
     if projeto.norma not in PERFIS_NORMA:
         p.append(Problema(ERRO, "norma", f"Norma desconhecida: {projeto.norma}."))
-    for nome in ("norte", "origem_x", "origem_y", "cota_referencia"):
+    for nome in ("norte", "origem_x", "origem_y"):
         if not _finito(getattr(projeto, nome)):
             p.append(Problema(ERRO, nome, "Valor numérico inválido."))
     if not projeto.edificios:

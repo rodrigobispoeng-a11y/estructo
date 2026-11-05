@@ -1,4 +1,5 @@
 """C.2: assistente Novo projeto, salvar e abrir na janela, projeto incompleto identificado."""
+import json
 import math
 
 import pytest
@@ -19,16 +20,32 @@ def test_assistente_monta_o_projeto(qtbot):
     a.uf.setText("am")
     a.norte.editor.setText("30")
     a.norte.editor.textEdited.emit("30")
-    a.cota.editor.setText("42,5")
-    a.cota.editor.textEdited.emit("42,5")
     a.perfil.setCurrentIndex(a.perfil.findData("SI"))
     p = a.projeto()
     assert p.obra.nome == "Residencial Aurora" and p.obra.autores == ["Eng. Rodrigo", "Eng. Ana"]
     assert p.obra.uf == "AM"
     assert p.norte == pytest.approx(math.radians(30))     # guardado em rad (ADR-0001)
-    assert p.cota_referencia == pytest.approx(42.5)
     assert p.perfil_unidades == "SI"
     assert [e.nome for e in p.edificios] == ["Edifício"]
+
+
+def test_assistente_sem_cota_de_referencia(qtbot):
+    # Decisão do Eng. Rodrigo (05/11/2026, DUVIDAS D-08, ROADMAP C.9.6): o projeto não tem "cota de
+    # referência"; o Z global é só a cota absoluta N.O definida no editor do edifício. O assistente
+    # informa isso no lugar do antigo campo "Cota do nível 0,00" e mantém o referencial altimétrico.
+    from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, MAPA_PROJETO, TEXTO_COTAS_ABSOLUTAS
+    from PySide6.QtWidgets import QLabel
+    a = AssistenteNovoProjeto()
+    qtbot.addWidget(a)
+    assert not hasattr(a, "cota")
+    textos = [r.text() for r in a.aviso_cotas.findChildren(QLabel)]
+    assert TEXTO_COTAS_ABSOLUTAS in textos
+    assert "N.O" in TEXTO_COTAS_ABSOLUTAS and "Dados do edifício" in TEXTO_COTAS_ABSOLUTAS
+    a.referencial.setText("RN da prefeitura")
+    assert a.projeto().referencial_altimetrico == "RN da prefeitura"
+    chaves = [p.chave for p in DESCRICAO_PROJETO.propriedades]
+    assert "cota_referencia" not in chaves and "cota_referencia" not in MAPA_PROJETO
+    assert "referencial_altimetrico" in chaves
 
 
 def test_assistente_em_branco_gera_projeto_incompleto_com_resumo(qtbot):
@@ -119,3 +136,38 @@ def test_alteracao_nao_salva_pergunta_antes_de_abrir(janela, monkeypatch):
         lambda *a, **k: perguntas.append(1) or QMessageBox.StandardButton.Cancel))
     assert not janela.abrir_projeto("qualquer.json")
     assert perguntas == [1] and janela.projeto.obra.nome == "B"
+
+
+def _arquivo_antigo_com_cota_referencia(tmp_path, valor):
+    # Arquivo provisório anterior ao C.9.6: o projeto ainda trazia "cota_referencia".
+    caminho = tmp_path / "antigo.estructo.json"
+    arquivo_provisorio.salvar(Projeto(obra=Obra("Antigo")), caminho)
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    dados["projeto"]["cota_referencia"] = valor
+    caminho.write_text(json.dumps(dados), encoding="utf-8")
+    return str(caminho)
+
+
+def test_abrir_arquivo_antigo_com_cota_referencia_avisa(janela, tmp_path, monkeypatch):
+    # Decisão do Eng. Rodrigo (05/11/2026, DUVIDAS D-08, ROADMAP C.9.6): a cota de referência saiu do
+    # projeto; arquivo antigo com valor diferente de zero abre e a tela mostra o aviso do domínio.
+    caminho = _arquivo_antigo_com_cota_referencia(tmp_path, 812.40)
+    avisos = []
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: avisos.append(a[2])))
+    assert janela.abrir_projeto(caminho)
+    assert janela.projeto.obra.nome == "Antigo" and not hasattr(janela.projeto, "cota_referencia")
+    assert len(avisos) == 1 and "812,400 m" in avisos[0] and "descartada" in avisos[0]
+    assert "aviso" in janela.statusBar().currentMessage()
+    textos = [janela.lista_ocorrencias.item(i).text() for i in range(janela.lista_ocorrencias.count())]
+    assert any("812,400 m" in t for t in textos)            # também em Ocorrências
+    janela.definir_projeto(Projeto(obra=Obra("Outro")))        # trocar de projeto limpa o aviso
+    textos = [janela.lista_ocorrencias.item(i).text() for i in range(janela.lista_ocorrencias.count())]
+    assert not any("812,400 m" in t for t in textos)
+
+
+def test_abrir_arquivo_antigo_com_cota_referencia_zero_nao_avisa(janela, tmp_path, monkeypatch):
+    caminho = _arquivo_antigo_com_cota_referencia(tmp_path, 0.0)
+    avisos = []
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: avisos.append(a[2])))
+    assert janela.abrir_projeto(caminho)
+    assert avisos == [] and janela.avisos_de_leitura == []

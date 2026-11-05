@@ -11,7 +11,10 @@ from estructo.propriedades import ESCOLHA, NUMERO, TEXTO, DescricaoObjeto, Propr
 from estructo.unidades import PERFIS, unidade_de_apresentacao
 from estructo_ui.adaptador import Atributos, lista_para_texto, texto_para_lista
 from estructo_ui.entrada import CampoNumerico
+from estructo_ui.janela_principal_util import faixa_aviso
 from estructo_ui.tema.qt import icone
+
+TEXTO_COTAS_ABSOLUTAS = "As cotas são absolutas (nível osso, N.O) e definidas na janela Dados do edifício."
 
 OPCOES_PERFIL = tuple((f"{nome} (força em {unidade_de_apresentacao('forca', nome)})", nome) for nome in PERFIS)
 
@@ -29,14 +32,13 @@ DESCRICAO_PROJETO = DescricaoObjeto("Projeto", "edificio", (
                 minimo=-6.2832, maximo=6.2832, casas=1),
     Propriedade("origem_x", "Origem X (na obra)", "Referencial", NUMERO, grandeza="comprimento", casas=3),
     Propriedade("origem_y", "Origem Y (na obra)", "Referencial", NUMERO, grandeza="comprimento", casas=3),
-    Propriedade("cota_referencia", "Cota do nível 0,00", "Referencial", NUMERO, grandeza="comprimento", casas=3),
     Propriedade("referencial_altimetrico", "Referencial altimétrico", "Referencial", TEXTO, obrigatorio=False),
 ))
 
 MAPA_PROJETO = {
     "obra": "obra.nome", "cliente": "obra.cliente", "autores": "obra.autores", "cidade": "obra.cidade",
     "uf": "obra.uf", "endereco": "obra.endereco", "perfil_unidades": "perfil_unidades", "norma": "norma",
-    "norte": "norte", "origem_x": "origem_x", "origem_y": "origem_y", "cota_referencia": "cota_referencia",
+    "norte": "norte", "origem_x": "origem_x", "origem_y": "origem_y",
     "referencial_altimetrico": "referencial_altimetrico",
 }
 
@@ -92,7 +94,7 @@ class AssistenteNovoProjeto(QWizard):
         # 3. Unidades e referencial
         p3 = QWizardPage()
         p3.setTitle("Unidades, norma e referencial")
-        p3.setSubTitle("Norte, origem local e cota de referência ligam o modelo à implantação.")
+        p3.setSubTitle("Norte e origem local ligam o modelo à implantação.")
         f3 = QFormLayout(p3)
         self.perfil = QComboBox()
         for rotulo, dado in OPCOES_PERFIL:
@@ -102,7 +104,6 @@ class AssistenteNovoProjeto(QWizard):
         self.norte = CampoNumerico("angulo", 0.0, minimo=-6.2832, maximo=6.2832, casas=1)
         self.origem_x = CampoNumerico("comprimento", 0.0, casas=3)
         self.origem_y = CampoNumerico("comprimento", 0.0, casas=3)
-        self.cota = CampoNumerico("comprimento", 0.0, casas=3)
         self.referencial = QLineEdit()
         self.referencial.setPlaceholderText("ex.: RN da prefeitura, levantamento topográfico")
         f3.addRow("Unidades de apresentação", self.perfil)
@@ -110,7 +111,13 @@ class AssistenteNovoProjeto(QWizard):
         f3.addRow("Norte (a partir de Y, horário)", self.norte)
         f3.addRow("Origem X", self.origem_x)
         f3.addRow("Origem Y", self.origem_y)
-        f3.addRow("Cota do nível 0,00", self.cota)
+        # Sem "cota de referência" do projeto (decisão do Eng. Rodrigo, 05/11/2026, D-08, C.9.6): o Z global
+        # é a cota absoluta N.O de cada pavimento, definida no editor do edifício.
+        self.aviso_cotas = faixa_aviso(TEXTO_COTAS_ABSOLUTAS, "info", "info")
+        self.aviso_cotas.setObjectName("aviso_cotas")
+        for rotulo in self.aviso_cotas.findChildren(QLabel):
+            rotulo.setWordWrap(True)
+        f3.addRow(self.aviso_cotas)
         f3.addRow("Referencial altimétrico", self.referencial)
         self.addPage(p3)
 
@@ -137,7 +144,7 @@ class AssistenteNovoProjeto(QWizard):
                       endereco=self.endereco.text().strip(), autores=texto_para_lista(self.autores.text())),
             perfil_unidades=self.perfil.currentData(), norma=self.norma.currentText(),
             norte=self._numero(self.norte), origem_x=self._numero(self.origem_x),
-            origem_y=self._numero(self.origem_y), cota_referencia=self._numero(self.cota),
+            origem_y=self._numero(self.origem_y),
             referencial_altimetrico=self.referencial.text().strip(),
         )
         if self.edificio.text().strip():

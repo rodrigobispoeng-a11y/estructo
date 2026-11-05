@@ -4,6 +4,7 @@ Decisões do Eng. Rodrigo (05/11/2026). Só domínio, sem Qt.
 """
 import json
 import math
+from dataclasses import fields
 from datetime import datetime
 
 import pytest
@@ -304,10 +305,66 @@ def test_definir_cota_com_pavimento_invalido_nao_muda_nada():
     assert [p.cota for p in e.pavimentos[:3]] == [0.0, 0.0, 3.0]
 
 
-def test_cota_referencia_nao_e_somada():
-    # DUVIDAS D-08, decisão do Eng. Rodrigo (05/11/2026): a cota do pavimento já é o Z global; a cota de
-    # referência do projeto não entra nas cotas nem nas instâncias.
+def test_projeto_sem_cota_referencia_e_z_e_a_cota_do_pavimento():
+    # C.9.6, DUVIDAS D-08, decisão do Eng. Rodrigo (05/11/2026): o Z global é só a cota absoluta N.O
+    # definida no editor do edifício; `Projeto.cota_referencia` saiu do modelo (antes era só
+    # informativa e não era somada). O referencial dessas cotas fica descrito, em texto livre, em
+    # `referencial_altimetrico`.
+    # Oráculo manual: Z de cada instância = cota do pavimento, sem nenhuma parcela somada.
+    #   Fundação 0,00; Térreo 0,00; Tipo 1 = 3,00; Tipo 2 = 3,00 + 2,88 = 5,88; ...;
+    #   Tipo 10 = 3,00 + 9 × 2,88 = 28,92; Cobertura 31,80.
     e = torre()
     projeto = _projeto(e)
-    projeto.cota_referencia = 812.40
-    assert [i.cota for i in e.instancias()][:3] == pytest.approx([0.0, 0.0, 3.0])
+    assert not hasattr(projeto, "cota_referencia")
+    assert "cota_referencia" not in {f.name for f in fields(Projeto)}
+    with pytest.raises(TypeError):
+        Projeto(cota_referencia=812.40)
+    projeto.referencial_altimetrico = "RN da prefeitura"   # texto livre, não entra no Z
+    cotas = [i.cota for i in e.instancias()]
+    assert cotas[:4] == pytest.approx([0.0, 0.0, 3.0, 5.88])
+    assert cotas[-2:] == pytest.approx([28.92, 31.80])
+
+
+def _dicionario_antigo_com_cota_referencia(valor):
+    # Arquivo provisório anterior ao C.9.6: o projeto ainda trazia "cota_referencia".
+    dados = para_dicionario(_projeto(torre()))
+    dados["projeto"]["cota_referencia"] = valor
+    return dados
+
+
+def test_arquivo_antigo_com_cota_referencia_zero_abre_sem_aviso():
+    avisos: list[str] = []
+    reaberto = de_dicionario(_dicionario_antigo_com_cota_referencia(0.0), avisos)
+    assert avisos == []
+    assert not hasattr(reaberto, "cota_referencia")
+    assert [p.cota for p in reaberto.edificios[0].pavimentos] == [0.0, 0.0, 3.0, 31.80]
+
+
+def test_arquivo_antigo_com_cota_referencia_nao_nula_abre_com_aviso(tmp_path):
+    caminho = tmp_path / "antigo.estructo.json"
+    caminho.write_text(json.dumps(_dicionario_antigo_com_cota_referencia(812.40)), encoding="utf-8")
+    avisos: list[str] = []
+    reaberto = abrir(caminho, avisos)
+    assert len(avisos) == 1
+    assert "812,400 m" in avisos[0] and "descartada" in avisos[0] and "D-08" in avisos[0]
+    assert not hasattr(reaberto, "cota_referencia")
+    # O valor descartado não entra nas cotas (Z global = cota N.O do pavimento).
+    assert [p.cota for p in reaberto.edificios[0].pavimentos] == [0.0, 0.0, 3.0, 31.80]
+    # Sem a lista, abre igual (o chamador escolhe se quer os avisos).
+    assert abrir(caminho) == reaberto
+
+
+@pytest.mark.parametrize("valor", [None, "812,40", math.nan])
+def test_cota_referencia_antiga_invalida_tambem_avisa(valor):
+    avisos: list[str] = []
+    de_dicionario(_dicionario_antigo_com_cota_referencia(valor), avisos)
+    assert len(avisos) == 1 and "descartada" in avisos[0]
+
+
+def test_gravar_nao_escreve_cota_referencia(tmp_path):
+    caminho = tmp_path / "novo.estructo.json"
+    salvar(_projeto(torre()), caminho)
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    assert "cota_referencia" not in dados["projeto"]
+    assert "cota_referencia" not in caminho.read_text(encoding="utf-8")
+    assert "referencial_altimetrico" in dados["projeto"]

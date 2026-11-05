@@ -231,6 +231,8 @@ class JanelaPrincipal(QMainWindow):
         coluna.addWidget(barra)
         self.modelo_arvore = QStandardItemModel()
         self.projeto: Projeto | None = None
+        # Avisos de leitura do arquivo aberto (domínio, ex.: C.9.6); ficam em Ocorrências até trocar de projeto.
+        self.avisos_de_leitura: list[str] = []
         self.caminho_projeto = None
         raiz = QStandardItem(icone("edificio"), SEM_PROJETO)
         self.item_projeto = raiz
@@ -387,6 +389,10 @@ class JanelaPrincipal(QMainWindow):
         if self.projeto is None:
             self._estado("info", "Nenhum projeto aberto")
             return
+        for texto in self.avisos_de_leitura:
+            item = QListWidgetItem(icone("info"), texto)
+            item.setToolTip("Aviso de leitura do arquivo")
+            self.lista_ocorrencias.addItem(item)
         problemas = validar(self.projeto)
         for p in problemas:
             item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), p.mensagem)
@@ -570,8 +576,9 @@ class JanelaPrincipal(QMainWindow):
         self.simbolo_estado.setPixmap(icone(nome_icone).pixmap(16, 16))
         self.texto_estado.setText(texto)
 
-    def definir_projeto(self, projeto: Projeto | None, caminho=None) -> None:
+    def definir_projeto(self, projeto: Projeto | None, caminho=None, avisos_de_leitura=None) -> None:
         self.projeto, self.caminho_projeto = projeto, caminho
+        self.avisos_de_leitura = list(avisos_de_leitura or [])
         self.pilha_desfazer.clear()
         self.pilha_desfazer.setClean()
         self.atualizar_estado_do_projeto()
@@ -607,12 +614,19 @@ class JanelaPrincipal(QMainWindow):
                 self, "Abrir projeto", "", f"Projeto Estructo (*{arquivo_provisorio.EXTENSAO});;JSON (*.json)")
             if not caminho:
                 return False
+        avisos: list[str] = []
         try:
-            projeto = arquivo_provisorio.abrir(caminho)
+            projeto = arquivo_provisorio.abrir(caminho, avisos)
         except (OSError, arquivo_provisorio.ArquivoInvalido) as erro:
             QMessageBox.critical(self, "Não foi possível abrir", f"{caminho}\n\n{erro}")
             return False
-        self.definir_projeto(projeto, caminho)
+        self.definir_projeto(projeto, caminho, avisos)
+        if avisos:
+            # Avisos de leitura do domínio (ex.: C.9.6, cota de referência antiga descartada): informam,
+            # não impedem a abertura; também ficam no painel Ocorrências.
+            QMessageBox.information(self, "Projeto aberto com avisos",
+                                    f"{caminho}\n\n" + "\n\n".join(avisos) + "\n\nOs avisos ficam em Ocorrências.")
+            self.statusBar().showMessage(f"Projeto aberto com {len(avisos)} aviso(s) de leitura em Ocorrências", 8000)
         return True
 
     def salvar_projeto(self, como: bool = False) -> bool:

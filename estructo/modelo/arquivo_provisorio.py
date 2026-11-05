@@ -9,6 +9,11 @@ C.9.3, abrem vazios, isto é, data desconhecida; os campos do C.9.5, classe de c
 ATP e vida útil, abrem com CC3, sem ATP e 50 anos). Valor
 fora da lista permitida (norma, tipo de pavimento, modelo estrutural) é lido como está e apontado
 por `validar` com o caminho do campo, deixando o projeto incompleto.
+
+Campo removido do modelo (C.9.6): `projeto.cota_referencia` (DUVIDAS D-08). Arquivos antigos
+que o têm continuam abrindo; o campo é descartado. Se o valor não for zero, o descarte é
+registrado na lista `avisos` passada a `de_dicionario`/`abrir` (avisos de leitura, texto para a
+tela mostrar). A gravação não escreve mais o campo.
 """
 from __future__ import annotations
 
@@ -17,6 +22,7 @@ import os
 import tempfile
 from dataclasses import asdict, fields
 from pathlib import Path
+from math import isfinite
 from typing import Any
 
 from estructo.modelo import (
@@ -48,7 +54,23 @@ def _construir(classe, dados: dict[str, Any], caminho: str):
     return classe(**dados)
 
 
-def de_dicionario(dados: dict[str, Any]) -> Projeto:
+def _aviso_cota_referencia(valor: Any) -> str | None:
+    """Aviso de leitura para o `cota_referencia` descartado; None se o valor é zero."""
+    numero = isinstance(valor, (int, float)) and not isinstance(valor, bool)
+    if numero and valor == 0:
+        return None
+    if numero and isfinite(valor):
+        texto = f"{valor:.3f}".replace(".", ",") + " m"
+    else:
+        texto = repr(valor)
+    return (f"Cota de referência do projeto ({texto}) descartada: o campo foi removido "
+            "(DUVIDAS D-08, item C.9.6). O Z global é só a cota absoluta N.O de cada pavimento, "
+            "definida no editor do edifício; confira as cotas dos pavimentos.")
+
+
+def de_dicionario(dados: dict[str, Any], avisos: list[str] | None = None) -> Projeto:
+    """Monta o projeto a partir do dicionário lido. Se `avisos` for dado, recebe (append) os
+    avisos de leitura: informações descartadas que o usuário precisa ver (ex.: C.9.6)."""
     if not isinstance(dados, dict) or dados.get("formato") != FORMATO:
         raise ArquivoInvalido("não é um arquivo de projeto do Estructo")
     if dados.get("versao_formato") != VERSAO_FORMATO:
@@ -60,6 +82,10 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
     if not isinstance(original, dict):
         raise ArquivoInvalido("projeto: esperado objeto")
     bruto = dict(original)
+    if "cota_referencia" in bruto:
+        aviso = _aviso_cota_referencia(bruto.pop("cota_referencia"))
+        if aviso and avisos is not None:
+            avisos.append(aviso)
     try:
         bruto["obra"] = _construir(Obra, bruto.get("obra", {}), "obra")
         bruto["edificios"] = [
@@ -97,11 +123,12 @@ def salvar(projeto: Projeto, caminho: str | os.PathLike) -> Path:
     return destino
 
 
-def abrir(caminho: str | os.PathLike) -> Projeto:
+def abrir(caminho: str | os.PathLike, avisos: list[str] | None = None) -> Projeto:
+    """Lê o arquivo. `avisos`, se dado, recebe os avisos de leitura (ver `de_dicionario`)."""
     try:
         dados = json.loads(Path(caminho).read_text(encoding="utf-8"))
     except json.JSONDecodeError as erro:
         raise ArquivoInvalido(f"JSON inválido: {erro}") from erro
     except UnicodeDecodeError as erro:
         raise ArquivoInvalido(f"arquivo não está em UTF-8: {erro}") from erro
-    return de_dicionario(dados)
+    return de_dicionario(dados, avisos)

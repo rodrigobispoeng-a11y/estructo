@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.10.2 Aba Critérios e janela por tipo de elemento
+- Aba "Critérios" logo depois de Projeto, com "Critérios do projeto" e um botão por tipo de elemento (8 tipos); `JanelaPrincipal.abrir_criterios(tipo, codigo)`.
+- Janela de critérios: lista lateral de tipos com contagem ("nenhum critério ainda" nos tipos vazios, "campo inválido" com ícone em seção escondida), pesquisa por código ou nome, código CR na primeira coluna; comportamento do C.7 preservado (testes antigos só com índices deslocados). Atalho por tipo no resumo da aba Critérios da janela Dados do edifício. Estilo de botão desabilitado no tema.
+- Além do texto do item (leve, aceito pela revisão): pesquisa e atalho por tipo. Print 14 (caixa "Biblioteca aberta com avisos", pendência do C.10.1b) foi recomposto fora da tela com o título e o texto exatos capturados da chamada real (procedimento em `tools/capturar.py`).
+- Revisão independente: APROVADO (346cf06, 561 testes). Prints em `docs/capturas/C10/` 01–19 e `C10.png`.
+- Pendências (não bloqueiam): `assert` de módulo em `ribbon.py`; resumo da janela do edifício mostra "—" para tipos sem critérios; terceira coluna do grupo "Por tipo de elemento" desalinhada.
+
 ## 05/11/2026 — C.12.1 Vento (NBR 6123:1988): dados, S1, S2, S3, Vk, q e forças por pavimento
 - `estructo/normas/vento_6123.py` (tabelas 1 e 3, S1 de 5.2 a e c, S2 = b·Fr·(z/10)^p, Vk = V0·S1·S2·S3, q = 0,613·Vk² em kPa, Fa = Ca·q·Ae), `estructo/cargas/vento.py` (por pavimento e por direção), `Edificio.vento` com origem dos valores; arquivo provisório lê/grava (vento ausente abre como nenhum).
 - Oráculos manuais passo a passo (ex.: IV-B, z = 30 m: S2 = 0,9556198, Vk = 38,22479 m/s, q = 895,676 N/m²; forças em X+ somando 291,44381 kN), refeitos pelo revisor.

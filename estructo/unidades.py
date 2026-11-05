@@ -33,7 +33,7 @@ GRANDEZAS: dict[str, Grandeza] = {g.nome: g for g in (
     Grandeza("comprimento_armadura", "mm", {"mm": 1.0, "cm": 10.0}),
     Grandeza("forca", "kN", {"kN": 1.0, "tf": KN_POR_TF, "kgf": KN_POR_KGF, "N": 0.001}),
     Grandeza("momento", "kN·m", {"kN·m": 1.0, "tf·m": KN_POR_TF, "kgf·m": KN_POR_KGF, "kN·cm": 0.01}),
-    Grandeza("forca_por_comprimento", "kN/m", {"kN/m": 1.0, "tf/m": KN_POR_TF}),
+    Grandeza("forca_por_comprimento", "kN/m", {"kN/m": 1.0, "tf/m": KN_POR_TF, "N/m": 0.001}),
     Grandeza("pressao", "kPa", {"kPa": 1.0, "kN/m²": 1.0, "tf/m²": KN_POR_TF, "kgf/cm²": KN_POR_KGF * 1e4}),
     Grandeza("resistencia", "MPa", {"MPa": 1.0, "kgf/cm²": KN_POR_KGF * 1e4 / 1000, "kN/cm²": 10.0}),
     Grandeza("peso_especifico", "kN/m³", {"kN/m³": 1.0, "tf/m³": KN_POR_TF}),

@@ -46,7 +46,7 @@ Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, s
   - [x] D.2B.4 Lançador ⚙ por grupo abrindo a Central de critérios filtrada no assunto; filtro "alterados do padrão"; cada critério declara as etapas que invalida
   - [x] D.2B.5 Busca universal agrupada (comandos com caminho e atalho, critérios, pavimentos, materiais e seções; Ctrl+F)
   - [x] D.2B.6 Funcionalidades por projeto (concreto armado sempre; protensão e as demais desligáveis) escondendo abas e comandos; busca oferece "ativar funcionalidade"
-- [ ] D.2C Biblioteca de cargas: importador do formato `NBR-6120-2018.DAT` do TQS em `estructo/` (sem Qt) e janela de consulta/escolha com busca, origem gravada em cada carga, apresentação em kN ou tf. Teste com arquivo sintético e teste opcional com o real (fora do Git). Especificação em `docs/cargas/TABELA-CARGAS.md`
+- [x] D.2C Biblioteca de cargas: importador do formato `NBR-6120-2018.DAT` do TQS em `estructo/` (sem Qt) e janela de consulta/escolha com busca, origem gravada em cada carga, apresentação em kN ou tf. Teste com arquivo sintético e teste opcional com o real (fora do Git). Especificação em `docs/cargas/TABELA-CARGAS.md`
 - [ ] D.3 [validação] Aceite da interface: roteiro de teste em `docs/TESTAR.md` (o que clicar e conferir), capturas de todas as janelas, lista do que ainda falta em relação ao Conceito A. Tag `ui-a-aceito`
 
 ## Fase E — Inventário, protocolo TQS e decisões de base (restante do G00)

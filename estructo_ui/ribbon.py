@@ -127,6 +127,9 @@ ETAPAS: tuple[Etapa, ...] = (
         AbaRibbon("Bibliotecas", (
             GrupoRibbon("Biblioteca do escritório", (_p("projeto.biblioteca_aplicar", "Aplicar biblioteca", "abrir"),
                                                      _p("projeto.biblioteca_salvar", "Salvar como biblioteca", "salvar"))),
+            GrupoRibbon("Tabela de cargas", (_g("projeto.tabela_cargas", "Tabela de cargas", "cargas",
+                                                palavras=("NBR 6120", "biblioteca de cargas", "peso específico",
+                                                          "revestimento", "sobrecarga")),)),
             GrupoRibbon("Camadas CAD", (_g("programa.camadas", "Camadas CAD", "camadas",
                                            palavras=("LAYERST", "layer", "DXF")),)),
         )),

@@ -34,6 +34,7 @@ from estructo.modelo import biblioteca
 from estructo_ui.janelas.biblioteca import JanelaAplicarBiblioteca, SubstituirPorBiblioteca
 from estructo_ui import preferencias as pref
 from estructo_ui.janelas.camadas import JanelaCamadas
+from estructo_ui.janelas.tabela_cargas import JanelaTabelaCargas
 from estructo_ui.janelas.configuracoes import JanelaConfiguracoes
 from estructo_ui.janelas.criterios import JanelaCriterios, SubstituirCriterios
 from estructo_ui.janelas.durabilidade import JanelaDurabilidade, SubstituirDurabilidade
@@ -579,6 +580,15 @@ class JanelaPrincipal(QMainWindow):
             self._configurar_recuperacao()
             self.statusBar().showMessage("Configurações gravadas", 4000)
 
+    def editar_tabela_cargas(self) -> None:
+        """Biblioteca de cargas do escritório (D.2C), gravada por usuário como as camadas."""
+        perfil = self.projeto.perfil_unidades if self.projeto else self.preferencias.perfil_unidades
+        janela = JanelaTabelaCargas(pref.ler_biblioteca_cargas(self.configuracoes), perfil, self,
+                                    pasta=self.preferencias.pasta_bibliotecas)
+        if janela.exec() and janela.alterado:
+            pref.gravar_biblioteca_cargas(self.configuracoes, janela.biblioteca)
+            self.statusBar().showMessage("Tabela de cargas gravada", 4000)
+
     def editar_camadas(self) -> None:
         """Tabelas de conversão de camadas do escritório (D.2), gravadas por usuário."""
         janela = JanelaCamadas(pref.ler_tabelas_camadas(self.configuracoes), self)
@@ -772,6 +782,7 @@ class JanelaPrincipal(QMainWindow):
         self.ribbon.criteriosPedidos.connect(self.editar_criterios)
         r.definir_acao("programa.configuracoes", self.abrir_configuracoes)
         r.definir_acao("programa.camadas", self.editar_camadas)
+        r.definir_acao("projeto.tabela_cargas", self.editar_tabela_cargas)
         r.definir_acao("projeto.biblioteca_salvar", self.salvar_biblioteca)
         r.definir_acao("projeto.biblioteca_aplicar", self.aplicar_biblioteca)
         r.definir_acao("projeto.durabilidade", self.editar_durabilidade)

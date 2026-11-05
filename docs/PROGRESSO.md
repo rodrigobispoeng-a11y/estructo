@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — D.2C Biblioteca de cargas
+- `estructo/cargas/biblioteca.py` (sem Qt): leitura estrita do formato de tabela de cargas do TQS (`[tabela],unidade,var`, `{categoria}`, `descrição=valor` com o último `=` como separador). Erro com número da linha para linha sem `=`, valor não numérico, negativo ou não finito, unidade desconhecida, var diferente de 0/1, cabeçalho malformado, carga fora de tabela ou de categoria, tabela repetida ou vazia. Windows-1252 com UTF-8 aceito.
+- Unidades do arquivo viram grandezas internas (ADR-0001): kN/m3 peso específico, kN/m2 por área, kN/m e N/m linear, kN concentrada. `N/m` entrou em `estructo/unidades.py` (1 N/m = 0,001 kN/m). O valor e a unidade do arquivo ficam guardados para a origem e para exportar de volta (`para_texto`, ida e volta testada).
+- Faixas da tabela de divisórias sem posição ("1,0 < peso próprio < 2,0") viram dado estruturado. Aviso só quando uma categoria de faixas tem linha fora do padrão; um "<" em descrição comum ("h < 2,2 m") não é faixa.
+- Conferência com o arquivo real (fora do Git): 22 tabelas, 78 categorias, 534 cargas, 9 tabelas permanentes, 3 faixas, nenhum aviso; teste opcional roda só com o arquivo presente. O cabeçalho do arquivo pede 79 colunas, mas há linhas de 122; o importador não impõe o limite (TABELA-CARGAS.md atualizado).
+- `estructo_ui/janelas/tabela_cargas.py`: árvore tabela › categoria, busca sem acento, valores na unidade do perfil (tf/m², tf/m, tf, tf/m³ no TQS), aplicação e natureza, origem completa da carga selecionada, avisos da leitura, importar e remover. Modo de escolha devolve a carga e a origem (a entrada de cargas no modelo usa quando existir). Gravada por usuário (QSettings), fora do projeto e do repositório (DUVIDAS D-09). Comando Projeto › Bibliotecas › Tabela de cargas.
+- Captura `docs/capturas/D2C.png` (arquivo sintético com valores fictícios). Testes: 376 passando.
+- Próximo: D.3 [validação].
+
 ## 05/11/2026 — D.2B.6 Funcionalidades por projeto
 - `estructo/funcionalidades.py` (sem Qt): catálogo da seção 3.12 (concreto armado, sempre ligado; incêndio, protensão, fundações profundas, lajes nervuradas e treliçadas, pré-moldados, alvenaria estrutural, sismo, instalações, mista aço-concreto). `Projeto.funcionalidades` guarda as opcionais ligadas; projeto novo começa com incêndio (o projeto já pede TRRF). Arquivo salvo antes recebe o mesmo padrão ao abrir. Validação: funcionalidade desconhecida, obrigatória na lista ou repetida é erro. Com incêndio desligado, o TRRF não informado deixa de ser cobrado (o TRRF inválido continua erro).
 - Ribbon: abas e botões declaram a funcionalidade (Protensão no Dimensionamento, Instalações no Modelo, Incêndio no Projeto). Com projeto aberto, o desligado sai do ribbon; sem projeto, tudo fica à vista. Ligar ou desligar mantém a aba em que o usuário estava.

@@ -119,6 +119,16 @@ def criar(nome: str):
         from estructo.modelo import Obra, Projeto
         from estructo_ui.janelas.funcionalidades import JanelaFuncionalidades
         return JanelaFuncionalidades(Projeto(obra=Obra("exemplo"), funcionalidades=["incendio", "protensao"]))
+    if nome == "tabela_cargas":
+        import tempfile
+        from estructo.cargas.biblioteca import ler_arquivo
+        from estructo_ui.janelas.tabela_cargas import JanelaTabelaCargas
+        from tests.test_biblioteca_cargas import SINTETICO   # valores fictícios: o arquivo real fica fora do Git
+        caminho = Path(tempfile.mkdtemp()) / "TABELA-EXEMPLO.DAT"
+        caminho.write_bytes(SINTETICO.encode("cp1252"))
+        janela = JanelaTabelaCargas(ler_arquivo(caminho), "TQS")
+        janela.arvore.setCurrentItem(janela.arvore.topLevelItem(0).child(3))
+        return janela
     if nome == "lancadores":
         from estructo_ui.janela_principal import JanelaPrincipal
         janela = JanelaPrincipal()

@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, QSize, QStringListModel, Qt, QTimer
-from PySide6.QtGui import QActionGroup, QStandardItem, QStandardItemModel, QUndoStack
+from PySide6.QtGui import QActionGroup, QKeySequence, QShortcut, QStandardItem, QStandardItemModel, QUndoStack
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
     QFileDialog, QMessageBox,
@@ -23,6 +23,7 @@ import estructo
 from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo_provisorio
 from estructo.unidades import formatar_numero, unidade_de_apresentacao
+from estructo_ui.barra_opcoes import OPCOES_DO_COMANDO, BarraOpcoes
 from estructo_ui.comandos import RegistroComandos
 from estructo_ui.desfazer import AlterarValor
 from estructo_ui.inspector import Inspector
@@ -172,6 +173,8 @@ class JanelaPrincipal(QMainWindow):
         coluna_topo.setSpacing(0)
         coluna_topo.addWidget(self.barra_topo)
         coluna_topo.addWidget(self.ribbon)
+        self.barra_opcoes = BarraOpcoes()
+        coluna_topo.addWidget(self.barra_opcoes)
         self.setMenuWidget(topo)
         self.ribbon.currentChanged.connect(self._ao_trocar_aba)
         self.registro = RegistroComandos(self.configuracoes, self)
@@ -369,6 +372,7 @@ class JanelaPrincipal(QMainWindow):
     # --- seleção ↔ inspector (B.6) --------------------------------------------------------
     def _ao_selecionar(self) -> None:
         itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
+        self.ribbon.mostrar_contexto(self._tipo_da_selecao(itens))
         if not itens:
             self.inspector.limpar()
         elif itens == [self.item_projeto]:
@@ -447,7 +451,7 @@ class JanelaPrincipal(QMainWindow):
             for pav in sorted(e.pavimentos, key=lambda p: -p.cota):
                 rotulo = pav.nome if pav.repeticoes == 1 else f"{pav.nome} (×{pav.repeticoes})"
                 item_p = QStandardItem(icone("pavimento"), rotulo)
-                item_p.setData(("pavimento", e.id))
+                item_p.setData(("pavimento", e.id, pav.id))
                 item_e.appendRow(item_p)
             no.appendRow(item_e)
         self.arvore.expand(no.index())
@@ -740,7 +744,20 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("editar.desfazer", self.pilha_desfazer.undo)
         r.definir_acao("editar.refazer", self.pilha_desfazer.redo)
         r.definir_acao("programa.pesquisar", self._focar_pesquisa)
+        for id_comando in OPCOES_DO_COMANDO:
+            r.definir_acao(id_comando, lambda i=id_comando: self.iniciar_comando(i))
+        r.definir_acao("edificio.editar", lambda: self.editar_edificio(self._selecionados("edificio")[0][1]))
+        r.definir_acao("pavimento.editar", lambda: self.editar_edificio(self._selecionados("pavimento")[0][1]))
+        r.definir_acao("pavimento.tornar_atual", self._tornar_pavimento_atual)
+        r.definir_acao("material.editar", self.editar_materiais)
+        r.definir_acao("secao.editar", self.editar_secoes)
         r.emConstrucao.connect(self._comando_em_construcao)
+        self.barra_opcoes.aceito.connect(self._opcoes_aceitas)
+        self.barra_opcoes.recusado.connect(self._opcoes_recusadas)
+        self.barra_opcoes.cancelado.connect(self._comando_cancelado)
+        self.atalho_cancelar = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
+        self.atalho_cancelar.activated.connect(self.barra_opcoes.cancelar)
+        self.atalho_cancelar.setEnabled(False)   # só com comando ativo: Esc segue normal nas tabelas
         for comando in r.todos():
             acao = r.qaction(comando.id, self)
             if self._tecla_simples(r.atalho(comando.id)):
@@ -841,6 +858,52 @@ class JanelaPrincipal(QMainWindow):
         self.ribbon.mostrar_etapa(numero)
         self.acoes_etapa[numero].setChecked(True)
         self._ao_trocar_aba(self.ribbon.currentIndex())
+
+    # --- aba contextual e comando ativo (3.5 e 3.6) ----------------------------------------
+    @staticmethod
+    def _tipo_da_selecao(itens) -> str | None:
+        """Tipo comum da seleção na árvore, ou None (nada, nó de grupo ou tipos diferentes)."""
+        dados = [i.data() for i in itens]
+        if not dados or not all(isinstance(d, tuple) for d in dados):
+            return None
+        tipos = {d[0] for d in dados}
+        return tipos.pop() if len(tipos) == 1 else None
+
+    def _selecionados(self, tipo: str) -> list[tuple]:
+        itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
+        return [i.data() for i in itens if isinstance(i.data(), tuple) and i.data()[0] == tipo]
+
+    def _tornar_pavimento_atual(self) -> None:
+        selecionados = self._selecionados("pavimento")
+        if selecionados:
+            combo = self.barra_topo.pavimento
+            combo.setCurrentIndex(max(combo.findData(selecionados[0][2]), 0))
+
+    def iniciar_comando(self, id_comando: str) -> None:
+        """Comando de criação: abre a barra de opções (o clique na planta entra no G02)."""
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        if self.barra_opcoes.ativo:
+            self.barra_opcoes.cancelar()
+        rotulo = self.registro.obter(id_comando).rotulo
+        self.barra_opcoes.iniciar(id_comando, rotulo, perfil=self.projeto.perfil_unidades,
+                                  secoes=[(s.nome, s.id) for s in self.projeto.secoes])
+        self.atalho_cancelar.setEnabled(True)
+        self.statusBar().showMessage(f"{rotulo}: confira as opções e clique na planta (Esc cancela)", 5000)
+
+    def _opcoes_aceitas(self, id_comando: str, _valores: dict) -> None:
+        rotulo = self.registro.obter(id_comando).rotulo
+        mensagem = f"{rotulo}: opções aceitas; o lançamento na planta entra com as vistas (G02)"
+        self.lista_comandos.addItem(mensagem)
+        self.statusBar().showMessage(mensagem, 5000)
+
+    def _opcoes_recusadas(self, _id_comando: str, campos: list) -> None:
+        self.statusBar().showMessage(f"Corrija antes de continuar: {', '.join(campos)}", 5000)
+
+    def _comando_cancelado(self, id_comando: str) -> None:
+        self.atalho_cancelar.setEnabled(False)
+        self.statusBar().showMessage(f"{self.registro.obter(id_comando).rotulo}: comando cancelado", 3000)
 
     # --- pavimento de trabalho -------------------------------------------------------------
     def _atualizar_seletor_pavimento(self) -> None:

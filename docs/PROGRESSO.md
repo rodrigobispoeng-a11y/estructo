@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — D.2B.3 Aba contextual e barra de opções
+- `estructo_ui/ribbon.py`: abas contextuais declaradas para edifício, pavimento, material e seção (comandos reais) além de viga, pilar e laje (em construção). `Ribbon.mostrar_contexto(tipo)` põe `Modificar | <tipo>` à direita, em verde-petróleo, e a deixa à frente; sem seleção, a aba sai e o ribbon volta à aba em que o usuário estava. A aba sobrevive à troca de etapa. Seleção de tipos diferentes ou de nó de grupo não tem aba (os "comandos comuns" de 3.5 ficam para quando houver elementos).
+- Comandos contextuais: Editar edifício, Editar pavimentos, Pavimento de trabalho (liga a árvore ao seletor da barra superior), Editar materiais, Editar seções.
+- `estructo_ui/barra_opcoes.py`: barra de opções do comando ativo, entre o ribbon e as vistas, com os campos da B.5 na unidade do perfil do projeto. Viga (seção do catálogo, DFS, referência, carga linear), pilar (seção, ângulo, inserção), laje (h obrigatório, carga). Enter aceita (campo inválido ou vazio recusa e diz qual), Esc cancela; os valores ficam guardados por comando enquanto o programa está aberto. Nenhum padrão é critério de norma: zero para DFS e cargas, h da laje em branco. O clique na planta entra com o G02; por enquanto aceitar registra "opções aceitas" no painel Comandos.
+- Esc só é atalho da janela enquanto há comando ativo, para não roubar o Esc das tabelas.
+- Captura `docs/capturas/D2B-3.png`. Testes: 327 passando.
+- Próximo: D.2B.4.
+
 ## 05/11/2026 — D.2B.1 e D.2B.2 Registro por etapa e barra de etapas
 - D.2B quebrada em seis sub-itens no ROADMAP. Estes dois foram feitos juntos porque a declaração por etapa sem a barra deixaria o ribbon sem como trocar de etapa.
 - `estructo_ui/ribbon.py`: declaração `ETAPAS` (8 etapas da tabela 3.3, abas da tabela 3.4), `ABA_VER` comum, `CONTEXTUAIS` (viga, pilar, laje; mecanismo na D.2B.3) e `LIMITES` da seção 5. Grupos declaram os critérios do ⚙ e itens declaram palavras-chave. Dimensionamento gera as seis abas com os mesmos grupos (Processar, Resultados, Relatório). O ribbon monta todas as páginas uma vez e `mostrar_etapa` troca as que ficam à vista.

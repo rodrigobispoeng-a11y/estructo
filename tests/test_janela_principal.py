@@ -62,8 +62,8 @@ def test_vistas_identificadas_em_construcao(janela):
 
 
 def test_comando_ainda_nao_implementado_avisa(janela, qtbot):
-    janela.ribbon.botoes["modelagem.viga"].click()
-    assert janela.lista_comandos.item(0).text() == "Viga: comando em construção"
+    janela.ribbon.botoes["modelagem.eixos"].click()
+    assert janela.lista_comandos.item(0).text() == "Eixos: comando em construção"
     assert "em construção" in janela.statusBar().currentMessage()
 
 

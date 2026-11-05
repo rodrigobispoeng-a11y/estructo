@@ -10,10 +10,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
+from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone
 
 GRANDE, PEQUENO = "grande", "pequeno"
@@ -234,6 +236,16 @@ ETAPAS: tuple[Etapa, ...] = (
 
 # Comandos de elemento: só na aba contextual (3.5); o mecanismo entra na D.2B.3.
 CONTEXTUAIS: tuple[AbaContextual, ...] = (
+    AbaContextual("edificio", "Edifício", (GrupoRibbon("Edifício", (_g("edificio.editar", "Editar edifício",
+                                                                         "edificio"),)),)),
+    AbaContextual("pavimento", "Pavimento", (
+        GrupoRibbon("Pavimento", (_g("pavimento.editar", "Editar pavimentos", "pavimentos"),)),
+        GrupoRibbon("Trabalho", (_g("pavimento.tornar_atual", "Pavimento de trabalho", "pavimento",
+                                    palavras=("atual", "ativar")),)),
+    )),
+    AbaContextual("material", "Material", (GrupoRibbon("Material", (_g("material.editar", "Editar materiais",
+                                                                       "materiais"),)),)),
+    AbaContextual("secao", "Seção", (GrupoRibbon("Seção", (_g("secao.editar", "Editar seções", "viga"),)),)),
     AbaContextual("viga", "Viga", (GrupoRibbon("Tipo", (_g("vigas.editar", "Editar viga", "viga"),)),
                                    GrupoRibbon("Apoios", (_g("vigas.apoios", "Apoios", "pilar"),)))),
     AbaContextual("pilar", "Pilar", (GrupoRibbon("Tipo", (_g("pilares.editar", "Editar pilar", "pilar"),)),
@@ -305,7 +317,8 @@ class Ribbon(QTabWidget):
     só troca quais estão à vista, de modo que `botoes` tem todos os comandos do ribbon."""
     comandoAcionado = Signal(str)
 
-    def __init__(self, etapas: tuple[Etapa, ...] = ETAPAS, ver: AbaRibbon = ABA_VER) -> None:
+    def __init__(self, etapas: tuple[Etapa, ...] = ETAPAS, ver: AbaRibbon = ABA_VER,
+                 contextuais: tuple[AbaContextual, ...] = CONTEXTUAIS) -> None:
         super().__init__()
         self.setObjectName("ribbon")
         self.setDocumentMode(True)
@@ -314,8 +327,11 @@ class Ribbon(QTabWidget):
         self._paginas: dict[str, QWidget] = {}
         for aba in [a for e in etapas for a in e.abas] + [ver]:
             self._paginas[aba.nome] = self._pagina(aba)
+        self._contextuais = {c.tipo: (c, self._pagina(AbaRibbon(c.nome, c.grupos))) for c in contextuais}
         self._ver = ver
         self.etapa_atual = 0
+        self.contexto_atual: str | None = None
+        self._aba_antes_do_contexto = 0
         self.setFixedHeight(122)
         self.mostrar_etapa(etapas[0].numero)
 
@@ -348,9 +364,36 @@ class Ribbon(QTabWidget):
         for aba in etapa_.abas + (self._ver,):
             self.addTab(self._paginas[aba.nome], aba.nome)
         self.setCurrentIndex(0)
-        self.blockSignals(False)
         self.etapa_atual = numero
-        self.currentChanged.emit(0)
+        contexto, self.contexto_atual = self.contexto_atual, None
+        self._aba_antes_do_contexto = 0
+        self.mostrar_contexto(contexto)   # a seleção continua; a aba contextual também
+        self.blockSignals(False)
+        self.currentChanged.emit(self.currentIndex())
+
+    # --- aba contextual (3.5) --------------------------------------------------------------
+    @staticmethod
+    def rotulo_contextual(nome: str) -> str:
+        return f"Modificar | {nome}"
+
+    def mostrar_contexto(self, tipo: str | None) -> None:
+        """Mostra a aba `Modificar | <tipo>` à direita e a deixa à frente; `None` tira a aba e
+        volta à aba em que o usuário estava."""
+        if tipo is not None and tipo not in self._contextuais:
+            tipo = None
+        if tipo == self.contexto_atual:
+            return
+        if self.contexto_atual is not None:
+            self.removeTab(self.count() - 1)
+            self.setCurrentIndex(min(self._aba_antes_do_contexto, self.count() - 1))
+        self.contexto_atual = tipo
+        if tipo is None:
+            return
+        contextual, pagina = self._contextuais[tipo]
+        self._aba_antes_do_contexto = self.currentIndex()
+        indice = self.addTab(pagina, self.rotulo_contextual(contextual.nome))
+        self.tabBar().setTabTextColor(indice, QColor(CORES.petroleo))
+        self.setCurrentIndex(indice)
 
     def nomes_das_abas(self) -> list[str]:
         return [self.tabText(i) for i in range(self.count())]

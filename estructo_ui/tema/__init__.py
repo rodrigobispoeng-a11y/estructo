@@ -98,6 +98,9 @@ QLabel#ambiente {{ color: #C9D3E0; }}
 QWidget#barraTitulo QToolButton {{ color: {c.marinho_texto}; }}
 QWidget#barraTitulo QToolButton:hover {{ background: {c.marinho_realce}; border-color: {c.marinho_borda}; }}
 QWidget#barraTitulo QToolButton::menu-indicator {{ image: none; }}
+QFrame#barraOpcoes {{ background: {c.ribbon_corpo}; border: none; border-bottom: 1px solid {c.borda};
+    border-left: 4px solid {c.petroleo}; }}
+QLabel#dicaBarraOpcoes {{ color: {c.texto_secundario}; }}
 QToolBar#barraEtapas {{ background: {c.marinho}; border: none; padding: 4px 2px; spacing: 2px; }}
 QToolBar#barraEtapas QToolButton {{ color: {c.marinho_texto}; font-size: 8pt; padding: 4px 2px; min-width: 84px; }}
 QToolBar#barraEtapas QToolButton:hover {{ background: {c.marinho_realce}; border-color: {c.marinho_borda}; }}

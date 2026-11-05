@@ -35,6 +35,19 @@ def criar(nome: str):
         janela.barra_topo.pavimento.setCurrentIndex(1)
         janela.trocar_etapa(5)
         return janela
+    if nome == "contexto":
+        from PySide6.QtCore import QItemSelectionModel
+        from estructo.modelo import Edificio, Obra, Pavimento, Projeto, Secao
+        from estructo_ui.janela_principal import JanelaPrincipal
+        janela = JanelaPrincipal()
+        janela.definir_projeto(Projeto(obra=Obra("Residencial exemplo", autores=["Eng. Rodrigo"]), edificios=[
+            Edificio("Torre", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Térreo"),
+                                          Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8)])],
+            secoes=[Secao("V 20x60", "retangular", {"b": 0.20, "h": 0.60})]))
+        torre = janela.nos["Pavimentos"].child(0)
+        janela.arvore.selectionModel().select(torre.child(0).index(), QItemSelectionModel.SelectionFlag.ClearAndSelect)
+        janela.registro.executar("modelagem.viga")
+        return janela
     if nome == "inspector":
         from PySide6.QtCore import QItemSelectionModel
         from estructo_ui.janela_principal import JanelaPrincipal

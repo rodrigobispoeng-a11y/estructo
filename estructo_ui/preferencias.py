@@ -16,6 +16,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings, QStandardPaths
 
+from estructo.exportacao.camadas_tqs import TipoDesenho
 from estructo.unidades import PERFIL_PADRAO, PERFIS
 
 PREFIXO = "preferencias"
@@ -42,6 +43,25 @@ RECUPERACAO_ATIVA_PADRAO = True
 INTERVALO_PADRAO_MIN = 10
 INTERVALO_MINIMO_MIN = 1
 INTERVALO_MAXIMO_MIN = 120
+
+
+# Tabelas de conversão de camadas CAD (D.2.2). São configuração do escritório/usuário, não dado de
+# engenharia do projeto: guarda-se só o CAMINHO do LAYERST.DAT e a codificação escolhida, por tipo
+# de desenho, sob "preferencias/camadas_cad/<tipo>/". O conteúdo do arquivo nunca é copiado (nem
+# para cá, nem para o projeto); é relido do disco a cada abertura.
+CODIFICACOES_CAMADAS: dict[str, str] = {
+    "": "Detectar automaticamente",
+    "cp1252": "Windows (cp1252)",
+    "utf-8": "UTF-8",
+}
+
+
+@dataclass(frozen=True)
+class OrigemTabelaCamadas:
+    """De onde vem a tabela de camadas de um tipo de desenho (só o caminho; o arquivo é só lido)."""
+    tipo: TipoDesenho
+    caminho: str
+    codificacao: str = ""   # "" = detectar; senão uma das chaves de CODIFICACOES_CAMADAS
 
 
 def pasta_documentos() -> str:
@@ -85,6 +105,7 @@ class Preferencias:
     def __init__(self, configuracoes: QSettings) -> None:
         self.configuracoes = configuracoes
         self.corrigidas: list[str] = []
+        self.corrigidas_camadas: list[str] = []
 
     # --- leitura tolerante ------------------------------------------------------------
     def _valor(self, chave: str):
@@ -177,6 +198,45 @@ class Preferencias:
         c.setValue(f"{PREFIXO}/recuperacao/pasta", valores.recuperacao_pasta)
         c.sync()
 
+    # --- tabelas de camadas CAD (D.2.2) -------------------------------------------------
+    def ler_camadas_cad(self) -> dict[TipoDesenho, OrigemTabelaCamadas]:
+        """Origens gravadas, por tipo. Leitura tolerante: caminho que não é texto absoluto é
+        ignorado (vai para `corrigidas_camadas`); codificação desconhecida volta a "detectar"."""
+        self.corrigidas_camadas: list[str] = []
+        origens: dict[TipoDesenho, OrigemTabelaCamadas] = {}
+        for tipo in TipoDesenho:
+            base = f"camadas_cad/{tipo.value}"
+            caminho = self._valor(f"{base}/caminho")
+            if caminho is None:
+                continue
+            if not _pasta_valida(caminho):
+                self.corrigidas_camadas.append(f"{base}/caminho")
+                continue
+            codificacao = self._valor(f"{base}/codificacao")
+            if codificacao is None:
+                codificacao = ""
+            elif not isinstance(codificacao, str) or codificacao not in CODIFICACOES_CAMADAS:
+                self.corrigidas_camadas.append(f"{base}/codificacao")
+                codificacao = ""
+            origens[tipo] = OrigemTabelaCamadas(tipo, caminho, codificacao)
+        return origens
+
+    def gravar_camadas_cad(self, origem: OrigemTabelaCamadas) -> None:
+        if not isinstance(origem.tipo, TipoDesenho):
+            raise TypeError("tipo deve ser TipoDesenho")
+        if not _pasta_valida(origem.caminho):
+            raise ValueError(f"caminho da tabela de camadas inválido: {origem.caminho!r}")
+        if origem.codificacao not in CODIFICACOES_CAMADAS:
+            raise ValueError(f"codificação desconhecida: {origem.codificacao!r}")
+        base = f"{PREFIXO}/camadas_cad/{origem.tipo.value}"
+        self.configuracoes.setValue(f"{base}/caminho", origem.caminho)
+        self.configuracoes.setValue(f"{base}/codificacao", origem.codificacao)
+        self.configuracoes.sync()
+
+    def remover_camadas_cad(self, tipo: TipoDesenho) -> None:
+        self.configuracoes.remove(f"{PREFIXO}/camadas_cad/{TipoDesenho(tipo).value}")
+        self.configuracoes.sync()
+
     # --- usos ---------------------------------------------------------------------------
     def pasta_para_dialogo(self, tipo: str) -> str:
         """Pasta inicial do diálogo de arquivo do tipo. Pasta configurada que não existe mais
@@ -188,6 +248,7 @@ class Preferencias:
 
 
 __all__ = [
+    "CODIFICACOES_CAMADAS", "OrigemTabelaCamadas",
     "IDIOMAS", "TEMAS", "TEMAS_DISPONIVEIS", "TIPOS_PASTA", "INTERVALO_MINIMO_MIN", "INTERVALO_MAXIMO_MIN",
     "Preferencias", "ValoresPreferencias", "valores_padrao", "pasta_documentos", "pasta_recuperacao_padrao",
 ]

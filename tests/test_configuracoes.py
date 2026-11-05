@@ -2,12 +2,14 @@
 
 Tudo em QSettings no formato ini dentro do tmp_path (conftest); diálogos de arquivo neutralizados.
 """
+import os
+import time
 from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import QDialog, QFileDialog
+from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
 
 from estructo.modelo import Obra, Projeto, arquivo_provisorio
 from estructo_ui import recuperacao
@@ -16,7 +18,7 @@ from estructo_ui.desfazer import AlterarValor
 from estructo_ui.janela_principal import JanelaPrincipal
 from estructo_ui.janelas.configuracoes import ABAS_CONFIGURACOES, COL_SITUACAO, JanelaConfiguracoes
 from estructo_ui.janelas.projeto import AssistenteNovoProjeto
-from estructo_ui.janelas.recuperacao import ABRIR, DEPOIS, DESCARTAR, JanelaRecuperacao
+from estructo_ui.janelas.recuperacao import ABRIR, DEPOIS, DESCARTAR, JanelaRecuperacao, caixa_confirmar_descarte
 from estructo_ui import preferencias
 from estructo_ui.preferencias import INTERVALO_PADRAO_MIN, Preferencias, valores_padrao
 
@@ -285,7 +287,8 @@ def test_pastas_padrao_usadas_nos_dialogos(janela, monkeypatch, tmp_path):
 
 # --- recuperação automática --------------------------------------------------------------------
 def _copias(janela):
-    return recuperacao.listar_copias(janela.valores_preferencias.recuperacao_pasta)
+    # todas as cópias da pasta, inclusive as da própria sessão (viva)
+    return recuperacao.listar_copias(janela.valores_preferencias.recuperacao_pasta, ignorar_sessoes_vivas=False)
 
 
 def test_temporizador_grava_copia_e_salvar_apaga(janela, monkeypatch, tmp_path):
@@ -347,10 +350,13 @@ def test_abertura_sem_copias_nao_avisa(janela, monkeypatch):
 
 
 def _copia_de_sessao_interrompida(pasta, tmp_path):
+    """Sessão 1 salvou torre.estructo.json, editou, gravou a cópia e caiu (sem presença viva)."""
     origem = tmp_path / "torre.estructo.json"
     arquivo_provisorio.salvar(Projeto(obra=Obra("Torre")), origem)
+    antes = time.time() - 120
+    os.utime(origem, (antes, antes))          # original salvo antes da cópia
     projeto = Projeto(obra=Obra("Torre (não salva)"))
-    recuperacao.gravar_copia(projeto, pasta, recuperacao.identificador_para(origem), origem)
+    recuperacao.gravar_copia(projeto, pasta, recuperacao.identificador_para(origem, sessao="0123456789ab"), origem)
     return origem
 
 
@@ -369,7 +375,12 @@ def test_abertura_avisa_e_abre_a_copia(janela, monkeypatch, tmp_path):
     assert janela.caminho_projeto == str(origem)
     assert not janela.pilha_desfazer.isClean()           # marcado como alterado
     assert len(_copias(janela)) == 1                      # fica até salvar
-    assert janela.salvar_projeto()                        # grava sobre o original, sem perguntar o caminho
+    # Revisão do D.1 (mudança de especificação por segurança dos dados): gravar sobre o original sem
+    # perguntar só vale porque o original é MAIS ANTIGO que a cópia; se fosse mais novo, o programa
+    # avisaria e ofereceria "Salvar como" (test_original_mais_novo_que_a_copia_avisa).
+    monkeypatch.setattr(JanelaPrincipal, "_perguntar_original_mais_novo",
+                        lambda self, c: pytest.fail("original mais antigo: não devia perguntar"))
+    assert janela.salvar_projeto()
     assert arquivo_provisorio.abrir(origem).obra.nome == "Torre (não salva)"
     assert _copias(janela) == []
 
@@ -378,6 +389,7 @@ def test_abertura_avisa_e_abre_a_copia(janela, monkeypatch, tmp_path):
 def test_abertura_descartar_ou_decidir_depois(janela, monkeypatch, tmp_path, escolha, restam):
     _copia_de_sessao_interrompida(janela.valores_preferencias.recuperacao_pasta, tmp_path)
     botao = {DESCARTAR: "botao_descartar", DEPOIS: "botao_depois"}[escolha]
+    monkeypatch.setattr("estructo_ui.janelas.recuperacao.confirmar_descarte", lambda pai, copias: True)
     monkeypatch.setattr(JanelaRecuperacao, "exec", lambda self: getattr(self, botao).click())
     assert janela.verificar_recuperacao() == escolha
     assert janela.projeto is None
@@ -391,3 +403,115 @@ def test_lista_de_copias_tolera_informacao_estragada(tmp_path):
     copias = recuperacao.listar_copias(pasta)
     assert [c.identificador for c in copias] == ["a-1"] and copias[0].origem is None
     assert recuperacao.listar_copias(tmp_path / "nao-existe") == []
+
+
+# --- revisão do D.1: segurança dos dados da recuperação ----------------------------------------
+def test_copia_de_outra_sessao_nunca_e_sobrescrita_nem_apagada(janela, monkeypatch, tmp_path):
+    """Sequência da revisão: sessão 1 cai com cópia de torre.estructo.json; sessão 2 escolhe "Decidir
+    depois", abre o original e edita. A cópia da sessão 1 continua lá depois do tique, do salvar e do fechar."""
+    pasta = janela.valores_preferencias.recuperacao_pasta
+    origem = _copia_de_sessao_interrompida(pasta, tmp_path)
+    antiga = _copias(janela)[0]
+    conteudo = antiga.caminho.read_bytes()
+    monkeypatch.setattr(JanelaRecuperacao, "exec", lambda self: self.botao_depois.click())
+    assert janela.verificar_recuperacao() == DEPOIS
+    assert janela.abrir_projeto(str(origem))
+    _alterar_obra(janela, "Torre editada na sessão 2")
+    janela.temporizador_recuperacao.timeout.emit()
+    copias = {c.identificador: c for c in _copias(janela)}
+    assert len(copias) == 2 and antiga.identificador in copias                  # nome próprio da sessão 2
+    assert antiga.caminho.read_bytes() == conteudo                              # não sobrescrita
+    assert janela.salvar_projeto()
+    assert [c.identificador for c in _copias(janela)] == [antiga.identificador]  # salvar só apaga a da sessão 2
+    assert antiga.caminho.read_bytes() == conteudo
+    _alterar_obra(janela, "de novo")
+    janela.temporizador_recuperacao.timeout.emit()
+    janela.close()
+    assert [c.identificador for c in _copias(janela)] == [antiga.identificador]  # fechar também não apaga
+    assert antiga.caminho.read_bytes() == conteudo
+
+
+def test_descartar_todas_pede_confirmacao(janela, monkeypatch, tmp_path):
+    _copia_de_sessao_interrompida(janela.valores_preferencias.recuperacao_pasta, tmp_path)
+    perguntas = []
+
+    def nao(pai, copias):
+        caixa, descartar = caixa_confirmar_descarte(pai, copias)
+        perguntas.append(caixa.text())
+        assert caixa.defaultButton() is not descartar and caixa.escapeButton() is not descartar
+        assert descartar.text() == "Descartar 1 cópia(s)"
+        caixa.deleteLater()
+        return False                                       # usuário escolheu "Manter cópias"
+    monkeypatch.setattr("estructo_ui.janelas.recuperacao.confirmar_descarte", nao)
+    estados = []
+
+    def exec_falso(self):
+        self.botao_descartar.click()
+        estados.append((self.escolha, self.result()))     # não confirmou: janela segue aberta
+        self.botao_depois.click()
+        return self.result()
+    monkeypatch.setattr(JanelaRecuperacao, "exec", exec_falso)
+    assert janela.verificar_recuperacao() == DEPOIS
+    assert estados == [(DEPOIS, 0)]
+    assert "1 cópia(s)" in perguntas[0] and "Torre (não salva)" in perguntas[0] and "torre.estructo.json" in perguntas[0]
+    assert len(_copias(janela)) == 1                       # nada apagado
+
+
+def _abrir_copia_e_mexer_no_original(janela, monkeypatch, tmp_path):
+    origem = _copia_de_sessao_interrompida(janela.valores_preferencias.recuperacao_pasta, tmp_path)
+    monkeypatch.setattr(JanelaRecuperacao, "exec", lambda self: self.botao_abrir.click())
+    assert janela.verificar_recuperacao() == ABRIR
+    # outra pessoa (ou outra instância) salva o original depois da cópia
+    arquivo_provisorio.salvar(Projeto(obra=Obra("Torre salva depois")), origem)
+    depois = time.time() + 60
+    os.utime(origem, (depois, depois))
+    return origem
+
+
+def test_original_mais_novo_que_a_copia_avisa(janela, monkeypatch, tmp_path):
+    origem = _abrir_copia_e_mexer_no_original(janela, monkeypatch, tmp_path)
+    caixa, botoes = janela.caixa_original_mais_novo(str(origem))
+    assert caixa.defaultButton() is botoes["como"] and botoes["como"].text() == "Salvar como…"
+    assert "modificado depois da cópia" in caixa.text() and str(origem) in caixa.text()
+    caixa.deleteLater()
+    # Cancelar: nada gravado, cópia preservada
+    monkeypatch.setattr(JanelaPrincipal, "_perguntar_original_mais_novo", lambda self, c: "cancelar")
+    assert not janela.salvar_projeto()
+    assert arquivo_provisorio.abrir(origem).obra.nome == "Torre salva depois"
+    assert len(_copias(janela)) == 1
+    # Salvar como: grava em outro arquivo, o original fica intacto, a cópia sai (conteúdo em disco)
+    outro = str(tmp_path / "torre-recuperada.estructo.json")
+    monkeypatch.setattr(JanelaPrincipal, "_perguntar_original_mais_novo", lambda self, c: "como")
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (outro, "")))
+    assert janela.salvar_projeto()
+    assert janela.caminho_projeto == outro
+    assert arquivo_provisorio.abrir(outro).obra.nome == "Torre (não salva)"
+    assert arquivo_provisorio.abrir(origem).obra.nome == "Torre salva depois"
+    assert _copias(janela) == []
+
+
+def test_original_mais_novo_gravar_por_cima_so_com_escolha_explicita(janela, monkeypatch, tmp_path):
+    origem = _abrir_copia_e_mexer_no_original(janela, monkeypatch, tmp_path)
+    perguntas = []
+    monkeypatch.setattr(JanelaPrincipal, "_perguntar_original_mais_novo",
+                        lambda self, c: (perguntas.append(c), "sobrescrever")[1])
+    assert janela.salvar_projeto()
+    assert perguntas == [str(origem)]
+    assert arquivo_provisorio.abrir(origem).obra.nome == "Torre (não salva)"
+
+
+def test_segunda_instancia_nao_oferece_copia_de_instancia_aberta(qtbot, janela, monkeypatch):
+    janela.definir_projeto(Projeto(obra=Obra("Aberta na instância 1")))
+    _alterar_obra(janela)
+    assert janela.salvar_recuperacao() is not None
+    segunda = JanelaPrincipal()
+    qtbot.addWidget(segunda)
+    monkeypatch.setattr(JanelaRecuperacao, "exec", lambda self: pytest.fail("instância 1 está aberta"))
+    assert segunda.verificar_recuperacao() is None
+    # presença velha (instância 1 travou sem fechar): a cópia passa a ser oferecida
+    pasta = Path(janela.valores_preferencias.recuperacao_pasta)
+    presenca = pasta / f"{janela._sessao_recuperacao}{recuperacao.SUFIXO_PRESENCA}"
+    velho = time.time() - 2 * recuperacao.PRESENCA_VALIDA_S
+    os.utime(presenca, (velho, velho))
+    monkeypatch.setattr(JanelaRecuperacao, "exec", lambda self: self.botao_depois.click())
+    assert segunda.verificar_recuperacao() == DEPOIS

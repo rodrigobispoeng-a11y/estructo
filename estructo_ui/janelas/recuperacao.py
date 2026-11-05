@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtWidgets import (
-    QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget,
+    QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QVBoxLayout, QWidget,
 )
 
 from estructo_ui.janela_principal_util import faixa_aviso
@@ -25,6 +25,34 @@ def _data_legivel(iso: str) -> str:
 def texto_da_copia(copia: CopiaRecuperacao) -> str:
     origem = Path(copia.origem).name if copia.origem else "projeto ainda não salvo"
     return f"{copia.obra or '(obra sem nome)'} — {_data_legivel(copia.data)} — {origem}"
+
+
+TITULO_CONFIRMAR_DESCARTE = "Descartar cópias de recuperação"
+
+
+def texto_confirmar_descarte(copias: list[CopiaRecuperacao]) -> str:
+    linhas = "\n".join(f"• {texto_da_copia(c)}" for c in copias)
+    return (f"Apagar {len(copias)} cópia(s) de recuperação? As alterações que só existem nelas serão "
+            f"perdidas.\n\n{linhas}\n\nEsta ação não pode ser desfeita.")
+
+
+def caixa_confirmar_descarte(pai: QWidget | None, copias: list[CopiaRecuperacao]):
+    """Caixa com botões em português; o padrão (Enter/Esc) é manter as cópias."""
+    caixa = QMessageBox(QMessageBox.Icon.Warning, TITULO_CONFIRMAR_DESCARTE, texto_confirmar_descarte(copias),
+                        QMessageBox.StandardButton.NoButton, pai)
+    caixa.setObjectName("caixaConfirmarDescarte")
+    descartar = caixa.addButton(f"Descartar {len(copias)} cópia(s)", QMessageBox.ButtonRole.DestructiveRole)
+    manter = caixa.addButton("Manter cópias", QMessageBox.ButtonRole.RejectRole)
+    caixa.setDefaultButton(manter)
+    caixa.setEscapeButton(manter)
+    return caixa, descartar
+
+
+def confirmar_descarte(pai: QWidget | None, copias: list[CopiaRecuperacao]) -> bool:
+    """Pergunta antes de apagar (revisão do D.1). Só o botão "Descartar" confirma."""
+    caixa, descartar = caixa_confirmar_descarte(pai, copias)
+    caixa.exec()
+    return caixa.clickedButton() is descartar
 
 
 class JanelaRecuperacao(QDialog):
@@ -75,8 +103,11 @@ class JanelaRecuperacao(QDialog):
         return self.copias[linha] if 0 <= linha < len(self.copias) else None
 
     def _fechar(self, escolha: str) -> None:
+        if escolha == DESCARTAR and not confirmar_descarte(self, self.copias):
+            return   # não confirmou: a janela continua aberta e nada é apagado
         self.escolha = escolha
         self.accept() if escolha != DEPOIS else self.reject()
 
 
-__all__ = ["JanelaRecuperacao", "ABRIR", "DESCARTAR", "DEPOIS", "texto_da_copia"]
+__all__ = ["JanelaRecuperacao", "ABRIR", "DESCARTAR", "DEPOIS", "texto_da_copia", "confirmar_descarte",
+           "texto_confirmar_descarte", "caixa_confirmar_descarte"]

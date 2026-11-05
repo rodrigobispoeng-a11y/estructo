@@ -24,12 +24,14 @@ from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo_provisorio
 from estructo.unidades import unidade_de_apresentacao
 from estructo_ui import recuperacao
+from estructo_ui.camadas_cad import CamadasCad
 from estructo_ui.comandos import ConflitoDeAtalho, RegistroComandos
 from estructo_ui.desfazer import AlterarValor
 from estructo_ui.inspector import Inspector
 from estructo_ui.janela_principal_util import faixa_aviso
 from estructo.modelo import biblioteca
 from estructo_ui.janelas.biblioteca import JanelaAplicarBiblioteca, SubstituirPorBiblioteca
+from estructo_ui.janelas.camadas_cad import JanelaCamadasCad
 from estructo_ui.janelas.configuracoes import JanelaConfiguracoes
 from estructo_ui.janelas.criterios import JanelaCriterios, SubstituirCriterios
 from estructo_ui.janelas.durabilidade import JanelaDurabilidade, SubstituirDurabilidade
@@ -39,7 +41,7 @@ from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto, atributos_do_projeto
 from estructo_ui.janelas.recuperacao import ABRIR, DESCARTAR, JanelaRecuperacao
 from estructo_ui.preferencias import Preferencias, ValoresPreferencias
-from estructo_ui.ribbon import ABAS, ATALHO_CRITERIOS_DA_ABA, COMANDO_CRITERIOS, COMANDO_CRITERIOS_POR_TIPO, Ribbon
+from estructo_ui.ribbon import ABAS, ATALHO_CRITERIOS_DA_ABA, COMANDO_CAMADAS_CAD, COMANDO_CRITERIOS, COMANDO_CRITERIOS_POR_TIPO, Ribbon
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
 
@@ -136,6 +138,11 @@ class JanelaPrincipal(QMainWindow):
         self.preferencias = Preferencias(self.configuracoes)
         self.valores_preferencias: ValoresPreferencias = self.preferencias.ler()
         self._id_recuperacao: str | None = None   # nome da cópia de recuperação do projeto aberto
+        # Revisão do D.1: cada janela é uma sessão; só grava e apaga as cópias com o código dela
+        self._sessao_recuperacao = recuperacao.nova_sessao()
+        # Cópia de outra sessão aberta pelo usuário: só é apagada depois de salvar com sucesso
+        self._copia_adotada: recuperacao.CopiaRecuperacao | None = None
+        self._data_copia_adotada = 0.0
         self.setObjectName("janelaPrincipal")
         self.setWindowTitle(f"{TITULO} {estructo.__version__}")
         self.resize(1366, 768)
@@ -213,7 +220,18 @@ class JanelaPrincipal(QMainWindow):
         self.temporizador_recuperacao = QTimer(self)
         self.temporizador_recuperacao.setObjectName("temporizadorRecuperacao")
         self.temporizador_recuperacao.timeout.connect(self.salvar_recuperacao)
+        # Presença da sessão (instância aberta), para outra instância não oferecer as nossas cópias
+        self.temporizador_presenca = QTimer(self)
+        self.temporizador_presenca.setObjectName("temporizadorPresenca")
+        self.temporizador_presenca.timeout.connect(self._marcar_presenca)
         self._aplicar_preferencias()
+
+        # Tabelas de camadas CAD (D.2.2): só o caminho fica nas preferências; o arquivo é relido aqui
+        self.camadas_cad = CamadasCad(self.preferencias)
+        self.camadas_cad.carregar()
+        avisos_camadas = self.camadas_cad.avisos()
+        if avisos_camadas:
+            self.statusBar().showMessage(" · ".join(avisos_camadas), 10000)
 
     # --- construção -------------------------------------------------------------------
     def _area_de_vistas(self, titulo: str, tipo: str) -> QTabWidget:
@@ -341,7 +359,9 @@ class JanelaPrincipal(QMainWindow):
             return
         # Fechamento normal: o usuário salvou ou descartou; a cópia de recuperação não serve mais
         self.temporizador_recuperacao.stop()
+        self.temporizador_presenca.stop()
         self._apagar_recuperacao()
+        recuperacao.encerrar_presenca(self.valores_preferencias.recuperacao_pasta, self._sessao_recuperacao)
         self.salvar_layout_do_usuario()
         super().closeEvent(evento)
 
@@ -619,6 +639,7 @@ class JanelaPrincipal(QMainWindow):
         # Troca de projeto só chega aqui depois de salvar ou descartar o anterior: a cópia dele sai
         self._apagar_recuperacao()
         self._id_recuperacao = None
+        self._copia_adotada = None      # cópia de outra sessão não aberta: fica onde está
         self.projeto, self.caminho_projeto = projeto, caminho
         self.avisos_de_leitura = list(avisos_de_leitura or [])
         self.pilha_desfazer.clear()
@@ -689,6 +710,13 @@ class JanelaPrincipal(QMainWindow):
                 return False
             if not caminho.endswith(".json"):
                 caminho += arquivo_provisorio.EXTENSAO
+        elif self._original_mais_novo_que_a_copia(caminho):
+            # Revisão do D.1: o original mudou depois da cópia recuperada; não grava por cima em silêncio
+            escolha = self._perguntar_original_mais_novo(caminho)
+            if escolha == "como":
+                return self.salvar_projeto(como=True)
+            if escolha != "sobrescrever":
+                return False
         try:
             arquivo_provisorio.salvar(self.projeto, caminho)
         except (OSError, ValueError) as erro:
@@ -696,6 +724,9 @@ class JanelaPrincipal(QMainWindow):
             return False
         self._apagar_recuperacao()     # salvo normalmente: a cópia de recuperação não serve mais (D.1)
         self._id_recuperacao = None
+        if self._copia_adotada is not None:   # conteúdo recuperado agora está em disco
+            recuperacao.apagar_copia(self.valores_preferencias.recuperacao_pasta, self._copia_adotada.identificador)
+            self._copia_adotada = None
         self.caminho_projeto = caminho
         self.pilha_desfazer.setClean()
         situacao = " (incompleto)" if self.projeto.incompleto() else ""
@@ -730,6 +761,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("editar.refazer", self.pilha_desfazer.redo)
         r.definir_acao("programa.pesquisar", self._focar_pesquisa)
         r.definir_acao("programa.configuracoes", self.abrir_configuracoes)
+        r.definir_acao(COMANDO_CAMADAS_CAD, self.abrir_camadas_cad)
         r.emConstrucao.connect(self._comando_em_construcao)
         self._posicionar_atalhos()
         r.atalhosAlterados.connect(self._posicionar_atalhos)
@@ -783,6 +815,14 @@ class JanelaPrincipal(QMainWindow):
             return False
         return self.aplicar_configuracoes(janela.valores(), janela.atalhos_alterados())
 
+    def abrir_camadas_cad(self) -> None:
+        """Janela das tabelas de conversão de camadas (D.2.2). Preferência do usuário, não dado do
+        projeto: importar e remover gravam na hora e não entram no desfazer. Relê os arquivos ao abrir."""
+        self.camadas_cad.carregar()
+        janela = JanelaCamadasCad(self.camadas_cad, self,
+                                  pasta_inicial=self.preferencias.pasta_para_dialogo("bibliotecas"))
+        janela.exec()
+
     def aplicar_configuracoes(self, valores: ValoresPreferencias, atalhos: dict[str, str] | None = None) -> bool:
         try:
             if atalhos:
@@ -794,6 +834,7 @@ class JanelaPrincipal(QMainWindow):
         self.preferencias.gravar(valores)
         if valores.recuperacao_pasta != pasta_antiga or not valores.recuperacao_ativa:
             self._apagar_recuperacao(pasta_antiga)   # a próxima cópia vai para a pasta nova
+            recuperacao.encerrar_presenca(pasta_antiga, self._sessao_recuperacao)
         self._aplicar_preferencias()
         self.statusBar().showMessage("Configurações aplicadas", 4000)
         return True
@@ -803,11 +844,18 @@ class JanelaPrincipal(QMainWindow):
         v = self.valores_preferencias
         if v.recuperacao_ativa:
             self.temporizador_recuperacao.start(v.recuperacao_intervalo_min * 60_000)
+            self.temporizador_presenca.start(60_000)
+            self._marcar_presenca()
         else:
             self.temporizador_recuperacao.stop()
+            self.temporizador_presenca.stop()
         self._atualizar_unidades()
 
+    def _marcar_presenca(self) -> None:
+        recuperacao.marcar_presenca(self.valores_preferencias.recuperacao_pasta, self._sessao_recuperacao)
+
     def _apagar_recuperacao(self, pasta: str | None = None) -> None:
+        """Apaga só a cópia desta sessão (o nome leva o código da sessão)."""
         if self._id_recuperacao:
             recuperacao.apagar_copia(pasta or self.valores_preferencias.recuperacao_pasta, self._id_recuperacao)
 
@@ -820,7 +868,9 @@ class JanelaPrincipal(QMainWindow):
             self._apagar_recuperacao()     # desfeito até o estado salvo: nada a recuperar
             return None
         if self._id_recuperacao is None:
-            self._id_recuperacao = recuperacao.identificador_para(self.caminho_projeto, self.projeto.obra.nome)
+            self._id_recuperacao = recuperacao.identificador_para(self.caminho_projeto, self.projeto.obra.nome,
+                                                                  self._sessao_recuperacao)
+        self._marcar_presenca()
         try:
             copia = recuperacao.gravar_copia(self.projeto, v.recuperacao_pasta, self._id_recuperacao,
                                              self.caminho_projeto)
@@ -833,14 +883,14 @@ class JanelaPrincipal(QMainWindow):
     def verificar_recuperacao(self) -> str | None:
         """Na abertura do programa: se sobraram cópias, avisa e oferece abrir. Devolve a escolha."""
         pasta = self.valores_preferencias.recuperacao_pasta
-        copias = recuperacao.listar_copias(pasta)
+        copias = recuperacao.listar_copias(pasta, ignorar_sessoes=(self._sessao_recuperacao,))
         if not copias:
             return None
         janela = JanelaRecuperacao(copias, self)
         janela.exec()
         if janela.escolha == ABRIR and janela.copia_escolhida() is not None:
             self.abrir_copia_de_recuperacao(janela.copia_escolhida())
-        elif janela.escolha == DESCARTAR:
+        elif janela.escolha == DESCARTAR:     # já confirmado na janela, com a lista das cópias
             for copia in copias:
                 recuperacao.apagar_copia(pasta, copia.identificador)
         return janela.escolha
@@ -854,14 +904,52 @@ class JanelaPrincipal(QMainWindow):
         except (OSError, arquivo_provisorio.ArquivoInvalido) as erro:
             QMessageBox.critical(self, "Não foi possível abrir a cópia", f"{copia.caminho}\n\n{erro}")
             return False
+        try:
+            data_copia = copia.caminho.stat().st_mtime
+        except OSError:
+            data_copia = 0.0
         self.definir_projeto(projeto, copia.origem, avisos)
-        # A cópia continua com o mesmo nome até o usuário salvar (salvar apaga)
-        self._id_recuperacao = copia.identificador
+        # A cópia de origem fica intacta até salvar com sucesso; as próximas cópias desta sessão
+        # têm nome próprio (nunca sobrescrevem a recuperada)
+        self._copia_adotada, self._data_copia_adotada = copia, data_copia
         self.pilha_desfazer.resetClean()     # o conteúdo recuperado ainda não está no arquivo original
         self.atualizar_estado_do_projeto()
-        destino = copia.origem or "um arquivo novo"
+        destino = Path(copia.origem).name if copia.origem else "um arquivo novo"
         self.statusBar().showMessage(f"Cópia de recuperação aberta. Salve para gravar em {destino}.", 10000)
         return True
+
+    def _original_mais_novo_que_a_copia(self, caminho: str) -> bool:
+        c = self._copia_adotada
+        if c is None or not c.origem or Path(caminho).resolve() != Path(c.origem).resolve():
+            return False
+        try:
+            return Path(caminho).stat().st_mtime > self._data_copia_adotada
+        except OSError:
+            return False      # original sumiu: gravar recria, nada a perder
+
+    def caixa_original_mais_novo(self, caminho: str) -> tuple[QMessageBox, dict]:
+        from datetime import datetime
+        def data(t):
+            return datetime.fromtimestamp(t).strftime("%d/%m/%Y %H:%M")
+        caixa = QMessageBox(QMessageBox.Icon.Warning, "Original alterado depois da cópia",
+                            f"O arquivo original foi modificado depois da cópia de recuperação aberta.\n\n"
+                            f"Original: {caminho}\nModificado em {data(Path(caminho).stat().st_mtime)}\n"
+                            f"Cópia recuperada de {data(self._data_copia_adotada)}\n\n"
+                            "Gravar por cima perde o que foi salvo no original depois da cópia. "
+                            "Recomendado: Salvar como, com outro nome, e comparar.", parent=self)
+        caixa.setObjectName("caixaOriginalMaisNovo")
+        botoes = {"como": caixa.addButton("Salvar como…", QMessageBox.ButtonRole.AcceptRole),
+                  "sobrescrever": caixa.addButton("Gravar por cima", QMessageBox.ButtonRole.DestructiveRole),
+                  "cancelar": caixa.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)}
+        caixa.setDefaultButton(botoes["como"])
+        caixa.setEscapeButton(botoes["cancelar"])
+        return caixa, botoes
+
+    def _perguntar_original_mais_novo(self, caminho: str) -> str:
+        """"como", "sobrescrever" ou "cancelar"."""
+        caixa, botoes = self.caixa_original_mais_novo(caminho)
+        caixa.exec()
+        return next((nome for nome, b in botoes.items() if caixa.clickedButton() is b), "cancelar")
 
     @staticmethod
     def _tecla_simples(atalho: str) -> bool:

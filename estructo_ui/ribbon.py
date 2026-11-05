@@ -70,6 +70,8 @@ ATALHO_CRITERIOS_DA_ABA: dict[str, str] = {
 }
 assert set(ATALHO_CRITERIOS_DA_ABA.values()) <= set(TIPOS_ELEMENTO_CRITERIO)
 
+COMANDO_CAMADAS_CAD = "detalhamento.camadas_cad"
+
 # Ordem das abas: PLANEJAMENTO 3 e design/conceitos/README.md (Critérios logo depois de Projeto,
 # decisão do Eng. Rodrigo em 05/11/2026; Reservatórios e Muros de arrimo depois de Fundações, C.11)
 ABAS: tuple[AbaRibbon, ...] = (
@@ -133,8 +135,11 @@ ABAS: tuple[AbaRibbon, ...] = (
     AbaRibbon("Análise", (GrupoRibbon("Análise", (_g("analise.processar", "Processar", "resultados"),
                                                   _p("analise.modelo_analitico", "Modelo analítico", "eixos"),
                                                   _p("analise.acoes", "Ações", "cargas"))),)),
+    # D.2.2: tabelas de conversão de camadas para a exportação CAD (uma por tipo de desenho, 13.5)
     AbaRibbon("Detalhamento", (GrupoRibbon("Detalhamento", (_g("detalhamento.armaduras", "Armaduras", "viga"),
-                                                            _g("detalhamento.pranchas", "Pranchas", "pranchas"))),)),
+                                                            _g("detalhamento.pranchas", "Pranchas", "pranchas"))),
+                               GrupoRibbon("Exportação CAD", (_g(COMANDO_CAMADAS_CAD, "Camadas CAD (exportação)",
+                                                                 "camadas"),)))),
     AbaRibbon("BIM", (GrupoRibbon("BIM", (_g("bim.exportar_ifc", "Exportar IFC", "vista3d"),)),)),
 )
 

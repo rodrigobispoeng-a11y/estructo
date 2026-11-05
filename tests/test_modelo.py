@@ -159,7 +159,7 @@ def test_projeto_fora_de_utf8_e_recusado(tmp_path):
 # --- C.9.1: modelo estrutural do edifício (só dado de entrada) ---------------------------------
 
 def test_modelo_estrutural_padrao_e_iv():
-    # Hipótese de padrão (DUVIDAS D-05): Modelo IV, o primeiro a ser validado (PLANEJAMENTO R3).
+    # Padrão decidido pelo Eng. Rodrigo (DUVIDAS D-05): Modelo IV, o primeiro a ser validado (PLANEJAMENTO R3).
     from estructo.modelo import (
         DESCRICOES_MODELO, MODELO_ESTRUTURAL_PADRAO, MODELO_IV, MODELO_VI, MODELOS_ESTRUTURAIS,
     )

@@ -38,11 +38,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Resolve com: conferência do Eng. Rodrigo (entra no E.4, delta 2014→2026).
 - Atualização 05/11/2026: a Emenda 1 da NBR 6118:2023 não altera os valores padrão do catálogo. Ela acrescenta em 15.7.3 que, em edificações com menos de quatro pavimentos e elementos verticais pouco comprimidos (NSd < 0,1·Ac·fcd), a redução de rigidez desses elementos deve ser avaliada especificamente (afeta PIL-001; proposta: aviso na validação), e em 12.4.1 que outros γc podem ser exigidos em casos específicos. Falta conferir o texto base da 2023. Ver `docs/normas/delta-6118-2023-em1-2026.md`.
 
-## D-05 — Modelo estrutural padrão do edifício (aberta)
+## D-05 — Modelo estrutural padrão do edifício (respondida em 05/11/2026)
 - Data: 05/11/2026. Item: C.9.1.
 - Pergunta: qual modelo estrutural (IV = grelhas dos pavimentos + pórtico de vigas e pilares; VI = lajes no modelo global, PLANEJAMENTO 6.1) deve vir marcado num edifício novo e em arquivos antigos que não têm o campo?
 - Hipótese adotada: Modelo IV, por ser o primeiro a ser validado (PLANEJAMENTO, R3). Marcada como hipótese de padrão em `estructo/modelo/__init__.py` (`MODELO_ESTRUTURAL_PADRAO`, campo `Edificio.modelo_estrutural`). Arquivos provisórios sem o campo abrem com esse padrão. É só dado de entrada: nenhuma análise existe ainda.
-- Resolve com: decisão do Eng. Rodrigo.
+- Resposta do Eng. Rodrigo (05/11/2026): adota a recomendação, Modelo IV como padrão. Comentários do código atualizados de hipótese para decisão.
 
 ## D-06 — Flecha limite (l/250) por tipo de elemento (aberta)
 - Data: 05/11/2026. Item: C.10.1.
@@ -55,10 +55,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta: o corte esquemático fixo à esquerda da janela Dados do edifício seguirá um desenho-modelo padrão, que recebe os títulos dos pavimentos e as cotas. O modelo será fornecido pelo Eng. Rodrigo.
 - Hipótese adotada: desenho provisório simples (níveis, títulos e cotas), em componente isolado com estilo de desenho trocável, marcado "representação provisória" na tela.
 - Resolve com: o modelo padrão do Eng. Rodrigo.
+- Situação em 05/11/2026: o Eng. Rodrigo pediu para deixar o desenho provisório por enquanto; ele envia o modelo depois.
 
 ## D-08 — Cota absoluta dos pavimentos e `Projeto.cota_referencia` (respondida em 05/11/2026)
 - Data: 05/11/2026. Item: C.9.3.
 - Pergunta: a cota de cada pavimento passou a ser a cota absoluta, coordenada Z global do modelo do edifício, que será a elevação dos pavimentos na exportação IFC; ela pode ser definida pelo usuário (`Edificio.definir_cota_absoluta`). O projeto já tem `Projeto.cota_referencia` ("cota altimétrica do nível 0,00 do projeto"). Somar as duas contaria a altitude duas vezes. Qual manda?
 - Decisão do Eng. Rodrigo (05/11/2026): o Z global é a cota absoluta definida no editor do edifício. Portanto Z global = cota do pavimento; `Projeto.cota_referencia` não é somada ao Z (nem na tela, nem na memória, nem na futura exportação IFC) e fica só informativa. Citada em `estructo/modelo/__init__.py` (docstrings de `Pavimento` e `Edificio`, comentário de `Projeto.cota_referencia`) e no teste `test_cota_referencia_nao_e_somada`.
 - Complemento do Eng. Rodrigo (05/11/2026): a cota absoluta é a do nível osso da estrutura (N.O), isto é, a face superior da estrutura, sem revestimento nem contrapiso.
-- Pendência: decidir se o campo `Projeto.cota_referencia` é mantido (informativo) ou removido (exigiria regra para arquivos provisórios que já o têm). Até lá, continua no modelo, só informativo.
+- Decisão do Eng. Rodrigo (05/11/2026): o campo `Projeto.cota_referencia` sai do projeto (item C.9.6). Arquivos provisórios antigos que o têm continuam abrindo; o valor é descartado com aviso.

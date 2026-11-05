@@ -42,7 +42,7 @@ DESCRICOES_MODELO = {
     MODELO_VI: ("Lajes integradas ao modelo global junto com vigas e pilares, contribuindo "
                 "também para a resposta às ações horizontais."),
 }
-# HIPÓTESE de padrão (DUVIDAS D-05): Modelo IV, o primeiro a ser validado (PLANEJAMENTO R3).
+# Padrão Modelo IV, o primeiro a ser validado (PLANEJAMENTO R3); decisão do Eng. Rodrigo (DUVIDAS D-05).
 # Decisão do Eng. Rodrigo pendente.
 MODELO_ESTRUTURAL_PADRAO = MODELO_IV
 

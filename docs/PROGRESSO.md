@@ -6,6 +6,11 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.12.3b Mapa de isopletas no editor de vento
+- `estructo_ui/janelas/vento_mapa.py`, `estructo_ui/widgets/mapa_isopletas.py`, `estructo_ui/isopletas.py`: aba "Mapa de isopletas" no editor de vento e botão "Escolher no mapa…"; contorno das UFs (Natural Earth), isopletas do arquivo do escritório com valor em rótulo, zoom e arraste; clique mostra UF e V0 sugerido (regra conservadora D-16) ou "sem sugestão" com o motivo; "Usar este V0" só preenche o formulário (grava no OK, um desfazer). Só o caminho do arquivo vai para as preferências.
+- Revisão independente: APROVADO (0f2d003, 950 testes). Prints `docs/capturas/C12/` 14–23 e `C12-mapa-isopletas.png` (só isopletas sintéticas).
+- Pendências (não bloqueiam): importação recusada substitui os avisos do arquivo em uso pelos do recusado; texto da faixa achado por posição do QLabel; marcador cobre a sigla da UF.
+
 ## 05/11/2026 — E.6 Mapa dos parâmetros de calibração do TQS
 - `docs/validacao/parametros-calibracao.md`: parâmetros por subsistema (PC-NN permanentes), com nome no TQS (ou "a conferir no TQS V22"), efeito, equivalente no Estructo (CRn/campo/—), registro no manifesto e grau de certeza (A oficial, B secundária, S suposição). Proposta dos calibradores CT-C1 a CT-C5 para o E.8.
 - Limitação: os domínios da TQS (docs., www., dl.tqs.com.br) e repositorio.ifg.edu.br estavam bloqueados pela rede do ambiente; todas as fontes foram vistas só pelo resumo do buscador. Nenhum nome, caminho ou valor padrão conferido na V22.

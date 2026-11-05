@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.14 Modelador
+- Pedido do Eng. Rodrigo: ambiente de edição da planta ("Modelador") ocupando a maior área possível, com ribbon própria de inserção, e 3D em tela dividida ou em janela separada (outro monitor) enquanto a principal fica no Modelador.
+- `estructo_ui/modelador.py` (RibbonModelador, AreaDesenho, JanelaVista3D, ContextoVistas, posicionar_janela): F11 ou "Abrir Modelador" (aba Modelagem) recolhe painéis e ribbon principal e restaura exatamente ao sair; ribbon do Modelador reaproveita os ids de lançamento das abas de elemento; seletor de pavimento (ocorrências do domínio, cota N.O); botão 3D com modos só planta, lado a lado, empilhados e janela própria (posição/monitor nas preferências, tela inexistente → principal). Vistas continuam "em construção — aguarda ADR (G02)".
+- Decisões adotadas como recomendação (para revisão do Eng. Rodrigo): F11; entrar maximiza a janela; pavimento padrão = ocorrência mais baixa; fechar a janela 3D devolve à divisão; teclas P/V/L ainda em ids diferentes dos de lançamento (unificar quando houver lançamento real).
+- Revisão independente: 1ª rodada REPROVADA (regressão: projeto com altura ausente travava a janela principal no seletor de pavimento); 2ª rodada APROVADA (4a0b37c, 936 testes). Prints `docs/capturas/C14/` 01–14 e `C14.png`.
+
 ## 05/11/2026 — C.12.3a Isopletas (domínio)
 - Pedido do Eng. Rodrigo: clicar no mapa do Brasil, na região do projeto, e definir V0. A figura das isopletas da NBR 6123 não entra no repositório (direito autoral): o escritório digitaliza as isopletas do seu exemplar num arquivo próprio (formato em `docs/formatos/isopletas.md`), guardado fora do repositório.
 - `estructo/cargas/isopletas.py` (leitor estrito; consulta: entre isopletas de valores diferentes adota o maior; sobre a linha, o valor dela; entre isopletas de mesmo valor, além da extremidade ou além da isopleta extrema: sem sugestão, V0 manual), `estructo/geografia.py` (distâncias e ponto em polígono, Snyder 1987 e O'Rourke 1998), `estructo/dados/brasil_ufs.geojson` (Natural Earth, domínio público, em LICENCAS.md). Testes com isopletas sintéticas no oceano.

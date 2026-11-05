@@ -318,7 +318,7 @@
         "unidade": "",
         "fonte": null,
         "tolerancia_ref": "TOL-DECISAO",
-        "local": "V4 de CT04D",
+        "local": "V1 de CT04D",
         "combinacao": "caso simples da carga aplicada (permanente adicional)"
       },
       {
@@ -351,7 +351,7 @@
         "afeta_conclusao": true
       },
       {
-        "descricao": "CT04D é caso de falha: não há valor a comparar; o Estructo deve recusar o modelo com mensagem que aponte V4 e o nó livre, sem liberar resultado (PLANEJAMENTO 1.2 O1 e 19.3).",
+        "descricao": "CT04D é caso de falha: não há valor a comparar; o Estructo deve recusar o modelo com mensagem que aponte V1, a rótula em P1 e o grau de liberdade de rotação sem rigidez, sem liberar resultado (PLANEJAMENTO 1.2 O1 e 19.3).",
         "afeta_conclusao": false
       }
     ],

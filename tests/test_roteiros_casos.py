@@ -89,5 +89,6 @@ def test_ct04_tem_caso_de_falha_de_mecanismo_como_decisao():
     assert {"d-mecanismo", "d-resultado-liberado"} <= set(decisoes)
     for g in decisoes.values():
         assert g.tolerancia_ref == "TOL-DECISAO" and g.grandeza == "adimensional"
+    assert decisoes["d-mecanismo"].local == "V1 de CT04D"   # mesma viga do roteiro (CT-04.md, seção 2)
     texto = (CASOS / "CT-04.md").read_text(encoding="utf-8")
     assert "não liberar nenhum" in texto and "recusar" in texto

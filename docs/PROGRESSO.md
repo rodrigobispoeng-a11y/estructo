@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — E.8 [validação] Roteiros dos casos CT (material preparado)
+- `docs/validacao/casos/`: roteiros CT-01 a CT-04 (balanços e torção; pórticos, giro e excentricidade; pórtico sob H e simetria; rótula, viga sobre viga-mola, diafragma e mecanismo CT04D) e calibradores CT-C1 a CT-C5 (trecho rígido/flexibilização, MULAXI, divisores de torção, laje lisa, Pórtico ELU × ELS), cada um com geometria, configuração no TQS (PC-NN, CRn), passo a passo em palavras próprias ("a conferir no TQS" sem fonte), listagens, grandezas com ids TOL-…, oráculo manual e rascunho de manifesto (estado rascunho, sem dado de execução, validado). Testes em `tests/test_roteiros_casos.py`.
+- Oráculos refeitos à mão pelo revisor (batem até a 3ª/4ª casa) e conferidos pelo autor com um pórtico matricial próprio fora do repositório.
+- Revisão independente: 1ª rodada REPROVADA (faltava mecanismo no CT-04, exigido pelo 19.3); 2ª rodada REPROVADA (manifesto chamava V4 a viga V1 do CT04D), corrigida pelo coordenador com teste.
+- Item `[validação]`: fica `[ ]`. Os ids de tolerância dependem do E.7.
+
+AGUARDA VALIDAÇÃO: o Eng. Rodrigo aprovar (ou corrigir) os roteiros CT-01 a CT-04 e CT-C1 a CT-C5 em `docs/validacao/casos/` (geometrias, cargas, parâmetros fixados, grandezas e ids de tolerância) e responder à D-19 (em especial P1 modelagem dos casos elementares como edifício em Modelo IV, P2 força horizontal nos nós, P3 deformação por cortante no pórtico do TQS, P5, P6, P7, P9, P15, P16 e P17).
+
 ## 05/11/2026 — D.3 [validação] Aceite da interface (material preparado)
 - `docs/TESTAR.md`, seção "Roteiro de aceite da interface (D.3)": 15 seções com passos verificáveis, caixas [ ] e referência aos prints; seção 13 com o que só se confere no Windows (escala 100/125/150 %, 1366×768, Segoe UI, dois monitores, fechar à força, LAYERST e isopletas reais); seção 14 com a decisão.
 - 66 prints em `docs/capturas/D3/` (com README) e `docs/capturas/D3.png`; `tools/capturar.py --lote-d3` regera tudo isolando as preferências reais.

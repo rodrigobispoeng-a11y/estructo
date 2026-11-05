@@ -6,6 +6,11 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — D.2.2 Tela das tabelas de camadas CAD
+- `estructo_ui/janelas/camadas_cad.py` (aba Detalhamento, grupo "Exportação CAD"), `estructo_ui/camadas_cad.py`, `estructo_ui/tema/aci.py`: importar LAYERST.DAT escolhendo o tipo de desenho e a codificação, uma aba por tipo, regras com cor ACI (amostra aproximada + número), codificação usada e problemas da leitura com linha; linhas recusadas pedem confirmação; arquivo sem regra válida é recusado; remover pergunta antes. Só caminho e codificação ficam nas preferências; o arquivo nunca é gravado; arquivo sumido vira aviso. Fora do desfazer (preferência do usuário). Decisões em DUVIDAS D-14 (8).
+- Revisão independente: APROVADO (bc31c0f, 723 testes). Prints `docs/capturas/D2/` 01–10 e `D2.png`.
+- Pendências (não bloqueiam): reler/reabrir arquivo que passou a ter linhas recusadas não avisa na barra de estado; aba diz "(sem tabela)" quando o arquivo não tem regra válida; `addSpacing(12)` fora dos tokens; prints 08 e 10 iguais.
+
 ## 05/11/2026 — D.1 Janela de configurações
 - `estructo_ui/preferencias.py` (QSettings, leitura tolerante), `estructo_ui/janelas/configuracoes.py` (abas Geral, Atalhos, Pastas, Recuperação automática), `estructo_ui/recuperacao.py` e `estructo_ui/janelas/recuperacao.py`; comando Configurações (Ctrl+,). Atalhos com detecção de conflito aplicados ao registro; pastas padrão nos diálogos; recuperação periódica com aviso na abertura.
 - Revisão independente: 1ª rodada REPROVADA (perda de dados: cópia de uma sessão interrompida era sobrescrita e apagada pela sessão seguinte; além disso, descarte sem confirmação e salvar sobre original mais novo sem aviso); 2ª rodada APROVADA (bc31c0f, 723 testes). Prints `docs/capturas/D1/` 01–18 e `D1.png`.

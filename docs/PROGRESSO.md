@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.12.1 Vento (NBR 6123:1988): dados, S1, S2, S3, Vk, q e forças por pavimento
+- `estructo/normas/vento_6123.py` (tabelas 1 e 3, S1 de 5.2 a e c, S2 = b·Fr·(z/10)^p, Vk = V0·S1·S2·S3, q = 0,613·Vk² em kPa, Fa = Ca·q·Ae), `estructo/cargas/vento.py` (por pavimento e por direção), `Edificio.vento` com origem dos valores; arquivo provisório lê/grava (vento ausente abre como nenhum).
+- Oráculos manuais passo a passo (ex.: IV-B, z = 30 m: S2 = 0,9556198, Vk = 38,22479 m/s, q = 895,676 N/m²; forças em X+ somando 291,44381 kN), refeitos pelo revisor.
+- Decisões adotadas como recomendação (para o Eng. Rodrigo revisar): D-09 nível do terreno = Fundação ou menor nível, com campo opcional; D-10 edição 2023 da NBR 6123 a conferir e transcrição das tabelas 1 e 3 (revisor conferiu com a 1988); D-11 hipóteses (z < 5 m usa 5 m, acima de zg é erro, q no topo da faixa de influência — conservador, decidir antes de comparar com o TQS —, categoria/classe únicas, convenção de ângulo, S1 de talude informado).
+- Revisão independente: APROVADO (commit 0b98589; 544 testes no commit).
+- Pendências (não bloqueiam): exigir/avisar origem de largura, categoria, classe e grupo S3; aviso quando o terreno fica acima de todos os pavimentos; reescrever descrições dos grupos 4 e 5 do S3 com mais distância do texto da tabela; trocar "seção 4" pelo subitem de Fa ao resolver a D-10.
+- Próximo: C.12.2 (tela do vento), em paralelo com C.10.2 (revisão), C.11 e C.13.1.
+
 ## 05/11/2026 — Instrução do Eng. Rodrigo: seguir sem parar
 - "Pode seguir para os próximos itens sem parar. Caso alguma decisão dependa de mim, registre, adote a recomendação e siga para o próximo item, depois reviso tudo."
 - Como aplicar: decisões pendentes vão para DUVIDAS (com a recomendação adotada marcada como tal) e para a entrada do item no PROGRESSO; itens `[validação]` têm o material preparado e registrado com `AGUARDA VALIDAÇÃO`, ficam `[ ]` e o trabalho segue para o próximo item.

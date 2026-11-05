@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.12.3a Isopletas (domínio)
+- Pedido do Eng. Rodrigo: clicar no mapa do Brasil, na região do projeto, e definir V0. A figura das isopletas da NBR 6123 não entra no repositório (direito autoral): o escritório digitaliza as isopletas do seu exemplar num arquivo próprio (formato em `docs/formatos/isopletas.md`), guardado fora do repositório.
+- `estructo/cargas/isopletas.py` (leitor estrito; consulta: entre isopletas de valores diferentes adota o maior; sobre a linha, o valor dela; entre isopletas de mesmo valor, além da extremidade ou além da isopleta extrema: sem sugestão, V0 manual), `estructo/geografia.py` (distâncias e ponto em polígono, Snyder 1987 e O'Rourke 1998), `estructo/dados/brasil_ufs.geojson` (Natural Earth, domínio público, em LICENCAS.md). Testes com isopletas sintéticas no oceano.
+- Revisão independente: 1ª rodada REPROVADA (inteiro gigante derrubava a leitura; "mesmo valor dos dois lados" adotava o valor da linha rotulado de conservador sem sê-lo); 2ª rodada APROVADA (568a3c3).
+- Para o Eng. Rodrigo: D-16 (regra entre isopletas, fora da faixa, interior de regiões de mesmo valor).
+
 ## 05/11/2026 — E.3 Hardware de referência
 - `tools/sistema.py`: coleta SO, CPU, RAM, GPU/VRAM, discos (marca o do projeto), monitores via Qt em processo separado, versões de software; Windows por PowerShell/CIM com reserva no wmic e tempo-limite; Linux por /proc, /sys, lspci, lsblk; sem dados pessoais (lista fechada de campos + sanitização). Seção nova em `docs/TESTAR.md` para rodar no Predator.
 - Revisão independente: 1ª rodada REPROVADA (parser do wmic quebrava cada campo num item por causa do \r\r\n; testes simulavam saída limpa demais); 2ª rodada APROVADA (3e88f97).

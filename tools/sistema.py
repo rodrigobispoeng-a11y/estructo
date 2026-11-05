@@ -182,19 +182,24 @@ def sanitizar(texto: str, tokens: dict[str, list[str]] | None = None,
     for pasta in sorted(tokens.get("pastas", []), key=len, reverse=True):
         for forma in {pasta, pasta.replace("\\", "/"), pasta.replace("/", "\\")}:
             texto = re.sub(re.escape(forma), "<pasta pessoal>", texto, flags=re.IGNORECASE)
-    for usuario in tokens.get("usuarios", []):
-        texto = _trocar_palavra(texto, usuario, "<usuário>")
-    for maquina in tokens.get("maquinas", []):
+    for maquina in sorted(tokens.get("maquinas", []), key=len, reverse=True):
         if preservar and maquina.lower() in preservar.lower():
             continue
         texto = _trocar_palavra(texto, maquina, "<computador>")
+    for usuario in sorted(tokens.get("usuarios", []), key=len, reverse=True):
+        texto = _trocar_palavra(texto, usuario, "<usuário>")
     return _MAC.sub("<MAC removido>", texto)
 
 
 def _trocar_palavra(texto: str, palavra: str, marcador: str) -> str:
+    """Troca `palavra` quando ela não está colada a letra ou dígito.
+
+    "_", "-", ".", espaço etc. contam como separador: o usuário "rodrigo" é trocado em
+    "rodrigo_turbo" e em "PC-RODRIGO", mas não em "rodrigoes".
+    """
     if len(palavra) < 2:
         return texto
-    padrao = r"(?<![\w-])" + re.escape(palavra) + r"(?![\w-])"
+    padrao = r"(?<![^\W_])" + re.escape(palavra) + r"(?![^\W_])"
     return re.sub(padrao, marcador, texto, flags=re.IGNORECASE)
 
 
@@ -243,7 +248,19 @@ def _lista(valor) -> list:
         return []
     if isinstance(valor, dict) and "value" in valor and "Count" in valor:
         valor = valor["value"]  # ConvertTo-Json do PowerShell 5.1 às vezes embrulha listas
-    return valor if isinstance(valor, list) else [valor]
+    return valor if isinstance(valor, list) else [valor] if isinstance(valor, list) else [valor]
+
+
+def _objeto(valor) -> dict:
+    """Objeto JSON esperado; qualquer outro formato (texto, lista, número) vira vazio."""
+    if isinstance(valor, list) and len(valor) == 1:
+        valor = valor[0]
+    return valor if isinstance(valor, dict) else {}
+
+
+def _registros(valor) -> list[dict]:
+    """Lista de objetos JSON; itens que não são objeto são descartados."""
+    return [item for item in _lista(valor) if isinstance(item, dict)]
 
 
 def _texto(valor) -> str:
@@ -293,8 +310,11 @@ def _wmic_lista(classe: list[str], campos: str) -> list[dict]:
         return []
     itens: list[dict] = []
     atual: dict = {}
-    for linha in saida.splitlines():
-        linha = linha.strip()
+    # wmic escrevendo em pipe termina as linhas com "\r\r\n"; splitlines() criaria linhas vazias
+    # falsas entre "\r" e "\r\n" e quebraria cada campo num item. Só "\n" separa linhas, e só
+    # linha realmente vazia separa itens.
+    for linha in saida.replace("\r", "").split("\n"):
+        linha = linha.strip().lstrip("\ufeff")
         if not linha:
             if atual:
                 itens.append(atual)
@@ -340,21 +360,22 @@ def _windows(pasta: Path) -> dict:
     unidade = re.match(r"([A-Za-z]):", str(pasta))
     letra = unidade.group(1) if unidade else "C"
     d = _dados_windows(letra)
-    so = d.get("so") or {}
-    sis = d.get("sistema") or {}
+    so = _objeto(d.get("so"))
+    sis = _objeto(d.get("sistema"))
     nome_so = _texto(so.get("Caption")).replace("Microsoft ", "")
     detalhes = []
-    if d.get("versao_exibicao"):
-        detalhes.append(str(d["versao_exibicao"]))
+    if isinstance(d.get("versao_exibicao"), str) and d["versao_exibicao"].strip():
+        detalhes.append(d["versao_exibicao"].strip())
     if so.get("BuildNumber"):
-        build = str(so["BuildNumber"]) + (f".{d['ubr']}" if d.get("ubr") is not None else "")
+        ubr = _num(d.get("ubr"))
+        build = str(so["BuildNumber"]) + (f".{ubr}" if ubr is not None else "")
         detalhes.append(f"build {build}")
     if so.get("OSArchitecture"):
         detalhes.append(str(so["OSArchitecture"]))
     sistema_op = nome_so + (f" ({', '.join(detalhes)})" if detalhes else "")
 
     cpus = []
-    for c in _lista(d.get("cpu")):
+    for c in _registros(d.get("cpu")):
         mhz = _num(c.get("MaxClockSpeed"))
         cpus.append({
             "modelo": _texto(c.get("Name")),
@@ -364,7 +385,7 @@ def _windows(pasta: Path) -> dict:
             if mhz else ND,
         })
 
-    modulos = _lista(d.get("memoria"))
+    modulos = _registros(d.get("memoria"))
     instalada = sum(_num(m.get("Capacity")) or 0 for m in modulos)
     velocidades = sorted({_num(m.get("ConfiguredClockSpeed")) or _num(m.get("Speed"))
                           for m in modulos} - {None, 0})
@@ -377,13 +398,13 @@ def _windows(pasta: Path) -> dict:
     }
 
     vram_registro = {}
-    for g in _lista(d.get("gpu_registro")):
+    for g in _registros(d.get("gpu_registro")):
         n = _num(g.get("Memoria"))
         if g.get("DriverDesc") and n:
             vram_registro[_texto(g["DriverDesc"])] = n
     gpus = []
     resolucoes = []
-    for g in _lista(d.get("gpu")):
+    for g in _registros(d.get("gpu")):
         nome = _texto(g.get("Name"))
         vram = vram_registro.get(nome) or _num(g.get("AdapterRAM"))
         gpus.append({"modelo": nome, "vram": _gib(vram),
@@ -395,7 +416,7 @@ def _windows(pasta: Path) -> dict:
 
     numero_projeto = _num(d.get("disco_projeto"))
     discos = []
-    for k in _lista(d.get("discos")):
+    for k in _registros(d.get("discos")):
         tipo = TIPO_MIDIA.get(str(k.get("MediaType")), _texto(k.get("MediaType")))
         barramento = TIPO_BARRAMENTO.get(str(k.get("BusType")), _texto(k.get("BusType")))
         discos.append({
@@ -406,7 +427,8 @@ def _windows(pasta: Path) -> dict:
         })
 
     energia = ND
-    m = re.search(r"\(([^()]*)\)\s*$", str(d.get("energia") or ""))
+    energia_bruta = d.get("energia")
+    m = re.search(r"\(([^()]*)\)\s*$", energia_bruta) if isinstance(energia_bruta, str) else None
     if m:
         energia = m.group(1).strip()
 
@@ -414,7 +436,7 @@ def _windows(pasta: Path) -> dict:
         "fabricante": _texto(sis.get("Manufacturer")),
         "modelo": _texto(sis.get("Model")),
         "sistema_op": sistema_op,
-        "origem": d.get("origem", ND),
+        "origem": _texto(d.get("origem")),
         "cpus": cpus,
         "memoria": memoria,
         "gpus": gpus,
@@ -489,8 +511,8 @@ def _linux(pasta: Path) -> dict:
         dispositivos = json.loads(lsblk).get("blockdevices", []) if lsblk else []
     except (json.JSONDecodeError, AttributeError):
         dispositivos = []
-    for k in dispositivos:
-        if k.get("type") != "disk" or str(k.get("name", "")).startswith(("zram", "loop", "ram")) \
+    for k in dispositivos if isinstance(dispositivos, list) else []:
+        if not isinstance(k, dict) or k.get("type") != "disk" or str(k.get("name", "")).startswith(("zram", "loop", "ram")) \
                 or not _num(k.get("size")):
             continue
         rota = str(k.get("rota")).lower()

@@ -136,30 +136,64 @@ def test_windows_vram_pelo_registro_sem_nvidia_smi(monkeypatch):
     assert "Unidade do projeto (D:)" in texto
 
 
-def test_windows_reserva_wmic(monkeypatch):
-    respostas = {
-        "os": "\r\n\r\nBuildNumber=22631\r\nCaption=Microsoft Windows 11 Home\r\n"
-              "OSArchitecture=64 bits\r\nVersion=10.0.22631\r\n\r\n",
-        "computersystem": "Manufacturer=Acer\r\nModel=Predator PH315-54\r\n"
-                          "TotalPhysicalMemory=17015259136\r\n",
-        "cpu": "MaxClockSpeed=2304\r\nName=Intel Core i7\r\nNumberOfCores=8\r\n"
-               "NumberOfLogicalProcessors=16\r\n",
-        "memorychip": "Capacity=8589934592\r\nSpeed=3200\r\n\r\nCapacity=8589934592\r\nSpeed=3200\r\n",
-        "path": "AdapterRAM=4293918720\r\nDriverVersion=1.0\r\nName=GPU X\r\n",
-    }
+def _wmic_pipe(*itens: dict[str, str]) -> bytes:
+    """Forma REAL do `wmic ... get ... /format:list` escrevendo em pipe: linhas terminadas em
+    "\\r\\r\\n", duas linhas vazias antes de cada item e duas no fim, texto ANSI."""
+    corpo = b""
+    for item in itens:
+        corpo += b"\r\r\n\r\r\n"
+        corpo += b"".join(f"{k}={v}".encode("cp1252") + b"\r\r\n" for k, v in item.items())
+    return corpo + b"\r\r\n\r\r\n"
 
+
+def _wmic_arquivo(*itens: dict[str, str]) -> bytes:
+    """Saída do wmic redirecionada para arquivo: UTF-16 LE com BOM e "\\r\\n"."""
+    texto = "".join("\r\n\r\n" + "".join(f"{k}={v}\r\n" for k, v in item.items())
+                    for item in itens) + "\r\n\r\n"
+    return b"\xff\xfe" + texto.encode("utf-16-le")
+
+
+WMIC = {
+    "os": [{"BuildNumber": "22631", "Caption": "Microsoft Windows 11 Home",
+            "OSArchitecture": "64 bits", "Version": "10.0.22631"}],
+    "computersystem": [{"Manufacturer": "Acer", "Model": "Predator PH315-54",
+                        "TotalPhysicalMemory": "17015259136"}],
+    "cpu": [{"MaxClockSpeed": "2304", "Name": "Intel Core i7", "NumberOfCores": "8",
+             "NumberOfLogicalProcessors": "16"}],
+    "memorychip": [{"Capacity": "8589934592", "ConfiguredClockSpeed": "3200", "Speed": "3200"},
+                   {"Capacity": "8589934592", "ConfiguredClockSpeed": "3200", "Speed": "3200"}],
+    "path": [{"AdapterRAM": "4293918720", "CurrentHorizontalResolution": "",
+              "CurrentRefreshRate": "", "CurrentVerticalResolution": "",
+              "DriverVersion": "1.0", "Name": "GPU X"}],
+}
+
+
+@pytest.mark.parametrize("forma", [_wmic_pipe, _wmic_arquivo], ids=["pipe-crcrlf", "utf16-bom"])
+def test_wmic_lista_forma_real(monkeypatch, forma):
+    bruto = forma(*WMIC["memorychip"])
+    monkeypatch.setattr(sistema, "_executar",
+                        lambda args, tempo=10.0: sistema._decodificar(bruto))
+    itens = sistema._wmic_lista(["memorychip"], "Capacity,Speed,ConfiguredClockSpeed")
+    assert itens == WMIC["memorychip"]
+
+
+@pytest.mark.parametrize("forma", [_wmic_pipe, _wmic_arquivo], ids=["pipe-crcrlf", "utf16-bom"])
+def test_windows_reserva_wmic(monkeypatch, forma):
     def executar(args, tempo=10.0):
         if args[0] == "wmic":
-            return respostas.get(args[1])
+            return sistema._decodificar(forma(*WMIC[args[1]]))
         return None  # PowerShell e nvidia-smi ausentes
 
     _fixar_ambiente(monkeypatch, executar)
     nome, texto = sistema.gerar(Path("C:/x"), sistema="Windows", tokens=TOKENS)
     assert nome == "acer-predator-ph315-54"
+    assert texto.startswith("# Hardware: Acer Predator PH315-54\n")
     assert "Windows 11 Home (build 22631, 64 bits)" in texto
     assert "| wmic (reserva) |" in texto
-    assert "| Intel Core i7 | 8 | 16 |" in texto
+    assert "| Intel Core i7 | 8 | 16 | 2,30 GHz" in texto
+    assert texto.count("| Intel Core i7 |") == 1
     assert "| GPU X | 4,0 GiB | 1.0 |" in texto
+    assert "| RAM instalada | 16,0 GiB |" in texto
     assert "2 módulo(s), 3200 MT/s" in texto
 
 
@@ -248,6 +282,14 @@ def test_sanitizar_remove_usuario_pasta_computador_e_mac():
         assert proibido not in limpo
     assert "<pasta pessoal>" in limpo and "<usuário>" in limpo and "<computador>" in limpo
     assert "<MAC removido>" in limpo
+
+
+def test_sanitizar_sublinhado_e_hifen_sao_separadores():
+    tokens = {"pastas": [], "usuarios": ["rodrigo"], "maquinas": ["PC-RODRIGO"]}
+    limpo = sistema.sanitizar("conta rodrigo_turbo, pasta Rodrigo.Backup, PC-RODRIGO, "
+                              "rede RODRIGO-5G, rodrigoes", tokens)
+    assert limpo == ("conta <usuário>_turbo, pasta <usuário>.Backup, <computador>, "
+                     "rede <usuário>-5G, rodrigoes")
 
 
 def test_sanitizar_so_palavra_inteira_e_preserva_modelo():
@@ -370,6 +412,13 @@ def test_coleta_real_desta_maquina_nao_quebra(tmp_path):
     tokens = sistema._tokens_pessoais()
     for pasta in tokens["pastas"]:
         assert pasta not in texto
+    modelo = texto.splitlines()[0].removeprefix("# Hardware: ")
+    for grupo in ("usuarios", "maquinas"):
+        for token in tokens[grupo]:
+            if len(token) < 2 or (grupo == "maquinas" and token.lower() in modelo.lower()):
+                continue  # mesma regra de sanitizar(): o modelo da máquina é preservado
+            padrao = r"(?<![^\W_])" + re.escape(token) + r"(?![^\W_])"
+            assert not re.search(padrao, texto, flags=re.IGNORECASE), (grupo, token)
 
 
 def test_lista_embrulhada_pelo_powershell_51(monkeypatch):
@@ -380,3 +429,35 @@ def test_lista_embrulhada_pelo_powershell_51(monkeypatch):
     _, texto = sistema.gerar(Path("C:/x"), sistema="Windows", tokens=TOKENS)
     assert "| 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz | 8 | 16 |" in texto
     assert "RTX 3070" in texto
+
+
+@pytest.mark.parametrize("estrago", [
+    {"so": "Windows 11", "sistema": ["Acer", "Predator"], "cpu": "i7", "memoria": [1, 2],
+     "gpu": 42, "gpu_registro": "x", "discos": [None, "SSD"], "disco_projeto": "zero",
+     "energia": ["Alto", "desempenho"], "versao_exibicao": {"a": 1}, "ubr": "abc",
+     "origem": None},
+    {"so": None, "sistema": None, "cpu": None, "memoria": None, "gpu": None, "discos": None},
+    {},
+])
+def test_windows_formato_inesperado_do_powershell(monkeypatch, estrago):
+    _fixar_ambiente(monkeypatch, _executar_windows(json.dumps(estrago)))
+    nome, texto = sistema.gerar(Path("C:/x"), sistema="Windows", tokens=TOKENS)
+    assert nome == "maquina"
+    assert texto.startswith("# Hardware: não disponível")
+    # nvidia-smi simulado continua aparecendo
+    assert "| NVIDIA GeForce RTX 3070 Laptop GPU | 8,0 GiB | 537.58 |" in texto
+
+
+@pytest.mark.parametrize("saida", ['"texto solto"', "[1, 2, 3]", "não é json {", "null"])
+def test_windows_powershell_nao_objeto_cai_no_wmic(monkeypatch, saida):
+    def executar(args, tempo=10.0):
+        if args[0] == "powershell.exe":
+            return saida
+        if args[0] == "wmic":
+            return sistema._decodificar(_wmic_pipe(*WMIC[args[1]]))
+        return None
+
+    _fixar_ambiente(monkeypatch, executar)
+    nome, texto = sistema.gerar(Path("C:/x"), sistema="Windows", tokens=TOKENS)
+    assert nome == "acer-predator-ph315-54"
+    assert "| wmic (reserva) |" in texto

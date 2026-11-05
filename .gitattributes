@@ -1,0 +1,2 @@
+# Arquivos de teste com codificação e fim de linha controlados (D.2.1): o Git não converte.
+tests/dados/*.dat -text

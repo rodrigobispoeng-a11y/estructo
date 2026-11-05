@@ -55,6 +55,8 @@ Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, s
 ## Fase D — Configurações do programa
 - [ ] D.1 Janela de configurações: unidades de apresentação, idioma dos rótulos, tema (claro padrão), atalhos, pastas padrão, recuperação automática
 - [ ] D.2 Tabelas de conversão de camadas para exportação CAD: importar os arquivos `LAYERST.DAT` (formas e armaduras, formato no PLANEJAMENTO 13.5), mostrar a tabela, uma por tipo de desenho. Teste com arquivo sintético no mesmo formato (o real fica fora do repositório)
+  - [ ] D.2.1 Domínio: leitor e modelo das tabelas de conversão de camadas em `estructo/` (uma tabela por tipo de desenho, campos exatamente os da 13.5; leitura estrita e tolerante a erro de linha, com o número da linha; codificação cp1252/UTF-8 detectada e registrada; gravação com ida e volta). Testes com arquivos SINTÉTICOS em `tests/dados/` (nomes e valores fictícios). Pontos não definidos na 13.5 em DUVIDAS D-13
+  - [ ] D.2.2 Tela: importar o arquivo escolhendo o tipo de desenho (formas ou armaduras), mostrar os problemas da leitura com o número da linha e a codificação usada, e mostrar a tabela, uma por tipo de desenho. Prints em `docs/capturas/D2/`
 - [ ] D.3 [validação] Aceite da interface: roteiro de teste em `docs/TESTAR.md` (o que clicar e conferir), capturas de todas as janelas, lista do que ainda falta em relação ao Conceito A. Tag `ui-a-aceito`
 
 ## Fase E — Inventário, protocolo TQS e decisões de base (restante do G00)

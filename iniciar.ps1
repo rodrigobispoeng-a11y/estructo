@@ -1,0 +1,85 @@
+﻿# Atalho de teste do Estructo: atualiza o código, prepara o ambiente, roda os testes e abre o app.
+# Uso normal: duplo clique em "Abrir Estructo.cmd".
+# Voltar para uma versão aceita:  .\iniciar.ps1 -Versao g00-aceito
+# Voltar para a versão mais recente: .\iniciar.ps1 -Versao main
+param(
+    [string]$Versao = "",
+    [switch]$SemTestes
+)
+
+$ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+
+function Escrever([string]$texto, [string]$cor = "Gray") { Write-Host $texto -ForegroundColor $cor }
+
+# 1. Ferramentas necessárias
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+    Escrever "Git não encontrado. Instale em https://git-scm.com/download/win e abra o atalho de novo." Red
+    exit 1
+}
+$pyCmd = $null
+$pyArgs = @()
+if (Get-Command py -ErrorAction SilentlyContinue) { $pyCmd = "py"; $pyArgs = @("-3.13") }
+elseif (Get-Command python -ErrorAction SilentlyContinue) { $pyCmd = "python" }
+else {
+    Escrever "Python 3.13 não encontrado. Instale em https://www.python.org/downloads/ e abra o atalho de novo." Red
+    exit 1
+}
+
+# 2. Código: versão escolhida ou atualização do ramo atual
+$ErrorActionPreference = "Continue"
+git fetch --tags --quiet origin
+if ($Versao) {
+    Escrever "Mudando para a versão '$Versao'..." Cyan
+    git checkout --quiet $Versao
+    if ($LASTEXITCODE -ne 0) { Escrever "Não consegui mudar para '$Versao'." Red; exit 1 }
+    if ($Versao -eq "main") { git pull --ff-only --quiet }
+} else {
+    $alteracoes = git status --porcelain --untracked-files=no
+    if ($alteracoes) {
+        Escrever "Há alterações locais não salvas no git; não vou atualizar o código." Yellow
+    } else {
+        git pull --ff-only --quiet
+        if ($LASTEXITCODE -ne 0) { Escrever "Não consegui atualizar o código (git pull). Seguindo com a versão local." Yellow }
+    }
+}
+$ErrorActionPreference = "Stop"
+$descricao = git describe --tags --always --dirty
+Escrever "Versão do código: $descricao" Cyan
+
+# 3. Ambiente Python (.venv), reinstalando dependências só quando os requisitos mudam
+$python = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
+if (-not (Test-Path $python)) {
+    Escrever "Criando o ambiente Python (.venv) pela primeira vez..." Cyan
+    & $pyCmd @pyArgs -m venv .venv
+    if ($LASTEXITCODE -ne 0) { Escrever "Falha ao criar o .venv (precisa do Python 3.13)." Red; exit 1 }
+}
+$requisitos = Get-ChildItem requirements*.txt | Sort-Object Name | Get-Content -Raw
+$hashAtual = [System.BitConverter]::ToString(
+    [System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes($requisitos))
+)
+$arquivoHash = Join-Path $PSScriptRoot ".venv\requisitos.sha256"
+$hashSalvo = if (Test-Path $arquivoHash) { Get-Content $arquivoHash -Raw } else { "" }
+if ($hashAtual -ne $hashSalvo.Trim()) {
+    Escrever "Instalando ou atualizando dependências..." Cyan
+    & $python -m pip install --quiet --upgrade pip
+    & $python -m pip install --quiet -r requirements-dev.txt
+    if ($LASTEXITCODE -ne 0) { Escrever "Falha ao instalar dependências." Red; exit 1 }
+    Set-Content -Path $arquivoHash -Value $hashAtual
+}
+
+# 4. Testes rápidos
+if (-not $SemTestes) {
+    Escrever "Rodando os testes..." Cyan
+    & $python -m pytest -q
+    if ($LASTEXITCODE -ne 0) {
+        Escrever "ATENÇÃO: há testes falhando nesta versão. O app vai abrir, mas não confie nela para aceite." Red
+    } else {
+        Escrever "Testes OK." Green
+    }
+}
+
+# 5. Abrir o app
+Escrever "Abrindo o Estructo..." Cyan
+$pythonw = Join-Path $PSScriptRoot ".venv\Scripts\pythonw.exe"
+Start-Process -FilePath $pythonw -ArgumentList "app.py" -WorkingDirectory $PSScriptRoot

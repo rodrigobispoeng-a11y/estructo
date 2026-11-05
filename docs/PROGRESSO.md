@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — A.2 Atalho de teste
+- `Abrir Estructo.cmd` chama `iniciar.ps1`: confere Git e Python 3.13 (`py -3.13` ou `python`), faz `git pull --ff-only` se não houver alterações locais, cria o `.venv` na primeira vez, reinstala dependências só quando o hash de `requirements*.txt` muda, roda a suíte e avisa em vermelho se falhar, abre o app com `pythonw`. Opção `-Versao <tag|main>` e `-SemTestes`.
+- Roteiro em `docs/TESTAR.md`.
+- **Pendência:** os scripts PowerShell não puderam ser executados na sessão na nuvem (Linux, sem PowerShell). A conferência real é o primeiro duplo clique do Eng. Rodrigo; qualquer erro volta como correção.
+- Próximo: A.3.
+
 ## 05/11/2026 — A.1 Esqueleto do repositório
 - Pacotes `estructo/` (domínio, `__version__ = 0.1.0.dev0`) e `estructo_ui/` (janela principal vazia), `app.py`, `pytest.ini`, `requirements.txt` (PySide6-Essentials 6.12.0) e `requirements-dev.txt` (pytest 9.2.0, pytest-qt 4.5.0), CI em `windows-latest` com Qt `offscreen`.
 - Testes: 3 passando (versão, janela abre, `estructo/` não importa Qt). Executado na sessão na nuvem (Linux, Qt offscreen); o CI confirma no Windows.

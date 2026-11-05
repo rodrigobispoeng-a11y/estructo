@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.10.1b Flecha por elemento e códigos CR
+- Decisões do Eng. Rodrigo: critérios por elemento (D-06 respondida) e códigos curtos CR1, CR2… (numeração global permanente; "C30" colidiria com classe de concreto).
+- Mapa: CR1 γc, CR2 γs, CR3 γf, CR4 rigidez de pilares, CR5 rigidez de vigas, CR6 rigidez de lajes, CR7 limite de γz, CR8 flecha em lajes (chave antiga), CR9 flecha em vigas (nova). Registro congelado reescrito uma vez por decisão explícita; daqui em diante só cresce.
+- Formato provisório (projeto e biblioteca) na versão 2: só arquivos versão 1 copiam a sobrescrita da flecha para vigas, com aviso (mostrado ao abrir projeto e ao aplicar biblioteca).
+- Ordem do fluxo invertida por engano: o item foi marcado `[x]` no commit 7707fa4 antes da revisão; a revisão independente rodou em seguida e APROVOU. Testes: 502 passando.
+- Pendências (não bloqueiam): teste de biblioteca com versão desconhecida; captura da caixa "Biblioteca aberta com avisos" (entra nos prints do C.10.2).
+- Próximo: C.10.2.
+
 ## 05/11/2026 — Decisões do Eng. Rodrigo e C.9.6 remoção da cota de referência
 - Decisões: D-05 respondida (Modelo IV padrão); posição das abas Critérios, Reservatórios e Muros de arrimo aprovada; D-07 mantém o corte provisório até o modelo dele; D-06 respondida: critérios por elemento (flecha separada para vigas e lajes, item C.10.1b, em andamento); códigos dos critérios no formato CR1, CR2… (escolhido entre opções, porque "C30" colidiria com classe de concreto).
 - Texto base da NBR 6118:2023 ainda não chegou (a pasta `D:\OneDrive\PROJETOS\.NORMAS` não é acessível pela sessão na nuvem; Remote Control não oferece pastas do NOTE-RODRIGO). D-01, D-02 e D-04 seguem abertas.

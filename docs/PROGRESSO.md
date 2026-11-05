@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.13.2 Janela de redução de sobrecarga
+- `estructo_ui/janelas/reducao.py` (JanelaReducao), aberta pelo botão "Definir redução…" da aba Cargas; mesmo padrão do editor de vento (cópia, mesmo OK, um passo de desfazer). Redução desligada por padrão com faixa permanente da D-12; modelo NBR 6120:1980 carregável só para conferência (não liga nada); tabela pisos → % com origem por linha; exclusões por tipo e por pavimento; quadro por ocorrência (n, contribuintes, %, α, origem) vindo só do domínio; erros do domínio bloqueiam o OK.
+- Decisão de tela: pavimento removido na janela do edifício sai das exclusões da redução, exceto id que já era desconhecido no arquivo original (a validação continua acusando).
+- Revisão independente: 1ª rodada REPROVADA (resumo da aba Cargas desatualizado ao remover pavimento; id pendurado de pavimento criado e removido); 2ª rodada APROVADA (f5bdff6). Prints `docs/capturas/C13/` 01–13 (13 = correção do resumo) e `C13.png`.
+- Pendências (não bloqueiam): em 1366×768 a coluna Origem da tabela editável fica cortada e a coluna da esquerda pede rolagem; aviso "Modelo… carregado" permanece depois de trocar as origens.
+
 ## 05/11/2026 — D.2.1 Leitor das tabelas de conversão de camadas (LAYERST.DAT)
 - `estructo/exportacao/camadas_tqs.py`: leitor no formato da PLANEJAMENTO 13.5 (NOME, nível_TQS, campo3, cor), uma tabela por tipo de desenho escolhido pelo usuário (formas, armaduras), linha inválida vira problema com número da linha (nunca exceção por conteúdo), detecção explicada de codificação (BOM → ASCII → UTF-8 → cp1252), gravação sem troca silenciosa de caracteres.
 - Arquivos sintéticos em `tests/dados/` com nomes e valores inventados (nenhuma tripla da 13.5); `.gitattributes` preserva fins de linha; `.gitignore` ignora o arquivo real em qualquer grafia.

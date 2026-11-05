@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.12.2 Editor de vento
+- `estructo_ui/janelas/vento.py` (JanelaVento), aberto pelo botão da aba Cargas da janela Dados do edifício; dados com origem, direções (ângulo em °, Ca, largura), resultados por pavimento (cota N.O, z, S2, Vk, q em tf/m²) e forças por direção com total — tudo vindo de `estructo.cargas.vento`; faixa permanente "validado só contra os oráculos" (D-10, D-11); vento grava no mesmo OK/um passo de desfazer.
+- Velocidade convertida só na tela (a tabela global de grandezas e o ADR-0001 não mudaram; decisão de incluir "velocidade" no ADR fica para o Eng. Rodrigo).
+- Revisão independente: APROVADO (de31dcc, 619 testes; revisor conferiu à mão a linha da Cobertura e a força em X+ da captura). Prints `docs/capturas/C12/` 01–13 e `C12.png`.
+- Pendências (não bloqueiam): avisos de origem faltando estão na tela e deveriam ir para `_validar_vento`; não há como apagar o vento de um edifício; Ae só em m²; falta o desenho em elevação com setas de vento e os casos de carga (WX+, WY+) do Conceito A.
+
 ## 05/11/2026 — C.13.1 Redução de sobrecarga (domínio)
 - Feito em paralelo com o C.12.2 (tela do vento, ainda `[ ]`), fora da regra do "primeiro `[ ]`", porque os dois não se tocam (domínio × tela) e o Eng. Rodrigo pediu para seguir sem parar.
 - `estructo/normas/reducao_6120.py`, `estructo/cargas/reducao_sobrecarga.py`, `Edificio.reducao_sobrecarga`: redução desativada por padrão (0 %), tabela editável com origem por linha, tabela da NBR 6120:1980 2.2.1.8 só como modelo para conferência (não ativa nada), exclusões por tipo (padrão Térreo, Cobertura, Outro) e por pavimento, contagem de pisos acima do lance de pilar. Oráculos manuais refeitos pelo revisor.

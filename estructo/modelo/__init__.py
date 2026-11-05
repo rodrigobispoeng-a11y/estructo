@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from estructo.geometria.secoes import SecaoInvalida, validar_parametros
+from estructo.criterios import POR_CHAVE as POR_CHAVE_CRITERIO
 
 ERRO, AVISO = "erro", "aviso"
 
@@ -135,11 +136,15 @@ class Secao:
 
 @dataclass
 class Criterio:
+    """Sobrescrita de um critério do catálogo (`estructo.criterios`, PLANEJAMENTO 7.2).
+
+    `alvo` é o id do edifício, do pavimento ou do elemento; vazio no escopo escritório."""
     chave: str = ""
-    valor: Any = None
-    grandeza: str = "adimensional"
-    referencia: str = ""        # só o item da norma, nunca o texto
-    escopo: str = "projeto"
+    valor: float = 0.0
+    escopo: str = "escritório"
+    alvo: str = ""
+    autor: str = ""
+    data: str = ""               # dd/mm/aaaa da alteração
     id: str = field(default_factory=novo_id)
 
 
@@ -308,6 +313,30 @@ def validar(projeto: Projeto) -> list[Problema]:
             if not _finito(valor) or valor <= 0:
                 p.append(Problema(ERRO, f"{b}.overrides.{chave}", f"{s.nome}: valor substituto de {chave} deve ser maior que zero."))
     from estructo.normas.durabilidade_6118 import CLASSES_AGRESSIVIDADE, ELEMENTOS, classe_minima
+    ids_edificios = {e.id for e in projeto.edificios}
+    ids_pavimentos = {p_.id for e in projeto.edificios for p_ in e.pavimentos}
+    vistos_crit = set()
+    for i, c in enumerate(projeto.criterios):
+        b = f"criterios[{i}]"
+        d = POR_CHAVE_CRITERIO.get(c.chave)
+        if d is None:
+            p.append(Problema(ERRO, f"{b}.chave", f"Critério desconhecido: {c.chave}."))
+            continue
+        if c.escopo not in d.escopos:
+            p.append(Problema(ERRO, f"{b}.escopo", f"{d.rotulo}: escopo {c.escopo} não permitido "
+                                                  f"(permitidos: {', '.join(d.escopos)})."))
+        if not d.valido(c.valor):
+            p.append(Problema(ERRO, f"{b}.valor", f"{d.rotulo}: valor fora da faixa {d.minimo:g} a {d.maximo:g}."))
+        if c.escopo == "edifício" and c.alvo not in ids_edificios:
+            p.append(Problema(ERRO, f"{b}.alvo", f"{d.rotulo}: edifício não encontrado."))
+        elif c.escopo == "pavimento" and c.alvo not in ids_pavimentos:
+            p.append(Problema(ERRO, f"{b}.alvo", f"{d.rotulo}: pavimento não encontrado."))
+        elif c.escopo == "elemento" and not c.alvo.strip():
+            p.append(Problema(ERRO, f"{b}.alvo", f"{d.rotulo}: informe o elemento."))
+        chave_unica = (c.chave, c.escopo, c.alvo if c.escopo != "escritório" else "")
+        if chave_unica in vistos_crit:
+            p.append(Problema(ERRO, f"{b}.chave", f"{d.rotulo}: sobrescrita repetida no mesmo escopo e alvo."))
+        vistos_crit.add(chave_unica)
     if not projeto.regioes:
         p.append(Problema(ERRO, "regioes", "Nenhuma região de agressividade ambiental cadastrada."))
     nomes_regioes = [r.nome for r in projeto.regioes]

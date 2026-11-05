@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.7 Critérios como objeto
+- `estructo/criterios.py`: catálogo com padrão, faixa, unidade, item da norma, escopos permitidos e resultados afetados (γc, γs, γf, redução de rigidez de pilares, vigas e lajes, limite de γz para nós fixos, flecha visual l/250). `valor_efetivo` segue padrão → escritório → edifício → pavimento → elemento, com texto de origem (escopo, alvo, autor, data). `afetados` lista o que é invalidado. Padrões da 2014 também no perfil 2026 (DUVIDAS D-04).
+- Domínio: `Criterio` passa a ser a sobrescrita (chave, valor, escopo, alvo, autor, data); validação acusa chave desconhecida, escopo não permitido, valor fora da faixa, alvo inexistente e sobrescrita repetida.
+- `estructo_ui/janelas/criterios.py`: lista com valor efetivo, padrão, faixa, item e de onde vem; sobrescritas do critério selecionado por escopo; "Ao aplicar, serão invalidados: ..."; norma do projeto com aviso quando o perfil 2014 (só validação) é escolhido. Comando Critérios do ribbon e duplo clique no nó; o nó mostra quantas sobrescritas há e ganha o filho "Durabilidade e incêndio".
+- Escopo "elemento" existe no domínio e no cálculo do valor efetivo, mas a tela só oferece escritório, edifício e pavimento até haver elementos no modelo.
+- Captura `docs/capturas/C7.png`. Testes: 252 passando.
+- Próximo: C.8.
+
 ## 05/11/2026 — C.6 Durabilidade e incêndio
 - `estructo/normas/durabilidade_6118.py`: CAA I a IV, cobrimento nominal por elemento (laje, viga/pilar, em contato com o solo; concreto armado e protendido) pela tabela 7.2, Δc = 5 mm com controle rigoroso (7.4.7.4), classe mínima de concreto pela tabela 7.1. Valores da 2014 também no perfil 2026 (DUVIDAS D-02); concreto protendido em contato com o solo usa hipótese conservadora marcada na origem.
 - Domínio: `RegiaoDurabilidade` (CAA, controle rigoroso, cobrimento do usuário por elemento com justificativa obrigatória) e `Incendio` (TRRF, origem do TRRF, método). Validação: região sem nome, CAA desconhecida, cobrimento alterado sem justificativa (erro); concreto abaixo da classe mínima da pior CAA, TRRF ausente ou sem origem (aviso). Arquivo provisório lê e grava os dois.

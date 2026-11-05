@@ -25,6 +25,7 @@ from estructo_ui.comandos import RegistroComandos
 from estructo_ui.desfazer import AlterarValor
 from estructo_ui.inspector import Inspector
 from estructo_ui.janela_principal_util import faixa_aviso
+from estructo_ui.janelas.criterios import JanelaCriterios, SubstituirCriterios
 from estructo_ui.janelas.durabilidade import JanelaDurabilidade, SubstituirDurabilidade
 from estructo_ui.janelas.edificio import JanelaEdificio, SubstituirEdificio
 from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
@@ -378,6 +379,7 @@ class JanelaPrincipal(QMainWindow):
         self.lista_ocorrencias.clear()
         self._atualizar_no_pavimentos()
         self._atualizar_no_materiais()
+        self._atualizar_no_criterios()
         if self.projeto is None:
             self._estado("info", "Nenhum projeto aberto")
             return
@@ -408,6 +410,17 @@ class JanelaPrincipal(QMainWindow):
             no.appendRow(item_e)
         self.arvore.expand(no.index())
 
+    def _atualizar_no_criterios(self) -> None:
+        no = self.nos["Critérios"]
+        no.removeRows(0, no.rowCount())
+        n = len(self.projeto.criterios) if self.projeto else 0
+        no.setText(f"Critérios ({n} sobrescrita{'s' if n != 1 else ''})" if n else "Critérios")
+        if self.projeto is None:
+            return
+        item = QStandardItem(icone("info"), "Durabilidade e incêndio")
+        item.setData(("durabilidade",))
+        no.appendRow(item)
+
     def _atualizar_no_materiais(self) -> None:
         no = self.nos["Materiais"]
         no.removeRows(0, no.rowCount())
@@ -432,6 +445,8 @@ class JanelaPrincipal(QMainWindow):
         elif item is self.nos["Seções"] or (isinstance(dado, tuple) and dado[0] == "secao"):
             self.editar_secoes()
         elif item is self.nos["Critérios"]:
+            self.editar_criterios()
+        elif dado == ("durabilidade",):
             self.editar_durabilidade()
         elif isinstance(dado, tuple) and dado[0] in ("edificio", "pavimento"):
             self.editar_edificio(dado[1])
@@ -465,6 +480,14 @@ class JanelaPrincipal(QMainWindow):
         janela = JanelaSecoes(self.projeto, self)
         if janela.exec():
             self.pilha_desfazer.push(SubstituirSecoes(self.projeto, janela.secoes))
+
+    def editar_criterios(self) -> None:
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        janela = JanelaCriterios(self.projeto, self)
+        if janela.exec():
+            self.pilha_desfazer.push(SubstituirCriterios(self.projeto, janela.criterios(), janela.norma.currentText()))
 
     def editar_durabilidade(self) -> None:
         if self.projeto is None:
@@ -559,6 +582,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.pavimentos", self.editar_edificio)
         r.definir_acao("projeto.materiais", self.editar_materiais)
         r.definir_acao("projeto.secoes", self.editar_secoes)
+        r.definir_acao("projeto.criterios", self.editar_criterios)
         r.definir_acao("projeto.durabilidade", self.editar_durabilidade)
         r.definir_acao("projeto.incendio", self.editar_durabilidade)
         r.definir_acao("janela.paineis", self._mostrar_menu_paineis)

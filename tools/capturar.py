@@ -67,6 +67,15 @@ def criar(nome: str):
             RegiaoDurabilidade("Fundação", "III", cobrimentos_usuario={"em contato com o solo": 50.0},
                                justificativa="exemplo: exigência do contratante")],
             incendio=Incendio(60, "NBR 14432 tabela A.1 (exemplo)")))
+    if nome == "criterios":
+        from estructo.modelo import Criterio, Edificio, Obra, Pavimento, Projeto
+        from estructo_ui.janelas.criterios import JanelaCriterios
+        e = Edificio("Torre A", pavimentos=[Pavimento("Tipo", 0.0, 3.0)])
+        janela = JanelaCriterios(Projeto(obra=Obra("exemplo", autores=["Eng. Rodrigo"]), edificios=[e], criterios=[
+            Criterio("inercia_vigas", 0.5, "escritório", autor="Eng. Rodrigo", data="05/11/2026"),
+            Criterio("inercia_vigas", 0.35, "pavimento", e.pavimentos[0].id, "Eng. Rodrigo", "05/11/2026")]))
+        janela.lista.selectRow(4)
+        return janela
     raise SystemExit(f"tela desconhecida: {nome}")
 
 

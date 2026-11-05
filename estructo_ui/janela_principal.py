@@ -7,14 +7,15 @@ identificadas como "em construção".
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QSettings, QSize, Qt
-from PySide6.QtGui import QStandardItem, QStandardItemModel
+from PySide6.QtCore import QSettings, QSize, QStringListModel, Qt
+from PySide6.QtGui import QStandardItem, QStandardItemModel, QUndoStack
 from PySide6.QtWidgets import (
-    QCheckBox, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMenu,
+    QCheckBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMenu,
     QSplitter, QTabWidget, QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
 )
 
 import estructo
+from estructo_ui.comandos import RegistroComandos
 from estructo_ui.ribbon import ABAS, Ribbon
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
@@ -139,7 +140,11 @@ class JanelaPrincipal(QMainWindow):
         self.ribbon.currentChanged.connect(self._ao_trocar_aba)
         self.ribbon.setCurrentIndex(1)  # Modelagem, como no Conceito A
         self._ao_trocar_aba(1)
-        self.ribbon.comandoAcionado.connect(self._acionar)
+        self.registro = RegistroComandos(self.configuracoes, self)
+        self.pilha_desfazer = QUndoStack(self)
+        self.ribbon.comandoAcionado.connect(self.registro.executar)
+        for id_, botao in self.barra_topo.botoes.items():
+            botao.clicked.connect(lambda _=False, i=id_: self.registro.executar(i))
 
         # Centro: duas áreas de vistas lado a lado
         self.vistas_esquerda = self._area_de_vistas("Planta", "planta")
@@ -177,10 +182,7 @@ class JanelaPrincipal(QMainWindow):
         self.menu_paineis = QMenu("Painéis", self)
         for dock in self.paineis():
             self.menu_paineis.addAction(dock.toggleViewAction())
-        self._acoes = {
-            "janela.restaurar_layout": self.restaurar_layout_padrao,
-            "janela.paineis": self._mostrar_menu_paineis,
-        }
+        self._ligar_comandos()
 
         # Layout padrão guardado antes de aplicar o do usuário (B.3)
         self._geometria_padrao = self.saveGeometry()
@@ -314,18 +316,55 @@ class JanelaPrincipal(QMainWindow):
         self.menu_paineis.popup(botao.mapToGlobal(botao.rect().bottomLeft()))
 
     # --- comportamento -----------------------------------------------------------------
-    def _acionar(self, id_comando: str) -> None:
-        acao = self._acoes.get(id_comando)
-        if acao is None:
-            self._comando_em_construcao(id_comando)
-        else:
-            acao()
+    def _ligar_comandos(self) -> None:
+        r = self.registro
+        r.definir_acao("janela.restaurar_layout", self.restaurar_layout_padrao)
+        r.definir_acao("janela.paineis", self._mostrar_menu_paineis)
+        r.definir_acao("editar.desfazer", self.pilha_desfazer.undo)
+        r.definir_acao("editar.refazer", self.pilha_desfazer.redo)
+        r.definir_acao("programa.pesquisar", self._focar_pesquisa)
+        r.emConstrucao.connect(self._comando_em_construcao)
+        for comando in r.todos():  # atalhos valem na janela toda
+            self.addAction(r.qaction(comando.id, self))
+        for id_, botao in self.barra_topo.botoes.items():
+            botao.setToolTip(f"{r.obter(id_).rotulo} ({r.atalho(id_)})" if r.atalho(id_) else r.obter(id_).rotulo)
+        for id_, botao in self.ribbon.botoes.items():
+            if r.atalho(id_):
+                botao.setToolTip(f"{botao.text()} ({r.atalho(id_)})")
+        self.pilha_desfazer.canUndoChanged.connect(self.barra_topo.botoes["editar.desfazer"].setEnabled)
+        self.pilha_desfazer.canRedoChanged.connect(self.barra_topo.botoes["editar.refazer"].setEnabled)
+        self.barra_topo.botoes["editar.desfazer"].setEnabled(False)
+        self.barra_topo.botoes["editar.refazer"].setEnabled(False)
+        # Pesquisa de comandos na barra superior
+        self._texto_para_comando = {r.texto_de_pesquisa(c): c.id for c in r.todos()}
+        self.completador = QCompleter(QStringListModel(sorted(self._texto_para_comando)), self)
+        self.completador.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self.completador.setFilterMode(Qt.MatchFlag.MatchContains)
+        self.barra_topo.pesquisa.setCompleter(self.completador)
+        self.completador.activated.connect(self._executar_da_pesquisa)
+        self.barra_topo.pesquisa.returnPressed.connect(
+            lambda: self._executar_da_pesquisa(self.barra_topo.pesquisa.text()))
+
+    def _focar_pesquisa(self) -> None:
+        self.barra_topo.pesquisa.setFocus()
+        self.barra_topo.pesquisa.selectAll()
+
+    def _executar_da_pesquisa(self, texto: str) -> None:
+        id_comando = self._texto_para_comando.get(texto)
+        if id_comando is None:
+            achados = self.registro.pesquisar(texto)
+            if not achados:
+                self.statusBar().showMessage(f"Nenhum comando encontrado para '{texto}'", 4000)
+                return
+            id_comando = achados[0].id
+        self.barra_topo.pesquisa.clear()
+        self.registro.executar(id_comando)
 
     def _ao_trocar_aba(self, indice: int) -> None:
         self.barra_topo.ambiente.setText(self.ribbon.tabText(indice))
 
     def _comando_em_construcao(self, id_comando: str) -> None:
-        rotulo = self.ribbon.botoes[id_comando].text() if id_comando in self.ribbon.botoes else id_comando
+        rotulo = self.registro.obter(id_comando).rotulo
         mensagem = f"{rotulo}: comando em construção"
         self.lista_comandos.addItem(mensagem)
         self.statusBar().showMessage(mensagem, 4000)

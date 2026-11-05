@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — B.4 Sistema de comandos
+- `estructo_ui/comandos.py`: registro central (id, rótulo, ícone, aba, grupo, atalho). Ribbon, botões da barra superior, pesquisa e atalhos passam por `RegistroComandos.executar`; comando sem ação avisa "em construção".
+- Pesquisa na barra superior (Ctrl+F) com sugestões; Enter executa o primeiro achado; a pesquisa ignora acento e caixa ("consistencia" acha "Consistência do modelo").
+- Atalhos padrão: Ctrl+N/O/S, Ctrl+Z/Y, Ctrl+F, P (pilar), V (viga), L (laje). Configuráveis por usuário (`QSettings`, chave `atalhos/<id>`), com recusa de conflito e "restaurar padrão". A tela de edição dos atalhos fica na D.1.
+- `estructo_ui/desfazer.py`: `AlterarValor` sobre `QUndoStack`; alterações do mesmo alvo num mesmo gesto se fundem (arrastar contínuo = um desfazer). Botões desfazer/refazer habilitam conforme a pilha.
+- Testes: 47 passando.
+- Próximo: B.5.
+
 ## 05/11/2026 — B.3 Painéis acopláveis e layout salvo
 - Painéis movíveis, flutuantes, fecháveis e redimensionáveis (`QDockWidget`). Layout (geometria e estado) salvo ao fechar, por usuário do Windows (`QSettings`, registro HKCU\\Software\\EstructoCalc\\Estructo), e restaurado ao abrir. `VERSAO_LAYOUT` descarta layouts de versões antigas.
 - Aba Projeto, grupo Programa: "Painéis" (mostrar/ocultar cada painel) e "Restaurar layout padrão".

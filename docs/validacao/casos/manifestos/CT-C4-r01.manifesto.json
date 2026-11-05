@@ -1,0 +1,399 @@
+{
+  "formato": "estructo-manifesto-caso",
+  "versao_formato": 1,
+  "caso": {
+    "id_caso": "CT-C4",
+    "revisao": 1,
+    "titulo": "Calibrador de laje apoiada em pilar: apoio elástico e plastificação sobre pilares",
+    "versao_tqs": "V22",
+    "build_tqs": "",
+    "modulos_tqs": [],
+    "papel": "principal",
+    "norma_tqs": "NBR 6118:2014",
+    "perfil_norma_estructo": "NBR 6118:2014 (só validação)",
+    "modelo": "IV",
+    "modelo_descricao": "Edifício de 1 pavimento com laje lisa 10,3×10,3 m sobre 9 pilares (Modelo IV, grelha da laje); três execuções: ref, A (só o apoio da laje no pilar, PC-23/PC-24) e B (só a plastificação, PC-25).",
+    "compatibilizacao": "compatibilizado",
+    "criterios": [
+      {
+        "nome_tqs": "<nome a conferir: classe do concreto e agregado>",
+        "valor": "C30; granito ou gnaisse (prescrito pelo roteiro)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "—; Material.fck = 30 MPa, Material.agregado = granito ou gnaisse"
+      },
+      {
+        "nome_tqs": "<nome a conferir: peso específico do concreto armado>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "—; NBR 6118:2014 8.2.2 (25 kN/m³)"
+      },
+      {
+        "nome_tqs": "<nome a conferir: casos de carregamento e combinações>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-90; CR3 (γf); combinações: não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: ponderadores ELU divididos por 1,4>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-91; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: vinculação da base / SISEs>",
+        "valor": "base engastada, SISEs desligado (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-50; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: análise com efeito incremental>",
+        "valor": "desligada (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-03; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: processo P-Delta>",
+        "valor": "desligado (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-05; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: desaprumo global>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-65; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: vento (V0, S1, categoria, classe, S3, C.A., ângulos)>",
+        "valor": "sem casos de vento (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-60/PC-61; Vento, DirecaoVento (estructo/cargas/vento.py)"
+      }
+    ],
+    "parametros_calibracao": [
+      {
+        "nome_tqs": "<nome a conferir: módulo de elasticidade no Pórtico ELU e no ELS>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-07; não existe ainda (Eci/Ecs calculados)"
+      },
+      {
+        "nome_tqs": "OFFRIG",
+        "valor": "desligado (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-10; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: flexibilização das ligações viga-pilar>",
+        "valor": "desligada (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-11; não existe ainda"
+      },
+      {
+        "nome_tqs": "MULAXI",
+        "valor": "1,0 (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-12; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: divisor de inércia à torção de vigas>",
+        "valor": "padrão: <a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-13; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: redutores de rigidez do Pórtico ELU>",
+        "valor": "1,0 em vigas e pilares no Pórtico ELU (prescrito, igual nas três)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-14; CR4, CR5, CR6"
+      },
+      {
+        "nome_tqs": "<nome a conferir: apoio elástico independente / apoio de laje sobre pilar>",
+        "valor": "ref: padrão, <a ler na V22>; variante A: o oposto do padrão (único parâmetro que muda no par ref × A)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-23/PC-24; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: plastificação de apoios sobre pilares>",
+        "valor": "ref: padrão, <a ler na V22>; variante B: o oposto do padrão (único parâmetro que muda no par ref × B)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-25; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: espaçamento das barras da grelha de laje>",
+        "valor": "<a ler na V22> (igual nas três)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-20; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: divisor de inércia à torção das barras de laje>",
+        "valor": "<a ler na V22> (igual nas três)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-22; não existe ainda"
+      }
+    ],
+    "arquivos": [],
+    "revisao_repositorio": null,
+    "grandezas": [
+      {
+        "id": "ref-reac-soma",
+        "descricao": "[ref] Soma das reações dos 9 pilares",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACG-F-ELEM",
+        "local": "9 pilares",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "ref-reac-central",
+        "descricao": "[ref] Reação do pilar central P5",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-F-ELEM",
+        "local": "P5",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "ref-reac-borda",
+        "descricao": "[ref] Reação de um pilar de borda (P2; P4, P6 e P8 iguais)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-F-ELEM",
+        "local": "P2",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "ref-reac-canto",
+        "descricao": "[ref] Reação de um pilar de canto (P1; P3, P7 e P9 iguais)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-F-ELEM",
+        "local": "P1",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "ref-m-neg-p5",
+        "descricao": "[ref] Momento negativo por largura na faixa sobre P5 (tf·m/m como força: D-18 P5)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-LAJE-M-ELEM",
+        "local": "faixa X pelo eixo de P5",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "ref-m-pos-vao",
+        "descricao": "[ref] Momento positivo por largura no centro de um painel (tf·m/m como força: D-18 P5)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-LAJE-M-ELEM",
+        "local": "centro do painel P1-P2-P5-P4",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "ref-uz-painel",
+        "descricao": "[ref] Flecha elástica no centro de um painel (grelha)",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "centro do painel P1-P2-P5-P4",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a-reac-soma",
+        "descricao": "[a] Soma das reações dos 9 pilares",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACG-F-ELEM",
+        "local": "9 pilares",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a-reac-central",
+        "descricao": "[a] Reação do pilar central P5",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-F-ELEM",
+        "local": "P5",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a-reac-borda",
+        "descricao": "[a] Reação de um pilar de borda (P2; P4, P6 e P8 iguais)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-F-ELEM",
+        "local": "P2",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a-reac-canto",
+        "descricao": "[a] Reação de um pilar de canto (P1; P3, P7 e P9 iguais)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-F-ELEM",
+        "local": "P1",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a-m-neg-p5",
+        "descricao": "[a] Momento negativo por largura na faixa sobre P5 (tf·m/m como força: D-18 P5)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-LAJE-M-ELEM",
+        "local": "faixa X pelo eixo de P5",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a-m-pos-vao",
+        "descricao": "[a] Momento positivo por largura no centro de um painel (tf·m/m como força: D-18 P5)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-LAJE-M-ELEM",
+        "local": "centro do painel P1-P2-P5-P4",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a-uz-painel",
+        "descricao": "[a] Flecha elástica no centro de um painel (grelha)",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "centro do painel P1-P2-P5-P4",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b-reac-soma",
+        "descricao": "[b] Soma das reações dos 9 pilares",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACG-F-ELEM",
+        "local": "9 pilares",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b-reac-central",
+        "descricao": "[b] Reação do pilar central P5",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-F-ELEM",
+        "local": "P5",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b-reac-borda",
+        "descricao": "[b] Reação de um pilar de borda (P2; P4, P6 e P8 iguais)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-F-ELEM",
+        "local": "P2",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b-reac-canto",
+        "descricao": "[b] Reação de um pilar de canto (P1; P3, P7 e P9 iguais)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-F-ELEM",
+        "local": "P1",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b-m-neg-p5",
+        "descricao": "[b] Momento negativo por largura na faixa sobre P5 (tf·m/m como força: D-18 P5)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-LAJE-M-ELEM",
+        "local": "faixa X pelo eixo de P5",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b-m-pos-vao",
+        "descricao": "[b] Momento positivo por largura no centro de um painel (tf·m/m como força: D-18 P5)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-LAJE-M-ELEM",
+        "local": "centro do painel P1-P2-P5-P4",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b-uz-painel",
+        "descricao": "[b] Flecha elástica no centro de um painel (grelha)",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "centro do painel P1-P2-P5-P4",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      }
+    ],
+    "limitacoes": [
+      {
+        "descricao": "Unidade e resolução de impressão de cada listagem a confirmar na extração (D-18 P1); as unidades das grandezas deste rascunho são hipótese.",
+        "afeta_conclusao": false
+      },
+      {
+        "descricao": "Nomes, caminhos e valores padrão dos parâmetros a conferir na tela da V22 (D-17); os marcadores <...> deste rascunho são substituídos pelo texto lido no TQS.",
+        "afeta_conclusao": false
+      },
+      {
+        "descricao": "Momento por largura de laje não tem grandeza própria no esquema (D-18 P5); registrado como força em tf.",
+        "afeta_conclusao": false
+      },
+      {
+        "descricao": "Picos de momento junto a pilares ficam fora da tolerância até haver regra de extração e estudo de malha (TOLERANCIAS R9); compara-se por faixa.",
+        "afeta_conclusao": true
+      },
+      {
+        "descricao": "Laje lisa no Modelo IV a confirmar (D-19 P10); se o TQS exigir Modelo VI, o campo modelo muda.",
+        "afeta_conclusao": true
+      }
+    ],
+    "estado": "rascunho",
+    "executado": null,
+    "conferido": null,
+    "aceito": null,
+    "roteiro": "docs/validacao/casos/CT-C4.md",
+    "observacoes": "Rascunho público do E.8, sem nenhum valor do TQS. Tolerâncias referenciadas: docs/validacao/TOLERANCIAS.md v1-proposta (não aprovada). O manifesto real (build, módulos, arquivos, hashes) fica no estructo-baselines (D-15). Hipóteses do rascunho: DUVIDAS D-19. execuções ref, A e B (pastas separadas, mesmo build)"
+  }
+}

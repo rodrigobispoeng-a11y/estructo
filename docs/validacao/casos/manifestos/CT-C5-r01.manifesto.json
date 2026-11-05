@@ -1,0 +1,328 @@
+{
+  "formato": "estructo-manifesto-caso",
+  "versao_formato": 1,
+  "caso": {
+    "id_caso": "CT-C5",
+    "revisao": 1,
+    "titulo": "Calibrador de redutores de rigidez: Pórtico ELU × Pórtico ELS e redutores padrão × 1,0",
+    "versao_tqs": "V22",
+    "build_tqs": "",
+    "modulos_tqs": [],
+    "papel": "principal",
+    "norma_tqs": "NBR 6118:2014",
+    "perfil_norma_estructo": "NBR 6118:2014 (só validação)",
+    "modelo": "IV",
+    "modelo_descricao": "Edifício de 4 pavimentos em Modelo IV (4 pilares, vigas de borda e laje por pavimento); duas execuções: ref (redutores padrão) e A (redutores do Pórtico ELU iguais a 1,0); comparação no pórtico espacial ELU e ELS.",
+    "compatibilizacao": "compatibilizado",
+    "criterios": [
+      {
+        "nome_tqs": "<nome a conferir: classe do concreto e agregado>",
+        "valor": "C30; granito ou gnaisse (prescrito pelo roteiro)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "—; Material.fck = 30 MPa, Material.agregado = granito ou gnaisse"
+      },
+      {
+        "nome_tqs": "<nome a conferir: peso específico do concreto armado>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "—; NBR 6118:2014 8.2.2 (25 kN/m³)"
+      },
+      {
+        "nome_tqs": "<nome a conferir: casos de carregamento e combinações>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-90; CR3 (γf); combinações: não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: ponderadores ELU divididos por 1,4>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-91; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: vinculação da base / SISEs>",
+        "valor": "base engastada, SISEs desligado (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-50; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: análise com efeito incremental>",
+        "valor": "desligada (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-03; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: processo P-Delta>",
+        "valor": "desligado (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-05; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: desaprumo global>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-65; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: vento (V0, S1, categoria, classe, S3, C.A., ângulos)>",
+        "valor": "V0 30 m/s; S1 1,00; categoria IV; classe A; S3 1,00; C.A. 1,00 informado; 0° (+X) e 90° (+Y) (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-60/PC-61; Vento, DirecaoVento (estructo/cargas/vento.py)"
+      },
+      {
+        "nome_tqs": "<nome a conferir: carregamento vertical considerado no γz>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-74; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: limite do γz para nós fixos>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-70; CR7"
+      }
+    ],
+    "parametros_calibracao": [
+      {
+        "nome_tqs": "<nome a conferir: módulo de elasticidade no Pórtico ELU e no ELS>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-07; não existe ainda (Eci/Ecs calculados)"
+      },
+      {
+        "nome_tqs": "OFFRIG",
+        "valor": "padrão, <a ler na V22> (igual nas duas)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-10; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: flexibilização das ligações viga-pilar>",
+        "valor": "padrão, <a ler na V22> (igual nas duas)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-11; não existe ainda"
+      },
+      {
+        "nome_tqs": "MULAXI",
+        "valor": "padrão, <a ler na V22> (igual nas duas)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-12; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: divisor de inércia à torção de vigas>",
+        "valor": "padrão: <a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-13; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: redutores de rigidez do Pórtico ELU>",
+        "valor": "ref: padrão, <a ler na V22>; variante A: 1,0 em vigas e pilares (único parâmetro que muda no par ref × A)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-14; CR4, CR5, CR6"
+      }
+    ],
+    "arquivos": [],
+    "revisao_repositorio": null,
+    "grandezas": [
+      {
+        "id": "ref-vento-x-pav4",
+        "descricao": "[ref] Força de vento 0° no pavimento 4",
+        "nivel": "VAL-02",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-VENTO-F",
+        "local": "pavimento 4",
+        "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      },
+      {
+        "id": "ref-elu-ux-pav4",
+        "descricao": "[ref] Deslocamento X do pavimento 4 no Pórtico ELU",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "pavimento 4",
+        "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      },
+      {
+        "id": "ref-els-ux-pav4",
+        "descricao": "[ref] Deslocamento X do pavimento 4 no Pórtico ELS",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "pavimento 4",
+        "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      },
+      {
+        "id": "ref-elu-uy-pav4",
+        "descricao": "[ref] Deslocamento Y do pavimento 4 no Pórtico ELU",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "pavimento 4",
+        "combinacao": "caso simples de vento 90° (+Y)"
+      },
+      {
+        "id": "ref-els-uy-pav4",
+        "descricao": "[ref] Deslocamento Y do pavimento 4 no Pórtico ELS",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "pavimento 4",
+        "combinacao": "caso simples de vento 90° (+Y)"
+      },
+      {
+        "id": "ref-gamaz-x",
+        "descricao": "[ref] γz na direção X",
+        "nivel": "VAL-04",
+        "grandeza": "adimensional",
+        "unidade": "",
+        "fonte": null,
+        "tolerancia_ref": "TOL-GAMAZ-ELEM",
+        "local": "edifício",
+        "combinacao": "combinação que o TQS usa no γz"
+      },
+      {
+        "id": "ref-gamaz-y",
+        "descricao": "[ref] γz na direção Y",
+        "nivel": "VAL-04",
+        "grandeza": "adimensional",
+        "unidade": "",
+        "fonte": null,
+        "tolerancia_ref": "TOL-GAMAZ-ELEM",
+        "local": "edifício",
+        "combinacao": "combinação que o TQS usa no γz"
+      },
+      {
+        "id": "ref-p1-m-base-x",
+        "descricao": "[ref] Momento na base de P1 no vento 0° (Pórtico ELU)",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-M-ELEM",
+        "local": "base de P1",
+        "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      },
+      {
+        "id": "a-vento-x-pav4",
+        "descricao": "[a] Força de vento 0° no pavimento 4",
+        "nivel": "VAL-02",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-VENTO-F",
+        "local": "pavimento 4",
+        "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      },
+      {
+        "id": "a-elu-ux-pav4",
+        "descricao": "[a] Deslocamento X do pavimento 4 no Pórtico ELU",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "pavimento 4",
+        "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      },
+      {
+        "id": "a-els-ux-pav4",
+        "descricao": "[a] Deslocamento X do pavimento 4 no Pórtico ELS",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "pavimento 4",
+        "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      },
+      {
+        "id": "a-elu-uy-pav4",
+        "descricao": "[a] Deslocamento Y do pavimento 4 no Pórtico ELU",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "pavimento 4",
+        "combinacao": "caso simples de vento 90° (+Y)"
+      },
+      {
+        "id": "a-els-uy-pav4",
+        "descricao": "[a] Deslocamento Y do pavimento 4 no Pórtico ELS",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "pavimento 4",
+        "combinacao": "caso simples de vento 90° (+Y)"
+      },
+      {
+        "id": "a-gamaz-x",
+        "descricao": "[a] γz na direção X",
+        "nivel": "VAL-04",
+        "grandeza": "adimensional",
+        "unidade": "",
+        "fonte": null,
+        "tolerancia_ref": "TOL-GAMAZ-ELEM",
+        "local": "edifício",
+        "combinacao": "combinação que o TQS usa no γz"
+      },
+      {
+        "id": "a-gamaz-y",
+        "descricao": "[a] γz na direção Y",
+        "nivel": "VAL-04",
+        "grandeza": "adimensional",
+        "unidade": "",
+        "fonte": null,
+        "tolerancia_ref": "TOL-GAMAZ-ELEM",
+        "local": "edifício",
+        "combinacao": "combinação que o TQS usa no γz"
+      },
+      {
+        "id": "a-p1-m-base-x",
+        "descricao": "[a] Momento na base de P1 no vento 0° (Pórtico ELU)",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-M-ELEM",
+        "local": "base de P1",
+        "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      }
+    ],
+    "limitacoes": [
+      {
+        "descricao": "Unidade e resolução de impressão de cada listagem a confirmar na extração (D-18 P1); as unidades das grandezas deste rascunho são hipótese.",
+        "afeta_conclusao": false
+      },
+      {
+        "descricao": "Nomes, caminhos e valores padrão dos parâmetros a conferir na tela da V22 (D-17); os marcadores <...> deste rascunho são substituídos pelo texto lido no TQS.",
+        "afeta_conclusao": false
+      },
+      {
+        "descricao": "Módulo de elasticidade de cada pórtico (PC-07) desconhecido; o oráculo de proporção depende dele (D-17 P3).",
+        "afeta_conclusao": true
+      },
+      {
+        "descricao": "O Estructo ainda não separa Pórtico ELU e ELS nem calcula γz (PLANEJAMENTO 6.5); só a variante A é reproduzível hoje.",
+        "afeta_conclusao": true
+      }
+    ],
+    "estado": "rascunho",
+    "executado": null,
+    "conferido": null,
+    "aceito": null,
+    "roteiro": "docs/validacao/casos/CT-C5.md",
+    "observacoes": "Rascunho público do E.8, sem nenhum valor do TQS. Tolerâncias referenciadas: docs/validacao/TOLERANCIAS.md v1-proposta (não aprovada). O manifesto real (build, módulos, arquivos, hashes) fica no estructo-baselines (D-15). Hipóteses do rascunho: DUVIDAS D-19. execuções ref e A (pastas separadas, mesmo build)"
+  }
+}

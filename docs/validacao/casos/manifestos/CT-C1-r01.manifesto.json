@@ -1,0 +1,371 @@
+{
+  "formato": "estructo-manifesto-caso",
+  "versao_formato": 1,
+  "caso": {
+    "id_caso": "CT-C1",
+    "revisao": 1,
+    "titulo": "Calibrador viga-pilar: trecho rígido (OFFRIG) e flexibilização da ligação",
+    "versao_tqs": "V22",
+    "build_tqs": "",
+    "modulos_tqs": [],
+    "papel": "principal",
+    "norma_tqs": "NBR 6118:2014",
+    "perfil_norma_estructo": "NBR 6118:2014 (só validação)",
+    "modelo": "IV",
+    "modelo_descricao": "Edifício de 1 pavimento em Modelo IV com um pórtico plano (pilares 20×60); três execuções: ref, A (só PC-10 invertido) e B (só PC-11 invertido); comparação no pórtico espacial.",
+    "compatibilizacao": "compatibilizado",
+    "criterios": [
+      {
+        "nome_tqs": "<nome a conferir: classe do concreto e agregado>",
+        "valor": "C30; granito ou gnaisse (prescrito pelo roteiro)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "—; Material.fck = 30 MPa, Material.agregado = granito ou gnaisse"
+      },
+      {
+        "nome_tqs": "<nome a conferir: peso específico do concreto armado>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "—; NBR 6118:2014 8.2.2 (25 kN/m³)"
+      },
+      {
+        "nome_tqs": "<nome a conferir: casos de carregamento e combinações>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-90; CR3 (γf); combinações: não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: ponderadores ELU divididos por 1,4>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-91; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: vinculação da base / SISEs>",
+        "valor": "base engastada, SISEs desligado (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-50; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: análise com efeito incremental>",
+        "valor": "desligada (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-03; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: processo P-Delta>",
+        "valor": "desligado (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-05; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: desaprumo global>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-65; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: vento (V0, S1, categoria, classe, S3, C.A., ângulos)>",
+        "valor": "V0 30 m/s; S1 1,00; categoria IV; classe A; S3 1,00; C.A. 1,00 informado; só 0° (+X) (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-60/PC-61; Vento, DirecaoVento (estructo/cargas/vento.py)"
+      }
+    ],
+    "parametros_calibracao": [
+      {
+        "nome_tqs": "<nome a conferir: módulo de elasticidade no Pórtico ELU e no ELS>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-07; não existe ainda (Eci/Ecs calculados)"
+      },
+      {
+        "nome_tqs": "OFFRIG",
+        "valor": "ref: padrão, <a ler na V22>; variante A: o oposto do padrão (único parâmetro que muda no par ref × A)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-10; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: flexibilização das ligações viga-pilar>",
+        "valor": "ref: padrão, <a ler na V22>; variante B: o oposto do padrão (único parâmetro que muda no par ref × B)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-11; não existe ainda"
+      },
+      {
+        "nome_tqs": "MULAXI",
+        "valor": "1,0 (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-12; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: divisor de inércia à torção de vigas>",
+        "valor": "padrão: <a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-13; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: redutores de rigidez do Pórtico ELU>",
+        "valor": "1,0 em vigas e pilares no Pórtico ELU (prescrito, igual nas três)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-14; CR4, CR5, CR6"
+      }
+    ],
+    "arquivos": [],
+    "revisao_repositorio": null,
+    "grandezas": [
+      {
+        "id": "ref-v1-m-eixo",
+        "descricao": "[ref] Momento negativo de V1 no eixo de P1",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V1, eixo de P1",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "ref-v1-m-face",
+        "descricao": "[ref] Momento negativo de V1 na face de P1 (30 cm do eixo)",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V1, face de P1",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "ref-v1-m-meio",
+        "descricao": "[ref] Momento positivo de V1 no meio do vão",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V1, meio do vão",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "ref-p1-m-topo",
+        "descricao": "[ref] Momento em P1 no topo",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "P1, topo",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "ref-p1-m-base",
+        "descricao": "[ref] Momento em P1 na base",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-M-ELEM",
+        "local": "base de P1",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "ref-ux",
+        "descricao": "[ref] Deslocamento horizontal do topo (Pórtico ELS)",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "topo de P1 e P2",
+        "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      },
+      {
+        "id": "ref-p1-m-base-h",
+        "descricao": "[ref] Momento na base de P1 sob a força horizontal",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-M-ELEM",
+        "local": "base de P1",
+        "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      },
+      {
+        "id": "a-v1-m-eixo",
+        "descricao": "[a] Momento negativo de V1 no eixo de P1",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V1, eixo de P1",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a-v1-m-face",
+        "descricao": "[a] Momento negativo de V1 na face de P1 (30 cm do eixo)",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V1, face de P1",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a-v1-m-meio",
+        "descricao": "[a] Momento positivo de V1 no meio do vão",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V1, meio do vão",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a-p1-m-topo",
+        "descricao": "[a] Momento em P1 no topo",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "P1, topo",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a-p1-m-base",
+        "descricao": "[a] Momento em P1 na base",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-M-ELEM",
+        "local": "base de P1",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a-ux",
+        "descricao": "[a] Deslocamento horizontal do topo (Pórtico ELS)",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "topo de P1 e P2",
+        "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      },
+      {
+        "id": "a-p1-m-base-h",
+        "descricao": "[a] Momento na base de P1 sob a força horizontal",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-M-ELEM",
+        "local": "base de P1",
+        "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      },
+      {
+        "id": "b-v1-m-eixo",
+        "descricao": "[b] Momento negativo de V1 no eixo de P1",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V1, eixo de P1",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b-v1-m-face",
+        "descricao": "[b] Momento negativo de V1 na face de P1 (30 cm do eixo)",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V1, face de P1",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b-v1-m-meio",
+        "descricao": "[b] Momento positivo de V1 no meio do vão",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V1, meio do vão",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b-p1-m-topo",
+        "descricao": "[b] Momento em P1 no topo",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "P1, topo",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b-p1-m-base",
+        "descricao": "[b] Momento em P1 na base",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-M-ELEM",
+        "local": "base de P1",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b-ux",
+        "descricao": "[b] Deslocamento horizontal do topo (Pórtico ELS)",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "topo de P1 e P2",
+        "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      },
+      {
+        "id": "b-p1-m-base-h",
+        "descricao": "[b] Momento na base de P1 sob a força horizontal",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-M-ELEM",
+        "local": "base de P1",
+        "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      }
+    ],
+    "limitacoes": [
+      {
+        "descricao": "Unidade e resolução de impressão de cada listagem a confirmar na extração (D-18 P1); as unidades das grandezas deste rascunho são hipótese.",
+        "afeta_conclusao": false
+      },
+      {
+        "descricao": "Nomes, caminhos e valores padrão dos parâmetros a conferir na tela da V22 (D-17); os marcadores <...> deste rascunho são substituídos pelo texto lido no TQS.",
+        "afeta_conclusao": false
+      },
+      {
+        "descricao": "Valor da mola da flexibilização (LEPMOL/REDMOL ou equivalente no pórtico) desconhecido (PC-11): a variante B só tem oráculo de limites, e o Estructo ainda não tem a mola.",
+        "afeta_conclusao": true
+      },
+      {
+        "descricao": "Se OFFRIG também cria trecho rígido vertical no pilar (altura da viga), o oráculo com trecho rígido muda (D-19 P9).",
+        "afeta_conclusao": true
+      }
+    ],
+    "estado": "rascunho",
+    "executado": null,
+    "conferido": null,
+    "aceito": null,
+    "roteiro": "docs/validacao/casos/CT-C1.md",
+    "observacoes": "Rascunho público do E.8, sem nenhum valor do TQS. Tolerâncias referenciadas: docs/validacao/TOLERANCIAS.md v1-proposta (não aprovada). O manifesto real (build, módulos, arquivos, hashes) fica no estructo-baselines (D-15). Hipóteses do rascunho: DUVIDAS D-19. execuções ref, A e B (pastas separadas, mesmo build)"
+  }
+}

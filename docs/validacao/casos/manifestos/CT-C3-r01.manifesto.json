@@ -1,0 +1,482 @@
+{
+  "formato": "estructo-manifesto-caso",
+  "versao_formato": 1,
+  "caso": {
+    "id_caso": "CT-C3",
+    "revisao": 1,
+    "titulo": "Calibrador de torção: divisor de inércia à torção de vigas (PC-13) e de lajes (PC-22)",
+    "versao_tqs": "V22",
+    "build_tqs": "",
+    "modulos_tqs": [],
+    "papel": "principal",
+    "norma_tqs": "NBR 6118:2014",
+    "perfil_norma_estructo": "NBR 6118:2014 (só validação)",
+    "modelo": "IV",
+    "modelo_descricao": "Edifício de 1 pavimento em Modelo IV com duas estruturas: A (viga apoiada em viga, torção de compatibilidade) e B (laje 4×4 m sobre quatro vigas); cinco execuções: ref, A1 e A2 (só PC-13), B1 e B2 (só PC-22). Vigas no pórtico espacial; laje na grelha.",
+    "compatibilizacao": "compatibilizado",
+    "criterios": [
+      {
+        "nome_tqs": "<nome a conferir: classe do concreto e agregado>",
+        "valor": "C30; granito ou gnaisse (prescrito pelo roteiro)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "—; Material.fck = 30 MPa, Material.agregado = granito ou gnaisse"
+      },
+      {
+        "nome_tqs": "<nome a conferir: peso específico do concreto armado>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "—; NBR 6118:2014 8.2.2 (25 kN/m³)"
+      },
+      {
+        "nome_tqs": "<nome a conferir: casos de carregamento e combinações>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-90; CR3 (γf); combinações: não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: ponderadores ELU divididos por 1,4>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-91; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: vinculação da base / SISEs>",
+        "valor": "base engastada, SISEs desligado (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-50; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: análise com efeito incremental>",
+        "valor": "desligada (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-03; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: processo P-Delta>",
+        "valor": "desligado (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-05; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: desaprumo global>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-65; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: vento (V0, S1, categoria, classe, S3, C.A., ângulos)>",
+        "valor": "sem casos de vento (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-60/PC-61; Vento, DirecaoVento (estructo/cargas/vento.py)"
+      }
+    ],
+    "parametros_calibracao": [
+      {
+        "nome_tqs": "<nome a conferir: módulo de elasticidade no Pórtico ELU e no ELS>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-07; não existe ainda (Eci/Ecs calculados)"
+      },
+      {
+        "nome_tqs": "OFFRIG",
+        "valor": "desligado (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-10; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: flexibilização das ligações viga-pilar>",
+        "valor": "desligada (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-11; não existe ainda"
+      },
+      {
+        "nome_tqs": "MULAXI",
+        "valor": "1,0 (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-12; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: divisor de inércia à torção de vigas>",
+        "valor": "ref: padrão, <a ler na V22>; A1: 1,0; A2: valor alto (100 ou o máximo aceito); B1 e B2: padrão",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-13; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: redutores de rigidez do Pórtico ELU>",
+        "valor": "1,0 em vigas e pilares no Pórtico ELU (prescrito, igual em todas)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-14; CR4, CR5, CR6"
+      },
+      {
+        "nome_tqs": "<nome a conferir: divisor de inércia à torção das barras de laje>",
+        "valor": "ref, A1, A2: padrão, <a ler na V22>; B1: 1,0; B2: valor alto (100 ou o máximo aceito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-22; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: espaçamento das barras da grelha de laje>",
+        "valor": "<a ler na V22> (igual em todas)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-20; não existe ainda"
+      }
+    ],
+    "arquivos": [],
+    "revisao_repositorio": null,
+    "grandezas": [
+      {
+        "id": "ref-v1-t-esq",
+        "descricao": "[ref] Torção em V1 entre P1 e o cruzamento",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V1, metade esquerda",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "ref-v1-t-dir",
+        "descricao": "[ref] Torção em V1 entre o cruzamento e P2",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V1, metade direita",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "ref-v2-m-cruz",
+        "descricao": "[ref] Momento de V2 no cruzamento com V1",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V2, eixo de V1",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "ref-v2-m-p3",
+        "descricao": "[ref] Momento negativo de V2 no eixo de P3",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V2, eixo de P3",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "ref-v2-m-max",
+        "descricao": "[ref] Momento positivo máximo de V2",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V2, vão",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "ref-uz-cruz",
+        "descricao": "[ref] Deslocamento vertical do cruzamento (Pórtico ELS)",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "cruzamento V1 × V2",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a1-v1-t-esq",
+        "descricao": "[a1] Torção em V1 entre P1 e o cruzamento",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V1, metade esquerda",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a1-v1-t-dir",
+        "descricao": "[a1] Torção em V1 entre o cruzamento e P2",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V1, metade direita",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a1-v2-m-cruz",
+        "descricao": "[a1] Momento de V2 no cruzamento com V1",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V2, eixo de V1",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a1-v2-m-p3",
+        "descricao": "[a1] Momento negativo de V2 no eixo de P3",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V2, eixo de P3",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a1-v2-m-max",
+        "descricao": "[a1] Momento positivo máximo de V2",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V2, vão",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a1-uz-cruz",
+        "descricao": "[a1] Deslocamento vertical do cruzamento (Pórtico ELS)",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "cruzamento V1 × V2",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a2-v1-t-esq",
+        "descricao": "[a2] Torção em V1 entre P1 e o cruzamento",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V1, metade esquerda",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a2-v1-t-dir",
+        "descricao": "[a2] Torção em V1 entre o cruzamento e P2",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V1, metade direita",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a2-v2-m-cruz",
+        "descricao": "[a2] Momento de V2 no cruzamento com V1",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V2, eixo de V1",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a2-v2-m-p3",
+        "descricao": "[a2] Momento negativo de V2 no eixo de P3",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V2, eixo de P3",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a2-v2-m-max",
+        "descricao": "[a2] Momento positivo máximo de V2",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V2, vão",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a2-uz-cruz",
+        "descricao": "[a2] Deslocamento vertical do cruzamento (Pórtico ELS)",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "cruzamento V1 × V2",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "ref-l1-mx-centro",
+        "descricao": "[ref] Momento fletor da laje por largura, direção X, faixa central (tf·m/m registrado como força: D-18 P5)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-LAJE-M-ELEM",
+        "local": "L1, faixa central X",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "ref-l1-my-centro",
+        "descricao": "[ref] Momento fletor da laje por largura, direção Y, faixa central (tf·m/m registrado como força: D-18 P5)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-LAJE-M-ELEM",
+        "local": "L1, faixa central Y",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "ref-l1-uz-centro",
+        "descricao": "[ref] Flecha elástica do centro da laje (grelha)",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "L1, centro",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "ref-reac-soma",
+        "descricao": "[ref] Soma das reações da grelha da estrutura B",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACG-F-ELEM",
+        "local": "apoios da grelha B",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b1-l1-mx-centro",
+        "descricao": "[b1] Momento fletor da laje por largura, direção X, faixa central (tf·m/m registrado como força: D-18 P5)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-LAJE-M-ELEM",
+        "local": "L1, faixa central X",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b1-l1-my-centro",
+        "descricao": "[b1] Momento fletor da laje por largura, direção Y, faixa central (tf·m/m registrado como força: D-18 P5)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-LAJE-M-ELEM",
+        "local": "L1, faixa central Y",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b1-l1-uz-centro",
+        "descricao": "[b1] Flecha elástica do centro da laje (grelha)",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "L1, centro",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b1-reac-soma",
+        "descricao": "[b1] Soma das reações da grelha da estrutura B",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACG-F-ELEM",
+        "local": "apoios da grelha B",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b2-l1-mx-centro",
+        "descricao": "[b2] Momento fletor da laje por largura, direção X, faixa central (tf·m/m registrado como força: D-18 P5)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-LAJE-M-ELEM",
+        "local": "L1, faixa central X",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b2-l1-my-centro",
+        "descricao": "[b2] Momento fletor da laje por largura, direção Y, faixa central (tf·m/m registrado como força: D-18 P5)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-LAJE-M-ELEM",
+        "local": "L1, faixa central Y",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b2-l1-uz-centro",
+        "descricao": "[b2] Flecha elástica do centro da laje (grelha)",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "L1, centro",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b2-reac-soma",
+        "descricao": "[b2] Soma das reações da grelha da estrutura B",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACG-F-ELEM",
+        "local": "apoios da grelha B",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      }
+    ],
+    "limitacoes": [
+      {
+        "descricao": "Unidade e resolução de impressão de cada listagem a confirmar na extração (D-18 P1); as unidades das grandezas deste rascunho são hipótese.",
+        "afeta_conclusao": false
+      },
+      {
+        "descricao": "Nomes, caminhos e valores padrão dos parâmetros a conferir na tela da V22 (D-17); os marcadores <...> deste rascunho são substituídos pelo texto lido no TQS.",
+        "afeta_conclusao": false
+      },
+      {
+        "descricao": "Momento por largura de laje não tem grandeza própria no esquema (D-18 P5); registrado como força em tf.",
+        "afeta_conclusao": false
+      },
+      {
+        "descricao": "A grelha do TQS e a futura malha do Estructo podem ter discretizações diferentes; momentos de laje só com a mesma malha (TOLERANCIAS R9).",
+        "afeta_conclusao": true
+      }
+    ],
+    "estado": "rascunho",
+    "executado": null,
+    "conferido": null,
+    "aceito": null,
+    "roteiro": "docs/validacao/casos/CT-C3.md",
+    "observacoes": "Rascunho público do E.8, sem nenhum valor do TQS. Tolerâncias referenciadas: docs/validacao/TOLERANCIAS.md v1-proposta (não aprovada). O manifesto real (build, módulos, arquivos, hashes) fica no estructo-baselines (D-15). Hipóteses do rascunho: DUVIDAS D-19. execuções ref, A1, A2, B1, B2 (pastas separadas, mesmo build)"
+  }
+}

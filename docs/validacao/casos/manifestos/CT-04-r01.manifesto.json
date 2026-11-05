@@ -1,0 +1,339 @@
+{
+  "formato": "estructo-manifesto-caso",
+  "versao_formato": 1,
+  "caso": {
+    "id_caso": "CT-04",
+    "revisao": 1,
+    "titulo": "Liberações (rótulas), apoio elástico (viga sobre viga) e diafragma",
+    "versao_tqs": "V22",
+    "build_tqs": "",
+    "modulos_tqs": [],
+    "papel": "principal",
+    "norma_tqs": "NBR 6118:2014",
+    "perfil_norma_estructo": "NBR 6118:2014 (só validação)",
+    "modelo": "IV",
+    "modelo_descricao": "Dois edifícios de 1 pavimento em Modelo IV: CT04AB (vigas articuladas e viga contínua sobre viga, só carga vertical) e CT04C (quatro pilares, quatro vigas e laje, carga horizontal); comparação no pórtico espacial.",
+    "compatibilizacao": "compatibilizado",
+    "criterios": [
+      {
+        "nome_tqs": "<nome a conferir: classe do concreto e agregado>",
+        "valor": "C30; granito ou gnaisse (prescrito pelo roteiro)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "—; Material.fck = 30 MPa, Material.agregado = granito ou gnaisse"
+      },
+      {
+        "nome_tqs": "<nome a conferir: peso específico do concreto armado>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "—; NBR 6118:2014 8.2.2 (25 kN/m³)"
+      },
+      {
+        "nome_tqs": "<nome a conferir: casos de carregamento e combinações>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-90; CR3 (γf); combinações: não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: ponderadores ELU divididos por 1,4>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-91; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: vinculação da base / SISEs>",
+        "valor": "base engastada, SISEs desligado (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-50; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: análise com efeito incremental>",
+        "valor": "desligada (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-03; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: processo P-Delta>",
+        "valor": "desligado (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-05; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: desaprumo global>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-65; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: vento (V0, S1, categoria, classe, S3, C.A., ângulos)>",
+        "valor": "V0 30 m/s; S1 1,00; categoria IV; classe A; S3 1,00; C.A. 1,00 informado; só 0° (+X) (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-60/PC-61; Vento, DirecaoVento (estructo/cargas/vento.py)"
+      }
+    ],
+    "parametros_calibracao": [
+      {
+        "nome_tqs": "<nome a conferir: módulo de elasticidade no Pórtico ELU e no ELS>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-07; não existe ainda (Eci/Ecs calculados)"
+      },
+      {
+        "nome_tqs": "OFFRIG",
+        "valor": "desligado (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-10; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: flexibilização das ligações viga-pilar>",
+        "valor": "desligada (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-11; não existe ainda"
+      },
+      {
+        "nome_tqs": "MULAXI",
+        "valor": "1,0 (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-12; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: divisor de inércia à torção de vigas>",
+        "valor": "padrão: <a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-13; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: redutores de rigidez do Pórtico ELU>",
+        "valor": "1,0 em vigas e pilares no Pórtico ELU (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-14; CR4, CR5, CR6"
+      },
+      {
+        "nome_tqs": "<nome a conferir: diafragma rígido no Modelo IV>",
+        "valor": "<a ler na V22>",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "PC-15; não existe ainda"
+      },
+      {
+        "nome_tqs": "<nome a conferir: articulação (rótula) em extremidade de viga>",
+        "valor": "articulada onde o roteiro indica (prescrito)",
+        "local": "<caminho a conferir na V22>",
+        "equivalente_estructo": "—; não existe ainda"
+      }
+    ],
+    "arquivos": [],
+    "revisao_repositorio": null,
+    "grandezas": [
+      {
+        "id": "a-v1-m-meio",
+        "descricao": "Momento positivo de V1 (biarticulada) no meio do vão",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V1, meio do vão",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a-v1-m-apoio",
+        "descricao": "Momento de V1 nas extremidades articuladas (deve ser nulo)",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V1, eixos de P1 e P2",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a-p1-my",
+        "descricao": "Momento na base de P1 (deve ser nulo na carga aplicada)",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-M-ELEM",
+        "local": "base de P1",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a-p1-rz",
+        "descricao": "Reação vertical na base de P1",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-F-ELEM",
+        "local": "base de P1",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "a-v1-uz-meio",
+        "descricao": "Flecha elástica de V1 no meio do vão (Pórtico ELS)",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "V1, meio do vão",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b-reacao-mola",
+        "descricao": "Força que V3 transmite a V2 no cruzamento (2 × cortante de V2 junto a P3)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-F-ELEM",
+        "local": "cruzamento V2 × V3",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b-p5-rz",
+        "descricao": "Reação vertical na base de P5 (extremidade de V3)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-F-ELEM",
+        "local": "base de P5",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b-p3-rz",
+        "descricao": "Reação vertical na base de P3 (extremidade de V2)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACA-F-ELEM",
+        "local": "base de P3",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b-v3-m-cruz",
+        "descricao": "Momento negativo de V3 sobre o cruzamento",
+        "nivel": "VAL-03",
+        "grandeza": "momento",
+        "unidade": "tf·m",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-M-ELEM",
+        "local": "V3, cruzamento",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "b-uz-cruz",
+        "descricao": "Deslocamento vertical do cruzamento (Pórtico ELS)",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "cruzamento V2 × V3",
+        "combinacao": "caso simples da carga aplicada (permanente adicional)"
+      },
+      {
+        "id": "c-diafragma",
+        "descricao": "O TQS impõe diafragma rígido no pavimento (sim/não), como declarado na listagem",
+        "nivel": "VAL-00",
+        "grandeza": "adimensional",
+        "unidade": "",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DECISAO",
+        "local": "pavimento 1",
+        "combinacao": ""
+      },
+      {
+        "id": "c-rx-soma",
+        "descricao": "Soma das reações horizontais X em CT04C",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACG-F-ELEM",
+        "local": "4 bases",
+        "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      },
+      {
+        "id": "c-ry-soma",
+        "descricao": "Soma das reações horizontais Y em CT04C (deve ser nula)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-REACG-F-ELEM",
+        "local": "4 bases",
+        "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      },
+      {
+        "id": "c-f1-vx",
+        "descricao": "Cortante X total do pórtico F1 (P1 + P2)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-F-ELEM",
+        "local": "P1 e P2",
+        "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      },
+      {
+        "id": "c-f2-vx",
+        "descricao": "Cortante X total do pórtico F2 (P3 + P4)",
+        "nivel": "VAL-03",
+        "grandeza": "forca",
+        "unidade": "tf",
+        "fonte": null,
+        "tolerancia_ref": "TOL-BARRA-F-ELEM",
+        "local": "P3 e P4",
+        "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      },
+      {
+        "id": "c-ux",
+        "descricao": "Deslocamento X do topo de P1 a P4 (Pórtico ELS)",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "topo de P1 a P4",
+        "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      },
+      {
+        "id": "c-uy",
+        "descricao": "Deslocamento Y do topo de P1 a P4 (Pórtico ELS)",
+        "nivel": "VAL-03",
+        "grandeza": "comprimento",
+        "unidade": "cm",
+        "fonte": null,
+        "tolerancia_ref": "TOL-DESL-ELEM",
+        "local": "topo de P1 a P4",
+        "combinacao": "caso simples de vento 0° (+X) ou carga horizontal H"
+      }
+    ],
+    "limitacoes": [
+      {
+        "descricao": "Unidade e resolução de impressão de cada listagem a confirmar na extração (D-18 P1); as unidades das grandezas deste rascunho são hipótese.",
+        "afeta_conclusao": false
+      },
+      {
+        "descricao": "Nomes, caminhos e valores padrão dos parâmetros a conferir na tela da V22 (D-17); os marcadores <...> deste rascunho são substituídos pelo texto lido no TQS.",
+        "afeta_conclusao": false
+      },
+      {
+        "descricao": "Representação do diafragma no Modelo IV desconhecida (D-17 P5, PC-15): CT04C decide se o oráculo cinemático se aplica.",
+        "afeta_conclusao": true
+      },
+      {
+        "descricao": "Nome e efeito da articulação de extremidade de viga no pórtico e na grelha a conferir (D-19 P8).",
+        "afeta_conclusao": true
+      }
+    ],
+    "estado": "rascunho",
+    "executado": null,
+    "conferido": null,
+    "aceito": null,
+    "roteiro": "docs/validacao/casos/CT-04.md",
+    "observacoes": "Rascunho público do E.8, sem nenhum valor do TQS. Tolerâncias referenciadas: docs/validacao/TOLERANCIAS.md v1-proposta (não aprovada). O manifesto real (build, módulos, arquivos, hashes) fica no estructo-baselines (D-15). Hipóteses do rascunho: DUVIDAS D-19."
+  }
+}

@@ -53,7 +53,7 @@ from estructo_ui.widgets.corte_esquematico import TEXTO_COTA_ABSOLUTA, NivelCort
 COLUNAS_PAVIMENTOS = [
     Coluna("nome", "Pavimento", obrigatorio=True),
     Coluna("tipo", "Tipo", opcoes=TIPOS_PAVIMENTO),
-    Coluna("cota", "Cota", grandeza="comprimento", casas=3, obrigatorio=True),
+    Coluna("cota", "Cota N.O", grandeza="comprimento", casas=3, obrigatorio=True),
     # altura ≥ 0 na tabela; zero só vale para o tipo Fundação, regra do domínio (C.9.3) mostrada nas pendências
     Coluna("altura", "Altura", grandeza="comprimento", casas=3, minimo=0.0, obrigatorio=True),
     Coluna("repeticoes", "Repetições", grandeza="adimensional", casas=0, minimo=1, obrigatorio=True),
@@ -225,7 +225,7 @@ class DialogoDefinirCota(QDialog):
         un = u.unidade_de_apresentacao("comprimento")
         self.campo = CampoNumerico("comprimento", cota_atual, casas=3 if un == "m" else 1)
         self.campo.setObjectName("campoCotaAbsoluta")
-        formulario.addRow("Cota absoluta", self.campo)
+        formulario.addRow("Cota absoluta (N.O)", self.campo)
         coluna.addLayout(formulario)
         coluna.addWidget(faixa_aviso(TEXTO_COTA_ABSOLUTA + ".", "info", "info"))
         # duas linhas explícitas: rótulo com quebra automática em diálogo corta a última linha

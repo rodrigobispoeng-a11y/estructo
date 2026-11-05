@@ -88,11 +88,13 @@ class Obra:
 class Pavimento:
     """Pavimento do edifício.
 
-    `cota` é a cota ABSOLUTA do piso estrutural: a coordenada Z global do modelo do edifício, em m.
+    `cota` é a cota ABSOLUTA do nível osso da estrutura (N.O: face superior da estrutura, sem
+    revestimento nem contrapiso; decisão do Eng. Rodrigo em 05/11/2026): a coordenada Z global do
+    modelo do edifício, em m.
     Será a elevação do pavimento na exportação IFC (ainda não implementada). Não se soma a ela
     `Projeto.cota_referencia` (DUVIDAS D-08, decisão do Eng. Rodrigo)."""
     nome: str = ""
-    cota: float = 0.0          # m, cota absoluta do piso (Z global do edifício; DUVIDAS D-08)
+    cota: float = 0.0          # m, cota absoluta do nível osso, N.O (Z global do edifício; DUVIDAS D-08)
     altura: float = 3.0        # m, até o pavimento de cima (0 só para o tipo Fundação)
     tipo: str = "Tipo"
     repeticoes: int = 1        # ocorrências iguais (pavimento tipo)

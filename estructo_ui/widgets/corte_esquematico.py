@@ -32,7 +32,8 @@ from estructo_ui.tema.qt import icone
 
 AVISO_PROVISORIO = "representação provisória (aguarda o desenho-modelo do Eng. Rodrigo)"
 # Texto pedido pelo Eng. Rodrigo (05/11/2026, C.9.4); decisão em DUVIDAS D-08.
-TEXTO_COTA_ABSOLUTA = "Cota absoluta = coordenada Z global do edifício (será a elevação na exportação IFC)"
+TEXTO_COTA_ABSOLUTA = ("Cota absoluta do nível osso da estrutura (N.O) = coordenada Z global do edifício "
+                       "(será a elevação na exportação IFC)")
 DICA_DEFINIR_COTA = ("Definir cota: clique num nível do corte (ou direto sobre a cota, à esquerda) e informe "
                      "a cota absoluta; as demais cotas acompanham, alturas mantidas.")
 

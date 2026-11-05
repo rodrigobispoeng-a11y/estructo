@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — Correção: tema claro com o Windows em modo escuro
+- Relato do Eng. Rodrigo (captura): no assistente "Novo projeto" o fundo das páginas ficou escuro e os rótulos (Cidade, UF, Endereço) ficaram ilegíveis. Causa: com o Windows em modo escuro, o Qt entrega a paleta escura do sistema; o Fusion pinta com ela o que a QSS não cobre (páginas do QWizard), e a QSS põe texto escuro por cima.
+- `estructo_ui/tema/qt.py`: `aplicar_tema` força o esquema claro (`styleHints().setColorScheme(Light)`, que também clareia a barra de título) e aplica `paleta_clara()`, montada com os tokens do tema.
+- Teste `tests/test_tema_modo_escuro.py`: paleta a partir dos tokens; assistente aberto num processo novo com a paleta escura do sistema simulada, fundo e centro das 3 primeiras páginas claros e texto escuro (falhava antes da correção: luminância do fundo 0,17).
+- Captura `docs/capturas/C2.png` atualizada. Testes: 390 passando.
+
 ## 05/11/2026 — D.3 Aceite da interface [validação]
 - Roteiro de aceite em `docs/TESTAR.md` (seção D.3): shell e etapas, projeto, critérios, aba contextual e barra de opções, busca, funcionalidades, preferências, camadas e cargas, com a captura de referência de cada parte, e a lista do que ainda falta em relação ao Conceito A.
 - Capturas refeitas com o shell novo e o perfil "NBR 6118:2023 + Emenda 2026" (B1, B2, B6, C2, C4 a C7, D2B-1-2, D2B-3, D2B-5); as demais não mudaram.

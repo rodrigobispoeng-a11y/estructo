@@ -1,7 +1,7 @@
 """Durabilidade pela NBR 6118:2014, seção 6 e 7 (classe de agressividade e cobrimento). Sem Qt.
 
 Valores numéricos da tabela 7.2 (cobrimento nominal com Δc = 10 mm) e da tabela 7.1
-(classe mínima de concreto). No perfil NBR 6118:2026 os mesmos valores são usados até a
+(classe mínima de concreto). No perfil NBR 6118:2023 + Emenda 2026 os mesmos valores são usados até a
 conferência (docs/DUVIDAS.md, D-02). Unidade: mm.
 """
 from __future__ import annotations

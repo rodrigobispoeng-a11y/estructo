@@ -5,7 +5,7 @@ escopos permitidos e resultados afetados). O projeto guarda só as sobrescritas
 (`estructo.modelo.Criterio`: chave, valor, escopo, alvo). O valor efetivo segue a precedência
 padrão → escritório → edifício → pavimento → elemento: o escopo mais específico que se aplica vence.
 
-Padrões da NBR 6118:2014. No perfil NBR 6118:2026 os mesmos valores são usados até a conferência
+Padrões da NBR 6118:2014. No perfil NBR 6118:2023 + Emenda 2026 os mesmos valores são usados até a conferência
 (docs/DUVIDAS.md, D-04), e a origem diz isso.
 """
 from __future__ import annotations

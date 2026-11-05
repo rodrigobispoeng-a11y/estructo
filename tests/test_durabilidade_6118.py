@@ -30,8 +30,8 @@ def test_controle_rigoroso_reduz_5mm():
     assert c.valor == 25 and "7.4.7.4" in c.origem
 
 
-def test_origem_no_perfil_2026_aponta_duvida():
-    assert "DUVIDAS D-02" in cobrimento_nominal("II", "laje", "NBR 6118:2026").origem
+def test_origem_no_perfil_padrao_aponta_duvida():
+    assert "DUVIDAS D-02" in cobrimento_nominal("II", "laje", "NBR 6118:2023 + Emenda 2026").origem
 
 
 @pytest.mark.parametrize("caa,ca,cp", [("I", 20, 25), ("II", 25, 30), ("III", 30, 35), ("IV", 40, 40)])

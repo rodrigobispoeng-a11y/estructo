@@ -10,7 +10,7 @@ def _projeto(*materiais):
 
 
 def test_valores_efetivos_c30():
-    v = {x.nome: x for x in valores_efetivos(BIBLIOTECA_PADRAO[1], "NBR 6118:2026")}
+    v = {x.nome: x for x in valores_efetivos(BIBLIOTECA_PADRAO[1], "NBR 6118:2023 + Emenda 2026")}
     assert v["Ecs"].valor == pytest.approx(26838.40, abs=0.01)   # oráculo em test_materiais_6118
     assert v["γ"].valor == 25.0 and "8.2.2" in v["γ"].origem
 

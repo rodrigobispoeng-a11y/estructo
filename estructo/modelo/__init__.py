@@ -20,7 +20,10 @@ TIPOS_PAVIMENTO = ("Fundação", "Térreo", "Tipo", "Cobertura", "Outro")
 TIPOS_MATERIAL = ("concreto", "aço passivo", "aço ativo")
 FORMAS_SECAO = ("retangular", "T", "L", "circular")
 AGREGADOS = ("basalto ou diabásio", "granito ou gnaisse", "calcário", "arenito")   # NBR 6118:2014 8.2.8
-PERFIS_NORMA = ("NBR 6118:2026", "NBR 6118:2014 (só validação)")
+# Perfil padrão: NBR 6118:2023 com a emenda de 2026 (decisão do Eng. Rodrigo, DUVIDAS D-10).
+PERFIS_NORMA = ("NBR 6118:2023 + Emenda 2026", "NBR 6118:2014 (só validação)")
+# Nomes antigos gravados em projetos provisórios → nome atual (D.0).
+NOMES_ANTIGOS_NORMA = {"NBR 6118:2026": PERFIS_NORMA[0]}
 
 
 def novo_id() -> str:
@@ -121,7 +124,7 @@ class Material:
     modulo: float | None = None       # MPa; None = calculado pela norma (C.4)
     peso_especifico: float = 25.0     # kN/m³
     agregado: str = "granito ou gnaisse"   # concreto: define αE (NBR 6118:2014 8.2.8)
-    origens: dict[str, str] = field(default_factory=dict)  # campo → "NBR 6118:2026 item ..." ou "usuário"
+    origens: dict[str, str] = field(default_factory=dict)  # campo → "NBR 6118:2014 item ..." ou "usuário"
     id: str = field(default_factory=novo_id)
 
 

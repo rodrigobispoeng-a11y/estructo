@@ -26,7 +26,7 @@ from estructo_ui.tema import CORES
 ESCOPOS_NA_TELA = ("escritório", "edifício", "pavimento")   # elementos ainda não existem no modelo
 COLUNAS_LISTA = ("Critério", "Valor efetivo", "Padrão", "Faixa", "Item (NBR 6118)", "Sobrescritas", "De onde vem")
 AVISO_2014 = ("Perfil NBR 6118:2014 só para validar contra o TQS (V22/V23/V25 usam 2014). "
-              "Projeto novo usa a NBR 6118:2026.")
+              "Projeto novo usa a NBR 6118:2023 + Emenda 2026.")
 
 
 def _num(v: float) -> str:

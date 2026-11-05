@@ -11,13 +11,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 ## D-01 — Itens de materiais na NBR 6118:2026 (aberta)
 - Data: 05/11/2026. Item: C.4.
 - Pergunta: as fórmulas de Eci, Ecs (8.2.8) e fct (8.2.5), o Es do aço (8.3.5) e os pesos específicos (8.2.2) mudaram na edição 2026? O agente não tem o texto da 2026.
-- Hipótese adotada: usar as fórmulas da NBR 6118:2014 também no perfil 2026. Cada valor calculado mostra a origem "NBR 6118:2014 <item> (perfil NBR 6118:2026: a conferir, DUVIDAS D-01)" na janela de materiais e no arquivo (`estructo/normas/materiais_6118.py`).
+- Hipótese adotada: usar as fórmulas da NBR 6118:2014 também no perfil 2023 + Emenda 2026. Cada valor calculado mostra a origem "NBR 6118:2014 <item> (perfil NBR 6118:2023 + Emenda 2026: a conferir, DUVIDAS D-01)" na janela de materiais e no arquivo (`estructo/normas/materiais_6118.py`).
 - Resolve com: o Eng. Rodrigo confere os itens na 2026 (vale entrar na lista do E.4, delta 2014→2026).
 
 ## D-02 — Cobrimentos e classes mínimas na NBR 6118:2026 (aberta)
 - Data: 05/11/2026. Item: C.6.
 - Pergunta: as tabelas 7.1 (classe mínima de concreto) e 7.2 (cobrimento nominal) e o item 7.4.7.4 (Δc com controle rigoroso) mudaram na edição 2026?
-- Hipótese adotada: valores da NBR 6118:2014 também no perfil 2026; origem mostrada como "NBR 6118:2014 tabela 7.2 (perfil NBR 6118:2026: a conferir, DUVIDAS D-02)" (`estructo/normas/durabilidade_6118.py`).
+- Hipótese adotada: valores da NBR 6118:2014 também no perfil 2023 + Emenda 2026; origem mostrada como "NBR 6118:2014 tabela 7.2 (perfil NBR 6118:2023 + Emenda 2026: a conferir, DUVIDAS D-02)" (`estructo/normas/durabilidade_6118.py`).
 - Hipótese extra: para concreto protendido em contato com o solo, usa-se o maior entre a linha "em contato com o solo" e viga/pilar protendido (30, 35, 45, 55 mm), marcada como hipótese conservadora na origem.
 - Resolve com: conferência do Eng. Rodrigo (entra no E.4), inclusive da transcrição dos números das tabelas 7.1 e 7.2 nos testes.
 
@@ -30,7 +30,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 ## D-04 — Padrões dos critérios na NBR 6118:2026 (aberta)
 - Data: 05/11/2026. Item: C.7.
 - Pergunta: os padrões do catálogo de critérios mudaram na edição 2026? São eles: γc e γs (tabela 12.1), γf (tabela 11.1), redução de rigidez 0,8/0,4/0,3 (15.7.3), limite γz ≤ 1,1 para nós fixos (15.5.3) e flecha visual l/250 (tabela 13.3).
-- Hipótese adotada: valores da NBR 6118:2014 também no perfil 2026. A origem mostra "padrão, NBR 6118:2014 <item> (perfil NBR 6118:2026: a conferir, DUVIDAS D-04)" (`estructo/criterios.py`). Para vigas usa-se 0,4, o caso As' ≠ As de 15.7.3 (o menor valor, conservador para a rigidez).
+- Hipótese adotada: valores da NBR 6118:2014 também no perfil 2023 + Emenda 2026. A origem mostra "padrão, NBR 6118:2014 <item> (perfil NBR 6118:2023 + Emenda 2026: a conferir, DUVIDAS D-04)" (`estructo/criterios.py`). Para vigas usa-se 0,4, o caso As' ≠ As de 15.7.3 (o menor valor, conservador para a rigidez).
 - Resolve com: conferência do Eng. Rodrigo (entra no E.4, delta 2014→2026).
 
 ## D-05 — Remapeamento de níveis do TQS para a prancha (aberta)

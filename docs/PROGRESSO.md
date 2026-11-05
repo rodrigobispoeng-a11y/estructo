@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — D.0 Perfil "NBR 6118:2023 + Emenda 2026"
+- `PERFIS_NORMA[0]` passa de "NBR 6118:2026" para "NBR 6118:2023 + Emenda 2026" (DUVIDAS D-10). Origens dos valores, docstrings, aviso da janela de critérios e textos de D-01, D-02 e D-04 acompanham.
+- Compatibilidade: `NOMES_ANTIGOS_NORMA` traduz o nome antigo ao abrir projeto provisório; no modelo em memória o nome antigo continua sendo erro de validação. Testes novos para os dois casos.
+- As capturas C4, C6 e C7 ainda mostram o nome antigo; são refeitas no D.3. Testes: 262 passando.
+- Próximo: D.1.
+
 ## 05/11/2026 — Edição da NBR 6118 (decisão do Eng. Rodrigo)
 - VALIDADO por Eng. Rodrigo em 05/11/2026: a edição vigente é a NBR 6118:2023; a de 2026 é emenda. DUVIDAS D-10 resolvida. CLAUDE.md, agente engenheiro-estrutural, PLANEJAMENTO (4.2, 19.1A, 22.1, histórico), ROADMAP E.4 e novo D.0 (renomear o perfil no código, com compatibilidade dos projetos salvos). Código ainda não alterado.
 

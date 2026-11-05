@@ -43,7 +43,7 @@ def test_fctm():
 
 
 def test_origem_identifica_edicao_e_duvida():
-    valores = {v.nome: v for v in m.propriedades_concreto(30.0, m.AGREGADO_PADRAO, "NBR 6118:2026")}
+    valores = {v.nome: v for v in m.propriedades_concreto(30.0, m.AGREGADO_PADRAO, "NBR 6118:2023 + Emenda 2026")}
     assert valores["Ecs"].origem.startswith("NBR 6118:2014 8.2.8")
     assert "DUVIDAS D-01" in valores["Ecs"].origem
     v14 = {v.nome: v for v in m.propriedades_concreto(30.0, m.AGREGADO_PADRAO, "NBR 6118:2014 (só validação)")}
@@ -51,9 +51,9 @@ def test_origem_identifica_edicao_e_duvida():
 
 
 def test_modulo_do_usuario_fica_identificado():
-    valores = {v.nome: v for v in m.propriedades_concreto(30.0, m.AGREGADO_PADRAO, "NBR 6118:2026", 28000.0)}
+    valores = {v.nome: v for v in m.propriedades_concreto(30.0, m.AGREGADO_PADRAO, "NBR 6118:2023 + Emenda 2026", 28000.0)}
     assert valores["Ecs"].valor == 28000.0 and "usuário" in valores["Ecs"].origem
-    aco = {v.nome: v for v in m.propriedades_aco_passivo(500.0, "NBR 6118:2026")}
+    aco = {v.nome: v for v in m.propriedades_aco_passivo(500.0, "NBR 6118:2023 + Emenda 2026")}
     assert aco["Es"].valor == 210000.0 and "8.3.5" in aco["Es"].origem
 
 

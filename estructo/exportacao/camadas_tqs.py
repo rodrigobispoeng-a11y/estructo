@@ -49,6 +49,10 @@ NIVEL_MIN, NIVEL_MAX = 1, 255
 _PROIBIDOS_NOME = set('<>/\\":;?*|=\'`')
 COMPRIMENTO_MAX_NOME = 255
 _INTEIRO = re.compile(r"[0-9]+")  # só dígitos ASCII: sem sinal, sem decimal, sem espaço (D-13 (2))
+# Limite de dígitos ANTES do int(): o Python 3.13 lança ValueError cru acima de 4300 dígitos.
+# Nove dígitos sobram para qualquer faixa aceita (o maior limite superior é 255; campo3 não tem
+# limite, mas um número com mais de 9 dígitos não é plausível e é recusado).
+MAX_DIGITOS = 9
 
 
 class TipoDesenho(str, Enum):
@@ -330,6 +334,11 @@ def _tipo(tipo) -> TipoDesenho:
     return tipo
 
 
+def _resumo(s: str, n: int = 20) -> str:
+    """Trecho curto do campo para a mensagem (campos enormes não vão inteiros para a tela)."""
+    return s if len(s) <= n else s[:n] + "…"
+
+
 def _ler_linha(conteudo: str, n: int) -> tuple[RegraCamada | None, str | None]:
     """(regra, None) se válida; (None, None) se vazia; (None, mensagem) se recusada."""
     # D-13 (1): linha vazia ou só com espaços/tabulações é ignorada (o arquivo de formas tem duas).
@@ -344,7 +353,7 @@ def _ler_linha(conteudo: str, n: int) -> tuple[RegraCamada | None, str | None]:
     # D-13 (2): espaços em volta dos campos não são documentados → recusa, com mensagem.
     for rotulo, s in (("NOME", nome), ("nível_TQS", s_nivel), ("campo3", s_campo3), ("cor", s_cor)):
         if s != s.strip():
-            return None, f"espaço antes ou depois do campo {rotulo} ('{s}'); o formato não prevê espaços"
+            return None, f"espaço antes ou depois do campo {rotulo} ('{_resumo(s)}'); o formato não prevê espaços"
     if not nome:
         return None, "NOME (camada CAD) vazio"
     if len(nome) > COMPRIMENTO_MAX_NOME:
@@ -357,7 +366,9 @@ def _ler_linha(conteudo: str, n: int) -> tuple[RegraCamada | None, str | None]:
                                       ("campo3", s_campo3, 0, None),
                                       ("cor", s_cor, COR_MIN, COR_MAX)):
         if not _INTEIRO.fullmatch(s):
-            return None, f"{rotulo} não é um inteiro sem sinal: '{s}'"
+            return None, f"{rotulo} não é um inteiro sem sinal: '{_resumo(s)}'"
+        if len(s) > MAX_DIGITOS:
+            return None, f"{rotulo} com {len(s)} dígitos (máximo {MAX_DIGITOS}): '{_resumo(s)}'"
         v = int(s)
         if v < minimo or (maximo is not None and v > maximo):
             faixa = f"{minimo} a {maximo}" if maximo is not None else f">= {minimo}"

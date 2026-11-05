@@ -6,3 +6,5 @@ baselines/
 privado/
 *.tqs
 LAYERST*.DAT
+# Mesmo padrão sem diferenciar maiúsculas (o arquivo real do escritório nunca entra; D.2.1).
+[Ll][Aa][Yy][Ee][Rr][Ss][Tt]*.[Dd][Aa][Tt]

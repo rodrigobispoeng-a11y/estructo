@@ -577,7 +577,7 @@ Gerada do modelo por pavimento, com template do escritório:
 - Padrão de desenho conforme NBR 7191 (conferir edição), formatos e margens da NBR 10068 e espessuras de linha da NBR 8403.
 - [v0.5] **Camadas e penas seguem o padrão do TQS** (decisão de 05/11/2026). Internamente, cada entidade da cena documental tem uma categoria semântica (contorno de forma, barra, cota, texto de posição...) mapeada para a camada equivalente do TQS. Na exportação DWG/DXF, uma **tabela de conversão de camadas** leva as camadas TQS às camadas finais do CAD. Essa tabela é importada do arquivo `LAYERST.DAT` do escritório, que funciona como um CTB do AutoCAD. O arquivo fica no repositório privado até se confirmar que pode ser publicado. Há um arquivo por tipo de desenho; os dois, de **formas** e de **armaduras**, foram recebidos em 05/11/2026.
 
-  Formato observado no arquivo de formas: texto CSV, uma linha por regra, `NOME,nível_TQS,campo3,cor`. São 58 regras: por exemplo `VIGAS,1,0,7`, `PILARES,3,0,13`, `NOMEPIL,9,0,113`, `EIXOS,205,0,170`.
+  Formato observado no arquivo de formas: texto CSV, uma linha por regra, `NOME,nível_TQS,campo3,cor`. São 59 regras (conferido pelo importador em 05/11/2026), mais duas linhas vazias no fim: por exemplo `VIGAS,1,0,7`, `PILARES,3,0,13`, `NOMEPIL,9,0,113`, `EIXOS,205,0,170`.
   - `NOME` é a camada final no CAD. Vários níveis TQS podem ir para a mesma camada (os níveis 60 a 69 viram todos `DESNIVEL`).
   - `nível_TQS` é o número da camada no TQS.
   - `cor` parece ser o índice de cor do AutoCAD (ACI, de 1 a 255).

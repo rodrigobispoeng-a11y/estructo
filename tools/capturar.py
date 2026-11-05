@@ -96,6 +96,12 @@ def criar(nome: str):
         import tempfile
         temporario = QSettings(str(Path(tempfile.mkdtemp()) / "c.ini"), QSettings.Format.IniFormat)
         return JanelaConfiguracoes(Preferencias(), RegistroComandos(temporario))
+    if nome == "camadas":
+        from estructo.desenho import camadas as cm
+        from estructo_ui.janelas.camadas import JanelaCamadas
+        exemplo = ("VIGAS,1,0,7\nPILNASC,2,0,13\nPILARES,3,0,13\nPILHACH,6,0,2\nNOMEPIL,9,0,113\n"
+                   "SECVIGA2,18,2,40\nDESNIVEL,60,0,5\nDESNIVEL,61,0,5\nEIXOS,205,0,170\n")
+        return JanelaCamadas({"formas": cm.ler_texto(exemplo, "formas", "exemplo sintético")})
     raise SystemExit(f"tela desconhecida: {nome}")
 
 

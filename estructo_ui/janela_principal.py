@@ -30,6 +30,7 @@ from estructo_ui.janela_principal_util import faixa_aviso
 from estructo.modelo import biblioteca
 from estructo_ui.janelas.biblioteca import JanelaAplicarBiblioteca, SubstituirPorBiblioteca
 from estructo_ui import preferencias as pref
+from estructo_ui.janelas.camadas import JanelaCamadas
 from estructo_ui.janelas.configuracoes import JanelaConfiguracoes
 from estructo_ui.janelas.criterios import JanelaCriterios, SubstituirCriterios
 from estructo_ui.janelas.durabilidade import JanelaDurabilidade, SubstituirDurabilidade
@@ -511,6 +512,13 @@ class JanelaPrincipal(QMainWindow):
             self._configurar_recuperacao()
             self.statusBar().showMessage("Configurações gravadas", 4000)
 
+    def editar_camadas(self) -> None:
+        """Tabelas de conversão de camadas do escritório (D.2), gravadas por usuário."""
+        janela = JanelaCamadas(pref.ler_tabelas_camadas(self.configuracoes), self)
+        if janela.exec():
+            pref.gravar_tabelas_camadas(self.configuracoes, janela.tabelas)
+            self.statusBar().showMessage("Tabelas de camadas gravadas", 4000)
+
     def _configurar_recuperacao(self) -> None:
         self.temporizador_recuperacao.stop()
         if self.preferencias.recuperacao:
@@ -694,6 +702,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.secoes", self.editar_secoes)
         r.definir_acao("projeto.criterios", self.editar_criterios)
         r.definir_acao("programa.configuracoes", self.abrir_configuracoes)
+        r.definir_acao("programa.camadas", self.editar_camadas)
         r.definir_acao("projeto.biblioteca_salvar", self.salvar_biblioteca)
         r.definir_acao("projeto.biblioteca_aplicar", self.aplicar_biblioteca)
         r.definir_acao("projeto.durabilidade", self.editar_durabilidade)

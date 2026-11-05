@@ -10,6 +10,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings, QStandardPaths
 
+from estructo.desenho import camadas as cm
 from estructo.unidades import PERFIS
 
 IDIOMAS = (("Português (Brasil)", "pt-BR"),)
@@ -72,4 +73,29 @@ def ler(configuracoes: QSettings) -> Preferencias:
 def gravar(configuracoes: QSettings, preferencias: Preferencias) -> None:
     for f in fields(Preferencias):
         configuracoes.setValue(f"preferencias/{f.name}", getattr(preferencias, f.name))
+    configuracoes.sync()
+
+
+# --- tabelas de camadas do escritório (D.2) ----------------------------------------------
+# Ficam por usuário, fora de projeto e de repositório (o LAYERST.DAT real é do escritório).
+def ler_tabelas_camadas(configuracoes: QSettings) -> dict[str, cm.TabelaCamadas]:
+    tabelas = {}
+    for tipo in cm.TIPOS_DESENHO:
+        texto = configuracoes.value(f"camadas/{tipo}/texto", "")
+        if texto:
+            try:
+                tabelas[tipo] = cm.ler_texto(str(texto), tipo, str(configuracoes.value(f"camadas/{tipo}/origem", "")))
+            except cm.ArquivoCamadasInvalido:
+                pass   # gravado por versão anterior e inválido agora: some da lista e pode ser reimportado
+    return tabelas
+
+
+def gravar_tabelas_camadas(configuracoes: QSettings, tabelas: dict[str, cm.TabelaCamadas]) -> None:
+    for tipo in cm.TIPOS_DESENHO:
+        tabela = tabelas.get(tipo)
+        if tabela is None:
+            configuracoes.remove(f"camadas/{tipo}")
+        else:
+            configuracoes.setValue(f"camadas/{tipo}/texto", tabela.para_texto())
+            configuracoes.setValue(f"camadas/{tipo}/origem", tabela.origem)
     configuracoes.sync()

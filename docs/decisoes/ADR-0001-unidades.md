@@ -48,6 +48,11 @@ Regras:
 - **Apresentação configurável** por projeto e por usuário (cm, mm, m; kN, tf, kgf; MPa, kgf/cm²;
   graus). Converter só na borda: componentes de entrada (B.5), relatórios, importação e exportação.
   O fator tf→kN usa g = 9,80665 m/s² (valor padrão do CGPM), registrado num só lugar.
+- **Padrão de apresentação "TQS"** (pedido do Eng. Rodrigo em 05/11/2026): força em tf, momento em
+  tf·m, cargas em tf/m e tf/m², peso específico em tf/m³; comprimentos em m e seções em cm;
+  armadura em mm; resistências em MPa. É o padrão dos projetos novos e das bibliotecas do
+  escritório, e pode ser trocado para kN por projeto. O núcleo continua em kN (tabela acima), e a
+  troca de apresentação não altera nenhum valor gravado.
 - Toda conversão nas bordas tem teste dimensional (ida e volta e um valor conhecido calculado à mão).
 - Arquivos importados (listagens do TQS, DXF, LAYERST) declaram a unidade de origem no leitor;
   nenhum leitor devolve número sem passar pela conversão.

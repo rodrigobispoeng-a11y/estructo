@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.2 Novo projeto, salvar e abrir
+- `estructo_ui/janelas/projeto.py`: assistente "Novo projeto" em 4 páginas curtas (identificação e primeiro edifício; local; unidades, norma, norte, origem e cota de referência; resumo com pendências). Tudo pode ficar em branco: o projeto nasce incompleto e o resumo mostra o que falta.
+- Descrição declarativa do projeto (ENT-01) para o inspector, ligada ao domínio por `estructo_ui/adaptador.py` (chave → caminho do atributo, com conversão de lista de autores).
+- Janela: Novo (Ctrl+N), Abrir (Ctrl+O) e Salvar (Ctrl+S) funcionam pelo registro de comandos; título com `*` quando há alteração não salva; pergunta antes de descartar (novo, abrir, fechar); arquivo inválido mostra o motivo e não troca o projeto aberto.
+- Barra de estado e painel Ocorrências mostram as pendências da validação ("Projeto incompleto • N pendência(s)").
+- Testes rodam com as caixas de diálogo neutralizadas (`tests/conftest.py`), para nunca travarem.
+- Captura `docs/capturas/C2.png`. Testes: 143 passando.
+- Próximo: C.3.
+
 ## 05/11/2026 — C.1 Modelo de domínio mínimo
 - `estructo/modelo/`: Obra, Projeto, Edifício, Pavimento, Material, Seção e Critério como dataclasses, em unidades internas (m, MPa, kN/m³, rad); IDs UUID persistentes; `Projeto.revisao` com `registrar_alteracao()`; `validar()` devolve problemas (erro ou aviso) com o caminho do campo; projeto com erro é "incompleto", mas pode ser salvo.
 - `estructo/modelo/arquivo_provisorio.py`: JSON identificado como provisório (`formato`, `versao_formato`, aviso), leitura estrita (campo desconhecido ou versão diferente = erro claro) e gravação atômica.

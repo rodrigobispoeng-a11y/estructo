@@ -31,6 +31,13 @@ def criar(nome: str):
         janela.arvore.selectionModel().select(janela.item_projeto.index(),
                                               QItemSelectionModel.SelectionFlag.ClearAndSelect)
         return janela
+    if nome == "novo_projeto":
+        from estructo_ui.janelas.projeto import AssistenteNovoProjeto
+        assistente = AssistenteNovoProjeto()
+        assistente.show()
+        assistente.next()
+        assistente.next()
+        return assistente
     raise SystemExit(f"tela desconhecida: {nome}")
 
 

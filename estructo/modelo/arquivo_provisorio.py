@@ -14,6 +14,14 @@ Campo removido do modelo (C.9.6): `projeto.cota_referencia` (DUVIDAS D-08). Arqu
 que o têm continuam abrindo; o campo é descartado. Se o valor não for zero, o descarte é
 registrado na lista `avisos` passada a `de_dicionario`/`abrir` (avisos de leitura, texto para a
 tela mostrar). A gravação não escreve mais o campo.
+
+Versão 2 do formato (C.10.1b, DUVIDAS D-06): a flecha limite visual virou dois critérios,
+`flecha_denominador` (lajes, CR8) e `flecha_denominador_vigas` (vigas, CR9). Na versão 1 a
+sobrescrita de `flecha_denominador` valia para vigas e lajes; ao ler um arquivo versão 1 que tenha
+sobrescrita(s) dessa chave e nenhuma da chave de vigas, cada uma ganha uma cópia para vigas (id
+novo, mesmo valor, escopo, alvo, autor e data), com aviso de leitura. A versão 2 não é migrada:
+nela uma sobrescrita só de lajes é intencional. Versão 1 continua sendo lida; a gravação é sempre
+na versão 2.
 """
 from __future__ import annotations
 
@@ -25,12 +33,14 @@ from pathlib import Path
 from math import isfinite
 from typing import Any
 
+from estructo.criterios import CHAVE_FLECHA_ANTIGA, CHAVE_FLECHA_VIGAS
 from estructo.modelo import (
     Corpo, Criterio, Edificio, Incendio, Junta, Material, Obra, Pavimento, Projeto, RegiaoDurabilidade, Secao,
 )
 
 FORMATO = "estructo-projeto-provisorio"
-VERSAO_FORMATO = 1
+VERSAO_FORMATO = 2
+VERSOES_LIDAS = (1, 2)   # 1: anterior ao C.10.1b (flecha única para vigas e lajes)
 AVISO = "Formato provisório até o ADR de persistência (G01). Pode mudar sem conversão automática."
 EXTENSAO = ".estructo.json"
 
@@ -68,14 +78,36 @@ def _aviso_cota_referencia(valor: Any) -> str | None:
             "definida no editor do edifício; confira as cotas dos pavimentos.")
 
 
+def migrar_flecha_para_vigas(criterios: list[Criterio]) -> tuple[list[Criterio], str | None]:
+    """Migração D-06 das sobrescritas lidas de um arquivo do formato anterior à separação.
+
+    Se há sobrescrita(s) de `flecha_denominador` e nenhuma de `flecha_denominador_vigas`, devolve a
+    lista com uma cópia para vigas logo após cada original (id novo; valor, escopo, alvo, autor e
+    data iguais) e o texto do aviso. Caso contrário devolve a lista sem mudança e None."""
+    antigas = [c for c in criterios if c.chave == CHAVE_FLECHA_ANTIGA]
+    if not antigas or any(c.chave == CHAVE_FLECHA_VIGAS for c in criterios):
+        return list(criterios), None
+    resultado: list[Criterio] = []
+    for c in criterios:
+        resultado.append(c)
+        if c.chave == CHAVE_FLECHA_ANTIGA:
+            resultado.append(Criterio(CHAVE_FLECHA_VIGAS, c.valor, c.escopo, c.alvo, c.autor, c.data))
+    n = len(antigas)
+    aviso = (f"{n} sobrescrita(s) da flecha limite (vão / n) copiada(s) para vigas: no formato anterior "
+             "valiam para vigas e lajes; agora lajes (CR8) e vigas (CR9) são critérios "
+             "independentes (DUVIDAS D-06). Confira os dois na janela de critérios.")
+    return resultado, aviso
+
+
 def de_dicionario(dados: dict[str, Any], avisos: list[str] | None = None) -> Projeto:
     """Monta o projeto a partir do dicionário lido. Se `avisos` for dado, recebe (append) os
     avisos de leitura: informações descartadas que o usuário precisa ver (ex.: C.9.6)."""
     if not isinstance(dados, dict) or dados.get("formato") != FORMATO:
         raise ArquivoInvalido("não é um arquivo de projeto do Estructo")
-    if dados.get("versao_formato") != VERSAO_FORMATO:
-        raise ArquivoInvalido(f"versão de formato {dados.get('versao_formato')} não suportada "
-                              f"(esta versão lê {VERSAO_FORMATO})")
+    versao = dados.get("versao_formato")
+    if isinstance(versao, bool) or versao not in VERSOES_LIDAS:
+        raise ArquivoInvalido(f"versão de formato {versao} não suportada "
+                              f"(esta versão lê {', '.join(map(str, VERSOES_LIDAS))})")
     original = dados.get("projeto")
     if original is None:
         original = {}
@@ -106,7 +138,13 @@ def de_dicionario(dados: dict[str, Any], avisos: list[str] | None = None) -> Pro
         if "incendio" in bruto:
             bruto["incendio"] = _construir(Incendio, bruto["incendio"], "incendio")
         bruto["criterios"] = [_construir(Criterio, c, f"criterios[{i}]") for i, c in enumerate(bruto.get("criterios", []))]
-        return _construir(Projeto, bruto, "projeto")
+        aviso_flecha = None
+        if versao == 1:
+            bruto["criterios"], aviso_flecha = migrar_flecha_para_vigas(bruto["criterios"])
+        projeto = _construir(Projeto, bruto, "projeto")
+        if aviso_flecha and avisos is not None:
+            avisos.append(aviso_flecha)
+        return projeto
     except TypeError as erro:  # tipo errado dentro de um campo
         raise ArquivoInvalido(str(erro)) from erro
 

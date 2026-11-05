@@ -8,23 +8,22 @@ padrão → escritório → edifício → pavimento → elemento: o escopo mais 
 Padrões da NBR 6118:2014. No perfil NBR 6118:2026 os mesmos valores são usados até a conferência
 (docs/DUVIDAS.md, D-04), e a origem diz isso.
 
-C.10.1: cada definição tem `tipo_elemento` e `codigo` permanente (prefixo do tipo + 3 dígitos). O
-código não entra no texto de origem (a tela o mostra em coluna própria, C.10.2). As
-sobrescritas continuam referenciando `chave`, então arquivos existentes não mudam.
+C.10.1: cada definição tem `tipo_elemento` (só para agrupar) e `codigo` permanente ("CR" + número
+sequencial global, C.10.1b). O código não entra no texto de origem (a tela o mostra em coluna
+própria, C.10.2). As sobrescritas continuam referenciando `chave`.
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
 
-# Tipos de elemento (C.10), na ordem da janela, e o prefixo do código de cada um.
+# Tipos de elemento (C.10), na ordem da janela. Só agrupam os critérios; não entram no código.
 TIPOS_ELEMENTO_CRITERIO = ("Gerais", "Estabilidade global", "Vigas", "Pilares", "Lajes", "Fundações",
                            "Reservatórios", "Muros de arrimo")
-PREFIXO_CODIGO_CRITERIO = {"Gerais": "GER", "Estabilidade global": "EST", "Vigas": "VIG", "Pilares": "PIL",
-                           "Lajes": "LAJ", "Fundações": "FUN", "Reservatórios": "RES", "Muros de arrimo": "MUR"}
-# Código = prefixo do tipo + número de 3 dígitos. Permanente: nunca renumerar nem reaproveitar um
-# código de critério removido (o teste de registro congelado em tests/test_criterios.py protege isso).
-FORMATO_CODIGO_CRITERIO = r"^(GER|EST|VIG|PIL|LAJ|FUN|RES|MUR)-\d{3}$"
+# Código = "CR" + número sequencial global (decisão do Eng. Rodrigo, 05/11/2026, item C.10.1b).
+# Único e permanente: nunca renumerar nem reaproveitar o número de um critério removido; critério
+# novo recebe o próximo número (o teste de registro congelado em tests/test_criterios.py protege isso).
+FORMATO_CODIGO_CRITERIO = r"^CR[1-9]\d*$"
 
 ESCOPOS = ("padrão", "escritório", "edifício", "pavimento", "elemento")
 ESCOPOS_SOBRESCRITA = ESCOPOS[1:]
@@ -57,37 +56,46 @@ _GLOBAL = ("análise global (esforços)", "estabilidade global (γz)")
 CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("gama_c", "γc (concreto, combinações normais)", "Coeficientes de ponderação",
                       1.4, 1.0, 2.0, "adimensional", "12.4.1, tabela 12.1", _TODOS, _DIM,
-                      "Gerais", "GER-001"),
+                      "Gerais", "CR1"),
     DefinicaoCriterio("gama_s", "γs (aço, combinações normais)", "Coeficientes de ponderação",
                       1.15, 1.0, 1.5, "adimensional", "12.4.1, tabela 12.1", _TODOS, _DIM,
-                      "Gerais", "GER-002"),
+                      "Gerais", "CR2"),
     DefinicaoCriterio("gama_f", "γf (ações, combinações normais)", "Coeficientes de ponderação",
                       1.4, 1.0, 2.0, "adimensional", "11.7.1, tabela 11.1", ("escritório", "edifício"),
-                      ("combinações de ações",) + _GLOBAL + _DIM, "Gerais", "GER-003"),
+                      ("combinações de ações",) + _GLOBAL + _DIM, "Gerais", "CR3"),
     DefinicaoCriterio("inercia_pilares", "Redução de rigidez: pilares", "Análise global",
                       0.8, 0.1, 1.0, "adimensional", "15.7.3", ("escritório", "edifício", "pavimento"), _GLOBAL,
-                      "Pilares", "PIL-001"),
+                      "Pilares", "CR4"),
     DefinicaoCriterio("inercia_vigas", "Redução de rigidez: vigas", "Análise global",
                       0.4, 0.1, 1.0, "adimensional", "15.7.3", ("escritório", "edifício", "pavimento"), _GLOBAL,
-                      "Vigas", "VIG-001"),
+                      "Vigas", "CR5"),
     DefinicaoCriterio("inercia_lajes", "Redução de rigidez: lajes", "Análise global",
                       0.3, 0.1, 1.0, "adimensional", "15.7.3", ("escritório", "edifício", "pavimento"), _GLOBAL,
-                      "Lajes", "LAJ-001"),
+                      "Lajes", "CR6"),
     DefinicaoCriterio("gama_z_nos_fixos", "Limite de γz para nós fixos", "Análise global",
                       1.1, 1.0, 1.3, "adimensional", "15.5.3", ("escritório", "edifício"),
-                      ("estabilidade global (γz)", "efeitos de 2ª ordem"), "Estabilidade global", "EST-001"),
-    DefinicaoCriterio("flecha_denominador", "Flecha limite: vão / n (aceitabilidade visual)", "Serviço",
+                      ("estabilidade global (γz)", "efeitos de 2ª ordem"), "Estabilidade global", "CR7"),
+    # Flecha limite visual (13.3, tabela 13.3): um critério por tipo de elemento, com sobrescritas
+    # independentes (DUVIDAS D-06, decisão do Eng. Rodrigo em 05/11/2026). CR8 (lajes) mantém a chave
+    # antiga; sobrescritas antigas dela são copiadas para vigas na leitura (arquivo_provisorio).
+    DefinicaoCriterio("flecha_denominador", "Flecha limite em lajes: vão / n (aceitabilidade visual)", "Serviço",
                       250.0, 100.0, 1000.0, "adimensional", "13.3, tabela 13.3", _TODOS,
-                      ("verificação de flechas",),
-                      # HIPÓTESE (DUVIDAS D-06): um só critério para vigas e lajes, classificado em Lajes
-                      "Lajes", "LAJ-002"),
+                      ("verificação de flechas de lajes",), "Lajes", "CR8"),
+    DefinicaoCriterio("flecha_denominador_vigas", "Flecha limite em vigas: vão / n (aceitabilidade visual)",
+                      "Serviço", 250.0, 100.0, 1000.0, "adimensional", "13.3, tabela 13.3", _TODOS,
+                      ("verificação de flechas de vigas",), "Vigas", "CR9"),
 )
+
+# Migração D-06: até o formato provisório versão 1 a sobrescrita de `flecha_denominador` valia
+# para vigas e lajes. Ao ler um arquivo dessa versão, ela é copiada para a chave de vigas.
+CHAVE_FLECHA_ANTIGA = "flecha_denominador"
+CHAVE_FLECHA_VIGAS = "flecha_denominador_vigas"
 POR_CHAVE = {d.chave: d for d in CATALOGO}
 POR_CODIGO = {d.codigo: d for d in CATALOGO}
 
 
 def definicao_por_codigo(codigo: str) -> DefinicaoCriterio:
-    """Definição do critério de código `codigo` (ex.: "GER-001"). KeyError se não existe."""
+    """Definição do critério de código `codigo` (ex.: "CR1"). KeyError se não existe."""
     return POR_CODIGO[codigo]
 
 

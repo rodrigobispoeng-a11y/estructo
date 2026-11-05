@@ -36,7 +36,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta: os padrões do catálogo de critérios mudaram na edição 2026? São eles: γc e γs (tabela 12.1), γf (tabela 11.1), redução de rigidez 0,8/0,4/0,3 (15.7.3), limite γz ≤ 1,1 para nós fixos (15.5.3) e flecha visual l/250 (tabela 13.3).
 - Hipótese adotada: valores da NBR 6118:2014 também no perfil 2026. A origem mostra "padrão, NBR 6118:2014 <item> (perfil NBR 6118:2026: a conferir, DUVIDAS D-04)" (`estructo/criterios.py`). Para vigas usa-se 0,4, o caso As' ≠ As de 15.7.3 (o menor valor, conservador para a rigidez).
 - Resolve com: conferência do Eng. Rodrigo (entra no E.4, delta 2014→2026).
-- Atualização 05/11/2026: a Emenda 1 da NBR 6118:2023 não altera os valores padrão do catálogo. Ela acrescenta em 15.7.3 que, em edificações com menos de quatro pavimentos e elementos verticais pouco comprimidos (NSd < 0,1·Ac·fcd), a redução de rigidez desses elementos deve ser avaliada especificamente (afeta PIL-001; proposta: aviso na validação), e em 12.4.1 que outros γc podem ser exigidos em casos específicos. Falta conferir o texto base da 2023. Ver `docs/normas/delta-6118-2023-em1-2026.md`.
+- Atualização 05/11/2026: a Emenda 1 da NBR 6118:2023 não altera os valores padrão do catálogo. Ela acrescenta em 15.7.3 que, em edificações com menos de quatro pavimentos e elementos verticais pouco comprimidos (NSd < 0,1·Ac·fcd), a redução de rigidez desses elementos deve ser avaliada especificamente (afeta CR4, redução de rigidez de pilares; proposta: aviso na validação), e em 12.4.1 que outros γc podem ser exigidos em casos específicos. Falta conferir o texto base da 2023. Ver `docs/normas/delta-6118-2023-em1-2026.md`.
 
 ## D-05 — Modelo estrutural padrão do edifício (respondida em 05/11/2026)
 - Data: 05/11/2026. Item: C.9.1.
@@ -44,11 +44,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Hipótese adotada: Modelo IV, por ser o primeiro a ser validado (PLANEJAMENTO, R3). Marcada como hipótese de padrão em `estructo/modelo/__init__.py` (`MODELO_ESTRUTURAL_PADRAO`, campo `Edificio.modelo_estrutural`). Arquivos provisórios sem o campo abrem com esse padrão. É só dado de entrada: nenhuma análise existe ainda.
 - Resposta do Eng. Rodrigo (05/11/2026): adota a recomendação, Modelo IV como padrão. Comentários do código atualizados de hipótese para decisão.
 
-## D-06 — Flecha limite (l/250) por tipo de elemento (aberta)
+## D-06 — Flecha limite (l/250) por tipo de elemento (respondida em 05/11/2026)
 - Data: 05/11/2026. Item: C.10.1.
-- Pergunta: o limite visual de flecha (tabela 13.3, vão/250) vale para vigas e para lajes. Deve haver um critério para cada tipo (VIG e LAJ), com sobrescritas independentes?
-- Hipótese adotada: um só critério, `flecha_denominador`, código LAJ-002, classificado em Lajes, valendo para vigas e lajes. Duplicar exigiria uma chave nova e uma regra de migração para as sobrescritas já gravadas com `flecha_denominador` (hoje valem para os dois tipos); sem essa regra, um arquivo existente perderia a sobrescrita num dos tipos. Comentário `HIPÓTESE (DUVIDAS D-06)` em `estructo/criterios.py`. Se for separado, LAJ-002 continua com a chave atual e o critério de vigas ganha código novo (VIG-002), nunca reaproveitando códigos.
-- Resolve com: decisão do Eng. Rodrigo.
+- Pergunta: o limite visual de flecha (tabela 13.3, vão/250) vale para vigas e para lajes. Deve haver um critério para cada tipo (vigas e lajes), com sobrescritas independentes?
+- Hipótese que vigorou até a decisão: um só critério, `flecha_denominador`, classificado em Lajes, valendo para vigas e lajes.
+- Decisão do Eng. Rodrigo (05/11/2026): critérios por elemento. A flecha limite visual vira dois critérios independentes, com o mesmo padrão (250), faixa, item (13.3, tabela 13.3) e escopos: CR8 `flecha_denominador` (Lajes, chave antiga mantida) e CR9 `flecha_denominador_vigas` (Vigas, chave nova). Item C.10.1b, em `estructo/criterios.py`.
+- Migração: o formato provisório do projeto e o da biblioteca do escritório passam à versão 2. Ao ler um arquivo versão 1 com sobrescrita(s) de `flecha_denominador` e nenhuma de `flecha_denominador_vigas`, cada uma ganha uma cópia para vigas (id novo, mesmo valor, escopo, alvo, autor e data) e sai um aviso de leitura. Arquivo versão 2 não é migrado (nele, sobrescrita só de lajes é intencional). Testes em `tests/test_flecha_por_elemento.py` e `tests/test_criterios.py`.
+- Mudança de especificação no mesmo item (Eng. Rodrigo, 05/11/2026): o código dos critérios passou a ser "CR" + número sequencial global (CR1, CR2...), único e permanente; o tipo de elemento só agrupa. Os códigos antigos (GER-001, LAJ-002...) nunca foram publicados.
 
 ## D-07 — Modelo padrão do corte esquemático do edifício (aberta)
 - Data: 05/11/2026. Item: C.9.2.

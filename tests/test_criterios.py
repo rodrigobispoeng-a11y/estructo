@@ -2,7 +2,8 @@
 
 Oráculo dos padrões: NBR 6118:2014 (só os números, conferidos item a item):
 γc = 1,4 e γs = 1,15 (tabela 12.1); γf = 1,4 (tabela 11.1); redução de rigidez 0,8 pilares,
-0,4 vigas (As' ≠ As), 0,3 lajes (15.7.3); nós fixos se γz ≤ 1,1 (15.5.3); flecha visual l/250 (tabela 13.3).
+0,4 vigas (As' ≠ As), 0,3 lajes (15.7.3); nós fixos se γz ≤ 1,1 (15.5.3); flecha visual l/250 (tabela 13.3),
+a mesma para lajes e para vigas (a tabela 13.3 não distingue o tipo de elemento no limite visual).
 """
 import pytest
 
@@ -13,6 +14,7 @@ from estructo.modelo import ERRO, Criterio, Edificio, Obra, Pavimento, Projeto, 
 @pytest.mark.parametrize("chave,padrao", [
     ("gama_c", 1.4), ("gama_s", 1.15), ("gama_f", 1.4), ("inercia_pilares", 0.8),
     ("inercia_vigas", 0.4), ("inercia_lajes", 0.3), ("gama_z_nos_fixos", 1.1), ("flecha_denominador", 250.0),
+    ("flecha_denominador_vigas", 250.0),
 ])
 def test_padroes_do_catalogo(chave, padrao):
     d = cr.POR_CHAVE[chave]
@@ -80,23 +82,35 @@ def test_validacao_das_sobrescritas():
 
 def test_afetados_sem_repeticao():
     assert cr.afetados({"inercia_vigas", "inercia_lajes"}) == ["análise global (esforços)", "estabilidade global (γz)"]
-    assert "verificação de flechas" in cr.afetados({"flecha_denominador"})
+    # C.10.1b (D-06): cada flecha invalida só a verificação do seu tipo de elemento
+    assert cr.afetados({"flecha_denominador"}) == ["verificação de flechas de lajes"]
+    assert cr.afetados({"flecha_denominador_vigas"}) == ["verificação de flechas de vigas"]
 
 
 # --- C.10.1: tipo de elemento e código permanente -------------------------------------------------
-# Oráculo: registro congelado, escrito à mão a partir da distribuição pedida no C.10 (ROADMAP):
-# γc, γs, γf -> Gerais; γz nós fixos -> Estabilidade global; redução de rigidez de pilares, vigas e
-# lajes -> Pilares, Vigas, Lajes; flecha l/250 -> Lajes (um só critério, HIPÓTESE DUVIDAS D-06).
-# Este dicionário só pode CRESCER: código publicado nunca muda nem é reaproveitado.
+# Oráculo: registro congelado, escrito à mão.
+# Reescrito UMA vez no C.10.1b por decisão explícita do Eng. Rodrigo (05/11/2026), antes de qualquer
+# versão publicada: o código deixou de ser prefixo do tipo + 3 dígitos (GER-001, LAJ-002...) e passou
+# a ser "CR" + número sequencial global, atribuído na ordem do CATALOGO naquela data (gama_c, gama_s,
+# gama_f, inercia_pilares, inercia_vigas, inercia_lajes, gama_z_nos_fixos, flecha_denominador ->
+# CR1 a CR8); a flecha de vigas, criada no mesmo item (D-06), recebeu o próximo número, CR9.
+# Daqui em diante este dicionário só pode CRESCER: código publicado nunca muda nem é reaproveitado.
 REGISTRO_CONGELADO = {
-    "gama_c": "GER-001",
-    "gama_s": "GER-002",
-    "gama_f": "GER-003",
-    "gama_z_nos_fixos": "EST-001",
-    "inercia_vigas": "VIG-001",
-    "inercia_pilares": "PIL-001",
-    "inercia_lajes": "LAJ-001",
-    "flecha_denominador": "LAJ-002",
+    "gama_c": "CR1",
+    "gama_s": "CR2",
+    "gama_f": "CR3",
+    "inercia_pilares": "CR4",
+    "inercia_vigas": "CR5",
+    "inercia_lajes": "CR6",
+    "gama_z_nos_fixos": "CR7",
+    "flecha_denominador": "CR8",
+    "flecha_denominador_vigas": "CR9",
+}
+# Tipo de elemento de cada critério (só agrupa; distribuição do C.10 e decisão D-06).
+TIPO_ESPERADO = {
+    "gama_c": "Gerais", "gama_s": "Gerais", "gama_f": "Gerais", "gama_z_nos_fixos": "Estabilidade global",
+    "inercia_pilares": "Pilares", "inercia_vigas": "Vigas", "inercia_lajes": "Lajes",
+    "flecha_denominador": "Lajes", "flecha_denominador_vigas": "Vigas",
 }
 
 
@@ -107,6 +121,9 @@ def test_registro_congelado_chave_para_codigo():
     # critério novo ganha código novo, nunca um já usado no registro
     novos = {c for k, c in atual.items() if k not in REGISTRO_CONGELADO}
     assert not novos & set(REGISTRO_CONGELADO.values())
+    # e um número maior que todos os já publicados (sequencial, nunca preenche buracos)
+    maior = max(int(c[2:]) for c in REGISTRO_CONGELADO.values())
+    assert all(int(c[2:]) > maior for c in novos)
 
 
 def test_codigos_unicos_e_no_formato():
@@ -114,27 +131,26 @@ def test_codigos_unicos_e_no_formato():
     codigos = [d.codigo for d in cr.CATALOGO]
     assert len(codigos) == len(set(codigos))
     assert all(re.fullmatch(cr.FORMATO_CODIGO_CRITERIO, c) for c in codigos)
-    assert all(re.fullmatch(r"[A-Z]{3}-\d{3}", c) and c[-3:] != "000" for c in codigos)
+    for invalido in ("CR0", "CR01", "GER-001", "cr1", "CR", "CR1a"):
+        assert not re.fullmatch(cr.FORMATO_CODIGO_CRITERIO, invalido)
 
 
-def test_tipos_e_prefixos():
+def test_tipos_de_elemento_so_agrupam():
     assert cr.TIPOS_ELEMENTO_CRITERIO == ("Gerais", "Estabilidade global", "Vigas", "Pilares", "Lajes",
                                           "Fundações", "Reservatórios", "Muros de arrimo")
-    assert cr.PREFIXO_CODIGO_CRITERIO == {"Gerais": "GER", "Estabilidade global": "EST", "Vigas": "VIG",
-                                          "Pilares": "PIL", "Lajes": "LAJ", "Fundações": "FUN",
-                                          "Reservatórios": "RES", "Muros de arrimo": "MUR"}
-    assert len(set(cr.PREFIXO_CODIGO_CRITERIO.values())) == len(cr.TIPOS_ELEMENTO_CRITERIO)
-    for d in cr.CATALOGO:
-        assert d.tipo_elemento in cr.TIPOS_ELEMENTO_CRITERIO
-        assert d.codigo.split("-")[0] == cr.PREFIXO_CODIGO_CRITERIO[d.tipo_elemento]
+    assert not hasattr(cr, "PREFIXO_CODIGO_CRITERIO")
+    assert {d.chave: d.tipo_elemento for d in cr.CATALOGO} == TIPO_ESPERADO
 
 
 def test_definicao_por_codigo_e_criterios_por_tipo():
-    assert cr.definicao_por_codigo("GER-001").chave == "gama_c"
-    assert cr.definicao_por_codigo("LAJ-002").chave == "flecha_denominador"
-    with pytest.raises(KeyError):
-        cr.definicao_por_codigo("GER-999")
+    assert cr.definicao_por_codigo("CR1").chave == "gama_c"
+    assert cr.definicao_por_codigo("CR8").chave == "flecha_denominador"
+    assert cr.definicao_por_codigo("CR9").chave == "flecha_denominador_vigas"
+    for antigo in ("GER-001", "LAJ-002", "CR999"):
+        with pytest.raises(KeyError):
+            cr.definicao_por_codigo(antigo)
     assert [d.chave for d in cr.criterios_por_tipo("Gerais")] == ["gama_c", "gama_s", "gama_f"]
+    assert [d.chave for d in cr.criterios_por_tipo("Vigas")] == ["inercia_vigas", "flecha_denominador_vigas"]
     assert [d.chave for d in cr.criterios_por_tipo("Lajes")] == ["inercia_lajes", "flecha_denominador"]
     assert [d.chave for d in cr.criterios_por_tipo("Estabilidade global")] == ["gama_z_nos_fixos"]
     assert cr.criterios_por_tipo("Fundações") == []
@@ -142,7 +158,7 @@ def test_definicao_por_codigo_e_criterios_por_tipo():
         cr.criterios_por_tipo("Escadas")
     # todo critério está em exatamente um tipo
     total = sum(len(cr.criterios_por_tipo(t)) for t in cr.TIPOS_ELEMENTO_CRITERIO)
-    assert total == len(cr.CATALOGO) == 8
+    assert total == len(cr.CATALOGO) == 9
 
 
 def test_codigo_nao_entra_no_texto_de_origem():
@@ -157,3 +173,40 @@ def test_sobrescrita_continua_referenciando_a_chave():
     # arquivos existentes guardam a chave; o código não entra na sobrescrita
     v = cr.valor_efetivo("flecha_denominador", [Criterio("flecha_denominador", 300.0, "escritório")], "NBR 6118:2026")
     assert v.valor == 300.0 and v.escopo == "escritório"
+
+
+# --- C.10.1b: flecha limite por elemento (DUVIDAS D-06, decisão do Eng. Rodrigo em 05/11/2026) -----
+# Oráculo (manual): NBR 6118 tabela 13.3, aceitabilidade sensorial visual, limite l/250 para vigas e
+# para lajes. Os dois critérios têm o mesmo padrão, faixa, unidade, item e escopos, e rótulos que
+# dizem o tipo. As sobrescritas são independentes: l/300 só em lajes não muda vigas e vice-versa.
+
+def test_flecha_de_vigas_espelha_a_de_lajes():
+    lajes, vigas = cr.POR_CHAVE["flecha_denominador"], cr.POR_CHAVE["flecha_denominador_vigas"]
+    for campo in ("grupo", "padrao", "minimo", "maximo", "grandeza", "item", "escopos"):
+        assert getattr(lajes, campo) == getattr(vigas, campo), campo
+    assert (lajes.padrao, lajes.item) == (250.0, "13.3, tabela 13.3")
+    assert "lajes" in lajes.rotulo and "vigas" not in lajes.rotulo
+    assert "vigas" in vigas.rotulo and "lajes" not in vigas.rotulo
+    # perfil 2026 com a mesma observação D-04 dos demais critérios
+    assert "DUVIDAS D-04" in cr.valor_efetivo("flecha_denominador_vigas", [], "NBR 6118:2026").origem
+    assert cr.valor_efetivo("flecha_denominador_vigas", [], "NBR 6118:2014 (só validação)").origem == \
+        "padrão, NBR 6118:2014 13.3, tabela 13.3"
+
+
+def test_flecha_valor_efetivo_independente_para_vigas_e_lajes():
+    so_lajes = [Criterio("flecha_denominador", 300.0, "escritório")]
+    assert cr.valor_efetivo("flecha_denominador", so_lajes, "NBR 6118:2026").valor == 300.0
+    v = cr.valor_efetivo("flecha_denominador_vigas", so_lajes, "NBR 6118:2026")
+    assert (v.valor, v.escopo) == (250.0, "padrão")
+    so_vigas = [Criterio("flecha_denominador_vigas", 350.0, "edifício", "E1")]
+    assert cr.valor_efetivo("flecha_denominador_vigas", so_vigas, "NBR 6118:2026", edificio="E1").valor == 350.0
+    assert cr.valor_efetivo("flecha_denominador", so_vigas, "NBR 6118:2026", edificio="E1").valor == 250.0
+    ambos = so_lajes + so_vigas
+    assert cr.valor_efetivo("flecha_denominador", ambos, "NBR 6118:2026", edificio="E1").valor == 300.0
+    assert cr.valor_efetivo("flecha_denominador_vigas", ambos, "NBR 6118:2026", edificio="E1").valor == 350.0
+
+
+def test_sem_hipotese_d06_no_codigo():
+    from pathlib import Path
+    texto = Path(cr.__file__).read_text(encoding="utf-8")
+    assert "HIPÓTESE (DUVIDAS D-06)" not in texto

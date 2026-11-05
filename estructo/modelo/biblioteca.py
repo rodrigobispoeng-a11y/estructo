@@ -7,6 +7,10 @@ forma estrita como o do projeto. Aplicar a um projeto: material com o mesmo nome
 demais ficam; critérios de escritório do projeto passam a ser os da biblioteca para as chaves que ela traz
 (também com id novo). `afetados_por_aplicacao` diz o que fica invalidado.
 Antes de aplicar, `comparar` lista o que muda.
+
+Versão 2 do formato (C.10.1b, DUVIDAS D-06): biblioteca versão 1 com a flecha limite
+(`flecha_denominador`, que valia para vigas e lajes) e sem a de vigas ganha a cópia para vigas na
+leitura, com aviso, pela mesma regra do arquivo de projeto (`migrar_flecha_para_vigas`).
 """
 from __future__ import annotations
 
@@ -21,10 +25,11 @@ from typing import Any
 
 from estructo.criterios import POR_CHAVE, afetados
 from estructo.modelo import Criterio, Material, Projeto, novo_id
-from estructo.modelo.arquivo_provisorio import ArquivoInvalido, _construir
+from estructo.modelo.arquivo_provisorio import ArquivoInvalido, _construir, migrar_flecha_para_vigas
 
 FORMATO = "estructo-biblioteca-provisoria"
-VERSAO_FORMATO = 1
+VERSAO_FORMATO = 2
+VERSOES_LIDAS = (1, 2)   # 1: anterior ao C.10.1b (flecha única para vigas e lajes)
 EXTENSAO = ".estructo-biblioteca.json"
 CAMPOS_MATERIAL = ("tipo", "resistencia", "agregado", "modulo", "peso_especifico")
 
@@ -94,7 +99,8 @@ def _lista(bruto: dict, campo: str) -> list:
     return valor
 
 
-def abrir(caminho: str | os.PathLike) -> Biblioteca:
+def abrir(caminho: str | os.PathLike, avisos: list[str] | None = None) -> Biblioteca:
+    """Lê a biblioteca. `avisos`, se dado, recebe (append) os avisos de leitura (migração D-06)."""
     try:
         dados = json.loads(Path(caminho).read_text(encoding="utf-8"))
     except json.JSONDecodeError as erro:
@@ -103,8 +109,9 @@ def abrir(caminho: str | os.PathLike) -> Biblioteca:
         raise ArquivoInvalido(f"arquivo não está em UTF-8: {erro}") from erro
     if not isinstance(dados, dict) or dados.get("formato") != FORMATO:
         raise ArquivoInvalido("não é uma biblioteca do Estructo")
-    if dados.get("versao_formato") != VERSAO_FORMATO:
-        raise ArquivoInvalido(f"versão de formato {dados.get('versao_formato')} não suportada")
+    versao = dados.get("versao_formato")
+    if isinstance(versao, bool) or versao not in VERSOES_LIDAS:
+        raise ArquivoInvalido(f"versão de formato {versao} não suportada")
     original = dados.get("biblioteca")
     if original is None:
         original = {}
@@ -131,6 +138,10 @@ def abrir(caminho: str | os.PathLike) -> Biblioteca:
         if c.chave in vistas:
             raise ArquivoInvalido(f"criterios[{i}].chave: critério repetido ({c.chave})")
         vistas.add(c.chave)
+    if versao == 1:   # migração depois da validação: a cópia herda um valor já conferido
+        biblioteca.criterios, aviso = migrar_flecha_para_vigas(biblioteca.criterios)
+        if aviso and avisos is not None:
+            avisos.append(aviso)
     return biblioteca
 
 

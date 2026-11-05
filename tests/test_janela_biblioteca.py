@@ -106,3 +106,30 @@ def test_erro_inesperado_na_leitura_vira_mensagem_sem_alterar_projeto(qtbot, mon
     monkeypatch.setattr(bib, "abrir", abrir_original)
     assert not jp.aplicar_biblioteca(str(ruim))
     assert len(mensagens) == 4 and jp.pilha_desfazer.count() == 0
+
+
+def test_biblioteca_antiga_com_flecha_avisa_a_migracao(qtbot, monkeypatch, tmp_path):
+    # C.10.1b (DUVIDAS D-06): biblioteca no formato 1 com sobrescrita da flecha única é migrada
+    # (cópia para vigas) e o usuário é avisado antes da comparação.
+    import json
+    from PySide6.QtWidgets import QMessageBox
+    from estructo_ui.janela_principal import JanelaPrincipal
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    origem = Projeto(obra=Obra("A"), criterios=[Criterio("flecha_denominador", 300.0, "escritório")])
+    jp.definir_projeto(origem)
+    caminho = tmp_path / ("antiga" + bib.EXTENSAO)
+    assert jp.salvar_biblioteca(str(caminho))
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    dados["versao_formato"] = 1
+    caminho.write_text(json.dumps(dados), encoding="utf-8")
+
+    mostrados = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: mostrados.append(a[2]))
+    monkeypatch.setattr(JanelaAplicarBiblioteca, "exec", lambda self: 1)
+    destino = _projeto()
+    jp.definir_projeto(destino)
+    assert jp.aplicar_biblioteca(str(caminho))
+    assert len(mostrados) == 1 and "vigas" in mostrados[0]
+    chaves = {c.chave for c in destino.criterios}
+    assert {"flecha_denominador", "flecha_denominador_vigas"} <= chaves

@@ -55,7 +55,7 @@ def test_comparar_antes_de_aplicar():
     assert d[("material", "C40")].acao == "novo" and d[("material", "C40")].antes is None
     gama_c = d[("critério", "γc (concreto, combinações normais)")]
     assert (gama_c.acao, gama_c.antes, gama_c.depois) == ("substitui", 1.5, 1.4)
-    flecha = d[("critério", "Flecha limite: vão / n (aceitabilidade visual)")]
+    flecha = d[("critério", "Flecha limite em lajes: vão / n (aceitabilidade visual)")]
     assert (flecha.acao, flecha.antes, flecha.chave) == ("novo", None, "flecha_denominador")
 
 

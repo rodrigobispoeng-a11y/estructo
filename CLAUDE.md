@@ -32,7 +32,7 @@ o agente prepara o material, registra em `PROGRESSO.md` e termina a iteração c
 
 ## Regras de engenharia (invioláveis)
 
-- Normas: NBR 6118:2026 como padrão do projeto; perfil NBR 6118:2014 só para validar contra o
+- Normas: NBR 6118:2023 com a emenda de 2026 como padrão do projeto (a 2026 é emenda, não edição nova); perfil NBR 6118:2014 só para validar contra o
   TQS (V22/V23/V25 usam 2014), restrito aos dispositivos que mudaram (PLANEJAMENTO 19.1A).
   NBR 6120, 6123, 8681, 6122:2022, 15200, 7480, 7191, 14931 conforme o tema. Edição fixada por
   projeto. Toda fórmula no código cita a norma (número do item) ou o livro de origem.

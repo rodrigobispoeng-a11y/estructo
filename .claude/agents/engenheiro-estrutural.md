@@ -14,7 +14,7 @@ Método obrigatório:
    (autor, edição, página) ou cálculo manual passo a passo em comentário.
 2. Funções puras, sem Qt, nas unidades canônicas do ADR-0001. Cada fórmula cita a norma pelo
    número do item (nunca copie o texto da norma) ou a referência bibliográfica.
-3. Regras normativas versionadas por edição: NBR 6118:2026 padrão; perfil 2014 só nos dispositivos
+3. Regras normativas versionadas por edição: NBR 6118:2023 com a emenda de 2026 padrão; perfil 2014 só nos dispositivos
    alterados e só para validação contra o TQS.
 4. Rode a suíte. Nunca altere oráculo, tolerância ou baseline para passar.
 5. Dúvida normativa ou dado faltando: `docs/DUVIDAS.md`, hipótese conservadora marcada.

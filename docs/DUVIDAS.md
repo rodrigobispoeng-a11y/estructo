@@ -65,9 +65,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Hipótese adotada (conservadora): o arquivo fica fora do repositório; o Estructo traz o importador e uma tabela vazia de exemplo, e o escritório aponta para o seu arquivo. Também a confirmar: se os valores conferem com a NBR 6120:2019 em vigor.
 - Resolve com: decisão do Eng. Rodrigo.
 
-## D-10 — Edição da NBR 6118 do perfil padrão (aberta)
+## D-10 — Edição da NBR 6118 do perfil padrão (resolvida)
 - Data: 05/11/2026. Item: inventário da instalação do TQS.
 - Pergunta: a instalação do TQS V22 traz perfis NBR 6118:2014 e **NBR 6118:2023**; o PLANEJAMENTO adota a 2026 como padrão. A edição vigente é a 2023 (com emendas) ou existe uma 2026 publicada?
 - Hipótese adotada: manter "2026" como rótulo do perfil padrão até a conferência; os valores do perfil TQS 2023 servem de candidatos para o E.4.
 - Resolve com: o Eng. Rodrigo confirma a edição no catálogo da ABNT.
+- RESPONDIDA pelo Eng. Rodrigo em 05/11/2026: a edição é a **2023**; a de 2026 é apenas uma emenda. O perfil padrão passa a ser "NBR 6118:2023 + Emenda 2026" (renomear no código: ROADMAP D.0). As dúvidas D-01, D-02 e D-04 continuam, agora como "mudou entre a 2014 e a 2023 com a emenda?"; os valores do perfil 2023 da instalação do TQS servem de ponto de partida.
 

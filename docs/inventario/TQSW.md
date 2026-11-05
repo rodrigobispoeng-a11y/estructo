@@ -34,10 +34,10 @@ Isso é exatamente o **perfil normativo** do PLANEJAMENTO 19.1A e da tela C.7. C
 arquivos 2014 e 2023 do TQS, o que muda é: norma de vento, punção, ancoragem em lajes, norma de
 pilares, armadura de suspensão em vigas, dimensões mínimas de sapata (60→80 cm e 20→40 cm) e os
 ponderadores da protensão (0,9/1,1 → 0,9/1,2). Esses itens entram como candidatos no E.4 (delta
-6118 2014 → 2026), a conferir no texto da norma.
+6118 2014 → 2023 com a emenda de 2026), a conferir no texto da norma.
 
-Observação: a instalação traz NBR 6118:**2023**, e o Estructo planeja a 2026 como padrão
-(DUVIDAS D-10).
+Observação: a instalação traz NBR 6118:**2023**, que é a edição vigente; a 2026 é emenda
+(DUVIDAS D-10, resolvida).
 
 ### 2.2 Árvore de critérios (`SUPORTE\NGE\NGERCRIT.DAT`)
 

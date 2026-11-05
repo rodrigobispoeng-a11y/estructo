@@ -6,6 +6,10 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — Instrução do Eng. Rodrigo: seguir sem parar
+- "Pode seguir para os próximos itens sem parar. Caso alguma decisão dependa de mim, registre, adote a recomendação e siga para o próximo item, depois reviso tudo."
+- Como aplicar: decisões pendentes vão para DUVIDAS (com a recomendação adotada marcada como tal) e para a entrada do item no PROGRESSO; itens `[validação]` têm o material preparado e registrado com `AGUARDA VALIDAÇÃO`, ficam `[ ]` e o trabalho segue para o próximo item.
+
 ## 05/11/2026 — C.10.1b Flecha por elemento e códigos CR
 - Decisões do Eng. Rodrigo: critérios por elemento (D-06 respondida) e códigos curtos CR1, CR2… (numeração global permanente; "C30" colidiria com classe de concreto).
 - Mapa: CR1 γc, CR2 γs, CR3 γf, CR4 rigidez de pilares, CR5 rigidez de vigas, CR6 rigidez de lajes, CR7 limite de γz, CR8 flecha em lajes (chave antiga), CR9 flecha em vigas (nova). Registro congelado reescrito uma vez por decisão explícita; daqui em diante só cresce.

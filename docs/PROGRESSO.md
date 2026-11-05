@@ -6,6 +6,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — Edição da NBR 6118 (decisão do Eng. Rodrigo)
+- VALIDADO por Eng. Rodrigo em 05/11/2026: a edição vigente é a NBR 6118:2023; a de 2026 é emenda. DUVIDAS D-10 resolvida. CLAUDE.md, agente engenheiro-estrutural, PLANEJAMENTO (4.2, 19.1A, 22.1, histórico), ROADMAP E.4 e novo D.0 (renomear o perfil no código, com compatibilidade dos projetos salvos). Código ainda não alterado.
+
 ## 05/11/2026 — Inventário da instalação do TQS (pedido do Eng. Rodrigo, fora da fila)
 - Explorada `C:\TQSW` (só leitura, só arquivos de texto). Novo `docs/inventario/TQSW.md`: perfis de norma (2014 × 2023), árvore de critérios, unidades, desenho de armação e formas, cores e plotagem, casos e combinações, catálogos, edifícios de exemplo. Cópias dos arquivos lidos fora do repositório.
 - Confirmados os níveis do desenho de armação (PADRAO-DESENHO-ARMACAO 3.1); andamento em D-05 e D-06; nova D-10 (edição da NBR 6118). ROADMAP: notas em D.1, E.4, E.6 e E.8. PLANEJAMENTO 13.6: saída BVBS. Sem código.

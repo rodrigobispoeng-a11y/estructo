@@ -200,7 +200,7 @@ O assistente inicial é curto e editável depois. Dados obrigatórios são exigi
 
 Haverá bibliotecas de critérios do escritório e valores específicos do edifício. O projeto guarda cópia versionada dos critérios efetivamente adotados, com diferenças em relação à biblioteca, e oferece comparação "antes/depois" com a lista de resultados que serão invalidados.
 
-O catálogo ABNT anuncia a NBR 6118:2026; isso confirma a edição, mas não substitui a consulta ao texto. Edições de cargas, vento, combinações, fundações, incêndio e sismo serão conferidas nos documentos e fixadas no projeto, nunca inferidas de comentários de código ou de manuais antigos.
+[v0.7] A edição vigente é a **NBR 6118:2023**; a de 2026 é uma **emenda** a ela (confirmado pelo Eng. Rodrigo em 05/11/2026). Onde este documento diz "NBR 6118:2026", leia-se NBR 6118:2023 com a emenda de 2026. Isso confirma a edição, mas não substitui a consulta ao texto. Edições de cargas, vento, combinações, fundações, incêndio e sismo serão conferidas nos documentos e fixadas no projeto, nunca inferidas de comentários de código ou de manuais antigos.
 
 ### 4.3 Geometria real e relações estáveis
 Vigas e pilares são lançados por eixo ou face, com prévia de seção, orientação, nível e excentricidade. Lajes e paredes são superfícies com contornos, furos, espessuras e relações de apoio. Capturas apontam para eixos, faces e pontos paramétricos; a referência persistente acompanha a intenção do lançamento. Coordenada próxima não cria vínculo estrutural.
@@ -768,7 +768,7 @@ Cada baseline registra versão/revisão do TQS, módulos usados, edição normat
 Modelos não compatibilizados são classificados como comparação de idealizações, não aprovação ou reprovação do solver. Parâmetro TQS indisponível fica registrado como limitação e mantém o gate pendente quando afetar a conclusão.
 
 ### 19.1A Duas edições da NBR 6118 [v0.5]
-As versões do TQS disponíveis (V22, V23 e V25) implementam a NBR 6118:2014. O Estructo adota a NBR 6118:2026 como padrão (decisão de 05/11/2026). Comparar diretamente misturaria diferença de norma com erro de cálculo. Por isso:
+As versões do TQS disponíveis (V22, V23 e V25) implementam a NBR 6118:2014. O Estructo adota a NBR 6118:2023 com a emenda de 2026 como padrão (decisão de 05/11/2026, edição corrigida na v0.7). Comparar diretamente misturaria diferença de norma com erro de cálculo. Por isso:
 
 - **As regras normativas são versionadas por edição** (já previsto em ENT-06). O Estructo terá um **perfil NBR 6118:2014** usado só para validação contra o TQS, e o perfil **NBR 6118:2026** como padrão dos projetos.
 - O perfil 2014 implementa **apenas os dispositivos que mudaram** entre as edições e que afetam grandezas comparadas: rigidez e redutores, estabilidade, dimensionamento e detalhamento. O resto é comum aos dois perfis.
@@ -877,7 +877,7 @@ Unidades canônicas (G00, aprovada), toolkit de interface (G00, aprovada), [v0.6
 ## 22. Normas e referências
 
 ### 22.1 Normas (edições a confirmar no texto e fixar por projeto)
-NBR 6118:2026 (concreto); NBR 6120 (ações); NBR 6123 (vento, edição a confirmar); NBR 8681 (ações e segurança); NBR 6122:2022 (fundações); NBR 15200 (incêndio) [v0.5]; NBR 15421 (sismo) [v0.5]; NBR 7480 (aço para armaduras: bitolas, massas) [v0.5]; NBR 7191 (desenho de armaduras) [v0.5]; NBR 14931 (execução) [v0.5]; NBR 10068 e NBR 8403 (folhas e linhas) [v0.5]; NBR 11682 (contenções, para integração do MuroCalc).
+NBR 6118:2023 com a emenda de 2026 (concreto); NBR 6120 (ações); NBR 6123 (vento, edição a confirmar); NBR 8681 (ações e segurança); NBR 6122:2022 (fundações); NBR 15200 (incêndio) [v0.5]; NBR 15421 (sismo) [v0.5]; NBR 7480 (aço para armaduras: bitolas, massas) [v0.5]; NBR 7191 (desenho de armaduras) [v0.5]; NBR 14931 (execução) [v0.5]; NBR 10068 e NBR 8403 (folhas e linhas) [v0.5]; NBR 11682 (contenções, para integração do MuroCalc).
 
 ### 22.2 TQS
 - [Fluxograma do sistema](https://docs.tqs.com.br/Docs/Details?id=1380207916&language=pt-BR)
@@ -926,6 +926,6 @@ Fontes consultadas em 04/11/2026; regras e limites normativos dependem dos texto
 | 0.4 | 04/11/2026 | TQS como referência absoluta e baseline; IV/VI; especificação aprofundada 1.0 em arquivo próprio; Revit para pranchas e TQS para armaduras |
 | 0.5 | 05/11/2026 | Planejamento e especificação fundidos num documento único; fases e gates unificados; objetivos finais com métricas e gates (1.2); estratégia de versões R0–R5 (proposta); lançamento com 3D simultâneo (5, G05A); robustez e critérios transparentes (7); colisão de armaduras (12, G03A); planta de formas e pranchas de armação (13.4–13.7, G11A); importação TQS (G04T); casos CT-C e CT-19 a CT-24; D-01 decidida (complementar o TQS primeiro); D-02, D-03, D-04 e D-06 decididas; código aberto e regras do repositório público; D-07 e P12; repositório `estructo` aprovado; modo de desenvolvimento com agentes (2.1); hardware de referência; D-06 e P10–P11; inventário corrigido (protensão do FNSvigas, integração TQS do CalcPunc/Nokkentved, pilha Streamlit); licenças; normas complementares; perguntas abertas |
 | 0.6 | 05/11/2026 | Inventário de menus, ferramentas, critérios e processamento do TQS V22 e proposta de acesso às ferramentas (fluxo + contexto + busca; SCIA, TQS e Revit) em `docs/interface/ACESSO-FERRAMENTAS.md` e ADR-0003; seções 3.2, 3.3 e 20.3 |
-| 0.7 | 05/11/2026 | Inventário da instalação do TQS V22 (`docs/inventario/TQSW.md`): perfis de norma, árvore de critérios, unidades, desenho, casos e combinações, edifícios de exemplo; biblioteca de cargas NBR 6120 no formato do TQS (4.4, `docs/cargas/TABELA-CARGAS.md`); padrão de desenho de armação a partir dos DXFs de exemplo do TQS em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (seção 13.5); dois sistemas de numeração de camadas (elemento × prancha); pilar continua com a referência Eberick |
+| 0.7 | 05/11/2026 | Edição da NBR 6118: 2023 com a emenda de 2026 (não há edição 2026); inventário da instalação do TQS V22 (`docs/inventario/TQSW.md`): perfis de norma, árvore de critérios, unidades, desenho, casos e combinações, edifícios de exemplo; biblioteca de cargas NBR 6120 no formato do TQS (4.4, `docs/cargas/TABELA-CARGAS.md`); padrão de desenho de armação a partir dos DXFs de exemplo do TQS em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (seção 13.5); dois sistemas de numeração de camadas (elemento × prancha); pilar continua com a referência Eberick |
 
 Atualizar este arquivo quando houver decisão de produto, resultado de benchmark, conclusão de gate ou mudança de escopo. Registrar realizado e planejado separadamente; decisões detalhadas vão para o registro D-xx/ADR, não para este texto.

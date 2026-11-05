@@ -70,3 +70,21 @@ Regras:
 Se o backend de solver escolhido no G04 exigir outra convenção, a conversão fica na fronteira do
 solver e este ADR continua valendo para o domínio. Revisar só se uma medição mostrar perda de
 precisão relevante (por exemplo, coordenadas de grandes obras em m com float64, não esperado).
+
+## Adendo 1 — PROPOSTA (05/11/2026), aguarda aprovação do Eng. Rodrigo
+Origem: itens C.12 (vento), C.13 (redução de sobrecarga) e E.7 (tolerâncias, DUVIDAS D-18 P5), que
+precisam de grandezas que a tabela acima não tem. Enquanto não aprovado, nada disso entra em
+`estructo/unidades.py` (a velocidade do vento está convertida localmente na tela, C.12.2).
+
+| Grandeza | Unidade interna proposta | Apresentação | Uso |
+|---|---|---|---|
+| Momento por comprimento | kN·m/m | tf·m/m (padrão TQS) ou kN·m/m | esforços em lajes (TOL-LAJE-M) |
+| Força por comprimento (esforço em laje) | kN/m | tf/m ou kN/m | cortante em lajes (TOL-LAJE-V); mesma unidade da carga distribuída linear |
+| Área de armadura | mm² | cm² | As requerida/adotada (já usada como `area_secao` em cm² na tela) |
+| Área de armadura por comprimento | mm²/m | cm²/m | lajes e estribos (TOL-ASM) |
+| Frequência | Hz | Hz | modos de vibração, 23.3 (TOL-FREQ) |
+| Velocidade | m/s | m/s ou km/h | vento (V0, Vk) |
+| Percentual | % (0 a 100) | % | redução de sobrecarga e coeficientes de redução |
+
+Mesmas regras do ADR: conversão só na borda, com teste dimensional (ida e volta e valor calculado à mão).
+

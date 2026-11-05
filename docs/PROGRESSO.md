@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — Estado da fila: o que resta depende do Eng. Rodrigo
+- Itens `[validação]` com material pronto e revisado, aguardando decisão: D.3 (aceite da interface), E.7 (tolerâncias, D-18 P1 bloqueante), E.7a (Adendo 1 ao ADR-0001), E.8 (roteiros dos casos CT, D-19).
+- Bloqueados por acesso, não iniciados:
+  - E.1 e E.2 (inventário e matriz dos projetos da família): os projetos estão em `D:\OneDrive\PROJETOS\.PROGRAMAÇÃO\`, que a sessão na nuvem não alcança (Remote Control não oferece pastas do NOTE-RODRIGO). Resolve com: liberar a pasta pelo Remote Control, rodar o agente localmente no Windows (`rodar-agente.ps1`), ou subir cópias limpas para um repositório privado.
+  - E.4 (delta NBR 6118 2014→2026): falta o texto base da NBR 6118:2023 (só a Emenda 1:2026 foi fornecida; efeito registrado em `docs/normas/delta-6118-2023-em1-2026.md`).
+  - E.9 (extratores das listagens do TQS): sem exemplos reais de listagens da V22 (nem o formato documentado), "listagens sintéticas" seriam inventadas; precisa de amostras no repositório privado `estructo-baselines` (CT-01 a CT-04 quando modelados) ou da descrição do formato.
+  - E.10 (aceite do G00 e proposta do G01/G02): depende dos anteriores.
+- Rede: domínios da TQS (docs., www., dl.tqs.com.br) e repositorio.ifg.edu.br bloqueados pela política do ambiente; liberar em Network access para reabrir as fontes do E.6.
+
 ## 05/11/2026 — E.8 [validação] Roteiros dos casos CT (material preparado)
 - `docs/validacao/casos/`: roteiros CT-01 a CT-04 (balanços e torção; pórticos, giro e excentricidade; pórtico sob H e simetria; rótula, viga sobre viga-mola, diafragma e mecanismo CT04D) e calibradores CT-C1 a CT-C5 (trecho rígido/flexibilização, MULAXI, divisores de torção, laje lisa, Pórtico ELU × ELS), cada um com geometria, configuração no TQS (PC-NN, CRn), passo a passo em palavras próprias ("a conferir no TQS" sem fonte), listagens, grandezas com ids TOL-…, oráculo manual e rascunho de manifesto (estado rascunho, sem dado de execução, validado). Testes em `tests/test_roteiros_casos.py`.
 - Oráculos refeitos à mão pelo revisor (batem até a 3ª/4ª casa) e conferidos pelo autor com um pórtico matricial próprio fora do repositório.

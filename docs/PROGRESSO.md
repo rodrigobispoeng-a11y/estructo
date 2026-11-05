@@ -6,6 +6,11 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.11 Abas Reservatórios e Muros de arrimo
+- Abas entre Fundações e Protensão (ordem aprovada); cada uma com Lançar e Editar "em construção" (sem efeito no modelo nem no desfazer) e atalho para os critérios do seu tipo (ids próprios `reservatorios.criterios` e `muros.criterios`, mesma ação de `abrir_criterios(tipo)`).
+- Revisão independente: APROVADO (ae01f51, 570 testes). Prints em `docs/capturas/C11/` 01–10 e `C11.png`.
+- Pendências (não bloqueiam): ícones próprios de reservatório e muro (hoje emprestados); a busca de comandos lista dois comandos para os mesmos critérios.
+
 ## 05/11/2026 — C.10.2 Aba Critérios e janela por tipo de elemento
 - Aba "Critérios" logo depois de Projeto, com "Critérios do projeto" e um botão por tipo de elemento (8 tipos); `JanelaPrincipal.abrir_criterios(tipo, codigo)`.
 - Janela de critérios: lista lateral de tipos com contagem ("nenhum critério ainda" nos tipos vazios, "campo inválido" com ícone em seção escondida), pesquisa por código ou nome, código CR na primeira coluna; comportamento do C.7 preservado (testes antigos só com índices deslocados). Atalho por tipo no resumo da aba Critérios da janela Dados do edifício. Estilo de botão desabilitado no tema.

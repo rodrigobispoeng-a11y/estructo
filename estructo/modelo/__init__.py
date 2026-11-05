@@ -351,7 +351,7 @@ def validar(projeto: Projeto) -> list[Problema]:
         p.append(Problema(ERRO, "funcionalidades", "Funcionalidades devem ser uma lista."))
     else:
         for i, f in enumerate(projeto.funcionalidades):
-            if f not in POR_CHAVE_FUNCIONALIDADE:
+            if not isinstance(f, str) or f not in POR_CHAVE_FUNCIONALIDADE:
                 p.append(Problema(ERRO, f"funcionalidades[{i}]", f"Funcionalidade desconhecida: {f}."))
             elif f in FUNCIONALIDADES_OBRIGATORIAS:
                 p.append(Problema(ERRO, f"funcionalidades[{i}]", f"{f} é sempre ligada; não vai na lista."))
@@ -384,7 +384,7 @@ def validar(projeto: Projeto) -> list[Problema]:
                 p.append(Problema(AVISO, f"materiais[{i}].resistencia",
                                   f"{m.nome}: abaixo de C{minimo:g}, mínimo da CAA {pior} "
                                   f"(NBR 6118:2014 tabela 7.1); confira onde este concreto é usado."))
-    incendio_ligado = "incendio" in projeto.funcionalidades
+    incendio_ligado = isinstance(projeto.funcionalidades, list) and "incendio" in projeto.funcionalidades
     if projeto.incendio.trrf == 0:
         if incendio_ligado:   # funcionalidade desligada: não cobra o TRRF (D.2B.6)
             p.append(Problema(AVISO, "incendio.trrf", "TRRF não informado (NBR 14432)."))

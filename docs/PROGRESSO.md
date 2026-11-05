@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — Revisão do lote D.2B
+- Revisor independente: REPROVADO na primeira rodada, 8 achados, nenhum de cálculo. Todos corrigidos com teste:
+  1. Enter na busca caía no cabeçalho do grupo e não fazia nada; agora a lista começa no primeiro resultado e escolher um cabeçalho executa o primeiro. O teste novo digita de verdade.
+  2. "Editar pavimentos/edifício" chamado pela busca sem seleção quebrava; agora abre o primeiro edifício. "Pavimento de trabalho" sem seleção avisa.
+  3. Abrir ou criar outro projeto não cancelava o comando ativo (seções e unidades do projeto anterior); cancela.
+  4. Arquivo com `funcionalidades` de tipo errado quebrava a validação; agora é recusado ao abrir, e validar e `ligadas` toleram.
+  5. Com Incêndio desligada, o TRRF continuava editável pela Durabilidade; o bloco de incêndio sai da janela, e o valor do projeto fica como está.
+  6. Na Central, trocar de "Alterados" para "Todos" deixava o título errado; e o filtro "Alterados" não acompanhava sobrescrita nova ou removida. Corrigido.
+  7. Atalho personalizado gravado com id antigo (`vigas.lancar` etc.) se perdia; agora migra para o id novo.
+  8. Cota no seletor de pavimento com "m" fixo; usa a unidade de comprimento do perfil.
+- Testes: 388 passando.
+
 ## 05/11/2026 — D.2C Biblioteca de cargas
 - `estructo/cargas/biblioteca.py` (sem Qt): leitura estrita do formato de tabela de cargas do TQS (`[tabela],unidade,var`, `{categoria}`, `descrição=valor` com o último `=` como separador). Erro com número da linha para linha sem `=`, valor não numérico, negativo ou não finito, unidade desconhecida, var diferente de 0/1, cabeçalho malformado, carga fora de tabela ou de categoria, tabela repetida ou vazia. Windows-1252 com UTF-8 aceito.
 - Unidades do arquivo viram grandezas internas (ADR-0001): kN/m3 peso específico, kN/m2 por área, kN/m e N/m linear, kN concentrada. `N/m` entrou em `estructo/unidades.py` (1 N/m = 0,001 kN/m). O valor e a unidade do arquivo ficam guardados para a origem e para exportar de volta (`para_texto`, ida e volta testada).

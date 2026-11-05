@@ -92,3 +92,35 @@ def test_enter_abre_criterio_na_central(janela, monkeypatch):
 def test_escolher_secao_seleciona_na_arvore(janela):
     janela._executar_da_pesquisa("V 20x60")
     assert janela.arvore.currentIndex().data() == "V 20x60"
+
+
+# --- revisão D.2B -----------------------------------------------------------------------
+def test_digitar_e_enter_executa_o_primeiro(janela, qtbot):
+    chamadas = []
+    janela.registro.definir_acao("modelagem.pilar", lambda: chamadas.append(1))
+    campo = janela.barra_topo.pesquisa
+    campo.setFocus()
+    qtbot.keyClicks(campo, "pilar")
+    popup = janela.completador.popup()
+    assert popup.currentIndex().data() == "Pilar  —  Modelo › Estrutura › Criar  (P)"   # não o cabeçalho
+    janela._executar_da_pesquisa(campo.text())   # o completador trata o índice marcado
+    janela._ao_escolher_na_busca(popup.currentIndex())
+    assert chamadas == [1]
+
+
+def test_escolher_cabecalho_executa_o_primeiro(janela):
+    chamadas = []
+    janela.registro.definir_acao("modelagem.pilar", lambda: chamadas.append(1))
+    janela._atualizar_busca("pilar")
+    janela._ao_escolher_na_busca(janela.modelo_busca.index(0, 0))
+    assert chamadas == [1]
+
+
+def test_comando_contextual_pela_busca_sem_selecao(janela, monkeypatch):
+    abertos = []
+    monkeypatch.setattr(janela, "editar_edificio", lambda i=None: abertos.append(i))
+    janela.registro.executar("pavimento.editar")
+    janela.registro.executar("edificio.editar")
+    assert abertos == [None, None]
+    janela.registro.executar("pavimento.tornar_atual")
+    assert "Selecione um pavimento" in janela.statusBar().currentMessage()

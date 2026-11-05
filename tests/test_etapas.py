@@ -186,3 +186,11 @@ def test_seletor_de_pavimento(janela):
     assert janela.pavimento_atual == tipo.id and combo.currentIndex() == 1
     janela.definir_projeto(None)
     assert not combo.isEnabled() and janela.pavimento_atual is None
+
+
+def test_atalho_salvo_com_id_antigo_e_migrado(qapp, tmp_path):
+    cfg = QSettings(str(tmp_path / "m.ini"), QSettings.Format.IniFormat)
+    cfg.setValue("atalhos/vigas.lancar", "Ctrl+Shift+B")
+    r = RegistroComandos(cfg)
+    assert r.atalho("modelagem.viga") == "Ctrl+Shift+B"
+    assert not cfg.contains("atalhos/vigas.lancar")

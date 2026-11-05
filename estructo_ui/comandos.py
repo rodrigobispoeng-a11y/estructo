@@ -109,6 +109,13 @@ class RegistroComandos(QObject):
         for contextual in CONTEXTUAIS:
             self._registrar_aba(AbaRibbon(f"Modificar | {contextual.nome}", contextual.grupos),
                                 contexto=(contextual.tipo,))
+        # Atalho personalizado gravado com o id antigo (B.4) passa para o id novo (revisão D.2B)
+        for antigo, novo in APELIDOS.items():
+            chave = f"atalhos/{antigo}"
+            if configuracoes.contains(chave):
+                if not configuracoes.contains(f"atalhos/{novo}"):
+                    configuracoes.setValue(f"atalhos/{novo}", configuracoes.value(chave))
+                configuracoes.remove(chave)
         for comando in COMANDOS_EXTRAS + COMANDOS_ETAPA:
             self.registrar(replace(comando, atalho_padrao=ATALHOS_PADRAO.get(comando.id, "")))
 

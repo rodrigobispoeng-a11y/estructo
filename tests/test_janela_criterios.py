@@ -193,3 +193,19 @@ def test_lancador_do_grupo_abre_a_central_filtrada(qtbot, monkeypatch):
                            ["inercia_pilares", "inercia_vigas", "inercia_lajes", "gama_z_nos_fixos"])
     jp.registro.executar("projeto.criterios_alterados")
     assert abertas[-1] == ("Central de critérios", [])
+
+
+def test_revisao_filtro_volta_a_mostrar_sobrescritas(qtbot):
+    j = JanelaCriterios(_projeto(), so_alterados=True)
+    qtbot.addWidget(j)
+    assert "Nenhum critério alterado" in j.grupo_sobrescritas.title()
+    j.filtro.setCurrentIndex(j.filtro.findData("todos"))
+    assert j.grupo_sobrescritas.isEnabled() and j.grupo_sobrescritas.title().startswith("Sobrescritas de")
+    j.filtro.setCurrentIndex(j.filtro.findData("alterados"))
+    j.filtro.setCurrentIndex(j.filtro.findData("todos"))
+    j.lista.selectRow(1)
+    j.adicionar()
+    j.filtro.setCurrentIndex(j.filtro.findData("alterados"))
+    assert j.visiveis() == ["gama_s"]
+    j.remover()   # remove a única sobrescrita: sai do filtro na hora
+    assert j.visiveis() == []

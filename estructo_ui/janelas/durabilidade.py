@@ -100,6 +100,7 @@ class JanelaDurabilidade(QDialog):
         coluna.addWidget(self.grupo_cob)
 
         grupo_f = QGroupBox("Situação de incêndio")
+        self.grupo_incendio = grupo_f
         form = QFormLayout(grupo_f)
         self.trrf = QComboBox()
         self.trrf.setObjectName("trrf")
@@ -122,6 +123,10 @@ class JanelaDurabilidade(QDialog):
         form.addRow(faixa_aviso("A verificação em situação de incêndio ainda não está implementada: o Estructo "
                                 "não confere dimensões mínimas nem distância ao eixo (NBR 15200)."))
         coluna.addWidget(grupo_f)
+        # D.2B.6: com a funcionalidade Incêndio desligada o bloco sai da tela; o que estava no
+        # projeto fica como está (incendio() devolve o valor do arquivo sem alteração).
+        funcs = projeto.funcionalidades if isinstance(projeto.funcionalidades, list) else []
+        grupo_f.setVisible("incendio" in funcs)
 
         self.pendencias = QLabel()
         self.pendencias.setWordWrap(True)

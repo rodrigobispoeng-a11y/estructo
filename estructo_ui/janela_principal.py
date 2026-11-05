@@ -23,7 +23,7 @@ import estructo
 from estructo import funcionalidades as fn
 from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo_provisorio
-from estructo.unidades import formatar_numero, unidade_de_apresentacao
+from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
 from estructo_ui.barra_opcoes import OPCOES_DO_COMANDO, BarraOpcoes
 from estructo_ui.busca import Resultado, buscar
 from estructo_ui.comandos import RegistroComandos
@@ -692,6 +692,7 @@ class JanelaPrincipal(QMainWindow):
         self.texto_estado.setText(texto)
 
     def definir_projeto(self, projeto: Projeto | None, caminho=None) -> None:
+        self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
         self.projeto, self.caminho_projeto = projeto, caminho
         self.pilha_desfazer.clear()
         self.pilha_desfazer.setClean()
@@ -793,8 +794,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("programa.pesquisar", self._focar_pesquisa)
         for id_comando in OPCOES_DO_COMANDO:
             r.definir_acao(id_comando, lambda i=id_comando: self.iniciar_comando(i))
-        r.definir_acao("edificio.editar", lambda: self.editar_edificio(self._selecionados("edificio")[0][1]))
-        r.definir_acao("pavimento.editar", lambda: self.editar_edificio(self._selecionados("pavimento")[0][1]))
+        r.definir_acao("edificio.editar", lambda: self._editar_edificio_selecionado("edificio"))
+        r.definir_acao("pavimento.editar", lambda: self._editar_edificio_selecionado("pavimento"))
         r.definir_acao("pavimento.tornar_atual", self._tornar_pavimento_atual)
         r.definir_acao("material.editar", self.editar_materiais)
         r.definir_acao("secao.editar", self.editar_secoes)
@@ -877,6 +878,11 @@ class JanelaPrincipal(QMainWindow):
             self.modelo_busca.appendRow(item)
         if self._resultados_busca:
             self.completador.complete()
+            # o índice atual começa no cabeçalho do grupo: vai para o primeiro resultado
+            for linha in range(self.modelo_busca.rowCount()):
+                if self.modelo_busca.item(linha).data(Qt.ItemDataRole.UserRole) is not None:
+                    self.completador.popup().setCurrentIndex(self.modelo_busca.index(linha, 0))
+                    break
         else:
             self.completador.popup().hide()
 
@@ -884,11 +890,14 @@ class JanelaPrincipal(QMainWindow):
         posicao = indice.data(Qt.ItemDataRole.UserRole)
         if posicao is not None and 0 <= posicao < len(self._resultados_busca):
             self.executar_resultado(self._resultados_busca[posicao])
+        elif self._resultados_busca:   # cabeçalho: o primeiro resultado
+            self.executar_resultado(self._resultados_busca[0])
 
     def _executar_da_pesquisa(self, texto: str) -> None:
         """Enter sem escolher na lista: o primeiro resultado."""
-        if self.completador.popup().isVisible() and self.completador.popup().currentIndex().isValid():
-            return   # o completador já trata a escolha
+        atual = self.completador.popup().currentIndex()
+        if self.completador.popup().isVisible() and atual.data(Qt.ItemDataRole.UserRole) is not None:
+            return   # há resultado marcado na lista: o completador já trata a escolha
         resultados = buscar(texto, self.registro, self.projeto)
         if not resultados:
             self.statusBar().showMessage(f"Nenhum comando ou item encontrado para '{texto}'", 4000)
@@ -980,9 +989,16 @@ class JanelaPrincipal(QMainWindow):
         itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
         return [i.data() for i in itens if isinstance(i.data(), tuple) and i.data()[0] == tipo]
 
+    def _editar_edificio_selecionado(self, tipo: str) -> None:
+        """Comando contextual chamado também pela busca: sem seleção, abre o primeiro edifício."""
+        selecionados = self._selecionados(tipo)
+        self.editar_edificio(selecionados[0][1] if selecionados else None)
+
     def _tornar_pavimento_atual(self) -> None:
         selecionados = self._selecionados("pavimento")
-        if selecionados:
+        if not selecionados:
+            self.statusBar().showMessage("Selecione um pavimento na árvore", 4000)
+        else:
             combo = self.barra_topo.pavimento
             combo.setCurrentIndex(max(combo.findData(selecionados[0][2]), 0))
 
@@ -1020,10 +1036,12 @@ class JanelaPrincipal(QMainWindow):
         combo.clear()
         if self.projeto is not None:
             varios = len(self.projeto.edificios) > 1
+            unidade = unidade_de_apresentacao("comprimento", self.projeto.perfil_unidades)
             for e in self.projeto.edificios:
                 for pav in sorted(e.pavimentos, key=lambda p: -p.cota):
                     nome = pav.nome or "(sem nome)"
-                    texto = f"{nome}  ({formatar_numero(pav.cota)} m)"
+                    cota = formatar_numero(de_interna(pav.cota, "comprimento", unidade))
+                    texto = f"{nome}  ({cota} {unidade})"
                     combo.addItem(f"{e.nome or '(sem nome)'} › {texto}" if varios else texto, pav.id)
         if combo.count() == 0:
             combo.addItem("—", None)

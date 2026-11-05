@@ -239,10 +239,13 @@ class JanelaCriterios(QDialog):
             self.lista.setRowHidden(r, not mostrar)
         visiveis = [r for r in range(len(cr.CATALOGO)) if not self.lista.isRowHidden(r)]
         self.grupo_sobrescritas.setEnabled(bool(visiveis))
-        if visiveis and self.lista.isRowHidden(self.lista.currentRow()):
-            self.lista.selectRow(visiveis[0])
-            self._mostrar_sobrescritas(visiveis[0])
-        if not visiveis:
+        if visiveis:
+            atual = self.lista.currentRow()
+            if self.lista.isRowHidden(atual) or atual not in visiveis:
+                atual = visiveis[0]
+                self.lista.selectRow(atual)
+            self._mostrar_sobrescritas(atual)
+        else:
             self.grupo_sobrescritas.setTitle("Nenhum critério alterado do padrão neste projeto")
 
     def chave_atual(self) -> str:
@@ -312,3 +315,5 @@ class JanelaCriterios(QDialog):
         self.invalidados.setText((f"Ao aplicar, serão invalidados: {'; '.join(afetados)} (etapas: {etapas}).")
                                  if afetados else "Nenhum resultado será invalidado.")
         self.pendencias.setText(("Pendências: " + " • ".join(erros)) if erros else "Sem pendências nos critérios.")
+        if hasattr(self, "filtro") and self.filtro.currentData() == ALTERADOS:
+            self._aplicar_filtro()   # sobrescrita nova ou removida entra ou sai do filtro

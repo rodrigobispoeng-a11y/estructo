@@ -169,3 +169,10 @@ def test_perfil_si_mostra_kn(qtbot):
     j.definir_projeto(_projeto("SI"))
     j.registro.executar("modelagem.viga")
     assert j.barra_opcoes.campos["carga"].rotulo_unidade.text() == "kN/m"
+
+
+def test_trocar_de_projeto_cancela_o_comando(janela):
+    janela.registro.executar("modelagem.viga")
+    assert janela.barra_opcoes.ativo
+    janela.definir_projeto(_projeto("SI"))
+    assert not janela.barra_opcoes.ativo and janela.barra_opcoes.isHidden()

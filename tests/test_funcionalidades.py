@@ -117,3 +117,36 @@ def test_janela_de_funcionalidades(qtbot, janela, monkeypatch):
     assert projeto.funcionalidades == ["incendio", "protensao", "futura"]
     janela.pilha_desfazer.undo()
     assert projeto.funcionalidades == ["incendio", "futura"]
+
+
+# --- revisão D.2B -----------------------------------------------------------------------
+@pytest.mark.parametrize("valor", [None, [["x"]], "incendio", [1]])
+def test_arquivo_com_tipo_errado_e_recusado(valor):
+    from estructo.modelo.arquivo_provisorio import ArquivoInvalido
+    dados = para_dicionario(_projeto())
+    dados["projeto"]["funcionalidades"] = valor
+    with pytest.raises(ArquivoInvalido, match="funcionalidades"):
+        de_dicionario(dados)
+
+
+def test_validar_nao_quebra_com_tipo_errado():
+    for valor in (None, [["x"]], [1]):
+        p = _projeto()
+        p.funcionalidades = valor
+        assert any(x.severidade == ERRO and x.caminho.startswith("funcionalidades") for x in validar(p))
+        assert fn.ligadas(valor) == {"concreto_armado"}
+
+
+def test_durabilidade_esconde_incendio_desligado(qtbot):
+    from estructo_ui.janelas.durabilidade import JanelaDurabilidade
+    p = _projeto(funcionalidades=[])
+    p.incendio.trrf = 60
+    j = JanelaDurabilidade(p)
+    qtbot.addWidget(j)
+    j.show()
+    assert not j.grupo_incendio.isVisible()
+    assert j.incendio().trrf == 60      # o que estava no projeto fica
+    ligado = JanelaDurabilidade(_projeto())
+    qtbot.addWidget(ligado)
+    ligado.show()
+    assert ligado.grupo_incendio.isVisible()

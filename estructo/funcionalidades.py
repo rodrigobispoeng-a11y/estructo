@@ -36,7 +36,9 @@ PADRAO_PROJETO_NOVO = ("incendio",)   # além das obrigatórias
 
 def ligadas(escolhidas) -> set[str]:
     """Funcionalidades efetivamente ligadas: as obrigatórias mais as escolhidas conhecidas."""
-    return set(OBRIGATORIAS) | {c for c in escolhidas if c in POR_CHAVE}
+    if not isinstance(escolhidas, (list, tuple, set)):
+        return set(OBRIGATORIAS)
+    return set(OBRIGATORIAS) | {c for c in escolhidas if isinstance(c, str) and c in POR_CHAVE}
 
 
 def nome(chave: str) -> str:

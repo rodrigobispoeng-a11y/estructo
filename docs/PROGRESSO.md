@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — D.1 Janela de configurações
+- `estructo_ui/preferencias.py` (QSettings, leitura tolerante), `estructo_ui/janelas/configuracoes.py` (abas Geral, Atalhos, Pastas, Recuperação automática), `estructo_ui/recuperacao.py` e `estructo_ui/janelas/recuperacao.py`; comando Configurações (Ctrl+,). Atalhos com detecção de conflito aplicados ao registro; pastas padrão nos diálogos; recuperação periódica com aviso na abertura.
+- Revisão independente: 1ª rodada REPROVADA (perda de dados: cópia de uma sessão interrompida era sobrescrita e apagada pela sessão seguinte; além disso, descarte sem confirmação e salvar sobre original mais novo sem aviso); 2ª rodada APROVADA (bc31c0f, 723 testes). Prints `docs/capturas/D1/` 01–18 e `D1.png`.
+- Decisões adotadas como recomendação e limitações: DUVIDAS D-14.
+- Pendências (não bloqueiam): diálogo de fechar poderia dizer que a cópia aberta volta a ser oferecida; rever validade da presença quando houver processamento longo na linha principal; caixas padrão do Qt em inglês (falta carregar a tradução qtbase_pt_BR no app.py).
+
 ## 05/11/2026 — C.13.2 Janela de redução de sobrecarga
 - `estructo_ui/janelas/reducao.py` (JanelaReducao), aberta pelo botão "Definir redução…" da aba Cargas; mesmo padrão do editor de vento (cópia, mesmo OK, um passo de desfazer). Redução desligada por padrão com faixa permanente da D-12; modelo NBR 6120:1980 carregável só para conferência (não liga nada); tabela pisos → % com origem por linha; exclusões por tipo e por pavimento; quadro por ocorrência (n, contribuintes, %, α, origem) vindo só do domínio; erros do domínio bloqueiam o OK.
 - Decisão de tela: pavimento removido na janela do edifício sai das exclusões da redução, exceto id que já era desconhecido no arquivo original (a validação continua acusando).

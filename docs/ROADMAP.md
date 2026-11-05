@@ -37,6 +37,8 @@ Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, s
 ## Fase D — Configurações do programa
 - [ ] D.1 Janela de configurações: unidades de apresentação, idioma dos rótulos, tema (claro padrão), atalhos, pastas padrão, recuperação automática
 - [ ] D.2 Tabelas de conversão de camadas para exportação CAD: importar os arquivos `LAYERST.DAT` (formas e armaduras, formato no PLANEJAMENTO 13.5), mostrar a tabela, uma por tipo de desenho. Teste com arquivo sintético no mesmo formato (o real fica fora do repositório)
+- [ ] D.2A [validação] Acesso às ferramentas: o Eng. Rodrigo aprova, ajusta ou recusa o ADR-0003 e as dez decisões da seção 8 de `docs/interface/ACESSO-FERRAMENTAS.md` (barra de etapas, ribbon por etapa, aba contextual, barra de opções, inspector tipo × instância, Central de critérios com ⚙ por grupo, Processar com plano, busca universal e atalhos, funcionalidades por projeto). Documento e ADR já escritos em 05/11/2026; falta só a decisão
+- [ ] D.2B Reorganizar o shell conforme o ADR-0003 aprovado. Quebrar em sub-itens ao começar (sugestão: registro de comandos com etapa/contexto/critérios/palavras; barra de etapas com estado; ribbon por etapa com aba Ver fixa; aba contextual; barra de opções; ⚙ abrindo a Central filtrada; busca universal com elementos e critérios; teste dos limites de crescimento da seção 5). Sem resultado de engenharia: comandos sem cálculo continuam "em construção"
 - [ ] D.3 [validação] Aceite da interface: roteiro de teste em `docs/TESTAR.md` (o que clicar e conferir), capturas de todas as janelas, lista do que ainda falta em relação ao Conceito A. Tag `ui-a-aceito`
 
 ## Fase E — Inventário, protocolo TQS e decisões de base (restante do G00)

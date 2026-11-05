@@ -1062,6 +1062,7 @@ class JanelaCorteAmpliado(QDialog):
         except (RuntimeError, TypeError):
             pass
         self.painel._ao_fechar_ampliada()
+        self.deleteLater()   # não deixa diálogos escondidos acumulando a cada "Ampliar"
 
     def done(self, resultado: int) -> None:
         # Esc chama reject() → done(): o QDialog só esconde, sem closeEvent

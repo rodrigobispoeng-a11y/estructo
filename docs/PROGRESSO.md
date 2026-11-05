@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — D.4.1 Ajuda ⓘ e revisão de textos; C.9.7 Corte no desenho-modelo; isopletas digitalizadas
+- Pedido do Eng. Rodrigo: revisão geral, textos objetivos, layout limpo, explicações longas num botão que abre ao passar o mouse (D.4). D.4.1: `estructo_ui/widgets/ajuda.py` (BotaoAjuda/com_ajuda: janela explicativa ao passar o mouse, clique e teclado, Esc só fecha a ajuda), `docs/interface/guia-de-textos.md`, revisão da janela Dados do edifício (grupo "Projeto (todos os edifícios)", faixas de uma linha, ids internos só no ⓘ). Prints `docs/capturas/D4/` e `D4-1.png`.
+- C.9.7: corte esquemático no desenho-modelo enviado pelo Eng. Rodrigo (imagem fora do repositório): título, núcleo com nome e número do pavimento (0 na fundação), células laterais com paredes duplas, estreitamento acima do último Tipo, solo hachurado, fundação em blocos sobre estacas ou sapatas (seletor + preferência), cadeia de pés-direitos e marcadores "+61,35m"; traço fino de CAD após o Eng. Rodrigo achar a 1ª versão "grosseira"; seleção discreta; janela ampliada. Regras e hipóteses na D-07 (respondida pelo modelo, com hipóteses a conferir). Prints `docs/capturas/C9/` 53–72.
+- Revisão independente: D.4.1 reprovado 1× (prints finais mostravam o corte antigo) e aprovado; C.9.7 reprovado 2× (Esc na janela ampliada prendia o corte) e aprovado (42fafbd); coordenador acrescentou deleteLater na janela ampliada (vazamento apontado pelo revisor).
+- Isopletas da NBR 6123:1988 digitalizadas da figura enviada pelo Eng. Rodrigo, entregues só a ele (fora do repositório): 11 isopletas, precisão típica 15–25 km. A regra D-16 deixa muitas capitais sem sugestão; propostas a decidir: prolongar as linhas até o litoral e ajustar a regra para regiões de mesmo valor e além da isopleta de 30.
+- Aguardam o Eng. Rodrigo: estilo do D.4.1 antes do D.4.2 (demais janelas); conferência da D-07; decisão sobre as isopletas.
+
 ## 05/11/2026 — Estado da fila: o que resta depende do Eng. Rodrigo
 - Itens `[validação]` com material pronto e revisado, aguardando decisão: D.3 (aceite da interface), E.7 (tolerâncias, D-18 P1 bloqueante), E.7a (Adendo 1 ao ADR-0001), E.8 (roteiros dos casos CT, D-19).
 - Bloqueados por acesso, não iniciados:

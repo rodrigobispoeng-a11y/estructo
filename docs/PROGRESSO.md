@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.8 Bibliotecas do escritório
+- `estructo/modelo/biblioteca.py`: biblioteca = materiais + critérios de escopo escritório (os de edifício e pavimento dependem de ids e não viajam). Arquivo `*.estructo-biblioteca.json` provisório, gravação atômica, leitura estrita (campo desconhecido, versão diferente ou critério fora do escopo escritório é erro). `comparar` lista novo/substitui/igual; `aplicar` devolve listas novas: material com o mesmo nome é substituído mantendo o id do projeto, os que a biblioteca não traz ficam.
+- `estructo_ui/janelas/biblioteca.py`: janela de antes/depois (unidades do perfil do projeto) com os resultados que serão invalidados; Aplicar só habilita se algo muda; um passo de desfazer. Grupo "Biblioteca" no ribbon (Aplicar biblioteca, Salvar como biblioteca).
+- Captura `docs/capturas/C8.png`. Testes: 260 passando.
+- Pendência: pasta padrão das bibliotecas entra nas configurações (D.1).
+- Próximo: D.1.
+
 ## 05/11/2026 — C.7 Critérios como objeto
 - `estructo/criterios.py`: catálogo com padrão, faixa, unidade, item da norma, escopos permitidos e resultados afetados (γc, γs, γf, redução de rigidez de pilares, vigas e lajes, limite de γz para nós fixos, flecha visual l/250). `valor_efetivo` segue padrão → escritório → edifício → pavimento → elemento, com texto de origem (escopo, alvo, autor, data). `afetados` lista o que é invalidado. Padrões da 2014 também no perfil 2026 (DUVIDAS D-04).
 - Domínio: `Criterio` passa a ser a sobrescrita (chave, valor, escopo, alvo, autor, data); validação acusa chave desconhecida, escopo não permitido, valor fora da faixa, alvo inexistente e sobrescrita repetida.

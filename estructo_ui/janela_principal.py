@@ -7,6 +7,8 @@ identificadas como "em construção".
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import QSettings, QSize, QStringListModel, Qt
 from PySide6.QtGui import QStandardItem, QStandardItemModel, QUndoStack
 from PySide6.QtWidgets import (
@@ -25,6 +27,8 @@ from estructo_ui.comandos import RegistroComandos
 from estructo_ui.desfazer import AlterarValor
 from estructo_ui.inspector import Inspector
 from estructo_ui.janela_principal_util import faixa_aviso
+from estructo.modelo import biblioteca
+from estructo_ui.janelas.biblioteca import JanelaAplicarBiblioteca, SubstituirPorBiblioteca
 from estructo_ui.janelas.criterios import JanelaCriterios, SubstituirCriterios
 from estructo_ui.janelas.durabilidade import JanelaDurabilidade, SubstituirDurabilidade
 from estructo_ui.janelas.edificio import JanelaEdificio, SubstituirEdificio
@@ -489,6 +493,48 @@ class JanelaPrincipal(QMainWindow):
         if janela.exec():
             self.pilha_desfazer.push(SubstituirCriterios(self.projeto, janela.criterios(), janela.norma.currentText()))
 
+    def salvar_biblioteca(self, caminho: str | None = None) -> bool:
+        """Grava materiais e critérios de escritório do projeto como biblioteca (C.8)."""
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return False
+        if caminho is None:
+            sugestao = "biblioteca" + biblioteca.EXTENSAO
+            caminho, _ = QFileDialog.getSaveFileName(
+                self, "Salvar como biblioteca", sugestao, f"Biblioteca Estructo (*{biblioteca.EXTENSAO})")
+            if not caminho:
+                return False
+        nome = Path(caminho).name.removesuffix(biblioteca.EXTENSAO)
+        try:
+            biblioteca.salvar(biblioteca.do_projeto(self.projeto, nome), caminho)
+        except (OSError, ValueError) as erro:
+            QMessageBox.critical(self, "Não foi possível salvar", f"{caminho}\n\n{erro}")
+            return False
+        self.statusBar().showMessage(f"Biblioteca salva: {caminho}", 5000)
+        return True
+
+    def aplicar_biblioteca(self, caminho: str | None = None) -> bool:
+        """Abre uma biblioteca, mostra antes/depois e aplica com um passo de desfazer (C.8)."""
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return False
+        if caminho is None:
+            caminho, _ = QFileDialog.getOpenFileName(
+                self, "Aplicar biblioteca", "", f"Biblioteca Estructo (*{biblioteca.EXTENSAO});;JSON (*.json)")
+            if not caminho:
+                return False
+        try:
+            lida = biblioteca.abrir(caminho)
+        except (OSError, biblioteca.ArquivoInvalido) as erro:
+            QMessageBox.critical(self, "Não foi possível abrir", f"{caminho}\n\n{erro}")
+            return False
+        janela = JanelaAplicarBiblioteca(self.projeto, lida, self)
+        if not janela.exec():
+            return False
+        materiais, criterios = janela.resultado()
+        self.pilha_desfazer.push(SubstituirPorBiblioteca(self.projeto, materiais, criterios, lida.nome))
+        return True
+
     def editar_durabilidade(self) -> None:
         if self.projeto is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
@@ -583,6 +629,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.materiais", self.editar_materiais)
         r.definir_acao("projeto.secoes", self.editar_secoes)
         r.definir_acao("projeto.criterios", self.editar_criterios)
+        r.definir_acao("projeto.biblioteca_salvar", self.salvar_biblioteca)
+        r.definir_acao("projeto.biblioteca_aplicar", self.aplicar_biblioteca)
         r.definir_acao("projeto.durabilidade", self.editar_durabilidade)
         r.definir_acao("projeto.incendio", self.editar_durabilidade)
         r.definir_acao("janela.paineis", self._mostrar_menu_paineis)

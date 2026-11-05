@@ -4,7 +4,8 @@ import pytest
 from estructo_ui.janela_principal import JanelaPrincipal
 from estructo_ui.ribbon import ABAS, GRANDE
 
-ORDEM_PLANEJAMENTO = ["Projeto", "Modelagem", "Vigas", "Pilares", "Lajes", "Fundações", "Protensão",
+# PLANEJAMENTO 3 (Critérios depois de Projeto, C.10.2); Reservatórios e Muros de arrimo entram no C.11
+ORDEM_PLANEJAMENTO = ["Projeto", "Critérios", "Modelagem", "Vigas", "Pilares", "Lajes", "Fundações", "Protensão",
                       "Análise", "Detalhamento", "BIM"]
 
 
@@ -32,7 +33,7 @@ def test_toda_aba_tem_comando_grande():
 
 def test_ambiente_acompanha_aba(janela):
     assert janela.barra_topo.ambiente.text() == "Modelagem"
-    janela.ribbon.setCurrentIndex(7)
+    janela.ribbon.setCurrentIndex(janela.ribbon.nomes_das_abas().index("Análise"))
     assert janela.barra_topo.ambiente.text() == "Análise"
 
 

@@ -149,15 +149,62 @@ def criar(nome: str):
             RegiaoDurabilidade("Fundação", "III", cobrimentos_usuario={"em contato com o solo": 50.0},
                                justificativa="exemplo: exigência do contratante")],
             incendio=Incendio(60, "NBR 14432 tabela A.1 (exemplo)")))
-    if nome == "criterios":
+    if nome == "criterios" or nome.startswith(("criterios:", "criterios_pesquisa:")):
+        # C.10.2: "criterios:<tipo>" abre na seção do tipo (padrão: CR5, em Vigas);
+        # "criterios_pesquisa:<texto>" mostra a pesquisa por código ou nome.
         from estructo.modelo import Criterio, Edificio, Obra, Pavimento, Projeto
         from estructo_ui.janelas.criterios import JanelaCriterios
         e = Edificio("Torre A", pavimentos=[Pavimento("Tipo", 0.0, 3.0)])
-        janela = JanelaCriterios(Projeto(obra=Obra("exemplo", autores=["Eng. Rodrigo"]), edificios=[e], criterios=[
+        projeto = Projeto(obra=Obra("exemplo", autores=["Eng. Rodrigo"]), edificios=[e], criterios=[
             Criterio("inercia_vigas", 0.5, "escritório", autor="Eng. Rodrigo", data="05/11/2026"),
-            Criterio("inercia_vigas", 0.35, "pavimento", e.pavimentos[0].id, "Eng. Rodrigo", "05/11/2026")]))
-        janela.lista.selectRow(4)
+            Criterio("inercia_vigas", 0.35, "pavimento", e.pavimentos[0].id, "Eng. Rodrigo", "05/11/2026"),
+            Criterio("flecha_denominador", 300.0, "escritório", autor="Eng. Rodrigo", data="05/11/2026")])
+        if nome.startswith("criterios:"):
+            return JanelaCriterios(projeto, tipo=nome.partition(":")[2])
+        janela = JanelaCriterios(projeto, codigo="CR5")
+        if nome.startswith("criterios_pesquisa:"):
+            janela.pesquisa.setText(nome.partition(":")[2])
         return janela
+    if nome == "principal_criterios":
+        # C.10.2: aba Critérios do ribbon (logo depois de Projeto)
+        from estructo_ui.janela_principal import JanelaPrincipal
+        janela = JanelaPrincipal()
+        janela.ribbon.setCurrentIndex(janela.ribbon.nomes_das_abas().index("Critérios"))
+        return janela
+    if nome in ("biblioteca_avisos", "biblioteca_avisos_comparacao"):
+        # C.10.1b/C.10.2: aplicar uma biblioteca formato versão 1 com sobrescrita da flecha. Passa pelo
+        # caminho real (JanelaPrincipal.aplicar_biblioteca); a caixa "Biblioteca aberta com avisos" é
+        # remontada com o título e o texto que o programa mostrou, e a comparação é a janela real.
+        import json
+        import tempfile
+        from PySide6.QtWidgets import QMessageBox
+        from estructo.modelo import Criterio, Obra, Projeto
+        from estructo.modelo import biblioteca as bib
+        from estructo_ui.janela_principal import JanelaPrincipal
+        from estructo_ui.janelas.biblioteca import JanelaAplicarBiblioteca
+        caminho = Path(tempfile.mkdtemp()) / ("escritorio-antiga" + bib.EXTENSAO)
+        caminho.write_text(json.dumps({"formato": bib.FORMATO, "versao_formato": 1, "biblioteca": {
+            "nome": "Escritório (exemplo, formato 1)",
+            "criterios": [{"chave": "flecha_denominador", "valor": 300.0, "escopo": "escritório",
+                           "autor": "Eng. Rodrigo", "data": "01/10/2026", "id": "antiga"}]}}), encoding="utf-8")
+        principal = JanelaPrincipal()
+        principal.definir_projeto(Projeto(obra=Obra("exemplo", autores=["Eng. Rodrigo"]),
+                                          criterios=[Criterio("gama_c", 1.4, "escritório")]))
+        vistos: dict = {}
+        original_info = QMessageBox.information
+        original_exec = JanelaAplicarBiblioteca.exec
+        QMessageBox.information = lambda _pai, titulo, texto, *a, **k: vistos.update(caixa=(titulo, texto))
+        JanelaAplicarBiblioteca.exec = lambda self: vistos.update(janela=self) or 0
+        try:
+            principal.aplicar_biblioteca(str(caminho))
+        finally:
+            QMessageBox.information, JanelaAplicarBiblioteca.exec = original_info, original_exec
+        if nome == "biblioteca_avisos_comparacao":
+            return vistos["janela"]
+        titulo, texto = vistos["caixa"]
+        caixa = QMessageBox(QMessageBox.Icon.Information, titulo, texto, QMessageBox.StandardButton.Ok)
+        caixa.setObjectName("caixaBibliotecaAvisos")
+        return caixa
     if nome == "biblioteca":
         from estructo.modelo import Criterio, Material, Obra, Projeto
         from estructo.modelo.biblioteca import Biblioteca

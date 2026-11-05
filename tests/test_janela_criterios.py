@@ -16,18 +16,23 @@ def _janela(qtbot, projeto):
 
 
 def _linha(j, chave):
+    # C.10.2: a tabela mostra a seção de um tipo de elemento; vai à seção do critério e lê a linha
     from estructo import criterios as cr
-    r = [d.chave for d in cr.CATALOGO].index(chave)
+    d = cr.POR_CHAVE[chave]
+    if j.tipo_atual() != d.tipo_elemento:
+        j.mostrar_tipo(d.tipo_elemento)
+    r = j.linhas_visiveis.index(d)
     return [j.lista.item(r, k).text() for k in range(j.lista.columnCount())]
 
 
 def test_lista_mostra_padrao_faixa_item_e_origem(qtbot):
     j = _janela(qtbot, _projeto())
-    critico, efetivo, padrao, faixa, unidade, item, n, origem = _linha(j, "gama_c")
+    codigo, critico, efetivo, padrao, faixa, unidade, item, n, origem = _linha(j, "gama_c")
+    assert codigo == "CR1"
     assert (efetivo, padrao, faixa, unidade, n) == ("1,400", "1,400", "1,000 a 2,000", "adim.", "—")
     assert "12.1" in item and origem.startswith("padrão, NBR 6118:2014 12.4.1")
     assert "DUVIDAS D-04" in origem
-    assert _linha(j, "flecha_denominador")[1] == "250"
+    assert _linha(j, "flecha_denominador")[2] == "250"
     assert not j.aviso_norma.isVisible()
     assert not j.barra.botao_aplicar.isEnabled()
 
@@ -37,7 +42,7 @@ def test_sobrescrita_do_escritorio_muda_efetivo_e_mostra_invalidados(qtbot):
     j.adicionar()
     m = j.tabelas["gama_c"].modelo
     m.setData(m.index(0, 2), "1,5")
-    efetivo, origem = _linha(j, "gama_c")[1], _linha(j, "gama_c")[7]
+    efetivo, origem = _linha(j, "gama_c")[2], _linha(j, "gama_c")[8]
     assert efetivo == "1,500" and origem.startswith("escritório, por Eng. Rodrigo em ")
     assert "dimensionamento de vigas" in j.invalidados.text()
     assert j.barra.botao_aplicar.isEnabled()
@@ -48,7 +53,8 @@ def test_sobrescrita_do_escritorio_muda_efetivo_e_mostra_invalidados(qtbot):
 def test_sobrescrita_por_pavimento_usa_id_e_aparece_na_origem(qtbot):
     projeto = _projeto()
     j = _janela(qtbot, projeto)
-    j.lista.selectRow(4)   # inercia_vigas
+    j.mostrar_tipo("Vigas")
+    j.lista.selectRow(0)   # inercia_vigas (CR5), primeira da seção Vigas
     assert j.chave_atual() == "inercia_vigas"
     j.adicionar()
     m = j.tabelas["inercia_vigas"].modelo
@@ -57,8 +63,8 @@ def test_sobrescrita_por_pavimento_usa_id_e_aparece_na_origem(qtbot):
     m.setData(m.index(0, 2), "0,5")
     c = j.criterios()[0]
     assert c.alvo == projeto.edificios[0].pavimentos[0].id
-    assert _linha(j, "inercia_vigas")[6] == "1 (há valores por edifício/pavimento)"
-    assert "há valores" not in _linha(j, "inercia_vigas")[7]
+    assert _linha(j, "inercia_vigas")[7] == "1 (há valores por edifício/pavimento)"
+    assert "há valores" not in _linha(j, "inercia_vigas")[8]
     assert j.barra.botao_aplicar.isEnabled()
 
 
@@ -84,7 +90,7 @@ def test_trocar_para_2014_avisa_e_invalida_tudo(qtbot):
     j.norma.setCurrentIndex(1)
     j.norma.activated.emit(1)
     assert j.aviso_norma.isVisible()
-    assert "D-04" not in _linha(j, "gama_c")[7]
+    assert "D-04" not in _linha(j, "gama_c")[8]
     assert "verificação de flechas" in j.invalidados.text()
     assert j.barra.botao_aplicar.isEnabled()
 
@@ -125,9 +131,9 @@ def test_lista_tem_coluna_unidade_do_catalogo(qtbot):
     j = _janela(qtbot, _projeto())
     k = COLUNAS_LISTA.index("Unidade")
     assert j.lista.horizontalHeaderItem(k).text() == "Unidade"
-    for r, d in enumerate(cr.CATALOGO):
+    for d in cr.CATALOGO:
         esperado = unidade_de_apresentacao(d.grandeza, j.projeto.perfil_unidades) or "adim."
-        assert j.lista.item(r, k).text() == esperado
+        assert _linha(j, d.chave)[k] == esperado
     assert _linha(j, "flecha_denominador")[k] == "adim."
 
 
@@ -138,7 +144,8 @@ def test_aviso_de_valores_locais_cabe_na_coluna(qtbot):
     j = _janela(qtbot, projeto)
     from estructo import criterios as cr
     from estructo_ui.janelas.criterios import COL_SOBRESCRITAS
-    r = [d.chave for d in cr.CATALOGO].index("inercia_vigas")
+    j.mostrar_tipo("Vigas")
+    r = j.linhas_visiveis.index(cr.POR_CHAVE["inercia_vigas"])
     item = j.lista.item(r, COL_SOBRESCRITAS)
     assert item.text() == "1 (há valores por edifício/pavimento)"
     largura_texto = j.lista.fontMetrics().horizontalAdvance(item.text())

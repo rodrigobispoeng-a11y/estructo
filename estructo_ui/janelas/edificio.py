@@ -55,6 +55,7 @@ from estructo_ui.janela_principal_util import faixa_aviso
 from estructo_ui.janelas.criterios import AVISO_2014, SubstituirCriterios
 from estructo_ui.janelas.durabilidade import EditorDurabilidade, SubstituirDurabilidade
 from estructo_ui.janelas.materiais import EditorMateriais, SubstituirMateriais
+from estructo_ui.ribbon import COMANDO_CRITERIOS_POR_TIPO
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone
 from estructo_ui.widgets.corte_esquematico import TEXTO_COTA_ABSOLUTA, NivelCorte, PainelCorte, formatar_cota
@@ -359,7 +360,10 @@ class JanelaEdificio(QDialog):
         self.atp_dispensada.toggled.connect(lambda *_: self._ao_mudar_dispensa())
         self.atp_justificativa.textEdited.connect(lambda *_: self._atualizar())
         self.vida_util.valueChanged.connect(lambda *_: self._ao_mudar_vida())
-        self.botao_criterios.clicked.connect(lambda: self.comandoPedido.emit("projeto.criterios"))
+        self.botao_criterios.clicked.connect(self._abrir_criterios_selecionados)
+        # activated: duplo clique ou Enter (no Windows); o duplo clique não abre duas vezes
+        self.resumo_criterios.cellActivated.connect(
+            lambda r, _k: self.abrir_criterios_do_tipo(cr.TIPOS_ELEMENTO_CRITERIO[r]))
         self.tabela.dadosAlterados.connect(self._atualizar)
         self.tabela_corpos.dadosAlterados.connect(self._ao_mudar_corpos)
         self.tabela_juntas.dadosAlterados.connect(self._atualizar)
@@ -658,6 +662,8 @@ class JanelaEdificio(QDialog):
         self.resumo_criterios.setObjectName("resumoCriterios")
         self.resumo_criterios.setHorizontalHeaderLabels(COLUNAS_RESUMO_CRITERIOS)
         self.resumo_criterios.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.resumo_criterios.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.resumo_criterios.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.resumo_criterios.verticalHeader().hide()
         cabecalho = self.resumo_criterios.horizontalHeader()
         cabecalho.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
@@ -672,12 +678,25 @@ class JanelaEdificio(QDialog):
         self.botao_criterios = QPushButton(icone("criterios"), "Abrir critérios…")
         self.botao_criterios.setObjectName("atalhoCriterios")
         linha.addWidget(self.botao_criterios)
-        aviso = QLabel("O que for alterado na janela de critérios grava com o OK daquela janela.")
+        aviso = QLabel("Clique duas vezes num tipo para abrir os critérios dele. O que for alterado na "
+                       "janela de critérios grava com o OK daquela janela.")
+        aviso.setWordWrap(True)
         aviso.setStyleSheet(f"color:{CORES.texto_secundario};")
         linha.addWidget(aviso, 1)
         coluna.addLayout(linha)
         self._preencher_resumo_criterios()
         return pagina
+
+    def abrir_criterios_do_tipo(self, tipo: str) -> None:
+        """Pede ao registro de comandos a janela de critérios já na seção de `tipo` (C.10.2)."""
+        self.comandoPedido.emit(COMANDO_CRITERIOS_POR_TIPO[tipo])
+
+    def _abrir_criterios_selecionados(self) -> None:
+        linhas = self.resumo_criterios.selectionModel().selectedRows()
+        if linhas:
+            self.abrir_criterios_do_tipo(cr.TIPOS_ELEMENTO_CRITERIO[linhas[0].row()])
+        else:
+            self.comandoPedido.emit("projeto.criterios")
 
     def resumo_de_criterios(self) -> list[tuple[str, int, int, int]]:
         """(tipo, critérios no catálogo, sobrescritas do escritório, sobrescritas do edifício e pavimentos)."""

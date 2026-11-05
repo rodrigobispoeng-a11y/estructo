@@ -140,6 +140,7 @@ QLineEdit[estado="aviso"] {{ border: 1px solid {c.ambar}; background: {c.ambar_f
 
 QPushButton {{ background: {c.fundo_campo}; border: 1px solid {c.borda_forte}; border-radius: {e.raio_px}px; padding: 4px 14px; }}
 QPushButton:hover {{ border-color: {c.petroleo}; }}
+QPushButton:disabled {{ color: {c.texto_desabilitado}; background: {c.fundo_campo_somente_leitura}; border-color: {c.borda}; }}
 QPushButton[papel="principal"] {{ background: {c.petroleo}; color: #FFFFFF; border: 1px solid {c.petroleo}; font-weight: 600; padding: 6px 18px; }}
 QPushButton[papel="principal"]:hover {{ background: {c.petroleo_escuro}; }}
 QPushButton[papel="principal"]:disabled {{ background: #9CC9C5; border-color: #9CC9C5; }}

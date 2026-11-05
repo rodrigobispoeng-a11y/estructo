@@ -35,7 +35,7 @@ from estructo_ui.janelas.edificio import AplicarDadosEdificio, JanelaEdificio, e
 from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
 from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto, atributos_do_projeto
-from estructo_ui.ribbon import ABAS, Ribbon
+from estructo_ui.ribbon import ABAS, COMANDO_CRITERIOS, COMANDO_CRITERIOS_POR_TIPO, Ribbon
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
 
@@ -145,8 +145,9 @@ class JanelaPrincipal(QMainWindow):
         coluna_topo.addWidget(self.ribbon)
         self.setMenuWidget(topo)
         self.ribbon.currentChanged.connect(self._ao_trocar_aba)
-        self.ribbon.setCurrentIndex(1)  # Modelagem, como no Conceito A
-        self._ao_trocar_aba(1)
+        modelagem = self.ribbon.nomes_das_abas().index("Modelagem")
+        self.ribbon.setCurrentIndex(modelagem)  # Modelagem, como no Conceito A
+        self._ao_trocar_aba(modelagem)
         self.registro = RegistroComandos(self.configuracoes, self)
         self.pilha_desfazer = QUndoStack(self)
         self.ribbon.comandoAcionado.connect(self.registro.executar)
@@ -509,10 +510,15 @@ class JanelaPrincipal(QMainWindow):
             self.pilha_desfazer.push(SubstituirSecoes(self.projeto, janela.secoes))
 
     def editar_criterios(self) -> None:
+        self.abrir_criterios()
+
+    def abrir_criterios(self, tipo: str | None = None, codigo: str | None = None) -> None:
+        """Abre a janela de critérios já na seção do tipo de elemento `tipo` (C.10.2), com o critério
+        `codigo` (ex.: "CR5") selecionado se dado. OK aplica com um passo de desfazer."""
         if self.projeto is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return
-        janela = JanelaCriterios(self.projeto, self)
+        janela = JanelaCriterios(self.projeto, self, tipo=tipo, codigo=codigo)
         if janela.exec():
             self.pilha_desfazer.push(SubstituirCriterios(self.projeto, janela.criterios(), janela.norma.currentText()))
 
@@ -673,6 +679,9 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.materiais", self.editar_materiais)
         r.definir_acao("projeto.secoes", self.editar_secoes)
         r.definir_acao("projeto.criterios", self.editar_criterios)
+        r.definir_acao(COMANDO_CRITERIOS, self.editar_criterios)
+        for tipo, id_comando in COMANDO_CRITERIOS_POR_TIPO.items():
+            r.definir_acao(id_comando, lambda t=tipo: self.abrir_criterios(t))
         r.definir_acao("projeto.biblioteca_salvar", self.salvar_biblioteca)
         r.definir_acao("projeto.biblioteca_aplicar", self.aplicar_biblioteca)
         r.definir_acao("projeto.durabilidade", self.editar_durabilidade)

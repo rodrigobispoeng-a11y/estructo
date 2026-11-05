@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
+from estructo.criterios import TIPOS_ELEMENTO_CRITERIO
 from estructo_ui.tema.qt import icone
 
 GRANDE, PEQUENO = "grande", "pequeno"
@@ -45,7 +46,24 @@ def _p(id_, rotulo, ic):
     return ItemRibbon(id_, rotulo, ic, PEQUENO)
 
 
-# Ordem das abas: PLANEJAMENTO 3 e design/conceitos/README.md
+# Aba Critérios (C.10.2): um comando por tipo de elemento abre a janela de critérios já na seção do
+# tipo. O C.11 (abas Reservatórios e Muros de arrimo) e a aba Critérios de Dados do edifício usam os
+# mesmos ids. Os tipos vêm do domínio (estructo.criterios.TIPOS_ELEMENTO_CRITERIO).
+COMANDO_CRITERIOS = "criterios.abrir"
+COMANDO_CRITERIOS_POR_TIPO: dict[str, str] = {
+    "Gerais": "criterios.gerais", "Estabilidade global": "criterios.estabilidade_global",
+    "Vigas": "criterios.vigas", "Pilares": "criterios.pilares", "Lajes": "criterios.lajes",
+    "Fundações": "criterios.fundacoes", "Reservatórios": "criterios.reservatorios",
+    "Muros de arrimo": "criterios.muros_de_arrimo",
+}
+ICONE_TIPO_CRITERIO: dict[str, str] = {
+    "Gerais": "criterios", "Estabilidade global": "edificio", "Vigas": "viga", "Pilares": "pilar",
+    "Lajes": "laje", "Fundações": "fundacoes", "Reservatórios": "abertura", "Muros de arrimo": "camadas",
+}
+assert tuple(COMANDO_CRITERIOS_POR_TIPO) == TIPOS_ELEMENTO_CRITERIO == tuple(ICONE_TIPO_CRITERIO)
+
+# Ordem das abas: PLANEJAMENTO 3 e design/conceitos/README.md (Critérios logo depois de Projeto,
+# decisão do Eng. Rodrigo em 05/11/2026; Reservatórios e Muros de arrimo entram no C.11)
 ABAS: tuple[AbaRibbon, ...] = (
     AbaRibbon("Projeto", (
         GrupoRibbon("Arquivo", (_g("projeto.novo", "Novo", "novo"), _g("projeto.abrir", "Abrir", "abrir"),
@@ -63,6 +81,11 @@ ABAS: tuple[AbaRibbon, ...] = (
         GrupoRibbon("Programa", (_g("programa.configuracoes", "Configurações", "menu"),
                                  _p("janela.paineis", "Painéis", "camadas"),
                                  _p("janela.restaurar_layout", "Restaurar layout padrão", "enquadrar"))),
+    )),
+    AbaRibbon("Critérios", (
+        GrupoRibbon("Critérios", (_g(COMANDO_CRITERIOS, "Critérios do projeto", "criterios"),)),
+        GrupoRibbon("Por tipo de elemento", tuple(_p(COMANDO_CRITERIOS_POR_TIPO[t], t, ICONE_TIPO_CRITERIO[t])
+                                                  for t in TIPOS_ELEMENTO_CRITERIO)),
     )),
     AbaRibbon("Modelagem", (
         GrupoRibbon("Elementos", (_g("modelagem.pilar", "Pilar", "pilar"), _g("modelagem.viga", "Viga", "viga"),

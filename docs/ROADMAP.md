@@ -36,7 +36,7 @@ Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, s
 
 ## Fase D — Configurações do programa
 - [ ] D.1 Janela de configurações: unidades de apresentação, idioma dos rótulos, tema (claro padrão), atalhos, pastas padrão, recuperação automática
-- [ ] D.2 Tabelas de conversão de camadas para exportação CAD: importar os arquivos `LAYERST.DAT` (formas e armaduras, formato no PLANEJAMENTO 13.5), mostrar a tabela, uma por tipo de desenho. Teste com arquivo sintético no mesmo formato (o real fica fora do repositório)
+- [ ] D.2 Tabelas de conversão de camadas para exportação CAD: importar os arquivos `LAYERST.DAT` (formas e armaduras, formato no PLANEJAMENTO 13.5), mostrar a tabela, uma por tipo de desenho. A de armaduras se aplica à prancha de plotagem (níveis 1–14), não ao desenho de elemento (níveis 200–255): ver `docs/desenho/PADRAO-DESENHO-ARMACAO.md` seção 3. Teste com arquivo sintético no mesmo formato (o real fica fora do repositório)
 - [x] D.2A [validação] Acesso às ferramentas: o Eng. Rodrigo aprova, ajusta ou recusa o ADR-0003 e as dez decisões da seção 8 de `docs/interface/ACESSO-FERRAMENTAS.md` (barra de etapas, ribbon por etapa, aba contextual, barra de opções, inspector tipo × instância, Central de critérios com ⚙ por grupo, Processar com plano, busca universal e atalhos, funcionalidades por projeto). Documento e ADR já escritos em 05/11/2026; falta só a decisão
 - [ ] D.2B Reorganizar o shell conforme o ADR-0003 aprovado. Quebrar em sub-itens ao começar (sugestão: registro de comandos com etapa/contexto/critérios/palavras; barra de etapas com estado; ribbon por etapa com aba Ver fixa; aba contextual; barra de opções; ⚙ abrindo a Central filtrada; busca universal com elementos e critérios; teste dos limites de crescimento da seção 5). Sem resultado de engenharia: comandos sem cálculo continuam "em construção"
 - [ ] D.3 [validação] Aceite da interface: roteiro de teste em `docs/TESTAR.md` (o que clicar e conferir), capturas de todas as janelas, lista do que ainda falta em relação ao Conceito A. Tag `ui-a-aceito`
@@ -52,3 +52,10 @@ Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, s
 - [ ] E.8 [validação] Roteiros dos casos CT-C1 a CT-C5 e CT-01 a CT-04 para o Eng. Rodrigo modelar no TQS V22
 - [ ] E.9 Extratores das listagens do TQS em `estructo/tqs/`, com testes em listagens sintéticas
 - [ ] E.10 [validação] Aceite do G00 e proposta detalhada do G01 e do G02 neste ROADMAP. Tag `g00-aceito`
+
+## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
+Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.
+- [ ] F.1 [validação] O Eng. Rodrigo confere a especificação e responde DUVIDAS D-05 a D-08 (remapeamento de níveis, perdas no peso, `RD=`, escala do pilar pela referência Eberick)
+- [ ] F.2 Catálogo de categorias semânticas e estilos de texto (mm de papel) em arquivo de configuração do Estructo, com os valores da seção 3.2 e 4.1 como padrão e teste de carga
+- [ ] F.3 Formatador da chamada de barra e da tabela de ferros/resumo de aço (texto puro, sem desenho), com oráculo manual (massa linear NBR 7480) e casos do exemplo reescritos como dados sintéticos
+- [ ] F.4 Pedir ao Eng. Rodrigo os DXFs de exemplo no repositório privado `estructo-baselines` para os testes de importação de camadas (G04T)

@@ -32,3 +32,28 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta: os padrões do catálogo de critérios mudaram na edição 2026? São eles: γc e γs (tabela 12.1), γf (tabela 11.1), redução de rigidez 0,8/0,4/0,3 (15.7.3), limite γz ≤ 1,1 para nós fixos (15.5.3) e flecha visual l/250 (tabela 13.3).
 - Hipótese adotada: valores da NBR 6118:2014 também no perfil 2026. A origem mostra "padrão, NBR 6118:2014 <item> (perfil NBR 6118:2026: a conferir, DUVIDAS D-04)" (`estructo/criterios.py`). Para vigas usa-se 0,4, o caso As' ≠ As de 15.7.3 (o menor valor, conservador para a rigidez).
 - Resolve com: conferência do Eng. Rodrigo (entra no E.4, delta 2014→2026).
+
+## D-05 — Remapeamento de níveis do TQS para a prancha (aberta)
+- Data: 05/11/2026. Item: padrão de desenho de armação (seção 3).
+- Pergunta: nos DXFs de exemplo, o desenho de elemento usa níveis 200–255 e a prancha usa 1–14 (os números do `LAYERST-armaduras.DAT`). Qual é a regra exata de 2xx → 1..14? Ela é configurável no TQS (tabela de plotagem)? E o campo 3 do `LAYERST` é tipo de linha?
+- Hipótese adotada: aplicar a tabela de armaduras só à prancha; no desenho de elemento, manter os níveis observados (tabela da seção 3.2, editável).
+- Resolve com: o Eng. Rodrigo indica onde o TQS guarda esse remapeamento, ou um par de DXFs (elemento e prancha) do mesmo desenho.
+
+## D-06 — Perdas no peso do resumo de aço (aberta)
+- Data: 05/11/2026. Item: padrão de desenho de armação (seção 7.2).
+- Pergunta: o resumo do exemplo bate com a massa nominal sem perdas. O escritório soma perdas (ex.: 10%) no resumo da prancha?
+- Hipótese adotada: campo de perdas explícito, zero por padrão, sempre mostrado no resumo.
+- Resolve com: decisão do Eng. Rodrigo.
+
+## D-07 — Significado de `RD=` na lista de ferros desenhada (aberta)
+- Data: 05/11/2026. Item: padrão de desenho de armação (seção 7.3).
+- Pergunta: `RD=8` aparece em barras ø10 e `RD=1` em estribos ø5. Não bate com raio de dobra em cm pela NBR 6118. É um código de tipo de dobra, de raio ou outra coisa?
+- Hipótese adotada: não reproduzir o campo; raio de dobra sai do diâmetro do pino da NBR 6118 por bitola e aço (PLANEJAMENTO 11.2).
+- Resolve com: o Eng. Rodrigo confere no TQS.
+
+## D-08 — Escala do desenho de pilar (aberta)
+- Data: 05/11/2026. Item: padrão de desenho de armação (seção 6).
+- Pergunta: no exemplo do TQS a seção do pilar sai em 1:20 e a elevação em 1:35. O pilar do Estructo segue a referência Eberick: qual escala ela usa para seção e elevações?
+- Hipótese adotada: escala por vista, escrita junto de cada vista; padrão a definir pela referência Eberick.
+- Resolve com: conferência na referência Eberick.
+

@@ -57,3 +57,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Hipótese adotada: escala por vista, escrita junto de cada vista; padrão a definir pela referência Eberick.
 - Resolve com: conferência na referência Eberick.
 
+## D-09 — Tabela de cargas da NBR 6120 no repositório público (aberta)
+- Data: 05/11/2026. Item: D.2C.
+- Pergunta: o `NBR-6120-2018.DAT` do TQS transcreve valores e descrições das tabelas da NBR 6120 (edição publicada em 2019). Pode ser distribuído junto com o Estructo (código aberto), ou cada usuário carrega o seu?
+- Hipótese adotada (conservadora): o arquivo fica fora do repositório; o Estructo traz o importador e uma tabela vazia de exemplo, e o escritório aponta para o seu arquivo. Também a confirmar: se os valores conferem com a NBR 6120:2019 em vigor.
+- Resolve com: decisão do Eng. Rodrigo.
+

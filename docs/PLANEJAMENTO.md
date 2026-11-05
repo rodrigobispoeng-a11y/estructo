@@ -230,6 +230,8 @@ Balanço de volumes, densidades, pesos e resultantes por pavimento e corpo. Uma 
 
 Objetivo O2. O 3D não é uma janela de conferência aberta depois: é parte do lançamento.
 
+[v0.7] **Biblioteca de cargas da NBR 6120**: o Estructo lê e grava o formato de tabela de cargas do TQS (`NBR-6120-2018.DAT`, recebido em 05/11/2026: 22 tabelas, 534 cargas, permanentes e variáveis). Cada carga lançada guarda a origem (tabela, categoria, descrição, valor); atualizar a biblioteca não altera carga já lançada. O arquivo fica fora do repositório público (transcreve tabelas da ABNT). Especificação em `docs/cargas/TABELA-CARGAS.md`.
+
 ### 5.1 Comportamento
 - **Três modos do 3D ao lado da planta**: pavimento ativo isolado; pavimento ativo com vizinhos esmaecidos (padrão); edifício inteiro. A troca não reinicia a câmera.
 - **Prévia fantasma**: durante o arraste ou a digitação de um elemento, o 3D mostra a prévia translúcida antes da confirmação.
@@ -924,6 +926,6 @@ Fontes consultadas em 04/11/2026; regras e limites normativos dependem dos texto
 | 0.4 | 04/11/2026 | TQS como referência absoluta e baseline; IV/VI; especificação aprofundada 1.0 em arquivo próprio; Revit para pranchas e TQS para armaduras |
 | 0.5 | 05/11/2026 | Planejamento e especificação fundidos num documento único; fases e gates unificados; objetivos finais com métricas e gates (1.2); estratégia de versões R0–R5 (proposta); lançamento com 3D simultâneo (5, G05A); robustez e critérios transparentes (7); colisão de armaduras (12, G03A); planta de formas e pranchas de armação (13.4–13.7, G11A); importação TQS (G04T); casos CT-C e CT-19 a CT-24; D-01 decidida (complementar o TQS primeiro); D-02, D-03, D-04 e D-06 decididas; código aberto e regras do repositório público; D-07 e P12; repositório `estructo` aprovado; modo de desenvolvimento com agentes (2.1); hardware de referência; D-06 e P10–P11; inventário corrigido (protensão do FNSvigas, integração TQS do CalcPunc/Nokkentved, pilha Streamlit); licenças; normas complementares; perguntas abertas |
 | 0.6 | 05/11/2026 | Inventário de menus, ferramentas, critérios e processamento do TQS V22 e proposta de acesso às ferramentas (fluxo + contexto + busca; SCIA, TQS e Revit) em `docs/interface/ACESSO-FERRAMENTAS.md` e ADR-0003; seções 3.2, 3.3 e 20.3 |
-| 0.7 | 05/11/2026 | Padrão de desenho de armação a partir dos DXFs de exemplo do TQS em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (seção 13.5); dois sistemas de numeração de camadas (elemento × prancha); pilar continua com a referência Eberick |
+| 0.7 | 05/11/2026 | Biblioteca de cargas NBR 6120 no formato do TQS (4.4, `docs/cargas/TABELA-CARGAS.md`); padrão de desenho de armação a partir dos DXFs de exemplo do TQS em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (seção 13.5); dois sistemas de numeração de camadas (elemento × prancha); pilar continua com a referência Eberick |
 
 Atualizar este arquivo quando houver decisão de produto, resultado de benchmark, conclusão de gate ou mudança de escopo. Registrar realizado e planejado separadamente; decisões detalhadas vão para o registro D-xx/ADR, não para este texto.

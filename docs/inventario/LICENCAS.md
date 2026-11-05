@@ -23,3 +23,12 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | OpenSees | — | Licença própria da UC Berkeley | Só como referência | Não usar como dependência | Comparação |
 
 Pendências: a licença de cada candidata é conferida de novo na versão escolhida pelo ADR do gate.
+
+## Dados de terceiros distribuídos
+
+| Dado | Versão | Licença | Compatível com GPL-3.0 | Arquivo | Uso |
+|---|---|---|---|---|---|
+| Natural Earth, `ne_50m_admin_1_states_provinces` (github.com/nvkelso/natural-earth-vector, ramo master, VERSION 5.2.0-pre, baixado em 05/11/2026) | 5.2.0-pre | Domínio público (naturalearthdata.com/about/terms-of-use) | Sim | `estructo/dados/brasil_ufs.geojson` (só Brasil, 27 UFs, coordenadas com 4 casas; origem e licença no próprio arquivo) | Contorno do Brasil e das UFs no mapa de isopletas (C.12.3) |
+
+Não distribuído (direito autoral): a figura das isopletas da NBR 6123 e qualquer digitalização
+dela. O arquivo de isopletas é do escritório e fica fora do repositório (`docs/formatos/isopletas.md`).

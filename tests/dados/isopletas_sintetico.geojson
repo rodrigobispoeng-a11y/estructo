@@ -1,0 +1,17 @@
+{
+  "type": "FeatureCollection",
+  "norma": "NBR 6123:1988",
+  "fonte": "SINTÉTICO para testes do Estructo: linhas e valores inventados sobre área fictícia no oceano (lon 10 a 11, lat -1 a 1); nada copiado do mapa da norma",
+  "digitalizado_por": "Testes automáticos do Estructo",
+  "data": "2026-11-05",
+  "features": [
+    {"type": "Feature", "properties": {"v0": 30, "nome": "A30"},
+     "geometry": {"type": "LineString", "coordinates": [[10.0, -1.0], [10.0, 0.0], [10.0, 1.0]]}},
+    {"type": "Feature", "properties": {"v0": 35, "nome": "B35"},
+     "geometry": {"type": "LineString", "coordinates": [[10.2, -1.0], [10.2, 1.0]]}},
+    {"type": "Feature", "properties": {"v0": 40, "nome": "C40"},
+     "geometry": {"type": "MultiLineString", "coordinates": [
+       [[10.4, -1.0], [10.4, 1.0]],
+       [[10.6, -0.1], [10.8, -0.1], [10.8, 0.1], [10.6, 0.1], [10.6, -0.1]]]}}
+  ]
+}

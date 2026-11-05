@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — D.3 Aceite da interface [validação]
+- Roteiro de aceite em `docs/TESTAR.md` (seção D.3): shell e etapas, projeto, critérios, aba contextual e barra de opções, busca, funcionalidades, preferências, camadas e cargas, com a captura de referência de cada parte, e a lista do que ainda falta em relação ao Conceito A.
+- Capturas refeitas com o shell novo e o perfil "NBR 6118:2023 + Emenda 2026" (B1, B2, B6, C2, C4 a C7, D2B-1-2, D2B-3, D2B-5); as demais não mudaram.
+- A tag `ui-a-aceito` só é criada depois do aceite.
+- AGUARDA VALIDAÇÃO: Eng. Rodrigo seguir o roteiro D.3 do `docs/TESTAR.md` no PC e aceitar a interface (ou listar o que corrigir); também seguem abertas as dúvidas D-01 a D-05, D-09 e D-11.
+
 ## 05/11/2026 — Revisão do lote D.2B
 - Revisor independente: REPROVADO na primeira rodada, 8 achados, nenhum de cálculo. Todos corrigidos com teste:
   1. Enter na busca caía no cabeçalho do grupo e não fazia nada; agora a lista começa no primeiro resultado e escolher um cabeçalho executa o primeiro. O teste novo digita de verdade.

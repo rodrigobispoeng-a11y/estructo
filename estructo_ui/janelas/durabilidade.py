@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 
+from PySide6.QtCore import Signal
 from PySide6.QtGui import QUndoCommand
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton,
@@ -47,14 +48,20 @@ class SubstituirDurabilidade(QUndoCommand):
         self._aplicar(self.antes)
 
 
-class JanelaDurabilidade(QDialog):
+class EditorDurabilidade(QWidget):
+    """Conteúdo editável de durabilidade e incêndio (C.6), usado na janela própria e na aba
+    "Durabilidade e incêndio" da janela Dados do edifício (C.9.2). Não grava no projeto: quem
+    o usa monta o comando `SubstituirDurabilidade` com `regioes()` e `incendio()`."""
+
+    estadoAlterado = Signal()
+
     def __init__(self, projeto: Projeto, pai: QWidget | None = None) -> None:
         super().__init__(pai)
-        self.setObjectName("janelaDurabilidade")
-        self.setWindowTitle("Durabilidade e incêndio")
-        self.resize(1000, 700)
+        self.setObjectName("editorDurabilidade")
         self.projeto = projeto
+        self.norma = projeto.norma      # a aba do edifício troca quando a norma escolhida muda
         coluna = QVBoxLayout(self)
+        coluna.setContentsMargins(0, 0, 0, 0)
 
         grupo_r = QGroupBox("Regiões e classe de agressividade ambiental (NBR 6118 tabela 6.1)")
         caixa_r = QVBoxLayout(grupo_r)
@@ -141,9 +148,6 @@ class JanelaDurabilidade(QDialog):
         self.pendencias.setWordWrap(True)
         self.pendencias.setStyleSheet(f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.pendencias)
-        self.barra = BarraAplicarCancelar()
-        self.barra.botao_aplicar.setText("OK")
-        coluna.addWidget(self.barra)
 
         self.tabela.dadosAlterados.connect(self._atualizar)
         self.tabela.selectionModel().currentRowChanged.connect(lambda *_: self._carregar_cobrimentos())
@@ -152,8 +156,6 @@ class JanelaDurabilidade(QDialog):
         self.trrf.activated.connect(lambda *_: self._atualizar())
         self.metodo.activated.connect(lambda *_: self._atualizar())
         self.origem_trrf.textEdited.connect(lambda *_: self._atualizar())
-        self.barra.aplicar.connect(self.accept)
-        self.barra.cancelar.connect(self.reject)
         if projeto.regioes:
             self.tabela.selectRow(0)
         self._atualizar()
@@ -226,8 +228,8 @@ class JanelaDurabilidade(QDialog):
                 self.rotulos_origem[elemento].setText("")
                 continue
             controle = linha.get("controle") == "sim"
-            ca = d.cobrimento_nominal(linha["caa"], elemento, self.projeto.norma, controle_rigoroso=controle)
-            cp = d.cobrimento_nominal(linha["caa"], elemento, self.projeto.norma, protendido=True,
+            ca = d.cobrimento_nominal(linha["caa"], elemento, self.norma, controle_rigoroso=controle)
+            cp = d.cobrimento_nominal(linha["caa"], elemento, self.norma, protendido=True,
                                       controle_rigoroso=controle)
             self.rotulos_norma[elemento].setText(f"{formatar_numero(ca.valor, 0)} mm")
             self.rotulos_protendido[elemento].setText(f"{formatar_numero(cp.valor, 0)} mm")
@@ -239,13 +241,60 @@ class JanelaDurabilidade(QDialog):
                 f"usuário: {linha.get('justificativa') or '(falta justificativa)'}" if usuario is not None else origem)
             self.rotulos_origem[elemento].setToolTip(f"Concreto armado: {ca.origem}\nConcreto protendido: {cp.origem}")
 
+    def definir_norma(self, norma: str) -> None:
+        """Cobrimentos mostrados segundo a norma escolhida (ainda não gravada) na janela do edifício."""
+        self.norma = norma
+        self._mostrar_cobrimentos()
+
+    def erros(self) -> list[str]:
+        teste = Projeto(regioes=self.regioes(), incendio=self.incendio())
+        return [p.mensagem for p in validar(teste)
+                if p.severidade == ERRO and p.caminho.startswith(("regioes", "incendio"))]
+
+    def alterado(self) -> bool:
+        return self.regioes() != self.projeto.regioes or self.incendio() != self.projeto.incendio
+
+    def valido(self) -> bool:
+        return self.tabela.valido() and not self.erros()
+
     def _atualizar(self) -> None:
-        regioes, incendio = self.regioes(), self.incendio()
-        teste = Projeto(regioes=regioes, incendio=incendio)
-        erros = [p.mensagem for p in validar(teste)
-                 if p.severidade == ERRO and p.caminho.startswith(("regioes", "incendio"))]
-        alterado = regioes != self.projeto.regioes or incendio != self.projeto.incendio
-        self.barra.botao_aplicar.setEnabled(self.tabela.valido() and alterado and not erros)
-        self.barra.motivo.setText("" if alterado else "Nada alterado")
+        erros = self.erros()
         self.pendencias.setText(("Pendências: " + " • ".join(erros)) if erros else "Sem pendências.")
         self._mostrar_cobrimentos()
+        self.estadoAlterado.emit()
+
+
+class JanelaDurabilidade(QDialog):
+    """Janela própria (C.6): o editor mais a barra OK/Cancelar."""
+
+    # atributos do editor expostos na janela (os testes e a janela principal usam estes nomes)
+    _EXPOSTOS = ("tabela", "botao_adicionar", "botao_remover", "legenda_caa", "grupo_cob", "rotulos_norma",
+                 "rotulos_protendido", "campos_usuario", "rotulos_origem", "nota_protendido", "trrf",
+                 "origem_trrf", "metodo", "pendencias", "regioes", "incendio")
+
+    def __init__(self, projeto: Projeto, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("janelaDurabilidade")
+        self.setWindowTitle("Durabilidade e incêndio")
+        self.resize(1000, 700)
+        self.projeto = projeto
+        coluna = QVBoxLayout(self)
+        self.editor = EditorDurabilidade(projeto)
+        for nome in self._EXPOSTOS:
+            setattr(self, nome, getattr(self.editor, nome))
+        coluna.addWidget(self.editor)
+        self.barra = BarraAplicarCancelar()
+        self.barra.botao_aplicar.setText("OK")
+        coluna.addWidget(self.barra)
+        self.editor.estadoAlterado.connect(self._atualizar_barra)
+        self.barra.aplicar.connect(self.accept)
+        self.barra.cancelar.connect(self.reject)
+        self._atualizar_barra()
+
+    def _atualizar(self) -> None:
+        self.editor._atualizar()
+
+    def _atualizar_barra(self) -> None:
+        alterado = self.editor.alterado()
+        self.barra.botao_aplicar.setEnabled(self.editor.valido() and alterado)
+        self.barra.motivo.setText("" if alterado else "Nada alterado")

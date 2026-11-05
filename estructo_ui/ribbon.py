@@ -51,6 +51,7 @@ ABAS: tuple[AbaRibbon, ...] = (
         GrupoRibbon("Arquivo", (_g("projeto.novo", "Novo", "novo"), _g("projeto.abrir", "Abrir", "abrir"),
                                 _g("projeto.salvar", "Salvar", "salvar"))),
         GrupoRibbon("Dados", (_g("projeto.edificio", "Edifício", "edificio"),
+                              _p("projeto.novo_edificio", "Novo edifício", "novo"),
                               _p("projeto.pavimentos", "Pavimentos", "pavimentos"),
                               _p("projeto.materiais", "Materiais", "materiais"),
                               _p("projeto.secoes", "Seções", "viga"))),

@@ -2,6 +2,8 @@
 
 Uso: python tools/capturar.py amostra docs/capturas/B1.png
      python tools/capturar.py principal docs/capturas/B2.png
+     python tools/capturar.py "edificio:Gerais" docs/capturas/C9/02-aba-gerais.png 1366x768
+O terceiro argumento (opcional) redimensiona a tela antes da captura.
 """
 from __future__ import annotations
 
@@ -24,6 +26,12 @@ def criar(nome: str):
     if nome == "principal":
         from estructo_ui.janela_principal import JanelaPrincipal
         return JanelaPrincipal()
+    if nome == "principal_projeto":
+        # aba Projeto do ribbon (C.9.2: comando "Novo edifício" no grupo Dados)
+        from estructo_ui.janela_principal import JanelaPrincipal
+        janela = JanelaPrincipal()
+        janela.ribbon.setCurrentIndex(0)
+        return janela
     if nome == "inspector":
         from PySide6.QtCore import QItemSelectionModel
         from estructo_ui.janela_principal import JanelaPrincipal
@@ -38,15 +46,41 @@ def criar(nome: str):
         assistente.next()
         assistente.next()
         return assistente
-    if nome == "edificio":
-        from estructo.modelo import Edificio, Pavimento
-        from estructo_ui.janelas.edificio import JanelaEdificio
-        exemplo = Edificio("Torre (exemplo)", pavimentos=[
-            Pavimento("Térreo", 0.0, 3.0, "Térreo"), Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8),
-            Pavimento("Cobertura", 26.04, 3.0, "Cobertura")])
-        janela = JanelaEdificio(exemplo)
-        janela.tabela.selectRow(1)
+    if nome == "edificio" or nome.startswith("edificio:"):
+        # C.9.2: Dados do edifício. "edificio:<aba>" abre na aba pedida (padrão: Pavimentos).
+        from estructo.modelo import (Corpo, Edificio, Incendio, Junta, Obra, Pavimento, Projeto,
+                                      RegiaoDurabilidade)
+        from estructo_ui.janelas.edificio import ABAS_EDIFICIO, JanelaEdificio
+        exemplo = Edificio("Torre (exemplo)", "residencial", pavimentos=[
+            Pavimento("Térreo", 0.0, 3.0, "Térreo"), Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=10),
+            Pavimento("Cobertura", 31.80, 3.0, "Cobertura"), Pavimento("Ático", 34.80, 2.5, "Outro")])
+        projeto = Projeto(obra=Obra("exemplo"), edificios=[exemplo],
+                          regioes=[RegiaoDurabilidade("Superestrutura", "II"), RegiaoDurabilidade("Fundação", "III")],
+                          incendio=Incendio(60, "NBR 14432 tabela A.1 (exemplo)"))
+        torre, garagem = Corpo("Torre"), Corpo("Garagem")
+        exemplo.corpos, exemplo.juntas = [torre, garagem], [Junta("J1", torre.id, garagem.id, 0.025)]
+        from estructo.modelo import Criterio
+        from estructo_ui.janelas.materiais import BIBLIOTECA_PADRAO
+        projeto.obra = Obra("Residencial Exemplo", "Cliente (exemplo)", "Recife", "PE", "Rua Exemplo, 100",
+                            ["Eng. Rodrigo"])
+        projeto.materiais = [m for m in BIBLIOTECA_PADRAO if m.nome in ("C30", "C35", "CA-50", "CA-60")]
+        projeto.criterios = [Criterio("gama_c", 1.4, "escritório", autor="Eng. Rodrigo", data="05/11/2026")]
+        projeto.revisao = 12
+        janela = JanelaEdificio(exemplo, projeto=projeto)
+        janela.tabela.selectRow(2)   # Tipo ×10
+        aba = nome.partition(":")[2] or "Pavimentos"
+        janela.mostrar_aba(aba)
+        if aba == "Materiais":
+            janela.materiais.tabela.selectRow(0)
+        if os.environ.get("ESTRUCTO_ZOOM"):   # captura de etapa: corte aproximado
+            janela.show()
+            janela.painel_corte.definir_zoom(float(os.environ["ESTRUCTO_ZOOM"]))
         return janela
+    if nome == "edificio_novo":
+        from estructo.modelo import Obra, Projeto
+        from estructo_ui.janelas.edificio import JanelaEdificio, edificio_novo
+        projeto = Projeto(obra=Obra("exemplo"))
+        return JanelaEdificio(edificio_novo(projeto), projeto=projeto, novo=True)
     if nome == "materiais":
         from estructo.modelo import Obra, Projeto
         from estructo_ui.janelas.materiais import BIBLIOTECA_PADRAO, JanelaMateriais
@@ -96,6 +130,9 @@ def main() -> None:
     app = QApplication.instance() or QApplication(sys.argv)
     aplicar_tema(app)
     tela = criar(nome)
+    if len(sys.argv) > 3:
+        largura, altura = (int(x) for x in sys.argv[3].lower().split("x"))
+        tela.resize(largura, altura)
     tela.show()
     for _ in range(5):
         app.processEvents()

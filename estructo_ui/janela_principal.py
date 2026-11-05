@@ -31,7 +31,7 @@ from estructo.modelo import biblioteca
 from estructo_ui.janelas.biblioteca import JanelaAplicarBiblioteca, SubstituirPorBiblioteca
 from estructo_ui.janelas.criterios import JanelaCriterios, SubstituirCriterios
 from estructo_ui.janelas.durabilidade import JanelaDurabilidade, SubstituirDurabilidade
-from estructo_ui.janelas.edificio import JanelaEdificio, SubstituirEdificio
+from estructo_ui.janelas.edificio import AplicarDadosEdificio, JanelaEdificio, edificio_novo
 from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
 from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto, atributos_do_projeto
@@ -456,18 +456,34 @@ class JanelaPrincipal(QMainWindow):
             self.editar_edificio(dado[1])
 
     def editar_edificio(self, edificio_id: str | None = None) -> None:
-        """Abre Edifício e pavimentos (C.3). Sem edifício no projeto, cria o primeiro."""
+        """Abre Dados do edifício (C.9.2). Sem edifício no projeto, vira "Novo edifício"."""
         if self.projeto is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return
         if not self.projeto.edificios:
-            from estructo.modelo import Edificio
-            self.projeto.edificios.append(Edificio("Edifício"))
-            self.pilha_desfazer.resetClean()
+            self.novo_edificio()
+            return
         alvo = next((e for e in self.projeto.edificios if e.id == edificio_id), self.projeto.edificios[0])
-        janela = JanelaEdificio(alvo, self)
+        self._abrir_dados_do_edificio(alvo, novo=False)
+
+    def novo_edificio(self) -> None:
+        """Cria um edifício pela mesma janela; Cancelar não cria nada, OK é um passo de desfazer."""
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        self._abrir_dados_do_edificio(edificio_novo(self.projeto), novo=True)
+
+    def _abrir_dados_do_edificio(self, alvo, novo: bool) -> None:
+        janela = JanelaEdificio(alvo, self, projeto=self.projeto, novo=novo)
+
+        def atalho(id_comando: str) -> None:
+            self.registro.executar(id_comando)
+            janela.sincronizar_com_projeto()
+        janela.comandoPedido.connect(atalho)
         if janela.exec():
-            self.pilha_desfazer.push(SubstituirEdificio(self.projeto, alvo, janela.edificio()))
+            self.pilha_desfazer.push(AplicarDadosEdificio(
+                self.projeto, None if novo else alvo, janela.edificio(), janela.norma_escolhida(),
+                janela.durabilidade_escolhida(), janela.materiais_escolhidos()))
 
     def editar_materiais(self) -> None:
         if self.projeto is None:
@@ -631,6 +647,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.abrir", self.abrir_projeto)
         r.definir_acao("projeto.salvar", self.salvar_projeto)
         r.definir_acao("projeto.edificio", self.editar_edificio)
+        r.definir_acao("projeto.novo_edificio", self.novo_edificio)
         r.definir_acao("projeto.pavimentos", self.editar_edificio)
         r.definir_acao("projeto.materiais", self.editar_materiais)
         r.definir_acao("projeto.secoes", self.editar_secoes)

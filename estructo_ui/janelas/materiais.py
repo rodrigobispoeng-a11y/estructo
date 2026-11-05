@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import copy
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QUndoCommand
 from PySide6.QtWidgets import (
     QDialog, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QPushButton, QSplitter, QTableWidget,
@@ -78,15 +78,21 @@ class SubstituirMateriais(QUndoCommand):
         self.projeto.registrar_alteracao()
 
 
-class JanelaMateriais(QDialog):
+class EditorMateriais(QWidget):
+    """Conteúdo editável dos materiais do projeto (C.4), usado na janela própria e na aba
+    "Materiais" da janela Dados do edifício (C.9.2). Não grava no projeto: quem o usa monta o
+    comando `SubstituirMateriais` com `materiais()`."""
+
+    estadoAlterado = Signal()
+
     def __init__(self, projeto: Projeto, pai: QWidget | None = None) -> None:
         super().__init__(pai)
-        self.setObjectName("janelaMateriais")
-        self.setWindowTitle("Materiais")
+        self.setObjectName("editorMateriais")
         self.projeto = projeto
-        self.resize(1180, 560)
+        self.norma = projeto.norma      # a aba do edifício troca quando a norma escolhida muda
         self._originais = {m.id: m for m in projeto.materiais}
         coluna = QVBoxLayout(self)
+        coluna.setContentsMargins(0, 0, 0, 0)
 
         self.tabela = TabelaEditavel(COLUNAS_MATERIAIS, [self._linha(m) for m in projeto.materiais])
         self.tabela.setObjectName("tabelaMateriais")
@@ -103,6 +109,7 @@ class JanelaMateriais(QDialog):
         divisor.addWidget(self.tabela)
         divisor.addWidget(lado)
         divisor.setSizes([640, 540])
+        self.divisor = divisor
         coluna.addWidget(divisor, 1)
 
         botoes = QHBoxLayout()
@@ -119,9 +126,6 @@ class JanelaMateriais(QDialog):
         self.pendencias.setWordWrap(True)
         self.pendencias.setStyleSheet(f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.pendencias)
-        self.barra = BarraAplicarCancelar([self.tabela])
-        self.barra.botao_aplicar.setText("OK")
-        coluna.addWidget(self.barra)
 
         self.botao_concreto.clicked.connect(lambda: self._adicionar(concreto(30)))
         self.botao_aco.clicked.connect(lambda: self._adicionar(aco("CA-50")))
@@ -129,8 +133,6 @@ class JanelaMateriais(QDialog):
         self.botao_padrao.clicked.connect(self.incluir_biblioteca_padrao)
         self.tabela.dadosAlterados.connect(self._atualizar)
         self.tabela.selectionModel().currentRowChanged.connect(lambda *_: self._mostrar_efetivos())
-        self.barra.aplicar.connect(self.accept)
-        self.barra.cancelar.connect(self.reject)
         if projeto.materiais:
             self.tabela.selectRow(0)
         self._atualizar()
@@ -188,13 +190,26 @@ class JanelaMateriais(QDialog):
             self.tabela.modelo.remover_linha(linha)
 
     # --- estado ------------------------------------------------------------------------
-    def _atualizar(self) -> None:
-        self.barra.atualizar()
+    def erros(self) -> list[str]:
         teste = Projeto(materiais=self.materiais())
-        erros = [p.mensagem for p in validar(teste) if p.severidade == ERRO and p.caminho.startswith("materiais")]
-        self.barra.botao_aplicar.setEnabled(self.tabela.valido() and self.tabela.alterado() and not erros)
+        return [p.mensagem for p in validar(teste) if p.severidade == ERRO and p.caminho.startswith("materiais")]
+
+    def alterado(self) -> bool:
+        return self.tabela.alterado()
+
+    def valido(self) -> bool:
+        return self.tabela.valido() and not self.erros()
+
+    def definir_norma(self, norma: str) -> None:
+        """Valores efetivos segundo a norma escolhida (ainda não gravada) na janela do edifício."""
+        self.norma = norma
+        self._mostrar_efetivos()
+
+    def _atualizar(self) -> None:
+        erros = self.erros()
         self.pendencias.setText(("Pendências: " + " • ".join(erros)) if erros else "Sem pendências nos materiais.")
         self._mostrar_efetivos()
+        self.estadoAlterado.emit()
 
     def _mostrar_efetivos(self) -> None:
         linha = self.tabela.currentIndex().row()
@@ -202,7 +217,7 @@ class JanelaMateriais(QDialog):
         self.efetivos.setRowCount(0)
         if not 0 <= linha < len(materiais):
             return
-        valores = valores_efetivos(materiais[linha], self.projeto.norma)
+        valores = valores_efetivos(materiais[linha], self.norma)
         self.efetivos.setRowCount(len(valores))
         for r, v in enumerate(valores):
             valor, unidade = v.valor, v.unidade
@@ -219,3 +234,37 @@ class JanelaMateriais(QDialog):
                     item.setToolTip(texto)
                 self.efetivos.setItem(r, k, item)
         self.efetivos.resizeColumnsToContents()
+
+
+class JanelaMateriais(QDialog):
+    """Janela própria (C.4): o editor mais a barra OK/Cancelar."""
+
+    _EXPOSTOS = ("tabela", "efetivos", "botao_concreto", "botao_aco", "botao_remover", "botao_padrao",
+                 "pendencias", "materiais", "incluir_biblioteca_padrao")
+
+    def __init__(self, projeto: Projeto, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("janelaMateriais")
+        self.setWindowTitle("Materiais")
+        self.projeto = projeto
+        self.resize(1180, 560)
+        coluna = QVBoxLayout(self)
+        self.editor = EditorMateriais(projeto)
+        for nome in self._EXPOSTOS:
+            setattr(self, nome, getattr(self.editor, nome))
+        coluna.addWidget(self.editor, 1)
+        self.barra = BarraAplicarCancelar()
+        self.barra.botao_aplicar.setText("OK")
+        coluna.addWidget(self.barra)
+        self.editor.estadoAlterado.connect(self._atualizar_barra)
+        self.barra.aplicar.connect(self.accept)
+        self.barra.cancelar.connect(self.reject)
+        self._atualizar_barra()
+
+    def _atualizar_barra(self) -> None:
+        valido, alterado = self.editor.valido(), self.editor.alterado()
+        self.barra.botao_aplicar.setEnabled(valido and alterado)
+        if not self.tabela.valido():
+            self.barra.motivo.setText("Corrija o(s) campo(s) inválido(s)")
+        else:
+            self.barra.motivo.setText("" if alterado else "Nada alterado")

@@ -818,8 +818,13 @@ class JanelaEdificio(QDialog):
         alterado = self._vento != self.original.vento
         self.resumo_vento.setText(resumo_vento(self._vento) + (" (alterado, grava com o OK)" if alterado else ""))
 
-    def _mostrar_resumo_reducao(self) -> None:
-        r = self._reducao
+    def _mostrar_resumo_reducao(self, e: Edificio | None = None) -> None:
+        """Resumo do que o OK grava: a redução editada já sem os pavimentos removidos na tabela
+        (correção da revisão do C.13.2: antes mostrava `_reducao` e não acompanhava a tabela)."""
+        if not hasattr(self, "barra"):
+            r = self._reducao   # montagem: as abas ainda não existem todas
+        else:
+            r = (e or self.edificio()).reducao_sobrecarga
         alterado = r != self.original.reducao_sobrecarga
         ligada = isinstance(r, ReducaoSobrecarga) and r.ativada is True
         self.icone_reducao.setPixmap(icone("aviso" if ligada else "info").pixmap(16, 16))
@@ -840,13 +845,19 @@ class JanelaEdificio(QDialog):
         return True
 
     def _reducao_editada(self, pavimentos: list[Pavimento]):
-        """A redução da janela, sem os pavimentos removidos nesta janela (ids que existiam no original e
-        saíram da tabela). Ids que já eram desconhecidos no original ficam (a validação aponta)."""
+        """A redução da janela sem os pavimentos que não existem mais na tabela. Fica o id que está nos
+        pavimentos atuais ou que já era desconhecido no original (a validação aponta este); sai o id de
+        pavimento removido nesta janela, inclusive o criado e excluído aqui (correção da revisão do C.13.2)."""
         r = copy.deepcopy(self._reducao)
         if isinstance(r, ReducaoSobrecarga) and isinstance(r.pavimentos_excluidos, list):
-            removidos = {p.id for p in self.original.pavimentos} - {p.id for p in pavimentos}
-            if removidos & set(r.pavimentos_excluidos):
-                r.pavimentos_excluidos = [pid for pid in r.pavimentos_excluidos if pid not in removidos]
+            orig = self.original.reducao_sobrecarga
+            orig_excl = orig.pavimentos_excluidos if isinstance(orig, ReducaoSobrecarga) and \
+                isinstance(orig.pavimentos_excluidos, list) else []
+            desconhecidos = set(orig_excl) - {p.id for p in self.original.pavimentos}
+            atuais = {p.id for p in pavimentos}
+            manter = [pid for pid in r.pavimentos_excluidos if pid in atuais or pid in desconhecidos]
+            if manter != r.pavimentos_excluidos:
+                r.pavimentos_excluidos = manter
         return r
 
     def janela_vento(self) -> JanelaVento:
@@ -1208,6 +1219,7 @@ class JanelaEdificio(QDialog):
         self.pendencias.setText(("Pendências: " + " • ".join(todos)) if todos
                                 else "Sem pendências neste edifício.")
         self._redesenhar_corte(e)
+        self._mostrar_resumo_reducao(e)
         self._mostrar_instancias()
 
     def _redesenhar_corte(self, e: Edificio | None = None) -> None:

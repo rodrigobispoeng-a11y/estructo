@@ -284,9 +284,39 @@ def test_pavimento_removido_sai_das_exclusoes(qtbot):
     j = JanelaEdificio(e, projeto=projeto)
     qtbot.addWidget(j)
     assert j.edificio().reducao_sobrecarga.pavimentos_excluidos == [tipo_id, "id-antigo"]
+    assert "2 pavimentos excluídos" in j.resumo_reducao.text()
     linha = next(k for k, l in enumerate(j.tabela.modelo.linhas) if l.get("id") == tipo_id)
     j.tabela.modelo.remover_linha(linha)
     assert j.edificio().reducao_sobrecarga.pavimentos_excluidos == ["id-antigo"]
+    # correção da revisão do C.13.2: o resumo da aba Cargas acompanha a tabela de pavimentos
+    assert "1 pavimento excluído" in j.resumo_reducao.text()
+    assert "alterado, grava com o OK" in j.resumo_reducao.text()
+
+
+def test_pavimento_criado_excluido_e_removido_nao_fica_pendurado(qtbot, monkeypatch):
+    # correção da revisão do C.13.2: um pavimento criado nesta janela, excluído na redução e depois
+    # removido sai da lista (só fica id atual ou que já era desconhecido no original)
+    e = _edificio()
+    e.reducao_sobrecarga.pavimentos_excluidos = ["id-antigo"]
+    projeto = Projeto(obra=Obra("X", autores=["A"]), edificios=[e])
+    j = JanelaEdificio(e, projeto=projeto)
+    qtbot.addWidget(j)
+    j.tabela.selectRow(0)
+    j.botao_adicionar.click()                                   # "Adicionar acima"
+    novo_id = next(l["id"] for l in j.tabela.modelo.linhas if l.get("id") not in {p.id for p in e.pavimentos})
+    nome = next(l["nome"] for l in j.tabela.modelo.linhas if l.get("id") == novo_id)
+
+    def exclui_o_novo(self):                                     # a janela de redução já vê o pavimento novo
+        _item_pavimento(self, nome).setCheckState(Qt.CheckState.Checked)
+        return 1
+    monkeypatch.setattr(JanelaReducao, "exec", exclui_o_novo)
+    assert j.editar_reducao()
+    assert sorted(j.edificio().reducao_sobrecarga.pavimentos_excluidos) == sorted(["id-antigo", novo_id])
+    assert "2 pavimentos excluídos" in j.resumo_reducao.text()
+    linha = next(k for k, l in enumerate(j.tabela.modelo.linhas) if l.get("id") == novo_id)
+    j.tabela.modelo.remover_linha(linha)
+    assert j.edificio().reducao_sobrecarga.pavimentos_excluidos == ["id-antigo"]
+    assert "1 pavimento excluído" in j.resumo_reducao.text()
 
 
 def test_id_desconhecido_aparece_para_desmarcar(qtbot):

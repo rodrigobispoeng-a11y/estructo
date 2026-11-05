@@ -1,8 +1,8 @@
 # ESTRUCTO — Planejamento integrado
 
-**Versão 0.5 • 05/11/2026 • Documento único e evolutivo**
+**Versão 0.6 • 05/11/2026 • Documento único e evolutivo**
 
-Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
+Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
 
 Este documento planeja o trabalho. Não registra como implementados recursos futuros, não certifica motores existentes, não executa validação normativa e não demonstra equivalência ao TQS. Ainda não houve execução de solver, comparação numérica com o TQS nem benchmark do visualizador.
 
@@ -96,15 +96,19 @@ Decisão de 05/11/2026: a implementação será feita por agentes de IA trabalha
 ### 3.2 Estrutura permanente
 | Região | Responsabilidade |
 |---|---|
-| Barra superior | Projeto ativo, salvar, desfazer/refazer e pesquisa de comandos |
-| Ribbon | Comandos organizados por disciplina e contexto |
+| Barra superior | Projeto ativo, salvar, desfazer/refazer e pesquisa de comandos; [v0.6] seletor de pavimento e nível, botão Processar |
+| [v0.6] Barra de etapas | Faixa vertical à esquerda: Projeto, Modelo, Cargas, Análise, Dimensionamento, Armaduras, Documentação, BIM, com o estado de cada etapa (em dia, desatualizada, com erro) |
+| Ribbon | Comandos da etapa ativa, com grupos em ordem fixa e lançador ⚙ de critérios por grupo; [v0.6] aba contextual `Modificar \| <tipo>` quando há seleção |
+| [v0.6] Barra de opções | Dados do próximo elemento enquanto um comando de criação está ativo (o "elemento atual" do TQS) |
 | Árvore esquerda | Obras, edifícios, pavimentos, elementos, armaduras, referências e saídas |
 | Área central | Planta, cortes, elevações, detalhamento, tabelas e 3D |
 | Inspector direito | Propriedades do objeto ou da seleção múltipla |
 | Área inferior | Comandos, ocorrências, processamento e tabelas |
 | Barra de estado | Unidades, coordenadas, capturas, contexto e validade dos resultados |
 
-Abas do ribbon, em ordem única: Projeto, Modelagem, Vigas, Pilares, Lajes, Fundações, Protensão, Análise, Detalhamento e BIM. Abas adicionais só entram por necessidade comprovada. A árvore, a seleção, o pavimento e o inspector permanecem estáveis ao trocar de ambiente.
+Abas do ribbon, em ordem única: Projeto, Modelagem, Vigas, Pilares, Lajes, Fundações, Protensão, Análise, Detalhamento e BIM. Abas adicionais só entram por necessidade comprovada.
+
+[v0.6] **[proposta]** Organização das ferramentas: `docs/interface/ACESSO-FERRAMENTAS.md` e ADR-0003. A partir do inventário de 40 telas do TQS V22, propõe três caminhos para qualquer ferramenta — pelo fluxo (barra de etapas, ideia do SCIA), pelo objeto (aba contextual, barra de opções e inspector, ideias do Revit) e pelo nome (busca universal e atalhos) — e configuração em três camadas (preferências do programa, critérios do projeto, bibliotecas do escritório), com a Central de critérios única aberta já filtrada pelo ⚙ de cada grupo. Aprovada, substitui a fila de abas acima pela barra de etapas com ribbon por etapa (no máximo 7 abas por etapa, contando Ver) e entra no ROADMAP como D.2B. A árvore, a seleção, o pavimento e o inspector permanecem estáveis ao trocar de ambiente.
 
 ### 3.3 Contrato de interação
 1. Seleção sincronizada entre árvore, desenho, 3D, propriedades e tabelas.
@@ -119,6 +123,9 @@ Abas do ribbon, em ordem única: Projeto, Modelagem, Vigas, Pilares, Lajes, Fund
 10. Alterações geométricas atualizam as vistas e invalidam apenas os resultados dependentes.
 11. [v0.5] Todo valor calculado exibido tem acesso a "Por quê?" (seção 7.3).
 12. [v0.5] Ocorrências do Verificar e colisões aparecem como marcadores na planta e no 3D, não só em lista.
+13. [v0.6] Um comando, um lugar fixo no ribbon; aba contextual, menu do botão direito e busca são caminhos derivados, nunca outra cópia.
+14. [v0.6] Propriedades de elemento sempre no inspector, não modal, com tipo × instância; diálogo modal só para assistentes, "Editar tipo" e confirmações irreversíveis.
+15. [v0.6] Processar mostra antes o plano: o que está desatualizado, por quê e o que vai rodar (seção 8.3).
 
 ### 3.4 Mapa de telas
 | Ambiente | Vista principal | Vista complementar | Inspector |
@@ -134,6 +141,8 @@ Abas do ribbon, em ordem única: Projeto, Modelagem, Vigas, Pilares, Lajes, Fund
 | BIM | Modelos federados | Cortes e propriedades IFC | Classe, identificação e atributos |
 
 Os módulos compartilham o mesmo shell; a área central se adapta ao trabalho sem criar aplicações com identidades independentes.
+
+[v0.6] **[proposta]** Na proposta do ADR-0003 os ambientes acima viram etapas da barra vertical (Vigas, Pilares, Lajes, Fundações e Protensão passam a ser abas da etapa Dimensionamento, e Armaduras e Detalhamento viram as etapas Armaduras e Documentação); o mapa completo TQS → Estructo está na seção 4 de `docs/interface/ACESSO-FERRAMENTAS.md`.
 
 ### 3.5 Referências visuais aprovadas
 As imagens são estudos de composição e interação, não capturas de software nem resultados verificados. Cotas, seções, barras, diagramas e valores são ilustrativos. A imagem escura da exploração inicial permanece no histórico, mas não orienta a identidade.
@@ -844,7 +853,7 @@ Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isol
 | D-06 | Versão do TQS usada como baseline | **Decidido em 05/11/2026: V22 plena é o baseline principal de aceite; V23 estudante é usada só como validação complementar** (conferência cruzada e diferenças entre versões), nunca como única evidência de um gate. **Em revisão (P13):** se a V25 for de uso contínuo e implementar a edição de norma adotada, ela passa a ser a candidata natural a baseline principal, porque o Python permite automatizar a extração dos resultados |
 
 ### 20.3 Decisões de arquitetura pendentes (ADR)
-Unidades canônicas (G00), formato de projeto (G01), renderer (G02), motor vetorial 2D e kernel geométrico (G03), perfil IFC (G03), backend de solver (G04), caminho Trimble (recomendado: só verificador externo).
+Unidades canônicas (G00, aprovada), toolkit de interface (G00, aprovada), [v0.6] acesso às ferramentas (ADR-0003, G00, proposta), formato de projeto (G01), renderer (G02), motor vetorial 2D e kernel geométrico (G03), perfil IFC (G03), backend de solver (G04), caminho Trimble (recomendado: só verificador externo).
 
 ## 21. Perguntas abertas ao Eng. Rodrigo [v0.5]
 - ~~P1. Substituir ou complementar o TQS no início (D-01)?~~ Respondida em 05/11/2026: complementar primeiro.
@@ -912,5 +921,6 @@ Fontes consultadas em 04/11/2026; regras e limites normativos dependem dos texto
 | 0.3 | 04/11/2026 | Referência Eberick no detalhamento de pilares |
 | 0.4 | 04/11/2026 | TQS como referência absoluta e baseline; IV/VI; especificação aprofundada 1.0 em arquivo próprio; Revit para pranchas e TQS para armaduras |
 | 0.5 | 05/11/2026 | Planejamento e especificação fundidos num documento único; fases e gates unificados; objetivos finais com métricas e gates (1.2); estratégia de versões R0–R5 (proposta); lançamento com 3D simultâneo (5, G05A); robustez e critérios transparentes (7); colisão de armaduras (12, G03A); planta de formas e pranchas de armação (13.4–13.7, G11A); importação TQS (G04T); casos CT-C e CT-19 a CT-24; D-01 decidida (complementar o TQS primeiro); D-02, D-03, D-04 e D-06 decididas; código aberto e regras do repositório público; D-07 e P12; repositório `estructo` aprovado; modo de desenvolvimento com agentes (2.1); hardware de referência; D-06 e P10–P11; inventário corrigido (protensão do FNSvigas, integração TQS do CalcPunc/Nokkentved, pilha Streamlit); licenças; normas complementares; perguntas abertas |
+| 0.6 | 05/11/2026 | Inventário de menus, ferramentas, critérios e processamento do TQS V22 e proposta de acesso às ferramentas (fluxo + contexto + busca; SCIA, TQS e Revit) em `docs/interface/ACESSO-FERRAMENTAS.md` e ADR-0003; seções 3.2, 3.3 e 20.3 |
 
 Atualizar este arquivo quando houver decisão de produto, resultado de benchmark, conclusão de gate ou mudança de escopo. Registrar realizado e planejado separadamente; decisões detalhadas vão para o registro D-xx/ADR, não para este texto.

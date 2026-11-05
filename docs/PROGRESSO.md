@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — Acesso às ferramentas (pedido do Eng. Rodrigo, fora da fila) [validação]
+- Inventário de 40 telas do TQS V22 salvas pelo Eng. Rodrigo em `Estructo_v0.1\REF-TQS` (Gerenciador, abas de cada sistema, as 17 abas do Modelador, diálogos de pilar, viga e fundação, editor de critérios, tabela de cargas, processamento global, listagem de combinações). As telas e a listagem ficam fora do repositório (dados de obra e saída do TQS).
+- `docs/interface/ACESSO-FERRAMENTAS.md`: inventário, o que levar do SCIA e do Revit, proposta "fluxo + contexto + busca", mapa TQS → Estructo, regras de crescimento e como medir.
+- `docs/decisoes/ADR-0003-acesso-ferramentas.md` (Proposto). PLANEJAMENTO v0.6 (3.2, 3.3, 3.4, 20.3, histórico). ROADMAP: D.2A [validação] e D.2B.
+- Só documentação; nenhum código mudou. D.1 continua o próximo item da fila.
+- AGUARDA VALIDAÇÃO (D.2A, não bloqueia D.1 e D.2): Eng. Rodrigo aprovar ou ajustar o ADR-0003.
+
 ## 05/11/2026 — Pausa (sessão na nuvem trocada a pedido do Eng. Rodrigo)
 - Próxima sessão começa por: (1) revisão independente de C.6 a C.8 (não chegou a terminar; C.6 já está na main sem revisão); (2) D.1.
 - D.1 em andamento, fora do repositório: `/mnt/project-files/estructo/wip/D1-configuracoes-em-andamento.patch` (aplicar com `git apply`). Tem `estructo_ui/preferencias.py` (Preferencias em QSettings, leitura tolerante), `estructo_ui/janelas/configuracoes.py` (abas Geral, Pastas e recuperação, Atalhos com conflito detectado) e a ligação na janela principal (comando programa.configuracoes, temporizador de recuperação, `salvar_recuperacao`, `arquivos_de_recuperacao`, perfil padrão no assistente de novo projeto). Falta: importar QTimer na janela principal, usar as pastas padrão nos diálogos de arquivo, apagar a cópia de recuperação ao salvar, avisar na abertura se há cópias, testes, captura D1.

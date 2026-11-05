@@ -248,7 +248,7 @@ def _lista(valor) -> list:
         return []
     if isinstance(valor, dict) and "value" in valor and "Count" in valor:
         valor = valor["value"]  # ConvertTo-Json do PowerShell 5.1 às vezes embrulha listas
-    return valor if isinstance(valor, list) else [valor] if isinstance(valor, list) else [valor]
+    return valor if isinstance(valor, list) else [valor]
 
 
 def _objeto(valor) -> dict:

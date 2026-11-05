@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — E.3 Hardware de referência
+- `tools/sistema.py`: coleta SO, CPU, RAM, GPU/VRAM, discos (marca o do projeto), monitores via Qt em processo separado, versões de software; Windows por PowerShell/CIM com reserva no wmic e tempo-limite; Linux por /proc, /sys, lspci, lsblk; sem dados pessoais (lista fechada de campos + sanitização). Seção nova em `docs/TESTAR.md` para rodar no Predator.
+- Revisão independente: 1ª rodada REPROVADA (parser do wmic quebrava cada campo num item por causa do \r\r\n; testes simulavam saída limpa demais); 2ª rodada APROVADA (3e88f97).
+- AGUARDA (não bloqueia): o Eng. Rodrigo rodar `python tools/sistema.py` no Predator, conferir e versionar `docs/hardware/<maquina>.md`. Caminho Windows testado só com saídas simuladas.
+- Decisão a confirmar: modelo do monitor e versão do driver de vídeo são gravados (considerados não pessoais). Observação: usuário com nome igual a palavra de hardware apaga parte do modelo (lado seguro).
+
 ## 05/11/2026 — E.5 Protocolo TQS e manifesto de caso
 - `docs/validacao/PROTOCOLO-TQS.md` (papéis e aprovações, versões do TQS, perfil de norma 19.1A, público × privado, ciclo do caso, estrutura do `estructo-baselines`, definição restrita de paridade declarada) e `estructo/validacao/manifesto.py` (esquema do manifesto de caso com leitura/gravação JSON estrita, estados, validação por caminho, hashes SHA-256; nenhum valor de tolerância ou de baseline), testes com manifestos fictícios.
 - Hipóteses adotadas como recomendação: DUVIDAS D-15. O texto da D-15 entrou no commit e143b3f (do C.12.3a), e o commit 27d73f4 reordenou o DUVIDAS.

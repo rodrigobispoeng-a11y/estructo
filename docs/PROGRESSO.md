@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — NBR 6118:2023/Em1:2026 e C.9.5 classe de consequência e vida útil
+- O Eng. Rodrigo forneceu a Emenda 1:2026 (o PDF não entra no repositório). A NBR 6118:2026 é a 2023 + Emenda 1. Efeitos registrados, sem texto da norma, em `docs/normas/delta-6118-2023-em1-2026.md`; D-01, D-02 e D-04 continuam abertas (a Emenda não altera os itens usados; falta o texto base da 2023). 15.7.3 novo afeta PIL-001 (proposta de aviso para edifícios com menos de 4 pavimentos).
+- Complemento à D-08: a cota absoluta é a do nível osso da estrutura (N.O); rótulos da tela atualizados (9c341dd).
+- C.9.5, decisão do Eng. Rodrigo de adotar classe de consequência e vida útil: domínio (d40dead) em `estructo/normas/consequencia_6118.py` e `Edificio` (classe CC3 padrão, ATP com responsável e dispensa só em CC1/CC2 com justificativa, vida útil 50 anos com aviso se diferente; perfil 2014 sem regras normativas, com integridade); tela (2e259d9) com o grupo na aba Gerais. Fixture do teste C.9.3 passou a preencher o avaliador da ATP (isola o aviso novo; nenhuma expectativa mudou). O 6.2.2 (partes com vida útil diferente) não gerou regra.
+- Revisão independente: APROVADO. Testes: 480 passando. Prints 38–46 em `docs/capturas/C9/`.
+- Para o Eng. Rodrigo confirmar: no perfil 2014 também não valem o erro de dispensa sem justificativa e o aviso de vida útil; vida útil sem limite superior (só aviso).
+- Pendências (não bloqueiam): setas do campo de vida útil mal desenhadas (primeiro QSpinBox; estilizar no tema); linha de pendências mostra só erros (avisos como ATP sem responsável e vida útil ≠ 50 não aparecem nela); `atp_dispensada` não booleano vindo do arquivo vira False em silêncio; aba Gerais larga demais em 1920×1080.
+- Próximo: C.10.2.
+
 ## 05/11/2026 — C.9.3 e C.9.4 Fundação inicial, cota absoluta e campos de identificação
 - Decisões do Eng. Rodrigo: corpos e juntas na aba Modelo; edifício novo começa com "Fundação" de pé-direito 0,00 m; botão para definir a cota absoluta pelo corte esquemático, demais cotas acompanham; Z global = cota absoluta do editor do edifício, elevação na exportação IFC (D-08 respondida; `Projeto.cota_referencia` só informativa, manter ou remover pendente); entram título do edifício, número do projeto, descrição e datas de criação/alteração.
 - C.9.3 (0f497f0): `novo_edificio`, `TIPO_FUNDACAO`, altura 0 só para Fundação (uma repetição), `Edificio.definir_cota_absoluta` (translação, oráculo manual 812,40 − 8,76 = 803,64), `titulo`, `descricao`, `criado_em`, `modificado_em`, `Projeto.numero`, `marcar_alteracao_edificio`.

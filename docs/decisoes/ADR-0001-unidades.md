@@ -1,5 +1,5 @@
 # ADR-0001 — Unidades canônicas
-Estado: Proposto | Data: 05/11/2026 | Gate: G00
+Estado: Aprovado por Eng. Rodrigo em 05/11/2026 | Proposto em: 05/11/2026 | Gate: G00
 
 ## Problema
 O Estructo troca dados entre modelador, análise, dimensionamento, detalhamento, desenho, TQS

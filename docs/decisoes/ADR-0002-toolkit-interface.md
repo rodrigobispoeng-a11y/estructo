@@ -1,5 +1,5 @@
 # ADR-0002 — Toolkit de interface
-Estado: Proposto | Data: 05/11/2026 | Gate: G00
+Estado: Aprovado por Eng. Rodrigo em 05/11/2026 | Proposto em: 05/11/2026 | Gate: G00
 
 ## Problema
 A Fase B constrói o shell do Conceito A: ribbon, árvore, abas de vista, inspector e painéis

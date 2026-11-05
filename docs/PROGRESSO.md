@@ -6,6 +6,10 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — A.3 validada
+- VALIDADO por Eng. Rodrigo em 05/11/2026: ADR-0001 e ADR-0002 aprovados, com o ajuste pedido de apresentar força em tf como no TQS (núcleo continua em kN).
+- Próximo: B.1.
+
 ## 05/11/2026 — A.3 Decisões que a interface precisa [validação]
 - `docs/decisoes/ADR-0001-unidades.md` (Proposto): kN, m, kN·m, kPa internos; MPa para resistências e módulos; mm para armadura e detalhamento; rad internos; apresentação configurável (cm, tf, kgf, kgf/cm², graus) convertida só nas bordas, com teste dimensional; tf→kN com g = 9,80665.
 - `docs/decisoes/ADR-0002-toolkit-interface.md` (Proposto): PySide6 com Qt Widgets (LGPL-3.0), ribbon próprio alimentado pelo registro de comandos, `QDockWidget` e `QUndoStack`; renderer 3D fica para o G02.

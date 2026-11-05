@@ -13,7 +13,8 @@ from typing import Callable
 from PySide6.QtCore import QObject, QSettings, Signal
 from PySide6.QtGui import QAction, QKeySequence
 
-from estructo_ui.ribbon import ABAS
+from estructo_ui.modelador import AMBIENTE_MODELADOR, itens_do_modelador
+from estructo_ui.ribbon import ABAS, COMANDO_ABRIR_MODELADOR
 from estructo_ui.tema.qt import icone
 
 
@@ -39,6 +40,7 @@ ATALHOS_PADRAO = {
     "modelagem.pilar": "P",
     "modelagem.viga": "V",
     "modelagem.laje": "L",
+    COMANDO_ABRIR_MODELADOR: "F11",          # C.14.1: entra e sai do Modelador (alterna)
 }
 COMANDOS_EXTRAS = (
     Comando("editar.desfazer", "Desfazer", "desfazer"),
@@ -93,6 +95,12 @@ class RegistroComandos(QObject):
                 for item in grupo.itens:
                     self.registrar(Comando(item.id, item.rotulo, item.icone, aba.nome, grupo.nome,
                                            ATALHOS_PADRAO.get(item.id, "")))
+        # C.14: comandos da ribbon do Modelador. Os de lançamento reaproveitam os ids das abas (já
+        # cadastrados acima); só os ids novos (sair, selecionar, medir, modos do 3D) entram aqui.
+        for grupo, item in itens_do_modelador():
+            if item.id not in self._comandos:
+                self.registrar(Comando(item.id, item.rotulo, item.icone, AMBIENTE_MODELADOR, grupo,
+                                       ATALHOS_PADRAO.get(item.id, "")))
         for comando in COMANDOS_EXTRAS:
             self.registrar(Comando(comando.id, comando.rotulo, comando.icone, comando.aba, comando.grupo,
                                    ATALHOS_PADRAO.get(comando.id, "")))

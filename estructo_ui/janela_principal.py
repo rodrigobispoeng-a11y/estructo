@@ -2,6 +2,8 @@
 
 Barra superior azul-marinho, ribbon, painel Projeto (árvore) à esquerda, vistas no centro,
 Propriedades à direita, Ocorrências/Processamento/Comandos embaixo e barra de estado.
+C.14: o centro é a área de desenho do Modelador (`estructo_ui.modelador`), que pode ocupar a
+janela inteira (ambiente Modelador) e destacar o 3D numa janela própria.
 Enquanto não há cálculo, nada aqui mostra resultado de engenharia: as vistas estão vazias e
 identificadas como "em construção".
 """
@@ -14,7 +16,7 @@ from PySide6.QtGui import QStandardItem, QStandardItemModel, QUndoStack
 from PySide6.QtWidgets import (
     QCheckBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
     QFileDialog, QMessageBox,
-    QSplitter, QTabWidget, QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
+    QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
 )
 
 import shiboken6
@@ -28,7 +30,6 @@ from estructo_ui.camadas_cad import CamadasCad
 from estructo_ui.comandos import ConflitoDeAtalho, RegistroComandos
 from estructo_ui.desfazer import AlterarValor
 from estructo_ui.inspector import Inspector
-from estructo_ui.janela_principal_util import faixa_aviso
 from estructo.modelo import biblioteca
 from estructo_ui.janelas.biblioteca import JanelaAplicarBiblioteca, SubstituirPorBiblioteca
 from estructo_ui.janelas.camadas_cad import JanelaCamadasCad
@@ -40,9 +41,11 @@ from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
 from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto, atributos_do_projeto
 from estructo_ui.janelas.recuperacao import ABRIR, DESCARTAR, JanelaRecuperacao
+from estructo_ui import modelador as md
+from estructo_ui.modelador import AMBIENTE_MODELADOR, AreaDesenho, ContextoVistas, PavimentoAtivo, Vista  # noqa: F401
 from estructo_ui.preferencias import Preferencias, ValoresPreferencias
-from estructo_ui.ribbon import ABAS, ATALHO_CRITERIOS_DA_ABA, COMANDO_CAMADAS_CAD, COMANDO_CRITERIOS, COMANDO_CRITERIOS_POR_TIPO, Ribbon
-from estructo_ui.tema import CORES
+from estructo_ui.ribbon import (ABAS, ATALHO_CRITERIOS_DA_ABA, COMANDO_ABRIR_MODELADOR, COMANDO_CAMADAS_CAD,
+                                COMANDO_CRITERIOS, COMANDO_CRITERIOS_POR_TIPO, Ribbon)
 from estructo_ui.tema.qt import icone, icone_claro
 
 TITULO = "ESTRUCTO"
@@ -100,36 +103,6 @@ class BarraTopo(QWidget):
         linha.addWidget(self.pesquisa)
 
 
-class Vista(QWidget):
-    """Vista vazia com a barra de ferramentas do Conceito A e o aviso de construção."""
-
-    def __init__(self, tipo: str) -> None:
-        super().__init__()
-        self.setObjectName(f"vista_{tipo}")
-        coluna = QVBoxLayout(self)
-        coluna.setContentsMargins(0, 0, 0, 0)
-        coluna.setSpacing(0)
-        barra = QToolBar()
-        barra.setIconSize(QSize(18, 18))
-        nomes = ["selecionar", "mao", "zoom_mais", "zoom_menos", "enquadrar", "janela", "camadas"]
-        if tipo == "3d":
-            nomes = ["selecionar", "vista3d", "mao", "zoom_mais", "enquadrar", "camadas"]
-        for nome in nomes:
-            acao = barra.addAction(icone(nome), nome)
-            acao.setEnabled(nome == "selecionar")
-        coluna.addWidget(barra)
-        corpo = QWidget()
-        corpo.setStyleSheet(f"background:{CORES.fundo_vista};")
-        caixa = QVBoxLayout(corpo)
-        caixa.addStretch(1)
-        aviso = faixa_aviso(f"Vista {'3D' if tipo == '3d' else 'em planta'} em construção • "
-                            "o desenho entra depois do ADR do renderer (G02)")
-        aviso.setObjectName(f"avisoConstrucao_{tipo}")
-        caixa.addWidget(aviso, 0, Qt.AlignmentFlag.AlignCenter)
-        caixa.addStretch(1)
-        coluna.addWidget(corpo, 1)
-
-
 class JanelaPrincipal(QMainWindow):
     def __init__(self, configuracoes: QSettings | None = None) -> None:
         super().__init__()
@@ -160,6 +133,8 @@ class JanelaPrincipal(QMainWindow):
         coluna_topo.addWidget(self.ribbon)
         self.setMenuWidget(topo)
         self.ribbon.currentChanged.connect(self._ao_trocar_aba)
+        self.modelador_ativo = False
+        self._layout_antes_do_modelador: dict | None = None
         modelagem = self.ribbon.nomes_das_abas().index("Modelagem")
         self.ribbon.setCurrentIndex(modelagem)  # Modelagem, como no Conceito A
         self._ao_trocar_aba(modelagem)
@@ -169,15 +144,20 @@ class JanelaPrincipal(QMainWindow):
         for id_, botao in self.barra_topo.botoes.items():
             botao.clicked.connect(lambda _=False, i=id_: self.registro.executar(i))
 
-        # Centro: duas áreas de vistas lado a lado
-        self.vistas_esquerda = self._area_de_vistas("Planta", "planta")
-        self.vistas_direita = self._area_de_vistas("3D", "3d")
-        divisor = QSplitter(Qt.Orientation.Horizontal)
-        divisor.setObjectName("divisorVistas")
-        divisor.addWidget(self.vistas_esquerda)
-        divisor.addWidget(self.vistas_direita)
-        divisor.setChildrenCollapsible(False)
-        self.setCentralWidget(divisor)
+        # Centro (C.14): área de desenho com Planta e 3D (lado a lado por padrão) e a ribbon do
+        # Modelador, que só aparece no ambiente Modelador. Pavimento e seleção ficam no contexto.
+        self.contexto_vistas = ContextoVistas(self)
+        self.area = AreaDesenho(self.contexto_vistas, self.preferencias)
+        self.ribbon_modelador = self.area.ribbon_modelador
+        self.vistas_esquerda = self.area.abas_planta
+        self.vistas_direita = self.area.abas_3d
+        self.setCentralWidget(self.area)
+        self.ribbon_modelador.comandoAcionado.connect(self.registro.executar)
+        self.ribbon_modelador.pavimentoEscolhido.connect(self.contexto_vistas.definir_pavimento)
+        self.ribbon_modelador.edificioEscolhido.connect(self._escolher_edificio_ativo)
+        self.contexto_vistas.alterado.connect(self._atualizar_seletor_pavimento)
+        self.area.criar_janela_3d().comandoAcionado.connect(self.registro.executar)
+        self.area.modo3dAlterado.connect(self._ao_mudar_modo_3d)
 
         # Painéis
         self.painel_projeto = self._dock("Projeto", "painelProjeto", self._conteudo_projeto(),
@@ -202,6 +182,7 @@ class JanelaPrincipal(QMainWindow):
 
         self._montar_barra_de_estado()
 
+        self._atualizar_seletor_pavimento()     # C.14: sem projeto, o seletor diz por que está vazio
         self.menu_paineis = QMenu("Painéis", self)
         for dock in self.paineis():
             self.menu_paineis.addAction(dock.toggleViewAction())
@@ -234,14 +215,6 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage(" · ".join(avisos_camadas), 10000)
 
     # --- construção -------------------------------------------------------------------
-    def _area_de_vistas(self, titulo: str, tipo: str) -> QTabWidget:
-        abas = QTabWidget()
-        abas.setObjectName("vistas")
-        abas.setTabsClosable(False)  # fechar/abrir vistas entra com as vistas reais (G02)
-        abas.setMovable(True)
-        abas.addTab(Vista(tipo), titulo)
-        return abas
-
     def _dock(self, titulo: str, nome: str, conteudo: QWidget, area) -> QDockWidget:
         dock = QDockWidget(titulo, self)
         dock.setObjectName(nome)
@@ -346,6 +319,7 @@ class JanelaPrincipal(QMainWindow):
         return bool(estado is not None and self.restoreState(estado, VERSAO_LAYOUT))
 
     def restaurar_layout_padrao(self) -> None:
+        self.sair_do_modelador()
         self.restoreState(self._estado_padrao, VERSAO_LAYOUT)
         for dock in self.paineis():
             dock.setFloating(False)
@@ -362,16 +336,127 @@ class JanelaPrincipal(QMainWindow):
         self.temporizador_presenca.stop()
         self._apagar_recuperacao()
         recuperacao.encerrar_presenca(self.valores_preferencias.recuperacao_pasta, self._sessao_recuperacao)
+        # C.14: o layout gravado é o de fora do Modelador; a janela 3D destacada grava a posição
+        self.sair_do_modelador()
+        self.area.encerrar()
         self.salvar_layout_do_usuario()
         super().closeEvent(evento)
 
     def _mostrar_menu_paineis(self) -> None:
-        botao = self.ribbon.botoes["janela.paineis"]
+        botao = self.ribbon_modelador.botoes["janela.paineis"] if self.modelador_ativo else self.ribbon.botoes["janela.paineis"]
         self.menu_paineis.popup(botao.mapToGlobal(botao.rect().bottomLeft()))
+
+    # --- ambiente Modelador (C.14.1) ------------------------------------------------------
+    def alternar_modelador(self) -> None:
+        if self.modelador_ativo:
+            self.sair_do_modelador()
+        else:
+            self.entrar_no_modelador()
+
+    def entrar_no_modelador(self) -> None:
+        """Maximiza a área de desenho: guarda o layout atual (painéis, ribbon, aba, geometria),
+        recolhe os painéis e o ribbon principal, mostra a ribbon do Modelador e maximiza a janela.
+        Nada no projeto muda."""
+        if self.modelador_ativo:
+            return
+        self._layout_antes_do_modelador = {
+            "estado": self.saveState(VERSAO_LAYOUT), "retangulo": self.geometry(),
+            "maximizada": self.isMaximized(), "tela_cheia": self.isFullScreen(),
+            "ribbon_oculto": self.ribbon.isHidden(), "aba": self.ribbon.currentIndex(),
+            "modo_3d": self.area.modo_3d, "divisor": self.area.divisor.saveState(),
+        }
+        self.modelador_ativo = True
+        for dock in self.paineis():
+            dock.hide()
+        self.ribbon.hide()
+        self.ribbon_modelador.show()
+        self.barra_topo.ambiente.setText(AMBIENTE_MODELADOR)
+        if not (self.isMaximized() or self.isFullScreen()):
+            self.showMaximized()
+        atalho = self.registro.atalho(COMANDO_ABRIR_MODELADOR)
+        self.statusBar().showMessage(
+            f"Modelador: 'Sair do Modelador'{f' ou {atalho}' if atalho else ''} volta ao layout anterior", 6000)
+
+    def sair_do_modelador(self) -> None:
+        """Volta exatamente ao layout de antes do Modelador."""
+        if not self.modelador_ativo:
+            return
+        antes = self._layout_antes_do_modelador or {}
+        self.modelador_ativo = False
+        self.ribbon_modelador.hide()
+        self.ribbon.setHidden(bool(antes.get("ribbon_oculto", False)))
+        if "aba" in antes:
+            self.ribbon.setCurrentIndex(antes["aba"])
+        if not (antes.get("maximizada") or antes.get("tela_cheia")) and self.isVisible():
+            self.showNormal()
+        if "retangulo" in antes and not (antes.get("maximizada") or antes.get("tela_cheia")):
+            self.setGeometry(antes["retangulo"])     # mesma posição e tamanho de antes
+        if "estado" in antes:
+            self.restoreState(antes["estado"], VERSAO_LAYOUT)
+        if "modo_3d" in antes:      # o 3D volta como estava (destacado continua destacado)
+            self.area.definir_modo_3d(antes["modo_3d"])
+            self.area.divisor.restoreState(antes["divisor"])
+        self._layout_antes_do_modelador = None
+        self._ao_trocar_aba(self.ribbon.currentIndex())
+
+    # --- pavimento ativo e seleção nas vistas (C.14) ----------------------------------------
+    def _edificio_ativo(self):
+        if self.projeto is None or not self.projeto.edificios:
+            return None
+        pav = self.contexto_vistas.pavimento
+        id_ = pav.edificio_id if pav else getattr(self, "_id_edificio_ativo", None)
+        return next((e for e in self.projeto.edificios if e.id == id_), self.projeto.edificios[0])
+
+    def _ocorrencias(self, edificio) -> list[PavimentoAtivo]:
+        """Ocorrências do edifício (domínio: `Edificio.instancias()`), do topo para a base."""
+        try:
+            instancias = edificio.instancias()
+        except (TypeError, ValueError):     # dados estragados: Ocorrências já aponta
+            return []
+        return [PavimentoAtivo(edificio.id, i.pavimento_id, i.indice, i.nome) for i in reversed(instancias)]
+
+    def _sincronizar_contexto_com_projeto(self) -> None:
+        """Depois de abrir/alterar o projeto: o pavimento ativo continua se ainda existir; senão,
+        o mais baixo do edifício ativo (a base da lista)."""
+        edificio = self._edificio_ativo()
+        ocorrencias = self._ocorrencias(edificio) if edificio is not None else []
+        atual = self.contexto_vistas.pavimento
+        novo = atual if atual in ocorrencias else (ocorrencias[-1] if ocorrencias else None)
+        if novo == atual:
+            self._atualizar_seletor_pavimento()
+        else:
+            self.contexto_vistas.definir_pavimento(novo)   # o seletor se atualiza pelo sinal
+
+    def _atualizar_seletor_pavimento(self) -> None:
+        if not shiboken6.isValid(self.ribbon_modelador):
+            return
+        edificios = self.projeto.edificios if self.projeto else []
+        edificio = self._edificio_ativo()
+        self.ribbon_modelador.definir_edificios([(e.id, e.nome or "(sem nome)") for e in edificios],
+                                                edificio.id if edificio else None)
+        perfil = self.projeto.perfil_unidades if self.projeto else self.valores_preferencias.perfil_unidades
+        ocorrencias = []
+        if edificio is not None:
+            por_chave = {(i.pavimento_id, i.indice): i for i in edificio.instancias()}
+            ocorrencias = [(o, md.rotulo_ocorrencia(por_chave[(o.pavimento_id, o.indice)], perfil))
+                           for o in self._ocorrencias(edificio)]
+        vazio = ("Nenhum projeto aberto" if self.projeto is None else
+                 "Projeto sem edifício" if not edificios else "Edifício sem pavimentos")
+        self.ribbon_modelador.definir_ocorrencias(ocorrencias, self.contexto_vistas.pavimento, vazio)
+
+    def _escolher_edificio_ativo(self, edificio_id: str) -> None:
+        self._id_edificio_ativo = edificio_id
+        edificio = next((e for e in (self.projeto.edificios if self.projeto else []) if e.id == edificio_id), None)
+        ocorrencias = self._ocorrencias(edificio) if edificio is not None else []
+        self.contexto_vistas.definir_pavimento(ocorrencias[-1] if ocorrencias else None)
+
+    def _ao_mudar_modo_3d(self, modo: str) -> None:
+        self.statusBar().showMessage(f"Vista 3D: {md.MODOS_3D[modo]}", 4000)
 
     # --- seleção ↔ inspector (B.6) --------------------------------------------------------
     def _ao_selecionar(self) -> None:
         itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
+        self._sincronizar_selecao_com_vistas(itens)
         if not itens:
             self.inspector.limpar()
         elif itens == [self.item_projeto]:
@@ -384,6 +469,22 @@ class JanelaPrincipal(QMainWindow):
             self.inspector.limpar(itens[0].text(), "Os dados deste item entram nas janelas de entrada da Fase C.")
         else:
             self.inspector.limpar(f"{len(itens)} itens selecionados", "Seleção de tipos diferentes.")
+
+    def _sincronizar_selecao_com_vistas(self, itens) -> None:
+        """C.14.2: a seleção da árvore é a mesma da planta e do 3D (por enquanto só o estado); um
+        pavimento escolhido na árvore vira o pavimento ativo das vistas (1ª ocorrência)."""
+        self.contexto_vistas.definir_selecao(
+            (item.data() if item.data() is not None else ("no", item.text()), item.text()) for item in itens)
+        if len(itens) == 1 and isinstance(itens[0].data(), tuple) and itens[0].data()[0] == "pavimento" \
+                and len(itens[0].data()) > 2 and self.projeto is not None:
+            _, edificio_id, pavimento_id = itens[0].data()[:3]
+            atual = self.contexto_vistas.pavimento
+            if atual is None or (atual.edificio_id, atual.pavimento_id) != (edificio_id, pavimento_id):
+                edificio = next((e for e in self.projeto.edificios if e.id == edificio_id), None)
+                candidatas = [o for o in (self._ocorrencias(edificio) if edificio else [])
+                              if o.pavimento_id == pavimento_id and o.indice == 1]
+                if candidatas:
+                    self.contexto_vistas.definir_pavimento(candidatas[0])
 
     def _aplicar_propriedades(self, alteracoes: dict) -> None:
         objetos = self.inspector.objetos
@@ -423,6 +524,7 @@ class JanelaPrincipal(QMainWindow):
         self._atualizar_no_pavimentos()
         self._atualizar_no_materiais()
         self._atualizar_no_criterios()
+        self._sincronizar_contexto_com_projeto()
         if self.projeto is None:
             self._estado("info", "Nenhum projeto aberto")
             return
@@ -461,7 +563,7 @@ class JanelaPrincipal(QMainWindow):
             for pav in sorted(e.pavimentos, key=lambda p: -p.cota):
                 rotulo = pav.nome if pav.repeticoes == 1 else f"{pav.nome} (×{pav.repeticoes})"
                 item_p = QStandardItem(icone("pavimento"), rotulo)
-                item_p.setData(("pavimento", e.id))
+                item_p.setData(("pavimento", e.id, pav.id))
                 item_e.appendRow(item_p)
             no.appendRow(item_e)
         self.arvore.expand(no.index())
@@ -762,6 +864,13 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("programa.pesquisar", self._focar_pesquisa)
         r.definir_acao("programa.configuracoes", self.abrir_configuracoes)
         r.definir_acao(COMANDO_CAMADAS_CAD, self.abrir_camadas_cad)
+        # C.14: Modelador e modos do 3D
+        r.definir_acao(COMANDO_ABRIR_MODELADOR, self.alternar_modelador)
+        r.definir_acao(md.COMANDO_SAIR_MODELADOR, self.sair_do_modelador)
+        r.definir_acao(md.COMANDO_3D, self.area.alternar_3d)
+        for modo, id_comando in md.COMANDO_DO_MODO.items():
+            r.definir_acao(id_comando, lambda m=modo: self.area.definir_modo_3d(m))
+        r.definir_acao(md.COMANDO_3D_DEVOLVER, self.area.devolver_3d)
         r.emConstrucao.connect(self._comando_em_construcao)
         self._posicionar_atalhos()
         r.atalhosAlterados.connect(self._posicionar_atalhos)
@@ -787,6 +896,8 @@ class JanelaPrincipal(QMainWindow):
             acao = r.qaction(comando.id, self)
             self.removeAction(acao)
             self.centralWidget().removeAction(acao)
+            janela_3d = self.area.janela_3d
+            janela_3d.removeAction(acao)
             if self._tecla_simples(r.atalho(comando.id)):
                 # P, V, L...: só nas vistas, para não roubar a digitação em tabelas, listas e campos
                 acao.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -794,10 +905,21 @@ class JanelaPrincipal(QMainWindow):
             else:
                 acao.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
                 self.addAction(acao)
+            # C.14.2: os atalhos valem também com o foco na janela 3D destacada
+            janela_3d.addAction(acao)
         for id_, botao in self.barra_topo.botoes.items():
             botao.setToolTip(f"{r.obter(id_).rotulo} ({r.atalho(id_)})" if r.atalho(id_) else r.obter(id_).rotulo)
         for id_, botao in self.ribbon.botoes.items():
             botao.setToolTip(f"{botao.text()} ({r.atalho(id_)})" if r.atalho(id_) else botao.text())
+        for id_, botao in self.ribbon_modelador.botoes.items():
+            if id_ == md.COMANDO_3D:
+                continue      # a dica do 3D descreve o modo atual (RibbonModelador.mostrar_modo_3d)
+            rotulo = r.obter(id_).rotulo
+            dica = botao.text() if rotulo == botao.text() else f"{botao.text()} — {rotulo}"
+            botao.setToolTip(f"{dica} ({r.atalho(id_)})" if r.atalho(id_) else dica)
+        sair = self.ribbon_modelador.botoes[md.COMANDO_SAIR_MODELADOR]
+        if r.atalho(COMANDO_ABRIR_MODELADOR):
+            sair.setToolTip(f"Sair do Modelador ({r.atalho(COMANDO_ABRIR_MODELADOR)} alterna)")
         pesquisa = r.atalho("programa.pesquisar")
         self.barra_topo.pesquisa.setPlaceholderText(f"Pesquisar comando ({pesquisa})" if pesquisa
                                                     else "Pesquisar comando")
@@ -975,6 +1097,8 @@ class JanelaPrincipal(QMainWindow):
         self.registro.executar(id_comando)
 
     def _ao_trocar_aba(self, indice: int) -> None:
+        if getattr(self, "modelador_ativo", False):
+            return      # no Modelador o ambiente mostrado é "Modelador"
         self.barra_topo.ambiente.setText(self.ribbon.tabText(indice))
 
     def _comando_em_construcao(self, id_comando: str) -> None:

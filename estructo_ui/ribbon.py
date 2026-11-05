@@ -72,6 +72,9 @@ assert set(ATALHO_CRITERIOS_DA_ABA.values()) <= set(TIPOS_ELEMENTO_CRITERIO)
 
 COMANDO_CAMADAS_CAD = "detalhamento.camadas_cad"
 
+# C.14.1: entra no ambiente Modelador (área de desenho maximizada, ribbon própria de inserção)
+COMANDO_ABRIR_MODELADOR = "modelagem.abrir_modelador"
+
 # Ordem das abas: PLANEJAMENTO 3 e design/conceitos/README.md (Critérios logo depois de Projeto,
 # decisão do Eng. Rodrigo em 05/11/2026; Reservatórios e Muros de arrimo depois de Fundações, C.11)
 ABAS: tuple[AbaRibbon, ...] = (
@@ -98,6 +101,7 @@ ABAS: tuple[AbaRibbon, ...] = (
                                                   for t in TIPOS_ELEMENTO_CRITERIO)),
     )),
     AbaRibbon("Modelagem", (
+        GrupoRibbon("Ambiente", (_g(COMANDO_ABRIR_MODELADOR, "Abrir Modelador", "planta"),)),
         GrupoRibbon("Elementos", (_g("modelagem.pilar", "Pilar", "pilar"), _g("modelagem.viga", "Viga", "viga"),
                                   _g("modelagem.laje", "Laje", "laje"), _g("modelagem.abertura", "Abertura", "abertura"))),
         GrupoRibbon("Eixos", (_g("modelagem.eixos", "Eixos", "eixos"), _p("modelagem.inserir_eixo", "Inserir eixo", "eixos"),
@@ -144,8 +148,16 @@ ABAS: tuple[AbaRibbon, ...] = (
 )
 
 
+def separador_vertical() -> QFrame:
+    """Linha vertical entre grupos; a cor vem do tema (QSS `QFrame.separadorRibbon`, token `borda`)."""
+    separador = QFrame()
+    separador.setFrameShape(QFrame.Shape.VLine)
+    separador.setProperty("class", "separadorRibbon")
+    return separador
+
+
 class _Grupo(QWidget):
-    def __init__(self, grupo: GrupoRibbon, ao_acionar) -> None:
+    def __init__(self, grupo: GrupoRibbon, ao_acionar, icone_grande: int = 32, largura_minima: int = 56) -> None:
         super().__init__()
         self.setObjectName(f"grupoRibbon_{grupo.nome}")
         coluna = QVBoxLayout(self)
@@ -165,9 +177,9 @@ class _Grupo(QWidget):
             botao.setAutoRaise(True)
             botao.clicked.connect(lambda _=False, i=item.id: ao_acionar(i))
             if item.tamanho == GRANDE:
-                botao.setIconSize(QSize(32, 32))
+                botao.setIconSize(QSize(icone_grande, icone_grande))
                 botao.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-                botao.setMinimumWidth(56)
+                botao.setMinimumWidth(largura_minima)
                 linha.addWidget(botao, 0, Qt.AlignmentFlag.AlignTop)
                 pequenos = None
             else:
@@ -207,10 +219,7 @@ class Ribbon(QTabWidget):
             linha.setSpacing(4)
             for i, grupo in enumerate(aba.grupos):
                 if i:
-                    separador = QFrame()
-                    separador.setFrameShape(QFrame.Shape.VLine)
-                    separador.setStyleSheet("color:#D3D8E0;")
-                    linha.addWidget(separador)
+                    linha.addWidget(separador_vertical())
                 widget = _Grupo(grupo, self.comandoAcionado.emit)
                 self.botoes.update(widget.botoes)
                 linha.addWidget(widget)

@@ -64,6 +64,25 @@ class OrigemTabelaCamadas:
     codificacao: str = ""   # "" = detectar; senão uma das chaves de CODIFICACOES_CAMADAS
 
 
+# Janela da vista 3D destacada do Modelador (C.14.2): posição, tamanho e monitor, para reabrir no
+# mesmo lugar (ex.: no segundo monitor). Preferência da interface; nada disso vai para o projeto.
+LIMITE_COORDENADA_PX = 100_000      # px; coordenadas virtuais de vários monitores cabem com folga
+TAMANHO_MINIMO_JANELA_PX = 200
+TAMANHO_MAXIMO_JANELA_PX = 20_000
+
+
+@dataclass(frozen=True)
+class GeometriaJanela:
+    """Retângulo da janela em px (coordenadas do desktop virtual), nome do monitor (`QScreen.name()`)
+    e se estava maximizada."""
+    x: int
+    y: int
+    largura: int
+    altura: int
+    tela: str = ""
+    maximizada: bool = False
+
+
 def pasta_documentos() -> str:
     """Pasta Documentos do usuário (padrão das pastas de projetos, bibliotecas e exportações)."""
     local = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
@@ -106,6 +125,7 @@ class Preferencias:
         self.configuracoes = configuracoes
         self.corrigidas: list[str] = []
         self.corrigidas_camadas: list[str] = []
+        self.corrigidas_janela_3d: list[str] = []
 
     # --- leitura tolerante ------------------------------------------------------------
     def _valor(self, chave: str):
@@ -237,6 +257,61 @@ class Preferencias:
         self.configuracoes.remove(f"{PREFIXO}/camadas_cad/{TipoDesenho(tipo).value}")
         self.configuracoes.sync()
 
+    # --- janela 3D destacada do Modelador (C.14.2) ------------------------------------------
+    def ler_geometria_janela_3d(self) -> GeometriaJanela | None:
+        """Geometria gravada da janela 3D, ou None se não houver ou estiver estragada (leitura
+        tolerante: a chave estragada vai para `corrigidas_janela_3d` e a janela abre na posição
+        padrão). Não confere se o monitor existe: isso é da tela (`modelador.posicionar_janela`)."""
+        self.corrigidas_janela_3d: list[str] = []
+        base = "janela_3d"
+        numeros: dict[str, int] = {}
+        limites = {"x": (-LIMITE_COORDENADA_PX, LIMITE_COORDENADA_PX), "y": (-LIMITE_COORDENADA_PX, LIMITE_COORDENADA_PX),
+                   "largura": (TAMANHO_MINIMO_JANELA_PX, TAMANHO_MAXIMO_JANELA_PX),
+                   "altura": (TAMANHO_MINIMO_JANELA_PX, TAMANHO_MAXIMO_JANELA_PX)}
+        for chave, (minimo, maximo) in limites.items():
+            valor = self._valor(f"{base}/{chave}")
+            if valor is None:
+                return None
+            try:
+                if isinstance(valor, bool) or isinstance(valor, float) and not valor.is_integer():
+                    raise ValueError
+                numero = int(str(valor).strip())
+            except (TypeError, ValueError):
+                self.corrigidas_janela_3d.append(f"{base}/{chave}")
+                return None
+            if not minimo <= numero <= maximo:
+                self.corrigidas_janela_3d.append(f"{base}/{chave}")
+                return None
+            numeros[chave] = numero
+        tela = self._valor(f"{base}/tela")
+        if tela is None:
+            tela = ""
+        elif not isinstance(tela, str):
+            self.corrigidas_janela_3d.append(f"{base}/tela")
+            tela = ""           # sem monitor conhecido: abre na tela principal
+        maximizada = self._valor(f"{base}/maximizada")
+        if isinstance(maximizada, str) and maximizada.strip().lower() in ("true", "false"):
+            maximizada = maximizada.strip().lower() == "true"
+        elif maximizada is not None and not isinstance(maximizada, bool):
+            self.corrigidas_janela_3d.append(f"{base}/maximizada")
+            maximizada = False
+        return GeometriaJanela(numeros["x"], numeros["y"], numeros["largura"], numeros["altura"], tela,
+                               bool(maximizada))
+
+    def gravar_geometria_janela_3d(self, g: GeometriaJanela) -> None:
+        """Grava a geometria; tamanho fora dos limites é limitado (a janela pode ter sido encolhida)."""
+        base = f"{PREFIXO}/janela_3d"
+        c = self.configuracoes
+        def limitar(v, minimo, maximo):
+            return max(minimo, min(maximo, int(v)))
+        c.setValue(f"{base}/x", limitar(g.x, -LIMITE_COORDENADA_PX, LIMITE_COORDENADA_PX))
+        c.setValue(f"{base}/y", limitar(g.y, -LIMITE_COORDENADA_PX, LIMITE_COORDENADA_PX))
+        c.setValue(f"{base}/largura", limitar(g.largura, TAMANHO_MINIMO_JANELA_PX, TAMANHO_MAXIMO_JANELA_PX))
+        c.setValue(f"{base}/altura", limitar(g.altura, TAMANHO_MINIMO_JANELA_PX, TAMANHO_MAXIMO_JANELA_PX))
+        c.setValue(f"{base}/tela", str(g.tela))
+        c.setValue(f"{base}/maximizada", bool(g.maximizada))
+        c.sync()
+
     # --- usos ---------------------------------------------------------------------------
     def pasta_para_dialogo(self, tipo: str) -> str:
         """Pasta inicial do diálogo de arquivo do tipo. Pasta configurada que não existe mais
@@ -248,7 +323,7 @@ class Preferencias:
 
 
 __all__ = [
-    "CODIFICACOES_CAMADAS", "OrigemTabelaCamadas",
+    "CODIFICACOES_CAMADAS", "OrigemTabelaCamadas", "GeometriaJanela",
     "IDIOMAS", "TEMAS", "TEMAS_DISPONIVEIS", "TIPOS_PASTA", "INTERVALO_MINIMO_MIN", "INTERVALO_MAXIMO_MIN",
     "Preferencias", "ValoresPreferencias", "valores_padrao", "pasta_documentos", "pasta_recuperacao_padrao",
 ]

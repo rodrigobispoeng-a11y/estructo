@@ -102,6 +102,10 @@ QTabWidget#ribbon > QTabBar::tab:selected {{ background: {c.ribbon_corpo}; font-
     border-bottom: 3px solid {c.petroleo_aba}; }}
 QTabWidget#ribbon > QTabBar::tab:hover:!selected {{ background: #F3F5F9; }}
 QLabel.rotuloGrupoRibbon {{ color: {c.texto_secundario}; }}
+QFrame.separadorRibbon {{ color: {c.borda}; }}
+QWidget#ribbonModelador {{ background: {c.ribbon_corpo}; border-bottom: 1px solid {c.borda}; }}
+QLabel#marcaModelador {{ font-weight: 700; color: {c.petroleo_escuro}; }}
+QLabel.contextoVista {{ color: {c.texto_secundario}; padding: 0 8px; }}
 QLabel[papel="secundario"] {{ color: {c.texto_secundario}; }}
 QToolButton {{ background: transparent; border: 1px solid transparent; border-radius: {e.raio_px}px; padding: 2px 4px; }}
 QToolButton:hover {{ background: #EEF6F5; border-color: {c.selecao_lista}; }}

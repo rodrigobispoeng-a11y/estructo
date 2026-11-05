@@ -68,3 +68,117 @@ def test_aplicar_mantem_ids_e_o_que_a_biblioteca_nao_traz():
     assert sorted((c.chave, c.escopo, c.valor) for c in criterios) == [
         ("flecha_denominador", "escritório", 300.0), ("gama_c", "escritório", 1.4), ("gama_s", "edifício", 1.2)]
     assert projeto.materiais[1].modulo is None   # projeto intacto até o comando de desfazer aplicar
+
+
+# --- ids ao aplicar (revisão C.8) ---
+
+def _ids_repetidos(projeto):
+    from estructo.modelo import ERRO, validar
+    return [p for p in validar(projeto) if p.severidade == ERRO and p.caminho == "id"]
+
+
+def test_aplicar_biblioteca_do_proprio_projeto_com_material_renomeado_nao_repete_id():
+    projeto = _projeto()
+    b = bib.do_projeto(projeto, "Escritório")
+    projeto.materiais[0].nome = "C30-A"          # o C30 da biblioteca passa a ser "novo"
+    projeto.materiais, projeto.criterios = bib.aplicar(projeto, b)
+    assert [m.nome for m in projeto.materiais] == ["C30-A", "CA-50", "C30"]
+    assert projeto.materiais[2].id != projeto.materiais[0].id
+    assert _ids_repetidos(projeto) == []
+
+
+def test_aplicar_criterio_cujo_id_virou_escopo_edificio_no_projeto_nao_repete_id():
+    projeto = _projeto()
+    b = bib.do_projeto(projeto, "Escritório")    # leva gama_c (escritório) com o id do projeto
+    gama_c = projeto.criterios[0]
+    gama_c.escopo, gama_c.alvo = "edifício", projeto.edificios[0].id
+    projeto.criterios = [gama_c]                # gama_s de edifício sairia repetido no mesmo alvo
+    projeto.materiais, projeto.criterios = bib.aplicar(projeto, b)
+    assert sorted((c.chave, c.escopo) for c in projeto.criterios) == [("gama_c", "edifício"), ("gama_c", "escritório")]
+    assert len({c.id for c in projeto.criterios}) == 2
+    assert _ids_repetidos(projeto) == []
+
+
+# --- leitura estrita (revisão C.8) ---
+
+def _arquivo(tmp_path, biblioteca):
+    caminho = tmp_path / ("b" + bib.EXTENSAO)
+    caminho.write_text(json.dumps({"formato": bib.FORMATO, "versao_formato": 1, "biblioteca": biblioteca}),
+                       encoding="utf-8")
+    return caminho
+
+
+def test_abrir_fora_de_utf8(tmp_path):
+    caminho = tmp_path / "x.json"
+    caminho.write_bytes(('{"formato": "%s", "nome": "ç"}' % bib.FORMATO).encode("latin-1"))
+    with pytest.raises(ArquivoInvalido, match="UTF-8"):
+        bib.abrir(caminho)
+
+
+@pytest.mark.parametrize("valor", [[], "texto", 1])
+def test_abrir_biblioteca_com_tipo_errado(tmp_path, valor):
+    with pytest.raises(ArquivoInvalido, match="biblioteca: esperado objeto"):
+        bib.abrir(_arquivo(tmp_path, valor))
+
+
+@pytest.mark.parametrize("campo,valor,mensagem", [
+    ("resistencia", "30", "resistencia: esperado número"),
+    ("resistencia", True, "resistencia: esperado número"),
+    ("peso_especifico", None, "peso_especifico: esperado número"),
+    ("modulo", "alto", "modulo: esperado número ou null"),
+    ("nome", 30, "nome: esperado texto"),
+    ("tipo", ["concreto"], "tipo: esperado texto"),
+    ("origens", ["usuário"], "origens: esperado objeto"),
+])
+def test_abrir_material_com_tipo_errado(tmp_path, campo, valor, mensagem):
+    material = {"nome": "C30", "tipo": "concreto", "resistencia": 30.0, campo: valor}
+    with pytest.raises(ArquivoInvalido, match=mensagem):
+        bib.abrir(_arquivo(tmp_path, {"materiais": [material]}))
+
+
+def test_abrir_listas_com_tipo_errado(tmp_path):
+    with pytest.raises(ArquivoInvalido, match="materiais: esperado lista"):
+        bib.abrir(_arquivo(tmp_path, {"materiais": "C30"}))
+    with pytest.raises(ArquivoInvalido, match="criterios: esperado lista"):
+        bib.abrir(_arquivo(tmp_path, {"criterios": {"chave": "gama_c"}}))
+
+
+@pytest.mark.parametrize("criterio,mensagem", [
+    ({"chave": "gama_x", "valor": 1.4}, "critério desconhecido"),
+    ({"chave": "gama_c", "valor": "1,4"}, "valor: esperado número"),
+    ({"chave": "gama_c", "valor": True}, "valor: esperado número"),
+    ({"chave": "gama_c", "valor": 3.0}, "fora da faixa"),       # faixa do catálogo 1,0 a 2,0
+    ({"chave": "gama_c", "valor": 1.4, "alvo": 5}, "alvo: esperado texto"),
+])
+def test_abrir_criterio_invalido(tmp_path, criterio, mensagem):
+    with pytest.raises(ArquivoInvalido, match=mensagem):
+        bib.abrir(_arquivo(tmp_path, {"criterios": [criterio]}))
+
+
+def test_abrir_criterio_repetido(tmp_path):
+    criterios = [{"chave": "gama_c", "valor": 1.4}, {"chave": "gama_c", "valor": 1.5}]
+    with pytest.raises(ArquivoInvalido, match="critério repetido"):
+        bib.abrir(_arquivo(tmp_path, {"criterios": criterios}))
+
+
+# --- o que fica invalidado ao aplicar (revisão C.8) ---
+
+def test_afetados_ignora_criterio_igual():
+    from estructo.criterios import POR_CHAVE
+    projeto = _projeto()                        # gama_c = 1,5 no escritório
+    b = bib.Biblioteca("x", [Material("C30", "concreto", 30.0)],               # material igual
+                       [Criterio("gama_c", 1.5, "escritório"),                    # igual: não conta
+                        Criterio("flecha_denominador", 300.0, "escritório")])     # novo: conta
+    assert bib.afetados_por_aplicacao(projeto, b) == list(POR_CHAVE["flecha_denominador"].afeta)
+    b.criterios.pop()
+    assert bib.afetados_por_aplicacao(projeto, b) == []
+
+
+@pytest.mark.parametrize("material", [Material("C40", "concreto", 40.0),                # novo
+                                      Material("C30", "concreto", 30.0, 30000.0)])      # substitui
+def test_afetados_inclui_material_novo_ou_substituido(material):
+    projeto = _projeto()
+    efeitos = bib.afetados_por_aplicacao(projeto, bib.Biblioteca("x", [material], []))
+    assert "análise global (esforços)" in efeitos
+    assert {"dimensionamento de vigas", "dimensionamento de pilares", "dimensionamento de lajes"} <= set(efeitos)
+    assert efeitos == list(bib.RESULTADOS_MATERIAL)

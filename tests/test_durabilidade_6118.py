@@ -44,3 +44,20 @@ def test_entrada_invalida():
         cobrimento_nominal("V", "laje", N)
     with pytest.raises(ValueError):
         cobrimento_nominal("I", "parede", N)
+
+
+@pytest.mark.parametrize("caa,esperado", [("I", 25), ("II", 30), ("III", 40), ("IV", 50)])
+def test_protendido_em_contato_com_solo_com_controle_rigoroso_mantem_hipotese(caa, esperado):
+    # Oráculo manual (NBR 6118:2014 tabela 7.2, Δc = 10 mm; 7.4.7.4 com Δc = 5 mm):
+    #   contato com o solo (CA): I 30, II 30, III 40, IV 50
+    #   viga/pilar protendido:   I 30, II 35, III 45, IV 55
+    #   hipótese conservadora D-02: max -> I 30, II 35, III 45, IV 55
+    #   controle rigoroso: - 5 mm  -> I 25, II 30, III 40, IV 50
+    c = cobrimento_nominal(caa, "em contato com o solo", N, protendido=True, controle_rigoroso=True)
+    assert c.valor == esperado
+    assert "hipótese conservadora" in c.origem and "7.4.7.4" in c.origem
+
+
+def test_protendido_em_contato_com_solo_sem_controle_mantem_hipotese():
+    c = cobrimento_nominal("II", "em contato com o solo", N, protendido=True)
+    assert c.valor == 35 and "hipótese conservadora" in c.origem and "7.4.7.4" not in c.origem

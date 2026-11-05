@@ -3,22 +3,24 @@
 Uma biblioteca guarda materiais e as sobrescritas de critério de escopo "escritório" (as de
 edifício e pavimento dependem de ids de um projeto e não viajam). Arquivo JSON provisório, lido de
 forma estrita como o do projeto. Aplicar a um projeto: material com o mesmo nome é substituído
-(o id do projeto se mantém, para não soltar referências), material novo entra, os demais ficam;
-critérios de escritório do projeto passam a ser os da biblioteca para as chaves que ela traz.
+(o id do projeto se mantém, para não soltar referências), material novo entra com id novo, os
+demais ficam; critérios de escritório do projeto passam a ser os da biblioteca para as chaves que ela traz
+(também com id novo). `afetados_por_aplicacao` diz o que fica invalidado.
 Antes de aplicar, `comparar` lista o que muda.
 """
 from __future__ import annotations
 
 import copy
 import json
+import math
 import os
 import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from estructo.criterios import POR_CHAVE
-from estructo.modelo import Criterio, Material, Projeto
+from estructo.criterios import POR_CHAVE, afetados
+from estructo.modelo import Criterio, Material, Projeto, novo_id
 from estructo.modelo.arquivo_provisorio import ArquivoInvalido, _construir
 
 FORMATO = "estructo-biblioteca-provisoria"
@@ -51,25 +53,84 @@ def salvar(biblioteca: Biblioteca, caminho: str | os.PathLike) -> Path:
     return destino
 
 
+def _numero(valor) -> bool:
+    return isinstance(valor, (int, float)) and not isinstance(valor, bool) and math.isfinite(valor)
+
+
+def _conferir_material(m: Material, caminho: str) -> None:
+    """Tipos dos campos do material (leitura estrita; a faixa normativa fica no `validar`)."""
+    for campo in ("nome", "tipo", "agregado", "id"):
+        if not isinstance(getattr(m, campo), str):
+            raise ArquivoInvalido(f"{caminho}.{campo}: esperado texto")
+    for campo in ("resistencia", "peso_especifico"):
+        if not _numero(getattr(m, campo)):
+            raise ArquivoInvalido(f"{caminho}.{campo}: esperado número")
+    if m.modulo is not None and not _numero(m.modulo):
+        raise ArquivoInvalido(f"{caminho}.modulo: esperado número ou null")
+    if not isinstance(m.origens, dict) or not all(isinstance(k, str) and isinstance(v, str)
+                                                  for k, v in m.origens.items()):
+        raise ArquivoInvalido(f"{caminho}.origens: esperado objeto de textos")
+
+
+def _conferir_criterio(c: Criterio, caminho: str) -> None:
+    for campo in ("chave", "escopo", "alvo", "autor", "data", "id"):
+        if not isinstance(getattr(c, campo), str):
+            raise ArquivoInvalido(f"{caminho}.{campo}: esperado texto")
+    d = POR_CHAVE.get(c.chave)
+    if d is None:
+        raise ArquivoInvalido(f"{caminho}.chave: critério desconhecido ({c.chave})")
+    if c.escopo != "escritório":
+        raise ArquivoInvalido(f"{caminho}: biblioteca só leva critérios de escopo escritório")
+    if not _numero(c.valor):
+        raise ArquivoInvalido(f"{caminho}.valor: esperado número")
+    if not d.valido(c.valor):
+        raise ArquivoInvalido(f"{caminho}.valor: {d.rotulo} fora da faixa {d.minimo:g} a {d.maximo:g}")
+
+
+def _lista(bruto: dict, campo: str) -> list:
+    valor = bruto.get(campo, [])
+    if not isinstance(valor, list):
+        raise ArquivoInvalido(f"biblioteca.{campo}: esperado lista")
+    return valor
+
+
 def abrir(caminho: str | os.PathLike) -> Biblioteca:
     try:
         dados = json.loads(Path(caminho).read_text(encoding="utf-8"))
     except json.JSONDecodeError as erro:
         raise ArquivoInvalido(f"JSON inválido: {erro}") from erro
+    except UnicodeDecodeError as erro:
+        raise ArquivoInvalido(f"arquivo não está em UTF-8: {erro}") from erro
     if not isinstance(dados, dict) or dados.get("formato") != FORMATO:
         raise ArquivoInvalido("não é uma biblioteca do Estructo")
     if dados.get("versao_formato") != VERSAO_FORMATO:
         raise ArquivoInvalido(f"versão de formato {dados.get('versao_formato')} não suportada")
-    bruto = dict(dados.get("biblioteca") or {})
+    original = dados.get("biblioteca")
+    if original is None:
+        original = {}
+    if not isinstance(original, dict):
+        raise ArquivoInvalido("biblioteca: esperado objeto")
+    bruto = dict(original)
     try:
-        bruto["materiais"] = [_construir(Material, m, f"materiais[{i}]") for i, m in enumerate(bruto.get("materiais", []))]
-        bruto["criterios"] = [_construir(Criterio, c, f"criterios[{i}]") for i, c in enumerate(bruto.get("criterios", []))]
+        bruto["materiais"] = [_construir(Material, m, f"materiais[{i}]") for i, m in enumerate(_lista(bruto, "materiais"))]
+        bruto["criterios"] = [_construir(Criterio, c, f"criterios[{i}]") for i, c in enumerate(_lista(bruto, "criterios"))]
         biblioteca = _construir(Biblioteca, bruto, "biblioteca")
     except TypeError as erro:
         raise ArquivoInvalido(str(erro)) from erro
+    if not isinstance(biblioteca.nome, str):
+        raise ArquivoInvalido("biblioteca.nome: esperado texto")
+    for i, m in enumerate(biblioteca.materiais):
+        _conferir_material(m, f"materiais[{i}]")
+    nomes = [m.nome for m in biblioteca.materiais]
+    for i, m in enumerate(biblioteca.materiais):
+        if nomes.count(m.nome) > 1:
+            raise ArquivoInvalido(f"materiais[{i}].nome: material repetido ({m.nome})")
+    vistas = set()
     for i, c in enumerate(biblioteca.criterios):
-        if c.escopo != "escritório":
-            raise ArquivoInvalido(f"criterios[{i}]: biblioteca só leva critérios de escopo escritório")
+        _conferir_criterio(c, f"criterios[{i}]")
+        if c.chave in vistas:
+            raise ArquivoInvalido(f"criterios[{i}].chave: critério repetido ({c.chave})")
+        vistas.add(c.chave)
     return biblioteca
 
 
@@ -115,8 +176,28 @@ def aplicar(projeto: Projeto, biblioteca: Biblioteca) -> tuple[list[Material], l
             novo.id = materiais[indice[m.nome]].id
             materiais[indice[m.nome]] = novo
         else:
+            novo.id = novo_id()   # entra por acréscimo: id novo, para não colidir com o projeto
             materiais.append(novo)
     chaves = {c.chave for c in biblioteca.criterios}
     criterios = [copy.deepcopy(c) for c in projeto.criterios if not (c.escopo == "escritório" and c.chave in chaves)]
-    criterios += [copy.deepcopy(c) for c in biblioteca.criterios]
+    for c in biblioteca.criterios:
+        novo = copy.deepcopy(c)
+        novo.id = novo_id()       # idem: o id da biblioteca pode existir no projeto em outro escopo
+        criterios.append(novo)
     return materiais, criterios
+
+
+# HIPÓTESE conservadora: o material (fck/fyk, E, peso específico) entra na rigidez, no peso próprio
+# e nas resistências; material novo ou substituído invalida todos os resultados do catálogo.
+RESULTADOS_MATERIAL = tuple(afetados(POR_CHAVE))
+
+
+def afetados_por_aplicacao(projeto: Projeto, biblioteca: Biblioteca) -> list[str]:
+    """Resultados invalidados ao aplicar `biblioteca` em `projeto`, sem repetição.
+
+    Só contam os critérios que mudam (acao "novo" ou "substitui"; "igual" não invalida) e os
+    materiais novos ou substituídos."""
+    diferencas = [d for d in comparar(projeto, biblioteca) if d.acao != "igual"]
+    if any(d.tipo == "material" for d in diferencas):
+        return list(RESULTADOS_MATERIAL)
+    return afetados({d.chave for d in diferencas if d.tipo == "critério"})

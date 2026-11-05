@@ -48,7 +48,12 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
     if dados.get("versao_formato") != VERSAO_FORMATO:
         raise ArquivoInvalido(f"versão de formato {dados.get('versao_formato')} não suportada "
                               f"(esta versão lê {VERSAO_FORMATO})")
-    bruto = dict(dados.get("projeto") or {})
+    original = dados.get("projeto")
+    if original is None:
+        original = {}
+    if not isinstance(original, dict):
+        raise ArquivoInvalido("projeto: esperado objeto")
+    bruto = dict(original)
     try:
         bruto["obra"] = _construir(Obra, bruto.get("obra", {}), "obra")
         bruto["edificios"] = [
@@ -91,4 +96,6 @@ def abrir(caminho: str | os.PathLike) -> Projeto:
         dados = json.loads(Path(caminho).read_text(encoding="utf-8"))
     except json.JSONDecodeError as erro:
         raise ArquivoInvalido(f"JSON inválido: {erro}") from erro
+    except UnicodeDecodeError as erro:
+        raise ArquivoInvalido(f"arquivo não está em UTF-8: {erro}") from erro
     return de_dicionario(dados)

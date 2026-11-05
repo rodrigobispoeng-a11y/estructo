@@ -130,3 +130,27 @@ def test_salvar_e_atomico(tmp_path, monkeypatch):
         salvar(projeto, caminho)
     assert caminho.read_text(encoding="utf-8") == original
     assert list(tmp_path.glob("*.tmp")) == []
+
+
+@pytest.mark.parametrize("trrf", [True, False])
+def test_trrf_booleano_e_erro(trrf):
+    # bool é subclasse de int em Python; True/False não são minutos.
+    projeto = projeto_exemplo()
+    projeto.incendio.trrf = trrf
+    projeto.incendio.origem_trrf = "NBR 14432"
+    assert "incendio.trrf" in _caminhos(validar(projeto))
+
+
+@pytest.mark.parametrize("valor", [[], "x", 3])
+def test_projeto_com_tipo_errado_e_recusado(valor):
+    dados = para_dicionario(projeto_exemplo())
+    dados["projeto"] = valor
+    with pytest.raises(ArquivoInvalido, match="projeto: esperado objeto"):
+        de_dicionario(dados)
+
+
+def test_projeto_fora_de_utf8_e_recusado(tmp_path):
+    ruim = tmp_path / "latin1.estructo.json"
+    ruim.write_bytes('{"obra": "Manaus ç"}'.encode("latin-1"))
+    with pytest.raises(ArquivoInvalido, match="UTF-8"):
+        abrir(ruim)

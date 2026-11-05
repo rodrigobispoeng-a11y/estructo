@@ -62,12 +62,15 @@ def cobrimento_nominal(caa: str, elemento: str, norma: str, protendido: bool = F
     if elemento not in tabela:
         raise ValueError(f"elemento desconhecido: {elemento}")
     valor = float(tabela[elemento][_indice(caa)])
-    item = "tabela 7.2"
-    if protendido and elemento == "em contato com o solo":
-        item = "tabela 7.2, hipótese conservadora para protendido"
+    partes = ["tabela 7.2"]
     if controle_rigoroso:
         valor -= REDUCAO_CONTROLE_RIGOROSO
-        item = "tabela 7.2 e 7.4.7.4 (Δc = 5 mm)"
+        partes = ["tabela 7.2 e 7.4.7.4 (Δc = 5 mm)"]
+    if protendido and elemento == "em contato com o solo":
+        partes.append("hipótese conservadora para protendido")
+    # HIPÓTESE pendente (DUVIDAS D-02): o acréscimo de cobrimento no trecho de pilar em contato
+    # com o solo junto à fundação (nota da tabela 7.2) ainda não é representado aqui.
+    item = ", ".join(partes)
     return Cobrimento(elemento, valor, _origem(norma, item))
 
 

@@ -364,10 +364,11 @@ def validar(projeto: Projeto) -> list[Problema]:
                 p.append(Problema(AVISO, f"materiais[{i}].resistencia",
                                   f"{m.nome}: abaixo de C{minimo:g}, mínimo da CAA {pior} "
                                   f"(NBR 6118:2014 tabela 7.1); confira onde este concreto é usado."))
-    if projeto.incendio.trrf == 0:
-        p.append(Problema(AVISO, "incendio.trrf", "TRRF não informado (NBR 14432)."))
-    elif not isinstance(projeto.incendio.trrf, int) or projeto.incendio.trrf < 0:
+    trrf = projeto.incendio.trrf
+    if not isinstance(trrf, int) or isinstance(trrf, bool) or trrf < 0:   # bool é int em Python
         p.append(Problema(ERRO, "incendio.trrf", "TRRF deve ser um número inteiro de minutos."))
+    elif trrf == 0:
+        p.append(Problema(AVISO, "incendio.trrf", "TRRF não informado (NBR 14432)."))
     elif not projeto.incendio.origem_trrf.strip():
         p.append(Problema(AVISO, "incendio.origem_trrf", "Informe de onde vem o TRRF (NBR 14432, grupo, altura)."))
     ids = projeto.todos_os_ids()

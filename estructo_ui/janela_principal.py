@@ -10,9 +10,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, QSize, QStringListModel, Qt, QTimer
-from PySide6.QtGui import QStandardItem, QStandardItemModel, QUndoStack
+from PySide6.QtGui import QActionGroup, QStandardItem, QStandardItemModel, QUndoStack
 from PySide6.QtWidgets import (
-    QCheckBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
+    QCheckBox, QComboBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
     QFileDialog, QMessageBox,
     QSplitter, QTabWidget, QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
 )
@@ -22,7 +22,7 @@ import shiboken6
 import estructo
 from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo_provisorio
-from estructo.unidades import unidade_de_apresentacao
+from estructo.unidades import formatar_numero, unidade_de_apresentacao
 from estructo_ui.comandos import RegistroComandos
 from estructo_ui.desfazer import AlterarValor
 from estructo_ui.inspector import Inspector
@@ -38,12 +38,13 @@ from estructo_ui.janelas.edificio import JanelaEdificio, SubstituirEdificio
 from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
 from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto, atributos_do_projeto
-from estructo_ui.ribbon import ABAS, Ribbon
+from estructo_ui.ribbon import ABAS, ETAPAS, Ribbon, etapa
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
 
 TITULO = "ESTRUCTO"
 SEM_PROJETO = "Sem projeto"
+ETAPA_INICIAL = 2  # Modelo, como no Conceito A
 VERSAO_LAYOUT = 1  # aumentar quando a disposição padrão dos painéis mudar
 NOS_PROJETO = (
     ("Critérios", "criterios"), ("Materiais", "materiais"), ("Pavimentos", "pavimentos"), ("Seções", "viga"),
@@ -64,6 +65,15 @@ class BarraTopo(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         linha = QHBoxLayout(self)
         linha.setContentsMargins(10, 4, 10, 4)
+        # ≡ Arquivo (ACESSO-FERRAMENTAS 3.2): o menu é montado pela janela, a partir do registro
+        self.arquivo = QToolButton()
+        self.arquivo.setObjectName("botaoArquivo")
+        self.arquivo.setText("Arquivo")
+        self.arquivo.setIcon(icone_claro("menu"))
+        self.arquivo.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.arquivo.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.arquivo.setAutoRaise(True)
+        linha.addWidget(self.arquivo)
         logo = QLabel()
         logo.setPixmap(icone_claro("pavimentos").pixmap(22, 22))
         linha.addWidget(logo)
@@ -77,6 +87,14 @@ class BarraTopo(QWidget):
         self.ambiente.setObjectName("ambiente")
         linha.addWidget(self.ambiente)
         linha.addStretch(1)
+        rotulo_pavimento = QLabel("Pavimento")
+        linha.addWidget(rotulo_pavimento)
+        self.pavimento = QComboBox()
+        self.pavimento.setObjectName("seletorPavimento")
+        self.pavimento.setMinimumWidth(180)
+        self.pavimento.setToolTip("Pavimento de trabalho (vale em todas as etapas)")
+        linha.addWidget(self.pavimento)
+        linha.addSpacing(12)
         self.botoes: dict[str, QToolButton] = {}
         for id_, nome_icone, dica in (("projeto.salvar", "salvar", "Salvar (Ctrl+S)"),
                                       ("editar.desfazer", "desfazer", "Desfazer (Ctrl+Z)"),
@@ -95,6 +113,14 @@ class BarraTopo(QWidget):
         self.pesquisa.addAction(icone("pesquisar"), QLineEdit.ActionPosition.LeadingPosition)
         self.pesquisa.setFixedWidth(260)
         linha.addWidget(self.pesquisa)
+        self.processar = QToolButton()
+        self.processar.setObjectName("topo_processar")
+        self.processar.setText("Processar")
+        self.processar.setIcon(icone_claro("resultados"))
+        self.processar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.processar.setAutoRaise(True)
+        linha.addWidget(self.processar)
+        self.botoes["analise.processar"] = self.processar
 
 
 class Vista(QWidget):
@@ -148,8 +174,6 @@ class JanelaPrincipal(QMainWindow):
         coluna_topo.addWidget(self.ribbon)
         self.setMenuWidget(topo)
         self.ribbon.currentChanged.connect(self._ao_trocar_aba)
-        self.ribbon.setCurrentIndex(1)  # Modelagem, como no Conceito A
-        self._ao_trocar_aba(1)
         self.registro = RegistroComandos(self.configuracoes, self)
         self.preferencias = pref.ler(self.configuracoes)
         self.temporizador_recuperacao = QTimer(self)
@@ -197,6 +221,10 @@ class JanelaPrincipal(QMainWindow):
         for dock in self.paineis():
             self.menu_paineis.addAction(dock.toggleViewAction())
         self._ligar_comandos()
+        self._montar_barra_de_etapas()
+        self.trocar_etapa(ETAPA_INICIAL)
+        self._atualizar_seletor_pavimento()
+        self.barra_topo.pavimento.currentIndexChanged.connect(self._ao_trocar_pavimento)
         self.arvore.selectionModel().selectionChanged.connect(lambda *_: self._ao_selecionar())
         self.inspector.aplicado.connect(self._aplicar_propriedades)
         self.pilha_desfazer.indexChanged.connect(self._apos_alteracao)
@@ -390,6 +418,7 @@ class JanelaPrincipal(QMainWindow):
         perfil = self.projeto.perfil_unidades if self.projeto else "TQS"
         self.unidades.setText(f"Unidades: {unidade_de_apresentacao('forca', perfil)} · m · cm")
         self.lista_ocorrencias.clear()
+        self._atualizar_seletor_pavimento()
         self._atualizar_no_pavimentos()
         self._atualizar_no_materiais()
         self._atualizar_no_criterios()
@@ -725,6 +754,14 @@ class JanelaPrincipal(QMainWindow):
         for id_, botao in self.ribbon.botoes.items():
             if r.atalho(id_):
                 botao.setToolTip(f"{botao.text()} ({r.atalho(id_)})")
+        self.menu_arquivo = QMenu("Arquivo", self)
+        self.menu_arquivo.setObjectName("menuArquivo")
+        for id_ in ("projeto.novo", "projeto.abrir", "projeto.salvar", None, "programa.configuracoes"):
+            if id_ is None:
+                self.menu_arquivo.addSeparator()
+            else:
+                self.menu_arquivo.addAction(r.qaction(id_, self))
+        self.barra_topo.arquivo.setMenu(self.menu_arquivo)
         self.pilha_desfazer.canUndoChanged.connect(self.barra_topo.botoes["editar.desfazer"].setEnabled)
         self.pilha_desfazer.canRedoChanged.connect(self.barra_topo.botoes["editar.refazer"].setEnabled)
         self.barra_topo.botoes["editar.desfazer"].setEnabled(False)
@@ -763,7 +800,71 @@ class JanelaPrincipal(QMainWindow):
         self.registro.executar(id_comando)
 
     def _ao_trocar_aba(self, indice: int) -> None:
-        self.barra_topo.ambiente.setText(self.ribbon.tabText(indice))
+        if self.ribbon.etapa_atual:
+            nome = etapa(self.ribbon.etapa_atual).nome
+            self.barra_topo.ambiente.setText(f"{nome} › {self.ribbon.tabText(indice)}")
+
+    # --- etapas (ADR-0003, ACESSO-FERRAMENTAS 3.3) ------------------------------------------
+    def _montar_barra_de_etapas(self) -> None:
+        barra = QToolBar("Etapas", self)
+        barra.setObjectName("barraEtapas")
+        barra.setOrientation(Qt.Orientation.Vertical)
+        barra.setMovable(False)
+        barra.setFloatable(False)
+        barra.setIconSize(QSize(22, 22))
+        barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+        barra.toggleViewAction().setVisible(False)   # não sai pelo menu de painéis
+        self.grupo_etapas = QActionGroup(self)
+        self.grupo_etapas.setExclusive(True)
+        self.acoes_etapa: dict[int, object] = {}
+        for e in ETAPAS:
+            id_comando = f"etapa.{e.numero}"
+            acao = self.registro.qaction(id_comando, self)
+            acao.setCheckable(True)
+            acao.setIcon(icone_claro(e.icone))
+            acao.setIconText(f"{e.numero}  {e.nome}")
+            atalho = self.registro.atalho(id_comando)
+            acao.setToolTip(f"Etapa {e.numero}: {e.nome} ({atalho})" if atalho else f"Etapa {e.numero}: {e.nome}")
+            self.grupo_etapas.addAction(acao)
+            barra.addAction(acao)
+            self.registro.definir_acao(id_comando, lambda n=e.numero: self.trocar_etapa(n))
+            self.acoes_etapa[e.numero] = acao
+        self.barra_etapas = barra
+        self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, barra)
+
+    @property
+    def etapa_atual(self) -> int:
+        return self.ribbon.etapa_atual
+
+    def trocar_etapa(self, numero: int) -> None:
+        """Troca o ribbon da etapa. Pavimento, seleção, vistas e inspector ficam (regra 3.1.4)."""
+        self.ribbon.mostrar_etapa(numero)
+        self.acoes_etapa[numero].setChecked(True)
+        self._ao_trocar_aba(self.ribbon.currentIndex())
+
+    # --- pavimento de trabalho -------------------------------------------------------------
+    def _atualizar_seletor_pavimento(self) -> None:
+        combo = self.barra_topo.pavimento
+        anterior = combo.currentData()
+        combo.blockSignals(True)
+        combo.clear()
+        if self.projeto is not None:
+            varios = len(self.projeto.edificios) > 1
+            for e in self.projeto.edificios:
+                for pav in sorted(e.pavimentos, key=lambda p: -p.cota):
+                    nome = pav.nome or "(sem nome)"
+                    texto = f"{nome}  ({formatar_numero(pav.cota)} m)"
+                    combo.addItem(f"{e.nome or '(sem nome)'} › {texto}" if varios else texto, pav.id)
+        if combo.count() == 0:
+            combo.addItem("—", None)
+        indice = combo.findData(anterior) if anterior is not None else -1
+        combo.setCurrentIndex(indice if indice >= 0 else 0)
+        combo.setEnabled(combo.currentData() is not None)
+        combo.blockSignals(False)
+        self.pavimento_atual = combo.currentData()
+
+    def _ao_trocar_pavimento(self, _indice: int) -> None:
+        self.pavimento_atual = self.barra_topo.pavimento.currentData()
 
     def _comando_em_construcao(self, id_comando: str) -> None:
         rotulo = self.registro.obter(id_comando).rotulo

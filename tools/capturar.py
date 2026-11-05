@@ -24,6 +24,17 @@ def criar(nome: str):
     if nome == "principal":
         from estructo_ui.janela_principal import JanelaPrincipal
         return JanelaPrincipal()
+    if nome == "etapas":
+        from estructo.modelo import Edificio, Obra, Pavimento, Projeto
+        from estructo_ui.janela_principal import JanelaPrincipal
+        janela = JanelaPrincipal()
+        janela.definir_projeto(Projeto(obra=Obra("Residencial exemplo", autores=["Eng. Rodrigo"]), edificios=[
+            Edificio("Torre", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Térreo"),
+                                          Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8),
+                                          Pavimento("Cobertura", 26.04, 3.0, "Cobertura")])]))
+        janela.barra_topo.pavimento.setCurrentIndex(1)
+        janela.trocar_etapa(5)
+        return janela
     if nome == "inspector":
         from PySide6.QtCore import QItemSelectionModel
         from estructo_ui.janela_principal import JanelaPrincipal

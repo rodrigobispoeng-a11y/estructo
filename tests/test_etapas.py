@@ -1,0 +1,188 @@
+"""D.2B.1 e D.2B.2: registro por etapa, limites de crescimento, barra de etapas e barra superior.
+
+Oráculo: docs/interface/ACESSO-FERRAMENTAS.md (ADR-0003 aprovado), seções 3.2, 3.3, 3.4 e 5.
+"""
+import pytest
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtGui import QKeySequence
+
+from estructo.criterios import POR_CHAVE
+from estructo.modelo import Edificio, Obra, Pavimento, Projeto
+from estructo_ui.comandos import APELIDOS, FORA_DAS_ETAPAS, RegistroComandos, normalizar
+from estructo_ui.janela_principal import JanelaPrincipal
+from estructo_ui.ribbon import ABA_VER, CONTEXTUAIS, ETAPAS, GRANDE, LIMITES
+
+# Tabela 3.3 e coluna "Abas (antes de Ver)" da tabela 3.4
+ABAS_POR_ETAPA = {
+    "Projeto": ["Projeto", "Critérios", "Bibliotecas"],
+    "Modelo": ["Estrutura", "Referências", "Editar", "Instalações"],
+    "Cargas": ["Cargas", "Casos e combinações", "Ações horizontais"],
+    "Análise": ["Modelos", "Resultados", "Estabilidade"],
+    "Dimensionamento": ["Vigas", "Pilares", "Lajes", "Fundações", "Outros", "Protensão"],
+    "Armaduras": ["Editor", "Colisões", "Revisão"],
+    "Documentação": ["Vistas", "Folhas", "Anotar", "Tabelas", "Emitir"],
+    "BIM": ["IFC", "Coordenação", "TQS"],
+}
+
+
+@pytest.fixture
+def registro(qapp, tmp_path):
+    return RegistroComandos(QSettings(str(tmp_path / "c.ini"), QSettings.Format.IniFormat))
+
+
+@pytest.fixture
+def janela(qtbot):
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.show()
+    return j
+
+
+# --- declaração -----------------------------------------------------------------------
+def test_oito_etapas_na_ordem_da_tabela():
+    assert [(e.numero, e.nome) for e in ETAPAS] == list(enumerate(ABAS_POR_ETAPA, start=1))
+
+
+def test_abas_de_cada_etapa():
+    for e in ETAPAS:
+        assert [a.nome for a in e.abas] == ABAS_POR_ETAPA[e.nome], e.nome
+
+
+def test_limites_de_crescimento():
+    assert len(ETAPAS) <= LIMITES["etapas"]
+    for e in ETAPAS:
+        assert len(e.abas) + 1 <= LIMITES["abas_por_etapa"], e.nome   # +1: aba Ver
+    for aba in [a for e in ETAPAS for a in e.abas] + [ABA_VER] + list(CONTEXTUAIS):
+        assert 1 <= len(aba.grupos) <= LIMITES["grupos_por_aba"], aba.nome
+        for g in aba.grupos:
+            assert g.itens, f"{aba.nome}/{g.nome} vazio"
+            assert sum(i.tamanho == GRANDE for i in g.itens) <= LIMITES["grandes_por_grupo"], g.nome
+
+
+def test_dimensionamento_tem_os_mesmos_grupos_em_todo_tipo():
+    dimensionamento = next(e for e in ETAPAS if e.nome == "Dimensionamento")
+    comuns = ["Processar", "Resultados", "Relatório"]
+    for aba in dimensionamento.abas:
+        assert [g.nome for g in aba.grupos][-3:] == comuns, aba.nome
+
+
+def test_criterios_dos_grupos_existem_no_catalogo():
+    for aba in [a for e in ETAPAS for a in e.abas] + [ABA_VER]:
+        for g in aba.grupos:
+            for chave in g.criterios:
+                assert chave in POR_CHAVE, f"{aba.nome}/{g.nome}: {chave}"
+
+
+# --- registro -------------------------------------------------------------------------
+def test_comando_sabe_etapa_e_caminho(registro):
+    viga = registro.obter("modelagem.viga")
+    assert (viga.etapa, viga.etapa_nome, viga.caminho) == (2, "Modelo", "Modelo › Estrutura › Criar")
+    assert registro.obter("janela.paineis").caminho == "Ver › Janelas"
+    assert registro.obter("janela.paineis").etapa == FORA_DAS_ETAPAS
+    editar = registro.obter("vigas.editar")
+    assert editar.contexto == ("viga",) and editar.caminho == "Modificar | Viga › Tipo"
+    assert registro.obter("projeto.criterios").criterios   # ⚙ da Central
+    assert "gama_z_nos_fixos" in registro.obter("analise.estabilidade").criterios
+
+
+def test_todo_comando_aparece_na_busca(registro):
+    """Seção 5: pelo rótulo e por cada palavra-chave declarada."""
+    for c in registro.todos():
+        assert c in registro.pesquisar(c.rotulo), c.id
+        for palavra in c.palavras:
+            assert c in registro.pesquisar(palavra), (c.id, palavra)
+
+
+def test_busca_por_palavra_chave_e_caminho(registro):
+    assert "programa.camadas" in [c.id for c in registro.pesquisar("layerst")]
+    assert "programa.configuracoes" in [c.id for c in registro.pesquisar("configuracoes")]
+    assert "dimensionamento.pilares.processar" in [c.id for c in registro.pesquisar("pilares › processar")]
+
+
+def test_textos_de_pesquisa_sao_unicos(registro):
+    textos = [registro.texto_de_pesquisa(c) for c in registro.todos()]
+    assert len(textos) == len(set(textos))
+
+
+def test_ids_antigos_continuam_valendo(registro):
+    chamadas = []
+    registro.definir_acao("modelagem.viga", lambda: chamadas.append("viga"))
+    for antigo, novo in APELIDOS.items():
+        assert registro.obter(antigo).id == novo
+    registro.executar("vigas.lancar")
+    assert chamadas == ["viga"]
+    assert normalizar(registro.obter("pilares.lancar").rotulo) == "pilar"
+
+
+def test_atalhos_de_etapa_e_processar(registro):
+    for n in range(1, 9):
+        assert QKeySequence(registro.atalho(f"etapa.{n}")).toString() == f"Ctrl+{n}"
+    assert registro.atalho("analise.processar") == "F5"
+
+
+# --- janela ---------------------------------------------------------------------------
+def test_barra_de_etapas_troca_o_ribbon(janela):
+    barra = janela.barra_etapas
+    assert janela.toolBarArea(barra) == Qt.ToolBarArea.LeftToolBarArea
+    assert [a.iconText() for a in barra.actions()] == [f"{e.numero}  {e.nome}" for e in ETAPAS]
+    for e in ETAPAS:
+        janela.registro.executar(f"etapa.{e.numero}")
+        assert janela.etapa_atual == e.numero
+        assert janela.ribbon.nomes_das_abas() == ABAS_POR_ETAPA[e.nome] + ["Ver"]
+        assert janela.acoes_etapa[e.numero].isChecked()
+        assert sum(a.isChecked() for a in barra.actions()) == 1
+
+
+def test_ctrl_numero_troca_etapa(janela, qtbot):
+    janela.activateWindow()
+    qtbot.keyClick(janela, Qt.Key.Key_5, Qt.KeyboardModifier.ControlModifier)
+    assert janela.etapa_atual == 5
+    assert janela.ribbon.nomes_das_abas()[0] == "Vigas"
+
+
+def test_todos_os_botoes_existem_em_qualquer_etapa(janela):
+    """As páginas são montadas uma vez; o botão de uma etapa escondida continua acionável."""
+    janela.trocar_etapa(8)
+    chamadas = []
+    janela.registro.definir_acao("modelagem.pilar", lambda: chamadas.append(1))
+    janela.ribbon.botoes["modelagem.pilar"].click()
+    assert chamadas == [1]
+
+
+def test_menu_arquivo(janela):
+    textos = [a.text() for a in janela.menu_arquivo.actions() if not a.isSeparator()]
+    assert textos == ["Novo projeto", "Abrir projeto", "Salvar projeto", "Preferências"]
+    assert janela.barra_topo.arquivo.menu() is janela.menu_arquivo
+
+
+def test_processar_na_barra_superior_em_construcao(janela):
+    janela.barra_topo.processar.click()
+    assert "Processar: comando em construção" in janela.statusBar().currentMessage()
+    assert "F5" in janela.barra_topo.processar.toolTip()
+
+
+def _projeto() -> Projeto:
+    e = Edificio("Torre", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Térreo"),
+                                      Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8),
+                                      Pavimento("Cobertura", 26.04, 3.0, "Cobertura")])
+    return Projeto(obra=Obra("X", autores=["A"]), edificios=[e])
+
+
+def test_seletor_de_pavimento(janela):
+    combo = janela.barra_topo.pavimento
+    assert not combo.isEnabled() and janela.pavimento_atual is None
+    projeto = _projeto()
+    janela.definir_projeto(projeto)
+    assert combo.isEnabled()
+    # de cima para baixo, com a cota em m no formato brasileiro
+    assert [combo.itemText(i) for i in range(combo.count())] == [
+        "Cobertura  (26,04 m)", "Tipo  (3,00 m)", "Térreo  (0,00 m)"]
+    combo.setCurrentIndex(1)
+    tipo = projeto.edificios[0].pavimentos[1]
+    assert janela.pavimento_atual == tipo.id
+    # trocar de etapa e reconstruir a lista (após uma alteração) mantêm o pavimento
+    janela.trocar_etapa(3)
+    janela.atualizar_estado_do_projeto()
+    assert janela.pavimento_atual == tipo.id and combo.currentIndex() == 1
+    janela.definir_projeto(None)
+    assert not combo.isEnabled() and janela.pavimento_atual is None

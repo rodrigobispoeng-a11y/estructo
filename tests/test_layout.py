@@ -68,7 +68,9 @@ def test_troca_de_aba_preserva_selecao(qtbot, configuracoes):
     raiz = j.modelo_arvore.item(0)
     indice = raiz.child(2).index()  # Pavimentos
     j.arvore.setCurrentIndex(indice)
-    for i in range(j.ribbon.count()):
-        j.ribbon.setCurrentIndex(i)
+    for etapa in range(1, 9):
+        j.trocar_etapa(etapa)
+        for i in range(j.ribbon.count()):
+            j.ribbon.setCurrentIndex(i)
     assert j.arvore.currentIndex() == indice
     assert j.arvore.selectionModel().isSelected(indice)

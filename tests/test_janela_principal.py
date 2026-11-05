@@ -1,11 +1,10 @@
-"""B.2: shell do Conceito A na janela principal."""
+"""B.2: shell do Conceito A na janela principal (ribbon por etapa desde a D.2B, ADR-0003)."""
 import pytest
 
 from estructo_ui.janela_principal import JanelaPrincipal
 from estructo_ui.ribbon import ABAS, GRANDE
 
-ORDEM_PLANEJAMENTO = ["Projeto", "Modelagem", "Vigas", "Pilares", "Lajes", "Fundações", "Protensão",
-                      "Análise", "Detalhamento", "BIM"]
+ABAS_DO_MODELO = ["Estrutura", "Referências", "Editar", "Instalações", "Ver"]  # ACESSO-FERRAMENTAS 3.4
 
 
 @pytest.fixture
@@ -16,8 +15,9 @@ def janela(qtbot):
     return j
 
 
-def test_abas_do_ribbon_na_ordem_do_planejamento(janela):
-    assert janela.ribbon.nomes_das_abas() == ORDEM_PLANEJAMENTO
+def test_abre_na_etapa_modelo_como_no_conceito_a(janela):
+    assert janela.etapa_atual == 2
+    assert janela.ribbon.nomes_das_abas() == ABAS_DO_MODELO
 
 
 def test_ids_de_comando_unicos():
@@ -30,10 +30,12 @@ def test_toda_aba_tem_comando_grande():
         assert any(i.tamanho == GRANDE for g in aba.grupos for i in g.itens), aba.nome
 
 
-def test_ambiente_acompanha_aba(janela):
-    assert janela.barra_topo.ambiente.text() == "Modelagem"
-    janela.ribbon.setCurrentIndex(7)
-    assert janela.barra_topo.ambiente.text() == "Análise"
+def test_ambiente_acompanha_etapa_e_aba(janela):
+    assert janela.barra_topo.ambiente.text() == "Modelo › Estrutura"
+    janela.ribbon.setCurrentIndex(2)
+    assert janela.barra_topo.ambiente.text() == "Modelo › Editar"
+    janela.trocar_etapa(4)
+    assert janela.barra_topo.ambiente.text() == "Análise › Modelos"
 
 
 def test_paineis_nas_areas_do_conceito_a(janela):

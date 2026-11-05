@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — D.2B.1 e D.2B.2 Registro por etapa e barra de etapas
+- D.2B quebrada em seis sub-itens no ROADMAP. Estes dois foram feitos juntos porque a declaração por etapa sem a barra deixaria o ribbon sem como trocar de etapa.
+- `estructo_ui/ribbon.py`: declaração `ETAPAS` (8 etapas da tabela 3.3, abas da tabela 3.4), `ABA_VER` comum, `CONTEXTUAIS` (viga, pilar, laje; mecanismo na D.2B.3) e `LIMITES` da seção 5. Grupos declaram os critérios do ⚙ e itens declaram palavras-chave. Dimensionamento gera as seis abas com os mesmos grupos (Processar, Resultados, Relatório). O ribbon monta todas as páginas uma vez e `mostrar_etapa` troca as que ficam à vista.
+- `estructo_ui/comandos.py`: `Comando` ganha `etapa`, `etapa_nome`, `contexto`, `criterios`, `palavras` e `caminho` ("Modelo › Estrutura › Criar"); busca por rótulo, caminho e palavras. Ids da fila antiga mantidos; `vigas.lancar`, `pilares.lancar`, `lajes.lancar` e `fundacoes.lancar` viraram apelidos dos criadores da etapa Modelo. Novo, Abrir, Salvar e Preferências (antes "Configurações") ficam no menu Arquivo; Capturas, na barra de estado.
+- Comandos novos sem ação (ex.: Mover, Vento, Diagramas, Dimensionar, Exportar) avisam "em construção", como os demais.
+- Janela principal: barra de etapas vertical à esquerda (Ctrl+1 a Ctrl+8; estado ⚠/✖/✓ fica para quando houver cálculo); abre na etapa Modelo; o texto do ambiente mostra "Etapa › Aba". Barra superior ganha o botão ≡ Arquivo, o seletor de pavimento (de cima para baixo, com a cota; mantém a escolha ao reconstruir) e Processar (F5, em construção). Trocar de etapa preserva seleção da árvore e pavimento.
+- Captura `docs/capturas/D2B-1-2.png` (etapa Dimensionamento com projeto de exemplo). Testes: 315 passando.
+- Próximo: D.2B.3.
+
 ## 05/11/2026 — D.2 Tabelas de camadas (LAYERST)
 - `estructo/desenho/camadas.py` (sem Qt): leitura estrita do `LAYERST.DAT` (`NOME,nível,campo3,cor`; CRLF, linhas vazias e última linha sem quebra aceitas; campo errado, cor fora do ACI 1–255, nome inválido e nível repetido são erro com o número da linha). Tabela por tipo de desenho (formas, armaduras) e `converter(tabelas, tipo, nível)`, nunca global. campo3 guardado como veio (DUVIDAS D-05).
 - Conferência com os arquivos reais (fora do Git, `/mnt/project-files/estructo/privado/`): formas 59 regras e 50 camadas de destino (DESNIVEL recebe 60–69; SECVIGA2 é o único com campo3 = 2); armaduras 10 regras, 10 camadas. O PLANEJAMENTO 13.5 dizia 58 regras nas formas: corrigido para 59.

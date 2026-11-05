@@ -11,11 +11,14 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+from estructo.geometria.secoes import SecaoInvalida, validar_parametros
+
 ERRO, AVISO = "erro", "aviso"
 
 TIPOS_PAVIMENTO = ("Fundação", "Térreo", "Tipo", "Cobertura", "Outro")
 TIPOS_MATERIAL = ("concreto", "aço passivo", "aço ativo")
 FORMAS_SECAO = ("retangular", "T", "L", "circular")
+AGREGADOS = ("basalto ou diabásio", "granito ou gnaisse", "calcário", "arenito")   # NBR 6118:2014 8.2.8
 PERFIS_NORMA = ("NBR 6118:2026", "NBR 6118:2014 (só validação)")
 
 
@@ -116,6 +119,7 @@ class Material:
     resistencia: float = 0.0          # MPa: fck (concreto) ou fyk/fptk (aço)
     modulo: float | None = None       # MPa; None = calculado pela norma (C.4)
     peso_especifico: float = 25.0     # kN/m³
+    agregado: str = "granito ou gnaisse"   # concreto: define αE (NBR 6118:2014 8.2.8)
     origens: dict[str, str] = field(default_factory=dict)  # campo → "NBR 6118:2026 item ..." ou "usuário"
     id: str = field(default_factory=novo_id)
 
@@ -125,6 +129,7 @@ class Secao:
     nome: str = ""
     forma: str = "retangular"
     parametros: dict[str, float] = field(default_factory=dict)   # m (b, h, bf, hf, d...)
+    overrides: dict[str, float] = field(default_factory=dict)    # propriedade → valor do usuário (m², m⁴)
     id: str = field(default_factory=novo_id)
 
 
@@ -136,6 +141,26 @@ class Criterio:
     referencia: str = ""        # só o item da norma, nunca o texto
     escopo: str = "projeto"
     id: str = field(default_factory=novo_id)
+
+
+@dataclass
+class RegiaoDurabilidade:
+    """Região com a mesma classe de agressividade (ENT-09). Cobrimento vem da norma; o usuário
+    pode substituir por elemento, com justificativa obrigatória."""
+    nome: str = "Superestrutura"
+    caa: str = "II"
+    controle_rigoroso: bool = False
+    cobrimentos_usuario: dict[str, float] = field(default_factory=dict)   # elemento → mm
+    justificativa: str = ""
+    id: str = field(default_factory=novo_id)
+
+
+@dataclass
+class Incendio:
+    """Situação de incêndio (ENT-10). A verificação ainda não existe e isso fica declarado."""
+    trrf: int = 0                  # min; 0 = não informado
+    origem_trrf: str = ""          # ex.: "NBR 14432, tabela A.1, grupo A-2, altura 23 m"
+    metodo: str = "Tabular (NBR 15200) — verificação ainda não implementada"
 
 
 @dataclass
@@ -152,6 +177,8 @@ class Projeto:
     materiais: list[Material] = field(default_factory=list)
     secoes: list[Secao] = field(default_factory=list)
     criterios: list[Criterio] = field(default_factory=list)
+    regioes: list[RegiaoDurabilidade] = field(default_factory=lambda: [RegiaoDurabilidade()])
+    incendio: Incendio = field(default_factory=Incendio)
     revisao: int = 0
     id: str = field(default_factory=novo_id)
 
@@ -167,7 +194,7 @@ class Projeto:
         for e in self.edificios:
             ids.append(e.id)
             ids.extend(p.id for p in e.pavimentos)
-        for lista in (self.materiais, self.secoes, self.criterios):
+        for lista in (self.materiais, self.secoes, self.criterios, self.regioes):
             ids.extend(x.id for x in lista)
         return ids
 
@@ -250,17 +277,70 @@ def validar(projeto: Projeto) -> list[Problema]:
             p.append(Problema(ERRO, f"{b}.tipo", f"{m.nome}: tipo desconhecido ({m.tipo})."))
         if not _finito(m.resistencia) or m.resistencia <= 0:
             p.append(Problema(ERRO, f"{b}.resistencia", f"{m.nome}: resistência deve ser maior que zero."))
+        elif m.tipo == "concreto" and not 20.0 <= m.resistencia <= 90.0:
+            # NBR 6118:2014 8.2.1: classes C20 a C90
+            p.append(Problema(ERRO, f"{b}.resistencia", f"{m.nome}: fck fora das classes C20 a C90 (NBR 6118 8.2.1)."))
+        elif m.tipo == "concreto" and 50.0 < m.resistencia < 55.0:
+            # 8.2.5 e 8.2.8 não definem a expressão entre C50 e C55: rejeitado (DUVIDAS D-03)
+            p.append(Problema(ERRO, f"{b}.resistencia",
+                              f"{m.nome}: fck entre 50 e 55 MPa não tem expressão definida na NBR 6118 "
+                              "(8.2.5, 8.2.8); use C50 ou C55 (DUVIDAS D-03)."))
+        if m.tipo == "concreto" and m.agregado not in AGREGADOS:
+            p.append(Problema(ERRO, f"{b}.agregado", f"{m.nome}: agregado desconhecido ({m.agregado})."))
+        if m.nome and [x.nome for x in projeto.materiais].count(m.nome) > 1:
+            p.append(Problema(ERRO, f"{b}.nome", f"Nome de material repetido: {m.nome}."))
         if m.modulo is not None and (not _finito(m.modulo) or m.modulo <= 0):
             p.append(Problema(ERRO, f"{b}.modulo", f"{m.nome}: módulo deve ser maior que zero."))
         if not _finito(m.peso_especifico) or m.peso_especifico <= 0:
             p.append(Problema(ERRO, f"{b}.peso_especifico", f"{m.nome}: peso específico deve ser maior que zero."))
     for i, s in enumerate(projeto.secoes):
         b = f"secoes[{i}]"
-        if s.forma not in FORMAS_SECAO:
-            p.append(Problema(ERRO, f"{b}.forma", f"{s.nome}: forma desconhecida ({s.forma})."))
-        for chave, valor in s.parametros.items():
+        if not s.nome.strip():
+            p.append(Problema(ERRO, f"{b}.nome", "Seção sem nome."))
+        elif [x.nome for x in projeto.secoes].count(s.nome) > 1:
+            p.append(Problema(ERRO, f"{b}.nome", f"Nome de seção repetido: {s.nome}."))
+        try:
+            validar_parametros(s.forma, s.parametros)
+        except SecaoInvalida as erro:
+            sufixo = f".{erro.parametro}" if erro.parametro else ""
+            p.append(Problema(ERRO, f"{b}.parametros{sufixo}", f"{s.nome}: {erro}."))
+        for chave, valor in s.overrides.items():
             if not _finito(valor) or valor <= 0:
-                p.append(Problema(ERRO, f"{b}.parametros.{chave}", f"{s.nome}: {chave} deve ser maior que zero."))
+                p.append(Problema(ERRO, f"{b}.overrides.{chave}", f"{s.nome}: valor substituto de {chave} deve ser maior que zero."))
+    from estructo.normas.durabilidade_6118 import CLASSES_AGRESSIVIDADE, ELEMENTOS, classe_minima
+    if not projeto.regioes:
+        p.append(Problema(ERRO, "regioes", "Nenhuma região de agressividade ambiental cadastrada."))
+    nomes_regioes = [r.nome for r in projeto.regioes]
+    for i, r in enumerate(projeto.regioes):
+        b = f"regioes[{i}]"
+        if not r.nome.strip():
+            p.append(Problema(ERRO, f"{b}.nome", "Região sem nome."))
+        elif nomes_regioes.count(r.nome) > 1:
+            p.append(Problema(ERRO, f"{b}.nome", f"Nome de região repetido: {r.nome}."))
+        if r.caa not in CLASSES_AGRESSIVIDADE:
+            p.append(Problema(ERRO, f"{b}.caa", f"{r.nome}: classe de agressividade desconhecida ({r.caa})."))
+        for elemento, valor in r.cobrimentos_usuario.items():
+            if elemento not in ELEMENTOS:
+                p.append(Problema(ERRO, f"{b}.cobrimentos_usuario", f"{r.nome}: elemento desconhecido ({elemento})."))
+            elif not _finito(valor) or valor <= 0:
+                p.append(Problema(ERRO, f"{b}.cobrimentos_usuario", f"{r.nome}: cobrimento de {elemento} deve ser maior que zero."))
+        if r.cobrimentos_usuario and not r.justificativa.strip():
+            p.append(Problema(ERRO, f"{b}.justificativa", f"{r.nome}: cobrimento alterado sem justificativa."))
+    caas = [r.caa for r in projeto.regioes if r.caa in CLASSES_AGRESSIVIDADE]
+    if caas:
+        pior = max(caas, key=CLASSES_AGRESSIVIDADE.index)
+        minimo = classe_minima(pior)
+        for i, m in enumerate(projeto.materiais):
+            if m.tipo == "concreto" and _finito(m.resistencia) and m.resistencia < minimo:
+                p.append(Problema(AVISO, f"materiais[{i}].resistencia",
+                                  f"{m.nome}: abaixo de C{minimo:g}, mínimo da CAA {pior} "
+                                  f"(NBR 6118:2014 tabela 7.1); confira onde este concreto é usado."))
+    if projeto.incendio.trrf == 0:
+        p.append(Problema(AVISO, "incendio.trrf", "TRRF não informado (NBR 14432)."))
+    elif not isinstance(projeto.incendio.trrf, int) or projeto.incendio.trrf < 0:
+        p.append(Problema(ERRO, "incendio.trrf", "TRRF deve ser um número inteiro de minutos."))
+    elif not projeto.incendio.origem_trrf.strip():
+        p.append(Problema(AVISO, "incendio.origem_trrf", "Informe de onde vem o TRRF (NBR 14432, grupo, altura)."))
     ids = projeto.todos_os_ids()
     repetidos = {i for i in ids if ids.count(i) > 1}
     for i in sorted(repetidos):

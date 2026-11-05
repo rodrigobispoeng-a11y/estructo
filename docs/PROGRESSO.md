@@ -6,6 +6,30 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 05/11/2026 — C.6 Durabilidade e incêndio
+- `estructo/normas/durabilidade_6118.py`: CAA I a IV, cobrimento nominal por elemento (laje, viga/pilar, em contato com o solo; concreto armado e protendido) pela tabela 7.2, Δc = 5 mm com controle rigoroso (7.4.7.4), classe mínima de concreto pela tabela 7.1. Valores da 2014 também no perfil 2026 (DUVIDAS D-02); concreto protendido em contato com o solo usa hipótese conservadora marcada na origem.
+- Domínio: `RegiaoDurabilidade` (CAA, controle rigoroso, cobrimento do usuário por elemento com justificativa obrigatória) e `Incendio` (TRRF, origem do TRRF, método). Validação: região sem nome, CAA desconhecida, cobrimento alterado sem justificativa (erro); concreto abaixo da classe mínima da pior CAA, TRRF ausente ou sem origem (aviso). Arquivo provisório lê e grava os dois.
+- `estructo_ui/janelas/durabilidade.py`: tabela de regiões, cobrimento da norma com o item e campo "substituir por", TRRF com origem, faixa dizendo que a verificação em incêndio (NBR 15200) ainda não existe. Comandos Durabilidade e Incêndio do ribbon e duplo clique em "Critérios" abrem a janela; OK com um passo de desfazer.
+- Correções da revisão de C.4/C.5 (commit anterior): origem "usuário" em material novo editado, troca de forma limpa overrides e guarda parâmetros, unidades da seção pelo perfil do projeto, Eci marcado como referência com Ecs do usuário, 50 < fck < 55 rejeitado (DUVIDAS D-03); oráculos novos para fctk, fronteira C50/C55, Iy/Iz/J da seção L e J da T.
+- Captura `docs/capturas/C6.png`. Testes: 225 passando.
+- Pendências: conferência humana dos números transcritos das tabelas 7.1 e 7.2 (D-02) e da decisão sobre fck 50–55 (D-03).
+- Próximo: C.7.
+
+## 05/11/2026 — C.5 Seções
+- `estructo/geometria/secoes.py`: formas retangular, T, L e circular; área, centroide, Iy, Iz e Iyz por fórmulas de polígono (exatas); J de retângulo pela fórmula de Roark (tab. 10.7, erro < 1 %), de círculo exato, de T e L pela soma de retângulos, marcada como aproximada. Oráculos à mão: retângulo 20×60 (A 0,12 m², Iy 0,0036, Iz 0,0004, J 0,00126434 m⁴), quadrado frente a 0,1406·a⁴ (Saint-Venant), círculo d 40, T (A 0,18, zc 0,216667, Iy 0,00615, Iz 0,0046 m⁴) e L (Iyz −0,0015 m⁴).
+- Unidades novas `area_secao` (cm²) e `inercia` (cm⁴) nos perfis de apresentação.
+- `estructo_ui/janelas/secoes.py`: lista de seções, forma com só os parâmetros dela, prévia desenhada em escala com centroide, propriedades calculadas e campo "substituir por" com origem identificada; OK com um passo de desfazer. Nó "Seções" na árvore.
+- Captura `docs/capturas/C5.png`. Testes: 190 passando.
+- Próximo: C.6.
+
+## 05/11/2026 — C.4 Materiais
+- `estructo/normas/materiais_6118.py`: Eci e Ecs (8.2.8, com αE por agregado e αi), fct,m, fctk,inf e fctk,sup (8.2.5), Es (8.3.5), pesos específicos (8.2.2 e 8.3.3), categorias CA-25/50/60. Fórmulas da NBR 6118:2014; no perfil 2026 a origem avisa que falta conferir (DUVIDAS D-01). Oráculos à mão: C30 granito Eci 30672,46 e Ecs 26838,40 MPa; C25 basalto Eci 33600 MPa; C60 Eci 41611,9 MPa; fct,m C30 2,896 e C70 4,586 MPa.
+- Domínio: `Material.agregado`; validação acusa fck fora de C20 a C90 (8.2.1), agregado desconhecido e nome repetido.
+- `estructo_ui/janelas/materiais.py`: tabela de materiais (γ em tf/m³ no perfil TQS), quadro de valores efetivos com a origem de cada valor, módulo em branco = norma, valor digitado vira "usuário"; biblioteca padrão (C25 a C40, CA-50, CA-60) só com o que falta; OK com um passo de desfazer. Árvore lista os materiais; duplo clique abre.
+- Captura `docs/capturas/C4.png`. Testes: 172 passando.
+- AGUARDA (não bloqueia): DUVIDAS D-01, conferir na NBR 6118:2026 os itens 8.2.2, 8.2.5, 8.2.8 e 8.3.5.
+- Próximo: C.5.
+
 ## 05/11/2026 — C.3 Edifício e pavimentos
 - Domínio: `Corpo` e `Junta` (ENT-02) no edifício; `Edificio.instancias()` expande as repetições (repetição k na cota c + (k−1)·h, oráculo manual no teste); `instancias_de()` diz quais ocorrências mudam com o tipo (ENT-03); `encadear_cotas()`; validação acusa pavimento que invade o de cima (erro) e vão entre pavimentos (aviso), corpos repetidos e juntas inválidas.
 - `estructo_ui/janelas/edificio.py`: janela com nome e uso, tabela de pavimentos de cima para baixo (nome, tipo, cota, altura, repetições), quadro "Instâncias" do pavimento selecionado, adicionar acima, remover, recalcular cotas, corpos e juntas. Edita uma cópia; OK aplica com um passo de desfazer (`SubstituirEdificio`, mantém IDs).

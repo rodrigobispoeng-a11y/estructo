@@ -1,0 +1,128 @@
+"""Propriedades geométricas de seções paramétricas (C.5). Unidades: m, m², m⁴. Sem Qt.
+
+Eixos locais: y horizontal (largura), z vertical (altura), origem no canto superior esquerdo do
+retângulo envolvente; z cresce para baixo. Iy é o momento de inércia em relação ao eixo
+horizontal que passa pelo centroide (flexão no plano vertical, "inércia da viga"), Iz em relação
+ao eixo vertical, Iyz o produto de inércia.
+
+Área, centroide e inércias: fórmulas de polígono (teorema de Green), exatas para contornos
+retos (Gere & Goodno, Mecânica dos Materiais, apêndice de propriedades de áreas planas).
+Torção (constante de Saint-Venant J):
+- retângulo: J = a·b³·[1/3 − 0,21·(b/a)·(1 − b⁴/(12·a⁴))], a ≥ b (Young & Budynas, Roark's
+  Formulas for Stress and Strain, 7ª ed., tabela 10.7, caso 4), erro < 1 % frente à solução exata;
+- círculo: J = π·d⁴/32 (exata);
+- T e L: soma dos retângulos componentes (aproximação usual para seções abertas compostas,
+  Roark tabela 10.7, caso 26), marcada como aproximada na origem.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+FORMAS = ("retangular", "T", "L", "circular")
+PARAMETROS = {
+    "retangular": ("b", "h"),
+    "T": ("bw", "h", "bf", "hf"),
+    "L": ("bw", "h", "bf", "hf"),
+    "circular": ("d",),
+}
+ROTULOS = {"b": "Largura b", "h": "Altura h", "bw": "Largura da alma bw", "bf": "Largura da mesa bf",
+           "hf": "Espessura da mesa hf", "d": "Diâmetro d"}
+PADROES = {
+    "retangular": {"b": 0.20, "h": 0.60},
+    "T": {"bw": 0.20, "h": 0.60, "bf": 0.80, "hf": 0.10},
+    "L": {"bw": 0.20, "h": 0.60, "bf": 0.50, "hf": 0.10},
+    "circular": {"d": 0.40},
+}
+
+
+class SecaoInvalida(ValueError):
+    def __init__(self, mensagem: str, parametro: str = "") -> None:
+        super().__init__(mensagem)
+        self.parametro = parametro
+
+
+@dataclass(frozen=True)
+class Propriedades:
+    area: float          # m²
+    yc: float            # m, centroide a partir da esquerda
+    zc: float            # m, centroide a partir do topo
+    iy: float            # m⁴
+    iz: float            # m⁴
+    iyz: float           # m⁴
+    j: float             # m⁴
+    j_aproximado: bool
+
+
+def j_retangulo(lado1: float, lado2: float) -> float:
+    a, b = max(lado1, lado2), min(lado1, lado2)
+    return a * b ** 3 * (1.0 / 3.0 - 0.21 * (b / a) * (1.0 - b ** 4 / (12.0 * a ** 4)))
+
+
+def contorno(forma: str, p: dict[str, float]) -> list[tuple[float, float]]:
+    """Vértices (y, z) no sentido horário visto com z para baixo; None para círculo."""
+    validar_parametros(forma, p)
+    if forma == "retangular":
+        b, h = p["b"], p["h"]
+        return [(0, 0), (b, 0), (b, h), (0, h)]
+    if forma == "T":
+        bw, h, bf, hf = p["bw"], p["h"], p["bf"], p["hf"]
+        e = (bf - bw) / 2.0
+        return [(0, 0), (bf, 0), (bf, hf), (e + bw, hf), (e + bw, h), (e, h), (e, hf), (0, hf)]
+    if forma == "L":
+        bw, h, bf, hf = p["bw"], p["h"], p["bf"], p["hf"]
+        return [(0, 0), (bf, 0), (bf, hf), (bw, hf), (bw, h), (0, h)]
+    raise SecaoInvalida(f"forma sem contorno poligonal: {forma}")
+
+
+def validar_parametros(forma: str, p: dict[str, float]) -> None:
+    if forma not in FORMAS:
+        raise SecaoInvalida(f"forma desconhecida: {forma}")
+    faltando = [k for k in PARAMETROS[forma] if k not in p]
+    if faltando:
+        raise SecaoInvalida(f"faltam parâmetros: {', '.join(faltando)}")
+    for k in PARAMETROS[forma]:
+        if not (isinstance(p[k], (int, float)) and math.isfinite(p[k]) and p[k] > 0):
+            raise SecaoInvalida(f"{ROTULOS[k]} deve ser maior que zero", k)
+    if forma in ("T", "L"):
+        if p["bf"] <= p["bw"]:
+            raise SecaoInvalida("a mesa (bf) deve ser mais larga que a alma (bw)", "bf")
+        if p["hf"] >= p["h"]:
+            raise SecaoInvalida("a mesa (hf) deve ser mais fina que a altura total (h)", "hf")
+
+
+def _poligono(v: list[tuple[float, float]]) -> tuple[float, float, float, float, float, float]:
+    """A, yc, zc e inércias centroidais de um polígono simples (fórmulas de Green)."""
+    a = sy = sz = iyy = izz = iyz = 0.0
+    n = len(v)
+    for i in range(n):
+        y0, z0 = v[i]
+        y1, z1 = v[(i + 1) % n]
+        c = y0 * z1 - y1 * z0
+        a += c
+        sy += (y0 + y1) * c
+        sz += (z0 + z1) * c
+        izz += (y0 * y0 + y0 * y1 + y1 * y1) * c      # ∫ y² dA
+        iyy += (z0 * z0 + z0 * z1 + z1 * z1) * c      # ∫ z² dA
+        iyz += (y0 * z1 + 2 * y0 * z0 + 2 * y1 * z1 + y1 * z0) * c
+    a /= 2.0
+    sinal = 1.0 if a > 0 else -1.0
+    a = abs(a)
+    yc, zc = sinal * sy / (6.0 * a), sinal * sz / (6.0 * a)
+    iyy, izz, iyz = sinal * iyy / 12.0, sinal * izz / 12.0, sinal * iyz / 24.0
+    return a, yc, zc, iyy - a * zc * zc, izz - a * yc * yc, iyz - a * yc * zc
+
+
+def propriedades(forma: str, p: dict[str, float]) -> Propriedades:
+    validar_parametros(forma, p)
+    if forma == "circular":
+        d = p["d"]
+        i = math.pi * d ** 4 / 64.0
+        return Propriedades(math.pi * d * d / 4.0, d / 2.0, d / 2.0, i, i, 0.0, math.pi * d ** 4 / 32.0, False)
+    a, yc, zc, iy, iz, iyz = _poligono(contorno(forma, p))
+    if forma == "retangular":
+        j, aproximado = j_retangulo(p["b"], p["h"]), False
+    else:
+        j = j_retangulo(p["bf"], p["hf"]) + j_retangulo(p["bw"], p["h"] - p["hf"])
+        aproximado = True
+    return Propriedades(a, yc, zc, iy, iz, 0.0 if abs(iyz) < 1e-15 else iyz, j, aproximado)

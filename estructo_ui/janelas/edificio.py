@@ -6,8 +6,9 @@ Janela larga em duas partes, aberta para editar um edifício ou ao criar um novo
   quando a aba Pavimentos está ativa, e o clique nele seleciona o pavimento;
 - à direita, as abas: Gerais (identificação, dados da obra só leitura, norma em uso, tipo de
   estrutura), Modelo (IV/VI só registrado; corpos e juntas), Pavimentos (tabela e instâncias),
-  Materiais (editor do C.4), Cobrimentos e incêndio (editor do C.6), Cargas (vento C.12 e redução
-  C.13 em construção), Critérios (resumo por tipo de elemento e atalho) e Gerenciamento (leitura).
+  Materiais (editor do C.4), Cobrimentos e incêndio (editor do C.6), Cargas (editor de vento do
+  C.12.2 em janela própria; redução C.13 em construção), Critérios (resumo por tipo de elemento e
+  atalho) e Gerenciamento (leitura).
 
 Norma, número do projeto, materiais, cobrimentos e critérios são do projeto inteiro, e a tela diz
 isso. O OK grava tudo num único comando do `QUndoStack` (`AplicarDadosEdificio`). Nenhum cálculo
@@ -25,6 +26,10 @@ vida útil" edita a classe de consequência, o responsável e a dispensa da ATP 
 (NBR 6118:2023/Em1:2026 5.3, tabela 5.1 e 6.2.4). Resumos e regras vêm de
 `estructo.normas.consequencia_6118`; a tela só mostra e impede o estado que o domínio recusa.
 No perfil 2014 o grupo fica desabilitado, com faixa, e os valores são preservados.
+
+C.12.2: o botão "Editor de vento…" da aba Cargas abre `JanelaVento` sobre a cópia de trabalho do
+edifício; o OK dela devolve o `Vento`, guardado na janela e gravado no edifício pelo OK desta janela
+(o mesmo `AplicarDadosEdificio`, um passo de desfazer). Cancelar no editor não muda nada.
 """
 from __future__ import annotations
 
@@ -55,6 +60,7 @@ from estructo_ui.janela_principal_util import faixa_aviso
 from estructo_ui.janelas.criterios import AVISO_2014, SubstituirCriterios
 from estructo_ui.janelas.durabilidade import EditorDurabilidade, SubstituirDurabilidade
 from estructo_ui.janelas.materiais import EditorMateriais, SubstituirMateriais
+from estructo_ui.janelas.vento import JanelaVento, resumo_vento
 from estructo_ui.ribbon import COMANDO_CRITERIOS_POR_TIPO
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone
@@ -87,7 +93,7 @@ AVISO_NUMERO_PROJETO = "O número do projeto vale para o projeto inteiro: é o m
 # campos do Edificio que a janela edita; os demais (id, datas, campos futuros) passam do original intactos
 CAMPOS_EDITADOS = ("nome", "uso", "titulo", "descricao", "pavimentos", "corpos", "juntas", "modelo_estrutural",
                    "classe_consequencia", "atp_responsavel", "atp_dispensada", "atp_justificativa_dispensa",
-                   "vida_util_projeto_anos")
+                   "vida_util_projeto_anos", "vento")
 # C.9.5: textos da tela (os resumos normativos vêm do domínio, consequencia_6118)
 TITULO_GRUPO_ATP = "Avaliação técnica de projeto e vida útil"
 NOTA_DUVIDA_CC3 = "Na dúvida sobre a classe, adote CC3 (NBR 6118:2023/Em1:2026, 5.3.3)."
@@ -293,6 +299,7 @@ class JanelaEdificio(QDialog):
         self.novo = novo
         self.setWindowTitle("Novo edifício" if novo else f"Dados do edifício — {edificio.nome}")
         self.original = edificio
+        self._vento = copy.deepcopy(edificio.vento)   # C.12.2: editado na janela de vento, gravado no OK desta
         self.projeto = projeto if projeto is not None else Projeto(edificios=[edificio])
         self.resize(1340, 740)
         coluna = QVBoxLayout(self)
@@ -361,6 +368,7 @@ class JanelaEdificio(QDialog):
         self.atp_justificativa.textEdited.connect(lambda *_: self._atualizar())
         self.vida_util.valueChanged.connect(lambda *_: self._ao_mudar_vida())
         self.botao_criterios.clicked.connect(self._abrir_criterios_selecionados)
+        self.botoes_cargas["vento"].clicked.connect(self.editar_vento)
         # activated: duplo clique ou Enter (no Windows); o duplo clique não abre duas vezes
         self.resumo_criterios.cellActivated.connect(
             lambda r, _k: self.abrir_criterios_do_tipo(cr.TIPOS_ELEMENTO_CRITERIO[r]))
@@ -751,8 +759,8 @@ class JanelaEdificio(QDialog):
         return pagina
 
     def _aba_cargas(self) -> QWidget:
-        """Só os acessos: as janelas de vento (C.12) e redução de sobrecarga (C.13) ainda não existem,
-        e nenhum dado de domínio é criado aqui."""
+        """Acessos às janelas de cargas: vento (C.12.2, janela própria) e redução de sobrecarga (C.13,
+        ainda não existe). Nenhum dado é criado aqui; o vento editado grava com o OK desta janela."""
         pagina = QWidget()
         coluna = QVBoxLayout(pagina)
         self.botoes_cargas: dict[str, QPushButton] = {}
@@ -770,15 +778,46 @@ class JanelaEdificio(QDialog):
             linha = QHBoxLayout()
             botao = QPushButton(icone("cargas"), texto)
             botao.setObjectName(f"botao_{chave}")
-            botao.setEnabled(False)
-            botao.setToolTip(f"Em construção ({item})")
             self.botoes_cargas[chave] = botao
             linha.addWidget(botao)
-            linha.addWidget(faixa_aviso(f"em construção ({item}): janela própria ainda não implementada"), 1)
+            if chave == "vento":
+                self.resumo_vento = QLabel()
+                self.resumo_vento.setObjectName("resumoVento")
+                self.resumo_vento.setWordWrap(True)
+                linha.addWidget(self.resumo_vento, 1)
+            else:
+                botao.setEnabled(False)
+                botao.setToolTip(f"Em construção ({item})")
+                linha.addWidget(faixa_aviso(f"em construção ({item}): janela própria ainda não implementada"), 1)
             caixa.addLayout(linha)
+            if chave == "vento":
+                nota = QLabel("O vento editado grava com o OK desta janela, junto com os demais dados do edifício "
+                              "(um passo de desfazer).")
+                nota.setWordWrap(True)
+                nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+                caixa.addWidget(nota)
             coluna.addWidget(grupo)
         coluna.addStretch(1)
+        self._mostrar_resumo_vento()
         return pagina
+
+    def _mostrar_resumo_vento(self) -> None:
+        alterado = self._vento != self.original.vento
+        self.resumo_vento.setText(resumo_vento(self._vento) + (" (alterado, grava com o OK)" if alterado else ""))
+
+    def janela_vento(self) -> JanelaVento:
+        """Editor de vento sobre a cópia de trabalho (pavimentos como estão na tela)."""
+        return JanelaVento(self.edificio(), self)
+
+    def editar_vento(self) -> bool:
+        """Abre o editor de vento; OK guarda o `Vento` na janela (grava no edifício com o OK desta)."""
+        janela = self.janela_vento()
+        if not janela.exec():
+            return False
+        self._vento = janela.vento()
+        self._mostrar_resumo_vento()
+        self._atualizar()
+        return True
 
     # --- conversão tabela ↔ domínio ----------------------------------------------------
     @staticmethod
@@ -837,7 +876,8 @@ class JanelaEdificio(QDialog):
         editados = {"nome": self.nome.text().strip(), "uso": self.uso.text().strip(),
                     "titulo": self.titulo.text().strip(), "descricao": self.descricao.toPlainText(),
                     "pavimentos": pavimentos, "corpos": corpos, "juntas": juntas,
-                    "modelo_estrutural": self.modelo_estrutural(), **self.dados_atp()}
+                    "modelo_estrutural": self.modelo_estrutural(), **self.dados_atp(),
+                    "vento": copy.deepcopy(self._vento)}
         assert set(editados) == set(CAMPOS_EDITADOS)
         for nome, valor in editados.items():
             setattr(e, nome, valor)
@@ -870,7 +910,8 @@ class JanelaEdificio(QDialog):
                 or self.descricao.toPlainText() != self._descricao_original
                 or self.modelo_estrutural() != self._modelo_original
                 or any(valor != getattr(self.original, nome) for nome, valor in self.dados_atp().items())
-                or self.tabela.alterado() or self.tabela_corpos.alterado() or self.tabela_juntas.alterado())
+                or self.tabela.alterado() or self.tabela_corpos.alterado() or self.tabela_juntas.alterado()
+                or self._vento != self.original.vento)
 
     def edificio_para_gravar(self, agora: datetime | str | None = None) -> Edificio:
         """O edifício que o OK grava: o conteúdo da janela e, se o edifício mudou (ou é novo),

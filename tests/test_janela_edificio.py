@@ -242,10 +242,11 @@ def test_durabilidade_e_cargas_na_janela(qtbot):
     projeto = _projeto()
     alvo = projeto.edificios[0]
     j = _janela(qtbot, projeto=projeto)
-    # cargas: botões desabilitados, com texto "em construção" além do estado
-    assert not j.botoes_cargas["vento"].isEnabled() and not j.botoes_cargas["reducao"].isEnabled()
+    # cargas: vento habilitado desde o C.12.2 (janela própria, tests/test_janela_vento.py); redução de
+    # sobrecarga (C.13) continua desabilitada, com texto "em construção" além do estado
+    assert j.botoes_cargas["vento"].isEnabled() and not j.botoes_cargas["reducao"].isEnabled()
     textos = " ".join(l.text() for l in j.findChildren(QLabel))
-    assert "em construção (C.12)" in textos and "em construção (C.13)" in textos
+    assert "em construção (C.12)" not in textos and "em construção (C.13)" in textos
     # durabilidade: mesmo editor do C.6; altera TRRF e grava no mesmo comando
     d = j.durabilidade
     d.trrf.setCurrentIndex(d.trrf.findData(60))

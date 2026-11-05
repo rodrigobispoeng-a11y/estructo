@@ -40,3 +40,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta: qual modelo estrutural (IV = grelhas dos pavimentos + pórtico de vigas e pilares; VI = lajes no modelo global, PLANEJAMENTO 6.1) deve vir marcado num edifício novo e em arquivos antigos que não têm o campo?
 - Hipótese adotada: Modelo IV, por ser o primeiro a ser validado (PLANEJAMENTO, R3). Marcada como hipótese de padrão em `estructo/modelo/__init__.py` (`MODELO_ESTRUTURAL_PADRAO`, campo `Edificio.modelo_estrutural`). Arquivos provisórios sem o campo abrem com esse padrão. É só dado de entrada: nenhuma análise existe ainda.
 - Resolve com: decisão do Eng. Rodrigo.
+
+## D-06 — Flecha limite (l/250) por tipo de elemento (aberta)
+- Data: 05/11/2026. Item: C.10.1.
+- Pergunta: o limite visual de flecha (tabela 13.3, vão/250) vale para vigas e para lajes. Deve haver um critério para cada tipo (VIG e LAJ), com sobrescritas independentes?
+- Hipótese adotada: um só critério, `flecha_denominador`, código LAJ-002, classificado em Lajes, valendo para vigas e lajes. Duplicar exigiria uma chave nova e uma regra de migração para as sobrescritas já gravadas com `flecha_denominador` (hoje valem para os dois tipos); sem essa regra, um arquivo existente perderia a sobrescrita num dos tipos. Comentário `HIPÓTESE (DUVIDAS D-06)` em `estructo/criterios.py`. Se for separado, LAJ-002 continua com a chave atual e o critério de vigas ganha código novo (VIG-002), nunca reaproveitando códigos.
+- Resolve com: decisão do Eng. Rodrigo.

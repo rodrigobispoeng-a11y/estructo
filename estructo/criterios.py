@@ -7,11 +7,24 @@ padrão → escritório → edifício → pavimento → elemento: o escopo mais 
 
 Padrões da NBR 6118:2014. No perfil NBR 6118:2026 os mesmos valores são usados até a conferência
 (docs/DUVIDAS.md, D-04), e a origem diz isso.
+
+C.10.1: cada definição tem `tipo_elemento` e `codigo` permanente (prefixo do tipo + 3 dígitos). O
+código não entra no texto de origem (a tela o mostra em coluna própria, C.10.2). As
+sobrescritas continuam referenciando `chave`, então arquivos existentes não mudam.
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+
+# Tipos de elemento (C.10), na ordem da janela, e o prefixo do código de cada um.
+TIPOS_ELEMENTO_CRITERIO = ("Gerais", "Estabilidade global", "Vigas", "Pilares", "Lajes", "Fundações",
+                           "Reservatórios", "Muros de arrimo")
+PREFIXO_CODIGO_CRITERIO = {"Gerais": "GER", "Estabilidade global": "EST", "Vigas": "VIG", "Pilares": "PIL",
+                           "Lajes": "LAJ", "Fundações": "FUN", "Reservatórios": "RES", "Muros de arrimo": "MUR"}
+# Código = prefixo do tipo + número de 3 dígitos. Permanente: nunca renumerar nem reaproveitar um
+# código de critério removido (o teste de registro congelado em tests/test_criterios.py protege isso).
+FORMATO_CODIGO_CRITERIO = r"^(GER|EST|VIG|PIL|LAJ|FUN|RES|MUR)-\d{3}$"
 
 ESCOPOS = ("padrão", "escritório", "edifício", "pavimento", "elemento")
 ESCOPOS_SOBRESCRITA = ESCOPOS[1:]
@@ -29,6 +42,8 @@ class DefinicaoCriterio:
     item: str                # só o número do item/tabela, nunca o texto da norma
     escopos: tuple[str, ...]
     afeta: tuple[str, ...]   # resultados invalidados quando o critério muda
+    tipo_elemento: str = ""  # um de TIPOS_ELEMENTO_CRITERIO
+    codigo: str = ""         # identificação permanente (C.10); `chave` segue como referência das sobrescritas
 
     def valido(self, valor) -> bool:
         return (isinstance(valor, (int, float)) and not isinstance(valor, bool) and math.isfinite(valor)
@@ -41,26 +56,47 @@ _GLOBAL = ("análise global (esforços)", "estabilidade global (γz)")
 
 CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("gama_c", "γc (concreto, combinações normais)", "Coeficientes de ponderação",
-                      1.4, 1.0, 2.0, "adimensional", "12.4.1, tabela 12.1", _TODOS, _DIM),
+                      1.4, 1.0, 2.0, "adimensional", "12.4.1, tabela 12.1", _TODOS, _DIM,
+                      "Gerais", "GER-001"),
     DefinicaoCriterio("gama_s", "γs (aço, combinações normais)", "Coeficientes de ponderação",
-                      1.15, 1.0, 1.5, "adimensional", "12.4.1, tabela 12.1", _TODOS, _DIM),
+                      1.15, 1.0, 1.5, "adimensional", "12.4.1, tabela 12.1", _TODOS, _DIM,
+                      "Gerais", "GER-002"),
     DefinicaoCriterio("gama_f", "γf (ações, combinações normais)", "Coeficientes de ponderação",
                       1.4, 1.0, 2.0, "adimensional", "11.7.1, tabela 11.1", ("escritório", "edifício"),
-                      ("combinações de ações",) + _GLOBAL + _DIM),
+                      ("combinações de ações",) + _GLOBAL + _DIM, "Gerais", "GER-003"),
     DefinicaoCriterio("inercia_pilares", "Redução de rigidez: pilares", "Análise global",
-                      0.8, 0.1, 1.0, "adimensional", "15.7.3", ("escritório", "edifício", "pavimento"), _GLOBAL),
+                      0.8, 0.1, 1.0, "adimensional", "15.7.3", ("escritório", "edifício", "pavimento"), _GLOBAL,
+                      "Pilares", "PIL-001"),
     DefinicaoCriterio("inercia_vigas", "Redução de rigidez: vigas", "Análise global",
-                      0.4, 0.1, 1.0, "adimensional", "15.7.3", ("escritório", "edifício", "pavimento"), _GLOBAL),
+                      0.4, 0.1, 1.0, "adimensional", "15.7.3", ("escritório", "edifício", "pavimento"), _GLOBAL,
+                      "Vigas", "VIG-001"),
     DefinicaoCriterio("inercia_lajes", "Redução de rigidez: lajes", "Análise global",
-                      0.3, 0.1, 1.0, "adimensional", "15.7.3", ("escritório", "edifício", "pavimento"), _GLOBAL),
+                      0.3, 0.1, 1.0, "adimensional", "15.7.3", ("escritório", "edifício", "pavimento"), _GLOBAL,
+                      "Lajes", "LAJ-001"),
     DefinicaoCriterio("gama_z_nos_fixos", "Limite de γz para nós fixos", "Análise global",
                       1.1, 1.0, 1.3, "adimensional", "15.5.3", ("escritório", "edifício"),
-                      ("estabilidade global (γz)", "efeitos de 2ª ordem")),
+                      ("estabilidade global (γz)", "efeitos de 2ª ordem"), "Estabilidade global", "EST-001"),
     DefinicaoCriterio("flecha_denominador", "Flecha limite: vão / n (aceitabilidade visual)", "Serviço",
                       250.0, 100.0, 1000.0, "adimensional", "13.3, tabela 13.3", _TODOS,
-                      ("verificação de flechas",)),
+                      ("verificação de flechas",),
+                      # HIPÓTESE (DUVIDAS D-06): um só critério para vigas e lajes, classificado em Lajes
+                      "Lajes", "LAJ-002"),
 )
 POR_CHAVE = {d.chave: d for d in CATALOGO}
+POR_CODIGO = {d.codigo: d for d in CATALOGO}
+
+
+def definicao_por_codigo(codigo: str) -> DefinicaoCriterio:
+    """Definição do critério de código `codigo` (ex.: "GER-001"). KeyError se não existe."""
+    return POR_CODIGO[codigo]
+
+
+def criterios_por_tipo(tipo: str) -> list[DefinicaoCriterio]:
+    """Critérios do tipo de elemento `tipo`, na ordem do catálogo (lista vazia se ainda não há).
+    ValueError se `tipo` não está em TIPOS_ELEMENTO_CRITERIO."""
+    if tipo not in TIPOS_ELEMENTO_CRITERIO:
+        raise ValueError(f"tipo de elemento desconhecido: {tipo!r}")
+    return [d for d in CATALOGO if d.tipo_elemento == tipo]
 
 
 def origem_norma(definicao: DefinicaoCriterio, norma: str) -> str:

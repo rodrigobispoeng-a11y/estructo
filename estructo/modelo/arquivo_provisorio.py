@@ -5,7 +5,8 @@ provisório, tem versão de formato e é lido de forma estrita: campo desconheci
 diferente é erro explícito, nunca adivinhação. Campo ausente assume o padrão da classe
 (ex.: `Edificio.modelo_estrutural` em arquivos anteriores ao C.9.1 abre como Modelo IV;
 `Edificio.titulo`, `descricao`, `criado_em`, `modificado_em` e `Projeto.numero`, anteriores ao
-C.9.3, abrem vazios, isto é, data desconhecida). Valor
+C.9.3, abrem vazios, isto é, data desconhecida; os campos do C.9.5, classe de consequência,
+ATP e vida útil, abrem com CC3, sem ATP e 50 anos). Valor
 fora da lista permitida (norma, tipo de pavimento, modelo estrutural) é lido como está e apontado
 por `validar` com o caminho do campo, deixando o projeto incompleto.
 """

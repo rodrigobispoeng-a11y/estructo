@@ -23,7 +23,10 @@ def _caminhos(problemas, severidade=ERRO):
 
 
 def _projeto(edificio: Edificio) -> Projeto:
-    # TRRF preenchido só para não gerar o aviso de incêndio, alheio a este item.
+    # TRRF e avaliador da ATP preenchidos só para não gerar avisos alheios a este item
+    # (incêndio, C.6; ATP, C.9.5). Nenhuma expectativa do C.9.3 muda.
+    if not edificio.atp_responsavel:
+        edificio.atp_responsavel = "Avaliador de teste"
     return Projeto(obra=Obra(nome="Obra", autores=["Eng. Rodrigo"]), edificios=[edificio],
                    incendio=Incendio(60, "exemplo de teste"))
 

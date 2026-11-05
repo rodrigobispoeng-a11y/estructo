@@ -14,6 +14,10 @@ from typing import Any
 
 from estructo.geometria.secoes import SecaoInvalida, validar_parametros
 from estructo.criterios import POR_CHAVE as POR_CHAVE_CRITERIO
+from estructo.normas.consequencia_6118 import (
+    CLASSE_CONSEQUENCIA_PADRAO, CLASSES_CONSEQUENCIA, RESUMO_CASOS_TIPICOS, VIDA_UTIL_PROJETO_PADRAO_ANOS,
+    atp_pode_ser_dispensada,
+)
 
 ERRO, AVISO = "erro", "aviso"
 
@@ -25,6 +29,8 @@ TIPOS_MATERIAL = ("concreto", "aço passivo", "aço ativo")
 FORMAS_SECAO = ("retangular", "T", "L", "circular")
 AGREGADOS = ("basalto ou diabásio", "granito ou gnaisse", "calcário", "arenito")   # NBR 6118:2014 8.2.8
 PERFIS_NORMA = ("NBR 6118:2026", "NBR 6118:2014 (só validação)")
+# Perfil em que não existem a ATP (5.3, tabela 5.1) nem a vida útil de 50 anos do 6.2.4 (C.9.5).
+PERFIL_NORMA_2014 = PERFIS_NORMA[1]
 
 # Estratégia de análise global do edifício (PLANEJAMENTO 6.1; nomes da documentação do TQS).
 # Só dado de entrada (C.9.1): nenhuma análise existe ainda.
@@ -146,7 +152,12 @@ class Edificio:
     (DUVIDAS D-08, decisão do Eng. Rodrigo: o Z global é a cota definida no editor do edifício).
 
     `criado_em` e `modificado_em`: data-hora local ISO 8601 (ex.: "2026-11-05T14:30:00");
-    "" = desconhecido (arquivos anteriores ao C.9.3)."""
+    "" = desconhecido (arquivos anteriores ao C.9.3).
+
+    C.9.5 (NBR 6118:2023/Em1:2026; não se aplicam ao perfil 2014): `classe_consequencia` (CC1, CC2
+    ou CC3, tabela 5.1; padrão CC3, 5.3.3), avaliação técnica de projeto (ATP: `atp_responsavel`,
+    5.3.6; dispensa só em CC1/CC2 com acordo registrado em `atp_justificativa_dispensa`, 5.3.5) e
+    `vida_util_projeto_anos` (padrão 50, 6.2.4). Só dados de entrada: não mudam nenhum cálculo."""
     nome: str = "Edifício"
     uso: str = ""
     pavimentos: list[Pavimento] = field(default_factory=list)   # de baixo para cima
@@ -157,6 +168,11 @@ class Edificio:
     descricao: str = ""         # texto livre
     criado_em: str = ""         # ISO 8601 data-hora local; "" = desconhecido
     modificado_em: str = ""     # ISO 8601 data-hora local; "" = desconhecido
+    classe_consequencia: str = CLASSE_CONSEQUENCIA_PADRAO   # CLASSES_CONSEQUENCIA; 5.3.3: na dúvida, CC3
+    atp_responsavel: str = ""   # avaliador da ATP (5.3.6); "" = não informado
+    atp_dispensada: bool = False                # 5.3.5: só CC1/CC2, por acordo formalizado
+    atp_justificativa_dispensa: str = ""        # registro do acordo de dispensa
+    vida_util_projeto_anos: int = VIDA_UTIL_PROJETO_PADRAO_ANOS   # anos; 6.2.4
     id: str = field(default_factory=novo_id)
 
     def marcar_alteracao(self, agora: datetime | str | None = None) -> str:
@@ -328,6 +344,59 @@ def _finito(x: Any) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
+def _inteiro(x: Any) -> bool:
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
+def _validar_consequencia(e: Edificio, base: str, norma: str) -> list[Problema]:
+    """C.9.5: classe de consequência, ATP e vida útil (NBR 6118:2023/Em1:2026, 5.3 e 6.2.4).
+
+    Integridade dos dados (classe fora da lista, tipos, vida útil não inteira ou ≤ 0) vale em
+    qualquer perfil. As regras normativas (5.3.5, 5.3.6, 6.2.4) não existem na NBR 6118:2014 e
+    não são aplicadas no perfil 2014. Perfil desconhecido: aplica as regras (conservador)."""
+    p: list[Problema] = []
+    nome = e.nome or "Edifício"
+    classe_ok = e.classe_consequencia in CLASSES_CONSEQUENCIA
+    if not classe_ok:
+        p.append(Problema(ERRO, f"{base}.classe_consequencia",
+                          f"{nome}: classe de consequência desconhecida ({e.classe_consequencia}); "
+                          f"use {', '.join(CLASSES_CONSEQUENCIA)} (tabela 5.1)."))
+    tipos_ok = True
+    for campo in ("atp_responsavel", "atp_justificativa_dispensa"):
+        if not isinstance(getattr(e, campo), str):
+            tipos_ok = False
+            p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: {campo} deve ser texto."))
+    if not isinstance(e.atp_dispensada, bool):
+        tipos_ok = False
+        p.append(Problema(ERRO, f"{base}.atp_dispensada", f"{nome}: dispensa da ATP deve ser sim/não."))
+    vida = e.vida_util_projeto_anos
+    vida_ok = _inteiro(vida) and vida > 0
+    if not vida_ok:
+        p.append(Problema(ERRO, f"{base}.vida_util_projeto_anos",
+                          f"{nome}: vida útil de projeto deve ser um número inteiro de anos maior que zero."))
+    if norma == PERFIL_NORMA_2014:
+        return p
+    if tipos_ok and e.atp_dispensada:
+        if classe_ok and not atp_pode_ser_dispensada(e.classe_consequencia):
+            p.append(Problema(ERRO, f"{base}.atp_dispensada",
+                              f"{nome}: a avaliação técnica de projeto não pode ser dispensada na classe "
+                              f"{e.classe_consequencia}; só em CC1 e CC2 (NBR 6118:2023/Em1:2026, 5.3.5)."))
+        if not e.atp_justificativa_dispensa.strip():
+            p.append(Problema(ERRO, f"{base}.atp_justificativa_dispensa",
+                              f"{nome}: dispensa da ATP sem registro do acordo entre projetista e "
+                              "contratante (NBR 6118:2023/Em1:2026, 5.3.5)."))
+    elif tipos_ok and not e.atp_responsavel.strip():
+        # Pendência de projeto (documentação), não de cálculo: só avisa.
+        p.append(Problema(AVISO, f"{base}.atp_responsavel",
+                          f"{nome}: responsável pela avaliação técnica de projeto não informado "
+                          "(NBR 6118:2023/Em1:2026, 5.3)."))
+    if vida_ok and vida != VIDA_UTIL_PROJETO_PADRAO_ANOS:
+        p.append(Problema(AVISO, f"{base}.vida_util_projeto_anos",
+                          f"{nome}: vida útil de projeto de {vida} anos; os procedimentos da norma "
+                          f"consideram {VIDA_UTIL_PROJETO_PADRAO_ANOS} anos (NBR 6118:2023/Em1:2026, 6.2.4)."))
+    return p
+
+
 def validar(projeto: Projeto) -> list[Problema]:
     """Problemas do projeto. ERRO deixa o projeto incompleto; AVISO só informa."""
     p: list[Problema] = []
@@ -374,6 +443,7 @@ def validar(projeto: Projeto) -> list[Problema]:
             if invertidas:
                 p.append(Problema(AVISO, f"{base}.modificado_em",
                                   f"{e.nome or 'Edifício'}: data de alteração anterior à de criação."))
+        p.extend(_validar_consequencia(e, base, projeto.norma))
         if not e.pavimentos:
             p.append(Problema(ERRO, f"{base}.pavimentos", f"{e.nome or 'Edifício'} sem pavimentos."))
         nomes: set[str] = set()

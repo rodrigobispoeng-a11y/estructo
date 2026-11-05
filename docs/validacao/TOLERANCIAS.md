@@ -21,7 +21,7 @@ do E.9); o manifesto só guarda a **referência** (`TOL-...`), nunca o valor.
 |---|---|---|
 | 19.2, 2º parágrafo | Métrica geral **\|E − T\| ≤ atol + rtol × escala**, "com escala e tolerâncias por grandeza, caso e domínio" | Todas as tolerâncias têm essa forma; cada id define atol, rtol e **escala** |
 | 19.2, idem | "deslocamentos, forças, momentos, frequências, indicadores, áreas de aço e comprimentos não compartilham tolerância" | Um id por grandeza física (força e momento separados, mesmo no mesmo tema) |
-| 19.2, idem [v0.5] | Ordem de exigência: reações globais e somatórios (mais rígidas) → deslocamentos → esforços em barras → esforços em lajes por faixa → indicadores de estabilidade → área de aço requerida → comprimentos de barra | rtol não decrescente nessa ordem, dentro de cada domínio (seção 4; conferência na seção 7) |
+| 19.2, idem [v0.5] | Ordem de exigência: reações globais e somatórios (mais rígidas) → deslocamentos → esforços em barras → esforços em lajes por faixa → indicadores de estabilidade → área de aço requerida → comprimentos de barra | rtol não decrescente nessa ordem dentro de **ELEM** e dentro de **EDIF**. No domínio **ISOL** a ordem **não** é seguida: TOL-COMP-ISOL (0,5 %) é mais rígida que TOL-AS-ISOL (2 %), inversão declarada e justificada na seção 7 e submetida na D-18 P2 |
 | 19.2, idem | "a aprovar pelo Eng. Rodrigo antes do primeiro caso e sem valor de aceite até lá" | Aviso do topo |
 | 19.2, 1º parágrafo | Normalizar unidades, eixos, sinais, orientação, estações e eixo/face antes de comparar; malhas diferentes por regiões/estações físicas; picos junto a singularidades com regra de extração e estudo de malha | Regras gerais R1 a R3 e R9 |
 | 19.2, 3º parágrafo | Relatório com diferença absoluta e relativa, valores, posição, combinação, critério e origem; vetores concomitantes preservados; requerida separada de adotada; classificação das divergências; acima do aceite bloqueia; mudar tolerância depois da falha exige justificativa registrada e não apaga o histórico | Seções 5 e 6 |
@@ -178,7 +178,7 @@ de 2 % aceitaria de 1,078 a 1,122, ou seja, ±22 % do efeito de segunda ordem (�
 | TOL-AMPLIF-ELEM | δ = M2/M1 − 1 no P-Delta (adimensional) | idem | 0,001 | 2 % | \|δT\| | Por pilar/pavimento e combinação; ELEM | Idem; separado do γz (PLANEJAMENTO 6.5: γz e P-Delta são métodos separados) |
 | TOL-AMPLIF-EDIF | idem | idem | 0,002 | 10 % | \|δT\| | EDIF | Idem |
 | TOL-FLECHA-ELS-ELEM | Flecha com fissuração e fluência (comprimento, mm) | relativa com piso | 0,5 mm | 5 % | \|T\| | Ponto declarado; ELEM (CT-13) | **Só com o mesmo método** (ex.: grelha não linear × grelha não linear; inércia equivalente × inércia equivalente). Métodos diferentes = comparação de idealizações (R2). Flecha elástica imediata usa TOL-DESL |
-| TOL-FLECHA-ELS-EDIF | idem | relativa com piso | 1 mm | 15 % | \|T\| | Ponto de flecha máxima de cada vão declarado; EDIF | A rigidez fissurada depende da armadura adotada e do histórico de carga (etapas, PC); diferença pequena de armadura muda a inércia fissurada. Não está na lista de ordem da 19.2 (D-18 P3) |
+| TOL-FLECHA-ELS-EDIF | idem | relativa com piso | 1 mm | 15 % | \|T\| | Ponto de flecha máxima de cada vão declarado; EDIF | A rigidez fissurada depende da armadura adotada e do histórico de carga (etapas, PC); diferença pequena de armadura muda a inércia fissurada. Não está na lista de ordem da 19.2; o nível (VAL-04, VAL-05 ou VAL-03) também está em aberto (D-18 P3) |
 
 ### 4.5 VAL-05 Dimensionamento (só perfil 2014)
 
@@ -213,7 +213,7 @@ Domínio: E = ELEM, D = EDIF, I = ISOL. "abs" = só absoluta; "rel+piso" = atol 
 |---|---|---|---|---|---|---|---|
 | TOL-GEOM-COORD | VAL-01 | coordenadas, cotas, offsets | todos | abs | 1 mm | 0 | — |
 | TOL-GEOM-AREA | VAL-01 | área de seção | todos | rel+piso | R4 | 0,1 % | \|T\| |
-| TOL-GEOM-INERCIA | VAL-01 | inércia, torção | todos | rel+piso | R4 | 0,1 % | \|T\| |
+| TOL-GEOM-INERCIA | VAL-01 | inércia, torção | todos | rel+piso | R4 | 0,1 % (flexão); torção: ver nota da 4.1 | \|T\| |
 | TOL-ACAO-F | VAL-02 | resultantes de carga | todos | rel+piso | 0,1 kN | 0,2 % | \|T\| |
 | TOL-ACAO-M | VAL-02 | momentos das ações | todos | rel+piso | 0,5 kN·m | 0,2 % | \|T\| |
 | TOL-VENTO-F | VAL-02 | vento por pavimento | todos | rel+piso | 0,1 kN | 0,5 % | \|T\| |
@@ -278,21 +278,33 @@ Em todos: atol efetivo nunca abaixo do piso de impressão (R4). 41 ids.
 
 ## 7. Conferência da ordem de exigência da 19.2
 
-rtol, em ordem, dentro de cada domínio:
+rtol, em ordem, por domínio ("—" = o domínio não tem id para a grandeza):
 
-| Ordem da 19.2 | ELEM | EDIF |
-|---|---|---|
-| Reações globais e somatórios | 0,1 % | 0,5 % (ações: 0,2 %) |
-| Deslocamentos | 0,5 % | 2 % |
-| Esforços em barras (e reação por apoio) | 0,5 % | 5 % |
-| Esforços em lajes por faixa | 2 % | 10 % |
-| Indicadores de estabilidade (sobre γz − 1) | 2 % | 10 % |
-| Área de aço requerida | (ISOL 2 %) | 10 % |
-| Comprimentos de barra | (ISOL 0,5 %) | 10 % |
+| Ordem da 19.2 | ELEM | EDIF | ISOL |
+|---|---|---|---|
+| Reações globais e somatórios | 0,1 % (ações: 0,2 %) | 0,5 % (ações: 0,2 %) | — |
+| Deslocamentos | 0,5 % | 2 % | — |
+| Esforços em barras (e reação por apoio) | 0,5 % | 5 % | — |
+| Esforços em lajes por faixa | 2 % | 10 % | — |
+| Indicadores de estabilidade (sobre γz − 1) | 2 % | 10 % | — |
+| Área de aço requerida | — | 10 % | 2 % |
+| Comprimentos de barra | — | 10 % | **0,5 % (inversão)** |
 
-A ordem vale dentro de ELEM e dentro de EDIF. No domínio ISOL a etapa é comparada sem o erro herdado
-da análise, por isso fica mais rígida que no EDIF; essa leitura da 19.2 (a ordem compara grandezas
-na cadeia completa, não etapas isoladas) é a pergunta D-18 P2. A ACAO-F (0,2 %) fica mais rígida
+- **EDIF:** a ordem vale (não decrescente).
+- **ELEM:** a ordem vale entre os ids `-ELEM`. Os ids de ações (TOL-ACAO-F/M, 0,2 %, comuns a todos os
+  domínios) ficam um pouco mais folgados que TOL-REACG-ELEM (0,1 %) no mesmo degrau "somatórios":
+  a soma de cargas depende da impressão da geometria e dos pesos, o somatório de reações de um caso
+  elementar não. No EDIF ficam mais rígidos (0,2 % contra 0,5 %), porque não passam pelo solver nem
+  pela soma de centenas de reações impressas.
+- **ISOL: a ordem da 19.2 NÃO é seguida.** TOL-COMP-ISOL (0,5 %) é mais rígida que TOL-AS-ISOL
+  (2 %). Justificativa da proposta: no ISOL o comprimento é calculado com a **mesma armadura adotada
+  e os mesmos critérios de ancoragem** do TQS, por fórmula fechada (resta só o passo de
+  arredondamento, que já entra no atol); a área requerida, mesmo com os esforços do TQS, passa por
+  procedimentos iterativos (linha neutra, flexão oblíqua de pilares) em que as implementações
+  diferem mais. Além disso, no ISOL cada etapa é comparada sem o erro herdado da análise, e a ordem
+  da 19.2 foi lida como uma ordem de propagação de erro na cadeia completa.
+- **Alternativa que respeita a ordem literal**, se o Eng. Rodrigo preferir: TOL-COMP-ISOL com rtol
+  2 % (igual à TOL-AS-ISOL), mantendo o atol max(10 mm, passo). Pergunta D-18 P2. A ACAO-F (0,2 %) fica mais rígida
 que a REACG-F-EDIF (0,5 %) porque é a soma direta da entrada, sem passar pelo solver nem pela
 impressão de centenas de reações.
 

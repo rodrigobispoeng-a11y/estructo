@@ -30,8 +30,13 @@ palavras próprias.
 | Grau | Significado |
 |---|---|
 | **A** | Documentação oficial pública da TQS (docs.tqs.com.br, tqs.com.br, dl.tqs.com.br), página identificada pela URL. **Limitação desta sessão:** os domínios da TQS não puderam ser abertos (bloqueio de rede do ambiente do agente); o conteúdo foi conhecido só pelo resumo do mecanismo de busca. Mesmo grau A precisa ser conferido na tela da V22: a página pode ser de outra versão. |
-| **B** | Fonte pública secundária: TCC, dissertação, artigo, boletim TQS News antigo. Nome ou valor pode ser de outra versão. |
+| **B** | Fonte pública secundária: TCC, dissertação, artigo, boletim TQS News antigo. Nome ou valor pode ser de outra versão. **Nenhuma fonte B foi aberta nesta sessão:** todas ([8], [9], [10], [17], [20]) foram conhecidas só pelo resumo do buscador ([20] está em dl.tqs.com.br, bloqueado; repositorio.ifg.edu.br, do [10], respondeu 403). |
 | **S** | **Suposição do agente**, sem fonte. Só orienta a conferência; não pode ser usada como fato. |
+
+**Regra única de acesso:** nenhuma fonte deste mapa, de grau A ou B, foi aberta e lida na íntegra;
+todas foram conhecidas só pelo resumo do buscador. Por isso as linhas não levam etiqueta
+"(resumo)": a regra vale para todas igualmente. As afirmações de maior impacto levam, na própria
+linha, "a conferir (D-17 Pn)".
 
 Nenhuma linha está marcada como "conferida na V22". Todos os valores padrão citados são **da
 fonte**, não da V22, até o Eng. Rodrigo conferir (D-17).
@@ -87,7 +92,7 @@ Legenda da coluna "Equiv.": `CRn` = critério do catálogo; campo = `estructo/mo
 | PC-04 | Botão de interação solo-estrutura | Dados do Edifício, aba Modelo [1] | Troca a vinculação da base (PC-50) | — | A [1] |
 | PC-05 | Processo P-Delta (escolha do processo) | Dados do Edifício, aba Modelo [1] | Liga a análise de 2ª ordem por P-Delta (PC-73); esforços de VAL-03/VAL-04 | — | A [1] |
 | PC-06 | Botão de análise dinâmica | Dados do Edifício, aba Modelo [1] | Vento dinâmico e modos. Fora do escopo dos primeiros casos; registrar desligado | — | A [1] |
-| PC-07 **[cal]** | Módulo de elasticidade usado no Pórtico ELU e no Pórtico ELS — nome a conferir no TQS V22 | A conferir | Fonte cita módulo tangente inicial no ELU e secante no ELS [2]. Rigidez de todo o pórtico escala com E: deslocamentos e γz | Cálculo de Eci e Ecs existe (`estructo/normas/materiais_6118.py`, 8.2.8; `Material.modulo`, `Material.agregado`); **não existe** escolha de qual E vai para cada análise | A [2] (resumo); conferir |
+| PC-07 **[cal]** | Módulo de elasticidade usado no Pórtico ELU e no Pórtico ELS — nome a conferir no TQS V22 | A conferir | Fonte cita módulo tangente inicial no ELU e secante no ELS [2]. Rigidez de todo o pórtico escala com E: deslocamentos e γz | Cálculo de Eci e Ecs existe (`estructo/normas/materiais_6118.py`, 8.2.8; `Material.modulo`, `Material.agregado`); **não existe** escolha de qual E vai para cada análise | A [2]; conferir |
 
 ### 4.2 Pórtico espacial
 
@@ -95,8 +100,8 @@ Legenda da coluna "Equiv.": `CRn` = critério do catálogo; campo = `estructo/mo
 |---|---|---|---|---|---|
 | PC-10 **[cal]** | OFFRIG (offset rígido nas ligações viga–pilar) | Pórtico-TQS, critérios gerais, aba Pilares [5][6] | Trechos rígidos em cada cruzamento viga–pilar: definem o vão teórico, reduzem momentos e flechas das vigas e aumentam a rigidez lateral | — (PLANEJAMENTO 6.2 prevê offsets) | A [5][6] |
 | PC-11 **[cal]** | Flexibilização das ligações viga–pilar (molas nas extremidades das barras); parâmetros LEPMOL e REDMOL citados para o pórtico em fonte secundária | Pórtico-TQS, critérios gerais (subcaminho a conferir) [5][7] | Mola rotacional na ligação: reduz o engastamento da viga no pilar, aumenta momento positivo de viga, reduz momento em pilar esbelto, aumenta deslocamento lateral e γz. Valores padrão não encontrados | — | A [5][7] (conceito); B [8][9] (nomes no pórtico); **nomes no pórtico a conferir** |
-| PC-12 **[cal]** | MULAXI (multiplicador da rigidez axial dos pilares) e opção de eliminar o MULAXI em carregamentos (nome exato a conferir) | Pórtico-TQS, critérios gerais, pilares [10]; arquivo de critérios do pórtico [4] | Multiplica a área axial dos pilares só nas cargas verticais, imitando a sequência construtiva; reduz recalques diferenciais entre pilares e os momentos que eles provocam nas vigas. Padrão citado: 3,0 [4]. Não vale para vento [11]. Ignorado com efeito incremental (PC-03) | — (PLANEJAMENTO 6.5: política explícita no Estructo) | A [4][11]; B [10] (aba e opção de eliminar) |
-| PC-13 **[cal]** | Divisor de inércia à torção (vigas) e atributos por viga "Inércia à torção" / "Trabalha predominantemente à torção" | Critérios de grelha e pórtico (valor geral); Modelador Estrutural (por viga) [12][13] | Divide a constante de torção das barras de viga. Padrão citado 6,67 (≈15 % de J); até a V10 o padrão era desprezar a torção [12]. Muda momentos de torção nas vigas, momentos em lajes e vigas de borda, e a distribuição entre vigas que se cruzam | Constante J calculada (`estructo/geometria/secoes.py`); **divisor não existe** | A [12][13] |
+| PC-12 **[cal]** | MULAXI (multiplicador da rigidez axial dos pilares) e opção de eliminar o MULAXI em carregamentos (nome exato a conferir) | Pórtico-TQS, critérios gerais, pilares [10]; arquivo de critérios do pórtico [4] | Multiplica a área axial dos pilares só nas cargas verticais, imitando a sequência construtiva; reduz recalques diferenciais entre pilares e os momentos que eles provocam nas vigas. Padrão citado: 3,0 [4] — a conferir (D-17 P1). Não vale para vento [11] — a conferir (D-17 P1). Ignorado com efeito incremental (PC-03) | — (PLANEJAMENTO 6.5: política explícita no Estructo) | A [4][11]; B [10] (aba e opção de eliminar) |
+| PC-13 **[cal]** | Divisor de inércia à torção (vigas) e atributos por viga "Inércia à torção" / "Trabalha predominantemente à torção" | Critérios de grelha e pórtico (valor geral); Modelador Estrutural (por viga) [12][13] | Divide a constante de torção das barras de viga. Padrão citado 6,67 (≈15 % de J) — a conferir (D-17 P1); até a V10 o padrão era desprezar a torção [12] — a conferir (D-17 P1). Muda momentos de torção nas vigas, momentos em lajes e vigas de borda, e a distribuição entre vigas que se cruzam | Constante J calculada (`estructo/geometria/secoes.py`); **divisor não existe** | A [12][13] |
 | PC-14 **[cal]** | Redutores de rigidez (não linearidade física) por tipo de elemento no Pórtico ELU; rigidez integral no ELS — nome do campo a conferir no TQS V22 | Critérios do pórtico (caminho a conferir) [2][3] | Fontes citam ELU: lajes 0,3, vigas 0,4, pilares 0,8 de EcIc; ELS: 1,0 [2][3]. Deslocamentos e γz no ELU; esforços de 1ª ordem por redistribuição de rigidez | CR4 (pilares 0,8), CR5 (vigas 0,4), CR6 (lajes 0,3), NBR 6118:2014 15.7.3. ELS integral: — | A [2][3]; conferir se a V22 usa 0,4 ou 0,5 para vigas (S) |
 | PC-15 **[cal]** | Diafragma rígido no Modelo IV — nome a conferir no TQS V22 | A conferir | No VI a malha da laje faz o papel do diafragma e a simplificação deixa de ser necessária [3]; no IV a fonte sugere uma hipótese simplificadora (S). Distribuição do vento entre pórticos, torção do edifício | — (PLANEJAMENTO 6.2) | A [3] (VI); **S** (IV) |
 | PC-16 **[cal]** | Pilar-parede discretizado | Pórtico-TQS (caminho a conferir) [7] | Pilar-parede representado por várias barras; com ele a flexibilização da ligação não é usada. Rigidez lateral e esforços em paredes | — (paredes fora da R1, PLANEJAMENTO P7) | A [7] |
@@ -109,7 +114,7 @@ Legenda da coluna "Equiv.": `CRn` = critério do catálogo; campo = `estructo/mo
 |---|---|---|---|---|---|
 | PC-20 **[cal]** | Espaçamento entre barras e origem da malha de barras de laje | Critérios de grelha, item malha [16] | Discretização: picos de cortante e torção junto a apoios, momentos máximos. Padrão não encontrado (comunidade cita 40 cm e exemplo com 20 cm, sem valor oficial) | — (PLANEJAMENTO 6.3) | A [16] (conceito); padrão **a conferir** |
 | PC-21 **[cal]** | Distância mínima das barras ao contorno — nome exato a conferir | Critérios de grelha [16] | Posição das barras de borda em relação às vigas | — | A [16] |
-| PC-22 **[cal]** | Divisor de inércia à torção das barras de laje | Critérios de lajes planas / grelha [16][18] | Padrão citado 6 (lajes); 100 nas nervuras [18]. Muito influente nos momentos fletores das lajes | — | A [18] (resumo) |
+| PC-22 **[cal]** | Divisor de inércia à torção das barras de laje | Critérios de lajes planas / grelha [16][18] | Padrão citado 6 (lajes); 100 nas nervuras [18]. Muito influente nos momentos fletores das lajes | — | A [18] |
 | PC-23 **[cal]** | Apoio elástico independente; LEPMOL e REDMOL | Grelha-TQS, critérios gerais > Apoios > Apoio elástico independente [19] | Mola rotacional da viga sobre o pilar na grelha: LEPMOL multiplica a largura da barra para formar a seção que dá a mola; REDMOL divide a mola. Momentos negativos de vigas e lajes nos pilares. Padrões não encontrados | — | A [19] |
 | PC-24 **[cal]** | Apoio de laje sobre pilar: geração de apoio elástico independente (lajes planas e nervuradas) e limite de profundidade de apoio das barras — nomes exatos a conferir | Critérios de lajes planas; critérios de lajes nervuradas [16][19] | Rigidez do apoio da laje no pilar sem viga; momentos negativos sobre pilares, punção | — (PLANEJAMENTO 6.3: apoio calibrável, sem engaste implícito) | A [16][19] |
 | PC-25 **[cal]** | Plastificação de apoios (barras curtas com inércia reduzida), separada para apoio em vigas, capitéis e pilares internos; engastamentos parciais do Modelador viram plastificação | Critérios de grelha / lajes [19] | Redistribui momentos negativo → positivo nas lajes. Plastificar só sobre pilares pode deslocar o momento para barras vizinhas [16] | — | A [16][19] |
@@ -160,10 +165,10 @@ Redutor de rigidez de pilares (PC-14, CR4) e MULAXI (PC-12) também afetam pilar
 
 | ID | Nome no TQS | Onde fica | Efeito esperado | Equiv. no Estructo | Certeza |
 |---|---|---|---|---|---|
-| PC-70 | Limite do GamaZ para classificar nós fixos | Critérios gerais, Estabilidade global [34] | Classificação nós fixos/móveis; não muda o valor do γz | CR7 (1,1; NBR 6118:2014 15.5.3) | A [34] (resumo) |
-| PC-71 | FAVt (coeficiente da TQS que amplifica só o vento) e ponderação da carga vertical usada nele | Relatório de estabilidade; ponderação nos critérios (caminho a conferir) [35][36][37] | FAVt coincide com γz só em edifício simétrico [36]. **Comparar γz do Estructo com o γz do TQS, nunca com o FAVt**. Ponderação da carga vertical muda os dois (exemplo com 0,5 e 0,75) [35] | γz: — (PLANEJAMENTO 6.5); FAVt: — | A [35][36][37] |
+| PC-70 | Limite do GamaZ para classificar nós fixos | Critérios gerais, Estabilidade global [34] | Classificação nós fixos/móveis; não muda o valor do γz | CR7 (1,1; NBR 6118:2014 15.5.3) | A [34] |
+| PC-71 | FAVt (coeficiente da TQS que amplifica só o vento) e ponderação da carga vertical usada nele | Relatório de estabilidade; ponderação nos critérios (caminho a conferir) [35][36][37] | FAVt coincide com γz só em edifício simétrico [36] — a conferir (D-17 P8). **Proposta: comparar γz do Estructo com o γz do TQS, nunca com o FAVt** — a conferir (D-17 P8). Ponderação da carga vertical muda os dois (exemplo com 0,5 e 0,75) [35] | γz: — (PLANEJAMENTO 6.5); FAVt: — | A [35][36][37] |
 | PC-72 | RM2M1 (indicador do P-Delta, análogo ao γz) | Relatório do P-Delta [35][37] | Indicador de 2ª ordem pelo P-Delta | — | A [35][37] |
-| PC-73 | P-Delta: convergência (número máximo de iterações, tolerância relativa) e "Análise em dois passos" | Pórtico-TQS, critérios gerais, P-Delta [34] | Esforços de 2ª ordem e convergência; o dois passos aplica antes a carga vertical (com MULAXI) e depois a horizontal [11] | — | A [11][34] (resumo) |
+| PC-73 | P-Delta: convergência (número máximo de iterações, tolerância relativa) e "Análise em dois passos" | Pórtico-TQS, critérios gerais, P-Delta [34] | Esforços de 2ª ordem e convergência; o dois passos aplica antes a carga vertical (com MULAXI) e depois a horizontal [11] | — | A [11][34] |
 | PC-74 | Carregamento vertical considerado no momento de 2ª ordem — nome exato a conferir | Critérios de estabilidade [38] | Parcela das cargas verticais (permanente, variável) que entra em ΔM no γz/P-Delta | — | A [38] (título) |
 | PC-75 | Pórtico NLFG (não linear físico e geométrico) | Pórtico-TQS [39] | Verificação final com armaduras; não disponível no Modelo VI [4]. Fora do escopo dos primeiros casos: registrar se foi usado | — | A [4][39] |
 
@@ -171,26 +176,26 @@ Redutor de rigidez de pilares (PC-14, CR4) e MULAXI (PC-12) também afetam pilar
 
 | ID | Nome no TQS | Onde fica | Efeito esperado | Equiv. no Estructo | Certeza |
 |---|---|---|---|---|---|
-| PC-12 | MULAXI | ver 4.2 | Aproximação da sequência construtiva para IV e VI; padrão citado 3,0; só cargas verticais | — | A [4][11] |
-| PC-03 | Analisar a estrutura considerando efeito incremental | Dados do Edifício, aba Modelo [4] | Exige VI; substitui o MULAXI (que passa a ser ignorado) | — | A [4] |
+| PC-12 | MULAXI | ver 4.2 | ver 4.2 | ver 4.2 | ver 4.2 |
+| PC-03 | Opção de análise com efeito incremental | ver 4.1 | ver 4.1 | ver 4.1 | ver 4.1 |
 | PC-80 | Critérios do efeito incremental (etapas, multiplicadores) | Pórtico-TQS > Editar > Critérios > Efeito incremental [4] | Esforços sob carga vertical por etapa; vigas de transição (PC-18) | — (PLANEJAMENTO 6.5) | A [4] |
 
-A documentação pública compara três situações: sem MULAXI, MULAXI padrão (3,0) e efeito
-incremental [4]. Os calibradores devem repetir essa tríade (seção 5).
+A documentação pública compara três situações: sem MULAXI, MULAXI padrão (3,0, a conferir,
+D-17 P1) e efeito incremental [4]. Os calibradores devem repetir essa tríade (seção 5).
 
 ### 4.10 Combinações e ponderadores
 
 | ID | Nome no TQS | Onde fica | Efeito esperado | Equiv. no Estructo | Certeza |
 |---|---|---|---|---|---|
 | PC-90 | Casos e combinações de carregamentos (pórtico e grelha); valores de γf2 e gerador automático de combinações ELU/ELS | Pórtico-TQS > Critérios > Casos/Combinações; recomendado definir nos Dados do Edifício [40][41] | Quais combinações existem e com que fatores (VAL-02/03) | CR3 (γf 1,4); combinações: — (PLANEJAMENTO 6.4) | A [40][41] |
-| PC-91 | Ponderadores das combinações ELU **divididos por 1,4** na grelha e no pórtico — nome do critério a conferir | Critérios de combinações [40] | **Crítico para a extração:** esforços de combinação ELU listados podem estar divididos por γf. O comparador precisa saber se o número lido é característico-equivalente ou de cálculo (PLANEJAMENTO 6.4: evitar dupla majoração) | — | A [40] (resumo) |
+| PC-91 | Ponderadores das combinações ELU **divididos por 1,4** na grelha e no pórtico (existência e alcance da divisão: a conferir, D-17 P2) — nome do critério a conferir | Critérios de combinações [40] | **Crítico para a extração** (a conferir, D-17 P2): esforços de combinação ELU listados podem estar divididos por γf. O comparador precisa saber se o número lido é característico-equivalente ou de cálculo (PLANEJAMENTO 6.4: evitar dupla majoração) | — | A [40] |
 | PC-92 | Edição das regras de combinações (combinações personalizadas) | Ferramenta de edição das regras de combinações [41] | Combinações fora da geração automática | — | A [41] |
 | PC-93 | γc e γs usados no dimensionamento — nomes a conferir | Critérios de vigas, pilares e lajes (a conferir) | Armaduras (VAL-05) | CR1 (1,4), CR2 (1,15) | **S** (local) |
 
 ### 4.11 O que não afeta resultados (registrar só para rastreio)
 
 - Manter arquivos para reanálise estrutural (critérios gerais, Modelo VI) [4]: só arquivos, não
-  muda números (A, pelo resumo).
+  muda números (A).
 
 ## 5. Ordem sugerida para os calibradores CT-C (alimenta o E.8)
 
@@ -212,8 +217,9 @@ Antes de qualquer CT-C: fixar e registrar PC-90/PC-91 (combinações e divisão 
 
 - **Conferência na V22** de cada nome, caminho e valor padrão (D-17). Até lá, só o grau A/B/S vale.
 - Domínios `docs.tqs.com.br`, `www.tqs.com.br` e `dl.tqs.com.br` bloqueados no ambiente do agente:
-  as fontes A foram lidas só pelo resumo do buscador. Se a rede for liberada, reabrir cada URL e
-  rebaixar ou confirmar o grau.
+  as fontes A foram lidas só pelo resumo do buscador. As fontes B também: nenhuma foi aberta
+  ([20] está em dl.tqs.com.br; repositorio.ifg.edu.br, do [10], respondeu 403; [8], [9] e [17] não
+  foram baixadas). Se a rede for liberada, reabrir cada URL (A e B) e rebaixar ou confirmar o grau.
 - Fonte dos valores na conferência: tela de critérios ou relatório textual que o TQS emitir. Não
   abrir arquivo de critérios do TQS fora do TQS (CLAUDE.md: não decifrar formato proprietário).
 - Valores padrão não encontrados: LEPMOL, REDMOL, espaçamento da malha, plastificação, tolerâncias
@@ -223,7 +229,7 @@ Antes de qualquer CT-C: fixar e registrar PC-90/PC-91 (combinações e divisão 
 
 ## 7. Fontes (públicas, consultadas em 05/11/2026)
 
-Grau A (TQS; conteúdo visto pelo resumo do buscador):
+Grau A (TQS; nenhuma página aberta, conteúdo visto só pelo resumo do buscador):
 
 1. Análise Estrutural — https://docs.tqs.com.br/Docs/Details?id=707101606&language=pt-BR
 2. Pórtico ELU X Pórtico ELS — https://docs.tqs.com.br/Docs/Details?id=1445468166&language=pt-br
@@ -262,7 +268,7 @@ Grau A (TQS; conteúdo visto pelo resumo do buscador):
 40. Combinações ELU — https://docs.tqs.com.br/Docs/Details?id=3148&language=pt-BR
 41. Critérios (casos e combinações) — https://docs.tqs.com.br/Docs/Details?id=3226&language=pt-br
 
-Grau B (secundárias):
+Grau B (secundárias; nenhuma aberta, conteúdo visto só pelo resumo do buscador; [20] em domínio bloqueado, [10] com resposta 403):
 
 8. Estabilidade global de sistemas estruturais considerando ligações viga–parede (Rev. IBRACON de Estruturas e Materiais) — https://www.scielo.br/j/riem/a/zkJHP97znR4Hqf5wp4WQrWS/?lang=pt
 9. Franco, G. TCC UFMG, flexibilização da ligação entre vigas e pilares-parede (TQS × SAP2000) — https://repositorio.ufmg.br/bitstream/1843/51809/1/TCC_Gabriel%20_Franco_2020674550.pdf

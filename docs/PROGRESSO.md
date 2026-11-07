@@ -31,6 +31,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   antes de gravar o layout; Restaurar layout padrão encerra o modo F11; (3) "Pilares nos cruzamentos de eixos" na aba
   Colocar é o mesmo comando da aba Pilares (sem id novo); o botão da aba fixa é o de referência em `Ribbon.botoes`;
   dica "Modificar: encerra o comando (Esc)". Testes novos: Enter + Esc, fechar em F11 e reabrir, meta de 1366×768.
+- Revisão 2: ao encerrar, a aba de seleção sai sempre da seleção atual (seleção limpa durante o comando não deixa
+  "Modificar | Pilar"); a dica do Modificar é posta no próprio ribbon. Testes da seleção limpa e da dica.
 - Pendente (menor): ribbon minimizado não abre o painel temporariamente ao clicar numa aba, como o Office.
 
 ## 07/11/2026 — Conferência da NBR 6118:2023 com a Emenda 1:2026

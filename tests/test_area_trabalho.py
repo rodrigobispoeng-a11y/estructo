@@ -76,8 +76,27 @@ def test_enter_seleciona_o_pilar_mas_a_aba_colocar_fica_e_esc_volta(janela, qtbo
     assert janela.ribbon.contexto_atual == "colocar_pilar" and janela.barra_opcoes.ativo
     qtbot.keyClick(janela, Qt.Key.Key_Escape)
     assert not janela.barra_opcoes.ativo
-    assert janela.ribbon.tabText(janela.ribbon.currentIndex()) in ("Pilares", "Modificar | Pilar")
+    assert janela.ribbon.tabText(janela.ribbon.currentIndex()) == "Modificar | Pilar"   # pilar inserido selecionado
     assert "Modificar | Colocar pilar" not in janela.ribbon.nomes_das_abas()
+
+
+def test_esc_com_selecao_limpa_nao_deixa_aba_de_selecao(janela, qtbot):
+    from PySide6.QtCore import Qt
+    _no_modelador(janela)
+    janela.registro.executar("modelagem.pilar")
+    janela.barra_opcoes.aceitar()                 # P1 inserido e selecionado
+    janela.arvore.clearSelection()                # seleção limpa com o comando ativo
+    qtbot.keyClick(janela, Qt.Key.Key_Escape)
+    assert janela.ribbon.contexto_atual is None
+    assert not any(n.startswith("Modificar |") for n in janela.ribbon.nomes_das_abas())
+
+
+def test_dica_do_modificar_cita_o_esc(janela):
+    from PySide6.QtWidgets import QToolButton
+    from estructo_ui.ribbon import COMANDO_MODIFICAR
+    botoes = [b for _c, pagina in janela.ribbon._contextuais.values()
+              for b in pagina.findChildren(QToolButton, COMANDO_MODIFICAR)]
+    assert len(botoes) == 3 and all("(Esc)" in b.toolTip() for b in botoes)
 
 
 def test_modos_de_desenho_em_construcao(janela, qtbot):

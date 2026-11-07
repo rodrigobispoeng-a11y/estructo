@@ -427,7 +427,7 @@ class _Grupo(QWidget):
             botao.setObjectName(item.id)
             botao.setText(item.rotulo)
             botao.setIcon(icone(item.icone))
-            botao.setToolTip(item.rotulo)
+            botao.setToolTip("Modificar: encerra o comando (Esc)" if item.id == COMANDO_MODIFICAR else item.rotulo)
             botao.setAutoRaise(True)
             botao.clicked.connect(lambda _=False, i=item.id: ao_acionar(i))
             if item.tamanho == GRANDE:

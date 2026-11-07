@@ -1402,8 +1402,6 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("modelo.capturas", lambda: self._mostrar_menu(self.menu_capturas, "modelo.capturas"))
         r.definir_acao("modelagem.consistencia", self.consistencia_da_planta)
         r.definir_acao(COMANDO_MODIFICAR, self.barra_opcoes.cancelar)
-        for botao in self.ribbon.findChildren(QToolButton, COMANDO_MODIFICAR):
-            botao.setToolTip("Modificar: encerra o comando (Esc)")
         r.definir_acao("ver.minimizar_ribbon", lambda: self.minimizar_ribbon())   # D.2R
         r.definir_acao("ver.area_maxima", self.area_maxima)
         r.definir_acao("analise.processar", self.processar)
@@ -1680,10 +1678,10 @@ class JanelaPrincipal(QMainWindow):
     def _comando_cancelado(self, id_comando: str) -> None:
         self.atalho_cancelar.setEnabled(False)
         if self._contexto_antes_do_comando is not None:
-            (anterior,), self._contexto_antes_do_comando = self._contexto_antes_do_comando, None
+            self._contexto_antes_do_comando = None
             self.ribbon.mostrar_contexto(None)     # volta a aba em que o usuário estava
             itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
-            self.ribbon.mostrar_contexto(self._tipo_da_selecao(itens) if itens else anterior)
+            self.ribbon.mostrar_contexto(self._tipo_da_selecao(itens))   # a aba de seleção sai da seleção atual
         self.statusBar().showMessage(f"{self.registro.obter(id_comando).rotulo}: comando cancelado", 3000)
 
     # --- pavimento de trabalho -------------------------------------------------------------

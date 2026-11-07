@@ -7,6 +7,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 ---
 
 ## 07/11/2026 — Conferência da NBR 6118:2023 com a Emenda 1:2026
+- VALIDADO por Eng. Rodrigo em 07/11/2026: aceitas as duas mudanças no perfil 2023 (controle rigoroso não reduz o
+  cobrimento, 7.4.7.4; fck entre 50 e 55 MPa aceito, 8.2.5/8.2.8).
 - O Eng. Rodrigo enviou o texto da NBR 6118:2023 com a Emenda 1:2026 (cópia fora do repositório). Resumo dos itens
   em `docs/inventario/NBR6118-2023-EMENDA1.md`, só com números de item e palavras nossas.
 - Resolvidas: D-01 (materiais), D-03 (fck entre 50 e 55 no perfil 2023), D-04 (padrões dos critérios), D-11 (no perfil

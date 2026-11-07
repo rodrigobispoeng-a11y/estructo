@@ -267,12 +267,14 @@ class CorteEsquematico(QWidget):
                 p.fillRect(peca.retangulo, QColor(CORES.fundo_vista))
                 p.drawRect(peca.retangulo)
         # base desenhada sem pavimento Fundação
+        faixas: list[tuple[QRectF | None, tuple[QRectF, ...]]] = []   # (laje, pilares) de baixo para cima
         if g.base is not None and (not g.andares or g.andares[0].forma != "fundacao"):
             esp = g.base.height() * 0.4
             laje = QRectF(g.base.left(), g.base.top(), g.base.width(), esp)
-            self._faixa(p, g.base, laje, tuple(QRectF(x(c), g.base.top() + esp, x(c + PILAR) - x(c),
-                                                      g.base.height() - esp) for c in COLUNAS["fundacao"]),
-                        False, linha)
+            pilares = tuple(QRectF(x(c), g.base.top() + esp, x(c + PILAR) - x(c), g.base.height() - esp)
+                            for c in COLUNAS["fundacao"])
+            self._faixa(p, g.base, laje, pilares, False, linha)
+            faixas.append((laje, pilares))
         hachura = QColor(CORES.hachura_corte)
         for a in g.andares:
             if a.forma == "cobertura":
@@ -281,6 +283,8 @@ class CorteEsquematico(QWidget):
                     p.fillRect(a.retangulo, QBrush(hachura, Qt.BrushStyle.BDiagPattern))
                 continue
             self._faixa(p, a.retangulo, a.laje, a.pilares, a.destacado, linha)
+            faixas.append((a.laje, a.pilares))
+        self._nos(p, faixas, linha)
         # textos: o pavimento em edição primeiro, sem sobrepor
         ocupados: list[float] = []
         esq_txt, dir_txt = x(VAO_CENTRAL[0]) + 3, x(VAO_CENTRAL[1]) - 3
@@ -326,6 +330,29 @@ class CorteEsquematico(QWidget):
                        Qt.AlignmentFlag.AlignCenter, texto)
             p.restore()
         p.end()
+
+    @staticmethod
+    def _nos(p: QPainter, faixas, linha: QPen) -> None:
+        """Encontro do pilar com a laje: sem as linhas horizontais, preenchido em cinza claro.
+
+        O nó é o trecho da laje sobre cada pilar. Somem a linha de baixo da laje (topo do pilar) e,
+        quando o andar de cima tem pilar no mesmo eixo, a de cima (pé do pilar de cima); as faces
+        do pilar continuam através da laje."""
+        meia = linha.widthF()
+        for i, (laje, pilares) in enumerate(faixas):
+            if laje is None:
+                continue
+            acima = faixas[i + 1][1] if i + 1 < len(faixas) else ()
+            for pilar in pilares:
+                continua = any(abs(o.left() - pilar.left()) < 1.0 and abs(o.right() - pilar.right()) < 1.0
+                               for o in acima)
+                topo = laje.top() - meia if continua else laje.top() + meia / 2
+                no = QRectF(pilar.left() + meia / 2, topo, pilar.width() - meia, laje.bottom() + meia - topo)
+                p.fillRect(no, QColor(CORES.no_corte))
+                p.setPen(linha)
+                y0 = laje.top() - (meia if continua else 0)
+                p.drawLine(QPointF(pilar.left(), y0), QPointF(pilar.left(), laje.bottom() + meia))
+                p.drawLine(QPointF(pilar.right(), y0), QPointF(pilar.right(), laje.bottom() + meia))
 
     @staticmethod
     def _faixa(p: QPainter, contorno: QRectF, laje: QRectF | None, pilares, destacado: bool, linha: QPen) -> None:

@@ -6,6 +6,10 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — Corte esquemático: encontro do pilar com a laje
+- Pedido do Eng. Rodrigo: no corte esquemático, o encontro do pilar com a laje deixa de ter as linhas horizontais e é preenchido em cinza claro (cor `no_corte` do tema); as faces do pilar atravessam a laje. Quando não há pilar em cima (topo do edifício ou do ático), a face superior da laje continua.
+- Teste novo `test_corte_esquematico_preenche_o_encontro_do_pilar_com_a_laje` (lê os pixels do nó e do vão; falha no desenho antigo). Suíte completa verde. Capturas `D2I`, `C3` e `EDIF-2` refeitas.
+
 ## 07/11/2026 — D.2J Modelador pelo pavimento e aba Modelo
 - Duplo clique num pavimento da árvore abre o modelador daquele pavimento, troca para a etapa Modelo, ativa a aba Modelo e faz dele o pavimento de trabalho (MOD-01). O duplo clique no edifício continua abrindo os Dados do edifício.
 - Aba Modelo, a primeira da etapa (MOD-03): Pavimentos (atual, acima, abaixo, regerar), Planta (referência externa, ligar/desligar referências, copiar planta, transformação global), Elementos (renumerar, modos de captura, filtro de seleção), Configurações (parâmetros de visualização), Consistência (consistência da planta, processar o pavimento) e Visualização (modelo 3D). Os comandos saíram das abas antigas, sem duplicar ids.

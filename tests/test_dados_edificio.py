@@ -320,3 +320,31 @@ def test_comando_novo_edificio_e_criacao_do_projeto_abrem_dados_do_edificio(qtbo
     assert [e.nome for e in janela.projeto.edificios] == ["Torre", "Anexo"]
     janela.pilha_desfazer.undo()
     assert [e.nome for e in janela.projeto.edificios] == ["Torre"]
+
+
+def test_corte_esquematico_preenche_o_encontro_do_pilar_com_a_laje(qtbot):
+    """Pedido de 07/11/2026: no encontro do pilar com a laje não há linha horizontal; o nó é
+    preenchido em cinza claro e as faces do pilar atravessam a laje."""
+    from PySide6.QtGui import QColor
+
+    from estructo_ui.corte_esquematico import CorteEsquematico
+    from estructo_ui.tema import CORES
+    e = Edificio("Torre", "Residencial", pavimentos=[
+        Pavimento("Térreo", 0.0, 3.0, "Térreo"), Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=4)])
+    w = CorteEsquematico()
+    qtbot.addWidget(w)
+    w.resize(520, 1100)
+    w.mostrar(e, None)
+    imagem = w.grab().toImage()
+    g = w.geometria()
+    andar = g.andares[2]                                   # um tipo com outro tipo em cima
+    for pilar in andar.pilares:
+        cx = int(pilar.center().x())
+        for y in (andar.laje.top(), andar.laje.center().y(), andar.laje.bottom()):
+            cor = imagem.pixelColor(cx, int(round(y)))
+            assert cor.lightness() > 190, (cx, y, cor.name())   # sem linha de encontro (linha: ~140)
+        assert imagem.pixelColor(cx, int(andar.laje.center().y())).name() == QColor(CORES.no_corte).name()
+    # fora do pilar, a linha de baixo da laje continua
+    vao = int((andar.pilares[0].right() + andar.pilares[1].left()) / 2)
+    yb = int(andar.laje.bottom())
+    assert min(imagem.pixelColor(vao, y).lightness() for y in range(yb - 1, yb + 2)) < 200   # fundo branco: 255

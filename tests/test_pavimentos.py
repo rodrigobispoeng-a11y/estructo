@@ -136,7 +136,7 @@ def test_janela_principal_aplica_com_desfazer(qtbot, monkeypatch):
     qtbot.addWidget(jp)
     projeto = _projeto(edificio_exemplo())
     jp.definir_projeto(projeto)
-    no = jp.nos["Pavimentos"].child(0)
+    no = jp.nos["Edifícios"].child(0)
     assert [no.child(i).text() for i in range(no.rowCount())] == ["Cobertura", "Tipo (×8)", "Térreo"]
 
     def exec_falso(self):
@@ -145,7 +145,7 @@ def test_janela_principal_aplica_com_desfazer(qtbot, monkeypatch):
     monkeypatch.setattr(JanelaEdificio, "exec", exec_falso)
     jp.registro.executar("projeto.pavimentos")
     assert projeto.edificios[0].nome == "Torre B"
-    assert jp.nos["Pavimentos"].child(0).text() == "Torre B"
+    assert jp.nos["Edifícios"].child(0).text() == "Torre B"
     jp.pilha_desfazer.undo()
     assert projeto.edificios[0].nome == "Torre"
 

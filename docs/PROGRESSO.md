@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — D.2D Tela inicial revista (ADR-0003 rev. 1)
+- Pedido do Eng. Rodrigo (captura da tela do D.3): não gostou da barra de etapas na lateral; quer a tela inicial com o 3D da estrutura escolhida na árvore de edifícios, o elemento escolhido (viga, pilar, laje, formas) na tela principal, a lateral com a árvore e miniaturas dos itens da subpasta, e o clique na tela abrindo o editor gráfico ou o modelador (formas). As etapas vão para a parte superior.
+- `estructo_ui/navegador.py` (novo): `alvo_do_item` (o que a vista mostra e qual editor o clique abre), miniaturas esquemáticas por tipo, `PainelMiniaturas`, `VistaPrincipal`.
+- `janela_principal.py`: barra de etapas horizontal entre a barra azul e o ribbon; painel "Edifícios" com árvore (Edifícios › Edifício › Pavimento › Formas, Pilares, Vigas, Lajes) e miniaturas embaixo; a divisão Planta/3D saiu e o centro é a vista principal única; clique na vista troca para a etapa do editor (Modelo ou Armaduras) e avisa "em construção". `VERSAO_LAYOUT` = 2 (o layout salvo antes volta ao padrão).
+- Pilares ficam em cada pavimento por enquanto (como pedido: viga, pilar, laje, formas); Fundações entram com os elementos.
+- ADR-0003 ganhou a "Revisão 1"; ACESSO-FERRAMENTAS 3.2, 3.11 e 8, PLANEJAMENTO 3.2 e TESTAR D.3 atualizados.
+- Testes: `tests/test_navegador.py` (11) e ajustes de posição nos testes de etapas, árvore, vistas e painéis. Suíte: 401 passando.
+- Capturas: `NAV-1` (nova), `B2`, `B6`, `D2B-1-2`, `D2B-3` refeitas.
+- Pendência: o D.3 continua aguardando o aceite do Eng. Rodrigo, agora com esta tela.
+
 ## 05/11/2026 — Correção: tema claro com o Windows em modo escuro
 - Relato do Eng. Rodrigo (captura): no assistente "Novo projeto" o fundo das páginas ficou escuro e os rótulos (Cidade, UF, Endereço) ficaram ilegíveis. Causa: com o Windows em modo escuro, o Qt entrega a paleta escura do sistema; o Fusion pinta com ela o que a QSS não cobre (páginas do QWizard), e a QSS põe texto escuro por cima.
 - `estructo_ui/tema/qt.py`: `aplicar_tema` força o esquema claro (`styleHints().setColorScheme(Light)`, que também clareia a barra de título) e aplica `paleta_clara()`, montada com os tokens do tema.

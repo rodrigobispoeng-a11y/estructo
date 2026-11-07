@@ -50,15 +50,16 @@ def test_paineis_nas_areas_do_conceito_a(janela):
 def test_arvore_tem_os_nos_do_projeto(janela):
     raiz = janela.modelo_arvore.item(0)
     nomes = [raiz.child(i).text() for i in range(raiz.rowCount())]
-    assert nomes[:3] == ["Critérios", "Materiais", "Pavimentos"]
+    assert nomes[:3] == ["Edifícios", "Critérios", "Materiais"]   # ADR-0003 rev. 1
     assert "Pranchas" in nomes
 
 
-def test_vistas_identificadas_em_construcao(janela):
+def test_vista_principal_unica_identificada_em_construcao(janela):
     from PySide6.QtWidgets import QFrame
-    for tipo in ("planta", "3d"):
-        aviso = janela.findChild(QFrame, f"avisoConstrucao_{tipo}")
-        assert aviso is not None and aviso.isVisible()
+    assert janela.centralWidget() is janela.vista_principal     # sem a divisão Planta/3D
+    aviso = janela.findChild(QFrame, "avisoConstrucao_3d")
+    assert aviso is not None and aviso.isVisible()
+    assert janela.findChild(QFrame, "avisoConstrucao_planta") is None
 
 
 def test_comando_ainda_nao_implementado_avisa(janela, qtbot):

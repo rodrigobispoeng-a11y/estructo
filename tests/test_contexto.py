@@ -40,7 +40,7 @@ def _selecionar(janela, *itens):
 
 
 def _pavimentos(janela):
-    torre = janela.nos["Pavimentos"].child(0)
+    torre = janela.nos["Edifícios"].child(0)
     return torre, [torre.child(i) for i in range(torre.rowCount())]   # de cima para baixo
 
 

@@ -1,5 +1,5 @@
 # ADR-0003 — Arquitetura de acesso às ferramentas
-Estado: Aprovado por Eng. Rodrigo em 05/11/2026 (as dez decisões da seção 8, sem ajustes) | Proposto em: 05/11/2026 | Gate: G00 (Fase D, antes do aceite da interface D.3)
+Estado: Aprovado por Eng. Rodrigo em 05/11/2026 (as dez decisões da seção 8, sem ajustes); revisão 1 em 07/11/2026 (disposição da janela, ver abaixo) | Proposto em: 05/11/2026 | Gate: G00 (Fase D, antes do aceite da interface D.3)
 
 ## Problema
 O programa final terá centenas de comandos e de critérios, como o TQS (só o modelador do TQS V22
@@ -45,6 +45,24 @@ decisões da seção 8 daquele documento.
 - A D.1 vira Arquivo → Preferências.
 - Novo item D.2B no ROADMAP (reorganização do shell), antes do aceite D.3.
 - Limites de crescimento verificados por teste (etapas, abas, grupos, comandos na busca).
+
+## Revisão 1 — 07/11/2026 (pedido do Eng. Rodrigo)
+Ao ver a tela do D.3, o Eng. Rodrigo recusou a barra de etapas vertical à esquerda e a área
+central dividida em Planta e 3D. Mudou só a disposição; as dez decisões continuam valendo.
+- **Barra de etapas:** sai da esquerda e vira uma faixa horizontal logo abaixo da barra azul,
+  acima do ribbon (mesmas 8 etapas, `Ctrl+1` a `Ctrl+8`). Muda a decisão 1 só na posição.
+- **Lateral esquerda = painel Edifícios:** árvore de edifícios (Projeto › Edifícios › Edifício ›
+  Pavimento › Formas, Pilares, Vigas, Lajes; depois Critérios, Materiais, Seções e os demais
+  nós) e, embaixo, as **miniaturas dos itens da subpasta** selecionada, como o Gerenciador do TQS.
+  Clicar numa miniatura seleciona o item na árvore; duplo clique abre o editor dele.
+- **Área central = vista principal única:** mostra o item escolhido na árvore (3D da estrutura,
+  3D do pavimento, planta de formas ou o grupo de elementos). Sem seleção, a estrutura inteira.
+- **Clique na vista abre o editor:** planta de formas, edifício e pavimento abrem o modelador
+  (etapa Modelo); vigas, pilares e lajes abrem o editor gráfico do elemento (etapa Armaduras).
+  A Planta + 3D simultâneo do objetivo G05A passa a ser o arranjo **dentro do modelador**, não a
+  tela inicial.
+- Enquanto não houver renderer (ADR do G02), a vista e os editores ficam "em construção" e as
+  miniaturas são esquemas fixos por tipo, não o modelo do usuário.
 
 ## Condição de revisão
 Rever se o teste dos 20 comandos (seção 6 do documento) falhar no protótipo, ou se alguma etapa

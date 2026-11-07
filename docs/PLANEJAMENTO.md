@@ -97,11 +97,11 @@ Decisão de 05/11/2026: a implementação será feita por agentes de IA trabalha
 | Região | Responsabilidade |
 |---|---|
 | Barra superior | Projeto ativo, salvar, desfazer/refazer e pesquisa de comandos; [v0.6] seletor de pavimento e nível, botão Processar |
-| [v0.6] Barra de etapas | Faixa vertical à esquerda: Projeto, Modelo, Cargas, Análise, Dimensionamento, Armaduras, Documentação, BIM, com o estado de cada etapa (em dia, desatualizada, com erro) |
+| [v0.6] Barra de etapas | [rev. 07/11/2026: faixa horizontal abaixo da barra superior] Faixa vertical à esquerda: Projeto, Modelo, Cargas, Análise, Dimensionamento, Armaduras, Documentação, BIM, com o estado de cada etapa (em dia, desatualizada, com erro) |
 | Ribbon | Comandos da etapa ativa, com grupos em ordem fixa e lançador ⚙ de critérios por grupo; [v0.6] aba contextual `Modificar \| <tipo>` quando há seleção |
 | [v0.6] Barra de opções | Dados do próximo elemento enquanto um comando de criação está ativo (o "elemento atual" do TQS) |
-| Árvore esquerda | Obras, edifícios, pavimentos, elementos, armaduras, referências e saídas |
-| Área central | Planta, cortes, elevações, detalhamento, tabelas e 3D |
+| Árvore esquerda | Obras, edifícios, pavimentos, elementos, armaduras, referências e saídas; [rev. 07/11/2026] com miniaturas dos itens da subpasta embaixo |
+| Área central | Planta, cortes, elevações, detalhamento, tabelas e 3D; [rev. 07/11/2026] na tela inicial, vista única do item escolhido na árvore, e o clique abre o modelador ou o editor gráfico (ADR-0003 rev. 1) |
 | Inspector direito | Propriedades do objeto ou da seleção múltipla |
 | Área inferior | Comandos, ocorrências, processamento e tabelas |
 | Barra de estado | Unidades, coordenadas, capturas, contexto e validade dos resultados |

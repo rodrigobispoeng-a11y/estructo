@@ -60,7 +60,7 @@ def test_restaurar_layout_padrao(qtbot, configuracoes):
 def test_menu_de_paineis_lista_todos(qtbot, configuracoes):
     j = _janela(qtbot, configuracoes)
     textos = [a.text() for a in j.menu_paineis.actions()]
-    assert textos == ["Projeto", "Propriedades", "Ocorrências", "Processamento", "Comandos"]
+    assert textos == ["Edifícios", "Propriedades", "Ocorrências", "Processamento", "Comandos"]
 
 
 def test_troca_de_aba_preserva_selecao(qtbot, configuracoes):

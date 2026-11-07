@@ -59,6 +59,14 @@ def criar(nome: str):
             janela.ribbon.setCurrentIndex(1 if nome == "aba_pilares" else 2)
         janela.statusBar().clearMessage()
         return janela
+    if nome == "padroes_titulo":     # 07/11/2026: prefixo, sufixo e nota por tipo de elemento
+        from estructo.modelo import Projeto
+        from estructo_ui.janelas.titulos import JanelaPadroesTitulo
+        projeto = Projeto()
+        projeto.padroes_titulo[0].nota = "fck 40 MPa"
+        janela = JanelaPadroesTitulo(projeto, "Pilar")
+        janela.campos["Pilar"]["sufixo"].setText("-A")
+        return janela
     if nome == "aba_modelo":      # D.2J: duplo clique no pavimento, aba Modelo, filtro e processar travado
         from estructo.modelo import Edificio, Obra, Pavimento, Projeto, adicionar_edificio
         from estructo_ui.janela_principal import JanelaPrincipal

@@ -13,6 +13,7 @@ from typing import Any
 
 from estructo.geometria.secoes import SecaoInvalida, validar_parametros
 from estructo.modelo.elementos import LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
+from estructo.modelo.titulos import PadraoTitulo, padroes_iniciais
 from estructo.criterios import POR_CHAVE as POR_CHAVE_CRITERIO
 from estructo.funcionalidades import OBRIGATORIAS as FUNCIONALIDADES_OBRIGATORIAS
 from estructo.funcionalidades import PADRAO_PROJETO_NOVO as PADRAO_FUNCIONALIDADES
@@ -232,6 +233,8 @@ class Projeto:
     incendio: Incendio = field(default_factory=Incendio)
     # D.2B.6: opcionais ligadas (concreto armado é implícito); estructo.funcionalidades
     funcionalidades: list[str] = field(default_factory=lambda: list(PADRAO_FUNCIONALIDADES))
+    # títulos dos elementos: prefixo, sufixo e nota por tipo (07/11/2026)
+    padroes_titulo: list[PadraoTitulo] = field(default_factory=padroes_iniciais)
     revisao: int = 0
     id: str = field(default_factory=novo_id)
 
@@ -268,6 +271,12 @@ def validar(projeto: Projeto) -> list[Problema]:
     for nome in ("norte", "origem_x", "origem_y", "cota_referencia"):
         if not _finito(getattr(projeto, nome)):
             p.append(Problema(ERRO, nome, "Valor numérico inválido."))
+    tipos_titulo = [t.tipo for t in projeto.padroes_titulo]
+    for i, padrao in enumerate(projeto.padroes_titulo):
+        for erro in padrao.validar():
+            p.append(Problema(ERRO, f"padroes_titulo[{i}]", erro))
+        if tipos_titulo.count(padrao.tipo) > 1 and tipos_titulo.index(padrao.tipo) == i:
+            p.append(Problema(ERRO, f"padroes_titulo[{i}]", f"Padrão de títulos de {padrao.tipo} repetido."))
     from estructo.unidades import GRANDEZAS, MAX_CASAS
     for nome, unidade in projeto.unidades.items():
         if nome not in GRANDEZAS or unidade not in GRANDEZAS[nome].fatores:

@@ -175,3 +175,80 @@ def test_desnivel_do_topo_com_icone_de_ajuda_e_ilustracao(janela):
     assert "Positivo" in dica and "−XX cm" in dica and "+XX cm" in dica and "desnivel.svg" in dica
     assert not QImage(str(figura_ajuda("desnivel"))).isNull()
     assert insp.findChild(QLabel, "ajuda_b") is None          # só onde há texto de ajuda
+
+
+def test_botao_proximo_titulo_disponivel(janela):
+    """Pedido de 07/11/2026: botão ao lado do Nome busca o menor título livre."""
+    from PySide6.QtWidgets import QToolButton
+    for _ in range(3):
+        janela.registro.executar("modelagem.pilar")
+        janela.barra_opcoes.aceitar()
+    janela.barra_opcoes.cancelar()
+    e = janela.projeto.edificios[0]
+    e.pilares[1].nome = "P7"                                   # P2 fica livre
+    janela._selecionar_dado(("pilar", e.id, e.pilares[2].id))  # P3
+    insp = janela.inspector
+    insp.findChild(QToolButton, "acao_nome_proximo_titulo").click()
+    assert insp.campos["nome"].text() == "P2" and insp.barra.botao_aplicar.isEnabled()
+    insp.barra.botao_aplicar.click()
+    assert e.pilares[2].nome == "P2"
+    janela.pilha_desfazer.undo()
+    assert e.pilares[2].nome == "P3"
+
+
+def test_padrao_de_titulos_vale_para_novos_elementos(janela, qtbot, monkeypatch):
+    from PySide6.QtWidgets import QDialog, QToolButton
+    from estructo_ui.janelas.titulos import JanelaPadroesTitulo
+    janela.registro.executar("modelagem.pilar")
+    janela.barra_opcoes.aceitar()
+    janela.barra_opcoes.cancelar()
+    abertas = []
+
+    def executar(self):
+        abertas.append(self)
+        self.campos["Pilar"]["prefixo"].setText("PC")
+        self.campos["Pilar"]["sufixo"].setText("-A")
+        self.campos["Pilar"]["nota"].setText("fck 40 MPa")
+        self.campos["Pilar"]["nota_em"].setCurrentText("Detalhamento")
+        assert self.campos["Pilar"]["exemplo"].text().strip().startswith("PC1-A")
+        assert self.barra.botao_aplicar.isEnabled()
+        return QDialog.DialogCode.Accepted
+    monkeypatch.setattr(JanelaPadroesTitulo, "exec", executar)
+    janela.inspector.findChild(QToolButton, "acao_nome_padrao_titulo").click()
+    assert abertas and abertas[0].tabela.currentRow() == 0          # abriu na linha do Pilar
+    padrao = janela.projeto.padroes_titulo[0]
+    assert (padrao.prefixo, padrao.sufixo, padrao.nota_para("Detalhamento")) == ("PC", "-A", "fck 40 MPa")
+    janela.registro.executar("modelagem.pilar")
+    janela.barra_opcoes.aceitar()
+    assert janela.projeto.edificios[0].pilares[-1].nome == "PC1-A"
+    janela.barra_opcoes.cancelar()
+    janela.pilha_desfazer.undo()                                       # desfaz a inserção
+    janela.pilha_desfazer.undo()                                       # desfaz o padrão
+    assert janela.projeto.padroes_titulo[0].prefixo == "P"
+
+
+def test_padrao_invalido_nao_libera_ok(qtbot):
+    from estructo.modelo import Projeto
+    from estructo_ui.janelas.titulos import JanelaPadroesTitulo
+    j = JanelaPadroesTitulo(Projeto(), "Viga")
+    qtbot.addWidget(j)
+    assert not j.barra.botao_aplicar.isEnabled()                       # nada alterado
+    j.campos["Viga"]["prefixo"].setText("V1")
+    assert not j.barra.botao_aplicar.isEnabled() and "algarismo" in j.erros.text()
+
+
+def test_proximo_titulo_de_viga_conta_so_a_propria_planta(janela):
+    from PySide6.QtWidgets import QToolButton
+    e = janela.projeto.edificios[0]
+    e.pavimentos[0].vigas.append(jel.nova_viga(e.pavimentos[0]))         # V1 no térreo
+    combo = janela.barra_topo.pavimento
+    combo.setCurrentIndex(combo.findData(e.pavimentos[1].id))
+    janela.registro.executar("modelagem.viga")
+    janela.barra_opcoes.campos["dfs"].editor.clear()
+    janela.barra_opcoes.aceitar()
+    janela.barra_opcoes.cancelar()
+    viga = e.pavimentos[1].vigas[0]
+    viga.nome = "V5"
+    janela._selecionar_dado(("viga", e.id, e.pavimentos[1].id, viga.id))
+    janela.inspector.findChild(QToolButton, "acao_nome_proximo_titulo").click()
+    assert janela.inspector.campos["nome"].text() == "V1"                  # V1 do térreo não conta

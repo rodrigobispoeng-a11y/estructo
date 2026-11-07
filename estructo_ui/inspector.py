@@ -113,6 +113,7 @@ class Inspector(QWidget):
     """Mostra e edita as propriedades da seleção. `aplicado` leva {chave: valor interno}."""
 
     aplicado = Signal(dict)
+    acaoCampo = Signal(str, str)        # (chave do campo, ação) dos botões ao lado do campo
 
     def __init__(self) -> None:
         super().__init__()
@@ -180,7 +181,7 @@ class Inspector(QWidget):
                 campo = self._criar_campo(p, valores[p.chave])
                 campo.setObjectName(f"campo_{p.chave}")
                 self.campos[p.chave] = campo
-                grupo.formulario.addRow(self._rotulo(p), campo)
+                grupo.formulario.addRow(self._rotulo(p), self._com_botoes(p, campo))
                 if p.editavel:
                     self.barra.acompanhar(campo)
                     if isinstance(campo, CampoTexto):
@@ -197,6 +198,31 @@ class Inspector(QWidget):
                 if hasattr(campo, "alterado") and campo.alterado()}
 
     # --- interno -----------------------------------------------------------------------
+    def _com_botoes(self, p, campo: QWidget) -> QWidget:
+        """Campo com botões de ação ao lado (ex.: próximo título e padrão de títulos no Nome)."""
+        if not p.botoes or len(self.objetos) != 1:
+            return campo
+        caixa = QWidget()
+        linha = QHBoxLayout(caixa)
+        linha.setContentsMargins(0, 0, 0, 0)
+        linha.setSpacing(2)
+        linha.addWidget(campo, 1)
+        for acao, nome_icone, dica in p.botoes:
+            botao = QToolButton()
+            botao.setObjectName(f"acao_{p.chave}_{acao}")
+            botao.setIcon(icone(nome_icone))
+            botao.setToolTip(dica)
+            botao.setAutoRaise(True)
+            botao.clicked.connect(lambda *_, c=p.chave, a=acao: self.acaoCampo.emit(c, a))
+            linha.addWidget(botao)
+        return caixa
+
+    def preencher(self, chave: str, texto: str) -> None:
+        """Escreve no campo como se fosse digitado (marca alterado; o usuário confirma com Aplicar)."""
+        campo = self.campos[chave]
+        campo.setText(texto)
+        campo.textEdited.emit(texto)
+
     @staticmethod
     def _rotulo(p) -> QWidget:
         rotulo = QLabel(p.rotulo)

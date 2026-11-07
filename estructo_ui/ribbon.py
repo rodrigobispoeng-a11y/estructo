@@ -154,6 +154,8 @@ ETAPAS: tuple[Etapa, ...] = (
                                    _p("modelo.transformacao_global", "Transformação global", "eixos",
                                       palavras=("mover planta", "rodar planta")))),
             GrupoRibbon("Elementos", (_p("modelagem.numeracao", "Renumerar", "menu", palavras=("numeração",)),
+                                      _p("modelagem.padrao_titulos", "Padrão de títulos", "padrao_titulo",
+                                         palavras=("prefixo", "sufixo", "nomenclatura", "nome")),
                                       _p("modelo.capturas", "Modos de captura", "selecionar", palavras=("snap", "osnap")),
                                       _p("editar.filtro", "Filtro de seleção", "camadas",
                                          palavras=("só vigas", "só pilares", "bloquear seleção")))),

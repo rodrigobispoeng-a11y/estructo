@@ -212,6 +212,9 @@ class Incendio:
 class Projeto:
     obra: Obra = field(default_factory=Obra)
     perfil_unidades: str = "TQS"
+    # D.2G: unidade e casas decimais por grandeza (vazio = as do perfil e as de cada campo)
+    unidades: dict[str, str] = field(default_factory=dict)
+    casas_decimais: dict[str, int] = field(default_factory=dict)
     norma: str = PERFIS_NORMA[0]
     norte: float = 0.0                       # rad, ângulo do norte em relação ao eixo Y do projeto
     origem_x: float = 0.0                    # m, coordenadas da origem local no referencial da obra
@@ -262,6 +265,13 @@ def validar(projeto: Projeto) -> list[Problema]:
     for nome in ("norte", "origem_x", "origem_y", "cota_referencia"):
         if not _finito(getattr(projeto, nome)):
             p.append(Problema(ERRO, nome, "Valor numérico inválido."))
+    from estructo.unidades import GRANDEZAS, MAX_CASAS
+    for nome, unidade in projeto.unidades.items():
+        if nome not in GRANDEZAS or unidade not in GRANDEZAS[nome].fatores:
+            p.append(Problema(ERRO, f"unidades.{nome}", f"Unidade {unidade!r} não serve para {nome}."))
+    for nome, casas in projeto.casas_decimais.items():
+        if nome not in GRANDEZAS or not isinstance(casas, int) or isinstance(casas, bool) or not 0 <= casas <= MAX_CASAS:
+            p.append(Problema(ERRO, f"casas_decimais.{nome}", f"Casas decimais de {nome}: inteiro de 0 a {MAX_CASAS}."))
     if not projeto.edificios:
         p.append(Problema(ERRO, "edificios", "Nenhum edifício cadastrado."))
     for i, e in enumerate(projeto.edificios):

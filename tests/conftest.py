@@ -25,3 +25,12 @@ def dados_do_edificio_sem_bloquear(monkeypatch):
     Testes que precisam da janela trocam `exec` por conta própria."""
     from estructo_ui.janelas.edificio import JanelaEdificio
     monkeypatch.setattr(JanelaEdificio, "exec", lambda self: 0)
+
+
+@pytest.fixture(autouse=True)
+def apresentacao_de_unidades_padrao():
+    """A apresentação de unidades é global (a do projeto aberto): cada teste começa no TQS."""
+    import estructo.unidades as u
+    u.definir_apresentacao()
+    yield
+    u.definir_apresentacao()

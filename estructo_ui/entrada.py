@@ -106,7 +106,7 @@ class CampoNumerico(QWidget):
     def _exibido(self, valor) -> str:
         if valor is VALOR_MISTO or valor is None:
             return repr(valor)
-        return u.formatar_numero(u.de_interna(valor, self.grandeza, self.unidade), self.casas)
+        return u.formatar_numero(u.de_interna(valor, self.grandeza, self.unidade), u.casas_de_apresentacao(self.grandeza, self.casas))
 
     def alterado(self) -> bool:
         # compara o que se vê: redigitar "1,02 tf" sobre 10 kN não é alteração
@@ -124,7 +124,7 @@ class CampoNumerico(QWidget):
         else:
             self.editor.setPlaceholderText("")
             self.editor.setText("" if valor is None else
-                                u.formatar_numero(u.de_interna(valor, self.grandeza, self.unidade), self.casas))
+                                u.formatar_numero(u.de_interna(valor, self.grandeza, self.unidade), u.casas_de_apresentacao(self.grandeza, self.casas)))
         self._definir_estado(None)
 
     def definir_unidade(self, unidade: str) -> None:
@@ -139,7 +139,7 @@ class CampoNumerico(QWidget):
     # --- interno -----------------------------------------------------------------------
     def _limites_texto(self, valor_interno: float) -> str | None:
         def ap(v: float) -> str:
-            return f"{u.formatar_numero(u.de_interna(v, self.grandeza, self.unidade), self.casas)} {self.unidade}".strip()
+            return f"{u.formatar_numero(u.de_interna(v, self.grandeza, self.unidade), u.casas_de_apresentacao(self.grandeza, self.casas))} {self.unidade}".strip()
         if self.minimo is not None:
             if valor_interno < self.minimo or (not self.minimo_inclusivo and valor_interno == self.minimo):
                 sinal = "≥" if self.minimo_inclusivo else ">"
@@ -175,7 +175,7 @@ class CampoNumerico(QWidget):
 
     def _ao_terminar(self) -> None:
         if self._valido and isinstance(self._valor, float):
-            self.editor.setText(u.formatar_numero(u.de_interna(self._valor, self.grandeza, self.unidade), self.casas))
+            self.editor.setText(u.formatar_numero(u.de_interna(self._valor, self.grandeza, self.unidade), u.casas_de_apresentacao(self.grandeza, self.casas)))
 
     def _definir_estado(self, erro: str | None) -> None:
         valido = erro is None
@@ -353,7 +353,7 @@ class ModeloTabela(QAbstractTableModel):
             return str(valor)
         if isinstance(valor, str):  # texto inválido guardado para correção
             return valor
-        return u.formatar_numero(u.de_interna(valor, coluna.grandeza, coluna.unidade_efetiva()), coluna.casas)
+        return u.formatar_numero(u.de_interna(valor, coluna.grandeza, coluna.unidade_efetiva()), u.casas_de_apresentacao(coluna.grandeza, coluna.casas))
 
     def data(self, indice, papel=Qt.ItemDataRole.DisplayRole):
         r, k = indice.row(), indice.column()
@@ -410,7 +410,7 @@ class ModeloTabela(QAbstractTableModel):
 
     @staticmethod
     def _ap(coluna: Coluna, interno: float) -> str:
-        return f"{u.formatar_numero(u.de_interna(interno, coluna.grandeza, coluna.unidade_efetiva()), coluna.casas)} {coluna.unidade_efetiva()}"
+        return f"{u.formatar_numero(u.de_interna(interno, coluna.grandeza, coluna.unidade_efetiva()), u.casas_de_apresentacao(coluna.grandeza, coluna.casas))} {coluna.unidade_efetiva()}"
 
     def adicionar_linha(self, linha: dict[str, Any] | None = None) -> None:
         self.beginInsertRows(QModelIndex(), len(self.linhas), len(self.linhas))

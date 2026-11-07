@@ -428,8 +428,14 @@ class JanelaPrincipal(QMainWindow):
         alterado = self.projeto is not None and not self.pilha_desfazer.isClean()
         self.item_projeto.setText(nome)
         self.barra_topo.titulo.setText(f"{TITULO} | {nome}{' *' if alterado else ''}")
-        perfil = self.projeto.perfil_unidades if self.projeto else "TQS"
-        self.unidades.setText(f"Unidades: {unidade_de_apresentacao('forca', perfil)} · m · cm")
+        import estructo.unidades as un
+        if self.projeto is not None:      # apresentação ativa = a do projeto (D.2G)
+            un.definir_apresentacao(un.tabela_de_unidades(self.projeto.perfil_unidades, self.projeto.unidades),
+                                    self.projeto.casas_decimais)
+        else:
+            un.definir_apresentacao()
+        self.unidades.setText(f"Unidades: {unidade_de_apresentacao('forca')} · "
+                              f"{unidade_de_apresentacao('comprimento')} · {unidade_de_apresentacao('dimensao_secao')}")
         self.lista_ocorrencias.clear()
         ligadas = fn.ligadas(self.projeto.funcionalidades) if self.projeto else None
         if ligadas != self.ribbon.ligadas:
@@ -554,6 +560,14 @@ class JanelaPrincipal(QMainWindow):
         if self.projeto is None or alvo is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return
+        if alvo.editor in ("Dados do edifício", "Critérios"):   # pastas Dados e Critérios do pavimento
+            if alvo.editor == "Critérios":
+                self.editar_criterios()
+            else:
+                itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
+                dado = itens[0].data() if itens else None
+                self.editar_edificio(dado[1] if isinstance(dado, tuple) and len(dado) > 1 else None)
+            return
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao) and aba.alvo.chave == alvo.chave:
@@ -642,6 +656,10 @@ class JanelaPrincipal(QMainWindow):
             self.editar_durabilidade()
         elif isinstance(dado, tuple) and dado[0] in ("edificio", "pavimento"):
             self.editar_edificio(dado[1])
+        elif isinstance(dado, tuple) and dado[0] == "grupo" and dado[-1] == "dados":
+            self.editar_edificio(dado[1])
+        elif isinstance(dado, tuple) and dado[0] == "grupo" and dado[-1] == "criterios_pavimento":
+            self.editar_criterios()
         elif isinstance(dado, tuple) and dado[0] in ("grupo", "pasta_edificio"):
             self.abrir_editor(alvo_do_item(dado, self._rotulos))
 
@@ -658,6 +676,16 @@ class JanelaPrincipal(QMainWindow):
         janela = JanelaEdificio(alvo, self, self.projeto)
         if janela.exec():
             self.pilha_desfazer.push(SubstituirEdificio(self.projeto, alvo, janela.edificio()))
+
+    def editar_unidades(self) -> None:
+        """Unidades do projeto por categoria, com casas decimais (D.2G)."""
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        from estructo_ui.janelas.unidades import JanelaUnidades, SubstituirUnidades
+        janela = JanelaUnidades(self.projeto, self)
+        if janela.exec():
+            self.pilha_desfazer.push(SubstituirUnidades(self.projeto, *janela.resultado()))
 
     def novo_edificio(self) -> None:
         """Novo edifício: os Dados do edifício abrem já na criação, com a opção de template."""
@@ -944,6 +972,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.edificio", self.editar_edificio)
         r.definir_acao("projeto.pavimentos", self.editar_edificio)
         r.definir_acao("projeto.novo_edificio", self.novo_edificio)
+        r.definir_acao("projeto.unidades", self.editar_unidades)
         r.definir_acao("projeto.materiais", self.editar_materiais)
         r.definir_acao("projeto.secoes", self.editar_secoes)
         r.definir_acao("projeto.criterios", self.editar_criterios)

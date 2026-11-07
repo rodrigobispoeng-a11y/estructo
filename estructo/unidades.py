@@ -54,6 +54,51 @@ PERFIS: dict[str, dict[str, str]] = {
 }
 PERFIL_PADRAO = "TQS"
 
+# Janela "Unidades do projeto" (D.2G, pedido de 07/11/2026): grandezas por categoria, como as
+# Unidades de projeto do TQS. (grandeza, descrição, casas decimais padrão)
+CATEGORIAS_UNIDADES: tuple[tuple[str, tuple[tuple[str, str, int], ...]], ...] = (
+    ("Geometria", (("comprimento", "Comprimento, vão, cota", 3),
+                   ("dimensao_secao", "Dimensão de seção", 1),
+                   ("area_secao", "Área de seção", 2),
+                   ("inercia", "Momento de inércia", 0),
+                   ("angulo", "Ângulo", 2))),
+    ("Armadura", (("comprimento_armadura", "Bitola e cobrimento", 1),)),
+    ("Força", (("forca", "Força", 2),
+               ("momento", "Momento", 2))),
+    ("Cargas", (("forca_por_comprimento", "Carga distribuída por comprimento", 2),
+                ("pressao", "Carga por área, pressão", 2),
+                ("peso_especifico", "Peso específico", 2))),
+    ("Material", (("resistencia", "Resistência e módulo", 1),)),
+    ("Adimensionais", (("adimensional", "Coeficientes e razões", 3),)),
+)
+CASAS_PADRAO = {g: casas for _, itens in CATEGORIAS_UNIDADES for g, _, casas in itens}
+MAX_CASAS = 6
+
+# Apresentação ativa (a do projeto aberto). A janela principal troca ao abrir o projeto ou ao
+# mudar as unidades; sem projeto, perfil TQS e casas de cada campo.
+_ATIVA: dict[str, str] = dict(PERFIS[PERFIL_PADRAO])
+_CASAS_ATIVAS: dict[str, int] = {}
+
+
+def tabela_de_unidades(perfil: str, unidades: dict[str, str] | None = None) -> dict[str, str]:
+    """Unidade de cada grandeza: a do perfil base, trocada pelas escolhas do projeto válidas."""
+    tabela = dict(PERFIS.get(perfil, PERFIS[PERFIL_PADRAO]))
+    for nome, unidade in (unidades or {}).items():
+        if nome in GRANDEZAS and unidade in GRANDEZAS[nome].fatores:
+            tabela[nome] = unidade
+    return tabela
+
+
+def definir_apresentacao(tabela: dict[str, str] | None = None, casas: dict[str, int] | None = None) -> None:
+    global _ATIVA, _CASAS_ATIVAS
+    _ATIVA = dict(tabela or PERFIS[PERFIL_PADRAO])
+    _CASAS_ATIVAS = {k: int(v) for k, v in (casas or {}).items() if 0 <= int(v) <= MAX_CASAS}
+
+
+def casas_de_apresentacao(nome_grandeza: str | None, padrao: int) -> int:
+    """Casas decimais do projeto para a grandeza; sem escolha, as do campo."""
+    return _CASAS_ATIVAS.get(nome_grandeza, padrao) if nome_grandeza else padrao
+
 
 def grandeza(nome: str) -> Grandeza:
     try:
@@ -70,7 +115,10 @@ def de_interna(valor: float, nome_grandeza: str, unidade: str) -> float:
     return valor / grandeza(nome_grandeza).fator(unidade)
 
 
-def unidade_de_apresentacao(nome_grandeza: str, perfil: str = PERFIL_PADRAO) -> str:
+def unidade_de_apresentacao(nome_grandeza: str, perfil: str | None = None) -> str:
+    """Unidade na tela. Sem perfil: a apresentação ativa (a do projeto aberto)."""
+    if perfil is None:
+        return _ATIVA.get(nome_grandeza, PERFIS[PERFIL_PADRAO][nome_grandeza])
     return PERFIS[perfil][nome_grandeza]
 
 

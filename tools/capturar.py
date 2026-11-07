@@ -97,6 +97,12 @@ def criar(nome: str):
         janela.tabela.selectRow(2)
         janela.abas.setCurrentIndex(4)      # Cobrimentos
         return janela
+    if nome == "unidades":
+        from estructo.modelo import Projeto
+        from estructo_ui.janelas.unidades import JanelaUnidades
+        janela = JanelaUnidades(Projeto())
+        janela.definir_casas("comprimento", 2)
+        return janela
     if nome == "materiais":
         from estructo.modelo import Obra, Projeto
         from estructo_ui.janelas.materiais import BIBLIOTECA_PADRAO, JanelaMateriais

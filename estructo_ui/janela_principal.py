@@ -455,8 +455,8 @@ class JanelaPrincipal(QMainWindow):
             objetos = [jel.AtributosPilar(edificio, p, self.pavimento_atual) for _, p in pares]
             self.inspector.mostrar(jel.descricao_pilar(edificio), objetos, pares[0][1].nome)
         else:
-            objetos = [jel.AtributosViga(self._elemento(d)[1], self._pavimento_da_viga(d)) for d in dados
-                       if self._elemento(d)[1] is not None]
+            objetos = [jel.AtributosViga(v, self._pavimento_da_viga(d))
+                       for d, v in ((d, self._elemento(d)[1]) for d in dados) if v is not None]
             self.inspector.mostrar(jel.DESCRICAO_VIGA, objetos, pares[0][1].nome)
 
     def _pavimento_da_viga(self, dado: tuple):

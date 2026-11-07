@@ -12,6 +12,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - `Propriedade` ganhou `botoes` (ação, ícone, dica); ícones novos `proximo_titulo` e `padrao_titulo`. Mínimo de dígitos (2 → P01), como a identificação de elementos do TQS V25.
 - Novidades do TQS V25 e V26 resumidas em `docs/inventario/TQS-V25-V26.md`, com o lugar de cada uma no ROADMAP.
 - Testes: `tests/test_titulos.py` e três testes de tela em `tests/test_propriedades_elementos.py`. Capturas `docs/capturas/titulos-propriedades_pilar.png` e `titulos-padroes_titulo.png`.
+- Revisor: reprovado na 1ª rodada (o próximo título comparava texto, e com dígitos trocados P01 colidia com P1); corrigido para comparar pelo número, com teste. Teste novo do escopo de viga por planta.
 - Isopleta do vento: o DXF enviado pelo Eng. Rodrigo fica fora do repositório (DUVIDAS D-13); a aba Vento entrou no ROADMAP como D.2Q.
 
 ## 07/11/2026 — D.2L Abas de lançamento do modelador

@@ -235,3 +235,20 @@ def test_padrao_invalido_nao_libera_ok(qtbot):
     assert not j.barra.botao_aplicar.isEnabled()                       # nada alterado
     j.campos["Viga"]["prefixo"].setText("V1")
     assert not j.barra.botao_aplicar.isEnabled() and "algarismo" in j.erros.text()
+
+
+def test_proximo_titulo_de_viga_conta_so_a_propria_planta(janela):
+    from PySide6.QtWidgets import QToolButton
+    e = janela.projeto.edificios[0]
+    e.pavimentos[0].vigas.append(jel.nova_viga(e.pavimentos[0]))         # V1 no térreo
+    combo = janela.barra_topo.pavimento
+    combo.setCurrentIndex(combo.findData(e.pavimentos[1].id))
+    janela.registro.executar("modelagem.viga")
+    janela.barra_opcoes.campos["dfs"].editor.clear()
+    janela.barra_opcoes.aceitar()
+    janela.barra_opcoes.cancelar()
+    viga = e.pavimentos[1].vigas[0]
+    viga.nome = "V5"
+    janela._selecionar_dado(("viga", e.id, e.pavimentos[1].id, viga.id))
+    janela.inspector.findChild(QToolButton, "acao_nome_proximo_titulo").click()
+    assert janela.inspector.campos["nome"].text() == "V1"                  # V1 do térreo não conta

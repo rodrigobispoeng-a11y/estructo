@@ -21,6 +21,10 @@ def test_digitos_completam_com_zeros():
     p = PadraoTitulo("Pilar", "P", digitos=2)
     assert proximo_titulo(p, ["P01", "P02"]) == "P03" and p.numero("P03") == 3 and p.titulo(120) == "P120"
     assert PadraoTitulo("Pilar", "P", digitos=0).validar()
+    # revisão: trocar os dígitos num projeto com P1 e P2 não pode devolver P01 (= P1); manual: livre é 3 → P03
+    assert proximo_titulo(p, ["P1", "P2"]) == "P03"
+    assert proximo_titulo(PadraoTitulo("Pilar", "P"), ["P01", "P02"]) == "P3"
+    assert proximo_titulo(p, ["P1", "P2"], ignorar="P01") == "P01"
 
 
 def test_nota_por_local_e_validacao():

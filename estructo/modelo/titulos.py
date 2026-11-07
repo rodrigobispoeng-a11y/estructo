@@ -67,8 +67,10 @@ def padrao_do_tipo(padroes: list[PadraoTitulo], tipo: str) -> PadraoTitulo:
 def proximo_titulo(padrao: PadraoTitulo, usados: list[str], ignorar: str | None = None) -> str:
     """Menor número livre (preenche lacunas: com P1, P2 e P4 em uso, devolve P3). `ignorar` é o
     título do próprio elemento, que não conta como em uso."""
-    ocupados = {t.strip() for t in usados if t is not None} - ({ignorar.strip()} if ignorar else set())
+    # compara pelo número, não pelo texto: P1 e P01 são o mesmo título quando o mínimo de dígitos muda
+    proprio = padrao.numero(ignorar) if ignorar else None
+    ocupados = {n for n in (padrao.numero(t) for t in usados if t) if n is not None} - {proprio}
     n = 1
-    while padrao.titulo(n) in ocupados:
+    while n in ocupados:
         n += 1
     return padrao.titulo(n)

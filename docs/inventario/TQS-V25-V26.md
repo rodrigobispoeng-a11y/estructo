@@ -9,7 +9,7 @@ listada aqui é **referência de recurso**, não promessa de paridade: paridade 
 
 | Novidade TQS | Versão | Onde fica no Estructo |
 |---|---|---|
-| Identificação de elementos com prefixo, sufixo e dígitos | V25 | Feito em 07/11/2026: padrão de títulos com prefixo, dígitos, sufixo e próximo título livre |
+| Identificação de elementos com prefixo, sufixo e dígitos | V25 | Feito em 07/11/2026: padrão de títulos com prefixo, dígitos, sufixo e próximo título livre para os quatro tipos; o botão funciona hoje em pilares e vigas (lajes e fundações quando forem lançadas) |
 | Notas associadas a vigas, pilares, lajes e fundações que saem nos desenhos | V25 | Feito em 07/11/2026 (dado): nota do padrão de títulos com local (fôrmas, detalhamento). Desenho no G05A/G11A |
 | Adaptação plástica em vigas | V25 | Campo da viga (D.2K); critério automático no dimensionamento (G08) |
 | Cargas móveis por trem-tipo (NBR 7188:2024) | V25 | Comando Carga móvel registrado (D.2L); cálculo no G05 |

@@ -6,6 +6,41 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — Conferência da NBR 6118:2023 com a Emenda 1:2026
+- VALIDADO por Eng. Rodrigo em 07/11/2026: aceitas as duas mudanças no perfil 2023 (controle rigoroso não reduz o
+  cobrimento, 7.4.7.4; fck entre 50 e 55 MPa aceito, 8.2.5/8.2.8).
+- O Eng. Rodrigo enviou o texto da NBR 6118:2023 com a Emenda 1:2026 (cópia fora do repositório). Resumo dos itens
+  em `docs/inventario/NBR6118-2023-EMENDA1.md`, só com números de item e palavras nossas.
+- Resolvidas: D-01 (materiais), D-03 (fck entre 50 e 55 no perfil 2023), D-04 (padrões dos critérios), D-11 (no perfil
+  2023) e D-12 (água: nota c da tabela 7.2, CAA IV). D-02 resolvida, mas com duas hipóteses que continuam.
+- Mudanças no cálculo (perfil "NBR 6118:2023 + Emenda 2026"; o perfil 2014 não muda):
+  - fct,m acima de 50 MPa = 2,12·ln[1 + 0,1·(fck + 8)] (8.2.5). Oráculo calculado à mão no teste: C60 = 4,3547 MPa
+    (era 4,2997 com a expressão da 2014).
+  - fck entre 50 e 55 MPa passa a ser aceito, porque a 2023 divide as faixas em ≤ 50 e > 50.
+  - O Δc = 5 mm do controle rigoroso (7.4.7.4) não reduz mais o cobrimento, porque na 2023 só vale para estruturas da
+    NBR 9062. A origem e a dica da caixa de controle dizem isso.
+  - As origens passam a citar "NBR 6118:2023 <item>" no lugar de "2014 … a conferir".
+- Ainda não aplicado (hipótese conservadora): a redução de até 5 mm com concreto acima da classe mínima (parágrafo
+  depois da tabela 7.2 na 2023). Fica para decisão do Eng. Rodrigo.
+- Testes ajustados com o oráculo do texto da 2023: materiais, durabilidade, critérios e validação do pilar e do
+  edifício.
+- Ajustes da revisão: argumento `norma` obrigatório em `resistencia_tracao_media` e `fck_em_faixa_indefinida`;
+  caixa "controle rigoroso" fica cinza no perfil 2023 (com o motivo na dica); material entre C50 e C55 é rejeitado se
+  o projeto ou algum edifício usa o perfil 2014; origens sem "2014" onde o valor vale para as duas edições.
+- AGUARDA VALIDAÇÃO: Eng. Rodrigo aceitar as duas mudanças de comportamento no perfil 2023 que vêm do texto da norma
+  (controle rigoroso deixa de reduzir o cobrimento, 7.4.7.4; fck entre 50 e 55 MPa passa a ser aceito, 8.2.5/8.2.8).
+
+## 07/11/2026 — D.2N Menu superior Ferramentas
+- Botão **Ferramentas** na barra superior, ao lado do Arquivo (FER-01). Menu em três blocos: compactar e restaurar
+  modelo | editor de folhas e editor de listagens do modelo | modelos de carimbo, modelos de notas e blocos de
+  detalhes típicos. Os sete comandos estão no registro (`MENU_FERRAMENTAS` em `estructo_ui/comandos.py`), entram na
+  busca da barra superior e informam "em construção" até os gates (G.15 para compactar/restaurar; G.6 e G.10 para os
+  editores).
+- Ícones novos: ferramentas, compactar, restaurar, listagem, carimbo, notas e blocos.
+- Decisão de interface: a busca da barra superior passou de 260 para 220 px para o título da obra e o Processar
+  caberem em 1366 px com o botão novo.
+- Testes: `tests/test_menu_ferramentas.py`. Captura: `docs/capturas/D2N-menu-ferramentas.png`.
+
 ## 07/11/2026 — D.2M Aba Ver no estilo do Revit
 - Aba Ver com os grupos Interface (Interface do usuário, que liga e desliga os painéis; Tema claro/escuro; Restaurar layout), Janelas (Vistas lado a lado; Vista 3D em janela separada, "em construção"), Vista (Vista 3D, cortes, isolar, visibilidade, Parâmetros de visualização, Chamada de detalhe "em construção") e Consultar.
 - **Tema escuro (VIS-02)**: `CORES_ESCURO` com laterais em azul-aço e vista em azul quase preto; as cores que a folha de estilo tinha escritas à mão viraram tokens. `definir_tema` troca os tokens no lugar e `aplicar_tema(app, tema)` reaplica paleta e folha. Os ícones passaram a ser desenhados por um motor que lê o tema na hora da pintura (o traço escuro dos SVG sai claro no escuro), então a troca vale nos botões e na árvore já abertos. A escolha fica nas preferências (`interface/tema`) e o `app.py` a aplica ao abrir. Contraste AA testado também no escuro.

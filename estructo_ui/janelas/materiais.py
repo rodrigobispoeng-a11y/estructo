@@ -32,13 +32,13 @@ COLUNAS_MATERIAIS = [
 
 def concreto(fck: float) -> Material:
     return Material(f"C{fck:g}", "concreto", float(fck), None, n.PESO_ESPECIFICO_CONCRETO_ARMADO,
-                    origens={"peso_especifico": "NBR 6118:2014 8.2.2 (concreto armado)"})
+                    origens={"peso_especifico": "NBR 6118 8.2.2 (concreto armado)"})
 
 
 def aco(categoria: str) -> Material:
     return Material(categoria, "aço passivo", n.CATEGORIAS_ACO[categoria], None, n.PESO_ESPECIFICO_ACO,
                     agregado="", origens={"resistencia": f"{categoria} (NBR 7480)",
-                                          "peso_especifico": "NBR 6118:2014 8.3.3"})
+                                          "peso_especifico": "NBR 6118 8.3.3"})
 
 
 BIBLIOTECA_PADRAO = (concreto(25), concreto(30), concreto(35), concreto(40), aco("CA-50"), aco("CA-60"))
@@ -50,7 +50,7 @@ def valores_efetivos(material: Material, norma: str) -> list[n.ValorNormativo]:
         return []
     if material.tipo == "concreto":
         if material.agregado not in n.ALFA_E or not 20.0 <= material.resistencia <= 90.0 \
-                or n.fck_em_faixa_indefinida(material.resistencia):
+                or n.fck_em_faixa_indefinida(material.resistencia, norma):
             return []
         valores = n.propriedades_concreto(material.resistencia, material.agregado, norma, material.modulo)
     elif material.tipo == "aço passivo":

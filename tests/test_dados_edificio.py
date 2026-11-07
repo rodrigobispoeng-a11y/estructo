@@ -83,7 +83,8 @@ def test_validacao_de_uso_fck_e_cobrimentos():
     e.uso = "residencial de luxo"
     assert any(x.caminho == "edificios[0].uso" for x in msgs(ERRO))
     e.uso = "Residencial"
-    e.pavimentos[1].fck = 52.0                    # entre C50 e C55: sem expressão (D-03)
+    e.norma = "NBR 6118:2014 (só validação)"
+    e.pavimentos[1].fck = 52.0                    # perfil 2014, entre C50 e C55: sem expressão (D-03)
     assert any(x.caminho == "edificios[0].pavimentos[1].fck" for x in msgs(ERRO))
     e.pavimentos[1].fck = None
     e.caa = "III"                                  # tabela 7.1: CAA III exige C30 em CA
@@ -106,8 +107,9 @@ def test_fck_por_planta():
 
 
 def test_cobrimento_em_contato_com_a_agua():
-    # oráculo: NBR 6118:2014 tabela 7.2, linha viga/pilar, CAA IV: CA 50 mm, CP 55 mm (Δc = 10 mm);
-    # controle rigoroso tira 5 mm (7.4.7.4). Hipótese D-12: vale qualquer que seja a CAA do edifício.
+    # oráculo: NBR 6118 tabela 7.2, nota c (reservatórios: cobrimentos da CAA IV), linha viga/pilar:
+    # CA 50 mm, CP 55 mm (Δc = 10 mm); no perfil 2014 o controle rigoroso tira 5 mm (7.4.7.4).
+    # Vale qualquer que seja a CAA do edifício (D-12).
     n = "NBR 6118:2014 (só validação)"
     assert dur.cobrimento_nominal("I", dur.ELEMENTO_AGUA, n).valor == 50.0
     assert dur.cobrimento_nominal("II", dur.ELEMENTO_AGUA, n, protendido=True).valor == 55.0
@@ -349,3 +351,15 @@ def test_corte_esquematico_estrutura_em_cinza_sem_linhas_de_encontro(qtbot):
     yb = int(andar.laje.bottom())
     assert min(imagem.pixelColor(vao, y).lightness() for y in range(yb - 1, yb + 2)) < 200   # borda do vão
     assert imagem.pixelColor(vao, int(andar.retangulo.center().y())).name() == QColor(CORES.fundo_vista).name()
+
+
+def test_controle_rigoroso_desabilitado_no_perfil_2023(qtbot):
+    # NBR 6118:2023 7.4.7.4: Δc = 5 mm só para estruturas da NBR 9062 (DUVIDAS D-02)
+    from estructo_ui.janelas.edificio import JanelaEdificio
+    projeto = Projeto(obra=Obra("X"))
+    adicionar_edificio(projeto, Edificio("Torre"))
+    j = JanelaEdificio(projeto.edificios[0], projeto=projeto)
+    qtbot.addWidget(j)
+    assert not j.controle.isEnabled() and "NBR 9062" in j.controle.toolTip()
+    j.norma.setCurrentText("NBR 6118:2014 (só validação)")
+    assert j.controle.isEnabled() and j.controle.toolTip() == ""

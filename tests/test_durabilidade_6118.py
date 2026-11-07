@@ -1,7 +1,7 @@
-"""C.6: cobrimento nominal e classe mínima (NBR 6118:2014 tabelas 7.1 e 7.2, 7.4.7.4).
+"""C.6: cobrimento nominal e classe mínima (NBR 6118 tabelas 7.1 e 7.2, 7.4.7.4).
 
-Oráculo: os números das tabelas 7.1 e 7.2 da NBR 6118:2014 (Δc = 10 mm), escritos aqui à parte
-do código. Conferência humana da transcrição: pendente (E.4 / DUVIDAS D-02).
+Oráculo: os números das tabelas 7.1 e 7.2 (Δc = 10 mm), iguais na 2014 e na 2023, escritos aqui à
+parte do código. Conferidos no texto da NBR 6118:2023 em 07/11/2026 (DUVIDAS D-02).
 """
 import pytest
 
@@ -30,8 +30,17 @@ def test_controle_rigoroso_reduz_5mm():
     assert c.valor == 25 and "7.4.7.4" in c.origem
 
 
-def test_origem_no_perfil_padrao_aponta_duvida():
-    assert "DUVIDAS D-02" in cobrimento_nominal("II", "laje", "NBR 6118:2023 + Emenda 2026").origem
+def test_origem_no_perfil_padrao_cita_a_2023():
+    # D-02 resolvida (07/11/2026): tabela 7.2 da NBR 6118:2023 com os mesmos números da 2014
+    c = cobrimento_nominal("II", "laje", "NBR 6118:2023 + Emenda 2026")
+    assert (c.valor, c.origem) == (25.0, "NBR 6118:2023 tabela 7.2")
+
+
+def test_controle_rigoroso_nao_reduz_no_perfil_2023():
+    # NBR 6118:2023 7.4.7.4: Δc = 5 mm só para estruturas projetadas pela NBR 9062 (pré-moldados).
+    # CAA II, viga/pilar, concreto armado: 30 mm (tabela 7.2), sem redução.
+    c = cobrimento_nominal("II", "viga/pilar", "NBR 6118:2023 + Emenda 2026", controle_rigoroso=True)
+    assert c.valor == 30.0 and "NBR 9062" in c.origem
 
 
 @pytest.mark.parametrize("caa,ca,cp", [("I", 20, 25), ("II", 25, 30), ("III", 30, 35), ("IV", 40, 40)])

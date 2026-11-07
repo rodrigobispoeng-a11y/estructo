@@ -577,6 +577,10 @@ class JanelaEdificio(QDialog):
 
     def _atualizar(self) -> None:
         self.barra.atualizar()
+        # 7.4.7.4 da NBR 6118:2023: Δc = 5 mm só para estruturas da NBR 9062 (DUVIDAS D-02)
+        aplicavel = dur.reducao_controle_aplicavel(self.norma.currentText())
+        self.controle.setEnabled(aplicavel)   # no perfil 2023 a caixa fica cinza, com o motivo na dica
+        self.controle.setToolTip("" if aplicavel else dur.AVISO_CONTROLE_2023)
         validas = (self.tabela.valido() and self.tabela_corpos.valido() and self.tabela_juntas.valido()
                    and all(c.valido() for c in self.campos_cobrimento.values()))
         self.barra.botao_aplicar.setEnabled(validas and self.alterado() and bool(self.nome.text().strip()))
@@ -596,7 +600,7 @@ class JanelaEdificio(QDialog):
         self._atualizar_cobrimentos(e)
         minimo = dur.classe_minima(e.caa) if e.caa in dur.CLASSES_AGRESSIVIDADE else None
         self.nota_fck.setText(
-            (f"Classe mínima para a CAA {e.caa}: C{minimo:g} (NBR 6118:2014 tabela 7.1). " if minimo else "")
+            (f"Classe mínima para a CAA {e.caa}: C{minimo:g} (NBR 6118 tabela 7.1). " if minimo else "")
             + "Para usar outro fck numa planta, preencha as colunas de fck na aba Pavimentos.")
         self._mostrar_instancias()
 

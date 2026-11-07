@@ -24,8 +24,9 @@ def test_padroes_do_catalogo(chave, padrao):
 def test_padrao_quando_nao_ha_sobrescrita():
     v = cr.valor_efetivo("gama_c", [], "NBR 6118:2023 + Emenda 2026")
     assert (v.valor, v.escopo) == (1.4, "padrão")
-    assert "12.1" in v.origem and "DUVIDAS D-04" in v.origem
-    assert "D-04" not in cr.valor_efetivo("gama_c", [], "NBR 6118:2014 (só validação)").origem
+    # D-04 resolvida (07/11/2026): NBR 6118:2023 tabela 12.1 mantém γc = 1,4 (sem alteração da Emenda 1:2026)
+    assert v.origem == "padrão, NBR 6118:2023 12.4.1, tabela 12.1"
+    assert cr.valor_efetivo("gama_c", [], "NBR 6118:2014 (só validação)").origem.startswith("padrão, NBR 6118:2014")
 
 
 def _sobrescritas():

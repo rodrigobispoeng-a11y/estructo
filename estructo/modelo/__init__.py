@@ -305,6 +305,7 @@ def validar(projeto: Projeto) -> list[Problema]:
             p.append(Problema(ERRO, f"{base}.modelo_estrutural",
                               f"{e.nome}: modelo estrutural desconhecido ({e.modelo_estrutural})."))
         from estructo.normas.durabilidade_6118 import CLASSES_AGRESSIVIDADE as _CAAS, classe_minima as _cmin
+        from estructo.normas.materiais_6118 import fck_em_faixa_indefinida as _faixa
         if e.norma not in PERFIS_NORMA:
             p.append(Problema(ERRO, f"{base}.norma", f"{e.nome}: norma desconhecida ({e.norma})."))
         if e.caa not in _CAAS:
@@ -316,13 +317,13 @@ def validar(projeto: Projeto) -> list[Problema]:
         fcks += [(f"pavimentos[{k}].fck_pilares", f"pilares de {pv.nome}", pv.fck_pilares)
                  for k, pv in enumerate(e.pavimentos) if pv.fck_pilares is not None]
         for campo, onde, valor in fcks:
-            if not _finito(valor) or not 20.0 <= valor <= 90.0 or 50.0 < valor < 55.0:
-                # NBR 6118 8.2.1 (C20 a C90) e DUVIDAS D-03 (sem expressão entre C50 e C55)
+            if not _finito(valor) or not 20.0 <= valor <= 90.0 or _faixa(valor, e.norma):
+                # NBR 6118 8.2.1 (C20 a C90) e DUVIDAS D-03 (perfil 2014: sem expressão entre C50 e C55)
                 p.append(Problema(ERRO, f"{base}.{campo}", f"{e.nome}: fck de {onde} fora das classes C20 a C90."))
             elif e.caa in _CAAS and valor < _cmin(e.caa):
                 p.append(Problema(AVISO, f"{base}.{campo}",
                                   f"{e.nome}: fck de {onde} abaixo de C{_cmin(e.caa):g}, mínimo da CAA {e.caa} "
-                                  "(NBR 6118:2014 tabela 7.1)."))
+                                  "(NBR 6118 tabela 7.1)."))
         from estructo.normas.durabilidade_6118 import ELEMENTOS_EDIFICIO as _ELEM
         for elemento, valor in e.cobrimentos_usuario.items():
             if elemento not in _ELEM:
@@ -394,6 +395,7 @@ def validar(projeto: Projeto) -> list[Problema]:
             elif topo < cima.cota - 1e-6:
                 p.append(Problema(AVISO, base, f"Vão entre {baixo.nome} (termina em {topo:.3f} m) e "
                                                f"{cima.nome} ({cima.cota:.3f} m)."))
+    from estructo.normas.materiais_6118 import fck_em_faixa_indefinida as _faixa_mat
     for i, m in enumerate(projeto.materiais):
         b = f"materiais[{i}]"
         if not m.nome.strip():
@@ -405,10 +407,11 @@ def validar(projeto: Projeto) -> list[Problema]:
         elif m.tipo == "concreto" and not 20.0 <= m.resistencia <= 90.0:
             # NBR 6118:2014 8.2.1: classes C20 a C90
             p.append(Problema(ERRO, f"{b}.resistencia", f"{m.nome}: fck fora das classes C20 a C90 (NBR 6118 8.2.1)."))
-        elif m.tipo == "concreto" and 50.0 < m.resistencia < 55.0:
-            # 8.2.5 e 8.2.8 não definem a expressão entre C50 e C55: rejeitado (DUVIDAS D-03)
+        elif m.tipo == "concreto" and any(_faixa_mat(m.resistencia, nm) for nm in
+                                          {projeto.norma, *(e.norma for e in projeto.edificios)}):
+            # perfil 2014 (do projeto ou de algum edifício): 8.2.5 e 8.2.8 sem expressão entre C50 e C55 (D-03)
             p.append(Problema(ERRO, f"{b}.resistencia",
-                              f"{m.nome}: fck entre 50 e 55 MPa não tem expressão definida na NBR 6118 "
+                              f"{m.nome}: fck entre 50 e 55 MPa não tem expressão definida na NBR 6118:2014 "
                               "(8.2.5, 8.2.8); use C50 ou C55 (DUVIDAS D-03)."))
         if m.tipo == "concreto" and m.agregado not in AGREGADOS:
             p.append(Problema(ERRO, f"{b}.agregado", f"{m.nome}: agregado desconhecido ({m.agregado})."))
@@ -493,7 +496,7 @@ def validar(projeto: Projeto) -> list[Problema]:
             if m.tipo == "concreto" and _finito(m.resistencia) and m.resistencia < minimo:
                 p.append(Problema(AVISO, f"materiais[{i}].resistencia",
                                   f"{m.nome}: abaixo de C{minimo:g}, mínimo da CAA {pior} "
-                                  f"(NBR 6118:2014 tabela 7.1); confira onde este concreto é usado."))
+                                  f"(NBR 6118 tabela 7.1); confira onde este concreto é usado."))
     incendio_ligado = isinstance(projeto.funcionalidades, list) and "incendio" in projeto.funcionalidades
     if projeto.incendio.trrf == 0:
         if incendio_ligado:   # funcionalidade desligada: não cobra o TRRF (D.2B.6)

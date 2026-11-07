@@ -5,8 +5,8 @@ escopos permitidos e resultados afetados). O projeto guarda só as sobrescritas
 (`estructo.modelo.Criterio`: chave, valor, escopo, alvo). O valor efetivo segue a precedência
 padrão → escritório → edifício → pavimento → elemento: o escopo mais específico que se aplica vence.
 
-Padrões da NBR 6118:2014. No perfil NBR 6118:2023 + Emenda 2026 os mesmos valores são usados até a conferência
-(docs/DUVIDAS.md, D-04), e a origem diz isso.
+Padrões da NBR 6118. Conferidos em 07/11/2026 no texto da NBR 6118:2023 com a Emenda 1:2026 (DUVIDAS D-04):
+os padrões do catálogo são os mesmos da 2014; a origem cita a edição do perfil.
 """
 from __future__ import annotations
 
@@ -85,7 +85,7 @@ def etapas_invalidadas(chaves) -> list[int]:
 def origem_norma(definicao: DefinicaoCriterio, norma: str) -> str:
     if norma.startswith("NBR 6118:2014"):
         return f"padrão, NBR 6118:2014 {definicao.item}"
-    return f"padrão, NBR 6118:2014 {definicao.item} (perfil {norma}: a conferir, DUVIDAS D-04)"
+    return f"padrão, NBR 6118:2023 {definicao.item}"
 
 
 @dataclass(frozen=True)

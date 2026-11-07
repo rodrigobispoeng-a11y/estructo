@@ -245,8 +245,10 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
                 p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: vínculo elástico pede mola maior ou igual a zero."))
     if pilar.cobrimento is not None and not _positivo(pilar.cobrimento):
         p.append(Problema(ERRO, f"{base}.cobrimento", f"{nome}: cobrimento deve ser maior que zero."))
-    if pilar.fck is not None and (not _finito(pilar.fck) or not 20.0 <= pilar.fck <= 90.0 or 50.0 < pilar.fck < 55.0):
-        # NBR 6118 8.2.1 (C20 a C90) e DUVIDAS D-03, como no fck do edifício
+    from estructo.normas.materiais_6118 import fck_em_faixa_indefinida
+    if pilar.fck is not None and (not _finito(pilar.fck) or not 20.0 <= pilar.fck <= 90.0
+                                  or fck_em_faixa_indefinida(pilar.fck, edificio.norma)):
+        # NBR 6118 8.2.1 (C20 a C90) e DUVIDAS D-03 (perfil 2014), como no fck do edifício
         p.append(Problema(ERRO, f"{base}.fck", f"{nome}: fck fora das classes C20 a C90."))
     if pilar.altura_fundacao is not None and not _positivo(pilar.altura_fundacao):
         p.append(Problema(ERRO, f"{base}.altura_fundacao", f"{nome}: altura da fundação deve ser maior que zero."))

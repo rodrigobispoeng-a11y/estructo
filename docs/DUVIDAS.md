@@ -8,30 +8,37 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
-## D-01 — Itens de materiais na NBR 6118:2026 (aberta)
+## D-01 — Itens de materiais na NBR 6118:2026 (resolvida)
 - Data: 05/11/2026. Item: C.4.
 - Pergunta: as fórmulas de Eci, Ecs (8.2.8) e fct (8.2.5), o Es do aço (8.3.5) e os pesos específicos (8.2.2) mudaram na edição 2026? O agente não tem o texto da 2026.
 - Hipótese adotada: usar as fórmulas da NBR 6118:2014 também no perfil 2023 + Emenda 2026. Cada valor calculado mostra a origem "NBR 6118:2014 <item> (perfil NBR 6118:2023 + Emenda 2026: a conferir, DUVIDAS D-01)" na janela de materiais e no arquivo (`estructo/normas/materiais_6118.py`).
 - Resolve com: o Eng. Rodrigo confere os itens na 2026 (vale entrar na lista do E.4, delta 2014→2026).
+- RESOLVIDA em 07/11/2026 com o texto da NBR 6118:2023 com a Emenda 1:2026 que o Eng. Rodrigo enviou em 07/11/2026 (cópia fora do repositório, na pasta privada do projeto; aqui só itens e números). 8.2.2 (25 kN/m³), 8.2.8 (Eci, αE, αi, Ecs) e 8.3.5 (Es = 210 GPa) são iguais aos da 2014, e a Emenda 1:2026 não altera esses itens (só a definição de Eci no 8.1, que passa a citar o módulo cordal da NBR 8522-1, e a retirada do símbolo Ec28). **Mudou o 8.2.5**: acima de 50 MPa a 2023 usa fct,m = 2,12 · ln[1 + 0,1 · (fck + 8)] (a 2014 usava 0,11 · fck). Implementado por perfil em `estructo/normas/materiais_6118.py`, com teste em `tests/test_materiais_6118.py`.
 
-## D-02 — Cobrimentos e classes mínimas na NBR 6118:2026 (aberta)
+## D-02 — Cobrimentos e classes mínimas na NBR 6118:2026 (resolvida, com hipóteses que continuam)
 - Data: 05/11/2026. Item: C.6.
 - Pergunta: as tabelas 7.1 (classe mínima de concreto) e 7.2 (cobrimento nominal) e o item 7.4.7.4 (Δc com controle rigoroso) mudaram na edição 2026?
 - Hipótese adotada: valores da NBR 6118:2014 também no perfil 2023 + Emenda 2026; origem mostrada como "NBR 6118:2014 tabela 7.2 (perfil NBR 6118:2023 + Emenda 2026: a conferir, DUVIDAS D-02)" (`estructo/normas/durabilidade_6118.py`).
 - Hipótese extra: para concreto protendido em contato com o solo, usa-se o maior entre a linha "em contato com o solo" e viga/pilar protendido (30, 35, 45, 55 mm), marcada como hipótese conservadora na origem.
 - Resolve com: conferência do Eng. Rodrigo (entra no E.4), inclusive da transcrição dos números das tabelas 7.1 e 7.2 nos testes.
+- RESOLVIDA em 07/11/2026 com o texto da NBR 6118:2023 com a Emenda 1:2026 que o Eng. Rodrigo enviou em 07/11/2026 (cópia fora do repositório, na pasta privada do projeto; aqui só itens e números). As tabelas 7.1 e 7.2 da 2023 têm os mesmos números da 2014, e a Emenda 1:2026 não altera a seção 7.
+- **Mudou o 7.4.7.4**: na 2023 o Δc = 5 mm só vale para estruturas projetadas pela NBR 9062 (pré-moldados). Como o Estructo ainda não trata pré-moldados, no perfil 2023 a opção "controle rigoroso" não reduz o cobrimento e a origem diz isso (`estructo/normas/durabilidade_6118.py`). No perfil 2014 a redução continua.
+- **Na 2023** (parágrafo depois da tabela 7.2; conferir se é novo em relação à 2014): com concreto de classe acima da mínima exigida, os cobrimentos podem ser reduzidos em até 5 mm. É uma permissão, não uma obrigação, e **não é aplicada** automaticamente (hipótese conservadora). Se o escritório quiser usar, vira uma opção explícita por edifício (decisão do Eng. Rodrigo).
+- Continua como hipótese conservadora: a linha "em contato com o solo" existe só para concreto armado; para protendido usa-se o maior entre ela e viga/pilar protendido.
 
-## D-03 — fck entre 50 e 55 MPa (aberta)
+## D-03 — fck entre 50 e 55 MPa (resolvida no perfil 2023)
 - Data: 05/11/2026. Item: C.4 (achado da revisão independente).
 - Pergunta: os itens 8.2.5 (fct,m) e 8.2.8 (Eci) da NBR 6118:2014 dão uma expressão até C50 e outra de C55 a C90. Para 50 < fck < 55 a norma não diz qual usar, e a NBR 8953 só tem classes de 5 em 5 MPa. Vale aceitar fck fora das classes padronizadas?
 - Hipótese adotada: rejeitar 50 < fck < 55 como erro de validação ("use C50 ou C55"), em `estructo/modelo/__init__.py` (validar) e `estructo/normas/materiais_6118.py` (FAIXA_INDEFINIDA). Valores intermediários fora dessa faixa (ex.: 32 MPa) continuam aceitos, com a expressão da faixa a que pertencem.
 - Resolve com: decisão do Eng. Rodrigo (aceitar só classes da NBR 8953, ou definir um critério para a faixa).
+- RESOLVIDA em 07/11/2026 para o perfil padrão: na NBR 6118:2023 os itens 8.2.5 e 8.2.8 dividem as faixas em fck ≤ 50 MPa e fck > 50 MPa, sem intervalo sem expressão. No perfil 2023 o fck entre 50 e 55 é aceito; a rejeição continua só no perfil 2014 (`fck_em_faixa_indefinida(fck, norma)`).
 
-## D-04 — Padrões dos critérios na NBR 6118:2026 (aberta)
+## D-04 — Padrões dos critérios na NBR 6118:2026 (resolvida)
 - Data: 05/11/2026. Item: C.7.
 - Pergunta: os padrões do catálogo de critérios mudaram na edição 2026? São eles: γc e γs (tabela 12.1), γf (tabela 11.1), redução de rigidez 0,8/0,4/0,3 (15.7.3), limite γz ≤ 1,1 para nós fixos (15.5.3) e flecha visual l/250 (tabela 13.3).
 - Hipótese adotada: valores da NBR 6118:2014 também no perfil 2023 + Emenda 2026. A origem mostra "padrão, NBR 6118:2014 <item> (perfil NBR 6118:2023 + Emenda 2026: a conferir, DUVIDAS D-04)" (`estructo/criterios.py`). Para vigas usa-se 0,4, o caso As' ≠ As de 15.7.3 (o menor valor, conservador para a rigidez).
 - Resolve com: conferência do Eng. Rodrigo (entra no E.4, delta 2014→2026).
+- RESOLVIDA em 07/11/2026 com o texto da NBR 6118:2023 com a Emenda 1:2026 que o Eng. Rodrigo enviou em 07/11/2026 (cópia fora do repositório, na pasta privada do projeto; aqui só itens e números). Todos os padrões são os mesmos na 2023: γc 1,4 e γs 1,15 (tabela 12.1), γf 1,4 (tabela 11.1), 0,8/0,4/0,3 com 0,5 para vigas com As' = As (15.7.3), γz ≤ 1,1 (15.5.3) e ℓ/250 (tabela 13.3). A Emenda 1:2026 só reescreve o último parágrafo do 15.7.3 (edificações com menos de quatro pavimentos), retira a rotação limite de 0,0017 rad da linha de alvenaria da tabela 13.3, acrescenta uma nota sobre deslocamento total e acrescenta ao 12.4.1 que outras seções podem pedir outros γc. A origem agora cita "NBR 6118:2023" (`estructo/criterios.py`).
 
 ## D-05 — Remapeamento de níveis do TQS para a prancha (aberta)
 - Data: 05/11/2026. Item: padrão de desenho de armação (seção 3).
@@ -45,7 +52,6 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta: o resumo do exemplo bate com a massa nominal sem perdas. O escritório soma perdas (ex.: 10%) no resumo da prancha?
 - Hipótese adotada: campo de perdas explícito, zero por padrão, sempre mostrado no resumo.
 - Andamento (05/11/2026): a instalação do TQS traz 7,5% de perda no peso da tabela como padrão (`DESARM.DAT`); o exemplo estudado usava outra configuração. Falta saber qual valor o escritório usa.
-- Resolvida em 07/11/2026: o Eng. Rodrigo autorizou o arquivo no repositório (privado; Estructo de uso comercial). Está em `estructo/cargas/dados/NBR-6120-2018.DAT`. Continua a confirmar se os valores conferem com a NBR 6120:2019 em vigor.
 
 ## D-07 — Significado de `RD=` na lista de ferros desenhada (aberta)
 - Data: 05/11/2026. Item: padrão de desenho de armação (seção 7.3).
@@ -64,6 +70,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta: o `NBR-6120-2018.DAT` do TQS transcreve valores e descrições das tabelas da NBR 6120 (edição publicada em 2019). Pode ser distribuído junto com o Estructo (código aberto), ou cada usuário carrega o seu?
 - Hipótese adotada (conservadora): o arquivo fica fora do repositório; o Estructo traz o importador e uma tabela vazia de exemplo, e o escritório aponta para o seu arquivo. Também a confirmar: se os valores conferem com a NBR 6120:2019 em vigor.
 - Resolve com: decisão do Eng. Rodrigo.
+- Resolvida em 07/11/2026: o Eng. Rodrigo autorizou o arquivo no repositório (privado; Estructo de uso comercial). Está em `estructo/cargas/dados/NBR-6120-2018.DAT`. Continua a confirmar se os valores conferem com a NBR 6120:2019 em vigor.
 
 ## D-10 — Edição da NBR 6118 do perfil padrão (resolvida)
 - Data: 05/11/2026. Item: inventário da instalação do TQS.
@@ -73,19 +80,21 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - RESPONDIDA pelo Eng. Rodrigo em 05/11/2026: a edição é a **2023**; a de 2026 é apenas uma emenda. O perfil padrão passa a ser "NBR 6118:2023 + Emenda 2026" (renomear no código: ROADMAP D.0). As dúvidas D-01, D-02 e D-04 continuam, agora como "mudou entre a 2014 e a 2023 com a emenda?"; os valores do perfil 2023 da instalação do TQS servem de ponto de partida.
 
 
-## D-11 — Pilar em contato com o solo junto à fundação (aberta)
+## D-11 — Pilar em contato com o solo junto à fundação (resolvida no perfil 2023)
 - Data: 05/11/2026. Item: C.6 (achado da revisão independente).
 - Pergunta: a nota da tabela 7.2 da NBR 6118:2014 pede cobrimento nominal ≥ 45 mm no trecho de pilar em contato com o solo junto aos elementos de fundação. O redutor Δc = 5 mm (7.4.7.4) vale para esse trecho? E a edição 2023 com a emenda de 2026 mudou a nota?
 - Hipótese adotada: elemento próprio "pilar junto à fundação" com o maior entre 45 mm e a linha viga/pilar; o mínimo de 45 mm não é reduzido com controle rigoroso (`estructo/normas/durabilidade_6118.py`, origem marca D-11).
 - Resolve com: conferência do Eng. Rodrigo.
+- 07/11/2026: a nota d da tabela 7.2 da 2023 é a mesma da 2014, e a Emenda não a altera. No perfil 2023 a dúvida sobre o Δc deixa de existir, porque o 7.4.7.4 só vale para a NBR 9062. No perfil 2014 continua a hipótese conservadora (45 mm sem redução).
 
-## D-12 — Cobrimento de elementos em contato com a água (aberta)
+## D-12 — Cobrimento de elementos em contato com a água (resolvida pela nota c da tabela 7.2)
 - Pedido do Eng. Rodrigo (07/11/2026): cobrimento diferenciado para elementos em contato com a água.
 - A NBR 6118 (tabela 7.2 e notas) trata reservatórios e superfícies expostas a ambientes agressivos
   pela classe de agressividade, sem uma linha própria para "contato com a água".
 - Hipótese conservadora adotada: linha viga/pilar da tabela 7.2 na CAA IV (50 mm em concreto armado,
   55 mm em protendido; menos 5 mm com controle rigoroso). O usuário pode substituir com justificativa.
 - A decidir pelo Eng. Rodrigo: manter, usar a CAA do edifício + 1 classe, ou outro critério.
+- 07/11/2026: a nota c da tabela 7.2 (igual na 2014 e na 2023) cita reservatórios, estações de tratamento de água e esgoto e condutos de esgoto entre as superfícies que devem seguir os cobrimentos da **CAA IV**. O critério fica CAA IV, independente da CAA do edifício. Como o edifício tem um único cobrimento "em contato com a água", usa-se a linha viga/pilar (50 mm em CA, 55 mm em CP); lajes poderiam usar a linha laje (45 mm), então o valor é conservador para elas. No perfil 2023 não há redução por controle rigoroso (7.4.7.4). Se o Eng. Rodrigo quiser separar laje de viga/pilar em contato com a água, vira um elemento a mais na aba Cobrimentos.
 
 ## D-13 — Mapa de isopletas do vento no repositório (resolvida)
 - 07/11/2026: o Eng. Rodrigo enviou `ISOPLETA.DXF` (contorno do Brasil, divisas dos estados e isopletas de 30 a 50 m/s, layers 54, 55 e 56) como referência da aba de vento. O mapa de isopletas é figura da NBR 6123, e a origem do arquivo (TQS ou digitalização própria) não está confirmada.

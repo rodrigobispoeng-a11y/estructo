@@ -320,7 +320,7 @@ ETAPAS: tuple[Etapa, ...] = (
         AbaRibbon("Vistas", (GrupoRibbon("Criar", (_g("documentacao.vistas", "Vistas", "planta",
                                                       palavras=("formas", "cortes", "elevações")),)),)),
         AbaRibbon("Folhas", (GrupoRibbon("Folhas", (_g("detalhamento.pranchas", "Pranchas", "pranchas",
-                                                       palavras=("folhas", "carimbo")),)),)),
+                                                       palavras=("folhas",)),)),)),
         AbaRibbon("Anotar", (GrupoRibbon("Anotar", (_g("documentacao.cotas", "Cotas", "eixos"),
                                                    _p("documentacao.textos", "Textos", "menu"))),)),
         AbaRibbon("Tabelas", (GrupoRibbon("Tabelas", (_g("documentacao.lista_ferros", "Lista de ferros", "menu",

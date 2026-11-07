@@ -74,7 +74,8 @@ def test_validacao_do_pilar():
     p.nasce_pavimento_id, p.morre_pavimento_id = _ids(e)["Fundação"], _ids(e)["Tipo"]
     p.lances[0].b = 0.0
     p.vinculo = "Elástico contínuo"
-    p.fck = 52.0                                  # sem expressão entre C50 e C55 (DUVIDAS D-03)
+    p.fck = 52.0                                  # perfil 2014: sem expressão entre C50 e C55 (D-03)
+    e.norma = "NBR 6118:2014 (só validação)"
     p.flambagem_x = 0.0
     mensagens = " | ".join(x.mensagem for x in _problemas(e, "pilares"))
     for trecho in ("maiores que zero", "mola", "fck", "flambagem"):

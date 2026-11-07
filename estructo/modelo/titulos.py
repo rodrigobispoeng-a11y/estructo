@@ -1,0 +1,71 @@
+"""Títulos dos elementos (pedido do Eng. Rodrigo, 07/11/2026): padrão de prefixo, sufixo e nota por
+tipo de elemento, e o próximo título livre. Sem Qt.
+
+O título é prefixo + número + sufixo (P1, V12A, L3-T). O "próximo título disponível" é o menor
+número que ainda não está em uso no escopo do elemento: pilares e fundações por edifício, vigas e
+lajes por planta (como a numeração do TQS). A nota é um texto que acompanha o título na planta de
+fôrmas, no detalhamento ou nos dois (o desenho entra no G05A/G11A; aqui fica o dado).
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+TIPOS_TITULO = ("Pilar", "Viga", "Laje", "Fundação")
+PREFIXOS_PADRAO = {"Pilar": "P", "Viga": "V", "Laje": "L", "Fundação": "F"}
+LOCAIS_NOTA = ("Planta de fôrmas", "Detalhamento", "Planta de fôrmas e detalhamento")
+
+
+@dataclass
+class PadraoTitulo:
+    tipo: str
+    prefixo: str
+    sufixo: str = ""
+    nota: str = ""
+    nota_em: str = LOCAIS_NOTA[2]
+
+    def titulo(self, numero: int) -> str:
+        return f"{self.prefixo}{numero}{self.sufixo}"
+
+    def numero(self, titulo: str) -> int | None:
+        """Número de um título que segue este padrão (None se não segue)."""
+        m = re.fullmatch(re.escape(self.prefixo) + r"(\d+)" + re.escape(self.sufixo), titulo.strip())
+        return int(m.group(1)) if m else None
+
+    def nota_para(self, local: str) -> str:
+        """Nota a escrever junto do título em "Planta de fôrmas" ou "Detalhamento"."""
+        return self.nota if self.nota and (self.nota_em == local or self.nota_em == LOCAIS_NOTA[2]) else ""
+
+    def validar(self) -> list[str]:
+        erros = []
+        if self.tipo not in TIPOS_TITULO:
+            erros.append(f"Tipo de elemento '{self.tipo}' desconhecido no padrão de títulos.")
+        if not self.prefixo.strip():
+            erros.append(f"{self.tipo}: o prefixo do título é obrigatório.")
+        elif self.prefixo[-1].isdigit():
+            erros.append(f"{self.tipo}: o prefixo não pode terminar em algarismo (o número viria colado).")
+        if self.sufixo and self.sufixo[0].isdigit():
+            erros.append(f"{self.tipo}: o sufixo não pode começar com algarismo.")
+        if any(c.isspace() for c in self.prefixo + self.sufixo):
+            erros.append(f"{self.tipo}: prefixo e sufixo sem espaços.")
+        if self.nota_em not in LOCAIS_NOTA:
+            erros.append(f"{self.tipo}: local da nota '{self.nota_em}' desconhecido.")
+        return erros
+
+
+def padroes_iniciais() -> list[PadraoTitulo]:
+    return [PadraoTitulo(t, PREFIXOS_PADRAO[t]) for t in TIPOS_TITULO]
+
+
+def padrao_do_tipo(padroes: list[PadraoTitulo], tipo: str) -> PadraoTitulo:
+    return next((p for p in padroes if p.tipo == tipo), PadraoTitulo(tipo, PREFIXOS_PADRAO.get(tipo, tipo[:1])))
+
+
+def proximo_titulo(padrao: PadraoTitulo, usados: list[str], ignorar: str | None = None) -> str:
+    """Menor número livre (preenche lacunas: com P1, P2 e P4 em uso, devolve P3). `ignorar` é o
+    título do próprio elemento, que não conta como em uso."""
+    ocupados = {t.strip() for t in usados if t is not None} - ({ignorar.strip()} if ignorar else set())
+    n = 1
+    while padrao.titulo(n) in ocupados:
+        n += 1
+    return padrao.titulo(n)

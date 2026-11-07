@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — Títulos dos elementos: próximo disponível e padrão (pedido do Eng. Rodrigo)
+- Domínio `estructo/modelo/titulos.py` (sem Qt): `PadraoTitulo` por tipo (Pilar, Viga, Laje, Fundação) com prefixo, sufixo, nota e onde a nota aparece (planta de fôrmas, detalhamento ou os dois); `proximo_titulo` devolve o menor número livre (preenche lacunas), ignorando o título do próprio elemento. Escopo: pilares por edifício, vigas por planta (lajes por planta e fundações por edifício quando existirem). `Projeto.padroes_titulo` salvo no arquivo provisório (arquivos antigos abrem com P, V, L, F) e validado (prefixo obrigatório, sem algarismo colado ao número, sem espaços, tipo repetido).
+- Tela: dois botões ao lado do Nome no painel Propriedades (só com um elemento selecionado). "Próximo título disponível" preenche o campo, e o Aplicar confirma (com desfazer). "Padrão de títulos" abre a janela já na linha do tipo, com exemplo ao vivo e erros; OK entra no desfazer. A janela também abre por Modelo › Elementos › Padrão de títulos. Pilares e vigas novos já nascem com o padrão.
+- `Propriedade` ganhou `botoes` (ação, ícone, dica); ícones novos `proximo_titulo` e `padrao_titulo`.
+- Testes: `tests/test_titulos.py` e três testes de tela em `tests/test_propriedades_elementos.py`. Capturas `docs/capturas/titulos-propriedades_pilar.png` e `titulos-padroes_titulo.png`.
+- Isopleta do vento: o DXF enviado pelo Eng. Rodrigo fica fora do repositório (DUVIDAS D-13); a aba Vento entrou no ROADMAP como D.2Q.
+
 ## 07/11/2026 — D.2L Abas de lançamento do modelador
 - Etapa Modelo reorganizada por elemento, como no modelador do TQS: **Modelo** (pavimentos, planta, elementos, configurações, consistência, visualização, eixos, modificar), **Pilares**, **Vigas**, **Lajes**, **Fundações**, **Instalações** e Ver (7 abas, 8 grupos na aba Modelo, no limite da ADR-0003). As abas Estrutura, Referências e Editar saíram; os comandos foram para as abas dos elementos e para Modelo › Eixos/Modificar. Todos os comandos pedidos em MOD-11 a MOD-14 estão registrados; os que não têm ação avisam "em construção".
 - Etapa Cargas: Criar (pontual, distribuída, adicional em laje, por área sobre viga-faixa), Elementos (ler cargas, pilares, peitoris, empuxo, carga móvel, importar concentradas) e **Cobertura e reservatórios**.

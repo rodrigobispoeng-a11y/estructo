@@ -237,6 +237,7 @@ class JanelaPrincipal(QMainWindow):
         self.barra_topo.pavimento.currentIndexChanged.connect(self._ao_trocar_pavimento)
         self.arvore.selectionModel().selectionChanged.connect(lambda *_: self._ao_selecionar())
         self.inspector.aplicado.connect(self._aplicar_propriedades)
+        self.inspector.acaoCampo.connect(self._acao_campo)
         self.pilha_desfazer.indexChanged.connect(self._apos_alteracao)
         self.pilha_desfazer.cleanChanged.connect(self._ao_mudar_limpo)
 
@@ -454,7 +455,39 @@ class JanelaPrincipal(QMainWindow):
             objetos = [jel.AtributosPilar(edificio, p, self.pavimento_atual) for _, p in pares]
             self.inspector.mostrar(jel.descricao_pilar(edificio), objetos, pares[0][1].nome)
         else:
-            self.inspector.mostrar(jel.DESCRICAO_VIGA, [jel.AtributosViga(v) for _, v in pares], pares[0][1].nome)
+            objetos = [jel.AtributosViga(self._elemento(d)[1], self._pavimento_da_viga(d)) for d in dados
+                       if self._elemento(d)[1] is not None]
+            self.inspector.mostrar(jel.DESCRICAO_VIGA, objetos, pares[0][1].nome)
+
+    def _pavimento_da_viga(self, dado: tuple):
+        e = self._edificio(dado[1])
+        return next((p for p in e.pavimentos if p.id == dado[2]), None) if e else None
+
+    # --- títulos dos elementos (07/11/2026) ---------------------------------------------------
+    def _acao_campo(self, chave: str, acao: str) -> None:
+        objetos = self.inspector.objetos
+        if not objetos or self.projeto is None:
+            return
+        objeto = objetos[0]
+        tipo = getattr(objeto, "tipo_titulo", None)
+        if acao == "proximo_titulo" and tipo:
+            from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+            atual = objeto.get("nome")
+            titulo = proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo, tipo), objeto.titulos_em_uso(),
+                                    ignorar=atual)
+            self.inspector.preencher(chave, titulo)
+            self.statusBar().showMessage(f"Próximo título disponível: {titulo} (Aplicar para confirmar)", 5000)
+        elif acao == "padrao_titulo":
+            self.editar_padroes_titulo(tipo)
+
+    def editar_padroes_titulo(self, tipo: str | None = None) -> None:
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        from estructo_ui.janelas.titulos import JanelaPadroesTitulo, SubstituirPadroesTitulo
+        janela = JanelaPadroesTitulo(self.projeto, tipo if isinstance(tipo, str) else None, self)
+        if janela.exec():
+            self.pilha_desfazer.push(SubstituirPadroesTitulo(self.projeto, janela.padroes()))
 
     def inserir_pilar(self, ajustar=None):
         """Cria um pilar pelos dados (o lançamento na planta entra no G05A) e o seleciona."""
@@ -463,7 +496,7 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
             return None
         self._garantir_modelador(e)
-        pilar = jel.novo_pilar(e)
+        pilar = jel.novo_pilar(e, self.projeto.padroes_titulo)
         if ajustar is not None:
             ajustar(pilar)                 # opções da barra, antes de entrar no desfazer
         self.pilha_desfazer.push(InserirNaLista(f"Inserir {pilar.nome}", e.pilares, pilar))
@@ -478,7 +511,7 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage("Escolha o pavimento de trabalho na barra superior", 4000)
             return None
         self._garantir_modelador(e)
-        viga = jel.nova_viga(pav)
+        viga = jel.nova_viga(pav, self.projeto.padroes_titulo)
         if ajustar is not None:
             ajustar(viga)
         self.pilha_desfazer.push(InserirNaLista(f"Inserir {viga.nome}", pav.vigas, viga))
@@ -1182,6 +1215,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.pavimentos", self.editar_edificio)
         r.definir_acao("projeto.novo_edificio", self.novo_edificio)
         r.definir_acao("projeto.unidades", self.editar_unidades)
+        r.definir_acao("modelagem.padrao_titulos", self.editar_padroes_titulo)
         r.definir_acao("projeto.materiais", self.editar_materiais)
         r.definir_acao("projeto.secoes", self.editar_secoes)
         r.definir_acao("projeto.criterios", self.editar_criterios)

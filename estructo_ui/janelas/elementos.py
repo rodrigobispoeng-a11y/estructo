@@ -12,11 +12,15 @@ from typing import Any
 
 from estructo.modelo import Edificio, Pavimento
 from estructo.modelo import elementos as el
+from estructo.modelo.titulos import PadraoTitulo, padrao_do_tipo, proximo_titulo
 from estructo.propriedades import CALCULADO, ESCOLHA, NUMERO, TEXTO, DescricaoObjeto, Propriedade
 
 AJUDA_DESNIVEL = ("Desnível do topo em relação ao nível do pavimento. <b>Positivo</b>: o topo fica "
                   "<b>abaixo</b> do nível (a planta indica −XX cm). <b>Negativo</b>: o topo fica "
                   "<b>acima</b> do nível (a planta indica +XX cm).")
+# botões ao lado do nome (pedido de 07/11/2026): (ação, ícone, dica)
+BOTOES_TITULO = (("proximo_titulo", "proximo_titulo", "Próximo título disponível (não usado)"),
+                 ("padrao_titulo", "padrao_titulo", "Padrão de títulos: prefixo, sufixo e nota"))
 SIM_NAO = (("Sim", True), ("Não", False))
 ESCOPOS = (("Todas as plantas com a mesma seção", "todas"), ("Só a planta atual", "atual"))
 
@@ -32,7 +36,7 @@ def _plantas(edificio: Edificio) -> tuple[tuple[str, str], ...]:
 def descricao_pilar(edificio: Edificio) -> DescricaoObjeto:
     plantas = _plantas(edificio) or (("(sem plantas)", ""),)
     return DescricaoObjeto("Pilar", "pilar", (
-        Propriedade("nome", "Nome", "Identificação", TEXTO),
+        Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
         Propriedade("planta_secao", "Seção na planta", "Seção", CALCULADO, calcular=lambda o: o.get("planta_secao")),
         Propriedade("escopo", "Alterar a seção em", "Seção", ESCOLHA, opcoes=ESCOPOS),
         Propriedade("b", "Dimensão b", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
@@ -84,7 +88,7 @@ def descricao_pilar(edificio: Edificio) -> DescricaoObjeto:
 
 
 DESCRICAO_VIGA = DescricaoObjeto("Viga", "viga", (
-    Propriedade("nome", "Nome", "Identificação", TEXTO),
+    Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
     Propriedade("alinhamento", "Alinhada pela", "Seção", ESCOLHA, opcoes=_opcoes(el.ALINHAMENTOS_VIGA)),
     Propriedade("b", "Largura", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
                 casas=1),
@@ -127,10 +131,16 @@ class AtributosPilar:
     """Vê o pilar como dicionário para o inspector. "b" e "h" são da planta de trabalho (ou da
     primeira planta do pilar, se ele não passa por ela); "escopo" fica no adaptador."""
 
+    tipo_titulo = "Pilar"
+
     def __init__(self, edificio: Edificio, pilar: el.Pilar, pavimento_id: str | None) -> None:
         self.edificio, self.pilar = edificio, pilar
         self.pavimento_id = pavimento_id
         self.escopo = "todas"
+
+    def titulos_em_uso(self) -> list[str]:
+        """Pilares numeram por edifício."""
+        return [p.nome for p in self.edificio.pilares]
 
     def _lance(self) -> el.LancePilar | None:
         return self.pilar.lance(self.pavimento_id or "") or (self.pilar.lances[0] if self.pilar.lances else None)
@@ -178,8 +188,14 @@ class AtributosPilar:
 
 
 class AtributosViga:
-    def __init__(self, viga: el.Viga) -> None:
-        self.viga = viga
+    tipo_titulo = "Viga"
+
+    def __init__(self, viga: el.Viga, pavimento: Pavimento | None = None) -> None:
+        self.viga, self.pavimento = viga, pavimento
+
+    def titulos_em_uso(self) -> list[str]:
+        """Vigas numeram por planta, como no TQS."""
+        return [v.nome for v in self.pavimento.vigas] if self.pavimento else [self.viga.nome]
 
     def get(self, chave: str, padrao: Any = None) -> Any:
         return getattr(self.viga, chave, padrao)
@@ -192,18 +208,11 @@ class AtributosViga:
 
 
 # --- criação por dados (o lançamento gráfico entra no G05A) ----------------------------------
-def _proximo_nome(prefixo: str, existentes: list[str]) -> str:
-    n = 1
-    while f"{prefixo}{n}" in existentes:
-        n += 1
-    return f"{prefixo}{n}"
-
-
-def novo_pilar(edificio: Edificio) -> el.Pilar:
+def novo_pilar(edificio: Edificio, padroes: list[PadraoTitulo] | None = None) -> el.Pilar:
     """Pilar com seção padrão, nascendo na planta mais baixa e morrendo na penúltima (a de cima é
     a cobertura que ele sustenta); com uma planta só, nasce e morre nela."""
     plantas = sorted(edificio.pavimentos, key=lambda p: p.cota)
-    pilar = el.Pilar(nome=_proximo_nome("P", [p.nome for p in edificio.pilares]))
+    pilar = el.Pilar(nome=proximo_titulo(padrao_do_tipo(padroes or [], "Pilar"), [p.nome for p in edificio.pilares]))
     if plantas:
         pilar.nasce_pavimento_id = plantas[0].id
         pilar.morre_pavimento_id = (plantas[-2] if len(plantas) > 1 else plantas[0]).id
@@ -211,6 +220,6 @@ def novo_pilar(edificio: Edificio) -> el.Pilar:
     return pilar
 
 
-def nova_viga(pavimento: Pavimento) -> el.Viga:
+def nova_viga(pavimento: Pavimento, padroes: list[PadraoTitulo] | None = None) -> el.Viga:
     """Viga com seção padrão; a numeração segue a do TQS por planta (V1, V2…)."""
-    return el.Viga(nome=_proximo_nome("V", [v.nome for v in pavimento.vigas]))
+    return el.Viga(nome=proximo_titulo(padrao_do_tipo(padroes or [], "Viga"), [v.nome for v in pavimento.vigas]))

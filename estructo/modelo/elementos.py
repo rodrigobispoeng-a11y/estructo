@@ -79,7 +79,7 @@ class Pilar:
     fck: float | None = None               # MPa; None = o da planta ou do edifício
     altura_fundacao: float | None = None   # m
     rebaixo_base: float = 0.0              # m
-    rebaixo_topo: float = 0.0              # m
+    desnivel_topo: float = 0.0             # m; positivo para baixo, como o DFS (pedido de 07/11/2026)
     simula_cortina: bool = False
     flambagem_x: float = 1.0               # coeficiente de comprimento de flambagem
     flambagem_y: float = 1.0
@@ -96,7 +96,9 @@ class Viga:
     alinhamento: str = ALINHAMENTOS_VIGA[0]
     b: float = 0.14                    # m
     h: float = 0.40                    # m
-    dfs: float = 0.0                   # m, rebaixo do topo em relação ao nível do pavimento
+    # m, desnível do topo em relação ao nível do pavimento: positivo para baixo (a planta indica
+    # −XX cm), negativo para cima (+XX cm), convenção do Eng. Rodrigo (07/11/2026)
+    dfs: float = 0.0
     excentricidade: float = 0.0        # m
     mesa: str = MESA_COLABORANTE[0]
     mesa_largura: float | None = None  # m, só com mesa "Fixa"
@@ -214,7 +216,7 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
         if _fora_da_lista(getattr(pilar, campo), lista):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: opção desconhecida ({getattr(pilar, campo)})."))
     for campo in ("x", "y", "angulo", "revestimento", "folga_positiva", "folga_negativa", "rebaixo_base",
-                  "rebaixo_topo"):
+                  "desnivel_topo"):
         if not _finito(getattr(pilar, campo)):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: valor numérico inválido."))
     if _finito(pilar.revestimento) and pilar.revestimento < 0:

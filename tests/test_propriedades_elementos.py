@@ -158,3 +158,20 @@ def test_desfazer_depois_de_editar_o_edificio(janela, qtbot):
     janela.pilha_desfazer.undo()
     janela.pilha_desfazer.undo()
     assert e.pilares == []
+
+
+def test_desnivel_do_topo_com_icone_de_ajuda_e_ilustracao(janela):
+    """Pedido de 07/11/2026: "desnível do topo" (positivo para baixo) com ajuda ao passar o mouse."""
+    from PySide6.QtGui import QImage
+    from PySide6.QtWidgets import QLabel
+    from estructo_ui.inspector import figura_ajuda
+    janela.registro.executar("modelagem.pilar")
+    janela.barra_opcoes.aceitar()
+    insp = janela.inspector
+    assert "desnivel_topo" in insp.campos and "rebaixo_topo" not in insp.campos
+    ajuda = insp.findChild(QLabel, "ajuda_desnivel_topo")
+    assert ajuda is not None
+    dica = ajuda.toolTip()
+    assert "Positivo" in dica and "−XX cm" in dica and "+XX cm" in dica and "desnivel.svg" in dica
+    assert not QImage(str(figura_ajuda("desnivel"))).isNull()
+    assert insp.findChild(QLabel, "ajuda_b") is None          # só onde há texto de ajuda

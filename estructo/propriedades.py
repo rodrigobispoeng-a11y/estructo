@@ -25,6 +25,8 @@ class Propriedade:
     casas: int = 2
     obrigatorio: bool = True
     calcular: Callable[[dict[str, Any]], str] | None = None   # só para CALCULADO
+    ajuda: str = ""            # explicação curta no ícone de ajuda ao lado do rótulo
+    figura: str = ""           # ilustração da ajuda (nome em estructo_ui/ajuda/, sem extensão)
 
     def __post_init__(self) -> None:
         if self.tipo not in (TEXTO, NUMERO, ESCOLHA, CALCULADO):

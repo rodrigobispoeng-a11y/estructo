@@ -6,6 +6,7 @@ calculados em texto não editável e botão Aplicar no rodapé (Conceito A, item
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Sequence
 
 from PySide6.QtCore import Qt, Signal
@@ -20,6 +21,22 @@ from estructo.propriedades import (
 from estructo_ui.entrada import MISTO, BarraAplicarCancelar, CampoEscolha, CampoNumerico, Mensagem
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone
+
+
+PASTA_AJUDA = Path(__file__).resolve().parent / "ajuda"
+
+
+def figura_ajuda(nome: str) -> Path:
+    return PASTA_AJUDA / f"{nome}.svg"
+
+
+def texto_ajuda(p) -> str:
+    """Dica do ícone de ajuda: explicação curta e, se houver, a ilustração (pedido de 07/11/2026)."""
+    linhas = f"<tr><td>{p.ajuda}</td></tr>"          # a tabela fixa a largura: a dica quebra em linhas
+    if p.figura:
+        linhas += f"<tr><td><img src='{figura_ajuda(p.figura).as_posix()}' width='360' height='170'></td></tr>"
+    texto = f"<table width='360'>{linhas}</table>"
+    return f"<qt>{texto}</qt>"
 
 
 class CampoTexto(QLineEdit):
@@ -163,9 +180,7 @@ class Inspector(QWidget):
                 campo = self._criar_campo(p, valores[p.chave])
                 campo.setObjectName(f"campo_{p.chave}")
                 self.campos[p.chave] = campo
-                rotulo = QLabel(p.rotulo)
-                rotulo.setWordWrap(True)          # painel estreito: o rótulo quebra, o campo não some
-                grupo.formulario.addRow(rotulo, campo)
+                grupo.formulario.addRow(self._rotulo(p), campo)
                 if p.editavel:
                     self.barra.acompanhar(campo)
                     if isinstance(campo, CampoTexto):
@@ -182,6 +197,25 @@ class Inspector(QWidget):
                 if hasattr(campo, "alterado") and campo.alterado()}
 
     # --- interno -----------------------------------------------------------------------
+    @staticmethod
+    def _rotulo(p) -> QWidget:
+        rotulo = QLabel(p.rotulo)
+        rotulo.setWordWrap(True)                  # painel estreito: o rótulo quebra, o campo não some
+        if not p.ajuda:
+            return rotulo
+        caixa = QWidget()
+        linha = QHBoxLayout(caixa)
+        linha.setContentsMargins(0, 0, 0, 0)
+        linha.setSpacing(4)
+        linha.addWidget(rotulo, 1)
+        ajuda = QLabel()
+        ajuda.setObjectName(f"ajuda_{p.chave}")
+        ajuda.setPixmap(icone("info").pixmap(14, 14))
+        ajuda.setToolTip(texto_ajuda(p))
+        ajuda.setCursor(Qt.CursorShape.WhatsThisCursor)
+        linha.addWidget(ajuda, 0, Qt.AlignmentFlag.AlignTop)
+        return caixa
+
     def _criar_campo(self, p, valor) -> QWidget:
         if p.tipo == NUMERO:
             return CampoNumerico(p.grandeza, valor, minimo=p.minimo, maximo=p.maximo,

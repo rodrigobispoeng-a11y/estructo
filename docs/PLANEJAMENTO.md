@@ -236,7 +236,7 @@ Balanço de volumes, densidades, pesos e resultantes por pavimento e corpo. Uma 
 
 Objetivo O2. O 3D não é uma janela de conferência aberta depois: é parte do lançamento.
 
-[v0.7] **Biblioteca de cargas da NBR 6120**: o Estructo lê e grava o formato de tabela de cargas do TQS (`NBR-6120-2018.DAT`, recebido em 05/11/2026: 22 tabelas, 534 cargas, permanentes e variáveis). Cada carga lançada guarda a origem (tabela, categoria, descrição, valor); atualizar a biblioteca não altera carga já lançada. O arquivo fica fora do repositório público (transcreve tabelas da ABNT). Especificação em `docs/cargas/TABELA-CARGAS.md`.
+[v0.7] **Biblioteca de cargas da NBR 6120**: o Estructo lê e grava o formato de tabela de cargas do TQS (`NBR-6120-2018.DAT`, recebido em 05/11/2026: 22 tabelas, 534 cargas, permanentes e variáveis). Cada carga lançada guarda a origem (tabela, categoria, descrição, valor); atualizar a biblioteca não altera carga já lançada. O arquivo entra no repositório privado em `estructo/cargas/dados/` (D-09 resolvida em 07/11/2026). Especificação em `docs/cargas/TABELA-CARGAS.md`.
 
 ### 5.1 Comportamento
 - **Três modos do 3D ao lado da planta**: pavimento ativo isolado; pavimento ativo com vizinhos esmaecidos (padrão); edifício inteiro. A troca não reinicia a câmera.
@@ -476,7 +476,9 @@ Para barras, testar formas retas, dobras de vários ângulos, ganchos e estribos
 
 Python/PySide6 é a hipótese inicial. [v0.5] **Fronteiras de desempenho declaradas desde o início**, para que os contratos nasçam com arrays e não com um objeto Python por barra: (1) montagem e solução esparsa; (2) BVH e consultas de colisão; (3) renderer; (4) remoção de linhas ocultas no motor de vistas. Cada uma pode ser numpy/scipy, biblioteca compilada existente ou módulo próprio compilado, decidido por medição.
 
-[v0.5] **Licenças.** O Estructo será **código aberto sob GPL-3.0** (D-02 e D-07, 05/11/2026). Consequências:
+[v0.9] **Mudança em 07/11/2026:** o Eng. Rodrigo voltou à ideia inicial de **uso comercial** (software proprietário). Vale o que está abaixo só onde não contraria isto: dependências GPL/AGPL saem (LibreDWG descartado; CalculiX e Code_Aster só como programa separado, a confirmar por ADR); LGPL fica com ligação dinâmica; o DWG volta a ser decidido entre o SDK da ODA e o ODA File Converter (G03). D-02 e D-07 revistas abaixo.
+
+[v0.5, substituído em parte pela v0.9] **Licenças.** O Estructo seria **código aberto sob GPL-3.0** (D-02 e D-07, 05/11/2026). Consequências na época:
 - Com licença GPL-3.0, bibliotecas GPL passam a ser compatíveis: LibreDWG para DWG, CalculiX e Code_Aster como solvers externos. Com licença permissiva (MIT/Apache), elas continuam só como processos externos, sem distribuição conjunta.
 - O SDK da ODA é proprietário e não pode ser redistribuído junto com código aberto. O DWG passa a depender do LibreDWG, cuja **escrita de DWG ainda é limitada**: risco a medir no G03 (abrir no AutoCAD e no TQS).
 - OpenSees tem licença própria com restrições; continua só como referência de formulação e benchmark, nunca incorporado.
@@ -874,8 +876,8 @@ Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isol
 | ID | Decisão | Recomendação |
 |---|---|---|
 | D-01 | Começar como complemento do TQS ou substituí-lo desde o início | **Decidido em 05/11/2026: complemento primeiro (R1); análise própria a partir do R3** |
-| D-02 | Público | **Decidido em 05/11/2026: uso próprio do Eng. Rodrigo no início, depois disponibilizado como código aberto** |
-| D-07 | Licença do código aberto | **Decidido em 05/11/2026: GPL-3.0** (arquivo `LICENSE`). Permite usar LibreDWG e CalculiX; cópias modificadas distribuídas precisam manter o código aberto |
+| D-02 | Público | **Revisto em 07/11/2026: uso comercial** (antes: uso próprio e depois código aberto, 05/11/2026) |
+| D-07 | Licença | **Revisto em 07/11/2026: proprietária, uso comercial** (arquivo `LICENSE`); a GPL-3.0 de 05/11/2026 foi abandonada, e com ela o LibreDWG |
 | D-03 | Resolução de colisão automática ou assistida | **Decidido em 05/11/2026: assistida, com menu de avisos e proposta automática por situação (12.4)** |
 | D-04 | Formatos de saída | **Decidido em 05/11/2026: DWG, DXF, PDF e IFC obrigatórios**; biblioteca DWG por ADR no G03 |
 | D-05 | Plataforma | **Decidido em 05/11/2026: só Windows** (o hardware de referência é Windows 11) |

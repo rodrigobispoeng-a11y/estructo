@@ -12,7 +12,7 @@ Estado: Proposto | Data: <dd/mm/aaaa> | Gate: <Gxx>
 ## Problema
 ## Alternativas consideradas
 ## Evidências (medições, protótipos, links)
-## Restrições (licença GPL-3.0, Windows, hardware de referência, PLANEJAMENTO)
+## Restrições (licença proprietária de uso comercial desde 07/11/2026, Windows, hardware de referência, PLANEJAMENTO)
 ## Escolha proposta
 ## Consequências
 ## Condição de revisão

@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — Licença: uso comercial (decisão do Eng. Rodrigo)
+- O Estructo deixa de ser código aberto GPL-3.0 e passa a ser software proprietário de uso comercial. `LICENSE` trocado; README, CLAUDE.md, PLANEJAMENTO (D-02, D-07, nota v0.9), registro de licenças e agentes atualizados.
+- Dependências: as em uso (PySide6 LGPL, pytest e pytest-qt MIT) continuam válidas. LibreDWG (GPL) foi descartado; CalculiX e Code_Aster ficam só como programa separado, a confirmar por ADR. Bibliotecas LGPL exigem ligação dinâmica e aviso de licença no instalador.
+- Mapa de isopletas digitalizado pelo escritório entra no repositório (`estructo/normas/dados/isopletas-nbr6123.dxf`, DUVIDAS D-13 resolvida).
+- O repositório já é privado no GitHub (confirmado pelo Eng. Rodrigo). A tabela de cargas `NBR-6120-2018.DAT` também entra (`estructo/cargas/dados/`, DUVIDAS D-09 resolvida), com teste de leitura (22 tabelas, 534 cargas).
+
 ## 07/11/2026 — Títulos dos elementos: próximo disponível e padrão (pedido do Eng. Rodrigo)
 - Domínio `estructo/modelo/titulos.py` (sem Qt): `PadraoTitulo` por tipo (Pilar, Viga, Laje, Fundação) com prefixo, sufixo, nota e onde a nota aparece (planta de fôrmas, detalhamento ou os dois); `proximo_titulo` devolve o menor número livre (preenche lacunas), ignorando o título do próprio elemento. Escopo: pilares por edifício, vigas por planta (lajes por planta e fundações por edifício quando existirem). `Projeto.padroes_titulo` salvo no arquivo provisório (arquivos antigos abrem com P, V, L, F) e validado (prefixo obrigatório, sem algarismo colado ao número, sem espaços, tipo repetido).
 - Tela: dois botões ao lado do Nome no painel Propriedades (só com um elemento selecionado). "Próximo título disponível" preenche o campo, e o Aplicar confirma (com desfazer). "Padrão de títulos" abre a janela já na linha do tipo, com exemplo ao vivo e erros; OK entra no desfazer. A janela também abre por Modelo › Elementos › Padrão de títulos. Pilares e vigas novos já nascem com o padrão.

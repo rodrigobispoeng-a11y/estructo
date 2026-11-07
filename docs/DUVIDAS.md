@@ -45,7 +45,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta: o resumo do exemplo bate com a massa nominal sem perdas. O escritório soma perdas (ex.: 10%) no resumo da prancha?
 - Hipótese adotada: campo de perdas explícito, zero por padrão, sempre mostrado no resumo.
 - Andamento (05/11/2026): a instalação do TQS traz 7,5% de perda no peso da tabela como padrão (`DESARM.DAT`); o exemplo estudado usava outra configuração. Falta saber qual valor o escritório usa.
-- Resolve com: decisão do Eng. Rodrigo.
+- Resolvida em 07/11/2026: o Eng. Rodrigo autorizou o arquivo no repositório (privado; Estructo de uso comercial). Está em `estructo/cargas/dados/NBR-6120-2018.DAT`. Continua a confirmar se os valores conferem com a NBR 6120:2019 em vigor.
 
 ## D-07 — Significado de `RD=` na lista de ferros desenhada (aberta)
 - Data: 05/11/2026. Item: padrão de desenho de armação (seção 7.3).
@@ -59,7 +59,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Hipótese adotada: escala por vista, escrita junto de cada vista; padrão a definir pela referência Eberick.
 - Resolve com: conferência na referência Eberick.
 
-## D-09 — Tabela de cargas da NBR 6120 no repositório público (aberta)
+## D-09 — Tabela de cargas da NBR 6120 no repositório (resolvida)
 - Data: 05/11/2026. Item: D.2C.
 - Pergunta: o `NBR-6120-2018.DAT` do TQS transcreve valores e descrições das tabelas da NBR 6120 (edição publicada em 2019). Pode ser distribuído junto com o Estructo (código aberto), ou cada usuário carrega o seu?
 - Hipótese adotada (conservadora): o arquivo fica fora do repositório; o Estructo traz o importador e uma tabela vazia de exemplo, e o escritório aponta para o seu arquivo. Também a confirmar: se os valores conferem com a NBR 6120:2019 em vigor.
@@ -87,7 +87,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   55 mm em protendido; menos 5 mm com controle rigoroso). O usuário pode substituir com justificativa.
 - A decidir pelo Eng. Rodrigo: manter, usar a CAA do edifício + 1 classe, ou outro critério.
 
-## D-13 — Mapa de isopletas do vento no repositório público (aberta)
+## D-13 — Mapa de isopletas do vento no repositório (resolvida)
 - 07/11/2026: o Eng. Rodrigo enviou `ISOPLETA.DXF` (contorno do Brasil, divisas dos estados e isopletas de 30 a 50 m/s, layers 54, 55 e 56) como referência da aba de vento. O mapa de isopletas é figura da NBR 6123, e a origem do arquivo (TQS ou digitalização própria) não está confirmada.
-- Hipótese conservadora (a mesma da D-09): o arquivo fica fora do repositório público (cópia em `estructo/privado/` da pasta do projeto) e o Estructo o lê de um caminho configurado pelo usuário. O clique no mapa mostra as duas isopletas vizinhas e sugere a **maior** velocidade; o V0 só entra no edifício quando o usuário confirma.
-- Pergunta: o arquivo é do TQS ou foi digitalizado pelo escritório? Pode ir para o repositório?
+- Hipótese inicial (substituída): fora do repositório, como na D-09. Mantido: o clique no mapa mostra as duas isopletas vizinhas e sugere a **maior** velocidade; o V0 só entra no edifício quando o usuário confirma.
+- 07/11/2026: o Eng. Rodrigo confirmou que o DXF foi digitalizado pelo escritório (não vem do TQS) e decidiu que ele **entra no repositório** (no mesmo dia o Estructo passou a ser de uso comercial). Arquivo em `estructo/normas/dados/isopletas-nbr6123.dxf`.

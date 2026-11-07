@@ -1,0 +1,659 @@
+//-----------------------------------------------------------------------------
+//      NBR-6118-2018.DAT      Cargas para cálculo de estruturas
+//
+//      Formato de codificação:
+//      [nome],unidade,var            nome=Nome da tabela
+//                                    unidade=Identificador do UNIDADESX.DAT
+//                                    var=(0)permanente (1) variável
+//         {categoria}                Categoria dentro da tabela
+//            descrição=valor         Uma carga de uma categoria
+//
+//      - Repetir para cada tabela, categoria e valor
+//      - Linhas em branco e começadas por // são ignoradas
+//      - Desmembrar as tabelas com várias colunas em mais cargas ou tabelas
+//      - Cada tabela tem cargas de uma única unidade
+//      - Os espaços para aninhamento são desprezados
+//      - Use "." como separador decimal, não vírgula
+//      - Não use mais que 79 colunas
+//-----------------------------------------------------------------------------
+//
+//   Ações permanentes
+//
+[Tabela 1 - Peso específico aparente dos materiais],kN/m3,0
+   {Rochas naturais}
+      Arenito=27.0000
+      Ardósia=28.0000
+      Basalto, diorito, gabro=31.0000
+      Calcário denso=29.0000
+      Gnaisse=30.0000
+      Granito, sienito, pórfiro=30.0000
+      Lava basáltica=24.0000
+      Mármore e calcário=28.0000
+      Outros calcários=20.0000
+      Taquilito=26.0000
+   {Blocos artificiais e pisos}
+      Blocos vazados de concreto=14.0000
+      Blocos cerâmicos furados=13.0000
+      Blocos cerâmicos maciços=18.0000
+      Blocos de concreto celular autoclavado=6.5000
+      Blocos de vidro=9.0000
+      Blocos sílico-calcáreos=20.0000
+      Lajotas cerâmicas=18.0000
+      Porcelanato=25.0000
+      Terracota=21.0000
+   {Argamassas e concretos}
+      Argamassa de cal, cimento e areia=19.0000
+      Argamassa de cal=18.0000
+      Argamassa de cimento e areia=23.0000
+      Argamassa de gesso=18.0000
+      Argamassa autonivelante=24.0000
+      Concreto simples=24.0000
+      Concreto armado=25.0000
+   {Metais}
+      Aço=78.5000
+      Alumínio e ligas=28.0000
+      Bronze=85.0000
+      Chumbo=114.0000
+      Cobre=89.0000
+      Estanho=74.0000
+      Ferro forjado=76.0000
+      Ferro fundido=72.5000
+      Latão=85.0000
+      Zinco=72.0000
+   {Madeiras naturais (umidade U = 12)}
+      Cedro=5.0000
+      Pinho, Quarubarana=6.0000
+      Louro, Imbuia, Pau-óleo=6.5000
+      Angelim Araroba, Angelim Pedra, Cafearana,Louro Preto=7.0000
+      Branquilho, Casca Grossa, Castelo, Guaiçara,Oiticica Amarela=8.0000
+      Guajuvirá, Guatambu, Grápia=8.0000
+      Canafístula, Capiúba, Guarapa Roraima, Guarucaia, Mandioqueira=9.0000
+      Eucalipto, Tatajuba=10.0000
+      Angico, Cabriúva=10.0000
+      Champanhe, Ipê, Jatobá, Sucupira=11.0000
+      Angelim Ferro, Angelim Pedra Verdadeiro,Catiúba, Maçaranduba=12.0000
+   {Coníferas - classificação ABNT NBR 7190}
+      Madeira maciça classe resistência C20=5.0000
+      Madeira maciça classe resistência C25=5.5000
+      Madeira maciça classe resistência C30=6.0000
+   {Dicotiledôneas - classificação ABNT NBR 7190}
+      Madeira maciça classe resistência C20=6.5000
+      Madeira maciça classe resistência C30=8.0000
+      Madeira maciça classe resistência C40=9.5000
+      Madeira maciça classe resistência C60=10.0000
+   {Madeira laminada colada}
+      Compensado de resinosas=5.0000
+      Compensado de painéis lamelados (laminboard e blockboard)=4.5000
+   {Aglomerados de partículas}
+      ligados por resinas sintéticas=8.0000
+      ligados por cimento=12.0000
+      OSB e produtos similares (flakeboard e waferboard)=7.0000
+   {Aglomerados de fibras}
+      duro (hardboard), corrente e temperado=10.0000
+      de média densidade (MDF)=8.0000
+      brando (softboard)=4.0000
+[Tabela 2 - Alvenarias],kN/m2,0
+   {Blocos de concreto vazado}
+      Espessura do elemento  6,5 cm , acabada  6,5 cm=1.0000
+      Espessura do elemento  9,0 cm , acabada  9,0 cm=1.2000
+      Espessura do elemento 11,5 cm , acabada 11,5 cm=1.4000
+      Espessura do elemento 14,0 cm , acabada 14,0 cm=1.5000
+      Espessura do elemento 19,0 cm , acabada 19,0 cm=2.0000
+      Espessura do elemento  6,5 cm , acabada  8,5 cm=1.3000
+      Espessura do elemento  9,0 cm , acabada 11,0 cm=1.5000
+      Espessura do elemento 11,5 cm , acabada 13,5 cm=1.7000
+      Espessura do elemento 14,0 cm , acabada 16,0 cm=1.8000
+      Espessura do elemento 19,0 cm , acabada 21,0 cm=2.3000
+      Espessura do elemento  6,5 cm , acabada 10,5 cm=1.7000
+      Espessura do elemento  9,0 cm , acabada 13,0 cm=1.9000
+      Espessura do elemento 11,5 cm , acabada 15,5 cm=2.1000
+      Espessura do elemento 14,0 cm , acabada 18,0 cm=2.2000
+      Espessura do elemento 19,0 cm , acabada 23,0 cm=2.7000
+   {Blocos cerâmicos vazados}
+      Espessura do elemento  6,5 cm , acabada  6,5 cm=0.7000
+      Espessura do elemento  9,0 cm , acabada  9,0 cm=0.8000
+      Espessura do elemento 11,5 cm , acabada 11,5 cm=0.9000
+      Espessura do elemento 14,0 cm , acabada 14,0 cm=1.1000
+      Espessura do elemento 19,0 cm , acabada 19,0 cm=1.3000
+      Espessura do elemento  6,5 cm , acabada  8,5 cm=1.0000
+      Espessura do elemento  9,0 cm , acabada 11,0 cm=1.1000
+      Espessura do elemento 11,5 cm , acabada 13,5 cm=1.2000
+      Espessura do elemento 14,0 cm , acabada 16,0 cm=1.4000
+      Espessura do elemento 19,0 cm , acabada 21,0 cm=1.6000
+      Espessura do elemento  6,5 cm , acabada 10,5 cm=1.4000
+      Espessura do elemento  9,0 cm , acabada 13,0 cm=1.5000
+      Espessura do elemento 11,5 cm , acabada 15,5 cm=1.6000
+      Espessura do elemento 14,0 cm , acabada 18,0 cm=1.8000
+      Espessura do elemento 19,0 cm , acabada 23,0 cm=2.3000
+   {Blocos cerâmicos maciços}
+      Espessura do elemento  9,0 cm , acabada  9,0 cm=1.5000
+      Espessura do elemento 11,5 cm , acabada 11,5 cm=2.0000
+      Espessura do elemento 14,0 cm , acabada 14,0 cm=2.4000
+      Espessura do elemento 19,0 cm , acabada 19,0 cm=3.2000
+      Espessura do elemento  9,0 cm , acabada 11,0 cm=1.8000
+      Espessura do elemento 11,5 cm , acabada 13,5 cm=2.3000
+      Espessura do elemento 14,0 cm , acabada 16,0 cm=2.7000
+      Espessura do elemento 19,0 cm , acabada 21,0 cm=3.5000
+      Espessura do elemento  9,0 cm , acabada 13,0 cm=2.2000
+      Espessura do elemento 11,5 cm , acabada 15,5 cm=2.7000
+      Espessura do elemento 14,0 cm , acabada 18,0 cm=3.1000
+      Espessura do elemento 19,0 cm , acabada 23,0 cm=3.9000
+   {Blocos de concreto celular autoclavado}
+      Espessura do elemento  7,5 cm , acabada  7,5 cm=0.5000
+      Espessura do elemento 10,0 cm , acabada 10,0 cm=0.7000
+      Espessura do elemento 12,5 cm , acabada 12,5 cm=0.9000
+      Espessura do elemento 15,0 cm , acabada 15,0 cm=1.1000
+      Espessura do elemento 17,5 cm , acabada 17,5 cm=1.2000
+      Espessura do elemento 20,0 cm , acabada 20,0 cm=1.4000
+      Espessura do elemento  7,5 cm , acabada  9,5 cm=0.8000
+      Espessura do elemento 10,0 cm , acabada 12,0 cm=1.0000
+      Espessura do elemento 12,5 cm , acabada 14,5 cm=1.2000
+      Espessura do elemento 15,0 cm , acabada 17,0 cm=1.4000
+      Espessura do elemento 17,5 cm , acabada 19,5 cm=1.5000
+      Espessura do elemento 20,0 cm , acabada 22,0 cm=1.7000
+      Espessura do elemento  7,5 cm , acabada 11,5 cm=1.2000
+      Espessura do elemento 10,0 cm , acabada 14,0 cm=1.4000
+      Espessura do elemento 12,5 cm , acabada 16,5 cm=1.6000
+      Espessura do elemento 15,0 cm , acabada 19,0 cm=1.8000
+      Espessura do elemento 17,5 cm , acabada 21,5 cm=1.9000
+      Espessura do elemento 20,0 cm , acabada 24,0 cm=2.1000
+   {Blocos sílico-calcários vazados}
+      Espessura do elemento  9,0 cm , acabada  9,0 cm=1.2000
+      Espessura do elemento 14,0 cm , acabada 14,0 cm=1.7000
+      Espessura do elemento 19,0 cm , acabada 19,0 cm=1.9000
+      Espessura do elemento  9,0 cm , acabada 11,0 cm=1.5000
+      Espessura do elemento 14,0 cm , acabada 16,0 cm=2.0000
+      Espessura do elemento 19,0 cm , acabada 21,0 cm=2.2000
+      Espessura do elemento  9,0 cm , acabada 13,0 cm=1.9000
+      Espessura do elemento 14,0 cm , acabada 18,0 cm=2.4000
+      Espessura do elemento 19,0 cm , acabada 23,0 cm=2.6000
+   {Blocos sílico-calcários perfurados}
+      Espessura do elemento 11,5 cm , acabada 11,5 cm=1.8000
+      Espessura do elemento 14,0 cm , acabada 14,0 cm=2.1000
+      Espessura do elemento 17,5 cm , acabada 17,5 cm=2.7000
+      Espessura do elemento 17,5 cm , acabada 13,5 cm=2.1000
+      Espessura do elemento 14,0 cm , acabada 16,0 cm=2.4000
+      Espessura do elemento 17,5 cm , acabada 19,5 cm=3.0000
+      Espessura do elemento 11,5 cm , acabada 15,5 cm=2.5000
+      Espessura do elemento 14,0 cm , acabada 18,0 cm=2.8000
+      Espessura do elemento 17,5 cm , acabada 21,5 cm=3.4000
+   {Blocos de vidro-decorativo}
+      Espessura do elemento 8,0 cm=0.9000
+   {Blocos de vidro - resistente ao fogo}
+      Espessura do elemento 16,0 cm=2.3000
+[Tabela 3 - Divisórias e caixilhos],kN/m2,0
+   {Divisórias e caixilhos}
+      Drywall - Valor mínimo=0.5000
+      Divisórias retráteis com espessura nominal 7 a 12 cm=0.6000
+      Caixilhos com vidro simples de alumínio=0.2000
+      Caixilhos com vidro simples de ferro,=0.3000
+      Caixilhos com vidro simples que vão de piso a piso, com h<4m=0.5000
+[Tabela 4 - Revestimentos de pisos e impermeabilizações],kN/m2,0
+   {Revestimentos de pisos e impermeabilizações}
+      Impermeabilização com manta asfáltica simples espessura de 0,3 cm=0.0800
+      Impermeabilização com manta asfáltica simples espessura de 0,4 cm=0.1000
+      Impermeabilização com manta asfáltica simples espessura de 0,5 cm=0.1100
+      Piso elevado interno com placas de aço, sem revestimento (até 30 cm de altura)=0.5000
+      Piso elevado interno com placas de polipropileno, sem revestimento(até 30 cm de altura)=0.1500
+      Pisos de edifícios residenciais e comerciais (G: 20 kN/m3) com espessura 5 cm=1.0000
+      Pisos de edifícios residenciais e comerciais (G: 20 kN/m3) com espessura 7 cm=1.4000
+      Pisos de edifícios industriais (G: 34 kN/m3) com espessura 5 cm=1.7000
+      Pisos de edifícios industriais (G: 34 kN/m3) com espessura 7 cm=2.4000
+      Impermeabilizações em coberturas com manta asfáltica (G: 18 kN/m3) com espessura 10=1.8000
+      Impermeabilizações em coberturas com manta asfáltica (G: 18 kN/m3) com espessura 15=2.7000
+[Tabela 5 - Telhas],kN/m2,0
+   {Telhas}
+      Telha cerâmica em geral=0.4500
+      Telha cerâmica tipo germânica ou colonial=0.6000
+      Telha de fibrocimento ondulada com espessura 4mm=0.1400
+      Telha de fibrocimento ondulada com espessura 5mm=0.1600
+      Telha de fibrocimento ondulada com espessura 6mm=0.1800
+      Telha de fibrocimento ondulada com espessura 8mm=0.2400
+      Telha de fibrocimento modulada com espessura 8mm=0.2600
+      Telha de fibrocimento tipo canalete com espessura 8mm=0.2500
+      Telha de alumínio com espessura 0,6mm=0.0250
+      Telha de alumínio com espessura 0,8mm=0.0350
+      Telha plástica em geral=0.0500
+      Telha plástica tipo colonial=0.1500
+      Telha de aço ondulada ou trapezoidal com espessura 0,5mm=0.0600
+      Telha de aço ondulada ou trapezoidal com espessura 0,8mm=0.1000
+      Telha de aço ondulada ou trapezoidal com espessura 1,25mm=0.1400
+      Telha de vidro=0.4500
+[Tabela 6 - Telhados],kN/m2,0
+   {Telhados}
+      Com telhas cerâmicas em geral e estrutura de madeira com inclinação <40%=0.7000
+      Com telhas de fibrocimento onduladas e estrutura de madeira=0.4000
+      Com telhas de alumínio e estrutura metálica de aço=0.3000
+      Com telhas de alumínio e estrutura metálica de alumínio=0.2000
+      Com telhas de fibrocimento tipo canalete e estrutura de madeira=0.3500
+[Tabela 7 - Enchimentos],kN/m3,0
+   {Enchimentos}
+      Entulho de obra, caliça=15.0000
+      Blocos de concreto celular autoclavado=6.5000
+      Argila expandida=6.0000
+      Concreto leve (com argila expandida)=18.0000
+      Solo=18.0000
+      Poliestireno expandido (EPS) de alta densidade=0.3000
+[Tabela 8 - Forros, dutos e sprinkler],kN/m2,0
+   {Forros, dutos e sprinkler}
+      Forro de fibra mineral=0.1000
+      Forro de gesso acartonado=0.2500
+      Forro de gesso em placas=0.1500
+      Forro de PVC=0.1000
+      Forro de placas de alumínio=0.1000
+      Dutos de ventilação sem isolamento térmico=0.2000
+      Dutos de ar-condicionado com isolamento térmico=0.3000
+      Sprinkler com diâmetro nominal de até 65 mm=0.1000
+      Sprinkler com diâmetro nominal de até 80 mm=0.1500
+[Tabela 9 - Tubos de aço cheios d’água],N/m,0
+   {Schedule 10}
+      Diâmetro nominal   6 mm=3.1000
+      Diâmetro nominal   8 mm=5.4000
+      Diâmetro nominal  10 mm=7.1000
+      Diâmetro nominal  15 mm=11.8000
+      Diâmetro nominal  20 mm=15.9000
+      Diâmetro nominal  25 mm=25.8000
+      Diâmetro nominal  32 mm=34.9000
+      Diâmetro nominal  40 mm=43.7000
+      Diâmetro nominal  50 mm=58.9000
+      Diâmetro nominal  65 mm=85.8000
+      Diâmetro nominal  80 mm=114.9000
+      Diâmetro nominal  90 mm=137.7000
+      Diâmetro nominal 100 mm=162.2000
+      Diâmetro nominal 125 mm=238.3000
+      Diâmetro nominal 150 mm=315.0000
+      Diâmetro nominal 200 mm=513.9000
+      Diâmetro nominal 250 mm=768.7000
+      Diâmetro nominal 300 mm=1066.7000
+      Diâmetro nominal 350 mm=1509.0000
+   {Schedule 20}
+      Diâmetro nominal 200 mm=647.3000
+      Diâmetro nominal 250 mm=908.4000
+      Diâmetro nominal 300 mm=1204.0000
+      Diâmetro nominal 350 mm=1641.1000
+   {Schedule 40}
+      Diâmetro nominal 6 mm=4.0000
+      Diâmetro nominal 8 mm=6.8000
+      Diâmetro nominal 10 mm=9.2000
+      Diâmetro nominal 15 mm=14.5000
+      Diâmetro nominal 20 mm=20.0000
+      Diâmetro nominal 25 mm=29.9000
+      Diâmetro nominal 32 mm=41.9000
+      Diâmetro nominal 40 mm=53.1000
+      Diâmetro nominal 50 mm=74.0000
+      Diâmetro nominal 65 mm=119.5000
+      Diâmetro nominal 80 mm=163.2000
+      Diâmetro nominal 90 mm=199.3000
+      Diâmetro nominal 100 mm=239.2000
+      Diâmetro nominal 125 mm=340.4000
+      Diâmetro nominal 150 mm=459.3000
+      Diâmetro nominal 200 mm=739.7000
+      Diâmetro nominal 250 mm=1093.8000
+      Diâmetro nominal 300 mm=1503.9000
+      Diâmetro nominal 350 mm=1907.6000
+//
+//   Ações variáveis
+//
+[Tabela 10 A - Cargas variáveis distribuídas],kN/m2,1
+   {Aeroportos}
+      Áreas de acesso público, circulações, sanitários=5.0000
+      Lojas, duty free=5.0000
+      Controle de passaportes, segurança, raios X=5.0000
+      Restituição de bagagens (não inclui o peso próprio dos equipamentos)=5.0000
+      Áreas administrativas=5.0000
+      Manipulação de bagagens (não inclui o peso próprio dos equipamentos)=10.0000
+   {Arquibancadas e tribunas}
+      Com assentos fixos=4.0000
+      Com assentos móveis=5.0000
+   {Áreas técnicas - Valores mínimos}
+      Barrilete=1.5000
+      Áreas técnicas em geral (fora da projeção dos equipamentos), exceto barrilete=3.0000
+      Sala de ventiladores, pressurização, exaustores=3.0000
+      Sala de ar-condicionado (fan coil)=5.0000
+      Sala de painéis elétricos de baixa tensão=4.0000
+      Sala de gerador e transformador (com leiaute)=3.0000
+      Sala de gerador e transformador (sem leiaute)=10.0000
+      Sala de no-breaks=7.5000
+      Sala de baterias=10.0000
+      CPD (centro de processamento de dados)=5.0000
+      Casa de máquinas de elevador de passageiros (v igual a 1,0 m/s)=30.0000
+      Casa de máquinas de elevador de passageiros (v > 1,0 m/s)=50.0000
+      Poço de elevador de passageiros=50.0000
+      Poço de plataforma de elevação motorizada para pessoas com mobilidade reduzida=2.5000
+   {Balcões, sacadas, varandas e terraços}
+      Residencial=2.5000
+      Comercial, corporativos e escritórios=3.0000
+      Com acesso público (hotéis, hospitais, escolas, teatros etc.)=4.0000
+   {Bancos, agências bancárias, instituições financeiras}
+      Escritórios=2.5000
+      Sanitários=2.0000
+      Salas de diretoria e de gerência=2.5000
+      Cofre (valor mínimo)=30.0000
+      Agência (área de atendimento ao público)=3.0000
+      Regiões de arquivos deslizantes=5.0000
+      Região de terminais de autoatendimento=12.0000
+      Caixas eletrônicos=12.0000
+   {Bibliotecas}
+      Sala de leitura (sem estantes)=3.0000
+      Sala de leitura (com estantes)=4.0000
+      Sala com estantes de livros h < 2,2 m=6.0000
+      Salas administrativas=2.5000
+      Sanitários=2.0000
+      Corredores=3.0000
+   {Centros de convenções e locais de reunião de pessoas, teatros, igrejas}
+      Plateia com assentos fixos=4.0000
+      Plateia com assentos móveis=5.0000
+      Sanitários=2.0000
+      Acessos, corredores=5.0000
+      Plataformas (assembleia)=5.0000
+      Palco (área de apresentação)=5.0000
+   {Centros de exposição - Valores mínimos}
+      Acesso exclusivo de pessoas=5.0000
+      Área de estantes de exposição=10.0000
+      Área de exposição de veículos e equipamentos=30.0000
+   {Cinemas - não inclui cinemas de shopping centers}
+      Plateia com assentos fixos=4.0000
+      Sanitários=2.0000
+      Acessos, corredores=5.0000
+   {Clubes}
+      Refeitórios=3.0000
+      Sala de assembleia com assentos fixos=4.0000
+      Sala de assembleia com assentos móveis=5.0000
+      Academia=5.0000
+      Salão de esportes=5.0000
+      Salão de danças=5.0000
+      Salão de bilhar=3.0000
+      Sala de jogos=3.0000
+      Pista de boliche=4.0000
+      Sanitários, vestiários=2.0000
+      Cozinhas=3.0000
+      Depósitos=5.0000
+      Salas administrativas=2.5000
+      Corredores=3.0000
+      Quadras esportivas=5.0000
+   {Coberturas}
+      Com acesso apenas para manutenção ou inspeção=1.0000
+      Com placas de aquecimento solar ou fotovoltaicas=1.5000
+   {Cozinhas não residenciais}
+      Valor mínimo=3.0000
+      Câmara fria=5.0000
+   {Depósitos de uso geral - Valores mínimos}
+      2,5 m de altura de estoque=7.5000
+      Locais sujeitos ao acúmulo de mercadorias, incluindo zonas de acesso=7.5000
+   {Edifícios residenciais}
+      Dormitórios=1.5000
+      Sala, copa, cozinha=1.5000
+      Sanitários=1.5000
+      Despensa, área de serviço e lavanderia=2.0000
+      Quadras esportivas=5.0000
+      Salão de festas, salão de jogos=3.0000
+      Áreas de uso comum=3.0000
+      Academia=3.0000
+      Forro acessíveis apenas para manutenção e sem estoque de materiais=0.1000
+      Sótão=2.0000
+      Corredores dentro de unidades autônomas=1.5000
+      Corredores de uso comum=3.0000
+      Depósitos=3.0000
+   {Edifícios comerciais, corporativos e de escritórios}
+      Salas de uso geral e sanitários=2.5000
+      Regiões de arquivos deslizantes=5.0000
+      Call center=3.0000
+      Corredores dentro de unidades autônomas=2.5000
+      Corredores de uso comum=3.0000
+   {Edificações industriais - Valores mínimos}
+      Leve=5.0000
+      Médio=10.0000
+      Pesado=20.0000
+      Refeitórios=3.0000
+      Sanitários, vestiários=2.0000
+      Cozinhas=3.0000
+      Salas administrativas=2.5000
+      Corredores=3.0000
+   {Escadas e passarelas}
+      Com acesso público=3.0000
+      Sem acesso público=2.5000
+      Hospitais=3.0000
+      Residenciais, hotéis (dentro de unidades autônomas)=2.5000
+      Residenciais, hotéis (uso comum)=3.0000
+      Edifícios comerciais, clubes, escritórios, bibliotecas=3.0000
+      Centros de convenções e locais de reunião de pessoas=5.0000
+      teatros, igrejas, escolas=5.0000
+      Cinemas, centros comerciais, shopping centers=5.0000
+      Servindo arquibancadas=5.0000
+   {Escolas, instituições de ensino}
+      Auditório com assentos fixos=4.0000
+      Auditório com assentos móveis=5.0000
+      Corredor=3.0000
+      Sala de aula=3.0000
+      Salas administrativas=2.5000
+      Dormitórios=2.5000
+      Cafés, restaurantes=3.0000
+      Salão de esportes, academia=5.0000
+      Salão de danças=5.0000
+      Sanitários, vestiários=2.0000
+      Cozinhas=3.0000
+      Depósitos=5.0000
+      Corredores=3.0000
+      Laboratórios=3.0000
+      Regiões de arquivos deslizantes=5.0000
+      Quadras esportivas=5.0000
+   {Estações de passageiros}
+      Acessos=5.0000
+      Escadas=5.0000
+      Corredores e plataformas (estações de trens, metrôs, ônibus, portos)=5.0000
+   {Forros}
+      Acessíveis apenas para manutenção e sem estoque de materiais=0.1000
+   {Hospitais - Valores mínimos}
+      Dormitórios, enfermaria, sala de recuperação, sanitários=2.0000
+      Sala de raios X, sala de cirurgia=3.0000
+      Laboratório=3.0000
+      Corredores=3.0000
+      Sala de refeições, café, restaurante=3.0000
+      Depósitos até 3 m de altura de estoque=20.0000
+      Salas administrativas=2.5000
+   {Hotéis}
+      Dormitórios=1.5000
+      Sanitários dentro de unidades autônomas=1.5000
+      Demais sanitários, vestiários=2.0000
+      Salão de esportes, academia=5.0000
+      Salão de festas, salão de jogos=3.0000
+      Áreas de uso comum=3.0000
+      Corredores de unidades autônomas=1.5000
+      Corredores de uso comum=3.0000
+      Restaurante=3.0000
+      Sala de assembleia com assentos fixos=4.0000
+      Sala de assembleia com assentos móveis=5.0000
+      Cozinhas=3.0000
+      Depósitos=5.0000
+      Salas administrativas=2.5000
+   {Instituições penais}
+      Celas=3.0000
+      Corredores=3.0000
+      Sanitários=2.0000
+      Salas administrativas=2.5000
+   {Jardins}
+      Com possibilidade de acesso de pessoas=3.0000
+      Sem possibilidade de acesso de pessoas (somente acesso de manutenção)=1.0000
+   {Laboratórios - Valores mínimos}
+      Valor mínimo=3.0000
+   {Lavanderias não residenciais - Valores mínimos}
+      Valor minimo=3.0000
+   {Lojas, centros comerciais, shopping centers}
+      Circulações e lojas em geral=4.0000
+      Lojas com mezanino metálico=7.5000
+      Mezanino metálico (apenas carga de uso)=2.0000
+      Praça de alimentação - área de público=6.0000
+      Praça de alimentação - área de cozinhas e serviços=7.5000
+      Cinema e teatro (apenas carga de uso, plateia com assentos fixos)=4.0000
+      Cinema e teatro (acessos e corredores)=5.0000
+      Cinema e teatro (piso que o suporta)=12.5000
+      Sanitários=2.0000
+      Depósitos=5.0000
+      Salas administrativas=2.5000
+      Região de terminais de autoatendimento, caixas eletrônicos=12.0000
+   {Museus, galerias de arte}
+      Valor mínimo=3.0000
+      Sanitários=2.0000
+      Depósitos=5.0000
+      Salas administrativas=2.5000
+      Acessos e corredores=5.0000
+   {Restaurantes}
+      Salão=3.0000
+      Sanitários=2.0000
+      Depósitos=5.0000
+      Salas administrativas=2.5000
+   {Supermercados}
+      Salão de vendas com gôndolas, balcões com ou sem refrigeração=8.0000
+      Salão de vendas com porta-paletes até 3 m de altura de estoque=20.0000
+      Depósitos (com ou sem porta-paletes) até 3 m de altura de estoque=20.0000
+      Padaria, açougue, peixaria, frios e áreas de manipulação de alimentos=8.0000
+      Área de caixas (check outs)=4.0000
+      Sanitários=2.0000
+      Salas administrativas=2.5000
+      Região de terminais de autoatendimento, caixas eletrônicos=12.0000
+      Salas-cofre, salas-forte=10.0000
+   {Vestíbulos - acessos}
+      Sem acesso público=1.5000
+      Com acesso público=3.0000
+      Residenciais, hotéis, hospitais (uso comum)=3.0000
+      Edifícios comerciais, clubes, escritórios, escolas, bibliotecas=3.0000
+      Centros de convenções e locais de reunião de pessoas, teatros, igrejas=5.0000
+      Cinemas, centros comerciais, shopping centers=5.0000
+      Servindo arquibancadas=5.0000
+[Tabela 10 B - Cargas variáveis distribuídas],kN,1
+   {Áreas técnicas - Valores mínimos}
+      valor mínimo de cada gancho de suspensão=40.0000
+   {Bancos, agências bancárias, instituições financeiras}
+      Terminais de atendimento - 18,5kN/m2 na projeção de 0,9 m x 0,6 m=9.9900
+   {Coberturas}
+      valor mínimo de cada gancho de suspensão=40.0000
+   {Escadas e passarelas}
+      Carga aplicada na região mais desfavorável para verificação da escada=2.5000
+   {Lojas, centros comerciais, shopping centers}
+      Lojas com mezanino metálico - área de 20 cm × 20 cm=20.0000
+      Cinema e teatro (piso que o suporta) - área de 20 cm × 20 cm=50.0000
+      Terminais de atendimento - 18,5kN/m2 na projeção de 0,9 m x 0,6 m=9.9900
+   {Supermercados}
+      Carga media dos paletes com dimensão em planta de 1,00 m x 1,20 m=10.0000
+      Terminais de atendimento - 18,5kN/m2 na projeção de 0,9 m x 0,6 m=9.9900
+[Tabela 10 C - Cargas variáveis distribuídas],kN/m,1
+   {Balcões, sacadas, varandas e terraços}
+      Carga distribuída linear nas bordas de varandas=2.0000
+      Carga distribuída linear nas bordas de sacadas=2.0000
+      Carga distribuída linear nas bordas de terraços com guarda-corpo=2.0000
+      Carga distribuída linear nas bordas de balcões=2.0000
+[Tabela 11 - Cargas variáveis adicionais para paredes divisórias sem posição],kN/m2,1
+   {Peso próprio da parede acabada kN/m}
+      peso próprio < 1,0=0.5000
+      1,0 < peso próprio < 2,0=0.7500
+      2,0 < peso próprio < 3,0=1.0000
+[Tabela 12 - Forças horizontais em guarda-corpos e outras barreiras destinadas à proteção de pessoas],kN/m,1
+   {Localização da barreira}
+      Passarelas acessíveis apenas para inspeção e manutenção=0.4000
+      Áreas privativas de unidades residenciais=1.0000
+      Áreas privativas de unidades escritórios=1.0000
+      Áreas privativas de unidades quartos de hotéis=1.0000
+      Áreas privativas de unidades enfermarias de hospitais=1.0000
+      Coberturas, terraços, passarelas sem acesso público=1.0000
+      Escadas privativas ou sem acesso público=1.0000
+      Escadas de emergência em edifícios=1.0000
+      Escadas panorâmicas=2.0000
+      Áreas com acesso público (exceto os casos descritos nos itens a seguir)=1.0000
+      Barreiras paralelas à direção do fluxo das pessoas em áreas de acesso público=2.0000
+      Barreiras perpendicular à direção do fluxo das pessoas em áreas de acesso público=3.0000
+      Áreas de possível acolhimento de multidões=3.0000
+      Galerias e shopping centers (exceto dentro das lojas)=3.0000
+      Plataformas de passageiros=3.0000
+      Arquibancadas em locais de eventos esportivos=2.0000
+      Escadas em locais de eventos esportivos=2.0000
+      Rampas em locais de eventos esportivos=2.0000
+      Passarelas em locais de eventos esportivos=2.0000
+      Força horizontal mínima em barreiras sujeitas a eventos extremos=5.0000
+[Tabela 13 A - Ações em garagens e demais áreas de circulação de veículos],kN/m2,1
+   {Cargas uniformemente distribuídas em garagens para análises globais da estrutura e dimensionamento dos seus elementos}
+      Categotia   I - PBT < 30 - Altura máxima 2,3=3.0000
+      Categoria  II - PBT < 90 - Altura máxima 2,6 m=5.0000
+      Categoria III - PBT <160 - Altura máxima 3,0 m=7.0000
+      Categoria  IV - PBT >160 - Altura máxima 3,0 m=10.0000
+      Categoria   V - PBT <230 - Altura máxima 4,5 m=10.0000
+[Tabela 13 B - Ações em garagens e demais áreas de circulação de veículos],kN,1
+   {cargas concentradas em garagens para verificações dos seus elementos}
+      Categoria    I - PBT < 30 - Altura máxima 2,3 m=12.0000
+      Categoria   II - PBT < 90 - Altura máxima 2,6 m=60.0000
+      Categoria  III - PBT <160 - Altura máxima 3,0 m=100.0000
+      Categoria  IVA - PBT >160 - Altura máxima 3,0 m=170.0000
+      Categoria  IVB - PBT >160 - Altura máxima 3,0 m=255.0000
+      Categoria    V - PBT <230 - Altura máxima 4,5 m=170.0000
+   {Força horizontal Fx - verificação do impacto acidental de veículos em pilares}
+      Categoria   I - PBT < 30 - Altura máxima 2,3 m - Altura de aplicação das forças 0,5 m=100.0000
+      Categoria  II - PBT < 90 - Altura máxima 2,6 m - Altura de aplicação das forças 0,5 m=180.0000
+      Categoria III - PBT <160 - Altura máxima 3,0 m - Altura de aplicação das forças 1,0 m=240.0000
+      Categoria  IV - PBT >160 - Altura máxima 3,0 m - Altura de aplicação das forças 1,0 m=320.0000
+      Categoria   V - PBT <230 - Altura máxima 4,5 m - Altura de aplicação das forças 1,0 m=320.0000
+   {Força horizontal Fy - verificação do impacto acidental de veículos em pilares}
+      Categoria   I - PBT < 30 - Altura máxima 2,3 m - Altura de aplicação das forças 0,5 m=50.0000
+      Categoria  II - PBT < 90 - Altura máxima 2,6 m - Altura de aplicação das forças 0,5 m=90.0000
+      Categoria III - PBT <160 - Altura máxima 3,0 m - Altura de aplicação das forças 1,0 m=120.0000
+      Categoria  IV - PBT >160 - Altura máxima 3,0 m - Altura de aplicação das forças 1,0 m=160.0000
+      Categoria   V - PBT <230 - Altura máxima 4,5 m - Altura de aplicação das forças 1,0 m=160.0000
+[Tabela 14 - Forças horizontais devido ao impacto em pilares adjacentes a vias públicas ou particulares],kN,1
+   {FX -Altura H de aplicaçãodas forças Fx e Fy 1,0}
+      Pilares sem proteção=200.0000
+      Pilares com proteção de guia com h < 15 cm=150.0000
+      Pilares com proteção de guia com 15 cm < h < 50 cm=100.0000
+   {FY -Altura H de aplicaçãodas forças Fx e Fy 1,0}
+      Pilares sem proteção=100.0000
+      Pilares com proteção de guia com h < 15 cm=75.0000
+      Pilares com proteção de guia com 15 cm < h < 50 cm=50.0000
+[Tabela 15 - Classes de empilhadeiras e minicarregadeiras],kN,1
+   {Qk - Carga estática por eixo}
+      Classe E1 - Tara  21 kN - Carga elevação 10 kN - Eixos 0,85 m - Largura 1,0 m - Comprimento 2,6 m=26.0000
+      Classe E2 - Tara  31 kN - Carga elevação 15 kN - Eixos 0,95 m - Largura 1,1 m - Comprimento 3,0 m=40.0000
+      Classe E3 - Tara  44 kN - Carga elevação 25 kN - Eixos 1,00 m - Largura 1,2 m - Comprimento 3,3 m=63.0000
+      Classe E4 - Tara  60 kN - Carga elevação 40 kN - Eixos 1,20 m - Largura 1,4 m - Comprimento 4,0 m=90.0000
+      Classe E5 - Tara  90 kN - Carga elevação 60 kN - Eixos 1,50 m - Largura 1,9 m - Comprimento 4,6 m=60.0000
+      Classe E6 - Tara 110 kN - Carga elevação 80 kN - Eixos 1,80 m - Largura 2,3 m - Comprimento 5,1 m=80.0000
+[Tabela 16 - Categorias de helicópteros para projeto de helipontos],kN,1
+   {Qk - Peso bruto total}
+      Categoria 1 - Distância 2,0 m entre rodas ou esquis=20.0000
+      Categoria 2 - Distância 2,5 m entre rodas ou esquis=50.0000
+      Categoria 3 - Distância 3,0 m entre rodas ou esquis=135.0000
+      Categoria 4 - Distância 3,5 m entre rodas ou esquis=190.0000
+      Categoria 5 - Distância 4,5 m entre rodas ou esquis=270.0000
+[Tabela 17 A - Cargas mínimas para pisos e pavimentos],kN/m2,1
+   {Carga uniformemente distribuída}
+      Comercial  - 10 cm x 10 cm=10.0000
+      Industrial - 10 cm x 10 cm=20.0000
+      Logística  - 10 cm x 15 cm=40.0000
+[Tabela 17 B - Cargas mínimas para pisos e pavimentos],kN,1
+   {Carga concentrada}
+      Comercial  - 10 cm x 10 cm=5.0000
+      Industrial - 10 cm x 10 cm=15.0000
+      Logística  - 10 cm x 15 cm=30.0000
+[Tabela 18 - Cargas variáveis para áreas com porta-paletes convencionais],kN/m2,1
+   {Carga uniformemente distribuída até 10 m}
+      Salão de vendas até  3 m de altura de estoque=20.0000
+      Salão de vendas até  4 m de altura de estoque=21.0000
+      Salão de vendas até  5 m de altura de estoque=22.0000
+      Salão de vendas até  6 m de altura de estoque=23.0000
+      Salão de vendas até  7 m de altura de estoque=24.0000
+      Salão de vendas até  8 m de altura de estoque=25.0000
+      Salão de vendas até  9 m de altura de estoque=26.0000
+      Salão de vendas até 10 m de altura de estoque=27.0000
+      Depósitos até  3 m de altura de estoque=20.0000
+      Depósitos até  4 m de altura de estoque=22.0000
+      Depósitos até  5 m de altura de estoque=24.0000
+      Depósitos até  6 m de altura de estoque=26.0000
+      Depósitos até  7 m de altura de estoque=28.0000
+      Depósitos até  8 m de altura de estoque=30.0000
+      Depósitos até  9 m de altura de estoque=32.0000
+      Depósitos até 10 m de altura de estoque=34.0000
+      Centros de distribuição até  3 m de altura de estoque=20.0000
+      Centros de distribuição até  4 m de altura de estoque=23.0000
+      Centros de distribuição até  5 m de altura de estoque=26.0000
+      Centros de distribuição até  6 m de altura de estoque=29.0000
+      Centros de distribuição até  7 m de altura de estoque=32.0000
+      Centros de distribuição até  8 m de altura de estoque=35.0000
+      Centros de distribuição até  9 m de altura de estoque=38.0000
+      Centros de distribuição até 10 m de altura de estoque=41.0000
+

@@ -19,6 +19,6 @@ Responda **APROVADO** ou **REPROVADO** com lista objetiva:
    indicado só por cor.
 6. Nada proibido entrou no repositório: saídas ou modelos do TQS, projetos de clientes, o
    `LAYERST.DAT` real, credenciais, texto de norma. Dependências novas têm licença registrada e
-   compatível com GPL-3.0.
+   compatível com uso comercial fechado (sem GPL/AGPL).
 7. O item cumpre o ROADMAP e o PLANEJAMENTO, nem menos, nem funcionalidade inventada. Item
    `[validação]` não foi marcado `[x]` sem a resposta do Eng. Rodrigo em PROGRESSO.

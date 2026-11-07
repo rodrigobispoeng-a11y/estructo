@@ -577,6 +577,9 @@ class JanelaEdificio(QDialog):
 
     def _atualizar(self) -> None:
         self.barra.atualizar()
+        # 7.4.7.4 da NBR 6118:2023: Δc = 5 mm só para estruturas da NBR 9062 (DUVIDAS D-02)
+        self.controle.setToolTip("" if dur.reducao_controle_aplicavel(self.norma.currentText())
+                                 else dur.AVISO_CONTROLE_2023)
         validas = (self.tabela.valido() and self.tabela_corpos.valido() and self.tabela_juntas.valido()
                    and all(c.valido() for c in self.campos_cobrimento.values()))
         self.barra.botao_aplicar.setEnabled(validas and self.alterado() and bool(self.nome.text().strip()))

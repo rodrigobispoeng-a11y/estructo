@@ -50,7 +50,7 @@ def valores_efetivos(material: Material, norma: str) -> list[n.ValorNormativo]:
         return []
     if material.tipo == "concreto":
         if material.agregado not in n.ALFA_E or not 20.0 <= material.resistencia <= 90.0 \
-                or n.fck_em_faixa_indefinida(material.resistencia):
+                or n.fck_em_faixa_indefinida(material.resistencia, norma):
             return []
         valores = n.propriedades_concreto(material.resistencia, material.agregado, norma, material.modulo)
     elif material.tipo == "aço passivo":

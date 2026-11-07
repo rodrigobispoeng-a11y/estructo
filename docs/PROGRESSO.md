@@ -6,6 +6,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — Conferência da NBR 6118:2023 com a Emenda 1:2026
+- O Eng. Rodrigo enviou o texto da NBR 6118:2023 com a Emenda 1:2026 (cópia fora do repositório). Resumo dos itens
+  em `docs/inventario/NBR6118-2023-EMENDA1.md`, só com números de item e palavras nossas.
+- Resolvidas: D-01 (materiais), D-03 (fck entre 50 e 55 no perfil 2023), D-04 (padrões dos critérios), D-11 (no perfil
+  2023) e D-12 (água: nota c da tabela 7.2, CAA IV). D-02 resolvida, mas com duas hipóteses que continuam.
+- Mudanças no cálculo (perfil "NBR 6118:2023 + Emenda 2026"; o perfil 2014 não muda):
+  - fct,m acima de 50 MPa = 2,12·ln[1 + 0,1·(fck + 8)] (8.2.5). Oráculo calculado à mão no teste: C60 = 4,3547 MPa
+    (era 4,2997 com a expressão da 2014).
+  - fck entre 50 e 55 MPa passa a ser aceito, porque a 2023 divide as faixas em ≤ 50 e > 50.
+  - O Δc = 5 mm do controle rigoroso (7.4.7.4) não reduz mais o cobrimento, porque na 2023 só vale para estruturas da
+    NBR 9062. A origem e a dica da caixa de controle dizem isso.
+  - As origens passam a citar "NBR 6118:2023 <item>" no lugar de "2014 … a conferir".
+- Ainda não aplicado (hipótese conservadora): a redução de até 5 mm com concreto acima da classe mínima (parágrafo
+  depois da tabela 7.2 na 2023). Fica para decisão do Eng. Rodrigo.
+- Testes ajustados com o oráculo do texto da 2023: materiais, durabilidade, critérios e validação do pilar e do
+  edifício.
+
 ## 07/11/2026 — D.2N Menu superior Ferramentas
 - Botão **Ferramentas** na barra superior, ao lado do Arquivo (FER-01). Menu em três blocos: compactar e restaurar
   modelo | editor de folhas e editor de listagens do modelo | modelos de carimbo, modelos de notas e blocos de

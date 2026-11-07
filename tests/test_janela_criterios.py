@@ -25,8 +25,7 @@ def test_lista_mostra_padrao_faixa_item_e_origem(qtbot):
     j = _janela(qtbot, _projeto())
     critico, efetivo, padrao, faixa, item, n, origem = _linha(j, "gama_c")
     assert (efetivo, padrao, faixa, n) == ("1,400", "1,400", "1,000 a 2,000", "—")
-    assert "12.1" in item and origem.startswith("padrão, NBR 6118:2014 12.4.1")
-    assert "DUVIDAS D-04" in origem
+    assert "12.1" in item and origem.startswith("padrão, NBR 6118:2023 12.4.1")   # D-04 resolvida
     assert _linha(j, "flecha_denominador")[1] == "250"
     assert not j.aviso_norma.isVisible()
     assert not j.barra.botao_aplicar.isEnabled()

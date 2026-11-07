@@ -32,7 +32,7 @@ def test_janela_mostra_efetivos_e_origem(qtbot):
     linhas = {j.efetivos.item(r, 0).text(): (j.efetivos.item(r, 1).text(), j.efetivos.item(r, 3).text())
               for r in range(j.efetivos.rowCount())}
     assert linhas["Ecs"][0] == "26.838,4"
-    assert "8.2.8" in linhas["Ecs"][1] and "DUVIDAS D-01" in linhas["Ecs"][1]
+    assert linhas["Ecs"][1].startswith("NBR 6118:2023 8.2.8")   # D-01 resolvida: 8.2.8 igual na 2023
 
 
 def test_modulo_digitado_vira_origem_usuario(qtbot):

@@ -38,7 +38,11 @@ As capturas de referência estão em `docs/capturas/` (geradas em Linux, fonte d
 - [ ] **Processar** (ou `F5`) diz "em construção" no painel Comandos. Nenhuma tela mostra resultado de engenharia.
 - [ ] Arraste e feche painéis, feche e reabra o programa: o layout volta. Ver › Restaurar layout padrão desfaz.
 
-**1A. Dados do edifício** (capturas `C3`, `EDIF-2`)
+**0. Início** (captura `INICIO-1`)
+- [ ] Sem projeto aberto, o Início mostra os edifícios recentes em miniaturas; duplo clique abre o projeto com o edifício selecionado.
+
+**1A. Dados do edifício** (capturas `C3`, `EDIF-2`, `EDIF-3`)
+- [ ] Projeto › Dados › Novo edifício: primeiro a escolha do template e de Edifício ou Template de edifício; só então os Dados do edifício.
 - [ ] Projeto novo (Ctrl+N): ao concluir, abre "Dados do edifício" com o corte esquemático à esquerda e as abas Gerais, Modelo, Pavimentos, Materiais, Cobrimentos e Critérios.
 - [ ] Uso só da lista; Norma 2023 + Emenda 2026 ou 2014; Fundação blocos ou sapatas muda o desenho do corte; Modelo IV ou VI.
 - [ ] Na aba Pavimentos, selecionar um pavimento hachura em cinza claro as ocorrências dele no corte; as colunas de fck em branco usam o fck do edifício.

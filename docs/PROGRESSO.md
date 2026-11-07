@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — D.2H Início com edifícios recentes e escolha no Novo edifício
+- Sem projeto aberto, a aba Início mostra "Recentes" (`estructo_ui/recentes.py`): uma miniatura 3D esquemática por edifício (com o número de andares), obra e data; classificar por data, edifício ou obra; busca; Novo projeto e Abrir projeto. Duplo clique abre o projeto e seleciona o edifício no Início. A lista (até 24) fica nas configurações do usuário e é atualizada ao abrir e ao salvar; arquivo apagado sai da lista.
+- Novo edifício começa pelo diálogo "Novo edifício" (`estructo_ui/janelas/novo_edificio.py`), como o Novo projeto do Revit: template de partida (nenhum, os da pasta de bibliotecas e os usados recentemente, ou Procurar…) e Criar novo: Edifício ou Template de edifício. Só então abrem os Dados do edifício.
+- Testes: `tests/test_inicio_e_novo_edificio.py` (8). Capturas `INICIO-1` e `EDIF-3`.
+
+## 07/11/2026 — D.2G unidades do projeto e pastas novas na árvore
+- Janela "Unidades do projeto" (Projeto › Dados › Unidades, `estructo_ui/janelas/unidades.py`): categorias à esquerda (Geometria, Armadura, Força, Cargas, Material, Adimensionais), unidade e casas decimais por grandeza, base TQS (tf) ou SI (kN) aplicada a todas, exemplo de formatação e busca. Desfazer em um passo.
+- `Projeto.unidades` e `Projeto.casas_decimais` (vazio = perfil e casas de cada campo), validados e gravados no arquivo. `estructo.unidades`: `CATEGORIAS_UNIDADES`, `tabela_de_unidades`, apresentação ativa (`definir_apresentacao`, `casas_de_apresentacao`); campos e tabelas passam a mostrar na unidade e nas casas do projeto aberto.
+- Árvore: pavimento ganha Elementos especiais, Reservatórios, Plantas, Listagens, Desenhos, Dados e Critérios; edifício ganha Contenções e Piscinas. Dados abre os Dados do edifício; Critérios abre a janela de critérios; as demais trocam a etapa (Dimensionamento ou Documentação).
+- Testes: `tests/test_unidades_projeto.py` (7) e pastas novas em `tests/test_navegador.py`.
+- Capturas: `D2G` (nova) e as do shell refeitas.
+
 ## 07/11/2026 — D.2F Dados do edifício
 - Pedidos do Eng. Rodrigo (07/11/2026): corte esquemático na criação do edifício, critérios próprios por edifício, uso em lista, auditoria, modelo IV/VI, todos os parâmetros na criação, norma por edifício, templates e etapas sem número.
 - `estructo/modelo`: `Edificio` ganha `fundacao`, `modelo_estrutural`, `norma`, `fck`, `fck_pilares`, `fck_fundacoes`, `caa`, `controle_rigoroso`, `cobrimentos_usuario`, `justificativa_cobrimento`; `Pavimento` ganha `fck` e `fck_pilares` (em branco = do edifício). `USOS_EDIFICIO`, `TIPOS_FUNDACAO`, `MODELOS_ESTRUTURAIS`, `CLASSES_FCK`. Funções `edificio_padrao`, `adicionar_edificio` (cria o conjunto de critérios do edifício, cópia do escritório ou do padrão), `duplicar_edificio`, `completar_criterios_dos_edificios` (projetos antigos, ao abrir), `uso_da_lista`.

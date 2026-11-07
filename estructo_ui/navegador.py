@@ -32,12 +32,25 @@ PASTAS_DO_EDIFICIO = (
     ("espacial", "Espacial", "vista3d"),
     ("pilares", "Pilares", "pilar"),
     ("fundacoes", "Fundações", "fundacoes"),
+    # pedido do Eng. Rodrigo (07/11/2026)
+    ("contencoes", "Contenções", "camadas"),
+    ("piscinas", "Piscinas", "laje"),
 )
 PASTAS_DO_PAVIMENTO = (
     ("vigas", "Vigas", "viga"),
     ("lajes", "Lajes", "laje"),
     ("escadas", "Escadas", "pavimentos"),
+    # pedido do Eng. Rodrigo (07/11/2026), como a pasta do pavimento no TQS
+    ("elementos_especiais", "Elementos especiais", "abertura"),
+    ("reservatorios", "Reservatórios", "fundacoes"),
+    ("plantas", "Plantas", "planta"),
+    ("listagens", "Listagens", "resultados"),
+    ("desenhos", "Desenhos", "pranchas"),
+    ("dados", "Dados", "info"),
+    ("criterios_pavimento", "Critérios", "criterios"),
 )
+# Pastas de documentos e dados do pavimento: não têm editor gráfico de elemento
+PASTAS_DOCUMENTO = ("plantas", "listagens", "desenhos", "dados", "criterios_pavimento")
 ROTULO_PASTA = {chave: rotulo for chave, rotulo, _ in PASTAS_DO_EDIFICIO + PASTAS_DO_PAVIMENTO}
 TAMANHO_MINIATURA = 72
 
@@ -55,6 +68,10 @@ ETAPA_DA_PASTA = {
     "espacial": (4, None),
     "pilares": (5, "Pilares"), "fundacoes": (5, "Fundações"),
     "vigas": (5, "Vigas"), "lajes": (5, "Lajes"), "escadas": (5, "Outros"),
+    "contencoes": (5, "Outros"), "piscinas": (5, "Outros"),
+    "elementos_especiais": (5, "Outros"), "reservatorios": (5, "Outros"),
+    "plantas": (7, None), "listagens": (7, None), "desenhos": (7, None),
+    "dados": (1, None), "criterios_pavimento": (1, None),
 }
 
 
@@ -129,6 +146,15 @@ def alvo_do_item(dado, rotulos: dict[str, str]) -> Alvo | None:
         return Alvo("Planta de formas", local, MODELADOR, 2, "formas")
     if chave == "espacial":
         return Alvo("Pórtico espacial", local, "Visualizador de pórtico", 4, "edificio")
+    if chave == "plantas":
+        return Alvo("Planta de formas", local, MODELADOR, 2, "formas")
+    if chave in ("listagens", "desenhos"):
+        rotulo = ROTULO_PASTA[chave]
+        return Alvo(rotulo, local, f"Visualizador de {rotulo.lower()}", 7, chave)
+    if chave == "dados":
+        return Alvo("Dados do pavimento", local, "Dados do edifício", 1, "pavimento")
+    if chave == "criterios_pavimento":
+        return Alvo("Critérios do pavimento", local, "Critérios", 1, "criterios")
     if chave in ROTULO_PASTA:
         rotulo = ROTULO_PASTA[chave]
         return Alvo(rotulo, local, f"Editor gráfico de {rotulo.lower()}", 6, chave)
@@ -163,12 +189,35 @@ def produtos_da_pasta(dado, rotulos: dict[str, str], filhos=()) -> list[Secao]:
         rotulo = ROTULO_PASTA[chave].lower()
         if chave == "escadas":
             return [Secao("Escadas"), Secao("Relatórios")]
+        if chave == "contencoes":
+            return [Secao("Contenções"), Secao("Armação de contenções"), Secao("Relatórios")]
+        if chave == "piscinas":
+            return [Secao("Piscinas"), Secao("Armação de piscinas"), Secao("Relatórios")]
+        if chave == "elementos_especiais":
+            return [Secao("Elementos especiais"), Secao("Relatórios")]
+        if chave == "reservatorios":
+            return [Secao("Reservatórios"), Secao("Armação"), Secao("Relatórios")]
+        if chave == "plantas":
+            pavimento = ("pavimento", dado[1], dado[2])
+            return [Secao("Plantas de formas", [Produto("Planta de formas", "Modelo estrutural",
+                                                        alvo_do_item(pavimento, rotulos))]),
+                    Secao("Plantas de cargas"), Secao("Plantas de locação")]
+        if chave == "listagens":
+            return [Secao("Listagens de cálculo"), Secao("Quantitativos")]
+        if chave == "desenhos":
+            return [Secao("Desenhos de fôrma"), Secao("Desenhos de armação")]
+        if chave == "dados":
+            return [Secao("Dados do pavimento", [Produto("Cota, altura e fck", "Dados do edifício › Pavimentos",
+                                                         alvo_do_item(dado, rotulos))])]
+        if chave == "criterios_pavimento":
+            return [Secao("Critérios do pavimento", [Produto("Valores por pavimento", "Critérios (escopo pavimento)",
+                                                             alvo_do_item(dado, rotulos))])]
         return [Secao(f"Armação de {rotulo}"), Secao("Relatórios"), Secao("Listagens")]
     return []
 
 
 # --- miniaturas ----------------------------------------------------------------------------
-def miniatura(tipo: str, tamanho: int = TAMANHO_MINIATURA, escuro: bool = False) -> QPixmap:
+def miniatura(tipo: str, tamanho: int = TAMANHO_MINIATURA, escuro: bool = False, andares: int | None = None) -> QPixmap:
     """Esquema fixo do tipo de item (não é o modelo): traço fino, cores do tema."""
     imagem = QPixmap(tamanho * 2, tamanho * 2)   # 2× para telas de alta densidade
     imagem.setDevicePixelRatio(2)
@@ -183,7 +232,7 @@ def miniatura(tipo: str, tamanho: int = TAMANHO_MINIATURA, escuro: bool = False)
     p.setPen(traco)
     m = t * 0.18
     if tipo in ("edificio", "pavimento"):
-        andares = 4 if tipo == "edificio" else 1
+        andares = (max(1, min(int(andares), 24)) if andares else 4) if tipo == "edificio" else 1
         altura = (t - 2 * m) / (andares + 0.6)
         dx, dy = t * 0.16, t * 0.10       # isométrico simples
         base = t - m

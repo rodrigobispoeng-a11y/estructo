@@ -50,9 +50,30 @@ def _filhos(item):
 # --- árvore -------------------------------------------------------------------------------
 def test_arvore_no_modelo_do_tqs(janela):
     torre = _torre(janela)
-    assert _filhos(torre) == ["Espacial", "Pilares", "Fundações", "Pavimentos"]   # decisão 4a
+    assert _filhos(torre) == ["Espacial", "Pilares", "Fundações", "Contenções", "Piscinas",
+                              "Pavimentos"]   # decisão 4a; Contenções e Piscinas pedidas em 07/11/2026
     assert [p.text() for p in janela.pavimentos_do_edificio(torre)] == ["Tipo (×8)", "Térreo"]
-    assert _filhos(_tipo(janela)) == ["Vigas", "Lajes", "Escadas"]   # a planta de formas é o pavimento
+    # a planta de formas é o próprio pavimento; demais pastas pedidas em 07/11/2026, como no TQS
+    assert _filhos(_tipo(janela)) == ["Vigas", "Lajes", "Escadas", "Elementos especiais", "Reservatórios",
+                                      "Plantas", "Listagens", "Desenhos", "Dados", "Critérios"]
+
+
+def test_pastas_novas_do_pavimento_trocam_etapa_e_abrem_janelas(janela, monkeypatch):
+    tipo = _tipo(janela)
+    por_nome = {tipo.child(i).text(): tipo.child(i) for i in range(tipo.rowCount())}
+    for nome, etapa in (("Reservatórios", 5), ("Desenhos", 7), ("Listagens", 7), ("Dados", 1), ("Plantas", 7)):
+        _clicar(janela, por_nome[nome])
+        assert janela.etapa_atual == etapa, nome
+    _selecionar(janela, por_nome["Plantas"])
+    assert janela.itens.titulos_das_secoes()[0].startswith("Plantas de formas")
+    abertos = []
+    monkeypatch.setattr(janela, "editar_edificio", lambda eid=None: abertos.append(("edificio", eid)))
+    monkeypatch.setattr(janela, "editar_criterios", lambda *a, **k: abertos.append(("criterios",)))
+    for nome in ("Dados", "Critérios"):
+        _selecionar(janela, por_nome[nome])
+        janela.abrir_editor(janela.vista_principal.alvo)
+    assert abertos == [("edificio", por_nome["Dados"].data()[1]), ("criterios",)]
+    assert janela.abas_centrais.count() == 1      # nenhuma aba de editor para Dados e Critérios
 
 
 # --- coluna de itens -------------------------------------------------------------------------
@@ -105,7 +126,7 @@ def test_caminho_clicavel_volta_para_a_pasta(janela):
 
 
 def test_escolher_produto_mostra_na_vista(janela):
-    _selecionar(janela, janela.nos["Edifícios"].child(0).child(3))   # Pavimentos
+    _selecionar(janela, janela.nos["Edifícios"].child(0).child(5))   # Pavimentos
     assert janela.itens.rotulos() == ["Tipo (×8)", "Térreo"]
     item = janela.itens.produtos_visiveis()[1]
     janela.itens.lista.itemClicked.emit(item, 0)

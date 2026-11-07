@@ -57,7 +57,11 @@ def test_arvore_tem_os_nos_do_projeto(janela):
 def test_vista_principal_unica_identificada_em_construcao(janela):
     from PySide6.QtWidgets import QFrame
     assert janela.centralWidget() is janela.abas_centrais      # sem a divisão Planta/3D
-    assert janela.abas_centrais.count() == 1 and janela.abas_centrais.widget(0) is janela.vista_principal
+    assert janela.abas_centrais.count() == 1 and janela.abas_centrais.widget(0) is janela.inicio
+    # sem projeto, o Início mostra os edifícios recentes (07/11/2026); com projeto, a vista principal
+    assert janela.inicio.currentWidget() is janela.pagina_recentes
+    janela.definir_projeto(__import__("estructo.modelo", fromlist=["Projeto"]).Projeto())
+    assert janela.inicio.currentWidget() is janela.vista_principal
     aviso = janela.findChild(QFrame, "avisoConstrucao_3d")
     assert aviso is not None and aviso.isVisible()
     assert janela.findChild(QFrame, "avisoConstrucao_planta") is None

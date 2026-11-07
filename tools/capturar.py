@@ -97,6 +97,32 @@ def criar(nome: str):
         janela.tabela.selectRow(2)
         janela.abas.setCurrentIndex(4)      # Cobrimentos
         return janela
+    if nome == "recentes":
+        import tempfile
+        from datetime import datetime
+        from PySide6.QtCore import QSettings
+        from estructo.modelo import Edificio, Obra, Pavimento, Projeto
+        from estructo_ui import recentes as rec
+        from estructo_ui.janela_principal import JanelaPrincipal
+        cfg = QSettings(str(Path(tempfile.mkdtemp()) / "c.ini"), QSettings.Format.IniFormat)
+        for k, (obra, edificios) in enumerate((("Residencial exemplo", (("Torre A", 18), ("Torre B", 12))),
+                                                ("Galpão Industrial", (("Galpão", 1),)),
+                                                ("Clínica Centro", (("Bloco 1", 4), ("Garagem", 2))))):
+            p = Projeto(obra=Obra(obra), edificios=[Edificio(n, pavimentos=[
+                Pavimento("Tipo", 0.0, 3.0, "Tipo", repeticoes=a)]) for n, a in edificios])
+            rec.registrar(cfg, p, f"D:/Projetos/{obra}.estructo.json", datetime(2026, 11, 5 + k, 9 + k, 30))
+        janela = JanelaPrincipal(configuracoes=cfg)
+        janela.atualizar_estado_do_projeto()
+        return janela
+    if nome == "novo_edificio":
+        from estructo_ui.janelas.novo_edificio import DialogoNovoEdificio
+        return DialogoNovoEdificio()
+    if nome == "unidades":
+        from estructo.modelo import Projeto
+        from estructo_ui.janelas.unidades import JanelaUnidades
+        janela = JanelaUnidades(Projeto())
+        janela.definir_casas("comprimento", 2)
+        return janela
     if nome == "materiais":
         from estructo.modelo import Obra, Projeto
         from estructo_ui.janelas.materiais import BIBLIOTECA_PADRAO, JanelaMateriais

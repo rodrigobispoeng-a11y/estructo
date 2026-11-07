@@ -11,12 +11,12 @@ import math
 from dataclasses import dataclass
 
 CATEGORIAS_RUGOSIDADE = ("I", "II", "III", "IV", "V")
-DESCRICAO_CATEGORIA = {
-    "I": "superfícies lisas de grandes dimensões (mar calmo, lagos)",
-    "II": "terrenos abertos em nível, com poucos obstáculos isolados",
-    "III": "terrenos planos ou ondulados com obstáculos (sebes, casas baixas esparsas)",
-    "IV": "terrenos com muitos obstáculos pouco espaçados (subúrbios, zonas industriais)",
-    "V": "terrenos com obstáculos grandes, altos e pouco espaçados (centros de grandes cidades)",
+DESCRICAO_CATEGORIA = {        # resumos próprios; a definição de cada categoria está no item 5.3 da NBR 6123
+    "I": "mar, lagos e rios largos",
+    "II": "campo aberto, quase sem obstáculos",
+    "III": "campo com sebes, muros e casas esparsas",
+    "IV": "bairros, subúrbios e áreas industriais",
+    "V": "centro de cidade grande, prédios altos",
 }
 CLASSES_EDIFICACAO = ("A", "B", "C")
 DESCRICAO_CLASSE = {"A": "maior dimensão até 20 m", "B": "maior dimensão entre 20 m e 50 m",

@@ -548,7 +548,7 @@ class JanelaEdificio(QDialog):
         if s is None:
             self.sugestao_v0.setText("Ponto fora do mapa: escolha um local dentro do Brasil.")
         else:
-            self.sugestao_v0.setText(f"Entre as isopletas de {s.menor:.0f} e {s.maior:.0f} m/s: "
+            self.sugestao_v0.setText(f"Isopletas vizinhas: {s.menor:.0f} e {s.maior:.0f} m/s; "
                                      f"sugerida a maior, {s.v0:.0f} m/s.")
 
     def usar_sugestao_v0(self) -> None:
@@ -558,7 +558,7 @@ class JanelaEdificio(QDialog):
         self._definindo_v0 = True
         self.v0.setValue(s.v0)
         self._definindo_v0 = False
-        self._origem_v0_texto = (f"mapa de isopletas da NBR 6123: entre {s.menor:.0f} e {s.maior:.0f} m/s, "
+        self._origem_v0_texto = (f"mapa de isopletas da NBR 6123: vizinhas {s.menor:.0f} e {s.maior:.0f} m/s, "
                                  "adotada a maior")
         self.origem_v0.setText(self._origem_v0_texto)
         self._atualizar()
@@ -724,7 +724,8 @@ class JanelaEdificio(QDialog):
         alterado = self.alterado()
         self.barra.botao_aplicar.setEnabled(validas and alterado and bool(self.nome.text().strip()))
         if validas:   # a barra só vê as tabelas e os cobrimentos; combos, vento e critérios contam aqui
-            self.barra.motivo.setText("" if alterado else "Nada alterado")
+            self.barra.motivo.setText("Edifício sem nome." if not self.nome.text().strip()
+                                      else "" if alterado else "Nada alterado")
         e = self.edificio()
         problemas = [p for p in validar(Projeto(edificios=[e], regioes=[])) if p.caminho.startswith("edificios[0]")
                      and p.caminho != "edificios[0].nome"]

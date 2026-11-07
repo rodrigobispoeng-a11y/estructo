@@ -7,8 +7,8 @@ O DXF é R12 em texto, só com LINE e TEXT, nas camadas:
 - 56: isopletas (trechos abertos), cada uma rotulada por TEXT na camada 0 com a velocidade em m/s.
 As coordenadas são as do desenho (sem georreferência): servem para localizar o clique, não para medir.
 
-Clique no mapa: as duas isopletas de velocidades diferentes mais próximas do ponto são as vizinhas, e a
-sugestão é a **maior** das duas (hipótese conservadora, DUVIDAS D-13). O V0 só vai para o edifício quando o
+Clique no mapa: as vizinhas são a isopleta mais próxima do ponto e, das velocidades logo acima e logo abaixo
+dela, a mais próxima; a sugestão é a **maior** das duas (hipótese conservadora, DUVIDAS D-13). O V0 só vai para o edifício quando o
 usuário confirma. Fora do contorno, não há sugestão.
 """
 from __future__ import annotations

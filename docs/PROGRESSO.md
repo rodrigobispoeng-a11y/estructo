@@ -25,6 +25,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   anotações e folhas); `test_dados_edificio` com a aba nova.
 - DUVIDAS: nota na D-13 (envoltória e regra das vizinhas) e D-15 nova (edição da NBR 6123 para S2 e S3, antes do G05).
 - Captura: `docs/capturas/D2Q-vento.png`.
+- Revisão: APROVADO. Corrigidos: docstring da regra das vizinhas, mensagem "Isopletas vizinhas" (o texto "entre" era falso além da isopleta extrema; nota na D-13), resumos próprios das categorias (só o item 5.3 citado), aviso de nome vazio na barra. Ficam na lista: valor do arquivo com mais casas que a caixa (V0 1 casa, S1/S3 2 casas) é arredondado ao abrir e liga o OK; a caixa de V0 aceita de 0,1 a 19,9 m/s (a validação recusa e desliga o OK).
 
 ## 07/11/2026 — D.2O.4 (parte 2) Etapas Geotecnia e Protensão
 - VALIDADO por Eng. Rodrigo em 07/11/2026: etapas 9 e 10 sempre visíveis (cartão de decisão). ADR-0003 revisão 3:

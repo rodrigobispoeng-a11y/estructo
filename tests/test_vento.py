@@ -192,7 +192,7 @@ def test_aba_vento_sugere_e_so_aplica_ao_confirmar(qtbot, mapa):
     assert j.v0.value() == 0 and not j.barra.botao_aplicar.isEnabled()     # só mostrou a sugestão
     j.usar_sugestao_v0()
     v = j.vento()
-    assert v.v0 == s.maior and f"entre {s.menor:.0f} e {s.maior:.0f}" in v.origem_v0
+    assert v.v0 == s.maior and f"vizinhas {s.menor:.0f} e {s.maior:.0f}" in v.origem_v0
     assert j.barra.botao_aplicar.isEnabled()
     j.v0.setValue(32.0)
     assert j.vento().origem_v0 == "informado pelo usuário"

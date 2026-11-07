@@ -104,7 +104,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   aparecem nas divisas (camada 54). Para saber se o clique está "dentro do Brasil" vale a envoltória convexa do
   contorno e das divisas; perto da costa, um clique no mar ainda recebe sugestão, que o usuário só confirma se quiser.
   Vizinhas: a isopleta mais próxima do ponto e, das velocidades logo acima e logo abaixo dela, a mais próxima;
-  sugerida a maior das duas (hipótese conservadora). Cada rótulo de texto vale para uma só ponta (atribuição de
+  sugerida a maior das duas (hipótese conservadora). Além da isopleta extrema (ex.: litoral do Norte e do Nordeste, fora da linha de 30 m/s) a regra ainda sugere a próxima velocidade (35 m/s), mais conservadora que a figura; o usuário confirma ou digita outro valor. Cada rótulo de texto vale para uma só ponta (atribuição de
   menor soma de distâncias); se as duas pontas de uma isopleta discordam, o arquivo é recusado.
 
 ## D-14 — Valores iniciais dos critérios de distribuição de pranchas

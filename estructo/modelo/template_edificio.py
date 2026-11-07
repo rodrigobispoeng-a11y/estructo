@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from estructo.modelo import Corpo, Edificio, Junta, Pavimento, Projeto, novo_id
+from estructo.modelo.vento import Vento
 
 FORMATO = "estructo-template-edificio"
 VERSAO_FORMATO = 1
@@ -38,6 +39,8 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
                      if c.escopo == "edifício" and c.alvo == edificio.id}
     copia = copy.deepcopy(edificio)
     copia.pilares = []                 # o template guarda a configuração, não os elementos (D.2K)
+    copia.anotacoes, copia.folhas = [], []   # nem as pendências e folhas da obra (D.2O)
+    copia.vento.v0, copia.vento.origem_v0 = 0.0, ""   # V0 é do local da obra; S1, S2 e S3 seguem (D.2Q)
     for pav in copia.pavimentos:
         pav.vigas = []
     return TemplateEdificio(copia, criterios)
@@ -74,6 +77,9 @@ def ler(caminho: str | os.PathLike) -> TemplateEdificio:
         raise TemplateInvalido(f"versão {dados.get('versao_formato')} não suportada")
     bruto = dict(dados.get("edificio") or {})
     bruto.pop("pilares", None)          # elementos não entram no template (D.2K)
+    bruto.pop("anotacoes", None)        # nem anotações e folhas da obra (D.2O)
+    bruto.pop("folhas", None)
+    bruto["vento"] = _construir(Vento, bruto.get("vento", {}), "vento")   # D.2Q
     bruto["pavimentos"] = [_construir(Pavimento, {**p, "vigas": []} if isinstance(p, dict) else p, f"pavimentos[{k}]")
                            for k, p in enumerate(bruto.get("pavimentos", []))]
     bruto["corpos"] = [_construir(Corpo, c, f"corpos[{k}]") for k, c in enumerate(bruto.get("corpos", []))]

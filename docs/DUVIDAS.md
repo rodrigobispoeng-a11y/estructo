@@ -100,6 +100,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - 07/11/2026: o Eng. Rodrigo enviou `ISOPLETA.DXF` (contorno do Brasil, divisas dos estados e isopletas de 30 a 50 m/s, layers 54, 55 e 56) como referência da aba de vento. O mapa de isopletas é figura da NBR 6123, e a origem do arquivo (TQS ou digitalização própria) não está confirmada.
 - Hipótese inicial (substituída): fora do repositório, como na D-09. Mantido: o clique no mapa mostra as duas isopletas vizinhas e sugere a **maior** velocidade; o V0 só entra no edifício quando o usuário confirma.
 - 07/11/2026: o Eng. Rodrigo confirmou que o DXF foi digitalizado pelo escritório (não vem do TQS) e decidiu que ele **entra no repositório** (no mesmo dia o Estructo passou a ser de uso comercial). Arquivo em `estructo/normas/dados/isopletas-nbr6123.dxf`.
+- 07/11/2026 (D.2Q), observações da leitura do arquivo: o contorno fechado (camada 55) não cobre o Sul; SC e RS só
+  aparecem nas divisas (camada 54). Para saber se o clique está "dentro do Brasil" vale a envoltória convexa do
+  contorno e das divisas; perto da costa, um clique no mar ainda recebe sugestão, que o usuário só confirma se quiser.
+  Vizinhas: a isopleta mais próxima do ponto e, das velocidades logo acima e logo abaixo dela, a mais próxima;
+  sugerida a maior das duas (hipótese conservadora). Além da isopleta extrema (ex.: litoral do Norte e do Nordeste, fora da linha de 30 m/s) a regra ainda sugere a próxima velocidade (35 m/s), mais conservadora que a figura; o usuário confirma ou digita outro valor. Cada rótulo de texto vale para uma só ponta (atribuição de
+  menor soma de distâncias); se as duas pontas de uma isopleta discordam, o arquivo é recusado.
 
 ## D-14 — Valores iniciais dos critérios de distribuição de pranchas
 - Data: 07/11/2026. Item: D.2O.3 (DOC-05).
@@ -111,3 +117,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   completa por prancha a partir de N1 com o comprimento total, curvatura representada.
 - Resolve com: o Eng. Rodrigo informa o padrão do escritório (ou envia um projeto do TQS para tirar os valores), antes
   do G11A.
+
+## D-15 — Edição da NBR 6123 para os fatores S1, S2 e S3
+- Data: 07/11/2026. Item: D.2Q (aba Vento).
+- Pergunta: o Estructo segue a NBR 6123:1988 (a que o TQS V22 usa) ou a edição revisada, quando publicada? A tabela
+  de S2 (parâmetros b, p e Fr por categoria e classe) e os valores de S3 por grupo podem mudar entre edições.
+- Hipótese adotada: a aba Vento só registra o V0, o S1, a categoria de rugosidade (I a V), a classe da edificação
+  (A a C) e o S3 informados pelo usuário, com a nomenclatura comum às edições; nenhum fator é calculado e nenhuma
+  força sai antes do G05.
+- Resolve com: o Eng. Rodrigo fixa a edição antes do G05 (cálculo de S2 e das forças de vento), e o perfil de norma
+  do projeto passa a guardá-la.

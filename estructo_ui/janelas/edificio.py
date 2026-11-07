@@ -10,14 +10,15 @@ from __future__ import annotations
 import copy
 
 from PySide6.QtGui import QUndoCommand
+from dataclasses import astuple
 from dataclasses import fields as _campos
 from pathlib import Path
 
 from PySide6.QtWidgets import (
-    QButtonGroup, QCheckBox, QComboBox, QDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+    QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
     QLineEdit, QPushButton, QRadioButton, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QLocale, Qt
 
 from estructo import criterios as cr
 from estructo.modelo import (
@@ -25,7 +26,12 @@ from estructo.modelo import (
     USOS_EDIFICIO, Corpo, Edificio, Junta, Pavimento, Projeto, validar,
 )
 from estructo.normas import durabilidade_6118 as dur
+from estructo.modelo.vento import (
+    CATEGORIAS_RUGOSIDADE, CLASSES_EDIFICACAO, DESCRICAO_CATEGORIA, DESCRICAO_CLASSE, FAIXA_S, FAIXA_V0, Vento,
+)
+from estructo.normas.isopletas import MapaInvalido, ler_mapa
 from estructo_ui.corte_esquematico import CorteEsquematico
+from estructo_ui.mapa_isopletas import MapaIsopletasWidget
 from estructo.unidades import formatar_numero
 from estructo_ui.entrada import BarraAplicarCancelar, CampoNumerico, Coluna, TabelaEditavel
 from estructo_ui.tema import CORES
@@ -301,6 +307,7 @@ class JanelaEdificio(QDialog):
         caixa_cob.addLayout(form_just)
         caixa_cob.addStretch(1)
         self.abas.addTab(aba_cob, "Cobrimentos")
+        self._montar_aba_vento(edificio.vento)
 
         # --- Critérios ---
         aba_cri = QWidget()
@@ -438,7 +445,134 @@ class JanelaEdificio(QDialog):
     @staticmethod
     def _resumo(e: Edificio) -> tuple:
         return (e.nome, e.uso, e.norma, e.fundacao, e.modelo_estrutural, e.fck, e.fck_pilares, e.fck_fundacoes,
-                e.caa, e.controle_rigoroso, tuple(sorted(e.cobrimentos_usuario.items())), e.justificativa_cobrimento)
+                e.caa, e.controle_rigoroso, tuple(sorted(e.cobrimentos_usuario.items())), e.justificativa_cobrimento,
+                astuple(e.vento))
+
+    # --- Vento (D.2Q) --------------------------------------------------------------------
+    def _montar_aba_vento(self, vento: Vento) -> None:
+        aba = QWidget()
+        linha = QHBoxLayout(aba)
+        try:
+            self.mapa_isopletas = ler_mapa()
+        except (OSError, MapaInvalido) as erro:
+            self.mapa_isopletas = None
+            aviso = QLabel(f"Mapa de isopletas indisponível: {erro}")
+            aviso.setWordWrap(True)
+            linha.addWidget(aviso, 3)
+        else:
+            self.mapa_vento = MapaIsopletasWidget(self.mapa_isopletas)
+            self.mapa_vento.pontoEscolhido.connect(self._ao_clicar_mapa)
+            linha.addWidget(self.mapa_vento, 3)
+        lado = QVBoxLayout()
+        form = QFormLayout()
+        self.v0 = QDoubleSpinBox()
+        self.v0.setObjectName("v0Edificio")
+        self.v0.setRange(0.0, FAIXA_V0[1])
+        self.v0.setDecimals(1)
+        self.v0.setSuffix(" m/s")
+        self.v0.setSpecialValueText("não informado")
+        self.v0.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))
+        self.v0.setValue(vento.v0)
+        self.origem_v0 = QLabel(vento.origem_v0 or "")
+        self.origem_v0.setWordWrap(True)
+        self.origem_v0.setStyleSheet(f"color:{CORES.texto_secundario};")
+        self.sugestao_v0 = QLabel("Clique no mapa no local da obra.")
+        self.sugestao_v0.setObjectName("sugestaoV0")
+        self.sugestao_v0.setWordWrap(True)
+        self.botao_usar_v0 = QPushButton("Usar a sugestão")
+        self.botao_usar_v0.setObjectName("usarSugestaoV0")
+        self.botao_usar_v0.setEnabled(False)
+        self._sugestao = None
+        self.s1 = self._spin_fator(vento.s1, "s1Edificio")
+        self.categoria = QComboBox()
+        self.categoria.setObjectName("categoriaVento")
+        for c in CATEGORIAS_RUGOSIDADE:
+            self.categoria.addItem(f"{c} — {DESCRICAO_CATEGORIA[c]}", c)
+        self.categoria.setCurrentIndex(max(self.categoria.findData(vento.categoria), 0))
+        self.classe = QComboBox()
+        self.classe.setObjectName("classeVento")
+        for c in CLASSES_EDIFICACAO:
+            self.classe.addItem(f"{c} — {DESCRICAO_CLASSE[c]}", c)
+        self.classe.setCurrentIndex(max(self.classe.findData(vento.classe), 0))
+        for caixa in (self.categoria, self.classe):    # descrição longa não alarga o painel; o mapa fica maior
+            caixa.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            caixa.setMinimumContentsLength(24)
+            caixa.setToolTip(caixa.currentText())
+            caixa.currentIndexChanged.connect(lambda _k, c=caixa: c.setToolTip(c.currentText()))
+        self.s3 = self._spin_fator(vento.s3, "s3Edificio")
+        self.observacao_vento = QLineEdit(vento.observacao)
+        self.observacao_vento.setPlaceholderText("ex.: S1 = 1,0 (terreno plano); S3 = 1,0 (edificação residencial)")
+        form.addRow("V0 (velocidade básica)", self.v0)
+        form.addRow("", self.origem_v0)
+        form.addRow("Sugestão do mapa", self.sugestao_v0)
+        form.addRow("", self.botao_usar_v0)
+        form.addRow("S1 (fator topográfico)", self.s1)
+        form.addRow("S2: categoria de rugosidade", self.categoria)
+        form.addRow("S2: classe da edificação", self.classe)
+        form.addRow("S3 (fator estatístico)", self.s3)
+        form.addRow("Observação", self.observacao_vento)
+        lado.addLayout(form)
+        nota = QLabel("Fatores da NBR 6123, informados (edição a confirmar). O S2 em função da altura e as forças de vento entram no G05; aqui ficam os dados. "
+                      "A sugestão do mapa é a maior das duas isopletas vizinhas (hipótese conservadora) e só vale "
+                      "depois de “Usar a sugestão” (DUVIDAS D-13 e D-15).")
+        nota.setWordWrap(True)
+        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        lado.addWidget(nota)
+        lado.addStretch(1)
+        linha.addLayout(lado, 2)
+        self.botao_usar_v0.clicked.connect(self.usar_sugestao_v0)
+        self.v0.valueChanged.connect(self._v0_digitado)
+        for campo in (self.s1, self.s3):
+            campo.valueChanged.connect(lambda *_: self._atualizar())
+        for caixa in (self.categoria, self.classe):
+            caixa.currentIndexChanged.connect(lambda *_: self._atualizar())
+        self.observacao_vento.textEdited.connect(lambda *_: self._atualizar())
+        self._origem_v0_texto = vento.origem_v0
+        self._definindo_v0 = False
+        self.abas.addTab(aba, "Vento")
+
+    def _spin_fator(self, valor: float, nome: str) -> QDoubleSpinBox:
+        campo = QDoubleSpinBox()
+        campo.setObjectName(nome)
+        campo.setRange(*FAIXA_S)
+        campo.setDecimals(2)
+        campo.setSingleStep(0.01)
+        campo.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))
+        campo.setValue(valor)
+        return campo
+
+    def _ao_clicar_mapa(self, x: float, y: float) -> None:
+        s = self.mapa_isopletas.sugerir((x, y)) if self.mapa_isopletas else None
+        self._sugestao = s
+        self.botao_usar_v0.setEnabled(s is not None)
+        if s is None:
+            self.sugestao_v0.setText("Ponto fora do mapa: escolha um local dentro do Brasil.")
+        else:
+            self.sugestao_v0.setText(f"Isopletas vizinhas: {s.menor:.0f} e {s.maior:.0f} m/s; "
+                                     f"sugerida a maior, {s.v0:.0f} m/s.")
+
+    def usar_sugestao_v0(self) -> None:
+        s = self._sugestao
+        if s is None:
+            return
+        self._definindo_v0 = True
+        self.v0.setValue(s.v0)
+        self._definindo_v0 = False
+        self._origem_v0_texto = (f"mapa de isopletas da NBR 6123: vizinhas {s.menor:.0f} e {s.maior:.0f} m/s, "
+                                 "adotada a maior")
+        self.origem_v0.setText(self._origem_v0_texto)
+        self._atualizar()
+
+    def _v0_digitado(self, valor: float) -> None:
+        if not self._definindo_v0:
+            self._origem_v0_texto = "informado pelo usuário" if valor > 0 else ""
+            self.origem_v0.setText(self._origem_v0_texto)
+        self._atualizar()
+
+    def vento(self) -> Vento:
+        return Vento(round(self.v0.value(), 1), self._origem_v0_texto if self.v0.value() > 0 else "",
+                     round(self.s1.value(), 2), self.categoria.currentData(), self.classe.currentData(),
+                     round(self.s3.value(), 2), self.observacao_vento.text().strip())
 
     def _preencher_criterios(self) -> None:
         if self.projeto is None:
@@ -504,7 +638,11 @@ class JanelaEdificio(QDialog):
         e.cobrimentos_usuario = {el: c.valor() for el, c in self.campos_cobrimento.items()
                                  if c.editor.text().strip() and isinstance(c.valor(), float)}
         e.justificativa_cobrimento = self.justificativa.text().strip()
+        e.vento = self.vento()
         e.id = self.original.id
+        # anotações e folhas não se editam aqui (D.2O): seguem do original
+        e.anotacoes = copy.deepcopy(self.original.anotacoes)
+        e.folhas = copy.deepcopy(self.original.folhas)
         # pilares e vigas não se editam aqui: seguem do original, pelos ids das plantas (D.2K)
         vigas = {p.id: p.vigas for p in self.original.pavimentos}
         for pav in e.pavimentos:
@@ -583,7 +721,11 @@ class JanelaEdificio(QDialog):
         self.controle.setToolTip("" if aplicavel else dur.AVISO_CONTROLE_2023)
         validas = (self.tabela.valido() and self.tabela_corpos.valido() and self.tabela_juntas.valido()
                    and all(c.valido() for c in self.campos_cobrimento.values()))
-        self.barra.botao_aplicar.setEnabled(validas and self.alterado() and bool(self.nome.text().strip()))
+        alterado = self.alterado()
+        self.barra.botao_aplicar.setEnabled(validas and alterado and bool(self.nome.text().strip()))
+        if validas:   # a barra só vê as tabelas e os cobrimentos; combos, vento e critérios contam aqui
+            self.barra.motivo.setText("Edifício sem nome." if not self.nome.text().strip()
+                                      else "" if alterado else "Nada alterado")
         e = self.edificio()
         problemas = [p for p in validar(Projeto(edificios=[e], regioes=[])) if p.caminho.startswith("edificios[0]")
                      and p.caminho != "edificios[0].nome"]

@@ -6,6 +6,11 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — D.2H Início com edifícios recentes e escolha no Novo edifício
+- Sem projeto aberto, a aba Início mostra "Recentes" (`estructo_ui/recentes.py`): uma miniatura 3D esquemática por edifício (com o número de andares), obra e data; classificar por data, edifício ou obra; busca; Novo projeto e Abrir projeto. Duplo clique abre o projeto e seleciona o edifício no Início. A lista (até 24) fica nas configurações do usuário e é atualizada ao abrir e ao salvar; arquivo apagado sai da lista.
+- Novo edifício começa pelo diálogo "Novo edifício" (`estructo_ui/janelas/novo_edificio.py`), como o Novo projeto do Revit: template de partida (nenhum, os da pasta de bibliotecas e os usados recentemente, ou Procurar…) e Criar novo: Edifício ou Template de edifício. Só então abrem os Dados do edifício.
+- Testes: `tests/test_inicio_e_novo_edificio.py` (8). Capturas `INICIO-1` e `EDIF-3`.
+
 ## 07/11/2026 — D.2G unidades do projeto e pastas novas na árvore
 - Janela "Unidades do projeto" (Projeto › Dados › Unidades, `estructo_ui/janelas/unidades.py`): categorias à esquerda (Geometria, Armadura, Força, Cargas, Material, Adimensionais), unidade e casas decimais por grandeza, base TQS (tf) ou SI (kN) aplicada a todas, exemplo de formatação e busca. Desfazer em um passo.
 - `Projeto.unidades` e `Projeto.casas_decimais` (vazio = perfil e casas de cada campo), validados e gravados no arquivo. `estructo.unidades`: `CATEGORIAS_UNIDADES`, `tabela_de_unidades`, apresentação ativa (`definir_apresentacao`, `casas_de_apresentacao`); campos e tabelas passam a mostrar na unidade e nas casas do projeto aberto.

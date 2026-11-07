@@ -179,7 +179,18 @@ class JanelaPrincipal(QMainWindow):
         self.abas_centrais.setObjectName("vistas")
         self.abas_centrais.setTabsClosable(True)
         self.abas_centrais.setMovable(True)
-        self.abas_centrais.addTab(self.vista_principal, icone("edificio"), "Início")
+        # Início: sem projeto, os edifícios recentes (07/11/2026); com projeto, a vista principal
+        from PySide6.QtWidgets import QStackedWidget
+        from estructo_ui import recentes as rec
+        self.pagina_recentes = rec.PaginaRecentes()
+        self.pagina_recentes.recenteAberto.connect(self.abrir_recente)
+        self.pagina_recentes.novoProjeto.connect(lambda: self.registro.executar("projeto.novo"))
+        self.pagina_recentes.abrirProjeto.connect(lambda: self.registro.executar("projeto.abrir"))
+        self.inicio = QStackedWidget()
+        self.inicio.setObjectName("inicio")
+        self.inicio.addWidget(self.pagina_recentes)
+        self.inicio.addWidget(self.vista_principal)
+        self.abas_centrais.addTab(self.inicio, icone("edificio"), "Início")
         self.abas_centrais.tabBar().setTabButton(0, QTabBar.ButtonPosition.RightSide, None)   # Início não fecha
         self.abas_centrais.tabCloseRequested.connect(self.fechar_editor)
         self.setCentralWidget(self.abas_centrais)
@@ -445,8 +456,12 @@ class JanelaPrincipal(QMainWindow):
         self._atualizar_no_materiais()
         self._atualizar_no_criterios()
         if self.projeto is None:
+            from estructo_ui import recentes as rec
+            self.pagina_recentes.mostrar(rec.ler(self.configuracoes))
+            self.inicio.setCurrentWidget(self.pagina_recentes)
             self._estado("info", "Nenhum projeto aberto")
             return
+        self.inicio.setCurrentWidget(self.vista_principal)
         problemas = validar(self.projeto)
         for p in problemas:
             item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), p.mensagem)
@@ -687,18 +702,41 @@ class JanelaPrincipal(QMainWindow):
         if janela.exec():
             self.pilha_desfazer.push(SubstituirUnidades(self.projeto, *janela.resultado()))
 
+    def _templates_recentes(self) -> list[str]:
+        valor = self.configuracoes.value("templates/recentes", [])
+        return [str(v) for v in (valor if isinstance(valor, list) else [valor] if valor else [])]
+
+    def _lembrar_template(self, caminho: str) -> None:
+        lista = [caminho] + [c for c in self._templates_recentes() if c != caminho]
+        self.configuracoes.setValue("templates/recentes", lista[:10])
+
     def novo_edificio(self) -> None:
-        """Novo edifício: os Dados do edifício abrem já na criação, com a opção de template."""
+        """Novo edifício (07/11/2026): primeiro a escolha do template e do que criar (edifício ou
+        template de edifício), como o Novo projeto do Revit; depois os Dados do edifício."""
         if self.projeto is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return
         from estructo.modelo import edificio_padrao
+        from estructo_ui.janelas.novo_edificio import DialogoNovoEdificio
+        escolha = DialogoNovoEdificio(self.preferencias.pasta_bibliotecas, self._templates_recentes(), self)
+        if not escolha.exec():
+            return
         nomes = {e.nome for e in self.projeto.edificios}
         n = len(self.projeto.edificios) + 1
         while f"Edifício {n}" in nomes:
             n += 1
         novo = edificio_padrao(self.projeto, f"Edifício {n}")
         janela = JanelaEdificio(novo, self, self.projeto)
+        template = escolha.template_escolhido()
+        if template and janela.carregar_template(template):
+            self._lembrar_template(template)
+        if escolha.criar_template():
+            janela.setWindowTitle("Novo template de edifício — Dados do edifício")
+            janela.barra.botao_aplicar.setText("Salvar template…")
+            janela.barra.botao_aplicar.setEnabled(True)
+            if janela.exec() and janela.salvar_template():
+                self.lista_comandos.addItem("Template de edifício salvo")
+            return
         janela.setWindowTitle("Novo edifício — Dados do edifício")
         janela.barra.botao_aplicar.setText("Criar edifício")
         if janela.exec():
@@ -930,9 +968,26 @@ class JanelaPrincipal(QMainWindow):
         from estructo.modelo import completar_criterios_dos_edificios
         criados = completar_criterios_dos_edificios(projeto)   # projetos anteriores a 07/11/2026
         self.definir_projeto(projeto, caminho)
+        from estructo_ui import recentes as rec
+        rec.registrar(self.configuracoes, projeto, str(caminho))
         if criados:
             self.lista_comandos.addItem(f"Critérios próprios criados para os edifícios ({criados} valores, "
                                         "cópia do padrão)")
+        return True
+
+    def abrir_recente(self, recente) -> bool:
+        """Duplo clique numa miniatura: abre o projeto e seleciona o edifício no Início."""
+        from estructo_ui import recentes as rec
+        if not Path(recente.caminho).is_file():
+            QMessageBox.critical(self, "Projeto não encontrado", f"{recente.caminho}\n\nO arquivo foi movido ou apagado; "
+                                 "ele sai da lista de recentes.")
+            rec.remover(self.configuracoes, recente.caminho)
+            self.pagina_recentes.mostrar(rec.ler(self.configuracoes))
+            return False
+        if not self.abrir_projeto(recente.caminho):
+            return False
+        self.abas_centrais.setCurrentIndex(0)
+        self.selecionar_na_arvore(("edificio", recente.edificio_id))
         return True
 
     def salvar_projeto(self, como: bool = False) -> bool:
@@ -956,6 +1011,8 @@ class JanelaPrincipal(QMainWindow):
             return False
         self._apagar_recuperacao()   # a cópia de recuperação perde a razão de existir
         self.caminho_projeto = caminho
+        from estructo_ui import recentes as rec
+        rec.registrar(self.configuracoes, self.projeto, str(caminho))
         self.pilha_desfazer.setClean()
         situacao = " (incompleto)" if self.projeto.incompleto() else ""
         self.statusBar().showMessage(f"Projeto salvo{situacao}: {caminho}", 6000)

@@ -34,3 +34,10 @@ def apresentacao_de_unidades_padrao():
     u.definir_apresentacao()
     yield
     u.definir_apresentacao()
+
+
+@pytest.fixture(autouse=True)
+def escolha_de_novo_edificio_sem_bloquear(monkeypatch):
+    """Novo edifício começa por uma escolha (edifício ou template); nos testes, aceita o padrão."""
+    from estructo_ui.janelas.novo_edificio import DialogoNovoEdificio
+    monkeypatch.setattr(DialogoNovoEdificio, "exec", lambda self: 1)

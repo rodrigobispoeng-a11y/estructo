@@ -217,7 +217,7 @@ def produtos_da_pasta(dado, rotulos: dict[str, str], filhos=()) -> list[Secao]:
 
 
 # --- miniaturas ----------------------------------------------------------------------------
-def miniatura(tipo: str, tamanho: int = TAMANHO_MINIATURA, escuro: bool = False) -> QPixmap:
+def miniatura(tipo: str, tamanho: int = TAMANHO_MINIATURA, escuro: bool = False, andares: int | None = None) -> QPixmap:
     """Esquema fixo do tipo de item (não é o modelo): traço fino, cores do tema."""
     imagem = QPixmap(tamanho * 2, tamanho * 2)   # 2× para telas de alta densidade
     imagem.setDevicePixelRatio(2)
@@ -232,7 +232,7 @@ def miniatura(tipo: str, tamanho: int = TAMANHO_MINIATURA, escuro: bool = False)
     p.setPen(traco)
     m = t * 0.18
     if tipo in ("edificio", "pavimento"):
-        andares = 4 if tipo == "edificio" else 1
+        andares = (max(1, min(int(andares), 24)) if andares else 4) if tipo == "edificio" else 1
         altura = (t - 2 * m) / (andares + 0.6)
         dx, dy = t * 0.16, t * 0.10       # isométrico simples
         base = t - m

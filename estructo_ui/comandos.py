@@ -80,10 +80,10 @@ COMANDOS_EXTRAS = (
 MENU_FERRAMENTAS = ("ferramentas.compactar", "ferramentas.restaurar", None,
                     "ferramentas.folhas", "ferramentas.listagens", None,
                     "ferramentas.carimbos", "ferramentas.notas", "ferramentas.blocos")
-# Barra de etapas (3.3): Ctrl+1 a Ctrl+8
+# Barra de etapas (3.3): Ctrl+1 a Ctrl+9 e Ctrl+0 para a 10ª (Protensão)
 COMANDOS_ETAPA = tuple(Comando(f"etapa.{e.numero}", e.nome, e.icone, "Barra de etapas", palavras=("etapa",))
                        for e in ETAPAS)
-ATALHOS_PADRAO.update({f"etapa.{e.numero}": f"Ctrl+{e.numero}" for e in ETAPAS})
+ATALHOS_PADRAO.update({f"etapa.{e.numero}": f"Ctrl+{e.numero % 10}" for e in ETAPAS})
 ATALHOS_PADRAO["analise.processar"] = "F5"
 ATALHOS_PADRAO["ver.minimizar_ribbon"] = "Ctrl+F1"   # D.2R, como no Office e no Revit
 ATALHOS_PADRAO["ver.area_maxima"] = "F11"

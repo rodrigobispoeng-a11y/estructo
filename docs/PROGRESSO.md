@@ -6,6 +6,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — D.2O.4 (parte 2) Etapas Geotecnia e Protensão
+- VALIDADO por Eng. Rodrigo em 07/11/2026: etapas 9 e 10 sempre visíveis (cartão de decisão). ADR-0003 revisão 3:
+  limite de 10 etapas, atalhos Ctrl+9 e Ctrl+0.
+- Etapa 9 **Geotecnia**: abas Sondagens (sondagem, perfil do solo) e Contenções (muro de arrimo, cortina de estacas,
+  verificar, memorial da contenção). Etapa 10 **Protensão**: aba Vigas protendidas (viga isolada, perdas, dimensionar,
+  detalhar, memorial). Todos os comandos avisam "em construção" até o G13. A protensão dentro do edifício segue em
+  Dimensionamento › Protensão; a etapa 10 usa ids `protensao_isolada.*` (um comando num lugar só).
+- Tabela de abas do teste (`tests/test_etapas.py`) e ACESSO-FERRAMENTAS 3.3 atualizadas pela decisão; `test_layout`
+  percorre as 10 etapas.
+- Capturas: `docs/capturas/D2O4-etapa_geotecnia.png`, `D2O4-etapa_protensao.png` (a barra de 10 etapas cabe em 1366 px).
+- Revisão: APROVADO. Corrigidos: TESTAR.md com Ctrl+9/Ctrl+0, nome do teste das etapas, teste do Ctrl+0 pelo teclado.
+  Decisão registrada: a pasta Contenções do edifício (contenção que faz parte do edifício) continua levando a
+  Dimensionamento › Outros; a etapa Geotecnia é para muros e cortinas tratados como obra própria (TIP-01). Ficam na
+  lista: ícones próprios para Geotecnia, muro e cortina; título da obra cortado com nomes de aba longos.
+- D.2O concluída.
+
 ## 07/11/2026 — D.2O.4 (parte 1) Tipos de edifício especiais
 - TIP-01: a lista de uso do edifício ganhou "Muro de arrimo / contenções" e "Somente protensão de vigas isoladas"
   (`USOS_ESPECIAIS`), na mesma janela Dados do edifício. Teste em `tests/test_dados_edificio.py`.

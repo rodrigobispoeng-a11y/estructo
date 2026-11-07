@@ -258,9 +258,11 @@ erro, ✓ em dia), ligado à invalidação por dependência (PLANEJAMENTO 8.3).
 | 6 | Armaduras | Editor de armaduras, colisões, reconciliação após novo cálculo | Editores gráficos e edição rápida de armadura, AGC&DP |
 | 7 | Documentação | Vistas, pranchas, anotação, tabelas, memoriais, emissão | Plotagem, Cotagem, Desenhar, Blocos, Anotações |
 | 8 | BIM | IFC, federação, BCF, importação do TQS | Interfaces BIM, BCF |
+| 9 | Geotecnia | Sondagens, perfil do solo, muros de arrimo, cortinas de estacas (TIP-02; casca até o G13, MuroCalc) | — |
+| 10 | Protensão | Vigas protendidas isoladas: lançamento, perdas, dimensionamento, detalhamento (TIP-03; casca até o G13, FNSvigas/VigaCalc). A protensão dentro do edifício continua em Dimensionamento › Protensão | — |
 
 Clicar numa etapa troca o ribbon e o arranjo das vistas (perfil de área de trabalho), nunca abre
-outro programa. Atalho: `Ctrl+1` a `Ctrl+8`.
+outro programa. Atalho: `Ctrl+1` a `Ctrl+9`, e `Ctrl+0` para a 10ª etapa (rev. 3).
 
 ### 3.4 Ribbon de cada etapa
 A última aba de toda etapa é **Ver** (igual em todas): janelas, vista 3D, cortes, isolar/ocultar,
@@ -437,7 +439,7 @@ geradas pela etapa Documentação, não o meio de navegar. A lista de obras fica
 
 ## 5. Regras de crescimento
 Para o ribbon não virar o do TQS daqui a três anos:
-- No máximo **8 etapas**, **7 abas por etapa** (contando Ver), **8 grupos por aba** e **3 botões
+- No máximo **10 etapas** (eram 8 até a rev. 3 do ADR-0003, 07/11/2026), **7 abas por etapa** (contando Ver), **8 grupos por aba** e **3 botões
   grandes por grupo**; o resto vai em botões pequenos ou listas.
 - Todo comando novo declara no registro (B.4): etapa, aba, grupo, tipos de seleção em que vale
   (para a aba contextual), critérios associados (para o ⚙) e palavras-chave (para a busca).

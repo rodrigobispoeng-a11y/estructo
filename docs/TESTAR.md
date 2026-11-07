@@ -27,7 +27,7 @@ As capturas de referência estão em `docs/capturas/` (geradas em Linux, fonte d
 
 **1. Shell e etapas** (captura `B2`, `D2B-1-2`)
 - [ ] A janela abre na etapa **2 Modelo**, abas Estrutura, Referências, Editar, Instalações, Ver.
-- [ ] `Ctrl+1` a `Ctrl+8` trocam de etapa; a faixa de etapas (abaixo da barra azul, sem números) marca a etapa atual; o texto da barra azul mostra "Etapa › Aba".
+- [ ] `Ctrl+1` a `Ctrl+9` e `Ctrl+0` (10ª) trocam de etapa; a faixa de etapas (abaixo da barra azul, sem números) marca a etapa atual; o texto da barra azul mostra "Etapa › Aba".
 - [ ] A lateral esquerda é o painel **Edifícios**: Obra › Edifícios › Edifício › Espacial, Pilares, Fundações, Pavimentos › pavimento › Vigas, Lajes, Escadas (como no TQS). Ao lado, a coluna **Itens da pasta** mostra os produtos da pasta em seções recolhíveis, com busca, caminho clicável no topo e marca de estado (captura `NAV-1`).
 - [ ] Clicar com o mouse numa pasta troca a etapa: Vigas, Lajes, Pilares, Fundações, Escadas vão para 5 Dimensionamento na aba do elemento; Espacial para 4 Análise; edifício e pavimento para 2 Modelo.
 - [ ] O centro tem a aba **Início** (não fecha): mostra o item escolhido, só para ver. Clique simples não abre nada; duplo clique na vista ou o botão "Abrir no modelador / Abrir no editor" abre uma aba nova ao lado ("em construção"), e abrir de novo o mesmo item volta à aba existente (captura `D2E-1`).

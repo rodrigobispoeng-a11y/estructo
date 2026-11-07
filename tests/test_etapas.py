@@ -22,6 +22,9 @@ ABAS_POR_ETAPA = {
     "Armaduras": ["Editor", "Colisões", "Revisão"],
     "Documentação": ["Vistas", "Folhas", "Anotar", "Tabelas", "Emitir"],
     "BIM": ["IFC", "Coordenação", "TQS"],
+    # ADR-0003 rev. 3: etapas 9 e 10 sempre visíveis (TIP-02, TIP-03; decisão do Eng. Rodrigo em 07/11/2026)
+    "Geotecnia": ["Sondagens", "Contenções"],
+    "Protensão": ["Vigas protendidas"],
 }
 
 
@@ -39,7 +42,7 @@ def janela(qtbot):
 
 
 # --- declaração -----------------------------------------------------------------------
-def test_oito_etapas_na_ordem_da_tabela():
+def test_etapas_na_ordem_da_tabela():
     assert [(e.numero, e.nome) for e in ETAPAS] == list(enumerate(ABAS_POR_ETAPA, start=1))
 
 
@@ -115,8 +118,8 @@ def test_ids_antigos_continuam_valendo(registro):
 
 
 def test_atalhos_de_etapa_e_processar(registro):
-    for n in range(1, 9):
-        assert QKeySequence(registro.atalho(f"etapa.{n}")).toString() == f"Ctrl+{n}"
+    for n in range(1, 11):   # 10ª etapa (Protensão) em Ctrl+0, decisão de 07/11/2026
+        assert QKeySequence(registro.atalho(f"etapa.{n}")).toString() == f"Ctrl+{n % 10}"
     assert registro.atalho("analise.processar") == "F5"
 
 
@@ -142,6 +145,8 @@ def test_ctrl_numero_troca_etapa(janela, qtbot):
     qtbot.keyClick(janela, Qt.Key.Key_5, Qt.KeyboardModifier.ControlModifier)
     assert janela.etapa_atual == 5
     assert janela.ribbon.nomes_das_abas()[0] == "Vigas"
+    qtbot.keyClick(janela, Qt.Key.Key_0, Qt.KeyboardModifier.ControlModifier)   # 10ª etapa (rev. 3)
+    assert janela.etapa_atual == 10
 
 
 def test_todos_os_botoes_existem_em_qualquer_etapa(janela):

@@ -20,6 +20,21 @@ from estructo.funcionalidades import POR_CHAVE as POR_CHAVE_FUNCIONALIDADE
 ERRO, AVISO = "erro", "aviso"
 
 TIPOS_PAVIMENTO = ("Fundação", "Térreo", "Tipo", "Cobertura", "Outro")
+# Uso do edifício: lista fechada (pedido do Eng. Rodrigo, 07/11/2026). Alimenta a auditoria
+# (estructo.auditoria): uso × cargas declaradas, vento etc. Classes de uso conforme NBR 6120.
+USOS_EDIFICIO = ("Residencial", "Comercial (lojas)", "Escritórios", "Garagem e estacionamento", "Hoteleiro",
+                 "Hospitalar", "Escolar", "Industrial", "Auditório ou templo", "Misto (residencial e comercial)")
+# Tipo de fundação do edifício: muda o corte esquemático e, depois, o detalhamento (G10A).
+TIPOS_FUNDACAO = ("Blocos sobre estacas", "Sapatas")
+# Modelo estrutural de análise (nomes do TQS, PLANEJAMENTO 12): IV = pórtico de vigas e pilares com
+# grelhas nos pavimentos; VI = vigas, pilares e lajes no pórtico espacial.
+MODELOS_ESTRUTURAIS = ("IV", "VI")
+DESCRICAO_MODELO = {
+    "IV": "Modelo IV: vigas e pilares no pórtico espacial; lajes nas grelhas dos pavimentos",
+    "VI": "Modelo VI: vigas, pilares e lajes no pórtico espacial",
+}
+# Classes de concreto estrutural, NBR 8953 / NBR 6118 8.2.1 (C20 a C90). Sem C50–C55 intermediário.
+CLASSES_FCK = (20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0, 70.0, 80.0, 90.0)
 TIPOS_MATERIAL = ("concreto", "aço passivo", "aço ativo")
 FORMAS_SECAO = ("retangular", "T", "L", "circular")
 AGREGADOS = ("basalto ou diabásio", "granito ou gnaisse", "calcário", "arenito")   # NBR 6118:2014 8.2.8
@@ -58,6 +73,9 @@ class Pavimento:
     tipo: str = "Tipo"
     repeticoes: int = 1        # ocorrências iguais (pavimento tipo)
     id: str = field(default_factory=novo_id)
+    # fck diferenciado por planta (MPa); None = o do edifício
+    fck: float | None = None           # vigas e lajes
+    fck_pilares: float | None = None
 
 
 @dataclass
@@ -89,11 +107,27 @@ class InstanciaPavimento:
 @dataclass
 class Edificio:
     nome: str = "Edifício"
-    uso: str = ""
+    uso: str = ""                      # um de USOS_EDIFICIO; vazio = não informado
     pavimentos: list[Pavimento] = field(default_factory=list)   # de baixo para cima
     corpos: list[Corpo] = field(default_factory=list)
     juntas: list[Junta] = field(default_factory=list)
     id: str = field(default_factory=novo_id)
+    fundacao: str = TIPOS_FUNDACAO[0]
+    modelo_estrutural: str = "IV"
+    norma: str = PERFIS_NORMA[0]       # edição da NBR 6118 deste edifício (copiada do projeto ao criar)
+    # Materiais do edifício (MPa); cada planta pode diferenciar (Pavimento.fck, fck_pilares)
+    fck: float = 30.0                  # vigas e lajes
+    fck_pilares: float = 30.0
+    fck_fundacoes: float = 30.0
+    # Durabilidade do edifício (NBR 6118 seções 6 e 7): copiada da região do projeto ao criar
+    caa: str = "II"
+    controle_rigoroso: bool = False
+    cobrimentos_usuario: dict[str, float] = field(default_factory=dict)   # elemento → mm
+    justificativa_cobrimento: str = ""
+
+    def fck_do_pavimento(self, pavimento: "Pavimento", pilares: bool = False) -> float:
+        proprio = pavimento.fck_pilares if pilares else pavimento.fck
+        return proprio if proprio is not None else (self.fck_pilares if pilares else self.fck)
 
     def instancias(self) -> list[InstanciaPavimento]:
         """Pavimentos expandidos pelas repetições, de baixo para cima.
@@ -236,6 +270,42 @@ def validar(projeto: Projeto) -> list[Problema]:
             p.append(Problema(ERRO, f"{base}.nome", "Edifício sem nome."))
         elif [x.nome for x in projeto.edificios].count(e.nome) > 1:
             p.append(Problema(ERRO, f"{base}.nome", f"Nome de edifício repetido: {e.nome}."))
+        if e.uso and e.uso not in USOS_EDIFICIO:
+            p.append(Problema(ERRO, f"{base}.uso", f"{e.nome}: uso fora da lista ({e.uso})."))
+        if e.fundacao not in TIPOS_FUNDACAO:
+            p.append(Problema(ERRO, f"{base}.fundacao", f"{e.nome}: tipo de fundação desconhecido ({e.fundacao})."))
+        if e.modelo_estrutural not in MODELOS_ESTRUTURAIS:
+            p.append(Problema(ERRO, f"{base}.modelo_estrutural",
+                              f"{e.nome}: modelo estrutural desconhecido ({e.modelo_estrutural})."))
+        from estructo.normas.durabilidade_6118 import CLASSES_AGRESSIVIDADE as _CAAS, classe_minima as _cmin
+        if e.norma not in PERFIS_NORMA:
+            p.append(Problema(ERRO, f"{base}.norma", f"{e.nome}: norma desconhecida ({e.norma})."))
+        if e.caa not in _CAAS:
+            p.append(Problema(ERRO, f"{base}.caa", f"{e.nome}: classe de agressividade desconhecida ({e.caa})."))
+        fcks = [("fck", "vigas e lajes", e.fck), ("fck_pilares", "pilares", e.fck_pilares),
+                ("fck_fundacoes", "fundações", e.fck_fundacoes)]
+        fcks += [(f"pavimentos[{k}].fck", f"vigas e lajes de {pv.nome}", pv.fck) for k, pv in enumerate(e.pavimentos)
+                 if pv.fck is not None]
+        fcks += [(f"pavimentos[{k}].fck_pilares", f"pilares de {pv.nome}", pv.fck_pilares)
+                 for k, pv in enumerate(e.pavimentos) if pv.fck_pilares is not None]
+        for campo, onde, valor in fcks:
+            if not _finito(valor) or not 20.0 <= valor <= 90.0 or 50.0 < valor < 55.0:
+                # NBR 6118 8.2.1 (C20 a C90) e DUVIDAS D-03 (sem expressão entre C50 e C55)
+                p.append(Problema(ERRO, f"{base}.{campo}", f"{e.nome}: fck de {onde} fora das classes C20 a C90."))
+            elif e.caa in _CAAS and valor < _cmin(e.caa):
+                p.append(Problema(AVISO, f"{base}.{campo}",
+                                  f"{e.nome}: fck de {onde} abaixo de C{_cmin(e.caa):g}, mínimo da CAA {e.caa} "
+                                  "(NBR 6118:2014 tabela 7.1)."))
+        from estructo.normas.durabilidade_6118 import ELEMENTOS_EDIFICIO as _ELEM
+        for elemento, valor in e.cobrimentos_usuario.items():
+            if elemento not in _ELEM:
+                p.append(Problema(ERRO, f"{base}.cobrimentos_usuario", f"{e.nome}: elemento desconhecido ({elemento})."))
+            elif not _finito(valor) or valor <= 0:
+                p.append(Problema(ERRO, f"{base}.cobrimentos_usuario.{elemento}",
+                                  f"{e.nome}: cobrimento de {elemento} deve ser maior que zero."))
+        if e.cobrimentos_usuario and not e.justificativa_cobrimento.strip():
+            p.append(Problema(ERRO, f"{base}.justificativa_cobrimento",
+                              f"{e.nome}: cobrimento do usuário exige justificativa."))
         if not e.pavimentos:
             p.append(Problema(ERRO, f"{base}.pavimentos", f"{e.nome or 'Edifício'} sem pavimentos."))
         nomes: set[str] = set()
@@ -369,7 +439,7 @@ def validar(projeto: Projeto) -> list[Problema]:
         if r.caa not in CLASSES_AGRESSIVIDADE:
             p.append(Problema(ERRO, f"{b}.caa", f"{r.nome}: classe de agressividade desconhecida ({r.caa})."))
         for elemento, valor in r.cobrimentos_usuario.items():
-            if elemento not in ELEMENTOS:
+            if elemento not in ELEMENTOS:  # regiões do projeto
                 p.append(Problema(ERRO, f"{b}.cobrimentos_usuario", f"{r.nome}: elemento desconhecido ({elemento})."))
             elif not _finito(valor) or valor <= 0:
                 p.append(Problema(ERRO, f"{b}.cobrimentos_usuario", f"{r.nome}: cobrimento de {elemento} deve ser maior que zero."))
@@ -398,3 +468,90 @@ def validar(projeto: Projeto) -> list[Problema]:
     for i in sorted(repetidos):
         p.append(Problema(ERRO, "id", f"ID repetido: {i}."))
     return p
+
+
+# --- criação e cópia de edifícios (pedido do Eng. Rodrigo, 07/11/2026) --------------------------
+def criterios_iniciais_do_edificio(projeto: Projeto, edificio: Edificio, data: str = "") -> list[Criterio]:
+    """Conjunto de critérios próprio do edifício: uma sobrescrita de escopo "edifício" para cada
+    critério do catálogo que aceita esse escopo e que o edifício ainda não tem, com o valor vigente
+    no escritório (ou o padrão da norma). Depois disso o edifício não muda quando o escritório muda,
+    como os critérios por edifício do TQS."""
+    from estructo.criterios import CATALOGO, valor_efetivo
+    ja_tem = {c.chave for c in projeto.criterios if c.escopo == "edifício" and c.alvo == edificio.id}
+    escritorio = [c for c in projeto.criterios if c.escopo == "escritório"]
+    novos = []
+    for d in CATALOGO:
+        if "edifício" not in d.escopos or d.chave in ja_tem:
+            continue
+        v = valor_efetivo(d.chave, escritorio, projeto.norma)
+        origem = "escritório" if v.escopo == "escritório" else "padrão"
+        novos.append(Criterio(d.chave, v.valor, "edifício", edificio.id, f"cópia do {origem}", data))
+    return novos
+
+
+def edificio_padrao(projeto: Projeto, nome: str = "Edifício") -> Edificio:
+    """Edifício em branco com os padrões do projeto: norma, durabilidade da região principal e o
+    primeiro concreto cadastrado. Ponto de partida da janela Dados do edifício."""
+    e = Edificio(nome)
+    e.norma = projeto.norma if projeto.norma in PERFIS_NORMA else PERFIS_NORMA[0]
+    if projeto.regioes:
+        e.caa, e.controle_rigoroso = projeto.regioes[0].caa, projeto.regioes[0].controle_rigoroso
+    concretos = [m for m in projeto.materiais if m.tipo == "concreto" and _finito(m.resistencia)]
+    if concretos:
+        e.fck = e.fck_pilares = e.fck_fundacoes = float(concretos[0].resistencia)
+    return e
+
+
+def adicionar_edificio(projeto: Projeto, edificio: Edificio, data: str = "") -> Edificio:
+    """Acrescenta o edifício ao projeto e cria o conjunto de critérios dele (cópia do padrão)."""
+    projeto.edificios.append(edificio)
+    projeto.criterios.extend(criterios_iniciais_do_edificio(projeto, edificio, data))
+    return edificio
+
+
+def duplicar_edificio(projeto: Projeto, origem: Edificio, nome: str) -> Edificio:
+    """Cópia do edifício com ids novos e uma cópia independente dos critérios dele (edifício e
+    pavimentos): os dois podem seguir com critérios diferentes."""
+    import copy as _copy
+    novo = _copy.deepcopy(origem)
+    novo.nome, novo.id = nome, novo_id()
+    mapa = {origem.id: novo.id}
+    for pav in novo.pavimentos:
+        antigo, pav.id = pav.id, novo_id()
+        mapa[antigo] = pav.id
+    corpos = {}
+    for corpo in novo.corpos:
+        antigo, corpo.id = corpo.id, novo_id()
+        corpos[antigo] = corpo.id
+    for junta in novo.juntas:
+        junta.id = novo_id()
+        junta.corpo_a, junta.corpo_b = corpos.get(junta.corpo_a, ""), corpos.get(junta.corpo_b, "")
+    projeto.edificios.append(novo)
+    for c in [c for c in projeto.criterios if c.escopo in ("edifício", "pavimento") and c.alvo in mapa]:
+        copia = _copy.deepcopy(c)
+        copia.id, copia.alvo = novo_id(), mapa[c.alvo]
+        projeto.criterios.append(copia)
+    projeto.criterios.extend(criterios_iniciais_do_edificio(projeto, novo))
+    return novo
+
+
+def completar_criterios_dos_edificios(projeto: Projeto) -> int:
+    """Projetos anteriores a 07/11/2026: dá a cada edifício o conjunto próprio que faltar.
+    Devolve quantas sobrescritas foram criadas."""
+    total = 0
+    for e in projeto.edificios:
+        novos = criterios_iniciais_do_edificio(projeto, e)
+        projeto.criterios.extend(novos)
+        total += len(novos)
+    return total
+
+
+def uso_da_lista(texto: str) -> str:
+    """Uso gravado como texto livre (antes da lista fechada) → item da lista, ou vazio."""
+    if texto in USOS_EDIFICIO:
+        return texto
+    t = texto.strip().casefold()
+    for uso in USOS_EDIFICIO:
+        if t and uso.casefold().startswith(t[:6]):
+            return uso
+    return ""

@@ -1,24 +1,33 @@
-"""Edifício e pavimentos (ENT-02, ENT-03), item C.3.
+"""Dados do edifício (ENT-02, ENT-03; C.3 e D.2F).
 
-Edita uma cópia do edifício; Aplicar troca o conteúdo de uma vez, com um passo de desfazer.
-A tabela de pavimentos mostra de cima para baixo (como na planta de cortes); ao selecionar um
-pavimento com repetições, o quadro "Instâncias" diz quais ocorrências mudam junto.
+Como os Dados do edifício do TQS: corte esquemático à esquerda e abas Gerais, Modelo,
+Pavimentos, Materiais, Cobrimentos e Critérios. Todos os parâmetros principais do edifício são
+definidos na criação (pedido do Eng. Rodrigo, 07/11/2026). Edita uma cópia; OK troca o conteúdo de
+uma vez, com um passo de desfazer.
 """
 from __future__ import annotations
 
 import copy
 
 from PySide6.QtGui import QUndoCommand
+from dataclasses import fields as _campos
+from pathlib import Path
+
 from PySide6.QtWidgets import (
-    QDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSplitter,
-    QVBoxLayout,
-    QWidget,
+    QButtonGroup, QCheckBox, QComboBox, QDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+    QLineEdit, QPushButton, QRadioButton, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 from PySide6.QtCore import Qt
 
-from estructo.modelo import ERRO, TIPOS_PAVIMENTO, Corpo, Edificio, Junta, Pavimento, Projeto, validar
+from estructo import criterios as cr
+from estructo.modelo import (
+    AVISO, CLASSES_FCK, DESCRICAO_MODELO, ERRO, MODELOS_ESTRUTURAIS, PERFIS_NORMA, TIPOS_FUNDACAO, TIPOS_PAVIMENTO,
+    USOS_EDIFICIO, Corpo, Edificio, Junta, Pavimento, Projeto, validar,
+)
+from estructo.normas import durabilidade_6118 as dur
+from estructo_ui.corte_esquematico import CorteEsquematico
 from estructo.unidades import formatar_numero
-from estructo_ui.entrada import BarraAplicarCancelar, Coluna, TabelaEditavel
+from estructo_ui.entrada import BarraAplicarCancelar, CampoNumerico, Coluna, TabelaEditavel
 from estructo_ui.tema import CORES
 
 COLUNAS_PAVIMENTOS = [
@@ -27,6 +36,9 @@ COLUNAS_PAVIMENTOS = [
     Coluna("cota", "Cota", grandeza="comprimento", casas=3, obrigatorio=True),
     Coluna("altura", "Altura", grandeza="comprimento", casas=3, minimo=0.001, obrigatorio=True),
     Coluna("repeticoes", "Repetições", grandeza="adimensional", casas=0, minimo=1, obrigatorio=True),
+    # fck diferenciado por planta: em branco = o do edifício (aba Materiais)
+    Coluna("fck", "fck vigas\ne lajes", grandeza="resistencia", casas=0, minimo=20, maximo=90),
+    Coluna("fck_pilares", "fck\npilares", grandeza="resistencia", casas=0, minimo=20, maximo=90),
 ]
 COLUNAS_CORPOS = [Coluna("nome", "Corpo", obrigatorio=True)]
 
@@ -46,7 +58,7 @@ class SubstituirEdificio(QUndoCommand):
         self.antes, self.depois = copy.deepcopy(edificio), copy.deepcopy(novo)
 
     def _aplicar(self, origem: Edificio) -> None:
-        for nome in ("nome", "uso", "pavimentos", "corpos", "juntas"):
+        for nome in (f.name for f in _campos(Edificio) if f.name != "id"):
             setattr(self.alvo, nome, copy.deepcopy(getattr(origem, nome)))
 
     def redo(self) -> None:
@@ -58,55 +70,101 @@ class SubstituirEdificio(QUndoCommand):
         self.projeto.registrar_alteracao()
 
 
+class AdicionarEdificio(QUndoCommand):
+    """Novo edifício com o seu conjunto de critérios (cópia do padrão, ou do template)."""
+
+    def __init__(self, projeto: Projeto, edificio: Edificio, criterios_template: dict[str, float] | None = None,
+                 data: str = "") -> None:
+        super().__init__(f"Criar {edificio.nome}")
+        self.projeto, self.edificio = projeto, copy.deepcopy(edificio)
+        self.criterios_template, self.data = dict(criterios_template or {}), data
+
+    def redo(self) -> None:
+        from estructo.modelo import adicionar_edificio
+        from estructo.modelo.template_edificio import aplicar_criterios
+        adicionar_edificio(self.projeto, copy.deepcopy(self.edificio), self.data)
+        novo = self.projeto.edificios[-1]
+        aplicar_criterios(self.projeto, novo, self.criterios_template)
+        self.projeto.registrar_alteracao()
+
+    def undo(self) -> None:
+        ids = {self.edificio.id, *(p.id for p in self.edificio.pavimentos)}
+        self.projeto.edificios = [e for e in self.projeto.edificios if e.id != self.edificio.id]
+        self.projeto.criterios = [c for c in self.projeto.criterios
+                                  if not (c.escopo in ("edifício", "pavimento") and c.alvo in ids)]
+        self.projeto.registrar_alteracao()
+
+
 class JanelaEdificio(QDialog):
-    def __init__(self, edificio: Edificio, pai: QWidget | None = None) -> None:
+    def __init__(self, edificio: Edificio, pai: QWidget | None = None, projeto: Projeto | None = None) -> None:
         super().__init__(pai)
         self.setObjectName("janelaEdificio")
-        self.setWindowTitle(f"Edifício e pavimentos — {edificio.nome}")
-        self.original = edificio
-        self.resize(900, 620)
-        coluna = QVBoxLayout(self)
+        self.setWindowTitle(f"Dados do edifício — {edificio.nome}")
+        self.original, self.projeto = edificio, projeto
+        self.resize(1120, 720)
+        geral = QHBoxLayout(self)
 
-        dados = QGroupBox("Edifício")
-        formulario = QFormLayout(dados)
+        # corte esquemático à esquerda, em toda a altura (como no TQS)
+        self.corte = CorteEsquematico()
+        self.corte.setMinimumWidth(330)
+        geral.addWidget(self.corte, 2)
+        coluna = QVBoxLayout()
+        geral.addLayout(coluna, 5)
+        self.abas = QTabWidget()
+        self.abas.setObjectName("abasEdificio")
+        coluna.addWidget(self.abas, 1)
+
+        # --- Gerais ---
+        gerais = QWidget()
+        formulario = QFormLayout(gerais)
         self.nome = QLineEdit(edificio.nome)
-        self.uso = QLineEdit(edificio.uso)
-        self.uso.setPlaceholderText("ex.: residencial, comercial, garagem")
+        self.uso = QComboBox()       # uso: só da lista (alimenta a auditoria do projeto)
+        self.uso.setObjectName("usoEdificio")
+        self.uso.addItems(USOS_EDIFICIO)
+        self.uso.setPlaceholderText("escolha o uso do edifício")
+        self.uso.setCurrentIndex(USOS_EDIFICIO.index(edificio.uso) if edificio.uso in USOS_EDIFICIO else -1)
+        self.uso.setToolTip("O uso define as verificações da auditoria do projeto (ex.: cargas de garagem "
+                            "num edifício residencial geram aviso).")
+        self.norma = QComboBox()
+        self.norma.setObjectName("normaEdificio")
+        self.norma.addItems(PERFIS_NORMA)
+        self.norma.setCurrentText(edificio.norma if edificio.norma in PERFIS_NORMA else PERFIS_NORMA[0])
+        self.fundacao = QComboBox()
+        self.fundacao.setObjectName("fundacaoEdificio")
+        self.fundacao.addItems(TIPOS_FUNDACAO)
+        self.fundacao.setCurrentText(edificio.fundacao if edificio.fundacao in TIPOS_FUNDACAO else TIPOS_FUNDACAO[0])
         formulario.addRow("Nome", self.nome)
         formulario.addRow("Uso", self.uso)
-        coluna.addWidget(dados)
+        formulario.addRow("Norma (NBR 6118)", self.norma)
+        formulario.addRow("Fundação", self.fundacao)
+        nota = QLabel("O uso alimenta a auditoria do projeto (ex.: cargas de garagem num edifício residencial, "
+                      "vários pavimentos sem vento). A norma vale para este edifício; o perfil 2014 serve para "
+                      "comparar com o TQS.")
+        nota.setWordWrap(True)
+        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        formulario.addRow(nota)
+        self.abas.addTab(gerais, "Gerais")
 
-        # Pavimentos (de cima para baixo) + instâncias
-        grupo_pav = QGroupBox("Pavimentos (de cima para baixo)")
-        caixa_pav = QVBoxLayout(grupo_pav)
-        linhas = [self._linha(p) for p in sorted(edificio.pavimentos, key=lambda p: -p.cota)]
-        self.tabela = TabelaEditavel(COLUNAS_PAVIMENTOS, linhas)
-        self.tabela.setObjectName("tabelaPavimentos")
-        botoes = QHBoxLayout()
-        self.botao_adicionar = QPushButton("Adicionar acima")
-        self.botao_remover = QPushButton("Remover")
-        self.botao_encadear = QPushButton("Recalcular cotas a partir do mais baixo")
-        for b in (self.botao_adicionar, self.botao_remover, self.botao_encadear):
-            botoes.addWidget(b)
-        botoes.addStretch(1)
-        self.instancias = QLabel()
-        self.instancias.setObjectName("quadroInstancias")
-        self.instancias.setWordWrap(True)
-        self.instancias.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.instancias.setStyleSheet(f"background:{CORES.fundo_painel}; border:1px solid {CORES.borda}; padding:6px;")
-        divisor = QSplitter()
-        divisor.addWidget(self.tabela)
-        rolagem = QScrollArea()
-        rolagem.setWidgetResizable(True)
-        rolagem.setWidget(self.instancias)
-        divisor.addWidget(rolagem)
-        divisor.setSizes([620, 260])
-        caixa_pav.addWidget(divisor, 1)
-        caixa_pav.addLayout(botoes)
-        coluna.addWidget(grupo_pav, 1)
-
-        # Corpos e juntas
-        grupo_cj = QGroupBox("Corpos e juntas")
+        # --- Modelo ---
+        aba_modelo = QWidget()
+        caixa = QVBoxLayout(aba_modelo)
+        grupo_modelo = QGroupBox("Modelo estrutural de análise")
+        caixa_modelo = QVBoxLayout(grupo_modelo)
+        self.modelo = QButtonGroup(self)
+        self.botoes_modelo: dict[str, QRadioButton] = {}
+        for chave in MODELOS_ESTRUTURAIS:
+            botao = QRadioButton(DESCRICAO_MODELO[chave])
+            botao.setObjectName(f"modelo{chave}")
+            self.modelo.addButton(botao)
+            self.botoes_modelo[chave] = botao
+            caixa_modelo.addWidget(botao)
+        self.botoes_modelo.get(edificio.modelo_estrutural, self.botoes_modelo["IV"]).setChecked(True)
+        nota = QLabel("A análise ainda não existe (G05 e G08); a escolha fica gravada no edifício.")
+        nota.setWordWrap(True)
+        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        caixa_modelo.addWidget(nota)
+        caixa.addWidget(grupo_modelo)
+        grupo_cj = QGroupBox("Corpos e juntas (modelos independentes)")
         linha_cj = QHBoxLayout(grupo_cj)
         self.tabela_corpos = TabelaEditavel(COLUNAS_CORPOS, [{"nome": c.nome, "id": c.id} for c in edificio.corpos])
         nomes = {c.id: c.nome for c in edificio.corpos}
@@ -115,8 +173,8 @@ class JanelaEdificio(QDialog):
             [{"nome": j.nome, "corpo_a": nomes.get(j.corpo_a, ""), "corpo_b": nomes.get(j.corpo_b, ""),
               "abertura": j.abertura, "id": j.id} for j in edificio.juntas])
         for tabela, rotulo in ((self.tabela_corpos, "corpo"), (self.tabela_juntas, "junta")):
-            caixa = QVBoxLayout()
-            caixa.addWidget(tabela)
+            c = QVBoxLayout()
+            c.addWidget(tabela)
             mais = QPushButton(f"Adicionar {rotulo}")
             menos = QPushButton(f"Remover {rotulo}")
             mais.clicked.connect(lambda _=False, t=tabela, r=rotulo: self._adicionar_simples(t, r))
@@ -125,23 +183,147 @@ class JanelaEdificio(QDialog):
             linha_b.addWidget(mais)
             linha_b.addWidget(menos)
             linha_b.addStretch(1)
-            caixa.addLayout(linha_b)
-            linha_cj.addLayout(caixa)
-        self.tabela_corpos.setMaximumHeight(130)
-        self.tabela_juntas.setMaximumHeight(130)
-        coluna.addWidget(grupo_cj)
+            c.addLayout(linha_b)
+            linha_cj.addLayout(c)
+        caixa.addWidget(grupo_cj, 1)
+        self.abas.addTab(aba_modelo, "Modelo")
+
+        # --- Pavimentos ---
+        aba_pav = QWidget()
+        caixa_pav = QVBoxLayout(aba_pav)
+        linhas = [self._linha(p) for p in sorted(edificio.pavimentos, key=lambda p: -p.cota)]
+        self.tabela = TabelaEditavel(COLUNAS_PAVIMENTOS, linhas)
+        self.tabela.setObjectName("tabelaPavimentos")
+        self.tabela.resizeColumnsToContents()
+        self.tabela.setToolTip("fck vigas/lajes e fck pilares: em branco usa o do edifício (aba Materiais)")
+        caixa_pav.addWidget(self.tabela, 1)
+        botoes = QHBoxLayout()
+        self.botao_adicionar = QPushButton("Adicionar acima")
+        self.botao_remover = QPushButton("Remover")
+        self.botao_encadear = QPushButton("Recalcular cotas a partir do mais baixo")
+        for b in (self.botao_adicionar, self.botao_remover, self.botao_encadear):
+            botoes.addWidget(b)
+        botoes.addStretch(1)
+        caixa_pav.addLayout(botoes)
+        self.instancias = QLabel()
+        self.instancias.setObjectName("quadroInstancias")
+        self.instancias.setWordWrap(True)
+        self.instancias.setStyleSheet(f"color:{CORES.texto_secundario};")
+        caixa_pav.addWidget(self.instancias)
+        self.abas.addTab(aba_pav, "Pavimentos")
+
+        # --- Materiais ---
+        aba_mat = QWidget()
+        form_mat = QFormLayout(aba_mat)
+        self.fcks: dict[str, QComboBox] = {}
+        for campo, rotulo in (("fck", "Concreto de vigas e lajes"), ("fck_pilares", "Concreto de pilares"),
+                              ("fck_fundacoes", "Concreto de fundações")):
+            caixa_fck = QComboBox()
+            caixa_fck.setObjectName(f"{campo}Edificio")
+            for f in CLASSES_FCK:
+                caixa_fck.addItem(f"C{f:g}  (fck = {f:g} MPa)", f)
+            valor = getattr(edificio, campo)
+            if caixa_fck.findData(valor) < 0:
+                caixa_fck.addItem(f"fck = {valor:g} MPa (do projeto)", valor)
+            caixa_fck.setCurrentIndex(caixa_fck.findData(valor))
+            self.fcks[campo] = caixa_fck
+            form_mat.addRow(rotulo, caixa_fck)
+        self.nota_fck = QLabel()
+        self.nota_fck.setWordWrap(True)
+        self.nota_fck.setStyleSheet(f"color:{CORES.texto_secundario};")
+        form_mat.addRow(self.nota_fck)
+        self.abas.addTab(aba_mat, "Materiais")
+
+        # --- Cobrimentos ---
+        aba_cob = QWidget()
+        caixa_cob = QVBoxLayout(aba_cob)
+        form_caa = QFormLayout()
+        self.caa = QComboBox()
+        self.caa.setObjectName("caaEdificio")
+        for classe in dur.CLASSES_AGRESSIVIDADE:
+            self.caa.addItem(f"{classe} — {dur.DESCRICAO_CAA[classe]}", classe)
+        self.caa.setCurrentIndex(max(self.caa.findData(edificio.caa), 0))
+        self.controle = QCheckBox("Controle de qualidade rigoroso (Δc = 5 mm, NBR 6118 7.4.7.4)")
+        self.controle.setChecked(edificio.controle_rigoroso)
+        form_caa.addRow("Classe de agressividade ambiental", self.caa)
+        form_caa.addRow("", self.controle)
+        caixa_cob.addLayout(form_caa)
+        grade = QGridLayout()
+        for k, titulo in enumerate(("Elemento", "Norma", "Substituir por (opcional)", "Origem")):
+            grade.addWidget(QLabel(f"<b>{titulo}</b>"), 0, k)
+        self.rotulos_norma: dict[str, QLabel] = {}
+        self.campos_cobrimento: dict[str, CampoNumerico] = {}
+        self.rotulos_origem: dict[str, QLabel] = {}
+        for r, elemento in enumerate(dur.ELEMENTOS_EDIFICIO, start=1):
+            grade.addWidget(QLabel(elemento.capitalize()), r, 0)
+            self.rotulos_norma[elemento] = QLabel("—")
+            grade.addWidget(self.rotulos_norma[elemento], r, 1)
+            campo = CampoNumerico("comprimento_armadura", edificio.cobrimentos_usuario.get(elemento), minimo=0.0,
+                                  minimo_inclusivo=False, casas=0, obrigatorio=False)
+            campo.setObjectName(f"cobrimento_{elemento}")
+            self.campos_cobrimento[elemento] = campo
+            grade.addWidget(campo, r, 2)
+            origem = QLabel()
+            origem.setWordWrap(True)
+            origem.setStyleSheet(f"color:{CORES.texto_secundario};")
+            self.rotulos_origem[elemento] = origem
+            grade.addWidget(origem, r, 3)
+            campo.editor.textEdited.connect(lambda *_: self._atualizar())
+        grade.setColumnStretch(3, 1)
+        caixa_cob.addLayout(grade)
+        form_just = QFormLayout()
+        self.justificativa = QLineEdit(edificio.justificativa_cobrimento)
+        self.justificativa.setPlaceholderText("obrigatória se algum cobrimento for substituído")
+        form_just.addRow("Justificativa", self.justificativa)
+        caixa_cob.addLayout(form_just)
+        caixa_cob.addStretch(1)
+        self.abas.addTab(aba_cob, "Cobrimentos")
+
+        # --- Critérios ---
+        aba_cri = QWidget()
+        caixa_cri = QVBoxLayout(aba_cri)
+        self.tabela_criterios = QTableWidget(0, 3)
+        self.tabela_criterios.setObjectName("criteriosEdificio")
+        self.tabela_criterios.setHorizontalHeaderLabels(["Critério", "Valor", "Origem"])
+        self.tabela_criterios.verticalHeader().setVisible(False)
+        self.tabela_criterios.horizontalHeader().setStretchLastSection(True)
+        self.tabela_criterios.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        caixa_cri.addWidget(self.tabela_criterios, 1)
+        nota = QLabel("Cada edifício tem o seu conjunto de critérios, copiado do padrão quando o edifício é "
+                      "criado. Mudar o padrão depois não muda este edifício. Para alterar, use Critérios "
+                      "(escopo edifício).")
+        nota.setWordWrap(True)
+        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        caixa_cri.addWidget(nota)
+        self.abas.addTab(aba_cri, "Critérios")
+        self._preencher_criterios()
 
         self.pendencias = QLabel()
         self.pendencias.setWordWrap(True)
         self.pendencias.setStyleSheet(f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.pendencias)
-        self.barra = BarraAplicarCancelar([self.tabela, self.tabela_corpos, self.tabela_juntas])
+        linha_tpl = QHBoxLayout()
+        self.botao_carregar_template = QPushButton("Criar com base em template…")
+        self.botao_salvar_template = QPushButton("Salvar como template…")
+        self.botao_carregar_template.clicked.connect(lambda: self.carregar_template())
+        self.botao_salvar_template.clicked.connect(lambda: self.salvar_template())
+        linha_tpl.addWidget(self.botao_carregar_template)
+        linha_tpl.addWidget(self.botao_salvar_template)
+        linha_tpl.addStretch(1)
+        coluna.addLayout(linha_tpl)
+        self.criterios_template: dict[str, float] = {}
+        self.barra = BarraAplicarCancelar([self.tabela, self.tabela_corpos, self.tabela_juntas,
+                                           *self.campos_cobrimento.values()])
         self.barra.botao_aplicar.setText("OK")
         coluna.addWidget(self.barra)
 
-        self._nome_original, self._uso_original = edificio.nome, edificio.uso
+        self._originais = self._resumo(edificio)
         self.nome.textEdited.connect(lambda *_: self._atualizar())
-        self.uso.textEdited.connect(lambda *_: self._atualizar())
+        self.justificativa.textEdited.connect(lambda *_: self._atualizar())
+        for caixa_ in (self.uso, self.norma, self.fundacao, self.caa, *self.fcks.values()):
+            caixa_.currentIndexChanged.connect(lambda *_: self._atualizar())
+        self.controle.toggled.connect(lambda *_: self._atualizar())
+        self.modelo.buttonToggled.connect(lambda *_: self._atualizar())
         self.tabela.dadosAlterados.connect(self._atualizar)
         self.tabela_corpos.dadosAlterados.connect(self._ao_mudar_corpos)
         self.tabela_juntas.dadosAlterados.connect(self._atualizar)
@@ -155,11 +337,105 @@ class JanelaEdificio(QDialog):
             self.tabela.selectRow(0)
         self._atualizar()
 
+    # --- templates (07/11/2026) ------------------------------------------------------------
+    def _pasta_templates(self) -> str:
+        pai = self.parent()
+        prefs = getattr(pai, "preferencias", None)
+        return getattr(prefs, "pasta_bibliotecas", "") or ""
+
+    def salvar_template(self, caminho: str | None = None) -> bool:
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        from estructo.modelo import template_edificio as tpl
+        if caminho is None:
+            caminho, _ = QFileDialog.getSaveFileName(self, "Salvar como template", self._pasta_templates(),
+                                                     f"Template de edifício (*{tpl.EXTENSAO})")
+            if not caminho:
+                return False
+            if not caminho.endswith(tpl.EXTENSAO):
+                caminho += tpl.EXTENSAO
+        template = tpl.do_projeto(self.projeto, self.edificio())
+        template.criterios.update(self.criterios_template)
+        try:
+            tpl.salvar(template, caminho)
+        except OSError as erro:
+            QMessageBox.critical(self, "Não foi possível salvar", f"{caminho}\n\n{erro}")
+            return False
+        self.pendencias.setText(f"Template salvo: {caminho}")
+        return True
+
+    def carregar_template(self, caminho: str | None = None) -> bool:
+        """Preenche a janela com o template (mantém o nome digitado). Os critérios do template
+        entram quando o edifício é criado."""
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        from estructo.modelo import template_edificio as tpl
+        if caminho is None:
+            caminho, _ = QFileDialog.getOpenFileName(self, "Criar com base em template", self._pasta_templates(),
+                                                     f"Template de edifício (*{tpl.EXTENSAO})")
+            if not caminho:
+                return False
+        try:
+            template = tpl.ler(caminho)
+        except (OSError, tpl.TemplateInvalido) as erro:
+            QMessageBox.critical(self, "Template inválido", f"{caminho}\n\n{erro}")
+            return False
+        e = tpl.novo_edificio(template)
+        self.uso.setCurrentIndex(USOS_EDIFICIO.index(e.uso) if e.uso in USOS_EDIFICIO else -1)
+        self.norma.setCurrentText(e.norma)
+        self.fundacao.setCurrentText(e.fundacao)
+        self.botoes_modelo.get(e.modelo_estrutural, self.botoes_modelo["IV"]).setChecked(True)
+        for campo, caixa in self.fcks.items():
+            indice = caixa.findData(getattr(e, campo))
+            if indice >= 0:
+                caixa.setCurrentIndex(indice)
+        self.caa.setCurrentIndex(max(self.caa.findData(e.caa), 0))
+        self.controle.setChecked(e.controle_rigoroso)
+        for elemento, campo in self.campos_cobrimento.items():
+            campo.definir_valor(e.cobrimentos_usuario.get(elemento))
+        self.justificativa.setText(e.justificativa_cobrimento)
+        for tabela, linhas in ((self.tabela, [self._linha(p) for p in sorted(e.pavimentos, key=lambda p: -p.cota)]),
+                               (self.tabela_corpos, [{"nome": c.nome, "id": c.id} for c in e.corpos])):
+            while tabela.modelo.rowCount():
+                tabela.modelo.remover_linha(tabela.modelo.rowCount() - 1)
+            for linha in linhas:
+                tabela.modelo.adicionar_linha(linha)
+        nomes = {c.id: c.nome for c in e.corpos}
+        while self.tabela_juntas.modelo.rowCount():
+            self.tabela_juntas.modelo.remover_linha(self.tabela_juntas.modelo.rowCount() - 1)
+        for j in e.juntas:
+            self.tabela_juntas.modelo.adicionar_linha({"nome": j.nome, "corpo_a": nomes.get(j.corpo_a, ""),
+                                                       "corpo_b": nomes.get(j.corpo_b, ""), "abertura": j.abertura,
+                                                       "id": j.id})
+        self.criterios_template = dict(template.criterios)
+        if self.tabela.modelo.rowCount():
+            self.tabela.selectRow(0)
+        self._atualizar()
+        self.pendencias.setText(self.pendencias.text() + f"  Template carregado: {Path(caminho).name}")
+        return True
+
+    @staticmethod
+    def _resumo(e: Edificio) -> tuple:
+        return (e.nome, e.uso, e.norma, e.fundacao, e.modelo_estrutural, e.fck, e.fck_pilares, e.fck_fundacoes,
+                e.caa, e.controle_rigoroso, tuple(sorted(e.cobrimentos_usuario.items())), e.justificativa_cobrimento)
+
+    def _preencher_criterios(self) -> None:
+        if self.projeto is None:
+            return
+        proprios = [c for c in self.projeto.criterios if c.escopo == "edifício" and c.alvo == self.original.id]
+        definicoes = [d for d in cr.CATALOGO if "edifício" in d.escopos]
+        self.tabela_criterios.setRowCount(len(definicoes))
+        nomes = {self.original.id: self.original.nome}
+        for r, d in enumerate(definicoes):
+            v = cr.valor_efetivo(d.chave, proprios + [c for c in self.projeto.criterios if c.escopo == "escritório"],
+                                 self.original.norma, edificio=self.original.id, nomes=nomes)
+            for k, texto in enumerate((d.rotulo, formatar_numero(v.valor, 3).rstrip("0").rstrip(","), v.origem)):
+                self.tabela_criterios.setItem(r, k, QTableWidgetItem(texto))
+        self.tabela_criterios.resizeColumnsToContents()
+
     # --- conversão tabela ↔ domínio ----------------------------------------------------
     @staticmethod
     def _linha(p: Pavimento) -> dict:
         return {"nome": p.nome, "tipo": p.tipo, "cota": p.cota, "altura": p.altura,
-                "repeticoes": float(p.repeticoes), "id": p.id}
+                "repeticoes": float(p.repeticoes), "fck": p.fck, "fck_pilares": p.fck_pilares, "id": p.id}
 
     def edificio(self) -> Edificio:
         """Edifício montado com o conteúdo atual da janela (mesmos IDs do original)."""
@@ -170,7 +446,9 @@ class JanelaEdificio(QDialog):
                 nome=str(linha.get("nome") or ""), cota=linha.get("cota") if isinstance(linha.get("cota"), float) else float("nan"),
                 altura=linha.get("altura") if isinstance(linha.get("altura"), float) else float("nan"),
                 tipo=str(linha.get("tipo") or "Tipo"),
-                repeticoes=int(round(rep)) if isinstance(rep, float) else 0)
+                repeticoes=int(round(rep)) if isinstance(rep, float) else 0,
+                fck=linha.get("fck") if isinstance(linha.get("fck"), float) else None,
+                fck_pilares=linha.get("fck_pilares") if isinstance(linha.get("fck_pilares"), float) else None)
             if linha.get("id"):
                 pav.id = linha["id"]
             pavimentos.append(pav)
@@ -191,7 +469,18 @@ class JanelaEdificio(QDialog):
             if linha.get("id"):
                 junta.id = linha["id"]
             juntas.append(junta)
-        e = Edificio(self.nome.text().strip(), self.uso.text().strip(), pavimentos, corpos, juntas)
+        e = Edificio(self.nome.text().strip(), self.uso.currentText() if self.uso.currentIndex() >= 0 else "",
+                     pavimentos, corpos, juntas)
+        e.fundacao = self.fundacao.currentText()
+        e.norma = self.norma.currentText()
+        e.modelo_estrutural = next((k for k, b in self.botoes_modelo.items() if b.isChecked()), "IV")
+        for campo, caixa in self.fcks.items():
+            setattr(e, campo, float(caixa.currentData()))
+        e.caa = self.caa.currentData()
+        e.controle_rigoroso = self.controle.isChecked()
+        e.cobrimentos_usuario = {el: c.valor() for el, c in self.campos_cobrimento.items()
+                                 if c.editor.text().strip() and isinstance(c.valor(), float)}
+        e.justificativa_cobrimento = self.justificativa.text().strip()
         e.id = self.original.id
         return e
 
@@ -251,22 +540,64 @@ class JanelaEdificio(QDialog):
 
     # --- estado ------------------------------------------------------------------------
     def alterado(self) -> bool:
-        return (self.nome.text() != self._nome_original or self.uso.text() != self._uso_original
+        e = self.edificio()
+        return (self._resumo(e) != self._originais
                 or self.tabela.alterado() or self.tabela_corpos.alterado() or self.tabela_juntas.alterado())
 
     def _atualizar(self) -> None:
         self.barra.atualizar()
-        validas = self.tabela.valido() and self.tabela_corpos.valido() and self.tabela_juntas.valido()
+        validas = (self.tabela.valido() and self.tabela_corpos.valido() and self.tabela_juntas.valido()
+                   and all(c.valido() for c in self.campos_cobrimento.values()))
         self.barra.botao_aplicar.setEnabled(validas and self.alterado() and bool(self.nome.text().strip()))
         e = self.edificio()
-        erros = [p.mensagem for p in validar(Projeto(edificios=[e])) if p.severidade == ERRO
-                 and not p.caminho.startswith(("obra", "edificios[0].nome"))]
+        problemas = [p for p in validar(Projeto(edificios=[e], regioes=[])) if p.caminho.startswith("edificios[0]")
+                     and p.caminho != "edificios[0].nome"]
+        erros = [p.mensagem for p in problemas if p.severidade == ERRO]
+        avisos = [p.mensagem for p in problemas if p.severidade == AVISO]
         if not self.nome.text().strip():
             erros.insert(0, "Edifício sem nome.")
-        self.pendencias.setText(("Pendências: " + " • ".join(erros)) if erros else "Sem pendências neste edifício.")
+        if erros:
+            self.barra.botao_aplicar.setEnabled(False)
+        texto = ("Pendências: " + " • ".join(erros)) if erros else "Sem pendências neste edifício."
+        if avisos:
+            texto += "  Avisos: " + " • ".join(avisos)
+        self.pendencias.setText(texto)
+        self._atualizar_cobrimentos(e)
+        minimo = dur.classe_minima(e.caa) if e.caa in dur.CLASSES_AGRESSIVIDADE else None
+        self.nota_fck.setText(
+            (f"Classe mínima para a CAA {e.caa}: C{minimo:g} (NBR 6118:2014 tabela 7.1). " if minimo else "")
+            + "Para usar outro fck numa planta, preencha as colunas de fck na aba Pavimentos.")
         self._mostrar_instancias()
 
+    def _atualizar_cobrimentos(self, e: Edificio) -> None:
+        for elemento in dur.ELEMENTOS_EDIFICIO:
+            try:
+                c = dur.cobrimento_nominal(e.caa, elemento, e.norma, controle_rigoroso=e.controle_rigoroso)
+            except ValueError:
+                self.rotulos_norma[elemento].setText("—")
+                continue
+            self.rotulos_norma[elemento].setText(f"{c.valor:g} mm")
+            usuario = e.cobrimentos_usuario.get(elemento)
+            self.rotulos_origem[elemento].setText(f"usuário: {e.justificativa_cobrimento or '(justifique)'}"
+                                                   if usuario is not None else c.origem)
+
     def _mostrar_instancias(self) -> None:
+        self._texto_instancias()
+        e = self.edificio()
+        self.corte.mostrar(e, self.pavimento_em_edicao(e))
+
+    def pavimento_em_edicao(self, e: Edificio | None = None) -> str | None:
+        """Id do pavimento da linha atual (pavimento novo ainda sem id: pelo nome)."""
+        linha = self.tabela.currentIndex().row()
+        if linha < 0 or linha >= len(self.tabela.modelo.linhas):
+            return None
+        dados = self.tabela.modelo.linhas[linha]
+        e = e or self.edificio()
+        alvo = next((p for p in e.pavimentos if (dados.get("id") and p.id == dados["id"])
+                     or (not dados.get("id") and p.nome == dados.get("nome"))), None)
+        return alvo.id if alvo else None
+
+    def _texto_instancias(self) -> None:
         linha = self.tabela.currentIndex().row()
         if linha < 0 or linha >= len(self.tabela.modelo.linhas):
             self.instancias.setText("Selecione um pavimento.")
@@ -280,8 +611,8 @@ class JanelaEdificio(QDialog):
             return
         inst = e.instancias_de(alvo.id)
         if len(inst) <= 1:
-            self.instancias.setText(f"<b>{alvo.nome}</b><br>Ocorre uma vez (cota {formatar_numero(alvo.cota, 3)} m).")
+            self.instancias.setText(f"<b>{alvo.nome}</b>: ocorre uma vez (cota {formatar_numero(alvo.cota, 3)} m).")
             return
-        itens = "<br>".join(f"{i.nome}: cota {formatar_numero(i.cota, 3)} m" for i in inst)
-        self.instancias.setText(f"<b>{alvo.nome}</b> se repete {len(inst)} vezes.<br>"
-                                f"Alterar este pavimento muda todas estas ocorrências:<br>{itens}")
+        itens = "; ".join(f"{i.nome}: cota {formatar_numero(i.cota, 3)} m" for i in inst)
+        self.instancias.setText(f"<b>{alvo.nome}</b> se repete {len(inst)} vezes; alterar este pavimento muda "
+                                f"todas estas ocorrências: {itens}.")

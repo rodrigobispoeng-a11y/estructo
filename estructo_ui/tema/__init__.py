@@ -29,6 +29,8 @@ class Cores:
     barra_ferramentas_vista: str = "#F7F7F9"
     borda: str = "#D3D8E0"
     borda_forte: str = "#B4BCC8"
+    hachura_corte: str = "#A9B0BA"        # pavimento em edição no corte esquemático (hachura)
+    hachura_corte_fundo: str = "#EEF0F3"  # fundo cinza claro sob a hachura
     texto: str = "#1E2633"
     texto_secundario: str = "#5B6574"
     texto_desabilitado: str = "#9AA3AF"

@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — D.2F Dados do edifício
+- Pedidos do Eng. Rodrigo (07/11/2026): corte esquemático na criação do edifício, critérios próprios por edifício, uso em lista, auditoria, modelo IV/VI, todos os parâmetros na criação, norma por edifício, templates e etapas sem número.
+- `estructo/modelo`: `Edificio` ganha `fundacao`, `modelo_estrutural`, `norma`, `fck`, `fck_pilares`, `fck_fundacoes`, `caa`, `controle_rigoroso`, `cobrimentos_usuario`, `justificativa_cobrimento`; `Pavimento` ganha `fck` e `fck_pilares` (em branco = do edifício). `USOS_EDIFICIO`, `TIPOS_FUNDACAO`, `MODELOS_ESTRUTURAIS`, `CLASSES_FCK`. Funções `edificio_padrao`, `adicionar_edificio` (cria o conjunto de critérios do edifício, cópia do escritório ou do padrão), `duplicar_edificio`, `completar_criterios_dos_edificios` (projetos antigos, ao abrir), `uso_da_lista`.
+- Cobrimento "em contato com a água": hipótese conservadora D-12 (tabela 7.2, viga/pilar na CAA IV).
+- `estructo/auditoria.py`: A-01 uso não informado, A-02 cargas de garagem com uso sem garagem, A-03 vários pavimentos sem vento. Os avisos entram em Ocorrências. Cargas de laje e vento ainda não existem no modelo: A-03 aparece em todo edifício com mais de um pavimento até o vento ser declarado.
+- `estructo/modelo/template_edificio.py`: salvar e ler template (`.estedf`, JSON provisório), criar edifício com ids novos e critérios do template.
+- Interface: `JanelaEdificio` virou "Dados do edifício" em abas com o corte esquemático à esquerda (`estructo_ui/corte_esquematico.py`); botões "Criar com base em template…" e "Salvar como template…"; comando Novo edifício (Projeto › Dados); o assistente de projeto novo abre os Dados do edifício logo depois de criar. Faixa de etapas sem número (o atalho Ctrl+1…8 continua).
+- Testes: `tests/test_dados_edificio.py` (17). Suíte: 424 passando.
+- Capturas: `C3` (Pavimentos, blocos), `EDIF-2` (Cobrimentos, sapatas) e as do shell refeitas.
+- Pendências: D.2G (unidades por categoria e casas decimais); fundação desenhada é esquema fixo; critérios por pavimento não vão para o template (dependem dos ids).
+
 ## 07/11/2026 — D.2E ajustes do estudo Estructo × TQS
 - O Eng. Rodrigo adotou as recomendações do estudo (Claude Doc "Estructo × TQS: estudo do layout da tela inicial"): decisões 1a a 5a e os 7 ajustes. ADR-0003 ganhou a Revisão 2; ACESSO-FERRAMENTAS 3.2 e TESTAR D.3 atualizados.
 - `estructo_ui/navegador.py` reescrito: `Alvo`, `Produto`, `Secao`, `produtos_da_pasta`, `etapa_da_pasta`; `PainelItens` (seções, busca, caminho, estado ✓ ⚠ ✎ ○, miniaturas de 72 px); `VistaPrincipal` só para ver, com botão "Abrir no …" e duplo clique; `EditorEmConstrucao` para as abas de editor.

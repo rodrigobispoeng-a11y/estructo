@@ -11,6 +11,8 @@ identificadas como "em construção".
 """
 from __future__ import annotations
 
+from datetime import date
+
 from pathlib import Path
 
 from PySide6.QtCore import QModelIndex, QSettings, QSize, Qt, QTimer
@@ -46,7 +48,7 @@ from estructo_ui.janelas.configuracoes import JanelaConfiguracoes
 from estructo_ui.janelas.criterios import JanelaCriterios, SubstituirCriterios
 from estructo_ui.janelas.durabilidade import JanelaDurabilidade, SubstituirDurabilidade
 from estructo_ui.janelas.funcionalidades import JanelaFuncionalidades, SubstituirFuncionalidades
-from estructo_ui.janelas.edificio import JanelaEdificio, SubstituirEdificio
+from estructo_ui.janelas.edificio import AdicionarEdificio, JanelaEdificio, SubstituirEdificio
 from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
 from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto, atributos_do_projeto
@@ -444,6 +446,11 @@ class JanelaPrincipal(QMainWindow):
             item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), p.mensagem)
             item.setToolTip(p.caminho)
             self.lista_ocorrencias.addItem(item)
+        from estructo.auditoria import auditar
+        for p in auditar(self.projeto):     # auditoria do projeto: avisos para verificação
+            item = QListWidgetItem(icone("aviso"), p.mensagem)
+            item.setToolTip(p.caminho)
+            self.lista_ocorrencias.addItem(item)
         erros = sum(p.severidade == ERRO for p in problemas)
         if erros:
             self._estado("aviso", f"Projeto incompleto • {erros} pendência(s) em Ocorrências")
@@ -644,13 +651,31 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return
         if not self.projeto.edificios:
-            from estructo.modelo import Edificio
-            self.projeto.edificios.append(Edificio("Edifício"))
+            from estructo.modelo import adicionar_edificio, edificio_padrao
+            adicionar_edificio(self.projeto, edificio_padrao(self.projeto), date.today().strftime("%d/%m/%Y"))
             self.pilha_desfazer.resetClean()
         alvo = next((e for e in self.projeto.edificios if e.id == edificio_id), self.projeto.edificios[0])
-        janela = JanelaEdificio(alvo, self)
+        janela = JanelaEdificio(alvo, self, self.projeto)
         if janela.exec():
             self.pilha_desfazer.push(SubstituirEdificio(self.projeto, alvo, janela.edificio()))
+
+    def novo_edificio(self) -> None:
+        """Novo edifício: os Dados do edifício abrem já na criação, com a opção de template."""
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        from estructo.modelo import edificio_padrao
+        nomes = {e.nome for e in self.projeto.edificios}
+        n = len(self.projeto.edificios) + 1
+        while f"Edifício {n}" in nomes:
+            n += 1
+        novo = edificio_padrao(self.projeto, f"Edifício {n}")
+        janela = JanelaEdificio(novo, self, self.projeto)
+        janela.setWindowTitle("Novo edifício — Dados do edifício")
+        janela.barra.botao_aplicar.setText("Criar edifício")
+        if janela.exec():
+            self.pilha_desfazer.push(AdicionarEdificio(self.projeto, janela.edificio(), janela.criterios_template,
+                                                       date.today().strftime("%d/%m/%Y")))
 
     def editar_materiais(self) -> None:
         if self.projeto is None:
@@ -858,6 +883,8 @@ class JanelaPrincipal(QMainWindow):
             self.definir_projeto(assistente.projeto())
             self.pilha_desfazer.resetClean()  # projeto novo ainda não está em disco
             self.atualizar_estado_do_projeto()
+            if self.projeto.edificios:      # parâmetros do edifício definidos já na criação (07/11/2026)
+                self.editar_edificio(self.projeto.edificios[0].id)
 
     def abrir_projeto(self, caminho: str | None = None) -> bool:
         if not self.pode_descartar_alteracoes():
@@ -872,7 +899,12 @@ class JanelaPrincipal(QMainWindow):
         except (OSError, arquivo_provisorio.ArquivoInvalido) as erro:
             QMessageBox.critical(self, "Não foi possível abrir", f"{caminho}\n\n{erro}")
             return False
+        from estructo.modelo import completar_criterios_dos_edificios
+        criados = completar_criterios_dos_edificios(projeto)   # projetos anteriores a 07/11/2026
         self.definir_projeto(projeto, caminho)
+        if criados:
+            self.lista_comandos.addItem(f"Critérios próprios criados para os edifícios ({criados} valores, "
+                                        "cópia do padrão)")
         return True
 
     def salvar_projeto(self, como: bool = False) -> bool:
@@ -911,6 +943,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.salvar", self.salvar_projeto)
         r.definir_acao("projeto.edificio", self.editar_edificio)
         r.definir_acao("projeto.pavimentos", self.editar_edificio)
+        r.definir_acao("projeto.novo_edificio", self.novo_edificio)
         r.definir_acao("projeto.materiais", self.editar_materiais)
         r.definir_acao("projeto.secoes", self.editar_secoes)
         r.definir_acao("projeto.criterios", self.editar_criterios)
@@ -1092,7 +1125,7 @@ class JanelaPrincipal(QMainWindow):
             acao = self.registro.qaction(id_comando, self)
             acao.setCheckable(True)
             acao.setIcon(icone_claro(e.icone))
-            acao.setIconText(f"{e.numero}  {e.nome}")
+            acao.setIconText(e.nome)   # sem número (pedido do Eng. Rodrigo, 07/11/2026)
             atalho = self.registro.atalho(id_comando)
             acao.setToolTip(f"Etapa {e.numero}: {e.nome} ({atalho})" if atalho else f"Etapa {e.numero}: {e.nome}")
             self.grupo_etapas.addAction(acao)

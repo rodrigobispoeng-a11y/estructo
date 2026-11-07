@@ -13,7 +13,7 @@ from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any
 
-from estructo.modelo import NOMES_ANTIGOS_NORMA
+from estructo.modelo import NOMES_ANTIGOS_NORMA, uso_da_lista
 from estructo.modelo import (
     Corpo, Criterio, Edificio, Incendio, Junta, Material, Obra, Pavimento, Projeto, RegiaoDurabilidade, Secao,
 )
@@ -75,7 +75,10 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
         if "incendio" in bruto:
             bruto["incendio"] = _construir(Incendio, bruto["incendio"], "incendio")
         bruto["criterios"] = [_construir(Criterio, c, f"criterios[{i}]") for i, c in enumerate(bruto.get("criterios", []))]
-        return _construir(Projeto, bruto, "projeto")
+        projeto = _construir(Projeto, bruto, "projeto")
+        for e in projeto.edificios:            # uso em texto livre (antes de 07/11/2026)
+            e.uso = uso_da_lista(e.uso)
+        return projeto
     except TypeError as erro:  # tipo errado dentro de um campo
         raise ArquivoInvalido(str(erro)) from erro
 

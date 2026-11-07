@@ -1,0 +1,292 @@
+"""Dados do edifício (07/11/2026): uso, norma, fundação, modelo IV/VI, materiais e cobrimentos por
+edifício, critérios próprios, templates, corte esquemático e auditoria."""
+import pytest
+
+from estructo import criterios as cr
+from estructo.auditoria import auditar, e_carga_de_garagem
+from estructo.cargas.biblioteca import OrigemCarga
+from estructo.modelo import (
+    AVISO, ERRO, Corpo, Criterio, Edificio, Junta, Obra, Pavimento, Projeto, RegiaoDurabilidade,
+    adicionar_edificio, duplicar_edificio, edificio_padrao, uso_da_lista, validar,
+)
+from estructo.modelo import template_edificio as tpl
+from estructo.normas import durabilidade_6118 as dur
+
+DO_EDIFICIO = [d for d in cr.CATALOGO if "edifício" in d.escopos]
+
+
+def _torre() -> Edificio:
+    return Edificio("Torre", "Residencial", pavimentos=[
+        Pavimento("Térreo", 0.0, 3.0, "Térreo"), Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8),
+        Pavimento("Cobertura", 26.04, 3.0, "Cobertura")])
+
+
+def _projeto() -> Projeto:
+    return Projeto(obra=Obra("Obra", autores=["A"]))
+
+
+# --- critérios próprios -------------------------------------------------------------------
+def test_edificio_novo_ganha_copia_dos_criterios_do_padrao():
+    p = _projeto()
+    p.criterios.append(Criterio("gama_f", 1.5, "escritório"))      # escritório mudou γf
+    e = adicionar_edificio(p, _torre(), "07/11/2026")
+    proprios = {c.chave: c for c in p.criterios if c.escopo == "edifício" and c.alvo == e.id}
+    assert set(proprios) == {d.chave for d in DO_EDIFICIO}
+    assert proprios["gama_f"].valor == 1.5                       # do escritório
+    assert proprios["gama_c"].valor == 1.4                       # padrão da norma (tabela 12.1)
+    assert proprios["gama_f"].autor == "cópia do escritório" and proprios["gama_c"].autor == "cópia do padrão"
+    # mudar o escritório depois não muda o edifício
+    next(c for c in p.criterios if c.escopo == "escritório").valor = 1.6
+    v = cr.valor_efetivo("gama_f", p.criterios, p.norma, edificio=e.id)
+    assert v.valor == 1.5 and v.escopo == "edifício"
+    assert not [x for x in validar(p) if x.severidade == ERRO and x.caminho.startswith("criterios")]
+
+
+def test_edificio_novo_herda_norma_durabilidade_e_concreto_do_projeto():
+    from estructo.modelo import Material
+    p = _projeto()
+    p.norma = "NBR 6118:2014 (só validação)"
+    p.regioes = [RegiaoDurabilidade(caa="III", controle_rigoroso=True)]
+    p.materiais = [Material("C40", "concreto", 40.0)]
+    e = edificio_padrao(p, "Torre")
+    assert (e.norma, e.caa, e.controle_rigoroso) == ("NBR 6118:2014 (só validação)", "III", True)
+    assert e.fck == e.fck_pilares == e.fck_fundacoes == 40.0
+
+
+def test_duplicar_edificio_com_criterios_independentes():
+    p = _projeto()
+    e = _torre()
+    e.corpos = [Corpo("A"), Corpo("B")]
+    e.juntas = [Junta("J1", e.corpos[0].id, e.corpos[1].id, 0.03)]
+    adicionar_edificio(p, e)
+    p.criterios.append(Criterio("inercia_vigas", 0.35, "pavimento", e.pavimentos[1].id))
+    copia = duplicar_edificio(p, e, "Torre B")
+    assert copia.id != e.id and not {x.id for x in copia.pavimentos} & {x.id for x in e.pavimentos}
+    assert {copia.juntas[0].corpo_a, copia.juntas[0].corpo_b} == {c.id for c in copia.corpos}
+    gama = [c for c in p.criterios if c.chave == "gama_c" and c.escopo == "edifício"]
+    assert {c.alvo for c in gama} == {e.id, copia.id}
+    next(c for c in gama if c.alvo == copia.id).valor = 1.5     # muda só a cópia
+    assert cr.valor_efetivo("gama_c", p.criterios, p.norma, edificio=e.id).valor == 1.4
+    assert cr.valor_efetivo("inercia_vigas", p.criterios, p.norma, edificio=copia.id,
+                            pavimento=copia.pavimentos[1].id).valor == 0.35
+    assert not [x for x in validar(p) if x.severidade == ERRO and not x.caminho.startswith("obra")]
+
+
+# --- validação dos parâmetros do edifício -------------------------------------------------
+def test_validacao_de_uso_fck_e_cobrimentos():
+    p = _projeto()
+    e = adicionar_edificio(p, _torre())
+
+    def msgs(sev):
+        return [x for x in validar(p) if x.severidade == sev and x.caminho.startswith("edificios[0]")]
+    assert not msgs(ERRO)
+    e.uso = "residencial de luxo"
+    assert any(x.caminho == "edificios[0].uso" for x in msgs(ERRO))
+    e.uso = "Residencial"
+    e.pavimentos[1].fck = 52.0                    # entre C50 e C55: sem expressão (D-03)
+    assert any(x.caminho == "edificios[0].pavimentos[1].fck" for x in msgs(ERRO))
+    e.pavimentos[1].fck = None
+    e.caa = "III"                                  # tabela 7.1: CAA III exige C30 em CA
+    e.fck = 25.0
+    assert any(x.caminho == "edificios[0].fck" for x in msgs(AVISO))
+    e.fck = 30.0
+    e.cobrimentos_usuario = {"laje": 30.0}
+    assert any("justificativa" in x.caminho for x in msgs(ERRO))
+    e.justificativa_cobrimento = "Exigência do cliente"
+    assert not msgs(ERRO)
+
+
+def test_fck_por_planta():
+    e = _torre()
+    e.fck, e.fck_pilares = 30.0, 40.0
+    tipo = e.pavimentos[1]
+    assert e.fck_do_pavimento(tipo) == 30.0 and e.fck_do_pavimento(tipo, pilares=True) == 40.0
+    tipo.fck_pilares = 35.0
+    assert e.fck_do_pavimento(tipo, pilares=True) == 35.0 and e.fck_do_pavimento(e.pavimentos[0], True) == 40.0
+
+
+def test_cobrimento_em_contato_com_a_agua():
+    # oráculo: NBR 6118:2014 tabela 7.2, linha viga/pilar, CAA IV: CA 50 mm, CP 55 mm (Δc = 10 mm);
+    # controle rigoroso tira 5 mm (7.4.7.4). Hipótese D-12: vale qualquer que seja a CAA do edifício.
+    n = "NBR 6118:2014 (só validação)"
+    assert dur.cobrimento_nominal("I", dur.ELEMENTO_AGUA, n).valor == 50.0
+    assert dur.cobrimento_nominal("II", dur.ELEMENTO_AGUA, n, protendido=True).valor == 55.0
+    assert dur.cobrimento_nominal("II", dur.ELEMENTO_AGUA, n, controle_rigoroso=True).valor == 45.0
+    assert "D-12" in dur.cobrimento_nominal("II", dur.ELEMENTO_AGUA, n).origem
+    # contato com o solo (tabela 7.2) já existia: CAA II = 30 mm
+    assert dur.cobrimento_nominal("II", "em contato com o solo", n).valor == 30.0
+
+
+def test_uso_em_texto_livre_vira_item_da_lista():
+    assert uso_da_lista("residencial") == "Residencial"
+    assert uso_da_lista("Garagem") == "Garagem e estacionamento"
+    assert uso_da_lista("qualquer coisa") == ""
+    assert uso_da_lista("") == ""
+
+
+# --- auditoria ----------------------------------------------------------------------------
+def _garagem():
+    return OrigemCarga("NBR6120.txt", "Tabela D - Uso", "Garagens e estacionamentos", "Veículos até 30 kN", 3.0, "kN/m²")
+
+
+def _dormitorio():
+    return OrigemCarga("NBR6120.txt", "Tabela D - Uso", "Edifícios residenciais", "Dormitórios", 1.5, "kN/m²")
+
+
+def test_auditoria_uso_e_cargas_de_garagem():
+    p = _projeto()
+    e = adicionar_edificio(p, _torre())
+    assert e_carga_de_garagem(_garagem()) and not e_carga_de_garagem(_dormitorio())
+    avisos = auditar(p, {e.id: [_dormitorio(), _garagem()]}, vento_declarado={e.id})
+    assert [a.caminho for a in avisos] == ["auditoria.edificios[0].cargas"]
+    assert all(a.severidade == AVISO for a in avisos) and "residencial" in avisos[0].mensagem
+    e.uso = "Misto (residencial e comercial)"
+    assert auditar(p, {e.id: [_garagem()]}, vento_declarado={e.id}) == []
+    e.uso = ""
+    assert [a.caminho for a in auditar(p, vento_declarado={e.id})] == ["auditoria.edificios[0].uso"]
+
+
+def test_auditoria_multiplos_pavimentos_sem_vento():
+    p = _projeto()
+    e = adicionar_edificio(p, _torre())
+    assert [a.caminho for a in auditar(p)] == ["auditoria.edificios[0].vento"]
+    assert auditar(p, vento_declarado={e.id}) == []
+    # um pavimento só (a fundação não conta): sem aviso
+    terreo = adicionar_edificio(p, Edificio("Casa", "Residencial", pavimentos=[
+        Pavimento("Fundação", -1.0, 1.0, "Fundação"), Pavimento("Térreo", 0.0, 3.0, "Térreo")]))
+    assert not [a for a in auditar(p, vento_declarado={e.id}) if terreo.nome in a.mensagem]
+
+
+# --- templates ----------------------------------------------------------------------------
+def test_template_salva_e_cria_edificio_novo(tmp_path):
+    p = _projeto()
+    e = _torre()
+    e.fundacao, e.modelo_estrutural, e.caa, e.fck_pilares = "Sapatas", "VI", "III", 40.0
+    e.corpos = [Corpo("A"), Corpo("B")]
+    e.juntas = [Junta("J1", e.corpos[0].id, e.corpos[1].id, 0.03)]
+    adicionar_edificio(p, e)
+    next(c for c in p.criterios if c.chave == "gama_z_nos_fixos" and c.alvo == e.id).valor = 1.05
+    arquivo = tpl.salvar(tpl.do_projeto(p, e), tmp_path / "residencial" ".estedf")
+    lido = tpl.ler(arquivo)
+    novo = tpl.novo_edificio(lido, "Torre 2")
+    assert (novo.nome, novo.fundacao, novo.modelo_estrutural, novo.caa, novo.fck_pilares) == \
+        ("Torre 2", "Sapatas", "VI", "III", 40.0)
+    assert novo.id != e.id and [x.nome for x in novo.pavimentos] == [x.nome for x in e.pavimentos]
+    assert not {x.id for x in novo.pavimentos} & {x.id for x in e.pavimentos}
+    assert {novo.juntas[0].corpo_a, novo.juntas[0].corpo_b} == {c.id for c in novo.corpos}
+    adicionar_edificio(p, novo)
+    tpl.aplicar_criterios(p, novo, lido.criterios)
+    assert cr.valor_efetivo("gama_z_nos_fixos", p.criterios, p.norma, edificio=novo.id).valor == 1.05
+    assert not [x for x in validar(p) if x.severidade == ERRO]
+
+
+def test_template_invalido(tmp_path):
+    ruim = tmp_path / "x.estedf"
+    ruim.write_text('{"formato": "outro"}', encoding="utf-8")
+    with pytest.raises(tpl.TemplateInvalido):
+        tpl.ler(ruim)
+
+
+# --- interface ----------------------------------------------------------------------------
+from estructo_ui.corte_esquematico import geometria  # noqa: E402
+from estructo_ui.janelas.edificio import AdicionarEdificio, JanelaEdificio  # noqa: E402
+
+
+def test_corte_esquematico_hachura_o_pavimento_em_edicao_e_desenha_a_fundacao():
+    e = _torre()
+    tipo = e.pavimentos[1]
+    g = geometria(e, 320, 600, tipo.id)
+    assert [a.nome for a in g.andares] == [i.nome for i in e.instancias()]          # 10 andares
+    assert [a.numero for a in g.andares if a.destacado] == list(range(1, 9))         # as 8 repetições
+    ys = [a.retangulo.top() for a in g.andares]
+    assert ys == sorted(ys, reverse=True)                                            # de baixo para cima
+    assert {p.tipo for p in g.pecas} == {"bloco", "estaca"}
+    e.fundacao = "Sapatas"
+    assert {p.tipo for p in geometria(e, 320, 600, None).pecas} == {"sapata"}
+    # cada andar tem altura proporcional: Térreo 3,00 m e Tipo 2,88 m
+    terreo, tipo1 = g.andares[0].retangulo.height(), g.andares[1].retangulo.height()
+    assert tipo1 / terreo == pytest.approx(2.88 / 3.0)
+
+
+def test_janela_monta_o_edificio_com_todos_os_parametros(qtbot):
+    p = _projeto()
+    e = adicionar_edificio(p, _torre())
+    j = JanelaEdificio(e, projeto=p)
+    qtbot.addWidget(j)
+    assert [j.abas.tabText(i) for i in range(j.abas.count())] == \
+        ["Gerais", "Modelo", "Pavimentos", "Materiais", "Cobrimentos", "Critérios"]
+    assert j.tabela_criterios.rowCount() == len(DO_EDIFICIO)
+    assert not j.barra.botao_aplicar.isEnabled()
+    j.uso.setCurrentText("Escritórios")
+    j.norma.setCurrentText("NBR 6118:2014 (só validação)")
+    j.fundacao.setCurrentText("Sapatas")
+    j.botoes_modelo["VI"].setChecked(True)
+    j.fcks["fck_pilares"].setCurrentIndex(j.fcks["fck_pilares"].findData(40.0))
+    j.caa.setCurrentIndex(j.caa.findData("III"))
+    novo = j.edificio()
+    assert (novo.uso, novo.norma, novo.fundacao, novo.modelo_estrutural, novo.fck_pilares, novo.caa) == \
+        ("Escritórios", "NBR 6118:2014 (só validação)", "Sapatas", "VI", 40.0, "III")
+    assert j.rotulos_norma["laje"].text() == "35 mm"            # tabela 7.2, laje, CAA III
+    assert j.barra.botao_aplicar.isEnabled()
+    # cobrimento do usuário sem justificativa segura o OK
+    j.campos_cobrimento["laje"].editor.setText("40")
+    j.campos_cobrimento["laje"].editor.textEdited.emit("40")
+    assert not j.barra.botao_aplicar.isEnabled()
+    j.justificativa.setText("Exigência do cliente")
+    j.justificativa.textEdited.emit("Exigência do cliente")
+    assert j.barra.botao_aplicar.isEnabled() and j.edificio().cobrimentos_usuario == {"laje": 40.0}
+    # uso só da lista
+    assert j.uso.isEditable() is False
+
+
+def test_janela_salva_e_carrega_template(qtbot, tmp_path):
+    p = _projeto()
+    origem = _torre()
+    origem.fundacao = "Sapatas"
+    adicionar_edificio(p, origem)
+    j = JanelaEdificio(origem, projeto=p)
+    qtbot.addWidget(j)
+    assert j.salvar_template(str(tmp_path / "t.estedf"))
+    vazio = Edificio("Novo")
+    k = JanelaEdificio(vazio, projeto=p)
+    qtbot.addWidget(k)
+    assert k.carregar_template(str(tmp_path / "t.estedf"))
+    montado = k.edificio()
+    assert montado.nome == "Novo" and montado.fundacao == "Sapatas"
+    assert [x.nome for x in montado.pavimentos] == ["Térreo", "Tipo", "Cobertura"]
+    assert set(k.criterios_template) == {d.chave for d in DO_EDIFICIO}
+
+
+def test_criar_edificio_com_desfazer():
+    p = _projeto()
+    adicionar_edificio(p, _torre())
+    antes = (len(p.edificios), len(p.criterios))
+    cmd = AdicionarEdificio(p, Edificio("Anexo", "Escritórios", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Térreo")]),
+                            {"gama_c": 1.5})
+    cmd.redo()
+    anexo = p.edificios[-1]
+    assert anexo.nome == "Anexo" and len(p.criterios) == antes[1] + len(DO_EDIFICIO)
+    assert cr.valor_efetivo("gama_c", p.criterios, p.norma, edificio=anexo.id).valor == 1.5
+    cmd.undo()
+    assert (len(p.edificios), len(p.criterios)) == antes
+
+
+def test_comando_novo_edificio_e_criacao_do_projeto_abrem_dados_do_edificio(qtbot, monkeypatch):
+    from estructo_ui.janela_principal import JanelaPrincipal
+    janela = JanelaPrincipal()
+    qtbot.addWidget(janela)
+    p = _projeto()
+    adicionar_edificio(p, _torre())
+    janela.definir_projeto(p)
+    abertas = []
+
+    def exec_falso(self):
+        abertas.append(self.windowTitle())
+        self.nome.setText("Anexo")
+        return 1
+    monkeypatch.setattr(JanelaEdificio, "exec", exec_falso)
+    janela.registro.executar("projeto.novo_edificio")
+    assert abertas == ["Novo edifício — Dados do edifício"]
+    assert [e.nome for e in janela.projeto.edificios] == ["Torre", "Anexo"]
+    janela.pilha_desfazer.undo()
+    assert [e.nome for e in janela.projeto.edificios] == ["Torre"]

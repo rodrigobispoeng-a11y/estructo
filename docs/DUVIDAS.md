@@ -78,3 +78,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta: a nota da tabela 7.2 da NBR 6118:2014 pede cobrimento nominal ≥ 45 mm no trecho de pilar em contato com o solo junto aos elementos de fundação. O redutor Δc = 5 mm (7.4.7.4) vale para esse trecho? E a edição 2023 com a emenda de 2026 mudou a nota?
 - Hipótese adotada: elemento próprio "pilar junto à fundação" com o maior entre 45 mm e a linha viga/pilar; o mínimo de 45 mm não é reduzido com controle rigoroso (`estructo/normas/durabilidade_6118.py`, origem marca D-11).
 - Resolve com: conferência do Eng. Rodrigo.
+
+## D-12 — Cobrimento de elementos em contato com a água (aberta)
+- Pedido do Eng. Rodrigo (07/11/2026): cobrimento diferenciado para elementos em contato com a água.
+- A NBR 6118 (tabela 7.2 e notas) trata reservatórios e superfícies expostas a ambientes agressivos
+  pela classe de agressividade, sem uma linha própria para "contato com a água".
+- Hipótese conservadora adotada: linha viga/pilar da tabela 7.2 na CAA IV (50 mm em concreto armado,
+  55 mm em protendido; menos 5 mm com controle rigoroso). O usuário pode substituir com justificativa.
+- A decidir pelo Eng. Rodrigo: manter, usar a CAA do edifício + 1 classe, ou outro critério.

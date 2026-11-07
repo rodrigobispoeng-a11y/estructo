@@ -16,6 +16,9 @@ DESCRICAO_CAA = {  # tabela 6.1: agressividade e risco de deterioração (resumo
     "IV": "muito forte (industrial química, respingos de maré)",
 }
 ELEMENTOS = ("laje", "viga/pilar", "em contato com o solo", "pilar junto à fundação")
+# Cobrimentos por edifício (07/11/2026): acrescenta os elementos em contato com a água.
+ELEMENTO_AGUA = "em contato com a água"
+ELEMENTOS_EDIFICIO = ELEMENTOS + (ELEMENTO_AGUA,)
 # Nota da tabela 7.2: trecho de pilar em contato com o solo junto à fundação tem c_nom ≥ 45 mm.
 # Mantido mesmo com controle rigoroso (hipótese conservadora, DUVIDAS D-11).
 COBRIMENTO_MINIMO_PILAR_FUNDACAO = 45.0
@@ -62,6 +65,12 @@ def _origem(norma: str, item: str) -> str:
 def cobrimento_nominal(caa: str, elemento: str, norma: str, protendido: bool = False,
                        controle_rigoroso: bool = False) -> Cobrimento:
     tabela = _COBRIMENTO_CP if protendido else _COBRIMENTO_CA
+    if elemento == ELEMENTO_AGUA:
+        # HIPÓTESE CONSERVADORA (DUVIDAS D-12): tabela 7.2, nota sobre reservatórios e superfícies
+        # expostas à água: usa-se a linha viga/pilar na CAA IV (ou a do edifício, se pior).
+        base = cobrimento_nominal("IV", "viga/pilar", norma, protendido, controle_rigoroso)
+        return Cobrimento(elemento, base.valor, _origem(norma, "tabela 7.2, CAA IV para superfícies em contato com "
+                                                               "água (hipótese conservadora, DUVIDAS D-12)"))
     if elemento == "pilar junto à fundação":
         base = cobrimento_nominal(caa, "viga/pilar", norma, protendido, controle_rigoroso)
         valor = max(base.valor, COBRIMENTO_MINIMO_PILAR_FUNDACAO)

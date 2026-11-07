@@ -346,7 +346,7 @@ ETAPAS: tuple[Etapa, ...] = (
                                                     _g("documentacao.lista_emissao", "Lista de emissão", "pranchas",
                                                        palavras=("revisão", "status", "emitida")),
                                                     _g("documentacao.memorial", "Memorial de cálculo", "notas",
-                                                       palavras=("memória de cálculo", "relatório")))),)),
+                                                       palavras=("memorial do edifício", "relatório")))),)),
     )),
     Etapa(8, "BIM", "vista3d", (
         AbaRibbon("IFC", (GrupoRibbon("IFC", (_g("bim.exportar_ifc", "Exportar IFC", "vista3d"),

@@ -48,6 +48,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Testes: `tests/test_emissao.py` (oráculo: linhas DOC-02, DOC-13 e MEM-01 de PEDIDOS-07-11-2026; revisões pela
   convenção de carimbo R00, R01); `tests/test_navegador.py` com as pastas novas. Capturas:
   `docs/capturas/D2O2-lista_emissao.png`, `D2O2-criar_folha.png`, `D2O2-pasta_desenhos.png`.
+- Revisão 1 (reprovada) e correções: duas folhas da mesma planta abriam a mesma aba (a chave da aba agora inclui o
+  título da folha; teste com duas folhas); folha já emitida não volta à mão para "em edição" ou "aguardando" (a lista
+  avisa quantas foram mantidas); a seleção múltipla se perdia ao remontar a lista; marca do item da folha passa a
+  ✓ emitida, ⚠ atualizar, ✎ em edição (não mais "sem cálculo"); palavra de busca do memorial do edifício separada da
+  do memorial por elemento. Ficam na lista: aba aberta de folha excluída continua aberta; sugestão de título não volta
+  ao apagar o título; data de emissão sem conferência de formato.
 
 ## 07/11/2026 — D.2O.1 Anotações e Compatibilização
 - D.2O quebrado em quatro sub-itens no ROADMAP (D.2O.1 a D.2O.4).

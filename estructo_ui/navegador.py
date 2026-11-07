@@ -89,6 +89,8 @@ ETAPA_DA_PASTA = {
 }
 ANOTACOES, COMPATIBILIZACAO = "Anotações", "Compatibilização"   # editores (janela de anotações)
 LISTA_EMISSAO = "Lista de emissão"                              # janela da lista (D.2O.2)
+# marca do item da folha: emitida em dia ✓, a atualizar ⚠, em edição ou aguardando ✎ (folha não tem cálculo)
+ESTADO_DA_FOLHA = {"Emitida": "em_dia", "Atualizar": "desatualizado"}
 EDITOR_FOLHAS = "Editor de folhas"                              # conteúdo da folha no G11A
 
 
@@ -106,8 +108,9 @@ class Alvo:
         return self.editor == MODELADOR
 
     @property
-    def chave(self) -> tuple[str, str]:
-        return (self.editor, self.local)
+    def chave(self) -> tuple[str, ...]:
+        # cada folha tem a sua aba, mesmo com várias na mesma planta (D.2O.2)
+        return (self.editor, self.local, self.titulo) if self.editor == EDITOR_FOLHAS else (self.editor, self.local)
 
 
 MODELADOR = "Modelador estrutural"
@@ -243,7 +246,8 @@ def produtos_da_pasta(dado, rotulos: dict[str, str], filhos=()) -> list[Secao]:
             return [Secao("Listagens de cálculo"), Secao("Quantitativos")]
         if chave == "desenhos":   # D.2O.2: as folhas criadas na planta (DOC-13)
             folhas = [Produto(rotulos.get(f[3], "(sem título)"), rotulos.get(f"estado:{f[3]}", "Folha"),
-                              alvo_do_item(f, rotulos)) for f in filhos if f and f[0] == "folha"]
+                              alvo_do_item(f, rotulos), ESTADO_DA_FOLHA.get(rotulos.get(f"status:{f[3]}"), "editado"))
+                      for f in filhos if f and f[0] == "folha"]
             return [Secao("Folhas", folhas), Secao("Desenhos de fôrma"), Secao("Desenhos de armação")]
         if chave == "dados":
             return [Secao("Dados do pavimento", [Produto("Cota, altura e fck", "Dados do edifício › Pavimentos",

@@ -164,3 +164,30 @@ def test_ok_desligado_sem_alteracao(qtbot):
     assert j.botao_emitir.isEnabled()
     j.excluir()
     assert j.folhas == [] and j.barra.botao_aplicar.isEnabled()
+
+
+def test_duas_folhas_na_mesma_planta_abrem_abas_separadas(janela):
+    """Achado da revisão: a chave da aba era (editor, local) e a 2ª folha reaproveitava a aba da 1ª."""
+    from estructo_ui.navegador import alvo_do_item
+    e = janela.projeto.edificios[0]
+    tipo = e.pavimentos[1].id
+    e.folhas = [Folha("Formas — Tipo", pavimento_id=tipo), Folha("Armação de vigas — Tipo", pavimento_id=tipo)]
+    janela.pilha_desfazer.push(__import__("estructo_ui.janelas.emissao", fromlist=["x"]).SubstituirFolhas(
+        janela.projeto, e, e.folhas, "x"))
+    for f in e.folhas:
+        janela.abrir_editor(alvo_do_item(("folha", e.id, tipo, f.id), janela._rotulos))
+    rotulos = [janela.abas_centrais.tabText(i) for i in range(janela.abas_centrais.count())]
+    assert len(rotulos) == 3 and "Formas" in rotulos[1] and "Armação de vigas" in rotulos[2]
+
+
+def test_folha_emitida_nao_volta_a_mao(qtbot):
+    p = _projeto([Folha("a"), Folha("b")])
+    emitir(p.edificios[0].folhas[0], "07/11/2026")
+    j = JanelaListaEmissao(p, p.edificios[0])
+    qtbot.addWidget(j)
+    j.tabela.selectAll()
+    j.trocar_status("Em edição")
+    assert [(f.titulo, f.status) for f in j.folhas] == [("a", "Emitida"), ("b", "Em edição")]
+    j.trocar_status("Aguardando emissão")
+    assert [f.status for f in j.folhas] == ["Emitida", "Aguardando emissão"]
+    assert "1 folha(s) já emitida(s) mantida(s)" in j.resumo.text()

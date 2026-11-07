@@ -11,7 +11,7 @@ from __future__ import annotations
 import copy
 import datetime
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QItemSelectionModel, Qt
 from PySide6.QtGui import QUndoCommand
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QTableWidget,
@@ -180,9 +180,17 @@ class JanelaListaEmissao(QDialog):
         return [self._visiveis[r] for r in linhas if r < len(self._visiveis)]
 
     def trocar_status(self, status: str) -> None:
+        """Só folhas nunca emitidas trocam à mão (em edição ↔ aguardando); a emitida segue a revisão."""
+        ignoradas = 0
         for f in self.escolhidas():
+            if f.revisao >= 0:
+                ignoradas += 1
+                continue
             f.status = status
         self._listar(manter=True)
+        if ignoradas:
+            self.resumo.setText(f"{ignoradas} folha(s) já emitida(s) mantida(s): o status delas vem da emissão "
+                                "e das alterações do modelo (G11A). " + self.resumo.text())
 
     def emitir_escolhidas(self, data: str | None = None) -> None:
         """Emitidas em dia não sobem revisão de novo; as outras vão para a revisão seguinte."""
@@ -214,8 +222,10 @@ class JanelaListaEmissao(QDialog):
             planta = self.plantas.get(f.pavimento_id, "(planta removida)") if f.pavimento_id else "Edifício"
             for k, texto in enumerate((f.titulo, planta, f.formato, f.status, f.rotulo_revisao, f.data_emissao)):
                 self.tabela.setItem(r, k, QTableWidgetItem(texto))
-            if f.id in anteriores:
-                self.tabela.selectRow(r)
+            if f.id in anteriores:   # selectRow troca a seleção; aqui ela acumula (seleção múltipla)
+                self.tabela.selectionModel().select(
+                    self.tabela.model().index(r, 0),
+                    QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows)
         self.tabela.resizeColumnsToContents()
         self.tabela.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.tabela.blockSignals(False)

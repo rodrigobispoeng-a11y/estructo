@@ -877,6 +877,7 @@ class JanelaPrincipal(QMainWindow):
                         for folha in da_planta(e.folhas, pav.id):
                             self._rotulos[folha.id] = folha.titulo or "(sem título)"
                             self._rotulos[f"estado:{folha.id}"] = f"{folha.formato} • {folha.status} • {folha.rotulo_revisao}"
+                            self._rotulos[f"status:{folha.id}"] = folha.status
                             filho = QStandardItem(icone("pranchas"), folha.titulo or "(sem título)")
                             filho.setData(("folha", e.id, pav.id, folha.id))
                             item_g.appendRow(filho)

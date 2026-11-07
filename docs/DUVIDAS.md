@@ -87,7 +87,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   55 mm em protendido; menos 5 mm com controle rigoroso). O usuário pode substituir com justificativa.
 - A decidir pelo Eng. Rodrigo: manter, usar a CAA do edifício + 1 classe, ou outro critério.
 
-## D-13 — Mapa de isopletas do vento no repositório público (aberta)
+## D-13 — Mapa de isopletas do vento no repositório (resolvida)
 - 07/11/2026: o Eng. Rodrigo enviou `ISOPLETA.DXF` (contorno do Brasil, divisas dos estados e isopletas de 30 a 50 m/s, layers 54, 55 e 56) como referência da aba de vento. O mapa de isopletas é figura da NBR 6123, e a origem do arquivo (TQS ou digitalização própria) não está confirmada.
-- Hipótese conservadora (a mesma da D-09): o arquivo fica fora do repositório público (cópia em `estructo/privado/` da pasta do projeto) e o Estructo o lê de um caminho configurado pelo usuário. O clique no mapa mostra as duas isopletas vizinhas e sugere a **maior** velocidade; o V0 só entra no edifício quando o usuário confirma.
-- Pergunta: o arquivo é do TQS ou foi digitalizado pelo escritório? Pode ir para o repositório?
+- Hipótese inicial (substituída): fora do repositório, como na D-09. Mantido: o clique no mapa mostra as duas isopletas vizinhas e sugere a **maior** velocidade; o V0 só entra no edifício quando o usuário confirma.
+- 07/11/2026: o Eng. Rodrigo confirmou que o DXF foi digitalizado pelo escritório (não vem do TQS) e decidiu que ele **entra no repositório** (no mesmo dia o Estructo passou a ser de uso comercial). Arquivo em `estructo/normas/dados/isopletas-nbr6123.dxf`.

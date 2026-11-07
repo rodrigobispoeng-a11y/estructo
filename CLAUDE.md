@@ -2,7 +2,7 @@
 
 Aplicativo desktop (Windows) de modelagem, análise, dimensionamento e detalhamento de edifícios de
 concreto armado e protendido. Família EstructoCalc. Autor: Eng. Rodrigo de Almeida Bispo.
-Código aberto, licença GPL-3.0.
+Software proprietário de uso comercial (decisão de 07/11/2026, substitui a GPL-3.0).
 
 Leia sempre, antes de trabalhar:
 1. `docs/PLANEJAMENTO.md` — o objetivo, as decisões e os gates. É a fonte da verdade.
@@ -28,7 +28,8 @@ o agente prepara o material, registra em `PROGRESSO.md` e termina a iteração c
 - Conferência de cada baseline extraída do TQS.
 - Aceite de cada gate.
 - Qualquer mudança de oráculo, tolerância, baseline ou critério normativo já aprovado.
-- Qualquer dependência nova com licença incompatível com GPL-3.0.
+- Qualquer dependência nova com licença incompatível com distribuição comercial fechada (GPL, AGPL ou
+  licença não comercial); LGPL só com ligação dinâmica e as obrigações registradas.
 
 ## Regras de engenharia (invioláveis)
 
@@ -48,7 +49,7 @@ o agente prepara o material, registra em `PROGRESSO.md` e termina a iteração c
 - Não decifrar arquivos proprietários do TQS: só formatos textuais documentados, DXF, e o Python
   oficial da V25.
 
-## O que nunca vai para este repositório (público)
+## O que nunca vai para este repositório
 
 - Modelos, listagens e saídas do TQS (V22, V23, V25), inclusive o edifício-exemplo do CT-17.
   Ficam no repositório privado `estructo-baselines`.
@@ -62,7 +63,7 @@ o agente prepara o material, registra em `PROGRESSO.md` e termina a iteração c
 - Renderer 3D, motor vetorial 2D, kernel geométrico, solver, DWG e formato de projeto: decididos
   por ADR no gate indicado no PLANEJAMENTO, nunca por conta própria.
 - Toda dependência nova: registrar em `requirements.txt`, na tabela de licenças do PROGRESSO e
-  conferir compatibilidade com GPL-3.0.
+  conferir compatibilidade com uso comercial fechado.
 - Separação: pacote `estructo/` = domínio e cálculo, **sem importar Qt**; `estructo_ui/` = telas.
 - Unidades internas decididas no ADR-0001 (G00). Conversões só nas bordas, com teste dimensional.
 

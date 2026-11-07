@@ -14,7 +14,7 @@ Regras:
   testes deles e anote o resultado. Segredos e dados de clientes: apenas aponte arquivo e linha.
 - ADR em `docs/decisoes/ADR-NNNN-<tema>.md` com: problema, alternativas, evidências, restrições,
   licença, escolha proposta e condição de revisão. Estado "Proposto" até o Eng. Rodrigo aprovar.
-- Toda dependência: licença conferida na fonte oficial e compatibilidade com GPL-3.0.
+- Toda dependência: licença conferida na fonte oficial e compatibilidade com uso comercial fechado (sem GPL/AGPL).
 - Integração TQS só por formatos documentados (listagens texto, DXF, Python oficial da V25).
   Listagens reais nunca entram neste repositório; os testes usam listagens sintéticas no mesmo
   formato.

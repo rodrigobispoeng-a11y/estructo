@@ -20,7 +20,7 @@ Regras:
   um comando.
 - Campos numéricos mostram a unidade de apresentação e convertem na borda; o modelo guarda as
   unidades canônicas do ADR-0001.
-- Ícones: uma única família, com licença compatível com GPL-3.0 registrada em `LICENCAS.md`.
+- Ícones: uma única família, com licença compatível com uso comercial fechado registrada em `LICENCAS.md`.
 - Teste com pytest-qt em modo `QT_QPA_PLATFORM=offscreen`: abrir a janela, acionar o comando,
   conferir o modelo e o desfazer.
 - Captura: gere a imagem da janela com `widget.grab().save("docs/capturas/<item>.png")` em

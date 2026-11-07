@@ -20,4 +20,4 @@ Os agentes de IA rodam no PC do Eng. Rodrigo com o Claude Code, uma iteração d
    (`VALIDADO por Eng. Rodrigo em <data>: ...`), marcar o item `[x]` e rodar o script de novo.
 6. Os agentes não fazem push; publicar no GitHub é decisão do Eng. Rodrigo.
 
-Licença: GPL-3.0 (ver `LICENSE`).
+Licença: proprietária, uso comercial (ver `LICENSE`). Decisão de 07/11/2026; antes era GPL-3.0.

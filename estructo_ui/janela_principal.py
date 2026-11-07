@@ -29,6 +29,7 @@ import estructo
 from estructo import funcionalidades as fn
 from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo_provisorio
+from estructo.modelo.emissao import da_planta
 from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
 from estructo_ui.barra_opcoes import OPCOES_DO_COMANDO, BarraOpcoes
 from estructo_ui.busca import Resultado, buscar
@@ -37,7 +38,7 @@ from estructo_ui.desfazer import AlterarValor, InserirNaLista, TrocarEstado
 from estructo_ui.janelas import elementos as jel
 from estructo_ui.inspector import Inspector
 from estructo_ui.navegador import (
-    ANOTACOES, COMPATIBILIZACAO, PASTAS_DE_REVISAO, PASTAS_DO_EDIFICIO, PASTAS_DO_PAVIMENTO, Alvo, EditorEmConstrucao, PainelItens,
+    ANOTACOES, COMPATIBILIZACAO, LISTA_EMISSAO, PASTAS_DE_REVISAO, PASTAS_DO_EDIFICIO, PASTAS_DO_PAVIMENTO, Alvo, EditorEmConstrucao, PainelItens,
     VistaPrincipal, alvo_do_item, disciplina_do_alvo, etapa_da_pasta, produtos_da_pasta,
 )
 from estructo.modelo import biblioteca
@@ -642,6 +643,54 @@ class JanelaPrincipal(QMainWindow):
             self.pilha_desfazer.push(SubstituirAnotacoes(self.projeto, e, janela.anotacoes))
         self.janela_anotacoes = None
 
+    def criar_folha(self):
+        """Folha nova na pasta Desenhos da planta (D.2O.2, DOC-13); entra na lista de emissão "Em edição"."""
+        e = self._edificio_selecionado() if self.projeto else None
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return None
+        from estructo_ui.janelas.emissao import DialogoCriarFolha, SubstituirFolhas
+        indices = self.arvore.selectionModel().selectedIndexes()
+        dado = self.modelo_arvore.itemFromIndex(indices[0]).data() if indices else None
+        planta = dado[2] if isinstance(dado, tuple) and dado[0] in ("pavimento", "grupo", "folha") else self.pavimento_atual
+        dialogo = DialogoCriarFolha(e, planta or "", self)
+        if not dialogo.exec():
+            return None
+        folha = dialogo.folha()
+        self.pilha_desfazer.push(SubstituirFolhas(self.projeto, e, e.folhas + [folha], f"Criar folha {folha.titulo}"))
+        if folha.pavimento_id:
+            self.selecionar_na_arvore(("folha", e.id, folha.pavimento_id, folha.id))
+        self.statusBar().showMessage(f"Folha {folha.titulo} criada, em edição na lista de emissão", 5000)
+        return folha
+
+    def editar_lista_emissao(self) -> None:
+        """Lista de emissão do edifício (D.2O.2, DOC-02)."""
+        e = self._edificio_selecionado() if self.projeto else None
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return
+        from estructo_ui.janelas.emissao import JanelaListaEmissao, SubstituirFolhas
+        janela = JanelaListaEmissao(self.projeto, e, self)
+        if janela.exec() and janela.alterado():
+            self.pilha_desfazer.push(SubstituirFolhas(self.projeto, e, janela.folhas, "Alterar lista de emissão"))
+
+    def editar_criterios_pranchas(self) -> None:
+        """Critérios da distribuição de pranchas do projeto (D.2O.3, DOC-05)."""
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        from estructo_ui.janelas.criterios_pranchas import JanelaCriteriosPranchas, SubstituirCriteriosPranchas
+        janela = JanelaCriteriosPranchas(self.projeto, self)
+        if janela.exec() and janela.alterado():
+            self.pilha_desfazer.push(SubstituirCriteriosPranchas(self.projeto, janela.criterios()))
+
+    def abrir_memorial(self) -> None:
+        e = self._edificio_selecionado() if self.projeto else None
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return
+        self.abrir_editor(alvo_do_item(("pasta_edificio", e.id, "memorial"), self._rotulos))
+
     def editar_padroes_titulo(self, tipo: str | None = None) -> None:
         if self.projeto is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
@@ -824,6 +873,14 @@ class JanelaPrincipal(QMainWindow):
                 for chave, nome, nome_icone in PASTAS_DO_PAVIMENTO:
                     item_g = QStandardItem(icone(nome_icone), nome)
                     item_g.setData(("grupo", e.id, pav.id, chave))
+                    if chave == "desenhos":        # folhas da planta (D.2O.2, DOC-13)
+                        for folha in da_planta(e.folhas, pav.id):
+                            self._rotulos[folha.id] = folha.titulo or "(sem título)"
+                            self._rotulos[f"estado:{folha.id}"] = f"{folha.formato} • {folha.status} • {folha.rotulo_revisao}"
+                            self._rotulos[f"status:{folha.id}"] = folha.status
+                            filho = QStandardItem(icone("pranchas"), folha.titulo or "(sem título)")
+                            filho.setData(("folha", e.id, pav.id, folha.id))
+                            item_g.appendRow(filho)
                     if chave == "vigas":           # vigas da planta (D.2K)
                         for viga in pav.vigas:
                             filho = QStandardItem(icone("viga"), viga.nome or "(sem nome)")
@@ -833,7 +890,10 @@ class JanelaPrincipal(QMainWindow):
                 item_pavs.appendRow(item_p)
             item_e.appendRow(item_pavs)
             for chave, nome, nome_icone in PASTAS_DE_REVISAO:   # D.2O.1: pendências abertas no rótulo
-                n = sum(a.aberta and bool(a.disciplina) == (chave == "compatibilizacao") for a in e.anotacoes)
+                if chave in ("anotacoes", "compatibilizacao"):
+                    n = sum(a.aberta and bool(a.disciplina) == (chave == "compatibilizacao") for a in e.anotacoes)
+                else:   # lista de emissão: folhas que ainda não estão emitidas em dia
+                    n = sum(f.status != "Emitida" for f in e.folhas) if chave == "emissao" else 0
                 item = QStandardItem(icone(nome_icone), f"{nome} ({n})" if n else nome)
                 item.setData(("pasta_edificio", e.id, chave))
                 item_e.appendRow(item)
@@ -929,6 +989,9 @@ class JanelaPrincipal(QMainWindow):
         aba da janela (decisão 1a). Os editores ainda não existem (G05A e G10A): a aba avisa."""
         if self.projeto is None or alvo is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        if alvo.editor == LISTA_EMISSAO:                         # D.2O.2: janela, não aba
+            self.editar_lista_emissao()
             return
         if alvo.editor in (ANOTACOES, COMPATIBILIZACAO):         # D.2O.1: janela, não aba
             self.editar_anotacoes(disciplina_do_alvo(alvo) if alvo.editor == COMPATIBILIZACAO else "",
@@ -1446,6 +1509,10 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("ver.area_maxima", self.area_maxima)
         r.definir_acao("documentacao.anotacoes", self.editar_anotacoes)              # D.2O.1
         r.definir_acao("bim.compatibilizacao", lambda: self.editar_anotacoes(compatibilizacao=True))
+        r.definir_acao("documentacao.criar_folha", self.criar_folha)                 # D.2O.2
+        r.definir_acao("documentacao.lista_emissao", self.editar_lista_emissao)
+        r.definir_acao("documentacao.memorial", self.abrir_memorial)
+        r.definir_acao("documentacao.criterios_pranchas", self.editar_criterios_pranchas)   # D.2O.3
         r.definir_acao("analise.processar", self.processar)
         r.definir_acao("modelo.processar_pavimento", lambda: self.processar(so_pavimento=True))
         r.funcionalidade_ligada = self.ribbon.disponivel

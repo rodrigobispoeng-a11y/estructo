@@ -15,6 +15,8 @@ from typing import Any
 
 from estructo.modelo import NOMES_ANTIGOS_NORMA, uso_da_lista
 from estructo.modelo.anotacoes import Anotacao
+from estructo.modelo.emissao import Folha
+from estructo.modelo.pranchas import CriteriosPranchas
 from estructo.modelo.elementos import Viga, construir_pilar
 from estructo.modelo.titulos import PadraoTitulo
 from estructo.vistas import ModeloVista
@@ -81,7 +83,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 "juntas": [_construir(Junta, j, f"edificios[{i}].juntas[{k}]")
                            for k, j in enumerate(e.get("juntas", []))],
                 "anotacoes": [_construir(Anotacao, a, f"edificios[{i}].anotacoes[{k}]")
-                              for k, a in enumerate(e.get("anotacoes", []))]},
+                              for k, a in enumerate(e.get("anotacoes", []))],
+                "folhas": [_construir(Folha, f, f"edificios[{i}].folhas[{k}]")
+                           for k, f in enumerate(e.get("folhas", []))]},
                 f"edificios[{i}]")
             for i, e in enumerate(bruto.get("edificios", []))]
         bruto["materiais"] = [_construir(Material, m, f"materiais[{i}]") for i, m in enumerate(bruto.get("materiais", []))]
@@ -93,6 +97,8 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
         if "padroes_titulo" in bruto:          # arquivos anteriores a 07/11/2026 ficam com os iniciais
             bruto["padroes_titulo"] = [_construir(PadraoTitulo, t, f"padroes_titulo[{i}]")
                                        for i, t in enumerate(bruto["padroes_titulo"])]
+        if "criterios_pranchas" in bruto:      # arquivos anteriores ao D.2O.3 ficam com os iniciais
+            bruto["criterios_pranchas"] = _construir(CriteriosPranchas, bruto["criterios_pranchas"], "criterios_pranchas")
         if "modelos_vista" in bruto:           # arquivos anteriores ao D.2M ficam com os iniciais
             bruto["modelos_vista"] = [_construir(ModeloVista, m, f"modelos_vista[{i}]")
                                       for i, m in enumerate(bruto["modelos_vista"])]

@@ -1,0 +1,91 @@
+"""D.2O.3: janela de critérios de distribuição de pranchas (DOC-05). Sem distribuição (G11A).
+
+Oráculo: docs/interface/PEDIDOS-07-11-2026.md, linha DOC-05: tamanho da folha e do selo, margem esquerda e
+demais margens, espaçamento horizontal e vertical; caderno (folha menor, permitir redução de escala);
+ordenação mantendo a sequência numérica ou otimizando a área útil; relação do aço (tipo, número inicial,
+indicação do comprimento total), relação por elemento e por prancha; resumo do aço (apresentação,
+acréscimo no peso, só resumo, comprimento unitário); curvatura das armaduras; acréscimo no peso do aço
+de protensão. Os valores iniciais são hipótese (DUVIDAS D-14), por isso o teste não os fixa.
+"""
+from dataclasses import fields, replace
+
+import pytest
+
+from estructo.modelo import ERRO, Obra, Projeto, validar
+from estructo.modelo.arquivo_provisorio import ArquivoInvalido, de_dicionario, para_dicionario
+from estructo.modelo.pranchas import ORDENACOES, CriteriosPranchas, validar_criterios_pranchas
+from estructo_ui.janela_principal import JanelaPrincipal
+from estructo_ui.janelas.criterios_pranchas import GRUPOS, JanelaCriteriosPranchas
+
+PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_demais", "espacamento_horizontal",
+           "espacamento_vertical", "caderno", "formato_caderno", "permitir_reducao_escala", "ordenacao",
+           "tipo_relacao", "numero_inicial", "indicar_comprimento_total", "relacao_por_elemento",
+           "relacao_por_prancha", "apresentacao_resumo", "acrescimo_peso", "so_resumo", "comprimento_unitario",
+           "representar_curvatura", "acrescimo_peso_protensao"}
+
+
+def test_todos_os_itens_do_doc05():
+    assert {f.name for f in fields(CriteriosPranchas)} == PEDIDOS
+    assert {c for _, chaves in GRUPOS for c in chaves} == PEDIDOS      # cada um tem campo na janela
+    assert ORDENACOES == ("Manter a sequência numérica", "Otimizar a área útil")
+
+
+def test_validacao():
+    c = CriteriosPranchas()
+    assert validar_criterios_pranchas(c) == []
+    assert [k for k, _ in validar_criterios_pranchas(replace(c, margem_esquerda=-1.0))] == ["margem_esquerda"]
+    assert [k for k, _ in validar_criterios_pranchas(replace(c, numero_inicial=0))] == ["numero_inicial"]
+    assert [k for k, _ in validar_criterios_pranchas(replace(c, caderno="sim"))] == ["caderno"]
+    # caderno precisa de folha menor: A1 com caderno A1 não serve, A1 com caderno A3 serve
+    assert [k for k, _ in validar_criterios_pranchas(replace(c, caderno=True, formato_caderno="A1"))] == ["formato_caderno"]
+    assert validar_criterios_pranchas(replace(c, caderno=True, formato_caderno="A3")) == []
+    p = Projeto(obra=Obra("X", autores=["A"]), criterios_pranchas=replace(c, ordenacao="Aleatória"))
+    assert any(x.severidade == ERRO and x.caminho == "criterios_pranchas.ordenacao" for x in validar(p))
+
+
+def test_arquivo():
+    p = Projeto(obra=Obra("X"), criterios_pranchas=CriteriosPranchas(formato="A0", caderno=True, numero_inicial=5))
+    dados = para_dicionario(p)
+    assert de_dicionario(dados).criterios_pranchas == p.criterios_pranchas
+    del dados["projeto"]["criterios_pranchas"]
+    assert de_dicionario(dados).criterios_pranchas == CriteriosPranchas()        # arquivo antigo
+    dados["projeto"]["criterios_pranchas"] = {"folha": "A1"}
+    with pytest.raises(ArquivoInvalido):
+        de_dicionario(dados)
+
+
+@pytest.fixture
+def janela(qtbot):
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.show()
+    j.definir_projeto(Projeto(obra=Obra("X", autores=["A"])))
+    return j
+
+
+def test_janela_grava_com_desfazer(janela, monkeypatch):
+    def exec_falso(self):
+        assert not self.barra.botao_aplicar.isEnabled()                 # nada alterado
+        assert not self.campos["formato_caderno"].isEnabled()           # só com caderno
+        self.campos["caderno"].setChecked(True)
+        assert self.campos["formato_caderno"].isEnabled()
+        self.campos["formato_caderno"].setCurrentText("A1")             # igual à prancha: inválido
+        assert not self.barra.botao_aplicar.isEnabled()
+        self.campos["formato_caderno"].setCurrentText("A3")
+        self.campos["margem_esquerda"].setValue(30.0)
+        self.campos["numero_inicial"].setValue(101)
+        self.campos["ordenacao"].setCurrentText("Otimizar a área útil")
+        assert self.barra.botao_aplicar.isEnabled()
+        return 1
+    monkeypatch.setattr(JanelaCriteriosPranchas, "exec", exec_falso)
+    janela.registro.executar("documentacao.criterios_pranchas")
+    c = janela.projeto.criterios_pranchas
+    assert (c.caderno, c.formato_caderno, c.margem_esquerda, c.numero_inicial, c.ordenacao) == (
+        True, "A3", 30.0, 101, "Otimizar a área útil")
+    janela.pilha_desfazer.undo()
+    assert janela.projeto.criterios_pranchas == CriteriosPranchas()
+
+
+def test_comando_no_lugar_certo(janela):
+    c = janela.registro.obter("documentacao.criterios_pranchas")
+    assert (c.etapa, c.aba, c.grupo) == (7, "Folhas", "Folhas")

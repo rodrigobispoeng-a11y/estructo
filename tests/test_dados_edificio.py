@@ -363,3 +363,12 @@ def test_controle_rigoroso_desabilitado_no_perfil_2023(qtbot):
     assert not j.controle.isEnabled() and "NBR 9062" in j.controle.toolTip()
     j.norma.setCurrentText("NBR 6118:2014 (só validação)")
     assert j.controle.isEnabled() and j.controle.toolTip() == ""
+
+
+def test_usos_especiais_tip01():
+    """TIP-01 (PEDIDOS-07-11-2026): a lista de uso ganha muro de arrimo/contenções e protensão de vigas isoladas."""
+    from estructo.modelo import USOS_EDIFICIO, USOS_ESPECIAIS, uso_da_lista
+    assert USOS_ESPECIAIS == ("Muro de arrimo / contenções", "Somente protensão de vigas isoladas")
+    assert set(USOS_ESPECIAIS) <= set(USOS_EDIFICIO)
+    assert uso_da_lista("muro de arrimo") == "Muro de arrimo / contenções"
+    assert uso_da_lista("somente protensão") == "Somente protensão de vigas isoladas"

@@ -362,6 +362,44 @@ def criar(nome: str):
             return janela
         from estructo_ui.janelas.anotacoes import JanelaAnotacoes
         return JanelaAnotacoes(projeto, e, "EST × HID" if nome == "compatibilizacao" else "")
+    if nome in ("lista_emissao", "criar_folha", "pasta_desenhos"):   # D.2O.2
+        from estructo.modelo import Edificio, Obra, Pavimento, Projeto, adicionar_edificio
+        from estructo.modelo.emissao import Folha, emitir, marcar_alterada
+        projeto = Projeto(obra=Obra("Residencial exemplo", autores=["Eng. Rodrigo"]))
+        e = Edificio("Torre", "Residencial", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Térreo"),
+                                                         Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8),
+                                                         Pavimento("Cobertura", 26.04, 3.0, "Cobertura")])
+        adicionar_edificio(projeto, e)
+        ter, tipo, cob = (p.id for p in e.pavimentos)
+        e.folhas = [Folha("Formas — Térreo", "Formas", "A1", ter), Folha("Formas — Tipo", "Formas", "A1", tipo),
+                    Folha("Formas — Cobertura", "Formas", "A1", cob, "Aguardando emissão"),
+                    Folha("Locação — Térreo", "Locação", "A1", ter), Folha("Armação de vigas — Tipo",
+                                                                           "Armação de vigas", "A0", tipo),
+                    Folha("Detalhes gerais", "Detalhes", "A2")]
+        emitir(e.folhas[0], "03/11/2026")
+        emitir(e.folhas[3], "03/11/2026")
+        marcar_alterada(e.folhas[3])
+        emitir(e.folhas[1], "05/11/2026")
+        if nome == "lista_emissao":
+            from estructo_ui.janelas.emissao import JanelaListaEmissao
+            return JanelaListaEmissao(projeto, e)
+        if nome == "criar_folha":
+            from estructo_ui.janelas.emissao import DialogoCriarFolha
+            d = DialogoCriarFolha(e, tipo)
+            d.conteudo.setCurrentText("Armação de lajes")
+            return d
+        from estructo_ui.janela_principal import JanelaPrincipal
+        janela = JanelaPrincipal()
+        janela.definir_projeto(projeto)
+        janela.minimizar_ribbon(False)
+        janela.selecionar_na_arvore(("grupo", e.id, tipo, "desenhos"))
+        janela.trocar_etapa(7)
+        janela.statusBar().clearMessage()
+        return janela
+    if nome == "criterios_pranchas":   # D.2O.3
+        from estructo.modelo import Obra, Projeto
+        from estructo_ui.janelas.criterios_pranchas import JanelaCriteriosPranchas
+        return JanelaCriteriosPranchas(Projeto(obra=Obra("Residencial exemplo")))
     raise SystemExit(f"tela desconhecida: {nome}")
 
 

@@ -41,7 +41,13 @@ PASTAS_DO_EDIFICIO = (
 PASTAS_DE_REVISAO = (
     ("anotacoes", "Anotações", "anotacao"),
     ("compatibilizacao", "Compatibilização", "compatibilizacao"),
+    # D.2O.2 (MEM-01, DOC-02): memorial em casca e lista de emissão das folhas do edifício
+    ("memorial", "Memorial", "notas"),
+    ("emissao", "Lista de emissão", "pranchas"),
 )
+# Capítulos do memorial de cálculo (PLANEJAMENTO 7.4): conteúdo no G10
+CAPITULOS_MEMORIAL = ("Dados do projeto", "Critérios e materiais", "Ações e combinações", "Análise estrutural",
+                      "Dimensionamento e detalhamento", "Anexos e capturas")
 PASTAS_DO_PAVIMENTO = (
     ("vigas", "Vigas", "viga"),
     ("lajes", "Lajes", "laje"),
@@ -79,8 +85,13 @@ ETAPA_DA_PASTA = {
     "plantas": (7, None), "listagens": (7, None), "desenhos": (7, None),
     "dados": (1, None), "criterios_pavimento": (1, None),
     "anotacoes": (7, "Anotar"), "compatibilizacao": (8, "Coordenação"),
+    "memorial": (7, "Emitir"), "emissao": (7, "Emitir"), "folha": (7, "Folhas"),
 }
 ANOTACOES, COMPATIBILIZACAO = "Anotações", "Compatibilização"   # editores (janela de anotações)
+LISTA_EMISSAO = "Lista de emissão"                              # janela da lista (D.2O.2)
+# marca do item da folha: emitida em dia ✓, a atualizar ⚠, em edição ou aguardando ✎ (folha não tem cálculo)
+ESTADO_DA_FOLHA = {"Emitida": "em_dia", "Atualizar": "desatualizado"}
+EDITOR_FOLHAS = "Editor de folhas"                              # conteúdo da folha no G11A
 
 
 @dataclass(frozen=True)
@@ -97,8 +108,9 @@ class Alvo:
         return self.editor == MODELADOR
 
     @property
-    def chave(self) -> tuple[str, str]:
-        return (self.editor, self.local)
+    def chave(self) -> tuple[str, ...]:
+        # cada folha tem a sua aba, mesmo com várias na mesma planta (D.2O.2)
+        return (self.editor, self.local, self.titulo) if self.editor == EDITOR_FOLHAS else (self.editor, self.local)
 
 
 MODELADOR = "Modelador estrutural"
@@ -133,7 +145,7 @@ def etapa_da_pasta(dado) -> tuple[int, str | None] | None:
 
 def _local(dado, rotulos: dict[str, str]) -> str:
     nome = lambda i: rotulos.get(i, "(sem nome)")  # noqa: E731
-    if dado[0] in ("pavimento", "grupo"):
+    if dado[0] in ("pavimento", "grupo", "folha"):
         return f"{nome(dado[1])} › {nome(dado[2])}"
     if len(dado) > 1:
         return nome(dado[1])
@@ -163,6 +175,12 @@ def alvo_do_item(dado, rotulos: dict[str, str]) -> Alvo | None:
         return Alvo("Dados do pavimento", local, "Dados do edifício", 1, "pavimento")
     if chave == "criterios_pavimento":
         return Alvo("Critérios do pavimento", local, "Critérios", 1, "criterios")
+    if chave == "folha":
+        return Alvo(rotulos.get(dado[3], "(sem título)"), local, EDITOR_FOLHAS, 7, "folha")
+    if chave == "memorial":
+        return Alvo("Memorial de cálculo", local, "Editor do memorial", 7, "memorial")
+    if chave == "emissao":
+        return Alvo("Lista de emissão", local, LISTA_EMISSAO, 7, "emissao")
     if chave == "anotacoes":
         return Alvo("Anotações", local, ANOTACOES, 7, "anotacoes")
     if chave == "compatibilizacao":
@@ -226,11 +244,21 @@ def produtos_da_pasta(dado, rotulos: dict[str, str], filhos=()) -> list[Secao]:
                     Secao("Plantas de cargas"), Secao("Plantas de locação")]
         if chave == "listagens":
             return [Secao("Listagens de cálculo"), Secao("Quantitativos")]
-        if chave == "desenhos":
-            return [Secao("Desenhos de fôrma"), Secao("Desenhos de armação")]
+        if chave == "desenhos":   # D.2O.2: as folhas criadas na planta (DOC-13)
+            folhas = [Produto(rotulos.get(f[3], "(sem título)"), rotulos.get(f"estado:{f[3]}", "Folha"),
+                              alvo_do_item(f, rotulos), ESTADO_DA_FOLHA.get(rotulos.get(f"status:{f[3]}"), "editado"))
+                      for f in filhos if f and f[0] == "folha"]
+            return [Secao("Folhas", folhas), Secao("Desenhos de fôrma"), Secao("Desenhos de armação")]
         if chave == "dados":
             return [Secao("Dados do pavimento", [Produto("Cota, altura e fck", "Dados do edifício › Pavimentos",
                                                          alvo_do_item(dado, rotulos))])]
+        if chave == "memorial":
+            m = alvo_do_item(dado, rotulos)
+            return [Secao("Memorial de cálculo", [Produto("Memorial de cálculo", "Gerado do modelo e completado à mão", m)]),
+                    Secao("Capítulos", [Produto(c, "Conteúdo no G10", m) for c in CAPITULOS_MEMORIAL])]
+        if chave == "emissao":
+            return [Secao("Emissão", [Produto("Lista de emissão", "Folhas do edifício com status e revisão",
+                                              alvo_do_item(dado, rotulos))])]
         if chave == "anotacoes":
             return [Secao("Anotações", [Produto("Lista de anotações", "Pendências de revisão do edifício",
                                                 alvo_do_item(dado, rotulos))]),
@@ -294,6 +322,11 @@ def miniatura(tipo: str, tamanho: int = TAMANHO_MINIATURA, escuro: bool = False,
         for k, fim in enumerate((t - 2 * m, t * 0.6)):
             y = m + (k + 1) * t * 0.15
             p.drawLine(QPointF(m * 1.6, y), QPointF(fim, y))
+    elif tipo == "folha":                     # folha com margem e carimbo no canto (D.2O.2)
+        p.setPen(destaque)
+        p.drawRect(QRectF(m, m * 1.4, t - 2 * m, t - 2.8 * m))
+        p.setPen(traco)
+        p.drawRect(QRectF(t * 0.55, t - 1.4 * m - t * 0.16, t - m - t * 0.55, t * 0.16))
     elif tipo == "compatibilizacao":          # duas disciplinas sobrepostas
         r = (t - 2 * m) * 0.33
         p.setPen(destaque)

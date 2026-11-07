@@ -21,7 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from estructo.modelo import TIPOS_FUNDACAO, Edificio
@@ -266,15 +266,15 @@ class CorteEsquematico(QWidget):
             else:
                 p.fillRect(peca.retangulo, QColor(CORES.fundo_vista))
                 p.drawRect(peca.retangulo)
-        # base desenhada sem pavimento Fundação
-        faixas: list[tuple[QRectF | None, tuple[QRectF, ...]]] = []   # (laje, pilares) de baixo para cima
+        # estrutura: lajes, vigas e pilares numa só peça cinza clara, sem linhas de encontro;
+        # só o contorno externo e os vãos (aberturas entre pilares, sob a laje) têm linha
+        faixas: list[tuple[QRectF, QRectF | None, tuple[QRectF, ...], bool]] = []   # de baixo para cima
         if g.base is not None and (not g.andares or g.andares[0].forma != "fundacao"):
             esp = g.base.height() * 0.4
             laje = QRectF(g.base.left(), g.base.top(), g.base.width(), esp)
             pilares = tuple(QRectF(x(c), g.base.top() + esp, x(c + PILAR) - x(c), g.base.height() - esp)
                             for c in COLUNAS["fundacao"])
-            self._faixa(p, g.base, laje, pilares, False, linha)
-            faixas.append((laje, pilares))
+            faixas.append((g.base, laje, pilares, False))
         hachura = QColor(CORES.hachura_corte)
         for a in g.andares:
             if a.forma == "cobertura":
@@ -282,9 +282,8 @@ class CorteEsquematico(QWidget):
                     p.fillRect(a.retangulo, QColor(CORES.hachura_corte_fundo))
                     p.fillRect(a.retangulo, QBrush(hachura, Qt.BrushStyle.BDiagPattern))
                 continue
-            self._faixa(p, a.retangulo, a.laje, a.pilares, a.destacado, linha)
-            faixas.append((a.laje, a.pilares))
-        self._nos(p, faixas, linha)
+            faixas.append((a.retangulo, a.laje, a.pilares, a.destacado))
+        self._estrutura(p, faixas, linha)
         # textos: o pavimento em edição primeiro, sem sobrepor
         ocupados: list[float] = []
         esq_txt, dir_txt = x(VAO_CENTRAL[0]) + 3, x(VAO_CENTRAL[1]) - 3
@@ -332,39 +331,31 @@ class CorteEsquematico(QWidget):
         p.end()
 
     @staticmethod
-    def _nos(p: QPainter, faixas, linha: QPen) -> None:
-        """Encontro do pilar com a laje: sem as linhas horizontais, preenchido em cinza claro.
+    def vaos(contorno: QRectF, laje: QRectF | None, pilares) -> list[QRectF]:
+        """Aberturas de um andar: entre os pilares (e as bordas do contorno), sob a laje."""
+        topo = laje.bottom() if laje is not None else contorno.top()
+        cortes = sorted((pl.left(), pl.right()) for pl in pilares)
+        vaos, x0 = [], contorno.left()
+        for esq, dir_ in cortes + [(contorno.right(), contorno.right())]:
+            if esq - x0 > 0.5:
+                vaos.append(QRectF(x0, topo, esq - x0, contorno.bottom() - topo))
+            x0 = max(x0, dir_)
+        return vaos
 
-        O nó é o trecho da laje sobre cada pilar. Somem a linha de baixo da laje (topo do pilar) e,
-        quando o andar de cima tem pilar no mesmo eixo, a de cima (pé do pilar de cima); as faces
-        do pilar continuam através da laje."""
-        meia = linha.widthF()
-        for i, (laje, pilares) in enumerate(faixas):
-            if laje is None:
-                continue
-            acima = faixas[i + 1][1] if i + 1 < len(faixas) else ()
-            for pilar in pilares:
-                continua = any(abs(o.left() - pilar.left()) < 1.0 and abs(o.right() - pilar.right()) < 1.0
-                               for o in acima)
-                topo = laje.top() - meia if continua else laje.top() + meia / 2
-                no = QRectF(pilar.left() + meia / 2, topo, pilar.width() - meia, laje.bottom() + meia - topo)
-                p.fillRect(no, QColor(CORES.no_corte))
-                p.setPen(linha)
-                y0 = laje.top() - (meia if continua else 0)
-                p.drawLine(QPointF(pilar.left(), y0), QPointF(pilar.left(), laje.bottom() + meia))
-                p.drawLine(QPointF(pilar.right(), y0), QPointF(pilar.right(), laje.bottom() + meia))
-
-    @staticmethod
-    def _faixa(p: QPainter, contorno: QRectF, laje: QRectF | None, pilares, destacado: bool, linha: QPen) -> None:
-        """Um andar: contorno, laje no topo e pilares (os vãos ficam entre eles)."""
-        p.fillRect(contorno, QColor(CORES.fundo_vista))
-        if destacado:
-            p.fillRect(contorno, QColor(CORES.hachura_corte_fundo))
-            p.fillRect(contorno, QBrush(QColor(CORES.hachura_corte), Qt.BrushStyle.BDiagPattern))
+    @classmethod
+    def _estrutura(cls, p: QPainter, faixas, linha: QPen) -> None:
+        contorno = QPainterPath()
+        for retangulo, *_ in faixas:
+            contorno.addRect(retangulo)
+        contorno = contorno.simplified()            # união dos andares: some a linha entre eles
+        p.fillPath(contorno, QColor(CORES.no_corte))
         p.setPen(linha)
-        p.drawRect(contorno)
-        if laje is not None:
-            p.drawLine(QPointF(laje.left(), laje.bottom()), QPointF(laje.right(), laje.bottom()))
-        for pilar in pilares:
-            p.fillRect(pilar, QColor(CORES.fundo_vista))
-            p.drawRect(pilar)
+        for retangulo, laje, pilares, destacado in faixas:
+            for vao in cls.vaos(retangulo, laje, pilares):
+                p.fillRect(vao, QColor(CORES.fundo_vista))
+                if destacado:
+                    p.fillRect(vao, QColor(CORES.hachura_corte_fundo))
+                    p.fillRect(vao, QBrush(QColor(CORES.hachura_corte), Qt.BrushStyle.BDiagPattern))
+                p.drawRect(vao)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(contorno)

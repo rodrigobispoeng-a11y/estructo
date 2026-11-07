@@ -322,9 +322,9 @@ def test_comando_novo_edificio_e_criacao_do_projeto_abrem_dados_do_edificio(qtbo
     assert [e.nome for e in janela.projeto.edificios] == ["Torre"]
 
 
-def test_corte_esquematico_preenche_o_encontro_do_pilar_com_a_laje(qtbot):
-    """Pedido de 07/11/2026: no encontro do pilar com a laje não há linha horizontal; o nó é
-    preenchido em cinza claro e as faces do pilar atravessam a laje."""
+def test_corte_esquematico_estrutura_em_cinza_sem_linhas_de_encontro(qtbot):
+    """Pedidos de 07/11/2026: lajes, vigas e pilares numa só peça cinza clara, sem linha no
+    encontro de pilar com laje ou viga; só os vãos e o contorno externo têm linha."""
     from PySide6.QtGui import QColor
 
     from estructo_ui.corte_esquematico import CorteEsquematico
@@ -336,15 +336,16 @@ def test_corte_esquematico_preenche_o_encontro_do_pilar_com_a_laje(qtbot):
     w.resize(520, 1100)
     w.mostrar(e, None)
     imagem = w.grab().toImage()
-    g = w.geometria()
-    andar = g.andares[2]                                   # um tipo com outro tipo em cima
+    andar = w.geometria().andares[2]                       # um tipo com outro tipo em cima
+    cinza = QColor(CORES.no_corte).name()
     for pilar in andar.pilares:
         cx = int(pilar.center().x())
-        for y in (andar.laje.top(), andar.laje.center().y(), andar.laje.bottom()):
-            cor = imagem.pixelColor(cx, int(round(y)))
-            assert cor.lightness() > 190, (cx, y, cor.name())   # sem linha de encontro (linha: ~140)
-        assert imagem.pixelColor(cx, int(andar.laje.center().y())).name() == QColor(CORES.no_corte).name()
-    # fora do pilar, a linha de baixo da laje continua
+        # nó, topo do pilar (encontro com a laje/viga) e meio do pilar: tudo cinza, sem linha
+        for y in (andar.laje.top() - 1, andar.laje.top(), andar.laje.center().y(), andar.laje.bottom(),
+                  andar.laje.bottom() + 1, pilar.center().y()):
+            assert imagem.pixelColor(cx, int(round(y))).name() == cinza, (cx, y)
     vao = int((andar.pilares[0].right() + andar.pilares[1].left()) / 2)
+    assert imagem.pixelColor(vao, int(andar.laje.center().y())).name() == cinza   # laje no vão
     yb = int(andar.laje.bottom())
-    assert min(imagem.pixelColor(vao, y).lightness() for y in range(yb - 1, yb + 2)) < 200   # fundo branco: 255
+    assert min(imagem.pixelColor(vao, y).lightness() for y in range(yb - 1, yb + 2)) < 200   # borda do vão
+    assert imagem.pixelColor(vao, int(andar.retangulo.center().y())).name() == QColor(CORES.fundo_vista).name()

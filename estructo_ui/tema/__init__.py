@@ -31,7 +31,7 @@ class Cores:
     borda_forte: str = "#B4BCC8"
     hachura_corte: str = "#A9B0BA"        # pavimento em edição no corte esquemático (hachura)
     hachura_corte_fundo: str = "#EEF0F3"  # fundo cinza claro sob a hachura
-    no_corte: str = "#D5D9DF"             # encontro pilar × laje no corte esquemático (cinza claro)
+    no_corte: str = "#D5D9DF"             # estrutura (lajes, vigas e pilares) no corte esquemático
     texto: str = "#1E2633"
     texto_secundario: str = "#5B6574"
     texto_desabilitado: str = "#9AA3AF"

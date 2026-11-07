@@ -1,7 +1,7 @@
 """Janela principal do Estructo: shell do Conceito A (B.2).
 
 Barra superior azul-marinho, etapas (Projeto … BIM) na faixa logo abaixo, ribbon, painel
-Edifícios (árvore + miniaturas da subpasta) à esquerda, vista principal única no centro,
+Edifícios (árvore) e Itens da pasta (miniaturas em coluna, como no TQS) à esquerda, vista principal única no centro,
 Propriedades à direita, Ocorrências/Processamento/Comandos embaixo e barra de estado.
 Desde 07/11/2026 (ADR-0003 rev. 1) a vista principal mostra o item escolhido na árvore e o clique
 nela abre o modelador ou o editor gráfico.
@@ -17,7 +17,7 @@ from PySide6.QtGui import QActionGroup, QKeySequence, QShortcut, QStandardItem, 
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
     QFileDialog, QMessageBox,
-    QSplitter, QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
+    QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
 )
 
 import shiboken6
@@ -53,7 +53,7 @@ from estructo_ui.tema.qt import icone, icone_claro
 TITULO = "ESTRUCTO"
 SEM_PROJETO = "Sem projeto"
 ETAPA_INICIAL = 2  # Modelo, como no Conceito A
-VERSAO_LAYOUT = 2  # aumentar quando a disposição padrão dos painéis mudar
+VERSAO_LAYOUT = 3  # aumentar quando a disposição padrão dos painéis mudar
 NOS_PROJETO = (
     ("Edifícios", "edificio"), ("Critérios", "criterios"), ("Materiais", "materiais"), ("Seções", "viga"),
     ("Vistas", "planta"), ("Ações", "cargas"), ("Modelo analítico", "eixos"),
@@ -173,6 +173,9 @@ class JanelaPrincipal(QMainWindow):
         # Painéis
         self.painel_projeto = self._dock("Edifícios", "painelProjeto", self._conteudo_projeto(),
                                          Qt.DockWidgetArea.LeftDockWidgetArea)
+        self.painel_itens = self._dock("Itens da pasta", "painelItensPasta", self._conteudo_itens_da_pasta(),
+                                       Qt.DockWidgetArea.LeftDockWidgetArea)
+        self.splitDockWidget(self.painel_projeto, self.painel_itens, Qt.Orientation.Horizontal)
         self.painel_propriedades = self._dock("Propriedades", "painelPropriedades", self._conteudo_propriedades(),
                                               Qt.DockWidgetArea.RightDockWidgetArea)
         self.lista_ocorrencias = QListWidget()
@@ -188,7 +191,7 @@ class JanelaPrincipal(QMainWindow):
         self.tabifyDockWidget(self.painel_ocorrencias, self.painel_processamento)
         self.tabifyDockWidget(self.painel_processamento, self.painel_comandos)
         self.painel_ocorrencias.raise_()
-        self.resizeDocks([self.painel_projeto, self.painel_propriedades], [270, 280], Qt.Orientation.Horizontal)
+        self.resizeDocks([self.painel_projeto, self.painel_itens, self.painel_propriedades], [250, 200, 260], Qt.Orientation.Horizontal)
         self.resizeDocks([self.painel_ocorrencias], [130], Qt.Orientation.Vertical)
 
         self._montar_barra_de_estado()
@@ -255,27 +258,23 @@ class JanelaPrincipal(QMainWindow):
         self.arvore.expandAll()
         self.arvore.setSelectionMode(QTreeView.SelectionMode.ExtendedSelection)
         self.arvore.doubleClicked.connect(self._ao_clicar_duas_vezes)
-        # Árvore em cima, miniaturas da subpasta embaixo (como o Gerenciador do TQS)
+        coluna.addWidget(self.arvore, 1)
+        caixa.setMinimumWidth(220)
+        return caixa
+
+    def _conteudo_itens_da_pasta(self) -> QWidget:
+        """Coluna ao lado da árvore com os itens da pasta selecionada (Gerenciador do TQS)."""
         self.miniaturas = PainelMiniaturas()
         self.miniaturas.itemEscolhido.connect(self.selecionar_na_arvore)
         self.miniaturas.itemAberto.connect(self._abrir_editor_do_dado)
-        divisor = QSplitter(Qt.Orientation.Vertical)
-        divisor.setObjectName("divisorEdificios")
-        divisor.addWidget(self.arvore)
-        rotulo = QLabel("Itens da pasta")
-        rotulo.setObjectName("rotuloMiniaturas")
-        caixa_miniaturas = QWidget()
-        coluna_miniaturas = QVBoxLayout(caixa_miniaturas)
-        coluna_miniaturas.setContentsMargins(0, 0, 0, 0)
-        coluna_miniaturas.setSpacing(0)
-        coluna_miniaturas.addWidget(rotulo)
-        coluna_miniaturas.addWidget(self.miniaturas, 1)
-        divisor.addWidget(caixa_miniaturas)
-        divisor.setChildrenCollapsible(False)
-        divisor.setStretchFactor(0, 3)
-        divisor.setStretchFactor(1, 2)
-        coluna.addWidget(divisor, 1)
-        caixa.setMinimumWidth(240)
+        caixa = QWidget()
+        coluna = QVBoxLayout(caixa)
+        coluna.setContentsMargins(0, 0, 0, 0)
+        coluna.setSpacing(0)
+        self.rotulo_pasta = QLabel("—")
+        self.rotulo_pasta.setObjectName("rotuloMiniaturas")
+        coluna.addWidget(self.rotulo_pasta)
+        coluna.addWidget(self.miniaturas, 1)
         return caixa
 
     def _conteudo_propriedades(self) -> QWidget:
@@ -318,7 +317,7 @@ class JanelaPrincipal(QMainWindow):
 
     # --- layout (B.3) --------------------------------------------------------------------
     def paineis(self) -> list[QDockWidget]:
-        return [self.painel_projeto, self.painel_propriedades, self.painel_ocorrencias,
+        return [self.painel_projeto, self.painel_itens, self.painel_propriedades, self.painel_ocorrencias,
                 self.painel_processamento, self.painel_comandos]
 
     def salvar_layout_do_usuario(self) -> None:
@@ -489,9 +488,14 @@ class JanelaPrincipal(QMainWindow):
         if self.projeto is None:
             self.vista_principal.mostrar(None)
             self.miniaturas.mostrar([])
+            self.rotulo_pasta.setText("—")
             return
         self.vista_principal.mostrar(alvo_do_item(item.data(), self._rotulos))
-        self.miniaturas.mostrar(self._subpasta(item), atual=item.data())
+        itens = self._subpasta(item)
+        self.miniaturas.mostrar(itens, atual=item.data())
+        # título da coluna = a pasta cujos itens aparecem (o nó, ou o pai quando o nó não tem filhos)
+        pasta = item if item.hasChildren() or item.parent() is None else item.parent()
+        self.rotulo_pasta.setText(pasta.text() if pasta is not self.nos["Edifícios"] else "Edifícios")
 
     def _abrir_editor_do_dado(self, dado) -> None:
         alvo = alvo_do_item(dado, self._rotulos)

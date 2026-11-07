@@ -53,7 +53,8 @@ central dividida em Planta e 3D. Mudou só a disposição; as dez decisões cont
   acima do ribbon (mesmas 8 etapas, `Ctrl+1` a `Ctrl+8`). Muda a decisão 1 só na posição.
 - **Lateral esquerda = painel Edifícios:** árvore de edifícios (Projeto › Edifícios › Edifício ›
   Pavimento › Formas, Pilares, Vigas, Lajes; depois Critérios, Materiais, Seções e os demais
-  nós) e, embaixo, as **miniaturas dos itens da subpasta** selecionada, como o Gerenciador do TQS.
+  nós) e, numa **coluna ao lado** (painel "Itens da pasta"), os itens da subpasta selecionada em
+  lista vertical, miniatura e nome em cada linha, como o Gerenciador do TQS (ajuste do mesmo dia).
   Clicar numa miniatura seleciona o item na árvore; duplo clique abre o editor dele.
 - **Área central = vista principal única:** mostra o item escolhido na árvore (3D da estrutura,
   3D do pavimento, planta de formas ou o grupo de elementos). Sem seleção, a estrutura inteira.

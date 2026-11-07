@@ -105,8 +105,10 @@ QFrame#barraOpcoes {{ background: {c.ribbon_corpo}; border: none; border-bottom:
 QLabel#dicaBarraOpcoes {{ color: {c.texto_secundario}; }}
 QLabel#tituloVista {{ font-weight: 600; }}
 QLabel#dicaVista {{ color: {c.texto_secundario}; padding: 6px; }}
-QLabel#rotuloMiniaturas {{ background: {c.cabecalho_painel}; color: {c.texto_secundario}; padding: 3px 8px; }}
+QLabel#rotuloMiniaturas {{ background: {c.cabecalho_painel}; color: {c.texto}; font-weight: 600; padding: 4px 8px; }}
 QListWidget#miniaturas {{ background: {c.fundo_painel}; border: none; }}
+QListWidget#miniaturas::item {{ border-bottom: 1px solid {c.borda}; padding: 4px 6px; }}
+QListWidget#miniaturas::item:selected {{ background: {c.selecao_lista}; color: {c.selecao_lista_texto}; }}
 QToolBar#barraEtapas {{ background: {c.marinho}; border: none; border-top: 1px solid {c.marinho_borda};
     padding: 2px 8px; spacing: 2px; }}
 QToolBar#barraEtapas QToolButton {{ color: {c.marinho_texto}; padding: 3px 10px; }}

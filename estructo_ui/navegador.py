@@ -1,7 +1,8 @@
 """Navegador de edifícios e vista principal (pedido do Eng. Rodrigo em 07/11/2026, ADR-0003 rev. 1).
 
 - Lateral esquerda: árvore de edifícios (Projeto › Edifício › Pavimento › Formas, Pilares, Vigas,
-  Lajes) e, embaixo, as miniaturas dos itens da subpasta selecionada, como o Gerenciador do TQS.
+  Lajes) e, numa coluna ao lado, os itens da pasta selecionada em lista vertical (miniatura e
+  nome em cada linha), como o Gerenciador do TQS.
 - Centro: uma vista principal única, que mostra o item selecionado (3D da estrutura, do
   pavimento, planta de formas ou o grupo de elementos). Clicar nela abre o modelador (estrutura,
   pavimento e formas) ou o editor gráfico do elemento.
@@ -29,7 +30,7 @@ GRUPOS_DO_PAVIMENTO = (
     ("lajes", "Lajes", "laje"),
 )
 ROTULO_GRUPO = {chave: rotulo for chave, rotulo, _ in GRUPOS_DO_PAVIMENTO}
-TAMANHO_MINIATURA = 56
+TAMANHO_MINIATURA = 52
 
 
 @dataclass(frozen=True)
@@ -133,21 +134,21 @@ def miniatura(tipo: str, tamanho: int = TAMANHO_MINIATURA) -> QPixmap:
 
 
 class PainelMiniaturas(QListWidget):
-    """Miniaturas dos itens da subpasta selecionada na árvore."""
+    """Itens da subpasta selecionada na árvore: uma linha por item, miniatura à esquerda e nome
+    ao lado, de cima para baixo (como a coluna de desenhos do Gerenciador do TQS)."""
     itemEscolhido = Signal(object)    # dado do nó escolhido
     itemAberto = Signal(object)       # duplo clique: abrir o editor
 
     def __init__(self) -> None:
         super().__init__()
         self.setObjectName("miniaturas")
-        self.setViewMode(QListView.ViewMode.IconMode)
+        self.setViewMode(QListView.ViewMode.ListMode)
+        self.setFlow(QListView.Flow.TopToBottom)
         self.setIconSize(QSize(TAMANHO_MINIATURA, TAMANHO_MINIATURA))
-        self.setGridSize(QSize(TAMANHO_MINIATURA + 22, TAMANHO_MINIATURA + 30))
-        self.setResizeMode(QListView.ResizeMode.Adjust)
         self.setMovement(QListView.Movement.Static)
-        self.setWordWrap(True)
         self.setUniformItemSizes(True)
-        self.setMinimumHeight(TAMANHO_MINIATURA + 44)
+        self.setSpacing(0)
+        self.setMinimumWidth(170)
         self.itemClicked.connect(lambda item: self.itemEscolhido.emit(item.data(Qt.ItemDataRole.UserRole)))
         self.itemDoubleClicked.connect(lambda item: self.itemAberto.emit(item.data(Qt.ItemDataRole.UserRole)))
 
@@ -159,6 +160,7 @@ class PainelMiniaturas(QListWidget):
             item = QListWidgetItem(QIcon(miniatura(tipo)), rotulo)
             item.setData(Qt.ItemDataRole.UserRole, dado)
             item.setToolTip(rotulo)
+            item.setSizeHint(QSize(0, TAMANHO_MINIATURA + 10))
             self.addItem(item)
             if dado == atual:
                 self.setCurrentItem(item)

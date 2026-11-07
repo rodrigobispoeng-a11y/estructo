@@ -320,3 +320,32 @@ def test_comando_novo_edificio_e_criacao_do_projeto_abrem_dados_do_edificio(qtbo
     assert [e.nome for e in janela.projeto.edificios] == ["Torre", "Anexo"]
     janela.pilha_desfazer.undo()
     assert [e.nome for e in janela.projeto.edificios] == ["Torre"]
+
+
+def test_corte_esquematico_estrutura_em_cinza_sem_linhas_de_encontro(qtbot):
+    """Pedidos de 07/11/2026: lajes, vigas e pilares numa só peça cinza clara, sem linha no
+    encontro de pilar com laje ou viga; só os vãos e o contorno externo têm linha."""
+    from PySide6.QtGui import QColor
+
+    from estructo_ui.corte_esquematico import CorteEsquematico
+    from estructo_ui.tema import CORES
+    e = Edificio("Torre", "Residencial", pavimentos=[
+        Pavimento("Térreo", 0.0, 3.0, "Térreo"), Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=4)])
+    w = CorteEsquematico()
+    qtbot.addWidget(w)
+    w.resize(520, 1100)
+    w.mostrar(e, None)
+    imagem = w.grab().toImage()
+    andar = w.geometria().andares[2]                       # um tipo com outro tipo em cima
+    cinza = QColor(CORES.no_corte).name()
+    for pilar in andar.pilares:
+        cx = int(pilar.center().x())
+        # nó, topo do pilar (encontro com a laje/viga) e meio do pilar: tudo cinza, sem linha
+        for y in (andar.laje.top() - 1, andar.laje.top(), andar.laje.center().y(), andar.laje.bottom(),
+                  andar.laje.bottom() + 1, pilar.center().y()):
+            assert imagem.pixelColor(cx, int(round(y))).name() == cinza, (cx, y)
+    vao = int((andar.pilares[0].right() + andar.pilares[1].left()) / 2)
+    assert imagem.pixelColor(vao, int(andar.laje.center().y())).name() == cinza   # laje no vão
+    yb = int(andar.laje.bottom())
+    assert min(imagem.pixelColor(vao, y).lightness() for y in range(yb - 1, yb + 2)) < 200   # borda do vão
+    assert imagem.pixelColor(vao, int(andar.retangulo.center().y())).name() == QColor(CORES.fundo_vista).name()

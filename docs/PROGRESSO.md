@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — Corte esquemático: estrutura em cinza claro, sem linhas de encontro
+- Pedidos do Eng. Rodrigo: lajes, vigas e pilares formam uma só peça preenchida em cinza claro (cor `no_corte` do tema), sem as linhas de encontro entre pilar, laje e viga. Só o contorno externo (união dos andares) e os vãos entre pilares têm linha; o pavimento em edição tem os vãos hachurados.
+- Teste novo `test_corte_esquematico_estrutura_em_cinza_sem_linhas_de_encontro` (lê os pixels do nó, do encontro e do vão; falha no desenho antigo). Suíte completa verde. Capturas `D2I`, `C3` e `EDIF-2` refeitas.
+- Título do desenho em maiúsculas: "CORTE ESQUEMÁTICO" (pedido do Eng. Rodrigo).
+- Teste novo `test_corte_esquematico_preenche_o_encontro_do_pilar_com_a_laje` (lê os pixels do nó e do vão; falha no desenho antigo). Suíte completa verde. Capturas `D2I`, `C3` e `EDIF-2` refeitas.
+
 ## 07/11/2026 — D.2J Modelador pelo pavimento e aba Modelo
 - Duplo clique num pavimento da árvore abre o modelador daquele pavimento, troca para a etapa Modelo, ativa a aba Modelo e faz dele o pavimento de trabalho (MOD-01). O duplo clique no edifício continua abrindo os Dados do edifício.
 - Aba Modelo, a primeira da etapa (MOD-03): Pavimentos (atual, acima, abaixo, regerar), Planta (referência externa, ligar/desligar referências, copiar planta, transformação global), Elementos (renumerar, modos de captura, filtro de seleção), Configurações (parâmetros de visualização), Consistência (consistência da planta, processar o pavimento) e Visualização (modelo 3D). Os comandos saíram das abas antigas, sem duplicar ids.

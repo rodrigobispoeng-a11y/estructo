@@ -5,6 +5,8 @@ import pytest
 
 from estructo.normas import materiais_6118 as m
 
+N14 = "NBR 6118:2014 (só validação)"   # oráculos abaixo sem perfil explícito: expressões da 2014
+
 
 def test_eci_c30_granito():
     # Eci = 1,0 × 5600 × √30 = 5600 × 5,477226 = 30672,46 MPa
@@ -37,9 +39,9 @@ def test_alfa_i_limitado_a_1():
 
 def test_fctm():
     # C30: 0,3 × 30^(2/3) = 0,3 × 9,654894 = 2,896 MPa
-    assert m.resistencia_tracao_media(30.0) == pytest.approx(2.896, abs=0.001)
+    assert m.resistencia_tracao_media(30.0, N14) == pytest.approx(2.896, abs=0.001)
     # C70: 2,12 × ln(1 + 0,11 × 70) = 2,12 × ln(8,7) = 2,12 × 2,163323 = 4,586 MPa
-    assert m.resistencia_tracao_media(70.0) == pytest.approx(4.586, abs=0.001)
+    assert m.resistencia_tracao_media(70.0, N14) == pytest.approx(4.586, abs=0.001)
 
 
 def test_origem_identifica_edicao_e_duvida():
@@ -72,8 +74,8 @@ def test_fronteira_c50_c55():
     # fct,m C55 = 2,12 × ln(7,05) = 2,12 × 1,9530276 = 4,140418
     assert m.modulo_tangente_inicial(50.0) == pytest.approx(39597.98, abs=0.01)
     assert m.modulo_tangente_inicial(55.0) == pytest.approx(40632.45, abs=0.05)
-    assert m.resistencia_tracao_media(50.0) == pytest.approx(4.071626, abs=1e-5)
-    assert m.resistencia_tracao_media(55.0) == pytest.approx(4.140418, abs=1e-5)
+    assert m.resistencia_tracao_media(50.0, N14) == pytest.approx(4.071626, abs=1e-5)
+    assert m.resistencia_tracao_media(55.0, N14) == pytest.approx(4.140418, abs=1e-5)
 
 
 @pytest.mark.parametrize("fck,indefinido", [(50.0, False), (50.5, True), (52.0, True), (55.0, False)])

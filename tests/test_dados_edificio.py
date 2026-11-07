@@ -351,3 +351,15 @@ def test_corte_esquematico_estrutura_em_cinza_sem_linhas_de_encontro(qtbot):
     yb = int(andar.laje.bottom())
     assert min(imagem.pixelColor(vao, y).lightness() for y in range(yb - 1, yb + 2)) < 200   # borda do vão
     assert imagem.pixelColor(vao, int(andar.retangulo.center().y())).name() == QColor(CORES.fundo_vista).name()
+
+
+def test_controle_rigoroso_desabilitado_no_perfil_2023(qtbot):
+    # NBR 6118:2023 7.4.7.4: Δc = 5 mm só para estruturas da NBR 9062 (DUVIDAS D-02)
+    from estructo_ui.janelas.edificio import JanelaEdificio
+    projeto = Projeto(obra=Obra("X"))
+    adicionar_edificio(projeto, Edificio("Torre"))
+    j = JanelaEdificio(projeto.edificios[0], projeto=projeto)
+    qtbot.addWidget(j)
+    assert not j.controle.isEnabled() and "NBR 9062" in j.controle.toolTip()
+    j.norma.setCurrentText("NBR 6118:2014 (só validação)")
+    assert j.controle.isEnabled() and j.controle.toolTip() == ""

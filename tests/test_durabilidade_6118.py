@@ -1,7 +1,7 @@
-"""C.6: cobrimento nominal e classe mínima (NBR 6118:2014 tabelas 7.1 e 7.2, 7.4.7.4).
+"""C.6: cobrimento nominal e classe mínima (NBR 6118 tabelas 7.1 e 7.2, 7.4.7.4).
 
-Oráculo: os números das tabelas 7.1 e 7.2 da NBR 6118:2014 (Δc = 10 mm), escritos aqui à parte
-do código. Conferência humana da transcrição: pendente (E.4 / DUVIDAS D-02).
+Oráculo: os números das tabelas 7.1 e 7.2 (Δc = 10 mm), iguais na 2014 e na 2023, escritos aqui à
+parte do código. Conferidos no texto da NBR 6118:2023 em 07/11/2026 (DUVIDAS D-02).
 """
 import pytest
 

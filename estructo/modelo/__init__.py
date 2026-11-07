@@ -407,8 +407,9 @@ def validar(projeto: Projeto) -> list[Problema]:
         elif m.tipo == "concreto" and not 20.0 <= m.resistencia <= 90.0:
             # NBR 6118:2014 8.2.1: classes C20 a C90
             p.append(Problema(ERRO, f"{b}.resistencia", f"{m.nome}: fck fora das classes C20 a C90 (NBR 6118 8.2.1)."))
-        elif m.tipo == "concreto" and _faixa_mat(m.resistencia, projeto.norma):
-            # perfil 2014: 8.2.5 e 8.2.8 não definem a expressão entre C50 e C55 (DUVIDAS D-03)
+        elif m.tipo == "concreto" and any(_faixa_mat(m.resistencia, nm) for nm in
+                                          {projeto.norma, *(e.norma for e in projeto.edificios)}):
+            # perfil 2014 (do projeto ou de algum edifício): 8.2.5 e 8.2.8 sem expressão entre C50 e C55 (D-03)
             p.append(Problema(ERRO, f"{b}.resistencia",
                               f"{m.nome}: fck entre 50 e 55 MPa não tem expressão definida na NBR 6118:2014 "
                               "(8.2.5, 8.2.8); use C50 ou C55 (DUVIDAS D-03)."))
@@ -495,7 +496,7 @@ def validar(projeto: Projeto) -> list[Problema]:
             if m.tipo == "concreto" and _finito(m.resistencia) and m.resistencia < minimo:
                 p.append(Problema(AVISO, f"materiais[{i}].resistencia",
                                   f"{m.nome}: abaixo de C{minimo:g}, mínimo da CAA {pior} "
-                                  f"(NBR 6118:2014 tabela 7.1); confira onde este concreto é usado."))
+                                  f"(NBR 6118 tabela 7.1); confira onde este concreto é usado."))
     incendio_ligado = isinstance(projeto.funcionalidades, list) and "incendio" in projeto.funcionalidades
     if projeto.incendio.trrf == 0:
         if incendio_ligado:   # funcionalidade desligada: não cobra o TRRF (D.2B.6)

@@ -28,7 +28,7 @@ def perfil_2014(norma: str) -> bool:
     return norma.startswith(PERFIL_2014)
 
 
-def fck_em_faixa_indefinida(fck: float, norma: str = PERFIL_2014) -> bool:
+def fck_em_faixa_indefinida(fck: float, norma: str) -> bool:
     """True se o fck cai entre C50 e C55 no perfil 2014 (DUVIDAS D-03)."""
     return perfil_2014(norma) and FAIXA_INDEFINIDA[0] < fck < FAIXA_INDEFINIDA[1]
 ES_ACO_PASSIVO = 210_000.0              # MPa, 8.3.5
@@ -52,10 +52,10 @@ def _origem(norma: str, item: str) -> str:
 
 
 def modulo_tangente_inicial(fck: float, agregado: str = AGREGADO_PADRAO) -> float:
-    """Eci (MPa), NBR 6118:2014 8.2.8.
+    """Eci (MPa), NBR 6118 8.2.8 (mesma expressão na 2014 e na 2023).
 
-    fck de 20 a 50 MPa: Eci = αE · 5600 · √fck
-    fck de 55 a 90 MPa: Eci = 21,5·10³ · αE · (fck/10 + 1,25)^(1/3)
+    fck ≤ 50 MPa: Eci = αE · 5600 · √fck
+    fck > 50 MPa (2014: C55 a C90): Eci = 21,5·10³ · αE · (fck/10 + 1,25)^(1/3)
     """
     alfa_e = ALFA_E[agregado]
     if fck <= 50.0:
@@ -64,7 +64,7 @@ def modulo_tangente_inicial(fck: float, agregado: str = AGREGADO_PADRAO) -> floa
 
 
 def alfa_i(fck: float) -> float:
-    """αi = 0,8 + 0,2 · fck/80 ≤ 1,0 (NBR 6118:2014 8.2.8)."""
+    """αi = 0,8 + 0,2 · fck/80 ≤ 1,0 (NBR 6118 8.2.8, 2014 e 2023)."""
     return min(0.8 + 0.2 * fck / 80.0, 1.0)
 
 
@@ -73,7 +73,7 @@ def modulo_secante(fck: float, agregado: str = AGREGADO_PADRAO) -> float:
     return alfa_i(fck) * modulo_tangente_inicial(fck, agregado)
 
 
-def resistencia_tracao_media(fck: float, norma: str = PERFIL_2014) -> float:
+def resistencia_tracao_media(fck: float, norma: str) -> float:
     """fct,m (MPa), NBR 6118 8.2.5.
 
     fck ≤ 50 MPa (as duas edições): fct,m = 0,3 · fck^(2/3)

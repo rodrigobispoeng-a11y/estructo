@@ -22,6 +22,11 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   depois da tabela 7.2 na 2023). Fica para decisão do Eng. Rodrigo.
 - Testes ajustados com o oráculo do texto da 2023: materiais, durabilidade, critérios e validação do pilar e do
   edifício.
+- Ajustes da revisão: argumento `norma` obrigatório em `resistencia_tracao_media` e `fck_em_faixa_indefinida`;
+  caixa "controle rigoroso" fica cinza no perfil 2023 (com o motivo na dica); material entre C50 e C55 é rejeitado se
+  o projeto ou algum edifício usa o perfil 2014; origens sem "2014" onde o valor vale para as duas edições.
+- AGUARDA VALIDAÇÃO: Eng. Rodrigo aceitar as duas mudanças de comportamento no perfil 2023 que vêm do texto da norma
+  (controle rigoroso deixa de reduzir o cobrimento, 7.4.7.4; fck entre 50 e 55 MPa passa a ser aceito, 8.2.5/8.2.8).
 
 ## 07/11/2026 — D.2N Menu superior Ferramentas
 - Botão **Ferramentas** na barra superior, ao lado do Arquivo (FER-01). Menu em três blocos: compactar e restaurar

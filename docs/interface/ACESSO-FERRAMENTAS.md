@@ -221,7 +221,7 @@ listagem sem saber disso.
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
 │ ≡ Arquivo │ Projeto ▾ │ Pavimento [03-TIPO ▾] Nível [+8,40 ▾] │ ↶ ↷ 💾 │ 🔎 Buscar…  │ ▶ Processar │
 ├────┬───────────────────────────────────────────────────────────────────────────────────┤
-│ 1  │ Ribbon da etapa: [Modelo] [Estrutura] [Referências] [Editar] [Instalações] [Ver] │Modificar|Viga│
+│ 1  │ Ribbon da etapa: [Modelo] [Pilares] [Vigas] [Lajes] [Fundações] [Instalações] [Ver] │Modificar|Viga│
 │Proj│ ┌Criar─────────⚙┐┌Pavimento──┐┌Verificar─⚙┐                                         │
 │ 2  │ │Pilar Viga Laje ││Copiar...  ││Consistência│                                         │
 │Mod●│ └────────────────┘└───────────┘└────────────┘                                         │
@@ -268,8 +268,8 @@ inércia por pontos).
 | Etapa | Abas (antes de Ver) | Grupos principais |
 |---|---|---|
 | 1 Projeto | **Projeto** · **Critérios** · **Bibliotecas** | Projeto: Dados (obra, edifício, pavimentos, corpos e juntas) · Materiais e seções · Durabilidade e incêndio · Normas · Funcionalidades. Critérios: Central de critérios · Alterados do padrão · Comparar com biblioteca · Relatório. Bibliotecas: Aplicar/salvar · Tabela de cargas · Camadas CAD (LAYERST) · Modelos de prancha |
-| 2 Modelo | **Modelo** · **Estrutura** · **Referências** · **Editar** · **Instalações** | [D.2J, 07/11/2026] Modelo: Pavimentos (pavimento atual, acima, abaixo, regerar) · Planta (referência externa DWG/IFC, ligar/desligar referências, copiar planta, transformação global) · Elementos (renumerar, modos de captura, filtro de seleção por tipo) · Configurações (parâmetros de visualização) · Consistência (consistência da planta, que abre a auditoria; processar o pavimento, bloqueado com erro). Estrutura: Criar (pilar, viga, laje, fundação, escada, inclinado, consolo) ⚙ · Verificar ⚙. Referências: Eixos · Níveis e desníveis · Cortes de planta. Editar: mover, copiar, rodar, espelhar, alinhar, estender, aparar, matriz · Selecionar semelhantes. Instalações: furos, shafts, tubos, interferências ⚙ |
-| 3 Cargas | **Cargas** · **Casos e combinações** · **Ações horizontais** | Cargas: em laje (área), linear, concentrada, parede, empuxo, móvel, importar ⚙. Casos e combinações: casos · grupos por finalidade · gerar · matriz · relatório ⚙. Ações horizontais: vento · desaprumo e imperfeições · sismo · temperatura e retração ⚙ |
+| 2 Modelo | **Modelo** · **Pilares** · **Vigas** · **Lajes** · **Fundações** · **Instalações** | [D.2L, 07/11/2026, abas de lançamento por elemento, como pedido em MOD-11 a MOD-13] Modelo: Pavimentos · Planta · Elementos · Configurações · Consistência (consistência da planta, processar o pavimento, verificar, conectividade) · Visualização · Eixos (eixos, inserir, editar) · Modificar (mover, copiar, rodar, espelhar, selecionar semelhantes). Pilares: Criar (pilar, pilares nos cruzamentos de eixos) · Dados (dados do pilar, seções por planta, vínculos e molas) · Modificar (ângulo e ponto de inserção, renumerar) · Verificar (interferências). Vigas: Criar (viga, alinhada pela face inferior ou superior) · Dados (dados, furos) · Geometria (dividir, unir, retificar pelos eixos, inverter, mover e ajustar face) · Ligações (viga × viga, articular extremos, ligação forçada com pilar, cruzamentos). Lajes: Criar (laje, abertura, furo em capa) · Dados (dados, carregamentos, vinculações) · Capitéis e nervuras · Radier. Fundações: Criar (fundação, estacas) · Dados (dados, cota de topo ou base, alterar) · Pré-dimensionar · Importar. Instalações: furos e shafts, interferências ⚙. Os comandos ainda não implementados avisam "em construção" |
+| 3 Cargas | **Cargas** · **Casos e combinações** · **Ações horizontais** | Cargas [D.2L]: Criar (pontual, distribuída, adicional em laje, por área sobre viga-faixa) · Elementos (ler cargas, cargas em pilares, peitoris, empuxo, carga móvel, importar concentradas) · Cobertura e reservatórios (plano de cobertura com tipos de cobertura metálica, de madeira ou de alumínio, catálogo de reservatórios; distribuição de carga só no G05) ⚙. Casos e combinações: casos · grupos por finalidade · gerar · matriz · relatório ⚙. Ações horizontais: vento · desaprumo e imperfeições · sismo · temperatura e retração ⚙ |
 | 4 Análise | **Modelos** · **Resultados** · **Estabilidade** | Modelos: pórtico (IV/VI), grelha, MEF de lajes, parâmetros ⚙, gerar · Processar. Resultados: diagramas, deformada, reações, mapas, planta de cargas. Estabilidade: γz, α, P-Δ, não linear, dinâmica ⚙ |
 | 5 Dimensionamento | **Vigas** · **Pilares** · **Lajes** · **Fundações** · **Outros** (escadas, reservatórios, blocos de transição) · **Protensão** (só com a funcionalidade ligada) | Em todas, os mesmos grupos: Critérios ⚙ · Dados (equivalência, subprojeto, grupos) · Processar (todos, selecionados) · Resultados (solicitações, verificações, "Por quê?") · Relatório e memorial |
 | 6 Armaduras | **Editor** · **Colisões** · **Revisão** | Editor: barras, conjuntos, edição rápida, telas, biblioteca de ferros ⚙. Colisões: verificar, propostas de resolução por situação (D-03), marcadores. Revisão: reconciliação após novo cálculo, comparar revisões |
@@ -345,7 +345,7 @@ repositório (direito autoral).
 - **Busca universal** na barra superior (`Ctrl+F`, já existe para comandos na B.4), com
   resultados agrupados: Comandos · Critérios · Elementos (digitar "P12" ou "V3" seleciona e
   enquadra) · Vistas e folhas · Casos e combinações · Ajuda. Comandos mostram o atalho e o caminho
-  ("Modelo › Estrutura › Criar").
+  ("Modelo › Pilares › Criar").
 - **Atalhos:** uma letra para os criadores mais usados (P pilar, V viga, L laje, já na B.4) e
   sequências de duas letras para o resto (estilo Revit, ex. `C O` copiar, `M V` mover), todos
   configuráveis com detecção de conflito.
@@ -406,10 +406,10 @@ geradas pela etapa Documentação, não o meio de navegar. A lista de obras fica
 | Modelador › Exibir, 3D | Aba Ver (fixa) e vista 3D simultânea |
 | Modelador › Exibir › Listar (distância, área, CG, inércia) | Ver › Consultar |
 | Modelador › Desenhar, Blocos, Cotagem, Anotações | Documentação › Anotar (no modelo, só cotas temporárias) |
-| Modelador › Modificar | Modelo › Editar e aba contextual |
-| Modelador › Modelo (pavimento, referência, copiar planta, renumerar) | Modelo › Referências e Estrutura › Pavimento |
-| Modelador › Modelo (consistência da planta) | Modelo › Verificar e painel Ocorrências |
-| Modelador › Pilares, Vigas, Lajes, Fundações, Inclinados (inserir) | Modelo › Estrutura › Criar |
+| Modelador › Modificar | Modelo › Modificar e aba contextual |
+| Modelador › Modelo (pavimento, referência, copiar planta, renumerar) | Modelo › Pavimentos, Planta e Elementos |
+| Modelador › Modelo (consistência da planta) | Modelo › Consistência e painel Ocorrências |
+| Modelador › Pilares, Vigas, Lajes, Fundações (inserir; inclinados ficam para o G05A) | Modelo › Pilares, Vigas, Lajes e Fundações › Criar |
 | Modelador › Pilares, Vigas, Lajes… (trecho, apoio, furo, alterar) | Aba contextual `Modificar \| <tipo>` |
 | Modelador › "Elemento atual" | Barra de opções do comando ativo |
 | Modelador › Cargas | Etapa Cargas |

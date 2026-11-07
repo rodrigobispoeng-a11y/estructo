@@ -51,6 +51,14 @@ def criar(nome: str):
         janela = criar("navegador")
         janela.abrir_editor(janela.vista_principal.alvo)
         return janela
+    if nome in ("aba_pilares", "aba_vigas", "aba_cargas"):   # D.2L: abas de lançamento por elemento
+        janela = criar("aba_modelo")
+        if nome == "aba_cargas":
+            janela.trocar_etapa(3)
+        else:
+            janela.ribbon.setCurrentIndex(1 if nome == "aba_pilares" else 2)
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "aba_modelo":      # D.2J: duplo clique no pavimento, aba Modelo, filtro e processar travado
         from estructo.modelo import Edificio, Obra, Pavimento, Projeto, adicionar_edificio
         from estructo_ui.janela_principal import JanelaPrincipal

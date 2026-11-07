@@ -15,7 +15,7 @@ from estructo_ui.ribbon import ABA_VER, CONTEXTUAIS, ETAPAS, GRANDE, LIMITES
 # Tabela 3.3 e coluna "Abas (antes de Ver)" da tabela 3.4
 ABAS_POR_ETAPA = {
     "Projeto": ["Projeto", "Critérios", "Bibliotecas"],
-    "Modelo": ["Modelo", "Estrutura", "Referências", "Editar", "Instalações"],
+    "Modelo": ["Modelo", "Pilares", "Vigas", "Lajes", "Fundações", "Instalações"],   # D.2L
     "Cargas": ["Cargas", "Casos e combinações", "Ações horizontais"],
     "Análise": ["Modelos", "Resultados", "Estabilidade"],
     "Dimensionamento": ["Vigas", "Pilares", "Lajes", "Fundações", "Outros", "Protensão"],
@@ -76,7 +76,7 @@ def test_criterios_dos_grupos_existem_no_catalogo():
 # --- registro -------------------------------------------------------------------------
 def test_comando_sabe_etapa_e_caminho(registro):
     viga = registro.obter("modelagem.viga")
-    assert (viga.etapa, viga.etapa_nome, viga.caminho) == (2, "Modelo", "Modelo › Estrutura › Criar")
+    assert (viga.etapa, viga.etapa_nome, viga.caminho) == (2, "Modelo", "Modelo › Vigas › Criar")
     assert registro.obter("janela.paineis").caminho == "Ver › Janelas"
     assert registro.obter("janela.paineis").etapa == FORA_DAS_ETAPAS
     editar = registro.obter("vigas.editar")

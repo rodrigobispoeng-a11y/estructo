@@ -4,7 +4,7 @@ import pytest
 from estructo_ui.janela_principal import JanelaPrincipal
 from estructo_ui.ribbon import ABAS, GRANDE
 
-ABAS_DO_MODELO = ["Modelo", "Estrutura", "Referências", "Editar", "Instalações", "Ver"]  # ACESSO-FERRAMENTAS 3.4
+ABAS_DO_MODELO = ["Modelo", "Pilares", "Vigas", "Lajes", "Fundações", "Instalações", "Ver"]  # ACESSO-FERRAMENTAS 3.4
 
 
 @pytest.fixture
@@ -33,7 +33,7 @@ def test_toda_aba_tem_comando_grande():
 def test_ambiente_acompanha_etapa_e_aba(janela):
     assert janela.barra_topo.ambiente.text() == "Modelo › Modelo"
     janela.ribbon.setCurrentIndex(3)
-    assert janela.barra_topo.ambiente.text() == "Modelo › Editar"
+    assert janela.barra_topo.ambiente.text() == "Modelo › Lajes"
     janela.trocar_etapa(4)
     assert janela.barra_topo.ambiente.text() == "Análise › Modelos"
 

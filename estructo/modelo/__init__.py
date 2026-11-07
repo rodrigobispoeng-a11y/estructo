@@ -29,7 +29,11 @@ TIPOS_PAVIMENTO = ("Fundação", "Térreo", "Tipo", "Ático", "Cobertura", "Outr
 # Uso do edifício: lista fechada (pedido do Eng. Rodrigo, 07/11/2026). Alimenta a auditoria
 # (estructo.auditoria): uso × cargas declaradas, vento etc. Classes de uso conforme NBR 6120.
 USOS_EDIFICIO = ("Residencial", "Comercial (lojas)", "Escritórios", "Garagem e estacionamento", "Hoteleiro",
-                 "Hospitalar", "Escolar", "Industrial", "Auditório ou templo", "Misto (residencial e comercial)")
+                 "Hospitalar", "Escolar", "Industrial", "Auditório ou templo", "Misto (residencial e comercial)",
+                 # funções especiais (TIP-01, D.2O.4): também pedem um edifício, com etapa própria (G13)
+                 "Muro de arrimo / contenções", "Somente protensão de vigas isoladas")
+USO_MURO, USO_PROTENSAO_ISOLADA = USOS_EDIFICIO[-2:]
+USOS_ESPECIAIS = (USO_MURO, USO_PROTENSAO_ISOLADA)
 # Tipo de fundação do edifício: muda o corte esquemático e, depois, o detalhamento (G10A).
 TIPOS_FUNDACAO = ("Blocos sobre estacas", "Sapatas")
 # Modelo estrutural de análise (nomes do TQS, PLANEJAMENTO 12): IV = pórtico de vigas e pilares com

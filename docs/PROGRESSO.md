@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — D.2O.4 (parte 1) Tipos de edifício especiais
+- TIP-01: a lista de uso do edifício ganhou "Muro de arrimo / contenções" e "Somente protensão de vigas isoladas"
+  (`USOS_ESPECIAIS`), na mesma janela Dados do edifício. Teste em `tests/test_dados_edificio.py`.
+- TIP-02 e TIP-03 (etapas Geotecnia e Protensão): o ADR-0003 aprovado limita a barra a 8 etapas
+  (`LIMITES["etapas"]`). Duas etapas novas mudam o ADR. AGUARDA VALIDAÇÃO: Eng. Rodrigo escolher entre etapas 9 e 10
+  que só aparecem quando o edifício escolhido é do tipo especial (ou com a funcionalidade Protensão ligada), ou abas
+  dentro das etapas atuais (Geotecnia em Modelo, Protensão em Dimensionamento).
+
 ## 07/11/2026 — D.2O.3 Critérios de distribuição de pranchas
 - Modelo `estructo/modelo/pranchas.py`: `CriteriosPranchas` em `Projeto.criterios_pranchas`, com todos os itens do
   DOC-05 (folha e selo, margens, espaçamentos, caderno com redução de escala, ordenação, relação do aço, resumo do

@@ -328,6 +328,40 @@ def criar(nome: str):
         janela._ancora_popup = janela.barra_topo.ferramentas
         menu.show()
         return janela
+    if nome in ("anotacoes", "compatibilizacao", "pasta_compatibilizacao"):   # D.2O.1
+        from estructo.modelo import Edificio, Obra, Pavimento, Projeto, adicionar_edificio
+        from estructo.modelo.anotacoes import Anotacao
+        projeto = Projeto(obra=Obra("Residencial exemplo", autores=["Eng. Rodrigo"]))
+        e = Edificio("Torre", "Residencial", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Térreo"),
+                                                         Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8)])
+        adicionar_edificio(projeto, e)
+        tipo = e.pavimentos[1].id
+        e.anotacoes = [
+            Anotacao("Furo para tubulação de esgoto na V12", "Conferir posição do furo com o projeto hidráulico.",
+                     "Verificação", "Pendente", "Eng. Rodrigo", "07/11/2026", "Modelador", "", "V12", tipo),
+            Anotacao("Confirmar sobrecarga da área técnica", "Cliente informar equipamentos da cobertura.",
+                     "Informação ao cliente", "Em análise", "Eng. Rodrigo", "06/11/2026", "Vista 3D"),
+            Anotacao("Rebaixo do banheiro da suíte", "", "Correção", "Resolvida", "Eng. Rodrigo", "05/11/2026",
+                     "Prancha", "", "L4", tipo),
+            Anotacao("Shaft cruzando a V5", "Desviar o shaft ou prever furo com reforço.", "Dúvida", "Pendente",
+                     "Eng. Rodrigo", "07/11/2026", "Vista 3D", "EST × HID", "V5", tipo),
+            Anotacao("Prumada de águas pluviais no P8", "", "Verificação", "Em análise", "Eng. Rodrigo",
+                     "07/11/2026", "Modelador", "EST × HID", "P8", tipo),
+        ]
+        if nome == "pasta_compatibilizacao":
+            from estructo_ui.janela_principal import JanelaPrincipal
+            janela = JanelaPrincipal()
+            janela.definir_projeto(projeto)
+            janela.minimizar_ribbon(False)
+            torre = janela.nos["Edifícios"].child(0)
+            janela.arvore.expandAll()
+            pasta = next(torre.child(i) for i in range(torre.rowCount())
+                         if torre.child(i).data()[-1] == "compatibilizacao")
+            janela.arvore.setCurrentIndex(pasta.index())
+            janela.statusBar().clearMessage()
+            return janela
+        from estructo_ui.janelas.anotacoes import JanelaAnotacoes
+        return JanelaAnotacoes(projeto, e, "EST × HID" if nome == "compatibilizacao" else "")
     raise SystemExit(f"tela desconhecida: {nome}")
 
 

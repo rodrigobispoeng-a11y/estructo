@@ -6,6 +6,32 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — D.2O.1 Anotações e Compatibilização
+- D.2O quebrado em quatro sub-itens no ROADMAP (D.2O.1 a D.2O.4).
+- Modelo `estructo/modelo/anotacoes.py`: `Anotacao` (título, descrição, categoria, status, autor, data, origem,
+  disciplina, elemento, planta, captura, id) guardada em `Edificio.anotacoes`. Disciplina vazia = anotação interna;
+  EST × ARQ, HID, ELE, CLI, INC ou FUN = compatibilização. Status Pendente, Em análise, Resolvida, Cancelada (abertas
+  = as duas primeiras). Arquivo provisório lê e grava; arquivo antigo sem o campo abre com a lista vazia. A
+  validação acusa título vazio, valores fora das listas, campos que não são texto (erro) e planta que não existe
+  mais (aviso).
+- Árvore: Anotações e Compatibilização no fim do edifício, depois de Pavimentos, com o número de abertas no rótulo
+  ("Anotações (2)"). Os itens da pasta Compatibilização são as seis disciplinas; a vista mostra "Abrir lista".
+- Janela de lista e ficha (`estructo_ui/janelas/anotacoes.py`): área (internas ou disciplina), filtro por status,
+  Nova anotação (autor = 1º autor da obra, data de hoje), Excluir, resumo por status. OK grava tudo numa
+  alteração só (Ctrl+Z desfaz). A captura de tela que origina a anotação entra com as vistas (G02).
+- Ribbon: Documentação › Anotar ganhou o grupo Revisão com **Anotações**; BIM › Coordenação ganhou
+  **Compatibilização**. Ícones `anotacao.svg` e `compatibilizacao.svg`.
+- Decisões de interface: pastas depois de Pavimentos para não mudar a ordem do TQS nas pastas de cálculo; o nó
+  Pavimentos passa a ser achado pelo dado, não pela posição.
+- Testes: `tests/test_anotacoes.py` (oráculo: linhas ANO-01 e ANO-04 de PEDIDOS-07-11-2026, contagens à mão);
+  `tests/test_navegador.py` atualizado com as duas pastas novas. Capturas: `docs/capturas/D2O1-anotacoes.png`,
+  `D2O1-compatibilizacao.png`, `D2O1-pasta_compatibilizacao.png`.
+- Pendências: auditoria final (ANO-02) e relatório para outras disciplinas (ANO-03) seguem no G11A; captura no G02.
+- Revisão 1: APROVADO. Menores corrigidos: resumo de status atualiza ao editar a ficha; planta apagada aparece como
+  "(planta removida)" e editar a ficha não apaga o vínculo; teste de exclusão com filtro ativo. Ficam na lista: data
+  sem conferência de formato, excluir sem confirmação (Cancelar e Ctrl+Z recuperam) e contagem de abertas em cada
+  disciplina nos itens da pasta Compatibilização (hoje só no rótulo da pasta e na janela).
+
 ## 07/11/2026 — D.2R Área de trabalho maximizada
 - Pedido do Eng. Rodrigo com prints do Revit e do TQS (fora do repositório, pasta privada do projeto). Medido em
   1920×1080: a vista central do Revit ocupa cerca de 54 % da tela e a do TQS cerca de 48 %. O Estructo, no modelador,

@@ -37,6 +37,11 @@ PASTAS_DO_EDIFICIO = (
     ("contencoes", "Contenções", "camadas"),
     ("piscinas", "Piscinas", "laje"),
 )
+# D.2O.1 (ANO-01, ANO-04): pendências de revisão e compatibilização por disciplina, depois de Pavimentos
+PASTAS_DE_REVISAO = (
+    ("anotacoes", "Anotações", "anotacao"),
+    ("compatibilizacao", "Compatibilização", "compatibilizacao"),
+)
 PASTAS_DO_PAVIMENTO = (
     ("vigas", "Vigas", "viga"),
     ("lajes", "Lajes", "laje"),
@@ -52,7 +57,7 @@ PASTAS_DO_PAVIMENTO = (
 )
 # Pastas de documentos e dados do pavimento: não têm editor gráfico de elemento
 PASTAS_DOCUMENTO = ("plantas", "listagens", "desenhos", "dados", "criterios_pavimento")
-ROTULO_PASTA = {chave: rotulo for chave, rotulo, _ in PASTAS_DO_EDIFICIO + PASTAS_DO_PAVIMENTO}
+ROTULO_PASTA = {chave: rotulo for chave, rotulo, _ in PASTAS_DO_EDIFICIO + PASTAS_DE_REVISAO + PASTAS_DO_PAVIMENTO}
 TAMANHO_MINIATURA = 72
 
 # Estado de cada produto (marca à direita do item, como o ✓ / lápis do TQS)
@@ -73,7 +78,9 @@ ETAPA_DA_PASTA = {
     "elementos_especiais": (5, "Outros"), "reservatorios": (5, "Outros"),
     "plantas": (7, None), "listagens": (7, None), "desenhos": (7, None),
     "dados": (1, None), "criterios_pavimento": (1, None),
+    "anotacoes": (7, "Anotar"), "compatibilizacao": (8, "Coordenação"),
 }
+ANOTACOES, COMPATIBILIZACAO = "Anotações", "Compatibilização"   # editores (janela de anotações)
 
 
 @dataclass(frozen=True)
@@ -156,10 +163,24 @@ def alvo_do_item(dado, rotulos: dict[str, str]) -> Alvo | None:
         return Alvo("Dados do pavimento", local, "Dados do edifício", 1, "pavimento")
     if chave == "criterios_pavimento":
         return Alvo("Critérios do pavimento", local, "Critérios", 1, "criterios")
+    if chave == "anotacoes":
+        return Alvo("Anotações", local, ANOTACOES, 7, "anotacoes")
+    if chave == "compatibilizacao":
+        return Alvo("Compatibilização", local, COMPATIBILIZACAO, 8, "compatibilizacao")
     if chave in ROTULO_PASTA:
         rotulo = ROTULO_PASTA[chave]
         return Alvo(rotulo, local, f"Editor gráfico de {rotulo.lower()}", 6, chave)
     return None
+
+
+def alvo_da_disciplina(alvo: Alvo, disciplina: str) -> Alvo:
+    """Produto da pasta Compatibilização: abre a janela já na disciplina (título "… EST × HID")."""
+    return Alvo(f"Compatibilização {disciplina}", alvo.local, COMPATIBILIZACAO, alvo.etapa, alvo.miniatura)
+
+
+def disciplina_do_alvo(alvo: Alvo) -> str:
+    from estructo.modelo.anotacoes import DISCIPLINAS
+    return next((d for d in DISCIPLINAS if alvo.titulo.endswith(d)), "")
 
 
 def produtos_da_pasta(dado, rotulos: dict[str, str], filhos=()) -> list[Secao]:
@@ -210,6 +231,16 @@ def produtos_da_pasta(dado, rotulos: dict[str, str], filhos=()) -> list[Secao]:
         if chave == "dados":
             return [Secao("Dados do pavimento", [Produto("Cota, altura e fck", "Dados do edifício › Pavimentos",
                                                          alvo_do_item(dado, rotulos))])]
+        if chave == "anotacoes":
+            return [Secao("Anotações", [Produto("Lista de anotações", "Pendências de revisão do edifício",
+                                                alvo_do_item(dado, rotulos))]),
+                    Secao("Auditoria final")]
+        if chave == "compatibilizacao":
+            from estructo.modelo.anotacoes import DESCRICAO_DISCIPLINA, DISCIPLINAS
+            base = alvo_do_item(dado, rotulos)
+            return [Secao("Disciplinas", [Produto(d, DESCRICAO_DISCIPLINA[d].capitalize(), alvo_da_disciplina(base, d))
+                                          for d in DISCIPLINAS]),
+                    Secao("Relatórios para outras disciplinas")]
         if chave == "criterios_pavimento":
             return [Secao("Critérios do pavimento", [Produto("Valores por pavimento", "Critérios (escopo pavimento)",
                                                              alvo_do_item(dado, rotulos))])]
@@ -255,6 +286,20 @@ def miniatura(tipo: str, tamanho: int = TAMANHO_MINIATURA, escuro: bool = False,
                 p.drawRect(QRectF(x - 3, y - 3, 6, 6))
         p.setPen(traco)
         p.drawLine(QPointF(t / 2, m), QPointF(t / 2, t - m))
+    elif tipo == "anotacoes":                 # balão com linhas de texto (D.2O.1)
+        p.setPen(destaque)
+        p.drawPolyline([QPointF(m, m), QPointF(t - m, m), QPointF(t - m, t * 0.66), QPointF(t * 0.42, t * 0.66),
+                        QPointF(t * 0.28, t - m), QPointF(t * 0.28, t * 0.66), QPointF(m, t * 0.66), QPointF(m, m)])
+        p.setPen(traco)
+        for k, fim in enumerate((t - 2 * m, t * 0.6)):
+            y = m + (k + 1) * t * 0.15
+            p.drawLine(QPointF(m * 1.6, y), QPointF(fim, y))
+    elif tipo == "compatibilizacao":          # duas disciplinas sobrepostas
+        r = (t - 2 * m) * 0.33
+        p.setPen(destaque)
+        p.drawEllipse(QPointF(t / 2 - r * 0.55, t / 2), r, r)
+        p.setPen(traco)
+        p.drawEllipse(QPointF(t / 2 + r * 0.55, t / 2), r, r)
     elif tipo == "pilares":
         p.setPen(destaque)
         for k in range(3):
@@ -503,6 +548,7 @@ class VistaPrincipal(QWidget):
     def mostrar(self, alvo: Alvo | None) -> None:
         self.alvo = alvo
         self.botao_abrir.setEnabled(alvo is not None)
+        self.aviso.setVisible(True)
         if alvo is None:
             self.titulo.setText("  Estrutura 3D")
             self.figura.setPixmap(miniatura("edificio", 140, self.fundo_escuro))
@@ -511,6 +557,12 @@ class VistaPrincipal(QWidget):
             return
         self.titulo.setText(f"  {alvo.titulo} • {alvo.local}" if alvo.local else f"  {alvo.titulo}")
         self.figura.setPixmap(miniatura(alvo.miniatura, 140, self.fundo_escuro))
+        lista = alvo.editor in (ANOTACOES, COMPATIBILIZACAO)   # D.2O.1: janela de lista, sem desenho
+        self.aviso.setVisible(not lista)
+        if lista:
+            self.botao_abrir.setText("Abrir lista")
+            self.dica.setText(f"Duplo clique ou “Abrir lista” abre a lista de {alvo.editor.lower()}")
+            return
         destino = "modelador" if alvo.modelador else "editor"
         self.botao_abrir.setText(f"Abrir no {destino}")
         self.dica.setText(f"Duplo clique ou “Abrir no {destino}” abre o {alvo.editor[0].lower()}{alvo.editor[1:]}")

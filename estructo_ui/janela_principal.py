@@ -33,7 +33,8 @@ from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentac
 from estructo_ui.barra_opcoes import OPCOES_DO_COMANDO, BarraOpcoes
 from estructo_ui.busca import Resultado, buscar
 from estructo_ui.comandos import RegistroComandos
-from estructo_ui.desfazer import AlterarValor
+from estructo_ui.desfazer import AlterarValor, InserirNaLista, TrocarEstado
+from estructo_ui.janelas import elementos as jel
 from estructo_ui.inspector import Inspector
 from estructo_ui.navegador import (
     PASTAS_DO_EDIFICIO, PASTAS_DO_PAVIMENTO, Alvo, EditorEmConstrucao, PainelItens, VistaPrincipal, alvo_do_item,
@@ -416,6 +417,8 @@ class JanelaPrincipal(QMainWindow):
             else:
                 self.inspector.mostrar(DESCRICAO_PROJETO, [atributos_do_projeto(self.projeto)],
                                        self.projeto.obra.nome or "(obra sem nome)")
+        elif self._tipo_da_selecao(itens) in ("pilar", "viga"):
+            self._mostrar_elementos([i.data() for i in itens])
         elif len(itens) == 1 and isinstance(itens[0].data(), tuple) and itens[0].data()[0] == "grupo":
             self.inspector.limpar(itens[0].text(), "Os elementos e suas propriedades entram com o "
                                   "editor (G05A).")
@@ -424,11 +427,105 @@ class JanelaPrincipal(QMainWindow):
         else:
             self.inspector.limpar(f"{len(itens)} itens selecionados", "Seleção de tipos diferentes.")
 
+    # --- pilares e vigas no inspector (D.2K) ------------------------------------------------
+    def _edificio(self, e_id: str):
+        return next((e for e in self.projeto.edificios if e.id == e_id), None) if self.projeto else None
+
+    def _elemento(self, dado: tuple):
+        e = self._edificio(dado[1])
+        if e is None:
+            return None, None
+        if dado[0] == "pilar":
+            return e, next((p for p in e.pilares if p.id == dado[2]), None)
+        pav = next((p for p in e.pavimentos if p.id == dado[2]), None)
+        return e, next((v for v in pav.vigas if v.id == dado[3]), None) if pav else None
+
+    def _mostrar_elementos(self, dados: list[tuple]) -> None:
+        pares = [self._elemento(d) for d in dados]
+        pares = [(e, o) for e, o in pares if o is not None]
+        if not pares:
+            self.inspector.limpar()
+            return
+        if dados[0][0] == "pilar":
+            edificio = pares[0][0]
+            if any(e is not edificio for e, _ in pares):
+                self.inspector.limpar(f"{len(pares)} pilares", "Pilares de edifícios diferentes: selecione um edifício.")
+                return
+            objetos = [jel.AtributosPilar(edificio, p, self.pavimento_atual) for _, p in pares]
+            self.inspector.mostrar(jel.descricao_pilar(edificio), objetos, pares[0][1].nome)
+        else:
+            self.inspector.mostrar(jel.DESCRICAO_VIGA, [jel.AtributosViga(v) for _, v in pares], pares[0][1].nome)
+
+    def inserir_pilar(self, ajustar=None):
+        """Cria um pilar pelos dados (o lançamento na planta entra no G05A) e o seleciona."""
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return None
+        self._garantir_modelador(e)
+        pilar = jel.novo_pilar(e)
+        if ajustar is not None:
+            ajustar(pilar)                 # opções da barra, antes de entrar no desfazer
+        self.pilha_desfazer.push(InserirNaLista(f"Inserir {pilar.nome}", e.pilares, pilar))
+        self.projeto.registrar_alteracao()
+        self._selecionar_dado(("pilar", e.id, pilar.id))
+        return pilar
+
+    def inserir_viga(self, ajustar=None):
+        e = self._edificio_de_trabalho()
+        pav = next((p for p in e.pavimentos if p.id == self.pavimento_atual), None) if e else None
+        if pav is None:
+            self.statusBar().showMessage("Escolha o pavimento de trabalho na barra superior", 4000)
+            return None
+        self._garantir_modelador(e)
+        viga = jel.nova_viga(pav)
+        if ajustar is not None:
+            ajustar(viga)
+        self.pilha_desfazer.push(InserirNaLista(f"Inserir {viga.nome}", pav.vigas, viga))
+        self.projeto.registrar_alteracao()
+        self._selecionar_dado(("viga", e.id, pav.id, viga.id))
+        return viga
+
+    def _edificio_de_trabalho(self):
+        """Edifício do pavimento de trabalho (ou o primeiro)."""
+        if self.projeto is None or not self.projeto.edificios:
+            return None
+        return next((e for e in self.projeto.edificios if any(p.id == self.pavimento_atual for p in e.pavimentos)),
+                    self.projeto.edificios[0])
+
+    def _garantir_modelador(self, e) -> None:
+        """Os comandos Criar são do modelador: fora dele, abre o modelador do pavimento de
+        trabalho (onde o painel Propriedades fica visível, ADR-0003 rev. 2)."""
+        if self.no_editor():
+            return
+        pav_id = self.pavimento_atual if any(p.id == self.pavimento_atual for p in e.pavimentos) else None
+        if pav_id is None and e.pavimentos:
+            pav_id = sorted(e.pavimentos, key=lambda p: p.cota)[0].id
+        if pav_id is not None:
+            aba = self.ribbon.currentIndex()
+            self.abrir_editor(alvo_do_item(("pavimento", e.id, pav_id), self._rotulos))
+            self.ribbon.setCurrentIndex(aba)
+
+    def _selecionar_dado(self, dado: tuple) -> None:
+        self.arvore.selectionModel().clearSelection()
+        self._selecionar_por_dados(self.nos["Edifícios"], [dado])
+
     def _aplicar_propriedades(self, alteracoes: dict) -> None:
         objetos = self.inspector.objetos
+        # o sinal do Qt devolve o dicionário em ordem alfabética: volta à ordem dos campos (o
+        # escopo da seção do pilar vem antes das dimensões)
+        ordem = [c for c in self.inspector.campos if c in alteracoes] + [c for c in alteracoes
+                                                                       if c not in self.inspector.campos]
         self.pilha_desfazer.beginMacro("Alterar propriedades")
         for objeto in objetos:
-            for chave, valor in alteracoes.items():
+            if hasattr(objeto, "estado"):      # desfazer por instantâneo (seções do pilar por planta)
+                antes = objeto.estado()
+                for chave in ordem:
+                    objeto[chave] = alteracoes[chave]
+                self.pilha_desfazer.push(TrocarEstado("Alterar propriedades", objeto.restaurar, antes,
+                                                      objeto.estado()))
+                continue
+            for chave, valor in ((c, alteracoes[c]) for c in ordem):
                 self.pilha_desfazer.push(AlterarValor(
                     f"Alterar {chave}", f"{id(objeto)}:{chave}", lambda o=objeto, k=chave: o.get(k),
                     lambda v, o=objeto, k=chave: o.__setitem__(k, v), valor))
@@ -501,6 +598,9 @@ class JanelaPrincipal(QMainWindow):
         Fundações, Pavimentos › pavimento (de cima para baixo; a planta de formas é o próprio
         pavimento) › Vigas, Lajes, Escadas."""
         no = self.nos["Edifícios"]
+        selecionados = [self.modelo_arvore.itemFromIndex(i).data()
+                        for i in self.arvore.selectionModel().selectedIndexes()
+                        if self._dentro_de(self.modelo_arvore.itemFromIndex(i), no)]
         no.removeRows(0, no.rowCount())
         self._rotulos = {"": self.nome_do_projeto()}
         if self.projeto is None:
@@ -512,6 +612,11 @@ class JanelaPrincipal(QMainWindow):
             for chave, nome, nome_icone in PASTAS_DO_EDIFICIO:
                 item = QStandardItem(icone(nome_icone), nome)
                 item.setData(("pasta_edificio", e.id, chave))
+                if chave == "pilares":            # pilares do edifício (D.2K)
+                    for pilar in e.pilares:
+                        filho = QStandardItem(icone("pilar"), pilar.nome or "(sem nome)")
+                        filho.setData(("pilar", e.id, pilar.id))
+                        item.appendRow(filho)
                 item_e.appendRow(item)
             item_pavs = QStandardItem(icone("pavimentos"), "Pavimentos")
             item_pavs.setData(("pavimentos", e.id))
@@ -523,6 +628,11 @@ class JanelaPrincipal(QMainWindow):
                 for chave, nome, nome_icone in PASTAS_DO_PAVIMENTO:
                     item_g = QStandardItem(icone(nome_icone), nome)
                     item_g.setData(("grupo", e.id, pav.id, chave))
+                    if chave == "vigas":           # vigas da planta (D.2K)
+                        for viga in pav.vigas:
+                            filho = QStandardItem(icone("viga"), viga.nome or "(sem nome)")
+                            filho.setData(("viga", e.id, pav.id, viga.id))
+                            item_g.appendRow(filho)
                     item_p.appendRow(item_g)
                 item_pavs.appendRow(item_p)
             item_e.appendRow(item_pavs)
@@ -532,6 +642,26 @@ class JanelaPrincipal(QMainWindow):
             edificio = no.child(linha)
             self.arvore.expand(edificio.index())
             self.arvore.expand(edificio.child(edificio.rowCount() - 1).index())   # Pavimentos
+        if selecionados:                   # a seleção sobrevive à remontagem (inspector aberto)
+            self._selecionar_por_dados(no, selecionados)
+
+    @staticmethod
+    def _dentro_de(item, no) -> bool:
+        while item is not None:
+            if item is no:
+                return True
+            item = item.parent()
+        return False
+
+    def _selecionar_por_dados(self, no, dados: list) -> None:
+        from PySide6.QtCore import QItemSelectionModel
+        pilha = [no.child(i) for i in range(no.rowCount())]
+        while pilha:
+            item = pilha.pop()
+            if item.data() in dados:
+                self.arvore.scrollTo(item.index())
+                self.arvore.selectionModel().select(item.index(), QItemSelectionModel.SelectionFlag.Select)
+            pilha.extend(item.child(i) for i in range(item.rowCount()))
 
     def pavimentos_do_edificio(self, edificio: QStandardItem) -> list[QStandardItem]:
         """Nós de pavimento de um edifício na árvore, de cima para baixo."""
@@ -1309,10 +1439,39 @@ class JanelaPrincipal(QMainWindow):
         self.atalho_cancelar.setEnabled(True)
         self.statusBar().showMessage(f"{rotulo}: confira as opções e clique na planta (Esc cancela)", 5000)
 
-    def _opcoes_aceitas(self, id_comando: str, _valores: dict) -> None:
+    def _opcoes_aceitas(self, id_comando: str, valores: dict) -> None:
         rotulo = self.registro.obter(id_comando).rotulo
-        mensagem = f"{rotulo}: opções aceitas; o lançamento na planta entra com as vistas (G02)"
+        criado = self._inserir_por_dados(id_comando, valores)
+        feito = f"{criado} inserido pelos dados; " if criado else ""
+        mensagem = f"{rotulo}: opções aceitas; {feito}o lançamento na planta entra com as vistas (G02)"
         self.lista_comandos.addItem(mensagem)   # a própria aba avisa; a barra de estado fica livre
+
+    def _inserir_por_dados(self, id_comando: str, valores: dict) -> str | None:
+        """Enter no comando Pilar ou Viga cria o elemento com as opções da barra (D.2K): seção
+        retangular do catálogo, ângulo e inserção do pilar; DFS e alinhamento da viga. A posição
+        em planta fica para o lançamento gráfico (G05A)."""
+        if id_comando not in ("modelagem.pilar", "modelagem.viga") or self.projeto is None:
+            return None
+        secao = next((s for s in self.projeto.secoes if s.id == valores.get("secao")), None)
+        b, h = (secao.parametros.get("b"), secao.parametros.get("h")) if secao and secao.forma == "retangular" else (None, None)
+        if id_comando == "modelagem.pilar":
+            def ajustar_pilar(pilar):
+                if b and h:
+                    for lance in pilar.lances:
+                        lance.b, lance.h = b, h
+                pilar.angulo = valores.get("angulo", 0.0) or 0.0
+                pilar.insercao = valores.get("insercao") or pilar.insercao
+            pilar = self.inserir_pilar(ajustar_pilar)
+            return pilar.nome if pilar else None
+
+        def ajustar_viga(viga):
+            if b and h:
+                viga.b, viga.h = b, h
+            viga.dfs = valores.get("dfs", 0.0) or 0.0
+            viga.alinhamento = {"eixo": "Eixo", "inferior": "Face inferior", "superior": "Face superior"}.get(
+                valores.get("referencia"), viga.alinhamento)
+        viga = self.inserir_viga(ajustar_viga)
+        return viga.nome if viga else None
 
     def _opcoes_recusadas(self, _id_comando: str, campos: list) -> None:
         self.statusBar().showMessage(f"Corrija antes de continuar: {', '.join(campos)}", 5000)
@@ -1346,6 +1505,8 @@ class JanelaPrincipal(QMainWindow):
 
     def _ao_trocar_pavimento(self, _indice: int) -> None:
         self.pavimento_atual = self.barra_topo.pavimento.currentData()
+        if self.inspector.descricao is not None and self.inspector.descricao.tipo == "Pilar":
+            self._ao_selecionar()          # a seção mostrada é a da planta de trabalho
 
     # --- modelador e aba Modelo (D.2J) -------------------------------------------------------
     def abrir_modelador(self, dado: tuple) -> None:

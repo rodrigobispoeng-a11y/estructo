@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from estructo.geometria.secoes import SecaoInvalida, validar_parametros
+from estructo.modelo.elementos import LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.criterios import POR_CHAVE as POR_CHAVE_CRITERIO
 from estructo.funcionalidades import OBRIGATORIAS as FUNCIONALIDADES_OBRIGATORIAS
 from estructo.funcionalidades import PADRAO_PROJETO_NOVO as PADRAO_FUNCIONALIDADES
@@ -76,6 +77,7 @@ class Pavimento:
     # fck diferenciado por planta (MPa); None = o do edifício
     fck: float | None = None           # vigas e lajes
     fck_pilares: float | None = None
+    vigas: list[Viga] = field(default_factory=list)   # vigas desta planta (D.2K)
 
 
 @dataclass
@@ -124,6 +126,7 @@ class Edificio:
     controle_rigoroso: bool = False
     cobrimentos_usuario: dict[str, float] = field(default_factory=dict)   # elemento → mm
     justificativa_cobrimento: str = ""
+    pilares: list[Pilar] = field(default_factory=list)   # pilares do edifício, com seção por planta (D.2K)
 
     def fck_do_pavimento(self, pavimento: "Pavimento", pilares: bool = False) -> float:
         proprio = pavimento.fck_pilares if pilares else pavimento.fck
@@ -354,6 +357,19 @@ def validar(projeto: Projeto) -> list[Problema]:
                 p.append(Problema(ERRO, f"{b}.tipo", f"{pav.nome}: tipo desconhecido ({pav.tipo})."))
             if not isinstance(pav.repeticoes, int) or isinstance(pav.repeticoes, bool) or pav.repeticoes < 1:
                 p.append(Problema(ERRO, f"{b}.repeticoes", f"{pav.nome}: repetições deve ser inteiro ≥ 1."))
+        from estructo.modelo.elementos import validar_pilar, validar_viga
+        nomes_pilares = [pl.nome for pl in e.pilares]
+        for k, pilar in enumerate(e.pilares):
+            p.extend(validar_pilar(e, pilar, f"{base}.pilares[{k}]"))
+            if pilar.nome and nomes_pilares.count(pilar.nome) > 1:
+                p.append(Problema(ERRO, f"{base}.pilares[{k}].nome", f"{e.nome}: nome de pilar repetido ({pilar.nome})."))
+        for k, pav in enumerate(e.pavimentos):
+            nomes_vigas = [v.nome for v in pav.vigas]
+            for j, viga in enumerate(pav.vigas):
+                bv = f"{base}.pavimentos[{k}].vigas[{j}]"
+                p.extend(validar_viga(viga, bv))
+                if viga.nome and nomes_vigas.count(viga.nome) > 1:
+                    p.append(Problema(ERRO, f"{bv}.nome", f"{pav.nome}: nome de viga repetido ({viga.nome})."))
         ordenados = sorted((x for x in e.pavimentos if _finito(x.cota) and _finito(x.altura)
                             and isinstance(x.repeticoes, int)), key=lambda x: x.cota)
         for baixo, cima in zip(ordenados, ordenados[1:]):
@@ -536,6 +552,8 @@ def duplicar_edificio(projeto: Projeto, origem: Edificio, nome: str) -> Edificio
     for junta in novo.juntas:
         junta.id = novo_id()
         junta.corpo_a, junta.corpo_b = corpos.get(junta.corpo_a, ""), corpos.get(junta.corpo_b, "")
+    from estructo.modelo.elementos import religar_elementos
+    religar_elementos(novo, mapa)
     projeto.edificios.append(novo)
     for c in [c for c in projeto.criterios if c.escopo in ("edifício", "pavimento") and c.alvo in mapa]:
         copia = _copy.deepcopy(c)

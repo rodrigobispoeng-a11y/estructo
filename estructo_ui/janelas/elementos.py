@@ -1,0 +1,211 @@
+"""Propriedades de pilar e viga no painel Propriedades (D.2K, MOD-02, MOD-10, MOD-11).
+
+Só a descrição declarativa e o adaptador: o inspector genérico monta os campos. A seção do pilar
+é a da planta de trabalho (barra superior) e o escopo da alteração escolhe entre todas as plantas
+com a mesma seção ou só a atual, como no TQS. Nenhum cálculo aqui.
+"""
+from __future__ import annotations
+
+import copy
+from dataclasses import fields
+from typing import Any
+
+from estructo.modelo import Edificio, Pavimento
+from estructo.modelo import elementos as el
+from estructo.propriedades import CALCULADO, ESCOLHA, NUMERO, TEXTO, DescricaoObjeto, Propriedade
+
+SIM_NAO = (("Sim", True), ("Não", False))
+ESCOPOS = (("Todas as plantas com a mesma seção", "todas"), ("Só a planta atual", "atual"))
+
+
+def _opcoes(lista: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
+    return tuple((x, x) for x in lista)
+
+
+def _plantas(edificio: Edificio) -> tuple[tuple[str, str], ...]:
+    return tuple((p.nome or "(sem nome)", p.id) for p in sorted(edificio.pavimentos, key=lambda p: -p.cota))
+
+
+def descricao_pilar(edificio: Edificio) -> DescricaoObjeto:
+    plantas = _plantas(edificio) or (("(sem plantas)", ""),)
+    return DescricaoObjeto("Pilar", "pilar", (
+        Propriedade("nome", "Nome", "Identificação", TEXTO),
+        Propriedade("planta_secao", "Seção na planta", "Seção", CALCULADO, calcular=lambda o: o.get("planta_secao")),
+        Propriedade("escopo", "Alterar a seção em", "Seção", ESCOLHA, opcoes=ESCOPOS),
+        Propriedade("b", "Dimensão b", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                    minimo_inclusivo=False, casas=1),
+        Propriedade("h", "Dimensão h", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                    minimo_inclusivo=False, casas=1),
+        Propriedade("forma", "Forma", "Seção", ESCOLHA, opcoes=_opcoes(el.FORMAS_PILAR)),
+        Propriedade("insercao", "Ponto de inserção", "Seção", ESCOLHA, opcoes=_opcoes(el.INSERCOES_PILAR)),
+        Propriedade("angulo", "Ângulo de inserção", "Seção", NUMERO, grandeza="angulo", casas=1),
+        Propriedade("revestimento", "Revestimento", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1),
+        Propriedade("nasce_pavimento_id", "Nasce na planta", "Plantas", ESCOLHA, opcoes=plantas),
+        Propriedade("morre_pavimento_id", "Morre na planta", "Plantas", ESCOLHA, opcoes=plantas),
+        Propriedade("nasce_em", "Nasce em", "Plantas", ESCOLHA, opcoes=_opcoes(el.APOIOS_PILAR)),
+        Propriedade("plantas", "Lances", "Plantas", CALCULADO, calcular=lambda o: o.get("plantas")),
+        Propriedade("trabalho", "Trabalha em", "Modelo", ESCOLHA, opcoes=_opcoes(el.TRABALHO_PILAR)),
+        Propriedade("recebe_vento", "Recebe vento", "Modelo", ESCOLHA, opcoes=SIM_NAO),
+        Propriedade("inclinado", "Inclinado", "Modelo", ESCOLHA, opcoes=SIM_NAO),
+        Propriedade("verificar_interferencias", "Verificar interferências", "Modelo", ESCOLHA, opcoes=SIM_NAO),
+        Propriedade("pilar_parede", "Pilar-parede", "Modelo", ESCOLHA, opcoes=_opcoes(el.PILAR_PAREDE)),
+        Propriedade("nao_linearidade", "Não linearidade física", "Modelo", ESCOLHA,
+                    opcoes=_opcoes(el.NAO_LINEARIDADE_PILAR)),
+        Propriedade("vinculo", "Vínculo na grelha", "Grelha", ESCOLHA, opcoes=_opcoes(el.VINCULOS_PILAR)),
+        # mola de rotação em kN·m/rad: a grandeza momento com o radiano adimensional
+        Propriedade("mola_rotacao", "Mola de rotação (por rad)", "Grelha", NUMERO, grandeza="momento",
+                    minimo=0.0, obrigatorio=False),
+        Propriedade("mola_translacao", "Mola de translação", "Grelha", NUMERO, grandeza="forca_por_comprimento",
+                    minimo=0.0, obrigatorio=False),
+        Propriedade("folga_positiva", "Folga +", "Grelha", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1),
+        Propriedade("folga_negativa", "Folga −", "Grelha", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1),
+        Propriedade("puncao_obrigatoria", "Armadura de punção obrigatória", "Grelha", ESCOLHA, opcoes=SIM_NAO),
+        Propriedade("detalhar", "Detalhar", "Detalhamento", ESCOLHA, opcoes=SIM_NAO),
+        Propriedade("cobrimento", "Cobrimento diferenciado", "Detalhamento", NUMERO, grandeza="dimensao_secao",
+                    minimo=0.0, minimo_inclusivo=False, casas=1, obrigatorio=False),
+        Propriedade("ambiente", "Exposição", "Detalhamento", ESCOLHA, opcoes=_opcoes(el.AMBIENTES)),
+        Propriedade("fck", "fck diferenciado", "Detalhamento", NUMERO, grandeza="resistencia", minimo=20.0,
+                    maximo=90.0, casas=0, obrigatorio=False),
+        Propriedade("altura_fundacao", "Altura da fundação", "Detalhamento", NUMERO, grandeza="dimensao_secao",
+                    minimo=0.0, minimo_inclusivo=False, casas=1, obrigatorio=False),
+        Propriedade("rebaixo_base", "Rebaixo da base", "Detalhamento", NUMERO, grandeza="dimensao_secao", casas=1),
+        Propriedade("rebaixo_topo", "Rebaixo do topo", "Detalhamento", NUMERO, grandeza="dimensao_secao", casas=1),
+        Propriedade("simula_cortina", "Simula cortina", "Detalhamento", ESCOLHA, opcoes=SIM_NAO),
+        Propriedade("flambagem_x", "Coef. de flambagem X", "Detalhamento", NUMERO, grandeza="adimensional",
+                    minimo=0.0, minimo_inclusivo=False),
+        Propriedade("flambagem_y", "Coef. de flambagem Y", "Detalhamento", NUMERO, grandeza="adimensional",
+                    minimo=0.0, minimo_inclusivo=False),
+        Propriedade("pe_direito_duplo", "Pé-direito duplo", "Detalhamento", ESCOLHA, opcoes=SIM_NAO),
+    ))
+
+
+DESCRICAO_VIGA = DescricaoObjeto("Viga", "viga", (
+    Propriedade("nome", "Nome", "Identificação", TEXTO),
+    Propriedade("alinhamento", "Alinhada pela", "Seção", ESCOLHA, opcoes=_opcoes(el.ALINHAMENTOS_VIGA)),
+    Propriedade("b", "Largura", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
+                casas=1),
+    Propriedade("h", "Altura", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
+                casas=1),
+    Propriedade("dfs", "DFS (rebaixo do topo)", "Seção", NUMERO, grandeza="dimensao_secao", casas=1),
+    Propriedade("excentricidade", "Excentricidade", "Seção", NUMERO, grandeza="dimensao_secao", casas=1),
+    Propriedade("mesa", "Mesa colaborante", "Modelo", ESCOLHA, opcoes=_opcoes(el.MESA_COLABORANTE)),
+    Propriedade("mesa_largura", "Largura da mesa (fixa)", "Modelo", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                minimo_inclusivo=False, casas=1, obrigatorio=False),
+    Propriedade("engaste_inicio", "Engastar o início", "Modelo", ESCOLHA, opcoes=SIM_NAO),
+    Propriedade("engaste_fim", "Engastar o fim", "Modelo", ESCOLHA, opcoes=SIM_NAO),
+    Propriedade("sem_peso_proprio", "Desabilitar peso próprio", "Modelo", ESCOLHA, opcoes=SIM_NAO),
+    Propriedade("trabalho", "Trabalha como", "Modelo", ESCOLHA, opcoes=_opcoes(el.TRABALHO_VIGA)),
+    Propriedade("divisor_torcao", "Divisor de inércia à torção", "Modelo", NUMERO, grandeza="adimensional",
+                minimo=0.0, minimo_inclusivo=False, obrigatorio=False),
+    Propriedade("divisor_flexao", "Divisor de inércia à flexão", "Modelo", NUMERO, grandeza="adimensional",
+                minimo=0.0, minimo_inclusivo=False, obrigatorio=False),
+    Propriedade("viga_faixa", "Calcular como viga-faixa", "Modelo", ESCOLHA, opcoes=SIM_NAO),
+    Propriedade("transicao", "Viga de transição", "Modelo", ESCOLHA, opcoes=_opcoes(el.TRANSICAO_VIGA)),
+    Propriedade("apoia_pilar_pelas_faces", "Pode apoiar pilar pelas faces", "Interseções", ESCOLHA, opcoes=SIM_NAO),
+    Propriedade("independe_laje_esquerda", "Independe de laje à esquerda", "Interseções", ESCOLHA, opcoes=SIM_NAO),
+    Propriedade("independe_laje_direita", "Independe de laje à direita", "Interseções", ESCOLHA, opcoes=SIM_NAO),
+    Propriedade("temperatura", "Variação de temperatura", "Temperatura e retração", ESCOLHA, opcoes=SIM_NAO),
+    Propriedade("retracao", "Retração equivalente", "Temperatura e retração", ESCOLHA, opcoes=SIM_NAO),
+    Propriedade("detalhar", "Detalhar", "Detalhamento", ESCOLHA, opcoes=_opcoes(el.DETALHAR_VIGA)),
+    Propriedade("trava_pilares", "Trava pilares (pé-direito duplo)", "Detalhamento", ESCOLHA, opcoes=SIM_NAO),
+    Propriedade("protendida", "Protendida", "Detalhamento", ESCOLHA, opcoes=SIM_NAO),
+    Propriedade("cobrimento", "Cobrimento diferenciado", "Detalhamento", NUMERO, grandeza="dimensao_secao",
+                minimo=0.0, minimo_inclusivo=False, casas=1, obrigatorio=False),
+    Propriedade("ambiente", "Exposição", "Detalhamento", ESCOLHA, opcoes=_opcoes(el.AMBIENTES)),
+    Propriedade("simula_cortina", "Simula cortina", "Detalhamento", ESCOLHA, opcoes=SIM_NAO),
+    Propriedade("adaptacao_plastica", "Adaptação plástica (torção de compatibilidade)", "Detalhamento", ESCOLHA,
+                opcoes=SIM_NAO),
+))
+
+
+class AtributosPilar:
+    """Vê o pilar como dicionário para o inspector. "b" e "h" são da planta de trabalho (ou da
+    primeira planta do pilar, se ele não passa por ela); "escopo" fica no adaptador."""
+
+    def __init__(self, edificio: Edificio, pilar: el.Pilar, pavimento_id: str | None) -> None:
+        self.edificio, self.pilar = edificio, pilar
+        self.pavimento_id = pavimento_id
+        self.escopo = "todas"
+
+    def _lance(self) -> el.LancePilar | None:
+        return self.pilar.lance(self.pavimento_id or "") or (self.pilar.lances[0] if self.pilar.lances else None)
+
+    def _nome_planta(self, pav_id: str) -> str:
+        return next((p.nome for p in self.edificio.pavimentos if p.id == pav_id), "—")
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        if chave == "escopo":
+            return self.escopo
+        if chave in ("b", "h"):
+            lance = self._lance()
+            return getattr(lance, chave) if lance else None
+        if chave == "planta_secao":
+            lance = self._lance()
+            return self._nome_planta(lance.pavimento_id) if lance else "—"
+        if chave == "plantas":
+            n = len(self.pilar.lances)
+            return f"{n} planta{'s' if n != 1 else ''}" if n else "nenhuma (defina nasce e morre)"
+        return getattr(self.pilar, chave, padrao)
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def estado(self) -> tuple:
+        """Instantâneo para o desfazer (o pilar inteiro e o escopo)."""
+        return copy.deepcopy(self.pilar), self.escopo
+
+    def restaurar(self, estado: tuple) -> None:
+        pilar, self.escopo = estado
+        for f in fields(el.Pilar):
+            setattr(self.pilar, f.name, copy.deepcopy(getattr(pilar, f.name)))
+
+    def __setitem__(self, chave: str, valor: Any) -> None:
+        if chave == "escopo":
+            self.escopo = valor
+        elif chave in ("b", "h"):
+            lance = self._lance()
+            if lance is not None:
+                el.alterar_secao(self.pilar, lance.pavimento_id, escopo=self.escopo, **{chave: valor})
+        else:
+            setattr(self.pilar, chave, valor)
+            if chave in ("nasce_pavimento_id", "morre_pavimento_id"):
+                el.sincronizar_lances(self.edificio, self.pilar)
+
+
+class AtributosViga:
+    def __init__(self, viga: el.Viga) -> None:
+        self.viga = viga
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        return getattr(self.viga, chave, padrao)
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def __setitem__(self, chave: str, valor: Any) -> None:
+        setattr(self.viga, chave, valor)
+
+
+# --- criação por dados (o lançamento gráfico entra no G05A) ----------------------------------
+def _proximo_nome(prefixo: str, existentes: list[str]) -> str:
+    n = 1
+    while f"{prefixo}{n}" in existentes:
+        n += 1
+    return f"{prefixo}{n}"
+
+
+def novo_pilar(edificio: Edificio) -> el.Pilar:
+    """Pilar com seção padrão, nascendo na planta mais baixa e morrendo na penúltima (a de cima é
+    a cobertura que ele sustenta); com uma planta só, nasce e morre nela."""
+    plantas = sorted(edificio.pavimentos, key=lambda p: p.cota)
+    pilar = el.Pilar(nome=_proximo_nome("P", [p.nome for p in edificio.pilares]))
+    if plantas:
+        pilar.nasce_pavimento_id = plantas[0].id
+        pilar.morre_pavimento_id = (plantas[-2] if len(plantas) > 1 else plantas[0]).id
+        el.sincronizar_lances(edificio, pilar)
+    return pilar
+
+
+def nova_viga(pavimento: Pavimento) -> el.Viga:
+    """Viga com seção padrão; a numeração segue a do TQS por planta (V1, V2…)."""
+    return el.Viga(nome=_proximo_nome("V", [v.nome for v in pavimento.vigas]))

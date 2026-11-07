@@ -10,7 +10,7 @@ from typing import Any, Sequence
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QFormLayout, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout,
+    QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout,
     QWidget,
 )
 
@@ -119,6 +119,7 @@ class Inspector(QWidget):
         self.rolagem = QScrollArea()
         self.rolagem.setWidgetResizable(True)
         self.rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         coluna.addWidget(self.rolagem, 1)
         self.barra = BarraAplicarCancelar()
         self.barra.setContentsMargins(8, 0, 8, 8)
@@ -162,7 +163,9 @@ class Inspector(QWidget):
                 campo = self._criar_campo(p, valores[p.chave])
                 campo.setObjectName(f"campo_{p.chave}")
                 self.campos[p.chave] = campo
-                grupo.formulario.addRow(QLabel(p.rotulo), campo)
+                rotulo = QLabel(p.rotulo)
+                rotulo.setWordWrap(True)          # painel estreito: o rótulo quebra, o campo não some
+                grupo.formulario.addRow(rotulo, campo)
                 if p.editavel:
                     self.barra.acompanhar(campo)
                     if isinstance(campo, CampoTexto):
@@ -184,7 +187,10 @@ class Inspector(QWidget):
             return CampoNumerico(p.grandeza, valor, minimo=p.minimo, maximo=p.maximo,
                                  minimo_inclusivo=p.minimo_inclusivo, casas=p.casas, obrigatorio=p.obrigatorio)
         if p.tipo == ESCOLHA:
-            return CampoEscolha(p.opcoes, valor)
+            campo = CampoEscolha(p.opcoes, valor)
+            campo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            campo.setMinimumContentsLength(8)   # opção longa não alarga o painel
+            return campo
         if p.tipo == CALCULADO:
             rotulo = QLabel(MISTO if valor is VALOR_MISTO else str(valor))
             rotulo.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)

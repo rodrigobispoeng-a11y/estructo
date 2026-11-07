@@ -44,8 +44,12 @@ def criar(nome: str):
             Edificio("Torre", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Térreo"),
                                           Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8),
                                           Pavimento("Cobertura", 26.04, 3.0, "Cobertura")])]))
-        tipo = janela.nos["Edifícios"].child(0).child(1)
-        janela.selecionar_na_arvore(tipo.child(2).data())
+        tipo = janela.pavimentos_do_edificio(janela.nos["Edifícios"].child(0))[1]
+        janela.selecionar_na_arvore(tipo.child(0).data())  # Vigas do Tipo
+        return janela
+    if nome == "editor_em_aba":
+        janela = criar("navegador")
+        janela.abrir_editor(janela.vista_principal.alvo)
         return janela
     if nome == "contexto":
         from PySide6.QtCore import QItemSelectionModel
@@ -57,7 +61,8 @@ def criar(nome: str):
                                           Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8)])],
             secoes=[Secao("V 20x60", "retangular", {"b": 0.20, "h": 0.60})]))
         torre = janela.nos["Edifícios"].child(0)
-        janela.arvore.selectionModel().select(torre.child(0).index(), QItemSelectionModel.SelectionFlag.ClearAndSelect)
+        primeiro = janela.pavimentos_do_edificio(torre)[0]
+        janela.arvore.selectionModel().select(primeiro.index(), QItemSelectionModel.SelectionFlag.ClearAndSelect)
         janela.registro.executar("modelagem.viga")
         return janela
     if nome == "inspector":

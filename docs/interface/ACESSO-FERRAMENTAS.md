@@ -196,16 +196,24 @@ listagem sem saber disso.
 > **Itens da pasta** ao lado (miniatura + nome por linha, como no TQS); o centro é uma **vista principal única** do item escolhido na árvore, e o clique
 > nela abre o modelador (formas, edifício, pavimento) ou o editor gráfico (vigas, pilares,
 > lajes). O esquema abaixo é o da aprovação de 05/11/2026; a disposição atual é:
+>
+> **Revisão 2 (07/11/2026, estudo Estructo × TQS):** o centro virou abas ("Início" + um editor por
+> aba); o Início só mostra (duplo clique ou "Abrir no …" abre o editor); clicar numa pasta da
+> árvore troca a etapa; Pilares, Fundações e Espacial ficam no edifício e Vigas, Lajes, Escadas
+> no pavimento; a coluna mostra os produtos da pasta em seções, com busca, caminho e estado;
+> Propriedades e a barra de desenho só aparecem no editor; fundo escuro opcional nas
+> Preferências. Detalhes no ADR-0003, Revisão 2.
 > ```
 > │ ≡ Arquivo │ ESTRUCTO | Obra │ Etapa › Aba │ Pavimento [▾] │ 💾 ↶ ↷ │ 🔎 Buscar… │ Processar │
 > │ 1 Projeto │ 2 Modelo │ 3 Cargas │ 4 Análise │ 5 Dimensionamento │ 6 Armaduras │ 7 Doc. │ 8 BIM │
 > │ Ribbon da etapa                                                              │Modificar|tipo│
 > ├ Edifícios ──────┬ Itens da pasta ┬──────────────────────────────┬ Propriedades ─┤
-> │ ▾ Obra           │ Tipo (×8)      │ Vista principal:              │               │
-> │   ▾ Edifícios    │ [▦] Formas     │ Vigas • Torre › Tipo          │               │
-> │     ▾ Torre      │ [▥] Pilares    │ (clique abre o modelador      │               │
-> │       ▾ Tipo     │ [▭] Vigas      │  ou o editor gráfico)         │               │
-> │          Formas  │ [▨] Lajes      │                               │               │
+> │ ▾ Obra           │ Torre›Tipo›Vigas│ [Início] [Vigas • Tipo ×]     │ (só no editor)│
+> │   ▾ Edifícios    │ 🔎 Buscar…     │ Vista principal:              │               │
+> │     ▾ Torre      │ ▾ Armação (n) ✓│ Vigas • Torre › Tipo          │               │
+> │       Espacial…  │ ▾ Relatórios   │ [Abrir no editor]             │               │
+> │       ▾ Pavimentos│ ▾ Listagens   │ (duplo clique abre)           │               │
+> │         ▾ Tipo › Vigas, Lajes, Escadas                                            │
 > │   Critérios …    │                ├ Ocorrências │ Processamento │ Comandos ───────┤
 > ```
 

@@ -138,9 +138,9 @@ def test_janela_liga_desfazer_e_pesquisa(qtbot):
     assert alvo.valor == 0.0
     # pesquisa: texto livre executa o primeiro achado
     j.barra_topo.pesquisa.setText("restaurar layout")
-    j.painel_propriedades.hide()
+    j.painel_projeto.hide()
     j._executar_da_pesquisa(j.barra_topo.pesquisa.text())
-    assert j.painel_propriedades.isVisible()
+    assert j.painel_projeto.isVisible()
     assert j.barra_topo.pesquisa.text() == ""
     j._executar_da_pesquisa("xyzzy")
     assert "Nenhum comando" in j.statusBar().currentMessage()

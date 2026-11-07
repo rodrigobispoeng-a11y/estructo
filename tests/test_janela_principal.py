@@ -56,7 +56,8 @@ def test_arvore_tem_os_nos_do_projeto(janela):
 
 def test_vista_principal_unica_identificada_em_construcao(janela):
     from PySide6.QtWidgets import QFrame
-    assert janela.centralWidget() is janela.vista_principal     # sem a divisão Planta/3D
+    assert janela.centralWidget() is janela.abas_centrais      # sem a divisão Planta/3D
+    assert janela.abas_centrais.count() == 1 and janela.abas_centrais.widget(0) is janela.vista_principal
     aviso = janela.findChild(QFrame, "avisoConstrucao_3d")
     assert aviso is not None and aviso.isVisible()
     assert janela.findChild(QFrame, "avisoConstrucao_planta") is None
@@ -71,4 +72,11 @@ def test_comando_ainda_nao_implementado_avisa(janela, qtbot):
 def test_barra_de_estado(janela):
     assert janela.unidades.text().startswith("Unidades: tf")
     assert set(janela.capturas) == {"Ponto", "Extrem.", "Interseção", "Perpend.", "Ortog."}
-    assert janela.linha_comando.isVisible()
+    # Início: barra de navegação; linha de comando, XYZ e capturas só no editor (estudo de 07/11/2026)
+    assert not janela.linha_comando.isVisible() and janela.estado_navegacao.isVisible()
+    from estructo_ui.navegador import Alvo
+    janela.definir_projeto(__import__("estructo.modelo", fromlist=["Projeto"]).Projeto())
+    janela.abrir_editor(Alvo("Planta de formas", "Torre › Tipo", "Modelador estrutural", 2, "formas"))
+    assert janela.linha_comando.isVisible() and janela.coordenadas.isVisible()
+    assert all(c.isVisible() for c in janela.capturas.values())
+    assert not janela.estado_navegacao.isVisible()

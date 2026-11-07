@@ -18,6 +18,8 @@ class Cores:
     fundo_janela: str = "#F4F5F8"
     fundo_painel: str = "#FBFCFD"
     fundo_vista: str = "#FFFFFF"
+    fundo_vista_escuro: str = "#15191E"   # opção "fundo escuro" das vistas (como CAD/TQS)
+    texto_vista_escuro: str = "#AEB6C2"
     fundo_campo: str = "#FFFFFF"
     fundo_campo_somente_leitura: str = "#F1F3F6"
     ribbon_abas: str = "#E9ECF2"
@@ -105,10 +107,14 @@ QFrame#barraOpcoes {{ background: {c.ribbon_corpo}; border: none; border-bottom:
 QLabel#dicaBarraOpcoes {{ color: {c.texto_secundario}; }}
 QLabel#tituloVista {{ font-weight: 600; }}
 QLabel#dicaVista {{ color: {c.texto_secundario}; padding: 6px; }}
-QLabel#rotuloMiniaturas {{ background: {c.cabecalho_painel}; color: {c.texto}; font-weight: 600; padding: 4px 8px; }}
-QListWidget#miniaturas {{ background: {c.fundo_painel}; border: none; }}
-QListWidget#miniaturas::item {{ border-bottom: 1px solid {c.borda}; padding: 4px 6px; }}
-QListWidget#miniaturas::item:selected {{ background: {c.selecao_lista}; color: {c.selecao_lista_texto}; }}
+QTreeWidget#itensPasta {{ background: {c.fundo_painel}; border: none; }}
+QTreeWidget#itensPasta::item {{ border-bottom: 1px solid {c.borda}; padding: 4px 2px; }}
+QTreeWidget#itensPasta::item:selected {{ background: {c.selecao_lista}; color: {c.selecao_lista_texto}; }}
+QWidget#caminhoPasta {{ background: {c.cabecalho_painel}; }}
+QToolButton#botaoCaminho {{ padding: 2px 4px; font-weight: 600; }}
+QLabel#separadorCaminho {{ color: {c.texto_secundario}; }}
+QLineEdit#buscaPasta {{ border: none; border-bottom: 1px solid {c.borda}; padding: 4px; }}
+QToolButton#botaoAbrirEditor {{ border: 1px solid {c.petroleo}; padding: 2px 10px; margin-right: 6px; }}
 QToolBar#barraEtapas {{ background: {c.marinho}; border: none; border-top: 1px solid {c.marinho_borda};
     padding: 2px 8px; spacing: 2px; }}
 QToolBar#barraEtapas QToolButton {{ color: {c.marinho_texto}; padding: 3px 10px; }}

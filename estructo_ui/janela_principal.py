@@ -1,7 +1,8 @@
 """Janela principal do Estructo: shell do Conceito A (B.2).
 
 Barra superior azul-marinho, etapas (Projeto … BIM) na faixa logo abaixo, ribbon, painel
-Edifícios (árvore) e Itens da pasta (miniaturas em coluna, como no TQS) à esquerda, vista principal única no centro,
+Edifícios (árvore) e Itens da pasta (produtos da pasta, como no TQS) à esquerda; no centro, a aba
+Início com a vista principal e uma aba por editor aberto (ADR-0003 rev. 2);
 Propriedades à direita, Ocorrências/Processamento/Comandos embaixo e barra de estado.
 Desde 07/11/2026 (ADR-0003 rev. 1) a vista principal mostra o item escolhido na árvore e o clique
 nela abre o modelador ou o editor gráfico.
@@ -17,7 +18,7 @@ from PySide6.QtGui import QActionGroup, QKeySequence, QShortcut, QStandardItem, 
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
     QFileDialog, QMessageBox,
-    QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
+    QTabBar, QTabWidget, QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
 )
 
 import shiboken6
@@ -32,7 +33,10 @@ from estructo_ui.busca import Resultado, buscar
 from estructo_ui.comandos import RegistroComandos
 from estructo_ui.desfazer import AlterarValor
 from estructo_ui.inspector import Inspector
-from estructo_ui.navegador import GRUPOS_DO_PAVIMENTO, Alvo, PainelMiniaturas, VistaPrincipal, alvo_do_item
+from estructo_ui.navegador import (
+    PASTAS_DO_EDIFICIO, PASTAS_DO_PAVIMENTO, Alvo, EditorEmConstrucao, PainelItens, VistaPrincipal, alvo_do_item,
+    etapa_da_pasta, produtos_da_pasta,
+)
 from estructo.modelo import biblioteca
 from estructo_ui.janelas.biblioteca import JanelaAplicarBiblioteca, SubstituirPorBiblioteca
 from estructo_ui import preferencias as pref
@@ -53,7 +57,7 @@ from estructo_ui.tema.qt import icone, icone_claro
 TITULO = "ESTRUCTO"
 SEM_PROJETO = "Sem projeto"
 ETAPA_INICIAL = 2  # Modelo, como no Conceito A
-VERSAO_LAYOUT = 3  # aumentar quando a disposição padrão dos painéis mudar
+VERSAO_LAYOUT = 4  # aumentar quando a disposição padrão dos painéis mudar
 NOS_PROJETO = (
     ("Edifícios", "edificio"), ("Critérios", "criterios"), ("Materiais", "materiais"), ("Seções", "viga"),
     ("Vistas", "planta"), ("Ações", "cargas"), ("Modelo analítico", "eixos"),
@@ -165,10 +169,18 @@ class JanelaPrincipal(QMainWindow):
         for id_, botao in self.barra_topo.botoes.items():
             botao.clicked.connect(lambda _=False, i=id_: self.registro.executar(i))
 
-        # Centro: vista principal única do item escolhido na árvore (ADR-0003 rev. 1)
+        # Centro: aba Início (vista do item escolhido) + uma aba por editor aberto (ADR-0003 rev. 2)
         self.vista_principal = VistaPrincipal()
         self.vista_principal.abrirEditor.connect(self.abrir_editor)
-        self.setCentralWidget(self.vista_principal)
+        self.vista_principal.definir_fundo_escuro(self.preferencias.vista_escura)
+        self.abas_centrais = QTabWidget()
+        self.abas_centrais.setObjectName("vistas")
+        self.abas_centrais.setTabsClosable(True)
+        self.abas_centrais.setMovable(True)
+        self.abas_centrais.addTab(self.vista_principal, icone("edificio"), "Início")
+        self.abas_centrais.tabBar().setTabButton(0, QTabBar.ButtonPosition.RightSide, None)   # Início não fecha
+        self.abas_centrais.tabCloseRequested.connect(self.fechar_editor)
+        self.setCentralWidget(self.abas_centrais)
 
         # Painéis
         self.painel_projeto = self._dock("Edifícios", "painelProjeto", self._conteudo_projeto(),
@@ -195,6 +207,7 @@ class JanelaPrincipal(QMainWindow):
         self.resizeDocks([self.painel_ocorrencias], [130], Qt.Orientation.Vertical)
 
         self._montar_barra_de_estado()
+        self.abas_centrais.currentChanged.connect(lambda *_: self._aplicar_perfil_de_area())
 
         self.menu_paineis = QMenu("Painéis", self)
         for dock in self.paineis():
@@ -213,6 +226,7 @@ class JanelaPrincipal(QMainWindow):
         self._geometria_padrao = self.saveGeometry()
         self._estado_padrao = self.saveState(VERSAO_LAYOUT)
         self.restaurar_layout_do_usuario()
+        self._aplicar_perfil_de_area()
         self._configurar_recuperacao()
         self._avisar_recuperacao()
 
@@ -258,24 +272,18 @@ class JanelaPrincipal(QMainWindow):
         self.arvore.expandAll()
         self.arvore.setSelectionMode(QTreeView.SelectionMode.ExtendedSelection)
         self.arvore.doubleClicked.connect(self._ao_clicar_duas_vezes)
+        self.arvore.clicked.connect(self._ao_clicar_na_arvore)
         coluna.addWidget(self.arvore, 1)
         caixa.setMinimumWidth(220)
         return caixa
 
     def _conteudo_itens_da_pasta(self) -> QWidget:
-        """Coluna ao lado da árvore com os itens da pasta selecionada (Gerenciador do TQS)."""
-        self.miniaturas = PainelMiniaturas()
-        self.miniaturas.itemEscolhido.connect(self.selecionar_na_arvore)
-        self.miniaturas.itemAberto.connect(self._abrir_editor_do_dado)
-        caixa = QWidget()
-        coluna = QVBoxLayout(caixa)
-        coluna.setContentsMargins(0, 0, 0, 0)
-        coluna.setSpacing(0)
-        self.rotulo_pasta = QLabel("—")
-        self.rotulo_pasta.setObjectName("rotuloMiniaturas")
-        coluna.addWidget(self.rotulo_pasta)
-        coluna.addWidget(self.miniaturas, 1)
-        return caixa
+        """Coluna ao lado da árvore com os produtos da pasta escolhida (Gerenciador do TQS)."""
+        self.itens = PainelItens()
+        self.itens.itemEscolhido.connect(self.vista_principal.mostrar)
+        self.itens.itemAberto.connect(self.abrir_editor)
+        self.itens.pastaEscolhida.connect(self.selecionar_na_arvore)
+        return self.itens
 
     def _conteudo_propriedades(self) -> QWidget:
         self.inspector = Inspector()
@@ -294,19 +302,26 @@ class JanelaPrincipal(QMainWindow):
         self.texto_estado.setObjectName("textoEstado")
         linha.addWidget(self.texto_estado)
         barra.addWidget(self.estado_modelo)
-        barra.addWidget(QLabel("Comando:"))
+        # Início (gerenciador): edifício, pavimento e item atual; editor: comando, XYZ e capturas
+        self.estado_navegacao = QLabel("")
+        self.estado_navegacao.setObjectName("estadoNavegacao")
+        barra.addWidget(self.estado_navegacao, 1)
+        rotulo_comando = QLabel("Comando:")
+        # permanentes: a mensagem temporária da barra não esconde a linha de comando do editor
+        barra.addPermanentWidget(rotulo_comando)
         self.linha_comando = QLineEdit()
         self.linha_comando.setObjectName("linhaComando")
         self.linha_comando.setPlaceholderText("digite um comando")
         self.linha_comando.setMinimumWidth(160)
-        barra.addWidget(self.linha_comando, 1)
+        barra.addPermanentWidget(self.linha_comando, 1)
         self.coordenadas = QLabel("X = —   Y = —   Z = —")
         self.coordenadas.setObjectName("coordenadas")
         barra.addPermanentWidget(self.coordenadas)
         self.unidades = QLabel("Unidades: tf · m · cm")
         self.unidades.setObjectName("unidades")
         barra.addPermanentWidget(self.unidades)
-        barra.addPermanentWidget(QLabel("Capturas:"))
+        rotulo_capturas = QLabel("Capturas:")
+        barra.addPermanentWidget(rotulo_capturas)
         self.capturas: dict[str, QCheckBox] = {}
         for nome, marcado in (("Ponto", True), ("Extrem.", True), ("Interseção", True),
                               ("Perpend.", False), ("Ortog.", False)):
@@ -314,6 +329,8 @@ class JanelaPrincipal(QMainWindow):
             caixa.setChecked(marcado)
             barra.addPermanentWidget(caixa)
             self.capturas[nome] = caixa
+        self._estado_de_editor = [rotulo_comando, self.linha_comando, self.coordenadas, rotulo_capturas,
+                                  *self.capturas.values()]
 
     # --- layout (B.3) --------------------------------------------------------------------
     def paineis(self) -> list[QDockWidget]:
@@ -341,6 +358,7 @@ class JanelaPrincipal(QMainWindow):
             dock.setFloating(False)
             dock.show()
         self.painel_ocorrencias.raise_()
+        self._aplicar_perfil_de_area()
         self.statusBar().showMessage("Layout padrão restaurado", 4000)
 
     def closeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
@@ -368,8 +386,8 @@ class JanelaPrincipal(QMainWindow):
                 self.inspector.mostrar(DESCRICAO_PROJETO, [atributos_do_projeto(self.projeto)],
                                        self.projeto.obra.nome or "(obra sem nome)")
         elif len(itens) == 1 and isinstance(itens[0].data(), tuple) and itens[0].data()[0] == "grupo":
-            self.inspector.limpar(itens[0].text(), "Os elementos entram com o modelador (G05A). "
-                                  "Clique na vista principal para abrir o editor.")
+            self.inspector.limpar(itens[0].text(), "Os elementos e suas propriedades entram com o "
+                                  "editor (G05A).")
         elif len(itens) == 1:
             self.inspector.limpar(itens[0].text(), "Os dados deste item entram nas janelas de entrada da Fase C.")
         else:
@@ -433,7 +451,9 @@ class JanelaPrincipal(QMainWindow):
             self._estado("ok", "Dados do projeto completos")
 
     def _atualizar_no_edificios(self) -> None:
-        """Árvore de edifícios: Edifício › Pavimento (de cima para baixo) › Formas, Pilares, Vigas, Lajes."""
+        """Árvore como no Gerenciador do TQS (ADR-0003 rev. 2): Edifício › Espacial, Pilares,
+        Fundações, Pavimentos › pavimento (de cima para baixo; a planta de formas é o próprio
+        pavimento) › Vigas, Lajes, Escadas."""
         no = self.nos["Edifícios"]
         no.removeRows(0, no.rowCount())
         self._rotulos = {"": self.nome_do_projeto()}
@@ -443,36 +463,45 @@ class JanelaPrincipal(QMainWindow):
             item_e = QStandardItem(icone("edificio"), e.nome or "(sem nome)")
             item_e.setData(("edificio", e.id))
             self._rotulos[e.id] = e.nome or "(sem nome)"
+            for chave, nome, nome_icone in PASTAS_DO_EDIFICIO:
+                item = QStandardItem(icone(nome_icone), nome)
+                item.setData(("pasta_edificio", e.id, chave))
+                item_e.appendRow(item)
+            item_pavs = QStandardItem(icone("pavimentos"), "Pavimentos")
+            item_pavs.setData(("pavimentos", e.id))
             for pav in sorted(e.pavimentos, key=lambda p: -p.cota):
                 rotulo = pav.nome if pav.repeticoes == 1 else f"{pav.nome} (×{pav.repeticoes})"
                 self._rotulos[pav.id] = rotulo or "(sem nome)"
                 item_p = QStandardItem(icone("pavimento"), rotulo)
                 item_p.setData(("pavimento", e.id, pav.id))
-                for chave, nome, nome_icone in GRUPOS_DO_PAVIMENTO:
+                for chave, nome, nome_icone in PASTAS_DO_PAVIMENTO:
                     item_g = QStandardItem(icone(nome_icone), nome)
                     item_g.setData(("grupo", e.id, pav.id, chave))
                     item_p.appendRow(item_g)
-                item_e.appendRow(item_p)
+                item_pavs.appendRow(item_p)
+            item_e.appendRow(item_pavs)
             no.appendRow(item_e)
         self.arvore.expand(no.index())
         for linha in range(no.rowCount()):
-            self.arvore.expand(no.child(linha).index())
+            edificio = no.child(linha)
+            self.arvore.expand(edificio.index())
+            self.arvore.expand(edificio.child(edificio.rowCount() - 1).index())   # Pavimentos
 
-    # --- vista principal e miniaturas (ADR-0003 rev. 1) --------------------------------------
-    def _subpasta(self, item: QStandardItem) -> list[tuple[str, str, object]]:
-        """Itens da subpasta do nó: os filhos com vista; num nó sem filhos, os irmãos."""
-        def com_vista(pai):
-            resultado = []
-            for linha in range(pai.rowCount()):
-                filho = pai.child(linha)
-                alvo = alvo_do_item(filho.data(), self._rotulos)
-                if alvo is not None:
-                    resultado.append((filho.text(), alvo.miniatura, filho.data()))
-            return resultado
-        itens = com_vista(item)
-        if not itens and item.parent() is not None:
-            itens = com_vista(item.parent())
-        return itens
+    def pavimentos_do_edificio(self, edificio: QStandardItem) -> list[QStandardItem]:
+        """Nós de pavimento de um edifício na árvore, de cima para baixo."""
+        pasta = edificio.child(edificio.rowCount() - 1)
+        return [pasta.child(i) for i in range(pasta.rowCount())]
+
+    # --- tela inicial: itens da pasta, vista e editores (ADR-0003 rev. 2) ---------------------
+    def _caminho(self, item: QStandardItem) -> list[tuple[str, object]]:
+        """Caminho clicável da coluna; a pasta intermediária "Pavimentos" fica de fora para caber."""
+        caminho, atual = [], item
+        while item is not None and item is not self.item_projeto:
+            dado = item.data()
+            if item is atual or not (isinstance(dado, tuple) and dado[0] == "pavimentos"):
+                caminho.append((item.text(), dado))
+            item = item.parent()
+        return list(reversed(caminho))
 
     def _atualizar_vista(self, itens: list[QStandardItem]) -> None:
         if not shiboken6.isValid(self.vista_principal):
@@ -487,33 +516,84 @@ class JanelaPrincipal(QMainWindow):
             item = self.nos["Edifícios"]   # nada selecionado: a estrutura inteira
         if self.projeto is None:
             self.vista_principal.mostrar(None)
-            self.miniaturas.mostrar([])
-            self.rotulo_pasta.setText("—")
+            self.itens.mostrar([], [])
+            self._atualizar_estado_navegacao()
             return
-        self.vista_principal.mostrar(alvo_do_item(item.data(), self._rotulos))
-        itens = self._subpasta(item)
-        self.miniaturas.mostrar(itens, atual=item.data())
-        # título da coluna = a pasta cujos itens aparecem (o nó, ou o pai quando o nó não tem filhos)
-        pasta = item if item.hasChildren() or item.parent() is None else item.parent()
-        self.rotulo_pasta.setText(pasta.text() if pasta is not self.nos["Edifícios"] else "Edifícios")
+        alvo = alvo_do_item(item.data(), self._rotulos)
+        self.vista_principal.mostrar(alvo)
+        filhos = [item.child(i).data() for i in range(item.rowCount())]
+        self.itens.mostrar(self._caminho(item), produtos_da_pasta(item.data(), self._rotulos, filhos), atual=alvo)
+        self._atualizar_estado_navegacao()
 
-    def _abrir_editor_do_dado(self, dado) -> None:
-        alvo = alvo_do_item(dado, self._rotulos)
-        if alvo is not None:
-            self.abrir_editor(alvo)
+    def _ao_clicar_na_arvore(self, indice) -> None:
+        """Clique do usuário numa pasta: a etapa (e a aba) dela vem junto, como a aba do sistema
+        ativo no TQS (decisão 2a). Só no clique; trocar de pavimento ou selecionar por código não muda."""
+        item = self.modelo_arvore.itemFromIndex(indice)
+        destino = etapa_da_pasta(item.data()) if item is not None else None
+        if destino is None:
+            return
+        numero, aba = destino
+        if numero != self.etapa_atual:
+            self.trocar_etapa(numero)
+        if aba is not None:
+            for i in range(self.ribbon.count()):
+                if self.ribbon.tabText(i) == aba:
+                    self.ribbon.setCurrentIndex(i)
+                    break
 
     def abrir_editor(self, alvo: Alvo) -> None:
-        """Clique na vista: modelador (estrutura, pavimento, formas) ou editor gráfico do elemento.
-
-        Os dois ainda não existem (G05A e G10A): troca para a etapa do editor e avisa."""
-        if self.projeto is None:
+        """Duplo clique na vista, botão "Abrir no …" ou duplo clique num item: abre o editor numa
+        aba da janela (decisão 1a). Os editores ainda não existem (G05A e G10A): a aba avisa."""
+        if self.projeto is None or alvo is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return
+        for i in range(1, self.abas_centrais.count()):
+            aba = self.abas_centrais.widget(i)
+            if isinstance(aba, EditorEmConstrucao) and aba.alvo.chave == alvo.chave:
+                self.abas_centrais.setCurrentIndex(i)
+                break
+        else:
+            editor = EditorEmConstrucao(alvo)
+            rotulo = f"{'Modelador' if alvo.modelador else alvo.titulo} • {alvo.local}" if alvo.local else alvo.editor
+            indice = self.abas_centrais.addTab(editor, rotulo)
+            self.abas_centrais.setTabToolTip(indice, f"{alvo.editor} • {alvo.local}")
+            self.abas_centrais.setCurrentIndex(indice)
         self.trocar_etapa(alvo.etapa)
         local = f" ({alvo.local})" if alvo.local else ""
-        mensagem = f"{alvo.nome_do_editor}{local}: em construção"
-        self.lista_comandos.addItem(mensagem)
-        self.statusBar().showMessage(mensagem, 5000)
+        mensagem = f"{alvo.editor}{local}: em construção"
+        self.lista_comandos.addItem(mensagem)   # a própria aba avisa; a barra de estado fica livre
+
+    def fechar_editor(self, indice: int) -> None:
+        if indice > 0:
+            editor = self.abas_centrais.widget(indice)
+            self.abas_centrais.removeTab(indice)
+            editor.deleteLater()
+
+    def no_editor(self) -> bool:
+        return self.abas_centrais.currentIndex() > 0
+
+    def _aplicar_perfil_de_area(self) -> None:
+        """Perfil de área de trabalho: no Início, Itens da pasta e barra de estado de navegação;
+        no editor, Propriedades e a barra de estado de desenho (decisões 3 e 5 do estudo)."""
+        editor = self.no_editor()
+        self.painel_itens.setVisible(not editor)
+        self.painel_propriedades.setVisible(editor)
+        self.estado_navegacao.setVisible(not editor)
+        for w in self._estado_de_editor:
+            w.setVisible(editor)
+        self._atualizar_estado_navegacao()
+
+    def _atualizar_estado_navegacao(self) -> None:
+        alvo = self.vista_principal.alvo
+        if self.projeto is None or alvo is None:
+            self.estado_navegacao.setText("")
+            return
+        partes = alvo.local.split(" › ") if alvo.local else []
+        rotulo = "Obra" if partes == [self._rotulos.get("")] else "Edifício"
+        texto = f"{rotulo}: {partes[0]}" if partes else ""
+        if len(partes) > 1:
+            texto += f"   Pavimento: {partes[1]}"
+        self.estado_navegacao.setText(f"{texto}   Item: {alvo.titulo}".strip())
 
     def _atualizar_no_criterios(self) -> None:
         no = self.nos["Critérios"]
@@ -555,8 +635,8 @@ class JanelaPrincipal(QMainWindow):
             self.editar_durabilidade()
         elif isinstance(dado, tuple) and dado[0] in ("edificio", "pavimento"):
             self.editar_edificio(dado[1])
-        elif isinstance(dado, tuple) and dado[0] == "grupo":
-            self._abrir_editor_do_dado(dado)
+        elif isinstance(dado, tuple) and dado[0] in ("grupo", "pasta_edificio"):
+            self.abrir_editor(alvo_do_item(dado, self._rotulos))
 
     def editar_edificio(self, edificio_id: str | None = None) -> None:
         """Abre Edifício e pavimentos (C.3). Sem edifício no projeto, cria o primeiro."""
@@ -630,6 +710,7 @@ class JanelaPrincipal(QMainWindow):
         if janela.exec():
             janela.aplicar_atalhos()
             self.preferencias = janela.preferencias()
+            self.vista_principal.definir_fundo_escuro(self.preferencias.vista_escura)
             pref.gravar(self.configuracoes, self.preferencias)
             self._configurar_recuperacao()
             self.statusBar().showMessage("Configurações gravadas", 4000)
@@ -1074,8 +1155,7 @@ class JanelaPrincipal(QMainWindow):
     def _opcoes_aceitas(self, id_comando: str, _valores: dict) -> None:
         rotulo = self.registro.obter(id_comando).rotulo
         mensagem = f"{rotulo}: opções aceitas; o lançamento na planta entra com as vistas (G02)"
-        self.lista_comandos.addItem(mensagem)
-        self.statusBar().showMessage(mensagem, 5000)
+        self.lista_comandos.addItem(mensagem)   # a própria aba avisa; a barra de estado fica livre
 
     def _opcoes_recusadas(self, _id_comando: str, campos: list) -> None:
         self.statusBar().showMessage(f"Corrija antes de continuar: {', '.join(campos)}", 5000)

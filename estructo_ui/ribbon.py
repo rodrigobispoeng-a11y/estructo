@@ -106,6 +106,8 @@ ETAPAS: tuple[Etapa, ...] = (
     Etapa(1, "Projeto", "edificio", (
         AbaRibbon("Projeto", (
             GrupoRibbon("Dados", (_g("projeto.edificio", "Edifício", "edificio", palavras=("obra", "dados")),
+                                  _p("projeto.novo_edificio", "Novo edifício", "edificio",
+                                     palavras=("template", "criar edifício", "duplicar")),
                                   _p("projeto.pavimentos", "Pavimentos", "pavimentos", palavras=("níveis", "pé-direito")))),
             GrupoRibbon("Materiais e seções", (_g("projeto.materiais", "Materiais", "materiais",
                                                   palavras=("concreto", "aço", "fck")),

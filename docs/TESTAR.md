@@ -27,7 +27,7 @@ As capturas de referência estão em `docs/capturas/` (geradas em Linux, fonte d
 
 **1. Shell e etapas** (captura `B2`, `D2B-1-2`)
 - [ ] A janela abre na etapa **2 Modelo**, abas Estrutura, Referências, Editar, Instalações, Ver.
-- [ ] `Ctrl+1` a `Ctrl+8` trocam de etapa; a faixa de etapas (abaixo da barra azul) marca a etapa atual; o texto da barra azul mostra "Etapa › Aba".
+- [ ] `Ctrl+1` a `Ctrl+8` trocam de etapa; a faixa de etapas (abaixo da barra azul, sem números) marca a etapa atual; o texto da barra azul mostra "Etapa › Aba".
 - [ ] A lateral esquerda é o painel **Edifícios**: Obra › Edifícios › Edifício › Espacial, Pilares, Fundações, Pavimentos › pavimento › Vigas, Lajes, Escadas (como no TQS). Ao lado, a coluna **Itens da pasta** mostra os produtos da pasta em seções recolhíveis, com busca, caminho clicável no topo e marca de estado (captura `NAV-1`).
 - [ ] Clicar com o mouse numa pasta troca a etapa: Vigas, Lajes, Pilares, Fundações, Escadas vão para 5 Dimensionamento na aba do elemento; Espacial para 4 Análise; edifício e pavimento para 2 Modelo.
 - [ ] O centro tem a aba **Início** (não fecha): mostra o item escolhido, só para ver. Clique simples não abre nada; duplo clique na vista ou o botão "Abrir no modelador / Abrir no editor" abre uma aba nova ao lado ("em construção"), e abrir de novo o mesmo item volta à aba existente (captura `D2E-1`).
@@ -37,6 +37,14 @@ As capturas de referência estão em `docs/capturas/` (geradas em Linux, fonte d
 - [ ] **≡ Arquivo** tem Novo projeto, Abrir projeto, Salvar projeto e Preferências.
 - [ ] **Processar** (ou `F5`) diz "em construção" no painel Comandos. Nenhuma tela mostra resultado de engenharia.
 - [ ] Arraste e feche painéis, feche e reabra o programa: o layout volta. Ver › Restaurar layout padrão desfaz.
+
+**1A. Dados do edifício** (capturas `C3`, `EDIF-2`)
+- [ ] Projeto novo (Ctrl+N): ao concluir, abre "Dados do edifício" com o corte esquemático à esquerda e as abas Gerais, Modelo, Pavimentos, Materiais, Cobrimentos e Critérios.
+- [ ] Uso só da lista; Norma 2023 + Emenda 2026 ou 2014; Fundação blocos ou sapatas muda o desenho do corte; Modelo IV ou VI.
+- [ ] Na aba Pavimentos, selecionar um pavimento hachura em cinza claro as ocorrências dele no corte; as colunas de fck em branco usam o fck do edifício.
+- [ ] Cobrimentos mostra a norma por elemento, inclusive em contato com o solo e com a água; substituir exige justificativa.
+- [ ] Critérios lista os valores do edifício (cópia do padrão). Salvar como template e Criar com base em template preenchem a janela. Projeto › Dados › Novo edifício cria outro edifício (Ctrl+Z desfaz).
+- [ ] Em Ocorrências aparecem os avisos de auditoria (uso, vento).
 
 **2. Projeto** (capturas `C2` a `C8`)
 - [ ] Arquivo › Novo projeto: o assistente pede obra, unidades (TQS por padrão: tf, tf·m) e norma **NBR 6118:2023 + Emenda 2026**.

@@ -82,11 +82,20 @@ def criar(nome: str):
     if nome == "edificio":
         from estructo.modelo import Edificio, Pavimento
         from estructo_ui.janelas.edificio import JanelaEdificio
-        exemplo = Edificio("Torre (exemplo)", pavimentos=[
+        exemplo = Edificio("Torre (exemplo)", "Residencial", pavimentos=[
+            Pavimento("Fundação", -1.5, 1.5, "Fundação"),
             Pavimento("Térreo", 0.0, 3.0, "Térreo"), Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8),
             Pavimento("Cobertura", 26.04, 3.0, "Cobertura")])
         janela = JanelaEdificio(exemplo)
         janela.tabela.selectRow(1)
+        janela.abas.setCurrentIndex(2)      # Pavimentos
+        return janela
+    if nome == "edificio_sapatas":
+        janela = criar("edificio")
+        janela.fundacao.setCurrentText("Sapatas")
+        janela.botoes_modelo["VI"].setChecked(True)
+        janela.tabela.selectRow(2)
+        janela.abas.setCurrentIndex(4)      # Cobrimentos
         return janela
     if nome == "materiais":
         from estructo.modelo import Obra, Projeto

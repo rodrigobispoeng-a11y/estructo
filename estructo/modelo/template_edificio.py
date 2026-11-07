@@ -1,0 +1,116 @@
+"""Templates de edifício (pedido do Eng. Rodrigo, 07/11/2026). Sem Qt.
+
+Um template guarda os dados do edifício (uso, norma, fundação, modelo, materiais, durabilidade,
+pavimentos, corpos e juntas) e os valores dos critérios do edifício. Criar com base em template
+gera ids novos: o edifício novo não fica ligado ao template nem ao edifício de origem.
+Formato JSON provisório, como o arquivo de projeto (o formato definitivo sai de ADR).
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+from typing import Any
+
+from estructo.modelo import Corpo, Edificio, Junta, Pavimento, Projeto, novo_id
+
+FORMATO = "estructo-template-edificio"
+VERSAO_FORMATO = 1
+EXTENSAO = ".estedf"
+
+
+class TemplateInvalido(ValueError):
+    pass
+
+
+@dataclass
+class TemplateEdificio:
+    edificio: Edificio
+    criterios: dict[str, float] = field(default_factory=dict)   # chave → valor (escopo edifício)
+
+
+def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
+    criterios = {}
+    if projeto is not None:
+        criterios = {c.chave: float(c.valor) for c in projeto.criterios
+                     if c.escopo == "edifício" and c.alvo == edificio.id}
+    return TemplateEdificio(copy.deepcopy(edificio), criterios)
+
+
+def salvar(template: TemplateEdificio, caminho: str | os.PathLike) -> Path:
+    destino = Path(caminho)
+    dados = {"formato": FORMATO, "versao_formato": VERSAO_FORMATO,
+             "edificio": asdict(template.edificio), "criterios": template.criterios}
+    destino.write_text(json.dumps(dados, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+    return destino
+
+
+def _construir(classe, dados: Any, caminho: str):
+    if not isinstance(dados, dict):
+        raise TemplateInvalido(f"{caminho}: esperado objeto")
+    desconhecidos = set(dados) - {f.name for f in fields(classe)}
+    if desconhecidos:
+        raise TemplateInvalido(f"{caminho}: campos desconhecidos {sorted(desconhecidos)}")
+    try:
+        return classe(**dados)
+    except TypeError as erro:
+        raise TemplateInvalido(f"{caminho}: {erro}") from erro
+
+
+def ler(caminho: str | os.PathLike) -> TemplateEdificio:
+    try:
+        dados = json.loads(Path(caminho).read_text(encoding="utf-8"))
+    except json.JSONDecodeError as erro:
+        raise TemplateInvalido(f"JSON inválido: {erro}") from erro
+    if not isinstance(dados, dict) or dados.get("formato") != FORMATO:
+        raise TemplateInvalido("não é um template de edifício do Estructo")
+    if dados.get("versao_formato") != VERSAO_FORMATO:
+        raise TemplateInvalido(f"versão {dados.get('versao_formato')} não suportada")
+    bruto = dict(dados.get("edificio") or {})
+    bruto["pavimentos"] = [_construir(Pavimento, p, f"pavimentos[{k}]") for k, p in enumerate(bruto.get("pavimentos", []))]
+    bruto["corpos"] = [_construir(Corpo, c, f"corpos[{k}]") for k, c in enumerate(bruto.get("corpos", []))]
+    bruto["juntas"] = [_construir(Junta, j, f"juntas[{k}]") for k, j in enumerate(bruto.get("juntas", []))]
+    edificio = _construir(Edificio, bruto, "edificio")
+    criterios = dados.get("criterios") or {}
+    if not isinstance(criterios, dict) or not all(isinstance(v, (int, float)) for v in criterios.values()):
+        raise TemplateInvalido("criterios: esperado chave → número")
+    return TemplateEdificio(edificio, {k: float(v) for k, v in criterios.items()})
+
+
+def novo_edificio(template: TemplateEdificio, nome: str | None = None) -> Edificio:
+    """Cópia do edifício do template com ids novos (pavimentos, corpos e juntas religadas)."""
+    e = copy.deepcopy(template.edificio)
+    e.id = novo_id()
+    if nome:
+        e.nome = nome
+    for p in e.pavimentos:
+        p.id = novo_id()
+    return _religar(e, template.edificio)
+
+
+def _religar(e: Edificio, origem: Edificio) -> Edificio:
+    ids = {}
+    for antigo, corpo in zip(origem.corpos, e.corpos):
+        corpo.id = novo_id()
+        ids[antigo.id] = corpo.id
+    for junta in e.juntas:
+        junta.id = novo_id()
+        junta.corpo_a, junta.corpo_b = ids.get(junta.corpo_a, ""), ids.get(junta.corpo_b, "")
+    return e
+
+
+def aplicar_criterios(projeto: Projeto, edificio: Edificio, criterios: dict[str, float]) -> None:
+    """Põe os valores do template nos critérios do edifício (que já existem como cópia do padrão)."""
+    from estructo.criterios import POR_CHAVE
+    from estructo.modelo import Criterio
+    proprios = {c.chave: c for c in projeto.criterios if c.escopo == "edifício" and c.alvo == edificio.id}
+    for chave, valor in criterios.items():
+        d = POR_CHAVE.get(chave)
+        if d is None or "edifício" not in d.escopos or not d.valido(valor):
+            continue
+        if chave in proprios:
+            proprios[chave].valor, proprios[chave].autor = valor, "template"
+        else:
+            projeto.criterios.append(Criterio(chave, valor, "edifício", edificio.id, "template"))

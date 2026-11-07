@@ -1,12 +1,14 @@
 """Projeto (ENT-01): descrição para o inspector e assistente "Novo projeto" curto (C.2)."""
 from __future__ import annotations
 
+from datetime import date
+
 from PySide6.QtWidgets import (
     QComboBox, QFormLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout, QWizard,
     QWizardPage,
 )
 
-from estructo.modelo import ERRO, PERFIS_NORMA, Edificio, Obra, Projeto, validar
+from estructo.modelo import ERRO, PERFIS_NORMA, Edificio, Obra, Projeto, adicionar_edificio, edificio_padrao, validar
 from estructo.propriedades import ESCOLHA, NUMERO, TEXTO, DescricaoObjeto, Propriedade
 from estructo.unidades import PERFIS, unidade_de_apresentacao
 from estructo_ui.adaptador import Atributos, lista_para_texto, texto_para_lista
@@ -142,7 +144,7 @@ class AssistenteNovoProjeto(QWizard):
             referencial_altimetrico=self.referencial.text().strip(),
         )
         if self.edificio.text().strip():
-            projeto.edificios.append(Edificio(self.edificio.text().strip()))
+            adicionar_edificio(projeto, edificio_padrao(projeto, self.edificio.text().strip()), date.today().strftime("%d/%m/%Y"))
         return projeto
 
     def _ao_mudar_pagina(self, _id: int) -> None:

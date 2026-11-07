@@ -17,3 +17,11 @@ def sem_dialogos_bloqueantes(monkeypatch):
     from PySide6.QtWidgets import QMessageBox
     monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Discard))
     monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Ok))
+
+
+@pytest.fixture(autouse=True)
+def dados_do_edificio_sem_bloquear(monkeypatch):
+    """Criar projeto abre os Dados do edifício (07/11/2026); nos testes a janela não bloqueia.
+    Testes que precisam da janela trocam `exec` por conta própria."""
+    from estructo_ui.janelas.edificio import JanelaEdificio
+    monkeypatch.setattr(JanelaEdificio, "exec", lambda self: 0)

@@ -65,6 +65,32 @@ central dividida em Planta e 3D. Mudou só a disposição; as dez decisões cont
 - Enquanto não houver renderer (ADR do G02), a vista e os editores ficam "em construção" e as
   miniaturas são esquemas fixos por tipo, não o modelo do usuário.
 
+## Revisão 2 — 07/11/2026 (estudo Estructo × TQS, recomendações adotadas)
+O Eng. Rodrigo adotou as recomendações do estudo comparativo com o Gerenciador do TQS (Claude Doc
+"Estructo × TQS: estudo do layout da tela inicial"). Muda o comportamento da Revisão 1:
+- **Editor em aba da mesma janela (1a):** a área central é um conjunto de abas; "Início" é a vista
+  principal e não fecha. Abrir um editor cria (ou reabre) uma aba "Vigas • Torre › Tipo",
+  "Modelador • Torre › Tipo" etc. Não há janela separada como no TQS.
+- **Início só para ver (3a):** clique simples na árvore ou na coluna seleciona e mostra; abrir o
+  editor é duplo clique (na vista, na árvore ou no item da coluna) ou o botão "Abrir no
+  modelador / Abrir no editor" da vista. Clique simples na vista não abre mais nada.
+- **Pasta muda a etapa (2a):** clicar (com o mouse) numa pasta da árvore leva à etapa e à aba
+  dela: Edifício, Pavimentos e pavimento → Modelo; Espacial → Análise; Pilares, Fundações,
+  Vigas, Lajes, Escadas → Dimensionamento, na aba do elemento. Seleção feita pelo programa
+  (busca, abrir projeto) não troca a etapa.
+- **Árvore como no TQS (4a):** Edifício › Espacial, Pilares, Fundações, Pavimentos › pavimento ›
+  Vigas, Lajes, Escadas. Pilares e fundações ficam no edifício porque atravessam pavimentos; a
+  planta de formas é o próprio pavimento (abre o modelador).
+- **Coluna Itens da pasta:** mostra os produtos da pasta (desenhos, relatórios, listagens,
+  plantas), não repete as subpastas da árvore. Seções recolhíveis com contagem, campo de busca,
+  caminho clicável no topo (a pasta "Pavimentos" fica de fora para caber) e marca de estado por
+  item (✓ em dia, ⚠ desatualizado, ✎ editado, ○ sem cálculo). Enquanto não houver cálculo, as
+  seções de armação aparecem vazias ("nenhum item ainda"). Miniaturas de 72 px.
+- **Perfis de área de trabalho:** no Início aparecem Itens da pasta e uma barra de estado de
+  navegação (Edifício, Pavimento, Item); no editor aparecem Propriedades e a barra de desenho
+  (linha de comando, X/Y/Z, capturas). Propriedades deixa de aparecer no Início.
+- **Fundo da vista (5a):** branco por padrão; opção "Fundo escuro nas vistas" nas Preferências.
+
 ## Condição de revisão
 Rever se o teste dos 20 comandos (seção 6 do documento) falhar no protótipo, ou se alguma etapa
 precisar de mais de 7 abas.

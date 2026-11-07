@@ -1,13 +1,14 @@
-"""ADR-0003 rev. 1 (07/11/2026): árvore de edifícios com miniaturas e vista principal única.
+"""Tela inicial no modelo do Gerenciador do TQS (ADR-0003 rev. 2, estudo de 07/11/2026).
 
-Teste de tela, sem cálculo: a vista mostra o item escolhido e o clique abre o modelador ou o
-editor gráfico (ainda "em construção")."""
+Teste de tela, sem cálculo: árvore com as pastas do TQS, coluna com os produtos da pasta,
+vista só para ver, editor numa aba, perfil de área e etapa trazida pela pasta."""
 import pytest
-from PySide6.QtCore import QItemSelectionModel, QPoint, Qt
+from PySide6.QtCore import QItemSelectionModel, Qt
+from PySide6.QtWidgets import QTreeWidgetItem
 
 from estructo.modelo import Edificio, Obra, Pavimento, Projeto
 from estructo_ui.janela_principal import JanelaPrincipal
-from estructo_ui.navegador import alvo_do_item
+from estructo_ui.navegador import Alvo, EditorEmConstrucao, alvo_do_item, etapa_da_pasta, produtos_da_pasta
 
 SEL = QItemSelectionModel.SelectionFlag
 
@@ -28,100 +29,177 @@ def _selecionar(janela, item):
     janela.arvore.selectionModel().select(item.index(), SEL.ClearAndSelect)
 
 
+def _clicar(janela, item):
+    """Clique do usuário: seleciona e emite o clicked da árvore (que traz a etapa)."""
+    _selecionar(janela, item)
+    janela.arvore.clicked.emit(item.index())
+
+
+def _torre(janela):
+    return janela.nos["Edifícios"].child(0)
+
+
 def _tipo(janela):
-    return janela.nos["Edifícios"].child(0).child(0)   # Torre › Tipo (de cima para baixo)
+    return janela.pavimentos_do_edificio(_torre(janela))[0]   # Tipo (×8), de cima para baixo
 
 
-def test_sem_projeto_vista_orienta_e_clique_nao_abre_nada(qtbot):
+def _filhos(item):
+    return [item.child(i).text() for i in range(item.rowCount())]
+
+
+# --- árvore -------------------------------------------------------------------------------
+def test_arvore_no_modelo_do_tqs(janela):
+    torre = _torre(janela)
+    assert _filhos(torre) == ["Espacial", "Pilares", "Fundações", "Pavimentos"]   # decisão 4a
+    assert [p.text() for p in janela.pavimentos_do_edificio(torre)] == ["Tipo (×8)", "Térreo"]
+    assert _filhos(_tipo(janela)) == ["Vigas", "Lajes", "Escadas"]   # a planta de formas é o pavimento
+
+
+# --- coluna de itens -------------------------------------------------------------------------
+def test_sem_projeto_vista_orienta_e_coluna_vazia(qtbot):
     j = JanelaPrincipal()
     qtbot.addWidget(j)
     j.show()
     assert j.vista_principal.alvo is None
     assert "Abra um projeto" in j.vista_principal.dica.text()
-    assert j.miniaturas.count() == 0
-    qtbot.mouseClick(j.vista_principal.corpo, Qt.MouseButton.LeftButton)
-    assert j.lista_comandos.count() == 0
+    assert j.itens.rotulos() == [] and not j.vista_principal.botao_abrir.isEnabled()
 
 
-def test_arvore_de_edificios_tem_grupos_por_pavimento(janela):
-    torre = janela.nos["Edifícios"].child(0)
-    assert [torre.child(i).text() for i in range(torre.rowCount())] == ["Tipo (×8)", "Térreo"]
-    tipo = _tipo(janela)
-    assert [tipo.child(i).text() for i in range(tipo.rowCount())] == ["Formas", "Pilares", "Vigas", "Lajes"]
-    assert tipo.child(2).data() == ("grupo", janela.projeto.edificios[0].id, janela.projeto.edificios[0].pavimentos[1].id, "vigas")
-
-
-def test_abre_no_3d_da_estrutura_com_miniaturas_dos_edificios(janela):
-    assert janela.vista_principal.alvo.titulo == "Estrutura 3D"
+def test_abre_no_3d_da_estrutura_com_os_edificios_na_coluna(janela):
     assert janela.vista_principal.titulo.text().strip() == "Estrutura 3D • Obra A"
-    assert janela.miniaturas.rotulos() == ["Torre", "Garagem"]
+    assert janela.itens.titulos_das_secoes() == ["Edifícios"]
+    assert janela.itens.rotulos() == ["Torre", "Garagem"]
 
 
-def test_selecionar_edificio_mostra_o_3d_dele_e_os_pavimentos(janela):
-    _selecionar(janela, janela.nos["Edifícios"].child(0))
-    assert janela.vista_principal.titulo.text().strip() == "Estrutura 3D • Torre"
-    assert janela.miniaturas.rotulos() == ["Tipo (×8)", "Térreo"]
-
-
-def test_selecionar_elemento_mostra_na_vista_e_miniaturas_da_subpasta(janela):
-    _selecionar(janela, _tipo(janela).child(2))   # Vigas
-    assert janela.vista_principal.titulo.text().strip() == "Vigas • Torre › Tipo (×8)"
-    # grupo ainda sem elementos: as miniaturas são as da pasta do pavimento, com Vigas marcada
-    assert janela.miniaturas.rotulos() == ["Formas", "Pilares", "Vigas", "Lajes"]
-    assert janela.miniaturas.currentItem().text() == "Vigas"
-
-
-def test_selecionar_criterios_nao_troca_a_vista(janela):
-    _selecionar(janela, janela.nos["Edifícios"].child(1))
-    _selecionar(janela, janela.nos["Critérios"])
-    assert janela.vista_principal.titulo.text().strip() == "Estrutura 3D • Garagem"
-
-
-def test_clicar_miniatura_seleciona_na_arvore(janela, qtbot):
+def test_coluna_mostra_produtos_da_pasta_e_nao_repete_a_arvore(janela):
+    _selecionar(janela, _tipo(janela).child(0))   # Vigas
+    assert janela.itens.titulos_das_secoes() == ["Armação de vigas", "Relatórios", "Listagens"]
+    assert janela.itens.rotulos() == []           # sem cálculo, nenhuma viga detalhada ainda
+    assert "Lajes" not in janela.itens.rotulos()
+    assert janela.itens.caminho_texto() == "Edifícios › Torre › Tipo (×8) › Vigas"
     _selecionar(janela, _tipo(janela))
-    item = janela.miniaturas.item(0)                       # Formas
-    janela.miniaturas.itemClicked.emit(item)
-    assert janela.vista_principal.titulo.text().strip() == "Planta de formas • Torre › Tipo (×8)"
+    assert janela.itens.titulos_das_secoes() == ["Modelo estrutural", "Desenhos de fôrma", "Grelha"]
+    assert janela.itens.rotulos() == ["Planta de formas"]
+
+
+def test_produto_tem_estado_e_miniatura(janela):
+    _selecionar(janela, _tipo(janela))
+    item = janela.itens.produtos_visiveis()[0]
+    assert item.text(1) == "○" and "Sem processamento" in item.toolTip(1)
+    assert not item.icon(0).isNull()
+
+
+def test_busca_filtra_os_produtos(janela):
+    janela.itens.busca.setText("garag")
+    assert janela.itens.rotulos() == ["Garagem"]
+    janela.itens.busca.clear()
+    assert janela.itens.rotulos() == ["Torre", "Garagem"]
+
+
+def test_caminho_clicavel_volta_para_a_pasta(janela):
+    _selecionar(janela, _tipo(janela).child(1))   # Lajes
+    janela.itens.botoes_caminho[1].click()        # Torre
     atual = janela.modelo_arvore.itemFromIndex(janela.arvore.currentIndex())
-    assert atual.text() == "Formas"
+    assert atual.text() == "Torre"
+    assert janela.vista_principal.titulo.text().strip() == "Estrutura 3D • Torre"
 
 
-def test_clique_na_planta_de_formas_abre_o_modelador(janela, qtbot):
+def test_escolher_produto_mostra_na_vista(janela):
+    _selecionar(janela, janela.nos["Edifícios"].child(0).child(3))   # Pavimentos
+    assert janela.itens.rotulos() == ["Tipo (×8)", "Térreo"]
+    item = janela.itens.produtos_visiveis()[1]
+    janela.itens.lista.itemClicked.emit(item, 0)
+    assert janela.vista_principal.titulo.text().strip() == "Planta de formas • Torre › Térreo"
+
+
+# --- vista e editor ----------------------------------------------------------------------
+def test_clique_simples_na_vista_nao_abre_editor(janela, qtbot):
+    qtbot.mouseClick(janela.vista_principal.corpo, Qt.MouseButton.LeftButton)
+    assert janela.abas_centrais.count() == 1 and janela.lista_comandos.count() == 0
+
+
+def test_duplo_clique_abre_o_modelador_numa_aba(janela, qtbot):
     janela.trocar_etapa(5)
-    _selecionar(janela, _tipo(janela).child(0))
-    qtbot.mouseClick(janela.vista_principal.corpo, Qt.MouseButton.LeftButton, pos=QPoint(40, 40))
+    _selecionar(janela, _tipo(janela))
+    qtbot.mouseDClick(janela.vista_principal.corpo, Qt.MouseButton.LeftButton)
+    assert janela.abas_centrais.count() == 2 and janela.no_editor()
+    editor = janela.abas_centrais.currentWidget()
+    assert isinstance(editor, EditorEmConstrucao) and editor.alvo.modelador
     assert janela.etapa_atual == 2
     assert janela.lista_comandos.item(0).text() == "Modelador estrutural (Torre › Tipo (×8)): em construção"
 
 
-def test_clique_num_elemento_abre_o_editor_grafico(janela, qtbot):
-    _selecionar(janela, _tipo(janela).child(1))   # Pilares
-    qtbot.mouseClick(janela.vista_principal.corpo, Qt.MouseButton.LeftButton)
+def test_botao_abre_editor_grafico_e_reusa_a_aba(janela):
+    _selecionar(janela, _tipo(janela).child(0))   # Vigas
+    assert janela.vista_principal.botao_abrir.text() == "Abrir no editor"
+    janela.vista_principal.botao_abrir.click()
+    janela.abas_centrais.setCurrentIndex(0)
+    janela.vista_principal.botao_abrir.click()
+    assert janela.abas_centrais.count() == 2                 # mesma aba, não duplica
     assert janela.etapa_atual == 6
-    assert janela.lista_comandos.item(0).text().startswith("Editor gráfico de pilares (Torre › Tipo (×8))")
+    assert janela.abas_centrais.tabText(1) == "Vigas • Torre › Tipo (×8)"
 
 
-def test_duplo_clique_na_miniatura_abre_o_editor(janela):
+def test_fechar_editor_volta_ao_inicio_e_inicio_nao_fecha(janela):
     _selecionar(janela, _tipo(janela))
-    janela.miniaturas.itemDoubleClicked.emit(janela.miniaturas.item(3))   # Lajes
-    assert "Editor gráfico de lajes" in janela.lista_comandos.item(0).text()
+    janela.vista_principal.botao_abrir.click()
+    janela.fechar_editor(1)
+    janela.fechar_editor(0)
+    assert janela.abas_centrais.count() == 1 and not janela.no_editor()
 
 
-def test_alvo_ignora_nos_que_nao_sao_estrutura():
-    assert alvo_do_item(("material", "x"), {}) is None
-    assert alvo_do_item(None, {}) is None
-    assert alvo_do_item(("grupo", "e", "p", "formas"), {"e": "Torre", "p": "Tipo"}).editor == "modelador"
+def test_perfil_de_area_inicio_e_editor(janela):
+    assert janela.painel_itens.isVisible() and not janela.painel_propriedades.isVisible()
+    assert janela.estado_navegacao.text() == "Obra: Obra A   Item: Estrutura 3D"
+    _selecionar(janela, _tipo(janela).child(1))
+    assert janela.estado_navegacao.text() == "Edifício: Torre   Pavimento: Tipo (×8)   Item: Lajes"
+    janela.vista_principal.botao_abrir.click()
+    assert janela.painel_propriedades.isVisible() and not janela.painel_itens.isVisible()
+    janela.abas_centrais.setCurrentIndex(0)
+    assert janela.painel_itens.isVisible() and not janela.painel_propriedades.isVisible()
 
 
-def test_itens_da_pasta_em_coluna_ao_lado_da_arvore_como_no_tqs(janela):
-    from PySide6.QtWidgets import QListView
-    assert janela.dockWidgetArea(janela.painel_itens) == Qt.DockWidgetArea.LeftDockWidgetArea
-    arvore = janela.painel_projeto.geometry()
-    itens = janela.painel_itens.geometry()
-    assert itens.left() >= arvore.right()                       # ao lado, não embaixo
-    assert janela.miniaturas.viewMode() == QListView.ViewMode.ListMode
-    assert janela.miniaturas.flow() == QListView.Flow.TopToBottom   # uma linha por item
-    _selecionar(janela, _tipo(janela).child(2))
-    assert janela.rotulo_pasta.text() == "Tipo (×8)"           # a pasta cujos itens aparecem
-    _selecionar(janela, janela.nos["Edifícios"].child(0))
-    assert janela.rotulo_pasta.text() == "Torre"
+def test_duplo_clique_no_produto_abre_editor(janela):
+    _selecionar(janela, _tipo(janela))
+    janela.itens.lista.itemDoubleClicked.emit(janela.itens.produtos_visiveis()[0], 0)
+    assert janela.abas_centrais.count() == 2
+
+
+# --- etapa trazida pela pasta (decisão 2a) ---------------------------------------------------
+def test_clicar_na_pasta_traz_a_etapa_e_a_aba(janela):
+    _clicar(janela, _tipo(janela).child(0))                  # Vigas
+    assert janela.etapa_atual == 5 and janela.ribbon.tabText(janela.ribbon.currentIndex()) == "Vigas"
+    _clicar(janela, _torre(janela).child(1))                  # Pilares
+    assert janela.ribbon.tabText(janela.ribbon.currentIndex()) == "Pilares"
+    _clicar(janela, _torre(janela).child(0))                  # Espacial
+    assert janela.etapa_atual == 4
+    _clicar(janela, _tipo(janela))                            # pavimento: modelo
+    assert janela.etapa_atual == 2
+
+
+def test_selecao_por_codigo_nao_troca_etapa(janela):
+    janela.trocar_etapa(7)
+    _selecionar(janela, _tipo(janela).child(0))
+    assert janela.etapa_atual == 7
+
+
+# --- fundo escuro (decisão 5a) ---------------------------------------------------------------
+def test_fundo_escuro_opcional(janela):
+    from estructo_ui.tema import CORES
+    assert not janela.vista_principal.fundo_escuro
+    janela.vista_principal.definir_fundo_escuro(True)
+    assert CORES.fundo_vista_escuro in janela.vista_principal.corpo.styleSheet()
+
+
+# --- funções puras ---------------------------------------------------------------------------
+def test_alvos_e_etapas_das_pastas():
+    r = {"e": "Torre", "p": "Tipo"}
+    assert alvo_do_item(("material", "x"), r) is None and alvo_do_item(None, r) is None
+    assert alvo_do_item(("pavimento", "e", "p"), r) == Alvo("Planta de formas", "Torre › Tipo", "Modelador estrutural", 2, "formas")
+    assert alvo_do_item(("pasta_edificio", "e", "espacial"), r).editor == "Visualizador de pórtico"
+    assert alvo_do_item(("grupo", "e", "p", "lajes"), r).editor == "Editor gráfico de lajes"
+    assert etapa_da_pasta(("grupo", "e", "p", "escadas")) == (5, "Outros")
+    assert etapa_da_pasta(("edificios",)) is None
+    secoes = produtos_da_pasta(("pasta_edificio", "e", "espacial"), r)
+    assert [s.titulo for s in secoes] == ["Pórtico espacial", "Estabilidade global", "Edifício 3D"]
+    assert secoes[2].produtos[0].alvo.miniatura == "edificio"

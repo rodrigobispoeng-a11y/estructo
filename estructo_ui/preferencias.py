@@ -33,6 +33,7 @@ class Preferencias:
     recuperacao: bool = True
     intervalo_recuperacao: int = 5          # minutos
     pasta_recuperacao: str = ""             # vazio = pasta padrão do usuário
+    vista_escura: bool = False              # fundo escuro nas vistas, como CAD/TQS (estudo 07/11/2026)
 
     def pasta_recuperacao_efetiva(self) -> str:
         return self.pasta_recuperacao or pasta_recuperacao_padrao()

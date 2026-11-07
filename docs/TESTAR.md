@@ -28,8 +28,11 @@ As capturas de referência estão em `docs/capturas/` (geradas em Linux, fonte d
 **1. Shell e etapas** (captura `B2`, `D2B-1-2`)
 - [ ] A janela abre na etapa **2 Modelo**, abas Estrutura, Referências, Editar, Instalações, Ver.
 - [ ] `Ctrl+1` a `Ctrl+8` trocam de etapa; a faixa de etapas (abaixo da barra azul) marca a etapa atual; o texto da barra azul mostra "Etapa › Aba".
-- [ ] A lateral esquerda é o painel **Edifícios**: Obra › Edifícios › Edifício › Pavimento › Formas, Pilares, Vigas, Lajes, e ao lado a coluna **Itens da pasta**, uma linha por item com miniatura e nome, como no TQS (captura `NAV-1`).
-- [ ] O centro é uma vista só: mostra o item escolhido na árvore (sem nada escolhido, a estrutura inteira). Clicar numa miniatura escolhe o item; clicar na vista avisa "Modelador estrutural … em construção" (formas, edifício, pavimento) ou "Editor gráfico de … em construção" (vigas, pilares, lajes) e troca a etapa.
+- [ ] A lateral esquerda é o painel **Edifícios**: Obra › Edifícios › Edifício › Espacial, Pilares, Fundações, Pavimentos › pavimento › Vigas, Lajes, Escadas (como no TQS). Ao lado, a coluna **Itens da pasta** mostra os produtos da pasta em seções recolhíveis, com busca, caminho clicável no topo e marca de estado (captura `NAV-1`).
+- [ ] Clicar com o mouse numa pasta troca a etapa: Vigas, Lajes, Pilares, Fundações, Escadas vão para 5 Dimensionamento na aba do elemento; Espacial para 4 Análise; edifício e pavimento para 2 Modelo.
+- [ ] O centro tem a aba **Início** (não fecha): mostra o item escolhido, só para ver. Clique simples não abre nada; duplo clique na vista ou o botão "Abrir no modelador / Abrir no editor" abre uma aba nova ao lado ("em construção"), e abrir de novo o mesmo item volta à aba existente (captura `D2E-1`).
+- [ ] No Início aparecem Itens da pasta e, na barra de estado, Edifício / Pavimento / Item; numa aba de editor aparecem Propriedades, linha de comando, X/Y/Z e capturas. Fechar a aba volta ao Início.
+- [ ] Em ≡ Arquivo › Preferências › Geral, "Fundo escuro nas vistas" deixa a vista principal escura.
 - [ ] Em todas as etapas a última aba é **Ver**. Painéis, Restaurar layout padrão ficam em Ver › Janelas.
 - [ ] **≡ Arquivo** tem Novo projeto, Abrir projeto, Salvar projeto e Preferências.
 - [ ] **Processar** (ou `F5`) diz "em construção" no painel Comandos. Nenhuma tela mostra resultado de engenharia.

@@ -47,11 +47,12 @@ def test_layout_de_outra_versao_e_ignorado(qtbot, configuracoes):
 
 def test_restaurar_layout_padrao(qtbot, configuracoes):
     j = _janela(qtbot, configuracoes)
-    j.painel_propriedades.hide()
+    j.painel_itens.hide()
     j.painel_projeto.setFloating(True)
     j.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, j.painel_projeto)
     j.ribbon.botoes["janela.restaurar_layout"].click()
-    assert j.painel_propriedades.isVisible()
+    assert j.painel_itens.isVisible()              # Início: Itens da pasta à mostra (perfil de área)
+    assert not j.painel_propriedades.isVisible()   # Propriedades só no editor (estudo de 07/11/2026)
     assert not j.painel_projeto.isFloating()
     assert j.dockWidgetArea(j.painel_projeto) == Qt.DockWidgetArea.LeftDockWidgetArea
     assert j.dockWidgetArea(j.painel_propriedades) == Qt.DockWidgetArea.RightDockWidgetArea

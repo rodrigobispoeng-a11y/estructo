@@ -137,7 +137,7 @@ def test_janela_principal_aplica_com_desfazer(qtbot, monkeypatch):
     projeto = _projeto(edificio_exemplo())
     jp.definir_projeto(projeto)
     no = jp.nos["Edifícios"].child(0)
-    assert [no.child(i).text() for i in range(no.rowCount())] == ["Cobertura", "Tipo (×8)", "Térreo"]
+    assert [p.text() for p in jp.pavimentos_do_edificio(no)] == ["Cobertura", "Tipo (×8)", "Térreo"]
 
     def exec_falso(self):
         self.nome.setText("Torre B")

@@ -67,6 +67,9 @@ class JanelaConfiguracoes(QDialog):
         f.addRow(self.tabela_unidades)
         f.addRow("Idioma dos rótulos", self.idioma)
         f.addRow("Tema", self.tema)
+        self.vista_escura = QCheckBox("Fundo escuro nas vistas (como no CAD e no TQS)")
+        self.vista_escura.setChecked(preferencias.vista_escura)
+        f.addRow(self.vista_escura)
         nota = QLabel("Cada projeto guarda as próprias unidades (Projeto › Propriedades). Outros idiomas e o "
                       "tema escuro entram depois.")
         nota.setWordWrap(True)
@@ -165,7 +168,7 @@ class JanelaConfiguracoes(QDialog):
         return Preferencias(self.perfil.currentData(), self.idioma.currentData(), self.tema.currentData(),
                             self.pasta_projetos.text().strip(), self.pasta_bibliotecas.text().strip(),
                             self.recuperacao.isChecked(), int(self.intervalo.currentData()),
-                            self.pasta_recuperacao.text().strip())
+                            self.pasta_recuperacao.text().strip(), self.vista_escura.isChecked())
 
     def atalhos(self) -> dict[str, str]:
         return {c.id: _normalizar(self.tabela_atalhos.item(r, 2).text()) for r, c in enumerate(self.comandos)}

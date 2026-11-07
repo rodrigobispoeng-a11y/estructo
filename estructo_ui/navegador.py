@@ -1,87 +1,184 @@
-"""Navegador de edifícios e vista principal (pedido do Eng. Rodrigo em 07/11/2026, ADR-0003 rev. 1).
+"""Navegador de edifícios e vista principal (ADR-0003 rev. 2, 07/11/2026).
 
-- Lateral esquerda: árvore de edifícios (Projeto › Edifício › Pavimento › Formas, Pilares, Vigas,
-  Lajes) e, numa coluna ao lado, os itens da pasta selecionada em lista vertical (miniatura e
-  nome em cada linha), como o Gerenciador do TQS.
-- Centro: uma vista principal única, que mostra o item selecionado (3D da estrutura, do
-  pavimento, planta de formas ou o grupo de elementos). Clicar nela abre o modelador (estrutura,
-  pavimento e formas) ou o editor gráfico do elemento.
+Como o Gerenciador do TQS, a tela inicial tem três partes:
+- Árvore de edifícios: Edifício › Espacial, Pilares, Fundações, Pavimentos › pavimento (a planta
+  de formas é o próprio pavimento) › Vigas, Lajes, Escadas. Ela só escolhe a pasta.
+- Itens da pasta: os PRODUTOS da pasta escolhida (modelo, desenhos, listagens, relatórios) em
+  seções recolhíveis, com busca, caminho clicável e o estado de cada item.
+- Vista principal: mostra o item escolhido. Só visualização: o clique seleciona (e, com o 3D,
+  gira e aproxima); o duplo clique ou o botão "Abrir no …" abre o editor numa aba da janela.
 
-Nada aqui desenha modelo nem resultado: o desenho 3D entra depois do ADR do renderer (G02); as
-miniaturas são esquemas fixos por tipo de item, não o modelo do usuário.
+Nada aqui desenha modelo nem resultado: o desenho entra depois do ADR do renderer (G02); as
+miniaturas são esquemas fixos por tipo, não o modelo do usuário. Sem cálculo, os únicos produtos
+são os modelos ("sem processamento"); as seções de desenhos e listagens dizem "nenhum item ainda".
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
-from PySide6.QtWidgets import QLabel, QListView, QListWidget, QListWidgetItem, QToolBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QHBoxLayout, QLabel, QLineEdit, QSplitter, QToolBar, QToolButton, QTreeWidget, QTreeWidgetItem,
+    QVBoxLayout, QWidget,
+)
 
 from estructo_ui.janela_principal_util import faixa_aviso
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone
 
-# Grupos de elementos de cada pavimento, na ordem da árvore: (chave, rótulo, ícone)
-GRUPOS_DO_PAVIMENTO = (
-    ("formas", "Formas", "planta"),
+# Pastas da árvore (como o Gerenciador do TQS): (chave, rótulo, ícone)
+PASTAS_DO_EDIFICIO = (
+    ("espacial", "Espacial", "vista3d"),
     ("pilares", "Pilares", "pilar"),
+    ("fundacoes", "Fundações", "fundacoes"),
+)
+PASTAS_DO_PAVIMENTO = (
     ("vigas", "Vigas", "viga"),
     ("lajes", "Lajes", "laje"),
+    ("escadas", "Escadas", "pavimentos"),
 )
-ROTULO_GRUPO = {chave: rotulo for chave, rotulo, _ in GRUPOS_DO_PAVIMENTO}
-TAMANHO_MINIATURA = 52
+ROTULO_PASTA = {chave: rotulo for chave, rotulo, _ in PASTAS_DO_EDIFICIO + PASTAS_DO_PAVIMENTO}
+TAMANHO_MINIATURA = 72
+
+# Estado de cada produto (marca à direita do item, como o ✓ / lápis do TQS)
+ESTADOS = {
+    "em_dia": ("✓", "Em dia"),
+    "desatualizado": ("⚠", "Desatualizado: dados mudaram depois do processamento"),
+    "editado": ("✎", "Editado à mão depois do processamento"),
+    "sem_calculo": ("○", "Sem processamento"),
+}
+
+# Etapa (e aba do ribbon) que a pasta escolhida traz, como a aba do sistema ativo no TQS
+ETAPA_DA_PASTA = {
+    "edificio": (2, None), "pavimentos": (2, None), "pavimento": (2, None),
+    "espacial": (4, None),
+    "pilares": (5, "Pilares"), "fundacoes": (5, "Fundações"),
+    "vigas": (5, "Vigas"), "lajes": (5, "Lajes"), "escadas": (5, "Outros"),
+}
 
 
 @dataclass(frozen=True)
 class Alvo:
-    """O que a vista principal mostra e o que o clique nela abre."""
+    """O que a vista principal mostra e qual editor o duplo clique abre."""
     titulo: str          # ex.: "Estrutura 3D", "Planta de formas"
     local: str           # ex.: "Torre › Tipo (×8)"
-    editor: str          # "modelador" ou "editor"
+    editor: str          # nome do editor, ex.: "Modelador estrutural"
     etapa: int           # etapa em que o editor trabalha (ACESSO-FERRAMENTAS 3.3)
     miniatura: str       # tipo de miniatura
 
     @property
-    def nome_do_editor(self) -> str:
-        if self.editor == "modelador":
-            return "Modelador estrutural"
-        return f"Editor gráfico de {self.titulo.lower()}"
+    def modelador(self) -> bool:
+        return self.editor == MODELADOR
+
+    @property
+    def chave(self) -> tuple[str, str]:
+        return (self.editor, self.local)
+
+
+MODELADOR = "Modelador estrutural"
+
+
+@dataclass(frozen=True)
+class Produto:
+    titulo: str
+    descricao: str
+    alvo: Alvo
+    estado: str = "sem_calculo"
+
+
+@dataclass
+class Secao:
+    titulo: str
+    produtos: list[Produto] = field(default_factory=list)
+
+
+def chave_da_pasta(dado) -> str | None:
+    """Chave da pasta de um nó da árvore (edificio, pavimento, vigas…), ou None."""
+    if not isinstance(dado, tuple) or not dado:
+        return None
+    if dado[0] in ("pasta_edificio", "grupo"):
+        return dado[-1]
+    return dado[0]
+
+
+def etapa_da_pasta(dado) -> tuple[int, str | None] | None:
+    return ETAPA_DA_PASTA.get(chave_da_pasta(dado))
+
+
+def _local(dado, rotulos: dict[str, str]) -> str:
+    nome = lambda i: rotulos.get(i, "(sem nome)")  # noqa: E731
+    if dado[0] in ("pavimento", "grupo"):
+        return f"{nome(dado[1])} › {nome(dado[2])}"
+    if len(dado) > 1:
+        return nome(dado[1])
+    return rotulos.get("", "")
 
 
 def alvo_do_item(dado, rotulos: dict[str, str]) -> Alvo | None:
-    """Alvo da vista principal para um nó da árvore; None se o nó não é parte da estrutura.
-
-    `dado` é o `data()` do nó; `rotulos` dá os nomes de edifícios e pavimentos por id."""
-    if not isinstance(dado, tuple) or not dado:
+    """Alvo da vista principal para um nó da árvore; None se o nó não é parte da estrutura."""
+    chave = chave_da_pasta(dado)
+    if chave is None:
         return None
-    if dado[0] == "edificios":
-        return Alvo("Estrutura 3D", rotulos.get("", "Todos os edifícios"), "modelador", 2, "edificio")
-    if dado[0] == "edificio":
-        return Alvo("Estrutura 3D", rotulos.get(dado[1], "(sem nome)"), "modelador", 2, "edificio")
-    local = f"{rotulos.get(dado[1], '(sem nome)')} › {rotulos.get(dado[2], '(sem nome)')}" if len(dado) > 2 else ""
-    if dado[0] == "pavimento":
-        return Alvo("Pavimento 3D", local, "modelador", 2, "pavimento")
-    if dado[0] == "grupo":
-        chave = dado[3]
-        if chave == "formas":
-            return Alvo("Planta de formas", local, "modelador", 2, "formas")
-        return Alvo(ROTULO_GRUPO[chave], local, "editor", 6, chave)
+    local = _local(dado, rotulos)
+    if chave == "edificios":
+        return Alvo("Estrutura 3D", rotulos.get("", "Todos os edifícios"), MODELADOR, 2, "edificio")
+    if chave in ("edificio", "pavimentos"):
+        return Alvo("Estrutura 3D", local, MODELADOR, 2, "edificio")
+    if chave == "pavimento":
+        return Alvo("Planta de formas", local, MODELADOR, 2, "formas")
+    if chave == "espacial":
+        return Alvo("Pórtico espacial", local, "Visualizador de pórtico", 4, "edificio")
+    if chave in ROTULO_PASTA:
+        rotulo = ROTULO_PASTA[chave]
+        return Alvo(rotulo, local, f"Editor gráfico de {rotulo.lower()}", 6, chave)
     return None
 
 
+def produtos_da_pasta(dado, rotulos: dict[str, str], filhos=()) -> list[Secao]:
+    """Seções e produtos da pasta, na ordem do Gerenciador do TQS.
+
+    `filhos` = dados dos nós filhos (edifícios do projeto, pavimentos do edifício), para as
+    pastas cujos produtos são os modelos de cada filho."""
+    chave = chave_da_pasta(dado)
+    if chave is None:
+        return []
+    def modelo(d, titulo=None):
+        a = alvo_do_item(d, rotulos)
+        return Produto(titulo or a.titulo, a.local or "", a)
+    if chave == "edificios":
+        return [Secao("Edifícios", [modelo(f, rotulos.get(f[1], "(sem nome)")) for f in filhos])]
+    if chave == "edificio":
+        return [Secao("Edifício 3D", [modelo(dado)]), Secao("Desenhos"), Secao("Listagens")]
+    if chave == "pavimentos":
+        return [Secao("Plantas de formas", [Produto(rotulos.get(f[2], "(sem nome)"), "Planta de formas",
+                                                    alvo_do_item(f, rotulos)) for f in filhos])]
+    if chave == "pavimento":
+        return [Secao("Modelo estrutural", [modelo(dado)]), Secao("Desenhos de fôrma"), Secao("Grelha")]
+    if chave == "espacial":
+        edificio = ("edificio", dado[1])
+        return [Secao("Pórtico espacial"), Secao("Estabilidade global"),
+                Secao("Edifício 3D", [modelo(edificio)])]
+    if chave in ROTULO_PASTA:
+        rotulo = ROTULO_PASTA[chave].lower()
+        if chave == "escadas":
+            return [Secao("Escadas"), Secao("Relatórios")]
+        return [Secao(f"Armação de {rotulo}"), Secao("Relatórios"), Secao("Listagens")]
+    return []
+
+
 # --- miniaturas ----------------------------------------------------------------------------
-def miniatura(tipo: str, tamanho: int = TAMANHO_MINIATURA) -> QPixmap:
+def miniatura(tipo: str, tamanho: int = TAMANHO_MINIATURA, escuro: bool = False) -> QPixmap:
     """Esquema fixo do tipo de item (não é o modelo): traço fino, cores do tema."""
     imagem = QPixmap(tamanho * 2, tamanho * 2)   # 2× para telas de alta densidade
     imagem.setDevicePixelRatio(2)
-    imagem.fill(QColor(CORES.fundo_vista))
+    imagem.fill(QColor(CORES.fundo_vista_escuro if escuro else CORES.fundo_vista))
     p = QPainter(imagem)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     t = float(tamanho)
     p.setPen(QPen(QColor(CORES.borda), 1))
     p.drawRect(QRectF(0.5, 0.5, t - 1, t - 1))
-    traco = QPen(QColor(CORES.texto_secundario), 1.2)
+    traco = QPen(QColor(CORES.texto_vista_escuro if escuro else CORES.texto_secundario), 1.2)
     destaque = QPen(QColor(CORES.petroleo), 1.6)
     p.setPen(traco)
     m = t * 0.18
@@ -127,57 +224,182 @@ def miniatura(tipo: str, tamanho: int = TAMANHO_MINIATURA) -> QPixmap:
             d = k * passo
             p.drawLine(QPointF(max(m, m + d - (t - 2 * m)), min(t - m, m + d)),
                        QPointF(min(t - m, m + d), max(m, m + d - (t - 2 * m))))
+    elif tipo == "fundacoes":
+        # dois blocos com estacas
+        p.setPen(destaque)
+        for x0 in (m, t / 2 + 2):
+            p.drawRect(QRectF(x0, m, t / 2 - m - 2, t * 0.30))
+        p.setPen(traco)
+        for x in (m + 5, t / 2 - 7, t / 2 + 7, t - m - 5):
+            p.drawLine(QPointF(x, m + t * 0.30), QPointF(x, t - m))
+    elif tipo == "escadas":
+        p.setPen(destaque)
+        degrau = (t - 2 * m) / 5
+        caminho = [QPointF(m, t - m)]
+        for k in range(5):
+            caminho += [QPointF(m + k * degrau, t - m - (k + 1) * degrau), QPointF(m + (k + 1) * degrau, t - m - (k + 1) * degrau)]
+        p.drawPolyline(QPolygonF(caminho))
     else:
         p.drawRect(QRectF(m, m, t - 2 * m, t - 2 * m))
     p.end()
     return imagem
 
 
-class PainelMiniaturas(QListWidget):
-    """Itens da subpasta selecionada na árvore: uma linha por item, miniatura à esquerda e nome
-    ao lado, de cima para baixo (como a coluna de desenhos do Gerenciador do TQS)."""
-    itemEscolhido = Signal(object)    # dado do nó escolhido
-    itemAberto = Signal(object)       # duplo clique: abrir o editor
+class PainelItens(QWidget):
+    """Itens da pasta: caminho clicável, busca e seções recolhíveis com os produtos da pasta."""
+    itemEscolhido = Signal(object)    # Alvo do produto escolhido
+    itemAberto = Signal(object)       # duplo clique: Alvo a abrir no editor
+    pastaEscolhida = Signal(object)   # clique no caminho: dado do nó da árvore
 
     def __init__(self) -> None:
         super().__init__()
-        self.setObjectName("miniaturas")
-        self.setViewMode(QListView.ViewMode.ListMode)
-        self.setFlow(QListView.Flow.TopToBottom)
-        self.setIconSize(QSize(TAMANHO_MINIATURA, TAMANHO_MINIATURA))
-        self.setMovement(QListView.Movement.Static)
-        self.setUniformItemSizes(True)
-        self.setSpacing(0)
-        self.setMinimumWidth(170)
-        self.itemClicked.connect(lambda item: self.itemEscolhido.emit(item.data(Qt.ItemDataRole.UserRole)))
-        self.itemDoubleClicked.connect(lambda item: self.itemAberto.emit(item.data(Qt.ItemDataRole.UserRole)))
+        self.setObjectName("painelItens")
+        coluna = QVBoxLayout(self)
+        coluna.setContentsMargins(0, 0, 0, 0)
+        coluna.setSpacing(0)
+        self.caminho = QWidget()
+        self.caminho.setObjectName("caminhoPasta")
+        self.caminho.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self._linha_caminho = QHBoxLayout(self.caminho)
+        self._linha_caminho.setContentsMargins(6, 2, 6, 2)
+        self._linha_caminho.setSpacing(0)
+        coluna.addWidget(self.caminho)
+        self.busca = QLineEdit()
+        self.busca.setObjectName("buscaPasta")
+        self.busca.setPlaceholderText("Buscar na pasta…")
+        self.busca.addAction(icone("pesquisar"), QLineEdit.ActionPosition.LeadingPosition)
+        self.busca.setClearButtonEnabled(True)
+        self.busca.textChanged.connect(self.filtrar)
+        coluna.addWidget(self.busca)
+        self.lista = QTreeWidget()
+        self.lista.setObjectName("itensPasta")
+        self.lista.setColumnCount(2)
+        self.lista.setHeaderHidden(True)
+        self.lista.setIconSize(QSize(TAMANHO_MINIATURA, TAMANHO_MINIATURA * 3 // 4))
+        self.lista.setIndentation(0)
+        self.lista.setRootIsDecorated(True)
+        self.lista.setUniformRowHeights(False)
+        self.lista.header().setStretchLastSection(False)
+        self.lista.header().setSectionResizeMode(0, self.lista.header().ResizeMode.Stretch)
+        self.lista.header().setSectionResizeMode(1, self.lista.header().ResizeMode.ResizeToContents)
+        self.lista.itemClicked.connect(self._ao_clicar)
+        self.lista.itemDoubleClicked.connect(self._ao_clicar_duas_vezes)
+        coluna.addWidget(self.lista, 1)
+        self.secoes: list[Secao] = []
+        self.setMinimumWidth(260)
 
-    def mostrar(self, itens: list[tuple[str, str, object]], atual=None) -> None:
-        """`itens` = (rótulo, tipo de miniatura, dado do nó)."""
-        self.blockSignals(True)
-        self.clear()
-        for rotulo, tipo, dado in itens:
-            item = QListWidgetItem(QIcon(miniatura(tipo)), rotulo)
-            item.setData(Qt.ItemDataRole.UserRole, dado)
-            item.setToolTip(rotulo)
-            item.setSizeHint(QSize(0, TAMANHO_MINIATURA + 10))
-            self.addItem(item)
-            if dado == atual:
-                self.setCurrentItem(item)
-        self.blockSignals(False)
+    # --- conteúdo --------------------------------------------------------------------------
+    def mostrar(self, caminho: list[tuple[str, object]], secoes: list[Secao], atual: Alvo | None = None) -> None:
+        self._montar_caminho(caminho)
+        self.secoes = secoes
+        self.lista.clear()
+        fonte_secao = self.lista.font()
+        fonte_secao.setBold(True)
+        for secao in secoes:
+            cab = QTreeWidgetItem([f"{secao.titulo} ({len(secao.produtos)})" if secao.produtos else secao.titulo, ""])
+            cab.setFont(0, fonte_secao)
+            cab.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            cab.setData(0, Qt.ItemDataRole.UserRole, None)
+            self.lista.addTopLevelItem(cab)
+            if not secao.produtos:
+                vazio = QTreeWidgetItem(["   nenhum item ainda", ""])
+                vazio.setFlags(Qt.ItemFlag.NoItemFlags)
+                cab.addChild(vazio)
+            for produto in secao.produtos:
+                simbolo, dica = ESTADOS[produto.estado]
+                item = QTreeWidgetItem([f"{produto.titulo}\n{produto.descricao}" if produto.descricao else produto.titulo,
+                                        simbolo])
+                item.setIcon(0, QIcon(miniatura(produto.alvo.miniatura)))
+                item.setData(0, Qt.ItemDataRole.UserRole, produto)
+                item.setToolTip(0, f"{produto.titulo} • {produto.descricao}" if produto.descricao else produto.titulo)
+                item.setToolTip(1, dica)
+                item.setTextAlignment(1, Qt.AlignmentFlag.AlignCenter)
+                cab.addChild(item)
+                if atual is not None and produto.alvo == atual:
+                    self.lista.setCurrentItem(item)
+            cab.setExpanded(True)
+        self.filtrar(self.busca.text())
+
+    def _montar_caminho(self, caminho: list[tuple[str, object]]) -> None:
+        while self._linha_caminho.count():
+            w = self._linha_caminho.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        self.botoes_caminho: list[QToolButton] = []
+        for i, (rotulo, dado) in enumerate(caminho):
+            if i:
+                sep = QLabel("›")
+                sep.setObjectName("separadorCaminho")
+                self._linha_caminho.addWidget(sep)
+            botao = QToolButton()
+            botao.setText(rotulo)
+            botao.setAutoRaise(True)
+            botao.setObjectName("botaoCaminho")
+            botao.clicked.connect(lambda _=False, d=dado: self.pastaEscolhida.emit(d))
+            self._linha_caminho.addWidget(botao)
+            self.botoes_caminho.append(botao)
+        self._linha_caminho.addStretch(1)
+
+    def filtrar(self, texto: str) -> None:
+        termo = texto.strip().lower()
+        for i in range(self.lista.topLevelItemCount()):
+            cab = self.lista.topLevelItem(i)
+            for k in range(cab.childCount()):
+                filho = cab.child(k)
+                produto = filho.data(0, Qt.ItemDataRole.UserRole)
+                if produto is None:
+                    filho.setHidden(bool(termo))
+                else:
+                    filho.setHidden(bool(termo) and termo not in f"{produto.titulo} {produto.descricao}".lower())
+
+    # --- leitura (telas e testes) ------------------------------------------------------------
+    def titulos_das_secoes(self) -> list[str]:
+        return [s.titulo for s in self.secoes]
+
+    def produtos_visiveis(self) -> list[QTreeWidgetItem]:
+        itens = []
+        for i in range(self.lista.topLevelItemCount()):
+            cab = self.lista.topLevelItem(i)
+            itens += [cab.child(k) for k in range(cab.childCount())
+                      if cab.child(k).data(0, Qt.ItemDataRole.UserRole) is not None and not cab.child(k).isHidden()]
+        return itens
 
     def rotulos(self) -> list[str]:
-        return [self.item(i).text() for i in range(self.count())]
+        return [i.data(0, Qt.ItemDataRole.UserRole).titulo for i in self.produtos_visiveis()]
+
+    def caminho_texto(self) -> str:
+        return " › ".join(b.text() for b in self.botoes_caminho)
+
+    # --- eventos ---------------------------------------------------------------------------
+    def _ao_clicar(self, item: QTreeWidgetItem, _coluna: int = 0) -> None:
+        produto = item.data(0, Qt.ItemDataRole.UserRole)
+        if isinstance(produto, Produto):
+            self.itemEscolhido.emit(produto.alvo)
+
+    def _ao_clicar_duas_vezes(self, item: QTreeWidgetItem, _coluna: int = 0) -> None:
+        produto = item.data(0, Qt.ItemDataRole.UserRole)
+        if isinstance(produto, Produto):
+            self.itemAberto.emit(produto.alvo)
+
+
+class _CorpoVista(QWidget):
+    """Área de desenho da vista: o clique seleciona (o 3D entra com o G02); duplo clique abre."""
+    duploClique = Signal()
+
+    def mouseDoubleClickEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        if evento.button() == Qt.MouseButton.LeftButton:
+            self.duploClique.emit()
 
 
 class VistaPrincipal(QWidget):
-    """Vista única do centro: mostra o alvo selecionado; clicar abre o editor dele."""
+    """Vista única da tela inicial: mostra o alvo escolhido; duplo clique ou botão abrem o editor."""
     abrirEditor = Signal(object)    # Alvo
 
     def __init__(self) -> None:
         super().__init__()
         self.setObjectName("vistaPrincipal")
         self.alvo: Alvo | None = None
+        self.fundo_escuro = False
         coluna = QVBoxLayout(self)
         coluna.setContentsMargins(0, 0, 0, 0)
         coluna.setSpacing(0)
@@ -190,11 +412,18 @@ class VistaPrincipal(QWidget):
         self.titulo.setObjectName("tituloVista")
         barra.addSeparator()
         barra.addWidget(self.titulo)
+        espaco = QWidget()
+        espaco.setSizePolicy(espaco.sizePolicy().horizontalPolicy().Expanding, espaco.sizePolicy().verticalPolicy())
+        barra.addWidget(espaco)
+        self.botao_abrir = QToolButton()
+        self.botao_abrir.setObjectName("botaoAbrirEditor")
+        self.botao_abrir.setText("Abrir no editor")
+        self.botao_abrir.clicked.connect(self._abrir)
+        barra.addWidget(self.botao_abrir)
         coluna.addWidget(barra)
-        self.corpo = QWidget()
+        self.corpo = _CorpoVista()
         self.corpo.setObjectName("corpoVista")
-        self.corpo.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.corpo.setStyleSheet(f"QWidget#corpoVista {{ background:{CORES.fundo_vista}; }}")
+        self.corpo.duploClique.connect(self._abrir)
         caixa = QVBoxLayout(self.corpo)
         caixa.addStretch(1)
         self.figura = QLabel()
@@ -209,23 +438,64 @@ class VistaPrincipal(QWidget):
         caixa.addWidget(self.aviso, 0, Qt.AlignmentFlag.AlignCenter)
         caixa.addStretch(1)
         coluna.addWidget(self.corpo, 1)
-        self.corpo.mouseReleaseEvent = self._ao_clicar   # clique em qualquer ponto da vista
+        self.definir_fundo_escuro(False)
         self.mostrar(None)
+
+    def definir_fundo_escuro(self, escuro: bool) -> None:
+        """Preferência do usuário: fundo escuro como no CAD e no TQS (o resto do tema fica claro)."""
+        self.fundo_escuro = escuro
+        fundo = CORES.fundo_vista_escuro if escuro else CORES.fundo_vista
+        texto = CORES.texto_vista_escuro if escuro else CORES.texto_secundario
+        self.corpo.setStyleSheet(f"QWidget#corpoVista {{ background:{fundo}; }} "
+                                 f"QLabel#dicaVista {{ color:{texto}; }}")
+        self.mostrar(self.alvo)
 
     def mostrar(self, alvo: Alvo | None) -> None:
         self.alvo = alvo
+        self.botao_abrir.setEnabled(alvo is not None)
         if alvo is None:
             self.titulo.setText("  Estrutura 3D")
-            self.figura.setPixmap(miniatura("edificio", 140))
+            self.figura.setPixmap(miniatura("edificio", 140, self.fundo_escuro))
             self.dica.setText("Abra um projeto e escolha um edifício na árvore")
+            self.botao_abrir.setText("Abrir no editor")
             return
         self.titulo.setText(f"  {alvo.titulo} • {alvo.local}" if alvo.local else f"  {alvo.titulo}")
-        self.figura.setPixmap(miniatura(alvo.miniatura, 140))
-        self.dica.setText(f"Clique na vista para abrir o {alvo.nome_do_editor[0].lower()}{alvo.nome_do_editor[1:]}")
+        self.figura.setPixmap(miniatura(alvo.miniatura, 140, self.fundo_escuro))
+        destino = "modelador" if alvo.modelador else "editor"
+        self.botao_abrir.setText(f"Abrir no {destino}")
+        self.dica.setText(f"Duplo clique ou “Abrir no {destino}” abre o {alvo.editor[0].lower()}{alvo.editor[1:]}")
 
-    def _ao_clicar(self, evento) -> None:
-        if evento.button() == Qt.MouseButton.LeftButton and self.alvo is not None:
+    def _abrir(self) -> None:
+        if self.alvo is not None:
             self.abrirEditor.emit(self.alvo)
 
 
-__all__ = ["Alvo", "GRUPOS_DO_PAVIMENTO", "PainelMiniaturas", "VistaPrincipal", "alvo_do_item", "miniatura"]
+class EditorEmConstrucao(QWidget):
+    """Aba de editor na janela principal (decisão 1a). O modelador terá planta e 3D lado a lado
+    (G05A); os editores gráficos, a vista do elemento. Por enquanto, só a moldura identificada."""
+
+    def __init__(self, alvo: Alvo) -> None:
+        super().__init__()
+        self.alvo = alvo
+        self.setObjectName("abaEditor")
+        coluna = QVBoxLayout(self)
+        coluna.setContentsMargins(0, 0, 0, 0)
+        coluna.setSpacing(0)
+        partes = ("Planta", "3D") if alvo.modelador else (alvo.titulo,)
+        divisor = QSplitter(Qt.Orientation.Horizontal)
+        for nome in partes:
+            painel = QWidget()
+            painel.setObjectName("corpoVista")
+            painel.setStyleSheet(f"QWidget#corpoVista {{ background:{CORES.fundo_vista}; }}")
+            caixa = QVBoxLayout(painel)
+            caixa.addStretch(1)
+            aviso = faixa_aviso(f"{alvo.editor} • {nome} em construção (G02/G05A)")
+            aviso.setObjectName("avisoEditor")
+            caixa.addWidget(aviso, 0, Qt.AlignmentFlag.AlignCenter)
+            caixa.addStretch(1)
+            divisor.addWidget(painel)
+        coluna.addWidget(divisor, 1)
+
+
+__all__ = ["Alvo", "EditorEmConstrucao", "PainelItens", "Produto", "Secao", "VistaPrincipal",
+           "alvo_do_item", "etapa_da_pasta", "miniatura", "produtos_da_pasta"]

@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — D.2E ajustes do estudo Estructo × TQS
+- O Eng. Rodrigo adotou as recomendações do estudo (Claude Doc "Estructo × TQS: estudo do layout da tela inicial"): decisões 1a a 5a e os 7 ajustes. ADR-0003 ganhou a Revisão 2; ACESSO-FERRAMENTAS 3.2 e TESTAR D.3 atualizados.
+- `estructo_ui/navegador.py` reescrito: `Alvo`, `Produto`, `Secao`, `produtos_da_pasta`, `etapa_da_pasta`; `PainelItens` (seções, busca, caminho, estado ✓ ⚠ ✎ ○, miniaturas de 72 px); `VistaPrincipal` só para ver, com botão "Abrir no …" e duplo clique; `EditorEmConstrucao` para as abas de editor.
+- Janela principal: centro em abas (Início + editores), árvore Edifício › Espacial, Pilares, Fundações, Pavimentos › pavimento › Vigas, Lajes, Escadas; clique do usuário numa pasta troca etapa e aba; perfis de área (Início: Itens da pasta e barra de navegação; editor: Propriedades, linha de comando, XYZ, capturas, agora permanentes na barra). `VERSAO_LAYOUT` = 4.
+- Preferências: "Fundo escuro nas vistas" (`vista_escura`), tokens `fundo_vista_escuro` e `texto_vista_escuro`.
+- Testes ajustados à árvore nova e 20 testes em `tests/test_navegador.py`. Suíte: 408 passando.
+- Capturas: `D2E-1` (nova, editor em aba), `NAV-1`, `B2`, `B6`, `D1`, `D2B-1-2`, `D2B-3` refeitas.
+- Pendência: as seções de produtos ficam vazias até haver cálculo e desenho; miniaturas seguem esquemáticas até o renderer (G02).
+
 ## 07/11/2026 — D.2D ajuste: itens da pasta em coluna, como no TQS
 - O Eng. Rodrigo mandou a captura do Gerenciador do TQS: os itens da pasta ficam numa coluna ao lado da árvore, um por linha, com a miniatura e o nome.
 - Novo painel "Itens da pasta" (`painelItensPasta`) à direita do painel Edifícios, com título da pasta mostrada; `PainelMiniaturas` em lista vertical. Cores continuam as do tema (Conceito A), não o cinza escuro do TQS. `VERSAO_LAYOUT` = 3.

@@ -45,7 +45,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta: o resumo do exemplo bate com a massa nominal sem perdas. O escritório soma perdas (ex.: 10%) no resumo da prancha?
 - Hipótese adotada: campo de perdas explícito, zero por padrão, sempre mostrado no resumo.
 - Andamento (05/11/2026): a instalação do TQS traz 7,5% de perda no peso da tabela como padrão (`DESARM.DAT`); o exemplo estudado usava outra configuração. Falta saber qual valor o escritório usa.
-- Resolve com: decisão do Eng. Rodrigo.
+- Resolvida em 07/11/2026: o Eng. Rodrigo autorizou o arquivo no repositório (privado; Estructo de uso comercial). Está em `estructo/cargas/dados/NBR-6120-2018.DAT`. Continua a confirmar se os valores conferem com a NBR 6120:2019 em vigor.
 
 ## D-07 — Significado de `RD=` na lista de ferros desenhada (aberta)
 - Data: 05/11/2026. Item: padrão de desenho de armação (seção 7.3).
@@ -59,7 +59,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Hipótese adotada: escala por vista, escrita junto de cada vista; padrão a definir pela referência Eberick.
 - Resolve com: conferência na referência Eberick.
 
-## D-09 — Tabela de cargas da NBR 6120 no repositório público (aberta)
+## D-09 — Tabela de cargas da NBR 6120 no repositório (resolvida)
 - Data: 05/11/2026. Item: D.2C.
 - Pergunta: o `NBR-6120-2018.DAT` do TQS transcreve valores e descrições das tabelas da NBR 6120 (edição publicada em 2019). Pode ser distribuído junto com o Estructo (código aberto), ou cada usuário carrega o seu?
 - Hipótese adotada (conservadora): o arquivo fica fora do repositório; o Estructo traz o importador e uma tabela vazia de exemplo, e o escritório aponta para o seu arquivo. Também a confirmar: se os valores conferem com a NBR 6120:2019 em vigor.

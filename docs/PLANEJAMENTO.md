@@ -236,7 +236,7 @@ Balanço de volumes, densidades, pesos e resultantes por pavimento e corpo. Uma 
 
 Objetivo O2. O 3D não é uma janela de conferência aberta depois: é parte do lançamento.
 
-[v0.7] **Biblioteca de cargas da NBR 6120**: o Estructo lê e grava o formato de tabela de cargas do TQS (`NBR-6120-2018.DAT`, recebido em 05/11/2026: 22 tabelas, 534 cargas, permanentes e variáveis). Cada carga lançada guarda a origem (tabela, categoria, descrição, valor); atualizar a biblioteca não altera carga já lançada. O arquivo fica fora do repositório público (transcreve tabelas da ABNT). Especificação em `docs/cargas/TABELA-CARGAS.md`.
+[v0.7] **Biblioteca de cargas da NBR 6120**: o Estructo lê e grava o formato de tabela de cargas do TQS (`NBR-6120-2018.DAT`, recebido em 05/11/2026: 22 tabelas, 534 cargas, permanentes e variáveis). Cada carga lançada guarda a origem (tabela, categoria, descrição, valor); atualizar a biblioteca não altera carga já lançada. O arquivo entra no repositório privado em `estructo/cargas/dados/` (D-09 resolvida em 07/11/2026). Especificação em `docs/cargas/TABELA-CARGAS.md`.
 
 ### 5.1 Comportamento
 - **Três modos do 3D ao lado da planta**: pavimento ativo isolado; pavimento ativo com vizinhos esmaecidos (padrão); edifício inteiro. A troca não reinicia a câmera.

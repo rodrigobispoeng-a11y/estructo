@@ -300,6 +300,12 @@ tipo.
 | Barra de armadura | Forma da barra · Conjunto · Hospedeiro · Colisões · Reconciliar |
 | Vista ou folha | Escala · Modelo de vista · Recorte · Etiquetar tudo |
 
+**Comando de criação ativo (D.2R, 07/11/2026, como o Revit):** ao clicar em Pilar, Viga ou Laje aparece a aba
+`Modificar | Colocar <tipo>` no lugar da contextual de seleção, com Selecionar (Modificar, que encerra o comando
+como o Esc) e Desenhar (modos de inserção: pilar por ponto, em interseção de eixos e vários em janela; viga por
+linha, em cadeia e entre pilares; laje por contorno, ponto interno e retângulo). Os dados do elemento ficam na
+barra de opções (3.6) e no painel Propriedades, sem diálogo. Ao encerrar, volta a aba em que o usuário estava.
+
 O menu do botão direito mostra os comandos mais usados da aba contextual, mais Propriedades,
 Selecionar semelhantes, Isolar, Ver no 3D, Ocorrências deste elemento e "Por quê?".
 

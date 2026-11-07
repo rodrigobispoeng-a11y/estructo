@@ -53,14 +53,14 @@ from estructo_ui.janelas.edificio import AdicionarEdificio, JanelaEdificio, Subs
 from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
 from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto, atributos_do_projeto
-from estructo_ui.ribbon import ABAS, ETAPAS, Ribbon, etapa
+from estructo_ui.ribbon import ABAS, COMANDO_MODIFICAR, CONTEXTO_DO_COMANDO, ETAPAS, Ribbon, etapa
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
 
 TITULO = "ESTRUCTO"
 SEM_PROJETO = "Sem projeto"
 ETAPA_INICIAL = 2  # Modelo, como no Conceito A
-VERSAO_LAYOUT = 4  # aumentar quando a disposição padrão dos painéis mudar
+VERSAO_LAYOUT = 5  # aumentar quando a disposição padrão dos painéis mudar
 NOS_PROJETO = (
     ("Edifícios", "edificio"), ("Critérios", "criterios"), ("Materiais", "materiais"), ("Seções", "viga"),
     ("Vistas", "planta"), ("Ações", "cargas"), ("Modelo analítico", "eixos"),
@@ -162,6 +162,8 @@ class JanelaPrincipal(QMainWindow):
                             | QMainWindow.DockOption.AllowNestedDocks)
 
         # Barra superior + ribbon ficam acima dos painéis
+        self._contexto_antes_do_comando: tuple | None = None   # D.2R: (contexto de seleção,) com comando ativo
+        self._antes_da_area_maxima = None                       # D.2R: estado guardado pelo F11
         self.barra_topo = BarraTopo()
         self.ribbon = Ribbon()
         topo = QWidget()
@@ -230,8 +232,12 @@ class JanelaPrincipal(QMainWindow):
         self.tabifyDockWidget(self.painel_ocorrencias, self.painel_processamento)
         self.tabifyDockWidget(self.painel_processamento, self.painel_comandos)
         self.painel_ocorrencias.raise_()
-        self.resizeDocks([self.painel_projeto, self.painel_itens, self.painel_propriedades], [250, 200, 260], Qt.Orientation.Horizontal)
+        self.resizeDocks([self.painel_projeto, self.painel_itens, self.painel_propriedades], [240, 200, 250], Qt.Orientation.Horizontal)
         self.resizeDocks([self.painel_ocorrencias], [130], Qt.Orientation.Vertical)
+        # D.2R (área de trabalho, referência Revit/TQS): os painéis de baixo começam recolhidos; o botão de
+        # ocorrências na barra de estado os abre, e a consistência/processamento os abre quando há erro.
+        for dock in self.paineis_inferiores():
+            dock.hide()
 
         self._montar_barra_de_estado()
         self.abas_centrais.currentChanged.connect(lambda *_: self._aplicar_perfil_de_area())
@@ -254,6 +260,9 @@ class JanelaPrincipal(QMainWindow):
         self._geometria_padrao = self.saveGeometry()
         self._estado_padrao = self.saveState(VERSAO_LAYOUT)
         self.restaurar_layout_do_usuario()
+        self.ribbon.minimizar(self.configuracoes.value("interface/ribbon_minimizado", False, type=bool))
+        self.ribbon.tabBarDoubleClicked.connect(
+            lambda _i: self.configuracoes.setValue("interface/ribbon_minimizado", self.ribbon.minimizado))
         self._aplicar_perfil_de_area()
         self._configurar_recuperacao()
         self._avisar_recuperacao()
@@ -355,6 +364,17 @@ class JanelaPrincipal(QMainWindow):
         barra.addPermanentWidget(self.rotulo_filtro)
         rotulo_capturas = QLabel("Capturas:")
         barra.addPermanentWidget(rotulo_capturas)
+        # D.2R: ocorrências recolhidas num botão com a contagem (como o ícone de avisos do Revit)
+        self.botao_ocorrencias = QToolButton()
+        self.botao_ocorrencias.setObjectName("botaoOcorrencias")
+        self.botao_ocorrencias.setIcon(icone("aviso"))
+        self.botao_ocorrencias.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.botao_ocorrencias.setAutoRaise(True)
+        self.botao_ocorrencias.clicked.connect(lambda: self.alternar_ocorrencias())
+        modelo = self.lista_ocorrencias.model()
+        for sinal in (modelo.rowsInserted, modelo.rowsRemoved, modelo.modelReset):
+            sinal.connect(lambda *_: self._atualizar_botao_ocorrencias())
+        self._atualizar_botao_ocorrencias()
         self.capturas: dict[str, QCheckBox] = {}
         for nome, marcado in (("Ponto", True), ("Extrem.", True), ("Interseção", True),
                               ("Perpend.", False), ("Ortog.", False)):
@@ -362,6 +382,7 @@ class JanelaPrincipal(QMainWindow):
             caixa.setChecked(marcado)
             barra.addPermanentWidget(caixa)
             self.capturas[nome] = caixa
+        barra.addPermanentWidget(self.botao_ocorrencias)   # no canto direito, como os avisos do Revit
         self._estado_de_editor = [rotulo_comando, self.linha_comando, self.coordenadas, rotulo_capturas,
                                   *self.capturas.values()]
         self._montar_filtro_selecao()
@@ -375,6 +396,46 @@ class JanelaPrincipal(QMainWindow):
             caixa.toggled.connect(acao.setChecked)
 
     # --- layout (B.3) --------------------------------------------------------------------
+    def paineis_inferiores(self) -> list[QDockWidget]:
+        return [self.painel_ocorrencias, self.painel_processamento, self.painel_comandos]
+
+    def alternar_ocorrencias(self) -> None:
+        """Botão de ocorrências da barra de estado (D.2R): abre ou recolhe os painéis de baixo."""
+        visivel = self.painel_ocorrencias.isVisible()
+        for dock in self.paineis_inferiores():
+            dock.setVisible(not visivel)
+        if not visivel:
+            self.painel_ocorrencias.raise_()
+
+    def _atualizar_botao_ocorrencias(self) -> None:
+        try:
+            n = self.lista_ocorrencias.count()
+        except RuntimeError:   # janela sendo destruída
+            return
+        self.botao_ocorrencias.setText(f" {n}")
+        self.botao_ocorrencias.setToolTip(f"Ocorrências: {n} (clique para abrir ou recolher o painel)")
+
+    def minimizar_ribbon(self, sim: bool | None = None) -> None:
+        """Ctrl+F1 ou duplo clique numa aba (D.2R): o ribbon fica só com a linha de abas."""
+        self.ribbon.minimizar(not self.ribbon.minimizado if sim is None else sim)
+        self.configuracoes.setValue("interface/ribbon_minimizado", self.ribbon.minimizado)
+
+    def area_maxima(self) -> None:
+        """F11 (D.2R): esconde painéis e recolhe o ribbon; de novo, volta como estava."""
+        guardado = self._antes_da_area_maxima
+        if guardado is None:
+            self._antes_da_area_maxima = ([d for d in self.paineis() if d.isVisible()], self.ribbon.minimizado)
+            for dock in self.paineis():
+                dock.hide()
+            self.ribbon.minimizar(True)
+            self.statusBar().showMessage("Área de trabalho máxima: F11 volta os painéis", 4000)
+        else:
+            visiveis, minimizado = guardado
+            for dock in visiveis:
+                dock.show()
+            self.ribbon.minimizar(minimizado)
+            self._antes_da_area_maxima = None
+
     def paineis(self) -> list[QDockWidget]:
         return [self.painel_projeto, self.painel_itens, self.painel_propriedades, self.painel_ocorrencias,
                 self.painel_processamento, self.painel_comandos]
@@ -396,9 +457,10 @@ class JanelaPrincipal(QMainWindow):
 
     def restaurar_layout_padrao(self) -> None:
         self.restoreState(self._estado_padrao, VERSAO_LAYOUT)
+        self._antes_da_area_maxima = None   # D.2R: o padrão encerra o modo F11
         for dock in self.paineis():
             dock.setFloating(False)
-            dock.show()
+            dock.setVisible(dock not in self.paineis_inferiores())   # D.2R: os de baixo recolhidos
         self.painel_ocorrencias.raise_()
         self._aplicar_perfil_de_area()
         self.statusBar().showMessage("Layout padrão restaurado", 4000)
@@ -407,6 +469,8 @@ class JanelaPrincipal(QMainWindow):
         if not self.pode_descartar_alteracoes():
             evento.ignore()
             return
+        if self._antes_da_area_maxima is not None:
+            self.area_maxima()   # D.2R: sai do F11 antes de gravar o layout, senão os painéis somem na volta
         self.salvar_layout_do_usuario()
         super().closeEvent(evento)
 
@@ -480,7 +544,8 @@ class JanelaPrincipal(QMainWindow):
     # --- seleção ↔ inspector (B.6) --------------------------------------------------------
     def _ao_selecionar(self) -> None:
         itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
-        self.ribbon.mostrar_contexto(self._tipo_da_selecao(itens))
+        if self._contexto_antes_do_comando is None:   # D.2R: com comando de criação ativo a aba Colocar fica
+            self.ribbon.mostrar_contexto(self._tipo_da_selecao(itens))
         self._atualizar_vista(itens)
         if not itens:
             self.inspector.limpar()
@@ -869,6 +934,10 @@ class JanelaPrincipal(QMainWindow):
         editor = self.no_editor()
         self.painel_itens.setVisible(not editor)
         self.painel_propriedades.setVisible(editor)
+        if editor and not getattr(self, "_perfil_editor", False):
+            # D.2R: ao entrar no modelador, laterais na proporção do Revit (≈ 13 % da tela cada uma)
+            self.resizeDocks([self.painel_projeto, self.painel_propriedades], [240, 250], Qt.Orientation.Horizontal)
+        self._perfil_editor = editor
         self.estado_navegacao.setVisible(not editor)
         for w in self._estado_de_editor:
             w.setVisible(editor)
@@ -1332,6 +1401,9 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("editar.filtro", self._mostrar_filtro_selecao)
         r.definir_acao("modelo.capturas", lambda: self._mostrar_menu(self.menu_capturas, "modelo.capturas"))
         r.definir_acao("modelagem.consistencia", self.consistencia_da_planta)
+        r.definir_acao(COMANDO_MODIFICAR, self.barra_opcoes.cancelar)
+        r.definir_acao("ver.minimizar_ribbon", lambda: self.minimizar_ribbon())   # D.2R
+        r.definir_acao("ver.area_maxima", self.area_maxima)
         r.definir_acao("analise.processar", self.processar)
         r.definir_acao("modelo.processar_pavimento", lambda: self.processar(so_pavimento=True))
         r.funcionalidade_ligada = self.ribbon.disponivel
@@ -1554,6 +1626,13 @@ class JanelaPrincipal(QMainWindow):
         if self.barra_opcoes.ativo:
             self.barra_opcoes.cancelar()
         rotulo = self.registro.obter(id_comando).rotulo
+        # D.2R: aba "Modificar | Colocar <tipo>" enquanto o comando estiver ativo (como no Revit)
+        contexto = CONTEXTO_DO_COMANDO.get(id_comando)
+        if contexto is not None:
+            if self._contexto_antes_do_comando is None:
+                self._contexto_antes_do_comando = (self.ribbon.contexto_atual,)
+            self.ribbon.mostrar_contexto(None)
+            self.ribbon.mostrar_contexto(contexto)
         self.barra_opcoes.iniciar(id_comando, rotulo, perfil=self.projeto.perfil_unidades,
                                   secoes=[(s.nome, s.id) for s in self.projeto.secoes])
         self.atalho_cancelar.setEnabled(True)
@@ -1598,6 +1677,11 @@ class JanelaPrincipal(QMainWindow):
 
     def _comando_cancelado(self, id_comando: str) -> None:
         self.atalho_cancelar.setEnabled(False)
+        if self._contexto_antes_do_comando is not None:
+            self._contexto_antes_do_comando = None
+            self.ribbon.mostrar_contexto(None)     # volta a aba em que o usuário estava
+            itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
+            self.ribbon.mostrar_contexto(self._tipo_da_selecao(itens))   # a aba de seleção sai da seleção atual
         self.statusBar().showMessage(f"{self.registro.obter(id_comando).rotulo}: comando cancelado", 3000)
 
     # --- pavimento de trabalho -------------------------------------------------------------
@@ -1737,7 +1821,8 @@ class JanelaPrincipal(QMainWindow):
         from estructo.auditoria import consistencia
         self.atualizar_estado_do_projeto()
         impedimentos, observacoes = consistencia(self.projeto)
-        self.painel_ocorrencias.show()
+        for dock in self.paineis_inferiores():
+            dock.show()
         self.painel_ocorrencias.raise_()
         mensagem = (f"Consistência: {len(impedimentos)} erro(s) que impedem o processamento, "
                     f"{len(observacoes)} observação(ões)")

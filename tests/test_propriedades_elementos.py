@@ -54,7 +54,10 @@ def test_enter_no_comando_pilar_cria_pelos_dados_e_abre_no_painel(janela):
     assert pasta.text() == "Pilares" and pasta.child(0).text() == "P1"
     assert janela.inspector.titulo.text() == "P1"
     assert list(janela.inspector.grupos) == ["Identificação", "Seção", "Plantas", "Modelo", "Grelha", "Detalhamento"]
-    assert janela.ribbon.tabText(janela.ribbon.currentIndex()).endswith("Pilar")   # aba contextual
+    # D.2R: enquanto o comando corre fica "Modificar | Colocar pilar"; ao encerrar, a aba do pilar selecionado
+    assert janela.ribbon.tabText(janela.ribbon.currentIndex()) == "Modificar | Colocar pilar"
+    janela.barra_opcoes.cancelar()
+    assert janela.ribbon.tabText(janela.ribbon.currentIndex()) == "Modificar | Pilar"   # aba contextual
     janela.pilha_desfazer.undo()
     assert e.pilares == []
 

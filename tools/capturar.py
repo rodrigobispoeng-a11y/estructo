@@ -297,6 +297,29 @@ def criar(nome: str):
         exemplo = ("VIGAS,1,0,7\nPILNASC,2,0,13\nPILARES,3,0,13\nPILHACH,6,0,2\nNOMEPIL,9,0,113\n"
                    "SECVIGA2,18,2,40\nDESNIVEL,60,0,5\nDESNIVEL,61,0,5\nEIXOS,205,0,170\n")
         return JanelaCamadas({"formas": cm.ler_texto(exemplo, "formas", "exemplo sintético")})
+    if nome in ("colocar_pilar", "area_1920", "area_maxima", "ribbon_minimizado"):   # D.2R
+        from estructo.modelo import Edificio, Obra, Pavimento, Projeto, adicionar_edificio
+        from estructo_ui.janela_principal import JanelaPrincipal
+        janela = JanelaPrincipal()
+        projeto = Projeto(obra=Obra("Residencial exemplo", autores=["Eng. Rodrigo"]))
+        adicionar_edificio(projeto, Edificio("Torre", "Residencial", pavimentos=[
+            Pavimento("Térreo", 0.0, 3.0, "Térreo"), Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8)]))
+        projeto.secoes = projeto.secoes or []
+        janela.definir_projeto(projeto)
+        torre = janela.nos["Edifícios"].child(0)
+        janela.arvore.expandAll()
+        janela.arvore.doubleClicked.emit(janela.pavimentos_do_edificio(torre)[0].index())
+        if nome != "colocar_pilar":
+            janela.resize(1920, 1080)
+        janela.minimizar_ribbon(False)   # a preferência gravada por outra captura não vale aqui
+        if nome == "colocar_pilar":
+            janela.registro.executar("modelagem.pilar")
+        elif nome == "area_maxima":
+            janela.area_maxima()
+        elif nome == "ribbon_minimizado":
+            janela.minimizar_ribbon(True)
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "menu_ferramentas":   # D.2N: menu aberto sob o botão Ferramentas
         janela = criar("etapas")
         menu = janela.menu_ferramentas

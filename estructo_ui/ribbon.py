@@ -96,7 +96,12 @@ ABA_VER = AbaRibbon("Ver", (   # D.2M: no estilo da aba Vista do Revit (VIS-01 a
     GrupoRibbon("Interface", (_g("janela.paineis", "Interface do usuário", "janela",
                                  palavras=("painéis", "ligar", "desligar", "mostrar")),
                               _p("ver.tema", "Tema claro / escuro", "tema", palavras=("escuro", "claro", "cores")),
-                              _p("janela.restaurar_layout", "Restaurar layout padrão", "enquadrar"))),
+                              _p("janela.restaurar_layout", "Restaurar layout padrão", "enquadrar"),
+                              # D.2R: maximizar a área de trabalho (referência: Revit e TQS, 07/11/2026)
+                              _p("ver.minimizar_ribbon", "Minimizar ribbon", "minimizar",
+                                 palavras=("recolher", "área de trabalho")),
+                              _p("ver.area_maxima", "Área de trabalho máxima", "maximizar",
+                                 palavras=("tela cheia", "esconder painéis", "foco")))),
     GrupoRibbon("Janelas", (_g("ver.lado_a_lado", "Vistas lado a lado", "lado_a_lado",
                                palavras=("dividir", "planta e 3D", "elevação", "janelas divididas")),
                             _p("ver.vista3d_janela", "Vista 3D em janela separada", "vista3d"))),
@@ -338,6 +343,8 @@ ETAPAS: tuple[Etapa, ...] = (
     )),
 )
 
+COMANDO_MODIFICAR = "comando.modificar"   # comum às abas "Colocar": encerra o comando ativo
+
 # Comandos de elemento: só na aba contextual (3.5); o mecanismo entra na D.2B.3.
 CONTEXTUAIS: tuple[AbaContextual, ...] = (
     AbaContextual("edificio", "Edifício", (GrupoRibbon("Edifício", (_g("edificio.editar", "Editar edifício",
@@ -357,7 +364,28 @@ CONTEXTUAIS: tuple[AbaContextual, ...] = (
                                                                    "pavimentos"),)))),
     AbaContextual("laje", "Laje", (GrupoRibbon("Tipo", (_g("lajes.editar", "Editar laje", "laje"),)),
                                    GrupoRibbon("Aberturas", (_g("lajes.aberturas", "Aberturas", "abertura"),)))),
+    # Comando de criação ativo (D.2R, pedido de 07/11/2026, como o "Modificar | Colocar" do Revit): ao clicar em
+    # Pilar, Viga ou Laje o ribbon mostra só as ferramentas daquele comando; Modificar (ou Esc) encerra e volta.
+    # Os modos de desenho são lançamento gráfico (G05A): por ora "em construção".
+    *(AbaContextual(f"colocar_{tipo}", f"Colocar {tipo}", (
+        GrupoRibbon("Selecionar", (_g(COMANDO_MODIFICAR, "Modificar", "selecionar", palavras=("encerrar", "esc")),)),
+        GrupoRibbon("Desenhar", modos),
+    )) for tipo, modos in (
+        ("pilar", (_g("colocar.pilar.ponto", "Ponto", "pilar"),
+                   # o mesmo comando da aba Pilares › Criar (caminho derivado, regra 3.1.1)
+                   _p("pilares.inserir_em_eixos", "Pilares nos cruzamentos de eixos", "eixos"),
+                   _p("colocar.pilar.janela", "Vários em janela", "selecionar"))),
+        ("viga", (_g("colocar.viga.linha", "Linha", "viga"),
+                  _p("colocar.viga.cadeia", "Em cadeia", "viga"),
+                  _p("colocar.viga.entre_pilares", "Entre pilares", "pilar"))),
+        ("laje", (_g("colocar.laje.contorno", "Contorno", "laje"),
+                  _p("colocar.laje.ponto_interno", "Ponto interno", "laje"),
+                  _p("colocar.laje.retangulo", "Retângulo", "laje"))),
+    )),
 )
+# Comando de criação → aba "Modificar | Colocar <tipo>"
+CONTEXTO_DO_COMANDO = {"modelagem.pilar": "colocar_pilar", "modelagem.viga": "colocar_viga",
+                       "modelagem.laje": "colocar_laje"}
 
 # Todas as abas fixas, sem repetição: as das etapas e a Ver no fim.
 ABAS: tuple[AbaRibbon, ...] = tuple(aba for etapa in ETAPAS for aba in etapa.abas) + (ABA_VER,)
@@ -368,6 +396,17 @@ def etapa(numero: int) -> Etapa:
         if e.numero == numero:
             return e
     raise KeyError(f"etapa inexistente: {numero}")
+
+
+def quebrar_rotulo(rotulo: str, limite: int = 10) -> str:
+    """Rótulo de botão grande em até duas linhas (D.2R): quebra no espaço mais perto do meio, para o
+    ribbon caber sem cortar o texto ("Pavi…tual"). Rótulos curtos ficam numa linha."""
+    if len(rotulo) <= limite or " " not in rotulo:
+        return rotulo
+    meio = len(rotulo) / 2
+    espacos = [i for i, ch in enumerate(rotulo) if ch == " "]
+    i = min(espacos, key=lambda k: abs(k - meio))
+    return rotulo[:i] + "\n" + rotulo[i + 1:]
 
 
 class _Grupo(QWidget):
@@ -388,11 +427,12 @@ class _Grupo(QWidget):
             botao.setObjectName(item.id)
             botao.setText(item.rotulo)
             botao.setIcon(icone(item.icone))
-            botao.setToolTip(item.rotulo)
+            botao.setToolTip("Modificar: encerra o comando (Esc)" if item.id == COMANDO_MODIFICAR else item.rotulo)
             botao.setAutoRaise(True)
             botao.clicked.connect(lambda _=False, i=item.id: ao_acionar(i))
             if item.tamanho == GRANDE:
-                botao.setIconSize(QSize(32, 32))
+                botao.setText(quebrar_rotulo(item.rotulo))   # D.2R: duas linhas, como no Revit
+                botao.setIconSize(QSize(28, 28))
                 botao.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
                 botao.setMinimumWidth(56)
                 linha.addWidget(botao, 0, Qt.AlignmentFlag.AlignTop)
@@ -430,6 +470,9 @@ class _Grupo(QWidget):
         coluna.addLayout(rodape)
 
 
+ALTURA_RIBBON = 130   # D.2R: rótulos grandes em duas linhas
+
+
 class Ribbon(QTabWidget):
     """Abas da etapa atual mais a Ver (3.4). As páginas são montadas uma vez; trocar de etapa
     só troca quais estão à vista, de modo que `botoes` tem todos os comandos do ribbon."""
@@ -457,8 +500,20 @@ class Ribbon(QTabWidget):
         self.ligadas: set[str] | None = None   # None: sem projeto, tudo à vista
         self._funcionalidade_do_botao = {i.id: i.funcionalidade for e in etapas for a in e.abas
                                          for g in a.grupos for i in g.itens if i.funcionalidade}
-        self.setFixedHeight(122)
+        self.setFixedHeight(ALTURA_RIBBON)
+        # Ribbon minimizado (D.2R): só a linha de abas; duplo clique numa aba (ou Ctrl+F1) alterna.
+        # Uma aba contextual abre o painel enquanto estiver à vista, como no Revit.
+        self.minimizado = False
+        self.tabBarDoubleClicked.connect(lambda _i: self.minimizar(not self.minimizado))
         self.mostrar_etapa(etapas[0].numero)
+
+    def minimizar(self, sim: bool) -> None:
+        self.minimizado = bool(sim)
+        self._ajustar_altura()
+
+    def _ajustar_altura(self) -> None:
+        recolhido = self.minimizado and self.contexto_atual is None
+        self.setFixedHeight(self.tabBar().sizeHint().height() if recolhido else ALTURA_RIBBON)
 
     def _pagina(self, aba: AbaRibbon) -> QWidget:
         pagina = QWidget()
@@ -474,7 +529,9 @@ class Ribbon(QTabWidget):
                 separador.setStyleSheet("color:#D3D8E0;")
                 linha.addWidget(separador)
             widget = _Grupo(grupo, self.comandoAcionado.emit, self.criteriosPedidos.emit)
-            self.botoes.update(widget.botoes)
+            for id_, botao in widget.botoes.items():
+                # o botão da aba fixa vale como "o" botão do comando; as cópias das abas contextuais são caminhos
+                self.botoes.setdefault(id_, botao)
             if widget.lancador is not None:
                 self.lancadores[(aba.nome, grupo.nome)] = widget.lancador
             linha.addWidget(widget)
@@ -531,6 +588,7 @@ class Ribbon(QTabWidget):
             self.removeTab(self.count() - 1)
             self.setCurrentIndex(min(self._aba_antes_do_contexto, self.count() - 1))
         self.contexto_atual = tipo
+        self._ajustar_altura()
         if tipo is None:
             return
         contextual, pagina = self._contextuais[tipo]

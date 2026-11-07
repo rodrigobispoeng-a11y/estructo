@@ -191,6 +191,27 @@ listagem sem saber disso.
    (contrato 3.3 do PLANEJAMENTO).
 
 ### 3.2 Composição da janela
+> **Revisão 1 (07/11/2026, ADR-0003):** a barra de etapas passou para uma faixa horizontal logo
+> abaixo da barra azul; a lateral esquerda é o painel **Edifícios** (árvore + miniaturas da
+> subpasta); o centro é uma **vista principal única** do item escolhido na árvore, e o clique
+> nela abre o modelador (formas, edifício, pavimento) ou o editor gráfico (vigas, pilares,
+> lajes). O esquema abaixo é o da aprovação de 05/11/2026; a disposição atual é:
+> ```
+> │ ≡ Arquivo │ ESTRUCTO | Obra │ Etapa › Aba │ Pavimento [▾] │ 💾 ↶ ↷ │ 🔎 Buscar… │ Processar │
+> │ 1 Projeto │ 2 Modelo │ 3 Cargas │ 4 Análise │ 5 Dimensionamento │ 6 Armaduras │ 7 Doc. │ 8 BIM │
+> │ Ribbon da etapa                                                              │Modificar|tipo│
+> ├ Edifícios ──────┬──────────────────────────────────────────────┬ Propriedades ─┤
+> │ ▾ Obra           │  Vista principal: Estrutura 3D • Torre       │               │
+> │   ▾ Edifícios    │  (clique abre o modelador ou o editor)       │               │
+> │     ▾ Torre      │                                              │               │
+> │       ▾ Tipo     │                                              │               │
+> │          Formas  │                                              │               │
+> │          Pilares │                                              │               │
+> │   Critérios …    │                                              │               │
+> ├ Itens da pasta ─┤                                              │               │
+> │ [▦] [▥] [▭] [▨]  ├ Ocorrências │ Processamento │ Comandos ──────┤               │
+> ```
+
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
 │ ≡ Arquivo │ Projeto ▾ │ Pavimento [03-TIPO ▾] Nível [+8,40 ▾] │ ↶ ↷ 💾 │ 🔎 Buscar…  │ ▶ Processar │
@@ -336,6 +357,7 @@ avançadas. É o "Processamento global" do TQS, mas o programa decide o que marc
 invalidação por dependência (PLANEJAMENTO 8.3); o engenheiro pode desmarcar etapas.
 
 ### 3.11 Navegador do projeto
+*(Rev. 1, 07/11/2026: a árvore começa por Edifícios › Edifício › Pavimento › Formas, Pilares, Vigas, Lajes, com as miniaturas da subpasta embaixo e a vista principal mostrando o item escolhido.)*
 A árvore da esquerda mostra **objetos, não arquivos**: Modelo (edifício › pavimentos › elementos
 por tipo), Cargas (casos, combinações), Análise (modelos, resultados), Vistas, Folhas, Tabelas,
 Relatórios e memoriais, Referências (DWG/IFC). Arquivos DWG, DXF, PDF e listagens são saídas
@@ -428,7 +450,7 @@ Para o ribbon não virar o do TQS daqui a três anos:
 - PLANEJAMENTO 3.2 a 3.4 atualizados para apontar para este documento ([v0.6]).
 
 ## 8. Decisões para o Eng. Rodrigo
-1. Barra de etapas vertical (8 etapas) no lugar das 10 abas fixas atuais.
+1. Barra de etapas vertical (8 etapas) no lugar das 10 abas fixas atuais. *(Rev. 1, 07/11/2026: a barra passou para uma faixa horizontal no topo.)*
 2. Cargas como etapa própria (alternativa: aba dentro de Modelo, como no TQS).
 3. Dimensionamento com uma aba por tipo de elemento e grupos iguais (alternativa: uma etapa por
    tipo de elemento).

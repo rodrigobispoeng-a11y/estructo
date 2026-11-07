@@ -27,7 +27,9 @@ As capturas de referência estão em `docs/capturas/` (geradas em Linux, fonte d
 
 **1. Shell e etapas** (captura `B2`, `D2B-1-2`)
 - [ ] A janela abre na etapa **2 Modelo**, abas Estrutura, Referências, Editar, Instalações, Ver.
-- [ ] `Ctrl+1` a `Ctrl+8` trocam de etapa; a barra da esquerda marca a etapa atual; o texto da barra azul mostra "Etapa › Aba".
+- [ ] `Ctrl+1` a `Ctrl+8` trocam de etapa; a faixa de etapas (abaixo da barra azul) marca a etapa atual; o texto da barra azul mostra "Etapa › Aba".
+- [ ] A lateral esquerda é o painel **Edifícios**: Obra › Edifícios › Edifício › Pavimento › Formas, Pilares, Vigas, Lajes, e embaixo as miniaturas da pasta selecionada (captura `NAV-1`).
+- [ ] O centro é uma vista só: mostra o item escolhido na árvore (sem nada escolhido, a estrutura inteira). Clicar numa miniatura escolhe o item; clicar na vista avisa "Modelador estrutural … em construção" (formas, edifício, pavimento) ou "Editor gráfico de … em construção" (vigas, pilares, lajes) e troca a etapa.
 - [ ] Em todas as etapas a última aba é **Ver**. Painéis, Restaurar layout padrão ficam em Ver › Janelas.
 - [ ] **≡ Arquivo** tem Novo projeto, Abrir projeto, Salvar projeto e Preferências.
 - [ ] **Processar** (ou `F5`) diz "em construção" no painel Comandos. Nenhuma tela mostra resultado de engenharia.

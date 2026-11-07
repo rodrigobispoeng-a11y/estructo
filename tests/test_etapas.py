@@ -123,7 +123,11 @@ def test_atalhos_de_etapa_e_processar(registro):
 # --- janela ---------------------------------------------------------------------------
 def test_barra_de_etapas_troca_o_ribbon(janela):
     barra = janela.barra_etapas
-    assert janela.toolBarArea(barra) == Qt.ToolBarArea.LeftToolBarArea
+    # faixa horizontal na parte superior, abaixo da barra azul (ADR-0003 rev. 1, 07/11/2026)
+    assert barra.orientation() == Qt.Orientation.Horizontal
+    assert janela.toolBarArea(barra) == Qt.ToolBarArea.NoToolBarArea   # não é barra lateral
+    assert barra.parent() is janela.barra_topo.parent()
+    assert barra.mapTo(janela, barra.rect().topLeft()).y() < janela.ribbon.mapTo(janela, janela.ribbon.rect().topLeft()).y()
     assert [a.iconText() for a in barra.actions()] == [f"{e.numero}  {e.nome}" for e in ETAPAS]
     for e in ETAPAS:
         janela.registro.executar(f"etapa.{e.numero}")

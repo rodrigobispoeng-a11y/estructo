@@ -103,8 +103,13 @@ QListView#listaBusca::item {{ padding: 3px 8px; }}
 QFrame#barraOpcoes {{ background: {c.ribbon_corpo}; border: none; border-bottom: 1px solid {c.borda};
     border-left: 4px solid {c.petroleo}; }}
 QLabel#dicaBarraOpcoes {{ color: {c.texto_secundario}; }}
-QToolBar#barraEtapas {{ background: {c.marinho}; border: none; padding: 4px 2px; spacing: 2px; }}
-QToolBar#barraEtapas QToolButton {{ color: {c.marinho_texto}; font-size: 8pt; padding: 4px 2px; min-width: 84px; }}
+QLabel#tituloVista {{ font-weight: 600; }}
+QLabel#dicaVista {{ color: {c.texto_secundario}; padding: 6px; }}
+QLabel#rotuloMiniaturas {{ background: {c.cabecalho_painel}; color: {c.texto_secundario}; padding: 3px 8px; }}
+QListWidget#miniaturas {{ background: {c.fundo_painel}; border: none; }}
+QToolBar#barraEtapas {{ background: {c.marinho}; border: none; border-top: 1px solid {c.marinho_borda};
+    padding: 2px 8px; spacing: 2px; }}
+QToolBar#barraEtapas QToolButton {{ color: {c.marinho_texto}; padding: 3px 10px; }}
 QToolBar#barraEtapas QToolButton:hover {{ background: {c.marinho_realce}; border-color: {c.marinho_borda}; }}
 QToolBar#barraEtapas QToolButton:checked {{ background: {c.petroleo}; border-color: {c.petroleo}; color: {c.marinho_texto};
     font-weight: 700; }}

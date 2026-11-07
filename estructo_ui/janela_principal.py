@@ -67,6 +67,10 @@ NOS_PROJETO = (
 )
 
 
+# Tipos do filtro de seleção da aba Modelo (D.2J, MOD-03)
+TIPOS_SELECIONAVEIS = ("Pilares", "Vigas", "Lajes", "Fundações", "Cargas", "Cotas e textos")
+
+
 def configuracoes_do_usuario() -> QSettings:
     """Configurações por usuário do Windows (registro HKCU\\Software\\EstructoCalc\\Estructo)."""
     return QSettings("EstructoCalc", "Estructo")
@@ -333,6 +337,11 @@ class JanelaPrincipal(QMainWindow):
         self.unidades = QLabel("Unidades: tf · m · cm")
         self.unidades.setObjectName("unidades")
         barra.addPermanentWidget(self.unidades)
+        self.rotulo_filtro = QLabel("")      # aparece só com o filtro de seleção ativo (D.2J)
+        self.rotulo_filtro.setObjectName("filtroSelecao")
+        self.rotulo_filtro.setStyleSheet(f"color:{CORES.ambar}; font-weight:600;")
+        self.rotulo_filtro.setVisible(False)
+        barra.addPermanentWidget(self.rotulo_filtro)
         rotulo_capturas = QLabel("Capturas:")
         barra.addPermanentWidget(rotulo_capturas)
         self.capturas: dict[str, QCheckBox] = {}
@@ -344,6 +353,15 @@ class JanelaPrincipal(QMainWindow):
             self.capturas[nome] = caixa
         self._estado_de_editor = [rotulo_comando, self.linha_comando, self.coordenadas, rotulo_capturas,
                                   *self.capturas.values()]
+        self._montar_filtro_selecao()
+        self.menu_capturas = QMenu("Modos de captura", self)
+        self.menu_capturas.setObjectName("menuCapturas")
+        for nome, caixa in self.capturas.items():   # o menu e as caixas da barra de estado são o mesmo estado
+            acao = self.menu_capturas.addAction(nome)
+            acao.setCheckable(True)
+            acao.setChecked(caixa.isChecked())
+            acao.toggled.connect(caixa.setChecked)
+            caixa.toggled.connect(acao.setChecked)
 
     # --- layout (B.3) --------------------------------------------------------------------
     def paineis(self) -> list[QDockWidget]:
@@ -465,7 +483,7 @@ class JanelaPrincipal(QMainWindow):
         problemas = validar(self.projeto)
         for p in problemas:
             item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), p.mensagem)
-            item.setToolTip(p.caminho)
+            item.setToolTip(f"{p.caminho}\nImpede o processamento" if p.severidade == ERRO else p.caminho)
             self.lista_ocorrencias.addItem(item)
         from estructo.auditoria import auditar
         for p in auditar(self.projeto):     # auditoria do projeto: avisos para verificação
@@ -669,7 +687,9 @@ class JanelaPrincipal(QMainWindow):
             self.editar_criterios()
         elif dado == ("durabilidade",):
             self.editar_durabilidade()
-        elif isinstance(dado, tuple) and dado[0] in ("edificio", "pavimento"):
+        elif isinstance(dado, tuple) and dado[0] == "pavimento":
+            self.abrir_modelador(dado)
+        elif isinstance(dado, tuple) and dado[0] == "edificio":
             self.editar_edificio(dado[1])
         elif isinstance(dado, tuple) and dado[0] == "grupo" and dado[-1] == "dados":
             self.editar_edificio(dado[1])
@@ -925,6 +945,8 @@ class JanelaPrincipal(QMainWindow):
         self.atualizar_estado_do_projeto()
         self.arvore.selectionModel().clearSelection()
         self._ao_selecionar()
+        self.definir_filtro_selecao(TIPOS_SELECIONAVEIS)   # filtro e referências não passam de um projeto a outro
+        self._definir_referencias(True)
 
     def pode_descartar_alteracoes(self) -> bool:
         """Pergunta antes de perder alterações não salvas. True = pode seguir."""
@@ -1054,6 +1076,22 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("material.editar", self.editar_materiais)
         r.definir_acao("secao.editar", self.editar_secoes)
         r.definir_acao("projeto.funcionalidades", self.editar_funcionalidades)
+        # aba Modelo (D.2J)
+        r.definir_acao("modelo.pavimento_atual", self._escolher_pavimento_atual)
+        r.definir_acao("modelo.pavimento_acima", lambda: self.mudar_pavimento(-1))
+        r.definir_acao("modelo.pavimento_abaixo", lambda: self.mudar_pavimento(+1))
+        r.definir_acao("modelo.referencias_visiveis", self.alternar_referencias)
+        self.referencias_visiveis = True
+        if "modelo.referencias_visiveis" in self.ribbon.botoes:
+            self.ribbon.botoes["modelo.referencias_visiveis"].setCheckable(True)
+            self.ribbon.botoes["modelo.referencias_visiveis"].setChecked(True)
+        # o 3D do modelador é o mesmo da aba Ver (G02): um comando só por trás dos dois botões
+        r.definir_acao("modelo.visualizacao_3d", lambda: r.executar("ver.vista3d"))
+        r.definir_acao("editar.filtro", self._mostrar_filtro_selecao)
+        r.definir_acao("modelo.capturas", lambda: self._mostrar_menu(self.menu_capturas, "modelo.capturas"))
+        r.definir_acao("modelagem.consistencia", self.consistencia_da_planta)
+        r.definir_acao("analise.processar", self.processar)
+        r.definir_acao("modelo.processar_pavimento", lambda: self.processar(so_pavimento=True))
         r.funcionalidade_ligada = self.ribbon.disponivel
         r.funcionalidadeDesligada.connect(self.oferecer_funcionalidade)
         r.emConstrucao.connect(self._comando_em_construcao)
@@ -1308,6 +1346,142 @@ class JanelaPrincipal(QMainWindow):
 
     def _ao_trocar_pavimento(self, _indice: int) -> None:
         self.pavimento_atual = self.barra_topo.pavimento.currentData()
+
+    # --- modelador e aba Modelo (D.2J) -------------------------------------------------------
+    def abrir_modelador(self, dado: tuple) -> None:
+        """Duplo clique num pavimento: abre o modelador dele na etapa Modelo, aba Modelo (MOD-01),
+        e o torna o pavimento de trabalho."""
+        if self.projeto is None:
+            return
+        combo = self.barra_topo.pavimento
+        indice = combo.findData(dado[2])
+        if indice >= 0:
+            combo.setCurrentIndex(indice)
+        self.abrir_editor(alvo_do_item(dado, self._rotulos))
+        self.mostrar_aba("Modelo")
+
+    def mostrar_aba(self, nome: str) -> bool:
+        for i in range(self.ribbon.count()):
+            if self.ribbon.tabText(i) == nome:
+                self.ribbon.setCurrentIndex(i)
+                return True
+        return False
+
+    def mudar_pavimento(self, passo: int) -> None:
+        """Pavimento acima (−1) ou abaixo (+1): o seletor lista do mais alto para o mais baixo."""
+        combo = self.barra_topo.pavimento
+        if combo.currentData() is None:
+            self.statusBar().showMessage("Nenhum pavimento no projeto", 4000)
+            return
+        novo = combo.currentIndex() + passo
+        if 0 <= novo < combo.count():
+            combo.setCurrentIndex(novo)
+        else:
+            self.statusBar().showMessage("Não há pavimento " + ("acima" if passo < 0 else "abaixo"), 3000)
+
+    def _escolher_pavimento_atual(self) -> None:
+        if self.barra_topo.pavimento.isEnabled():
+            self.barra_topo.pavimento.showPopup()
+
+    def _definir_referencias(self, visiveis: bool) -> None:
+        self.referencias_visiveis = visiveis
+        botao = self.ribbon.botoes.get("modelo.referencias_visiveis")
+        if botao is not None:
+            botao.setChecked(visiveis)
+
+    def alternar_referencias(self) -> None:
+        """Liga ou desliga as referências externas na planta (o desenho delas entra no G02)."""
+        self._definir_referencias(not self.referencias_visiveis)
+        self.statusBar().showMessage(
+            "Referências externas " + ("visíveis" if self.referencias_visiveis else "ocultas"), 4000)
+
+    def _montar_filtro_selecao(self) -> None:
+        self.filtro_selecao: set[str] = set(TIPOS_SELECIONAVEIS)
+        self.menu_filtro = QMenu("Filtro de seleção", self)
+        self.menu_filtro.setObjectName("menuFiltroSelecao")
+        todos = self.menu_filtro.addAction("Todos")
+        todos.triggered.connect(lambda: self.definir_filtro_selecao(TIPOS_SELECIONAVEIS))
+        self.menu_filtro.addSeparator()
+        self.acoes_filtro = {}
+        for tipo in TIPOS_SELECIONAVEIS:
+            acao = self.menu_filtro.addAction(tipo)
+            acao.setCheckable(True)
+            acao.setChecked(True)
+            acao.toggled.connect(lambda ligado, t=tipo: self._alternar_tipo_filtro(t, ligado))
+            self.acoes_filtro[tipo] = acao
+        self.menu_filtro.addSeparator()
+        for tipo in TIPOS_SELECIONAVEIS:   # "Só vigas", "Só pilares"...: o uso mais comum
+            self.menu_filtro.addAction(f"Só {tipo.lower()}").triggered.connect(
+                lambda _=False, t=tipo: self.definir_filtro_selecao((t,)))
+
+    def _mostrar_filtro_selecao(self) -> None:
+        self._mostrar_menu(self.menu_filtro, "editar.filtro")
+
+    def _mostrar_menu(self, menu: QMenu, id_botao: str) -> None:
+        botao = self.ribbon.botoes.get(id_botao)
+        if botao is not None and botao.isVisible():
+            menu.popup(botao.mapToGlobal(botao.rect().bottomLeft()))
+        else:
+            menu.popup(self.cursor().pos())
+
+    def _alternar_tipo_filtro(self, tipo: str, ligado: bool) -> None:
+        (self.filtro_selecao.add if ligado else self.filtro_selecao.discard)(tipo)
+        self._avisar_filtro()
+
+    def definir_filtro_selecao(self, tipos) -> None:
+        """Só os tipos dados podem ser selecionados na planta e no 3D (MOD-03)."""
+        for tipo, acao in self.acoes_filtro.items():
+            acao.blockSignals(True)
+            acao.setChecked(tipo in tipos)
+            acao.blockSignals(False)
+        self.filtro_selecao = {t for t in TIPOS_SELECIONAVEIS if t in tipos}
+        self._avisar_filtro()
+
+    def _avisar_filtro(self) -> None:
+        if self.filtro_selecao == set(TIPOS_SELECIONAVEIS):
+            texto = ""
+        elif not self.filtro_selecao:
+            texto = "Seleção: nenhum tipo"
+        else:
+            texto = "Seleção: só " + ", ".join(t.lower() for t in TIPOS_SELECIONAVEIS if t in self.filtro_selecao)
+        self.rotulo_filtro.setText(texto)
+        self.rotulo_filtro.setVisible(bool(texto))
+
+    def consistencia_da_planta(self) -> tuple[list, list] | None:
+        """Refaz a lista de ocorrências e a mostra (MOD-04): erros que impedem o processamento e
+        observações para verificação."""
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        from estructo.auditoria import consistencia
+        self.atualizar_estado_do_projeto()
+        impedimentos, observacoes = consistencia(self.projeto)
+        self.painel_ocorrencias.show()
+        self.painel_ocorrencias.raise_()
+        mensagem = (f"Consistência: {len(impedimentos)} erro(s) que impedem o processamento, "
+                    f"{len(observacoes)} observação(ões)")
+        self.lista_comandos.addItem(mensagem)
+        self._estado("erro" if impedimentos else "ok", mensagem)
+        return impedimentos, observacoes
+
+    def processar(self, so_pavimento: bool = False) -> bool:
+        """Processar (F5) ou processar o pavimento: só roda sem erros de consistência (MOD-04).
+        O plano e a execução entram na D.2P e nos gates de análise; aqui, a trava."""
+        resultado = self.consistencia_da_planta()
+        if resultado is None:
+            return False
+        impedimentos, _ = resultado
+        if impedimentos:
+            mensagem = (f"Processamento bloqueado: resolva {len(impedimentos)} erro(s) em Ocorrências "
+                        f"(o primeiro: {impedimentos[0].mensagem})")
+            self.lista_processamento.addItem(mensagem)
+            self._estado("erro", f"Processamento bloqueado: {len(impedimentos)} erro(s) em Ocorrências")
+            return False
+        alvo = "do pavimento" if so_pavimento else "global"
+        self.lista_processamento.addItem(f"Modelo consistente. Processamento {alvo}: em construção (D.2P)")
+        self.painel_processamento.show()
+        self.painel_processamento.raise_()
+        return True
 
     def _comando_em_construcao(self, id_comando: str) -> None:
         rotulo = self.registro.obter(id_comando).rotulo

@@ -64,14 +64,14 @@ def test_desligada_sai_do_ribbon_e_volta_ao_ligar(janela):
     assert "Protensão" not in janela.ribbon.nomes_das_abas()
     janela.trocar_etapa(2)
     assert "Instalações" not in janela.ribbon.nomes_das_abas()
-    janela.ribbon.setCurrentIndex(1)   # Referências: continua nela depois de ligar
+    janela.ribbon.setCurrentIndex(2)   # Referências: continua nela depois de ligar
     janela.trocar_etapa(1)
     assert janela.ribbon.botoes["projeto.incendio"].isHidden()
     janela.trocar_etapa(2)
-    janela.ribbon.setCurrentIndex(1)
+    janela.ribbon.setCurrentIndex(2)
     janela.projeto.funcionalidades = ["instalacoes", "incendio"]
     janela.atualizar_estado_do_projeto()
-    assert janela.ribbon.nomes_das_abas() == ["Estrutura", "Referências", "Editar", "Instalações", "Ver"]
+    assert janela.ribbon.nomes_das_abas() == ["Modelo", "Estrutura", "Referências", "Editar", "Instalações", "Ver"]
     assert janela.ribbon.tabText(janela.ribbon.currentIndex()) == "Referências"
     assert not janela.ribbon.botoes["projeto.incendio"].isHidden()
 

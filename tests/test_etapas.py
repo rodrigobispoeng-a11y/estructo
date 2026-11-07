@@ -15,7 +15,7 @@ from estructo_ui.ribbon import ABA_VER, CONTEXTUAIS, ETAPAS, GRANDE, LIMITES
 # Tabela 3.3 e coluna "Abas (antes de Ver)" da tabela 3.4
 ABAS_POR_ETAPA = {
     "Projeto": ["Projeto", "Critérios", "Bibliotecas"],
-    "Modelo": ["Estrutura", "Referências", "Editar", "Instalações"],
+    "Modelo": ["Modelo", "Estrutura", "Referências", "Editar", "Instalações"],
     "Cargas": ["Cargas", "Casos e combinações", "Ações horizontais"],
     "Análise": ["Modelos", "Resultados", "Estabilidade"],
     "Dimensionamento": ["Vigas", "Pilares", "Lajes", "Fundações", "Outros", "Protensão"],
@@ -159,9 +159,9 @@ def test_menu_arquivo(janela):
     assert janela.barra_topo.arquivo.menu() is janela.menu_arquivo
 
 
-def test_processar_na_barra_superior_em_construcao(janela):
-    janela.barra_topo.processar.click()
-    assert "Processar: comando em construção" in janela.statusBar().currentMessage()
+def test_processar_na_barra_superior_pede_projeto(janela):
+    janela.barra_topo.processar.click()       # com projeto, passa pela consistência (tests/test_aba_modelo.py)
+    assert "Crie ou abra um projeto" in janela.statusBar().currentMessage()
     assert "F5" in janela.barra_topo.processar.toolTip()
 
 

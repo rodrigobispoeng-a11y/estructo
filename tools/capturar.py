@@ -297,6 +297,14 @@ def criar(nome: str):
         exemplo = ("VIGAS,1,0,7\nPILNASC,2,0,13\nPILARES,3,0,13\nPILHACH,6,0,2\nNOMEPIL,9,0,113\n"
                    "SECVIGA2,18,2,40\nDESNIVEL,60,0,5\nDESNIVEL,61,0,5\nEIXOS,205,0,170\n")
         return JanelaCamadas({"formas": cm.ler_texto(exemplo, "formas", "exemplo sintético")})
+    if nome == "menu_ferramentas":   # D.2N: menu aberto sob o botão Ferramentas
+        janela = criar("etapas")
+        menu = janela.menu_ferramentas
+        menu.adjustSize()
+        janela._popup_para_captura = menu
+        janela._ancora_popup = janela.barra_topo.ferramentas
+        menu.show()
+        return janela
     raise SystemExit(f"tela desconhecida: {nome}")
 
 
@@ -311,13 +319,17 @@ def main() -> None:
     destino.parent.mkdir(parents=True, exist_ok=True)
     imagem = tela.grab()
     popup = getattr(tela, "_popup_para_captura", None)
-    if popup is not None and popup.isVisible():
+    if popup is not None and (popup.isVisible() or getattr(tela, "_ancora_popup", None) is not None):
         # janela flutuante (lista da busca): desenhada por cima, na posição em que aparece
         from PySide6.QtGui import QPainter
         pintor = QPainter(imagem)
-        campo = tela.barra_topo.pesquisa   # sem gerenciador de janelas a lista não se posiciona sozinha
-        canto = campo.mapTo(tela, campo.rect().bottomRight())
-        canto.setX(canto.x() - popup.width())
+        ancora = getattr(tela, "_ancora_popup", None)
+        if ancora is not None:   # menu: abaixo do botão, alinhado à esquerda
+            canto = ancora.mapTo(tela, ancora.rect().bottomLeft())
+        else:
+            campo = tela.barra_topo.pesquisa   # sem gerenciador de janelas a lista não se posiciona sozinha
+            canto = campo.mapTo(tela, campo.rect().bottomRight())
+            canto.setX(canto.x() - popup.width())
         pintor.drawPixmap(canto, popup.grab())
         pintor.end()
     imagem.save(str(destino))

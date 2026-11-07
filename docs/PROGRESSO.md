@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — D.2N Menu superior Ferramentas
+- Botão **Ferramentas** na barra superior, ao lado do Arquivo (FER-01). Menu em três blocos: compactar e restaurar
+  modelo | editor de folhas e editor de listagens do modelo | modelos de carimbo, modelos de notas e blocos de
+  detalhes típicos. Os sete comandos estão no registro (`MENU_FERRAMENTAS` em `estructo_ui/comandos.py`), entram na
+  busca da barra superior e informam "em construção" até os gates (G.15 para compactar/restaurar; G.6 e G.10 para os
+  editores).
+- Ícones novos: ferramentas, compactar, restaurar, listagem, carimbo, notas e blocos.
+- Decisão de interface: a busca da barra superior passou de 260 para 220 px para o título da obra e o Processar
+  caberem em 1366 px com o botão novo.
+- Testes: `tests/test_menu_ferramentas.py`. Captura: `docs/capturas/D2N-menu-ferramentas.png`.
+
 ## 07/11/2026 — D.2M Aba Ver no estilo do Revit
 - Aba Ver com os grupos Interface (Interface do usuário, que liga e desliga os painéis; Tema claro/escuro; Restaurar layout), Janelas (Vistas lado a lado; Vista 3D em janela separada, "em construção"), Vista (Vista 3D, cortes, isolar, visibilidade, Parâmetros de visualização, Chamada de detalhe "em construção") e Consultar.
 - **Tema escuro (VIS-02)**: `CORES_ESCURO` com laterais em azul-aço e vista em azul quase preto; as cores que a folha de estilo tinha escritas à mão viraram tokens. `definir_tema` troca os tokens no lugar e `aplicar_tema(app, tema)` reaplica paleta e folha. Os ícones passaram a ser desenhados por um motor que lê o tema na hora da pintura (o traço escuro dos SVG sai claro no escuro), então a troca vale nos botões e na árvore já abertos. A escolha fica nas preferências (`interface/tema`) e o `app.py` a aplica ao abrir. Contraste AA testado também no escuro.

@@ -6,6 +6,26 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — D.2Q Aba Vento nos Dados do edifício
+- `estructo/normas/isopletas.py` (sem Qt): lê o DXF das isopletas (contorno 55, divisas 54, isopletas 56, rótulos
+  TEXT), junta os segmentos em polilinhas e casa cada rótulo com uma ponta pela atribuição de menor soma de
+  distâncias (método húngaro; o "mais perto de cada ponta" errava no Sul, onde as pontas se juntam). Isopleta com
+  pontas de rótulos diferentes recusa o arquivo. `sugerir(ponto)`: as duas isopletas vizinhas e a maior (D-13);
+  fora da envoltória do contorno e das divisas, nada (o contorno do arquivo não fecha o Sul, nota na D-13).
+- `estructo/modelo/vento.py`: `Vento` (V0, origem do V0, S1, categoria I a V, classe A a C, S3, observação) em
+  `Edificio.vento`, com validação, arquivo e template (o template guarda S1, S2 e S3, mas não o V0, que é do local).
+- Aba **Vento** nos Dados do edifício: mapa clicável à esquerda (rótulos que se sobrepõem procuram lugar livre), à
+  direita V0 ("não informado" em 0), origem, sugestão e **Usar a sugestão** (o V0 só muda ao confirmar), S1,
+  categoria, classe, S3 e observação. Nenhuma força calculada (G05).
+- Corrigido junto: editar os Dados do edifício perdia as anotações e as folhas do D.2O (`edificio()` montava um
+  edifício novo sem elas); e a barra dizia "Nada alterado" com o OK ligado quando só mudavam combos, critérios ou
+  vento.
+- Testes: `tests/test_vento.py` (contagem de LINE por camada com varredor próprio, mapa sintético com distâncias à
+  mão, atribuição 2×2 em que o mais perto erra, validação, arquivo e template, widget, aba e preservação das
+  anotações e folhas); `test_dados_edificio` com a aba nova.
+- DUVIDAS: nota na D-13 (envoltória e regra das vizinhas) e D-15 nova (edição da NBR 6123 para S2 e S3, antes do G05).
+- Captura: `docs/capturas/D2Q-vento.png`.
+
 ## 07/11/2026 — D.2O.4 (parte 2) Etapas Geotecnia e Protensão
 - VALIDADO por Eng. Rodrigo em 07/11/2026: etapas 9 e 10 sempre visíveis (cartão de decisão). ADR-0003 revisão 3:
   limite de 10 etapas, atalhos Ctrl+9 e Ctrl+0.

@@ -15,6 +15,7 @@ from estructo.geometria.secoes import SecaoInvalida, validar_parametros
 from estructo.modelo.anotacoes import Anotacao, validar_anotacao
 from estructo.modelo.emissao import Folha, validar_folha
 from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranchas
+from estructo.modelo.vento import Vento, validar_vento
 from estructo.modelo.elementos import LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.titulos import PadraoTitulo, padroes_iniciais
 from estructo.vistas import ModeloVista, modelos_iniciais, validar_modelos
@@ -138,6 +139,7 @@ class Edificio:
     pilares: list[Pilar] = field(default_factory=list)   # pilares do edifício, com seção por planta (D.2K)
     anotacoes: list[Anotacao] = field(default_factory=list)   # anotações e compatibilização (D.2O, ANO-01/04)
     folhas: list[Folha] = field(default_factory=list)    # folhas e lista de emissão (D.2O.2, DOC-02/13)
+    vento: Vento = field(default_factory=Vento)          # V0, S1, S2 e S3 (D.2Q); forças no G05
 
     def fck_do_pavimento(self, pavimento: "Pavimento", pilares: bool = False) -> float:
         proprio = pavimento.fck_pilares if pilares else pavimento.fck
@@ -392,6 +394,10 @@ def validar(projeto: Projeto) -> list[Problema]:
             if pilar.nome and nomes_pilares.count(pilar.nome) > 1:
                 p.append(Problema(ERRO, f"{base}.pilares[{k}].nome", f"{e.nome}: nome de pilar repetido ({pilar.nome})."))
         ids_pavimentos = {pv.id for pv in e.pavimentos}
+        if isinstance(e.vento, Vento):
+            p.extend(Problema(ERRO, f"{base}.vento.{campo}", f"{e.nome}: {m}") for campo, m in validar_vento(e.vento))
+        else:
+            p.append(Problema(ERRO, f"{base}.vento", f"{e.nome}: dados de vento inválidos."))
         for k, anotacao in enumerate(e.anotacoes):
             ba = f"{base}.anotacoes[{k}]"
             p.extend(Problema(ERRO, ba, f"{e.nome}: {m}") for m in validar_anotacao(anotacao))

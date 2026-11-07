@@ -246,7 +246,7 @@ def test_janela_monta_o_edificio_com_todos_os_parametros(qtbot):
     j = JanelaEdificio(e, projeto=p)
     qtbot.addWidget(j)
     assert [j.abas.tabText(i) for i in range(j.abas.count())] == \
-        ["Gerais", "Modelo", "Pavimentos", "Materiais", "Cobrimentos", "Critérios"]
+        ["Gerais", "Modelo", "Pavimentos", "Materiais", "Cobrimentos", "Vento", "Critérios"]
     assert j.tabela_criterios.rowCount() == len(DO_EDIFICIO)
     assert not j.barra.botao_aplicar.isEnabled()
     j.uso.setCurrentText("Escritórios")

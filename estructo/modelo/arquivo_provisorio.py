@@ -17,6 +17,7 @@ from estructo.modelo import NOMES_ANTIGOS_NORMA, uso_da_lista
 from estructo.modelo.anotacoes import Anotacao
 from estructo.modelo.emissao import Folha
 from estructo.modelo.pranchas import CriteriosPranchas
+from estructo.modelo.vento import Vento
 from estructo.modelo.elementos import Viga, construir_pilar
 from estructo.modelo.titulos import PadraoTitulo
 from estructo.vistas import ModeloVista
@@ -85,7 +86,8 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 "anotacoes": [_construir(Anotacao, a, f"edificios[{i}].anotacoes[{k}]")
                               for k, a in enumerate(e.get("anotacoes", []))],
                 "folhas": [_construir(Folha, f, f"edificios[{i}].folhas[{k}]")
-                           for k, f in enumerate(e.get("folhas", []))]},
+                           for k, f in enumerate(e.get("folhas", []))],
+                "vento": _construir(Vento, e.get("vento", {}), f"edificios[{i}].vento")},
                 f"edificios[{i}]")
             for i, e in enumerate(bruto.get("edificios", []))]
         bruto["materiais"] = [_construir(Material, m, f"materiais[{i}]") for i, m in enumerate(bruto.get("materiais", []))]

@@ -172,6 +172,14 @@ def criar(nome: str):
         janela.tabela.selectRow(2)
         janela.abas.setCurrentIndex(4)      # Cobrimentos
         return janela
+    if nome == "vento":     # D.2Q: clique no mapa de isopletas, sugestão confirmada
+        janela = criar("edificio")
+        janela.resize(1180, 640)
+        janela.abas.setCurrentIndex(5)      # Vento
+        janela.mapa_vento.escolher(700.0, 380.0)
+        janela.usar_sugestao_v0()
+        janela.categoria.setCurrentIndex(janela.categoria.findData("IV"))
+        return janela
     if nome == "recentes":
         import tempfile
         from datetime import datetime

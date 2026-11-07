@@ -14,6 +14,7 @@ from typing import Any
 from estructo.geometria.secoes import SecaoInvalida, validar_parametros
 from estructo.modelo.anotacoes import Anotacao, validar_anotacao
 from estructo.modelo.emissao import Folha, validar_folha
+from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranchas
 from estructo.modelo.elementos import LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.titulos import PadraoTitulo, padroes_iniciais
 from estructo.vistas import ModeloVista, modelos_iniciais, validar_modelos
@@ -242,6 +243,8 @@ class Projeto:
     padroes_titulo: list[PadraoTitulo] = field(default_factory=padroes_iniciais)
     # modelos de vista (D.2M): modelagem, fôrmas e verificação, editáveis por projeto
     modelos_vista: list[ModeloVista] = field(default_factory=modelos_iniciais)
+    # critérios da distribuição de pranchas (D.2O.3, DOC-05); o algoritmo vem no G11A
+    criterios_pranchas: CriteriosPranchas = field(default_factory=CriteriosPranchas)
     revisao: int = 0
     id: str = field(default_factory=novo_id)
 
@@ -273,6 +276,8 @@ def validar(projeto: Projeto) -> list[Problema]:
         p.append(Problema(ERRO, "obra.nome", "Nome da obra não informado."))
     if not projeto.obra.autores:
         p.append(Problema(AVISO, "obra.autores", "Nenhum autor informado."))
+    p.extend(Problema(ERRO, f"criterios_pranchas.{campo}", f"Critérios de pranchas: {m}")
+             for campo, m in validar_criterios_pranchas(projeto.criterios_pranchas))
     if projeto.norma not in PERFIS_NORMA:
         p.append(Problema(ERRO, "norma", f"Norma desconhecida: {projeto.norma}."))
     for nome in ("norte", "origem_x", "origem_y", "cota_referencia"):

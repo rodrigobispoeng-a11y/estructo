@@ -674,6 +674,16 @@ class JanelaPrincipal(QMainWindow):
         if janela.exec() and janela.alterado():
             self.pilha_desfazer.push(SubstituirFolhas(self.projeto, e, janela.folhas, "Alterar lista de emissão"))
 
+    def editar_criterios_pranchas(self) -> None:
+        """Critérios da distribuição de pranchas do projeto (D.2O.3, DOC-05)."""
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        from estructo_ui.janelas.criterios_pranchas import JanelaCriteriosPranchas, SubstituirCriteriosPranchas
+        janela = JanelaCriteriosPranchas(self.projeto, self)
+        if janela.exec() and janela.alterado():
+            self.pilha_desfazer.push(SubstituirCriteriosPranchas(self.projeto, janela.criterios()))
+
     def abrir_memorial(self) -> None:
         e = self._edificio_selecionado() if self.projeto else None
         if e is None:
@@ -1501,6 +1511,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("documentacao.criar_folha", self.criar_folha)                 # D.2O.2
         r.definir_acao("documentacao.lista_emissao", self.editar_lista_emissao)
         r.definir_acao("documentacao.memorial", self.abrir_memorial)
+        r.definir_acao("documentacao.criterios_pranchas", self.editar_criterios_pranchas)   # D.2O.3
         r.definir_acao("analise.processar", self.processar)
         r.definir_acao("modelo.processar_pavimento", lambda: self.processar(so_pavimento=True))
         r.funcionalidade_ligada = self.ribbon.disponivel

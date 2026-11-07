@@ -396,6 +396,10 @@ def criar(nome: str):
         janela.trocar_etapa(7)
         janela.statusBar().clearMessage()
         return janela
+    if nome == "criterios_pranchas":   # D.2O.3
+        from estructo.modelo import Obra, Projeto
+        from estructo_ui.janelas.criterios_pranchas import JanelaCriteriosPranchas
+        return JanelaCriteriosPranchas(Projeto(obra=Obra("Residencial exemplo")))
     raise SystemExit(f"tela desconhecida: {nome}")
 
 

@@ -6,6 +6,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — D.2O.3 Critérios de distribuição de pranchas
+- Modelo `estructo/modelo/pranchas.py`: `CriteriosPranchas` em `Projeto.criterios_pranchas`, com todos os itens do
+  DOC-05 (folha e selo, margens, espaçamentos, caderno com redução de escala, ordenação, relação do aço, resumo do
+  aço, curvatura, acréscimo no peso do aço de protensão). Arquivo (antigo abre com os iniciais) e validação (faixas,
+  listas fechadas, caderno com folha menor que a da prancha).
+- Janela própria em Documentação › Folhas › **Critérios de distribuição**, em seis grupos; OK numa alteração só
+  (Ctrl+Z). A distribuição que usa os critérios fica no G11A.
+- Valores iniciais são hipótese do Estructo: DUVIDAS **D-14** (pede o padrão do escritório antes do G11A). O teste
+  não fixa esses valores.
+- Decisão de interface: medidas da folha em mm de papel (única exceção ao ADR-0001, por ser medida do desenho) e
+  vírgula decimal nos campos.
+- Testes: `tests/test_criterios_pranchas.py` (oráculo: linha DOC-05 de PEDIDOS-07-11-2026). Captura:
+  `docs/capturas/D2O3-criterios_pranchas.png`.
+- Observação: `tools/capturar.py` às vezes termina com falha de memória ao fechar o Python depois de salvar a imagem
+  (acontece também com a tela de camadas, de antes); a captura sai certa.
+
 ## 07/11/2026 — D.2O.2 Memorial, Lista de emissão e Criar folha
 - Modelo `estructo/modelo/emissao.py`: `Folha` (título, conteúdo, formato A0–A4, planta, status, revisão, data da
   última emissão) em `Edificio.folhas`, com arquivo e validação (aviso se a planta não existe mais). Status do

@@ -328,7 +328,11 @@ ETAPAS: tuple[Etapa, ...] = (
                                                        palavras=("folhas",)),
                                                     # D.2O.2 (DOC-13): folha na pasta Desenhos da planta
                                                     _g("documentacao.criar_folha", "Criar folha", "novo",
-                                                       palavras=("prancha nova", "folha nova")))),)),
+                                                       palavras=("prancha nova", "folha nova")),
+                                                    # D.2O.3 (DOC-05): critérios da distribuição automática
+                                                    _p("documentacao.criterios_pranchas", "Critérios de distribuição",
+                                                       "criterios", palavras=("margens", "selo", "caderno",
+                                                                              "relação do aço", "resumo do aço")))),)),
         AbaRibbon("Anotar", (GrupoRibbon("Anotar", (_g("documentacao.cotas", "Cotas", "eixos"),
                                                    _p("documentacao.textos", "Textos", "menu"))),
                              # D.2O.1 (ANO-01): pendências de revisão do edifício

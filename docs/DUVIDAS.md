@@ -100,3 +100,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - 07/11/2026: o Eng. Rodrigo enviou `ISOPLETA.DXF` (contorno do Brasil, divisas dos estados e isopletas de 30 a 50 m/s, layers 54, 55 e 56) como referência da aba de vento. O mapa de isopletas é figura da NBR 6123, e a origem do arquivo (TQS ou digitalização própria) não está confirmada.
 - Hipótese inicial (substituída): fora do repositório, como na D-09. Mantido: o clique no mapa mostra as duas isopletas vizinhas e sugere a **maior** velocidade; o V0 só entra no edifício quando o usuário confirma.
 - 07/11/2026: o Eng. Rodrigo confirmou que o DXF foi digitalizado pelo escritório (não vem do TQS) e decidiu que ele **entra no repositório** (no mesmo dia o Estructo passou a ser de uso comercial). Arquivo em `estructo/normas/dados/isopletas-nbr6123.dxf`.
+
+## D-14 — Valores iniciais dos critérios de distribuição de pranchas
+- Data: 07/11/2026. Item: D.2O.3 (DOC-05).
+- Pergunta: quais são os valores do escritório para selo (largura e altura), margens, espaçamento entre detalhes,
+  acréscimo no peso do aço (passivo e de protensão) e as opções da relação e do resumo do aço?
+- Hipótese adotada (valores iniciais do Estructo, editáveis por projeto, sem efeito até o G11A): folha A1, selo
+  175 × 60 mm, margem esquerda 25 mm e demais 10 mm (formato usual de folhas A0 e A1; conferir na NBR 10068 os
+  valores das folhas menores), espaçamento 20 mm, acréscimo de 10 % no aço passivo e 0 % no de protensão, relação
+  completa por prancha a partir de N1 com o comprimento total, curvatura representada.
+- Resolve com: o Eng. Rodrigo informa o padrão do escritório (ou envia um projeto do TQS para tirar os valores), antes
+  do G11A.

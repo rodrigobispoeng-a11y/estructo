@@ -1,0 +1,156 @@
+"""Critérios da distribuição de pranchas (D.2O.3, pedido DOC-05 de 07/11/2026).
+
+Janela própria, como a "Pranchas e RA" do Eberick (PEDIDOS-07-11-2026, seção 8): folha e selo, margens,
+espaçamentos, caderno, ordenação, relação e resumo do aço, curvatura e protensão. Só grava os critérios do
+projeto; a distribuição automática que os usa vem no G11A. OK grava numa alteração só (Ctrl+Z).
+"""
+from __future__ import annotations
+
+import copy
+from dataclasses import fields
+
+from PySide6.QtCore import QLocale
+from PySide6.QtGui import QUndoCommand
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox, QLabel, QSpinBox,
+    QVBoxLayout, QWidget,
+)
+
+from estructo.modelo import Projeto
+from estructo.modelo.emissao import FORMATOS_FOLHA
+from estructo.modelo.pranchas import (
+    APRESENTACOES_RESUMO, FAIXAS, ORDENACOES, TIPOS_RELACAO, CriteriosPranchas, validar_criterios_pranchas,
+)
+from estructo_ui.entrada import BarraAplicarCancelar
+from estructo_ui.tema import CORES
+
+ROTULOS = {
+    "formato": "Formato da prancha", "largura_selo": "Largura do selo", "altura_selo": "Altura do selo",
+    "margem_esquerda": "Margem esquerda", "margem_demais": "Demais margens",
+    "espacamento_horizontal": "Horizontal", "espacamento_vertical": "Vertical",
+    "caderno": "Emitir em caderno (folha menor)", "formato_caderno": "Formato do caderno",
+    "permitir_reducao_escala": "Permitir redução de escala", "ordenacao": "Ordenação dos detalhes",
+    "tipo_relacao": "Tipo", "numero_inicial": "Número inicial", "indicar_comprimento_total":
+    "Indicar o comprimento total", "relacao_por_elemento": "Relação por elemento",
+    "relacao_por_prancha": "Relação por prancha", "apresentacao_resumo": "Apresentação",
+    "acrescimo_peso": "Acréscimo no peso", "so_resumo": "Só o resumo (sem a relação)",
+    "comprimento_unitario": "Comprimento unitário por bitola", "representar_curvatura":
+    "Representar a curvatura das armaduras", "acrescimo_peso_protensao": "Acréscimo no peso do aço de protensão",
+}
+OPCOES = {"formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenacao": ORDENACOES,
+          "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO}
+GRUPOS = (
+    ("Folha e selo", ("formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_demais")),
+    ("Espaçamento entre detalhes", ("espacamento_horizontal", "espacamento_vertical", "ordenacao")),
+    ("Caderno", ("caderno", "formato_caderno", "permitir_reducao_escala")),
+    ("Relação do aço", ("tipo_relacao", "numero_inicial", "indicar_comprimento_total", "relacao_por_elemento",
+                        "relacao_por_prancha")),
+    ("Resumo do aço", ("apresentacao_resumo", "acrescimo_peso", "so_resumo", "comprimento_unitario")),
+    ("Representação e protensão", ("representar_curvatura", "acrescimo_peso_protensao")),
+)
+
+
+class SubstituirCriteriosPranchas(QUndoCommand):
+    def __init__(self, projeto: Projeto, criterios: CriteriosPranchas) -> None:
+        super().__init__("Alterar critérios de pranchas")
+        self.projeto = projeto
+        self.antes, self.depois = copy.deepcopy(projeto.criterios_pranchas), copy.deepcopy(criterios)
+
+    def _aplicar(self, criterios) -> None:
+        self.projeto.criterios_pranchas = copy.deepcopy(criterios)
+        self.projeto.registrar_alteracao()
+
+    def redo(self) -> None:
+        self._aplicar(self.depois)
+
+    def undo(self) -> None:
+        self._aplicar(self.antes)
+
+
+class JanelaCriteriosPranchas(QDialog):
+    def __init__(self, projeto: Projeto, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("janelaCriteriosPranchas")
+        self.setWindowTitle("Critérios de distribuição de pranchas")
+        self._original = copy.deepcopy(projeto.criterios_pranchas)
+        self.campos: dict[str, QWidget] = {}
+        coluna = QVBoxLayout(self)
+        aviso = QLabel("Valores iniciais do Estructo, a trocar pelo padrão do escritório (DUVIDAS D-14). A "
+                       "distribuição automática que usa estes critérios entra no G11A.")
+        aviso.setWordWrap(True)
+        aviso.setStyleSheet(f"color:{CORES.texto_secundario};")
+        coluna.addWidget(aviso)
+        grade = QGridLayout()
+        tipos = {f.name: f.type for f in fields(CriteriosPranchas)}
+        for k, (titulo, chaves) in enumerate(GRUPOS):
+            caixa = QGroupBox(titulo)
+            form = QFormLayout(caixa)
+            for chave in chaves:
+                campo = self._criar_campo(chave, tipos[chave], getattr(self._original, chave))
+                self.campos[chave] = campo
+                if isinstance(campo, QCheckBox):
+                    form.addRow(campo)
+                else:
+                    form.addRow(ROTULOS[chave], campo)
+            grade.addWidget(caixa, k // 2, k % 2)
+        coluna.addLayout(grade)
+        self.barra = BarraAplicarCancelar()
+        self.barra.botao_aplicar.setText("OK")
+        coluna.addWidget(self.barra)
+        self.barra.aplicar.connect(self.accept)
+        self.barra.cancelar.connect(self.reject)
+        self.campos["caderno"].toggled.connect(lambda *_: self._atualizar())
+        self._atualizar()
+
+    def _criar_campo(self, chave: str, tipo: str, valor) -> QWidget:
+        if chave in OPCOES:
+            campo = QComboBox()
+            campo.addItems(OPCOES[chave])
+            campo.setCurrentText(valor)
+            campo.currentIndexChanged.connect(lambda *_: self._atualizar())
+        elif tipo == "bool":
+            campo = QCheckBox(ROTULOS[chave])
+            campo.setChecked(valor)
+            campo.toggled.connect(lambda *_: self._atualizar())
+        elif tipo == "int":
+            campo = QSpinBox()
+            campo.setRange(1, 999)
+            campo.setValue(valor)
+            campo.setPrefix("N")
+            campo.valueChanged.connect(lambda *_: self._atualizar())
+        else:
+            campo = QDoubleSpinBox()
+            minimo, maximo = FAIXAS[chave]
+            campo.setRange(minimo, maximo)
+            campo.setDecimals(1)
+            campo.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))   # vírgula decimal
+            campo.setSuffix(" %" if chave.startswith("acrescimo") else " mm")
+            campo.setValue(valor)
+            campo.valueChanged.connect(lambda *_: self._atualizar())
+        campo.setObjectName(f"campo_{chave}")
+        return campo
+
+    def criterios(self) -> CriteriosPranchas:
+        valores = {}
+        for chave, campo in self.campos.items():
+            if isinstance(campo, QComboBox):
+                valores[chave] = campo.currentText()
+            elif isinstance(campo, QCheckBox):
+                valores[chave] = campo.isChecked()
+            elif isinstance(campo, QSpinBox):
+                valores[chave] = campo.value()
+            else:
+                valores[chave] = round(campo.value(), 1)
+        return CriteriosPranchas(**valores)
+
+    def alterado(self) -> bool:
+        return self.criterios() != self._original
+
+    def _atualizar(self) -> None:
+        caderno = self.campos["caderno"].isChecked()
+        for chave in ("formato_caderno", "permitir_reducao_escala"):
+            self.campos[chave].setEnabled(caderno)
+        erros = validar_criterios_pranchas(self.criterios())
+        alterado = self.alterado()
+        self.barra.botao_aplicar.setEnabled(alterado and not erros)
+        self.barra.motivo.setText(erros[0][1].capitalize() if erros else "" if alterado else "Nada alterado")

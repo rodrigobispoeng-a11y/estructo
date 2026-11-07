@@ -41,8 +41,9 @@ class OpcaoEscolha:
     fonte: str = ""                   # FONTE_SECOES: preenchida com as seções do projeto
 
 
-REFERENCIAS_VIGA = (("Eixo", "eixo"), ("Face esquerda", "esquerda"), ("Face direita", "direita"))
-INSERCAO_PILAR = (("Centro", "centro"), ("Canto inferior esquerdo", "canto_ie"), ("Canto superior direito", "canto_sd"))
+# alinhamento e inserção com os mesmos nomes do modelo (estructo.modelo.elementos, MOD-10 e MOD-11)
+REFERENCIAS_VIGA = (("Eixo", "eixo"), ("Face inferior", "inferior"), ("Face superior", "superior"))
+INSERCAO_PILAR = tuple((nome, nome) for nome in ("Centro", "Canto 1", "Canto 2", "Canto 3", "Canto 4"))
 
 # 3.6: Viga (tipo, b × h pela seção, DFS, referência, carga linear); Pilar (tipo, ângulo, inserção);
 # Laje (h, carga). Nível vem do seletor de pavimento da barra superior.

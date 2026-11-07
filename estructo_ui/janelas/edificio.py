@@ -49,6 +49,26 @@ def colunas_juntas(nomes_corpos: tuple[str, ...]) -> list[Coluna]:
             Coluna("abertura", "Abertura", grandeza="dimensao_secao", casas=1, minimo=0.0001)]
 
 
+def _atualizar_por_id(alvo: list, origem: list) -> None:
+    """Põe em `alvo` o conteúdo de `origem` mantendo a identidade da lista e dos objetos de mesmo
+    id: outros comandos do desfazer (inserir pilar, alterar viga) guardam essas referências."""
+    existentes = {o.id: o for o in alvo}
+    novos = []
+    for item in origem:
+        destino = existentes.get(item.id)
+        if destino is None:
+            novos.append(copy.deepcopy(item))
+            continue
+        for f in _campos(type(item)):
+            valor = getattr(item, f.name)
+            if f.name in ("vigas", "pilares") and isinstance(valor, list):
+                _atualizar_por_id(getattr(destino, f.name), valor)
+            else:
+                setattr(destino, f.name, copy.deepcopy(valor))
+        novos.append(destino)
+    alvo[:] = novos
+
+
 class SubstituirEdificio(QUndoCommand):
     """Troca o conteúdo do edifício (mantém o objeto e o ID)."""
 
@@ -59,7 +79,10 @@ class SubstituirEdificio(QUndoCommand):
 
     def _aplicar(self, origem: Edificio) -> None:
         for nome in (f.name for f in _campos(Edificio) if f.name != "id"):
-            setattr(self.alvo, nome, copy.deepcopy(getattr(origem, nome)))
+            if nome in ("pavimentos", "pilares"):
+                _atualizar_por_id(getattr(self.alvo, nome), getattr(origem, nome))
+            else:
+                setattr(self.alvo, nome, copy.deepcopy(getattr(origem, nome)))
 
     def redo(self) -> None:
         self._aplicar(self.depois)
@@ -482,6 +505,14 @@ class JanelaEdificio(QDialog):
                                  if c.editor.text().strip() and isinstance(c.valor(), float)}
         e.justificativa_cobrimento = self.justificativa.text().strip()
         e.id = self.original.id
+        # pilares e vigas não se editam aqui: seguem do original, pelos ids das plantas (D.2K)
+        vigas = {p.id: p.vigas for p in self.original.pavimentos}
+        for pav in e.pavimentos:
+            pav.vigas = copy.deepcopy(vigas.get(pav.id, []))
+        e.pilares = copy.deepcopy(self.original.pilares)
+        from estructo.modelo.elementos import sincronizar_lances
+        for pilar in e.pilares:
+            sincronizar_lances(e, pilar)
         return e
 
     # --- ações -------------------------------------------------------------------------

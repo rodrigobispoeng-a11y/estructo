@@ -46,3 +46,32 @@ class AlterarValor(QUndoCommand):
             return False
         self.novo = outro.novo
         return True
+
+
+class InserirNaLista(QUndoCommand):
+    """Põe um objeto numa lista do modelo (ex.: um pilar no edifício); desfazer o tira."""
+
+    def __init__(self, descricao: str, lista: list, objeto: Any) -> None:
+        super().__init__(descricao)
+        self.lista, self.objeto = lista, objeto
+
+    def redo(self) -> None:
+        self.lista.append(self.objeto)
+
+    def undo(self) -> None:
+        self.lista.remove(self.objeto)
+
+
+class TrocarEstado(QUndoCommand):
+    """Desfazer por instantâneo: guarda o estado inteiro antes e depois (ex.: as seções de um
+    pilar por planta, que uma regra de escopo ou de nasce/morre não sabe refazer ao contrário)."""
+
+    def __init__(self, descricao: str, restaurar: Callable[[Any], None], antes: Any, depois: Any) -> None:
+        super().__init__(descricao)
+        self.restaurar, self.antes, self.depois = restaurar, antes, depois
+
+    def redo(self) -> None:
+        self.restaurar(self.depois)
+
+    def undo(self) -> None:
+        self.restaurar(self.antes)

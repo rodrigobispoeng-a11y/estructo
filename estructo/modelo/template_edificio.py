@@ -36,7 +36,11 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
     if projeto is not None:
         criterios = {c.chave: float(c.valor) for c in projeto.criterios
                      if c.escopo == "edifício" and c.alvo == edificio.id}
-    return TemplateEdificio(copy.deepcopy(edificio), criterios)
+    copia = copy.deepcopy(edificio)
+    copia.pilares = []                 # o template guarda a configuração, não os elementos (D.2K)
+    for pav in copia.pavimentos:
+        pav.vigas = []
+    return TemplateEdificio(copia, criterios)
 
 
 def salvar(template: TemplateEdificio, caminho: str | os.PathLike) -> Path:
@@ -69,7 +73,9 @@ def ler(caminho: str | os.PathLike) -> TemplateEdificio:
     if dados.get("versao_formato") != VERSAO_FORMATO:
         raise TemplateInvalido(f"versão {dados.get('versao_formato')} não suportada")
     bruto = dict(dados.get("edificio") or {})
-    bruto["pavimentos"] = [_construir(Pavimento, p, f"pavimentos[{k}]") for k, p in enumerate(bruto.get("pavimentos", []))]
+    bruto.pop("pilares", None)          # elementos não entram no template (D.2K)
+    bruto["pavimentos"] = [_construir(Pavimento, {**p, "vigas": []} if isinstance(p, dict) else p, f"pavimentos[{k}]")
+                           for k, p in enumerate(bruto.get("pavimentos", []))]
     bruto["corpos"] = [_construir(Corpo, c, f"corpos[{k}]") for k, c in enumerate(bruto.get("corpos", []))]
     bruto["juntas"] = [_construir(Junta, j, f"juntas[{k}]") for k, j in enumerate(bruto.get("juntas", []))]
     edificio = _construir(Edificio, bruto, "edificio")

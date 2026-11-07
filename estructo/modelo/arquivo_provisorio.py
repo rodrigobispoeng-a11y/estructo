@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from estructo.modelo import NOMES_ANTIGOS_NORMA, uso_da_lista
+from estructo.modelo.elementos import Viga, construir_pilar
 from estructo.modelo import (
     Corpo, Criterio, Edificio, Incendio, Junta, Material, Obra, Pavimento, Projeto, RegiaoDurabilidade, Secao,
 )
@@ -43,6 +44,13 @@ def _construir(classe, dados: dict[str, Any], caminho: str):
     return classe(**dados)
 
 
+def _com_vigas(pavimento: Any, caminho: str) -> Any:
+    if not isinstance(pavimento, dict):
+        return pavimento                    # _construir acusa o erro
+    return {**pavimento, "vigas": [_construir(Viga, v, f"{caminho}.vigas[{j}]")
+                                   for j, v in enumerate(pavimento.get("vigas", []))]}
+
+
 def de_dicionario(dados: dict[str, Any]) -> Projeto:
     if not isinstance(dados, dict) or dados.get("formato") != FORMATO:
         raise ArquivoInvalido("não é um arquivo de projeto do Estructo")
@@ -60,8 +68,11 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
         bruto["edificios"] = [
             _construir(Edificio, {
                 **e,
-                "pavimentos": [_construir(Pavimento, p, f"edificios[{i}].pavimentos[{k}]")
+                "pavimentos": [_construir(Pavimento, _com_vigas(p, f"edificios[{i}].pavimentos[{k}]"),
+                                          f"edificios[{i}].pavimentos[{k}]")
                                for k, p in enumerate(e.get("pavimentos", []))],
+                "pilares": [construir_pilar(pl, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].pilares[{k}].{cam}"))
+                            for k, pl in enumerate(e.get("pilares", []))],
                 "corpos": [_construir(Corpo, c, f"edificios[{i}].corpos[{k}]")
                            for k, c in enumerate(e.get("corpos", []))],
                 "juntas": [_construir(Junta, j, f"edificios[{i}].juntas[{k}]")

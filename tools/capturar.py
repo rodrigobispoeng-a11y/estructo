@@ -66,6 +66,34 @@ def criar(nome: str):
         janela.processar()
         janela.painel_ocorrencias.raise_()
         return janela
+    if nome == "propriedades_pilar_plantas":   # D.2K: nasce/morre do pilar (grupos de cima recolhidos)
+        janela = criar("propriedades_pilar")
+        for grupo in ("Identificação", "Seção"):
+            janela.inspector.grupos[grupo].botao.setChecked(False)
+        return janela
+    if nome in ("propriedades_pilar", "propriedades_viga"):   # D.2K: elemento no painel Propriedades
+        from estructo.modelo import Edificio, Obra, Pavimento, Projeto, Secao, adicionar_edificio
+        from estructo_ui.janela_principal import JanelaPrincipal
+        janela = JanelaPrincipal()
+        projeto = Projeto(obra=Obra("Residencial exemplo", autores=["Eng. Rodrigo"]),
+                          secoes=[Secao("P 25x60", "retangular", {"b": 0.25, "h": 0.60}),
+                                  Secao("V 14x50", "retangular", {"b": 0.14, "h": 0.50})])
+        adicionar_edificio(projeto, Edificio("Torre", "Residencial", pavimentos=[
+            Pavimento("Fundação", -1.5, 1.5, "Fundação"), Pavimento("Térreo", 0.0, 3.0, "Térreo"),
+            Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8), Pavimento("Cobertura", 26.04, 3.0, "Cobertura")]))
+        janela.definir_projeto(projeto)
+        combo = janela.barra_topo.pavimento
+        combo.setCurrentIndex(combo.findData(projeto.edificios[0].pavimentos[2].id))   # Tipo
+        janela.trocar_etapa(2)
+        comando = "modelagem.pilar" if nome == "propriedades_pilar" else "modelagem.viga"
+        for _ in range(3 if nome == "propriedades_pilar" else 2):
+            janela.registro.executar(comando)
+            if nome == "propriedades_viga":
+                janela.barra_opcoes.campos["secao"].setCurrentIndex(1)
+            janela.barra_opcoes.aceitar()
+        janela.barra_opcoes.cancelar()
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "contexto":
         from PySide6.QtCore import QItemSelectionModel
         from estructo.modelo import Edificio, Obra, Pavimento, Projeto, Secao

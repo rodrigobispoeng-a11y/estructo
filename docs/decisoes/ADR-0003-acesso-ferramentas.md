@@ -91,6 +91,18 @@ O Eng. Rodrigo adotou as recomendações do estudo comparativo com o Gerenciador
   (linha de comando, X/Y/Z, capturas). Propriedades deixa de aparecer no Início.
 - **Fundo da vista (5a):** branco por padrão; opção "Fundo escuro nas vistas" nas Preferências.
 
+## Revisão 3 (07/11/2026): etapas Geotecnia e Protensão
+Decisão do Eng. Rodrigo no cartão de 07/11/2026 (opção "Etapas 9 e 10 sempre visíveis"), para os pedidos TIP-02 e
+TIP-03 (docs/interface/PEDIDOS-07-11-2026.md):
+- A barra passa de 8 para **10 etapas**, sempre visíveis: 9 **Geotecnia** (sondagens, muros de arrimo, cortinas de
+  estacas; onde o MuroCalc entra) e 10 **Protensão** (vigas protendidas isoladas; FNSvigas e VigaCalc). Limite do
+  teste: `LIMITES["etapas"] = 10`.
+- Atalhos `Ctrl+9` (Geotecnia) e `Ctrl+0` (Protensão).
+- As duas começam em casca: os comandos avisam "em construção" até os motores do G13.
+- A protensão de elementos do edifício continua em Dimensionamento › Protensão; a etapa 10 tem ids próprios
+  (`protensao_isolada.*`), para não haver um comando em dois lugares.
+- Rejeitadas: etapas só para edifícios do tipo especial (recomendada, não escolhida) e abas dentro das etapas atuais.
+
 ## Condição de revisão
 Rever se o teste dos 20 comandos (seção 6 do documento) falhar no protótipo, ou se alguma etapa
 precisar de mais de 7 abas.

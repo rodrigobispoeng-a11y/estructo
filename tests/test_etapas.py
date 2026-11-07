@@ -22,6 +22,9 @@ ABAS_POR_ETAPA = {
     "Armaduras": ["Editor", "Colisões", "Revisão"],
     "Documentação": ["Vistas", "Folhas", "Anotar", "Tabelas", "Emitir"],
     "BIM": ["IFC", "Coordenação", "TQS"],
+    # ADR-0003 rev. 3: etapas 9 e 10 sempre visíveis (TIP-02, TIP-03; decisão do Eng. Rodrigo em 07/11/2026)
+    "Geotecnia": ["Sondagens", "Contenções"],
+    "Protensão": ["Vigas protendidas"],
 }
 
 
@@ -115,8 +118,8 @@ def test_ids_antigos_continuam_valendo(registro):
 
 
 def test_atalhos_de_etapa_e_processar(registro):
-    for n in range(1, 9):
-        assert QKeySequence(registro.atalho(f"etapa.{n}")).toString() == f"Ctrl+{n}"
+    for n in range(1, 11):   # 10ª etapa (Protensão) em Ctrl+0, decisão de 07/11/2026
+        assert QKeySequence(registro.atalho(f"etapa.{n}")).toString() == f"Ctrl+{n % 10}"
     assert registro.atalho("analise.processar") == "F5"
 
 

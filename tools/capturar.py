@@ -400,6 +400,14 @@ def criar(nome: str):
         from estructo.modelo import Obra, Projeto
         from estructo_ui.janelas.criterios_pranchas import JanelaCriteriosPranchas
         return JanelaCriteriosPranchas(Projeto(obra=Obra("Residencial exemplo")))
+    if nome in ("etapa_geotecnia", "etapa_protensao"):   # D.2O.4 (ADR-0003 rev. 3)
+        janela = criar("etapas")
+        janela.minimizar_ribbon(False)
+        janela.trocar_etapa(9 if nome == "etapa_geotecnia" else 10)
+        if nome == "etapa_geotecnia":
+            janela.ribbon.setCurrentIndex(1)   # Contenções
+        janela.statusBar().clearMessage()
+        return janela
     raise SystemExit(f"tela desconhecida: {nome}")
 
 

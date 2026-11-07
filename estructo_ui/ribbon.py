@@ -1,4 +1,4 @@
-"""Ribbon por etapa (ADR-0003): 8 etapas, abas de cada etapa com a aba Ver comum, grupos em
+"""Ribbon por etapa (ADR-0003): 10 etapas (rev. 3), abas de cada etapa com a aba Ver comum, grupos em
 ordem fixa, comandos grandes e pequenos (até 3 por coluna).
 
 O Qt não tem ribbon nativo (ADR-0002); este widget é montado a partir de uma descrição
@@ -20,7 +20,7 @@ from estructo_ui.tema.qt import icone
 
 GRANDE, PEQUENO = "grande", "pequeno"
 # ACESSO-FERRAMENTAS seção 5: etapas, abas por etapa (contando Ver), grupos por aba, grandes por grupo
-LIMITES = {"etapas": 8, "abas_por_etapa": 7, "grupos_por_aba": 8, "grandes_por_grupo": 3}
+LIMITES = {"etapas": 10, "abas_por_etapa": 7, "grupos_por_aba": 8, "grandes_por_grupo": 3}
 
 
 @dataclass(frozen=True)
@@ -358,6 +358,34 @@ ETAPAS: tuple[Etapa, ...] = (
                                                                   palavras=("conflitos", "coordenação")))),)),
         AbaRibbon("TQS", (GrupoRibbon("TQS", (_g("bim.importar_tqs", "Importar do TQS", "abrir",
                                               palavras=("G04T", "baseline")),)),)),
+    )),
+    # Etapas 9 e 10 (TIP-02, TIP-03; decisão do Eng. Rodrigo em 07/11/2026: sempre visíveis, ADR-0003 rev. 3).
+    # Casca: os comandos avisam "em construção" até os motores do G13 (MuroCalc, FNSvigas/VigaCalc).
+    Etapa(9, "Geotecnia", "fundacoes", (
+        AbaRibbon("Sondagens", (GrupoRibbon("Criar", (_g("geotecnia.sondagem", "Sondagem", "camadas",
+                                                         palavras=("SPT", "perfil do solo", "NSPT")),
+                                                      _p("geotecnia.perfil_solo", "Perfil do solo", "camadas"))),)),
+        AbaRibbon("Contenções", (
+            GrupoRibbon("Criar", (_g("geotecnia.muro_arrimo", "Muro de arrimo", "fundacoes",
+                                     palavras=("MuroCalc", "muro em L", "empuxo")),
+                                  _g("geotecnia.cortina_estacas", "Cortina de estacas", "pilar",
+                                     palavras=("contenção", "estacas justapostas")))),
+            GrupoRibbon("Processar", (_g("geotecnia.verificar", "Verificar", "verificar",
+                                         palavras=("tombamento", "deslizamento", "estabilidade")),)),
+            GrupoRibbon("Relatório", (_g("geotecnia.memorial", "Memorial da contenção", "notas"),)),
+        )),
+    )),
+    Etapa(10, "Protensão", "viga", (
+        AbaRibbon("Vigas protendidas", (
+            # ids próprios: a protensão dentro do edifício segue em Dimensionamento › Protensão
+            GrupoRibbon("Criar", (_g("protensao_isolada.viga", "Viga isolada", "viga",
+                                     palavras=("VigaCalc", "FNSvigas", "protendida", "traçado dos cabos")),)),
+            GrupoRibbon("Processar", (_g("protensao_isolada.perdas", "Perdas", "resultados",
+                                         palavras=("atrito", "encunhamento", "fluência")),
+                                      _g("protensao_isolada.dimensionar", "Dimensionar", "viga"))),
+            GrupoRibbon("Relatório", (_g("protensao_isolada.detalhar", "Detalhar", "pranchas"),
+                                      _g("protensao_isolada.memorial", "Memorial da viga isolada", "notas"))),
+        )),
     )),
 )
 

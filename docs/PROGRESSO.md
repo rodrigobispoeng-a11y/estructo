@@ -6,6 +6,26 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — D.2R Área de trabalho maximizada
+- Pedido do Eng. Rodrigo com prints do Revit e do TQS (fora do repositório, pasta privada do projeto). Medido em
+  1920×1080: a vista central do Revit ocupa cerca de 54 % da tela e a do TQS cerca de 48 %. O Estructo, no modelador,
+  ocupava 48 % e passa a 59 % (layout padrão) e a mais de 80 % com F11. Em 1366×768: de 32 % para 45 %.
+- Aba **Modificar | Colocar pilar/viga/laje** ao iniciar o comando de criação (como o "Modificar | Colocar" do
+  Revit): grupos Selecionar (Modificar, um só comando nas três abas, encerra como o Esc) e Desenhar (modos de
+  inserção, "em construção" até o G05A). Ao encerrar volta a aba anterior. ACESSO-FERRAMENTAS 3.5 atualizado.
+- Ribbon minimizável: duplo clique numa aba ou Ctrl+F1 deixa só a linha de abas (preferência guardada); a aba
+  Colocar abre o painel enquanto o comando está ativo.
+- Ver › Interface ganhou **Minimizar ribbon** (Ctrl+F1) e **Área de trabalho máxima** (F11: esconde os painéis e
+  recolhe o ribbon; de novo, volta como estava).
+- Ocorrências, Processamento e Comandos começam recolhidos; um botão com ⚠ e a contagem no canto direito da barra
+  de estado abre e recolhe. A consistência e o processamento bloqueado abrem o painel sozinhos. VERSAO_LAYOUT 5
+  (layouts salvos antes voltam ao padrão novo).
+- Decisões de interface: laterais do modelador com 240 e 250 px; botões grandes do ribbon com ícone de 28 px e
+  rótulo em duas linhas (antes cortava "Pavi…tual" mesmo em 1920 px), ribbon de 122 para 130 px.
+- Testes: `tests/test_area_trabalho.py`. Capturas: `docs/capturas/D2R-colocar_pilar.png`, `D2R-area_1920.png`,
+  `D2R-area_maxima.png`, `D2R-ribbon_minimizado.png`.
+- Nota: os ícones `minimizar.svg` e `maximizar.svg` entraram, por engano, no commit de ajustes da norma (PR #34).
+
 ## 07/11/2026 — Conferência da NBR 6118:2023 com a Emenda 1:2026
 - VALIDADO por Eng. Rodrigo em 07/11/2026: aceitas as duas mudanças no perfil 2023 (controle rigoroso não reduz o
   cobrimento, 7.4.7.4; fck entre 50 e 55 MPa aceito, 8.2.5/8.2.8).

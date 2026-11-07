@@ -85,6 +85,8 @@ COMANDOS_ETAPA = tuple(Comando(f"etapa.{e.numero}", e.nome, e.icone, "Barra de e
                        for e in ETAPAS)
 ATALHOS_PADRAO.update({f"etapa.{e.numero}": f"Ctrl+{e.numero}" for e in ETAPAS})
 ATALHOS_PADRAO["analise.processar"] = "F5"
+ATALHOS_PADRAO["ver.minimizar_ribbon"] = "Ctrl+F1"   # D.2R, como no Office e no Revit
+ATALHOS_PADRAO["ver.area_maxima"] = "F11"
 # Ids da fila de 10 abas (B.2) que viraram outro comando no ADR-0003: continuam valendo.
 APELIDOS = {
     "vigas.lancar": "modelagem.viga",
@@ -137,6 +139,12 @@ class RegistroComandos(QObject):
     def _registrar_aba(self, aba: AbaRibbon, **campos) -> None:
         for grupo in aba.grupos:
             for item in grupo.itens:
+                existente = self._comandos.get(item.id)
+                if existente is not None and existente.contexto and campos.get("contexto"):
+                    # mesmo comando em várias abas contextuais (Modificar das abas "Colocar", D.2R): um só
+                    # comando, que vale nos vários contextos (caminho derivado, regra 3.1.1)
+                    self._comandos[item.id] = replace(existente, contexto=existente.contexto + campos["contexto"])
+                    continue
                 self.registrar(Comando(item.id, item.rotulo, item.icone, aba.nome, grupo.nome,
                                        ATALHOS_PADRAO.get(item.id, ""), criterios=grupo.criterios,
                                        palavras=item.palavras,

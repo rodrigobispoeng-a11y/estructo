@@ -140,9 +140,9 @@ class RegistroComandos(QObject):
         for grupo in aba.grupos:
             for item in grupo.itens:
                 existente = self._comandos.get(item.id)
-                if existente is not None and existente.contexto and campos.get("contexto"):
-                    # mesmo comando em várias abas contextuais (Modificar das abas "Colocar", D.2R): um só
-                    # comando, que vale nos vários contextos (caminho derivado, regra 3.1.1)
+                if existente is not None and campos.get("contexto"):
+                    # comando que reaparece numa aba contextual (Modificar das abas "Colocar", pilares nos
+                    # cruzamentos de eixos, D.2R): um só comando, também válido no contexto (caminho derivado, 3.1.1)
                     self._comandos[item.id] = replace(existente, contexto=existente.contexto + campos["contexto"])
                     continue
                 self.registrar(Comando(item.id, item.rotulo, item.icone, aba.nome, grupo.nome,

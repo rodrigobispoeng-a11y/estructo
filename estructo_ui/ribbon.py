@@ -372,7 +372,8 @@ CONTEXTUAIS: tuple[AbaContextual, ...] = (
         GrupoRibbon("Desenhar", modos),
     )) for tipo, modos in (
         ("pilar", (_g("colocar.pilar.ponto", "Ponto", "pilar"),
-                   _p("colocar.pilar.intersecao", "Em interseção de eixos", "eixos"),
+                   # o mesmo comando da aba Pilares › Criar (caminho derivado, regra 3.1.1)
+                   _p("pilares.inserir_em_eixos", "Pilares nos cruzamentos de eixos", "eixos"),
                    _p("colocar.pilar.janela", "Vários em janela", "selecionar"))),
         ("viga", (_g("colocar.viga.linha", "Linha", "viga"),
                   _p("colocar.viga.cadeia", "Em cadeia", "viga"),
@@ -528,7 +529,9 @@ class Ribbon(QTabWidget):
                 separador.setStyleSheet("color:#D3D8E0;")
                 linha.addWidget(separador)
             widget = _Grupo(grupo, self.comandoAcionado.emit, self.criteriosPedidos.emit)
-            self.botoes.update(widget.botoes)
+            for id_, botao in widget.botoes.items():
+                # o botão da aba fixa vale como "o" botão do comando; as cópias das abas contextuais são caminhos
+                self.botoes.setdefault(id_, botao)
             if widget.lancador is not None:
                 self.lancadores[(aba.nome, grupo.nome)] = widget.lancador
             linha.addWidget(widget)

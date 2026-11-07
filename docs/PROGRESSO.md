@@ -25,6 +25,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Testes: `tests/test_area_trabalho.py`. Capturas: `docs/capturas/D2R-colocar_pilar.png`, `D2R-area_1920.png`,
   `D2R-area_maxima.png`, `D2R-ribbon_minimizado.png`.
 - Nota: os ícones `minimizar.svg` e `maximizar.svg` entraram, por engano, no commit de ajustes da norma (PR #34).
+- Revisão 1 (reprovada) e correções: (1) com o comando ativo, selecionar o pilar recém-inserido (Enter) não troca
+  mais a aba Colocar, e o Esc volta à aba anterior (ou à do elemento selecionado); o teste D.2K que esperava
+  "Modificar | Pilar" logo após o Enter passa a esperá-la depois de encerrar; (2) fechar o programa em F11 sai do modo
+  antes de gravar o layout; Restaurar layout padrão encerra o modo F11; (3) "Pilares nos cruzamentos de eixos" na aba
+  Colocar é o mesmo comando da aba Pilares (sem id novo); o botão da aba fixa é o de referência em `Ribbon.botoes`;
+  dica "Modificar: encerra o comando (Esc)". Testes novos: Enter + Esc, fechar em F11 e reabrir, meta de 1366×768.
+- Pendente (menor): ribbon minimizado não abre o painel temporariamente ao clicar numa aba, como o Office.
 
 ## 07/11/2026 — Conferência da NBR 6118:2023 com a Emenda 1:2026
 - VALIDADO por Eng. Rodrigo em 07/11/2026: aceitas as duas mudanças no perfil 2023 (controle rigoroso não reduz o

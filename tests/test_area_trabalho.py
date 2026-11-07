@@ -65,6 +65,21 @@ def test_comando_de_criacao_mostra_aba_colocar_e_modificar_encerra(janela, id_co
     assert janela.ribbon.contexto_atual is None and janela.ribbon.nomes_das_abas() == antes
 
 
+def test_enter_seleciona_o_pilar_mas_a_aba_colocar_fica_e_esc_volta(janela, qtbot):
+    # Achado da revisão: Enter insere o pilar pelos dados (D.2K) e o seleciona; a aba Colocar tem de ficar
+    # enquanto o comando corre, e o Esc tem de voltar à aba em que o usuário estava (3.5).
+    from PySide6.QtCore import Qt
+    _no_modelador(janela)
+    janela.ribbon.setCurrentIndex(janela.ribbon.nomes_das_abas().index("Pilares"))
+    janela.registro.executar("modelagem.pilar")
+    janela.barra_opcoes.aceitar()
+    assert janela.ribbon.contexto_atual == "colocar_pilar" and janela.barra_opcoes.ativo
+    qtbot.keyClick(janela, Qt.Key.Key_Escape)
+    assert not janela.barra_opcoes.ativo
+    assert janela.ribbon.tabText(janela.ribbon.currentIndex()) in ("Pilares", "Modificar | Pilar")
+    assert "Modificar | Colocar pilar" not in janela.ribbon.nomes_das_abas()
+
+
 def test_modos_de_desenho_em_construcao(janela, qtbot):
     _no_modelador(janela)
     janela.registro.executar("modelagem.viga")
@@ -93,6 +108,20 @@ def test_ribbon_minimizado_fica_so_com_as_abas_e_abre_no_comando(janela):
     assert janela.ribbon.height() == ALTURA_RIBBON
 
 
+def test_fechar_em_area_maxima_nao_perde_os_paineis(qtbot):
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.show()
+    _no_modelador(j)
+    j.area_maxima()
+    j.pilha_desfazer.setClean()
+    j.close()
+    nova = JanelaPrincipal()          # mesmas configurações (QSettings do teste)
+    qtbot.addWidget(nova)
+    nova.show()
+    assert nova.painel_projeto.isVisible() and not nova.ribbon.minimizado
+
+
 def test_area_maxima_esconde_e_devolve(janela):
     _no_modelador(janela)
     visiveis = {d for d in janela.paineis() if d.isVisible()}
@@ -116,3 +145,8 @@ def test_proporcao_da_area_de_trabalho_em_1920x1080(janela, qapp):
     janela.area_maxima()
     qapp.processEvents()
     assert fracao() >= 0.80
+    janela.area_maxima()
+    janela.resize(1366, 768)          # notebook do escritório: de 32 % para ≥ 44 % (medido 45 %)
+    qapp.processEvents()
+    g = janela.centralWidget().geometry()
+    assert g.width() * g.height() / (1366 * 768) >= 0.44

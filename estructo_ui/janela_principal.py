@@ -162,6 +162,8 @@ class JanelaPrincipal(QMainWindow):
                             | QMainWindow.DockOption.AllowNestedDocks)
 
         # Barra superior + ribbon ficam acima dos painéis
+        self._contexto_antes_do_comando: tuple | None = None   # D.2R: (contexto de seleção,) com comando ativo
+        self._antes_da_area_maxima = None                       # D.2R: estado guardado pelo F11
         self.barra_topo = BarraTopo()
         self.ribbon = Ribbon()
         topo = QWidget()
@@ -420,7 +422,7 @@ class JanelaPrincipal(QMainWindow):
 
     def area_maxima(self) -> None:
         """F11 (D.2R): esconde painéis e recolhe o ribbon; de novo, volta como estava."""
-        guardado = getattr(self, "_antes_da_area_maxima", None)
+        guardado = self._antes_da_area_maxima
         if guardado is None:
             self._antes_da_area_maxima = ([d for d in self.paineis() if d.isVisible()], self.ribbon.minimizado)
             for dock in self.paineis():
@@ -455,6 +457,7 @@ class JanelaPrincipal(QMainWindow):
 
     def restaurar_layout_padrao(self) -> None:
         self.restoreState(self._estado_padrao, VERSAO_LAYOUT)
+        self._antes_da_area_maxima = None   # D.2R: o padrão encerra o modo F11
         for dock in self.paineis():
             dock.setFloating(False)
             dock.setVisible(dock not in self.paineis_inferiores())   # D.2R: os de baixo recolhidos
@@ -466,6 +469,8 @@ class JanelaPrincipal(QMainWindow):
         if not self.pode_descartar_alteracoes():
             evento.ignore()
             return
+        if self._antes_da_area_maxima is not None:
+            self.area_maxima()   # D.2R: sai do F11 antes de gravar o layout, senão os painéis somem na volta
         self.salvar_layout_do_usuario()
         super().closeEvent(evento)
 
@@ -539,7 +544,8 @@ class JanelaPrincipal(QMainWindow):
     # --- seleção ↔ inspector (B.6) --------------------------------------------------------
     def _ao_selecionar(self) -> None:
         itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
-        self.ribbon.mostrar_contexto(self._tipo_da_selecao(itens))
+        if self._contexto_antes_do_comando is None:   # D.2R: com comando de criação ativo a aba Colocar fica
+            self.ribbon.mostrar_contexto(self._tipo_da_selecao(itens))
         self._atualizar_vista(itens)
         if not itens:
             self.inspector.limpar()
@@ -1396,6 +1402,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("modelo.capturas", lambda: self._mostrar_menu(self.menu_capturas, "modelo.capturas"))
         r.definir_acao("modelagem.consistencia", self.consistencia_da_planta)
         r.definir_acao(COMANDO_MODIFICAR, self.barra_opcoes.cancelar)
+        for botao in self.ribbon.findChildren(QToolButton, COMANDO_MODIFICAR):
+            botao.setToolTip("Modificar: encerra o comando (Esc)")
         r.definir_acao("ver.minimizar_ribbon", lambda: self.minimizar_ribbon())   # D.2R
         r.definir_acao("ver.area_maxima", self.area_maxima)
         r.definir_acao("analise.processar", self.processar)
@@ -1623,7 +1631,8 @@ class JanelaPrincipal(QMainWindow):
         # D.2R: aba "Modificar | Colocar <tipo>" enquanto o comando estiver ativo (como no Revit)
         contexto = CONTEXTO_DO_COMANDO.get(id_comando)
         if contexto is not None:
-            self._contexto_antes_do_comando = self.ribbon.contexto_atual
+            if self._contexto_antes_do_comando is None:
+                self._contexto_antes_do_comando = (self.ribbon.contexto_atual,)
             self.ribbon.mostrar_contexto(None)
             self.ribbon.mostrar_contexto(contexto)
         self.barra_opcoes.iniciar(id_comando, rotulo, perfil=self.projeto.perfil_unidades,
@@ -1670,9 +1679,11 @@ class JanelaPrincipal(QMainWindow):
 
     def _comando_cancelado(self, id_comando: str) -> None:
         self.atalho_cancelar.setEnabled(False)
-        if self.ribbon.contexto_atual in CONTEXTO_DO_COMANDO.values():
-            self.ribbon.mostrar_contexto(None)
-            self.ribbon.mostrar_contexto(getattr(self, "_contexto_antes_do_comando", None))
+        if self._contexto_antes_do_comando is not None:
+            (anterior,), self._contexto_antes_do_comando = self._contexto_antes_do_comando, None
+            self.ribbon.mostrar_contexto(None)     # volta a aba em que o usuário estava
+            itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
+            self.ribbon.mostrar_contexto(self._tipo_da_selecao(itens) if itens else anterior)
         self.statusBar().showMessage(f"{self.registro.obter(id_comando).rotulo}: comando cancelado", 3000)
 
     # --- pavimento de trabalho -------------------------------------------------------------

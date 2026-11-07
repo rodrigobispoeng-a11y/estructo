@@ -8,6 +8,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ## 07/11/2026 — Corte esquemático: encontro do pilar com a laje
 - Pedido do Eng. Rodrigo: no corte esquemático, o encontro do pilar com a laje deixa de ter as linhas horizontais e é preenchido em cinza claro (cor `no_corte` do tema); as faces do pilar atravessam a laje. Quando não há pilar em cima (topo do edifício ou do ático), a face superior da laje continua.
+- Título do desenho em maiúsculas: "CORTE ESQUEMÁTICO" (pedido do Eng. Rodrigo).
 - Teste novo `test_corte_esquematico_preenche_o_encontro_do_pilar_com_a_laje` (lê os pixels do nó e do vão; falha no desenho antigo). Suíte completa verde. Capturas `D2I`, `C3` e `EDIF-2` refeitas.
 
 ## 07/11/2026 — D.2J Modelador pelo pavimento e aba Modelo

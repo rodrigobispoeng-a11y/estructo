@@ -246,7 +246,7 @@ class CorteEsquematico(QWidget):
         p.setFont(titulo)
         p.setPen(linha)
         p.drawText(QRectF(0, MARGEM - 2, self.width(), ALTURA_TITULO), Qt.AlignmentFlag.AlignHCenter,
-                   "Corte esquemático")
+                   "CORTE ESQUEMÁTICO")
         p.setFont(fonte)
         g = self.geometria()
         if g is None:

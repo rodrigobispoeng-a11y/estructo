@@ -182,6 +182,8 @@ listagem sem saber disso.
 1. **Um comando, um lugar fixo.** Cada comando tem um único lugar no ribbon da sua etapa. Pode
    aparecer também na aba contextual, no menu de contexto e na busca, que são caminhos
    derivados, nunca outra cópia do ribbon. Sem menu clássico paralelo nem faixa de ícones.
+   Exceções fora das etapas, como o Arquivo: o menu superior **Ferramentas** (FER-01, D.2N, 07/11/2026),
+   cujos comandos (compactar/restaurar e editores de modelos) não existem em nenhuma aba.
 2. **Grupos em ordem fixa** em toda aba: `Criar · Modificar · Verificar · Processar · Resultados ·
    Relatório`, com ⚙ no canto de cada grupo que tiver critérios. Grupos vazios não aparecem, mas
    a ordem dos que existem não muda (herança do Editar → Processar → Visualizar do TQS).
@@ -388,7 +390,7 @@ geradas pela etapa Documentação, não o meio de navegar. A lista de obras fica
 | No TQS | No Estructo |
 |---|---|
 | Gerenciador: aba Sistemas | Barra de etapas |
-| Gerenciador: abas Edifício, Ferramentas | Etapa Projeto; Arquivo → Preferências |
+| Gerenciador: abas Edifício, Ferramentas | Etapa Projeto; Arquivo → Preferências; menu superior Ferramentas (FER-01, D.2N) |
 | Gerenciador: Interfaces BIM | Etapa BIM |
 | Gerenciador: Plotagem | Documentação › Emitir |
 | Gerenciador: Aplicativos e sistemas especializados (Alvest, PREO, Madeira, Paredes de concreto) | Funcionalidades; fora do escopo inicial |

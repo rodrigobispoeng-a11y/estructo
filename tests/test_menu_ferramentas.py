@@ -43,8 +43,7 @@ def test_itens_e_separadores(janela):
 def test_cada_item_informa_em_construcao(janela, qtbot, id_):
     assert not janela.registro.implementado(id_)
     with qtbot.waitSignal(janela.registro.emConstrucao) as sinal:
-        next(a for a in janela.menu_ferramentas.actions() if a.data() == id_ or
-             a.text() == janela.registro.obter(id_).rotulo).trigger()
+        next(a for a in janela.menu_ferramentas.actions() if a.text() == janela.registro.obter(id_).rotulo).trigger()
     assert sinal.args == [id_]
     assert "construção" in janela.statusBar().currentMessage().lower()
 

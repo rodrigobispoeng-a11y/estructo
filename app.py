@@ -14,7 +14,9 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Estructo")
     app.setOrganizationName("EstructoCalc")
-    aplicar_tema(app)
+    from estructo_ui.janela_principal import configuracoes_do_usuario
+    tema = str(configuracoes_do_usuario().value("interface/tema", "claro"))
+    aplicar_tema(app, tema if tema in ("claro", "escuro") else "claro")   # VIS-02: escolha do usuário
     janela = JanelaPrincipal()
     janela.show()
     return app.exec()

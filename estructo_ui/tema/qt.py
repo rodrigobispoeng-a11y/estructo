@@ -3,16 +3,59 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QPalette
+from PySide6.QtCore import QPoint, QRect, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QIcon, QIconEngine, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import QApplication
 
-from estructo_ui.tema import CORES, TIPOGRAFIA, caminho_icone, folha_de_estilo
+from estructo_ui.tema import CORES, TEMAS, TIPOGRAFIA, caminho_icone, definir_tema, folha_de_estilo, tema_atual
+
+
+TRACO_PADRAO = "#1E2633"     # cor do traço dos SVG (o texto do tema claro)
+
+
+@lru_cache(maxsize=None)
+def _renderizador(nome: str, tema: str):
+    from PySide6.QtCore import QByteArray
+    from PySide6.QtSvg import QSvgRenderer
+    texto = caminho_icone(nome).read_text(encoding="utf-8")
+    if tema != "claro":
+        texto = texto.replace(f'stroke="{TRACO_PADRAO}"', f'stroke="{TEMAS[tema].texto}"')
+        texto = texto.replace(f'fill="{TRACO_PADRAO}"', f'fill="{TEMAS[tema].texto}"')
+    return QSvgRenderer(QByteArray(texto.encode("utf-8")))
+
+
+class _MotorIcone(QIconEngine):
+    """Desenha o SVG no tema da hora da pintura: trocar o tema (VIS-02) troca os ícones já
+    mostrados no próximo repaint, sem recriar botões nem a árvore."""
+
+    def __init__(self, nome: str) -> None:
+        super().__init__()
+        self.nome = nome
+
+    def paint(self, pintor: QPainter, retangulo, modo, estado) -> None:  # noqa: N802 (Qt)
+        pintor.save()
+        if modo == QIcon.Mode.Disabled:
+            pintor.setOpacity(0.4)
+        _renderizador(self.nome, tema_atual()).render(pintor, QRectF(retangulo))
+        pintor.restore()
+
+    def pixmap(self, tamanho, modo, estado) -> QPixmap:  # noqa: N802 (Qt)
+        imagem = QPixmap(tamanho)
+        imagem.fill(Qt.GlobalColor.transparent)
+        pintor = QPainter(imagem)
+        self.paint(pintor, QRect(QPoint(0, 0), tamanho), modo, estado)
+        pintor.end()
+        return imagem
+
+    def clone(self) -> "_MotorIcone":
+        return _MotorIcone(self.nome)
 
 
 @lru_cache(maxsize=None)
 def icone(nome: str) -> QIcon:
-    return QIcon(str(caminho_icone(nome)))
+    """Ícone que acompanha o tema: no escuro, o traço escuro dos SVG sai na cor do texto."""
+    caminho_icone(nome)                       # nome inexistente falha alto, como antes
+    return QIcon(_MotorIcone(nome))
 
 
 def paleta_clara() -> QPalette:
@@ -35,9 +78,13 @@ def paleta_clara() -> QPalette:
     return paleta
 
 
-def aplicar_tema(app: QApplication) -> None:
-    # O tema é claro mesmo com o Windows em modo escuro (barra de título e paleta do sistema)
-    app.styleHints().setColorScheme(Qt.ColorScheme.Light)
+def aplicar_tema(app: QApplication, tema: str | None = None) -> None:
+    """Aplica o tema escolhido no Estructo (claro por padrão, escuro pela aba Ver, VIS-02). A escolha é
+    do Estructo, não do Windows: com o Windows em modo escuro, o tema claro continua claro."""
+    if tema is not None:
+        definir_tema(tema)
+    escuro = tema_atual() == "escuro"
+    app.styleHints().setColorScheme(Qt.ColorScheme.Dark if escuro else Qt.ColorScheme.Light)
     app.setStyle("Fusion")  # base neutra e igual em todas as máquinas; a QSS faz o resto
     app.setPalette(paleta_clara())
     app.setFont(QFont(TIPOGRAFIA.familia, TIPOGRAFIA.tamanho_base_pt))

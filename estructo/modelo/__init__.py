@@ -14,6 +14,7 @@ from typing import Any
 from estructo.geometria.secoes import SecaoInvalida, validar_parametros
 from estructo.modelo.elementos import LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.titulos import PadraoTitulo, padroes_iniciais
+from estructo.vistas import ModeloVista, modelos_iniciais, validar_modelos
 from estructo.criterios import POR_CHAVE as POR_CHAVE_CRITERIO
 from estructo.funcionalidades import OBRIGATORIAS as FUNCIONALIDADES_OBRIGATORIAS
 from estructo.funcionalidades import PADRAO_PROJETO_NOVO as PADRAO_FUNCIONALIDADES
@@ -235,6 +236,8 @@ class Projeto:
     funcionalidades: list[str] = field(default_factory=lambda: list(PADRAO_FUNCIONALIDADES))
     # títulos dos elementos: prefixo, sufixo e nota por tipo (07/11/2026)
     padroes_titulo: list[PadraoTitulo] = field(default_factory=padroes_iniciais)
+    # modelos de vista (D.2M): modelagem, fôrmas e verificação, editáveis por projeto
+    modelos_vista: list[ModeloVista] = field(default_factory=modelos_iniciais)
     revisao: int = 0
     id: str = field(default_factory=novo_id)
 
@@ -277,6 +280,8 @@ def validar(projeto: Projeto) -> list[Problema]:
             p.append(Problema(ERRO, f"padroes_titulo[{i}]", erro))
         if tipos_titulo.count(padrao.tipo) > 1 and tipos_titulo.index(padrao.tipo) == i:
             p.append(Problema(ERRO, f"padroes_titulo[{i}]", f"Padrão de títulos de {padrao.tipo} repetido."))
+    for erro in validar_modelos(projeto.modelos_vista):
+        p.append(Problema(ERRO, "modelos_vista", erro))
     from estructo.unidades import GRANDEZAS, MAX_CASAS
     for nome, unidade in projeto.unidades.items():
         if nome not in GRANDEZAS or unidade not in GRANDEZAS[nome].fatores:

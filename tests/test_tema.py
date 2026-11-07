@@ -68,3 +68,27 @@ def test_amostra_abre_com_tema(qtbot, qapp):
     qtbot.addWidget(tela)
     tela.show()
     assert tela.isVisible()
+
+
+_E = __import__("estructo_ui.tema", fromlist=["TEMAS"]).TEMAS["escuro"]
+
+
+@pytest.mark.parametrize("texto,fundo", [
+    (_E.texto, _E.fundo_janela), (_E.texto, _E.fundo_painel), (_E.texto, _E.ribbon_abas), (_E.texto, _E.fundo_campo),
+    (_E.texto, _E.ambar_fundo), (_E.texto, _E.vermelho_fundo), (_E.texto, _E.cabecalho_painel),
+    (_E.selecao_lista_texto, _E.selecao_lista), (_E.texto_secundario, _E.fundo_painel),
+    (_E.principal_texto, _E.petroleo), (_E.marinho_texto, _E.marinho), (_E.texto, _E.hover_botao),
+])
+def test_contraste_aa_no_tema_escuro(texto, fundo):
+    """VIS-02: o tema escuro também cumpre WCAG AA (4,5:1) nos pares de texto."""
+    assert _contraste(texto, fundo) >= 4.5
+
+
+def test_folha_de_estilo_escura_usa_so_tokens():
+    from estructo_ui.tema import definir_tema
+    definir_tema("escuro")
+    try:
+        cores = set(re.findall(r"#[0-9A-Fa-f]{6}", folha_de_estilo()))
+    finally:
+        definir_tema("claro")
+    assert cores <= set(vars(_E).values()) | {"#FFFFFF"}, cores - set(vars(_E).values())

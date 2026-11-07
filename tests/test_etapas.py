@@ -77,7 +77,7 @@ def test_criterios_dos_grupos_existem_no_catalogo():
 def test_comando_sabe_etapa_e_caminho(registro):
     viga = registro.obter("modelagem.viga")
     assert (viga.etapa, viga.etapa_nome, viga.caminho) == (2, "Modelo", "Modelo › Vigas › Criar")
-    assert registro.obter("janela.paineis").caminho == "Ver › Janelas"
+    assert registro.obter("janela.paineis").caminho == "Ver › Interface"
     assert registro.obter("janela.paineis").etapa == FORA_DAS_ETAPAS
     editar = registro.obter("vigas.editar")
     assert editar.contexto == ("viga",) and editar.caminho == "Modificar | Viga › Tipo"

@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — D.2M Aba Ver no estilo do Revit
+- Aba Ver com os grupos Interface (Interface do usuário, que liga e desliga os painéis; Tema claro/escuro; Restaurar layout), Janelas (Vistas lado a lado; Vista 3D em janela separada, "em construção"), Vista (Vista 3D, cortes, isolar, visibilidade, Parâmetros de visualização, Chamada de detalhe "em construção") e Consultar.
+- **Tema escuro (VIS-02)**: `CORES_ESCURO` com laterais em azul-aço e vista em azul quase preto; as cores que a folha de estilo tinha escritas à mão viraram tokens. `definir_tema` troca os tokens no lugar e `aplicar_tema(app, tema)` reaplica paleta e folha. Os ícones passaram a ser desenhados por um motor que lê o tema na hora da pintura (o traço escuro dos SVG sai claro no escuro), então a troca vale nos botões e na árvore já abertos. A escolha fica nas preferências (`interface/tema`) e o `app.py` a aplica ao abrir. Contraste AA testado também no escuro.
+- **Vistas lado a lado (VIS-03, MOD-05)**: o modelador mostra só planta, planta e 3D (padrão) ou planta e elevação; a escolha fica nas preferências e vale para os modeladores abertos. **Estilo por janela (MOD-06)**: cada janela tem na barra o seu modelo de vista; o fundo segue o modelo.
+- **Modelos de vista** (`estructo/vistas.py`, sem Qt): Modelagem (fundo escuro), Fôrmas (cotas, seções e notas) e Verificação, salvos no projeto (`Projeto.modelos_vista`, arquivos antigos abrem com os três). Janela Parâmetros de visualização (também em Modelo › Configurações): lista, duplicar, excluir (fica pelo menos um), fundo, nível de detalhe, elementos visíveis e textos; OK entra no desfazer.
+- Testes: `tests/test_vistas.py`, `tests/test_aba_ver.py` e contraste/folha do tema escuro em `tests/test_tema.py`. Capturas `docs/capturas/D2M-aba_ver.png`, `D2M-tema_escuro.png`, `D2M-parametros_visualizacao.png`.
+- Revisor: reprovado na 1ª rodada (desfazer/refazer dos parâmetros deixava as janelas abertas com os modelos antigos); corrigido: as janelas acompanham o projeto a cada alteração da pilha, e a que usava um modelo apagado volta ao padrão. O ícone do tema (com preenchimento) também troca de cor.
+- Pendências: em 1366 px a aba Modelo (8 grupos) abrevia alguns rótulos (recolher grupos como o Revit fica para o D.3); no escuro, o X de fechar abas é pouco visível e estilos escritos na criação de diálogos já abertos só mudam ao reabrir.
+
 ## 07/11/2026 — Licença: uso comercial (decisão do Eng. Rodrigo)
 - O Estructo deixa de ser código aberto GPL-3.0 e passa a ser software proprietário de uso comercial. `LICENSE` trocado; README, CLAUDE.md, PLANEJAMENTO (D-02, D-07, nota v0.9), registro de licenças e agentes atualizados.
 - Dependências: as em uso (PySide6 LGPL, pytest e pytest-qt MIT) continuam válidas. LibreDWG (GPL) foi descartado; CalculiX e Code_Aster ficam só como programa separado, a confirmar por ADR. Bibliotecas LGPL exigem ligação dinâmica e aviso de licença no instalador.

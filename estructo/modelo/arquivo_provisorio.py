@@ -16,6 +16,7 @@ from typing import Any
 from estructo.modelo import NOMES_ANTIGOS_NORMA, uso_da_lista
 from estructo.modelo.elementos import Viga, construir_pilar
 from estructo.modelo.titulos import PadraoTitulo
+from estructo.vistas import ModeloVista
 from estructo.modelo import (
     Corpo, Criterio, Edificio, Incendio, Junta, Material, Obra, Pavimento, Projeto, RegiaoDurabilidade, Secao,
 )
@@ -89,6 +90,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
         if "padroes_titulo" in bruto:          # arquivos anteriores a 07/11/2026 ficam com os iniciais
             bruto["padroes_titulo"] = [_construir(PadraoTitulo, t, f"padroes_titulo[{i}]")
                                        for i, t in enumerate(bruto["padroes_titulo"])]
+        if "modelos_vista" in bruto:           # arquivos anteriores ao D.2M ficam com os iniciais
+            bruto["modelos_vista"] = [_construir(ModeloVista, m, f"modelos_vista[{i}]")
+                                      for i, m in enumerate(bruto["modelos_vista"])]
         bruto["criterios"] = [_construir(Criterio, c, f"criterios[{i}]") for i, c in enumerate(bruto.get("criterios", []))]
         projeto = _construir(Projeto, bruto, "projeto")
         for e in projeto.edificios:            # uso em texto livre (antes de 07/11/2026)

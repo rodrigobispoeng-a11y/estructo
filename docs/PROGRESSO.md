@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — D.2J Modelador pelo pavimento e aba Modelo
+- Duplo clique num pavimento da árvore abre o modelador daquele pavimento, troca para a etapa Modelo, ativa a aba Modelo e faz dele o pavimento de trabalho (MOD-01). O duplo clique no edifício continua abrindo os Dados do edifício.
+- Aba Modelo, a primeira da etapa (MOD-03): Pavimentos (atual, acima, abaixo, regerar), Planta (referência externa, ligar/desligar referências, copiar planta, transformação global), Elementos (renumerar, modos de captura, filtro de seleção), Configurações (parâmetros de visualização), Consistência (consistência da planta, processar o pavimento) e Visualização (modelo 3D). Os comandos saíram das abas antigas, sem duplicar ids.
+- Filtro de seleção por tipo (pilares, vigas, lajes, fundações, cargas, cotas e textos) com aviso "Seleção: só …" na barra de estado; modos de captura sincronizados com a barra de estado. Filtro e referências voltam ao padrão quando outro projeto é aberto.
+- `estructo.auditoria.consistencia()` separa impedimentos (erros de validação) de observações (avisos e auditoria A-xx). Processar (global ou do pavimento) fica bloqueado enquanto houver erro, com a mensagem no Processamento e na barra de estado (MOD-04); sem erro, o processamento aparece como em construção (D.2P).
+- Testes novos em `tests/test_aba_modelo.py`; índices de abas ajustados nos testes antigos; suíte completa verde. Captura `D2J`.
+- Revisor: reprovou na 1ª rodada por faltar o grupo Visualização (MOD-03); corrigido junto com o estado inicial do botão de referências e o reinício do filtro ao trocar de projeto.
+
 ## 07/11/2026 — D.2I Corte esquemático fiel ao modelo DXF
 - `estructo_ui/corte_esquematico.py` refeito pelo modelo `EDIFICIO.DXF` do Eng. Rodrigo (fora do repositório): cada andar com três vãos, pilares e laje no topo; base da fundação mais larga que o edifício (um vão a mais de cada lado), desenhada mesmo sem pavimento Fundação; terreno hachurado à esquerda no nível do térreo; ático e cobertura (e "Outro" acima do último tipo) reduzidos ao vão central; cobertura do topo só como laje final com o nome; nome da planta na primeira ocorrência (com largura ≥ 380 px); linha de cotas com pé-direito girado e nível de cada piso. Mantidos a hachura do pavimento em edição e blocos com estacas ou sapatas sob a base.
 - `TIPOS_PAVIMENTO` ganha "Ático".

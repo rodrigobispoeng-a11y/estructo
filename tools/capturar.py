@@ -51,6 +51,21 @@ def criar(nome: str):
         janela = criar("navegador")
         janela.abrir_editor(janela.vista_principal.alvo)
         return janela
+    if nome == "aba_modelo":      # D.2J: duplo clique no pavimento, aba Modelo, filtro e processar travado
+        from estructo.modelo import Edificio, Obra, Pavimento, Projeto, adicionar_edificio
+        from estructo_ui.janela_principal import JanelaPrincipal
+        janela = JanelaPrincipal()
+        projeto = Projeto(obra=Obra("Residencial exemplo", autores=["Eng. Rodrigo"]))
+        adicionar_edificio(projeto, Edificio("Torre", "Residencial", pavimentos=[
+            Pavimento("Térreo", 0.0, 3.0, "Térreo"), Pavimento("Tipo", 3.0, -2.88, "Tipo", repeticoes=8)]))
+        janela.definir_projeto(projeto)
+        torre = janela.nos["Edifícios"].child(0)
+        janela.arvore.expandAll()
+        janela.arvore.doubleClicked.emit(janela.pavimentos_do_edificio(torre)[0].index())
+        janela.definir_filtro_selecao(("Vigas",))
+        janela.processar()
+        janela.painel_ocorrencias.raise_()
+        return janela
     if nome == "contexto":
         from PySide6.QtCore import QItemSelectionModel
         from estructo.modelo import Edificio, Obra, Pavimento, Projeto, Secao

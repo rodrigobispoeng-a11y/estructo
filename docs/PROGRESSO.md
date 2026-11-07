@@ -6,6 +6,25 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — D.2O.2 Memorial, Lista de emissão e Criar folha
+- Modelo `estructo/modelo/emissao.py`: `Folha` (título, conteúdo, formato A0–A4, planta, status, revisão, data da
+  última emissão) em `Edificio.folhas`, com arquivo e validação (aviso se a planta não existe mais). Status do
+  DOC-02: Em edição, Aguardando emissão, Emitida, Atualizar. Emitir sobe a revisão (R00 na primeira emissão);
+  `marcar_alterada` passa uma folha emitida para "Atualizar" (quem chama é o G11A, quando o modelo mudar).
+- **Criar folha** (Documentação › Folhas): conteúdo, planta (a escolhida na árvore ou a de trabalho, ou o edifício
+  todo), formato e título sugerido ("Formas — Tipo", numerado se repetir). A folha aparece na pasta Desenhos da planta
+  (itens da pasta com formato, status e revisão) e na lista de emissão.
+- **Lista de emissão** (Documentação › Emitir e pasta do edifício, com as folhas não emitidas em dia no rótulo): tabela
+  com planta, formato, status, revisão e data; filtro por status; trocar status (em edição, aguardando), emitir as
+  escolhidas, excluir. OK grava numa alteração só (Ctrl+Z).
+- **Memorial** em casca (Documentação › Emitir e pasta do edifício): seis capítulos listados; abre a aba "em
+  construção". Conteúdo no G10.
+- Decisões de interface: emitir uma folha já emitida em dia não sobe a revisão; "Emitida" e "Atualizar" não se
+  escolhem à mão (vêm de Emitir e do G11A); a lista ordena as plantas de cima para baixo e as folhas do edifício no fim.
+- Testes: `tests/test_emissao.py` (oráculo: linhas DOC-02, DOC-13 e MEM-01 de PEDIDOS-07-11-2026; revisões pela
+  convenção de carimbo R00, R01); `tests/test_navegador.py` com as pastas novas. Capturas:
+  `docs/capturas/D2O2-lista_emissao.png`, `D2O2-criar_folha.png`, `D2O2-pasta_desenhos.png`.
+
 ## 07/11/2026 — D.2O.1 Anotações e Compatibilização
 - D.2O quebrado em quatro sub-itens no ROADMAP (D.2O.1 a D.2O.4).
 - Modelo `estructo/modelo/anotacoes.py`: `Anotacao` (título, descrição, categoria, status, autor, data, origem,

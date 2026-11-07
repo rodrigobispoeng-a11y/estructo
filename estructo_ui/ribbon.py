@@ -325,7 +325,10 @@ ETAPAS: tuple[Etapa, ...] = (
         AbaRibbon("Vistas", (GrupoRibbon("Criar", (_g("documentacao.vistas", "Vistas", "planta",
                                                       palavras=("formas", "cortes", "elevações")),)),)),
         AbaRibbon("Folhas", (GrupoRibbon("Folhas", (_g("detalhamento.pranchas", "Pranchas", "pranchas",
-                                                       palavras=("folhas",)),)),)),
+                                                       palavras=("folhas",)),
+                                                    # D.2O.2 (DOC-13): folha na pasta Desenhos da planta
+                                                    _g("documentacao.criar_folha", "Criar folha", "novo",
+                                                       palavras=("prancha nova", "folha nova")))),)),
         AbaRibbon("Anotar", (GrupoRibbon("Anotar", (_g("documentacao.cotas", "Cotas", "eixos"),
                                                    _p("documentacao.textos", "Textos", "menu"))),
                              # D.2O.1 (ANO-01): pendências de revisão do edifício
@@ -334,7 +337,12 @@ ETAPAS: tuple[Etapa, ...] = (
         AbaRibbon("Tabelas", (GrupoRibbon("Tabelas", (_g("documentacao.lista_ferros", "Lista de ferros", "menu",
                                                          palavras=("quantitativos", "aço")),)),)),
         AbaRibbon("Emitir", (GrupoRibbon("Emitir", (_g("documentacao.exportar", "Exportar", "salvar",
-                                                       palavras=("DWG", "DXF", "PDF", "plotar")),)),)),
+                                                       palavras=("DWG", "DXF", "PDF", "plotar")),
+                                                    # D.2O.2 (DOC-02, MEM-01)
+                                                    _g("documentacao.lista_emissao", "Lista de emissão", "pranchas",
+                                                       palavras=("revisão", "status", "emitida")),
+                                                    _g("documentacao.memorial", "Memorial de cálculo", "notas",
+                                                       palavras=("memória de cálculo", "relatório")))),)),
     )),
     Etapa(8, "BIM", "vista3d", (
         AbaRibbon("IFC", (GrupoRibbon("IFC", (_g("bim.exportar_ifc", "Exportar IFC", "vista3d"),

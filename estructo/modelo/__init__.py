@@ -13,6 +13,7 @@ from typing import Any
 
 from estructo.geometria.secoes import SecaoInvalida, validar_parametros
 from estructo.modelo.anotacoes import Anotacao, validar_anotacao
+from estructo.modelo.emissao import Folha, validar_folha
 from estructo.modelo.elementos import LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.titulos import PadraoTitulo, padroes_iniciais
 from estructo.vistas import ModeloVista, modelos_iniciais, validar_modelos
@@ -131,6 +132,7 @@ class Edificio:
     justificativa_cobrimento: str = ""
     pilares: list[Pilar] = field(default_factory=list)   # pilares do edifício, com seção por planta (D.2K)
     anotacoes: list[Anotacao] = field(default_factory=list)   # anotações e compatibilização (D.2O, ANO-01/04)
+    folhas: list[Folha] = field(default_factory=list)    # folhas e lista de emissão (D.2O.2, DOC-02/13)
 
     def fck_do_pavimento(self, pavimento: "Pavimento", pilares: bool = False) -> float:
         proprio = pavimento.fck_pilares if pilares else pavimento.fck
@@ -384,9 +386,15 @@ def validar(projeto: Projeto) -> list[Problema]:
         for k, anotacao in enumerate(e.anotacoes):
             ba = f"{base}.anotacoes[{k}]"
             p.extend(Problema(ERRO, ba, f"{e.nome}: {m}") for m in validar_anotacao(anotacao))
-            if anotacao.pavimento_id and anotacao.pavimento_id not in ids_pavimentos:
+            if isinstance(anotacao.pavimento_id, str) and anotacao.pavimento_id and anotacao.pavimento_id not in ids_pavimentos:
                 p.append(Problema(AVISO, f"{ba}.pavimento_id",
                                   f"{e.nome}: anotação {anotacao.titulo} cita uma planta que não existe mais."))
+        for k, folha in enumerate(e.folhas):
+            bf = f"{base}.folhas[{k}]"
+            p.extend(Problema(ERRO, bf, f"{e.nome}: {m}") for m in validar_folha(folha))
+            if isinstance(folha.pavimento_id, str) and folha.pavimento_id and folha.pavimento_id not in ids_pavimentos:
+                p.append(Problema(AVISO, f"{bf}.pavimento_id",
+                                  f"{e.nome}: a folha {folha.titulo} é de uma planta que não existe mais."))
         for k, pav in enumerate(e.pavimentos):
             nomes_vigas = [v.nome for v in pav.vigas]
             for j, viga in enumerate(pav.vigas):

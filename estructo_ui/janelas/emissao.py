@@ -1,0 +1,235 @@
+"""Criar folha e lista de emissão (D.2O.2, pedidos DOC-02 e DOC-13 de 07/11/2026).
+
+Criar folha: conteúdo, planta, formato e título (sugerido a partir do conteúdo e da planta). A folha vai
+para a pasta Desenhos da planta e entra na lista de emissão "Em edição".
+Lista de emissão: todas as folhas do edifício com planta, formato, status, revisão e data da última
+emissão; filtro por status; trocar o status e emitir as escolhidas (revisão seguinte, data de hoje).
+O conteúdo das folhas e a marcação automática de "Atualizar" vêm no G11A. OK grava numa alteração só.
+"""
+from __future__ import annotations
+
+import copy
+import datetime
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QUndoCommand
+from PySide6.QtWidgets import (
+    QComboBox, QDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
+)
+
+from estructo.modelo import Edificio, Projeto
+from estructo.modelo.emissao import (
+    CONTEUDOS_FOLHA, FORMATOS_FOLHA, STATUS_EMISSAO, Folha, contagem_por_status, emitir,
+    titulo_sugerido,
+)
+from estructo_ui.entrada import BarraAplicarCancelar
+from estructo_ui.tema import CORES
+
+COLUNAS = ("Folha", "Planta", "Formato", "Status", "Revisão", "Emitida em")
+TODOS_STATUS = "Todos os status"
+DO_EDIFICIO = "— (edifício todo)"
+
+
+class SubstituirFolhas(QUndoCommand):
+    def __init__(self, projeto: Projeto, edificio: Edificio, folhas: list[Folha], descricao: str) -> None:
+        super().__init__(descricao)
+        self.projeto, self.edificio = projeto, edificio
+        self.antes, self.depois = copy.deepcopy(edificio.folhas), copy.deepcopy(folhas)
+
+    def _aplicar(self, folhas) -> None:
+        self.edificio.folhas = copy.deepcopy(folhas)
+        self.projeto.registrar_alteracao()
+
+    def redo(self) -> None:
+        self._aplicar(self.depois)
+
+    def undo(self) -> None:
+        self._aplicar(self.antes)
+
+
+def _hoje() -> str:
+    return datetime.date.today().strftime("%d/%m/%Y")
+
+
+class DialogoCriarFolha(QDialog):
+    def __init__(self, edificio: Edificio, pavimento_id: str = "", pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("dialogoCriarFolha")
+        self.setWindowTitle(f"Criar folha — {edificio.nome}")
+        self.resize(520, 220)
+        self.edificio = edificio
+        self._titulo_editado = False
+        form = QFormLayout(self)
+        self.conteudo = QComboBox()
+        self.conteudo.addItems(CONTEUDOS_FOLHA)
+        self.planta = QComboBox()
+        for p in sorted(edificio.pavimentos, key=lambda p: -p.cota):
+            self.planta.addItem(p.nome, p.id)
+        self.planta.addItem(DO_EDIFICIO, "")
+        self.planta.setCurrentIndex(max(self.planta.findData(pavimento_id), 0))
+        self.formato = QComboBox()
+        self.formato.addItems(FORMATOS_FOLHA)
+        self.formato.setCurrentText("A1")
+        self.titulo = QLineEdit()
+        self.titulo.setObjectName("tituloFolha")
+        aviso = QLabel("A folha nasce vazia e “Em edição”; vistas, detalhes e selo entram no G11A.")
+        aviso.setWordWrap(True)
+        aviso.setStyleSheet(f"color:{CORES.texto_secundario};")
+        form.addRow("Conteúdo", self.conteudo)
+        form.addRow("Planta", self.planta)
+        form.addRow("Formato", self.formato)
+        form.addRow("Título", self.titulo)
+        form.addRow(aviso)
+        self.barra = BarraAplicarCancelar()
+        self.barra.botao_aplicar.setText("Criar")
+        form.addRow(self.barra)
+        self.conteudo.currentIndexChanged.connect(lambda *_: self._sugerir())
+        self.planta.currentIndexChanged.connect(lambda *_: self._sugerir())
+        self.titulo.textEdited.connect(self._editou_titulo)
+        self.barra.aplicar.connect(self.accept)
+        self.barra.cancelar.connect(self.reject)
+        self._sugerir()
+
+    def _editou_titulo(self, texto: str) -> None:
+        self._titulo_editado = bool(texto.strip())
+        self._atualizar_ok()
+
+    def _sugerir(self) -> None:
+        if not self._titulo_editado:
+            nome = self.planta.currentText() if self.planta.currentData() else ""
+            self.titulo.setText(titulo_sugerido(self.conteudo.currentText(), nome, self.edificio.folhas))
+        self._atualizar_ok()
+
+    def _atualizar_ok(self) -> None:
+        ok = bool(self.titulo.text().strip())
+        self.barra.botao_aplicar.setEnabled(ok)
+        self.barra.motivo.setText("" if ok else "A folha precisa de título.")
+
+    def folha(self) -> Folha:
+        return Folha(self.titulo.text().strip(), self.conteudo.currentText(), self.formato.currentText(),
+                     self.planta.currentData() or "")
+
+
+class JanelaListaEmissao(QDialog):
+    def __init__(self, projeto: Projeto, edificio: Edificio, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("janelaListaEmissao")
+        self.setWindowTitle(f"Lista de emissão — {edificio.nome}")
+        self.resize(980, 520)
+        self.edificio = edificio
+        self.folhas: list[Folha] = copy.deepcopy(edificio.folhas)
+        self._original = copy.deepcopy(edificio.folhas)
+        self.plantas = {p.id: p.nome for p in edificio.pavimentos}
+        self.ordem = {p.id: k for k, p in enumerate(sorted(edificio.pavimentos, key=lambda p: -p.cota))}
+        self.hoje = _hoje()
+        self._visiveis: list[Folha] = []
+
+        coluna = QVBoxLayout(self)
+        topo = QHBoxLayout()
+        self.filtro = QComboBox()
+        self.filtro.setObjectName("filtroStatusEmissao")
+        self.filtro.addItems((TODOS_STATUS, *STATUS_EMISSAO))
+        topo.addWidget(QLabel("Status"))
+        topo.addWidget(self.filtro)
+        topo.addStretch(1)
+        coluna.addLayout(topo)
+        self.tabela = QTableWidget(0, len(COLUNAS))
+        self.tabela.setObjectName("tabelaEmissao")
+        self.tabela.setHorizontalHeaderLabels(COLUNAS)
+        self.tabela.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.tabela.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.tabela.setSelectionMode(QTableWidget.SelectionMode.ExtendedSelection)
+        self.tabela.verticalHeader().hide()
+        coluna.addWidget(self.tabela, 1)
+        botoes = QHBoxLayout()
+        self.novo_status = QComboBox()
+        self.novo_status.setObjectName("novoStatusEmissao")
+        self.novo_status.addItems(STATUS_EMISSAO[:2])     # emitida e atualizar vêm de Emitir e do G11A
+        self.botao_status = QPushButton("Trocar status")
+        self.botao_emitir = QPushButton("Emitir escolhidas")
+        self.botao_emitir.setObjectName("emitirFolhas")
+        self.botao_excluir = QPushButton("Excluir folha")
+        botoes.addWidget(self.novo_status)
+        botoes.addWidget(self.botao_status)
+        botoes.addWidget(self.botao_emitir)
+        botoes.addStretch(1)
+        botoes.addWidget(self.botao_excluir)
+        coluna.addLayout(botoes)
+        self.resumo = QLabel()
+        self.resumo.setObjectName("resumoEmissao")
+        self.resumo.setWordWrap(True)
+        self.resumo.setStyleSheet(f"color:{CORES.texto_secundario};")
+        coluna.addWidget(self.resumo)
+        self.barra = BarraAplicarCancelar()
+        self.barra.botao_aplicar.setText("OK")
+        coluna.addWidget(self.barra)
+
+        self.filtro.currentIndexChanged.connect(lambda *_: self._listar())
+        self.tabela.itemSelectionChanged.connect(self._atualizar_botoes)
+        self.botao_status.clicked.connect(lambda: self.trocar_status(self.novo_status.currentText()))
+        self.botao_emitir.clicked.connect(lambda: self.emitir_escolhidas())
+        self.botao_excluir.clicked.connect(self.excluir)
+        self.barra.aplicar.connect(self.accept)
+        self.barra.cancelar.connect(self.reject)
+        self._listar()
+
+    # --- dados ---------------------------------------------------------------------------
+    def escolhidas(self) -> list[Folha]:
+        linhas = sorted({i.row() for i in self.tabela.selectionModel().selectedRows()})
+        return [self._visiveis[r] for r in linhas if r < len(self._visiveis)]
+
+    def trocar_status(self, status: str) -> None:
+        for f in self.escolhidas():
+            f.status = status
+        self._listar(manter=True)
+
+    def emitir_escolhidas(self, data: str | None = None) -> None:
+        """Emitidas em dia não sobem revisão de novo; as outras vão para a revisão seguinte."""
+        for f in self.escolhidas():
+            if f.status != "Emitida":
+                emitir(f, data or self.hoje)
+        self._listar(manter=True)
+
+    def excluir(self) -> None:
+        for f in self.escolhidas():
+            self.folhas.remove(f)
+        self._listar()
+
+    def alterado(self) -> bool:
+        return self.folhas != self._original
+
+    # --- tela ----------------------------------------------------------------------------
+    def _listar(self, manter: bool = False) -> None:
+        anteriores = {f.id for f in self.escolhidas()} if manter else set()
+        filtro = self.filtro.currentText()
+        visiveis = [f for f in self.folhas if filtro == TODOS_STATUS or f.status == filtro]
+        # ordem da lista: plantas de cima para baixo, folhas do edifício no fim
+        visiveis.sort(key=lambda f: (self.ordem.get(f.pavimento_id, len(self.ordem)), f.titulo))
+        self._visiveis = visiveis
+        self.tabela.blockSignals(True)
+        self.tabela.clearSelection()
+        self.tabela.setRowCount(len(visiveis))
+        for r, f in enumerate(visiveis):
+            planta = self.plantas.get(f.pavimento_id, "(planta removida)") if f.pavimento_id else "Edifício"
+            for k, texto in enumerate((f.titulo, planta, f.formato, f.status, f.rotulo_revisao, f.data_emissao)):
+                self.tabela.setItem(r, k, QTableWidgetItem(texto))
+            if f.id in anteriores:
+                self.tabela.selectRow(r)
+        self.tabela.resizeColumnsToContents()
+        self.tabela.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.tabela.blockSignals(False)
+        contagem = contagem_por_status(self.folhas)
+        partes = [f"{n} {s.lower()}" for s, n in contagem.items() if n]
+        self.resumo.setText(f"{len(self.folhas)} folha(s): " + (", ".join(partes) if partes else "nenhuma")
+                            + ". “Atualizar” = emitida e alterada depois; a marcação automática entra no G11A.")
+        self._atualizar_botoes()
+
+    def _atualizar_botoes(self) -> None:
+        tem = bool(self.escolhidas())
+        for b in (self.botao_status, self.botao_emitir, self.botao_excluir):
+            b.setEnabled(tem)
+        alterado = self.alterado()
+        self.barra.botao_aplicar.setEnabled(alterado)
+        self.barra.motivo.setText("" if alterado else "Nada alterado")
+

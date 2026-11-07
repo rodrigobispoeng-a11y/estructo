@@ -205,3 +205,19 @@ def test_vista_da_pasta_abre_lista(janela, monkeypatch):
     assert janela.itens.rotulos()[:2] == ["EST × ARQ", "EST × HID"]
     janela.abrir_editor(alvo_da_disciplina(vista.alvo, "EST × HID"))
     assert abertas_ == ["EST × HID"]
+
+
+def test_resumo_planta_removida_e_excluir_filtrado(qtbot):
+    p = _projeto(_lista())
+    e = p.edificios[0]
+    e.anotacoes[0].pavimento_id = "apagada"
+    j = JanelaAnotacoes(p, e)
+    qtbot.addWidget(j)
+    j.filtro_status.setCurrentText("Pendente")             # só "Furo na V12"
+    assert j.campo_planta.currentText() == "(planta removida)"
+    j.campo_status.setCurrentText("Resolvida")
+    assert j.anotacoes[0].pavimento_id == "apagada"           # editar a ficha não apaga o vínculo
+    assert "2 resolvida" in j.resumo.text() and "pendente" not in j.resumo.text()
+    j.filtro_status.setCurrentText("Em análise")             # só "Confirmar sobrecarga"
+    j.excluir()
+    assert [a.titulo for a in j.anotacoes] == ["Furo na V12", "Rebaixo do banheiro", "Shaft x V5", "Esquadria x V3"]

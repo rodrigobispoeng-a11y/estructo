@@ -27,6 +27,10 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   `tests/test_navegador.py` atualizado com as duas pastas novas. Capturas: `docs/capturas/D2O1-anotacoes.png`,
   `D2O1-compatibilizacao.png`, `D2O1-pasta_compatibilizacao.png`.
 - Pendências: auditoria final (ANO-02) e relatório para outras disciplinas (ANO-03) seguem no G11A; captura no G02.
+- Revisão 1: APROVADO. Menores corrigidos: resumo de status atualiza ao editar a ficha; planta apagada aparece como
+  "(planta removida)" e editar a ficha não apaga o vínculo; teste de exclusão com filtro ativo. Ficam na lista: data
+  sem conferência de formato, excluir sem confirmação (Cancelar e Ctrl+Z recuperam) e contagem de abertas em cada
+  disciplina nos itens da pasta Compatibilização (hoje só no rótulo da pasta e na janela).
 
 ## 07/11/2026 — D.2R Área de trabalho maximizada
 - Pedido do Eng. Rodrigo com prints do Revit e do TQS (fora do repositório, pasta privada do projeto). Medido em

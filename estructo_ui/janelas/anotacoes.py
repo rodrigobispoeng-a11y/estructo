@@ -223,7 +223,10 @@ class JanelaAnotacoes(QDialog):
         if visiveis:
             self.tabela.selectRow(visiveis.index(anterior) if anterior in visiveis else 0)
         self._preencher_ficha()
-        contagem = contagem_por_status(da)
+        self._atualizar_resumo()
+
+    def _atualizar_resumo(self) -> None:
+        contagem = contagem_por_status(da_area(self.anotacoes, self.disciplina))
         partes = [f"{n} {s.lower()}" for s, n in contagem.items() if n]
         self.resumo.setText(f"{rotulo_area(self.disciplina)}: " + (", ".join(partes) if partes else "nenhuma anotação")
                             + ". A captura de tela que origina a anotação entra com as vistas (G02).")
@@ -244,6 +247,8 @@ class JanelaAnotacoes(QDialog):
         self.campo_categoria.setCurrentText(a.categoria)
         self.campo_status.setCurrentText(a.status)
         self.campo_origem.setCurrentText(a.origem)
+        if a.pavimento_id and self.campo_planta.findData(a.pavimento_id) < 0:   # planta apagada: não perde o vínculo
+            self.campo_planta.addItem("(planta removida)", a.pavimento_id)
         self.campo_planta.setCurrentIndex(max(self.campo_planta.findData(a.pavimento_id), 0))
         self.campo_elemento.setText(a.elemento)
         self.campo_autor.setText(a.autor)
@@ -265,7 +270,8 @@ class JanelaAnotacoes(QDialog):
         a.autor = self.campo_autor.text()
         a.data = self.campo_data.text()
         a.descricao = self.campo_descricao.toPlainText()
-        self._escrever_linha(self.tabela.currentRow(), a)
+        self._escrever_linha(self.tabela.currentRow(), a)   # a linha fica até mudar o filtro (não some ao editar)
+        self._atualizar_resumo()
         self._atualizar_ok()
 
     def _atualizar_ok(self) -> None:

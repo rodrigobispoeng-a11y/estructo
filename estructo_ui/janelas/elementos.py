@@ -14,6 +14,9 @@ from estructo.modelo import Edificio, Pavimento
 from estructo.modelo import elementos as el
 from estructo.propriedades import CALCULADO, ESCOLHA, NUMERO, TEXTO, DescricaoObjeto, Propriedade
 
+AJUDA_DESNIVEL = ("Desnível do topo em relação ao nível do pavimento. <b>Positivo</b>: o topo fica "
+                  "<b>abaixo</b> do nível (a planta indica −XX cm). <b>Negativo</b>: o topo fica "
+                  "<b>acima</b> do nível (a planta indica +XX cm).")
 SIM_NAO = (("Sim", True), ("Não", False))
 ESCOPOS = (("Todas as plantas com a mesma seção", "todas"), ("Só a planta atual", "atual"))
 
@@ -69,7 +72,8 @@ def descricao_pilar(edificio: Edificio) -> DescricaoObjeto:
         Propriedade("altura_fundacao", "Altura da fundação", "Detalhamento", NUMERO, grandeza="dimensao_secao",
                     minimo=0.0, minimo_inclusivo=False, casas=1, obrigatorio=False),
         Propriedade("rebaixo_base", "Rebaixo da base", "Detalhamento", NUMERO, grandeza="dimensao_secao", casas=1),
-        Propriedade("rebaixo_topo", "Rebaixo do topo", "Detalhamento", NUMERO, grandeza="dimensao_secao", casas=1),
+        Propriedade("desnivel_topo", "Desnível do topo", "Detalhamento", NUMERO, grandeza="dimensao_secao", casas=1,
+                    ajuda=AJUDA_DESNIVEL, figura="desnivel"),
         Propriedade("simula_cortina", "Simula cortina", "Detalhamento", ESCOLHA, opcoes=SIM_NAO),
         Propriedade("flambagem_x", "Coef. de flambagem X", "Detalhamento", NUMERO, grandeza="adimensional",
                     minimo=0.0, minimo_inclusivo=False),
@@ -86,7 +90,8 @@ DESCRICAO_VIGA = DescricaoObjeto("Viga", "viga", (
                 casas=1),
     Propriedade("h", "Altura", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
                 casas=1),
-    Propriedade("dfs", "DFS (rebaixo do topo)", "Seção", NUMERO, grandeza="dimensao_secao", casas=1),
+    Propriedade("dfs", "DFS (desnível do topo)", "Seção", NUMERO, grandeza="dimensao_secao", casas=1,
+                ajuda=AJUDA_DESNIVEL, figura="desnivel"),
     Propriedade("excentricidade", "Excentricidade", "Seção", NUMERO, grandeza="dimensao_secao", casas=1),
     Propriedade("mesa", "Mesa colaborante", "Modelo", ESCOLHA, opcoes=_opcoes(el.MESA_COLABORANTE)),
     Propriedade("mesa_largura", "Largura da mesa (fixa)", "Modelo", NUMERO, grandeza="dimensao_secao", minimo=0.0,

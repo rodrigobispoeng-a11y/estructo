@@ -6,6 +6,11 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — Desnível do topo com ajuda ilustrada (pedido do Eng. Rodrigo)
+- "Rebaixo do topo" do pilar virou **Desnível do topo** (`desnivel_topo`), e o DFS da viga ficou "DFS (desnível do topo)": o valor pode ser positivo ou negativo. Convenção do Eng. Rodrigo: **positivo para baixo** (a planta indica −XX cm), **negativo para cima** (+XX cm).
+- `Propriedade` ganhou `ajuda` (texto curto) e `figura` (ilustração em `estructo_ui/ajuda/`, SVG). O inspector põe um ícone de informação ao lado do rótulo; ao passar o mouse aparece a dica com o texto e a ilustração `desnivel.svg` (desenho próprio, não cópia da imagem de referência). Fica disponível para qualquer campo que precise de explicação.
+- Teste em `tests/test_propriedades_elementos.py`; captura `docs/capturas/D2K-desnivel-ajuda.png`.
+
 ## 07/11/2026 — D.2K Propriedades de pilar e viga no painel
 - Modelo novo `estructo/modelo/elementos.py` (sem Qt, sem cálculo): `Pilar` (no edifício) com um lance de seção por planta entre a planta em que **nasce** e a em que **morre**, forma, inserção, ângulo, revestimento, trabalha em (compressão, tração e compressão, compatibilização, tirante, escora), vento, inclinado, interferências, pilar-parede, não linearidade, vínculo na grelha com molas e folgas, punção obrigatória, detalhar, cobrimento, exposição e fck diferenciados, altura da fundação, rebaixos, simula cortina, flambagem e pé-direito duplo (MOD-10). `Viga` (na planta) com alinhamento, seção, DFS, excentricidade, mesa colaborante (norma, máxima ou fixa), engastes, peso próprio, trabalha como, divisores de inércia, viga-faixa, transição, interseções, temperatura e retração, detalhar, trava pilares, protendida, cobrimento e exposição, simula cortina e adaptação plástica (MOD-11).
 - `sincronizar_lances` mantém um lance por planta ao mudar nasce/morre; `alterar_secao` com escopo "todas as plantas com a mesma seção" ou "só a planta atual", como no TQS. Validação de cada campo em `validar()`; nomes repetidos acusados por edifício (pilares) e por planta (vigas). Arquivo provisório lê e grava os elementos (arquivos antigos abrem sem eles); duplicar edifício religa as plantas dos pilares; template de edifício não leva elementos (decisão: template é configuração).

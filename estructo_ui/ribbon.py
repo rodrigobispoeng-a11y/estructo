@@ -92,12 +92,20 @@ def _dimensionamento(tipo: str, nome: str, icone_: str, criterios: tuple[str, ..
     ), funcionalidade)
 
 
-ABA_VER = AbaRibbon("Ver", (
-    GrupoRibbon("Janelas", (_g("janela.paineis", "Painéis", "camadas"),
-                            _p("janela.restaurar_layout", "Restaurar layout padrão", "enquadrar"))),
+ABA_VER = AbaRibbon("Ver", (   # D.2M: no estilo da aba Vista do Revit (VIS-01 a VIS-03, MOD-05, MOD-06)
+    GrupoRibbon("Interface", (_g("janela.paineis", "Interface do usuário", "janela",
+                                 palavras=("painéis", "ligar", "desligar", "mostrar")),
+                              _p("ver.tema", "Tema claro / escuro", "tema", palavras=("escuro", "claro", "cores")),
+                              _p("janela.restaurar_layout", "Restaurar layout padrão", "enquadrar"))),
+    GrupoRibbon("Janelas", (_g("ver.lado_a_lado", "Vistas lado a lado", "lado_a_lado",
+                               palavras=("dividir", "planta e 3D", "elevação", "janelas divididas")),
+                            _p("ver.vista3d_janela", "Vista 3D em janela separada", "vista3d"))),
     GrupoRibbon("Vista", (_g("ver.vista3d", "Vista 3D", "vista3d"), _p("ver.cortes", "Cortes", "planta"),
                           _p("ver.isolar", "Isolar / ocultar", "selecionar"),
-                          _p("ver.visibilidade", "Visibilidade e filtros", "camadas"))),
+                          _p("ver.visibilidade", "Visibilidade e filtros", "camadas"),
+                          _p("ver.parametros", "Parâmetros de visualização", "camadas",
+                             palavras=("modelos de vista", "estilo de vista", "modelagem", "fôrmas", "verificação")),
+                          _p("ver.chamada", "Chamada de detalhe", "zoom_mais"))),
     GrupoRibbon("Consultar", (_p("ver.distancia", "Distância", "eixos"), _p("ver.area", "Área e CG", "laje"),
                               _p("ver.inercia", "Inércia por pontos", "viga"))),
 ))

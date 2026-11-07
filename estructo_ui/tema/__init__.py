@@ -47,6 +47,13 @@ class Cores:
     vermelho: str = "#C62828"          # erro (ícone e borda)
     vermelho_fundo: str = "#FDECEC"
     verde_ok: str = "#2E7D32"
+    # D.2M: cores que a folha de estilo usava escritas à mão viraram tokens (o tema escuro troca todas)
+    ambiente_texto: str = "#C9D3E0"        # "Etapa › Aba" na barra de título
+    ribbon_aba_hover: str = "#F3F5F9"
+    hover_botao: str = "#EEF6F5"           # botão sob o mouse e faixa de informação
+    linha_alternada: str = "#F6F8FA"
+    principal_texto: str = "#FFFFFF"       # texto do botão principal
+    principal_desabilitado: str = "#9CC9C5"
 
 
 @dataclass(frozen=True)
@@ -67,6 +74,37 @@ class Espacos:
 
 
 CORES = Cores()
+# VIS-02 (pedido de 07/11/2026): escuro como o do Revit, laterais em azul-aço e vista em azul quase preto
+CORES_ESCURO = Cores(
+    marinho="#0D1826", marinho_texto="#E6EBF2", marinho_realce="#1F3550", marinho_borda="#2E4A6B",
+    fundo_janela="#2B3847", fundo_painel="#324152", fundo_vista="#161C24", fundo_vista_escuro="#10151B",
+    texto_vista_escuro="#AEB6C2", fundo_campo="#22303F", fundo_campo_somente_leitura="#2A3746",
+    ribbon_abas="#263343", ribbon_corpo="#324152", cabecalho_painel="#283646", grupo_inspector="#3A4A5C",
+    barra_ferramentas_vista="#2B3847", borda="#475A70", borda_forte="#5E7290", hachura_corte="#7D8896",
+    hachura_corte_fundo="#2A3746", no_corte="#5A6676", texto="#E3E8EF", texto_secundario="#AFBACB",
+    texto_desabilitado="#738195", petroleo="#1E7F78", petroleo_escuro="#17645F", petroleo_aba="#2CC0AE",
+    selecao_vista="#0BC8AF", selecao_lista="#1E5A55", selecao_lista_texto="#E6F4F2", ambar="#F0A92B",
+    ambar_fundo="#3B3222", vermelho="#EF6461", vermelho_fundo="#3D2629", verde_ok="#66BB6A",
+    ambiente_texto="#AFC0D4", ribbon_aba_hover="#2F3E50", hover_botao="#2C4A4F", linha_alternada="#2E3C4C",
+    principal_texto="#FFFFFF", principal_desabilitado="#3E5E63",
+)
+TEMAS = {"claro": Cores(), "escuro": CORES_ESCURO}
+_tema_atual = ["claro"]
+
+
+def tema_atual() -> str:
+    return _tema_atual[0]
+
+
+def definir_tema(nome: str) -> None:
+    """Troca os valores de CORES no lugar (quem importou CORES vê o tema novo). Telas criadas
+    depois já nascem no tema; as abertas são reaplicadas por `estructo_ui.tema.qt.aplicar_tema`."""
+    if nome not in TEMAS:
+        raise ValueError(f"tema desconhecido: {nome}")
+    origem = TEMAS[nome]
+    for f in fields(Cores):
+        object.__setattr__(CORES, f.name, getattr(origem, f.name))
+    _tema_atual[0] = nome
 TIPOGRAFIA = Tipografia()
 ESPACOS = Espacos()
 
@@ -90,7 +128,7 @@ def icones_disponiveis() -> list[str]:
 
 
 def folha_de_estilo() -> str:
-    """Folha de estilo Qt (QSS) do tema claro, gerada só a partir dos tokens."""
+    """Folha de estilo Qt (QSS) do tema atual (claro ou escuro), gerada só a partir dos tokens."""
     c, t, e = CORES, TIPOGRAFIA, ESPACOS
     icones = PASTA_ICONES.as_posix()
     return f"""
@@ -99,7 +137,7 @@ QMainWindow, QDialog {{ background: {c.fundo_janela}; }}
 QWidget#barraTitulo {{ background: {c.marinho}; }}
 QWidget#barraTitulo QLabel {{ color: {c.marinho_texto}; }}
 QLabel#tituloObra {{ font-size: {t.tamanho_titulo_pt}pt; font-weight: 600; color: {c.marinho_texto}; }}
-QLabel#ambiente {{ color: #C9D3E0; }}
+QLabel#ambiente {{ color: {c.ambiente_texto}; }}
 QWidget#barraTitulo QToolButton {{ color: {c.marinho_texto}; }}
 QWidget#barraTitulo QToolButton:hover {{ background: {c.marinho_realce}; border-color: {c.marinho_borda}; }}
 QWidget#barraTitulo QToolButton::menu-indicator {{ image: none; }}
@@ -131,10 +169,10 @@ QTabWidget#ribbon > QTabBar::tab {{ background: {c.ribbon_abas}; padding: 6px 16
     font-size: {t.tamanho_aba_ribbon_pt}pt; }}
 QTabWidget#ribbon > QTabBar::tab:selected {{ background: {c.ribbon_corpo}; font-weight: 700;
     border-bottom: 3px solid {c.petroleo_aba}; }}
-QTabWidget#ribbon > QTabBar::tab:hover:!selected {{ background: #F3F5F9; }}
+QTabWidget#ribbon > QTabBar::tab:hover:!selected {{ background: {c.ribbon_aba_hover}; }}
 QLabel.rotuloGrupoRibbon {{ color: {c.texto_secundario}; }}
 QToolButton {{ background: transparent; border: 1px solid transparent; border-radius: {e.raio_px}px; padding: 2px 4px; }}
-QToolButton:hover {{ background: #EEF6F5; border-color: {c.selecao_lista}; }}
+QToolButton:hover {{ background: {c.hover_botao}; border-color: {c.selecao_lista}; }}
 QToolButton:pressed, QToolButton:checked {{ background: {c.selecao_lista}; border-color: {c.petroleo}; }}
 QToolButton:disabled {{ color: {c.texto_desabilitado}; }}
 
@@ -144,7 +182,7 @@ QWidget.painel {{ background: {c.fundo_painel}; }}
 
 QTreeView, QTableView, QListView {{ background: {c.fundo_painel}; border: none;
     selection-background-color: {c.selecao_lista}; selection-color: {c.selecao_lista_texto};
-    alternate-background-color: #F6F8FA; }}
+    alternate-background-color: {c.linha_alternada}; }}
 QTreeView::item {{ padding: 3px 2px; }}
 QTreeView::item:selected, QTableView::item:selected {{ background: {c.selecao_lista}; color: {c.selecao_lista_texto}; }}
 QHeaderView::section {{ background: {c.grupo_inspector}; border: none; border-right: 1px solid {c.borda};
@@ -171,13 +209,13 @@ QLineEdit[estado="aviso"] {{ border: 1px solid {c.ambar}; background: {c.ambar_f
 
 QPushButton {{ background: {c.fundo_campo}; border: 1px solid {c.borda_forte}; border-radius: {e.raio_px}px; padding: 4px 14px; }}
 QPushButton:hover {{ border-color: {c.petroleo}; }}
-QPushButton[papel="principal"] {{ background: {c.petroleo}; color: #FFFFFF; border: 1px solid {c.petroleo}; font-weight: 600; padding: 6px 18px; }}
+QPushButton[papel="principal"] {{ background: {c.petroleo}; color: {c.principal_texto}; border: 1px solid {c.petroleo}; font-weight: 600; padding: 6px 18px; }}
 QPushButton[papel="principal"]:hover {{ background: {c.petroleo_escuro}; }}
-QPushButton[papel="principal"]:disabled {{ background: #9CC9C5; border-color: #9CC9C5; }}
+QPushButton[papel="principal"]:disabled {{ background: {c.principal_desabilitado}; border-color: {c.principal_desabilitado}; }}
 
 QFrame[aviso="ambar"] {{ background: {c.ambar_fundo}; border: 1px solid {c.ambar}; border-radius: {e.raio_px}px; }}
 QFrame[aviso="erro"] {{ background: {c.vermelho_fundo}; border: 1px solid {c.vermelho}; border-radius: {e.raio_px}px; }}
-QFrame[aviso="info"] {{ background: #EEF6F5; border: 1px solid {c.petroleo}; border-radius: {e.raio_px}px; }}
+QFrame[aviso="info"] {{ background: {c.hover_botao}; border: 1px solid {c.petroleo}; border-radius: {e.raio_px}px; }}
 
 QStatusBar {{ background: {c.fundo_vista}; border-top: 1px solid {c.borda}; }}
 QCheckBox::indicator:checked {{ background: {c.petroleo}; border: 1px solid {c.petroleo}; border-radius: 2px; }}

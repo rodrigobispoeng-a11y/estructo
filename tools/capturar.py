@@ -59,6 +59,22 @@ def criar(nome: str):
             janela.ribbon.setCurrentIndex(1 if nome == "aba_pilares" else 2)
         janela.statusBar().clearMessage()
         return janela
+    if nome in ("aba_ver", "tema_escuro"):          # D.2M: aba Ver, planta e elevação, tema escuro
+        if nome == "tema_escuro":
+            from PySide6.QtWidgets import QApplication
+            from estructo_ui.tema.qt import aplicar_tema
+            aplicar_tema(QApplication.instance(), "escuro")
+        janela = criar("aba_modelo")
+        janela.definir_arranjo("Planta e elevação")
+        janela.ribbon.setCurrentIndex(janela.ribbon.count() - 1 if nome == "aba_ver" else 0)
+        janela.statusBar().clearMessage()
+        return janela
+    if nome == "parametros_visualizacao":
+        from estructo.modelo import Projeto
+        from estructo_ui.janelas.parametros_visualizacao import JanelaParametrosVisualizacao
+        janela = JanelaParametrosVisualizacao(Projeto())
+        janela.lista.setCurrentRow(1)
+        return janela
     if nome == "padroes_titulo":     # 07/11/2026: prefixo, sufixo e nota por tipo de elemento
         from estructo.modelo import Projeto
         from estructo_ui.janelas.titulos import JanelaPadroesTitulo

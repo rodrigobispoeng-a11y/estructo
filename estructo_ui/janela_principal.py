@@ -401,6 +401,69 @@ class JanelaPrincipal(QMainWindow):
         self.salvar_layout_do_usuario()
         super().closeEvent(evento)
 
+    # --- aba Ver no estilo do Revit (D.2M) --------------------------------------------------
+    def trocar_tema(self, nome: str | None = None) -> None:
+        """VIS-02: claro ↔ escuro. A escolha fica nas preferências e vale na próxima abertura."""
+        from PySide6.QtWidgets import QApplication
+        from estructo_ui.tema import tema_atual
+        from estructo_ui.tema.qt import aplicar_tema
+        nome = nome if isinstance(nome, str) else ("claro" if tema_atual() == "escuro" else "escuro")
+        aplicar_tema(QApplication.instance(), nome)
+        self.configuracoes.setValue("interface/tema", nome)
+        self.vista_principal.definir_fundo_escuro(self.vista_principal.fundo_escuro)
+        for i in range(1, self.abas_centrais.count()):
+            aba = self.abas_centrais.widget(i)
+            if isinstance(aba, EditorEmConstrucao):
+                aba.definir_arranjo(aba.arranjo)
+        self.statusBar().showMessage(f"Tema {nome}", 3000)
+
+    def arranjo_modelador(self) -> str:
+        from estructo.vistas import ARRANJO_PADRAO, ARRANJOS_MODELADOR
+        valor = str(self.configuracoes.value("interface/arranjo", ARRANJO_PADRAO))
+        return valor if valor in ARRANJOS_MODELADOR else ARRANJO_PADRAO
+
+    def definir_arranjo(self, arranjo: str) -> None:
+        """VIS-03/MOD-05: janelas do modelador (só planta, planta e 3D, planta e elevação)."""
+        self.configuracoes.setValue("interface/arranjo", arranjo)
+        for i in range(1, self.abas_centrais.count()):
+            aba = self.abas_centrais.widget(i)
+            if isinstance(aba, EditorEmConstrucao) and aba.alvo.modelador:
+                aba.definir_arranjo(arranjo)
+        self.statusBar().showMessage(f"Vistas lado a lado: {arranjo}", 3000)
+
+    def menu_arranjo(self) -> QMenu:
+        from estructo.vistas import ARRANJOS_MODELADOR
+        menu = QMenu("Vistas lado a lado", self)
+        atual = self.arranjo_modelador()
+        for arranjo in ARRANJOS_MODELADOR:
+            acao = menu.addAction(arranjo)
+            acao.setCheckable(True)
+            acao.setChecked(arranjo == atual)
+            acao.triggered.connect(lambda _=False, a=arranjo: self.definir_arranjo(a))
+        return menu
+
+    def _mostrar_menu_arranjo(self) -> None:
+        botao = self.ribbon.botoes["ver.lado_a_lado"]
+        self._menu_arranjo = self.menu_arranjo()
+        self._menu_arranjo.popup(botao.mapToGlobal(botao.rect().bottomLeft()))
+
+    def editar_parametros_visualizacao(self) -> None:
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        from estructo_ui.janelas.parametros_visualizacao import JanelaParametrosVisualizacao, SubstituirModelosVista
+        janela = JanelaParametrosVisualizacao(self.projeto, self)
+        if janela.exec():
+            self.pilha_desfazer.push(SubstituirModelosVista(self.projeto, janela.modelos))
+
+    def _atualizar_modelos_nos_editores(self) -> None:
+        if self.projeto is None:
+            return
+        for i in range(1, self.abas_centrais.count()):
+            aba = self.abas_centrais.widget(i)
+            if isinstance(aba, EditorEmConstrucao):
+                aba.definir_modelos(self.projeto.modelos_vista)
+
     def _mostrar_menu_paineis(self) -> None:
         botao = self.ribbon.botoes["janela.paineis"]
         self.menu_paineis.popup(botao.mapToGlobal(botao.rect().bottomLeft()))
@@ -570,6 +633,7 @@ class JanelaPrincipal(QMainWindow):
         if not shiboken6.isValid(self.modelo_arvore):
             return  # janela sendo destruída
         self.atualizar_estado_do_projeto()
+        self._atualizar_modelos_nos_editores()     # D.2M: desfazer/refazer dos parâmetros de visualização
         self._ao_selecionar()
 
     # --- projeto: novo, abrir, salvar (C.2) ------------------------------------------------
@@ -770,7 +834,8 @@ class JanelaPrincipal(QMainWindow):
                 self.abas_centrais.setCurrentIndex(i)
                 break
         else:
-            editor = EditorEmConstrucao(alvo)
+            editor = EditorEmConstrucao(alvo, self.projeto.modelos_vista if self.projeto else None,
+                                        self.arranjo_modelador())
             rotulo = f"{'Modelador' if alvo.modelador else alvo.titulo} • {alvo.local}" if alvo.local else alvo.editor
             indice = self.abas_centrais.addTab(editor, rotulo)
             self.abas_centrais.setTabToolTip(indice, f"{alvo.editor} • {alvo.local}")
@@ -1216,6 +1281,10 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.novo_edificio", self.novo_edificio)
         r.definir_acao("projeto.unidades", self.editar_unidades)
         r.definir_acao("modelagem.padrao_titulos", self.editar_padroes_titulo)
+        r.definir_acao("ver.tema", self.trocar_tema)                                   # D.2M
+        r.definir_acao("ver.lado_a_lado", self._mostrar_menu_arranjo)
+        r.definir_acao("ver.parametros", self.editar_parametros_visualizacao)
+        r.definir_acao("modelo.parametros_visualizacao", self.editar_parametros_visualizacao)
         r.definir_acao("projeto.materiais", self.editar_materiais)
         r.definir_acao("projeto.secoes", self.editar_secoes)
         r.definir_acao("projeto.criterios", self.editar_criterios)

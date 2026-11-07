@@ -263,7 +263,11 @@ outro programa. Atalho: `Ctrl+1` a `Ctrl+8`.
 ### 3.4 Ribbon de cada etapa
 A última aba de toda etapa é **Ver** (igual em todas): janelas, vista 3D, cortes, isolar/ocultar,
 visibilidade e filtros, modelos de vista, ortogonal/perspectiva, consultar (distância, área, CG,
-inércia por pontos).
+inércia por pontos). [D.2M, 07/11/2026, no estilo da aba Vista do Revit] Grupos: **Interface** (Interface do
+usuário, que liga e desliga os painéis; Tema claro/escuro; Restaurar layout) · **Janelas** (Vistas lado a lado:
+só planta, planta e 3D, planta e elevação; Vista 3D em janela separada) · **Vista** (Vista 3D, cortes,
+isolar/ocultar, visibilidade e filtros, Parâmetros de visualização com os modelos de vista, Chamada de detalhe) ·
+**Consultar**. Cada janela do modelador escolhe o seu modelo de vista na própria barra.
 
 | Etapa | Abas (antes de Ver) | Grupos principais |
 |---|---|---|

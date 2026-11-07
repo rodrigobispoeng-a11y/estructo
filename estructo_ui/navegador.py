@@ -14,12 +14,13 @@ são os modelos ("sem processamento"); as seções de desenhos e listagens dizem
 """
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QLineEdit, QSplitter, QToolBar, QToolButton, QTreeWidget, QTreeWidgetItem,
+    QComboBox, QHBoxLayout, QLabel, QLineEdit, QSplitter, QToolBar, QToolButton, QTreeWidget, QTreeWidgetItem,
     QVBoxLayout, QWidget,
 )
 
@@ -520,30 +521,105 @@ class VistaPrincipal(QWidget):
 
 
 class EditorEmConstrucao(QWidget):
-    """Aba de editor na janela principal (decisão 1a). O modelador terá planta e 3D lado a lado
-    (G05A); os editores gráficos, a vista do elemento. Por enquanto, só a moldura identificada."""
+    """Aba de editor na janela principal (decisão 1a). O modelador mostra as janelas do arranjo
+    escolhido em Ver › Vistas lado a lado (planta e 3D, planta e elevação ou só planta, MOD-05),
+    cada uma com o seu modelo de vista (MOD-06); os editores gráficos, a vista do elemento. O desenho
+    entra no G02/G05A: por enquanto, a moldura identificada."""
+    modeloTrocado = Signal(str, str)        # (janela, modelo de vista)
 
-    def __init__(self, alvo: Alvo) -> None:
+    def __init__(self, alvo: Alvo, modelos: list | None = None, arranjo: str | None = None) -> None:
         super().__init__()
+        from estructo.vistas import ARRANJO_PADRAO, modelos_iniciais
         self.alvo = alvo
         self.setObjectName("abaEditor")
-        coluna = QVBoxLayout(self)
+        self.modelos = [copy.deepcopy(m) for m in modelos] if modelos else modelos_iniciais()
+        self.modelo_por_janela: dict[str, str] = {}
+        self.janelas: dict[str, QWidget] = {}
+        self.arranjo = arranjo or ARRANJO_PADRAO
+        self._coluna = QVBoxLayout(self)
+        self._coluna.setContentsMargins(0, 0, 0, 0)
+        self._coluna.setSpacing(0)
+        self.divisor: QSplitter | None = None
+        self.definir_arranjo(self.arranjo)
+
+    def nomes_das_janelas(self) -> tuple[str, ...]:
+        from estructo.vistas import janelas_do_arranjo
+        return janelas_do_arranjo(self.arranjo) if self.alvo.modelador else (self.alvo.titulo,)
+
+    def definir_arranjo(self, arranjo: str) -> None:
+        from estructo.vistas import janelas_do_arranjo
+        janelas_do_arranjo(arranjo)                 # arranjo desconhecido falha alto
+        self.arranjo = arranjo
+        if self.divisor is not None:
+            self.divisor.setParent(None)
+            self.divisor.deleteLater()
+        self.janelas = {}
+        self.divisor = QSplitter(Qt.Orientation.Horizontal)
+        for nome in self.nomes_das_janelas():
+            self.janelas[nome] = self._janela(nome)
+            self.divisor.addWidget(self.janelas[nome])
+        self._coluna.addWidget(self.divisor, 1)
+
+    def definir_modelos(self, modelos: list) -> None:
+        """Modelos do projeto mudaram (Parâmetros de visualização, desfazer ou refazer): refaz as janelas.
+        Janela que usava um modelo que deixou de existir volta ao modelo padrão dela."""
+        if [copy.deepcopy(m) for m in modelos] == self.modelos:
+            return
+        self.modelos = [copy.deepcopy(m) for m in modelos]
+        nomes = {m.nome for m in self.modelos}
+        self.modelo_por_janela = {j: m for j, m in self.modelo_por_janela.items() if m in nomes}
+        self.definir_arranjo(self.arranjo)
+
+    def _modelo(self, nome: str):
+        from estructo.vistas import modelo_padrao_da_janela
+        escolhido = self.modelo_por_janela.get(nome) or modelo_padrao_da_janela(nome)
+        return next((m for m in self.modelos if m.nome == escolhido), self.modelos[0] if self.modelos else None)
+
+    def _janela(self, nome: str) -> QWidget:
+        janela = QWidget()
+        coluna = QVBoxLayout(janela)
         coluna.setContentsMargins(0, 0, 0, 0)
         coluna.setSpacing(0)
-        partes = ("Planta", "3D") if alvo.modelador else (alvo.titulo,)
-        divisor = QSplitter(Qt.Orientation.Horizontal)
-        for nome in partes:
-            painel = QWidget()
-            painel.setObjectName("corpoVista")
-            painel.setStyleSheet(f"QWidget#corpoVista {{ background:{CORES.fundo_vista}; }}")
-            caixa = QVBoxLayout(painel)
-            caixa.addStretch(1)
-            aviso = faixa_aviso(f"{alvo.editor} • {nome} em construção (G02/G05A)")
-            aviso.setObjectName("avisoEditor")
-            caixa.addWidget(aviso, 0, Qt.AlignmentFlag.AlignCenter)
-            caixa.addStretch(1)
-            divisor.addWidget(painel)
-        coluna.addWidget(divisor, 1)
+        modelo = self._modelo(nome)
+        if self.alvo.modelador:
+            barra = QToolBar()
+            barra.setObjectName("barraJanela")
+            barra.addWidget(QLabel(f"  {nome}  "))
+            barra.addWidget(QLabel("Modelo de vista "))
+            combo = QComboBox()
+            combo.setObjectName(f"modeloVista_{nome}")
+            for m in self.modelos:
+                combo.addItem(m.nome)
+            if modelo is not None:
+                combo.setCurrentText(modelo.nome)
+            combo.currentTextChanged.connect(lambda texto, n=nome: self._trocar_modelo(n, texto))
+            barra.addWidget(combo)
+            coluna.addWidget(barra)
+        painel = QWidget()
+        painel.setObjectName("corpoVista")
+        escuro = modelo is not None and modelo.fundo == "Escuro"
+        painel.setProperty("fundo", "escuro" if escuro else "claro")
+        painel.setStyleSheet(f"QWidget#corpoVista {{ background:{CORES.fundo_vista_escuro if escuro else CORES.fundo_vista}; }}")
+        caixa = QVBoxLayout(painel)
+        caixa.addStretch(1)
+        aviso = faixa_aviso(f"{self.alvo.editor} • {nome} em construção (G02/G05A)")
+        aviso.setObjectName("avisoEditor")
+        caixa.addWidget(aviso, 0, Qt.AlignmentFlag.AlignCenter)
+        caixa.addStretch(1)
+        coluna.addWidget(painel, 1)
+        janela.corpo = painel
+        return janela
+
+    def _trocar_modelo(self, nome: str, modelo: str) -> None:
+        if not modelo or self.modelo_por_janela.get(nome) == modelo:
+            return
+        self.modelo_por_janela[nome] = modelo
+        antigo = self.janelas[nome]
+        novo = self._janela(nome)
+        self.divisor.replaceWidget(self.divisor.indexOf(antigo), novo)
+        antigo.deleteLater()
+        self.janelas[nome] = novo
+        self.modeloTrocado.emit(nome, modelo)
 
 
 __all__ = ["Alvo", "EditorEmConstrucao", "PainelItens", "Produto", "Secao", "VistaPrincipal",

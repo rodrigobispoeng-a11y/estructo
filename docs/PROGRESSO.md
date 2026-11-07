@@ -6,6 +6,11 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — D.2D ajuste: itens da pasta em coluna, como no TQS
+- O Eng. Rodrigo mandou a captura do Gerenciador do TQS: os itens da pasta ficam numa coluna ao lado da árvore, um por linha, com a miniatura e o nome.
+- Novo painel "Itens da pasta" (`painelItensPasta`) à direita do painel Edifícios, com título da pasta mostrada; `PainelMiniaturas` em lista vertical. Cores continuam as do tema (Conceito A), não o cinza escuro do TQS. `VERSAO_LAYOUT` = 3.
+- Teste novo em `tests/test_navegador.py` (coluna ao lado, lista vertical, título da pasta). Suíte: 402 passando. Capturas `NAV-1`, `B2`, `B6`, `D2B-1-2`, `D2B-3` refeitas.
+
 ## 07/11/2026 — D.2D Tela inicial revista (ADR-0003 rev. 1)
 - Pedido do Eng. Rodrigo (captura da tela do D.3): não gostou da barra de etapas na lateral; quer a tela inicial com o 3D da estrutura escolhida na árvore de edifícios, o elemento escolhido (viga, pilar, laje, formas) na tela principal, a lateral com a árvore e miniaturas dos itens da subpasta, e o clique na tela abrindo o editor gráfico ou o modelador (formas). As etapas vão para a parte superior.
 - `estructo_ui/navegador.py` (novo): `alvo_do_item` (o que a vista mostra e qual editor o clique abre), miniaturas esquemáticas por tipo, `PainelMiniaturas`, `VistaPrincipal`.

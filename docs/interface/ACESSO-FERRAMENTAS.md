@@ -192,24 +192,21 @@ listagem sem saber disso.
 
 ### 3.2 Composição da janela
 > **Revisão 1 (07/11/2026, ADR-0003):** a barra de etapas passou para uma faixa horizontal logo
-> abaixo da barra azul; a lateral esquerda é o painel **Edifícios** (árvore + miniaturas da
-> subpasta); o centro é uma **vista principal única** do item escolhido na árvore, e o clique
+> abaixo da barra azul; a lateral esquerda é o painel **Edifícios** (árvore) com a coluna
+> **Itens da pasta** ao lado (miniatura + nome por linha, como no TQS); o centro é uma **vista principal única** do item escolhido na árvore, e o clique
 > nela abre o modelador (formas, edifício, pavimento) ou o editor gráfico (vigas, pilares,
 > lajes). O esquema abaixo é o da aprovação de 05/11/2026; a disposição atual é:
 > ```
 > │ ≡ Arquivo │ ESTRUCTO | Obra │ Etapa › Aba │ Pavimento [▾] │ 💾 ↶ ↷ │ 🔎 Buscar… │ Processar │
 > │ 1 Projeto │ 2 Modelo │ 3 Cargas │ 4 Análise │ 5 Dimensionamento │ 6 Armaduras │ 7 Doc. │ 8 BIM │
 > │ Ribbon da etapa                                                              │Modificar|tipo│
-> ├ Edifícios ──────┬──────────────────────────────────────────────┬ Propriedades ─┤
-> │ ▾ Obra           │  Vista principal: Estrutura 3D • Torre       │               │
-> │   ▾ Edifícios    │  (clique abre o modelador ou o editor)       │               │
-> │     ▾ Torre      │                                              │               │
-> │       ▾ Tipo     │                                              │               │
-> │          Formas  │                                              │               │
-> │          Pilares │                                              │               │
-> │   Critérios …    │                                              │               │
-> ├ Itens da pasta ─┤                                              │               │
-> │ [▦] [▥] [▭] [▨]  ├ Ocorrências │ Processamento │ Comandos ──────┤               │
+> ├ Edifícios ──────┬ Itens da pasta ┬──────────────────────────────┬ Propriedades ─┤
+> │ ▾ Obra           │ Tipo (×8)      │ Vista principal:              │               │
+> │   ▾ Edifícios    │ [▦] Formas     │ Vigas • Torre › Tipo          │               │
+> │     ▾ Torre      │ [▥] Pilares    │ (clique abre o modelador      │               │
+> │       ▾ Tipo     │ [▭] Vigas      │  ou o editor gráfico)         │               │
+> │          Formas  │ [▨] Lajes      │                               │               │
+> │   Critérios …    │                ├ Ocorrências │ Processamento │ Comandos ───────┤
 > ```
 
 ```

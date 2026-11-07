@@ -47,7 +47,7 @@ Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, s
   - [x] D.2B.5 Busca universal agrupada (comandos com caminho e atalho, critérios, pavimentos, materiais e seções; Ctrl+F)
   - [x] D.2B.6 Funcionalidades por projeto (concreto armado sempre; protensão e as demais desligáveis) escondendo abas e comandos; busca oferece "ativar funcionalidade"
 - [x] D.2C Biblioteca de cargas: importador do formato `NBR-6120-2018.DAT` do TQS em `estructo/` (sem Qt) e janela de consulta/escolha com busca, origem gravada em cada carga, apresentação em kN ou tf. Teste com arquivo sintético e teste opcional com o real (fora do Git). Especificação em `docs/cargas/TABELA-CARGAS.md`
-- [x] D.2D Tela inicial revista (pedido do Eng. Rodrigo em 07/11/2026, ADR-0003 rev. 1): etapas numa faixa horizontal no topo; lateral Edifícios com árvore (edifício › pavimento › formas, pilares, vigas, lajes) e miniaturas da subpasta; centro com vista principal única do item escolhido; clique abre o modelador ou o editor gráfico ("em construção")
+- [x] D.2D Tela inicial revista (pedido do Eng. Rodrigo em 07/11/2026, ADR-0003 rev. 1): etapas numa faixa horizontal no topo; lateral Edifícios com árvore (edifício › pavimento › formas, pilares, vigas, lajes) e, ao lado, a coluna Itens da pasta (miniatura + nome por linha, como no TQS); centro com vista principal única do item escolhido; clique abre o modelador ou o editor gráfico ("em construção")
 - [ ] D.3 [validação] Aceite da interface: roteiro de teste em `docs/TESTAR.md` (o que clicar e conferir), capturas de todas as janelas, lista do que ainda falta em relação ao Conceito A. Tag `ui-a-aceito`
 
 ## Fase E — Inventário, protocolo TQS e decisões de base (restante do G00)

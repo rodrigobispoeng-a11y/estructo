@@ -111,3 +111,17 @@ def test_alvo_ignora_nos_que_nao_sao_estrutura():
     assert alvo_do_item(("material", "x"), {}) is None
     assert alvo_do_item(None, {}) is None
     assert alvo_do_item(("grupo", "e", "p", "formas"), {"e": "Torre", "p": "Tipo"}).editor == "modelador"
+
+
+def test_itens_da_pasta_em_coluna_ao_lado_da_arvore_como_no_tqs(janela):
+    from PySide6.QtWidgets import QListView
+    assert janela.dockWidgetArea(janela.painel_itens) == Qt.DockWidgetArea.LeftDockWidgetArea
+    arvore = janela.painel_projeto.geometry()
+    itens = janela.painel_itens.geometry()
+    assert itens.left() >= arvore.right()                       # ao lado, não embaixo
+    assert janela.miniaturas.viewMode() == QListView.ViewMode.ListMode
+    assert janela.miniaturas.flow() == QListView.Flow.TopToBottom   # uma linha por item
+    _selecionar(janela, _tipo(janela).child(2))
+    assert janela.rotulo_pasta.text() == "Tipo (×8)"           # a pasta cujos itens aparecem
+    _selecionar(janela, janela.nos["Edifícios"].child(0))
+    assert janela.rotulo_pasta.text() == "Torre"

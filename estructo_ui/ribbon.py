@@ -161,27 +161,75 @@ ETAPAS: tuple[Etapa, ...] = (
                                              palavras=("estilo de vista", "modelo de vista")),)),
             GrupoRibbon("Consistência", (_g("modelagem.consistencia", "Consistência da planta", "verificar",
                                             palavras=("auditoria", "erros", "avisos")),
-                                         _g("modelo.processar_pavimento", "Processar o pavimento", "resultados"))),
+                                         _g("modelo.processar_pavimento", "Processar o pavimento", "resultados"),
+                                         _p("modelagem.verificar", "Verificar", "verificar"),
+                                         _p("modelagem.conectividade", "Conectividade", "eixos"))),
             GrupoRibbon("Visualização", (_g("modelo.visualizacao_3d", "Visualização do modelo 3D", "vista3d",
                                             palavras=("3D", "modelo 3D")),)),
-        )),
-        AbaRibbon("Estrutura", (
-            GrupoRibbon("Criar", (_g("modelagem.pilar", "Pilar", "pilar"), _g("modelagem.viga", "Viga", "viga"),
-                                  _g("modelagem.laje", "Laje", "laje"),
-                                  _p("modelagem.fundacao", "Fundação", "fundacoes", palavras=("sapata", "bloco")),
-                                  _p("modelagem.abertura", "Abertura", "abertura", palavras=("furo", "shaft")))),
-            GrupoRibbon("Verificar", (_g("modelagem.verificar", "Verificar", "verificar"),
-                                      _p("modelagem.conectividade", "Conectividade", "eixos"))),
-        )),
-        AbaRibbon("Referências", (
-            GrupoRibbon("Eixos", (_g("modelagem.eixos", "Eixos", "eixos"),
+            # D.2L: eixos (antes na aba Referências) e edição (antes na aba Editar) entram aqui para
+            # caber as abas Pilares, Vigas, Lajes e Fundações (limite de 7 abas por etapa, ADR-0003)
+            GrupoRibbon("Eixos", (_p("modelagem.eixos", "Eixos", "eixos"),
                                   _p("modelagem.inserir_eixo", "Inserir eixo", "eixos"),
                                   _p("modelagem.editar_eixos", "Editar eixos", "eixos"))),
+            GrupoRibbon("Modificar", (_p("editar.mover", "Mover", "mao"), _p("editar.copiar", "Copiar", "novo"),
+                                      _p("editar.rodar", "Rodar", "refazer"), _p("editar.espelhar", "Espelhar", "eixos"),
+                                      _p("editar.semelhantes", "Selecionar semelhantes", "selecionar"))),
         )),
-        AbaRibbon("Editar", (
-            GrupoRibbon("Modificar", (_g("editar.mover", "Mover", "mao"), _p("editar.copiar", "Copiar", "novo"),
-                                      _p("editar.rodar", "Rodar", "refazer"), _p("editar.espelhar", "Espelhar", "eixos"))),
-            GrupoRibbon("Selecionar", (_p("editar.semelhantes", "Selecionar semelhantes", "selecionar"),)),
+        # Abas de lançamento (D.2L, pedidos MOD-11 a MOD-13 de 07/11/2026), como no modelador do TQS (Pilares, Vigas,
+        # Lajes, Fundações); "pilares nos cruzamentos de eixos" e "renumerar pilares" vêm do mesmo menu do TQS
+        AbaRibbon("Pilares", (
+            GrupoRibbon("Criar", (_g("modelagem.pilar", "Pilar", "pilar"),
+                                  _p("pilares.inserir_em_eixos", "Pilares nos cruzamentos de eixos", "eixos"))),
+            GrupoRibbon("Dados", (_g("pilares.dados", "Dados do pilar", "info", palavras=("propriedades", "seção")),
+                                  _p("pilares.secoes_por_planta", "Seções por planta", "pavimentos",
+                                     palavras=("nasce", "morre", "lances")),
+                                  _p("pilares.vinculos", "Vínculos e molas", "eixos", palavras=("articulado", "elástico")))),
+            GrupoRibbon("Modificar", (_p("pilares.rotacionar", "Ângulo de inserção", "refazer"),
+                                      _p("pilares.ponto_insercao", "Ponto de inserção", "selecionar"),
+                                      _p("pilares.renumerar", "Renumerar pilares", "menu"))),
+            GrupoRibbon("Verificar", (_p("pilares.interferencias", "Interferências", "aviso"),)),
+        )),
+        AbaRibbon("Vigas", (
+            GrupoRibbon("Criar", (_g("modelagem.viga", "Viga", "viga"),
+                                  _p("vigas.inserir_face_inferior", "Alinhada pela face inferior", "viga"),
+                                  _p("vigas.inserir_face_superior", "Alinhada pela face superior", "viga"))),
+            GrupoRibbon("Dados", (_g("vigas.dados", "Dados da viga", "info",
+                                     palavras=("propriedades", "mesa colaborante", "DFS", "transição")),
+                                  _p("vigas.furos", "Furos em viga", "abertura", palavras=("passagem", "tubulação")))),
+            GrupoRibbon("Geometria", (_p("vigas.dividir", "Dividir", "viga"), _p("vigas.unir", "Unir", "viga"),
+                                      _p("vigas.retificar", "Retificar pelos eixos", "eixos"),
+                                      _p("vigas.inverter", "Inverter o sentido", "refazer"),
+                                      _p("vigas.mover_face", "Mover face", "mao"),
+                                      _p("vigas.ajustar_face", "Ajustar face", "mao"))),
+            GrupoRibbon("Ligações", (_p("vigas.viga_viga", "Viga × viga", "viga"),
+                                     _p("vigas.articular", "Articular extremos", "eixos",
+                                        palavras=("rótula", "articulação em trecho")),
+                                     _p("vigas.ligacao_pilar", "Ligação forçada com pilar", "pilar"),
+                                     _p("vigas.cruzamentos", "Definir cruzamentos", "eixos"))),
+        )),
+        AbaRibbon("Lajes", (
+            GrupoRibbon("Criar", (_g("modelagem.laje", "Laje", "laje"),
+                                  _p("modelagem.abertura", "Abertura", "abertura", palavras=("furo", "shaft", "recorte")),
+                                  _p("lajes.furo_capa", "Furo em capa", "abertura"))),
+            GrupoRibbon("Dados", (_g("lajes.dados", "Dados da laje", "info", palavras=("espessura", "DFS", "seção")),
+                                  _p("lajes.carregamentos", "Carregamentos", "cargas"),
+                                  _p("lajes.vinculacoes", "Vinculações", "eixos", palavras=("engaste", "fechamento de bordo")))),
+            GrupoRibbon("Capitéis e nervuras", (_p("lajes.capiteis", "Capitéis", "laje"),
+                                                _p("lajes.nervuras", "Inserir nervuras", "laje"),
+                                                _p("lajes.copiar_nervuras", "Copiar formas de nervura", "novo"),
+                                                _p("lajes.distribuir_nervuras", "Distribuir formas", "laje"))),
+            GrupoRibbon("Radier", (_p("lajes.radier", "Radier", "fundacoes", palavras=("estacas do radier",)),)),
+        )),
+        AbaRibbon("Fundações", (
+            GrupoRibbon("Criar", (_g("modelagem.fundacao", "Fundação", "fundacoes", palavras=("sapata", "bloco", "tubulão")),
+                                  _p("fundacoes.estacas", "Inserir estacas", "fundacoes"))),
+            GrupoRibbon("Dados", (_g("fundacoes.dados", "Dados da fundação", "info", palavras=("bloco", "sapata", "tubulão")),
+                                  _p("fundacoes.cota", "Fixar cota de topo ou base", "pavimentos"),
+                                  _p("fundacoes.alterar", "Alterar fundação", "refazer"))),
+            GrupoRibbon("Pré-dimensionar", (_p("fundacoes.predimensionar_selecao", "Seleção", "selecionar"),
+                                            _p("fundacoes.predimensionar_todos", "Todos", "fundacoes"),
+                                            _p("fundacoes.pilares_associados", "Pilares associados", "pilar"))),
+            GrupoRibbon("Importar", (_p("fundacoes.importar", "Importar de outros programas", "abrir"),)),
         )),
         AbaRibbon("Instalações", (
             GrupoRibbon("Instalações", (_g("modelagem.furos", "Furos e shafts", "abertura"),
@@ -193,7 +241,21 @@ ETAPAS: tuple[Etapa, ...] = (
             GrupoRibbon("Criar", (_g("modelagem.cargas", "Cargas", "cargas", palavras=("ações",)),
                                   _p("modelagem.carga_pontual", "Carga pontual", "cargas", palavras=("concentrada",)),
                                   _p("modelagem.carga_distribuida", "Carga distribuída", "cargas",
-                                     palavras=("linear", "área")))),
+                                     palavras=("linear", "área")),
+                                  _p("cargas.adicional_laje", "Adicional em laje", "laje"),
+                                  _p("cargas.area_viga_faixa", "Por área sobre viga-faixa", "viga"))),
+            # D.2L, pedidos MOD-14 a MOD-16 de 07/11/2026
+            GrupoRibbon("Elementos", (_g("cargas.ler", "Ler cargas", "abrir", palavras=("cargas do modelo", "listar")),
+                                      _p("cargas.pilares", "Cargas em pilares", "pilar"),
+                                      _p("cargas.peitoris", "Peitoris", "viga", palavras=("parapeito", "platibanda")),
+                                      _p("cargas.empuxo", "Empuxo", "camadas", palavras=("solo", "água")),
+                                      _p("cargas.movel", "Carga móvel", "cargas", palavras=("trem-tipo",)),
+                                      _p("cargas.importar", "Importar concentradas", "abrir"))),
+            GrupoRibbon("Cobertura e reservatórios", (
+                _g("cargas.plano_cobertura", "Plano de cobertura", "laje",
+                   palavras=("telhado", "duas águas", "quatro águas", "telha", "trama", "estrutura metálica")),
+                _g("cargas.reservatorios", "Reservatórios", "fundacoes",
+                   palavras=("caixa d'água", "boiler", "catálogo")))),
         )),
         AbaRibbon("Casos e combinações", (
             GrupoRibbon("Combinações", (_g("modelagem.combinacoes", "Combinações", "criterios",
@@ -372,9 +434,11 @@ class Ribbon(QTabWidget):
         self.botoes: dict[str, QToolButton] = {}
         self.lancadores: dict[tuple[str, str], QToolButton] = {}   # (aba, grupo) → ⚙
         self._etapas = {e.numero: e for e in etapas}
-        self._paginas: dict[str, QWidget] = {}
+        # chave pela própria aba: nomes podem repetir em etapas diferentes (Pilares no Modelo e no
+        # Dimensionamento, D.2L)
+        self._paginas: dict[AbaRibbon, QWidget] = {}
         for aba in [a for e in etapas for a in e.abas] + [ver]:
-            self._paginas[aba.nome] = self._pagina(aba)
+            self._paginas[aba] = self._pagina(aba)
         self._contextuais = {c.tipo: (c, self._pagina(AbaRibbon(c.nome, c.grupos))) for c in contextuais}
         self._ver = ver
         self.etapa_atual = 0
@@ -432,7 +496,7 @@ class Ribbon(QTabWidget):
             self.removeTab(0)   # a página continua viva; só sai de vista
         for aba in etapa_.abas + (self._ver,):
             if self.disponivel(aba.funcionalidade):
-                self.addTab(self._paginas[aba.nome], aba.nome)
+                self.addTab(self._paginas[aba], aba.nome)
         self.setCurrentIndex(0)
         self.etapa_atual = numero
         contexto, self.contexto_atual = self.contexto_atual, None

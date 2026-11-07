@@ -46,7 +46,7 @@ def _pavimentos(janela):
 
 # --- aba contextual -------------------------------------------------------------------
 def test_aba_contextual_aparece_com_selecao_e_some_ao_limpar(janela):
-    janela.ribbon.setCurrentIndex(3)   # Modelo › Editar
+    janela.ribbon.setCurrentIndex(3)   # Modelo › Lajes
     _, (tipo, _terreo) = _pavimentos(janela)
     _selecionar(janela, tipo)
     assert janela.ribbon.nomes_das_abas()[-1] == "Modificar | Pavimento"
@@ -54,7 +54,7 @@ def test_aba_contextual_aparece_com_selecao_e_some_ao_limpar(janela):
     assert janela.barra_topo.ambiente.text() == "Modelo › Modificar | Pavimento"
     janela.arvore.selectionModel().clearSelection()
     assert "Modificar | Pavimento" not in janela.ribbon.nomes_das_abas()
-    assert janela.ribbon.tabText(janela.ribbon.currentIndex()) == "Editar"   # volta aonde estava
+    assert janela.ribbon.tabText(janela.ribbon.currentIndex()) == "Lajes"   # volta aonde estava
 
 
 def test_aba_contextual_por_tipo(janela):

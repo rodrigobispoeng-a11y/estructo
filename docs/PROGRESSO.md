@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — D.2L Abas de lançamento do modelador
+- Etapa Modelo reorganizada por elemento, como no modelador do TQS: **Modelo** (pavimentos, planta, elementos, configurações, consistência, visualização, eixos, modificar), **Pilares**, **Vigas**, **Lajes**, **Fundações**, **Instalações** e Ver (7 abas, 8 grupos na aba Modelo, no limite da ADR-0003). As abas Estrutura, Referências e Editar saíram; os comandos foram para as abas dos elementos e para Modelo › Eixos/Modificar. Todos os comandos pedidos em MOD-11 a MOD-14 estão registrados; os que não têm ação avisam "em construção".
+- Etapa Cargas: Criar (pontual, distribuída, adicional em laje, por área sobre viga-faixa), Elementos (ler cargas, pilares, peitoris, empuxo, carga móvel, importar concentradas) e **Cobertura e reservatórios**.
+- Dados sem cálculo: `estructo/cargas/cobertura.py` (`TipoCobertura`: estrutura metálica, de madeira ou de alumínio; 1, 2 ou 4 águas; telha; inclinação; apoio; carga da biblioteca **ou** informada) e `estructo/cargas/reservatorios.py` (`ItemReservatorio`: tipo, forma circular ou retangular, dimensões, capacidade, carga informada com origem obrigatória; nomes únicos no catálogo). Distribuição de carga fica no G.4 (G05). Ainda não entram no arquivo do projeto: entram com a tela de lançamento.
+- O ribbon passou a identificar as páginas pelo objeto da aba (os nomes Pilares, Vigas e Lajes se repetem em Dimensionamento).
+- Testes: `tests/test_cobertura_reservatorios.py` (validação, área em planta com cálculo manual, comandos por aba e aviso "em construção") e testes de ribbon ajustados aos nomes novos. Capturas `docs/capturas/D2L-aba_pilares.png`, `D2L-aba_vigas.png`, `D2L-aba_cargas.png`.
+- Revisor: APROVADO na 1ª rodada. Observações tratadas: teste do conteúdo das abas, comentário de origem dos comandos, mensagem da inclinação. Fica anotado: unidades de inclinação (%) e capacidade (L) só em comentário, como no resto do código, até aplicar o metadado de unidade da ADR-0001.
+
 ## 07/11/2026 — Desnível do topo com ajuda ilustrada (pedido do Eng. Rodrigo)
 - "Rebaixo do topo" do pilar virou **Desnível do topo** (`desnivel_topo`), e o DFS da viga ficou "DFS (desnível do topo)": o valor pode ser positivo ou negativo. Convenção do Eng. Rodrigo: **positivo para baixo** (a planta indica −XX cm), **negativo para cima** (+XX cm).
 - `Propriedade` ganhou `ajuda` (texto curto) e `figura` (ilustração em `estructo_ui/ajuda/`, SVG). O inspector põe um ícone de informação ao lado do rótulo; ao passar o mouse aparece a dica com o texto e a ilustração `desnivel.svg` (desenho próprio, não cópia da imagem de referência). Fica disponível para qualquer campo que precise de explicação.

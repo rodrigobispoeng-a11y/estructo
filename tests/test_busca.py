@@ -31,7 +31,7 @@ def test_resultados_agrupados_na_ordem(registro):
 
 def test_comando_mostra_caminho_e_atalho(registro):
     viga = next(x for x in buscar("viga", registro, None) if x.alvo == ("modelagem.viga",))
-    assert viga.texto == "Viga  —  Modelo › Estrutura › Criar  (V)"
+    assert viga.texto == "Viga  —  Modelo › Vigas › Criar  (V)"
 
 
 def test_criterio_por_nome_ou_item_da_norma(registro):
@@ -102,7 +102,7 @@ def test_digitar_e_enter_executa_o_primeiro(janela, qtbot):
     campo.setFocus()
     qtbot.keyClicks(campo, "pilar")
     popup = janela.completador.popup()
-    assert popup.currentIndex().data() == "Pilar  —  Modelo › Estrutura › Criar  (P)"   # não o cabeçalho
+    assert popup.currentIndex().data() == "Pilar  —  Modelo › Pilares › Criar  (P)"   # não o cabeçalho
     janela._executar_da_pesquisa(campo.text())   # o completador trata o índice marcado
     janela._ao_escolher_na_busca(popup.currentIndex())
     assert chamadas == [1]

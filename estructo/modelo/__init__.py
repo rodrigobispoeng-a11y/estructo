@@ -19,7 +19,7 @@ from estructo.funcionalidades import POR_CHAVE as POR_CHAVE_FUNCIONALIDADE
 
 ERRO, AVISO = "erro", "aviso"
 
-TIPOS_PAVIMENTO = ("Fundação", "Térreo", "Tipo", "Cobertura", "Outro")
+TIPOS_PAVIMENTO = ("Fundação", "Térreo", "Tipo", "Ático", "Cobertura", "Outro")
 # Uso do edifício: lista fechada (pedido do Eng. Rodrigo, 07/11/2026). Alimenta a auditoria
 # (estructo.auditoria): uso × cargas declaradas, vento etc. Classes de uso conforme NBR 6120.
 USOS_EDIFICIO = ("Residencial", "Comercial (lojas)", "Escritórios", "Garagem e estacionamento", "Hoteleiro",

@@ -85,7 +85,7 @@ def criar(nome: str):
         exemplo = Edificio("Torre (exemplo)", "Residencial", pavimentos=[
             Pavimento("Fundação", -1.5, 1.5, "Fundação"),
             Pavimento("Térreo", 0.0, 3.0, "Térreo"), Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8),
-            Pavimento("Cobertura", 26.04, 3.0, "Cobertura")])
+            Pavimento("Ático", 26.04, 2.7, "Ático"), Pavimento("Cobertura", 28.74, 3.0, "Cobertura")])
         janela = JanelaEdificio(exemplo)
         janela.tabela.selectRow(1)
         janela.abas.setCurrentIndex(2)      # Pavimentos

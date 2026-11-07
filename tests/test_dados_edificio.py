@@ -208,6 +208,36 @@ def test_corte_esquematico_hachura_o_pavimento_em_edicao_e_desenha_a_fundacao():
     assert tipo1 / terreo == pytest.approx(2.88 / 3.0)
 
 
+def test_corte_esquematico_segue_o_modelo_dxf():
+    """COR-01: topo (ático e cobertura) reduzido ao vão central, base da fundação mais larga que o
+    edifício, terreno no nível do térreo e um nível por piso (modelo DXF do Eng. Rodrigo)."""
+    e = Edificio("Torre", "Residencial", pavimentos=[
+        Pavimento("Topo fundação", -0.6, 1.0, "Fundação"), Pavimento("Térreo", 0.4, 3.11, "Térreo"),
+        Pavimento("Lazer", 3.51, 3.42, "Outro"), Pavimento("Tipo", 6.93, 3.06, "Tipo", repeticoes=16),
+        Pavimento("Rooftop", 55.89, 3.26, "Ático"), Pavimento("Reserva", 59.15, 2.7, "Ático"),
+        Pavimento("Cobertura", 61.85, 3.0, "Cobertura")])
+    g = geometria(e, 520, 900, None)
+    formas = [a.forma for a in g.andares]
+    assert formas == ["fundacao", "normal", "normal"] + ["normal"] * 16 + ["reduzido", "reduzido", "cobertura"]
+    assert [a.numero for a in g.andares] == list(range(22))
+    base, terreo = g.andares[0].retangulo, g.andares[1].retangulo
+    tipo, atico, cobertura = g.andares[5].retangulo, g.andares[19].retangulo, g.andares[21].retangulo
+    assert base.left() < terreo.left() and base.right() > terreo.right()          # base mais larga
+    assert tipo.width() == pytest.approx(terreo.width())
+    # topo reduzido ao vão central: metade da largura do edifício (900 a 1800 de 450 a 2250 no DXF)
+    assert atico.width() == pytest.approx(tipo.width() / 2) and atico.center().x() == pytest.approx(tipo.center().x())
+    assert cobertura.width() == pytest.approx(atico.width())
+    assert g.y_terreno == pytest.approx(terreo.bottom()) and g.terreno.right() <= base.left() + 1e-6
+    assert len(g.niveis) == 22 and g.niveis[-1].cota == pytest.approx(61.85)       # a cobertura fecha no seu nível
+    assert len(g.andares[5].pilares) == 4 and len(g.andares[19].pilares) == 2 and len(g.andares[0].pilares) == 6
+    # nome da planta só na primeira ocorrência
+    assert [a.planta for a in g.andares[3:6]] == ["Tipo", "", ""]
+    # sem pavimento Fundação: a base continua desenhada, mais larga, sob o piso mais baixo
+    g2 = geometria(_torre(), 320, 600, None)
+    assert g2.base is not None and g2.base.width() > g2.andares[0].retangulo.width()
+    assert g2.andares[-1].forma == "cobertura" and g2.andares[-1].retangulo.width() < g2.andares[1].retangulo.width()
+
+
 def test_janela_monta_o_edificio_com_todos_os_parametros(qtbot):
     p = _projeto()
     e = adicionar_edificio(p, _torre())

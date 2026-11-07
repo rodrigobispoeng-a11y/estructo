@@ -1,8 +1,8 @@
 # ESTRUCTO — Planejamento integrado
 
-**Versão 0.7 • 05/11/2026 • Documento único e evolutivo**
+**Versão 0.8 • 07/11/2026 • Documento único e evolutivo**
 
-Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
+Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; os pedidos de 07/11/2026 sobre modelador, vistas, documentação e emissão, com **[v0.8]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
 
 Este documento planeja o trabalho. Não registra como implementados recursos futuros, não certifica motores existentes, não executa validação normativa e não demonstra equivalência ao TQS. Ainda não houve execução de solver, comparação numérica com o TQS nem benchmark do visualizador.
 
@@ -110,6 +110,8 @@ Abas do ribbon, em ordem única: Projeto, Modelagem, Vigas, Pilares, Lajes, Fund
 
 [v0.6] **Aprovada em 05/11/2026 (ADR-0003).** Organização das ferramentas: `docs/interface/ACESSO-FERRAMENTAS.md` e ADR-0003. A partir do inventário de 40 telas do TQS V22, propõe três caminhos para qualquer ferramenta — pelo fluxo (barra de etapas, ideia do SCIA), pelo objeto (aba contextual, barra de opções e inspector, ideias do Revit) e pelo nome (busca universal e atalhos) — e configuração em três camadas (preferências do programa, critérios do projeto, bibliotecas do escritório), com a Central de critérios única aberta já filtrada pelo ⚙ de cada grupo. Substitui a fila de abas acima pela barra de etapas com ribbon por etapa (no máximo 7 abas por etapa, contando Ver) e entra no ROADMAP como D.2B. A árvore, a seleção, o pavimento e o inspector permanecem estáveis ao trocar de ambiente.
 
+[v0.8] Pedidos de 07/11/2026 (`docs/interface/PEDIDOS-07-11-2026.md`): menu superior **Ferramentas** (compactar/restaurar modelo e editores de folhas, listagens, carimbos, notas e blocos de detalhes típicos, FER-01); aba Ver com **Interface do usuário** (ligar/desligar painéis), **Tema** claro/escuro (o escuro segue o Revit: laterais azul-aço, fundo azul quase preto) e **Vistas lado a lado** (VIS-01 a VIS-03); duplo clique no pavimento abre o modelador na etapa Modelo (MOD-01); o elemento clicado mostra os dados editáveis no painel Propriedades (MOD-02; campos do pilar e da viga em MOD-10 e MOD-11).
+
 ### 3.3 Contrato de interação
 1. Seleção sincronizada entre árvore, desenho, 3D, propriedades e tabelas.
 2. Mudança de módulo preserva pavimento, seleção e contexto aplicável.
@@ -143,6 +145,8 @@ Abas do ribbon, em ordem única: Projeto, Modelagem, Vigas, Pilares, Lajes, Fund
 Os módulos compartilham o mesmo shell; a área central se adapta ao trabalho sem criar aplicações com identidades independentes.
 
 [v0.6] Com o ADR-0003 aprovado, os ambientes acima viram etapas da barra vertical (Vigas, Pilares, Lajes, Fundações e Protensão passam a ser abas da etapa Dimensionamento, e Armaduras e Detalhamento viram as etapas Armaduras e Documentação); o mapa completo TQS → Estructo está na seção 4 de `docs/interface/ACESSO-FERRAMENTAS.md`.
+
+[v0.8] Duas etapas especiais pedidas em 07/11/2026 (TIP-01 a TIP-03): **Geotecnia** (sondagens, muros de arrimo pelo MuroCalc, contenções em cortina de estacas) e **Protensão** (vigas protendidas isoladas pelo VigaCalc/FNSvigas). Também exigem criar um edifício; a lista de tipo do edifício ganha "Muro de arrimo / contenções" e "Somente protensão de vigas isoladas". O edifício ganha ainda as áreas **Anotações**, **Compatibilização** (por disciplina: EST×HID, EST×ARQ, EST×ELE…), **Memorial** e **Lista de emissão**.
 
 ### 3.5 Referências visuais aprovadas
 As imagens são estudos de composição e interação, não capturas de software nem resultados verificados. Cotas, seções, barras, diagramas e valores são ilustrativos. A imagem escura da exploração inicial permanece no histórico, mas não orienta a identidade.
@@ -226,6 +230,8 @@ A interface distingue **acabamento gráfico** (textos, hachuras, cotas, símbolo
 
 Balanço de volumes, densidades, pesos e resultantes por pavimento e corpo. Uma parede pode ser referência, geradora de carga ou elemento resistente, com papel visível. Substituir uma carga automática é operação própria, que preserva a origem; isso evita somar peso de laje física, de barras equivalentes e a mesma reação transferida.
 
+[v0.8] Pedidos de 07/11/2026: comandos de cargas em planta (concentrada, linear, por área, adicional em laje, sobre viga-faixa, em pilares e peitoris, empuxo, carga móvel, vento) (MOD-14); **plano de cobertura** que representa uma cobertura metálica, de madeira ou de alumínio (duas ou quatro águas, telha cerâmica, metálica, de concreto…) e distribui a carga nas vigas ou pilares de apoio por área de influência (MOD-15, gate G05, teste com oráculo manual); **catálogo de reservatórios** (caixas d'água, boilers) com forma em planta e valor da carga (MOD-16).
+
 ## 5. Lançamento com 3D simultâneo [v0.5]
 
 Objetivo O2. O 3D não é uma janela de conferência aberta depois: é parte do lançamento.
@@ -239,6 +245,8 @@ Objetivo O2. O 3D não é uma janela de conferência aberta depois: é parte do 
 - **Ocorrências no 3D**: pilar sem apoio, viga sem apoio, laje aberta, nós quase coincidentes e colisões aparecem como marcadores clicáveis.
 - **Planta derivada do mesmo objeto**: a planta de lançamento é uma vista do modelo (seção 13), não um desenho paralelo.
 - **Seleção cruzada**: clicar no 3D seleciona na planta e muda o pavimento ativo se necessário (opcional, configurável).
+- [v0.8] **Janelas divididas** escolhidas pelo usuário: planta à esquerda e 3D ou vista/elevação à direita, todas atualizadas em tempo real; cada janela com o seu estilo de vista e modelos de vista pré-configurados (modelagem, fôrmas, verificação) (MOD-05, MOD-06).
+- [v0.8] **Consistência da planta** abre a lista da auditoria; o processamento só roda sem erros impeditivos (MOD-04).
 
 ### 5.2 Requisitos técnicos
 - O comando de edição publica uma **diferença** (criado/alterado/apagado, com IDs). Planta, 3D, árvore e tabelas consomem a mesma diferença. Nenhuma vista reconstrói a cena inteira.
@@ -352,9 +360,12 @@ Qualquer número calculado (armadura requerida, flecha, γz, comprimento de anco
 
 ### 7.4 Memorial por elemento e por edifício
 Gerado da mesma trilha de explicação, no padrão editorial da família (`PADRAO-MEMORIAL-PDF`): capa, critérios, hipóteses, verificações com fórmulas e itens, hipóteses conservadoras assumidas e pendências. Serve para responder a análises técnicas de projeto.
+[v0.8] O memorial é gerado do modelo e depois editado e completado pelo engenheiro com dados, capturas e informações do projeto; as partes geradas continuam ligadas à revisão de origem (MEM-01).
 
 ### 7.5 Trilha de auditoria e travas
 Cada emissão guarda: revisão do modelo, critérios, snapshot e build do solver, resultados, reconhecimentos de ocorrências médias, aprovações e autor. Emissão executiva exige zero ocorrência grave e todas as médias reconhecidas. O programa não emite como "executivo" um elemento cujo cálculo esteja obsoleto.
+
+[v0.8] **Anotações** por edifício (ANO-01 a ANO-04): capturas feitas no detalhamento, no 3D ou no modelador, com categoria, descrição, data, autor e status (pendente, em análise, resolvido…). Entram na validação final do modelo e podem ser exportadas em relatório de compatibilização para outras disciplinas; a área de Compatibilização separa as pendências por disciplina, cada uma com relatório próprio.
 
 ---
 
@@ -419,6 +430,8 @@ Cada execução usa snapshot imutável. O usuário pode continuar trabalhando; s
 Se a rigidez depender das armaduras, a mudança de barras entra num laço externo declarado, com limite e critério de convergência. Fora disso, ajustar uma dobra não recalcula o pórtico, e mover um texto não dispara o solver.
 
 Jobs passam por fila, validação, geração, solução e pós-processamento, terminando em concluído, alerta, falhou ou cancelado. Artefatos parciais não viram resultado atual. Cache depende de conteúdo, versões e opções; fatoração é reutilizada só quando matematicamente compatível. Cancelamento e falha preservam o último projeto consistente.
+
+[v0.8] Regras pedidas em 07/11/2026 (PRC-01 a PRC-04): o processamento global tem janela por grupos (fôrmas, grelhas, pórtico, lajes, vigas, pilares, fundações, escadas, incêndio, metálicas); cada pavimento pode ser processado e detalhado isoladamente com os esforços do global, **exceto** se a planta de fôrmas mudou, caso em que o global é obrigatório. Mudança na planta de fôrmas marca todas as pranchas, emitidas ou não, como desatualizadas e exige processamento global, verificação e detalhamento total; a reconciliação da seção 11.3 deixa o usuário manter os detalhes de armadura editados que o novo cálculo não alterou.
 
 ### 8.4 Persistência
 Comandos transacionais com validação e rollback. Gravação atômica, recuperação e migrações testadas. O arquivo transportável é um pacote consistente; caches ficam em armazenamento local de trabalho. QUndoStack e QSaveFile são mecanismos úteis, mas não substituem o projeto de domínio. [v0.5, proposta] Pacote de projeto em SQLite (objetos, revisões, critérios) com arrays de resultados em arquivos binários versionados por hash ao lado; decisão final por ADR no G01. Migração nunca corrige silenciosamente um projeto já emitido.
@@ -592,6 +605,15 @@ Gerada do modelo por pavimento, com template do escritório:
 ### 13.6 Pranchas e emissão
 Arrastar uma vista para a folha cria viewport vivo; o usuário ativa, cota, anota e ajusta o recorte no contexto do papel e retorna à folha. Carimbos consultam obra, número, título, revisão e escalas; folhas multiescala não mostram escala global falsa. Chamadas entre folhas, regiões dependentes e quebras têm referências atualizáveis. [v0.5] **Montagem automática** de folhas por empacotamento de vistas, respeitando margens e posições travadas; regenerar uma folha não desfaz o arranjo manual aceito.
 
+[v0.8] **Fluxo de emissão pedido em 07/11/2026** (`docs/interface/PEDIDOS-07-11-2026.md`, DOC-01 a DOC-14):
+- Pranchas de fôrmas montadas como no Revit, arrastando a vista para a folha com carimbo e notas; botão Criar folha (a folha fica na pasta do pavimento e na lista de emissão).
+- **Lista de emissão** com status por prancha: em edição, aguardando emissão, emitida, atualizar.
+- **Emitir pranchas** de armadura a partir de uma seleção (todos os pilares, um conjunto…): modelo de prancha por tipo de elemento, com notas e detalhes típicos próprios; distribuição automática em A0–A4 por critérios (folha, selo, margens, espaçamentos, caderno, ordenação por sequência ou por área útil, relação e resumo do aço), como a janela Pranchas e RA do Eberick.
+- Carimbo com campos do projeto e da folha, numeração "folha n de N" e nomenclatura dos critérios; espaço reservado para o **corte esquemático** nas folhas de fôrmas e de locação; catálogo de **blocos de detalhes típicos** posicionados por critério; **quantitativos** de fôrmas e concreto em tabelas paramétricas.
+- **Revisões**: a primeira emissão grava "Emissão inicial da prancha" com a data; mudança posterior marca as folhas afetadas como "Atualizar"; cada reemissão acrescenta uma linha com descrição obrigatória ou gerada dos elementos alterados ("Alterado detalhamento das vigas V101, V110 e V115"), e a planta de fôrmas recebe a marca de revisão.
+- **Duplo clique** num elemento da folha abre a edição dele; ao voltar, a folha e a relação de aço se atualizam.
+- Pranchas de **cortes e perspectivas** a partir do 3D, com estilo por tipo de elemento, arestas, linhas ocultas e transparência.
+
 Estados documentais: em elaboração, desatualizado, revisado, emitido. Um pacote contém revisões de modelo, critérios, resultados, dimensionamento, barras, colisões, vistas, templates, fontes e exportadores, com arquivos, hashes e relatório de pendências. Alterações posteriores não modificam o pacote. Estudo, revisão e executivo têm perfis de bloqueio explícitos (seção 7.5).
 
 PDF vetorial, DXF e **DWG** saem do mesmo motor documental; [v0.7] a lista de corte e dobra também sai em **BVBS** (formato das máquinas de corte e dobra, oferecido pelo TQS); IFC sai do modelo físico e das barras (os quatro formatos são obrigatórios, decisão de 05/11/2026). RVT e arquivos internos do TQS não são presumidos. DWG exige biblioteca própria: as opções são o SDK da Open Design Alliance (pago, licença comercial), o ODA File Converter gratuito convertendo o DXF gerado (verificar se os termos permitem distribuir junto com o produto) ou LibreDWG (GPL, incompatível com distribuição fechada). Decisão por ADR no G03, com o DWG testado abrindo no AutoCAD e no TQS. Formatos suportados têm versão e matriz de teste. Acabamento feito em cópia externa não volta ao modelo.
@@ -615,6 +637,7 @@ Fluidez, clareza espacial e precisão de inspeção comparáveis à referência.
 - Vistas salvas com câmera, cortes e visibilidade.
 - Referências IFC com origem e transformação controladas.
 - Fundo claro, arestas legíveis, sombreamento discreto.
+- [v0.8] Vista 3D também em janela separada, com cor e transparência por elemento, corte em qualquer direção e anotações com captura gravada na pasta Anotações (VIS-05).
 
 ### 14.2 Estratégia de desempenho
 - Renderização na GPU; cálculos e importações fora da thread de interação.
@@ -650,6 +673,8 @@ Meta: ~60 quadros/s no conjunto intermediário e seleção ~100 ms, dependentes 
 
 ### 15.2 Importação e federação
 Começar por referências IFC para inspeção, alinhamento e compatibilização. Converter IFC em objetos nativos é capacidade posterior, com mapeamento e relatório de limitações; sem promessa de ida e volta sem perdas. Objetos externos mantêm a origem; mudança numa referência gera comparação de revisão. [v0.5] Colisão entre armaduras e referências externas (instalações, insertos) entra depois da colisão interna, com as mesmas classes.
+
+[v0.8] Na etapa BIM, plantas e IFC de várias disciplinas podem ser sobrepostos e manipulados (posição, visibilidade, transparência) para compatibilização (BIM-01).
 
 ### 15.3 Aceite
 - Arquivo abre em visualizador independente; validação de esquema (IfcOpenShell) em etapa separada de geometria e propriedades.
@@ -927,5 +952,6 @@ Fontes consultadas em 04/11/2026; regras e limites normativos dependem dos texto
 | 0.5 | 05/11/2026 | Planejamento e especificação fundidos num documento único; fases e gates unificados; objetivos finais com métricas e gates (1.2); estratégia de versões R0–R5 (proposta); lançamento com 3D simultâneo (5, G05A); robustez e critérios transparentes (7); colisão de armaduras (12, G03A); planta de formas e pranchas de armação (13.4–13.7, G11A); importação TQS (G04T); casos CT-C e CT-19 a CT-24; D-01 decidida (complementar o TQS primeiro); D-02, D-03, D-04 e D-06 decididas; código aberto e regras do repositório público; D-07 e P12; repositório `estructo` aprovado; modo de desenvolvimento com agentes (2.1); hardware de referência; D-06 e P10–P11; inventário corrigido (protensão do FNSvigas, integração TQS do CalcPunc/Nokkentved, pilha Streamlit); licenças; normas complementares; perguntas abertas |
 | 0.6 | 05/11/2026 | Inventário de menus, ferramentas, critérios e processamento do TQS V22 e proposta de acesso às ferramentas (fluxo + contexto + busca; SCIA, TQS e Revit) em `docs/interface/ACESSO-FERRAMENTAS.md` e ADR-0003; seções 3.2, 3.3 e 20.3 |
 | 0.7 | 05/11/2026 | Edição da NBR 6118: 2023 com a emenda de 2026 (não há edição 2026); inventário da instalação do TQS V22 (`docs/inventario/TQSW.md`): perfis de norma, árvore de critérios, unidades, desenho, casos e combinações, edifícios de exemplo; biblioteca de cargas NBR 6120 no formato do TQS (4.4, `docs/cargas/TABELA-CARGAS.md`); padrão de desenho de armação a partir dos DXFs de exemplo do TQS em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (seção 13.5); dois sistemas de numeração de camadas (elemento × prancha); pilar continua com a referência Eberick |
+| 0.8 | 07/11/2026 | Pedidos do Eng. Rodrigo sobre modelador, vistas, documentação e emissão (`docs/interface/PEDIDOS-07-11-2026.md`): dados de pilar e viga no inspector, abas de lançamento, plano de cobertura e catálogo de reservatórios (4.4), janelas divididas (5.1), memorial editável (7.4), anotações e compatibilização (7.5), regras de processamento global e por pavimento (8.3), fluxo de emissão com lista, revisões e distribuição automática (13.6), 3D em janela própria (14.1), sobreposição BIM (15.2), etapas Geotecnia e Protensão (3.4), menu Ferramentas e tema escuro (3.2); ROADMAP D.2I a D.2P e fase G |
 
 Atualizar este arquivo quando houver decisão de produto, resultado de benchmark, conclusão de gate ou mudança de escopo. Registrar realizado e planejado separadamente; decisões detalhadas vão para o registro D-xx/ADR, não para este texto.

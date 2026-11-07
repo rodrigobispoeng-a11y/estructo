@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 07/11/2026 — D.2I Corte esquemático fiel ao modelo DXF
+- `estructo_ui/corte_esquematico.py` refeito pelo modelo `EDIFICIO.DXF` do Eng. Rodrigo (fora do repositório): cada andar com três vãos, pilares e laje no topo; base da fundação mais larga que o edifício (um vão a mais de cada lado), desenhada mesmo sem pavimento Fundação; terreno hachurado à esquerda no nível do térreo; ático e cobertura (e "Outro" acima do último tipo) reduzidos ao vão central; cobertura do topo só como laje final com o nome; nome da planta na primeira ocorrência (com largura ≥ 380 px); linha de cotas com pé-direito girado e nível de cada piso. Mantidos a hachura do pavimento em edição e blocos com estacas ou sapatas sob a base.
+- `TIPOS_PAVIMENTO` ganha "Ático".
+- Teste novo `test_corte_esquematico_segue_o_modelo_dxf` (com as cotas do DXF); suíte completa verde. Capturas `D2I`, `C3` e `EDIF-2` refeitas.
+
+## 07/11/2026 — Planejamento v0.8: pedidos sobre modelador, vistas, documentação e emissão
+- Registrados os pedidos do Eng. Rodrigo de 07/11/2026 (tarde) em `docs/interface/PEDIDOS-07-11-2026.md`, com códigos MOD, VIS, ANO, MEM, BIM, PRC, DOC, TIP, FER e COR, e o resumo da emissão de pranchas do Eberick (artigos 360063736073 e 360039699473 do suporte AltoQi).
+- PLANEJAMENTO 0.8: seções 3.2, 3.4, 4.4, 5.1, 7.4, 7.5, 8.3, 13.6, 14.1, 15.2 e histórico.
+- ROADMAP: itens de interface D.2I a D.2P (antes do aceite D.3) e fase G com o que depende de motor, cada item ligado ao seu gate.
+- As telas de referência do TQS, Revit e Eberick e o DXF do corte esquemático ficaram fora do repositório.
+- Próximo: D.2J.
+
 ## 07/11/2026 — D.2H Início com edifícios recentes e escolha no Novo edifício
 - Sem projeto aberto, a aba Início mostra "Recentes" (`estructo_ui/recentes.py`): uma miniatura 3D esquemática por edifício (com o número de andares), obra e data; classificar por data, edifício ou obra; busca; Novo projeto e Abrir projeto. Duplo clique abre o projeto e seleciona o edifício no Início. A lista (até 24) fica nas configurações do usuário e é atualizada ao abrir e ao salvar; arquivo apagado sai da lista.
 - Novo edifício começa pelo diálogo "Novo edifício" (`estructo_ui/janelas/novo_edificio.py`), como o Novo projeto do Revit: template de partida (nenhum, os da pasta de bibliotecas e os usados recentemente, ou Procurar…) e Criar novo: Edifício ou Template de edifício. Só então abrem os Dados do edifício.

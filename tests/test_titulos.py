@@ -17,6 +17,12 @@ def test_proximo_titulo_com_sufixo_e_ignorando_o_proprio():
     assert p.numero("VT12A") == 12 and p.numero("V12A") is None
 
 
+def test_digitos_completam_com_zeros():
+    p = PadraoTitulo("Pilar", "P", digitos=2)
+    assert proximo_titulo(p, ["P01", "P02"]) == "P03" and p.numero("P03") == 3 and p.titulo(120) == "P120"
+    assert PadraoTitulo("Pilar", "P", digitos=0).validar()
+
+
 def test_nota_por_local_e_validacao():
     p = PadraoTitulo("Laje", "L", nota="h=12", nota_em="Detalhamento")
     assert p.nota_para("Detalhamento") == "h=12" and p.nota_para("Planta de fôrmas") == ""

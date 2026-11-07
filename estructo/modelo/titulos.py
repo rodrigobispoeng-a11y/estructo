@@ -1,7 +1,7 @@
 """Títulos dos elementos (pedido do Eng. Rodrigo, 07/11/2026): padrão de prefixo, sufixo e nota por
 tipo de elemento, e o próximo título livre. Sem Qt.
 
-O título é prefixo + número + sufixo (P1, V12A, L3-T). O "próximo título disponível" é o menor
+O título é prefixo + número (com um mínimo de dígitos) + sufixo (P1, P01, V12A, L3-T). O "próximo título disponível" é o menor
 número que ainda não está em uso no escopo do elemento: pilares e fundações por edifício, vigas e
 lajes por planta (como a numeração do TQS). A nota é um texto que acompanha o título na planta de
 fôrmas, no detalhamento ou nos dois (o desenho entra no G05A/G11A; aqui fica o dado).
@@ -23,9 +23,10 @@ class PadraoTitulo:
     sufixo: str = ""
     nota: str = ""
     nota_em: str = LOCAIS_NOTA[2]
+    digitos: int = 1                  # mínimo de algarismos do número (2 → P01), como no TQS V25
 
     def titulo(self, numero: int) -> str:
-        return f"{self.prefixo}{numero}{self.sufixo}"
+        return f"{self.prefixo}{numero:0{self.digitos}d}{self.sufixo}"
 
     def numero(self, titulo: str) -> int | None:
         """Número de um título que segue este padrão (None se não segue)."""
@@ -48,6 +49,8 @@ class PadraoTitulo:
             erros.append(f"{self.tipo}: o sufixo não pode começar com algarismo.")
         if any(c.isspace() for c in self.prefixo + self.sufixo):
             erros.append(f"{self.tipo}: prefixo e sufixo sem espaços.")
+        if not isinstance(self.digitos, int) or not 1 <= self.digitos <= 4:
+            erros.append(f"{self.tipo}: número de dígitos entre 1 e 4.")
         if self.nota_em not in LOCAIS_NOTA:
             erros.append(f"{self.tipo}: local da nota '{self.nota_em}' desconhecido.")
         return erros

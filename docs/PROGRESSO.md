@@ -16,6 +16,10 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Tabela de abas do teste (`tests/test_etapas.py`) e ACESSO-FERRAMENTAS 3.3 atualizadas pela decisão; `test_layout`
   percorre as 10 etapas.
 - Capturas: `docs/capturas/D2O4-etapa_geotecnia.png`, `D2O4-etapa_protensao.png` (a barra de 10 etapas cabe em 1366 px).
+- Revisão: APROVADO. Corrigidos: TESTAR.md com Ctrl+9/Ctrl+0, nome do teste das etapas, teste do Ctrl+0 pelo teclado.
+  Decisão registrada: a pasta Contenções do edifício (contenção que faz parte do edifício) continua levando a
+  Dimensionamento › Outros; a etapa Geotecnia é para muros e cortinas tratados como obra própria (TIP-01). Ficam na
+  lista: ícones próprios para Geotecnia, muro e cortina; título da obra cortado com nomes de aba longos.
 - D.2O concluída.
 
 ## 07/11/2026 — D.2O.4 (parte 1) Tipos de edifício especiais

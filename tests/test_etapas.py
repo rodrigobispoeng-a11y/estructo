@@ -42,7 +42,7 @@ def janela(qtbot):
 
 
 # --- declaração -----------------------------------------------------------------------
-def test_oito_etapas_na_ordem_da_tabela():
+def test_etapas_na_ordem_da_tabela():
     assert [(e.numero, e.nome) for e in ETAPAS] == list(enumerate(ABAS_POR_ETAPA, start=1))
 
 
@@ -145,6 +145,8 @@ def test_ctrl_numero_troca_etapa(janela, qtbot):
     qtbot.keyClick(janela, Qt.Key.Key_5, Qt.KeyboardModifier.ControlModifier)
     assert janela.etapa_atual == 5
     assert janela.ribbon.nomes_das_abas()[0] == "Vigas"
+    qtbot.keyClick(janela, Qt.Key.Key_0, Qt.KeyboardModifier.ControlModifier)   # 10ª etapa (rev. 3)
+    assert janela.etapa_atual == 10
 
 
 def test_todos_os_botoes_existem_em_qualquer_etapa(janela):

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from estructo.modelo import NOMES_ANTIGOS_NORMA, uso_da_lista
+from estructo.modelo.anotacoes import Anotacao
 from estructo.modelo.elementos import Viga, construir_pilar
 from estructo.modelo.titulos import PadraoTitulo
 from estructo.vistas import ModeloVista
@@ -78,7 +79,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 "corpos": [_construir(Corpo, c, f"edificios[{i}].corpos[{k}]")
                            for k, c in enumerate(e.get("corpos", []))],
                 "juntas": [_construir(Junta, j, f"edificios[{i}].juntas[{k}]")
-                           for k, j in enumerate(e.get("juntas", []))]},
+                           for k, j in enumerate(e.get("juntas", []))],
+                "anotacoes": [_construir(Anotacao, a, f"edificios[{i}].anotacoes[{k}]")
+                              for k, a in enumerate(e.get("anotacoes", []))]},
                 f"edificios[{i}]")
             for i, e in enumerate(bruto.get("edificios", []))]
         bruto["materiais"] = [_construir(Material, m, f"materiais[{i}]") for i, m in enumerate(bruto.get("materiais", []))]

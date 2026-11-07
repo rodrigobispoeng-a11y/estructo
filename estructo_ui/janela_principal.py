@@ -37,8 +37,8 @@ from estructo_ui.desfazer import AlterarValor, InserirNaLista, TrocarEstado
 from estructo_ui.janelas import elementos as jel
 from estructo_ui.inspector import Inspector
 from estructo_ui.navegador import (
-    PASTAS_DO_EDIFICIO, PASTAS_DO_PAVIMENTO, Alvo, EditorEmConstrucao, PainelItens, VistaPrincipal, alvo_do_item,
-    etapa_da_pasta, produtos_da_pasta,
+    ANOTACOES, COMPATIBILIZACAO, PASTAS_DE_REVISAO, PASTAS_DO_EDIFICIO, PASTAS_DO_PAVIMENTO, Alvo, EditorEmConstrucao, PainelItens,
+    VistaPrincipal, alvo_do_item, disciplina_do_alvo, etapa_da_pasta, produtos_da_pasta,
 )
 from estructo.modelo import biblioteca
 from estructo_ui.janelas.biblioteca import JanelaAplicarBiblioteca, SubstituirPorBiblioteca
@@ -617,6 +617,31 @@ class JanelaPrincipal(QMainWindow):
         elif acao == "padrao_titulo":
             self.editar_padroes_titulo(tipo)
 
+    def _edificio_selecionado(self):
+        """Edifício do item escolhido na árvore; sem escolha, o do pavimento de trabalho."""
+        indices = self.arvore.selectionModel().selectedIndexes() if self.projeto else []
+        dado = self.modelo_arvore.itemFromIndex(indices[0]).data() if indices else None
+        if isinstance(dado, tuple) and len(dado) > 1:
+            for e in self.projeto.edificios:
+                if e.id == dado[1]:
+                    return e
+        return self._edificio_de_trabalho()
+
+    def editar_anotacoes(self, disciplina: str = "", *, compatibilizacao: bool = False) -> None:
+        """Anotações e compatibilização do edifício (D.2O.1, ANO-01 e ANO-04)."""
+        e = self._edificio_selecionado() if self.projeto else None
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return
+        from estructo.modelo.anotacoes import DISCIPLINAS
+        from estructo_ui.janelas.anotacoes import JanelaAnotacoes, SubstituirAnotacoes
+        if compatibilizacao and not disciplina:
+            disciplina = DISCIPLINAS[0]
+        self.janela_anotacoes = janela = JanelaAnotacoes(self.projeto, e, disciplina, self)
+        if janela.exec() and janela.alterado():
+            self.pilha_desfazer.push(SubstituirAnotacoes(self.projeto, e, janela.anotacoes))
+        self.janela_anotacoes = None
+
     def editar_padroes_titulo(self, tipo: str | None = None) -> None:
         if self.projeto is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
@@ -807,12 +832,17 @@ class JanelaPrincipal(QMainWindow):
                     item_p.appendRow(item_g)
                 item_pavs.appendRow(item_p)
             item_e.appendRow(item_pavs)
+            for chave, nome, nome_icone in PASTAS_DE_REVISAO:   # D.2O.1: pendências abertas no rótulo
+                n = sum(a.aberta and bool(a.disciplina) == (chave == "compatibilizacao") for a in e.anotacoes)
+                item = QStandardItem(icone(nome_icone), f"{nome} ({n})" if n else nome)
+                item.setData(("pasta_edificio", e.id, chave))
+                item_e.appendRow(item)
             no.appendRow(item_e)
         self.arvore.expand(no.index())
         for linha in range(no.rowCount()):
             edificio = no.child(linha)
             self.arvore.expand(edificio.index())
-            self.arvore.expand(edificio.child(edificio.rowCount() - 1).index())   # Pavimentos
+            self.arvore.expand(self._pasta_pavimentos(edificio).index())
         if selecionados:                   # a seleção sobrevive à remontagem (inspector aberto)
             self._selecionar_por_dados(no, selecionados)
 
@@ -836,8 +866,14 @@ class JanelaPrincipal(QMainWindow):
 
     def pavimentos_do_edificio(self, edificio: QStandardItem) -> list[QStandardItem]:
         """Nós de pavimento de um edifício na árvore, de cima para baixo."""
-        pasta = edificio.child(edificio.rowCount() - 1)
+        pasta = self._pasta_pavimentos(edificio)
         return [pasta.child(i) for i in range(pasta.rowCount())]
+
+    @staticmethod
+    def _pasta_pavimentos(edificio: QStandardItem) -> QStandardItem:
+        """Nó "Pavimentos" do edifício (depois dele vêm Anotações e Compatibilização, D.2O.1)."""
+        return next(edificio.child(i) for i in range(edificio.rowCount())
+                    if isinstance(edificio.child(i).data(), tuple) and edificio.child(i).data()[0] == "pavimentos")
 
     # --- tela inicial: itens da pasta, vista e editores (ADR-0003 rev. 2) ---------------------
     def _caminho(self, item: QStandardItem) -> list[tuple[str, object]]:
@@ -893,6 +929,10 @@ class JanelaPrincipal(QMainWindow):
         aba da janela (decisão 1a). Os editores ainda não existem (G05A e G10A): a aba avisa."""
         if self.projeto is None or alvo is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        if alvo.editor in (ANOTACOES, COMPATIBILIZACAO):         # D.2O.1: janela, não aba
+            self.editar_anotacoes(disciplina_do_alvo(alvo) if alvo.editor == COMPATIBILIZACAO else "",
+                                  compatibilizacao=alvo.editor == COMPATIBILIZACAO)
             return
         if alvo.editor in ("Dados do edifício", "Critérios"):   # pastas Dados e Critérios do pavimento
             if alvo.editor == "Critérios":
@@ -1404,6 +1444,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao(COMANDO_MODIFICAR, self.barra_opcoes.cancelar)
         r.definir_acao("ver.minimizar_ribbon", lambda: self.minimizar_ribbon())   # D.2R
         r.definir_acao("ver.area_maxima", self.area_maxima)
+        r.definir_acao("documentacao.anotacoes", self.editar_anotacoes)              # D.2O.1
+        r.definir_acao("bim.compatibilizacao", lambda: self.editar_anotacoes(compatibilizacao=True))
         r.definir_acao("analise.processar", self.processar)
         r.definir_acao("modelo.processar_pavimento", lambda: self.processar(so_pavimento=True))
         r.funcionalidade_ligada = self.ribbon.disponivel

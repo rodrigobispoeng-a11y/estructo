@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — E.10 validado: G00 aceito
+- VALIDADO por Eng. Rodrigo em 08/11/2026 ("ACEITO O E.10"): G00 aceito com os abertos da seção 2 do G00-ACEITE;
+  ordem G01 → G02 → G05A → G05 com o R1 adiado; ADR-0004 (SQLite) e ADR-0006 (extrusões e `QGraphicsView`)
+  aprovados; ADR-0005 aprovado no caminho (ensaio VTK × three.js), com a escolha final depois do I.2; G05 aceito em
+  duas partes (K.8); especificação do modelo analítico adiantada para o G01 (H.4c).
+- Tag `g00-aceito` a criar pelo Eng. Rodrigo sobre o commit da main deste registro.
+- Próximo: H.1.
+
 ## 08/11/2026 — Respostas às dúvidas D-05, D-06, D-07, D-14 (parcial), D-15, D-16, D-18 (parcial) e D-19
 - VALIDADO por Eng. Rodrigo em 08/11/2026 (D-05): sem o remapeamento de camadas do TQS. Níveis pré-definidos por
   elemento (fôrmas e armaduras) e um arquivo único de configuração que converte nível em cor ou pena impressa e

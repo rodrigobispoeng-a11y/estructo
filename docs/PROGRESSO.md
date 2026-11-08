@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — E.5 Protocolo TQS e esquema do manifesto de caso
+- `docs/validacao/PROTOCOLO-TQS.md`: papéis, o que fica no repositório privado `estructo-baselines`, configuração
+  equivalente (VAL-00) com as decisões do delta (γp 1,2, vento NBR 6123:1988, KL3 = 3), fontes aceitas, organização
+  das pastas, estados do caso, comparação e classificação de divergências, ordem dos casos.
+- `estructo/validacao/manifesto.py` (sem Qt): manifesto em JSON com validação por estado (rascunho, executado,
+  conferido, aceito), perfil 2014 obrigatório em VAL-04 a VAL-07, unidades de origem pelo ADR-0001, fator tf→kN da
+  D-17 exigido para fonte em tf, caminhos relativos ao repositório privado, LAYERST recusado, hash canônico do
+  manifesto e conferência dos SHA-256 das fontes (baseline imutável).
+- Testes: `tests/test_manifesto.py` com manifestos fictícios; oráculo do SHA-256 pelo exemplo "abc" da FIPS 180-4.
+- Pendências: tolerâncias (E.7) e extratores (E.9) entram depois; o aceite de caso fica bloqueado até lá.
+
 ## 08/11/2026 — E.4 Delta da NBR 6118: expressão de kₑ lida no PDF da 2023 [validação]
 - O PDF da 2023 estava na pasta de referências do Eng. Rodrigo (cópia para a pasta privada, fora do repositório).
   Páginas do 19.5.3.2 e 19.5.3.3 lidas: kₑ = 1 + √(20/d) ≤ 2 (d em cm), ρ ≤ 0,02, σcp = (σcp,x + σcp,y)/2 ≤ 3,5 MPa.

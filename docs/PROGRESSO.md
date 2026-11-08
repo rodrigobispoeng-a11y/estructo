@@ -12,7 +12,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   O teto de kₑ reduz τRd1 em lajes com d < 20 cm (17 % com d = 10 cm) em relação à 2014. Delta atualizado; a
   pergunta 4 da validação (kₑ) saiu.
 - VALIDADO por Eng. Rodrigo em 08/11/2026: a sapata mínima do perfil do TQS (60/20 → 80/40) vem da NBR 6122.
-- AGUARDA VALIDAÇÃO: códigos do TQS de vento e de ancoragem em lajes, γp no perfil 2014 e critério de corte.
+- Códigos do TQS lidos na ajuda do V22 instalado (só leitura, a pedido do Eng. Rodrigo): vento 0 = NBR 6123 (1988); KL3 = 3 é a ancoragem dos negativos de lajes pela 6118:2014 em boa aderência. Os códigos 4 e 6 do perfil 2023 não constam da ajuda do V22.
+- AGUARDA VALIDAÇÃO: γp no perfil 2014 e critério de corte.
 
 ## 08/11/2026 — E.4 Delta da NBR 6118: reconferência no texto real da 2023 e no PDF da Emenda [validação]
 - O Eng. Rodrigo enviou o PDF com texto da NBR 6118:2023 (versão corrigida 2) e o PDF da Emenda 1:2026 (pasta

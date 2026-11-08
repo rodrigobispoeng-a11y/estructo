@@ -64,7 +64,7 @@ Gates conforme a tabela do PLANEJAMENTO (seção 16). "Reaproveitar" traz o mód
 | G13 | Protensão de vigas isoladas | FNSvigas `protensao_calculo`, `protensao_passiva` | Adaptar | Só monocordoalha engraxada. Hipóteses abertas para o `DUVIDAS.md` |
 | G13 | Contenções (etapa Geotecnia, TIP-02) | MuroCalc `empuxo`, `estabilidade`, `talude`, muro em L, `cortina/` | Reaproveitar | Trazer por subdomínio, com os oráculos de `VALIDACAO-*` |
 | R1 | Integração com o editor de armação do TQS | CalcPunc `pavplus.py`, `exportar_tqs.py` | Adaptar | Depende do `MACICOS.PY`, fora do repositório |
-| Central de critérios | Conjuntos prontos de critérios | CalcPunc `projeto.py`, `parametros.py` | Referência | Ideia de dois conjuntos (NBR e alternativo) |
+| — | Central de critérios: conjuntos prontos | CalcPunc `projeto.py`, `parametros.py` | Referência | Ideia de dois conjuntos (NBR e alternativo) |
 | Todos | Auditoria por outro caminho | SapCalc e FundaCalc `auditoria.py` | Referência forte | Vale para todo motor (PLANEJAMENTO 7) |
 | E.5 | Dossiê de validação | MuroCalc `VALIDACAO-*.md` | Referência | Modelo do protocolo TQS |
 

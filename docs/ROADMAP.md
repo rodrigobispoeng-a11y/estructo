@@ -84,7 +84,8 @@ Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, s
 - [x] E.6 Mapa dos parâmetros de calibração do TQS (`docs/validacao/parametros-calibracao.md`), partindo da árvore de critérios e dos arquivos de casos e combinações da instalação (`docs/inventario/TQSW.md` 2.2 e 2.7)
 - [x] E.7 [validação] Proposta de tolerâncias por grandeza (`docs/validacao/TOLERANCIAS.md`)
 - [x] E.8 [validação] Roteiros dos casos CT-C1 a CT-C5 e CT-01 a CT-04 para o Eng. Rodrigo modelar no TQS V22. Avaliar antes os edifícios de exemplo do TQS em `C:\TQSW\USUARIO\TESTE` como casos prontos (`docs/inventario/TQSW.md` 2.9)
-- [ ] E.9 Extratores das listagens do TQS em `estructo/tqs/`, com testes em listagens sintéticas
+- [x] E.9 Extratores das listagens do TQS em `estructo/tqs/`, com testes em listagens sintéticas: primeiro extrator, reações de pilares do `GREANA01.LST` (vindo do CalcPunc), com casas impressas e fator tf→kN do caso
+- [ ] E.9b Extratores das demais listagens (pórtico espacial: esforços, deslocamentos, γz; grelha: esforços e flechas) a partir das listagens reais do CT-17 (`MODELO-PADRÃO-ESTRUCTO`), anonimizadas em sintéticas. Depende de o Eng. Rodrigo processar o modelo no TQS V22 (em 08/11/2026 a pasta ainda não tinha listagens)
 - [ ] E.10 [validação] Aceite do G00 e proposta detalhada do G01 e do G02 neste ROADMAP. Tag `g00-aceito`
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)

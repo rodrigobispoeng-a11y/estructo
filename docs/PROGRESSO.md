@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — E.9 Primeiro extrator do TQS: reações de pilares do GREANA01.LST
+- `estructo/tqs/__init__.py`: `ValorLido` (valor e casas impressas, `meia_unidade` para o atol de arredondamento da
+  TOLERANCIAS 1), leitura de bytes em UTF-8 ou ISO-8859-1, nomes normalizados, `validar_fator` (D-17).
+- `estructo/tqs/greana.py`: reaproveitado de `importacao_tqs/greana.py` do CalcPunc (varrido: sem chaves, URLs ou
+  dados de cliente). Lê casos, reações (Mx, My, Fz) e a linha Total, detecta a unidade impressa (tf ou kN), descarta o
+  cabeçalho do cliente e converte para kN·m e kN com o fator do caso, levando junto o atol de arredondamento. A
+  conferência ΣFz = Total usa folga de meia unidade por parcela, em vez dos 0,01 tf fixos do CalcPunc.
+- Testes em listagens sintéticas (`tests/test_tqs_greana.py`), com cálculo manual da conversão
+  (30,28 tf × 9,80665 = 296,945362 kN). Nenhuma listagem real entra no repositório.
+- Pendência: E.9b. A pasta `C:\TQS\MODELO-PADRÃO-ESTRUCTO` ainda não tem listagens (conferido em 08/11/2026); os
+  demais extratores dependem de o Eng. Rodrigo processar o CT-17 e entregar as listagens no `estructo-baselines`.
+
 ## 08/11/2026 — Pedidos de interface: cotas pelo pé-direito, botões grandes e ícones próprios
 - Pavimentos (pedido do Eng. Rodrigo): o usuário define só o pé-direito; as cotas absolutas se encadeiam sozinhas
   (`cotas_encadeadas` em `estructo/modelo`). Editar a coluna Cota desloca o edifício inteiro (Z global) sem mudar

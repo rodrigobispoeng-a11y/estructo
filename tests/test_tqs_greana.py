@@ -1,0 +1,107 @@
+"""E.9: extrator das reações de pilares do GREANA01.LST, em listagens sintéticas (nenhuma listagem real do TQS
+entra no repositório; as reais ficam no `estructo-baselines`)."""
+import pytest
+
+from estructo.tqs import ValorLido, validar_fator
+from estructo.tqs.greana import ler_greana, sem_cabecalho
+
+CABECALHO = """TQS - CAD/TQS
+Cliente: NOME DO CLIENTE FICTICIO
+Endereco: RUA FICTICIA 123
+Edificio: C:\\TQS\\OBRA-FICTICIA
+"""
+
+LST = CABECALHO + """Caso de carregamento:    1
+=====================
+
+Peso proprio
+
+Reações nos apoio - Pilares - Sistema GLOBAL
+=======================================================================
+
+Pilar           Momento X          Momento Y           Forca Z
+                   tfm                tfm                tf
+P1                 -2.37              26.05              30.28
+P 2                 1.00              -1.00              10.00
+-----           ----------         ----------         --------
+Total              -1.37              25.05              40.28
+
+Caso de carregamento:    2
+=====================
+
+Acidental
+
+Reacoes nos apoios - Pilares - Sistema GLOBAL
+Pilar           Momento X          Momento Y           Forca Z
+P1                  1,0                2,00              -5,000
+P2                  0.50               0.50               3.00
+Total               1.50               2.50              99.00
+"""
+
+
+@pytest.mark.parametrize("fim", ["\n", "\r\n"])
+@pytest.mark.parametrize("codificacao", ["utf-8", "latin-1"])
+def test_le_casos_reacoes_e_casas_impressas(fim, codificacao):
+    lst = ler_greana(LST.replace("\n", fim).encode(codificacao))
+    assert [c.numero for c in lst.casos] == [1, 2]
+    c1, c2 = lst.casos
+    assert (c1.titulo, c2.titulo) == ("Peso proprio", "Acidental")
+    assert set(c1.reacoes) == {"P1", "P2"} and c1.nomes["P2"] == "P 2"
+    assert c1.reacoes["P1"].fz == ValorLido(30.28, 2)
+    assert c2.reacoes["P1"].mx == ValorLido(1.0, 1) and c2.reacoes["P1"].fz == ValorLido(-5.0, 3)
+    assert c1.unidade_forca == "tf" and c2.unidade_forca == ""
+    assert c1.total_confere and not c2.total_confere
+    assert any("caso 2" in a and "não confere" in a for a in lst.avisos)
+    assert any("caso 2" in a and "assumida tf" in a for a in lst.avisos)
+
+
+def test_cabecalho_do_cliente_nunca_e_devolvido():
+    assert "CLIENTE" not in sem_cabecalho(LST) and sem_cabecalho(LST).startswith("Caso de carregamento")
+    lst = ler_greana(LST)
+    texto = repr(lst)
+    assert "CLIENTE" not in texto and "OBRA-FICTICIA" not in texto
+
+
+def test_conversao_para_kn_com_o_fator_do_caso():
+    c1 = ler_greana(LST).caso(1)
+    p1 = c1.em_unidades_internas(9.80665)["P1"]
+    # cálculo manual: 30,28 tf × 9,80665 = 294,1995 + 2,745862 = 296,945362 kN
+    assert p1.fz == pytest.approx(296.945362, abs=1e-9)
+    # -2,37 tf·m × 9,80665 = -23,2417605 kN·m
+    assert p1.mx == pytest.approx(-23.2417605, abs=1e-9)
+    # arredondamento da fonte (TOLERANCIAS 1): 2 casas → 0,005 tf → 0,005 × 9,80665 = 0,04903325 kN
+    assert p1.atol_fz == pytest.approx(0.04903325, abs=1e-12)
+    for ruim in (0, -9.8, float("nan"), float("inf"), True, "9.8"):
+        with pytest.raises(ValueError):
+            c1.em_unidades_internas(ruim)
+
+
+def test_listagem_em_kn_nao_aplica_fator():
+    texto = ("Reações nos apoio - Pilares - Sistema GLOBAL\nPilar Momento X Momento Y Forca Z\n"
+             "  kNm  kNm  kN\nP1 1.0 2.0 100.0\nTotal 1.0 2.0 100.0\n")
+    c = ler_greana(texto).casos[0]
+    assert c.unidade_forca == "kN" and c.titulo == ""
+    assert c.em_unidades_internas(9.80665)["P1"].fz == pytest.approx(100.0)
+
+
+def test_valor_lido_e_fator():
+    assert ValorLido.de_texto("-12,345") == ValorLido(-12.345, 3)
+    assert ValorLido.de_texto("7").meia_unidade == pytest.approx(0.5)
+    with pytest.raises(ValueError):
+        ValorLido.de_texto("1.2.3")
+    assert validar_fator(9.80665) == 9.80665
+
+
+def test_caso_sem_titulo_e_sistema_local_e_repetido():
+    texto = ("Caso de carregamento: 3\n=====\nReações nos apoio - Pilares - Sistema LOCAL\n"
+             "P1 0 0 1.00\nP1 0 0 2.00\nTotal 0 0 2.00\n")
+    lst = ler_greana(texto)
+    c = lst.casos[0]
+    assert (c.numero, c.titulo, c.sistema) == (3, "", "LOCAL")
+    assert c.reacoes["P1"].fz.valor == 2.0
+    assert any("LOCAL" in a for a in lst.avisos) and any("repetido" in a for a in lst.avisos)
+
+
+def test_sem_reacoes_e_erro():
+    with pytest.raises(ValueError, match="Reações nos apoio"):
+        ler_greana(b"Caso de carregamento: 1\n===\nTitulo\nnada aqui\n")

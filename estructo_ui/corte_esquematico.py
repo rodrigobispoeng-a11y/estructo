@@ -152,7 +152,7 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
     baixo = cotas[0] - (ALTURA_FUNDACAO_PADRAO if fundacao_sintetica else 0.0)
     # a base tem altura mínima para o nome caber; acima dela, a escala é a mesma para todos os andares
     c_base = cotas[0] if fundacao_sintetica else (cotas[1] if len(cotas) > 1 else topo)
-    disponivel = fundo_px - topo_px
+    disponivel = max(fundo_px - topo_px, BASE_MINIMA + 1.0)   # área mínima: nunca escala negativa
     escala_y = min(disponivel / max(topo - baixo, 1e-9), escala_x_max * 100)   # px por metro
     base_px = max((c_base - baixo) * escala_y, BASE_MINIMA)
     if base_px > (c_base - baixo) * escala_y and topo > c_base:

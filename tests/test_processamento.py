@@ -2,7 +2,8 @@
 
 Oráculo: docs/interface/PEDIDOS-07-11-2026.md, linhas PRC-01 (grupos do global e atalhos "somente esforços" e
 "esforços e armaduras"), PRC-03 (planta de fôrmas alterada obriga o global; o isolado fica bloqueado) e PRC-04
-(alteração na forma torna desatualizadas as pranchas emitidas). Os cenários abaixo são montados à mão: qual
+(alteração na forma torna desatualizadas todas as pranchas, emitidas ou não). PLANEJAMENTO 8.3: seção, vínculo,
+offset ou material mecânico também invalidam o solver e o que depende dele. Os cenários abaixo são montados à mão: qual
 planta mudou e o que fica bloqueado decorre só da regra escrita no pedido.
 """
 import copy
@@ -16,7 +17,7 @@ from estructo.modelo.emissao import Folha, emitir
 from estructo.modelo import template_edificio as tpl
 from estructo.modelo.registro_processamento import RegistroProcessamento
 from estructo.processamento import (
-    ATALHOS, BLOQUEADO, CHAVES, FORA, GLOBAL, PAVIMENTO, RODA, SO_GLOBAL, assinatura_formas, montar_plano,
+    ATALHOS, BLOQUEADO, CHAVES, FORA, GLOBAL, EDIFICIO, PAVIMENTO, RODA, SO_GLOBAL, assinatura_formas, montar_plano,
     plantas_alteradas, registrar_global,
 )
 from estructo_ui.janelas.processamento import JanelaProcessamento
@@ -53,8 +54,49 @@ def test_forma_muda_com_geometria_e_nao_com_nome():
     e.pilares[0].x = 0.10                           # P1 só tem lance no Térreo
     assert assinatura_formas(e, terreo) != antes[terreo.id] and assinatura_formas(e, tipo) == antes[tipo.id]
     e.pilares[0].x = 0.0
-    e.pilares[1].lances[1].b = 0.25                 # lance do P2 no Tipo
-    assert assinatura_formas(e, tipo) != antes[tipo.id] and assinatura_formas(e, terreo) == antes[terreo.id]
+    e.pilares[1].lances[1].b = 0.25                 # lance do P2 no Tipo: o pilar inteiro muda, as duas plantas dele
+    assert assinatura_formas(e, tipo) != antes[tipo.id] and assinatura_formas(e, terreo) != antes[terreo.id]
+
+
+@pytest.mark.parametrize("mudar", [
+    lambda e: setattr(e.pavimentos[1].vigas[0], "engaste_inicio", True),     # vínculo da viga
+    lambda e: setattr(e.pavimentos[1].vigas[0], "mesa_largura", 0.80),       # mesa colaborante
+    lambda e: setattr(e.pavimentos[1].vigas[0], "trabalho", "Tirante"),
+    lambda e: setattr(e.pilares[1], "vinculo", "Articulado contínuo"),                 # vínculo do pilar
+    lambda e: setattr(e.pilares[1], "inclinado", True),
+    lambda e: setattr(e.pilares[1], "mola_rotacao", 1.0e4),
+    lambda e: setattr(e.pavimentos[1], "fck", 40.0),                         # material da planta
+])
+def test_vinculo_material_e_mesa_vencem_o_global_da_planta(mudar):
+    e = _edificio()
+    r = RegistroProcessamento()
+    registrar_global(e, r, 1)
+    mudar(e)
+    assert e.pavimentos[1].id in plantas_alteradas(e, r)
+    assert not montar_plano(e, r, PAVIMENTO, CHAVES, e.pavimentos[0].id).pode_rodar
+
+
+@pytest.mark.parametrize("mudar", [
+    lambda e: setattr(e, "fck", 40.0), lambda e: setattr(e, "modelo_estrutural", "VI"),
+    lambda e: setattr(e.vento, "v0", 35.0), lambda e: e.pilares.append(Pilar("P3")),   # pilar sem lance
+])
+def test_dados_do_edificio_vencem_o_global(mudar):
+    e = _edificio()
+    r = RegistroProcessamento()
+    registrar_global(e, r, 1)
+    mudar(e)
+    assert plantas_alteradas(e, r) == [EDIFICIO]
+    plano = montar_plano(e, r, GLOBAL)
+    assert plano.itens[0].motivo == "modelo alterado (dados do edifício)"
+
+
+def test_documentacao_nao_vence_o_global():
+    e = _edificio()
+    r = RegistroProcessamento()
+    registrar_global(e, r, 1)
+    e.nome, e.pilares[0].detalhar, e.justificativa_cobrimento = "Torre B", False, "x"
+    e.folhas.append(Folha("Detalhes"))
+    assert plantas_alteradas(e, r) == []
 
 
 # --- plano (PRC-03) ---------------------------------------------------------------------------
@@ -87,10 +129,10 @@ def test_forma_alterada_obriga_o_global():
     tipo.vigas[0].b = 0.19                                            # muda a forma do Tipo
     assert plantas_alteradas(e, r) == [tipo.id]
     plano = montar_plano(e, r, PAVIMENTO, CHAVES, terreo.id)          # até a planta que não mudou fica bloqueada
-    assert not plano.pode_rodar and "fôrmas mudou" in plano.bloqueio
+    assert not plano.pode_rodar and "planta de fôrmas" in plano.bloqueio
     plano = montar_plano(e, r, GLOBAL, CHAVES)
-    assert plano.pode_rodar and all("planta de fôrmas alterada (Tipo)" == i.motivo for i in plano.itens)
-    assert plano.folhas_a_atualizar == 1                              # só a emitida (PRC-04)
+    assert plano.pode_rodar and all("modelo alterado (Tipo)" == i.motivo for i in plano.itens)
+    assert (plano.folhas_desatualizadas, plano.folhas_a_atualizar) == (2, 1)   # todas; a emitida vai a Atualizar
     registrar_global(e, r, revisao=8)
     assert montar_plano(e, r, PAVIMENTO, CHAVES, terreo.id).pode_rodar
 

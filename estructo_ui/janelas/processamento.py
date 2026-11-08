@@ -147,9 +147,10 @@ class JanelaProcessamento(QDialog):
         self.tabela.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         partes = [] if plano.bloqueio else [f"{len(plano.roda)} grupo(s) rodariam."]
         if plano.plantas_alteradas:
-            partes.append(f"{len(plano.plantas_alteradas)} planta(s) de fôrmas alterada(s) desde o último global.")
-        if plano.folhas_a_atualizar:
-            partes.append(f"{plano.folhas_a_atualizar} folha(s) emitida(s) passarão a “Atualizar” (PRC-04).")
+            partes.append(f"Modelo alterado desde o último global ({len(plano.plantas_alteradas)} parte(s)).")
+        if plano.folhas_desatualizadas:
+            partes.append(f"{plano.folhas_desatualizadas} folha(s) ficam desatualizadas; "
+                          f"{plano.folhas_a_atualizar} emitida(s) passam a “Atualizar” (PRC-04).")
         if plano.bloqueio:
             partes.insert(0, plano.bloqueio)
         self.resumo.setText(" ".join(partes))

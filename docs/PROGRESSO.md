@@ -23,6 +23,11 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   não com nome, só a planta afetada muda, global obrigatório até para a planta que não mudou, planta nova/removida,
   arquivo, template, validação, janela); `test_aba_modelo` com a janela.
 - Capturas: `docs/capturas/D2P-processamento.png`, `D2P-processamento_pavimento.png`.
+- Revisão (1ª rodada): REPROVADO. (1) A assinatura listava só a geometria e deixava passar vínculo, mesa, material,
+  modelo estrutural e vento; agora entra tudo, exceto nomes, ids, anotações, folhas, "detalhar" e justificativa de
+  cobrimento, e os dados do edifício têm assinatura própria (DUVIDAS D-16). (2) PRC-04 lido errado: o plano contava
+  só as folhas emitidas; agora mostra todas as desatualizadas e, delas, as emitidas que vão a "Atualizar". Teste do
+  "Processar o pavimento" pela janela principal acrescentado.
 - Pendência: as caixas desligadas (grupos do global no modo pavimento) aparecem marcadas iguais às ligadas; o tema
   não diferencia o estado desligado da caixa de seleção.
 

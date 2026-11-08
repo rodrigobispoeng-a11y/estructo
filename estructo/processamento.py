@@ -9,15 +9,20 @@ entra nos gates de análise (G05 em diante); aqui só se monta e se testa o plan
 - Processamento do pavimento (PRC-02/03): roda os elementos de uma planta com os esforços do último global,
   **exceto** quando a planta de fôrmas de qualquer pavimento mudou depois dele (ou nunca houve global): aí o
   global é obrigatório.
-- "Planta de fôrmas mudou" é comparado pela assinatura da geometria (cotas e alturas das plantas, posição e seção
-  dos pilares, seção e posição das vigas), gravada a cada global. Nomes não entram; qualquer outro dado geométrico
-  entra (hipótese conservadora até o rastreio de dependências do G01).
+- "Planta de fôrmas mudou" é comparado por assinaturas gravadas a cada global: uma por planta (todos os dados da
+  planta, das vigas dela e dos pilares que passam nela) e uma dos dados do edifício que entram nos esforços
+  (materiais, modelo estrutural, corpos e juntas, vento, fundação, pilares existentes). Fica de fora só o que
+  comprovadamente não muda esforço: nomes, ids, anotações, folhas, a opção "detalhar" e a justificativa de
+  cobrimento. Hipótese conservadora (DUVIDAS D-16): o PRC-03 fala da forma, mas vínculos, materiais e o modelo
+  também vencem os esforços do global (PLANEJAMENTO 8.3); o rastreio fino de dependências vem no G01.
+- PRC-04: mudança no modelo torna desatualizadas todas as folhas, emitidas ou não; as emitidas passam a
+  "Atualizar" (G11). O plano mostra as duas contagens.
 """
 from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 from estructo.modelo.emissao import EMITIDA
 from estructo.modelo.registro_processamento import RegistroProcessamento
@@ -51,27 +56,39 @@ def _resumo(dados) -> str:
     return hashlib.sha256(json.dumps(dados, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
+EDIFICIO = "edificio"     # chave da assinatura dos dados do edifício (ids das plantas são uuid)
+FORA_DA_ASSINATURA = {"nome", "detalhar", "anotacoes", "folhas", "processamento", "justificativa_cobrimento"}
+
+
+def _sem(obj, *excluir) -> dict:
+    """Dados do objeto sem o que não muda esforço (nomes, documentação) e sem as listas tratadas à parte."""
+    fora = FORA_DA_ASSINATURA | set(excluir)
+    return {k: v for k, v in asdict(obj).items() if k not in fora}
+
+
 def assinatura_formas(edificio, pavimento) -> str:
-    """Geometria da planta de fôrmas de um pavimento: a própria planta, as vigas dela e os pilares que têm lance
-    nela (ou nascem e morrem nela). Muda quando a forma muda; não muda com nomes."""
-    vigas = sorted((v.id, v.alinhamento, v.b, v.h, v.dfs, v.excentricidade) for v in pavimento.vigas)
-    pilares = []
-    for p in edificio.pilares:
-        lance = p.lance(pavimento.id)
-        if lance is None and pavimento.id not in (p.nasce_pavimento_id, p.morre_pavimento_id):
-            continue
-        pilares.append((p.id, p.x, p.y, p.angulo, p.forma, p.insercao, p.revestimento, p.nasce_em,
-                        p.nasce_pavimento_id, p.morre_pavimento_id, p.desnivel_topo, p.rebaixo_base,
-                        (lance.b, lance.h) if lance else None))
-    return _resumo([pavimento.cota, pavimento.altura, pavimento.repeticoes, pavimento.tipo, vigas, sorted(pilares)])
+    """Planta de fôrmas de um pavimento: a planta, as vigas dela e os pilares que passam nela (lance, nascimento ou
+    morte). Muda com qualquer dado de cálculo; não muda com nomes."""
+    vigas = sorted((_sem(v) for v in pavimento.vigas), key=lambda d: d["id"])
+    pilares = sorted((_sem(p) for p in edificio.pilares
+                      if p.lance(pavimento.id) is not None
+                      or pavimento.id in (p.nasce_pavimento_id, p.morre_pavimento_id)), key=lambda d: d["id"])
+    return _resumo([_sem(pavimento, "vigas"), vigas, pilares])
+
+
+def assinatura_edificio(edificio) -> str:
+    """Dados do edifício que entram nos esforços (materiais, modelo, corpos, juntas, vento, fundação) e o conjunto de
+    pilares (um pilar sem lance em nenhuma planta também conta)."""
+    return _resumo([_sem(edificio, "pavimentos", "pilares", "id"), sorted(p.id for p in edificio.pilares)])
 
 
 def assinaturas(edificio) -> dict[str, str]:
-    return {p.id: assinatura_formas(edificio, p) for p in edificio.pavimentos}
+    return {EDIFICIO: assinatura_edificio(edificio), **{p.id: assinatura_formas(edificio, p) for p in edificio.pavimentos}}
 
 
 def plantas_alteradas(edificio, registro: RegistroProcessamento) -> list[str]:
-    """Ids das plantas cuja forma mudou depois do último global (inclui plantas novas e removidas)."""
+    """Ids das plantas cuja forma mudou depois do último global (inclui plantas novas e removidas) e EDIFICIO
+    quando mudaram os dados do edifício."""
     atuais = assinaturas(edificio)
     return sorted(k for k in set(atuais) | set(registro.formas) if atuais.get(k) != registro.formas.get(k))
 
@@ -99,7 +116,8 @@ class Plano:
     itens: tuple[ItemPlano, ...]
     bloqueio: str = ""                    # vazio = pode rodar
     plantas_alteradas: tuple[str, ...] = ()
-    folhas_a_atualizar: int = 0           # folhas emitidas que passam a "Atualizar" (PRC-04, G11)
+    folhas_desatualizadas: int = 0        # todas as folhas, emitidas ou não (PRC-04)
+    folhas_a_atualizar: int = 0           # dessas, as emitidas, que passam a "Atualizar" (G11)
 
     @property
     def roda(self) -> list[str]:
@@ -113,28 +131,30 @@ class Plano:
 def montar_plano(edificio, registro: RegistroProcessamento, escopo: str = GLOBAL, grupos=CHAVES,
                  pavimento_id: str = "") -> Plano:
     alteradas = tuple(plantas_alteradas(edificio, registro)) if registro.existe else ()
-    folhas = sum(1 for f in edificio.folhas if f.status == EMITIDA) if alteradas else 0
+    folhas = len(edificio.folhas) if alteradas else 0
+    emitidas = sum(1 for f in edificio.folhas if f.status == EMITIDA) if alteradas else 0
     nomes = {p.id: p.nome for p in edificio.pavimentos}
+    rotulos = {**nomes, EDIFICIO: "dados do edifício"}
     if not registro.existe:
         motivo_global = "nunca processado"
     elif alteradas:
-        lista = ", ".join(nomes.get(k, "planta removida") for k in alteradas)
-        motivo_global = f"planta de fôrmas alterada ({lista})"
+        lista = ", ".join(rotulos.get(k, "planta removida") for k in alteradas)
+        motivo_global = f"modelo alterado ({lista})"
     else:
         motivo_global = "dependências ainda não rastreadas (G01): roda de novo por segurança"
     if escopo == GLOBAL:
         itens = tuple(ItemPlano(c, RODA, motivo_global) if c in grupos else ItemPlano(c, FORA, "")
                       for c in CHAVES)
         return Plano(GLOBAL, itens, "" if any(c in grupos for c in CHAVES) else "Escolha ao menos um grupo.",
-                     alteradas, folhas)
+                     alteradas, folhas, emitidas)
     # PRC-03: o pavimento isolado usa os esforços do global; sem global atual, fica bloqueado
     if pavimento_id not in nomes:
         bloqueio = "Escolha a planta a processar."
     elif not registro.existe:
         bloqueio = "Nunca houve processamento global: ele é obrigatório antes do processamento do pavimento."
     elif alteradas:
-        bloqueio = ("A planta de fôrmas mudou depois do último processamento global; o global é obrigatório "
-                    "para atualizar os esforços.")
+        bloqueio = ("O modelo (planta de fôrmas ou dados do edifício) mudou depois do último processamento "
+                    "global; o global é obrigatório para atualizar os esforços.")
     else:
         bloqueio = ""
     itens = tuple(
@@ -145,4 +165,4 @@ def montar_plano(edificio, registro: RegistroProcessamento, escopo: str = GLOBAL
         for c in CHAVES)
     if not bloqueio and not any(c in grupos for c in DO_PAVIMENTO):
         bloqueio = "Escolha lajes, vigas ou pilares."
-    return Plano(PAVIMENTO, itens, bloqueio, alteradas, folhas)
+    return Plano(PAVIMENTO, itens, bloqueio, alteradas, folhas, emitidas)

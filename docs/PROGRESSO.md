@@ -18,6 +18,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   recolhido com marcação e âncora dos menus; árvore; título da obra; caminho da pasta). Capturas da D.3 refeitas com
   configurações limpas (`tools/capturar.py` não lê mais as do usuário). Suíte: 607 testes. Revisor: aprovado na
   rodada 2 (rodada 1 reprovou o caminho cortado no começo).
+- No CI (Windows, offscreen) os botões dos grupos recolhidos medem cerca do dobro do Linux; em 1100 px a aba Modelo
+  fica com todos os grupos recolhidos e ainda passa da largura. Conferir no PC do Eng. Rodrigo em tela estreita.
 - Para a lista: pasta atual mais larga que o painel ainda é recortada sem "…"; largura mínima da janela ~1212 px;
   "em Ocorrências" saiu da mensagem de estado (fica na dica).
 

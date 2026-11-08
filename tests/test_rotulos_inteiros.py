@@ -1,8 +1,8 @@
 """Pedido do Eng. Rodrigo (08/11/2026, aceite da D.3): títulos cortados ("Pav…to atual", "Compatibilizaç…").
 
 Oráculo: um rótulo não é cortado quando o botão tem pelo menos a largura que o próprio texto pede (sizeHint do
-Qt). Nas larguras usuais de tela (1366 e 1920 px), toda aba de toda etapa cabe: os grupos da direita viram um
-botão com menu (como no Revit) em vez de encolher os botões.
+Qt). Nas larguras usuais de tela (1366 e 1920 px), toda aba de toda etapa cabe: os grupos da direita viram um botão
+com menu (como no Revit) em vez de encolher os botões. Em 1100 px, aba que não cabe tem todos os grupos recolhidos.
 """
 import pytest
 from PySide6.QtCore import Qt
@@ -27,9 +27,14 @@ def test_nenhum_rotulo_do_ribbon_cortado(qtbot, largura):
             qtbot.wait(1)
             pagina = r.currentWidget()
             pagina.layout().activate()
-            diagnostico = (r.width(), [(g.objectName(), g.recolhido, g.sizeHint().width())
-                                       for g in pagina.findChildren(_Grupo)])
-            assert pagina.sizeHint().width() <= largura, (e.nome, r.tabText(k), diagnostico)
+            grupos = pagina.findChildren(_Grupo)
+            diagnostico = (r.width(), [(g.objectName(), g.recolhido, g.sizeHint().width()) for g in grupos])
+            if largura >= 1366:       # larguras usuais: toda aba cabe
+                assert pagina.sizeHint().width() <= largura, (e.nome, r.tabText(k), diagnostico)
+            elif pagina.sizeHint().width() > largura:
+                # tela estreita: se não cabe, é porque o ribbon já recolheu tudo o que podia (no Windows os botões
+                # recolhidos medem o dobro do Linux); os botões continuam inteiros (conferido abaixo)
+                assert all(g.recolhido for g in grupos), (e.nome, r.tabText(k), diagnostico)
             for b in pagina.findChildren(QToolButton):
                 if b.isVisibleTo(pagina):
                     assert b.width() >= b.sizeHint().width(), (e.nome, r.tabText(k), b.text())

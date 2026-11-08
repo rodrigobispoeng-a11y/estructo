@@ -136,6 +136,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Hipótese adotada (conservadora): sim. Entra na comparação tudo da planta, das vigas, dos pilares e do edifício,
   exceto o que comprovadamente não muda esforço: nomes, ids, anotações, folhas, a opção "detalhar" e a justificativa
   de cobrimento. Cargas e critérios ainda não entram (não há lançamento de cargas por elemento; os critérios ficam no
-  projeto) e passam a entrar com o rastreio de dependências do G01.
+  projeto) e passam a entrar com o rastreio de dependências do G01, junto com os dados do projeto que entram nos
+  esforços (cadastro de materiais: módulo, peso específico; seções; regiões).
 - Resolve com: o Eng. Rodrigo confirma, ou indica o que pode mudar sem exigir o global (ex.: armadura editada, G11).
 

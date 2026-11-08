@@ -1,6 +1,7 @@
 """Registro do último processamento global do edifício (D.2P, PRC-03). Sem Qt.
 
-Guarda a revisão do projeto e a assinatura da planta de fôrmas de cada pavimento no fim do global; o plano
+Guarda a revisão do projeto, a assinatura da planta de fôrmas de cada pavimento e a dos dados do edifício (chave
+"edificio") no fim do global; o plano
 (`estructo.processamento`) compara com a geometria atual para saber se o global é obrigatório. Só a execução
 (G05 em diante) grava aqui; até lá o registro fica vazio ("nunca processado").
 """
@@ -13,7 +14,7 @@ from dataclasses import dataclass, field
 class RegistroProcessamento:
     revisao: int = -1                                       # -1 = nunca processado
     data: str = ""
-    formas: dict[str, str] = field(default_factory=dict)   # pavimento_id → assinatura da forma
+    formas: dict[str, str] = field(default_factory=dict)   # pavimento_id (ou "edificio") → assinatura
 
     @property
     def existe(self) -> bool:

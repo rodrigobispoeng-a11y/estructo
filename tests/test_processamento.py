@@ -95,6 +95,7 @@ def test_documentacao_nao_vence_o_global():
     r = RegistroProcessamento()
     registrar_global(e, r, 1)
     e.nome, e.pilares[0].detalhar, e.justificativa_cobrimento = "Torre B", False, "x"
+    e.vento.observacao, e.vento.origem_v0 = "terreno plano", "informado pelo usuário"
     e.folhas.append(Folha("Detalhes"))
     assert plantas_alteradas(e, r) == []
 

@@ -79,7 +79,10 @@ def assinatura_formas(edificio, pavimento) -> str:
 def assinatura_edificio(edificio) -> str:
     """Dados do edifício que entram nos esforços (materiais, modelo, corpos, juntas, vento, fundação) e o conjunto de
     pilares (um pilar sem lance em nenhuma planta também conta)."""
-    return _resumo([_sem(edificio, "pavimentos", "pilares", "id"), sorted(p.id for p in edificio.pilares)])
+    dados = _sem(edificio, "pavimentos", "pilares", "id")
+    for texto in ("origem_v0", "observacao"):    # textos do vento não mudam esforço
+        dados["vento"].pop(texto, None)
+    return _resumo([dados, sorted(p.id for p in edificio.pilares)])
 
 
 def assinaturas(edificio) -> dict[str, str]:

@@ -28,6 +28,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   cobrimento, e os dados do edifício têm assinatura própria (DUVIDAS D-16). (2) PRC-04 lido errado: o plano contava
   só as folhas emitidas; agora mostra todas as desatualizadas e, delas, as emitidas que vão a "Atualizar". Teste do
   "Processar o pavimento" pela janela principal acrescentado.
+- Revisão (2ª rodada): APROVADO. Corrigidos: textos do vento fora da assinatura, docstring do registro, D-16 com os
+  dados do projeto (materiais, seções, regiões) como pendência do G01. Ficam na lista: registro gravado antes desta
+  versão marca "dados do edifício" como alterados (sem efeito antes do G05).
 - Pendência: as caixas desligadas (grupos do global no modo pavimento) aparecem marcadas iguais às ligadas; o tema
   não diferencia o estado desligado da caixa de seleção.
 

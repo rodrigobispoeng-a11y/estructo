@@ -18,7 +18,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   dimensionar; Resultados, Por quê? e Memorial repetem o ícone entre os elementos (mesmo comando).
 - Observação: `test_nenhum_rotulo_do_ribbon_cortado[500]` leva cerca de 75 s na suíte completa também no main
   (sozinho, 0,2 s): o primeiro `qtbot.wait` processa o acúmulo de widgets dos testes anteriores. Não é travamento.
-- Suíte: 733 passando.
+- Central de critérios (pedidos do Eng. Rodrigo, referência: editor de critérios do TQS): árvore à esquerda com os
+  critérios por elemento (`CATEGORIAS` e `da_categoria` em `estructo/criterios.py`: Gerais, Análise, Vigas, Pilares,
+  Lajes, Fundações, Formas, Armações, Desenho, Plotagem; um critério aparece em cada elemento que afeta). Formas,
+  Armações, Desenho e Plotagem ficam vazias até os motores trazerem critérios. "+ Edifício" põe um edifício numa
+  coluna ao lado do Padrão com o valor efetivo nele; as diferenças ficam em destaque (`comparar_com_padrao`).
+  Testes em `tests/test_criterios_por_elemento.py`. Captura `docs/capturas/criterios-por-elemento-comparacao.png`.
+- Suíte: 738 passando.
 
 ## 08/11/2026 — E.8 Roteiros dos casos CT-C1 a CT-C5 e CT-01 a CT-04 [validação]
 - `docs/validacao/casos/ROTEIROS-E8.md`: avaliação pelo nome dos edifícios de exemplo de `C:\TQSW\USUARIO\TESTE`

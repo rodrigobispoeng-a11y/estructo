@@ -7,6 +7,11 @@ a janela diz quais resultados e etapas serão invalidados. A norma do projeto ta
 D.2B.4 (ADR-0003, ACESSO-FERRAMENTAS 3.8): é a Central de critérios. O ⚙ de cada grupo do ribbon a
 abre filtrada nos critérios daquele grupo; o filtro "Alterados do padrão" mostra só os critérios
 com sobrescrita. Filtrar só esconde linhas: nada fora do filtro é perdido.
+
+Pedidos do Eng. Rodrigo de 08/11/2026 (referência: editor de critérios do TQS): à esquerda, a árvore separa os
+critérios por elemento (Gerais, Análise, Vigas, Pilares, Lajes, Fundações, Formas, Armações, Desenho, Plotagem);
+"+ Edifício" põe um edifício do projeto numa coluna ao lado do Padrão, com o valor efetivo nele e as diferenças
+em destaque.
 """
 from __future__ import annotations
 
@@ -14,10 +19,10 @@ import copy
 import datetime
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QUndoCommand
+from PySide6.QtGui import QBrush, QColor, QUndoCommand
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QPushButton,
-    QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QComboBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton, QSplitter,
+    QStackedWidget, QTableWidget, QTableWidgetItem, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from estructo import criterios as cr
@@ -31,6 +36,7 @@ from estructo_ui.tema import CORES
 ESCOPOS_NA_TELA = ("escritório", "edifício", "pavimento")   # elementos ainda não existem no modelo
 COLUNAS_LISTA = ("Critério", "Valor efetivo", "Padrão", "Faixa", "Item (NBR 6118)", "Sobrescritas", "De onde vem")
 TODOS, ALTERADOS, ASSUNTO = "todos", "alterados", "assunto"
+TODAS_CATEGORIAS = "Todos os critérios"
 AVISO_2014 = ("Perfil NBR 6118:2014 só para validar contra o TQS (V22/V23/V25 usam 2014). "
               "Projeto novo usa a NBR 6118:2023 + Emenda 2026.")
 
@@ -78,7 +84,37 @@ class JanelaCriterios(QDialog):
         self.nomes = {k: v for d in self.alvos.values() for k, v in d.items() if k}
         opcoes_alvo = ("—", *self.alvos["edifício"].values(), *self.alvos["pavimento"].values())
 
-        coluna = QVBoxLayout(self)
+        externo = QVBoxLayout(self)
+        divisor = QSplitter(Qt.Orientation.Horizontal)
+        divisor.setChildrenCollapsible(False)
+        externo.addWidget(divisor, 1)
+        # árvore por elemento (pedido de 08/11/2026)
+        self.arvore = QTreeWidget()
+        self.arvore.setObjectName("arvoreCriterios")
+        self.arvore.setHeaderHidden(True)
+        raiz = QTreeWidgetItem([f"{TODAS_CATEGORIAS} ({len(cr.CATALOGO)})"])
+        raiz.setData(0, Qt.ItemDataRole.UserRole, TODAS_CATEGORIAS)
+        self.arvore.addTopLevelItem(raiz)
+        self.itens_categoria: dict[str, QTreeWidgetItem] = {TODAS_CATEGORIAS: raiz}
+        for categoria in cr.CATEGORIAS:
+            n = len(cr.da_categoria(categoria))
+            item = QTreeWidgetItem([f"{categoria} ({n})" if n else f"{categoria} (vazio)"])
+            item.setData(0, Qt.ItemDataRole.UserRole, categoria)
+            if not n:
+                item.setForeground(0, QBrush(QColor(CORES.texto_desabilitado)))
+                item.setToolTip(0, "Os critérios deste elemento entram com o motor correspondente.")
+            raiz.addChild(item)
+            self.itens_categoria[categoria] = item
+        raiz.setExpanded(True)
+        self.arvore.setCurrentItem(raiz)
+        self.arvore.setMinimumWidth(190)
+        divisor.addWidget(self.arvore)
+        corpo = QWidget()
+        divisor.addWidget(corpo)
+        divisor.setStretchFactor(1, 1)
+        divisor.setSizes([210, 850])
+        coluna = QVBoxLayout(corpo)
+        coluna.setContentsMargins(0, 0, 0, 0)
         topo = QFormLayout()
         self.norma = QComboBox()
         self.norma.setObjectName("normaProjeto")
@@ -95,6 +131,32 @@ class JanelaCriterios(QDialog):
             ASSUNTO if self._chaves_assunto else ALTERADOS if so_alterados else TODOS))
         topo.addRow("Mostrar", self.filtro)
         coluna.addLayout(topo)
+        # comparação lado a lado com o padrão (pedido de 08/11/2026, como o "+ Edifício" do TQS)
+        self.comparados: list[str] = []
+        comparar = QHBoxLayout()
+        rotulo_comparar = QLabel("Comparar com o padrão:")
+        comparar.addWidget(rotulo_comparar)
+        self.botao_mais_edificio = QToolButton()
+        self.botao_mais_edificio.setObjectName("maisEdificio")
+        self.botao_mais_edificio.setText("+ Edifício")
+        self.botao_mais_edificio.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.menu_mais_edificio = QMenu(self.botao_mais_edificio)
+        self.menu_mais_edificio.aboutToShow.connect(self._montar_menu_comparar)
+        self.botao_mais_edificio.setMenu(self.menu_mais_edificio)
+        comparar.addWidget(self.botao_mais_edificio)
+        self.botao_menos_edificio = QToolButton()
+        self.botao_menos_edificio.setObjectName("menosEdificio")
+        self.botao_menos_edificio.setText("− Edifício")
+        self.botao_menos_edificio.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.menu_menos_edificio = QMenu(self.botao_menos_edificio)
+        self.menu_menos_edificio.aboutToShow.connect(self._montar_menu_tirar)
+        self.botao_menos_edificio.setMenu(self.menu_menos_edificio)
+        comparar.addWidget(self.botao_menos_edificio)
+        self.resumo_comparacao = QLabel()
+        self.resumo_comparacao.setObjectName("resumoComparacao")
+        self.resumo_comparacao.setStyleSheet(f"color:{CORES.texto_secundario};")
+        comparar.addWidget(self.resumo_comparacao, 1)
+        coluna.addLayout(comparar)
         self.aviso_norma = faixa_aviso(AVISO_2014)
         coluna.addWidget(self.aviso_norma)
 
@@ -161,9 +223,10 @@ class JanelaCriterios(QDialog):
         coluna.addWidget(self.pendencias)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")
-        coluna.addWidget(self.barra)
+        externo.addWidget(self.barra)
 
         self.lista.currentCellChanged.connect(lambda r, *_: self._mostrar_sobrescritas(r))
+        self.arvore.currentItemChanged.connect(lambda *_: self._aplicar_filtro())
         self.norma.activated.connect(lambda *_: self._atualizar())
         self.filtro.currentIndexChanged.connect(lambda *_: self._aplicar_filtro())
         self.botao_adicionar.clicked.connect(self.adicionar)
@@ -229,6 +292,8 @@ class JanelaCriterios(QDialog):
     def _aplicar_filtro(self) -> None:
         modo = self.filtro.currentData()
         criterios = self.criterios()
+        categoria = self.categoria_atual()
+        da_categoria = None if categoria == TODAS_CATEGORIAS else set(cr.da_categoria(categoria))
         for r, d in enumerate(cr.CATALOGO):
             if modo == ASSUNTO:
                 mostrar = d.chave in self._chaves_assunto
@@ -236,6 +301,8 @@ class JanelaCriterios(QDialog):
                 mostrar = any(c.chave == d.chave for c in criterios)
             else:
                 mostrar = True
+            if da_categoria is not None:
+                mostrar = mostrar and d.chave in da_categoria
             self.lista.setRowHidden(r, not mostrar)
         visiveis = [r for r in range(len(cr.CATALOGO)) if not self.lista.isRowHidden(r)]
         self.grupo_sobrescritas.setEnabled(bool(visiveis))
@@ -245,8 +312,49 @@ class JanelaCriterios(QDialog):
                 atual = visiveis[0]
                 self.lista.selectRow(atual)
             self._mostrar_sobrescritas(atual)
-        else:
+        elif da_categoria is not None and not da_categoria:
+            self.grupo_sobrescritas.setTitle(f"{categoria}: ainda sem critérios no catálogo")
+        elif modo == ALTERADOS:
             self.grupo_sobrescritas.setTitle("Nenhum critério alterado do padrão neste projeto")
+        else:
+            self.grupo_sobrescritas.setTitle("Nenhum critério neste filtro")
+
+    def categoria_atual(self) -> str:
+        item = self.arvore.currentItem() if hasattr(self, "arvore") else None
+        return item.data(0, Qt.ItemDataRole.UserRole) if item is not None else TODAS_CATEGORIAS
+
+    def mostrar_categoria(self, categoria: str) -> None:
+        self.arvore.setCurrentItem(self.itens_categoria[categoria])
+
+    # --- comparação com o padrão -------------------------------------------------------
+    def _montar_menu_comparar(self) -> None:
+        self.menu_mais_edificio.clear()
+        livres = [(i, n) for i, n in self.alvos["edifício"].items() if i not in self.comparados]
+        if not livres:
+            self.menu_mais_edificio.addAction("Todos os edifícios já estão na comparação").setEnabled(False)
+        for ident, nome in livres:
+            self.menu_mais_edificio.addAction(nome, lambda i=ident: self.comparar_edificio(i))
+
+    def _montar_menu_tirar(self) -> None:
+        self.menu_menos_edificio.clear()
+        for ident in self.comparados:
+            self.menu_menos_edificio.addAction(self.alvos["edifício"][ident],
+                                               lambda i=ident: self.tirar_da_comparacao(i))
+
+    def comparar_edificio(self, ident: str) -> None:
+        if ident in self.alvos["edifício"] and ident not in self.comparados:
+            self.comparados.append(ident)
+            self._atualizar()
+
+    def tirar_da_comparacao(self, ident: str) -> None:
+        if ident in self.comparados:
+            self.comparados.remove(ident)
+            self._atualizar()
+
+    def colunas(self) -> list[str]:
+        """Títulos da lista: as colunas dos edifícios comparados ficam logo depois do Padrão."""
+        nomes = [f"Edifício: {self.alvos['edifício'][i]}" for i in self.comparados]
+        return [*COLUNAS_LISTA[:3], *nomes, *COLUNAS_LISTA[3:]]
 
     def chave_atual(self) -> str:
         r = self.lista.currentRow()
@@ -275,7 +383,27 @@ class JanelaCriterios(QDialog):
                                          f"(etapas: {etapas})")
 
     def _preencher_lista(self, criterios: list[Criterio], norma: str) -> None:
+        titulos = self.colunas()
+        if self.lista.columnCount() != len(titulos):
+            self.lista.setColumnCount(len(titulos))
+        self.lista.setHorizontalHeaderLabels(titulos)
+        n_comp = len(self.comparados)
+        destaque = QBrush(QColor(CORES.ambar_fundo))
+        diferencas = {i: cr.comparar_com_padrao(criterios, norma, i) for i in self.comparados}
         for r, d in enumerate(cr.CATALOGO):
+            for k, ident in enumerate(self.comparados):
+                valor = cr.valor_efetivo(d.chave, criterios, norma, edificio=ident).valor
+                item = QTableWidgetItem(_num(valor))
+                item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                if d.chave in diferencas[ident]:
+                    item.setBackground(destaque)
+                    fonte = item.font()
+                    fonte.setBold(True)
+                    item.setFont(fonte)
+                    item.setToolTip(f"Difere do padrão ({_num(d.padrao)})")
+                else:
+                    item.setToolTip("Igual ao padrão")
+                self.lista.setItem(r, 3 + k, item)
             efetivo = cr.valor_efetivo(d.chave, criterios, norma, nomes=self.nomes)
             n = sum(1 for c in criterios if c.chave == d.chave)
             textos = (d.rotulo, _num(efetivo.valor), _num(d.padrao), f"{_num(d.minimo)} a {_num(d.maximo)}",
@@ -285,15 +413,27 @@ class JanelaCriterios(QDialog):
             for k, texto in enumerate(textos):
                 item = QTableWidgetItem(texto)
                 item.setToolTip(texto)
+                coluna_tela = k if k < 3 else k + n_comp
                 if k in (1, 2, 5):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 if k == 1 and efetivo.escopo != "padrão":
                     fonte = item.font()
                     fonte.setBold(True)
                     item.setFont(fonte)
-                self.lista.setItem(r, k, item)
+                self.lista.setItem(r, coluna_tela, item)
         self.lista.resizeColumnsToContents()
-        self.lista.horizontalHeader().setSectionResizeMode(len(COLUNAS_LISTA) - 1, QHeaderView.ResizeMode.Stretch)
+        cabecalho = self.lista.horizontalHeader()
+        for k in range(len(titulos)):
+            cabecalho.setSectionResizeMode(k, QHeaderView.ResizeMode.Interactive)
+        cabecalho.setSectionResizeMode(len(titulos) - 1, QHeaderView.ResizeMode.Stretch)
+        if self.comparados:
+            partes = [f"{self.alvos['edifício'][i]}: "
+                      + (f"{len(diferencas[i])} critério(s) diferente(s) do padrão" if diferencas[i] else "igual ao padrão")
+                      for i in self.comparados]
+            self.resumo_comparacao.setText(" • ".join(partes))
+        else:
+            self.resumo_comparacao.setText("nenhum edifício na comparação")
+        self.botao_menos_edificio.setEnabled(bool(self.comparados))
 
     def _atualizar(self) -> None:
         criterios, norma = self.criterios(), self.norma.currentText()

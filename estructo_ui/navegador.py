@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
-    QComboBox, QHBoxLayout, QLabel, QLineEdit, QSplitter, QToolBar, QToolButton, QTreeWidget, QTreeWidgetItem,
+    QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSizePolicy, QSplitter, QToolBar, QToolButton, QTreeWidget, QTreeWidgetItem,
     QVBoxLayout, QWidget,
 )
 
@@ -391,7 +391,18 @@ class PainelItens(QWidget):
         self._linha_caminho = QHBoxLayout(self.caminho)
         self._linha_caminho.setContentsMargins(6, 2, 6, 2)
         self._linha_caminho.setSpacing(0)
-        coluna.addWidget(self.caminho)
+        # caminho inteiro, sem "Compati…ção": rola na horizontal e mostra o fim (a pasta atual)
+        self.rolagem_caminho = QScrollArea()
+        self.rolagem_caminho.setObjectName("rolagemCaminho")
+        self.rolagem_caminho.setWidget(self.caminho)
+        self.rolagem_caminho.setWidgetResizable(True)
+        self.rolagem_caminho.setFrameShape(QFrame.Shape.NoFrame)
+        self.rolagem_caminho.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.rolagem_caminho.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.rolagem_caminho.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        barra = self.rolagem_caminho.horizontalScrollBar()
+        barra.rangeChanged.connect(lambda _a, b: barra.setValue(b))   # a pasta atual fica à vista
+        coluna.addWidget(self.rolagem_caminho)
         self.busca = QLineEdit()
         self.busca.setObjectName("buscaPasta")
         self.busca.setPlaceholderText("Buscar na pasta…")
@@ -463,10 +474,13 @@ class PainelItens(QWidget):
             botao.setText(rotulo)
             botao.setAutoRaise(True)
             botao.setObjectName("botaoCaminho")
+            botao.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             botao.clicked.connect(lambda _=False, d=dado: self.pastaEscolhida.emit(d))
             self._linha_caminho.addWidget(botao)
             self.botoes_caminho.append(botao)
         self._linha_caminho.addStretch(1)
+        self.caminho.adjustSize()
+        self.rolagem_caminho.setFixedHeight(self.caminho.sizeHint().height())
 
     def filtrar(self, texto: str) -> None:
         termo = texto.strip().lower()

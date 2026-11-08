@@ -16,9 +16,9 @@ from datetime import date
 from pathlib import Path
 
 from PySide6.QtCore import QModelIndex, QSettings, QSize, Qt, QTimer
-from PySide6.QtGui import QActionGroup, QKeySequence, QShortcut, QStandardItem, QStandardItemModel, QUndoStack
+from PySide6.QtGui import QActionGroup, QKeySequence, QPainter, QShortcut, QStandardItem, QStandardItemModel, QUndoStack
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
+    QCheckBox, QComboBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QHeaderView, QLabel, QSizePolicy, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
     QFileDialog, QMessageBox,
     QTabBar, QTabWidget, QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
 )
@@ -78,6 +78,29 @@ def configuracoes_do_usuario() -> QSettings:
     return QSettings("EstructoCalc", "Estructo")
 
 
+class RotuloEncurtavel(QLabel):
+    """Rótulo que cede a largura e encurta com "…" no fim; o texto inteiro fica em text() e na dica. Usado no
+    ambiente da barra azul, para o título da obra nunca ser cortado (pedido de 08/11/2026)."""
+
+    def __init__(self, texto: str = "") -> None:
+        super().__init__(texto)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+
+    def setText(self, texto: str) -> None:  # noqa: N802 (nome do Qt)
+        super().setText(texto)
+        self.setToolTip(texto)
+
+    def minimumSizeHint(self):  # noqa: N802
+        return QSize(0, super().minimumSizeHint().height())
+
+    def paintEvent(self, _evento) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setPen(self.palette().color(self.foregroundRole()))
+        texto = self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, self.contentsRect().width())
+        p.drawText(self.contentsRect(), int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft), texto)
+        p.end()
+
+
 class BarraTopo(QWidget):
     def __init__(self) -> None:
         super().__init__()
@@ -108,19 +131,19 @@ class BarraTopo(QWidget):
         linha.addWidget(logo)
         self.titulo = QLabel(f"{TITULO} | {SEM_PROJETO}")
         self.titulo.setObjectName("tituloObra")
+        self.titulo.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)   # o nome da obra não encolhe
         linha.addWidget(self.titulo)
         separador = QLabel("|")
         separador.setObjectName("ambiente")
         linha.addWidget(separador)
-        self.ambiente = QLabel("")
+        self.ambiente = RotuloEncurtavel("")
         self.ambiente.setObjectName("ambiente")
-        linha.addWidget(self.ambiente)
-        linha.addStretch(1)
+        linha.addWidget(self.ambiente, 1)
         rotulo_pavimento = QLabel("Pavimento")
         linha.addWidget(rotulo_pavimento)
         self.pavimento = QComboBox()
         self.pavimento.setObjectName("seletorPavimento")
-        self.pavimento.setMinimumWidth(180)
+        self.pavimento.setMinimumWidth(150)
         self.pavimento.setToolTip("Pavimento de trabalho (vale em todas as etapas)")
         linha.addWidget(self.pavimento)
         linha.addSpacing(12)
@@ -308,11 +331,16 @@ class JanelaPrincipal(QMainWindow):
         self.arvore.setModel(self.modelo_arvore)
         self.arvore.setEditTriggers(QTreeView.EditTrigger.NoEditTriggers)
         self.arvore.expandAll()
+        # nomes inteiros (sem "Compatibilizaç…"): a coluna cresce com o texto e a árvore rola na horizontal
+        self.arvore.setTextElideMode(Qt.TextElideMode.ElideNone)
+        self.arvore.setIndentation(12)
+        self.arvore.header().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.arvore.header().setStretchLastSection(False)
         self.arvore.setSelectionMode(QTreeView.SelectionMode.ExtendedSelection)
         self.arvore.doubleClicked.connect(self._ao_clicar_duas_vezes)
         self.arvore.clicked.connect(self._ao_clicar_na_arvore)
         coluna.addWidget(self.arvore, 1)
-        caixa.setMinimumWidth(220)
+        caixa.setMinimumWidth(236)   # "Elementos especiais" inteiro no 3º nível (pedido de 08/11/2026)
         return caixa
 
     def _conteudo_itens_da_pasta(self) -> QWidget:
@@ -1345,6 +1373,7 @@ class JanelaPrincipal(QMainWindow):
     def _estado(self, nome_icone: str, texto: str) -> None:
         self.simbolo_estado.setPixmap(icone(nome_icone).pixmap(16, 16))
         self.texto_estado.setText(texto)
+        self.texto_estado.setToolTip(texto)
 
     def definir_projeto(self, projeto: Projeto | None, caminho=None) -> None:
         self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
@@ -1950,7 +1979,7 @@ class JanelaPrincipal(QMainWindow):
             mensagem = (f"Processamento bloqueado: resolva {len(impedimentos)} erro(s) em Ocorrências "
                         f"(o primeiro: {impedimentos[0].mensagem})")
             self.lista_processamento.addItem(mensagem)
-            self._estado("erro", f"Processamento bloqueado: {len(impedimentos)} erro(s) em Ocorrências")
+            self._estado("erro", f"Processamento bloqueado: {len(impedimentos)} erro(s)")
             return False
         e = self._edificio_selecionado()
         if e is None:

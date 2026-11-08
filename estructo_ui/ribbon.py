@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QFrame, QGridLayout, QHBoxLayout, QLabel, QTabWidget, QToolButton, QVBoxLayout, QWidget,
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QSizePolicy, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
 from estructo_ui.tema import CORES
@@ -460,7 +460,28 @@ class _Grupo(QWidget):
         super().__init__()
         self.lancador: QToolButton | None = None
         self.setObjectName(f"grupoRibbon_{grupo.nome}")
-        coluna = QVBoxLayout(self)
+        externo = QHBoxLayout(self)
+        externo.setContentsMargins(0, 0, 0, 0)
+        externo.setSpacing(0)
+        # Grupo recolhido (como no Revit e no Office): sem largura para todos os grupos, os da direita viram um botão
+        # com o nome do grupo e um menu com os comandos; assim nenhum rótulo é cortado ("Pav…to atual").
+        self.recolhido_botao = QToolButton()
+        self.recolhido_botao.setObjectName(f"grupoRecolhido_{grupo.nome}")
+        self.recolhido_botao.setText(quebrar_rotulo(grupo.nome))
+        self.recolhido_botao.setIcon(icone(grupo.itens[0].icone))
+        self.recolhido_botao.setIconSize(QSize(28, 28))
+        self.recolhido_botao.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+        self.recolhido_botao.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.recolhido_botao.setAutoRaise(True)
+        self.recolhido_botao.setToolTip(f"{grupo.nome}: comandos do grupo")
+        self.menu_recolhido = QMenu(self.recolhido_botao)
+        self.menu_recolhido.aboutToShow.connect(self._montar_menu)
+        self.recolhido_botao.setMenu(self.menu_recolhido)
+        self.recolhido_botao.hide()
+        externo.addWidget(self.recolhido_botao, 0, Qt.AlignmentFlag.AlignTop)
+        self.conteudo = QWidget()
+        externo.addWidget(self.conteudo)
+        coluna = QVBoxLayout(self.conteudo)
         coluna.setContentsMargins(4, 2, 4, 2)
         coluna.setSpacing(2)
         linha = QHBoxLayout()
@@ -476,6 +497,7 @@ class _Grupo(QWidget):
             botao.setToolTip("Modificar: encerra o comando (Esc)" if item.id == COMANDO_MODIFICAR else item.rotulo)
             botao.setAutoRaise(True)
             botao.clicked.connect(lambda _=False, i=item.id: ao_acionar(i))
+            botao.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)   # nunca encolhe nem corta o rótulo
             if item.tamanho == GRANDE:
                 botao.setText(quebrar_rotulo(item.rotulo))   # D.2R: duas linhas, como no Revit
                 botao.setIconSize(QSize(28, 28))
@@ -515,6 +537,23 @@ class _Grupo(QWidget):
             rodape.addWidget(self.lancador, 0, Qt.AlignmentFlag.AlignRight)
         coluna.addLayout(rodape)
 
+    @property
+    def recolhido(self) -> bool:
+        return self.conteudo.isHidden()
+
+    def recolher(self, sim: bool) -> None:
+        self.conteudo.setVisible(not sim)
+        self.recolhido_botao.setVisible(sim)
+
+    def _montar_menu(self) -> None:
+        self.menu_recolhido.clear()
+        for botao in self.botoes.values():
+            if botao.isHidden():          # comando de funcionalidade desligada
+                continue
+            acao = self.menu_recolhido.addAction(botao.icon(), botao.text().replace("\n", " "))
+            acao.setEnabled(botao.isEnabled())
+            acao.triggered.connect(botao.click)
+
 
 ALTURA_RIBBON = 130   # D.2R: rótulos grandes em duas linhas
 
@@ -551,7 +590,37 @@ class Ribbon(QTabWidget):
         # Uma aba contextual abre o painel enquanto estiver à vista, como no Revit.
         self.minimizado = False
         self.tabBarDoubleClicked.connect(lambda _i: self.minimizar(not self.minimizado))
+        self.currentChanged.connect(lambda _i: self.ajustar_grupos())
         self.mostrar_etapa(etapas[0].numero)
+
+    def resizeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        super().resizeEvent(evento)
+        self.ajustar_grupos()
+
+    def ajustar_grupos(self, largura: int | None = None) -> None:
+        """Recolhe grupos da direita para a esquerda até a aba atual caber na largura (nenhum rótulo cortado)."""
+        pagina = self.currentWidget()
+        if pagina is None:
+            return
+        largura = self.width() if largura is None else largura
+        grupos = pagina.findChildren(_Grupo)
+        # largura somada à mão: o sizeHint da página só se atualiza depois do próximo ciclo de layout
+        larguras = {g: [g.conteudo.sizeHint().width(), g.recolhido_botao.sizeHint().width()] for g in grupos}
+        layout = pagina.layout()
+        margens = layout.contentsMargins()
+        itens = [layout.itemAt(k) for k in range(layout.count())]
+        widgets = [i.widget() for i in itens if i.widget() is not None]
+        fixo = (margens.left() + margens.right() + layout.spacing() * max(len(widgets) - 1, 0)
+                + sum(w.sizeHint().width() for w in widgets if not isinstance(w, _Grupo)))
+        recolher = set()
+        total = fixo + sum(w for w, _ in larguras.values())
+        for g in reversed(grupos):
+            if total <= largura:
+                break
+            recolher.add(g)
+            total += larguras[g][1] - larguras[g][0]
+        for g in grupos:
+            g.recolher(g in recolher)
 
     def minimizar(self, sim: bool) -> None:
         self.minimizado = bool(sim)

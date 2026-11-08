@@ -75,3 +75,26 @@ class TrocarEstado(QUndoCommand):
 
     def undo(self) -> None:
         self.restaurar(self.antes)
+
+
+class ComandoDominio(QUndoCommand):
+    """Borda do H.2: um comando de domínio (`estructo.modelo.comandos`) no `QUndoStack`.
+
+    O domínio executa no construtor (validação e rollback acontecem antes do push; se recusar,
+    `ComandoRecusado` sobe e nada entra na pilha). O primeiro `redo` do push não refaz nada;
+    os seguintes e os `undo` andam junto com as pilhas do `Historico`."""
+
+    def __init__(self, historico, diferenca) -> None:
+        super().__init__(diferenca.descricao)
+        self.historico = historico
+        self.diferenca = historico.executar(diferenca)
+        self._primeiro = True
+
+    def redo(self) -> None:
+        if self._primeiro:
+            self._primeiro = False
+            return
+        self.historico.refazer()
+
+    def undo(self) -> None:
+        self.historico.desfazer()

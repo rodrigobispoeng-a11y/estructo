@@ -93,7 +93,7 @@ class Pilar:
     flambagem_x: float = 1.0               # coeficiente de comprimento de flambagem
     flambagem_y: float = 1.0
     pe_direito_duplo: bool = False
-    revisao: int = 0                       # revisão do elemento (H.1); os comandos do H.2 avançam
+    revisao: int = 0                       # revisão do elemento (H.1); avançada pelo histórico no H.4
 
     def lance(self, pavimento_id: str) -> LancePilar | None:
         return next((lc for lc in self.lances if lc.pavimento_id == pavimento_id), None)

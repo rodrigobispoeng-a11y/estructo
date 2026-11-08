@@ -34,7 +34,7 @@ from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentac
 from estructo_ui.barra_opcoes import OPCOES_DO_COMANDO, BarraOpcoes
 from estructo_ui.busca import Resultado, buscar
 from estructo_ui.comandos import MENU_FERRAMENTAS, RegistroComandos
-from estructo_ui.desfazer import AlterarValor, InserirNaLista, TrocarEstado
+from estructo_ui.desfazer import AlterarValor, ComandoDominio, TrocarEstado
 from estructo_ui.janelas import elementos as jel
 from estructo_ui.inspector import Inspector
 from estructo_ui.navegador import (
@@ -42,6 +42,7 @@ from estructo_ui.navegador import (
     VistaPrincipal, alvo_do_item, disciplina_do_alvo, etapa_da_pasta, produtos_da_pasta,
 )
 from estructo.modelo import biblioteca
+from estructo.modelo.comandos import ComandoRecusado, Historico, criar
 from estructo_ui.janelas.biblioteca import JanelaAplicarBiblioteca, SubstituirPorBiblioteca
 from estructo_ui import preferencias as pref
 from estructo_ui.janelas.camadas import JanelaCamadas
@@ -314,6 +315,7 @@ class JanelaPrincipal(QMainWindow):
         coluna.addWidget(barra)
         self.modelo_arvore = QStandardItemModel()
         self.projeto: Projeto | None = None
+        self.historico = None          # Historico dos comandos de domínio (H.2), um por projeto
         self.caminho_projeto = None
         raiz = QStandardItem(icone("edificio"), SEM_PROJETO)
         self.item_projeto = raiz
@@ -738,8 +740,8 @@ class JanelaPrincipal(QMainWindow):
         pilar = jel.novo_pilar(e, self.projeto.padroes_titulo)
         if ajustar is not None:
             ajustar(pilar)                 # opções da barra, antes de entrar no desfazer
-        self.pilha_desfazer.push(InserirNaLista(f"Inserir {pilar.nome}", e.pilares, pilar))
-        self.projeto.registrar_alteracao()
+        if not self._executar_dominio(criar(e, pilar)):
+            return None
         self._selecionar_dado(("pilar", e.id, pilar.id))
         return pilar
 
@@ -753,10 +755,19 @@ class JanelaPrincipal(QMainWindow):
         viga = jel.nova_viga(pav, self.projeto.padroes_titulo)
         if ajustar is not None:
             ajustar(viga)
-        self.pilha_desfazer.push(InserirNaLista(f"Inserir {viga.nome}", pav.vigas, viga))
-        self.projeto.registrar_alteracao()
+        if not self._executar_dominio(criar(e, viga, pav.id)):
+            return None
         self._selecionar_dado(("viga", e.id, pav.id, viga.id))
         return viga
+
+    def _executar_dominio(self, diferenca) -> bool:
+        """Comando de domínio (H.2) no desfazer: valida e, se recusar, nada muda e a barra avisa."""
+        try:
+            self.pilha_desfazer.push(ComandoDominio(self.historico, diferenca))
+        except ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        return True
 
     def _edificio_de_trabalho(self):
         """Edifício do pavimento de trabalho (ou o primeiro)."""
@@ -1378,6 +1389,7 @@ class JanelaPrincipal(QMainWindow):
     def definir_projeto(self, projeto: Projeto | None, caminho=None) -> None:
         self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
         self.projeto, self.caminho_projeto = projeto, caminho
+        self.historico = Historico(projeto) if projeto is not None else None   # comandos de domínio (H.2)
         self.pilha_desfazer.clear()
         self.pilha_desfazer.setClean()
         self.atualizar_estado_do_projeto()

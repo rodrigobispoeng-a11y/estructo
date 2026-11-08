@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — E.6 Mapa dos parâmetros de calibração do TQS
+- `docs/validacao/parametros-calibracao.md`: 20 parâmetros do pórtico, 15 da grelha, 2 de trechos rígidos e os
+  arquivos de casos e combinações. Para cada um: chave do TQS, valor padrão da V22 lido na instalação (somente
+  leitura), efeito, equivalente no Estructo e caso calibrador. Proposta de CT-C1 a CT-C5 para o E.8.
+- Padrões que mais pesam na comparação: flexibilização viga–pilar ligada (LEPMOL 1,5; REDMOL 1,0), MULAXI 3 nos
+  casos verticais, divisor de torção 100 nas vigas e 6 nas barras de laje, redutores ELU 0,4/0,8/0,3 e ELS 1,0,
+  apoio elástico independente nas grelhas.
+- Já existem no Estructo: redutores ELU nos critérios (C.7), divisor de torção, engastes, mesa e vínculos elásticos
+  por elemento. O resto é do gerador do pórtico e da grelha (G02).
+- D-18 aberta: malha das lajes e `GRE_redtor` em arquivo de posição fixa; o CT-C3 confirma.
+- Pendências: nenhum código novo, só documento. Próximo: E.7 [validação], tolerâncias.
+
 ## 08/11/2026 — E.5 Protocolo TQS e esquema do manifesto de caso
 - `docs/validacao/PROTOCOLO-TQS.md`: papéis, o que fica no repositório privado `estructo-baselines`, configuração
   equivalente (VAL-00) com as decisões do delta (γp 1,2, vento NBR 6123:1988, KL3 = 3), fontes aceitas, organização

@@ -158,3 +158,17 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   lançadas. Não é escolha conservadora nem não conservadora: só a errada distorce todos os esforços em cerca de 2 %.
 - Resolve com: o Eng. Rodrigo diz como o escritório lança as cargas no TQS (em tf com g normal, ou em kN/10) e se o
   padrão do extrator deve ser 10.
+
+
+## D-18 — Valores de posição fixa nos arquivos de critério do TQS
+- Data: 08/11/2026. Item: E.6 (mapa dos parâmetros de calibração).
+- Pergunta: os arquivos de critério do TQS (`CRITPOR.DAT`, `CRITGRE.DAT`, `LAJEPLAN.DAT`) não dão o nome da
+  chave em cada linha. Dois valores do mapa não estão certos:
+  - o espaçamento da malha das lajes (`GRE_ESPACHORJP` e `GRE_ESPACVERJP`) aparece duas vezes no `LAJEPLAN.DAT`,
+    uma com 0 e outra com 35 cm;
+  - não está confirmado que o fator 1,0 da linha 3 do `CRITGRE.DAT` é o `GRE_redtor`.
+- Hipótese adotada: nenhuma. O caso calibrador CT-C3 mostra o valor efetivo no gerenciador de critérios do TQS, e o
+  manifesto do caso registra o valor usado. Não há escolha conservadora, porque o valor só serve para reproduzir o
+  modelo do TQS.
+- Resolve com: o Eng. Rodrigo abre os critérios de grelha de um edifício novo no TQS V22 e informa os dois valores,
+  ou o CT-C3 os registra.

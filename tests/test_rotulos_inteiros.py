@@ -67,3 +67,50 @@ def test_titulo_da_obra_inteiro_na_barra_azul(qtbot):
     b.layout().activate()
     assert b.titulo.width() >= b.titulo.sizeHint().width()
     assert b.ambiente.text().endswith("Colocar pilar") and b.ambiente.toolTip() == b.ambiente.text()
+
+
+def test_caminho_da_pasta_sem_corte_no_comeco(qtbot):
+    """Revisão: o caminho não pode sumir pela esquerda ("difícios › Torre"). As pastas do começo que não cabem vão para
+    o menu "…" e todo botão visível do caminho fica inteiro dentro do painel."""
+    from estructo_ui.navegador import PainelItens
+    p = PainelItens()
+    qtbot.addWidget(p)
+    caminho = [(n, n) for n in ("Edifícios", "Torre", "Tipo (×8)", "Fundação e infraestrutura", "Compatibilização (2)")]
+    p.resize(260, 300)
+    p.show()
+    p._montar_caminho(caminho)
+    qtbot.wait(1)
+    p.layout().activate()
+    p._linha_caminho.activate()
+    assert p.ocultas_no_caminho() > 0 and p.botao_reticencias.isVisible()
+    assert p.botoes_caminho[-1].isVisible()
+    for b in [p.botao_reticencias, *p.botoes_caminho]:
+        if b.isVisible():
+            assert b.x() >= 0 and b.x() + b.width() <= p.caminho.width(), b.text()
+            assert b.width() >= b.sizeHint().width(), b.text()
+    escolhidas = []
+    p.pastaEscolhida.connect(escolhidas.append)
+    menu = p.botao_reticencias.menu()
+    assert [a.text() for a in menu.actions()] == [n for n, _ in caminho[:p.ocultas_no_caminho()]]
+    menu.actions()[0].trigger()
+    assert escolhidas == ["Edifícios"]
+    p.resize(1200, 300)               # largo: caminho inteiro, sem "…"
+    qtbot.wait(1)
+    assert p.ocultas_no_caminho() == 0 and not p.botao_reticencias.isVisible()
+
+
+def test_menu_do_grupo_recolhido_copia_marcacao_e_ancora(qtbot):
+    r = Ribbon()
+    qtbot.addWidget(r)
+    r.mostrar_etapa(2)
+    r.ajustar_grupos(900)
+    g = [g for g in r.currentWidget().findChildren(_Grupo) if g.recolhido][-1]
+    chave, botao = next(iter(g.botoes.items()))
+    botao.setCheckable(True)
+    botao.setChecked(True)
+    g._montar_menu()
+    acao = g.menu_recolhido.actions()[0]
+    assert acao.isCheckable() and acao.isChecked()
+    assert r.ancora(chave) is g.recolhido_botao
+    r.ajustar_grupos(4000)
+    assert r.ancora(chave) is botao

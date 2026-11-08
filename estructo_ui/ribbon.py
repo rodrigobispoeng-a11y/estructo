@@ -552,6 +552,9 @@ class _Grupo(QWidget):
                 continue
             acao = self.menu_recolhido.addAction(botao.icon(), botao.text().replace("\n", " "))
             acao.setEnabled(botao.isEnabled())
+            acao.setCheckable(botao.isCheckable())
+            acao.setChecked(botao.isChecked())
+            acao.setToolTip(botao.toolTip())
             acao.triggered.connect(botao.click)
 
 
@@ -592,6 +595,15 @@ class Ribbon(QTabWidget):
         self.tabBarDoubleClicked.connect(lambda _i: self.minimizar(not self.minimizado))
         self.currentChanged.connect(lambda _i: self.ajustar_grupos())
         self.mostrar_etapa(etapas[0].numero)
+
+    def ancora(self, chave: str) -> QToolButton:
+        """Botão à vista para posicionar o menu de um comando: o próprio botão ou, com o grupo recolhido, o botão do
+        grupo."""
+        botao = self.botoes[chave]
+        grupo = botao.parent()
+        while grupo is not None and not isinstance(grupo, _Grupo):
+            grupo = grupo.parent()
+        return grupo.recolhido_botao if grupo is not None and grupo.recolhido else botao
 
     def resizeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
         super().resizeEvent(evento)

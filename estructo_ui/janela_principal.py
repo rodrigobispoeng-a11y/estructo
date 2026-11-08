@@ -545,7 +545,7 @@ class JanelaPrincipal(QMainWindow):
         return menu
 
     def _mostrar_menu_arranjo(self) -> None:
-        botao = self.ribbon.botoes["ver.lado_a_lado"]
+        botao = self.ribbon.ancora("ver.lado_a_lado")
         self._menu_arranjo = self.menu_arranjo()
         self._menu_arranjo.popup(botao.mapToGlobal(botao.rect().bottomLeft()))
 
@@ -567,7 +567,7 @@ class JanelaPrincipal(QMainWindow):
                 aba.definir_modelos(self.projeto.modelos_vista)
 
     def _mostrar_menu_paineis(self) -> None:
-        botao = self.ribbon.botoes["janela.paineis"]
+        botao = self.ribbon.ancora("janela.paineis")
         self.menu_paineis.popup(botao.mapToGlobal(botao.rect().bottomLeft()))
 
     # --- seleção ↔ inspector (B.6) --------------------------------------------------------

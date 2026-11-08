@@ -438,6 +438,13 @@ def criar(nome: str):
 
 def main() -> None:
     nome, destino = sys.argv[1], Path(sys.argv[2])
+    # capturas sempre com as configurações de fábrica (ribbon aberto etc.), nunca com as do usuário da máquina
+    import tempfile
+
+    from PySide6.QtCore import QSettings
+    limpo = tempfile.mkdtemp()
+    for formato in (QSettings.Format.NativeFormat, QSettings.Format.IniFormat):
+        QSettings.setPath(formato, QSettings.Scope.UserScope, limpo)
     app = QApplication.instance() or QApplication(sys.argv)
     aplicar_tema(app)
     tela = criar(nome)

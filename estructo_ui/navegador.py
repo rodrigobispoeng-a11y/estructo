@@ -509,8 +509,14 @@ class PainelItens(QWidget):
         larguras = [b.sizeHint().width() + (s.sizeHint().width() if s is not None else 0)
                     for b, s in zip(self.botoes_caminho, self._separadores)]
         reserva = self.botao_reticencias.sizeHint().width() + self.separador_reticencias.sizeHint().width()
+        ultimo = self.botoes_caminho[-1]
+        ultimo.setText(self._dados_caminho[-1][0])     # texto inteiro de volta antes de medir
+        ultimo.setToolTip("")
+        larguras[-1] = ultimo.sizeHint().width() + (self._separadores[-1].sizeHint().width()
+                                                    if self._separadores[-1] is not None else 0)
         ocultas = 0
-        if sum(larguras) > livre:
+        total = sum(larguras)
+        if total > livre:
             # esconde do começo até caber, mas a pasta atual (a última) sempre fica
             total = sum(larguras) + reserva
             while ocultas < len(larguras) - 1 and total > livre:
@@ -518,6 +524,12 @@ class PainelItens(QWidget):
                 ocultas += 1
             if ocultas and self._separadores[ocultas] is not None:
                 total -= self._separadores[ocultas].sizeHint().width()   # o "›" do menu ocupa o lugar dele
+        if total > livre:
+            # só a pasta atual já não cabe: encurta com "…" no fim e deixa o nome inteiro na dica
+            nome = self._dados_caminho[-1][0]
+            texto = ultimo.fontMetrics().horizontalAdvance(nome) - (total - livre)
+            ultimo.setText(ultimo.fontMetrics().elidedText(nome, Qt.TextElideMode.ElideRight, max(texto, 0)))
+            ultimo.setToolTip(nome)
         for i, (b, s) in enumerate(zip(self.botoes_caminho, self._separadores)):
             b.setVisible(i >= ocultas)
             if s is not None:
@@ -561,7 +573,7 @@ class PainelItens(QWidget):
         return [i.data(0, Qt.ItemDataRole.UserRole).titulo for i in self.produtos_visiveis()]
 
     def caminho_texto(self) -> str:
-        return " › ".join(b.text() for b in self.botoes_caminho)
+        return " › ".join(rotulo for rotulo, _ in self._dados_caminho)
 
     # --- eventos ---------------------------------------------------------------------------
     def _ao_clicar(self, item: QTreeWidgetItem, _coluna: int = 0) -> None:

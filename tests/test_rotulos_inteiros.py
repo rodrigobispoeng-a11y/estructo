@@ -94,6 +94,16 @@ def test_caminho_da_pasta_sem_corte_no_comeco(qtbot):
     assert [a.text() for a in menu.actions()] == [n for n, _ in caminho[:p.ocultas_no_caminho()]]
     menu.actions()[0].trigger()
     assert escolhidas == ["Edifícios"]
+    p.resize(p.minimumWidth(), 300)   # estreito: até a pasta atual encurta, com o nome inteiro na dica
+    qtbot.wait(1)
+    p._montar_caminho(caminho + [("Pasta com um nome realmente comprido demais para o painel", "x")])
+    ultimo = p.botoes_caminho[-1]
+    assert ultimo.isVisible() and ultimo.text().endswith("…")
+    assert ultimo.toolTip() == "Pasta com um nome realmente comprido demais para o painel"
+    p._linha_caminho.activate()
+    assert ultimo.x() + ultimo.width() <= p.caminho.width()
+    assert p.caminho_texto().endswith("comprido demais para o painel")
+    p._montar_caminho(caminho)
     p.resize(1200, 300)               # largo: caminho inteiro, sem "…"
     qtbot.wait(1)
     assert p.ocultas_no_caminho() == 0 and not p.botao_reticencias.isVisible()

@@ -617,6 +617,10 @@ class Ribbon(QTabWidget):
         largura = self.width() if largura is None else largura
         grupos = pagina.findChildren(_Grupo)
         # largura somada à mão: o sizeHint da página só se atualiza depois do próximo ciclo de layout
+        for g in grupos:   # botão recolhido nunca mostrado ainda não tem a fonte da folha de estilo
+            g.recolhido_botao.ensurePolished()
+            for w in g.findChildren(QWidget):
+                w.ensurePolished()
         larguras = {g: [g.conteudo.sizeHint().width(), g.recolhido_botao.sizeHint().width()] for g in grupos}
         layout = pagina.layout()
         margens = layout.contentsMargins()
@@ -633,6 +637,13 @@ class Ribbon(QTabWidget):
             total += larguras[g][1] - larguras[g][0]
         for g in grupos:
             g.recolher(g in recolher)
+        # conferência com o layout de verdade (fontes e estilos da plataforma): se ainda não cabe, recolhe mais um
+        for g in reversed(grupos):
+            layout.invalidate()
+            layout.activate()
+            if pagina.sizeHint().width() <= largura:
+                break
+            g.recolher(True)
 
     def minimizar(self, sim: bool) -> None:
         self.minimizado = bool(sim)

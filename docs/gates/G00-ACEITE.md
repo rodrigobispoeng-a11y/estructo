@@ -29,7 +29,7 @@ impedir o G01.
 | Aberto | Depende de | Efeito se ficar aberto |
 |---|---|---|
 | E.9b extratores do pórtico e da grelha | Processar o MODELO-PADRÃO-ESTRUCTO no TQS V22 | Só a comparação (K.7); o gerador analítico pode avançar |
-| Ficha do Predator (`tools/sistema.py`) | Rodar no notebook. Posso rodar daqui pela conexão com o computador, se autorizado | O ensaio do renderer (I.2) precisa dela |
+| Ficha do Predator (`tools/sistema.py`) | Rodar no notebook (E.3: só o Eng. Rodrigo; ele pode autorizar o agente a rodar pela conexão com o computador) | É evidência do G00 (hardware de referência); o ensaio do renderer (I.2) precisa dela |
 | F.1 (D-05 a D-08) e F.4 (DXFs) | Respostas e arquivos do Eng. Rodrigo | Só o desenho de armação (G03/G11A) |
 | D-16, D-18, D-19 | Conferência no TQS | D-18 entra no gerador de grelha (K.3) como parâmetro marcado |
 
@@ -51,9 +51,13 @@ do Qt (ADR-0006).
 
 ## 4. O que o Eng. Rodrigo decide
 
-1. Aceitar o G00 com os abertos da seção 2 (tag `g00-aceito`).
+1. Aceitar o G00 com os abertos da seção 2 (tag `g00-aceito`). O PLANEJAMENTO 16 só conclui um gate com
+   todas as evidências; aceitar com abertos é uma exceção consciente, em especial a ficha do Predator.
 2. Confirmar a ordem G01 → G02 → G05A → G05, adiando R1.
 3. Aprovar, corrigir ou recusar os ADRs propostos:
    - ADR-0004, formato do projeto (pacote SQLite);
    - ADR-0005, renderer 3D (ensaio entre VTK e three.js, escolha pelo resultado medido);
    - ADR-0006, geometria do modelador sem kernel B-rep até o G03, e planta em `QGraphicsView`.
+4. Aceitar o G05 em duas partes (K.8): gerador e ações agora, vento depois do G04. Também é exceção à
+   regra de gate completo.
+5. Adiantar a especificação do modelo analítico (K.1) para o G01 (H.4c), como pede o PLANEJAMENTO 16.

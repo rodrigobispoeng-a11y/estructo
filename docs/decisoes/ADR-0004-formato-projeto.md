@@ -28,9 +28,10 @@ grandes (PLANEJAMENTO 8.2 e 8.4). O formato precisa de:
 5. **Banco servidor (PostgreSQL).** Fora do escopo: o Estructo é desktop e local.
 
 ## Evidências
-- SQLite vem com o Python (`sqlite3`, versão 3.53 no ambiente de teste), é domínio público e é
-  documentado como formato de arquivo de aplicação (sqlite.org, "SQLite As An Application File
-  Format"). Transação com WAL e `backup()` cobrem gravação atômica e "Salvar como".
+- SQLite vem com o Python (`sqlite3`; a versão embutida no Python 3.13 do Windows será registrada no
+  H.5), é domínio público e é documentado como formato de arquivo de aplicação (sqlite.org, "SQLite
+  As An Application File Format"). A transação do SQLite dá a gravação atômica; o WAL só melhora a
+  concorrência; `backup()` cobre "Salvar como".
 - `numpy.save` grava arrays com tipo e forma; o hash do conteúdo identifica o resultado (8.3).
 - Medição a fazer no H.5: abrir, salvar uma alteração e reabrir um edifício sintético de 10
   pavimentos × 20 pilares × 30 vigas × 15 lajes, com tempos registrados no PROGRESSO.
@@ -63,6 +64,7 @@ Pacote SQLite com:
 - Dá para recuperar a sessão depois de uma queda pelo arquivo de trabalho local.
 
 ## Condição de revisão
-Rever se salvar uma alteração no edifício sintético do H.5 passar de 200 ms no Predator, se o
+Rever se salvar uma alteração no edifício sintético do H.5 passar de 200 ms no Predator (limite
+provisório, não está no PLANEJAMENTO), se o
 OneDrive corromper um arquivo nos testes de gravação, ou se a análise exigir arrays que não cabem na
 estratégia de pasta ao lado.

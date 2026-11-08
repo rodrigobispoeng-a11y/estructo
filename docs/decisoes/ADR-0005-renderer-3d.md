@@ -29,7 +29,7 @@ uma demonstração.
    falharem numa meta.
 4. **OpenGL próprio (QOpenGLWidget e moderngl, MIT).** Controle total, mas todo o resto (picking,
    corte, transparência ordenada, LOD) seria escrito do zero.
-5. **Excluídos.** Qt Quick 3D é GPL ou licença comercial da Qt. Qt3D foi descontinuado. O
+5. **Excluídos.** Qt Quick 3D é GPL ou licença comercial da Qt. Qt 3D está marcado como obsoleto no Qt 6. O
    visualizador oficial do Trimble Connect não atende o uso offline nem a atualização a cada edição
    (14.3); fica só como verificador externo de IFC.
 

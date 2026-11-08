@@ -13,9 +13,9 @@ vetorial 2D por ADR. Em 08/11/2026 o Eng. Rodrigo pediu para começar pelo model
    são extrusões de seção ou de polígono entre cotas (5.2). O recorte nos encontros é simplificado
    (viga até a face do pilar, laje até a face da viga) e marcado como tal. A planta de lançamento é
    uma vista Qt interativa, com snaps e seleção; as pranchas continuam esperando o G03.
-2. **Kernel B-rep já (OpenCascade via OCP, LGPL 2.1 com exceção).** Encontros exatos e sólidos
+2. **Kernel B-rep já (OpenCascade, LGPL 2.1 com exceção, pelos bindings OCP, Apache-2.0).** Encontros exatos e sólidos
    booleanos desde o início, mas é a decisão do G03 tomada sem o protótipo que o PLANEJAMENTO pede,
-   e cada edição custaria mais do que a meta de 100 ms.
+   e, por hipótese ainda não medida, cada edição poderia passar da meta de 100 ms.
 3. **Esperar o G03.** Respeita a ordem original, mas atrasa o que o Eng. Rodrigo pediu.
 
 ## Evidências
@@ -36,7 +36,8 @@ Alternativa 1. O kernel geométrico e o motor vetorial 2D continuam no G03, com 
 PLANEJAMENTO; quando escolhidos, substituem os encontros simplificados em segundo plano (5.2).
 
 ## Consequências
-- O G05A pode começar depois do G01 e do G02, sem o G03.
+- Se aprovado, o G05A pode começar depois do G01 e do G02, sem o G03; isso muda a dependência
+  "G05A depende de G02 e G03" do PLANEJAMENTO 16.
 - A geometria simplificada é marcada como tal no inspector e nos quantitativos.
 
 ## Condição de revisão

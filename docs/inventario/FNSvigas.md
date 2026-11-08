@@ -10,7 +10,7 @@
 | Commit conferido | `b46b3ca` (05/11/2026), 155 commits |
 | Nome e versão | VigaCalc 2.0.0 (antigo FNSvigas 1.0.1, Tkinter) |
 | Pilha | Streamlit 1.64, Python 3.11 ou mais novo (rodado em 3.13) |
-| Cópia no PC | `D:\OneDrive\PROJETOS\.PROGRAMAÇÃO\FNSvigas`: **não comparada**: este inventário leu o GitHub. Antes de trazer código, comparar o commit da pasta com `b46b3ca` (a pasta do PC pode ser lida só para leitura, como no BlocoCalc) |
+| Cópia no PC | `D:\OneDrive\PROJETOS\.PROGRAMAÇÃO\FNSvigas`: **não comparada**: este inventário leu o GitHub. Antes de trazer código, comparar o commit da pasta com `b46b3ca` |
 | Cópia dentro do FundaCalc | `fundacalc/apps/calcvigas/` (seção 6) |
 
 Tamanho: 79 arquivos `.py`, cerca de 17 mil linhas nos módulos da raiz. O maior é `memorial.py`, com 2,9 mil linhas.

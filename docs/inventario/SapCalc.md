@@ -10,7 +10,7 @@
 | Commit conferido | `f6ddaf0` (02/11/2026), 146 commits |
 | Versão | SapataCalc 1.x (interface 1.0 da família). Dossiês de validação de 0.1.0 a 1.2 em `docs/` |
 | Pilha | Streamlit 1.64, numpy 2.2.4, scipy 1.18.1, Python 3.13. Executável Windows em `executavel/` (PyInstaller) |
-| Cópia no PC | `D:\OneDrive\PROJETOS\.PROGRAMAÇÃO\SapCalc_v1.0.1` (referência visual do MuroCalc): **não comparada** (este inventário leu o GitHub; a pasta do PC pode ser lida só para leitura, como no BlocoCalc) |
+| Cópia no PC | `D:\OneDrive\PROJETOS\.PROGRAMAÇÃO\SapCalc_v1.0.1` (referência visual do MuroCalc): **não comparada** (este inventário leu o GitHub) |
 | Cópia dentro do FundaCalc | `fundacalc/apps/sapcalc/`, comparada no inventário do FundaCalc (E.1e) |
 
 Tamanho: 90 arquivos `.py` e 478 testes em 41 arquivos. É o app mais maduro da família:

@@ -9,7 +9,7 @@
 | Repositório | `rodrigobispoeng-a11y/Nokkentved` (GitHub), ramo `main` |
 | Commit conferido | `0afbdb7` (25/10/2026), 20 commits |
 | Pilha | Streamlit 1.64 e Python 3.13. Executável Windows por PyInstaller (`ReacaoEstacas.spec`, `gerar_exe.ps1`) e Docker para o Render (`Dockerfile`) |
-| Cópia no PC | `D:\OneDrive\PROJETOS\.PROGRAMAÇÃO\Nokkentved`: **não comparada** (este inventário leu o GitHub; a pasta do PC pode ser lida só para leitura, como no BlocoCalc) |
+| Cópia no PC | `D:\OneDrive\PROJETOS\.PROGRAMAÇÃO\Nokkentved`: **não comparada** (este inventário leu o GitHub) |
 | Cópia no FundaCalc | `fundacalc/blocos/` (01/11/2026). **É a versão mais nova**: o Nokkentved "passou a fazer parte do FundaCalc" (`ferramentas/importar_apps.py`). Ver a seção 6 |
 
 Tamanho: 11 arquivos `.py`. O motor tem 600 linhas.
@@ -49,7 +49,7 @@ O que `nokkentved.py` faz:
 
 **Resultado:** 30 testes passaram, em 7 s (as funções têm parâmetros). Nenhum falhou ou foi pulado. Ambiente: Python 3.13.18, Linux, pytest 9.2.0, com as versões do `requirements.txt`. Comando: `python -m pytest -q`.
 
-**Lacuna de oráculo:** os testes conferem leitura, nomenclatura, blocos de 1 e 2 estacas (contas à mão no próprio teste) e a soma das reações. **Não há exemplo resolvido de livro** do método de Nokkentved para blocos de 3 ou mais estacas com momento nas duas direções. Antes de usar o motor no Estructo, o teste precisa de um oráculo independente, com autor, edição e página. O BlocoCalc já tem um para o mesmo método de reações: o B4 (CRSI Design Guide, cap. 8; ver `BlocoCalc.md`, seção 4). Alternativas: Alonso ("Exercícios de fundações") ou Velloso e Lopes.
+**Lacuna de oráculo:** os testes conferem leitura, nomenclatura, blocos de 1 e 2 estacas (contas à mão no próprio teste) e a soma das reações. **Não há exemplo resolvido de livro** do método de Nokkentved para blocos de 3 ou mais estacas com momento nas duas direções. Antes de usar o motor no Estructo, o teste precisa de um oráculo independente, com autor, edição e página. Exemplos possíveis: CRSI Design Guide (cap. 8), Alonso ("Exercícios de fundações") ou Velloso e Lopes.
 
 ## 5. Dependências e licenças
 
@@ -89,6 +89,6 @@ O motor (`nokkentved.py` e `arranjos.py`) só usa a biblioteca padrão.
 | (fonte) | — | Usar `fundacalc/blocos/`, a versão mais nova (seção 6) |
 | Leitura do `ESFORCOS-ATUANTES.TXT` (`ler_esforcos_texto`, `mapa_colunas`, `caso_do_titulo`) | **Reaproveitar** no extrator do TQS (E.9) | Formato textual. Preservar a convenção `Convencao` e a simultaneidade por caso. Os testes já usam arquivo sintético |
 | Método de Nokkentved (`calcular_bloco`, travamentos) | **Reaproveitar** nas fundações em estacas (G08), com a fonte geotécnica do FundaCalc | Precisa de oráculo de livro para 3 ou mais estacas (seção 4). Converter para kN na borda (ADR-0001). Declarar o critério de combinação por carga admissível |
-| `arranjos.py` | **Reaproveitar** (G08) | Catálogo de arranjos padrão com e = 2,5·Ø. Conferir contra os arranjos dos blocos do FundaCalc/BlocoCalc para não ter dois catálogos |
+| `arranjos.py` | **Reaproveitar** (G08) | Catálogo de arranjos padrão com e = 2,5·Ø. Conferir contra os arranjos dos blocos do FundaCalc para não ter dois catálogos |
 | `lote.py`, `memorial.py` | **Referência** | O lote é ideia de tela. O memorial serve de modelo de conteúdo |
 | `app.py`, `iniciar.py`, `acesso_*`, `Dockerfile`, `.spec` | **Não entra** | Streamlit, publicação no site e empacotamento |

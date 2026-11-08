@@ -10,7 +10,7 @@
 | Commit conferido | `c4b71cf` (05/11/2026), 50 commits |
 | Versão | MuroCalc 1.2.0 (dossiês `VALIDACAO-1.0.0` a `1.2.0` em `docs/`) |
 | Pilha | Streamlit 1.64, numpy, scipy, shapely, ifcopenshell, openpyxl, Python 3.13. Vista 3D com three.js 0.160.0 embutido, sem CDN e com sha256 conferido em teste |
-| Cópia no PC | `D:\OneDrive\PROJETOS\.PROGRAMAÇÃO\MuroCalc`: **não comparada** (este inventário leu o GitHub; a pasta do PC pode ser lida só para leitura, como no BlocoCalc) |
+| Cópia no PC | `D:\OneDrive\PROJETOS\.PROGRAMAÇÃO\MuroCalc`: **não comparada** (este inventário leu o GitHub) |
 | Cópia dentro do FundaCalc | `fundacalc/apps/murocalc/`: 152 arquivos iguais fora dos imports. Faltam 4 ferramentas de `tools/` |
 
 É o maior app da família, com cerca de 45 mil linhas no pacote `murocalc/`. Tem 3.590 funções de teste e processo próprio: `CLAUDE.md`, `ROADMAP.md`, `PROGRESSO.md` e `DUVIDAS.md` com 224 dúvidas registradas. **É o modelo de processo mais próximo do Estructo.**

@@ -24,7 +24,6 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | LibreDWG | — | GPL-3.0+ | **Não** (GPL) | Descartada com a mudança de licença | DWG (G03): avaliar SDK da ODA (comercial) ou ODA File Converter |
 | CalculiX | — | GPL-2.0 (os cabeçalhos citam só a versão 2; conferir) | Só como programa separado, a confirmar | Candidata com ressalva | Solver (G04) |
 | Code_Aster | — | GPL-3.0 | Só como programa separado, a confirmar | Candidata com ressalva | Solver (G04) |
-| gmsh | — | GPL-2.0+ com exceções nomeadas; licença comercial dos autores | **Não** no mesmo processo (o módulo Python carrega a biblioteca); só como programa separado ou com licença comercial | Candidata com ressalva | Malha do MEF (G04), usada pelo BlocoCalc |
 | OpenSees | — | Licença própria da UC Berkeley | Só como referência | Não usar como dependência | Comparação |
 
 Pendências: a licença de cada candidata é conferida de novo na versão escolhida pelo ADR do gate.

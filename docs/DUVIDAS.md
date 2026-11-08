@@ -149,7 +149,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   - o SapataCalc oferece 9,80665, 10 ("cargas da NBR 6120 lançadas no TQS em kN/10, prática usual") ou 1 (arquivo
     já em kN), com 10 como padrão da tela;
   - o Nokkentved fica em tf e não converte.
-  - o BlocoCalc e o MuroCalc usam 9,80665, como o Estructo.
+  - o MuroCalc usa 9,80665, como o Estructo.
 
   Ao ler um `PORLID.TXT`, `ESFORCOS-ATUANTES.TXT` ou `GREANA01.LST` de um edifício em que as cargas foram lançadas
   como kN/10, qual fator usar?

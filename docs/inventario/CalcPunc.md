@@ -9,7 +9,7 @@
 | Repositório | `rodrigobispoeng-a11y/calcpunc` (GitHub), ramo `main` |
 | Commit conferido | `e3e22f7` (01/11/2026), 41 commits |
 | Pilha | Streamlit 1.64, Python 3.11 ou mais novo (rodado em 3.13) |
-| Cópia no PC | `D:\OneDrive\PROJETOS\.PROGRAMAÇÃO\CalcPunc`: **não comparada** (este inventário leu o GitHub; a pasta do PC pode ser lida só para leitura, como no BlocoCalc). Comparar o commit antes de trazer código |
+| Cópia no PC | `D:\OneDrive\PROJETOS\.PROGRAMAÇÃO\CalcPunc`: **não comparada** (este inventário leu o GitHub). Comparar o commit antes de trazer código |
 | Cópia dentro do FundaCalc | `fundacalc/apps/calcpunc/` (seção 6) |
 | Lado TQS | `MACICOS.PY`, os botões Python do PavPlus no editor de armação do TQS. **Não está neste repositório**: fica na instalação do TQS do escritório. Conferir no PC antes do E.9 |
 

@@ -40,12 +40,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Resolve com: conferência do Eng. Rodrigo (entra no E.4, delta 2014→2026).
 - RESOLVIDA em 07/11/2026 com o texto da NBR 6118:2023 com a Emenda 1:2026 que o Eng. Rodrigo enviou em 07/11/2026 (cópia fora do repositório, na pasta privada do projeto; aqui só itens e números). Todos os padrões são os mesmos na 2023: γc 1,4 e γs 1,15 (tabela 12.1), γf 1,4 (tabela 11.1), 0,8/0,4/0,3 com 0,5 para vigas com As' = As (15.7.3), γz ≤ 1,1 (15.5.3) e ℓ/250 (tabela 13.3). A Emenda 1:2026 só reescreve o último parágrafo do 15.7.3 (edificações com menos de quatro pavimentos), retira a rotação limite de 0,0017 rad da linha de alvenaria da tabela 13.3, acrescenta uma nota sobre deslocamento total e acrescenta ao 12.4.1 que outras seções podem pedir outros γc. A origem agora cita "NBR 6118:2023" (`estructo/criterios.py`).
 
-## D-05 — Remapeamento de níveis do TQS para a prancha (aberta)
+## D-05 — Remapeamento de níveis do TQS para a prancha (resolvida)
 - Data: 05/11/2026. Item: padrão de desenho de armação (seção 3).
 - Pergunta: nos DXFs de exemplo, o desenho de elemento usa níveis 200–255 e a prancha usa 1–14 (os números do `LAYERST-armaduras.DAT`). Qual é a regra exata de 2xx → 1..14? Ela é configurável no TQS (tabela de plotagem)? E o campo 3 do `LAYERST` é tipo de linha?
 - Hipótese adotada: aplicar a tabela de armaduras só à prancha; no desenho de elemento, manter os níveis observados (tabela da seção 3.2, editável).
 - Resolve com: o Eng. Rodrigo indica onde o TQS guarda esse remapeamento, ou um par de DXFs (elemento e prancha) do mesmo desenho.
 - Andamento (05/11/2026): os níveis do desenho de elemento foram confirmados no `DESARM.DAT` da instalação; o remapeamento deve estar nas tabelas de plotagem (`SUPORTE\NGE\TABPLT.rar`), ainda não aberto (`docs/inventario/TQSW.md` 2.5).
+- RESPONDIDA pelo Eng. Rodrigo em 08/11/2026: o Estructo **não** copia o esquema de remapeamento de camadas do TQS. Os elementos recebem níveis pré-definidos (como no TQS), tanto no modelador (planta de fôrmas) quanto nos detalhes de armadura. Na geração da planta e na emissão em PDF e DXF, **um único arquivo de configuração** converte cada nível na cor (ou pena) impressa e na camada do DXF. A regra 2xx → 1..14 deixa de ser necessária; a leitura do `LAYERST.DAT` (`estructo/desenho/camadas.py`) fica só como importação opcional para montar esse arquivo, e o campo 3 continua sem uso. ROADMAP F.5.
 
 ## D-06 — Perdas no peso do resumo de aço (aberta)
 - Data: 05/11/2026. Item: padrão de desenho de armação (seção 7.2).

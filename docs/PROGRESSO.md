@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — D-05 respondida
+- VALIDADO por Eng. Rodrigo em 08/11/2026 (D-05): sem o remapeamento de camadas do TQS. Níveis pré-definidos por
+  elemento (fôrmas e armaduras) e um arquivo único de configuração que converte nível em cor ou pena impressa e
+  camada do DXF na geração da planta e na emissão de PDF e DXF. Registrado em DUVIDAS, PADRAO-DESENHO-ARMACAO
+  (3.1 e 9) e no novo item F.5. O F.1 segue aberto com D-06 a D-08.
+
 ## 08/11/2026 — E.3 concluído: ficha do Predator
 - O Eng. Rodrigo rodou `tools/sistema.py --nome predator-helios-300` no notebook; arquivo trazido para
   `docs/hardware/predator-helios-300.md` (fim de linha convertido para LF). Windows 11, i7-11800H, 16 núcleos lógicos,

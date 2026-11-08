@@ -5,7 +5,7 @@ e 4.1). Os níveis e cores são observações dos DXFs de exemplo do TQS, não r
 cópia no template. A categoria é a fonte da verdade; o nível TQS sai daqui por tipo de desenho (PLANEJAMENTO 13.5).
 Alturas de texto ficam em mm de papel e nunca são digitadas em unidade de desenho (4.1).
 
-Pendentes: D-05 (remapeamento 2xx → 1..14 na prancha) e D-08 (escala do pilar). Não afetam este catálogo.
+D-05 respondida em 08/11/2026 (níveis próprios e arquivo único de conversão, ROADMAP F.5). Pendente: D-08 (escala do pilar). Não afetam este catálogo.
 """
 from __future__ import annotations
 

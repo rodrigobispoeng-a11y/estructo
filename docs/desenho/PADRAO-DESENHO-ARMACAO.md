@@ -58,6 +58,12 @@ O conteúdo confere em parte (nível 2 = textos de posição, 5 = títulos de co
 7 = título do desenho, 1 = setas e marcadores preenchidos), mas a regra exata de remapeamento
 2xx → 1..14 não foi encontrada nos arquivos. Ver DUVIDAS D-05.
 
+**Decisão do Eng. Rodrigo (08/11/2026, D-05):** o Estructo não reproduz esse remapeamento. Cada
+categoria de elemento, na planta de fôrmas e nos detalhes de armadura, tem um nível pré-definido
+(como no TQS). Na geração da planta e na emissão em PDF e DXF, um único arquivo de configuração
+converte o nível na cor ou pena impressa e na camada do DXF. Os números de níveis observados acima
+servem de ponto de partida para os níveis padrão.
+
 **Confirmação pela instalação do TQS (05/11/2026, `docs/inventario/TQSW.md` 2.4):** o arquivo de
 critérios de desenho de armação fixa 220 = linhas de ferro, 221 = cotagem, 222 = título,
 202 = multiplicador, 223 = tabela de ferros variáveis, 224 = ferros em corte, 226 = corte,
@@ -253,10 +259,11 @@ esquema de corte das telas e resumo. Entra quando lajes com tela entrarem no esc
 Perfil de exportação DWG/DXF que reproduz a linguagem acima para quem abre o arquivo no ambiente do
 escritório:
 
-1. Desenho de elemento: categoria → nível TQS (seção 3.2), cm, escala em `$LTSCALE`, TEXTs explodidos,
-   cotas explodidas, tipos de linha mapeados.
-2. Prancha: categoria → nível de plotagem (1 a 14) → camada final pela `LAYERST-armaduras.DAT`.
-3. Folha de formas usa a `LAYERST-formas.DAT`; nunca as duas misturadas (PLANEJAMENTO 13.5).
+1. Desenho de elemento: categoria → nível pré-definido do Estructo (seção 3.2 como padrão), cm, escala
+   em `$LTSCALE`, TEXTs explodidos, cotas explodidas, tipos de linha mapeados.
+2. Prancha e folha de formas: nível → cor ou pena impressa e camada do DXF pelo arquivo único de
+   conversão (D-05, 08/11/2026). O `LAYERST.DAT` do escritório pode ser importado para montar esse
+   arquivo, mas não é usado diretamente na emissão.
 
 Teste de aceite: o DXF sintético gerado abre no AutoCAD e no TQS (G03 e G11A) e a camada de cada
 entidade confere com a tabela.

@@ -6,6 +6,19 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — E.4 Delta da NBR 6118: reconferência no texto real da 2023 e no PDF da Emenda [validação]
+- O Eng. Rodrigo enviou o PDF com texto da NBR 6118:2023 (versão corrigida 2) e o PDF da Emenda 1:2026 (pasta
+  privada, fora do repositório), porque a transcrição em Markdown usada antes perdeu equações e trechos.
+- A comparação 2014 × 2023 foi refeita contra o texto do PDF da 2023 e as 84 alterações da Emenda foram relidas no
+  PDF. As conclusões do delta se mantêm (15.7.3 com Ec, 15.8.1, 19.4.1, 9.6.1.2.1, 17.2.4.3.2, 18.3.6, 20.1, 14.7.7,
+  22.6.4.1.2, 22.7.4.1.2 a 22.7.4.1.4, 19.5.3.2 com σcp por direção e 1 MPa, conferidos no texto).
+- Correções: 9.5.2.1 inverte a regra do traspasse de diâmetros diferentes (2014: barra de maior diâmetro; 2023: de
+  menor); 18.2.4 da Emenda muda os ganchos do estribo suplementar (135° a 180°) e cria a alternativa da figura 18.2 b);
+  20.4 da Emenda exige barras de canto com diâmetro ≥ ao do estribo de punção (saiu de "só redação"). Redação mais
+  precisa do γp (1,1 só no ato da protensão, 17.2.4.3.1 e 17.2.4.3.2) e do novo 20.6.
+- kₑ (19.5.3.2) continua a confirmar: no PDF da 2023 a expressão é imagem.
+- AGUARDA VALIDAÇÃO: as quatro perguntas da seção 6 do delta.
+
 ## 08/11/2026 — Pedidos do Eng. Rodrigo: corte esquemático, Fundação obrigatória e tipos de pavimento
 - Corte esquemático (Dados do edifício): o desenho se ajusta sozinho à área e sem distorção. Um metro na vertical vale
   o mesmo que na horizontal (o esquema tem 18 m de largura), com a maior escala que cabe e o desenho centrado.

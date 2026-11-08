@@ -25,12 +25,13 @@ COLUNAS = ("Grupo", "Situação", "Motivo")
 
 class JanelaProcessamento(QDialog):
     def __init__(self, edificio: Edificio, escopo: str = GLOBAL, pavimento_id: str = "",
-                 pai: QWidget | None = None) -> None:
+                 pai: QWidget | None = None, criterios=()) -> None:
         super().__init__(pai)
         self.setObjectName("janelaProcessamento")
         self.setWindowTitle(f"Processamento — {edificio.nome}")
         self.resize(900, 700)
         self.edificio = edificio
+        self.criterios = tuple(criterios)      # critérios do projeto entram na comparação (D-16)
         coluna = QVBoxLayout(self)
 
         topo = QHBoxLayout()
@@ -115,7 +116,7 @@ class JanelaProcessamento(QDialog):
 
     def plano(self) -> Plano:
         return montar_plano(self.edificio, self.edificio.processamento, self.escopo(), self.grupos(),
-                            self.planta.currentData() or "")
+                            self.planta.currentData() or "", self.criterios)
 
     def descricao(self) -> str:
         """Linha do painel Processamento ao confirmar."""

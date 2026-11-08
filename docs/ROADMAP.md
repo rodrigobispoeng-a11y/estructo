@@ -78,7 +78,7 @@ Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, s
   - [x] E.1f MuroCalc
   - [x] E.1g ProCalc: desconsiderado pelo Eng. Rodrigo em 08/11/2026
 - [x] E.2 Matriz consolidada de reaproveitamento em `docs/inventario/README.md`
-- [x] E.3 Hardware de referência: `tools/sistema.py` grava `docs/hardware/<maquina>.md` (falta rodar no Predator Helios 300: só o Eng. Rodrigo pode)
+- [x] E.3 Hardware de referência: `tools/sistema.py` grava `docs/hardware/<maquina>.md` (rodado no Predator Helios 300 em 08/11/2026: `docs/hardware/predator-helios-300.md`)
 - [x] E.4 [validação] Lista de dispositivos alterados da NBR 6118 entre a 2014 e a 2023 com a emenda de 2026 (`docs/normas/delta-6118-2014-2026.md`), só itens, tema e efeito, sem texto da norma. Ponto de partida: diferenças entre os perfis 2014 e 2023 da instalação do TQS (`docs/inventario/TQSW.md` 2.1)
 - [x] E.5 Protocolo TQS (`docs/validacao/PROTOCOLO-TQS.md`) e esquema do manifesto de caso em código (`estructo/validacao/manifesto.py`) com testes em manifestos fictícios
 - [x] E.6 Mapa dos parâmetros de calibração do TQS (`docs/validacao/parametros-calibracao.md`), partindo da árvore de critérios e dos arquivos de casos e combinações da instalação (`docs/inventario/TQSW.md` 2.2 e 2.7)
@@ -130,9 +130,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.
-- [ ] F.1 [validação] O Eng. Rodrigo confere a especificação e responde DUVIDAS D-05 a D-08 (remapeamento de níveis, perdas no peso, `RD=`, escala do pilar pela referência Eberick)
+- [ ] F.1 [validação] O Eng. Rodrigo confere a especificação e responde DUVIDAS D-05 a D-08 (D-05, D-06 e D-07 respondidas em 08/11/2026; perdas no peso, `RD=`, escala do pilar pela referência Eberick)
 - [x] F.2 Catálogo de categorias semânticas e estilos de texto (mm de papel) em arquivo de configuração do Estructo, com os valores da seção 3.2 e 4.1 como padrão e teste de carga
 - [x] F.3 Formatador da chamada de barra e da tabela de ferros/resumo de aço (texto puro, sem desenho), com oráculo manual (massa linear NBR 7480) e casos do exemplo reescritos como dados sintéticos
+- [ ] F.5 Arquivo único de conversão nível → cor ou pena impressa e camada do DXF, usado na geração da planta de fôrmas e na emissão de PDF e DXF (D-05 respondida em 08/11/2026): formato, valores padrão a partir dos níveis da seção 3.2, leitura com validação e teste; importação opcional do `LAYERST.DAT` para montar o arquivo do escritório
 - [ ] F.4 Pedir ao Eng. Rodrigo os DXFs de exemplo no repositório privado `estructo-baselines` para os testes de importação de camadas (G04T)
 
 ## Fase G — Pedidos de 07/11/2026 que dependem de motor

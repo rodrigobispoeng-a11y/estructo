@@ -3,7 +3,7 @@
 Lê o `LAYERST.DAT` do TQS: texto CSV, uma regra por linha, `NOME,nível_TQS,campo3,cor`.
 - NOME: camada final no CAD; vários níveis podem ir para a mesma camada.
 - nível_TQS: número da camada no TQS.
-- campo3: guardado como veio; hipótese "tipo de linha" ainda não confirmada (DUVIDAS D-05).
+- campo3: guardado como veio; hipótese "tipo de linha" sem uso: desde 08/11/2026 o LAYERST.DAT só serve para importar o arquivo único de conversão (DUVIDAS D-05).
 - cor: índice de cor do AutoCAD (ACI, 1 a 255).
 
 Há uma tabela por tipo de desenho e ela é escolhida pelo tipo, nunca aplicada de forma global:

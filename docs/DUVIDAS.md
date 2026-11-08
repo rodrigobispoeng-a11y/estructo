@@ -40,24 +40,27 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Resolve com: conferência do Eng. Rodrigo (entra no E.4, delta 2014→2026).
 - RESOLVIDA em 07/11/2026 com o texto da NBR 6118:2023 com a Emenda 1:2026 que o Eng. Rodrigo enviou em 07/11/2026 (cópia fora do repositório, na pasta privada do projeto; aqui só itens e números). Todos os padrões são os mesmos na 2023: γc 1,4 e γs 1,15 (tabela 12.1), γf 1,4 (tabela 11.1), 0,8/0,4/0,3 com 0,5 para vigas com As' = As (15.7.3), γz ≤ 1,1 (15.5.3) e ℓ/250 (tabela 13.3). A Emenda 1:2026 só reescreve o último parágrafo do 15.7.3 (edificações com menos de quatro pavimentos), retira a rotação limite de 0,0017 rad da linha de alvenaria da tabela 13.3, acrescenta uma nota sobre deslocamento total e acrescenta ao 12.4.1 que outras seções podem pedir outros γc. A origem agora cita "NBR 6118:2023" (`estructo/criterios.py`).
 
-## D-05 — Remapeamento de níveis do TQS para a prancha (aberta)
+## D-05 — Remapeamento de níveis do TQS para a prancha (resolvida)
 - Data: 05/11/2026. Item: padrão de desenho de armação (seção 3).
 - Pergunta: nos DXFs de exemplo, o desenho de elemento usa níveis 200–255 e a prancha usa 1–14 (os números do `LAYERST-armaduras.DAT`). Qual é a regra exata de 2xx → 1..14? Ela é configurável no TQS (tabela de plotagem)? E o campo 3 do `LAYERST` é tipo de linha?
 - Hipótese adotada: aplicar a tabela de armaduras só à prancha; no desenho de elemento, manter os níveis observados (tabela da seção 3.2, editável).
 - Resolve com: o Eng. Rodrigo indica onde o TQS guarda esse remapeamento, ou um par de DXFs (elemento e prancha) do mesmo desenho.
 - Andamento (05/11/2026): os níveis do desenho de elemento foram confirmados no `DESARM.DAT` da instalação; o remapeamento deve estar nas tabelas de plotagem (`SUPORTE\NGE\TABPLT.rar`), ainda não aberto (`docs/inventario/TQSW.md` 2.5).
+- RESPONDIDA pelo Eng. Rodrigo em 08/11/2026: o Estructo **não** copia o esquema de remapeamento de camadas do TQS. Os elementos recebem níveis pré-definidos (como no TQS), tanto no modelador (planta de fôrmas) quanto nos detalhes de armadura. Na geração da planta e na emissão em PDF e DXF, **um único arquivo de configuração** converte cada nível na cor (ou pena) impressa e na camada do DXF. A regra 2xx → 1..14 deixa de ser necessária; a leitura do `LAYERST.DAT` (`estructo/desenho/camadas.py`) fica só como importação opcional para montar esse arquivo, e o campo 3 continua sem uso. ROADMAP F.5.
 
-## D-06 — Perdas no peso do resumo de aço (aberta)
+## D-06 — Perdas no peso do resumo de aço (resolvida)
 - Data: 05/11/2026. Item: padrão de desenho de armação (seção 7.2).
 - Pergunta: o resumo do exemplo bate com a massa nominal sem perdas. O escritório soma perdas (ex.: 10%) no resumo da prancha?
 - Hipótese adotada: campo de perdas explícito, zero por padrão, sempre mostrado no resumo.
 - Andamento (05/11/2026): a instalação do TQS traz 7,5% de perda no peso da tabela como padrão (`DESARM.DAT`); o exemplo estudado usava outra configuração. Falta saber qual valor o escritório usa.
+- RESPONDIDA pelo Eng. Rodrigo em 08/11/2026: 7,5 % de perdas como padrão (`PERDAS_PADRAO` em `estructo/desenho/ferros.py`), editável e sempre mostrado no resumo.
 
-## D-07 — Significado de `RD=` na lista de ferros desenhada (aberta)
+## D-07 — Significado de `RD=` na lista de ferros desenhada (resolvida)
 - Data: 05/11/2026. Item: padrão de desenho de armação (seção 7.3).
 - Pergunta: `RD=8` aparece em barras ø10 e `RD=1` em estribos ø5. Não bate com raio de dobra em cm pela NBR 6118. É um código de tipo de dobra, de raio ou outra coisa?
 - Hipótese adotada: não reproduzir o campo; raio de dobra sai do diâmetro do pino da NBR 6118 por bitola e aço (PLANEJAMENTO 11.2).
 - Resolve com: o Eng. Rodrigo confere no TQS.
+- RESPONDIDA pelo Eng. Rodrigo em 08/11/2026: vale a hipótese adotada. O Estructo não reproduz o campo `RD=`; o raio de dobra vem do diâmetro mínimo do pino da NBR 6118 por bitola e por aço (PLANEJAMENTO 11.2), a implementar com teste quando a geometria da barra entrar (G03).
 
 ## D-08 — Escala do desenho de pilar (aberta)
 - Data: 05/11/2026. Item: padrão de desenho de armação (seção 6).
@@ -117,8 +120,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   completa por prancha a partir de N1 com o comprimento total, curvatura representada.
 - Resolve com: o Eng. Rodrigo informa o padrão do escritório (ou envia um projeto do TQS para tirar os valores), antes
   do G11A.
+- Resposta parcial do Eng. Rodrigo em 08/11/2026: por enquanto, carimbo de 180 × 120 mm (largura × altura) com o campo
+  "Peças detalhadas" de 160 mm, tirados dos critérios de plotagem do TQS do escritório (print enviado, fora do repositório
+  por trazer nome de obra). Acréscimo no peso do aço passivo passa a 7,5 % (D-06). Ele enviará depois um modelo padrão de
+  folha e carimbo, que substitui estes valores. Margens, espaçamentos e as chaves "Plotagem automática de moldura" e
+  "Preenchimento de carimbo" continuam como hipótese. Segue aberta até o modelo de folha chegar.
 
-## D-15 — Edição da NBR 6123 para os fatores S1, S2 e S3
+## D-15 — Edição da NBR 6123 para os fatores S1, S2 e S3 (resolvida)
 - Data: 07/11/2026. Item: D.2Q (aba Vento).
 - Pergunta: o Estructo segue a NBR 6123:1988 (a que o TQS V22 usa) ou a edição revisada, quando publicada? A tabela
   de S2 (parâmetros b, p e Fr por categoria e classe) e os valores de S3 por grupo podem mudar entre edições.
@@ -127,8 +135,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   força sai antes do G05.
 - Resolve com: o Eng. Rodrigo fixa a edição antes do G05 (cálculo de S2 e das forças de vento), e o perfil de norma
   do projeto passa a guardá-la.
+- RESPONDIDA pelo Eng. Rodrigo em 08/11/2026: as forças devidas ao vento seguem a **NBR 6123:2023** (segunda edição).
+  Ele enviou o texto da norma, guardado na pasta privada do projeto (`privado/NBR_6123_2023.txt`), nunca no
+  repositório. O G05 usa os itens e tabelas dessa edição, citados por número. A comparação com o TQS V22 (que usa a
+  edição de 1988) registra as diferenças como limitação ou perfil de validação, como na NBR 6118 (19.1A).
 
-## D-16 — O que conta como "planta de fôrmas alterada" (PRC-03)
+## D-16 — O que conta como "planta de fôrmas alterada" (PRC-03) (resolvida)
 - Data: 08/11/2026. Item: D.2P.
 - Pergunta: o PRC-03 obriga o global quando a planta de fôrmas muda. Mudanças de vínculo (engaste de viga, vínculo e
   molas de pilar), de mesa colaborante, de material (fck), do modelo estrutural ou do vento também vencem os esforços
@@ -139,6 +151,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   projeto) e passam a entrar com o rastreio de dependências do G01, junto com os dados do projeto que entram nos
   esforços (cadastro de materiais: módulo, peso específico; seções; regiões).
 - Resolve com: o Eng. Rodrigo confirma, ou indica o que pode mudar sem exigir o global (ex.: armadura editada, G11).
+- RESPONDIDA pelo Eng. Rodrigo em 08/11/2026: sim, e mais amplo. Qualquer alteração que implique mudança nas
+  considerações dos esforços obriga o global, até a mudança do nome do edifício, pavimentos novos, pilares novos e
+  mudança de critérios. `estructo/processamento.py` passou a incluir nomes, a opção "detalhar", a justificativa de
+  cobrimento, os textos do vento e os critérios do projeto na comparação; fica de fora só a documentação (anotações,
+  folhas) e o registro do próprio processamento.
 
 
 ## D-17 — Fator tf → kN na leitura de arquivos do TQS (resolvida)
@@ -174,8 +191,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   modelo do TQS.
 - Resolve com: o Eng. Rodrigo abre os critérios de grelha de um edifício novo no TQS V22 e informa os dois valores,
   ou o CT-C3 os registra.
+- Resposta parcial do Eng. Rodrigo em 08/11/2026: o espaçamento padrão da grelha no TQS é 35 cm, editável, e muda nas
+  lajes nervuradas. Os critérios têm valor pré-definido por tipo de laje, configurável no arquivo de critérios.
+  Entrou o critério `grelha_espacamento_macica` = 0,35 m em `estructo/criterios.py`. O padrão das nervuradas e
+  treliçadas entra com esses tipos de laje (sem valor inventado agora). O `GRE_redtor` continua a confirmar no CT-C3.
 
-## D-19 — Unidade e medidas dos tipos de linha do desenho de armação
+## D-19 — Unidade e medidas dos tipos de linha do desenho de armação (resolvida)
 - Data: 08/11/2026. Item: F.2 (catálogo de estilos), achado do revisor.
 - Pergunta: a seção 3.3 do PADRAO-DESENHO-ARMACAO dá o padrão da tracejada como "traço 1,0, espaço 0,3" em unidades
   de papel × `$LTSCALE`. No DXF do TQS a unidade de desenho é o cm, então o traço seria de 1,0 cm de papel. Também
@@ -184,4 +205,5 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   4/−3 mm). Os eixos usam as medidas da tracejada, marcadas como hipótese no `armacao-padrao.json`.
 - Resolve com: conferir o `$LTSCALE` e a definição de `ESTILO_TQS_0001` a `0004` num DXF de armação do TQS
   (F.4), ou o Eng. Rodrigo informar o padrão do escritório.
-
+- RESPONDIDA pelo Eng. Rodrigo em 08/11/2026: seguir a hipótese adotada (unidade de papel = cm, tracejada 10/−3 mm,
+  pontilhada 4/−3 mm, eixos com as medidas da tracejada).

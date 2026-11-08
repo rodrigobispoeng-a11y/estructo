@@ -2,8 +2,8 @@
 
 V0 (velocidade básica, m/s) vem do mapa de isopletas da NBR 6123 (estructo.normas.isopletas) ou é informado.
 S1 (fator topográfico), S2 (rugosidade: categoria e classe, NBR 6123 item 5.3) e S3 (fator estatístico) são
-informados pelo usuário; o S2 em função da altura e as forças entram no G05. Edição da NBR 6123 a confirmar
-(DUVIDAS D-15): as categorias I a V e as classes A a C seguem a nomenclatura da norma.
+informados pelo usuário; o S2 em função da altura e as forças entram no G05. Edição: NBR 6123:2023
+(DUVIDAS D-15, decidido em 08/11/2026): as categorias I a V e as classes A a C seguem a nomenclatura da norma.
 """
 from __future__ import annotations
 

@@ -41,12 +41,14 @@ def test_grupos_e_atalhos_do_pedido():
 
 
 # --- assinatura da planta de fôrmas -----------------------------------------------------------
-def test_forma_muda_com_geometria_e_nao_com_nome():
+def test_forma_muda_com_geometria_e_com_nome():
     e = _edificio()
     terreo, tipo = e.pavimentos
     antes = {p.id: assinatura_formas(e, p) for p in e.pavimentos}
-    tipo.vigas[0].nome = "V1a"                      # nome: não é forma
-    e.pilares[0].nome = "P1a"
+    nome = tipo.vigas[0].nome
+    tipo.vigas[0].nome = "V1a"                      # nome também vence o global (D-16, Eng. Rodrigo 08/11/2026)
+    assert assinatura_formas(e, tipo) != antes[tipo.id] and assinatura_formas(e, terreo) == antes[terreo.id]
+    tipo.vigas[0].nome = nome
     assert {p.id: assinatura_formas(e, p) for p in e.pavimentos} == antes
     tipo.vigas[0].h = 0.50                          # seção da viga do Tipo: só o Tipo muda
     assert assinatura_formas(e, tipo) != antes[tipo.id] and assinatura_formas(e, terreo) == antes[terreo.id]
@@ -94,10 +96,33 @@ def test_documentacao_nao_vence_o_global():
     e = _edificio()
     r = RegistroProcessamento()
     registrar_global(e, r, 1)
-    e.nome, e.pilares[0].detalhar, e.justificativa_cobrimento = "Torre B", False, "x"
-    e.vento.observacao, e.vento.origem_v0 = "terreno plano", "informado pelo usuário"
     e.folhas.append(Folha("Detalhes"))
     assert plantas_alteradas(e, r) == []
+
+
+@pytest.mark.parametrize("mudar", [
+    lambda e: setattr(e, "nome", "Torre B"), lambda e: setattr(e, "justificativa_cobrimento", "x"),
+    lambda e: setattr(e.vento, "observacao", "terreno plano"),
+])
+def test_qualquer_alteracao_do_edificio_vence_o_global(mudar):
+    # D-16 (Eng. Rodrigo, 08/11/2026): qualquer alteração, até o nome do edifício, obriga o global
+    e = _edificio()
+    r = RegistroProcessamento()
+    registrar_global(e, r, 1)
+    mudar(e)
+    assert plantas_alteradas(e, r) == [EDIFICIO]
+
+
+def test_mudanca_de_criterio_vence_o_global():
+    from estructo.modelo import Criterio
+    e = _edificio()
+    r = RegistroProcessamento()
+    criterios = [Criterio("vigas.exemplo", 1.0, "edifício", e.id)]
+    registrar_global(e, r, 1, criterios=criterios)
+    assert plantas_alteradas(e, r, criterios) == []
+    criterios[0].valor = 2.0
+    assert plantas_alteradas(e, r, criterios) == [EDIFICIO]
+    assert not montar_plano(e, r, PAVIMENTO, CHAVES, e.pavimentos[0].id, criterios).pode_rodar
 
 
 # --- plano (PRC-03) ---------------------------------------------------------------------------

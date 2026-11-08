@@ -1987,7 +1987,8 @@ class JanelaPrincipal(QMainWindow):
         from estructo.processamento import GLOBAL, PAVIMENTO
         from estructo_ui.janelas.processamento import JanelaProcessamento
         pav_id = self.pavimento_atual if any(p.id == self.pavimento_atual for p in e.pavimentos) else ""
-        self.janela_processamento = janela = JanelaProcessamento(e, PAVIMENTO if so_pavimento else GLOBAL, pav_id, self)
+        self.janela_processamento = janela = JanelaProcessamento(e, PAVIMENTO if so_pavimento else GLOBAL, pav_id, self,
+                                                                      self.projeto.criterios if self.projeto else ())
         aceito = bool(janela.exec())
         self.janela_processamento = None
         if not aceito:

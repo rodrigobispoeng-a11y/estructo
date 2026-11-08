@@ -140,8 +140,13 @@ class Resumo:
     perdas: float
 
 
-def resumo_aco(posicoes: list[Posicao], perdas: float = 0.0) -> Resumo:
-    """Resumo de aço (7.2) por aço e bitola. `perdas` é fração (0,10 = 10 %), zero por padrão (D-06)."""
+# Perdas no peso do resumo: 7,5 % por padrão, decisão do Eng. Rodrigo em 08/11/2026 (DUVIDAS D-06);
+# é o mesmo padrão da instalação do TQS (DESARM.DAT).
+PERDAS_PADRAO = 0.075
+
+
+def resumo_aco(posicoes: list[Posicao], perdas: float = PERDAS_PADRAO) -> Resumo:
+    """Resumo de aço (7.2) por aço e bitola. `perdas` é fração (0,10 = 10 %), 7,5 % por padrão (D-06)."""
     if not (isinstance(perdas, (int, float)) and math.isfinite(perdas) and 0.0 <= perdas < 1.0):
         raise ValueError("perdas deve ser fração entre 0 e 1")
     _sem_marca_repetida(posicoes)

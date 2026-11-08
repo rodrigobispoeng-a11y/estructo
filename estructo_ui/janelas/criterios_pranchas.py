@@ -26,6 +26,7 @@ from estructo_ui.tema import CORES
 
 ROTULOS = {
     "formato": "Formato da prancha", "largura_selo": "Largura do selo", "altura_selo": "Altura do selo",
+    "largura_campo_pecas": "Largura do campo \"Peças detalhadas\"",
     "margem_esquerda": "Margem esquerda", "margem_demais": "Demais margens",
     "espacamento_horizontal": "Horizontal", "espacamento_vertical": "Vertical",
     "caderno": "Emitir em caderno (folha menor)", "formato_caderno": "Formato do caderno",
@@ -40,7 +41,7 @@ ROTULOS = {
 OPCOES = {"formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenacao": ORDENACOES,
           "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO}
 GRUPOS = (
-    ("Folha e selo", ("formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_demais")),
+    ("Folha e selo", ("formato", "largura_selo", "altura_selo", "largura_campo_pecas", "margem_esquerda", "margem_demais")),
     ("Espaçamento entre detalhes", ("espacamento_horizontal", "espacamento_vertical", "ordenacao")),
     ("Caderno", ("caderno", "formato_caderno", "permitir_reducao_escala")),
     ("Relação do aço", ("tipo_relacao", "numero_inicial", "indicar_comprimento_total", "relacao_por_elemento",
@@ -75,7 +76,7 @@ class JanelaCriteriosPranchas(QDialog):
         self._original = copy.deepcopy(projeto.criterios_pranchas)
         self.campos: dict[str, QWidget] = {}
         coluna = QVBoxLayout(self)
-        aviso = QLabel("Valores iniciais do Estructo, a trocar pelo padrão do escritório (DUVIDAS D-14). A "
+        aviso = QLabel("Selo 180 × 120 mm pelo padrão provisório do escritório; margens e espaçamentos ainda são valores iniciais do Estructo (DUVIDAS D-14). A "
                        "distribuição automática que usa estes critérios entra no G11A.")
         aviso.setWordWrap(True)
         aviso.setStyleSheet(f"color:{CORES.texto_secundario};")

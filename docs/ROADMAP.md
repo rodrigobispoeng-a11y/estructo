@@ -79,7 +79,7 @@ Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, s
   - [x] E.1g ProCalc: desconsiderado pelo Eng. Rodrigo em 08/11/2026
 - [x] E.2 Matriz consolidada de reaproveitamento em `docs/inventario/README.md`
 - [x] E.3 Hardware de referência: `tools/sistema.py` grava `docs/hardware/<maquina>.md` (falta rodar no Predator Helios 300: só o Eng. Rodrigo pode)
-- [ ] E.4 [validação] Lista de dispositivos alterados da NBR 6118 entre a 2014 e a 2023 com a emenda de 2026 (`docs/normas/delta-6118-2014-2026.md`), só itens, tema e efeito, sem texto da norma. Ponto de partida: diferenças entre os perfis 2014 e 2023 da instalação do TQS (`docs/inventario/TQSW.md` 2.1)
+- [x] E.4 [validação] Lista de dispositivos alterados da NBR 6118 entre a 2014 e a 2023 com a emenda de 2026 (`docs/normas/delta-6118-2014-2026.md`), só itens, tema e efeito, sem texto da norma. Ponto de partida: diferenças entre os perfis 2014 e 2023 da instalação do TQS (`docs/inventario/TQSW.md` 2.1)
 - [ ] E.5 Protocolo TQS (`docs/validacao/PROTOCOLO-TQS.md`) e esquema do manifesto de caso em código (`estructo/validacao/manifesto.py`) com testes em manifestos fictícios
 - [ ] E.6 Mapa dos parâmetros de calibração do TQS (`docs/validacao/parametros-calibracao.md`), partindo da árvore de critérios e dos arquivos de casos e combinações da instalação (`docs/inventario/TQSW.md` 2.2 e 2.7)
 - [ ] E.7 [validação] Proposta de tolerâncias por grandeza (`docs/validacao/TOLERANCIAS.md`)

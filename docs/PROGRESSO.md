@@ -15,6 +15,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Suítes rodadas (Linux, Python 3.13): FNSvigas 408, CalcPunc 1102, Nokkentved 30, SapCalc 653 e BlocoCalc 353
   passaram; FundaCalc 349 passaram e 20 pulados (falta a pasta de laudos); MuroCalc 5376 passaram, 6 falharam e 3 com
   erro (um teste só de Windows, um que falha isolado e os outros dependem da ordem; registrado no arquivo).
+  Os 3 erros não foram identificados.
 - Achados principais:
   - O `fundacalc/blocos/` é a versão mais nova do Nokkentved e é a fonte para trazer código.
   - A convenção de sinais do GREANA (D47 do CalcPunc) é a que o extrator do E.9 precisa preservar.
@@ -24,7 +25,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   - Saídas do TQS e memoriais de terceiros que estão nos repositórios da família ficam fora do Estructo.
 - Dúvida nova: D-17, o fator tf → kN da leitura dos arquivos do TQS (10 nos apps, 9,80665 no Estructo).
 - Sem código novo; suíte do Estructo inalterada (608 testes).
-- Pendência: comparar as pastas `*_v1.0.1` do PC com os commits do GitHub antes de trazer código de cada projeto.
+- Pendências:
+  - Comparar a pasta de cada projeto no PC (`D:\OneDrive\PROJETOS\.PROGRAMAÇÃO\`, só leitura) com o commit do GitHub antes de
+    trazer código dele.
+  - MuroCalc: rodar de novo com `-rE` para identificar os 3 erros e conferir `test_unir_posicoes_869` no CI do Windows.
+  - Itens menores da revisão: as diferenças de `lote.py` e `arranjos.py` entre o Nokkentved e o `fundacalc/blocos/`, a
+    contagem de arquivos que mudam na cópia `apps/calcvigas`, as linhas do `auditoria.py` e o gate das contenções no MuroCalc.
+- Revisor: aprovado na rodada 1, com ajustes menores (fator tf → kN citando a D-17, valor do vento marcado como "a conferir",
+  licença do CalculiX unificada, nome da prancha do escritório tirado).
 - Próximo: E.2 (matriz consolidada).
 
 ## 08/11/2026 — Rótulos cortados (pedido no aceite da D.3)

@@ -1,6 +1,6 @@
 # Inventário: BlocoCalc (blocos sobre estacas)
 
-**08/11/2026 • Item E.1e2 do ROADMAP • leitura do código, sem editar o projeto de origem**
+**08/11/2026 • Item E.1e do ROADMAP • leitura do código, sem editar o projeto de origem**
 
 ## 1. Origem e versão
 
@@ -70,7 +70,7 @@ Os valores são recalculados e conferidos contra a fonte, e os erros encontrados
 | PySide6-Essentials | LGPL-3.0 | Sim, com ligação dinâmica (já é a pilha do Estructo) | telas |
 | pyvista, pyvistaqt (VTK) | MIT (VTK: BSD-3) | Sim | vista 3D |
 | gmsh | **GPL-2.0 ou mais nova**, com exceções só para bibliotecas nomeadas (Netgen, OpenCASCADE e outras) | **Não**, se for carregado no mesmo processo (o módulo Python carrega a `libgmsh`). Há licença comercial dos autores | malha do MEF |
-| CalculiX (`ccx`) | **GPL-2.0** | Só como programa separado, sem distribuição conjunta, a confirmar por ADR (PLANEJAMENTO 9, v0.9) | MEF |
+| CalculiX (`ccx`) | **GPL-2.0** (os cabeçalhos citam só a versão 2; conferir na versão escolhida) | Só como programa separado, sem distribuição conjunta, a confirmar por ADR (PLANEJAMENTO 9, v0.9) | MEF |
 | hypothesis | MPL-2.0 | Só no desenvolvimento | testes |
 
 **O gmsh é o ponto novo:** com a licença comercial do Estructo, o adapter de malha não pode vir como está. As saídas são a licença comercial do gmsh, rodar o gmsh como processo externo (como o `ccx`) ou outro gerador de malha. Fica para o ADR do solver (G04).

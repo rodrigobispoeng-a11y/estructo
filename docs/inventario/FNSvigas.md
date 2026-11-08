@@ -10,7 +10,7 @@
 | Commit conferido | `b46b3ca` (05/11/2026), 155 commits |
 | Nome e versão | VigaCalc 2.0.0 (antigo FNSvigas 1.0.1, Tkinter) |
 | Pilha | Streamlit 1.64, Python 3.11 ou mais novo (rodado em 3.13) |
-| Cópia no PC | `D:\OneDrive\PROJETOS\.PROGRAMAÇÃO\FNSvigas`: **não conferida daqui**, porque a nuvem não lê o OneDrive. Antes de trazer código, comparar o commit da pasta com `b46b3ca` |
+| Cópia no PC | `D:\OneDrive\PROJETOS\.PROGRAMAÇÃO\FNSvigas`: **não comparada**: este inventário leu o GitHub. Antes de trazer código, comparar o commit da pasta com `b46b3ca` (a pasta do PC pode ser lida só para leitura, como no BlocoCalc) |
 | Cópia dentro do FundaCalc | `fundacalc/apps/calcvigas/` (seção 6) |
 
 Tamanho: 79 arquivos `.py`, cerca de 17 mil linhas nos módulos da raiz. O maior é `memorial.py`, com 2,9 mil linhas.
@@ -52,7 +52,7 @@ Os imports são planos (`import parametros as pm`, `import viga`). Para entrar n
 
 ## 3. Unidades e sinais
 
-- **Tela:** cm, MPa, tf e tf·m. **Cálculo interno:** kN, cm e kN/cm². A conversão é `Criterios.kn_por_tf = 10,0`, editável (D2). O Estructo usa kN no núcleo (ADR-0001) e tf na tela: a conversão do VigaCalc fica na borda, como já está.
+- **Tela:** cm, MPa, tf e tf·m. **Cálculo interno:** kN, cm e kN/cm². A conversão é `Criterios.kn_por_tf = 10,0`, editável (D2). O Estructo usa kN no núcleo (ADR-0001) e tf na tela: a conversão do VigaCalc fica na borda, mas o fator diverge (10 contra 9,80665): ver D-17.
 - **Esforços** (`esforcos.py`): m, tf e tf/m na entrada. Carga para baixo é positiva; o momento é positivo quando traciona a face inferior; V = dM/dx.
 - **Flexão:** momento positivo traciona a face inferior (mesa da T comprimida). d′ é medido da face tracionada ao centroide da armadura tracionada; o d′ da comprimida é separado.
 - **Armação e protensão:** x ao longo da viga a partir da face externa do apoio esquerdo (ou da face inicial do cabo); y a partir do fundo; z na largura. O IFC troca os eixos para X ao longo, Y na largura e Z para cima, em metros.

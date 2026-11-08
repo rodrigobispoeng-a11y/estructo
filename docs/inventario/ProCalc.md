@@ -19,7 +19,7 @@ A pasta tem só arquivos de referência para o desenho de protensão:
 | `00040503-ARM-PASSIVA-TQS.dxf`, `00040504-…`, `00040514-…` | Armadura passiva de vigas protendidas, exportada pelo TQS (obra 0004) |
 | `00040503.DXF`, `00040504.DXF`, `00040514.DXF` | Desenhos das mesmas vigas, exportados pelo TQS |
 | `PRO0004E.DXF`, `PRO0004T.DXF` | Elevação e planta dos cabos, exportadas pelo TQS |
-| `006-SCO-PE-ARM-VIG-PRO-R00.DXF` | Prancha de armação de vigas protendidas do escritório |
+| Prancha `006-…-ARM-VIG-PRO-R00.DXF` | Prancha de armação de vigas protendidas do escritório |
 | `exemplo-final.PDF` | Exemplo da prancha final esperada |
 
 Os DXFs do TQS são os mesmos que o VigaCalc usa em `assets/protensao/exemplo/` (inventário do FNSvigas, seção 7).
@@ -43,7 +43,7 @@ O motor de protensão da família está no VigaCalc (`protensao_*.py`, monocordo
 ## 7. O que não entra no Estructo
 
 - Os DXFs exportados pelo TQS são **saídas do TQS** de uma obra: ficam no `estructo-baselines`, nunca neste repositório.
-- A prancha `006-SCO-PE-ARM-VIG-PRO-R00.DXF` e o `exemplo-final.PDF` são material do escritório. Só com liberação, como o `LAYERST.DAT`.
+- A prancha de armação do escritório e o `exemplo-final.PDF` são material do escritório. Só com liberação, como o `LAYERST.DAT`.
 
 ## 8. Veredito
 

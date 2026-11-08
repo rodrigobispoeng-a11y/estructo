@@ -9,7 +9,7 @@
 | Repositório | `rodrigobispoeng-a11y/Nokkentved` (GitHub), ramo `main` |
 | Commit conferido | `0afbdb7` (25/10/2026), 20 commits |
 | Pilha | Streamlit 1.64 e Python 3.13. Executável Windows por PyInstaller (`ReacaoEstacas.spec`, `gerar_exe.ps1`) e Docker para o Render (`Dockerfile`) |
-| Cópia no PC | `D:\OneDrive\PROJETOS\.PROGRAMAÇÃO\Nokkentved`: **não conferida daqui** |
+| Cópia no PC | `D:\OneDrive\PROJETOS\.PROGRAMAÇÃO\Nokkentved`: **não comparada** (este inventário leu o GitHub; a pasta do PC pode ser lida só para leitura, como no BlocoCalc) |
 | Cópia no FundaCalc | `fundacalc/blocos/` (01/11/2026). **É a versão mais nova**: o Nokkentved "passou a fazer parte do FundaCalc" (`ferramentas/importar_apps.py`). Ver a seção 6 |
 
 Tamanho: 11 arquivos `.py`. O motor tem 600 linhas.
@@ -49,7 +49,7 @@ O que `nokkentved.py` faz:
 
 **Resultado:** 30 testes passaram, em 7 s (as funções têm parâmetros). Nenhum falhou ou foi pulado. Ambiente: Python 3.13.18, Linux, pytest 9.2.0, com as versões do `requirements.txt`. Comando: `python -m pytest -q`.
 
-**Lacuna de oráculo:** os testes conferem leitura, nomenclatura, blocos de 1 e 2 estacas (contas à mão no próprio teste) e a soma das reações. **Não há exemplo resolvido de livro** do método de Nokkentved para blocos de 3 ou mais estacas com momento nas duas direções. Antes de usar o motor no Estructo, o teste precisa de um oráculo independente, como um exemplo do Alonso ("Exercícios de fundações") ou do Velloso e Lopes, com autor, edição e página.
+**Lacuna de oráculo:** os testes conferem leitura, nomenclatura, blocos de 1 e 2 estacas (contas à mão no próprio teste) e a soma das reações. **Não há exemplo resolvido de livro** do método de Nokkentved para blocos de 3 ou mais estacas com momento nas duas direções. Antes de usar o motor no Estructo, o teste precisa de um oráculo independente, com autor, edição e página. O BlocoCalc já tem um para o mesmo método de reações: o B4 (CRSI Design Guide, cap. 8; ver `BlocoCalc.md`, seção 4). Alternativas: Alonso ("Exercícios de fundações") ou Velloso e Lopes.
 
 ## 5. Dependências e licenças
 
@@ -68,7 +68,7 @@ O motor (`nokkentved.py` e `arranjos.py`) só usa a biblioteca padrão.
 
 `fundacalc/blocos/` é a continuação deste repositório dentro do FundaCalc. Diferenças:
 
-- `FATOR_ADM_VENTO` = **1,15** em `blocos/`, a majoração de 15 % da carga admissível com vento como padrão (NBR 6122). Neste repositório é 1,0, sem majoração.
+- `FATOR_ADM_VENTO` = **1,15** em `blocos/`, majoração de 15 % da carga admissível com vento (valor do código, a conferir na NBR 6122:2022 com o item). Neste repositório é 1,0, sem majoração.
 - `arranjos.py` de `blocos/` desenha o contorno do bloco pela envoltória convexa das estacas (`_envoltoria`) no lugar do retângulo (`limites_bloco`).
 - `blocos/memorial.py` tem 1078 linhas, contra 904 aqui.
 

@@ -9,7 +9,7 @@
 | Repositório | `rodrigobispoeng-a11y/calcpunc` (GitHub), ramo `main` |
 | Commit conferido | `e3e22f7` (01/11/2026), 41 commits |
 | Pilha | Streamlit 1.64, Python 3.11 ou mais novo (rodado em 3.13) |
-| Cópia no PC | `D:\OneDrive\PROJETOS\.PROGRAMAÇÃO\CalcPunc`: **não conferida daqui**. Comparar o commit antes de trazer código |
+| Cópia no PC | `D:\OneDrive\PROJETOS\.PROGRAMAÇÃO\CalcPunc`: **não comparada** (este inventário leu o GitHub; a pasta do PC pode ser lida só para leitura, como no BlocoCalc). Comparar o commit antes de trazer código |
 | Cópia dentro do FundaCalc | `fundacalc/apps/calcpunc/` (seção 6) |
 | Lado TQS | `MACICOS.PY`, os botões Python do PavPlus no editor de armação do TQS. **Não está neste repositório**: fica na instalação do TQS do escritório. Conferir no PC antes do E.9 |
 
@@ -38,7 +38,7 @@ Tamanho: 70 arquivos `.py` e 494 funções de teste.
 
 ## 3. Unidades e sinais
 
-- **Tela e projeto:** cm, mm (bitolas), tf, tf·m, MPa e %. **Cálculo:** cm, kN, kN·cm e MPa. A conversão é `Criterios.kn_por_tf`, como no VigaCalc.
+- **Tela e projeto:** cm, mm (bitolas), tf, tf·m, MPa e %. **Cálculo:** cm, kN, kN·cm e MPa. A conversão é `Criterios.kn_por_tf` = 10, como no VigaCalc. O Estructo usa 9,80665: ver D-17.
 - **Eixos do pilar:** origem no centro (no CG para pilar em L); x na direção de b, y na direção de h. My desloca a reação em x e usa C1 = b; Mx desloca a reação em y e usa C1 = h.
 - **Sinais do GREANA (D47, aprovada em 18/10/2026):**
   - Mxk = s_y·(−Mx_TQS) e Myk = s_x·My_TQS, com s = −1 quando há borda livre à direita ou em cima.

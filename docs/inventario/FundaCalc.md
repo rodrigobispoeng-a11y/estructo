@@ -10,7 +10,7 @@
 | Commit conferido | `3652c66` (05/11/2026), 55 commits |
 | Versão | FundaCalc 1.0.1 |
 | Pilha | Streamlit 1.64, numpy, scipy, ifcopenshell, matplotlib, openpyxl, Python 3.13 |
-| Cópia no PC | `D:\OneDrive\PROJETOS\.PROGRAMAÇÃO\FundaCalc`: **não conferida daqui** |
+| Cópia no PC | `D:\OneDrive\PROJETOS\.PROGRAMAÇÃO\FundaCalc`: **não comparada** (este inventário leu o GitHub; a pasta do PC pode ser lida só para leitura, como no BlocoCalc) |
 | BlocoCalc | Repositório próprio (`BlocoCalc` no GitHub), fora da lista desta sessão. Inventariado na pasta do PC em [BlocoCalc.md](BlocoCalc.md). Não há cópia dele no FundaCalc: `fundacalc/blocos/` continua o Nokkentved |
 
 O FundaCalc tem dois papéis:
@@ -92,7 +92,7 @@ O `ferramentas/importar_apps.py` gera as cópias em `apps/`, e o workflow `atual
 | `blocos/` | `Nokkentved` `0afbdb7` | **Diverge, e a cópia do FundaCalc é a mais nova** (01/11 contra 25/10). Diferenças abaixo |
 
 Diferenças entre `blocos/` e o repositório Nokkentved:
-- `FATOR_ADM_VENTO` = **1,15** (a majoração de 15 % da NBR 6122 é o padrão) contra 1,0 no Nokkentved.
+- `FATOR_ADM_VENTO` = **1,15** (valor do código, a conferir na NBR 6122:2022 com o item antes de entrar no Estructo) contra 1,0 no Nokkentved.
 - `arranjos.py` desenha o contorno do bloco pela envoltória convexa (`_envoltoria`) no lugar do retângulo (`limites_bloco`).
 - O próprio script diz: "o Nokkentved passou a fazer parte do FundaCalc, em `blocos/`".
 

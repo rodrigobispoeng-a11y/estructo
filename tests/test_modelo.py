@@ -66,7 +66,7 @@ def test_id_repetido_e_erro():
     (lambda p: setattr(p.edificios[0].pavimentos[1], "altura", 0.0), "edificios[0].pavimentos[1].altura"),
     (lambda p: setattr(p.edificios[0].pavimentos[2], "cota", 3.0), "edificios[0].pavimentos[2].cota"),
     (lambda p: setattr(p.edificios[0].pavimentos[2], "nome", "Tipo"), "edificios[0].pavimentos[2].nome"),
-    (lambda p: setattr(p.edificios[0].pavimentos[0], "tipo", "Garagem"), "edificios[0].pavimentos[0].tipo"),
+    (lambda p: setattr(p.edificios[0].pavimentos[0], "tipo", "Galpão"), "edificios[0].pavimentos[0].tipo"),
     (lambda p: setattr(p.edificios[0].pavimentos[1], "repeticoes", 0), "edificios[0].pavimentos[1].repeticoes"),
     (lambda p: setattr(p.materiais[0], "resistencia", -30.0), "materiais[0].resistencia"),
     (lambda p: setattr(p.materiais[0], "tipo", "madeira"), "materiais[0].tipo"),

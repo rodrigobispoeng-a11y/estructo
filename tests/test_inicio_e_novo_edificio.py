@@ -114,7 +114,7 @@ def test_novo_edificio_com_base_em_template(qtbot, monkeypatch, tmp_path):
     janela.registro.executar("projeto.novo_edificio")
     assert ordem == ["escolha", "dados"]                 # só então abre os Dados do edifício
     novo = janela.projeto.edificios[-1]
-    assert novo.fundacao == "Sapatas" and [x.nome for x in novo.pavimentos] == ["Térreo", "Tipo"]
+    assert novo.fundacao == "Sapatas" and [x.nome for x in novo.pavimentos] == ["Fundação", "Térreo", "Tipo"]
     assert janela._templates_recentes() == [str(arquivo)]
 
 

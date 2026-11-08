@@ -23,7 +23,7 @@ from PySide6.QtCore import QLocale, Qt
 from estructo import criterios as cr
 from estructo.modelo import (
     AVISO, CLASSES_FCK, DESCRICAO_MODELO, ERRO, MODELOS_ESTRUTURAIS, PERFIS_NORMA, TIPOS_FUNDACAO, TIPOS_PAVIMENTO,
-    USOS_EDIFICIO, Corpo, Edificio, Junta, Pavimento, Projeto, validar,
+    USOS_EDIFICIO, Corpo, Edificio, Junta, Pavimento, Projeto, garantir_fundacao, problemas_fundacao, validar,
 )
 from estructo.normas import durabilidade_6118 as dur
 from estructo.modelo.vento import (
@@ -220,7 +220,10 @@ class JanelaEdificio(QDialog):
         # --- Pavimentos ---
         aba_pav = QWidget()
         caixa_pav = QVBoxLayout(aba_pav)
-        linhas = [self._linha(p) for p in sorted(edificio.pavimentos, key=lambda p: -p.cota)]
+        # todo edifício tem o pavimento Fundação (08/11/2026): o que vier sem ele ganha um, na janela
+        com_fundacao = copy.deepcopy(edificio)
+        self.fundacao_acrescentada = garantir_fundacao(com_fundacao) is not None   # conta como alteração
+        linhas = [self._linha(p) for p in sorted(com_fundacao.pavimentos, key=lambda p: -p.cota)]
         self.tabela = TabelaEditavel(COLUNAS_PAVIMENTOS, linhas)
         self.tabela.setObjectName("tabelaPavimentos")
         self.tabela.resizeColumnsToContents()
@@ -358,6 +361,7 @@ class JanelaEdificio(QDialog):
         self.tabela_corpos.dadosAlterados.connect(self._ao_mudar_corpos)
         self.tabela_juntas.dadosAlterados.connect(self._atualizar)
         self.tabela.selectionModel().currentRowChanged.connect(lambda *_: self._mostrar_instancias())
+        self.tabela.selectionModel().currentRowChanged.connect(lambda *_: self._atualizar_remover())
         self.botao_adicionar.clicked.connect(self.adicionar_pavimento)
         self.botao_remover.clicked.connect(lambda: self._remover_selecionada(self.tabela))
         self.botao_encadear.clicked.connect(self.encadear_cotas)
@@ -409,6 +413,7 @@ class JanelaEdificio(QDialog):
             QMessageBox.critical(self, "Template inválido", f"{caminho}\n\n{erro}")
             return False
         e = tpl.novo_edificio(template)
+        garantir_fundacao(e)
         self.uso.setCurrentIndex(USOS_EDIFICIO.index(e.uso) if e.uso in USOS_EDIFICIO else -1)
         self.norma.setCurrentText(e.norma)
         self.fundacao.setCurrentText(e.fundacao)
@@ -591,7 +596,9 @@ class JanelaEdificio(QDialog):
     # --- conversão tabela ↔ domínio ----------------------------------------------------
     @staticmethod
     def _linha(p: Pavimento) -> dict:
-        return {"nome": p.nome, "tipo": p.tipo, "cota": p.cota, "altura": p.altura,
+        def real(v):    # a tabela só aceita float (um int vindo do código vira "inválido")
+            return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v
+        return {"nome": p.nome, "tipo": p.tipo, "cota": real(p.cota), "altura": real(p.altura),
                 "repeticoes": float(p.repeticoes), "fck": p.fck, "fck_pilares": p.fck_pilares, "id": p.id}
 
     def edificio(self) -> Edificio:
@@ -711,7 +718,7 @@ class JanelaEdificio(QDialog):
     # --- estado ------------------------------------------------------------------------
     def alterado(self) -> bool:
         e = self.edificio()
-        return (self._resumo(e) != self._originais
+        return (self._resumo(e) != self._originais or self.fundacao_acrescentada
                 or self.tabela.alterado() or self.tabela_corpos.alterado() or self.tabela_juntas.alterado())
 
     def _atualizar(self) -> None:
@@ -732,6 +739,7 @@ class JanelaEdificio(QDialog):
                      and p.caminho != "edificios[0].nome"]
         erros = [p.mensagem for p in problemas if p.severidade == ERRO]
         avisos = [p.mensagem for p in problemas if p.severidade == AVISO]
+        erros[0:0] = problemas_fundacao(e)
         if not self.nome.text().strip():
             erros.insert(0, "Edifício sem nome.")
         if erros:
@@ -746,6 +754,16 @@ class JanelaEdificio(QDialog):
             (f"Classe mínima para a CAA {e.caa}: C{minimo:g} (NBR 6118 tabela 7.1). " if minimo else "")
             + "Para usar outro fck numa planta, preencha as colunas de fck na aba Pavimentos.")
         self._mostrar_instancias()
+        self._atualizar_remover()
+
+    def _atualizar_remover(self) -> None:
+        """A Fundação é obrigatória: a linha da única Fundação não se remove."""
+        linhas = self.tabela.modelo.linhas
+        r = self.tabela.currentIndex().row()
+        fundacoes = sum(l.get("tipo") == "Fundação" for l in linhas)
+        unica = 0 <= r < len(linhas) and linhas[r].get("tipo") == "Fundação" and fundacoes == 1
+        self.botao_remover.setEnabled(0 <= r < len(linhas) and not unica)
+        self.botao_remover.setToolTip("O edifício precisa do pavimento Fundação." if unica else "")
 
     def _atualizar_cobrimentos(self, e: Edificio) -> None:
         for elemento in dur.ELEMENTOS_EDIFICIO:

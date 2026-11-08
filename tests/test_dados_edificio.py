@@ -53,6 +53,38 @@ def test_edificio_novo_herda_norma_durabilidade_e_concreto_do_projeto():
     assert e.fck == e.fck_pilares == e.fck_fundacoes == 40.0
 
 
+def test_edificio_sempre_tem_pavimento_fundacao():
+    """Pedido de 08/11/2026: não existe edifício sem o pavimento Fundação."""
+    from estructo.modelo import garantir_fundacao, problemas_fundacao
+    e = edificio_padrao(_projeto(), "Torre")
+    assert [(p.nome, p.tipo, p.cota, p.altura) for p in e.pavimentos] == [("Fundação", "Fundação", -1.0, 1.0)]
+    assert problemas_fundacao(e) == []
+    t = _torre()                                    # edifício antigo, sem Fundação
+    assert problemas_fundacao(t) == ["O edifício precisa de um pavimento Fundação."]
+    garantir_fundacao(t)
+    funda = min(t.pavimentos, key=lambda p: p.cota)
+    assert (funda.tipo, funda.cota, funda.altura) == ("Fundação", -1.0, 1.0)
+    assert problemas_fundacao(t) == []
+    garantir_fundacao(t)                            # não duplica
+    assert sum(p.tipo == "Fundação" for p in t.pavimentos) == 1
+    t.pavimentos.append(Pavimento("Outra", -5.0, 1.0, "Fundação"))
+    assert problemas_fundacao(t) == ["Só pode haver um pavimento Fundação."]
+    t.pavimentos.pop()
+    t.pavimentos.append(Pavimento("Poço", -3.0, 2.0, "Subsolo"))
+    assert problemas_fundacao(t) == ["O pavimento Fundação deve ser o mais baixo do edifício."]
+
+
+def test_tipos_de_pavimento_novos():
+    from estructo.modelo import TIPOS_PAVIMENTO
+    for tipo in ("Primeiro", "Mezanino", "Barrilete", "Garagem", "Subsolo", "Penthouse", "Casa de Máquinas",
+                 "Reservatório"):
+        assert tipo in TIPOS_PAVIMENTO
+    e = Edificio("E", "Residencial", pavimentos=[Pavimento("Fundação", -7.0, 1.0, "Fundação"),
+                                                 Pavimento("G1", -6.0, 3.0, "Subsolo"), Pavimento("G2", -3.0, 3.0, "Garagem"),
+                                                 Pavimento("Térreo", 0.0, 3.0, "Térreo"), Pavimento("1º", 3.0, 3.0, "Primeiro")])
+    assert not [x for x in validar(Projeto(obra=Obra("O", autores=["A"]), edificios=[e])) if "tipo desconhecido" in x.mensagem]
+
+
 def test_duplicar_edificio_com_criterios_independentes():
     p = _projeto()
     e = _torre()
@@ -240,9 +272,89 @@ def test_corte_esquematico_segue_o_modelo_dxf():
     assert g2.andares[-1].forma == "cobertura" and g2.andares[-1].retangulo.width() < g2.andares[1].retangulo.width()
 
 
+def _dentro(g, largura, altura):
+    caixas = [a.retangulo for a in g.andares] + [p.retangulo for p in g.pecas] + [g.base, g.terreno]
+    for r in caixas:
+        assert -1e-6 <= r.left() and r.right() <= largura + 1e-6, r
+        assert -1e-6 <= r.top() and r.bottom() <= altura + 1e-6, r
+    for nv in g.niveis:
+        assert 0 <= nv.y <= altura
+
+
+@pytest.mark.parametrize("largura, altura", [(330, 700), (330, 250), (600, 300), (300, 1200)])
+def test_corte_esquematico_sem_distorcao_e_dentro_da_area(largura, altura):
+    """Pedido de 08/11/2026: o corte se ajusta sozinho à área, sem distorção vertical. Um metro na
+    vertical vale o mesmo que um metro na horizontal (o esquema tem 18 m de largura: 450 a 2250 no
+    modelo DXF, em cm), e nada sai da área do desenho."""
+    e = _torre()
+    g = geometria(e, largura, altura, None)
+    tipo = g.andares[1]
+    # largura do andar normal = 1800 cm de desenho = 18 m; altura = pé-direito do Tipo
+    assert tipo.retangulo.height() / tipo.retangulo.width() == pytest.approx(tipo.altura / 18.0, rel=1e-6)
+    _dentro(g, largura, altura)
+    # centrado na horizontal quando a altura é que limita
+    x_min = -900.0 if g.com_nomes else -320.0          # limites horizontais do desenho (modelo DXF)
+    assert g.x(x_min) == pytest.approx(largura - g.x(3360.0), abs=1e-6)
+
+
+def test_corte_esquematico_com_repeticoes_sobrepostas_fica_na_tela():
+    """Caso da captura de 08/11/2026: Pavimento 3 e 4 com 5 repetições cada invadem os de cima. O corte
+    mostra o que foi digitado (a pendência aparece na janela), mas tudo dentro da área e de baixo para cima."""
+    e = Edificio("Edifício", "Residencial", pavimentos=[
+        Pavimento("Pavimento 1", 0.0, 3.0, "Fundação"), Pavimento("Pavimento 2", 3.0, 3.0, "Tipo"),
+        Pavimento("Pavimento 3", 6.0, 3.0, "Tipo", repeticoes=5), Pavimento("Pavimento 4", 9.0, 3.0, "Tipo", repeticoes=5),
+        Pavimento("Pavimento 5", 12.0, 3.0, "Cobertura")])
+    g = geometria(e, 330, 700, None)
+    _dentro(g, 330, 700)
+    cotas = [a.cota for a in g.andares]
+    assert cotas == sorted(cotas)
+    assert max(nv.cota for nv in g.niveis) == pytest.approx(24.0)      # o Pavimento 4 5 termina em 24 m
+
+
+def test_corte_esquematico_ignora_linha_sem_cota_e_aceita_cota_inteira(qtbot):
+    """Linha ainda sem cota (NaN) não quebra o desenho; cota inteira vinda do código vira número na tabela."""
+    e = Edificio("E", "Residencial", pavimentos=[Pavimento("Fundação", -1, 1, "Fundação"),
+                                                 Pavimento("Térreo", 0, 3, "Térreo"), Pavimento("Tipo", float("nan"), 3.0, "Tipo")])
+    g = geometria(e, 330, 700, None)
+    assert [a.nome for a in g.andares] == ["Fundação", "Térreo"]
+    j = JanelaEdificio(e, projeto=_projeto())
+    qtbot.addWidget(j)
+    assert sorted(p.cota for p in j.edificio().pavimentos if p.nome != "Tipo") == [-1.0, 0.0]
+
+
+def test_corte_esquematico_tipos_novos_no_topo_ficam_reduzidos():
+    e = Edificio("E", "Residencial", pavimentos=[
+        Pavimento("Fundação", -1.0, 1.0, "Fundação"), Pavimento("Térreo", 0.0, 3.0, "Térreo"),
+        Pavimento("Mezanino", 3.0, 2.5, "Mezanino"), Pavimento("Tipo", 5.5, 3.0, "Tipo", repeticoes=3),
+        Pavimento("Penthouse", 14.5, 3.0, "Penthouse"), Pavimento("Barrilete", 17.5, 2.0, "Barrilete"),
+        Pavimento("Casa de máquinas", 19.5, 2.5, "Casa de Máquinas"), Pavimento("Caixa", 22.0, 2.0, "Reservatório"),
+        Pavimento("Cobertura", 24.0, 1.0, "Cobertura")])
+    formas = [a.forma for a in geometria(e, 330, 700, None).andares]
+    assert formas == ["fundacao", "normal", "normal"] + ["normal"] * 3 + ["reduzido"] * 4 + ["cobertura"]
+
+
+def test_janela_cria_fundacao_e_nao_deixa_remover(qtbot):
+    j = JanelaEdificio(_torre(), projeto=_projeto())
+    qtbot.addWidget(j)
+    tipos = [l["tipo"] for l in j.tabela.modelo.linhas]
+    assert tipos[-1] == "Fundação" and tipos.count("Fundação") == 1          # a última linha é a mais baixa
+    assert j.barra.botao_aplicar.isEnabled()                                 # a Fundação nova conta como alteração
+    j.tabela.selectRow(len(tipos) - 1)
+    assert not j.botao_remover.isEnabled()
+    j.tabela.selectRow(0)
+    assert j.botao_remover.isEnabled()
+    # trocar o tipo da Fundação segura o OK, com a pendência
+    modelo = j.tabela.modelo
+    modelo.setData(modelo.index(len(tipos) - 1, 1), "Subsolo")
+    assert "precisa de um pavimento Fundação" in j.pendencias.text()
+    assert not j.barra.botao_aplicar.isEnabled()
+
+
 def test_janela_monta_o_edificio_com_todos_os_parametros(qtbot):
+    from estructo.modelo import garantir_fundacao
     p = _projeto()
     e = adicionar_edificio(p, _torre())
+    garantir_fundacao(e)
     j = JanelaEdificio(e, projeto=p)
     qtbot.addWidget(j)
     assert [j.abas.tabText(i) for i in range(j.abas.count())] == \
@@ -285,7 +397,7 @@ def test_janela_salva_e_carrega_template(qtbot, tmp_path):
     assert k.carregar_template(str(tmp_path / "t.estedf"))
     montado = k.edificio()
     assert montado.nome == "Novo" and montado.fundacao == "Sapatas"
-    assert [x.nome for x in montado.pavimentos] == ["Térreo", "Tipo", "Cobertura"]
+    assert [x.nome for x in montado.pavimentos] == ["Fundação", "Térreo", "Tipo", "Cobertura"]   # Fundação obrigatória (08/11/2026)
     assert set(k.criterios_template) == {d.chave for d in DO_EDIFICIO}
 
 

@@ -6,7 +6,8 @@ adaptado ao número de pavimentos do edifício:
 - cada andar é uma faixa com três vãos separados por pilares e a laje no topo;
 - a fundação é uma base mais larga que o edifício (um vão a mais de cada lado), com o terreno
   hachurado à esquerda no nível do térreo;
-- os pavimentos do topo (ático e cobertura, e os "Outro" acima do último tipo) ficam reduzidos ao
+- os pavimentos do topo (penthouse, ático, barrilete, casa de máquinas, reservatório e cobertura, e
+  os "Outro" acima do último andar do corpo) ficam reduzidos ao
   vão central; a cobertura do topo é só a laje final, com o nome acima;
 - à esquerda, o nome de cada planta na primeira ocorrência; no vão central, o nome da ocorrência e o
   número do andar (0 = o mais baixo); à direita, a linha de cotas com o pé-direito de cada andar e o
@@ -18,6 +19,7 @@ fundação desenhada conforme o tipo do edifício (blocos sobre estacas ou sapat
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -34,7 +36,8 @@ LARGURA_COM_NOMES = 380.0     # a partir desta largura aparece a coluna com o no
 ALTURA_LAJE = 0.40            # m, espessura desenhada da laje (a do modelo DXF)
 ALTURA_FUNDACAO_PADRAO = 1.0  # m, base desenhada quando o edifício não tem pavimento Fundação
 BASE_MINIMA = 16.0            # px, altura mínima da base (cabe o nome)
-TIPOS_REDUZIDOS = ("Ático", "Cobertura")
+TIPOS_REDUZIDOS = ("Penthouse", "Ático", "Barrilete", "Casa de Máquinas", "Reservatório", "Cobertura")
+TIPOS_CORPO = ("Subsolo", "Garagem", "Térreo", "Primeiro", "Mezanino", "Tipo")   # andares com a largura toda
 
 # Posições horizontais nas unidades do modelo DXF (cm de desenho). Edifício de 450 a 2250, com
 # pilares de 50 e três vãos; topo reduzido ao vão central; base de 0 a 2700.
@@ -98,7 +101,7 @@ def _formas(instancias, tipos: dict[str, str]) -> list[str]:
     """Forma de cada ocorrência, de baixo para cima (regras do modelo DXF)."""
     n = len(instancias)
     tipo = [tipos.get(i.pavimento_id, "Tipo") for i in instancias]
-    ultimo_tipo = max((k for k, t in enumerate(tipo) if t in ("Tipo", "Térreo")), default=-1)
+    ultimo_tipo = max((k for k, t in enumerate(tipo) if t in TIPOS_CORPO), default=-1)
     formas, reduzido = [], False
     for k, t in enumerate(tipo):
         if k == 0 and t == "Fundação":
@@ -114,37 +117,56 @@ def _formas(instancias, tipos: dict[str, str]) -> list[str]:
 
 
 def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_edicao: str | None) -> Geometria:
-    """Posições (em pixels) de cada andar, nível e peça de fundação numa área largura × altura."""
+    """Posições (em pixels) de cada andar, nível e peça de fundação numa área largura × altura.
+
+    O desenho se ajusta sozinho à área e sem distorção (pedido de 08/11/2026): um metro na vertical
+    vale o mesmo que um metro na horizontal, tomando as unidades do modelo DXF como centímetros.
+    A escala é a maior que cabe nas duas direções, e o desenho fica centrado na sobra."""
     com_nomes = largura >= LARGURA_COM_NOMES
     x_min = X_MIN_COM_NOMES if com_nomes else X_MIN_SEM_NOMES
-    escala_x = (largura - 2 * MARGEM) / (X_MAX - x_min)
+    escala_x_max = (largura - 2 * MARGEM) / (X_MAX - x_min)        # px por cm de desenho
+    topo_px = MARGEM + ALTURA_TITULO + 16           # espaço para o nome da cobertura
+    faixa_fundacao = max(altura * 0.06, 16.0)       # abaixo da base: blocos e estacas ou sapatas
+    fundo_px = altura - MARGEM - faixa_fundacao
 
-    def x(u: float) -> float:
-        return MARGEM + (u - x_min) * escala_x
-
-    instancias = edificio.instancias()
+    # de baixo para cima; uma linha ainda sem cota ou altura válida não entra no desenho
+    instancias = sorted((i for i in edificio.instancias() if math.isfinite(i.cota) and math.isfinite(i.altura)),
+                        key=lambda i: i.cota)
     tipos = {p.id: p.tipo for p in edificio.pavimentos}
     nomes = {p.id: p.nome for p in edificio.pavimentos}
-    topo_px = MARGEM + ALTURA_TITULO + 16           # espaço para o nome da cobertura
-    fundo_px = altura - MARGEM - max(altura * 0.06, 16.0)   # abaixo: blocos e estacas ou sapatas
     if not instancias:
+        escala_x, x0 = escala_x_max, MARGEM
+
+        def x(u: float) -> float:
+            return x0 + (u - x_min) * escala_x
         y = fundo_px - 30
         terreno = QRectF(x(X_TERRENO[com_nomes]), y, x(0) - x(X_TERRENO[com_nomes]), 10)
         return Geometria([], [], terreno, y, [], None, x, com_nomes)
 
     formas = _formas(instancias, tipos)
-    # níveis de cada ocorrência e o do topo (cota + pé-direito da última, se não for cobertura)
+    # níveis de cada ocorrência e o do topo: o mais alto dos fins de andar (a cobertura fecha no seu nível)
     cotas = [i.cota for i in instancias]
-    topo = cotas[-1] if formas[-1] == "cobertura" else cotas[-1] + instancias[-1].altura
+    fins = [i.cota + i.altura for i, f in zip(instancias, formas) if f != "cobertura"]
+    topo = max([cotas[-1]] + fins) if formas[-1] == "cobertura" else max(fins)
     fundacao_sintetica = formas[0] != "fundacao"
     baixo = cotas[0] - (ALTURA_FUNDACAO_PADRAO if fundacao_sintetica else 0.0)
     # a base tem altura mínima para o nome caber; acima dela, a escala é a mesma para todos os andares
     c_base = cotas[0] if fundacao_sintetica else (cotas[1] if len(cotas) > 1 else topo)
-    disponivel = fundo_px - topo_px
-    escala_y = disponivel / max(topo - baixo, 1e-9)
+    disponivel = max(fundo_px - topo_px, BASE_MINIMA + 1.0)   # área mínima: nunca escala negativa
+    escala_y = min(disponivel / max(topo - baixo, 1e-9), escala_x_max * 100)   # px por metro
     base_px = max((c_base - baixo) * escala_y, BASE_MINIMA)
     if base_px > (c_base - baixo) * escala_y and topo > c_base:
-        escala_y = (disponivel - base_px) / (topo - c_base)
+        escala_y = min(escala_y, (disponivel - base_px) / (topo - c_base))
+    escala_x = escala_y / 100                       # sem distorção: 100 cm de desenho = 1 m
+    # centrado na sobra: na horizontal, a largura toda; na vertical, o corte com a faixa da fundação
+    x0 = MARGEM + ((largura - 2 * MARGEM) - (X_MAX - x_min) * escala_x) / 2
+    usado = base_px + max(topo - c_base, 0.0) * escala_y
+    deslocamento = max(disponivel - usado, 0.0) / 2
+    fundo_px -= deslocamento
+    y_fundo = fundo_px + faixa_fundacao
+
+    def x(u: float) -> float:
+        return x0 + (u - x_min) * escala_x
 
     def y(cota: float) -> float:
         if cota >= c_base:
@@ -192,7 +214,7 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
         niveis.append(Nivel(y(topo), topo))
     if fundacao_sintetica:
         niveis.insert(0, Nivel(y(baixo), baixo))
-    pecas = _fundacao(edificio.fundacao, x, escala_x, base.bottom(), altura - MARGEM)
+    pecas = _fundacao(edificio.fundacao, x, escala_x, base.bottom(), y_fundo)
     return Geometria(andares, pecas, terreno, y_terreno, niveis, base, x, com_nomes)
 
 

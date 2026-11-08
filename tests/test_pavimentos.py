@@ -81,10 +81,13 @@ from estructo_ui.janelas.edificio import JanelaEdificio  # noqa: E402
 
 
 def test_janela_mostra_de_cima_para_baixo_e_instancias(qtbot):
-    j = JanelaEdificio(edificio_exemplo())
+    from estructo.modelo import garantir_fundacao
+    e = edificio_exemplo()
+    garantir_fundacao(e)                       # edifício completo: abrir sem mudar nada não habilita o OK
+    j = JanelaEdificio(e)
     qtbot.addWidget(j)
     nomes = [l["nome"] for l in j.tabela.modelo.linhas]
-    assert nomes == ["Cobertura", "Tipo", "Térreo"]
+    assert nomes == ["Cobertura", "Tipo", "Térreo", "Fundação"]   # Fundação obrigatória (08/11/2026)
     j.tabela.selectRow(1)
     texto = j.instancias.text()
     assert "se repete 8 vezes" in texto and "Tipo 8: cota 23,160 m" in texto
@@ -101,8 +104,8 @@ def test_janela_edita_mantem_ids_e_encadeia(qtbot):
     assert "invade" in j.pendencias.text()
     j.botao_encadear.click()
     novo = j.edificio()
-    assert [p.id for p in novo.pavimentos] == ids
-    assert novo.pavimentos[2].cota == pytest.approx(27.0)    # 3 + 8 × 3
+    assert [p.id for p in novo.pavimentos if p.tipo != "Fundação"] == ids   # a janela acrescenta a Fundação
+    assert novo.pavimentos[-1].cota == pytest.approx(27.0)    # 3 + 8 × 3
     assert "Sem pendências" in j.pendencias.text()
     assert j.barra.botao_aplicar.isEnabled()
 
@@ -113,7 +116,7 @@ def test_janela_adiciona_pavimento_no_topo(qtbot):
     j.botao_adicionar.click()
     topo = j.tabela.modelo.linhas[0]
     assert topo["cota"] == pytest.approx(29.04)    # cobertura 26,04 + 3,00
-    assert len(j.edificio().pavimentos) == 4
+    assert len(j.edificio().pavimentos) == 5        # 3 + a Fundação obrigatória + o novo
 
 
 def test_janela_corpos_e_juntas(qtbot):

@@ -6,6 +6,19 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — E.4 Delta da NBR 6118: reconferência no texto real da 2023 e no PDF da Emenda [validação]
+- O Eng. Rodrigo enviou o PDF com texto da NBR 6118:2023 (versão corrigida 2) e o PDF da Emenda 1:2026 (pasta
+  privada, fora do repositório), porque a transcrição em Markdown usada antes perdeu equações e trechos.
+- A comparação 2014 × 2023 foi refeita contra o texto do PDF da 2023 e as 84 alterações da Emenda foram relidas no
+  PDF. As conclusões do delta se mantêm (15.7.3 com Ec, 15.8.1, 19.4.1, 9.6.1.2.1, 17.2.4.3.2, 18.3.6, 20.1, 14.7.7,
+  22.6.4.1.2, 22.7.4.1.2 a 22.7.4.1.4, 19.5.3.2 com σcp por direção e 1 MPa, conferidos no texto).
+- Correções: 9.5.2.1 inverte a regra do traspasse de diâmetros diferentes (2014: barra de maior diâmetro; 2023: de
+  menor); 18.2.4 da Emenda muda os ganchos do estribo suplementar (135° a 180°) e cria a alternativa da figura 18.2 b);
+  20.4 da Emenda exige barras de canto com diâmetro ≥ ao do estribo de punção (saiu de "só redação"). Redação mais
+  precisa do γp (1,1 só no ato da protensão, 17.2.4.3.1 e 17.2.4.3.2) e do novo 20.6.
+- kₑ (19.5.3.2) continua a confirmar: no PDF da 2023 a expressão é imagem.
+- AGUARDA VALIDAÇÃO: as quatro perguntas da seção 6 do delta.
+
 ## 08/11/2026 — Pedidos do Eng. Rodrigo: corte esquemático, Fundação obrigatória e tipos de pavimento
 - Corte esquemático (Dados do edifício): o desenho se ajusta sozinho à área e sem distorção. Um metro na vertical vale
   o mesmo que na horizontal (o esquema tem 18 m de largura), com a maior escala que cabe e o desenho centrado.
@@ -19,6 +32,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   Reservatório. No corte, Penthouse, Barrilete, Casa de Máquinas e Reservatório ficam reduzidos ao vão central, como
   o Ático.
 - Testes: 629 passaram. Captura em `docs/capturas/corte-esquematico-08-11.png`.
+
+## 08/11/2026 — E.4 Delta da NBR 6118: comparação com o texto da 2014 [validação]
+- O Eng. Rodrigo enviou o texto da NBR 6118:2014 (pasta privada, fora do repositório). Comparação item a item por
+  script (cerca de 490 itens em comum) e leitura de todos os itens com diferença e das 84 alterações da Emenda 1.
+- `docs/normas/delta-6118-2014-2026.md` reescrito: cada chave do perfil do TQS com o que a norma diz; a punção, os
+  pilares (15.7.3 com Ec e 15.8.1 com γn1 só na 2ª ordem) e a suspensão mudam; ancoragem em lajes e sapata mínima
+  não estão no texto; γp = 1,2 já na tabela 11.1 da 2014 (o 1,1 é critério do TQS). Itens da Emenda comparados com a
+  2014 (vários só repetem a 2014; δ ≥ 0,90 em nós móveis cai). Nova seção com as diferenças 2014 → 2023 fora da Emenda
+  (ηc acima de C40, 14.7.7, 22.6.4.1.2, 22.7.4.1.3, 22.7.4.1.4, 18.3.2.4, entre outras). Revisor: rodada 1
+  reprovou (17.3.3.2 e 17.5.1.4.1 já estavam na 2014; faltava o 22.7.4.1.3; alcance do 20.1; 18.3.2.4.1; 9.4.6.1);
+  corrigido.
+- `docs/inventario/NBR6118-2023-EMENDA1.md`: coluna 2014 → 2023 agora com fonte; 15.7.3 corrigido (não é igual).
+- AGUARDA VALIDAÇÃO: códigos do TQS (vento 0/4, ancoragem em lajes 3/6) e origem da sapata mínima; γp do perfil 2014
+  (1,2 da norma ou 1,1 do TQS); critério de corte do perfil 2014; expressão de kₑ (19.5.3.2), ilegível no texto da 2023.
 
 ## 08/11/2026 — E.4 Delta da NBR 6118 2014 → 2023 com a Emenda 1 [validação]
 - `docs/normas/delta-6118-2014-2026.md` (nome do PLANEJAMENTO 19.1A): fontes e o que cada uma prova; diferenças dos

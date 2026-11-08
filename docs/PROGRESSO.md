@@ -20,6 +20,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   o Ático.
 - Testes: 629 passaram. Captura em `docs/capturas/corte-esquematico-08-11.png`.
 
+## 08/11/2026 — E.4 Delta da NBR 6118: comparação com o texto da 2014 [validação]
+- O Eng. Rodrigo enviou o texto da NBR 6118:2014 (pasta privada, fora do repositório). Comparação item a item por
+  script (cerca de 490 itens em comum) e leitura de todos os itens com diferença e das 84 alterações da Emenda 1.
+- `docs/normas/delta-6118-2014-2026.md` reescrito: cada chave do perfil do TQS com o que a norma diz; a punção, os
+  pilares (15.7.3 com Ec e 15.8.1 com γn1 só na 2ª ordem) e a suspensão mudam; ancoragem em lajes e sapata mínima
+  não estão no texto; γp = 1,2 já na tabela 11.1 da 2014 (o 1,1 é critério do TQS). Itens da Emenda comparados com a
+  2014 (vários só repetem a 2014; δ ≥ 0,90 em nós móveis cai). Nova seção com as diferenças 2014 → 2023 fora da Emenda
+  (ηc acima de C40, 14.7.7, 22.6.4.1.2, 22.7.4.1.4, 18.3.2.4, entre outras).
+- `docs/inventario/NBR6118-2023-EMENDA1.md`: coluna 2014 → 2023 agora com fonte; 15.7.3 corrigido (não é igual).
+- AGUARDA VALIDAÇÃO: códigos do TQS (vento 0/4, ancoragem em lajes 3/6) e origem da sapata mínima; γp do perfil 2014
+  (1,2 da norma ou 1,1 do TQS); critério de corte do perfil 2014; expressão de kₑ (19.5.3.2), ilegível no texto da 2023.
+
 ## 08/11/2026 — E.4 Delta da NBR 6118 2014 → 2023 com a Emenda 1 [validação]
 - `docs/normas/delta-6118-2014-2026.md` (nome do PLANEJAMENTO 19.1A): fontes e o que cada uma prova; diferenças dos
   perfis 2014 e 2023 da instalação do TQS conferidas linha a linha (vento, punção, ancoragem em lajes, pilares,

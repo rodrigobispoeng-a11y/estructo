@@ -1,4 +1,8 @@
-"""Dados de pilares e vigas (D.2K, pedidos MOD-10 e MOD-11 de 07/11/2026). Sem Qt e sem cálculo.
+"""Elementos físicos: pilares, vigas, lajes e aberturas (D.2K e H.1). Sem Qt e sem cálculo.
+
+H.1 (contrato PhysicalElement, PLANEJAMENTO 8.1 e 8.2): todo elemento tem ID persistente e revisão
+própria; as relações entre elementos são por ID, nunca pelo nome (renomear V12 não quebra nada):
+viga apoiada em pilar ou viga, laje contornada por vigas, abertura hospedada numa laje.
 
 Só o que o usuário define no painel Propriedades: seção por planta, onde o pilar nasce e morre,
 como trabalha, vínculos, detalhamento e os dados de modelo da viga. Nenhum valor aqui é resultado
@@ -14,6 +18,8 @@ import math
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
+
+from estructo.geometria import poligonos as pg
 
 
 def _novo_id() -> str:
@@ -37,6 +43,9 @@ MESA_COLABORANTE = ("Padrão da norma", "Máxima", "Fixa")
 TRABALHO_VIGA = ("Viga", "Tirante", "Escora")
 TRANSICAO_VIGA = ("Pela geometria", "Sempre", "Nunca")
 DETALHAR_VIGA = ("Sim", "Não", "Como viga de compatibilização")
+
+TIPOS_LAJE = ("Maciça", "Nervurada", "Treliçada")
+TIPOS_ELEMENTO = ("Pilar", "Viga", "Laje", "Abertura")
 
 
 @dataclass
@@ -84,6 +93,7 @@ class Pilar:
     flambagem_x: float = 1.0               # coeficiente de comprimento de flambagem
     flambagem_y: float = 1.0
     pe_direito_duplo: bool = False
+    revisao: int = 0                       # revisão do elemento (H.1); os comandos do H.2 avançam
 
     def lance(self, pavimento_id: str) -> LancePilar | None:
         return next((lc for lc in self.lances if lc.pavimento_id == pavimento_id), None)
@@ -122,6 +132,36 @@ class Viga:
     detalhar: str = DETALHAR_VIGA[0]
     simula_cortina: bool = False
     adaptacao_plastica: bool = False
+    # H.1: eixo em planta (m, polilinha) e apoios por ID (pilares ou vigas da mesma planta)
+    pontos: list[tuple[float, float]] = field(default_factory=list)
+    apoios: list[str] = field(default_factory=list)
+    revisao: int = 0
+
+
+@dataclass
+class Laje:
+    """Laje do pavimento (H.1): contorno poligonal em planta, furos (anéis internos), espessura e
+    rebaixo. O rebaixo segue a convenção do DFS da viga: positivo para baixo do nível da planta."""
+    nome: str = "L1"
+    id: str = field(default_factory=_novo_id)
+    tipo: str = TIPOS_LAJE[0]
+    contorno: list[tuple[float, float]] = field(default_factory=list)       # m
+    furos: list[list[tuple[float, float]]] = field(default_factory=list)    # m
+    espessura: float = 0.10            # m
+    rebaixo: float = 0.0               # m, positivo para baixo
+    vigas_contorno: list[str] = field(default_factory=list)                # IDs das vigas da planta
+    revisao: int = 0
+
+
+@dataclass
+class Abertura:
+    """Abertura (shaft, passagem) hospedada numa laje da mesma planta (H.1). Diferente do furo,
+    que é parte do contorno da laje, a abertura é um elemento com ID próprio."""
+    nome: str = "A1"
+    id: str = field(default_factory=_novo_id)
+    laje_id: str = ""
+    contorno: list[tuple[float, float]] = field(default_factory=list)       # m
+    revisao: int = 0
 
 
 # --- nasce / morre e seções por planta --------------------------------------------------------
@@ -170,17 +210,28 @@ def alterar_secao(pilar: Pilar, pavimento_id: str, b: float | None = None, h: fl
 
 
 def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
-    """Depois de copiar um edifício com ids de pavimento novos: ids novos para pilares e vigas e
-    as referências de planta dos pilares trocadas pelo mapa (antigo → novo)."""
+    """Depois de copiar um edifício com ids de pavimento novos: ids novos para todos os elementos e
+    as referências (plantas dos pilares, apoios das vigas, vigas do contorno, laje da abertura)
+    trocadas pelos mapas antigo → novo. Referência a ID que não existe fica vazia (a validação acusa)."""
+    mapa: dict[str, str] = {}
     for pilar in edificio.pilares:
-        pilar.id = _novo_id()
+        antigo, pilar.id = pilar.id, _novo_id()
+        mapa[antigo] = pilar.id
         pilar.nasce_pavimento_id = mapa_pavimentos.get(pilar.nasce_pavimento_id, "")
         pilar.morre_pavimento_id = mapa_pavimentos.get(pilar.morre_pavimento_id, "")
         for lc in pilar.lances:
             lc.pavimento_id = mapa_pavimentos.get(lc.pavimento_id, "")
     for pav in edificio.pavimentos:
+        for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas):
+            antigo, elemento.id = elemento.id, _novo_id()
+            mapa[antigo] = elemento.id
+    for pav in edificio.pavimentos:
         for viga in pav.vigas:
-            viga.id = _novo_id()
+            viga.apoios = [mapa.get(i, "") for i in viga.apoios]
+        for laje in pav.lajes:
+            laje.vigas_contorno = [mapa.get(i, "") for i in laje.vigas_contorno]
+        for abertura in pav.aberturas:
+            abertura.laje_id = mapa.get(abertura.laje_id, "")
 
 
 # --- leitura de arquivo ------------------------------------------------------------------------
@@ -189,6 +240,37 @@ def construir_pilar(dados: dict[str, Any], construir) -> Pilar:
     bruto = dict(dados)
     bruto["lances"] = [construir(LancePilar, lc, f"lances[{k}]") for k, lc in enumerate(bruto.get("lances", []))]
     return construir(Pilar, bruto, "pilar")
+
+
+def _pontos_do_arquivo(valor: Any) -> Any:
+    """Pares do JSON (listas) viram tuplas; o que não for lista de pares fica para a validação."""
+    try:
+        return pg.normalizar(valor)
+    except (TypeError, ValueError, IndexError):
+        return valor
+
+
+def construir_viga(dados: dict[str, Any], construir) -> Viga:
+    bruto = dict(dados)
+    if "pontos" in bruto:
+        bruto["pontos"] = _pontos_do_arquivo(bruto["pontos"])
+    return construir(Viga, bruto, "viga")
+
+
+def construir_laje(dados: dict[str, Any], construir) -> Laje:
+    bruto = dict(dados)
+    if "contorno" in bruto:
+        bruto["contorno"] = _pontos_do_arquivo(bruto["contorno"])
+    if isinstance(bruto.get("furos"), list):
+        bruto["furos"] = [_pontos_do_arquivo(f) for f in bruto["furos"]]
+    return construir(Laje, bruto, "laje")
+
+
+def construir_abertura(dados: dict[str, Any], construir) -> Abertura:
+    bruto = dict(dados)
+    if "contorno" in bruto:
+        bruto["contorno"] = _pontos_do_arquivo(bruto["contorno"])
+    return construir(Abertura, bruto, "abertura")
 
 
 # --- validação ---------------------------------------------------------------------------------
@@ -283,6 +365,247 @@ def validar_viga(viga: Viga, base: str) -> list:
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: divisor de inércia deve ser maior que zero."))
     if viga.cobrimento is not None and not _positivo(viga.cobrimento):
         p.append(Problema(ERRO, f"{base}.cobrimento", f"{nome}: cobrimento deve ser maior que zero."))
+    p.extend(validar_geometria_viga(viga, base))
     if viga.trabalho != "Viga" and viga.protendida:
         p.append(Problema(AVISO, f"{base}.protendida", f"{nome}: protendida e trabalhando como {viga.trabalho.lower()}."))
     return p
+
+
+# --- H.1: geometria de viga, laje e abertura -----------------------------------------------------
+def _pontos_validos(pontos: Any) -> bool:
+    return isinstance(pontos, list) and all(
+        isinstance(q, (tuple, list)) and len(q) == 2 and all(_finito(c) for c in q) for q in pontos)
+
+
+def validar_geometria_viga(viga: Viga, base: str) -> list:
+    from estructo.modelo import AVISO, ERRO, Problema
+    nome = viga.nome or "Viga"
+    if not _pontos_validos(viga.pontos):
+        return [Problema(ERRO, f"{base}.pontos", f"{nome}: eixo com coordenadas inválidas.")]
+    if not viga.pontos:      # vigas criadas pelo painel antes do lançamento gráfico (G05A)
+        return [Problema(AVISO, f"{base}.pontos", f"{nome}: sem eixo em planta (lançamento gráfico pendente).")]
+    return [Problema(ERRO, f"{base}.pontos", f"{nome}: {m}.") for m in pg.problemas_polilinha(viga.pontos)]
+
+
+def validar_laje(laje: Laje, base: str) -> list:
+    from estructo.modelo import ERRO, Problema
+    p: list = []
+    nome = laje.nome or "Laje"
+    if not laje.nome.strip():
+        p.append(Problema(ERRO, f"{base}.nome", "Laje sem nome."))
+    if _fora_da_lista(laje.tipo, TIPOS_LAJE):
+        p.append(Problema(ERRO, f"{base}.tipo", f"{nome}: tipo desconhecido ({laje.tipo})."))
+    if not _positivo(laje.espessura):
+        p.append(Problema(ERRO, f"{base}.espessura", f"{nome}: espessura deve ser maior que zero."))
+    if not _finito(laje.rebaixo):
+        p.append(Problema(ERRO, f"{base}.rebaixo", f"{nome}: valor numérico inválido."))
+    if not _pontos_validos(laje.contorno):
+        p.append(Problema(ERRO, f"{base}.contorno", f"{nome}: contorno com coordenadas inválidas."))
+        return p
+    erros = pg.problemas_poligono(laje.contorno)
+    p.extend(Problema(ERRO, f"{base}.contorno", f"{nome}: {m}.") for m in erros)
+    if not isinstance(laje.furos, list):
+        p.append(Problema(ERRO, f"{base}.furos", f"{nome}: furos inválidos."))
+        return p
+    furos_ok: list = []
+    for k, furo in enumerate(laje.furos):
+        bf = f"{base}.furos[{k}]"
+        if not _pontos_validos(furo):
+            p.append(Problema(ERRO, bf, f"{nome}: furo {k + 1} com coordenadas inválidas."))
+            continue
+        erros_furo = pg.problemas_poligono(furo)
+        p.extend(Problema(ERRO, bf, f"{nome}: furo {k + 1}: {m}.") for m in erros_furo)
+        if erros_furo:
+            continue
+        if not erros and not pg.contido_estritamente(furo, laje.contorno):
+            p.append(Problema(ERRO, bf, f"{nome}: furo {k + 1} sai do contorno ou encosta nele "
+                                        "(recorte o contorno em vez de usar um furo)."))
+        if any(pg.se_sobrepoem(furo, outro) for outro in furos_ok):
+            p.append(Problema(ERRO, bf, f"{nome}: furo {k + 1} se sobrepõe a outro furo."))
+        furos_ok.append(furo)
+    return p
+
+
+def validar_abertura(abertura: Abertura, base: str) -> list:
+    from estructo.modelo import ERRO, Problema
+    nome = abertura.nome or "Abertura"
+    p: list = []
+    if not abertura.nome.strip():
+        p.append(Problema(ERRO, f"{base}.nome", "Abertura sem nome."))
+    if not _pontos_validos(abertura.contorno):
+        p.append(Problema(ERRO, f"{base}.contorno", f"{nome}: contorno com coordenadas inválidas."))
+    else:
+        p.extend(Problema(ERRO, f"{base}.contorno", f"{nome}: {m}.") for m in pg.problemas_poligono(abertura.contorno))
+    return p
+
+
+# --- H.1: relações por ID ---------------------------------------------------------------------
+def extensao_vertical(edificio, pilar: Pilar) -> tuple[float, float] | None:
+    """Cotas (m) da base e do topo do pilar: da cota da planta em que nasce até o topo do último
+    lance (cota da planta em que morre + altura × repetições)."""
+    plantas = plantas_do_pilar(edificio, pilar)
+    if not plantas:
+        return None
+    topo = plantas[-1]
+    return plantas[0].cota, topo.cota + topo.altura * max(int(topo.repeticoes), 1)
+
+
+def pilar_alcanca(edificio, pilar: Pilar, pavimento) -> bool:
+    """O pilar existe fisicamente na cota da planta (pode apoiar uma viga dela).
+
+    Hipótese conservadora (DUVIDAS D-20): na planta em que nasce, o pilar só apoia viga se não
+    nascer em viga ou laje; pilar que nasce em viga (transição) carrega a viga, não a apoia."""
+    faixa = extensao_vertical(edificio, pilar)
+    if faixa is None or not faixa[0] - pg.TOL <= pavimento.cota <= faixa[1] + pg.TOL:
+        return False
+    na_base = abs(pavimento.cota - faixa[0]) <= pg.TOL
+    return not (na_base and pilar.nasce_em in ("Viga", "Laje"))
+
+
+def validar_relacoes(edificio, base: str) -> list:
+    """IDs presentes e relações apontando para elementos existentes, do tipo certo e da
+    planta certa (H.1)."""
+    from estructo.modelo import ERRO, Problema
+    p: list = []
+    # ID repetido é acusado no projeto inteiro (Projeto.todos_os_ids); aqui, só o ID vazio
+    pares = [(pl.id, f"{base}.pilares[{k}]") for k, pl in enumerate(edificio.pilares)]
+    for k, pav in enumerate(edificio.pavimentos):
+        for nome_lista in ("vigas", "lajes", "aberturas"):
+            pares += [(x.id, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
+    for ident, caminho in pares:
+        if not isinstance(ident, str) or not ident:
+            p.append(Problema(ERRO, f"{caminho}.id", f"{edificio.nome}: elemento sem ID."))
+    # revisão: inteiro ≥ 0 (H.1)
+    elementos = [(x, f"{base}.pilares[{k}]") for k, x in enumerate(edificio.pilares)]
+    for k, pav in enumerate(edificio.pavimentos):
+        for nome_lista in ("vigas", "lajes", "aberturas"):
+            elementos += [(x, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
+    for x, caminho in elementos:
+        if not isinstance(x.revisao, int) or isinstance(x.revisao, bool) or x.revisao < 0:
+            p.append(Problema(ERRO, f"{caminho}.revisao", f"{x.nome}: revisão deve ser inteiro ≥ 0."))
+    # referências malformadas (arquivo editado à mão): acusar em vez de quebrar
+    def _lista_de_ids(valor) -> bool:
+        return isinstance(valor, list) and all(isinstance(i, str) for i in valor)
+    malformado = False
+    for k, pav in enumerate(edificio.pavimentos):
+        bp = f"{base}.pavimentos[{k}]"
+        for j, viga in enumerate(pav.vigas):
+            if not _lista_de_ids(viga.apoios):
+                p.append(Problema(ERRO, f"{bp}.vigas[{j}].apoios", f"{viga.nome}: apoios inválidos."))
+                malformado = True
+        for j, laje in enumerate(pav.lajes):
+            if not _lista_de_ids(laje.vigas_contorno):
+                p.append(Problema(ERRO, f"{bp}.lajes[{j}].vigas_contorno", f"{laje.nome}: vigas do contorno inválidas."))
+                malformado = True
+        for j, abertura in enumerate(pav.aberturas):
+            if not isinstance(abertura.laje_id, str):
+                p.append(Problema(ERRO, f"{bp}.aberturas[{j}].laje_id", f"{abertura.nome}: laje inválida."))
+                malformado = True
+    if malformado or any(not isinstance(i, str) for i, _ in pares):
+        return p
+    pilares = {pl.id: pl for pl in edificio.pilares}
+    for k, pav in enumerate(edificio.pavimentos):
+        bp = f"{base}.pavimentos[{k}]"
+        vigas = {v.id: v for v in pav.vigas}
+        lajes = {lj.id: lj for lj in pav.lajes}
+        for j, viga in enumerate(pav.vigas):
+            bv = f"{bp}.vigas[{j}].apoios"
+            if len(set(viga.apoios)) != len(viga.apoios):
+                p.append(Problema(ERRO, bv, f"{viga.nome}: apoio repetido."))
+            for ident in viga.apoios:
+                if ident == viga.id:
+                    p.append(Problema(ERRO, bv, f"{viga.nome}: a viga não pode apoiar em si mesma."))
+                elif ident in vigas:
+                    continue
+                elif ident in pilares:
+                    if not pilar_alcanca(edificio, pilares[ident], pav):
+                        p.append(Problema(ERRO, bv, f"{viga.nome}: o pilar {pilares[ident].nome} não chega à "
+                                                    f"planta {pav.nome}."))
+                else:
+                    p.append(Problema(ERRO, bv, f"{viga.nome}: apoio inexistente nesta planta ({ident or 'vazio'})."))
+        for j, laje in enumerate(pav.lajes):
+            bl = f"{bp}.lajes[{j}].vigas_contorno"
+            if len(set(laje.vigas_contorno)) != len(laje.vigas_contorno):
+                p.append(Problema(ERRO, bl, f"{laje.nome}: viga do contorno repetida."))
+            for ident in laje.vigas_contorno:
+                if ident not in vigas:
+                    p.append(Problema(ERRO, bl, f"{laje.nome}: viga do contorno inexistente nesta planta "
+                                                f"({ident or 'vazio'})."))
+        for j, abertura in enumerate(pav.aberturas):
+            ba = f"{bp}.aberturas[{j}].laje_id"
+            laje = lajes.get(abertura.laje_id)
+            if laje is None:
+                p.append(Problema(ERRO, ba, f"{abertura.nome}: laje inexistente nesta planta "
+                                            f"({abertura.laje_id or 'vazio'})."))
+            elif (_pontos_validos(abertura.contorno) and _pontos_validos(laje.contorno)
+                  and not pg.problemas_poligono(abertura.contorno) and not pg.problemas_poligono(laje.contorno)):
+                if not pg.contido_estritamente(abertura.contorno, laje.contorno):
+                    p.append(Problema(ERRO, ba, f"{abertura.nome}: sai do contorno da laje {laje.nome} ou encosta nele."))
+                elif any(_pontos_validos(f) and not pg.problemas_poligono(f) and pg.se_sobrepoem(abertura.contorno, f)
+                         for f in laje.furos):
+                    p.append(Problema(ERRO, ba, f"{abertura.nome}: se sobrepõe a um furo da laje {laje.nome}."))
+                else:
+                    for outra in pav.aberturas[:j]:
+                        if (outra.laje_id == laje.id and _pontos_validos(outra.contorno)
+                                and not pg.problemas_poligono(outra.contorno)
+                                and pg.se_sobrepoem(abertura.contorno, outra.contorno)):
+                            p.append(Problema(ERRO, ba, f"{abertura.nome}: se sobrepõe à abertura {outra.nome}."))
+                            break
+    return p
+
+
+# --- H.1: contrato PhysicalElement (PLANEJAMENTO 8.2) -------------------------------------------
+@dataclass(frozen=True)
+class ElementoFisico:
+    """Vista uniforme de um elemento físico: ID, revisão, tipo, plantas, geometria, material,
+    seção e relações (papel, ID). `objeto` é o dado editável de origem."""
+    id: str
+    revisao: int
+    tipo: str                                        # um de TIPOS_ELEMENTO
+    nome: str
+    pavimento_ids: tuple[str, ...]                   # pilar: todas as plantas; demais: a sua
+    geometria: tuple                                 # pilar: ((x, y),); viga: eixo; abertura: contorno;
+    #                                                 laje: (contorno, (furo, ...), rebaixo)
+    material: tuple[float | None, ...]               # fck (MPa) efetivo por planta; abertura: (None,)
+    secao: tuple                                     # pilar: ((b, h), ...) por planta; viga: (b, h); laje: (espessura,)
+    relacoes: tuple[tuple[str, str], ...]            # (papel, id)
+    objeto: Any = field(compare=False, repr=False, default=None)
+
+
+def elementos_fisicos(edificio) -> list[ElementoFisico]:
+    saida: list[ElementoFisico] = []
+    por_id = {pv.id: pv for pv in edificio.pavimentos}
+    for pilar in edificio.pilares:
+        plantas = tuple(lc.pavimento_id for lc in pilar.lances)
+        fcks = tuple(pilar.fck if pilar.fck is not None
+                     else (edificio.fck_do_pavimento(por_id[i], pilares=True) if i in por_id else None)
+                     for i in plantas)
+        relacoes = (("nasce_em", pilar.nasce_pavimento_id), ("morre_em", pilar.morre_pavimento_id))
+        saida.append(ElementoFisico(pilar.id, pilar.revisao, "Pilar", pilar.nome, plantas, ((pilar.x, pilar.y),),
+                                    fcks, tuple((lc.b, lc.h) for lc in pilar.lances), relacoes, pilar))
+    for pav in edificio.pavimentos:
+        fck = edificio.fck_do_pavimento(pav)
+        for viga in pav.vigas:
+            saida.append(ElementoFisico(viga.id, viga.revisao, "Viga", viga.nome, (pav.id,), tuple(viga.pontos),
+                                        (fck,), (viga.b, viga.h), tuple(("apoio", i) for i in viga.apoios), viga))
+        for laje in pav.lajes:
+            geometria = (tuple(laje.contorno), tuple(tuple(f) for f in laje.furos), laje.rebaixo)
+            saida.append(ElementoFisico(laje.id, laje.revisao, "Laje", laje.nome, (pav.id,), geometria,
+                                        (fck,), (laje.espessura,),
+                                        tuple(("viga_contorno", i) for i in laje.vigas_contorno), laje))
+        for abertura in pav.aberturas:
+            saida.append(ElementoFisico(abertura.id, abertura.revisao, "Abertura", abertura.nome, (pav.id,),
+                                        tuple(abertura.contorno), (None,), (), (("laje", abertura.laje_id),),
+                                        abertura))
+    return saida
+
+
+def indice_por_id(edificio) -> dict[str, ElementoFisico]:
+    return {e.id: e for e in elementos_fisicos(edificio)}
+
+
+def dependentes(edificio, ident: str) -> list[ElementoFisico]:
+    """Elementos que apontam para `ident` (vigas apoiadas, lajes contornadas, aberturas hospedadas).
+    O H.2 usa para recusar ou propagar a remoção."""
+    return [e for e in elementos_fisicos(edificio) if any(alvo == ident for papel, alvo in e.relacoes
+                                                          if papel not in ("nasce_em", "morre_em"))]

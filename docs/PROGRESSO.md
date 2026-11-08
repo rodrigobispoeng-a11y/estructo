@@ -6,6 +6,27 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — H.1: elementos físicos com ID, revisão e relações por ID
+- `estructo/modelo/elementos.py`: campo `revisao` em pilar e viga; viga ganhou eixo em planta (`pontos`) e `apoios`
+  por ID; classes novas `Laje` (contorno poligonal, furos, espessura, rebaixo positivo para baixo, `vigas_contorno`)
+  e `Abertura` (elemento com ID hospedado numa laje). `Pavimento` ganhou `lajes` e `aberturas`.
+- Contrato PhysicalElement (PLANEJAMENTO 8.2): `ElementoFisico` (ID, revisão, tipo, plantas, geometria, fck por
+  planta, seção, relações), `elementos_fisicos`, `indice_por_id` e `dependentes` (base do H.2).
+- Validação: contorno e furos simples, furo e abertura estritamente dentro da laje, sem sobreposição; eixo de viga
+  sem trecho nulo nem cruzamento (viga sem eixo é aviso, lançamento gráfico no G05A); apoio só em pilar que chega à
+  planta ou em viga da mesma planta; vigas do contorno da mesma planta; ID único no projeto; revisão inteira ≥ 0;
+  referências malformadas no arquivo acusadas sem exceção.
+- `estructo/geometria/poligonos.py`: área pelo laço, ponto em polígono, interseção de segmentos com tolerância de
+  1 µm em distância, polígono simples, contenção e sobreposição.
+- Arquivo provisório, cópia de edifício (todas as relações religadas), janela Dados do edifício e template
+  (não leva lajes nem aberturas) atualizados.
+- Testes: `tests/test_elementos_fisicos.py` (36), oráculos à mão (área do L por retângulos, cotas do pilar somadas).
+- Revisor: rodada 1 REPROVADO (template levava lajes com relações pendentes; tolerância geométrica crescia com a
+  razão entre lados e aceitava contorno que se cruza), corrigido; rodada 2 APROVADO (comparação com aritmética exata
+  em 200 mil pares sem falso negativo).
+- Nova dúvida D-20 (pilar como apoio na planta em que nasce), hipótese conservadora adotada.
+- Pendência anotada: `nome` que não é texto vindo do arquivo ainda quebra a validação (pilar, viga, laje, abertura).
+
 ## 08/11/2026 — E.10 validado: G00 aceito
 - VALIDADO por Eng. Rodrigo em 08/11/2026 ("ACEITO O E.10"): G00 aceito com os abertos da seção 2 do G00-ACEITE;
   ordem G01 → G02 → G05A → G05 com o R1 adiado; ADR-0004 (SQLite) e ADR-0006 (extrusões e `QGraphicsView`)

@@ -86,7 +86,7 @@ Não há dependência GPL ou AGPL. **Pillow e numpy não estão no `requirements
 - `acesso_estructocalc.py` lê `SEGREDO_SESSAO`, `SUPABASE_URL`, `SUPABASE_CHAVE_SECRETA`, `CARENCIA_DIAS` e `URL_SITE` de `st.secrets` ou do ambiente. Não há valor gravado no código. **Não entra.**
 - `tests/dados_tqs/FOR0014-TIPO.DXF` e `GREANA01-sem-cabecalho.LST` são **saídas do TQS** de uma obra, com o cabeçalho do cliente removido da listagem. **Não podem vir** para este repositório. Para os testes do extrator (E.9), usar listagem e DXF sintéticos no mesmo formato, ou o `estructo-baselines`.
 - `tests/gabarito/*.txt` são quatro memoriais de um **programa de referência de terceiros** (os testes o chamam assim), usados valor por valor no `CRITERIOS_ALTERNATIVO`. Tratar como saída de terceiro: não copiar sem saber a origem e a licença. **Perguntar ao Eng. Rodrigo** antes de usar como baseline.
-- `referencia/revisao_norma_bibliografia.txt` registra as decisões de interpretação de 19.5. Está em inglês, cita itens da NBR, EN 1992-1-1 e o programa de referência, e aponta um caminho de outra sessão (`/tmp/...`) que não existe mais. Serve de fonte para o `DUVIDAS.md` do Estructo quando a punção entrar (G06).
+- `referencia/revisao_norma_bibliografia.txt` registra as decisões de interpretação de 19.5. Está em inglês, cita itens da NBR, EN 1992-1-1 e o programa de referência, e aponta um caminho de outra sessão (`/tmp/...`) que não existe mais. Serve de fonte para o `DUVIDAS.md` do Estructo quando a punção entrar (G10).
 - O manual em PDF (`docs/manual/`) é material da família. Não entra.
 
 ## 8. Veredito

@@ -14,6 +14,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   viga, punção, fundações) passou para o G10, detalhamento para o G10A e o G11, pranchas para o G11A, combinações para o
   G06, memorial para o G10, contenções para o G13 (etapa Geotecnia, TIP-02).
 - Sem código novo; suíte do Estructo inalterada (608 testes).
+- Revisor: reprovado na rodada 1 (uma citação de gate sobrou no CalcPunc e duas linhas da matriz não batiam com o
+  inventário: `plate.py` e `sondagem_pdf.py`); corrigido, com os itens menores, na rodada 2.
 - Próximo: E.3 (hardware de referência).
 
 ## 08/11/2026 — E.1 Inventário dos projetos da família

@@ -11,7 +11,7 @@ Este arquivo consolida os vereditos dos inventários do E.1. O detalhe de cada m
 | Nokkentved | [Nokkentved.md](Nokkentved.md) | `0afbdb7` | 30 passaram |
 | SapCalc (SapataCalc) | [SapCalc.md](SapCalc.md) | `f6ddaf0` | 653 passaram |
 | FundaCalc | [FundaCalc.md](FundaCalc.md) | `3652c66` | 349 passaram, 20 pulados |
-| MuroCalc | [MuroCalc.md](MuroCalc.md) | `c4b71cf` | 5376 passaram, 6 falharam, 3 erros |
+| MuroCalc | [MuroCalc.md](MuroCalc.md) | `c4b71cf` | 5376 passaram, 6 falharam, 3 erros, 3 pulados |
 
 BlocoCalc e ProCalc ficam fora, por decisão do Eng. Rodrigo em 08/11/2026.
 
@@ -39,8 +39,9 @@ Gates conforme a tabela do PLANEJAMENTO (seção 16). "Reaproveitar" traz o mód
 | G03, G11A, G13 | Desenho e IFC da protensão | FNSvigas `protensao_detalhe`, `_dxf`, `_editor`, `_prancha`, `_3d`, `_ifc` | Referência | Motor vetorial e perfil IFC por ADR |
 | G03A | Colisão de armaduras | FNSvigas `montagem3d.py` | Adaptar | Ponto de partida da montagem 3D |
 | G04 | Solver | FNSvigas `esforcos.py` | Referência e oráculo | Viga contínua com EI constante: **não vira pórtico** |
-| G04 | Solver de placa | SapCalc `plate.py` | Referência | Não ter dois solvers de placa |
+| G04, G10 | Placa sobre molas | SapCalc `plate.py` | Reaproveitar (G10) e referência para o solver (G04) | Não ter dois solvers de placa |
 | G04T, E.9 | Formas do TQS em DXF | CalcPunc `importacao_tqs/forma.py` | Base | Camadas do TQS. Testes com DXF sintético |
+| G04T, R1 | Reconhecimento de formas por raster | CalcPunc `reconhecimento.py`, `previa.py` | Referência | Avaliar se continua necessário com a geometria do G03 |
 | G04T, E.9 | Reações (`GREANA01.LST`) | CalcPunc `greana.py`, `montagem.py` | Base | **Preservar a convenção D47** e o descarte do cabeçalho do cliente |
 | G04T, E.9 | Esforços (`ESFORCOS-ATUANTES.TXT`) | Nokkentved (`fundacalc/blocos/`) | Reaproveitar | Preservar `Convencao` e a simultaneidade por caso |
 | G04T, E.9 | `PORLID.TXT` | SapCalc `porlid.py` | Base | Fator tf → kN como parâmetro (D-17) |
@@ -51,16 +52,19 @@ Gates conforme a tabela do PLANEJAMENTO (seção 16). "Reaproveitar" traz o mód
 | G10 | Sapatas | SapCalc `bearing`, `admissivel`, `settlement`, `contact` | Reaproveitar | Já em kN, m e kPa |
 | G10 | Sapatas (dimensionamento) | SapCalc `design`, `structure`, `alavanca` | Adaptar | Separar o cálculo da orquestração |
 | G10 | Estacas: capacidade de carga | FundaCalc `calculo.py` | Reaproveitar | **Falta oráculo de livro** (Teixeira, grupo) |
-| G10 | Estacas: armadura do topo | FundaCalc `armadura.py` | Adaptar | Não duplicar a flexão composta de pilares |
+| G10, G10A | Estacas: armadura do topo e desenho | FundaCalc `armadura.py`, `dxf_armadura.py` | Adaptar | Não duplicar a flexão composta de pilares |
+| G10 | Estacas e bloco corrido do muro | MuroCalc `estacas`, `bloco_estacas` | Adaptar | Unificar com o FundaCalc e o `blocos/` |
 | G10 | Reações em blocos de estacas | Nokkentved (`fundacalc/blocos/`), `arranjos.py` | Reaproveitar | **Falta oráculo de livro** para 3 ou mais estacas |
-| G10 | Sondagens e correlações | FundaCalc `sondagem_pdf.py`, SapCalc `sondagem`, `correlacoes`, MuroCalc `sondagem*` | Adaptar | **Um leitor de laudo só.** Correlações com aviso de anteprojeto |
+| G10 | Leitor de laudo de sondagem | FundaCalc `sondagem_pdf.py` | Reaproveitar | Base do leitor único, unificado com o porte do SapataCalc. Testes com laudos sintéticos |
+| G10 | Sondagens e correlações | SapCalc `sondagem`, `correlacoes`; MuroCalc `sondagem*`, `correlacoes`, `referencia_solos` | Adaptar | Unificar no leitor do FundaCalc. Correlações com aviso de anteprojeto |
 | G10 | Memorial | FundaCalc `PADRAO-MEMORIAL-PDF.md`, memoriais de todos | Referência | Cada expressão com o item da norma |
-| G10, G13 | Viga sobre molas, interação solo-estrutura | FundaCalc `analise.py` | Adaptar | Contato com o solver do G04 |
+| G10, G13 | Viga sobre molas, interação solo-estrutura | FundaCalc `analise.py` | Adaptar | Contato com o solver do G04. **Falta oráculo de livro** para o recalque (Aoki & Lopes) |
 | G10A, G11 | Detalhamento e editor de armaduras | FNSvigas `armacao`, `detalhe_tqs`; CalcPunc `detalhamento.py` | Adaptar | Separar requisito, solução de barras e representação (PLANEJAMENTO 11.2) |
-| G10A, G11A | Desenho e pranchas | SapCalc `armacao`, `cad`, `forma`; MuroCalc `dxf`, `prancha`; CalcPunc `exportar_dxf` | Referência | A cena vetorial do Estructo é própria |
+| G10A, G11A | Desenho e pranchas | SapCalc `armacao`, `cad`, `forma`; MuroCalc `dxf`, `prancha`; CalcPunc `exportar_dxf`, `desenho`; FNSvigas `dxf`, `desenho` | Referência | A cena vetorial do Estructo é própria |
 | G13 | Protensão de vigas isoladas | FNSvigas `protensao_calculo`, `protensao_passiva` | Adaptar | Só monocordoalha engraxada. Hipóteses abertas para o `DUVIDAS.md` |
 | G13 | Contenções (etapa Geotecnia, TIP-02) | MuroCalc `empuxo`, `estabilidade`, `talude`, muro em L, `cortina/` | Reaproveitar | Trazer por subdomínio, com os oráculos de `VALIDACAO-*` |
 | R1 | Integração com o editor de armação do TQS | CalcPunc `pavplus.py`, `exportar_tqs.py` | Adaptar | Depende do `MACICOS.PY`, fora do repositório |
+| Central de critérios | Conjuntos prontos de critérios | CalcPunc `projeto.py`, `parametros.py` | Referência | Ideia de dois conjuntos (NBR e alternativo) |
 | Todos | Auditoria por outro caminho | SapCalc e FundaCalc `auditoria.py` | Referência forte | Vale para todo motor (PLANEJAMENTO 7) |
 | E.5 | Dossiê de validação | MuroCalc `VALIDACAO-*.md` | Referência | Modelo do protocolo TQS |
 
@@ -78,7 +82,7 @@ Gates conforme a tabela do PLANEJAMENTO (seção 16). "Reaproveitar" traz o mód
 
 ## 4. Lacunas que bloqueiam o reaproveitamento
 
-- **Oráculo de livro** para as reações de blocos com 3 ou mais estacas (Nokkentved) e para a capacidade de carga e o efeito de grupo (FundaCalc). Esses dois motores não entram sem ele.
+- **Oráculo de livro** para as reações de blocos com 3 ou mais estacas (Nokkentved) e para a capacidade de carga, o efeito de grupo e o recalque (FundaCalc). Esses dois motores não entram sem ele.
 - **D-17**, o fator tf → kN. Bloqueia os extratores do E.9.
 - **`MACICOS.PY`**, fora do repositório. Bloqueia a integração com o editor de armação do TQS.
 - **Suíte do MuroCalc:** 6 falhas e 3 erros no Linux. É preciso identificar os erros e conferir no CI do Windows antes de trazer código.

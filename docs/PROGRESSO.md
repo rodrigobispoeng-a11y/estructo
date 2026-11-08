@@ -11,6 +11,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - `docs/gates/G00-ACEITE.md`: o que o G00 pede, onde está cada entrega, os abertos que não impedem o G01
   (E.9b, ficha do Predator, F.1, F.4, D-16, D-18, D-19) e a mudança de ordem em relação ao D-01 (R1 adiado).
 - ROADMAP: fases H (G01), I (G02), J (G05A) e K (G05 sem esforços), cada uma com aceite `[validação]`.
+  O H.4 (revisões e snapshots imutáveis) e o H.4c (especificação analítica, antes K.1) entraram por pedido do
+  revisor; o G.1 virou H.4b e o G.15 entrou no H.5.
+- Revisor: rodada 1 REPROVADO (faltavam snapshots e a especificação analítica no G01), rodada 2 APROVADO.
 - ADRs propostos (estado Proposto):
   - ADR-0004: projeto num pacote SQLite com diferenças e revisões; resultados em arrays por hash ao lado;
   - ADR-0005: ensaio VTK × QWebEngine com three.js no Predator, escolha pela medida, inclinação VTK;

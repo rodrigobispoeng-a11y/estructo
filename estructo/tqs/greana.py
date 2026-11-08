@@ -13,14 +13,30 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from estructo.tqs import NUMERO, ValorLido, normalizar_nome, texto_de_bytes, validar_fator
+from estructo.tqs import NUMERO, ValorLido, linha_de_cabecalho, normalizar_nome, texto_de_bytes, validar_fator
 
 _CASO = re.compile(r"^\s*Caso\s+de\s+carregamento\s*:\s*(\d+)", re.IGNORECASE)
 _SECAO = re.compile(r"^\s*Rea\S*es\s+nos\s+apoios?\b.*Pilares", re.IGNORECASE)
+_OUTRA_SECAO = re.compile(r"^\s*Rea\S*es\b", re.IGNORECASE)
 _LINHA = re.compile(rf"^\s*(\S.*?)\s+({NUMERO})\s+({NUMERO})\s+({NUMERO})\s*$")
 _TOTAL = re.compile(rf"^\s*Total\s+({NUMERO})\s+({NUMERO})\s+({NUMERO})\s*$", re.IGNORECASE)
-_UNIDADES = re.compile(r"^\s*(tfm|tf\.m|tf·m|kNm|kN\.m|kN·m)\s+(\S+)\s+(tf|kN)\s*$", re.IGNORECASE)
-_UNIDADE_FORCA = {"tf": "tf", "kn": "kN"}
+_TEM_UNIDADE = re.compile(r"(?<![A-Za-z])(tf|kN)", re.IGNORECASE)
+_MOMENTO = {"tfm": "tf", "tf.m": "tf", "tf·m": "tf", "tf*m": "tf", "knm": "kN", "kn.m": "kN", "kn·m": "kN",
+            "kn*m": "kN"}
+_FORCA = {"tf": "tf", "kn": "kN"}
+DESCONHECIDA = "desconhecida"
+
+
+def _unidade_da_linha(linha: str) -> str | None:
+    """Unidade de força de uma linha de unidades ("tfm tfm tf", "(kN.m) (kN.m) (kN)"): "tf", "kN", DESCONHECIDA se
+    a linha cita tf/kN mas não nas três colunas coerentes, ou None se a linha não é de unidades."""
+    if not _TEM_UNIDADE.search(linha) or re.search(NUMERO, linha):
+        return None
+    tokens = [t.strip("()[]").lower() for t in linha.split()]
+    if len(tokens) == 3 and tokens[0] in _MOMENTO and tokens[1] in _MOMENTO and tokens[2] in _FORCA \
+            and _MOMENTO[tokens[0]] == _MOMENTO[tokens[1]] == _FORCA[tokens[2]]:
+        return _FORCA[tokens[2]]
+    return DESCONHECIDA
 
 
 @dataclass(frozen=True)
@@ -50,7 +66,7 @@ class Caso:
     nomes: dict[str, str] = field(default_factory=dict)        # nome normalizado → como impresso
     total: Reacao | None = None
     sistema: str = "GLOBAL"
-    unidade_forca: str = ""                                    # "tf" ou "kN", como a listagem imprime
+    unidade_forca: str = ""          # "tf" ou "kN" como impresso; "" não impressa; DESCONHECIDA impressa e não lida
 
     @property
     def soma_fz(self) -> float:
@@ -64,9 +80,21 @@ class Caso:
         folga = sum(r.fz.meia_unidade for r in self.reacoes.values()) + self.total.fz.meia_unidade
         return abs(self.soma_fz - self.total.fz.valor) <= folga + 1e-9
 
-    def em_unidades_internas(self, fator_tf_kn: float) -> dict[str, ReacaoInterna]:
-        """kN·m e kN (ADR-0001). Listagem em tf multiplica pelo fator do caso (D-17); em kN, fator 1."""
-        fator = validar_fator(fator_tf_kn) if self.unidade_forca != "kN" else 1.0
+    def em_unidades_internas(self, fator_tf_kn: float, *, assumir_tf: bool = False) -> dict[str, ReacaoInterna]:
+        """kN·m e kN (ADR-0001). Listagem em tf multiplica pelo fator do caso (D-17); em kN, fator 1.
+
+        Sem unidade impressa, só converte com `assumir_tf=True` (hipótese a registrar no manifesto: o escritório
+        lança em tf, D-17). Unidade impressa e não reconhecida é sempre erro. Caso no sistema LOCAL também é erro:
+        o comparador trabalha no GLOBAL."""
+        fator = validar_fator(fator_tf_kn)
+        if self.sistema != "GLOBAL":
+            raise ValueError(f"caso {self.numero}: reações no sistema {self.sistema}; o comparador usa o GLOBAL")
+        if self.unidade_forca == DESCONHECIDA:
+            raise ValueError(f"caso {self.numero}: unidade impressa não reconhecida")
+        if self.unidade_forca == "" and not assumir_tf:
+            raise ValueError(f"caso {self.numero}: unidade não impressa; use assumir_tf=True e registre a hipótese")
+        if self.unidade_forca == "kN":
+            fator = 1.0
         return {nome: ReacaoInterna(r.mx.valor * fator, r.my.valor * fator, r.fz.valor * fator,
                                     r.mx.meia_unidade * fator, r.my.meia_unidade * fator, r.fz.meia_unidade * fator)
                 for nome, r in self.reacoes.items()}
@@ -94,8 +122,45 @@ def _reacao(m: re.Match, primeiro: int) -> Reacao:
     return Reacao(*(ValorLido.de_texto(m.group(k)) for k in range(primeiro, primeiro + 3)))
 
 
+def _ler_secao(linhas: list[str], i: int, numero: int, avisos: list[str]):
+    """Lê a tabela que começa na linha i+1. Devolve (reações, nomes, total, unidade, índice da última linha lida).
+
+    A tabela termina na linha Total, no próximo caso ou seção de reações, ou na primeira linha que não é dado
+    depois que os dados começaram (título de outra tabela, "===="). Cabeçalho de página repetido é pulado."""
+    reacoes: dict[str, Reacao] = {}
+    nomes: dict[str, str] = {}
+    total, unidade = None, ""
+    j = i + 1
+    while j < len(linhas):
+        s = linhas[j]
+        if m := _TOTAL.match(s):
+            total = _reacao(m, 1)
+            return reacoes, nomes, total, unidade, j
+        if _CASO.match(s) or _OUTRA_SECAO.match(s):
+            return reacoes, nomes, total, unidade, j - 1
+        if linha_de_cabecalho(s):          # quebra de página: o cabeçalho repete e a tabela continua
+            j += 1
+            continue
+        if not reacoes and (u := _unidade_da_linha(s)) is not None:
+            unidade = u
+            if u == DESCONHECIDA:
+                avisos.append(f"caso {numero}: linha de unidades não reconhecida: {s.strip()!r}")
+        elif m := _LINHA.match(s):
+            nome = normalizar_nome(m.group(1))
+            if nome in reacoes:
+                avisos.append(f"caso {numero}: pilar {m.group(1)} repetido nas reações; valeu a última linha")
+            reacoes[nome] = _reacao(m, 2)
+            nomes[nome] = m.group(1)
+        elif reacoes and s.strip() and not set(s.strip()) <= {"-", " "}:
+            return reacoes, nomes, total, unidade, j - 1     # outra tabela começou sem a linha Total
+        j += 1
+    return reacoes, nomes, total, unidade, j
+
+
 def ler_greana(conteudo: bytes | str) -> Listagem:
-    """Casos de carregamento e reações dos pilares. ValueError se não houver nenhuma seção de reações dos pilares."""
+    """Casos de carregamento e reações dos pilares. ValueError se não houver nenhuma seção de reações dos pilares.
+
+    Um caso com as seções GLOBAL e LOCAL fica com a GLOBAL, em qualquer ordem."""
     linhas = sem_cabecalho(conteudo).split("\n")
     saida = Listagem()
     caso: Caso | None = None
@@ -104,9 +169,11 @@ def ler_greana(conteudo: bytes | str) -> Listagem:
         linha = linhas[i]
         if m := _CASO.match(linha):
             j = i + 1
-            while j < len(linhas) and (not linhas[j].strip() or set(linhas[j].strip()) <= {"=", "-"}):
+            while j < len(linhas) and (not linhas[j].strip() or set(linhas[j].strip()) <= {"=", "-"}
+                                       or linha_de_cabecalho(linhas[j])):
                 j += 1
-            titulo = linhas[j].strip() if j < len(linhas) and not _SECAO.match(linhas[j]) else ""
+            titulo = linhas[j].strip() if j < len(linhas) and not _SECAO.match(linhas[j]) \
+                and not _CASO.match(linhas[j]) else ""
             caso = Caso(int(m.group(1)), titulo[:120])
             saida.casos.append(caso)
             i = j if titulo else j - 1
@@ -114,36 +181,25 @@ def ler_greana(conteudo: bytes | str) -> Listagem:
             if caso is None:
                 caso = Caso(1, "")
                 saida.casos.append(caso)
-            if "LOCAL" in linha.upper() and "GLOBAL" not in linha.upper():
-                caso.sistema = "LOCAL"
-                saida.avisos.append(f"caso {caso.numero}: reações no sistema LOCAL; o comparador usa o GLOBAL")
-            j = i + 1
-            while j < len(linhas):
-                s = linhas[j]
-                if m := _TOTAL.match(s):
-                    caso.total = _reacao(m, 1)
-                    break
-                if _CASO.match(s) or _SECAO.match(s):
-                    j -= 1
-                    break
-                if m := _UNIDADES.match(s):
-                    caso.unidade_forca = _UNIDADE_FORCA[m.group(3).lower()]
-                elif m := _LINHA.match(s):
-                    nome = normalizar_nome(m.group(1))
-                    if nome in caso.reacoes:
-                        saida.avisos.append(f"caso {caso.numero}: pilar {m.group(1)} repetido nas reações; "
-                                            "valeu a última linha")
-                    caso.reacoes[nome] = _reacao(m, 2)
-                    caso.nomes[nome] = m.group(1)
-                j += 1
-            i = j
+            sistema = "LOCAL" if "LOCAL" in linha.upper() and "GLOBAL" not in linha.upper() else "GLOBAL"
+            reacoes, nomes, total, unidade, i = _ler_secao(linhas, i, caso.numero, saida.avisos)
+            if sistema == "LOCAL" and caso.reacoes and caso.sistema == "GLOBAL":
+                saida.avisos.append(f"caso {caso.numero}: seção no sistema LOCAL ignorada; vale a GLOBAL")
+            elif reacoes:
+                if caso.reacoes:
+                    saida.avisos.append(f"caso {caso.numero}: seção no sistema LOCAL substituída pela GLOBAL")
+                caso.reacoes, caso.nomes, caso.total, caso.unidade_forca = reacoes, nomes, total, unidade
+                caso.sistema = sistema
+                if sistema == "LOCAL":
+                    saida.avisos.append(f"caso {caso.numero}: reações só no sistema LOCAL; o comparador usa o GLOBAL")
         i += 1
     saida.casos = [c for c in saida.casos if c.reacoes]
     if not saida.casos:
         raise ValueError("a listagem não tem a seção «Reações nos apoio - Pilares» do GREANA")
     for c in saida.casos:
         if not c.unidade_forca:
-            saida.avisos.append(f"caso {c.numero}: unidade não impressa; assumida tf, como o escritório lança (D-17)")
+            saida.avisos.append(f"caso {c.numero}: unidade não impressa; para converter, assumir tf (D-17) e "
+                                "registrar a hipótese")
         if c.total is None:
             saida.avisos.append(f"caso {c.numero}: linha «Total» das reações não encontrada; ΣFz não conferido")
         elif not c.total_confere:

@@ -15,6 +15,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   conferência ΣFz = Total usa folga de meia unidade por parcela, em vez dos 0,01 tf fixos do CalcPunc.
 - Testes em listagens sintéticas (`tests/test_tqs_greana.py`), com cálculo manual da conversão
   (30,28 tf × 9,80665 = 296,945362 kN). Nenhuma listagem real entra no repositório.
+- Revisor, rodada 1: REPROVADO por dois achados, ambos corrigidos.
+  - Unidade impressa em formato não reconhecido virava tf. Agora fica marcada como "desconhecida" e a conversão
+    recusa. Sem unidade impressa, só converte com `assumir_tf=True`, hipótese a registrar no manifesto.
+  - Uma seção LOCAL sobrescrevia a GLOBAL do mesmo caso. Agora vale a GLOBAL, em qualquer ordem.
+- Também atendidos da lista do revisor:
+  - a tabela sem Total termina na primeira linha que não é dado e não lê outras tabelas;
+  - o fator é sempre validado, na faixa de 9,7 a 9,9;
+  - as três unidades precisam ser coerentes;
+  - o cabeçalho de página repetido é pulado e não vira título nem dado;
+  - caso LOCAL não é convertido.
+- Os hashes das fontes ficam com o comparador (antes previsto "com o E.9").
 - Pendência: E.9b. A pasta `C:\TQS\MODELO-PADRÃO-ESTRUCTO` ainda não tem listagens (conferido em 08/11/2026); os
   demais extratores dependem de o Eng. Rodrigo processar o CT-17 e entregar as listagens no `estructo-baselines`.
 

@@ -52,7 +52,7 @@ def test_le_casos_reacoes_e_casas_impressas(fim, codificacao):
     assert c1.unidade_forca == "tf" and c2.unidade_forca == ""
     assert c1.total_confere and not c2.total_confere
     assert any("caso 2" in a and "não confere" in a for a in lst.avisos)
-    assert any("caso 2" in a and "assumida tf" in a for a in lst.avisos)
+    assert any("caso 2" in a and "assumir tf" in a for a in lst.avisos)
 
 
 def test_cabecalho_do_cliente_nunca_e_devolvido():
@@ -71,7 +71,7 @@ def test_conversao_para_kn_com_o_fator_do_caso():
     assert p1.mx == pytest.approx(-23.2417605, abs=1e-9)
     # arredondamento da fonte (TOLERANCIAS 1): 2 casas → 0,005 tf → 0,005 × 9,80665 = 0,04903325 kN
     assert p1.atol_fz == pytest.approx(0.04903325, abs=1e-12)
-    for ruim in (0, -9.8, float("nan"), float("inf"), True, "9.8"):
+    for ruim in (0, -9.8, float("nan"), float("inf"), True, "9.8", 1e6, 1.0):
         with pytest.raises(ValueError):
             c1.em_unidades_internas(ruim)
 
@@ -82,6 +82,8 @@ def test_listagem_em_kn_nao_aplica_fator():
     c = ler_greana(texto).casos[0]
     assert c.unidade_forca == "kN" and c.titulo == ""
     assert c.em_unidades_internas(9.80665)["P1"].fz == pytest.approx(100.0)
+    with pytest.raises(ValueError):          # o fator é validado mesmo quando não se aplica
+        c.em_unidades_internas(float("nan"))
 
 
 def test_valor_lido_e_fator():
@@ -100,8 +102,60 @@ def test_caso_sem_titulo_e_sistema_local_e_repetido():
     assert (c.numero, c.titulo, c.sistema) == (3, "", "LOCAL")
     assert c.reacoes["P1"].fz.valor == 2.0
     assert any("LOCAL" in a for a in lst.avisos) and any("repetido" in a for a in lst.avisos)
+    with pytest.raises(ValueError, match="LOCAL"):
+        c.em_unidades_internas(9.80665, assumir_tf=True)
 
 
 def test_sem_reacoes_e_erro():
     with pytest.raises(ValueError, match="Reações nos apoio"):
         ler_greana(b"Caso de carregamento: 1\n===\nTitulo\nnada aqui\n")
+
+
+def test_unidade_entre_parenteses_e_unidade_nao_reconhecida():
+    base = "Reações nos apoio - Pilares - Sistema GLOBAL\nPilar Momento X Momento Y Forca Z\n{}\nP1 1.0 2.0 100.0\n" \
+           "Total 1.0 2.0 100.0\n"
+    c = ler_greana(base.format("(kN.m) (kN.m) (kN)")).casos[0]
+    assert c.unidade_forca == "kN" and c.em_unidades_internas(9.80665)["P1"].fz == pytest.approx(100.0)
+    for ruim in ("tfm tfm kN", "(tfm) [kgf] (kN)", "kN"):
+        lst = ler_greana(base.format(ruim))
+        assert lst.casos[0].unidade_forca == "desconhecida" and any("não reconhecida" in a for a in lst.avisos)
+        with pytest.raises(ValueError, match="não reconhecida"):
+            lst.casos[0].em_unidades_internas(9.80665, assumir_tf=True)
+
+
+def test_sem_unidade_so_converte_assumindo_tf():
+    c = ler_greana("Reações nos apoio - Pilares - Sistema GLOBAL\nP1 0 0 1.00\nTotal 0 0 1.00\n").casos[0]
+    with pytest.raises(ValueError, match="assumir_tf"):
+        c.em_unidades_internas(9.80665)
+    assert c.em_unidades_internas(9.80665, assumir_tf=True)["P1"].fz == pytest.approx(9.80665)
+
+
+@pytest.mark.parametrize("ordem", ["global_primeiro", "local_primeiro"])
+def test_caso_com_global_e_local_fica_com_a_global(ordem):
+    glob = "Reações nos apoio - Pilares - Sistema GLOBAL\ntfm tfm tf\nP1 2.00 0 5.00\nTotal 2.00 0 5.00\n"
+    loc = "Reações nos apoio - Pilares - Sistema LOCAL\ntfm tfm tf\nP1 -2.00 0 5.00\nTotal -2.00 0 5.00\n"
+    corpo = glob + loc if ordem == "global_primeiro" else loc + glob
+    lst = ler_greana("Caso de carregamento: 1\n===\nPP\n" + corpo)
+    c = lst.casos[0]
+    assert c.sistema == "GLOBAL" and c.reacoes["P1"].mx.valor == 2.0
+    assert any("LOCAL" in a for a in lst.avisos)
+
+
+def test_sem_total_nao_le_outras_tabelas():
+    texto = ("Reações nos apoio - Pilares - Sistema GLOBAL\ntfm tfm tf\nP1 0 0 1.00\nP2 0 0 2.00\n\n"
+             "Deslocamentos nos nos\n=====\nN12 0.1 0.2 0.3\n"
+             "Reações nas vigas\nV1 0 0 9.00\n")
+    lst = ler_greana(texto)
+    assert set(lst.casos[0].reacoes) == {"P1", "P2"}
+    assert any("Total" in a for a in lst.avisos)
+
+
+def test_cabecalho_de_pagina_repetido_nao_vira_titulo_nem_dado():
+    texto = ("Caso de carregamento: 1\n=====\nCliente: FULANO 1 2 3\nPeso proprio\n"
+             "Reações nos apoio - Pilares - Sistema GLOBAL\ntfm tfm tf\nP1 0 0 1.00\n"
+             "Cliente: FULANO 1 2 3\nP2 0 0 2.00\nTotal 0 0 3.00\n")
+    lst = ler_greana(texto)
+    c = lst.casos[0]
+    # quebra de página no meio da tabela: o cabeçalho é pulado e a tabela continua até o Total
+    assert c.titulo == "Peso proprio" and set(c.reacoes) == {"P1", "P2"} and "FULANO" not in repr(lst)
+    assert c.total_confere

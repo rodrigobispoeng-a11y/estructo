@@ -30,6 +30,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   - validação do padrão de linha;
   - categorias e estilos obrigatórios no arquivo do escritório;
   - teste da massa linear contra valores de catálogo.
+- Revisor, rodada 2: APROVADO.
 - Observação: no exemplo do TQS, ø10 com 106 m dá 66 kgf. Pela massa nominal dá 65,35 kgf. A diferença deve vir do
   comprimento sem arredondar ou das perdas. Fica para conferir com a D-06 e com uma tabela real, sem ajustar o
   oráculo.

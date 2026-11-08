@@ -13,7 +13,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   manual em `tests/test_pavimentos.py`. Captura `docs/capturas/pavimentos-pe-direito.png`.
 - Ribbon: aba com até 12 comandos mostra os botões em tamanho grande (`tamanhos_na_tela`), como na aba Modelo.
   `ajustar_grupos` ganhou proteção contra reentrada e o `resizeEvent` só reajusta quando a largura muda.
-- Ícones: 63 SVGs novos para os comandos da etapa Modelo (antes 38 ícones para 207 comandos). Faltam as outras etapas.
+- Ícones: 158 SVGs novos (63 da etapa Modelo e 95 das demais etapas, da aba Ver e das abas contextuais); o ribbon
+  passa de 38 para 184 ícones distintos em 210 comandos. No Dimensionamento, cada elemento tem o seu ícone de
+  dimensionar; Resultados, Por quê? e Memorial repetem o ícone entre os elementos (mesmo comando).
 - Observação: `test_nenhum_rotulo_do_ribbon_cortado[500]` leva cerca de 75 s na suíte completa também no main
   (sozinho, 0,2 s): o primeiro `qtbot.wait` processa o acúmulo de widgets dos testes anteriores. Não é travamento.
 - Suíte: 733 passando.

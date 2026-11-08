@@ -17,6 +17,19 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   - Massa linear = 7850 kg/m³ × π·ø²/4 (NBR 7480).
   - Perdas: campo explícito, zero por padrão (D-06).
   - Oráculos manuais nos testes.
+- Revisor, rodada 1: REPROVADO por um achado bloqueante, já corrigido.
+  - Os tipos de linha estavam em mm, mas a 3.3 fala de unidade de papel do DXF, que é cm. Agora a tracejada é
+    10/−3 mm. Os eixos ficam marcados como hipótese, e a dúvida foi registrada como D-19.
+- Também atendidos da lista do revisor:
+  - nota por categoria onde a 3.2 tem mais de uma cor ou camada;
+  - bitolas conferidas contra a lista nominal da NBR 7480, por aço;
+  - booleano recusado no espaçamento e na bitola;
+  - perdas sempre à vista no resumo;
+  - marca repetida recusada também no resumo;
+  - regra de arredondamento do total documentada;
+  - validação do padrão de linha;
+  - categorias e estilos obrigatórios no arquivo do escritório;
+  - teste da massa linear contra valores de catálogo.
 - Observação: no exemplo do TQS, ø10 com 106 m dá 66 kgf. Pela massa nominal dá 65,35 kgf. A diferença deve vir do
   comprimento sem arredondar ou das perdas. Fica para conferir com a D-06 e com uma tabela real, sem ajustar o
   oráculo.

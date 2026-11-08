@@ -174,3 +174,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   modelo do TQS.
 - Resolve com: o Eng. Rodrigo abre os critérios de grelha de um edifício novo no TQS V22 e informa os dois valores,
   ou o CT-C3 os registra.
+
+## D-19 — Unidade e medidas dos tipos de linha do desenho de armação
+- Data: 08/11/2026. Item: F.2 (catálogo de estilos), achado do revisor.
+- Pergunta: a seção 3.3 do PADRAO-DESENHO-ARMACAO dá o padrão da tracejada como "traço 1,0, espaço 0,3" em unidades
+  de papel × `$LTSCALE`. No DXF do TQS a unidade de desenho é o cm, então o traço seria de 1,0 cm de papel. Também
+  não há medidas para o traço-ponto e o traço-dois-pontos.
+- Hipótese adotada: unidade de papel do DXF = cm, convertida para mm no catálogo (tracejada 10/−3 mm, pontilhada
+  4/−3 mm). Os eixos usam as medidas da tracejada, marcadas como hipótese no `armacao-padrao.json`.
+- Resolve com: conferir o `$LTSCALE` e a definição de `ESTILO_TQS_0001` a `0004` num DXF de armação do TQS
+  (F.4), ou o Eng. Rodrigo informar o padrão do escritório.
+

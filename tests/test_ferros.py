@@ -13,7 +13,7 @@ from estructo.desenho.ferros import (Posicao, chamada, campos_chamada, massa_lin
 @pytest.mark.parametrize("p, esperado", [
     # exemplos de 4.2, dados sintéticos
     (Posicao("V1", 3, "50A", 10, 2, 424), "2  N3  ø 10  C=424"),
-    (Posicao("V1", 1, "60A", 6.3, 19, 220, espacamento_cm=20), "19  N1  ø 6.3  C/20  C=220"),
+    (Posicao("V1", 1, "50A", 6.3, 19, 220, espacamento_cm=20), "19  N1  ø 6.3  C/20  C=220"),
     (Posicao("R1", 1, "50A", 12.5, 2, 826, grupos=3, espacamento_cm=5), "3x2  N1  ø 12.5  C/5  C=826"),
     (Posicao("E1", 5, "50A", 8, 8, 567, espacamento_cm=20, face="inf"), "8  N5  ø 8  C/20  C=567  (inf)"),
 ])
@@ -53,14 +53,32 @@ def test_resumo_de_aco_sem_e_com_perdas():
     # cálculo manual: 177 × 0,154134 = 27,28 kgf; 106 × 0,616538 = 65,35 kgf
     assert ø5.comprimento_m == pytest.approx(177.0) and ø5.peso_kgf == pytest.approx(27.2818, abs=1e-3)
     assert ø10.peso_kgf == pytest.approx(65.3530, abs=1e-3)
-    assert texto_resumo(r)[-2:] == ["Peso Total 50A = 65 kgf", "Peso Total 60A = 27 kgf"]
+    assert texto_resumo(r)[-3:-1] == ["Peso Total 50A = 65 kgf", "Peso Total 60A = 27 kgf"]
     r10 = resumo_aco(ps, perdas=0.10)                                  # perdas explícitas (D-06)
     assert r10.total_por_aco["50A"] == pytest.approx(65.3530 * 1.1, abs=1e-3)
     assert texto_resumo(r10)[-1] == "Pesos com perdas de 10,0 %"
+    assert texto_resumo(r)[-1] == "Pesos com perdas de 0,0 %"       # sempre à vista (D-06)
+    with pytest.raises(ValueError, match="repetida"):
+        resumo_aco(ps + [Posicao("V1", 2, "50A", 10, 1, 100)])
+
+
+def test_bitola_quase_nominal_vira_nominal():
+    a = Posicao("V1", 1, "50A", 6.3, 1, 100)
+    b = Posicao("V1", 2, "50A", 6.30000001, 1, 100)
+    assert b.bitola_mm == 6.3 and len(resumo_aco([a, b]).linhas) == 1
+
+
+@pytest.mark.parametrize("bitola, nominal", [
+    # valores nominais de catálogo dos fabricantes (kg/m), com 3 casas: oráculo independente da fórmula
+    (5.0, 0.154), (6.3, 0.245), (8.0, 0.395), (10.0, 0.617), (12.5, 0.963), (16.0, 1.578), (20.0, 2.466),
+])
+def test_massa_linear_contra_catalogo(bitola, nominal):
+    assert massa_linear(bitola) == pytest.approx(nominal, abs=0.001)
 
 
 @pytest.mark.parametrize("kwargs", [dict(aco="CA50"), dict(face="meio"), dict(quantidade=0), dict(bitola_mm=-1),
-                                    dict(comprimento_cm=12.5), dict(espacamento_cm=0)])
+                                    dict(comprimento_cm=12.5), dict(espacamento_cm=0), dict(espacamento_cm=True),
+                                    dict(bitola_mm=True), dict(bitola_mm=6.25), dict(aco="60A", bitola_mm=25)])
 def test_posicao_invalida(kwargs):
     base = dict(elemento="V1", marca=1, aco="50A", bitola_mm=10, quantidade=2, comprimento_cm=300)
     with pytest.raises(ValueError):

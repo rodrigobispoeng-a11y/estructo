@@ -19,6 +19,13 @@ ARQUIVO_PADRAO = Path(__file__).with_name("dados") / "armacao-padrao.json"
 LINHA_CONTINUA = "continua"
 _CHAVE = re.compile(r"^arm(\.[a-z_]+)+$")
 _CHAVE_TEXTO = re.compile(r"^texto\.[a-z_]+$")
+# Um arquivo do escritório pode mudar valores, mas não tirar o que os desenhos usam (3.2 e 4.1).
+CATEGORIAS_OBRIGATORIAS = (
+    "arm.barra.posicao", "arm.barra.rebatida", "arm.barra.corte", "arm.texto.posicao", "arm.cota", "arm.cota.auxiliar",
+    "arm.forma", "arm.forma.secao", "arm.apoio", "arm.eixo", "arm.projecao", "arm.oculta", "arm.titulo",
+    "arm.titulo.corte", "arm.multiplicador", "arm.nivel", "arm.metadado", "arm.tela", "arm.protensao", "arm.direcao")
+ESTILOS_OBRIGATORIOS = ("texto.corrente", "texto.faixa", "texto.barras_secao", "texto.apoio", "texto.titulo_corte",
+                        "texto.titulo", "texto.multiplicador", "texto.prancha")
 
 
 class CatalogoInvalido(ValueError):
@@ -32,6 +39,7 @@ class Categoria:
     niveis_tqs: tuple[int, ...]
     cor: int            # ACI; negativa = camada desligada (convenção DXF)
     linha: str          # LINHA_CONTINUA ou nome de TipoLinha
+    nota: str = ""      # simplificação ou hipótese em relação à 3.2
 
 
 @dataclass(frozen=True)
@@ -39,6 +47,7 @@ class TipoLinha:
     nome: str
     padrao_mm: tuple[float, ...]   # traço > 0, espaço < 0, ponto = 0, em mm de papel
     tqs: str                       # nome correspondente na exportação "compatível TQS"
+    nota: str = ""
 
 
 @dataclass(frozen=True)
@@ -92,10 +101,13 @@ def de_dados(dados: dict) -> CatalogoArmacao:
     if not isinstance(dados, dict) or dados.get("versao") != 1:
         raise _erro("versão não suportada (esperada 1)")
     try:
-        tipos = tuple(TipoLinha(str(t["nome"]), tuple(float(x) for x in t["padrao_mm"]), str(t["tqs"]))
-                      for t in dados["tipos_linha"])
+        for t in dados["tipos_linha"]:
+            if not isinstance(t["padrao_mm"], list):
+                raise ValueError(f"padrão de {t.get('nome')} deve ser lista")
+        tipos = tuple(TipoLinha(str(t["nome"]), tuple(float(x) for x in t["padrao_mm"]), str(t["tqs"]),
+                                str(t.get("nota", ""))) for t in dados["tipos_linha"])
         categorias = tuple(Categoria(str(c["chave"]), str(c["conteudo"]), tuple(c["niveis_tqs"]), c["cor"],
-                                     str(c["linha"])) for c in dados["categorias"])
+                                     str(c["linha"]), str(c.get("nota", ""))) for c in dados["categorias"])
         estilos = tuple(EstiloTexto(str(e["chave"]), str(e["uso"]), e["altura_mm"]) for e in dados["estilos_texto"])
     except (KeyError, TypeError, ValueError) as ex:
         raise _erro(f"campo ausente ou inválido ({ex})") from None
@@ -105,6 +117,8 @@ def de_dados(dados: dict) -> CatalogoArmacao:
     for t in tipos:
         if not t.padrao_mm or not all(math.isfinite(x) for x in t.padrao_mm) or t.padrao_mm[0] <= 0:
             raise _erro(f"tipo de linha {t.nome}: padrão deve começar por um traço positivo")
+        if not any(x < 0 for x in t.padrao_mm):
+            raise _erro(f"tipo de linha {t.nome}: padrão sem espaço (valor negativo) seria linha contínua")
     vistas = set()
     for c in categorias:
         if not _CHAVE.match(c.chave):
@@ -127,6 +141,10 @@ def de_dados(dados: dict) -> CatalogoArmacao:
         if not isinstance(e.altura_mm, (int, float)) or isinstance(e.altura_mm, bool) \
                 or not math.isfinite(e.altura_mm) or not 0.5 <= e.altura_mm <= 20.0:
             raise _erro(f"{e.chave}: altura em papel deve ficar entre 0,5 e 20 mm")
+    faltam = [k for k in CATEGORIAS_OBRIGATORIAS if k not in vistas] + \
+             [k for k in ESTILOS_OBRIGATORIOS if k not in chaves_texto]
+    if faltam:
+        raise _erro(f"faltam itens obrigatórios: {', '.join(faltam)}")
     return CatalogoArmacao(categorias, tipos, estilos)
 
 

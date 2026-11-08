@@ -12,12 +12,18 @@ from dataclasses import dataclass
 
 MASSA_ESPECIFICA_ACO = 7850.0     # kg/m³, NBR 7480:2022 (massa nominal das barras e fios)
 ACOS = ("50A", "60A")             # CA-50 e CA-60, como o TQS escreve na tabela (7.1)
+# Diâmetros nominais da NBR 7480:2022 (mm): barras CA-50 e fios CA-60.
+BITOLAS = {
+    "50A": (6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0),
+    "60A": (2.4, 3.4, 3.8, 4.2, 4.6, 5.0, 5.5, 6.0, 6.4, 7.0, 8.0, 9.5, 10.0),
+}
 FACES = ("", "inf", "sup")
 
 
 def massa_linear(bitola_mm: float) -> float:
     """kg/m da barra de bitola nominal `bitola_mm` (NBR 7480: ρ × π·ø²/4)."""
-    if not (isinstance(bitola_mm, (int, float)) and math.isfinite(bitola_mm) and bitola_mm > 0):
+    if not (isinstance(bitola_mm, (int, float)) and not isinstance(bitola_mm, bool) and math.isfinite(bitola_mm)
+            and bitola_mm > 0):
         raise ValueError("bitola inválida")
     d = bitola_mm / 1000.0
     return MASSA_ESPECIFICA_ACO * math.pi * d * d / 4.0
@@ -49,9 +55,15 @@ class Posicao:
             v = getattr(self, nome)
             if not isinstance(v, int) or isinstance(v, bool) or v < 1:
                 raise ValueError(f"{self.elemento} N{self.marca}: {nome} deve ser inteiro positivo")
-        if self.espacamento_cm is not None and (not isinstance(self.espacamento_cm, int) or self.espacamento_cm < 1):
+        if self.espacamento_cm is not None and (not isinstance(self.espacamento_cm, int)
+                                                or isinstance(self.espacamento_cm, bool) or self.espacamento_cm < 1):
             raise ValueError(f"{self.elemento} N{self.marca}: espaçamento deve ser inteiro positivo em cm")
         massa_linear(self.bitola_mm)
+        nominal = next((b for b in BITOLAS[self.aco] if abs(b - self.bitola_mm) < 1e-6), None)
+        if nominal is None:
+            raise ValueError(f"{self.elemento} N{self.marca}: ø {self.bitola_mm} não é bitola nominal do {self.aco} "
+                             "(NBR 7480)")
+        object.__setattr__(self, "bitola_mm", nominal)   # 6.30000001 vira 6.3: uma linha só no resumo
 
     @property
     def total_barras(self) -> int:
@@ -90,13 +102,17 @@ class LinhaTabela:
     comprimento_total_cm: int
 
 
-def tabela_ferros(posicoes: list[Posicao]) -> list[LinhaTabela]:
-    """Tabela de ferros (7.1): AÇO | POS | BIT | QUANT | COMPR UNIT | COMPR TOTAL, por elemento e por marca."""
+def _sem_marca_repetida(posicoes: list[Posicao]) -> None:
     vistas = set()
     for p in posicoes:
         if (p.elemento, p.marca) in vistas:
             raise ValueError(f"{p.elemento} N{p.marca}: marca repetida no elemento")
         vistas.add((p.elemento, p.marca))
+
+
+def tabela_ferros(posicoes: list[Posicao]) -> list[LinhaTabela]:
+    """Tabela de ferros (7.1): AÇO | POS | BIT | QUANT | COMPR UNIT | COMPR TOTAL, por elemento e por marca."""
+    _sem_marca_repetida(posicoes)
     return [LinhaTabela(p.elemento, p.aco, p.marca, texto_bitola(p.bitola_mm), p.total_barras, p.comprimento_cm,
                         p.comprimento_total_cm)
             for p in sorted(posicoes, key=lambda p: (_chave_elemento(p.elemento), p.marca))]
@@ -128,6 +144,7 @@ def resumo_aco(posicoes: list[Posicao], perdas: float = 0.0) -> Resumo:
     """Resumo de aço (7.2) por aço e bitola. `perdas` é fração (0,10 = 10 %), zero por padrão (D-06)."""
     if not (isinstance(perdas, (int, float)) and math.isfinite(perdas) and 0.0 <= perdas < 1.0):
         raise ValueError("perdas deve ser fração entre 0 e 1")
+    _sem_marca_repetida(posicoes)
     comprimentos: dict[tuple[str, float], float] = defaultdict(float)
     for p in posicoes:
         comprimentos[(p.aco, p.bitola_mm)] += p.comprimento_total_cm / 100.0
@@ -140,10 +157,13 @@ def resumo_aco(posicoes: list[Posicao], perdas: float = 0.0) -> Resumo:
 
 
 def texto_resumo(r: Resumo) -> list[str]:
-    """Linhas de texto do resumo, comprimento em m e peso em kgf inteiros, fechando com o total de cada aço."""
+    """Linhas de texto do resumo, comprimento em m e peso em kgf inteiros, fechando com o total de cada aço.
+
+    Regra de arredondamento (hipótese até conferir com uma tabela real do TQS, junto da D-06): o total de cada aço é a
+    soma exata arredondada uma vez, e não a soma das linhas já arredondadas; por isso pode diferir dela em 1 kgf.
+    `round` arredonda o meio para o par (NBR 5891)."""
     saida = ["AÇO  BIT (mm)  COMPR (m)  PESO (kgf)"]
     saida += [f"{l.aco}  {l.bitola}  {round(l.comprimento_m)}  {round(l.peso_kgf)}" for l in r.linhas]
     saida += [f"Peso Total {aco} = {round(peso)} kgf" for aco, peso in sorted(r.total_por_aco.items())]
-    if r.perdas:
-        saida.append(f"Pesos com perdas de {r.perdas * 100:.1f} %".replace(".", ","))
+    saida.append(f"Pesos com perdas de {r.perdas * 100:.1f} %".replace(".", ","))   # sempre à vista (D-06)
     return saida

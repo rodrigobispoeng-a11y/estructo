@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — D.3 Aceite da interface [validação]
+- Roteiro de teste em `docs/TESTAR.md` (seção D.3) atualizado com tudo o que entrou de D.2I a D.2R: corte
+  esquemático, modelador pelo pavimento, pilar e viga no painel Propriedades, abas de lançamento, aba Ver e tema
+  escuro, menu Ferramentas, área de trabalho maximizada, anotações, compatibilização, emissão, critérios de
+  pranchas, tipos especiais, etapas Geotecnia e Protensão, Vento e Processamento. Lista do que ainda falta em
+  relação ao Conceito A revista.
+- Capturas de todas as janelas, geradas de novo sobre a `main` atual: `docs/capturas/D3/` (51 telas, nomes citados
+  no roteiro). Página com as capturas por seção enviada ao Eng. Rodrigo.
+- Suíte: 599 testes passando.
+- AGUARDA VALIDAÇÃO: Eng. Rodrigo seguir o roteiro D.3 do `docs/TESTAR.md` no PC (atalho `Abrir Estructo.cmd`) e
+  aceitar a interface (tag `ui-a-aceito`) ou listar as correções.
+
 ## 08/11/2026 — D.2P Janela de Processamento (plano, sem cálculo)
 - `estructo/processamento.py` (sem Qt): grupos do global do PRC-01 (fôrmas, grelhas, pórtico espacial, lajes, vigas,
   pilares, fundações, escadas, incêndio, metálicas mistas, outros) e atalhos "Somente esforços", "Esforços e

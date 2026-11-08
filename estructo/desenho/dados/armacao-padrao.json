@@ -1,0 +1,286 @@
+{
+  "versao": 1,
+  "origem": "docs/desenho/PADRAO-DESENHO-ARMACAO.md, seções 3.2, 3.3 e 4.1 (observações nos DXFs de exemplo do TQS; não é regra normativa)",
+  "categorias": [
+    {
+      "chave": "arm.barra.posicao",
+      "conteudo": "Barra no lugar, dentro da forma (elevação, estribo na seção)",
+      "niveis_tqs": [
+        239
+      ],
+      "cor": 6,
+      "linha": "continua"
+    },
+    {
+      "chave": "arm.barra.rebatida",
+      "conteudo": "Barra desenhada à parte com as medidas dos trechos",
+      "niveis_tqs": [
+        220
+      ],
+      "cor": 4,
+      "linha": "continua"
+    },
+    {
+      "chave": "arm.barra.corte",
+      "conteudo": "Barra cortada na seção (círculo ou símbolo)",
+      "niveis_tqs": [
+        224,
+        226
+      ],
+      "cor": 1,
+      "linha": "continua",
+      "nota": "Cores observadas 1 (224) e 7 (226); o catálogo guarda uma cor por categoria e usa a primeira."
+    },
+    {
+      "chave": "arm.texto.posicao",
+      "conteudo": "Chamada da barra: quantidade, marca, ø, espaçamento, comprimento e medidas dos trechos",
+      "niveis_tqs": [
+        1
+      ],
+      "cor": 7,
+      "linha": "continua"
+    },
+    {
+      "chave": "arm.cota",
+      "conteudo": "Cotas, linhas de chamada, faixas de distribuição e seus textos",
+      "niveis_tqs": [
+        221
+      ],
+      "cor": 130,
+      "linha": "continua"
+    },
+    {
+      "chave": "arm.cota.auxiliar",
+      "conteudo": "Linhas de extensão e de cota soltas",
+      "niveis_tqs": [
+        216
+      ],
+      "cor": 88,
+      "linha": "continua"
+    },
+    {
+      "chave": "arm.forma",
+      "conteudo": "Contorno do concreto em elevação, nomes de seção",
+      "niveis_tqs": [
+        253
+      ],
+      "cor": 7,
+      "linha": "continua"
+    },
+    {
+      "chave": "arm.forma.secao",
+      "conteudo": "Contorno do concreto na seção transversal",
+      "niveis_tqs": [
+        225
+      ],
+      "cor": 9,
+      "linha": "continua"
+    },
+    {
+      "chave": "arm.apoio",
+      "conteudo": "Pilares e vigas de apoio cortados, nomes de apoio",
+      "niveis_tqs": [
+        253,
+        254
+      ],
+      "cor": 7,
+      "linha": "continua",
+      "nota": "Observados também a camada PILVAR e as cores 9 e 13; o catálogo usa a cor 7."
+    },
+    {
+      "chave": "arm.eixo",
+      "conteudo": "Eixos de pilar e de estaca",
+      "niveis_tqs": [
+        214
+      ],
+      "cor": 12,
+      "linha": "EST_EIXO"
+    },
+    {
+      "chave": "arm.projecao",
+      "conteudo": "Linhas de projeção e chamada pontilhadas",
+      "niveis_tqs": [
+        210
+      ],
+      "cor": 7,
+      "linha": "EST_PONTILHADA"
+    },
+    {
+      "chave": "arm.oculta",
+      "conteudo": "Faces ocultas (laje, viga invertida)",
+      "niveis_tqs": [
+        211
+      ],
+      "cor": 5,
+      "linha": "EST_TRACEJADA"
+    },
+    {
+      "chave": "arm.titulo",
+      "conteudo": "Título do desenho",
+      "niveis_tqs": [
+        222
+      ],
+      "cor": 1,
+      "linha": "continua"
+    },
+    {
+      "chave": "arm.titulo.corte",
+      "conteudo": "Indicação e título de corte",
+      "niveis_tqs": [
+        226,
+        247,
+        254
+      ],
+      "cor": 7,
+      "linha": "continua",
+      "nota": "Cores observadas 7, 3 e 9 (226, 247, 254); o catálogo usa a primeira."
+    },
+    {
+      "chave": "arm.multiplicador",
+      "conteudo": "Número de repetições (1X, 10x)",
+      "niveis_tqs": [
+        202
+      ],
+      "cor": 1,
+      "linha": "continua"
+    },
+    {
+      "chave": "arm.nivel",
+      "conteudo": "Nomes e marcas de nível",
+      "niveis_tqs": [
+        213
+      ],
+      "cor": 5,
+      "linha": "continua"
+    },
+    {
+      "chave": "arm.metadado",
+      "conteudo": "Texto oculto com a geometria do elemento",
+      "niveis_tqs": [
+        212
+      ],
+      "cor": -88,
+      "linha": "continua"
+    },
+    {
+      "chave": "arm.tela",
+      "conteudo": "Telas soldadas: contorno, designação e relação",
+      "niveis_tqs": [
+        226,
+        228,
+        231,
+        232,
+        233
+      ],
+      "cor": 7,
+      "linha": "continua",
+      "nota": "Hipótese: a 3.2 diz cores 'vários'; o catálogo usa 7 até haver referência."
+    },
+    {
+      "chave": "arm.protensao",
+      "conteudo": "Cabos, ancoragens, perfis",
+      "niveis_tqs": [
+        233,
+        236
+      ],
+      "cor": 5,
+      "linha": "continua"
+    },
+    {
+      "chave": "arm.direcao",
+      "conteudo": "Direção principal da laje",
+      "niveis_tqs": [
+        248
+      ],
+      "cor": 11,
+      "linha": "continua",
+      "nota": "Observada também a camada nomeada DIRLAJE; o catálogo usa o nível 248 (_DIRPRI)."
+    }
+  ],
+  "tipos_linha": [
+    {
+      "nome": "EST_TRACEJADA",
+      "padrao_mm": [
+        10.0,
+        -3.0
+      ],
+      "tqs": "ESTILO_TQS_0001",
+      "nota": "3.3: traço 1,0 e espaço 0,3 em unidade de papel do DXF (cm), convertidos para mm (D-19)."
+    },
+    {
+      "nome": "EST_PONTILHADA",
+      "padrao_mm": [
+        4.0,
+        -3.0
+      ],
+      "tqs": "ESTILO_TQS_0002",
+      "nota": "3.3: 0,4 e 0,3 em cm de papel, convertidos para mm (D-19)."
+    },
+    {
+      "nome": "EST_EIXO",
+      "padrao_mm": [
+        10.0,
+        -3.0,
+        0.0,
+        -3.0
+      ],
+      "tqs": "ESTILO_TQS_0003",
+      "nota": "Hipótese: a 3.3 só diz traço-ponto; medidas tomadas da tracejada (D-19)."
+    },
+    {
+      "nome": "EST_EIXO2",
+      "padrao_mm": [
+        10.0,
+        -3.0,
+        0.0,
+        -3.0,
+        0.0,
+        -3.0
+      ],
+      "tqs": "ESTILO_TQS_0004",
+      "nota": "Hipótese: a 3.3 só diz traço-dois-pontos; medidas tomadas da tracejada (D-19)."
+    }
+  ],
+  "estilos_texto": [
+    {
+      "chave": "texto.corrente",
+      "uso": "Chamada de barra, cotas, textos correntes",
+      "altura_mm": 2.0
+    },
+    {
+      "chave": "texto.faixa",
+      "uso": "Faixa de distribuição de estribos",
+      "altura_mm": 1.7
+    },
+    {
+      "chave": "texto.barras_secao",
+      "uso": "Texto de barras na seção (3 ø10)",
+      "altura_mm": 1.8
+    },
+    {
+      "chave": "texto.apoio",
+      "uso": "Nomes de apoio (P4), cabeçalho de tabela",
+      "altura_mm": 2.5
+    },
+    {
+      "chave": "texto.titulo_corte",
+      "uso": "Título de corte (Corte A, Det. F1)",
+      "altura_mm": 3.4
+    },
+    {
+      "chave": "texto.titulo",
+      "uso": "Título do desenho",
+      "altura_mm": 6.8
+    },
+    {
+      "chave": "texto.multiplicador",
+      "uso": "Multiplicador 1X",
+      "altura_mm": 4.0
+    },
+    {
+      "chave": "texto.prancha",
+      "uso": "Número da prancha no carimbo",
+      "altura_mm": 8.0
+    }
+  ]
+}

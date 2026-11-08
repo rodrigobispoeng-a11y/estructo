@@ -6,6 +6,35 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — F.2 e F.3: catálogo de estilos de armação e formatador de ferros (texto puro)
+- Ordem do Eng. Rodrigo (08/11/2026, decisão no thread): adiantar F.2 e F.3 enquanto ele processa o CT-17 no TQS.
+  O F.1 [validação] continua aberto; nada aqui depende das dúvidas D-05 a D-08.
+- F.2: `estructo/desenho/dados/armacao-padrao.json`, com as 20 categorias da tabela 3.2 (níveis TQS e cores
+  observados), os 4 tipos de linha (3.3) e 8 estilos de texto em mm de papel (4.1). Leitura e validação estão em
+  `estructo/desenho/estilos_armacao.py`. O arquivo do escritório é uma cópia editável. Onde a 4.1 dá uma faixa,
+  o padrão é o valor observado nas vigas a 1:50: texto de barras na seção 1,8 mm (9/50) e título 6,8 mm (34/50).
+- F.3: `estructo/desenho/ferros.py`, com a chamada de barra (4.2), a tabela de ferros (7.1) e o resumo de aço (7.2).
+  - Massa linear = 7850 kg/m³ × π·ø²/4 (NBR 7480).
+  - Perdas: campo explícito, zero por padrão (D-06).
+  - Oráculos manuais nos testes.
+- Revisor, rodada 1: REPROVADO por um achado bloqueante, já corrigido.
+  - Os tipos de linha estavam em mm, mas a 3.3 fala de unidade de papel do DXF, que é cm. Agora a tracejada é
+    10/−3 mm. Os eixos ficam marcados como hipótese, e a dúvida foi registrada como D-19.
+- Também atendidos da lista do revisor:
+  - nota por categoria onde a 3.2 tem mais de uma cor ou camada;
+  - bitolas conferidas contra a lista nominal da NBR 7480, por aço;
+  - booleano recusado no espaçamento e na bitola;
+  - perdas sempre à vista no resumo;
+  - marca repetida recusada também no resumo;
+  - regra de arredondamento do total documentada;
+  - validação do padrão de linha;
+  - categorias e estilos obrigatórios no arquivo do escritório;
+  - teste da massa linear contra valores de catálogo.
+- Revisor, rodada 2: APROVADO.
+- Observação: no exemplo do TQS, ø10 com 106 m dá 66 kgf. Pela massa nominal dá 65,35 kgf. A diferença deve vir do
+  comprimento sem arredondar ou das perdas. Fica para conferir com a D-06 e com uma tabela real, sem ajustar o
+  oráculo.
+
 ## 08/11/2026 — E.9 Primeiro extrator do TQS: reações de pilares do GREANA01.LST
 - `estructo/tqs/__init__.py`: `ValorLido` (valor e casas impressas, `meia_unidade` para o atol de arredondamento da
   TOLERANCIAS 1), leitura de bytes em UTF-8 ou ISO-8859-1, nomes normalizados, `validar_fator` (D-17).

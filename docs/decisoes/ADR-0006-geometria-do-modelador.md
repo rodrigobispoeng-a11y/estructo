@@ -1,5 +1,5 @@
 # ADR-0006 — Geometria do modelador e planta de lançamento
-Estado: Proposto | Data: 08/11/2026 | Gate: G05A (adianta parte do G03)
+Estado: Aprovado por Eng. Rodrigo em 08/11/2026 | Proposto em: 08/11/2026 | Gate: G05A (adianta parte do G03)
 
 ## Problema
 O PLANEJAMENTO põe o G05A (modelador) depois do G03, que decide o kernel geométrico e o motor

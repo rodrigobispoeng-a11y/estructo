@@ -86,11 +86,11 @@ Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, s
 - [x] E.8 [validação] Roteiros dos casos CT-C1 a CT-C5 e CT-01 a CT-04 para o Eng. Rodrigo modelar no TQS V22. Avaliar antes os edifícios de exemplo do TQS em `C:\TQSW\USUARIO\TESTE` como casos prontos (`docs/inventario/TQSW.md` 2.9)
 - [x] E.9 Extratores das listagens do TQS em `estructo/tqs/`, com testes em listagens sintéticas: primeiro extrator, reações de pilares do `GREANA01.LST` (vindo do CalcPunc), com casas impressas e fator tf→kN do caso
 - [ ] E.9b Extratores das demais listagens (pórtico espacial: esforços, deslocamentos, γz; grelha: esforços e flechas) a partir das listagens reais do CT-17 (`MODELO-PADRÃO-ESTRUCTO`), anonimizadas em sintéticas. Depende de o Eng. Rodrigo processar o modelo no TQS V22 (em 08/11/2026 a pasta ainda não tinha listagens)
-- [ ] E.10 [validação] Aceite do G00 e proposta detalhada do G01 e do G02 neste ROADMAP. Tag `g00-aceito`. Material em `docs/gates/G00-ACEITE.md`; fases H a K abaixo; ADR-0004 a ADR-0006 propostos
+- [x] E.10 [validação] Aceite do G00 e proposta detalhada do G01 e do G02 neste ROADMAP. Tag `g00-aceito`. Material em `docs/gates/G00-ACEITE.md`; fases H a K abaixo; ADR-0004 a ADR-0006 propostos
 
 ## Fase H — G01: elementos, comandos, desfazer e arquivo de projeto (proposta de 08/11/2026)
 Pedido do Eng. Rodrigo em 08/11/2026: começar o modelador gráfico, o 3D e a geração da grelha e do
-pórtico. Ordem proposta: H (G01) → I (G02) → J (G05A) → K (G05, sem esforços). Depende do aceite E.10.
+pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G01) → I (G02) → J (G05A) → K (G05, sem esforços).
 - [ ] H.1 Elementos físicos com ID e revisão (contrato PhysicalElement, PLANEJAMENTO 8.1 e 8.2): pilar e viga revistos, laje (contorno poligonal, furos, espessura, rebaixo) e abertura; relações por ID (viga apoiada em pilar ou viga, laje contornada por vigas); validação com testes
 - [ ] H.2 Comandos de domínio transacionais (criar, alterar, apagar, mover, copiar) que devolvem uma diferença (criados, alterados com antes e depois, apagados); rollback quando a validação recusa; desfazer e refazer no domínio, ligados ao `QUndoStack` na borda
 - [ ] H.3 Pavimento tipo: um elemento do tipo vale em todas as ocorrências; editar uma ocorrência isolada cria uma exceção visível (PLANEJAMENTO 5.1)

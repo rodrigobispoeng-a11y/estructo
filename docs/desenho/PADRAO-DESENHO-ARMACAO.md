@@ -216,8 +216,8 @@ Colunas, nesta ordem, agrupadas por elemento (`V1`, `V2`...):
 
 Fecha com `Peso Total 50A = ... kgf` e `Peso Total 60A = ... kgf`. No exemplo os pesos batem com a
 massa linear nominal sem acréscimo de perdas (ø5: 177 m → 27 kgf; ø10: 106 m → 66 kgf). O Estructo
-usa a massa linear da NBR 7480 e mostra o critério de perdas como campo explícito, zero por padrão
-(ver DUVIDAS D-06).
+usa a massa linear da NBR 7480 e mostra o critério de perdas como campo explícito, 7,5 % por padrão
+(decisão de 08/11/2026, DUVIDAS D-06).
 
 ### 7.3 Lista de ferros desenhada
 

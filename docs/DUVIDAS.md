@@ -48,11 +48,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Andamento (05/11/2026): os níveis do desenho de elemento foram confirmados no `DESARM.DAT` da instalação; o remapeamento deve estar nas tabelas de plotagem (`SUPORTE\NGE\TABPLT.rar`), ainda não aberto (`docs/inventario/TQSW.md` 2.5).
 - RESPONDIDA pelo Eng. Rodrigo em 08/11/2026: o Estructo **não** copia o esquema de remapeamento de camadas do TQS. Os elementos recebem níveis pré-definidos (como no TQS), tanto no modelador (planta de fôrmas) quanto nos detalhes de armadura. Na geração da planta e na emissão em PDF e DXF, **um único arquivo de configuração** converte cada nível na cor (ou pena) impressa e na camada do DXF. A regra 2xx → 1..14 deixa de ser necessária; a leitura do `LAYERST.DAT` (`estructo/desenho/camadas.py`) fica só como importação opcional para montar esse arquivo, e o campo 3 continua sem uso. ROADMAP F.5.
 
-## D-06 — Perdas no peso do resumo de aço (aberta)
+## D-06 — Perdas no peso do resumo de aço (resolvida)
 - Data: 05/11/2026. Item: padrão de desenho de armação (seção 7.2).
 - Pergunta: o resumo do exemplo bate com a massa nominal sem perdas. O escritório soma perdas (ex.: 10%) no resumo da prancha?
 - Hipótese adotada: campo de perdas explícito, zero por padrão, sempre mostrado no resumo.
 - Andamento (05/11/2026): a instalação do TQS traz 7,5% de perda no peso da tabela como padrão (`DESARM.DAT`); o exemplo estudado usava outra configuração. Falta saber qual valor o escritório usa.
+- RESPONDIDA pelo Eng. Rodrigo em 08/11/2026: 7,5 % de perdas como padrão (`PERDAS_PADRAO` em `estructo/desenho/ferros.py`), editável e sempre mostrado no resumo.
 
 ## D-07 — Significado de `RD=` na lista de ferros desenhada (aberta)
 - Data: 05/11/2026. Item: padrão de desenho de armação (seção 7.3).

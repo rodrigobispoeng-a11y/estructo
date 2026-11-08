@@ -48,7 +48,7 @@ def test_tabela_por_elemento_e_marca():
 def test_resumo_de_aco_sem_e_com_perdas():
     ps = [Posicao("V1", 1, "60A", 5, 59, 300, espacamento_cm=15),   # 59 × 3,00 = 177 m de ø5
           Posicao("V1", 2, "50A", 10, 4, 2650)]                      # 4 × 26,50 = 106 m de ø10
-    r = resumo_aco(ps)
+    r = resumo_aco(ps, perdas=0.0)                                     # massa nominal, sem perdas
     ø5, ø10 = sorted(r.linhas, key=lambda l: float(l.bitola))
     # cálculo manual: 177 × 0,154134 = 27,28 kgf; 106 × 0,616538 = 65,35 kgf
     assert ø5.comprimento_m == pytest.approx(177.0) and ø5.peso_kgf == pytest.approx(27.2818, abs=1e-3)
@@ -58,6 +58,12 @@ def test_resumo_de_aco_sem_e_com_perdas():
     assert r10.total_por_aco["50A"] == pytest.approx(65.3530 * 1.1, abs=1e-3)
     assert texto_resumo(r10)[-1] == "Pesos com perdas de 10,0 %"
     assert texto_resumo(r)[-1] == "Pesos com perdas de 0,0 %"       # sempre à vista (D-06)
+    # padrão de 7,5 % (D-06, Eng. Rodrigo 08/11/2026). Cálculo manual: 65,3530 × 1,075 = 70,25 → 70 kgf;
+    # 27,2818 × 1,075 = 29,33 → 29 kgf
+    rp = resumo_aco(ps)
+    assert rp.total_por_aco["50A"] == pytest.approx(70.2545, abs=1e-3)
+    assert rp.total_por_aco["60A"] == pytest.approx(29.3279, abs=1e-3)
+    assert texto_resumo(rp)[-3:] == ["Peso Total 50A = 70 kgf", "Peso Total 60A = 29 kgf", "Pesos com perdas de 7,5 %"]
     with pytest.raises(ValueError, match="repetida"):
         resumo_aco(ps + [Posicao("V1", 2, "50A", 10, 1, 100)])
 
@@ -88,4 +94,4 @@ def test_posicao_invalida(kwargs):
 def test_perdas_invalidas():
     with pytest.raises(ValueError):
         resumo_aco([], perdas=1.5)
-    assert math.isclose(resumo_aco([]).perdas, 0.0)
+    assert math.isclose(resumo_aco([]).perdas, 0.075)

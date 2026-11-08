@@ -91,8 +91,8 @@ Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, s
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.
 - [ ] F.1 [validação] O Eng. Rodrigo confere a especificação e responde DUVIDAS D-05 a D-08 (remapeamento de níveis, perdas no peso, `RD=`, escala do pilar pela referência Eberick)
-- [ ] F.2 Catálogo de categorias semânticas e estilos de texto (mm de papel) em arquivo de configuração do Estructo, com os valores da seção 3.2 e 4.1 como padrão e teste de carga
-- [ ] F.3 Formatador da chamada de barra e da tabela de ferros/resumo de aço (texto puro, sem desenho), com oráculo manual (massa linear NBR 7480) e casos do exemplo reescritos como dados sintéticos
+- [x] F.2 Catálogo de categorias semânticas e estilos de texto (mm de papel) em arquivo de configuração do Estructo, com os valores da seção 3.2 e 4.1 como padrão e teste de carga
+- [x] F.3 Formatador da chamada de barra e da tabela de ferros/resumo de aço (texto puro, sem desenho), com oráculo manual (massa linear NBR 7480) e casos do exemplo reescritos como dados sintéticos
 - [ ] F.4 Pedir ao Eng. Rodrigo os DXFs de exemplo no repositório privado `estructo-baselines` para os testes de importação de camadas (G04T)
 
 ## Fase G — Pedidos de 07/11/2026 que dependem de motor

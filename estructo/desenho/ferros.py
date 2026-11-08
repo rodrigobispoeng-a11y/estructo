@@ -1,0 +1,149 @@
+"""Chamada de barra, tabela de ferros e resumo de aço em texto puro, sem desenho (ROADMAP F.3). Sem Qt.
+
+Formato: `docs/desenho/PADRAO-DESENHO-ARMACAO.md` 4.2 (chamada), 7.1 (tabela de ferros) e 7.2 (resumo de aço).
+Massa linear nominal: NBR 7480:2022, massa por metro da barra = massa específica do aço (7850 kg/m³) × área nominal
+π·ø²/4. Perdas no peso: campo explícito, zero por padrão (DUVIDAS D-06, aberta).
+"""
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from dataclasses import dataclass
+
+MASSA_ESPECIFICA_ACO = 7850.0     # kg/m³, NBR 7480:2022 (massa nominal das barras e fios)
+ACOS = ("50A", "60A")             # CA-50 e CA-60, como o TQS escreve na tabela (7.1)
+FACES = ("", "inf", "sup")
+
+
+def massa_linear(bitola_mm: float) -> float:
+    """kg/m da barra de bitola nominal `bitola_mm` (NBR 7480: ρ × π·ø²/4)."""
+    if not (isinstance(bitola_mm, (int, float)) and math.isfinite(bitola_mm) and bitola_mm > 0):
+        raise ValueError("bitola inválida")
+    d = bitola_mm / 1000.0
+    return MASSA_ESPECIFICA_ACO * math.pi * d * d / 4.0
+
+
+def texto_bitola(bitola_mm: float) -> str:
+    """Bitola em mm com ponto decimal e sem zeros à direita: 10 → "10", 6.3 → "6.3", 12.5 → "12.5" (4.2)."""
+    return f"{bitola_mm:.1f}".rstrip("0").rstrip(".")
+
+
+@dataclass(frozen=True)
+class Posicao:
+    elemento: str                 # "V1", "P5", "L3"
+    marca: int                    # N<marca>
+    aco: str                      # "50A" ou "60A"
+    bitola_mm: float
+    quantidade: int               # barras por grupo
+    comprimento_cm: int           # comprimento total da barra, cm inteiros (4.2)
+    grupos: int = 1               # quantidade como produto: 3x2 = 3 grupos de 2 barras
+    espacamento_cm: int | None = None
+    face: str = ""                # "", "inf" ou "sup"
+
+    def __post_init__(self) -> None:
+        if self.aco not in ACOS:
+            raise ValueError(f"{self.elemento} N{self.marca}: aço deve ser 50A ou 60A")
+        if self.face not in FACES:
+            raise ValueError(f"{self.elemento} N{self.marca}: face deve ser inf, sup ou vazia")
+        for nome in ("marca", "quantidade", "comprimento_cm", "grupos"):
+            v = getattr(self, nome)
+            if not isinstance(v, int) or isinstance(v, bool) or v < 1:
+                raise ValueError(f"{self.elemento} N{self.marca}: {nome} deve ser inteiro positivo")
+        if self.espacamento_cm is not None and (not isinstance(self.espacamento_cm, int) or self.espacamento_cm < 1):
+            raise ValueError(f"{self.elemento} N{self.marca}: espaçamento deve ser inteiro positivo em cm")
+        massa_linear(self.bitola_mm)
+
+    @property
+    def total_barras(self) -> int:
+        return self.grupos * self.quantidade
+
+    @property
+    def comprimento_total_cm(self) -> int:
+        return self.total_barras * self.comprimento_cm
+
+
+def campos_chamada(p: Posicao) -> list[str]:
+    """Campos da chamada, na ordem fixa de 4.2; a exportação "compatível TQS" põe cada um num TEXT."""
+    campos = [f"{p.grupos}x{p.quantidade}" if p.grupos > 1 else str(p.quantidade), f"N{p.marca}",
+              f"ø {texto_bitola(p.bitola_mm)}"]
+    if p.espacamento_cm is not None:
+        campos.append(f"C/{p.espacamento_cm}")
+    campos.append(f"C={p.comprimento_cm}")
+    if p.face:
+        campos.append(f"({p.face})")
+    return campos
+
+
+def chamada(p: Posicao) -> str:
+    """Chamada em uma linha, campos separados por dois espaços: `19  N1  ø 6.3  C/20  C=220`."""
+    return "  ".join(campos_chamada(p))
+
+
+@dataclass(frozen=True)
+class LinhaTabela:
+    elemento: str
+    aco: str
+    pos: int
+    bitola: str
+    quantidade: int
+    comprimento_unit_cm: int
+    comprimento_total_cm: int
+
+
+def tabela_ferros(posicoes: list[Posicao]) -> list[LinhaTabela]:
+    """Tabela de ferros (7.1): AÇO | POS | BIT | QUANT | COMPR UNIT | COMPR TOTAL, por elemento e por marca."""
+    vistas = set()
+    for p in posicoes:
+        if (p.elemento, p.marca) in vistas:
+            raise ValueError(f"{p.elemento} N{p.marca}: marca repetida no elemento")
+        vistas.add((p.elemento, p.marca))
+    return [LinhaTabela(p.elemento, p.aco, p.marca, texto_bitola(p.bitola_mm), p.total_barras, p.comprimento_cm,
+                        p.comprimento_total_cm)
+            for p in sorted(posicoes, key=lambda p: (_chave_elemento(p.elemento), p.marca))]
+
+
+def _chave_elemento(nome: str):
+    """V2 antes de V10: prefixo em texto e número em inteiro."""
+    prefixo = nome.rstrip("0123456789")
+    numero = nome[len(prefixo):]
+    return (prefixo, int(numero) if numero else -1, nome)
+
+
+@dataclass(frozen=True)
+class LinhaResumo:
+    aco: str
+    bitola: str
+    comprimento_m: float          # soma exata; a tela arredonda
+    peso_kgf: float               # comprimento × massa linear × (1 + perdas)
+
+
+@dataclass(frozen=True)
+class Resumo:
+    linhas: tuple[LinhaResumo, ...]
+    total_por_aco: dict[str, float]
+    perdas: float
+
+
+def resumo_aco(posicoes: list[Posicao], perdas: float = 0.0) -> Resumo:
+    """Resumo de aço (7.2) por aço e bitola. `perdas` é fração (0,10 = 10 %), zero por padrão (D-06)."""
+    if not (isinstance(perdas, (int, float)) and math.isfinite(perdas) and 0.0 <= perdas < 1.0):
+        raise ValueError("perdas deve ser fração entre 0 e 1")
+    comprimentos: dict[tuple[str, float], float] = defaultdict(float)
+    for p in posicoes:
+        comprimentos[(p.aco, p.bitola_mm)] += p.comprimento_total_cm / 100.0
+    linhas = tuple(LinhaResumo(aco, texto_bitola(b), c, c * massa_linear(b) * (1.0 + perdas))
+                   for (aco, b), c in sorted(comprimentos.items()))
+    totais: dict[str, float] = {}
+    for l in linhas:
+        totais[l.aco] = totais.get(l.aco, 0.0) + l.peso_kgf
+    return Resumo(linhas, totais, float(perdas))
+
+
+def texto_resumo(r: Resumo) -> list[str]:
+    """Linhas de texto do resumo, comprimento em m e peso em kgf inteiros, fechando com o total de cada aço."""
+    saida = ["AÇO  BIT (mm)  COMPR (m)  PESO (kgf)"]
+    saida += [f"{l.aco}  {l.bitola}  {round(l.comprimento_m)}  {round(l.peso_kgf)}" for l in r.linhas]
+    saida += [f"Peso Total {aco} = {round(peso)} kgf" for aco, peso in sorted(r.total_por_aco.items())]
+    if r.perdas:
+        saida.append(f"Pesos com perdas de {r.perdas * 100:.1f} %".replace(".", ","))
+    return saida

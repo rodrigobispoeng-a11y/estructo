@@ -27,7 +27,9 @@ def test_nenhum_rotulo_do_ribbon_cortado(qtbot, largura):
             qtbot.wait(1)
             pagina = r.currentWidget()
             pagina.layout().activate()
-            assert pagina.sizeHint().width() <= largura, (e.nome, r.tabText(k))
+            diagnostico = (r.width(), [(g.objectName(), g.recolhido, g.sizeHint().width())
+                                       for g in pagina.findChildren(_Grupo)])
+            assert pagina.sizeHint().width() <= largura, (e.nome, r.tabText(k), diagnostico)
             for b in pagina.findChildren(QToolButton):
                 if b.isVisibleTo(pagina):
                     assert b.width() >= b.sizeHint().width(), (e.nome, r.tabText(k), b.text())

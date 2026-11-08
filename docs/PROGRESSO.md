@@ -27,7 +27,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   pilares (15.7.3 com Ec e 15.8.1 com γn1 só na 2ª ordem) e a suspensão mudam; ancoragem em lajes e sapata mínima
   não estão no texto; γp = 1,2 já na tabela 11.1 da 2014 (o 1,1 é critério do TQS). Itens da Emenda comparados com a
   2014 (vários só repetem a 2014; δ ≥ 0,90 em nós móveis cai). Nova seção com as diferenças 2014 → 2023 fora da Emenda
-  (ηc acima de C40, 14.7.7, 22.6.4.1.2, 22.7.4.1.4, 18.3.2.4, entre outras).
+  (ηc acima de C40, 14.7.7, 22.6.4.1.2, 22.7.4.1.3, 22.7.4.1.4, 18.3.2.4, entre outras). Revisor: rodada 1
+  reprovou (17.3.3.2 e 17.5.1.4.1 já estavam na 2014; faltava o 22.7.4.1.3; alcance do 20.1; 18.3.2.4.1; 9.4.6.1);
+  corrigido.
 - `docs/inventario/NBR6118-2023-EMENDA1.md`: coluna 2014 → 2023 agora com fonte; 15.7.3 corrigido (não é igual).
 - AGUARDA VALIDAÇÃO: códigos do TQS (vento 0/4, ancoragem em lajes 3/6) e origem da sapata mínima; γp do perfil 2014
   (1,2 da norma ou 1,1 do TQS); critério de corte do perfil 2014; expressão de kₑ (19.5.3.2), ilegível no texto da 2023.

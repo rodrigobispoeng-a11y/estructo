@@ -2,7 +2,8 @@
 
 Oráculo: um rótulo não é cortado quando o botão tem pelo menos a largura que o próprio texto pede (sizeHint do
 Qt). Nas larguras usuais de tela (1366 e 1920 px), toda aba de toda etapa cabe: os grupos da direita viram um botão
-com menu (como no Revit) em vez de encolher os botões. Em 1100 px, aba que não cabe tem todos os grupos recolhidos.
+com menu (como no Revit) em vez de encolher os botões. Em 500 e 1100 px, aba que não cabe tem todos os grupos
+recolhidos e o que sobra passa da borda direita, sem espremer botão.
 """
 import pytest
 from PySide6.QtCore import Qt
@@ -12,7 +13,7 @@ from estructo_ui.janela_principal import JanelaPrincipal
 from estructo_ui.ribbon import ETAPAS, Ribbon, _Grupo
 
 
-@pytest.mark.parametrize("largura", [1100, 1366, 1920])
+@pytest.mark.parametrize("largura", [500, 1100, 1366, 1920])
 def test_nenhum_rotulo_do_ribbon_cortado(qtbot, largura):
     r = Ribbon()
     qtbot.addWidget(r)

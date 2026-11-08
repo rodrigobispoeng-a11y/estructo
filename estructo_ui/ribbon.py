@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QSizePolicy, QTabWidget, QToolButton, QVBoxLayout, QWidget,
@@ -460,6 +460,7 @@ class _Grupo(QWidget):
         super().__init__()
         self.lancador: QToolButton | None = None
         self.setObjectName(f"grupoRibbon_{grupo.nome}")
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)   # o grupo não é espremido
         externo = QHBoxLayout(self)
         externo.setContentsMargins(0, 0, 0, 0)
         externo.setSpacing(0)
@@ -557,6 +558,16 @@ class _Grupo(QWidget):
             acao.setChecked(botao.isChecked())
             acao.setToolTip(botao.toolTip())
             acao.triggered.connect(botao.click)
+
+
+class _LinhaSemAperto(QHBoxLayout):
+    """Linha da página do ribbon que nunca espreme os grupos abaixo do mínimo: em tela estreita demais até para os
+    grupos recolhidos, o que sobra fica além da borda direita, sem cortar rótulos."""
+
+    def setGeometry(self, retangulo) -> None:  # noqa: N802 (nome do Qt)
+        retangulo = QRect(retangulo)
+        retangulo.setWidth(max(retangulo.width(), self.minimumSize().width()))
+        super().setGeometry(retangulo)
 
 
 ALTURA_RIBBON = 130   # D.2R: rótulos grandes em duas linhas
@@ -660,7 +671,7 @@ class Ribbon(QTabWidget):
         # a página não impõe largura mínima à janela: os grupos é que recolhem quando falta espaço
         pagina.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         pagina.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        linha = QHBoxLayout(pagina)
+        linha = _LinhaSemAperto(pagina)
         linha.setContentsMargins(4, 4, 4, 2)
         linha.setSpacing(4)
         for i, grupo in enumerate(aba.grupos):

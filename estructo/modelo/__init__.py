@@ -174,6 +174,23 @@ class Edificio:
             atual.cota = round(anterior.cota + anterior.altura * max(anterior.repeticoes, 1), 9)
 
 
+def cotas_encadeadas(alturas: list[float], repeticoes: list[int], indice_ancora: int,
+                     cota_ancora: float) -> list[float]:
+    """Cotas dos pavimentos, de baixo para cima, definidas pelo pé-direito (pedido de 08/11/2026).
+
+    O pavimento i começa onde o i−1 termina: cota_i = cota_(i−1) + altura_(i−1) × repetições_(i−1).
+    O pavimento `indice_ancora` fica na `cota_ancora` e todo o edifício se desloca junto: mudar uma cota
+    move o Z global sem mudar nenhum pé-direito."""
+    n = len(alturas)
+    if len(repeticoes) != n or not 0 <= indice_ancora < n:
+        raise ValueError("listas de tamanhos diferentes ou âncora fora da lista")
+    relativas = [0.0]
+    for h, r in zip(alturas[:-1], repeticoes[:-1]):
+        relativas.append(relativas[-1] + h * max(r, 1))
+    deslocamento = cota_ancora - relativas[indice_ancora]
+    return [round(z + deslocamento, 9) for z in relativas]
+
+
 @dataclass
 class Material:
     nome: str = ""

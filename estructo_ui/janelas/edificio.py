@@ -22,6 +22,7 @@ from PySide6.QtCore import QLocale, Qt
 
 from estructo import criterios as cr
 from estructo.modelo import (
+    cotas_encadeadas,
     AVISO, CLASSES_FCK, DESCRICAO_MODELO, ERRO, MODELOS_ESTRUTURAIS, PERFIS_NORMA, TIPOS_FUNDACAO, TIPOS_PAVIMENTO,
     USOS_EDIFICIO, Corpo, Edificio, Junta, Pavimento, Projeto, garantir_fundacao, problemas_fundacao, validar,
 )
@@ -40,7 +41,7 @@ COLUNAS_PAVIMENTOS = [
     Coluna("nome", "Pavimento", obrigatorio=True),
     Coluna("tipo", "Tipo", opcoes=TIPOS_PAVIMENTO),
     Coluna("cota", "Cota", grandeza="comprimento", casas=3, obrigatorio=True),
-    Coluna("altura", "Altura", grandeza="comprimento", casas=3, minimo=0.001, obrigatorio=True),
+    Coluna("altura", "Pé-direito", grandeza="comprimento", casas=3, minimo=0.001, obrigatorio=True),
     Coluna("repeticoes", "Repetições", grandeza="adimensional", casas=0, minimo=1, obrigatorio=True),
     # fck diferenciado por planta: em branco = o do edifício (aba Materiais)
     Coluna("fck", "fck vigas\ne lajes", grandeza="resistencia", casas=0, minimo=20, maximo=90),
@@ -232,8 +233,7 @@ class JanelaEdificio(QDialog):
         botoes = QHBoxLayout()
         self.botao_adicionar = QPushButton("Adicionar acima")
         self.botao_remover = QPushButton("Remover")
-        self.botao_encadear = QPushButton("Recalcular cotas a partir do mais baixo")
-        for b in (self.botao_adicionar, self.botao_remover, self.botao_encadear):
+        for b in (self.botao_adicionar, self.botao_remover):
             botoes.addWidget(b)
         botoes.addStretch(1)
         caixa_pav.addLayout(botoes)
@@ -364,7 +364,10 @@ class JanelaEdificio(QDialog):
         self.tabela.selectionModel().currentRowChanged.connect(lambda *_: self._atualizar_remover())
         self.botao_adicionar.clicked.connect(self.adicionar_pavimento)
         self.botao_remover.clicked.connect(lambda: self._remover_selecionada(self.tabela))
-        self.botao_encadear.clicked.connect(self.encadear_cotas)
+        # cotas pelo pé-direito (08/11/2026): pé-direito e repetições encadeiam a partir do mais baixo;
+        # editar uma cota desloca o edifício inteiro, sem mudar pé-direito
+        self._encadeando = False
+        self.tabela.modelo.dataChanged.connect(self._ao_editar_pavimento)
         self.barra.aplicar.connect(self.accept)
         self.barra.cancelar.connect(self.reject)
         if linhas:
@@ -679,16 +682,51 @@ class JanelaEdificio(QDialog):
         self.tabela.modelo.erros = {(r + 1, k): e for (r, k), e in self.tabela.modelo.erros.items()}
         self.tabela.modelo.endInsertRows()
         self.tabela.modelo.dadosAlterados.emit()
+        self.encadear_cotas()
         self.tabela.selectRow(0)
 
-    def encadear_cotas(self) -> None:
-        e = self.edificio()
-        e.encadear_cotas()
-        novas = {p.id: p.cota for p in e.pavimentos}
+    def encadear_cotas(self, linha_ancora: int | None = None) -> None:
+        """Recalcula a coluna Cota na ordem da tabela (de cima para baixo na tela).
+
+        Sem âncora, o pavimento mais baixo fica na cota dele; com âncora, a linha `linha_ancora` fica
+        na cota que tem agora e o resto se desloca junto. Linha com pé-direito, repetições ou cota
+        inválidos suspende o recálculo até ser corrigida."""
         modelo = self.tabela.modelo
-        for r, linha in enumerate(modelo.linhas):
-            if linha.get("id") in novas and isinstance(linha.get("cota"), float):
-                modelo.setData(modelo.index(r, 2), formatar_numero(novas[linha["id"]], 3))
+        linhas = modelo.linhas
+        if not linhas:
+            return
+        de_baixo = list(reversed(range(len(linhas))))           # índices das linhas, de baixo para cima
+        alturas, reps = [], []
+        for r in de_baixo:
+            h, rep = linhas[r].get("altura"), linhas[r].get("repeticoes")
+            if not isinstance(h, float) or not isinstance(rep, float) or h <= 0:
+                return
+            alturas.append(h)
+            reps.append(max(int(round(rep)), 1))
+        ancora = len(linhas) - 1 if linha_ancora is None else linha_ancora
+        cota_ancora = linhas[ancora].get("cota")
+        if not isinstance(cota_ancora, float):
+            return
+        cotas = cotas_encadeadas(alturas, reps, de_baixo.index(ancora), cota_ancora)
+        k = next(i for i, c in enumerate(modelo.colunas) if c.chave == "cota")
+        self._encadeando = True
+        try:
+            for r, z in zip(de_baixo, cotas):
+                linhas[r]["cota"] = z
+                modelo.erros.pop((r, k), None)
+            modelo.dataChanged.emit(modelo.index(0, k), modelo.index(len(linhas) - 1, k))
+            modelo.dadosAlterados.emit()
+        finally:
+            self._encadeando = False
+
+    def _ao_editar_pavimento(self, inicio, fim, *_):
+        if self._encadeando:
+            return
+        chave = self.tabela.modelo.colunas[inicio.column()].chave
+        if chave == "cota":
+            self.encadear_cotas(inicio.row())
+        elif chave in ("altura", "repeticoes"):
+            self.encadear_cotas()
 
     def _adicionar_simples(self, tabela: TabelaEditavel, rotulo: str) -> None:
         n = tabela.modelo.rowCount() + 1
@@ -701,6 +739,8 @@ class JanelaEdificio(QDialog):
         linha = tabela.currentIndex().row()
         if linha >= 0:
             tabela.modelo.remover_linha(linha)
+            if tabela is self.tabela:
+                self.encadear_cotas()
 
     def _ao_mudar_corpos(self) -> None:
         nomes = tuple(str(l.get("nome") or "") for l in self.tabela_corpos.modelo.linhas)

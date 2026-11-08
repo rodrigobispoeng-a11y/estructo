@@ -6,6 +6,26 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — Pedidos de interface: cotas pelo pé-direito, botões grandes e ícones próprios
+- Pavimentos (pedido do Eng. Rodrigo): o usuário define só o pé-direito; as cotas absolutas se encadeiam sozinhas
+  (`cotas_encadeadas` em `estructo/modelo`). Editar a coluna Cota desloca o edifício inteiro (Z global) sem mudar
+  nenhum pé-direito; remover ou acrescentar pavimento reencadeia. O botão "Recalcular cotas" saiu. Testes com oráculo
+  manual em `tests/test_pavimentos.py`. Captura `docs/capturas/pavimentos-pe-direito.png`.
+- Ribbon: aba com até 12 comandos mostra os botões em tamanho grande (`tamanhos_na_tela`), como na aba Modelo.
+  `ajustar_grupos` ganhou proteção contra reentrada e o `resizeEvent` só reajusta quando a largura muda.
+- Ícones: 158 SVGs novos (63 da etapa Modelo e 95 das demais etapas, da aba Ver e das abas contextuais); o ribbon
+  passa de 38 para 184 ícones distintos em 210 comandos. No Dimensionamento, cada elemento tem o seu ícone de
+  dimensionar; Resultados, Por quê? e Memorial repetem o ícone entre os elementos (mesmo comando).
+- Observação: `test_nenhum_rotulo_do_ribbon_cortado[500]` leva cerca de 75 s na suíte completa também no main
+  (sozinho, 0,2 s): o primeiro `qtbot.wait` processa o acúmulo de widgets dos testes anteriores. Não é travamento.
+- Central de critérios (pedidos do Eng. Rodrigo, referência: editor de critérios do TQS): árvore à esquerda com os
+  critérios por elemento (`CATEGORIAS` e `da_categoria` em `estructo/criterios.py`: Gerais, Análise, Vigas, Pilares,
+  Lajes, Fundações, Formas, Armações, Desenho, Plotagem; um critério aparece em cada elemento que afeta). Formas,
+  Armações, Desenho e Plotagem ficam vazias até os motores trazerem critérios. "+ Edifício" põe um edifício numa
+  coluna ao lado do Padrão com o valor efetivo nele; as diferenças ficam em destaque (`comparar_com_padrao`).
+  Testes em `tests/test_criterios_por_elemento.py`. Captura `docs/capturas/criterios-por-elemento-comparacao.png`.
+- Suíte: 738 passando.
+
 ## 08/11/2026 — E.8 Roteiros dos casos CT-C1 a CT-C5 e CT-01 a CT-04 [validação]
 - `docs/validacao/casos/ROTEIROS-E8.md`: avaliação pelo nome dos edifícios de exemplo de `C:\TQSW\USUARIO\TESTE`
   (nenhum aberto; `Pratico_Pronto.TQS` proposto para o CT-17), regras comuns, cinco casos calibradores com rodadas

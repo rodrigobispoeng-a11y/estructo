@@ -29,6 +29,7 @@ class DefinicaoCriterio:
     item: str                # só o número do item/tabela, nunca o texto da norma
     escopos: tuple[str, ...]
     afeta: tuple[str, ...]   # resultados invalidados quando o critério muda
+    elementos: tuple[str, ...] = ()   # categorias da Central (CATEGORIAS) em que o critério aparece
 
     def valido(self, valor) -> bool:
         return (isinstance(valor, (int, float)) and not isinstance(valor, bool) and math.isfinite(valor)
@@ -61,6 +62,42 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       ("verificação de flechas",)),
 )
 POR_CHAVE = {d.chave: d for d in CATALOGO}
+
+# Central de critérios por elemento (pedido do Eng. Rodrigo em 08/11/2026, como a árvore do editor de critérios do
+# TQS). Um critério aparece em todas as categorias que ele afeta. Categorias ainda sem critério no catálogo ficam
+# na árvore, vazias, e recebem os critérios quando os motores correspondentes chegarem.
+CATEGORIAS = ("Gerais", "Análise", "Vigas", "Pilares", "Lajes", "Fundações", "Formas", "Armações", "Desenho",
+              "Plotagem")
+_ELEMENTOS = {
+    "gama_c": ("Gerais", "Vigas", "Pilares", "Lajes", "Fundações"),
+    "gama_s": ("Gerais", "Vigas", "Pilares", "Lajes", "Fundações"),
+    "gama_f": ("Gerais", "Análise"),
+    "inercia_pilares": ("Análise", "Pilares"),
+    "inercia_vigas": ("Análise", "Vigas"),
+    "inercia_lajes": ("Análise", "Lajes"),
+    "gama_z_nos_fixos": ("Análise",),
+    "flecha_denominador": ("Vigas", "Lajes"),
+}
+CATALOGO = tuple(DefinicaoCriterio(**{**d.__dict__, "elementos": _ELEMENTOS.get(d.chave, ("Gerais",))})
+                 for d in CATALOGO)
+POR_CHAVE = {d.chave: d for d in CATALOGO}
+
+
+def da_categoria(categoria: str) -> list[str]:
+    """Chaves do catálogo que aparecem na categoria, na ordem do catálogo."""
+    if categoria not in CATEGORIAS:
+        raise ValueError(f"categoria desconhecida: {categoria}")
+    return [d.chave for d in CATALOGO if categoria in d.elementos]
+
+
+def comparar_com_padrao(sobrescritas, norma: str, edificio: str) -> dict[str, tuple[float, float]]:
+    """Para um edifício (id): chave → (valor padrão, valor efetivo no edifício), só onde os dois diferem."""
+    diferentes = {}
+    for d in CATALOGO:
+        efetivo = valor_efetivo(d.chave, sobrescritas, norma, edificio=edificio).valor
+        if not math.isclose(efetivo, d.padrao, rel_tol=0, abs_tol=1e-12):
+            diferentes[d.chave] = (d.padrao, efetivo)
+    return diferentes
 
 # Etapa do fluxo (ADR-0003, ACESSO-FERRAMENTAS 3.3) que produz cada resultado. Mudar um critério
 # invalida diretamente as etapas dos resultados em `afeta`; o que vem depois (armaduras,

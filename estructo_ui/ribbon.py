@@ -21,6 +21,18 @@ from estructo_ui.tema.qt import icone
 GRANDE, PEQUENO = "grande", "pequeno"
 # ACESSO-FERRAMENTAS seção 5: etapas, abas por etapa (contando Ver), grupos por aba, grandes por grupo
 LIMITES = {"etapas": 10, "abas_por_etapa": 7, "grupos_por_aba": 8, "grandes_por_grupo": 3}
+# Aba com poucos comandos (pedido de 08/11/2026): até este total de comandos, os grupos que cabem inteiros em
+# botões grandes (no máximo `grandes_por_grupo` comandos) mostram todos grandes, como na aba Modelo.
+ITENS_ABA_ESPACOSA = 12
+
+
+def tamanhos_na_tela(aba_ou_grupos) -> list[list[str]]:
+    """Tamanho de cada comando na tela, por grupo. A declaração não muda: só a apresentação."""
+    grupos = aba_ou_grupos.grupos if hasattr(aba_ou_grupos, "grupos") else aba_ou_grupos
+    total = sum(len(g.itens) for g in grupos)
+    espacosa = total <= ITENS_ABA_ESPACOSA
+    return [[GRANDE if espacosa and len(g.itens) <= LIMITES["grandes_por_grupo"] else i.tamanho for i in g.itens]
+            for g in grupos]
 
 
 @dataclass(frozen=True)
@@ -83,12 +95,13 @@ def _dimensionamento(tipo: str, nome: str, icone_: str, criterios: tuple[str, ..
     """Aba de dimensionamento: os mesmos grupos em todo tipo de elemento (3.4, etapa 5)."""
     base = f"dimensionamento.{tipo}"
     return AbaRibbon(nome, extra + (
-        GrupoRibbon("Processar", (_g(f"{base}.processar", "Dimensionar", icone_, palavras=("calcular",)),
-                                  _p(f"{base}.processar_selecionados", "Só os selecionados", icone_)),
+        GrupoRibbon("Processar", (_g(f"{base}.processar", "Dimensionar", f"dimensionar_{tipo}",
+                                     palavras=("calcular",)),
+                                  _p(f"{base}.processar_selecionados", "Só os selecionados", f"dimensionar_{tipo}_sel")),
                     criterios),
-        GrupoRibbon("Resultados", (_g(f"{base}.resultados", "Resultados", "resultados"),
-                                   _p(f"{base}.por_que", "Por quê?", "info", palavras=("origem", "explicar")))),
-        GrupoRibbon("Relatório", (_g(f"{base}.memorial", "Memorial", "pranchas", palavras=("memória de cálculo",)),)),
+        GrupoRibbon("Resultados", (_g(f"{base}.resultados", "Resultados", "resultados_tabela"),
+                                   _p(f"{base}.por_que", "Por quê?", "por_que", palavras=("origem", "explicar")))),
+        GrupoRibbon("Relatório", (_g(f"{base}.memorial", "Memorial", "memorial_elemento", palavras=("memória de cálculo",)),)),
     ), funcionalidade)
 
 
@@ -105,46 +118,46 @@ ABA_VER = AbaRibbon("Ver", (   # D.2M: no estilo da aba Vista do Revit (VIS-01 a
     GrupoRibbon("Janelas", (_g("ver.lado_a_lado", "Vistas lado a lado", "lado_a_lado",
                                palavras=("dividir", "planta e 3D", "elevação", "janelas divididas")),
                             _p("ver.vista3d_janela", "Vista 3D em janela separada", "vista3d"))),
-    GrupoRibbon("Vista", (_g("ver.vista3d", "Vista 3D", "vista3d"), _p("ver.cortes", "Cortes", "planta"),
-                          _p("ver.isolar", "Isolar / ocultar", "selecionar"),
-                          _p("ver.visibilidade", "Visibilidade e filtros", "camadas"),
-                          _p("ver.parametros", "Parâmetros de visualização", "camadas",
+    GrupoRibbon("Vista", (_g("ver.vista3d", "Vista 3D", "vista3d"), _p("ver.cortes", "Cortes", "ver_cortes"),
+                          _p("ver.isolar", "Isolar / ocultar", "isolar"),
+                          _p("ver.visibilidade", "Visibilidade e filtros", "visibilidade"),
+                          _p("ver.parametros", "Parâmetros de visualização", "parametros_visualizacao",
                              palavras=("modelos de vista", "estilo de vista", "modelagem", "fôrmas", "verificação")),
-                          _p("ver.chamada", "Chamada de detalhe", "zoom_mais"))),
-    GrupoRibbon("Consultar", (_p("ver.distancia", "Distância", "eixos"), _p("ver.area", "Área e CG", "laje"),
-                              _p("ver.inercia", "Inércia por pontos", "viga"))),
+                          _p("ver.chamada", "Chamada de detalhe", "chamada_detalhe"))),
+    GrupoRibbon("Consultar", (_p("ver.distancia", "Distância", "distancia"), _p("ver.area", "Área e CG", "area_cg"),
+                              _p("ver.inercia", "Inércia por pontos", "inercia"))),
 ))
 
 ETAPAS: tuple[Etapa, ...] = (
     Etapa(1, "Projeto", "edificio", (
         AbaRibbon("Projeto", (
             GrupoRibbon("Dados", (_g("projeto.edificio", "Edifício", "edificio", palavras=("obra", "dados")),
-                                  _p("projeto.novo_edificio", "Novo edifício", "edificio",
+                                  _p("projeto.novo_edificio", "Novo edifício", "novo_edificio",
                                      palavras=("template", "criar edifício", "duplicar")),
-                                  _p("projeto.unidades", "Unidades", "eixos",
+                                  _p("projeto.unidades", "Unidades", "unidades",
                                      palavras=("unidades", "tf", "kN", "SI", "casas decimais")),
                                   _p("projeto.pavimentos", "Pavimentos", "pavimentos", palavras=("níveis", "pé-direito")))),
             GrupoRibbon("Materiais e seções", (_g("projeto.materiais", "Materiais", "materiais",
                                                   palavras=("concreto", "aço", "fck")),
-                                               _p("projeto.secoes", "Seções", "viga"))),
-            GrupoRibbon("Durabilidade e incêndio", (_p("projeto.durabilidade", "Durabilidade", "info",
+                                               _p("projeto.secoes", "Seções", "secoes"))),
+            GrupoRibbon("Durabilidade e incêndio", (_p("projeto.durabilidade", "Durabilidade", "durabilidade",
                                                        palavras=("cobrimento", "agressividade")),
-                                                    _p("projeto.incendio", "Incêndio", "aviso",
+                                                    _p("projeto.incendio", "Incêndio", "incendio",
                                                        palavras=("TRRF", "fogo"), funcionalidade="incendio"))),
-            GrupoRibbon("Funcionalidades", (_p("projeto.funcionalidades", "Funcionalidades", "menu",
+            GrupoRibbon("Funcionalidades", (_p("projeto.funcionalidades", "Funcionalidades", "funcionalidades",
                                                palavras=("protensão", "ligar", "desligar")),)),
         )),
         AbaRibbon("Critérios", (
             GrupoRibbon("Central", (_g("projeto.criterios", "Central de critérios", "criterios",
                                        palavras=("coeficientes", "parâmetros")),
-                                    _p("projeto.criterios_alterados", "Alterados do padrão", "criterios",
+                                    _p("projeto.criterios_alterados", "Alterados do padrão", "criterios_alterados",
                                        palavras=("sobrescritas",))),
                         COEFICIENTES + RIGIDEZ + ("gama_z_nos_fixos", "flecha_denominador")),
         )),
         AbaRibbon("Bibliotecas", (
-            GrupoRibbon("Biblioteca do escritório", (_p("projeto.biblioteca_aplicar", "Aplicar biblioteca", "abrir"),
-                                                     _p("projeto.biblioteca_salvar", "Salvar como biblioteca", "salvar"))),
-            GrupoRibbon("Tabela de cargas", (_g("projeto.tabela_cargas", "Tabela de cargas", "cargas",
+            GrupoRibbon("Biblioteca do escritório", (_p("projeto.biblioteca_aplicar", "Aplicar biblioteca", "aplicar_biblioteca"),
+                                                     _p("projeto.biblioteca_salvar", "Salvar como biblioteca", "salvar_biblioteca"))),
+            GrupoRibbon("Tabela de cargas", (_g("projeto.tabela_cargas", "Tabela de cargas", "tabela_cargas",
                                                 palavras=("NBR 6120", "biblioteca de cargas", "peso específico",
                                                           "revestimento", "sobrecarga")),)),
             GrupoRibbon("Camadas CAD", (_g("programa.camadas", "Camadas CAD", "camadas",
@@ -154,148 +167,148 @@ ETAPAS: tuple[Etapa, ...] = (
     Etapa(2, "Modelo", "pilar", (
         # Aba Modelo (D.2J, pedido de 07/11/2026, MOD-03): como a aba Modelo do modelador do TQS
         AbaRibbon("Modelo", (
-            GrupoRibbon("Pavimentos", (_g("modelo.pavimento_atual", "Pavimento atual", "pavimentos",
+            GrupoRibbon("Pavimentos", (_g("modelo.pavimento_atual", "Pavimento atual", "pavimento_atual",
                                           palavras=("planta de trabalho", "nível")),
-                                       _p("modelo.pavimento_acima", "Pavimento acima", "pavimentos"),
-                                       _p("modelo.pavimento_abaixo", "Pavimento abaixo", "pavimentos"),
-                                       _p("modelo.regerar", "Regerar", "refazer", palavras=("redesenhar",)))),
-            GrupoRibbon("Planta", (_g("modelagem.referencia", "Referência externa", "abrir",
+                                       _p("modelo.pavimento_acima", "Pavimento acima", "pavimento_acima"),
+                                       _p("modelo.pavimento_abaixo", "Pavimento abaixo", "pavimento_abaixo"),
+                                       _p("modelo.regerar", "Regerar", "regerar", palavras=("redesenhar",)))),
+            GrupoRibbon("Planta", (_g("modelagem.referencia", "Referência externa", "referencia_externa",
                                       palavras=("DWG", "IFC", "arquitetura", "xref")),
-                                   _p("modelo.referencias_visiveis", "Ligar/desligar referências", "camadas"),
-                                   _p("modelagem.copiar_planta", "Copiar planta", "pavimentos",
+                                   _p("modelo.referencias_visiveis", "Ligar/desligar referências", "referencias_visiveis"),
+                                   _p("modelagem.copiar_planta", "Copiar planta", "copiar_planta",
                                       palavras=("entre pavimentos", "replicar")),
-                                   _p("modelo.transformacao_global", "Transformação global", "eixos",
+                                   _p("modelo.transformacao_global", "Transformação global", "transformacao_global",
                                       palavras=("mover planta", "rodar planta")))),
-            GrupoRibbon("Elementos", (_p("modelagem.numeracao", "Renumerar", "menu", palavras=("numeração",)),
+            GrupoRibbon("Elementos", (_p("modelagem.numeracao", "Renumerar", "renumerar", palavras=("numeração",)),
                                       _p("modelagem.padrao_titulos", "Padrão de títulos", "padrao_titulo",
                                          palavras=("prefixo", "sufixo", "nomenclatura", "nome")),
-                                      _p("modelo.capturas", "Modos de captura", "selecionar", palavras=("snap", "osnap")),
-                                      _p("editar.filtro", "Filtro de seleção", "camadas",
+                                      _p("modelo.capturas", "Modos de captura", "captura", palavras=("snap", "osnap")),
+                                      _p("editar.filtro", "Filtro de seleção", "filtro",
                                          palavras=("só vigas", "só pilares", "bloquear seleção")))),
-            GrupoRibbon("Configurações", (_g("modelo.parametros_visualizacao", "Parâmetros de visualização", "camadas",
+            GrupoRibbon("Configurações", (_g("modelo.parametros_visualizacao", "Parâmetros de visualização", "parametros_visualizacao",
                                              palavras=("estilo de vista", "modelo de vista")),)),
-            GrupoRibbon("Consistência", (_g("modelagem.consistencia", "Consistência da planta", "verificar",
+            GrupoRibbon("Consistência", (_g("modelagem.consistencia", "Consistência da planta", "consistencia_planta",
                                             palavras=("auditoria", "erros", "avisos")),
-                                         _g("modelo.processar_pavimento", "Processar o pavimento", "resultados"),
+                                         _g("modelo.processar_pavimento", "Processar o pavimento", "processar"),
                                          _p("modelagem.verificar", "Verificar", "verificar"),
-                                         _p("modelagem.conectividade", "Conectividade", "eixos"))),
+                                         _p("modelagem.conectividade", "Conectividade", "conectividade"))),
             GrupoRibbon("Visualização", (_g("modelo.visualizacao_3d", "Visualização do modelo 3D", "vista3d",
                                             palavras=("3D", "modelo 3D")),)),
             # D.2L: eixos (antes na aba Referências) e edição (antes na aba Editar) entram aqui para
             # caber as abas Pilares, Vigas, Lajes e Fundações (limite de 7 abas por etapa, ADR-0003)
             GrupoRibbon("Eixos", (_p("modelagem.eixos", "Eixos", "eixos"),
-                                  _p("modelagem.inserir_eixo", "Inserir eixo", "eixos"),
-                                  _p("modelagem.editar_eixos", "Editar eixos", "eixos"))),
-            GrupoRibbon("Modificar", (_p("editar.mover", "Mover", "mao"), _p("editar.copiar", "Copiar", "novo"),
-                                      _p("editar.rodar", "Rodar", "refazer"), _p("editar.espelhar", "Espelhar", "eixos"),
-                                      _p("editar.semelhantes", "Selecionar semelhantes", "selecionar"))),
+                                  _p("modelagem.inserir_eixo", "Inserir eixo", "inserir_eixo"),
+                                  _p("modelagem.editar_eixos", "Editar eixos", "editar_eixos"))),
+            GrupoRibbon("Modificar", (_p("editar.mover", "Mover", "mover"), _p("editar.copiar", "Copiar", "copiar"),
+                                      _p("editar.rodar", "Rodar", "rodar"), _p("editar.espelhar", "Espelhar", "espelhar"),
+                                      _p("editar.semelhantes", "Selecionar semelhantes", "semelhantes"))),
         )),
         # Abas de lançamento (D.2L, pedidos MOD-11 a MOD-13 de 07/11/2026), como no modelador do TQS (Pilares, Vigas,
         # Lajes, Fundações); "pilares nos cruzamentos de eixos" e "renumerar pilares" vêm do mesmo menu do TQS
         AbaRibbon("Pilares", (
             GrupoRibbon("Criar", (_g("modelagem.pilar", "Pilar", "pilar"),
-                                  _p("pilares.inserir_em_eixos", "Pilares nos cruzamentos de eixos", "eixos"))),
-            GrupoRibbon("Dados", (_g("pilares.dados", "Dados do pilar", "info", palavras=("propriedades", "seção")),
-                                  _p("pilares.secoes_por_planta", "Seções por planta", "pavimentos",
+                                  _p("pilares.inserir_em_eixos", "Pilares nos cruzamentos de eixos", "pilares_em_eixos"))),
+            GrupoRibbon("Dados", (_g("pilares.dados", "Dados do pilar", "dados_pilar", palavras=("propriedades", "seção")),
+                                  _p("pilares.secoes_por_planta", "Seções por planta", "secoes_por_planta",
                                      palavras=("nasce", "morre", "lances")),
-                                  _p("pilares.vinculos", "Vínculos e molas", "eixos", palavras=("articulado", "elástico")))),
-            GrupoRibbon("Modificar", (_p("pilares.rotacionar", "Ângulo de inserção", "refazer"),
-                                      _p("pilares.ponto_insercao", "Ponto de inserção", "selecionar"),
-                                      _p("pilares.renumerar", "Renumerar pilares", "menu"))),
-            GrupoRibbon("Verificar", (_p("pilares.interferencias", "Interferências", "aviso"),)),
+                                  _p("pilares.vinculos", "Vínculos e molas", "vinculos_molas", palavras=("articulado", "elástico")))),
+            GrupoRibbon("Modificar", (_p("pilares.rotacionar", "Ângulo de inserção", "angulo_insercao"),
+                                      _p("pilares.ponto_insercao", "Ponto de inserção", "ponto_insercao"),
+                                      _p("pilares.renumerar", "Renumerar pilares", "renumerar_pilares"))),
+            GrupoRibbon("Verificar", (_p("pilares.interferencias", "Interferências", "interferencia"),)),
         )),
         AbaRibbon("Vigas", (
             GrupoRibbon("Criar", (_g("modelagem.viga", "Viga", "viga"),
-                                  _p("vigas.inserir_face_inferior", "Alinhada pela face inferior", "viga"),
-                                  _p("vigas.inserir_face_superior", "Alinhada pela face superior", "viga"))),
-            GrupoRibbon("Dados", (_g("vigas.dados", "Dados da viga", "info",
+                                  _p("vigas.inserir_face_inferior", "Alinhada pela face inferior", "viga_face_inferior"),
+                                  _p("vigas.inserir_face_superior", "Alinhada pela face superior", "viga_face_superior"))),
+            GrupoRibbon("Dados", (_g("vigas.dados", "Dados da viga", "dados_viga",
                                      palavras=("propriedades", "mesa colaborante", "DFS", "transição")),
-                                  _p("vigas.furos", "Furos em viga", "abertura", palavras=("passagem", "tubulação")))),
-            GrupoRibbon("Geometria", (_p("vigas.dividir", "Dividir", "viga"), _p("vigas.unir", "Unir", "viga"),
-                                      _p("vigas.retificar", "Retificar pelos eixos", "eixos"),
-                                      _p("vigas.inverter", "Inverter o sentido", "refazer"),
-                                      _p("vigas.mover_face", "Mover face", "mao"),
-                                      _p("vigas.ajustar_face", "Ajustar face", "mao"))),
-            GrupoRibbon("Ligações", (_p("vigas.viga_viga", "Viga × viga", "viga"),
-                                     _p("vigas.articular", "Articular extremos", "eixos",
+                                  _p("vigas.furos", "Furos em viga", "furo_viga", palavras=("passagem", "tubulação")))),
+            GrupoRibbon("Geometria", (_p("vigas.dividir", "Dividir", "dividir"), _p("vigas.unir", "Unir", "unir"),
+                                      _p("vigas.retificar", "Retificar pelos eixos", "retificar"),
+                                      _p("vigas.inverter", "Inverter o sentido", "inverter"),
+                                      _p("vigas.mover_face", "Mover face", "mover_face"),
+                                      _p("vigas.ajustar_face", "Ajustar face", "ajustar_face"))),
+            GrupoRibbon("Ligações", (_p("vigas.viga_viga", "Viga × viga", "viga_viga"),
+                                     _p("vigas.articular", "Articular extremos", "articular",
                                         palavras=("rótula", "articulação em trecho")),
-                                     _p("vigas.ligacao_pilar", "Ligação forçada com pilar", "pilar"),
-                                     _p("vigas.cruzamentos", "Definir cruzamentos", "eixos"))),
+                                     _p("vigas.ligacao_pilar", "Ligação forçada com pilar", "ligacao_pilar"),
+                                     _p("vigas.cruzamentos", "Definir cruzamentos", "cruzamentos"))),
         )),
         AbaRibbon("Lajes", (
             GrupoRibbon("Criar", (_g("modelagem.laje", "Laje", "laje"),
-                                  _p("modelagem.abertura", "Abertura", "abertura", palavras=("furo", "shaft", "recorte")),
-                                  _p("lajes.furo_capa", "Furo em capa", "abertura"))),
-            GrupoRibbon("Dados", (_g("lajes.dados", "Dados da laje", "info", palavras=("espessura", "DFS", "seção")),
-                                  _p("lajes.carregamentos", "Carregamentos", "cargas"),
-                                  _p("lajes.vinculacoes", "Vinculações", "eixos", palavras=("engaste", "fechamento de bordo")))),
-            GrupoRibbon("Capitéis e nervuras", (_p("lajes.capiteis", "Capitéis", "laje"),
-                                                _p("lajes.nervuras", "Inserir nervuras", "laje"),
-                                                _p("lajes.copiar_nervuras", "Copiar formas de nervura", "novo"),
-                                                _p("lajes.distribuir_nervuras", "Distribuir formas", "laje"))),
-            GrupoRibbon("Radier", (_p("lajes.radier", "Radier", "fundacoes", palavras=("estacas do radier",)),)),
+                                  _p("modelagem.abertura", "Abertura", "abertura_laje", palavras=("furo", "shaft", "recorte")),
+                                  _p("lajes.furo_capa", "Furo em capa", "furo_capa"))),
+            GrupoRibbon("Dados", (_g("lajes.dados", "Dados da laje", "dados_laje", palavras=("espessura", "DFS", "seção")),
+                                  _p("lajes.carregamentos", "Carregamentos", "cargas_laje"),
+                                  _p("lajes.vinculacoes", "Vinculações", "vinculacoes", palavras=("engaste", "fechamento de bordo")))),
+            GrupoRibbon("Capitéis e nervuras", (_p("lajes.capiteis", "Capitéis", "capitel"),
+                                                _p("lajes.nervuras", "Inserir nervuras", "nervuras"),
+                                                _p("lajes.copiar_nervuras", "Copiar formas de nervura", "copiar_nervuras"),
+                                                _p("lajes.distribuir_nervuras", "Distribuir formas", "distribuir_nervuras"))),
+            GrupoRibbon("Radier", (_p("lajes.radier", "Radier", "radier", palavras=("estacas do radier",)),)),
         )),
         AbaRibbon("Fundações", (
             GrupoRibbon("Criar", (_g("modelagem.fundacao", "Fundação", "fundacoes", palavras=("sapata", "bloco", "tubulão")),
-                                  _p("fundacoes.estacas", "Inserir estacas", "fundacoes"))),
-            GrupoRibbon("Dados", (_g("fundacoes.dados", "Dados da fundação", "info", palavras=("bloco", "sapata", "tubulão")),
-                                  _p("fundacoes.cota", "Fixar cota de topo ou base", "pavimentos"),
-                                  _p("fundacoes.alterar", "Alterar fundação", "refazer"))),
-            GrupoRibbon("Pré-dimensionar", (_p("fundacoes.predimensionar_selecao", "Seleção", "selecionar"),
-                                            _p("fundacoes.predimensionar_todos", "Todos", "fundacoes"),
-                                            _p("fundacoes.pilares_associados", "Pilares associados", "pilar"))),
-            GrupoRibbon("Importar", (_p("fundacoes.importar", "Importar de outros programas", "abrir"),)),
+                                  _p("fundacoes.estacas", "Inserir estacas", "estacas"))),
+            GrupoRibbon("Dados", (_g("fundacoes.dados", "Dados da fundação", "dados_fundacao", palavras=("bloco", "sapata", "tubulão")),
+                                  _p("fundacoes.cota", "Fixar cota de topo ou base", "cota_fundacao"),
+                                  _p("fundacoes.alterar", "Alterar fundação", "alterar_fundacao"))),
+            GrupoRibbon("Pré-dimensionar", (_p("fundacoes.predimensionar_selecao", "Seleção", "predim_selecao"),
+                                            _p("fundacoes.predimensionar_todos", "Todos", "predim_todos"),
+                                            _p("fundacoes.pilares_associados", "Pilares associados", "pilares_associados"))),
+            GrupoRibbon("Importar", (_p("fundacoes.importar", "Importar de outros programas", "importar_fundacao"),)),
         )),
         AbaRibbon("Instalações", (
-            GrupoRibbon("Instalações", (_g("modelagem.furos", "Furos e shafts", "abertura"),
-                                        _p("modelagem.interferencias", "Interferências", "aviso"))),
+            GrupoRibbon("Instalações", (_g("modelagem.furos", "Furos e shafts", "furos_shafts"),
+                                        _p("modelagem.interferencias", "Interferências", "interferencia"))),
         ), "instalacoes"),
     )),
     Etapa(3, "Cargas", "cargas", (
         AbaRibbon("Cargas", (
             GrupoRibbon("Criar", (_g("modelagem.cargas", "Cargas", "cargas", palavras=("ações",)),
-                                  _p("modelagem.carga_pontual", "Carga pontual", "cargas", palavras=("concentrada",)),
-                                  _p("modelagem.carga_distribuida", "Carga distribuída", "cargas",
+                                  _p("modelagem.carga_pontual", "Carga pontual", "carga_pontual", palavras=("concentrada",)),
+                                  _p("modelagem.carga_distribuida", "Carga distribuída", "carga_distribuida",
                                      palavras=("linear", "área")),
-                                  _p("cargas.adicional_laje", "Adicional em laje", "laje"),
-                                  _p("cargas.area_viga_faixa", "Por área sobre viga-faixa", "viga"))),
+                                  _p("cargas.adicional_laje", "Adicional em laje", "carga_adicional_laje"),
+                                  _p("cargas.area_viga_faixa", "Por área sobre viga-faixa", "carga_area_viga_faixa"))),
             # D.2L, pedidos MOD-14 a MOD-16 de 07/11/2026
-            GrupoRibbon("Elementos", (_g("cargas.ler", "Ler cargas", "abrir", palavras=("cargas do modelo", "listar")),
-                                      _p("cargas.pilares", "Cargas em pilares", "pilar"),
-                                      _p("cargas.peitoris", "Peitoris", "viga", palavras=("parapeito", "platibanda")),
-                                      _p("cargas.empuxo", "Empuxo", "camadas", palavras=("solo", "água")),
-                                      _p("cargas.movel", "Carga móvel", "cargas", palavras=("trem-tipo",)),
-                                      _p("cargas.importar", "Importar concentradas", "abrir"))),
+            GrupoRibbon("Elementos", (_g("cargas.ler", "Ler cargas", "ler_cargas", palavras=("cargas do modelo", "listar")),
+                                      _p("cargas.pilares", "Cargas em pilares", "cargas_pilares"),
+                                      _p("cargas.peitoris", "Peitoris", "peitoril", palavras=("parapeito", "platibanda")),
+                                      _p("cargas.empuxo", "Empuxo", "empuxo", palavras=("solo", "água")),
+                                      _p("cargas.movel", "Carga móvel", "carga_movel", palavras=("trem-tipo",)),
+                                      _p("cargas.importar", "Importar concentradas", "importar_cargas"))),
             GrupoRibbon("Cobertura e reservatórios", (
-                _g("cargas.plano_cobertura", "Plano de cobertura", "laje",
+                _g("cargas.plano_cobertura", "Plano de cobertura", "plano_cobertura",
                    palavras=("telhado", "duas águas", "quatro águas", "telha", "trama", "estrutura metálica")),
-                _g("cargas.reservatorios", "Reservatórios", "fundacoes",
+                _g("cargas.reservatorios", "Reservatórios", "reservatorio",
                    palavras=("caixa d'água", "boiler", "catálogo")))),
         )),
         AbaRibbon("Casos e combinações", (
-            GrupoRibbon("Combinações", (_g("modelagem.combinacoes", "Combinações", "criterios",
+            GrupoRibbon("Combinações", (_g("modelagem.combinacoes", "Combinações", "combinacoes",
                                            palavras=("casos", "ELU", "ELS")),), ("gama_f",)),
         )),
         AbaRibbon("Ações horizontais", (
-            GrupoRibbon("Ações", (_g("analise.acoes", "Ações", "cargas"),
-                                  _p("cargas.vento", "Vento", "cargas", palavras=("NBR 6123",)),
-                                  _p("cargas.desaprumo", "Desaprumo", "pilar", palavras=("imperfeições",)))),
+            GrupoRibbon("Ações", (_g("analise.acoes", "Ações", "acoes_horizontais"),
+                                  _p("cargas.vento", "Vento", "vento", palavras=("NBR 6123",)),
+                                  _p("cargas.desaprumo", "Desaprumo", "desaprumo", palavras=("imperfeições",)))),
         )),
     )),
     Etapa(4, "Análise", "resultados", (
         AbaRibbon("Modelos", (
-            GrupoRibbon("Processar", (_g("analise.processar", "Processar", "resultados"),
-                                      _p("analise.modelo_analitico", "Modelo analítico", "eixos",
+            GrupoRibbon("Processar", (_g("analise.processar", "Processar", "processar"),
+                                      _p("analise.modelo_analitico", "Modelo analítico", "modelo_analitico",
                                          palavras=("pórtico", "grelha"))),
                         RIGIDEZ),
         )),
         AbaRibbon("Resultados", (
-            GrupoRibbon("Resultados", (_g("analise.diagramas", "Diagramas", "resultados", palavras=("esforços",)),
-                                       _p("analise.deformada", "Deformada", "vista3d"),
-                                       _p("analise.reacoes", "Reações", "fundacoes"))),
+            GrupoRibbon("Resultados", (_g("analise.diagramas", "Diagramas", "diagramas", palavras=("esforços",)),
+                                       _p("analise.deformada", "Deformada", "deformada"),
+                                       _p("analise.reacoes", "Reações", "reacoes"))),
         )),
         AbaRibbon("Estabilidade", (
-            GrupoRibbon("Estabilidade", (_g("analise.estabilidade", "Estabilidade global", "verificar",
+            GrupoRibbon("Estabilidade", (_g("analise.estabilidade", "Estabilidade global", "estabilidade",
                                             palavras=("gama z", "γz", "alfa")),), ("gama_z_nos_fixos",) + RIGIDEZ),
         )),
     )),
@@ -306,85 +319,85 @@ ETAPAS: tuple[Etapa, ...] = (
         _dimensionamento("fundacoes", "Fundações", "fundacoes", COEFICIENTES),
         _dimensionamento("outros", "Outros", "pavimentos", COEFICIENTES),
         _dimensionamento("protensao", "Protensão", "viga", COEFICIENTES, (
-            GrupoRibbon("Dados", (_g("protensao.cabos", "Cabos", "viga", palavras=("cordoalha",)),)),),
+            GrupoRibbon("Dados", (_g("protensao.cabos", "Cabos", "cabos", palavras=("cordoalha",)),)),),
             "protensao"),
     )),
     Etapa(6, "Armaduras", "viga", (
         AbaRibbon("Editor", (
-            GrupoRibbon("Editor", (_g("detalhamento.armaduras", "Armaduras", "viga", palavras=("barras", "ferros")),)),
+            GrupoRibbon("Editor", (_g("detalhamento.armaduras", "Armaduras", "armaduras", palavras=("barras", "ferros")),)),
         )),
         AbaRibbon("Colisões", (
-            GrupoRibbon("Verificar", (_g("armaduras.colisoes", "Verificar colisões", "verificar"),)),
+            GrupoRibbon("Verificar", (_g("armaduras.colisoes", "Verificar colisões", "colisoes"),)),
         )),
         AbaRibbon("Revisão", (
-            GrupoRibbon("Revisão", (_g("armaduras.reconciliar", "Reconciliar", "refazer",
+            GrupoRibbon("Revisão", (_g("armaduras.reconciliar", "Reconciliar", "reconciliar",
                                        palavras=("novo cálculo",)),)),
         )),
     )),
     Etapa(7, "Documentação", "pranchas", (
-        AbaRibbon("Vistas", (GrupoRibbon("Criar", (_g("documentacao.vistas", "Vistas", "planta",
+        AbaRibbon("Vistas", (GrupoRibbon("Criar", (_g("documentacao.vistas", "Vistas", "vistas",
                                                       palavras=("formas", "cortes", "elevações")),)),)),
         AbaRibbon("Folhas", (GrupoRibbon("Folhas", (_g("detalhamento.pranchas", "Pranchas", "pranchas",
                                                        palavras=("folhas",)),
                                                     # D.2O.2 (DOC-13): folha na pasta Desenhos da planta
-                                                    _g("documentacao.criar_folha", "Criar folha", "novo",
+                                                    _g("documentacao.criar_folha", "Criar folha", "criar_folha",
                                                        palavras=("prancha nova", "folha nova")),
                                                     # D.2O.3 (DOC-05): critérios da distribuição automática
                                                     _p("documentacao.criterios_pranchas", "Critérios de distribuição",
-                                                       "criterios", palavras=("margens", "selo", "caderno",
+                                                       "criterios_pranchas", palavras=("margens", "selo", "caderno",
                                                                               "relação do aço", "resumo do aço")))),)),
-        AbaRibbon("Anotar", (GrupoRibbon("Anotar", (_g("documentacao.cotas", "Cotas", "eixos"),
-                                                   _p("documentacao.textos", "Textos", "menu"))),
+        AbaRibbon("Anotar", (GrupoRibbon("Anotar", (_g("documentacao.cotas", "Cotas", "cotas"),
+                                                   _p("documentacao.textos", "Textos", "textos"))),
                              # D.2O.1 (ANO-01): pendências de revisão do edifício
                              GrupoRibbon("Revisão", (_g("documentacao.anotacoes", "Anotações", "anotacao",
                                                         palavras=("pendências", "dúvidas", "revisão")),)))),
-        AbaRibbon("Tabelas", (GrupoRibbon("Tabelas", (_g("documentacao.lista_ferros", "Lista de ferros", "menu",
+        AbaRibbon("Tabelas", (GrupoRibbon("Tabelas", (_g("documentacao.lista_ferros", "Lista de ferros", "lista_ferros",
                                                          palavras=("quantitativos", "aço")),)),)),
-        AbaRibbon("Emitir", (GrupoRibbon("Emitir", (_g("documentacao.exportar", "Exportar", "salvar",
+        AbaRibbon("Emitir", (GrupoRibbon("Emitir", (_g("documentacao.exportar", "Exportar", "exportar",
                                                        palavras=("DWG", "DXF", "PDF", "plotar")),
                                                     # D.2O.2 (DOC-02, MEM-01)
-                                                    _g("documentacao.lista_emissao", "Lista de emissão", "pranchas",
+                                                    _g("documentacao.lista_emissao", "Lista de emissão", "lista_emissao",
                                                        palavras=("revisão", "status", "emitida")),
-                                                    _g("documentacao.memorial", "Memorial de cálculo", "notas",
+                                                    _g("documentacao.memorial", "Memorial de cálculo", "memorial",
                                                        palavras=("memorial do edifício", "relatório")))),)),
     )),
     Etapa(8, "BIM", "vista3d", (
-        AbaRibbon("IFC", (GrupoRibbon("IFC", (_g("bim.exportar_ifc", "Exportar IFC", "vista3d"),
-                                              _p("bim.importar_ifc", "Importar IFC", "abrir"))),)),
+        AbaRibbon("IFC", (GrupoRibbon("IFC", (_g("bim.exportar_ifc", "Exportar IFC", "exportar_ifc"),
+                                              _p("bim.importar_ifc", "Importar IFC", "importar_ifc"))),)),
         AbaRibbon("Coordenação", (GrupoRibbon("Coordenação", (_g("bim.compatibilizacao", "Compatibilização",
                                                                   "compatibilizacao",
                                                                   palavras=("EST × HID", "EST × ARQ", "interferências")),
-                                                               _g("bim.bcf", "BCF", "info",
+                                                               _g("bim.bcf", "BCF", "bcf",
                                                                   palavras=("conflitos", "coordenação")))),)),
-        AbaRibbon("TQS", (GrupoRibbon("TQS", (_g("bim.importar_tqs", "Importar do TQS", "abrir",
+        AbaRibbon("TQS", (GrupoRibbon("TQS", (_g("bim.importar_tqs", "Importar do TQS", "importar_tqs",
                                               palavras=("G04T", "baseline")),)),)),
     )),
     # Etapas 9 e 10 (TIP-02, TIP-03; decisão do Eng. Rodrigo em 07/11/2026: sempre visíveis, ADR-0003 rev. 3).
     # Casca: os comandos avisam "em construção" até os motores do G13 (MuroCalc, FNSvigas/VigaCalc).
     Etapa(9, "Geotecnia", "fundacoes", (
-        AbaRibbon("Sondagens", (GrupoRibbon("Criar", (_g("geotecnia.sondagem", "Sondagem", "camadas",
+        AbaRibbon("Sondagens", (GrupoRibbon("Criar", (_g("geotecnia.sondagem", "Sondagem", "sondagem",
                                                          palavras=("SPT", "perfil do solo", "NSPT")),
-                                                      _p("geotecnia.perfil_solo", "Perfil do solo", "camadas"))),)),
+                                                      _p("geotecnia.perfil_solo", "Perfil do solo", "perfil_solo"))),)),
         AbaRibbon("Contenções", (
-            GrupoRibbon("Criar", (_g("geotecnia.muro_arrimo", "Muro de arrimo", "fundacoes",
+            GrupoRibbon("Criar", (_g("geotecnia.muro_arrimo", "Muro de arrimo", "muro_arrimo",
                                      palavras=("MuroCalc", "muro em L", "empuxo")),
-                                  _g("geotecnia.cortina_estacas", "Cortina de estacas", "pilar",
+                                  _g("geotecnia.cortina_estacas", "Cortina de estacas", "cortina_estacas",
                                      palavras=("contenção", "estacas justapostas")))),
-            GrupoRibbon("Processar", (_g("geotecnia.verificar", "Verificar", "verificar",
+            GrupoRibbon("Processar", (_g("geotecnia.verificar", "Verificar", "verificar_contencao",
                                          palavras=("tombamento", "deslizamento", "estabilidade")),)),
-            GrupoRibbon("Relatório", (_g("geotecnia.memorial", "Memorial da contenção", "notas"),)),
+            GrupoRibbon("Relatório", (_g("geotecnia.memorial", "Memorial da contenção", "memorial"),)),
         )),
     )),
     Etapa(10, "Protensão", "viga", (
         AbaRibbon("Vigas protendidas", (
             # ids próprios: a protensão dentro do edifício segue em Dimensionamento › Protensão
-            GrupoRibbon("Criar", (_g("protensao_isolada.viga", "Viga isolada", "viga",
+            GrupoRibbon("Criar", (_g("protensao_isolada.viga", "Viga isolada", "viga_isolada",
                                      palavras=("VigaCalc", "FNSvigas", "protendida", "traçado dos cabos")),)),
-            GrupoRibbon("Processar", (_g("protensao_isolada.perdas", "Perdas", "resultados",
+            GrupoRibbon("Processar", (_g("protensao_isolada.perdas", "Perdas", "perdas",
                                          palavras=("atrito", "encunhamento", "fluência")),
-                                      _g("protensao_isolada.dimensionar", "Dimensionar", "viga"))),
-            GrupoRibbon("Relatório", (_g("protensao_isolada.detalhar", "Detalhar", "pranchas"),
-                                      _g("protensao_isolada.memorial", "Memorial da viga isolada", "notas"))),
+                                      _g("protensao_isolada.dimensionar", "Dimensionar", "dimensionar_viga_isolada"))),
+            GrupoRibbon("Relatório", (_g("protensao_isolada.detalhar", "Detalhar", "detalhar"),
+                                      _g("protensao_isolada.memorial", "Memorial da viga isolada", "memorial"))),
         )),
     )),
 )
@@ -394,21 +407,21 @@ COMANDO_MODIFICAR = "comando.modificar"   # comum às abas "Colocar": encerra o 
 # Comandos de elemento: só na aba contextual (3.5); o mecanismo entra na D.2B.3.
 CONTEXTUAIS: tuple[AbaContextual, ...] = (
     AbaContextual("edificio", "Edifício", (GrupoRibbon("Edifício", (_g("edificio.editar", "Editar edifício",
-                                                                         "edificio"),)),)),
+                                                                         "editar_edificio"),)),)),
     AbaContextual("pavimento", "Pavimento", (
-        GrupoRibbon("Pavimento", (_g("pavimento.editar", "Editar pavimentos", "pavimentos"),)),
+        GrupoRibbon("Pavimento", (_g("pavimento.editar", "Editar pavimentos", "editar_pavimentos"),)),
         GrupoRibbon("Trabalho", (_g("pavimento.tornar_atual", "Pavimento de trabalho", "pavimento",
                                     palavras=("atual", "ativar")),)),
     )),
     AbaContextual("material", "Material", (GrupoRibbon("Material", (_g("material.editar", "Editar materiais",
                                                                        "materiais"),)),)),
-    AbaContextual("secao", "Seção", (GrupoRibbon("Seção", (_g("secao.editar", "Editar seções", "viga"),)),)),
-    AbaContextual("viga", "Viga", (GrupoRibbon("Tipo", (_g("vigas.editar", "Editar viga", "viga"),)),
-                                   GrupoRibbon("Apoios", (_g("vigas.apoios", "Apoios", "pilar"),)))),
-    AbaContextual("pilar", "Pilar", (GrupoRibbon("Tipo", (_g("pilares.editar", "Editar pilar", "pilar"),)),
+    AbaContextual("secao", "Seção", (GrupoRibbon("Seção", (_g("secao.editar", "Editar seções", "editar_secoes"),)),)),
+    AbaContextual("viga", "Viga", (GrupoRibbon("Tipo", (_g("vigas.editar", "Editar viga", "editar_viga"),)),
+                                   GrupoRibbon("Apoios", (_g("vigas.apoios", "Apoios", "apoios_viga"),)))),
+    AbaContextual("pilar", "Pilar", (GrupoRibbon("Tipo", (_g("pilares.editar", "Editar pilar", "editar_pilar"),)),
                                      GrupoRibbon("Pavimentos", (_g("pilares.nascer_morrer", "Nasce / morre",
-                                                                   "pavimentos"),)))),
-    AbaContextual("laje", "Laje", (GrupoRibbon("Tipo", (_g("lajes.editar", "Editar laje", "laje"),)),
+                                                                   "nasce_morre"),)))),
+    AbaContextual("laje", "Laje", (GrupoRibbon("Tipo", (_g("lajes.editar", "Editar laje", "editar_laje"),)),
                                    GrupoRibbon("Aberturas", (_g("lajes.aberturas", "Aberturas", "abertura"),)))),
     # Comando de criação ativo (D.2R, pedido de 07/11/2026, como o "Modificar | Colocar" do Revit): ao clicar em
     # Pilar, Viga ou Laje o ribbon mostra só as ferramentas daquele comando; Modificar (ou Esc) encerra e volta.
@@ -417,16 +430,16 @@ CONTEXTUAIS: tuple[AbaContextual, ...] = (
         GrupoRibbon("Selecionar", (_g(COMANDO_MODIFICAR, "Modificar", "selecionar", palavras=("encerrar", "esc")),)),
         GrupoRibbon("Desenhar", modos),
     )) for tipo, modos in (
-        ("pilar", (_g("colocar.pilar.ponto", "Ponto", "pilar"),
+        ("pilar", (_g("colocar.pilar.ponto", "Ponto", "pilar_ponto"),
                    # o mesmo comando da aba Pilares › Criar (caminho derivado, regra 3.1.1)
-                   _p("pilares.inserir_em_eixos", "Pilares nos cruzamentos de eixos", "eixos"),
-                   _p("colocar.pilar.janela", "Vários em janela", "selecionar"))),
-        ("viga", (_g("colocar.viga.linha", "Linha", "viga"),
-                  _p("colocar.viga.cadeia", "Em cadeia", "viga"),
-                  _p("colocar.viga.entre_pilares", "Entre pilares", "pilar"))),
-        ("laje", (_g("colocar.laje.contorno", "Contorno", "laje"),
-                  _p("colocar.laje.ponto_interno", "Ponto interno", "laje"),
-                  _p("colocar.laje.retangulo", "Retângulo", "laje"))),
+                   _p("pilares.inserir_em_eixos", "Pilares nos cruzamentos de eixos", "pilares_em_eixos"),
+                   _p("colocar.pilar.janela", "Vários em janela", "pilares_janela"))),
+        ("viga", (_g("colocar.viga.linha", "Linha", "viga_linha"),
+                  _p("colocar.viga.cadeia", "Em cadeia", "viga_cadeia"),
+                  _p("colocar.viga.entre_pilares", "Entre pilares", "viga_entre_pilares"))),
+        ("laje", (_g("colocar.laje.contorno", "Contorno", "laje_contorno"),
+                  _p("colocar.laje.ponto_interno", "Ponto interno", "laje_ponto_interno"),
+                  _p("colocar.laje.retangulo", "Retângulo", "laje_retangulo"))),
     )),
 )
 # Comando de criação → aba "Modificar | Colocar <tipo>"
@@ -456,8 +469,9 @@ def quebrar_rotulo(rotulo: str, limite: int = 10) -> str:
 
 
 class _Grupo(QWidget):
-    def __init__(self, grupo: GrupoRibbon, ao_acionar, ao_pedir_criterios=None) -> None:
+    def __init__(self, grupo: GrupoRibbon, ao_acionar, ao_pedir_criterios=None, tamanhos=None) -> None:
         super().__init__()
+        tamanhos = tamanhos or [i.tamanho for i in grupo.itens]
         self.lancador: QToolButton | None = None
         self.setObjectName(f"grupoRibbon_{grupo.nome}")
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)   # o grupo não é espremido
@@ -491,7 +505,7 @@ class _Grupo(QWidget):
         pequenos: QGridLayout | None = None
         n_pequenos = 0
         self.botoes: dict[str, QToolButton] = {}
-        for item in grupo.itens:
+        for item, tamanho in zip(grupo.itens, tamanhos):
             botao = QToolButton()
             botao.setObjectName(item.id)
             botao.setText(item.rotulo)
@@ -500,7 +514,7 @@ class _Grupo(QWidget):
             botao.setAutoRaise(True)
             botao.clicked.connect(lambda _=False, i=item.id: ao_acionar(i))
             botao.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)   # nunca encolhe nem corta o rótulo
-            if item.tamanho == GRANDE:
+            if tamanho == GRANDE:
                 botao.setText(quebrar_rotulo(item.rotulo))   # D.2R: duas linhas, como no Revit
                 botao.setIconSize(QSize(28, 28))
                 botao.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
@@ -619,14 +633,23 @@ class Ribbon(QTabWidget):
 
     def resizeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
         super().resizeEvent(evento)
-        self.ajustar_grupos()
+        # só a largura decide o recolhimento (a altura é fixa); um resize sem mudança de largura, vindo do próprio
+        # recolhimento, não pode disparar outro ajuste (evita ciclo de layout)
+        if evento.size().width() != evento.oldSize().width():
+            self.ajustar_grupos()
 
     def ajustar_grupos(self, largura: int | None = None) -> None:
         """Recolhe grupos da direita para a esquerda até a aba atual caber na largura (nenhum rótulo cortado)."""
         pagina = self.currentWidget()
-        if pagina is None:
+        if pagina is None or getattr(self, "_ajustando", False):
             return
-        largura = self.width() if largura is None else largura
+        self._ajustando = True
+        try:
+            self._ajustar_grupos(pagina, self.width() if largura is None else largura)
+        finally:
+            self._ajustando = False
+
+    def _ajustar_grupos(self, pagina: QWidget, largura: int) -> None:
         grupos = pagina.findChildren(_Grupo)
         # largura somada à mão: o sizeHint da página só se atualiza depois do próximo ciclo de layout
         for g in grupos:   # botão recolhido nunca mostrado ainda não tem a fonte da folha de estilo
@@ -674,13 +697,14 @@ class Ribbon(QTabWidget):
         linha = _LinhaSemAperto(pagina)
         linha.setContentsMargins(4, 4, 4, 2)
         linha.setSpacing(4)
+        tamanhos = tamanhos_na_tela(aba)
         for i, grupo in enumerate(aba.grupos):
             if i:
                 separador = QFrame()
                 separador.setFrameShape(QFrame.Shape.VLine)
                 separador.setStyleSheet("color:#D3D8E0;")
                 linha.addWidget(separador)
-            widget = _Grupo(grupo, self.comandoAcionado.emit, self.criteriosPedidos.emit)
+            widget = _Grupo(grupo, self.comandoAcionado.emit, self.criteriosPedidos.emit, tamanhos[i])
             for id_, botao in widget.botoes.items():
                 # o botão da aba fixa vale como "o" botão do comando; as cópias das abas contextuais são caminhos
                 self.botoes.setdefault(id_, botao)

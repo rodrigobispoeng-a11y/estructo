@@ -180,6 +180,23 @@ def criar(nome: str):
         janela.usar_sugestao_v0()
         janela.categoria.setCurrentIndex(janela.categoria.findData("IV"))
         return janela
+    if nome in ("processamento", "processamento_pavimento"):   # D.2P: plano global e trava do pavimento
+        from estructo.modelo import Edificio, Pavimento
+        from estructo.modelo.elementos import Viga
+        from estructo.modelo.emissao import Folha, emitir
+        from estructo.processamento import PAVIMENTO, registrar_global
+        from estructo_ui.janelas.processamento import JanelaProcessamento
+        tipo = Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=8)
+        tipo.vigas = [Viga("V1")]
+        e = Edificio("Torre (exemplo)", "Residencial", pavimentos=[
+            Pavimento("Térreo", 0.0, 3.0, "Térreo"), tipo, Pavimento("Cobertura", 26.04, 3.0, "Cobertura")])
+        e.folhas = [Folha("Formas — Tipo"), Folha("Formas — Térreo")]
+        emitir(e.folhas[0], "07/11/2026")
+        registrar_global(e, e.processamento, 12, "07/11/2026")
+        tipo.vigas[0].h = 0.50                     # forma do Tipo alterada depois do global
+        if nome == "processamento":
+            return JanelaProcessamento(e)
+        return JanelaProcessamento(e, PAVIMENTO, e.pavimentos[0].id)
     if nome == "recentes":
         import tempfile
         from datetime import datetime

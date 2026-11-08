@@ -65,7 +65,7 @@ Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, s
   - [x] D.2O.3 Janela de critérios de distribuição de pranchas (DOC-05), sem o algoritmo de distribuição
   - [x] D.2O.4 Tipos de edifício Muro de arrimo/contenções e Somente protensão de vigas isoladas (TIP-01); etapas Geotecnia e Protensão em casca (TIP-02, TIP-03)
 - [x] D.2Q Aba Vento nos Dados do edifício (pedido de 07/11/2026): V0 com mapa de isopletas lido de DXF (DXF digitalizado pelo escritório do Eng. Rodrigo em `estructo/normas/dados/isopletas-nbr6123.dxf`, DUVIDAS D-13), clique no mapa mostra as isopletas vizinhas e sugere a maior; S1, S2 (categoria e classe) e S3 informados; sem cálculo de forças (G05)
-- [ ] D.2P Janela de Processamento global por grupos (PRC-01) e de processamento do pavimento, mostrando o plano (o que está desatualizado e o que rodaria) sem calcular; regra de PRC-03 (forma alterada obriga processamento global) testada no modelo
+- [x] D.2P Janela de Processamento global por grupos (PRC-01) e de processamento do pavimento, mostrando o plano (o que está desatualizado e o que rodaria) sem calcular; regra de PRC-03 (forma alterada obriga processamento global) testada no modelo
 - [ ] D.3 [validação] Aceite da interface: roteiro de teste em `docs/TESTAR.md` (o que clicar e conferir), capturas de todas as janelas, lista do que ainda falta em relação ao Conceito A. Tag `ui-a-aceito`
 
 ## Fase E — Inventário, protocolo TQS e decisões de base (restante do G00)

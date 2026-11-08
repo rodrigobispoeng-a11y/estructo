@@ -127,3 +127,16 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   força sai antes do G05.
 - Resolve com: o Eng. Rodrigo fixa a edição antes do G05 (cálculo de S2 e das forças de vento), e o perfil de norma
   do projeto passa a guardá-la.
+
+## D-16 — O que conta como "planta de fôrmas alterada" (PRC-03)
+- Data: 08/11/2026. Item: D.2P.
+- Pergunta: o PRC-03 obriga o global quando a planta de fôrmas muda. Mudanças de vínculo (engaste de viga, vínculo e
+  molas de pilar), de mesa colaborante, de material (fck), do modelo estrutural ou do vento também vencem os esforços
+  do global (PLANEJAMENTO 8.3), mas não são "forma" no sentido estrito. Devem bloquear o processamento do pavimento?
+- Hipótese adotada (conservadora): sim. Entra na comparação tudo da planta, das vigas, dos pilares e do edifício,
+  exceto o que comprovadamente não muda esforço: nomes, ids, anotações, folhas, a opção "detalhar" e a justificativa
+  de cobrimento. Cargas e critérios ainda não entram (não há lançamento de cargas por elemento; os critérios ficam no
+  projeto) e passam a entrar com o rastreio de dependências do G01, junto com os dados do projeto que entram nos
+  esforços (cadastro de materiais: módulo, peso específico; seções; regiões).
+- Resolve com: o Eng. Rodrigo confirma, ou indica o que pode mudar sem exigir o global (ex.: armadura editada, G11).
+

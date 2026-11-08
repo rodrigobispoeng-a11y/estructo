@@ -94,11 +94,17 @@ def test_consistencia_separa_impedimentos_de_observacoes():
     assert observacoes and all(p.severidade != "erro" for p in observacoes)
 
 
-def test_processar_so_roda_sem_erros(janela):
+def test_processar_so_roda_sem_erros(janela, monkeypatch):
+    from estructo_ui.janelas.processamento import JanelaProcessamento
+    monkeypatch.setattr(JanelaProcessamento, "exec", lambda self: 1)
     janela.definir_projeto(_projeto(completo=False))
     assert janela.processar() is False
     assert "bloqueado" in janela.lista_processamento.item(janela.lista_processamento.count() - 1).text()
     assert not janela.painel_ocorrencias.isHidden()
     janela.definir_projeto(_projeto())
-    assert janela.processar(so_pavimento=True) is True
+    abertas = []
+    monkeypatch.setattr(JanelaProcessamento, "exec", lambda self: abertas.append((self.escopo(), self.planta.currentData())) or 1)
+    janela.registro.executar("modelo.processar_pavimento")        # abre no pavimento de trabalho
+    assert abertas == [("pavimento", janela.pavimento_atual)]
+    assert janela.processar() is True                         # global: nunca processado, o plano roda
     assert "em construção" in janela.lista_processamento.item(janela.lista_processamento.count() - 1).text()

@@ -643,6 +643,7 @@ class JanelaEdificio(QDialog):
         # anotações e folhas não se editam aqui (D.2O): seguem do original
         e.anotacoes = copy.deepcopy(self.original.anotacoes)
         e.folhas = copy.deepcopy(self.original.folhas)
+        e.processamento = copy.deepcopy(self.original.processamento)   # só a execução grava (D.2P)
         # pilares e vigas não se editam aqui: seguem do original, pelos ids das plantas (D.2K)
         vigas = {p.id: p.vigas for p in self.original.pavimentos}
         for pav in e.pavimentos:

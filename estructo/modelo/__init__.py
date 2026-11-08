@@ -15,6 +15,7 @@ from estructo.geometria.secoes import SecaoInvalida, validar_parametros
 from estructo.modelo.anotacoes import Anotacao, validar_anotacao
 from estructo.modelo.emissao import Folha, validar_folha
 from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranchas
+from estructo.modelo.registro_processamento import RegistroProcessamento, validar_registro
 from estructo.modelo.vento import Vento, validar_vento
 from estructo.modelo.elementos import LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.titulos import PadraoTitulo, padroes_iniciais
@@ -140,6 +141,7 @@ class Edificio:
     anotacoes: list[Anotacao] = field(default_factory=list)   # anotações e compatibilização (D.2O, ANO-01/04)
     folhas: list[Folha] = field(default_factory=list)    # folhas e lista de emissão (D.2O.2, DOC-02/13)
     vento: Vento = field(default_factory=Vento)          # V0, S1, S2 e S3 (D.2Q); forças no G05
+    processamento: RegistroProcessamento = field(default_factory=RegistroProcessamento)   # último global (D.2P)
 
     def fck_do_pavimento(self, pavimento: "Pavimento", pilares: bool = False) -> float:
         proprio = pavimento.fck_pilares if pilares else pavimento.fck
@@ -398,6 +400,10 @@ def validar(projeto: Projeto) -> list[Problema]:
             p.extend(Problema(ERRO, f"{base}.vento.{campo}", f"{e.nome}: {m}") for campo, m in validar_vento(e.vento))
         else:
             p.append(Problema(ERRO, f"{base}.vento", f"{e.nome}: dados de vento inválidos."))
+        registro = e.processamento
+        mensagens = (validar_registro(registro) if isinstance(registro, RegistroProcessamento)
+                     else ["registro de processamento inválido."])
+        p.extend(Problema(ERRO, f"{base}.processamento", f"{e.nome}: {m}") for m in mensagens)
         for k, anotacao in enumerate(e.anotacoes):
             ba = f"{base}.anotacoes[{k}]"
             p.extend(Problema(ERRO, ba, f"{e.nome}: {m}") for m in validar_anotacao(anotacao))

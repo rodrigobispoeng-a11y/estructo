@@ -1940,8 +1940,8 @@ class JanelaPrincipal(QMainWindow):
         return impedimentos, observacoes
 
     def processar(self, so_pavimento: bool = False) -> bool:
-        """Processar (F5) ou processar o pavimento: só roda sem erros de consistência (MOD-04).
-        O plano e a execução entram na D.2P e nos gates de análise; aqui, a trava."""
+        """Processar (F5) ou processar o pavimento: só roda sem erros de consistência (MOD-04). Depois abre a
+        janela com o plano (D.2P, PRC-01/03); a execução entra nos gates de análise."""
         resultado = self.consistencia_da_planta()
         if resultado is None:
             return False
@@ -1952,8 +1952,18 @@ class JanelaPrincipal(QMainWindow):
             self.lista_processamento.addItem(mensagem)
             self._estado("erro", f"Processamento bloqueado: {len(impedimentos)} erro(s) em Ocorrências")
             return False
-        alvo = "do pavimento" if so_pavimento else "global"
-        self.lista_processamento.addItem(f"Modelo consistente. Processamento {alvo}: em construção (D.2P)")
+        e = self._edificio_selecionado()
+        if e is None:
+            return False
+        from estructo.processamento import GLOBAL, PAVIMENTO
+        from estructo_ui.janelas.processamento import JanelaProcessamento
+        pav_id = self.pavimento_atual if any(p.id == self.pavimento_atual for p in e.pavimentos) else ""
+        self.janela_processamento = janela = JanelaProcessamento(e, PAVIMENTO if so_pavimento else GLOBAL, pav_id, self)
+        aceito = bool(janela.exec())
+        self.janela_processamento = None
+        if not aceito:
+            return False
+        self.lista_processamento.addItem(janela.descricao())
         self.painel_processamento.show()
         self.painel_processamento.raise_()
         return True

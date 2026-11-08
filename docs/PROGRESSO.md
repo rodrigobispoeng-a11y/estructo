@@ -6,6 +6,26 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — D.2P Janela de Processamento (plano, sem cálculo)
+- `estructo/processamento.py` (sem Qt): grupos do global do PRC-01 (fôrmas, grelhas, pórtico espacial, lajes, vigas,
+  pilares, fundações, escadas, incêndio, metálicas mistas, outros) e atalhos "Somente esforços", "Esforços e
+  armaduras" e "Tudo". `montar_plano` diz o que roda, o que está bloqueado e por quê.
+- Regra do PRC-03 no modelo: a assinatura da planta de fôrmas de cada pavimento (cota, altura, repetições, tipo,
+  seção e posição das vigas, posição e seção dos pilares com lance na planta; nomes não entram) é gravada a cada
+  global em `Edificio.processamento` (`RegistroProcessamento`, no arquivo; o template sai sem registro). Sem global,
+  ou com qualquer planta alterada depois dele (inclusive nova ou removida), o processamento do pavimento fica
+  bloqueado e o global é obrigatório. O plano conta as folhas emitidas que passariam a "Atualizar" (PRC-04, G11).
+  Sem rastreio de dependências (G01), o global sem mudança de forma roda de novo "por segurança" (conservador).
+- Janela **Processamento**: global ou só o pavimento (planta escolhida), grupos com atalhos, tabela do plano
+  (Roda, Bloqueado, Não escolhido, Só no global) e motivo. F5 e "Processar o pavimento" passam pela consistência
+  (MOD-04) e abrem a janela; "Processar" só registra o plano no painel Processamento. Nada é calculado.
+- Testes: `tests/test_processamento.py` (cenários montados à mão a partir do PRC-01/03/04: forma muda com geometria e
+  não com nome, só a planta afetada muda, global obrigatório até para a planta que não mudou, planta nova/removida,
+  arquivo, template, validação, janela); `test_aba_modelo` com a janela.
+- Capturas: `docs/capturas/D2P-processamento.png`, `D2P-processamento_pavimento.png`.
+- Pendência: as caixas desligadas (grupos do global no modo pavimento) aparecem marcadas iguais às ligadas; o tema
+  não diferencia o estado desligado da caixa de seleção.
+
 ## 07/11/2026 — D.2Q Aba Vento nos Dados do edifício
 - `estructo/normas/isopletas.py` (sem Qt): lê o DXF das isopletas (contorno 55, divisas 54, isopletas 56, rótulos
   TEXT), junta os segmentos em polilinhas e casa cada rótulo com uma ponta pela atribuição de menor soma de

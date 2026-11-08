@@ -6,6 +6,27 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — H.3: pavimento tipo com exceções por ocorrência
+- `estructo/modelo/pavimento_tipo.py` (sem Qt): o elemento do tipo vale nas N ocorrências sem duplicar dados; editar
+  uma ocorrência grava `excecoes["<pavimento_id>#<n>"] = {campo: valor}` no próprio elemento (passa pela diferença,
+  pelo rollback e pelo desfazer do H.2). `resolver`, `elementos_da_ocorrencia`, `listar_excecoes` (a lista visível),
+  `alterar_ocorrencia`, `remover_excecao` e `ocorrencias_alteradas` (para a planta e o 3D das fases I e J).
+- Regras adotadas (hipóteses):
+  - campo editado no tipo vale em todas as ocorrências, menos onde uma exceção fixou o mesmo campo;
+  - não variam por ocorrência: ID, nome, revisão, relações, nasce/morre e lances; no pilar, também posição, giro,
+    inserção, forma, inclinação e apoio da base (mudar isso numa ocorrência seria outro pilar); a seção (`b`, `h`)
+    do lance pode variar;
+  - planta com uma ocorrência só não tem exceção (edita-se o elemento);
+  - repetições reduzidas deixam a exceção órfã como aviso, sem apagar o dado.
+- Validação: chave só na forma canônica; elemento resolvido validado em cada ocorrência; relações (abertura na laje,
+  apoios, furos) validadas na ocorrência com exceção. Arquivo e cópia de edifício preservam as exceções.
+- Testes: `tests/test_pavimento_tipo.py` (15), valor esperado por ocorrência escrito à mão.
+- Revisor: rodada 1 REPROVADO (relações não validadas na ocorrência; chaves do arquivo com dígito Unicode ou zero à
+  esquerda; geometria da exceção sem normalizar no arquivo), corrigido; rodada 2 APROVADO.
+- Pendências: pilar com exceção no Tipo não pode ser encurtado sem antes remover a exceção (a interface do J.4 deve
+  oferecer "remover exceções" junto); `copiar` leva as exceções do original para a cópia; erro igual no tipo e na
+  ocorrência aparece uma vez só; a marca visual da exceção na planta e no 3D entra nas fases I e J.
+
 ## 08/11/2026 — H.2: comandos de domínio com diferença, rollback, desfazer e refazer
 - `estructo/modelo/comandos.py` (sem Qt): planejadores `criar`, `alterar`, `mover`, `copiar` e `apagar` devolvem uma
   `Diferenca` (criados, alterados com antes e depois, apagados) sem mexer no modelo; `aplicar` e `reverter` são o

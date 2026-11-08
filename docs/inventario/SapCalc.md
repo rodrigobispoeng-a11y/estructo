@@ -108,13 +108,13 @@ Não há dependência GPL ou AGPL, exceto o PyInstaller (GPL com exceção de bo
 | Componente | Veredito | Condição e gate |
 |---|---|---|
 | `project.py` (`validate`, `migrate`, `fingerprint`) | **Adaptar** para o formato de projeto e as revisões (G01) | O PLANEJAMENTO 9 já aponta: levar o fingerprint e a migração explícita para revisões de edifício |
-| `bearing`, `admissivel`, `settlement`, `contact` | **Reaproveitar** nas fundações rasas (G08) | Já estão em kN, m e kPa, com fontes e oráculos. Trazer os testes juntos |
-| `plate.py` (placa sobre molas) | **Reaproveitar** (G08) e servir de **referência para o solver** (G04) | Elemento ACM com scipy. Conferir contra o backend do G04 para não ter dois solvers de placa |
-| `design.py`, `structure.py`, `alavanca.py` | **Adaptar** (G08) | Grandes e acoplados ao contrato. Separar o dimensionamento da orquestração da tela |
-| `combinacoes.py`, `coerencia.py` | **Referência** para as combinações (G05) | O princípio "nunca majorar em silêncio, cada combinação com a fórmula escrita" vale para o Estructo inteiro. O motor de combinações do Estructo é próprio (NBR 8681) |
+| `bearing`, `admissivel`, `settlement`, `contact` | **Reaproveitar** nas fundações rasas (G10) | Já estão em kN, m e kPa, com fontes e oráculos. Trazer os testes juntos |
+| `plate.py` (placa sobre molas) | **Reaproveitar** (G10) e servir de **referência para o solver** (G04) | Elemento ACM com scipy. Conferir contra o backend do G04 para não ter dois solvers de placa |
+| `design.py`, `structure.py`, `alavanca.py` | **Adaptar** (G10) | Grandes e acoplados ao contrato. Separar o dimensionamento da orquestração da tela |
+| `combinacoes.py`, `coerencia.py` | **Referência** para as combinações (G06) | O princípio "nunca majorar em silêncio, cada combinação com a fórmula escrita" vale para o Estructo inteiro. O motor de combinações do Estructo é próprio (NBR 8681) |
 | `porlid.py` | **Base do extrator do PORLID** (E.9) | Fator tf → kN como parâmetro explícito (D-17) e sinais deduzidos no docstring |
-| `correlacoes.py`, `sondagem.py` | **Adaptar** (G08), com a ressalva de que as correlações são de anteprojeto | Unificar com o leitor do FundaCalc. Correlação não normativa precisa de aviso na memória |
+| `correlacoes.py`, `sondagem.py` | **Adaptar** (G10), com a ressalva de que as correlações são de anteprojeto | Unificar com o leitor do FundaCalc. Correlação não normativa precisa de aviso na memória |
 | `auditoria.py` | **Referência forte** | O padrão de "conferir por outro caminho" vale para todo motor do Estructo (robustez, PLANEJAMENTO 7) |
-| `armacao`, `cad`, `forma`, `detalhamento` | **Referência** para o desenho (G11) | Cena vetorial própria do Estructo. As regras de armação e a ordem dos cortes servem de especificação |
+| `armacao`, `cad`, `forma`, `detalhamento` | **Referência** para o desenho (G10A, G11A) | Cena vetorial própria do Estructo. As regras de armação e a ordem dos cortes servem de especificação |
 | `memorial*`, `presentation`, `lote` | **Referência** | Conteúdo e formato |
 | `app.py`, `interface/`, `executavel/`, `acesso_*` | **Não entra** | Streamlit, empacotamento e site |

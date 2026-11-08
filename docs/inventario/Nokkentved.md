@@ -88,7 +88,7 @@ O motor (`nokkentved.py` e `arranjos.py`) só usa a biblioteca padrão.
 |---|---|---|
 | (fonte) | — | Usar `fundacalc/blocos/`, a versão mais nova (seção 6) |
 | Leitura do `ESFORCOS-ATUANTES.TXT` (`ler_esforcos_texto`, `mapa_colunas`, `caso_do_titulo`) | **Reaproveitar** no extrator do TQS (E.9) | Formato textual. Preservar a convenção `Convencao` e a simultaneidade por caso. Os testes já usam arquivo sintético |
-| Método de Nokkentved (`calcular_bloco`, travamentos) | **Reaproveitar** nas fundações em estacas (G08), com a fonte geotécnica do FundaCalc | Precisa de oráculo de livro para 3 ou mais estacas (seção 4). Converter para kN na borda (ADR-0001). Declarar o critério de combinação por carga admissível |
-| `arranjos.py` | **Reaproveitar** (G08) | Catálogo de arranjos padrão com e = 2,5·Ø. Conferir contra os arranjos dos blocos do FundaCalc para não ter dois catálogos |
+| Método de Nokkentved (`calcular_bloco`, travamentos) | **Reaproveitar** nas fundações em estacas (G10), com a fonte geotécnica do FundaCalc | Precisa de oráculo de livro para 3 ou mais estacas (seção 4). Converter para kN na borda (ADR-0001). Declarar o critério de combinação por carga admissível |
+| `arranjos.py` | **Reaproveitar** (G10) | Catálogo de arranjos padrão com e = 2,5·Ø. Conferir contra os arranjos dos blocos do FundaCalc para não ter dois catálogos |
 | `lote.py`, `memorial.py` | **Referência** | O lote é ideia de tela. O memorial serve de modelo de conteúdo |
 | `app.py`, `iniciar.py`, `acesso_*`, `Dockerfile`, `.spec` | **Não entra** | Streamlit, publicação no site e empacotamento |

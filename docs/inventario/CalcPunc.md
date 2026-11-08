@@ -93,8 +93,8 @@ Não há dependência GPL ou AGPL. **Pillow e numpy não estão no `requirements
 
 | Componente | Veredito | Condição e gate |
 |---|---|---|
-| `calculo.py`, `geometria.py` | **Reaproveitar** como motor de punção (G06, lajes lisas) | Namespace próprio. Os oráculos do Melges já existem: trazer os testes junto. As decisões de interpretação (u0 em C, momentos em C, eixo de Wp, sinal de MSd) **precisam virar critério do projeto**, com o padrão conservador registrado no `DUVIDAS.md` |
-| `detalhamento.py` | **Adaptar** para o editor de armaduras (G11) | 3,7 mil linhas, com o desenho misturado ao cálculo das posições. Separar requisito, solução de barras e representação (PLANEJAMENTO 11.2) |
+| `calculo.py`, `geometria.py` | **Reaproveitar** como motor de punção (G10, lajes lisas) | Namespace próprio. Os oráculos do Melges já existem: trazer os testes junto. As decisões de interpretação (u0 em C, momentos em C, eixo de Wp, sinal de MSd) **precisam virar critério do projeto**, com o padrão conservador registrado no `DUVIDAS.md` |
+| `detalhamento.py` | **Adaptar** para o detalhamento e o editor de armaduras (G10A, G11) | 3,7 mil linhas, com o desenho misturado ao cálculo das posições. Separar requisito, solução de barras e representação (PLANEJAMENTO 11.2) |
 | `importacao_tqs/forma.py`, `greana.py`, `montagem.py` | **Base do R1 e do extrator do E.9 (G04T)** | Formatos textuais (DXF, `.LST`): leitura permitida. Generalizar para vigas e pilares (PLANEJAMENTO 9). Preservar a convenção de sinais D47 e o descarte do cabeçalho do cliente. Testes com dados sintéticos |
 | `importacao_tqs/reconhecimento.py`, `previa.py` | **Referência** | O reconhecimento por raster de 2 cm serve à importação de formas do R1. No Estructo, a geometria vem do kernel do G03; avaliar se o raster continua necessário |
 | `importacao_tqs/pavplus.py`, `exportar_tqs.py` | **Adaptar** para a integração com o editor de armação do TQS (R1) | Depende do `MACICOS.PY`, que está fora do repositório. Inventariar o script no PC antes de generalizar |

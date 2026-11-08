@@ -58,7 +58,7 @@ O que `calculo.py` cobre:
 
 O exemplo de `test_calculo.py` foi conferido à mão no próprio teste: Aoki-Velloso e Décourt-Quaresma passo a passo, com Padm = 204,06 kN.
 
-- **Faltam exemplos de livro** para Teixeira, Converse-Labarre e Aoki & Lopes. Antes do G08, trazer exemplos do Cintra & Aoki ("Fundações por estacas") ou do Velloso & Lopes, com edição e página.
+- **Faltam exemplos de livro** para Teixeira, Converse-Labarre e Aoki & Lopes. Antes do G10, trazer exemplos do Cintra & Aoki ("Fundações por estacas") ou do Velloso & Lopes, com edição e página.
 - A leitura de laudo depende da pasta `LAUDOS-TESTE/`, que **não está no repositório**. São laudos reais de empresas de sondagem, com gabaritos `.json`. Os testes que precisam dela ficam fora sem a pasta. **Os laudos são documentos de terceiros e de obras: não podem vir para o Estructo.**
 
 ## 5. Dependências e licenças
@@ -113,12 +113,12 @@ Diferenças entre `blocos/` e o repositório Nokkentved:
 
 | Componente | Veredito | Condição e gate |
 |---|---|---|
-| `calculo.py` (capacidade de carga) | **Reaproveitar** nas fundações profundas (G08) | Já em kN, m e kPa. Precisa de oráculo de livro para Teixeira e para o efeito de grupo. O PLANEJAMENTO 9 lembra que ele não forma sozinho um laço solo-estrutura |
-| `analise.py` (Winkler, Aoki & Lopes) | **Adaptar** (G08) | A viga sobre molas é ponto de contato com o solver do G04 (molas do SISEs, interação solo-estrutura). Oráculo de livro para o recalque |
-| `armadura.py`, `dxf_armadura.py` | **Adaptar** para o dimensionamento e o desenho de estacas (G08, G11) | Flexão oblíqua do topo: conferir contra o motor de flexão composta de pilares do Estructo para não ter dois |
-| `sondagem_pdf.py` | **Reaproveitar** (G08), unificado com o porte do SapataCalc | Testes com laudos sintéticos. Os reais ficam fora |
-| `blocos/` (Nokkentved) | **Reaproveitar** (G08) | Ver o inventário do Nokkentved. A fonte é esta cópia |
+| `calculo.py` (capacidade de carga) | **Reaproveitar** nas fundações profundas (G10) | Já em kN, m e kPa. Precisa de oráculo de livro para Teixeira e para o efeito de grupo. O PLANEJAMENTO 9 lembra que ele não forma sozinho um laço solo-estrutura |
+| `analise.py` (Winkler, Aoki & Lopes) | **Adaptar** (G10; interação solo-estrutura no G13) | A viga sobre molas é ponto de contato com o solver do G04 (molas do SISEs, interação solo-estrutura). Oráculo de livro para o recalque |
+| `armadura.py`, `dxf_armadura.py` | **Adaptar** para o dimensionamento e o desenho de estacas (G10, G10A) | Flexão oblíqua do topo: conferir contra o motor de flexão composta de pilares do Estructo para não ter dois |
+| `sondagem_pdf.py` | **Reaproveitar** (G10), unificado com o porte do SapataCalc | Testes com laudos sintéticos. Os reais ficam fora |
+| `blocos/` (Nokkentved) | **Reaproveitar** (G10) | Ver o inventário do Nokkentved. A fonte é esta cópia |
 | `auditoria.py` | **Referência forte** | Mesmo padrão do SapataCalc. Remover o BOM ao trazer |
-| `parametros.py`, `memorial.py`, `docs/PADRAO-MEMORIAL-PDF.md` | **Referência** | O padrão editorial da memória vale para o memorial do Estructo (G12) |
+| `parametros.py`, `memorial.py`, `docs/PADRAO-MEMORIAL-PDF.md` | **Referência** | O padrão editorial da memória vale para o memorial do Estructo (G10) |
 | `ferramentas/importar_apps.py`, `apps/` | **Não entra** | Mecanismo de publicação no site. As fontes são os repositórios de cada app |
 | `app*.py`, `interface/`, `estilo_*`, `acesso_*` | **Não entra** | Streamlit e site |

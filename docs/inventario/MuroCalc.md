@@ -111,12 +111,12 @@ Não há dependência GPL ou AGPL.
 | Componente | Veredito | Condição e gate |
 |---|---|---|
 | Processo (`CLAUDE.md`, `ROADMAP`, `PROGRESSO`, `DUVIDAS`, `VALIDACAO-*.md`) | **Referência de processo** | O formato do dossiê de validação (o que foi e o que não foi validado, desvios explicados) serve de modelo para o protocolo TQS (E.5) |
-| `empuxo`, `estabilidade`, `talude` | **Reaproveitar** em contenções (fora do edifício: tipo de edifício "Muro de arrimo/contenções", TIP-01) | Já em kN, m e kPa, com oráculos. Trazer os testes |
-| Muro em L e contrafortes (`esforcos`, `dimensionamento`, `detalhamento`, `armadura*`) | **Reaproveitar** no mesmo tipo de edifício | Flexão por metro: conferir contra o motor de seção do VigaCalc para não ter dois |
-| `cortina/` | **Reaproveitar** em contenções (etapa Geotecnia) | Muito grande (cerca de 15 mil linhas). Trazer por subdomínio, com os oráculos de `VALIDACAO-1.1.0` e `1.2.0` |
-| `estacas`, `bloco_estacas` | **Adaptar** (G08) | Conferir contra o FundaCalc e o Nokkentved (`blocos/`) para unificar o tratamento de estacas |
+| `empuxo`, `estabilidade`, `talude` | **Reaproveitar** em contenções (fora do edifício: tipo de edifício "Muro de arrimo/contenções", etapa Geotecnia: G13, TIP-02) | Já em kN, m e kPa, com oráculos. Trazer os testes |
+| Muro em L e contrafortes (`esforcos`, `dimensionamento`, `detalhamento`, `armadura*`) | **Reaproveitar** no mesmo tipo de edifício (G13) | Flexão por metro: conferir contra o motor de seção do VigaCalc para não ter dois |
+| `cortina/` | **Reaproveitar** em contenções (etapa Geotecnia, G13) | Muito grande (cerca de 15 mil linhas). Trazer por subdomínio, com os oráculos de `VALIDACAO-1.1.0` e `1.2.0` |
+| `estacas`, `bloco_estacas` | **Adaptar** (G10) | Conferir contra o FundaCalc e o Nokkentved (`blocos/`) para unificar o tratamento de estacas |
 | `geometria3d`, `ifc` | **Referência** para o IFC do Estructo (G03) | A regra "fonte única da geometria" vale. Falta GlobalId estável e origem/precisão (PLANEJAMENTO 9) |
 | `dxf`, `prancha`, `planta`, `anotacoes`, `editor_desenho`, `quantitativo`, `pdf_*`, `memoria*` | **Referência** | Cena vetorial, pranchas e memorial do Estructo são próprios |
-| `sondagem*`, `correlacoes`, `referencia_solos` | **Adaptar**, unificados com o FundaCalc e o SapataCalc (G08) | Um leitor de laudo só. Correlações com aviso de anteprojeto |
+| `sondagem*`, `correlacoes`, `referencia_solos` | **Adaptar**, unificados com o FundaCalc e o SapataCalc (G10) | Um leitor de laudo só. Correlações com aviso de anteprojeto |
 | `unidades.py` | **Referência** | O fator e a documentação coincidem com o ADR-0001 |
 | `app.py`, `interface/` (com three.js), `acesso_*`, `tools/empacotar.py` | **Não entra** | Streamlit, site e empacotamento. O three.js só entra no viewer web (G14V), por ADR |

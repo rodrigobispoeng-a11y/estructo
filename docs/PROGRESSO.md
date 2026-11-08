@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — E.2 Matriz consolidada de reaproveitamento
+- `docs/inventario/README.md`: lista dos inventários com commit e suíte, regras para todo código trazido, matriz por
+  gate (origem, veredito, condição), duplicações a resolver (fator tf → kN, sondagem, estacas, flexão de seção, solver
+  de placa) e lacunas que bloqueiam o reaproveitamento (oráculos de fundação, D-17, `MACICOS.PY`, suíte do MuroCalc).
+- Correção nos inventários do E.1: os gates citados não seguiam a tabela do PLANEJAMENTO 16. Dimensionamento (seção de
+  viga, punção, fundações) passou para o G10, detalhamento para o G10A e o G11, pranchas para o G11A, combinações para o
+  G06, memorial para o G10, contenções para o G13 (etapa Geotecnia, TIP-02).
+- Sem código novo; suíte do Estructo inalterada (608 testes).
+- Próximo: E.3 (hardware de referência).
+
 ## 08/11/2026 — E.1 Inventário dos projetos da família
 - Um arquivo por projeto em `docs/inventario/`: `FNSvigas.md`, `CalcPunc.md`, `Nokkentved.md`, `SapCalc.md`,
   `FundaCalc.md` e `MuroCalc.md`, todos com as mesmas oito seções (origem e versão,

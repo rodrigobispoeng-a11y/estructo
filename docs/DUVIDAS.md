@@ -141,7 +141,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Resolve com: o Eng. Rodrigo confirma, ou indica o que pode mudar sem exigir o global (ex.: armadura editada, G11).
 
 
-## D-17 — Fator tf → kN na leitura de arquivos do TQS
+## D-17 — Fator tf → kN na leitura de arquivos do TQS (resolvida)
 - Data: 08/11/2026. Item: E.1 (inventário dos projetos da família).
 - Pergunta: o Estructo converte 1 tf = 9,80665 kN (`estructo/unidades.py`, ADR-0001), mas os apps da família usam
   outros fatores:
@@ -158,6 +158,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   lançadas. Não é escolha conservadora nem não conservadora: só a errada distorce todos os esforços em cerca de 2 %.
 - Resolve com: o Eng. Rodrigo diz como o escritório lança as cargas no TQS (em tf com g normal, ou em kN/10) e se o
   padrão do extrator deve ser 10.
+- **Resolvida em 08/11/2026:** o escritório lança as cargas em tf. Nos casos de validação, o fator é 9,80665, o mesmo
+  do ADR-0001, registrado no manifesto e conferido no primeiro caso pelo somatório de cargas.
 
 
 ## D-18 — Valores de posição fixa nos arquivos de critério do TQS

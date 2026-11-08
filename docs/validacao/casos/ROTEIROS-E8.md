@@ -1,6 +1,6 @@
 # Roteiros dos primeiros casos de validação contra o TQS
 
-**08/11/2026 • Item E.8 do ROADMAP [validação] • PLANEJAMENTO 19.3 e 19.4 • PROPOSTA, aguarda o Eng. Rodrigo**
+**08/11/2026 • Item E.8 do ROADMAP [validação] • PLANEJAMENTO 19.3 e 19.4 • VALIDADO pelo Eng. Rodrigo em 08/11/2026**
 
 Este documento diz o que modelar no TQS V22 em cada caso, o que exportar e como guardar. Ele segue o
 `PROTOCOLO-TQS.md`, o mapa `parametros-calibracao.md` e as tolerâncias aprovadas
@@ -14,7 +14,7 @@ hipótese pelo nome e precisa ser confirmada pelo Eng. Rodrigo depois de restaur
 
 | Arquivo | Leitura pelo nome | Uso proposto |
 |---|---|---|
-| `Pratico_Pronto.TQS` | Edifício de concreto armado do exemplo "prático pronto" | **CT-17** (edifício-exemplo do TQS), se for o exemplo padrão que o escritório conhece |
+| `Pratico_Pronto.TQS` | Edifício de concreto armado do exemplo "prático pronto" | Não é o CT-17 (decisão de 08/11/2026: ver a seção 5) |
 | `MODPLA.TQS` | Modelo com lajes planas | CT-07 (Modelo VI) ou CT-05 (laje), depois do CT-17 |
 | `INSERT_VIGAS.TQS`, `ModTela.TQS`, `MODEPP.TQS`, `PROJ-EPP.TQS`, `Proj-ple.TQS` | Exemplos de concreto armado com recursos específicos (inserção de vigas, telas, EPP, plena) | Candidatos a CT-06 e CT-08, a escolher depois do CT-17 |
 | `Alv*`, `MODALV*`, `EMODALV`, `Metal_*`, `MOD_Madeira_01`, `PRC-*`, `PrC_*`, `Preo_*`, `MODPREO`, `Mod_PrCA_01`, `TESTPrC` | Alvenaria estrutural, metálica, madeira e pré-moldado | Fora do escopo do R0 a R3 |
@@ -24,7 +24,8 @@ hipótese pelo nome e precisa ser confirmada pelo Eng. Rodrigo depois de restaur
 | `CTTQS_*.IEF`, `SAPATA_*.IEF`, `Radier_04.IEF` | Exemplos de fundações | CT-15, mais tarde |
 
 Conclusão: nenhum exemplo substitui os casos mínimos CT-C e CT-01 a CT-04, que precisam isolar uma
-coisa por vez. Os exemplos entram a partir do CT-06, com o CT-17 primeiro.
+coisa por vez. Os exemplos entram a partir do CT-06. O CT-17 é o edifício MODELO-PADRÃO-ESTRUCTO do Eng. Rodrigo
+(seção 5), não um exemplo da instalação.
 
 ## 1. Regras comuns a todos os casos
 
@@ -32,14 +33,16 @@ coisa por vez. Os exemplos entram a partir do CT-06, com o CT-17 primeiro.
    alterar critérios além dos listados em cada caso.
 2. **Materiais:** concreto C30, aço CA-50, agregado granito. O módulo de elasticidade é o que o TQS
    calcula, e o valor usado (Eci, Ecs ou outro) é lido na listagem e gravado no manifesto.
-3. **Unidades:** cargas lançadas em tf e tf/m², como o escritório faz. O manifesto registra o fator
-   tf→kN do TQS (DUVIDAS D-17). Se o escritório lança em kN/10, isso também é registrado.
+3. **Unidades:** cargas lançadas em tf e tf/m², como o escritório faz (D-17, resolvida em 08/11/2026).
+   O manifesto registra o fator tf→kN de 9,80665 (tf verdadeiro, ADR-0001), conferido no primeiro caso pelo
+   somatório de cargas.
 4. **Peso próprio:** desligado nos casos CT-01 a CT-04 e nos CT-C, quando o TQS permitir, para que só
    as cargas do roteiro atuem. Se não puder ser desligado, fica e é anotado.
 5. **Vento:** desligado, menos onde o roteiro pede.
 6. **O que exportar:** listagens textuais do Pórtico-TQS e da Grelha-TQS com reações, deslocamentos
    nodais e esforços nas barras, mais o relatório de critérios do edifício. O Eng. Rodrigo indica o
-   nome dos arquivos que o V22 grava (pergunta 1 da seção 5).
+   nome dos arquivos. Ficam em geral na pasta `ESPACIAL` do edifício (resposta de 08/11/2026); os nomes
+   exatos são registrados no manifesto do primeiro caso processado.
 7. **Guardar:** em `estructo-baselines/<caso>/V22/`, com o edifício salvo (`modelo/`, tipo
    `modelo_tqs`) e as listagens (`saida/`). O agente monta o manifesto e os hashes.
 8. **Oráculo duplo nos casos CT-01 a CT-04:** além do TQS, cada um tem solução analítica feita à mão
@@ -139,12 +142,12 @@ Para cada um, a solução analítica do teste do Estructo é o primeiro oráculo
 CT-C1, CT-03, CT-01, CT-02, CT-C5, CT-04, CT-C3, CT-C4 e CT-C2. A ordem começa pelo que é mais simples
 de modelar e depois avança para o que depende de mais critérios.
 
-## 5. O que o Eng. Rodrigo precisa decidir
+## 5. Decisões do Eng. Rodrigo (08/11/2026)
 
-1. **Nomes dos arquivos de saída do V22:** quais listagens textuais o Pórtico-TQS e a Grelha-TQS gravam
-   com reações, deslocamentos e esforços nas barras, e onde ficam na pasta do edifício.
-2. **Exemplo do CT-17:** se o `Pratico_Pronto.TQS` é o edifício-exemplo padrão a usar.
-3. **Geometria e cargas:** se as dimensões e cargas propostas servem ou se prefere casos parecidos com
-   os projetos do escritório.
-4. **D-17:** como o escritório lança as cargas (tf com g = 9,80665 ou kN/10).
-5. **Ordem:** se aprova a ordem da seção 4.
+1. **Saídas do V22:** as listagens do pórtico e da grelha ficam em geral na pasta `ESPACIAL` do edifício.
+2. **CT-17:** é o edifício **MODELO-PADRÃO-ESTRUCTO**, em `C:\TQS\MODELO-PADRÃO-ESTRUCTO` no computador do
+   escritório. O modelo e as saídas vão para `estructo-baselines/CT-17/V22/`. Em 08/11/2026 a pasta `ESPACIAL` dele
+   ainda não tinha listagens: o edifício será processado antes da extração.
+3. **Geometria e cargas:** aprovadas como propostas.
+4. **D-17:** o escritório lança as cargas em tf. Fator tf→kN = 9,80665.
+5. **Ordem:** aprovada (seção 4).

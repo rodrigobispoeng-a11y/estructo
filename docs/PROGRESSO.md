@@ -12,8 +12,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   que variam um parâmetro do mapa de calibração por vez, quatro casos elementares com oráculo analítico, ordem de
   execução.
 
-AGUARDA VALIDAÇÃO: o Eng. Rodrigo aprova os roteiros e responde as cinco perguntas da seção 5 (arquivos de saída do
-V22, exemplo do CT-17, geometria e cargas, D-17, ordem).
+- VALIDADO pelo Eng. Rodrigo em 08/11/2026: saídas na pasta ESPACIAL; CT-17 = MODELO-PADRÃO-ESTRUCTO
+  (`C:\TQS\MODELO-PADRÃO-ESTRUCTO`); geometria, cargas e ordem aprovadas; cargas em tf (D-17 resolvida, 9,80665).
 
 ## 08/11/2026 — E.7 Proposta de tolerâncias [validação]
 - `docs/validacao/TOLERANCIAS.md`, versão 1, ainda PROPOSTA. Métrica |E − T| ≤ atol + rtol × escala. O atol soma o

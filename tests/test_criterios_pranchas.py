@@ -5,7 +5,8 @@ demais margens, espaçamento horizontal e vertical; caderno (folha menor, permit
 ordenação mantendo a sequência numérica ou otimizando a área útil; relação do aço (tipo, número inicial,
 indicação do comprimento total), relação por elemento e por prancha; resumo do aço (apresentação,
 acréscimo no peso, só resumo, comprimento unitário); curvatura das armaduras; acréscimo no peso do aço
-de protensão. Os valores iniciais são hipótese (DUVIDAS D-14), por isso o teste não os fixa.
+de protensão. Acréscimo de 08/11/2026 (Eng. Rodrigo, D-14): largura do campo "Peças detalhadas" do carimbo.
+Selo e campo têm padrão provisório decidido pelo Eng. Rodrigo (D-14); margens e espaçamentos seguem como hipótese.
 """
 from dataclasses import fields, replace
 
@@ -21,7 +22,7 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "espacamento_vertical", "caderno", "formato_caderno", "permitir_reducao_escala", "ordenacao",
            "tipo_relacao", "numero_inicial", "indicar_comprimento_total", "relacao_por_elemento",
            "relacao_por_prancha", "apresentacao_resumo", "acrescimo_peso", "so_resumo", "comprimento_unitario",
-           "representar_curvatura", "acrescimo_peso_protensao"}
+           "representar_curvatura", "acrescimo_peso_protensao", "largura_campo_pecas"}
 
 
 def test_todos_os_itens_do_doc05():
@@ -30,11 +31,20 @@ def test_todos_os_itens_do_doc05():
     assert ORDENACOES == ("Manter a sequência numérica", "Otimizar a área útil")
 
 
+def test_padroes_decididos():
+    # oráculo: critérios de plotagem do TQS do escritório enviados pelo Eng. Rodrigo em 08/11/2026 (D-14):
+    # carimbo 12,00 × 18,00 cm (altura × largura), campo "Peças detalhadas" 16,00 cm; perdas 7,5 % (D-06)
+    c = CriteriosPranchas()
+    assert (c.altura_selo, c.largura_selo, c.largura_campo_pecas) == (120.0, 180.0, 160.0)
+    assert c.acrescimo_peso == 7.5
+
+
 def test_validacao():
     c = CriteriosPranchas()
     assert validar_criterios_pranchas(c) == []
     assert [k for k, _ in validar_criterios_pranchas(replace(c, margem_esquerda=-1.0))] == ["margem_esquerda"]
     assert [k for k, _ in validar_criterios_pranchas(replace(c, numero_inicial=0))] == ["numero_inicial"]
+    assert [k for k, _ in validar_criterios_pranchas(replace(c, largura_campo_pecas=200.0))] == ["largura_campo_pecas"]
     assert [k for k, _ in validar_criterios_pranchas(replace(c, caderno="sim"))] == ["caderno"]
     # caderno precisa de folha menor: A1 com caderno A1 não serve, A1 com caderno A3 serve
     assert [k for k, _ in validar_criterios_pranchas(replace(c, caderno=True, formato_caderno="A1"))] == ["formato_caderno"]

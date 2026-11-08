@@ -120,6 +120,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   completa por prancha a partir de N1 com o comprimento total, curvatura representada.
 - Resolve com: o Eng. Rodrigo informa o padrão do escritório (ou envia um projeto do TQS para tirar os valores), antes
   do G11A.
+- Resposta parcial do Eng. Rodrigo em 08/11/2026: por enquanto, carimbo de 180 × 120 mm (largura × altura) com o campo
+  "Peças detalhadas" de 160 mm, tirados dos critérios de plotagem do TQS do escritório (print enviado, fora do repositório
+  por trazer nome de obra). Acréscimo no peso do aço passivo passa a 7,5 % (D-06). Ele enviará depois um modelo padrão de
+  folha e carimbo, que substitui estes valores. Margens, espaçamentos e as chaves "Plotagem automática de moldura" e
+  "Preenchimento de carimbo" continuam como hipótese. Segue aberta até o modelo de folha chegar.
 
 ## D-15 — Edição da NBR 6123 para os fatores S1, S2 e S3
 - Data: 07/11/2026. Item: D.2Q (aba Vento).

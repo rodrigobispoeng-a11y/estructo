@@ -6,7 +6,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
-## 08/11/2026 — D-05, D-06 e D-07 respondidas
+## 08/11/2026 — D-05, D-06, D-07 e D-14 (parcial) respondidas
 - VALIDADO por Eng. Rodrigo em 08/11/2026 (D-05): sem o remapeamento de camadas do TQS. Níveis pré-definidos por
   elemento (fôrmas e armaduras) e um arquivo único de configuração que converte nível em cor ou pena impressa e
   camada do DXF na geração da planta e na emissão de PDF e DXF. Registrado em DUVIDAS, PADRAO-DESENHO-ARMACAO
@@ -16,6 +16,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   ganhou o caso padrão com oráculo manual (70 kgf e 29 kgf). 
 - VALIDADO por Eng. Rodrigo em 08/11/2026 (D-07): vale a hipótese; sem o campo `RD=`, raio de dobra pela NBR 6118
   por bitola e aço (G03). O F.1 segue aberto só com a D-08.
+- D-14 (parcial, 08/11/2026): carimbo 180 × 120 mm e campo "Peças detalhadas" de 160 mm como padrão provisório em
+  `CriteriosPranchas` (campo novo `largura_campo_pecas`, na janela e validado contra a largura do selo); acréscimo de
+  peso 7,5 % (D-06). Teste com o oráculo do print. O modelo de folha e carimbo do escritório virá depois.
 
 ## 08/11/2026 — E.3 concluído: ficha do Predator
 - O Eng. Rodrigo rodou `tools/sistema.py --nome predator-helios-300` no notebook; arquivo trazido para

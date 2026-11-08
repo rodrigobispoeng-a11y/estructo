@@ -6,14 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
-## 08/11/2026 — D-05 e D-06 respondidas
+## 08/11/2026 — D-05, D-06 e D-07 respondidas
 - VALIDADO por Eng. Rodrigo em 08/11/2026 (D-05): sem o remapeamento de camadas do TQS. Níveis pré-definidos por
   elemento (fôrmas e armaduras) e um arquivo único de configuração que converte nível em cor ou pena impressa e
   camada do DXF na geração da planta e na emissão de PDF e DXF. Registrado em DUVIDAS, PADRAO-DESENHO-ARMACAO
   (3.1 e 9) e no novo item F.5.
 - VALIDADO por Eng. Rodrigo em 08/11/2026 (D-06): perdas de 7,5 % como padrão no resumo de aço
   (`PERDAS_PADRAO`). O teste da massa nominal passou a pedir perdas 0 explicitamente (o oráculo não mudou) e
-  ganhou o caso padrão com oráculo manual (70 kgf e 29 kgf). O F.1 segue aberto com D-07 e D-08.
+  ganhou o caso padrão com oráculo manual (70 kgf e 29 kgf). 
+- VALIDADO por Eng. Rodrigo em 08/11/2026 (D-07): vale a hipótese; sem o campo `RD=`, raio de dobra pela NBR 6118
+  por bitola e aço (G03). O F.1 segue aberto só com a D-08.
 
 ## 08/11/2026 — E.3 concluído: ficha do Predator
 - O Eng. Rodrigo rodou `tools/sistema.py --nome predator-helios-300` no notebook; arquivo trazido para

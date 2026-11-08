@@ -55,11 +55,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Andamento (05/11/2026): a instalação do TQS traz 7,5% de perda no peso da tabela como padrão (`DESARM.DAT`); o exemplo estudado usava outra configuração. Falta saber qual valor o escritório usa.
 - RESPONDIDA pelo Eng. Rodrigo em 08/11/2026: 7,5 % de perdas como padrão (`PERDAS_PADRAO` em `estructo/desenho/ferros.py`), editável e sempre mostrado no resumo.
 
-## D-07 — Significado de `RD=` na lista de ferros desenhada (aberta)
+## D-07 — Significado de `RD=` na lista de ferros desenhada (resolvida)
 - Data: 05/11/2026. Item: padrão de desenho de armação (seção 7.3).
 - Pergunta: `RD=8` aparece em barras ø10 e `RD=1` em estribos ø5. Não bate com raio de dobra em cm pela NBR 6118. É um código de tipo de dobra, de raio ou outra coisa?
 - Hipótese adotada: não reproduzir o campo; raio de dobra sai do diâmetro do pino da NBR 6118 por bitola e aço (PLANEJAMENTO 11.2).
 - Resolve com: o Eng. Rodrigo confere no TQS.
+- RESPONDIDA pelo Eng. Rodrigo em 08/11/2026: vale a hipótese adotada. O Estructo não reproduz o campo `RD=`; o raio de dobra vem do diâmetro mínimo do pino da NBR 6118 por bitola e por aço (PLANEJAMENTO 11.2), a implementar com teste quando a geometria da barra entrar (G03).
 
 ## D-08 — Escala do desenho de pilar (aberta)
 - Data: 05/11/2026. Item: padrão de desenho de armação (seção 6).

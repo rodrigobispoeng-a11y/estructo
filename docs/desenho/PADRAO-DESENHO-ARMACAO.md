@@ -222,7 +222,8 @@ usa a massa linear da NBR 7480 e mostra o critério de perdas como campo explíc
 ### 7.3 Lista de ferros desenhada
 
 Variante com o desenho da barra na linha: `POS | DIAGRAMA | ø | Q | COMPRIMENTO UNIT | TOTAL |
-OBSERVAÇÃO`, com o diagrama cotado por trecho e a observação `RD=<n>` (ver DUVIDAS D-07). Dobras
+OBSERVAÇÃO`, com o diagrama cotado por trecho e a observação `RD=<n>` no TQS. O Estructo não reproduz o `RD=`: o raio de dobra vem da NBR 6118 por
+bitola e aço (decisão de 08/11/2026, DUVIDAS D-07). Dobras
 desenhadas por blocos de gancho a 90°, 135° e 180°, esquerda e direita.
 
 ### 7.4 Biblioteca de tipos de barra

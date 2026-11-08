@@ -7,16 +7,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 ---
 
 ## 08/11/2026 — E.4 Delta da NBR 6118 2014 → 2023 com a Emenda 1 [validação]
-- `docs/normas/delta-6118-2014-2023.md`: fontes e limites; diferenças dos perfis 2014 e 2023 da instalação do TQS
-  (vento, punção, ancoragem em lajes, pilares, suspensão, sapata mínima, ponderação da protensão), conferidas linha a
-  linha; itens de materiais e durabilidade já conferidos; os itens da Emenda 1 agrupados pelo efeito, com a indicação
-  de quais entram no perfil 2014 de validação. Só números de itens e resumos próprios, sem texto da norma.
-- O texto da edição de 2014 não está no projeto: as mudanças 2014 → 2023 fora do perfil do TQS ficam "a confirmar".
+- `docs/normas/delta-6118-2014-2026.md` (nome do PLANEJAMENTO 19.1A): fontes e o que cada uma prova; diferenças dos
+  perfis 2014 e 2023 da instalação do TQS conferidas linha a linha (vento, punção, ancoragem em lajes, pilares,
+  suspensão, sapata mínima, ponderação da protensão); itens de materiais e durabilidade já aplicados; as 84 alterações
+  da Emenda 1, separadas em editoriais e técnicas, com o efeito e a decisão para o perfil 2014. Só números de itens e
+  resumos próprios, sem texto da norma.
+- O texto da edição de 2014 não está no projeto: nada é afirmado sobre a 2014, a coluna do item na 2014 fica "a
+  confirmar" e os itens técnicos entram no perfil 2014 só "se diferirem".
+- Achado: a Emenda manda incluir o 20.5.2, mas o texto incluído tem o título 20.6 (armadura inferior em balanços).
+- Revisor: reprovado na rodada 1 (contagem da Emenda, grupos 23.3 e 24.6 trocados, afirmações sobre a 2014 sem fonte,
+  efeitos de alguns itens); corrigido na rodada 2.
 - Sem código novo.
 - AGUARDA VALIDAÇÃO: Eng. Rodrigo (1) envia o texto da NBR 6118:2014 para a pasta privada ou indica os itens que
-  mudaram em punção, ancoragem em lajes, pilares, suspensão e ponderação da protensão; (2) confirma a origem das
-  dimensões mínimas de sapata do TQS (80 cm e 40 cm); (3) aprova o critério de corte do perfil 2014 (só o que muda
-  grandeza comparada com o TQS).
+  mudaram em punção, ancoragem em lajes, pilares, suspensão e ponderação da protensão; (2) esclarece os códigos do TQS
+  para vento (0/4) e suspensão (1/2) e a origem da sapata mínima 80/40; (3) aprova o critério de corte do perfil 2014
+  (entra o que muda grandeza comparada com o TQS; ficam fora editoriais, requisitos, durabilidade nova e concreto
+  simples).
 
 ## 08/11/2026 — E.3 Hardware de referência
 - `tools/sistema.py --nome <máquina>` grava `docs/hardware/<máquina>.md` com sistema, processador, núcleos lógicos,

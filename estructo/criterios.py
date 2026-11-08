@@ -60,6 +60,12 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("flecha_denominador", "Flecha limite: vão / n (aceitabilidade visual)", "Serviço",
                       250.0, 100.0, 1000.0, "adimensional", "13.3, tabela 13.3", _TODOS,
                       ("verificação de flechas",)),
+    # Espaçamento da malha da grelha nas lajes maciças: 35 cm por padrão, como no TQS (Eng. Rodrigo, 08/11/2026,
+    # DUVIDAS D-18; GRE_ESPACHORJP/GRE_ESPACVERJP no mapa de calibração). Cada tipo de laje terá o seu padrão;
+    # nervuradas e treliçadas entram com o tipo de laje correspondente (funcionalidade "lajes_nervuradas").
+    DefinicaoCriterio("grelha_espacamento_macica", "Grelha: espaçamento da malha (laje maciça)", "Modelo de grelha",
+                      0.35, 0.10, 1.00, "comprimento", "critério de modelo (TQS: GRE_ESPACHORJP, GRE_ESPACVERJP)",
+                      ("escritório", "edifício", "pavimento"), ("análise global (esforços)", "dimensionamento de lajes", "verificação de flechas")),
 )
 POR_CHAVE = {d.chave: d for d in CATALOGO}
 
@@ -77,6 +83,7 @@ _ELEMENTOS = {
     "inercia_lajes": ("Análise", "Lajes"),
     "gama_z_nos_fixos": ("Análise",),
     "flecha_denominador": ("Vigas", "Lajes"),
+    "grelha_espacamento_macica": ("Análise", "Lajes"),
 }
 CATALOGO = tuple(DefinicaoCriterio(**{**d.__dict__, "elementos": _ELEMENTOS.get(d.chave, ("Gerais",))})
                  for d in CATALOGO)

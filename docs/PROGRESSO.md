@@ -6,7 +6,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
-## 08/11/2026 — D-05, D-06, D-07 e D-14 (parcial) respondidas
+## 08/11/2026 — Respostas às dúvidas D-05, D-06, D-07, D-14 (parcial), D-15, D-16, D-18 (parcial) e D-19
 - VALIDADO por Eng. Rodrigo em 08/11/2026 (D-05): sem o remapeamento de camadas do TQS. Níveis pré-definidos por
   elemento (fôrmas e armaduras) e um arquivo único de configuração que converte nível em cor ou pena impressa e
   camada do DXF na geração da planta e na emissão de PDF e DXF. Registrado em DUVIDAS, PADRAO-DESENHO-ARMACAO
@@ -19,6 +19,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - D-14 (parcial, 08/11/2026): carimbo 180 × 120 mm e campo "Peças detalhadas" de 160 mm como padrão provisório em
   `CriteriosPranchas` (campo novo `largura_campo_pecas`, na janela e validado contra a largura do selo); acréscimo de
   peso 7,5 % (D-06). Teste com o oráculo do print. O modelo de folha e carimbo do escritório virá depois.
+- D-15: vento pela NBR 6123:2023 (texto na pasta privada, fora do repositório); PLANEJAMENTO 6.4 e 22.1 atualizados.
+- D-16: qualquer alteração que mude as considerações dos esforços obriga o global, até o nome do edifício, pavimentos e
+  pilares novos e critérios. `estructo/processamento.py` passou a comparar nomes, "detalhar", justificativa de
+  cobrimento, textos do vento e os critérios do projeto (parâmetro `criterios`, passado pela janela de
+  processamento). Testes que diziam "nome não vence o global" foram trocados pela decisão; caso novo para critério.
+- D-18 (parcial): critério `grelha_espacamento_macica` = 0,35 m (Análise e Lajes na Central). Nervuradas e treliçadas
+  recebem padrão próprio quando esses tipos de laje entrarem; `GRE_redtor` segue para o CT-C3.
+- D-19: hipótese aceita (unidade de papel em cm).
 
 ## 08/11/2026 — E.3 concluído: ficha do Predator
 - O Eng. Rodrigo rodou `tools/sistema.py --nome predator-helios-300` no notebook; arquivo trazido para

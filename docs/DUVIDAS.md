@@ -126,7 +126,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   folha e carimbo, que substitui estes valores. Margens, espaçamentos e as chaves "Plotagem automática de moldura" e
   "Preenchimento de carimbo" continuam como hipótese. Segue aberta até o modelo de folha chegar.
 
-## D-15 — Edição da NBR 6123 para os fatores S1, S2 e S3
+## D-15 — Edição da NBR 6123 para os fatores S1, S2 e S3 (resolvida)
 - Data: 07/11/2026. Item: D.2Q (aba Vento).
 - Pergunta: o Estructo segue a NBR 6123:1988 (a que o TQS V22 usa) ou a edição revisada, quando publicada? A tabela
   de S2 (parâmetros b, p e Fr por categoria e classe) e os valores de S3 por grupo podem mudar entre edições.
@@ -135,8 +135,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   força sai antes do G05.
 - Resolve com: o Eng. Rodrigo fixa a edição antes do G05 (cálculo de S2 e das forças de vento), e o perfil de norma
   do projeto passa a guardá-la.
+- RESPONDIDA pelo Eng. Rodrigo em 08/11/2026: as forças devidas ao vento seguem a **NBR 6123:2023** (segunda edição).
+  Ele enviou o texto da norma, guardado na pasta privada do projeto (`privado/NBR_6123_2023.txt`), nunca no
+  repositório. O G05 usa os itens e tabelas dessa edição, citados por número. A comparação com o TQS V22 (que usa a
+  edição de 1988) registra as diferenças como limitação ou perfil de validação, como na NBR 6118 (19.1A).
 
-## D-16 — O que conta como "planta de fôrmas alterada" (PRC-03)
+## D-16 — O que conta como "planta de fôrmas alterada" (PRC-03) (resolvida)
 - Data: 08/11/2026. Item: D.2P.
 - Pergunta: o PRC-03 obriga o global quando a planta de fôrmas muda. Mudanças de vínculo (engaste de viga, vínculo e
   molas de pilar), de mesa colaborante, de material (fck), do modelo estrutural ou do vento também vencem os esforços
@@ -147,6 +151,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   projeto) e passam a entrar com o rastreio de dependências do G01, junto com os dados do projeto que entram nos
   esforços (cadastro de materiais: módulo, peso específico; seções; regiões).
 - Resolve com: o Eng. Rodrigo confirma, ou indica o que pode mudar sem exigir o global (ex.: armadura editada, G11).
+- RESPONDIDA pelo Eng. Rodrigo em 08/11/2026: sim, e mais amplo. Qualquer alteração que implique mudança nas
+  considerações dos esforços obriga o global, até a mudança do nome do edifício, pavimentos novos, pilares novos e
+  mudança de critérios. `estructo/processamento.py` passou a incluir nomes, a opção "detalhar", a justificativa de
+  cobrimento, os textos do vento e os critérios do projeto na comparação; fica de fora só a documentação (anotações,
+  folhas) e o registro do próprio processamento.
 
 
 ## D-17 — Fator tf → kN na leitura de arquivos do TQS (resolvida)
@@ -182,8 +191,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   modelo do TQS.
 - Resolve com: o Eng. Rodrigo abre os critérios de grelha de um edifício novo no TQS V22 e informa os dois valores,
   ou o CT-C3 os registra.
+- Resposta parcial do Eng. Rodrigo em 08/11/2026: o espaçamento padrão da grelha no TQS é 35 cm, editável, e muda nas
+  lajes nervuradas. Os critérios têm valor pré-definido por tipo de laje, configurável no arquivo de critérios.
+  Entrou o critério `grelha_espacamento_macica` = 0,35 m em `estructo/criterios.py`. O padrão das nervuradas e
+  treliçadas entra com esses tipos de laje (sem valor inventado agora). O `GRE_redtor` continua a confirmar no CT-C3.
 
-## D-19 — Unidade e medidas dos tipos de linha do desenho de armação
+## D-19 — Unidade e medidas dos tipos de linha do desenho de armação (resolvida)
 - Data: 08/11/2026. Item: F.2 (catálogo de estilos), achado do revisor.
 - Pergunta: a seção 3.3 do PADRAO-DESENHO-ARMACAO dá o padrão da tracejada como "traço 1,0, espaço 0,3" em unidades
   de papel × `$LTSCALE`. No DXF do TQS a unidade de desenho é o cm, então o traço seria de 1,0 cm de papel. Também
@@ -192,4 +205,5 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   4/−3 mm). Os eixos usam as medidas da tracejada, marcadas como hipótese no `armacao-padrao.json`.
 - Resolve com: conferir o `$LTSCALE` e a definição de `ESTILO_TQS_0001` a `0004` num DXF de armação do TQS
   (F.4), ou o Eng. Rodrigo informar o padrão do escritório.
-
+- RESPONDIDA pelo Eng. Rodrigo em 08/11/2026: seguir a hipótese adotada (unidade de papel = cm, tracejada 10/−3 mm,
+  pontilhada 4/−3 mm, eixos com as medidas da tracejada).

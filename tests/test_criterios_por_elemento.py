@@ -18,7 +18,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
     assert "gama_c" in cr.da_categoria("Vigas") and "gama_c" in cr.da_categoria("Pilares")
     assert cr.da_categoria("Pilares") == ["gama_c", "gama_s", "inercia_pilares"]
     assert cr.da_categoria("Análise") == ["gama_f", "inercia_pilares", "inercia_vigas", "inercia_lajes",
-                                          "gama_z_nos_fixos"]
+                                          "gama_z_nos_fixos", "grelha_espacamento_macica"]   # D-18
     assert cr.da_categoria("Plotagem") == []
     with pytest.raises(ValueError):
         cr.da_categoria("Escadas inexistentes")

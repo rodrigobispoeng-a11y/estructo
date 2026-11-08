@@ -173,7 +173,8 @@ def test_widget_converte_e_emite(qtbot, mapa):
 def _janela(qtbot):
     p = Projeto(obra=Obra("Obra", autores=["A"]))
     e = adicionar_edificio(p, Edificio("Torre", "Residencial", pavimentos=[
-        Pavimento("Térreo", 0.0, 3.0, "Térreo"), Pavimento("Tipo", 3.0, 2.88, "Tipo")]))
+        Pavimento("Fundação", -1.0, 1.0, "Fundação"), Pavimento("Térreo", 0.0, 3.0, "Térreo"),
+        Pavimento("Tipo", 3.0, 2.88, "Tipo")]))
     e.anotacoes = [Anotacao("Furo na viga V3")]
     e.folhas = [Folha("Formas — Tipo")]
     j = JanelaEdificio(e, projeto=p)

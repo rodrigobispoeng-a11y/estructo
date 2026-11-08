@@ -6,6 +6,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — Pedidos do Eng. Rodrigo: corte esquemático, Fundação obrigatória e tipos de pavimento
+- Corte esquemático (Dados do edifício): o desenho se ajusta sozinho à área e sem distorção. Um metro na vertical vale
+  o mesmo que na horizontal (o esquema tem 18 m de largura), com a maior escala que cabe e o desenho centrado.
+  Ocorrências ordenadas pela cota e topo pelo fim mais alto: repetições que invadem o pavimento de cima não jogam mais o
+  desenho para fora da tela. Linha sem cota válida fica fora do desenho, em vez de quebrar a pintura; cota inteira
+  vinda do código vira número na tabela.
+- Todo edifício tem o pavimento Fundação: `garantir_fundacao` (criado com o edifício, a 1 m abaixo do mais baixo, e
+  acrescentado na janela a edifícios e templates antigos) e `problemas_fundacao` (tem que existir, ser um só e ser o
+  mais baixo; segura o OK na janela). A linha da única Fundação não se remove.
+- Tipos de pavimento novos: Subsolo, Garagem, Primeiro, Mezanino, Penthouse, Barrilete, Casa de Máquinas e
+  Reservatório. No corte, Penthouse, Barrilete, Casa de Máquinas e Reservatório ficam reduzidos ao vão central, como
+  o Ático.
+- Testes: 629 passaram. Captura em `docs/capturas/corte-esquematico-08-11.png`.
+
 ## 08/11/2026 — E.4 Delta da NBR 6118 2014 → 2023 com a Emenda 1 [validação]
 - `docs/normas/delta-6118-2014-2026.md` (nome do PLANEJAMENTO 19.1A): fontes e o que cada uma prova; diferenças dos
   perfis 2014 e 2023 da instalação do TQS conferidas linha a linha (vento, punção, ancoragem em lajes, pilares,

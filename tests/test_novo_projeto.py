@@ -68,7 +68,9 @@ def test_novo_pelo_comando(janela, monkeypatch):
     assert janela.projeto.obra.nome == "Obra Nova"
     assert janela.item_projeto.text() == "Obra Nova"
     assert "*" in janela.barra_topo.titulo.text()        # ainda não está em disco
-    assert "1 pendência" in janela.texto_estado.text()     # edifício ainda sem pavimentos (C.3)
+    # o edifício já nasce com o pavimento Fundação (08/11/2026): nenhuma pendência de pavimentos (C.3)
+    assert janela.texto_estado.text() == "Dados do projeto completos"
+    assert [p.tipo for p in janela.projeto.edificios[0].pavimentos] == ["Fundação"]
 
 
 def test_projeto_incompleto_aparece_em_ocorrencias(janela):

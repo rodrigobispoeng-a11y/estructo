@@ -27,7 +27,10 @@ from estructo.funcionalidades import POR_CHAVE as POR_CHAVE_FUNCIONALIDADE
 
 ERRO, AVISO = "erro", "aviso"
 
-TIPOS_PAVIMENTO = ("Fundação", "Térreo", "Tipo", "Ático", "Cobertura", "Outro")
+# De baixo para cima. Tipos novos pedidos pelo Eng. Rodrigo em 08/11/2026.
+TIPOS_PAVIMENTO = ("Fundação", "Subsolo", "Garagem", "Térreo", "Primeiro", "Mezanino", "Tipo", "Penthouse", "Ático",
+                   "Barrilete", "Casa de Máquinas", "Reservatório", "Cobertura", "Outro")
+FUNDACAO_PADRAO = (-1.0, 1.0)   # m: cota e altura do pavimento Fundação criado com o edifício
 # Uso do edifício: lista fechada (pedido do Eng. Rodrigo, 07/11/2026). Alimenta a auditoria
 # (estructo.auditoria): uso × cargas declaradas, vento etc. Classes de uso conforme NBR 6120.
 USOS_EDIFICIO = ("Residencial", "Comercial (lojas)", "Escritórios", "Garagem e estacionamento", "Hoteleiro",
@@ -580,7 +583,39 @@ def edificio_padrao(projeto: Projeto, nome: str = "Edifício") -> Edificio:
     concretos = [m for m in projeto.materiais if m.tipo == "concreto" and _finito(m.resistencia)]
     if concretos:
         e.fck = e.fck_pilares = e.fck_fundacoes = float(concretos[0].resistencia)
+    garantir_fundacao(e)
     return e
+
+
+def garantir_fundacao(edificio: Edificio) -> Pavimento | None:
+    """Todo edifício tem o pavimento Fundação (pedido de 08/11/2026). Sem ele, cria um logo abaixo
+    do pavimento mais baixo (ou na cota padrão, se não há pavimento). Devolve o pavimento criado."""
+    if any(p.tipo == "Fundação" for p in edificio.pavimentos):
+        return None
+    cota, altura = FUNDACAO_PADRAO
+    cotas = [p.cota for p in edificio.pavimentos if _finito(p.cota)]
+    if cotas:
+        cota = min(cotas) - altura
+    nomes = {p.nome for p in edificio.pavimentos}
+    nome, n = "Fundação", 2
+    while nome in nomes:
+        nome, n = f"Fundação {n}", n + 1
+    pav = Pavimento(nome, cota, altura, "Fundação")
+    edificio.pavimentos.insert(0, pav)
+    return pav
+
+
+def problemas_fundacao(edificio: Edificio) -> list[str]:
+    """Pendências do pavimento Fundação: tem que existir, ser um só e ser o mais baixo."""
+    fundacoes = [p for p in edificio.pavimentos if p.tipo == "Fundação"]
+    if not fundacoes:
+        return ["O edifício precisa de um pavimento Fundação."]
+    if len(fundacoes) > 1:
+        return ["Só pode haver um pavimento Fundação."]
+    f = fundacoes[0]
+    if _finito(f.cota) and any(_finito(p.cota) and p.cota < f.cota for p in edificio.pavimentos):
+        return ["O pavimento Fundação deve ser o mais baixo do edifício."]
+    return []
 
 
 def adicionar_edificio(projeto: Projeto, edificio: Edificio, data: str = "") -> Edificio:

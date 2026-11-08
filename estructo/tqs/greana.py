@@ -20,6 +20,7 @@ _SECAO = re.compile(r"^\s*Rea\S*es\s+nos\s+apoios?\b.*Pilares", re.IGNORECASE)
 _OUTRA_SECAO = re.compile(r"^\s*Rea\S*es\b", re.IGNORECASE)
 _LINHA = re.compile(rf"^\s*(\S.*?)\s+({NUMERO})\s+({NUMERO})\s+({NUMERO})\s*$")
 _TOTAL = re.compile(rf"^\s*Total\s+({NUMERO})\s+({NUMERO})\s+({NUMERO})\s*$", re.IGNORECASE)
+_TITULOS_COLUNAS = re.compile(r"^\s*Pilar\s+Momento", re.IGNORECASE)
 _TEM_UNIDADE = re.compile(r"(?<![A-Za-z])(tf|kN)", re.IGNORECASE)
 _MOMENTO = {"tfm": "tf", "tf.m": "tf", "tf·m": "tf", "tf*m": "tf", "knm": "kN", "kn.m": "kN", "kn·m": "kN",
             "kn*m": "kN"}
@@ -141,6 +142,15 @@ def _ler_secao(linhas: list[str], i: int, numero: int, avisos: list[str]):
         if linha_de_cabecalho(s):          # quebra de página: o cabeçalho repete e a tabela continua
             j += 1
             continue
+        if reacoes and _TITULOS_COLUNAS.match(s):   # títulos de coluna repetidos depois da quebra de página
+            j += 1
+            continue
+        if reacoes and (u := _unidade_da_linha(s)) is not None:
+            if u != unidade:
+                avisos.append(f"caso {numero}: unidade mudou no meio da tabela: {s.strip()!r}")
+                unidade = DESCONHECIDA
+            j += 1
+            continue
         if not reacoes and (u := _unidade_da_linha(s)) is not None:
             unidade = u
             if u == DESCONHECIDA:
@@ -185,6 +195,19 @@ def ler_greana(conteudo: bytes | str) -> Listagem:
             reacoes, nomes, total, unidade, i = _ler_secao(linhas, i, caso.numero, saida.avisos)
             if sistema == "LOCAL" and caso.reacoes and caso.sistema == "GLOBAL":
                 saida.avisos.append(f"caso {caso.numero}: seção no sistema LOCAL ignorada; vale a GLOBAL")
+            elif reacoes and caso.reacoes and sistema == caso.sistema:
+                # a mesma seção continua (título repetido na página seguinte): junta as linhas
+                repetidos = set(reacoes) & set(caso.reacoes)
+                if repetidos:
+                    saida.avisos.append(f"caso {caso.numero}: pilares repetidos na continuação da seção: "
+                                        f"{', '.join(sorted(repetidos))}; valeu a última linha")
+                if unidade and caso.unidade_forca and unidade != caso.unidade_forca:
+                    saida.avisos.append(f"caso {caso.numero}: unidade mudou na continuação da seção")
+                    caso.unidade_forca = DESCONHECIDA
+                caso.reacoes.update(reacoes)
+                caso.nomes.update(nomes)
+                caso.total = total or caso.total
+                caso.unidade_forca = caso.unidade_forca or unidade
             elif reacoes:
                 if caso.reacoes:
                     saida.avisos.append(f"caso {caso.numero}: seção no sistema LOCAL substituída pela GLOBAL")

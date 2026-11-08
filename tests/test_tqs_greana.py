@@ -159,3 +159,15 @@ def test_cabecalho_de_pagina_repetido_nao_vira_titulo_nem_dado():
     # quebra de página no meio da tabela: o cabeçalho é pulado e a tabela continua até o Total
     assert c.titulo == "Peso proprio" and set(c.reacoes) == {"P1", "P2"} and "FULANO" not in repr(lst)
     assert c.total_confere
+
+
+def test_quebra_de_pagina_com_titulos_de_coluna_e_secao_repetidos():
+    cab = "Pilar Momento X Momento Y Forca Z\n tfm tfm tf\n"
+    texto = ("Reações nos apoio - Pilares - Sistema GLOBAL\n" + cab + "P1 0 0 1.00\n"
+             "Folha 2\n" + cab + "P2 0 0 2.00\n"
+             "Reações nos apoio - Pilares - Sistema GLOBAL (continuação)\n" + cab + "P3 0 0 3.00\nTotal 0 0 6.00\n")
+    lst = ler_greana(texto)
+    c = lst.casos[0]
+    # oráculo: 1,00 + 2,00 + 3,00 = 6,00 = Total
+    assert set(c.reacoes) == {"P1", "P2", "P3"} and c.unidade_forca == "tf" and c.total_confere
+    assert not any("LOCAL" in a for a in lst.avisos)

@@ -26,6 +26,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   - o cabeçalho de página repetido é pulado e não vira título nem dado;
   - caso LOCAL não é convertido.
 - Os hashes das fontes ficam com o comparador (antes previsto "com o E.9").
+- Revisor, rodada 2: APROVADO.
+  - Atendidos depois da aprovação: títulos de coluna e unidade repetidos depois da quebra de página são pulados, e a
+    seção repetida "(continuação)" se junta à anterior.
+  - Fica para o E.9b: unidade dentro do título da coluna, como `Mx(tfm)`, hoje recusada; calibrar com as listagens
+    reais.
+  - Fica para o comparador: tratar "Total não encontrada" e "ΣFz não confere" como bloqueio do caso.
 - Pendência: E.9b. A pasta `C:\TQS\MODELO-PADRÃO-ESTRUCTO` ainda não tem listagens (conferido em 08/11/2026); os
   demais extratores dependem de o Eng. Rodrigo processar o CT-17 e entregar as listagens no `estructo-baselines`.
 

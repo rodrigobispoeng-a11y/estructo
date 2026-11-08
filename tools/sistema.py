@@ -142,7 +142,8 @@ def formatar(nome: str, dados: Sistema, data: _dt.date) -> str:
 
 def _executar(comando: list[str]) -> str:
     try:
-        return subprocess.run(comando, capture_output=True, text=True, timeout=30, check=False).stdout
+        return subprocess.run(comando, capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=30, check=False).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
 
@@ -193,6 +194,7 @@ def _placas_video() -> list[tuple[str, int | None]]:
     if sys.platform != "win32":
         return []
     saida = _executar(["powershell", "-NoProfile", "-Command",
+                       "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
                        "Get-CimInstance Win32_VideoController | "
                        "Select-Object Name, AdapterRAM | ConvertTo-Json"])
     try:
@@ -238,7 +240,11 @@ def main(argv: list[str] | None = None) -> Path:
     parser.add_argument("--nome", required=True, help="nome da máquina no arquivo (ex.: predator-helios-300)")
     parser.add_argument("--saida", default=str(RAIZ / "docs" / "hardware"), help="pasta de saída")
     args = parser.parse_args(argv)
-    destino = Path(args.saida) / f"{slug(args.nome)}.md"
+    try:
+        arquivo = slug(args.nome)
+    except ValueError as erro:
+        parser.error(str(erro))
+    destino = Path(args.saida) / f"{arquivo}.md"
     destino.parent.mkdir(parents=True, exist_ok=True)
     destino.write_text(formatar(args.nome, coletar(), _dt.date.today()), encoding="utf-8")
     print(destino)

@@ -93,7 +93,7 @@ def test_formatar_sem_placa_nem_tela():
     assert "| Tela | não identificada |" in linhas
 
 
-def test_main_grava_arquivo_sem_nome_do_computador(tmp_path, monkeypatch):
+def test_main_grava_no_arquivo_do_nome(tmp_path, monkeypatch):
     monkeypatch.setattr(sistema, "coletar", _exemplo)
     destino = sistema.main(["--nome", "Predator Helios 300", "--saida", str(tmp_path)])
     assert destino == tmp_path / "predator-helios-300.md"
@@ -108,3 +108,14 @@ def test_coleta_real_nao_quebra(qapp):
     assert dados.processador
     texto = sistema.formatar("teste", dados, dt.date.today())
     assert "| Núcleos lógicos |" in texto
+    # Privacidade: nem o nome do computador nem o do usuário vão para o arquivo.
+    import getpass
+    import platform
+    for pessoal in (platform.node(), getpass.getuser()):
+        if len(pessoal) >= 3:
+            assert pessoal not in texto
+
+
+def test_main_nome_invalido_sai_com_mensagem(tmp_path):
+    with pytest.raises(SystemExit):
+        sistema.main(["--nome", "  ", "--saida", str(tmp_path)])

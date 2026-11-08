@@ -22,7 +22,9 @@ Os casos CT-C estão na seção 19.4 do PLANEJAMENTO, e os roteiros deles saem n
   - `C:\TQSW\SUPORTE\FORMAS\CRITPOR.DAT` (pórtico), `CRITGRE.DAT` (grelha) e `LAJEPLAN.DAT` (lajes na grelha);
   - o perfil `SUPORTE\NORMAS\NBR-6118-2014.DAT`, que sobrescreve alguns desses valores ao salvar o edifício;
   - `SUPORTE\FORMAS\CASSIM.DAT` e `COMBPOR.DAT`, para casos e combinações;
-  - as páginas de ajuda de cada critério em `SUPORTE\NGE\HTMLS`.
+  - `SUPORTE\FORMAS\PARFOR.DAT` (trechos rígidos);
+  - as páginas de ajuda de cada critério em `SUPORTE\NGE\HTMLS`, de onde vêm as descrições de efeito
+    (por exemplo, a mola de 4EI/L de P1 e G7), resumidas com palavras próprias.
 - **Fora do repositório:** os arquivos do TQS não entram aqui. Cópias de consulta ficam na pasta
   privada do projeto (`docs/inventario/TQSW.md`). Este mapa traz só a chave, o valor e uma descrição
   própria.
@@ -41,26 +43,26 @@ Os casos CT-C estão na seção 19.4 do PLANEJAMENTO, e os roteiros deles saem n
 
 | # | Parâmetro | Chave TQS (grupo) | Padrão V22 | Efeito | Equivalente no Estructo | CT-C |
 |---|---|---|---|---|---|---|
-| P1 | Flexibilização das ligações viga–pilar | `POR_IFLXPIL` (PORLIG) | 1, sim | Põe mola de rotação na ponta da viga que chega ao pilar, com rigidez aproximada de 4EI/L de um pilar equivalente. Muda momentos de viga e pilar, γz e deslocamentos | A criar: critério de edifício "flexibilizar ligação viga–pilar" e mola no gerador do pórtico (G02) | CT-C1 |
+| P1 | Flexibilização das ligações viga–pilar | `POR_IFLXPIL` (PORLIG) | 1, sim | Põe mola de rotação na ponta da viga que chega ao pilar, com rigidez aproximada de 4EI/L de um pilar equivalente (ajuda do V22; a confirmar no CT-C1). Muda momentos de viga e pilar, γz e deslocamentos | A criar: critério de edifício "flexibilizar ligação viga–pilar" e mola no gerador do pórtico (G02) | CT-C1 |
 | P2 | Multiplicador da largura de apoio da mola (LEPMOL) | `POR_ALEPMO` (PORLIG) | 1,5 | Define a largura da seção equivalente do pilar usada na mola de P1 | A criar, junto com P1 | CT-C1 |
 | P3 | Divisor da mola (REDMOL) | `POR_REDMOL` (PORLIG) | 1,0 | Divide a rigidez final da mola de P1 | A criar, junto com P1 | CT-C1 |
 | P4 | Offset rígido nas ligações viga–pilar | `POR_IOFFRIG` (PORLIG) | 1, sim | Trecho rígido na barra entre o nó e a face do apoio, sem nó a mais | A criar no gerador do pórtico. O modelo já guarda se a viga apoia pelas faces do pilar (`Viga.apoia_pilar_pelas_faces`) | CT-C5 |
-| P5 | Rigidez axial dos pilares majorada (MULAXI) | `POR_IRGAXI` e `POR_VALAXI` (PORPIL) | Liga = 1; multiplicador = 3,0 | Multiplica a área dos pilares nos casos verticais, para simular a construção por etapas. Vale nos casos marcados "afetado por MULAXI" em `CASSIM.DAT` (peso próprio, permanentes e acidentais), não no vento | A criar: critério de edifício e marca por caso de carga (G02, casos e combinações) | CT-C2 |
+| P5 | Rigidez axial dos pilares majorada (MULAXI) | `POR_IRGAXI` e `POR_VALAXI` (PORPIL) | Liga = 1; multiplicador = 3,0 | Multiplica a área dos pilares nos casos verticais, para simular a construção por etapas. Vale nos casos marcados "afetado por MULAXI" em `CASSIM.DAT` (TODAS, peso próprio, permanentes, acidentais, forças de alívio de protensão e enchente), não no vento | A criar: critério de edifício e marca por caso de carga (G02, casos e combinações) | CT-C2 |
 | P6 | Divisor da inércia à torção de vigas sem predomínio de torção | `POR_REDTORSEM` (PORVIG) | 100, ou seja, 1 % da rigidez | Torção de compatibilidade quase desprezada. A viga marcada com torção usa o divisor dela. O perfil 2014 do TQS traz o valor 6,67 comentado, sem efeito | Já existe por viga: `Viga.divisor_torcao` (vazio usa o dos critérios). Falta o critério de edifício | CT-C3 |
 | P7 | Divisor da inércia à torção de pilares-parede | linha 106 do `CRITPOR.DAT` | 2,0 | Torção de lâminas de pilar-parede | A criar com o pilar-parede discretizado (G02) | CT-C3 |
-| P8 | Não linearidade física, ELU | `POR_COENLFVIG`, `POR_COENLFPIL`, `POR_COENLFLAJ` (PORELU); paredes em `COENLFPARNF` e `COENLFPARCF` | 0,4 nas vigas, 0,8 nos pilares, 0,3 nas lajes e 0,8 nas paredes (perfil 2014) | Redutores de rigidez do pórtico ELU, usado nos esforços de dimensionamento e no γz | Já existem nos critérios: `inercia_vigas` 0,4, `inercia_pilares` 0,8 e `inercia_lajes` 0,3. Pilar-parede fissurado ou não está em `Pilar.nao_linearidade` | CT-C4 |
-| P9 | Não linearidade física, ELS | `POR_COENLF*ELS` (PORELS) | 1,0 em todos | Rigidez integral no pórtico ELS, usado em deslocamentos e conforto | A criar: redutores do ELS, separados dos do ELU | CT-C4 |
+| P8 | Não linearidade física, ELU | `POR_COENLFVIG`, `POR_COENLFPIL`, `POR_COENLFLAJ` (PORELU); paredes em `CRITPOR_COENLFPARNF` e `CRITPOR_COENLFPARCF` (chaves do perfil 2014) | 0,4 nas vigas, 0,8 nos pilares, 0,3 nas lajes e 0,8 nas paredes (perfil 2014) | Redutores de rigidez do pórtico ELU, usado nos esforços de dimensionamento e no γz | Já existem nos critérios: `inercia_vigas` 0,4, `inercia_pilares` 0,8 e `inercia_lajes` 0,3. Pilar-parede fissurado ou não está em `Pilar.nao_linearidade` | CT-C4 |
+| P9 | Não linearidade física, ELS | `POR_COENLFLAJELS` (PORELS); vigas e pilares em `CRITPOR_COENLFVIGELS` e `CRITPOR_COENLFPILELS` (chaves do perfil 2014) | 1,0 em todos | Rigidez integral no pórtico ELS, usado em deslocamentos e conforto | A criar: redutores do ELS, separados dos do ELU | CT-C4 |
 | P10 | Pórticos ELU e ELS separados | `POR_ISEPARARELUELS` | 1, sim | Gera dois pórticos, um com P8 e outro com P9 | A criar no gerador (G02) | CT-C4 |
 | P11 | Inércia da seção T nas vigas | `POR_INERVG` (PORVIG) | 0, considera | A mesa colaborante entra na inércia da viga | Já existe por viga: `Viga.mesa` e `mesa_largura`. Falta a regra do pórtico | CT-C5 |
 | P12 | Engastamento parcial das vigas | `POR_ENGVIG` (PORVIG) | 1,0, engaste pleno | Reduz a ligação viga–pilar no pórtico | Por viga: `Viga.engaste_inicio` e `engaste_fim`. Falta o fator | CT-C1 |
 | P13 | Transferência de força normal para as vigas | `POR_ITRNAXIVIG` (PORTRN) | 1, sim | Leva o axial do pórtico ao dimensionamento das vigas | A criar no transporte de esforços (G02) | - |
-| P14 | Transferência dos esforços de 2ª ordem por γz | `POR_IFGAMZ` (PORTRN) e multiplicador `POR_TRANSFGAMZ` | Aplica; 0,95 γz, com γz entre 1,1 e 1,3 | Majora os esforços horizontais por 0,95 γz na transferência | A criar (G03, estabilidade). O critério `gama_z_nos_fixos` = 1,1 já existe | - |
+| P14 | Transferência dos esforços de 2ª ordem por γz | `POR_IFGAMZ` (PORTRN) e multiplicador `CRITPOR_TRANSFGAMZ` (chave do perfil 2014; linha 49 do `CRITPOR.DAT`) | Aplica; 0,95 γz, com γz entre 1,1 e 1,3 | Majora os esforços horizontais por 0,95 γz na transferência | A criar (G03, estabilidade). O critério `gama_z_nos_fixos` = 1,1 já existe | - |
 | P15 | P-Δ em dois passos | `POR_IPDELTAINC` (PDELTA) | 1, sim | Separa a resposta vertical, com MULAXI, da horizontal, sem MULAXI, no P-Δ | A criar (G03) | CT-C2 |
 | P16 | Diafragma rígido | linhas 70 a 72 do `CRITPOR.DAT` | Inércia lateral fixa (opção 1) = 10 | Simula a laje como diafragma pelas vigas | A criar no gerador (G02) | - |
 | P17 | Deformação por cortante | linha 66 do `CRITPOR.DAT` | 0, não considera | Barra de Euler–Bernoulli, não de Timoshenko (PLANEJAMENTO 6.2) | Catálogo de elementos (G01) | - |
-| P18 | Molas padrão de apoio | linhas 41 a 46 do `CRITPOR.DAT` | RZ, TX e TY = 50 000, nas unidades internas do TQS; RX e RY = 0 | Vinculação elástica padrão na base | Por pilar: `Pilar.vinculo`, `mola_rotacao` e `mola_translacao`, em kN·m/rad e kN/m. A unidade do TQS fica a conferir no caso | CT-C5 |
+| P18 | Molas padrão de apoio | linhas 41 a 46 do `CRITPOR.DAT` | RZ, TX e TY = 50 000, nas unidades internas do TQS; RX, RY e TZ = 0 | Vinculação elástica padrão na base | Por pilar: `Pilar.vinculo`, `mola_rotacao` e `mola_translacao`, em kN·m/rad e kN/m. A unidade do TQS fica a conferir no caso | CT-C5 |
 | P19 | Excentricidade do vento | linha 131 do `CRITPOR.DAT` | 15 % | Torção acidental do vento | Aba Vento (D.2Q). O efeito no pórtico vem no G02 | - |
-| P20 | Desaprumo | `POR_INORMADESAPRU` e linha 52 do `CRITPOR.DAT` | Regra da 6118:2014; θ = 1/300 | Imperfeição global | A criar (G03). No perfil 2014, segue a regra da 6118:2014, como o TQS | - |
+| P20 | Desaprumo | `CRITPOR_INORMADESAPRU` (chave do perfil 2014; linha 114) e linha 52 do `CRITPOR.DAT` | Regra da 6118:2014; θ = 1/300 | Imperfeição global | A criar (G03). No perfil 2014, segue a regra da 6118:2014, como o TQS | - |
 
 ## 2. Grelha (`CRITGRE.DAT` e `LAJEPLAN.DAT`)
 
@@ -68,7 +70,7 @@ Os casos CT-C estão na seção 19.4 do PLANEJAMENTO, e os roteiros deles saem n
 |---|---|---|---|---|---|---|
 | G1 | Divisor da inércia à torção das barras de laje | `GRE_DTRLJP` (GREPLA) | 6,0 | Torção das barras de laje plana. Sem redução aparecem torsores que exigem Wood–Armer | A criar: critério de laje na grelha (G02). Com cascas (Modelo VI), o equivalente é declarado no gerador (PLANEJAMENTO 6.1) | CT-C3 |
 | G2 | Divisor da inércia à torção de vigas sem torção, na grelha | `GRE_REDTORSEM` (GREVIG) | 100 | Igual a P6, na grelha | `Viga.divisor_torcao`. Falta o critério de edifício | CT-C3 |
-| G3 | Divisor da inércia à torção de vigas com torção | `GRE_redtor` | Fator global = 1,0 (linha 3 do `CRITGRE.DAT`; a ligação com a chave fica a conferir no CT-C) | Usado quando a viga é marcada com torção e não tem divisor próprio | `Viga.trabalho` e `divisor_torcao` | CT-C3 |
+| G3 | Divisor da inércia à torção de vigas com torção | `GRE_redtor` | Fator global = 1,0 (linha 3 do `CRITGRE.DAT`; a ligação com a chave fica a conferir no CT-C) | Usado quando a viga é marcada com torção e não tem divisor próprio | `Viga.divisor_torcao`. Falta a marca de viga com torção e o fator global (G02) | CT-C3 |
 | G4 | Espaçamento das barras de laje em X e em Y | `GRE_ESPACHORJP` e `GRE_ESPACVERJP` (GREPLA) | O arquivo tem dois pares: 0 e 35 cm. A conferir no CT-C | Malha da grelha das lajes planas. Muda momentos e flechas | A criar: malha da laje (G02) | CT-C3 |
 | G5 | Origem e direção da malha | `LAJEPLAN.DAT` | Origem (0, 0), ângulo 0 | Põe as barras sobre alinhamentos de apoio | A criar, com G4 | - |
 | G6 | Wood–Armer | `GRE_IWOOD` (GREPLA) | 1, sim | Converte flexão e torção em envoltórias para armar | Dimensionamento de lajes (G05) | - |

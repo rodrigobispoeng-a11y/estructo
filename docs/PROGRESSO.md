@@ -6,6 +6,27 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — E.1 Inventário dos projetos da família
+- Um arquivo por projeto em `docs/inventario/`: `FNSvigas.md`, `CalcPunc.md`, `Nokkentved.md`, `SapCalc.md`,
+  `FundaCalc.md`, `MuroCalc.md`, `BlocoCalc.md` e `ProCalc.md`, todos com as mesmas oito seções (origem e versão,
+  módulos, unidades e sinais, testes rodados, dependências e licenças, cópias divergentes, segredos e o que não entra,
+  veredito). Os seis repositórios do GitHub foram lidos no commit indicado em cada arquivo; BlocoCalc e ProCalc, na
+  pasta do PC, só leitura.
+- Suítes rodadas (Linux, Python 3.13): FNSvigas 408, CalcPunc 1102, Nokkentved 30, SapCalc 653 e BlocoCalc 353
+  passaram; FundaCalc 349 passaram e 20 pulados (falta a pasta de laudos); MuroCalc 5376 passaram, 6 falharam e 3 com
+  erro (um teste só de Windows, um que falha isolado e os outros dependem da ordem; registrado no arquivo).
+- Achados principais:
+  - O `fundacalc/blocos/` é a versão mais nova do Nokkentved e é a fonte para trazer código.
+  - A convenção de sinais do GREANA (D47 do CalcPunc) é a que o extrator do E.9 precisa preservar.
+  - As convenções de momento do Nokkentved e do BlocoCalc são opostas em Mx.
+  - O ProCalc não tem código: só DXFs do TQS e a prancha do escritório.
+  - O gmsh do BlocoCalc é GPL e foi para `LICENCAS.md`.
+  - Saídas do TQS e memoriais de terceiros que estão nos repositórios da família ficam fora do Estructo.
+- Dúvida nova: D-17, o fator tf → kN da leitura dos arquivos do TQS (10 nos apps, 9,80665 no Estructo).
+- Sem código novo; suíte do Estructo inalterada (608 testes).
+- Pendência: comparar as pastas `*_v1.0.1` do PC com os commits do GitHub antes de trazer código de cada projeto.
+- Próximo: E.2 (matriz consolidada).
+
 ## 08/11/2026 — Rótulos cortados (pedido no aceite da D.3)
 - Pedido do Eng. Rodrigo ao ver as capturas da D.3: "ajuste os títulos dos cartões que estão cortados".
 - Ribbon: em 1366 px a aba Modelo pede 1777 px e o Qt encurtava os rótulos ("Pav…to atual", "Ligar/d…rências").

@@ -140,3 +140,21 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   esforços (cadastro de materiais: módulo, peso específico; seções; regiões).
 - Resolve com: o Eng. Rodrigo confirma, ou indica o que pode mudar sem exigir o global (ex.: armadura editada, G11).
 
+
+## D-17 — Fator tf → kN na leitura de arquivos do TQS
+- Data: 08/11/2026. Item: E.1 (inventário dos projetos da família).
+- Pergunta: o Estructo converte 1 tf = 9,80665 kN (`estructo/unidades.py`, ADR-0001), mas os apps da família usam
+  outros fatores:
+  - o VigaCalc e o CalcPunc usam 10 kN (`kn_por_tf`, editável);
+  - o SapataCalc oferece 9,80665, 10 ("cargas da NBR 6120 lançadas no TQS em kN/10, prática usual") ou 1 (arquivo
+    já em kN), com 10 como padrão da tela;
+  - o Nokkentved fica em tf e não converte.
+  - o BlocoCalc e o MuroCalc usam 9,80665, como o Estructo.
+
+  Ao ler um `PORLID.TXT`, `ESFORCOS-ATUANTES.TXT` ou `GREANA01.LST` de um edifício em que as cargas foram lançadas
+  como kN/10, qual fator usar?
+- Hipótese adotada: no núcleo, 1 tf = 9,80665 kN, como no ADR-0001. Nos extratores do TQS (E.9), o fator é parâmetro
+  obrigatório do caso (manifesto E.5), sem valor escondido. A comparação com o TQS usa o fator com que as cargas foram
+  lançadas. Não é escolha conservadora nem não conservadora: só a errada distorce todos os esforços em cerca de 2 %.
+- Resolve com: o Eng. Rodrigo diz como o escritório lança as cargas no TQS (em tf com g normal, ou em kN/10) e se o
+  padrão do extrator deve ser 10.

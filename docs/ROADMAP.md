@@ -69,7 +69,14 @@ Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, s
 - [x] D.3 [validação] Aceite da interface: roteiro de teste em `docs/TESTAR.md` (o que clicar e conferir), capturas de todas as janelas, lista do que ainda falta em relação ao Conceito A. Tag `ui-a-aceito`
 
 ## Fase E — Inventário, protocolo TQS e decisões de base (restante do G00)
-- [ ] E.1 Inventário dos projetos da família, um arquivo por projeto em `docs/inventario/` (origem e versão conferidas, módulos, unidades, sinais, testes rodados, dependências, cópias divergentes, segredos apenas apontados, veredito). Quebrar em sub-itens por projeto: FNSvigas (com protensão), CalcPunc (com `importacao_tqs/` e `exportar_tqs.py`), Nokkentved, SapCalc, FundaCalc e BlocoCalc, MuroCalc e ProCalc
+- [x] E.1 Inventário dos projetos da família, um arquivo por projeto em `docs/inventario/` (origem e versão conferidas, módulos, unidades, sinais, testes rodados, dependências, cópias divergentes, segredos apenas apontados, veredito). Quebrar em sub-itens por projeto: FNSvigas (com protensão), CalcPunc (com `importacao_tqs/` e `exportar_tqs.py`), Nokkentved, SapCalc, FundaCalc e BlocoCalc, MuroCalc e ProCalc
+  - [x] E.1a FNSvigas/VigaCalc, com protensão (`docs/inventario/FNSvigas.md`)
+  - [x] E.1b CalcPunc, com `importacao_tqs/` e `exportar_tqs.py`
+  - [x] E.1c Nokkentved
+  - [x] E.1d SapCalc
+  - [x] E.1e FundaCalc e BlocoCalc (com as cópias em `fundacalc/apps/`; BlocoCalc em arquivo próprio, lido na pasta do PC)
+  - [x] E.1f MuroCalc
+  - [x] E.1g ProCalc (fora do GitHub: depende da pasta no PC)
 - [ ] E.2 Matriz consolidada de reaproveitamento em `docs/inventario/README.md`
 - [ ] E.3 Hardware de referência: `tools/sistema.py` grava `docs/hardware/<maquina>.md`
 - [ ] E.4 [validação] Lista de dispositivos alterados da NBR 6118 entre a 2014 e a 2023 com a emenda de 2026 (`docs/normas/delta-6118-2014-2023.md`), só itens, tema e efeito, sem texto da norma. Ponto de partida: diferenças entre os perfis 2014 e 2023 da instalação do TQS (`docs/inventario/TQSW.md` 2.1)

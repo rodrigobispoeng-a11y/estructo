@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — E.8 Roteiros dos casos CT-C1 a CT-C5 e CT-01 a CT-04 [validação]
+- `docs/validacao/casos/ROTEIROS-E8.md`: avaliação pelo nome dos edifícios de exemplo de `C:\TQSW\USUARIO\TESTE`
+  (nenhum aberto; `Pratico_Pronto.TQS` proposto para o CT-17), regras comuns, cinco casos calibradores com rodadas
+  que variam um parâmetro do mapa de calibração por vez, quatro casos elementares com oráculo analítico, ordem de
+  execução.
+
+AGUARDA VALIDAÇÃO: o Eng. Rodrigo aprova os roteiros e responde as cinco perguntas da seção 5 (arquivos de saída do
+V22, exemplo do CT-17, geometria e cargas, D-17, ordem).
+
 ## 08/11/2026 — E.7 Proposta de tolerâncias [validação]
 - `docs/validacao/TOLERANCIAS.md`, versão 1, ainda PROPOSTA. Métrica |E − T| ≤ atol + rtol × escala. O atol soma o
   arredondamento da listagem do TQS e um piso de fração do maior valor do grupo. São 18 grandezas, da geometria

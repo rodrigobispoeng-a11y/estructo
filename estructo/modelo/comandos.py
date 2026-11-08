@@ -1,0 +1,345 @@
+"""Comandos de domínio transacionais com diferença, desfazer e refazer (H.2). Sem Qt.
+
+PLANEJAMENTO 8.4: comandos transacionais com validação e rollback; o `QUndoStack` é mecanismo da
+borda e não substitui o domínio. Cada comando é um planejador: lê o edifício e devolve uma
+`Diferenca` (criados, alterados com antes e depois, apagados), sem mexer em nada. Quem aplica é o
+`Historico`, sempre pelo mesmo caminho genérico:
+
+1. aplica a diferença;
+2. valida o projeto; se surgiu erro que não existia antes, aplica a inversa (rollback) e recusa;
+3. confirmado, empilha a diferença para desfazer e avança a revisão do projeto.
+
+Desfazer aplica a inversa; refazer aplica de novo. Objetos criados ou apagados voltam como o
+mesmo objeto (a interface que guarda a referência continua válida); alterados são atualizados
+campo a campo no próprio objeto.
+"""
+from __future__ import annotations
+
+import copy
+from collections import Counter
+from dataclasses import dataclass, field, fields
+from typing import Any, Callable, Iterable
+
+from estructo.modelo import elementos as el
+
+# local de um elemento: (lista, pavimento_id); pilares ficam no edifício (pavimento_id = "")
+LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "aberturas"}
+
+
+class ComandoRecusado(ValueError):
+    def __init__(self, mensagem: str, problemas: list | None = None) -> None:
+        super().__init__(mensagem)
+        self.problemas = problemas or []
+
+
+@dataclass(frozen=True)
+class Entrada:
+    """Um elemento na diferença. Em criados e apagados, `objeto` é o próprio elemento e `indice`
+    é a posição na lista; em alterados, `antes` e `depois` são cópias independentes."""
+    id: str
+    tipo: str
+    pavimento_id: str
+    indice: int = -1
+    objeto: Any = field(default=None, compare=False, repr=False)
+    antes: Any = field(default=None, compare=False, repr=False)
+    depois: Any = field(default=None, compare=False, repr=False)
+
+
+@dataclass(frozen=True)
+class Diferenca:
+    descricao: str = ""
+    edificio_id: str = ""
+    criados: tuple[Entrada, ...] = ()
+    alterados: tuple[Entrada, ...] = ()
+    apagados: tuple[Entrada, ...] = ()
+
+    @property
+    def vazia(self) -> bool:
+        return not (self.criados or self.alterados or self.apagados)
+
+    def ids(self) -> dict[str, list[str]]:
+        return {"criados": [e.id for e in self.criados], "alterados": [e.id for e in self.alterados],
+                "apagados": [e.id for e in self.apagados]}
+
+    def campos_alterados(self, ident: str) -> list[str]:
+        """Campos que mudaram num elemento alterado (para a invalidação do H.4b)."""
+        entrada = next((e for e in self.alterados if e.id == ident), None)
+        if entrada is None:
+            return []
+        return [f.name for f in fields(entrada.antes)
+                if getattr(entrada.antes, f.name) != getattr(entrada.depois, f.name)]
+
+    def inversa(self) -> "Diferenca":
+        return Diferenca(f"Desfazer {self.descricao}".strip(), self.edificio_id, criados=self.apagados,
+                         alterados=tuple(Entrada(e.id, e.tipo, e.pavimento_id, antes=e.depois, depois=e.antes)
+                                         for e in self.alterados),
+                         apagados=self.criados)
+
+
+# --- localizar e aplicar -----------------------------------------------------------------------
+def _lista(edificio, tipo: str, pavimento_id: str) -> list:
+    if tipo == "Pilar":
+        return edificio.pilares
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    if pav is None:
+        raise ComandoRecusado(f"planta {pavimento_id or 'vazia'} não existe")
+    return getattr(pav, LISTAS[tipo])
+
+
+def localizar(edificio, ident: str) -> tuple[str, str, int, Any]:
+    """(tipo, pavimento_id, índice, objeto) do elemento com o ID dado."""
+    for i, pilar in enumerate(edificio.pilares):
+        if pilar.id == ident:
+            return "Pilar", "", i, pilar
+    for pav in edificio.pavimentos:
+        for tipo, nome in LISTAS.items():
+            if tipo == "Pilar":
+                continue
+            for i, x in enumerate(getattr(pav, nome)):
+                if x.id == ident:
+                    return tipo, pav.id, i, x
+    raise ComandoRecusado(f"elemento {ident} não existe")
+
+
+def _copiar_campos(destino: Any, origem: Any) -> None:
+    for f in fields(origem):
+        setattr(destino, f.name, copy.deepcopy(getattr(origem, f.name)))
+
+
+def aplicar(edificio, dif: Diferenca) -> None:
+    """Aplica a diferença: apaga (do maior índice para o menor), altera e cria (do menor para o
+    maior), para que os índices guardados valham na ida e na volta."""
+    for e in sorted(dif.apagados, key=lambda x: (x.tipo, x.pavimento_id, x.indice), reverse=True):
+        lista = _lista(edificio, e.tipo, e.pavimento_id)
+        k = next(k for k, x in enumerate(lista) if x.id == e.id)
+        del lista[k]
+    for e in dif.alterados:
+        _copiar_campos(localizar(edificio, e.id)[3], e.depois)
+    for e in sorted(dif.criados, key=lambda x: (x.tipo, x.pavimento_id, x.indice)):
+        lista = _lista(edificio, e.tipo, e.pavimento_id)
+        lista.insert(e.indice if 0 <= e.indice <= len(lista) else len(lista), e.objeto)
+
+
+def reverter(edificio, dif: Diferenca) -> None:
+    aplicar(edificio, dif.inversa())
+
+
+# --- planejadores ------------------------------------------------------------------------------
+def criar(edificio, objeto: Any, pavimento_id: str = "") -> Diferenca:
+    tipo = type(objeto).__name__
+    if tipo not in LISTAS:
+        raise ComandoRecusado(f"tipo de elemento desconhecido: {tipo}")
+    if tipo == "Pilar":
+        pavimento_id = ""
+        el.sincronizar_lances(edificio, objeto)
+    lista = _lista(edificio, tipo, pavimento_id)
+    return Diferenca(f"Criar {objeto.nome}", edificio.id, criados=(Entrada(objeto.id, tipo, pavimento_id, len(lista), objeto),))
+
+
+def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
+    tipo, pav_id, _, obj = localizar(edificio, ident)
+    conhecidos = {f.name for f in fields(obj)}
+    estranhos = set(campos) - conhecidos
+    proibidos = {"id", "revisao"} & set(campos)   # a revisão é do histórico (H.4), não do usuário
+    if estranhos or proibidos:
+        raise ComandoRecusado(f"campos que não se alteram: {sorted(estranhos | proibidos)}")
+    depois = copy.deepcopy(obj)
+    for nome, valor in campos.items():
+        setattr(depois, nome, copy.deepcopy(valor))
+    if tipo == "Pilar" and {"nasce_pavimento_id", "morre_pavimento_id"} & set(campos):
+        el.sincronizar_lances(edificio, depois)
+    return Diferenca(f"Alterar {obj.nome}", edificio.id,
+                     alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
+
+
+def _transladar(obj: Any, dx: float, dy: float) -> None:
+    if isinstance(obj, el.Pilar):
+        obj.x, obj.y = obj.x + dx, obj.y + dy
+    elif isinstance(obj, el.Viga):
+        obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
+    elif isinstance(obj, el.Laje):
+        obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
+        obj.furos = [[(x + dx, y + dy) for x, y in f] for f in obj.furos]
+    elif isinstance(obj, el.Abertura):
+        obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
+
+
+def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
+    alterados = []
+    for ident in dict.fromkeys(ids):
+        tipo, pav_id, _, obj = localizar(edificio, ident)
+        depois = copy.deepcopy(obj)
+        _transladar(depois, dx, dy)
+        alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    return Diferenca(f"Mover {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
+
+
+def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
+           nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:
+    """Cópias transladadas, com IDs novos. Relações entre elementos copiados juntos passam para as
+    cópias; relações com elementos de fora ficam como estavam. `nomear(objeto, nomes_usados)` dá
+    o nome da cópia (padrão: o nome com o sufixo "'" até ficar único)."""
+    origem = [localizar(edificio, i) for i in dict.fromkeys(ids)]
+    mapa = {obj.id: el._novo_id() for _, _, _, obj in origem}
+    usados: dict[tuple[str, str], list[str]] = {}
+    tamanhos: dict[tuple[str, str], int] = {}
+    criados = []
+    for tipo, pav_id, _, obj in origem:
+        chave = (tipo, pav_id)
+        if chave not in usados:
+            lista = _lista(edificio, tipo, pav_id)
+            usados[chave] = [x.nome for x in lista]
+            tamanhos[chave] = len(lista)
+        novo = copy.deepcopy(obj)
+        novo.id = mapa[obj.id]
+        novo.revisao = 0
+        _transladar(novo, dx, dy)
+        if isinstance(novo, el.Viga):
+            novo.apoios = [mapa.get(i, i) for i in novo.apoios]
+        elif isinstance(novo, el.Laje):
+            novo.vigas_contorno = [mapa.get(i, i) for i in novo.vigas_contorno]
+        elif isinstance(novo, el.Abertura):
+            novo.laje_id = mapa.get(novo.laje_id, novo.laje_id)
+        if nomear is not None:
+            novo.nome = nomear(novo, usados[chave])
+        else:
+            while novo.nome in usados[chave]:
+                novo.nome += "'"
+        usados[chave].append(novo.nome)
+        criados.append(Entrada(novo.id, tipo, pav_id, tamanhos[chave], novo))
+        tamanhos[chave] += 1
+    return Diferenca(f"Copiar {len(criados)} elemento(s)", edificio.id, criados=tuple(criados))
+
+
+def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
+    """Apaga os elementos. Se outro elemento depende de um apagado (viga apoiada, laje contornada,
+    abertura hospedada), recusa, a não ser com `propagar`: aí as referências saem dos dependentes
+    (alterados) e as aberturas de uma laje apagada são apagadas junto."""
+    alvo = list(dict.fromkeys(ids))
+    if propagar:
+        for ident in list(alvo):
+            for dep in el.dependentes(edificio, ident):
+                if dep.tipo == "Abertura" and dep.id not in alvo:
+                    alvo.append(dep.id)
+    conjunto = set(alvo)
+    apagados = [Entrada(i, t, p, k, o) for i, (t, p, k, o) in ((i, localizar(edificio, i)) for i in alvo)]
+    dependentes = {d.id: d for i in alvo for d in el.dependentes(edificio, i) if d.id not in conjunto}
+    if dependentes and not propagar:
+        nomes = ", ".join(sorted(d.nome for d in dependentes.values()))
+        raise ComandoRecusado(f"outros elementos dependem dos apagados: {nomes}")
+    alterados = []
+    for dep in dependentes.values():
+        tipo, pav_id, _, obj = localizar(edificio, dep.id)
+        depois = copy.deepcopy(obj)
+        if isinstance(depois, el.Viga):
+            depois.apoios = [i for i in depois.apoios if i not in conjunto]
+        elif isinstance(depois, el.Laje):
+            depois.vigas_contorno = [i for i in depois.vigas_contorno if i not in conjunto]
+        alterados.append(Entrada(dep.id, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    return Diferenca(f"Apagar {len(apagados)} elemento(s)", edificio.id, alterados=tuple(alterados), apagados=tuple(apagados))
+
+
+# --- histórico transacional --------------------------------------------------------------------
+def _erros(projeto) -> Counter:
+    """Mensagens de erro contadas (o caminho tem índices, que mudam ao apagar; a mensagem não)."""
+    from estructo.modelo import ERRO, validar
+    return Counter(p.mensagem for p in validar(projeto) if p.severidade == ERRO)
+
+
+class Historico:
+    """Executa diferenças com validação e rollback e guarda as pilhas de desfazer e refazer.
+    Um histórico por projeto; o edifício de cada diferença é achado pelo ID na hora de aplicar
+    (a janela do edifício pode trocar o objeto inteiro sem quebrar o desfazer)."""
+
+    def __init__(self, projeto) -> None:
+        self.projeto = projeto
+        self.desfazer_pilha: list[Diferenca] = []
+        self.refazer_pilha: list[Diferenca] = []
+
+    def _edificio(self, dif: Diferenca):
+        e = next((x for x in self.projeto.edificios if x.id == dif.edificio_id), None)
+        if e is None:
+            raise ComandoRecusado(f"edifício {dif.edificio_id or 'vazio'} não existe")
+        return e
+
+    def executar(self, dif: Diferenca) -> Diferenca:
+        """Atômico: qualquer falha (recusa da validação, diferença obsoleta, dado que quebra a
+        validação) devolve o edifício exatamente como estava, com os mesmos objetos, e sobe como
+        `ComandoRecusado`. Limitação conhecida: a recusa compara a contagem das mensagens de erro;
+        um comando que corrige um erro e cria outro com o mesmo texto passa."""
+        if dif.vazia:
+            return dif
+        edificio = self._edificio(dif)
+        for e in (*dif.alterados, *dif.apagados):      # diferença obsoleta: recusa antes de mexer
+            localizar(edificio, e.id)
+        instantaneo = _instantaneo(edificio)
+        try:
+            antes = _erros(self.projeto)
+            aplicar(edificio, dif)
+            novos = sorted((_erros(self.projeto) - antes).elements())
+        except Exception as erro:  # noqa: BLE001 (rollback de qualquer falha)
+            _restaurar(edificio, instantaneo)
+            if isinstance(erro, ComandoRecusado):
+                raise
+            raise ComandoRecusado(f"comando inválido ({type(erro).__name__}: {erro})") from erro
+        if novos:
+            _restaurar(edificio, instantaneo)
+            raise ComandoRecusado("; ".join(novos), novos)
+        self.desfazer_pilha.append(dif)
+        self.refazer_pilha.clear()
+        self.projeto.registrar_alteracao()
+        return dif
+
+    @property
+    def pode_desfazer(self) -> bool:
+        return bool(self.desfazer_pilha)
+
+    @property
+    def pode_refazer(self) -> bool:
+        return bool(self.refazer_pilha)
+
+    def desfazer(self) -> Diferenca:
+        if not self.desfazer_pilha:
+            raise ComandoRecusado("nada para desfazer")
+        edificio = self._edificio(self.desfazer_pilha[-1])    # antes do pop: falha não perde a diferença
+        dif = self.desfazer_pilha.pop()
+        reverter(edificio, dif)
+        self.refazer_pilha.append(dif)
+        self.projeto.registrar_alteracao()
+        return dif.inversa()
+
+    def refazer(self) -> Diferenca:
+        if not self.refazer_pilha:
+            raise ComandoRecusado("nada para refazer")
+        edificio = self._edificio(self.refazer_pilha[-1])
+        dif = self.refazer_pilha.pop()
+        aplicar(edificio, dif)
+        self.desfazer_pilha.append(dif)
+        self.projeto.registrar_alteracao()
+        return dif
+
+
+def _containers(edificio) -> list[list]:
+    listas = [edificio.pilares]
+    for pav in edificio.pavimentos:
+        listas += [pav.vigas, pav.lajes, pav.aberturas]
+    return listas
+
+
+def _instantaneo(edificio):
+    """Listas (os mesmos objetos, na ordem) e os valores de cada campo, para o rollback. Sem cópia:
+    `aplicar` troca valores com setattr e nunca muda um valor por dentro, então os originais
+    ficam intactos e voltam como os mesmos objetos."""
+    listas = [(lista, list(lista)) for lista in _containers(edificio)]
+    campos = [(obj, {f.name: getattr(obj, f.name) for f in fields(obj)})
+              for _, objs in listas for obj in objs]
+    return listas, campos
+
+
+def _restaurar(edificio, instantaneo) -> None:
+    listas, campos = instantaneo
+    for lista, objs in listas:
+        lista[:] = objs
+    for obj, valores in campos:
+        for nome, valor in valores.items():
+            setattr(obj, nome, valor)

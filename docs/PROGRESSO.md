@@ -6,6 +6,30 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — H.2: comandos de domínio com diferença, rollback, desfazer e refazer
+- `estructo/modelo/comandos.py` (sem Qt): planejadores `criar`, `alterar`, `mover`, `copiar` e `apagar` devolvem uma
+  `Diferenca` (criados, alterados com antes e depois, apagados) sem mexer no modelo; `aplicar` e `reverter` são o
+  único caminho de escrita. `apagar` recusa quando há dependentes, ou propaga (tira a referência e apaga as
+  aberturas da laje). `copiar` passa as relações internas para as cópias e mantém as externas.
+- `Historico` (um por projeto, acha o edifício pelo ID): `executar` é atômico, confere os IDs, guarda um instantâneo
+  e restaura em qualquer falha; recusa quando a validação ganha erro novo. Desfazer e refazer avançam a revisão do
+  projeto. A revisão do elemento fica para o H.4 (`revisao` não se altera por comando).
+- Borda: `ComandoDominio` em `estructo_ui/desfazer.py` liga o histórico ao `QUndoStack`; inserir pilar e inserir viga
+  na janela passam pelo domínio e avisam na barra quando recusados.
+- Testes: `tests/test_comandos_dominio.py` (20), estados esperados escritos à mão e desfazer comparado com cópia
+  profunda do estado anterior.
+- Revisor: rodada 1 REPROVADO (rollback não atômico quando a validação quebrava ou a diferença estava obsoleta),
+  corrigido; rodada 2 APROVADO.
+- Pendências (lista do revisor):
+  - depois de um comando fora do domínio empurrado sobre um desfazer, o `refazer` do Historico guarda uma diferença
+    que o `QUndoStack` já descartou (sem estado errado nos testes);
+  - a janela Dados do edifício (`SubstituirEdificio`) troca os objetos; referência antiga na pilha pode ficar órfã
+    (já existia com `InserirNaLista`);
+  - o desfazer de `alterar` devolve o mesmo elemento, mas os objetos internos (ex.: `LancePilar`) são cópias;
+  - viga copiada sozinha mantém os apoios originais mesmo deslocada (a coincidência geométrica é o J.6);
+  - o inspector ainda altera propriedades por `AlterarValor` e `TrocarEstado`, fora do domínio (entra com o J.4);
+  - se o `undo()` de um `ComandoDominio` falhar (edifício removido por fora), o índice do `QUndoStack` anda mesmo assim.
+
 ## 08/11/2026 — H.1: elementos físicos com ID, revisão e relações por ID
 - `estructo/modelo/elementos.py`: campo `revisao` em pilar e viga; viga ganhou eixo em planta (`pontos`) e `apoios`
   por ID; classes novas `Laje` (contorno poligonal, furos, espessura, rebaixo positivo para baixo, `vigas_contorno`)

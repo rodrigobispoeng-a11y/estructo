@@ -134,3 +134,21 @@ def test_menu_do_grupo_recolhido_copia_marcacao_e_ancora(qtbot):
     assert r.ancora(chave) is g.recolhido_botao
     r.ajustar_grupos(4000)
     assert r.ancora(chave) is botao
+
+
+def test_aba_com_poucos_comandos_usa_botoes_grandes(qtbot):
+    """Pedido de 08/11/2026: aba vazia (Pilares, 9 comandos) mostra os comandos grandes, como a aba Modelo."""
+    from estructo_ui.ribbon import GRANDE, ITENS_ABA_ESPACOSA, LIMITES, tamanhos_na_tela
+    aba = next(a for e in ETAPAS for a in e.abas if a.nome == "Pilares")
+    assert sum(len(g.itens) for g in aba.grupos) <= ITENS_ABA_ESPACOSA
+    tamanhos = tamanhos_na_tela(aba)
+    for g, t in zip(aba.grupos, tamanhos):
+        if len(g.itens) <= LIMITES["grandes_por_grupo"]:
+            assert t == [GRANDE] * len(g.itens), g.nome
+    # aba cheia (Modelo) fica como está declarada
+    cheia = next(a for e in ETAPAS for a in e.abas if a.nome == "Modelo")
+    assert tamanhos_na_tela(cheia) == [[i.tamanho for i in g.itens] for g in cheia.grupos]
+    r = Ribbon()
+    qtbot.addWidget(r)
+    botao = r.botoes[aba.grupos[0].itens[-1].id]
+    assert botao.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextUnderIcon

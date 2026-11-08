@@ -66,8 +66,8 @@ class Diferenca:
         entrada = next((e for e in self.alterados if e.id == ident), None)
         if entrada is None:
             return []
-        return [f.name for f in fields(entrada.antes)
-                if getattr(entrada.antes, f.name) != getattr(entrada.depois, f.name)]
+        return [f.name for f in fields(entrada.antes) if f.name != "revisao"     # contagem, não conteúdo (H.4)
+                and getattr(entrada.antes, f.name) != getattr(entrada.depois, f.name)]
 
     def inversa(self) -> "Diferenca":
         return Diferenca(f"Desfazer {self.descricao}".strip(), self.edificio_id, criados=self.apagados,
@@ -287,7 +287,8 @@ class Historico:
             raise ComandoRecusado("; ".join(novos), novos)
         self.desfazer_pilha.append(dif)
         self.refazer_pilha.clear()
-        self.projeto.registrar_alteracao()
+        from estructo.modelo.revisoes import marcar_revisao
+        marcar_revisao(edificio, dif, self.projeto.registrar_alteracao())   # H.4
         return dif
 
     @property

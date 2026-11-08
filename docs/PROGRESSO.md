@@ -6,6 +6,24 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — H.4: revisões e snapshots imutáveis
+- `estructo/modelo/revisoes.py` (sem Qt): cada comando confirmado avança a revisão do projeto, e os elementos
+  criados ou alterados (inclusive por propagação) recebem essa revisão; desfazer devolve ao elemento a revisão do
+  conteúdo de antes, e a do projeto continua subindo.
+- `congelar` gera um `Snapshot` congelado (JSON canônico, SHA-256, revisão de origem); `edificio()` e `dados()`
+  devolvem cópias novas. A `Procedencia` (revisão e hash) identifica o resultado: com o modelo em r43, um resultado
+  de r42 continua r42 e só vale como atual se o conteúdo for equivalente (8.3).
+- Hash pela fronteira do D-16 e do `estructo.processamento`: fora a documentação e o registro do processamento
+  (`FORA_DA_ASSINATURA`), as revisões dos elementos e a ordem das listas; números iguais (1 e 1,0; 0,0 e −0,0) dão o
+  mesmo hash; entram todos os critérios do projeto (igual ao plano do D.2P) e a norma. Materiais, regiões e incêndio
+  do projeto ficam fora até o rastreio de dependências (nenhum cálculo os lê ainda).
+- `Diferenca.campos_alterados` ignora `revisao`.
+- Testes: `tests/test_revisoes.py` (10), contagens de revisão à mão e o caso r42/r43.
+- Revisor: rodada 1 REPROVADO (o hash incluía anotações, folhas e o registro do processamento, e um global
+  registrado deixaria todo resultado desatualizado), corrigido; rodada 2 APROVADO.
+- Pendência do H.2 achada aqui: duas diferenças planejadas sobre o mesmo estado e executadas em sequência; a segunda
+  sobrescreve a primeira e o desfazer usa um "antes" velho. Recusar diferença cujo "antes" não bate com o modelo.
+
 ## 08/11/2026 — H.3: pavimento tipo com exceções por ocorrência
 - `estructo/modelo/pavimento_tipo.py` (sem Qt): o elemento do tipo vale nas N ocorrências sem duplicar dados; editar
   uma ocorrência grava `excecoes["<pavimento_id>#<n>"] = {campo: valor}` no próprio elemento (passa pela diferença,

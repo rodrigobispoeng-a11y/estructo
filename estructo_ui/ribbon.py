@@ -656,6 +656,8 @@ class Ribbon(QTabWidget):
     def _pagina(self, aba: AbaRibbon) -> QWidget:
         pagina = QWidget()
         pagina.setObjectName("paginaRibbon")
+        # a página não impõe largura mínima à janela: os grupos é que recolhem quando falta espaço
+        pagina.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         pagina.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         linha = QHBoxLayout(pagina)
         linha.setContentsMargins(4, 4, 4, 2)

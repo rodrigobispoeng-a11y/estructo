@@ -16,6 +16,8 @@ from estructo_ui.ribbon import ETAPAS, Ribbon, _Grupo
 def test_nenhum_rotulo_do_ribbon_cortado(qtbot, largura):
     r = Ribbon()
     qtbot.addWidget(r)
+    # no Windows a janela não fica mais estreita que a largura mínima pedida: o ribbon não pode impor a dele
+    assert r.minimumSizeHint().width() <= largura
     r.resize(largura, r.height())
     r.show()
     for e in ETAPAS:

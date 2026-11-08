@@ -6,6 +6,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — E.3 Hardware de referência
+- `tools/sistema.py --nome <máquina>` grava `docs/hardware/<máquina>.md` com sistema, processador, núcleos lógicos,
+  memória, placas de vídeo, telas (resolução física, escala e frequência, pelo Qt) e versões do Python e do Qt. Só
+  biblioteca padrão, registro do Windows, PowerShell (`Win32_VideoController`) e o PySide6 já instalado: nenhuma
+  dependência nova. Não grava o nome do computador nem do usuário.
+- A VRAM do WMI satura em 4 GB (0xFFF00000); nesse caso a ferramenta escreve "não identificada" em vez do número errado.
+- `docs/hardware/README.md`: como rodar.
+- Testes: `tests/test_sistema.py` (11), com oráculos manuais (16 GiB = 17 179 869 184 bytes; leitura de `/proc/meminfo`,
+  `/proc/cpuinfo` e do JSON do WMI com uma e duas placas; tabela completa; gravação sem o nome do computador).
+- Pendência: o arquivo da máquina de referência só sai rodando a ferramenta no Predator Helios 300 (ver
+  `docs/hardware/README.md`). Isso responde também a resolução do monitor que faltava na P5 do PLANEJAMENTO.
+- Revisor: aprovado na rodada 1. Ajustes feitos: saída do PowerShell em UTF-8 (nomes de placa com acento), nome
+  inválido sai com mensagem do argparse, teste de privacidade na coleta real. Para o aceite do G00: o arquivo do
+  Predator e a resolução do monitor (P5) precisam existir.
+- Próximo: E.4 [validação].
+
 ## 08/11/2026 — E.2 Matriz consolidada de reaproveitamento
 - `docs/inventario/README.md`: lista dos inventários com commit e suíte, regras para todo código trazido, matriz por
   gate (origem, veredito, condição), duplicações a resolver (fator tf → kN, sondagem, estacas, flexão de seção, solver

@@ -12,7 +12,7 @@ Regras que o esquema impõe:
 - dimensionamento, detalhamento, estabilidade e documentação (VAL-04 a VAL-07) só no perfil
   NBR 6118:2014, porque é nele que se prova a paridade (19.1A);
 - conferência e aceite são de uma pessoa, com data; o aceite exige tolerâncias aprovadas no E.7
-  (registro `TOLERANCIAS_APROVADAS`, vazio até lá, então hoje nenhum caso pode ser aceito), o build
+  (registro `TOLERANCIAS_APROVADAS`; a versão 1 foi aprovada em 08/11/2026), o build
   do Estructo comparado e nenhuma limitação pendente sem justificativa;
 - o aceite guarda o hash do conteúdo que foi aceito: editar o manifesto depois invalida o aceite;
 - tipos conferidos campo a campo: JSON com tipo errado vira ManifestoInvalido, nunca TypeError;
@@ -44,9 +44,9 @@ TIPOS_FONTE = ("listagem", "relatorio", "dxf", "exportacao", "transcricao", "cap
 TIPO_ENTRADA_ESTRUCTO = "estructo"  # o modelo do Estructo comparado, só em `entrada_estructo`
 FATORES_TF_KN = (9.80665, 10.0)  # D-17: g padrão (ADR-0001) ou 10, como nos apps da família
 
-# Referências das tolerâncias aprovadas pelo Eng. Rodrigo (E.7, PLANEJAMENTO 19.2). Vazio até o E.7:
-# enquanto estiver vazio, nenhum caso pode passar a "aceito". Só se acrescenta com aprovação registrada.
-TOLERANCIAS_APROVADAS: tuple[str, ...] = ()
+# Referências das tolerâncias aprovadas pelo Eng. Rodrigo (E.7, PLANEJAMENTO 19.2). Só se acrescenta com
+# aprovação registrada; versão nova não apaga a anterior. v1 aprovada em 08/11/2026.
+TOLERANCIAS_APROVADAS: tuple[str, ...] = ("docs/validacao/TOLERANCIAS.md v1",)
 
 PERFIL_2014 = PERFIS_NORMA[1]
 _CASO = re.compile(r"^CT-(C\d+|\d{2}[a-z]?)$")

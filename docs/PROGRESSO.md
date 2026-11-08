@@ -12,10 +12,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   (exata a 1 mm) aos desenhos.
 - Valores centrais propostos: somatórios e soma de reações 0,1 %; reações 1 %; esforços em barras e deslocamentos
   horizontais 2 %; lajes e torção 5 %; γz ±0,01; aço requerido 3 %; comprimentos de barra ±1 cm.
-- O registro `TOLERANCIAS_APROVADAS` continua vazio: nenhum caso pode ser aceito até a aprovação.
 
-AGUARDA VALIDAÇÃO: o Eng. Rodrigo aprova ou ajusta a tabela de tolerâncias (itens 6, 8, 9, 10 e 11 são os de maior
-impacto) e diz se o piso em fração do maior valor do grupo serve ou se prefere atol fixo por grandeza.
+- VALIDADO pelo Eng. Rodrigo em 08/11/2026: tabela aceita; piso do atol pela fração do maior valor do grupo.
+  `TOLERANCIAS_APROVADAS` = ("docs/validacao/TOLERANCIAS.md v1",); o aceite de casos fica liberado.
 
 ## 08/11/2026 — E.6 Mapa dos parâmetros de calibração do TQS
 - `docs/validacao/parametros-calibracao.md`: 20 parâmetros do pórtico, 15 da grelha, 2 de trechos rígidos e os

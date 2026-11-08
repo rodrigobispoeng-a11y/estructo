@@ -1,12 +1,11 @@
 # Tolerâncias de comparação com o TQS
 
-**08/11/2026 • Item E.7 do ROADMAP • PLANEJAMENTO 19.2 • Versão 1, PROPOSTA (aguarda validação do Eng. Rodrigo)**
+**08/11/2026 • Item E.7 do ROADMAP • PLANEJAMENTO 19.2 • Versão 1, APROVADA pelo Eng. Rodrigo em 08/11/2026**
 
-Este documento propõe, para cada grandeza, quanto o Estructo pode diferir do TQS num caso
-comparativo. Enquanto não for aprovado, nenhum caso pode ser aceito: o registro
-`TOLERANCIAS_APROVADAS` em `estructo/validacao/manifesto.py` está vazio. Depois da aprovação, a
-referência `docs/validacao/TOLERANCIAS.md v1` entra nesse registro, num commit que cita a data da
-aprovação.
+Este documento define, para cada grandeza, quanto o Estructo pode diferir do TQS num caso
+comparativo. A versão 1 foi aprovada pelo Eng. Rodrigo em 08/11/2026, e a referência
+`docs/validacao/TOLERANCIAS.md v1` está no registro `TOLERANCIAS_APROVADAS` de
+`estructo/validacao/manifesto.py`. Uma versão nova entra no registro ao lado da anterior.
 
 ## 1. Métrica
 
@@ -70,11 +69,8 @@ comparador.
 5. **Mudança.** Mudar uma tolerância depois de ver uma falha cria a versão 2 deste documento, com a
    justificativa, e não apaga a versão 1 (19.2). A versão aprovada de cada caso fica no manifesto.
 
-## 4. O que o Eng. Rodrigo precisa decidir
+## 4. Decisão do Eng. Rodrigo (08/11/2026)
 
-- Aprovar a tabela como está ou ajustar os valores. Os pontos de maior impacto são:
-  - **2 % para esforços em barras e deslocamentos horizontais** (itens 6 e 8);
-  - **5 % para lajes e torção** (itens 9 e 10);
-  - **0,01 em γz** (item 11).
-- Confirmar se o piso físico em fração de `max_grupo` é aceitável, ou se prefere atol absoluto fixo
-  por grandeza.
+- Tabela aceita como proposta.
+- Piso do atol: fração do maior valor da mesma grandeza no grupo e na combinação (`max_grupo`), como
+  na seção 1. Não se usa atol fixo por grandeza.

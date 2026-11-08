@@ -15,7 +15,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   D-17 exigido para fonte em tf, caminhos relativos ao repositório privado, LAYERST recusado, hash canônico do
   manifesto e conferência dos SHA-256 das fontes (baseline imutável).
 - Testes: `tests/test_manifesto.py` com manifestos fictícios; oráculo do SHA-256 pelo exemplo "abc" da FIPS 180-4.
-- Pendências: tolerâncias (E.7) e extratores (E.9) entram depois; o aceite de caso fica bloqueado até lá.
+- Revisão 1 reprovada e corrigida: tipos do JSON conferidos campo a campo (erro vira ManifestoInvalido, nunca
+  TypeError), fator tf→kN inteiro normalizado para float, `fullmatch` no caso e no SHA, registro
+  `TOLERANCIAS_APROVADAS` vazio até o E.7 (hoje nenhum caso pode ser aceito, e há teste disso), aceite com o hash do
+  conteúdo aceito (editar depois invalida), `build_estructo` exigido no aceite, tipos `modelo_tqs` e `estructo`.
+- Pendências: tolerâncias (E.7) e extratores (E.9) entram depois; hashes da extração, dos resultados e do relatório
+  entram com o E.9 e o comparador.
 
 ## 08/11/2026 — E.4 Delta da NBR 6118: expressão de kₑ lida no PDF da 2023 [validação]
 - O PDF da 2023 estava na pasta de referências do Eng. Rodrigo (cópia para a pasta privada, fora do repositório).

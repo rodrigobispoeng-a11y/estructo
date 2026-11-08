@@ -11,8 +11,11 @@ Regras que o esquema impõe:
 - versão do TQS define a família da baseline (19.2: versão nova do TQS cria família nova);
 - dimensionamento, detalhamento, estabilidade e documentação (VAL-04 a VAL-07) só no perfil
   NBR 6118:2014, porque é nele que se prova a paridade (19.1A);
-- conferência e aceite são de uma pessoa, com data; o aceite exige a referência das tolerâncias
-  aprovadas (19.2) e não pode haver limitação pendente sem justificativa;
+- conferência e aceite são de uma pessoa, com data; o aceite exige tolerâncias aprovadas no E.7
+  (registro `TOLERANCIAS_APROVADAS`, vazio até lá, então hoje nenhum caso pode ser aceito), o build
+  do Estructo comparado e nenhuma limitação pendente sem justificativa;
+- o aceite guarda o hash do conteúdo que foi aceito: editar o manifesto depois invalida o aceite;
+- tipos conferidos campo a campo: JSON com tipo errado vira ManifestoInvalido, nunca TypeError;
 - unidades de origem declaradas por grandeza de `estructo.unidades` (ADR-0001); quem usa tf ou kgf
   registra o fator tf→kN do TQS no caso (DUVIDAS D-17).
 """
@@ -21,7 +24,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from pathlib import Path, PurePosixPath
 
@@ -37,8 +40,13 @@ VERSOES_TQS = ("V22", "V23", "V25")
 LICENCAS_TQS = ("plena", "estudante")
 MODELOS_TQS = ("IV", "VI")
 ESTADOS = ("rascunho", "executado", "conferido", "aceito")
-TIPOS_FONTE = ("listagem", "relatorio", "dxf", "exportacao", "transcricao", "captura")
+TIPOS_FONTE = ("listagem", "relatorio", "dxf", "exportacao", "transcricao", "captura", "modelo_tqs")
+TIPO_ENTRADA_ESTRUCTO = "estructo"  # o modelo do Estructo comparado, só em `entrada_estructo`
 FATORES_TF_KN = (9.80665, 10.0)  # D-17: g padrão (ADR-0001) ou 10, como nos apps da família
+
+# Referências das tolerâncias aprovadas pelo Eng. Rodrigo (E.7, PLANEJAMENTO 19.2). Vazio até o E.7:
+# enquanto estiver vazio, nenhum caso pode passar a "aceito". Só se acrescenta com aprovação registrada.
+TOLERANCIAS_APROVADAS: tuple[str, ...] = ()
 
 PERFIL_2014 = PERFIS_NORMA[1]
 _CASO = re.compile(r"^CT-(C\d+|\d{2}[a-z]?)$")
@@ -68,6 +76,13 @@ class Assinatura:
 
 
 @dataclass(frozen=True)
+class Aceite:
+    por: str
+    data: str               # AAAA-MM-DD
+    conteudo: str           # hash_conteudo do manifesto aceito (sem o próprio aceite)
+
+
+@dataclass(frozen=True)
 class Manifesto:
     caso: str
     titulo: str
@@ -86,9 +101,10 @@ class Manifesto:
     entrada_estructo: Fonte | None = None
     extrator: str = ""                                            # módulo de estructo/tqs (E.9)
     tolerancias: str = ""                                         # referência das tolerâncias aprovadas (E.7)
+    build_estructo: str = ""                                      # commit ou versão do Estructo comparado
     limitacoes: tuple[str, ...] = ()
     conferencia: Assinatura | None = None
-    aceite: Assinatura | None = None
+    aceite: Aceite | None = None
     repositorio: str = REPOSITORIO
     formato: int = FORMATO
 
@@ -96,6 +112,53 @@ class Manifesto:
     def familia(self) -> str:
         """Família da baseline: uma por versão do TQS (19.2)."""
         return f"TQS {self.versao_tqs}"
+
+
+_TEXTOS = ("caso", "titulo", "versao_tqs", "revisao_tqs", "licenca_tqs", "modelo", "perfil_normativo", "estado",
+           "extrator", "tolerancias", "build_estructo", "repositorio")
+_LISTAS = ("niveis", "modulos", "limitacoes")
+_MAPAS = ("criterios", "unidades_origem")
+
+
+def _e_texto(v) -> bool:
+    return isinstance(v, str)
+
+
+def _problemas_tipos(m: Manifesto) -> list[str]:
+    """Tipos exatos de cada campo (bool não passa por número)."""
+    erros = []
+    for c in _TEXTOS:
+        if not _e_texto(getattr(m, c)):
+            erros.append(f"{c}: esperado texto")
+    for c in _LISTAS:
+        v = getattr(m, c)
+        if not isinstance(v, tuple) or not all(_e_texto(x) for x in v):
+            erros.append(f"{c}: esperado uma lista de textos")
+    for c in _MAPAS:
+        v = getattr(m, c)
+        if not isinstance(v, dict) or not all(_e_texto(k) and _e_texto(x) for k, x in v.items()):
+            erros.append(f"{c}: esperado um objeto de textos")
+    if m.fator_tf_kn is not None and type(m.fator_tf_kn) is not float:
+        erros.append("fator_tf_kn: esperado número")
+    if type(m.formato) is not int:
+        erros.append("formato: esperado inteiro")
+    fontes = m.fontes if isinstance(m.fontes, tuple) else None
+    if fontes is None or not all(isinstance(f, Fonte) for f in fontes):
+        erros.append("fontes: esperado uma lista de fontes")
+        fontes = ()
+    if m.entrada_estructo is not None and not isinstance(m.entrada_estructo, Fonte):
+        erros.append("entrada_estructo: esperado uma fonte")
+    for i, f in enumerate(fontes + ((m.entrada_estructo,) if isinstance(m.entrada_estructo, Fonte) else ()), 1):
+        for c in ("arquivo", "tipo", "sha256", "descricao"):
+            if not _e_texto(getattr(f, c)):
+                erros.append(f"fonte {i}: {c} deve ser texto")
+    if m.conferencia is not None and not (isinstance(m.conferencia, Assinatura)
+                                          and _e_texto(m.conferencia.por) and _e_texto(m.conferencia.data)):
+        erros.append("conferência: 'por' e 'data' em texto")
+    if m.aceite is not None and not (isinstance(m.aceite, Aceite)
+                                     and all(_e_texto(x) for x in (m.aceite.por, m.aceite.data, m.aceite.conteudo))):
+        erros.append("aceite: 'por', 'data' e 'conteudo' em texto")
+    return erros
 
 
 def _data_valida(texto: str) -> bool:
@@ -113,29 +176,31 @@ def _caminho_valido(caminho: str) -> bool:
     return all(parte not in ("", ".", "..") for parte in partes)
 
 
-def _problemas_fonte(f: Fonte, rotulo: str) -> list[str]:
+def _problemas_fonte(f: Fonte, rotulo: str, tipos=TIPOS_FONTE) -> list[str]:
     erros = []
     if not _caminho_valido(f.arquivo):
         erros.append(f"{rotulo}: caminho deve ser relativo ao repositório privado, com '/', sem '..' ({f.arquivo!r})")
     elif _CAMINHO_PROIBIDO.search(f.arquivo):
         erros.append(f"{rotulo}: o LAYERST.DAT do escritório não entra em baseline")
-    if f.tipo not in TIPOS_FONTE:
-        erros.append(f"{rotulo}: tipo {f.tipo!r} desconhecido")
-    if not _SHA.match(f.sha256 or ""):
+    if f.tipo not in tipos:
+        erros.append(f"{rotulo}: tipo {f.tipo!r} desconhecido (esperado {', '.join(tipos)})")
+    if not _SHA.fullmatch(f.sha256):
         erros.append(f"{rotulo}: SHA-256 deve ter 64 dígitos hexadecimais minúsculos")
     return erros
 
 
 def problemas(m: Manifesto) -> list[str]:
     """Lista de problemas do manifesto; vazia quando ele é válido para o estado declarado."""
-    erros: list[str] = []
+    erros = _problemas_tipos(m)
+    if erros:
+        return erros
     if m.formato != FORMATO:
         erros.append(f"formato {m.formato} não suportado (esperado {FORMATO})")
     if m.repositorio != REPOSITORIO:
         erros.append(f"baselines ficam no repositório privado {REPOSITORIO}")
-    if not _CASO.match(m.caso or ""):
+    if not _CASO.fullmatch(m.caso):
         erros.append(f"caso {m.caso!r} fora do padrão CT-nn, CT-nnx ou CT-Cn")
-    if not (m.titulo or "").strip():
+    if not m.titulo.strip():
         erros.append("título vazio")
     if not m.niveis:
         erros.append("informe ao menos um nível de comparação (VAL-00 a VAL-07)")
@@ -146,7 +211,7 @@ def problemas(m: Manifesto) -> list[str]:
         erros.append("nível repetido")
     if m.versao_tqs not in VERSOES_TQS:
         erros.append(f"versão do TQS {m.versao_tqs!r} desconhecida")
-    if not (m.revisao_tqs or "").strip():
+    if not m.revisao_tqs.strip():
         erros.append("revisão/build do TQS vazia")
     if m.licenca_tqs not in LICENCAS_TQS:
         erros.append(f"licença do TQS {m.licenca_tqs!r} desconhecida")
@@ -161,7 +226,7 @@ def problemas(m: Manifesto) -> list[str]:
         return erros
 
     for chave, valor in m.criterios.items():
-        if not str(chave).strip() or not isinstance(valor, str):
+        if not chave.strip():
             erros.append(f"critério {chave!r}: chave e valor em texto, como no TQS")
     for g, u in m.unidades_origem.items():
         if g not in GRANDEZAS:
@@ -177,7 +242,7 @@ def problemas(m: Manifesto) -> list[str]:
     if len(set(arquivos)) != len(arquivos):
         erros.append("fonte repetida")
     if m.entrada_estructo is not None:
-        erros += _problemas_fonte(m.entrada_estructo, "entrada do Estructo")
+        erros += _problemas_fonte(m.entrada_estructo, "entrada do Estructo", (TIPO_ENTRADA_ESTRUCTO,))
     for a, rotulo in ((m.conferencia, "conferência"), (m.aceite, "aceite")):
         if a is not None and (not a.por.strip() or not _data_valida(a.data)):
             erros.append(f"{rotulo}: informe quem e a data AAAA-MM-DD")
@@ -198,11 +263,16 @@ def problemas(m: Manifesto) -> list[str]:
             erros.append("fonte em tf ou kgf precisa do fator tf→kN do TQS conferido (D-17)")
     if ordem >= 3:  # aceito
         if m.aceite is None:
-            erros.append("caso aceito precisa do aceite do Eng. Rodrigo com data")
-        if not m.tolerancias.strip():
-            erros.append("caso aceito precisa da referência das tolerâncias aprovadas (19.2)")
+            erros.append("caso aceito precisa do aceite com quem aceitou e quando")
+        elif m.aceite.conteudo != hash_conteudo(m):
+            erros.append("o manifesto mudou depois do aceite (hash do conteúdo aceito não confere)")
+        if m.tolerancias not in TOLERANCIAS_APROVADAS:
+            erros.append("caso aceito precisa de tolerâncias aprovadas no E.7 (19.2); "
+                         f"{m.tolerancias!r} não está em TOLERANCIAS_APROVADAS")
         if m.entrada_estructo is None:
             erros.append("caso aceito precisa da entrada do Estructo com hash")
+        if not m.build_estructo.strip():
+            erros.append("caso aceito precisa do build do Estructo comparado (commit ou versão)")
         if m.conferencia and m.aceite and _data_valida(m.conferencia.data) and _data_valida(m.aceite.data) \
                 and m.aceite.data < m.conferencia.data:
             erros.append("aceite anterior à conferência")
@@ -230,32 +300,36 @@ def para_dict(m: Manifesto) -> dict:
     return d
 
 
-def _fonte(d, rotulo: str) -> Fonte:
+def _fonte(d, rotulo: str, erros: list[str]):
     if not isinstance(d, dict):
-        raise ManifestoInvalido([f"{rotulo}: esperado um objeto"])
+        erros.append(f"{rotulo}: esperado um objeto")
+        return d
     faltam = {"arquivo", "tipo", "sha256"} - set(d)
-    if faltam:
-        raise ManifestoInvalido([f"{rotulo}: faltam {sorted(faltam)}"])
     extras = set(d) - {"arquivo", "tipo", "sha256", "descricao"}
+    if faltam:
+        erros.append(f"{rotulo}: faltam {sorted(faltam)}")
     if extras:
-        raise ManifestoInvalido([f"{rotulo}: campos desconhecidos {sorted(extras)}"])
-    return Fonte(**d)
+        erros.append(f"{rotulo}: campos desconhecidos {sorted(extras)}")
+    return d if faltam or extras else Fonte(**d)
 
 
-def _assinatura(d, rotulo: str) -> Assinatura | None:
+def _assinatura(d, rotulo: str, classe, erros: list[str]):
     if d is None:
         return None
-    if not isinstance(d, dict) or set(d) != {"por", "data"}:
-        raise ManifestoInvalido([f"{rotulo}: esperado {{'por', 'data'}}"])
-    return Assinatura(**d)
+    chaves = set(classe.__dataclass_fields__)
+    if not isinstance(d, dict) or set(d) != chaves:
+        erros.append(f"{rotulo}: esperado {sorted(chaves)}")
+        return d
+    return classe(**d)
 
 
 _OBRIGATORIOS = ("caso", "titulo", "niveis", "versao_tqs", "revisao_tqs", "licenca_tqs", "modelo", "perfil_normativo")
 _CAMPOS = set(Manifesto.__dataclass_fields__)
 
 
-def de_dict(d: dict) -> Manifesto:
-    """Monta e valida o manifesto. Campo desconhecido é erro, para não perder dado em silêncio."""
+def montar(d: dict) -> Manifesto:
+    """Monta o manifesto a partir do JSON, conferindo a estrutura e os tipos, mas sem as regras de
+    estado (use `de_dict` para isso). Serve para calcular o hash do conteúdo antes do aceite."""
     if not isinstance(d, dict):
         raise ManifestoInvalido(["o manifesto deve ser um objeto JSON"])
     erros = [f"falta o campo {c!r}" for c in _OBRIGATORIOS if c not in d]
@@ -263,24 +337,45 @@ def de_dict(d: dict) -> Manifesto:
     if erros:
         raise ManifestoInvalido(erros)
     dados = dict(d)
-    for chave in ("niveis", "modulos", "limitacoes"):
+    for chave in _LISTAS:
         if chave in dados:
             if not isinstance(dados[chave], list):
-                raise ManifestoInvalido([f"{chave}: esperado uma lista"])
-            dados[chave] = tuple(dados[chave])
-    for chave in ("criterios", "unidades_origem"):
-        if chave in dados and not isinstance(dados[chave], dict):
-            raise ManifestoInvalido([f"{chave}: esperado um objeto"])
-    dados["fontes"] = tuple(_fonte(f, f"fonte {i}") for i, f in enumerate(dados.get("fontes", []), 1))
+                erros.append(f"{chave}: esperado uma lista")
+            else:
+                dados[chave] = tuple(dados[chave])
+    fontes = dados.get("fontes", [])
+    if not isinstance(fontes, list):
+        erros.append("fontes: esperado uma lista")
+    else:
+        dados["fontes"] = tuple(_fonte(f, f"fonte {i}", erros) for i, f in enumerate(fontes, 1))
     if dados.get("entrada_estructo") is not None:
-        dados["entrada_estructo"] = _fonte(dados["entrada_estructo"], "entrada do Estructo")
-    dados["conferencia"] = _assinatura(dados.get("conferencia"), "conferência")
-    dados["aceite"] = _assinatura(dados.get("aceite"), "aceite")
-    return validar(Manifesto(**dados))
+        dados["entrada_estructo"] = _fonte(dados["entrada_estructo"], "entrada do Estructo", erros)
+    dados["conferencia"] = _assinatura(dados.get("conferencia"), "conferência", Assinatura, erros)
+    dados["aceite"] = _assinatura(dados.get("aceite"), "aceite", Aceite, erros)
+    fator = dados.get("fator_tf_kn")
+    if type(fator) is int:  # 10 e 10.0 são o mesmo fator e têm de dar o mesmo hash
+        dados["fator_tf_kn"] = float(fator)
+    if erros:
+        raise ManifestoInvalido(erros)
+    m = Manifesto(**dados)
+    erros = _problemas_tipos(m)
+    if erros:
+        raise ManifestoInvalido(erros)
+    return m
+
+
+def de_dict(d: dict) -> Manifesto:
+    """Monta e valida o manifesto. Campo desconhecido é erro, para não perder dado em silêncio."""
+    return validar(montar(d))
 
 
 def texto_canonico(m: Manifesto) -> str:
     return json.dumps(para_dict(m), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def hash_conteudo(m: Manifesto) -> str:
+    """SHA-256 do manifesto sem o aceite: é o que o aceite assina."""
+    return hash_manifesto(replace(m, aceite=None))
 
 
 def hash_manifesto(m: Manifesto) -> str:

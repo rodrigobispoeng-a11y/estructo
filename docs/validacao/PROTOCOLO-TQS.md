@@ -54,6 +54,8 @@ comparáveis:
 5. **Unidades de origem** por grandeza, com os nomes de `estructo.unidades` (ADR-0001). Saída em
    tf ou kgf exige o **fator tf→kN usado pelo TQS**, conferido no caso (DUVIDAS D-17): 9,80665
    ou 10. Sem isso, o caso não passa de "executado".
+6. **Família anterior.** Ligar uma família nova à anterior (V22 → V25, por exemplo) e mostrar o que
+   mudou entre elas é trabalho do comparador, não do manifesto: cada manifesto descreve uma família só.
 
 Modelos não compatibilizados são registrados como comparação de idealizações, e não como
 aprovação ou reprovação do solver. Um parâmetro do TQS indisponível vira limitação no manifesto.
@@ -68,6 +70,10 @@ aprovação ou reprovação do solver. Um parâmetro do TQS indisponível vira l
 | `dxf` | Desenho exportado em DXF | Geometria, cotas e armação (VAL-06, VAL-07) |
 | `transcricao` | Valor transcrito à mão de tela ou relatório, conferido | Só quando não há outra fonte, poucos valores |
 | `captura` | Imagem de tela | Só inspeção; nunca fonte de milhares de valores |
+| `modelo_tqs` | O edifício do TQS como salvo (zip), em `modelo/` | Só para reprocessar; não se lê dele número nenhum |
+
+A entrada do Estructo (`entrada_estructo`) tem tipo próprio, `estructo`, que não serve para as fontes
+do TQS.
 
 Nunca se decifra arquivo proprietário do TQS (`.TQS`, `.BIN`, `.FDB`, `.DAT` binário). Só
 formatos textuais documentados, DXF e o Python oficial da V25.
@@ -75,6 +81,12 @@ formatos textuais documentados, DXF e o Python oficial da V25.
 Cada fonte tem caminho relativo dentro do repositório privado e SHA-256. A função
 `conferir_fontes` refaz os hashes e acusa arquivo ausente ou alterado: **baseline é imutável**.
 Uma correção vira arquivo novo e manifesto novo, e o histórico fica.
+
+O aceite guarda o hash do conteúdo do manifesto (tudo menos o próprio aceite). Qualquer edição depois
+do aceite, inclusive de uma limitação ou do build do Estructo, faz o manifesto ser recusado até um
+novo aceite. Os hashes da extração, dos resultados do Estructo e do relatório de divergências entram
+com os extratores (E.9) e o comparador; até lá o manifesto amarra só as fontes do TQS, o modelo do
+TQS e a entrada do Estructo.
 
 ## 5. Organização do repositório privado
 
@@ -98,10 +110,11 @@ estructo-baselines/
 | `rascunho` | Identificação, níveis, versão, revisão e licença do TQS, modelo, perfil | Agente |
 | `executado` | Ao menos uma fonte com hash; unidades de origem | Agente, depois de o Eng. Rodrigo rodar e exportar |
 | `conferido` | Quem conferiu e quando; extrator (se a fonte for listagem ou exportação); fator tf→kN (se a fonte estiver em tf ou kgf) | Eng. Rodrigo |
-| `aceito` | Aceite com data, igual ou posterior à conferência; referência das tolerâncias aprovadas (E.7); entrada do Estructo com hash; toda limitação justificada (`Justificada: ...`) | Eng. Rodrigo |
+| `aceito` | Aceite com data, igual ou posterior à conferência, e com o hash do conteúdo aceito; tolerâncias que constem do registro `TOLERANCIAS_APROVADAS` (vazio até o E.7, então hoje nenhum caso é aceito); entrada do Estructo com hash; build do Estructo comparado (commit ou versão); toda limitação justificada (`Justificada: ...`) | Eng. Rodrigo |
 
-O esquema recusa o manifesto que não cumpre o estado declarado. O aceite fora do estado `aceito`
-também é recusado.
+O esquema recusa o manifesto que não cumpre o estado declarado, e também o JSON com tipo errado em
+qualquer campo. O aceite fora do estado `aceito` também é recusado. O esquema não confere o nome de
+quem assina; quem aceita é o Eng. Rodrigo, por este protocolo.
 
 ## 7. Comparação e divergências
 

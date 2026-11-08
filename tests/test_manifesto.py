@@ -12,6 +12,14 @@ from estructo.validacao import manifesto as mf
 
 SHA_ABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 SHA_X = "0" * 63 + "1"
+TOL = "docs/validacao/TOLERANCIAS.md v1"
+TOLERANCIAS_REAIS = mf.TOLERANCIAS_APROVADAS  # antes de qualquer monkeypatch
+
+
+@pytest.fixture(autouse=True)
+def tolerancias_ficticias(monkeypatch):
+    """Os testes de aceite usam uma referência fictícia; a real fica vazia até o E.7."""
+    monkeypatch.setattr(mf, "TOLERANCIAS_APROVADAS", (TOL,))
 
 
 def base(**mudancas):
@@ -37,13 +45,20 @@ def executado(**mudancas):
     return d
 
 
-def aceito(**mudancas):
+def assinar(d, data="2026-11-21"):
+    m = mf.montar({k: v for k, v in d.items() if k != "aceite"})
+    return {"por": "Eng. Rodrigo", "data": data, "conteudo": mf.hash_conteudo(m)}
+
+
+def aceito(data_aceite="2026-11-21", **mudancas):
+    """Caso aceito; o aceite é assinado depois das mudanças, salvo se a mudança é o próprio aceite."""
     d = executado(estado="aceito", extrator="estructo.tqs.reacoes", fator_tf_kn=9.80665,
                   conferencia={"por": "Eng. Rodrigo", "data": "2026-11-20"},
-                  aceite={"por": "Eng. Rodrigo", "data": "2026-11-21"},
-                  tolerancias="docs/validacao/TOLERANCIAS.md v1",
-                  entrada_estructo={"arquivo": "CT-03/estructo/entrada.estructo", "tipo": "exportacao", "sha256": SHA_X})
+                  tolerancias=TOL, build_estructo="f966af6",
+                  entrada_estructo={"arquivo": "CT-03/estructo/entrada.estructo", "tipo": "estructo", "sha256": SHA_X})
     d.update(mudancas)
+    if "aceite" not in mudancas:
+        d["aceite"] = assinar(d, data_aceite)
     return d
 
 
@@ -59,7 +74,8 @@ def test_caso_aceito_completo_valido():
 
 
 @pytest.mark.parametrize("caso,ok", [("CT-03", True), ("CT-17b", True), ("CT-C1", True), ("CT-C12", True),
-                                     ("CT-3", False), ("ct-03", False), ("CT-C", False), ("CT-03-x", False)])
+                                     ("CT-3", False), ("ct-03", False), ("CT-C", False), ("CT-03-x", False),
+                                     ("CT-03\n", False), ("CT-C1\n", False)])
 def test_identificador_do_caso(caso, ok):
     assert (mf.problemas(mf.Manifesto(**{**base(caso=caso), "niveis": ("VAL-00",)})) == []) is ok
 
@@ -119,6 +135,8 @@ def test_layerst_nao_entra_em_baseline():
     ({"arquivo": "a.lst", "tipo": "binario", "sha256": SHA_ABC}, "tipo 'binario'"),
     ({"arquivo": "a.lst", "tipo": "listagem", "sha256": SHA_ABC.upper()}, "SHA-256"),
     ({"arquivo": "a.lst", "tipo": "listagem", "sha256": "abc"}, "SHA-256"),
+    ({"arquivo": "a.lst", "tipo": "listagem", "sha256": SHA_ABC + "\n"}, "SHA-256"),
+    ({"arquivo": "a.lst", "tipo": "estructo", "sha256": SHA_ABC}, "tipo 'estructo'"),
 ])
 def test_fonte_invalida(fonte, trecho):
     with pytest.raises(mf.ManifestoInvalido) as e:
@@ -175,10 +193,14 @@ def test_data_da_conferencia(data):
 
 
 @pytest.mark.parametrize("mudanca,trecho", [
-    ({"aceite": None}, "aceite do Eng. Rodrigo"),
+    ({"aceite": None}, "precisa do aceite"),
     ({"tolerancias": ""}, "tolerâncias aprovadas"),
+    ({"tolerancias": "docs/validacao/TOLERANCIAS.md v0 (não aprovada)"}, "TOLERANCIAS_APROVADAS"),
     ({"entrada_estructo": None}, "entrada do Estructo"),
-    ({"aceite": {"por": "Eng. Rodrigo", "data": "2026-11-19"}}, "anterior à conferência"),
+    ({"build_estructo": " "}, "build do Estructo"),
+    ({"data_aceite": "2026-11-19"}, "anterior à conferência"),
+    ({"entrada_estructo": {"arquivo": "CT-03/estructo/entrada.estructo", "tipo": "exportacao", "sha256": SHA_X}},
+     "tipo 'exportacao'"),
     ({"limitacoes": ["Rigidez da ligação não informada"]}, "limitação sem justificativa"),
 ])
 def test_aceite_exige_tudo(mudanca, trecho):
@@ -190,7 +212,7 @@ def test_aceite_exige_tudo(mudanca, trecho):
 def test_limitacao_justificada_nao_impede_aceite_e_aceite_fora_de_estado():
     assert mf.de_dict(aceito(limitacoes=["Justificada: divisor de torção igual nos dois (CT-C3)"]))
     with pytest.raises(mf.ManifestoInvalido, match="não está 'aceito'"):
-        mf.de_dict(executado(aceite={"por": "Eng. Rodrigo", "data": "2026-11-21"}))
+        mf.de_dict(executado(aceite={"por": "Eng. Rodrigo", "data": "2026-11-21", "conteudo": SHA_X}))
 
 
 def test_ida_e_volta_em_json_e_hash_estavel(tmp_path):
@@ -204,7 +226,7 @@ def test_ida_e_volta_em_json_e_hash_estavel(tmp_path):
     # a ordem das chaves no arquivo não muda o hash; qualquer valor muda
     d = json.loads(arq.read_text(encoding="utf-8"))
     assert mf.hash_manifesto(mf.de_dict(dict(reversed(list(d.items()))))) == mf.hash_manifesto(m)
-    assert mf.hash_manifesto(mf.de_dict({**d, "revisao_tqs": "22.9.2"})) != mf.hash_manifesto(m)
+    assert mf.hash_manifesto(mf.montar({**d, "revisao_tqs": "22.9.2"})) != mf.hash_manifesto(m)
 
 
 def test_gravar_recusa_manifesto_invalido(tmp_path):
@@ -236,7 +258,72 @@ def test_conferir_fontes_detecta_baseline_alterada(tmp_path):
 
 def test_dominio_sem_qt():
     import ast, pathlib
-    fonte = pathlib.Path(mf.__file__).read_text(encoding="utf-8")
-    nomes = {n.names[0].name.split(".")[0] for n in ast.walk(ast.parse(fonte)) if isinstance(n, ast.Import)}
-    nomes |= {n.module.split(".")[0] for n in ast.walk(ast.parse(fonte)) if isinstance(n, ast.ImportFrom) and n.module}
+    nomes = set()
+    for arq in pathlib.Path(mf.__file__).parent.glob("*.py"):  # o pacote estructo.validacao inteiro
+        arvore = ast.parse(arq.read_text(encoding="utf-8"))
+        nomes |= {a.name.split(".")[0] for n in ast.walk(arvore) if isinstance(n, ast.Import) for a in n.names}
+        nomes |= {n.module.split(".")[0] for n in ast.walk(arvore) if isinstance(n, ast.ImportFrom) and n.module}
     assert not nomes & {"PySide6", "PyQt5", "PyQt6"}
+
+
+# ------------------------------------------------- revisão 1 do E.5: tipos, aceite e imutabilidade
+
+@pytest.mark.parametrize("mudanca", [
+    {"caso": 3}, {"titulo": 5}, {"revisao_tqs": 22}, {"niveis": [["VAL-00"]]}, {"fontes": None},
+    {"fontes": "a.lst"}, {"extrator": ["x"]}, {"modulos": [1, {}]}, {"limitacoes": [1]}, {"tolerancias": 3},
+    {"formato": True}, {"formato": 1.0}, {"fator_tf_kn": True}, {"fator_tf_kn": "10"},
+    {"unidades_origem": {"forca": ["kN"]}}, {"unidades_origem": "kN"}, {"criterios": {"A": 1}},
+    {"conferencia": {"por": 1, "data": "2026-11-20"}}, {"build_estructo": None},
+    {"fontes": [{"arquivo": 5, "tipo": "listagem", "sha256": SHA_ABC}]},
+    {"fontes": [{"arquivo": "a.lst", "tipo": "listagem", "sha256": 5}]},
+    {"fontes": [{"arquivo": "a.lst", "tipo": "listagem", "sha256": SHA_ABC, "descricao": None}]},
+    {"aceite": {"por": "Eng. Rodrigo", "data": "2026-11-21"}},
+])
+def test_tipo_errado_no_json_vira_manifesto_invalido(mudanca):
+    # nunca TypeError ou AttributeError: o JSON vem de fora e o erro tem de dizer o campo
+    with pytest.raises(mf.ManifestoInvalido):
+        mf.de_dict(executado(**mudanca))
+
+
+def test_tipos_errados_sao_todos_listados_de_uma_vez():
+    with pytest.raises(mf.ManifestoInvalido) as e:
+        mf.de_dict(base(caso=3, titulo=5, extrator=["x"]))
+    assert {"caso: esperado texto", "titulo: esperado texto", "extrator: esperado texto"} <= set(e.value.problemas)
+
+
+def test_fator_inteiro_e_normalizado_e_hash_igual():
+    d = executado(estado="conferido", extrator="estructo.tqs.reacoes",
+                  conferencia={"por": "Eng. Rodrigo", "data": "2026-11-20"})
+    m10, m10f = mf.de_dict({**d, "fator_tf_kn": 10}), mf.de_dict({**d, "fator_tf_kn": 10.0})
+    assert type(m10.fator_tf_kn) is float and mf.hash_manifesto(m10) == mf.hash_manifesto(m10f)
+
+
+def test_hoje_nenhum_caso_pode_ser_aceito(monkeypatch):
+    # até o E.7 aprovar tolerâncias, o registro é vazio e o aceite é recusado
+    assert TOLERANCIAS_REAIS == ()
+    monkeypatch.setattr(mf, "TOLERANCIAS_APROVADAS", TOLERANCIAS_REAIS)
+    with pytest.raises(mf.ManifestoInvalido, match="TOLERANCIAS_APROVADAS"):
+        mf.de_dict(aceito())
+
+
+@pytest.mark.parametrize("mudanca", [{"revisao_tqs": "22.9.2"}, {"limitacoes": ["Justificada: outra"]},
+                                     {"fontes": [{"arquivo": "CT-03/V22/saida/reacoes.lst", "tipo": "listagem",
+                                                  "sha256": SHA_X}]},
+                                     {"build_estructo": "0000000"}, {"tolerancias": TOL, "modulos": ["Pórtico"]}])
+def test_editar_caso_aceito_invalida_o_aceite(mudanca):
+    d = aceito()
+    assert mf.de_dict(d)
+    with pytest.raises(mf.ManifestoInvalido, match="mudou depois do aceite"):
+        mf.de_dict({**d, **mudanca})
+
+
+def test_aceite_assina_o_conteudo_sem_o_aceite():
+    m = mf.de_dict(aceito())
+    assert m.aceite.conteudo == mf.hash_conteudo(m) != mf.hash_manifesto(m)
+
+
+def test_modelo_tqs_e_fonte_aceita():
+    m = mf.de_dict(executado(fontes=[
+        {"arquivo": "CT-03/V22/saida/reacoes.lst", "tipo": "listagem", "sha256": SHA_ABC},
+        {"arquivo": "CT-03/V22/modelo/edificio.zip", "tipo": "modelo_tqs", "sha256": SHA_X}]))
+    assert m.fontes[1].tipo == "modelo_tqs"

@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — E.4 Delta da NBR 6118 2014 → 2023 com a Emenda 1 [validação]
+- `docs/normas/delta-6118-2014-2023.md`: fontes e limites; diferenças dos perfis 2014 e 2023 da instalação do TQS
+  (vento, punção, ancoragem em lajes, pilares, suspensão, sapata mínima, ponderação da protensão), conferidas linha a
+  linha; itens de materiais e durabilidade já conferidos; os itens da Emenda 1 agrupados pelo efeito, com a indicação
+  de quais entram no perfil 2014 de validação. Só números de itens e resumos próprios, sem texto da norma.
+- O texto da edição de 2014 não está no projeto: as mudanças 2014 → 2023 fora do perfil do TQS ficam "a confirmar".
+- Sem código novo.
+- AGUARDA VALIDAÇÃO: Eng. Rodrigo (1) envia o texto da NBR 6118:2014 para a pasta privada ou indica os itens que
+  mudaram em punção, ancoragem em lajes, pilares, suspensão e ponderação da protensão; (2) confirma a origem das
+  dimensões mínimas de sapata do TQS (80 cm e 40 cm); (3) aprova o critério de corte do perfil 2014 (só o que muda
+  grandeza comparada com o TQS).
+
 ## 08/11/2026 — E.3 Hardware de referência
 - `tools/sistema.py --nome <máquina>` grava `docs/hardware/<máquina>.md` com sistema, processador, núcleos lógicos,
   memória, placas de vídeo, telas (resolução física, escala e frequência, pelo Qt) e versões do Python e do Qt. Só

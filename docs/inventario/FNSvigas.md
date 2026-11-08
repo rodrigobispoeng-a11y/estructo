@@ -112,13 +112,13 @@ Não há dependência GPL ou AGPL.
 
 | Componente | Veredito | Condição e gate |
 |---|---|---|
-| `flexao`, `cortante`, `torcao`, `els`, `detalhamento` | **Reaproveitar** como motor de seção de viga (G06) | Namespace próprio. Oráculos do Bastos já existem: trazer os testes junto. Revisar os itens no perfil 2023 + emenda (E.4) e no perfil 2014 para comparar com o TQS |
+| `flexao`, `cortante`, `torcao`, `els`, `detalhamento` | **Reaproveitar** como motor de seção de viga (G10) | Namespace próprio. Oráculos do Bastos já existem: trazer os testes junto. Revisar os itens no perfil 2023 + emenda (E.4) e no perfil 2014 para comparar com o TQS |
 | `esforcos.py` | **Só referência ou teste cruzado** | Viga contínua com EI constante: **não promover a pórtico** (PLANEJAMENTO 9). Serve de oráculo de viga contínua para o solver do G04 |
-| `armacao.py`, `montagem3d.py`, `detalhe_tqs.py` | **Adaptar** para o editor de armaduras (G11) | Medem por fora com arredondamento: separar comprimento geométrico, cotado e de fabricação (11.2). A montagem 3D e a colisão são ponto de partida do G03A |
-| `furos.py` | **Reaproveitar** (G06) | Pequeno, com teste |
+| `armacao.py`, `montagem3d.py`, `detalhe_tqs.py` | **Adaptar** para o detalhamento e o editor de armaduras (G10A, G11) | Medem por fora com arredondamento: separar comprimento geométrico, cotado e de fabricação (11.2). A montagem 3D e a colisão são ponto de partida do G03A |
+| `furos.py` | **Reaproveitar** (G10) | Pequeno, com teste |
 | `protensao_calculo`, `protensao_passiva` | **Adaptar** para o G13 | Escopo: vigas com **monocordoalha engraxada, pós-tração sem aderência**. Não cobre a aderente. As hipóteses abertas estão na lista da `DIMENSIONAMENTO.md` ("Hipóteses a confirmar"): levar para o `DUVIDAS.md` do Estructo antes do G13 |
 | `protensao_tqs` | **Adaptar** para o extrator do TQS (E.9, G04T) | Leitura de DXF do TQS é permitida (formato textual). Os testes precisam de DXF sintético |
-| `protensao_detalhe`, `protensao_dxf`, `protensao_editor`, `protensao_prancha`, `protensao_3d`, `protensao_ifc` | **Referência** para o desenho e o IFC da protensão (G11, G13, G03) | O motor vetorial e o perfil IFC do Estructo são decididos por ADR. A lógica de abertura dos cabos e de ancoragens vale como especificação |
+| `protensao_detalhe`, `protensao_dxf`, `protensao_editor`, `protensao_prancha`, `protensao_3d`, `protensao_ifc` | **Referência** para o desenho e o IFC da protensão (G03, G11A, G13) | O motor vetorial e o perfil IFC do Estructo são decididos por ADR. A lógica de abertura dos cabos e de ancoragens vale como especificação |
 | `dxf.py`, `desenho.py`, `vista3d.py`, `memorial.py` | **Referência** | DXF R12 escrito à mão e SVG. O Estructo terá cena vetorial comum. O memorial serve de modelo de conteúdo (cada expressão com o item da norma) |
 | `projeto.py` | **Referência** | O padrão de validação campo a campo com aviso vale para a migração de formato (G01) |
 | `app.py`, `interface/`, `estilo_*`, `acesso_*` | **Não entra** | Streamlit (PLANEJAMENTO 9: nenhuma tela entra sem reescrita) e controle de acesso do site |

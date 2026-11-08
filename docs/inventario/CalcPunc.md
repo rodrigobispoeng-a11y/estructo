@@ -86,15 +86,15 @@ Não há dependência GPL ou AGPL. **Pillow e numpy não estão no `requirements
 - `acesso_estructocalc.py` lê `SEGREDO_SESSAO`, `SUPABASE_URL`, `SUPABASE_CHAVE_SECRETA`, `CARENCIA_DIAS` e `URL_SITE` de `st.secrets` ou do ambiente. Não há valor gravado no código. **Não entra.**
 - `tests/dados_tqs/FOR0014-TIPO.DXF` e `GREANA01-sem-cabecalho.LST` são **saídas do TQS** de uma obra, com o cabeçalho do cliente removido da listagem. **Não podem vir** para este repositório. Para os testes do extrator (E.9), usar listagem e DXF sintéticos no mesmo formato, ou o `estructo-baselines`.
 - `tests/gabarito/*.txt` são quatro memoriais de um **programa de referência de terceiros** (os testes o chamam assim), usados valor por valor no `CRITERIOS_ALTERNATIVO`. Tratar como saída de terceiro: não copiar sem saber a origem e a licença. **Perguntar ao Eng. Rodrigo** antes de usar como baseline.
-- `referencia/revisao_norma_bibliografia.txt` registra as decisões de interpretação de 19.5. Está em inglês, cita itens da NBR, EN 1992-1-1 e o programa de referência, e aponta um caminho de outra sessão (`/tmp/...`) que não existe mais. Serve de fonte para o `DUVIDAS.md` do Estructo quando a punção entrar (G06).
+- `referencia/revisao_norma_bibliografia.txt` registra as decisões de interpretação de 19.5. Está em inglês, cita itens da NBR, EN 1992-1-1 e o programa de referência, e aponta um caminho de outra sessão (`/tmp/...`) que não existe mais. Serve de fonte para o `DUVIDAS.md` do Estructo quando a punção entrar (G10).
 - O manual em PDF (`docs/manual/`) é material da família. Não entra.
 
 ## 8. Veredito
 
 | Componente | Veredito | Condição e gate |
 |---|---|---|
-| `calculo.py`, `geometria.py` | **Reaproveitar** como motor de punção (G06, lajes lisas) | Namespace próprio. Os oráculos do Melges já existem: trazer os testes junto. As decisões de interpretação (u0 em C, momentos em C, eixo de Wp, sinal de MSd) **precisam virar critério do projeto**, com o padrão conservador registrado no `DUVIDAS.md` |
-| `detalhamento.py` | **Adaptar** para o editor de armaduras (G11) | 3,7 mil linhas, com o desenho misturado ao cálculo das posições. Separar requisito, solução de barras e representação (PLANEJAMENTO 11.2) |
+| `calculo.py`, `geometria.py` | **Reaproveitar** como motor de punção (G10, lajes lisas) | Namespace próprio. Os oráculos do Melges já existem: trazer os testes junto. As decisões de interpretação (u0 em C, momentos em C, eixo de Wp, sinal de MSd) **precisam virar critério do projeto**, com o padrão conservador registrado no `DUVIDAS.md` |
+| `detalhamento.py` | **Adaptar** para o detalhamento e o editor de armaduras (G10A, G11) | 3,7 mil linhas, com o desenho misturado ao cálculo das posições. Separar requisito, solução de barras e representação (PLANEJAMENTO 11.2) |
 | `importacao_tqs/forma.py`, `greana.py`, `montagem.py` | **Base do R1 e do extrator do E.9 (G04T)** | Formatos textuais (DXF, `.LST`): leitura permitida. Generalizar para vigas e pilares (PLANEJAMENTO 9). Preservar a convenção de sinais D47 e o descarte do cabeçalho do cliente. Testes com dados sintéticos |
 | `importacao_tqs/reconhecimento.py`, `previa.py` | **Referência** | O reconhecimento por raster de 2 cm serve à importação de formas do R1. No Estructo, a geometria vem do kernel do G03; avaliar se o raster continua necessário |
 | `importacao_tqs/pavplus.py`, `exportar_tqs.py` | **Adaptar** para a integração com o editor de armação do TQS (R1) | Depende do `MACICOS.PY`, que está fora do repositório. Inventariar o script no PC antes de generalizar |

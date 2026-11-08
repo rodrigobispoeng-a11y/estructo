@@ -21,6 +21,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   conteúdo aceito (editar depois invalida), `build_estructo` exigido no aceite, tipos `modelo_tqs` e `estructo`.
 - Pendências: tolerâncias (E.7) e extratores (E.9) entram depois; hashes da extração, dos resultados e do relatório
   entram com o E.9 e o comparador.
+- Revisão 2 aprovada. Achados baixos corrigidos: LAYERST com espaço ou ponto final, fonte repetida sem diferenciar
+  maiúsculas (e igual à entrada), justificativa vazia, conferência fora de estado, fator enorme, chave repetida no
+  JSON. Ficam na lista: aceite com data futura e dicts mutáveis dentro do manifesto congelado.
 
 ## 08/11/2026 — E.4 Delta da NBR 6118: expressão de kₑ lida no PDF da 2023 [validação]
 - O PDF da 2023 estava na pasta de referências do Eng. Rodrigo (cópia para a pasta privada, fora do repositório).

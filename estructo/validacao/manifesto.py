@@ -172,8 +172,11 @@ def _data_valida(texto: str) -> bool:
 def _caminho_valido(caminho: str) -> bool:
     if not caminho or "\\" in caminho or ":" in caminho:
         return False
+    if any(ord(c) < 32 for c in caminho):
+        return False
     partes = caminho.split("/")
-    return all(parte not in ("", ".", "..") for parte in partes)
+    # no Windows, "x.dat " e "x.dat." abrem o mesmo arquivo que "x.dat"
+    return all(parte not in ("", ".", "..") and not parte.endswith((" ", ".")) for parte in partes)
 
 
 def _problemas_fonte(f: Fonte, rotulo: str, tipos=TIPOS_FONTE) -> list[str]:
@@ -238,9 +241,11 @@ def problemas(m: Manifesto) -> list[str]:
 
     for i, f in enumerate(m.fontes, 1):
         erros += _problemas_fonte(f, f"fonte {i}")
-    arquivos = [f.arquivo for f in m.fontes]
+    arquivos = [f.arquivo.casefold() for f in m.fontes]  # Windows não diferencia maiúsculas
+    if m.entrada_estructo is not None:
+        arquivos.append(m.entrada_estructo.arquivo.casefold())
     if len(set(arquivos)) != len(arquivos):
-        erros.append("fonte repetida")
+        erros.append("fonte repetida (inclusive a entrada do Estructo)")
     if m.entrada_estructo is not None:
         erros += _problemas_fonte(m.entrada_estructo, "entrada do Estructo", (TIPO_ENTRADA_ESTRUCTO,))
     for a, rotulo in ((m.conferencia, "conferência"), (m.aceite, "aceite")):
@@ -276,10 +281,12 @@ def problemas(m: Manifesto) -> list[str]:
         if m.conferencia and m.aceite and _data_valida(m.conferencia.data) and _data_valida(m.aceite.data) \
                 and m.aceite.data < m.conferencia.data:
             erros.append("aceite anterior à conferência")
-        if any(not lim.startswith("Justificada:") for lim in m.limitacoes):
+        if any(not lim.startswith("Justificada:") or not lim[len("Justificada:"):].strip() for lim in m.limitacoes):
             erros.append("limitação sem justificativa aceita impede o aceite (19.1): use 'Justificada: ...'")
     elif m.aceite is not None:
         erros.append("aceite registrado em caso que não está 'aceito'")
+    if ordem < 2 and m.conferencia is not None:
+        erros.append("conferência registrada em caso que não está 'conferido' nem 'aceito'")
     return erros
 
 
@@ -354,7 +361,10 @@ def montar(d: dict) -> Manifesto:
     dados["aceite"] = _assinatura(dados.get("aceite"), "aceite", Aceite, erros)
     fator = dados.get("fator_tf_kn")
     if type(fator) is int:  # 10 e 10.0 são o mesmo fator e têm de dar o mesmo hash
-        dados["fator_tf_kn"] = float(fator)
+        try:
+            dados["fator_tf_kn"] = float(fator)
+        except OverflowError:
+            erros.append("fator_tf_kn: número fora de faixa")
     if erros:
         raise ManifestoInvalido(erros)
     m = Manifesto(**dados)
@@ -383,9 +393,17 @@ def hash_manifesto(m: Manifesto) -> str:
     return hashlib.sha256(texto_canonico(m).encode("utf-8")).hexdigest()
 
 
+def _sem_chave_repetida(pares):
+    chaves = [k for k, _ in pares]
+    repetidas = sorted({k for k in chaves if chaves.count(k) > 1})
+    if repetidas:
+        raise ManifestoInvalido([f"chave repetida no JSON: {repetidas}"])
+    return dict(pares)
+
+
 def ler(caminho: str | Path) -> Manifesto:
     with open(caminho, encoding="utf-8") as fh:
-        return de_dict(json.load(fh))
+        return de_dict(json.load(fh, object_pairs_hook=_sem_chave_repetida))
 
 
 def gravar(m: Manifesto, caminho: str | Path) -> None:

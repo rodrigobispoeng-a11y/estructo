@@ -327,3 +327,38 @@ def test_modelo_tqs_e_fonte_aceita():
         {"arquivo": "CT-03/V22/saida/reacoes.lst", "tipo": "listagem", "sha256": SHA_ABC},
         {"arquivo": "CT-03/V22/modelo/edificio.zip", "tipo": "modelo_tqs", "sha256": SHA_X}]))
     assert m.fontes[1].tipo == "modelo_tqs"
+
+
+# ------------------------------------------------- revisão 2 do E.5: achados baixos
+
+@pytest.mark.parametrize("arquivo", ["CT-03/LAYERST.DAT ", "CT-03/LAYERST.DAT.", "CT-03/a\n.lst"])
+def test_caminho_com_fim_ambiguo_no_windows_ou_controle(arquivo):
+    with pytest.raises(mf.ManifestoInvalido, match="caminho deve ser relativo"):
+        mf.de_dict(executado(fontes=[{"arquivo": arquivo, "tipo": "listagem", "sha256": SHA_ABC}]))
+
+
+def test_fonte_repetida_sem_diferenciar_maiusculas_nem_com_a_entrada():
+    fs = [{"arquivo": "CT-03/a.lst", "tipo": "listagem", "sha256": SHA_ABC},
+          {"arquivo": "ct-03/A.LST", "tipo": "listagem", "sha256": SHA_X}]
+    with pytest.raises(mf.ManifestoInvalido, match="fonte repetida"):
+        mf.de_dict(executado(fontes=fs))
+    with pytest.raises(mf.ManifestoInvalido, match="fonte repetida"):
+        mf.de_dict(aceito(entrada_estructo={"arquivo": "CT-03/V22/saida/reacoes.lst", "tipo": "estructo",
+                                            "sha256": SHA_X}))
+
+
+def test_justificativa_vazia_e_conferencia_fora_de_estado_e_fator_enorme():
+    with pytest.raises(mf.ManifestoInvalido, match="limitação sem justificativa"):
+        mf.de_dict(aceito(limitacoes=["Justificada:  "]))
+    with pytest.raises(mf.ManifestoInvalido, match="conferência registrada"):
+        mf.de_dict(executado(conferencia={"por": "Eng. Rodrigo", "data": "2026-11-20"}))
+    with pytest.raises(mf.ManifestoInvalido, match="fora de faixa"):
+        mf.de_dict(executado(fator_tf_kn=10 ** 400))
+
+
+def test_ler_recusa_chave_repetida(tmp_path):
+    arq = tmp_path / "x.json"
+    texto = json.dumps(base(), ensure_ascii=False)
+    arq.write_text(texto[:-1] + ', "estado": "rascunho", "estado": "aceito"}', encoding="utf-8")
+    with pytest.raises(mf.ManifestoInvalido, match="chave repetida"):
+        mf.ler(arq)

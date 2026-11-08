@@ -473,6 +473,7 @@ class _Grupo(QWidget):
         self.recolhido_botao.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
         self.recolhido_botao.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.recolhido_botao.setAutoRaise(True)
+        self.recolhido_botao.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.recolhido_botao.setToolTip(f"{grupo.nome}: comandos do grupo")
         self.menu_recolhido = QMenu(self.recolhido_botao)
         self.menu_recolhido.aboutToShow.connect(self._montar_menu)

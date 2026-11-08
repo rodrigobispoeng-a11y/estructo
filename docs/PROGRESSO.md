@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — E.3 concluído: ficha do Predator
+- O Eng. Rodrigo rodou `tools/sistema.py --nome predator-helios-300` no notebook; arquivo trazido para
+  `docs/hardware/predator-helios-300.md` (fim de linha convertido para LF). Windows 11, i7-11800H, 16 núcleos lógicos,
+  15,8 GB, Intel UHD + RTX 3070 Laptop, telas 1920 × 1080 a 60 Hz e 144 Hz, Python 3.13.2, PySide6 6.12.0.
+- O G00-ACEITE deixa de listar a ficha como aberta.
+
 ## 08/11/2026 — E.10 [validação] Aceite do G00 e proposta do G01, G02, G05A e G05
 - Pedido do Eng. Rodrigo (08/11/2026): começar o modelador gráfico, o 3D e a geração da grelha e do pórtico espacial.
 - `docs/gates/G00-ACEITE.md`: o que o G00 pede, onde está cada entrega, os abertos que não impedem o G01

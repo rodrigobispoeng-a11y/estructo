@@ -20,8 +20,8 @@ from dataclasses import dataclass, field
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
-    QComboBox, QHBoxLayout, QLabel, QLineEdit, QSplitter, QToolBar, QToolButton, QTreeWidget, QTreeWidgetItem,
-    QVBoxLayout, QWidget,
+    QComboBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QSplitter, QToolBar, QToolButton, QTreeWidget,
+    QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from estructo_ui.janela_principal_util import faixa_aviso
@@ -391,6 +391,22 @@ class PainelItens(QWidget):
         self._linha_caminho = QHBoxLayout(self.caminho)
         self._linha_caminho.setContentsMargins(6, 2, 6, 2)
         self._linha_caminho.setSpacing(0)
+        # caminho sem "Compati…ção" nem corte no começo: as pastas iniciais que não cabem vão para o menu "…"
+        # (como no Explorador do Windows); a pasta atual fica sempre à vista
+        self.botao_reticencias = QToolButton()
+        self.botao_reticencias.setObjectName("reticenciasCaminho")
+        self.botao_reticencias.setText("…")
+        self.botao_reticencias.setAutoRaise(True)
+        self.botao_reticencias.setToolTip("Pastas anteriores")
+        self.botao_reticencias.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.botao_reticencias.setStyleSheet("QToolButton::menu-indicator { image: none; width: 0; }")
+        self.botao_reticencias.setMenu(QMenu(self.botao_reticencias))
+        self.separador_reticencias = QLabel("›")
+        self.separador_reticencias.setObjectName("separadorCaminho")
+        self.caminho.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.botoes_caminho: list[QToolButton] = []
+        self._separadores: list[QLabel | None] = []
+        self._dados_caminho: list[tuple[str, object]] = []
         coluna.addWidget(self.caminho)
         self.busca = QLineEdit()
         self.busca.setObjectName("buscaPasta")
@@ -451,22 +467,83 @@ class PainelItens(QWidget):
     def _montar_caminho(self, caminho: list[tuple[str, object]]) -> None:
         while self._linha_caminho.count():
             w = self._linha_caminho.takeAt(0).widget()
-            if w is not None:
+            if w is not None and w not in (self.botao_reticencias, self.separador_reticencias):
                 w.deleteLater()
-        self.botoes_caminho: list[QToolButton] = []
+        self._linha_caminho.addWidget(self.botao_reticencias)
+        self._linha_caminho.addWidget(self.separador_reticencias)
+        self.botoes_caminho = []
+        self._separadores = []
+        self._dados_caminho = list(caminho)
         for i, (rotulo, dado) in enumerate(caminho):
+            sep = None
             if i:
                 sep = QLabel("›")
                 sep.setObjectName("separadorCaminho")
                 self._linha_caminho.addWidget(sep)
+            self._separadores.append(sep)
             botao = QToolButton()
             botao.setText(rotulo)
             botao.setAutoRaise(True)
             botao.setObjectName("botaoCaminho")
+            botao.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             botao.clicked.connect(lambda _=False, d=dado: self.pastaEscolhida.emit(d))
             self._linha_caminho.addWidget(botao)
             self.botoes_caminho.append(botao)
         self._linha_caminho.addStretch(1)
+        self.caminho.setFixedHeight(max(b.sizeHint().height() for b in [self.botao_reticencias, *self.botoes_caminho])
+                                    + 4)
+        self._encolher_caminho()
+
+    def ocultas_no_caminho(self) -> int:
+        """Quantas pastas do começo do caminho estão no menu "…"."""
+        return sum(1 for b in self.botoes_caminho if b.isHidden())
+
+    def _encolher_caminho(self) -> None:
+        """Esconde as primeiras pastas que não cabem na largura do painel e as põe no menu "…"."""
+        if not self.botoes_caminho:
+            self.botao_reticencias.hide()
+            self.separador_reticencias.hide()
+            return
+        margens = self._linha_caminho.contentsMargins()
+        livre = self.width() - margens.left() - margens.right()
+        larguras = [b.sizeHint().width() + (s.sizeHint().width() if s is not None else 0)
+                    for b, s in zip(self.botoes_caminho, self._separadores)]
+        reserva = self.botao_reticencias.sizeHint().width() + self.separador_reticencias.sizeHint().width()
+        ultimo = self.botoes_caminho[-1]
+        ultimo.setText(self._dados_caminho[-1][0])     # texto inteiro de volta antes de medir
+        ultimo.setToolTip("")
+        larguras[-1] = ultimo.sizeHint().width() + (self._separadores[-1].sizeHint().width()
+                                                    if self._separadores[-1] is not None else 0)
+        ocultas = 0
+        total = sum(larguras)
+        if total > livre:
+            # esconde do começo até caber, mas a pasta atual (a última) sempre fica
+            total = sum(larguras) + reserva
+            while ocultas < len(larguras) - 1 and total > livre:
+                total -= larguras[ocultas]
+                ocultas += 1
+            if ocultas and self._separadores[ocultas] is not None:
+                total -= self._separadores[ocultas].sizeHint().width()   # o "›" do menu ocupa o lugar dele
+        if total > livre:
+            # só a pasta atual já não cabe: encurta com "…" no fim e deixa o nome inteiro na dica
+            nome = self._dados_caminho[-1][0]
+            texto = ultimo.fontMetrics().horizontalAdvance(nome) - (total - livre)
+            ultimo.setText(ultimo.fontMetrics().elidedText(nome, Qt.TextElideMode.ElideRight, max(texto, 0)))
+            ultimo.setToolTip(nome)
+        for i, (b, s) in enumerate(zip(self.botoes_caminho, self._separadores)):
+            b.setVisible(i >= ocultas)
+            if s is not None:
+                s.setVisible(i > ocultas)
+        self.botao_reticencias.setVisible(bool(ocultas))
+        self.separador_reticencias.setVisible(bool(ocultas))
+        menu = self.botao_reticencias.menu()
+        menu.clear()
+        for rotulo, dado in self._dados_caminho[:ocultas]:
+            menu.addAction(rotulo).triggered.connect(lambda _=False, d=dado: self.pastaEscolhida.emit(d))
+
+    def resizeEvent(self, evento) -> None:
+        super().resizeEvent(evento)
+        self._encolher_caminho()
 
     def filtrar(self, texto: str) -> None:
         termo = texto.strip().lower()
@@ -496,7 +573,7 @@ class PainelItens(QWidget):
         return [i.data(0, Qt.ItemDataRole.UserRole).titulo for i in self.produtos_visiveis()]
 
     def caminho_texto(self) -> str:
-        return " › ".join(b.text() for b in self.botoes_caminho)
+        return " › ".join(rotulo for rotulo, _ in self._dados_caminho)
 
     # --- eventos ---------------------------------------------------------------------------
     def _ao_clicar(self, item: QTreeWidgetItem, _coluna: int = 0) -> None:

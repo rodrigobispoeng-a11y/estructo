@@ -6,6 +6,26 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — Rótulos cortados (pedido no aceite da D.3)
+- Pedido do Eng. Rodrigo ao ver as capturas da D.3: "ajuste os títulos dos cartões que estão cortados".
+- Ribbon: em 1366 px a aba Modelo pede 1777 px e o Qt encurtava os rótulos ("Pav…to atual", "Ligar/d…rências").
+  Agora os botões não encolhem e, quando falta largura, os grupos da direita viram um botão com o nome do grupo e
+  um menu com os comandos (como no Revit e no Office); com tela larga, voltam inteiros.
+- Árvore Edifícios sem "…" (recuo menor, coluna do tamanho do texto, rolagem horizontal); caminho da pasta põe as
+  primeiras pastas que não cabem num menu "…" (como no Explorador do Windows) e mantém a pasta atual à vista; título da obra na barra azul nunca encolhe (o ambiente "Etapa › Aba" é que encurta, com o
+  texto inteiro na dica); mensagem de processamento bloqueado mais curta na barra de estado.
+- Testes: `tests/test_rotulos_inteiros.py` (todas as abas de todas as etapas em 1100, 1366 e 1920 px; menu do grupo
+  recolhido com marcação e âncora dos menus; árvore; título da obra; caminho da pasta). Capturas da D.3 refeitas com
+  configurações limpas (`tools/capturar.py` não lê mais as do usuário). Suíte: 607 testes. Revisor: aprovado na
+  rodada 2 (rodada 1 reprovou o caminho cortado no começo).
+- No CI (Windows, offscreen) os botões dos grupos recolhidos medem cerca do dobro do Linux; em 1100 px a aba Modelo
+  fica com todos os grupos recolhidos e ainda passa da largura. Conferir no PC do Eng. Rodrigo em tela estreita.
+- Para a lista: pasta atual mais larga que o painel ainda é recortada sem "…"; largura mínima da janela ~1212 px;
+  "em Ocorrências" saiu da mensagem de estado (fica na dica).
+
+VALIDADO por Eng. Rodrigo em 08/11/2026: aceite da interface (Fases A a D) com o ajuste dos títulos cortados acima.
+Tag `ui-a-aceito`. Próximo: Fase E.
+
 ## 08/11/2026 — D.3 Aceite da interface [validação]
 - Roteiro de teste em `docs/TESTAR.md` (seção D.3) atualizado com tudo o que entrou de D.2I a D.2R: corte
   esquemático, modelador pelo pavimento, pilar e viga no painel Propriedades, abas de lançamento, aba Ver e tema

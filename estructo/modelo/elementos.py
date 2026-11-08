@@ -94,6 +94,8 @@ class Pilar:
     flambagem_y: float = 1.0
     pe_direito_duplo: bool = False
     revisao: int = 0                       # revisão do elemento (H.1); avançada pelo histórico no H.4
+    # H.3: exceções por ocorrência do pavimento tipo: "pavimento_id#n" → {campo: valor}
+    excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def lance(self, pavimento_id: str) -> LancePilar | None:
         return next((lc for lc in self.lances if lc.pavimento_id == pavimento_id), None)
@@ -136,6 +138,7 @@ class Viga:
     pontos: list[tuple[float, float]] = field(default_factory=list)
     apoios: list[str] = field(default_factory=list)
     revisao: int = 0
+    excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
 
 @dataclass
@@ -151,6 +154,7 @@ class Laje:
     rebaixo: float = 0.0               # m, positivo para baixo
     vigas_contorno: list[str] = field(default_factory=list)                # IDs das vigas da planta
     revisao: int = 0
+    excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
 
 @dataclass
@@ -162,6 +166,7 @@ class Abertura:
     laje_id: str = ""
     contorno: list[tuple[float, float]] = field(default_factory=list)       # m
     revisao: int = 0
+    excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
 
 # --- nasce / morre e seções por planta --------------------------------------------------------
@@ -225,6 +230,12 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas):
             antigo, elemento.id = elemento.id, _novo_id()
             mapa[antigo] = elemento.id
+    def _chave(chave: str) -> str:
+        pav_id, _, n = chave.partition("#")
+        return f"{mapa_pavimentos.get(pav_id, '')}#{n}"
+    for elemento in (*edificio.pilares, *(x for pv in edificio.pavimentos for x in (*pv.vigas, *pv.lajes, *pv.aberturas))):
+        if isinstance(elemento.excecoes, dict):      # H.3: a chave leva o id da planta
+            elemento.excecoes = {_chave(k): v for k, v in elemento.excecoes.items()}
     for pav in edificio.pavimentos:
         for viga in pav.vigas:
             viga.apoios = [mapa.get(i, "") for i in viga.apoios]
@@ -250,27 +261,31 @@ def _pontos_do_arquivo(valor: Any) -> Any:
         return valor
 
 
+def _geometria_do_arquivo(bruto: dict[str, Any]) -> dict[str, Any]:
+    """Pares do JSON viram tuplas em `pontos`, `contorno` e `furos`, no elemento e nas exceções (H.3)."""
+    if not isinstance(bruto, dict):
+        return bruto
+    bruto = dict(bruto)
+    for campo in ("pontos", "contorno"):
+        if campo in bruto:
+            bruto[campo] = _pontos_do_arquivo(bruto[campo])
+    if isinstance(bruto.get("furos"), list):
+        bruto["furos"] = [_pontos_do_arquivo(f) for f in bruto["furos"]]
+    if isinstance(bruto.get("excecoes"), dict):
+        bruto["excecoes"] = {k: _geometria_do_arquivo(v) for k, v in bruto["excecoes"].items()}
+    return bruto
+
+
 def construir_viga(dados: dict[str, Any], construir) -> Viga:
-    bruto = dict(dados)
-    if "pontos" in bruto:
-        bruto["pontos"] = _pontos_do_arquivo(bruto["pontos"])
-    return construir(Viga, bruto, "viga")
+    return construir(Viga, _geometria_do_arquivo(dados), "viga")
 
 
 def construir_laje(dados: dict[str, Any], construir) -> Laje:
-    bruto = dict(dados)
-    if "contorno" in bruto:
-        bruto["contorno"] = _pontos_do_arquivo(bruto["contorno"])
-    if isinstance(bruto.get("furos"), list):
-        bruto["furos"] = [_pontos_do_arquivo(f) for f in bruto["furos"]]
-    return construir(Laje, bruto, "laje")
+    return construir(Laje, _geometria_do_arquivo(dados), "laje")
 
 
 def construir_abertura(dados: dict[str, Any], construir) -> Abertura:
-    bruto = dict(dados)
-    if "contorno" in bruto:
-        bruto["contorno"] = _pontos_do_arquivo(bruto["contorno"])
-    return construir(Abertura, bruto, "abertura")
+    return construir(Abertura, _geometria_do_arquivo(dados), "abertura")
 
 
 # --- validação ---------------------------------------------------------------------------------

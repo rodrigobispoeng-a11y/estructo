@@ -415,6 +415,7 @@ def validar(projeto: Projeto) -> list[Problema]:
             if not isinstance(pav.repeticoes, int) or isinstance(pav.repeticoes, bool) or pav.repeticoes < 1:
                 p.append(Problema(ERRO, f"{b}.repeticoes", f"{pav.nome}: repetições deve ser inteiro ≥ 1."))
         from estructo.modelo.elementos import validar_abertura, validar_laje, validar_pilar, validar_relacoes, validar_viga
+        from estructo.modelo.pavimento_tipo import validar_excecoes
         nomes_pilares = [pl.nome for pl in e.pilares]
         for k, pilar in enumerate(e.pilares):
             p.extend(validar_pilar(e, pilar, f"{base}.pilares[{k}]"))
@@ -461,6 +462,7 @@ def validar(projeto: Projeto) -> list[Problema]:
                 if abertura.nome and nomes_aberturas.count(abertura.nome) > 1:
                     p.append(Problema(ERRO, f"{ba}.nome", f"{pav.nome}: nome de abertura repetido ({abertura.nome})."))
         p.extend(validar_relacoes(e, base))
+        p.extend(validar_excecoes(e, base))
         ordenados = sorted((x for x in e.pavimentos if _finito(x.cota) and _finito(x.altura)
                             and isinstance(x.repeticoes, int)), key=lambda x: x.cota)
         for baixo, cima in zip(ordenados, ordenados[1:]):

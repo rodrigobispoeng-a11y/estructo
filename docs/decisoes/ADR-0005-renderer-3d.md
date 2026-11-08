@@ -1,5 +1,5 @@
 # ADR-0005 — Renderer 3D
-Estado: Proposto (decisão final depois do ensaio I.2) | Data: 08/11/2026 | Gate: G02
+Estado: Aprovado o caminho por Eng. Rodrigo em 08/11/2026 (ensaio VTK × three.js); a escolha final do renderer volta para aprovação com o resultado do ensaio I.2 | Proposto em: 08/11/2026 | Gate: G02
 
 ## Problema
 O 3D faz parte do lançamento (PLANEJAMENTO 5) e depois vira o visualizador de armaduras e de

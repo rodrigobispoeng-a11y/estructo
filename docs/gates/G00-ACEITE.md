@@ -1,6 +1,6 @@
 # Aceite do G00 — Inventário, protocolo TQS e decisões de base
 
-**08/11/2026 • Item E.10 do ROADMAP • PLANEJAMENTO 16 • Estado: aguarda o Eng. Rodrigo**
+**08/11/2026 • Item E.10 do ROADMAP • PLANEJAMENTO 16 • Estado: ACEITO pelo Eng. Rodrigo em 08/11/2026, com as cinco decisões da seção 4**
 
 O G00 pede (PLANEJAMENTO 16): origens, unidades canônicas (ADR), casos, formato de baseline, hardware
 de referência e licenças. Este documento diz o que foi entregue, onde está e o que fica aberto sem

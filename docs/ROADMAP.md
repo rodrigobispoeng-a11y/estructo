@@ -91,7 +91,7 @@ Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, s
 ## Fase H — G01: elementos, comandos, desfazer e arquivo de projeto (proposta de 08/11/2026)
 Pedido do Eng. Rodrigo em 08/11/2026: começar o modelador gráfico, o 3D e a geração da grelha e do
 pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G01) → I (G02) → J (G05A) → K (G05, sem esforços).
-- [ ] H.1 Elementos físicos com ID e revisão (contrato PhysicalElement, PLANEJAMENTO 8.1 e 8.2): pilar e viga revistos, laje (contorno poligonal, furos, espessura, rebaixo) e abertura; relações por ID (viga apoiada em pilar ou viga, laje contornada por vigas); validação com testes
+- [x] H.1 Elementos físicos com ID e revisão (contrato PhysicalElement, PLANEJAMENTO 8.1 e 8.2): pilar e viga revistos, laje (contorno poligonal, furos, espessura, rebaixo) e abertura; relações por ID (viga apoiada em pilar ou viga, laje contornada por vigas); validação com testes
 - [ ] H.2 Comandos de domínio transacionais (criar, alterar, apagar, mover, copiar) que devolvem uma diferença (criados, alterados com antes e depois, apagados); rollback quando a validação recusa; desfazer e refazer no domínio, ligados ao `QUndoStack` na borda
 - [ ] H.3 Pavimento tipo: um elemento do tipo vale em todas as ocorrências; editar uma ocorrência isolada cria uma exceção visível (PLANEJAMENTO 5.1)
 - [ ] H.4 Revisões e snapshots imutáveis (PLANEJAMENTO 8.3): cada comando confirmado avança a revisão; um snapshot congelado da revisão r não muda quando o modelo vai a r+1; teste de que um resultado de r42 é identificado como r42 com o modelo em r43

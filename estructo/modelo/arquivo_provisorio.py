@@ -19,7 +19,7 @@ from estructo.modelo.emissao import Folha
 from estructo.modelo.pranchas import CriteriosPranchas
 from estructo.modelo.registro_processamento import RegistroProcessamento
 from estructo.modelo.vento import Vento
-from estructo.modelo.elementos import Viga, construir_pilar
+from estructo.modelo.elementos import construir_abertura, construir_laje, construir_pilar, construir_viga
 from estructo.modelo.titulos import PadraoTitulo
 from estructo.vistas import ModeloVista
 from estructo.modelo import (
@@ -54,8 +54,13 @@ def _construir(classe, dados: dict[str, Any], caminho: str):
 def _com_vigas(pavimento: Any, caminho: str) -> Any:
     if not isinstance(pavimento, dict):
         return pavimento                    # _construir acusa o erro
-    return {**pavimento, "vigas": [_construir(Viga, v, f"{caminho}.vigas[{j}]")
-                                   for j, v in enumerate(pavimento.get("vigas", []))]}
+    def construtor(sub: str):
+        return lambda c, d, cam: _construir(c, d, f"{caminho}.{sub}")
+    return {**pavimento,
+            "vigas": [construir_viga(v, construtor(f"vigas[{j}]")) for j, v in enumerate(pavimento.get("vigas", []))],
+            "lajes": [construir_laje(lj, construtor(f"lajes[{j}]")) for j, lj in enumerate(pavimento.get("lajes", []))],
+            "aberturas": [construir_abertura(a, construtor(f"aberturas[{j}]"))
+                          for j, a in enumerate(pavimento.get("aberturas", []))]}
 
 
 def de_dicionario(dados: dict[str, Any]) -> Projeto:

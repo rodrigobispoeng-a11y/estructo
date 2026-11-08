@@ -654,10 +654,12 @@ class JanelaEdificio(QDialog):
         e.anotacoes = copy.deepcopy(self.original.anotacoes)
         e.folhas = copy.deepcopy(self.original.folhas)
         e.processamento = copy.deepcopy(self.original.processamento)   # só a execução grava (D.2P)
-        # pilares e vigas não se editam aqui: seguem do original, pelos ids das plantas (D.2K)
-        vigas = {p.id: p.vigas for p in self.original.pavimentos}
+        # elementos não se editam aqui: seguem do original, pelos ids das plantas (D.2K, H.1)
+        originais = {p.id: p for p in self.original.pavimentos}
         for pav in e.pavimentos:
-            pav.vigas = copy.deepcopy(vigas.get(pav.id, []))
+            origem = originais.get(pav.id)
+            for lista in ("vigas", "lajes", "aberturas"):
+                setattr(pav, lista, copy.deepcopy(getattr(origem, lista)) if origem else [])
         e.pilares = copy.deepcopy(self.original.pilares)
         from estructo.modelo.elementos import sincronizar_lances
         for pilar in e.pilares:

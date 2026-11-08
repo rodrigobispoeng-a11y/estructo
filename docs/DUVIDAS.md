@@ -207,3 +207,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   (F.4), ou o Eng. Rodrigo informar o padrão do escritório.
 - RESPONDIDA pelo Eng. Rodrigo em 08/11/2026: seguir a hipótese adotada (unidade de papel = cm, tracejada 10/−3 mm,
   pontilhada 4/−3 mm, eixos com as medidas da tracejada).
+
+## D-20 — Pilar como apoio de viga na planta em que nasce (aberta)
+- Data: 08/11/2026. Item: H.1 (relações por ID), achado do revisor.
+- Pergunta: na planta em que o pilar nasce, ele pode ser apoio de uma viga dessa planta? Para pilar que nasce na
+  fundação (viga baldrame) parece que sim; para pilar que nasce em viga (transição), a viga carrega o pilar e não é
+  apoiada por ele.
+- Hipótese conservadora adotada (`pilar_alcanca` em `estructo/modelo/elementos.py`): na planta da base, o pilar só
+  apoia viga se não nascer em "Viga" nem em "Laje". Nas demais plantas entre a base e o topo do último lance, apoia.
+- Resolve com: o Eng. Rodrigo confirma a regra do TQS (critério de apoio de viga baldrame e de transição) ou o CT-C2
+  mostra o caso.

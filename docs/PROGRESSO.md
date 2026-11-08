@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — E.7 Proposta de tolerâncias [validação]
+- `docs/validacao/TOLERANCIAS.md`, versão 1, ainda PROPOSTA. Métrica |E − T| ≤ atol + rtol × escala. O atol soma o
+  arredondamento da listagem do TQS e um piso de fração do maior valor do grupo. São 18 grandezas, da geometria
+  (exata a 1 mm) aos desenhos.
+- Valores centrais propostos: somatórios e soma de reações 0,1 %; reações 1 %; esforços em barras e deslocamentos
+  horizontais 2 %; lajes e torção 5 %; γz ±0,01; aço requerido 3 %; comprimentos de barra ±1 cm.
+
+- VALIDADO pelo Eng. Rodrigo em 08/11/2026: tabela aceita; piso do atol pela fração do maior valor do grupo.
+  `TOLERANCIAS_APROVADAS` = ("docs/validacao/TOLERANCIAS.md v1",); o aceite de casos fica liberado.
+
 ## 08/11/2026 — E.6 Mapa dos parâmetros de calibração do TQS
 - `docs/validacao/parametros-calibracao.md`: 20 parâmetros do pórtico, 15 da grelha, 2 de trechos rígidos e os
   arquivos de casos e combinações. Para cada um: chave do TQS, valor padrão da V22 lido na instalação (somente

@@ -110,7 +110,7 @@ estructo-baselines/
 | `rascunho` | Identificação, níveis, versão, revisão e licença do TQS, modelo, perfil | Agente |
 | `executado` | Ao menos uma fonte com hash; unidades de origem | Agente, depois de o Eng. Rodrigo rodar e exportar |
 | `conferido` | Quem conferiu e quando; extrator (se a fonte for listagem ou exportação); fator tf→kN (se a fonte estiver em tf ou kgf) | Eng. Rodrigo |
-| `aceito` | Aceite com data, igual ou posterior à conferência, e com o hash do conteúdo aceito; tolerâncias que constem do registro `TOLERANCIAS_APROVADAS` (vazio até o E.7, então hoje nenhum caso é aceito); entrada do Estructo com hash; build do Estructo comparado (commit ou versão); toda limitação justificada (`Justificada: ...`) | Eng. Rodrigo |
+| `aceito` | Aceite com data, igual ou posterior à conferência, e com o hash do conteúdo aceito; tolerâncias que constem do registro `TOLERANCIAS_APROVADAS` (hoje só `docs/validacao/TOLERANCIAS.md v1`, aprovada em 08/11/2026); entrada do Estructo com hash; build do Estructo comparado (commit ou versão); toda limitação justificada (`Justificada: ...`) | Eng. Rodrigo |
 
 O esquema recusa o manifesto que não cumpre o estado declarado, e também o JSON com tipo errado em
 qualquer campo. O aceite fora do estado `aceito` também é recusado. O esquema não confere o nome de
@@ -120,8 +120,8 @@ quem assina; quem aceita é o Eng. Rodrigo, por este protocolo.
 
 1. O comparador normaliza unidades, eixos, sinais, orientação, estações e posição eixo/face antes
    de comparar.
-2. A métrica é |E − T| ≤ atol + rtol × escala, com tolerâncias por grandeza aprovadas no E.7.
-   Até lá, nenhum caso pode ser aceito.
+2. A métrica é |E − T| ≤ atol + rtol × escala, com tolerâncias por grandeza aprovadas no E.7
+   (`docs/validacao/TOLERANCIAS.md`).
 3. O relatório mostra, para cada valor:
    - a diferença absoluta e a relativa, e os valores do Estructo e do TQS;
    - a posição e a combinação ou etapa;

@@ -18,7 +18,7 @@ TOLERANCIAS_REAIS = mf.TOLERANCIAS_APROVADAS  # antes de qualquer monkeypatch
 
 @pytest.fixture(autouse=True)
 def tolerancias_ficticias(monkeypatch):
-    """Os testes de aceite usam uma referência fictícia; a real fica vazia até o E.7."""
+    """Os testes de aceite usam uma referência fictícia; a real é conferida em test_registro_de_tolerancias."""
     monkeypatch.setattr(mf, "TOLERANCIAS_APROVADAS", (TOL,))
 
 
@@ -298,12 +298,13 @@ def test_fator_inteiro_e_normalizado_e_hash_igual():
     assert type(m10.fator_tf_kn) is float and mf.hash_manifesto(m10) == mf.hash_manifesto(m10f)
 
 
-def test_hoje_nenhum_caso_pode_ser_aceito(monkeypatch):
-    # até o E.7 aprovar tolerâncias, o registro é vazio e o aceite é recusado
-    assert TOLERANCIAS_REAIS == ()
+def test_registro_de_tolerancias(monkeypatch):
+    # E.7: só a versão 1, aprovada pelo Eng. Rodrigo em 08/11/2026; referência fora do registro é recusada
+    assert TOLERANCIAS_REAIS == ("docs/validacao/TOLERANCIAS.md v1",)
     monkeypatch.setattr(mf, "TOLERANCIAS_APROVADAS", TOLERANCIAS_REAIS)
+    assert mf.de_dict(aceito(tolerancias="docs/validacao/TOLERANCIAS.md v1"))
     with pytest.raises(mf.ManifestoInvalido, match="TOLERANCIAS_APROVADAS"):
-        mf.de_dict(aceito())
+        mf.de_dict(aceito(tolerancias="docs/validacao/TOLERANCIAS.md v2"))
 
 
 @pytest.mark.parametrize("mudanca", [{"revisao_tqs": "22.9.2"}, {"limitacoes": ["Justificada: outra"]},

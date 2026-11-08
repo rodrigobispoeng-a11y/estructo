@@ -18,6 +18,9 @@ Estado: Proposto | Data: <dd/mm/aaaa> | Gate: <Gxx>
 ## Condição de revisão
 ```
 
+Propostas em 08/11/2026 (E.10): ADR-0004 formato de projeto, ADR-0005 renderer 3D, ADR-0006
+geometria do modelador e planta de lançamento.
+
 Decisões previstas no PLANEJAMENTO: unidades canônicas e toolkit de interface (Fase A.3),
 formato de projeto (G01), renderer 3D (G02), motor vetorial 2D, kernel geométrico, biblioteca DWG
 e perfil IFC (G03), backend de solver (G04).

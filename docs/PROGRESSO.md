@@ -6,6 +6,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 08/11/2026 — E.10 [validação] Aceite do G00 e proposta do G01, G02, G05A e G05
+- Pedido do Eng. Rodrigo (08/11/2026): começar o modelador gráfico, o 3D e a geração da grelha e do pórtico espacial.
+- `docs/gates/G00-ACEITE.md`: o que o G00 pede, onde está cada entrega, os abertos que não impedem o G01
+  (E.9b, ficha do Predator, F.1, F.4, D-16, D-18, D-19) e a mudança de ordem em relação ao D-01 (R1 adiado).
+- ROADMAP: fases H (G01), I (G02), J (G05A) e K (G05 sem esforços), cada uma com aceite `[validação]`.
+- ADRs propostos (estado Proposto):
+  - ADR-0004: projeto num pacote SQLite com diferenças e revisões; resultados em arrays por hash ao lado;
+  - ADR-0005: ensaio VTK × QWebEngine com three.js no Predator, escolha pela medida, inclinação VTK;
+  - ADR-0006: sólidos por extrusão em numpy e planta de lançamento em `QGraphicsView`, kernel e motor
+    vetorial continuam no G03.
+- Sem código novo.
+- AGUARDA VALIDAÇÃO: Eng. Rodrigo aceitar o G00 (tag `g00-aceito`), confirmar a ordem G01 → G02 → G05A → G05
+  adiando o R1, e aprovar ou corrigir os ADR-0004, ADR-0005 e ADR-0006.
+
 ## 08/11/2026 — F.2 e F.3: catálogo de estilos de armação e formatador de ferros (texto puro)
 - Ordem do Eng. Rodrigo (08/11/2026, decisão no thread): adiantar F.2 e F.3 enquanto ele processa o CT-17 no TQS.
   O F.1 [validação] continua aberto; nada aqui depende das dúvidas D-05 a D-08.

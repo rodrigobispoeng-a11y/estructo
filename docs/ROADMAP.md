@@ -86,7 +86,45 @@ Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, s
 - [x] E.8 [validação] Roteiros dos casos CT-C1 a CT-C5 e CT-01 a CT-04 para o Eng. Rodrigo modelar no TQS V22. Avaliar antes os edifícios de exemplo do TQS em `C:\TQSW\USUARIO\TESTE` como casos prontos (`docs/inventario/TQSW.md` 2.9)
 - [x] E.9 Extratores das listagens do TQS em `estructo/tqs/`, com testes em listagens sintéticas: primeiro extrator, reações de pilares do `GREANA01.LST` (vindo do CalcPunc), com casas impressas e fator tf→kN do caso
 - [ ] E.9b Extratores das demais listagens (pórtico espacial: esforços, deslocamentos, γz; grelha: esforços e flechas) a partir das listagens reais do CT-17 (`MODELO-PADRÃO-ESTRUCTO`), anonimizadas em sintéticas. Depende de o Eng. Rodrigo processar o modelo no TQS V22 (em 08/11/2026 a pasta ainda não tinha listagens)
-- [ ] E.10 [validação] Aceite do G00 e proposta detalhada do G01 e do G02 neste ROADMAP. Tag `g00-aceito`
+- [ ] E.10 [validação] Aceite do G00 e proposta detalhada do G01 e do G02 neste ROADMAP. Tag `g00-aceito`. Material em `docs/gates/G00-ACEITE.md`; fases H a K abaixo; ADR-0004 a ADR-0006 propostos
+
+## Fase H — G01: elementos, comandos, desfazer e arquivo de projeto (proposta de 08/11/2026)
+Pedido do Eng. Rodrigo em 08/11/2026: começar o modelador gráfico, o 3D e a geração da grelha e do
+pórtico. Ordem proposta: H (G01) → I (G02) → J (G05A) → K (G05, sem esforços). Depende do aceite E.10.
+- [ ] H.1 Elementos físicos com ID e revisão (contrato PhysicalElement, PLANEJAMENTO 8.1 e 8.2): pilar e viga revistos, laje (contorno poligonal, furos, espessura, rebaixo) e abertura; relações por ID (viga apoiada em pilar ou viga, laje contornada por vigas); validação com testes
+- [ ] H.2 Comandos de domínio transacionais (criar, alterar, apagar, mover, copiar) que devolvem uma diferença (criados, alterados com antes e depois, apagados); rollback quando a validação recusa; desfazer e refazer no domínio, ligados ao `QUndoStack` na borda
+- [ ] H.3 Pavimento tipo: um elemento do tipo vale em todas as ocorrências; editar uma ocorrência isolada cria uma exceção visível (PLANEJAMENTO 5.1)
+- [ ] H.4 Diferenças alimentando a invalidação (G.1, PRC-03, PRC-04): forma alterada marca processamento e pranchas como desatualizados
+- [ ] H.5 Arquivo de projeto pelo ADR-0004 (depois de aprovado): gravar e abrir, gravação atômica, recuperação depois de queda, migração do JSON provisório mantendo os IDs, medição no edifício sintético de 10 pavimentos
+- [ ] H.6 [validação] Aceite do G01: roteiro em `docs/TESTAR.md`
+
+## Fase I — G02: renderer 3D e vista 3D do modelo
+- [ ] I.1 Interface `Cena3D` (aplicar diferença, selecionar, cortar, câmera) com renderer nulo para os testes do CI; geometria dos sólidos por extrusão em `estructo/geometria/` (ADR-0006) com oráculo manual de área, volume e centroide
+- [ ] I.2 [validação] Ensaio VTK × QWebEngine com three.js (ADR-0005): conjuntos de 1 mil, 10 mil e 100 mil elementos, percurso repetível, métricas da 14.4, rodado no Predator; relatório `docs/hardware/ensaio-renderer.md`; o Eng. Rodrigo aprova o ADR-0005
+- [ ] I.3 Vista 3D no shell com o renderer escolhido: atualização por diferença, três modos (pavimento isolado, vizinhos esmaecidos, edifício), órbita, pan, zoom ao cursor, enquadrar, cubo de orientação, vistas ortogonais
+- [ ] I.4 Seleção por buffer de IDs, seleção cruzada com árvore e inspector, ocultar, isolar, transparência, plano e caixa de corte
+- [ ] I.5 Teste de desempenho: latência edição→3D por elemento e por pavimento medida e registrada, com limite provisório (O2)
+- [ ] I.6 [validação] Aceite do G02 (G.2 entra aqui na parte de janela própria, cor e transparência)
+
+## Fase J — G05A: modelador de pavimento com 3D simultâneo
+- [ ] J.1 Planta de lançamento em `QGraphicsView` (ADR-0006): pavimento ativo e vizinhos esmaecidos, eixos e grade, zoom e pan, snaps (ponto, interseção, perpendicular, ortogonal, distância digitada)
+- [ ] J.2 Lançar pilares (clique, seção, ângulo, ponto de inserção) e vigas (polilinha entre apoios, seção), com prévia fantasma no 3D
+- [ ] J.3 Lançar lajes: contorno detectado pelas vigas ou desenhado, furos e rebaixos
+- [ ] J.4 Editar pelos comandos da D.2L: mover, copiar, girar, espelhar, esticar, apagar, propriedades no inspector
+- [ ] J.5 Planta, elevação e 3D lado a lado em tempo real (G.3, MOD-05)
+- [ ] J.6 Consistência do lançamento: pilar sem apoio, viga sem apoio, laje aberta, nós quase coincidentes, como marcadores clicáveis na planta e no 3D (5.1, MOD-04)
+- [ ] J.7 [validação] Aceite do G05A: cenário da 5.3 (20 pilares, 30 vigas, lajes com furo e rebaixo, 10 pavimentos, edição no tipo e numa ocorrência, desfazer tudo) sem divergência e dentro das latências
+
+## Fase K — G05: modelo analítico, pórtico espacial e grelhas (sem esforços)
+Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G04) e da comparação com o TQS.
+- [ ] K.1 [validação] Especificação do modelo analítico (contrato AnalysisSnapshot, PLANEJAMENTO 6.2): nós, barras, seções analíticas, eixos locais e sinais, offsets e trechos rígidos, vínculos, diafragma, origem de cada barra no elemento físico; parâmetros do mapa de calibração (E.6) que o gerador precisa
+- [ ] K.2 Gerador do pórtico espacial (Modelo IV): pilares e vigas em barras, nós nas interseções, trechos rígidos, flexibilização viga–pilar, MULAXI e divisor de torção como critérios, apoios na fundação; teste de conectividade com oráculo manual num pórtico pequeno
+- [ ] K.3 Gerador da grelha do pavimento: barras de laje com o espaçamento do critério (D-18), vigas como barras da grelha, apoio nos pilares pela hipótese do critério, largura tributária; teste com oráculo manual numa laje retangular
+- [ ] K.4 Cargas para os geradores: peso próprio, cargas de laje da biblioteca NBR 6120, carga linear em viga; conversão para a grelha preservando resultante e momento; somatórios por caso e por pavimento (TOLERANCIAS item 3)
+- [ ] K.5 Vista analítica no 3D: sólido desligado, barras, nós, vínculos, eixos locais e cargas
+- [ ] K.6 Checagem sem solver: nós soltos, barras sem ligação, grupos desconexos, vínculos redundantes
+- [ ] K.7 Comparar a geometria analítica e os somatórios com o TQS (VAL-01 e VAL-02) nos CT-C, quando o E.9b tiver as listagens
+- [ ] K.8 [validação] Aceite parcial do G05 (gerador e ações; vento fica para depois do G04)
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.

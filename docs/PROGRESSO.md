@@ -16,6 +16,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Sem código novo; suíte do Estructo inalterada (608 testes).
 - Revisor: reprovado na rodada 1 (uma citação de gate sobrou no CalcPunc e duas linhas da matriz não batiam com o
   inventário: `plate.py` e `sondagem_pdf.py`); corrigido, com os itens menores, na rodada 2.
+- Pedido do Eng. Rodrigo: desconsiderar o Nokkentved, que está junto do FundaCalc. `Nokkentved.md` saiu e o conteúdo
+  do `blocos/` (leitura do arquivo de esforços, `Convencao`, simultaneidade, combinações e lacuna de oráculo) foi para
+  `FundaCalc.md`.
 - Próximo: E.3 (hardware de referência).
 
 ## 08/11/2026 — E.1 Inventário dos projetos da família

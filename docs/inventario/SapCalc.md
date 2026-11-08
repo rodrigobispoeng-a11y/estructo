@@ -33,7 +33,7 @@ Tamanho: 90 arquivos `.py` e 478 testes em 41 arquivos. É o app mais maduro da 
 | `settlement.py` | 408 | Recalque imediato por Steinbrenner (forma de Bowles, eq. 5-16) em camadas, com superposição | numpy | `test_placa_recalque`, `test_adensamento` |
 | `correlacoes.py` | 410 | γ, φ, c e E pelo NSPT (Godoy, Cintra, Aoki & Albiero e outros). São correlações **não normativas**, de anteprojeto | — | `test_correlacoes` |
 | `combinacoes.py`, `coerencia.py` | 488, 221 | Gera as combinações a partir dos casos do PORLID, com a fórmula escrita em cada uma, e confere a coerência | — | `test_combinacoes`, `test_coerencia` |
-| `porlid.py` | 413 | Lê o `PORLID.TXT` do TQS (o mesmo formato do Nokkentved) e converte para o contrato | — | `test_porlid` |
+| `porlid.py` | 413 | Lê o `PORLID.TXT` do TQS (o mesmo formato lido pelo `blocos/` do FundaCalc) e converte para o contrato | — | `test_porlid` |
 | `alavanca.py`, `desenho_alavanca.py`, `memorial_alavanca.py` | 837, 908, 714 | Sapata de divisa com viga alavanca (Bastos 2019, 1.10; Campos 2015, 8.4) | reportlab | `test_alavanca` e outros |
 | `armacao.py`, `detalhamento.py`, `forma.py`, `geometry.py` | 1213, 149, 218, 120 | Armação no padrão das pranchas do escritório (TQS), forma retangular ou trapezoidal e geometria plana | numpy | 7, 1, 2, 1 |
 | `cad.py` | 755 | Um modelo de desenho em cm com camadas `SAP-*` e três saídas: SVG, DXF R2010 e PDF | ezdxf, reportlab | 2 |
@@ -53,11 +53,11 @@ Fora do pacote ficam `app.py`, `interface/` (Streamlit, editor de pilares em JS,
   - 10 é a prática usual de lançar as cargas no TQS em kN/10 (`TF_KN_TQS`, **padrão da tela**).
   - 1 é para arquivo já em kN.
   - O VigaCalc e o CalcPunc usam 10. O Estructo usa 9,80665. Divergência registrada no `DUVIDAS.md` (D-17).
-- **Sinais TQS → SapataCalc:** a dedução está no docstring de `porlid.py`, conferida contra a convenção do Nokkentved e a planilha do bloco B21.
+- **Sinais TQS → SapataCalc:** a dedução está no docstring de `porlid.py`, conferida contra a convenção do `blocos/` do FundaCalc e a planilha do bloco B21.
   - N = +Fz (compressão positiva).
   - My = +My_TQS (comprime +x) e Mx = +Mx_TQS (comprime −y).
   - Hx = +Fx e Hy = +Fy.
-  - Mz = +Mz_TQS (mão direita, z para cima), **sem conferência independente**, porque o Nokkentved descarta o Mz.
+  - Mz = +Mz_TQS (mão direita, z para cima), **sem conferência independente**, porque o `blocos/` do FundaCalc descarta o Mz.
   - Os esforços atuam no topo da sapata (z = h).
 - **Eixos:** z para cima, M_O = M_P + r×F, ex = My/N e ey = −Mx/N. O teste do GEO5 documenta a troca de sinal de Mx e Hx para o GEO5, que usa z para baixo.
 - **Norma:** `rules.py` escreve "NBR 6118:2026 (= NBR 6118:2023 + Emenda 1:2026)" e lista os itens que a emenda não alterou. É a mesma leitura do Estructo. NBR 6122:2022 nos critérios geotécnicos.

@@ -72,7 +72,7 @@ Cada janela grava no modelo de domínio de `estructo/` (dataclasses validadas, s
 - [x] E.1 Inventário dos projetos da família, um arquivo por projeto em `docs/inventario/` (origem e versão conferidas, módulos, unidades, sinais, testes rodados, dependências, cópias divergentes, segredos apenas apontados, veredito). Quebrar em sub-itens por projeto: FNSvigas (com protensão), CalcPunc (com `importacao_tqs/` e `exportar_tqs.py`), Nokkentved, SapCalc, FundaCalc e BlocoCalc, MuroCalc e ProCalc. BlocoCalc e ProCalc desconsiderados pelo Eng. Rodrigo em 08/11/2026
   - [x] E.1a FNSvigas/VigaCalc, com protensão (`docs/inventario/FNSvigas.md`)
   - [x] E.1b CalcPunc, com `importacao_tqs/` e `exportar_tqs.py`
-  - [x] E.1c Nokkentved
+  - [x] E.1c Nokkentved: está dentro do FundaCalc (`blocos/`), tratado no E.1e por decisão do Eng. Rodrigo em 08/11/2026
   - [x] E.1d SapCalc
   - [x] E.1e FundaCalc (com as cópias em `fundacalc/apps/`); BlocoCalc desconsiderado
   - [x] E.1f MuroCalc

@@ -114,7 +114,7 @@ Não há dependência GPL ou AGPL.
 | `empuxo`, `estabilidade`, `talude` | **Reaproveitar** em contenções (fora do edifício: tipo de edifício "Muro de arrimo/contenções", etapa Geotecnia: G13, TIP-02) | Já em kN, m e kPa, com oráculos. Trazer os testes |
 | Muro em L e contrafortes (`esforcos`, `dimensionamento`, `detalhamento`, `armadura*`) | **Reaproveitar** no mesmo tipo de edifício (G13) | Flexão por metro: conferir contra o motor de seção do VigaCalc para não ter dois |
 | `cortina/` | **Reaproveitar** em contenções (etapa Geotecnia, G13) | Muito grande (cerca de 15 mil linhas). Trazer por subdomínio, com os oráculos de `VALIDACAO-1.1.0` e `1.2.0` |
-| `estacas`, `bloco_estacas` | **Adaptar** (G10) | Conferir contra o FundaCalc e o Nokkentved (`blocos/`) para unificar o tratamento de estacas |
+| `estacas`, `bloco_estacas` | **Adaptar** (G10) | Conferir contra o FundaCalc (`blocos/` e `calculo.py`) para unificar o tratamento de estacas |
 | `geometria3d`, `ifc` | **Referência** para o IFC do Estructo (G03) | A regra "fonte única da geometria" vale. Falta GlobalId estável e origem/precisão (PLANEJAMENTO 9) |
 | `dxf`, `prancha`, `planta`, `anotacoes`, `editor_desenho`, `quantitativo`, `pdf_*`, `memoria*` | **Referência** | Cena vetorial, pranchas e memorial do Estructo são próprios |
 | `sondagem*`, `correlacoes`, `referencia_solos` | **Adaptar**, unificados com o FundaCalc e o SapataCalc (G10) | Um leitor de laudo só. Correlações com aviso de anteprojeto |

@@ -8,12 +8,11 @@ Este arquivo consolida os vereditos dos inventários do E.1. O detalhe de cada m
 |---|---|---|---|
 | FNSvigas (VigaCalc) | [FNSvigas.md](FNSvigas.md) | `b46b3ca` | 408 passaram |
 | CalcPunc | [CalcPunc.md](CalcPunc.md) | `e3e22f7` | 1102 passaram |
-| Nokkentved | [Nokkentved.md](Nokkentved.md) | `0afbdb7` | 30 passaram |
 | SapCalc (SapataCalc) | [SapCalc.md](SapCalc.md) | `f6ddaf0` | 653 passaram |
 | FundaCalc | [FundaCalc.md](FundaCalc.md) | `3652c66` | 349 passaram, 20 pulados |
 | MuroCalc | [MuroCalc.md](MuroCalc.md) | `c4b71cf` | 5376 passaram, 6 falharam, 3 erros, 3 pulados |
 
-BlocoCalc e ProCalc ficam fora, por decisão do Eng. Rodrigo em 08/11/2026.
+BlocoCalc e ProCalc ficam fora, por decisão do Eng. Rodrigo em 08/11/2026. O Nokkentved está dentro do FundaCalc, em `blocos/`, e é tratado no inventário dele.
 
 As outras referências do inventário são a instalação do TQS ([TQSW.md](TQSW.md)), as versões V25 e V26 ([TQS-V25-V26.md](TQS-V25-V26.md)), a norma ([NBR6118-2023-EMENDA1.md](NBR6118-2023-EMENDA1.md)) e as licenças ([LICENCAS.md](LICENCAS.md)).
 
@@ -43,7 +42,7 @@ Gates conforme a tabela do PLANEJAMENTO (seção 16). "Reaproveitar" traz o mód
 | G04T, E.9 | Formas do TQS em DXF | CalcPunc `importacao_tqs/forma.py` | Base | Camadas do TQS. Testes com DXF sintético |
 | G04T, R1 | Reconhecimento de formas por raster | CalcPunc `reconhecimento.py`, `previa.py` | Referência | Avaliar se continua necessário com a geometria do G03 |
 | G04T, E.9 | Reações (`GREANA01.LST`) | CalcPunc `greana.py`, `montagem.py` | Base | **Preservar a convenção D47** e o descarte do cabeçalho do cliente |
-| G04T, E.9 | Esforços (`ESFORCOS-ATUANTES.TXT`) | Nokkentved (`fundacalc/blocos/`) | Reaproveitar | Preservar `Convencao` e a simultaneidade por caso |
+| G04T, E.9 | Esforços (`ESFORCOS-ATUANTES.TXT`) | FundaCalc `blocos/nokkentved.py` | Reaproveitar | Preservar `Convencao` e a simultaneidade por caso |
 | G04T, E.9 | `PORLID.TXT` | SapCalc `porlid.py` | Base | Fator tf → kN como parâmetro (D-17) |
 | G04T, E.9 | DXF de protensão do TQS | FNSvigas `protensao_tqs.py` | Adaptar | DXF sintético nos testes |
 | G06 | Combinações | SapCalc `combinacoes.py`, `coerencia.py` | Referência | "Nunca majorar em silêncio": cada combinação com a fórmula escrita |
@@ -54,7 +53,7 @@ Gates conforme a tabela do PLANEJAMENTO (seção 16). "Reaproveitar" traz o mód
 | G10 | Estacas: capacidade de carga | FundaCalc `calculo.py` | Reaproveitar | **Falta oráculo de livro** (Teixeira, grupo) |
 | G10, G10A | Estacas: armadura do topo e desenho | FundaCalc `armadura.py`, `dxf_armadura.py` | Adaptar | Não duplicar a flexão composta de pilares |
 | G10 | Estacas e bloco corrido do muro | MuroCalc `estacas`, `bloco_estacas` | Adaptar | Unificar com o FundaCalc e o `blocos/` |
-| G10 | Reações em blocos de estacas | Nokkentved (`fundacalc/blocos/`), `arranjos.py` | Reaproveitar | **Falta oráculo de livro** para 3 ou mais estacas |
+| G10 | Reações em blocos de estacas | FundaCalc `blocos/nokkentved.py`, `blocos/arranjos.py` | Reaproveitar | **Falta oráculo de livro** para 3 ou mais estacas |
 | G10 | Leitor de laudo de sondagem | FundaCalc `sondagem_pdf.py` | Reaproveitar | Base do leitor único, unificado com o porte do SapataCalc. Testes com laudos sintéticos |
 | G10 | Sondagens e correlações | SapCalc `sondagem`, `correlacoes`; MuroCalc `sondagem*`, `correlacoes`, `referencia_solos` | Adaptar | Unificar no leitor do FundaCalc. Correlações com aviso de anteprojeto |
 | G10 | Memorial | FundaCalc `PADRAO-MEMORIAL-PDF.md`, memoriais de todos | Referência | Cada expressão com o item da norma |
@@ -72,17 +71,16 @@ Gates conforme a tabela do PLANEJAMENTO (seção 16). "Reaproveitar" traz o mód
 
 | Tema | Onde aparece | Decisão a tomar |
 |---|---|---|
-| Fator tf → kN | 10 no VigaCalc e no CalcPunc; 9,80665, 10 ou 1 no SapCalc; tf puro no Nokkentved; 9,80665 no MuroCalc e no Estructo | D-17 |
+| Fator tf → kN | 10 no VigaCalc e no CalcPunc; 9,80665, 10 ou 1 no SapCalc; tf puro no `blocos/` do FundaCalc; 9,80665 no MuroCalc e no Estructo | D-17 |
 | Leitor de sondagem | FundaCalc, SapCalc e MuroCalc | Unificar em um leitor no G10 |
 | Tratamento de estacas | FundaCalc `calculo.py`, `blocos/` e MuroCalc `estacas`, `bloco_estacas` | Um motor de estacas no G10 |
 | Flexão de seção | VigaCalc, armadura do topo da estaca (FundaCalc) e muro por metro (MuroCalc) | Um motor de seção (G10) |
 | Solver de placa | SapCalc `plate.py` e o backend do G04 | Um solver (ADR do G04) |
-| Nokkentved | Repositório próprio e `fundacalc/blocos/` | A fonte é `blocos/` |
 | Cópias embutidas | `fundacalc/apps/*` | Não usar: as fontes são os repositórios de cada app |
 
 ## 4. Lacunas que bloqueiam o reaproveitamento
 
-- **Oráculo de livro** para as reações de blocos com 3 ou mais estacas (Nokkentved) e para a capacidade de carga, o efeito de grupo e o recalque (FundaCalc). Esses dois motores não entram sem ele.
+- **Oráculo de livro** para as reações de blocos com 3 ou mais estacas (`blocos/`) e para a capacidade de carga, o efeito de grupo e o recalque (FundaCalc). Esses dois motores não entram sem ele.
 - **D-17**, o fator tf → kN. Bloqueia os extratores do E.9.
 - **`MACICOS.PY`**, fora do repositório. Bloqueia a integração com o editor de armação do TQS.
 - **Suíte do MuroCalc:** 6 falhas e 3 erros no Linux. É preciso identificar os erros e conferir no CI do Windows antes de trazer código.

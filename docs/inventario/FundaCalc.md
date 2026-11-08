@@ -30,7 +30,7 @@ Tamanho do app próprio: cerca de 9 mil linhas na raiz e em `blocos/`, com 261 f
 | `sondagem_pdf.py` | 1144 | Lê laudos SPT em PDF de qualquer empresa pela posição das palavras (colunas, régua de profundidade, NSPT, camadas e N.A.) | pdfplumber | `test_sondagem_pdf`, `test_sondagens` |
 | `dxf_armadura.py`, `desenho_pdf.py` | 687, 210 | Prancha da armadura da estaca: elevação, seção, dobramento e tabela de aço | ezdxf, reportlab | 1, 1 |
 | `memorial.py`, `exemplos.py` | 1647, 67 | Memorial em PDF (o padrão `PADRAO-MEMORIAL-PDF.md` da família nasce aqui) | reportlab | 5, 1 |
-| `blocos/` (`nokkentved.py`, `arranjos.py`, `lote.py`, `memorial.py`) | 600, 220, 170, 1078 | **O Nokkentved incorporado** (seção 6) | reportlab | `test_blocos` (16) |
+| `blocos/` (`nokkentved.py`, `arranjos.py`, `lote.py`, `memorial.py`) | 600, 220, 170, 1078 | Reações em blocos de estacas pelo método de Nokkentved (detalhes abaixo) | reportlab | `test_blocos` (16) |
 | `ferramentas/importar_apps.py` | 158 | Copia os outros apps para `apps/<nome>/` e troca os imports por `from apps.<nome> import ...` | — | `test_importar_apps` |
 | `app.py`, `app_fundacalc.py`, `interface/*`, `estilo_*`, `acesso_*` | ~5 mil | Telas Streamlit, menu da família e conta do site | streamlit | `test_app`, `test_apps`, `test_lateral` |
 
@@ -41,6 +41,14 @@ O que `calculo.py` cobre:
 - tração;
 - sete tipos de estaca.
 
+O que `blocos/` cobre (é o antigo app Nokkentved, que passou a fazer parte do FundaCalc; o repositório `Nokkentved` separado não é mais fonte, por decisão do Eng. Rodrigo em 08/11/2026):
+- leitura do arquivo de esforços do TQS (`PORLID.TXT` ou `ESFORCOS-ATUANTES.TXT`, separado por tabulação), com qualquer número de casos (`ler_esforcos_texto`, `mapa_colunas`, `caso_do_titulo`);
+- reações pelo método de Nokkentved: bloco rígido, estacas verticais iguais e articuladas, R_i = N/n + b·u_i + c·v_i, com a forma geral para Σuv ≠ 0;
+- blocos de 1 e 2 estacas, com pedido de travamento para o momento que sobra;
+- combinações por soma direta e conferência da carga admissível, com `FATOR_ADM_VENTO` = 1,15 nas combinações com vento;
+- catálogo de arranjos de 1 a 24 estacas com e = 2,5·Ø (`arranjos.py`), com o contorno do bloco pela envoltória convexa;
+- verificação em lote (`lote.py`) e memorial em PDF.
+
 ## 3. Unidades e sinais
 
 - **Cálculo:** m, kN e kPa, como no núcleo do Estructo. A seção da estaca entra em cm e a armadura em cm².
@@ -50,6 +58,10 @@ O que `calculo.py` cobre:
   - Mx e My seguem a mão direita: Fx acima do topo gera My positivo e Fy gera Mx negativo.
   - É a mesma regra do SapataCalc.
   - **A tela recebe em tf?** Conferir na interface antes de trazer, com o D-17 em mente.
+- **`blocos/` fica em tf, tf·m e m**, como o arquivo do TQS, sem converter para kN (ver D-17).
+- **Convenção do `blocos/` (`class Convencao`):** os esforços chegam como o TQS exporta e a troca é feita por fatores: `fz = +1` (Fz positivo é compressão), `mx = −1` (Mx positivo comprime o lado −y) e `my = +1` (My positivo comprime o lado +x). No CG do estaqueamento: Mu = my·My − N·xc + Fx·h e Mv = mx·Mx − N·yc + Fy·h, com N = Fz + peso próprio e h a altura de transferência de Fx e Fy às cabeças das estacas.
+- **Simultaneidade:** as combinações somam o Caso 1 com cada caso inteiro do arquivo, sem misturar componentes de casos diferentes, como pede o PLANEJAMENTO 9.
+- **Combinações do `blocos/`:** são soma direta para a verificação por carga admissível (NBR 6122), não as combinações da NBR 8681. No Estructo isso fica declarado como critério geotécnico, separado do ELU.
 - **Norma:** cita "NBR 6118:2026" e NBR 6122:2022. No Estructo vale a 6118:2023 com a Emenda 1 de 2026.
 
 ## 4. Testes rodados
@@ -58,6 +70,7 @@ O que `calculo.py` cobre:
 
 O exemplo de `test_calculo.py` foi conferido à mão no próprio teste: Aoki-Velloso e Décourt-Quaresma passo a passo, com Padm = 204,06 kN.
 
+- **`blocos/`:** os testes conferem leitura, nomenclatura, blocos de 1 e 2 estacas (contas à mão) e a soma das reações. **Não há exemplo resolvido de livro** para blocos de 3 ou mais estacas com momento nas duas direções. O arquivo de esforços dos testes é sintético, que é o padrão a seguir.
 - **Faltam exemplos de livro** para Teixeira, Converse-Labarre e Aoki & Lopes. Antes do G10, trazer exemplos do Cintra & Aoki ("Fundações por estacas") ou do Velloso & Lopes, com edição e página.
 - A leitura de laudo depende da pasta `LAUDOS-TESTE/`, que **não está no repositório**. São laudos reais de empresas de sondagem, com gabaritos `.json`. Os testes que precisam dela ficam fora sem a pasta. **Os laudos são documentos de terceiros e de obras: não podem vir para o Estructo.**
 
@@ -88,15 +101,11 @@ O `ferramentas/importar_apps.py` gera as cópias em `apps/`, e o workflow `atual
 | `apps/sapcalc/` | `SapCalc` `f6ddaf0` | 49 arquivos iguais |
 | `apps/calcvigas/` | `FNSvigas` `b46b3ca` | 32 arquivos iguais. Só o nome (VigaCalc no lugar de FNSvigas) muda em 3 docstrings |
 | `apps/murocalc/` | `murocalc` | 152 arquivos iguais. Faltam 4 ferramentas de `tools/` |
-| `blocos/` | `Nokkentved` `0afbdb7` | **Diverge, e a cópia do FundaCalc é a mais nova** (01/11 contra 25/10). Diferenças abaixo |
 
-Diferenças entre `blocos/` e o repositório Nokkentved:
-- `FATOR_ADM_VENTO` = **1,15** (valor do código, a conferir na NBR 6122:2022 com o item antes de entrar no Estructo) contra 1,0 no Nokkentved.
-- `arranjos.py` desenha o contorno do bloco pela envoltória convexa (`_envoltoria`) no lugar do retângulo (`limites_bloco`).
-- O próprio script diz: "o Nokkentved passou a fazer parte do FundaCalc, em `blocos/`".
+O `blocos/` é o antigo Nokkentved, continuado dentro do FundaCalc (o próprio script diz: "o Nokkentved passou a fazer parte do FundaCalc, em `blocos/`"). O repositório `Nokkentved` separado ficou para trás e não é fonte. O `FATOR_ADM_VENTO` = 1,15 é valor do código: conferir na NBR 6122:2022, com o item, antes de entrar no Estructo.
 
 **Fonte para trazer código:**
-- `blocos/` para o método de Nokkentved;
+- `blocos/` para o método de Nokkentved, que só existe aqui;
 - o repositório de cada app para o resto, porque as cópias de `apps/` são derivadas e não têm testes.
 
 `estilo_estructocalc.py` é o mesmo em todas as cópias.
@@ -117,7 +126,10 @@ Diferenças entre `blocos/` e o repositório Nokkentved:
 | `analise.py` (Winkler, Aoki & Lopes) | **Adaptar** (G10; interação solo-estrutura no G13) | A viga sobre molas é ponto de contato com o solver do G04 (molas do SISEs, interação solo-estrutura). Oráculo de livro para o recalque |
 | `armadura.py`, `dxf_armadura.py` | **Adaptar** para o dimensionamento e o desenho de estacas (G10, G10A) | Flexão oblíqua do topo: conferir contra o motor de flexão composta de pilares do Estructo para não ter dois |
 | `sondagem_pdf.py` | **Reaproveitar** (G10), unificado com o porte do SapataCalc | Testes com laudos sintéticos. Os reais ficam fora |
-| `blocos/` (Nokkentved) | **Reaproveitar** (G10) | Ver o inventário do Nokkentved. A fonte é esta cópia |
+| `blocos/nokkentved.py`: leitura do `ESFORCOS-ATUANTES.TXT` | **Reaproveitar** no extrator do TQS (E.9, G04T) | Formato textual. Preservar a `Convencao` e a simultaneidade por caso |
+| `blocos/nokkentved.py`: método e travamentos | **Reaproveitar** (G10) | Precisa de oráculo de livro para 3 ou mais estacas. Converter para kN na borda. Declarar o critério de carga admissível |
+| `blocos/arranjos.py` | **Reaproveitar** (G10) | Um catálogo só de arranjos padrão |
+| `blocos/lote.py`, `blocos/memorial.py` | **Referência** | Ideia de tela e modelo de memorial |
 | `auditoria.py` | **Referência forte** | Mesmo padrão do SapataCalc. Remover o BOM ao trazer |
 | `parametros.py`, `memorial.py`, `docs/PADRAO-MEMORIAL-PDF.md` | **Referência** | O padrão editorial da memória vale para o memorial do Estructo (G10) |
 | `ferramentas/importar_apps.py`, `apps/` | **Não entra** | Mecanismo de publicação no site. As fontes são os repositórios de cada app |

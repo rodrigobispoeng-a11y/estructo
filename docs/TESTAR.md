@@ -23,7 +23,7 @@ Cada item `[validação]` de aceite traz aqui o roteiro: o que clicar e o que co
 ### D.3 — Aceite da interface (Fases A a D, Conceito A com o ADR-0003)
 
 Antes de começar: abrir com `Abrir Estructo.cmd`; a janela do atalho deve dizer que os testes passaram.
-As capturas de referência estão em `docs/capturas/` (geradas em Linux, fonte diferente da Segoe UI).
+As capturas estão em `docs/capturas/` (geradas em Linux, fonte diferente da Segoe UI). Os itens 1 a 7 citam as capturas de cada fase; o jogo completo e atual, com os nomes citados nos itens 8 a 14, está em `docs/capturas/D3/`.
 
 **1. Shell e etapas** (captura `B2`, `D2B-1-2`)
 - [ ] A janela abre na etapa **2 Modelo**, abas Estrutura, Referências, Editar, Instalações, Ver.
@@ -35,7 +35,7 @@ As capturas de referência estão em `docs/capturas/` (geradas em Linux, fonte d
 - [ ] Em ≡ Arquivo › Preferências › Geral, "Fundo escuro nas vistas" deixa a vista principal escura.
 - [ ] Em todas as etapas a última aba é **Ver**. Painéis, Restaurar layout padrão ficam em Ver › Janelas.
 - [ ] **≡ Arquivo** tem Novo projeto, Abrir projeto, Salvar projeto e Preferências.
-- [ ] **Processar** (ou `F5`) diz "em construção" no painel Comandos. Nenhuma tela mostra resultado de engenharia.
+- [ ] **Processar** (ou `F5`) primeiro confere a consistência; sem erros, abre a janela do plano (item 14). Nenhuma tela mostra resultado de engenharia.
 - [ ] Arraste e feche painéis, feche e reabra o programa: o layout volta. Ver › Restaurar layout padrão desfaz.
 
 **0. Início** (captura `INICIO-1`)
@@ -43,7 +43,7 @@ As capturas de referência estão em `docs/capturas/` (geradas em Linux, fonte d
 
 **1A. Dados do edifício** (capturas `C3`, `EDIF-2`, `EDIF-3`)
 - [ ] Projeto › Dados › Novo edifício: primeiro a escolha do template e de Edifício ou Template de edifício; só então os Dados do edifício.
-- [ ] Projeto novo (Ctrl+N): ao concluir, abre "Dados do edifício" com o corte esquemático à esquerda e as abas Gerais, Modelo, Pavimentos, Materiais, Cobrimentos e Critérios.
+- [ ] Projeto novo (Ctrl+N): ao concluir, abre "Dados do edifício" com o corte esquemático à esquerda e as abas Gerais, Modelo, Pavimentos, Materiais, Cobrimentos, Vento e Critérios.
 - [ ] Uso só da lista; Norma 2023 + Emenda 2026 ou 2014; Fundação blocos ou sapatas muda o desenho do corte; Modelo IV ou VI.
 - [ ] Na aba Pavimentos, selecionar um pavimento hachura em cinza claro as ocorrências dele no corte; as colunas de fck em branco usam o fck do edifício.
 - [ ] Cobrimentos mostra a norma por elemento, inclusive em contato com o solo e com a água; substituir exige justificativa.
@@ -79,10 +79,44 @@ As capturas de referência estão em `docs/capturas/` (geradas em Linux, fonte d
 - [ ] Etapa 1 › Bibliotecas › Camadas CAD: importe os seus `LAYERST.DAT` de formas e de armaduras (59 e 10 regras).
 - [ ] Etapa 1 › Bibliotecas › Tabela de cargas: importe o `NBR-6120-2018.DAT`; deve mostrar 22 tabelas, 78 categorias, 534 cargas, valores em tf/m² no perfil TQS e a origem da carga selecionada. Confira alguns valores com a norma (DUVIDAS D-09).
 
+**8. Corte esquemático e modelador pelo pavimento** (capturas `edificio`, `aba_modelo`, `parametros_visualizacao`, `padroes_titulo`)
+- [ ] O corte dos Dados do edifício tem ático e cobertura mais estreitos e térreo e fundação mais largos, como o seu DXF; muda com o número de pavimentos (D.2I).
+- [ ] Duplo clique num pavimento da árvore abre o modelador numa aba e ativa a etapa Modelo; a aba Modelo tem Pavimentos, Planta, Elementos, Configurações e Consistência (D.2J).
+- [ ] Configurações › Parâmetros de visualização e Padrões de título abrem as janelas; Consistência lista erros que impedem o processamento.
+
+**9. Pilar e viga no painel Propriedades** (capturas `propriedades_pilar`, `propriedades_pilar_plantas`, `propriedades_viga`)
+- [ ] Colocar um pilar ou uma viga mostra os dados no painel Propriedades em grupos recolhíveis: seção e inserção, trabalha em, nasce e morre por planta com seção por lance, vínculos e molas, detalhar, cobrimento e fck diferenciados; na viga, mesa colaborante, divisores de inércia, transição, temperatura, independe de laje (D.2K).
+- [ ] Valor fora da faixa fica vermelho e o Aplicar desliga, com o motivo.
+
+**10. Abas de lançamento, aba Ver e Ferramentas** (capturas `aba_pilares`, `aba_vigas`, `aba_cargas`, `lancadores`, `aba_ver`, `tema_escuro`, `menu_ferramentas`)
+- [ ] Na etapa Modelo, as abas Pilares, Vigas, Lajes, Fundações e Cargas têm os comandos pedidos (em construção); Cargas tem os tipos de cobertura e o catálogo de reservatórios como dados (D.2L).
+- [ ] Ver: ligar e desligar painéis, Tema claro/escuro, vistas lado a lado (planta + 3D ou planta + elevação), modelos de vista (D.2M).
+- [ ] Menu Ferramentas: compactar e restaurar modelo, editores de folhas, listagens, carimbos, notas e blocos (em construção) (D.2N).
+
+**11. Área de trabalho maximizada** (capturas `colocar_pilar`, `area_maxima`, `ribbon_minimizado`)
+- [ ] Ao iniciar Pilar ou Viga aparece a aba verde **Modificar | Colocar pilar/viga**; Modificar (Esc) encerra.
+- [ ] Duplo clique numa aba (ou `Ctrl+F1`) recolhe o ribbon; `F11` deixa só a área de trabalho; Ocorrências, Processamento e Comandos ficam num botão com a contagem na barra de estado (D.2R).
+
+**12. Anotações, compatibilização, emissão e memorial** (capturas `anotacoes`, `compatibilizacao`, `pasta_compatibilizacao`, `lista_emissao`, `criar_folha`, `pasta_desenhos`, `criterios_pranchas`)
+- [ ] Na árvore do edifício aparecem Anotações, Compatibilização, Memorial e Lista de emissão; as pastas mostram quantas anotações estão abertas.
+- [ ] Documentação › Anotar › Anotações: nova anotação com categoria, status, autor, data e planta; Compatibilização filtra por disciplina (EST×HID, EST×ARQ, EST×ELE…).
+- [ ] Criar folha numa pasta Desenhos sugere o título (conteúdo + planta); a folha entra na lista como "Em edição".
+- [ ] Lista de emissão: filtrar por status, trocar status, Emitir escolhidas (R00, depois R01…); folha já emitida não volta a "Em edição" à mão.
+- [ ] Critérios de pranchas abre a janela no estilo "Pranchas e RA" (valores iniciais do Estructo, DUVIDAS D-14). Memorial abre uma aba em construção.
+
+**13. Tipos especiais e etapas 9 e 10** (capturas `novo_edificio`, `etapa_geotecnia`, `etapa_protensao`)
+- [ ] O uso aceita "Muro de arrimo / contenções" e "Somente protensão de vigas isoladas".
+- [ ] `Ctrl+9` abre **Geotecnia** (Sondagens, Contenções) e `Ctrl+0` abre **Protensão** (Vigas protendidas), sempre visíveis.
+
+**14. Vento e Processamento** (capturas `vento`, `processamento`, `processamento_pavimento`)
+- [ ] Dados do edifício › Vento: clique no mapa no local da obra; aparecem as duas isopletas vizinhas e a sugestão (a maior). O V0 só muda com "Usar a sugestão". S1, categoria, classe e S3 informados; nenhuma força calculada.
+- [ ] `F5`: janela Processamento com os grupos do global e os atalhos Somente esforços, Esforços e armaduras e Tudo; a tabela diz o que rodaria e por quê.
+- [ ] Modelo › Processar o pavimento: abre em "Só o pavimento" com a planta de trabalho; sem global (ou com o modelo alterado depois dele) fica **Bloqueado** e diz que o global é obrigatório (PRC-03, DUVIDAS D-16).
+- [ ] "Processar" só registra o plano no painel Processamento.
+
 **O que ainda falta em relação ao Conceito A** (entra nas próximas fases, não bloqueia este aceite)
-- Vistas reais: planta, 3D sincronizado, indicador XYZ, seleção nas vistas e lançamento por clique (ADR do renderer, G02).
-- Inspector com seções recolhíveis e tipo × instância (3.7); hoje mostra só o projeto e os nós da árvore.
-- Estados ⚠/✖/✓ por etapa na barra de etapas e o plano do Processar (3.10), que dependem de cálculo e da invalidação por dependência.
-- Elementos (vigas, pilares, lajes) e as abas contextuais deles; menu do botão direito; atalhos de duas letras; barra de acesso rápido; linha de comando ligada à busca.
-- Perfis de área de trabalho por etapa (3.12); tema escuro; idiomas além do pt-BR.
-- Ações e combinações, modelo analítico, resultados, armaduras e pranchas das outras telas do Conceito A.
+- Vistas reais: planta desenhada, 3D sincronizado, indicador XYZ, seleção nas vistas e lançamento por clique (ADR do renderer, G02). Hoje as vistas são o fundo com o aviso "em construção".
+- Lajes, fundações e escadas no painel Propriedades (pilar e viga já estão); menu do botão direito; atalhos de duas letras; barra de acesso rápido; linha de comando ligada à busca.
+- Estados ⚠/✖/✓ por etapa na barra de etapas e execução do Processar, que dependem do cálculo e da invalidação por dependência (G01, G05).
+- Perfis de área de trabalho por etapa (3.12); idiomas além do pt-BR.
+- Ações e combinações, modelo analítico, resultados, armaduras e o conteúdo das pranchas das outras telas do Conceito A.

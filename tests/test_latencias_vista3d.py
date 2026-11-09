@@ -21,6 +21,6 @@ def test_ensaio_de_latencias_roda_e_acerta_o_alvo(monkeypatch):
     for chave, est in r["cenarios"].items():
         assert est["n"] >= 3 and est["mediana_ms"] > 0 and est["limite_ms"] == LIMITES_MS[chave]
     assert r["acertos"] == {"selecao_acerto": "3/3", "selecao_raio": "3/3", "selecao_vazio": "3/3"}
-    assert r["vistas"] == 2
+    assert r["vistas"] == 2 and r["gpu"]                 # a placa usada fica no relatório (2 placas no Predator)
     texto = relatorio(r)
     assert "Seleção depois de corte: vazio (raio inteiro)" in texto and "| 500 |" in texto

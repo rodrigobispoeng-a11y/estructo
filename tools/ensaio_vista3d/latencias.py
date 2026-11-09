@@ -56,6 +56,15 @@ def _janela(e, largura: int, altura: int):
     return j, vistas
 
 
+def placa_de_video(janela) -> str:
+    """Placa em que o VTK desenhou (linha "OpenGL renderer string" do relatório de capacidades do contexto): no
+    notebook com duas placas o Windows pode escolher a integrada."""
+    for linha in (janela.ReportCapabilities() or "").splitlines():
+        if "renderer string" in linha:
+            return linha.split(":", 1)[1].strip()
+    return "não informada"
+
+
 def _esperar(vistas) -> None:
     for v in vistas:
         v.janela.WaitForCompletion()
@@ -92,6 +101,7 @@ def medir(repeticoes: int = 30, largura: int = 1600, altura: int = 900) -> dict:
     e = edificio_modelo()                      # ensaio I.2: 10 pavimentos, 6 × 5 pilares, vigas e lajes
     j, vistas = _janela(e, largura, altura)
     prismas = len(vistas[0].cena.prismas())
+    gpu = placa_de_video(vistas[0].janela)
     pav = e.pavimentos[5]
     viga = pav.vigas[0]
     tempos["elemento"] = _medir(lambda k: _viga_pelo_painel(j, viga, pav, 0.16 + 0.01 * (k % 2)), vistas, repeticoes)
@@ -163,7 +173,7 @@ def medir(repeticoes: int = 30, largura: int = 1600, altura: int = 900) -> dict:
 
     resultado = {"maquina": {"sistema": platform.platform(), "processador": platform.processor(),
                              "python": platform.python_version()},
-                 "janela": [largura, altura], "vistas": len(vistas), "prismas_edificio": prismas, "memoria": mem,
+                 "janela": [largura, altura], "vistas": len(vistas), "prismas_edificio": prismas, "gpu": gpu, "memoria": mem,
                  "acertos": acertos, "cenarios": {}}
     for chave in LIMITES_MS:
         est = estatisticas(tempos[chave])
@@ -191,6 +201,7 @@ def relatorio(r: dict) -> str:
               f"{r['vistas']} vistas 3D abertas (Estrutura 3D e janela 3D do modelador), cada uma fora da tela em "
               f"{r['janela'][0]} × {r['janela'][1]} (FBO na GPU, sem a composição da janela visível), MSAA 8, SSAO. Edifício do ensaio I.2 com {r['prismas_edificio']} "
               f"prismas. Memória: {r['memoria'] or 'psutil ausente'}.",
+              f"Placa de vídeo do VTK: {r.get('gpu', 'não informada')}.",
               f"Acertos da seleção: {r['acertos']}.", "",
               "| Cenário | n | mediana (ms) | p95 (ms) | p99 (ms) | máx. (ms) | limite p95 (ms) | dentro |",
               "|---|---|---|---|---|---|---|---|"]

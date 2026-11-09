@@ -680,7 +680,14 @@ class JanelaPrincipal(QMainWindow):
         planta.definir_snaps(self._snaps_das_capturas())
         planta.cursorMudou.connect(lambda texto: self.coordenadas.setText(texto or "X = —   Y = —   Z = —"))
         planta.snapsMudaram.connect(lambda ligados: self.capturas["Ortog."].setChecked("Ortogonal" in ligados))
+        planta.rotuloMovido.connect(lambda ident, desl, p=planta: self._mover_titulo(p, ident, desl))
         planta.selecionar(self._selecao_3d)
+
+    def _mover_titulo(self, planta, ident: str, deslocamento) -> None:
+        """Grip do título da viga: o deslocamento fica no modelo, com desfazer (ação do modelo, MOD-21)."""
+        from estructo.modelo import comandos as cm
+        if planta.edificio is not None:
+            self._executar_dominio(cm.alterar(planta.edificio, ident, deslocamento_titulo=deslocamento))
 
     def _plantas(self) -> list:
         """J.1: plantas de lançamento abertas nos modeladores."""

@@ -137,6 +137,8 @@ class Viga:
     # H.1: eixo em planta (m, polilinha) e apoios por ID (pilares ou vigas da mesma planta)
     pontos: list[tuple[float, float]] = field(default_factory=list)
     apoios: list[str] = field(default_factory=list)
+    # m, deslocamento do título na planta em relação à posição automática (grip, pedido de 09/11/2026); None = automática
+    deslocamento_titulo: tuple[float, float] | None = None
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -271,6 +273,8 @@ def _geometria_do_arquivo(bruto: dict[str, Any]) -> dict[str, Any]:
             bruto[campo] = _pontos_do_arquivo(bruto[campo])
     if isinstance(bruto.get("furos"), list):
         bruto["furos"] = [_pontos_do_arquivo(f) for f in bruto["furos"]]
+    if isinstance(bruto.get("deslocamento_titulo"), list) and len(bruto["deslocamento_titulo"]) == 2:
+        bruto["deslocamento_titulo"] = tuple(bruto["deslocamento_titulo"])
     if isinstance(bruto.get("excecoes"), dict):
         bruto["excecoes"] = {k: _geometria_do_arquivo(v) for k, v in bruto["excecoes"].items()}
     return bruto
@@ -397,6 +401,9 @@ def validar_geometria_viga(viga: Viga, base: str) -> list:
     nome = viga.nome or "Viga"
     if not _pontos_validos(viga.pontos):
         return [Problema(ERRO, f"{base}.pontos", f"{nome}: eixo com coordenadas inválidas.")]
+    d = viga.deslocamento_titulo
+    if d is not None and not (isinstance(d, (tuple, list)) and len(d) == 2 and all(_finito(c) for c in d)):
+        return [Problema(ERRO, f"{base}.deslocamento_titulo", f"{nome}: deslocamento do título inválido.")]
     if not viga.pontos:      # vigas criadas pelo painel antes do lançamento gráfico (G05A)
         return [Problema(AVISO, f"{base}.pontos", f"{nome}: sem eixo em planta (lançamento gráfico pendente).")]
     return [Problema(ERRO, f"{base}.pontos", f"{nome}: {m}.") for m in pg.problemas_polilinha(viga.pontos)]

@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.1g: título da viga acima da face e grip do título (pedidos PLA-19 e PLA-20)
+- `planta.rotulo_da_viga` recebe a faixa do primeiro trecho e leva o ponto do título até a face de cima no sentido de
+  leitura (excentricidade e alinhamento contam); a vista põe o texto acima desse ponto, em qualquer escala.
+- Grip: com uma viga selecionada, um quadrado no início do título; arrastar move o título e grava o deslocamento na
+  viga (`Viga.deslocamento_titulo`, m, relativo à posição automática; acompanha a viga quando ela se move), pelo
+  comando de alteração (desfazer e refazer); Ctrl + clique no grip volta ao automático. Gravado no arquivo e validado.
+- Testes: oráculos à mão da face (15 cm no eixo → y = 0,075; vertical de 20 cm → x = −0,10; excêntrica → 0,30), o
+  deslocamento nas figuras, gravação e validação, e o arrasto na janela com desfazer, refazer e Ctrl + clique.
+- Pendência: grips para os títulos de pilar e laje.
+
 ## 09/11/2026 — J.1f: escala da vista é a do desenho impresso (Eng. Rodrigo, PLA-18)
 - Correção do J.1d: a escala 1:N do rodapé deixou de ser zoom. Agora só dimensiona as anotações (títulos, seções,
   níveis, desníveis, símbolos de apoio e o ponto do pilar): altura no papel × N (`planta.altura_no_modelo`), com o

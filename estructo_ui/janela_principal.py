@@ -735,6 +735,8 @@ class JanelaPrincipal(QMainWindow):
         planta.snapsMudaram.connect(lambda ligados: self.capturas["Ortog."].setChecked("Ortogonal" in ligados))
         planta.rotuloMovido.connect(lambda ident, desl, p=planta: self._mover_titulo(p, ident, desl))
         planta.apagarPedido.connect(self.apagar_selecao)
+        planta.caixaSelecionou.connect(lambda ids, aditivo: self._selecionar_do_3d(
+            (self._selecao_3d | frozenset(ids)) if aditivo else frozenset(ids)))
         planta.corteDesenhado.connect(lambda a, b, tipo, h, p=planta: self._criar_corte(p, a, b, tipo, h))
         planta.selecionar(self._selecao_3d)
 

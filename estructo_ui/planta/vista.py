@@ -176,6 +176,8 @@ class _Canvas(QGraphicsView):
     def mouseMoveEvent(self, evento) -> None:  # noqa: N802
         if self.dona._arrasto_rotulo is not None:
             self.dona.arrastar_rotulo(evento.position())
+        elif self.dona._caixa is not None:
+            self.dona.arrastar_caixa(evento.position())
         elif self._arrasto is not None:
             delta = evento.position() - self._arrasto
             self._arrasto = evento.position()
@@ -187,6 +189,7 @@ class _Canvas(QGraphicsView):
     def mouseReleaseEvent(self, evento) -> None:  # noqa: N802
         if evento.button() == Qt.MouseButton.LeftButton:
             self.dona.soltar_rotulo(evento.position())
+            self.dona.soltar_caixa(evento.position())
         if evento.button() == Qt.MouseButton.MiddleButton:
             self._arrasto = None
             self.viewport().unsetCursor()
@@ -222,6 +225,7 @@ class VistaPlanta(QWidget):
     snapsMudaram = Signal(object)             # F10/F8 ou o rodapé trocou o ortogonal: a barra de estado acompanha
     corteDesenhado = Signal(object, object, str, float)   # J.1c: pontas (m), tipo e profundidade da vista (m)
     apagarPedido = Signal()                   # Delete na planta: apagar os elementos selecionados
+    caixaSelecionou = Signal(object, bool)    # caixa de seleção: IDs pegos e se soma (Ctrl) à seleção atual
     rotuloMovido = Signal(str, object)        # grip do título: ID da viga e o deslocamento novo (m) ou None (automático)
     pontoClicado = Signal(float, float)       # ponto (m) depois dos snaps, para os comandos de lançamento (J.2)
 
@@ -248,6 +252,11 @@ class VistaPlanta(QWidget):
         self.comando: str | None = None
         self.base2: tuple[float, float] | None = None      # segunda ponta do corte, à espera da profundidade
         self.caixa_cortes: QRectF | None = None            # cortes do pavimento inteiro desenhados abaixo da planta
+        self._caixa: tuple | None = None                   # caixa de seleção em curso: (pixel inicial, Ctrl)
+        self.caixa_selecao = QGraphicsRectItem()
+        self.caixa_selecao.setZValue(Z_MARCADOR)
+        self.caixa_selecao.setData(1, "caixa_selecao")
+        self.caixa_selecao.setVisible(False)
         self.ultimo_snap: sn.Snap | None = None
         self.ponto_cursor: tuple[float, float] | None = None
         self.medida: float | None = None
@@ -264,6 +273,16 @@ class VistaPlanta(QWidget):
         coluna.setSpacing(0)
         self.barra = QToolBar()
         self.barra.setObjectName("barraPlanta")
+        self.botao_selecionar = QToolButton()
+        self.botao_selecionar.setText("Selecionar")
+        self.botao_selecionar.setObjectName("plantaSelecionar")
+        self.botao_selecionar.setToolTip("Selecionar (Esc): clique no elemento; arrastar da esquerda para a direita "
+                                         "pega o que fica todo dentro da caixa, da direita para a esquerda o que ela "
+                                         "cruza; Ctrl soma à seleção")
+        self.botao_selecionar.setCheckable(True)
+        self.botao_selecionar.setChecked(True)
+        self.botao_selecionar.clicked.connect(lambda *_: self.ativar_selecionar())
+        self.barra.addWidget(self.botao_selecionar)
         self.botao_medir = QToolButton()
         self.botao_medir.setText("Medir")
         self.botao_medir.setObjectName("plantaMedir")
@@ -416,7 +435,9 @@ class VistaPlanta(QWidget):
 
     def definir_pavimento(self, pavimento_id: str | None) -> None:
         if pavimento_id != self.pavimento_ativo:
-            self.cancelar()
+            self._caixa = None                       # troca de pavimento larga só o transitório (caixa e base)
+            self.caixa_selecao.setVisible(False)
+            self.base = self.base2 = None
             self.pavimento_ativo = pavimento_id
             self.redesenhar()
 
@@ -433,7 +454,7 @@ class VistaPlanta(QWidget):
         self.redesenhar()
 
     def redesenhar(self) -> None:
-        for item in (self.marcador, self.elastico, self.grip):
+        for item in (self.marcador, self.elastico, self.grip, self.caixa_selecao):
             if item.scene() is not None:
                 self.cena.removeItem(item)
         self.cena.clear()
@@ -456,6 +477,7 @@ class VistaPlanta(QWidget):
         self.cena.addItem(self.marcador)
         self.cena.addItem(self.elastico)
         self.cena.addItem(self.grip)
+        self.cena.addItem(self.caixa_selecao)
         self._estilo_selecao()
         self._mostrar_grip()
         self._atualizar_marcador()
@@ -1212,7 +1234,9 @@ class VistaPlanta(QWidget):
         if self.comando is None and self.pegar_grip(pos, restaurar=aditivo):
             return
         if self.comando is None:
-            self.elementoClicado.emit(self.elemento_em(pos), aditivo)
+            # a seleção se resolve ao soltar: sem arrasto é o clique no elemento (ou no vazio, que limpa); com arrasto
+            # é a caixa, mesmo começando em cima de uma laje (dentro do edifício tudo é laje)
+            self._caixa = (QPointF(pos), aditivo, self.elemento_em(pos))
             return
         ponto, _snap = self.resolver_ponto(pos)
         self.ponto_cursor = ponto
@@ -1290,6 +1314,7 @@ class VistaPlanta(QWidget):
         self.comando = "corte" if ligado else (None if self.comando == "corte" else self.comando)
         self.base = self.base2 = None
         self.medida = None
+        self._atualizar_selecionar()
         self._atualizar_marcador()
 
     def _definir_medir(self, ligado: bool) -> None:
@@ -1297,16 +1322,95 @@ class VistaPlanta(QWidget):
             self.botao_corte.blockSignals(True)
             self.botao_corte.setChecked(False)
             self.botao_corte.blockSignals(False)
-        self.comando = "medir" if ligado else None
+        self.comando = "medir" if ligado else (None if self.comando == "medir" else self.comando)
         self.base = None
         self.medida = None
+        self._atualizar_selecionar()
         self._atualizar_marcador()
 
-    def cancelar(self) -> None:
-        """Esc: larga o ponto base; com nada pendente, sai do comando."""
-        if self.base is not None:
+    def cancelar(self, limpar_selecao: bool = True) -> None:
+        """Esc: larga o ponto base; com nada pendente, sai do comando e volta ao Selecionar; já no Selecionar,
+        limpa a seleção (como no Revit). Trocar de pavimento cancela sem limpar a seleção."""
+        if self._caixa is not None:
+            self._caixa = None
+            self.caixa_selecao.setVisible(False)
+        elif self.base is not None:
             self.base = self.base2 = None
         elif self.comando is not None:
-            self.botao_medir.setChecked(False)
-            self.botao_corte.setChecked(False)
+            self.ativar_selecionar()
+        elif self.selecao and limpar_selecao:
+            self.elementoClicado.emit("", False)
         self._atualizar_marcador()
+
+    def ativar_selecionar(self) -> None:
+        """Botão Selecionar (e Esc): sai do comando ativo."""
+        for botao in (self.botao_medir, self.botao_corte):
+            if botao.isChecked():
+                botao.setChecked(False)
+        self.comando = None
+        self.base = self.base2 = None
+        self._atualizar_selecionar()
+        self._atualizar_marcador()
+
+    def _atualizar_selecionar(self) -> None:
+        self.botao_selecionar.blockSignals(True)
+        self.botao_selecionar.setChecked(self.comando is None)
+        self.botao_selecionar.blockSignals(False)
+
+    # --- caixa de seleção (pedido de 09/11/2026) -------------------------------------------------
+    def _retangulo_da_caixa(self, pos) -> tuple[QRectF, bool]:
+        """Retângulo (cena) entre o pixel inicial e o atual, e se é "janela" (arrasto para a direita)."""
+        inicio = self._caixa[0]
+        a = self.canvas.mapToScene(round(inicio.x()), round(inicio.y()))
+        b = self.canvas.mapToScene(round(pos.x()), round(pos.y()))
+        return QRectF(a, b).normalized(), pos.x() >= inicio.x()
+
+    def arrastar_caixa(self, pos) -> None:
+        if self._caixa is None:
+            return
+        if (pos - self._caixa[0]).manhattanLength() < 3:
+            self.caixa_selecao.setVisible(False)
+            return
+        retangulo, janela = self._retangulo_da_caixa(pos)
+        cor = QColor(CORES.selecao_vista)
+        caneta = QPen(cor, 1.0, Qt.PenStyle.SolidLine if janela else Qt.PenStyle.DashLine)
+        caneta.setCosmetic(True)
+        fundo = QColor(cor)
+        fundo.setAlpha(30)
+        self.caixa_selecao.setPen(caneta)
+        self.caixa_selecao.setBrush(fundo)
+        self.caixa_selecao.setRect(retangulo)
+        self.caixa_selecao.setVisible(True)
+
+    def soltar_caixa(self, pos) -> None:
+        """Fim do arrasto: da esquerda para a direita, os elementos todos dentro; da direita para a esquerda, os que a
+        caixa cruza. Sem arrasto é um clique: o elemento do ponto (Ctrl soma ou tira), ou no vazio limpa (Ctrl: mantém)."""
+        if self._caixa is None:
+            return
+        aditivo, ident = self._caixa[1], self._caixa[2]
+        if (pos - self._caixa[0]).manhattanLength() < 3:
+            self._caixa = None
+            self.caixa_selecao.setVisible(False)
+            if ident or not aditivo:
+                self.elementoClicado.emit(ident, aditivo)
+            return
+        retangulo, janela = self._retangulo_da_caixa(pos)
+        self._caixa = None
+        self.caixa_selecao.setVisible(False)
+        self.caixaSelecionou.emit(self.elementos_na_caixa(retangulo, janela), aditivo)
+
+    def elementos_na_caixa(self, retangulo: QRectF, janela: bool) -> list[str]:
+        """IDs dos elementos do pavimento ativo 100 % dentro (janela) ou cruzados (cruzamento) pela caixa (m)."""
+        saida = []
+        for ident, itens in self.itens.items():
+            item = itens[0]
+            if item.data(1) != "ativo":
+                continue
+            forma = item.mapToScene(item.shape())
+            if janela:
+                pega = retangulo.contains(forma.boundingRect())
+            else:
+                pega = forma.intersects(retangulo)
+            if pega:
+                saida.append(ident)
+        return saida

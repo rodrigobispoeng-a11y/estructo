@@ -66,6 +66,17 @@ def criar(nome: str):
         planta.botao_medir.setChecked(False)
         planta.aplicar()
         return janela
+    if nome == "planta_selecao":                # J.1i: caixa de cruzamento (direita → esquerda) em curso
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        from PySide6.QtCore import QPointF
+        a = planta.canvas.mapFromScene(7.5, 6.0)
+        b = planta.canvas.mapFromScene(3.0, 2.5)
+        planta.clique(QPointF(a))
+        planta.arrastar_caixa(QPointF(b))
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "planta_corte":                  # J.1c: os três tipos de corte no Tipo
         janela = criar("planta")
         planta = janela.abas_centrais.currentWidget().plantas["Planta"]

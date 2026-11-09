@@ -828,7 +828,7 @@ def test_grip_no_titulo_do_pilar_e_da_laje_com_linha_de_chamada(qtbot):
 
 def test_botao_direito_menu_propriedades_e_ponto_fixo(qtbot):
     """J.1k (PLA-38 e PLA-42): botão direito sobre um elemento seleciona e pede o menu; Copiar/Aplicar propriedades
-    entre pilares; no canto do pilar, Ponto fixo (o pilar não sai do lugar e ganha a bandeira)."""
+    entre pilares; no canto do pilar, Ponto fixo (o pilar não sai do lugar e ganha o triângulo)."""
     from estructo.modelo import Obra, Projeto
     from estructo.geometria.solidos import retangulo_pilar
     from estructo_ui.janela_principal import JanelaPrincipal
@@ -856,13 +856,20 @@ def test_botao_direito_menu_propriedades_e_ponto_fixo(qtbot):
     assert {"Propriedades", "Mover", "Copiar", "Apagar", "Copiar propriedades", "Aplicar propriedades",
             "Ponto fixo neste vértice"} <= set(acoes)
     assert not acoes["Mover"].isEnabled() and not acoes["Aplicar propriedades"].isEnabled()
-    # ponto fixo no canto 1: o pilar não sai do lugar e aparece a bandeira
+    # ponto fixo no canto 1: o pilar não sai do lugar e aparece o triângulo
     antes = sorted(retangulo_pilar(p0.x, p0.y, lance.b, lance.h, p0.angulo, p0.insercao))
     acoes["Ponto fixo neste vértice"].trigger()
     assert p0.insercao == "Canto 1" and (p0.x, p0.y) == pytest.approx(canto1)
     depois = sorted(retangulo_pilar(p0.x, p0.y, lance.b, lance.h, p0.angulo, p0.insercao))
     assert [c for q in depois for c in q] == pytest.approx([c for q in antes for c in q])
-    assert [i for i in planta.cena.items() if i.data(1) == "ponto_fixo"]
+    marcas = [i for i in planta.cena.items() if i.data(1) == "ponto_fixo"]
+    assert len(marcas) == 1
+    # PLA-47: triângulo cheio com o vértice no canto fixo e os outros dois dentro da seção (catetos nas arestas)
+    poligono = marcas[0].mapToScene(marcas[0].path().toFillPolygon())
+    vertices = {(round(q.x(), 4), round(q.y(), 4)) for q in poligono}
+    assert len(vertices) == 3 and (round(canto1[0], 4), round(canto1[1], 4)) in vertices
+    xs, ys = [c[0] for c in depois], [c[1] for c in depois]
+    assert all(min(xs) - 1e-6 <= x <= max(xs) + 1e-6 and min(ys) - 1e-6 <= y <= max(ys) + 1e-6 for x, y in vertices)
     janela.pilha_desfazer.undo()
     assert p0.insercao == "Centro"
     # copiar do P0 e aplicar no P5

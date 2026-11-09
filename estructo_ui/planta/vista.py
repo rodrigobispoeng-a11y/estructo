@@ -131,6 +131,25 @@ def _misturar(fundo: QColor, cor: QColor, alfa: float) -> QColor:
     return QColor.fromRgbF(*(fundo.getRgbF()[i] * (1 - alfa) + cor.getRgbF()[i] * alfa for i in range(3)), 1.0)
 
 
+
+LADO_PONTO_FIXO_MM = 4.0     # PLA-47: catetos do triângulo do ponto fixo, em mm de papel
+
+
+def _triangulo_do_canto(contorno, canto) -> QPainterPath:
+    """Triângulo retângulo cheio no canto fixo, com os catetos sobre as duas arestas que saem do canto (em mm de
+    papel, y para baixo, origem no canto)."""
+    pts = list(contorno)
+    k = min(range(len(pts)), key=lambda i: math.dist(pts[i], canto)) if pts else 0
+    caminho = QPainterPath(QPointF(0, 0))
+    if len(pts) < 3:
+        return caminho
+    for viz in (pts[k - 1], pts[(k + 1) % len(pts)]):
+        dx, dy = viz[0] - pts[k][0], viz[1] - pts[k][1]
+        n = math.hypot(dx, dy) or 1.0
+        caminho.lineTo(LADO_PONTO_FIXO_MM * dx / n, -LADO_PONTO_FIXO_MM * dy / n)
+    caminho.closeSubpath()
+    return caminho
+
 class _ItemFigura(QGraphicsPathItem):
     """Figura de um elemento. A forma do clique é só a área dos anéis: o padrão do Qt soma a largura da caneta em
     unidades da cena (1 m com a caneta cosmética) e as diagonais do X."""
@@ -705,15 +724,11 @@ class VistaPlanta(QWidget):
             ponto.setData(1, "detalhe")
             self.cena.addItem(ponto)
             itens.append(ponto)
-        if f.ponto_fixo is not None and f.camada == "ativo":   # PLA-42: bandeira vermelha no canto fixo
-            bandeira = QPainterPath(QPointF(0, 0))
-            bandeira.lineTo(0, -9)
-            bandeira.lineTo(6, -6.5)
-            bandeira.lineTo(0, -4)
-            marca = QGraphicsPathItem(bandeira)
-            marca.setPen(QPen(QColor(CORES.vermelho), 0.5))
+        if f.ponto_fixo is not None and f.camada == "ativo":   # PLA-42/PLA-47: triângulo vermelho no canto fixo
+            marca = QGraphicsPathItem(_triangulo_do_canto(f.contornos[0], f.ponto_fixo))
+            marca.setPen(QPen(QColor(CORES.vermelho), 0.3))
             marca.setBrush(QBrush(QColor(CORES.vermelho)))
-            self._anotacao(marca)                       # tamanho de papel, y para baixo: a bandeira fica de pé
+            self._anotacao(marca)                       # tamanho de papel, y para baixo
             marca.setPos(*f.ponto_fixo)
             marca.setZValue(Z_ROTULO)
             marca.setData(1, "ponto_fixo")

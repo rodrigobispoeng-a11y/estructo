@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.3e: Espelhar e Linha temporária
+- Espelhar (botão direito, Modificar › Espelhar, ES/ESP + Enter): dois pontos do eixo de simetria, com a prévia do
+  espelho da seleção; depois a pergunta "Apagar os elementos originais?" (Sim, Não, Cancelar; decisão das 22h37).
+  Não: cópias espelhadas com títulos novos (como Colar); Sim: os próprios elementos vão para o outro lado.
+  `comandos.espelhar`: reflexão Ref = R(2θ)·diag(1, −1); pilar com ângulo 2θ − α e canto fixo trocado (Canto 1↔4,
+  2↔3), polígono refletido; viga com os pontos em ordem inversa (o lado do alinhamento pela face segue o espelho).
+- Linha (L + Enter, atalho L, Modelo › Desenho › Linha): cliques encadeados desenham linhas de construção, que dão
+  snap; somem no zoom e quando outro comando termina; não vão para o modelo. A Laje passa a LA na linha de comando.
+- Testes: pilar com canto fixo espelhado por x = 7 (cantos à mão), pilar poligonal por y = x, cópia espelhada de laje
+  e viga, eixo nulo recusado, planta (Linha, Espelhar com e sem apagar, cancelar, zoom). Captura
+  `docs/capturas/J.3e-espelhar.png`.
+
 ## 09/11/2026 — J.3d: teclas auxiliares M, A e F; DIST, DX, DY e ANG junto ao ponteiro
 - Durante um comando com pontos: M pede dois cliques e o ponto do comando é o meio; A ou F pedem um clique que vira o
   ponto de referência (vale para o próximo ponto: a distância digitada na direção do cursor, o @dx;dy e o ortogonal

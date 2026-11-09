@@ -318,6 +318,74 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
     return Diferenca(f"Copiar {len(criados)} elemento(s)", edificio.id, criados=tuple(criados))
 
 
+_CANTO_ESPELHADO = {"Centro": "Centro", "Canto 1": "Canto 4", "Canto 4": "Canto 1", "Canto 2": "Canto 3",
+                    "Canto 3": "Canto 2"}
+
+
+def _refletor(a, b):
+    """Reflexão pela reta a→b (Ref = R(2θ)·diag(1, −1)): devolve (ponto, vetor, θ)."""
+    ax, ay = float(a[0]), float(a[1])
+    th = math.atan2(b[1] - ay, b[0] - ax)
+    c2, s2 = math.cos(2 * th), math.sin(2 * th)
+
+    def vetor(v):
+        return (c2 * v[0] + s2 * v[1], s2 * v[0] - c2 * v[1])
+
+    def ponto(p):
+        u = vetor((p[0] - ax, p[1] - ay))
+        return (ax + u[0], ay + u[1])
+    return ponto, vetor, th
+
+
+def _espelhar_objeto(obj: Any, a, b) -> None:
+    """Espelha o elemento pela reta a→b no lugar. Pilar: o ponto de inserção refletido, ângulo 2θ − α e o canto fixo
+    trocado (u, v) → (u, −v) no sistema local (Ref·R(α) = R(2θ − α)·diag(1, −1)); polígono refletido como vetores.
+    Viga: os pontos refletidos em ordem inversa, para o lado esquerdo (alinhamento pela face, excentricidade) seguir
+    o espelho. Laje, abertura e bordo: os pontos refletidos. Deslocamento do título: vetor refletido."""
+    ponto, vetor, th = _refletor(a, b)
+    if isinstance(obj, el.Pilar):
+        obj.x, obj.y = ponto((obj.x, obj.y))
+        obj.angulo = (2 * th - obj.angulo) % (2 * math.pi)
+        obj.insercao = _CANTO_ESPELHADO.get(obj.insercao, obj.insercao)
+        for lc in obj.lances:
+            if lc.poligono:
+                lc.poligono = [vetor(v) for v in lc.poligono]
+    elif isinstance(obj, el.Viga):
+        obj.pontos = [ponto(p) for p in reversed(obj.pontos)]
+    elif isinstance(obj, el.Laje):
+        obj.contorno = [ponto(p) for p in obj.contorno]
+        obj.furos = [[ponto(p) for p in f] for f in obj.furos]
+        if obj.ponto_titulo is not None:
+            obj.ponto_titulo = ponto(obj.ponto_titulo)
+    elif isinstance(obj, (el.Abertura,)):
+        obj.contorno = [ponto(p) for p in obj.contorno]
+    elif isinstance(obj, el.FechamentoBordo):
+        obj.pontos = [ponto(p) for p in obj.pontos]
+    d = getattr(obj, "deslocamento_titulo", None)
+    if d is not None:
+        obj.deslocamento_titulo = vetor(d)
+
+
+def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
+             nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:
+    """Espelhar a seleção pela reta de a a b (pedido de 09/11/2026 22h34). Sem apagar os originais: cópias
+    espelhadas (como `copiar`, com IDs e títulos novos); apagando: os próprios elementos vão para o outro lado."""
+    if math.dist(a, b) <= 1e-9:
+        raise ComandoRecusado("o eixo de simetria precisa de dois pontos diferentes")
+    if not apagar_originais:
+        dif = copiar(edificio, ids, 0.0, 0.0, nomear)
+        for e in dif.criados:
+            _espelhar_objeto(e.objeto, a, b)
+        return Diferenca(f"Espelhar {len(dif.criados)} elemento(s)", edificio.id, criados=dif.criados)
+    alterados = []
+    for ident in dict.fromkeys(ids):
+        tipo, pav_id, _, obj = localizar(edificio, ident)
+        depois = copy.deepcopy(obj)
+        _espelhar_objeto(depois, a, b)
+        alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    return Diferenca(f"Espelhar {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
+
+
 def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
     """Apaga os elementos. Se outro elemento depende de um apagado (viga apoiada, laje contornada,
     abertura hospedada), recusa, a não ser com `propagar`: aí as referências saem dos dependentes

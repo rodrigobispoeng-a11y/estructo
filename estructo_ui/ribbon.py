@@ -202,6 +202,8 @@ ETAPAS: tuple[Etapa, ...] = (
             GrupoRibbon("Modificar", (_p("editar.mover", "Mover", "mover"), _p("editar.copiar", "Copiar", "copiar"),
                                       _p("editar.rodar", "Rodar", "rodar"), _p("editar.espelhar", "Espelhar", "espelhar"),
                                       _p("editar.semelhantes", "Selecionar semelhantes", "semelhantes"))),
+            GrupoRibbon("Desenho", (_p("desenho.linha", "Linha", "linha",
+                                       palavras=("linha de construção", "auxiliar", "L")),)),
         )),
         # Abas de lançamento (D.2L, pedidos MOD-11 a MOD-13 de 07/11/2026), como no modelador do TQS (Pilares, Vigas,
         # Lajes, Fundações); "pilares nos cruzamentos de eixos" e "renumerar pilares" vêm do mesmo menu do TQS

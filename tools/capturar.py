@@ -281,6 +281,35 @@ def criar(nome: str):
         planta.ponto_cursor = (15.0, 8.0)
         planta._atualizar_marcador()
         return janela
+    if nome == "planta_desenho":               # J.3g: aba Desenho com formas de construção na planta
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        janela.definir_arranjo("Só planta")
+        janela.resize(1600, 900)
+        janela.show()
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.enquadrar()
+        janela.ribbon.setCurrentIndex(janela.ribbon.nomes_das_abas().index("Desenho"))
+        janela.iniciar_forma("retangulo")
+        for q in ((1.0, 1.0), (3.5, 3.5)):
+            planta.ponto_escolhido(q)
+        janela.iniciar_forma("circulo")
+        for q in ((7.0, 7.5), (8.2, 7.5)):
+            planta.ponto_escolhido(q)
+        janela.perguntar_lados = lambda atual: 6
+        janela.iniciar_forma("poligono")
+        for q in ((11.0, 2.5), (12.2, 2.5)):
+            planta.ponto_escolhido(q)
+        janela.iniciar_forma("arco")
+        for q in ((1.0, 7.0), (2.5, 9.0), (4.0, 7.0)):
+            planta.ponto_escolhido(q)
+        janela.iniciar_forma("elipse")
+        planta.ponto_escolhido((11.0, 7.5))
+        planta.ponto_escolhido((12.8, 8.2))
+        planta.ponto_cursor = (11.0, 8.6)
+        planta._atualizar_marcador()
+        return janela
     if nome == "planta_corte_3d":              # J.1q: corte do pavimento mostrado no 3D (renderizado, de frente)
         janela = criar("planta")
         planta = janela.abas_centrais.currentWidget().plantas["Planta"]

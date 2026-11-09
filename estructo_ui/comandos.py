@@ -62,7 +62,10 @@ ATALHOS_DAS_VISTAS = ("editar.mover", "editar.copiar", "editar.colar")
 # Linha de comando (J.2d, PLA-16): abreviaturas digitadas + Enter
 ABREVIATURAS = {"M": "editar.mover", "MV": "editar.mover", "CO": "editar.copiar", "CP": "editar.copiar",
                 "COL": "editar.colar", "P": "modelagem.pilar", "V": "modelagem.viga", "LA": "modelagem.laje",
-                "L": "desenho.linha", "ES": "editar.espelhar", "ESP": "editar.espelhar"}
+                "L": "desenho.linha", "ES": "editar.espelhar", "ESP": "editar.espelhar",
+                # J.3g: formas da aba Desenho
+                "PL": "desenho.polilinha", "REC": "desenho.retangulo", "POL": "desenho.poligono", "C": "desenho.circulo",
+                "ARC": "desenho.arco", "EL": "desenho.elipse"}
 COMANDOS_EXTRAS = (
     Comando("projeto.novo", "Novo projeto", "novo", "Arquivo"),
     Comando("projeto.abrir", "Abrir projeto", "abrir", "Arquivo"),

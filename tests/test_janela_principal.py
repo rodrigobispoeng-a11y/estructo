@@ -4,7 +4,7 @@ import pytest
 from estructo_ui.janela_principal import JanelaPrincipal
 from estructo_ui.ribbon import ABAS, GRANDE
 
-ABAS_DO_MODELO = ["Modelo", "Pilares", "Vigas", "Lajes", "Fundações", "Instalações", "Ver"]  # ACESSO-FERRAMENTAS 3.4
+ABAS_DO_MODELO = ["Modelo", "Pilares", "Vigas", "Lajes", "Fundações", "Instalações", "Desenho", "Ver"]  # Desenho: J.3g  # ACESSO-FERRAMENTAS 3.4
 
 
 @pytest.fixture

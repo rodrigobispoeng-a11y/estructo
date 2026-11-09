@@ -41,12 +41,29 @@ class Camera:
     escala_ortogonal: float = 10.0            # m, altura visível na projeção ortogonal
 
 
+# Modos do 3D ao lado da planta (PLANEJAMENTO 5.1). "vizinhos": o pavimento de baixo e o de cima esmaecidos e o
+# resto oculto (hipótese D-26). Sem pavimento ativo, qualquer modo mostra o edifício inteiro.
+MODOS = {"isolado": "Pavimento isolado", "vizinhos": "Vizinhos esmaecidos", "edificio": "Edifício inteiro"}
+NORMAL, ESMAECIDO, OCULTO = "normal", "esmaecido", "oculto"
+
+# Vistas padrão: direção do alvo para a câmera, vetor "cima" e se a projeção é ortogonal
+VISTAS_PADRAO: dict[str, tuple[Vetor, Vetor, bool]] = {
+    "topo": ((0.0, 0.0, 1.0), (0.0, 1.0, 0.0), True),
+    "frente": ((0.0, -1.0, 0.0), (0.0, 0.0, 1.0), True),
+    "tras": ((0.0, 1.0, 0.0), (0.0, 0.0, 1.0), True),
+    "esquerda": ((-1.0, 0.0, 0.0), (0.0, 0.0, 1.0), True),
+    "direita": ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0), True),
+    "iso": ((1.0, -1.0, 1.0), (0.0, 0.0, 1.0), False),
+}
+
+
 class Renderer(Protocol):
     def adicionar(self, prisma: Prisma) -> None: ...
     def remover(self, prisma_id: str) -> None: ...
     def definir_selecao(self, ids: frozenset[str]) -> None: ...
     def definir_corte(self, plano: PlanoCorte | None) -> None: ...
     def definir_camera(self, camera: Camera) -> None: ...
+    def definir_estados(self, estados: dict[str, str]) -> None: ...   # pavimento_id → normal/esmaecido/oculto
 
 
 @dataclass
@@ -56,6 +73,7 @@ class RendererNulo:
     selecao: frozenset[str] = frozenset()
     corte: PlanoCorte | None = None
     camera: Camera | None = None
+    estados: dict[str, str] = field(default_factory=dict)
     chamadas: list[tuple[str, str]] = field(default_factory=list)
 
     def adicionar(self, prisma: Prisma) -> None:
@@ -78,6 +96,10 @@ class RendererNulo:
         self.camera = camera
         self.chamadas.append(("camera", repr(camera)))
 
+    def definir_estados(self, estados: dict[str, str]) -> None:
+        self.estados = dict(estados)
+        self.chamadas.append(("estados", ",".join(f"{k}={v}" for k, v in sorted(estados.items()))))
+
 
 class Cena3D:
     def __init__(self, renderer: Renderer | None = None) -> None:
@@ -87,6 +109,8 @@ class Cena3D:
         self.selecao: frozenset[str] = frozenset()
         self.corte: PlanoCorte | None = None
         self.camera = Camera()
+        self.modo = "edificio"
+        self.pavimento_ativo: str | None = None
 
     # --- conteúdo ------------------------------------------------------------------------
     def carregar(self, edificio) -> None:
@@ -100,6 +124,7 @@ class Cena3D:
             for p in prismas:
                 self.renderer.adicionar(p)
         self._limpar_selecao_inexistente()
+        self.renderer.definir_estados(self.estados_pavimentos())
 
     def aplicar(self, diferenca) -> set[str]:
         """Atualiza só os elementos da diferença (criados, alterados, apagados). Abertura refaz a laje que
@@ -115,11 +140,12 @@ class Cena3D:
                 for obj in (entrada.objeto, entrada.antes, entrada.depois):
                     if obj is not None and getattr(obj, "laje_id", ""):
                         afetados.add(obj.laje_id)
-        apagados = {e.id for e in diferenca.apagados}
         for ident in afetados:
             for p in self.por_elemento.pop(ident, []):
                 self.renderer.remover(p.id)
-            novos = [] if ident in apagados else solidos_do_elemento(self.edificio, ident)
+            # refeito pelo estado atual do edifício: serve igual para executar, desfazer e refazer (no desfazer de
+            # uma criação o elemento já não existe e sai; no de uma remoção, volta)
+            novos = solidos_do_elemento(self.edificio, ident)
             if novos:
                 self.por_elemento[ident] = novos
                 for p in novos:
@@ -129,6 +155,36 @@ class Cena3D:
 
     def prismas(self) -> list[Prisma]:
         return [p for lista in self.por_elemento.values() for p in lista]
+
+    # --- modos (pavimento isolado, vizinhos esmaecidos, edifício) -------------------------------
+    def estados_pavimentos(self) -> dict[str, str]:
+        if self.edificio is None:
+            return {}
+        ordem = [p.id for p in sorted(self.edificio.pavimentos, key=lambda p: p.cota)]
+        if self.modo == "edificio" or self.pavimento_ativo not in ordem:
+            return {i: NORMAL for i in ordem}
+        k = ordem.index(self.pavimento_ativo)
+        estados = {i: OCULTO for i in ordem}
+        estados[self.pavimento_ativo] = NORMAL
+        if self.modo == "vizinhos":
+            for j in (k - 1, k + 1):
+                if 0 <= j < len(ordem):
+                    estados[ordem[j]] = ESMAECIDO
+        return estados
+
+    def definir_modo(self, modo: str, pavimento_id: str | None = None) -> dict[str, str]:
+        """Troca o modo e o pavimento ativo; a câmera não muda (PLANEJAMENTO 5.1)."""
+        if modo not in MODOS:
+            raise ValueError(f"modo desconhecido: {modo}")
+        self.modo, self.pavimento_ativo = modo, pavimento_id
+        estados = self.estados_pavimentos()
+        self.renderer.definir_estados(estados)
+        return estados
+
+    def mostrados(self) -> list[Prisma]:
+        """Prismas que o modo atual não oculta (antes do corte)."""
+        estados = self.estados_pavimentos()
+        return [p for p in self.prismas() if estados.get(p.pavimento_id, NORMAL) != OCULTO]
 
     # --- seleção -------------------------------------------------------------------------
     def selecionar(self, ids: Iterable[str]) -> frozenset[str]:
@@ -173,7 +229,7 @@ class Cena3D:
         """Alvo no centro da caixa (do modelo ou dos elementos dados); a câmera recua na direção atual
         até 1,5 diagonal (3 × o raio da esfera envolvente), que cabe na vista com campo de visão ≥ 39°;
         na ortogonal, a escala passa a 1,1 diagonal."""
-        prismas = None if ids is None else [p for i in ids for p in self.por_elemento.get(i, [])]
+        prismas = self.mostrados() if ids is None else [p for i in ids for p in self.por_elemento.get(i, [])]
         caixa = self.caixa(prismas)
         if caixa is None:
             return self.camera
@@ -189,3 +245,13 @@ class Cena3D:
         self.camera = Camera(alvo, posicao, c.cima, c.ortogonal, c.campo_visao, 1.1 * diagonal)
         self.renderer.definir_camera(self.camera)
         return self.camera
+
+    def vista_padrao(self, nome: str) -> Camera:
+        """Topo, frente, trás, esquerda, direita (ortogonais) ou isométrica (perspectiva), enquadrando o que o modo
+        mostra."""
+        direcao, cima, ortogonal = VISTAS_PADRAO[nome]
+        c = self.camera
+        alvo = c.alvo
+        self.camera = Camera(alvo, tuple(alvo[i] + direcao[i] for i in range(3)), cima, ortogonal,
+                             c.campo_visao, c.escala_ortogonal)
+        return self.enquadrar()

@@ -6,6 +6,19 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — I.3a: base da vista 3D com VTK (sem tela)
+- `estructo/geometria/triangulacao.py`: corte de orelhas com pontes até os furos (Eberly, Geometric Tools); testes
+  com oráculo manual de área e de V + 2H − 2 triângulos.
+- `Cena3D`: modos `isolado`, `vizinhos` e `edificio` (estados por pavimento; trocar não mexe na câmera), vistas
+  padrão (topo, frente, trás, esquerda, direita ortogonais; isométrica em perspectiva), enquadrar só o que o modo
+  mostra. Hipótese D-26: vizinhos = o pavimento de baixo e o de cima.
+- `estructo_ui/vista3d/`: `malha.py` (numpy, precisão dupla, volume pela divergência no teste) e `renderer_vtk.py`
+  (lotes por pavimento e tipo, só os lotes da diferença refeitos, sólido + arestas, esmaecido com 25 % de opacidade,
+  seleção em azul por cima, corte em todos os mappers, câmera ida e volta, SSAO). Testes fora da tela.
+- Achado: a fábrica do OpenGL do VTK precisa ser importada antes de criar a janela (sem ela o `Render` derruba o
+  processo); o módulo do renderer importa na carga.
+- Pendente: I.3b (widget, navegação, cubo, ligação no shell).
+
 VALIDADO por Eng. Rodrigo em 09/11/2026: renderer do ADR-0005 = VTK (cartão de decisão, depois das capturas).
 ADR-0005 aprovado; VTK 9.5.2 e numpy 2.5.3 passam para o `requirements.txt`; I.2 marcada [x]. Próximo: I.3.
 

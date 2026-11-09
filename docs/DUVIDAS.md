@@ -274,3 +274,17 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   `excentricidade` positiva desloca para a esquerda.
 - Resolve com: o Eng. Rodrigo confirma a convenção do TQS (cantos do pilar e faces da viga em planta) ou o CT-C2 mostra.
 
+
+## D-26 — Quem são os "vizinhos esmaecidos" no 3D (hipótese adotada)
+- Data: 09/11/2026. Item: I.3 (modos do 3D, PLANEJAMENTO 5.1).
+- O planejamento pede três modos: pavimento ativo isolado, pavimento ativo com vizinhos esmaecidos (padrão ao lado
+  da planta) e edifício inteiro, sem dizer quantos vizinhos.
+- Hipótese adotada (`estructo/cena3d.py`): vizinhos = o pavimento logo abaixo e o logo acima, pela cota; os outros
+  ficam ocultos. Pavimento tipo com repetições conta como um pavimento só (todas as ocorrências juntas). Sem
+  pavimento ativo, qualquer modo mostra o edifício inteiro.
+- Pilares: o lance mora no pavimento de onde nasce (vai da cota do pavimento até cota + altura, MODELO-ANALITICO).
+  No modo isolado o pavimento X mostra a laje e as vigas de X com os pilares que sobem dele, e não os que chegam por
+  baixo (na planta de formas do TQS aparecem os que chegam ao piso). Mantido assim até a decisão. O destaque da
+  seleção aparece opaco mesmo num pavimento esmaecido; no oculto, some.
+- Resolve com: o Eng. Rodrigo diz se prefere todos os outros esmaecidos (em vez de ocultos), mais de um vizinho, e
+  se o isolado deve mostrar os pilares que chegam ao piso.

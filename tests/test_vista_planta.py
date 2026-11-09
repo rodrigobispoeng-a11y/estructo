@@ -492,3 +492,59 @@ def test_ctrl_clique_no_grip_sem_deslocamento_nao_emite(planta):
     g = v.canvas.mapFromScene(v.grip.pos())
     assert v.clique(QPointF(g), aditivo=True) is None and emitidos == []
     assert not v.no_grip(QPointF(g.x() + 8, g.y()))           # fora da alça (lado 9 px + 2 px de folga)
+
+
+def test_corte_rebatido_desenhado_na_planta(qtbot):
+    """J.1c: botão Corte, duas pontas → corte "A" no pavimento, seções cheias e linha de corte; desfaz e refaz."""
+    from estructo.modelo import Obra, Projeto
+    from estructo_ui.janela_principal import JanelaPrincipal
+    janela = JanelaPrincipal()
+    qtbot.addWidget(janela)
+    ed = edificio_exemplo()
+    janela.definir_projeto(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    janela.definir_arranjo("Só planta")
+    janela.selecionar_na_arvore(janela.nos["Edifícios"].child(0).data())
+    janela.abrir_editor(janela.vista_principal.alvo)
+    planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+    tipo = _pav(ed, "Tipo")
+    janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(tipo.id))
+    assert tipo.cortes == []
+    # Esc com um ponto pendente larga o ponto; o segundo Esc sai do comando
+    planta.botao_corte.setChecked(True)
+    assert planta.comando == "corte"
+    planta.ponto_escolhido((2.0, -1.0))
+    planta.cancelar()
+    assert planta.base is None and planta.comando == "corte"
+    planta.cancelar()
+    assert planta.comando is None and not planta.botao_corte.isChecked()
+    # Corte e Medir não ficam ligados juntos
+    planta.botao_corte.setChecked(True)
+    planta.botao_medir.setChecked(True)
+    assert planta.comando == "medir" and not planta.botao_corte.isChecked()
+    planta.botao_corte.setChecked(True)
+    assert planta.comando == "corte" and not planta.botao_medir.isChecked()
+    # duas pontas iguais não criam corte
+    planta.ponto_escolhido((2.0, -1.0))
+    planta.ponto_escolhido((2.0, -1.0))
+    assert tipo.cortes == []
+    planta.ponto_escolhido((2.0, -1.0))
+    planta.ponto_escolhido((2.0, 3.0))
+    assert [c.titulo for c in tipo.cortes] == ["A"]
+    assert tipo.cortes[0].a == pytest.approx((2.0, -1.0)) and tipo.cortes[0].b == pytest.approx((2.0, 3.0))
+    secoes = [i for i in planta.cena.items() if i.data(1) == "corte"]
+    linhas = [i for i in planta.cena.items() if i.data(1) == "linha_corte"]
+    assert secoes and linhas
+    # o segundo corte ganha a letra seguinte
+    planta.ponto_escolhido((0.0, 1.0))
+    planta.ponto_escolhido((4.0, 1.0))
+    assert [c.titulo for c in tipo.cortes] == ["A", "B"]
+    janela.pilha_desfazer.undo()
+    assert [c.titulo for c in tipo.cortes] == ["A"]
+    janela.pilha_desfazer.undo()
+    assert tipo.cortes == []
+    assert not [i for i in planta.cena.items() if i.data(1) == "corte"]
+    janela.pilha_desfazer.redo()
+    assert [c.titulo for c in tipo.cortes] == ["A"]
+    assert [i for i in planta.cena.items() if i.data(1) == "corte"]
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()

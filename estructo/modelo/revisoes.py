@@ -68,6 +68,7 @@ def _sem_revisao(dados: dict) -> dict:
         x.update(limpo)
     for chave in FORA_DA_ASSINATURA:
         e.pop(chave, None)
+    e["pavimentos"] = [sem_desenho(p) for p in e.get("pavimentos", [])]   # cortes da planta são desenho
     e["pilares"] = sorted(e.get("pilares", []), key=lambda d: d["id"])
     for pav in e.get("pavimentos", []):
         for nome in ("vigas", "lajes", "aberturas"):

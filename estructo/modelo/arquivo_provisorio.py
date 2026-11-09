@@ -24,7 +24,7 @@ from estructo.modelo.titulos import PadraoTitulo
 from estructo.vistas import ModeloVista
 from estructo.estilo3d import construir_estilo
 from estructo.modelo import (
-    Corpo, Criterio, Edificio, Incendio, Junta, Material, Obra, Pavimento, Projeto, RegiaoDurabilidade, Secao,
+    CortePlanta, Corpo, Criterio, Edificio, Incendio, Junta, Material, Obra, Pavimento, Projeto, RegiaoDurabilidade, Secao,
 )
 
 FORMATO = "estructo-projeto-provisorio"
@@ -61,7 +61,16 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
             "vigas": [construir_viga(v, construtor(f"vigas[{j}]")) for j, v in enumerate(pavimento.get("vigas", []))],
             "lajes": [construir_laje(lj, construtor(f"lajes[{j}]")) for j, lj in enumerate(pavimento.get("lajes", []))],
             "aberturas": [construir_abertura(a, construtor(f"aberturas[{j}]"))
-                          for j, a in enumerate(pavimento.get("aberturas", []))]}
+                          for j, a in enumerate(pavimento.get("aberturas", []))],
+            "cortes": [_construir(CortePlanta, _corte_do_arquivo(c), f"{caminho}.cortes[{j}]")
+                       for j, c in enumerate(pavimento.get("cortes", []))]}
+
+
+def _corte_do_arquivo(dados: Any) -> Any:
+    """Pontas do corte (listas no JSON) viram tuplas; o que não for par fica para a validação."""
+    if not isinstance(dados, dict):
+        return dados
+    return {k: (tuple(v) if k in ("a", "b") and isinstance(v, list) else v) for k, v in dados.items()}
 
 
 def de_dicionario(dados: dict[str, Any]) -> Projeto:

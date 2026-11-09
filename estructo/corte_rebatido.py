@@ -1,0 +1,117 @@
+"""Corte rebatido na planta (J.1c, pedido PLA-10 de 09/11/2026). Sem Qt.
+
+O usuário indica um alinhamento (dois pontos a → b) na planta; a seção vertical dos elementos do pavimento por esse
+plano é rebatida sobre a planta, em verdadeira grandeza, girando em torno da linha de corte: um ponto da seção com
+abscissa u (m, ao longo de a → b) e cota z vai para a + u·d + (z − cota)·n, com d a direção de a → b e n a normal à
+esquerda de d. Acima do nível do pavimento fica à esquerda da linha; abaixo (vigas), à direita.
+
+Os elementos são prismas retos (ADR-0006, `geometria.solidos`), então a seção de cada um é um retângulo por trecho do
+alinhamento que fica dentro da base: [u0, u1] × [z0, z1]. Entram as vigas e as lajes do pavimento, na ocorrência 1
+(no pavimento-tipo todas as ocorrências são iguais em planta). Tipo "rebatido simples" do TQS; com profundidade, de
+todo o edifício e renderizado ficam para depois (ROADMAP J.1c).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Sequence
+
+from estructo.geometria import poligonos as pg
+
+Ponto = tuple[float, float]
+
+
+@dataclass(frozen=True)
+class SecaoRebatida:
+    elemento_id: str
+    tipo: str                  # "Viga" ou "Laje"
+    u0: float                  # m, ao longo de a → b
+    u1: float
+    z0: float                  # m, cotas absolutas
+    z1: float
+    contorno: tuple[Ponto, ...]    # retângulo rebatido na planta, anti-horário
+
+
+def _parametros_de_corte(a: Ponto, b: Ponto, anel: Sequence[Ponto]) -> list[float]:
+    """Parâmetros t ∈ [0, 1] onde o segmento ab cruza ou toca os lados do anel."""
+    saida = []
+    r = (b[0] - a[0], b[1] - a[1])
+    n = len(anel)
+    for i in range(n):
+        c, d = anel[i], anel[(i + 1) % n]
+        s = (d[0] - c[0], d[1] - c[1])
+        den = r[0] * s[1] - r[1] * s[0]
+        if abs(den) <= 1e-15:
+            continue                                   # paralelo: as pontas do lado entram pelos outros lados
+        t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den
+        w = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den
+        if -1e-12 <= w <= 1 + 1e-12 and 0.0 <= t <= 1.0:
+            saida.append(t)
+    return saida
+
+
+def intervalos_dentro(a: Ponto, b: Ponto, contorno: Sequence[Ponto], furos: Sequence[Sequence[Ponto]] = ()
+                      ) -> list[tuple[float, float]]:
+    """Trechos [u0, u1] (m, a partir de a) do segmento ab dentro do polígono com furos: parte o segmento em todos os
+    cruzamentos com os lados e testa o meio de cada pedaço (dentro do contorno e fora dos furos)."""
+    comprimento = math.dist(a, b)
+    if comprimento <= pg.TOL:
+        return []
+    ts = {0.0, 1.0}
+    for anel in (contorno, *furos):
+        ts.update(_parametros_de_corte(a, b, anel))
+    ts = sorted(ts)
+    saida: list[tuple[float, float]] = []
+    for t0, t1 in zip(ts, ts[1:]):
+        if (t1 - t0) * comprimento <= pg.TOL:
+            continue
+        tm = (t0 + t1) / 2
+        p = (a[0] + (b[0] - a[0]) * tm, a[1] + (b[1] - a[1]) * tm)
+        dentro = pg.ponto_no_poligono(p, contorno) == pg.DENTRO and not any(
+            pg.ponto_no_poligono(p, f) != pg.FORA for f in furos)
+        if not dentro:
+            continue
+        u0, u1 = t0 * comprimento, t1 * comprimento
+        if saida and abs(saida[-1][1] - u0) <= pg.TOL:
+            saida[-1] = (saida[-1][0], u1)
+        else:
+            saida.append((u0, u1))
+    return saida
+
+
+def rebater(a: Ponto, b: Ponto, u: float, z: float, cota: float) -> Ponto:
+    """Ponto (u, z) da seção rebatido na planta em torno da linha ab, em verdadeira grandeza."""
+    comprimento = math.dist(a, b)
+    d = ((b[0] - a[0]) / comprimento, (b[1] - a[1]) / comprimento)
+    n = (-d[1], d[0])
+    h = z - cota
+    return a[0] + d[0] * u + n[0] * h, a[1] + d[1] * u + n[1] * h
+
+
+def secoes_rebatidas(prismas, a: Ponto, b: Ponto, cota: float) -> list[SecaoRebatida]:
+    """Seções dos prismas (vigas e lajes) pelo plano vertical de ab, rebatidas sobre a planta."""
+    saida = []
+    for pr in prismas:
+        if pr.tipo not in ("Viga", "Laje"):
+            continue
+        for u0, u1 in intervalos_dentro(a, b, pr.contorno, pr.furos):
+            cantos = (rebater(a, b, u0, pr.z0, cota), rebater(a, b, u1, pr.z0, cota),
+                      rebater(a, b, u1, pr.z1, cota), rebater(a, b, u0, pr.z1, cota))
+            saida.append(SecaoRebatida(pr.elemento_id, pr.tipo, u0, u1, pr.z0, pr.z1, cantos))
+    return saida
+
+
+def secoes_do_pavimento(edificio, pavimento_id: str, a: Ponto, b: Ponto) -> list[SecaoRebatida]:
+    """Seções rebatidas das vigas e lajes do pavimento (ocorrência 1), em torno de ab na cota do pavimento."""
+    from estructo.geometria.solidos import solidos_da_laje, solidos_da_viga
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    if pav is None or math.dist(a, b) <= pg.TOL:
+        return []
+    instancias = edificio.instancias_de(pavimento_id)
+    if not instancias:
+        return []
+    cota = instancias[0].cota
+    prismas = [s for v in pav.vigas for s in solidos_da_viga(edificio, v, pavimento_id) if s.ocorrencia == 1]
+    prismas += [s for lj in pav.lajes for s in solidos_da_laje(edificio, lj, pavimento_id, pav.aberturas)
+                if s.ocorrencia == 1]
+    return secoes_rebatidas(prismas, a, b, cota)

@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.1h: corte da planta, escolher, apagar e editar pelos grips
+- O clique na linha, na letra, na seção ou na caixa de escopo escolhe o corte (`_ident_do_item`); o corte escolhido
+  fica na cor da seleção e o inspector mostra "Corte A".
+- Delete com cortes escolhidos: saem numa ação só (pavimento e edifício juntos), Ctrl+Z desfaz; elementos do modelo
+  escolhidos junto ficam para um segundo Delete (a pilha do modelo é outra, MOD-21).
+- Grips do corte escolhido: pontas (com os snaps) e o meio do lado de trás da caixa de escopo (profundidade). Passando
+  a profundidade para o outro lado do alinhamento, as pontas trocam e a vista vira, como no desenho do corte.
+- O resto do antigo J.1h (vista além do plano, renderizado, plano no 3D) virou o item J.1p.
+- Revisão: o redesenho mantém o corte escolhido; Mover e Copiar levam só os elementos (no menu de um corte, só Apagar); a caixa de escopo não vai a profundidade zero pelo grip. Pendências: aviso quando a ponta é arrastada sobre a outra; menu de um corte mais enxuto.
+- Testes `tests/test_cortes_edicao.py` (4). Captura `docs/capturas/J.1h-corte-grips.png`.
+
 ## 09/11/2026 — J.2c: apoios de viga definidos pelo usuário (resposta à D-30)
 - Comando Apoios (aba da viga › Apoios; repete com botão direito/Enter): os encontros de vigas sem pilar ficam
   marcados com um círculo; o clique perto de um abre "Va apoia em Vb" / "Vb apoia em Va". A escolha grava em

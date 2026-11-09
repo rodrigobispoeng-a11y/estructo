@@ -179,6 +179,20 @@ def criar(nome: str):
         janela._popup_para_captura, janela._ancora_popup = dialogo, ancora
         janela.statusBar().clearMessage()
         return janela
+    if nome == "planta_corte_grips":           # J.1h: corte do edifício escolhido, na cor da seleção, com os grips
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        planta.acoes_corte["edificio"].trigger()
+        for p in ((5.0, -2.0), (5.0, 12.0), (3.0, 4.0)):
+            planta.ponto_escolhido(p)
+        planta.cancelar()
+        planta.cancelar()
+        janela.resize(1600, 900)
+        janela.show()
+        janela._ao_clicar_no_3d(planta.edificio.cortes[0].id, False)
+        planta.enquadrar()
+        return janela
     if nome == "planta_apoios":                # J.2c: P1 apagado; V4 apoia na V1 (barra no canto); comando Apoios ativo
         from estructo.modelo import comandos as cm
         janela = criar("planta")

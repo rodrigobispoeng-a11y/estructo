@@ -752,6 +752,7 @@ class JanelaPrincipal(QMainWindow):
         planta.caixaSelecionou.connect(lambda ids, aditivo: self._selecionar_do_3d(
             (self._selecao_3d | frozenset(ids)) if aditivo else frozenset(ids)))
         planta.corteDesenhado.connect(lambda a, b, tipo, h, p=planta: self._criar_corte(p, a, b, tipo, h))
+        planta.corteEditado.connect(self._editar_corte)
         planta.fonte_lancamento = self._opcoes_do_lancamento
         planta.moverPedido.connect(lambda a, b, p=planta: self._mover(p, a, b))
         planta.copiaBase.connect(lambda ponto, p=planta: self._copia_base(p, ponto))
@@ -787,19 +788,57 @@ class JanelaPrincipal(QMainWindow):
                 break
             k += 1
         dono = ed if tipo == "edificio" else pav
-
-        def escrever(cortes, dono=dono):
-            dono.cortes = list(cortes)
-            if self.projeto is not None:
-                self.projeto.registrar_alteracao()
-            for p in self._plantas():
-                p.redesenhar()
+        escrever = self._escrever_cortes(dono)
         novo = list(dono.cortes) + [CortePlanta(letra, (float(a[0]), float(a[1])), (float(b[0]), float(b[1])),
                                                 tipo, float(profundidade))]
         onde = ed.nome if tipo == "edificio" else pav.nome
         self.pilha_desfazer.push(AlterarValor(f"Corte {letra} em {onde}", f"cortes:{dono.id}",
                                               lambda dono=dono: list(dono.cortes), escrever, novo))
         self.statusBar().showMessage(f"Corte {letra} criado em {onde}.", 4000)
+
+    def _escrever_cortes(self, dono):
+        def escrever(cortes, dono=dono):
+            dono.cortes = list(cortes)
+            if self.projeto is not None:
+                self.projeto.registrar_alteracao()
+            for p in self._plantas():
+                p.redesenhar()
+        return escrever
+
+    def _editar_corte(self, ident: str, a, b, profundidade: float) -> bool:
+        """J.1h: grips do corte (pontas e profundidade): uma ação que o Ctrl+Z desfaz; o corte segue escolhido."""
+        import dataclasses
+        corte, dono = self._corte_e_dono(ident)
+        if corte is None:
+            return False
+        h = float(profundidade) if corte.tipo != "local" else 0.0
+        novo = [dataclasses.replace(c, a=(float(a[0]), float(a[1])), b=(float(b[0]), float(b[1])), profundidade=h)
+                if c.id == ident else c for c in dono.cortes]
+        self.pilha_desfazer.push(AlterarValor(f"Editar corte {corte.titulo}", f"cortes:{dono.id}",
+                                              lambda dono=dono: list(dono.cortes), self._escrever_cortes(dono), novo))
+        self._selecionar_do_3d(frozenset({ident}))
+        self.statusBar().showMessage(f"Corte {corte.titulo} alterado; Ctrl+Z desfaz", 4000)
+        return True
+
+    def _apagar_cortes(self, cortes: list[str], outros: list[str]) -> bool:
+        """J.1h: Delete com cortes escolhidos: saem numa ação só (Ctrl+Z desfaz); os elementos escolhidos junto ficam
+        para um segundo Delete (a pilha do modelo é outra, MOD-21)."""
+        donos: dict[int, tuple] = {}
+        for ident in cortes:
+            corte, dono = self._corte_e_dono(ident)
+            donos.setdefault(id(dono), (dono, set()))[1].add(ident)
+        titulos = sorted(self._corte_e_dono(i)[0].titulo for i in cortes)
+        self.pilha_desfazer.beginMacro(f"Apagar corte(s) {', '.join(titulos)}")
+        for dono, apagados in donos.values():
+            novo = [c for c in dono.cortes if c.id not in apagados]
+            self.pilha_desfazer.push(AlterarValor(f"Apagar cortes em {dono.nome}", f"cortes:{dono.id}",
+                                                  lambda dono=dono: list(dono.cortes), self._escrever_cortes(dono),
+                                                  novo))
+        self.pilha_desfazer.endMacro()
+        self._selecionar_do_3d(frozenset(outros))
+        resto = f"; {len(outros)} elemento(s) seguem escolhidos" if outros else ""
+        self.statusBar().showMessage(f"Corte(s) {', '.join(titulos)} apagado(s){resto}; Ctrl+Z desfaz", 5000)
+        return True
 
     def _mover_titulo(self, planta, ident: str, deslocamento) -> None:
         """Grip do título da viga: o deslocamento fica no modelo, com desfazer (ação do modelo, MOD-21)."""
@@ -822,7 +861,20 @@ class JanelaPrincipal(QMainWindow):
                     return ("viga", e.id, pav.id, ident)
         return None
 
+    def _corte_e_dono(self, ident: str):
+        """J.1h: (corte, dono) do corte da planta com esse id (dono é o pavimento ou, no corte do edifício, o
+        edifício); (None, None) se não é corte."""
+        for e in self.projeto.edificios if self.projeto else ():
+            for dono in (e, *e.pavimentos):
+                corte = next((c for c in dono.cortes if c.id == ident), None)
+                if corte is not None:
+                    return corte, dono
+        return None, None
+
     def _elemento_fora_da_arvore(self, ident: str):
+        corte, _dono = self._corte_e_dono(ident)
+        if corte is not None:
+            return corte
         for e in self.projeto.edificios if self.projeto else ():
             for pav in e.pavimentos:
                 for lista in (pav.lajes, pav.aberturas, pav.bordos):
@@ -879,6 +931,11 @@ class JanelaPrincipal(QMainWindow):
     def _mostrar_fora_da_arvore(self) -> None:
         objetos = [self._elemento_fora_da_arvore(i) for i in sorted(self._fora_da_arvore)]
         objetos = [o for o in objetos if o is not None]
+        from estructo.modelo import CortePlanta
+        if objetos and all(isinstance(o, CortePlanta) for o in objetos):
+            titulo = f"Corte {objetos[0].titulo}" if len(objetos) == 1 else f"{len(objetos)} cortes"
+            self.inspector.limpar(titulo, "Delete apaga; os grips das pontas e da profundidade editam o corte.")
+            return
         tipo = type(objetos[0]).__name__ if objetos else ""
         titulo = (f"{tipo} {objetos[0].nome}".strip() if len(objetos) == 1 else f"{len(objetos)} elementos")
         self.inspector.limpar(titulo, "As propriedades de lajes e aberturas entram com o lançamento de lajes (J.3).")
@@ -1417,8 +1474,9 @@ class JanelaPrincipal(QMainWindow):
         from estructo.modelo import comandos as cm
         menu = QMenu(self)
         menu.setObjectName("menuPlanta")
-        sel = [i for i in self._selecao_3d if i]
         e = self._edificio_de_trabalho()
+        tudo = [i for i in self._selecao_3d if i]
+        sel = self._ids_do_modelo()                  # J.1h: cortes só no Apagar
 
         def tipo_de(i):
             try:
@@ -1432,7 +1490,7 @@ class JanelaPrincipal(QMainWindow):
         menu.addAction("Mover\tF4", self.mover_selecao).setEnabled(bool(sel))
         menu.addAction("Copiar\tCtrl+Shift+C", self.copiar_selecao).setEnabled(bool(sel))
         menu.addAction("Colar\tCtrl+V", self.colar).setEnabled(self._area_copia is not None)
-        menu.addAction("Apagar\tDelete", self.apagar_selecao).setEnabled(bool(sel))
+        menu.addAction("Apagar\tDelete", self.apagar_selecao).setEnabled(bool(tudo))
         menu.addSeparator()
         copiar = menu.addAction("Copiar propriedades", lambda: self._copiar_propriedades(sel[0], tipo_de(sel[0])))
         copiar.setEnabled(len(sel) == 1 and None not in tipos)
@@ -1472,10 +1530,14 @@ class JanelaPrincipal(QMainWindow):
         self.statusBar().showMessage("Mover: clique o ponto base e o destino (x;y digitado vale; Esc cancela)", 6000)
         return True
 
+    def _ids_do_modelo(self) -> list[str]:
+        """A seleção sem os cortes da planta (J.1h): o que Mover, Copiar e as propriedades levam."""
+        return [i for i in self._selecao_3d if i and self._corte_e_dono(i)[0] is None]
+
     def _mover(self, planta, a, b) -> bool:
         from estructo.modelo import comandos as cm
         e = planta.edificio
-        ids = [i for i in self._selecao_3d if i]
+        ids = self._ids_do_modelo()
         if e is None or not ids:
             return False
         return self._executar_dominio(cm.mover(e, ids, b[0] - a[0], b[1] - a[1]))
@@ -1490,7 +1552,7 @@ class JanelaPrincipal(QMainWindow):
         return True
 
     def _copia_base(self, planta, ponto) -> None:
-        ids = tuple(i for i in self._selecao_3d if i)
+        ids = tuple(self._ids_do_modelo())
         if planta.edificio is None or not ids:
             return
         self._area_copia = (planta.edificio.id, ids, (float(ponto[0]), float(ponto[1])), planta._contornos_da_selecao())
@@ -1626,6 +1688,9 @@ class JanelaPrincipal(QMainWindow):
         from estructo.modelo import comandos as cm
         ids = [i for i in self._selecao_3d if i]
         e = self._edificio_de_trabalho()
+        cortes = [i for i in ids if self._corte_e_dono(i)[0] is not None]
+        if cortes:                                   # J.1h: cortes da planta saem pela pilha (desenho, não modelo)
+            return self._apagar_cortes(cortes, [i for i in ids if i not in cortes])
         if not ids or e is None:
             self.statusBar().showMessage("Selecione um elemento para apagar", 3000)
             return False

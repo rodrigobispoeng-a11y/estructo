@@ -20,7 +20,7 @@ import math
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QTransform
-from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsScene, QGraphicsSimpleTextItem,
+from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem,
                                QGraphicsView, QLabel, QLineEdit, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
 from estructo import planta as pl
@@ -32,6 +32,7 @@ from estructo_ui.tema import CORES
 SNAPS_PADRAO = ("Ponto", "Interseção")     # os mesmos marcados nas Capturas da barra de estado
 RAIO_CLIQUE_PX = 5
 RAIO_SNAP_PX = 10
+GRIP_PX = 9                                    # lado do grip do título da viga (px de tela)
 MARGEM_CENA = 1.0e5          # m em volta do desenho: no zoom mínimo a cena ainda é maior que qualquer monitor
 ESCALA_MIN, ESCALA_MAX = 0.5, 20000.0      # px por metro
 Z = {"Laje": 0, "Abertura": 1, "Viga": 2, "Pilar": 3}
@@ -168,7 +169,9 @@ class _Canvas(QGraphicsView):
         evento.accept()
 
     def mouseMoveEvent(self, evento) -> None:  # noqa: N802
-        if self._arrasto is not None:
+        if self.dona._arrasto_rotulo is not None:
+            self.dona.arrastar_rotulo(evento.position())
+        elif self._arrasto is not None:
             delta = evento.position() - self._arrasto
             self._arrasto = evento.position()
             self.dona.arrastar(delta.x(), delta.y())
@@ -177,6 +180,8 @@ class _Canvas(QGraphicsView):
         evento.accept()
 
     def mouseReleaseEvent(self, evento) -> None:  # noqa: N802
+        if evento.button() == Qt.MouseButton.LeftButton:
+            self.dona.soltar_rotulo(evento.position())
         if evento.button() == Qt.MouseButton.MiddleButton:
             self._arrasto = None
             self.viewport().unsetCursor()
@@ -208,6 +213,7 @@ class VistaPlanta(QWidget):
     elementoClicado = Signal(str, bool)       # ID do elemento ("" = vazio) e se foi Ctrl + clique
     cursorMudou = Signal(str)                 # coordenadas, snap e distância, para a barra de estado
     snapsMudaram = Signal(object)             # F10/F8 ou o rodapé trocou o ortogonal: a barra de estado acompanha
+    rotuloMovido = Signal(str, object)        # grip do título: ID da viga e o deslocamento novo (m) ou None (automático)
     pontoClicado = Signal(float, float)       # ponto (m) depois dos snaps, para os comandos de lançamento (J.2)
 
     def __init__(self, parent: QWidget | None = None, fundo_escuro: bool = False) -> None:
@@ -222,6 +228,13 @@ class VistaPlanta(QWidget):
         self.selecao: frozenset[str] = frozenset()
         self.itens: dict[str, list[QGraphicsItem]] = {}
         self.vazios: list = []                    # painéis fechados por vigas sem laje (X azul)
+        self.rotulos: dict[str, QGraphicsItem] = {}   # título de cada elemento do ativo (para o grip)
+        self._arrasto_rotulo: tuple | None = None     # (ID, ponto inicial do modelo, posição inicial do título)
+        self.grip = QGraphicsRectItem(-GRIP_PX / 2, -GRIP_PX / 2, GRIP_PX, GRIP_PX)
+        self.grip.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)   # alça de tela, tamanho fixo
+        self.grip.setZValue(Z_MARCADOR)
+        self.grip.setData(1, "grip")
+        self.grip.setVisible(False)
         self.base: tuple[float, float] | None = None       # ponto base do comando (Medir; lançamentos no J.2)
         self.comando: str | None = None
         self.ultimo_snap: sn.Snap | None = None
@@ -385,11 +398,13 @@ class VistaPlanta(QWidget):
         self.redesenhar()
 
     def redesenhar(self) -> None:
-        for item in (self.marcador, self.elastico):
+        for item in (self.marcador, self.elastico, self.grip):
             if item.scene() is not None:
                 self.cena.removeItem(item)
         self.cena.clear()
         self.itens = {}
+        self.rotulos = {}
+        self._arrasto_rotulo = None
         self.figuras = (pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
                         if self.edificio is not None and self.pavimento_ativo else [])
         existentes = {f.elemento_id for f in self.figuras if f.camada == "ativo"}
@@ -404,7 +419,9 @@ class VistaPlanta(QWidget):
                                       caixa[2] - caixa[0] + 2 * MARGEM_CENA, caixa[3] - caixa[1] + 2 * MARGEM_CENA))
         self.cena.addItem(self.marcador)
         self.cena.addItem(self.elastico)
+        self.cena.addItem(self.grip)
         self._estilo_selecao()
+        self._mostrar_grip()
         self._atualizar_marcador()
 
     def _desenhar_vazios(self) -> None:
@@ -584,6 +601,8 @@ class VistaPlanta(QWidget):
         titulo.setData(1, "rotulo")
         titulo.setData(3, f.angulo_rotulo)
         self.cena.addItem(titulo)
+        if f.camada == "ativo":
+            self.rotulos[f.elemento_id] = titulo
 
 
     def _estilo_selecao(self) -> None:
@@ -782,7 +801,72 @@ class VistaPlanta(QWidget):
     def selecionar(self, ids) -> frozenset[str]:
         self.selecao = frozenset(ids)
         self._estilo_selecao()
+        self._mostrar_grip()
         return self.selecao
+
+    # --- grip do título (pedido de 09/11/2026) ------------------------------------------------------
+    def viga_do_grip(self) -> str | None:
+        """Viga cujo título tem grip: a única viga selecionada no pavimento ativo."""
+        vigas = [f.elemento_id for f in self.figuras if f.camada == "ativo" and f.tipo == "Viga" and f.elemento_id in self.selecao]
+        return vigas[0] if len(self.selecao) == 1 and len(vigas) == 1 and vigas[0] in self.rotulos else None
+
+    def _mostrar_grip(self) -> None:
+        ident = self.viga_do_grip()
+        self.grip.setVisible(ident is not None)
+        if ident is not None:
+            self.grip.setPos(self.rotulos[ident].pos())
+            caneta = QPen(QColor(CORES.selecao_vista), 1.2)
+            caneta.setCosmetic(True)
+            self.grip.setPen(caneta)
+            self.grip.setBrush(QColor(CORES.selecao_vista).lighter(160))
+
+    def no_grip(self, pos) -> bool:
+        if not self.grip.isVisible():
+            return False
+        p = self.canvas.mapFromScene(self.grip.pos())
+        folga = GRIP_PX / 2 + 2
+        return abs(pos.x() - p.x()) <= folga and abs(pos.y() - p.y()) <= folga
+
+    def pegar_grip(self, pos, restaurar: bool = False) -> bool:
+        """Clique no grip: começa a arrastar o título; com Ctrl, volta o título à posição automática."""
+        if not self.no_grip(pos):
+            return False
+        ident = self.viga_do_grip()
+        if restaurar:
+            viga = self._viga(ident)
+            if viga is not None and viga.deslocamento_titulo is not None:   # já automático: nada a desfazer
+                self.rotuloMovido.emit(ident, None)
+            return True
+        titulo = self.rotulos[ident]
+        self._arrasto_rotulo = (ident, self._modelo_no_pixel(float(pos.x()), float(pos.y())), (titulo.pos().x(), titulo.pos().y()))
+        return True
+
+    def arrastar_rotulo(self, pos) -> None:
+        ident, inicio, origem = self._arrasto_rotulo
+        p = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
+        novo = QPointF(origem[0] + p[0] - inicio[0], origem[1] + p[1] - inicio[1])
+        self.rotulos[ident].setPos(novo)
+        self.grip.setPos(novo)
+
+    def soltar_rotulo(self, pos) -> None:
+        """Fim do arrasto: o deslocamento novo (o antigo mais o arrasto) vai para o modelo (comando que se desfaz)."""
+        if self._arrasto_rotulo is None:
+            return
+        self.arrastar_rotulo(pos)
+        ident, inicio, _origem = self._arrasto_rotulo
+        self._arrasto_rotulo = None
+        p = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
+        dx, dy = p[0] - inicio[0], p[1] - inicio[1]
+        if math.hypot(dx, dy) * self._escala < 1.0:       # menos de 1 px: foi só um clique
+            return
+        viga = self._viga(ident)
+        antes = viga.deslocamento_titulo if viga is not None and viga.deslocamento_titulo else (0.0, 0.0)
+        self.rotuloMovido.emit(ident, (antes[0] + dx, antes[1] + dy))
+
+    def _viga(self, ident: str):
+        """A viga do pavimento ativo (no pavimento-tipo é a mesma viga em todas as ocorrências)."""
+        pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None) if self.edificio else None
+        return next((v for v in pav.vigas if v.id == ident), None) if pav else None
 
     def elemento_em(self, pos) -> str:
         """ID do elemento do pavimento ativo no pixel (o de cima vence); senão o mais perto num raio de 5 px."""
@@ -930,6 +1014,8 @@ class VistaPlanta(QWidget):
             self.cursorMudou.emit(texto)
 
     def clique(self, pos, aditivo: bool = False) -> None:
+        if self.comando is None and self.pegar_grip(pos, restaurar=aditivo):
+            return
         if self.comando is None:
             self.elementoClicado.emit(self.elemento_em(pos), aditivo)
             return

@@ -184,7 +184,9 @@ def _figuras_vigas(pavimento, camada: str) -> list[Figura]:
         if not trechos:
             continue
         faixas = tuple(faixa_viga(a, b, v.b, v.alinhamento, v.excentricidade) for a, b in trechos)
-        posicao, angulo, ancora = rotulo_da_viga(pontos)
+        posicao, angulo, ancora = rotulo_da_viga(pontos, faixas[0] if inicio_da_viga(pontos) == 0 else faixas[-1])
+        if v.deslocamento_titulo is not None:          # título movido pelo usuário (grip): fica onde ele pôs
+            posicao = (posicao[0] + v.deslocamento_titulo[0], posicao[1] + v.deslocamento_titulo[1])
         dimensao = f"{_cm(v.b)}/{_cm(v.h)}"
         saida.append(Figura(viga.id, "Viga", viga.nome, faixas, camada=camada, eixo=pontos, titulo=viga.nome,
                             dimensao=dimensao, desnivel=-v.dfs if abs(v.dfs) > pg.TOL else None,
@@ -205,9 +207,11 @@ def inicio_da_viga(pontos: Sequence[Ponto]) -> int:
     return 0 if p0[1] >= pn[1] else len(pontos) - 1
 
 
-def rotulo_da_viga(pontos: Sequence[Ponto]) -> tuple[Ponto, float, str]:
+def rotulo_da_viga(pontos: Sequence[Ponto], faixa: Sequence[Ponto] | None = None) -> tuple[Ponto, float, str]:
     """Posição, ângulo (graus, de −90 a 90) e âncora do título da viga: no início dela, paralelo ao primeiro trecho.
-    A âncora diz se o texto começa no ponto ("inicio") ou termina nele ("fim"), conforme o sentido de leitura."""
+    A âncora diz se o texto começa no ponto ("inicio") ou termina nele ("fim"), conforme o sentido de leitura. Com a
+    `faixa` do primeiro trecho, o ponto vai para a face de cima no sentido de leitura (Eng. Rodrigo, 09/11/2026: o
+    título fica sempre acima da face superior, em qualquer escala; a vista põe o texto acima desse ponto)."""
     k = inicio_da_viga(pontos)
     s, q = (pontos[0], pontos[1]) if k == 0 else (pontos[-1], pontos[-2])
     w = (q[0] - s[0], q[1] - s[1])
@@ -221,6 +225,10 @@ def rotulo_da_viga(pontos: Sequence[Ponto]) -> tuple[Ponto, float, str]:
     u = (math.cos(math.radians(angulo)), math.sin(math.radians(angulo)))
     folga = min(FOLGA_ROTULO_VIGA, n / 4)
     posicao = (s[0] + w[0] * folga, s[1] + w[1] * folga)
+    if faixa:                                        # até a face do lado de cima do texto (normal à esquerda de u)
+        normal = (-u[1], u[0])
+        d = max(0.0, max((p[0] - posicao[0]) * normal[0] + (p[1] - posicao[1]) * normal[1] for p in faixa))
+        posicao = (posicao[0] + normal[0] * d, posicao[1] + normal[1] * d)
     return posicao, angulo, "inicio" if u[0] * w[0] + u[1] * w[1] > 0 else "fim"
 
 

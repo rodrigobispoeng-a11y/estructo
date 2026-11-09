@@ -25,7 +25,7 @@ import hashlib
 import json
 from dataclasses import asdict, dataclass
 
-from estructo.processamento import FORA_DA_ASSINATURA
+from estructo.processamento import FORA_DA_ASSINATURA, sem_desenho
 
 ATUAL, DESATUALIZADO = "atual", "desatualizado"
 
@@ -51,7 +51,7 @@ def _numeros(valor):
 
 
 def _sem_revisao(dados: dict) -> dict:
-    """Tira o campo `revisao` dos elementos (pilares, vigas, lajes, aberturas) do conteúdo do hash.
+    """Tira o campo `revisao` e o deslocamento do título (anotação) dos elementos do conteúdo do hash.
     Outros campos chamados `revisao` (ex.: a das folhas emitidas) continuam."""
     import copy
     dados = copy.deepcopy(dados)
@@ -62,6 +62,10 @@ def _sem_revisao(dados: dict) -> dict:
             elementos += pav.get(nome, [])
     for x in elementos:
         x.pop("revisao", None)
+    elementos_sem = [sem_desenho(x) for x in elementos]       # campos de desenho fora (D-16, J.1g)
+    for x, limpo in zip(elementos, elementos_sem):
+        x.clear()
+        x.update(limpo)
     for chave in FORA_DA_ASSINATURA:
         e.pop(chave, None)
     e["pilares"] = sorted(e.get("pilares", []), key=lambda d: d["id"])

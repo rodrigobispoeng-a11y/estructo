@@ -187,6 +187,24 @@ def test_titulo_da_viga_no_inicio():
     # vertical subindo: texto a 90° lendo para cima, começa 0,15 acima → (4,5; 10,65)
     pos, ang, anc = pl.rotulo_da_viga([(4.5, 10.5), (4.5, 12.0), (9.5, 12.0), (9.5, 10.5)])
     assert pos == pytest.approx((4.5, 10.65)) and ang == pytest.approx(90.0) and anc == "inicio"
+    # acima da face superior (Eng. Rodrigo, 09/11/2026): faixa de 15 cm centrada no eixo (0;0)→(10;0) → face de cima
+    # em y = 0,075, ponto (0,15; 0,075). Vertical (0;0)→(0;5) com faixa de 20 cm: o texto lê para cima, o "acima"
+    # dele é −x → face em x = −0,10, ponto (−0,10; 4,85). Faixa com excentricidade (de y = 0 a 0,30) → (0,15; 0,30).
+    faixa = ((0.0, -0.075), (10.0, -0.075), (10.0, 0.075), (0.0, 0.075))
+    assert pl.rotulo_da_viga([(10, 0), (0, 0)], faixa)[0] == pytest.approx((0.15, 0.075))
+    faixa_v = ((-0.1, 0.0), (0.1, 0.0), (0.1, 5.0), (-0.1, 5.0))
+    assert pl.rotulo_da_viga([(0, 0), (0, 5)], faixa_v)[0] == pytest.approx((-0.10, 4.85))
+    assert pl.rotulo_da_viga([(0, 0), (10, 0)], ((0, 0), (10, 0), (10, 0.3), (0, 0.3)))[0] == pytest.approx((0.15, 0.30))
+
+
+def test_titulo_da_viga_movido_pelo_usuario():
+    ed = edificio_exemplo()
+    tipo = _pav(ed, "Tipo")
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    auto = next(f for f in pl.figuras_da_planta(ed, tipo.id) if f.elemento_id == v1.id).posicao_rotulo
+    v1.deslocamento_titulo = (0.5, -1.0)
+    movido = next(f for f in pl.figuras_da_planta(ed, tipo.id) if f.elemento_id == v1.id).posicao_rotulo
+    assert movido == pytest.approx((auto[0] + 0.5, auto[1] - 1.0))
 
 
 def test_altura_das_anotacoes_pela_escala_da_vista():
@@ -275,3 +293,46 @@ def test_vazio_sem_laje():
     # o vazio é o painel entre os eixos das vigas em volta da laje retirada: contém o centro da laje
     cx, cy = (caixa_laje[0] + caixa_laje[2]) / 2, (caixa_laje[1] + caixa_laje[3]) / 2
     assert pg.ponto_no_poligono((cx, cy), v[0]) == pg.DENTRO
+
+
+def test_deslocamento_do_titulo_grava_e_valida():
+    import json
+    from estructo.modelo import Obra, Projeto, validar
+    from estructo.modelo import arquivo_provisorio as ap
+    ed = edificio_exemplo()
+    v1 = next(v for v in _pav(ed, "Tipo").vigas if v.nome == "V1")
+    v1.deslocamento_titulo = (0.25, -0.5)
+    projeto = Projeto(obra=Obra("X", autores=["A"]), edificios=[ed])
+    lido = ap.de_dicionario(json.loads(json.dumps(ap.para_dicionario(projeto))))
+    v1b = next(v for v in _pav(lido.edificios[0], "Tipo").vigas if v.nome == "V1")
+    assert v1b.deslocamento_titulo == (0.25, -0.5)
+    assert not [p for p in validar(lido) if "deslocamento_titulo" in p.caminho]
+    v1b.deslocamento_titulo = (float("nan"), 0.0)
+    assert [p for p in validar(lido) if "deslocamento_titulo" in p.caminho]
+
+
+def test_mover_o_titulo_nao_desatualiza_o_processamento():
+    """Posição do título é desenho (D-16, FORA_DA_ASSINATURA): o hash do modelo não muda."""
+    from estructo.modelo import Obra, Projeto
+    from estructo.modelo.revisoes import calcular_hash
+    ed = edificio_exemplo()
+    projeto = Projeto(obra=Obra("X", autores=["A"]), edificios=[ed])
+    antes = calcular_hash(projeto, ed)
+    next(v for v in _pav(ed, "Tipo").vigas if v.nome == "V1").deslocamento_titulo = (0.3, 0.4)
+    assert calcular_hash(projeto, ed) == antes
+    next(v for v in _pav(ed, "Tipo").vigas if v.nome == "V1").b = 0.20      # mudar o modelo continua mudando
+    assert calcular_hash(projeto, ed) != antes
+
+
+def test_mover_o_titulo_nao_muda_as_assinaturas_do_processamento():
+    """Revisor J.1g M1: o plano de processamento (D-16) também ignora o deslocamento do título."""
+    from estructo.processamento import assinaturas
+    ed = edificio_exemplo()
+    tipo = _pav(ed, "Tipo")
+    antes = assinaturas(ed)
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    v1.deslocamento_titulo = (0.3, 0.4)
+    assert assinaturas(ed) == antes
+    v1.b = 0.20
+    depois = assinaturas(ed)
+    assert depois[tipo.id] != antes[tipo.id]

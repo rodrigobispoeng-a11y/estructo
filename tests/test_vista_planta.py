@@ -432,3 +432,63 @@ def test_vazio_com_x_azul(planta):
 
 def pl_centro(contorno):
     return sum(p[0] for p in contorno) / len(contorno), sum(p[1] for p in contorno) / len(contorno)
+
+
+def test_grip_move_o_titulo_da_viga(qtbot):
+    from estructo.modelo import Obra, Projeto
+    from estructo_ui.janela_principal import JanelaPrincipal
+    janela = JanelaPrincipal()
+    qtbot.addWidget(janela)
+    ed = edificio_exemplo()
+    janela.definir_projeto(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    janela.definir_arranjo("Só planta")
+    janela.selecionar_na_arvore(janela.nos["Edifícios"].child(0).data())
+    janela.abrir_editor(janela.vista_principal.alvo)
+    planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+    tipo = _pav(ed, "Tipo")
+    janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(tipo.id))
+    planta.resize(900, 650)
+    planta.enquadrar()
+    v1 = _el(ed, "V1", "Tipo")
+    assert not planta.grip.isVisible()
+    planta.elementoClicado.emit(v1.id, False)
+    assert planta.viga_do_grip() == v1.id and planta.grip.isVisible()
+    # título acima da face de cima: V1 15 cm no eixo y = 0 → ponto em y = 0,075
+    inicio = planta.rotulos[v1.id].pos()
+    assert inicio.y() == pytest.approx(0.075)
+    # arrastar o grip 1 m para cima e 0,5 m para a direita
+    a = _pixel(planta, inicio.x(), inicio.y())
+    b = _pixel(planta, inicio.x() + 0.5, inicio.y() + 1.0)
+    planta.clique(a)
+    planta.arrastar_rotulo(b)
+    planta.soltar_rotulo(b)
+    assert v1.deslocamento_titulo == pytest.approx((0.5, 1.0), abs=2 / planta.escala())
+    novo = planta.rotulos[v1.id].pos()
+    assert (novo.x(), novo.y()) == pytest.approx((inicio.x() + 0.5, inicio.y() + 1.0), abs=2 / planta.escala())
+    assert planta.viga_do_grip() == v1.id                    # continua selecionada, grip no lugar novo
+    janela.pilha_desfazer.undo()                              # desfaz
+    assert v1.deslocamento_titulo is None
+    assert planta.rotulos[v1.id].pos().y() == pytest.approx(0.075)
+    janela.pilha_desfazer.redo()
+    # Ctrl + clique no grip: volta ao automático
+    g = planta.canvas.mapFromScene(planta.grip.pos())
+    planta.clique(QPointF(g), aditivo=True)
+    assert v1.deslocamento_titulo is None
+    # clique simples no grip sem arrastar não muda nada
+    g = planta.canvas.mapFromScene(planta.grip.pos())
+    planta.clique(QPointF(g))
+    planta.soltar_rotulo(QPointF(g))
+    assert v1.deslocamento_titulo is None
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()
+
+
+def test_ctrl_clique_no_grip_sem_deslocamento_nao_emite(planta):
+    v, ed = planta
+    v1 = _el(ed, "V1", "Tipo")
+    v.selecionar({v1.id})
+    emitidos = []
+    v.rotuloMovido.connect(lambda i, d: emitidos.append((i, d)))
+    g = v.canvas.mapFromScene(v.grip.pos())
+    assert v.clique(QPointF(g), aditivo=True) is None and emitidos == []
+    assert not v.no_grip(QPointF(g.x() + 8, g.y()))           # fora da alça (lado 9 px + 2 px de folga)

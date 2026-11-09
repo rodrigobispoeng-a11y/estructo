@@ -58,12 +58,24 @@ def _resumo(dados) -> str:
 
 EDIFICIO = "edificio"     # chave da assinatura dos dados do edifício (ids das plantas são uuid)
 FORA_DA_ASSINATURA = {"anotacoes", "folhas", "processamento"}   # só documentação (D-16, 08/11/2026)
+# Campos de desenho guardados nos elementos (posição de título movida no grip, J.1g): também ficam fora das
+# assinaturas do modelo (D-16) e do hash das revisões; as duas usam este mesmo conjunto.
+CAMPOS_DE_DESENHO = {"deslocamento_titulo"}
+
+
+def sem_desenho(dados: dict) -> dict:
+    """Dados de um elemento sem os campos de desenho, também nas exceções do pavimento-tipo."""
+    dados = {k: v for k, v in dados.items() if k not in CAMPOS_DE_DESENHO}
+    if isinstance(dados.get("excecoes"), dict):
+        dados["excecoes"] = {k: ({c: x for c, x in v.items() if c not in CAMPOS_DE_DESENHO} if isinstance(v, dict) else v)
+                             for k, v in dados["excecoes"].items()}
+    return dados
 
 
 def _sem(obj, *excluir) -> dict:
     """Dados do objeto sem a documentação e sem as listas tratadas à parte."""
     fora = FORA_DA_ASSINATURA | set(excluir)
-    return {k: v for k, v in asdict(obj).items() if k not in fora}
+    return sem_desenho({k: v for k, v in asdict(obj).items() if k not in fora})
 
 
 def assinatura_formas(edificio, pavimento) -> str:

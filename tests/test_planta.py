@@ -78,10 +78,13 @@ def test_vigas_lajes_e_aberturas(ed):
     assert [f.nome for f in _por_tipo(terreo, "Abertura")] == ["A1"] and _por_tipo(terreo, "Abertura")[0].diagonais
     tipo = pl.figuras_da_planta(ed, _pav(ed, "Tipo").id)
     v1 = next(f for f in _por_tipo(tipo, "Viga") if f.nome == "V1")
-    assert _caixa(v1.contornos[0]) == pytest.approx((0.0, -0.075, 14.0, 0.075))
+    # acabamento dos encontros (09/11/2026): a seção dos pilares corta a viga; V1 entre as faces de P1 (x = 0,10),
+    # P2 (4,25 a 4,75), P3 (9,25 a 9,75) e P4 (x = 13,90)
+    assert [_caixa(c) for c in v1.contornos] == [pytest.approx(c) for c in (
+        (0.10, -0.075, 4.25, 0.075), (4.75, -0.075, 9.25, 0.075), (9.75, -0.075, 13.90, 0.075))]
     assert v1.rotulo == "V1 15/50" and v1.eixo == ((0.0, 0.0), (14.0, 0.0))
     em_l = next(f for f in _por_tipo(tipo, "Viga") if len(f.eixo) == 4)
-    assert len(em_l.contornos) == 3                       # um retângulo por trecho
+    assert len(em_l.contornos) == 1 and len(em_l.contornos[0]) == 8    # U num contorno só, sem linha nos vértices
     com_furo = next(f for f in _por_tipo(tipo, "Laje") if f.furos)
     assert _caixa(com_furo.furos[0]) == pytest.approx((6.5, 2.0, 7.5, 3.2))
     # nível do topo em relação ao +0,00: Tipo na cota 3,00; sacada rebaixada 5 cm → 2,95; as outras 3,00
@@ -389,3 +392,46 @@ def test_deslocamento_do_titulo_do_pilar_e_da_laje():
     assert depois[pilar.id].posicao_rotulo == pytest.approx((antes[pilar.id][0] + 1.0, antes[pilar.id][1] - 0.5))
     assert depois[laje.id].posicao_rotulo == pytest.approx((antes[laje.id][0] + 0.3, antes[laje.id][1] + 0.2))
     assert depois[pilar.id].titulo_movido and depois[laje.id].titulo_movido
+
+
+def _viga(ident, eixo, b=0.20, alturas=(-0.50, 0.0)):
+    from estructo.geometria.solidos import faixa_viga
+    return (ident, tuple(eixo), tuple(faixa_viga(a, c, b) for a, c in zip(eixo, eixo[1:])), alturas)
+
+
+def _cantos(contorno):
+    return sorted((round(x, 6), round(y, 6)) for x, y in contorno)
+
+
+def test_acabamento_do_canto_em_l_sem_pilar():
+    """Pedido do Eng. Rodrigo (09/11/2026, captura do canto): duas vigas 20 cm em L, eixos (0,0)–(4,0) e (0,0)–(0,3),
+    mesma altura. Cálculo manual: a A (primeira nos IDs) vai até a face de fora da B, x = −0,10, e fecha o canto
+    (sem o dente de 10 × 10 cm); a B para na face de cima da A, y = +0,10. Áreas: A = 4,10 × 0,20 = 0,82 m²;
+    B = 2,90 × 0,20 = 0,58 m²; soma = área do L sem sobreposição."""
+    r = pl.acabamento_dos_encontros([_viga("A", [(0, 0), (4, 0)]), _viga("B", [(0, 0), (0, 3)])])
+    assert _cantos(r["A"][0]) == _cantos([(-0.1, -0.1), (4.0, -0.1), (4.0, 0.1), (-0.1, 0.1)])
+    assert _cantos(r["B"][0]) == _cantos([(-0.1, 0.1), (0.1, 0.1), (0.1, 3.0), (-0.1, 3.0)])
+    assert abs(pg.area_assinada(r["A"][0])) + abs(pg.area_assinada(r["B"][0])) == pytest.approx(0.82 + 0.58)
+
+
+def test_acabamento_do_t_e_da_polilinha():
+    """T: a B chega no meio da A (eixo (−2,0)–(4,0)); mesmo mais alta (1 m contra 50 cm), para na face da A, y = 0,10.
+    Polilinha em U (0,3)–(0,0)–(4,0)–(4,3), 20 cm: um contorno só de 8 vértices; área = 2 × 3,10 × 0,20 + 4,20 × 0,20
+    − 2 × 0,20 × 0,20 (cantos contados duas vezes) = 1,24 + 0,84 − 0,08 = 2,00 m²."""
+    r = pl.acabamento_dos_encontros([_viga("A", [(-2, 0), (4, 0)]), _viga("B", [(0, 0), (0, 3)], alturas=(-1.0, 0.0))])
+    assert _cantos(r["A"][0]) == _cantos([(-2, -0.1), (4, -0.1), (4, 0.1), (-2, 0.1)])
+    assert _cantos(r["B"][0]) == _cantos([(-0.1, 0.1), (0.1, 0.1), (0.1, 3.0), (-0.1, 3.0)])
+    u = pl.acabamento_dos_encontros([_viga("U", [(0, 3), (0, 0), (4, 0), (4, 3)])])["U"]
+    assert len(u) == 1 and len(u[0]) == 8 and abs(pg.area_assinada(u[0])) == pytest.approx(2.00)
+    # continuação em linha reta de outra viga: nada a esticar (a ponta fica no eixo)
+    reta = pl.acabamento_dos_encontros([_viga("A", [(0, 0), (4, 0)]), _viga("B", [(4, 0), (8, 0)])])
+    assert _caixa(reta["A"][0]) == pytest.approx((0.0, -0.1, 4.0, 0.1))
+
+
+def test_acabamento_com_pilar_no_canto():
+    """L com pilar 30 × 30 centrado no canto: o pilar corta as duas vigas (pilar > viga, como no 3D). Cálculo manual:
+    A de x = 0,15 (face do pilar) a 4,00; B de y = 0,15 a 3,00."""
+    pilar = [(-0.15, -0.15), (0.15, -0.15), (0.15, 0.15), (-0.15, 0.15)]
+    r = pl.acabamento_dos_encontros([_viga("A", [(0, 0), (4, 0)]), _viga("B", [(0, 0), (0, 3)])], [pilar])
+    assert _caixa(r["A"][0]) == pytest.approx((0.15, -0.1, 4.0, 0.1))
+    assert _caixa(r["B"][0]) == pytest.approx((-0.1, 0.15, 0.1, 3.0))

@@ -9,6 +9,10 @@ Os elementos são prismas retos (ADR-0006, `geometria.solidos`), então a seçã
 alinhamento que fica dentro da base: [u0, u1] × [z0, z1]. Entram as vigas e as lajes do pavimento, na ocorrência 1
 (no pavimento-tipo todas as ocorrências são iguais em planta). Tipo "rebatido simples" do TQS; com profundidade, de
 todo o edifício e renderizado ficam para depois (ROADMAP J.1c).
+
+A laje entra só num trecho junto de cada viga cortada (pedido do Eng. Rodrigo, 09/11/2026: "toda a viga e um pequeno
+trecho da laje, de aproximadamente 40 ou 50 cm"): o trecho da laje fica limitado a `TRECHO_LAJE` além das faces da
+viga, e a ponta cortada leva o símbolo de interrupção. Sem viga no corte, a laje entra inteira (hipótese, D-33).
 """
 from __future__ import annotations
 
@@ -20,6 +24,8 @@ from estructo.geometria import poligonos as pg
 
 Ponto = tuple[float, float]
 
+TRECHO_LAJE = 0.50      # m além da face da viga (pedido de 09/11/2026: 40 a 50 cm; adotado o maior, D-33)
+
 
 @dataclass(frozen=True)
 class SecaoRebatida:
@@ -30,6 +36,8 @@ class SecaoRebatida:
     z0: float                  # m, cotas absolutas
     z1: float
     contorno: tuple[Ponto, ...]    # retângulo rebatido na planta, anti-horário
+    interrompida_inicio: bool = False   # a seção continua além de u0 e foi interrompida (laje junto da viga)
+    interrompida_fim: bool = False      # idem além de u1
 
 
 def _parametros_de_corte(a: Ponto, b: Ponto, anel: Sequence[Ponto]) -> list[float]:
@@ -88,21 +96,55 @@ def rebater(a: Ponto, b: Ponto, u: float, z: float, cota: float) -> Ponto:
     return a[0] + d[0] * u + n[0] * h, a[1] + d[1] * u + n[1] * h
 
 
-def secoes_rebatidas(prismas, a: Ponto, b: Ponto, cota: float) -> list[SecaoRebatida]:
-    """Seções dos prismas (vigas e lajes) pelo plano vertical de ab, rebatidas sobre a planta."""
+def _recortar(intervalos: list[tuple[float, float]], janelas: list[tuple[float, float]]
+              ) -> list[tuple[float, float, bool, bool]]:
+    """Partes dos intervalos dentro das janelas, com a indicação de qual ponta foi cortada pela janela."""
     saida = []
-    for pr in prismas:
-        if pr.tipo not in ("Viga", "Laje"):
-            continue
-        for u0, u1 in intervalos_dentro(a, b, pr.contorno, pr.furos):
-            cantos = (rebater(a, b, u0, pr.z0, cota), rebater(a, b, u1, pr.z0, cota),
-                      rebater(a, b, u1, pr.z1, cota), rebater(a, b, u0, pr.z1, cota))
-            saida.append(SecaoRebatida(pr.elemento_id, pr.tipo, u0, u1, pr.z0, pr.z1, cantos))
+    for u0, u1 in intervalos:
+        for j0, j1 in janelas:
+            a, b = max(u0, j0), min(u1, j1)
+            if b - a > pg.TOL:
+                saida.append((a, b, a > u0 + pg.TOL, b < u1 - pg.TOL))
     return saida
 
 
-def secoes_do_pavimento(edificio, pavimento_id: str, a: Ponto, b: Ponto) -> list[SecaoRebatida]:
-    """Seções rebatidas das vigas e lajes do pavimento (ocorrência 1), em torno de ab na cota do pavimento."""
+def _unir(janelas: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    saida: list[tuple[float, float]] = []
+    for j0, j1 in sorted(janelas):
+        if saida and j0 <= saida[-1][1] + pg.TOL:
+            saida[-1] = (saida[-1][0], max(saida[-1][1], j1))
+        else:
+            saida.append((j0, j1))
+    return saida
+
+
+def secoes_rebatidas(prismas, a: Ponto, b: Ponto, cota: float, trecho_laje: float = TRECHO_LAJE
+                     ) -> list[SecaoRebatida]:
+    """Seções dos prismas (vigas e lajes) pelo plano vertical de ab, rebatidas sobre a planta. A laje fica só até
+    `trecho_laje` além das faces das vigas cortadas (inteira se nenhuma viga é cortada)."""
+    vigas = [(pr, iv) for pr in prismas if pr.tipo == "Viga" for iv in intervalos_dentro(a, b, pr.contorno, pr.furos)]
+    janelas = _unir([(u0 - trecho_laje, u1 + trecho_laje) for _pr, (u0, u1) in vigas])
+    pedacos = [(pr, (u0, u1, False, False)) for pr, (u0, u1) in vigas]
+    for pr in prismas:
+        if pr.tipo != "Laje":
+            continue
+        intervalos = intervalos_dentro(a, b, pr.contorno, pr.furos)
+        if janelas:
+            pedacos += [(pr, x) for x in _recortar(intervalos, janelas)]
+        else:
+            pedacos += [(pr, (u0, u1, False, False)) for u0, u1 in intervalos]
+    saida = []
+    for pr, (u0, u1, ini, fim) in pedacos:
+        cantos = (rebater(a, b, u0, pr.z0, cota), rebater(a, b, u1, pr.z0, cota),
+                  rebater(a, b, u1, pr.z1, cota), rebater(a, b, u0, pr.z1, cota))
+        saida.append(SecaoRebatida(pr.elemento_id, pr.tipo, u0, u1, pr.z0, pr.z1, cantos, ini, fim))
+    return saida
+
+
+def secoes_do_pavimento(edificio, pavimento_id: str, a: Ponto, b: Ponto, tipo: str = "local"
+                        ) -> list[SecaoRebatida]:
+    """Seções rebatidas das vigas e lajes do pavimento (ocorrência 1), em torno de ab na cota do pavimento. Tipo
+    "local": laje só junto das vigas; "completo": a seção inteira do pavimento (para pôr abaixo da planta)."""
     from estructo.geometria.solidos import solidos_da_laje, solidos_da_viga
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
     if pav is None or math.dist(a, b) <= pg.TOL:
@@ -114,4 +156,14 @@ def secoes_do_pavimento(edificio, pavimento_id: str, a: Ponto, b: Ponto) -> list
     prismas = [s for v in pav.vigas for s in solidos_da_viga(edificio, v, pavimento_id) if s.ocorrencia == 1]
     prismas += [s for lj in pav.lajes for s in solidos_da_laje(edificio, lj, pavimento_id, pav.aberturas)
                 if s.ocorrencia == 1]
-    return secoes_rebatidas(prismas, a, b, cota)
+    return secoes_rebatidas(prismas, a, b, cota, TRECHO_LAJE if tipo == "local" else math.inf)
+
+
+def em_elevacao(secoes: Sequence[SecaoRebatida], origem: Ponto, cota: float) -> list[SecaoRebatida]:
+    """Corte do pavimento inteiro desenhado fora da planta (pedido de 09/11/2026: abaixo da planta): a seção em
+    verdadeira grandeza com u na horizontal e z na vertical, u = 0 em origem[0] e o nível do pavimento em origem[1]."""
+    ox, oy = origem
+    return [SecaoRebatida(s.elemento_id, s.tipo, s.u0, s.u1, s.z0, s.z1,
+                          ((ox + s.u0, oy + s.z0 - cota), (ox + s.u1, oy + s.z0 - cota),
+                           (ox + s.u1, oy + s.z1 - cota), (ox + s.u0, oy + s.z1 - cota)),
+                          s.interrompida_inicio, s.interrompida_fim) for s in secoes]

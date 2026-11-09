@@ -548,3 +548,65 @@ def test_corte_rebatido_desenhado_na_planta(qtbot):
     assert [i for i in planta.cena.items() if i.data(1) == "corte"]
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
+
+
+def test_tipos_de_corte_completo_abaixo_e_do_edificio(qtbot):
+    """Pedidos de 09/11/2026: corte do pavimento inteiro abaixo da planta (título "CORTE B-B") e corte do edifício
+    (só a linha e a letra, no edifício, em todas as plantas)."""
+    from estructo.modelo import Obra, Projeto
+    from estructo_ui.janela_principal import JanelaPrincipal
+    janela = JanelaPrincipal()
+    qtbot.addWidget(janela)
+    ed = edificio_exemplo()
+    janela.definir_projeto(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    janela.definir_arranjo("Só planta")
+    janela.selecionar_na_arvore(janela.nos["Edifícios"].child(0).data())
+    janela.abrir_editor(janela.vista_principal.alvo)
+    planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+    tipo = _pav(ed, "Tipo")
+    janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(tipo.id))
+    caixa = planta.caixa_do_desenho()
+    # local (padrão): sobre a planta, com o símbolo de interrupção na laje
+    planta.botao_corte.setChecked(True)
+    planta.ponto_escolhido((2.0, -1.0))
+    planta.ponto_escolhido((2.0, 3.0))
+    assert [i for i in planta.cena.items() if i.data(1) == "interrupcao"]
+    # completo: escolher no menu liga o comando; a seção vai toda abaixo da planta
+    planta.botao_corte.setChecked(False)
+    planta.acoes_corte["completo"].trigger()
+    assert planta.botao_corte.isChecked() and planta.tipo_corte == "completo"
+    planta.ponto_escolhido((-1.0, 1.0))
+    planta.ponto_escolhido((11.0, 1.0))
+    assert len(tipo.cortes) == 1                         # falta a profundidade
+    planta.ponto_escolhido((5.0, 1.0))                   # sobre a própria linha: continua esperando
+    assert len(tipo.cortes) == 1 and planta.base2 == (11.0, 1.0)
+    planta.ponto_escolhido((5.0, -0.5))                  # 1,5 m para a direita de a → b: o sentido se inverte
+    corte_b = tipo.cortes[1]
+    assert (corte_b.titulo, corte_b.tipo) == ("B", "completo")
+    assert (corte_b.a, corte_b.b, corte_b.profundidade) == ((11.0, 1.0), (-1.0, 1.0), pytest.approx(1.5))
+    (escopo,) = [i for i in planta.cena.items() if i.data(1) == "escopo_corte" and i.data(2) == corte_b.id]
+    r = escopo.path().boundingRect()
+    assert (r.left(), r.right(), r.top(), r.bottom()) == pytest.approx((-1.0, 11.0, -0.5, 1.0))
+    secoes_b = [i for i in planta.cena.items() if i.data(1) == "corte" and i.data(2) == corte_b.id]
+    # abaixo da planta (y menor que o de tudo o que estava desenhado), alinhada à esquerda dela
+    contornos = [i.path().boundingRect() for i in secoes_b]
+    assert secoes_b and all(r.bottom() < caixa.top() for r in contornos)
+    assert planta.cena.sceneRect().contains(planta.caixa_cortes)          # dá para rolar e enquadrar até o corte
+    titulos = [i.text() for i in planta.cena.items() if i.data(1) == "titulo_corte" and i.data(2) == corte_b.id]
+    assert "CORTE B-B" in titulos
+    # edifício: vai para o edifício, letra C, sem seção, e aparece na planta de outro pavimento
+    planta.acoes_corte["edificio"].trigger()
+    planta.ponto_escolhido((5.0, -2.0))
+    planta.ponto_escolhido((5.0, 12.0))
+    planta.ponto_escolhido((3.0, 4.0))                   # 2 m à esquerda de a → b (para −x)
+    assert len(tipo.cortes) == 2 and ed.cortes[0].profundidade == pytest.approx(2.0) and [(c.titulo, c.tipo) for c in ed.cortes] == [("C", "edificio")]
+    corte_c = ed.cortes[0]
+    assert not [i for i in planta.cena.items() if i.data(1) == "corte" and i.data(2) == corte_c.id]
+    cobertura = _pav(ed, "Cobertura")
+    janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(cobertura.id))
+    assert [i for i in planta.cena.items() if i.data(1) == "linha_corte" and i.data(2) == corte_c.id]
+    assert not [i for i in planta.cena.items() if i.data(2) == corte_b.id]       # corte B é só do Tipo
+    janela.pilha_desfazer.undo()
+    assert ed.cortes == []
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()

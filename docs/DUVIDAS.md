@@ -408,3 +408,23 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   A escala fica na planta aberta (não grava no projeto) até existirem as folhas, onde cada vista terá a sua.
 - Resolve com: o Eng. Rodrigo diz as alturas de texto do escritório (ou o arquivo de critérios de desenho) e a escala
   padrão das plantas de fôrma.
+- Confirmação parcial (09/11/2026, 16h30): as plantas de locação de pilares e estacas que o Eng. Rodrigo enviou são
+  1:75 (o 1/50 do título estava desatualizado). Nelas os textos no modelo são 1,5 vez os da fôrma 1:50, ou seja, as
+  mesmas alturas no papel: confirma que as alturas acima valem no papel, para qualquer escala, e que só a escala da
+  vista muda o tamanho no modelo. Falta só a escala padrão das fôrmas (hoje 1:50).
+- Complemento (09/11/2026, conferência no notebook): nas três plantas do escritório o nome do bloco sobre estacas tem
+  4,0 mm e o texto de cota de nível (camada COTEXTOS) 1,8 mm no papel; entram na tabela quando a planta tiver blocos
+  e cotas de nível.
+
+## D-33 — Corte rebatido: trecho da laje e lado da vista (hipóteses adotadas)
+- Data: 09/11/2026. Item: J.1c (pedidos PLA-22 a PLA-25 do Eng. Rodrigo).
+- Trecho da laje: o pedido fala em "aproximadamente 40 ou 50 cm"; adotado 0,50 m além de cada face da viga
+  (`corte_rebatido.TRECHO_LAJE`), com o símbolo de interrupção na ponta. Trechos de vigas próximas se juntam.
+- Corte que não cruza nenhuma viga: a laje aparece inteira (não há viga para ancorar o trecho).
+- Lado da vista dos cortes com profundidade: o terceiro clique diz o lado; o corte é gravado com a vista à esquerda
+  de a → b (as pontas trocam se preciso), e as marcas das pontas apontam para esse lado. O corte do pavimento inteiro
+  é desenhado como visto desse lado (a → b da esquerda para a direita).
+- Pendente: o corte do pavimento inteiro mostra só vigas e lajes; pilares cortados e os elementos além do plano (dentro
+  da profundidade) entram no J.1h.
+- Resolve com: o Eng. Rodrigo confirma o trecho (0,40 ou 0,50 m, ou um campo nos critérios de desenho) e a convenção
+  do lado da vista.

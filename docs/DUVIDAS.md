@@ -263,3 +263,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   (hipótese conservadora). Editável por edifício; o uso no cálculo entra no G05.
 - O Ca é digitado pelo usuário; a faixa 0,5 a 2,5 é só de digitação. A cota inicial ainda não é conferida contra as
   cotas dos pavimentos (entra com as forças no G05).
+
+## D-25 — Canto de inserção do pilar e face de alinhamento da viga (hipótese adotada)
+- Data: 09/11/2026. Item: I.1 (sólidos por extrusão).
+- O modelo guarda `Pilar.insercao` (Centro, Canto 1 a 4) e `Viga.alinhamento` (Eixo, Face superior, Face inferior),
+  mas a numeração dos cantos e o lado de cada face não estavam escritos.
+- Hipótese adotada (`estructo/geometria/solidos.py`): Canto 1 = canto de x e y locais mínimos, os demais em sentido
+  anti-horário (2 = x máx, y mín; 3 = x e y máx; 4 = x mín, y máx), antes do giro `angulo`. Na viga, "Face superior"
+  = a linha lançada é a face à esquerda do sentido do eixo (a viga fica à direita), "Face inferior" = à direita;
+  `excentricidade` positiva desloca para a esquerda.
+- Resolve com: o Eng. Rodrigo confirma a convenção do TQS (cantos do pilar e faces da viga em planta) ou o CT-C2 mostra.
+

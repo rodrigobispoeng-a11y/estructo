@@ -51,6 +51,23 @@ def area(poligono: Sequence[Ponto]) -> float:
     return abs(area_assinada(poligono))
 
 
+def centroide(poligono: Sequence[Ponto]) -> Ponto:
+    """Centroide da área do polígono simples (teorema de Green; O'Rourke, seção 1.3):
+    Cx = Σ(xᵢ + xᵢ₊₁)·(xᵢ·yᵢ₊₁ − xᵢ₊₁·yᵢ) / (6·A), Cy análogo, com A assinada (vale nos dois sentidos)."""
+    a = area_assinada(poligono)
+    if abs(a) <= TOL_AREA:
+        raise ValueError("polígono sem área: centroide indefinido")
+    cx = cy = 0.0
+    n = len(poligono)
+    for i in range(n):
+        x1, y1 = poligono[i]
+        x2, y2 = poligono[(i + 1) % n]
+        cruz = x1 * y2 - x2 * y1
+        cx += (x1 + x2) * cruz
+        cy += (y1 + y2) * cruz
+    return cx / (6 * a), cy / (6 * a)
+
+
 def _vetorial(o: Ponto, a: Ponto, b: Ponto) -> float:
     return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
 

@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — I.1: Cena3D com renderer nulo e sólidos por extrusão (ADR-0005, ADR-0006)
+- `estructo/geometria/solidos.py` (sem Qt): `Prisma` (base com furos, z0, z1; área, volume, centroide, caixa;
+  `simplificado`, sem recorte nos encontros), `retangulo_pilar` (inserção e ângulo), `faixa_viga` (eixo, faces,
+  excentricidade), sólidos de pilar (lance × ocorrência, rebaixo da base, altura de fundação, desnível do topo), viga
+  (trecho × ocorrência, topo em cota − DFS) e laje (furos e aberturas, rebaixo); exceções do tipo por ocorrência.
+- `estructo/geometria/poligonos.py`: `centroide` (Green).
+- `estructo/cena3d.py` (sem Qt): `Cena3D` (carregar, aplicar diferença só nos elementos afetados, abertura refaz a laje,
+  seleção, `PlanoCorte`, visíveis pela caixa, `Camera`, enquadrar) e o protocolo `Renderer` com `RendererNulo`.
+- Testes: `tests/test_cena3d.py` (oráculos manuais de área, volume e centroide). Hipótese D-25 (cantos do pilar e
+  faces da viga). Pendências: malha (triangulação de base com furos) e encontros recortados entram com o renderer do
+  I.2/I.3; mudança de plantas ou cotas pede `carregar` (a diferença do domínio não traz pavimentos).
+
 ## 09/11/2026 — H.6: aceite do G01
 VALIDADO por Eng. Rodrigo em 09/11/2026: "aceito o G01". O ROADMAP segue para a Fase I (G02). Marca sugerida
 `g01-aceito` sobre o commit do aceite, a enviar pelo Eng. Rodrigo.

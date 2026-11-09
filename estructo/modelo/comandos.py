@@ -22,6 +22,7 @@ from dataclasses import dataclass, field, fields
 from typing import Any, Callable, Iterable
 
 from estructo.modelo import elementos as el
+from estructo.geometria import poligonos as pg
 
 # local de um elemento: (lista, pavimento_id); pilares ficam no edifício (pavimento_id = "")
 # Tipo nos comandos = nome da classe ("FechamentoBordo"); no arquivo e na Figura da planta o bordo é "Bordo".
@@ -212,6 +213,43 @@ def fixar_canto_pilar(edificio, pilar_id: str, canto: str, pavimento_id: str) ->
     depois.x, depois.y, depois.insercao = pilar.x + u * c - v * s_, pilar.y + u * s_ + v * c, canto
     return Diferenca(f"Ponto fixo de {pilar.nome}", edificio.id,
                      alterados=(Entrada(pilar_id, tipo, pav_id, antes=copy.deepcopy(pilar), depois=depois),))
+
+
+def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = "") -> Diferenca:
+    """Grip no vértice (pedido do Eng. Rodrigo, 09/11/2026 22h18). Viga: o vértice `indice` do eixo (as pontas
+    arrastam a extremidade). Pilar: o vértice da seção na planta dada; o pilar passa a poligonal (forma "Poligonal")
+    nos lances com a mesma seção da planta (como o escopo padrão do painel); x; y (ponto de inserção) não muda.
+    Recusa vértice que deixe trecho de viga sem comprimento ou polígono inválido."""
+    from estructo.geometria.solidos import contorno_do_pilar
+    tipo, pav_id, _, obj = localizar(edificio, ident)
+    px, py = float(ponto[0]), float(ponto[1])
+    depois = copy.deepcopy(obj)
+    if tipo == "Viga":
+        if not 0 <= indice < len(obj.pontos):
+            raise ComandoRecusado("vértice inexistente")
+        depois.pontos[indice] = (px, py)
+        if any(math.dist(a, b) <= pg.TOL for a, b in zip(depois.pontos, depois.pontos[1:])):
+            raise ComandoRecusado("o vértice coincide com o vizinho: trecho sem comprimento")
+    elif tipo == "Pilar":
+        lance = obj.lance(pavimento_id) or (obj.lances[0] if obj.lances else None)
+        if lance is None:
+            raise ComandoRecusado(f"{obj.nome} sem seção nesta planta")
+        cantos = list(contorno_do_pilar(obj, lance))
+        if not 0 <= indice < len(cantos):
+            raise ComandoRecusado("vértice inexistente")
+        cantos[indice] = (px, py)
+        if pg.problemas_poligono(cantos) or abs(pg.area_assinada(cantos)) <= pg.TOL:
+            raise ComandoRecusado("a seção ficaria com lados cruzados ou sem área")
+        novo = [(x - obj.x, y - obj.y) for x, y in cantos]
+        igual = (lance.b, lance.h, lance.poligono)
+        for lc in depois.lances:
+            if (lc.b, lc.h, lc.poligono) == igual:
+                lc.poligono = list(novo)
+        depois.forma = "Poligonal"
+    else:
+        raise ComandoRecusado("só pilar e viga têm vértices para arrastar")
+    return Diferenca(f"Mover vértice de {obj.nome}", edificio.id,
+                     alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
 
 
 def _transladar(obj: Any, dx: float, dy: float) -> None:

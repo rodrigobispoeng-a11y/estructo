@@ -494,3 +494,17 @@ def test_contorno_desenhado_comeca_no_canto_de_um_vazio(janela_planta, qtbot):
     assert len(tipo.lajes) == n + 1
     assert abs(pg.area_assinada(tipo.lajes[-1].contorno)) == pytest.approx(3.0)
     planta.cancelar()
+
+
+def test_viga_lancada_liga_na_viga_perpendicular(janela_planta, qtbot):
+    """09/11/2026 22h19: a ponta final perto do eixo de uma viga perpendicular vai para o eixo dela. V1 do exemplo
+    vai de (0; 0) a (14; 0); a viga nova vertical de (7; 4) a (7; 0,15) termina a 0,15 m do eixo (≤ b/2 + 0,20):
+    oráculo, a reta x = 7 corta y = 0 em (7; 0)."""
+    janela, planta, ed, tipo = janela_planta
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    janela.iniciar_comando("modelagem.viga")
+    planta.ponto_escolhido((7.0, 4.0))
+    planta.ponto_escolhido((7.0, 0.15))
+    assert planta.concluir_viga()
+    assert tipo.vigas[-1].pontos == [(7.0, 4.0), (7.0, 0.0)]
+    assert v1.nome in janela.statusBar().currentMessage()

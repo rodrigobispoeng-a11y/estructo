@@ -30,7 +30,7 @@ from typing import Iterable, Sequence
 
 from estructo.geometria import poligonos as pg
 from estructo.geometria import snaps
-from estructo.geometria.solidos import _anti_horario, faixa_viga, retangulo_pilar
+from estructo.geometria.solidos import _anti_horario, contorno_do_pilar, faixa_viga, retangulo_pilar
 
 Ponto = tuple[float, float]
 
@@ -161,13 +161,15 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
         lance = p.lance(planta.id)
         if lance is None:
             continue
-        base = _anti_horario(retangulo_pilar(p.x, p.y, lance.b, lance.h, p.angulo, p.insercao))
-        dimensao, abaixo, superior = f"{_cm(lance.b)}/{_cm(lance.h)}", (), ""
+        base = _anti_horario(contorno_do_pilar(p, lance))
+        dimensao = (f"{_cm(lance.b)}/{_cm(lance.h)}" if not lance.poligono       # poligonal: área da seção em cm²
+                    else f"A={abs(pg.area_assinada(lance.poligono)) * 1e4:.0f} cm²")
+        abaixo, superior = (), ""
         if situacao == "passa":           # variação de seção: a do lance que chega e a do que sobe "(sup)"
             de_baixo = _lance_que_chega(edificio, pilar, pavimento.id)
             if de_baixo is not None:
                 pb, lb = de_baixo
-                outra = _anti_horario(retangulo_pilar(pb.x, pb.y, lb.b, lb.h, pb.angulo, pb.insercao))
+                outra = _anti_horario(contorno_do_pilar(pb, lb))
                 if any(math.dist(a, b) > pg.TOL for a, b in zip(sorted(outra), sorted(base))):
                     abaixo, superior = outra, f"{dimensao} (sup)"
                     dimensao = f"{_cm(lb.b)}/{_cm(lb.h)}"

@@ -309,6 +309,7 @@ def vista_alem_do_plano(edificio, pavimento_id: str, a: Ponto, b: Ponto, profund
     for pilar in edificio.pilares:
         # pré-filtro em planta: o ponto de inserção do pilar perto da caixa da faixa
         alcance = max([lc.b + lc.h for lc in pilar.lances] + [0.0])     # cobre a diagonal com inserção no canto
+        alcance = max([alcance] + [math.hypot(u, v) for lc in pilar.lances for u, v in (lc.poligono or ())])
         if not (min(xs) - alcance <= pilar.x <= max(xs) + alcance
                 and min(ys) - alcance <= pilar.y <= max(ys) + alcance):
             continue

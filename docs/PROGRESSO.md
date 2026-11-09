@@ -6,6 +6,19 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.3a: grips de vértice e conexão automática da viga
+- Pilar ou viga escolhido sozinho mostra grips nos vértices (cantos da seção do pilar na planta; pontos do eixo da
+  viga). Arrastar o vértice do pilar o torna poligonal (`LancePilar.poligono`, `contorno_do_pilar`; D-42); o da viga
+  move a extremidade ou o vértice. `comandos.mover_vertice` recusa lados cruzados e trecho sem comprimento; Ctrl+Z
+  desfaz. Grips sobrepostos na tela: vale o mais perto no modelo.
+- O pilar poligonal vai para o 3D, o corte, a numeração (centroide) e o arquivo; a planta escreve a área.
+- Viga lançada: a ponta final a até b/2 + 0,20 m do eixo de uma viga a até 30° da perpendicular vai para o eixo dela,
+  na direção do último trecho (`geometria/ligacao_vigas.py`; D-43); a barra de estado diz em qual viga ligou.
+- Mudança de especificação: `ElementoFisico.secao` do pilar passa a (b, h, polígono) por planta (o polígono entra na
+  invalidação); o teste de elementos físicos foi atualizado.
+- Testes: trapézio 0,12 m² à mão, laço recusado, prismas do 3D, arquivo, grips na planta; ligação por interseção de
+  retas à mão (estica, encurta, paralela, 45°, fora do trecho, a mais perto).
+
 ## 09/11/2026 — J.3: lançar lajes (contorno desenhado, aberturas, propriedades)
 - Comando Laje: clicar fora de qualquer vazio começa um contorno por cliques (U desfaz o vértice, Esc larga o
   contorno, Enter ou botão direito fecha com 3 vértices ou mais); depois segue como o vazio (J.2e): o título acompanha

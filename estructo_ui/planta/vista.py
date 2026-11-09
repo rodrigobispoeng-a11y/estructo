@@ -28,7 +28,7 @@ from estructo import unidades as un
 from estructo.geometria import snaps as sn
 from estructo.geometria.poligonos import DENTRO as pg_DENTRO, FORA as pg_FORA, centroide as pg_centroide
 from estructo.geometria.poligonos import ponto_no_poligono as pg_ponto_no_poligono
-from estructo.geometria.solidos import retangulo_pilar
+from estructo.geometria.solidos import contorno_do_pilar, retangulo_pilar
 from estructo_ui.tema import CORES
 
 SNAPS_PADRAO = ("Ponto", "Interseção")     # os mesmos marcados nas Capturas da barra de estado
@@ -232,6 +232,8 @@ class _Canvas(QGraphicsView):
             self.dona.arrastar_rotulo(evento.position())
         elif self.dona._arrasto_corte is not None:
             self.dona.arrastar_grip_corte(evento.position())
+        elif self.dona._arrasto_vertice is not None:
+            self.dona.arrastar_vertice(evento.position())
         elif self.dona._caixa is not None:
             self.dona.arrastar_caixa(evento.position())
         elif self._arrasto is not None:
@@ -246,6 +248,7 @@ class _Canvas(QGraphicsView):
         if evento.button() == Qt.MouseButton.LeftButton:
             self.dona.soltar_rotulo(evento.position())
             self.dona.soltar_grip_corte(evento.position())
+            self.dona.soltar_vertice(evento.position())
             self.dona.soltar_caixa(evento.position())
         if evento.button() == Qt.MouseButton.MiddleButton:
             self._arrasto = None
@@ -298,6 +301,7 @@ class VistaPlanta(QWidget):
     apagarPedido = Signal()                   # Delete na planta: apagar os elementos selecionados
     caixaSelecionou = Signal(object, bool)    # caixa de seleção: IDs pegos e se soma (Ctrl) à seleção atual
     menuPedido = Signal(object, str, str)     # J.1k: botão direito na seleção: posição global, elemento, canto do pilar
+    verticeMovido = Signal(str, int, object)  # grip no vértice (09/11/2026): ID do pilar/viga, índice e ponto novo (m)
     rotuloMovido = Signal(str, object)        # grip do título: ID da viga e o deslocamento novo (m) ou None (automático)
     pontoClicado = Signal(float, float)       # ponto (m) depois dos snaps, para os comandos de lançamento (J.2)
     elementoLancado = Signal(str, object)     # J.2: "Pilar" com [ponto] ou "Viga" com os pontos do eixo (m)
@@ -328,6 +332,8 @@ class VistaPlanta(QWidget):
         self._arrasto_rotulo: tuple | None = None     # (ID, ponto inicial do modelo, posição inicial do título)
         self._arrasto_corte: tuple | None = None      # J.1h: (corte, "a"/"b"/"profundidade") do grip arrastado
         self.grips_corte: list = []                   # J.1h: alças das pontas e da profundidade do corte escolhido
+        self._arrasto_vertice: tuple | None = None    # grip no vértice: (ID, índice, vértices) do arrasto
+        self.grips_vertice: list = []                 # alças dos vértices do pilar ou da viga escolhida
         self.grip = QGraphicsRectItem(-GRIP_PX / 2, -GRIP_PX / 2, GRIP_PX, GRIP_PX)
         self.grip.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)   # alça de tela, tamanho fixo
         self.grip.setZValue(Z_MARCADOR)
@@ -571,6 +577,8 @@ class VistaPlanta(QWidget):
         self._arrasto_rotulo = None
         self._arrasto_corte = None
         self.grips_corte = []
+        self._arrasto_vertice = None
+        self.grips_vertice = []
         self.figuras = (pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
                         if self.edificio is not None and self.pavimento_ativo else [])
         existentes = {f.elemento_id for f in self.figuras if f.camada == "ativo"} | self.ids_dos_cortes()
@@ -1487,8 +1495,97 @@ class VistaPlanta(QWidget):
             return
         self.corteEditado.emit(corte.id, a, b, float(h))
 
+    # --- grip no vértice (pedido de 09/11/2026 22h18) ---------------------------------------------------
+    def vertices_do_grip(self) -> tuple[str, list[tuple[float, float]]] | None:
+        """(ID, vértices em m) do pilar ou da viga quando é o único escolhido no pavimento ativo: os cantos da seção
+        do pilar nesta planta (o retângulo ou o polígono) ou os pontos do eixo da viga; senão None."""
+        if len(self.selecao) != 1 or self.edificio is None:
+            return None
+        ident = next(iter(self.selecao))
+        pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
+        if pav is None:
+            return None
+        viga = next((v for v in pav.vigas if v.id == ident), None)
+        if viga is not None:
+            return ident, [tuple(p) for p in viga.pontos]
+        pilar = next((p for p in self.edificio.pilares if p.id == ident), None)
+        lance = pilar.lance(self.pavimento_ativo) if pilar is not None else None
+        if lance is None:
+            return None
+        return ident, [tuple(p) for p in contorno_do_pilar(pilar, lance)]
+
+    def _mostrar_grips_vertice(self) -> None:
+        for g in self.grips_vertice:
+            if g.scene() is not None:
+                self.cena.removeItem(g)
+        self.grips_vertice = []
+        alvo = self.vertices_do_grip()
+        if alvo is None:
+            return
+        caneta = QPen(QColor(CORES.selecao_vista), 1.2)
+        caneta.setCosmetic(True)
+        lado = GRIP_PX - 2                                # menor que o grip do título, para não confundir
+        for k, (x, y) in enumerate(alvo[1]):
+            g = QGraphicsRectItem(-lado / 2, -lado / 2, lado, lado)
+            g.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+            g.setZValue(Z_MARCADOR)
+            g.setData(1, "grip")
+            g.setData(2, k)
+            g.setPen(caneta)
+            g.setBrush(QColor(CORES.selecao_vista))
+            g.setPos(x, y)
+            self.cena.addItem(g)
+            self.grips_vertice.append(g)
+
+    def pegar_vertice(self, pos) -> bool:
+        """Clique num grip de vértice: começa a arrastar o vértice (com os snaps)."""
+        alvo = self.vertices_do_grip()
+        if alvo is None:
+            return False
+        folga = GRIP_PX / 2 + 2
+        perto = []                     # grips vizinhos podem se sobrepor na tela: vale o mais perto no modelo
+        m = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
+        for g in self.grips_vertice:
+            p = self.canvas.mapFromScene(g.pos())
+            if abs(pos.x() - p.x()) <= folga and abs(pos.y() - p.y()) <= folga:
+                perto.append((math.hypot(m[0] - g.pos().x(), m[1] - g.pos().y()), int(g.data(2))))
+        if not perto:
+            return False
+        self._arrasto_vertice = (alvo[0], min(perto)[1], alvo[1])
+        return True
+
+    def arrastar_vertice(self, pos) -> None:
+        ponto, _snap = self.resolver_ponto(pos)
+        self.ponto_cursor = ponto
+        ident, k, vertices = self._arrasto_vertice
+        novos = list(vertices)
+        novos[k] = tuple(ponto)
+        caminho = QPainterPath()
+        caminho.moveTo(*novos[0])
+        for q in novos[1:]:
+            caminho.lineTo(*q)
+        if ident not in {v.id for p in self.edificio.pavimentos for v in p.vigas}:
+            caminho.closeSubpath()                        # pilar: seção fechada
+        self.previa.setPath(caminho)
+        self.previa.setVisible(True)
+        self.grips_vertice[k].setPos(*ponto)
+
+    def soltar_vertice(self, pos) -> None:
+        """Fim do arrasto do vértice: o ponto novo vai para a janela (ação que o Ctrl+Z desfaz)."""
+        if self._arrasto_vertice is None:
+            return
+        ponto, _snap = self.resolver_ponto(pos)
+        ident, k, vertices = self._arrasto_vertice
+        self._arrasto_vertice = None
+        self.previa.setPath(QPainterPath())
+        if math.dist(ponto, vertices[k]) < 1e-6:          # sem arrasto: foi só um clique no grip
+            self._mostrar_grip()
+            return
+        self.verticeMovido.emit(ident, k, (float(ponto[0]), float(ponto[1])))
+
     def _mostrar_grip(self) -> None:
         self._mostrar_grips_corte()
+        self._mostrar_grips_vertice()
         ident = self.elemento_do_grip()
         self.grip.setVisible(ident is not None)
         if ident is not None:
@@ -1711,6 +1808,8 @@ class VistaPlanta(QWidget):
         if self.comando is None and self.pegar_grip(pos, restaurar=aditivo):
             return
         if self.comando is None and not aditivo and self.pegar_grip_corte(pos):
+            return
+        if self.comando is None and not aditivo and self.pegar_vertice(pos):
             return
         if self.comando is None:
             # a seleção se resolve ao soltar: sem arrasto é o clique no elemento (ou no vazio, que limpa); com arrasto

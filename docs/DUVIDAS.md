@@ -540,3 +540,23 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - RESPONDIDA pelo Eng. Rodrigo em 09/11/2026 (21h09, com as capturas das duas opções): (a) vista verdadeira, girar
   180°. Feito: `corte_rebatido.rebater(..., girar=True)` nos cortes desenhados fora da planta; o corte local, sobre a
   planta, segue refletido no lugar.
+
+## D-42 — Pilar poligonal pelo grip do vértice (hipóteses adotadas)
+- Data: 09/11/2026. Pedido das 22h18 (arrastar o vértice do pilar o torna poligonal).
+- O polígono fica em cada lance, em m relativos ao ponto de inserção (x; y), nos eixos globais; o arrasto altera a
+  seção da planta e todos os lances com a mesma seção (b, h, polígono), como o escopo padrão do painel Propriedades.
+- b e h continuam guardados (a seção retangular de origem) e não valem enquanto houver polígono; o painel ainda edita
+  b e h sem mexer no polígono. A planta escreve a área ("A=1200 cm²") no lugar de b/h.
+- Ainda sem modelo analítico nem dimensionamento de pilar; quando entrarem, o pilar poligonal pede as propriedades
+  da seção pelo polígono (área, inércias, centroide), não por b × h. Hipótese conservadora até lá: nenhuma tela mostra
+  resultado de pilar poligonal.
+- Resolve com: o Eng. Rodrigo confirma o escopo do arrasto (só a planta ou todos os lances iguais) e o rótulo.
+
+## D-43 — Conexão automática da ponta da viga (hipóteses adotadas)
+- Data: 09/11/2026. Pedido das 22h19 (ao criar a viga, a ponta final perto de uma viga perpendicular conecta sozinha).
+- "Perto": o último clique a até b/2 + 0,20 m do eixo da outra viga. "Perpendicular": eixos a até 30° de 90°.
+- A ponta vai para a interseção do último trecho com o eixo da outra viga (mantém a direção do trecho, estica ou
+  encurta); só dentro do trecho da outra viga (não liga no prolongamento; perto da ponta valem os snaps). Com mais de
+  uma candidata, a de eixo mais perto do clique. Só a ponta final; o primeiro ponto segue os snaps.
+- Resolve com: o Eng. Rodrigo ajusta a folga e o ângulo, ou pede a ligação também no primeiro ponto.
+

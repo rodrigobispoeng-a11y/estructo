@@ -6,6 +6,11 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — H.6: medição no Predator (passo 6 do roteiro)
+- NOTE-RODRIGO (Predator Helios 300): Python 3.13.2, SQLite 3.45.3. Salvar 24 ms, abrir 31 ms, gravar alteração
+  12 ms (limite 200 ms, ADR-0004), salvar trabalho 4 ms, reabrir 14 ms. Suíte no Windows: 963 passaram, 1 pulado.
+- AGUARDA VALIDAÇÃO: aceite do G01 pelo Eng. Rodrigo (docs/gates/G01-ACEITE.md).
+
 ## 09/11/2026 — Testes sem janelas na tela (pedido do Eng. Rodrigo)
 - `tests/conftest.py`: `QT_QPA_PLATFORM=offscreen` por padrão; no Windows a suíte roda sem abrir janelas sobre o
   trabalho. Para ver as janelas: `set QT_QPA_PLATFORM=windows` antes do pytest.

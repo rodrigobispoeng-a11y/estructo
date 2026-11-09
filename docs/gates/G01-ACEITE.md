@@ -30,11 +30,14 @@ está em `docs/TESTAR.md`, seção "H.6".
 Cada item passou pelo revisor independente: o reprovado foi corrigido e aprovado na rodada seguinte.
 A suíte inteira passa.
 
+**Medição no notebook do Eng. Rodrigo (NOTE-RODRIGO, Predator Helios 300), 09/11/2026, passo 6 do roteiro:**
+Python 3.13.2 (MSC v.1942, 64 bits), SQLite 3.45.3. Salvar 24 ms, abrir 31 ms, gravar alteração 12 ms (limite do
+ADR-0004: 200 ms), salvar trabalho 4 ms, reabrir 14 ms. Suíte completa no Windows: 963 passaram, 1 pulado (D-09).
+
 ## 2. O que fica aberto (não impede o G02)
 
 | Aberto | Onde entra |
 |---|---|
-| Medição do arquivo no Predator e versão do SQLite do Python 3.13 do Windows (ADR-0004; limite de 200 ms por alteração) | Roteiro do H.6, passo 6 |
 | A janela ainda não usa o arquivo de trabalho incremental: Salvar reescreve o arquivo inteiro (36 ms no sintético) e a recuperação automática da interface continua em JSON provisório | Com o modelador (G05A), quando a edição contínua pesar |
 | Edição pelo painel Propriedades ainda não passa pelos comandos de domínio: não gera revisão nem invalida | Com o modelador (G05A) |
 | D-20 (pilar como apoio na planta em que nasce), D-21 (desfazer não volta prancha a "Emitida"), D-22 resolvida | DUVIDAS |

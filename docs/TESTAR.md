@@ -23,7 +23,9 @@ Cada item `[validação]` de aceite traz aqui o roteiro: o que clicar e o que co
 ### I.6 — Aceite do G02 (vista 3D, seleção, cortes e latência)
 
 Material: `docs/gates/G02-ACEITE.md`. Abra pelo `Abrir Estructo.cmd`; a janela do atalho deve dizer que os testes
-passaram. Use o projeto MODELO ou um projeto novo com um edifício de dois pavimentos com pilares, vigas e laje.
+passaram. Use o projeto de exemplo `exemplos\Edificio-exemplo-3D.estr` (≡ Arquivo › Abrir projeto): 12 pilares,
+Térreo, Tipo ×6, Cobertura e Reservatório, laje com furo, sacada rebaixada e viga invertida. Ele é só geometria
+para teste; para gerar de novo: `.venv\Scripts\python -m tools.exemplo_3d`.
 
 **1. Vista 3D na tela inicial**
 - [ ] Na árvore, abra **Estrutura 3D**. O edifício aparece em cinza, com pilares, vigas e lajes no lugar.

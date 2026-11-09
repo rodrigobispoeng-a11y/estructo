@@ -47,6 +47,16 @@ def criar(nome: str):
         tipo = janela.pavimentos_do_edificio(janela.nos["Edifícios"].child(0))[1]
         janela.selecionar_na_arvore(tipo.child(0).data())  # Vigas do Tipo
         return janela
+    if nome == "exemplo_3d":                     # edifício de exemplo para testes à mão (exemplos/)
+        from estructo.modelo import arquivo
+        from estructo_ui.janela_principal import JanelaPrincipal
+        from tools.exemplo_3d import DESTINO
+        janela = JanelaPrincipal()
+        janela.resize(1600, 900)
+        janela.definir_projeto(arquivo.abrir(DESTINO))
+        janela.selecionar_na_arvore(janela.nos["Edifícios"].child(0).data())
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "vista3d_cor":                    # I.6: janela própria com pilares em cor e lajes transparentes
         janela = criar("vista3d")
         e = janela.projeto.edificios[0]

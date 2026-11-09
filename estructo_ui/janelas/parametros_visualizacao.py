@@ -20,7 +20,8 @@ from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
 
 TEXTOS = (("nomes", "Títulos dos elementos"), ("secoes", "Seções junto do título"), ("cotas", "Cotas"),
-          ("notas", "Notas do padrão de títulos"))
+          ("notas", "Notas do padrão de títulos"),
+          ("hachuras", "Hachura em vigas com desnível e pilares com variação de seção"))
 
 
 class SubstituirModelosVista(QUndoCommand):
@@ -83,7 +84,7 @@ class JanelaParametrosVisualizacao(QDialog):
             self.elementos[nome] = QCheckBox(nome)
             grade.addWidget(self.elementos[nome], i // 2, i % 2)
         direita.addWidget(caixa_elementos)
-        caixa_textos = QGroupBox("Textos")
+        caixa_textos = QGroupBox("Textos e hachuras")
         textos = QVBoxLayout(caixa_textos)
         self.textos: dict[str, QCheckBox] = {}
         for chave, rotulo in TEXTOS:

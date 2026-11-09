@@ -849,6 +849,9 @@ class EditorEmConstrucao(QWidget):
                 planta = VistaPlanta(janela, escuro)
                 planta.elementoClicado.connect(self.elementoClicado)
                 planta.setProperty("fundo", painel.property("fundo"))
+                if modelo is not None:
+                    planta.hachuras_ligadas = modelo.hachuras
+                    planta.botao_hachuras.setChecked(modelo.hachuras)
                 planta.carregar(edificio, pavimento)
                 painel.setVisible(False)
                 coluna.addWidget(planta, 1)

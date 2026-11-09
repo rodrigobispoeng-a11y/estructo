@@ -286,5 +286,113 @@ def test_planta_no_modelador_segue_selecao_diferenca_e_pavimento(qtbot):
     planta2 = editor.plantas["Planta"]
     assert planta2 is not planta and planta2.selecao == janela._selecao_3d
     assert planta2.snaps_ativos() == {"Interseção", "Perpendicular", "Ortogonal"}
+    # modelo de vista sem hachuras → a planta refeita nasce com a hachura desligada
+    import copy
+    modelos = copy.deepcopy(editor.modelos)
+    for m in modelos:
+        m.hachuras = False
+    editor.definir_modelos(modelos)
+    planta3 = editor.plantas["Planta"]
+    assert not planta3.hachuras_ligadas and not planta3.botao_hachuras.isChecked()
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
+
+
+def test_controle_de_escala(planta, qtbot):
+    v, ed = planta
+    v.dpi_tela = 96.0                                   # 3,779527559 px/mm (oráculo em test_planta)
+    cx, cy = v._centro()
+    v.definir_escala(100)
+    assert v.escala() == pytest.approx(37.79527559)
+    assert v.denominador() == pytest.approx(100.0)
+    assert v.combo_escala.currentText() == "1:100"
+    nx, ny = v._centro()
+    assert (nx, ny) == pytest.approx((cx, cy), abs=1.5 / v.escala())   # o centro fica
+    # 1 m do modelo = 10 mm na tela = 37,8 px
+    a, b = _pixel(v, 0.0, 0.0), _pixel(v, 1.0, 0.0)
+    assert b.x() - a.x() == pytest.approx(37.8, abs=1.0)
+    # zoom atualiza a caixa: 2× o tamanho → 1:50
+    v.zoom_em(QPointF(100, 80), 2.0)
+    assert v.combo_escala.currentText() == "1:50"
+    # escolha na lista
+    i = v.combo_escala.findText("1:200")
+    v.combo_escala.activated.emit(i)
+    assert v.denominador() == pytest.approx(200.0)
+    # digitada
+    v.combo_escala.setEditText("1:75")
+    qtbot.keyClick(v.combo_escala.lineEdit(), Qt.Key.Key_Return)
+    assert v.denominador() == pytest.approx(75.0)
+    assert v.combo_escala.currentText() == "1:75"
+    # inválida: nada muda e a caixa volta a mostrar a atual
+    v.combo_escala.setEditText("2:abc")
+    qtbot.keyClick(v.combo_escala.lineEdit(), Qt.Key.Key_Return)
+    assert v.denominador() == pytest.approx(75.0)
+    assert v.combo_escala.currentText() == "1:75"
+    # enquadrar mostra a escala que resultou
+    v.enquadrar()
+    assert v.combo_escala.currentText() == f"1:{round(v.denominador())}"
+
+
+def test_hachura_clara_e_rodape(planta):
+    v, ed = planta
+    assert v.rodape.objectName() == "rodapePlanta"
+    for w in (v.combo_escala, v.combo_vizinhos, v.botao_grade, v.botao_hachuras):
+        assert w.parentWidget() is v.rodape or v.rodape.isAncestorOf(w)
+    assert v.rodape.geometry().top() >= v.canvas.geometry().bottom()      # barra no rodapé, abaixo do desenho
+    v.definir_pavimento(_pav(ed, "Cobertura").id)
+
+    def hachurados():
+        ids = set()
+        for item in v.cena.items():
+            if item.data(1) == "hachura_clara":
+                dono = item.parentItem()
+                while dono.parentItem() is not None:
+                    dono = dono.parentItem()
+                ids.add(dono.data(0))
+        return ids
+
+    cob = _pav(ed, "Cobertura")
+    v20 = next(x for x in cob.vigas if x.nome == "V20").id
+    com_variacao = {f.elemento_id for f in v.figuras if f.tipo == "Pilar" and f.contorno_abaixo}
+    assert len(com_variacao) == 4
+    assert hachurados() == {v20} | com_variacao
+    v.botao_hachuras.setChecked(False)                     # controle rápido do rodapé
+    assert not v.hachuras_ligadas and hachurados() == set()
+    v.definir_hachuras(True)
+    assert v.botao_hachuras.isChecked() and hachurados() == {v20} | com_variacao
+
+
+def test_modelo_de_vista_controla_a_hachura(qtbot):
+    from estructo.vistas import ModeloVista, modelos_iniciais
+    assert ModeloVista("x").hachuras and all(m.hachuras for m in modelos_iniciais())
+
+
+def test_ortogonal_f10_e_sistema_local(planta, qtbot):
+    v, ed = planta
+    v.definir_snaps({"Ortogonal"})                       # só o ortogonal, para o oráculo não pegar outro snap
+    assert v.botao_ortogonal.isChecked()
+    v.definir_snaps(set())
+    assert not v.botao_ortogonal.isChecked()
+    qtbot.keyClick(v.canvas, Qt.Key.Key_F10)
+    assert "Ortogonal" in v.snaps_ativos() and v.botao_ortogonal.isChecked()
+    v.botao_ortogonal.setChecked(False)                  # o botão do rodapé também troca
+    assert "Ortogonal" not in v.snaps_ativos()
+    v.botao_ortogonal.setChecked(True)
+    v.base = (2.0, 3.0)
+    # padrão 0° e 90°: cursor em (5; 4) → (5; 3)  (|dx| = 3 > |dy| = 1)
+    p, snap = v.resolver_ponto(_pixel(v, 5.0, 4.0))
+    assert snap.tipo == "Ortogonal" and p == pytest.approx((5.0, 3.0), abs=0.05)
+    # sistema local a 45°: u = (√2/2; √2/2). d = (3; 1): d·u = 4/√2 = 2,828; d·v = (−3 + 1)/√2 = −1,414 →
+    # fica no eixo u: base + 2,828·u = (2 + 2; 3 + 2) = (4; 5)
+    v.definir_snaps(set())
+    v.definir_sistema_local(True, 45.0)
+    assert v.botao_local.isChecked() and v.angulo.isEnabled() and v.angulo.value() == pytest.approx(45.0)
+    assert "Ortogonal" in v.snaps_ativos()               # ligar o sistema local liga o ortogonal
+    p, _ = v.resolver_ponto(_pixel(v, 5.0, 4.0))
+    assert p == pytest.approx((4.0, 5.0), abs=0.05)
+    # o ângulo digitado no rodapé vale na hora: 90° → cruz igual à global, (5; 3)
+    v.angulo.setValue(90.0)
+    p, _ = v.resolver_ponto(_pixel(v, 5.0, 4.0))
+    assert p == pytest.approx((5.0, 3.0), abs=0.05)
+    v.botao_local.setChecked(False)                      # desligar volta a 0° e 90°
+    assert not v.sistema_local and not v.angulo.isEnabled() and v.angulo_ortogonal() == 0.0

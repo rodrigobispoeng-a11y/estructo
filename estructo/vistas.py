@@ -26,6 +26,7 @@ class ModeloVista:
     secoes: bool = False        # seções escritas junto do título
     cotas: bool = False
     notas: bool = False         # notas do padrão de títulos
+    hachuras: bool = True       # hachura cinza-claro: vigas com desnível e pilares com variação de seção (planta)
 
     def validar(self) -> list[str]:
         erros = []

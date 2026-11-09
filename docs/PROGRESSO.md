@@ -6,6 +6,31 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.1d: rodapé de controle da vista, escala, hachura cinza-claro, ortogonal e sistema local (PLA-11 a PLA-16)
+- Barra no rodapé da planta (como a do Revit, PLA-12): escala, vizinhos, grade, hachuras, enquadrar, Ortogonal e
+  Sistema local com o ângulo. Em cima
+  ficam o Medir e a entrada de distância.
+- Escala (PLA-11): mostra 1:N a cada zoom, Enquadrar ou troca, e aplica a escala da lista (1:20, 1:25, 1:50, 1:75,
+  1:100, 1:125, 1:200, 1:250, 1:500, 1:1000) ou digitada ("1:N", "1/N" ou "N"), com o mesmo ponto no centro;
+  texto inválido volta a mostrar a escala atual. 1:N é a escala real no monitor: N = 1000·dpi/(px por metro·25,4),
+  com o dpi físico informado pelo Windows (`QScreen.physicalDotsPerInchX`), 96 se o valor não for plausível.
+  Funções em `estructo.planta` (`denominador_da_escala`, `px_por_metro_da_escala`, `ler_escala`, `texto_da_escala`).
+- Hachura cinza-claro (PLA-13, resposta à D-30): vigas com desnível e pilares com variação de seção (na seção de
+  baixo), em padrão de tela a 45° (espaçamento fixo em pixels). Campo `hachuras` no modelo de vista (padrão ligado),
+  caixa em Parâmetros de visualização ("Textos e hachuras") e botão Hachuras no rodapé, que troca na hora.
+- Ortogonal (PLA-15): F10 (F8 continua) ou o botão do rodapé, ligado à caixa "Ortog." da barra de estado; trava
+  em 0° e 90°. Sistema local: qualquer ângulo (−180° a 180°); ligado, o ortogonal trava no ângulo e no ângulo + 90°
+  (`snaps.ortogonal` já recebia o ângulo) e liga junto. Vale para a sessão da planta (não grava no projeto).
+- Mover (F4 ou M+Enter, PLA-16) virou o item J.2d; F4 por contexto (na inserção de pilar gira 90°).
+- Revisor: aprovado na 1ª rodada; B1 (faixa de variação de seção sumia quando a seção de baixo é menor) corrigido
+  hachurando a faixa entre as duas seções; B2 (troca de monitor) corrigido com `screenChanged`; B3 comentário.
+- D-30 respondida: apoio entre vigas definido pelo usuário, inclusive no canto em L e no cruzamento: novo item J.2c.
+- Testes: oráculo manual da escala a 96 e 144 dpi (`test_escala_da_tela`), leitura do texto, `hachura_clara` nas
+  figuras, rodapé, escala, hachuras, ortogonal F10 e sistema local a 45° (oráculo manual) na vista, e o modelo de vista chegando à planta refeita.
+  Captura `docs/capturas/J1d-rodape.png`.
+- Pendências: se o monitor informar tamanho físico errado, 1:100 na tela não medirá 10 mm por metro com a régua
+  (calibração manual pode entrar depois); o 3D e a elevação ainda não têm o rodapé.
+
 ## 09/11/2026 — J.1b: legenda e rótulos do TQS na planta (exemplos do Eng. Rodrigo)
 - Pilar que morre em cinza cheio, que continua hachurado a 45° (`planta.linhas_hachura`, recorte de Cyrus-Beck), que
   nasce vazio com traços nos cantos (`planta.tracos_dos_cantos`); contorno grosso e ponto no centro.

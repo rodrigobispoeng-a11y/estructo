@@ -51,3 +51,23 @@ def test_f_referencia_e_distancia_digitada_no_mover(qtbot):
     assert (p1.x, p1.y) == pytest.approx((12.0, 0.0))
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
+
+
+def test_referencia_na_viga_e_troca_de_comando(qtbot):
+    """Revisor (J.3d): na viga, a distância digitada conta da referência (F em (30; 0) + 2 m na direção +x =
+    (32; 0)); a referência vale um ponto só; trocar de comando larga a tecla auxiliar pendente."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    janela.iniciar_comando("modelagem.viga")
+    planta.ponto_escolhido((20.0, 20.0))
+    qtbot.keyClick(planta.canvas, Qt.Key.Key_F)
+    planta.ponto_escolhido((30.0, 20.0))
+    assert planta.pontos_viga == [(20.0, 20.0)]          # o clique da referência não vira vértice
+    planta.ponto_cursor = (35.0, 20.0)
+    assert planta.digitar("2")
+    assert planta.pontos_viga == [(20.0, 20.0), (32.0, 20.0)] and planta.referencia is None
+    qtbot.keyClick(planta.canvas, Qt.Key.Key_A)
+    assert planta.auxiliar == "referencia"
+    janela.iniciar_comando("modelagem.pilar")
+    assert planta.auxiliar is None and planta.referencia is None
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()

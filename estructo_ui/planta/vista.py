@@ -2079,6 +2079,7 @@ class VistaPlanta(QWidget):
 
     def ativar_selecionar(self) -> None:
         """Botão Selecionar (e Esc): sai do comando ativo."""
+        self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None
         for botao in (self.botao_medir, self.botao_corte):
             if botao.isChecked():
                 botao.setChecked(False)
@@ -2107,6 +2108,7 @@ class VistaPlanta(QWidget):
         self.comando = {"Pilar": "pilar", "Viga": "viga", "Laje": "laje", "Bordo": "bordo", "Abertura": "abertura"}[tipo]
         self.lancamento = {"tipo": tipo}
         self.pontos_viga = []
+        self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None
         self.vazio_escolhido, self.fase_laje = None, "vazio"
         self.base = self.base2 = None
         self.medida = None
@@ -2119,6 +2121,7 @@ class VistaPlanta(QWidget):
         return [c for f in self.figuras if f.camada == "ativo" and f.elemento_id in self.selecao for c in f.contornos]
 
     def _iniciar_comando_de_ponto(self, comando: str) -> None:
+        self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None   # revisor m1 (J.3d)
         for botao in (self.botao_medir, self.botao_corte):
             if botao.isChecked():
                 botao.blockSignals(True)

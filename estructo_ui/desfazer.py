@@ -84,17 +84,44 @@ class ComandoDominio(QUndoCommand):
     `ComandoRecusado` sobe e nada entra na pilha). O primeiro `redo` do push não refaz nada;
     os seguintes e os `undo` andam junto com as pilhas do `Historico`."""
 
-    def __init__(self, historico, diferenca) -> None:
+    def __init__(self, historico, diferenca, ao_aplicar=None) -> None:
         super().__init__(diferenca.descricao)
         self.historico = historico
         self.diferenca = historico.executar(diferenca)
         self._primeiro = True
+        self.ao_aplicar = ao_aplicar        # I.3: as vistas 3D recebem a diferença (executar, desfazer, refazer)
+        self._avisar()
+
+    def _avisar(self) -> None:
+        if self.ao_aplicar is not None:
+            self.ao_aplicar(self.diferenca)
 
     def redo(self) -> None:
         if self._primeiro:
             self._primeiro = False
             return
         self.historico.refazer()
+        self._avisar()
 
     def undo(self) -> None:
         self.historico.desfazer()
+        self._avisar()
+
+
+class Avisar(QUndoCommand):
+    """Marca dentro de uma macro que só avisa (ex.: as vistas 3D remontam depois de editar no painel
+    Propriedades). Ponha uma no início com `ao_desfazer` e outra no fim com `ao_refazer`: a macro desfaz
+    de trás para a frente, então cada aviso chega depois de todos os passos, nos dois sentidos."""
+
+    def __init__(self, ao_refazer: Callable[[], None] | None = None,
+                 ao_desfazer: Callable[[], None] | None = None) -> None:
+        super().__init__("")
+        self.ao_refazer, self.ao_desfazer = ao_refazer, ao_desfazer
+
+    def redo(self) -> None:
+        if self.ao_refazer is not None:
+            self.ao_refazer()
+
+    def undo(self) -> None:
+        if self.ao_desfazer is not None:
+            self.ao_desfazer()

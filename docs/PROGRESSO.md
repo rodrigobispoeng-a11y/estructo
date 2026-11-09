@@ -6,6 +6,30 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — I.3b: vista 3D no shell
+- `estructo_ui/vista3d/widget.py`: `Vista3D` (VTK no Qt) com barra de modo (pavimento isolado, vizinhos
+  esmaecidos, edifício inteiro), vistas padrão (topo, frente, trás, esquerda, direita, isométrica), perspectiva ou
+  ortogonal e enquadrar; navegação: botão esquerdo órbita, meio ou direito pan, Shift + meio órbita, roda com zoom no
+  ponto sob o cursor; cubo de orientação (`vtkCameraOrientationWidget`). Sem OpenGL na tela (testes offscreen), o
+  VTK desenha fora da tela.
+- Tela inicial: "Estrutura 3D" do edifício mostra a vista 3D no lugar da figura. Modelador: a janela "3D" do
+  arranjo "Planta e 3D" mostra o edifício em vizinhos esmaecidos. O pavimento de trabalho da barra do topo é o
+  ativo dos modos.
+- Atualização por diferença: o `ComandoDominio` avisa as vistas ao executar, desfazer e refazer; só os lotes da
+  diferença são refeitos. Mudança de configuração (plantas, cotas, edifício) remonta a cena sem mexer na câmera.
+- Capturas: `docs/capturas/I3-vista3d-inicio.png` e `I3-vista3d-modelador.png` (Xvfb + Mesa).
+- Testes: `tests/test_vista3d_widget.py` (zoom no cursor com oráculo manual, modos e vistas, diferença com
+  desfazer e refazer na tela inicial e no modelador, pavimento de trabalho).
+- Revisão 1 (reprovada) corrigida: edição no painel Propriedades (e o desfazer e refazer dela) remonta as vistas 3D
+  por marcas `Avisar` no começo e no fim da macro; a janela VTK recebe `Finalize` ao trocar arranjo ou modelo de vista,
+  fechar a aba, fechar o programa; fechar ou trocar de projeto tira o 3D antigo. Testes novos para cada caminho
+  (oráculo: b dobrado dobra a área da base da viga; cota + 1 m sobe o topo em 1 m).
+- Pendências para o I.4: a edição no Propriedades remonta a cena inteira (trocar por diferença dos IDs quando o
+  inspector passar por comandos de domínio); a janela 3D de uma aba do modelador segue o edifício do pavimento de
+  trabalho, não o da aba (o `Alvo` ainda não guarda o ID do edifício); o zoom usa o plano focal, não a superfície sob o
+  cursor (vem com a seleção por buffer de IDs); pan e órbita pelos observadores não chamam `GrabFocus` (arrastar para
+  fora da área pode perder o soltar).
+
 ## 09/11/2026 — I.3a: base da vista 3D com VTK (sem tela)
 - `estructo/geometria/triangulacao.py`: corte de orelhas com pontes até os furos (Eberly, Geometric Tools); testes
   com oráculo manual de área e de V + 2H − 2 triângulos.

@@ -379,3 +379,17 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   vigas retas levam símbolo de apoio, dizendo qual viga apoia em qual, e **o apoio é definido pelo usuário** (não
   deduzido): entra no lançamento de vigas (J.2c no ROADMAP); até lá vale a dedução pela geometria acima.
 - Ainda abertos: outro vizinho padrão e quando os eixos de locação devem entrar.
+
+## D-31 — O que é um vazio na planta (hipótese adotada)
+- Data: 09/11/2026. Item: J.1e (pedido do Eng. Rodrigo, exemplo do TQS: X azul de canto a canto no trecho sem laje).
+- Hipótese adotada (`estructo.planta.paineis`, `vazios`, `diagonais_do_vazio`):
+  - painel = região fechada pelos **eixos** das vigas do pavimento (pontas e cruzamentos viram nós; balanços e vigas
+    soltas não fecham painel); é vazio se um ponto do interior não cai em nenhuma laje lançada;
+  - o X vai de canto a canto dos eixos (no exemplo do TQS parece ir aos cantos internos das faces; com os eixos a
+    diferença é de meia largura de viga);
+  - painel com quatro cantos: as duas diagonais; com outro número de cantos: os cantos mais perto dos da caixa;
+  - painel fechado só em parte por laje (laje menor que o painel) não é vazio; abertura dentro de laje continua com
+    o símbolo de abertura;
+  - o vazio é só desenho: não é elemento, não pega clique nem snap.
+- Resolve com: o Eng. Rodrigo confirma se o X vai aos eixos ou às faces internas e o que fazer com painel parcialmente
+  coberto por laje.

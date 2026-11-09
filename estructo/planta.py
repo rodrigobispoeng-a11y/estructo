@@ -421,3 +421,131 @@ def tracos_dos_cantos(contorno: Sequence[Ponto], fracao: float = 0.3) -> list[tu
         v = (p[0] - c[0], p[1] - c[1])
         saida.append(((p[0], p[1]), (p[0] + v[0] * fracao, p[1] + v[1] * fracao)))
     return saida
+
+
+# --- vazios: painel fechado por vigas sem laje (pedido de 09/11/2026, exemplo do TQS) ----------------------------
+TOL_NO = 1e-4      # m: pontas e cruzamentos mais perto que isso são o mesmo nó
+
+
+def _cruzamento(a: Ponto, b: Ponto, c: Ponto, d: Ponto) -> Ponto | None:
+    """Ponto comum dos segmentos ab e cd quando se cortam em um ponto (paralelos: None; as pontas que tocam o outro
+    segmento entram pela busca de nós sobre o segmento)."""
+    r = (b[0] - a[0], b[1] - a[1])
+    s = (d[0] - c[0], d[1] - c[1])
+    den = r[0] * s[1] - r[1] * s[0]
+    if abs(den) <= 1e-12:
+        return None
+    t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den
+    u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den
+    if -1e-9 <= t <= 1 + 1e-9 and -1e-9 <= u <= 1 + 1e-9:
+        return a[0] + t * r[0], a[1] + t * r[1]
+    return None
+
+
+def paineis(eixos: Sequence[Sequence[Ponto]]) -> list[tuple[Ponto, ...]]:
+    """Regiões fechadas pelos eixos das vigas (as faces limitadas do arranjo plano dos segmentos), anti-horárias.
+
+    Método (arranjo de segmentos; de Berg et al., "Computational Geometry", 3ª ed., cap. 2): os eixos são partidos em
+    todas as pontas e cruzamentos; trechos em balanço (nó de grau 1) saem, um a um; cada semiaresta u→v segue para a
+    aresta seguinte em v no sentido horário a partir de v→u, o que percorre cada face com o interior à esquerda; as de
+    área positiva são as limitadas (a externa sai horária). Vértices alinhados no meio de um lado saem do contorno."""
+    segmentos = [(tuple(map(float, a)), tuple(map(float, b))) for eixo in eixos for a, b in zip(eixo, eixo[1:])
+                 if math.dist(a, b) > TOL_NO]
+    candidatos = [p for s in segmentos for p in s]
+    for i, (a, b) in enumerate(segmentos):
+        for c, d in segmentos[i + 1:]:
+            p = _cruzamento(a, b, c, d)
+            if p is not None:
+                candidatos.append(p)
+    nos: list[Ponto] = []
+
+    def no(p: Ponto) -> int:
+        for k, q in enumerate(nos):
+            if math.dist(p, q) <= TOL_NO:
+                return k
+        nos.append(p)
+        return len(nos) - 1
+
+    for p in candidatos:
+        no(p)
+    arestas: set[tuple[int, int]] = set()
+    for a, b in segmentos:
+        comp = math.dist(a, b)
+        sobre = sorted(((math.dist(a, q), k) for k, q in enumerate(nos) if pg.distancia_ponto_segmento(q, a, b) <= TOL_NO),
+                       key=lambda x: x[0])
+        sobre = [k for t, k in sobre if -TOL_NO <= t <= comp + TOL_NO]
+        for i, j in zip(sobre, sobre[1:]):
+            if i != j:
+                arestas.add((min(i, j), max(i, j)))
+    vizinhos: dict[int, set[int]] = {}
+    for i, j in arestas:
+        vizinhos.setdefault(i, set()).add(j)
+        vizinhos.setdefault(j, set()).add(i)
+    soltos = [k for k, v in vizinhos.items() if len(v) == 1]
+    while soltos:                                     # balanços e pontas soltas não fecham painel
+        k = soltos.pop()
+        for j in vizinhos.pop(k, set()):
+            vizinhos[j].discard(k)
+            if len(vizinhos[j]) == 1:
+                soltos.append(j)
+            elif not vizinhos[j]:
+                vizinhos.pop(j)
+    ordem = {k: sorted(v, key=lambda j: math.atan2(nos[j][1] - nos[k][1], nos[j][0] - nos[k][0]))
+             for k, v in vizinhos.items()}
+    usadas: set[tuple[int, int]] = set()
+    saida = []
+    for u in ordem:
+        for v in ordem[u]:
+            if (u, v) in usadas:
+                continue
+            face, a, b = [], u, v
+            while (a, b) not in usadas:
+                usadas.add((a, b))
+                face.append(a)
+                lista = ordem[b]
+                c = lista[(lista.index(a) - 1) % len(lista)]     # a seguinte no sentido horário a partir de b→a
+                a, b = b, c
+            contorno = [nos[k] for k in face]
+            if pg.area_assinada(contorno) > pg.TOL_AREA:
+                saida.append(tuple(_sem_alinhados(contorno)))
+    return saida
+
+
+def _sem_alinhados(contorno: list[Ponto]) -> list[Ponto]:
+    saida = []
+    n = len(contorno)
+    for i, p in enumerate(contorno):
+        a, b = contorno[i - 1], contorno[(i + 1) % n]
+        if abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) > 1e-9 * max(1.0, math.dist(a, b)):
+            saida.append(p)
+    return saida
+
+
+def _ponto_interno(contorno: Sequence[Ponto]) -> Ponto:
+    """Ponto dentro do painel anti-horário: um pouco à esquerda do meio do lado mais comprido."""
+    n = len(contorno)
+    a, b = max(((contorno[i], contorno[(i + 1) % n]) for i in range(n)), key=lambda s: math.dist(*s))
+    comp = math.dist(a, b)
+    passo = min(0.01, comp / 4)
+    return (a[0] + b[0]) / 2 - (b[1] - a[1]) / comp * passo, (a[1] + b[1]) / 2 + (b[0] - a[0]) / comp * passo
+
+
+def diagonais_do_vazio(contorno: Sequence[Ponto]) -> list[tuple[Ponto, Ponto]]:
+    """O X do vazio: de canto a canto. Quadrilátero: as duas diagonais. Outro polígono: os vértices mais perto dos
+    cantos da caixa, em diagonal (hipótese D-31)."""
+    if len(contorno) == 4:
+        return [(contorno[0], contorno[2]), (contorno[1], contorno[3])]
+    xmin, ymin = min(p[0] for p in contorno), min(p[1] for p in contorno)
+    xmax, ymax = max(p[0] for p in contorno), max(p[1] for p in contorno)
+
+    def perto(c):
+        return min(contorno, key=lambda p: math.dist(p, c))
+    return [(perto((xmin, ymin)), perto((xmax, ymax))), (perto((xmax, ymin)), perto((xmin, ymax)))]
+
+
+def vazios(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
+    """Painéis do pavimento ativo fechados por vigas e sem laje lançada (o TQS desenha um X de canto a canto)."""
+    eixos = [f.eixo for f in figuras if f.camada == "ativo" and f.tipo == "Viga" and len(f.eixo) > 1]
+    lajes = [f.contornos[0] for f in figuras if f.camada == "ativo" and f.tipo == "Laje"]
+    return [p for p in paineis(eixos)
+            if not any(pg.ponto_no_poligono(_ponto_interno(p), laje) != pg.FORA for laje in lajes)]

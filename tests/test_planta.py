@@ -14,6 +14,7 @@ Oráculos manuais, contados no código do exemplo:
 import pytest
 
 from estructo import planta as pl
+from estructo.geometria import poligonos as pg
 from estructo.geometria import snaps
 from tools.exemplo_3d import edificio_exemplo
 
@@ -213,3 +214,37 @@ def test_ler_e_escrever_escala():
     assert pl.texto_da_escala(100) == "1:100"
     assert pl.texto_da_escala(2.5) == "1:2,5"
     assert pl.ESCALAS[0] == 20 and 100 in pl.ESCALAS and 50 in pl.ESCALAS
+
+
+def test_paineis_fechados_por_vigas():
+    # Oráculo à mão: grade 2 × 1 de 4 m × 3 m (verticais em x = 0, 4, 8; horizontais em y = 0 e 3) mais um balanço de
+    # (8; 3) a (10; 3) e uma viga solta de (2; 5) a (4; 5): dois painéis, [0,4]×[0,3] e [4,8]×[0,3], de 12 m² cada.
+    eixos = [((0.0, 0.0), (8.0, 0.0)), ((0.0, 3.0), (10.0, 3.0)), ((0.0, 0.0), (0.0, 3.0)), ((4.0, 3.0), (4.0, 0.0)),
+             ((8.0, 0.0), (8.0, 3.0)), ((2.0, 5.0), (4.0, 5.0))]
+    p = pl.paineis(eixos)
+    assert sorted(round(pg.area(x), 9) for x in p) == [12.0, 12.0]
+    assert all(pg.area_assinada(x) > 0 and len(x) == 4 for x in p)          # anti-horários, sem o nó do meio
+    caixas = sorted((min(q[0] for q in x), max(q[0] for q in x)) for x in p)
+    assert caixas == [(0.0, 4.0), (4.0, 8.0)]
+    # cruzamento sem nó nas pontas: duas vigas em X dentro de um quadrado 4 × 4 → quatro triângulos de 4 m²
+    quadrado = [((0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0), (0.0, 0.0)), ((0.0, 0.0), (4.0, 4.0)),
+                ((4.0, 0.0), (0.0, 4.0))]
+    assert sorted(round(pg.area(x), 9) for x in pl.paineis(quadrado)) == [4.0] * 4
+    # diagonais do retângulo: cantos opostos
+    d = pl.diagonais_do_vazio(((0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)))
+    assert {frozenset(s) for s in d} == {frozenset({(0.0, 0.0), (4.0, 3.0)}), frozenset({(4.0, 0.0), (0.0, 3.0)})}
+
+
+def test_vazio_sem_laje():
+    ed = edificio_exemplo()                              # cópia própria: o teste tira uma laje
+    tipo = _pav(ed, "Tipo")
+    figuras = pl.figuras_da_planta(ed, tipo.id)
+    assert pl.vazios(figuras) == []                      # todos os painéis do Tipo têm laje
+    alvo = tipo.lajes[0]
+    caixa_laje = _caixa(alvo.contorno)
+    tipo.lajes.remove(alvo)
+    v = pl.vazios(pl.figuras_da_planta(ed, tipo.id))
+    assert len(v) == 1
+    # o vazio é o painel entre os eixos das vigas em volta da laje retirada: contém o centro da laje
+    cx, cy = (caixa_laje[0] + caixa_laje[2]) / 2, (caixa_laje[1] + caixa_laje[3]) / 2
+    assert pg.ponto_no_poligono((cx, cy), v[0]) == pg.DENTRO

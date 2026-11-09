@@ -220,6 +220,7 @@ class VistaPlanta(QWidget):
         self.referencias = sn.Referencias()
         self.selecao: frozenset[str] = frozenset()
         self.itens: dict[str, list[QGraphicsItem]] = {}
+        self.vazios: list = []                    # painéis fechados por vigas sem laje (X azul)
         self.base: tuple[float, float] | None = None       # ponto base do comando (Medir; lançamentos no J.2)
         self.comando: str | None = None
         self.ultimo_snap: sn.Snap | None = None
@@ -397,6 +398,7 @@ class VistaPlanta(QWidget):
         fonte.setPointSizeF(7.5)
         for f in self.figuras:
             self._desenhar_figura(f, fonte)
+        self._desenhar_vazios()
         caixa = pl.caixa(self.figuras) or (0.0, 0.0, 10.0, 10.0)
         self.cena.setSceneRect(QRectF(caixa[0] - MARGEM_CENA, caixa[1] - MARGEM_CENA,
                                       caixa[2] - caixa[0] + 2 * MARGEM_CENA, caixa[3] - caixa[1] + 2 * MARGEM_CENA))
@@ -404,6 +406,22 @@ class VistaPlanta(QWidget):
         self.cena.addItem(self.elastico)
         self._estilo_selecao()
         self._atualizar_marcador()
+
+    def _desenhar_vazios(self) -> None:
+        """Painel fechado por vigas sem laje: X fino em azul, de canto a canto (como no TQS); não pega clique."""
+        self.vazios = pl.vazios(self.figuras)
+        caneta = QPen(QColor(self.cores["Abertura"][0]), 0.8)
+        caneta.setCosmetic(True)
+        for contorno in self.vazios:
+            caminho = QPainterPath()
+            for a, b in pl.diagonais_do_vazio(contorno):
+                caminho.moveTo(*a)
+                caminho.lineTo(*b)
+            item = QGraphicsPathItem(caminho)
+            item.setPen(caneta)
+            item.setZValue(Z["Laje"] + 0.5)
+            item.setData(1, "vazio")
+            self.cena.addItem(item)
 
     def _desenhar_figura(self, f: pl.Figura, fonte: QFont) -> None:
         cores = self.cores

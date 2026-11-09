@@ -396,3 +396,24 @@ def test_ortogonal_f10_e_sistema_local(planta, qtbot):
     assert p == pytest.approx((5.0, 3.0), abs=0.05)
     v.botao_local.setChecked(False)                      # desligar volta a 0° e 90°
     assert not v.sistema_local and not v.angulo.isEnabled() and v.angulo_ortogonal() == 0.0
+
+
+def test_vazio_com_x_azul(planta):
+    v, ed = planta
+    assert v.vazios == [] and not [i for i in v.cena.items() if i.data(1) == "vazio"]
+    tipo = _pav(ed, "Tipo")
+    laje = tipo.lajes.pop(0)
+    try:
+        v.aplicar()
+        itens = [i for i in v.cena.items() if i.data(1) == "vazio"]
+        assert len(v.vazios) == 1 and len(itens) == 1
+        assert itens[0].pen().color().name().upper() == "#1F5BB5"          # azul da abertura, fundo claro
+        assert itens[0].path().elementCount() == 4                       # duas diagonais
+        cx, cy = pl_centro(v.vazios[0])
+        assert v.elemento_em(_pixel(v, cx, cy)) == ""                    # o X não pega clique
+    finally:
+        tipo.lajes.insert(0, laje)
+
+
+def pl_centro(contorno):
+    return sum(p[0] for p in contorno) / len(contorno), sum(p[1] for p in contorno) / len(contorno)

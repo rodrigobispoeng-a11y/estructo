@@ -20,6 +20,47 @@ No PowerShell, na pasta do Estructo:
 ## Roteiro de aceite de cada etapa
 Cada item `[validação]` de aceite traz aqui o roteiro: o que clicar e o que conferir.
 
+### I.6 — Aceite do G02 (vista 3D, seleção, cortes e latência)
+
+Material: `docs/gates/G02-ACEITE.md`. Abra pelo `Abrir Estructo.cmd`; a janela do atalho deve dizer que os testes
+passaram. Use o projeto MODELO ou um projeto novo com um edifício de dois pavimentos com pilares, vigas e laje.
+
+**1. Vista 3D na tela inicial**
+- [ ] Na árvore, abra **Estrutura 3D**. O edifício aparece em cinza, com pilares, vigas e lajes no lugar.
+- [ ] Troque o modo na barra 3D (Pavimento isolado, Vizinhos esmaecidos, Edifício). A câmera não pula.
+
+**2. Navegação com o mouse (só dá para conferir à mão)**
+- [ ] Botão esquerdo arrastado gira em volta do alvo, o botão do meio ou o direito faz pan, e a roda dá zoom no
+  ponto sob o cursor (esse ponto fica parado).
+- [ ] O cubo de orientação no canto gira a vista. Topo, frente e isométrica, Ortogonal e Enquadrar funcionam.
+- [ ] Nada trava nem pisca ao girar o edifício inteiro.
+
+**3. Seleção**
+- [ ] Clique numa viga: ela fica destacada no 3D e selecionada na árvore e no inspector. Ctrl+clique soma outra.
+  Clique no vazio limpa.
+- [ ] Selecione um pilar na árvore: ele fica destacado no 3D.
+- [ ] Clique bem perto de uma viga, sem acertar: ela é escolhida (raio de 5 px).
+
+**4. Ocultar, isolar, transparência e cor**
+- [ ] Com uma viga selecionada, Ocultar a tira só desta vista; a árvore continua com ela. Mostrar tudo a devolve.
+- [ ] Isolar mostra só os selecionados. Transparência deixa a laje translúcida, e a viga atrás continua clicável.
+- [ ] Cor › Escolher cor… pinta os selecionados. Cor original volta à cor do tipo.
+
+**5. Cortes**
+- [ ] Plano de corte: o 3D corta 1 cm acima do pavimento ativo. Arraste o plano: o corte acompanha. Troque o
+  pavimento ativo: o plano vai junto.
+- [ ] Caixa de corte: arraste uma face da caixa; o que fica fora some. Clique num elemento cortado: ele é escolhido.
+
+**6. Edição e desfazer com o 3D aberto**
+- [ ] No painel Propriedades, mude a altura de uma viga: o 3D muda na hora. `Ctrl+Z` volta.
+- [ ] Abra a janela 3D do modelador junto: as duas vistas mudam juntas.
+
+**7. Janela própria**
+- [ ] Botão **Janela própria** na barra 3D: abre uma janela separada. Leve-a para outro monitor. A seleção vai e
+  volta entre ela e a árvore. Fechar o Estructo fecha a janela própria junto.
+
+**8. Decisões D-25 a D-28** (tabela da seção 2 do `G02-ACEITE.md`): responda a cada uma, ou "mantém".
+
 ### H.6 — Aceite do G01 (domínio, desfazer, revisões e arquivo de projeto)
 
 Material: `docs/gates/G01-ACEITE.md`. Antes de começar, abra pelo `Abrir Estructo.cmd`. A janela do atalho

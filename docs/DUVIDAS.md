@@ -537,3 +537,6 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   escopo e vista além do plano do lado oposto).
 - Enquanto isso fica como está (b parcial: só o desenho; setas e caixa continuam do lado da profundidade).
 - Resolve com: escolha do Eng. Rodrigo.
+- RESPONDIDA pelo Eng. Rodrigo em 09/11/2026 (21h09, com as capturas das duas opções): (a) vista verdadeira, girar
+  180°. Feito: `corte_rebatido.rebater(..., girar=True)` nos cortes desenhados fora da planta; o corte local, sobre a
+  planta, segue refletido no lugar.

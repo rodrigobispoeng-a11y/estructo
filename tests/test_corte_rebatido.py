@@ -1,4 +1,6 @@
 """J.1c: corte rebatido na planta. Oráculos à mão em cada teste."""
+import math
+
 import pytest
 
 from estructo import corte_rebatido as cr
@@ -269,3 +271,35 @@ def test_sinal_de_leitura_como_os_titulos_das_vigas():
     assert cr.sinal_de_leitura((0.0, 0.0), (-3.0, 4.0)) == -1.0
     assert cr.sinal_de_leitura((0.0, 0.0), (0.0, -2.0)) == -1.0
     assert cr.sinal_de_leitura((0.0, 0.0), (-1.0, 0.0)) == -1.0
+
+
+def test_corte_girado_e_a_vista_verdadeira_como_no_3d():
+    """D-41 (escolha do Eng. Rodrigo, 09/11/2026 21h09): com sinal −1 o corte desenhado fora da planta é girado 180°,
+    não espelhado. Oráculo manual: a = (10; 0), b = (0; 0), d = (−1; 0), n = (0; −1) (olha para −y), sinal −1. O ponto
+    u = 2 (x = 8 no mundo), z = 3,5, cota 3: u' = 10 − 2 = 8, h = −0,5 → (10 − 8; 0 + 0,5) = (2; 0,5). Quem olha para
+    −y tem a direita em −x: o ponto de x = 8 fica à esquerda do de x = 2. No desenho de pé (leitura para +x), x = 8
+    vai para 2 e x = 2 para 8: a mesma ordem. Confere-se também com a câmera do 3D (direita = n × Z = d), nos dois
+    sentidos de desenho."""
+    from estructo.cena3d import regiao_do_corte_da_planta
+    from estructo.modelo import CortePlanta
+    assert cr.rebater((10.0, 0.0), (0.0, 0.0), 2.0, 3.5, 3.0, -1.0, girar=True) == pytest.approx((2.0, 0.5))
+    # sem girar (corte local sobre a planta), o ponto fica no lugar (reflexão): continua em x = 8
+    assert cr.rebater((10.0, 0.0), (0.0, 0.0), 2.0, 3.5, 3.0, -1.0) == pytest.approx((8.0, 0.5))
+    for a, b in (((10.0, 0.0), (0.0, 0.0)), ((0.0, 0.0), (10.0, 0.0)), ((0.0, 12.0), (0.0, -1.0))):
+        s = cr.sinal_de_leitura(a, b)
+        c = math.dist(a, b)
+        d = ((b[0] - a[0]) / c, (b[1] - a[1]) / c)
+        leitura = (s * d[0], s * d[1])                      # direita do desenho de pé
+        v = regiao_do_corte_da_planta(CortePlanta("A", a, b, "completo", 1.0)).direcao
+        direita_3d = (v[1], -v[0])                          # n × Z
+        p1, p2 = cr.rebater(a, b, 2.0, 3.0, 3.0, s, girar=True), cr.rebater(a, b, 7.0, 3.0, 3.0, s, girar=True)
+        no_desenho = (p2[0] - p1[0]) * leitura[0] + (p2[1] - p1[1]) * leitura[1]
+        mundo = [(a[0] + d[0] * u, a[1] + d[1] * u) for u in (2.0, 7.0)]
+        no_3d = (mundo[1][0] - mundo[0][0]) * direita_3d[0] + (mundo[1][1] - mundo[0][1]) * direita_3d[1]
+        assert no_desenho == pytest.approx(5.0) and no_3d == pytest.approx(5.0)
+    viga = Prisma("v:1", "v", "Viga", "p", 1, ((1.0, -1.0), (2.0, -1.0), (2.0, 1.0), (1.0, 1.0)), (), 2.5, 3.0)
+    (sec,) = cr.secoes_rebatidas([viga], (10.0, 0.0), (0.0, 0.0), 3.0, sinal=-1.0, girar=True)
+    from estructo.geometria import poligonos as pg
+    xs = [q[0] for q in sec.contorno]
+    # viga em x 1 a 2: u = 10 − x, de 8 a 9; girada, x' = 10 − (10 − u) = u → de 8 a 9; o giro mantém o anti-horário
+    assert (min(xs), max(xs)) == pytest.approx((8.0, 9.0)) and pg.area_assinada(sec.contorno) > 0

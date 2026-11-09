@@ -707,7 +707,7 @@ class VistaPlanta(QWidget):
                 desloc = (-n[0] * dist, -n[1] * dist)
 
                 def no_desenho(u, z, desloc=desloc, a=a, b=b, sinal=sinal):
-                    x, y = cr.rebater(a, b, u, z, cota, sinal)
+                    x, y = cr.rebater(a, b, u, z, cota, sinal, girar=True)     # vista verdadeira (D-41)
                     return x + desloc[0], y + desloc[1]
                 # J.1p: o que está além do plano, em vista (contorno fino); pilares segmentados com interrupção
                 e = pl.altura_no_modelo(1.5, self.escala_vista)
@@ -729,7 +729,7 @@ class VistaPlanta(QWidget):
                     # de 9 mm e o texto "N: +5,02m" de 1,8 mm, 0,45 mm acima da linha (SIMBOLOS_MM)
                     sm = SIMBOLO_NIVEL_MM
                     # a marca fica na ponta da direita do desenho, no sentido de leitura
-                    s_u = sinal                                      # u cresce para a direita da leitura
+                    s_u = 1.0                     # girado (D-41), u cresce sempre para a direita da leitura
                     ini, fim = (u_ini, u_fim) if s_u > 0 else (u_fim, u_ini)
                     for nivel in cr.niveis_das_lajes(secoes):
                         ponta = fim + s_u * mm(5.0)

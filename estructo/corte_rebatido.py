@@ -97,12 +97,17 @@ def sinal_de_leitura(a: Ponto, b: Ponto) -> float:
     return 1.0 if -90.0 + 1e-9 < angulo <= 90.0 + 1e-9 else -1.0
 
 
-def rebater(a: Ponto, b: Ponto, u: float, z: float, cota: float, sinal: float = 1.0) -> Ponto:
-    """Ponto (u, z) da seção rebatido na planta em torno da linha ab, em verdadeira grandeza; com sinal −1 a seção é
-    virada para ficar de pé no sentido de leitura (`sinal_de_leitura`)."""
+def rebater(a: Ponto, b: Ponto, u: float, z: float, cota: float, sinal: float = 1.0, girar: bool = False) -> Ponto:
+    """Ponto (u, z) da seção rebatido na planta em torno da linha ab, em verdadeira grandeza. Com sinal −1 a seção
+    fica de pé no sentido de leitura (`sinal_de_leitura`): sem `girar`, por reflexão em torno da linha (o ponto u fica
+    no lugar, como no corte local sobre a planta); com `girar` (corte desenhado fora da planta), por giro de 180° no
+    plano do desenho, u medido a partir de b: é a vista verdadeira, olhando para o lado da profundidade, como o 3D
+    (D-41, escolha do Eng. Rodrigo de 09/11/2026 21h09). Assim a leitura cresce sempre com u."""
     comprimento = math.dist(a, b)
     d = ((b[0] - a[0]) / comprimento, (b[1] - a[1]) / comprimento)
     n = (-d[1], d[0])
+    if girar and sinal < 0:
+        u = comprimento - u
     h = (z - cota) * sinal
     return a[0] + d[0] * u + n[0] * h, a[1] + d[1] * u + n[1] * h
 
@@ -149,7 +154,7 @@ def _tirar_faixas(pedaco: tuple[float, float, bool, bool], faixas: list[tuple[fl
 
 
 def secoes_rebatidas(prismas, a: Ponto, b: Ponto, cota: float, trecho_laje: float = TRECHO_LAJE,
-                     sinal: float = 1.0) -> list[SecaoRebatida]:
+                     sinal: float = 1.0, girar: bool = False) -> list[SecaoRebatida]:
     """Seções dos prismas (vigas e lajes) pelo plano vertical de ab, rebatidas sobre a planta. A laje fica só até
     `trecho_laje` além das faces das vigas cortadas (inteira se nenhuma viga é cortada). No encontro, a viga
     secciona a laje pela face (pedido de 09/11/2026 20h53): o trecho da laje dentro da largura cortada de uma viga
@@ -169,10 +174,10 @@ def secoes_rebatidas(prismas, a: Ponto, b: Ponto, cota: float, trecho_laje: floa
         pedacos += [(pr, x) for parte in partes for x in _tirar_faixas(parte, faixas)]
     saida = []
     for pr, (u0, u1, ini, fim) in pedacos:
-        cantos = (rebater(a, b, u0, pr.z0, cota, sinal), rebater(a, b, u1, pr.z0, cota, sinal),
-                  rebater(a, b, u1, pr.z1, cota, sinal), rebater(a, b, u0, pr.z1, cota, sinal))
-        if sinal < 0:
-            cantos = cantos[::-1]                      # continua anti-horário
+        cantos = (rebater(a, b, u0, pr.z0, cota, sinal, girar), rebater(a, b, u1, pr.z0, cota, sinal, girar),
+                  rebater(a, b, u1, pr.z1, cota, sinal, girar), rebater(a, b, u0, pr.z1, cota, sinal, girar))
+        if sinal < 0 and not girar:
+            cantos = cantos[::-1]                      # a reflexão inverte o sentido: continua anti-horário
         saida.append(SecaoRebatida(pr.elemento_id, pr.tipo, u0, u1, pr.z0, pr.z1, cantos, ini, fim))
     return saida
 
@@ -193,7 +198,7 @@ def secoes_do_pavimento(edificio, pavimento_id: str, a: Ponto, b: Ponto, tipo: s
     prismas += [s for lj in pav.lajes for s in solidos_da_laje(edificio, lj, pavimento_id, pav.aberturas)
                 if s.ocorrencia == 1]
     return secoes_rebatidas(prismas, a, b, cota, TRECHO_LAJE if tipo == "local" else math.inf,
-                            sinal_de_leitura(a, b))
+                            sinal_de_leitura(a, b), girar=tipo != "local")
 
 
 def fora_da_planta(secoes: Sequence[SecaoRebatida], a: Ponto, b: Ponto, cota: float, cantos: Sequence[Ponto],

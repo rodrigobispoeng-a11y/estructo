@@ -66,14 +66,21 @@ def criar(nome: str):
         planta.botao_medir.setChecked(False)
         planta.aplicar()
         return janela
-    if nome == "planta_corte":                  # J.1c: dois cortes rebatidos (A vertical, B horizontal) no Tipo
+    if nome == "planta_corte":                  # J.1c: os três tipos de corte no Tipo
         janela = criar("planta")
         planta = janela.abas_centrais.currentWidget().plantas["Planta"]
         planta.botao_medir.setChecked(False)
         planta.botao_corte.setChecked(True)
-        for ponto in ((4.5, -1.5), (4.5, 11.5), (-1.5, 3.0), (10.5, 3.0)):
+        for ponto in ((2.5, -1.5), (2.5, 11.5)):             # A: junto das vigas, sobre a planta
+            planta.ponto_escolhido(ponto)
+        planta.acoes_corte["completo"].trigger()             # B: pavimento inteiro, abaixo da planta, 2 m de vista
+        for ponto in ((-1.5, 3.0), (15.5, 3.0), (7.0, 5.0)):
+            planta.ponto_escolhido(ponto)
+        planta.acoes_corte["edificio"].trigger()             # C: corte do edifício, só a linha, 3 m de vista
+        for ponto in ((12.0, -1.5), (12.0, 13.0), (9.0, 6.0)):
             planta.ponto_escolhido(ponto)
         planta.botao_corte.setChecked(False)
+        planta.enquadrar()
         janela.statusBar().clearMessage()
         return janela
     if nome in ("planta", "planta_cobertura"):  # J.1: modelador com a planta de lançamento e o 3D lado a lado

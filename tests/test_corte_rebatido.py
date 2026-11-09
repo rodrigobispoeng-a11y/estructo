@@ -77,3 +77,60 @@ def test_corte_grava_valida_e_fica_fora_das_assinaturas():
     tipo_lido.cortes.append(CortePlanta("A", (0.0, 0.0), (0.0, 0.0)))          # título repetido e pontas iguais
     erros = [p.mensagem for p in validar(lido) if ".cortes" in p.caminho]
     assert any("repetido" in m for m in erros) and any("mesmo ponto" in m for m in erros)
+
+
+def test_laje_so_junto_da_viga_com_interrupcao():
+    # viga 15/50 no eixo y = 5 (y 4,925 a 5,075), laje de 12 cm de y 0 a 10, corte x = 2 de y 0 a 10 (u = y):
+    # viga u 4,925–5,075; laje recortada a 0,50 das faces → u 4,425–5,575, as duas pontas interrompidas
+    viga = Prisma("v:1", "v", "Viga", "p", 1, ((0.0, 4.925), (10.0, 4.925), (10.0, 5.075), (0.0, 5.075)), (), 2.5, 3.0)
+    laje = Prisma("l:1", "l", "Laje", "p", 1, ((0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)), (), 2.88, 3.0)
+    secoes = cr.secoes_rebatidas([viga, laje], (2.0, 0.0), (2.0, 10.0), 3.0)
+    (sl,) = [s for s in secoes if s.tipo == "Laje"]
+    assert (sl.u0, sl.u1) == pytest.approx((4.425, 5.575))
+    assert sl.interrompida_inicio and sl.interrompida_fim
+    (sv,) = [s for s in secoes if s.tipo == "Viga"]
+    assert (sv.u0, sv.u1) == pytest.approx((4.925, 5.075)) and not (sv.interrompida_inicio or sv.interrompida_fim)
+    # com 0,40: u 4,525–5,475
+    (sl,) = [s for s in cr.secoes_rebatidas([viga, laje], (2.0, 0.0), (2.0, 10.0), 3.0, 0.40) if s.tipo == "Laje"]
+    assert (sl.u0, sl.u1) == pytest.approx((4.525, 5.475))
+    # laje que termina antes do trecho (borda em y = 5,3): fim na borda, sem interrupção
+    curta = Prisma("l:2", "l", "Laje", "p", 1, ((0.0, 0.0), (10.0, 0.0), (10.0, 5.3), (0.0, 5.3)), (), 2.88, 3.0)
+    (sl,) = [s for s in cr.secoes_rebatidas([viga, curta], (2.0, 0.0), (2.0, 10.0), 3.0) if s.tipo == "Laje"]
+    assert (sl.u0, sl.u1) == pytest.approx((4.425, 5.3)) and sl.interrompida_inicio and not sl.interrompida_fim
+    # duas vigas a 0,8 m (faces a 0,65 m): os trechos se juntam num só, de 4,425 a 6,375
+    v2 = Prisma("v:2", "v2", "Viga", "p", 1, ((0.0, 5.725), (10.0, 5.725), (10.0, 5.875), (0.0, 5.875)), (), 2.5, 3.0)
+    lajes = [s for s in cr.secoes_rebatidas([viga, v2, laje], (2.0, 0.0), (2.0, 10.0), 3.0) if s.tipo == "Laje"]
+    assert len(lajes) == 1 and (lajes[0].u0, lajes[0].u1) == pytest.approx((4.425, 6.375))
+    # sem viga no corte: a laje inteira, sem interrupção (hipótese D-33)
+    (sl,) = cr.secoes_rebatidas([laje], (2.0, 0.0), (2.0, 10.0), 3.0)
+    assert (sl.u0, sl.u1) == pytest.approx((0.0, 10.0)) and not sl.interrompida_fim
+
+
+def test_corte_completo_em_elevacao_e_corte_do_edificio():
+    from estructo.modelo import CortePlanta, Obra, Projeto, validar
+    from estructo.modelo import arquivo_provisorio as ap
+    from estructo.modelo.revisoes import calcular_hash
+    from estructo.processamento import assinaturas
+    import json
+    # elevação: seção u 1–2, z 2,5–3,0, cota 3,0, origem (10; −20) → x 11 a 12, y −20,5 a −20
+    s = cr.SecaoRebatida("v", "Viga", 1.0, 2.0, 2.5, 3.0, ())
+    (e,) = cr.em_elevacao([s], (10.0, -20.0), 3.0)
+    assert [c for p in e.contorno for c in p] == pytest.approx([11, -20.5, 12, -20.5, 12, -20, 11, -20])
+    # completo: a laje inteira ao longo do corte (sem recorte) → mais comprimento de laje que no local
+    ed = edificio_exemplo()
+    tipo = next(p for p in ed.pavimentos if p.nome == "Tipo")
+    soma = lambda t: sum(x.u1 - x.u0 for x in cr.secoes_do_pavimento(ed, tipo.id, (2.0, -1.0), (2.0, 11.0), t)  # noqa: E731
+                         if x.tipo == "Laje")
+    assert soma("completo") > soma("local") > 0
+    # corte do edifício: grava, valida (tipo e letra única diante dos da planta) e fica fora das assinaturas
+    projeto = Projeto(obra=Obra("X", autores=["A"]), edificios=[ed])
+    hash0, ass0 = calcular_hash(projeto, ed), assinaturas(ed)
+    ed.cortes.append(CortePlanta("C", (5.0, -2.0), (5.0, 12.0), "edificio"))
+    assert calcular_hash(projeto, ed) == hash0 and assinaturas(ed) == ass0
+    lido = ap.de_dicionario(json.loads(json.dumps(ap.para_dicionario(projeto))))
+    assert [(c.titulo, c.tipo, c.a) for c in lido.edificios[0].cortes] == [("C", "edificio", (5.0, -2.0))]
+    assert not [p for p in validar(lido) if "cortes" in p.caminho]
+    tipo_lido = next(p for p in lido.edificios[0].pavimentos if p.nome == "Tipo")
+    tipo_lido.cortes.append(CortePlanta("C", (0.0, 0.0), (1.0, 0.0), "edificio"))   # letra do edifício e tipo errado
+    erros = [p.mensagem for p in validar(lido) if "cortes" in p.caminho]
+    assert any("repetido" in m for m in erros) and any("tipo desconhecido" in m for m in erros)

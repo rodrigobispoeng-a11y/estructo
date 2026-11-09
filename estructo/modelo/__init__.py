@@ -101,6 +101,10 @@ class CortePlanta:
     titulo: str = "A"
     a: tuple[float, float] = (0.0, 0.0)
     b: tuple[float, float] = (1.0, 0.0)
+    tipo: str = "local"        # "local": viga e trecho de laje, sobre a planta; "completo": pavimento inteiro, abaixo
+    #                            da planta; "edificio": só a linha e a letra (em Edificio.cortes, todas as plantas)
+    profundidade: float = 0.0  # m, profundidade da vista além do plano de corte, para o lado esquerdo de a → b
+    #                            (caixa de escopo dos cortes "completo" e "edificio"; o "local" usa 0)
     id: str = field(default_factory=novo_id)
 
 
@@ -172,6 +176,9 @@ class Edificio:
     folhas: list[Folha] = field(default_factory=list)    # folhas e lista de emissão (D.2O.2, DOC-02/13)
     vento: Vento = field(default_factory=Vento)          # V0, S1, S2 e S3 (D.2Q); forças no G05
     processamento: RegistroProcessamento = field(default_factory=RegistroProcessamento)   # último global (D.2P)
+    # cortes do edifício (pedido de 09/11/2026): linha e letra em todas as plantas; a posição define o corte do
+    # edifício inteiro na geração de desenhos. Desenho: fora das assinaturas (FORA_DA_ASSINATURA)
+    cortes: list[CortePlanta] = field(default_factory=list)
 
     def fck_do_pavimento(self, pavimento: "Pavimento", pilares: bool = False) -> float:
         proprio = pavimento.fck_pilares if pilares else pavimento.fck
@@ -439,6 +446,31 @@ def _finito(x: Any) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
+def _problemas_de_cortes(cortes, base: str, onde: str, tipos, outros_titulos=frozenset()) -> list["Problema"]:
+    """Cortes da planta (J.1c) ou do edifício: título preenchido e único (também diante dos cortes do edifício),
+    tipo conhecido, pontas finitas e distintas."""
+    p: list[Problema] = []
+    titulos: set[str] = set()
+    for j, corte in enumerate(cortes):
+        bc = f"{base}.cortes[{j}]"
+        pontos_ok = all(isinstance(q, (tuple, list)) and len(q) == 2 and all(_finito(c) for c in q)
+                        for q in (corte.a, corte.b))
+        if not corte.titulo.strip():
+            p.append(Problema(ERRO, f"{bc}.titulo", f"{onde}: corte sem título."))
+        elif corte.titulo in titulos or corte.titulo in outros_titulos:
+            p.append(Problema(ERRO, f"{bc}.titulo", f"{onde}: corte {corte.titulo} repetido."))
+        titulos.add(corte.titulo)
+        if corte.tipo not in tipos:
+            p.append(Problema(ERRO, f"{bc}.tipo", f"{onde}: corte {corte.titulo} de tipo desconhecido."))
+        if not _finito(corte.profundidade) or corte.profundidade < 0:
+            p.append(Problema(ERRO, f"{bc}.profundidade", f"{onde}: corte {corte.titulo} com profundidade inválida."))
+        if not pontos_ok:
+            p.append(Problema(ERRO, bc, f"{onde}: corte {corte.titulo} com coordenadas inválidas."))
+        elif math.dist(corte.a, corte.b) <= 1e-6:
+            p.append(Problema(ERRO, bc, f"{onde}: corte {corte.titulo} com as duas pontas no mesmo ponto."))
+    return p
+
+
 def validar(projeto: Projeto) -> list[Problema]:
     """Problemas do projeto. ERRO deixa o projeto incompleto; AVISO só informa."""
     p: list[Problema] = []
@@ -519,6 +551,7 @@ def validar(projeto: Projeto) -> list[Problema]:
                               f"{e.nome}: cobrimento do usuário exige justificativa."))
         if not e.pavimentos:
             p.append(Problema(ERRO, f"{base}.pavimentos", f"{e.nome or 'Edifício'} sem pavimentos."))
+        p += _problemas_de_cortes(e.cortes, base, e.nome or "Edifício", ("edificio",))
         nomes: set[str] = set()
         cotas: list[float] = []
         ids_corpos = {c.id for c in e.corpos}
@@ -545,20 +578,8 @@ def validar(projeto: Projeto) -> list[Problema]:
             nomes.add(pav.nome)
             if not _finito(pav.altura) or pav.altura <= 0:
                 p.append(Problema(ERRO, f"{b}.altura", f"{pav.nome}: altura deve ser maior que zero."))
-            titulos_corte: set[str] = set()
-            for j, corte in enumerate(pav.cortes):
-                bc = f"{b}.cortes[{j}]"
-                pontos_ok = all(isinstance(q, (tuple, list)) and len(q) == 2 and all(_finito(c) for c in q)
-                                for q in (corte.a, corte.b))
-                if not corte.titulo.strip():
-                    p.append(Problema(ERRO, f"{bc}.titulo", f"{pav.nome}: corte sem título."))
-                elif corte.titulo in titulos_corte:
-                    p.append(Problema(ERRO, f"{bc}.titulo", f"{pav.nome}: corte {corte.titulo} repetido."))
-                titulos_corte.add(corte.titulo)
-                if not pontos_ok:
-                    p.append(Problema(ERRO, bc, f"{pav.nome}: corte {corte.titulo} com coordenadas inválidas."))
-                elif math.dist(corte.a, corte.b) <= 1e-6:
-                    p.append(Problema(ERRO, bc, f"{pav.nome}: corte {corte.titulo} com as duas pontas no mesmo ponto."))
+            p += _problemas_de_cortes(pav.cortes, b, pav.nome, ("local", "completo"),
+                                      {c.titulo for c in e.cortes})
             if not _finito(pav.cota):
                 p.append(Problema(ERRO, f"{b}.cota", f"{pav.nome}: cota inválida."))
             elif any(abs(pav.cota - c) < 1e-6 for c in cotas):

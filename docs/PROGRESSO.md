@@ -6,7 +6,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
-## 09/11/2026 — J.1c: corte rebatido na planta (pedido PLA-10, rebatido simples)
+## 09/11/2026 — J.1c: cortes na planta (PLA-10 e PLA-22 a PLA-25)
 - Botão **Corte** na barra da planta (exclusivo com Medir): duas pontas com os snaps ou digitadas; Esc larga a ponta
   pendente e, de novo, sai do comando. O corte ganha a próxima letra livre do pavimento (A, B, …, Z, AA…) e entra pelo
   comando de alteração (desfazer e refazer).
@@ -26,8 +26,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Revisor: aprovado na primeira rodada. Nota (B1): o corte entra na pilha de desfazer como alteração de desenho
   (`AlterarValor`), não como comando do domínio, então não aparece no histórico de diferenças do arquivo; coerente
   com D-16 (desenho fora das revisões).
-- Pendências (J.1h): editar e apagar pela seleção (hoje só Ctrl+Z), posição fora do lugar, tipos com profundidade,
-  todo o edifício, renderizado, plano no 3D, pavimentos além do atual.
+- Pedidos seguintes do mesmo dia (PLA-22 a PLA-25), no mesmo item: três tipos no menu do botão Corte.
+  - Junto das vigas (padrão, sobre a planta): a laje só 0,50 m além das faces das vigas, com o símbolo de
+    interrupção (D-33).
+  - Pavimento inteiro: a seção toda, em verdadeira grandeza, desenhada abaixo da planta (sem sobrepor linhas e
+    letras) com o título "CORTE A-A"; a vista e o enquadrar incluem o corte.
+  - Edifício: só a linha e a letra, gravado no edifício (`Edificio.cortes`) e mostrado em todas as plantas; a posição
+    define o corte do edifício na geração dos desenhos.
+  - Os dois últimos pedem um terceiro clique: profundidade da vista e lado (caixa de escopo tracejada;
+    `CortePlanta.profundidade`). Letras únicas entre os cortes do edifício e os das plantas.
+- Testes novos: oráculos à mão do recorte da laje (0,50 e 0,40 m, laje curta, vigas próximas, sem viga), da elevação,
+  e na janela os três tipos, a caixa de escopo, o sentido invertido pelo terceiro clique e o corte do edifício em
+  outra planta.
+- Pendências (J.1h): editar e apagar pela seleção (hoje só Ctrl+Z), grips da caixa de escopo, elementos além do
+  plano dentro da profundidade, renderizado, plano no 3D; corte do edifício nas folhas.
 
 ## 09/11/2026 — J.1g: título da viga acima da face e grip do título (pedidos PLA-19 e PLA-20)
 - `planta.rotulo_da_viga` recebe a faixa do primeiro trecho e leva o ponto do título até a face de cima no sentido de

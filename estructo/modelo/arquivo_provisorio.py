@@ -103,6 +103,8 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                               for k, a in enumerate(e.get("anotacoes", []))],
                 "folhas": [_construir(Folha, f, f"edificios[{i}].folhas[{k}]")
                            for k, f in enumerate(e.get("folhas", []))],
+                "cortes": [_construir(CortePlanta, _corte_do_arquivo(c), f"edificios[{i}].cortes[{k}]")
+                           for k, c in enumerate(e.get("cortes", []))],
                 "vento": _construir(Vento, e.get("vento", {}), f"edificios[{i}].vento"),
                 "processamento": _construir(RegistroProcessamento, e.get("processamento", {}),
                                             f"edificios[{i}].processamento")},

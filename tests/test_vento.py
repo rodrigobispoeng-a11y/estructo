@@ -136,6 +136,18 @@ def test_entre_duas_isopletas_de_mesma_velocidade_sugere_essa_velocidade():
     assert (s.menor, s.maior) == (30.0, 35.0)
 
 
+def test_ponto_na_concavidade_de_uma_isopleta_curva():
+    """Revisão D.2S: 30 m/s em parábola y = 0,5·x² (vértice abaixo do ponto), 35 m/s em y = 4; ponto (0; 1).
+    Oráculo manual: para baixo a de 30 a 1,0; para cima a de 35 a 3,0. A parábola, cruzada de novo pelos
+    raios laterais, não pode ser a vizinha do lado oposto → vizinhas 30 e 35, sugestão 35."""
+    quadrado = ((-4.0, -1.0), (4.0, -1.0), (4.0, 5.0), (-4.0, 5.0), (-4.0, -1.0))
+    parabola = tuple((x / 10, 0.5 * (x / 10) ** 2) for x in range(-28, 29))
+    iso = (Isopleta(30.0, parabola), Isopleta(35.0, ((-4.0, 4.0), (4.0, 4.0))))
+    s = MapaIsopletas((quadrado,), (), iso).sugerir((0.0, 1.0))
+    assert (s.menor, s.maior, s.v0) == (30.0, 35.0, 35.0)
+    assert math.isclose(s.distancia_maior, 3.0)
+
+
 def test_mapa_real_dentro_e_fora(mapa):
     x0, y0, x1, y1 = mapa.limites
     assert not mapa.dentro((x0 - 10, y0 - 10)) and not mapa.dentro((x1 + 10, y1 + 10))

@@ -19,6 +19,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Corte: forma "largo" (térreo, garagem, subsolo); só ático, barrilete e reservatório reduzidos; a cobertura tem a
   largura do andar de baixo; sigla de três letras no vão central; ocorrência do tipo como "Pavimento N".
 - Isopletas (VEN-01): vizinhas pelas isopletas que cercam o ponto (DUVIDAS D-13).
+- Hipóteses em DUVIDAS D-23 (acima do ático; siglas FUN, GAR, PEN, CMQ).
+- Revisor: 1ª rodada reprovou (na concavidade de uma isopleta curva a própria curva virava a vizinha oposta);
+  corrigido (outra isopleta, cone de ±45° primeiro, velocidade igual ou vizinha) com teste da parábola.
 - Fundação (COR-04): `TIPOS_FUNDACAO` com Não definido (padrão do edifício novo, sem desenho) e Radier (laje
   contínua sob a base no corte). Projetos gravados com blocos ou sapatas continuam como estavam.
 - Testes: `tests/test_pavimentos_tipos.py` novo; `test_vento` com o caso das duas isopletas de 30; os testes do corte

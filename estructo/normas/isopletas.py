@@ -87,7 +87,18 @@ class MapaIsopletas:
         cruzamentos = self._primeiros_cruzamentos(p)
         if cruzamentos:
             ang1, iso1 = min(cruzamentos, key=lambda c: c[2])[:2]
-            opostos = [c for c in cruzamentos if _diferenca_angular(c[0], ang1) >= math.pi / 2 - 1e-9]
+            # só a mesma velocidade ou a vizinha na escala do mapa (30, 35...): um raio que atravessa regiões
+            # (litoral, por exemplo) e acha uma isopleta distante não é vizinha
+            vs = self.velocidades()
+            passo = min(b - a for a, b in zip(vs, vs[1:])) + 1e-9
+            # do lado oposto e outra isopleta: uma curva voltada para o ponto é cruzada de novo pelos raios
+            # laterais (revisão D.2S). Primeiro o cone de ±45° em volta da direção contrária; depois até 90°.
+            opostos = []
+            for limite in (3 * math.pi / 4, math.pi / 2):
+                opostos = [c for c in cruzamentos if c[1] is not iso1 and abs(c[1].velocidade - iso1.velocidade) <= passo
+                           and _diferenca_angular(c[0], ang1) >= limite - 1e-9]
+                if opostos:
+                    break
             if opostos:
                 iso2 = min(opostos, key=lambda c: c[2])[1]
                 (vmen, dmen), (vmai, dmai) = sorted(

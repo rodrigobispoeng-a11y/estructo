@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — I.6b: documento de aceite do G02
+- `docs/gates/G02-ACEITE.md`: entregas do G02 (ADR-0005, ensaio 1k/10k/100k, cena por diferença, vista 3D, picking,
+  seleção cruzada, ocultar/isolar/transparência, cortes, latências no Predator, janela própria e cor), decisões
+  D-25 a D-28 para confirmar e o que fica aberto (G.2 completo no G14V, navegação conferida à mão, quadros por
+  segundo em janela visível).
+- `docs/TESTAR.md`, seção I.6: roteiro de conferência no PC em oito passos.
+- AGUARDA VALIDAÇÃO: o Eng. Rodrigo confere o roteiro I.6, responde D-25 a D-28 e aceita (ou não) o G02.
+
 ## 09/11/2026 — I.6a: vista 3D em janela própria e cor por elemento (G.2 parcial, VIS-05)
 - `estructo_ui/vista3d/janela.py`: `JanelaVista3D`, aberta pelo botão "Janela própria" da barra 3D (tela inicial e
   modelador). Segue a seleção do projeto, as diferenças do modelo e as remontagens; fecha quando o edifício sai do

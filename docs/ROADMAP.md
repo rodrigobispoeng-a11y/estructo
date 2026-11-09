@@ -114,7 +114,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
 - [x] I.5 Teste de desempenho: latência edição→3D por elemento, por pavimento e por desfazer, e latência de seleção depois de corte, medidas e registradas, com limite provisório (O2)
 - [ ] I.6 [validação] Aceite do G02 (G.2 entra aqui na parte de janela própria, cor e transparência)
   - [x] I.6a Vista 3D em janela própria (segue seleção, diferenças e projeto) e cor por elemento por vista (G.2/VIS-05, parte do G02); transparência já na I.4
-  - [ ] I.6b [validação] Documento de aceite do G02 e roteiro de conferência no PC
+  - [x] I.6b [validação] Documento de aceite do G02 e roteiro de conferência no PC (`docs/gates/G02-ACEITE.md`, `docs/TESTAR.md` seção I.6); AGUARDA VALIDAÇÃO
 
 ## Fase J — G05A: modelador de pavimento com 3D simultâneo
 - [ ] J.1 Planta de lançamento em `QGraphicsView` (ADR-0006): pavimento ativo e vizinhos esmaecidos, eixos e grade, zoom e pan, snaps (ponto, interseção, perpendicular, ortogonal, distância digitada)

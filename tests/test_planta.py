@@ -171,16 +171,18 @@ def test_apoios_das_vigas(ed):
 
 
 def test_titulo_da_viga_no_inicio():
-    """Convenção do TQS (Eng. Rodrigo, 09/11/2026): lançamento da esquerda para a direita e de cima para baixo; o
-    título fica onde a viga começa. Oráculos: (10;0)→(0;0) começa em (0;0), texto a 0°, começando 0,15 depois:
-    (0,15; 0). Vertical (0;0)→(0;5) começa em cima (0;5); o texto a 90° lê de baixo para cima, então termina no
-    ponto (0; 4,85). Inclinada (0;0)→(4;3): começa em (0;0), 36,87°, ponto (0,12; 0,09)."""
+    """Convenção do TQS (Eng. Rodrigo, 09/11/2026): lançamento da esquerda para a direita e de cima para baixo
+    (`inicio_da_viga`). O título fica no início de leitura (Eng. Rodrigo, 09/11/2026, 16h58, corrige a posição da
+    vertical: "sempre no início, extremidade esquerda do ponto de vista do observador"). Oráculos: (10;0)→(0;0),
+    texto a 0°, começa 0,15 depois da ponta da esquerda: (0,15; 0). Vertical (0;0)→(0;5): o texto a 90° lê de baixo
+    para cima, então começa 0,15 acima da ponta de baixo: (0; 0,15). Inclinada (0;0)→(4;3): 36,87°, (0,12; 0,09)."""
     assert pl.inicio_da_viga([(10, 0), (0, 0)]) == 1 and pl.inicio_da_viga([(0, 0), (0, 5)]) == 1
     assert pl.inicio_da_viga([(0, 5), (0, 0)]) == 0
     pos, ang, anc = pl.rotulo_da_viga([(10, 0), (0, 0)])
     assert pos == pytest.approx((0.15, 0.0)) and ang == pytest.approx(0.0) and anc == "inicio"
     pos, ang, anc = pl.rotulo_da_viga([(0, 0), (0, 5)])
-    assert pos == pytest.approx((0.0, 4.85)) and ang == pytest.approx(90.0) and anc == "fim"
+    assert pos == pytest.approx((0.0, 0.15)) and ang == pytest.approx(90.0) and anc == "inicio"
+    assert pl.rotulo_da_viga([(0, 5), (0, 0)])[:2] == (pytest.approx((0.0, 0.15)), pytest.approx(90.0))
     pos, ang, anc = pl.rotulo_da_viga([(0, 0), (4, 3)])
     assert pos == pytest.approx((0.12, 0.09)) and ang == pytest.approx(36.8698976) and anc == "inicio"
     # viga em L (4,5;10,5)→(4,5;12)→(9,5;12)→(9,5;10,5): direção geral em x, começa na ponta da esquerda, trecho
@@ -189,12 +191,26 @@ def test_titulo_da_viga_no_inicio():
     assert pos == pytest.approx((4.5, 10.65)) and ang == pytest.approx(90.0) and anc == "inicio"
     # acima da face superior (Eng. Rodrigo, 09/11/2026): faixa de 15 cm centrada no eixo (0;0)→(10;0) → face de cima
     # em y = 0,075, ponto (0,15; 0,075). Vertical (0;0)→(0;5) com faixa de 20 cm: o texto lê para cima, o "acima"
-    # dele é −x → face em x = −0,10, ponto (−0,10; 4,85). Faixa com excentricidade (de y = 0 a 0,30) → (0,15; 0,30).
+    # dele é −x → face em x = −0,10, ponto (−0,10; 0,15). Faixa com excentricidade (de y = 0 a 0,30) → (0,15; 0,30).
     faixa = ((0.0, -0.075), (10.0, -0.075), (10.0, 0.075), (0.0, 0.075))
     assert pl.rotulo_da_viga([(10, 0), (0, 0)], faixa)[0] == pytest.approx((0.15, 0.075))
     faixa_v = ((-0.1, 0.0), (0.1, 0.0), (0.1, 5.0), (-0.1, 5.0))
-    assert pl.rotulo_da_viga([(0, 0), (0, 5)], faixa_v)[0] == pytest.approx((-0.10, 4.85))
+    assert pl.rotulo_da_viga([(0, 0), (0, 5)], faixa_v)[0] == pytest.approx((-0.10, 0.15))
     assert pl.rotulo_da_viga([(0, 0), (10, 0)], ((0, 0), (10, 0), (10, 0.3), (0, 0.3)))[0] == pytest.approx((0.15, 0.30))
+
+
+def test_titulo_da_viga_em_l_vertical_acima_da_face():
+    """Revisor M1 (09/11/2026): viga em L (0;0)→(0;5)→(3;5), b = 20 cm, direção geral vertical: o título vai para a
+    ponta de baixo (0;0) e sobe 0,15 → (0; 0,15); a faixa usada é a do trecho vertical (x de −0,10 a 0,10), cuja face
+    de cima no sentido de leitura (para −x) está em x = −0,10 → (−0,10; 0,15)."""
+    from estructo.modelo.elementos import Viga
+    ed = edificio_exemplo()
+    tipo = next(p for p in ed.pavimentos if p.nome == "Tipo")
+    viga = Viga(nome="VL", b=0.20, h=0.50, pontos=[(20.0, 0.0), (20.0, 5.0), (23.0, 5.0)])
+    tipo.vigas.append(viga)
+    assert pl.ponta_do_titulo(viga.pontos) == 0
+    f = next(f for f in pl.figuras_da_planta(ed, tipo.id) if f.elemento_id == viga.id)
+    assert f.posicao_rotulo == pytest.approx((19.90, 0.15))
 
 
 def test_titulo_da_viga_movido_pelo_usuario():

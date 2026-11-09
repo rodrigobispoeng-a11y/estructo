@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QTransform
+from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QPolygonF, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem,
                                QGraphicsView, QLabel, QLineEdit, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
@@ -124,6 +124,11 @@ def _marcador(tipo: str) -> QPainterPath:
     return c
 
 
+def _misturar(fundo: QColor, cor: QColor, alfa: float) -> QColor:
+    """Cor opaca de `cor` com opacidade `alfa` sobre `fundo` (composição "over")."""
+    return QColor.fromRgbF(*(fundo.getRgbF()[i] * (1 - alfa) + cor.getRgbF()[i] * alfa for i in range(3)), 1.0)
+
+
 class _ItemFigura(QGraphicsPathItem):
     """Figura de um elemento. A forma do clique é só a área dos anéis: o padrão do Qt soma a largura da caneta em
     unidades da cena (1 m com a caneta cosmética) e as diagonais do X."""
@@ -197,6 +202,8 @@ class _Canvas(QGraphicsView):
             self.dona.alternar_ortogonal()
         elif evento.key() == Qt.Key.Key_Escape:
             self.dona.cancelar()
+        elif evento.key() == Qt.Key.Key_Delete:
+            self.dona.apagarPedido.emit()            # a janela apaga a seleção (ação do modelo, Ctrl+Z desfaz)
         elif evento.text() and (evento.text()[0].isdigit() or evento.text()[0] in "@-+.,"):
             self.dona.entrada.setFocus()             # digitar na planta escreve na entrada de distância
             self.dona.entrada.setText(self.dona.entrada.text() + evento.text())
@@ -214,6 +221,7 @@ class VistaPlanta(QWidget):
     cursorMudou = Signal(str)                 # coordenadas, snap e distância, para a barra de estado
     snapsMudaram = Signal(object)             # F10/F8 ou o rodapé trocou o ortogonal: a barra de estado acompanha
     corteDesenhado = Signal(object, object, str, float)   # J.1c: pontas (m), tipo e profundidade da vista (m)
+    apagarPedido = Signal()                   # Delete na planta: apagar os elementos selecionados
     rotuloMovido = Signal(str, object)        # grip do título: ID da viga e o deslocamento novo (m) ou None (automático)
     pontoClicado = Signal(float, float)       # ponto (m) depois dos snaps, para os comandos de lançamento (J.2)
 
@@ -552,10 +560,9 @@ class VistaPlanta(QWidget):
                 centro = (a[0] + d[0] * umeio - n[0] * recuo, a[1] + d[1] * umeio - n[1] * recuo)
                 texto(f"CORTE {corte.titulo}-{corte.titulo}", centro, pl.ALTURAS_TEXTO_MM["titulo"], corte.id,
                       "titulo_corte")
-                ocupado = QRectF(QPointF(*centro), QPointF(*centro)).adjusted(-margem, -margem, margem, margem)
-                for x in fora:
-                    for q in x.contorno:
-                        ocupado = ocupado.united(QRectF(q[0], q[1], 0.0, 0.0))
+                # retângulo nulo some no united do Qt: a caixa sai do polígono de todos os cantos (revisor M1)
+                ocupado = QPolygonF([QPointF(*q) for x in fora for q in x.contorno]).boundingRect().united(
+                    QRectF(QPointF(*centro), QPointF(*centro)).adjusted(-margem, -margem, margem, margem))
                 self.caixa_cortes = ocupado if self.caixa_cortes is None else self.caixa_cortes.united(ocupado)
                 caixa = caixa.united(ocupado)                    # o próximo corte completo vai além deste
             else:
@@ -808,9 +815,14 @@ class VistaPlanta(QWidget):
             elif f.preenchimento in ("hachura", "vazio"):
                 fundo = QColor(CORES.selecao_vista)
                 fundo.setAlpha(70)
+                tampa = QColor(CORES.fundo_vista_escuro if self.fundo_escuro else CORES.fundo_vista)
                 if f.contorno_abaixo:                       # tampa o cinza de baixo onde a seção continua
-                    tampa = QColor(CORES.fundo_vista_escuro if self.fundo_escuro else CORES.fundo_vista)
                     item.setBrush(QBrush(QColor(CORES.selecao_vista) if selecionado else tampa))
+                elif f.tipo == "Pilar":
+                    # seção do pilar sólida (Eng. Rodrigo, 09/11/2026): o fundo opaco esconde as linhas das vigas
+                    # que chegam nele; selecionado, a cor da seleção já misturada com o fundo
+                    item.setBrush(QBrush(_misturar(tampa, QColor(CORES.selecao_vista), 70 / 255) if selecionado
+                                         else tampa))
                 else:
                     item.setBrush(QBrush(fundo) if selecionado else Qt.BrushStyle.NoBrush)
             else:

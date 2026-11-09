@@ -27,7 +27,8 @@ from estructo.geometria import poligonos as pg
 
 # local de um elemento: (lista, pavimento_id); pilares ficam no edifício (pavimento_id = "")
 # Tipo nos comandos = nome da classe ("FechamentoBordo"); no arquivo e na Figura da planta o bordo é "Bordo".
-LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "aberturas", "FechamentoBordo": "bordos"}
+LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "aberturas", "FechamentoBordo": "bordos",
+          "DesenhoPlanta": "desenhos"}   # J.3h: textos e símbolos da planta
 
 
 class ComandoRecusado(ValueError):
@@ -268,7 +269,7 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
             obj.ponto_titulo = (obj.ponto_titulo[0] + dx, obj.ponto_titulo[1] + dy)
     elif isinstance(obj, el.Abertura):
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
-    elif isinstance(obj, el.FechamentoBordo):
+    elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta)):
         obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
 
 
@@ -372,6 +373,8 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, el.FechamentoBordo):
         obj.pontos = [ponto(p) for p in obj.pontos]
+    elif isinstance(obj, el.DesenhoPlanta):              # J.3h: o texto continua legível (não espelha as letras)
+        obj.pontos = [ponto(p) for p in obj.pontos]
     d = getattr(obj, "deslocamento_titulo", None)
     if d is not None:
         obj.deslocamento_titulo = vetor(d)
@@ -428,6 +431,10 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, el.FechamentoBordo):
         obj.pontos = [ponto(p) for p in obj.pontos]
+    elif isinstance(obj, el.DesenhoPlanta):              # J.3h: texto e nota giram junto
+        obj.pontos = [ponto(p) for p in obj.pontos]
+        if girar_secao and obj.tipo in ("Texto", "Nota"):
+            obj.angulo = (obj.angulo + angulo) % (2 * math.pi)
     d = getattr(obj, "deslocamento_titulo", None)
     if d is not None and girar_secao:
         obj.deslocamento_titulo = vetor(d)
@@ -642,7 +649,7 @@ class Historico:
 def _containers(edificio) -> list[list]:
     listas = [edificio.pilares]
     for pav in edificio.pavimentos:
-        listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos]
+        listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos]
     return listas
 
 

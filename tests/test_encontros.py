@@ -76,3 +76,27 @@ def test_edicao_refaz_so_os_vizinhos_e_da_o_mesmo_que_refazer_tudo():
     completo = recortar_encontros(todos)
     assert set(parcial) == {"V1", "L1"} and all(parcial[k] == completo[k] for k in parcial)
 
+
+
+def test_canto_em_l_fechado_no_3d():
+    """Pedido do Eng. Rodrigo (09/11/2026), o mesmo da planta (PLA-48): vigas 20 cm em L, eixos (0,0)–(4,0) e
+    (0,0)–(0,3), mesma faixa de cotas. Cálculo manual: a A (primeira nos IDs) vai de x = −0,10 a 4,00 (0,82 m²); a B
+    de y = 0,10 a 3,00 (0,58 m²); o canto de fora fica fechado. Polilinha da mesma viga: o 1º trecho vai até a face
+    de fora do 2º (y = −0,10 a 3,00, 0,62 m²) e o 2º perde o canto (x = 0,10 a 4,00, 0,78 m²). T: nada avança."""
+    from estructo.geometria.encontros import recortar_encontros
+    from estructo.geometria.solidos import Prisma, faixa_viga
+
+    def viga(ident, el, a, b):
+        return Prisma(ident, el, "Viga", "p", 1, faixa_viga(a, b, 0.2), (), -0.5, 0.0)
+
+    def caixa(c):
+        return (min(x for x, _ in c), min(y for _, y in c), max(x for x, _ in c), max(y for _, y in c))
+    r = recortar_encontros([viga("A:p:1:1", "A", (0, 0), (4, 0)), viga("B:p:1:1", "B", (0, 0), (0, 3))])
+    assert caixa(r["A"][0].contorno) == pytest.approx((-0.1, -0.1, 4.0, 0.1))
+    assert caixa(r["B"][0].contorno) == pytest.approx((-0.1, 0.1, 0.1, 3.0))
+    r = recortar_encontros([viga("U:p:1:1", "U", (0, 3), (0, 0)), viga("U:p:1:2", "U", (0, 0), (4, 0))])
+    assert [caixa(x.contorno) for x in r["U"]] == [pytest.approx((-0.1, -0.1, 0.1, 3.0)),
+                                                   pytest.approx((0.1, -0.1, 4.0, 0.1))]
+    r = recortar_encontros([viga("A:p:1:1", "A", (-2, 0), (4, 0)), viga("B:p:1:1", "B", (0, 0), (0, 3))])
+    assert caixa(r["A"][0].contorno) == pytest.approx((-2.0, -0.1, 4.0, 0.1))
+    assert caixa(r["B"][0].contorno) == pytest.approx((-0.1, 0.1, 0.1, 3.0))

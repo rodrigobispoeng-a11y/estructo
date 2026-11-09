@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Capturas three.js</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#fff}canvas{display:block}</style>
+<script type="importmap">{"imports": {"three": "./three.module.min.js"}}</script>
+<script src="qwebchannel.js"></script>
+</head>
+<body>
+<script type="module">
+// Capturas visuais do candidato three.js r170 (I.2, ADR-0005). Mesmo modelo de luz do VTK (Lambert sobre a cor
+// crua, sem conversão de espaço de cor), para que a diferença na imagem seja do renderer e não da configuração.
+// Acabamento pela prática recomendada do three.js: MSAA 4×, arestas com LineSegments2 (o WebGL só desenha
+// linhas de 1 px), oclusão ambiente com o GTAOPass e transparência por material.
+import * as THREE from 'three';
+import { EffectComposer } from './addons/postprocessing/EffectComposer.js';
+import { RenderPass } from './addons/postprocessing/RenderPass.js';
+import { GTAOPass } from './addons/postprocessing/GTAOPass.js';
+import { OutputPass } from './addons/postprocessing/OutputPass.js';
+import { LineSegments2 } from './addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from './addons/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from './addons/lines/LineMaterial.js';
+THREE.ColorManagement.enabled = false;
+
+let P = null;                 // parâmetros vindos do Python (cores, larguras, opacidade)
+const W = innerWidth, H = innerHeight;
+const renderer = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance'});
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+renderer.setPixelRatio(1);
+renderer.setSize(W, H);
+document.body.appendChild(renderer.domElement);
+const gl = renderer.getContext();
+
+const cena = new THREE.Scene();
+const cenaAO = new THREE.Scene();      // só os sólidos opacos: o GTAO não vê arestas nem transparências
+const camera = new THREE.PerspectiveCamera(45, W / H, 0.1, 400);
+camera.up.set(0, 0, 1);
+cena.add(camera);
+// three.js r155+: Lambert = cor / π × irradiância; × π para a mesma conta do VTK (ambiente 0,35 + difusa 0,75)
+const ambiente = new THREE.AmbientLight(0xffffff, 0.35 * Math.PI);
+cena.add(ambiente);
+const luz = new THREE.DirectionalLight(0xffffff, 0.75 * Math.PI);   // luz da câmera, de cima e da esquerda (como no VTK)
+luz.position.set(-0.4, 0.6, 1.0);
+camera.add(luz);
+camera.add(luz.target);
+
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(W, H, {samples: 4, type: THREE.HalfFloatType}));
+composer.addPass(new RenderPass(cena, camera));
+const gtao = new GTAOPass(cenaAO, camera, W, H);
+gtao.updateGtaoMaterial({radius: 0.6, distanceExponent: 1, thickness: 1, scale: 1, samples: 16});
+composer.addPass(gtao);
+composer.addPass(new OutputPass());
+
+let objetos = [];
+let ponte = null;
+const cor = (c) => new THREE.Color(c[0], c[1], c[2]);
+function enviar(obj) { ponte.resultado(JSON.stringify(obj)); }
+async function binario(url) { const r = await fetch(url); return await r.arrayBuffer(); }
+
+function limpar() {
+  for (const o of objetos) { o.parent.remove(o); o.geometry.dispose(); o.material.dispose(); }
+  objetos = [];
+}
+
+function arestas(geo, largura, c) {
+  const lg = new LineSegmentsGeometry().fromEdgesGeometry(new THREE.EdgesGeometry(geo, 20));
+  const m = new LineMaterial({color: cor(c), linewidth: largura, worldUnits: false});
+  m.resolution.set(W, H);
+  const l = new LineSegments2(lg, m);
+  l.frustumCulled = false;
+  return l;
+}
+
+const grupos = {};
+window.carregar = async (prefixo, nomes, parametros) => {
+  P = parametros;
+  limpar();
+  renderer.setClearColor(cor(P.fundo));
+  for (const nome of nomes) {
+    const [p, t] = await Promise.all([binario(prefixo + nome + '-pos.bin'), binario(prefixo + nome + '-tri.bin')]);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(p), 3));
+    geo.setIndex(new THREE.BufferAttribute(new Uint32Array(t), 1));
+    const base = nome === 'selecao' ? P.selecao : nome === 'lajes' ? P.laje : P.concreto;
+    const mat = new THREE.MeshLambertMaterial({color: cor(base), flatShading: true,
+                                               polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1});
+    const malha = new THREE.Mesh(geo, mat);
+    malha.frustumCulled = false;
+    // o GTAO lê as normais do vértice: cópia sem índice, com normais por face
+    const geoAO = geo.toNonIndexed();
+    geoAO.computeVertexNormals();
+    const ao = new THREE.Mesh(geoAO, new THREE.MeshBasicMaterial());
+    ao.frustumCulled = false;
+    const linhas = nome === 'selecao' ? arestas(geo, P.largura_selecao, P.aresta_selecao) : arestas(geo, P.largura, P.aresta);
+    cena.add(malha); cena.add(linhas); cenaAO.add(ao);
+    objetos.push(malha, linhas, ao);
+    grupos[nome] = {malha, linhas, ao};
+  }
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  enviar({opengl: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+          framebuffer: [gl.drawingBufferWidth, gl.drawingBufferHeight], amostras: gl.getParameter(gl.SAMPLES)});
+};
+
+window.desenhar = (v) => {
+  camera.position.set(...v.olho);
+  camera.up.set(...v.cima);
+  camera.lookAt(new THREE.Vector3(...v.alvo));
+  camera.near = v.perto; camera.far = v.longe; camera.fov = v.campo_visao; camera.updateProjectionMatrix();
+  const transp = v.lajes_transparentes;
+  const laje = grupos.lajes.malha.material;
+  laje.transparent = transp; laje.opacity = transp ? P.opacidade_laje : 1; laje.depthWrite = !transp;
+  laje.needsUpdate = true;
+  grupos.lajes.ao.visible = !transp;                 // laje transparente não faz sombra de contato
+  for (const k of ['malha', 'linhas', 'ao']) grupos.selecao[k].visible = v.selecao;
+  if (v.corte) {
+    const n = new THREE.Vector3(...v.corte[1]).normalize();
+    renderer.clippingPlanes = [new THREE.Plane(n, -n.dot(new THREE.Vector3(...v.corte[0])))];
+  } else {
+    renderer.clippingPlanes = [];
+  }
+  composer.render(); composer.render();
+  enviar({png: renderer.domElement.toDataURL('image/png')});
+};
+
+new QWebChannel(qt.webChannelTransport, canal => { ponte = canal.objects.ponte; ponte.pronto(); });
+</script>
+</body>
+</html>

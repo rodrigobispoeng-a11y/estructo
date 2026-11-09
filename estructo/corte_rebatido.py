@@ -89,13 +89,12 @@ def intervalos_dentro(a: Ponto, b: Ponto, contorno: Sequence[Ponto], furos: Sequ
 
 def sinal_de_leitura(a: Ponto, b: Ponto) -> float:
     """+1 ou −1: para onde vai o "para cima" da seção (±n) para ela ficar de pé no sentido de leitura da planta
-    (pedido do Eng. Rodrigo, 09/11/2026 20h22), como os textos: linha mais horizontal, o de cima é +y; mais vertical,
-    lê-se de baixo para cima e o de cima é −x. Assim a ordem dos cliques não vira o desenho."""
-    comprimento = math.dist(a, b)
-    d = ((b[0] - a[0]) / comprimento, (b[1] - a[1]) / comprimento)
-    n = (-d[1], d[0])
-    referencia = (0.0, 1.0) if abs(d[0]) >= abs(d[1]) - 1e-12 else (-1.0, 0.0)
-    return 1.0 if n[0] * referencia[0] + n[1] * referencia[1] > 0 else -1.0
+    (pedido do Eng. Rodrigo, 09/11/2026 20h22), como os títulos das vigas: a direção ±d de leitura fica com ângulo em
+    (−90°, 90°] (horizontal, da esquerda para a direita; vertical, de baixo para cima; nunca de cabeça para baixo).
+    O "para cima" é a leitura girada 90° anti-horário, que é n quando o sinal é +1. Assim a ordem dos cliques não vira
+    o desenho; os textos do corte giram com ele (pedido de 20h53)."""
+    angulo = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
+    return 1.0 if -90.0 + 1e-9 < angulo <= 90.0 + 1e-9 else -1.0
 
 
 def rebater(a: Ponto, b: Ponto, u: float, z: float, cota: float, sinal: float = 1.0) -> Ponto:
@@ -130,10 +129,31 @@ def _unir(janelas: list[tuple[float, float]]) -> list[tuple[float, float]]:
     return saida
 
 
+def _tirar_faixas(pedaco: tuple[float, float, bool, bool], faixas: list[tuple[float, float]]
+                  ) -> list[tuple[float, float, bool, bool]]:
+    """O pedaço (u0, u1, interrompido no início, no fim) sem as faixas dadas; a ponta que nasce numa faixa não é
+    interrompida (é a face do elemento que recorta)."""
+    partes = [pedaco]
+    for f0, f1 in faixas:
+        novas = []
+        for u0, u1, ini, fim in partes:
+            if f1 <= u0 + pg.TOL or f0 >= u1 - pg.TOL:
+                novas.append((u0, u1, ini, fim))
+                continue
+            if f0 - u0 > pg.TOL:
+                novas.append((u0, f0, ini, False))
+            if u1 - f1 > pg.TOL:
+                novas.append((f1, u1, False, fim))
+        partes = novas
+    return partes
+
+
 def secoes_rebatidas(prismas, a: Ponto, b: Ponto, cota: float, trecho_laje: float = TRECHO_LAJE,
                      sinal: float = 1.0) -> list[SecaoRebatida]:
     """Seções dos prismas (vigas e lajes) pelo plano vertical de ab, rebatidas sobre a planta. A laje fica só até
-    `trecho_laje` além das faces das vigas cortadas (inteira se nenhuma viga é cortada)."""
+    `trecho_laje` além das faces das vigas cortadas (inteira se nenhuma viga é cortada). No encontro, a viga
+    secciona a laje pela face (pedido de 09/11/2026 20h53): o trecho da laje dentro da largura cortada de uma viga
+    cujas cotas cruzam as da laje sai, e a seção da viga fica inteira (prioridade da viga, como no 3D, VIS-09)."""
     vigas = [(pr, iv) for pr in prismas if pr.tipo == "Viga" for iv in intervalos_dentro(a, b, pr.contorno, pr.furos)]
     janelas = _unir([(u0 - trecho_laje, u1 + trecho_laje) for _pr, (u0, u1) in vigas])
     pedacos = [(pr, (u0, u1, False, False)) for pr, (u0, u1) in vigas]
@@ -142,9 +162,11 @@ def secoes_rebatidas(prismas, a: Ponto, b: Ponto, cota: float, trecho_laje: floa
             continue
         intervalos = intervalos_dentro(a, b, pr.contorno, pr.furos)
         if janelas:
-            pedacos += [(pr, x) for x in _recortar(intervalos, janelas)]
+            partes = _recortar(intervalos, janelas)
         else:
-            pedacos += [(pr, (u0, u1, False, False)) for u0, u1 in intervalos]
+            partes = [(u0, u1, False, False) for u0, u1 in intervalos]
+        faixas = [(u0, u1) for pv, (u0, u1) in vigas if pv.z0 < pr.z1 - pg.TOL and pv.z1 > pr.z0 + pg.TOL]
+        pedacos += [(pr, x) for parte in partes for x in _tirar_faixas(parte, faixas)]
     saida = []
     for pr, (u0, u1, ini, fim) in pedacos:
         cantos = (rebater(a, b, u0, pr.z0, cota, sinal), rebater(a, b, u1, pr.z0, cota, sinal),

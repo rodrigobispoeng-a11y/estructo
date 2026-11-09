@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import QPointF
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor
 
 from estructo_ui.tema import CORES
@@ -133,11 +133,11 @@ def test_corte_segue_escolhido_no_redesenho_e_fica_fora_do_mover(qtbot):
     janela._ao_clicar_no_3d(corte.id, False)
     planta.redesenhar()
     assert corte.id in planta.selecao and len(planta.grips_corte) == 3
-    # só o corte: Mover e Copiar não começam; no menu só Apagar
+    # só o corte: Mover e Copiar não começam; no menu só Apagar e Mostrar no 3D
     assert not janela.mover_selecao() and not janela.copiar_selecao()
     menu = janela.menu_da_planta(planta, corte.id)
     ligados = {a.text().split("\t")[0] for a in menu.actions() if a.isEnabled() and a.text()}
-    assert ligados == {"Apagar"}
+    assert ligados == {"Apagar", "Mostrar no 3D"}
     # viga e corte juntos: o Mover leva a viga e deixa o corte
     viga = tipo.vigas[0]
     janela._selecionar_do_3d(frozenset({corte.id, viga.id}))
@@ -168,5 +168,85 @@ def test_corte_completo_mostra_vista_alem_do_plano_e_nivel(qtbot):
     fora = planta.caixa_cortes.adjusted(-1e-6, -1e-6, 1e-6, 1e-6)
     cantos = [q for i in vistos for q in (i.path().boundingRect().topLeft(), i.path().boundingRect().bottomRight())]
     assert all(fora.contains(q) for q in cantos)          # (as linhas verticais têm caixa de largura zero)
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()
+
+
+# --- J.1q: corte da planta mostrado no 3D --------------------------------------------------------------------------
+def test_mostrar_corte_no_3d_pelo_menu(qtbot):
+    """O botão direito no corte escolhido oferece Mostrar no 3D; a vista 3D ao lado da planta liga a região do corte
+    (plano, laterais e fundo da caixa de escopo), fica ortogonal de frente para o plano, e o menu Corte do 3D mostra a
+    letra; desmarcar tira o corte. Plano ou caixa de corte do 3D trocam o corte da planta."""
+    from estructo.cena3d import RegiaoCorte
+    janela, planta, ed, tipo = _janela(qtbot)
+    janela.definir_arranjo("Planta e 3D")
+    editor = janela.abas_centrais.currentWidget()
+    planta, vista = editor.plantas["Planta"], editor.vistas3d["3D"]
+    planta.acoes_corte["completo"].trigger()
+    for p in ((-1.0, 2.0), (12.0, 2.0), (3.0, 4.0)):       # profundidade 2 para y positivo (esquerda de a → b)
+        planta.ponto_escolhido(p)
+    planta.cancelar()
+    planta.cancelar()
+    corte = tipo.cortes[0]
+    janela._ao_clicar_no_3d(corte.id, False)
+    menu = janela.menu_da_planta(planta, corte.id)
+    (acao,) = [a for a in menu.actions() if a.objectName() == "mostrarCorte3d"]
+    assert acao.isEnabled()
+    acao.trigger()
+    assert isinstance(vista.cena.corte, RegiaoCorte) and len(vista.cena.corte.planos()) == 4
+    assert vista.cena.camera.ortogonal and vista.cena.camera.posicao[1] < 2.0
+    assert vista.corte_planta.isChecked() and vista.corte.text() == f"Corte: {corte.titulo}"
+    assert janela.janelas_3d == []                     # usou a vista 3D do modelador
+    vista.corte_planta.setChecked(False)
+    assert vista.cena.corte is None and vista.corte.text() == "Corte"
+    janela.mostrar_corte_no_3d(corte.id, planta)
+    vista.plano_corte.setChecked(True)                   # o plano do 3D troca o corte da planta
+    assert not vista.corte_planta.isChecked() and not isinstance(vista.cena.corte, RegiaoCorte)
+    editor.fechar_vistas3d()
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()
+
+
+def test_mostrar_corte_no_3d_sem_vista_abre_janela(qtbot):
+    janela, planta, ed, tipo = _janela(qtbot)              # arranjo "Só planta"
+    planta.botao_corte.setChecked(True)
+    planta.ponto_escolhido((2.0, -1.0))
+    planta.ponto_escolhido((2.0, 3.0))
+    corte = tipo.cortes[0]
+    vista = janela.mostrar_corte_no_3d(corte.id, planta)
+    (propria,) = janela.janelas_3d
+    assert vista is propria.vista and len(vista.cena.corte.planos()) == 3     # corte local: sem fundo
+    assert janela.mostrar_corte_no_3d("nada") is None
+    propria.close()
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()
+
+
+def test_simbolo_de_corte_triangulo_na_ponta_e_textos_girados(qtbot):
+    """Correções de 09/11/2026 20h54: o triângulo do símbolo fica na ponta de fora da linha e a letra entre a linha e o
+    triângulo; 20h53: os textos do corte giram com ele. Corte do edifício vertical de (5; −2) a (5; 12): a leitura é
+    de baixo para cima (90°). Medidas do bloco em mm de papel: triângulo de 8,11 − 8,08 = 0,03 a 8,11 − 5,36 = 2,75 mm
+    da ponta; letra centrada a 8,11 − 3,1 = 5,01 mm da ponta."""
+    from estructo import planta as pl
+    janela, planta, ed, tipo = _janela(qtbot)
+    planta.acoes_corte["edificio"].trigger()
+    for p in ((5.0, -2.0), (5.0, 12.0), (3.0, 4.0)):
+        planta.ponto_escolhido(p)
+    planta.cancelar()
+    planta.cancelar()
+    corte = ed.cortes[0]
+    mm = lambda v: pl.altura_no_modelo(v, planta.escala_vista)     # noqa: E731
+    tris = [i for i in planta.cena.items() if i.data(1) == "seta_corte" and i.data(2) == corte.id
+            and i.brush().style() != Qt.BrushStyle.NoBrush]
+    assert len(tris) == 2
+    for tri in tris:
+        ys = [tri.path().elementAt(k).y for k in range(3)]
+        ponta = -2.0 if min(ys) < 5 else 12.0
+        dist = sorted(abs(y - ponta) for y in ys)
+        assert dist[0] == pytest.approx(mm(0.03), abs=1e-6) and dist[-1] == pytest.approx(mm(2.75), abs=1e-6)
+    letras = [i for i in planta.cena.items() if i.data(1) == "titulo_corte" and i.data(2) == corte.id]
+    assert len(letras) == 2 and all(t.data(3) == pytest.approx(90.0) for t in letras)
+    assert sorted(min(abs(t.pos().y() + 2.0), abs(t.pos().y() - 12.0)) for t in letras) == pytest.approx(
+        [mm(5.01)] * 2, abs=1e-6)
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()

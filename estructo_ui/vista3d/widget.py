@@ -19,7 +19,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget
 
-from estructo.cena3d import MODOS, CaixaCorte, Cena3D, PlanoCorte
+from estructo.cena3d import MODOS, CaixaCorte, Cena3D, PlanoCorte, regiao_do_corte_da_planta
 from estructo.estilo3d import EstiloVisualizacao
 from estructo_ui.tema import CORES
 from estructo_ui.vista3d.renderer_vtk import RendererVTK
@@ -188,6 +188,13 @@ class Vista3D(QWidget):
         self.caixa_corte.setObjectName("vista3d_caixa_corte")
         self.caixa_corte.setCheckable(True)
         self.caixa_corte.toggled.connect(self.definir_caixa_corte)
+        self.corte_planta = menu_corte.addAction("Corte da planta")
+        self.corte_planta.setToolTip("Corte escolhido na planta (botão direito no corte: Mostrar no 3D); "
+                                     "desmarque para tirar")
+        self.corte_planta.setObjectName("vista3d_corte_planta")
+        self.corte_planta.setCheckable(True)
+        self.corte_planta.setEnabled(False)
+        self.corte_planta.toggled.connect(self._alternar_corte_planta)
         menu_corte.setToolTipsVisible(True)
         self.corte.setMenu(menu_corte)
         self.barra.addWidget(self.corte)
@@ -396,6 +403,7 @@ class Vista3D(QWidget):
         self.caixa_corte.blockSignals(True)
         self.caixa_corte.setChecked(False)
         self.caixa_corte.blockSignals(False)
+        self._desmarcar_corte_planta()
         caixa = self._caixa_mostrada()
         if caixa is None:
             self.plano_corte.setChecked(False)
@@ -432,6 +440,7 @@ class Vista3D(QWidget):
         self.plano_corte.blockSignals(True)
         self.plano_corte.setChecked(False)
         self.plano_corte.blockSignals(False)
+        self._desmarcar_corte_planta()
         caixa = self._caixa_mostrada()
         if caixa is None:
             self.caixa_corte.setChecked(False)
@@ -453,6 +462,45 @@ class Vista3D(QWidget):
         if self.interator is not None:
             self._manipular_caixa(minimo, maximo)
         self.desenhar()
+
+    def mostrar_corte_da_planta(self, corte) -> bool:
+        """J.1q (PLA-10): o corte da planta no 3D. Fica só o que está entre o plano do corte e o fundo da caixa de
+        escopo, no trecho a → b, com a seção cortada hachurada; a câmera vai de frente para o plano (ortogonal),
+        como o desenho do corte, mas com as faces iluminadas (corte renderizado, D-40). Falso se o corte não tem
+        comprimento."""
+        try:
+            regiao = regiao_do_corte_da_planta(corte)
+        except ValueError:
+            return False
+        self._tirar_manipulador()
+        for botao in (self.plano_corte, self.caixa_corte):
+            botao.blockSignals(True)
+            botao.setChecked(False)
+            botao.blockSignals(False)
+        self.corte_planta.blockSignals(True)
+        self.corte_planta.setEnabled(True)
+        self.corte_planta.setChecked(True)
+        self.corte_planta.setText(f"Corte da planta {regiao.titulo}".strip())
+        self.corte_planta.blockSignals(False)
+        cam = self.cena.ver_corte(regiao, corte.a, corte.b, corte.profundidade)
+        self.ortogonal.blockSignals(True)
+        self.ortogonal.setChecked(cam.ortogonal)
+        self.ortogonal.blockSignals(False)
+        self._rotular_projecao()
+        self.desenhar()
+        return True
+
+    def _alternar_corte_planta(self, ligado: bool) -> None:
+        if not ligado:                                # desmarcado no menu: tira o corte
+            self.corte_planta.setEnabled(False)
+            self.cena.cortar(None)
+            self.desenhar()
+
+    def _desmarcar_corte_planta(self) -> None:
+        self.corte_planta.blockSignals(True)
+        self.corte_planta.setChecked(False)
+        self.corte_planta.setEnabled(False)
+        self.corte_planta.blockSignals(False)
 
     def _tirar_manipulador(self) -> None:
         if self._manipulador is not None:
@@ -506,7 +554,7 @@ class Vista3D(QWidget):
                  enquadrar: bool = True) -> None:
         """Mostra o edifício (abrir projeto, trocar de edifício, mudar plantas ou cotas)."""
         if edificio is not self.cena.edificio:          # o corte era do outro edifício
-            for botao in (self.plano_corte, self.caixa_corte):
+            for botao in (self.plano_corte, self.caixa_corte, self.corte_planta):
                 botao.setChecked(False)
         if self.cena.estilo != Vista3D.estilo_projeto:
             self.cena.definir_estilo(Vista3D.estilo_projeto)
@@ -579,7 +627,9 @@ class Vista3D(QWidget):
 
     def _rotular_corte(self) -> None:
         """PLA-40: o grupo Corte mostra qual corte está ligado (afundado e com o nome)."""
-        ativo = "plano" if self.plano_corte.isChecked() else "caixa" if self.caixa_corte.isChecked() else ""
+        ativo = ("plano" if self.plano_corte.isChecked() else "caixa" if self.caixa_corte.isChecked()
+                 else self.corte_planta.text().removeprefix("Corte da planta").strip() or "planta"
+                 if self.corte_planta.isChecked() else "")
         self.corte.setCheckable(bool(ativo))
         self.corte.setChecked(bool(ativo))
         self.corte.setText(f"Corte: {ativo}" if ativo else "Corte")

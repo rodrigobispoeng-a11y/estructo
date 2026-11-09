@@ -433,3 +433,58 @@ def test_exibidos_recortados_seguem_iguais_ao_recorte_completo_apos_editar():
         completo = {p.id: p for lista in recortar_encontros(cena.prismas()).values() for p in lista}
         assert cena.exibidos == completo
         assert set(r.prismas) == set(completo)
+
+
+# --- J.1q: corte da planta mostrado no 3D ---------------------------------------------------------------------
+def test_regiao_do_corte_da_planta_planos_e_filtro():
+    """Oráculo manual. Corte a = (0; 1) → b = (5; 1), profundidade 0,5: d = (1; 0), n à esquerda = (0; 1). Fica a
+    faixa 0 ≤ x ≤ 5, 1 ≤ y ≤ 1,5, em toda a altura. Ponto (2; 1,2; 0): distâncias 0,2 (plano do corte), 2 (lateral
+    por a), 3 (lateral por b), 0,3 (fundo). No edifício de `_edificio`: o pilar (y 1,8 a 2,2) e o 1º trecho da viga
+    (y −0,07 a 0,07) ficam fora; o 2º trecho da viga (x = 4, y 0 a 3, duas ocorrências) e a laje (0..5 × 0..4)
+    ficam. Com profundidade 1,0 (y até 2) o pilar entra."""
+    from estructo.cena3d import RegiaoCorte, planos_do_corte, regiao_do_corte_da_planta
+    from estructo.modelo import CortePlanta
+    corte = CortePlanta("A", (0.0, 1.0), (5.0, 1.0), "completo", 0.5)
+    reg = regiao_do_corte_da_planta(corte)
+    assert isinstance(reg, RegiaoCorte) and reg.titulo == "A"
+    assert reg.direcao == pytest.approx((0.0, 1.0, 0.0))
+    planos = planos_do_corte(reg)
+    assert [p.distancia((2.0, 1.2, 0.0)) for p in planos] == pytest.approx([0.2, 2.0, 3.0, 0.3])
+    e = _edificio()
+    cena = Cena3D()
+    cena.carregar(e)
+    pilar, viga, laje = e.pilares[0].id, e.pavimentos[1].vigas[0].id, e.pavimentos[0].lajes[0].id
+    cena.cortar(reg)
+    vis = cena.visiveis()
+    assert {p.elemento_id for p in vis} == {viga, laje}
+    assert sorted((p.ocorrencia, round(p.caixa[0], 2)) for p in vis if p.elemento_id == viga) == [(1, 3.93), (2, 3.93)]
+    cena.cortar(regiao_do_corte_da_planta(CortePlanta("A", (0.0, 1.0), (5.0, 1.0), "completo", 1.0)))
+    assert pilar in {p.elemento_id for p in cena.visiveis()}
+    # corte local (sem profundidade): três planos, olha sem limite; ponto (2; 9; 0) dentro
+    reg = regiao_do_corte_da_planta(CortePlanta("B", (0.0, 1.0), (5.0, 1.0), "local", 0.0))
+    assert len(planos_do_corte(reg)) == 3 and min(p.distancia((2.0, 9.0, 0.0)) for p in planos_do_corte(reg)) > 0
+    # sentido contrário (b → a): a profundidade vira para y negativo
+    assert regiao_do_corte_da_planta(CortePlanta("C", (5.0, 1.0), (0.0, 1.0))).direcao == pytest.approx((0, -1, 0))
+    with pytest.raises(ValueError):
+        regiao_do_corte_da_planta(CortePlanta("D", (1.0, 1.0), (1.0, 1.0)))
+
+
+def test_ver_corte_camera_ortogonal_de_frente_para_o_plano():
+    """Oráculo manual. Mesmo corte (profundidade 0,5): o que fica dentro vai da laje do térreo (fundo −0,17 =
+    −0,05 de rebaixo − 0,12) ao topo da viga na 2ª ocorrência do tipo (cota 3,00 + 2,88 = 5,88; topo 5,88 − dfs 0,10
+    = 5,78). Alvo: meio de a → b (2,5; 1) mais metade da profundidade em n (y = 1,25), z = (−0,17 + 5,78)/2 = 2,805.
+    Escala ortogonal = 1,05 × max(altura 5,95; comprimento 5) = 6,2475. Câmera atrás do plano (y < 1,25), na mesma
+    cota do alvo, cima = Z."""
+    from estructo.cena3d import regiao_do_corte_da_planta
+    from estructo.modelo import CortePlanta
+    corte = CortePlanta("A", (0.0, 1.0), (5.0, 1.0), "completo", 0.5)
+    e = _edificio()
+    cena = Cena3D()
+    cena.carregar(e)
+    cam = cena.ver_corte(regiao_do_corte_da_planta(corte), corte.a, corte.b, corte.profundidade)
+    assert cam.ortogonal and cam.cima == (0.0, 0.0, 1.0)
+    assert cam.alvo == pytest.approx((2.5, 1.25, 2.805))
+    assert cam.escala_ortogonal == pytest.approx(6.2475)
+    assert cam.posicao[0] == pytest.approx(2.5) and cam.posicao[2] == pytest.approx(2.805)
+    assert cam.posicao[1] < 1.0
+    assert cena.renderer.camera == cam and cena.corte.titulo == "A"

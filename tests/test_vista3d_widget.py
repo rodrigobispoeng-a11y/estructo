@@ -147,6 +147,9 @@ def test_edicao_no_painel_propriedades_chega_ao_3d_com_desfazer_e_refazer(qtbot)
     b0 = viga.b
     a0 = _area_viga(vista, viga)
     janela.inspector.objetos = [jel.AtributosViga(viga, tipo)]
+    remontagens = []
+    original = vista.cena.carregar
+    vista.cena.carregar = lambda *a: (remontagens.append(a), original(*a))     # I.5: por diferença, sem remontar
     janela._aplicar_propriedades({"b": 2 * b0})
     assert viga.b == pytest.approx(2 * b0)
     assert _area_viga(vista, viga) == pytest.approx(2 * a0)
@@ -154,6 +157,7 @@ def test_edicao_no_painel_propriedades_chega_ao_3d_com_desfazer_e_refazer(qtbot)
     assert _area_viga(vista, viga) == pytest.approx(a0)
     janela.pilha_desfazer.redo()
     assert _area_viga(vista, viga) == pytest.approx(2 * a0)
+    assert remontagens == []
     vista.fechar()
 
 

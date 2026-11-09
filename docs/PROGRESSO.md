@@ -6,6 +6,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — I.5 (parte 1): ensaio de latências da vista 3D
+- `tools/ensaio_vista3d/latencias.py`: mede no caminho real, pela `JanelaPrincipal` com as duas vistas 3D abertas
+  (Estrutura 3D e janela 3D do modelador em "Planta e 3D"), cada quadro até a GPU terminar (`WaitForCompletion`), em
+  1600 × 900 fora da tela (nada aparece na tela). Cenários, com aquecimento descartado e n = 30:
+  - viga editada no painel Propriedades, ≤ 100 ms;
+  - Ctrl+Z, ≤ 100 ms;
+  - pavimento inteiro movido por comando de domínio, ≤ 500 ms (hipótese D-28);
+  - viga de tipo com 20 repetições, ≤ 500 ms;
+  - seleção depois de corte, ≤ 100 ms: acerto no pixel, clique 2 px abaixo de uma viga (raio) e vazio (pior caso).
+  O limite é julgado pelo p95. Grava `docs/hardware/latencias-vista3d.md`.
+- O painel Propriedades deixou de remontar a cena: manda às vistas 3D uma diferença só dos pilares e vigas editados
+  (achado da revisão: a remontagem custava mais que a meta no Predator). O teste confere que não há remontagem.
+- `tests/test_latencias_vista3d.py`: o ensaio roda, as duas vistas abrem e as três seleções acertam (sem julgar
+  tempo na nuvem, que não tem GPU).
+- Pendente: rodar no Predator (`python -m tools.ensaio_vista3d.latencias docs\hardware\latencias-vista3d.md`) e trazer
+  o relatório; aí a I.5 fecha e a I.6 (aceite do G02) é preparada.
+
 ## 09/11/2026 — I.4b: seleção e corte na vista 3D (tela)
 - `Vista3D`: clique (soltar a até 4 px do apertar) escolhe pelo buffer de IDs; Ctrl + clique soma ou tira; clique no
   vazio limpa. Barra com Ocultar, Isolar, Mostrar tudo e Transparência (agem na seleção desta vista), Plano de corte

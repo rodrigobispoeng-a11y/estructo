@@ -973,8 +973,11 @@ class JanelaPrincipal(QMainWindow):
         do_projeto = self.projeto is not None and any(getattr(o, "objeto", None) is self.projeto for o in objetos)
         pilha = self.pilha_configuracoes if do_projeto else self.pilha_desfazer
         pilha.beginMacro("Alterar propriedades")
-        if not do_projeto:      # I.3: as vistas 3D remontam depois da edição, do desfazer e do refazer
-            pilha.push(Avisar(ao_desfazer=self._recarregar_3d))
+        if not do_projeto:      # I.3/I.5: as vistas 3D refazem só os elementos editados (ou remontam, se não souber)
+            difs = self._diferencas_das_propriedades(objetos)
+            atualizar_3d = ((lambda: [self._propagar_diferenca(d) for d in difs]) if difs is not None
+                            else self._recarregar_3d)
+            pilha.push(Avisar(ao_desfazer=atualizar_3d))
         for objeto in objetos:
             if hasattr(objeto, "estado"):      # desfazer por instantâneo (seções do pilar por planta)
                 antes = objeto.estado()
@@ -988,10 +991,26 @@ class JanelaPrincipal(QMainWindow):
                     f"Alterar {chave}", f"{id(objeto)}:{chave}", lambda o=objeto, k=chave: o.get(k),
                     lambda v, o=objeto, k=chave: o.__setitem__(k, v), valor))
         if not do_projeto:
-            pilha.push(Avisar(ao_refazer=self._recarregar_3d))
+            pilha.push(Avisar(ao_refazer=atualizar_3d))
         pilha.endMacro()
         if self.projeto is not None:
             self.projeto.registrar_alteracao()
+
+    def _diferencas_das_propriedades(self, objetos) -> list | None:
+        """Pilares e vigas do painel Propriedades como diferenças de "alterados" (uma por edifício), para as vistas 3D
+        refazerem só esses elementos pelo estado do edifício. None se houver objeto de outro tipo (remonta tudo)."""
+        from estructo.modelo.comandos import Diferenca, Entrada
+        por_edificio: dict[str, list] = {}
+        for o in objetos:
+            alvo = getattr(o, "pilar", None) or getattr(o, "viga", None)
+            if alvo is None or self.projeto is None:
+                return None
+            e = getattr(o, "edificio", None) or next(
+                (e for e in self.projeto.edificios if any(v is alvo for p in e.pavimentos for v in p.vigas)), None)
+            if e is None:
+                return None
+            por_edificio.setdefault(e.id, []).append(Entrada(alvo.id, type(alvo).__name__, ""))
+        return [Diferenca("Alterar propriedades", eid, alterados=tuple(v)) for eid, v in por_edificio.items()]
 
     def _apos_alteracao(self, _indice: int = 0) -> None:
         if not shiboken6.isValid(self.modelo_arvore):

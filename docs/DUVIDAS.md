@@ -310,3 +310,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
     de pavimento. A caixa de corte nasce em volta do que aparece, com 5 % de folga, e não se ajusta sozinha depois.
 - Resolve com: o Eng. Rodrigo diz se o clique deve escolher também o esmaecido e se o elemento novo deve aparecer
   mesmo com isolamento.
+
+## D-28 — Limite de latência do pavimento inteiro editado no 3D (hipótese adotada)
+- Data: 09/11/2026. Item: I.5 (ensaio de latências, O2).
+- O O2 fixa ≤ 100 ms por elemento e ≤ 500 ms por replicação de pavimento tipo, mas não diz nada sobre editar o
+  pavimento inteiro de uma vez (mover ou copiar todas as vigas, lajes e pilares de uma planta).
+- Hipótese adotada (`tools/ensaio_vista3d/latencias.py`): o mesmo limite provisório da replicação, 500 ms pelo p95,
+  com as duas vistas 3D abertas.
+- Resolve com: o Eng. Rodrigo confirma o limite ou dá outro no aceite do G02 (I.6).

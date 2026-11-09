@@ -138,7 +138,7 @@ def medir(repeticoes: int = 30, largura: int = 1600, altura: int = 900) -> dict:
     mem = memoria()
     for x in vistas:
         x.fechar()
-    j.close()
+    j.deleteLater()      # sem close(): ele perguntaria "Salvar alterações?" e gravaria o layout do usuário
 
     # pavimento tipo com 20 repetições
     from estructo.modelo import Edificio, Pavimento
@@ -158,7 +158,7 @@ def medir(repeticoes: int = 30, largura: int = 1600, altura: int = 900) -> dict:
                                   vistas2, repeticoes)
     for x in vistas2:
         x.fechar()
-    j2.close()
+    j2.deleteLater()      # sem close(): ele perguntaria "Salvar alterações?" e gravaria o layout do usuário
     app.processEvents()
 
     resultado = {"maquina": {"sistema": platform.platform(), "processador": platform.processor(),

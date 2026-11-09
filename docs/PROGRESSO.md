@@ -20,6 +20,10 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   (achado da revisão: a remontagem custava mais que a meta no Predator). O teste confere que não há remontagem.
 - `tests/test_latencias_vista3d.py`: o ensaio roda, as duas vistas abrem e as três seleções acertam (sem julgar
   tempo na nuvem, que não tem GPU).
+- Correção (09/11, manhã): no Predator o ensaio travou por horas. O `close()` da janela no fim perguntava "Salvar
+  alterações?" numa caixa que ninguém responde fora da tela (na nuvem o `timeout` mascarou; o pytest troca a caixa).
+  Agora a janela sai por `deleteLater` sem perguntar nem gravar o layout do usuário, e o teste falha se o ensaio abrir
+  caixa de diálogo.
 - Pendente: rodar no Predator (`python -m tools.ensaio_vista3d.latencias docs\hardware\latencias-vista3d.md`) e trazer
   o relatório; aí a I.5 fecha e a I.6 (aceite do G02) é preparada.
 

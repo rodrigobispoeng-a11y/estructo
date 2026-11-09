@@ -29,6 +29,8 @@ LARGURA_ARESTA = 1.5
 LARGURA_ARESTA_SELECAO = 3.0
 OPACIDADE_ESMAECIDA = 0.25
 LARGURA_CONTORNO_CORTE = 2.0
+COR_PREVIA = (0.95, 0.55, 0.10)        # prévia fantasma do lançamento (J.2g): laranja translúcido
+OPACIDADE_PREVIA = 0.35
 RAIO_ESCOLHA = 5                      # px: tolerância do clique (barra fina entre muitas)
 
 
@@ -96,6 +98,7 @@ class RendererVTK:
         self.selecao: frozenset[str] = frozenset()
         self.lote_selecao = Lote(("", "selecao"))
         self.lote_transparente = Lote(("", "transparente"))
+        self.lote_previa = Lote(("", "previa"))
         self.escondidos: frozenset[str] = frozenset()
         self.transparentes: frozenset[str] = frozenset()
         self.cores: dict[str, tuple] = {}
@@ -137,6 +140,15 @@ class RendererVTK:
         p = lote.prismas.pop(prisma_id)
         lote.sujo = True
         self._marcar_especiais(p.elemento_id)
+
+    def definir_previa(self, prismas) -> None:
+        """Prévia fantasma do lançamento (J.2g): translúcida, sem escolha pelo clique; lista vazia tira a prévia."""
+        lote = self.lote_previa
+        lote.prismas = {p.id: p for p in prismas}
+        self._montar(lote, COR_PREVIA, cor_aresta=COR_PREVIA, prismas=list(lote.prismas.values()))
+        if lote.solido is not None:
+            lote.solido.PickableOff()
+            lote.solido.GetProperty().SetOpacity(OPACIDADE_PREVIA)
 
     def definir_selecao(self, ids: frozenset[str]) -> None:
         self.selecao = frozenset(ids)
@@ -338,7 +350,8 @@ class RendererVTK:
         lote.solido = lote.linhas = None
 
     def _todos_os_lotes(self):
-        return (*self.lotes.values(), self.lote_transparente, self.lote_selecao)
+        # a prévia (J.2g) entra para receber o corte e sair do desenho da escolha pelo clique (não é escolhível)
+        return (*self.lotes.values(), self.lote_transparente, self.lote_selecao, self.lote_previa)
 
     def _desenhados(self, lote: Lote) -> list:
         """Prismas do lote que entram no desenho normal (sem os escondidos e os transparentes)."""

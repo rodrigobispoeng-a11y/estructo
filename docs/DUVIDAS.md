@@ -574,5 +574,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   o contorno é o do painel e o título volta à posição automática. Dois títulos no mesmo painel (viga do meio apagada)
   ficam abertos até separar os painéis.
 - Tudo na mesma ação do comando (um Ctrl+Z desfaz a viga e as lajes juntas).
+- Mover a viga sem abrir o painel só ajusta as lajes ao painel novo (abre e fecha no mesmo comando); a laje movida
+  sozinha fica onde foi posta (sai da regra, como a desenhada à mão).
+- Pavimento-tipo: a regra olha a geometria base da planta (vigas e lajes da lista), não as exceções por ocorrência.
 - Resolve com: o Eng. Rodrigo confirma (em especial mover a viga do contorno, que também abre a laje).
 

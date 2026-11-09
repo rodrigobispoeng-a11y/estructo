@@ -115,3 +115,21 @@ def test_planta_mostra_so_o_titulo_vermelho_e_o_bordo_fecha(qtbot):
     assert _laje(tipo, "L1").sem_contorno
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
+
+
+def test_mover_viga_com_painel_fechado_ajusta_as_lajes():
+    """Revisor M1: V5 de x = 4,5 para 4,6; os painéis seguem fechados: L1 fica [0; 4,6]×[0; 5] (23,0 m² à mão) e L6
+    [4,6; 9,5]×[0; 5] (24,5 m²); nenhuma fica sem contorno."""
+    projeto, ed, tipo, hist = _modelo()
+    hist.executar(ajustar_lajes(ed, cm.mover(ed, [_viga(tipo, "V5").id], 0.1, 0.0)))
+    assert not any(lj.sem_contorno for lj in tipo.lajes)
+    assert abs(pg.area_assinada(_laje(tipo, "L1").contorno)) == pytest.approx(23.0)
+    assert abs(pg.area_assinada(_laje(tipo, "L6").contorno)) == pytest.approx(24.5)
+
+
+def test_mover_so_a_laje_nao_apaga_a_geometria():
+    """Revisor M2: a laje movida sozinha fica onde o comando a pôs (passa a ser como a desenhada à mão)."""
+    projeto, ed, tipo, hist = _modelo()
+    hist.executar(ajustar_lajes(ed, cm.mover(ed, [_laje(tipo, "L1").id], 0.5, 0.0)))
+    l1 = _laje(tipo, "L1")
+    assert not l1.sem_contorno and l1.contorno[0] == pytest.approx((0.5, 0.0))

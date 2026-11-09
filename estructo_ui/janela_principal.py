@@ -849,6 +849,7 @@ class JanelaPrincipal(QMainWindow):
         obj = cm.localizar(planta.edificio, ident)[3]
         if getattr(obj, "sem_contorno", False):       # J.3c: laje só com o título: o ponto dele anda
             if deslocamento is None:
+                self.statusBar().showMessage(f"{obj.nome} está sem contorno: o título não tem posição automática", 4000)
                 return
             x, y = obj.ponto_titulo
             self._executar_dominio(cm.alterar(planta.edificio, ident,

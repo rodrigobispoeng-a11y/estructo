@@ -107,18 +107,22 @@ def ajustar_lajes(edificio, dif):
             antes = originais.get(lj.id)
             if antes is None or not contorno_coberto(antes.contorno, eixos_antes):
                 continue                               # laje desenhada à mão: fora da regra
+            if [tuple(p) for p in antes.contorno] != [tuple(p) for p in lj.contorno]:
+                continue                               # o próprio comando mudou a laje (mover a laje): fica como ficou
             if contorno_coberto(lj.contorno, eixos):
                 continue
             aberta = copy.deepcopy(lj)
             aberta.ponto_titulo = posicao_do_titulo(lj)
             aberta.contorno, aberta.vigas_contorno, aberta.deslocamento_titulo = [], [], None
             novas[lj.id] = aberta
+        # fechar: as lajes sem contorno (as de antes e as que este comando abriu, revisor M1: mover a viga só muda o
+        # painel) voltam com o painel que contém o título, se nele não há outro título nem outra laje
         fechadas_ok = [novas.get(lj.id, lj) for lj in lajes]
         com_contorno = [lj.contorno for lj in fechadas_ok if len(lj.contorno) >= 3]
         titulos_abertos = [lj.ponto_titulo for lj in fechadas_ok if lj.sem_contorno]
         ids_vigas = [(v.id, v.pontos) for v in vigas] + [(b.id, b.pontos) for b in bordos]
-        for painel in paineis(eixos) if any(lj.sem_contorno for lj in fechadas_ok) else ():
-            dentro = [lj for lj in fechadas_ok if lj.sem_contorno and lj.id not in novas
+        for painel in paineis(eixos) if titulos_abertos else ():
+            dentro = [lj for lj in fechadas_ok if lj.sem_contorno
                       and pg.ponto_no_poligono(lj.ponto_titulo, painel) == pg.DENTRO]
             if len(dentro) != 1:
                 continue
@@ -127,9 +131,15 @@ def ajustar_lajes(edificio, dif):
             if any(area_em_comum(painel, c) > 1e-6 for c in com_contorno):
                 continue
             lj = dentro[0]
+            if lj.id in novas and lj.id in originais:     # aberta e refechada no mesmo comando: título no lugar de antes
+                d0 = originais[lj.id].deslocamento_titulo
+                lj = dataclasses.replace(lj, deslocamento_titulo=None if d0 is None else (
+                    lj.ponto_titulo[0] - pg.centroide(painel)[0], lj.ponto_titulo[1] - pg.centroide(painel)[1]))
             fechada = copy.deepcopy(lj)
             fechada.contorno = [tuple(p) for p in painel]
             fechada.ponto_titulo = None
+            if lj.id not in novas:
+                fechada.deslocamento_titulo = None
             fechada.vigas_contorno = [i for i, pts in ids_vigas if _no_painel(pts, painel)]
             fechada.furos = [f for f in fechada.furos if pg.contido_estritamente(f, fechada.contorno)]
             novas[lj.id] = fechada

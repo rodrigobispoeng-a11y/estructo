@@ -281,6 +281,10 @@ class _Canvas(QGraphicsView):
             self.dona.teclaLancamento.emit("F2" if evento.key() == Qt.Key.Key_F2 else "F4")
         elif evento.key() == Qt.Key.Key_U and self.dona.comando in ("viga", "bordo", "abertura", "laje"):
             self.dona.desfazer_ponto()
+        elif (evento.key() in (Qt.Key.Key_M, Qt.Key.Key_A, Qt.Key.Key_F) and self.dona.comando is not None
+              and not evento.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
+              and self.dona.tecla_auxiliar(evento.text() or chr(evento.key()))):
+            pass                                        # M, A, F: teclas auxiliares do comando (09/11/2026)
         elif (evento.text() and evento.text()[0].isalpha() and self.dona.comando is None
               and not evento.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
             self.dona.textoComando.emit(evento.text())  # M+Enter: a letra vai para a linha de comando
@@ -518,6 +522,18 @@ class VistaPlanta(QWidget):
         self.previa.setVisible(False)
         self.previa_texto = QGraphicsSimpleTextItem()  # J.2e: "h=12" da laje junto do cursor
         self.previa_texto.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+        # pedido de 09/11/2026 22h32: DIST, DX, DY e ANG junto ao ponteiro, do ponto de referência ao cursor
+        self.leitura = QGraphicsRectItem()
+        self.leitura.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+        self.leitura.setZValue(Z_MARCADOR + 1)
+        self.leitura.setData(1, "leitura")
+        self.leitura_texto = QGraphicsSimpleTextItem(self.leitura)
+        self.leitura.setVisible(False)
+        # pedido de 09/11/2026 22h27: teclas auxiliares no comando (M: ponto médio de dois cliques; A ou F: ponto de
+        # referência para a distância e o @dx;dy digitados)
+        self.auxiliar: str | None = None              # "medio" ou "referencia" enquanto espera os cliques
+        self.pontos_auxiliares: list = []             # o primeiro clique do ponto médio
+        self.referencia: tuple[float, float] | None = None
         self.previa_texto.setZValue(Z_MARCADOR)
         self.previa_texto.setVisible(False)
         self.lancamento: dict | None = None           # J.2: tipo e opções do elemento a lançar
@@ -574,7 +590,8 @@ class VistaPlanta(QWidget):
         self.redesenhar()
 
     def redesenhar(self) -> None:
-        for item in (self.marcador, self.elastico, self.previa, self.previa_texto, self.grip, self.caixa_selecao):
+        for item in (self.marcador, self.elastico, self.previa, self.previa_texto, self.grip, self.caixa_selecao,
+                     self.leitura):
             if item.scene() is not None:
                 self.cena.removeItem(item)
         self.cena.clear()
@@ -605,6 +622,7 @@ class VistaPlanta(QWidget):
         self.cena.addItem(self.previa_texto)
         self.cena.addItem(self.grip)
         self.cena.addItem(self.caixa_selecao)
+        self.cena.addItem(self.leitura)
         self._estilo_selecao()
         self._mostrar_grip()
         self._atualizar_marcador()
@@ -1737,7 +1755,8 @@ class VistaPlanta(QWidget):
                                       (self._opcoes_lancamento().get("captura") or "Vértice"))
             if ima is not None:
                 return ima.ponto, ima
-        snap = sn.resolver(cursor, self.referencias, RAIO_SNAP_PX / self._escala, self.base, self.snaps_ativos(),
+        snap = sn.resolver(cursor, self.referencias, RAIO_SNAP_PX / self._escala, self.ponto_de_referencia(),
+                           self.snaps_ativos(),
                            self.angulo_ortogonal())
         return (snap.ponto if snap else cursor), snap
 
@@ -1784,8 +1803,9 @@ class VistaPlanta(QWidget):
         texto = f"X = {self._formatar(x)}   Y = {self._formatar(y)} {unidade}"
         if self.ultimo_snap is not None:
             texto += f"   • {self.ultimo_snap.tipo}"
-        if self.base is not None:
-            texto += f"   d = {self._formatar(math.dist(self.base, self.ponto_cursor))} {unidade}"
+        ref = self.ponto_de_referencia()
+        if ref is not None:
+            texto += f"   d = {self._formatar(math.dist(ref, self.ponto_cursor))} {unidade}"
         elif self.medida is not None:
             texto += f"   medida: {self._formatar(self.medida)} {unidade}"
         self._texto(texto.strip())
@@ -1798,9 +1818,10 @@ class VistaPlanta(QWidget):
             self.marcador.setVisible(True)
         else:
             self.marcador.setVisible(False)
-        if self.base is not None:
+        self._mostrar_leitura(ref)
+        if ref is not None:
             linha = QPainterPath()
-            linha.moveTo(*self.base)
+            linha.moveTo(*ref)
             linha.lineTo(*self.ponto_cursor)
             self.elastico.setPath(linha)
             elastico = QPen(QColor(self.cores["marcador"]), 1.0, Qt.PenStyle.DashLine)
@@ -1809,6 +1830,62 @@ class VistaPlanta(QWidget):
             self.elastico.setVisible(True)
         else:
             self.elastico.setVisible(False)
+
+    def ponto_de_referencia(self) -> tuple[float, float] | None:
+        """De onde contam a linha tracejada, a leitura junto ao ponteiro e a distância digitada: o ponto de referência
+        (A ou F), senão o ponto base do comando; no Colar, o ponto base da cópia (onde estava o original)."""
+        if self.referencia is not None:
+            return self.referencia
+        if self.base is not None:
+            return self.base
+        if self.comando == "colar" and self.base_moveis is not None:
+            return tuple(self.base_moveis)
+        return None
+
+    @staticmethod
+    def leitura_relativa(ref, ponto) -> tuple[float, float, float, float]:
+        """(DIST, DX, DY, ANG em graus de 0 a 360, anti-horário a partir de +x) do ponto de referência ao ponto."""
+        dx, dy = ponto[0] - ref[0], ponto[1] - ref[1]
+        ang = math.degrees(math.atan2(dy, dx)) % 360.0 if math.hypot(dx, dy) > 1e-12 else 0.0
+        return math.hypot(dx, dy), dx, dy, ang
+
+    def _mostrar_leitura(self, ref) -> None:
+        if ref is None or self.ponto_cursor is None or self.comando is None:
+            self.leitura.setVisible(False)
+            return
+        dist, dx, dy, ang = self.leitura_relativa(ref, self.ponto_cursor)
+        unidade = un.unidade_de_apresentacao("comprimento")
+        self.leitura_texto.setText(f"DIST = {self._formatar(dist)} {unidade}\n"
+                                   f"DX = {self._formatar(dx)}   DY = {self._formatar(dy)}\n"
+                                   f"ANG = {un.formatar_numero(ang, 2)}°")
+        self.leitura_texto.setBrush(QColor(self.cores["marcador"]))
+        caixa = self.leitura_texto.boundingRect()
+        self.leitura_texto.setPos(18 + 4, 18 + 2)          # abaixo e à direita do ponteiro, em pixels
+        self.leitura.setRect(QRectF(18, 18, caixa.width() + 8, caixa.height() + 4))
+        fundo = QColor(CORES.fundo_vista_escuro if self.fundo_escuro else CORES.fundo_vista)
+        fundo.setAlpha(220)
+        self.leitura.setBrush(fundo)
+        caneta = QPen(QColor(self.cores["marcador"]), 1.0)
+        caneta.setCosmetic(True)
+        self.leitura.setPen(caneta)
+        self.leitura.setPos(*self.ponto_cursor)
+        self.leitura.setVisible(True)
+
+    def tecla_auxiliar(self, letra: str) -> bool:
+        """M: o próximo ponto é o meio de dois cliques; A ou F: o próximo clique é o ponto de referência (a distância e
+        o @dx;dy digitados contam dele). Só durante um comando que pede pontos."""
+        if self.comando in (None, "apoio"):
+            return False
+        letra = letra.upper()
+        if letra == "M":
+            self.auxiliar, self.pontos_auxiliares = "medio", []
+            self.cursorMudou.emit("Ponto médio: clique o primeiro ponto")
+        elif letra in ("A", "F"):
+            self.auxiliar, self.pontos_auxiliares = "referencia", []
+            self.cursorMudou.emit("Referência: clique o ponto de referência")
+        else:
+            return False
+        return True
 
     def _texto(self, texto: str) -> None:
         if texto != self.texto_cursor:
@@ -1833,6 +1910,19 @@ class VistaPlanta(QWidget):
 
     def ponto_escolhido(self, ponto: tuple[float, float]) -> None:
         """Ponto do comando ativo (clique com snap ou valor digitado)."""
+        if self.auxiliar == "referencia":               # A ou F: o clique só marca a referência
+            self.referencia, self.auxiliar = tuple(ponto), None
+            self._atualizar_marcador()
+            return
+        if self.auxiliar == "medio":                    # M: dois cliques, o ponto do comando é o meio
+            if not self.pontos_auxiliares:
+                self.pontos_auxiliares = [tuple(ponto)]
+                self.cursorMudou.emit("Ponto médio: clique o segundo ponto")
+                return
+            a = self.pontos_auxiliares[0]
+            self.auxiliar, self.pontos_auxiliares = None, []
+            ponto = ((a[0] + ponto[0]) / 2, (a[1] + ponto[1]) / 2)
+        self.referencia = None                          # a referência vale para um ponto só
         self.pontoClicado.emit(*ponto)
         if self.comando == "apoio":
             encontro = self.encontro_em(ponto)
@@ -1925,7 +2015,7 @@ class VistaPlanta(QWidget):
         else:
             entrada = (tipo, (m(valor[0]), valor[1]))
         try:
-            ponto = sn.ponto_digitado(entrada, self.base, self.ponto_cursor)
+            ponto = sn.ponto_digitado(entrada, self.ponto_de_referencia(), self.ponto_cursor)
         except ValueError:
             return False
         self.ponto_cursor, self.ultimo_snap = ponto, None
@@ -1967,6 +2057,8 @@ class VistaPlanta(QWidget):
         if self._caixa is not None:
             self._caixa = None
             self.caixa_selecao.setVisible(False)
+        elif self.auxiliar is not None or self.referencia is not None:   # Esc larga M, A ou F primeiro
+            self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None
         elif self.comando == "laje" and self.pontos_viga:
             self.pontos_viga, self.base = [], None      # J.3: larga o contorno desenhado
         elif self.comando == "laje" and (self.vazio_escolhido is not None or self.fase_laje != "vazio"):

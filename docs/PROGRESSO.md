@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.1i: Selecionar e caixa de seleção (PLA-36)
+- Botão **Selecionar** na barra da planta, ligado sempre que não há comando; ligar Medir ou Corte o desliga; Esc
+  larga o ponto pendente, depois sai do comando e volta ao Selecionar; já no Selecionar, Esc limpa a seleção.
+- Caixa de seleção: pressionar no vazio e arrastar. Da esquerda para a direita (linha cheia) pega os elementos do
+  pavimento ativo com a forma 100 % dentro; da direita para a esquerda (tracejada) pega os que a caixa cruza; Ctrl
+  soma à seleção; clique no vazio sem arrastar limpa. A seleção vai à árvore, ao inspector e às vistas 3D.
+- Edição conjunta: vários do mesmo tipo aparecem juntos no inspector ("2 × Viga") e a alteração vale para todos;
+  tipos diferentes não editam (já era assim no inspector; agora a caixa chega lá).
+- Testes: Selecionar × Medir × Corte × Esc; janela em volta do P1 pega só o P1; cruzamento pega P1, V1 e V4; tipos
+  diferentes sem edição; V1 e V3 juntas com h alterado nas duas e desfeito; Ctrl soma; clique no vazio e Esc limpam.
+  Captura `docs/capturas/J.1i-caixa-selecao.png`.
+
 ## 09/11/2026 — Pilar sólido, painel recolhido, título da viga vertical e Delete (PLA-30 a PLA-33)
 - PLA-30: a seção do pilar tem fundo opaco (a cor do fundo da vista; selecionado, a cor da seleção já misturada com o
   fundo), acima das vigas e dos eixos: as linhas das vigas não aparecem dentro dela. O teste antigo que esperava o

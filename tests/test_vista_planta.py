@@ -107,8 +107,9 @@ def test_grade_adapta_ao_zoom(planta):
 def test_clique_escolhe_e_vizinho_nao_pega(planta, qtbot):
     v, ed = planta
     p6 = _el(ed, "P6")
-    with qtbot.waitSignal(v.elementoClicado) as sinal:
+    with qtbot.waitSignal(v.elementoClicado) as sinal:      # a seleção se resolve ao soltar (sem arrasto: clique)
         v.clique(_pixel(v, 4.5, 5.0))
+        v.soltar_caixa(_pixel(v, 4.5, 5.0))
     assert sinal.args == [p6.id, False]
     # dentro da laje com furo, longe de vigas e pilares: a laje
     laje = next(lj for lj in _pav(ed, "Tipo").lajes if lj.furos)
@@ -125,6 +126,7 @@ def test_clique_escolhe_e_vizinho_nao_pega(planta, qtbot):
     assert v.elemento_em(QPointF(face.x() + 9, face.y())) == ""
     with qtbot.waitSignal(v.elementoClicado) as sinal:
         v.clique(QPointF(face.x() + 3, face.y()), aditivo=True)
+        v.soltar_caixa(QPointF(face.x() + 3, face.y()))
     assert sinal.args == [p1.id, True]
 
 
@@ -715,5 +717,73 @@ def test_delete_apaga_o_elemento_selecionado(qtbot):
     assert janela.apagar_selecao()
     assert l3.id not in {lj.id for lj in tipo.lajes}
     assert not janela.apagar_selecao()                      # nada selecionado: nada muda
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()
+
+
+def test_selecionar_e_caixa_de_selecao(qtbot):
+    """Pedido de 09/11/2026: botão Selecionar (Esc volta a ele); caixa da esquerda para a direita pega o que fica 100 %
+    dentro, da direita para a esquerda o que ela cruza; vários do mesmo tipo editam juntos, tipos diferentes não."""
+    from estructo.modelo import Obra, Projeto
+    from estructo_ui.janela_principal import JanelaPrincipal
+    janela = JanelaPrincipal()
+    qtbot.addWidget(janela)
+    ed = edificio_exemplo()
+    janela.definir_projeto(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    janela.definir_arranjo("Só planta")
+    janela.selecionar_na_arvore(janela.nos["Edifícios"].child(0).data())
+    janela.abrir_editor(janela.vista_principal.alvo)
+    planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+    tipo = _pav(ed, "Tipo")
+    janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(tipo.id))
+    janela.resize(1600, 900)
+    janela.show()
+    qtbot.waitExposed(janela)
+    planta.enquadrar()
+    assert planta.escala() > 20                             # px por m: a caixa de 1,2 m tem dezenas de pixels
+    # Selecionar ligado por padrão; um comando desliga; Esc volta
+    assert planta.botao_selecionar.isChecked() and planta.comando is None
+    planta.botao_medir.setChecked(True)
+    assert not planta.botao_selecionar.isChecked()
+    planta.cancelar()
+    assert planta.botao_selecionar.isChecked() and planta.comando is None and not planta.botao_medir.isChecked()
+    planta.botao_corte.setChecked(True)
+    planta.botao_selecionar.click()
+    assert planta.comando is None and not planta.botao_corte.isChecked()
+    p1, v1, v4 = _el(ed, "P1"), _el(ed, "V1", "Tipo"), _el(ed, "V4", "Tipo")
+    # caixa em volta do P1 (no canto (0;0)): de (−0,6; −0,6) a (0,6; 0,6)
+    esq, dir_ = _pixel(planta, -0.6, 0.6), _pixel(planta, 0.6, -0.6)
+    planta.clique(esq)
+    planta.arrastar_caixa(dir_)
+    assert planta.caixa_selecao.isVisible() and planta.caixa_selecao.pen().style() == Qt.PenStyle.SolidLine
+    planta.soltar_caixa(dir_)
+    assert janela._selecao_3d == {p1.id}                    # janela: só o que está todo dentro
+    planta.clique(dir_)
+    planta.arrastar_caixa(esq)
+    assert planta.caixa_selecao.pen().style() == Qt.PenStyle.DashLine
+    planta.soltar_caixa(esq)
+    assert {p1.id, v1.id, v4.id} <= janela._selecao_3d      # cruzamento: também as vigas que a caixa corta
+    assert "tipos diferentes" in janela.inspector.dica.text().lower()   # pilar e vigas juntos: sem edição
+    # só vigas (V1 e V3): o inspector mostra as duas juntas e a alteração vale para as duas
+    v3 = _el(ed, "V3", "Tipo")
+    planta.caixaSelecionou.emit([v1.id, v3.id], False)
+    assert janela._selecao_3d == {v1.id, v3.id}
+    assert janela.inspector.titulo.text().startswith("2 ×")
+    janela._aplicar_propriedades({"h": 0.60})
+    assert v1.h == pytest.approx(0.60) and v3.h == pytest.approx(0.60)
+    janela.pilha_desfazer.undo()
+    assert v1.h == pytest.approx(0.50) and v3.h == pytest.approx(0.50)
+    # Ctrl soma; clique no vazio sem arrastar limpa; Esc no Selecionar também limpa
+    planta.clique(esq, aditivo=True)
+    planta.arrastar_caixa(dir_)
+    planta.soltar_caixa(dir_)
+    assert p1.id in janela._selecao_3d and v1.id in janela._selecao_3d
+    vazio = _pixel(planta, -3.0, 6.0)                       # fora do edifício
+    planta.clique(vazio)
+    planta.soltar_caixa(vazio)
+    assert not janela._selecao_3d
+    planta.elementoClicado.emit(p1.id, False)
+    planta.cancelar()
+    assert not janela._selecao_3d
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()

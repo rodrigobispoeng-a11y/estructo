@@ -243,6 +243,17 @@ def test_paineis_fechados_por_vigas():
     assert len(pl.vazios(figs(vizinha))) == 1
     atravessa = ((-1.0, 1.0), (5.0, 1.0), (5.0, 2.0), (-1.0, 2.0))                   # sem vértice dentro, cruza
     assert pl.vazios(figs(atravessa)) == []
+    metade = ((2.0, 0.0), (6.0, 0.0), (6.0, 3.0), (2.0, 3.0))       # lados colineares, cobre x de 2 a 4 (rodada 2)
+    assert pl.vazios(figs(metade)) == []
+    # área em comum à mão: [0,4]×[0,3] com [2,6]×[0,3] = 2 × 3 = 6 m²; com o triângulo (0,0)-(4,0)-(0,3) = 6 m²;
+    # com [3,5]×[2,4] = 1 × 1 = 1 m²; com a vizinha [4,8]×[0,3] = 0
+    painel = ((0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0))
+    assert pl.area_em_comum(painel, metade) == pytest.approx(6.0)
+    assert pl.area_em_comum(painel, ((0.0, 0.0), (4.0, 0.0), (0.0, 3.0))) == pytest.approx(6.0)
+    assert pl.area_em_comum(painel, ((3.0, 2.0), (5.0, 2.0), (5.0, 4.0), (3.0, 4.0))) == pytest.approx(1.0)
+    assert pl.area_em_comum(painel, vizinha) == pytest.approx(0.0, abs=1e-12)
+    em_l = ((0.0, 0.0), (4.0, 0.0), (4.0, 1.0), (1.0, 1.0), (1.0, 3.0), (0.0, 3.0))  # L: 4·1 + 1·2 = 6 m²
+    assert pl.area_em_comum(painel, em_l) == pytest.approx(6.0)
     d = pl.diagonais_do_vazio(((0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)))
     assert {frozenset(s) for s in d} == {frozenset({(0.0, 0.0), (4.0, 3.0)}), frozenset({(4.0, 0.0), (0.0, 3.0)})}
 

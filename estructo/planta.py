@@ -543,21 +543,59 @@ def vazios(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
     return [p for p in paineis(eixos) if not any(_area_em_comum(p, laje) for laje in lajes)]
 
 
+def _recorte_convexo(sujeito: list[Ponto], recorte: Sequence[Ponto]) -> list[Ponto]:
+    """Sutherland–Hodgman (Foley et al., "Computer Graphics", 2ª ed., seção 3.14.1): o polígono `sujeito` recortado
+    pelo convexo anti-horário `recorte`."""
+    saida = list(sujeito)
+    n = len(recorte)
+    for k in range(n):
+        a, b = recorte[k], recorte[(k + 1) % n]
+        entrada, saida = saida, []
+        if not entrada:
+            break
+
+        def dentro(p):
+            return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0.0
+
+        def corte(p, q):
+            ex, ey = b[0] - a[0], b[1] - a[1]
+            dp = ex * (p[1] - a[1]) - ey * (p[0] - a[0])
+            dq = ex * (q[1] - a[1]) - ey * (q[0] - a[0])
+            t = dp / (dp - dq)
+            return p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])
+        for i, q in enumerate(entrada):
+            p = entrada[i - 1]
+            if dentro(q):
+                if not dentro(p):
+                    saida.append(corte(p, q))
+                saida.append(q)
+            elif dentro(p):
+                saida.append(corte(p, q))
+    return saida
+
+
+def area_em_comum(a: Sequence[Ponto], b: Sequence[Ponto]) -> float:
+    """Área (m²) da interseção de dois polígonos simples: triangula os dois e soma a interseção de cada par de
+    triângulos (convexo com convexo, recorte de Sutherland–Hodgman)."""
+    from estructo.geometria.triangulacao import triangular
+    pa, ta = triangular(list(a))
+    pb, tb = triangular(list(b))
+    tri_a = [[pa[i] for i in t] for t in ta]
+    tri_b = [[pb[i] for i in t] for t in tb]
+    soma = 0.0
+    for x in tri_a:
+        xmin, xmax = min(p[0] for p in x), max(p[0] for p in x)
+        ymin, ymax = min(p[1] for p in x), max(p[1] for p in x)
+        for y in tri_b:
+            if (max(p[0] for p in y) < xmin or min(p[0] for p in y) > xmax
+                    or max(p[1] for p in y) < ymin or min(p[1] for p in y) > ymax):
+                continue
+            r = _recorte_convexo(x, y)
+            if len(r) >= 3:
+                soma += pg.area(r)
+    return soma
+
+
 def _area_em_comum(painel: Sequence[Ponto], laje: Sequence[Ponto]) -> bool:
-    """A laje cobre alguma área do painel (encostar só na borda, como a laje do painel vizinho, não conta): vértice de
-    um no interior do outro, lados que se cruzam de verdade, ou um ponto do interior de um dentro do outro (laje igual
-    ao painel ou encostada por dentro nos lados)."""
-    if any(pg.ponto_no_poligono(q, painel) == pg.DENTRO for q in laje):
-        return True
-    if any(pg.ponto_no_poligono(q, laje) == pg.DENTRO for q in painel):
-        return True
-    n, m = len(painel), len(laje)
-    for i in range(n):
-        a, b = painel[i], painel[(i + 1) % n]
-        for j in range(m):
-            c, d = laje[j], laje[(j + 1) % m]
-            o = (pg._lado(a, b, c), pg._lado(a, b, d), pg._lado(c, d, a), pg._lado(c, d, b))
-            if 0 not in o and o[0] != o[1] and o[2] != o[3]:
-                return True
-    return (pg.ponto_no_poligono(_ponto_interno(painel), laje) == pg.DENTRO
-            or pg.ponto_no_poligono(_ponto_interno(_anti_horario(laje)), painel) == pg.DENTRO)
+    """A laje cobre alguma área do painel (só encostar na borda, como a laje do painel vizinho, não conta)."""
+    return area_em_comum(painel, laje) > 1e-6

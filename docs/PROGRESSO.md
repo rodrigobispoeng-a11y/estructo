@@ -17,7 +17,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 ## 09/11/2026 — J.1e: vazio na planta (pedido do Eng. Rodrigo, PLA-17)
 - Painel fechado pelos eixos das vigas e sem laje lançada ganha um X azul fino de canto a canto, como no exemplo do
   TQS. `estructo.planta.paineis` monta o arranjo dos eixos (nós nas pontas e cruzamentos, balanços fora, faces pelo
-  percurso das semiarestas, de Berg et al., cap. 2); `vazios` tira os que têm laje; `diagonais_do_vazio` dá o X.
+  percurso das semiarestas, de Berg et al., cap. 2); `vazios` tira os que têm área em comum com alguma laje
+  (`area_em_comum`: triangulação e recorte de Sutherland–Hodgman; revisor: M1 em duas rodadas); `diagonais_do_vazio` dá o X.
   Na vista, o X não pega clique nem snap. Hipóteses na D-31 (eixos × faces internas, painel coberto em parte).
 - Testes: oráculo à mão (grade 2 × 1 com balanço e viga solta → dois painéis de 12 m²; quadrado com vigas em X →
   quatro triângulos de 4 m²), o Tipo do exemplo sem a L1 → um vazio em volta do centro dela, e o X azul na vista.

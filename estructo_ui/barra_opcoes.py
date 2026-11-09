@@ -194,6 +194,10 @@ class BarraOpcoes(QFrame):
                       and abs(sb - b) <= TOLERANCIA and abs(sh - h) <= TOLERANCIA), PELAS_DIMENSOES)
         secao.definir_valor(igual)
 
+    def tem_guardados(self, id_comando: str) -> bool:
+        """O comando já tem valores lembrados nesta sessão."""
+        return id_comando in self._guardados
+
     def guardar(self) -> None:
         """Lembra os valores atuais do comando (o próximo comando igual começa com eles)."""
         if self.ativo:

@@ -6,6 +6,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — Linha do encontro de vigas, nome das seções e repetir comando (PLA-49, D-38, PLA-50)
+- PLA-49: `planta.arestas_visiveis` tira de cada viga o trecho de aresta que coincide com a aresta de outra viga de
+  mesmo fundo (a menos de 1 mm): no L e no T a linha entre as vigas some; com fundo diferente (altura ou desnível)
+  fica. A planta desenha as arestas num filho do item da viga (o item só preenche; selecionado, contorno inteiro).
+- D-38 respondida: seções novas "P01 20x40" / "V01 19x55" (próximo número do tipo); a janela de inserção abre só
+  quando o tipo não tem seção no catálogo (laje: sem h usado na sessão); a barra começa na primeira seção do tipo.
+- PLA-50: sem comando em curso, o botão direito na planta (fora de seleção) ou o Enter repetem o último comando
+  (lançamentos, fechamento de bordo, mover, copiar).
+- Testes: `test_planta` (L com fundo igual e diferente), `test_insercao` (nome, janela só sem seção, repetir);
+  `test_vista_planta` (cor do contorno no filho). Captura `docs/capturas/PLA-49-encontro.png`.
+- Revisor: aprovado; corrigidos m1 (seção do tipo pelo padrão "P01…"/"P 30x30", "Parede…" não conta) e m3 (aviso
+  "Nenhum comando para repetir"). Fica: repetir Mover/Copiar sem seleção cai no aviso de selecionar; a regra da
+  linha olha só o fundo (topos diferentes com o mesmo fundo perdem a linha, como pedido).
+
 ## 09/11/2026 — Canto em L de vigas fechado no 3D (PLA-48, complemento)
 - `encontros.fechar_cantos`, antes do recorte do J.1n: quando a ponta de uma viga cai dentro da outra e vice-versa
   (L, não T), cada uma avança até a face de fora da outra; o recorte por prioridade decide quem fica com o canto.

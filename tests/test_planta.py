@@ -435,3 +435,18 @@ def test_acabamento_com_pilar_no_canto():
     r = pl.acabamento_dos_encontros([_viga("A", [(0, 0), (4, 0)]), _viga("B", [(0, 0), (0, 3)])], [pilar])
     assert _caixa(r["A"][0]) == pytest.approx((0.15, -0.1, 4.0, 0.1))
     assert _caixa(r["B"][0]) == pytest.approx((-0.1, 0.15, 0.1, 3.0))
+
+
+def test_linha_do_encontro_some_com_fundos_alinhados():
+    """PLA-49 (Eng. Rodrigo, 09/11/2026): L de vigas 20 cm, (0,0)–(4,0) e (0,0)–(0,3). Mesmo fundo (−0,50): a linha
+    y = 0,10 de x = −0,10 a 0,10, comum às duas, some das duas; o resto do contorno fica (A: 4 lados, o de cima de 0,10
+    a 4,00; B: 3 lados). Fundo diferente (B com 40 cm, fundo −0,40): a linha fica nas duas (A e B com 4 lados)."""
+    c = pl.acabamento_dos_encontros([_viga("A", [(0, 0), (4, 0)]), _viga("B", [(0, 0), (0, 3)])])
+    a = pl.arestas_visiveis(c, {"A": -0.5, "B": -0.5})
+    def tem(segs, p, q):
+        return any(_cantos([x, y]) == _cantos([p, q]) for x, y in segs)
+    assert len(a["A"]) == 4 and tem(a["A"], (4.0, 0.1), (0.1, 0.1)) and not tem(a["A"], (4.0, 0.1), (-0.1, 0.1))
+    assert len(a["B"]) == 3 and not tem(a["B"], (-0.1, 0.1), (0.1, 0.1))
+    a = pl.arestas_visiveis(c, {"A": -0.5, "B": -0.4})
+    assert len(a["A"]) == 4 and tem(a["A"], (4.0, 0.1), (-0.1, 0.1))
+    assert len(a["B"]) == 4 and tem(a["B"], (-0.1, 0.1), (0.1, 0.1))

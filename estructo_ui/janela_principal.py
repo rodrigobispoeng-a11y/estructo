@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -61,6 +62,9 @@ from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
 from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto, atributos_do_projeto
 from estructo_ui.ribbon import ABAS, COMANDO_MODIFICAR, CONTEXTO_DO_COMANDO, ETAPAS, Ribbon, etapa
+
+# PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
+REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "editar.mover", "editar.copiar"})
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
 
@@ -188,6 +192,7 @@ class JanelaPrincipal(QMainWindow):
 
         # Barra superior + ribbon ficam acima dos painéis
         self._contexto_antes_do_comando: tuple | None = None   # D.2R: (contexto de seleção,) com comando ativo
+        self._ultimo_comando: str | None = None                  # PLA-50: botão direito ou Enter repete
         self._antes_da_area_maxima = None                       # D.2R: estado guardado pelo F11
         self.barra_topo = BarraTopo()
         self.ribbon = Ribbon()
@@ -755,6 +760,7 @@ class JanelaPrincipal(QMainWindow):
         planta.elementoLancado.connect(self._lancar)
         planta.lajeLancada.connect(lambda contorno, pos, p=planta: self._lancar_laje(p, contorno, pos))
         planta.teclaLancamento.connect(self._tecla_lancamento)
+        planta.repetirPedido.connect(self._repetir_comando)
         planta.previaMudou.connect(lambda previa, p=planta: self._previa_no_3d(p, previa))
         planta.lancamentoEncerrado.connect(lambda: self.barra_opcoes.cancelar() if self.barra_opcoes.ativo else None)
         planta.selecionar(self._selecao_3d)
@@ -1063,6 +1069,21 @@ class JanelaPrincipal(QMainWindow):
                 "alinhamento": self._ALINHAMENTO.get(valores.get("referencia"), padrao.alinhamento),
                 "captura": valores.get("captura") or "Vértice", "tem_secao": bool(b and h)}
 
+    def _repetir_comando(self) -> bool:
+        """PLA-50 (Eng. Rodrigo, 09/11/2026): sem comando em curso, o botão direito (fora de seleção) ou o Enter na
+        planta repete o último comando executado, como no AutoCAD."""
+        if self.barra_opcoes.ativo:
+            return False
+        if self._ultimo_comando is None:
+            self.statusBar().showMessage("Nenhum comando para repetir", 3000)
+            return False
+        if any(p.comando is not None for p in self._plantas()):
+            return False
+        rotulo = self.registro.obter(self._ultimo_comando).rotulo
+        self.registro.executar(self._ultimo_comando)
+        self.lista_comandos.addItem(f"Repetir: {rotulo}")
+        return True
+
     def _secao_no_catalogo(self, b: float, h: float, prefixo: str) -> None:
         """MOD-17: a seção b × h usada no lançamento entra no catálogo de Seções do projeto, sem duplicar (seção
         igual é reaproveitada). Fica fora do Ctrl+Z do modelo (MOD-21), como as outras janelas de configuração."""
@@ -1139,6 +1160,7 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage("Abra o modelador na planta para desenhar o fechamento de bordo", 4000)
             return False
         planta.iniciar_lancamento("Bordo")
+        self._ultimo_comando = "lajes.bordo"
         self.statusBar().showMessage("Fechamento de bordo: clique os pontos; botão direito ou Enter conclui", 6000)
         return True
 
@@ -2452,6 +2474,7 @@ class JanelaPrincipal(QMainWindow):
         r.funcionalidade_ligada = self.ribbon.disponivel
         r.funcionalidadeDesligada.connect(self.oferecer_funcionalidade)
         r.emConstrucao.connect(self._comando_em_construcao)
+        r.executado.connect(lambda i: setattr(self, "_ultimo_comando", i) if i in REPETIVEIS else None)
         self.barra_opcoes.aceito.connect(self._opcoes_aceitas)
         self.barra_opcoes.recusado.connect(self._opcoes_recusadas)
         self.barra_opcoes.cancelado.connect(self._comando_cancelado)
@@ -2687,10 +2710,14 @@ class JanelaPrincipal(QMainWindow):
         # sem valores lembrados: a primeira seção retangular do catálogo (como antes do MOD-17); sem catálogo, as
         # dimensões padrão do modelo
         dimensoes = self._dimensoes_das_secoes()
+        prefixo = {"modelagem.pilar": "P", "modelagem.viga": "V"}.get(id_comando, "")
+        # seção do tipo: "P01 20x40" ou "P 30x30" (template); "Parede…" não conta (revisor m1)
+        do_tipo = [s.id for s in self.projeto.secoes
+                   if prefixo and re.match(rf"{prefixo}(\d|\s)", s.nome) and s.id in dimensoes]
         padroes = {}
         if id_comando in ("modelagem.pilar", "modelagem.viga"):
             if dimensoes:
-                primeira = next(iter(dimensoes))
+                primeira = do_tipo[0] if do_tipo else next(iter(dimensoes))
                 padroes = {"secao": primeira, "b": dimensoes[primeira][0], "h": dimensoes[primeira][1]}
             elif id_comando == "modelagem.pilar":
                 padroes = {"b": el.LancePilar("").b, "h": el.LancePilar("").h}
@@ -2699,8 +2726,12 @@ class JanelaPrincipal(QMainWindow):
         self.barra_opcoes.iniciar(id_comando, rotulo, perfil=self.projeto.perfil_unidades,
                                   secoes=[(s.nome, s.id) for s in self.projeto.secoes],
                                   dimensoes=dimensoes, padroes=padroes)
-        if id_comando in ("modelagem.pilar", "modelagem.viga", "modelagem.laje"):
-            # MOD-17: janela de inserção com a geometria e as configurações básicas (lembradas por tipo)
+        # MOD-17: janela de inserção com a geometria e as configurações básicas (lembradas por tipo); resposta à D-38:
+        # abre quando o tipo ainda não tem seção definida (pilar e viga: nenhuma seção "P…"/"V…" no catálogo; laje:
+        # nenhum h usado nesta sessão). Com seção, o comando segue direto pela barra de opções
+        sem_secao = (not do_tipo if prefixo else
+                     id_comando == "modelagem.laje" and not self.barra_opcoes.tem_guardados(id_comando))
+        if sem_secao:
             from estructo_ui.janelas.insercao import JanelaInsercao
             janela = JanelaInsercao(self.barra_opcoes, rotulo, self.projeto.perfil_unidades, self)
             if not janela.exec():
@@ -2709,6 +2740,7 @@ class JanelaPrincipal(QMainWindow):
             janela.aplicar_na_barra()
         self.atalho_cancelar.setEnabled(True)
         self.statusBar().showMessage(f"{rotulo}: confira as opções e clique na planta (Esc cancela)", 5000)
+        self._ultimo_comando = id_comando
         if id_comando in ("modelagem.pilar", "modelagem.viga", "modelagem.laje"):   # J.2: a planta passa a lançar
             for planta in self._plantas():
                 planta.iniciar_lancamento({"modelagem.pilar": "Pilar", "modelagem.viga": "Viga"}.get(id_comando, "Laje"))

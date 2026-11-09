@@ -6,6 +6,8 @@ TOLERANCIA (dimensões digitadas em cm com uma casa: 0,1 mm separa sem confundir
 """
 from __future__ import annotations
 
+import re
+
 from estructo.modelo import Secao
 
 TOLERANCIA = 1e-4          # m
@@ -21,9 +23,16 @@ def secao_igual(secoes, b: float, h: float) -> Secao | None:
     return None
 
 
-def nome_da_secao(prefixo: str, b: float, h: float) -> str:
-    """"P 20x50", "V 14x40": prefixo do tipo e dimensões em cm (como as seções do template, ex.: "V 20x60")."""
-    return f"{prefixo} {round(b * 100, 1):g}x{round(h * 100, 1):g}"
+def nome_da_secao(prefixo: str, b: float, h: float, numero: int = 1) -> str:
+    """"P01 20x50", "V03 14x40": prefixo do tipo com o número da seção (dois dígitos) e as dimensões em cm (resposta
+    do Eng. Rodrigo de 09/11/2026 à D-38)."""
+    return f"{prefixo}{numero:02d} {round(b * 100, 1):g}x{round(h * 100, 1):g}"
+
+
+def proximo_numero(secoes, prefixo: str) -> int:
+    """Próximo número livre do tipo: o maior "P<n>" do catálogo mais um."""
+    numeros = [int(m.group(1)) for s in secoes if (m := re.match(rf"{re.escape(prefixo)}(\d+)\b", s.nome))]
+    return max(numeros, default=0) + 1
 
 
 def secao_do_lancamento(secoes, b: float, h: float, prefixo: str) -> tuple[Secao, bool]:
@@ -32,7 +41,9 @@ def secao_do_lancamento(secoes, b: float, h: float, prefixo: str) -> tuple[Secao
     if existente is not None:
         return existente, False
     nomes = {s.nome for s in secoes}
-    nome, k = nome_da_secao(prefixo, b, h), 2
-    while nome in nomes:                     # nome igual com outra forma ou dimensão: não repete o nome
-        nome, k = f"{nome_da_secao(prefixo, b, h)} ({k})", k + 1
+    numero = proximo_numero(secoes, prefixo)
+    nome = nome_da_secao(prefixo, b, h, numero)
+    while nome in nomes:                     # não repete um nome do catálogo
+        numero += 1
+        nome = nome_da_secao(prefixo, b, h, numero)
     return Secao(nome, "retangular", {"b": float(b), "h": float(h)}), True

@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — I.2 (parte 2): ensaio rodado no Predator
+- Rodado no notebook do Eng. Rodrigo (RTX 3070 nos dois candidatos, framebuffers de 1600 × 900, preferência de GPU
+  devolvida). Relatório e leitura em `docs/hardware/ensaio-renderer.md`; resumo nas Evidências do ADR-0005.
+- Os dois cumprem as metas; proposta: VTK com um lote por pavimento e tipo (menos RAM e devolvida ao descarregar,
+  abertura mais rápida, sem ponte).
+- AGUARDA VALIDAÇÃO: o Eng. Rodrigo aprova o renderer do ADR-0005 (VTK ou three.js).
+
 ## 09/11/2026 — I.2 (parte 1): scripts do ensaio VTK × three.js prontos
 - `tools/ensaio_renderer/`: `cargas.py` (1k, 10k, 100k elementos com 80 % barras finas de 12,5 mm e a barra alvo
   à frente; edifício de 10 pavimentos do modelador, 579 elementos), `medicao.py` (percurso de 360 quadros,

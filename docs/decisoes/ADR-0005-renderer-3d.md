@@ -34,7 +34,12 @@ uma demonstração.
    (14.3); fica só como verificador externo de IFC.
 
 ## Evidências
-Nenhuma medida ainda. O ensaio I.2 produz as evidências:
+Ensaio I.2 rodado no Predator em 09/11/2026: `docs/hardware/ensaio-renderer.md`. Os dois candidatos cumprem as
+quatro metas provisórias; o VTK usa menos RAM e a devolve ao descarregar, abre mais rápido e roda sem ponte; o
+three.js atualiza só o trecho editado (no VTK, o lote inteiro). Proposta: VTK com um lote por pavimento e tipo
+(aguarda a aprovação do Eng. Rodrigo).
+
+O ensaio I.2 mediu:
 
 - conjuntos sintéticos de 1 mil, 10 mil e 100 mil elementos (extrusões e barras), mais um edifício
   de 10 pavimentos gerado pelo modelador;

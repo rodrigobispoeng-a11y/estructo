@@ -95,6 +95,16 @@ class Obra:
 
 
 @dataclass
+class CortePlanta:
+    """Corte rebatido desenhado na planta (J.1c, PLA-10): alinhamento a → b (m) e o título (letra). É desenho: fica
+    fora das assinaturas do modelo (`processamento.CAMPOS_DE_DESENHO`)."""
+    titulo: str = "A"
+    a: tuple[float, float] = (0.0, 0.0)
+    b: tuple[float, float] = (1.0, 0.0)
+    id: str = field(default_factory=novo_id)
+
+
+@dataclass
 class Pavimento:
     nome: str = ""
     cota: float = 0.0          # m, cota estrutural do piso
@@ -108,6 +118,7 @@ class Pavimento:
     vigas: list[Viga] = field(default_factory=list)   # vigas desta planta (D.2K)
     lajes: list[Laje] = field(default_factory=list)   # lajes desta planta (H.1)
     aberturas: list[Abertura] = field(default_factory=list)   # aberturas nas lajes desta planta (H.1)
+    cortes: list[CortePlanta] = field(default_factory=list)   # cortes rebatidos desenhados nesta planta (J.1c)
 
 
 @dataclass
@@ -534,6 +545,20 @@ def validar(projeto: Projeto) -> list[Problema]:
             nomes.add(pav.nome)
             if not _finito(pav.altura) or pav.altura <= 0:
                 p.append(Problema(ERRO, f"{b}.altura", f"{pav.nome}: altura deve ser maior que zero."))
+            titulos_corte: set[str] = set()
+            for j, corte in enumerate(pav.cortes):
+                bc = f"{b}.cortes[{j}]"
+                pontos_ok = all(isinstance(q, (tuple, list)) and len(q) == 2 and all(_finito(c) for c in q)
+                                for q in (corte.a, corte.b))
+                if not corte.titulo.strip():
+                    p.append(Problema(ERRO, f"{bc}.titulo", f"{pav.nome}: corte sem título."))
+                elif corte.titulo in titulos_corte:
+                    p.append(Problema(ERRO, f"{bc}.titulo", f"{pav.nome}: corte {corte.titulo} repetido."))
+                titulos_corte.add(corte.titulo)
+                if not pontos_ok:
+                    p.append(Problema(ERRO, bc, f"{pav.nome}: corte {corte.titulo} com coordenadas inválidas."))
+                elif math.dist(corte.a, corte.b) <= 1e-6:
+                    p.append(Problema(ERRO, bc, f"{pav.nome}: corte {corte.titulo} com as duas pontas no mesmo ponto."))
             if not _finito(pav.cota):
                 p.append(Problema(ERRO, f"{b}.cota", f"{pav.nome}: cota inválida."))
             elif any(abs(pav.cota - c) < 1e-6 for c in cotas):

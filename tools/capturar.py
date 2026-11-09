@@ -66,6 +66,16 @@ def criar(nome: str):
         planta.botao_medir.setChecked(False)
         planta.aplicar()
         return janela
+    if nome == "planta_corte":                  # J.1c: dois cortes rebatidos (A vertical, B horizontal) no Tipo
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        planta.botao_corte.setChecked(True)
+        for ponto in ((4.5, -1.5), (4.5, 11.5), (-1.5, 3.0), (10.5, 3.0)):
+            planta.ponto_escolhido(ponto)
+        planta.botao_corte.setChecked(False)
+        janela.statusBar().clearMessage()
+        return janela
     if nome in ("planta", "planta_cobertura"):  # J.1: modelador com a planta de lançamento e o 3D lado a lado
         from PySide6.QtCore import QPointF
         from PySide6.QtWidgets import QApplication

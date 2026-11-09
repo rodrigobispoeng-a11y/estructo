@@ -6,6 +6,29 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.1c: corte rebatido na planta (pedido PLA-10, rebatido simples)
+- Botão **Corte** na barra da planta (exclusivo com Medir): duas pontas com os snaps ou digitadas; Esc larga a ponta
+  pendente e, de novo, sai do comando. O corte ganha a próxima letra livre do pavimento (A, B, …, Z, AA…) e entra pelo
+  comando de alteração (desfazer e refazer).
+- Modelo: `CortePlanta(titulo, a, b)` em `Pavimento.cortes`, gravado no arquivo e validado (título vazio ou repetido,
+  coordenada inválida, pontas iguais). Campo de desenho: fora das assinaturas do processamento e do hash das revisões
+  (`CAMPOS_DE_DESENHO`).
+- Cálculo (`estructo/corte_rebatido.py`, sem Qt): os elementos são prismas retos (ADR-0006), então a seção por um plano
+  vertical é exata, um retângulo [u0, u1] × [z0, z1] por trecho do alinhamento dentro da base (com furos); o ponto
+  (u, z) vai para a + u·d + (z − cota)·n, rebatido em torno da linha de corte (acima do nível à esquerda de a → b).
+  Não usa `geometria.secao_corte` porque aquele parte da malha do 3D (`estructo_ui`) e do plano infinito; aqui o
+  corte é o segmento indicado. Vigas e lajes do pavimento, ocorrência 1.
+- Desenho: seções cheias em cinza com contorno, linha traço-ponto entre as pontas com as marcas perpendiculares e a
+  letra em cada ponta (4,0 mm no papel, segue a escala da vista).
+- Testes: oráculos à mão dos trechos dentro (quadrado, furo, L), do rebatimento, da seção da V1 do exemplo
+  (u 0,925–1,075, z 2,50–3,00) e das lajes (0,12 m), gravação, validação, assinaturas, e na janela: letras A e B,
+  Medir × Corte, pontas iguais, Esc, desfazer e refazer. Captura `docs/capturas/J.1c-corte-rebatido.png`.
+- Revisor: aprovado na primeira rodada. Nota (B1): o corte entra na pilha de desfazer como alteração de desenho
+  (`AlterarValor`), não como comando do domínio, então não aparece no histórico de diferenças do arquivo; coerente
+  com D-16 (desenho fora das revisões).
+- Pendências (J.1h): editar e apagar pela seleção (hoje só Ctrl+Z), posição fora do lugar, tipos com profundidade,
+  todo o edifício, renderizado, plano no 3D, pavimentos além do atual.
+
 ## 09/11/2026 — J.1g: título da viga acima da face e grip do título (pedidos PLA-19 e PLA-20)
 - `planta.rotulo_da_viga` recebe a faixa do primeiro trecho e leva o ponto do título até a face de cima no sentido de
   leitura (excentricidade e alinhamento contam); a vista põe o texto acima desse ponto, em qualquer escala.

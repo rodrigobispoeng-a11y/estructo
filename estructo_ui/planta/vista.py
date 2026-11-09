@@ -213,6 +213,7 @@ class VistaPlanta(QWidget):
     elementoClicado = Signal(str, bool)       # ID do elemento ("" = vazio) e se foi Ctrl + clique
     cursorMudou = Signal(str)                 # coordenadas, snap e distância, para a barra de estado
     snapsMudaram = Signal(object)             # F10/F8 ou o rodapé trocou o ortogonal: a barra de estado acompanha
+    corteDesenhado = Signal(object, object)   # J.1c: pontas (m) do alinhamento de um corte rebatido novo
     rotuloMovido = Signal(str, object)        # grip do título: ID da viga e o deslocamento novo (m) ou None (automático)
     pontoClicado = Signal(float, float)       # ponto (m) depois dos snaps, para os comandos de lançamento (J.2)
 
@@ -260,6 +261,14 @@ class VistaPlanta(QWidget):
         self.botao_medir.setCheckable(True)
         self.botao_medir.toggled.connect(self._definir_medir)
         self.barra.addWidget(self.botao_medir)
+        self.botao_corte = QToolButton()
+        self.botao_corte.setText("Corte")
+        self.botao_corte.setObjectName("plantaCorte")
+        self.botao_corte.setToolTip("Corte rebatido: indique as duas pontas do alinhamento (com os snaps); a seção "
+                                    "das vigas e lajes aparece rebatida na planta (Esc cancela, Ctrl+Z desfaz)")
+        self.botao_corte.setCheckable(True)
+        self.botao_corte.toggled.connect(self._definir_corte)
+        self.barra.addWidget(self.botao_corte)
         self.barra.addSeparator()
         self.entrada = QLineEdit()
         self.entrada.setObjectName("plantaEntrada")
@@ -414,6 +423,7 @@ class VistaPlanta(QWidget):
         for f in self.figuras:
             self._desenhar_figura(f, fonte)
         self._desenhar_vazios()
+        self._desenhar_cortes(fonte)
         caixa = pl.caixa(self.figuras) or (0.0, 0.0, 10.0, 10.0)
         self.cena.setSceneRect(QRectF(caixa[0] - MARGEM_CENA, caixa[1] - MARGEM_CENA,
                                       caixa[2] - caixa[0] + 2 * MARGEM_CENA, caixa[3] - caixa[1] + 2 * MARGEM_CENA))
@@ -423,6 +433,63 @@ class VistaPlanta(QWidget):
         self._estilo_selecao()
         self._mostrar_grip()
         self._atualizar_marcador()
+
+    def _desenhar_cortes(self, fonte: QFont) -> None:
+        """Cortes rebatidos da planta (J.1c): seção cheia em cinza com contorno grosso, linha de corte traço-ponto e o
+        título (letra) nas duas pontas, com um traço perpendicular para o lado do rebatimento."""
+        from estructo import corte_rebatido as cr
+        pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None) if self.edificio else None
+        if pav is None:
+            return
+        cores = self.cores
+        grossa = QPen(QColor(cores["Pilar"][0]), 1.8)
+        grossa.setCosmetic(True)
+        linha = QPen(QColor(cores["marcador"]), 1.4, Qt.PenStyle.DashDotLine)
+        linha.setCosmetic(True)
+        for corte in pav.cortes:
+            a, b = tuple(corte.a), tuple(corte.b)
+            for secao in cr.secoes_do_pavimento(self.edificio, pav.id, a, b):
+                caminho = QPainterPath()
+                caminho.moveTo(*secao.contorno[0])
+                for q in secao.contorno[1:]:
+                    caminho.lineTo(*q)
+                caminho.closeSubpath()
+                item = QGraphicsPathItem(caminho)
+                item.setPen(grossa)
+                item.setBrush(QColor(cores["morre"]))
+                item.setZValue(Z["Pilar"] + 0.2)
+                item.setData(1, "corte")
+                item.setData(2, corte.id)
+                self.cena.addItem(item)
+            comp = math.dist(a, b)
+            d = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp)
+            n = (-d[1], d[0])
+            traco = pl.altura_no_modelo(pl.ALTURAS_TEXTO_MM["eixo"], self.escala_vista) * 1.5
+            caminho = QPainterPath()
+            caminho.moveTo(*a)
+            caminho.lineTo(*b)
+            for p in (a, b):                                  # traço para o lado do rebatimento (acima do nível)
+                caminho.moveTo(*p)
+                caminho.lineTo(p[0] + n[0] * traco, p[1] + n[1] * traco)
+            item = QGraphicsPathItem(caminho)
+            item.setPen(linha)
+            item.setZValue(Z["Pilar"] + 0.3)
+            item.setData(1, "linha_corte")
+            item.setData(2, corte.id)
+            self.cena.addItem(item)
+            for p, sentido in ((a, -1.0), (b, 1.0)):          # letra fora de cada ponta
+                letra = QGraphicsSimpleTextItem(corte.titulo)
+                letra.setFont(fonte)
+                letra.setBrush(QColor(cores["marcador"]))
+                bw, bh = letra.boundingRect().width(), letra.boundingRect().height()
+                letra.setTransform(QTransform().translate(-bw / 2, -bh / 2))
+                self._anotacao(letra, pl.ALTURAS_TEXTO_MM["eixo"], letra.font())
+                folga = traco * 0.8
+                letra.setPos(p[0] + d[0] * sentido * folga + n[0] * traco, p[1] + d[1] * sentido * folga + n[1] * traco)
+                letra.setZValue(Z_ROTULO)
+                letra.setData(1, "titulo_corte")
+                letra.setData(2, corte.id)
+                self.cena.addItem(letra)
 
     def _desenhar_vazios(self) -> None:
         """Painel fechado por vigas sem laje: X fino em azul, de canto a canto (como no TQS); não pega clique."""
@@ -1026,7 +1093,14 @@ class VistaPlanta(QWidget):
     def ponto_escolhido(self, ponto: tuple[float, float]) -> None:
         """Ponto do comando ativo (clique com snap ou valor digitado)."""
         self.pontoClicado.emit(*ponto)
-        if self.comando == "medir":
+        if self.comando == "corte":
+            if self.base is None:
+                self.base = ponto
+            else:
+                a, self.base = self.base, None
+                if math.dist(a, ponto) > 1e-6:
+                    self.corteDesenhado.emit(a, ponto)
+        elif self.comando == "medir":
             if self.base is None:
                 self.base = ponto
                 self.medida = None
@@ -1059,7 +1133,21 @@ class VistaPlanta(QWidget):
         self.ponto_escolhido(ponto)
         return True
 
+    def _definir_corte(self, ligado: bool) -> None:
+        if ligado and self.botao_medir.isChecked():
+            self.botao_medir.blockSignals(True)
+            self.botao_medir.setChecked(False)
+            self.botao_medir.blockSignals(False)
+        self.comando = "corte" if ligado else (None if self.comando == "corte" else self.comando)
+        self.base = None
+        self.medida = None
+        self._atualizar_marcador()
+
     def _definir_medir(self, ligado: bool) -> None:
+        if ligado and self.botao_corte.isChecked():
+            self.botao_corte.blockSignals(True)
+            self.botao_corte.setChecked(False)
+            self.botao_corte.blockSignals(False)
         self.comando = "medir" if ligado else None
         self.base = None
         self.medida = None
@@ -1071,4 +1159,5 @@ class VistaPlanta(QWidget):
             self.base = None
         elif self.comando is not None:
             self.botao_medir.setChecked(False)
+            self.botao_corte.setChecked(False)
         self._atualizar_marcador()

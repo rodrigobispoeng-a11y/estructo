@@ -681,7 +681,38 @@ class JanelaPrincipal(QMainWindow):
         planta.cursorMudou.connect(lambda texto: self.coordenadas.setText(texto or "X = —   Y = —   Z = —"))
         planta.snapsMudaram.connect(lambda ligados: self.capturas["Ortog."].setChecked("Ortogonal" in ligados))
         planta.rotuloMovido.connect(lambda ident, desl, p=planta: self._mover_titulo(p, ident, desl))
+        planta.corteDesenhado.connect(lambda a, b, p=planta: self._criar_corte(p, a, b))
         planta.selecionar(self._selecao_3d)
+
+    def _criar_corte(self, planta, a, b) -> None:
+        """J.1c: corte rebatido novo na planta, com a próxima letra livre (A, B, …, Z, AA, …); desfaz com Ctrl+Z."""
+        from estructo.modelo import CortePlanta
+        pav = next((p for p in planta.edificio.pavimentos if p.id == planta.pavimento_ativo), None) if planta.edificio else None
+        if pav is None:
+            return
+        usados = {c.titulo for c in pav.cortes}
+        k = 0
+        while True:
+            letra, n = "", k
+            while True:
+                letra = chr(ord("A") + n % 26) + letra
+                n = n // 26 - 1
+                if n < 0:
+                    break
+            if letra not in usados:
+                break
+            k += 1
+
+        def escrever(cortes, pav=pav):
+            pav.cortes = list(cortes)
+            if self.projeto is not None:
+                self.projeto.registrar_alteracao()
+            for p in self._plantas():
+                p.redesenhar()
+        novo = list(pav.cortes) + [CortePlanta(letra, (float(a[0]), float(a[1])), (float(b[0]), float(b[1])))]
+        self.pilha_desfazer.push(AlterarValor(f"Corte {letra} em {pav.nome}", f"cortes:{pav.id}",
+                                              lambda pav=pav: list(pav.cortes), escrever, novo))
+        self.statusBar().showMessage(f"Corte {letra} criado em {pav.nome}.", 4000)
 
     def _mover_titulo(self, planta, ident: str, deslocamento) -> None:
         """Grip do título da viga: o deslocamento fica no modelo, com desfazer (ação do modelo, MOD-21)."""

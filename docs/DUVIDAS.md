@@ -473,3 +473,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Trocar de pavimento no meio da viga larga os vértices e segue no comando (lança no pavimento novo).
 - Resolve com: o Eng. Rodrigo confirma se a captura vai para os critérios e se o pilar lançado deve nascer e morrer
   no pavimento ativo.
+
+## D-37 — Copiar e colar com ponto base (hipóteses adotadas)
+- Data: 09/11/2026. Item: J.2d (PLA-41).
+- Coordenadas digitadas: x;y (ponto e vírgula entre as coordenadas, vírgula decimal), como na entrada da planta; "0,0"
+  seria lido como o número 0,0.
+- A cópia vai para os mesmos pavimentos dos originais (colar em outro pavimento fica para depois, com a cópia de
+  planta). Títulos das cópias: os próximos livres do padrão do projeto (P13, V9…), não o nome com apóstrofo.
+- Viga copiada sem os pilares de apoio mantém os apoios nos pilares originais (`cm.copiar`); a revisão dos apoios
+  entra com o J.2c.
+- Colar uma vez por Ctrl+V; a área de cópia vale enquanto o programa está aberto e no mesmo edifício.
+- Resolve com: o Eng. Rodrigo confirma o pavimento de destino da cópia e se o Ctrl+V deve seguir colando até o Esc.

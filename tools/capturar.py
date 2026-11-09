@@ -108,6 +108,21 @@ def criar(nome: str):
         canto = retangulo_pilar(p6.x, p6.y, lance.b, lance.h, p6.angulo, p6.insercao)[3]
         planta.mover_cursor(planta.canvas.mapFromScene(canto[0] - 0.05, canto[1] + 0.03).toPointF())
         return janela
+    if nome == "planta_colar":                  # J.2d (PLA-41): Ctrl+Shift+C com ponto base e Ctrl+V com a prévia no cursor
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        e = planta.edificio
+        janela.resize(1600, 900)
+        janela.show()
+        planta.enquadrar()
+        p6 = e.pilares[5]
+        janela._selecionar_do_3d(frozenset({p6.id}))
+        janela.copiar_selecao()
+        planta.ponto_escolhido((p6.x, p6.y))
+        janela.colar()
+        planta.mover_cursor(planta.canvas.mapFromScene(p6.x + 2.5, p6.y + 2.0).toPointF())
+        return janela
     if nome == "planta_ponto_fixo":             # J.1k: pilar P6 com o canto 1 fixo (triângulo vermelho, PLA-47)
         from estructo.modelo import comandos as cm
         janela = criar("planta")

@@ -241,6 +241,9 @@ class _Canvas(QGraphicsView):
             self.dona.teclaLancamento.emit("F2" if evento.key() == Qt.Key.Key_F2 else "F4")
         elif evento.key() == Qt.Key.Key_U and self.dona.comando == "viga":
             self.dona.desfazer_ponto()
+        elif (evento.text() and evento.text()[0].isalpha() and self.dona.comando is None
+              and not evento.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
+            self.dona.textoComando.emit(evento.text())  # M+Enter: a letra vai para a linha de comando
         elif evento.key() == Qt.Key.Key_Delete:
             self.dona.apagarPedido.emit()            # a janela apaga a seleção (ação do modelo, Ctrl+Z desfaz)
         elif evento.text() and (evento.text()[0].isdigit() or evento.text()[0] in "@-+.,"):
@@ -268,6 +271,10 @@ class VistaPlanta(QWidget):
     elementoLancado = Signal(str, object)     # J.2: "Pilar" com [ponto] ou "Viga" com os pontos do eixo (m)
     teclaLancamento = Signal(str)             # J.2: F2 (ponto de inserção ou alinhamento) e F4 (gira o pilar 90°)
     lancamentoEncerrado = Signal()            # J.2: Esc ou Selecionar saiu do lançamento
+    moverPedido = Signal(object, object)      # J.2d: ponto base e destino (m) do Mover da seleção
+    copiaBase = Signal(object)                # J.2d (PLA-41): ponto base do Copiar (Ctrl+Shift+C)
+    colarPedido = Signal(object)              # J.2d (PLA-41): ponto onde vai o ponto base da cópia (Ctrl+V)
+    textoComando = Signal(str)                # J.2d: letra digitada na planta vai para a linha de comando (M+Enter)
 
     def __init__(self, parent: QWidget | None = None, fundo_escuro: bool = False) -> None:
         super().__init__(parent)
@@ -462,6 +469,8 @@ class VistaPlanta(QWidget):
         self.lancamento: dict | None = None           # J.2: tipo e opções do elemento a lançar
         self.fonte_lancamento = None                  # J.2: função que devolve as opções atuais (barra de opções)
         self.pontos_viga: list[tuple[float, float]] = []
+        self.moveis: list = []                        # J.2d: contornos que acompanham o cursor (Mover, Colar)
+        self.base_moveis: tuple[float, float] | None = None
         self._escala = 40.0
         self.escala_vista = pl.ESCALA_VISTA_PADRAO     # N de 1:N: tamanho das anotações (hipótese D-32)
         self.canvas.setTransform(self.canvas.transform().fromScale(self._escala, -self._escala))
@@ -1407,6 +1416,22 @@ class VistaPlanta(QWidget):
             if not self.pontos_viga or math.dist(self.pontos_viga[-1], ponto) > 1e-6:
                 self.pontos_viga.append(ponto)
             self.base = self.pontos_viga[-1]
+        elif self.comando == "mover":                   # J.2d: ponto base e destino
+            if self.base is None:
+                self.base = self.base_moveis = ponto
+            else:
+                a = self.base
+                self.ativar_selecionar()
+                self.moverPedido.emit(a, ponto)
+                return
+        elif self.comando == "copiar":                  # PLA-41: só o ponto base
+            self.ativar_selecionar()
+            self.copiaBase.emit(ponto)
+            return
+        elif self.comando == "colar":                   # PLA-41: onde fica o ponto base da cópia
+            self.ativar_selecionar()
+            self.colarPedido.emit(ponto)
+            return
         elif self.comando == "medir":
             if self.base is None:
                 self.base = ponto
@@ -1478,6 +1503,8 @@ class VistaPlanta(QWidget):
         elif self.base is not None:
             self.base = self.base2 = None
             self.pontos_viga = []
+            if self.comando == "mover":
+                self.base_moveis = None                 # a prévia espera o novo ponto base
         elif self.comando is not None:
             self.ativar_selecionar()
         elif self.selecao and limpar_selecao:
@@ -1493,6 +1520,7 @@ class VistaPlanta(QWidget):
         self.comando = None
         self.lancamento = None
         self.pontos_viga = []
+        self.moveis, self.base_moveis = [], None
         self.base = self.base2 = None
         self._atualizar_selecionar()
         self._atualizar_marcador()
@@ -1517,6 +1545,44 @@ class VistaPlanta(QWidget):
         self._atualizar_selecionar()
         self._atualizar_marcador()
         self.canvas.setFocus()
+
+    # --- mover, copiar e colar (J.2d, PLA-16, PLA-41) -----------------------------------------------
+    def _contornos_da_selecao(self) -> list:
+        return [c for f in self.figuras if f.camada == "ativo" and f.elemento_id in self.selecao for c in f.contornos]
+
+    def _iniciar_comando_de_ponto(self, comando: str) -> None:
+        for botao in (self.botao_medir, self.botao_corte):
+            if botao.isChecked():
+                botao.blockSignals(True)
+                botao.setChecked(False)
+                botao.blockSignals(False)
+        self.comando = comando
+        self.base = self.base2 = None
+        self.medida = None
+        self._atualizar_selecionar()
+        self._atualizar_marcador()
+        self.canvas.setFocus()
+
+    def iniciar_mover(self) -> bool:
+        """F4 ou M+Enter com seleção: ponto base e destino (snaps, ortogonal, distância digitada); a seleção
+        acompanha o cursor depois do ponto base."""
+        if not self.selecao:
+            return False
+        self._iniciar_comando_de_ponto("mover")
+        self.moveis, self.base_moveis = self._contornos_da_selecao(), None
+        return True
+
+    def iniciar_copia(self) -> bool:
+        """Ctrl+Shift+C com seleção: pede o ponto base (clique ou x;y digitado)."""
+        if not self.selecao:
+            return False
+        self._iniciar_comando_de_ponto("copiar")
+        return True
+
+    def iniciar_colar(self, base, contornos) -> None:
+        """Ctrl+V: a cópia acompanha o cursor pelo ponto base; o clique (ou x;y digitado) fixa onde ele vai."""
+        self._iniciar_comando_de_ponto("colar")
+        self.moveis, self.base_moveis = list(contornos), tuple(base)
 
     def _opcoes_lancamento(self) -> dict:
         if self.lancamento is None:
@@ -1556,6 +1622,11 @@ class VistaPlanta(QWidget):
             caminho.moveTo(*self.pontos_viga[0])
             for q in self.pontos_viga[1:] + [self.ponto_cursor]:
                 caminho.lineTo(*q)
+        elif self.comando in ("mover", "colar") and self.base_moveis is not None and self.ponto_cursor is not None:
+            dx, dy = self.ponto_cursor[0] - self.base_moveis[0], self.ponto_cursor[1] - self.base_moveis[1]
+            for c in self.moveis:
+                caminho.addPolygon(QPolygonF([QPointF(x + dx, y + dy) for x, y in c]))
+                caminho.closeSubpath()
         self.previa.setPath(caminho)
         caneta = QPen(QColor(self.cores["marcador"]), 1.4, Qt.PenStyle.DashLine)
         caneta.setCosmetic(True)

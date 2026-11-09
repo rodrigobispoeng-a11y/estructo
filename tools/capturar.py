@@ -206,6 +206,30 @@ def criar(nome: str):
         planta.enquadrar()
         planta.enquadrar()                              # a planta (com a linha de corte e os símbolos) e o corte
         return janela
+    if nome == "planta_laje_desenhada":        # J.3: laje desenhada (sacada), abertura na laje e a laje no painel
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        janela.iniciar_comando("modelagem.laje")
+        janela.barra_opcoes.campos["h"].definir_valor(0.10)
+        for p in ((15.1, 3.0), (16.6, 3.0), (16.6, 7.0), (15.1, 7.0)):
+            planta.ponto_escolhido(p)
+        planta.confirmar_vazio()
+        planta.ponto_escolhido((15.8, 5.0))
+        planta.cancelar()
+        planta.cancelar()
+        janela.registro.executar("modelagem.abertura")
+        for p in ((2.0, 6.5), (3.0, 6.5), (3.0, 7.3), (2.0, 7.3)):
+            planta.ponto_escolhido(p)
+        planta.concluir_viga()
+        planta.cancelar()
+        janela.resize(1600, 900)
+        janela.show()
+        pav = next(p for p in planta.edificio.pavimentos if p.id == planta.pavimento_ativo)
+        janela._ao_clicar_no_3d(pav.lajes[-1].id, False)
+        planta.enquadrar()
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "planta_corte_3d":              # J.1q: corte do pavimento mostrado no 3D (renderizado, de frente)
         janela = criar("planta")
         planta = janela.abas_centrais.currentWidget().plantas["Planta"]

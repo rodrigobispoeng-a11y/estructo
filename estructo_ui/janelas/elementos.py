@@ -187,6 +187,68 @@ class AtributosPilar:
                 el.sincronizar_lances(self.edificio, self.pilar)
 
 
+AJUDA_REBAIXO = ("Rebaixo da laje em relação ao nível do pavimento. <b>Positivo</b>: a face de cima fica "
+                 "<b>abaixo</b> do nível (como o DFS da viga).")
+
+# J.3: propriedades da laje e da abertura (o contorno é editado na planta)
+DESCRICAO_LAJE = DescricaoObjeto("Laje", "laje", (
+    Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
+    Propriedade("tipo", "Tipo", "Seção", ESCOLHA, opcoes=_opcoes(el.TIPOS_LAJE)),
+    Propriedade("espessura", "Altura (h)", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                minimo_inclusivo=False, casas=1),
+    Propriedade("rebaixo", "Rebaixo", "Seção", NUMERO, grandeza="dimensao_secao", casas=1, ajuda=AJUDA_REBAIXO,
+                figura="desnivel"),
+))
+
+DESCRICAO_ABERTURA = DescricaoObjeto("Abertura", "abertura_laje", (
+    Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
+    Propriedade("laje", "Laje", "Identificação", CALCULADO, calcular=lambda o: o.get("laje")),
+))
+
+
+class AtributosLaje:
+    """A laje como dicionário para o inspector; os títulos numeram por planta."""
+    tipo_titulo = "Laje"
+
+    def __init__(self, laje: el.Laje, pavimento: Pavimento | None = None) -> None:
+        self.laje, self.pavimento = laje, pavimento
+
+    def titulos_em_uso(self) -> list[str]:
+        return [x.nome for x in self.pavimento.lajes] if self.pavimento else [self.laje.nome]
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        return getattr(self.laje, chave, padrao)
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def __setitem__(self, chave: str, valor: Any) -> None:
+        setattr(self.laje, chave, valor)
+
+
+class AtributosAbertura:
+    tipo_titulo = "Abertura"
+
+    def __init__(self, abertura: el.Abertura, pavimento: Pavimento | None = None) -> None:
+        self.abertura, self.pavimento = abertura, pavimento
+
+    def titulos_em_uso(self) -> list[str]:
+        return [x.nome for x in self.pavimento.aberturas] if self.pavimento else [self.abertura.nome]
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        if chave == "laje":
+            laje = next((x for x in self.pavimento.lajes if x.id == self.abertura.laje_id), None) \
+                if self.pavimento else None
+            return laje.nome if laje is not None else "—"
+        return getattr(self.abertura, chave, padrao)
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def __setitem__(self, chave: str, valor: Any) -> None:
+        setattr(self.abertura, chave, valor)
+
+
 class AtributosViga:
     tipo_titulo = "Viga"
 

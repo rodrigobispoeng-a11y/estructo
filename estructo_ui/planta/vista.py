@@ -262,7 +262,7 @@ class _Canvas(QGraphicsView):
             self.dona.alternar_ortogonal()
         elif evento.key() == Qt.Key.Key_Escape:
             self.dona.cancelar()
-        elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando in ("viga", "bordo"):
+        elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando in ("viga", "bordo", "abertura"):
             self.dona.concluir_viga()
         elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando == "laje":
             self.dona.confirmar_vazio()
@@ -270,7 +270,7 @@ class _Canvas(QGraphicsView):
             self.dona.repetirPedido.emit()              # PLA-50: sem comando, o Enter repete o último
         elif evento.key() in (Qt.Key.Key_F2, Qt.Key.Key_F4) and self.dona.lancamento is not None:
             self.dona.teclaLancamento.emit("F2" if evento.key() == Qt.Key.Key_F2 else "F4")
-        elif evento.key() == Qt.Key.Key_U and self.dona.comando in ("viga", "bordo"):
+        elif evento.key() == Qt.Key.Key_U and self.dona.comando in ("viga", "bordo", "abertura", "laje"):
             self.dona.desfazer_ponto()
         elif (evento.text() and evento.text()[0].isalpha() and self.dona.comando is None
               and not evento.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
@@ -1336,7 +1336,7 @@ class VistaPlanta(QWidget):
     def botao_direito(self, pos, global_pos=None) -> bool:
         """Botão direito: no comando, fica para a confirmação (J.2e); sem comando, sobre um elemento fora da seleção
         seleciona só ele, e com seleção pede o menu (Propriedades, Mover, Copiar, Apagar, propriedades, Ponto fixo)."""
-        if self.comando in ("viga", "bordo"):
+        if self.comando in ("viga", "bordo", "abertura"):
             self.concluir_viga()                        # PLA-39: o botão direito conclui a viga
             return True
         if self.comando == "laje":
@@ -1752,14 +1752,21 @@ class VistaPlanta(QWidget):
                     self.corteDesenhado.emit(a, b, self.tipo_corte, h)
         elif self.comando == "pilar":
             self.elementoLancado.emit("Pilar", [ponto])
-        elif self.comando in ("viga", "bordo"):                    # PLA-39: cada clique é um vértice; Enter ou direito conclui
+        elif self.comando in ("viga", "bordo", "abertura"):        # PLA-39: cada clique é um vértice; Enter ou direito conclui
             if not self.pontos_viga or math.dist(self.pontos_viga[-1], ponto) > 1e-6:
                 self.pontos_viga.append(ponto)
             self.base = self.pontos_viga[-1]
         elif self.comando == "laje":                    # J.2e (PLA-27): vazio, confirmação, título
             if self.fase_laje == "vazio":
-                self.vazio_escolhido = next((c for c in self.vazios
-                                             if pg_ponto_no_poligono(ponto, c) != pg_FORA), self.vazio_escolhido)
+                vazio = None if self.pontos_viga else next(
+                    (c for c in self.vazios if pg_ponto_no_poligono(ponto, c) == pg_DENTRO), None)
+                # só dentro escolhe o vazio: o clique na borda (eixo da viga, snap no vértice) começa o contorno
+                if vazio is not None:
+                    self.vazio_escolhido = vazio
+                elif self.vazio_escolhido is None:      # J.3: fora de vazio, o contorno é desenhado por cliques
+                    if not self.pontos_viga or math.dist(self.pontos_viga[-1], ponto) > 1e-6:
+                        self.pontos_viga.append(ponto)
+                    self.base = self.pontos_viga[-1]
             elif self.vazio_escolhido is not None and pg_ponto_no_poligono(ponto, self.vazio_escolhido) == pg_DENTRO:
                 contorno = self.vazio_escolhido
                 self.lajeLancada.emit(contorno, ponto)
@@ -1850,6 +1857,8 @@ class VistaPlanta(QWidget):
         if self._caixa is not None:
             self._caixa = None
             self.caixa_selecao.setVisible(False)
+        elif self.comando == "laje" and self.pontos_viga:
+            self.pontos_viga, self.base = [], None      # J.3: larga o contorno desenhado
         elif self.comando == "laje" and (self.vazio_escolhido is not None or self.fase_laje != "vazio"):
             if self.fase_laje == "titulo":
                 self.fase_laje = "vazio"                # volta a escolher; o vazio continua marcado
@@ -1893,7 +1902,7 @@ class VistaPlanta(QWidget):
                 botao.blockSignals(True)
                 botao.setChecked(False)
                 botao.blockSignals(False)
-        self.comando = {"Pilar": "pilar", "Viga": "viga", "Laje": "laje", "Bordo": "bordo"}[tipo]
+        self.comando = {"Pilar": "pilar", "Viga": "viga", "Laje": "laje", "Bordo": "bordo", "Abertura": "abertura"}[tipo]
         self.lancamento = {"tipo": tipo}
         self.pontos_viga = []
         self.vazio_escolhido, self.fase_laje = None, "vazio"
@@ -1969,7 +1978,14 @@ class VistaPlanta(QWidget):
     def confirmar_vazio(self) -> bool:
         """Enter ou botão direito no comando Laje: confirma o vazio escolhido; o título passa a seguir o cursor e o
         próximo clique dentro do contorno fixa a posição (e cria a laje)."""
-        if self.comando != "laje" or self.vazio_escolhido is None:
+        if self.comando != "laje":
+            return False
+        if self.pontos_viga:                            # J.3: contorno desenhado, fechado pelo Enter
+            if len(self.pontos_viga) < 3:
+                return False
+            self.vazio_escolhido = [tuple(p) for p in self.pontos_viga]
+            self.pontos_viga, self.base = [], None
+        if self.vazio_escolhido is None:
             return False
         self.fase_laje = "titulo"
         self._atualizar_marcador()
@@ -1977,17 +1993,20 @@ class VistaPlanta(QWidget):
 
     def concluir_viga(self) -> bool:
         """Enter ou botão direito no lançamento da viga: com dois pontos ou mais, lança a viga e segue no comando."""
-        if self.comando not in ("viga", "bordo"):
+        if self.comando not in ("viga", "bordo", "abertura"):
             return False
+        minimo = 3 if self.comando == "abertura" else 2      # J.3: a abertura é um polígono fechado
+        if self.comando == "abertura" and 0 < len(self.pontos_viga) < minimo:
+            return False                                # poucos pontos: continua desenhando
         pontos, self.pontos_viga, self.base = list(self.pontos_viga), [], None
-        if len(pontos) >= 2:
-            self.elementoLancado.emit("Viga" if self.comando == "viga" else "Bordo", pontos)
+        if len(pontos) >= minimo:
+            self.elementoLancado.emit({"viga": "Viga", "bordo": "Bordo", "abertura": "Abertura"}[self.comando], pontos)
         self._atualizar_marcador()
-        return len(pontos) >= 2
+        return len(pontos) >= minimo
 
     def desfazer_ponto(self) -> bool:
         """U (MOD-22): tira o último vértice da viga sem sair do comando."""
-        if self.comando not in ("viga", "bordo") or not self.pontos_viga:
+        if self.comando not in ("viga", "bordo", "abertura", "laje") or not self.pontos_viga:
             return False
         self.pontos_viga.pop()
         self.base = self.pontos_viga[-1] if self.pontos_viga else None
@@ -2008,6 +2027,9 @@ class VistaPlanta(QWidget):
             caminho.moveTo(*self.pontos_viga[0])
             for q in self.pontos_viga[1:] + [self.ponto_cursor]:
                 caminho.lineTo(*q)
+        elif self.comando in ("abertura", "laje") and self.pontos_viga and self.ponto_cursor is not None:
+            caminho.addPolygon(QPolygonF([QPointF(*q) for q in self.pontos_viga + [self.ponto_cursor]]))
+            caminho.closeSubpath()                      # J.3: contorno desenhado, fechado até o cursor
         elif self.comando == "laje" and self.vazio_escolhido is not None:
             c = self.vazio_escolhido
             caminho.addPolygon(QPolygonF([QPointF(x, y) for x, y in c]))

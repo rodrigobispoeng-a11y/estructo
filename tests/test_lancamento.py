@@ -351,3 +351,146 @@ def test_laje_no_painel_fechado_por_bordo_e_template_sem_bordos(janela_planta):
     assert not [p for p in validar(janela.projeto) if p.severidade == ERRO]
     modelo = te.do_projeto(janela.projeto, ed)
     assert all(p.bordos == [] for p in modelo.edificio.pavimentos)
+
+
+def test_laje_com_contorno_desenhado(janela_planta, qtbot):
+    """J.3: no comando Laje, clicar fora de qualquer vazio começa um contorno por cliques; U desfaz o vértice, Esc
+    larga o contorno; Enter fecha (três vértices ou mais) e segue como o vazio: o título acompanha o cursor e o clique
+    dentro cria a laje. Oráculo: retângulo 4 × 3 m em (20; 0) a (24; 3), área 12 m², fora do edifício (sem vigas)."""
+    from estructo.geometria import poligonos as pg
+    janela, planta, ed, tipo = janela_planta
+    n = len(tipo.lajes)
+    janela.iniciar_comando("modelagem.laje")
+    janela.barra_opcoes.campos["h"].definir_valor(0.10)
+    for p in ((20.0, 0.0), (24.0, 0.0)):
+        planta.ponto_escolhido(p)
+    assert not planta.confirmar_vazio()                   # dois pontos não fecham
+    planta.ponto_escolhido((30.0, 9.0))
+    qtbot.keyClick(planta.canvas, Qt.Key.Key_U)          # desfaz o vértice errado
+    assert planta.pontos_viga == [(20.0, 0.0), (24.0, 0.0)]
+    for p in ((24.0, 3.0), (20.0, 3.0)):
+        planta.ponto_escolhido(p)
+    planta.ponto_cursor = (21.0, 1.0)
+    planta._atualizar_marcador()
+    assert planta.previa.isVisible()
+    qtbot.keyClick(planta.canvas, Qt.Key.Key_Return)
+    assert planta.fase_laje == "titulo" and len(planta.vazio_escolhido) == 4
+    planta.ponto_escolhido((22.0, 1.5))
+    assert len(tipo.lajes) == n + 1
+    nova = tipo.lajes[-1]
+    assert abs(pg.area_assinada(nova.contorno)) == pytest.approx(12.0) and nova.espessura == pytest.approx(0.10)
+    assert nova.vigas_contorno == []
+    # Esc com contorno pela metade larga só o contorno, fica no comando
+    planta.ponto_escolhido((30.0, 0.0))
+    planta.cancelar()
+    assert planta.pontos_viga == [] and planta.comando == "laje"
+    janela.pilha_desfazer.undo()
+    assert len(tipo.lajes) == n
+    planta.cancelar()
+
+
+def test_abertura_desenhada_na_laje(janela_planta, qtbot):
+    """J.3: comando Abertura (Lajes › Criar): polígono por cliques, Enter ou botão direito fecha; a abertura fica
+    hospedada na laje que contém os vértices; fora de laje é recusada. Oráculo: quadrado de 0,6 m centrado no centroide
+    da primeira laje, área 0,36 m²."""
+    from estructo.geometria import poligonos as pg
+    janela, planta, ed, tipo = janela_planta
+    laje = tipo.lajes[0]
+    cx, cy = pg.centroide(laje.contorno)
+    n = len(tipo.aberturas)
+    assert janela.registro.executar("modelagem.abertura") is not False
+    assert planta.comando == "abertura"
+    for p in ((cx - 0.3, cy - 0.3), (cx + 0.3, cy - 0.3)):
+        planta.ponto_escolhido(p)
+    assert not planta.concluir_viga()                    # dois pontos não fecham a abertura
+    planta.ponto_escolhido((cx + 0.3, cy + 0.3))
+    planta.ponto_escolhido((cx - 0.3, cy + 0.3))
+    qtbot.keyClick(planta.canvas, Qt.Key.Key_Return)
+    assert len(tipo.aberturas) == n + 1
+    ab = tipo.aberturas[-1]
+    assert ab.laje_id == laje.id and abs(pg.area_assinada(ab.contorno)) == pytest.approx(0.36)
+    assert planta.comando == "abertura"                  # segue no comando
+    for p in ((40.0, 40.0), (41.0, 40.0), (41.0, 41.0)):  # fora de qualquer laje: recusa
+        planta.ponto_escolhido(p)
+    planta.concluir_viga()
+    assert len(tipo.aberturas) == n + 1
+    janela.pilha_desfazer.undo()
+    assert len(tipo.aberturas) == n
+    planta.cancelar()
+
+
+def test_propriedades_da_laje_e_da_abertura_no_painel(janela_planta, qtbot):
+    """J.3: laje escolhida na planta mostra Nome, Tipo, Altura e Rebaixo no painel; a abertura, Nome e a laje
+    hospedeira. Alterar o h e o rebaixo é ação do modelo (Ctrl+Z) e refaz o 3D da laje: oráculo, a laje de h 0,12 com
+    rebaixo 0,05 tem a face de cima em cota − 0,05 e a de baixo em cota − 0,17."""
+    from estructo.geometria.solidos import solidos_da_laje
+    from estructo_ui.janelas import elementos as jel
+    janela, planta, ed, tipo = janela_planta
+    laje = tipo.lajes[0]
+    antes = (laje.espessura, laje.rebaixo)
+    janela._ao_clicar_no_3d(laje.id, False)
+    assert janela.inspector.descricao is jel.DESCRICAO_LAJE
+    assert janela.inspector.titulo.text() == laje.nome
+    janela._aplicar_propriedades({"espessura": 0.12, "rebaixo": 0.05})
+    assert (laje.espessura, laje.rebaixo) == (pytest.approx(0.12), pytest.approx(0.05))
+    cota = ed.instancias_de(tipo.id)[0].cota
+    (s,) = [x for x in solidos_da_laje(ed, laje, tipo.id, tipo.aberturas) if x.ocorrencia == 1][:1]
+    assert (s.z0, s.z1) == (pytest.approx(cota - 0.17), pytest.approx(cota - 0.05))
+    janela.pilha_desfazer.undo()
+    assert (laje.espessura, laje.rebaixo) == antes
+    # abertura
+    from estructo.geometria import poligonos as pg
+    from estructo.modelo import Abertura
+    cx, cy = pg.centroide(laje.contorno)
+    ab = Abertura("A1", laje_id=laje.id, contorno=[(cx, cy), (cx + 0.5, cy), (cx + 0.5, cy + 0.5), (cx, cy + 0.5)])
+    tipo.aberturas.append(ab)
+    planta.redesenhar()
+    janela._ao_clicar_no_3d(ab.id, False)
+    assert janela.inspector.descricao is jel.DESCRICAO_ABERTURA
+    assert janela.inspector.objetos[0].get("laje") == laje.nome
+
+
+def test_area_em_comum_e_laje_sobreposta_recusada(janela_planta):
+    """J.3. Oráculo manual: quadrados 2 × 2 em (0; 0) e (1; 1) têm 1 m² em comum; encostados por um lado, 0. A laje
+    desenhada que entra noutra é recusada; a que só encosta (pela viga) é aceita."""
+    from estructo.geometria.encontros import area_em_comum
+    q = [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)]
+    assert area_em_comum(q, [(x + 1, y + 1) for x, y in q]) == pytest.approx(1.0)
+    assert area_em_comum(q, [(x + 2, y) for x, y in q]) == pytest.approx(0.0)
+    janela, planta, ed, tipo = janela_planta
+    laje = tipo.lajes[0]
+    n = len(tipo.lajes)
+    xs, ys = [p[0] for p in laje.contorno], [p[1] for p in laje.contorno]
+    dentro = [(min(xs) + 0.5, min(ys) + 0.5), (min(xs) + 1.5, min(ys) + 0.5), (min(xs) + 1.5, min(ys) + 1.5)]
+    janela.iniciar_comando("modelagem.laje")
+    janela.barra_opcoes.campos["h"].definir_valor(0.10)
+    assert not janela._lancar_laje(planta, dentro, dentro[0])
+    assert len(tipo.lajes) == n
+    planta.cancelar()
+
+
+def test_contorno_desenhado_comeca_no_canto_de_um_vazio(janela_planta, qtbot):
+    """Revisão J.3 (M1): o primeiro vértice no canto de um vazio (eixo das vigas, snap no vértice) começa o contorno
+    em vez de escolher o vazio; só o clique dentro escolhe. Sacada de 1,5 m encostada na viga do lado de baixo do
+    vazio: retângulo de (x0; y0) a (x0 + 2; y0 − 1,5), área 3 m² à mão, sem área em comum com as lajes."""
+    from estructo.geometria import poligonos as pg
+    janela, planta, ed, tipo = janela_planta
+    removida = tipo.lajes.pop(0)                          # abre um vazio
+    planta.redesenhar()
+    c = pg.centroide(removida.contorno)
+    vazio = next(v for v in planta.vazios if pg.ponto_no_poligono(c, v) == pg.DENTRO)
+    x0 = min(p[0] for p in vazio)
+    y0 = min(p[1] for p in vazio)
+    canto = next(p for p in vazio if abs(p[0] - x0) < 1e-6 and abs(p[1] - y0) < 1e-6)
+    n = len(tipo.lajes)
+    janela.iniciar_comando("modelagem.laje")
+    janela.barra_opcoes.campos["h"].definir_valor(0.10)
+    planta.ponto_escolhido(canto)
+    assert planta.vazio_escolhido is None and planta.pontos_viga == [canto]
+    for p in ((x0 + 2.0, y0), (x0 + 2.0, y0 - 1.5), (x0, y0 - 1.5)):
+        planta.ponto_escolhido(p)
+    assert planta.confirmar_vazio()
+    planta.ponto_escolhido((x0 + 1.0, y0 - 0.75))
+    assert len(tipo.lajes) == n + 1
+    assert abs(pg.area_assinada(tipo.lajes[-1].contorno)) == pytest.approx(3.0)
+    planta.cancelar()

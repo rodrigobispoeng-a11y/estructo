@@ -42,7 +42,10 @@ def montar(pasta: Path) -> list[Path]:
     """Uma imagem por vista: faixa de título, VTK à esquerda, three.js à direita (metade do tamanho cada)."""
     from PySide6.QtCore import QRect, Qt
     from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter
-    QGuiApplication.instance() or QGuiApplication(["capturas", "-platform", "offscreen"])
+    # no Windows o "offscreen" do Qt não acha as fontes do sistema (texto sai em quadradinhos): usa o padrão,
+    # que também não abre janela para montar imagens
+    args = ["capturas"] if sys.platform == "win32" else ["capturas", "-platform", "offscreen"]
+    QGuiApplication.instance() or QGuiApplication(args)
     infos = {}
     for nome in ("vtk", "three"):
         arq = pasta / f"{nome}.json"

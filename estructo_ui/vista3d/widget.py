@@ -16,7 +16,7 @@ a cena, os modos e a câmera continuam funcionando.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget
 
 from estructo.cena3d import MODOS, CaixaCorte, Cena3D, PlanoCorte
@@ -121,44 +121,48 @@ class Vista3D(QWidget):
             b.clicked.connect(lambda _c=False, k=chave: self.vista_padrao(k))
             self.barra.addWidget(b)
             self.botoes[chave] = b
-        self.barra.addSeparator()
-        self.ortogonal = QToolButton()
-        self.ortogonal.setText("Ortogonal")
-        self.ortogonal.setObjectName("vista3d_ortogonal")
-        self.ortogonal.setCheckable(True)
-        self.ortogonal.toggled.connect(self.definir_ortogonal)
-        self.barra.addWidget(self.ortogonal)
         enquadrar = QToolButton()
         enquadrar.setText("Enquadrar")
         enquadrar.setObjectName("vista3d_enquadrar")
         enquadrar.clicked.connect(lambda: self.enquadrar())
         self.barra.addWidget(enquadrar)
+        # PLA-40: a projeção é um botão só, que mostra a atual e alterna ao clicar
+        self.ortogonal = QToolButton()
+        self.ortogonal.setObjectName("vista3d_ortogonal")
+        self.ortogonal.setCheckable(True)
+        self.ortogonal.setToolTip("Projeção: clique para alternar entre perspectiva e ortogonal")
+        self.ortogonal.toggled.connect(self.definir_ortogonal)
+        self._rotular_projecao()
+        self.barra.addWidget(self.ortogonal)
         self.barra.addSeparator()
-        self.comandos: dict[str, QToolButton] = {}
+        # PLA-40: Ocultar, Isolar, Mostrar tudo, Transparência e Cor num grupo de visibilidade
+        self.visibilidade = QToolButton()
+        self.visibilidade.setText("Visibilidade")
+        self.visibilidade.setObjectName("vista3d_visibilidade")
+        self.visibilidade.setToolTip("Ocultar, isolar, transparência e cor dos selecionados nesta vista")
+        self.visibilidade.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu_vis = QMenu(self.visibilidade)
+        self.comandos: dict[str, QAction] = {}
         for chave, rotulo, dica, acao in (
                 ("ocultar", "Ocultar", "Oculta os elementos selecionados nesta vista", self.ocultar_selecao),
                 ("isolar", "Isolar", "Mostra só os elementos selecionados nesta vista", self.isolar_selecao),
                 ("mostrar_tudo", "Mostrar tudo", "Desfaz o ocultar e o isolar desta vista", self.mostrar_tudo),
                 ("transparencia", "Transparência", "Liga ou desliga a transparência dos selecionados",
                  self.alternar_transparencia)):
-            b = QToolButton()
-            b.setText(rotulo)
-            b.setToolTip(dica)
-            b.setObjectName(f"vista3d_{chave}")
-            b.clicked.connect(lambda _c=False, f=acao: f())
-            self.barra.addWidget(b)
-            self.comandos[chave] = b
-        self.cor = QToolButton()
-        self.cor.setText("Cor")
-        self.cor.setToolTip("Cor própria dos elementos selecionados nesta vista")
+            act = menu_vis.addAction(rotulo)
+            act.setToolTip(dica)
+            act.setObjectName(f"vista3d_{chave}")
+            act.triggered.connect(lambda _c=False, f=acao: f())
+            self.comandos[chave] = act
+        self.cor = menu_vis.addMenu("Cor")
         self.cor.setObjectName("vista3d_cor")
-        self.cor.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        menu = QMenu(self.cor)
-        menu.addAction("Escolher cor…", self.escolher_cor)
-        menu.addAction("Cor original", lambda: self.definir_cor_selecao(None))
-        menu.addAction("Todas as cores originais", self.limpar_cores)
-        self.cor.setMenu(menu)
-        self.barra.addWidget(self.cor)
+        self.cor.setToolTip("Cor própria dos elementos selecionados nesta vista")
+        self.cor.addAction("Escolher cor…", self.escolher_cor)
+        self.cor.addAction("Cor original", lambda: self.definir_cor_selecao(None))
+        self.cor.addAction("Todas as cores originais", self.limpar_cores)
+        menu_vis.setToolTipsVisible(True)
+        self.visibilidade.setMenu(menu_vis)
+        self.barra.addWidget(self.visibilidade)
         self.estilos = QToolButton()
         self.estilos.setText("Estilos")
         self.estilos.setToolTip("Estilos de visualização: cor e transparência por tipo, dos selecionados e de todo o "
@@ -167,20 +171,26 @@ class Vista3D(QWidget):
         self.estilos.clicked.connect(lambda: self.pedirEstilos.emit(self))
         self.barra.addWidget(self.estilos)
         self.barra.addSeparator()
-        self.plano_corte = QToolButton()
-        self.plano_corte.setText("Plano de corte")
+        # PLA-40: plano e caixa de corte num grupo (um exclui o outro)
+        self.corte = QToolButton()
+        self.corte.setText("Corte")
+        self.corte.setObjectName("vista3d_corte")
+        self.corte.setToolTip("Plano de corte ou caixa de corte")
+        self.corte.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu_corte = QMenu(self.corte)
+        self.plano_corte = menu_corte.addAction("Plano de corte")
         self.plano_corte.setToolTip("Corte horizontal no topo do pavimento ativo (arraste o plano para mover)")
         self.plano_corte.setObjectName("vista3d_plano_corte")
         self.plano_corte.setCheckable(True)
         self.plano_corte.toggled.connect(self.definir_plano_corte)
-        self.barra.addWidget(self.plano_corte)
-        self.caixa_corte = QToolButton()
-        self.caixa_corte.setText("Caixa de corte")
+        self.caixa_corte = menu_corte.addAction("Caixa de corte")
         self.caixa_corte.setToolTip("Caixa em volta do que aparece (arraste as faces para recortar)")
         self.caixa_corte.setObjectName("vista3d_caixa_corte")
         self.caixa_corte.setCheckable(True)
         self.caixa_corte.toggled.connect(self.definir_caixa_corte)
-        self.barra.addWidget(self.caixa_corte)
+        menu_corte.setToolTipsVisible(True)
+        self.corte.setMenu(menu_corte)
+        self.barra.addWidget(self.corte)
         self.separador_em_janela = self.barra.addSeparator()
         self.em_janela = QToolButton()
         self.em_janela.setText("Janela própria")
@@ -535,10 +545,15 @@ class Vista3D(QWidget):
         self.ortogonal.blockSignals(True)
         self.ortogonal.setChecked(cam.ortogonal)
         self.ortogonal.blockSignals(False)
+        self._rotular_projecao()
         self.desenhar()
+
+    def _rotular_projecao(self) -> None:
+        self.ortogonal.setText("Ortogonal" if self.ortogonal.isChecked() else "Perspectiva")
 
     def definir_ortogonal(self, ortogonal: bool) -> None:
         from dataclasses import replace
+        self._rotular_projecao()
         self.cena.camera = replace(self.renderer.camera(), ortogonal=ortogonal)
         self.cena.enquadrar()
         self.desenhar()
@@ -553,8 +568,16 @@ class Vista3D(QWidget):
         self.desenhar()
 
     def desenhar(self) -> None:
+        self._rotular_corte()
         if not self.fechada:
             self.renderer.desenhar()
+
+    def _rotular_corte(self) -> None:
+        """PLA-40: o grupo Corte mostra qual corte está ligado (afundado e com o nome)."""
+        ativo = "plano" if self.plano_corte.isChecked() else "caixa" if self.caixa_corte.isChecked() else ""
+        self.corte.setCheckable(bool(ativo))
+        self.corte.setChecked(bool(ativo))
+        self.corte.setText(f"Corte: {ativo}" if ativo else "Corte")
 
     def closeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
         self.fechar()

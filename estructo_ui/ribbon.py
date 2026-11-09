@@ -238,7 +238,8 @@ ETAPAS: tuple[Etapa, ...] = (
         AbaRibbon("Lajes", (
             GrupoRibbon("Criar", (_g("modelagem.laje", "Laje", "laje"),
                                   _p("modelagem.abertura", "Abertura", "abertura_laje", palavras=("furo", "shaft", "recorte")),
-                                  _p("lajes.furo_capa", "Furo em capa", "furo_capa"))),
+                                  _p("lajes.furo_capa", "Furo em capa", "furo_capa"),
+                                  _p("lajes.bordo", "Fechamento de bordo", "bordo", palavras=("borda livre", "bordo")))),
             GrupoRibbon("Dados", (_g("lajes.dados", "Dados da laje", "dados_laje", palavras=("espessura", "DFS", "seção")),
                                   _p("lajes.carregamentos", "Carregamentos", "cargas_laje"),
                                   _p("lajes.vinculacoes", "Vinculações", "vinculacoes", palavras=("engaste", "fechamento de bordo")))),

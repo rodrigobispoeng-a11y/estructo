@@ -18,7 +18,7 @@ from estructo.modelo.emissao import Folha, validar_folha
 from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranchas
 from estructo.modelo.registro_processamento import RegistroProcessamento, validar_registro
 from estructo.modelo.vento import Vento, validar_vento
-from estructo.modelo.elementos import Abertura, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
+from estructo.modelo.elementos import Abertura, FechamentoBordo, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.titulos import PadraoTitulo, padroes_iniciais
 from estructo.vistas import ModeloVista, modelos_iniciais, validar_modelos
 from estructo.estilo3d import EstiloVisualizacao
@@ -122,6 +122,7 @@ class Pavimento:
     vigas: list[Viga] = field(default_factory=list)   # vigas desta planta (D.2K)
     lajes: list[Laje] = field(default_factory=list)   # lajes desta planta (H.1)
     aberturas: list[Abertura] = field(default_factory=list)   # aberturas nas lajes desta planta (H.1)
+    bordos: list[FechamentoBordo] = field(default_factory=list)   # fechamentos de bordo desta planta (J.2f)
     cortes: list[CortePlanta] = field(default_factory=list)   # cortes rebatidos desenhados nesta planta (J.1c)
 
 
@@ -436,7 +437,7 @@ class Projeto:
             ids.extend(p.id for p in e.pavimentos)
             ids.extend(pl.id for pl in e.pilares if isinstance(pl.id, str))
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
-                ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas) if isinstance(x.id, str))
+                ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos) if isinstance(x.id, str))
         for lista in (self.materiais, self.secoes, self.criterios, self.regioes):
             ids.extend(x.id for x in lista)
         return ids

@@ -272,3 +272,82 @@ def test_laje_pelo_clique_no_vazio(janela_planta, qtbot):
     assert len(tipo.lajes) == n
     planta.cancelar()
     assert planta.comando is None and not janela.barra_opcoes.ativo
+
+
+# --- J.2f: fechamento de bordo (PLA-27) -----------------------------------------------------------------------
+def test_bordo_fecha_o_painel_para_o_vazio():
+    """Três vigas em U (0;0)–(4;0), (4;0)–(4;3), (0;0)–(0;3) não fecham painel; o fechamento de bordo (0;3)–(4;3)
+    fecha o retângulo 4×3: um vazio de área 12 m² (à mão), e o bordo conta como lado em vigas_do_painel."""
+    from estructo.geometria import poligonos as pg
+
+    def fig(i, tipo, eixo):
+        return SimpleNamespace(elemento_id=i, tipo=tipo, camada="ativo", eixo=eixo, contornos=())
+    u = [fig("V1", "Viga", ((0, 0), (4, 0))), fig("V2", "Viga", ((4, 0), (4, 3))), fig("V3", "Viga", ((0, 0), (0, 3)))]
+    assert pl.vazios(u) == []
+    com_bordo = u + [fig("B1", "Bordo", ((0, 3), (4, 3)))]
+    vazios = pl.vazios(com_bordo)
+    assert len(vazios) == 1 and abs(pg.area(vazios[0])) == pytest.approx(12.0)
+    assert sorted(pl.vigas_do_painel(com_bordo, vazios[0])) == ["B1", "V1", "V2", "V3"]
+
+
+def test_bordo_por_cliques_salva_e_apaga(janela_planta, tmp_path):
+    """Comando Fechamento de bordo: cliques como na viga, Enter conclui; a planta desenha a linha tracejada; o bordo
+    vai e volta pelo arquivo; selecionar e Delete apaga; Ctrl+Z desfaz."""
+    from estructo.modelo import arquivo
+    janela, planta, ed, tipo = janela_planta
+    assert janela.iniciar_bordo() and planta.comando == "bordo"
+    planta.ponto_escolhido((30.0, 40.0))
+    planta.ponto_escolhido((34.0, 40.0))
+    planta.ponto_escolhido((34.0, 43.0))
+    assert planta.concluir_viga()
+    assert len(tipo.bordos) == 1 and tipo.bordos[0].pontos == [(30.0, 40.0), (34.0, 40.0), (34.0, 43.0)]
+    bordo = tipo.bordos[0]
+    assert bordo.nome == "B1" and planta.comando == "bordo"
+    assert any(f.tipo == "Bordo" and f.elemento_id == bordo.id for f in planta.figuras)
+    assert [i for i in planta.cena.items() if i.data(1) == "linha_bordo"]
+    caminho = arquivo.salvar(janela.projeto, tmp_path / "b.estr")
+    lido = arquivo.abrir(caminho)
+    pav = next(p for p in lido.edificios[0].pavimentos if p.id == tipo.id)
+    assert [(b.id, b.nome, b.pontos) for b in pav.bordos] == [(bordo.id, "B1", bordo.pontos)]
+    planta.cancelar()
+    janela._selecionar_do_3d(frozenset({bordo.id}))
+    assert janela.apagar_selecao() and tipo.bordos == []
+    janela.pilha_desfazer.undo()
+    assert [b.id for b in tipo.bordos] == [bordo.id]
+
+
+def test_laje_no_painel_fechado_por_bordo_e_template_sem_bordos(janela_planta):
+    """Ponta a ponta (revisão J.2f M1): três vigas em U lançadas por cliques e o fechamento de bordo no quarto lado
+    formam um vazio; a laje lançada nele é aceita, tem o bordo entre os lados do contorno e o projeto valida sem
+    erro. O template do edifício não leva os bordos (M2)."""
+    from estructo.geometria import poligonos as pg
+    from estructo.modelo import ERRO, validar
+    from estructo.modelo import template_edificio as te
+    janela, planta, ed, tipo = janela_planta
+    janela.iniciar_comando("modelagem.viga")
+    for a, b in (((50.0, 40.0), (54.0, 40.0)), ((54.0, 40.0), (54.0, 43.0)), ((50.0, 40.0), (50.0, 43.0))):
+        planta.ponto_escolhido(a)
+        planta.ponto_escolhido(b)
+        planta.concluir_viga()
+    planta.cancelar()
+    assert not any(pg.ponto_no_poligono((52.0, 41.5), v) == pg.DENTRO for v in planta.vazios)   # U aberto
+    janela.iniciar_bordo()
+    planta.ponto_escolhido((50.0, 43.0))
+    planta.ponto_escolhido((54.0, 43.0))
+    planta.concluir_viga()
+    planta.cancelar()
+    bordo = tipo.bordos[-1]
+    vazio = next(v for v in planta.vazios if pg.ponto_no_poligono((52.0, 41.5), v) == pg.DENTRO)
+    assert abs(pg.area(vazio)) == pytest.approx(12.0)
+    n = len(tipo.lajes)
+    janela.iniciar_comando("modelagem.laje")
+    janela.barra_opcoes.campos["h"].definir_valor(0.10)
+    planta.ponto_escolhido((52.0, 41.5))
+    planta.confirmar_vazio()
+    planta.ponto_escolhido((52.0, 41.5))
+    assert len(tipo.lajes) == n + 1
+    laje = tipo.lajes[-1]
+    assert bordo.id in laje.vigas_contorno and len(laje.vigas_contorno) == 4
+    assert not [p for p in validar(janela.projeto) if p.severidade == ERRO]
+    modelo = te.do_projeto(janela.projeto, ed)
+    assert all(p.bordos == [] for p in modelo.edificio.pavimentos)

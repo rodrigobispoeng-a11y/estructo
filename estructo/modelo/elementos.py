@@ -164,6 +164,17 @@ class Laje:
 
 
 @dataclass
+class FechamentoBordo:
+    """Fechamento de bordo (J.2f, PLA-27): linha que fecha o contorno da laje onde não há viga (borda livre).
+    Entra no arranjo dos painéis como o eixo de uma viga, mas não é barra nem tem seção."""
+    nome: str = "B1"
+    id: str = field(default_factory=_novo_id)
+    pontos: list[tuple[float, float]] = field(default_factory=list)       # m
+    revisao: int = 0
+    excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
+
+
+@dataclass
 class Abertura:
     """Abertura (shaft, passagem) hospedada numa laje da mesma planta (H.1). Diferente do furo,
     que é parte do contorno da laje, a abertura é um elemento com ID próprio."""
@@ -233,13 +244,13 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         for lc in pilar.lances:
             lc.pavimento_id = mapa_pavimentos.get(lc.pavimento_id, "")
     for pav in edificio.pavimentos:
-        for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas):
+        for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos):
             antigo, elemento.id = elemento.id, _novo_id()
             mapa[antigo] = elemento.id
     def _chave(chave: str) -> str:
         pav_id, _, n = chave.partition("#")
         return f"{mapa_pavimentos.get(pav_id, '')}#{n}"
-    for elemento in (*edificio.pilares, *(x for pv in edificio.pavimentos for x in (*pv.vigas, *pv.lajes, *pv.aberturas))):
+    for elemento in (*edificio.pilares, *(x for pv in edificio.pavimentos for x in (*pv.vigas, *pv.lajes, *pv.aberturas, *pv.bordos))):
         if isinstance(elemento.excecoes, dict):      # H.3: a chave leva o id da planta
             elemento.excecoes = {_chave(k): v for k, v in elemento.excecoes.items()}
     for pav in edificio.pavimentos:
@@ -296,6 +307,10 @@ def construir_laje(dados: dict[str, Any], construir) -> Laje:
 
 def construir_abertura(dados: dict[str, Any], construir) -> Abertura:
     return construir(Abertura, _geometria_do_arquivo(dados), "abertura")
+
+
+def construir_bordo(dados: dict[str, Any], construir) -> FechamentoBordo:
+    return construir(FechamentoBordo, _geometria_do_arquivo(dados), "bordo")
 
 
 # --- validação ---------------------------------------------------------------------------------
@@ -509,7 +524,7 @@ def validar_relacoes(edificio, base: str) -> list:
     # ID repetido é acusado no projeto inteiro (Projeto.todos_os_ids); aqui, só o ID vazio
     pares = [(pl.id, f"{base}.pilares[{k}]") for k, pl in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
-        for nome_lista in ("vigas", "lajes", "aberturas"):
+        for nome_lista in ("vigas", "lajes", "aberturas", "bordos"):
             pares += [(x.id, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for ident, caminho in pares:
         if not isinstance(ident, str) or not ident:
@@ -517,7 +532,7 @@ def validar_relacoes(edificio, base: str) -> list:
     # revisão: inteiro ≥ 0 (H.1)
     elementos = [(x, f"{base}.pilares[{k}]") for k, x in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
-        for nome_lista in ("vigas", "lajes", "aberturas"):
+        for nome_lista in ("vigas", "lajes", "aberturas", "bordos"):
             elementos += [(x, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for x, caminho in elementos:
         if not isinstance(x.revisao, int) or isinstance(x.revisao, bool) or x.revisao < 0:
@@ -546,6 +561,7 @@ def validar_relacoes(edificio, base: str) -> list:
     for k, pav in enumerate(edificio.pavimentos):
         bp = f"{base}.pavimentos[{k}]"
         vigas = {v.id: v for v in pav.vigas}
+        bordos = {b.id for b in pav.bordos}      # J.2f: o fechamento de bordo também é lado do contorno da laje
         lajes = {lj.id: lj for lj in pav.lajes}
         for j, viga in enumerate(pav.vigas):
             bv = f"{bp}.vigas[{j}].apoios"
@@ -567,7 +583,7 @@ def validar_relacoes(edificio, base: str) -> list:
             if len(set(laje.vigas_contorno)) != len(laje.vigas_contorno):
                 p.append(Problema(ERRO, bl, f"{laje.nome}: viga do contorno repetida."))
             for ident in laje.vigas_contorno:
-                if ident not in vigas:
+                if ident not in vigas and ident not in bordos:
                     p.append(Problema(ERRO, bl, f"{laje.nome}: viga do contorno inexistente nesta planta "
                                                 f"({ident or 'vazio'})."))
         for j, abertura in enumerate(pav.aberturas):
@@ -636,6 +652,9 @@ def elementos_fisicos(edificio) -> list[ElementoFisico]:
             saida.append(ElementoFisico(abertura.id, abertura.revisao, "Abertura", abertura.nome, (pav.id,),
                                         tuple(abertura.contorno), (None,), (), (("laje", abertura.laje_id),),
                                         abertura))
+        for bordo in pav.bordos:                      # J.2f: sem seção nem material; só a linha
+            saida.append(ElementoFisico(bordo.id, bordo.revisao, "FechamentoBordo", bordo.nome, (pav.id,),
+                                        tuple(bordo.pontos), (None,), (), (), bordo))
     return saida
 
 
@@ -644,7 +663,7 @@ def indice_por_id(edificio) -> dict[str, ElementoFisico]:
 
 
 def dependentes(edificio, ident: str) -> list[ElementoFisico]:
-    """Elementos que apontam para `ident` (vigas apoiadas, lajes contornadas, aberturas hospedadas).
+    """Elementos que apontam para `ident` (vigas apoiadas, lajes contornadas por vigas ou bordos, aberturas hospedadas).
     O H.2 usa para recusar ou propagar a remoção."""
     return [e for e in elementos_fisicos(edificio) if any(alvo == ident for papel, alvo in e.relacoes
                                                           if papel not in ("nasce_em", "morre_em"))]

@@ -6,6 +6,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.2f: fechamento de bordo (PLA-27)
+- Elemento novo `FechamentoBordo` (nome B1…, pontos, revisão, exceções do H.3) na lista `bordos` do pavimento: entra
+  no arquivo (tabela de objetos, tipo "Bordo"; sem mudança de esquema), nos comandos (criar, alterar, mover, copiar,
+  apagar, desfazer), no pavimento-tipo e na validação de IDs e revisões.
+- Planta: linha tracejada vermelha; faixa de 2 cm só para clique e seleção. Entra no arranjo dos painéis como o eixo de
+  uma viga (`planta.vazios`, `vigas_do_painel`): um balanço fechado por bordo vira vazio e aceita laje (J.2e).
+- Comando Lajes › Criar › Fechamento de bordo: cliques como na viga (Enter ou botão direito conclui, U, Esc).
+- Testes: painel em U fechado pelo bordo (área 12 m² à mão), lançar, salvar e abrir, apagar e desfazer. Captura
+  `docs/capturas/J.2f-bordo.png`. Ícone novo `bordo.svg`.
+- Revisor: reprovado na rodada 1 (M1 laje no painel do bordo recusada pela validação; M2 template levava os bordos),
+  aprovado na 2: o bordo vale como lado do contorno da laje, entra no índice de elementos e o template o limpa; teste
+  de ponta a ponta (U de vigas + bordo + laje). Suíte 1150 verde.
+- Fica para depois: o bordo no modelo analítico (borda livre da laje) e no 3D.
+
 ## 09/11/2026 — J.2e: laje pelo vazio (PLA-27)
 - Comando Laje liga o lançamento na planta: clique no vazio (painel fechado por vigas, com o X) o marca; Enter ou
   botão direito confirma; o "h=" segue o cursor com uma cruz e o clique dentro do contorno cria a laje com o h da

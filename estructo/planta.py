@@ -43,7 +43,7 @@ SITUACOES_PILAR = ("passa", "nasce", "morre")
 @dataclass(frozen=True)
 class Figura:
     elemento_id: str
-    tipo: str                               # "Pilar", "Viga", "Laje", "Abertura"
+    tipo: str                               # "Pilar", "Viga", "Laje", "Abertura", "Bordo"
     nome: str
     contornos: tuple[tuple[Ponto, ...], ...]   # anti-horários; viga = um por trecho
     furos: tuple[tuple[Ponto, ...], ...] = ()
@@ -342,6 +342,23 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
     return saida
 
 
+LARGURA_BORDO = 0.02      # m: faixa de clique do fechamento de bordo (a linha é o eixo)
+
+
+def _figuras_bordos(pavimento, camada: str) -> list[Figura]:
+    """Fechamento de bordo (J.2f): o eixo é a linha; a faixa estreita em volta só serve ao clique e à seleção."""
+    from estructo.modelo import pavimento_tipo as pt
+    saida = []
+    for bordo in getattr(pavimento, "bordos", []):
+        b = pt.resolver(bordo, pavimento.id, 1)
+        pontos = tuple((float(x), float(y)) for x, y in b.pontos)
+        trechos = tuple(_anti_horario(faixa_viga(p, q, LARGURA_BORDO)) for p, q in zip(pontos, pontos[1:])
+                        if math.dist(p, q) > pg.TOL)
+        if trechos:
+            saida.append(Figura(bordo.id, "Bordo", bordo.nome, trechos, camada=camada, eixo=pontos))
+    return saida
+
+
 def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADRAO) -> list[Figura]:
     """Figuras da planta do pavimento: as do ativo e as dos vizinhos esmaecidos. Ordem de desenho: vizinhos,
     lajes, aberturas, vigas, pilares."""
@@ -351,7 +368,7 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     saida: list[Figura] = []
     for camada, viz in vizinhos_do_pavimento(edificio, pavimento_id, vizinhos):
         saida += _figuras_lajes(viz, camada) + _figuras_vigas(viz, camada)
-    saida += _figuras_lajes(pavimento, "ativo")
+    saida += _figuras_lajes(pavimento, "ativo") + _figuras_bordos(pavimento, "ativo")
     vigas = _figuras_vigas(pavimento, "ativo")
     pilares = _figuras_pilares(edificio, pavimento)
     vigas = [replace(f, apoios=apoios_da_viga(f, vigas, pilares)) for f in vigas]
@@ -641,7 +658,7 @@ def vigas_do_painel(figuras: Sequence[Figura], painel: Sequence[Ponto], tol: flo
     lados = list(zip(painel, list(painel[1:]) + [painel[0]]))
     saida = []
     for f in figuras:
-        if f.camada != "ativo" or f.tipo != "Viga" or len(f.eixo) < 2:
+        if f.camada != "ativo" or f.tipo not in ("Viga", "Bordo") or len(f.eixo) < 2:
             continue
         for c, d in zip(f.eixo, f.eixo[1:]):
             if any(_sobrepoe(a, b, c, d, tol) for a, b in lados):
@@ -665,8 +682,9 @@ def _sobrepoe(a, b, c, d, tol: float) -> bool:
 
 
 def vazios(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
-    """Painéis do pavimento ativo fechados por vigas e sem laje lançada (o TQS desenha um X de canto a canto)."""
-    eixos = [f.eixo for f in figuras if f.camada == "ativo" and f.tipo == "Viga" and len(f.eixo) > 1]
+    """Painéis do pavimento ativo fechados por vigas (e fechamentos de bordo, J.2f) e sem laje lançada (o TQS desenha
+    um X de canto a canto)."""
+    eixos = [f.eixo for f in figuras if f.camada == "ativo" and f.tipo in ("Viga", "Bordo") and len(f.eixo) > 1]
     lajes = [f.contornos[0] for f in figuras if f.camada == "ativo" and f.tipo == "Laje"]
     return [p for p in paineis(eixos) if not any(_area_em_comum(p, laje) for laje in lajes)]
 

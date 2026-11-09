@@ -817,7 +817,7 @@ class JanelaPrincipal(QMainWindow):
     def _elemento_fora_da_arvore(self, ident: str):
         for e in self.projeto.edificios if self.projeto else ():
             for pav in e.pavimentos:
-                for lista in (pav.lajes, pav.aberturas):
+                for lista in (pav.lajes, pav.aberturas, pav.bordos):
                     obj = next((o for o in lista if o.id == ident), None)
                     if obj is not None:
                         return obj
@@ -1064,7 +1064,11 @@ class JanelaPrincipal(QMainWindow):
                 "captura": valores.get("captura") or "Vértice", "tem_secao": bool(b and h)}
 
     def _lancar(self, tipo: str, pontos) -> None:
-        """Clique na planta no comando Pilar ou Viga: cria o elemento com as opções da barra, sem sair do comando."""
+        """Clique na planta no comando Pilar ou Viga: cria o elemento com as opções da barra, sem sair do comando.
+        Fechamento de bordo (J.2f): só os pontos, sem opções."""
+        if tipo == "Bordo":
+            self._lancar_bordo(pontos)
+            return
         op = self._opcoes_do_lancamento()
         if not op:
             return
@@ -1086,6 +1090,32 @@ class JanelaPrincipal(QMainWindow):
             criado = self.inserir_viga(ajustar_viga, selecionar=False)
         if criado is not None:
             self.statusBar().showMessage(f"{criado.nome} lançado; clique para o próximo (Esc encerra)", 4000)
+
+    def iniciar_bordo(self) -> bool:
+        """J.2f (PLA-27): fechamento de bordo por cliques na planta, como a viga (botão direito ou Enter conclui, U
+        desfaz o vértice, Esc sai); fecha o contorno da laje onde não há viga."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            self.statusBar().showMessage("Abra o modelador na planta para desenhar o fechamento de bordo", 4000)
+            return False
+        planta.iniciar_lancamento("Bordo")
+        self.statusBar().showMessage("Fechamento de bordo: clique os pontos; botão direito ou Enter conclui", 6000)
+        return True
+
+    def _lancar_bordo(self, pontos) -> bool:
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta else None
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e else None
+        if pav is None:
+            return False
+        bordo = el.FechamentoBordo(nome=proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [],
+                                                                      "Bordo"), [b.nome for b in pav.bordos]),
+                                   pontos=[(float(x), float(y)) for x, y in pontos])
+        if not self._executar_dominio(criar(e, bordo, pav.id)):
+            return False
+        self.statusBar().showMessage(f"{bordo.nome} lançado; o vazio fechado já aceita laje", 4000)
+        return True
 
     def _lancar_laje(self, planta, contorno, posicao) -> bool:
         """J.2e (PLA-27): laje no vazio confirmado, com o h da barra e o título onde o usuário clicou (deslocamento em
@@ -2361,6 +2391,7 @@ class JanelaPrincipal(QMainWindow):
         # J.1o (PLA-45): renumerar pelo CG
         r.definir_acao("pilares.renumerar", lambda: self.renumerar("Pilar"))
         r.definir_acao("editar.mover", self.mover_selecao)
+        r.definir_acao("lajes.bordo", self.iniciar_bordo)
         r.definir_acao("editar.copiar", self.copiar_selecao)
         r.definir_acao("editar.colar", self.colar)
         r.definir_acao("modelagem.numeracao", lambda: self._mostrar_menu(self.menu_renumerar(), "modelagem.numeracao"))

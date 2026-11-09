@@ -97,7 +97,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
 - [x] H.4 Revisões e snapshots imutáveis (PLANEJAMENTO 8.3): cada comando confirmado avança a revisão; um snapshot congelado da revisão r não muda quando o modelo vai a r+1; teste de que um resultado de r42 é identificado como r42 com o modelo em r43
 - [x] H.4b Diferenças alimentando a invalidação: é o item G.1 (PRC-03, PRC-04), feito aqui; forma alterada marca processamento e pranchas como desatualizados, com teste de invalidação
 - [x] H.4c [validação] Especificação do modelo analítico desde o G01 (PLANEJAMENTO 16): é o K.1, adiantado para cá
-- [ ] H.5 Arquivo de projeto pelo ADR-0004 (depois de aprovado): gravar e abrir, gravação atômica, recuperação depois de queda, migração do JSON provisório mantendo os IDs, medição no edifício sintético de 10 pavimentos; compactar e restaurar modelo (G.15, FER-01)
+- [x] H.5 Arquivo de projeto pelo ADR-0004 (depois de aprovado): gravar e abrir, gravação atômica, recuperação depois de queda, migração do JSON provisório mantendo os IDs, medição no edifício sintético de 10 pavimentos; compactar e restaurar modelo (G.15, FER-01)
 - [ ] H.6 [validação] Aceite do G01: roteiro em `docs/TESTAR.md`
 
 ## Fase I — G02: renderer 3D e vista 3D do modelo
@@ -152,4 +152,4 @@ Especificação em `docs/interface/PEDIDOS-07-11-2026.md`. Cada item entra no ga
 - [ ] G.12 (G10) Memorial de cálculo gerado do modelo e editável, com dados, capturas e informações do projeto (MEM-01, PLANEJAMENTO 7.4)
 - [ ] G.13 (15.2) Aba BIM com sobreposição e manipulação de plantas e IFC de várias disciplinas (BIM-01)
 - [ ] G.14 (G13) Geotecnia (sondagens, muros de arrimo pelo MuroCalc, cortinas de estacas) e Protensão de vigas isoladas (VigaCalc/FNSvigas), depois do inventário E.1 (TIP-02, TIP-03)
-- [ ] G.15 (G01, feito no H.5) Compactar e restaurar modelo, depois do ADR de persistência (FER-01)
+- [x] G.15 (G01, feito no H.5) Compactar e restaurar modelo, depois do ADR de persistência (FER-01)

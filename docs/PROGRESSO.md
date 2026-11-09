@@ -11,6 +11,38 @@ de Q1 a Q5 (sinais internos com conversão para "positivo traciona embaixo"; eix
 rígido vertical, D-22; diafragma por inércia lateral elevada no perfil de validação e mestre–escravo como
 alternativa; gerador na ordem pórtico → grelha → transferência; pilar nascendo em laje como carga na grelha).
 
+## 09/11/2026 — H.5: arquivo de projeto `.estructo` (ADR-0004) e compactar/restaurar (G.15, FER-01)
+- `estructo/modelo/arquivo.py` (sem Qt): banco SQLite com manifesto (formato, esquema 1, unidades do ADR-0001,
+  referencial, norma, revisão), projeto, edifícios, pavimentos, uma linha por elemento físico (tipo, pavimento,
+  revisão, dados), diferenças confirmadas e blobs. A leitura monta o dicionário e passa pela leitura estrita do
+  `arquivo_provisorio` (campo desconhecido é erro).
+- Gravação atômica: temporário na mesma pasta + `os.replace`; número não finito ou ID repetido falha antes de tocar
+  o disco. `ArquivoProjeto`: arquivo de trabalho local, `gravar` só as linhas que mudaram numa transação, `salvar`
+  por `backup()`; `de_arquivo` copia o arquivo aberto (já migrado) e mantém diferenças e resultados.
+  `recuperar` reabre o trabalho depois de queda, inclusive com transação interrompida (journal desfeito).
+- Migração: `MIGRACOES` por versão, aplicada numa cópia em memória (abrir não muda o disco); projeto com folha
+  emitida pede confirmação. JSON provisório é importado com os mesmos IDs.
+- Compactar/restaurar: resultados `*.npy` da pasta `<projeto>-resultados` vão para `blobs` (por nome, com SHA-256);
+  restaurar confere todos os hashes e nomes antes de escrever. Menu Ferramentas › Compactar e Restaurar funcionam.
+- Janela: abrir e salvar no `.estructo`; abrir aceita o `.estructo.json` (importa e pede o nome no primeiro Salvar).
+- Medição no edifício sintético (10 pavimentos × 20 pilares × 30 vigas × 15 lajes, máquina da nuvem, SQLite 3.53.1):
+  salvar 36 ms, abrir 49 ms, gravar uma alteração 10 ms, copiar o trabalho 6 ms, reabrir 12 ms. Falta medir no
+  Predator e registrar a versão do SQLite do Python 3.13 do Windows (limite do ADR: 200 ms por alteração).
+- Testes: `tests/test_arquivo_projeto.py` (ida e volta por igualdade com cópia profunda; contagens à mão) e o teste de
+  compactar/restaurar pela janela em `tests/test_menu_ferramentas.py`.
+- Revisor: rodada 1 REPROVADO (caminho com `#`/`?`/`%` quebrava a URI; recuperação falhava com journal pendente; ID
+  repetido perdia dados ao salvar; resultados iguais se perdiam no compactar; `de_arquivo` apagava diferenças e
+  resultados; numpy usado nos testes sem estar nos requisitos), corrigido.
+  Rodada 2 APROVADO.
+- Pendências: o `ArquivoProjeto` ainda não está ligado à janela (o salvar da janela reescreve o arquivo inteiro na
+  pasta do usuário e a recuperação automática da interface continua em JSON provisório); sem nova tentativa quando o
+  OneDrive ou o antivírus seguram o arquivo no `os.replace`; projeto emitido com esquema antigo é recusado na janela
+  se o usuário não confirmar (o ADR pede abrir só para leitura; mais conservador); `compactar` migra sem pedir
+  confirmação; a coluna `revisao` não é conferida contra os dados; JSON importado não marca o projeto como não salvo.
+  Abrir um arquivo com transação interrompida desfaz o journal no próprio arquivo do usuário (é o comportamento
+  correto do SQLite, mas é escrita ao abrir); `criar` e `de_arquivo` apagam um trabalho que tenha sobrado de queda (a
+  janela terá de oferecer `recuperar` antes); mudança futura de esquema sobe `VERSAO_ESQUEMA` com migração.
+
 ## 09/11/2026 — H.4c [validação] (= K.1): especificação do modelo analítico
 - `docs/analise/MODELO-ANALITICO.md`: contrato `AnalysisSnapshot` desde o G01, sem código. Referencial (X, Y em
   planta, Z para cima, cota da instância da planta), unidades do ADR-0001, eixos locais da barra (vetor de

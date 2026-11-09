@@ -57,13 +57,47 @@ class CaixaCorte:
         return tuple(saida)
 
 
-Corte = PlanoCorte | CaixaCorte
+@dataclass(frozen=True)
+class RegiaoCorte:
+    """Região convexa (interseção dos semiespaços dos planos, cada um mantém o lado da normal). J.1q: o corte da
+    planta levado ao 3D (`regiao_do_corte_da_planta`); `titulo` é a letra do corte."""
+    planos_: tuple[PlanoCorte, ...]
+    titulo: str = ""
+    direcao: Vetor = (0.0, 1.0, 0.0)      # para onde se olha o corte (do observador para a profundidade)
+
+    def planos(self) -> tuple[PlanoCorte, ...]:
+        return self.planos_
+
+
+Corte = PlanoCorte | CaixaCorte | RegiaoCorte
 
 
 def planos_do_corte(corte: Corte | None) -> tuple[PlanoCorte, ...]:
     if corte is None:
         return ()
-    return corte.planos() if isinstance(corte, CaixaCorte) else (corte,)
+    return corte.planos() if isinstance(corte, (CaixaCorte, RegiaoCorte)) else (corte,)
+
+
+def regiao_do_corte_da_planta(corte) -> RegiaoCorte:
+    """J.1q (PLA-10, "mostrar no 3D"): o corte da planta (`modelo.CortePlanta`) como região de corte do 3D, em toda a
+    altura. Com d a direção de a → b e n a normal à esquerda de d (lado da profundidade, `CortePlanta.profundidade`):
+    - plano do corte por a, mantém o lado de n (o observador fica do outro lado e olha na direção n);
+    - fundo da caixa de escopo em a + h·n, mantém o lado de −n (só se h > 0; o corte local olha sem limite);
+    - laterais por a (mantém d) e por b (mantém −d): o corte vale só no trecho desenhado.
+    Os pavimentos que aparecem continuam pelo modo do 3D."""
+    ax, ay = corte.a
+    bx, by = corte.b
+    c = math.hypot(bx - ax, by - ay)
+    if c <= 1e-9:
+        raise ValueError("corte sem comprimento")
+    d = ((bx - ax) / c, (by - ay) / c, 0.0)
+    n = (-d[1], d[0], 0.0)
+    a3, b3 = (ax, ay, 0.0), (bx, by, 0.0)
+    planos = [PlanoCorte(a3, n), PlanoCorte(a3, d), PlanoCorte(b3, (-d[0], -d[1], 0.0))]
+    h = float(corte.profundidade)
+    if h > 0:
+        planos.append(PlanoCorte((ax + h * n[0], ay + h * n[1], 0.0), (-n[0], -n[1], 0.0)))
+    return RegiaoCorte(tuple(planos), corte.titulo, n)
 
 
 @dataclass
@@ -396,7 +430,7 @@ class Cena3D:
                     saida.append(p)
                 continue
             cantos = [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
-            if any(self.corte.distancia(c) >= -1e-9 for c in cantos):
+            if all(any(pl.distancia(c) >= -1e-9 for c in cantos) for pl in planos_do_corte(self.corte)):
                 saida.append(p)
         return saida
 
@@ -427,6 +461,30 @@ class Cena3D:
         posicao = tuple(alvo[i] + d[i] / n * 1.5 * diagonal for i in range(3))
         c = self.camera
         self.camera = Camera(alvo, posicao, c.cima, c.ortogonal, c.campo_visao, 1.1 * diagonal)
+        self.renderer.definir_camera(self.camera)
+        return self.camera
+
+    def ver_corte(self, regiao: RegiaoCorte, a, b, profundidade: float = 0.0) -> Camera:
+        """J.1q: liga a região do corte da planta e põe a câmera ortogonal de frente para o plano (olhando na direção
+        do corte, cima = Z). O enquadramento é o trecho a → b na horizontal e as cotas do que fica dentro da região
+        na vertical, com 5 % de folga; o alvo fica no meio da caixa de escopo."""
+        self.cortar(regiao)
+        mostrados = {id(p) for p in self.mostrados()}             # o modo e o ocultar valem no enquadramento
+        caixa = self.caixa([p for p in self.visiveis() if id(p) in mostrados])
+        if caixa is None:
+            caixa = self.caixa()
+        if caixa is None:
+            return self.camera
+        z0, z1 = caixa[2], caixa[5]
+        comprimento = math.dist(a, b)
+        v = regiao.direcao
+        h = max(float(profundidade), 0.0)
+        alvo = ((a[0] + b[0]) / 2 + v[0] * h / 2, (a[1] + b[1]) / 2 + v[1] * h / 2, (z0 + z1) / 2)
+        recuo = 1.5 * math.hypot(comprimento, z1 - z0, h) or 1.0
+        posicao = tuple(alvo[i] - v[i] * recuo for i in range(3))
+        c = self.camera
+        self.camera = Camera(alvo, posicao, (0.0, 0.0, 1.0), True, c.campo_visao,
+                             1.05 * max(z1 - z0, comprimento, 0.5))
         self.renderer.definir_camera(self.camera)
         return self.camera
 

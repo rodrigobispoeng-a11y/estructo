@@ -6,6 +6,27 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.1q: corte da planta no 3D (renderizado) e correções do corte (pedidos das 20h53–20h54)
+- J.1q (PLA-10): `cena3d.RegiaoCorte` (região convexa de planos) e `regiao_do_corte_da_planta` (plano do corte por a
+  mantendo o lado da profundidade, laterais em a e b e, com profundidade, o fundo da caixa de escopo);
+  `Cena3D.ver_corte` liga a região e põe a câmera ortogonal de frente para o plano, enquadrando o trecho e as cotas do
+  que fica dentro (respeitando o modo do 3D). Botão direito no corte: "Mostrar no 3D" (usa o 3D do modelador; sem ele,
+  abre uma janela 3D). Menu Corte do 3D ganhou "Corte da planta" (mostra a letra; desmarcar tira; plano e caixa
+  trocam). Renderizado = esse corte no 3D, hipótese D-40.
+- Pedido das 20h53: no corte, a viga secciona a laje pela face (`corte_rebatido._tirar_faixas`): o trecho da laje na
+  largura cortada de uma viga cujas cotas cruzam as da laje sai; a ponta junto da face não leva interrupção. O teste
+  `test_laje_so_junto_da_viga_com_interrupcao` foi refeito para a especificação nova (oráculo manual recalculado).
+- Pedido das 20h54: o triângulo do símbolo de corte fica na ponta de fora e a letra entre a linha e o triângulo (as
+  medidas do bloco contam do lado de dentro do trecho cheio).
+- Resposta das 20h53: os textos do corte (letras, título e nível) giram com o corte. `sinal_de_leitura` passou à regra
+  dos títulos das vigas (direção de leitura com ângulo em (−90°, 90°]); só muda nos cortes inclinados mais verticais.
+- Testes novos: região e câmera do corte (oráculo manual), menu e janela 3D, laje recortada pela viga, sinal de
+  leitura, triângulo na ponta e textos girados. Capturas: `J.1q-planta_corte_3d.png`, `J.1p-planta_corte_simbolo.png`,
+  `J.1p-planta_corte_nivel.png`.
+- Revisão: 1 M (D-41, vista espelhada nos cortes com sinal de leitura −1, vem do PR #117) depende de escolha do Eng.
+  Rodrigo; menores conferidos (a escala ortogonal é a altura inteira, o VTK recebe a metade).
+- Pendências: geração do corte do edifício inteiro (entra com as folhas); D-40 e D-41 abertas.
+
 ## 09/11/2026 — Símbolos de corte e de nível do Eng. Rodrigo (blocos DXF 1:75)
 - Pedido de 20h40/20h41: usar os blocos enviados (símbolo de corte `_CORTEA` e nível da laje em corte), desenhados em
   cm na escala 1:75, ajustados à escala da vista. Medidas convertidas para mm de papel (cm × 10 / 75) em

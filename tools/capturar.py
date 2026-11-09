@@ -206,6 +206,23 @@ def criar(nome: str):
         planta.enquadrar()
         planta.enquadrar()                              # a planta (com a linha de corte e os símbolos) e o corte
         return janela
+    if nome == "planta_corte_3d":              # J.1q: corte do pavimento mostrado no 3D (renderizado, de frente)
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        planta.acoes_corte["completo"].trigger()
+        for p in ((-1.0, 5.0), (15.0, 5.0), (5.0, 8.0)):
+            planta.ponto_escolhido(p)
+        planta.cancelar()
+        planta.cancelar()
+        janela.resize(1600, 900)
+        janela.show()
+        planta.enquadrar()
+        corte = next(p for p in planta.edificio.pavimentos if p.id == planta.pavimento_ativo).cortes[0]
+        janela._ao_clicar_no_3d(corte.id, False)
+        janela.mostrar_corte_no_3d(corte.id, planta)
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "planta_corte_grips":           # J.1h: corte do edifício escolhido, na cor da seleção, com os grips
         janela = criar("planta")
         planta = janela.abas_centrais.currentWidget().plantas["Planta"]

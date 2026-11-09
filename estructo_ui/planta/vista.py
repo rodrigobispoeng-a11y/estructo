@@ -161,8 +161,8 @@ def _triangulo_do_canto(contorno, canto) -> QPainterPath:
 
 # Símbolos do Eng. Rodrigo (blocos DXF de 09/11/2026, desenhados em cm na escala 1:75): medidas em mm de papel
 # (cm × 10 / 75), que a planta converte pela escala da vista. Corte (bloco _CORTEA): trecho cheio de 60,8 cm, triângulo
-# de 40,2 a 60,6 cm da ponta com 20,5 cm de altura, letra começando a 30 cm da ponta (centro a ~3,1 mm) e 5 cm
-# acima da linha.
+# de 40,2 a 60,6 cm do lado de dentro do trecho com 20,5 cm de altura, letra começando a 30 cm dele (centro a ~3,1 mm)
+# e 5 cm acima da linha; o triângulo fica na ponta de fora (correção do Eng. Rodrigo, 09/11/2026 20h54).
 SIMBOLO_CORTE_MM = {"trecho": 8.11, "tri_ini": 5.36, "tri_fim": 8.08, "tri_altura": 2.73, "letra": 3.1,
                     "texto": 2.67, "folga_letra": 0.67}
 # Nível da laje em corte: triângulo de 15 × 15 cm com a ponta no nível, haste de 7,5 cm, chamada de 67,5 cm, texto de
@@ -666,13 +666,16 @@ class VistaPlanta(QWidget):
             self.itens_corte.append((item, QPen(caneta), item.brush()))
 
         def texto(conteudo: str, centro, altura_mm: float, corte_id: str, tipo_item: str,
-                  esquerda: bool = False) -> None:
+                  esquerda: bool = False, angulo: float = 0.0) -> None:
             t = QGraphicsSimpleTextItem(conteudo)
             t.setFont(fonte)
             t.setBrush(QColor(cores["marcador"]))
             bw, bh = t.boundingRect().width(), t.boundingRect().height()
-            # centrado no ponto; com esquerda, o ponto é o meio da borda esquerda (texto alinhado à esquerda)
-            t.setTransform(QTransform().translate(0.0 if esquerda else -bw / 2, -bh / 2))
+            # centrado no ponto; com esquerda, o ponto é o meio da borda esquerda (texto alinhado à esquerda). Girado
+            # do ângulo do modelo (graus, anti-horário), como os títulos: a tela tem y para baixo, o ângulo vira o
+            # oposto e a última operação escrita é a primeira aplicada (desloca e depois gira)
+            t.setTransform(QTransform().rotate(-angulo).translate(0.0 if esquerda else -bw / 2, -bh / 2))
+            t.setData(3, angulo)
             self._anotacao(t, altura_mm, t.font())
             t.setPos(*centro)
             t.setZValue(Z_ROTULO)
@@ -683,6 +686,7 @@ class VistaPlanta(QWidget):
 
         for corte in list(pav.cortes) + list(self.edificio.cortes):
             a, b = tuple(corte.a), tuple(corte.b)
+            angulo = self.angulo_de_leitura(a, b)       # textos giram com o corte (Eng. Rodrigo, 09/11/2026 20h53)
             secoes = ([] if corte.tipo == "edificio"          # corte do edifício: só a linha e a letra na planta
                       else cr.secoes_do_pavimento(self.edificio, pav.id, a, b, corte.tipo))
             if corte.tipo == "completo" and secoes:
@@ -725,8 +729,7 @@ class VistaPlanta(QWidget):
                     # de 9 mm e o texto "N: +5,02m" de 1,8 mm, 0,45 mm acima da linha (SIMBOLOS_MM)
                     sm = SIMBOLO_NIVEL_MM
                     # a marca fica na ponta da direita do desenho, no sentido de leitura
-                    horizontal = abs(d[0]) >= abs(d[1]) - 1e-12      # vertical: lê-se de baixo para cima
-                    s_u = 1.0 if (d[0] > 0 if horizontal else d[1] > 0) else -1.0
+                    s_u = sinal                                      # u cresce para a direita da leitura
                     ini, fim = (u_ini, u_fim) if s_u > 0 else (u_fim, u_ini)
                     for nivel in cr.niveis_das_lajes(secoes):
                         ponta = fim + s_u * mm(5.0)
@@ -744,11 +747,11 @@ class VistaPlanta(QWidget):
                                                                 chamada + mm(sm["texto"] * 2))])
                         texto(self._texto_nivel_corte(nivel),         # alinhado à esquerda na haste, como no bloco
                               no_desenho(ponta, chamada + mm(sm["folga_texto"] + sm["texto"] / 2)),
-                              sm["texto"], corte.id, "nivel_corte", esquerda=True)
+                              sm["texto"], corte.id, "nivel_corte", esquerda=True, angulo=angulo)
                 umeio = (min(x.u0 for x in secoes) + max(x.u1 for x in secoes)) / 2
                 centro = no_desenho(umeio, z_min - margem * 0.6)          # título embaixo do desenho
                 texto(f"CORTE {corte.titulo}-{corte.titulo}", centro, pl.ALTURAS_TEXTO_MM["titulo"], corte.id,
-                      "titulo_corte")
+                      "titulo_corte", angulo=angulo)
                 # retângulo nulo some no united do Qt: a caixa sai do polígono de todos os cantos (revisor M1)
                 ocupado = QPolygonF([QPointF(*q) for x in fora for q in x.contorno]
                                     + [QPointF(*q) for pontos in vistos for q in pontos]).boundingRect().united(
@@ -787,8 +790,9 @@ class VistaPlanta(QWidget):
             self.cena.addItem(item)
             self.itens_corte.append((item, QPen(linha), item.brush()))
             # símbolo de corte do Eng. Rodrigo (bloco DXF _CORTEA de 09/11/2026, 1:75, em mm de papel): em cada ponta,
-            # um trecho cheio da linha, o triângulo cheio sobre ele apontando para o lado da vista e a letra entre o
-            # triângulo e a ponta, acima da linha (SIMBOLO_CORTE_MM)
+            # um trecho cheio da linha, o triângulo cheio na ponta de fora apontando para o lado da vista e a letra
+            # entre a linha e o triângulo, acima da linha (SIMBOLO_CORTE_MM; as medidas do bloco contam do lado de
+            # dentro do trecho, correção do Eng. Rodrigo de 09/11/2026 20h54)
             sc = SIMBOLO_CORTE_MM
             mm = lambda v: pl.altura_no_modelo(v, self.escala_vista) if v else 0.0     # noqa: E731
             cheia = QPen(QColor(cores["marcador"]), 1.4)
@@ -807,8 +811,10 @@ class VistaPlanta(QWidget):
                 self.cena.addItem(peca)
                 self.itens_corte.append((peca, QPen(cheia), peca.brush()))
                 ponta = QPainterPath()
-                ponta.addPolygon(QPolygonF([QPointF(*em(sc["tri_ini"], 0.0)), QPointF(*em(sc["tri_fim"], 0.0)),
-                                            QPointF(*em((sc["tri_ini"] + sc["tri_fim"]) / 2, sc["tri_altura"]))]))
+                fora = lambda t: sc["trecho"] - t        # noqa: E731  medidas do bloco, de dentro para a ponta
+                ponta.addPolygon(QPolygonF([QPointF(*em(fora(sc["tri_ini"]), 0.0)),
+                                            QPointF(*em(fora(sc["tri_fim"]), 0.0)),
+                                            QPointF(*em(fora((sc["tri_ini"] + sc["tri_fim"]) / 2), sc["tri_altura"]))]))
                 ponta.closeSubpath()
                 tri = QGraphicsPathItem(ponta)
                 tri.setPen(QPen(Qt.PenStyle.NoPen))
@@ -818,8 +824,20 @@ class VistaPlanta(QWidget):
                 tri.setData(2, corte.id)
                 self.cena.addItem(tri)
                 self.itens_corte.append((tri, None, tri.brush()))
-                texto(corte.titulo, em(sc["letra"], sc["folga_letra"] + sc["texto"] / 2), sc["texto"], corte.id,
-                      "titulo_corte")
+                texto(corte.titulo, em(fora(sc["letra"]), sc["folga_letra"] + sc["texto"] / 2), sc["texto"], corte.id,
+                      "titulo_corte", angulo=angulo)
+
+    @staticmethod
+    def angulo_de_leitura(a, b) -> float:
+        """Ângulo (graus, anti-horário, no modelo) dos textos de um corte de a a b: a direção da linha no sentido de
+        leitura da planta (`corte_rebatido.sinal_de_leitura`): mais horizontal, da esquerda para a direita; mais
+        vertical, de baixo para cima. Fica em (−90°, 90°]."""
+        from estructo import corte_rebatido as cr
+        c = math.dist(a, b)
+        if c <= 1e-12:
+            return 0.0
+        s = cr.sinal_de_leitura(a, b)
+        return math.degrees(math.atan2(s * (b[1] - a[1]) / c, s * (b[0] - a[0]) / c))
 
     @staticmethod
     def _bordas_da_vista(x, e: float) -> list[list[tuple[float, float]]]:

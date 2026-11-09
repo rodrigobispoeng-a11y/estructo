@@ -81,26 +81,38 @@ def test_corte_grava_valida_e_fica_fora_das_assinaturas():
 
 def test_laje_so_junto_da_viga_com_interrupcao():
     # viga 15/50 no eixo y = 5 (y 4,925 a 5,075), laje de 12 cm de y 0 a 10, corte x = 2 de y 0 a 10 (u = y):
-    # viga u 4,925–5,075; laje recortada a 0,50 das faces → u 4,425–5,575, as duas pontas interrompidas
+    # viga u 4,925–5,075; laje recortada a 0,50 das faces → u 4,425–5,575, pontas de fora interrompidas.
+    # A viga secciona a laje pela face (pedido de 09/11/2026 20h53): a laje sai da largura da viga e fica em dois
+    # pedaços, 4,425–4,925 e 5,075–5,575, sem interrupção nas pontas junto das faces.
     viga = Prisma("v:1", "v", "Viga", "p", 1, ((0.0, 4.925), (10.0, 4.925), (10.0, 5.075), (0.0, 5.075)), (), 2.5, 3.0)
     laje = Prisma("l:1", "l", "Laje", "p", 1, ((0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)), (), 2.88, 3.0)
     secoes = cr.secoes_rebatidas([viga, laje], (2.0, 0.0), (2.0, 10.0), 3.0)
-    (sl,) = [s for s in secoes if s.tipo == "Laje"]
-    assert (sl.u0, sl.u1) == pytest.approx((4.425, 5.575))
-    assert sl.interrompida_inicio and sl.interrompida_fim
+    l1, l2 = sorted((s for s in secoes if s.tipo == "Laje"), key=lambda s: s.u0)
+    assert (l1.u0, l1.u1, l2.u0, l2.u1) == pytest.approx((4.425, 4.925, 5.075, 5.575))
+    assert l1.interrompida_inicio and not l1.interrompida_fim
+    assert not l2.interrompida_inicio and l2.interrompida_fim
     (sv,) = [s for s in secoes if s.tipo == "Viga"]
     assert (sv.u0, sv.u1) == pytest.approx((4.925, 5.075)) and not (sv.interrompida_inicio or sv.interrompida_fim)
-    # com 0,40: u 4,525–5,475
-    (sl,) = [s for s in cr.secoes_rebatidas([viga, laje], (2.0, 0.0), (2.0, 10.0), 3.0, 0.40) if s.tipo == "Laje"]
-    assert (sl.u0, sl.u1) == pytest.approx((4.525, 5.475))
-    # laje que termina antes do trecho (borda em y = 5,3): fim na borda, sem interrupção
+    # com 0,40: 4,525–4,925 e 5,075–5,475
+    lajes = sorted((s for s in cr.secoes_rebatidas([viga, laje], (2.0, 0.0), (2.0, 10.0), 3.0, 0.40)
+                    if s.tipo == "Laje"), key=lambda s: s.u0)
+    assert [(s.u0, s.u1) for s in lajes] == [pytest.approx((4.525, 4.925)), pytest.approx((5.075, 5.475))]
+    # laje que termina antes do trecho (borda em y = 5,3): 4,425–4,925 e 5,075–5,3, fim na borda sem interrupção
     curta = Prisma("l:2", "l", "Laje", "p", 1, ((0.0, 0.0), (10.0, 0.0), (10.0, 5.3), (0.0, 5.3)), (), 2.88, 3.0)
-    (sl,) = [s for s in cr.secoes_rebatidas([viga, curta], (2.0, 0.0), (2.0, 10.0), 3.0) if s.tipo == "Laje"]
-    assert (sl.u0, sl.u1) == pytest.approx((4.425, 5.3)) and sl.interrompida_inicio and not sl.interrompida_fim
-    # duas vigas a 0,8 m (faces a 0,65 m): os trechos se juntam num só, de 4,425 a 6,375
+    lajes = sorted((s for s in cr.secoes_rebatidas([viga, curta], (2.0, 0.0), (2.0, 10.0), 3.0) if s.tipo == "Laje"),
+                   key=lambda s: s.u0)
+    assert (lajes[1].u0, lajes[1].u1) == pytest.approx((5.075, 5.3)) and not lajes[1].interrompida_fim
+    # duas vigas a 0,8 m (v2 de 5,725 a 5,875): trecho único de 4,425 a 6,375 menos as duas vigas →
+    # 4,425–4,925, 5,075–5,725 e 5,875–6,375
     v2 = Prisma("v:2", "v2", "Viga", "p", 1, ((0.0, 5.725), (10.0, 5.725), (10.0, 5.875), (0.0, 5.875)), (), 2.5, 3.0)
-    lajes = [s for s in cr.secoes_rebatidas([viga, v2, laje], (2.0, 0.0), (2.0, 10.0), 3.0) if s.tipo == "Laje"]
-    assert len(lajes) == 1 and (lajes[0].u0, lajes[0].u1) == pytest.approx((4.425, 6.375))
+    lajes = sorted((s for s in cr.secoes_rebatidas([viga, v2, laje], (2.0, 0.0), (2.0, 10.0), 3.0)
+                    if s.tipo == "Laje"), key=lambda s: s.u0)
+    assert [(s.u0, s.u1) for s in lajes] == [pytest.approx(x) for x in ((4.425, 4.925), (5.075, 5.725),
+                                                                         (5.875, 6.375))]
+    # viga com cotas fora das da laje (z 1,0 a 2,0) não recorta a laje
+    baixa = Prisma("v:3", "v3", "Viga", "p", 1, ((0.0, 4.925), (10.0, 4.925), (10.0, 5.075), (0.0, 5.075)), (), 1.0, 2.0)
+    lajes = [s for s in cr.secoes_rebatidas([baixa, laje], (2.0, 0.0), (2.0, 10.0), 3.0) if s.tipo == "Laje"]
+    assert len(lajes) == 1 and (lajes[0].u0, lajes[0].u1) == pytest.approx((4.425, 5.575))
     # sem viga no corte: a laje inteira, sem interrupção (hipótese D-33)
     (sl,) = cr.secoes_rebatidas([laje], (2.0, 0.0), (2.0, 10.0), 3.0)
     assert (sl.u0, sl.u1) == pytest.approx((0.0, 10.0)) and not sl.interrompida_fim
@@ -247,3 +259,13 @@ def test_laje_com_furo_atravessando_a_vista():
     assert cr._trechos_u(contorno, faixa, (0.0, 1.0), d, 10.0, (furo,)) == [pytest.approx((0.0, 4.0)),
                                                                               pytest.approx((6.0, 10.0))]
     assert cr._trechos_u(contorno, faixa, (0.0, 1.0), d, 10.0) == [pytest.approx((0.0, 10.0))]
+
+
+def test_sinal_de_leitura_como_os_titulos_das_vigas():
+    """Pedido de 09/11/2026 20h53 (textos giram com o corte, legíveis como os títulos das vigas): a direção de
+    leitura s·d tem ângulo em (−90°, 90°]. Oráculo: d = (3; −4)/5 tem −53,1° → s = +1; d = (−3; 4)/5 tem 126,9° →
+    s = −1 (lê-se a −53,1°); vertical para baixo (−90°) → s = −1 (lê-se de baixo para cima)."""
+    assert cr.sinal_de_leitura((0.0, 0.0), (3.0, -4.0)) == 1.0
+    assert cr.sinal_de_leitura((0.0, 0.0), (-3.0, 4.0)) == -1.0
+    assert cr.sinal_de_leitura((0.0, 0.0), (0.0, -2.0)) == -1.0
+    assert cr.sinal_de_leitura((0.0, 0.0), (-1.0, 0.0)) == -1.0

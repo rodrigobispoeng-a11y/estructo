@@ -516,3 +516,24 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - RESPONDIDA pelo Eng. Rodrigo em 09/11/2026 (20h22): o trecho de 0,60 m serve (em unidades do modelo); as lajes além
   do plano aparecem em vista, só as que estão dentro da caixa de escopo da profundidade. No mesmo momento: o corte fica
   sempre de pé no sentido de leitura da planta.
+
+## D-40 — O que é o corte "renderizado" (hipótese adotada)
+- Data: 09/11/2026. Item: J.1q (PLA-10: "renderizado, mostrar o plano no 3D").
+- Hipótese: o corte renderizado é o próprio corte da planta levado à vista 3D. Fica só o que está entre o plano do
+  corte e o fundo da caixa de escopo, no trecho a → b (planos laterais nas pontas), com a seção cortada cheia e
+  hachurada do estilo do 3D; a câmera vai ortogonal, de frente para o plano, olhando para o lado da profundidade, e as
+  faces ficam iluminadas. Não há um quarto tipo de corte gravado no projeto: o botão direito no corte oferece "Mostrar
+  no 3D", e o menu Corte do 3D mostra a letra (desmarcar tira).
+- Os pavimentos que aparecem seguem o modo do 3D (isolado, vizinhos, edifício); o corte não limita a altura.
+- Resolve com: o Eng. Rodrigo confirma, ou descreve o renderizado do TQS que quer (imagem gerada, folha, outro tipo).
+
+## D-41 — Corte "de pé" com sinal de leitura −1: vista espelhada (revisão J.1q)
+- Data: 09/11/2026. Item: J.1q (achado do revisor; vem do pedido das 20h22, PR #117).
+- Quando a linha do corte vai no sentido em que a vista olha para −y (ou para +x, no vertical), o desenho é virado para
+  ficar de pé no sentido de leitura (`sinal_de_leitura` = −1) por reflexão em torno da linha: fica alinhado ponto a
+  ponto com a planta, mas mostra a seção vista do lado de trás (as pontas trocadas em relação às setas e ao 3D).
+- Opções: (a) girar 180° (desenho a partir de b): vista verdadeira no sentido das setas, mas sem o alinhamento ponto a
+  ponto com a planta; (b) manter o alinhamento e assumir que, nesses cortes, se olha para o outro lado (setas, caixa de
+  escopo e vista além do plano do lado oposto).
+- Enquanto isso fica como está (b parcial: só o desenho; setas e caixa continuam do lado da profundidade).
+- Resolve com: escolha do Eng. Rodrigo.

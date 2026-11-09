@@ -861,6 +861,27 @@ class JanelaPrincipal(QMainWindow):
                     return ("viga", e.id, pav.id, ident)
         return None
 
+    def mostrar_corte_no_3d(self, ident: str, planta=None):
+        """J.1q (PLA-10): o corte da planta na vista 3D ao lado da planta (a do mesmo modelador; senão uma janela 3D
+        própria): fica o que está na caixa de escopo do corte, de frente para o plano. Devolve a vista usada."""
+        corte, _dono = self._corte_e_dono(ident)
+        if corte is None:
+            return None
+        planta = planta if planta is not None else self._planta_de_trabalho()
+        vista = None
+        for i in range(1, self.abas_centrais.count()):
+            aba = self.abas_centrais.widget(i)
+            if isinstance(aba, EditorEmConstrucao) and planta is not None and aba.isAncestorOf(planta):
+                vista = next((v for v in aba.vistas3d.values() if shiboken6.isValid(v) and not v.fechada), None)
+        if vista is None:
+            janela = self.abrir_vista3d_em_janela()
+            vista = janela.vista if janela is not None else None
+        if vista is None or not vista.mostrar_corte_da_planta(corte):
+            self.statusBar().showMessage("Este corte não tem comprimento para mostrar no 3D", 4000)
+            return None
+        self.statusBar().showMessage(f"Corte {corte.titulo} no 3D; no menu Corte do 3D, desmarque para tirar", 5000)
+        return vista
+
     def _corte_e_dono(self, ident: str):
         """J.1h: (corte, dono) do corte da planta com esse id (dono é o pavimento ou, no corte do edifício, o
         edifício); (None, None) se não é corte."""
@@ -1499,6 +1520,13 @@ class JanelaPrincipal(QMainWindow):
         aplicar.setEnabled(bool(origem) and bool(sel) and tipos == {origem[1]} and sel != [origem[0]])
         if origem:
             aplicar.setToolTip(f"De {origem[2]} ({origem[1].lower()})")
+        cortes = [i for i in tudo if self._corte_e_dono(i)[0] is not None]
+        if cortes:                                   # J.1q: o corte escolhido no 3D
+            menu.addSeparator()
+            alvo = ident if ident in cortes else cortes[0]
+            ver = menu.addAction("Mostrar no 3D", lambda: self.mostrar_corte_no_3d(alvo, planta))
+            ver.setObjectName("mostrarCorte3d")
+            ver.setEnabled(len(cortes) == 1)
         pilar = next((p for p in e.pilares if p.id == ident), None) if e is not None else None
         if pilar is not None:
             menu.addSeparator()

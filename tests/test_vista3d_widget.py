@@ -72,7 +72,7 @@ def test_barra_agrupada(vista):
     assert {"Isométrica", "Enquadrar", "Perspectiva", "Visibilidade", "Estilos", "Corte"} <= set(textos)
     vis = [a.text() for a in vista.visibilidade.menu().actions()]
     assert vis == ["Ocultar", "Isolar", "Mostrar tudo", "Transparência", "Cor"]
-    assert [a.text() for a in vista.corte.menu().actions()] == ["Plano de corte", "Caixa de corte"]
+    assert [a.text() for a in vista.corte.menu().actions()] == ["Plano de corte", "Caixa de corte", "Corte da planta"]
 
 
 def test_diferenca_desfazer_e_refazer_atualizam_so_o_lote(vista):

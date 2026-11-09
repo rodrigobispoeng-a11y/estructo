@@ -6,6 +6,28 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — I.2 (parte 1): scripts do ensaio VTK × three.js prontos
+- `tools/ensaio_renderer/`: `cargas.py` (1k, 10k, 100k elementos com 80 % barras finas de 12,5 mm e a barra alvo
+  à frente; edifício de 10 pavimentos do modelador, 579 elementos), `medicao.py` (percurso de 360 quadros,
+  estatísticas, RAM com os processos filhos, VRAM pelo nvidia-smi), `ensaio_vtk.py` (malha única, seleção pelo
+  `vtkHardwareSelector`, corte no mapper), `ensaio_three.py` + `web/ensaio.html` (three.js r170 copiado com a
+  licença, carga por arquivo em servidor local, edições pela ponte do QWebChannel, seleção por buffer de IDs, corte
+  global) e `rodar.py` (um processo por candidato e conjunto; relatório `docs/hardware/ensaio-renderer.md`;
+  `--preferir-gpu-dedicada` marca a NVIDIA para python.exe e QtWebEngineProcess.exe e desfaz no fim).
+- Dependências só do ensaio em `requirements-ensaio.txt` (VTK BSD, PySide6-Addons e PySide6-WebEngine LGPL, psutil
+  BSD, numpy BSD), registradas em LICENCAS.md.
+- Conferido aqui em renderização por software (Xvfb, llvmpipe): os dois candidatos rodam e acertam a barra fina
+  10/10 antes e depois do corte. Os números de verdade são os do Predator.
+- Revisão independente, rodada 1 reprovada e corrigida: escala de tela fixa em 1 nos dois candidatos (com o
+  framebuffer real no relatório), primeira imagem desde a criação da janela (no three.js com o Chromium e a ponte)
+  e carga da malha à parte, seleção e corte do three.js medidos no Python com a ponte, tipos MIME fixos no
+  servidor local, preferências de GPU guardadas em arquivo antes de mudar (`--restaurar-gpu`), descarga completa
+  no VTK, VRAM ao descarregar, vizinhas finas com ≈ 1 px de folga da barra alvo, sem o nome da máquina no JSON, pasta
+  temporária apagada, processo filho morto com a árvore inteira.
+- Testes: `tests/test_ensaio_cargas.py` (sem GPU). Ficam pulados onde não há numpy (o `requirements.txt` do app
+  ainda não tem numpy; o `requirements-ensaio.txt` tem): justificativa registrada aqui, e o item I.2 só fecha com o
+  ensaio rodado. Pendente: rodar no Predator, relatório e aprovação do ADR-0005.
+
 ## 09/11/2026 — I.1: Cena3D com renderer nulo e sólidos por extrusão (ADR-0005, ADR-0006)
 - `estructo/geometria/solidos.py` (sem Qt): `Prisma` (base com furos, z0, z1; área, volume, centroide, caixa;
   `simplificado`, sem recorte nos encontros), `retangulo_pilar` (inserção e ângulo), `faixa_viga` (eixo, faces,

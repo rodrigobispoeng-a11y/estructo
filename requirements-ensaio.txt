@@ -1,0 +1,8 @@
+# Só para o ensaio do renderer (I.2, ADR-0005); entra no requirements.txt o candidato escolhido.
+# Licenças em docs/inventario/LICENCAS.md.
+-r requirements.txt
+numpy==2.5.3
+vtk==9.5.2
+PySide6-Addons==6.12.0
+PySide6-WebEngine==6.12.0.140
+psutil==7.2.2

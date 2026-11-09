@@ -92,7 +92,8 @@ def test_busca_avisa_e_oferece_ativar(janela, monkeypatch):
     assert janela.lista_comandos.item(janela.lista_comandos.count() - 1).text() == "Cabos: comando em construção"
     janela.trocar_etapa(5)
     assert "Protensão" in janela.ribbon.nomes_das_abas()
-    janela.pilha_desfazer.undo()
+    assert not janela.pilha_desfazer.canUndo()   # MOD-21: configuração fica fora do Ctrl+Z
+    janela.pilha_configuracoes.undo()
     assert janela.projeto.funcionalidades == []
     assert "Protensão" not in janela.ribbon.nomes_das_abas()
 
@@ -115,7 +116,8 @@ def test_janela_de_funcionalidades(qtbot, janela, monkeypatch):
     monkeypatch.setattr(JanelaFuncionalidades, "exec", aceitar)
     janela.registro.executar("projeto.funcionalidades")
     assert projeto.funcionalidades == ["incendio", "protensao", "futura"]
-    janela.pilha_desfazer.undo()
+    assert not janela.pilha_desfazer.canUndo()   # MOD-21: configuração fica fora do Ctrl+Z
+    janela.pilha_configuracoes.undo()
     assert projeto.funcionalidades == ["incendio", "futura"]
 
 

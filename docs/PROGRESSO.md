@@ -6,6 +6,80 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — D.2T: casos de vento e coeficiente de arrasto na aba Vento (VEN-02)
+- `estructo/modelo/vento.py`: `CasoVento` (ângulo em rad, Ca opcional, cota inicial opcional), `casos_padrao`
+  (90°, 270°, 0°, 180°, como o TQS), `Vento.casos`, `excentricidade` (15 % padrão, hipótese conservadora: a maior
+  das duas da NBR 6123) e `casos_nas_plantas`; `validar_casos` (ângulo em [0°, 360°), sem repetição; Ca na faixa
+  0,5 a 2,5 ou vazio). Arquivos antigos sem os campos abrem com o padrão; campo estranho recusa o arquivo.
+- `janelas/edificio.py`: grupo "Casos de vento e coeficiente de arrasto" na aba Vento com a tabela, Inserir
+  (próximo múltiplo de 45° livre), Apagar, Calcular Ca (em construção, G05), excentricidade e caixa das plantas.
+- Sem cálculo: o Ca é dado de entrada (decisão do Eng. Rodrigo no cartão de 09/11/2026).
+- Testes: `tests/test_casos_vento.py`. Captura: `docs/capturas/VEN-02-casos-vento.png`.
+- Pendência de texto: com as duas vizinhas iguais, a origem do V0 diz "vizinhas 30 e 30 m/s, adotada a maior".
+
+## 09/11/2026 — G.15b: Ferramentas vira etapa da ribbon (FER-03)
+- `estructo_ui/ribbon.py`: etapa 11 "Ferramentas" com os grupos Modelo (Compactar, Restaurar), Editores (Editor de
+  folhas, Editor de listagens) e Modelos de desenho (Carimbos, Notas, Blocos de detalhes); `LIMITES["etapas"]` = 11.
+- `estructo_ui/comandos.py`: os comandos de Ferramentas saem dos extras e passam a ser da etapa 11; Ctrl+1 a Ctrl+0
+  continuam com as 10 etapas (a 11 fica sem atalho, editável na janela Atalhos).
+- `janela_principal.py`: sai o botão Ferramentas da barra superior e o menu suspenso.
+- Testes: `test_menu_ferramentas.py` reescrito (etapa, grupos, rótulos, em construção pelos botões, busca).
+- Captura: `docs/capturas/FER-03-etapa-ferramentas.png`.
+
+## 09/11/2026 — D.2S: pedidos de 09/11/2026 nos Dados do edifício (PAV-01 a PAV-03, COR-02 a COR-04, MOD-23, VEN-01)
+- `estructo/modelo`: `nomes_automaticos`, `numeros_dos_pavimentos`, `nome_automatico` (nome pelo tipo e sequência
+  0, 1, 2…; repetido "Tipo"; nomes digitados ficam); `problemas_ordem_pavimentos` no `validar` (subsolo entre
+  fundação e térreo, mezanino acima do térreo, ático por último com barrilete, casa de máquinas, reservatório e
+  cobertura permitidos acima: hipótese); `TIPOS_LARGOS`, `TIPOS_REDUZIDOS`, `SIGLAS_PAVIMENTO`,
+  `siglas_das_ocorrencias` (padrão de nomenclatura; FUN, GAR, PEN, CMQ sem código na tabela: hipótese);
+  `EXPLICACAO_MODELO`.
+- Janela: renomeia ao mudar tipo, cota, pé-direito, repetições ou ao acrescentar/remover (não ao abrir, para não
+  marcar alterado só por abrir); fck da planta por lista ("Do edifício", C20…C90); aba Modelo com o texto dos dois
+  modelos e caixas de corpos e juntas com altura máxima de 130 px.
+- Corte: forma "largo" (térreo, garagem, subsolo); só ático, barrilete e reservatório reduzidos; a cobertura tem a
+  largura do andar de baixo; sigla de três letras no vão central; ocorrência do tipo como "Pavimento N".
+- Isopletas (VEN-01): vizinhas pelas isopletas que cercam o ponto (DUVIDAS D-13).
+- Hipóteses em DUVIDAS D-23 (acima do ático; siglas FUN, GAR, PEN, CMQ).
+- Revisor: 1ª rodada reprovou (na concavidade de uma isopleta curva a própria curva virava a vizinha oposta);
+  corrigido (outra isopleta, cone de ±45° primeiro, velocidade igual ou vizinha) com teste da parábola.
+- Fundação (COR-04): `TIPOS_FUNDACAO` com Não definido (padrão do edifício novo, sem desenho) e Radier (laje
+  contínua sob a base no corte). Projetos gravados com blocos ou sapatas continuam como estavam.
+- Testes: `tests/test_pavimentos_tipos.py` novo; `test_vento` com o caso das duas isopletas de 30; os testes do corte
+  (COR-01 e tipos novos) atualizados ao pedido novo.
+
+## 09/11/2026 — G.15a: seletor do conteúdo ao compactar (FER-02, pedido do Eng. Rodrigo, 01h47)
+- `estructo/modelo/arquivo.py`: `CATEGORIAS_COMPACTAR` (processamento = `*.npy`; listagens e desenhos vazias até o
+  G08/G11 definir os arquivos) e `CONTEUDOS_COMPACTAR`: backup (só o modelo), envio para conferência (listagens e
+  desenhos) e completo (tudo). `compactar(..., conteudo)` guarda só as categorias escolhidas, limpa blobs que o
+  arquivo de origem já trazia e grava `conteudo_compactado` no manifesto; `conteudo_compactado()` lê de volta.
+- `estructo_ui/janelas/compactar.py`: `DialogoCompactar` com as três opções e o que vai em cada uma; abre em
+  Backup e lembra a última escolha. Restaurar mostra o tipo e, no Backup, lembra de processar de novo.
+- "Envio para conferência" é proposta minha para o "etc." do pedido; fica a critério do Eng. Rodrigo.
+- Testes: `test_compactar_conforme_o_conteudo_escolhido`, `test_compactar_abre_o_seletor_de_conteudo`.
+  Captura: `docs/capturas/FER-02-compactar.png`.
+- Revisor: aprovado na 1ª rodada; acertados a escolha lembrada inexistente e a extensão com caixa diferente.
+- Pendências: restaurar só aceita `.npy`; seguir `CATEGORIAS_COMPACTAR` quando listagens e desenhos tiverem
+  extensão. Abrir um compactado e salvar mantém os blobs e o `conteudo_compactado` antigos. Hoje Envio sai igual
+  ao Backup (não há listagens nem desenhos).
+
+## 09/11/2026 — MOD-21: Ctrl+Z e Ctrl+Y só no contexto do modelador (pedido do Eng. Rodrigo, 01h33)
+- `JanelaPrincipal.pilha_configuracoes`: seções, materiais, critérios, durabilidade, biblioteca, unidades,
+  funcionalidades, dados do edifício, novo edifício, padrões de título, parâmetros de visualização, anotações,
+  lista de emissão e os dados do projeto no painel Propriedades aplicam por ela, fora do Ctrl+Z.
+  `pilha_desfazer` (Ctrl+Z/Ctrl+Y) fica só com as ações do modelo (inserir, alterar propriedades de elementos).
+- `ha_alteracoes()` junta as duas pilhas para o asterisco, a recuperação, salvar e compactar.
+- Hipótese conservadora: configuração que muda edifícios, plantas (ordem, cota, altura, repetições) ou os lances
+  dos pilares recomeça o histórico do modelo, com aviso na barra de status, porque as ações guardadas trazem o
+  elemento inteiro e desfazê-las depois deixaria nasce/morre incoerente. Seções, materiais e critérios não recomeçam.
+- Revisor: 1ª rodada reprovou (planta nova entre nasce e morre + Ctrl+Z deixava erro de validação); corrigido com
+  o gatilho acima e teste do cenário.
+- Testes: `tests/test_desfazer_modelo.py` (cenário do pedido: pilar, pilar, viga, seção e concreto novos; Ctrl+Z
+  tira só a viga). Os testes das janelas de configuração passaram a conferir que o Ctrl+Z não as alcança.
+- Pendência: o U (desfazer o último clique do comando, MOD-22) entra na J.2 com o lançamento por cliques.
+- Pendência: por essa hipótese, o primeiro OK nos Dados do edifício de um projeto sem Fundação (a janela a
+  acrescenta) e qualquer mudança de cota ou repetição também recomeçam o histórico do modelo. Revisor: 2ª rodada
+  aprovou; sugestão fina: comparar os lances por campos em vez de `repr`.
+
 VALIDADO por Eng. Rodrigo em 09/11/2026: "aprovo" — especificação do modelo analítico aprovada com as propostas
 de Q1 a Q5 (sinais internos com conversão para "positivo traciona embaixo"; eixo da viga no centroide com offset
 rígido vertical, D-22; diafragma por inércia lateral elevada no perfil de validação e mestre–escravo como

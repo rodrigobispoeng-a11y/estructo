@@ -4,11 +4,17 @@ V0 (velocidade básica, m/s) vem do mapa de isopletas da NBR 6123 (estructo.norm
 S1 (fator topográfico), S2 (rugosidade: categoria e classe, NBR 6123 item 5.3) e S3 (fator estatístico) são
 informados pelo usuário; o S2 em função da altura e as forças entram no G05. Edição: NBR 6123:2023
 (DUVIDAS D-15, decidido em 08/11/2026): as categorias I a V e as classes A a C seguem a nomenclatura da norma.
+
+Casos de vento (VEN-02, pedido de 09/11/2026, como a tabela do TQS): cada caso tem o ângulo de incidência, o
+coeficiente de arrasto Ca e, opcionalmente, a cota a partir da qual o vento atua. O Ca é dado de entrada, digitado
+pelo usuário (NBR 6123, gráficos do coeficiente de arrasto); o cálculo automático do Ca pelas dimensões do edifício
+entra no G05. Ca vazio = não informado. A excentricidade da força de arrasto (NBR 6123, item da excentricidade das
+forças de arrasto) vale para todos os casos.
 """
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 CATEGORIAS_RUGOSIDADE = ("I", "II", "III", "IV", "V")
 DESCRICAO_CATEGORIA = {        # resumos próprios; a definição de cada categoria está no item 5.3 da NBR 6123
@@ -23,6 +29,21 @@ DESCRICAO_CLASSE = {"A": "maior dimensão até 20 m", "B": "maior dimensão entr
                     "C": "maior dimensão acima de 50 m"}
 FAIXA_V0 = (20.0, 60.0)        # m/s; o mapa vai de 30 a 50 m/s
 FAIXA_S = (0.5, 2.0)
+FAIXA_CA = (0.5, 2.5)          # faixa de digitação (os gráficos de Ca da NBR 6123 ficam dentro dela)
+FAIXA_EXCENTRICIDADE = (0.0, 30.0)   # % da dimensão perpendicular ao vento
+EXCENTRICIDADE_PADRAO = 15.0   # % — como o padrão do TQS; a maior das duas da NBR 6123 (hipótese conservadora)
+ANGULOS_PADRAO = (90.0, 270.0, 0.0, 180.0)   # graus, na ordem do TQS: +Y, -Y, +X, -X
+
+
+@dataclass
+class CasoVento:
+    angulo: float                      # rad, a partir do eixo X do edifício, anti-horário (ADR-0001)
+    ca: float | None = None            # coeficiente de arrasto; None = não informado (cálculo no G05)
+    cota_inicial: float | None = None  # m; None = o vento atua no edifício todo
+
+
+def casos_padrao() -> list[CasoVento]:
+    return [CasoVento(math.radians(a)) for a in ANGULOS_PADRAO]
 
 
 @dataclass
@@ -34,6 +55,14 @@ class Vento:
     classe: str = "B"
     s3: float = 1.0
     observacao: str = ""
+    casos: list[CasoVento] = field(default_factory=casos_padrao)
+    excentricidade: float = EXCENTRICIDADE_PADRAO   # %, em todos os casos
+    casos_nas_plantas: bool = True                  # mostrar os casos de vento nas plantas de formas
+
+    def __post_init__(self) -> None:
+        # arquivo e template guardam os casos como dicionários; campo desconhecido = TypeError (arquivo inválido)
+        if isinstance(self.casos, list):
+            self.casos = [CasoVento(**c) if isinstance(c, dict) else c for c in self.casos]
 
     @property
     def informado(self) -> bool:
@@ -59,4 +88,30 @@ def validar_vento(v: Vento) -> list[tuple[str, str]]:
     for campo in ("origem_v0", "observacao"):
         if not isinstance(getattr(v, campo), str):
             erros.append((campo, f"{campo} deve ser texto."))
+    if not _numero(v.excentricidade) or not FAIXA_EXCENTRICIDADE[0] <= v.excentricidade <= FAIXA_EXCENTRICIDADE[1]:
+        erros.append(("excentricidade", f"excentricidade deve estar entre {FAIXA_EXCENTRICIDADE[0]:g} e "
+                                        f"{FAIXA_EXCENTRICIDADE[1]:g} %."))
+    if not isinstance(v.casos_nas_plantas, bool):
+        erros.append(("casos_nas_plantas", "casos_nas_plantas deve ser verdadeiro ou falso."))
+    erros.extend(validar_casos(v.casos))
+    return erros
+
+
+def validar_casos(casos) -> list[tuple[str, str]]:
+    if not isinstance(casos, list) or not all(isinstance(c, CasoVento) for c in casos):
+        return [("casos", "casos de vento inválidos.")]
+    erros, vistos = [], set()
+    for k, c in enumerate(casos, start=1):
+        if not _numero(c.angulo) or not 0.0 <= c.angulo < 2 * math.pi:
+            erros.append((f"casos[{k - 1}].angulo", f"caso {k}: ângulo deve estar entre 0° e 360° (exclusive)."))
+        else:
+            graus = round(math.degrees(c.angulo), 6)
+            if graus in vistos:
+                erros.append((f"casos[{k - 1}].angulo", f"caso {k}: ângulo {graus:g}° repetido."))
+            vistos.add(graus)
+        if c.ca is not None and (not _numero(c.ca) or not FAIXA_CA[0] <= c.ca <= FAIXA_CA[1]):
+            erros.append((f"casos[{k - 1}].ca", f"caso {k}: Ca deve estar entre {FAIXA_CA[0]:g} e {FAIXA_CA[1]:g} "
+                                                "(ou vazio = não informado)."))
+        if c.cota_inicial is not None and not _numero(c.cota_inicial):
+            erros.append((f"casos[{k - 1}].cota_inicial", f"caso {k}: cota inicial deve ser um número."))
     return erros

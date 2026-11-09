@@ -182,8 +182,8 @@ listagem sem saber disso.
 1. **Um comando, um lugar fixo.** Cada comando tem um único lugar no ribbon da sua etapa. Pode
    aparecer também na aba contextual, no menu de contexto e na busca, que são caminhos
    derivados, nunca outra cópia do ribbon. Sem menu clássico paralelo nem faixa de ícones.
-   Exceções fora das etapas, como o Arquivo: o menu superior **Ferramentas** (FER-01, D.2N, 07/11/2026),
-   cujos comandos (compactar/restaurar e editores de modelos) não existem em nenhuma aba.
+   Exceção fora das etapas: o Arquivo. As Ferramentas (FER-01, D.2N, 07/11/2026) eram um menu superior; desde
+   09/11/2026 são a etapa 11 da barra (FER-03, pedido do Eng. Rodrigo).
 2. **Grupos em ordem fixa** em toda aba: `Criar · Modificar · Verificar · Processar · Resultados ·
    Relatório`, com ⚙ no canto de cada grupo que tiver critérios. Grupos vazios não aparecem, mas
    a ordem dos que existem não muda (herança do Editar → Processar → Visualizar do TQS).
@@ -260,6 +260,7 @@ erro, ✓ em dia), ligado à invalidação por dependência (PLANEJAMENTO 8.3).
 | 8 | BIM | IFC, federação, BCF, importação do TQS | Interfaces BIM, BCF |
 | 9 | Geotecnia | Sondagens, perfil do solo, muros de arrimo, cortinas de estacas (TIP-02; casca até o G13, MuroCalc) | — |
 | 10 | Protensão | Vigas protendidas isoladas: lançamento, perdas, dimensionamento, detalhamento (TIP-03; casca até o G13, FNSvigas/VigaCalc). A protensão dentro do edifício continua em Dimensionamento › Protensão | — |
+| 11 | Ferramentas | Compactar e restaurar o modelo; editores de folhas e de listagens; modelos de carimbo, notas e blocos de detalhes (FER-01, FER-03, 09/11/2026; sem atalho Ctrl+número) | Aba Ferramentas do gerenciador |
 
 Clicar numa etapa troca o ribbon e o arranjo das vistas (perfil de área de trabalho), nunca abre
 outro programa. Atalho: `Ctrl+1` a `Ctrl+9`, e `Ctrl+0` para a 10ª etapa (rev. 3).

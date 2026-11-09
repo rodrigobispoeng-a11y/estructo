@@ -103,6 +103,11 @@ TIP-03 (docs/interface/PEDIDOS-07-11-2026.md):
   (`protensao_isolada.*`), para não haver um comando em dois lugares.
 - Rejeitadas: etapas só para edifícios do tipo especial (recomendada, não escolhida) e abas dentro das etapas atuais.
 
+## Revisão 4 (09/11/2026): etapa Ferramentas
+Pedido do Eng. Rodrigo em 09/11/2026 (FER-03, docs/interface/PEDIDOS-09-11-2026.md): o menu superior Ferramentas
+(FER-01, D.2N) vira a etapa **11** da barra, sempre visível, com os grupos Modelo, Editores e Modelos de desenho.
+`LIMITES["etapas"] = 11`. Sem atalho Ctrl+número (Ctrl+1 a Ctrl+0 ficam com as 10 primeiras; editável em Atalhos).
+
 ## Condição de revisão
 Rever se o teste dos 20 comandos (seção 6 do documento) falhar no protótipo, ou se alguma etapa
 precisar de mais de 7 abas.

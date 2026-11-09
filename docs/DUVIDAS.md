@@ -109,6 +109,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   Vizinhas: a isopleta mais próxima do ponto e, das velocidades logo acima e logo abaixo dela, a mais próxima;
   sugerida a maior das duas (hipótese conservadora). Além da isopleta extrema (ex.: litoral do Norte e do Nordeste, fora da linha de 30 m/s) a regra ainda sugere a próxima velocidade (35 m/s), mais conservadora que a figura; o usuário confirma ou digita outro valor. Cada rótulo de texto vale para uma só ponta (atribuição de
   menor soma de distâncias); se as duas pontas de uma isopleta discordam, o arquivo é recusado.
+- 09/11/2026 (VEN-01, pedido do Eng. Rodrigo): um ponto entre duas isopletas de 30 m/s (centro do Brasil) recebia
+  30 e 35 como vizinhas. Correção: as vizinhas são as isopletas que **cercam** o ponto, achadas por raios a cada 5°
+  em volta dele (a mais próxima e, do lado oposto, a mais próxima que seja **outra** isopleta, primeiro num cone de
+  ±45° em volta da direção contrária e depois até 90°, com velocidade igual ou vizinha na escala do mapa). Entre duas
+  de 30, sugere 30. Na concavidade de uma isopleta curva, a própria curva não conta como lado oposto. A regra da
+  maior das duas e a da isopleta extrema ficam como estavam.
 
 ## D-14 — Valores iniciais dos critérios de distribuição de pranchas
 - Data: 07/11/2026. Item: D.2O.3 (DOC-05).
@@ -239,3 +245,21 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Resolve com: o Eng. Rodrigo decide, ou o CT-C5 mostra o que o TQS V22 faz (posição das barras de viga no pórtico).
 - Resposta (09/11/2026): o Eng. Rodrigo aprovou a proposta (centroide com offset rígido vertical). O CT-C5 ainda
   compara com o TQS, e a diferença, se houver, vira perfil de validação.
+
+## D-23 — Pavimentos acima do ático e siglas sem código no padrão de nomenclatura (hipótese adotada)
+- Data: 09/11/2026. Item: D.2S (PAV-02, COR-03), pedidos do Eng. Rodrigo.
+- O pedido diz que o ático é sempre o último pavimento. Hipótese: acima dele só podem ficar barrilete, casa de
+  máquinas, reservatório e cobertura (`ACIMA_DO_ATICO`); qualquer outro tipo acima do ático é erro.
+- Siglas de três letras: a tabela de localização do padrão de nomenclatura não tem código para fundação, garagem,
+  penthouse e casa de máquinas. Adotados FUN, GAR, PEN e CMQ; "Primeiro", "Tipo" e "Outro" contam como 01P, 02P...
+  acima do térreo, e o mezanino não conta. Ficam editáveis quando a nomenclatura virar configuração do escritório.
+- Projetos já gravados com subsolo fora de posição, mezanino abaixo do térreo ou ático abaixo de outro pavimento
+  passam a mostrar erro na auditoria (coerente com o pedido).
+
+## D-24 — Excentricidade padrão dos casos de vento (hipótese adotada)
+- Data: 09/11/2026. Item: D.2T (VEN-02), pedido do Eng. Rodrigo com a captura da tabela do TQS.
+- A NBR 6123 traz dois valores de excentricidade da força de arrasto, um sem e outro com efeitos de vizinhança
+  (conferir o item na edição 2023). Padrão adotado: 15 % em todos os casos, o maior dos dois e o mesmo do TQS
+  (hipótese conservadora). Editável por edifício; o uso no cálculo entra no G05.
+- O Ca é digitado pelo usuário; a faixa 0,5 a 2,5 é só de digitação. A cota inicial ainda não é conferida contra as
+  cotas dos pavimentos (entra com as forças no G05).

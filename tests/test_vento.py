@@ -121,6 +121,33 @@ def test_sugere_a_maior_das_duas_vizinhas():
     assert MapaIsopletas(m.contornos, (), m.isopletas[:1]).sugerir((1.4, 2.0)) is None   # uma só velocidade
 
 
+def test_entre_duas_isopletas_de_mesma_velocidade_sugere_essa_velocidade():
+    """Pedido do Eng. Rodrigo (09/11/2026): ponto entre duas isopletas de 30 m/s (como no centro do Brasil)
+    sugeria 35 m/s. Oráculo manual: 30 em y = 1 e em y = 3, 35 em x = 3,5; ponto (1; 2). Para cima e para
+    baixo a primeira isopleta é a de 30 (a 1,0); a de 35 está a 2,5 → vizinhas 30 e 30, sugestão 30."""
+    quadrado = ((0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0), (0.0, 0.0))
+    iso = (Isopleta(30.0, ((0.0, 1.0), (3.0, 1.0))), Isopleta(30.0, ((0.0, 3.0), (3.0, 3.0))),
+           Isopleta(35.0, ((3.5, 0.0), (3.5, 4.0))))
+    s = MapaIsopletas((quadrado,), (), iso).sugerir((1.0, 2.0))
+    assert (s.menor, s.maior, s.v0) == (30.0, 30.0, 30.0)
+    assert math.isclose(s.distancia_menor, 1.0) and math.isclose(s.distancia_maior, 1.0)
+    # perto da de 35 (x = 3,2), entre a de 30 e a de 35: volta a ser 35
+    s = MapaIsopletas((quadrado,), (), iso).sugerir((3.2, 2.0))
+    assert (s.menor, s.maior) == (30.0, 35.0)
+
+
+def test_ponto_na_concavidade_de_uma_isopleta_curva():
+    """Revisão D.2S: 30 m/s em parábola y = 0,5·x² (vértice abaixo do ponto), 35 m/s em y = 4; ponto (0; 1).
+    Oráculo manual: para baixo a de 30 a 1,0; para cima a de 35 a 3,0. A parábola, cruzada de novo pelos
+    raios laterais, não pode ser a vizinha do lado oposto → vizinhas 30 e 35, sugestão 35."""
+    quadrado = ((-4.0, -1.0), (4.0, -1.0), (4.0, 5.0), (-4.0, 5.0), (-4.0, -1.0))
+    parabola = tuple((x / 10, 0.5 * (x / 10) ** 2) for x in range(-28, 29))
+    iso = (Isopleta(30.0, parabola), Isopleta(35.0, ((-4.0, 4.0), (4.0, 4.0))))
+    s = MapaIsopletas((quadrado,), (), iso).sugerir((0.0, 1.0))
+    assert (s.menor, s.maior, s.v0) == (30.0, 35.0, 35.0)
+    assert math.isclose(s.distancia_maior, 3.0)
+
+
 def test_mapa_real_dentro_e_fora(mapa):
     x0, y0, x1, y1 = mapa.limites
     assert not mapa.dentro((x0 - 10, y0 - 10)) and not mapa.dentro((x1 + 10, y1 + 10))

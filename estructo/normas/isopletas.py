@@ -7,8 +7,9 @@ O DXF é R12 em texto, só com LINE e TEXT, nas camadas:
 - 56: isopletas (trechos abertos), cada uma rotulada por TEXT na camada 0 com a velocidade em m/s.
 As coordenadas são as do desenho (sem georreferência): servem para localizar o clique, não para medir.
 
-Clique no mapa: as vizinhas são a isopleta mais próxima do ponto e, das velocidades logo acima e logo abaixo
-dela, a mais próxima; a sugestão é a **maior** das duas (hipótese conservadora, DUVIDAS D-13). O V0 só vai para o edifício quando o
+Clique no mapa: as vizinhas são as duas isopletas que cercam o ponto (a mais próxima e a mais próxima do lado
+oposto, por raios em volta do ponto; correção de 09/11/2026); a sugestão é a **maior** das duas (hipótese
+conservadora, DUVIDAS D-13). Além da isopleta extrema, vale a mais próxima e a velocidade seguinte. O V0 só vai para o edifício quando o
 usuário confirma. Fora do contorno, não há sugestão.
 """
 from __future__ import annotations
@@ -20,6 +21,7 @@ from pathlib import Path
 
 ARQUIVO_PADRAO = Path(__file__).with_name("dados") / "isopletas-nbr6123.dxf"
 CAMADA_CONTORNO, CAMADA_DIVISAS, CAMADA_ISOPLETAS = "55", "54", "56"
+RAIOS = 72  # direções de busca das isopletas que cercam o ponto (a cada 5°)
 CASAS = 3   # pontos com a mesma coordenada até 0,001 unidade do desenho são o mesmo nó
 
 Ponto = tuple[float, float]
@@ -76,20 +78,60 @@ class MapaIsopletas:
     def sugerir(self, p: Ponto) -> Sugestao | None:
         if not self.dentro(p):
             return None
+        if len(self.velocidades()) < 2:
+            return None
+        # vizinhas = as isopletas que cercam o ponto (correção de 09/11/2026, pedido do Eng. Rodrigo):
+        # raios em volta do ponto; a primeira isopleta cruzada por cada raio. Vizinha 1: a mais próxima;
+        # vizinha 2: a mais próxima do lado oposto (raios a 90° ou mais). Entre duas isopletas de 30 m/s, as
+        # duas vizinhas são 30. Sem isopleta do lado oposto (além da isopleta extrema), vale a regra antiga.
+        cruzamentos = self._primeiros_cruzamentos(p)
+        if cruzamentos:
+            ang1, iso1 = min(cruzamentos, key=lambda c: c[2])[:2]
+            # só a mesma velocidade ou a vizinha na escala do mapa (30, 35...): um raio que atravessa regiões
+            # (litoral, por exemplo) e acha uma isopleta distante não é vizinha
+            vs = self.velocidades()
+            passo = min(b - a for a, b in zip(vs, vs[1:])) + 1e-9
+            # do lado oposto e outra isopleta: uma curva voltada para o ponto é cruzada de novo pelos raios
+            # laterais (revisão D.2S). Primeiro o cone de ±45° em volta da direção contrária; depois até 90°.
+            opostos = []
+            for limite in (3 * math.pi / 4, math.pi / 2):
+                opostos = [c for c in cruzamentos if c[1] is not iso1 and abs(c[1].velocidade - iso1.velocidade) <= passo
+                           and _diferenca_angular(c[0], ang1) >= limite - 1e-9]
+                if opostos:
+                    break
+            if opostos:
+                iso2 = min(opostos, key=lambda c: c[2])[1]
+                (vmen, dmen), (vmai, dmai) = sorted(
+                    ((i.velocidade, _distancia_polilinha(p, i.pontos)) for i in (iso1, iso2)))
+                return Sugestao(vmen, vmai, dmen, dmai)
         mais_perto: dict[float, float] = {}
         for iso in self.isopletas:
             d = _distancia_polilinha(p, iso.pontos)
             if d < mais_perto.get(iso.velocidade, math.inf):
                 mais_perto[iso.velocidade] = d
-        if len(mais_perto) < 2:
-            return None
-        # vizinhas: a isopleta mais próxima e, das velocidades logo acima e logo abaixo dela, a mais próxima
+        # além da isopleta extrema: a mais próxima e, das velocidades logo acima e logo abaixo dela, a mais próxima
         ordem = sorted(mais_perto)
         v1 = min(mais_perto, key=mais_perto.get)
         k = ordem.index(v1)
         v2 = min((ordem[j] for j in (k - 1, k + 1) if 0 <= j < len(ordem)), key=mais_perto.get)
         (vmen, dmen), (vmai, dmai) = sorted(((v1, mais_perto[v1]), (v2, mais_perto[v2])))
         return Sugestao(vmen, vmai, dmen, dmai)
+
+    def _primeiros_cruzamentos(self, p: Ponto, raios: int = RAIOS) -> list[tuple[float, Isopleta, float]]:
+        """Para cada raio (ângulo), a primeira isopleta cruzada e a distância ao longo do raio."""
+        saida = []
+        for k in range(raios):
+            ang = 2 * math.pi * k / raios
+            d = (math.cos(ang), math.sin(ang))
+            melhor = None
+            for iso in self.isopletas:
+                for a, b in zip(iso.pontos, iso.pontos[1:]):
+                    t = _raio_segmento(p, d, a, b)
+                    if t is not None and (melhor is None or t < melhor[1]):
+                        melhor = (iso, t)
+            if melhor is not None:
+                saida.append((ang, melhor[0], melhor[1]))
+        return saida
 
 
 # --- leitura do DXF --------------------------------------------------------------------------
@@ -227,6 +269,23 @@ def _distancia_segmento(p: Ponto, a: Ponto, b: Ponto) -> float:
 
 def _distancia_polilinha(p: Ponto, pontos: tuple[Ponto, ...]) -> float:
     return min(_distancia_segmento(p, a, b) for a, b in zip(pontos, pontos[1:]))
+
+
+def _raio_segmento(p: Ponto, d: Ponto, a: Ponto, b: Ponto) -> float | None:
+    """Distância t ≥ 0 ao longo do raio p + t·d (d unitário) até o segmento ab, ou None."""
+    ex, ey = b[0] - a[0], b[1] - a[1]
+    den = d[0] * ey - d[1] * ex
+    if abs(den) < 1e-12:
+        return None
+    wx, wy = a[0] - p[0], a[1] - p[1]
+    t = (wx * ey - wy * ex) / den
+    u = (wx * d[1] - wy * d[0]) / den
+    return t if t >= -1e-9 and -1e-9 <= u <= 1 + 1e-9 else None
+
+
+def _diferenca_angular(a: float, b: float) -> float:
+    d = abs(a - b) % (2 * math.pi)
+    return min(d, 2 * math.pi - d)
 
 
 def _envoltoria(pontos: list[Ponto]) -> tuple[Ponto, ...]:

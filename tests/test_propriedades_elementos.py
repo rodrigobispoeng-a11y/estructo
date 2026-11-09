@@ -147,7 +147,7 @@ def test_editar_o_edificio_preserva_pilares_e_vigas(janela, qtbot):
 
 
 def test_desfazer_depois_de_editar_o_edificio(janela, qtbot):
-    """Revisão D.2K (2ª rodada): inserir P1, OK nos dados do edifício, desfazer, desfazer → sem P1."""
+    """Revisão D.2K (2ª rodada), revista no MOD-21: OK nos dados do edifício e Ctrl+Z desfaz só a inserção."""
     from estructo_ui.janelas.edificio import JanelaEdificio, SubstituirEdificio
     e = janela.projeto.edificios[0]
     janela.registro.executar("modelagem.pilar")
@@ -156,11 +156,19 @@ def test_desfazer_depois_de_editar_o_edificio(janela, qtbot):
     pilar = e.pilares[0]
     j = JanelaEdificio(e, projeto=janela.projeto)
     qtbot.addWidget(j)
-    janela.pilha_desfazer.push(SubstituirEdificio(janela.projeto, e, j.edificio()))
+    janela._configurar(SubstituirEdificio(janela.projeto, e, j.edificio()))
     assert e.pilares[0] is pilar                     # o objeto continua o mesmo
-    janela.pilha_desfazer.undo()
-    janela.pilha_desfazer.undo()
-    assert e.pilares == []
+    # a janela acrescentou a Fundação: plantas mudaram, o histórico do modelo recomeça (MOD-21)
+    assert not janela.pilha_desfazer.canUndo()
+    janela.registro.executar("modelagem.pilar")
+    janela.barra_opcoes.aceitar()
+    janela.barra_opcoes.cancelar()
+    j = JanelaEdificio(e, projeto=janela.projeto)
+    qtbot.addWidget(j)
+    janela._configurar(SubstituirEdificio(janela.projeto, e, j.edificio()))   # OK sem mudar nada
+    janela.pilha_desfazer.undo()                     # MOD-21: Ctrl+Z desfaz a inserção, não os dados do edifício
+    assert not janela.pilha_desfazer.canUndo()
+    assert e.pilares == [pilar]
 
 
 def test_desnivel_do_topo_com_icone_de_ajuda_e_ilustracao(janela):
@@ -225,8 +233,10 @@ def test_padrao_de_titulos_vale_para_novos_elementos(janela, qtbot, monkeypatch)
     janela.barra_opcoes.aceitar()
     assert janela.projeto.edificios[0].pilares[-1].nome == "PC1-A"
     janela.barra_opcoes.cancelar()
-    janela.pilha_desfazer.undo()                                       # desfaz a inserção
-    janela.pilha_desfazer.undo()                                       # desfaz o padrão
+    janela.pilha_desfazer.undo()                                       # Ctrl+Z desfaz só a inserção
+    assert janela.pilha_desfazer.count() == 2                          # MOD-21: os dois pilares; o padrão não entra
+    assert janela.projeto.padroes_titulo[0].prefixo == "PC"
+    janela.pilha_configuracoes.undo()                                  # o comando interno ainda inverte
     assert janela.projeto.padroes_titulo[0].prefixo == "P"
 
 

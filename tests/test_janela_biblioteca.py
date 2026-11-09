@@ -48,7 +48,8 @@ def test_janela_principal_salva_aplica_e_desfaz(qtbot, monkeypatch, tmp_path):
     assert jp.aplicar_biblioteca(caminho)
     assert [m.nome for m in destino.materiais] == ["C30", "C35"]
     assert {(c.chave, c.valor) for c in destino.criterios} == {("gama_c", 1.5), ("flecha_denominador", 300.0)}
-    jp.pilha_desfazer.undo()
+    assert not jp.pilha_desfazer.canUndo()   # MOD-21: configuração fica fora do Ctrl+Z
+    jp.pilha_configuracoes.undo()
     assert [m.nome for m in destino.materiais] == ["C30"]
 
 

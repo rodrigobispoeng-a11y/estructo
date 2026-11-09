@@ -8,6 +8,7 @@ uma vez, com um passo de desfazer.
 from __future__ import annotations
 
 import copy
+import math
 
 from PySide6.QtGui import QUndoCommand
 from dataclasses import astuple
@@ -24,12 +25,14 @@ from estructo import criterios as cr
 from estructo.modelo.invalidacao import invalidar_edificio
 from estructo.modelo import (
     cotas_encadeadas,
-    AVISO, CLASSES_FCK, DESCRICAO_MODELO, ERRO, MODELOS_ESTRUTURAIS, PERFIS_NORMA, TIPOS_FUNDACAO, TIPOS_PAVIMENTO,
-    USOS_EDIFICIO, Corpo, Edificio, Junta, Pavimento, Projeto, garantir_fundacao, problemas_fundacao, validar,
+    AVISO, CLASSES_FCK, DESCRICAO_MODELO, ERRO, EXPLICACAO_MODELO, MODELOS_ESTRUTURAIS, PERFIS_NORMA, TIPOS_FUNDACAO, TIPOS_PAVIMENTO,
+    USOS_EDIFICIO, Corpo, Edificio, Junta, Pavimento, Projeto, garantir_fundacao, nomes_automaticos, problemas_fundacao,
+    validar,
 )
 from estructo.normas import durabilidade_6118 as dur
 from estructo.modelo.vento import (
-    CATEGORIAS_RUGOSIDADE, CLASSES_EDIFICACAO, DESCRICAO_CATEGORIA, DESCRICAO_CLASSE, FAIXA_S, FAIXA_V0, Vento,
+    CATEGORIAS_RUGOSIDADE, CLASSES_EDIFICACAO, DESCRICAO_CATEGORIA, DESCRICAO_CLASSE, FAIXA_CA, FAIXA_EXCENTRICIDADE,
+    FAIXA_S, FAIXA_V0, CasoVento, Vento,
 )
 from estructo.normas.isopletas import MapaInvalido, ler_mapa
 from estructo_ui.corte_esquematico import CorteEsquematico
@@ -38,17 +41,50 @@ from estructo.unidades import formatar_numero
 from estructo_ui.entrada import BarraAplicarCancelar, CampoNumerico, Coluna, TabelaEditavel
 from estructo_ui.tema import CORES
 
+FCK_DO_EDIFICIO = "Do edifício"
+OPCOES_FCK_PLANTA = (FCK_DO_EDIFICIO, *(f"C{f:g}" for f in CLASSES_FCK))
+
+
+def _fck_para_texto(valor) -> str:
+    return f"C{valor:g}" if isinstance(valor, (int, float)) and not isinstance(valor, bool) else FCK_DO_EDIFICIO
+
+
+def _fck_do_texto(texto) -> float | None:
+    if isinstance(texto, str) and texto.startswith("C"):
+        try:
+            return float(texto[1:])
+        except ValueError:
+            return None
+    return None
+
+
 COLUNAS_PAVIMENTOS = [
     Coluna("nome", "Pavimento", obrigatorio=True),
     Coluna("tipo", "Tipo", opcoes=TIPOS_PAVIMENTO),
     Coluna("cota", "Cota", grandeza="comprimento", casas=3, obrigatorio=True),
     Coluna("altura", "Pé-direito", grandeza="comprimento", casas=3, minimo=0.001, obrigatorio=True),
     Coluna("repeticoes", "Repetições", grandeza="adimensional", casas=0, minimo=1, obrigatorio=True),
-    # fck diferenciado por planta: em branco = o do edifício (aba Materiais)
-    Coluna("fck", "fck vigas\ne lajes", grandeza="resistencia", casas=0, minimo=20, maximo=90),
-    Coluna("fck_pilares", "fck\npilares", grandeza="resistencia", casas=0, minimo=20, maximo=90),
+    # fck diferenciado por planta, escolhido na lista das classes (pedido de 09/11/2026);
+    # "Do edifício" = o da aba Materiais
+    Coluna("fck", "fck vigas\ne lajes", opcoes=OPCOES_FCK_PLANTA),
+    Coluna("fck_pilares", "fck\npilares", opcoes=OPCOES_FCK_PLANTA),
 ]
 COLUNAS_CORPOS = [Coluna("nome", "Corpo", obrigatorio=True)]
+# VEN-02 (pedido de 09/11/2026): casos de vento como a tabela do TQS; Ca vazio = não informado (cálculo no G05)
+COLUNAS_CASOS_VENTO = [
+    Coluna("angulo", "Ângulo", grandeza="angulo", casas=1, minimo=0.0, maximo=math.radians(359.9), obrigatorio=True),
+    Coluna("ca", "Ca", grandeza="adimensional", casas=2, minimo=FAIXA_CA[0], maximo=FAIXA_CA[1]),
+    Coluna("cota_inicial", "Cota inicial", grandeza="comprimento", casas=2),
+]
+
+
+def proximo_angulo_vento(usados) -> float:
+    """Ângulo de um caso novo: o primeiro múltiplo de 45° ainda livre (rad)."""
+    livres = {round(math.degrees(a), 6) for a in usados if isinstance(a, (int, float))}
+    for graus in range(0, 360, 45):
+        if graus not in livres:
+            return math.radians(graus)
+    return 0.0
 
 
 def colunas_juntas(nomes_corpos: tuple[str, ...]) -> list[Coluna]:
@@ -194,6 +230,11 @@ class JanelaEdificio(QDialog):
             self.botoes_modelo[chave] = botao
             caixa_modelo.addWidget(botao)
         self.botoes_modelo.get(edificio.modelo_estrutural, self.botoes_modelo["IV"]).setChecked(True)
+        for chave in MODELOS_ESTRUTURAIS:        # o que cada modelo significa (pedido de 09/11/2026)
+            explicacao = QLabel(f"<b>Modelo {chave}</b>: {EXPLICACAO_MODELO[chave]}")
+            explicacao.setObjectName(f"explicacaoModelo{chave}")
+            explicacao.setWordWrap(True)
+            caixa_modelo.addWidget(explicacao)
         nota = QLabel("A análise ainda não existe (G05 e G08); a escolha fica gravada no edifício.")
         nota.setWordWrap(True)
         nota.setStyleSheet(f"color:{CORES.texto_secundario};")
@@ -220,7 +261,10 @@ class JanelaEdificio(QDialog):
             linha_b.addStretch(1)
             c.addLayout(linha_b)
             linha_cj.addLayout(c)
-        caixa.addWidget(grupo_cj, 1)
+        for tabela in (self.tabela_corpos, self.tabela_juntas):
+            tabela.setMaximumHeight(130)             # caixas menores (pedido de 09/11/2026)
+        caixa.addWidget(grupo_cj)
+        caixa.addStretch(1)
         self.abas.addTab(aba_modelo, "Modelo")
 
         # --- Pavimentos ---
@@ -233,7 +277,7 @@ class JanelaEdificio(QDialog):
         self.tabela = TabelaEditavel(COLUNAS_PAVIMENTOS, linhas)
         self.tabela.setObjectName("tabelaPavimentos")
         self.tabela.resizeColumnsToContents()
-        self.tabela.setToolTip("fck vigas/lajes e fck pilares: em branco usa o do edifício (aba Materiais)")
+        self.tabela.setToolTip("fck vigas/lajes e fck pilares: escolha a classe; \"Do edifício\" usa o da aba Materiais")
         caixa_pav.addWidget(self.tabela, 1)
         botoes = QHBoxLayout()
         self.botao_adicionar = QPushButton("Adicionar acima")
@@ -531,6 +575,7 @@ class JanelaEdificio(QDialog):
         nota.setWordWrap(True)
         nota.setStyleSheet(f"color:{CORES.texto_secundario};")
         lado.addWidget(nota)
+        lado.addWidget(self._montar_casos_vento(vento))
         lado.addStretch(1)
         linha.addLayout(lado, 2)
         self.botao_usar_v0.clicked.connect(self.usar_sugestao_v0)
@@ -543,6 +588,79 @@ class JanelaEdificio(QDialog):
         self._origem_v0_texto = vento.origem_v0
         self._definindo_v0 = False
         self.abas.addTab(aba, "Vento")
+
+    def _montar_casos_vento(self, vento: Vento) -> QGroupBox:
+        """VEN-02: casos de vento e coeficiente de arrasto, como a tabela do TQS."""
+        grupo = QGroupBox("Casos de vento e coeficiente de arrasto")
+        caixa = QVBoxLayout(grupo)
+        self.tabela_vento = TabelaEditavel(COLUNAS_CASOS_VENTO, [
+            {"angulo": c.angulo, "ca": c.ca, "cota_inicial": c.cota_inicial} for c in vento.casos])
+        self.tabela_vento.setObjectName("casosVento")
+        self.tabela_vento.setMaximumHeight(150)
+        caixa.addWidget(self.tabela_vento)
+        botoes = QHBoxLayout()
+        inserir = QPushButton("Inserir")
+        inserir.setObjectName("inserirCasoVento")
+        apagar = QPushButton("Apagar")
+        apagar.setObjectName("apagarCasoVento")
+        self.botao_calcular_ca = QPushButton("Calcular Ca")
+        self.botao_calcular_ca.setObjectName("calcularCa")
+        self.botao_calcular_ca.setToolTip("Ca pelas dimensões do edifício (NBR 6123): entra no G05.")
+        for b in (inserir, apagar, self.botao_calcular_ca):
+            botoes.addWidget(b)
+        botoes.addStretch(1)
+        caixa.addLayout(botoes)
+        form = QFormLayout()
+        self.excentricidade_vento = QDoubleSpinBox()
+        self.excentricidade_vento.setObjectName("excentricidadeVento")
+        self.excentricidade_vento.setRange(*FAIXA_EXCENTRICIDADE)
+        self.excentricidade_vento.setDecimals(1)
+        self.excentricidade_vento.setSuffix(" %")
+        self.excentricidade_vento.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))
+        self.excentricidade_vento.setValue(vento.excentricidade)
+        form.addRow("Excentricidade em todos os casos", self.excentricidade_vento)
+        caixa.addLayout(form)
+        self.casos_nas_plantas = QCheckBox("Casos de vento nas plantas de formas")
+        self.casos_nas_plantas.setObjectName("casosNasPlantas")
+        self.casos_nas_plantas.setChecked(vento.casos_nas_plantas)
+        caixa.addWidget(self.casos_nas_plantas)
+        self.nota_ca = QLabel("Ângulo a partir do eixo X do edifício, anti-horário. Ca digitado pelo usuário "
+                              "(gráficos da NBR 6123); vazio = não informado. Cota inicial vazia = o vento atua "
+                              "no edifício todo. O cálculo do Ca e das forças entra no G05.")
+        self.nota_ca.setObjectName("notaCa")
+        self.nota_ca.setWordWrap(True)
+        self.nota_ca.setStyleSheet(f"color:{CORES.texto_secundario};")
+        caixa.addWidget(self.nota_ca)
+        inserir.clicked.connect(self.inserir_caso_vento)
+        apagar.clicked.connect(lambda: self._remover_selecionada(self.tabela_vento))
+        self.botao_calcular_ca.clicked.connect(self.calcular_ca)
+        self.tabela_vento.dadosAlterados.connect(self._atualizar)
+        self.excentricidade_vento.valueChanged.connect(lambda *_: self._atualizar())
+        self.casos_nas_plantas.toggled.connect(lambda *_: self._atualizar())
+        return grupo
+
+    def inserir_caso_vento(self) -> None:
+        usados = [l.get("angulo") for l in self.tabela_vento.modelo.linhas]
+        if len({round(math.degrees(a), 6) for a in usados if isinstance(a, (int, float))} & set(range(0, 360, 45))) == 8:
+            self.nota_ca.setText("Os oito ângulos múltiplos de 45° já estão na tabela: digite o ângulo do caso novo "
+                                 "numa linha existente ou apague um caso.")
+            return
+        self.tabela_vento.modelo.adicionar_linha({"angulo": proximo_angulo_vento(usados), "ca": None,
+                                                 "cota_inicial": None})
+
+    def calcular_ca(self) -> None:
+        self.nota_ca.setText("Calcular Ca pelas dimensões do edifício: em construção (G05). Por enquanto, "
+                             "digite o Ca de cada caso pelos gráficos da NBR 6123.")
+
+    def _casos_vento(self) -> list[CasoVento]:
+        casos = []
+        for l in self.tabela_vento.modelo.linhas:
+            angulo = l.get("angulo")
+            if not isinstance(angulo, (int, float)):
+                continue                       # célula com erro: a barra já bloqueia o OK
+            numero = lambda v: v if isinstance(v, (int, float)) else None  # noqa: E731
+            casos.append(CasoVento(angulo, numero(l.get("ca")), numero(l.get("cota_inicial"))))
+        return casos
 
     def _spin_fator(self, valor: float, nome: str) -> QDoubleSpinBox:
         campo = QDoubleSpinBox()
@@ -560,6 +678,8 @@ class JanelaEdificio(QDialog):
         self.botao_usar_v0.setEnabled(s is not None)
         if s is None:
             self.sugestao_v0.setText("Ponto fora do mapa: escolha um local dentro do Brasil.")
+        elif s.menor == s.maior:
+            self.sugestao_v0.setText(f"Entre duas isopletas de {s.v0:.0f} m/s; sugerida {s.v0:.0f} m/s.")
         else:
             self.sugestao_v0.setText(f"Isopletas vizinhas: {s.menor:.0f} e {s.maior:.0f} m/s; "
                                      f"sugerida a maior, {s.v0:.0f} m/s.")
@@ -585,7 +705,8 @@ class JanelaEdificio(QDialog):
     def vento(self) -> Vento:
         return Vento(round(self.v0.value(), 1), self._origem_v0_texto if self.v0.value() > 0 else "",
                      round(self.s1.value(), 2), self.categoria.currentData(), self.classe.currentData(),
-                     round(self.s3.value(), 2), self.observacao_vento.text().strip())
+                     round(self.s3.value(), 2), self.observacao_vento.text().strip(), self._casos_vento(),
+                     round(self.excentricidade_vento.value(), 1), self.casos_nas_plantas.isChecked())
 
     def _preencher_criterios(self) -> None:
         if self.projeto is None:
@@ -607,7 +728,8 @@ class JanelaEdificio(QDialog):
         def real(v):    # a tabela só aceita float (um int vindo do código vira "inválido")
             return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v
         return {"nome": p.nome, "tipo": p.tipo, "cota": real(p.cota), "altura": real(p.altura),
-                "repeticoes": float(p.repeticoes), "fck": p.fck, "fck_pilares": p.fck_pilares, "id": p.id}
+                "repeticoes": float(p.repeticoes), "fck": _fck_para_texto(p.fck),
+                "fck_pilares": _fck_para_texto(p.fck_pilares), "id": p.id}
 
     def edificio(self) -> Edificio:
         """Edifício montado com o conteúdo atual da janela (mesmos IDs do original)."""
@@ -619,8 +741,7 @@ class JanelaEdificio(QDialog):
                 altura=linha.get("altura") if isinstance(linha.get("altura"), float) else float("nan"),
                 tipo=str(linha.get("tipo") or "Tipo"),
                 repeticoes=int(round(rep)) if isinstance(rep, float) else 0,
-                fck=linha.get("fck") if isinstance(linha.get("fck"), float) else None,
-                fck_pilares=linha.get("fck_pilares") if isinstance(linha.get("fck_pilares"), float) else None)
+                fck=_fck_do_texto(linha.get("fck")), fck_pilares=_fck_do_texto(linha.get("fck_pilares")))
             if linha.get("id"):
                 pav.id = linha["id"]
             pavimentos.append(pav)
@@ -683,9 +804,10 @@ class JanelaEdificio(QDialog):
                 topo = de_cima["cota"] + de_cima["altura"] * rep
             elif cotas:
                 topo = max(cotas) + 3.0
-        nome = f"Pavimento {len(linhas) + 1}"
+        nome = ""                                   # automático: recebe o número na sequência
         self.tabela.modelo.beginInsertRows(self.tabela.modelo.index(0, 0).parent(), 0, 0)
-        linhas.insert(0, {"nome": nome, "tipo": "Tipo", "cota": topo, "altura": 3.0, "repeticoes": 1.0})
+        linhas.insert(0, {"nome": nome, "tipo": "Tipo", "cota": topo, "altura": 3.0, "repeticoes": 1.0,
+                             "fck": FCK_DO_EDIFICIO, "fck_pilares": FCK_DO_EDIFICIO})
         self.tabela.modelo.erros = {(r + 1, k): e for (r, k), e in self.tabela.modelo.erros.items()}
         self.tabela.modelo.endInsertRows()
         self.tabela.modelo.dadosAlterados.emit()
@@ -722,9 +844,29 @@ class JanelaEdificio(QDialog):
                 linhas[r]["cota"] = z
                 modelo.erros.pop((r, k), None)
             modelo.dataChanged.emit(modelo.index(0, k), modelo.index(len(linhas) - 1, k))
+            self._renomear_automaticos()
             modelo.dadosAlterados.emit()
         finally:
             self._encadeando = False
+
+    def _renomear_automaticos(self) -> None:
+        """O nome acompanha o tipo e a posição (pedido de 09/11/2026): "Ático", "Térreo", "Pavimento 3"
+        na sequência 0, 1, 2... de baixo para cima. Nome digitado pelo usuário não muda."""
+        modelo = self.tabela.modelo
+        linhas = modelo.linhas
+        dados = []
+        for l in linhas:
+            rep = l.get("repeticoes")
+            if not isinstance(l.get("cota"), float):
+                return
+            dados.append((str(l.get("nome") or ""), str(l.get("tipo") or "Tipo"), l["cota"],
+                          max(int(round(rep)), 1) if isinstance(rep, float) else 1))
+        k = next(i for i, c in enumerate(modelo.colunas) if c.chave == "nome")
+        for r, nome in enumerate(nomes_automaticos(dados)):
+            if linhas[r].get("nome") != nome:
+                linhas[r]["nome"] = nome
+                modelo.erros.pop((r, k), None)
+        modelo.dataChanged.emit(modelo.index(0, k), modelo.index(len(linhas) - 1, k))
 
     def _ao_editar_pavimento(self, inicio, fim, *_):
         if self._encadeando:
@@ -734,6 +876,13 @@ class JanelaEdificio(QDialog):
             self.encadear_cotas(inicio.row())
         elif chave in ("altura", "repeticoes"):
             self.encadear_cotas()
+        elif chave == "tipo":
+            self._encadeando = True
+            try:
+                self._renomear_automaticos()
+                self.tabela.modelo.dadosAlterados.emit()
+            finally:
+                self._encadeando = False
 
     def _adicionar_simples(self, tabela: TabelaEditavel, rotulo: str) -> None:
         n = tabela.modelo.rowCount() + 1
@@ -766,7 +915,8 @@ class JanelaEdificio(QDialog):
     def alterado(self) -> bool:
         e = self.edificio()
         return (self._resumo(e) != self._originais or self.fundacao_acrescentada
-                or self.tabela.alterado() or self.tabela_corpos.alterado() or self.tabela_juntas.alterado())
+                or self.tabela.alterado() or self.tabela_corpos.alterado() or self.tabela_juntas.alterado()
+                or self.tabela_vento.alterado())
 
     def _atualizar(self) -> None:
         self.barra.atualizar()
@@ -775,7 +925,7 @@ class JanelaEdificio(QDialog):
         self.controle.setEnabled(aplicavel)   # no perfil 2023 a caixa fica cinza, com o motivo na dica
         self.controle.setToolTip("" if aplicavel else dur.AVISO_CONTROLE_2023)
         validas = (self.tabela.valido() and self.tabela_corpos.valido() and self.tabela_juntas.valido()
-                   and all(c.valido() for c in self.campos_cobrimento.values()))
+                   and self.tabela_vento.valido() and all(c.valido() for c in self.campos_cobrimento.values()))
         alterado = self.alterado()
         self.barra.botao_aplicar.setEnabled(validas and alterado and bool(self.nome.text().strip()))
         if validas:   # a barra só vê as tabelas e os cobrimentos; combos, vento e critérios contam aqui

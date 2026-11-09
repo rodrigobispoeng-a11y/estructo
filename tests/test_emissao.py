@@ -119,7 +119,8 @@ def test_criar_folha_vai_para_desenhos_e_lista(janela, monkeypatch):
     rotulos = [janela.nos["Edifícios"].child(0).child(i).text()
                for i in range(janela.nos["Edifícios"].child(0).rowCount())]
     assert "Lista de emissão (1)" in rotulos
-    janela.pilha_desfazer.undo()
+    assert not janela.pilha_desfazer.canUndo()   # MOD-21: configuração fica fora do Ctrl+Z
+    janela.pilha_configuracoes.undo()
     assert janela.projeto.edificios[0].folhas == []
 
 

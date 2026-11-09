@@ -180,6 +180,13 @@ def criar(nome: str):
         janela.usar_sugestao_v0()
         janela.categoria.setCurrentIndex(janela.categoria.findData("IV"))
         return janela
+    if nome == "casos_vento":   # VEN-02: tabela de casos de vento e Ca
+        janela = criar("vento")
+        janela.resize(1180, 820)
+        m = janela.tabela_vento.modelo
+        for linha, ca in enumerate(("1,35", "1,35", "1,20", "1,20")):
+            m.setData(m.index(linha, 1), ca)
+        return janela
     if nome in ("processamento", "processamento_pavimento"):   # D.2P: plano global e trava do pavimento
         from estructo.modelo import Edificio, Pavimento
         from estructo.modelo.elementos import Viga
@@ -345,13 +352,9 @@ def criar(nome: str):
             janela.minimizar_ribbon(True)
         janela.statusBar().clearMessage()
         return janela
-    if nome == "menu_ferramentas":   # D.2N: menu aberto sob o botão Ferramentas
+    if nome == "menu_ferramentas":   # Ferramentas: etapa da ribbon desde 09/11/2026 (era o menu do D.2N)
         janela = criar("etapas")
-        menu = janela.menu_ferramentas
-        menu.adjustSize()
-        janela._popup_para_captura = menu
-        janela._ancora_popup = janela.barra_topo.ferramentas
-        menu.show()
+        janela.registro.executar("etapa.11")
         return janela
     if nome in ("anotacoes", "compatibilizacao", "pasta_compatibilizacao"):   # D.2O.1
         from estructo.modelo import Edificio, Obra, Pavimento, Projeto, adicionar_edificio

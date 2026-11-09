@@ -20,7 +20,7 @@ from estructo_ui.tema.qt import icone
 
 GRANDE, PEQUENO = "grande", "pequeno"
 # ACESSO-FERRAMENTAS seção 5: etapas, abas por etapa (contando Ver), grupos por aba, grandes por grupo
-LIMITES = {"etapas": 10, "abas_por_etapa": 7, "grupos_por_aba": 8, "grandes_por_grupo": 3}
+LIMITES = {"etapas": 11, "abas_por_etapa": 7, "grupos_por_aba": 8, "grandes_por_grupo": 3}
 # Aba com poucos comandos (pedido de 08/11/2026): até este total de comandos, os grupos que cabem inteiros em
 # botões grandes (no máximo `grandes_por_grupo` comandos) mostram todos grandes, como na aba Modelo.
 ITENS_ABA_ESPACOSA = 12
@@ -398,6 +398,29 @@ ETAPAS: tuple[Etapa, ...] = (
                                       _g("protensao_isolada.dimensionar", "Dimensionar", "dimensionar_viga_isolada"))),
             GrupoRibbon("Relatório", (_g("protensao_isolada.detalhar", "Detalhar", "detalhar"),
                                       _g("protensao_isolada.memorial", "Memorial da viga isolada", "memorial"))),
+        )),
+    )),
+)
+
+# Ferramentas (FER-01): era um menu na barra superior; virou etapa da ribbon junto das demais (pedido do
+# Eng. Rodrigo, 09/11/2026). Sem atalho Ctrl+número (Ctrl+1 a Ctrl+0 ficam com as 10 etapas de projeto).
+ETAPAS = ETAPAS + (
+    Etapa(11, "Ferramentas", "ferramentas", (
+        AbaRibbon("Ferramentas", (
+            GrupoRibbon("Modelo", (_g("ferramentas.compactar", "Compactar modelo", "compactar",
+                                      palavras=("backup", "zip", "arquivar")),
+                                   _g("ferramentas.restaurar", "Restaurar modelo", "restaurar",
+                                      palavras=("backup", "descompactar")))),
+            GrupoRibbon("Editores", (_g("ferramentas.folhas", "Editor de folhas", "pranchas",
+                                        palavras=("pranchas", "formato", "folha")),
+                                     _g("ferramentas.listagens", "Editor de listagens", "listagem",
+                                        palavras=("relatório", "tabela")))),
+            GrupoRibbon("Modelos de desenho", (_g("ferramentas.carimbos", "Carimbos", "carimbo",
+                                                  palavras=("selo", "legenda", "prancha")),
+                                               _g("ferramentas.notas", "Notas", "notas",
+                                                  palavras=("observações", "texto padrão")),
+                                               _g("ferramentas.blocos", "Blocos de detalhes", "blocos",
+                                                  palavras=("biblioteca", "catálogo", "detalhe típico")))),
         )),
     )),
 )

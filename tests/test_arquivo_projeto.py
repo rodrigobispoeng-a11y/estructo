@@ -194,6 +194,30 @@ def test_compactar_e_restaurar_resultados(ctx, tmp_path):
     assert not (tmp_path / "outra").exists()                 # nada extraído pela metade
 
 
+def test_compactar_conforme_o_conteudo_escolhido(ctx, tmp_path):
+    """FER-02: backup só com o modelo; completo com os resultados do processamento; envio sem eles
+    (listagens e desenhos ainda não existem). Arquivo de outro tipo na pasta nunca entra."""
+    proj, _, _, _ = ctx
+    caminho = arq.salvar(proj, tmp_path / "p.estr")
+    resultados = tmp_path / "resultados"
+    resultados.mkdir()
+    (resultados / "caso1.npy").write_bytes(b"um")
+    (resultados / "anotacao.txt").write_bytes(b"fora")
+    (resultados / "MAIUSCULO.NPY").write_bytes(b"fora")      # o restaurar recusaria: não entra
+    esperado = {"backup": [], "envio": [], "completo": ["caso1.npy"]}
+    for conteudo, nomes in esperado.items():
+        pacote = arq.compactar(caminho, resultados, tmp_path / f"{conteudo}.estr", conteudo)
+        assert arq.abrir(pacote) == proj
+        assert arq.conteudo_compactado(pacote) == conteudo
+        assert [p.name for p in arq.restaurar(pacote, tmp_path / f"r-{conteudo}")] == nomes
+    # recompactar um completo como backup tira os resultados que ele levava
+    novo = arq.compactar(tmp_path / "completo.estr", None, tmp_path / "de-novo.estr", "backup")
+    assert arq.restaurar(novo, tmp_path / "r-de-novo") == []
+    assert arq.conteudo_compactado(caminho) == ""
+    with pytest.raises(ValueError, match="desconhecido"):
+        arq.compactar(caminho, resultados, tmp_path / "z.estr", "tudo")
+
+
 @pytest.mark.parametrize("nome", ["../fora.npy", "a\\b.npy", "x.npy:fluxo", "..", "", "x.txt"])
 def test_restaurar_recusa_nome_perigoso(ctx, tmp_path, nome):
     import hashlib

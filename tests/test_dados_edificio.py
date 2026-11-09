@@ -230,13 +230,22 @@ def test_corte_esquematico_hachura_o_pavimento_em_edicao_e_desenha_a_fundacao():
     e = _torre()
     tipo = e.pavimentos[1]
     g = geometria(e, 320, 600, tipo.id)
-    assert [a.nome for a in g.andares] == [i.nome for i in e.instancias()]          # 10 andares
+    # 09/11/2026: cada ocorrência do tipo aparece como "Pavimento N", com N na sequência 0, 1, 2...
+    tipos = {p.id: p.tipo for p in e.pavimentos}
+    assert [a.nome for a in g.andares] == [f"Pavimento {k}" if tipos[i.pavimento_id] == "Tipo" else i.nome
+                                           for k, i in enumerate(e.instancias())]       # 10 andares
     assert [a.numero for a in g.andares if a.destacado] == list(range(1, 9))         # as 8 repetições
     ys = [a.retangulo.top() for a in g.andares]
     assert ys == sorted(ys, reverse=True)                                            # de baixo para cima
-    assert {p.tipo for p in g.pecas} == {"bloco", "estaca"}
+    assert g.pecas == []                                       # padrão "Não definido": sem desenho (09/11/2026)
+    e.fundacao = "Blocos sobre estacas"
+    assert {p.tipo for p in geometria(e, 320, 600, None).pecas} == {"bloco", "estaca"}
     e.fundacao = "Sapatas"
     assert {p.tipo for p in geometria(e, 320, 600, None).pecas} == {"sapata"}
+    e.fundacao = "Radier"
+    radier = geometria(e, 320, 600, None)
+    assert [p.tipo for p in radier.pecas] == ["radier"]
+    assert radier.pecas[0].retangulo.width() == pytest.approx(radier.base.width())   # sob toda a base
     # cada andar tem altura proporcional: Térreo 3,00 m e Tipo 2,88 m
     terreo, tipo1 = g.andares[0].retangulo.height(), g.andares[1].retangulo.height()
     assert tipo1 / terreo == pytest.approx(2.88 / 3.0)
@@ -252,24 +261,28 @@ def test_corte_esquematico_segue_o_modelo_dxf():
         Pavimento("Cobertura", 61.85, 3.0, "Cobertura")])
     g = geometria(e, 520, 900, None)
     formas = [a.forma for a in g.andares]
-    assert formas == ["fundacao", "normal", "normal"] + ["normal"] * 16 + ["reduzido", "reduzido", "cobertura"]
+    # 09/11/2026: o térreo é mais largo que o tipo; o ático fica reduzido
+    assert formas == ["fundacao", "largo", "normal"] + ["normal"] * 16 + ["reduzido", "reduzido", "cobertura"]
     assert [a.numero for a in g.andares] == list(range(22))
     base, terreo = g.andares[0].retangulo, g.andares[1].retangulo
     tipo, atico, cobertura = g.andares[5].retangulo, g.andares[19].retangulo, g.andares[21].retangulo
     assert base.left() < terreo.left() and base.right() > terreo.right()          # base mais larga
-    assert tipo.width() == pytest.approx(terreo.width())
+    assert terreo.width() > tipo.width() and terreo.center().x() == pytest.approx(tipo.center().x())
     # topo reduzido ao vão central: metade da largura do edifício (900 a 1800 de 450 a 2250 no DXF)
     assert atico.width() == pytest.approx(tipo.width() / 2) and atico.center().x() == pytest.approx(tipo.center().x())
     assert cobertura.width() == pytest.approx(atico.width())
     assert g.y_terreno == pytest.approx(terreo.bottom()) and g.terreno.right() <= base.left() + 1e-6
     assert len(g.niveis) == 22 and g.niveis[-1].cota == pytest.approx(61.85)       # a cobertura fecha no seu nível
     assert len(g.andares[5].pilares) == 4 and len(g.andares[19].pilares) == 2 and len(g.andares[0].pilares) == 6
+    assert len(g.andares[1].pilares) == 6                                          # térreo largo: um pilar a mais de cada lado
     # nome da planta só na primeira ocorrência
     assert [a.planta for a in g.andares[3:6]] == ["Tipo", "", ""]
     # sem pavimento Fundação: a base continua desenhada, mais larga, sob o piso mais baixo
     g2 = geometria(_torre(), 320, 600, None)
     assert g2.base is not None and g2.base.width() > g2.andares[0].retangulo.width()
-    assert g2.andares[-1].forma == "cobertura" and g2.andares[-1].retangulo.width() < g2.andares[1].retangulo.width()
+    # 09/11/2026: a cobertura não reduz; a laje final tem a largura do andar de baixo
+    assert g2.andares[-1].forma == "cobertura"
+    assert g2.andares[-1].retangulo.width() == pytest.approx(g2.andares[-2].retangulo.width())
 
 
 def _dentro(g, largura, altura):
@@ -330,7 +343,9 @@ def test_corte_esquematico_tipos_novos_no_topo_ficam_reduzidos():
         Pavimento("Casa de máquinas", 19.5, 2.5, "Casa de Máquinas"), Pavimento("Caixa", 22.0, 2.0, "Reservatório"),
         Pavimento("Cobertura", 24.0, 1.0, "Cobertura")])
     formas = [a.forma for a in geometria(e, 330, 700, None).andares]
-    assert formas == ["fundacao", "normal", "normal"] + ["normal"] * 3 + ["reduzido"] * 4 + ["cobertura"]
+    # 09/11/2026: só ático, barrilete e reservatório reduzem; térreo, garagem e subsolo alargam
+    assert formas == (["fundacao", "largo", "normal"] + ["normal"] * 3
+                      + ["normal", "reduzido", "normal", "reduzido", "cobertura"])
 
 
 def test_janela_cria_fundacao_e_nao_deixa_remover(qtbot):
@@ -432,7 +447,8 @@ def test_comando_novo_edificio_e_criacao_do_projeto_abrem_dados_do_edificio(qtbo
     janela.registro.executar("projeto.novo_edificio")
     assert abertas == ["Novo edifício — Dados do edifício"]
     assert [e.nome for e in janela.projeto.edificios] == ["Torre", "Anexo"]
-    janela.pilha_desfazer.undo()
+    assert not janela.pilha_desfazer.canUndo()   # MOD-21: configuração fica fora do Ctrl+Z
+    janela.pilha_configuracoes.undo()
     assert [e.nome for e in janela.projeto.edificios] == ["Torre"]
 
 

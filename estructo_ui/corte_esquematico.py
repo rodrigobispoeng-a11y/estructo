@@ -6,11 +6,11 @@ adaptado ao número de pavimentos do edifício:
 - cada andar é uma faixa com três vãos separados por pilares e a laje no topo;
 - a fundação é uma base mais larga que o edifício (um vão a mais de cada lado), com o terreno
   hachurado à esquerda no nível do térreo;
-- os pavimentos do topo (penthouse, ático, barrilete, casa de máquinas, reservatório e cobertura, e
-  os "Outro" acima do último andar do corpo) ficam reduzidos ao
-  vão central; a cobertura do topo é só a laje final, com o nome acima;
-- à esquerda, o nome de cada planta na primeira ocorrência; no vão central, o nome da ocorrência e o
-  número do andar (0 = o mais baixo); à direita, a linha de cotas com o pé-direito de cada andar e o
+- térreo, garagem e subsolo são mais largos que o tipo; só ático, barrilete e reservatório ficam
+  reduzidos ao vão central (pedido de 09/11/2026); a cobertura do topo é só a laje final, com o nome
+  acima;
+- à esquerda, o nome de cada planta na primeira ocorrência; no vão central, a sigla de três letras do
+  padrão de nomenclatura (TER, 01P, ATC...; 09/11/2026) e o número do andar (0 = o mais baixo); à direita, a linha de cotas com o pé-direito de cada andar e o
   nível de cada piso.
 
 Além do modelo, mantém os pedidos anteriores: o pavimento em edição hachurado em cinza claro e a
@@ -19,6 +19,7 @@ fundação desenhada conforme o tipo do edifício (blocos sobre estacas ou sapat
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass
 
@@ -26,7 +27,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
-from estructo.modelo import TIPOS_FUNDACAO, Edificio
+from estructo.modelo import TIPOS_FUNDACAO, TIPOS_LARGOS, TIPOS_REDUZIDOS, Edificio, nome_automatico, siglas_das_ocorrencias
 from estructo.unidades import formatar_numero
 from estructo_ui.tema import CORES
 
@@ -36,18 +37,17 @@ LARGURA_COM_NOMES = 380.0     # a partir desta largura aparece a coluna com o no
 ALTURA_LAJE = 0.40            # m, espessura desenhada da laje (a do modelo DXF)
 ALTURA_FUNDACAO_PADRAO = 1.0  # m, base desenhada quando o edifício não tem pavimento Fundação
 BASE_MINIMA = 16.0            # px, altura mínima da base (cabe o nome)
-TIPOS_REDUZIDOS = ("Penthouse", "Ático", "Barrilete", "Casa de Máquinas", "Reservatório", "Cobertura")
-TIPOS_CORPO = ("Subsolo", "Garagem", "Térreo", "Primeiro", "Mezanino", "Tipo")   # andares com a largura toda
 
 # Posições horizontais nas unidades do modelo DXF (cm de desenho). Edifício de 450 a 2250, com
 # pilares de 50 e três vãos; topo reduzido ao vão central; base de 0 a 2700.
 PILAR = 50.0
 COLUNAS = {
     "normal": (450.0, 900.0, 1750.0, 2200.0),
+    "largo": (225.0, 450.0, 900.0, 1750.0, 2200.0, 2425.0),
     "reduzido": (900.0, 1750.0),
     "fundacao": (0.0, 450.0, 900.0, 1750.0, 2200.0, 2650.0),
 }
-LIMITES = {"normal": (450.0, 2250.0), "reduzido": (900.0, 1800.0), "fundacao": (0.0, 2700.0)}
+LIMITES = {"normal": (450.0, 2250.0), "largo": (225.0, 2475.0), "reduzido": (900.0, 1800.0), "fundacao": (0.0, 2700.0)}
 VAO_CENTRAL = (950.0, 1750.0)
 PILARES_DA_FUNDACAO = (475.0, 925.0, 1775.0, 2225.0)   # eixos dos pilares do edifício sobre a base
 X_NIVEIS = (2740.0, 3300.0)
@@ -71,11 +71,12 @@ class Andar:
     laje: QRectF | None = None
     pilares: tuple[QRectF, ...] = ()
     planta: str = ""         # nome da planta na primeira ocorrência (coluna da esquerda)
+    sigla: str = ""          # três letras no vão central (padrão de nomenclatura, 09/11/2026)
 
 
 @dataclass(frozen=True)
 class PecaFundacao:
-    tipo: str                # "bloco", "estaca" ou "sapata"
+    tipo: str                # "bloco", "estaca", "sapata" ou "radier"
     retangulo: QRectF
 
 
@@ -98,21 +99,23 @@ class Geometria:
 
 
 def _formas(instancias, tipos: dict[str, str]) -> list[str]:
-    """Forma de cada ocorrência, de baixo para cima (regras do modelo DXF)."""
+    """Forma de cada ocorrência, de baixo para cima (pedido de 09/11/2026): a fundação é a base; o
+    térreo, a garagem e o subsolo são mais largos que o tipo; só o ático, o barrilete e o reservatório
+    ficam reduzidos ao vão central; a cobertura do topo é só a laje final."""
     n = len(instancias)
-    tipo = [tipos.get(i.pavimento_id, "Tipo") for i in instancias]
-    ultimo_tipo = max((k for k, t in enumerate(tipo) if t in TIPOS_CORPO), default=-1)
-    formas, reduzido = [], False
-    for k, t in enumerate(tipo):
+    formas = []
+    for k, i in enumerate(instancias):
+        t = tipos.get(i.pavimento_id, "Tipo")
         if k == 0 and t == "Fundação":
             formas.append("fundacao")
-            continue
-        if k == n - 1 and t == "Cobertura" and n > 1:
+        elif k == n - 1 and t == "Cobertura" and n > 1:
             formas.append("cobertura")
-            continue
-        if t in TIPOS_REDUZIDOS or (t == "Outro" and ultimo_tipo >= 0 and k > ultimo_tipo):
-            reduzido = True
-        formas.append("reduzido" if reduzido else "normal")
+        elif t in TIPOS_REDUZIDOS:
+            formas.append("reduzido")
+        elif t in TIPOS_LARGOS:
+            formas.append("largo")
+        else:
+            formas.append("normal")
     return formas
 
 
@@ -174,19 +177,23 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
         return fundo_px - base_px * (cota - baixo) / max(c_base - baixo, 1e-9)
 
     laje_px = ALTURA_LAJE * escala_y
+    siglas = siglas_das_ocorrencias([tipos.get(i.pavimento_id, "Tipo") for i in instancias])
     andares: list[Andar] = []
     vistos: set[str] = set()
     for k, (inst, forma) in enumerate(zip(instancias, formas)):
         cota_cima = cotas[k + 1] if k + 1 < len(cotas) else topo
         planta = "" if inst.pavimento_id in vistos else nomes.get(inst.pavimento_id, inst.nome)
+        if nome_automatico(nomes.get(inst.pavimento_id, "")) and tipos.get(inst.pavimento_id) in ("Tipo", "Outro"):
+            inst = dataclasses.replace(inst, nome=f"Pavimento {k}")   # nome segue o número do andar (09/11/2026)
         vistos.add(inst.pavimento_id)
         destacado = inst.pavimento_id == pavimento_em_edicao
         if forma == "cobertura":
             # só a laje final (a do andar de baixo) e o nome acima dela, no vão central
-            esq, dir_ = LIMITES["reduzido"]          # o topo é sempre reduzido
+            abaixo = formas[k - 1] if k > 0 and formas[k - 1] in ("normal", "largo", "reduzido") else "normal"
+            esq, dir_ = LIMITES[abaixo]              # a laje final tem a largura do andar de baixo
             faixa = QRectF(x(esq), y(inst.cota) - 16, x(dir_) - x(esq), 16)
             andares.append(Andar(inst.nome, k, inst.pavimento_id, inst.cota, 0.0, faixa, destacado,
-                                 forma, None, (), planta))
+                                 forma, None, (), planta, siglas[k]))
             continue
         y_piso, y_teto = y(inst.cota), y(cota_cima)
         alt_px = y_piso - y_teto
@@ -197,7 +204,7 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
         pilares = tuple(QRectF(x(c), y_teto + espessura, x(c + PILAR) - x(c), alt_px - espessura)
                         for c in COLUNAS[forma])
         andares.append(Andar(inst.nome, k, inst.pavimento_id, inst.cota, cota_cima - inst.cota, contorno,
-                             destacado, forma, laje, pilares, planta))
+                             destacado, forma, laje, pilares, planta, siglas[k]))
 
     # base mais larga: o andar Fundação ou, sem ele, uma base de 1 m sob o piso mais baixo
     if fundacao_sintetica:
@@ -219,12 +226,17 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
 
 
 def _fundacao(tipo: str, x, escala_x: float, y_base: float, y_fundo: float) -> list[PecaFundacao]:
-    """Sob cada pilar do edifício: bloco com duas estacas ou sapata (esquema, sem dimensão real)."""
+    """Sob a base: bloco com duas estacas ou sapata em cada pilar, ou o radier contínuo; "Não definido"
+    não desenha nada (pedido de 09/11/2026). Esquema, sem dimensão real."""
     folga = max(y_fundo - y_base, 6.0)
+    if tipo == "Radier":                  # laje contínua sob toda a base
+        return [PecaFundacao("radier", QRectF(x(0.0), y_base, x(2700.0) - x(0.0), max(folga * 0.35, 4.0)))]
+    if tipo not in ("Sapatas", "Blocos sobre estacas"):
+        return []
     pecas = []
     for eixo in PILARES_DA_FUNDACAO:
         cx = x(eixo)
-        if tipo == TIPOS_FUNDACAO[1]:     # sapatas: base larga e baixa
+        if tipo == "Sapatas":             # sapatas: base larga e baixa
             meia = 160 * escala_x
             pecas.append(PecaFundacao("sapata", QRectF(cx - meia, y_base, 2 * meia, max(folga * 0.45, 4.0))))
         else:                             # blocos sobre estacas
@@ -319,7 +331,7 @@ class CorteEsquematico(QWidget):
             numero = str(a.numero)
             livre = int(caixa.width() - metricas.horizontalAdvance(numero) - 4)
             p.drawText(caixa, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                       metricas.elidedText(a.nome.upper(), Qt.TextElideMode.ElideRight, max(livre, 0)))
+                       metricas.elidedText(a.sigla or a.nome.upper(), Qt.TextElideMode.ElideRight, max(livre, 0)))
             p.drawText(caixa, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, numero)
             if g.com_nomes and a.planta:
                 coluna = QRectF(MARGEM, y - alt_txt, x(X_NOMES) - MARGEM, alt_txt)

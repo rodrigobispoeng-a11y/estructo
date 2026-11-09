@@ -109,6 +109,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   Vizinhas: a isopleta mais próxima do ponto e, das velocidades logo acima e logo abaixo dela, a mais próxima;
   sugerida a maior das duas (hipótese conservadora). Além da isopleta extrema (ex.: litoral do Norte e do Nordeste, fora da linha de 30 m/s) a regra ainda sugere a próxima velocidade (35 m/s), mais conservadora que a figura; o usuário confirma ou digita outro valor. Cada rótulo de texto vale para uma só ponta (atribuição de
   menor soma de distâncias); se as duas pontas de uma isopleta discordam, o arquivo é recusado.
+- 09/11/2026 (VEN-01, pedido do Eng. Rodrigo): um ponto entre duas isopletas de 30 m/s (centro do Brasil) recebia
+  30 e 35 como vizinhas. Correção: as vizinhas são as isopletas que **cercam** o ponto, achadas por raios a cada 5°
+  em volta dele (a mais próxima e a mais próxima do lado oposto). Entre duas de 30, sugere 30. A regra da maior das
+  duas e a da isopleta extrema ficam como estavam.
 
 ## D-14 — Valores iniciais dos critérios de distribuição de pranchas
 - Data: 07/11/2026. Item: D.2O.3 (DOC-05).

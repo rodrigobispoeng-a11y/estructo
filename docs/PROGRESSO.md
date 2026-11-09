@@ -6,6 +6,24 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — D.2S: pedidos de 09/11/2026 nos Dados do edifício (PAV-01 a PAV-03, COR-02 a COR-04, MOD-23, VEN-01)
+- `estructo/modelo`: `nomes_automaticos`, `numeros_dos_pavimentos`, `nome_automatico` (nome pelo tipo e sequência
+  0, 1, 2…; repetido "Tipo"; nomes digitados ficam); `problemas_ordem_pavimentos` no `validar` (subsolo entre
+  fundação e térreo, mezanino acima do térreo, ático por último com barrilete, casa de máquinas, reservatório e
+  cobertura permitidos acima: hipótese); `TIPOS_LARGOS`, `TIPOS_REDUZIDOS`, `SIGLAS_PAVIMENTO`,
+  `siglas_das_ocorrencias` (padrão de nomenclatura; FUN, GAR, PEN, CMQ sem código na tabela: hipótese);
+  `EXPLICACAO_MODELO`.
+- Janela: renomeia ao mudar tipo, cota, pé-direito, repetições ou ao acrescentar/remover (não ao abrir, para não
+  marcar alterado só por abrir); fck da planta por lista ("Do edifício", C20…C90); aba Modelo com o texto dos dois
+  modelos e caixas de corpos e juntas com altura máxima de 130 px.
+- Corte: forma "largo" (térreo, garagem, subsolo); só ático, barrilete e reservatório reduzidos; a cobertura tem a
+  largura do andar de baixo; sigla de três letras no vão central; ocorrência do tipo como "Pavimento N".
+- Isopletas (VEN-01): vizinhas pelas isopletas que cercam o ponto (DUVIDAS D-13).
+- Fundação (COR-04): `TIPOS_FUNDACAO` com Não definido (padrão do edifício novo, sem desenho) e Radier (laje
+  contínua sob a base no corte). Projetos gravados com blocos ou sapatas continuam como estavam.
+- Testes: `tests/test_pavimentos_tipos.py` novo; `test_vento` com o caso das duas isopletas de 30; os testes do corte
+  (COR-01 e tipos novos) atualizados ao pedido novo.
+
 ## 09/11/2026 — G.15a: seletor do conteúdo ao compactar (FER-02, pedido do Eng. Rodrigo, 01h47)
 - `estructo/modelo/arquivo.py`: `CATEGORIAS_COMPACTAR` (processamento = `*.npy`; listagens e desenhos vazias até o
   G08/G11 definir os arquivos) e `CONTEUDOS_COMPACTAR`: backup (só o modelo), envio para conferência (listagens e

@@ -7,6 +7,7 @@ lista de problemas e não impede salvar: um projeto incompleto pode ser salvo, i
 from __future__ import annotations
 
 import math
+import re
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -40,13 +41,25 @@ USOS_EDIFICIO = ("Residencial", "Comercial (lojas)", "Escritórios", "Garagem e 
 USO_MURO, USO_PROTENSAO_ISOLADA = USOS_EDIFICIO[-2:]
 USOS_ESPECIAIS = (USO_MURO, USO_PROTENSAO_ISOLADA)
 # Tipo de fundação do edifício: muda o corte esquemático e, depois, o detalhamento (G10A).
-TIPOS_FUNDACAO = ("Blocos sobre estacas", "Sapatas")
+# Pedido de 09/11/2026: "Não definido" (padrão, sem desenho no corte) e "Radier" acrescentados.
+FUNDACAO_NAO_DEFINIDA = "Não definido"
+TIPOS_FUNDACAO = (FUNDACAO_NAO_DEFINIDA, "Blocos sobre estacas", "Sapatas", "Radier")
 # Modelo estrutural de análise (nomes do TQS, PLANEJAMENTO 12): IV = pórtico de vigas e pilares com
 # grelhas nos pavimentos; VI = vigas, pilares e lajes no pórtico espacial.
 MODELOS_ESTRUTURAIS = ("IV", "VI")
 DESCRICAO_MODELO = {
     "IV": "Modelo IV: vigas e pilares no pórtico espacial; lajes nas grelhas dos pavimentos",
     "VI": "Modelo VI: vigas, pilares e lajes no pórtico espacial",
+}
+# O que cada modelo significa (texto da janela Dados do edifício, pedido de 09/11/2026)
+EXPLICACAO_MODELO = {
+    "IV": ("O pórtico espacial tem só as vigas e os pilares e recebe as ações verticais e as horizontais "
+           "(vento e desaprumo). As lajes de cada pavimento são analisadas à parte, como grelhas, e as "
+           "reações delas chegam às vigas como carga. As lajes não contribuem para a rigidez lateral."),
+    "VI": ("Vigas, pilares e lajes entram juntos no mesmo pórtico espacial; as lajes, discretizadas em "
+           "barras, trabalham com o resto da estrutura nas ações verticais e horizontais e contribuem para "
+           "a rigidez do conjunto. É mais completo e mais pesado; indicado quando as lajes participam do "
+           "contraventamento (por exemplo, lajes lisas)."),
 }
 # Classes de concreto estrutural, NBR 8953 / NBR 6118 8.2.1 (C20 a C90). Sem C50–C55 intermediário.
 CLASSES_FCK = (20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0, 70.0, 80.0, 90.0)
@@ -174,6 +187,116 @@ class Edificio:
         ordenados = sorted(self.pavimentos, key=lambda p: p.cota)
         for anterior, atual in zip(ordenados, ordenados[1:]):
             atual.cota = round(anterior.cota + anterior.altura * max(anterior.repeticoes, 1), 9)
+
+
+# --- nomes e ordem dos pavimentos (pedido do Eng. Rodrigo, 09/11/2026) -------------------------
+# Corte esquemático (pedido de 09/11/2026): mais largos que o tipo e os únicos reduzidos ao vão central.
+TIPOS_LARGOS = ("Subsolo", "Garagem", "Térreo")
+TIPOS_REDUZIDOS = ("Ático", "Barrilete", "Reservatório")
+# O ático é o último pavimento; acima dele só as peças técnicas do topo (hipótese: barrilete, casa de
+# máquinas e reservatório ficam sobre o ático, e a cobertura fecha o edifício).
+ACIMA_DO_ATICO = ("Ático", "Barrilete", "Casa de Máquinas", "Reservatório", "Cobertura")
+_NOME_AUTOMATICO = re.compile(r"^(Pavimento \d+|(" + "|".join(re.escape(t) for t in TIPOS_PAVIMENTO) + r")( \d+)?)$")
+
+
+def nome_automatico(nome: str) -> bool:
+    """Nome dado pelo programa ("Pavimento 3", "Ático", "Subsolo 2"): acompanha tipo e posição.
+    Nome digitado pelo usuário fica como está."""
+    return bool(_NOME_AUTOMATICO.match(str(nome).strip())) or not str(nome).strip()
+
+
+def numeros_dos_pavimentos(pavimentos: list[tuple[float, int]]) -> list[int]:
+    """Número da primeira ocorrência de cada pavimento, em sequência crescente de baixo para cima
+    (0 = o mais baixo), contando as repetições. Entrada e saída na mesma ordem: (cota, repetições)."""
+    ordem = sorted(range(len(pavimentos)), key=lambda k: pavimentos[k][0])
+    numeros, n = [0] * len(pavimentos), 0
+    for k in ordem:
+        numeros[k] = n
+        n += max(int(pavimentos[k][1]), 1)
+    return numeros
+
+
+def nomes_automaticos(pavimentos: list[tuple[str, str, float, int]]) -> list[str]:
+    """Nomes que refletem o tipo (pedido de 09/11/2026), para (nome, tipo, cota, repetições).
+
+    Tipo "Tipo" e "Outro": "Pavimento N", com N o número da sequência crescente (0, 1, 2...); com
+    repetições, o nome do tipo ("Tipo"), e cada ocorrência aparece no corte como "Pavimento N". Os demais
+    tipos levam o nome do tipo ("Ático", "Térreo"); se o tipo aparece mais de uma vez, numerado de baixo
+    para cima ("Subsolo 1", "Subsolo 2"). Só os nomes automáticos mudam; os digitados ficam."""
+    numeros = numeros_dos_pavimentos([(c, r) for _n, _t, c, r in pavimentos])
+    ordem = sorted(range(len(pavimentos)), key=lambda k: pavimentos[k][2])
+    por_tipo: dict[str, list[int]] = {}
+    for k in ordem:
+        por_tipo.setdefault(pavimentos[k][1], []).append(k)
+    resultado = []
+    for k, (nome, tipo, _c, _r) in enumerate(pavimentos):
+        if not nome_automatico(nome):
+            resultado.append(nome)
+        elif (tipo in ("Tipo", "Outro") and pavimentos[k][3] <= 1) or tipo not in TIPOS_PAVIMENTO:
+            resultado.append(f"Pavimento {numeros[k]}")
+        elif tipo in ("Tipo", "Outro"):           # tipo repetido: "Tipo" (as ocorrências levam o número)
+            repetidos = [j for j in por_tipo[tipo] if pavimentos[j][3] > 1]
+            resultado.append(tipo if len(repetidos) == 1 else f"{tipo} {repetidos.index(k) + 1}")
+        elif len(por_tipo[tipo]) == 1:
+            resultado.append(tipo)
+        else:
+            resultado.append(f"{tipo} {por_tipo[tipo].index(k) + 1}")
+    return resultado
+
+
+# Siglas de três letras dos pavimentos (pedido de 09/11/2026), pela tabela de localização do padrão de
+# nomenclatura do escritório (07/11/2026): TER, MEZ, 01P…XXP, COB, BAR, ATC, CXA, 1SS/2SS. Tipos sem código
+# na tabela (hipótese, editável quando a nomenclatura virar configuração): FUN, GAR, PRI→01P, PEN, CMQ.
+SIGLAS_PAVIMENTO = {"Fundação": "FUN", "Garagem": "GAR", "Térreo": "TER", "Mezanino": "MEZ", "Penthouse": "PEN",
+                    "Ático": "ATC", "Barrilete": "BAR", "Casa de Máquinas": "CMQ", "Reservatório": "CXA",
+                    "Cobertura": "COB"}
+
+
+def siglas_das_ocorrencias(tipos: list[str]) -> list[str]:
+    """Sigla de cada ocorrência, de baixo para cima (lista de tipos, uma entrada por ocorrência).
+
+    Subsolos: 1SS é o logo abaixo do térreo, 2SS o seguinte para baixo. Tipo, Primeiro e Outro: NNP, o número
+    do pavimento acima do térreo (01P, 02P...); sem térreo, conta a partir do primeiro acima da fundação."""
+    n = len(tipos)
+    terreo = next((k for k, t in enumerate(tipos) if t == "Térreo"), None)
+    if terreo is None:
+        terreo = next((k - 1 for k, t in enumerate(tipos) if t not in ("Fundação", "Subsolo")), -1)
+    subsolos = [k for k, t in enumerate(tipos) if t == "Subsolo"]
+    siglas, andar = [], 0
+    for k, t in enumerate(tipos):
+        if t == "Subsolo":
+            siglas.append(f"{len(subsolos) - subsolos.index(k)}SS")
+        elif t in SIGLAS_PAVIMENTO:
+            siglas.append(SIGLAS_PAVIMENTO[t])
+        else:                                   # o mezanino e os de código próprio não contam como andar
+            andar = andar + 1 if k > terreo else andar
+            siglas.append(f"{andar:02d}P" if andar < 100 else f"{andar}P")
+    return siglas[:n]
+
+
+def problemas_ordem_pavimentos(edificio: "Edificio") -> list[tuple[int, str]]:
+    """Posição dos tipos em relação ao térreo (pedido de 09/11/2026): o subsolo fica sempre entre a
+    fundação e o térreo; o mezanino, sempre acima do térreo. Devolve (índice do pavimento, mensagem)."""
+    terreos = [p.cota for p in edificio.pavimentos if p.tipo == "Térreo" and _finito(p.cota)]
+    fundacoes = [p.cota for p in edificio.pavimentos if p.tipo == "Fundação" and _finito(p.cota)]
+    problemas = []
+    for k, p in enumerate(edificio.pavimentos):
+        if not _finito(p.cota):
+            continue
+        if p.tipo == "Subsolo":
+            if terreos and p.cota >= min(terreos) - 1e-9:
+                problemas.append((k, f"{p.nome}: o subsolo fica entre a fundação e o térreo (abaixo do térreo)."))
+            elif fundacoes and p.cota <= min(fundacoes) + 1e-9:
+                problemas.append((k, f"{p.nome}: o subsolo fica entre a fundação e o térreo (acima da fundação)."))
+        elif p.tipo == "Mezanino" and terreos and p.cota <= min(terreos) + 1e-9:
+            problemas.append((k, f"{p.nome}: o mezanino fica sempre acima do térreo."))
+        elif p.tipo == "Ático":
+            acima = [q.nome for q in edificio.pavimentos if _finito(q.cota) and q.cota > p.cota + 1e-9
+                     and q.tipo not in ACIMA_DO_ATICO]
+            if acima:
+                problemas.append((k, f"{p.nome}: o ático é o último pavimento; não pode ficar abaixo de "
+                                     f"{', '.join(acima)}."))
+    return problemas
 
 
 def cotas_encadeadas(alturas: list[float], repeticoes: list[int], indice_ancora: int,
@@ -414,6 +537,8 @@ def validar(projeto: Projeto) -> list[Problema]:
                 p.append(Problema(ERRO, f"{b}.tipo", f"{pav.nome}: tipo desconhecido ({pav.tipo})."))
             if not isinstance(pav.repeticoes, int) or isinstance(pav.repeticoes, bool) or pav.repeticoes < 1:
                 p.append(Problema(ERRO, f"{b}.repeticoes", f"{pav.nome}: repetições deve ser inteiro ≥ 1."))
+        for k, mensagem in problemas_ordem_pavimentos(e):
+            p.append(Problema(ERRO, f"{base}.pavimentos[{k}].tipo", mensagem))
         from estructo.modelo.elementos import validar_abertura, validar_laje, validar_pilar, validar_relacoes, validar_viga
         from estructo.modelo.pavimento_tipo import validar_excecoes
         nomes_pilares = [pl.nome for pl in e.pilares]

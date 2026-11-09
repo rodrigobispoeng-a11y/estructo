@@ -80,6 +80,12 @@ class Figura:
     def tracos_nos_cantos(self) -> bool:
         return self.situacao == "nasce"
 
+    @property
+    def hachura_clara(self) -> bool:
+        """Hachura cinza-claro (pedido de 09/11/2026, como a hachura de desnível do TQS): viga com desnível e pilar
+        com variação de seção (na seção de baixo). Liga e desliga pelo modelo de vista."""
+        return (self.tipo == "Viga" and self.desnivel is not None) or (self.tipo == "Pilar" and bool(self.contorno_abaixo))
+
 
 def _cm(valor: float) -> str:
     return f"{valor * 100:.4g}"
@@ -326,6 +332,47 @@ def passo_grade(metros_por_pixel: float, minimo_px: float = 24.0) -> float:
             if passo >= alvo * (1 - 1e-12):
                 return passo
     return 10.0 ** (n + 2)
+
+
+ESCALAS = (20, 25, 50, 75, 100, 125, 200, 250, 500, 1000)   # denominadores usuais de planta de fôrmas (1:N)
+MM_POR_POLEGADA = 25.4
+
+
+def denominador_da_escala(px_por_metro: float, dpi: float) -> float:
+    """N da escala 1:N vista na tela: 1 m do modelo ocupa `px_por_metro` pixels e a tela tem `dpi` pixels por
+    polegada, então 1 m aparece com px_por_metro·25,4/dpi mm, e N = 1000 mm / esse comprimento."""
+    if not (px_por_metro > 0 and dpi > 0):
+        raise ValueError("escala ou dpi inválido")
+    return 1000.0 * dpi / (px_por_metro * MM_POR_POLEGADA)
+
+
+def px_por_metro_da_escala(denominador: float, dpi: float) -> float:
+    """Inverso de `denominador_da_escala`: pixels por metro que mostram o modelo em 1:N numa tela de `dpi`."""
+    if not (denominador > 0 and dpi > 0):
+        raise ValueError("escala ou dpi inválido")
+    return 1000.0 * dpi / (denominador * MM_POR_POLEGADA)
+
+
+def ler_escala(texto: str) -> float | None:
+    """Denominador digitado: "1:50", "1/50", "50" ou "1:62,5"; None se não for uma escala válida."""
+    t = texto.strip().replace(" ", "").replace(",", ".")
+    for sep in (":", "/"):
+        if sep in t:
+            antes, _, t = t.partition(sep)
+            if antes != "1":
+                return None
+    try:
+        n = float(t)
+    except ValueError:
+        return None
+    return n if math.isfinite(n) and n > 0 else None
+
+
+def texto_da_escala(denominador: float) -> str:
+    """"1:N" com N inteiro (arredondado) quando N ≥ 10, senão com uma casa decimal e vírgula."""
+    if denominador >= 10:
+        return f"1:{round(denominador)}"
+    return f"1:{denominador:.1f}".replace(".", ",")
 
 
 def linhas_hachura(contorno: Sequence[Ponto], espacamento: float, angulo: float = math.pi / 4) -> list[tuple[Ponto, Ponto]]:

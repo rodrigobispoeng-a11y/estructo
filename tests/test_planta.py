@@ -48,6 +48,7 @@ def test_pilares_nascem_passam_e_morrem(ed):
     assert {f.preenchimento for f in passam} == {"hachura"}
     # variação de seção (exemplo do Eng. Rodrigo): chegam do Tipo com 30/60 e sobem com 25/50
     assert {(f.dimensao, f.dimensao_superior) for f in passam} == {("30/60", "25/50 (sup)")}
+    assert all(f.hachura_clara for f in passam) and not any(f.hachura_clara for f in morrem)
     p6 = next(f for f in passam if f.nome == "P6")       # 30×60 em (4,5; 5,0): x 4,35–4,65, y 4,70–5,30
     assert min(q[0] for q in p6.contorno_abaixo) == pytest.approx(4.35) and max(q[1] for q in p6.contorno_abaixo) == pytest.approx(5.3)
     assert p6.posicao_rotulo == pytest.approx((4.65, 4.70))   # canto de baixo à direita da maior
@@ -89,6 +90,9 @@ def test_vigas_lajes_e_aberturas(ed):
     v20 = next(f for f in cob if f.nome == "V20")
     assert v20.rotulo == "V20 15/60" and v20.desnivel == pytest.approx(0.50)
     assert next(f for f in cob if f.nome == "V1").desnivel is None
+    # hachura cinza-claro: a V20 (com desnível) sim, a V1 não; laje rebaixada não (só vigas e pilares)
+    assert v20.hachura_clara and not next(f for f in cob if f.nome == "V1").hachura_clara
+    assert not sacada.hachura_clara
     assert sacada.desnivel == pytest.approx(-0.05)       # rebaixo de 5 cm: topo 5 cm abaixo
 
 
@@ -182,3 +186,30 @@ def test_titulo_da_viga_no_inicio():
     # vertical subindo: texto a 90° lendo para cima, começa 0,15 acima → (4,5; 10,65)
     pos, ang, anc = pl.rotulo_da_viga([(4.5, 10.5), (4.5, 12.0), (9.5, 12.0), (9.5, 10.5)])
     assert pos == pytest.approx((4.5, 10.65)) and ang == pytest.approx(90.0) and anc == "inicio"
+
+
+def test_escala_da_tela():
+    # Oráculo manual: tela de 96 dpi → 96/25,4 = 3,779527559 px/mm. Em 1:100, 1 m do modelo = 10 mm na tela
+    # = 37,79527559 px. Em 1:50, 20 mm = 75,59055118 px.
+    assert pl.px_por_metro_da_escala(100, 96) == pytest.approx(37.79527559)
+    assert pl.px_por_metro_da_escala(50, 96) == pytest.approx(75.59055118)
+    assert pl.denominador_da_escala(37.79527559, 96) == pytest.approx(100.0)
+    # 40 px/m a 96 dpi: 1 m = 40/3,779527559 = 10,583333 mm → N = 1000/10,583333 = 94,488189
+    assert pl.denominador_da_escala(40.0, 96) == pytest.approx(94.488189)
+    # monitor de 144 dpi físicos, 1:200: 1 m = 5 mm = 5·144/25,4 = 28,346457 px
+    assert pl.px_por_metro_da_escala(200, 144) == pytest.approx(28.346457)
+    with pytest.raises(ValueError):
+        pl.denominador_da_escala(0, 96)
+
+
+def test_ler_e_escrever_escala():
+    assert pl.ler_escala("1:50") == 50
+    assert pl.ler_escala(" 1 / 100 ") == 100
+    assert pl.ler_escala("75") == 75
+    assert pl.ler_escala("1:62,5") == 62.5
+    for ruim in ("", "2:50", "1:0", "1:-5", "abc", "1:x", "1:nan"):
+        assert pl.ler_escala(ruim) is None, ruim
+    assert pl.texto_da_escala(94.488) == "1:94"
+    assert pl.texto_da_escala(100) == "1:100"
+    assert pl.texto_da_escala(2.5) == "1:2,5"
+    assert pl.ESCALAS[0] == 20 and 100 in pl.ESCALAS and 50 in pl.ESCALAS

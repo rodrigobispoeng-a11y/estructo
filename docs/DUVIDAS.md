@@ -373,5 +373,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
     vigas não guardam os apoios (o lançamento do J.2 vai guardar), sai da geometria: vértice do eixo dentro de pilar
     é apoio no pilar; ponta do eixo no meio do eixo de outra viga (T) é apoio nessa viga; canto em L sem pilar e
     cruzamento sem ponta ficam sem símbolo.
-- Resolve com: o Eng. Rodrigo diz o que é a parte marrom do pilar com variação de seção, se o canto em L e o
-  cruzamento de vigas devem ter símbolo, outro vizinho padrão, e quando os eixos de locação devem entrar.
+- Respondido pelo Eng. Rodrigo em 09/11/2026 (15h32): a parte marrom é a hachura de viga com desnível; o Estructo
+  usa uma hachura cinza-claro em vigas com desnível e em pilares com variação de seção (na seção de baixo), ligada
+  e desligada no modelo de vista e no rodapé da planta (feito no J.1d). Canto em L sem pilar e cruzamento de duas
+  vigas retas levam símbolo de apoio, dizendo qual viga apoia em qual, e **o apoio é definido pelo usuário** (não
+  deduzido): entra no lançamento de vigas (J.2c no ROADMAP); até lá vale a dedução pela geometria acima.
+- Ainda abertos: outro vizinho padrão e quando os eixos de locação devem entrar.

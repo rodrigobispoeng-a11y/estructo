@@ -5,10 +5,12 @@ A cena Qt fica em metros do modelo; a vista inverte o y (y para cima, como no TQ
 o zoom, o arrasto e os cliques.
 
 - Roda do mouse: zoom no cursor (o ponto sob o cursor fica parado). Botão do meio: arrastar a planta. Duplo clique
-  do meio ou Enquadrar: tudo à vista.
+  do meio ou Enquadrar: tudo à vista. Na barra do rodapé (como a do Revit), a escala mostra a escala da tela (1:N, pelo dpi do monitor) e aplica a
+  escolhida ou digitada, mantendo o centro.
 - Clique: escolhe o elemento do pavimento ativo (Ctrl soma ou tira); o acerto no pixel vence, senão o mais perto num
   raio de 5 px. Os vizinhos esmaecidos não pegam o clique.
-- Snaps (ponto, interseção, perpendicular, ortogonal) com marcador; F8 liga e desliga o ortogonal. Com um ponto base
+- Snaps (ponto, interseção, perpendicular, ortogonal) com marcador; F10 (ou F8) liga e desliga o ortogonal, que
+  trava em 0° e 90° ou, com o Sistema local do rodapé, no ângulo do usuário e nesse ângulo + 90°. Com um ponto base
   (Medir agora; os comandos de lançamento no J.2), digitar um número ou "@dx;dy", "x;y", "r<ângulo" dá o ponto.
 """
 from __future__ import annotations
@@ -17,7 +19,7 @@ import math
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QTransform
-from PySide6.QtWidgets import (QComboBox, QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsScene, QGraphicsSimpleTextItem,
+from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsScene, QGraphicsSimpleTextItem,
                                QGraphicsView, QLabel, QLineEdit, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
 from estructo import planta as pl
@@ -38,11 +40,11 @@ Z_VIZINHO, Z_ROTULO, Z_MARCADOR = -10, 5, 10
 _CORES = {
     False: {"Laje": ("#6B7A75", "#F1F4F3"), "Abertura": ("#1F5BB5", "#FFFFFF"), "Viga": ("#2E3B37", "#DCE2E0"),
             "Pilar": ("#1F2925", "#A3AEAA"), "vizinho": "#C3CBC8", "eixo": "#8A9894", "texto": "#2E3B37",
-            "titulo": "#2E7D32", "nivel": "#00897B", "apoio": "#E0A800", "apoio_circulo": "#5B6B66", "dim_pilar": "#1F5BB5", "morre": "#8C8C8C", "hachura": "#C0392B",
+            "titulo": "#2E7D32", "nivel": "#00897B", "apoio": "#E0A800", "apoio_circulo": "#5B6B66", "dim_pilar": "#1F5BB5", "morre": "#8C8C8C", "hachura": "#C0392B", "hachura_clara": "#AEB6B3",
             "grade": "#EEF1F0", "grade_forte": "#DDE3E1", "x": "#C0504D", "y": "#4E9A57", "marcador": "#D98E04"},
     True: {"Laje": ("#93A29D", "#1F262E"), "Abertura": ("#4F7FD9", "#15191E"), "Viga": ("#C9D3CF", "#33404A"),
            "Pilar": ("#E3E9E7", "#5E6C76"), "vizinho": "#3E4A55", "eixo": "#6F7E79", "texto": "#D5DDDA",
-           "titulo": "#6CCB72", "nivel": "#3FD9C2", "apoio": "#F7D774", "apoio_circulo": "#E3E9E7", "dim_pilar": "#6FA3FF", "morre": "#6E737A", "hachura": "#E06A5E",
+           "titulo": "#6CCB72", "nivel": "#3FD9C2", "apoio": "#F7D774", "apoio_circulo": "#E3E9E7", "dim_pilar": "#6FA3FF", "morre": "#6E737A", "hachura": "#E06A5E", "hachura_clara": "#6A757D",
            "grade": "#1C2229", "grade_forte": "#252D36", "x": "#D06A66", "y": "#68B070", "marcador": "#F0A92B"},
 }
 
@@ -185,7 +187,7 @@ class _Canvas(QGraphicsView):
         evento.accept()
 
     def keyPressEvent(self, evento) -> None:  # noqa: N802
-        if evento.key() == Qt.Key.Key_F8:
+        if evento.key() in (Qt.Key.Key_F10, Qt.Key.Key_F8):
             self.dona.alternar_ortogonal()
         elif evento.key() == Qt.Key.Key_Escape:
             self.dona.cancelar()
@@ -204,7 +206,7 @@ class VistaPlanta(QWidget):
     """Planta de lançamento de um pavimento, com os vizinhos esmaecidos."""
     elementoClicado = Signal(str, bool)       # ID do elemento ("" = vazio) e se foi Ctrl + clique
     cursorMudou = Signal(str)                 # coordenadas, snap e distância, para a barra de estado
-    snapsMudaram = Signal(object)             # F8 trocou o ortogonal: a barra de estado acompanha
+    snapsMudaram = Signal(object)             # F10/F8 ou o rodapé trocou o ortogonal: a barra de estado acompanha
     pontoClicado = Signal(float, float)       # ponto (m) depois dos snaps, para os comandos de lançamento (J.2)
 
     def __init__(self, parent: QWidget | None = None, fundo_escuro: bool = False) -> None:
@@ -224,6 +226,9 @@ class VistaPlanta(QWidget):
         self.ponto_cursor: tuple[float, float] | None = None
         self.medida: float | None = None
         self.grade_ligada = True
+        self.sistema_local = False               # ortogonal no ângulo do usuário (senão 0° e 90°)
+        self.angulo_local = 0.0                  # graus, anti-horário a partir do x
+        self.hachuras_ligadas = True             # hachura cinza-claro (modelo de vista; o rodapé troca na hora)
         self.snaps_ligados: set[str] = set(SNAPS_PADRAO)   # a janela principal liga às Capturas da barra de estado
         self.texto_cursor = ""
         self._enquadrar_pendente = True          # até o primeiro zoom ou arrasto, cada novo tamanho enquadra
@@ -233,28 +238,6 @@ class VistaPlanta(QWidget):
         coluna.setSpacing(0)
         self.barra = QToolBar()
         self.barra.setObjectName("barraPlanta")
-        self.barra.addWidget(QLabel(" Vizinhos "))
-        self.combo_vizinhos = QComboBox()
-        self.combo_vizinhos.setObjectName("plantaVizinhos")
-        self.combo_vizinhos.setToolTip("Pavimentos vizinhos mostrados esmaecidos, como referência")
-        self.combo_vizinhos.addItems(pl.VIZINHOS)
-        self.combo_vizinhos.setCurrentText(self.vizinhos)
-        self.combo_vizinhos.currentTextChanged.connect(self.definir_vizinhos)
-        self.barra.addWidget(self.combo_vizinhos)
-        self.barra.addSeparator()
-        self.botao_grade = QToolButton()
-        self.botao_grade.setText("Grade")
-        self.botao_grade.setObjectName("plantaGrade")
-        self.botao_grade.setCheckable(True)
-        self.botao_grade.setChecked(True)
-        self.botao_grade.toggled.connect(self._definir_grade)
-        self.barra.addWidget(self.botao_grade)
-        enquadrar = QToolButton()
-        enquadrar.setText("Enquadrar")
-        enquadrar.setObjectName("plantaEnquadrar")
-        enquadrar.setToolTip("Mostra o pavimento inteiro (ou duplo clique com o botão do meio)")
-        enquadrar.clicked.connect(lambda: self.enquadrar())
-        self.barra.addWidget(enquadrar)
         self.botao_medir = QToolButton()
         self.botao_medir.setText("Medir")
         self.botao_medir.setObjectName("plantaMedir")
@@ -277,13 +260,90 @@ class VistaPlanta(QWidget):
         self.canvas = _Canvas(self)
         self.canvas.setScene(self.cena)
         coluna.addWidget(self.canvas, 1)
+        # barra de controle da vista no rodapé (como a do Revit): escala, vizinhos, grade, enquadrar
+        self.rodape = QToolBar()
+        self.rodape.setObjectName("rodapePlanta")
+        self.rodape.setIconSize(self.rodape.iconSize() * 0.75)
+        self.rodape.addWidget(QLabel(" "))
+        self.combo_escala = QComboBox()
+        self.combo_escala.setObjectName("plantaEscala")
+        self.combo_escala.setEditable(True)
+        self.combo_escala.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.combo_escala.setToolTip("Escala da planta na tela (1:N, pelo tamanho físico do monitor). "
+                                     "Escolha uma da lista ou digite 1:N e Enter.")
+        self.combo_escala.addItems([pl.texto_da_escala(n) for n in pl.ESCALAS])
+        self.combo_escala.setMinimumContentsLength(7)
+        self.combo_escala.activated.connect(lambda i: self.definir_escala(pl.ESCALAS[i]))
+        self.combo_escala.lineEdit().returnPressed.connect(self._escala_digitada)
+        self.rodape.addWidget(self.combo_escala)
+        self.rodape.addSeparator()
+        self.rodape.addWidget(QLabel(" Vizinhos "))
+        self.combo_vizinhos = QComboBox()
+        self.combo_vizinhos.setObjectName("plantaVizinhos")
+        self.combo_vizinhos.setToolTip("Pavimentos vizinhos mostrados esmaecidos, como referência")
+        self.combo_vizinhos.addItems(pl.VIZINHOS)
+        self.combo_vizinhos.setCurrentText(self.vizinhos)
+        self.combo_vizinhos.currentTextChanged.connect(self.definir_vizinhos)
+        self.rodape.addWidget(self.combo_vizinhos)
+        self.botao_grade = QToolButton()
+        self.botao_grade.setText("Grade")
+        self.botao_grade.setObjectName("plantaGrade")
+        self.botao_grade.setCheckable(True)
+        self.botao_grade.setChecked(True)
+        self.botao_grade.toggled.connect(self._definir_grade)
+        self.rodape.addWidget(self.botao_grade)
+        self.botao_hachuras = QToolButton()
+        self.botao_hachuras.setText("Hachuras")
+        self.botao_hachuras.setObjectName("plantaHachuras")
+        self.botao_hachuras.setToolTip("Hachura cinza-claro em vigas com desnível e pilares com variação de seção "
+                                       "(o padrão vem do modelo de vista)")
+        self.botao_hachuras.setCheckable(True)
+        self.botao_hachuras.setChecked(True)
+        self.botao_hachuras.toggled.connect(self.definir_hachuras)
+        self.rodape.addWidget(self.botao_hachuras)
+        enquadrar = QToolButton()
+        enquadrar.setText("Enquadrar")
+        enquadrar.setObjectName("plantaEnquadrar")
+        enquadrar.setToolTip("Mostra o pavimento inteiro (ou duplo clique com o botão do meio)")
+        enquadrar.clicked.connect(lambda: self.enquadrar())
+        self.rodape.addWidget(enquadrar)
+        self.rodape.addSeparator()
+        self.botao_ortogonal = QToolButton()
+        self.botao_ortogonal.setText("Ortogonal")
+        self.botao_ortogonal.setObjectName("plantaOrtogonal")
+        self.botao_ortogonal.setToolTip("Trava o ponto seguinte em 0° e 90° a partir do ponto base, ou nos eixos do "
+                                        "sistema local (F10)")
+        self.botao_ortogonal.setCheckable(True)
+        self.botao_ortogonal.setChecked("Ortogonal" in self.snaps_ligados)
+        self.botao_ortogonal.toggled.connect(self._ortogonal_do_botao)
+        self.rodape.addWidget(self.botao_ortogonal)
+        self.botao_local = QToolButton()
+        self.botao_local.setText("Sistema local")
+        self.botao_local.setObjectName("plantaSistemaLocal")
+        self.botao_local.setToolTip("Eixos locais no ângulo ao lado: o ortogonal passa a travar nesse ângulo e "
+                                    "nesse ângulo + 90° (vigas inclinadas, por exemplo a 45°)")
+        self.botao_local.setCheckable(True)
+        self.botao_local.toggled.connect(self.definir_sistema_local)
+        self.rodape.addWidget(self.botao_local)
+        self.angulo = QDoubleSpinBox()
+        self.angulo.setObjectName("plantaAnguloLocal")
+        self.angulo.setRange(-180.0, 180.0)
+        self.angulo.setDecimals(2)
+        self.angulo.setSuffix("°")
+        self.angulo.setToolTip("Ângulo do eixo x local, anti-horário a partir do x global")
+        self.angulo.setEnabled(False)
+        self.angulo.valueChanged.connect(self._angulo_digitado)
+        self.rodape.addWidget(self.angulo)
+        coluna.addWidget(self.rodape)
         self.marcador = QGraphicsPathItem()
         self.marcador.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
         self.marcador.setZValue(Z_MARCADOR)
         self.elastico = QGraphicsPathItem()           # linha do ponto base ao cursor
         self.elastico.setZValue(Z_MARCADOR)
         self._escala = 40.0
+        self.dpi_tela: float | None = None        # None: o do monitor da janela (os testes fixam 96)
         self.canvas.setTransform(self.canvas.transform().fromScale(self._escala, -self._escala))
+        self._mostrar_escala()
 
     # --- carga e desenho -------------------------------------------------------------------------
     @property
@@ -380,6 +440,16 @@ class VistaPlanta(QWidget):
             abaixo.setFlag(QGraphicsItem.GraphicsItemFlag.ItemStacksBehindParent)
             abaixo.setData(1, "secao_abaixo")
             itens.append(abaixo)
+        if f.hachura_clara and self.hachuras_ligadas:
+            # padrão do Qt em pixels de tela: o espaçamento não muda com o zoom (como no TQS)
+            # pilar: a faixa entre as duas seções (par-ímpar), visível se a de baixo for maior ou menor que a de cima
+            regiao = _aneis(pl.Figura(f.elemento_id, "Pilar", "", f.contornos + (f.contorno_abaixo,))) \
+                if f.contorno_abaixo else _aneis(f)
+            hachura = QGraphicsPathItem(regiao, item)
+            hachura.setPen(Qt.PenStyle.NoPen)
+            hachura.setBrush(QBrush(QColor(cores["hachura_clara"]), Qt.BrushStyle.BDiagPattern))
+            hachura.setData(1, "hachura_clara")
+            itens.append(hachura)
         detalhes = _detalhes(f)
         if not detalhes.isEmpty():
             traco = QGraphicsPathItem(detalhes, item)       # filho: acompanha o item e não tem ID (não pega clique)
@@ -506,6 +576,8 @@ class VistaPlanta(QWidget):
             caneta.setCosmetic(True)
             item.setPen(caneta)
             for filho in item.childItems():                  # hachura e traços dos cantos
+                if filho.data(1) == "hachura_clara":        # cor fixa, cinza-claro
+                    continue
                 if filho.data(1) == "secao_abaixo":         # a parte da seção de baixo que acaba aqui: cinza cheio
                     filho.setPen(caneta)
                     filho.setBrush(QBrush(QColor(CORES.selecao_vista) if selecionado else QColor(cores["morre"])))
@@ -538,6 +610,16 @@ class VistaPlanta(QWidget):
             self._enquadrar_pendente = True
 
     # --- grade e eixos ---------------------------------------------------------------------------
+    def definir_hachuras(self, ligadas: bool) -> None:
+        if ligadas == self.hachuras_ligadas:
+            return
+        self.hachuras_ligadas = ligadas
+        self.botao_hachuras.blockSignals(True)
+        self.botao_hachuras.setChecked(ligadas)
+        self.botao_hachuras.blockSignals(False)
+        self.redesenhar()
+        self._estilo_selecao()
+
     def _definir_grade(self, ligada: bool) -> None:
         self.grade_ligada = ligada
         self.canvas.viewport().update()
@@ -598,6 +680,51 @@ class VistaPlanta(QWidget):
         self.canvas.setTransform(self.canvas.transform().fromScale(nova, -nova))
         self._mover_centro(antes[0] + (cx - antes[0]) * f, antes[1] + (cy - antes[1]) * f)
         self.canvas.viewport().update()
+        self._mostrar_escala()
+
+    # --- escala 1:N ------------------------------------------------------------------------------
+    def dpi(self) -> float:
+        """Pixels (independentes do dispositivo, os da vista) por polegada física do monitor; 96 se o sistema não
+        informar um tamanho físico plausível."""
+        if self.dpi_tela:
+            return self.dpi_tela
+        tela = self.screen()
+        dpi = tela.physicalDotsPerInchX() if tela is not None else 0.0
+        return dpi if 50.0 <= dpi <= 1000.0 else 96.0
+
+    def showEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        super().showEvent(evento)
+        janela = self.window().windowHandle()
+        if janela is not None and not getattr(self, "_tela_ligada", False):
+            janela.screenChanged.connect(lambda *_: self._mostrar_escala())   # outro monitor, outro dpi
+            self._tela_ligada = True
+
+    def denominador(self) -> float:
+        """N da escala 1:N em que a planta aparece agora."""
+        return pl.denominador_da_escala(self._escala, self.dpi())
+
+    def definir_escala(self, denominador: float) -> None:
+        """Mostra a planta em 1:N, com o mesmo ponto do modelo no centro."""
+        self._enquadrar_pendente = False
+        cx, cy = self._centro()
+        self._escala = min(max(pl.px_por_metro_da_escala(denominador, self.dpi()), ESCALA_MIN), ESCALA_MAX)
+        self.canvas.setTransform(self.canvas.transform().fromScale(self._escala, -self._escala))
+        self._mover_centro(cx, cy)
+        self.canvas.viewport().update()
+        self._mostrar_escala()
+
+    def _escala_digitada(self) -> None:
+        n = pl.ler_escala(self.combo_escala.currentText())
+        if n is None:
+            self._mostrar_escala()               # texto inválido: volta a mostrar a escala atual
+        else:
+            self.definir_escala(n)
+
+    def _mostrar_escala(self) -> None:
+        self.combo_escala.blockSignals(True)
+        self.combo_escala.setCurrentIndex(-1)
+        self.combo_escala.setEditText(pl.texto_da_escala(self.denominador()))
+        self.combo_escala.blockSignals(False)
 
     def _modelo_no_pixel(self, px: float, py: float) -> tuple[float, float]:
         """Ponto do modelo num pixel do viewport, sem arredondar o pixel (o mapToScene do Qt pede inteiros)."""
@@ -621,6 +748,7 @@ class VistaPlanta(QWidget):
         self.canvas.setTransform(self.canvas.transform().fromScale(self._escala, -self._escala))
         self._mover_centro((caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2)
         self.canvas.viewport().update()
+        self._mostrar_escala()
         if self.isVisible():
             self._enquadrar_pendente = False
 
@@ -661,14 +789,50 @@ class VistaPlanta(QWidget):
 
     def definir_snaps(self, ligados) -> None:
         self.snaps_ligados = {t for t in ligados if t in sn.TIPOS_SNAP}
+        self._mostrar_ortogonal()
 
     def alternar_ortogonal(self) -> None:
         self.snaps_ligados ^= {"Ortogonal"}
+        self._mostrar_ortogonal()
         self.snapsMudaram.emit(set(self.snaps_ligados))
+
+    def _mostrar_ortogonal(self) -> None:
+        self.botao_ortogonal.blockSignals(True)
+        self.botao_ortogonal.setChecked("Ortogonal" in self.snaps_ligados)
+        self.botao_ortogonal.blockSignals(False)
+
+    def _ortogonal_do_botao(self, ligado: bool) -> None:
+        if ligado != ("Ortogonal" in self.snaps_ligados):
+            self.alternar_ortogonal()
+
+    def definir_sistema_local(self, ligado: bool, angulo: float | None = None) -> None:
+        """Liga o sistema local (e o ortogonal com ele, para lançar no alinhamento) ou volta a 0° e 90°."""
+        if angulo is not None:
+            self.angulo_local = float(angulo)
+        self.sistema_local = ligado
+        for w, v in ((self.botao_local, ligado), (self.angulo, None)):
+            w.blockSignals(True)
+            if v is not None:
+                w.setChecked(v)
+            w.blockSignals(False)
+        self.angulo.blockSignals(True)
+        self.angulo.setValue(self.angulo_local)
+        self.angulo.setEnabled(ligado)
+        self.angulo.blockSignals(False)
+        if ligado and "Ortogonal" not in self.snaps_ligados:
+            self.alternar_ortogonal()
+
+    def _angulo_digitado(self, valor: float) -> None:
+        self.angulo_local = float(valor)
+
+    def angulo_ortogonal(self) -> float:
+        """Ângulo (rad) do eixo x da cruz do ortogonal: o do sistema local, ou 0 (0° e 90°, o padrão)."""
+        return math.radians(self.angulo_local) if self.sistema_local else 0.0
 
     def resolver_ponto(self, pos) -> tuple[tuple[float, float], sn.Snap | None]:
         cursor = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
-        snap = sn.resolver(cursor, self.referencias, RAIO_SNAP_PX / self._escala, self.base, self.snaps_ativos())
+        snap = sn.resolver(cursor, self.referencias, RAIO_SNAP_PX / self._escala, self.base, self.snaps_ativos(),
+                           self.angulo_ortogonal())
         return (snap.ponto if snap else cursor), snap
 
     def mover_cursor(self, pos) -> None:

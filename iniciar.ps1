@@ -32,6 +32,13 @@ if (-not $pyCmd) {
 
 # 2. Código: versão escolhida ou atualização do ramo atual
 $ErrorActionPreference = "Continue"
+# A pasta fica no OneDrive, que segura arquivos de .git\objects enquanto sincroniza: a limpeza automática do Git
+# (gc) depois do pull não consegue apagar pastas vazias e trava perguntando "Should I try again? (y/n)". O atalho
+# não faz essa limpeza e, se o Git ainda perguntar, responde "não" sozinho (nenhum objeto se perde).
+$env:GIT_ASK_YESNO = "false"
+$env:GIT_CONFIG_COUNT = "2"
+$env:GIT_CONFIG_KEY_0 = "gc.auto"; $env:GIT_CONFIG_VALUE_0 = "0"
+$env:GIT_CONFIG_KEY_1 = "maintenance.auto"; $env:GIT_CONFIG_VALUE_1 = "false"
 git fetch --tags --quiet origin
 if ($Versao) {
     Escrever "Mudando para a versão '$Versao'..." Cyan

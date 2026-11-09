@@ -1131,6 +1131,38 @@ class JanelaPrincipal(QMainWindow):
         pav = self.pavimento_atual if e is not None and any(p.id == self.pavimento_atual for p in e.pavimentos) else None
         return e, pav
 
+    # --- renumerar pelo CG (J.1o, PLA-45) ---------------------------------------------------------
+    def menu_renumerar(self) -> QMenu:
+        menu = QMenu(self)
+        menu.setObjectName("menuRenumerar")
+        menu.addAction("Pilares do edifício pelo CG", lambda: self.renumerar("Pilar"))
+        menu.addAction("Vigas do pavimento pelo CG", lambda: self.renumerar("Viga"))
+        menu.addAction("Lajes do pavimento pelo CG", lambda: self.renumerar("Laje"))
+        menu.setToolTip("Esquerda para a direita, de cima para baixo; vigas: horizontais e depois verticais "
+                        "(da esquerda para a direita, de baixo para cima). Números únicos.")
+        return menu
+
+    def renumerar(self, tipo: str) -> bool:
+        """Renumera pelo CG (ação do modelo, Ctrl+Z desfaz): pilares no edifício, vigas e lajes no pavimento atual."""
+        from estructo.modelo import comandos as cm
+        from estructo.modelo import numeracao as nu
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro", 4000)
+            return False
+        try:
+            dif = nu.renumerar(e, tipo, self.pavimento_atual or "", self.projeto.padroes_titulo)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        if dif.vazia:
+            self.statusBar().showMessage("Numeração já está na ordem pelo CG", 4000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        self.statusBar().showMessage(f"{dif.descricao}: {len(dif.alterados)} título(s) trocados", 5000)
+        return True
+
     # --- menu do botão direito (J.1k, PLA-38 e PLA-42) -----------------------------------------
     def menu_da_planta(self, planta, ident: str, canto: str = "") -> QMenu:
         """Menu da seleção na planta: Propriedades, Mover, Copiar, Apagar, Copiar e Aplicar propriedades e, num canto
@@ -2108,6 +2140,9 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("editar.filtro", self._mostrar_filtro_selecao)
         r.definir_acao("modelo.capturas", lambda: self._mostrar_menu(self.menu_capturas, "modelo.capturas"))
         r.definir_acao("modelagem.consistencia", self.consistencia_da_planta)
+        # J.1o (PLA-45): renumerar pelo CG
+        r.definir_acao("pilares.renumerar", lambda: self.renumerar("Pilar"))
+        r.definir_acao("modelagem.numeracao", lambda: self._mostrar_menu(self.menu_renumerar(), "modelagem.numeracao"))
         r.definir_acao(COMANDO_MODIFICAR, self.barra_opcoes.cancelar)
         r.definir_acao("ver.minimizar_ribbon", lambda: self.minimizar_ribbon())   # D.2R
         r.definir_acao("ver.area_maxima", self.area_maxima)

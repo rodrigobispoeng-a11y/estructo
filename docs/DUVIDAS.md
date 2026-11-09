@@ -446,3 +446,15 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   (geometria em planta) nem o nome.
 - Resolve com: o Eng. Rodrigo confirma a distância de 5 mm (ou um campo nos critérios de desenho, com o "linha de
   chamada do título" que já aparece nas caixas).
+
+## D-35 — Renumerar pelo CG: linha, coluna e CG do pilar (hipóteses adotadas)
+- Data: 09/11/2026. Item: J.1o (pedido PLA-45 do Eng. Rodrigo).
+- CGs a até 10 cm um do outro na direção da linha (ou da coluna, nas vigas verticais) contam como alinhados
+  (`numeracao.TOLERANCIA`); fora disso, o mais alto (ou o mais à esquerda) vem antes.
+- CG do pilar: centro da seção do primeiro lance (o pilar tem um título só para todas as plantas). CG da viga:
+  centroide da polilinha do eixo. Viga horizontal: direção geral com |dx| ≥ |dy| (viga a 45° conta como horizontal).
+- Vigas sem eixo e lajes sem contorno (lançadas pelo painel) ficam no fim, na ordem atual.
+- Unicidade: pilares sem repetir no edifício inteiro; vigas e lajes sem repetir dentro do pavimento (V1 existe em cada
+  planta, como no TQS). Nome repetido de viga ou laje por edição manual ainda não é avisado (só o de pilar).
+- Resolve com: o Eng. Rodrigo confirma a tolerância (ou um campo nos critérios), o CG do pilar com variação de seção
+  e o escopo da unicidade de vigas e lajes (por pavimento).

@@ -89,7 +89,7 @@ def criar(nome: str):
         planta.elementoClicado.emit(e.pilares[5].id, False)
         janela.statusBar().clearMessage()
         return janela
-    if nome == "planta_ponto_fixo":             # J.1k: pilar P6 com o canto 1 fixo (bandeira vermelha)
+    if nome == "planta_ponto_fixo":             # J.1k: pilar P6 com o canto 1 fixo (triângulo vermelho, PLA-47)
         from estructo.modelo import comandos as cm
         janela = criar("planta")
         planta = janela.abas_centrais.currentWidget().plantas["Planta"]

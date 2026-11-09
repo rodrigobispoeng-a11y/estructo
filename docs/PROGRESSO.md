@@ -6,6 +6,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.1o: renumerar pelo CG (PLA-45)
+- `estructo/modelo/numeracao.py`: pilares (edifício inteiro, um título por pilar), lajes e vigas (pavimento atual)
+  renumerados pelo CG, de 1 a N com o padrão de títulos do projeto, numa ação do modelo (desfaz). Pilares e lajes da
+  esquerda para a direita e de cima para baixo; vigas horizontais de cima para baixo e da esquerda para a direita,
+  depois verticais da esquerda para a direita e de baixo para cima. Nunca repete número. Hipóteses em D-35.
+- Ribbon: Modelo › Renumerar abre o menu (pilares, vigas do pavimento, lajes do pavimento); Pilares › Renumerar
+  pilares renumera direto.
+- Testes `tests/test_numeracao.py` (malha montada à mão, tolerância de linha, CG da polilinha em L, unicidade e
+  desfazer, menu da janela).
+- Ponto fixo (PLA-47, pedido das 17h51): a bandeira virou um triângulo retângulo vermelho cheio no canto, com os
+  catetos de 4 mm de papel sobre as arestas do pilar (`vista._triangulo_do_canto`); teste do J.1k estendido.
+- Revisor: aprovado; m1 (escopo da unicidade por pavimento) registrado em D-35.
+- Pendência: fundações (quando existirem) e a opção de outras regras (pela ordem de lançamento etc.).
+
 ## 09/11/2026 — J.1k: menu do botão direito e ponto fixo do pilar (PLA-38, PLA-42)
 - Botão direito na planta, sem comando: sobre um elemento fora da seleção, seleciona só ele; com seleção, abre o menu
   Propriedades, Mover (F4) e Copiar (Ctrl+Shift+C) desligados até o J.2d, Apagar, Copiar propriedades e Aplicar

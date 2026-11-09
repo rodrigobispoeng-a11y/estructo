@@ -230,6 +230,32 @@ def criar(nome: str):
         planta.enquadrar()
         janela.statusBar().clearMessage()
         return janela
+    if nome == "planta_laje_sem_contorno":     # J.3c: V1 apagada: L1, L6 e L4 só com o título vermelho, sem geometria
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        pav = next(p for p in planta.edificio.pavimentos if p.id == planta.pavimento_ativo)
+        janela._selecionar_do_3d(frozenset({next(v for v in pav.vigas if v.nome == "V1").id}))
+        janela.apagar_selecao()
+        janela.resize(1600, 900)
+        janela.show()
+        planta.enquadrar()
+        janela.statusBar().clearMessage()
+        return janela
+    if nome == "planta_leitura_mover":         # 22h32: Mover com a linha tracejada e DIST/DX/DY/ANG junto ao ponteiro
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        p5 = next(p for p in planta.edificio.pilares if p.nome == "P5")
+        janela._selecionar_do_3d(frozenset({p5.id}))
+        janela.mover_selecao()
+        planta.ponto_escolhido((p5.x, p5.y))
+        janela.resize(1600, 900)
+        janela.show()
+        planta.enquadrar()
+        planta.ponto_cursor = (p5.x + 3.0, p5.y + 1.5)
+        planta._atualizar_marcador()
+        return janela
     if nome == "planta_corte_3d":              # J.1q: corte do pavimento mostrado no 3D (renderizado, de frente)
         janela = criar("planta")
         planta = janela.abas_centrais.currentWidget().plantas["Planta"]

@@ -162,7 +162,7 @@ FORA_DA_COPIA = {
     # ângulo e inserção (ponto fixo) também são posição em planta: copiá-los moveria ou giraria o destino (revisão M1)
     "Pilar": {"x", "y", "angulo", "insercao", "nasce_pavimento_id", "morre_pavimento_id", "lances"},
     "Viga": {"pontos", "apoios", "alinhamento", "excentricidade"},
-    "Laje": {"contorno", "furos", "vigas_contorno"},
+    "Laje": {"contorno", "furos", "vigas_contorno", "ponto_titulo"},
 }
 
 
@@ -263,6 +263,8 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
     elif isinstance(obj, el.Laje):
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
         obj.furos = [[(x + dx, y + dy) for x, y in f] for f in obj.furos]
+        if obj.ponto_titulo is not None:          # J.3c: laje só com o título
+            obj.ponto_titulo = (obj.ponto_titulo[0] + dx, obj.ponto_titulo[1] + dy)
     elif isinstance(obj, el.Abertura):
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
     elif isinstance(obj, el.FechamentoBordo):

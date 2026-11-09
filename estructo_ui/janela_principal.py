@@ -844,8 +844,18 @@ class JanelaPrincipal(QMainWindow):
     def _mover_titulo(self, planta, ident: str, deslocamento) -> None:
         """Grip do título da viga: o deslocamento fica no modelo, com desfazer (ação do modelo, MOD-21)."""
         from estructo.modelo import comandos as cm
-        if planta.edificio is not None:
-            self._executar_dominio(cm.alterar(planta.edificio, ident, deslocamento_titulo=deslocamento))
+        if planta.edificio is None:
+            return
+        obj = cm.localizar(planta.edificio, ident)[3]
+        if getattr(obj, "sem_contorno", False):       # J.3c: laje só com o título: o ponto dele anda
+            if deslocamento is None:
+                self.statusBar().showMessage(f"{obj.nome} está sem contorno: o título não tem posição automática", 4000)
+                return
+            x, y = obj.ponto_titulo
+            self._executar_dominio(cm.alterar(planta.edificio, ident,
+                                              ponto_titulo=(x + deslocamento[0], y + deslocamento[1])))
+            return
+        self._executar_dominio(cm.alterar(planta.edificio, ident, deslocamento_titulo=deslocamento))
 
     def _plantas(self) -> list:
         """J.1: plantas de lançamento abertas nos modeladores."""
@@ -1468,6 +1478,11 @@ class JanelaPrincipal(QMainWindow):
 
     def _executar_dominio(self, diferenca) -> bool:
         """Comando de domínio (H.2) no desfazer: valida e, se recusar, nada muda e a barra avisa."""
+        from estructo.modelo.contorno_lajes import ajustar_lajes
+        edificio = next((e for e in self.projeto.edificios if e.id == diferenca.edificio_id), None) \
+            if self.projeto is not None else None
+        if edificio is not None:                      # J.3c: lajes que o comando abre ou fecha, na mesma ação
+            diferenca = ajustar_lajes(edificio, diferenca)
         try:
             self.pilha_desfazer.push(ComandoDominio(self.historico, diferenca, self._propagar_diferenca))
         except ComandoRecusado as recusa:

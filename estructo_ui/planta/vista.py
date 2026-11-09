@@ -275,6 +275,7 @@ class VistaPlanta(QWidget):
     pontoClicado = Signal(float, float)       # ponto (m) depois dos snaps, para os comandos de lançamento (J.2)
     elementoLancado = Signal(str, object)     # J.2: "Pilar" com [ponto] ou "Viga" com os pontos do eixo (m)
     teclaLancamento = Signal(str)             # J.2: F2 (ponto de inserção ou alinhamento) e F4 (gira o pilar 90°)
+    encontroClicado = Signal(object, str, str)   # J.2c: (ponto, id_a, id_b) do encontro de vigas escolhido
     repetirPedido = Signal()                  # PLA-50: botão direito (sem seleção) ou Enter sem comando: repete o último
     previaMudou = Signal(object)              # J.2g: (tipo, pontos) do elemento em lançamento, ou None (prévia no 3D)
     lajeLancada = Signal(object, object)      # J.2e: contorno do vazio e posição do título (m)
@@ -544,6 +545,7 @@ class VistaPlanta(QWidget):
         existentes = {f.elemento_id for f in self.figuras if f.camada == "ativo"}
         self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
         self.referencias = pl.referencias_de_snap(self.figuras)
+        self._encontros_guardados = None             # J.2c: recalculados só depois de redesenhar
         fonte = self._fonte_base()
         for f in self.figuras:
             self._desenhar_figura(f, fonte)
@@ -1437,6 +1439,11 @@ class VistaPlanta(QWidget):
     def ponto_escolhido(self, ponto: tuple[float, float]) -> None:
         """Ponto do comando ativo (clique com snap ou valor digitado)."""
         self.pontoClicado.emit(*ponto)
+        if self.comando == "apoio":
+            encontro = self.encontro_em(ponto)
+            if encontro is not None:
+                self.encontroClicado.emit(encontro[0], encontro[1], encontro[2])
+            return
         if self.comando == "corte":
             if self.base is None:
                 self.base = ponto
@@ -1628,6 +1635,26 @@ class VistaPlanta(QWidget):
         self._atualizar_marcador()
         self.canvas.setFocus()
 
+    def iniciar_apoios(self) -> None:
+        """J.2c: os encontros de vigas sem pilar ficam marcados (círculo); o clique perto de um pede a escolha de qual
+        viga apoia em qual."""
+        self._iniciar_comando_de_ponto("apoio")
+
+    def encontros(self) -> list:
+        """Encontros de vigas sem pilar do pavimento ativo, guardados até o próximo redesenho (a prévia do comando
+        Apoios roda a cada movimento do cursor)."""
+        if getattr(self, "_encontros_guardados", None) is None:
+            pilares = [f for f in self.figuras if f.camada == "ativo" and f.tipo == "Pilar"]
+            self._encontros_guardados = pl.encontros_de_vigas(self.figuras, pilares)
+        return self._encontros_guardados
+
+    def encontro_em(self, ponto, raio_px: float = 12.0):
+        """O encontro de vigas (sem pilar) mais perto do ponto do modelo, até `raio_px` pixels; None se nenhum."""
+        raio = raio_px / max(self._escala, 1e-9)
+        perto = [(math.dist(e[0], ponto), e) for e in self.encontros()]
+        perto = [x for x in perto if x[0] <= raio]
+        return min(perto, key=lambda x: x[0])[1] if perto else None
+
     def iniciar_mover(self) -> bool:
         """F4 ou M+Enter com seleção: ponto base e destino (snaps, ortogonal, distância digitada); a seleção
         acompanha o cursor depois do ponto base."""
@@ -1707,6 +1734,10 @@ class VistaPlanta(QWidget):
                 caminho.lineTo(x + r, y)
                 caminho.moveTo(x, y - r)
                 caminho.lineTo(x, y + r)
+        elif self.comando == "apoio":                  # J.2c: círculo de 2 mm de papel em cada encontro sem pilar
+            r = pl.altura_no_modelo(2.0, self.escala_vista)
+            for ponto, *_ in self.encontros():
+                caminho.addEllipse(QPointF(*ponto), r, r)
         elif self.comando in ("mover", "colar") and self.base_moveis is not None and self.ponto_cursor is not None:
             dx, dy = self.ponto_cursor[0] - self.base_moveis[0], self.ponto_cursor[1] - self.base_moveis[1]
             for c in self.moveis:

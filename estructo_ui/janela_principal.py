@@ -64,7 +64,7 @@ from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto
 from estructo_ui.ribbon import ABAS, COMANDO_MODIFICAR, CONTEXTO_DO_COMANDO, ETAPAS, Ribbon, etapa
 
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
-REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "editar.mover", "editar.copiar"})
+REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "vigas.apoios", "editar.mover", "editar.copiar"})
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
 
@@ -761,6 +761,7 @@ class JanelaPrincipal(QMainWindow):
         planta.lajeLancada.connect(lambda contorno, pos, p=planta: self._lancar_laje(p, contorno, pos))
         planta.teclaLancamento.connect(self._tecla_lancamento)
         planta.repetirPedido.connect(self._repetir_comando)
+        planta.encontroClicado.connect(lambda ponto, a, b, p=planta: self._menu_de_apoio(p, ponto, a, b))
         planta.previaMudou.connect(lambda previa, p=planta: self._previa_no_3d(p, previa))
         planta.lancamentoEncerrado.connect(lambda: self.barra_opcoes.cancelar() if self.barra_opcoes.ativo else None)
         planta.selecionar(self._selecao_3d)
@@ -1068,6 +1069,55 @@ class JanelaPrincipal(QMainWindow):
         return {"b": b or padrao.b, "h": h or padrao.h, "dfs": valores.get("dfs") or 0.0,
                 "alinhamento": self._ALINHAMENTO.get(valores.get("referencia"), padrao.alinhamento),
                 "captura": valores.get("captura") or "Vértice", "tem_secao": bool(b and h)}
+
+    def iniciar_apoios(self) -> bool:
+        """J.2c (resposta à D-30): em cada encontro de vigas sem pilar o usuário diz qual viga apoia em qual."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            self.statusBar().showMessage("Abra o modelador na planta para definir os apoios", 4000)
+            return False
+        planta.iniciar_apoios()
+        self._ultimo_comando = "vigas.apoios"
+        self.statusBar().showMessage("Apoios: clique num encontro de vigas (círculo) e escolha quem apoia em quem", 6000)
+        return True
+
+    def _menu_de_apoio(self, planta, ponto, a: str, b: str):
+        """Menu do encontro: "Va apoia em Vb" ou "Vb apoia em Va" (a escolhida fica marcada)."""
+        from PySide6.QtWidgets import QMenu
+        pav = next((p for p in planta.edificio.pavimentos if p.id == planta.pavimento_ativo), None)
+        vigas = {v.id: v for v in pav.vigas} if pav else {}
+        if a not in vigas or b not in vigas:
+            return None
+        menu = QMenu(self)
+        for x, y in ((a, b), (b, a)):
+            acao = menu.addAction(f"{vigas[x].nome} apoia em {vigas[y].nome}")
+            acao.setCheckable(True)
+            acao.setChecked(y in vigas[x].apoios)
+            acao.triggered.connect(lambda _c=False, x=x, y=y: self.definir_apoio(planta, x, y))
+        pixel = planta.canvas.mapFromScene(*ponto)
+        menu.popup(planta.canvas.viewport().mapToGlobal(pixel))
+        return menu
+
+    def definir_apoio(self, planta, apoiada: str, recebe: str) -> bool:
+        """`apoiada` apoia em `recebe`: entra nos apoios dela e sai dos da outra (uma ação só, desfaz com Ctrl+Z)."""
+        from estructo.modelo import comandos as cm
+        e = planta.edificio
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None)
+        vigas = {v.id: v for v in pav.vigas} if pav else {}
+        if apoiada not in vigas or recebe not in vigas:
+            return False
+        entradas = []
+        if recebe not in vigas[apoiada].apoios:
+            entradas += cm.alterar(e, apoiada, apoios=[*vigas[apoiada].apoios, recebe]).alterados
+        if apoiada in vigas[recebe].apoios:
+            entradas += cm.alterar(e, recebe, apoios=[i for i in vigas[recebe].apoios if i != apoiada]).alterados
+        if not entradas:
+            return True
+        nomes = (vigas[apoiada].nome, vigas[recebe].nome)
+        ok = self._executar_dominio(cm.Diferenca(f"{nomes[0]} apoia em {nomes[1]}", e.id, alterados=tuple(entradas)))
+        if ok:
+            self.statusBar().showMessage(f"{nomes[0]} apoia em {nomes[1]}", 4000)
+        return ok
 
     def _repetir_comando(self) -> bool:
         """PLA-50 (Eng. Rodrigo, 09/11/2026): sem comando em curso, o botão direito (fora de seleção) ou o Enter na
@@ -2453,6 +2503,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("modelagem.consistencia", self.consistencia_da_planta)
         # J.1o (PLA-45): renumerar pelo CG
         r.definir_acao("pilares.renumerar", lambda: self.renumerar("Pilar"))
+        r.definir_acao("vigas.apoios", self.iniciar_apoios)
         r.definir_acao("editar.mover", self.mover_selecao)
         r.definir_acao("lajes.bordo", self.iniciar_bordo)
         r.definir_acao("editar.copiar", self.copiar_selecao)

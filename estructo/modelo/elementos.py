@@ -519,7 +519,7 @@ def pilar_alcanca(edificio, pilar: Pilar, pavimento) -> bool:
 def validar_relacoes(edificio, base: str) -> list:
     """IDs presentes e relações apontando para elementos existentes, do tipo certo e da
     planta certa (H.1)."""
-    from estructo.modelo import ERRO, Problema
+    from estructo.modelo import AVISO, ERRO, Problema
     p: list = []
     # ID repetido é acusado no projeto inteiro (Projeto.todos_os_ids); aqui, só o ID vazio
     pares = [(pl.id, f"{base}.pilares[{k}]") for k, pl in enumerate(edificio.pilares)]
@@ -571,6 +571,9 @@ def validar_relacoes(edificio, base: str) -> list:
                 if ident == viga.id:
                     p.append(Problema(ERRO, bv, f"{viga.nome}: a viga não pode apoiar em si mesma."))
                 elif ident in vigas:
+                    if viga.id in vigas[ident].apoios:   # J.2c: apoio mútuo, cada viga recortaria a outra
+                        p.append(Problema(AVISO, bv, f"{viga.nome}: apoio mútuo com {vigas[ident].nome}; escolha "
+                                                     f"qual viga apoia em qual."))
                     continue
                 elif ident in pilares:
                     if not pilar_alcanca(edificio, pilares[ident], pav):

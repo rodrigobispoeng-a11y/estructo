@@ -187,6 +187,7 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
     from estructo.modelo import pavimento_tipo as pt
     saida = []
     alturas: dict[str, tuple[float, float]] = {}
+    apoios: dict[str, set[str]] = {}
     for viga in pavimento.vigas:
         v = pt.resolver(viga, pavimento.id, 1)
         pontos = tuple((float(x), float(y)) for x, y in v.pontos)
@@ -199,12 +200,13 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
             posicao = (posicao[0] + v.deslocamento_titulo[0], posicao[1] + v.deslocamento_titulo[1])
         dimensao = f"{_cm(v.b)}/{_cm(v.h)}"
         alturas[viga.id] = (-v.dfs - v.h, -v.dfs)
+        apoios[viga.id] = set(v.apoios)
         saida.append(Figura(viga.id, "Viga", viga.nome, faixas, camada=camada, eixo=pontos, titulo=viga.nome,
                             dimensao=dimensao, desnivel=-v.dfs if abs(v.dfs) > pg.TOL else None,
                             posicao_rotulo=posicao, angulo_rotulo=angulo, ancora_rotulo=ancora,
                             titulo_movido=v.deslocamento_titulo is not None))
     contornos = acabamento_dos_encontros([(f.elemento_id, f.eixo, f.contornos, alturas[f.elemento_id]) for f in saida],
-                                         pilares)
+                                         pilares, apoios)
     saida = [replace(f, contornos=contornos.get(f.elemento_id, f.contornos)) for f in saida]
     if camada != "ativo":
         return saida
@@ -280,7 +282,8 @@ def _alcance(faixa: Sequence[Ponto], p: Ponto, u: Ponto, direcao: Ponto) -> floa
     return max(0.0, max((c[0] - p[0]) * u[0] + (c[1] - p[1]) * u[1] for c in faixa))
 
 
-def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = ()) -> dict[str, tuple[tuple[Ponto, ...], ...]]:
+def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
+                             apoios: dict[str, set[str]] | None = None) -> dict[str, tuple[tuple[Ponto, ...], ...]]:
     """Acabamento dos encontros de vigas sem pilar em planta (pedido do Eng. Rodrigo de 09/11/2026, com o recorte
     do 3D do J.1n). `vigas` = [(id, eixo, faixas por trecho, (fundo, topo))]. Devolve id → contornos desenhados:
 
@@ -303,6 +306,9 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = ()) -> 
             pontas[ident] = [(eixo[0], _unitario(eixo[0], eixo[1])), (eixo[-1], _unitario(eixo[-1], eixo[-2]))]
     esticadas: dict[str, list[tuple[Ponto, ...]]] = {}
     recebe: dict[str, set[str]] = {}            # id → vigas que chegam nela em T (ela ganha)
+    for ident, ids in (apoios or {}).items():   # J.2c: a viga escolhida como apoio recebe (ganha) em qualquer encontro
+        for outro in ids:
+            recebe.setdefault(outro, set()).add(ident)
     originais = {ident: _caixa_de(faixas) for ident, _e, faixas, _alt in vigas}   # pré-filtro (desempenho)
     for ident, eixo, faixas, _alt in vigas:
         trechos = [(a, b) for a, b in zip(eixo, eixo[1:]) if math.hypot(b[0] - a[0], b[1] - a[1]) > pg.TOL]
@@ -329,7 +335,18 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = ()) -> 
                         else:
                             fim = max(fim, alc)
                     elif _no_eixo(ponta, eixo2, TOL_NO) is not None:
-                        recebe.setdefault(outro, set()).add(ident)    # T: a outra recebe
+                        if ident not in (apoios or {}).get(outro, set()):   # sem escolha contrária (J.2c)
+                            recebe.setdefault(outro, set()).add(ident)    # T: a outra recebe
+                        else:                                     # J.2c: a que segue apoia nesta: esta atravessa
+                            trechos2 = list(zip(eixo2, eixo2[1:]))
+                            j = next((t for t, (c, d) in enumerate(trechos2)
+                                      if pg.distancia_ponto_segmento(ponta, c, d) <= TOL_NO), None)
+                            if j is not None and j < len(faixas2):
+                                alc = _alcance(faixas2[j], ponta, u, _unitario(*trechos2[j]))
+                                if primeiro:
+                                    ini = max(ini, alc)
+                                else:
+                                    fim = max(fim, alc)
             novas.append(_prolongar(faixa, a, b, max(ini, 0.0), max(fim, 0.0)))
         esticadas[ident] = novas
     alturas = {ident: alt for ident, _e, _f, alt in vigas}
@@ -562,8 +579,70 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     # só o pilar que chega ao nível (passa ou morre) cruza a viga; o que nasce começa em cima dela (como no 3D)
     vigas = _figuras_vigas(pavimento, "ativo", [f.contornos[0] for f in pilares
                                                  if f.contornos and f.situacao in ("passa", "morre")])
-    vigas = [replace(f, apoios=apoios_da_viga(f, vigas, pilares)) for f in vigas]
+    escolhidos = {v.id: set(v.apoios) for v in pavimento.vigas}            # J.2c: apoios definidos pelo usuário
+    vigas = [replace(f, apoios=apoios_da_viga(f, vigas, pilares, escolhidos)) for f in vigas]
     return saida + vigas + pilares
+
+
+def ponto_de_encontro(a: Sequence[Ponto], b: Sequence[Ponto], tol: float = 1e-3) -> tuple[Ponto, str] | None:
+    """Onde os eixos a e b se encontram e como (J.2c): ponta com ponta "L", ponta no meio do outro "T", cruzamento
+    "X". None se não se tocam."""
+    if len(a) < 2 or len(b) < 2:
+        return None
+    for p in (a[0], a[-1]):
+        for q in (b[0], b[-1]):
+            if math.dist(p, q) <= tol:
+                return (p, "L")
+    for p in (a[0], a[-1]):
+        if _no_eixo(p, b, tol) is not None:
+            return (p, "T")
+    for q in (b[0], b[-1]):
+        if _no_eixo(q, a, tol) is not None:
+            return (q, "T")
+    for c, d in zip(a, a[1:]):
+        for e, f in zip(b, b[1:]):
+            x = _cruzamento(c, d, e, f)
+            if x is not None:
+                return (x, "X")
+    return None
+
+
+def _no_pilar(p: Ponto, pilares: Sequence[Figura]) -> bool:
+    return any(pg.ponto_no_poligono(p, f.contornos[0]) != pg.FORA
+               or (f.contorno_abaixo and pg.ponto_no_poligono(p, f.contorno_abaixo) != pg.FORA) for f in pilares)
+
+
+def _caixa_eixo(eixo: Sequence[Ponto], folga: float = 0.01) -> tuple[float, float, float, float]:
+    xs, ys = [p[0] for p in eixo], [p[1] for p in eixo]
+    return min(xs) - folga, min(ys) - folga, max(xs) + folga, max(ys) + folga
+
+
+def _caixas_tocam(a, b) -> bool:
+    return a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]
+
+
+def encontros_de_vigas(vigas: Sequence[Figura], pilares: Sequence[Figura]) -> list[tuple[Ponto, str, str, str]]:
+    """Encontros de vigas sem pilar no pavimento ativo (J.2c, resposta à D-30): (ponto, id_a, id_b, "L"/"T"/"X")."""
+    ativas = [f for f in vigas if f.camada == "ativo" and f.tipo == "Viga" and len(f.eixo) >= 2]
+    caixas = [_caixa_eixo(f.eixo) for f in ativas]
+    saida = []
+    for i, a in enumerate(ativas):
+        for j in range(i + 1, len(ativas)):
+            b = ativas[j]
+            if not _caixas_tocam(caixas[i], caixas[j]):     # pré-filtro: eixos longe não se encontram
+                continue
+            achado = ponto_de_encontro(a.eixo, b.eixo)
+            if achado is not None and not _no_pilar(achado[0], pilares):
+                saida.append((achado[0], a.elemento_id, b.elemento_id, achado[1]))
+    return saida
+
+
+def _angulo_no_ponto(eixo: Sequence[Ponto], p: Ponto) -> float:
+    """Ângulo (graus) do trecho do eixo que passa em p (o primeiro, se p é vértice)."""
+    for a, b in zip(eixo, eixo[1:]):
+        if pg.distancia_ponto_segmento(p, a, b) <= 1e-3:
+            return math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
+    return 0.0
 
 
 def _no_eixo(p: Ponto, eixo: Sequence[Ponto], tol: float) -> tuple[float, float] | None:
@@ -574,23 +653,34 @@ def _no_eixo(p: Ponto, eixo: Sequence[Ponto], tol: float) -> tuple[float, float]
     return None
 
 
-def apoios_da_viga(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Figura]) -> tuple:
+def apoios_da_viga(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Figura],
+                   escolhidos: dict[str, set[str]] | None = None) -> tuple:
     """Onde a viga se apoia, para o símbolo da planta (exemplo do TQS do Eng. Rodrigo, 09/11/2026): triângulo no
     pilar e barra na viga que recebe. Hipótese D-30, pela geometria (os apoios por ID entram com o lançamento, J.2):
     - vértice do eixo dentro de um pilar da planta → apoio no pilar;
     - ponta do eixo sobre o eixo de outra viga, longe das pontas dela (encontro em T) → apoio nessa viga; encontro
-      de pontas (canto em L) ou cruzamento sem ponta ficam sem símbolo (quem recebe quem não está definido)."""
+      de pontas (canto em L) ou cruzamento sem ponta ficam sem símbolo (quem recebe quem não está definido).
+    J.2c (resposta à D-30): `escolhidos` = id → apoios definidos pelo usuário (`Viga.apoios`). Entre duas vigas com
+    escolha (uma lista a outra), vale a escolha, em qualquer encontro (L, T ou X); sem escolha, a proposta acima."""
+    escolhidos = escolhidos or {}
+    meus = escolhidos.get(viga.elemento_id, set())
     saida = []
     pontas = (viga.eixo[0], viga.eixo[-1]) if viga.eixo else ()
     for p in viga.eixo:
-        if any(pg.ponto_no_poligono(p, f.contornos[0]) != pg.FORA
-               or (f.contorno_abaixo and pg.ponto_no_poligono(p, f.contorno_abaixo) != pg.FORA) for f in pilares):
+        if _no_pilar(p, pilares):
             saida.append(("pilar", p, 0.0))
+    for outra in vigas:
+        if outra.elemento_id == viga.elemento_id or len(outra.eixo) < 2 or len(viga.eixo) < 2:
             continue
-        if p not in pontas:
+        if outra.elemento_id in meus:                                   # escolha: esta apoia na outra
+            achado = ponto_de_encontro(viga.eixo, outra.eixo)
+            if achado is not None and not _no_pilar(achado[0], pilares):
+                saida.append(("viga", achado[0], _angulo_no_ponto(outra.eixo, achado[0])))
             continue
-        for outra in vigas:
-            if outra.elemento_id == viga.elemento_id or len(outra.eixo) < 2:
+        if viga.elemento_id in escolhidos.get(outra.elemento_id, set()):
+            continue                                                    # escolha: a outra apoia nesta
+        for p in pontas:
+            if _no_pilar(p, pilares):
                 continue
             achado = _no_eixo(p, outra.eixo, 1e-3)
             if achado is not None and achado[0] > 1e-3:

@@ -100,7 +100,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
 - [x] H.4b Diferenças alimentando a invalidação: é o item G.1 (PRC-03, PRC-04), feito aqui; forma alterada marca processamento e pranchas como desatualizados, com teste de invalidação
 - [x] H.4c [validação] Especificação do modelo analítico desde o G01 (PLANEJAMENTO 16): é o K.1, adiantado para cá
 - [x] H.5 Arquivo de projeto pelo ADR-0004 (depois de aprovado): gravar e abrir, gravação atômica, recuperação depois de queda, migração do JSON provisório mantendo os IDs, medição no edifício sintético de 10 pavimentos; compactar e restaurar modelo (G.15, FER-01)
-- [ ] H.6 [validação] Aceite do G01: roteiro em `docs/TESTAR.md`
+- [x] H.6 [validação] Aceite do G01 (ACEITO pelo Eng. Rodrigo em 09/11/2026): roteiro em `docs/TESTAR.md`
 
 ## Fase I — G02: renderer 3D e vista 3D do modelo
 - [ ] I.1 Interface `Cena3D` (aplicar diferença, selecionar, cortar, câmera) com renderer nulo para os testes do CI; geometria dos sólidos por extrusão em `estructo/geometria/` (ADR-0006) com oráculo manual de área, volume e centroide

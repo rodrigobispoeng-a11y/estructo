@@ -36,7 +36,7 @@ from estructo.modelo.emissao import da_planta
 from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
 from estructo_ui.barra_opcoes import INSERCAO_PILAR, OPCOES_DO_COMANDO, REFERENCIAS_VIGA, BarraOpcoes
 from estructo_ui.busca import Resultado, buscar
-from estructo_ui.comandos import RegistroComandos
+from estructo_ui.comandos import ATALHOS_DAS_VISTAS, RegistroComandos
 from estructo_ui.desfazer import AlterarValor, Avisar, ComandoDominio, TrocarEstado
 from estructo_ui.janelas import elementos as jel
 from estructo_ui.inspector import Inspector
@@ -454,6 +454,7 @@ class JanelaPrincipal(QMainWindow):
         self.linha_comando.setObjectName("linhaComando")
         self.linha_comando.setPlaceholderText("digite um comando")
         self.linha_comando.setMinimumWidth(160)
+        self.linha_comando.returnPressed.connect(self.executar_linha)        # J.2d: M+Enter, CO, P, V…
         barra.addPermanentWidget(self.linha_comando, 1)
         self.coordenadas = QLabel("X = —   Y = —   Z = —")
         self.coordenadas.setObjectName("coordenadas")
@@ -746,6 +747,10 @@ class JanelaPrincipal(QMainWindow):
             (self._selecao_3d | frozenset(ids)) if aditivo else frozenset(ids)))
         planta.corteDesenhado.connect(lambda a, b, tipo, h, p=planta: self._criar_corte(p, a, b, tipo, h))
         planta.fonte_lancamento = self._opcoes_do_lancamento
+        planta.moverPedido.connect(lambda a, b, p=planta: self._mover(p, a, b))
+        planta.copiaBase.connect(lambda ponto, p=planta: self._copia_base(p, ponto))
+        planta.colarPedido.connect(lambda ponto, p=planta: self._colar(p, ponto))
+        planta.textoComando.connect(self._letra_para_linha)
         planta.elementoLancado.connect(self._lancar)
         planta.teclaLancamento.connect(self._tecla_lancamento)
         planta.lancamentoEncerrado.connect(lambda: self.barra_opcoes.cancelar() if self.barra_opcoes.ativo else None)
@@ -1252,10 +1257,9 @@ class JanelaPrincipal(QMainWindow):
         propriedades = menu.addAction("Propriedades", self._mostrar_propriedades)
         propriedades.setEnabled(bool(sel))
         menu.addSeparator()
-        for rotulo, atalho in (("Mover", "F4"), ("Copiar", "Ctrl+Shift+C")):
-            acao = menu.addAction(f"{rotulo}\t{atalho}")
-            acao.setEnabled(False)
-            acao.setToolTip("Em construção (J.2d)")
+        menu.addAction("Mover\tF4", self.mover_selecao).setEnabled(bool(sel))
+        menu.addAction("Copiar\tCtrl+Shift+C", self.copiar_selecao).setEnabled(bool(sel))
+        menu.addAction("Colar\tCtrl+V", self.colar).setEnabled(self._area_copia is not None)
         menu.addAction("Apagar\tDelete", self.apagar_selecao).setEnabled(bool(sel))
         menu.addSeparator()
         copiar = menu.addAction("Copiar propriedades", lambda: self._copiar_propriedades(sel[0], tipo_de(sel[0])))
@@ -1276,6 +1280,121 @@ class JanelaPrincipal(QMainWindow):
         return menu
 
     _propriedades_copiadas: tuple | None = None       # (ID, tipo, nome) da origem do Copiar propriedades
+    _area_copia: tuple | None = None                  # J.2d: (ID do edifício, IDs, ponto base, contornos)
+
+    # --- mover, copiar e colar (J.2d, PLA-16, PLA-41) ---------------------------------------------
+    def _planta_de_trabalho(self):
+        plantas = self._plantas()
+        atual = self.abas_centrais.currentWidget()
+        return next((p for p in plantas if atual is not None and atual.isAncestorOf(p)), plantas[0] if plantas else None)
+
+    def mover_selecao(self) -> bool:
+        """F4 (ou M+Enter): Mover a seleção por ponto base e destino. No lançamento do pilar, o F4 gira 90°."""
+        if any(p.lancamento is not None for p in self._plantas()):
+            self._tecla_lancamento("F4")
+            return False
+        planta = self._planta_de_trabalho()
+        if planta is None or not planta.iniciar_mover():
+            self.statusBar().showMessage("Selecione na planta o que mover", 4000)
+            return False
+        self.statusBar().showMessage("Mover: clique o ponto base e o destino (x;y digitado vale; Esc cancela)", 6000)
+        return True
+
+    def _mover(self, planta, a, b) -> bool:
+        from estructo.modelo import comandos as cm
+        e = planta.edificio
+        ids = [i for i in self._selecao_3d if i]
+        if e is None or not ids:
+            return False
+        return self._executar_dominio(cm.mover(e, ids, b[0] - a[0], b[1] - a[1]))
+
+    def copiar_selecao(self) -> bool:
+        """Ctrl+Shift+C: pede o ponto base da cópia (clique ou x;y digitado), PLA-41."""
+        planta = self._planta_de_trabalho()
+        if planta is None or not planta.iniciar_copia():
+            self.statusBar().showMessage("Selecione na planta o que copiar", 4000)
+            return False
+        self.statusBar().showMessage("Copiar: clique ou digite (x;y) o ponto base", 6000)
+        return True
+
+    def _copia_base(self, planta, ponto) -> None:
+        ids = tuple(i for i in self._selecao_3d if i)
+        if planta.edificio is None or not ids:
+            return
+        self._area_copia = (planta.edificio.id, ids, (float(ponto[0]), float(ponto[1])), planta._contornos_da_selecao())
+        self.statusBar().showMessage(f"{len(ids)} elemento(s) copiado(s); Ctrl+V cola", 5000)
+
+    def colar(self) -> bool:
+        """Ctrl+V: a cópia acompanha o cursor; o clique ou x;y digitado define onde fica o ponto base."""
+        planta = self._planta_de_trabalho()
+        if self._area_copia is None or planta is None:
+            self.statusBar().showMessage("Nada copiado: selecione e Ctrl+Shift+C", 4000)
+            return False
+        planta.iniciar_colar(self._area_copia[2], self._area_copia[3])
+        self.statusBar().showMessage("Colar: clique ou digite (x;y) a posição do ponto base", 6000)
+        return True
+
+    def _colar(self, planta, ponto) -> bool:
+        """Cópias transladadas de (ponto − base), nos mesmos pavimentos dos originais, com os próximos títulos livres
+        (hipótese D-37); seleciona as cópias. Ação do modelo (Ctrl+Z desfaz)."""
+        from estructo.modelo import comandos as cm
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        e = planta.edificio
+        if e is None or self._area_copia is None:
+            return False
+        if self._area_copia[0] != e.id:
+            self.statusBar().showMessage("A cópia é de outro edifício: copie neste edifício (Ctrl+Shift+C)", 5000)
+            return False
+        ids = []
+        for ident in self._area_copia[1]:
+            try:
+                cm.localizar(e, ident)
+                ids.append(ident)
+            except (KeyError, LookupError, ComandoRecusado):
+                continue
+        if not ids:
+            self.statusBar().showMessage("Os elementos copiados não existem mais", 4000)
+            return False
+        padroes = self.projeto.padroes_titulo if self.projeto else []
+
+        def nomear(obj, usados):
+            tipo = type(obj).__name__
+            if tipo in ("Pilar", "Viga", "Laje"):
+                return proximo_titulo(padrao_do_tipo(padroes, tipo), usados)
+            nome = obj.nome
+            while nome in usados:
+                nome += "'"
+            return nome
+        base = self._area_copia[2]
+        dif = cm.copiar(e, ids, ponto[0] - base[0], ponto[1] - base[1], nomear)
+        if not self._executar_dominio(dif):
+            return False
+        self._selecionar_do_3d(frozenset(c.id for c in dif.criados))
+        return True
+
+    def executar_linha(self, texto: str | None = None) -> bool:
+        """Linha de comando: abreviatura (M, CO, P, V…), ID ou nome do comando, + Enter."""
+        from estructo_ui.comandos import ABREVIATURAS
+        texto = (self.linha_comando.text() if texto is None else texto).strip()
+        self.linha_comando.clear()
+        if not texto:
+            return False
+        alvo = ABREVIATURAS.get(texto.upper())
+        if alvo is None:
+            alvo = next((c.id for c in self.registro.todos()
+                         if texto.lower() in (c.id.lower(), c.rotulo.lower())), None)
+        if alvo is None:
+            self.statusBar().showMessage(f"Comando desconhecido: {texto}", 4000)
+            return False
+        self.registro.executar(alvo)
+        planta = self._planta_de_trabalho()
+        if planta is not None:
+            planta.canvas.setFocus()
+        return True
+
+    def _letra_para_linha(self, letra: str) -> None:
+        self.linha_comando.setText(self.linha_comando.text() + letra)
+        self.linha_comando.setFocus()
 
     def _mostrar_propriedades(self) -> None:
         self.painel_propriedades.show()
@@ -2212,6 +2331,9 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("modelagem.consistencia", self.consistencia_da_planta)
         # J.1o (PLA-45): renumerar pelo CG
         r.definir_acao("pilares.renumerar", lambda: self.renumerar("Pilar"))
+        r.definir_acao("editar.mover", self.mover_selecao)
+        r.definir_acao("editar.copiar", self.copiar_selecao)
+        r.definir_acao("editar.colar", self.colar)
         r.definir_acao("modelagem.numeracao", lambda: self._mostrar_menu(self.menu_renumerar(), "modelagem.numeracao"))
         r.definir_acao(COMANDO_MODIFICAR, self.barra_opcoes.cancelar)
         r.definir_acao("ver.minimizar_ribbon", lambda: self.minimizar_ribbon())   # D.2R
@@ -2242,7 +2364,7 @@ class JanelaPrincipal(QMainWindow):
         self.atalho_cancelar.setEnabled(False)   # só com comando ativo: Esc segue normal nas tabelas
         for comando in r.todos():
             acao = r.qaction(comando.id, self)
-            if self._tecla_simples(r.atalho(comando.id)):
+            if self._tecla_simples(r.atalho(comando.id)) or comando.id in ATALHOS_DAS_VISTAS:
                 # P, V, L...: só nas vistas, para não roubar a digitação em tabelas, listas e campos
                 acao.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
                 self.centralWidget().addAction(acao)

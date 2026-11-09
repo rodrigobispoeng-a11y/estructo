@@ -857,7 +857,7 @@ def test_botao_direito_menu_propriedades_e_ponto_fixo(qtbot):
     acoes = {a.text().split("\t")[0]: a for a in menu.actions() if a.text()}
     assert {"Propriedades", "Mover", "Copiar", "Apagar", "Copiar propriedades", "Aplicar propriedades",
             "Ponto fixo neste vértice"} <= set(acoes)
-    assert not acoes["Mover"].isEnabled() and not acoes["Aplicar propriedades"].isEnabled()
+    assert acoes["Mover"].isEnabled() and not acoes["Aplicar propriedades"].isEnabled()   # J.2d liga o Mover
     # ponto fixo no canto 1: o pilar não sai do lugar e aparece o triângulo
     antes = sorted(retangulo_pilar(p0.x, p0.y, lance.b, lance.h, p0.angulo, p0.insercao))
     acoes["Ponto fixo neste vértice"].trigger()

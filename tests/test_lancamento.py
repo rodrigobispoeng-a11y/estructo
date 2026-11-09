@@ -148,3 +148,67 @@ def test_viga_captura_magnetica_no_pilar(janela_planta):
     meio = ((cantos[1][0] + cantos[2][0]) / 2, (cantos[1][1] + cantos[2][1]) / 2)
     ponto, snap = planta.resolver_ponto(_pixel(planta, meio[0] + 0.004, meio[1]))
     assert snap.tipo == "Meio da face" and ponto == pytest.approx(meio)
+
+
+# --- J.2d: mover, copiar e colar (PLA-16, PLA-41) -------------------------------------------------------------
+def test_mover_por_ponto_base_e_destino(janela_planta):
+    """F4 (ou M+Enter) com seleção: ponto base, destino; o pilar anda (destino − base); Ctrl+Z volta. No lançamento
+    do pilar o F4 continua girando 90°."""
+    janela, planta, ed, tipo = janela_planta
+    p0 = ed.pilares[0]
+    x0, y0 = p0.x, p0.y
+    assert not janela.mover_selecao()                     # sem seleção: nada
+    janela._selecionar_do_3d(frozenset({p0.id}))
+    assert janela.executar_linha("m") and planta.comando == "mover"      # M+Enter
+    planta.ponto_escolhido((1.0, 1.0))
+    planta.ponto_cursor = (3.0, 2.0)
+    planta._atualizar_marcador()
+    assert planta.previa.isVisible()                      # a seleção acompanha o cursor
+    planta.ponto_escolhido((3.0, 2.0))
+    assert (p0.x, p0.y) == pytest.approx((x0 + 2.0, y0 + 1.0)) and planta.comando is None
+    janela.pilha_desfazer.undo()
+    assert (p0.x, p0.y) == pytest.approx((x0, y0))
+    janela.iniciar_comando("modelagem.pilar")
+    janela.mover_selecao()                                # F4 no lançamento: gira, não move
+    assert planta.comando == "pilar"
+    assert janela.barra_opcoes.campos["angulo"].valor() == pytest.approx(math.pi / 2)
+
+
+def test_copiar_com_ponto_base_e_colar_no_clique_ou_na_coordenada(janela_planta):
+    """Ctrl+Shift+C pede o ponto base (clique ou x;y); Ctrl+V: a cópia acompanha o cursor e o clique fixa onde fica o
+    ponto base; digitando x;y, a cópia vai para a coordenada. Títulos novos, cópias selecionadas, Ctrl+Z desfaz."""
+    janela, planta, ed, tipo = janela_planta
+    p0, v0 = ed.pilares[0], tipo.vigas[0]
+    n_p, n_v = len(ed.pilares), len(tipo.vigas)
+    assert janela.registro.atalho("editar.copiar") == "Ctrl+Shift+C" and janela.registro.atalho("editar.colar") == "Ctrl+V"
+    assert not janela.colar()                             # nada copiado ainda
+    janela._selecionar_do_3d(frozenset({p0.id, v0.id}))
+    assert janela.copiar_selecao() and planta.comando == "copiar"
+    assert planta.digitar("0;0")                          # ponto base digitado
+    assert planta.comando is None and janela._area_copia[2] == (0.0, 0.0)
+    # colar com clique
+    assert janela.colar() and planta.comando == "colar"
+    planta.ponto_cursor = (5.0, 0.0)
+    planta._atualizar_marcador()
+    assert planta.previa.isVisible()
+    planta.ponto_escolhido((5.0, 0.0))
+    assert len(ed.pilares) == n_p + 1 and len(tipo.vigas) == n_v + 1
+    copia = ed.pilares[-1]
+    assert (copia.x, copia.y) == pytest.approx((p0.x + 5.0, p0.y)) and copia.id != p0.id
+    assert [c for q in tipo.vigas[-1].pontos for c in q] == pytest.approx([c for x, y in v0.pontos for c in (x + 5.0, y)])
+    assert len({p.nome for p in ed.pilares}) == len(ed.pilares) and "'" not in copia.nome
+    assert janela._selecao_3d == {copia.id, tipo.vigas[-1].id}
+    # colar na coordenada digitada (x;y = onde fica o ponto base)
+    janela.colar()
+    assert planta.digitar("10;20")
+    assert (ed.pilares[-1].x, ed.pilares[-1].y) == pytest.approx((p0.x + 10.0, p0.y + 20.0))
+    janela.pilha_desfazer.undo()
+    janela.pilha_desfazer.undo()
+    assert len(ed.pilares) == n_p and len(tipo.vigas) == n_v
+
+
+def test_letra_na_planta_vai_para_a_linha_de_comando(janela_planta, qtbot):
+    janela, planta, ed, tipo = janela_planta
+    qtbot.keyClicks(planta.canvas, "m")
+    assert janela.linha_comando.text() == "m"
+    janela.linha_comando.clear()

@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.2d: mover, copiar com ponto base e colar (PLA-16, PLA-41)
+- Mover: F4, M+Enter (linha de comando) ou o menu do botão direito, com seleção; ponto base e destino na planta,
+  com snaps, ortogonal, sistema local e valor digitado; a seleção acompanha o cursor (prévia tracejada); `cm.mover`
+  numa ação do modelo. No lançamento do pilar o F4 continua girando 90°.
+- Copiar (Ctrl+Shift+C): pede o ponto base (clique ou x;y digitado). Colar (Ctrl+V): a cópia acompanha o cursor e o
+  clique fixa onde fica o ponto base; x;y digitado cola na coordenada. `cm.copiar` com os próximos títulos livres;
+  as cópias ficam selecionadas. Hipóteses em D-37. Revisor: aprovado; m1 (Esc no Mover limpa a prévia) e m2 (aviso
+  de outro edifício) corrigidos, m3 (apoios da viga copiada) anotado no D-37.
+- Linha de comando ligada (abreviaturas M, CO, COL, P, V, L, ou o nome do comando + Enter); uma letra digitada na
+  planta sem comando vai para ela. Atalhos F4, Ctrl+Shift+C e Ctrl+V só nas vistas centrais (não roubam a tecla de
+  campos e tabelas).
+- Testes em `tests/test_lancamento.py` (mover e desfazer, F4 no lançamento, copiar com base digitada, colar por
+  clique e por coordenada, títulos, letra para a linha de comando); teste do J.1k com o Mover ligado.
+  Captura `docs/capturas/J.2d-colar.png`.
+
 ## 09/11/2026 — J.2: lançar pilar e viga com cliques (PLA-39, PLA-46)
 - Comandos Pilar e Viga (ribbon e busca) ligam o lançamento na planta (`VistaPlanta.iniciar_lancamento`), com as
   opções da barra de opções; o elemento é criado numa ação do modelo (Ctrl+Z) e o comando continua até o Esc.

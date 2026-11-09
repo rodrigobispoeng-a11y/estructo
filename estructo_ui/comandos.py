@@ -53,7 +53,15 @@ ATALHOS_PADRAO = {
     "modelagem.pilar": "P",
     "modelagem.viga": "V",
     "modelagem.laje": "L",
+    "editar.mover": "F4",               # J.2d (PLA-16); no lançamento do pilar o F4 gira 90° (MOD-19)
+    "editar.copiar": "Ctrl+Shift+C",    # J.2d (PLA-41): pede o ponto base
+    "editar.colar": "Ctrl+V",
 }
+# J.2d: atalhos que só valem nas vistas centrais (não roubam a tecla de campos e tabelas)
+ATALHOS_DAS_VISTAS = ("editar.mover", "editar.copiar", "editar.colar")
+# Linha de comando (J.2d, PLA-16): abreviaturas digitadas + Enter
+ABREVIATURAS = {"M": "editar.mover", "MV": "editar.mover", "CO": "editar.copiar", "CP": "editar.copiar",
+                "COL": "editar.colar", "P": "modelagem.pilar", "V": "modelagem.viga", "L": "modelagem.laje"}
 COMANDOS_EXTRAS = (
     Comando("projeto.novo", "Novo projeto", "novo", "Arquivo"),
     Comando("projeto.abrir", "Abrir projeto", "abrir", "Arquivo"),
@@ -63,6 +71,7 @@ COMANDOS_EXTRAS = (
     Comando("editar.desfazer", "Desfazer", "desfazer", "Barra superior"),
     Comando("editar.refazer", "Refazer", "refazer", "Barra superior"),
     Comando("programa.pesquisar", "Pesquisar comando", "pesquisar", "Barra superior", palavras=("buscar",)),
+    Comando("editar.colar", "Colar", "copiar", "Planta", palavras=("ctrl+v", "colar cópia")),
     Comando("modelagem.capturas", "Capturas", "capturas", "Barra de estado", palavras=("snap", "ortogonal")),
 )
 # Comandos de Ferramentas (FER-01): desde 09/11/2026 na etapa Ferramentas da ribbon (ribbon.ETAPAS)

@@ -174,7 +174,13 @@ ITENS_DO_CORTE = ("corte", "interrupcao", "escopo_corte", "linha_corte", "titulo
 
 
 def _ident_do_item(item) -> str:
-    """ID que o clique escolhe num item da planta: o elemento do pavimento ativo ou o corte (J.1h); "" se nenhum."""
+    """ID que o clique escolhe num item da planta: o elemento do pavimento ativo ou o corte (J.1h); "" se nenhum.
+    A laje sem contorno (J.3c) se escolhe pelo título (dado 4 no título e nos textos dele)."""
+    dono = item
+    while dono is not None:
+        if dono.data(4):
+            return dono.data(4)
+        dono = dono.parentItem()
     if item.data(1) == "ativo" and item.data(0):
         return item.data(0)
     if item.data(1) in ITENS_DO_CORTE and item.data(2):
@@ -1070,6 +1076,11 @@ class VistaPlanta(QWidget):
         titulo.setPos(*f.posicao_rotulo)
         titulo.setData(1, "rotulo")
         titulo.setData(3, f.angulo_rotulo)
+        if f.sem_contorno and f.camada == "ativo":     # J.3c: título vermelho, escolhido pelo clique nele
+            for parte in (titulo, *titulo.childItems()):
+                if isinstance(parte, QGraphicsSimpleTextItem):
+                    parte.setBrush(QColor(CORES.vermelho))
+            titulo.setData(4, f.elemento_id)
         self.cena.addItem(titulo)
         self._linha_de_chamada(f)
         if f.camada == "ativo":

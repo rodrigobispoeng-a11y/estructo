@@ -562,3 +562,17 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   uma candidata, a de eixo mais perto do clique. Só a ponta final; o primeiro ponto segue os snaps.
 - Resolve com: o Eng. Rodrigo ajusta a folga e o ângulo, ou pede a ligação também no primeiro ponto.
 
+## D-44 — Laje sem contorno fechado (hipóteses adotadas)
+- Data: 09/11/2026. Pedidos das 22h21 e 22h22 (apagar a viga deixa a laje com o título vermelho; a geometria some na
+  planta e no 3D até outra viga ou um fechamento de bordo fechar o contorno).
+- A laje abre quando todos os lados do contorno estavam sobre eixos de viga ou bordo antes do comando e algum deixa de
+  estar depois (apagar ou mover a viga daquele lado). A laje desenhada à mão sem vigas em volta não é afetada.
+- Fica só o título, no mesmo lugar (`Laje.ponto_titulo`), em vermelho, com h e nível; aviso na consistência ("sem
+  contorno fechado"), sem bloquear o comando. Os furos ficam guardados e voltam se couberem no contorno novo; as
+  aberturas hospedadas ficam como estão.
+- Fecha quando o título cai dentro de um painel das vigas e bordos em que não há outra laje nem outro título aberto;
+  o contorno é o do painel e o título volta à posição automática. Dois títulos no mesmo painel (viga do meio apagada)
+  ficam abertos até separar os painéis.
+- Tudo na mesma ação do comando (um Ctrl+Z desfaz a viga e as lajes juntas).
+- Resolve com: o Eng. Rodrigo confirma (em especial mover a viga do contorno, que também abre a laje).
+

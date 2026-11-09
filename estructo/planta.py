@@ -62,6 +62,7 @@ class Figura:
     desnivel: float | None = None           # m, topo em relação ao nível da planta: positivo para cima (−dfs, −rebaixo)
     nivel: float | None = None              # laje: nível do topo em relação ao +0,00 (m), cota da planta − rebaixo
     titulo_movido: bool = False             # título levado pelo grip (PLA-37): pode pedir linha de chamada
+    sem_contorno: bool = False              # J.3c: laje sem contorno fechado: só o título, em vermelho
     ponto_fixo: Ponto | None = None         # pilar com canto de inserção (PLA-42): o canto que fica parado
     arestas: tuple[tuple[Ponto, Ponto], ...] | None = None   # viga: linhas desenhadas (sem as do encontro com outra
     #                                                          viga de mesmo fundo, PLA-49); None = o contorno todo
@@ -528,6 +529,12 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
     saida = []
     for laje in pavimento.lajes:
         lj = pt.resolver(laje, pavimento.id, 1)
+        if lj.sem_contorno:                         # J.3c: só o título, sem geometria (some do desenho e do 3D)
+            saida.append(Figura(laje.id, "Laje", laje.nome, (), camada=camada, titulo=laje.nome,
+                                dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - lj.rebaixo,
+                                desnivel=-lj.rebaixo if abs(lj.rebaixo) > pg.TOL else None,
+                                posicao_rotulo=tuple(lj.ponto_titulo), sem_contorno=True))
+            continue
         if len(lj.contorno) < 3 or pg.area(lj.contorno) <= pg.TOL_AREA:
             continue
         contorno = _anti_horario(lj.contorno)
@@ -968,7 +975,7 @@ def vazios(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
     """Painéis do pavimento ativo fechados por vigas (e fechamentos de bordo, J.2f) e sem laje lançada (o TQS desenha
     um X de canto a canto)."""
     eixos = [f.eixo for f in figuras if f.camada == "ativo" and f.tipo in ("Viga", "Bordo") and len(f.eixo) > 1]
-    lajes = [f.contornos[0] for f in figuras if f.camada == "ativo" and f.tipo == "Laje"]
+    lajes = [f.contornos[0] for f in figuras if f.camada == "ativo" and f.tipo == "Laje" and f.contornos]
     return [p for p in paineis(eixos) if not any(_area_em_comum(p, laje) for laje in lajes)]
 
 

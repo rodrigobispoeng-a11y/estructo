@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.3c: laje sem contorno fechado
+- Apagar (ou mover) a viga de um lado do contorno deixa a laje só com o título, em vermelho, com h e nível, no mesmo
+  lugar (`Laje.ponto_titulo`); a geometria some da planta (sem o X de vazio) e do 3D. Viga ou fechamento de bordo que
+  feche o painel em volta do título traz a laje de volta com o contorno do painel (D-44).
+- `modelo/contorno_lajes.ajustar_lajes` acrescenta as lajes abertas ou fechadas à diferença do comando (mesma ação,
+  um Ctrl+Z); `_executar_dominio` a chama em todo comando do modelo. A validação dá aviso, não erro.
+- O título da laje aberta se escolhe pelo clique e anda pelo grip (move o ponto do título); mover e copiar levam o
+  ponto do título.
+- Testes: cobertura dos lados (lacuna de 10 cm à mão), V1 apagada abre L1, L6 e L4 (centroide (2,25; 2,5) à mão),
+  bordo fecha (22,5 m² à mão), V2 apagada junta dois títulos e não fecha, viga nova fecha (4,5 × 5,5 m²), arquivo,
+  planta (título vermelho, sem X, clique no título, Ctrl+Z). Captura `docs/capturas/J.3c-laje-sem-contorno.png`.
+
 ## 09/11/2026 — J.3a: grips de vértice e conexão automática da viga
 - Pilar ou viga escolhido sozinho mostra grips nos vértices (cantos da seção do pilar na planta; pontos do eixo da
   viga). Arrastar o vértice do pilar o torna poligonal (`LancePilar.poligono`, `contorno_do_pilar`; D-42); o da viga

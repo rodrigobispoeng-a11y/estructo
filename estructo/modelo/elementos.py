@@ -166,8 +166,15 @@ class Laje:
     vigas_contorno: list[str] = field(default_factory=list)                # IDs das vigas da planta
     # m, deslocamento do título em relação ao centroide (grip, PLA-37); None = automática
     deslocamento_titulo: tuple[float, float] | None = None
+    # J.3c (pedido de 09/11/2026 22h21): laje sem contorno fechado (uma viga do contorno apagada): o contorno fica vazio
+    # e só o título fica, neste ponto (m), em vermelho, até outra viga ou um fechamento de bordo fechar o painel
+    ponto_titulo: tuple[float, float] | None = None
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
+
+    @property
+    def sem_contorno(self) -> bool:
+        return len(self.contorno) < 3 and self.ponto_titulo is not None
 
 
 @dataclass
@@ -315,7 +322,11 @@ def construir_viga(dados: dict[str, Any], construir) -> Viga:
 
 
 def construir_laje(dados: dict[str, Any], construir) -> Laje:
-    return construir(Laje, _geometria_do_arquivo(dados), "laje")
+    bruto = _geometria_do_arquivo(dados)
+    for campo in ("ponto_titulo", "deslocamento_titulo"):
+        if isinstance(bruto, dict) and isinstance(bruto.get(campo), list) and len(bruto[campo]) == 2:
+            bruto[campo] = tuple(bruto[campo])
+    return construir(Laje, bruto, "laje")
 
 
 def construir_abertura(dados: dict[str, Any], construir) -> Abertura:
@@ -461,7 +472,7 @@ def validar_geometria_viga(viga: Viga, base: str) -> list:
 
 
 def validar_laje(laje: Laje, base: str) -> list:
-    from estructo.modelo import ERRO, Problema
+    from estructo.modelo import AVISO, ERRO, Problema
     p: list = []
     nome = laje.nome or "Laje"
     if not laje.nome.strip():
@@ -473,6 +484,13 @@ def validar_laje(laje: Laje, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.espessura", f"{nome}: espessura deve ser maior que zero."))
     if not _finito(laje.rebaixo):
         p.append(Problema(ERRO, f"{base}.rebaixo", f"{nome}: valor numérico inválido."))
+    if laje.ponto_titulo is not None and not _pontos_validos([laje.ponto_titulo]):
+        p.append(Problema(ERRO, f"{base}.ponto_titulo", f"{nome}: posição do título inválida."))
+        return p
+    if laje.sem_contorno:                       # J.3c: só o título; aviso (não bloqueia o comando que a abriu)
+        p.append(Problema(AVISO, f"{base}.contorno", f"{nome}: sem contorno fechado; crie uma viga ou um "
+                                                      "fechamento de bordo para fechar o painel."))
+        return p
     if not _pontos_validos(laje.contorno):
         p.append(Problema(ERRO, f"{base}.contorno", f"{nome}: contorno com coordenadas inválidas."))
         return p

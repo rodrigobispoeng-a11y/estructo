@@ -230,6 +230,18 @@ def criar(nome: str):
         planta.enquadrar()
         janela.statusBar().clearMessage()
         return janela
+    if nome == "planta_laje_sem_contorno":     # J.3c: V1 apagada: L1, L6 e L4 só com o título vermelho, sem geometria
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        pav = next(p for p in planta.edificio.pavimentos if p.id == planta.pavimento_ativo)
+        janela._selecionar_do_3d(frozenset({next(v for v in pav.vigas if v.nome == "V1").id}))
+        janela.apagar_selecao()
+        janela.resize(1600, 900)
+        janela.show()
+        planta.enquadrar()
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "planta_corte_3d":              # J.1q: corte do pavimento mostrado no 3D (renderizado, de frente)
         janela = criar("planta")
         planta = janela.abas_centrais.currentWidget().plantas["Planta"]

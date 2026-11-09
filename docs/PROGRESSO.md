@@ -11,6 +11,14 @@ de Q1 a Q5 (sinais internos com conversão para "positivo traciona embaixo"; eix
 rígido vertical, D-22; diafragma por inércia lateral elevada no perfil de validação e mestre–escravo como
 alternativa; gerador na ordem pórtico → grelha → transferência; pilar nascendo em laje como carga na grelha).
 
+## 09/11/2026 — H.6 [validação]: aceite do G01
+- `docs/gates/G01-ACEITE.md`: entregas H.1 a H.5 (IDs, comandos e diferenças, desfazer, pavimento tipo, revisões e
+  snapshots, invalidação, especificação do modelo analítico, arquivo `.estructo` com gravação atômica, compactar e
+  restaurar), com os testes de cada uma e os abertos que não impedem o G02.
+- Roteiro de conferência no PC em `docs/TESTAR.md` (H.6), com a medição do arquivo no Predator (passo 6).
+
+AGUARDA VALIDAÇÃO: Eng. Rodrigo aceitar o G01 (roteiro H.6 do `docs/TESTAR.md`) e enviar a medição do passo 6.
+
 ## 09/11/2026 — H.5: arquivo de projeto `.estructo` (ADR-0004) e compactar/restaurar (G.15, FER-01)
 - `estructo/modelo/arquivo.py` (sem Qt): banco SQLite com manifesto (formato, esquema 1, unidades do ADR-0001,
   referencial, norma, revisão), projeto, edifícios, pavimentos, uma linha por elemento físico (tipo, pavimento,

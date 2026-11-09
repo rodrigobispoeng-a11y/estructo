@@ -20,6 +20,49 @@ No PowerShell, na pasta do Estructo:
 ## Roteiro de aceite de cada etapa
 Cada item `[validação]` de aceite traz aqui o roteiro: o que clicar e o que conferir.
 
+### H.6 — Aceite do G01 (domínio, desfazer, revisões e arquivo de projeto)
+
+Material: `docs/gates/G01-ACEITE.md`. Antes de começar, abra pelo `Abrir Estructo.cmd`. A janela do atalho
+deve dizer que os testes passaram, e esses testes já cobrem o domínio inteiro. O roteiro abaixo confere o que
+aparece na tela.
+
+**1. Inserir e desfazer**
+- [ ] Crie um projeto novo com um edifício e um pavimento Tipo. Na etapa 2 Modelo, insira um pilar (`P`) e uma
+  viga (`V`).
+- [ ] `Ctrl+Z` desfaz a viga e depois o pilar. `Ctrl+Y` refaz os dois, com os mesmos nomes.
+
+**2. Salvar no formato novo**
+- [ ] ≡ Arquivo › Salvar projeto propõe a extensão **`.estructo`**. Salve numa pasta do OneDrive com acento e `#`
+  no nome (por exemplo `Obra São João #2`).
+- [ ] Feche o Estructo e abra o arquivo de novo: os pilares, as vigas e os nomes voltam iguais.
+
+**3. Projeto antigo**
+- [ ] ≡ Arquivo › Abrir projeto e escolha um `.estructo.json` antigo. Ele abre com tudo, e a lista de comandos diz
+  que foi importado.
+- [ ] Salvar pede o nome do novo `.estructo`. O `.json` original não muda.
+
+**4. Pranchas desatualizadas**
+- [ ] Documentação › Criar folha e Lista de emissão › Emitir: a folha fica "Emitida".
+- [ ] Mude o pé-direito em Dados do edifício: a folha passa a **"Atualizar"**.
+- [ ] `Ctrl+Z` não a devolve a "Emitida" (hipótese D-21).
+- [ ] `F5`: o plano diz que o global é obrigatório.
+
+**5. Compactar e restaurar**
+- [ ] Com o projeto salvo, use Ferramentas › Compactar modelo e grave `...-compactado.estructo`.
+- [ ] Ferramentas › Restaurar modelo com esse arquivo abre o projeto igual.
+
+**6. Medição no Predator (ADR-0004)**
+- [ ] No PowerShell, na pasta do Estructo, rode:
+  `.venv\Scripts\python -m pytest -q tests/test_arquivo_projeto.py -k medicao -s`.
+  Mande a linha "H.5 medição: ..." que aparecer.
+- [ ] Rode também `.venv\Scripts\python -c "import sqlite3; print(sqlite3.sqlite_version)"` e mande a versão.
+  O limite do ADR é de 200 ms para gravar uma alteração.
+
+**O que ainda não está na tela** (não bloqueia este aceite):
+- editar pelo painel Propriedades ainda não gera revisão nem marca as pranchas;
+- a recuperação automática ainda usa a cópia em JSON;
+- não há vistas desenhadas (G02).
+
 ### D.3 — Aceite da interface (Fases A a D, Conceito A com o ADR-0003)
 
 Antes de começar: abrir com `Abrir Estructo.cmd`; a janela do atalho deve dizer que os testes passaram.

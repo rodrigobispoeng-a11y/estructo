@@ -4,11 +4,19 @@ A planta é uma vista do modelo (PLANEJAMENTO 5.1), não um desenho paralelo: ca
 ID dele. A geometria em planta é a mesma dos sólidos do 3D (`geometria.solidos`), então planta e 3D não divergem.
 
 O que entra (hipóteses DUVIDAS D-30, até o Eng. Rodrigo confirmar):
-- pilares que tocam o nível da planta, na ocorrência 1:
-  - "passa": tem lance na planta e no pavimento de baixo; contorno cheio e preenchido;
-  - "nasce": tem lance na planta e nenhum no de baixo; contorno cheio, preenchido e com as diagonais;
-  - "morre": tem lance só no pavimento de baixo (chega e para); contorno tracejado, sem preenchimento;
-  a seção mostrada é a do lance que sobe, ou a do lance que chega quando o pilar morre;
+- pilares que tocam o nível da planta, na ocorrência 1, com a legenda enviada pelo Eng. Rodrigo em 09/11/2026 (a do
+  TQS), todos com contorno grosso e um ponto no centro:
+  - "passa" (continua): tem lance na planta e no pavimento de baixo; hachura em diagonal a 45°;
+  - "nasce": tem lance na planta e nenhum no de baixo; sem preenchimento, com um traço saindo de cada canto na
+    direção da diagonal;
+  - "morre": tem lance só no pavimento de baixo (chega e para); preenchimento cinza cheio;
+  a seção mostrada é a do lance que sobe, ou a do lance que chega quando o pilar morre; com variação de seção
+  (exemplo do Eng. Rodrigo, 09/11/2026), o pilar que passa mostra a seção de baixo em cinza (a parte que acaba) e a
+  de cima hachurada por cima, e o rótulo traz "19/100" (a de baixo) e "19/30 (sup)";
+- rótulos como no TQS (exemplo do Eng. Rodrigo, 09/11/2026): título e seção b/h em cm ("V304 19/60" acima da viga e
+  paralelo a ela; "P1" com "25/100" na linha de baixo, abaixo e à direita do pilar, do lado da laje; laje "L1" com "h=20" embaixo e o símbolo de nível com o
+  nível do topo em relação ao +0,00, cota da planta menos o rebaixo, na ocorrência 1); desnível de viga ou laje num
+  círculo depois da seção, em cm, positivo quando o topo fica acima do nível da planta (DFS ou rebaixo negativo);
 - vigas da planta: a faixa de cada trecho (largura, alinhamento e excentricidade) e o eixo, que é o que o snap pega;
 - lajes da planta com os furos, e as aberturas hospedadas nelas (marcadas com as diagonais, como o furo);
 - vizinhos esmaecidos: vigas, lajes e aberturas do pavimento de baixo (padrão) ou de cima, como referência; não se
@@ -17,7 +25,7 @@ O que entra (hipóteses DUVIDAS D-30, até o Eng. Rodrigo confirmar):
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Iterable, Sequence
 
 from estructo.geometria import poligonos as pg
@@ -42,16 +50,35 @@ class Figura:
     camada: str = "ativo"
     situacao: str = ""                      # pilar: passa, nasce ou morre
     eixo: tuple[Ponto, ...] = ()            # viga: polilinha do eixo; pilar: ponto de inserção
-    rotulo: str = ""
+    titulo: str = ""                        # nome (P1, V304, L1)
+    dimensao: str = ""                      # seção como no TQS: 25/100, 19/60, h=12
     posicao_rotulo: Ponto = (0.0, 0.0)
+    angulo_rotulo: float = 0.0              # graus, de −90 a 90 (o texto nunca fica de cabeça para baixo)
+    ancora_rotulo: str = "centro"           # "inicio": o texto começa no ponto; "fim": termina nele
+    contorno_abaixo: tuple[Ponto, ...] = ()   # pilar que passa com variação de seção: a seção do lance de baixo
+    dimensao_superior: str = ""             # e a do lance de cima, "19/30 (sup)"
+    apoios: tuple[tuple[str, Ponto, float], ...] = ()   # viga: ("pilar" ou "viga", ponto no eixo, ângulo em graus
+    #                                                     do eixo da viga que recebe; 0 no pilar)
+    desnivel: float | None = None           # m, topo em relação ao nível da planta: positivo para cima (−dfs, −rebaixo)
+    nivel: float | None = None              # laje: nível do topo em relação ao +0,00 (m), cota da planta − rebaixo
 
     @property
-    def tracejado(self) -> bool:
-        return self.situacao == "morre"
+    def rotulo(self) -> str:
+        return f"{self.titulo} {self.dimensao}".strip()
+
+    @property
+    def preenchimento(self) -> str:
+        """"cheio", "hachura" ou "vazio" (pilar, pela legenda); "" para os outros tipos (cor do tipo)."""
+        return {"morre": "cheio", "passa": "hachura", "nasce": "vazio"}.get(self.situacao, "")
 
     @property
     def diagonais(self) -> bool:
-        return self.situacao == "nasce" or self.tipo == "Abertura"
+        """X inteiro dentro do contorno: abertura (o furo da laje também leva o X)."""
+        return self.tipo == "Abertura"
+
+    @property
+    def tracos_nos_cantos(self) -> bool:
+        return self.situacao == "nasce"
 
 
 def _cm(valor: float) -> str:
@@ -97,6 +124,20 @@ def situacao_do_pilar(edificio, pilar, pavimento_id: str) -> tuple[str, object] 
     return None
 
 
+def _lance_que_chega(edificio, pilar, pavimento_id: str):
+    """(pilar resolvido, lance) do pavimento de baixo, na última ocorrência dele; None se não houver."""
+    from estructo.modelo import pavimento_tipo as pt
+    ordem = _ordenados(edificio)
+    ids = [p.id for p in ordem]
+    i = ids.index(pavimento_id)
+    if i == 0:
+        return None
+    baixo = ordem[i - 1]
+    p = pt.resolver(pilar, baixo.id, max(int(baixo.repeticoes), 1))
+    lance = p.lance(baixo.id)
+    return None if lance is None else (p, lance)
+
+
 def _figuras_pilares(edificio, pavimento) -> list[Figura]:
     from estructo.modelo import pavimento_tipo as pt
     saida = []
@@ -111,9 +152,19 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
         if lance is None:
             continue
         base = _anti_horario(retangulo_pilar(p.x, p.y, lance.b, lance.h, p.angulo, p.insercao))
+        dimensao, abaixo, superior = f"{_cm(lance.b)}/{_cm(lance.h)}", (), ""
+        if situacao == "passa":           # variação de seção: a do lance que chega e a do que sobe "(sup)"
+            de_baixo = _lance_que_chega(edificio, pilar, pavimento.id)
+            if de_baixo is not None:
+                pb, lb = de_baixo
+                outra = _anti_horario(retangulo_pilar(pb.x, pb.y, lb.b, lb.h, pb.angulo, pb.insercao))
+                if any(math.dist(a, b) > pg.TOL for a, b in zip(sorted(outra), sorted(base))):
+                    abaixo, superior = outra, f"{dimensao} (sup)"
+                    dimensao = f"{_cm(lb.b)}/{_cm(lb.h)}"
+        pontos = base + abaixo
         saida.append(Figura(pilar.id, "Pilar", pilar.nome, (base,), situacao=situacao, eixo=((p.x, p.y),),
-                            rotulo=f"{pilar.nome} {_cm(lance.b)}x{_cm(lance.h)}",
-                            posicao_rotulo=(max(q[0] for q in base), max(q[1] for q in base))))   # canto de cima à direita
+                            titulo=pilar.nome, dimensao=dimensao, contorno_abaixo=abaixo, dimensao_superior=superior,
+                            posicao_rotulo=(max(q[0] for q in pontos), min(q[1] for q in pontos))))   # baixo à direita
     return saida
 
 
@@ -127,11 +178,44 @@ def _figuras_vigas(pavimento, camada: str) -> list[Figura]:
         if not trechos:
             continue
         faixas = tuple(faixa_viga(a, b, v.b, v.alinhamento, v.excentricidade) for a, b in trechos)
-        a, b = max(trechos, key=lambda t: math.hypot(t[1][0] - t[0][0], t[1][1] - t[0][1]))
-        rotulo = f"{viga.nome} {_cm(v.b)}x{_cm(v.h)}" + (f" dfs {_cm(v.dfs)}" if abs(v.dfs) > pg.TOL else "")
-        saida.append(Figura(viga.id, "Viga", viga.nome, faixas, camada=camada, eixo=pontos, rotulo=rotulo,
-                            posicao_rotulo=((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)))
+        posicao, angulo, ancora = rotulo_da_viga(pontos)
+        dimensao = f"{_cm(v.b)}/{_cm(v.h)}"
+        saida.append(Figura(viga.id, "Viga", viga.nome, faixas, camada=camada, eixo=pontos, titulo=viga.nome,
+                            dimensao=dimensao, desnivel=-v.dfs if abs(v.dfs) > pg.TOL else None,
+                            posicao_rotulo=posicao, angulo_rotulo=angulo, ancora_rotulo=ancora))
     return saida
+
+
+FOLGA_ROTULO_VIGA = 0.15     # m: o título começa um pouco depois do início do eixo (fora do apoio)
+
+
+def inicio_da_viga(pontos: Sequence[Ponto]) -> int:
+    """Índice da ponta onde a viga começa, pela convenção de lançamento do TQS (Eng. Rodrigo, 09/11/2026): da
+    esquerda para a direita e de cima para baixo. Vale a direção geral, da primeira à última ponta."""
+    p0, pn = pontos[0], pontos[-1]
+    dx, dy = pn[0] - p0[0], pn[1] - p0[1]
+    if abs(dx) >= abs(dy):
+        return 0 if p0[0] <= pn[0] else len(pontos) - 1
+    return 0 if p0[1] >= pn[1] else len(pontos) - 1
+
+
+def rotulo_da_viga(pontos: Sequence[Ponto]) -> tuple[Ponto, float, str]:
+    """Posição, ângulo (graus, de −90 a 90) e âncora do título da viga: no início dela, paralelo ao primeiro trecho.
+    A âncora diz se o texto começa no ponto ("inicio") ou termina nele ("fim"), conforme o sentido de leitura."""
+    k = inicio_da_viga(pontos)
+    s, q = (pontos[0], pontos[1]) if k == 0 else (pontos[-1], pontos[-2])
+    w = (q[0] - s[0], q[1] - s[1])
+    n = math.hypot(*w)
+    w = (w[0] / n, w[1] / n)
+    angulo = math.degrees(math.atan2(w[1], w[0]))
+    if angulo > 90.0 + 1e-9:
+        angulo -= 180.0
+    elif angulo <= -90.0 + 1e-9:
+        angulo += 180.0
+    u = (math.cos(math.radians(angulo)), math.sin(math.radians(angulo)))
+    folga = min(FOLGA_ROTULO_VIGA, n / 4)
+    posicao = (s[0] + w[0] * folga, s[1] + w[1] * folga)
+    return posicao, angulo, "inicio" if u[0] * w[0] + u[1] * w[1] > 0 else "fim"
 
 
 def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
@@ -143,15 +227,16 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
             continue
         contorno = _anti_horario(lj.contorno)
         furos = tuple(_anti_horario(f) for f in lj.furos if len(f) >= 3)
-        rotulo = f"{laje.nome} h={_cm(lj.espessura)}" + (f" reb. {_cm(lj.rebaixo)}" if abs(lj.rebaixo) > pg.TOL else "")
-        saida.append(Figura(laje.id, "Laje", laje.nome, (contorno,), furos, camada=camada, rotulo=rotulo,
+        saida.append(Figura(laje.id, "Laje", laje.nome, (contorno,), furos, camada=camada, titulo=laje.nome,
+                            dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - lj.rebaixo,
+                            desnivel=-lj.rebaixo if abs(lj.rebaixo) > pg.TOL else None,
                             posicao_rotulo=pg.centroide(contorno)))
     for ab in pavimento.aberturas:
         a = pt.resolver(ab, pavimento.id, 1)
         if len(a.contorno) < 3 or pg.area(a.contorno) <= pg.TOL_AREA:
             continue
         contorno = _anti_horario(a.contorno)
-        saida.append(Figura(ab.id, "Abertura", ab.nome, (contorno,), camada=camada, rotulo=ab.nome,
+        saida.append(Figura(ab.id, "Abertura", ab.nome, (contorno,), camada=camada, titulo=ab.nome,
                             posicao_rotulo=pg.centroide(contorno)))
     return saida
 
@@ -166,9 +251,43 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     for camada, viz in vizinhos_do_pavimento(edificio, pavimento_id, vizinhos):
         saida += _figuras_lajes(viz, camada) + _figuras_vigas(viz, camada)
     saida += _figuras_lajes(pavimento, "ativo")
-    saida += _figuras_vigas(pavimento, "ativo")
-    saida += _figuras_pilares(edificio, pavimento)
-    return saida
+    vigas = _figuras_vigas(pavimento, "ativo")
+    pilares = _figuras_pilares(edificio, pavimento)
+    vigas = [replace(f, apoios=apoios_da_viga(f, vigas, pilares)) for f in vigas]
+    return saida + vigas + pilares
+
+
+def _no_eixo(p: Ponto, eixo: Sequence[Ponto], tol: float) -> tuple[float, float] | None:
+    """(distância às pontas, ângulo do trecho em graus) se p está no eixo; None se não está."""
+    for a, b in zip(eixo, eixo[1:]):
+        if pg.distancia_ponto_segmento(p, a, b) <= tol:
+            return min(math.dist(p, eixo[0]), math.dist(p, eixo[-1])), math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
+    return None
+
+
+def apoios_da_viga(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Figura]) -> tuple:
+    """Onde a viga se apoia, para o símbolo da planta (exemplo do TQS do Eng. Rodrigo, 09/11/2026): triângulo no
+    pilar e barra na viga que recebe. Hipótese D-30, pela geometria (os apoios por ID entram com o lançamento, J.2):
+    - vértice do eixo dentro de um pilar da planta → apoio no pilar;
+    - ponta do eixo sobre o eixo de outra viga, longe das pontas dela (encontro em T) → apoio nessa viga; encontro
+      de pontas (canto em L) ou cruzamento sem ponta ficam sem símbolo (quem recebe quem não está definido)."""
+    saida = []
+    pontas = (viga.eixo[0], viga.eixo[-1]) if viga.eixo else ()
+    for p in viga.eixo:
+        if any(pg.ponto_no_poligono(p, f.contornos[0]) != pg.FORA
+               or (f.contorno_abaixo and pg.ponto_no_poligono(p, f.contorno_abaixo) != pg.FORA) for f in pilares):
+            saida.append(("pilar", p, 0.0))
+            continue
+        if p not in pontas:
+            continue
+        for outra in vigas:
+            if outra.elemento_id == viga.elemento_id or len(outra.eixo) < 2:
+                continue
+            achado = _no_eixo(p, outra.eixo, 1e-3)
+            if achado is not None and achado[0] > 1e-3:
+                saida.append(("viga", p, achado[1]))
+                break
+    return tuple(saida)
 
 
 def referencias_de_snap(figuras: Iterable[Figura]) -> snaps.Referencias:
@@ -178,7 +297,7 @@ def referencias_de_snap(figuras: Iterable[Figura]) -> snaps.Referencias:
     for f in figuras:
         if f.camada != "ativo":
             continue
-        for anel in f.contornos + f.furos:
+        for anel in f.contornos + f.furos + ((f.contorno_abaixo,) if f.contorno_abaixo else ()):
             pontos += anel
             segmentos += list(zip(anel, anel[1:] + anel[:1]))
         pontos += f.eixo
@@ -207,3 +326,51 @@ def passo_grade(metros_por_pixel: float, minimo_px: float = 24.0) -> float:
             if passo >= alvo * (1 - 1e-12):
                 return passo
     return 10.0 ** (n + 2)
+
+
+def linhas_hachura(contorno: Sequence[Ponto], espacamento: float, angulo: float = math.pi / 4) -> list[tuple[Ponto, Ponto]]:
+    """Linhas paralelas (direção `angulo`) a cada `espacamento`, recortadas pelo polígono convexo (Cyrus-Beck, Foley et
+    al., Computer Graphics, 2ª ed., seção 3.12.4). As retas passam por k·espacamento na normal, a partir da origem."""
+    if espacamento <= 0 or len(contorno) < 3:
+        return []
+    pts = _anti_horario(contorno)
+    d = (math.cos(angulo), math.sin(angulo))
+    n = (-d[1], d[0])
+    proj = [p[0] * n[0] + p[1] * n[1] for p in pts]
+    saida = []
+    k0, k1 = math.floor(min(proj) / espacamento) + 1, math.ceil(max(proj) / espacamento) - 1
+    alongamento = [p[0] * d[0] + p[1] * d[1] for p in pts]
+    t_ini, t_fim = min(alongamento) - 1.0, max(alongamento) + 1.0
+    for k in range(k0, k1 + 1):
+        c = k * espacamento
+        base = (n[0] * c, n[1] * c)
+        a, b = t_ini, t_fim
+        valido = True
+        for i in range(len(pts)):
+            p, q = pts[i], pts[(i + 1) % len(pts)]
+            normal_in = (-(q[1] - p[1]), q[0] - p[0])          # à esquerda da aresta: dentro (anti-horário)
+            num = (base[0] - p[0]) * normal_in[0] + (base[1] - p[1]) * normal_in[1]
+            den = d[0] * normal_in[0] + d[1] * normal_in[1]
+            if abs(den) < 1e-15:
+                if num < 0:
+                    valido = False
+                    break
+                continue
+            t = -num / den
+            if den > 0:
+                a = max(a, t)
+            else:
+                b = min(b, t)
+        if valido and b - a > 1e-9:
+            saida.append(((base[0] + d[0] * a, base[1] + d[1] * a), (base[0] + d[0] * b, base[1] + d[1] * b)))
+    return saida
+
+
+def tracos_dos_cantos(contorno: Sequence[Ponto], fracao: float = 0.3) -> list[tuple[Ponto, Ponto]]:
+    """Pilar que nasce: de cada canto sai um traço para fora, na direção centro→canto, com `fracao` da meia-diagonal."""
+    c = pg.centroide(contorno)
+    saida = []
+    for p in contorno:
+        v = (p[0] - c[0], p[1] - c[1])
+        saida.append(((p[0], p[1]), (p[0] + v[0] * fracao, p[1] + v[1] * fracao)))
+    return saida

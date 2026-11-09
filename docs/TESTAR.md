@@ -24,8 +24,9 @@ Cada item `[validação]` de aceite traz aqui o roteiro: o que clicar e o que co
 
 Abra `exemplos\Edificio-exemplo-3D.estr`, escolha o pavimento Tipo no topo e dê duplo clique nele na árvore (abre o
 modelador com Planta e 3D).
-- [ ] A planta mostra pilares preenchidos com o nome e a seção, vigas com o eixo em traço e ponto, lajes com h, o furo
-  com o X; o Térreo aparece esmaecido por baixo. Em Vizinhos, troque para Nenhum, Acima e Abaixo e acima.
+- [ ] A planta segue a legenda do TQS: pilar que continua hachurado, com "P1" e "20/40" (azul) ao lado; vigas com
+  "V1 15/50" no início (à esquerda nas horizontais, em cima nas verticais); lajes com "L1", "h=12" e o nível +3,00 m
+  (a sacada rebaixada mostra +2,95 m); furo com o X; o Térreo aparece esmaecido por baixo. Em Vizinhos, troque para Nenhum, Acima e Abaixo e acima.
 - [ ] Roda do mouse aproxima e afasta no cursor; botão do meio arrasta; duplo clique do meio ou Enquadrar mostra tudo.
   A grade fica mais fina ao aproximar.
 - [ ] Clique num pilar: ele fica destacado na planta, na árvore, no painel Propriedades e no 3D; Ctrl+clique soma.
@@ -34,8 +35,9 @@ modelador com Planta e 3D).
   (interseção); X e Y aparecem na barra de estado. Desligue Ponto e Extrem. nas Capturas: o quadrado some.
 - [ ] Medir: clique num canto, leve o cursor para o lado, digite 3 e Enter: a barra de estado mostra "medida: 3,00 m".
   F8 liga o ortogonal (a caixa Ortog. da barra acompanha). Esc larga o ponto, outro Esc sai do Medir.
-- [ ] Troque o pavimento para Cobertura: os pilares de fora do núcleo aparecem tracejados (morrem ali) e a V20 mostra
-  dfs -50. Fundação: os pilares têm o X (nascem ali).
+- [ ] Troque o pavimento para Cobertura: os pilares de fora do núcleo aparecem em cinza cheio (morrem ali) e a V20
+  mostra 50 num círculo (topo 50 cm acima do nível); os do núcleo mostram 30/60 e 25/50 (sup), com a parte que acaba em
+  cinza. Fundação: os pilares ficam vazios com os traços nos cantos (nascem ali).
 
 ### I.6 — Aceite do G02 (vista 3D, seleção, cortes e latência)
 

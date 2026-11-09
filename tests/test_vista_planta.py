@@ -58,8 +58,12 @@ def test_desenha_o_ativo_e_os_vizinhos(planta):
     assert not [i for i in v.cena.items() if i.data(1) == "abaixo"] and v.combo_vizinhos.currentText() == "Nenhum"
     v.combo_vizinhos.setCurrentText("Abaixo e acima")
     assert {i.data(1) for i in v.cena.items() if i.data(1) in ("abaixo", "acima")} == {"abaixo", "acima"}
+    # desnível no círculo: sacada rebaixada 5 cm → "-5"
+    assert [i.text() for i in v.cena.items() if i.data(1) == "desnivel"] == ["-5"]
+    # nível das lajes em relação ao +0,00 (Tipo na cota 3,00; sacada rebaixada 5 cm)
+    assert {i.text() for i in v.cena.items() if i.data(1) == "nivel"} == {"+3,00 m", "+2,95 m"}
     # rótulos: viga vertical gira 90° na tela
-    v4 = next(i for i in v.cena.items() if i.data(1) == "rotulo" and i.text().startswith("V4 "))
+    v4 = next(i for i in v.cena.items() if i.data(1) == "rotulo" and i.text() == "V4")
     assert abs(v4.data(3)) == pytest.approx(90.0) and abs(v4.transform().m12()) == pytest.approx(1.0)
 
 
@@ -133,8 +137,23 @@ def test_selecao_destacada(planta):
     v.selecionar(set())
     assert v.itens[v1.id][0].pen().color().name().lower() != CORES.selecao_vista.lower()
     v.definir_pavimento(_pav(ed, "Cobertura").id)
-    morre = v.itens[_el(ed, "P1").id][0]
-    assert morre.pen().style() == Qt.PenStyle.DashLine and morre.brush().style() == Qt.BrushStyle.NoBrush
+    apoios = [i for i in v.cena.items() if i.data(1) == "apoio"]
+    assert sorted(i.data(2) for i in apoios).count("viga") == 2           # V20 apoiada na V4 e na V7
+    barra = next(i for i in apoios if i.data(2) == "viga").childItems()[0]
+    assert abs(barra.rotation()) == pytest.approx(90.0)                   # ao longo das vigas verticais
+    morre = v.itens[_el(ed, "P1").id][0]                # legenda do TQS: morre = cinza cheio
+    assert morre.brush().style() == Qt.BrushStyle.SolidPattern and not morre.childItems()
+    continua = v.itens[_el(ed, "P6").id][0]             # continua com variação de seção: a de baixo em cinza atrás
+    abaixo = [c for c in continua.childItems() if c.data(1) == "secao_abaixo"]
+    assert len(abaixo) == 1 and abaixo[0].brush().style() == Qt.BrushStyle.SolidPattern
+    assert {"30/60", "25/50 (sup)"} <= {i.text() for i in v.cena.items() if i.data(1) == "rotulo"}
+    assert v.elemento_em(_pixel(v, 4.5, 4.72)) == _el(ed, "P6").id        # na parte que só a seção de baixo tem
+    v.definir_pavimento(_pav(ed, "Tipo").id)
+    continua = v.itens[_el(ed, "P6").id][0]             # continua = hachura, sem preenchimento
+    assert continua.brush().style() == Qt.BrushStyle.NoBrush and continua.childItems()
+    v.definir_pavimento(_pav(ed, "Fundação").id)
+    nasce = v.itens[_el(ed, "P1").id][0]                # nasce = vazio, com os traços nos cantos
+    assert nasce.brush().style() == Qt.BrushStyle.NoBrush and nasce.childItems()
 
 
 def test_snaps_e_medir_com_distancia_digitada(planta, qtbot):

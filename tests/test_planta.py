@@ -3,9 +3,9 @@
 Oráculos manuais, contados no código do exemplo:
 - Fundação: os 12 pilares nascem nela. Térreo: os 12 passam; 7 vigas (3 em x, 4 em y), 6 lajes e a abertura A1.
 - Tipo com o vizinho de baixo (Térreo): 7 vigas + 6 lajes + 1 abertura esmaecidas = 14 figuras na camada "abaixo".
-- Cobertura: os 8 pilares de fora do núcleo têm o último lance no Tipo, então morrem nela (tracejados); os 4 do núcleo
-  passam, com a seção reduzida 25×50 do lance da cobertura. Reservatório: os 4 do núcleo morrem (lance 25×50).
-- P6 (4,5; 5,0), núcleo 30×60, centro: cantos (4,35; 4,70), (4,65; 4,70), (4,65; 5,30), (4,35; 5,30).
+- Cobertura: os 8 pilares de fora do núcleo têm o último lance no Tipo, então morrem nela (cinza cheio); os 4 do núcleo
+  passam com variação de seção: chegam do Tipo com 30/60 e sobem com 25/50 (sup). Reservatório: os 4 do núcleo morrem (lance 25/50).
+- P6 (4,5; 5,0), núcleo 30/60, centro: cantos (4,35; 4,70), (4,65; 4,70), (4,65; 5,30), (4,35; 5,30).
 - P2 (4,5; 0,0), fachada 20×50 girada 90°: o b (20) fica em y e o h (50) em x → x de 4,25 a 4,75, y de −0,10 a 0,10.
 - Caixa do Tipo: P1 de canto 20×40 sem giro em (0; 0) → x desde −0,10 e y desde −0,20; P4 em x = 14 → até 14,10.
 - V1 do Tipo (y = 0, b = 15, eixo): faixa de y = −0,075 a +0,075, x de 0 a 14.
@@ -44,11 +44,18 @@ def test_pilares_nascem_passam_e_morrem(ed):
     cob = _por_tipo(pl.figuras_da_planta(ed, _pav(ed, "Cobertura").id), "Pilar")
     morrem = [f for f in cob if f.situacao == "morre"]
     passam = [f for f in cob if f.situacao == "passa"]
-    assert len(morrem) == 8 and len(passam) == 4 and all(f.tracejado for f in morrem)
-    assert {f.rotulo.split()[1] for f in passam} == {"25x50"}
+    assert len(morrem) == 8 and len(passam) == 4 and {f.preenchimento for f in morrem} == {"cheio"}
+    assert {f.preenchimento for f in passam} == {"hachura"}
+    # variação de seção (exemplo do Eng. Rodrigo): chegam do Tipo com 30/60 e sobem com 25/50
+    assert {(f.dimensao, f.dimensao_superior) for f in passam} == {("30/60", "25/50 (sup)")}
+    p6 = next(f for f in passam if f.nome == "P6")       # 30×60 em (4,5; 5,0): x 4,35–4,65, y 4,70–5,30
+    assert min(q[0] for q in p6.contorno_abaixo) == pytest.approx(4.35) and max(q[1] for q in p6.contorno_abaixo) == pytest.approx(5.3)
+    assert p6.posicao_rotulo == pytest.approx((4.65, 4.70))   # canto de baixo à direita da maior
+    assert all(not f.contorno_abaixo and not f.dimensao_superior
+               for f in _por_tipo(pl.figuras_da_planta(ed, _pav(ed, "Tipo").id), "Pilar"))
     res = _por_tipo(pl.figuras_da_planta(ed, _pav(ed, "Reservatório").id), "Pilar")
-    assert len(res) == 4 and {f.situacao for f in res} == {"morre"} and {f.rotulo.split()[1] for f in res} == {"25x50"}
-    assert all(f.diagonais for f in _por_tipo(fund, "Pilar"))
+    assert len(res) == 4 and {f.situacao for f in res} == {"morre"} and {f.rotulo.split()[1] for f in res} == {"25/50"}
+    assert all(f.tracos_nos_cantos and f.preenchimento == "vazio" and not f.diagonais for f in _por_tipo(fund, "Pilar"))
 
 
 def test_secao_do_pilar_em_planta(ed):
@@ -56,7 +63,7 @@ def test_secao_do_pilar_em_planta(ed):
     p6 = next(f for f in tipo if f.nome == "P6")
     esperado = sorted([(4.35, 4.7), (4.65, 4.7), (4.65, 5.3), (4.35, 5.3)])
     assert [c for p in sorted(p6.contornos[0]) for c in p] == pytest.approx([c for p in esperado for c in p])
-    assert p6.rotulo == "P6 30x60" and p6.eixo == ((4.5, 5.0),)
+    assert p6.rotulo == "P6 30/60" and p6.eixo == ((4.5, 5.0),)
     p2 = next(f for f in tipo if f.nome == "P2")
     assert _caixa(p2.contornos[0]) == pytest.approx((4.25, -0.10, 4.75, 0.10))
 
@@ -68,15 +75,21 @@ def test_vigas_lajes_e_aberturas(ed):
     tipo = pl.figuras_da_planta(ed, _pav(ed, "Tipo").id)
     v1 = next(f for f in _por_tipo(tipo, "Viga") if f.nome == "V1")
     assert _caixa(v1.contornos[0]) == pytest.approx((0.0, -0.075, 14.0, 0.075))
-    assert v1.rotulo == "V1 15x50" and v1.eixo == ((0.0, 0.0), (14.0, 0.0))
+    assert v1.rotulo == "V1 15/50" and v1.eixo == ((0.0, 0.0), (14.0, 0.0))
     em_l = next(f for f in _por_tipo(tipo, "Viga") if len(f.eixo) == 4)
     assert len(em_l.contornos) == 3                       # um retângulo por trecho
     com_furo = next(f for f in _por_tipo(tipo, "Laje") if f.furos)
     assert _caixa(com_furo.furos[0]) == pytest.approx((6.5, 2.0, 7.5, 3.2))
-    sacada = next(f for f in _por_tipo(tipo, "Laje") if "reb." in f.rotulo)
-    assert sacada.rotulo.endswith("h=10 reb. 5")
+    # nível do topo em relação ao +0,00: Tipo na cota 3,00; sacada rebaixada 5 cm → 2,95; as outras 3,00
+    sacada = next(f for f in _por_tipo(tipo, "Laje") if f.nivel < 3.0 - 1e-9)
+    assert sacada.rotulo.endswith("h=10") and sacada.nivel == pytest.approx(2.95)
+    assert {round(f.nivel, 6) for f in _por_tipo(tipo, "Laje")} == {2.95, 3.0}
     cob = pl.figuras_da_planta(ed, _pav(ed, "Cobertura").id)
-    assert next(f for f in cob if f.nome == "V20").rotulo == "V20 15x60 dfs -50"
+    # viga invertida: dfs −0,50 (positivo para baixo) → topo 50 cm acima do nível: desnível +0,50
+    v20 = next(f for f in cob if f.nome == "V20")
+    assert v20.rotulo == "V20 15/60" and v20.desnivel == pytest.approx(0.50)
+    assert next(f for f in cob if f.nome == "V1").desnivel is None
+    assert sacada.desnivel == pytest.approx(-0.05)       # rebaixo de 5 cm: topo 5 cm abaixo
 
 
 def test_vizinhos_esmaecidos(ed):
@@ -118,3 +131,54 @@ def test_caixa_e_passo_da_grade(ed):
     assert pl.passo_grade(0.01, 51) == pytest.approx(1.0)
     with pytest.raises(ValueError):
         pl.passo_grade(0.0)
+
+
+def test_hachura_e_tracos_do_pilar():
+    """Oráculo manual: quadrado (0;0)–(1;1), linhas a 45° (direção (1; 1)/√2, normal (−1; 1)/√2).
+    A projeção na normal é (−x + y)/√2; com espaçamento √2/8 as retas internas têm −x + y = k·0,25 (k = −3..3, as de k = ±4 só tocam o canto):
+    7 linhas; a do meio (k = 0) vai de (0;0) a (1;1), comprimento √2; a de k = 1 vai de (0;0,25) a (0,75;1)."""
+    linhas = pl.linhas_hachura([(0, 0), (1, 0), (1, 1), (0, 1)], 2 ** 0.5 / 8)
+    assert len(linhas) == 7
+    meio = linhas[3]
+    assert [c for p in meio for c in p] == pytest.approx([0, 0, 1, 1], abs=1e-12)
+    assert [c for p in linhas[4] for c in p] == pytest.approx([0, 0.25, 0.75, 1], abs=1e-12)
+    assert pl.linhas_hachura([(0, 0), (1, 0)], 0.1) == [] and pl.linhas_hachura([(0, 0), (1, 0), (1, 1)], 0) == []
+    # traços: retângulo 2 × 1 centrado em (1; 0,5); canto (2; 1) → vetor (1; 0,5) · 0,3 → ponta (2,3; 1,15)
+    tracos = pl.tracos_dos_cantos([(0, 0), (2, 0), (2, 1), (0, 1)])
+    assert len(tracos) == 4 and tracos[2][0] == (2, 1) and tracos[2][1] == pytest.approx((2.3, 1.15))
+
+
+def test_apoios_das_vigas(ed):
+    """Oráculo pela geometria do exemplo: no Tipo a V1 (y = 0, de x 0 a 14) passa pelos pilares P1–P4 nos vértices
+    (0; 0) e (14; 0) (os de x 4,5 e 9,5 não são vértices do eixo); na Cobertura a V20 (y = 7,5, de 0 a 14) nasce e
+    morre sobre os eixos da V4 (x = 0) e da V7 (x = 14), longe das pontas delas (0 e 10,5): dois apoios em viga, nas
+    vigas verticais (ângulo ±90°). A viga em L do Tipo apoia nos pilares P10 e P11 pelas duas pontas."""
+    tipo = pl.figuras_da_planta(ed, _pav(ed, "Tipo").id)
+    v1 = next(f for f in _por_tipo(tipo, "Viga") if f.nome == "V1")
+    assert [(t, p) for t, p, _a in v1.apoios] == [("pilar", (0.0, 0.0)), ("pilar", (14.0, 0.0))]
+    em_l = next(f for f in _por_tipo(tipo, "Viga") if len(f.eixo) == 4)
+    assert [t for t, _p, _a in em_l.apoios] == ["pilar", "pilar"]
+    cob = pl.figuras_da_planta(ed, _pav(ed, "Cobertura").id)
+    v20 = next(f for f in cob if f.nome == "V20")
+    assert [(t, p) for t, p, _a in v20.apoios] == [("viga", (0.0, 7.5)), ("viga", (14.0, 7.5))]
+    assert all(abs(abs(a) - 90.0) < 1e-9 for _t, _p, a in v20.apoios)
+    assert all(f.apoios == () for f in cob if f.camada != "ativo")
+
+
+def test_titulo_da_viga_no_inicio():
+    """Convenção do TQS (Eng. Rodrigo, 09/11/2026): lançamento da esquerda para a direita e de cima para baixo; o
+    título fica onde a viga começa. Oráculos: (10;0)→(0;0) começa em (0;0), texto a 0°, começando 0,15 depois:
+    (0,15; 0). Vertical (0;0)→(0;5) começa em cima (0;5); o texto a 90° lê de baixo para cima, então termina no
+    ponto (0; 4,85). Inclinada (0;0)→(4;3): começa em (0;0), 36,87°, ponto (0,12; 0,09)."""
+    assert pl.inicio_da_viga([(10, 0), (0, 0)]) == 1 and pl.inicio_da_viga([(0, 0), (0, 5)]) == 1
+    assert pl.inicio_da_viga([(0, 5), (0, 0)]) == 0
+    pos, ang, anc = pl.rotulo_da_viga([(10, 0), (0, 0)])
+    assert pos == pytest.approx((0.15, 0.0)) and ang == pytest.approx(0.0) and anc == "inicio"
+    pos, ang, anc = pl.rotulo_da_viga([(0, 0), (0, 5)])
+    assert pos == pytest.approx((0.0, 4.85)) and ang == pytest.approx(90.0) and anc == "fim"
+    pos, ang, anc = pl.rotulo_da_viga([(0, 0), (4, 3)])
+    assert pos == pytest.approx((0.12, 0.09)) and ang == pytest.approx(36.8698976) and anc == "inicio"
+    # viga em L (4,5;10,5)→(4,5;12)→(9,5;12)→(9,5;10,5): direção geral em x, começa na ponta da esquerda, trecho
+    # vertical subindo: texto a 90° lendo para cima, começa 0,15 acima → (4,5; 10,65)
+    pos, ang, anc = pl.rotulo_da_viga([(4.5, 10.5), (4.5, 12.0), (9.5, 12.0), (9.5, 10.5)])
+    assert pos == pytest.approx((4.5, 10.65)) and ang == pytest.approx(90.0) and anc == "inicio"

@@ -32,14 +32,14 @@ aparece na tela.
 - [ ] `Ctrl+Z` desfaz a viga e depois o pilar. `Ctrl+Y` refaz os dois, com os mesmos nomes.
 
 **2. Salvar no formato novo**
-- [ ] ≡ Arquivo › Salvar projeto propõe a extensão **`.estructo`**. Salve numa pasta do OneDrive com acento e `#`
+- [ ] ≡ Arquivo › Salvar projeto propõe a extensão **`.estr`**. Salve numa pasta do OneDrive com acento e `#`
   no nome (por exemplo `Obra São João #2`).
 - [ ] Feche o Estructo e abra o arquivo de novo: os pilares, as vigas e os nomes voltam iguais.
 
 **3. Projeto antigo**
 - [ ] ≡ Arquivo › Abrir projeto e escolha um `.estructo.json` antigo. Ele abre com tudo, e a lista de comandos diz
   que foi importado.
-- [ ] Salvar pede o nome do novo `.estructo`. O `.json` original não muda.
+- [ ] Salvar pede o nome do novo `.estr`. O `.json` original não muda.
 
 **4. Pranchas desatualizadas**
 - [ ] Documentação › Criar folha e Lista de emissão › Emitir: a folha fica "Emitida".
@@ -48,7 +48,7 @@ aparece na tela.
 - [ ] `F5`: o plano diz que o global é obrigatório.
 
 **5. Compactar e restaurar**
-- [ ] Com o projeto salvo, use Ferramentas › Compactar modelo e grave `...-compactado.estructo`.
+- [ ] Com o projeto salvo, use Ferramentas › Compactar modelo e grave `...-compactado.estr`.
 - [ ] Ferramentas › Restaurar modelo com esse arquivo abre o projeto igual.
 
 **6. Medição no Predator (ADR-0004)**

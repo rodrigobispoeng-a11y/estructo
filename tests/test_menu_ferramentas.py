@@ -68,11 +68,11 @@ def test_compactar_e_restaurar_pela_janela(janela, tmp_path, monkeypatch):
     assert janela.registro.implementado("ferramentas.restaurar")
     proj = Projeto(obra=Obra("Obra", autores=["A"]))
     adicionar_edificio(proj, _modelo())
-    janela.definir_projeto(proj, str(tmp_path / "p.estructo"))
+    janela.definir_projeto(proj, str(tmp_path / "p.estr"))
     assert janela.salvar_projeto()
     (tmp_path / "p-resultados").mkdir()
     (tmp_path / "p-resultados" / "r.npy").write_bytes(b"resultado")
-    pacote = janela.compactar_modelo(str(tmp_path / "envio.estructo"))
+    pacote = janela.compactar_modelo(str(tmp_path / "envio.estr"))
     assert pacote is not None
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     assert janela.restaurar_modelo(str(pacote))

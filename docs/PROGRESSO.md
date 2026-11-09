@@ -13,13 +13,13 @@ alternativa; gerador na ordem pórtico → grelha → transferência; pilar nasc
 
 ## 09/11/2026 — H.6 [validação]: aceite do G01
 - `docs/gates/G01-ACEITE.md`: entregas H.1 a H.5 (IDs, comandos e diferenças, desfazer, pavimento tipo, revisões e
-  snapshots, invalidação, especificação do modelo analítico, arquivo `.estructo` com gravação atômica, compactar e
+  snapshots, invalidação, especificação do modelo analítico, arquivo `.estr` com gravação atômica, compactar e
   restaurar), com os testes de cada uma e os abertos que não impedem o G02.
 - Roteiro de conferência no PC em `docs/TESTAR.md` (H.6), com a medição do arquivo no Predator (passo 6).
 
 AGUARDA VALIDAÇÃO: Eng. Rodrigo aceitar o G01 (roteiro H.6 do `docs/TESTAR.md`) e enviar a medição do passo 6.
 
-## 09/11/2026 — H.5: arquivo de projeto `.estructo` (ADR-0004) e compactar/restaurar (G.15, FER-01)
+## 09/11/2026 — H.5: arquivo de projeto `.estr` (ADR-0004) e compactar/restaurar (G.15, FER-01)
 - `estructo/modelo/arquivo.py` (sem Qt): banco SQLite com manifesto (formato, esquema 1, unidades do ADR-0001,
   referencial, norma, revisão), projeto, edifícios, pavimentos, uma linha por elemento físico (tipo, pavimento,
   revisão, dados), diferenças confirmadas e blobs. A leitura monta o dicionário e passa pela leitura estrita do
@@ -32,7 +32,8 @@ AGUARDA VALIDAÇÃO: Eng. Rodrigo aceitar o G01 (roteiro H.6 do `docs/TESTAR.md`
   emitida pede confirmação. JSON provisório é importado com os mesmos IDs.
 - Compactar/restaurar: resultados `*.npy` da pasta `<projeto>-resultados` vão para `blobs` (por nome, com SHA-256);
   restaurar confere todos os hashes e nomes antes de escrever. Menu Ferramentas › Compactar e Restaurar funcionam.
-- Janela: abrir e salvar no `.estructo`; abrir aceita o `.estructo.json` (importa e pede o nome no primeiro Salvar).
+- Extensão `.estr` (escolha do Eng. Rodrigo em 09/11/2026, no lugar de `.estructo`).
+- Janela: abrir e salvar no `.estr`; abrir aceita o `.estructo.json` (importa e pede o nome no primeiro Salvar).
 - Medição no edifício sintético (10 pavimentos × 20 pilares × 30 vigas × 15 lajes, máquina da nuvem, SQLite 3.53.1):
   salvar 36 ms, abrir 49 ms, gravar uma alteração 10 ms, copiar o trabalho 6 ms, reabrir 12 ms. Falta medir no
   Predator e registrar a versão do SQLite do Python 3.13 do Windows (limite do ADR: 200 ms por alteração).

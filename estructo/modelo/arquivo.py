@@ -1,4 +1,4 @@
-"""Arquivo de projeto `.estructo` (H.5, ADR-0004 aprovado em 08/11/2026). Sem Qt.
+"""Arquivo de projeto `.estr` (H.5, ADR-0004 aprovado em 08/11/2026). Sem Qt.
 
 O arquivo é um banco SQLite (sqlite.org, "SQLite As An Application File Format"):
 
@@ -41,7 +41,7 @@ from estructo.modelo.arquivo_provisorio import ArquivoInvalido
 
 FORMATO = "estructo-projeto"
 VERSAO_ESQUEMA = 1
-EXTENSAO = ".estructo"
+EXTENSAO = ".estr"                                # decisão do Eng. Rodrigo, 09/11/2026
 CABECALHO_SQLITE = b"SQLite format 3\x00"
 UNIDADES = {"forca": "kN", "comprimento": "m", "momento": "kN·m", "tensao": "kPa", "material": "MPa",
             "angulo": "rad"}                          # ADR-0001; a tela converte (tf etc.)

@@ -24,7 +24,7 @@ está em `docs/TESTAR.md`, seção "H.6".
 | Revisões e snapshots | Revisão por comando confirmado; snapshot congelado com hash (r42 continua r42 com o modelo em r43) | H.4 | `tests/test_revisoes.py` |
 | Invalidação | Forma alterada marca o processamento global como obrigatório e as pranchas emitidas como "Atualizar" (PRC-03, PRC-04) | H.4b = G.1 | `tests/test_invalidacao.py` |
 | Modelo analítico especificado | `docs/analise/MODELO-ANALITICO.md`, aprovado em 09/11/2026 | H.4c = K.1 | (especificação) |
-| Gravação atômica e persistência | Arquivo `.estructo` (SQLite, ADR-0004): gravação atômica, arquivo de trabalho incremental, recuperação depois de queda, migração, importação do JSON provisório mantendo os IDs | H.5 | `tests/test_arquivo_projeto.py` |
+| Gravação atômica e persistência | Arquivo `.estr` (SQLite, ADR-0004): gravação atômica, arquivo de trabalho incremental, recuperação depois de queda, migração, importação do JSON provisório mantendo os IDs | H.5 | `tests/test_arquivo_projeto.py` |
 | Compactar e restaurar | Menu Ferramentas (FER-01) | H.5 = G.15 | idem e `tests/test_menu_ferramentas.py` |
 
 Cada item passou pelo revisor independente: o reprovado foi corrigido e aprovado na rodada seguinte.

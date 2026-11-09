@@ -1,4 +1,4 @@
-"""H.5: arquivo de projeto `.estructo` (ADR-0004).
+"""H.5: arquivo de projeto `.estr` (ADR-0004).
 
 Oráculo: a ida e volta tem de devolver o mesmo projeto, comparado por igualdade com uma cópia
 profunda tirada antes de salvar; a contagem de linhas gravadas numa alteração é feita à mão (uma
@@ -40,7 +40,7 @@ def test_ida_e_volta_preserva_ids_e_geometria(ctx, tmp_path):
 
 def test_objetos_um_por_linha_com_tipo_e_pavimento(ctx, tmp_path):
     proj, e, _, tipo = ctx
-    caminho = arq.salvar(proj, tmp_path / "p.estructo")
+    caminho = arq.salvar(proj, tmp_path / "p.estr")
     con = sqlite3.connect(caminho)
     linhas = sorted(con.execute("SELECT tipo, pavimento_id FROM objetos"))
     con.close()
@@ -54,13 +54,13 @@ def test_importa_json_provisorio_mantendo_ids(ctx, tmp_path):
     antigo = prov.salvar(proj, tmp_path / "antigo.estructo.json")
     aberto = arq.abrir_detalhado(antigo)
     assert aberto.origem == "json_provisorio" and aberto.projeto == proj
-    novo = arq.salvar(aberto.projeto, tmp_path / "novo.estructo")
+    novo = arq.salvar(aberto.projeto, tmp_path / "novo.estr")
     assert arq.abrir(novo).edificios[0].pilares[0].id == e.pilares[0].id
 
 
 def test_gravacao_atomica_nao_corrompe_o_original(ctx, tmp_path, monkeypatch):
     proj, e, _, tipo = ctx
-    caminho = arq.salvar(proj, tmp_path / "p.estructo")
+    caminho = arq.salvar(proj, tmp_path / "p.estr")
     original = caminho.read_bytes()
     tipo.vigas[0].h = 0.9
 
@@ -70,14 +70,14 @@ def test_gravacao_atomica_nao_corrompe_o_original(ctx, tmp_path, monkeypatch):
     with pytest.raises(OSError):
         arq.salvar(proj, caminho)
     assert caminho.read_bytes() == original
-    assert [p.name for p in tmp_path.iterdir()] == ["p.estructo"]       # sem temporário esquecido
+    assert [p.name for p in tmp_path.iterdir()] == ["p.estr"]       # sem temporário esquecido
     monkeypatch.undo()
     assert _pav(arq.abrir(caminho).edificios[0], "Tipo").vigas[0].h == 0.4
 
 
 def test_numero_invalido_falha_antes_de_tocar_o_disco(ctx, tmp_path):
     proj, _, _, tipo = ctx
-    caminho = arq.salvar(proj, tmp_path / "p.estructo")
+    caminho = arq.salvar(proj, tmp_path / "p.estr")
     original = caminho.read_bytes()
     tipo.vigas[0].h = float("nan")
     with pytest.raises(ValueError):
@@ -87,7 +87,7 @@ def test_numero_invalido_falha_antes_de_tocar_o_disco(ctx, tmp_path):
 
 def test_gravar_so_o_que_mudou_e_as_diferencas(ctx, tmp_path):
     proj, e, h, tipo = ctx
-    trabalho = arq.ArquivoProjeto.criar(proj, tmp_path / "trab" / "t.estructo", tmp_path / "p.estructo")
+    trabalho = arq.ArquivoProjeto.criar(proj, tmp_path / "trab" / "t.estr", tmp_path / "p.estr")
     dif = h.executar(cmd.alterar(e, tipo.vigas[0].id, h=0.6))
     g = trabalho.gravar(proj, [dif])
     assert (g.inseridas, g.alteradas, g.apagadas) == (0, 2, 0)          # viga + projeto (revisão)
@@ -97,44 +97,44 @@ def test_gravar_so_o_que_mudou_e_as_diferencas(ctx, tmp_path):
     assert [d["descricao"] for d in trabalho.diferencas()] == [dif.descricao, dif2.descricao]
     assert trabalho.diferencas()[0]["dados"]["alterados"][0]["depois"]["h"] == 0.6
     trabalho.salvar()
-    assert arq.abrir(tmp_path / "p.estructo") == proj
+    assert arq.abrir(tmp_path / "p.estr") == proj
     trabalho.fechar()
-    assert not (tmp_path / "trab" / "t.estructo").exists()
+    assert not (tmp_path / "trab" / "t.estr").exists()
 
 
 def test_recuperacao_depois_de_queda(ctx, tmp_path):
     proj, e, h, tipo = ctx
-    destino = arq.salvar(proj, tmp_path / "p.estructo")
-    trabalho, _ = arq.ArquivoProjeto.de_arquivo(destino, tmp_path / "t.estructo")
+    destino = arq.salvar(proj, tmp_path / "p.estr")
+    trabalho, _ = arq.ArquivoProjeto.de_arquivo(destino, tmp_path / "t.estr")
     h.executar(cmd.alterar(e, tipo.vigas[0].id, h=0.7))
     trabalho.gravar(proj)
     del trabalho                                    # queda: não salvou nem fechou
-    assert _pav(arq.recuperar(tmp_path / "t.estructo").edificios[0], "Tipo").vigas[0].h == 0.7
+    assert _pav(arq.recuperar(tmp_path / "t.estr").edificios[0], "Tipo").vigas[0].h == 0.7
     assert _pav(arq.abrir(destino).edificios[0], "Tipo").vigas[0].h == 0.4   # o do usuário não mudou
 
 
 def test_falha_no_meio_da_gravacao_nao_grava_nada(ctx, tmp_path):
     proj, e, _, tipo = ctx
-    trabalho = arq.ArquivoProjeto.criar(proj, tmp_path / "t.estructo")
+    trabalho = arq.ArquivoProjeto.criar(proj, tmp_path / "t.estr")
     tipo.vigas[0].h = 0.8
     tipo.lajes[0].espessura = float("inf")
     with pytest.raises(ValueError):
         trabalho.gravar(proj)
     tipo.lajes[0].espessura = 0.12
-    assert _pav(arq.recuperar(tmp_path / "t.estructo").edificios[0], "Tipo").vigas[0].h == 0.4
+    assert _pav(arq.recuperar(tmp_path / "t.estr").edificios[0], "Tipo").vigas[0].h == 0.4
     assert trabalho.gravar(proj).alteradas == 1                # a viga ainda é diferença
 
 
 def test_esquema_mais_novo_e_lixo_sao_erro_explicito(ctx, tmp_path):
     proj, _, _, _ = ctx
-    caminho = arq.salvar(proj, tmp_path / "p.estructo")
+    caminho = arq.salvar(proj, tmp_path / "p.estr")
     con = sqlite3.connect(caminho)
     with con:
         con.execute("UPDATE manifesto SET valor = '99' WHERE chave = 'versao_esquema'")
     con.close()
     with pytest.raises(arq.ArquivoInvalido, match="mais novo"):
         arq.abrir(caminho)
-    lixo = tmp_path / "lixo.estructo"
+    lixo = tmp_path / "lixo.estr"
     lixo.write_bytes(arq.CABECALHO_SQLITE + b"\x00" * 200)
     with pytest.raises(arq.ArquivoInvalido):
         arq.abrir(lixo)
@@ -142,7 +142,7 @@ def test_esquema_mais_novo_e_lixo_sao_erro_explicito(ctx, tmp_path):
 
 def test_campo_desconhecido_e_recusado(ctx, tmp_path):
     proj, e, _, _ = ctx
-    caminho = arq.salvar(proj, tmp_path / "p.estructo")
+    caminho = arq.salvar(proj, tmp_path / "p.estr")
     con = sqlite3.connect(caminho)
     with con:
         con.execute("UPDATE objetos SET dados = json_set(dados, '$.inventado', 1) WHERE id = ?", (e.pilares[0].id,))
@@ -153,11 +153,11 @@ def test_campo_desconhecido_e_recusado(ctx, tmp_path):
 
 def test_migracao_em_memoria_e_emissao_so_leitura(ctx, tmp_path, monkeypatch):
     proj, e, _, _ = ctx
-    sem_emissao = arq.salvar(proj, tmp_path / "q.estructo")
+    sem_emissao = arq.salvar(proj, tmp_path / "q.estr")
     f = Folha("Formas — Tipo")
     emitir(f, "09/11/2026")
     e.folhas.append(f)
-    caminho = arq.salvar(proj, tmp_path / "p.estructo")
+    caminho = arq.salvar(proj, tmp_path / "p.estr")
     original = caminho.read_bytes()
     chamadas = []
     monkeypatch.setattr(arq, "VERSAO_ESQUEMA", 2)          # esquema 2 simulado, migração 1 → 2
@@ -174,13 +174,13 @@ def test_migracao_em_memoria_e_emissao_so_leitura(ctx, tmp_path, monkeypatch):
 
 def test_compactar_e_restaurar_resultados(ctx, tmp_path):
     proj, _, _, _ = ctx
-    caminho = arq.salvar(proj, tmp_path / "p.estructo")
+    caminho = arq.salvar(proj, tmp_path / "p.estr")
     resultados = tmp_path / "resultados"
     resultados.mkdir()
     conteudo = {"deslocamentos.npy": b"\x93NUMPY fake 1", "caso1.npy": b"igual", "caso2.npy": b"igual"}
     for nome, dados in conteudo.items():
         (resultados / nome).write_bytes(dados)
-    pacote = arq.compactar(caminho, resultados, tmp_path / "envio" / "p-compactado.estructo")
+    pacote = arq.compactar(caminho, resultados, tmp_path / "envio" / "p-compactado.estr")
     assert arq.abrir(pacote) == proj
     extraidos = arq.restaurar(pacote, tmp_path / "restaurado")
     # oráculo: os três voltam, inclusive os dois de conteúdo igual
@@ -198,7 +198,7 @@ def test_compactar_e_restaurar_resultados(ctx, tmp_path):
 def test_restaurar_recusa_nome_perigoso(ctx, tmp_path, nome):
     import hashlib
     proj, _, _, _ = ctx
-    caminho = arq.salvar(proj, tmp_path / "p.estructo")
+    caminho = arq.salvar(proj, tmp_path / "p.estr")
     con = sqlite3.connect(caminho)
     with con:
         con.execute("INSERT INTO blobs (nome, hash, dados) VALUES (?, ?, ?)",
@@ -212,14 +212,14 @@ def test_restaurar_recusa_nome_perigoso(ctx, tmp_path, nome):
 @pytest.mark.parametrize("pasta", ["Lote #3", "q=1&r=2", "100%20x"])   # "?" não é válido no Windows
 def test_caminho_com_caracteres_de_uri(ctx, tmp_path, pasta):
     proj, _, _, _ = ctx
-    caminho = arq.salvar(proj, tmp_path / pasta / "p.estructo")
+    caminho = arq.salvar(proj, tmp_path / pasta / "p.estr")
     assert arq.abrir(caminho) == proj
     assert sorted(p.name for p in tmp_path.iterdir()) == [pasta]   # nenhum arquivo criado fora do lugar
 
 
 def test_id_repetido_recusa_salvar_sem_perder_dados(ctx, tmp_path):
     proj, e, _, tipo = ctx
-    caminho = arq.salvar(proj, tmp_path / "p.estructo")
+    caminho = arq.salvar(proj, tmp_path / "p.estr")
     original = caminho.read_bytes()
     dup = copy.deepcopy(tipo.vigas[0])
     dup.nome = "V9"
@@ -238,7 +238,7 @@ def test_recuperacao_com_transacao_interrompida(ctx, tmp_path):
     import subprocess
     import sys
     proj, e, h, tipo = ctx
-    trabalho = arq.ArquivoProjeto.criar(proj, tmp_path / "t.estructo")
+    trabalho = arq.ArquivoProjeto.criar(proj, tmp_path / "t.estr")
     trabalho.fechar(apagar_trabalho=False)
     script = (
         "import os, sqlite3, sys\n"
@@ -246,33 +246,33 @@ def test_recuperacao_com_transacao_interrompida(ctx, tmp_path):
         "con.execute('BEGIN')\n"
         "con.execute(\"UPDATE objetos SET dados = 'lixo'\")\n"
         "os._exit(0)\n")
-    subprocess.run([sys.executable, "-c", script, str(tmp_path / "t.estructo")], check=True)
-    assert (tmp_path / "t.estructo-journal").exists()
-    assert arq.recuperar(tmp_path / "t.estructo") == proj      # a transação incompleta é desfeita
+    subprocess.run([sys.executable, "-c", script, str(tmp_path / "t.estr")], check=True)
+    assert (tmp_path / "t.estr-journal").exists()
+    assert arq.recuperar(tmp_path / "t.estr") == proj      # a transação incompleta é desfeita
 
 
 def test_de_arquivo_preserva_diferencas_e_resultados(ctx, tmp_path):
     proj, e, h, tipo = ctx
-    trabalho = arq.ArquivoProjeto.criar(proj, tmp_path / "t1.estructo", tmp_path / "p.estructo")
+    trabalho = arq.ArquivoProjeto.criar(proj, tmp_path / "t1.estr", tmp_path / "p.estr")
     trabalho.gravar(proj, [h.executar(cmd.alterar(e, tipo.vigas[0].id, h=0.6))])
     trabalho.salvar()
     trabalho.fechar()
     (tmp_path / "res").mkdir()
     (tmp_path / "res" / "r.npy").write_bytes(b"r")
-    pacote = arq.compactar(tmp_path / "p.estructo", tmp_path / "res", tmp_path / "c.estructo")
-    segundo, _ = arq.ArquivoProjeto.de_arquivo(pacote, tmp_path / "t2.estructo")
-    segundo.salvar(tmp_path / "copia.estructo")
+    pacote = arq.compactar(tmp_path / "p.estr", tmp_path / "res", tmp_path / "c.estr")
+    segundo, _ = arq.ArquivoProjeto.de_arquivo(pacote, tmp_path / "t2.estr")
+    segundo.salvar(tmp_path / "copia.estr")
     assert len(segundo.diferencas()) == 1
     segundo.fechar()
-    assert [p.name for p in arq.restaurar(tmp_path / "copia.estructo", tmp_path / "volta")] == ["r.npy"]
+    assert [p.name for p in arq.restaurar(tmp_path / "copia.estr", tmp_path / "volta")] == ["r.npy"]
 
 
 def test_arquivo_que_nao_e_projeto(tmp_path):
-    binario = tmp_path / "x.estructo"
+    binario = tmp_path / "x.estr"
     binario.write_bytes(bytes(range(256)))
     with pytest.raises(arq.ArquivoInvalido):
         arq.abrir(binario)
-    vazio_sqlite = tmp_path / "v.estructo"
+    vazio_sqlite = tmp_path / "v.estr"
     con = sqlite3.connect(vazio_sqlite)
     with con:
         con.execute("CREATE TABLE manifesto (chave TEXT PRIMARY KEY, valor TEXT NOT NULL)")
@@ -304,10 +304,10 @@ def test_medicao_no_edificio_sintetico(tmp_path):
     e = adicionar_edificio(proj, _sintetico())
     h = cmd.Historico(proj)
     t0 = time.perf_counter()
-    destino = arq.salvar(proj, tmp_path / "s.estructo")
+    destino = arq.salvar(proj, tmp_path / "s.estr")
     t_salvar = time.perf_counter() - t0
     t0 = time.perf_counter()
-    trabalho, aberto = arq.ArquivoProjeto.de_arquivo(destino, tmp_path / "t.estructo")
+    trabalho, aberto = arq.ArquivoProjeto.de_arquivo(destino, tmp_path / "t.estr")
     t_abrir = time.perf_counter() - t0
     proj, e = aberto.projeto, aberto.projeto.edificios[0]      # o programa edita o projeto aberto
     h = cmd.Historico(proj)

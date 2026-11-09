@@ -1450,7 +1450,7 @@ class JanelaPrincipal(QMainWindow):
         projeto = aberto.projeto
         from estructo.modelo import completar_criterios_dos_edificios
         criados = completar_criterios_dos_edificios(projeto)   # projetos anteriores a 07/11/2026
-        # JSON provisório: importado com os mesmos IDs; o primeiro Salvar pede o nome do .estructo
+        # JSON provisório: importado com os mesmos IDs; o primeiro Salvar pede o nome do .estr
         self.definir_projeto(projeto, caminho if aberto.origem == "estructo" else None)
         if aberto.origem == "json_provisorio":
             self.lista_comandos.addItem(f"Projeto importado do formato provisório: {Path(caminho).name}. "

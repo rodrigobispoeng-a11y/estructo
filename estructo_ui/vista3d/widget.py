@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QComboBox, QLabel, QToolBar, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget
 
 from estructo.cena3d import MODOS, CaixaCorte, Cena3D, PlanoCorte
 from estructo_ui.tema import CORES
@@ -58,6 +58,7 @@ class Vista3D(QWidget):
     """Mostra um edifício na `Cena3D` com o `RendererVTK`."""
     cameraMudou = Signal()
     elementoClicado = Signal(str, bool)      # ID do elemento ("" = vazio) e se é Ctrl + clique
+    abrirEmJanela = Signal()                 # I.6: pedir a vista 3D em janela própria (VIS-05)
 
     def __init__(self, parent: QWidget | None = None, fundo_escuro: bool = False) -> None:
         super().__init__(parent)
@@ -111,6 +112,17 @@ class Vista3D(QWidget):
             b.clicked.connect(lambda _c=False, f=acao: f())
             self.barra.addWidget(b)
             self.comandos[chave] = b
+        self.cor = QToolButton()
+        self.cor.setText("Cor")
+        self.cor.setToolTip("Cor própria dos elementos selecionados nesta vista")
+        self.cor.setObjectName("vista3d_cor")
+        self.cor.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(self.cor)
+        menu.addAction("Escolher cor…", self.escolher_cor)
+        menu.addAction("Cor original", lambda: self.definir_cor_selecao(None))
+        menu.addAction("Todas as cores originais", self.limpar_cores)
+        self.cor.setMenu(menu)
+        self.barra.addWidget(self.cor)
         self.barra.addSeparator()
         self.plano_corte = QToolButton()
         self.plano_corte.setText("Plano de corte")
@@ -126,6 +138,13 @@ class Vista3D(QWidget):
         self.caixa_corte.setCheckable(True)
         self.caixa_corte.toggled.connect(self.definir_caixa_corte)
         self.barra.addWidget(self.caixa_corte)
+        self.separador_em_janela = self.barra.addSeparator()
+        self.em_janela = QToolButton()
+        self.em_janela.setText("Janela própria")
+        self.em_janela.setToolTip("Abre esta vista 3D numa janela separada (para outro monitor)")
+        self.em_janela.setObjectName("vista3d_janela")
+        self.em_janela.clicked.connect(self.abrirEmJanela)
+        self.acao_em_janela = self.barra.addWidget(self.em_janela)     # esconder pela ação (widget da QToolBar)
         self._manipulador = None
         self._apertou_em = None
         self._pedida: frozenset[str] = frozenset()
@@ -268,6 +287,25 @@ class Vista3D(QWidget):
         if sel:
             self.cena.definir_transparencia(sel, not sel <= self.cena.transparentes)
             self.desenhar()
+
+    # --- cor por elemento (I.6, VIS-05) ---------------------------------------------------------
+    def definir_cor_selecao(self, cor) -> None:
+        """Cor (r, g, b de 0 a 1) dos selecionados nesta vista; None volta à cor do tipo."""
+        if self.cena.selecao:
+            self.cena.definir_cor(self.cena.selecao, cor)
+            self.desenhar()
+
+    def limpar_cores(self) -> None:
+        self.cena.definir_cor(list(self.cena.cores), None)
+        self.desenhar()
+
+    def escolher_cor(self) -> None:
+        from PySide6.QtWidgets import QColorDialog
+        if not self.cena.selecao:
+            return
+        cor = QColorDialog.getColor(parent=self, title="Cor dos elementos selecionados")
+        if cor.isValid():
+            self.definir_cor_selecao((cor.redF(), cor.greenF(), cor.blueF()))
 
     # --- corte (I.4) ---------------------------------------------------------------------------
     def _caixa_mostrada(self):

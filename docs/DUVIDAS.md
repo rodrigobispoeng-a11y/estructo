@@ -305,6 +305,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
     invisível); trocar de edifício zera ocultar, isolar e transparência; apagar o último isolado desfaz o isolamento.
   - ocultar e isolar são de cada vista 3D (como as vistas temporárias do Revit): a seleção do projeto (árvore,
     inspector, outras vistas) não muda; a vista que escondeu só deixa de destacar e volta a destacar no "Mostrar tudo";
+  - cor por elemento (I.6, VIS-05) também é de cada vista, como o ocultar; trocar de edifício volta às cores do tipo;
   - plano de corte da barra: horizontal, 1 cm acima do topo das vigas e lajes do pavimento ativo (1ª ocorrência),
     mantendo o de baixo, como a planta de formas (os pilares que chegam de baixo aparecem cortados); acompanha a troca
     de pavimento. A caixa de corte nasce em volta do que aparece, com 5 % de folga, e não se ajusta sozinha depois.

@@ -365,3 +365,31 @@ def test_manipuladores_de_corte_movem_o_corte(qtbot):
     vista.interator = None                     # o genérico não tem Finalize; a janela fora da tela é finalizada
     vista.fechar()
     assert not caixa.GetEnabled() and vista._manipulador is None
+
+
+def test_vista_3d_em_janela_propria_segue_selecao_diferenca_e_fecha_com_o_projeto(qtbot):
+    janela, e = _janela_com_edificio(qtbot)
+    vista = janela.vista_principal.vista3d
+    pilar = e.pilares[0]
+    janela.selecionar_na_arvore(("pilar", e.id, pilar.id))
+    vista.em_janela.click()
+    (propria,) = janela.janelas_3d
+    assert propria.isWindow() and propria.vista.cena.edificio is e and not propria.vista.acao_em_janela.isVisible()
+    assert propria.vista.cena.selecao == {pilar.id}
+    viga = sorted(e.pavimentos, key=lambda p: p.cota)[1].vigas[0]
+    propria.vista.elementoClicado.emit(viga.id, False)                 # clique na janela própria
+    assert vista.cena.selecao == {viga.id} and _selecionados_na_arvore(janela) == ["viga"]
+    antes = len(propria.vista.cena.prismas())
+    tipo = sorted(e.pavimentos, key=lambda p: p.cota)[1]
+    assert janela._executar_dominio(cm.criar(e, Viga("V9", b=0.14, h=0.4, pontos=[(0.0, 1.0), (4.0, 1.0)]),
+                                             pavimento_id=tipo.id))
+    assert len(propria.vista.cena.prismas()) == antes + 2
+    # cor só nesta janela
+    propria.vista.selecionar([viga.id])
+    propria.vista.definir_cor_selecao((0.0, 0.5, 1.0))
+    assert propria.vista.cena.cores == {viga.id: (0.0, 0.5, 1.0)} and vista.cena.cores == {}
+    propria.vista.limpar_cores()
+    assert propria.vista.cena.cores == {}
+    janela.definir_projeto(None)                                       # o edifício saiu: a janela fecha
+    assert janela.janelas_3d == [] and propria.vista.fechada
+    vista.fechar()

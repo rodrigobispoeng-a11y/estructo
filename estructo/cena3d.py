@@ -16,6 +16,7 @@ from typing import Iterable, Protocol
 from estructo.geometria.solidos import Prisma, solidos_do_edificio, solidos_do_elemento
 
 Vetor = tuple[float, float, float]
+Cor = tuple[float, float, float]          # r, g, b de 0 a 1
 
 
 @dataclass(frozen=True)
@@ -97,6 +98,7 @@ class Renderer(Protocol):
     def definir_camera(self, camera: Camera) -> None: ...
     def definir_estados(self, estados: dict[str, str]) -> None: ...   # pavimento_id → normal/esmaecido/oculto
     def definir_visibilidade(self, escondidos: frozenset[str], transparentes: frozenset[str]) -> None: ...
+    def definir_cores(self, cores: dict[str, Cor]) -> None: ...      # elemento_id → (r, g, b) de 0 a 1
 
 
 @dataclass
@@ -109,6 +111,7 @@ class RendererNulo:
     estados: dict[str, str] = field(default_factory=dict)
     escondidos: frozenset[str] = frozenset()
     transparentes: frozenset[str] = frozenset()
+    cores: dict[str, Cor] = field(default_factory=dict)
     chamadas: list[tuple[str, str]] = field(default_factory=list)
 
     def adicionar(self, prisma: Prisma) -> None:
@@ -126,6 +129,10 @@ class RendererNulo:
     def definir_visibilidade(self, escondidos: frozenset[str], transparentes: frozenset[str]) -> None:
         self.escondidos, self.transparentes = frozenset(escondidos), frozenset(transparentes)
         self.chamadas.append(("visibilidade", f"{len(self.escondidos)}/{len(self.transparentes)}"))
+
+    def definir_cores(self, cores: dict[str, Cor]) -> None:
+        self.cores = dict(cores)
+        self.chamadas.append(("cores", str(len(self.cores))))
 
     def definir_corte(self, plano: Corte | None) -> None:
         self.corte = plano
@@ -149,6 +156,7 @@ class Cena3D:
         self.ocultos: frozenset[str] = frozenset()          # I.4: ocultar elementos
         self.isolados: frozenset[str] | None = None         # I.4: isolar (None = sem isolamento)
         self.transparentes: frozenset[str] = frozenset()    # I.4: elementos transparentes
+        self.cores: dict[str, Cor] = {}                     # I.6: cor por elemento (VIS-05)
         self.corte: Corte | None = None
         self.camera = Camera()
         self.modo = "edificio"
@@ -160,8 +168,11 @@ class Cena3D:
         for prismas in self.por_elemento.values():
             for p in prismas:
                 self.renderer.remover(p.id)
-        if edificio is not self.edificio:          # outro edifício: ocultar, isolar e transparência não passam
+        if edificio is not self.edificio:          # outro edifício: ocultar, isolar, transparência e cor não passam
             self.ocultos, self.isolados, self.transparentes = frozenset(), None, frozenset()
+            if self.cores:
+                self.cores = {}
+                self.renderer.definir_cores({})
         self.edificio = edificio
         self.por_elemento = solidos_do_edificio(edificio)
         for prismas in self.por_elemento.values():
@@ -269,6 +280,21 @@ class Cena3D:
         """Desfaz o ocultar e o isolar (a transparência fica)."""
         self.ocultos, self.isolados = frozenset(), None
         self._avisar_visibilidade()
+
+    def definir_cor(self, ids: Iterable[str], cor: Cor | None) -> dict[str, Cor]:
+        """Cor própria dos elementos (VIS-05); None volta à cor do tipo. Cada componente de 0 a 1."""
+        if cor is not None and (len(cor) != 3 or any(not 0.0 <= c <= 1.0 for c in cor)):
+            raise ValueError("cor: três componentes de 0 a 1")
+        novas = dict(self.cores)
+        for i in ids:
+            if cor is None:
+                novas.pop(i, None)
+            else:
+                novas[i] = tuple(float(c) for c in cor)
+        self.cores = novas
+        # todas as cores vão ao renderer, inclusive de elemento apagado: se ele voltar pelo desfazer, volta pintado
+        self.renderer.definir_cores(dict(novas))
+        return self.cores
 
     def definir_transparencia(self, ids: Iterable[str], transparente: bool = True) -> frozenset[str]:
         ids = frozenset(ids)

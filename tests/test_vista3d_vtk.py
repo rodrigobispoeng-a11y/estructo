@@ -262,3 +262,36 @@ def test_entre_duas_barras_finas_no_raio_a_mais_perto_ganha(renderer):
     renderer.desenhar()
     assert renderer.lote_selecao.solido is not None
     assert renderer.escolher(*_tela(renderer, (2.5, 0.0, 0.0)), raio=0) == e.pavimentos[0].lajes[0].id
+
+
+def test_cor_por_elemento_pinta_so_os_triangulos_dele_e_refaz_so_o_lote(renderer):
+    """Oráculo: a cor vai por triângulo; no lote do pilar do térreo (1 prisma, caixa: 12 triângulos) todos ficam
+    vermelhos (255, 0, 0); os outros lotes não são refeitos."""
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    e, cena, pilar, viga, laje = _cena_topo(renderer)
+    terreo = sorted(e.pavimentos, key=lambda p: p.cota)[0]
+    cena.definir_cor([pilar], (1.0, 0.0, 0.0))
+    assert renderer.atualizar() == 2                               # lotes do pilar no térreo e no tipo
+    lote = renderer.lotes[(terreo.id, "Pilar")]
+    rgb = vtk_to_numpy(lote.solido.GetMapper().GetInput().GetCellData().GetScalars())
+    assert rgb.shape == (12, 3) and (rgb == [255, 0, 0]).all()
+    assert lote.solido.GetMapper().GetScalarVisibility()
+    assert renderer.escolher(*_tela(renderer, (1.0, 2.0, 0.0)), raio=0) == pilar   # a escolha não muda
+    cena.definir_cor([pilar], None)
+    assert renderer.atualizar() == 2
+    assert not renderer.lotes[(terreo.id, "Pilar")].solido.GetMapper().GetScalarVisibility()
+
+
+def test_cor_por_elemento_vale_no_lote_transparente(renderer):
+    """Oráculo: laje do térreo transparente e pintada de azul; o lote transparente refaz com todos os triângulos
+    da laje em (0, 0, 255) e a opacidade continua 0,35."""
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    e, cena, pilar, viga, laje = _cena_topo(renderer)
+    cena.definir_transparencia([laje])
+    renderer.atualizar()
+    cena.definir_cor([laje], (0.0, 0.0, 1.0))
+    renderer.atualizar()
+    tr = renderer.lote_transparente.solido
+    rgb = vtk_to_numpy(tr.GetMapper().GetInput().GetCellData().GetScalars())
+    assert len(rgb) > 0 and (rgb == [0, 0, 255]).all()
+    assert tr.GetProperty().GetOpacity() == pytest.approx(0.35)

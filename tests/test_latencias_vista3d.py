@@ -8,8 +8,14 @@ import pytest
 pytest.importorskip("vtkmodules")
 
 
-def test_ensaio_de_latencias_roda_e_acerta_o_alvo():
+def test_ensaio_de_latencias_roda_e_acerta_o_alvo(monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
     from tools.ensaio_vista3d.latencias import LIMITES_MS, medir, relatorio
+
+    def pergunta(*_a, **_k):    # fora do pytest ninguém responde a caixa: o ensaio travou assim no Windows (09/11)
+        raise AssertionError("o ensaio não pode abrir caixa de diálogo")
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(pergunta))
     r = medir(repeticoes=3, largura=640, altura=360)
     assert set(r["cenarios"]) == set(LIMITES_MS)
     for chave, est in r["cenarios"].items():

@@ -51,7 +51,7 @@ def test_modos_vistas_e_enquadrar(vista):
     assert len(vista.renderer.lotes) == 4
     vista.modo.setCurrentIndex(0)                                          # "isolado"
     assert vista.cena.modo == "isolado"
-    vista.botoes["topo"].click()
+    vista.vista_padrao("topo")                     # PLA-44: pelo eixo de orientação (sem botão)
     cam = vista.renderer.camera()
     assert cam.ortogonal and vista.ortogonal.isChecked()
     assert cam.posicao[2] > cam.alvo[2]
@@ -489,3 +489,9 @@ def test_orbita_limita_a_elevacao_e_sai_do_topo_sem_pulo():
     p = c.GetPosition()
     assert p[0] == pytest.approx(0.0, abs=1e-9) and p[1] < 0
     assert p[2] == pytest.approx(10.0 * math.sin(math.radians(80.0)))
+
+
+def test_barra_3d_sem_botoes_das_vistas_do_eixo(qtbot):
+    """PLA-44: só a Isométrica fica na barra; as vistas ortogonais vêm do eixo de orientação no canto."""
+    from estructo_ui.vista3d.widget import ROTULOS_VISTAS
+    assert [c for c, _ in ROTULOS_VISTAS] == ["iso"]

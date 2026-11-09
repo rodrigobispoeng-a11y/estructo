@@ -129,6 +129,17 @@ def criar(nome: str):
         vista.desenhar()
         janela.hide()
         return propria
+    if nome == "vista3d_encontro":              # VIS-09: encontro pilar, viga e laje no topo, sem sobreposição
+        from estructo.cena3d import Camera
+        janela = criar("exemplo_3d")
+        propria = janela.abrir_vista3d_em_janela()
+        propria.resize(1400, 850)
+        vista = propria.vista
+        vista.cena.camera = Camera((4.5, 0.0, 2.6), (6.0, -2.2, 4.6), (0.0, 0.0, 1.0), False)
+        vista.renderer.definir_camera(vista.cena.camera)
+        vista.desenhar()
+        janela.hide()
+        return propria
     if nome == "vista3d_secao_detalhe":         # I.6c: de perto, pilar e viga cortados com a hachura
         from estructo.cena3d import Camera
         propria = criar("vista3d_secao")

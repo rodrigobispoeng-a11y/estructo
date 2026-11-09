@@ -1,0 +1,78 @@
+"""VIS-09: recorte dos encontros na vista 3D (pilar > viga > laje). Oráculos por cálculo manual de áreas."""
+import pytest
+
+from estructo.geometria import poligonos as pg
+from estructo.geometria.encontros import ganha, recortar, recortar_encontros
+from estructo.geometria.solidos import Prisma
+
+
+def _ret(x0, y0, x1, y1):
+    return ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+
+
+def _p(ident, tipo, contorno, z0, z1, furos=()):
+    return Prisma(ident, ident.split(":")[0], tipo, "pav", 1, contorno, furos, z0, z1)
+
+
+PILAR = _p("P1:0", "Pilar", _ret(-0.10, -0.25, 0.10, 0.25), 0.0, 3.0)          # 20 × 50 no eixo (0;0)
+VIGA = _p("V1:0", "Viga", _ret(0.0, -0.075, 4.0, 0.075), 2.5, 3.0)             # 15 × 50, do eixo do pilar a x = 4
+LAJE = _p("L1:0", "Laje", _ret(-0.10, 0.0, 4.0, 3.0), 2.88, 3.0)               # 12 cm, cobre meia viga e o pilar
+
+
+def test_viga_perde_o_trecho_dentro_do_pilar():
+    # manual: viga 4,0 × 0,15 = 0,600 m²; dentro do pilar fica x de 0 a 0,10 → 0,10 × 0,15 = 0,015; sobra 0,585
+    (v,) = recortar(VIGA, [PILAR])
+    assert v.id == VIGA.id and pg.area(v.contorno) == pytest.approx(0.585)
+    assert min(x for x, _ in v.contorno) == pytest.approx(0.10)
+
+
+def test_laje_perde_pilar_e_viga_e_o_volume_some_uma_vez_so():
+    out = recortar_encontros([PILAR, VIGA, LAJE])
+    (l,) = out["L1"]
+    # manual: laje 4,10 × 3,00 = 12,300; menos o pilar no trecho y 0..0,25 (0,20 × 0,25 = 0,050) e a meia viga
+    # fora do pilar (x 0,10..4,0, y 0..0,075: 3,90 × 0,075 = 0,2925) → 12,300 − 0,050 − 0,2925 = 11,9575
+    assert pg.area(l.contorno) - sum(pg.area(f) for f in l.furos) == pytest.approx(11.9575)
+    assert out["P1"] == [PILAR]                                  # o pilar nunca é recortado
+    assert pg.area(out["V1"][0].contorno) == pytest.approx(0.585)
+
+
+def test_so_recorta_quando_a_faixa_de_cotas_contem():
+    invertida = _p("V2:0", "Viga", _ret(0.0, -0.075, 4.0, 0.075), 2.88, 3.5)  # sobe acima do pilar: fica inteira
+    assert not ganha(PILAR, invertida)
+    assert recortar_encontros([PILAR, invertida])["V2"] == [invertida]
+    assert not ganha(LAJE, VIGA) and ganha(VIGA, LAJE) and ganha(PILAR, LAJE)
+
+
+def test_vigas_que_se_cruzam_e_pedacos():
+    alta = _p("VA:0", "Viga", _ret(-2.0, -0.10, 2.0, 0.10), 2.4, 3.0)        # 20 × 60
+    baixa = _p("VB:0", "Viga", _ret(-0.075, -2.0, 0.075, 2.0), 2.6, 3.0)      # 15 × 40, cruza no meio
+    out = recortar_encontros([alta, baixa])
+    assert out["VA"] == [alta]                                   # a mais alta contém a outra: ganha
+    pedacos = out["VB"]
+    # manual: 0,15 × 4,0 = 0,600 menos o cruzamento 0,15 × 0,20 = 0,030 → 0,570 em dois pedaços de 0,285
+    assert [round(pg.area(p.contorno), 6) for p in pedacos] == [0.285, 0.285]
+    assert pedacos[0].id == "VB:0" and pedacos[1].id == "VB:0~2"
+    assert {p.elemento_id for p in pedacos} == {"VB"}
+    iguais = _p("VC:0", "Viga", _ret(-0.075, -2.0, 0.075, 2.0), 2.4, 3.0)     # mesma faixa: só um recorta
+    assert ganha(alta, iguais) != ganha(iguais, alta)
+
+
+def test_furo_da_laje_continua():
+    furo = _ret(1.0, 1.0, 2.0, 2.0)
+    laje = _p("L2:0", "Laje", _ret(0.0, 0.0, 4.0, 3.0), 2.88, 3.0, (furo,))
+    (l,) = recortar(laje, [PILAR])
+    # manual: 12 − 1 (furo) − pilar no quadrante x 0..0,10 e y 0..0,25 (0,025) = 10,975
+    assert pg.area(l.contorno) - sum(pg.area(f) for f in l.furos) == pytest.approx(10.975)
+    assert len(l.furos) == 1
+
+
+def test_edicao_refaz_so_os_vizinhos_e_da_o_mesmo_que_refazer_tudo():
+    """m1 da revisão: a cena recorta só o elemento editado e os vizinhos; o resultado é o do recorte completo."""
+    from estructo.geometria.encontros import vizinhos
+    longe = _p("L9:0", "Laje", _ret(20.0, 20.0, 24.0, 23.0), 2.88, 3.0)
+    todos = [PILAR, VIGA, LAJE, longe]
+    assert vizinhos(todos, [PILAR]) == {"P1", "V1", "L1"}
+    parcial = recortar_encontros(todos, {"V1", "L1"})
+    completo = recortar_encontros(todos)
+    assert set(parcial) == {"V1", "L1"} and all(parcial[k] == completo[k] for k in parcial)
+

@@ -416,3 +416,20 @@ def test_cor_de_elemento_apagado_volta_com_o_desfazer():
     assert r.cores == {viga: (0.0, 1.0, 0.0)}
     c.aplicar(h.desfazer())
     assert viga in c.por_elemento and r.cores == {viga: (0.0, 1.0, 0.0)}
+
+
+def test_exibidos_recortados_seguem_iguais_ao_recorte_completo_apos_editar():
+    """VIS-09: a edição refaz só o elemento e os vizinhos; o que o renderer tem é o recorte completo."""
+    from estructo.geometria.encontros import recortar_encontros
+    e = _edificio()
+    r = RendererNulo()
+    cena = Cena3D(r)
+    cena.carregar(e)
+    viga = e.pavimentos[1].vigas[0]
+    for mudanca in ({"b": 0.30}, {"h": 0.80}, {"b": 0.12}):
+        dif = cm.alterar(e, viga.id, **mudanca)
+        cm.aplicar(e, dif)
+        cena.aplicar(dif)
+        completo = {p.id: p for lista in recortar_encontros(cena.prismas()).values() for p in lista}
+        assert cena.exibidos == completo
+        assert set(r.prismas) == set(completo)

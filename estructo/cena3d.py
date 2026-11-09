@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Iterable, Protocol
 
 from estructo.estilo3d import OPACIDADE_MINIMA, EstiloVisualizacao
+from estructo.geometria.encontros import recortar_encontros, vizinhos
 from estructo.geometria.solidos import Prisma, solidos_do_edificio, solidos_do_elemento
 
 Vetor = tuple[float, float, float]
@@ -164,6 +165,9 @@ class Cena3D:
         self.renderer: Renderer = renderer if renderer is not None else RendererNulo()
         self.edificio = None
         self.por_elemento: dict[str, list[Prisma]] = {}
+        # VIS-09: o que o renderer desenha, com os encontros recortados (pilar > viga > laje); `por_elemento` segue
+        # com os sólidos simplificados do ADR-0006, que valem para caixa, enquadrar e seleção
+        self.exibidos: dict[str, Prisma] = {}
         self.selecao: frozenset[str] = frozenset()
         self.ocultos: frozenset[str] = frozenset()          # I.4: ocultar elementos
         self.isolados: frozenset[str] | None = None         # I.4: isolar (None = sem isolamento)
@@ -179,9 +183,9 @@ class Cena3D:
     # --- conteúdo ------------------------------------------------------------------------
     def carregar(self, edificio) -> None:
         """Monta a cena inteira (abrir projeto, trocar de edifício, mudar plantas ou cotas)."""
-        for prismas in self.por_elemento.values():
-            for p in prismas:
-                self.renderer.remover(p.id)
+        for pid in self.exibidos:
+            self.renderer.remover(pid)
+        self.exibidos = {}
         if edificio is not self.edificio:          # outro edifício: ocultar, isolar, transparência e cor não passam
             self.ocultos, self.isolados, self.transparentes = frozenset(), None, frozenset()
             self.opacidades = {}
@@ -190,9 +194,7 @@ class Cena3D:
                 self.renderer.definir_cores({})
         self.edificio = edificio
         self.por_elemento = solidos_do_edificio(edificio)
-        for prismas in self.por_elemento.values():
-            for p in prismas:
-                self.renderer.adicionar(p)
+        self._atualizar_exibidos()
         self._limpar_selecao_inexistente()
         self.renderer.definir_estados(self.estados_pavimentos())
         self._avisar_visibilidade()
@@ -211,16 +213,17 @@ class Cena3D:
                 for obj in (entrada.objeto, entrada.antes, entrada.depois):
                     if obj is not None and getattr(obj, "laje_id", ""):
                         afetados.add(obj.laje_id)
+        antigos = [p for ident in afetados for p in self.por_elemento.get(ident, [])]
         for ident in afetados:
-            for p in self.por_elemento.pop(ident, []):
-                self.renderer.remover(p.id)
+            self.por_elemento.pop(ident, None)
             # refeito pelo estado atual do edifício: serve igual para executar, desfazer e refazer (no desfazer de
             # uma criação o elemento já não existe e sai; no de uma remoção, volta)
             novos = solidos_do_elemento(self.edificio, ident)
             if novos:
                 self.por_elemento[ident] = novos
-                for p in novos:
-                    self.renderer.adicionar(p)
+        novos_prismas = [p for ident in afetados for p in self.por_elemento.get(ident, [])]
+        # os vizinhos recortados pelo elemento mudado (antes ou depois) também são refeitos; o resto fica
+        self._atualizar_exibidos(vizinhos(self.prismas(), antigos + novos_prismas))
         self._limpar_selecao_inexistente()
         isolamento_saiu = self.isolados is not None and not self.isolados & self.por_elemento.keys()
         if isolamento_saiu:
@@ -228,6 +231,24 @@ class Cena3D:
         if isolamento_saiu or self.ocultos or self.isolados is not None or self.transparentes:
             self._avisar_visibilidade()     # elemento que voltou pelo desfazer volta oculto ou transparente
         return afetados
+
+    def _atualizar_exibidos(self, elementos: set[str] | None = None) -> None:
+        """Recorta os encontros (VIS-09) e manda ao renderer só os prismas que mudaram. Com `elementos`, refaz só
+        esses (edição); os exibidos dos outros ficam. Uma viga toda dentro de um pilar fica sem prisma exibido (o
+        realce dela no 3D não aparece; caso raro)."""
+        recortados = recortar_encontros(self.prismas(), elementos)
+        if elementos is None:
+            novos = {p.id: p for lista in recortados.values() for p in lista}
+        else:
+            novos = {pid: p for pid, p in self.exibidos.items() if p.elemento_id not in elementos}
+            novos.update((p.id, p) for lista in recortados.values() for p in lista)
+        for pid, p in self.exibidos.items():
+            if novos.get(pid) != p:
+                self.renderer.remover(pid)
+        for pid, p in novos.items():
+            if self.exibidos.get(pid) != p:
+                self.renderer.adicionar(p)
+        self.exibidos = novos
 
     def prismas(self) -> list[Prisma]:
         return [p for lista in self.por_elemento.values() for p in lista]

@@ -6,6 +6,26 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.1n: encontros sem sobreposição no 3D, aba do tipo, barra do 3D (VIS-09, PLA-43, PLA-44)
+- VIS-09 (17h21): a vista 3D recorta os encontros em planta (`estructo/geometria/encontros.py`): o prisma perde a
+  parte coberta por outro de prioridade maior cuja faixa de cotas contém a dele (pilar > viga > laje; entre vigas,
+  a mais alta, e com a mesma faixa a primeira pelo ID). A `Cena3D` guarda os sólidos do ADR-0006 em
+  `por_elemento` (caixa, enquadrar, seleção) e manda ao renderer os recortados (`exibidos`), refazendo só os que
+  mudaram, inclusive os vizinhos de um elemento editado. Os sólidos do modelo não mudam (ADR-0006 vale para
+  números); o recorte é só da vista. Encontros em que nenhuma faixa contém a outra (viga invertida acima do pilar)
+  ficam sobrepostos até o kernel do G03; idem pilar com desnível de topo abaixo do topo da viga. A edição refaz só o
+  elemento e os vizinhos (revisão m1: o edifício inteiro custava ~1,5 s com 23 mil prismas).
+- Dependência nova: pyclipper 1.3.0.post6 (MIT; Clipper, Boost Software License), para a diferença de polígonos.
+  Registrada em `requirements.txt` e em `docs/inventario/LICENCAS.md`.
+- PLA-43 (17h25): selecionar pilar, viga ou laje (planta, 3D ou árvore) deixa ativa a aba Pilares, Vigas ou Lajes;
+  a Modificar | <tipo> continua no ribbon. Mudança de especificação pedida pelo Eng. Rodrigo: os testes que
+  esperavam a aba contextual à frente (D.2R) passaram a esperar a aba do tipo.
+- PLA-44 (17h27): Topo, Frente, Trás, Esquerda e Direita saíram da barra do 3D (o eixo de orientação faz isso);
+  a Isométrica fica.
+- Testes: `tests/test_encontros.py` (áreas por cálculo manual), `test_selecionar_elemento_ativa_a_aba_do_tipo`,
+  `test_barra_3d_sem_botoes_das_vistas_do_eixo`. Captura `docs/capturas/J.1n-encontros-3d.png`.
+- Pendência: a junta entre lances do mesmo pilar ainda desenha a aresta horizontal.
+
 ## 09/11/2026 — J.1m: órbita do 3D com Z vertical (VIS-08)
 - Pedido do Eng. Rodrigo (17h19): ao girar, o prédio inclinava. Causa: o estilo trackball do VTK gira em torno de
   eixos da tela e acumula rolagem. A rotação (botão esquerdo, e Shift + botão do meio) passou a ser a órbita

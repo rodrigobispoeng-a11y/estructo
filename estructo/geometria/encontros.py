@@ -1,0 +1,150 @@
+"""Recorte dos encontros para a vista 3D (pedido do Eng. Rodrigo de 09/11/2026, VIS-09). Sem Qt.
+
+Os sólidos de `solidos.py` continuam simplificados (ADR-0006: viga e pilar, laje e viga se sobrepõem) e são eles
+que valem para seleção, caixa, enquadrar e qualquer número. Este módulo só monta o que a vista 3D desenha: cada
+prisma perde, em planta, a parte coberta por um prisma de prioridade maior cuja faixa de cotas contém a dele, e
+as faces e arestas sobrepostas somem.
+
+Prioridade (como no TQS e no Revit, ordem de concretagem dos encontros): pilar > viga > laje. Entre duas vigas,
+ganha a que contém a outra em altura (a mais alta); com a mesma faixa, a primeira na ordem dos IDs.
+Encontros em que a faixa de cotas de um não contém a do outro (viga invertida, laje rebaixada abaixo do fundo da
+viga) ficam como estão: o recorte só em planta não os resolve, e o kernel geométrico do G03 trata o caso geral.
+
+Diferença de polígonos pelo Clipper (Angus Johnson, Boost Software License; ligação Python pyclipper, MIT), em
+inteiros de micrômetro (ESCALA): a coordenada em metros vezes 10⁶.
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import Iterable
+
+import pyclipper
+
+from estructo.geometria import poligonos as pg
+from estructo.geometria.solidos import Prisma, _anti_horario
+
+ESCALA = 1_000_000                     # m → µm (o Clipper trabalha com inteiros)
+TOL_Z = 1e-6                           # m: cotas iguais
+AREA_MINIMA = 1e-8                     # m²: pedaços menores que isso (resto numérico) somem
+PRIORIDADE = {"Pilar": 0, "Viga": 1, "Laje": 2}
+
+
+def _int(poligono) -> list[tuple[int, int]]:
+    return [(round(x * ESCALA), round(y * ESCALA)) for x, y in poligono]
+
+
+def _real(poligono) -> tuple[tuple[float, float], ...]:
+    return tuple((x / ESCALA, y / ESCALA) for x, y in poligono)
+
+
+def _caixa(p: Prisma) -> tuple[float, float, float, float]:
+    xs = [c[0] for c in p.contorno]
+    ys = [c[1] for c in p.contorno]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _caixas_tocam(a, b) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def vizinhos(prismas: Iterable[Prisma], alterados: Iterable[Prisma]) -> set[str]:
+    """Elementos cujo recorte pode mudar quando os prismas `alterados` (antes e depois da edição) mudam: os que
+    tocam algum deles em planta (com folga de 1 mm) e na faixa de cotas, mais os próprios alterados."""
+    caixas = []
+    for q in alterados:
+        x0, y0, x1, y1 = _caixa(q)
+        caixas.append(((x0 - 1e-3, y0 - 1e-3, x1 + 1e-3, y1 + 1e-3), q.z0, q.z1, q.elemento_id))
+    saida = {c[3] for c in caixas}
+    for p in prismas:
+        if p.elemento_id in saida:
+            continue
+        cp = _caixa(p)
+        if any(_caixas_tocam(c, cp) and z0 <= p.z1 + TOL_Z and p.z0 <= z1 + TOL_Z for c, z0, z1, _ in caixas):
+            saida.add(p.elemento_id)
+    return saida
+
+
+def ganha(q: Prisma, p: Prisma) -> bool:
+    """`q` recorta `p`: prioridade maior (ou viga que contém a outra) e faixa de cotas de `q` contendo a de `p`."""
+    if q.elemento_id == p.elemento_id:
+        return False
+    if not (q.z0 <= p.z0 + TOL_Z and q.z1 >= p.z1 - TOL_Z):
+        return False
+    pq, pp = PRIORIDADE.get(q.tipo, 9), PRIORIDADE.get(p.tipo, 9)
+    if pq != pp:
+        return pq < pp
+    if p.tipo != "Viga":
+        return False                    # pilar com pilar, laje com laje: não se recortam
+    mesma_faixa = abs(q.z0 - p.z0) <= TOL_Z and abs(q.z1 - p.z1) <= TOL_Z
+    return q.id < p.id if mesma_faixa else True
+
+
+def _pedacos(arvore) -> list[tuple[tuple, tuple]]:
+    """Polígonos externos com os furos de cada um, a partir da árvore do Clipper."""
+    saida = []
+    pilha = list(arvore.Childs)
+    while pilha:
+        no = pilha.pop()
+        if no.IsHole:
+            continue
+        furos = []
+        for filho in no.Childs:          # furos do externo; ilhas dentro dos furos voltam à pilha
+            furos.append(_real(filho.Contour))
+            pilha.extend(filho.Childs)
+        saida.append((_real(no.Contour), tuple(furos)))
+    return saida
+
+
+def recortar(prisma: Prisma, cortadores: Iterable[Prisma]) -> list[Prisma]:
+    """`prisma` menos, em planta, a união dos `cortadores` (já filtrados por `ganha`). Um pedaço só mantém o ID;
+    mais de um ganham o sufixo `~2`, `~3`... (o elemento é o mesmo, a seleção não muda)."""
+    cortadores = list(cortadores)
+    if not cortadores:
+        return [prisma]
+    pc = pyclipper.Pyclipper()
+    pc.AddPath(_int(prisma.contorno), pyclipper.PT_SUBJECT, True)
+    for furo in prisma.furos:
+        pc.AddPath(_int(furo), pyclipper.PT_SUBJECT, True)
+    for q in cortadores:
+        pc.AddPath(_int(q.contorno), pyclipper.PT_CLIP, True)
+    arvore = pc.Execute2(pyclipper.CT_DIFFERENCE, pyclipper.PFT_EVENODD, pyclipper.PFT_NONZERO)
+    pedacos = [(c, f) for c, f in _pedacos(arvore)
+               if pg.area(c) - sum(pg.area(x) for x in f) > AREA_MINIMA]
+    pedacos.sort(key=lambda cf: min(cf[0]))                  # ordem estável dos sufixos
+    saida = []
+    for k, (contorno, furos) in enumerate(pedacos, start=1):
+        saida.append(replace(prisma, id=prisma.id if k == 1 else f"{prisma.id}~{k}",
+                             contorno=_anti_horario(contorno), furos=tuple(_anti_horario(f) for f in furos)))
+    return saida
+
+
+CELULA = 2.0                           # m: malha do índice espacial em planta
+
+
+def recortar_encontros(prismas: Iterable[Prisma], somente: set[str] | None = None) -> dict[str, list[Prisma]]:
+    """Prismas da vista 3D por elemento, com os encontros recortados (pilar > viga > laje). Com `somente`, só os
+    elementos com esses IDs são recortados (os outros entram como cortadores): edição sem refazer o edifício."""
+    todos = list(prismas)
+    caixas = {p.id: _caixa(p) for p in todos}
+    indice: dict[tuple[int, int], list[Prisma]] = {}
+
+    def celulas(c):
+        for i in range(int(c[0] // CELULA), int(c[2] // CELULA) + 1):
+            for j in range(int(c[1] // CELULA), int(c[3] // CELULA) + 1):
+                yield i, j
+
+    for q in todos:
+        if q.tipo in ("Pilar", "Viga"):          # só pilar e viga recortam alguém
+            for cel in celulas(caixas[q.id]):
+                indice.setdefault(cel, []).append(q)
+    saida: dict[str, list[Prisma]] = {}
+    for p in todos:
+        if somente is not None and p.elemento_id not in somente:
+            continue
+        vistos: dict[str, Prisma] = {}
+        for cel in celulas(caixas[p.id]):
+            for q in indice.get(cel, ()):
+                if q.id not in vistos and _caixas_tocam(caixas[q.id], caixas[p.id]) and ganha(q, p):
+                    vistos[q.id] = q
+        saida.setdefault(p.elemento_id, []).extend(recortar(p, vistos.values()))
+    return saida

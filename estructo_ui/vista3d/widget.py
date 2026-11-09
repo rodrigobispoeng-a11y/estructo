@@ -24,8 +24,9 @@ from estructo.estilo3d import EstiloVisualizacao
 from estructo_ui.tema import CORES
 from estructo_ui.vista3d.renderer_vtk import RendererVTK
 
-ROTULOS_VISTAS = (("topo", "Topo"), ("frente", "Frente"), ("tras", "Trás"), ("esquerda", "Esquerda"),
-                  ("direita", "Direita"), ("iso", "Isométrica"))
+# PLA-44 (09/11/2026): Topo, Frente, Trás, Esquerda e Direita saíram da barra; o eixo de orientação no canto já
+# leva a cada uma (clique no eixo ou no ponto do eixo oposto). `vista_padrao` continua para a busca e o código.
+ROTULOS_VISTAS = (("iso", "Isométrica"),)
 FATOR_ZOOM = 1.15                     # por clique da roda
 TOLERANCIA_CLIQUE = 4                 # px: soltar mais longe que isso é arrastar (órbita), não clique
 FOLGA_CAIXA = 0.05                    # caixa de corte inicial: caixa do que aparece + 5 % de cada lado

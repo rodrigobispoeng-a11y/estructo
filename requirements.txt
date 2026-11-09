@@ -3,3 +3,5 @@ PySide6-Essentials==6.12.0
 # Renderer 3D (ADR-0005, aprovado em 09/11/2026)
 numpy==2.5.3
 vtk==9.5.2
+# Recorte dos encontros na vista 3D (J.1n, VIS-09); MIT, Clipper sob Boost Software License
+pyclipper==1.3.0.post6

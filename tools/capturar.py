@@ -179,6 +179,25 @@ def criar(nome: str):
         janela._popup_para_captura, janela._ancora_popup = dialogo, ancora
         janela.statusBar().clearMessage()
         return janela
+    if nome == "planta_apoios":                # J.2c: P1 apagado; V4 apoia na V1 (barra no canto); comando Apoios ativo
+        from estructo.modelo import comandos as cm
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        e = planta.edificio
+        janela._executar_dominio(cm.apagar(e, [e.pilares[0].id]))
+        pav = next(p for p in e.pavimentos if p.id == planta.pavimento_ativo)
+        v1 = next(v for v in pav.vigas if v.nome == "V1")
+        v4 = next(v for v in pav.vigas if v.nome == "V4")
+        janela.definir_apoio(planta, v4.id, v1.id)
+        janela.resize(1600, 900)
+        janela.show()
+        planta.enquadrar()
+        for _ in range(6):
+            planta.zoom_em(planta.canvas.mapFromScene(0.0, 0.0), 1.25)
+        planta.canvas.centerOn(1.2, 1.2)
+        janela.iniciar_apoios()
+        return janela
     if nome == "planta_encontro":              # 09/11/2026: canto em L de vigas sem pilar (P1 apagado), acabamento
         from estructo.modelo import comandos as cm
         janela = criar("planta")

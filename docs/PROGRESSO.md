@@ -6,6 +6,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.2c: apoios de viga definidos pelo usuário (resposta à D-30)
+- Comando Apoios (aba da viga › Apoios; repete com botão direito/Enter): os encontros de vigas sem pilar ficam
+  marcados com um círculo; o clique perto de um abre "Va apoia em Vb" / "Vb apoia em Va". A escolha grava em
+  `Viga.apoios` (entra na apoiada, sai da outra; uma ação só, desfaz com Ctrl+Z).
+- `planta.ponto_de_encontro`, `encontros_de_vigas` (L, T, X); `apoios_da_viga` usa a escolha entre duas vigas em
+  qualquer encontro e a proposta pela geometria (T) só onde não há escolha; o acabamento dos encontros (PLA-48) dá o
+  canto à viga que recebe (no T invertido, a que chega atravessa a outra).
+- O modelo analítico (Fase K) vai ler `Viga.apoios`; até lá a escolha aparece no símbolo e no desenho.
+- Testes `tests/test_apoios_vigas.py` (L, T, X, escolha e inversão, comando na planta, Ctrl+Z). Captura
+  `docs/capturas/J.2c-apoios.png`.
+- Revisão: os encontros ficam guardados na vista até o próximo redesenho (a prévia rodava a cada movimento do
+  cursor) e `encontros_de_vigas` ganhou pré-filtro por caixa; apoio mútuo entre vigas (arquivo ou inspetor) gera
+  aviso na validação.
+- Pendências: (1) polilinha com mais de um encontro com a mesma viga mostra o símbolo só no primeiro, enquanto o
+  acabamento usa a escolha em todos; (2) viga copiada sem a viga em que se apoia mantém o apoio na original, a
+  tratar quando o modelo analítico (Fase K) ler `Viga.apoios`.
+
 ## 09/11/2026 — Linha do encontro de vigas, nome das seções e repetir comando (PLA-49, D-38, PLA-50)
 - PLA-49: `planta.arestas_visiveis` tira de cada viga o trecho de aresta que coincide com a aresta de outra viga de
   mesmo fundo (a menos de 1 mm): no L e no T a linha entre as vigas some; com fundo diferente (altura ou desnível)

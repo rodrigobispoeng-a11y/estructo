@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — D-41: corte fora da planta girado 180° (vista verdadeira)
+- Escolha do Eng. Rodrigo (21h09, depois das capturas das duas opções): nos cortes com sinal de leitura −1, o desenho
+  fora da planta é girado 180° em vez de espelhado; fica igual ao 3D e às setas, sem o alinhamento ponto a ponto com a
+  planta. `rebater(..., girar=True)` mede u a partir de b; `secoes_do_pavimento` gira tudo menos o corte local (que
+  fica sobre a planta, refletido no lugar); a cota de nível vai sempre para o lado de u crescente (direita da leitura).
+- Testes: oráculo manual do ponto girado e da ordem igual ao 3D nos dois sentidos; o teste do corte completo para −y
+  (`test_tipos_de_corte_completo_abaixo_e_do_edificio`) passou à especificação nova (x = u − 1 em vez de 11 − u).
+- Captura: `docs/capturas/D-41-corte-girado.png`.
+
 ## 09/11/2026 — J.1q: corte da planta no 3D (renderizado) e correções do corte (pedidos das 20h53–20h54)
 - J.1q (PLA-10): `cena3d.RegiaoCorte` (região convexa de planos) e `regiao_do_corte_da_planta` (plano do corte por a
   mantendo o lado da profundidade, laterais em a e b e, com profundidade, o fundo da caixa de escopo);

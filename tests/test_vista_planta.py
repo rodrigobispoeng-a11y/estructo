@@ -597,12 +597,13 @@ def test_tipos_de_corte_completo_abaixo_e_do_edificio(qtbot):
     r = escopo.path().boundingRect()
     assert (r.left(), r.right(), r.top(), r.bottom()) == pytest.approx((-1.0, 11.0, -0.5, 1.0))
     secoes_b = [i for i in planta.cena.items() if i.data(1) == "corte" and i.data(2) == corte_b.id]
-    # vista para −y (n = (0; −1)): a seção vai para o outro lado, +y, toda além da planta, paralela à linha de corte e
-    # alinhada com ela ponto a ponto: o trecho u0–u1 da seção fica em x = 11 − u (a = (11; 1), d = (−1; 0))
+    # vista para −y (n = (0; −1)): a seção vai para o outro lado, +y, toda além da planta, paralela à linha de corte.
+    # D-41 (21h09): girada 180° para a vista verdadeira (quem olha para −y tem a direita em −x), u medido a partir de
+    # b: x = 11 + (−1)·(12 − u) = u − 1 (a = (11; 1), d = (−1; 0), comprimento 12)
     from estructo import corte_rebatido as cr
     contornos = [i.path().boundingRect() for i in secoes_b]
     assert secoes_b and all(r.top() > caixa.bottom() for r in contornos)
-    esperados = sorted((11.0 - x.u1, 11.0 - x.u0) for x in
+    esperados = sorted((x.u0 - 1.0, x.u1 - 1.0) for x in
                        cr.secoes_do_pavimento(ed, tipo.id, corte_b.a, corte_b.b, "completo"))
     assert sorted((r.left(), r.right()) for r in contornos) == [pytest.approx(e) for e in esperados]
     assert planta.cena.sceneRect().contains(planta.caixa_cortes)          # dá para rolar e enquadrar até o corte

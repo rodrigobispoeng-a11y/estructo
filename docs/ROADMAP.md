@@ -108,9 +108,9 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
 - [x] I.3 Vista 3D no shell com o renderer escolhido: atualização por diferença, três modos (pavimento isolado, vizinhos esmaecidos, edifício), órbita, pan, zoom ao cursor, enquadrar, cubo de orientação, vistas ortogonais
   - [x] I.3a Base sem tela: triangulação com furos (`estructo/geometria/triangulacao.py`), modos e vistas padrão na `Cena3D` (D-26), malha dos prismas e `RendererVTK` com lotes por pavimento e tipo, estados, seleção, corte e câmera
   - [x] I.3b Widget da vista 3D (órbita, pan, zoom ao cursor, enquadrar, cubo de orientação, vistas ortogonais, troca de modo) e ligação no shell (tela inicial e janela 3D do modelador) com atualização por diferença; captura
-- [ ] I.4 Seleção por buffer de IDs (inclusive barra fina entre muitas e depois de um corte), seleção cruzada com árvore e inspector, ocultar, isolar, transparência, plano e caixa de corte
+- [x] I.4 Seleção por buffer de IDs (inclusive barra fina entre muitas e depois de um corte), seleção cruzada com árvore e inspector, ocultar, isolar, transparência, plano e caixa de corte
   - [x] I.4a Base sem tela: escolha por buffer de IDs no `RendererVTK` (raio de 5 px, respeita corte, modo e ocultar), ocultar, isolar, mostrar tudo e transparência na `Cena3D` (D-27), caixa de corte (seis planos)
-  - [ ] I.4b Na tela: clique e Ctrl+clique no 3D, seleção cruzada com árvore e inspector, comandos ocultar, isolar, mostrar tudo e transparência, plano e caixa de corte manipuláveis; captura
+  - [x] I.4b Na tela: clique e Ctrl+clique no 3D, seleção cruzada com árvore e inspector, comandos ocultar, isolar, mostrar tudo e transparência, plano e caixa de corte manipuláveis; captura
 - [ ] I.5 Teste de desempenho: latência edição→3D por elemento, por pavimento e por desfazer, e latência de seleção depois de corte, medidas e registradas, com limite provisório (O2)
 - [ ] I.6 [validação] Aceite do G02 (G.2 entra aqui na parte de janela própria, cor e transparência)
 

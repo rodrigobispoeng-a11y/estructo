@@ -214,6 +214,11 @@ class JanelaPrincipal(QMainWindow):
         # Centro: aba Início (vista do item escolhido) + uma aba por editor aberto (ADR-0003 rev. 2)
         self.vista_principal = VistaPrincipal()
         self.vista_principal.abrirEditor.connect(self.abrir_editor)
+        # I.4: seleção cruzada árvore ↔ vistas 3D (lajes e aberturas ainda não estão na árvore: ficam à parte)
+        self._selecao_3d: frozenset[str] = frozenset()
+        self._fora_da_arvore: frozenset[str] = frozenset()
+        self._do_3d = False
+        self.vista_principal.elementoClicado.connect(self._ao_clicar_no_3d)
         self.vista_principal.definir_fundo_escuro(self.preferencias.vista_escura)
         self.abas_centrais = QTabWidget()
         self.abas_centrais.setObjectName("vistas")
@@ -585,8 +590,14 @@ class JanelaPrincipal(QMainWindow):
         itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
         if self._contexto_antes_do_comando is None:   # D.2R: com comando de criação ativo a aba Colocar fica
             self.ribbon.mostrar_contexto(self._tipo_da_selecao(itens))
-        self._atualizar_vista(itens)
-        if not itens:
+        if not self._do_3d:
+            self._fora_da_arvore = frozenset()      # seleção feita na árvore: a laje clicada no 3D sai
+        if not (self._do_3d and not itens):
+            self._atualizar_vista(itens)            # clique no 3D que esvazia a árvore: a vista continua no edifício
+        self._sincronizar_selecao_3d(itens)
+        if not itens and self._fora_da_arvore:
+            self._mostrar_fora_da_arvore()
+        elif not itens:
             self.inspector.limpar()
         elif itens == [self.item_projeto]:
             if self.projeto is None:
@@ -603,6 +614,95 @@ class JanelaPrincipal(QMainWindow):
             self.inspector.limpar(itens[0].text(), "Os dados deste item entram nas janelas de entrada da Fase C.")
         else:
             self.inspector.limpar(f"{len(itens)} itens selecionados", "Seleção de tipos diferentes.")
+
+    # --- seleção cruzada com as vistas 3D (I.4) ------------------------------------------------
+    def _vistas_3d(self) -> list:
+        vistas = []
+        if shiboken6.isValid(self.vista_principal) and self.vista_principal.vista3d is not None:
+            vistas.append(self.vista_principal.vista3d)
+        for i in range(1, self.abas_centrais.count()):
+            aba = self.abas_centrais.widget(i)
+            if isinstance(aba, EditorEmConstrucao):
+                vistas.extend(v for v in aba.vistas3d.values() if shiboken6.isValid(v))
+        return vistas
+
+    def _sincronizar_selecao_3d(self, itens) -> None:
+        ids = {d[-1] for d in (i.data() for i in itens) if isinstance(d, tuple) and d and d[0] in ("pilar", "viga")}
+        self._selecao_3d = frozenset(ids) | self._fora_da_arvore
+        for vista in self._vistas_3d():
+            if vista.cena.edificio is not None:
+                vista.selecionar(self._selecao_3d)
+
+    def _dado_do_elemento(self, ident: str) -> tuple | None:
+        """Nó da árvore do elemento (pilares e vigas; lajes e aberturas ainda não têm nó)."""
+        for e in self.projeto.edificios if self.projeto else ():
+            if any(p.id == ident for p in e.pilares):
+                return ("pilar", e.id, ident)
+            for pav in e.pavimentos:
+                if any(v.id == ident for v in pav.vigas):
+                    return ("viga", e.id, pav.id, ident)
+        return None
+
+    def _elemento_fora_da_arvore(self, ident: str):
+        for e in self.projeto.edificios if self.projeto else ():
+            for pav in e.pavimentos:
+                for lista in (pav.lajes, pav.aberturas):
+                    obj = next((o for o in lista if o.id == ident), None)
+                    if obj is not None:
+                        return obj
+        return None
+
+    def _ao_clicar_no_3d(self, ident: str, aditivo: bool) -> None:
+        """Clique no 3D: escolhe o elemento (Ctrl soma ou tira); clique no vazio sem Ctrl limpa a seleção."""
+        if aditivo:
+            novo = self._selecao_3d ^ {ident} if ident else self._selecao_3d
+        else:
+            novo = frozenset({ident}) if ident else frozenset()
+        self._selecionar_do_3d(novo)
+
+    def _selecionar_do_3d(self, ids) -> None:
+        """Leva uma seleção feita no 3D à árvore (e por ela ao inspector e às outras vistas 3D)."""
+        from PySide6.QtCore import QItemSelection, QItemSelectionModel
+        ids = frozenset(ids)
+        dados = {i: self._dado_do_elemento(i) for i in ids}
+        self._fora_da_arvore = frozenset(i for i, d in dados.items() if d is None
+                                         and self._elemento_fora_da_arvore(i) is not None)
+        procurados = [d for d in dados.values() if d is not None]
+        selecao = QItemSelection()
+        primeiro = None
+        pilha = [self.nos["Edifícios"]] if procurados else []
+        while pilha:
+            item = pilha.pop()
+            if item.data() in procurados:
+                selecao.select(item.index(), item.index())
+                primeiro = primeiro or item
+            pilha.extend(item.child(k) for k in range(item.rowCount()))
+        modelo = self.arvore.selectionModel()
+        self._do_3d = True
+        try:
+            modelo.blockSignals(True)
+            modelo.select(selecao, QItemSelectionModel.SelectionFlag.ClearAndSelect)
+            modelo.blockSignals(False)
+            self.arvore.viewport().update()
+            if primeiro is not None:
+                pai = primeiro.parent()
+                while pai is not None:
+                    self.arvore.expand(pai.index())
+                    pai = pai.parent()
+                self.arvore.scrollTo(primeiro.index())
+                self.arvore.selectionModel().setCurrentIndex(primeiro.index(),
+                                                             QItemSelectionModel.SelectionFlag.NoUpdate)
+            self._ao_selecionar()
+        finally:
+            modelo.blockSignals(False)
+            self._do_3d = False
+
+    def _mostrar_fora_da_arvore(self) -> None:
+        objetos = [self._elemento_fora_da_arvore(i) for i in sorted(self._fora_da_arvore)]
+        objetos = [o for o in objetos if o is not None]
+        tipo = type(objetos[0]).__name__ if objetos else ""
+        titulo = (f"{tipo} {objetos[0].nome}".strip() if len(objetos) == 1 else f"{len(objetos)} elementos")
+        self.inspector.limpar(titulo, "As propriedades de lajes e aberturas entram com o lançamento de lajes (J.3).")
 
     # --- pilares e vigas no inspector (D.2K) ------------------------------------------------
     def _edificio(self, e_id: str):
@@ -1144,6 +1244,9 @@ class JanelaPrincipal(QMainWindow):
         else:
             editor = EditorEmConstrucao(alvo, self.projeto.modelos_vista if self.projeto else None,
                                         self.arranjo_modelador(), self._fonte_3d)
+            editor.elementoClicado.connect(self._ao_clicar_no_3d)
+            for vista in editor.vistas3d.values():
+                vista.selecionar(self._selecao_3d)
             rotulo = f"{'Modelador' if alvo.modelador else alvo.titulo} • {alvo.local}" if alvo.local else alvo.editor
             indice = self.abas_centrais.addTab(editor, rotulo)
             self.abas_centrais.setTabToolTip(indice, f"{alvo.editor} • {alvo.local}")
@@ -1797,6 +1900,9 @@ class JanelaPrincipal(QMainWindow):
                     self.arvore.expand(pai.index())
                     pai = pai.parent()
                 self.arvore.setCurrentIndex(item.index())
+                # I.4: o item pode já ser o atual sem estar selecionado (o 3D tirou da seleção ao ocultar)
+                from PySide6.QtCore import QItemSelectionModel
+                self.arvore.selectionModel().select(item.index(), QItemSelectionModel.SelectionFlag.ClearAndSelect)
                 self.arvore.scrollTo(item.index())
                 return True
             pendentes.extend(item.child(i) for i in range(item.rowCount()))

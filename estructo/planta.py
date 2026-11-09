@@ -184,7 +184,7 @@ def _figuras_vigas(pavimento, camada: str) -> list[Figura]:
         if not trechos:
             continue
         faixas = tuple(faixa_viga(a, b, v.b, v.alinhamento, v.excentricidade) for a, b in trechos)
-        posicao, angulo, ancora = rotulo_da_viga(pontos, faixas[0] if inicio_da_viga(pontos) == 0 else faixas[-1])
+        posicao, angulo, ancora = rotulo_da_viga(pontos, faixas[0] if ponta_do_titulo(pontos) == 0 else faixas[-1])
         if v.deslocamento_titulo is not None:          # título movido pelo usuário (grip): fica onde ele pôs
             posicao = (posicao[0] + v.deslocamento_titulo[0], posicao[1] + v.deslocamento_titulo[1])
         dimensao = f"{_cm(v.b)}/{_cm(v.h)}"
@@ -207,12 +207,26 @@ def inicio_da_viga(pontos: Sequence[Ponto]) -> int:
     return 0 if p0[1] >= pn[1] else len(pontos) - 1
 
 
+def ponta_do_titulo(pontos: Sequence[Ponto]) -> int:
+    """Índice da ponta onde fica o título: o início no sentido de leitura (Eng. Rodrigo, 09/11/2026: "extremidade
+    esquerda, do ponto de vista do observador"): na horizontal a da esquerda; na vertical, com o texto lido de baixo
+    para cima, a de baixo. Vale a direção geral, da primeira à última ponta."""
+    p0, pn = pontos[0], pontos[-1]
+    geral = math.degrees(math.atan2(pn[1] - p0[1], pn[0] - p0[0]))
+    if geral > 90.0 + 1e-9:
+        geral -= 180.0
+    elif geral <= -90.0 + 1e-9:
+        geral += 180.0
+    leitura = (math.cos(math.radians(geral)), math.sin(math.radians(geral)))
+    return 0 if (pn[0] - p0[0]) * leitura[0] + (pn[1] - p0[1]) * leitura[1] >= 0 else len(pontos) - 1
+
+
 def rotulo_da_viga(pontos: Sequence[Ponto], faixa: Sequence[Ponto] | None = None) -> tuple[Ponto, float, str]:
-    """Posição, ângulo (graus, de −90 a 90) e âncora do título da viga: no início dela, paralelo ao primeiro trecho.
+    """Posição, ângulo (graus, de −90 a 90) e âncora do título da viga: no início de leitura, paralelo ao trecho.
     A âncora diz se o texto começa no ponto ("inicio") ou termina nele ("fim"), conforme o sentido de leitura. Com a
     `faixa` do primeiro trecho, o ponto vai para a face de cima no sentido de leitura (Eng. Rodrigo, 09/11/2026: o
     título fica sempre acima da face superior, em qualquer escala; a vista põe o texto acima desse ponto)."""
-    k = inicio_da_viga(pontos)
+    k = ponta_do_titulo(pontos)          # a mesma ponta da faixa que `_figuras_vigas` passa (revisor M1)
     s, q = (pontos[0], pontos[1]) if k == 0 else (pontos[-1], pontos[-2])
     w = (q[0] - s[0], q[1] - s[1])
     n = math.hypot(*w)

@@ -6,6 +6,40 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — Pilar sólido, painel recolhido, título da viga vertical e Delete (PLA-30 a PLA-33)
+- PLA-30: a seção do pilar tem fundo opaco (a cor do fundo da vista; selecionado, a cor da seleção já misturada com o
+  fundo), acima das vigas e dos eixos: as linhas das vigas não aparecem dentro dela. O teste antigo que esperava o
+  pilar "continua" e "nasce" sem preenchimento passou a esperar o fundo sólido (mudança de especificação pedida).
+- PLA-31: ao entrar no modelador o painel Edifícios vira uma faixa de 28 px com Expandir e Fechar; Recolher na barra
+  do painel; ao sair do modelador volta inteiro.
+- Testes: z e preenchimento opaco do pilar (também selecionado); faixa ao abrir o modelador, Expandir, volta no Início.
+- PLA-32 (16h58): o título da viga vai para o início de leitura: na horizontal a ponta da esquerda; na vertical, com o
+  texto lido de baixo para cima, a ponta de baixo (antes ficava na de cima, onde o lançamento começa). O oráculo do
+  teste da vertical mudou por decisão do Eng. Rodrigo nesta data, não para o código passar: (0; 0,15) e (−0,10; 0,15)
+  no lugar de (0; 4,85) e (−0,10; 4,85).
+- Revisor M1: a faixa usada para levar o título até a face saía da ponta do lançamento (`inicio_da_viga`), e o título
+  da ponta de leitura; numa viga em L vertical o título ficava sobre o eixo. Agora as duas usam `ponta_do_titulo`
+  (teste: viga em L (20;0)→(20;5)→(23;5), b = 20 cm → título em (19,90; 0,15)). B1: fechar pela faixa e reabrir traz
+  o painel inteiro.
+- PLA-33 (17h01): Delete apaga os elementos selecionados (`JanelaPrincipal.apagar_selecao`, `comandos.apagar` com
+  propagação), pela tecla na planta e pelo atalho das vistas centrais; Ctrl+Z traz de volta. Teste: V1 com a tecla,
+  desfazer, L3 apagada, nada selecionado não muda nada.
+
+## 09/11/2026 — J.1c: ajustes dos cortes e do nível da laje (PLA-26, PLA-28, PLA-29)
+- Pedido do Eng. Rodrigo com captura: no corte rebatido junto das vigas fica só a seção (viga, trecho de laje e
+  interrupção); a linha traço-ponto, as marcas e as letras saem. Os cortes do pavimento inteiro e do edifício
+  continuam com linha, letra e caixa de escopo.
+- PLA-28: o corte do pavimento inteiro deixou de ser desenhado como elevação solta abaixo da planta; agora é a
+  seção rebatida transladada na normal da linha de corte (`corte_rebatido.fora_da_planta`), para o lado oposto ao da
+  vista e além da planta: paralelo à linha e alinhado ponto a ponto com ela, também em corte inclinado (D-33).
+- PLA-29: o símbolo de nível da laje (círculo com cruz e linha) fica centrado sob o título.
+- Revisor M1: a caixa ocupada pelo corte completo saía só do título (retângulo nulo some no `united` do Qt); agora
+  sai do polígono de todos os cantos, e o teste confere a seção inteira na caixa e dois cortes empilhados sem sobrepor.
+- Registrado o pedido PLA-27 (lançar laje pelo vazio e fechamento de bordo) como J.2e e J.2f.
+- Testes: o corte local tem seções e nenhuma linha ou título; oráculo à mão do afastamento (D = 6 m no exemplo) e
+  do corte a 45° (deslocamento só na normal); na janela, a seção alinhada (x = 11 − u) e além da planta; a cruz do
+  nível no x do ponto do rótulo.
+
 ## 09/11/2026 — J.1c: cortes na planta (PLA-10 e PLA-22 a PLA-25)
 - Botão **Corte** na barra da planta (exclusivo com Medir): duas pontas com os snaps ou digitadas; Esc larga a ponta
   pendente e, de novo, sai do comando. O corte ganha a próxima letra livre do pavimento (A, B, …, Z, AA…) e entra pelo

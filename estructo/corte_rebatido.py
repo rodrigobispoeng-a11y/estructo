@@ -159,11 +159,20 @@ def secoes_do_pavimento(edificio, pavimento_id: str, a: Ponto, b: Ponto, tipo: s
     return secoes_rebatidas(prismas, a, b, cota, TRECHO_LAJE if tipo == "local" else math.inf)
 
 
-def em_elevacao(secoes: Sequence[SecaoRebatida], origem: Ponto, cota: float) -> list[SecaoRebatida]:
-    """Corte do pavimento inteiro desenhado fora da planta (pedido de 09/11/2026: abaixo da planta): a seção em
-    verdadeira grandeza com u na horizontal e z na vertical, u = 0 em origem[0] e o nível do pavimento em origem[1]."""
-    ox, oy = origem
+def fora_da_planta(secoes: Sequence[SecaoRebatida], a: Ponto, b: Ponto, cota: float, cantos: Sequence[Ponto],
+                   margem: float) -> tuple[list[SecaoRebatida], float]:
+    """Corte do pavimento inteiro desenhado fora da planta (pedidos de 09/11/2026): a seção rebatida é transladada
+    para o lado oposto ao da vista (−n), paralela à linha de corte e alinhada ponto a ponto com a planta (o ponto u
+    fica na perpendicular à linha que passa por a + u·d). Afastamento D = (quanto a planta, pelos `cantos`, se
+    estende para −n) + margem + (topo da seção acima do nível), para o topo, voltado para a planta, não a tocar.
+    Devolve as seções transladadas e D."""
+    comprimento = math.dist(a, b)
+    d = ((b[0] - a[0]) / comprimento, (b[1] - a[1]) / comprimento)
+    n = (-d[1], d[0])
+    extensao = max([-((c[0] - a[0]) * n[0] + (c[1] - a[1]) * n[1]) for c in cantos] + [0.0])
+    topo = max([s.z1 - cota for s in secoes] + [0.0])
+    dist = extensao + margem + topo
+    dx, dy = -n[0] * dist, -n[1] * dist
     return [SecaoRebatida(s.elemento_id, s.tipo, s.u0, s.u1, s.z0, s.z1,
-                          ((ox + s.u0, oy + s.z0 - cota), (ox + s.u1, oy + s.z0 - cota),
-                           (ox + s.u1, oy + s.z1 - cota), (ox + s.u0, oy + s.z1 - cota)),
-                          s.interrompida_inicio, s.interrompida_fim) for s in secoes]
+                          tuple((x + dx, y + dy) for x, y in s.contorno), s.interrompida_inicio, s.interrompida_fim)
+            for s in secoes], dist

@@ -149,11 +149,11 @@ def test_selecao_destacada(planta):
     assert {"30/60", "25/50 (sup)"} <= {i.text() for i in v.cena.items() if i.data(1) == "rotulo"}
     assert v.elemento_em(_pixel(v, 4.5, 4.72)) == _el(ed, "P6").id        # na parte que só a seção de baixo tem
     v.definir_pavimento(_pav(ed, "Tipo").id)
-    continua = v.itens[_el(ed, "P6").id][0]             # continua = hachura, sem preenchimento
-    assert continua.brush().style() == Qt.BrushStyle.NoBrush and continua.childItems()
+    continua = v.itens[_el(ed, "P6").id][0]             # continua = hachura sobre o fundo opaco (seção sólida, 09/11)
+    assert continua.brush().style() == Qt.BrushStyle.SolidPattern and continua.childItems()
     v.definir_pavimento(_pav(ed, "Fundação").id)
     nasce = v.itens[_el(ed, "P1").id][0]                # nasce = vazio, com os traços nos cantos
-    assert nasce.brush().style() == Qt.BrushStyle.NoBrush and nasce.childItems()
+    assert nasce.brush().style() == Qt.BrushStyle.SolidPattern and nasce.childItems()   # sólida também
 
 
 def test_snaps_e_medir_com_distancia_digitada(planta, qtbot):
@@ -532,8 +532,8 @@ def test_corte_rebatido_desenhado_na_planta(qtbot):
     assert [c.titulo for c in tipo.cortes] == ["A"]
     assert tipo.cortes[0].a == pytest.approx((2.0, -1.0)) and tipo.cortes[0].b == pytest.approx((2.0, 3.0))
     secoes = [i for i in planta.cena.items() if i.data(1) == "corte"]
-    linhas = [i for i in planta.cena.items() if i.data(1) == "linha_corte"]
-    assert secoes and linhas
+    assert secoes                                         # só a seção: sem linha nem título no corte local
+    assert not [i for i in planta.cena.items() if i.data(1) in ("linha_corte", "titulo_corte")]
     # o segundo corte ganha a letra seguinte
     planta.ponto_escolhido((0.0, 1.0))
     planta.ponto_escolhido((4.0, 1.0))
@@ -588,10 +588,25 @@ def test_tipos_de_corte_completo_abaixo_e_do_edificio(qtbot):
     r = escopo.path().boundingRect()
     assert (r.left(), r.right(), r.top(), r.bottom()) == pytest.approx((-1.0, 11.0, -0.5, 1.0))
     secoes_b = [i for i in planta.cena.items() if i.data(1) == "corte" and i.data(2) == corte_b.id]
-    # abaixo da planta (y menor que o de tudo o que estava desenhado), alinhada à esquerda dela
+    # vista para −y (n = (0; −1)): a seção vai para o outro lado, +y, toda além da planta, paralela à linha de corte e
+    # alinhada com ela ponto a ponto: o trecho u0–u1 da seção fica em x = 11 − u (a = (11; 1), d = (−1; 0))
+    from estructo import corte_rebatido as cr
     contornos = [i.path().boundingRect() for i in secoes_b]
-    assert secoes_b and all(r.bottom() < caixa.top() for r in contornos)
+    assert secoes_b and all(r.top() > caixa.bottom() for r in contornos)
+    esperados = sorted((11.0 - x.u1, 11.0 - x.u0) for x in
+                       cr.secoes_do_pavimento(ed, tipo.id, corte_b.a, corte_b.b, "completo"))
+    assert sorted((r.left(), r.right()) for r in contornos) == [pytest.approx(e) for e in esperados]
     assert planta.cena.sceneRect().contains(planta.caixa_cortes)          # dá para rolar e enquadrar até o corte
+    assert all(planta.caixa_cortes.contains(r) for r in contornos)          # a caixa tem a seção inteira
+    # segundo corte completo, paralelo, com a mesma vista: empilha além do primeiro, sem área em comum
+    planta.acoes_corte["completo"].trigger()
+    for ponto in ((11.0, 2.0), (-1.0, 2.0), (5.0, 0.5)):
+        planta.ponto_escolhido(ponto)
+    corte_d = tipo.cortes[2]
+    novos = [i.path().boundingRect() for i in planta.cena.items() if i.data(1) == "corte" and i.data(2) == corte_d.id]
+    antigos = [i.path().boundingRect() for i in planta.cena.items() if i.data(1) == "corte" and i.data(2) == corte_b.id]
+    assert novos and min(r.top() for r in novos) > max(r.bottom() for r in antigos)
+    janela.pilha_desfazer.undo()                          # tira o segundo: o resto do teste segue com A e B
     titulos = [i.text() for i in planta.cena.items() if i.data(1) == "titulo_corte" and i.data(2) == corte_b.id]
     assert "CORTE B-B" in titulos
     # edifício: vai para o edifício, letra C, sem seção, e aparece na planta de outro pavimento
@@ -608,5 +623,97 @@ def test_tipos_de_corte_completo_abaixo_e_do_edificio(qtbot):
     assert not [i for i in planta.cena.items() if i.data(2) == corte_b.id]       # corte B é só do Tipo
     janela.pilha_desfazer.undo()
     assert ed.cortes == []
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()
+
+
+def test_nivel_da_laje_centrado_sob_o_titulo(planta):
+    """Pedido de 09/11/2026: o símbolo de nível da laje (círculo com cruz) fica centrado sob o título, que é centrado
+    no ponto do rótulo: o eixo vertical da cruz cai no x do ponto do rótulo."""
+    v, ed = planta
+    l3 = next(lj for lj in _pav(ed, "Tipo").lajes if lj.nome == "L3")
+    titulo = v.rotulos[l3.id]
+    (marca,) = [f for f in titulo.childItems() if f.data(1) == "simbolo_nivel"]
+    caminho = marca.path()
+    cruz = caminho.elementAt(caminho.elementCount() - 2)          # moveTo do traço vertical da cruz
+    x_cena = marca.mapToScene(QPointF(cruz.x, cruz.y)).x()
+    assert x_cena == pytest.approx(titulo.pos().x(), abs=1e-6)
+
+
+def test_secao_do_pilar_e_solida(planta):
+    """Pedido de 09/11/2026: a seção do pilar é sólida, as linhas das vigas que chegam nele não aparecem dentro dela:
+    o pilar fica acima das vigas e dos eixos e tem preenchimento opaco, também selecionado."""
+    from PySide6.QtCore import Qt as _Qt
+    v, ed = planta
+    p6 = _el(ed, "P6")
+    item = v.itens[p6.id][0]
+    eixos = [i for i in v.cena.items() if i.data(1) == "eixo"]
+    vigas = [i for i in v.cena.items() if i.data(2) == "Viga" and i.data(1) == "ativo"]
+    assert eixos and vigas and item.zValue() > max(i.zValue() for i in eixos + vigas)
+    assert item.brush().style() == _Qt.BrushStyle.SolidPattern and item.brush().color().alpha() == 255
+    v.selecionar({p6.id})
+    item = v.itens[p6.id][0]
+    assert item.brush().style() == _Qt.BrushStyle.SolidPattern and item.brush().color().alpha() == 255
+
+
+def test_painel_edificios_recolhido_no_modelador(qtbot):
+    """Pedido de 09/11/2026: no modelador, o painel Edifícios começa recolhido numa faixa fina com Expandir e Fechar;
+    fora do modelador volta inteiro."""
+    from PySide6.QtWidgets import QToolButton
+    from estructo.modelo import Obra, Projeto
+    from estructo_ui.janela_principal import JanelaPrincipal
+    janela = JanelaPrincipal()
+    qtbot.addWidget(janela)
+    janela.definir_projeto(Projeto(obra=Obra("X", autores=["A"]), edificios=[edificio_exemplo()]))
+    assert not janela.painel_projeto_recolhido
+    janela.definir_arranjo("Só planta")
+    janela.selecionar_na_arvore(janela.nos["Edifícios"].child(0).data())
+    janela.abrir_editor(janela.vista_principal.alvo)
+    assert janela.painel_projeto_recolhido
+    assert janela.painel_projeto.maximumWidth() == janela.LARGURA_FAIXA
+    expandir = janela.painel_projeto.findChild(QToolButton, "painelProjetoExpandir")
+    fechar = janela.painel_projeto.findChild(QToolButton, "painelProjetoFechar")
+    assert expandir is not None and fechar is not None
+    expandir.click()
+    assert not janela.painel_projeto_recolhido and janela.painel_projeto.maximumWidth() > 1000
+    janela.recolher_painel_projeto()
+    janela.abas_centrais.setCurrentIndex(0)                 # Início: a árvore volta inteira
+    assert not janela.painel_projeto_recolhido
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()
+
+
+def test_delete_apaga_o_elemento_selecionado(qtbot):
+    """Pedido de 09/11/2026: selecionar um elemento e teclar Delete apaga do modelo; Ctrl+Z traz de volta."""
+    from PySide6.QtTest import QTest
+    from estructo.modelo import Obra, Projeto
+    from estructo_ui.janela_principal import JanelaPrincipal
+    janela = JanelaPrincipal()
+    qtbot.addWidget(janela)
+    ed = edificio_exemplo()
+    janela.definir_projeto(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    janela.definir_arranjo("Só planta")
+    janela.selecionar_na_arvore(janela.nos["Edifícios"].child(0).data())
+    janela.abrir_editor(janela.vista_principal.alvo)
+    planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+    tipo = _pav(ed, "Tipo")
+    janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(tipo.id))
+    janela.show()
+    janela.activateWindow()
+    qtbot.waitActive(janela)
+    v1 = _el(ed, "V1", "Tipo")
+    planta.elementoClicado.emit(v1.id, False)
+    planta.canvas.setFocus()
+    QTest.keyClick(planta.canvas, Qt.Key.Key_Delete)
+    assert v1.id not in {v.id for v in tipo.vigas}
+    assert v1.id not in planta.itens
+    janela.pilha_desfazer.undo()
+    assert v1.id in {v.id for v in tipo.vigas}
+    # laje: o clique na laje (no título) e Delete apagam a laje
+    l3 = next(lj for lj in tipo.lajes if lj.nome == "L3")
+    planta.elementoClicado.emit(l3.id, False)
+    assert janela.apagar_selecao()
+    assert l3.id not in {lj.id for lj in tipo.lajes}
+    assert not janela.apagar_selecao()                      # nada selecionado: nada muda
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()

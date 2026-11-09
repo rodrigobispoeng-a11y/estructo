@@ -112,10 +112,22 @@ def test_corte_completo_em_elevacao_e_corte_do_edificio():
     from estructo.modelo.revisoes import calcular_hash
     from estructo.processamento import assinaturas
     import json
-    # elevação: seção u 1–2, z 2,5–3,0, cota 3,0, origem (10; −20) → x 11 a 12, y −20,5 a −20
-    s = cr.SecaoRebatida("v", "Viga", 1.0, 2.0, 2.5, 3.0, ())
-    (e,) = cr.em_elevacao([s], (10.0, -20.0), 3.0)
-    assert [c for p in e.contorno for c in p] == pytest.approx([11, -20.5, 12, -20.5, 12, -20, 11, -20])
+    # fora da planta: corte a = (0;0) → b = (10;0) (d = (1;0), n = (0;1)), planta de y −5 a 5 → estende 5 m para −n;
+    # margem 1; seção u 1–2, z 2,5–3,0 com cota 3,0 (topo 0 acima do nível) → D = 5 + 1 + 0 = 6. Rebatida:
+    # (1;−0,5) (2;−0,5) (2;0) (1;0); transladada por −6·n = (0;−6): (1;−6,5) (2;−6,5) (2;−6) (1;−6) — x igual ao da planta
+    (s,) = cr.secoes_rebatidas([Prisma("v:1", "v", "Viga", "p", 1, ((1.0, -1.0), (2.0, -1.0), (2.0, 1.0), (1.0, 1.0)), (),
+                                       2.5, 3.0)], (0.0, 0.0), (10.0, 0.0), 3.0)
+    cantos = ((-1.0, -5.0), (12.0, -5.0), (12.0, 5.0), (-1.0, 5.0))
+    (e,), dist = cr.fora_da_planta([s], (0.0, 0.0), (10.0, 0.0), 3.0, cantos, 1.0)
+    assert dist == pytest.approx(6.0)
+    assert [c for p in e.contorno for c in p] == pytest.approx([1, -6.5, 2, -6.5, 2, -6, 1, -6])
+    # corte inclinado a 45°: a seção continua paralela à linha (o deslocamento é só na direção de n)
+    (s,) = cr.secoes_rebatidas([Prisma("v:1", "v", "Viga", "p", 1, ((1.0, 0.0), (2.0, 0.0), (2.0, 5.0), (1.0, 5.0)), (),
+                                       2.5, 3.0)], (0.0, 0.0), (4.0, 4.0), 3.0)
+    (e,), dist = cr.fora_da_planta([s], (0.0, 0.0), (4.0, 4.0), 3.0, cantos, 1.0)
+    desloc = [(q[0] - p[0], q[1] - p[1]) for p, q in zip(s.contorno, e.contorno)]
+    k = dist / 2 ** 0.5                                     # −n = (1; −1)/√2
+    assert all(dd == pytest.approx((k, -k)) for dd in desloc)
     # completo: a laje inteira ao longo do corte (sem recorte) → mais comprimento de laje que no local
     ed = edificio_exemplo()
     tipo = next(p for p in ed.pavimentos if p.nome == "Tipo")

@@ -21,7 +21,7 @@ from PySide6.QtGui import QActionGroup, QKeySequence, QPainter, QShortcut, QStan
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QHeaderView, QLabel, QSizePolicy, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
     QFileDialog, QMessageBox,
-    QTabBar, QTabWidget, QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
+    QStackedWidget, QTabBar, QTabWidget, QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
 )
 
 import shiboken6
@@ -248,7 +248,11 @@ class JanelaPrincipal(QMainWindow):
         self.setCentralWidget(self.abas_centrais)
 
         # Painéis
-        self.painel_projeto = self._dock("Edifícios", "painelProjeto", self._conteudo_projeto(),
+        # árvore de edifícios ou, recolhida, uma faixa fina com Expandir e Fechar (padrão no modelador, 09/11/2026)
+        self.pilha_projeto = QStackedWidget()
+        self.pilha_projeto.addWidget(self._conteudo_projeto())
+        self.pilha_projeto.addWidget(self._faixa_recolhida())
+        self.painel_projeto = self._dock("Edifícios", "painelProjeto", self.pilha_projeto,
                                          Qt.DockWidgetArea.LeftDockWidgetArea)
         self.painel_itens = self._dock("Itens da pasta", "painelItensPasta", self._conteudo_itens_da_pasta(),
                                        Qt.DockWidgetArea.LeftDockWidgetArea)
@@ -315,6 +319,52 @@ class JanelaPrincipal(QMainWindow):
         self.addDockWidget(area, dock)
         return dock
 
+    LARGURA_FAIXA = 28
+
+    def _faixa_recolhida(self) -> QWidget:
+        """Faixa vertical fina do painel Edifícios recolhido: Expandir e Fechar."""
+        faixa = QWidget()
+        faixa.setObjectName("faixaPainelProjeto")
+        coluna = QVBoxLayout(faixa)
+        coluna.setContentsMargins(2, 4, 2, 4)
+        coluna.setSpacing(2)
+        for nome, icone_nome, dica, acao in (
+                ("painelProjetoExpandir", "maximizar", "Expandir o painel Edifícios", self.expandir_painel_projeto),
+                ("painelProjetoFechar", "fechar", "Fechar o painel Edifícios", self._fechar_painel_projeto)):
+            botao = QToolButton()
+            botao.setObjectName(nome)
+            botao.setIcon(icone(icone_nome))
+            botao.setToolTip(dica)
+            botao.setAutoRaise(True)
+            botao.clicked.connect(acao)
+            coluna.addWidget(botao)
+        coluna.addStretch(1)
+        return faixa
+
+    def _fechar_painel_projeto(self) -> None:
+        """Fecha pela faixa; ao reabrir (menu Exibir), o painel volta inteiro, não a faixa (revisor B1)."""
+        self.expandir_painel_projeto()
+        self.painel_projeto.hide()
+
+    @property
+    def painel_projeto_recolhido(self) -> bool:
+        return self.pilha_projeto.currentIndex() == 1
+
+    def recolher_painel_projeto(self) -> None:
+        """Painel Edifícios vira a faixa fina (mais área útil no modelador)."""
+        self.pilha_projeto.setCurrentIndex(1)
+        self.painel_projeto.setTitleBarWidget(QWidget())       # sem a barra de título
+        self.painel_projeto.setMinimumWidth(self.LARGURA_FAIXA)
+        self.painel_projeto.setMaximumWidth(self.LARGURA_FAIXA)
+
+    def expandir_painel_projeto(self) -> None:
+        self.pilha_projeto.setCurrentIndex(0)
+        self.painel_projeto.setTitleBarWidget(None)
+        self.painel_projeto.setMinimumWidth(0)
+        self.painel_projeto.setMaximumWidth(16777215)
+        self.painel_projeto.show()
+        self.resizeDocks([self.painel_projeto], [240], Qt.Orientation.Horizontal)
+
     def _conteudo_projeto(self) -> QWidget:
         caixa = QWidget()
         coluna = QVBoxLayout(caixa)
@@ -326,6 +376,9 @@ class JanelaPrincipal(QMainWindow):
         for nome, dica in (("novo", "Novo projeto"), ("abrir", "Abrir projeto"), ("salvar", "Salvar")):
             acao = barra.addAction(icone(nome), dica)
             acao.triggered.connect(lambda _=False, n=nome: self.registro.executar(f"projeto.{n}"))
+        recolher = barra.addAction(icone("minimizar"), "Recolher o painel")
+        recolher.setObjectName("painelProjetoRecolher")
+        recolher.triggered.connect(lambda: self.recolher_painel_projeto())
         coluna.addWidget(barra)
         self.modelo_arvore = QStandardItemModel()
         self.projeto: Projeto | None = None
@@ -681,6 +734,7 @@ class JanelaPrincipal(QMainWindow):
         planta.cursorMudou.connect(lambda texto: self.coordenadas.setText(texto or "X = —   Y = —   Z = —"))
         planta.snapsMudaram.connect(lambda ligados: self.capturas["Ortog."].setChecked("Ortogonal" in ligados))
         planta.rotuloMovido.connect(lambda ident, desl, p=planta: self._mover_titulo(p, ident, desl))
+        planta.apagarPedido.connect(self.apagar_selecao)
         planta.corteDesenhado.connect(lambda a, b, tipo, h, p=planta: self._criar_corte(p, a, b, tipo, h))
         planta.selecionar(self._selecao_3d)
 
@@ -1070,6 +1124,37 @@ class JanelaPrincipal(QMainWindow):
         pav = self.pavimento_atual if e is not None and any(p.id == self.pavimento_atual for p in e.pavimentos) else None
         return e, pav
 
+    def apagar_selecao(self) -> bool:
+        """Delete: apaga do modelo os elementos selecionados, como ação do modelo (Ctrl+Z desfaz). Quem depende deles
+        perde a referência (viga apoiada, laje contornada) e as aberturas de uma laje apagada saem junto."""
+        from estructo.modelo import comandos as cm
+        ids = [i for i in self._selecao_3d if i]
+        e = self._edificio_de_trabalho()
+        if not ids or e is None:
+            self.statusBar().showMessage("Selecione um elemento para apagar", 3000)
+            return False
+        existentes = []
+        for ident in ids:
+            try:
+                cm.localizar(e, ident)
+                existentes.append(ident)
+            except (KeyError, LookupError, ComandoRecusado):
+                continue
+        if not existentes:
+            return False
+        try:
+            diferenca = cm.apagar(e, existentes, propagar=True)
+        except ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        if not self._executar_dominio(diferenca):
+            return False
+        self._selecionar_do_3d(frozenset())
+        ajustados = f", {len(diferenca.alterados)} dependente(s) ajustado(s)" if diferenca.alterados else ""
+        self.statusBar().showMessage(f"{len(diferenca.apagados)} elemento(s) apagado(s){ajustados}; Ctrl+Z desfaz",
+                                     5000)
+        return True
+
     def _edificio_de_trabalho(self):
         """Edifício do pavimento de trabalho (ou o primeiro)."""
         if self.projeto is None or not self.projeto.edificios:
@@ -1430,8 +1515,12 @@ class JanelaPrincipal(QMainWindow):
         self.painel_itens.setVisible(not editor)
         self.painel_propriedades.setVisible(editor)
         if editor and not getattr(self, "_perfil_editor", False):
-            # D.2R: ao entrar no modelador, laterais na proporção do Revit (≈ 13 % da tela cada uma)
-            self.resizeDocks([self.painel_projeto, self.painel_propriedades], [240, 250], Qt.Orientation.Horizontal)
+            # D.2R: ao entrar no modelador, Propriedades na proporção do Revit (≈ 13 % da tela); o painel Edifícios
+            # começa recolhido numa faixa fina (Eng. Rodrigo, 09/11/2026: mais área útil)
+            self.resizeDocks([self.painel_propriedades], [250], Qt.Orientation.Horizontal)
+            self.recolher_painel_projeto()
+        elif not editor and getattr(self, "_perfil_editor", False) and self.painel_projeto_recolhido:
+            self.expandir_painel_projeto()                      # fora do modelador, a árvore volta inteira
         self._perfil_editor = editor
         self.estado_navegacao.setVisible(not editor)
         for w in self._estado_de_editor:
@@ -1935,6 +2024,11 @@ class JanelaPrincipal(QMainWindow):
         self.barra_opcoes.aceito.connect(self._opcoes_aceitas)
         self.barra_opcoes.recusado.connect(self._opcoes_recusadas)
         self.barra_opcoes.cancelado.connect(self._comando_cancelado)
+        # Delete apaga os elementos selecionados (Eng. Rodrigo, 09/11/2026); só nas vistas centrais, para não roubar a
+        # tecla dos campos e tabelas dos painéis
+        self.atalho_apagar = QShortcut(QKeySequence(Qt.Key.Key_Delete), self.centralWidget())
+        self.atalho_apagar.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.atalho_apagar.activated.connect(self.apagar_selecao)
         self.atalho_cancelar = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
         self.atalho_cancelar.activated.connect(self.barra_opcoes.cancelar)
         self.atalho_cancelar.setEnabled(False)   # só com comando ativo: Esc segue normal nas tabelas

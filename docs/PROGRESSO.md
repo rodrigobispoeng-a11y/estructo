@@ -6,6 +6,10 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — H.6: aceite do G01
+VALIDADO por Eng. Rodrigo em 09/11/2026: "aceito o G01". O ROADMAP segue para a Fase I (G02). Marca sugerida
+`g01-aceito` sobre o commit do aceite, a enviar pelo Eng. Rodrigo.
+
 ## 09/11/2026 — H.6: medição no Predator (passo 6 do roteiro)
 - NOTE-RODRIGO (Predator Helios 300): Python 3.13.2, SQLite 3.45.3. Salvar 24 ms, abrir 31 ms, gravar alteração
   12 ms (limite 200 ms, ADR-0004), salvar trabalho 4 ms, reabrir 14 ms. Suíte no Windows: 963 passaram, 1 pulado.

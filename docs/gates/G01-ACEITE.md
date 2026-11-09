@@ -1,6 +1,6 @@
 # Aceite do G01 — Domínio, revisões, comandos e persistência
 
-**09/11/2026 • Item H.6 do ROADMAP • PLANEJAMENTO 16 • Estado: AGUARDA VALIDAÇÃO do Eng. Rodrigo**
+**09/11/2026 • Item H.6 do ROADMAP • PLANEJAMENTO 16 • Estado: ACEITO pelo Eng. Rodrigo em 09/11/2026**
 
 O G01 exige, pelo PLANEJAMENTO 16:
 - IDs;

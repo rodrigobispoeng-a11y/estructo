@@ -99,6 +99,14 @@ def retangulo_pilar(x: float, y: float, b: float, h: float, angulo: float = 0.0,
     return tuple((x + u * c - v * s, y + u * s + v * c) for u, v in locais)
 
 
+def contorno_do_pilar(pilar, lance) -> tuple[Ponto, ...]:
+    """Seção do pilar em planta no lance: o polígono do lance (pilar poligonal, vértices relativos a x; y) ou o
+    retângulo b × h pelo ângulo e pela inserção."""
+    if lance.poligono:
+        return tuple((pilar.x + u, pilar.y + v) for u, v in lance.poligono)
+    return retangulo_pilar(pilar.x, pilar.y, lance.b, lance.h, pilar.angulo, pilar.insercao)
+
+
 def faixa_viga(a: Ponto, b: Ponto, largura: float, alinhamento: str = "Eixo",
                excentricidade: float = 0.0) -> tuple[Ponto, ...]:
     """Retângulo do trecho a→b em planta. Deslocamento lateral positivo = para a esquerda do sentido a→b."""
@@ -148,7 +156,7 @@ def solidos_do_pilar(edificio, pilar) -> list[Prisma]:
                 z1 -= p.desnivel_topo
             if z1 - z0 <= pg.TOL:
                 continue
-            base = retangulo_pilar(p.x, p.y, lance.b, lance.h, p.angulo, p.insercao)
+            base = contorno_do_pilar(p, lance)
             saida.append(Prisma(f"{pilar.id}:{pav.id}:{inst.indice}", pilar.id, "Pilar", pav.id, inst.indice,
                                 _anti_horario(base), (), z0, z1))
     return saida

@@ -21,7 +21,7 @@ import math
 from typing import Iterable, Sequence
 
 from estructo.geometria import poligonos as pg
-from estructo.geometria.solidos import retangulo_pilar
+
 from estructo.modelo.titulos import PadraoTitulo, padrao_do_tipo
 
 Ponto = tuple[float, float]
@@ -76,8 +76,8 @@ def viga_horizontal(pontos: Sequence[Ponto]) -> bool:
 
 def cg_do_pilar(pilar) -> Ponto:
     lance = pilar.lances[0] if pilar.lances else None
-    b, h = (lance.b, lance.h) if lance is not None else (0.0, 0.0)
-    return pg.centroide(retangulo_pilar(pilar.x, pilar.y, b, h, pilar.angulo, pilar.insercao)) if lance else (pilar.x, pilar.y)
+    from estructo.geometria.solidos import contorno_do_pilar
+    return pg.centroide(contorno_do_pilar(pilar, lance)) if lance else (pilar.x, pilar.y)
 
 
 def renumerar(edificio, tipo: str, pavimento_id: str = "", padroes: Iterable[PadraoTitulo] = (),

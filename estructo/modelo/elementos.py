@@ -54,6 +54,13 @@ class LancePilar:
     pavimento_id: str
     b: float = 0.20        # m, dimensão na direção x local
     h: float = 0.40        # m, dimensão na direção y local
+    # pilar poligonal (pedido de 09/11/2026 22h18, grip no vértice): vértices em m relativos ao ponto de inserção
+    # (x; y), nos eixos globais; None = retângulo b × h pelo ângulo e pela inserção
+    poligono: list[tuple[float, float]] | None = None
+
+    def __post_init__(self) -> None:
+        if self.poligono is not None:
+            self.poligono = [(float(u), float(v)) for u, v in self.poligono]
 
 
 @dataclass
@@ -207,7 +214,8 @@ def sincronizar_lances(edificio, pilar: Pilar) -> None:
     novos: list[LancePilar] = []
     anterior = pilar.lances[0] if pilar.lances else LancePilar("")
     for p in plantas:
-        lc = existentes.get(p.id) or LancePilar(p.id, anterior.b, anterior.h)
+        lc = existentes.get(p.id) or LancePilar(p.id, anterior.b, anterior.h,
+                                                 list(anterior.poligono) if anterior.poligono else None)
         novos.append(lc)
         anterior = lc
     pilar.lances = novos
@@ -222,12 +230,17 @@ def alterar_secao(pilar: Pilar, pavimento_id: str, b: float | None = None, h: fl
     atual = pilar.lance(pavimento_id)
     if atual is None:
         raise KeyError(f"{pilar.nome} não passa pela planta {pavimento_id}")
-    alvos = [atual] if escopo == "atual" else [lc for lc in pilar.lances if (lc.b, lc.h) == (atual.b, atual.h)]
+    alvos = [atual] if escopo == "atual" else [lc for lc in pilar.lances
+                                               if (lc.b, lc.h, lc.poligono) == (atual.b, atual.h, atual.poligono)]
     for lc in alvos:
         if b is not None:
             lc.b = b
         if h is not None:
             lc.h = h
+        if b is not None or h is not None:     # D-42: b × h digitados voltam a seção a retangular
+            lc.poligono = None
+    if pilar.forma == "Poligonal" and not any(lc.poligono for lc in pilar.lances):
+        pilar.forma = FORMAS_PILAR[0]
     return [lc.pavimento_id for lc in alvos]
 
 
@@ -355,6 +368,13 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: planta em que morre não definida."))
     if pilar.nasce_pavimento_id in ids_pav and pilar.morre_pavimento_id in ids_pav and not plantas:
         p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: morre abaixo da planta em que nasce."))
+    for k, lc in enumerate(pilar.lances):
+        if lc.poligono is not None:               # pilar poligonal: polígono simples com área
+            erros = pg.problemas_poligono(lc.poligono) if len(lc.poligono) >= 3 else ["menos de 3 vértices"]
+            if not erros and abs(pg.area_assinada(lc.poligono)) <= pg.TOL:
+                erros = ["sem área"]
+            p.extend(Problema(ERRO, f"{base}.lances[{k}].poligono", f"{nome}: seção poligonal com {m}.")
+                     for m in erros)
     ids_lances = [lc.pavimento_id for lc in pilar.lances]
     if plantas and ids_lances != [pv.id for pv in plantas]:
         p.append(Problema(ERRO, f"{base}.lances", f"{nome}: seções por planta não batem com nasce/morre."))
@@ -625,7 +645,7 @@ class ElementoFisico:
     geometria: tuple                                 # pilar: ((x, y),); viga: eixo; abertura: contorno;
     #                                                 laje: (contorno, (furo, ...), rebaixo)
     material: tuple[float | None, ...]               # fck (MPa) efetivo por planta; abertura: (None,)
-    secao: tuple                                     # pilar: ((b, h), ...) por planta; viga: (b, h); laje: (espessura,)
+    secao: tuple                                     # pilar: ((b, h, polígono), ...) por planta; viga: (b, h); laje: (espessura,)
     relacoes: tuple[tuple[str, str], ...]            # (papel, id)
     objeto: Any = field(compare=False, repr=False, default=None)
 
@@ -640,7 +660,8 @@ def elementos_fisicos(edificio) -> list[ElementoFisico]:
                      for i in plantas)
         relacoes = (("nasce_em", pilar.nasce_pavimento_id), ("morre_em", pilar.morre_pavimento_id))
         saida.append(ElementoFisico(pilar.id, pilar.revisao, "Pilar", pilar.nome, plantas, ((pilar.x, pilar.y),),
-                                    fcks, tuple((lc.b, lc.h) for lc in pilar.lances), relacoes, pilar))
+                                    fcks, tuple((lc.b, lc.h, tuple(lc.poligono or ())) for lc in pilar.lances),
+                                    relacoes, pilar))
     for pav in edificio.pavimentos:
         fck = edificio.fck_do_pavimento(pav)
         for viga in pav.vigas:

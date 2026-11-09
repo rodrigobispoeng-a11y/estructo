@@ -753,6 +753,7 @@ class JanelaPrincipal(QMainWindow):
             (self._selecao_3d | frozenset(ids)) if aditivo else frozenset(ids)))
         planta.corteDesenhado.connect(lambda a, b, tipo, h, p=planta: self._criar_corte(p, a, b, tipo, h))
         planta.corteEditado.connect(self._editar_corte)
+        planta.verticeMovido.connect(lambda ident, k, ponto, p=planta: self._mover_vertice(p, ident, k, ponto))
         planta.fonte_lancamento = self._opcoes_do_lancamento
         planta.moverPedido.connect(lambda a, b, p=planta: self._mover(p, a, b))
         planta.copiaBase.connect(lambda ponto, p=planta: self._copia_base(p, ponto))
@@ -1286,6 +1287,19 @@ class JanelaPrincipal(QMainWindow):
                 pilar.angulo, pilar.insercao = op["angulo"], op["insercao"]
             criado = self.inserir_pilar(ajustar_pilar, selecionar=False)
         else:
+            ligada = None
+            planta = self._planta_de_trabalho()
+            pav = next((p for p in planta.edificio.pavimentos if p.id == planta.pavimento_ativo), None) \
+                if planta is not None and planta.edificio is not None else None
+            from estructo.geometria import poligonos as pg
+            no_pilar = planta is not None and any(          # ponta capturada num pilar: vale a captura (revisor m2)
+                f.tipo == "Pilar" and f.camada == "ativo" and pg.ponto_no_poligono(tuple(pontos[-1]), c) != pg.FORA
+                for f in planta.figuras for c in f.contornos)
+            if pav is not None and pav.vigas and not no_pilar:   # 09/11/2026 22h19: liga na viga perpendicular
+                from estructo.geometria.ligacao_vigas import ligar_ponta
+                pontos, k = ligar_ponta(pontos, [(v.pontos, v.b) for v in pav.vigas])
+                ligada = pav.vigas[k].nome if k is not None else None
+
             def ajustar_viga(viga):
                 viga.pontos = [(float(x), float(y)) for x, y in pontos]
                 if op["tem_secao"]:
@@ -1295,7 +1309,8 @@ class JanelaPrincipal(QMainWindow):
         if criado is not None:
             if op["tem_secao"]:                       # só depois do lançamento aceito (revisor m4)
                 self._secao_no_catalogo(op["b"], op["h"], "P" if tipo == "Pilar" else "V")
-            self.statusBar().showMessage(f"{criado.nome} lançado; clique para o próximo (Esc encerra)", 4000)
+            ligacao = f", ligada à {ligada}" if tipo == "Viga" and ligada else ""
+            self.statusBar().showMessage(f"{criado.nome} lançado{ligacao}; clique para o próximo (Esc encerra)", 4000)
 
     def iniciar_bordo(self) -> bool:
         """J.2f (PLA-27): fechamento de bordo por cliques na planta, como a viga (botão direito ou Enter conclui, U
@@ -1633,6 +1648,22 @@ class JanelaPrincipal(QMainWindow):
         if e is None or not ids:
             return False
         return self._executar_dominio(cm.mover(e, ids, b[0] - a[0], b[1] - a[1]))
+
+    def _mover_vertice(self, planta, ident: str, indice: int, ponto) -> bool:
+        """Grip no vértice (09/11/2026): pilar vira poligonal, viga arrasta a extremidade; Ctrl+Z desfaz."""
+        from estructo.modelo import comandos as cm
+        if planta.edificio is None:
+            return False
+        try:
+            dif = cm.mover_vertice(planta.edificio, ident, indice, ponto, planta.pavimento_ativo)
+        except ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            planta.redesenhar()
+            return False
+        ok = self._executar_dominio(dif)
+        if ok:
+            self._selecionar_do_3d(frozenset({ident}))
+        return ok
 
     def copiar_selecao(self) -> bool:
         """Ctrl+Shift+C: pede o ponto base da cópia (clique ou x;y digitado), PLA-41."""

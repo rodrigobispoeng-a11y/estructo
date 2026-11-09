@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — Símbolos de corte e de nível do Eng. Rodrigo (blocos DXF 1:75)
+- Pedido de 20h40/20h41: usar os blocos enviados (símbolo de corte `_CORTEA` e nível da laje em corte), desenhados em
+  cm na escala 1:75, ajustados à escala da vista. Medidas convertidas para mm de papel (cm × 10 / 75) em
+  `SIMBOLO_CORTE_MM` e `SIMBOLO_NIVEL_MM` (`estructo_ui/planta/vista.py`); a planta converte pela escala da vista.
+- Corte: em cada ponta, trecho cheio de 8,1 mm, triângulo cheio de 2,7 × 2,7 mm apontando para a vista e a letra
+  (2,7 mm) entre o triângulo e a ponta. Nível: triângulo vazado 2 × 2 mm com a ponta no topo da laje, haste de 1 mm,
+  chamada de 9 mm e o texto "N: +3,00m" (1,8 mm) alinhado à esquerda na haste.
+- Os blocos (DXF) não entram no repositório: só as medidas, documentadas no código.
+- Capturas `docs/capturas/J.1p-planta_corte_simbolo.png` e `J.1p-planta_corte_nivel.png`.
+
 ## 09/11/2026 — Corte de pé no sentido de leitura, lajes em vista e setas da linha de corte (respostas de 20h22)
 - `corte_rebatido.sinal_de_leitura`: a seção fica de pé como os textos da planta (linha mais horizontal: o de cima é
   +y; mais vertical: lê-se de baixo para cima, o de cima é −x), qualquer que seja a ordem dos cliques. `rebater`,

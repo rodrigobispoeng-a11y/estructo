@@ -179,6 +179,19 @@ def criar(nome: str):
         janela._popup_para_captura, janela._ancora_popup = dialogo, ancora
         janela.statusBar().clearMessage()
         return janela
+    if nome in ("planta_corte_simbolo", "planta_corte_nivel"):   # símbolos do Eng. Rodrigo (blocos 1:75), de perto
+        janela = criar("planta_corte_vista")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        if nome == "planta_corte_simbolo":
+            from PySide6.QtCore import QPointF as Ponto
+            alvo = Ponto(15.0, 1.0)                                      # ponta a da linha de corte
+        else:
+            alvo = next(i for i in planta.cena.items() if i.data(1) == "nivel_corte"
+                        and hasattr(i, "text")).sceneBoundingRect().center()
+        for _ in range(7):
+            planta.zoom_em(planta.canvas.mapFromScene(alvo), 1.4)
+        planta.canvas.centerOn(alvo)
+        return janela
     if nome == "planta_corte_vista":           # J.1p: corte do pavimento com a vista além do plano e a cota do nível
         janela = criar("planta")
         planta = janela.abas_centrais.currentWidget().plantas["Planta"]
@@ -191,9 +204,7 @@ def criar(nome: str):
         janela.resize(1600, 900)
         janela.show()
         planta.enquadrar()
-        centro = planta.caixa_cortes.center()
-        planta.zoom_em(planta.canvas.mapFromScene(centro), 1.1)
-        planta.canvas.centerOn(centro)
+        planta.enquadrar()                              # a planta (com a linha de corte e os símbolos) e o corte
         return janela
     if nome == "planta_corte_grips":           # J.1h: corte do edifício escolhido, na cor da seleção, com os grips
         janela = criar("planta")

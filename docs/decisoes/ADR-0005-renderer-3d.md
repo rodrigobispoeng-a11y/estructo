@@ -1,5 +1,5 @@
 # ADR-0005 — Renderer 3D
-Estado: Aprovado o caminho por Eng. Rodrigo em 08/11/2026 (ensaio VTK × three.js); a escolha final do renderer volta para aprovação com o resultado do ensaio I.2 | Proposto em: 08/11/2026 | Gate: G02
+Estado: Aprovado por Eng. Rodrigo em 09/11/2026: **VTK** (caminho do ensaio aprovado em 08/11/2026) | Proposto em: 08/11/2026 | Gate: G02
 
 ## Problema
 O 3D faz parte do lançamento (PLANEJAMENTO 5) e depois vira o visualizador de armaduras e de
@@ -37,7 +37,12 @@ uma demonstração.
 Ensaio I.2 rodado no Predator em 09/11/2026: `docs/hardware/ensaio-renderer.md`. Os dois candidatos cumprem as
 quatro metas provisórias; o VTK usa menos RAM e a devolve ao descarregar, abre mais rápido e roda sem ponte; o
 three.js atualiza só o trecho editado (no VTK, o lote inteiro). Proposta: VTK com um lote por pavimento e tipo
-(aguarda a aprovação do Eng. Rodrigo).
+
+
+Capturas visuais lado a lado (mesmo edifício, câmeras, cores e luz, com suavização, arestas, oclusão ambiente,
+transparência, corte e seleção) em `docs/hardware/capturas-renderer/`, geradas por `tools/ensaio_renderer/capturas.py`:
+aparência praticamente empatada; em coordenadas UTM o VTK fica correto e o three.js deforma o modelo sem
+deslocamento manual da origem.
 
 O ensaio I.2 mediu:
 
@@ -62,6 +67,12 @@ Fazer o ensaio I.2 com **VTK** e **QWebEngine com three.js** e escolher pelo res
 A inclinação antes do ensaio é o VTK, por rodar no mesmo processo (sem ponte em cada diferença) e
 por já trazer picking, corte e instâncias. Se o VTK falhar numa meta e o three.js não, a escolha
 muda.
+
+## Decisão
+Aprovado pelo Eng. Rodrigo em 09/11/2026 (cartão de decisão): **VTK 9.5.2 dentro do Qt** (`QVTKRenderWindowInteractor`),
+atrás da interface `Cena3D`. Elementos agrupados em lotes (um por pavimento e tipo de elemento), seleção pelo
+`vtkHardwareSelector`, corte por plano no mapper, coordenadas em precisão dupla. O three.js não entra na pilha
+do desktop; se o G14V precisar de visualização no navegador, a escolha é revista lá.
 
 ## Consequências
 - Entra uma dependência grande (VTK ou PySide6-Addons), registrada em `requirements.txt` e em

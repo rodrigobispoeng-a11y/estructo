@@ -6,6 +6,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+VALIDADO por Eng. Rodrigo em 09/11/2026: renderer do ADR-0005 = VTK (cartão de decisão, depois das capturas).
+ADR-0005 aprovado; VTK 9.5.2 e numpy 2.5.3 passam para o `requirements.txt`; I.2 marcada [x]. Próximo: I.3.
+
 ## 09/11/2026 — I.2 (parte 3): capturas visuais VTK × three.js (pedido do Eng. Rodrigo)
 - Pedido: "gere capturas para me ajudar a decidir" (qual tem gráfico melhor e mais preciso, comparando com o
   Trimble Connect). O ensaio de desempenho desenhou cinza chapado, sem arestas e sem suavização; não serve para julgar

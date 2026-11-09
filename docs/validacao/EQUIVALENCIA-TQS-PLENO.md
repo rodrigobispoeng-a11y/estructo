@@ -120,7 +120,7 @@ Legenda da coluna Situação:
 | Elementos inclinados | ✓ | ✓ (`Pilar.inclinado`; viga em rampa) | G05 | modelo (pilar) |
 | Reservatórios: dimensionamento e detalhamento | ✓ | ✓ (catálogo de reservatórios, PLANEJAMENTO 4.4) | G10A | planejado |
 | Blocos de transição | ✓ | ✓ | G10A | novo |
-| Perfis metálicos e mistos | ✓ | ✓ (verificação) | — | novo: sem gate; precisa de norma (NBR 8800) e de decisão de escopo |
+| Perfis metálicos e mistos | ✓ | Atualização futura, depois do software implantado (decisão de 09/11/2026), junto com estruturas de madeira | — | além da meta da primeira versão |
 | Modelos BIM e 3D | ✓ | ✓ (IFC4, 3D) | G02/G03/G15 | planejado |
 | Limite de tamanho de DWG e tarja de versão acadêmica | — | — | — | n/a |
 | Grava DXF | ✓ | ✓ (DXF e DWG, D-04) | G03 | planejado |
@@ -181,9 +181,8 @@ A coluna Pleno só registra que o Pleno é compatível com o Alvest.
   - arranque em separado;
   - escada;
   - blocos de transição;
-  - perfis metálicos e mistos;
   - telas soldadas;
   - radier estaqueado sem detalhamento;
   - interação solo-estrutura simplificada (SISEs).
-- **Além da meta:** fluência e retração na análise (Advanced), estaca inclinada, estaca barrete e radier
+- **Além da meta:** pilares e vigas metálicos e pilares mistos (decisão de 09/11/2026: atualização futura, depois do software implantado, junto com estruturas de madeira), fluência e retração na análise (Advanced), estaca inclinada, estaca barrete e radier
   na interação solo-estrutura continuam possíveis, mas não bloqueiam a equivalência.

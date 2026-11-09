@@ -70,7 +70,7 @@ recursos disponíveis. A tabela de comparação, recurso a recurso, está em
   Eles viram casos de desempenho no G02, no G05A e no G04/G05.
 - Todo recurso marcado no Pleno entra no escopo final; os opcionais do TQS (protensão, sísmica)
   viram funcionalidades opcionais. O que só existe no Advanced ou em outro pacote fica além da meta,
-  sem bloquear a equivalência. É o caso da fluência e retração na análise, do Alvest, das paredes de
+  sem bloquear a equivalência. É o caso dos pilares e vigas metálicos e dos pilares mistos (decisão de 09/11/2026: atualização futura, depois do software implantado, junto com estruturas de madeira), da fluência e retração na análise, do Alvest, das paredes de
   concreto e dos pré-moldados.
 - Recursos que passam a ter gate:
   - análise de conforto;
@@ -79,7 +79,6 @@ recursos disponíveis. A tabela de comparação, recurso a recurso, está em
   - arranque em separado;
   - escada;
   - blocos de transição;
-  - perfis metálicos e mistos (precisa de decisão de escopo e norma);
   - telas soldadas;
   - radier estaqueado sem detalhamento;
   - interação solo-estrutura simplificada (sapatas, tubulões, estacas).

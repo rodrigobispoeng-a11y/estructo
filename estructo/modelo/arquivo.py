@@ -1,0 +1,481 @@
+"""Arquivo de projeto `.estr` (H.5, ADR-0004 aprovado em 08/11/2026). Sem Qt.
+
+O arquivo é um banco SQLite (sqlite.org, "SQLite As An Application File Format"):
+
+- `manifesto`: formato, versão de esquema, unidades (ADR-0001), referencial, norma, revisão;
+- `projeto`, `edificios`, `pavimentos`: os dados de cada nível, sem os elementos;
+- `objetos`: uma linha por elemento físico (pilar, viga, laje, abertura), com tipo, edifício,
+  pavimento, revisão e os dados em JSON. Consulta por pavimento e tipo sem ler o edifício;
+- `diferencas`: as diferenças confirmadas pelo `Historico` (H.2), na ordem;
+- `blobs`: resultados grandes copiados para dentro do arquivo só em "Compactar modelo" (FER-01).
+
+Leitura estrita: a montagem final passa pelo `arquivo_provisorio.de_dicionario`, que recusa campo
+desconhecido; a versão de esquema mais nova que a do programa é erro, nunca adivinhação.
+
+Gravação:
+- `salvar`/`abrir`: arquivo inteiro, gravado num temporário na mesma pasta e trocado pelo final
+  (`os.replace`), para não corromper o original numa queda;
+- `ArquivoProjeto`: arquivo de trabalho local (fora do OneDrive, ADR-0004). `gravar` atualiza, numa
+  transação só, apenas as linhas que mudaram; `salvar` copia o trabalho por `backup()` para um
+  temporário ao lado do destino e troca. Se o programa cair, `recuperar(trabalho)` reabre o que já
+  tinha sido gravado no trabalho.
+
+Migração: uma função por versão em `MIGRACOES`, aplicada numa cópia em memória (o arquivo em disco
+não muda ao abrir). Projeto com folha emitida que precisaria de migração abre só para leitura até o
+usuário confirmar (ADR-0004; PLANEJAMENTO 8.4).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sqlite3
+import tempfile
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+from estructo.modelo import Projeto
+from estructo.modelo import arquivo_provisorio as provisorio
+from estructo.modelo.arquivo_provisorio import ArquivoInvalido
+
+FORMATO = "estructo-projeto"
+VERSAO_ESQUEMA = 1
+EXTENSAO = ".estr"                                # decisão do Eng. Rodrigo, 09/11/2026
+CABECALHO_SQLITE = b"SQLite format 3\x00"
+UNIDADES = {"forca": "kN", "comprimento": "m", "momento": "kN·m", "tensao": "kPa", "material": "MPa",
+            "angulo": "rad"}                          # ADR-0001; a tela converte (tf etc.)
+REFERENCIAL = "X e Y em planta, Z para cima, origem do edifício (MODELO-ANALITICO 2.1)"
+
+ESQUEMA = """
+CREATE TABLE manifesto (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+CREATE TABLE projeto (id TEXT PRIMARY KEY, dados TEXT NOT NULL);
+CREATE TABLE edificios (id TEXT PRIMARY KEY, ordem INTEGER NOT NULL, dados TEXT NOT NULL);
+CREATE TABLE pavimentos (edificio_id TEXT NOT NULL, id TEXT NOT NULL, ordem INTEGER NOT NULL,
+                         dados TEXT NOT NULL, PRIMARY KEY (edificio_id, id));
+CREATE TABLE objetos (edificio_id TEXT NOT NULL, id TEXT NOT NULL, tipo TEXT NOT NULL, pavimento_id TEXT,
+                      ordem INTEGER NOT NULL, revisao INTEGER NOT NULL, dados TEXT NOT NULL,
+                      PRIMARY KEY (edificio_id, id));
+CREATE INDEX objetos_por_pavimento ON objetos (edificio_id, pavimento_id, tipo);
+CREATE TABLE diferencas (seq INTEGER PRIMARY KEY AUTOINCREMENT, revisao INTEGER NOT NULL,
+                         edificio_id TEXT NOT NULL, descricao TEXT NOT NULL, dados TEXT NOT NULL);
+CREATE TABLE blobs (nome TEXT PRIMARY KEY, hash TEXT NOT NULL, dados BLOB NOT NULL);
+"""
+
+# versão v -> função que leva o banco da v para a v+1 (nenhuma ainda: o esquema 1 é o primeiro)
+MIGRACOES: dict[int, Callable[[sqlite3.Connection], None]] = {}
+
+_LISTAS_PAVIMENTO = (("vigas", "Viga"), ("lajes", "Laje"), ("aberturas", "Abertura"))
+
+
+def _texto(valor: Any) -> str:
+    return json.dumps(valor, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+# --- decomposição do projeto em linhas ------------------------------------------------------------
+class _Linhas(dict):
+    """Dicionário que recusa chave repetida: ID repetido nunca some em silêncio ao salvar."""
+
+    def __init__(self, tabela: str) -> None:
+        super().__init__()
+        self.tabela = tabela
+
+    def __setitem__(self, chave, valor) -> None:
+        if chave in self:
+            raise ArquivoInvalido(f"ID repetido em {self.tabela}: {chave}; corrija antes de salvar")
+        super().__setitem__(chave, valor)
+
+
+def _linhas(projeto: Projeto) -> dict[str, dict[tuple, tuple]]:
+    """{tabela: {chave: valores}}; os valores não incluem a chave. Falha (ValueError) antes de gravar
+    qualquer coisa se algum número não for finito ou se um ID se repetir."""
+    bruto = asdict(projeto)
+    edificios = bruto.pop("edificios")
+    linhas: dict[str, dict[tuple, tuple]] = {t: _Linhas(t) for t in ("projeto", "edificios", "pavimentos", "objetos")}
+    linhas["projeto"][(projeto.id,)] = (_texto(bruto),)
+    for i, e in enumerate(edificios):
+        eid = e["id"]
+        pavimentos, pilares = e.pop("pavimentos"), e.pop("pilares")
+        linhas["edificios"][(eid,)] = (i, _texto(e))
+        for k, pl in enumerate(pilares):
+            linhas["objetos"][(eid, pl["id"])] = ("Pilar", None, k, pl["revisao"], _texto(pl))
+        for k, p in enumerate(pavimentos):
+            for lista, tipo in _LISTAS_PAVIMENTO:
+                for j, obj in enumerate(p.pop(lista)):
+                    linhas["objetos"][(eid, obj["id"])] = (tipo, p["id"], j, obj["revisao"], _texto(obj))
+            linhas["pavimentos"][(eid, p["id"])] = (k, _texto(p))
+    return linhas
+
+
+_COLUNAS = {"projeto": (("id",), ("dados",)),
+            "edificios": (("id",), ("ordem", "dados")),
+            "pavimentos": (("edificio_id", "id"), ("ordem", "dados")),
+            "objetos": (("edificio_id", "id"), ("tipo", "pavimento_id", "ordem", "revisao", "dados"))}
+
+
+def _ler_linhas(con: sqlite3.Connection) -> dict[str, dict[tuple, tuple]]:
+    saida = {}
+    for tabela, (chave, valores) in _COLUNAS.items():
+        cols = ", ".join(chave + valores)
+        saida[tabela] = {tuple(r[:len(chave)]): tuple(r[len(chave):])
+                         for r in con.execute(f"SELECT {cols} FROM {tabela}")}
+    return saida
+
+
+def _montar(con: sqlite3.Connection) -> Projeto:
+    try:
+        linhas = _ler_linhas(con)
+    except sqlite3.Error as erro:
+        raise ArquivoInvalido(f"arquivo de projeto incompleto: {erro}") from erro
+    try:
+        if len(linhas["projeto"]) != 1:
+            raise ArquivoInvalido("o arquivo deve ter exatamente um projeto")
+        (dados_projeto,), = linhas["projeto"].values()
+        bruto = json.loads(dados_projeto)
+        objetos: dict[tuple, list] = {}
+        for (eid, _), (tipo, pav, ordem, _rev, dados) in linhas["objetos"].items():
+            objetos.setdefault((eid, pav, tipo), []).append((ordem, json.loads(dados)))
+        def lista(eid, pav, tipo):
+            return [d for _, d in sorted(objetos.pop((eid, pav, tipo), []), key=lambda x: x[0])]
+        pav_por_edificio: dict[str, list] = {}
+        for (eid, _), (ordem, dados) in linhas["pavimentos"].items():
+            pav_por_edificio.setdefault(eid, []).append((ordem, json.loads(dados)))
+        edificios = []
+        for (eid,), (_, dados) in sorted(linhas["edificios"].items(), key=lambda x: x[1][0]):
+            e = json.loads(dados)
+            e["pilares"] = lista(eid, None, "Pilar")
+            e["pavimentos"] = []
+            for _, p in sorted(pav_por_edificio.pop(eid, []), key=lambda x: x[0]):
+                for nome, tipo in _LISTAS_PAVIMENTO:
+                    p[nome] = lista(eid, p.get("id"), tipo)
+                e["pavimentos"].append(p)
+            edificios.append(e)
+    except (json.JSONDecodeError, TypeError, AttributeError) as erro:
+        raise ArquivoInvalido(f"conteúdo inválido: {erro}") from erro
+    if objetos or pav_por_edificio:
+        raise ArquivoInvalido("há elementos ou pavimentos sem edifício ou sem pavimento no arquivo")
+    bruto["edificios"] = edificios
+    return provisorio.de_dicionario({"formato": provisorio.FORMATO, "versao_formato": provisorio.VERSAO_FORMATO,
+                                     "projeto": bruto})
+
+
+# --- manifesto, esquema e migração ----------------------------------------------------------------
+def _manifesto(projeto: Projeto) -> dict[str, str]:
+    return {"formato": FORMATO, "versao_esquema": str(VERSAO_ESQUEMA), "unidades": _texto(UNIDADES),
+            "referencial": REFERENCIAL, "norma": projeto.norma, "revisao": str(projeto.revisao),
+            "sqlite": sqlite3.sqlite_version}
+
+
+def _criar_esquema(con: sqlite3.Connection) -> None:
+    con.executescript(ESQUEMA)
+
+
+def _versao(con: sqlite3.Connection) -> int:
+    try:
+        linhas = dict(con.execute("SELECT chave, valor FROM manifesto"))
+    except sqlite3.DatabaseError as erro:
+        raise ArquivoInvalido(f"não é um arquivo de projeto do Estructo: {erro}") from erro
+    if linhas.get("formato") != FORMATO:
+        raise ArquivoInvalido("não é um arquivo de projeto do Estructo")
+    try:
+        return int(linhas.get("versao_esquema", ""))
+    except ValueError as erro:
+        raise ArquivoInvalido("versão de esquema ilegível") from erro
+
+
+def _migrar(con: sqlite3.Connection) -> int:
+    """Leva o banco (uma cópia em memória) até a versão atual; devolve a versão de origem."""
+    origem = versao = _versao(con)
+    if versao > VERSAO_ESQUEMA:
+        raise ArquivoInvalido(f"esquema {versao} é mais novo que o deste programa ({VERSAO_ESQUEMA}); "
+                              "atualize o Estructo")
+    while versao < VERSAO_ESQUEMA:
+        if versao not in MIGRACOES:
+            raise ArquivoInvalido(f"sem migração do esquema {versao} para {versao + 1}")
+        with con:
+            MIGRACOES[versao](con)
+            versao += 1
+            con.execute("UPDATE manifesto SET valor = ? WHERE chave = 'versao_esquema'", (str(versao),))
+    return origem
+
+
+def _tem_emissao(projeto: Projeto) -> bool:
+    from estructo.modelo.emissao import ATUALIZAR, EMITIDA
+    return any(f.status in (EMITIDA, ATUALIZAR) for e in projeto.edificios for f in e.folhas)
+
+
+def e_sqlite(caminho: str | os.PathLike) -> bool:
+    try:
+        with open(caminho, "rb") as f:
+            return f.read(len(CABECALHO_SQLITE)) == CABECALHO_SQLITE
+    except OSError:
+        return False
+
+
+# --- abrir e salvar o arquivo inteiro -------------------------------------------------------------
+@dataclass(frozen=True)
+class Aberto:
+    projeto: Projeto
+    origem: str                 # "estructo", "json_provisorio"
+    esquema_original: int       # versão de esquema lida do disco (0 no JSON provisório)
+    somente_leitura: bool       # emissão registrada e migração não confirmada
+
+
+def _copiar_para_memoria(caminho: Path) -> sqlite3.Connection:
+    """Cópia em memória do arquivo. Sem URI (caminho com #, ? ou % fica intacto) e sem modo só leitura,
+    para o SQLite poder desfazer uma transação interrompida por queda (journal pendente) antes de ler."""
+    if not e_sqlite(caminho):
+        raise ArquivoInvalido(f"não é um arquivo de projeto do Estructo: {caminho}")
+    try:
+        origem = sqlite3.connect(caminho)
+    except sqlite3.Error as erro:
+        raise ArquivoInvalido(f"não foi possível ler: {erro}") from erro
+    memoria = sqlite3.connect(":memory:")
+    try:
+        origem.backup(memoria)
+    except sqlite3.DatabaseError as erro:
+        memoria.close()
+        raise ArquivoInvalido(f"não é um arquivo de projeto do Estructo: {erro}") from erro
+    finally:
+        origem.close()
+    return memoria
+
+
+def _abrir_em_memoria(caminho: Path, confirmar_migracao: bool) -> tuple[sqlite3.Connection, Aberto]:
+    con = _copiar_para_memoria(caminho)
+    try:
+        origem = _migrar(con)
+        projeto = _montar(con)
+    except BaseException:
+        con.close()
+        raise
+    migrou = origem < VERSAO_ESQUEMA
+    return con, Aberto(projeto, "estructo", origem, migrou and not confirmar_migracao and _tem_emissao(projeto))
+
+
+def abrir_detalhado(caminho: str | os.PathLike, confirmar_migracao: bool = False) -> Aberto:
+    caminho = Path(caminho)
+    if not e_sqlite(caminho):                      # JSON provisório (C.1): importa mantendo os IDs
+        if not caminho.is_file():
+            raise FileNotFoundError(caminho)
+        try:
+            return Aberto(provisorio.abrir(caminho), "json_provisorio", 0, False)
+        except UnicodeDecodeError as erro:
+            raise ArquivoInvalido("não é um arquivo de projeto do Estructo") from erro
+    con, aberto = _abrir_em_memoria(caminho, confirmar_migracao)
+    con.close()
+    return aberto
+
+
+def abrir(caminho: str | os.PathLike) -> Projeto:
+    return abrir_detalhado(caminho).projeto
+
+
+def _escrever_linhas(con: sqlite3.Connection, linhas: dict[str, dict[tuple, tuple]]) -> None:
+    for tabela, (chave, valores) in _COLUNAS.items():
+        cols = chave + valores
+        con.executemany(f"INSERT INTO {tabela} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                        [k + v for k, v in linhas[tabela].items()])
+
+
+def _trocar_atomicamente(destino: Path, escrever: Callable[[Path], None]) -> Path:
+    """Escreve num temporário na pasta do destino e troca. Em qualquer falha o destino fica como estava."""
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    descritor, nome = tempfile.mkstemp(dir=destino.parent, prefix=destino.name + ".", suffix=".tmp")
+    os.close(descritor)
+    temporario = Path(nome)
+    try:
+        temporario.unlink()                         # o SQLite cria o arquivo do zero
+        escrever(temporario)
+        os.replace(temporario, destino)
+    except BaseException:
+        for resto in (temporario, Path(f"{temporario}-journal")):
+            resto.unlink(missing_ok=True)
+        raise
+    return destino
+
+
+def _novo_banco(caminho: Path, projeto: Projeto, linhas: dict, diferencas: list[tuple] = ()) -> None:
+    con = sqlite3.connect(caminho)
+    try:
+        with con:
+            _criar_esquema(con)
+            con.executemany("INSERT INTO manifesto VALUES (?, ?)", _manifesto(projeto).items())
+            _escrever_linhas(con, linhas)
+            con.executemany("INSERT INTO diferencas (revisao, edificio_id, descricao, dados) VALUES (?, ?, ?, ?)",
+                            diferencas)
+    finally:
+        con.close()
+
+
+def salvar(projeto: Projeto, caminho: str | os.PathLike) -> Path:
+    """Grava o projeto inteiro de forma atômica."""
+    linhas = _linhas(projeto)                      # falha aqui não toca o disco
+    return _trocar_atomicamente(Path(caminho), lambda tmp: _novo_banco(tmp, projeto, linhas))
+
+
+# --- arquivo de trabalho (gravação incremental e recuperação) -------------------------------------
+@dataclass(frozen=True)
+class Gravacao:
+    inseridas: int
+    alteradas: int
+    apagadas: int
+
+    @property
+    def total(self) -> int:
+        return self.inseridas + self.alteradas + self.apagadas
+
+
+def _linha_diferenca(projeto: Projeto, dif) -> tuple:
+    return (projeto.revisao, dif.edificio_id, dif.descricao, _texto(asdict(dif)))
+
+
+class ArquivoProjeto:
+    """Arquivo de trabalho local de um projeto aberto. `gravar` depois de cada comando confirmado
+    (só as linhas que mudaram); `salvar` copia para o destino do usuário."""
+
+    def __init__(self, trabalho: Path, destino: Path | None, con: sqlite3.Connection) -> None:
+        self.trabalho, self.destino, self._con = trabalho, destino, con
+        self._linhas = _ler_linhas(con)
+
+    @classmethod
+    def criar(cls, projeto: Projeto, trabalho: str | os.PathLike,
+              destino: str | os.PathLike | None = None) -> "ArquivoProjeto":
+        trabalho = Path(trabalho)
+        trabalho.unlink(missing_ok=True)
+        trabalho.parent.mkdir(parents=True, exist_ok=True)
+        _novo_banco(trabalho, projeto, _linhas(projeto))
+        return cls(trabalho, Path(destino) if destino else None, sqlite3.connect(trabalho))
+
+    @classmethod
+    def de_arquivo(cls, destino: str | os.PathLike, trabalho: str | os.PathLike,
+                   confirmar_migracao: bool = False) -> tuple["ArquivoProjeto", Aberto]:
+        """Abre o arquivo do usuário e faz dele o arquivo de trabalho por `backup()` (já migrado): o
+        histórico de diferenças e os resultados guardados continuam no trabalho e voltam no salvar."""
+        destino, trabalho = Path(destino), Path(trabalho)
+        if not e_sqlite(destino):
+            aberto = abrir_detalhado(destino, confirmar_migracao)
+            return cls.criar(aberto.projeto, trabalho), aberto
+        memoria, aberto = _abrir_em_memoria(destino, confirmar_migracao)
+        try:
+            trabalho.unlink(missing_ok=True)
+            trabalho.parent.mkdir(parents=True, exist_ok=True)
+            alvo = sqlite3.connect(trabalho)
+            memoria.backup(alvo)
+        finally:
+            memoria.close()
+        arquivo = cls(trabalho, destino, alvo)
+        # a referência das próximas gravações é o projeto como o programa o tem (números já normalizados
+        # pela leitura), não o texto antigo das linhas: sem isso, 0 gravado como int contaria como mudança
+        arquivo._linhas = _linhas(aberto.projeto)
+        return arquivo, aberto
+
+    def gravar(self, projeto: Projeto, diferencas=()) -> Gravacao:
+        """Uma transação: linhas novas, alteradas e apagadas, mais as diferenças confirmadas."""
+        novas = _linhas(projeto)
+        ins = alt = apg = 0
+        with self._con:
+            for tabela, (chave, valores) in _COLUNAS.items():
+                antes, depois = self._linhas[tabela], novas[tabela]
+                where = " AND ".join(f"{c} = ?" for c in chave)
+                for k in antes.keys() - depois.keys():
+                    self._con.execute(f"DELETE FROM {tabela} WHERE {where}", k)
+                    apg += 1
+                for k, v in depois.items():
+                    if k not in antes:
+                        cols = chave + valores
+                        self._con.execute(f"INSERT INTO {tabela} ({', '.join(cols)}) "
+                                          f"VALUES ({', '.join('?' * len(cols))})", k + v)
+                        ins += 1
+                    elif antes[k] != v:
+                        sets = ", ".join(f"{c} = ?" for c in valores)
+                        self._con.execute(f"UPDATE {tabela} SET {sets} WHERE {where}", v + k)
+                        alt += 1
+            self._con.executemany("INSERT OR REPLACE INTO manifesto VALUES (?, ?)", _manifesto(projeto).items())
+            self._con.executemany("INSERT INTO diferencas (revisao, edificio_id, descricao, dados) VALUES (?, ?, ?, ?)",
+                                  [_linha_diferenca(projeto, d) for d in diferencas])
+        self._linhas = novas
+        return Gravacao(ins, alt, apg)
+
+    def diferencas(self) -> list[dict]:
+        return [{"seq": s, "revisao": r, "edificio_id": e, "descricao": d, "dados": json.loads(t)}
+                for s, r, e, d, t in self._con.execute(
+                    "SELECT seq, revisao, edificio_id, descricao, dados FROM diferencas ORDER BY seq")]
+
+    def salvar(self, destino: str | os.PathLike | None = None) -> Path:
+        destino = Path(destino) if destino else self.destino
+        if destino is None:
+            raise ValueError("sem destino para salvar")
+
+        def copiar(tmp: Path) -> None:
+            alvo = sqlite3.connect(tmp)
+            try:
+                self._con.backup(alvo)
+            finally:
+                alvo.close()
+        _trocar_atomicamente(destino, copiar)
+        self.destino = destino
+        return destino
+
+    def fechar(self, apagar_trabalho: bool = True) -> None:
+        self._con.close()
+        if apagar_trabalho:
+            self.trabalho.unlink(missing_ok=True)
+
+
+def recuperar(trabalho: str | os.PathLike) -> Projeto:
+    """Depois de uma queda: o projeto como estava na última gravação do arquivo de trabalho."""
+    return abrir(trabalho)
+
+
+# --- compactar e restaurar (FER-01, G.15) ---------------------------------------------------------
+def compactar(caminho: str | os.PathLike, pasta_resultados: str | os.PathLike | None,
+              destino: str | os.PathLike) -> Path:
+    """Cópia única e transportável: o projeto com os arquivos de resultado (`*.npy` da pasta ao lado)
+    guardados na tabela `blobs`, identificados pelo SHA-256 do conteúdo."""
+    con = _copiar_para_memoria(Path(caminho))
+    try:
+        _migrar(con)
+        if pasta_resultados and Path(pasta_resultados).is_dir():
+            with con:
+                for arquivo in sorted(Path(pasta_resultados).glob("*.npy")):
+                    dados = arquivo.read_bytes()
+                    con.execute("INSERT OR REPLACE INTO blobs (nome, hash, dados) VALUES (?, ?, ?)",
+                                (arquivo.name, hashlib.sha256(dados).hexdigest(), dados))
+
+        def escrever(tmp: Path) -> None:
+            con.execute("VACUUM INTO ?", (str(tmp),))
+        return _trocar_atomicamente(Path(destino), escrever)
+    finally:
+        con.close()
+
+
+def restaurar(caminho: str | os.PathLike, pasta_resultados: str | os.PathLike) -> list[Path]:
+    """Extrai os resultados guardados por `compactar` para a pasta de trabalho, conferindo o hash."""
+    con = _copiar_para_memoria(Path(caminho))
+    try:
+        _versao(con)
+        linhas = list(con.execute("SELECT hash, nome, dados FROM blobs ORDER BY nome"))
+    except sqlite3.Error as erro:
+        raise ArquivoInvalido(f"arquivo de projeto incompleto: {erro}") from erro
+    finally:
+        con.close()
+    for h, nome, dados in linhas:              # confere tudo antes de escrever qualquer arquivo
+        if not _nome_de_resultado_valido(nome):
+            raise ArquivoInvalido(f"nome de resultado inválido: {nome!r}")
+        if hashlib.sha256(dados).hexdigest() != h:
+            raise ArquivoInvalido(f"resultado {nome} corrompido (hash não confere)")
+    pasta = Path(pasta_resultados)
+    pasta.mkdir(parents=True, exist_ok=True)
+    saida = []
+    for _, nome, dados in linhas:
+        alvo = pasta / nome
+        alvo.write_bytes(dados)
+        saida.append(alvo)
+    return saida
+
+
+def _nome_de_resultado_valido(nome) -> bool:
+    """Só um nome simples terminado em .npy: sem pasta, sem `..`, sem fluxo alternativo do NTFS (`:`)."""
+    return (isinstance(nome, str) and nome.endswith(".npy") and len(nome) > 4
+            and not any(c in nome for c in '/\\:*?"<>|\0') and nome not in (".", ".."))

@@ -85,7 +85,8 @@ def test_salvar_e_abrir(janela, tmp_path, monkeypatch):
     monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (destino, "")))
     janela.definir_projeto(Projeto(obra=Obra("Aurora")))
     assert janela.registro.executar("projeto.salvar") is None
-    salvo = destino + arquivo_provisorio.EXTENSAO
+    from estructo.modelo import arquivo as arquivo_projeto
+    salvo = destino + arquivo_projeto.EXTENSAO
     assert janela.caminho_projeto == salvo
     assert janela.pilha_desfazer.isClean() and "*" not in janela.barra_topo.titulo.text()
     assert "incompleto" in janela.statusBar().currentMessage()   # sem pavimentos ainda

@@ -11,8 +11,8 @@ identificadas como "em construção".
 """
 from __future__ import annotations
 
+import sqlite3
 from datetime import date
-
 from pathlib import Path
 
 from PySide6.QtCore import QModelIndex, QSettings, QSize, Qt, QTimer
@@ -28,6 +28,7 @@ import shiboken6
 import estructo
 from estructo import funcionalidades as fn
 from estructo.modelo import ERRO, Projeto, validar
+from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
 from estructo.modelo.emissao import da_planta
 from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
@@ -1429,17 +1430,31 @@ class JanelaPrincipal(QMainWindow):
             return False
         if caminho is None:
             caminho, _ = QFileDialog.getOpenFileName(
-                self, "Abrir projeto", self.preferencias.pasta_projetos, f"Projeto Estructo (*{arquivo_provisorio.EXTENSAO});;JSON (*.json)")
+                self, "Abrir projeto", self.preferencias.pasta_projetos,
+                f"Projeto Estructo (*{arquivo_projeto.EXTENSAO} *{arquivo_provisorio.EXTENSAO});;JSON (*.json)")
             if not caminho:
                 return False
         try:
-            projeto = arquivo_provisorio.abrir(caminho)
-        except (OSError, arquivo_provisorio.ArquivoInvalido) as erro:
+            aberto = arquivo_projeto.abrir_detalhado(caminho)
+            if aberto.somente_leitura:   # emissão registrada e esquema antigo (ADR-0004)
+                resposta = QMessageBox.question(
+                    self, "Migrar projeto emitido",
+                    f"{caminho}\n\nO projeto tem folhas emitidas e foi gravado numa versão anterior do arquivo. "
+                    "Migrar para a versão atual? O arquivo em disco só muda quando você salvar.")
+                if resposta != QMessageBox.StandardButton.Yes:
+                    return False
+                aberto = arquivo_projeto.abrir_detalhado(caminho, confirmar_migracao=True)
+        except (OSError, sqlite3.Error, arquivo_provisorio.ArquivoInvalido) as erro:
             QMessageBox.critical(self, "Não foi possível abrir", f"{caminho}\n\n{erro}")
             return False
+        projeto = aberto.projeto
         from estructo.modelo import completar_criterios_dos_edificios
         criados = completar_criterios_dos_edificios(projeto)   # projetos anteriores a 07/11/2026
-        self.definir_projeto(projeto, caminho)
+        # JSON provisório: importado com os mesmos IDs; o primeiro Salvar pede o nome do .estr
+        self.definir_projeto(projeto, caminho if aberto.origem == "estructo" else None)
+        if aberto.origem == "json_provisorio":
+            self.lista_comandos.addItem(f"Projeto importado do formato provisório: {Path(caminho).name}. "
+                                        f"Salve como {arquivo_projeto.EXTENSAO}.")
         from estructo_ui import recentes as rec
         rec.registrar(self.configuracoes, projeto, str(caminho))
         if criados:
@@ -1469,15 +1484,15 @@ class JanelaPrincipal(QMainWindow):
         caminho = self.caminho_projeto
         if como or caminho is None:
             sugestao = str(Path(self.preferencias.pasta_projetos or ".")
-                           / ((self.projeto.obra.nome or "projeto") + arquivo_provisorio.EXTENSAO))
+                           / ((self.projeto.obra.nome or "projeto") + arquivo_projeto.EXTENSAO))
             caminho, _ = QFileDialog.getSaveFileName(
-                self, "Salvar projeto", sugestao, f"Projeto Estructo (*{arquivo_provisorio.EXTENSAO})")
+                self, "Salvar projeto", sugestao, f"Projeto Estructo (*{arquivo_projeto.EXTENSAO})")
             if not caminho:
                 return False
-            if not caminho.endswith(".json"):
-                caminho += arquivo_provisorio.EXTENSAO
+            if not caminho.endswith(arquivo_projeto.EXTENSAO):
+                caminho += arquivo_projeto.EXTENSAO
         try:
-            arquivo_provisorio.salvar(self.projeto, caminho)
+            arquivo_projeto.salvar(self.projeto, caminho)
         except (OSError, ValueError) as erro:
             QMessageBox.critical(self, "Não foi possível salvar", f"{caminho}\n\n{erro}")
             return False
@@ -1554,6 +1569,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("documentacao.lista_emissao", self.editar_lista_emissao)
         r.definir_acao("documentacao.memorial", self.abrir_memorial)
         r.definir_acao("documentacao.criterios_pranchas", self.editar_criterios_pranchas)   # D.2O.3
+        r.definir_acao("ferramentas.compactar", lambda: self.compactar_modelo())      # FER-01 (H.5)
+        r.definir_acao("ferramentas.restaurar", lambda: self.restaurar_modelo())
         r.definir_acao("analise.processar", self.processar)
         r.definir_acao("modelo.processar_pavimento", lambda: self.processar(so_pavimento=True))
         r.funcionalidade_ligada = self.ribbon.disponivel
@@ -2008,6 +2025,47 @@ class JanelaPrincipal(QMainWindow):
         self.lista_processamento.addItem(janela.descricao())
         self.painel_processamento.show()
         self.painel_processamento.raise_()
+        return True
+
+    def compactar_modelo(self, destino: str | None = None) -> Path | None:
+        """Cópia única para enviar ou arquivar (FER-01): o projeto salvo, com os resultados da pasta ao lado."""
+        if self.projeto is None or self.caminho_projeto is None or not self.pilha_desfazer.isClean():
+            QMessageBox.information(self, "Compactar modelo", "Salve o projeto antes de compactar.")
+            return None
+        origem = Path(self.caminho_projeto)
+        if destino is None:
+            destino, _ = QFileDialog.getSaveFileName(
+                self, "Compactar modelo", str(origem.with_name(origem.stem + "-compactado" + arquivo_projeto.EXTENSAO)),
+                f"Projeto Estructo (*{arquivo_projeto.EXTENSAO})")
+            if not destino:
+                return None
+        resultados = origem.with_name(origem.stem + "-resultados")
+        try:
+            saida = arquivo_projeto.compactar(origem, resultados, destino)
+        except (OSError, sqlite3.Error, arquivo_provisorio.ArquivoInvalido) as erro:
+            QMessageBox.critical(self, "Não foi possível compactar", f"{destino}\n\n{erro}")
+            return None
+        self.statusBar().showMessage(f"Modelo compactado: {saida}", 6000)
+        return saida
+
+    def restaurar_modelo(self, caminho: str | None = None) -> bool:
+        """Abre um modelo compactado e devolve os resultados guardados nele à pasta ao lado (FER-01)."""
+        if caminho is None:
+            caminho, _ = QFileDialog.getOpenFileName(
+                self, "Restaurar modelo", self.preferencias.pasta_projetos, f"Projeto Estructo (*{arquivo_projeto.EXTENSAO})")
+            if not caminho:
+                return False
+        origem = Path(caminho)
+        if not self.pode_descartar_alteracoes():
+            return False
+        try:
+            extraidos = arquivo_projeto.restaurar(origem, origem.with_name(origem.stem + "-resultados"))
+        except (OSError, sqlite3.Error, arquivo_provisorio.ArquivoInvalido) as erro:
+            QMessageBox.critical(self, "Não foi possível restaurar", f"{caminho}\n\n{erro}")
+            return False
+        if not self.abrir_projeto(str(origem)):
+            return False
+        self.lista_comandos.addItem(f"Modelo restaurado: {origem.name} ({len(extraidos)} arquivo(s) de resultado)")
         return True
 
     def _comando_em_construcao(self, id_comando: str) -> None:

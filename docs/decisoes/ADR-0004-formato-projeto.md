@@ -1,5 +1,5 @@
 # ADR-0004 — Formato do arquivo de projeto
-Estado: Aprovado por Eng. Rodrigo em 08/11/2026 | Proposto em: 08/11/2026 | Gate: G01
+Estado: Aprovado por Eng. Rodrigo em 08/11/2026; extensão `.estr` escolhida em 09/11/2026 (no lugar de `.estructo`) | Proposto em: 08/11/2026 | Gate: G01
 
 ## Problema
 Hoje o projeto é gravado em JSON provisório (`estructo/modelo/arquivo_provisorio.py`), um arquivo

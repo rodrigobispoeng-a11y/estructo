@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — I.5 (parte 2): latências medidas no Predator
+- `docs/hardware/latencias-vista3d.md`: RTX 3070, duas vistas 3D em 1600 × 900, edifício de 579 prismas. Todos os
+  cenários dentro dos limites provisórios, pelo p95: edição de viga pelo Propriedades 39 ms (limite 100), Ctrl+Z
+  51 ms (100), pavimento inteiro movido 83 ms (500, D-28), viga de tipo com 20 repetições 38 ms (500), seleção depois
+  de corte 6 ms no acerto, 5 ms pelo raio e 19 ms no vazio (100), 30/30 acertos em cada.
+- A primeira rodada travou de madrugada (caixa "Salvar alterações?" fora da tela, PR #82); o relatório passou a dizer a
+  placa de vídeo (PR #83), porque o notebook tem a Intel integrada e a RTX.
+- I.5 marcada [x]. Próximo: I.6 (G.2 parcial: janela própria, cor e transparência; depois o aceite do G02).
+
 ## 09/11/2026 — I.5 (parte 1): ensaio de latências da vista 3D
 - `tools/ensaio_vista3d/latencias.py`: mede no caminho real, pela `JanelaPrincipal` com as duas vistas 3D abertas
   (Estrutura 3D e janela 3D do modelador em "Planta e 3D"), cada quadro até a GPU terminar (`WaitForCompletion`), em

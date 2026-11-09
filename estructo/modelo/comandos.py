@@ -186,10 +186,11 @@ def aplicar_propriedades(edificio, origem_id: str, destinos: Iterable[str]) -> D
         for nome in campos:
             setattr(depois, nome, copy.deepcopy(getattr(origem, nome)))
         if tipo == "Pilar":                    # seção das plantas que os dois têm
-            secoes = {lc.pavimento_id: (lc.b, lc.h) for lc in origem.lances}
+            secoes = {lc.pavimento_id: (lc.b, lc.h, lc.poligono) for lc in origem.lances}
             for lc in depois.lances:
-                if lc.pavimento_id in secoes:
-                    lc.b, lc.h = secoes[lc.pavimento_id]
+                if lc.pavimento_id in secoes:          # o polígono (relativo a x;y) vai junto (D-42)
+                    lc.b, lc.h, pol = secoes[lc.pavimento_id]
+                    lc.poligono = list(pol) if pol else None
         if depois != obj:
             entradas.append(Entrada(ident, t, pav_id, antes=copy.deepcopy(obj), depois=depois))
     return Diferenca(f"Aplicar propriedades de {origem.nome}", edificio.id, alterados=tuple(entradas))
@@ -206,6 +207,8 @@ def fixar_canto_pilar(edificio, pilar_id: str, canto: str, pavimento_id: str) ->
     lance = pilar.lance(pavimento_id) or (pilar.lances[0] if pilar.lances else None)
     if lance is None:
         raise ComandoRecusado(f"{pilar.nome} sem seção nesta planta")
+    if any(lc.poligono for lc in pilar.lances):     # D-42: o polígono é relativo a x;y; mudar x;y moveria a seção
+        raise ComandoRecusado(f"{pilar.nome} é poligonal: o ponto fixo vale só para a seção retangular")
     (f0x, f0y), (f1x, f1y) = _CANTOS[pilar.insercao], _CANTOS[canto]
     u, v = (f1x - f0x) * lance.b, (f1y - f0y) * lance.h          # do ponto atual ao novo, nos eixos locais
     c, s_ = math.cos(pilar.angulo), math.sin(pilar.angulo)

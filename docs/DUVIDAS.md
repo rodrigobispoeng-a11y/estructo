@@ -545,8 +545,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Data: 09/11/2026. Pedido das 22h18 (arrastar o vértice do pilar o torna poligonal).
 - O polígono fica em cada lance, em m relativos ao ponto de inserção (x; y), nos eixos globais; o arrasto altera a
   seção da planta e todos os lances com a mesma seção (b, h, polígono), como o escopo padrão do painel Propriedades.
-- b e h continuam guardados (a seção retangular de origem) e não valem enquanto houver polígono; o painel ainda edita
-  b e h sem mexer no polígono. A planta escreve a área ("A=1200 cm²") no lugar de b/h.
+- b e h continuam guardados (a seção retangular de origem) e não valem enquanto houver polígono. Digitar b ou h no
+  painel volta a seção a retangular (nos lances do escopo); "Aplicar propriedades" leva o polígono junto; o ponto fixo
+  (PLA-42) é recusado no pilar poligonal; o ângulo e o F4 não agem no polígono. A planta escreve a área
+  ("A=1200 cm²") no lugar de b/h. A viga cuja ponta fica num pilar não é puxada para a viga perpendicular (D-43).
 - Ainda sem modelo analítico nem dimensionamento de pilar; quando entrarem, o pilar poligonal pede as propriedades
   da seção pelo polígono (área, inércias, centroide), não por b × h. Hipótese conservadora até lá: nenhuma tela mostra
   resultado de pilar poligonal.

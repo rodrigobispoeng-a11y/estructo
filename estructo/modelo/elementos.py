@@ -230,12 +230,17 @@ def alterar_secao(pilar: Pilar, pavimento_id: str, b: float | None = None, h: fl
     atual = pilar.lance(pavimento_id)
     if atual is None:
         raise KeyError(f"{pilar.nome} não passa pela planta {pavimento_id}")
-    alvos = [atual] if escopo == "atual" else [lc for lc in pilar.lances if (lc.b, lc.h) == (atual.b, atual.h)]
+    alvos = [atual] if escopo == "atual" else [lc for lc in pilar.lances
+                                               if (lc.b, lc.h, lc.poligono) == (atual.b, atual.h, atual.poligono)]
     for lc in alvos:
         if b is not None:
             lc.b = b
         if h is not None:
             lc.h = h
+        if b is not None or h is not None:     # D-42: b × h digitados voltam a seção a retangular
+            lc.poligono = None
+    if pilar.forma == "Poligonal" and not any(lc.poligono for lc in pilar.lances):
+        pilar.forma = FORMAS_PILAR[0]
     return [lc.pavimento_id for lc in alvos]
 
 

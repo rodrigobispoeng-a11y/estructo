@@ -1291,7 +1291,11 @@ class JanelaPrincipal(QMainWindow):
             planta = self._planta_de_trabalho()
             pav = next((p for p in planta.edificio.pavimentos if p.id == planta.pavimento_ativo), None) \
                 if planta is not None and planta.edificio is not None else None
-            if pav is not None and pav.vigas:          # 09/11/2026 22h19: a ponta final liga na viga perpendicular
+            from estructo.geometria import poligonos as pg
+            no_pilar = planta is not None and any(          # ponta capturada num pilar: vale a captura (revisor m2)
+                f.tipo == "Pilar" and f.camada == "ativo" and pg.ponto_no_poligono(tuple(pontos[-1]), c) != pg.FORA
+                for f in planta.figuras for c in f.contornos)
+            if pav is not None and pav.vigas and not no_pilar:   # 09/11/2026 22h19: liga na viga perpendicular
                 from estructo.geometria.ligacao_vigas import ligar_ponta
                 pontos, k = ligar_ponta(pontos, [(v.pontos, v.b) for v in pav.vigas])
                 ligada = pav.vigas[k].nome if k is not None else None

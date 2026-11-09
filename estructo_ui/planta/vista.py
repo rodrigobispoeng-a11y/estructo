@@ -17,12 +17,13 @@ import math
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QTransform
-from PySide6.QtWidgets import (QComboBox, QGraphicsItem, QGraphicsPathItem, QGraphicsScene, QGraphicsSimpleTextItem,
+from PySide6.QtWidgets import (QComboBox, QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsScene, QGraphicsSimpleTextItem,
                                QGraphicsView, QLabel, QLineEdit, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
 from estructo import planta as pl
 from estructo import unidades as un
 from estructo.geometria import snaps as sn
+from estructo.geometria.poligonos import centroide as pg_centroide
 from estructo_ui.tema import CORES
 
 SNAPS_PADRAO = ("Ponto", "Interseção")     # os mesmos marcados nas Capturas da barra de estado
@@ -35,19 +36,24 @@ Z_VIZINHO, Z_ROTULO, Z_MARCADOR = -10, 5, 10
 
 # Cores da planta (claro, escuro): contorno e preenchimento por tipo; vizinhos só com contorno claro.
 _CORES = {
-    False: {"Laje": ("#6B7A75", "#F1F4F3"), "Abertura": ("#6B7A75", "#FFFFFF"), "Viga": ("#2E3B37", "#DCE2E0"),
+    False: {"Laje": ("#6B7A75", "#F1F4F3"), "Abertura": ("#1F5BB5", "#FFFFFF"), "Viga": ("#2E3B37", "#DCE2E0"),
             "Pilar": ("#1F2925", "#A3AEAA"), "vizinho": "#C3CBC8", "eixo": "#8A9894", "texto": "#2E3B37",
+            "titulo": "#2E7D32", "nivel": "#00897B", "apoio": "#E0A800", "apoio_circulo": "#5B6B66", "dim_pilar": "#1F5BB5", "morre": "#8C8C8C", "hachura": "#C0392B",
             "grade": "#EEF1F0", "grade_forte": "#DDE3E1", "x": "#C0504D", "y": "#4E9A57", "marcador": "#D98E04"},
-    True: {"Laje": ("#93A29D", "#1F262E"), "Abertura": ("#93A29D", "#15191E"), "Viga": ("#C9D3CF", "#33404A"),
+    True: {"Laje": ("#93A29D", "#1F262E"), "Abertura": ("#4F7FD9", "#15191E"), "Viga": ("#C9D3CF", "#33404A"),
            "Pilar": ("#E3E9E7", "#5E6C76"), "vizinho": "#3E4A55", "eixo": "#6F7E79", "texto": "#D5DDDA",
+           "titulo": "#6CCB72", "nivel": "#3FD9C2", "apoio": "#F7D774", "apoio_circulo": "#E3E9E7", "dim_pilar": "#6FA3FF", "morre": "#6E737A", "hachura": "#E06A5E",
            "grade": "#1C2229", "grade_forte": "#252D36", "x": "#D06A66", "y": "#68B070", "marcador": "#F0A92B"},
 }
 
 
-def _aneis(figura: pl.Figura) -> QPainterPath:
+def _aneis(figura: pl.Figura, com_abaixo: bool = False) -> QPainterPath:
     caminho = QPainterPath()
     caminho.setFillRule(Qt.FillRule.OddEvenFill)
-    for anel in figura.contornos + figura.furos:
+    extra = (figura.contorno_abaixo,) if com_abaixo and figura.contorno_abaixo else ()
+    if extra:                             # pilar com variação de seção: a união das duas para o clique
+        caminho.setFillRule(Qt.FillRule.WindingFill)
+    for anel in figura.contornos + figura.furos + extra:
         caminho.moveTo(*anel[0])
         for p in anel[1:]:
             caminho.lineTo(*p)
@@ -55,9 +61,28 @@ def _aneis(figura: pl.Figura) -> QPainterPath:
     return caminho
 
 
+ESPACAMENTO_HACHURA = 0.07     # m entre as linhas da hachura do pilar que continua (escala com o desenho)
+
+
+def _detalhes(figura: pl.Figura) -> QPainterPath:
+    """Hachura do pilar que continua e traços dos cantos do pilar que nasce (legenda do TQS); não pegam clique."""
+    caminho = QPainterPath()
+    segmentos = []
+    if figura.preenchimento == "hachura":
+        for anel in figura.contornos:
+            segmentos += pl.linhas_hachura(anel, ESPACAMENTO_HACHURA)
+    if figura.tracos_nos_cantos:
+        for anel in figura.contornos:
+            segmentos += pl.tracos_dos_cantos(anel)
+    for a, b in segmentos:
+        caminho.moveTo(*a)
+        caminho.lineTo(*b)
+    return caminho
+
+
 def _caminho(figura: pl.Figura) -> QPainterPath:
     caminho = _aneis(figura)
-    if figura.diagonais:              # pilar que nasce, abertura e furo: as duas diagonais (como o X do TQS)
+    if figura.diagonais:              # abertura: as duas diagonais (como o X do TQS)
         for anel in figura.contornos:
             if len(anel) == 4:
                 caminho.moveTo(*anel[0])
@@ -101,13 +126,13 @@ class _ItemFigura(QGraphicsPathItem):
 
     def __init__(self, figura: pl.Figura) -> None:
         super().__init__(_caminho(figura))
-        self._forma = _aneis(figura)
+        self._forma = _aneis(figura, com_abaixo=True)
 
     def shape(self) -> QPainterPath:  # noqa: D102 (nome do Qt)
         return self._forma
 
     def boundingRect(self) -> QRectF:  # noqa: N802
-        return self.path().boundingRect()
+        return self.path().boundingRect().united(self._forma.boundingRect())
 
 
 class _Canvas(QGraphicsView):
@@ -350,28 +375,122 @@ class VistaPlanta(QWidget):
             linha.setData(0, f.elemento_id)
             linha.setData(1, "eixo")
             self.cena.addItem(linha)
-        if f.rotulo:
-            texto = QGraphicsSimpleTextItem(f.rotulo)
-            texto.setFont(fonte)
-            texto.setBrush(QColor(cores["texto"]))
-            texto.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
-            texto.setZValue(Z_ROTULO)
-            larg, alt = texto.boundingRect().width(), texto.boundingRect().height()
-            angulo = 0.0
-            if f.tipo == "Viga" and len(f.eixo) > 1:
-                a, b = max(zip(f.eixo, f.eixo[1:]), key=lambda t: math.dist(*t))
-                angulo = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
-                if angulo > 90.0 + 1e-9 or angulo <= -90.0 + 1e-9:
-                    angulo -= math.copysign(180.0, angulo)
-            # centrado no ponto e girado em volta dele; a tela tem y para baixo, então o ângulo do modelo vira o
-            # oposto (no QTransform a última operação escrita é a primeira aplicada ao ponto)
-            dx, dy = {"Viga": (-larg / 2, -alt - 2), "Pilar": (2, -alt)}.get(f.tipo, (-larg / 2, -alt / 2))
-            texto.setTransform(QTransform().rotate(-angulo).translate(dx, dy))
-            texto.setPos(f.posicao_rotulo[0], f.posicao_rotulo[1])
-            texto.setData(1, "rotulo")
-            texto.setData(3, angulo)
-            self.cena.addItem(texto)
+        if f.contorno_abaixo:                           # variação de seção: a de baixo, atrás, em cinza
+            abaixo = QGraphicsPathItem(_aneis(pl.Figura(f.elemento_id, "Pilar", "", (f.contorno_abaixo,))), item)
+            abaixo.setFlag(QGraphicsItem.GraphicsItemFlag.ItemStacksBehindParent)
+            abaixo.setData(1, "secao_abaixo")
+            itens.append(abaixo)
+        detalhes = _detalhes(f)
+        if not detalhes.isEmpty():
+            traco = QGraphicsPathItem(detalhes, item)       # filho: acompanha o item e não tem ID (não pega clique)
+            traco.setData(1, "detalhe")
+            itens.append(traco)
+        if f.tipo == "Pilar":
+            ponto = QGraphicsEllipseItem(-1.6, -1.6, 3.2, 3.2)
+            ponto.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+            ponto.setPos(*pg_centroide(f.contornos[0]))
+            ponto.setZValue(Z["Pilar"] + 0.5)
+            ponto.setData(1, "detalhe")
+            self.cena.addItem(ponto)
+            itens.append(ponto)
+        for tipo, ponto, angulo in f.apoios:          # apoio da viga: triângulo no pilar, barra na viga que recebe
+            simbolo = QPainterPath()
+            simbolo.addEllipse(QPointF(0, 0), 6, 6)
+            marca = QGraphicsPathItem(simbolo)
+            marca.setPen(QPen(QColor(cores["apoio_circulo"]), 1.0))
+            marca.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+            marca.setPos(*ponto)
+            marca.setZValue(Z_ROTULO - 0.5)
+            marca.setData(1, "apoio")
+            marca.setData(2, tipo)
+            dentro = QPainterPath()
+            if tipo == "pilar":
+                dentro.moveTo(0, -5)
+                dentro.lineTo(4.5, 3.5)
+                dentro.lineTo(-4.5, 3.5)
+                dentro.closeSubpath()
+            else:
+                dentro.addRect(QRectF(-8, -2.5, 16, 5))
+            cheio = QGraphicsPathItem(dentro, marca)
+            cheio.setPen(Qt.PenStyle.NoPen)
+            cheio.setBrush(QColor(cores["apoio"]))
+            if tipo == "viga":
+                cheio.setRotation(-angulo)              # ao longo da viga que recebe (tela com y para baixo)
+            self.cena.addItem(marca)
+            itens.append(marca)
+        if f.titulo and f.tipo != "Abertura":         # abertura: só o quadro com o X, em azul (como no TQS)
+            self._rotular(f, fonte)
         self.itens[f.elemento_id] = itens
+
+    def _rotular(self, f: pl.Figura, fonte: QFont) -> None:
+        """Título e seção como no TQS: viga "V304 19/60" no início, acima e paralela; pilar "P1" com "25/100" embaixo,
+        em azul, ao lado; laje com o título e a espessura no centro."""
+        cores = self.cores
+        grande = QFont(fonte)
+        grande.setPointSizeF(fonte.pointSizeF() * 1.25)
+        dupla = f.tipo in ("Viga", "Pilar", "Laje")
+        titulo = QGraphicsSimpleTextItem(f.titulo if dupla else f.rotulo)
+        titulo.setFont(grande if dupla else fonte)
+        titulo.setBrush(QColor(cores["titulo"] if dupla else cores["texto"]))
+        titulo.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+        titulo.setZValue(Z_ROTULO)
+        lt, at = titulo.boundingRect().width(), titulo.boundingRect().height()
+        largura = lt
+        if dupla and f.dimensao:
+            dim = QGraphicsSimpleTextItem(f.dimensao, titulo)
+            dim.setFont(fonte)
+            dim.setBrush(QColor(cores["dim_pilar"] if f.tipo == "Pilar" else cores["titulo"]))
+            ld, ad = dim.boundingRect().width(), dim.boundingRect().height()
+            if f.tipo == "Viga":
+                dim.setPos(lt + 5, at - ad - 1)          # na mesma linha, menor, alinhado embaixo
+                largura = lt + 5 + ld
+                if f.desnivel is not None:              # desnível no círculo, depois da seção
+                    largura += 4 + self._circulo_desnivel(titulo, f.desnivel, fonte, largura + 4, at - ad / 2 - 1)
+            else:
+                dim.setPos(0, at - 2)                    # na linha de baixo
+                if f.dimensao_superior:                 # variação de seção: a de cima numa terceira linha
+                    sup = QGraphicsSimpleTextItem(f.dimensao_superior, titulo)
+                    sup.setFont(fonte)
+                    sup.setBrush(QColor(cores["dim_pilar"]))
+                    sup.setPos(0, at - 2 + ad)
+                    sup.setData(1, "rotulo")
+            dim.setData(1, "rotulo")
+            y = at - 2 + ad
+            if f.tipo == "Laje" and f.desnivel is not None:     # desnível no círculo, embaixo do h
+                y += 4 + self._circulo_desnivel(titulo, f.desnivel, fonte, 0.0, y + 4 + (ad / 2 + 3))
+            if f.nivel is not None:                     # símbolo de nível (círculo com cruz) e o nível do topo
+                y += 10
+                simbolo = QPainterPath()
+                simbolo.addEllipse(QPointF(4, y), 5, 5)
+                simbolo.moveTo(-4, y)
+                simbolo.lineTo(12 + 60, y)
+                simbolo.moveTo(4, y - 9)
+                simbolo.lineTo(4, y + 9)
+                marca = QGraphicsPathItem(simbolo, titulo)
+                marca.setPen(QPen(QColor(cores["nivel"]), 1.0))
+                marca.setData(1, "simbolo_nivel")
+                texto_nivel = QGraphicsSimpleTextItem(self._nivel(f.nivel), titulo)
+                texto_nivel.setFont(fonte)
+                texto_nivel.setBrush(QColor(cores["titulo"]))
+                texto_nivel.setPos(16, y - texto_nivel.boundingRect().height() - 1)
+                texto_nivel.setData(1, "nivel")
+        if f.tipo == "Viga":
+            dx = 0.0 if f.ancora_rotulo == "inicio" else -largura
+            dy = -at - 2
+        elif f.tipo == "Pilar":
+            dx, dy = 3.0, 2.0                            # abaixo e à direita: não cruza o título da viga
+        elif f.tipo == "Laje":
+            dx, dy = -lt / 2, -at
+        else:
+            dx, dy = -lt / 2, -at / 2
+        # a tela tem y para baixo: o ângulo do modelo vira o oposto (no QTransform a última operação escrita é a
+        # primeira aplicada ao ponto: primeiro desloca, depois gira em volta do ponto do rótulo)
+        titulo.setTransform(QTransform().rotate(-f.angulo_rotulo).translate(dx, dy))
+        titulo.setPos(*f.posicao_rotulo)
+        titulo.setData(1, "rotulo")
+        titulo.setData(3, f.angulo_rotulo)
+        self.cena.addItem(titulo)
+
 
     def _estilo_selecao(self) -> None:
         cores = self.cores
@@ -382,12 +501,29 @@ class VistaPlanta(QWidget):
             selecionado = f.elemento_id in self.selecao
             contorno, preenchimento = cores[f.tipo]
             cor = QColor(CORES.selecao_vista) if selecionado else QColor(contorno)
-            caneta = QPen(cor, 2.2 if selecionado else 1.0,
-                          Qt.PenStyle.DashLine if f.tracejado else Qt.PenStyle.SolidLine)
+            grossa = f.tipo == "Pilar"
+            caneta = QPen(cor, 2.6 if selecionado else (1.8 if grossa else 1.0))
             caneta.setCosmetic(True)
             item.setPen(caneta)
-            if f.tracejado:
-                item.setBrush(Qt.BrushStyle.NoBrush)
+            for filho in item.childItems():                  # hachura e traços dos cantos
+                if filho.data(1) == "secao_abaixo":         # a parte da seção de baixo que acaba aqui: cinza cheio
+                    filho.setPen(caneta)
+                    filho.setBrush(QBrush(QColor(CORES.selecao_vista) if selecionado else QColor(cores["morre"])))
+                    continue
+                fina = QPen(QColor(CORES.selecao_vista) if selecionado else
+                            QColor(cores["hachura"] if f.preenchimento == "hachura" else contorno), 0.9)
+                fina.setCosmetic(True)
+                filho.setPen(fina)
+            if f.preenchimento == "cheio":
+                item.setBrush(QBrush(QColor(CORES.selecao_vista) if selecionado else QColor(cores["morre"])))
+            elif f.preenchimento in ("hachura", "vazio"):
+                fundo = QColor(CORES.selecao_vista)
+                fundo.setAlpha(70)
+                if f.contorno_abaixo:                       # tampa o cinza de baixo onde a seção continua
+                    tampa = QColor(CORES.fundo_vista_escuro if self.fundo_escuro else CORES.fundo_vista)
+                    item.setBrush(QBrush(QColor(CORES.selecao_vista) if selecionado else tampa))
+                else:
+                    item.setBrush(QBrush(fundo) if selecionado else Qt.BrushStyle.NoBrush)
             else:
                 fundo = QColor(preenchimento)
                 if selecionado:
@@ -538,6 +674,24 @@ class VistaPlanta(QWidget):
     def mover_cursor(self, pos) -> None:
         self.ponto_cursor, self.ultimo_snap = self.resolver_ponto(pos)
         self._atualizar_marcador()
+
+    def _circulo_desnivel(self, pai, desnivel: float, fonte: QFont, x: float, y_centro: float) -> float:
+        """Círculo com o desnível em cm (positivo: topo acima do nível da planta), à direita de x; devolve a largura."""
+        texto = QGraphicsSimpleTextItem(f"{desnivel * 100:.4g}", pai)
+        texto.setFont(fonte)
+        texto.setBrush(QColor(self.cores["titulo"]))
+        lt, at = texto.boundingRect().width(), texto.boundingRect().height()
+        r = max(lt, at) / 2 + 3
+        circulo = QGraphicsEllipseItem(x, y_centro - r, 2 * r, 2 * r, pai)
+        circulo.setPen(QPen(QColor(self.cores["titulo"]), 1.0))
+        circulo.setData(1, "circulo_desnivel")
+        texto.setPos(x + r - lt / 2, y_centro - at / 2)
+        texto.setData(1, "desnivel")
+        return 2 * r
+
+    def _nivel(self, nivel: float) -> str:
+        unidade = un.unidade_de_apresentacao("comprimento")
+        return f"{'+' if nivel >= -5e-4 else ''}{self._formatar(nivel)} {unidade}".replace("+-", "-")
 
     def _formatar(self, valor: float) -> str:
         unidade = un.unidade_de_apresentacao("comprimento")

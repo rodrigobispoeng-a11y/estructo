@@ -347,9 +347,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   diz quais pilares aparecem nem como, quais vizinhos, nem o que são os "eixos" enquanto o modelo não tem eixos de
   locação.
 - Hipótese adotada (`estructo/planta.py`, `estructo_ui/planta/vista.py`):
-  - pilares que tocam o nível da planta: o que passa (lance abaixo e acima) com contorno cheio e preenchido; o que
-    nasce nela também com as duas diagonais; o que morre nela (só chega) tracejado e vazio, com a seção do lance que
-    chega;
+  - pilares que tocam o nível da planta, com a legenda do TQS enviada pelo Eng. Rodrigo em 09/11/2026 (respondido):
+    o que morre em cinza cheio, o que continua com hachura a 45°, o que nasce vazio com um traço em cada canto;
+    contorno grosso e ponto no centro; o que morre mostra a seção do lance que chega;
   - vizinhos: o pavimento de baixo esmaecido por padrão (vigas, lajes e aberturas, só contorno), trocável na barra para
     nenhum, o de cima ou os dois; esmaecido não pega clique nem snap (como D-27 no 3D);
   - "eixos" = os eixos x e y da origem e o eixo de cada viga (traço e ponto), que o snap pega; eixos de locação
@@ -363,7 +363,15 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
     absoluta; "x;y" sem "@" é absoluto;
   - no pilar que passa, a planta mostra a seção do lance que sobe; se a seção muda nesse nível, o lance de baixo não
     aparece (o TQS mostra os dois): fica para quando a planta tiver a fôrma completa;
-  - rótulos: nome e seção em cm (P6 30x60, V1 15x50, L1 h=12), desnível da viga (dfs) e rebaixo da laje; sem desvio
-    de colisão entre rótulos.
-- Resolve com: o Eng. Rodrigo diz se prefere a representação do TQS para pilar que nasce e que morre, outro
-  vizinho padrão, e quando os eixos de locação devem entrar.
+  - rótulos pelos exemplos do Eng. Rodrigo (09/11/2026, respondido): viga "V304 19/60" no início dela (lançamento da
+    esquerda para a direita e de cima para baixo), acima e paralela; pilar "P1" com "25/100" em azul na linha de
+    baixo; laje "L1", "h=20" e o símbolo de nível com o nível do topo em relação ao +0,00 (cota da planta menos o
+    rebaixo, ocorrência 1 do tipo); dfs da viga ao lado da seção; sem desvio de colisão entre rótulos.
+  - pilar com variação de seção (exemplo de 09/11/2026): a seção de baixo em cinza cheio atrás, a de cima hachurada
+    por cima; a imagem tem uma terceira cor (marrom) numa parte do pilar que não sabemos ler: fica sem cor própria;
+  - apoio das vigas (exemplo de 09/11/2026): triângulo no pilar e barra ao longo da viga que recebe; enquanto as
+    vigas não guardam os apoios (o lançamento do J.2 vai guardar), sai da geometria: vértice do eixo dentro de pilar
+    é apoio no pilar; ponta do eixo no meio do eixo de outra viga (T) é apoio nessa viga; canto em L sem pilar e
+    cruzamento sem ponta ficam sem símbolo.
+- Resolve com: o Eng. Rodrigo diz o que é a parte marrom do pilar com variação de seção, se o canto em L e o
+  cruzamento de vigas devem ter símbolo, outro vizinho padrão, e quando os eixos de locação devem entrar.

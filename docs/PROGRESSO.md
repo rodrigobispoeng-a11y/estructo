@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.1b: legenda e rótulos do TQS na planta (exemplos do Eng. Rodrigo)
+- Pilar que morre em cinza cheio, que continua hachurado a 45° (`planta.linhas_hachura`, recorte de Cyrus-Beck), que
+  nasce vazio com traços nos cantos (`planta.tracos_dos_cantos`); contorno grosso e ponto no centro.
+- Rótulos: viga "V1 15/50" no início (`planta.rotulo_da_viga`: da esquerda para a direita, de cima para baixo), pilar
+  com a seção em azul embaixo, laje com h e o símbolo de nível com o nível do topo em relação ao +0,00.
+- Testes com oráculo manual (hachura do quadrado unitário, traços, início e ângulo do rótulo, níveis 3,00 e 2,95).
+- Também (PLA-05 a PLA-08): pilar com variação de seção (cinza da seção que acaba, hachura da que continua, "(sup)"),
+  desnível no círculo (−dfs, −rebaixo, em cm), símbolos de apoio das vigas (`planta.apoios_da_viga`, pela geometria),
+  abertura em azul com o X. Furo em viga (PLA-09) é elemento novo: J.3b no ROADMAP.
+  D-30 atualizada com as respostas. Capturas `J1-planta*.png` refeitas.
+
 ## 09/11/2026 — J.1: planta de lançamento (ADR-0006)
 - `estructo/geometria/snaps.py`: snaps de ponto, interseção, perpendicular e ortogonal (com a cruz girável) e a
   entrada digitada (distância, @dx;dy, x;y, r<ângulo). Testes com oráculo de geometria analítica feito à mão.

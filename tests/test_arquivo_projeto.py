@@ -209,7 +209,7 @@ def test_restaurar_recusa_nome_perigoso(ctx, tmp_path, nome):
     assert not (tmp_path / "r").exists()
 
 
-@pytest.mark.parametrize("pasta", ["Lote #3", "a?b", "100%20x"])
+@pytest.mark.parametrize("pasta", ["Lote #3", "q=1&r=2", "100%20x"])   # "?" não é válido no Windows
 def test_caminho_com_caracteres_de_uri(ctx, tmp_path, pasta):
     proj, _, _, _ = ctx
     caminho = arq.salvar(proj, tmp_path / pasta / "p.estructo")

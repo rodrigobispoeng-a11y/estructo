@@ -408,3 +408,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   A escala fica na planta aberta (não grava no projeto) até existirem as folhas, onde cada vista terá a sua.
 - Resolve com: o Eng. Rodrigo diz as alturas de texto do escritório (ou o arquivo de critérios de desenho) e a escala
   padrão das plantas de fôrma.
+- Confirmação parcial (09/11/2026, 16h30): as plantas de locação de pilares e estacas que o Eng. Rodrigo enviou são
+  1:75 (o 1/50 do título estava desatualizado). Nelas os textos no modelo são 1,5 vez os da fôrma 1:50, ou seja, as
+  mesmas alturas no papel: confirma que as alturas acima valem no papel, para qualquer escala, e que só a escala da
+  vista muda o tamanho no modelo. Falta só a escala padrão das fôrmas (hoje 1:50).

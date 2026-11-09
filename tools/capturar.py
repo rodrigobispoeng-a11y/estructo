@@ -57,6 +57,29 @@ def criar(nome: str):
         janela.selecionar_na_arvore(janela.nos["Edifícios"].child(0).data())
         janela.statusBar().clearMessage()
         return janela
+    if nome in ("planta", "planta_cobertura"):  # J.1: modelador com a planta de lançamento e o 3D lado a lado
+        from PySide6.QtCore import QPointF
+        from PySide6.QtWidgets import QApplication
+        janela = criar("exemplo_3d")
+        e = janela.projeto.edificios[0]
+        alvo = next(p for p in e.pavimentos if p.nome == ("Tipo" if nome == "planta" else "Cobertura"))
+        combo = janela.barra_topo.pavimento
+        combo.setCurrentIndex(combo.findData(alvo.id))
+        janela.definir_arranjo("Planta e 3D")
+        janela.abrir_editor(janela.vista_principal.alvo)
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        app = QApplication.instance()
+        app.processEvents()
+        planta.enquadrar()
+        p6 = next(p for p in e.pilares if p.nome == "P6")
+        janela._selecionar_do_3d({p6.id})
+        if nome == "planta":                     # Medir em curso: base num canto e o cursor no snap de interseção
+            planta.botao_medir.setChecked(True)
+            planta.ponto_escolhido((0.0, 0.0))
+            alvo_px = planta.canvas.mapFromScene(9.5, 5.0)
+            planta.mover_cursor(QPointF(alvo_px.x() + 4, alvo_px.y() + 3))
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "vista3d_secao":                  # I.6c: caixa de corte com as seções cheias e hachuradas
         from estructo.cena3d import Camera
         janela = criar("exemplo_3d")

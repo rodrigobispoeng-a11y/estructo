@@ -439,6 +439,7 @@ class JanelaPrincipal(QMainWindow):
             acao.setChecked(caixa.isChecked())
             acao.toggled.connect(caixa.setChecked)
             caixa.toggled.connect(acao.setChecked)
+            caixa.toggled.connect(lambda _c: self._snaps_nas_plantas())
 
     # --- layout (B.3) --------------------------------------------------------------------
     def paineis_inferiores(self) -> list[QDockWidget]:
@@ -555,6 +556,8 @@ class JanelaPrincipal(QMainWindow):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao) and aba.alvo.modelador:
                 aba.definir_arranjo(arranjo)
+                for vista in list(aba.vistas3d.values()) + list(aba.plantas.values()):
+                    vista.selecionar(self._selecao_3d)
         self.statusBar().showMessage(f"Vistas lado a lado: {arranjo}", 3000)
 
     def menu_arranjo(self) -> QMenu:
@@ -659,6 +662,30 @@ class JanelaPrincipal(QMainWindow):
         for vista in self._vistas_3d():
             if vista.cena.edificio is not None:
                 vista.selecionar(self._selecao_3d)
+        for planta in self._plantas():
+            planta.selecionar(self._selecao_3d)
+
+    # Capturas da barra de estado → snaps da planta (J.1); "Ponto" e "Extrem." ligam o mesmo snap de ponto
+    _CAPTURA_SNAP = {"Ponto": "Ponto", "Extrem.": "Ponto", "Interseção": "Interseção", "Perpend.": "Perpendicular",
+                     "Ortog.": "Ortogonal"}
+
+    def _snaps_das_capturas(self) -> set[str]:
+        return {self._CAPTURA_SNAP[n] for n, c in self.capturas.items() if c.isChecked()}
+
+    def _snaps_nas_plantas(self) -> None:
+        for planta in self._plantas():
+            planta.definir_snaps(self._snaps_das_capturas())
+
+    def _ligar_planta(self, planta) -> None:
+        planta.definir_snaps(self._snaps_das_capturas())
+        planta.cursorMudou.connect(lambda texto: self.coordenadas.setText(texto or "X = —   Y = —   Z = —"))
+        planta.snapsMudaram.connect(lambda ligados: self.capturas["Ortog."].setChecked("Ortogonal" in ligados))
+        planta.selecionar(self._selecao_3d)
+
+    def _plantas(self) -> list:
+        """J.1: plantas de lançamento abertas nos modeladores."""
+        return [p for i in range(1, self.abas_centrais.count()) if isinstance(self.abas_centrais.widget(i), EditorEmConstrucao)
+                for p in self.abas_centrais.widget(i).plantas.values() if shiboken6.isValid(p)]
 
     def _dado_do_elemento(self, ident: str) -> tuple | None:
         """Nó da árvore do elemento (pilares e vigas; lajes e aberturas ainda não têm nó)."""
@@ -1328,7 +1355,10 @@ class JanelaPrincipal(QMainWindow):
             editor.elementoClicado.connect(self._ao_clicar_no_3d)
             editor.abrirEmJanela.connect(self.abrir_vista3d_em_janela)
             editor.pedirEstilos.connect(self.editar_estilos_3d)
-            for vista in editor.vistas3d.values():
+            editor.plantaCriada.connect(self._ligar_planta)
+            for planta in editor.plantas.values():
+                self._ligar_planta(planta)
+            for vista in list(editor.vistas3d.values()) + list(editor.plantas.values()):
                 vista.selecionar(self._selecao_3d)
             rotulo = f"{'Modelador' if alvo.modelador else alvo.titulo} • {alvo.local}" if alvo.local else alvo.editor
             indice = self.abas_centrais.addTab(editor, rotulo)
@@ -2171,6 +2201,9 @@ class JanelaPrincipal(QMainWindow):
             pav = self.pavimento_atual if any(p.id == self.pavimento_atual for p in v.cena.edificio.pavimentos) else None
             if pav is not None and pav != v.cena.pavimento_ativo:
                 v.definir_pavimento(pav)
+        for planta in self._plantas():
+            if planta.edificio is not None and any(p.id == self.pavimento_atual for p in planta.edificio.pavimentos):
+                planta.definir_pavimento(self.pavimento_atual)
 
     # --- modelador e aba Modelo (D.2J) -------------------------------------------------------
     def abrir_modelador(self, dado: tuple) -> None:

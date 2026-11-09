@@ -1,0 +1,95 @@
+"""J.1: snaps da planta de lançamento (ponto, interseção, perpendicular, ortogonal, distância digitada).
+
+Oráculos manuais (geometria analítica, conferida à mão):
+- Interseção de (0; 0)–(4; 4) com (0; 4)–(4; 0): as retas y = x e y = 4 − x se cruzam em (2; 2).
+- (0; 0)–(2; 0) com (3; −1)–(3; 1): as retas se cruzam em (3; 0), fora do primeiro segmento → nenhuma.
+- Pé da perpendicular de (1; 3) sobre (0; 0)–(4; 0): (1; 0). Sobre (0; 0)–(4; 4): projeção t = (1 + 3)/(16 + 16)·4 → (2; 2).
+- Ortogonal a partir de (1; 1) com cursor em (4; 2): |dx| = 3 > |dy| = 1 → (4; 1). Com o eixo girado de 90°, as direções
+  são as mesmas (a cruz gira junto) → (4; 1). Com 45°: direções (1; 1)/√2 e (−1; 1)/√2; as componentes de (3; 1) são
+  4/√2 e −2/√2; vence a primeira → (1; 1) + 2·(1; 1) = (3; 3).
+- Distância 5 de (1; 1) na direção de (4; 5): vetor (3; 4), unitário (0,6; 0,8) → (4; 5).
+- Polar 2 < 90°: (0; 2) a partir da base (0; 0).
+"""
+import math
+
+import pytest
+
+from estructo.geometria import snaps as sn
+
+
+def test_intersecao_de_segmentos():
+    assert sn.intersecao((0, 0), (4, 4), (0, 4), (4, 0)) == pytest.approx((2.0, 2.0))
+    assert sn.intersecao((0, 0), (2, 0), (3, -1), (3, 1)) is None          # fora do primeiro trecho
+    assert sn.intersecao((0, 0), (2, 0), (0, 1), (2, 1)) is None           # paralelos
+    assert sn.intersecao((0, 0), (2, 0), (2, 0), (2, 3)) == pytest.approx((2.0, 0.0))   # tocam na ponta
+
+
+def test_pe_da_perpendicular():
+    assert sn.pe_perpendicular((1, 3), (0, 0), (4, 0)) == pytest.approx((1.0, 0.0))
+    assert sn.pe_perpendicular((1, 3), (0, 0), (4, 4)) == pytest.approx((2.0, 2.0))
+    assert sn.pe_perpendicular((6, 3), (0, 0), (4, 0)) is None             # o pé cairia fora do trecho
+    assert sn.pe_perpendicular((1, 3), (2, 2), (2, 2)) is None             # trecho sem comprimento
+
+
+def test_ortogonal_e_eixo_girado():
+    assert sn.ortogonal((1, 1), (4, 2)) == pytest.approx((4.0, 1.0))
+    assert sn.ortogonal((1, 1), (2, 5)) == pytest.approx((1.0, 5.0))
+    assert sn.ortogonal((1, 1), (4, 2), math.pi / 2) == pytest.approx((4.0, 1.0))
+    assert sn.ortogonal((1, 1), (4, 2), math.pi / 4) == pytest.approx((3.0, 3.0))
+
+
+def test_ponto_na_distancia():
+    assert sn.na_distancia((1, 1), (4, 5), 5.0) == pytest.approx((4.0, 5.0))
+    assert sn.na_distancia((1, 1), (4, 5), 2.5) == pytest.approx((2.5, 3.0))
+    with pytest.raises(ValueError):
+        sn.na_distancia((1, 1), (1, 1), 2.0)            # sem direção
+
+
+def test_ler_entrada_digitada():
+    assert sn.ler_entrada("3,5") == ("distancia", 3.5)
+    assert sn.ler_entrada(" 2.25 ") == ("distancia", 2.25)
+    assert sn.ler_entrada("@1,2;-3") == ("relativo", (1.2, -3.0))
+    assert sn.ler_entrada("4;5") == ("absoluto", (4.0, 5.0))
+    tipo, (r, a) = sn.ler_entrada("2<90")
+    assert tipo == "polar" and r == 2.0 and a == pytest.approx(math.pi / 2)
+    assert sn.ponto_digitado(sn.ler_entrada("2<90"), (0, 0), (5, 5)) == pytest.approx((0.0, 2.0))
+    assert sn.ponto_digitado(sn.ler_entrada("@1;2"), (3, 3), None) == pytest.approx((4.0, 5.0))
+    assert sn.ponto_digitado(sn.ler_entrada("4;5"), None, None) == pytest.approx((4.0, 5.0))
+    assert sn.ponto_digitado(sn.ler_entrada("5"), (1, 1), (4, 5)) == pytest.approx((4.0, 5.0))
+    for ruim in ("", "abc", "1;2;3", "@", "-2", "0", "2<", "nan"):
+        assert sn.ler_entrada(ruim) is None, ruim
+    with pytest.raises(ValueError):
+        sn.ponto_digitado(("relativo", (1.0, 1.0)), None, None)     # relativo sem ponto base
+
+
+REFS = sn.Referencias(pontos=((0, 0), (4, 0), (4, 4), (0, 4)),
+                      segmentos=(((0, 0), (4, 4)), ((0, 4), (4, 0)), ((0, 0), (4, 0))))
+
+
+def test_resolver_prioridades():
+    # perto do vértice (4; 0): o ponto vence
+    s = sn.resolver((3.9, 0.05), REFS, 0.2)
+    assert s.tipo == "Ponto" and s.ponto == pytest.approx((4.0, 0.0))
+    # perto do cruzamento das diagonais: interseção (2; 2)
+    s = sn.resolver((2.1, 1.95), REFS, 0.2)
+    assert s.tipo == "Interseção" and s.ponto == pytest.approx((2.0, 2.0))
+    # com base em (1; 3), cursor perto de (1; 0): perpendicular à aresta de baixo
+    s = sn.resolver((1.05, 0.1), REFS, 0.2, base=(1, 3))
+    assert s.tipo == "Perpendicular" and s.ponto == pytest.approx((1.0, 0.0))
+    # longe de tudo e com base: ortogonal
+    s = sn.resolver((3.0, 2.6), REFS, 0.1, base=(1, 2.5))
+    assert s.tipo == "Ortogonal" and s.ponto == pytest.approx((3.0, 2.5))
+    # sem base, longe de tudo: livre
+    assert sn.resolver((3.0, 2.6), REFS, 0.1) is None
+    # snaps desligados não pegam: o vértice (0; 4) é ponta de um só segmento, então sem o snap de ponto nada pega
+    assert sn.resolver((0.05, 3.9), REFS, 0.2).tipo == "Ponto"
+    assert sn.resolver((0.05, 3.9), REFS, 0.2, ativos={"Interseção"}) is None
+    # (4; 0) é também o cruzamento da diagonal com a aresta de baixo: só com interseção ligada, a interseção pega
+    assert sn.resolver((3.9, 0.05), REFS, 0.2, ativos={"Interseção"}).ponto == pytest.approx((4.0, 0.0))
+    assert sn.resolver((3.0, 2.6), REFS, 0.1, base=(1, 2.5), ativos={"Ponto"}) is None
+
+
+def test_ponto_mais_proximo_entre_varios():
+    refs = sn.Referencias(pontos=((0, 0), (0.1, 0.0), (0.3, 0.0)))
+    assert sn.resolver((0.12, 0.0), refs, 0.5).ponto == pytest.approx((0.1, 0.0))
+    assert sn.resolver((0.12, 0.0), sn.Referencias(), 0.5) is None

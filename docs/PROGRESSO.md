@@ -6,6 +6,26 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.1: planta de lançamento (ADR-0006)
+- `estructo/geometria/snaps.py`: snaps de ponto, interseção, perpendicular e ortogonal (com a cruz girável) e a
+  entrada digitada (distância, @dx;dy, x;y, r<ângulo). Testes com oráculo de geometria analítica feito à mão.
+- `estructo/planta.py`: figuras da planta de um pavimento a partir do modelo (mesma geometria dos sólidos do 3D):
+  pilares que passam, nascem ou morrem, vigas por trecho com o eixo, lajes com furos, aberturas, vizinhos
+  esmaecidos; referências de snap só do ativo; passo da grade 1-2-5. Testes no edifício de exemplo, com as
+  contagens e coordenadas conferidas à mão.
+- `estructo_ui/planta/`: `VistaPlanta` em `QGraphicsView` com y para cima, grade adaptativa e eixos da origem, zoom
+  no cursor pela roda, arrasto pelo botão do meio, Enquadrar, clique com raio de 5 px (o pixel vence; esmaecido não
+  pega), marcador de snap, Medir com distância digitada, rótulos girados ao longo da viga, fundo claro e escuro.
+- Modelador: a janela "Planta" deixa de ser aviso "em construção" e passa a ser a planta do pavimento de trabalho;
+  segue a seleção (árvore, 3D e planta nos dois sentidos), as diferenças do domínio (executar, desfazer, refazer),
+  a troca de pavimento e de arranjo. As Capturas da barra de estado ligam os snaps e o F8 volta para elas; X e Y do
+  cursor aparecem na barra de estado.
+- Revisão independente aprovada na rodada 1; achados baixos corrigidos (margem da cena no zoom mínimo, desempate do clique sem as diagonais) ou registrados em D-30 (polar relativa, seção do lance de baixo). Suíte: 1081 passaram.
+- Hipóteses em D-30. Capturas `J1-planta.png` (Tipo, com o Medir em curso) e `J1-planta_cobertura.png` (pilares
+  que morrem tracejados, viga invertida com dfs −50).
+- Pendências: eixos de locação nomeados, desvio de colisão dos rótulos, latência medida da planta (entra com o J.2,
+  quando houver edição pela planta).
+
 ## 09/11/2026 — I.6: G02 ACEITO
 - O Eng. Rodrigo aceitou o G02 às 14h37 ("aceito o G02"). `docs/gates/G02-ACEITE.md` e ROADMAP atualizados.
 - D-25 a D-29 seguem como hipóteses adotadas, sem resposta separada.

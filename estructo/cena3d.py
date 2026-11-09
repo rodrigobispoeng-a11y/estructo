@@ -31,6 +31,38 @@ class PlanoCorte:
         return sum((p[i] - self.ponto[i]) * self.normal[i] for i in range(3)) / n
 
 
+@dataclass(frozen=True)
+class CaixaCorte:
+    """Caixa de corte alinhada aos eixos (I.4): fica só o que está dentro; equivale a seis planos com a normal para
+    dentro."""
+    minimo: Vetor
+    maximo: Vetor
+
+    def __post_init__(self) -> None:
+        if any(self.minimo[i] >= self.maximo[i] for i in range(3)):
+            raise ValueError("caixa de corte vazia: mínimo precisa ser menor que máximo nos três eixos")
+
+    def planos(self) -> tuple[PlanoCorte, ...]:
+        saida = []
+        for i in range(3):
+            n = [0.0, 0.0, 0.0]
+            n[i] = 1.0
+            saida.append(PlanoCorte(self.minimo, tuple(n)))
+            n = [0.0, 0.0, 0.0]
+            n[i] = -1.0
+            saida.append(PlanoCorte(self.maximo, tuple(n)))
+        return tuple(saida)
+
+
+Corte = PlanoCorte | CaixaCorte
+
+
+def planos_do_corte(corte: Corte | None) -> tuple[PlanoCorte, ...]:
+    if corte is None:
+        return ()
+    return corte.planos() if isinstance(corte, CaixaCorte) else (corte,)
+
+
 @dataclass
 class Camera:
     alvo: Vetor = (0.0, 0.0, 0.0)
@@ -61,9 +93,10 @@ class Renderer(Protocol):
     def adicionar(self, prisma: Prisma) -> None: ...
     def remover(self, prisma_id: str) -> None: ...
     def definir_selecao(self, ids: frozenset[str]) -> None: ...
-    def definir_corte(self, plano: PlanoCorte | None) -> None: ...
+    def definir_corte(self, plano: Corte | None) -> None: ...
     def definir_camera(self, camera: Camera) -> None: ...
     def definir_estados(self, estados: dict[str, str]) -> None: ...   # pavimento_id → normal/esmaecido/oculto
+    def definir_visibilidade(self, escondidos: frozenset[str], transparentes: frozenset[str]) -> None: ...
 
 
 @dataclass
@@ -74,6 +107,8 @@ class RendererNulo:
     corte: PlanoCorte | None = None
     camera: Camera | None = None
     estados: dict[str, str] = field(default_factory=dict)
+    escondidos: frozenset[str] = frozenset()
+    transparentes: frozenset[str] = frozenset()
     chamadas: list[tuple[str, str]] = field(default_factory=list)
 
     def adicionar(self, prisma: Prisma) -> None:
@@ -88,7 +123,11 @@ class RendererNulo:
         self.selecao = ids
         self.chamadas.append(("selecao", ",".join(sorted(ids))))
 
-    def definir_corte(self, plano: PlanoCorte | None) -> None:
+    def definir_visibilidade(self, escondidos: frozenset[str], transparentes: frozenset[str]) -> None:
+        self.escondidos, self.transparentes = frozenset(escondidos), frozenset(transparentes)
+        self.chamadas.append(("visibilidade", f"{len(self.escondidos)}/{len(self.transparentes)}"))
+
+    def definir_corte(self, plano: Corte | None) -> None:
         self.corte = plano
         self.chamadas.append(("corte", "" if plano is None else repr(plano)))
 
@@ -107,7 +146,10 @@ class Cena3D:
         self.edificio = None
         self.por_elemento: dict[str, list[Prisma]] = {}
         self.selecao: frozenset[str] = frozenset()
-        self.corte: PlanoCorte | None = None
+        self.ocultos: frozenset[str] = frozenset()          # I.4: ocultar elementos
+        self.isolados: frozenset[str] | None = None         # I.4: isolar (None = sem isolamento)
+        self.transparentes: frozenset[str] = frozenset()    # I.4: elementos transparentes
+        self.corte: Corte | None = None
         self.camera = Camera()
         self.modo = "edificio"
         self.pavimento_ativo: str | None = None
@@ -118,6 +160,8 @@ class Cena3D:
         for prismas in self.por_elemento.values():
             for p in prismas:
                 self.renderer.remover(p.id)
+        if edificio is not self.edificio:          # outro edifício: ocultar, isolar e transparência não passam
+            self.ocultos, self.isolados, self.transparentes = frozenset(), None, frozenset()
         self.edificio = edificio
         self.por_elemento = solidos_do_edificio(edificio)
         for prismas in self.por_elemento.values():
@@ -125,6 +169,7 @@ class Cena3D:
                 self.renderer.adicionar(p)
         self._limpar_selecao_inexistente()
         self.renderer.definir_estados(self.estados_pavimentos())
+        self._avisar_visibilidade()
 
     def aplicar(self, diferenca) -> set[str]:
         """Atualiza só os elementos da diferença (criados, alterados, apagados). Abertura refaz a laje que
@@ -151,6 +196,11 @@ class Cena3D:
                 for p in novos:
                     self.renderer.adicionar(p)
         self._limpar_selecao_inexistente()
+        isolamento_saiu = self.isolados is not None and not self.isolados & self.por_elemento.keys()
+        if isolamento_saiu:
+            self.isolados = None                 # o último isolado foi apagado: a vista não fica vazia
+        if isolamento_saiu or self.ocultos or self.isolados is not None or self.transparentes:
+            self._avisar_visibilidade()     # elemento que voltou pelo desfazer volta oculto ou transparente
         return afetados
 
     def prismas(self) -> list[Prisma]:
@@ -182,14 +232,56 @@ class Cena3D:
         return estados
 
     def mostrados(self) -> list[Prisma]:
-        """Prismas que o modo atual não oculta (antes do corte)."""
+        """Prismas que o modo, o ocultar e o isolar não escondem (antes do corte)."""
         estados = self.estados_pavimentos()
-        return [p for p in self.prismas() if estados.get(p.pavimento_id, NORMAL) != OCULTO]
+        escondidos = self.escondidos()
+        return [p for p in self.prismas() if estados.get(p.pavimento_id, NORMAL) != OCULTO
+                and p.elemento_id not in escondidos]
+
+    # --- ocultar, isolar, transparência (I.4) --------------------------------------------------
+    def escondidos(self) -> frozenset[str]:
+        """Elementos fora do desenho: os ocultos e, com isolamento, todos os que não estão isolados."""
+        fora = set(self.ocultos)
+        if self.isolados is not None:
+            fora |= set(self.por_elemento) - self.isolados
+        return frozenset(i for i in fora if i in self.por_elemento)
+
+    def _avisar_visibilidade(self) -> None:
+        self.renderer.definir_visibilidade(self.escondidos(), frozenset(i for i in self.transparentes
+                                                                         if i in self.por_elemento))
+        escondidos = self.escondidos()
+        if self.selecao & escondidos:                    # o que sai do desenho sai da seleção
+            self.selecionar(self.selecao - escondidos)
+
+    def ocultar(self, ids: Iterable[str]) -> frozenset[str]:
+        self.ocultos = self.ocultos | frozenset(ids)
+        self._avisar_visibilidade()
+        return self.escondidos()
+
+    def isolar(self, ids: Iterable[str]) -> frozenset[str]:
+        """Mostra só estes elementos (os ocultos continuam ocultos); lista vazia não isola nada."""
+        ids = frozenset(i for i in ids if i in self.por_elemento)
+        self.isolados = ids or None
+        self._avisar_visibilidade()
+        return self.escondidos()
+
+    def mostrar_tudo(self) -> None:
+        """Desfaz o ocultar e o isolar (a transparência fica)."""
+        self.ocultos, self.isolados = frozenset(), None
+        self._avisar_visibilidade()
+
+    def definir_transparencia(self, ids: Iterable[str], transparente: bool = True) -> frozenset[str]:
+        ids = frozenset(ids)
+        self.transparentes = (self.transparentes | ids) if transparente else (self.transparentes - ids)
+        self._avisar_visibilidade()
+        return self.transparentes
 
     # --- seleção -------------------------------------------------------------------------
     def selecionar(self, ids: Iterable[str]) -> frozenset[str]:
-        """Seleciona elementos (IDs do modelo); IDs sem sólido na cena são ignorados."""
-        self.selecao = frozenset(i for i in ids if i in self.por_elemento)
+        """Seleciona elementos (IDs do modelo); IDs sem sólido na cena ou escondidos (ocultos, fora do isolamento)
+        são ignorados (D-27)."""
+        escondidos = self.escondidos()
+        self.selecao = frozenset(i for i in ids if i in self.por_elemento and i not in escondidos)
         self.renderer.definir_selecao(self.selecao)
         return self.selecao
 
@@ -199,18 +291,26 @@ class Cena3D:
             self.selecionar(restante)
 
     # --- corte ---------------------------------------------------------------------------
-    def cortar(self, plano: PlanoCorte | None) -> None:
-        self.corte = plano
-        self.renderer.definir_corte(plano)
+    def cortar(self, corte: Corte | None) -> None:
+        """Plano de corte (fica o lado da normal) ou caixa de corte (fica o de dentro); None tira o corte."""
+        self.corte = corte
+        self.renderer.definir_corte(corte)
 
     def visiveis(self) -> list[Prisma]:
-        """Filtro grosseiro pela caixa envolvente: fica o prisma com algum canto do lado mantido ou no plano.
-        O corte de verdade (a parte do prisma além do plano) é feito pelo renderer."""
+        """Filtro grosseiro pela caixa envolvente: com plano, fica o prisma com algum canto do lado mantido ou no
+        plano; com caixa, o prisma cuja caixa envolvente toca a de corte. O corte de verdade (a parte do prisma além
+        do plano) é feito pelo renderer."""
         if self.corte is None:
             return self.prismas()
         saida = []
         for p in self.prismas():
             x0, y0, z0, x1, y1, z1 = p.caixa
+            if isinstance(self.corte, CaixaCorte):
+                lo, hi = self.corte.minimo, self.corte.maximo
+                if all(a <= hi[i] + 1e-9 and b >= lo[i] - 1e-9 for i, (a, b) in enumerate(((x0, x1), (y0, y1),
+                                                                                            (z0, z1)))):
+                    saida.append(p)
+                continue
             cantos = [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
             if any(self.corte.distancia(c) >= -1e-9 for c in cantos):
                 saida.append(p)

@@ -286,3 +286,107 @@ def test_vistas_padrao():
     assert d[0] > 0 and d[1] < 0 and d[2] > 0 and not iso.ortogonal
     assert d[0] == pytest.approx(-d[1]) and d[0] == pytest.approx(d[2])
     assert r.camera == iso
+
+
+# --- I.4: ocultar, isolar, transparência, caixa de corte ------------------------------------------
+def _cena():
+    e = _edificio()
+    r = RendererNulo()
+    c = Cena3D(r)
+    c.carregar(e)
+    tipo = sorted(e.pavimentos, key=lambda p: p.cota)[1]
+    return e, r, c, e.pilares[0].id, tipo.vigas[0].id, e.pavimentos[0].lajes[0].id
+
+
+def test_ocultar_isolar_e_mostrar_tudo():
+    e, r, c, pilar, viga, laje = _cena()
+    c.selecionar([pilar, viga])
+    assert c.ocultar([viga]) == {viga}
+    assert r.escondidos == {viga}
+    assert c.selecao == {pilar}                        # o que sai do desenho sai da seleção
+    assert viga not in {p.elemento_id for p in c.mostrados()}
+    # isolar a laje: o pilar também sai; a viga continua oculta
+    assert c.isolar([laje]) == {viga, pilar}
+    assert c.selecao == frozenset()
+    assert {p.elemento_id for p in c.mostrados()} == {laje}
+    # enquadrar só a laje: alvo no centro da caixa dela (planta 5 × 4)
+    cam = c.enquadrar()
+    x0, y0, z0, x1, y1, z1 = c.caixa(c.por_elemento[laje])
+    assert cam.alvo == pytest.approx(((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2))
+    assert (x0, y0, x1, y1) == pytest.approx((0.0, 0.0, 5.0, 4.0))
+    c.isolar([])                                       # lista vazia não isola
+    assert c.isolados is None and r.escondidos == {viga}
+    c.mostrar_tudo()
+    assert r.escondidos == frozenset() and len(c.mostrados()) == len(c.prismas())
+
+
+def test_elemento_criado_durante_o_isolamento_fica_escondido_e_desfazer_volta_oculto():
+    from estructo.modelo.comandos import Historico
+    e, r, c, pilar, viga, laje = _cena()
+    tipo = sorted(e.pavimentos, key=lambda p: p.cota)[1]
+    c.ocultar([viga])
+    from estructo.modelo import Obra, Projeto
+    h = Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[e]))
+    dif = h.executar(cm.apagar(e, [viga]))
+    c.aplicar(dif)
+    assert viga not in c.por_elemento and r.escondidos == frozenset()
+    h.desfazer()
+    c.aplicar(dif)
+    assert viga in c.por_elemento and r.escondidos == {viga}          # volta oculto
+    c.isolar([pilar])
+    nova = Viga("V9", b=0.14, h=0.4, pontos=[(0.0, 1.0), (4.0, 1.0)])
+    c.aplicar(h.executar(cm.criar(e, nova, pavimento_id=tipo.id)))
+    assert nova.id in r.escondidos
+
+
+def test_transparencia_liga_e_desliga():
+    e, r, c, pilar, viga, laje = _cena()
+    assert c.definir_transparencia([laje]) == {laje}
+    assert r.transparentes == {laje}
+    c.definir_transparencia([laje], False)
+    assert r.transparentes == frozenset()
+
+
+def test_caixa_de_corte_seis_planos_e_filtro():
+    from estructo.cena3d import CaixaCorte, planos_do_corte
+    with pytest.raises(ValueError):
+        CaixaCorte((0, 0, 0), (1, 0, 1))
+    caixa = CaixaCorte((0.0, 0.0, 0.0), (2.0, 3.0, 4.0))
+    planos = planos_do_corte(caixa)
+    assert len(planos) == 6
+    # ponto de dentro: distância ≥ 0 aos seis; ponto fora em x: negativo a um deles
+    assert all(p.distancia((1.0, 1.0, 1.0)) >= 0 for p in planos)
+    assert min(p.distancia((2.5, 1.0, 1.0)) for p in planos) == pytest.approx(-0.5)
+    e, r, c, pilar, viga, laje = _cena()
+    # caixa até z = 2,0: entram a laje do térreo (z −0,17 a −0,05, rebaixo 0,05 e espessura 0,12) e o 1º lance do
+    # pilar (0 a 3); a viga do tipo pendura da cota 3,00 (topo 3,00 − dfs 0,10 = 2,90, fundo 2,90 − 0,50 = 2,40) e fica fora
+    c.cortar(CaixaCorte((-10.0, -10.0, -1.0), (10.0, 10.0, 2.0)))
+    assert r.corte == c.corte
+    vis = c.visiveis()
+    assert {p.elemento_id for p in vis} == {pilar, laje}
+    assert [p.ocorrencia for p in vis if p.elemento_id == pilar] == [1]
+    c.cortar(None)
+    assert r.corte is None and len(c.visiveis()) == len(c.prismas())
+
+
+def test_outro_edificio_zera_ocultar_isolar_e_apagar_o_isolado_desfaz_o_isolamento():
+    from estructo.modelo import Obra, Projeto
+    from estructo.modelo.comandos import Historico
+    e, r, c, pilar, viga, laje = _cena()
+    c.isolar([viga])
+    c.definir_transparencia([laje])
+    c.selecionar([pilar])                                  # escondido pelo isolamento: não entra na seleção
+    assert c.selecao == frozenset()
+    c.carregar(e)                                          # o mesmo edifício remontado: o isolamento fica
+    assert c.isolados == {viga}
+    outro = _edificio()
+    c.carregar(outro)
+    assert c.isolados is None and c.transparentes == frozenset() and r.escondidos == frozenset()
+    assert len(c.mostrados()) == len(c.prismas())
+    # apagar o único isolado: o isolamento sai e a vista mostra o resto
+    tipo = sorted(outro.pavimentos, key=lambda p: p.cota)[1]
+    v = tipo.vigas[0].id
+    c.isolar([v])
+    h = Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[outro]))
+    c.aplicar(h.executar(cm.apagar(outro, [v])))
+    assert c.isolados is None and r.escondidos == frozenset() and c.mostrados()

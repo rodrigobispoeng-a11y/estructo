@@ -159,6 +159,16 @@ def _triangulo_do_canto(contorno, canto) -> QPainterPath:
     return caminho
 
 
+# Símbolos do Eng. Rodrigo (blocos DXF de 09/11/2026, desenhados em cm na escala 1:75): medidas em mm de papel
+# (cm × 10 / 75), que a planta converte pela escala da vista. Corte (bloco _CORTEA): trecho cheio de 60,8 cm, triângulo
+# de 40,2 a 60,6 cm da ponta com 20,5 cm de altura, letra começando a 30 cm da ponta (centro a ~3,1 mm) e 5 cm
+# acima da linha.
+SIMBOLO_CORTE_MM = {"trecho": 8.11, "tri_ini": 5.36, "tri_fim": 8.08, "tri_altura": 2.73, "letra": 3.1,
+                    "texto": 2.67, "folga_letra": 0.67}
+# Nível da laje em corte: triângulo de 15 × 15 cm com a ponta no nível, haste de 7,5 cm, chamada de 67,5 cm, texto de
+# 13,5 cm a 3,375 cm acima da chamada.
+SIMBOLO_NIVEL_MM = {"triangulo": 2.0, "haste": 1.0, "chamada": 9.0, "texto": 1.8, "folga_texto": 0.45}
+
 ITENS_DO_CORTE = ("corte", "interrupcao", "escopo_corte", "linha_corte", "titulo_corte", "vista_corte", "nivel_corte",
                   "seta_corte")
 
@@ -655,12 +665,14 @@ class VistaPlanta(QWidget):
             self.cena.addItem(item)
             self.itens_corte.append((item, QPen(caneta), item.brush()))
 
-        def texto(conteudo: str, centro, altura_mm: float, corte_id: str, tipo_item: str) -> None:
+        def texto(conteudo: str, centro, altura_mm: float, corte_id: str, tipo_item: str,
+                  esquerda: bool = False) -> None:
             t = QGraphicsSimpleTextItem(conteudo)
             t.setFont(fonte)
             t.setBrush(QColor(cores["marcador"]))
             bw, bh = t.boundingRect().width(), t.boundingRect().height()
-            t.setTransform(QTransform().translate(-bw / 2, -bh / 2))
+            # centrado no ponto; com esquerda, o ponto é o meio da borda esquerda (texto alinhado à esquerda)
+            t.setTransform(QTransform().translate(0.0 if esquerda else -bw / 2, -bh / 2))
             self._anotacao(t, altura_mm, t.font())
             t.setPos(*centro)
             t.setZValue(Z_ROTULO)
@@ -707,34 +719,32 @@ class VistaPlanta(QWidget):
                 if secoes:
                     u_ini = min([x.u0 for x in secoes] + [x.u0 for x in vista])
                     u_fim = max([x.u1 for x in secoes] + [x.u1 for x in vista])
-                    sobra = pl.altura_no_modelo(12.0, self.escala_vista)
-                    tri = pl.altura_no_modelo(1.6, self.escala_vista)
-                    # a marca fica na ponta da direita do desenho (como no exemplo), qualquer que seja o sentido a → b
+                    mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)     # noqa: E731 (mm de papel)
+                    # símbolo de nível do Eng. Rodrigo (bloco DXF de 09/11/2026, em cm na escala 1:75, aqui em mm
+                    # de papel): triângulo vazado de 2 × 2 mm com a ponta no nível, haste de 1 mm, linha de chamada
+                    # de 9 mm e o texto "N: +5,02m" de 1,8 mm, 0,45 mm acima da linha (SIMBOLOS_MM)
+                    sm = SIMBOLO_NIVEL_MM
+                    # a marca fica na ponta da direita do desenho, no sentido de leitura
                     horizontal = abs(d[0]) >= abs(d[1]) - 1e-12      # vertical: lê-se de baixo para cima
                     s_u = 1.0 if (d[0] > 0 if horizontal else d[1] > 0) else -1.0
                     ini, fim = (u_ini, u_fim) if s_u > 0 else (u_fim, u_ini)
                     for nivel in cr.niveis_das_lajes(secoes):
-                        linha_nivel = [no_desenho(ini - s_u * sobra * 0.3, nivel),
-                                       no_desenho(fim + s_u * sobra, nivel)]
+                        ponta = fim + s_u * mm(5.0)
+                        linha_nivel = [no_desenho(ini - s_u * mm(3.0), nivel), no_desenho(ponta, nivel)]
                         poligono(linha_nivel, escopo, False, "nivel_corte", corte.id)
-                        vistos.append(linha_nivel + [no_desenho(fim + s_u * sobra, nivel + tri * 4)])
-                        ponta = fim + s_u * sobra * 0.7
-                        triangulo = [no_desenho(ponta, nivel), no_desenho(ponta - tri * 0.6, nivel + tri),
-                                     no_desenho(ponta + tri * 0.6, nivel + tri)]
-                        marca = QGraphicsPathItem(QPainterPath())
-                        caminho_t = QPainterPath()
-                        caminho_t.addPolygon(QPolygonF([QPointF(*q) for q in triangulo]))
-                        caminho_t.closeSubpath()
-                        marca.setPath(caminho_t)
-                        marca.setPen(QPen(Qt.PenStyle.NoPen))
-                        marca.setBrush(QColor(cores["nivel_corte"]) if "nivel_corte" in cores else QColor("#d03030"))
-                        marca.setZValue(Z["Pilar"] + 0.25)
-                        marca.setData(1, "nivel_corte")
-                        marca.setData(2, corte.id)
-                        self.cena.addItem(marca)
-                        self.itens_corte.append((marca, None, marca.brush()))
-                        texto(self._nivel(nivel), no_desenho(ponta, nivel + tri * 2.6), pl.ALTURAS_TEXTO_MM["nivel"],
-                              corte.id, "nivel_corte")
+                        topo_tri = nivel + mm(sm["triangulo"])
+                        chamada = topo_tri + mm(sm["haste"])
+                        triangulo = [no_desenho(ponta, nivel), no_desenho(ponta + mm(sm["triangulo"] / 2), topo_tri),
+                                     no_desenho(ponta - mm(sm["triangulo"] / 2), topo_tri), no_desenho(ponta, nivel)]
+                        poligono(triangulo, fina, False, "nivel_corte", corte.id)
+                        poligono([no_desenho(ponta, topo_tri), no_desenho(ponta, chamada),
+                                  no_desenho(ponta + s_u * mm(sm["chamada"]), chamada)], fina, False, "nivel_corte",
+                                 corte.id)
+                        vistos.append(linha_nivel + [no_desenho(ponta + s_u * mm(sm["chamada"]),
+                                                                chamada + mm(sm["texto"] * 2))])
+                        texto(self._texto_nivel_corte(nivel),         # alinhado à esquerda na haste, como no bloco
+                              no_desenho(ponta, chamada + mm(sm["folga_texto"] + sm["texto"] / 2)),
+                              sm["texto"], corte.id, "nivel_corte", esquerda=True)
                 umeio = (min(x.u0 for x in secoes) + max(x.u1 for x in secoes)) / 2
                 centro = no_desenho(umeio, z_min - margem * 0.6)          # título embaixo do desenho
                 texto(f"CORTE {corte.titulo}-{corte.titulo}", centro, pl.ALTURAS_TEXTO_MM["titulo"], corte.id,
@@ -776,12 +786,29 @@ class VistaPlanta(QWidget):
             item.setData(2, corte.id)
             self.cena.addItem(item)
             self.itens_corte.append((item, QPen(linha), item.brush()))
-            # triângulo cheio em cada ponta, apontando para o lado da vista (esboço do Eng. Rodrigo, 09/11/2026)
-            for p, sentido in ((a, 1.0), (b, -1.0)):
+            # símbolo de corte do Eng. Rodrigo (bloco DXF _CORTEA de 09/11/2026, 1:75, em mm de papel): em cada ponta,
+            # um trecho cheio da linha, o triângulo cheio sobre ele apontando para o lado da vista e a letra entre o
+            # triângulo e a ponta, acima da linha (SIMBOLO_CORTE_MM)
+            sc = SIMBOLO_CORTE_MM
+            mm = lambda v: pl.altura_no_modelo(v, self.escala_vista) if v else 0.0     # noqa: E731
+            cheia = QPen(QColor(cores["marcador"]), 1.4)
+            cheia.setCosmetic(True)
+            for p, para_dentro in ((a, d), (b, (-d[0], -d[1]))):
+                def em(t, h, p=p, para_dentro=para_dentro):          # t para dentro da linha, h para o lado da vista
+                    return (p[0] + para_dentro[0] * mm(t) + n[0] * mm(h), p[1] + para_dentro[1] * mm(t) + n[1] * mm(h))
+                trecho = QPainterPath()
+                trecho.moveTo(*em(0.0, 0.0))
+                trecho.lineTo(*em(sc["trecho"], 0.0))
+                peca = QGraphicsPathItem(trecho)
+                peca.setPen(cheia)
+                peca.setZValue(Z["Pilar"] + 0.3)
+                peca.setData(1, "seta_corte")
+                peca.setData(2, corte.id)
+                self.cena.addItem(peca)
+                self.itens_corte.append((peca, QPen(cheia), peca.brush()))
                 ponta = QPainterPath()
-                ponta.addPolygon(QPolygonF([QPointF(*p), QPointF(p[0] + n[0] * traco, p[1] + n[1] * traco),
-                                            QPointF(p[0] + d[0] * sentido * traco * 0.6,
-                                                    p[1] + d[1] * sentido * traco * 0.6)]))
+                ponta.addPolygon(QPolygonF([QPointF(*em(sc["tri_ini"], 0.0)), QPointF(*em(sc["tri_fim"], 0.0)),
+                                            QPointF(*em((sc["tri_ini"] + sc["tri_fim"]) / 2, sc["tri_altura"]))]))
                 ponta.closeSubpath()
                 tri = QGraphicsPathItem(ponta)
                 tri.setPen(QPen(Qt.PenStyle.NoPen))
@@ -791,11 +818,8 @@ class VistaPlanta(QWidget):
                 tri.setData(2, corte.id)
                 self.cena.addItem(tri)
                 self.itens_corte.append((tri, None, tri.brush()))
-            for p, sentido in ((a, -1.0), (b, 1.0)):          # letra fora de cada ponta
-                folga = traco * 0.8
-                texto(corte.titulo, (p[0] + d[0] * sentido * folga + n[0] * traco,
-                                     p[1] + d[1] * sentido * folga + n[1] * traco),
-                      pl.ALTURAS_TEXTO_MM["eixo"], corte.id, "titulo_corte")
+                texto(corte.titulo, em(sc["letra"], sc["folga_letra"] + sc["texto"] / 2), sc["texto"], corte.id,
+                      "titulo_corte")
 
     @staticmethod
     def _bordas_da_vista(x, e: float) -> list[list[tuple[float, float]]]:
@@ -1608,6 +1632,11 @@ class VistaPlanta(QWidget):
         texto.setPos(x + r - lt / 2, y_centro - at / 2)
         texto.setData(1, "desnivel")
         return 2 * r
+
+    def _texto_nivel_corte(self, nivel: float) -> str:
+        """Texto do símbolo de nível no corte, como no bloco do Eng. Rodrigo: "N: +5,02m"."""
+        unidade = un.unidade_de_apresentacao("comprimento")
+        return f"N: {'+' if nivel >= -5e-4 else ''}{self._formatar(nivel)}{unidade}".replace("+-", "-")
 
     def _nivel(self, nivel: float) -> str:
         unidade = un.unidade_de_apresentacao("comprimento")

@@ -256,6 +256,31 @@ def criar(nome: str):
         planta.ponto_cursor = (p5.x + 3.0, p5.y + 1.5)
         planta._atualizar_marcador()
         return janela
+    if nome == "planta_espelhar":              # 22h34: Espelhar com a prévia do espelho e a Linha de construção
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        pav = next(p for p in planta.edificio.pavimentos if p.id == planta.pavimento_ativo)
+        janela.definir_arranjo("Só planta")
+        janela.resize(1600, 900)
+        janela.show()
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.enquadrar()
+        from PySide6.QtCore import QPointF
+        planta.zoom_em(QPointF(planta.canvas.mapFromScene(QPointF(0.0, 5.0))), 0.6)
+        janela.iniciar_linha()
+        for q in ((15.0, -1.0), (15.0, 12.0)):
+            planta.ponto_escolhido(q)
+        planta.cancelar()
+        planta.cancelar()
+        ids = {p.id for p in planta.edificio.pilares if p.nome in ("P1", "P2", "P5", "P6")}
+        ids |= {lj.id for lj in pav.lajes if lj.nome == "L1"}
+        janela._selecionar_do_3d(frozenset(ids))
+        janela.espelhar_selecao()
+        planta.ponto_escolhido((15.0, -1.0))
+        planta.ponto_cursor = (15.0, 8.0)
+        planta._atualizar_marcador()
+        return janela
     if nome == "planta_corte_3d":              # J.1q: corte do pavimento mostrado no 3D (renderizado, de frente)
         janela = criar("planta")
         planta = janela.abas_centrais.currentWidget().plantas["Planta"]

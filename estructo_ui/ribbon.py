@@ -198,9 +198,15 @@ ETAPAS: tuple[Etapa, ...] = (
             # caber as abas Pilares, Vigas, Lajes e Fundações (limite de 7 abas por etapa, ADR-0003)
             GrupoRibbon("Eixos", (_p("modelagem.eixos", "Eixos", "eixos"),
                                   _p("modelagem.inserir_eixo", "Inserir eixo", "inserir_eixo"),
-                                  _p("modelagem.editar_eixos", "Editar eixos", "editar_eixos"))),
+                                  _p("modelagem.editar_eixos", "Editar eixos", "editar_eixos"),
+                                  # 09/11/2026 22h35: linha de construção (temporária), perto dos eixos; a aba
+                                  # Desenho pedida às 22h38 depende de vaga na etapa (limite do ADR-0003)
+                                  _p("desenho.linha", "Linha", "linha",
+                                     palavras=("linha de construção", "auxiliar", "desenho", "L")))),
             GrupoRibbon("Modificar", (_p("editar.mover", "Mover", "mover"), _p("editar.copiar", "Copiar", "copiar"),
                                       _p("editar.rodar", "Rodar", "rodar"), _p("editar.espelhar", "Espelhar", "espelhar"),
+                                      _p("editar.converter", "Converter elementos", "converter",
+                                         palavras=("matriz", "array", "matriz polar", "girar", "cópias")),
                                       _p("editar.semelhantes", "Selecionar semelhantes", "semelhantes"))),
         )),
         # Abas de lançamento (D.2L, pedidos MOD-11 a MOD-13 de 07/11/2026), como no modelador do TQS (Pilares, Vigas,

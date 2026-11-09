@@ -311,6 +311,7 @@ class VistaPlanta(QWidget):
     apagarPedido = Signal()                   # Delete na planta: apagar os elementos selecionados
     caixaSelecionou = Signal(object, bool)    # caixa de seleção: IDs pegos e se soma (Ctrl) à seleção atual
     menuPedido = Signal(object, str, str)     # J.1k: botão direito na seleção: posição global, elemento, canto do pilar
+    espelharPedido = Signal(object, object)   # 22h34: os dois pontos do eixo de simetria (m)
     verticeMovido = Signal(str, int, object)  # grip no vértice (09/11/2026): ID do pilar/viga, índice e ponto novo (m)
     rotuloMovido = Signal(str, object)        # grip do título: ID da viga e o deslocamento novo (m) ou None (automático)
     pontoClicado = Signal(float, float)       # ponto (m) depois dos snaps, para os comandos de lançamento (J.2)
@@ -534,6 +535,9 @@ class VistaPlanta(QWidget):
         self.auxiliar: str | None = None              # "medio" ou "referencia" enquanto espera os cliques
         self.pontos_auxiliares: list = []             # o primeiro clique do ponto médio
         self.referencia: tuple[float, float] | None = None
+        # pedido de 09/11/2026 22h35/22h36: linhas de construção do comando Linha (L); somem no zoom ou quando outro
+        # comando termina; não vão para o modelo, mas dão snap enquanto aparecem
+        self.linhas_temporarias: list[tuple[tuple[float, float], tuple[float, float]]] = []
         self.previa_texto.setZValue(Z_MARCADOR)
         self.previa_texto.setVisible(False)
         self.lancamento: dict | None = None           # J.2: tipo e opções do elemento a lançar
@@ -569,6 +573,7 @@ class VistaPlanta(QWidget):
 
     def definir_pavimento(self, pavimento_id: str | None) -> None:
         if pavimento_id != self.pavimento_ativo:
+            self.linhas_temporarias = []             # as linhas de construção são do pavimento em que nasceram
             self._caixa = None                       # troca de pavimento larga só o transitório (caixa e base)
             self.caixa_selecao.setVisible(False)
             self.base = self.base2 = None
@@ -606,13 +611,14 @@ class VistaPlanta(QWidget):
                         if self.edificio is not None and self.pavimento_ativo else [])
         existentes = {f.elemento_id for f in self.figuras if f.camada == "ativo"} | self.ids_dos_cortes()
         self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
-        self.referencias = pl.referencias_de_snap(self.figuras)
+        self.referencias = self._referencias_com_linhas()
         self._encontros_guardados = None             # J.2c: recalculados só depois de redesenhar
         fonte = self._fonte_base()
         for f in self.figuras:
             self._desenhar_figura(f, fonte)
         self._desenhar_vazios()
         self._desenhar_cortes(fonte)
+        self._desenhar_linhas_temporarias()
         caixa = self._caixa_total()
         self.cena.setSceneRect(QRectF(caixa[0] - MARGEM_CENA, caixa[1] - MARGEM_CENA,
                                       caixa[2] - caixa[0] + 2 * MARGEM_CENA, caixa[3] - caixa[1] + 2 * MARGEM_CENA))
@@ -1265,8 +1271,9 @@ class VistaPlanta(QWidget):
         return c.x(), c.y()
 
     def zoom_em(self, pos, fator: float) -> None:
-        """Zoom com o ponto do modelo sob `pos` (pixels do viewport) parado."""
+        """Zoom com o ponto do modelo sob `pos` (pixels do viewport) parado. As linhas temporárias somem."""
         self._enquadrar_pendente = False
+        self.limpar_linhas_temporarias()
         nova = min(max(self._escala * fator, ESCALA_MIN), ESCALA_MAX)
         if nova == self._escala:
             return
@@ -1350,6 +1357,7 @@ class VistaPlanta(QWidget):
                 max(caixa[2], fora.right()), max(caixa[3], fora.bottom()))
 
     def enquadrar(self, margem: float = 0.08) -> None:
+        self.limpar_linhas_temporarias()             # zoom (enquadrar também): as linhas de construção somem
         caixa = self._caixa_total()
         largura = max(caixa[2] - caixa[0], 1.0)
         altura = max(caixa[3] - caixa[1], 1.0)
@@ -1854,18 +1862,24 @@ class VistaPlanta(QWidget):
             self.leitura.setVisible(False)
             return
         dist, dx, dy, ang = self.leitura_relativa(ref, self.ponto_cursor)
-        unidade = un.unidade_de_apresentacao("comprimento")
-        self.leitura_texto.setText(f"DIST = {self._formatar(dist)} {unidade}\n"
-                                   f"DX = {self._formatar(dx)}   DY = {self._formatar(dy)}\n"
-                                   f"ANG = {un.formatar_numero(ang, 2)}°")
+        cm = lambda v: un.formatar_numero(v * 100.0, 1)        # noqa: E731 (pedido de 23h07: em centímetros)
+        # pedido de 23h08: empilhado (DIST, DX, DY, ANG), estilo de texto Standard
+        self.leitura_texto.setText(f"DIST {cm(dist)} cm\nDX {cm(dx)} cm\nDY {cm(dy)} cm\n"
+                                   f"ANG {un.formatar_numero(ang, 1)}°")
+        fonte = QFont("Arial")                                  # estilo Standard: Arial, peso normal, sem itálico
+        fonte.setStyleHint(QFont.StyleHint.SansSerif)
+        fonte.setWeight(QFont.Weight.Normal)
+        fonte.setItalic(False)
+        fonte.setPointSizeF(7.0)                                # discreto (23h07): texto pequeno, tamanho de tela fixo
+        self.leitura_texto.setFont(fonte)
         self.leitura_texto.setBrush(QColor(self.cores["marcador"]))
         caixa = self.leitura_texto.boundingRect()
-        self.leitura_texto.setPos(18 + 4, 18 + 2)          # abaixo e à direita do ponteiro, em pixels
-        self.leitura.setRect(QRectF(18, 18, caixa.width() + 8, caixa.height() + 4))
+        self.leitura_texto.setPos(14 + 3, 14 + 1)          # abaixo e à direita do ponteiro, em pixels
+        self.leitura.setRect(QRectF(14, 14, caixa.width() + 6, caixa.height() + 2))
         fundo = QColor(CORES.fundo_vista_escuro if self.fundo_escuro else CORES.fundo_vista)
-        fundo.setAlpha(220)
+        fundo.setAlpha(160)
         self.leitura.setBrush(fundo)
-        caneta = QPen(QColor(self.cores["marcador"]), 1.0)
+        caneta = QPen(QColor(self.cores["marcador"]), 0.6)
         caneta.setCosmetic(True)
         self.leitura.setPen(caneta)
         self.leitura.setPos(*self.ponto_cursor)
@@ -1981,6 +1995,20 @@ class VistaPlanta(QWidget):
                 self.ativar_selecionar()
                 self.moverPedido.emit(a, ponto)
                 return
+        elif self.comando == "linha":                   # linhas de construção encadeadas
+            if self.base is not None and math.dist(self.base, ponto) > 1e-9:
+                self.linhas_temporarias.append((tuple(self.base), tuple(ponto)))
+                self.referencias = self._referencias_com_linhas()
+                self.redesenhar_linhas()
+            self.base = tuple(ponto)
+        elif self.comando == "espelhar":                # eixo de simetria por dois pontos
+            if self.base is None:
+                self.base = tuple(ponto)
+            elif math.dist(self.base, ponto) > 1e-9:
+                a = self.base
+                self.ativar_selecionar()
+                self.espelharPedido.emit(a, tuple(ponto))
+                return
         elif self.comando == "copiar":                  # PLA-41: só o ponto base
             self.ativar_selecionar()
             self.copiaBase.emit(ponto)
@@ -2080,6 +2108,8 @@ class VistaPlanta(QWidget):
     def ativar_selecionar(self) -> None:
         """Botão Selecionar (e Esc): sai do comando ativo."""
         self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None
+        if self.comando not in (None, "linha"):          # outro comando terminou: as linhas de construção somem
+            self.limpar_linhas_temporarias()
         for botao in (self.botao_medir, self.botao_corte):
             if botao.isChecked():
                 botao.setChecked(False)
@@ -2153,6 +2183,53 @@ class VistaPlanta(QWidget):
         perto = [(math.dist(e[0], ponto), e) for e in self.encontros()]
         perto = [x for x in perto if x[0] <= raio]
         return min(perto, key=lambda x: x[0])[1] if perto else None
+
+    # --- Linha (temporária) e Espelhar (pedidos de 09/11/2026 22h34 a 22h36) ---------------------------
+    def _referencias_com_linhas(self):
+        base = pl.referencias_de_snap(self.figuras)
+        if not self.linhas_temporarias:
+            return base
+        pontos = list(base.pontos) + [p for seg in self.linhas_temporarias for p in seg]
+        return sn.referencias(pontos, list(base.segmentos) + list(self.linhas_temporarias))
+
+    def _desenhar_linhas_temporarias(self) -> None:
+        if not self.linhas_temporarias:
+            return
+        caminho = QPainterPath()
+        for a, b in self.linhas_temporarias:
+            caminho.moveTo(*a)
+            caminho.lineTo(*b)
+        item = QGraphicsPathItem(caminho)
+        caneta = QPen(QColor(self.cores["marcador"]), 1.0)
+        caneta.setCosmetic(True)
+        item.setPen(caneta)
+        item.setZValue(Z_MARCADOR - 1)
+        item.setData(1, "linha_temporaria")
+        self.cena.addItem(item)
+
+    def redesenhar_linhas(self) -> None:
+        for item in [i for i in self.cena.items() if i.data(1) == "linha_temporaria"]:
+            self.cena.removeItem(item)
+        self._desenhar_linhas_temporarias()
+
+    def limpar_linhas_temporarias(self) -> None:
+        if self.linhas_temporarias:
+            self.linhas_temporarias = []
+            for item in [i for i in self.cena.items() if i.data(1) == "linha_temporaria"]:
+                self.cena.removeItem(item)
+            self.referencias = self._referencias_com_linhas()
+
+    def iniciar_linha(self) -> None:
+        """Linha (L): cliques encadeados desenham linhas de construção (snaps, ortogonal, M/A/F, distância digitada)."""
+        self._iniciar_comando_de_ponto("linha")
+
+    def iniciar_espelhar(self) -> bool:
+        """Espelhar a seleção: dois pontos do eixo de simetria (como a Linha); a prévia mostra o espelho."""
+        if not self.elementos_escolhidos():
+            return False
+        self._iniciar_comando_de_ponto("espelhar")
+        self.moveis, self.base_moveis = self._contornos_da_selecao(), None
+        return True
 
     def iniciar_mover(self) -> bool:
         """F4 ou M+Enter com seleção: ponto base e destino (snaps, ortogonal, distância digitada); a seleção
@@ -2250,6 +2327,15 @@ class VistaPlanta(QWidget):
             r = pl.altura_no_modelo(2.0, self.escala_vista)
             for ponto, *_ in self.encontros():
                 caminho.addEllipse(QPointF(*ponto), r, r)
+        elif (self.comando == "espelhar" and self.base is not None and self.ponto_cursor is not None
+              and math.dist(self.base, self.ponto_cursor) > 1e-9):
+            (ax, ay), (bx, by) = self.base, self.ponto_cursor
+            th = math.atan2(by - ay, bx - ax)
+            c2, s2 = math.cos(2 * th), math.sin(2 * th)
+            for c in self.moveis:                       # reflexão pela reta: Ref = R(2θ)·diag(1, −1)
+                caminho.addPolygon(QPolygonF([QPointF(ax + c2 * (x - ax) + s2 * (y - ay),
+                                                      ay + s2 * (x - ax) - c2 * (y - ay)) for x, y in c]))
+                caminho.closeSubpath()
         elif self.comando in ("mover", "colar") and self.base_moveis is not None and self.ponto_cursor is not None:
             dx, dy = self.ponto_cursor[0] - self.base_moveis[0], self.ponto_cursor[1] - self.base_moveis[1]
             for c in self.moveis:

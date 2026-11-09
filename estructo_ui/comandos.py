@@ -52,7 +52,7 @@ ATALHOS_PADRAO = {
     "programa.pesquisar": "Ctrl+F",
     "modelagem.pilar": "P",
     "modelagem.viga": "V",
-    "modelagem.laje": "L",
+    "desenho.linha": "L",               # 09/11/2026 22h35: L é a Linha (a Laje fica com LA na linha de comando)
     "editar.mover": "F4",               # J.2d (PLA-16); no lançamento do pilar o F4 gira 90° (MOD-19)
     "editar.copiar": "Ctrl+Shift+C",    # J.2d (PLA-41): pede o ponto base
     "editar.colar": "Ctrl+V",
@@ -61,7 +61,8 @@ ATALHOS_PADRAO = {
 ATALHOS_DAS_VISTAS = ("editar.mover", "editar.copiar", "editar.colar")
 # Linha de comando (J.2d, PLA-16): abreviaturas digitadas + Enter
 ABREVIATURAS = {"M": "editar.mover", "MV": "editar.mover", "CO": "editar.copiar", "CP": "editar.copiar",
-                "COL": "editar.colar", "P": "modelagem.pilar", "V": "modelagem.viga", "L": "modelagem.laje"}
+                "COL": "editar.colar", "P": "modelagem.pilar", "V": "modelagem.viga", "LA": "modelagem.laje",
+                "L": "desenho.linha", "ES": "editar.espelhar", "ESP": "editar.espelhar"}
 COMANDOS_EXTRAS = (
     Comando("projeto.novo", "Novo projeto", "novo", "Arquivo"),
     Comando("projeto.abrir", "Abrir projeto", "abrir", "Arquivo"),

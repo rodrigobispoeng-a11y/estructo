@@ -579,3 +579,16 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pavimento-tipo: a regra olha a geometria base da planta (vigas e lajes da lista), não as exceções por ocorrência.
 - Resolve com: o Eng. Rodrigo confirma (em especial mover a viga do contorno, que também abre a laje).
 
+## D-45 — Converter elementos (hipóteses adotadas)
+- Data: 09/11/2026. Pedido das 22h45 ("array inteligente", com telas de outro programa como referência das funções).
+- Copiar/matriz: "número de cópias" é o número de cópias além do original em cada direção; com X e Y, a grade
+  completa (i·dx; j·dy), i = 0..nx, j = 0..ny, sem a (0; 0). Distância 0 numa direção: nenhuma cópia nela.
+- Matriz polar: o número de itens conta o original; cópia k girada k·Δθ em volta do centro; "Girar os elementos"
+  desligado mantém a seção do pilar e o deslocamento do título como estavam.
+- Girar: com "Apagar os originais" (padrão), os elementos giram; sem, cópias giradas.
+- Centro padrão: o centro da caixa da seleção. Os valores são digitados na janela (pegar o ponto na tela fica para
+  depois).
+- Ficam para depois: cópia para outros pavimentos (o Z / "anexar ao nível" da referência), alinhamento e adaptação.
+- A aba Desenho pedida às 22h38 não cabe na etapa Modelo (limite de 7 abas do ADR-0003); a Linha ficou no grupo
+  Eixos. Resolve com: o Eng. Rodrigo escolhe onde entra a aba Desenho (ou se o limite muda).
+

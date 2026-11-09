@@ -64,7 +64,8 @@ from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto
 from estructo_ui.ribbon import ABAS, COMANDO_MODIFICAR, CONTEXTO_DO_COMANDO, ETAPAS, Ribbon, etapa
 
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
-REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar"})
+REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar",
+                        "editar.espelhar", "desenho.linha"})
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
 
@@ -753,6 +754,7 @@ class JanelaPrincipal(QMainWindow):
             (self._selecao_3d | frozenset(ids)) if aditivo else frozenset(ids)))
         planta.corteDesenhado.connect(lambda a, b, tipo, h, p=planta: self._criar_corte(p, a, b, tipo, h))
         planta.corteEditado.connect(self._editar_corte)
+        planta.espelharPedido.connect(lambda a, b, p=planta: self._espelhar(p, a, b))
         planta.verticeMovido.connect(lambda ident, k, ponto, p=planta: self._mover_vertice(p, ident, k, ponto))
         planta.fonte_lancamento = self._opcoes_do_lancamento
         planta.moverPedido.connect(lambda a, b, p=planta: self._mover(p, a, b))
@@ -1604,6 +1606,8 @@ class JanelaPrincipal(QMainWindow):
         menu.addSeparator()
         menu.addAction("Mover\tF4", self.mover_selecao).setEnabled(bool(sel))
         menu.addAction("Copiar\tCtrl+Shift+C", self.copiar_selecao).setEnabled(bool(sel))
+        menu.addAction("Espelhar", self.espelhar_selecao).setEnabled(bool(sel))
+        menu.addAction("Converter elementos…", self.converter_elementos).setEnabled(bool(sel))
         menu.addAction("Colar\tCtrl+V", self.colar).setEnabled(self._area_copia is not None)
         menu.addAction("Apagar\tDelete", self.apagar_selecao).setEnabled(bool(tudo))
         menu.addSeparator()
@@ -1650,6 +1654,123 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage("Selecione na planta o que mover", 4000)
             return False
         self.statusBar().showMessage("Mover: clique o ponto base e o destino (x;y digitado vale; Esc cancela)", 6000)
+        return True
+
+    def espelhar_selecao(self) -> bool:
+        """Espelhar a seleção (09/11/2026 22h34): dois pontos do eixo de simetria, como a Linha; depois a pergunta
+        se apaga os originais (decisão das 22h37)."""
+        planta = self._planta_de_trabalho()
+        if planta is None or not planta.iniciar_espelhar():
+            self.statusBar().showMessage("Selecione na planta o que espelhar", 4000)
+            return False
+        self._ultimo_comando = "editar.espelhar"
+        self.statusBar().showMessage("Espelhar: clique os dois pontos do eixo de simetria (Esc cancela)", 6000)
+        return True
+
+    def abrir_converter(self, n: int, centro):
+        """A janela do Converter elementos (os testes trocam por uma que já responde)."""
+        from estructo_ui.janelas.converter import JanelaConverter
+        janela = JanelaConverter(n, centro, self)
+        return janela.pedido() if janela.exec() else None
+
+    def converter_elementos(self) -> bool:
+        """Converter elementos (22h45): matriz em X/Y com número de cópias, mover, matriz polar, girar, reflexão."""
+        from estructo.geometria import poligonos as pg
+        from estructo.modelo import comandos as cm
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        planta = self._planta_de_trabalho()
+        ids = self._ids_do_modelo()
+        if planta is None or planta.edificio is None or not ids:
+            self.statusBar().showMessage("Selecione na planta o que converter", 4000)
+            return False
+        contornos = [p for c in planta._contornos_da_selecao() for p in c]
+        centro = pg.centroide(contornos) if len(contornos) >= 3 else (0.0, 0.0)
+        if len(contornos) >= 3:
+            xs, ys = [p[0] for p in contornos], [p[1] for p in contornos]
+            centro = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)     # centro da caixa da seleção
+        pedido = self.abrir_converter(len(ids), centro)
+        if pedido is None:
+            return False
+        op, v = pedido
+        e = planta.edificio
+        if op == "Reflexão":
+            return self.espelhar_selecao()
+        padroes = self.projeto.padroes_titulo if self.projeto else []
+
+        def nomear(obj, usados):
+            if type(obj).__name__ in ("Pilar", "Viga", "Laje"):
+                return proximo_titulo(padrao_do_tipo(padroes, type(obj).__name__), usados)
+            nome = obj.nome
+            while nome in usados:
+                nome += "'"
+            return nome
+        try:
+            if op == "Copiar":
+                dif = cm.matriz(e, ids, v["dx"], v["nx"], v["dy"], v["ny"], nomear)
+            elif op == "Mover":
+                dif = cm.mover(e, ids, v["dx"], v["dy"])
+            elif op == "Matriz polar":
+                dif = cm.matriz_polar(e, ids, v["centro"], v["n_itens"], v["angulo_entre"], v["girar_elementos"], nomear)
+            else:
+                dif = cm.girar(e, ids, v["centro"], v["angulo"], v["apagar_originais"], nomear)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        ok = self._executar_dominio(dif)
+        if ok:
+            self.statusBar().showMessage(f"{dif.descricao}; Ctrl+Z desfaz", 5000)
+        return ok
+
+    def perguntar_apagar_originais(self) -> bool | None:
+        """True apaga os originais, False mantém (cria as cópias espelhadas), None cancela."""
+        from PySide6.QtWidgets import QMessageBox
+        r = QMessageBox.question(self, "Espelhar", "Apagar os elementos originais?",
+                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+                                 | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.No)
+        if r == QMessageBox.StandardButton.Cancel:
+            return None
+        return r == QMessageBox.StandardButton.Yes
+
+    def _espelhar(self, planta, a, b) -> bool:
+        from estructo.modelo import comandos as cm
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        e = planta.edificio
+        ids = self._ids_do_modelo()
+        if e is None or not ids:
+            self.statusBar().showMessage("Nada para espelhar: os cortes não se espelham", 4000)
+            return False
+        apagar = self.perguntar_apagar_originais()
+        if apagar is None:
+            return False
+        padroes = self.projeto.padroes_titulo if self.projeto else []
+
+        def nomear(obj, usados):
+            if type(obj).__name__ in ("Pilar", "Viga", "Laje"):
+                return proximo_titulo(padrao_do_tipo(padroes, type(obj).__name__), usados)
+            nome = obj.nome
+            while nome in usados:
+                nome += "'"
+            return nome
+        try:
+            dif = cm.espelhar(e, ids, a, b, apagar_originais=apagar, nomear=nomear)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        ok = self._executar_dominio(dif)
+        if ok and dif.criados:
+            self._selecionar_do_3d(frozenset(x.id for x in dif.criados))
+        return ok
+
+    def iniciar_linha(self) -> bool:
+        """Linha (L): linhas de construção na planta; somem no zoom ou quando outro comando termina."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            self.statusBar().showMessage("Abra o modelador na planta para desenhar linhas", 4000)
+            return False
+        planta.iniciar_linha()
+        self._ultimo_comando = "desenho.linha"
+        self.statusBar().showMessage("Linha: clique os pontos (Esc encerra; as linhas somem no zoom ou no fim do "
+                                     "próximo comando)", 6000)
         return True
 
     def _ids_do_modelo(self) -> list[str]:
@@ -2713,6 +2834,9 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("lajes.bordo", self.iniciar_bordo)
         r.definir_acao("modelagem.abertura", self.iniciar_abertura)
         r.definir_acao("editar.copiar", self.copiar_selecao)
+        r.definir_acao("editar.espelhar", self.espelhar_selecao)
+        r.definir_acao("editar.converter", self.converter_elementos)
+        r.definir_acao("desenho.linha", self.iniciar_linha)
         r.definir_acao("editar.colar", self.colar)
         r.definir_acao("modelagem.numeracao", lambda: self._mostrar_menu(self.menu_renumerar(), "modelagem.numeracao"))
         r.definir_acao(COMANDO_MODIFICAR, self.barra_opcoes.cancelar)

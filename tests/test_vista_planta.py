@@ -824,3 +824,62 @@ def test_grip_no_titulo_do_pilar_e_da_laje_com_linha_de_chamada(qtbot):
     laje = tipo.lajes[0]
     planta.elementoClicado.emit(laje.id, False)
     assert planta.elemento_do_grip() == laje.id
+
+
+def test_botao_direito_menu_propriedades_e_ponto_fixo(qtbot):
+    """J.1k (PLA-38 e PLA-42): botão direito sobre um elemento seleciona e pede o menu; Copiar/Aplicar propriedades
+    entre pilares; no canto do pilar, Ponto fixo (o pilar não sai do lugar e ganha a bandeira)."""
+    from estructo.modelo import Obra, Projeto
+    from estructo.geometria.solidos import retangulo_pilar
+    from estructo_ui.janela_principal import JanelaPrincipal
+    janela = JanelaPrincipal()
+    qtbot.addWidget(janela)
+    ed = edificio_exemplo()
+    janela.definir_projeto(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    janela.definir_arranjo("Só planta")
+    janela.selecionar_na_arvore(janela.nos["Edifícios"].child(0).data())
+    janela.abrir_editor(janela.vista_principal.alvo)
+    planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+    tipo = _pav(ed, "Tipo")
+    janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(tipo.id))
+    planta.resize(900, 650)
+    planta.enquadrar()
+    p0, p5 = ed.pilares[0], ed.pilares[5]
+    pedidos = []
+    planta.menuPedido.connect(lambda g, i, c: pedidos.append((i, c)))
+    lance = p0.lance(tipo.id)
+    canto1 = retangulo_pilar(p0.x, p0.y, lance.b, lance.h, p0.angulo, p0.insercao)[0]
+    assert planta.botao_direito(_pixel(planta, *canto1))
+    assert pedidos[-1] == (p0.id, "Canto 1") and planta.selecao == {p0.id}
+    menu = janela.menu_da_planta(planta, p0.id, "Canto 1")
+    acoes = {a.text().split("\t")[0]: a for a in menu.actions() if a.text()}
+    assert {"Propriedades", "Mover", "Copiar", "Apagar", "Copiar propriedades", "Aplicar propriedades",
+            "Ponto fixo neste vértice"} <= set(acoes)
+    assert not acoes["Mover"].isEnabled() and not acoes["Aplicar propriedades"].isEnabled()
+    # ponto fixo no canto 1: o pilar não sai do lugar e aparece a bandeira
+    antes = sorted(retangulo_pilar(p0.x, p0.y, lance.b, lance.h, p0.angulo, p0.insercao))
+    acoes["Ponto fixo neste vértice"].trigger()
+    assert p0.insercao == "Canto 1" and (p0.x, p0.y) == pytest.approx(canto1)
+    depois = sorted(retangulo_pilar(p0.x, p0.y, lance.b, lance.h, p0.angulo, p0.insercao))
+    assert [c for q in depois for c in q] == pytest.approx([c for q in antes for c in q])
+    assert [i for i in planta.cena.items() if i.data(1) == "ponto_fixo"]
+    janela.pilha_desfazer.undo()
+    assert p0.insercao == "Centro"
+    # copiar do P0 e aplicar no P5
+    p0.fck = 45.0
+    acoes["Copiar propriedades"].trigger()
+    planta.elementoClicado.emit(p5.id, False)
+    menu = janela.menu_da_planta(planta, p5.id)
+    aplicar = next(a for a in menu.actions() if a.text() == "Aplicar propriedades")
+    assert aplicar.isEnabled()
+    aplicar.trigger()
+    assert p5.fck == 45.0
+    janela.pilha_desfazer.undo()
+    assert p5.fck != 45.0
+    # viga selecionada: não aplica propriedade de pilar
+    planta.elementoClicado.emit(tipo.vigas[0].id, False)
+    menu = janela.menu_da_planta(planta, tipo.vigas[0].id)
+    assert not next(a for a in menu.actions() if a.text() == "Aplicar propriedades").isEnabled()
+    # com comando ativo, o botão direito não abre menu
+    planta.botao_medir.setChecked(True)
+    assert not planta.botao_direito(_pixel(planta, *canto1))

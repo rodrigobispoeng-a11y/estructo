@@ -89,6 +89,29 @@ def criar(nome: str):
         planta.elementoClicado.emit(e.pilares[5].id, False)
         janela.statusBar().clearMessage()
         return janela
+    if nome == "planta_ponto_fixo":             # J.1k: pilar P6 com o canto 1 fixo (bandeira vermelha)
+        from estructo.modelo import comandos as cm
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        e = planta.edificio
+        janela._executar_dominio(cm.fixar_canto_pilar(e, e.pilares[5].id, "Canto 1", planta.pavimento_ativo))
+        janela.resize(1600, 900)
+        janela.show()
+        planta.enquadrar()
+        p6 = e.pilares[5]
+        for _ in range(8):                                  # aproxima no P6
+            planta.zoom_em(planta.canvas.mapFromScene(p6.x, p6.y), 1.25)
+        planta.elementoClicado.emit(p6.id, False)
+        pixel = planta.canvas.mapFromScene(p6.x + 0.4, p6.y - 0.4)
+        menu = janela.menu_da_planta(planta, p6.id, "Canto 1")
+        menu.adjustSize()
+        from PySide6.QtWidgets import QWidget
+        ancora = QWidget(planta.canvas.viewport())
+        ancora.setGeometry(pixel.x(), pixel.y(), 1, 1)
+        janela._popup_para_captura, janela._ancora_popup = menu, ancora
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "planta_corte":                  # J.1c: os três tipos de corte no Tipo
         janela = criar("planta")
         planta = janela.abas_centrais.currentWidget().plantas["Planta"]

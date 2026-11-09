@@ -437,5 +437,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   tem linha. Seta cheia de 1,5 mm de papel na ponta do elemento.
 - Pilar: o deslocamento do título fica no pilar (vale em todas as plantas por onde ele passa). O TQS guarda a posição
   do título por planta; se for preciso, passa a ser por pavimento (pavimento → deslocamento).
-- Resolve com: o Eng. Rodrigo confirma a distância (ou um campo nos critérios de desenho, com o "linha de chamada do
-  título" que já aparece nas caixas) e se o título do pilar é por planta.
+- RESPONDIDO pelo Eng. Rodrigo em 09/11/2026 (17h41): o título do pilar é sempre o mesmo em todas as plantas (fica
+  como está).
+- Ponto fixo (PLA-42, J.1k): o canto fixo é o ponto de inserção do pilar, um só para todas as plantas; com seções
+  diferentes por planta, fixar o canto alinha todos os lances por ele (como no TQS) e as plantas com outra seção mudam
+  de posição em relação a antes. A barra avisa ao fixar.
+- Copiar propriedades (PLA-38, J.1k): não leva posição, ângulo, ponto fixo, alinhamento e excentricidade da viga
+  (geometria em planta) nem o nome.
+- Resolve com: o Eng. Rodrigo confirma a distância de 5 mm (ou um campo nos critérios de desenho, com o "linha de
+  chamada do título" que já aparece nas caixas).

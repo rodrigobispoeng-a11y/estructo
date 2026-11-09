@@ -32,6 +32,7 @@ from estructo_ui.tema import CORES
 SNAPS_PADRAO = ("Ponto", "Interseção")     # os mesmos marcados nas Capturas da barra de estado
 RAIO_CLIQUE_PX = 5
 RAIO_SNAP_PX = 10
+RAIO_CANTO_PX = 8                              # px: o botão direito a até isso de um canto do pilar oferece o Ponto fixo
 TIPOS_COM_GRIP = ("Pilar", "Viga", "Laje")     # PLA-37: títulos que se movem pelo grip (fundações quando existirem)
 GRIP_PX = 9                                    # lado do grip do título da viga (px de tela)
 MARGEM_CENA = 1.0e5          # m em volta do desenho: no zoom mínimo a cena ainda é maior que qualquer monitor
@@ -172,6 +173,8 @@ class _Canvas(QGraphicsView):
             self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
         elif evento.button() == Qt.MouseButton.LeftButton:
             self.dona.clique(evento.position(), bool(evento.modifiers() & Qt.KeyboardModifier.ControlModifier))
+        elif evento.button() == Qt.MouseButton.RightButton:
+            self.dona.botao_direito(evento.position(), evento.globalPosition().toPoint())
         evento.accept()
 
     def mouseMoveEvent(self, evento) -> None:  # noqa: N802
@@ -227,6 +230,7 @@ class VistaPlanta(QWidget):
     corteDesenhado = Signal(object, object, str, float)   # J.1c: pontas (m), tipo e profundidade da vista (m)
     apagarPedido = Signal()                   # Delete na planta: apagar os elementos selecionados
     caixaSelecionou = Signal(object, bool)    # caixa de seleção: IDs pegos e se soma (Ctrl) à seleção atual
+    menuPedido = Signal(object, str, str)     # J.1k: botão direito na seleção: posição global, elemento, canto do pilar
     rotuloMovido = Signal(str, object)        # grip do título: ID da viga e o deslocamento novo (m) ou None (automático)
     pontoClicado = Signal(float, float)       # ponto (m) depois dos snaps, para os comandos de lançamento (J.2)
 
@@ -701,6 +705,20 @@ class VistaPlanta(QWidget):
             ponto.setData(1, "detalhe")
             self.cena.addItem(ponto)
             itens.append(ponto)
+        if f.ponto_fixo is not None and f.camada == "ativo":   # PLA-42: bandeira vermelha no canto fixo
+            bandeira = QPainterPath(QPointF(0, 0))
+            bandeira.lineTo(0, -9)
+            bandeira.lineTo(6, -6.5)
+            bandeira.lineTo(0, -4)
+            marca = QGraphicsPathItem(bandeira)
+            marca.setPen(QPen(QColor(CORES.vermelho), 0.5))
+            marca.setBrush(QBrush(QColor(CORES.vermelho)))
+            self._anotacao(marca)                       # tamanho de papel, y para baixo: a bandeira fica de pé
+            marca.setPos(*f.ponto_fixo)
+            marca.setZValue(Z_ROTULO)
+            marca.setData(1, "ponto_fixo")
+            self.cena.addItem(marca)
+            itens.append(marca)
         for tipo, ponto, angulo in f.apoios:          # apoio da viga: triângulo no pilar, barra na viga que recebe
             simbolo = QPainterPath()
             simbolo.addEllipse(QPointF(0, 0), 6, 6)
@@ -1051,6 +1069,27 @@ class VistaPlanta(QWidget):
         self._estilo_selecao()
         self._mostrar_grip()
         return self.selecao
+
+    # --- menu do botão direito (J.1k, PLA-38) ------------------------------------------------------
+    def botao_direito(self, pos, global_pos=None) -> bool:
+        """Botão direito: no comando, fica para a confirmação (J.2e); sem comando, sobre um elemento fora da seleção
+        seleciona só ele, e com seleção pede o menu (Propriedades, Mover, Copiar, Apagar, propriedades, Ponto fixo)."""
+        if self.comando is not None:
+            return False
+        ident = self.elemento_em(pos)
+        if ident and ident not in self.selecao:
+            self.elementoClicado.emit(ident, False)
+        if not self.selecao:
+            return False
+        canto = ""
+        figura = next((f for f in self.figuras if f.elemento_id == ident and f.camada == "ativo"), None)
+        if figura is not None:
+            raio = RAIO_CANTO_PX / max(self._escala, 1e-9)
+            canto = pl.canto_no_ponto(figura, self._modelo_no_pixel(float(pos.x()), float(pos.y())), raio)
+        if global_pos is None:
+            global_pos = self.canvas.viewport().mapToGlobal(QPointF(pos).toPoint())
+        self.menuPedido.emit(global_pos, ident, canto)
+        return True
 
     # --- grip do título (pedido de 09/11/2026) ------------------------------------------------------
     def elemento_do_grip(self) -> str | None:

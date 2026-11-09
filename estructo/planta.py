@@ -62,6 +62,7 @@ class Figura:
     desnivel: float | None = None           # m, topo em relação ao nível da planta: positivo para cima (−dfs, −rebaixo)
     nivel: float | None = None              # laje: nível do topo em relação ao +0,00 (m), cota da planta − rebaixo
     titulo_movido: bool = False             # título levado pelo grip (PLA-37): pode pedir linha de chamada
+    ponto_fixo: Ponto | None = None         # pilar com canto de inserção (PLA-42): o canto que fica parado
 
     @property
     def rotulo(self) -> str:
@@ -175,7 +176,8 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
             posicao = (posicao[0] + desl[0], posicao[1] + desl[1])
         saida.append(Figura(pilar.id, "Pilar", pilar.nome, (base,), situacao=situacao, eixo=((p.x, p.y),),
                             titulo=pilar.nome, dimensao=dimensao, contorno_abaixo=abaixo, dimensao_superior=superior,
-                            posicao_rotulo=posicao, titulo_movido=desl is not None))
+                            posicao_rotulo=posicao, titulo_movido=desl is not None,
+                            ponto_fixo=(p.x, p.y) if p.insercao != "Centro" else None))
     return saida
 
 
@@ -202,6 +204,16 @@ def _figuras_vigas(pavimento, camada: str) -> list[Figura]:
 
 DISTANCIA_CHAMADA_MM = 5.0   # mm de papel: título movido mais longe que isso do elemento ganha linha de chamada
 SETA_CHAMADA_MM = 1.5        # mm de papel: comprimento da seta na ponta do elemento
+
+
+def canto_no_ponto(f: Figura, ponto: Ponto, raio: float) -> str:
+    """Canto do pilar ("Canto 1" a "Canto 4", na ordem anti-horária de `retangulo_pilar`) a até `raio` do ponto;
+    "" se nenhum. Serve ao Ponto fixo do menu do botão direito (PLA-42)."""
+    if f.tipo != "Pilar" or not f.contornos:
+        return ""
+    cantos = f.contornos[0]
+    k, d = min(((k, math.dist(c, ponto)) for k, c in enumerate(cantos)), key=lambda kd: kd[1])
+    return f"Canto {k + 1}" if d <= raio and len(cantos) == 4 else ""
 
 
 def linha_de_chamada(f: Figura, limite: float) -> tuple[Ponto, Ponto] | None:

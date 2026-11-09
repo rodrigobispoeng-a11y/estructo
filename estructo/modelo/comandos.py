@@ -16,6 +16,7 @@ campo a campo no próprio objeto.
 from __future__ import annotations
 
 import copy
+import math
 from collections import Counter
 from dataclasses import dataclass, field, fields
 from typing import Any, Callable, Iterable
@@ -150,6 +151,66 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
         el.sincronizar_lances(edificio, depois)
     return Diferenca(f"Alterar {obj.nome}", edificio.id,
                      alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
+
+
+# J.1k (PLA-38): copiar e aplicar propriedades entre elementos do mesmo tipo. Ficam de fora a identidade, a posição
+# e a geometria em planta, as ligações e o desenho; do pilar vai a seção (b × h) das plantas em comum.
+FORA_DA_COPIA = {
+    "*": {"id", "nome", "revisao", "excecoes", "deslocamento_titulo"},
+    # ângulo e inserção (ponto fixo) também são posição em planta: copiá-los moveria ou giraria o destino (revisão M1)
+    "Pilar": {"x", "y", "angulo", "insercao", "nasce_pavimento_id", "morre_pavimento_id", "lances"},
+    "Viga": {"pontos", "apoios", "alinhamento", "excentricidade"},
+    "Laje": {"contorno", "furos", "vigas_contorno"},
+}
+
+
+def campos_copiaveis(tipo: str, objeto: Any) -> list[str]:
+    fora = FORA_DA_COPIA["*"] | FORA_DA_COPIA.get(tipo, set())
+    return [f.name for f in fields(objeto) if f.name not in fora]
+
+
+def aplicar_propriedades(edificio, origem_id: str, destinos: Iterable[str]) -> Diferenca:
+    """Leva as propriedades da origem aos destinos do mesmo tipo (pincel do Revit/AutoCAD), numa ação só."""
+    tipo, _, _, origem = localizar(edificio, origem_id)
+    campos = campos_copiaveis(tipo, origem)
+    entradas = []
+    for ident in destinos:
+        if ident == origem_id:
+            continue
+        t, pav_id, _, obj = localizar(edificio, ident)
+        if t != tipo:
+            raise ComandoRecusado(f"propriedades de {tipo.lower()} só vão para {tipo.lower()} ({obj.nome} é {t.lower()})")
+        depois = copy.deepcopy(obj)
+        for nome in campos:
+            setattr(depois, nome, copy.deepcopy(getattr(origem, nome)))
+        if tipo == "Pilar":                    # seção das plantas que os dois têm
+            secoes = {lc.pavimento_id: (lc.b, lc.h) for lc in origem.lances}
+            for lc in depois.lances:
+                if lc.pavimento_id in secoes:
+                    lc.b, lc.h = secoes[lc.pavimento_id]
+        if depois != obj:
+            entradas.append(Entrada(ident, t, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    return Diferenca(f"Aplicar propriedades de {origem.nome}", edificio.id, alterados=tuple(entradas))
+
+
+def fixar_canto_pilar(edificio, pilar_id: str, canto: str, pavimento_id: str) -> Diferenca:
+    """Ponto fixo do pilar (PLA-42): o canto vira o ponto de inserção e x;y passam a ser a posição dele, com a seção
+    da planta dada; o pilar não sai do lugar e, a partir daí, mudar a seção ou o ângulo mantém esse canto parado.
+    "Centro" tira o ponto fixo (volta ao centro, também sem mover)."""
+    from estructo.geometria.solidos import _CANTOS
+    tipo, pav_id, _, pilar = localizar(edificio, pilar_id)
+    if tipo != "Pilar" or canto not in _CANTOS:
+        raise ComandoRecusado("ponto fixo é de um canto do pilar")
+    lance = pilar.lance(pavimento_id) or (pilar.lances[0] if pilar.lances else None)
+    if lance is None:
+        raise ComandoRecusado(f"{pilar.nome} sem seção nesta planta")
+    (f0x, f0y), (f1x, f1y) = _CANTOS[pilar.insercao], _CANTOS[canto]
+    u, v = (f1x - f0x) * lance.b, (f1y - f0y) * lance.h          # do ponto atual ao novo, nos eixos locais
+    c, s_ = math.cos(pilar.angulo), math.sin(pilar.angulo)
+    depois = copy.deepcopy(pilar)
+    depois.x, depois.y, depois.insercao = pilar.x + u * c - v * s_, pilar.y + u * s_ + v * c, canto
+    return Diferenca(f"Ponto fixo de {pilar.nome}", edificio.id,
+                     alterados=(Entrada(pilar_id, tipo, pav_id, antes=copy.deepcopy(pilar), depois=depois),))
 
 
 def _transladar(obj: Any, dx: float, dy: float) -> None:

@@ -445,3 +445,47 @@ def test_estilos_de_visualizacao_tipo_todos_selecionados_e_corte(qtbot, monkeypa
     assert janela.projeto.estilo_3d == type(estilo)()
     assert vista.renderer.estilo.corte.hachura == "Diagonal"
     propria.close()
+
+
+# --- VIS-08: órbita com Z sempre vertical (pedido de 09/11/2026) ---------------------------------------------------
+def _camera(pos, alvo=(0.0, 0.0, 0.0), cima=(0.0, 0.0, 1.0)):
+    from vtkmodules.vtkRenderingCore import vtkCamera
+    c = vtkCamera()
+    c.SetFocalPoint(*alvo)
+    c.SetPosition(*pos)
+    c.SetViewUp(*cima)
+    return c
+
+
+def test_orbita_gira_em_torno_do_z_sem_rolar():
+    from estructo_ui.vista3d.widget import orbitar_turntable
+    # cálculo manual: câmera em (10;0;0) olhando a origem; 90° de azimute anti-horário a leva para (0;10;0)
+    c = _camera((10.0, 0.0, 0.0))
+    orbitar_turntable(c, 90.0, 0.0)
+    assert c.GetPosition() == pytest.approx((0.0, 10.0, 0.0), abs=1e-9)
+    assert c.GetViewUp() == pytest.approx((0.0, 0.0, 1.0), abs=1e-9)
+    # elevação de 30°: sobe no plano vertical, raio 10 → (0; 10·cos30; 10·sen30) = (0; 8,660; 5); "para cima" sem
+    # componente lateral (x = 0): o prédio não inclina
+    orbitar_turntable(c, 0.0, 30.0)
+    assert c.GetPosition() == pytest.approx((0.0, 8.660254037844, 5.0), abs=1e-9)
+    assert c.GetViewUp()[0] == pytest.approx(0.0, abs=1e-12)
+    # muitas órbitas misturadas não acumulam rolagem: o "para cima" fica sempre no plano vertical da câmera
+    for da, de in ((37.0, 12.0), (-81.0, -25.0), (140.0, 7.0), (-13.0, 3.0)):
+        orbitar_turntable(c, da, de)
+        p, u = c.GetPosition(), c.GetViewUp()
+        assert p[0] * u[1] - p[1] * u[0] == pytest.approx(0.0, abs=1e-9)   # up ∥ plano vertical por p e o alvo
+        assert u[2] > 0
+
+
+def test_orbita_limita_a_elevacao_e_sai_do_topo_sem_pulo():
+    import math
+    from estructo_ui.vista3d.widget import ELEVACAO_MAXIMA, orbitar_turntable
+    c = _camera((10.0, 0.0, 0.0))
+    orbitar_turntable(c, 0.0, 200.0)                       # passaria do zênite: para em 89°
+    assert math.degrees(math.asin(c.GetPosition()[2] / 10.0)) == pytest.approx(ELEVACAO_MAXIMA)
+    # vista de Topo com o Y para cima na tela: o rumo sai do "para cima" (câmera atrás dele, no −Y)
+    c = _camera((0.0, 0.0, 10.0), cima=(0.0, 1.0, 0.0))
+    orbitar_turntable(c, 0.0, -10.0)                       # de 90° desce para 80°: fica no −Y, o norte segue para cima
+    p = c.GetPosition()
+    assert p[0] == pytest.approx(0.0, abs=1e-9) and p[1] < 0
+    assert p[2] == pytest.approx(10.0 * math.sin(math.radians(80.0)))

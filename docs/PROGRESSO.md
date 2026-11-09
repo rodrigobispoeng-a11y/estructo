@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.1m: órbita do 3D com Z vertical (VIS-08)
+- Pedido do Eng. Rodrigo (17h19): ao girar, o prédio inclinava. Causa: o estilo trackball do VTK gira em torno de
+  eixos da tela e acumula rolagem. A rotação (botão esquerdo, e Shift + botão do meio) passou a ser a órbita
+  "turntable": azimute em torno do eixo Z que passa pelo alvo, elevação no plano vertical limitada a ±89°, "para
+  cima" sempre (0;0;1). Mesma taxa do trackball (200° por largura da vista); pan, zoom e clique não mudam.
+- Da vista de Topo (Z na direção da câmera) o rumo sai do "para cima" da tela, sem pulo.
+- Testes `test_orbita_*` em `tests/test_vista3d_widget.py` com cálculo manual (90° de azimute leva (10;0;0) a
+  (0;10;0); 30° de elevação dão (0;8,660;5); sem rolagem acumulada; limite de 89°).
+- Pendência: girar em torno do ponto sob o cursor ou da seleção (sugestão; hoje gira em torno do alvo).
+
 ## 09/11/2026 — J.1i: Selecionar e caixa de seleção (PLA-36)
 - Botão **Selecionar** na barra da planta, ligado sempre que não há comando; ligar Medir ou Corte o desliga; Esc
   larga o ponto pendente, depois sai do comando e volta ao Selecionar; já no Selecionar, Esc limpa a seleção.

@@ -55,6 +55,36 @@ def zoom_no_ponto(camera, ponto, fator: float) -> None:
         camera.SetPosition(*(novo_alvo[i] + d[i] for i in range(3)))
 
 
+GRAUS_POR_LARGURA = 200.0            # órbita: arrastar a largura toda gira 200° (mesma taxa do trackball do VTK)
+ELEVACAO_MAXIMA = 89.0               # graus: a órbita para antes do zênite e do nadir (o prédio nunca vira)
+
+
+def orbitar_turntable(camera, d_azimute: float, d_elevacao: float) -> None:
+    """Órbita com o Z sempre na vertical (pedido de 09/11/2026, VIS-08): a câmera gira em torno do eixo Z que passa
+    pelo alvo (azimute) e sobe ou desce no plano vertical (elevação, limitada a ±ELEVACAO_MAXIMA); a vista nunca
+    rola. Ângulos em graus: azimute positivo é anti-horário visto de cima; elevação positiva sobe a câmera."""
+    import math
+    pos, alvo = camera.GetPosition(), camera.GetFocalPoint()
+    d = [pos[i] - alvo[i] for i in range(3)]
+    r = math.sqrt(sum(c * c for c in d)) or 1.0
+    horizontal = math.hypot(d[0], d[1])
+    if horizontal < 1e-9 * r:                       # vista de topo ou de baixo: o rumo vem do "para cima" da tela
+        cima = camera.GetViewUp()
+        sinal = 1.0 if d[2] > 0 else -1.0           # de cima, a câmera fica atrás do "para cima" da tela
+        rumo = math.atan2(-sinal * cima[1], -sinal * cima[0]) if math.hypot(cima[0], cima[1]) > 1e-9 else 0.0
+    else:
+        rumo = math.atan2(d[1], d[0])
+    elevacao = math.degrees(math.asin(max(-1.0, min(1.0, d[2] / r))))
+    rumo += math.radians(d_azimute)
+    elevacao = max(-ELEVACAO_MAXIMA, min(ELEVACAO_MAXIMA, elevacao + d_elevacao))
+    e = math.radians(elevacao)
+    camera.SetPosition(alvo[0] + r * math.cos(e) * math.cos(rumo),
+                       alvo[1] + r * math.cos(e) * math.sin(rumo),
+                       alvo[2] + r * math.sin(e))
+    camera.SetViewUp(0.0, 0.0, 1.0)
+    camera.OrthogonalizeViewUp()
+
+
 class Vista3D(QWidget):
     """Mostra um edifício na `Cena3D` com o `RendererVTK`."""
     cameraMudou = Signal()
@@ -223,10 +253,16 @@ class Vista3D(QWidget):
         estilo.AddObserver("RightButtonReleaseEvent", lambda _o, _e: (estilo.EndPan(), self._camera_mudou()))
         def esquerdo_aperta(_obj, _evento):
             self._apertou_em = interator.GetEventPosition()
-            estilo.OnLeftButtonDown()
+            if interator.GetControlKey() or interator.GetShiftKey():
+                estilo.StartRotate()                # Ctrl (somar à seleção) e Shift: órbita, nunca o giro que rola
+            else:
+                estilo.OnLeftButtonDown()
 
         def esquerdo_solta(_obj, _evento):
-            estilo.OnLeftButtonUp()
+            if estilo.GetState() == 1 and (interator.GetControlKey() or interator.GetShiftKey()):
+                estilo.EndRotate()
+            else:
+                estilo.OnLeftButtonUp()
             x, y = interator.GetEventPosition()
             antes, self._apertou_em = self._apertou_em, None
             if antes is not None and max(abs(x - antes[0]), abs(y - antes[1])) <= TOLERANCIA_CLIQUE:
@@ -234,6 +270,20 @@ class Vista3D(QWidget):
             else:
                 self._camera_mudou()
 
+        def mover(_obj, _evento):
+            # VIS-08: a rotação é a órbita com Z vertical, não o trackball livre (que inclina o prédio)
+            if estilo.GetState() != 1:              # VTKIS_ROTATE
+                estilo.OnMouseMove()
+                return
+            x, y = interator.GetEventPosition()
+            x0, y0 = interator.GetLastEventPosition()
+            largura, altura = (max(1, n) for n in self.renderer.ren.GetSize())
+            orbitar_turntable(self.renderer.ren.GetActiveCamera(),
+                              -(x - x0) * GRAUS_POR_LARGURA / largura, -(y - y0) * GRAUS_POR_LARGURA / altura)
+            self.renderer.ren.ResetCameraClippingRange()
+            interator.Render()
+
+        estilo.AddObserver("MouseMoveEvent", mover)
         estilo.AddObserver("LeftButtonPressEvent", esquerdo_aperta)
         estilo.AddObserver("LeftButtonReleaseEvent", esquerdo_solta)
         interator.SetInteractorStyle(estilo)

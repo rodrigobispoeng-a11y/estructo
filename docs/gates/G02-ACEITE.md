@@ -1,6 +1,9 @@
 # Aceite do G02 — Shell Conceito A e prova de visualização
 
-**09/11/2026 • Item I.6b do ROADMAP • PLANEJAMENTO 16 • Estado: AGUARDA VALIDAÇÃO do Eng. Rodrigo**
+**09/11/2026 • Item I.6b do ROADMAP • PLANEJAMENTO 16 • Estado: ACEITO pelo Eng. Rodrigo em 09/11/2026 (14h37)**
+
+O aceite veio sem resposta separada a D-25 a D-29: as hipóteses seguem como adotadas, abertas em `docs/DUVIDAS.md`
+até o Eng. Rodrigo confirmar ou mudar alguma.
 
 O G02 exige, pelo PLANEJAMENTO 16:
 - seleção e cortes;

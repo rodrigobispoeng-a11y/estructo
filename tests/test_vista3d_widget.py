@@ -55,10 +55,24 @@ def test_modos_vistas_e_enquadrar(vista):
     cam = vista.renderer.camera()
     assert cam.ortogonal and vista.ortogonal.isChecked()
     assert cam.posicao[2] > cam.alvo[2]
+    assert vista.ortogonal.text() == "Ortogonal"          # PLA-40: um botão só mostra a projeção atual
     vista.ortogonal.setChecked(False)
-    assert not vista.renderer.camera().ortogonal
+    assert not vista.renderer.camera().ortogonal and vista.ortogonal.text() == "Perspectiva"
     vista.botoes["iso"].click()
     assert not vista.renderer.camera().ortogonal
+
+
+def test_barra_agrupada(vista):
+    """PLA-40: a barra do 3D agrupa visibilidade (Ocultar, Isolar, Mostrar tudo, Transparência, Cor) e corte (plano,
+    caixa) em botões com lista; projeção num botão só. Nenhum botão solto para o que foi agrupado."""
+    from PySide6.QtWidgets import QToolButton
+    textos = [b.text() for b in vista.barra.findChildren(QToolButton)]
+    for solto in ("Ocultar", "Isolar", "Mostrar tudo", "Transparência", "Cor", "Plano de corte", "Caixa de corte"):
+        assert solto not in textos
+    assert {"Isométrica", "Enquadrar", "Perspectiva", "Visibilidade", "Estilos", "Corte"} <= set(textos)
+    vis = [a.text() for a in vista.visibilidade.menu().actions()]
+    assert vis == ["Ocultar", "Isolar", "Mostrar tudo", "Transparência", "Cor"]
+    assert [a.text() for a in vista.corte.menu().actions()] == ["Plano de corte", "Caixa de corte"]
 
 
 def test_diferenca_desfazer_e_refazer_atualizam_so_o_lote(vista):
@@ -272,20 +286,20 @@ def test_selecao_na_arvore_chega_ao_3d_e_ocultar_e_so_desta_vista(qtbot):
     pilar = e.pilares[0]
     janela.selecionar_na_arvore(("pilar", e.id, pilar.id))
     assert vista.cena.selecao == {pilar.id}
-    vista.comandos["ocultar"].click()
+    vista.comandos["ocultar"].trigger()
     assert pilar.id in vista.cena.ocultos and vista.cena.selecao == frozenset()
     assert _selecionados_na_arvore(janela) == ["pilar"]              # a seleção do projeto não muda (D-27)
     assert janela.inspector.objetos[0].pilar is pilar
-    vista.comandos["mostrar_tudo"].click()
+    vista.comandos["mostrar_tudo"].trigger()
     assert vista.cena.selecao == {pilar.id}                          # volta a destacar
-    vista.comandos["isolar"].click()
+    vista.comandos["isolar"].trigger()
     assert {p.elemento_id for p in vista.cena.mostrados()} == {pilar.id}
     assert vista.cena.selecao == {pilar.id}                          # o isolado continua selecionado
-    vista.comandos["transparencia"].click()
+    vista.comandos["transparencia"].trigger()
     assert vista.cena.transparentes == {pilar.id}
-    vista.comandos["transparencia"].click()
+    vista.comandos["transparencia"].trigger()
     assert vista.cena.transparentes == frozenset()
-    vista.comandos["mostrar_tudo"].click()
+    vista.comandos["mostrar_tudo"].trigger()
     assert len(vista.cena.mostrados()) == len(vista.cena.prismas())
     vista.fechar()
 
@@ -323,6 +337,7 @@ def test_plano_e_caixa_de_corte_da_barra(qtbot):
     assert vista.cena.corte.ponto[2] == pytest.approx(-0.04)
     vista.caixa_corte.setChecked(True)                               # troca o plano pela caixa
     assert not vista.plano_corte.isChecked() and isinstance(vista.cena.corte, CaixaCorte)
+    assert vista.corte.text() == "Corte: caixa" and vista.corte.isChecked()     # PLA-40: o grupo mostra o corte
     # caixa do edifício em x: de 0,0 (laje e trecho 1 da viga) a 5,0 (laje), largura 5,0, folga 5 % = 0,25;
     # em y: de −0,07 (face da viga) a 4,0 (laje), largura 4,07, folga 0,2035
     assert vista.cena.corte.minimo[0] == pytest.approx(-0.25) and vista.cena.corte.maximo[0] == pytest.approx(5.25)

@@ -353,8 +353,10 @@ def test_escala_da_vista_muda_so_as_anotacoes(planta, qtbot):
 def test_hachura_clara_e_rodape(planta):
     v, ed = planta
     assert v.rodape.objectName() == "rodapePlanta"
-    for w in (v.combo_escala, v.combo_vizinhos, v.botao_grade, v.botao_hachuras):
+    for w in (v.combo_escala, v.combo_vizinhos, v.botao_exibir):
         assert w.parentWidget() is v.rodape or v.rodape.isAncestorOf(w)
+    # PLA-40: Grade e Hachuras agrupadas no Exibir
+    assert [a.text() for a in v.botao_exibir.menu().actions()] == ["Grade", "Hachuras"]
     assert v.rodape.geometry().top() >= v.canvas.geometry().bottom()      # barra no rodapé, abaixo do desenho
     v.definir_pavimento(_pav(ed, "Cobertura").id)
 

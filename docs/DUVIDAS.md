@@ -458,3 +458,6 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   planta, como no TQS). Nome repetido de viga ou laje por edição manual ainda não é avisado (só o de pilar).
 - Resolve com: o Eng. Rodrigo confirma a tolerância (ou um campo nos critérios), o CG do pilar com variação de seção
   e o escopo da unicidade de vigas e lajes (por pavimento).
+- RESPONDIDO pelo Eng. Rodrigo em 09/11/2026 (17h58): tolerância de 10 cm aceita; vigas e lajes podem repetir número
+  em pavimentos diferentes, nunca no mesmo; pilares únicos no edifício. Fica aberto só o CG do pilar com seção
+  variável.

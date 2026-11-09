@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.1l: agrupar botões (PLA-40)
+- Barra da vista 3D: de 12 botões para 7. Isométrica e Enquadrar ficam; a projeção é um botão só que mostra a atual
+  (Perspectiva ou Ortogonal) e alterna ao clicar; Visibilidade ▾ (Ocultar, Isolar, Mostrar tudo, Transparência, Cor);
+  Estilos; Corte ▾ (Plano de corte, Caixa de corte, exclusivos como antes; o botão mostra "Corte: plano" ou
+  "Corte: caixa" quando ligado, achado m1 do revisor); Janela própria.
+- Rodapé da planta: Grade e Hachuras no grupo Exibir ▾ (itens marcáveis). A barra de cima (Selecionar, Medir,
+  Corte ▾) e o ribbon (painéis com botões grandes) já estavam agrupados; sem mudança.
+- Testes: `test_barra_agrupada` (3D), rodapé da planta e rótulo da projeção. Capturas `docs/capturas/J.1l-*.png`.
+
 ## 09/11/2026 — J.1o: renumerar pelo CG (PLA-45)
 - `estructo/modelo/numeracao.py`: pilares (edifício inteiro, um título por pilar), lajes e vigas (pavimento atual)
   renumerados pelo CG, de 1 a N com o padrão de títulos do projeto, numa ação do modelo (desfaz). Pilares e lajes da

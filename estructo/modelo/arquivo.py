@@ -429,16 +429,49 @@ def recuperar(trabalho: str | os.PathLike) -> Projeto:
 
 
 # --- compactar e restaurar (FER-01, G.15) ---------------------------------------------------------
+# Conteúdo do modelo compactado (pedido FER-02 de 09/11/2026): o usuário escolhe o que vai junto.
+# Categoria → extensões guardadas da pasta de resultados. Listagens e desenhos entram quando os
+# gates que os geram (G08/G11) definirem os arquivos; até lá não há o que guardar.
+CATEGORIAS_COMPACTAR: dict[str, tuple[str, ...]] = {
+    "processamento": (".npy",),
+    "listagens": (),
+    "desenhos": (),
+}
+CONTEUDOS_COMPACTAR: dict[str, tuple[str, ...]] = {
+    "backup": (),                                             # só o essencial para processar de novo
+    "envio": ("listagens", "desenhos"),                       # para conferência, sem os resultados pesados
+    "completo": ("processamento", "listagens", "desenhos"),
+}
+
+
+def conteudo_compactado(caminho: str | os.PathLike) -> str:
+    """Conteúdo escolhido ao compactar ("" se o arquivo não veio do Compactar)."""
+    con = _copiar_para_memoria(Path(caminho))
+    try:
+        _versao(con)
+        linha = con.execute("SELECT valor FROM manifesto WHERE chave = 'conteudo_compactado'").fetchone()
+    finally:
+        con.close()
+    return linha[0] if linha else ""
+
+
 def compactar(caminho: str | os.PathLike, pasta_resultados: str | os.PathLike | None,
-              destino: str | os.PathLike) -> Path:
-    """Cópia única e transportável: o projeto com os arquivos de resultado (`*.npy` da pasta ao lado)
-    guardados na tabela `blobs`, identificados pelo SHA-256 do conteúdo."""
+              destino: str | os.PathLike, conteudo: str = "completo") -> Path:
+    """Cópia única e transportável: o projeto com os arquivos da pasta de resultados das categorias
+    do `conteudo` escolhido, guardados na tabela `blobs` com o SHA-256 do conteúdo."""
+    if conteudo not in CONTEUDOS_COMPACTAR:
+        raise ValueError(f"conteúdo de compactação desconhecido: {conteudo}")
+    extensoes = tuple(ext for cat in CONTEUDOS_COMPACTAR[conteudo] for ext in CATEGORIAS_COMPACTAR[cat])
     con = _copiar_para_memoria(Path(caminho))
     try:
         _migrar(con)
-        if pasta_resultados and Path(pasta_resultados).is_dir():
-            with con:
-                for arquivo in sorted(Path(pasta_resultados).glob("*.npy")):
+        with con:
+            con.execute("DELETE FROM blobs")                     # só o que o conteúdo escolhido pede
+            con.execute("INSERT OR REPLACE INTO manifesto VALUES ('conteudo_compactado', ?)", (conteudo,))
+            if extensoes and pasta_resultados and Path(pasta_resultados).is_dir():
+                for arquivo in sorted(Path(pasta_resultados).iterdir()):
+                    if not (arquivo.is_file() and arquivo.suffix.lower() in extensoes):
+                        continue
                     dados = arquivo.read_bytes()
                     con.execute("INSERT OR REPLACE INTO blobs (nome, hash, dados) VALUES (?, ?, ?)",
                                 (arquivo.name, hashlib.sha256(dados).hexdigest(), dados))

@@ -72,9 +72,49 @@ def test_compactar_e_restaurar_pela_janela(janela, tmp_path, monkeypatch):
     assert janela.salvar_projeto()
     (tmp_path / "p-resultados").mkdir()
     (tmp_path / "p-resultados" / "r.npy").write_bytes(b"resultado")
-    pacote = janela.compactar_modelo(str(tmp_path / "envio.estr"))
+    pacote = janela.compactar_modelo(str(tmp_path / "envio.estr"), "completo")
     assert pacote is not None
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     assert janela.restaurar_modelo(str(pacote))
     assert (tmp_path / "envio-resultados" / "r.npy").is_file()
     assert janela.projeto == proj and janela.caminho_projeto == str(pacote)
+    assert "(Completo)" in janela.lista_comandos.item(janela.lista_comandos.count() - 1).text()
+
+
+def test_compactar_abre_o_seletor_de_conteudo(janela, tmp_path, monkeypatch):
+    """FER-02 (pedido de 09/11/2026): o seletor abre com Backup, Envio e Completo; a escolha vale
+    para o arquivo e fica lembrada; Backup não leva os resultados."""
+    from estructo.modelo import Obra, Projeto, adicionar_edificio
+    from estructo.modelo import arquivo as arq
+    from estructo_ui.janelas.compactar import DialogoCompactar
+    from tests.test_elementos_fisicos import _modelo
+    proj = Projeto(obra=Obra("Obra", autores=["A"]))
+    adicionar_edificio(proj, _modelo())
+    janela.definir_projeto(proj, str(tmp_path / "p.estr"))
+    assert janela.salvar_projeto()
+    (tmp_path / "p-resultados").mkdir()
+    (tmp_path / "p-resultados" / "r.npy").write_bytes(b"resultado")
+    vistos = []
+
+    def escolher(dialogo):
+        vistos.append({c: b.text() for c, b in dialogo.opcoes.items()})
+        assert dialogo.opcoes["backup"].isChecked()               # padrão: o menor
+        dialogo.opcoes["completo"].setChecked(True)
+        return True
+    monkeypatch.setattr(DialogoCompactar, "exec", escolher)
+    pacote = janela.compactar_modelo(str(tmp_path / "c.estr"))
+    assert vistos == [{"backup": "Backup", "envio": "Envio para conferência", "completo": "Completo"}]
+    assert arq.conteudo_compactado(pacote) == "completo"
+    assert [p.name for p in arq.restaurar(pacote, tmp_path / "r1")] == ["r.npy"]
+
+    def lembrado(dialogo):
+        assert dialogo.opcoes["completo"].isChecked()             # a última escolha volta marcada
+        dialogo.opcoes["backup"].setChecked(True)
+        return True
+    monkeypatch.setattr(DialogoCompactar, "exec", lembrado)
+    pacote = janela.compactar_modelo(str(tmp_path / "b.estr"))
+    assert arq.conteudo_compactado(pacote) == "backup"
+    assert arq.restaurar(pacote, tmp_path / "r2") == []
+    monkeypatch.setattr(DialogoCompactar, "exec", lambda dialogo: False)     # Cancelar
+    assert janela.compactar_modelo(str(tmp_path / "x.estr")) is None
+    assert not (tmp_path / "x.estr").exists()

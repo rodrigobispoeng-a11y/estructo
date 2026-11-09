@@ -2077,11 +2077,19 @@ class JanelaPrincipal(QMainWindow):
         self.painel_processamento.raise_()
         return True
 
-    def compactar_modelo(self, destino: str | None = None) -> Path | None:
-        """Cópia única para enviar ou arquivar (FER-01): o projeto salvo, com os resultados da pasta ao lado."""
+    def compactar_modelo(self, destino: str | None = None, conteudo: str | None = None) -> Path | None:
+        """Cópia única para enviar ou arquivar (FER-01): o projeto salvo, com o conteúdo escolhido no
+        seletor (FER-02: backup, envio para conferência ou completo)."""
         if self.projeto is None or self.caminho_projeto is None or self.ha_alteracoes():
             QMessageBox.information(self, "Compactar modelo", "Salve o projeto antes de compactar.")
             return None
+        if conteudo is None:
+            from estructo_ui.janelas.compactar import DialogoCompactar
+            seletor = DialogoCompactar(self, str(self.configuracoes.value("compactar/conteudo", "backup")))
+            if not seletor.exec():
+                return None
+            conteudo = seletor.conteudo()
+            self.configuracoes.setValue("compactar/conteudo", conteudo)
         origem = Path(self.caminho_projeto)
         if destino is None:
             destino, _ = QFileDialog.getSaveFileName(
@@ -2091,7 +2099,7 @@ class JanelaPrincipal(QMainWindow):
                 return None
         resultados = origem.with_name(origem.stem + "-resultados")
         try:
-            saida = arquivo_projeto.compactar(origem, resultados, destino)
+            saida = arquivo_projeto.compactar(origem, resultados, destino, conteudo)
         except (OSError, sqlite3.Error, arquivo_provisorio.ArquivoInvalido) as erro:
             QMessageBox.critical(self, "Não foi possível compactar", f"{destino}\n\n{erro}")
             return None
@@ -2115,7 +2123,15 @@ class JanelaPrincipal(QMainWindow):
             return False
         if not self.abrir_projeto(str(origem)):
             return False
-        self.lista_comandos.addItem(f"Modelo restaurado: {origem.name} ({len(extraidos)} arquivo(s) de resultado)")
+        try:
+            conteudo = arquivo_projeto.conteudo_compactado(origem)
+        except (OSError, sqlite3.Error, arquivo_provisorio.ArquivoInvalido):
+            conteudo = ""
+        from estructo_ui.janelas.compactar import OPCOES
+        rotulo = next((r for c, r, _ in OPCOES if c == conteudo), "")
+        tipo = f" ({rotulo})" if rotulo else ""
+        aviso = "; processe de novo para ter os resultados" if conteudo == "backup" else ""
+        self.lista_comandos.addItem(f"Modelo restaurado{tipo}: {origem.name} ({len(extraidos)} arquivo(s) de resultado){aviso}")
         return True
 
     def _comando_em_construcao(self, id_comando: str) -> None:

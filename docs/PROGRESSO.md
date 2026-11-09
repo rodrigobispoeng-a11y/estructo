@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — G.15a: seletor do conteúdo ao compactar (FER-02, pedido do Eng. Rodrigo, 01h47)
+- `estructo/modelo/arquivo.py`: `CATEGORIAS_COMPACTAR` (processamento = `*.npy`; listagens e desenhos vazias até o
+  G08/G11 definir os arquivos) e `CONTEUDOS_COMPACTAR`: backup (só o modelo), envio para conferência (listagens e
+  desenhos) e completo (tudo). `compactar(..., conteudo)` guarda só as categorias escolhidas, limpa blobs que o
+  arquivo de origem já trazia e grava `conteudo_compactado` no manifesto; `conteudo_compactado()` lê de volta.
+- `estructo_ui/janelas/compactar.py`: `DialogoCompactar` com as três opções e o que vai em cada uma; abre em
+  Backup e lembra a última escolha. Restaurar mostra o tipo e, no Backup, lembra de processar de novo.
+- "Envio para conferência" é proposta minha para o "etc." do pedido; fica a critério do Eng. Rodrigo.
+- Testes: `test_compactar_conforme_o_conteudo_escolhido`, `test_compactar_abre_o_seletor_de_conteudo`.
+  Captura: `docs/capturas/FER-02-compactar.png`.
+
 ## 09/11/2026 — MOD-21: Ctrl+Z e Ctrl+Y só no contexto do modelador (pedido do Eng. Rodrigo, 01h33)
 - `JanelaPrincipal.pilha_configuracoes`: seções, materiais, critérios, durabilidade, biblioteca, unidades,
   funcionalidades, dados do edifício, novo edifício, padrões de título, parâmetros de visualização, anotações,

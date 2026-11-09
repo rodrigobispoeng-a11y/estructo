@@ -1862,18 +1862,24 @@ class VistaPlanta(QWidget):
             self.leitura.setVisible(False)
             return
         dist, dx, dy, ang = self.leitura_relativa(ref, self.ponto_cursor)
-        unidade = un.unidade_de_apresentacao("comprimento")
-        self.leitura_texto.setText(f"DIST = {self._formatar(dist)} {unidade}\n"
-                                   f"DX = {self._formatar(dx)}   DY = {self._formatar(dy)}\n"
-                                   f"ANG = {un.formatar_numero(ang, 2)}°")
+        cm = lambda v: un.formatar_numero(v * 100.0, 1)        # noqa: E731 (pedido de 23h07: em centímetros)
+        # pedido de 23h08: empilhado (DIST, DX, DY, ANG), estilo de texto Standard
+        self.leitura_texto.setText(f"DIST {cm(dist)} cm\nDX {cm(dx)} cm\nDY {cm(dy)} cm\n"
+                                   f"ANG {un.formatar_numero(ang, 1)}°")
+        fonte = QFont("Arial")                                  # estilo Standard: Arial, peso normal, sem itálico
+        fonte.setStyleHint(QFont.StyleHint.SansSerif)
+        fonte.setWeight(QFont.Weight.Normal)
+        fonte.setItalic(False)
+        fonte.setPointSizeF(7.0)                                # discreto (23h07): texto pequeno, tamanho de tela fixo
+        self.leitura_texto.setFont(fonte)
         self.leitura_texto.setBrush(QColor(self.cores["marcador"]))
         caixa = self.leitura_texto.boundingRect()
-        self.leitura_texto.setPos(18 + 4, 18 + 2)          # abaixo e à direita do ponteiro, em pixels
-        self.leitura.setRect(QRectF(18, 18, caixa.width() + 8, caixa.height() + 4))
+        self.leitura_texto.setPos(14 + 3, 14 + 1)          # abaixo e à direita do ponteiro, em pixels
+        self.leitura.setRect(QRectF(14, 14, caixa.width() + 6, caixa.height() + 2))
         fundo = QColor(CORES.fundo_vista_escuro if self.fundo_escuro else CORES.fundo_vista)
-        fundo.setAlpha(220)
+        fundo.setAlpha(160)
         self.leitura.setBrush(fundo)
-        caneta = QPen(QColor(self.cores["marcador"]), 1.0)
+        caneta = QPen(QColor(self.cores["marcador"]), 0.6)
         caneta.setCosmetic(True)
         self.leitura.setPen(caneta)
         self.leitura.setPos(*self.ponto_cursor)

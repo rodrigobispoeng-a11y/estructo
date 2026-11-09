@@ -45,7 +45,13 @@ def test_f_referencia_e_distancia_digitada_no_mover(qtbot):
     assert planta.ponto_de_referencia() == (10.0, 0.0)
     planta.ponto_cursor = (13.0, 0.0)
     planta._atualizar_marcador()
-    assert planta.leitura.isVisible() and "DIST = 3" in planta.leitura_texto.text() and "ANG = 0" in planta.leitura_texto.text()
+    texto = planta.leitura_texto.text()                  # 23h07: em centímetros, discreto
+    assert planta.leitura.isVisible() and "DIST 300,0 cm" in texto and "ANG 0,0°" in texto and "DX 300,0" in texto
+    assert planta.leitura_texto.font().pointSizeF() <= 7.5
+    linhas = texto.split("\n")                     # empilhado, de cima para baixo (pedido de 23h08)
+    assert [l.split()[0] for l in linhas] == ["DIST", "DX", "DY", "ANG"]
+    assert linhas[1] == "DX 300,0 cm" and linhas[2] == "DY 0,0 cm"
+    assert planta.leitura_texto.font().family() == "Arial" and not planta.leitura_texto.font().bold()
     assert planta.elastico.isVisible()
     assert planta.digitar("2")
     assert (p1.x, p1.y) == pytest.approx((12.0, 0.0))

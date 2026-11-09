@@ -22,7 +22,7 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | PySide6-Addons | 6.12.0 | LGPL-3.0 (também GPL-2/3 ou comercial) | Sim (LGPL, ligação dinâmica) | Ensaio I.2 | QtWebChannel (ponte do three.js) |
 | PySide6-WebEngine | 6.12.0.140 | LGPL-3.0 (também GPL-2/3 ou comercial); traz o Chromium (BSD e outras permissivas) | Sim (LGPL, ligação dinâmica; sem codecs proprietários) | Ensaio I.2 | QWebEngine (candidato three.js) |
 | psutil | 7.2.2 | BSD-3-Clause | Sim | Ensaio I.2 (só medição) | RAM do ensaio |
-| three.js | r170 (0.170.0) | MIT | Sim | Ensaio I.2: cópia em `tools/ensaio_renderer/web/` com a licença | Renderer 3D (G02) e viewer web (G14V) |
+| three.js | r170 (0.170.0) | MIT | Sim | Ensaio I.2: cópia em `tools/ensaio_renderer/web/` com a licença (e `web/addons/`: pós-processamento, GTAO e linhas largas de `examples/jsm`, mesma licença) | Renderer 3D (G02) e viewer web (G14V) |
 | Open CASCADE | — | LGPL-2.1 com exceção | Sim (LGPL) | Candidata | Kernel geométrico (G03) |
 | LibreDWG | — | GPL-3.0+ | **Não** (GPL) | Descartada com a mudança de licença | DWG (G03): avaliar SDK da ODA (comercial) ou ODA File Converter |
 | CalculiX | — | GPL-2.0 (os cabeçalhos citam só a versão 2; conferir) | Só como programa separado, a confirmar | Candidata com ressalva | Solver (G04) |

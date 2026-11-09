@@ -6,6 +6,25 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — I.2 (parte 3): capturas visuais VTK × three.js (pedido do Eng. Rodrigo)
+- Pedido: "gere capturas para me ajudar a decidir" (qual tem gráfico melhor e mais preciso, comparando com o
+  Trimble Connect). O ensaio de desempenho desenhou cinza chapado, sem arestas e sem suavização; não serve para julgar
+  o visual.
+- `tools/ensaio_renderer/capturas.py` (+ `capturas_cena.py`, `captura_vtk.py`, `captura_three.py`,
+  `web/captura.html`): mesmo edifício do modelador (7 níveis, 4 × 2 vãos, vão de escada), mesmas câmeras, cores e
+  luz nos dois; MSAA, arestas de 1,5 px (VTK direto; three.js com LineSegments2, porque o WebGL só faz 1 px),
+  oclusão ambiente (VTK `UseSSAO`; three.js `GTAOPass`), lajes transparentes, corte, seleção e o mesmo detalhe em
+  coordenadas UTM. Seis imagens lado a lado e `LEIA-ME.md` em `docs/hardware/capturas-renderer/`.
+- Achados do teste na nuvem (Mesa): no VTK 9.5.2 o FXAA junto com o SSAO apaga a imagem e o depth peeling com MSAA
+  some com as lajes transparentes; ficou MSAA e mistura alfa simples (a mesma do three.js). No three.js o GTAO
+  precisa de normais por vértice (cópia sem índice); sem elas a imagem sai preta.
+- A primeira rodada de capturas (4 vistas, sem oclusão ambiente) já foi feita no notebook por um script
+  temporário, fora do repositório; esta é a versão completa e repetível.
+- Testes: `tests/test_capturas_cena.py` (4, contagem manual de peças, folga da seleção, passo do float32 em UTM).
+- Sem revisor: ferramenta de apoio à decisão, sem cálculo nem tela do produto.
+
+AGUARDA VALIDAÇÃO: o Eng. Rodrigo aprova o renderer do ADR-0005 (VTK ou three.js), agora também com as capturas.
+
 ## 09/11/2026 — I.2 (parte 2): ensaio rodado no Predator
 - Rodado no notebook do Eng. Rodrigo (RTX 3070 nos dois candidatos, framebuffers de 1600 × 900, preferência de GPU
   devolvida). Relatório e leitura em `docs/hardware/ensaio-renderer.md`; resumo nas Evidências do ADR-0005.

@@ -1729,6 +1729,12 @@ class JanelaPrincipal(QMainWindow):
         def nomear(obj, usados):
             if type(obj).__name__ in ("Pilar", "Viga", "Laje"):
                 return proximo_titulo(padrao_do_tipo(padroes, type(obj).__name__), usados)
+            if type(obj).__name__ == "Eixo":             # J.3i (revisor m2): 1 → 2, B → C
+                from estructo.geometria.malha_eixos import proximo_nome
+                nome = obj.nome
+                while nome in usados:
+                    nome = proximo_nome(nome)
+                return nome
             nome = obj.nome
             while nome in usados:
                 nome += "'"
@@ -1776,6 +1782,12 @@ class JanelaPrincipal(QMainWindow):
         def nomear(obj, usados):
             if type(obj).__name__ in ("Pilar", "Viga", "Laje"):
                 return proximo_titulo(padrao_do_tipo(padroes, type(obj).__name__), usados)
+            if type(obj).__name__ == "Eixo":             # J.3i (revisor m2): 1 → 2, B → C
+                from estructo.geometria.malha_eixos import proximo_nome
+                nome = obj.nome
+                while nome in usados:
+                    nome = proximo_nome(nome)
+                return nome
             nome = obj.nome
             while nome in usados:
                 nome += "'"
@@ -2012,6 +2024,11 @@ class JanelaPrincipal(QMainWindow):
             if tipo in ("Pilar", "Viga", "Laje"):
                 return proximo_titulo(padrao_do_tipo(padroes, tipo), usados)
             nome = obj.nome
+            if tipo == "Eixo":                           # J.3i (revisor m2): 1 → 2, B → C
+                from estructo.geometria.malha_eixos import proximo_nome
+                while nome in usados:
+                    nome = proximo_nome(nome)
+                return nome
             while nome in usados:
                 nome += "'"
             return nome

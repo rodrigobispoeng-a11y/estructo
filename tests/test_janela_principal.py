@@ -68,8 +68,8 @@ def test_vista_principal_unica_identificada_em_construcao(janela):
 
 
 def test_comando_ainda_nao_implementado_avisa(janela, qtbot):
-    janela.ribbon.botoes["modelagem.eixos"].click()
-    assert janela.lista_comandos.item(0).text() == "Eixos: comando em construção"
+    janela.ribbon.botoes["modelagem.editar_eixos"].click()    # Eixos ganhou ação na J.3i
+    assert janela.lista_comandos.item(0).text() == "Editar eixos: comando em construção"
     assert "em construção" in janela.statusBar().currentMessage()
 
 

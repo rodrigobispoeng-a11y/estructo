@@ -81,6 +81,14 @@ def test_malha_e_eixo_na_planta(qtbot):
     planta.ponto_escolhido((0.0, 12.0))
     planta.ponto_escolhido((10.0, 12.0))
     assert ed.eixos[-1].nome == "C" and ed.eixos[-1].pontos == [(0.0, 12.0), (10.0, 12.0)]
+    # revisor m2: a cópia do eixo recebe o próximo nome (C → D)
+    janela._selecionar_do_3d(frozenset({ed.eixos[-1].id}))
+    janela.perguntar_apagar_originais = lambda: False
+    janela.espelhar_selecao()
+    planta.ponto_escolhido((0.0, 20.0))
+    planta.ponto_escolhido((10.0, 20.0))
+    assert ed.eixos[-1].nome == "D" and ed.eixos[-1].pontos == [(0.0, 28.0), (10.0, 28.0)]
+    janela.pilha_desfazer.undo()
     # clique escolhe o eixo, o painel mostra o nome; em outra planta o eixo continua
     planta.ativar_selecionar()
     assert planta.elemento_em(_pixel(planta, 7.0, 12.0)) == ed.eixos[-1].id

@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — Canto em L de vigas fechado no 3D (PLA-48, complemento)
+- `encontros.fechar_cantos`, antes do recorte do J.1n: quando a ponta de uma viga cai dentro da outra e vice-versa
+  (L, não T), cada uma avança até a face de fora da outra; o recorte por prioridade decide quem fica com o canto.
+  Trechos da mesma viga: o primeiro avança e o seguinte perde a parte coberta. Continuação reta não avança. Só
+  desenho (ADR-0006): seleção pelo elemento, sólidos e modelo analítico iguais.
+- Teste com cálculo manual (L, polilinha, T) em `tests/test_encontros.py`. Revisor: aprovado; corrigidos m1 (pares
+  pela grade em planta), m2 (trecho curto, com lado maior menor que o dobro do menor, fica sem ponta: o prisma não
+  guarda a largura) e m3 (sufixo "^k" nos pedaços do recorte da polilinha, sem colidir com o "~k").
+
 ## 09/11/2026 — J.2g: janela de inserção, seção no catálogo e prévia no 3D (MOD-17)
 - Janela de inserção (`estructo_ui/janelas/insercao.py`): Pilar, Viga e Laje abrem a janela com a seção (do
   catálogo ou "Pelas dimensões"), b e h, ângulo e inserção do pilar; DFS, referência, carga e captura da viga; h e
@@ -38,7 +47,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   atualizados pela mudança pedida. Captura `docs/capturas/encontro-vigas.png` (P1 apagado, canto V1/V4).
 - Revisor: aprovado. Corrigidos m1 (pilar que nasce não corta a viga, como no 3D), m2 (posição por dicionário e
   pré-filtro por caixa; antes ~1 s com 420 vigas) e m6 (comentário da `Figura`).
-- Pendências: o mesmo acabamento do canto em L na vista 3D; ângulo agudo na polilinha deixa entalhe no canto de fora
+- Pendências: ângulo agudo na polilinha deixa entalhe no canto de fora
   (o trecho só estica ao longo do eixo); vigas colineares sobrepostas (modelo duvidoso) apagam o trecho comum;
   viga toda coberta por pilar volta sem recorte; alturas que não se contêm seguem sobrepostas (intencional).
 

@@ -15,6 +15,7 @@ inteiros de micrômetro (ESCALA): a coordenada em metros vezes 10⁶.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from typing import Iterable
 
@@ -121,10 +122,102 @@ def recortar(prisma: Prisma, cortadores: Iterable[Prisma]) -> list[Prisma]:
 CELULA = 2.0                           # m: malha do índice espacial em planta
 
 
-def recortar_encontros(prismas: Iterable[Prisma], somente: set[str] | None = None) -> dict[str, list[Prisma]]:
-    """Prismas da vista 3D por elemento, com os encontros recortados (pilar > viga > laje). Com `somente`, só os
-    elementos com esses IDs são recortados (os outros entram como cortadores): edição sem refazer o edifício."""
+def _pontas(p: Prisma):
+    """Faces de ponta da faixa retangular da viga: [(meio, direção para fora)], uma por lado curto. A direção do
+    trecho é a do lado maior. O prisma não guarda a largura: faixa com o lado maior menor que o dobro do menor
+    (trecho curto, que poderia ser mais curto que a largura) fica sem ponta, e o canto dele fica como estava."""
+    c = p.contorno
+    if p.tipo != "Viga" or len(c) != 4:
+        return []
+    lados = [(c[k], c[(k + 1) % 4]) for k in range(4)]
+    comp = [math.dist(a, b) for a, b in lados]
+    if comp[0] >= 2 * comp[1]:
+        curtos = (1, 3)
+    elif comp[1] >= 2 * comp[0]:
+        curtos = (0, 2)
+    else:
+        return []
+    centro = (sum(x for x, _ in c) / 4, sum(y for _, y in c) / 4)
+    saida = []
+    for k in curtos:
+        a, b = lados[k]
+        meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        dx, dy = meio[0] - centro[0], meio[1] - centro[1]
+        n = math.hypot(dx, dy) or 1.0
+        saida.append((meio, (dx / n, dy / n)))
+    return saida
+
+
+def _esticar(p: Prisma, meio, u, d: float) -> Prisma:
+    """A face de ponta em `meio` (direção para fora `u`) avança `d`."""
+    novo = []
+    for c in p.contorno:
+        na_ponta = (c[0] - meio[0]) * u[0] + (c[1] - meio[1]) * u[1] > -1e-9
+        novo.append((c[0] + u[0] * d, c[1] + u[1] * d) if na_ponta else c)
+    return replace(p, contorno=tuple(novo))
+
+
+def fechar_cantos(prismas: Iterable[Prisma]) -> list[Prisma]:
+    """Canto em L de vigas no 3D (pedido do Eng. Rodrigo de 09/11/2026, o mesmo acabamento da planta, PLA-48): quando a
+    ponta de uma viga cai dentro da outra e a ponta da outra cai dentro dela (L, e não T), cada uma avança até a face
+    de fora da outra, e o canto fica fechado (sem o dente de b/2 × b/2); o recorte de `recortar_encontros` decide
+    depois qual fica com o canto. Trechos da mesma viga (vértice da polilinha) não se recortam: o primeiro avança e o
+    seguinte perde a parte coberta. Continuação em linha reta (menos de ~6°) não avança. Só desenho (ADR-0006)."""
     todos = list(prismas)
+    vigas = [p for p in todos if p.tipo == "Viga" and _pontas(p)]
+    grupos: dict[tuple[str, int], list[Prisma]] = {}
+    for p in vigas:
+        grupos.setdefault((p.pavimento_id, p.ocorrencia), []).append(p)
+    trocar: dict[str, Prisma] = {}
+    cortar: dict[str, list[Prisma]] = {}
+    for grupo in grupos.values():
+        caixas = {p.id: _caixa(p) for p in grupo}
+        grade: dict[tuple[int, int], list[int]] = {}          # índice em planta (desempenho, revisor m1)
+        for k, p in enumerate(grupo):
+            c = caixas[p.id]
+            for i in range(int(c[0] // CELULA), int(c[2] // CELULA) + 1):
+                for j in range(int(c[1] // CELULA), int(c[3] // CELULA) + 1):
+                    grade.setdefault((i, j), []).append(k)
+        pares = {(a, b) for lista in grade.values() for a in lista for b in lista if a < b}
+        for a, b in sorted(pares):
+            p, q = grupo[a], grupo[b]
+            if not _caixas_tocam(caixas[p.id], caixas[q.id]) or not (p.z0 < q.z1 - TOL_Z and q.z0 < p.z1 - TOL_Z):
+                continue
+            pp = [(m, u) for m, u in _pontas(p) if pg.ponto_no_poligono(m, q.contorno) != pg.FORA]
+            pq = [(m, u) for m, u in _pontas(q) if pg.ponto_no_poligono(m, p.contorno) != pg.FORA]
+            if not pp or not pq:
+                continue                              # T ou cruzamento: o recorte resolve
+            (mp, up), (mq, uq) = pp[0], pq[0]
+            if abs(up[0] * uq[1] - up[1] * uq[0]) < 0.1:
+                continue                              # continuação em linha reta
+            mesmo = p.elemento_id == q.elemento_id
+            primeiro, segundo = (p, q) if p.id < q.id else (q, p)
+            for x, outro, m, u in ((p, q, mp, up), (q, p, mq, uq)):
+                if mesmo and x is segundo:
+                    continue
+                alcance = max((c[0] - m[0]) * u[0] + (c[1] - m[1]) * u[1] for c in outro.contorno)
+                if alcance > 0:
+                    atual = trocar.get(x.id, x)
+                    trocar[x.id] = _esticar(atual, m, u, alcance)
+            if mesmo:
+                cortar.setdefault(segundo.id, []).append(primeiro)
+    saida = []
+    for p in todos:
+        novo = trocar.get(p.id, p)
+        if p.id in cortar:
+            pedacos = recortar(novo, [trocar.get(q.id, q) for q in cortar[p.id]])
+            # sufixo próprio ("^k"): o "~k" é do recorte seguinte e não pode repetir um ID (revisor m3)
+            saida.extend(x if k == 0 else replace(x, id=f"{p.id}^{k + 1}") for k, x in enumerate(pedacos))
+        else:
+            saida.append(novo)
+    return saida
+
+
+def recortar_encontros(prismas: Iterable[Prisma], somente: set[str] | None = None) -> dict[str, list[Prisma]]:
+    """Prismas da vista 3D por elemento, com os encontros recortados (pilar > viga > laje) e os cantos em L fechados
+    (`fechar_cantos`). Com `somente`, só os elementos com esses IDs são recortados (os outros entram como cortadores):
+    edição sem refazer o edifício."""
+    todos = fechar_cantos(prismas)
     caixas = {p.id: _caixa(p) for p in todos}
     indice: dict[tuple[int, int], list[Prisma]] = {}
 

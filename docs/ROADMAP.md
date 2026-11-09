@@ -95,7 +95,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
 - [x] H.2 Comandos de domínio transacionais (criar, alterar, apagar, mover, copiar) que devolvem uma diferença (criados, alterados com antes e depois, apagados); rollback quando a validação recusa; desfazer e refazer no domínio, ligados ao `QUndoStack` na borda
 - [x] H.3 Pavimento tipo: um elemento do tipo vale em todas as ocorrências; editar uma ocorrência isolada cria uma exceção visível (PLANEJAMENTO 5.1)
 - [x] H.4 Revisões e snapshots imutáveis (PLANEJAMENTO 8.3): cada comando confirmado avança a revisão; um snapshot congelado da revisão r não muda quando o modelo vai a r+1; teste de que um resultado de r42 é identificado como r42 com o modelo em r43
-- [ ] H.4b Diferenças alimentando a invalidação: é o item G.1 (PRC-03, PRC-04), feito aqui; forma alterada marca processamento e pranchas como desatualizados, com teste de invalidação
+- [x] H.4b Diferenças alimentando a invalidação: é o item G.1 (PRC-03, PRC-04), feito aqui; forma alterada marca processamento e pranchas como desatualizados, com teste de invalidação
 - [ ] H.4c [validação] Especificação do modelo analítico desde o G01 (PLANEJAMENTO 16): é o K.1, adiantado para cá
 - [ ] H.5 Arquivo de projeto pelo ADR-0004 (depois de aprovado): gravar e abrir, gravação atômica, recuperação depois de queda, migração do JSON provisório mantendo os IDs, medição no edifício sintético de 10 pavimentos; compactar e restaurar modelo (G.15, FER-01)
 - [ ] H.6 [validação] Aceite do G01: roteiro em `docs/TESTAR.md`
@@ -138,7 +138,7 @@ Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem c�
 
 ## Fase G — Pedidos de 07/11/2026 que dependem de motor
 Especificação em `docs/interface/PEDIDOS-07-11-2026.md`. Cada item entra no gate indicado (PLANEJAMENTO 16) e é quebrado em sub-itens quando o gate abrir; nenhum antes dos ADRs correspondentes.
-- [ ] G.1 (G01, feito no H.4b) Diferenças por edição alimentando a invalidação: forma alterada marca todas as pranchas como desatualizadas e obriga processamento global, verificação e detalhamento (PRC-03, PRC-04); teste de invalidação
+- [x] G.1 (G01, feito no H.4b) Diferenças por edição alimentando a invalidação: forma alterada marca todas as pranchas como desatualizadas e obriga processamento global, verificação e detalhamento (PRC-03, PRC-04); teste de invalidação
 - [ ] G.2 (G02/G14V) Vista 3D em janela própria no estilo Trimble Connect: transparência, cor, corte em qualquer direção, anotação com captura gravada na pasta Anotações (VIS-05, ANO-01)
 - [ ] G.3 (G05A) Elevação e 3D atualizados em tempo real nas vistas lado a lado (MOD-05); edição gráfica de pilares, vigas e lajes com os comandos da D.2L
 - [ ] G.4 (G05) Plano de cobertura distribuindo carga por área de influência em vigas e pilares de apoio (MOD-15) e catálogo de reservatórios lançando carga com origem (MOD-16); teste com oráculo manual

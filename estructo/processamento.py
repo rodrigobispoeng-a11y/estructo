@@ -24,7 +24,7 @@ import hashlib
 import json
 from dataclasses import asdict, dataclass
 
-from estructo.modelo.emissao import EMITIDA
+from estructo.modelo.emissao import ATUALIZAR, EMITIDA
 from estructo.modelo.registro_processamento import RegistroProcessamento
 
 GRUPOS = (
@@ -135,7 +135,8 @@ def montar_plano(edificio, registro: RegistroProcessamento, escopo: str = GLOBAL
                  pavimento_id: str = "", criterios=()) -> Plano:
     alteradas = tuple(plantas_alteradas(edificio, registro, criterios)) if registro.existe else ()
     folhas = len(edificio.folhas) if alteradas else 0
-    emitidas = sum(1 for f in edificio.folhas if f.status == EMITIDA) if alteradas else 0
+    # emitidas que passam (ou já passaram, pela invalidação do H.4b) a "Atualizar"
+    emitidas = sum(1 for f in edificio.folhas if f.status in (EMITIDA, ATUALIZAR)) if alteradas else 0
     nomes = {p.id: p.nome for p in edificio.pavimentos}
     rotulos = {**nomes, EDIFICIO: "dados do edifício"}
     if not registro.existe:

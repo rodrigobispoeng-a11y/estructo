@@ -6,6 +6,25 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — H.4b (= G.1): diferenças alimentando a invalidação
+- `estructo/modelo/invalidacao.py` (sem Qt): cada comando confirmado, desfeito ou refeito pelo `Historico` gera uma
+  `Invalidacao` (em `Historico.invalidacoes`): plantas de fôrmas alteradas (para o pilar, todas por onde passa antes e
+  depois), se o global é obrigatório (vem do plano do D.2P, pelas assinaturas) e as folhas. Folhas emitidas passam a
+  "Atualizar" (PRC-04); as não emitidas entram na contagem de desatualizadas do plano.
+- A janela Dados do edifício (`SubstituirEdificio`) também invalida, comparando as assinaturas de fôrmas, e deixou de
+  sobrescrever anotações, folhas e o registro do processamento, que ela não edita.
+- `montar_plano` conta como "a atualizar" as folhas emitidas e as que já passaram a "Atualizar".
+- Hipótese D-21 (DUVIDAS): desfazer também marca as folhas e nunca volta a "Emitida"; o processamento segue a
+  equivalência da 8.3 (desfazer até o conteúdo do último global libera o processamento do pavimento).
+- Testes: `tests/test_invalidacao.py` (12), plantas e estados esperados escritos à mão.
+- Revisor: rodada 1 REPROVADO (plano contava 0 folhas a atualizar depois da invalidação; a janela do edifício não
+  marcava folhas; a hipótese do desfazer não estava registrada e o global obrigatório não seguia o plano),
+  corrigido; rodada 2 APROVADO.
+- Pendências: critérios e biblioteca (`SubstituirCriterios`, `SubstituirPorBiblioteca`) não marcam as folhas (o plano
+  acusa pelas assinaturas; entra com o G11A); se `invalidar` falhar depois da confirmação, o erro sobe com o comando
+  já aplicado; `Historico.invalidacoes` não é gravada nem lida por tela ainda (será a fonte da marca de prancha
+  desatualizada no G11A).
+
 ## 08/11/2026 — H.4: revisões e snapshots imutáveis
 - `estructo/modelo/revisoes.py` (sem Qt): cada comando confirmado avança a revisão do projeto, e os elementos
   criados ou alterados (inclusive por propagação) recebem essa revisão; desfazer devolve ao elemento a revisão do

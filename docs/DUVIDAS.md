@@ -217,3 +217,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   apoia viga se não nascer em "Viga" nem em "Laje". Nas demais plantas entre a base e o topo do último lance, apoia.
 - Resolve com: o Eng. Rodrigo confirma a regra do TQS (critério de apoio de viga baldrame e de transição) ou o CT-C2
   mostra o caso.
+
+## D-21 — Desfazer e o estado das pranchas emitidas (hipótese adotada)
+- Data: 09/11/2026. Item: H.4b (invalidação), achado do revisor.
+- Pergunta: depois de alterar a forma (a prancha emitida passa a "Atualizar") e desfazer a alteração, a prancha volta
+  a "Emitida"?
+- Hipótese conservadora adotada (`estructo/modelo/invalidacao.py`): não volta. Desfazer também marca as pranchas
+  emitidas como "Atualizar", porque a emissão registrada não guarda o conteúdo para comparar. O processamento segue
+  a equivalência da 8.3: se o conteúdo voltou ao do último global (assinaturas iguais), o processamento do pavimento
+  volta a ser permitido. As pranchas não emitidas não mudam de estado; só entram na contagem de desatualizadas.
+- Resolve com: o Eng. Rodrigo confirma, ou a emissão (G11A) passa a guardar o hash do conteúdo emitido, e aí a
+  prancha pode voltar a "Emitida" quando o hash bater.

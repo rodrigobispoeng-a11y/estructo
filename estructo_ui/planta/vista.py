@@ -158,6 +158,18 @@ def _triangulo_do_canto(contorno, canto) -> QPainterPath:
     caminho.closeSubpath()
     return caminho
 
+
+ITENS_DO_CORTE = ("corte", "interrupcao", "escopo_corte", "linha_corte", "titulo_corte")
+
+
+def _ident_do_item(item) -> str:
+    """ID que o clique escolhe num item da planta: o elemento do pavimento ativo ou o corte (J.1h); "" se nenhum."""
+    if item.data(1) == "ativo" and item.data(0):
+        return item.data(0)
+    if item.data(1) in ITENS_DO_CORTE and item.data(2):
+        return item.data(2)
+    return ""
+
 class _ItemFigura(QGraphicsPathItem):
     """Figura de um elemento. A forma do clique é só a área dos anéis: o padrão do Qt soma a largura da caneta em
     unidades da cena (1 m com a caneta cosmética) e as diagonais do X."""
@@ -207,6 +219,8 @@ class _Canvas(QGraphicsView):
     def mouseMoveEvent(self, evento) -> None:  # noqa: N802
         if self.dona._arrasto_rotulo is not None:
             self.dona.arrastar_rotulo(evento.position())
+        elif self.dona._arrasto_corte is not None:
+            self.dona.arrastar_grip_corte(evento.position())
         elif self.dona._caixa is not None:
             self.dona.arrastar_caixa(evento.position())
         elif self._arrasto is not None:
@@ -220,6 +234,7 @@ class _Canvas(QGraphicsView):
     def mouseReleaseEvent(self, evento) -> None:  # noqa: N802
         if evento.button() == Qt.MouseButton.LeftButton:
             self.dona.soltar_rotulo(evento.position())
+            self.dona.soltar_grip_corte(evento.position())
             self.dona.soltar_caixa(evento.position())
         if evento.button() == Qt.MouseButton.MiddleButton:
             self._arrasto = None
@@ -268,6 +283,7 @@ class VistaPlanta(QWidget):
     cursorMudou = Signal(str)                 # coordenadas, snap e distância, para a barra de estado
     snapsMudaram = Signal(object)             # F10/F8 ou o rodapé trocou o ortogonal: a barra de estado acompanha
     corteDesenhado = Signal(object, object, str, float)   # J.1c: pontas (m), tipo e profundidade da vista (m)
+    corteEditado = Signal(str, object, object, float)     # J.1h: id do corte, pontas novas (m) e profundidade (m)
     apagarPedido = Signal()                   # Delete na planta: apagar os elementos selecionados
     caixaSelecionou = Signal(object, bool)    # caixa de seleção: IDs pegos e se soma (Ctrl) à seleção atual
     menuPedido = Signal(object, str, str)     # J.1k: botão direito na seleção: posição global, elemento, canto do pilar
@@ -299,6 +315,8 @@ class VistaPlanta(QWidget):
         self.vazios: list = []                    # painéis fechados por vigas sem laje (X azul)
         self.rotulos: dict[str, QGraphicsItem] = {}   # título de cada elemento do ativo (para o grip)
         self._arrasto_rotulo: tuple | None = None     # (ID, ponto inicial do modelo, posição inicial do título)
+        self._arrasto_corte: tuple | None = None      # J.1h: (corte, "a"/"b"/"profundidade") do grip arrastado
+        self.grips_corte: list = []                   # J.1h: alças das pontas e da profundidade do corte escolhido
         self.grip = QGraphicsRectItem(-GRIP_PX / 2, -GRIP_PX / 2, GRIP_PX, GRIP_PX)
         self.grip.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)   # alça de tela, tamanho fixo
         self.grip.setZValue(Z_MARCADOR)
@@ -540,9 +558,11 @@ class VistaPlanta(QWidget):
         self.itens = {}
         self.rotulos = {}
         self._arrasto_rotulo = None
+        self._arrasto_corte = None
+        self.grips_corte = []
         self.figuras = (pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
                         if self.edificio is not None and self.pavimento_ativo else [])
-        existentes = {f.elemento_id for f in self.figuras if f.camada == "ativo"}
+        existentes = {f.elemento_id for f in self.figuras if f.camada == "ativo"} | self.ids_dos_cortes()
         self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
         self.referencias = pl.referencias_de_snap(self.figuras)
         self._encontros_guardados = None             # J.2c: recalculados só depois de redesenhar
@@ -588,6 +608,7 @@ class VistaPlanta(QWidget):
         from estructo import corte_rebatido as cr
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None) if self.edificio else None
         self.caixa_cortes = None
+        self.itens_corte = []                        # J.1h: (item, caneta, pincel) para a cor da seleção
         if pav is None or not (pav.cortes or self.edificio.cortes):
             return
         instancias = self.edificio.instancias_de(pav.id)
@@ -631,6 +652,7 @@ class VistaPlanta(QWidget):
             item.setData(1, tipo_item)
             item.setData(2, corte_id)
             self.cena.addItem(item)
+            self.itens_corte.append((item, QPen(caneta), item.brush()))
 
         def texto(conteudo: str, centro, altura_mm: float, corte_id: str, tipo_item: str) -> None:
             t = QGraphicsSimpleTextItem(conteudo)
@@ -644,6 +666,7 @@ class VistaPlanta(QWidget):
             t.setData(1, tipo_item)
             t.setData(2, corte_id)
             self.cena.addItem(t)
+            self.itens_corte.append((t, None, t.brush()))
 
         for corte in list(pav.cortes) + list(self.edificio.cortes):
             a, b = tuple(corte.a), tuple(corte.b)
@@ -702,6 +725,7 @@ class VistaPlanta(QWidget):
             item.setData(1, "linha_corte")
             item.setData(2, corte.id)
             self.cena.addItem(item)
+            self.itens_corte.append((item, QPen(linha), item.brush()))
             for p, sentido in ((a, -1.0), (b, 1.0)):          # letra fora de cada ponta
                 folga = traco * 0.8
                 texto(corte.titulo, (p[0] + d[0] * sentido * folga + n[0] * traco,
@@ -951,6 +975,19 @@ class VistaPlanta(QWidget):
 
     def _estilo_selecao(self) -> None:
         cores = self.cores
+        cor_selecao = QColor(CORES.selecao_vista)
+        for item, caneta, pincel in getattr(self, "itens_corte", ()):     # J.1h: o corte escolhido na cor da seleção
+            escolhido = item.data(2) in self.selecao
+            if caneta is None:                                         # texto (letra, título)
+                item.setBrush(QBrush(cor_selecao) if escolhido else pincel)
+                continue
+            nova = QPen(caneta)
+            if escolhido:
+                nova.setColor(cor_selecao)
+                nova.setWidthF(caneta.widthF() + 1.0)
+            item.setPen(nova)
+            if pincel.style() != Qt.BrushStyle.NoBrush:
+                item.setBrush(QBrush(cor_selecao) if escolhido else pincel)
         for f in self.figuras:
             if f.camada != "ativo" or f.elemento_id not in self.itens:
                 continue
@@ -1209,7 +1246,125 @@ class VistaPlanta(QWidget):
 
     viga_do_grip = elemento_do_grip           # nome do J.1g, mantido
 
+    def ids_dos_cortes(self) -> set[str]:
+        """IDs dos cortes desenhados nesta planta (do pavimento ativo e do edifício)."""
+        if self.edificio is None:
+            return set()
+        pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
+        return {c.id for c in (*(pav.cortes if pav else ()), *self.edificio.cortes)}
+
+    def elementos_escolhidos(self) -> frozenset[str]:
+        """A seleção sem os cortes (J.1h): o que Mover e Copiar levam."""
+        return self.selecao - self.ids_dos_cortes()
+
+    def corte_do_grip(self):
+        """J.1h: o corte da planta (do pavimento ativo ou do edifício) quando é o único escolhido; senão None."""
+        if len(self.selecao) != 1 or self.edificio is None:
+            return None
+        ident = next(iter(self.selecao))
+        pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
+        cortes = list(pav.cortes if pav else ()) + list(self.edificio.cortes)
+        return next((c for c in cortes if c.id == ident), None)
+
+    @staticmethod
+    def pontos_dos_grips(corte) -> dict[str, tuple[float, float]]:
+        """Grips do corte: as duas pontas e, com caixa de escopo, o meio do lado de trás (profundidade)."""
+        a, b = tuple(corte.a), tuple(corte.b)
+        saida = {"a": a, "b": b}
+        c = math.dist(a, b)
+        if corte.tipo != "local" and corte.profundidade > 0 and c > 1e-9:
+            n = (-(b[1] - a[1]) / c, (b[0] - a[0]) / c)
+            h = corte.profundidade
+            saida["profundidade"] = ((a[0] + b[0]) / 2 + n[0] * h, (a[1] + b[1]) / 2 + n[1] * h)
+        return saida
+
+    def _mostrar_grips_corte(self) -> None:
+        for g in self.grips_corte:
+            if g.scene() is not None:
+                self.cena.removeItem(g)
+        self.grips_corte = []
+        corte = self.corte_do_grip()
+        if corte is None:
+            return
+        caneta = QPen(QColor(CORES.selecao_vista), 1.2)
+        caneta.setCosmetic(True)
+        for nome, (x, y) in self.pontos_dos_grips(corte).items():
+            g = QGraphicsRectItem(-GRIP_PX / 2, -GRIP_PX / 2, GRIP_PX, GRIP_PX)
+            g.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+            g.setZValue(Z_MARCADOR)
+            g.setData(1, "grip")
+            g.setData(2, nome)
+            g.setPen(caneta)
+            g.setBrush(QColor(CORES.selecao_vista).lighter(160))
+            g.setPos(x, y)
+            self.cena.addItem(g)
+            self.grips_corte.append(g)
+
+    def pegar_grip_corte(self, pos) -> bool:
+        """Clique num grip do corte escolhido: começa a arrastar a ponta (com os snaps) ou a profundidade."""
+        corte = self.corte_do_grip()
+        if corte is None:
+            return False
+        folga = GRIP_PX / 2 + 2
+        for g in self.grips_corte:
+            p = self.canvas.mapFromScene(g.pos())
+            if abs(pos.x() - p.x()) <= folga and abs(pos.y() - p.y()) <= folga:
+                self._arrasto_corte = (corte, g.data(2))
+                return True
+        return False
+
+    def geometria_do_arrasto(self, ponto) -> tuple:
+        """(a, b, profundidade) do corte com o grip arrastado até o ponto do modelo. A profundidade é a distância ao
+        alinhamento; do outro lado, as pontas trocam (a vista vira, como no desenho do corte)."""
+        corte, alca = self._arrasto_corte
+        a, b, h = tuple(corte.a), tuple(corte.b), float(corte.profundidade)
+        if alca == "a":
+            a = tuple(ponto)
+        elif alca == "b":
+            b = tuple(ponto)
+        else:
+            c = math.dist(a, b)
+            n = (-(b[1] - a[1]) / c, (b[0] - a[0]) / c)
+            h = (ponto[0] - a[0]) * n[0] + (ponto[1] - a[1]) * n[1]
+            if h < 0:
+                a, b, h = b, a, -h
+        return a, b, h
+
+    def arrastar_grip_corte(self, pos) -> None:
+        ponto, _snap = self.resolver_ponto(pos)
+        self.ponto_cursor = ponto
+        a, b, h = self.geometria_do_arrasto(ponto)
+        caminho = QPainterPath()
+        caminho.moveTo(*a)
+        caminho.lineTo(*b)
+        c = math.dist(a, b)
+        if h > 0 and c > 1e-9:
+            n = (-(b[1] - a[1]) / c * h, (b[0] - a[0]) / c * h)
+            caminho.lineTo(b[0] + n[0], b[1] + n[1])
+            caminho.lineTo(a[0] + n[0], a[1] + n[1])
+            caminho.closeSubpath()
+        self.previa.setPath(caminho)
+        self.previa.setVisible(True)
+
+    def soltar_grip_corte(self, pos) -> None:
+        """Fim do arrasto do grip: pontas e profundidade novas vão para a janela (ação que o Ctrl+Z desfaz)."""
+        if self._arrasto_corte is None:
+            return
+        ponto, _snap = self.resolver_ponto(pos)
+        corte = self._arrasto_corte[0]
+        a, b, h = self.geometria_do_arrasto(ponto)
+        self._arrasto_corte = None
+        self.previa.setPath(QPainterPath())
+        if math.dist(a, b) < 1e-6:                      # pontas iguais: não há corte
+            return
+        if corte.tipo != "local" and corte.profundidade > 0 and h < 0.01:   # a caixa de escopo não some no arrasto
+            return
+        if (a, b, h) == (tuple(corte.a), tuple(corte.b), corte.profundidade):
+            return
+        self.corteEditado.emit(corte.id, a, b, float(h))
+
     def _mostrar_grip(self) -> None:
+        self._mostrar_grips_corte()
         ident = self.elemento_do_grip()
         self.grip.setVisible(ident is not None)
         if ident is not None:
@@ -1277,12 +1432,11 @@ class VistaPlanta(QWidget):
         """ID do elemento do pavimento ativo no pixel (o de cima vence); senão o mais perto num raio de 5 px."""
         px, py = round(pos.x()), round(pos.y())
         for item in self.canvas.items(px, py):
-            if item.data(1) == "ativo" and item.data(0):
-                return item.data(0)
+            if _ident_do_item(item):
+                return _ident_do_item(item)
         r = RAIO_CLIQUE_PX
         ponto = self._modelo_no_pixel(px, py)
-        candidatos = [i for i in self.canvas.items(QRect(px - r, py - r, 2 * r + 1, 2 * r + 1))
-                      if i.data(1) == "ativo" and i.data(0)]
+        candidatos = [i for i in self.canvas.items(QRect(px - r, py - r, 2 * r + 1, 2 * r + 1)) if _ident_do_item(i)]
         if not candidatos:
             return ""
         z_max = max(i.zValue() for i in candidatos)
@@ -1296,7 +1450,7 @@ class VistaPlanta(QWidget):
                     f = caminho.elementAt(k + 1)
                     melhor = min(melhor, sn._distancia_segmento(ponto, (e.x, e.y), (f.x, f.y)))
             return melhor
-        return min((i for i in candidatos if i.zValue() == z_max), key=distancia).data(0)
+        return _ident_do_item(min((i for i in candidatos if i.zValue() == z_max), key=distancia))
 
     # --- cursor, snaps e cliques -----------------------------------------------------------------
     def snaps_ativos(self) -> set[str]:
@@ -1426,6 +1580,8 @@ class VistaPlanta(QWidget):
 
     def clique(self, pos, aditivo: bool = False) -> None:
         if self.comando is None and self.pegar_grip(pos, restaurar=aditivo):
+            return
+        if self.comando is None and not aditivo and self.pegar_grip_corte(pos):
             return
         if self.comando is None:
             # a seleção se resolve ao soltar: sem arrasto é o clique no elemento (ou no vazio, que limpa); com arrasto
@@ -1658,7 +1814,7 @@ class VistaPlanta(QWidget):
     def iniciar_mover(self) -> bool:
         """F4 ou M+Enter com seleção: ponto base e destino (snaps, ortogonal, distância digitada); a seleção
         acompanha o cursor depois do ponto base."""
-        if not self.selecao:
+        if not self.elementos_escolhidos():   # cortes não se movem nem copiam (J.1h)
             return False
         self._iniciar_comando_de_ponto("mover")
         self.moveis, self.base_moveis = self._contornos_da_selecao(), None
@@ -1666,7 +1822,7 @@ class VistaPlanta(QWidget):
 
     def iniciar_copia(self) -> bool:
         """Ctrl+Shift+C com seleção: pede o ponto base (clique ou x;y digitado)."""
-        if not self.selecao:
+        if not self.elementos_escolhidos():   # cortes não se movem nem copiam (J.1h)
             return False
         self._iniciar_comando_de_ponto("copiar")
         return True

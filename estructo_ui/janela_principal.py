@@ -12,6 +12,7 @@ identificadas como "em construção".
 from __future__ import annotations
 
 import copy
+import math
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -33,7 +34,7 @@ from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
 from estructo.modelo.emissao import da_planta
 from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
-from estructo_ui.barra_opcoes import OPCOES_DO_COMANDO, BarraOpcoes
+from estructo_ui.barra_opcoes import INSERCAO_PILAR, OPCOES_DO_COMANDO, REFERENCIAS_VIGA, BarraOpcoes
 from estructo_ui.busca import Resultado, buscar
 from estructo_ui.comandos import RegistroComandos
 from estructo_ui.desfazer import AlterarValor, Avisar, ComandoDominio, TrocarEstado
@@ -45,6 +46,7 @@ from estructo_ui.navegador import (
 )
 from estructo.modelo import biblioteca
 from estructo.modelo.comandos import ComandoRecusado, Historico, criar
+from estructo.modelo import elementos as el
 from estructo_ui.janelas.biblioteca import JanelaAplicarBiblioteca, SubstituirPorBiblioteca
 from estructo_ui import preferencias as pref
 from estructo_ui.janelas.camadas import JanelaCamadas
@@ -743,6 +745,10 @@ class JanelaPrincipal(QMainWindow):
         planta.caixaSelecionou.connect(lambda ids, aditivo: self._selecionar_do_3d(
             (self._selecao_3d | frozenset(ids)) if aditivo else frozenset(ids)))
         planta.corteDesenhado.connect(lambda a, b, tipo, h, p=planta: self._criar_corte(p, a, b, tipo, h))
+        planta.fonte_lancamento = self._opcoes_do_lancamento
+        planta.elementoLancado.connect(self._lancar)
+        planta.teclaLancamento.connect(self._tecla_lancamento)
+        planta.lancamentoEncerrado.connect(lambda: self.barra_opcoes.cancelar() if self.barra_opcoes.ativo else None)
         planta.selecionar(self._selecao_3d)
 
     def _criar_corte(self, planta, a, b, tipo: str = "local", profundidade: float = 0.0) -> None:
@@ -996,8 +1002,8 @@ class JanelaPrincipal(QMainWindow):
         if janela.exec():
             self._configurar(SubstituirPadroesTitulo(self.projeto, janela.padroes()))
 
-    def inserir_pilar(self, ajustar=None):
-        """Cria um pilar pelos dados (o lançamento na planta entra no G05A) e o seleciona."""
+    def inserir_pilar(self, ajustar=None, selecionar: bool = True):
+        """Cria um pilar pelos dados (ou pelo clique na planta, J.2) e o seleciona."""
         e = self._edificio_de_trabalho()
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
@@ -1008,10 +1014,11 @@ class JanelaPrincipal(QMainWindow):
             ajustar(pilar)                 # opções da barra, antes de entrar no desfazer
         if not self._executar_dominio(criar(e, pilar)):
             return None
-        self._selecionar_dado(("pilar", e.id, pilar.id))
+        if selecionar:
+            self._selecionar_dado(("pilar", e.id, pilar.id))
         return pilar
 
-    def inserir_viga(self, ajustar=None):
+    def inserir_viga(self, ajustar=None, selecionar: bool = True):
         e = self._edificio_de_trabalho()
         pav = next((p for p in e.pavimentos if p.id == self.pavimento_atual), None) if e else None
         if pav is None:
@@ -1023,8 +1030,71 @@ class JanelaPrincipal(QMainWindow):
             ajustar(viga)
         if not self._executar_dominio(criar(e, viga, pav.id)):
             return None
-        self._selecionar_dado(("viga", e.id, pav.id, viga.id))
+        if selecionar:
+            self._selecionar_dado(("viga", e.id, pav.id, viga.id))
         return viga
+
+    # --- lançamento na planta (J.2, PLA-39, PLA-46) ---------------------------------------------------
+    _ALINHAMENTO = {"eixo": "Eixo", "inferior": "Face inferior", "superior": "Face superior"}
+
+    def _opcoes_do_lancamento(self) -> dict:
+        """Opções da barra para a prévia e o elemento lançado: b e h da seção (retangular do catálogo; sem seção, os
+        padrões do modelo), ângulo e inserção do pilar; DFS, alinhamento e captura da viga."""
+        if not self.barra_opcoes.ativo or self.projeto is None:
+            return {}
+        valores = self.barra_opcoes.valores()
+        secao = next((s for s in self.projeto.secoes if s.id == valores.get("secao")), None)
+        b, h = (secao.parametros.get("b"), secao.parametros.get("h")) if secao and secao.forma == "retangular" else (None, None)
+        if self.barra_opcoes.comando == "modelagem.pilar":
+            padrao = el.LancePilar("")
+            return {"b": b or padrao.b, "h": h or padrao.h, "angulo": valores.get("angulo") or 0.0,
+                    "insercao": valores.get("insercao") or "Centro", "tem_secao": bool(b and h)}
+        padrao = el.Viga()
+        return {"b": b or padrao.b, "h": h or padrao.h, "dfs": valores.get("dfs") or 0.0,
+                "alinhamento": self._ALINHAMENTO.get(valores.get("referencia"), padrao.alinhamento),
+                "captura": valores.get("captura") or "Vértice", "tem_secao": bool(b and h)}
+
+    def _lancar(self, tipo: str, pontos) -> None:
+        """Clique na planta no comando Pilar ou Viga: cria o elemento com as opções da barra, sem sair do comando."""
+        op = self._opcoes_do_lancamento()
+        if not op:
+            return
+        self.barra_opcoes.guardar()
+        if tipo == "Pilar":
+            def ajustar_pilar(pilar, p=pontos[0]):
+                pilar.x, pilar.y = float(p[0]), float(p[1])
+                if op["tem_secao"]:
+                    for lance in pilar.lances:
+                        lance.b, lance.h = op["b"], op["h"]
+                pilar.angulo, pilar.insercao = op["angulo"], op["insercao"]
+            criado = self.inserir_pilar(ajustar_pilar, selecionar=False)
+        else:
+            def ajustar_viga(viga):
+                viga.pontos = [(float(x), float(y)) for x, y in pontos]
+                if op["tem_secao"]:
+                    viga.b, viga.h = op["b"], op["h"]
+                viga.dfs, viga.alinhamento = op["dfs"], op["alinhamento"]
+            criado = self.inserir_viga(ajustar_viga, selecionar=False)
+        if criado is not None:
+            self.statusBar().showMessage(f"{criado.nome} lançado; clique para o próximo (Esc encerra)", 4000)
+
+    def _tecla_lancamento(self, tecla: str) -> None:
+        """F2: próximo ponto de inserção do pilar (Centro, Canto 1…4) ou alinhamento da viga (eixo, faces); F4: gira
+        o pilar 90° no sentido anti-horário (MOD-18 a MOD-20)."""
+        campos = self.barra_opcoes.campos
+        if self.barra_opcoes.comando == "modelagem.pilar":
+            if tecla == "F2" and "insercao" in campos:
+                ordem = [v for _, v in INSERCAO_PILAR]
+                atual = campos["insercao"].valor()
+                campos["insercao"].definir_valor(ordem[(ordem.index(atual) + 1) % len(ordem)] if atual in ordem else ordem[0])
+            elif tecla == "F4" and "angulo" in campos:
+                campos["angulo"].definir_valor(((campos["angulo"].valor() or 0.0) + math.pi / 2) % (2 * math.pi))   # interno em rad
+        elif self.barra_opcoes.comando == "modelagem.viga" and tecla == "F2" and "referencia" in campos:
+            ordem = [v for _, v in REFERENCIAS_VIGA]
+            atual = campos["referencia"].valor()
+            campos["referencia"].definir_valor(ordem[(ordem.index(atual) + 1) % len(ordem)] if atual in ordem else ordem[0])
+        for planta in self._plantas():
+            planta._atualizar_marcador()
 
     def ha_alteracoes(self) -> bool:
         """Alterações não salvas no modelo, nas configurações ou numa pilha já descartada."""
@@ -2394,6 +2464,9 @@ class JanelaPrincipal(QMainWindow):
                                   secoes=[(s.nome, s.id) for s in self.projeto.secoes])
         self.atalho_cancelar.setEnabled(True)
         self.statusBar().showMessage(f"{rotulo}: confira as opções e clique na planta (Esc cancela)", 5000)
+        if id_comando in ("modelagem.pilar", "modelagem.viga"):          # J.2: a planta passa a lançar
+            for planta in self._plantas():
+                planta.iniciar_lancamento("Pilar" if id_comando == "modelagem.pilar" else "Viga")
 
     def _opcoes_aceitas(self, id_comando: str, valores: dict) -> None:
         rotulo = self.registro.obter(id_comando).rotulo
@@ -2434,6 +2507,9 @@ class JanelaPrincipal(QMainWindow):
 
     def _comando_cancelado(self, id_comando: str) -> None:
         self.atalho_cancelar.setEnabled(False)
+        for planta in self._plantas():
+            if planta.lancamento is not None:
+                planta.ativar_selecionar()
         if self._contexto_antes_do_comando is not None:
             self._contexto_antes_do_comando = None
             self.ribbon.mostrar_contexto(None)     # volta a aba em que o usuário estava

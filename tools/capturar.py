@@ -89,6 +89,25 @@ def criar(nome: str):
         planta.elementoClicado.emit(e.pilares[5].id, False)
         janela.statusBar().clearMessage()
         return janela
+    if nome == "planta_lancar_viga":            # J.2: viga poligonal em lançamento, presa no vértice do P6 (PLA-46)
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        e = planta.edificio
+        janela.resize(1600, 900)
+        janela.show()
+        planta.enquadrar()
+        p6 = e.pilares[5]
+        for _ in range(4):
+            planta.zoom_em(planta.canvas.mapFromScene(p6.x, p6.y), 1.25)
+        janela.iniciar_comando("modelagem.viga")
+        planta.ponto_escolhido((p6.x - 3.0, p6.y + 2.0))
+        planta.ponto_escolhido((p6.x - 1.0, p6.y + 2.0))
+        lance = p6.lance(planta.pavimento_ativo)
+        from estructo.geometria.solidos import retangulo_pilar
+        canto = retangulo_pilar(p6.x, p6.y, lance.b, lance.h, p6.angulo, p6.insercao)[3]
+        planta.mover_cursor(planta.canvas.mapFromScene(canto[0] - 0.05, canto[1] + 0.03).toPointF())
+        return janela
     if nome == "planta_ponto_fixo":             # J.1k: pilar P6 com o canto 1 fixo (triângulo vermelho, PLA-47)
         from estructo.modelo import comandos as cm
         janela = criar("planta")

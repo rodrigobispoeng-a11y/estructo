@@ -6,6 +6,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.2: lançar pilar e viga com cliques (PLA-39, PLA-46)
+- Comandos Pilar e Viga (ribbon e busca) ligam o lançamento na planta (`VistaPlanta.iniciar_lancamento`), com as
+  opções da barra de opções; o elemento é criado numa ação do modelo (Ctrl+Z) e o comando continua até o Esc.
+- Pilar: um por clique no ponto (snaps valem), com prévia tracejada da seção no cursor; F2 passa ao próximo ponto de
+  inserção (Centro, Canto 1…4), F4 gira 90° anti-horário.
+- Viga: cada clique é um vértice; botão direito ou Enter concluem (dois pontos, reta; mais, uma viga poligonal só);
+  U tira o último vértice; Esc larga os pontos e, de novo, sai. F2 cicla a referência (eixo, faces).
+- Captura magnética (PLA-46): opção "Captura no pilar" na barra da viga (Vértice, Meio da face, Desligada); até
+  14 px do cursor cola no vértice ou no meio da face do pilar do pavimento ativo, antes dos outros snaps
+  (`planta.captura_no_pilar`, marcador quadrado ou triângulo). Hipóteses em D-36.
+- Testes `tests/test_lancamento.py` (oráculo da captura à mão, pilar com F2/F4 e prévia, viga poligonal, U, Enter,
+  botão direito, Esc). Captura `docs/capturas/J.2-lancar-viga.png`.
+- Fica para o J.2g: janela de inserção (MOD-17), prévia no 3D.
+
 ## 09/11/2026 — J.1l: agrupar botões (PLA-40)
 - Barra da vista 3D: de 12 botões para 7. Isométrica e Enquadrar ficam; a projeção é um botão só que mostra a atual
   (Perspectiva ou Ortogonal) e alterna ao clicar; Visibilidade ▾ (Ocultar, Isolar, Mostrar tudo, Transparência, Cor);

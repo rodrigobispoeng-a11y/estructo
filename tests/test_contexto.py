@@ -105,7 +105,7 @@ def test_barra_de_opcoes_so_com_comando_ativo(janela, qtbot):
     janela.ribbon.botoes["modelagem.viga"].click()
     barra = janela.barra_opcoes
     assert barra.isVisible() and barra.comando == "modelagem.viga"
-    assert list(barra.campos) == ["secao", "dfs", "referencia", "carga"]
+    assert list(barra.campos) == ["secao", "dfs", "referencia", "carga", "captura"]   # J.2: captura no pilar (PLA-46)
     secao = barra.campos["secao"]
     assert [secao.itemText(i) for i in range(secao.count())] == ["V 20x60", "P 30x30"]
     # unidade de apresentação do projeto (perfil TQS): carga linear em tf/m, DFS em cm

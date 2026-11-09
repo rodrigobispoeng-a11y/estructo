@@ -461,3 +461,15 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - RESPONDIDO pelo Eng. Rodrigo em 09/11/2026 (17h58): tolerância de 10 cm aceita; vigas e lajes podem repetir número
   em pavimentos diferentes, nunca no mesmo; pilares únicos no edifício. Fica aberto só o CG do pilar com seção
   variável.
+
+## D-36 — Lançamento de pilar e viga por cliques (hipóteses adotadas)
+- Data: 09/11/2026. Item: J.2 (PLA-39, PLA-46).
+- "Critério definido" da captura magnética: opção na barra da viga (Vértice, Meio da face, Desligada), lembrada por
+  comando; ainda não está nos critérios do edifício. Raio de 14 px na tela, independente da escala.
+- O pilar lançado nasce na planta mais baixa e morre na penúltima (o mesmo do Inserir pelos dados); a seção, sem
+  seção retangular escolhida, é a padrão do modelo (20×40 no pilar, 14×40 na viga).
+- O ponto clicado da viga é o da referência escolhida (eixo ou face), como o alinhamento da viga no modelo.
+- F4 tem dois sentidos por contexto: no lançamento do pilar gira 90° (MOD-19); com seleção, Mover (J.2d).
+- Trocar de pavimento no meio da viga larga os vértices e segue no comando (lança no pavimento novo).
+- Resolve com: o Eng. Rodrigo confirma se a captura vai para os critérios e se o pilar lançado deve nascer e morrer
+  no pavimento ativo.

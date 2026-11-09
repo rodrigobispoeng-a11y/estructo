@@ -148,3 +148,25 @@ def test_corte_segue_escolhido_no_redesenho_e_fica_fora_do_mover(qtbot):
     assert viga.pontos[0][0] == pytest.approx(x0 + 0.5)
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
+
+
+def test_corte_completo_mostra_vista_alem_do_plano_e_nivel(qtbot):
+    """J.1p: no corte do pavimento inteiro com profundidade, os elementos além do plano aparecem em vista (pilares
+    com o símbolo de interrupção) e a cota do nível da laje cortada fica numa linha tracejada com o triângulo."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    planta.acoes_corte["completo"].trigger()
+    for p in ((15.0, 1.0), (-1.0, 1.0), (5.0, -0.5)):    # vista para −y, 1,5 m: a fila de pilares e a V1 em y = 0
+        planta.ponto_escolhido(p)
+    corte = tipo.cortes[0]
+    vistos = [i for i in planta.cena.items() if i.data(1) == "vista_corte" and i.data(2) == corte.id]
+    from estructo import corte_rebatido as cr
+    esperado = cr.vista_alem_do_plano(ed, tipo.id, corte.a, corte.b, corte.profundidade)
+    assert len(vistos) == 4 * len(esperado) and {x.tipo for x in esperado} == {"Pilar", "Viga"}
+    textos = [i.text() for i in planta.cena.items() if i.data(1) == "nivel_corte" and hasattr(i, "text")]
+    assert textos == [planta._nivel(3.0)]
+    # o corte (com a vista) fica fora da planta e dentro da caixa dos cortes
+    fora = planta.caixa_cortes.adjusted(-1e-6, -1e-6, 1e-6, 1e-6)
+    cantos = [q for i in vistos for q in (i.path().boundingRect().topLeft(), i.path().boundingRect().bottomRight())]
+    assert all(fora.contains(q) for q in cantos)          # (as linhas verticais têm caixa de largura zero)
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()

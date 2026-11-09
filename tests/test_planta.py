@@ -195,7 +195,11 @@ def test_altura_das_anotacoes_pela_escala_da_vista():
     assert pl.altura_no_modelo(2.0, 50) == pytest.approx(0.10)
     assert pl.altura_no_modelo(2.0, 100) == pytest.approx(0.20)
     assert pl.altura_no_modelo(2.5, 50) == pytest.approx(0.125)
-    assert pl.ESCALA_VISTA_PADRAO == 50 and pl.ALTURA_TEXTO_MM == 2.0
+    assert pl.ESCALA_VISTA_PADRAO == 50
+    # referência do escritório (DXF 1:50 em cm): título 16 cm, seção 12 cm, nível 12,5 cm, cota 10 cm → ÷ 50 no papel
+    assert pl.ALTURAS_TEXTO_MM == {"titulo": 16 * 10 / 50, "dimensao": 12 * 10 / 50, "nivel": 12.5 * 10 / 50,
+                                   "cota": 10 * 10 / 50, "eixo": 20 * 10 / 50}
+    assert pl.altura_no_modelo(pl.ALTURAS_TEXTO_MM["titulo"], 50) == pytest.approx(0.16)
     with pytest.raises(ValueError):
         pl.altura_no_modelo(2.0, 0)
 

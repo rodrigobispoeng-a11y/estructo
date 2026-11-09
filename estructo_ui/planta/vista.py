@@ -515,7 +515,7 @@ class VistaPlanta(QWidget):
         em azul, ao lado; laje com o título e a espessura no centro."""
         cores = self.cores
         grande = QFont(fonte)
-        grande.setPointSizeF(fonte.pointSizeF() * 1.25)
+        grande.setPointSizeF(fonte.pointSizeF() * pl.ALTURAS_TEXTO_MM["titulo"] / pl.ALTURA_TEXTO_MM)
         dupla = f.tipo in ("Viga", "Pilar", "Laje")
         titulo = QGraphicsSimpleTextItem(f.titulo if dupla else f.rotulo)
         titulo.setFont(grande if dupla else fonte)
@@ -557,7 +557,9 @@ class VistaPlanta(QWidget):
                 marca.setPen(QPen(QColor(cores["nivel"]), 1.0))
                 marca.setData(1, "simbolo_nivel")
                 texto_nivel = QGraphicsSimpleTextItem(self._nivel(f.nivel), titulo)
-                texto_nivel.setFont(fonte)
+                fonte_nivel = QFont(fonte)
+                fonte_nivel.setPointSizeF(fonte.pointSizeF() * pl.ALTURAS_TEXTO_MM["nivel"] / pl.ALTURA_TEXTO_MM)
+                texto_nivel.setFont(fonte_nivel)
                 texto_nivel.setBrush(QColor(cores["titulo"]))
                 texto_nivel.setPos(16, y - texto_nivel.boundingRect().height() - 1)
                 texto_nivel.setData(1, "nivel")
@@ -573,7 +575,11 @@ class VistaPlanta(QWidget):
         # a tela tem y para baixo: o ângulo do modelo vira o oposto (no QTransform a última operação escrita é a
         # primeira aplicada ao ponto: primeiro desloca, depois gira em volta do ponto do rótulo)
         titulo.setTransform(QTransform().rotate(-f.angulo_rotulo).translate(dx, dy))
-        self._anotacao(titulo)
+        k = self._anotacao(titulo, pl.ALTURAS_TEXTO_MM["titulo"] if dupla else pl.ALTURA_TEXTO_MM, titulo.font())
+        for filho in titulo.childItems():           # seção, nível e desnível na altura de papel de cada um
+            if isinstance(filho, QGraphicsSimpleTextItem):
+                alvo = pl.ALTURAS_TEXTO_MM["nivel"] if filho.data(1) == "nivel" else pl.ALTURA_TEXTO_MM
+                filho.setScale(pl.altura_no_modelo(alvo, self.escala_vista) / (QFontMetricsF(filho.font()).capHeight() * k))
         titulo.setPos(*f.posicao_rotulo)
         titulo.setData(1, "rotulo")
         titulo.setData(3, f.angulo_rotulo)
@@ -714,7 +720,8 @@ class VistaPlanta(QWidget):
 
     def fator_anotacao(self) -> float:
         """Metros do modelo por unidade local das anotações. As anotações são montadas em "pixels de texto" da fonte
-        base; a altura das maiúsculas dessa fonte (como a altura de texto do CAD) vale ALTURA_TEXTO_MM no papel, então no modelo vale ALTURA_TEXTO_MM·N/1000 m."""
+        base; a altura das maiúsculas dessa fonte (como a altura de texto do CAD) vale ALTURA_TEXTO_MM no papel, então no modelo vale ALTURA_TEXTO_MM·N/1000 m. Títulos e níveis usam fontes
+        proporcionais (ALTURAS_TEXTO_MM)."""
         return pl.altura_no_modelo(pl.ALTURA_TEXTO_MM, self.escala_vista) / QFontMetricsF(self._fonte_base()).capHeight()
 
     def _fonte_base(self) -> QFont:
@@ -722,11 +729,16 @@ class VistaPlanta(QWidget):
         fonte.setPointSizeF(7.5)
         return fonte
 
-    def _anotacao(self, item: QGraphicsItem) -> QGraphicsItem:
-        """Anotação em tamanho de papel: unidades locais × fator, com o y de volta para baixo (texto legível)."""
-        k = self.fator_anotacao()
+    def _anotacao(self, item: QGraphicsItem, altura_mm: float | None = None, fonte: QFont | None = None) -> float:
+        """Anotação em tamanho de papel: unidades locais × fator, com o y de volta para baixo (texto legível). Com
+        `altura_mm` e `fonte`, o fator faz as maiúsculas dessa fonte medirem exatamente essa altura no papel (o tamanho
+        em pontos das fontes arredonda as métricas). Devolve o fator."""
+        if altura_mm is None:
+            k = self.fator_anotacao()
+        else:
+            k = pl.altura_no_modelo(altura_mm, self.escala_vista) / QFontMetricsF(fonte).capHeight()
         item.setTransform(item.transform() * QTransform.fromScale(k, -k))
-        return item
+        return k
 
     def _escala_digitada(self) -> None:
         n = pl.ler_escala(self.combo_escala.currentText())

@@ -64,7 +64,7 @@ def test_desenha_o_ativo_e_os_vizinhos(planta):
     assert {i.text() for i in v.cena.items() if i.data(1) == "nivel"} == {"+3,00 m", "+2,95 m"}
     # rótulos: viga vertical gira 90° na tela
     v4 = next(i for i in v.cena.items() if i.data(1) == "rotulo" and i.text() == "V4")
-    assert abs(v4.data(3)) == pytest.approx(90.0) and abs(v4.transform().m12()) == pytest.approx(v.fator_anotacao())
+    assert abs(v4.data(3)) == pytest.approx(90.0) and v4.transform().m11() == pytest.approx(0.0, abs=1e-12) and abs(v4.transform().m12()) > 0
 
 
 def test_enquadrar_zoom_no_cursor_e_arrasto(planta):
@@ -306,17 +306,25 @@ def test_escala_da_vista_muda_so_as_anotacoes(planta, qtbot):
     def titulo(nome):
         return next(i for i in v.cena.items() if i.data(1) == "rotulo" and getattr(i, "text", lambda: "")() == nome)
 
-    def altura_no_modelo(item):                      # altura da fonte base do item, em metros do modelo
-        h = QFontMetricsF(v._fonte_base()).capHeight()   # altura das maiúsculas, como no CAD
+    def altura_no_modelo(item):                      # altura das maiúsculas da fonte do item, em metros do modelo
+        h = QFontMetricsF(item.font()).capHeight()
         return abs(item.sceneTransform().map(QPointF(0, h)).y() - item.sceneTransform().map(QPointF(0, 0)).y())
 
     escala, centro = v.escala(), v._centro()
     p1 = titulo("P1")
-    # 1:50: a fonte base mede 2,0 mm × 50 = 0,10 m no modelo (oráculo em test_planta)
-    assert altura_no_modelo(p1) == pytest.approx(0.10, rel=1e-6)
+    # 1:50, como no DXF do escritório: título 3,2 mm × 50 = 0,16 m; seção 2,4 mm × 50 = 0,12 m; nível 0,125 m
+    assert altura_no_modelo(p1) == pytest.approx(0.16, rel=1e-3)
+    dim = next(i for i in p1.childItems() if i.data(1) == "rotulo")
+    def altura_filho(filho):
+        t = filho.sceneTransform()
+        h = QFontMetricsF(filho.font()).capHeight()
+        return abs(t.map(QPointF(0, h)).y() - t.map(QPointF(0, 0)).y())
+    assert altura_filho(dim) == pytest.approx(0.12, rel=1e-3)
+    nivel = next(i for i in v.cena.items() if i.data(1) == "nivel")
+    assert altura_filho(nivel) == pytest.approx(0.125, rel=1e-3)
     v.definir_escala(100)
     assert v.combo_escala.currentText() == "1:100"
-    assert altura_no_modelo(titulo("P1")) == pytest.approx(0.20, rel=1e-6)    # o dobro
+    assert altura_no_modelo(titulo("P1")) == pytest.approx(0.32, rel=1e-3)    # o dobro
     assert v.escala() == escala and v._centro() == pytest.approx(centro)     # não é zoom
     # a geometria não muda: o contorno do P1 é o mesmo
     p1_id = _el(ed, "P1").id

@@ -400,7 +400,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 ## D-32 — Tamanho das anotações pela escala da vista (hipótese adotada)
 - Data: 09/11/2026. Item: J.1f (pedido do Eng. Rodrigo: a escala da vista é a do desenho impresso e só afeta textos,
   títulos e cotas; a folha pode trocá-la depois).
-- Hipótese adotada: escala padrão 1:50; texto base com 2,0 mm no papel (altura das maiúsculas, como no CAD) e título 25 % maior (2,5 mm); símbolos (apoio,
+- Respondido em parte (09/11/2026, 15h57): o Eng. Rodrigo enviou uma planta de fôrmas 1:50 do TQS como referência.
+  Alturas medidas (desenho em cm ÷ 50): título do elemento 3,2 mm; seção e espessura 2,4 mm; nível 2,5 mm; cotas
+  2,0 mm; títulos de eixo 4,0 mm. O arquivo é de projeto de cliente e não entra no repositório (só os números).
+- Hipótese adotada: escala padrão 1:50; alturas acima como altura das maiúsculas (como no CAD); símbolos (apoio,
   nível, desnível, ponto do pilar) na mesma proporção do texto; espessura das linhas das anotações acompanha.
   A escala fica na planta aberta (não grava no projeto) até existirem as folhas, onde cada vista terá a sua.
 - Resolve com: o Eng. Rodrigo diz as alturas de texto do escritório (ou o arquivo de critérios de desenho) e a escala

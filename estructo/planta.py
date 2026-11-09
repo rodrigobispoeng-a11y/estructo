@@ -336,7 +336,11 @@ def passo_grade(metros_por_pixel: float, minimo_px: float = 24.0) -> float:
 
 ESCALAS = (20, 25, 50, 75, 100, 125, 200, 250, 500, 1000)   # denominadores usuais de planta de fôrmas (1:N)
 ESCALA_VISTA_PADRAO = 50.0     # 1:50, a usual das fôrmas (hipótese D-32; a folha pode trocar a escala da vista)
-ALTURA_TEXTO_MM = 2.0          # altura do texto base no papel (o título sai 25 % maior); hipótese D-32
+# Altura das maiúsculas no papel (mm), pela planta de fôrmas 1:50 do escritório do Eng. Rodrigo (DXF do TQS enviado em
+# 09/11/2026, alturas medidas no desenho ÷ 50): título do elemento 3,2; seção e espessura 2,4; nível 2,5; cotas 2,0;
+# títulos de eixo 4,0.
+ALTURAS_TEXTO_MM = {"titulo": 3.2, "dimensao": 2.4, "nivel": 2.5, "cota": 2.0, "eixo": 4.0}
+ALTURA_TEXTO_MM = ALTURAS_TEXTO_MM["dimensao"]     # texto base das anotações da planta
 
 
 def altura_no_modelo(altura_papel_mm: float, denominador: float) -> float:

@@ -46,6 +46,41 @@ def test_inclinacao_espelhada_e_copiada():
     assert seta.pontos == [(1.0, 1.0), (3.0, 1.0)]
 
 
+def test_texto_espelhado_continua_legivel():
+    """Revisor m2: por x = 5 (θ = 90°) o texto a 30° vira 2θ − α = 150°, de cabeça para baixo: fica −30° (330°); o
+    texto a 0° fica a 0°, não a 180°."""
+    projeto, ed, tipo, hist = _modelo()
+    t = DesenhoPlanta("Texto", "T1", pontos=[(1.0, 1.0)], texto="A", angulo=math.radians(30.0))
+    u = DesenhoPlanta("Nota", "NT1", pontos=[(2.0, 1.0)], texto="B")
+    hist.executar(cm.criar(ed, t, tipo.id))
+    hist.executar(cm.criar(ed, u, tipo.id))
+    hist.executar(cm.espelhar(ed, [t.id, u.id], (5.0, 0.0), (5.0, 1.0), apagar_originais=True))
+    assert t.pontos == [(9.0, 1.0)] and t.angulo == pytest.approx(math.radians(330.0))
+    assert u.pontos == [(8.0, 1.0)] and u.angulo == 0.0
+
+
+def test_editar_edificio_mantem_desenhos_e_cortes(qtbot):
+    """Revisor M1: OK na janela Edifício e pavimentos não apaga os desenhos nem os cortes da planta."""
+    from estructo.modelo import CortePlanta
+    from estructo_ui.janelas.edificio import JanelaEdificio, SubstituirEdificio
+    projeto, ed, tipo, hist = _modelo()
+    tipo.desenhos.append(DesenhoPlanta("Texto", "T1", pontos=[(1.0, 1.0)], texto="A"))
+    tipo.cortes.append(CortePlanta("A", (0.0, 0.0), (5.0, 0.0)))
+    janela = JanelaEdificio(ed, None, projeto)
+    qtbot.addWidget(janela)
+    SubstituirEdificio(projeto, ed, janela.edificio()).redo()
+    tipo = _pav(projeto.edificios[0], "Tipo")
+    assert [d.nome for d in tipo.desenhos] == ["T1"] and len(tipo.cortes) == 1
+
+
+def test_duplicar_edificio_renova_ids_dos_desenhos():
+    from estructo.modelo import duplicar_edificio
+    projeto, ed, tipo, hist = _modelo()
+    tipo.desenhos.append(DesenhoPlanta("Texto", "T1", pontos=[(1.0, 1.0)], texto="A"))
+    copia = duplicar_edificio(projeto, ed, "Cópia")
+    assert _pav(copia, "Tipo").desenhos[0].id != tipo.desenhos[0].id
+
+
 def test_validacao_dos_desenhos():
     projeto, ed, tipo, hist = _modelo()
     tipo.desenhos = [DesenhoPlanta("Nota", pontos=[(0.0, 0.0)], cor_fundo="amarelo", opacidade=1.5),
@@ -105,6 +140,24 @@ def test_texto_simbolos_e_nota_na_planta(qtbot):
     assert seta.pontos == [(6.0, 1.0), (9.0, 1.0)] and textos(seta) == ["Rampa", "i = 8,33%"]
     cima, baixo = [i for i in planta.itens_desenho[seta.id] if isinstance(i, QGraphicsSimpleTextItem)]
     assert cima.sceneBoundingRect().center().y() > 1.0 > baixo.sceneBoundingRect().center().y()
+    # revisor m4: seta para a esquerda (9 → 6) e oblíqua a 120°: o texto digitado continua do lado de cima e legível
+    janela.registro.executar("desenho.inclinacao")
+    planta.ponto_escolhido((9.0, 4.0))
+    planta.ponto_escolhido((6.0, 4.0))
+    esquerda = tipo.desenhos[-1]
+    cima, baixo = [i for i in planta.itens_desenho[esquerda.id] if isinstance(i, QGraphicsSimpleTextItem)]
+    assert cima.sceneBoundingRect().center().y() > 4.0 > baixo.sceneBoundingRect().center().y()
+    janela.registro.executar("desenho.inclinacao")
+    planta.ponto_escolhido((12.0, 2.0))
+    planta.ponto_escolhido((12.0 - 2 * math.cos(math.radians(60)), 2.0 + 2 * math.sin(math.radians(60))))
+    obliqua = tipo.desenhos[-1]
+    cima, baixo = [i for i in planta.itens_desenho[obliqua.id] if isinstance(i, QGraphicsSimpleTextItem)]
+    # 120° vira −60° (legível); a normal para cima é +30°: o texto de cima fica à direita e acima do meio da seta
+    meio = (12.0 - math.cos(math.radians(60)), 2.0 + math.sin(math.radians(60)))
+    c = cima.sceneBoundingRect().center()
+    assert (c.x() - meio[0]) * math.cos(math.radians(30)) + (c.y() - meio[1]) * math.sin(math.radians(30)) > 0
+    b = baixo.sceneBoundingRect().center()
+    assert (b.x() - meio[0]) * math.cos(math.radians(30)) + (b.y() - meio[1]) * math.sin(math.radians(30)) < 0
     # Nota: caixa com fundo translúcido na cor escolhida
     janela.perguntar_texto = lambda titulo, atual="": "Conferir com a arquitetura"
     janela.registro.executar("desenho.nota")

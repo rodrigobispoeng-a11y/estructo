@@ -375,6 +375,11 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         obj.pontos = [ponto(p) for p in obj.pontos]
     elif isinstance(obj, el.DesenhoPlanta):              # J.3h: o texto continua legível (não espelha as letras)
         obj.pontos = [ponto(p) for p in obj.pontos]
+        if obj.tipo in ("Texto", "Nota"):                # a direção do texto é refletida: 2θ − α, virada 180° se
+            a_ = (2 * th - obj.angulo) % (2 * math.pi)  # ficaria de cabeça para baixo; a âncora fica (D-46)
+            if math.pi / 2 + 1e-9 < a_ < 3 * math.pi / 2 - 1e-9:
+                a_ = (a_ - math.pi) % (2 * math.pi)
+            obj.angulo = 0.0 if min(a_, 2 * math.pi - a_) < 1e-12 else a_
     d = getattr(obj, "deslocamento_titulo", None)
     if d is not None:
         obj.deslocamento_titulo = vetor(d)

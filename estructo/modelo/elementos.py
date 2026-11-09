@@ -292,7 +292,7 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         for lc in pilar.lances:
             lc.pavimento_id = mapa_pavimentos.get(lc.pavimento_id, "")
     for pav in edificio.pavimentos:
-        for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos):
+        for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos):
             antigo, elemento.id = elemento.id, _novo_id()
             mapa[antigo] = elemento.id
     def _chave(chave: str) -> str:

@@ -604,4 +604,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Nível com texto vazio mostra a cota da planta (a da primeira ocorrência no pavimento-tipo).
 - Nota: o ponto clicado é o canto de baixo à esquerda da caixa; largura em mm de papel (o texto quebra nela); cores
   do painel numa lista (amarelo, laranja, verde, azul, rosa, lilás, cinza) e opacidade de 0 a 1.
+- Espelhar texto e nota: o ponto de inserção é refletido e fica sendo o canto de baixo à esquerda; a direção do
+  texto vira 2θ − α e, se ficasse de cabeça para baixo, gira 180° (o texto continua legível; a caixa não vira imagem
+  exata do original).
+- Nível em planta: sem bloco de referência do escritório para este símbolo; adotado o círculo com dois quadrantes
+  opostos cheios (de cima à esquerda e de baixo à direita na planta). Trocar quando houver o bloco.
+- Cor da nota: lista de sete cores no painel; uma cor #RRGGBB fora da lista (arquivo editado à mão) é aceita, mas o
+  painel não a mostra.
 - Resolve com: o Eng. Rodrigo confirma ou ajusta ao usar.

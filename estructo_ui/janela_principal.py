@@ -2150,14 +2150,15 @@ class JanelaPrincipal(QMainWindow):
         refazerem só esses elementos pelo estado do edifício. None se houver objeto de outro tipo (remonta tudo)."""
         from estructo.modelo.comandos import Diferenca, Entrada
         por_edificio: dict[str, list] = {}
-        for o in objetos:
-            alvo = (getattr(o, "pilar", None) or getattr(o, "viga", None) or getattr(o, "laje", None)
-                    or getattr(o, "abertura", None))
+        for o in objetos:                                # J.3h (revisor m5): o desenho vai por diferença (a planta
+            alvo = (getattr(o, "pilar", None) or getattr(o, "viga", None) or getattr(o, "laje", None)   # refaz; o 3D
+                    or getattr(o, "abertura", None) or getattr(o, "desenho", None))                     # não tem nada)
             if alvo is None or self.projeto is None:
                 return None
             e = getattr(o, "edificio", None) or next(
                 (e for e in self.projeto.edificios if any(v is alvo for p in e.pavimentos
-                                                          for v in (*p.vigas, *p.lajes, *p.aberturas))), None)
+                                                          for v in (*p.vigas, *p.lajes, *p.aberturas,
+                                                                    *p.desenhos))), None)
             if e is None:
                 return None
             por_edificio.setdefault(e.id, []).append(Entrada(alvo.id, type(alvo).__name__, ""))

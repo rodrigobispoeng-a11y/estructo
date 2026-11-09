@@ -103,7 +103,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
 - [x] H.6 [validação] Aceite do G01 (ACEITO pelo Eng. Rodrigo em 09/11/2026): roteiro em `docs/TESTAR.md`
 
 ## Fase I — G02: renderer 3D e vista 3D do modelo
-- [ ] I.1 Interface `Cena3D` (aplicar diferença, selecionar, cortar, câmera) com renderer nulo para os testes do CI; geometria dos sólidos por extrusão em `estructo/geometria/` (ADR-0006) com oráculo manual de área, volume e centroide
+- [x] I.1 Interface `Cena3D` (aplicar diferença, selecionar, cortar, câmera) com renderer nulo para os testes do CI; geometria dos sólidos por extrusão em `estructo/geometria/` (ADR-0006) com oráculo manual de área, volume e centroide
 - [ ] I.2 [validação] Ensaio VTK × QWebEngine com three.js (ADR-0005): conjuntos de 1 mil, 10 mil e 100 mil elementos, percurso repetível, métricas da 14.4, rodado no Predator; relatório `docs/hardware/ensaio-renderer.md`; o Eng. Rodrigo aprova o ADR-0005
 - [ ] I.3 Vista 3D no shell com o renderer escolhido: atualização por diferença, três modos (pavimento isolado, vizinhos esmaecidos, edifício), órbita, pan, zoom ao cursor, enquadrar, cubo de orientação, vistas ortogonais
 - [ ] I.4 Seleção por buffer de IDs (inclusive barra fina entre muitas e depois de um corte), seleção cruzada com árvore e inspector, ocultar, isolar, transparência, plano e caixa de corte

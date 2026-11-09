@@ -228,3 +228,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   volta a ser permitido. As pranchas não emitidas não mudam de estado; só entram na contagem de desatualizadas.
 - Resolve com: o Eng. Rodrigo confirma, ou a emissão (G11A) passa a guardar o hash do conteúdo emitido, e aí a
   prancha pode voltar a "Emitida" quando o hash bater.
+
+## D-22 — Cota do eixo da viga no pórtico espacial (resolvida)
+- Data: 09/11/2026. Item: H.4c (especificação do modelo analítico, `docs/analise/MODELO-ANALITICO.md`, pergunta Q2).
+- Pergunta: no pórtico do Modelo IV, a barra de viga fica na cota do piso (como na grelha) ou no centroide da seção
+  (cota − DFS − h/2), ligada ao nó do pilar por offset vertical?
+- Proposta da especificação (não é hipótese "a favor da segurança"; é a fiel à geometria, a confirmar): no
+  centroide, ligada ao nó do pilar na cota da planta por offset rígido vertical, sem nó a mais no pilar. A cota
+  do piso seria uma simplificação a declarar. A escolha muda a rigidez do pórtico.
+- Resolve com: o Eng. Rodrigo decide, ou o CT-C5 mostra o que o TQS V22 faz (posição das barras de viga no pórtico).
+- Resposta (09/11/2026): o Eng. Rodrigo aprovou a proposta (centroide com offset rígido vertical). O CT-C5 ainda
+  compara com o TQS, e a diferença, se houver, vira perfil de validação.

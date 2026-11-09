@@ -6,6 +6,36 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+VALIDADO por Eng. Rodrigo em 09/11/2026: "aprovo" — especificação do modelo analítico aprovada com as propostas
+de Q1 a Q5 (sinais internos com conversão para "positivo traciona embaixo"; eixo da viga no centroide com offset
+rígido vertical, D-22; diafragma por inércia lateral elevada no perfil de validação e mestre–escravo como
+alternativa; gerador na ordem pórtico → grelha → transferência; pilar nascendo em laje como carga na grelha).
+
+## 09/11/2026 — H.4c [validação] (= K.1): especificação do modelo analítico
+- `docs/analise/MODELO-ANALITICO.md`: contrato `AnalysisSnapshot` desde o G01, sem código. Referencial (X, Y em
+  planta, Z para cima, cota da instância da planta), unidades do ADR-0001, eixos locais da barra (vetor de
+  orientação para viga, pilar e inclinada) e convenção de sinais interna, com a conversão para "momento positivo
+  traciona embaixo" nos consumidores.
+- Nós (centroide do lance do pilar, pontas, cruzamentos e apoios das vigas, fusão por TOL só no mesmo corpo), barras
+  (pórtico, grelha, elo rígido; liberações, molas, modificadores ELU/ELS), seções analíticas (J por Saint-Venant,
+  Timoshenko & Goodier), offsets e trechos rígidos (P4, T1, T2), vínculos da base por `Pilar.vinculo` (P18),
+  diafragma em duas formas (P16 ou mestre–escravo), grelha do pavimento e transferência ao pórtico com balanço
+  (ANA-02), origem muitos-para-muitos com intervalo, ocorrência e sentido, IDs estáveis derivados da origem, hash e
+  procedência ligados ao `revisoes.Snapshot`, diagnósticos do gerador e a tabela do que já existe no modelo físico
+  (nenhum campo novo é preciso no G01; faltam critérios).
+- D-22 (DUVIDAS): cota do eixo da viga no pórtico; proposta no centroide com offset vertical (fiel à geometria).
+- Revisor: rodada 1 REPROVADO (P18 lia 0 como "livre", o que deixaria o pilar sem apoio vertical; Q2 contradizia a
+  regra de nós do pilar; pilares não retangulares e Iyz não tinham como gerar seção; MULAXI por ELU/ELS não
+  representa casos com rigidezes diferentes), corrigido com conjuntos de rigidez por caso, offset vertical sem nó
+  a mais, Iyz e eixos principais, campo novo de seção do pilar não retangular e 0 do P18 a conferir no CT-C5.
+  Rodada 2 APROVADO (ajustes de texto aplicados).
+- Pendência: `docs/validacao/parametros-calibracao.md` ainda cita "G01 e G02" para solver e gerador; pelo
+  PLANEJAMENTO 16 são G04 e G05.
+- Perguntas Q1 a Q5 na seção 12 da especificação.
+
+AGUARDA VALIDAÇÃO: Eng. Rodrigo aprovar a especificação do modelo analítico (H.4c) e responder Q1 a Q5 (sinais, cota
+do eixo da viga, diafragma, ordem do gerador, pilar nascendo em laje).
+
 ## 09/11/2026 — H.4b (= G.1): diferenças alimentando a invalidação
 - `estructo/modelo/invalidacao.py` (sem Qt): cada comando confirmado, desfeito ou refeito pelo `Historico` gera uma
   `Invalidacao` (em `Historico.invalidacoes`): plantas de fôrmas alteradas (para o pilar, todas por onde passa antes e

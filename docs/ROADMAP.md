@@ -96,7 +96,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
 - [x] H.3 Pavimento tipo: um elemento do tipo vale em todas as ocorrências; editar uma ocorrência isolada cria uma exceção visível (PLANEJAMENTO 5.1)
 - [x] H.4 Revisões e snapshots imutáveis (PLANEJAMENTO 8.3): cada comando confirmado avança a revisão; um snapshot congelado da revisão r não muda quando o modelo vai a r+1; teste de que um resultado de r42 é identificado como r42 com o modelo em r43
 - [x] H.4b Diferenças alimentando a invalidação: é o item G.1 (PRC-03, PRC-04), feito aqui; forma alterada marca processamento e pranchas como desatualizados, com teste de invalidação
-- [ ] H.4c [validação] Especificação do modelo analítico desde o G01 (PLANEJAMENTO 16): é o K.1, adiantado para cá
+- [x] H.4c [validação] Especificação do modelo analítico desde o G01 (PLANEJAMENTO 16): é o K.1, adiantado para cá
 - [ ] H.5 Arquivo de projeto pelo ADR-0004 (depois de aprovado): gravar e abrir, gravação atômica, recuperação depois de queda, migração do JSON provisório mantendo os IDs, medição no edifício sintético de 10 pavimentos; compactar e restaurar modelo (G.15, FER-01)
 - [ ] H.6 [validação] Aceite do G01: roteiro em `docs/TESTAR.md`
 
@@ -119,7 +119,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
 
 ## Fase K — G05: modelo analítico, pórtico espacial e grelhas (sem esforços)
 Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G04) e da comparação com o TQS.
-- [ ] K.1 [validação] (feito no H.4c) Especificação do modelo analítico (contrato AnalysisSnapshot, PLANEJAMENTO 6.2): nós, barras, seções analíticas, eixos locais e sinais, offsets e trechos rígidos, vínculos, diafragma, origem de cada barra no elemento físico; parâmetros do mapa de calibração (E.6) que o gerador precisa
+- [x] K.1 [validação] (feito no H.4c) Especificação do modelo analítico (contrato AnalysisSnapshot, PLANEJAMENTO 6.2): nós, barras, seções analíticas, eixos locais e sinais, offsets e trechos rígidos, vínculos, diafragma, origem de cada barra no elemento físico; parâmetros do mapa de calibração (E.6) que o gerador precisa
 - [ ] K.2 Gerador do pórtico espacial (Modelo IV): pilares e vigas em barras, nós nas interseções, trechos rígidos, flexibilização viga–pilar, MULAXI e divisor de torção como critérios, apoios na fundação; teste de conectividade com oráculo manual num pórtico pequeno
 - [ ] K.3 Gerador da grelha do pavimento: barras de laje com o espaçamento do critério (D-18), vigas como barras da grelha, apoio nos pilares pela hipótese do critério, largura tributária; teste com oráculo manual numa laje retangular
 - [ ] K.4 Cargas para os geradores: peso próprio, cargas de laje da biblioteca NBR 6120, carga linear em viga; conversão para a grelha preservando resultante e momento; somatórios por caso e por pavimento (TOLERANCIAS item 3), marcados na tela como "não comparado com o TQS" até o K.7

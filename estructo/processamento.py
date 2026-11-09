@@ -85,7 +85,11 @@ def assinatura_formas(edificio, pavimento) -> str:
     pilares = sorted((_sem(p) for p in edificio.pilares
                       if p.lance(pavimento.id) is not None
                       or pavimento.id in (p.nasce_pavimento_id, p.morre_pavimento_id)), key=lambda d: d["id"])
-    return _resumo([_sem(pavimento, "vigas"), vigas, pilares])
+    planta = _sem(pavimento, "vigas")
+    for lista in ("lajes", "aberturas"):        # revisão J.1j M1: o título da laje (grip) também é só desenho
+        if isinstance(planta.get(lista), list):
+            planta[lista] = [sem_desenho(x) if isinstance(x, dict) else x for x in planta[lista]]
+    return _resumo([planta, vigas, pilares])
 
 
 def assinatura_edificio(edificio, criterios=()) -> str:

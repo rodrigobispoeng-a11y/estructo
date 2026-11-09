@@ -93,6 +93,8 @@ class Pilar:
     flambagem_x: float = 1.0               # coeficiente de comprimento de flambagem
     flambagem_y: float = 1.0
     pe_direito_duplo: bool = False
+    # m, deslocamento do título em relação à posição automática (grip, PLA-37); None = automática
+    deslocamento_titulo: tuple[float, float] | None = None
     revisao: int = 0                       # revisão do elemento (H.1); avançada pelo histórico no H.4
     # H.3: exceções por ocorrência do pavimento tipo: "pavimento_id#n" → {campo: valor}
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -155,6 +157,8 @@ class Laje:
     espessura: float = 0.10            # m
     rebaixo: float = 0.0               # m, positivo para baixo
     vigas_contorno: list[str] = field(default_factory=list)                # IDs das vigas da planta
+    # m, deslocamento do título em relação ao centroide (grip, PLA-37); None = automática
+    deslocamento_titulo: tuple[float, float] | None = None
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -252,6 +256,8 @@ def construir_pilar(dados: dict[str, Any], construir) -> Pilar:
     """`construir(classe, dados, caminho)` é o construtor estrito do formato (campos conhecidos)."""
     bruto = dict(dados)
     bruto["lances"] = [construir(LancePilar, lc, f"lances[{k}]") for k, lc in enumerate(bruto.get("lances", []))]
+    if isinstance(bruto.get("deslocamento_titulo"), list) and len(bruto["deslocamento_titulo"]) == 2:
+        bruto["deslocamento_titulo"] = tuple(bruto["deslocamento_titulo"])
     return construir(Pilar, bruto, "pilar")
 
 
@@ -311,6 +317,7 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
     nome = pilar.nome or "Pilar"
     if not pilar.nome.strip():
         p.append(Problema(ERRO, f"{base}.nome", "Pilar sem nome."))
+    p.extend(problemas_do_titulo(pilar, base, nome))
     for campo, lista in (("forma", FORMAS_PILAR), ("insercao", INSERCOES_PILAR), ("nasce_em", APOIOS_PILAR),
                          ("trabalho", TRABALHO_PILAR), ("vinculo", VINCULOS_PILAR), ("pilar_parede", PILAR_PAREDE),
                          ("nao_linearidade", NAO_LINEARIDADE_PILAR), ("ambiente", AMBIENTES)):
@@ -396,6 +403,15 @@ def _pontos_validos(pontos: Any) -> bool:
         isinstance(q, (tuple, list)) and len(q) == 2 and all(_finito(c) for c in q) for q in pontos)
 
 
+def problemas_do_titulo(elemento, base: str, nome: str) -> list:
+    """Deslocamento do título (grip, PLA-37): par de números finitos ou None."""
+    from estructo.modelo import ERRO, Problema
+    d = getattr(elemento, "deslocamento_titulo", None)
+    if d is not None and not (isinstance(d, (tuple, list)) and len(d) == 2 and all(_finito(c) for c in d)):
+        return [Problema(ERRO, f"{base}.deslocamento_titulo", f"{nome}: deslocamento do título inválido.")]
+    return []
+
+
 def validar_geometria_viga(viga: Viga, base: str) -> list:
     from estructo.modelo import AVISO, ERRO, Problema
     nome = viga.nome or "Viga"
@@ -415,6 +431,7 @@ def validar_laje(laje: Laje, base: str) -> list:
     nome = laje.nome or "Laje"
     if not laje.nome.strip():
         p.append(Problema(ERRO, f"{base}.nome", "Laje sem nome."))
+    p.extend(problemas_do_titulo(laje, base, nome))
     if _fora_da_lista(laje.tipo, TIPOS_LAJE):
         p.append(Problema(ERRO, f"{base}.tipo", f"{nome}: tipo desconhecido ({laje.tipo})."))
     if not _positivo(laje.espessura):

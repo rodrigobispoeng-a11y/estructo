@@ -429,3 +429,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   da profundidade) entram no J.1h.
 - Resolve com: o Eng. Rodrigo confirma o trecho (0,40 ou 0,50 m, ou um campo nos critérios de desenho) e a convenção
   do lado da vista.
+
+## D-34 — Título movido e linha de chamada (hipóteses adotadas)
+- Data: 09/11/2026. Item: J.1j (pedido PLA-37 do Eng. Rodrigo).
+- Distância a partir da qual o título "foi para longe": 5 mm de papel na escala da vista
+  (`planta.DISTANCIA_CHAMADA_MM`), medidos do ponto do título ao contorno do elemento; título dentro do elemento nunca
+  tem linha. Seta cheia de 1,5 mm de papel na ponta do elemento.
+- Pilar: o deslocamento do título fica no pilar (vale em todas as plantas por onde ele passa). O TQS guarda a posição
+  do título por planta; se for preciso, passa a ser por pavimento (pavimento → deslocamento).
+- Resolve com: o Eng. Rodrigo confirma a distância (ou um campo nos critérios de desenho, com o "linha de chamada do
+  título" que já aparece nas caixas) e se o título do pilar é por planta.

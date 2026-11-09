@@ -787,3 +787,40 @@ def test_selecionar_e_caixa_de_selecao(qtbot):
     assert not janela._selecao_3d
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
+
+
+def test_grip_no_titulo_do_pilar_e_da_laje_com_linha_de_chamada(qtbot):
+    """PLA-37: pilar e laje também têm grip no título; levado para longe, ganha linha de chamada com seta."""
+    from estructo.modelo import Obra, Projeto
+    from estructo_ui.janela_principal import JanelaPrincipal
+    janela = JanelaPrincipal()
+    qtbot.addWidget(janela)
+    ed = edificio_exemplo()
+    janela.definir_projeto(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    janela.definir_arranjo("Só planta")
+    janela.selecionar_na_arvore(janela.nos["Edifícios"].child(0).data())
+    janela.abrir_editor(janela.vista_principal.alvo)
+    planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+    tipo = _pav(ed, "Tipo")
+    janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(tipo.id))
+    planta.resize(900, 650)
+    planta.enquadrar()
+    pilar = ed.pilares[0]
+    planta.elementoClicado.emit(pilar.id, False)
+    assert planta.elemento_do_grip() == pilar.id and planta.grip.isVisible()
+    chamadas = lambda: [i for i in planta.cena.items() if i.data(1) == "chamada"]   # noqa: E731
+    assert chamadas() == []
+    inicio = planta.rotulos[pilar.id].pos()
+    a = _pixel(planta, inicio.x(), inicio.y())
+    b = _pixel(planta, inicio.x() + 1.5, inicio.y() - 1.0)          # 1,8 m: bem mais que 5 mm na escala 1:50
+    planta.clique(a)
+    planta.arrastar_rotulo(b)
+    planta.soltar_rotulo(b)
+    assert pilar.deslocamento_titulo == pytest.approx((1.5, -1.0), abs=2 / planta.escala())
+    (linha,) = chamadas()
+    assert linha.data(2) == pilar.id and len(linha.childItems()) == 1          # a linha e a seta
+    janela.pilha_desfazer.undo()
+    assert pilar.deslocamento_titulo is None and chamadas() == []
+    laje = tipo.lajes[0]
+    planta.elementoClicado.emit(laje.id, False)
+    assert planta.elemento_do_grip() == laje.id

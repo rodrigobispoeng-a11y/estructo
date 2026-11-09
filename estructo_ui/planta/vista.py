@@ -32,6 +32,7 @@ from estructo_ui.tema import CORES
 SNAPS_PADRAO = ("Ponto", "Interseção")     # os mesmos marcados nas Capturas da barra de estado
 RAIO_CLIQUE_PX = 5
 RAIO_SNAP_PX = 10
+TIPOS_COM_GRIP = ("Pilar", "Viga", "Laje")     # PLA-37: títulos que se movem pelo grip (fundações quando existirem)
 GRIP_PX = 9                                    # lado do grip do título da viga (px de tela)
 MARGEM_CENA = 1.0e5          # m em volta do desenho: no zoom mínimo a cena ainda é maior que qualquer monitor
 ESCALA_MIN, ESCALA_MAX = 0.5, 20000.0      # px por metro
@@ -804,9 +805,39 @@ class VistaPlanta(QWidget):
         titulo.setData(1, "rotulo")
         titulo.setData(3, f.angulo_rotulo)
         self.cena.addItem(titulo)
+        self._linha_de_chamada(f)
         if f.camada == "ativo":
             self.rotulos[f.elemento_id] = titulo
 
+
+    def _linha_de_chamada(self, f: pl.Figura) -> None:
+        """PLA-37: título levado para longe do elemento ganha linha de chamada com seta no elemento."""
+        seg = pl.linha_de_chamada(f, pl.altura_no_modelo(pl.DISTANCIA_CHAMADA_MM, self.escala_vista))
+        if seg is None:
+            return
+        (x0, y0), (x1, y1) = seg
+        comp = math.hypot(x1 - x0, y1 - y0)
+        seta = min(pl.altura_no_modelo(pl.SETA_CHAMADA_MM, self.escala_vista), comp)
+        ux, uy = (x1 - x0) / comp, (y1 - y0) / comp
+        bx, by = x1 - ux * seta, y1 - uy * seta              # base da seta, com meia largura de seta/3
+        caminho = QPainterPath(QPointF(x0, y0))
+        caminho.lineTo(bx, by)
+        ponta = QPainterPath(QPointF(x1, y1))
+        ponta.lineTo(bx - uy * seta / 3, by + ux * seta / 3)
+        ponta.lineTo(bx + uy * seta / 3, by - ux * seta / 3)
+        ponta.closeSubpath()
+        cor = QColor(self.cores["titulo"])
+        caneta = QPen(cor, 1.0)
+        caneta.setCosmetic(True)
+        linha = QGraphicsPathItem(caminho)
+        linha.setPen(caneta)
+        cabeca = QGraphicsPathItem(ponta, linha)
+        cabeca.setPen(caneta)
+        cabeca.setBrush(QBrush(cor))
+        linha.setZValue(Z_ROTULO)
+        linha.setData(1, "chamada")
+        linha.setData(2, f.elemento_id)
+        self.cena.addItem(linha)
 
     def _estilo_selecao(self) -> None:
         cores = self.cores
@@ -1022,13 +1053,17 @@ class VistaPlanta(QWidget):
         return self.selecao
 
     # --- grip do título (pedido de 09/11/2026) ------------------------------------------------------
-    def viga_do_grip(self) -> str | None:
-        """Viga cujo título tem grip: a única viga selecionada no pavimento ativo."""
-        vigas = [f.elemento_id for f in self.figuras if f.camada == "ativo" and f.tipo == "Viga" and f.elemento_id in self.selecao]
-        return vigas[0] if len(self.selecao) == 1 and len(vigas) == 1 and vigas[0] in self.rotulos else None
+    def elemento_do_grip(self) -> str | None:
+        """Elemento cujo título tem grip (PLA-37: pilar, viga ou laje; fundação quando existir): o único selecionado
+        no pavimento ativo."""
+        ids = [f.elemento_id for f in self.figuras if f.camada == "ativo" and f.tipo in TIPOS_COM_GRIP
+               and f.elemento_id in self.selecao]
+        return ids[0] if len(self.selecao) == 1 and len(ids) == 1 and ids[0] in self.rotulos else None
+
+    viga_do_grip = elemento_do_grip           # nome do J.1g, mantido
 
     def _mostrar_grip(self) -> None:
-        ident = self.viga_do_grip()
+        ident = self.elemento_do_grip()
         self.grip.setVisible(ident is not None)
         if ident is not None:
             self.grip.setPos(self.rotulos[ident].pos())
@@ -1048,10 +1083,10 @@ class VistaPlanta(QWidget):
         """Clique no grip: começa a arrastar o título; com Ctrl, volta o título à posição automática."""
         if not self.no_grip(pos):
             return False
-        ident = self.viga_do_grip()
+        ident = self.elemento_do_grip()
         if restaurar:
-            viga = self._viga(ident)
-            if viga is not None and viga.deslocamento_titulo is not None:   # já automático: nada a desfazer
+            el = self._elemento_do_titulo(ident)
+            if el is not None and el.deslocamento_titulo is not None:   # já automático: nada a desfazer
                 self.rotuloMovido.emit(ident, None)
             return True
         titulo = self.rotulos[ident]
@@ -1076,14 +1111,20 @@ class VistaPlanta(QWidget):
         dx, dy = p[0] - inicio[0], p[1] - inicio[1]
         if math.hypot(dx, dy) * self._escala < 1.0:       # menos de 1 px: foi só um clique
             return
-        viga = self._viga(ident)
-        antes = viga.deslocamento_titulo if viga is not None and viga.deslocamento_titulo else (0.0, 0.0)
+        el = self._elemento_do_titulo(ident)
+        antes = el.deslocamento_titulo if el is not None and el.deslocamento_titulo else (0.0, 0.0)
         self.rotuloMovido.emit(ident, (antes[0] + dx, antes[1] + dy))
 
-    def _viga(self, ident: str):
-        """A viga do pavimento ativo (no pavimento-tipo é a mesma viga em todas as ocorrências)."""
-        pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None) if self.edificio else None
-        return next((v for v in pav.vigas if v.id == ident), None) if pav else None
+    def _elemento_do_titulo(self, ident: str):
+        """Pilar do edifício, ou viga ou laje do pavimento ativo (no pavimento-tipo é o mesmo elemento em todas as
+        ocorrências), dono do título com grip."""
+        if self.edificio is None:
+            return None
+        pilar = next((p for p in self.edificio.pilares if p.id == ident), None)
+        if pilar is not None:
+            return pilar
+        pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
+        return next((e for e in (*pav.vigas, *pav.lajes) if e.id == ident), None) if pav else None
 
     def elemento_em(self, pos) -> str:
         """ID do elemento do pavimento ativo no pixel (o de cima vence); senão o mais perto num raio de 5 px."""

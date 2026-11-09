@@ -61,6 +61,7 @@ class Figura:
     #                                                     do eixo da viga que recebe; 0 no pilar)
     desnivel: float | None = None           # m, topo em relação ao nível da planta: positivo para cima (−dfs, −rebaixo)
     nivel: float | None = None              # laje: nível do topo em relação ao +0,00 (m), cota da planta − rebaixo
+    titulo_movido: bool = False             # título levado pelo grip (PLA-37): pode pedir linha de chamada
 
     @property
     def rotulo(self) -> str:
@@ -168,9 +169,13 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
                     abaixo, superior = outra, f"{dimensao} (sup)"
                     dimensao = f"{_cm(lb.b)}/{_cm(lb.h)}"
         pontos = base + abaixo
+        posicao = (max(q[0] for q in pontos), min(q[1] for q in pontos))       # baixo à direita
+        desl = pilar.deslocamento_titulo
+        if desl is not None:                       # título movido pelo grip (PLA-37)
+            posicao = (posicao[0] + desl[0], posicao[1] + desl[1])
         saida.append(Figura(pilar.id, "Pilar", pilar.nome, (base,), situacao=situacao, eixo=((p.x, p.y),),
                             titulo=pilar.nome, dimensao=dimensao, contorno_abaixo=abaixo, dimensao_superior=superior,
-                            posicao_rotulo=(max(q[0] for q in pontos), min(q[1] for q in pontos))))   # baixo à direita
+                            posicao_rotulo=posicao, titulo_movido=desl is not None))
     return saida
 
 
@@ -190,8 +195,35 @@ def _figuras_vigas(pavimento, camada: str) -> list[Figura]:
         dimensao = f"{_cm(v.b)}/{_cm(v.h)}"
         saida.append(Figura(viga.id, "Viga", viga.nome, faixas, camada=camada, eixo=pontos, titulo=viga.nome,
                             dimensao=dimensao, desnivel=-v.dfs if abs(v.dfs) > pg.TOL else None,
-                            posicao_rotulo=posicao, angulo_rotulo=angulo, ancora_rotulo=ancora))
+                            posicao_rotulo=posicao, angulo_rotulo=angulo, ancora_rotulo=ancora,
+                            titulo_movido=v.deslocamento_titulo is not None))
     return saida
+
+
+DISTANCIA_CHAMADA_MM = 5.0   # mm de papel: título movido mais longe que isso do elemento ganha linha de chamada
+SETA_CHAMADA_MM = 1.5        # mm de papel: comprimento da seta na ponta do elemento
+
+
+def linha_de_chamada(f: Figura, limite: float) -> tuple[Ponto, Ponto] | None:
+    """Linha de chamada do título movido (PLA-37, pedido de 09/11/2026): do ponto do título até o ponto mais perto
+    do contorno do elemento, onde fica a seta; só quando o título foi movido pelo grip, está fora do elemento e a
+    distância passa de `limite` (m no modelo: DISTANCIA_CHAMADA_MM na escala da vista)."""
+    if not f.titulo_movido or not f.contornos:
+        return None
+    p = f.posicao_rotulo
+    if any(pg.ponto_no_poligono(p, c) != pg.FORA for c in f.contornos):
+        return None
+    melhor, alvo = math.inf, p
+    for c in f.contornos:
+        for a, b in zip(c, c[1:] + c[:1]):
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            comp2 = dx * dx + dy * dy
+            t = 0.0 if comp2 == 0.0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / comp2))
+            q = (a[0] + t * dx, a[1] + t * dy)
+            d = math.hypot(p[0] - q[0], p[1] - q[1])
+            if d < melhor:
+                melhor, alvo = d, q
+    return (p, alvo) if melhor > limite else None
 
 
 FOLGA_ROTULO_VIGA = 0.15     # m: o título começa um pouco depois do início do eixo (fora do apoio)
@@ -255,10 +287,14 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
             continue
         contorno = _anti_horario(lj.contorno)
         furos = tuple(_anti_horario(f) for f in lj.furos if len(f) >= 3)
+        posicao = pg.centroide(contorno)
+        desl = laje.deslocamento_titulo
+        if desl is not None:                       # título movido pelo grip (PLA-37)
+            posicao = (posicao[0] + desl[0], posicao[1] + desl[1])
         saida.append(Figura(laje.id, "Laje", laje.nome, (contorno,), furos, camada=camada, titulo=laje.nome,
                             dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - lj.rebaixo,
                             desnivel=-lj.rebaixo if abs(lj.rebaixo) > pg.TOL else None,
-                            posicao_rotulo=pg.centroide(contorno)))
+                            posicao_rotulo=posicao, titulo_movido=desl is not None))
     for ab in pavimento.aberturas:
         a = pt.resolver(ab, pavimento.id, 1)
         if len(a.contorno) < 3 or pg.area(a.contorno) <= pg.TOL_AREA:

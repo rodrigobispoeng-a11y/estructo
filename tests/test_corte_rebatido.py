@@ -211,3 +211,39 @@ def test_niveis_das_lajes_cortadas():
     s = [cr.SecaoRebatida("L1", "Laje", 0, 1, 2.9, 3.0, ()), cr.SecaoRebatida("L2", "Laje", 1, 2, 2.75, 2.85, ()),
          cr.SecaoRebatida("V1", "Viga", 0, 1, 2.5, 3.0, ()), cr.SecaoRebatida("L3", "Laje", 2, 3, 2.9, 3.0004, ())]
     assert cr.niveis_das_lajes(s) == [3.0, 2.85]
+
+
+def test_corte_de_pe_no_sentido_de_leitura():
+    """Pedido de 09/11/2026 (20h22): o corte fica de pé no sentido de leitura da planta, qualquer que seja a ordem dos
+    cliques. Oráculo manual:
+    - a = (0;0) → b = (10;0): d = (1;0), n = (0;1), o de cima (+y) é n → sinal +1; ao contrário, n = (0;−1) → −1.
+    - a = (0;0) → b = (0;5): d = (0;1), n = (−1;0), lê-se de baixo para cima e o de cima é −x = n → +1; ao contrário −1.
+    - b → a horizontal, u = 2, z = 3,5 com cota 3: (10;0) + 2·(−1;0) + (0,5·(−1))·(0;−1) = (8; 0,5): acima, de pé.
+    - Fora da planta, b → a, planta de y −5 a 5, margem 1, seção z 2,5–3,0: virada, o que volta para a planta é a base
+      (0,5 m) → D = 5 + 1 + 0,5 = 6,5; a seção vai de y = 6,0 (base) a 6,5 (topo), acima da planta e de pé."""
+    assert cr.sinal_de_leitura((0.0, 0.0), (10.0, 0.0)) == 1.0
+    assert cr.sinal_de_leitura((10.0, 0.0), (0.0, 0.0)) == -1.0
+    assert cr.sinal_de_leitura((0.0, 0.0), (0.0, 5.0)) == 1.0
+    assert cr.sinal_de_leitura((0.0, 5.0), (0.0, 0.0)) == -1.0
+    assert cr.rebater((10.0, 0.0), (0.0, 0.0), 2.0, 3.5, 3.0, -1.0) == pytest.approx((8.0, 0.5))
+    viga = Prisma("v:1", "v", "Viga", "p", 1, ((1.0, -1.0), (2.0, -1.0), (2.0, 1.0), (1.0, 1.0)), (), 2.5, 3.0)
+    (s,) = cr.secoes_rebatidas([viga], (10.0, 0.0), (0.0, 0.0), 3.0, sinal=-1.0)
+    cantos = ((-1.0, -5.0), (12.0, -5.0), (12.0, 5.0), (-1.0, 5.0))
+    (e,), dist = cr.fora_da_planta([s], (10.0, 0.0), (0.0, 0.0), 3.0, cantos, 1.0, sinal=-1.0)
+    assert dist == pytest.approx(6.5)
+    ys = [q[1] for q in e.contorno]
+    xs = [q[0] for q in e.contorno]
+    assert (min(ys), max(ys)) == pytest.approx((6.0, 6.5)) and (min(xs), max(xs)) == pytest.approx((1.0, 2.0))
+    from estructo.geometria import poligonos as pg
+    assert pg.area_assinada(e.contorno) > 0                  # continua anti-horário depois de virar
+
+
+def test_laje_com_furo_atravessando_a_vista():
+    """Revisão: laje de (0;0) a (10;4) com furo de x 4 a 6, y 0,5 a 3,5; faixa da vista de y 1 a 3 (plano y = 1,
+    profundidade 2): o furo atravessa a faixa e separa a laje em u 0–4 e 6–10."""
+    d, _n, faixa = cr._faixa_da_vista((0.0, 1.0), (10.0, 1.0), 2.0)
+    contorno = ((0.0, 0.0), (10.0, 0.0), (10.0, 4.0), (0.0, 4.0))
+    furo = ((4.0, 0.5), (6.0, 0.5), (6.0, 3.5), (4.0, 3.5))
+    assert cr._trechos_u(contorno, faixa, (0.0, 1.0), d, 10.0, (furo,)) == [pytest.approx((0.0, 4.0)),
+                                                                              pytest.approx((6.0, 10.0))]
+    assert cr._trechos_u(contorno, faixa, (0.0, 1.0), d, 10.0) == [pytest.approx((0.0, 10.0))]

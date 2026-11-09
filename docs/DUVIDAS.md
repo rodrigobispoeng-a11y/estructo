@@ -513,3 +513,6 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - A cota do nível vai na ponta da direita do desenho, com o formato da planta (+3,00 m), uma por nível distinto de
   laje cortada (laje rebaixada ganha a sua).
 - Resolve com: o Eng. Rodrigo confirma o trecho (ou o dá em mm de papel) e o formato da cota.
+- RESPONDIDA pelo Eng. Rodrigo em 09/11/2026 (20h22): o trecho de 0,60 m serve (em unidades do modelo); as lajes além
+  do plano aparecem em vista, só as que estão dentro da caixa de escopo da profundidade. No mesmo momento: o corte fica
+  sempre de pé no sentido de leitura da planta.

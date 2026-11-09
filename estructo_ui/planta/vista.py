@@ -26,7 +26,8 @@ from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, 
 from estructo import planta as pl
 from estructo import unidades as un
 from estructo.geometria import snaps as sn
-from estructo.geometria.poligonos import centroide as pg_centroide
+from estructo.geometria.poligonos import DENTRO as pg_DENTRO, FORA as pg_FORA, centroide as pg_centroide
+from estructo.geometria.poligonos import ponto_no_poligono as pg_ponto_no_poligono
 from estructo.geometria.solidos import retangulo_pilar
 from estructo_ui.tema import CORES
 
@@ -237,6 +238,8 @@ class _Canvas(QGraphicsView):
             self.dona.cancelar()
         elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando == "viga":
             self.dona.concluir_viga()
+        elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando == "laje":
+            self.dona.confirmar_vazio()
         elif evento.key() in (Qt.Key.Key_F2, Qt.Key.Key_F4) and self.dona.lancamento is not None:
             self.dona.teclaLancamento.emit("F2" if evento.key() == Qt.Key.Key_F2 else "F4")
         elif evento.key() == Qt.Key.Key_U and self.dona.comando == "viga":
@@ -270,6 +273,7 @@ class VistaPlanta(QWidget):
     pontoClicado = Signal(float, float)       # ponto (m) depois dos snaps, para os comandos de lançamento (J.2)
     elementoLancado = Signal(str, object)     # J.2: "Pilar" com [ponto] ou "Viga" com os pontos do eixo (m)
     teclaLancamento = Signal(str)             # J.2: F2 (ponto de inserção ou alinhamento) e F4 (gira o pilar 90°)
+    lajeLancada = Signal(object, object)      # J.2e: contorno do vazio e posição do título (m)
     lancamentoEncerrado = Signal()            # J.2: Esc ou Selecionar saiu do lançamento
     moverPedido = Signal(object, object)      # J.2d: ponto base e destino (m) do Mover da seleção
     copiaBase = Signal(object)                # J.2d (PLA-41): ponto base do Copiar (Ctrl+Shift+C)
@@ -466,9 +470,15 @@ class VistaPlanta(QWidget):
         self.previa.setZValue(Z_MARCADOR)
         self.previa.setData(1, "previa")
         self.previa.setVisible(False)
+        self.previa_texto = QGraphicsSimpleTextItem()  # J.2e: "h=12" da laje junto do cursor
+        self.previa_texto.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+        self.previa_texto.setZValue(Z_MARCADOR)
+        self.previa_texto.setVisible(False)
         self.lancamento: dict | None = None           # J.2: tipo e opções do elemento a lançar
         self.fonte_lancamento = None                  # J.2: função que devolve as opções atuais (barra de opções)
         self.pontos_viga: list[tuple[float, float]] = []
+        self.vazio_escolhido = None                   # J.2e: painel vazio escolhido para a laje
+        self.fase_laje = "vazio"                      # J.2e: "vazio" (escolher) ou "titulo" (posicionar o título)
         self.moveis: list = []                        # J.2d: contornos que acompanham o cursor (Mover, Colar)
         self.base_moveis: tuple[float, float] | None = None
         self._escala = 40.0
@@ -517,7 +527,7 @@ class VistaPlanta(QWidget):
         self.redesenhar()
 
     def redesenhar(self) -> None:
-        for item in (self.marcador, self.elastico, self.previa, self.grip, self.caixa_selecao):
+        for item in (self.marcador, self.elastico, self.previa, self.previa_texto, self.grip, self.caixa_selecao):
             if item.scene() is not None:
                 self.cena.removeItem(item)
         self.cena.clear()
@@ -540,6 +550,7 @@ class VistaPlanta(QWidget):
         self.cena.addItem(self.marcador)
         self.cena.addItem(self.elastico)
         self.cena.addItem(self.previa)
+        self.cena.addItem(self.previa_texto)
         self.cena.addItem(self.grip)
         self.cena.addItem(self.caixa_selecao)
         self._estilo_selecao()
@@ -1132,6 +1143,9 @@ class VistaPlanta(QWidget):
         if self.comando == "viga":
             self.concluir_viga()                        # PLA-39: o botão direito conclui a viga
             return True
+        if self.comando == "laje":
+            self.confirmar_vazio()                      # PLA-27: o botão direito confirma o vazio
+            return True
         if self.comando is not None:
             return False
         ident = self.elemento_em(pos)
@@ -1416,6 +1430,16 @@ class VistaPlanta(QWidget):
             if not self.pontos_viga or math.dist(self.pontos_viga[-1], ponto) > 1e-6:
                 self.pontos_viga.append(ponto)
             self.base = self.pontos_viga[-1]
+        elif self.comando == "laje":                    # J.2e (PLA-27): vazio, confirmação, título
+            if self.fase_laje == "vazio":
+                self.vazio_escolhido = next((c for c in self.vazios
+                                             if pg_ponto_no_poligono(ponto, c) != pg_FORA), self.vazio_escolhido)
+            elif self.vazio_escolhido is not None and pg_ponto_no_poligono(ponto, self.vazio_escolhido) == pg_DENTRO:
+                contorno = self.vazio_escolhido
+                self.lajeLancada.emit(contorno, ponto)
+                if not any(tuple(v) == tuple(contorno) for v in self.vazios):   # virou laje: próximo vazio
+                    self.vazio_escolhido, self.fase_laje = None, "vazio"
+                # recusada (sem h, por exemplo): continua no título, com o mesmo vazio
         elif self.comando == "mover":                   # J.2d: ponto base e destino
             if self.base is None:
                 self.base = self.base_moveis = ponto
@@ -1500,6 +1524,11 @@ class VistaPlanta(QWidget):
         if self._caixa is not None:
             self._caixa = None
             self.caixa_selecao.setVisible(False)
+        elif self.comando == "laje" and (self.vazio_escolhido is not None or self.fase_laje != "vazio"):
+            if self.fase_laje == "titulo":
+                self.fase_laje = "vazio"                # volta a escolher; o vazio continua marcado
+            else:
+                self.vazio_escolhido = None
         elif self.base is not None:
             self.base = self.base2 = None
             self.pontos_viga = []
@@ -1521,6 +1550,7 @@ class VistaPlanta(QWidget):
         self.lancamento = None
         self.pontos_viga = []
         self.moveis, self.base_moveis = [], None
+        self.vazio_escolhido, self.fase_laje = None, "vazio"
         self.base = self.base2 = None
         self._atualizar_selecionar()
         self._atualizar_marcador()
@@ -1537,9 +1567,10 @@ class VistaPlanta(QWidget):
                 botao.blockSignals(True)
                 botao.setChecked(False)
                 botao.blockSignals(False)
-        self.comando = "pilar" if tipo == "Pilar" else "viga"
+        self.comando = {"Pilar": "pilar", "Viga": "viga", "Laje": "laje"}[tipo]
         self.lancamento = {"tipo": tipo}
         self.pontos_viga = []
+        self.vazio_escolhido, self.fase_laje = None, "vazio"
         self.base = self.base2 = None
         self.medida = None
         self._atualizar_selecionar()
@@ -1589,6 +1620,15 @@ class VistaPlanta(QWidget):
             return {}
         return dict(self.fonte_lancamento() if self.fonte_lancamento is not None else {})
 
+    def confirmar_vazio(self) -> bool:
+        """Enter ou botão direito no comando Laje: confirma o vazio escolhido; o título passa a seguir o cursor e o
+        próximo clique dentro do contorno fixa a posição (e cria a laje)."""
+        if self.comando != "laje" or self.vazio_escolhido is None:
+            return False
+        self.fase_laje = "titulo"
+        self._atualizar_marcador()
+        return True
+
     def concluir_viga(self) -> bool:
         """Enter ou botão direito no lançamento da viga: com dois pontos ou mais, lança a viga e segue no comando."""
         if self.comando != "viga":
@@ -1622,12 +1662,30 @@ class VistaPlanta(QWidget):
             caminho.moveTo(*self.pontos_viga[0])
             for q in self.pontos_viga[1:] + [self.ponto_cursor]:
                 caminho.lineTo(*q)
+        elif self.comando == "laje" and self.vazio_escolhido is not None:
+            c = self.vazio_escolhido
+            caminho.addPolygon(QPolygonF([QPointF(x, y) for x, y in c]))
+            caminho.closeSubpath()
+            if self.fase_laje == "titulo" and self.ponto_cursor is not None:
+                x, y = self.ponto_cursor                # marca do título: cruz de 2 mm no papel
+                r = pl.altura_no_modelo(2.0, self.escala_vista)
+                caminho.moveTo(x - r, y)
+                caminho.lineTo(x + r, y)
+                caminho.moveTo(x, y - r)
+                caminho.lineTo(x, y + r)
         elif self.comando in ("mover", "colar") and self.base_moveis is not None and self.ponto_cursor is not None:
             dx, dy = self.ponto_cursor[0] - self.base_moveis[0], self.ponto_cursor[1] - self.base_moveis[1]
             for c in self.moveis:
                 caminho.addPolygon(QPolygonF([QPointF(x + dx, y + dy) for x, y in c]))
                 caminho.closeSubpath()
         self.previa.setPath(caminho)
+        texto_laje = self.comando == "laje" and self.fase_laje == "titulo" and self.ponto_cursor is not None
+        if texto_laje:
+            h = op.get("h")
+            self.previa_texto.setText(f"h={h * 100:.4g}" if h else "h=?")
+            self.previa_texto.setBrush(QColor(self.cores["marcador"]))
+            self.previa_texto.setPos(*self.ponto_cursor)
+        self.previa_texto.setVisible(texto_laje)
         caneta = QPen(QColor(self.cores["marcador"]), 1.4, Qt.PenStyle.DashLine)
         caneta.setCosmetic(True)
         self.previa.setPen(caneta)

@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.2e: laje pelo vazio (PLA-27)
+- Comando Laje liga o lançamento na planta: clique no vazio (painel fechado por vigas, com o X) o marca; Enter ou
+  botão direito confirma; o "h=" segue o cursor com uma cruz e o clique dentro do contorno cria a laje com o h da
+  barra, o título nesse ponto (`deslocamento_titulo` a partir do centroide) e as vigas do contorno
+  (`planta.vigas_do_painel`). Fora do contorno o clique não faz nada. Esc volta um passo (título → vazio → nada →
+  sai). Sem h na barra, recusa com aviso. Ação do modelo (Ctrl+Z); o título é a laje (selecionar e Delete apaga).
+- Testes: `test_vigas_do_painel` (oráculo à mão) e `test_laje_pelo_clique_no_vazio`. Captura
+  `docs/capturas/J.2e-laje-vazio.png`. Revisor: aprovado; m1 (tolerância do nó), m3 (sem h mantém o vazio) corrigidos,
+  m2 (anel solto ou abertura no painel) anotado no D-37.
+
 ## 09/11/2026 — J.2d: mover, copiar com ponto base e colar (PLA-16, PLA-41)
 - Mover: F4, M+Enter (linha de comando) ou o menu do botão direito, com seleção; ponto base e destino na planta,
   com snaps, ortogonal, sistema local e valor digitado; a seleção acompanha o cursor (prévia tracejada); `cm.mover`

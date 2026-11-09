@@ -635,6 +635,35 @@ def diagonais_do_vazio(contorno: Sequence[Ponto]) -> list[tuple[Ponto, Ponto]]:
     return [(perto((xmin, ymin)), perto((xmax, ymax))), (perto((xmax, ymin)), perto((xmin, ymax)))]
 
 
+def vigas_do_painel(figuras: Sequence[Figura], painel: Sequence[Ponto], tol: float = TOL_NO) -> list[str]:
+    """IDs das vigas do pavimento ativo cujo eixo tem um trecho sobre um lado do painel (colinear e com sobreposição
+    de comprimento positivo), na ordem das figuras. Serve à laje lançada pelo vazio (J.2e)."""
+    lados = list(zip(painel, list(painel[1:]) + [painel[0]]))
+    saida = []
+    for f in figuras:
+        if f.camada != "ativo" or f.tipo != "Viga" or len(f.eixo) < 2:
+            continue
+        for c, d in zip(f.eixo, f.eixo[1:]):
+            if any(_sobrepoe(a, b, c, d, tol) for a, b in lados):
+                saida.append(f.elemento_id)
+                break
+    return saida
+
+
+def _sobrepoe(a, b, c, d, tol: float) -> bool:
+    """Segmentos ab e cd colineares (c e d a até `tol` da reta ab) com trecho comum de comprimento > tol."""
+    comp = math.dist(a, b)
+    if comp <= tol:
+        return False
+    ux, uy = (b[0] - a[0]) / comp, (b[1] - a[1]) / comp
+    dist = lambda p: abs((p[0] - a[0]) * uy - (p[1] - a[1]) * ux)       # noqa: E731
+    if dist(c) > tol or dist(d) > tol:
+        return False
+    t = lambda p: (p[0] - a[0]) * ux + (p[1] - a[1]) * uy               # noqa: E731
+    lo, hi = sorted((t(c), t(d)))
+    return min(hi, comp) - max(lo, 0.0) > tol
+
+
 def vazios(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
     """Painéis do pavimento ativo fechados por vigas e sem laje lançada (o TQS desenha um X de canto a canto)."""
     eixos = [f.eixo for f in figuras if f.camada == "ativo" and f.tipo == "Viga" and len(f.eixo) > 1]

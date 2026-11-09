@@ -101,7 +101,6 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
 - [ ] H.6 [validação] Aceite do G01: roteiro em `docs/TESTAR.md`
 
 ## Fase I — G02: renderer 3D e vista 3D do modelo
-- [ ] I.0 Janela de inserção por elemento (pedido de 09/11/2026, MOD-17, `docs/interface/PEDIDOS-09-11-2026.md`): inserir pilar, viga e laje abre a janela de geometria e configurações básicas sem seção cadastrada antes, e a seção usada em pilares, vigas e lajes entra sozinha na janela de Seções do projeto (sem duplicar); os últimos valores ficam lembrados por tipo; sapata e bloco com aviso "em construção" até as fundações; F2 e F4 já mudam inserção, ângulo e alinhamento na barra de opções do comando (MOD-18 a MOD-20)
 - [ ] I.1 Interface `Cena3D` (aplicar diferença, selecionar, cortar, câmera) com renderer nulo para os testes do CI; geometria dos sólidos por extrusão em `estructo/geometria/` (ADR-0006) com oráculo manual de área, volume e centroide
 - [ ] I.2 [validação] Ensaio VTK × QWebEngine com three.js (ADR-0005): conjuntos de 1 mil, 10 mil e 100 mil elementos, percurso repetível, métricas da 14.4, rodado no Predator; relatório `docs/hardware/ensaio-renderer.md`; o Eng. Rodrigo aprova o ADR-0005
 - [ ] I.3 Vista 3D no shell com o renderer escolhido: atualização por diferença, três modos (pavimento isolado, vizinhos esmaecidos, edifício), órbita, pan, zoom ao cursor, enquadrar, cubo de orientação, vistas ortogonais
@@ -111,7 +110,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
 
 ## Fase J — G05A: modelador de pavimento com 3D simultâneo
 - [ ] J.1 Planta de lançamento em `QGraphicsView` (ADR-0006): pavimento ativo e vizinhos esmaecidos, eixos e grade, zoom e pan, snaps (ponto, interseção, perpendicular, ortogonal, distância digitada)
-- [ ] J.2 Lançar pilares (clique, seção, ângulo, ponto de inserção) e vigas (polilinha entre apoios, seção), com prévia fantasma no 3D; F2 cicla o vértice de inserção do pilar e a linha de inserção da viga (eixo, face superior, face inferior) e F4 gira o pilar 90° anti-horário, com a prévia na planta (MOD-18 a MOD-20)
+- [ ] J.2 Lançar pilares (clique, seção, ângulo, ponto de inserção) e vigas (polilinha entre apoios, seção), com prévia fantasma no 3D. Inclui a janela de inserção por elemento (pedido de 09/11/2026, MOD-17, `docs/interface/PEDIDOS-09-11-2026.md`; posta na J.2 pelo Eng. Rodrigo em 09/11/2026): inserir pilar, viga e laje abre a janela de geometria e configurações básicas sem seção cadastrada antes, a seção usada entra sozinha na janela de Seções do projeto (sem duplicar), os últimos valores ficam lembrados por tipo, sapata e bloco com aviso "em construção" até as fundações. F2 cicla o vértice de inserção do pilar e a linha de inserção da viga (eixo, face superior, face inferior) e F4 gira o pilar 90° anti-horário, na barra de opções e com a prévia na planta (MOD-18 a MOD-20)
 - [ ] J.3 Lançar lajes: contorno detectado pelas vigas ou desenhado, furos e rebaixos
 - [ ] J.4 Editar pelos comandos da D.2L: mover, copiar, girar, espelhar, esticar, apagar, propriedades no inspector
 - [ ] J.5 Planta, elevação e 3D lado a lado em tempo real (G.3, MOD-05)

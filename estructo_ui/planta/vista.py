@@ -159,7 +159,8 @@ def _triangulo_do_canto(contorno, canto) -> QPainterPath:
     return caminho
 
 
-ITENS_DO_CORTE = ("corte", "interrupcao", "escopo_corte", "linha_corte", "titulo_corte", "vista_corte", "nivel_corte")
+ITENS_DO_CORTE = ("corte", "interrupcao", "escopo_corte", "linha_corte", "titulo_corte", "vista_corte", "nivel_corte",
+                  "seta_corte")
 
 
 def _ident_do_item(item) -> str:
@@ -678,15 +679,19 @@ class VistaPlanta(QWidget):
                           (caixa.left(), caixa.bottom()), (caixa.right(), caixa.bottom())]
                 vista = (cr.vista_alem_do_plano(self.edificio, pav.id, a, b, corte.profundidade)
                          if corte.profundidade > 0 else [])
+                sinal = cr.sinal_de_leitura(a, b)          # de pé no sentido de leitura da planta (20h22)
+                z_min = min([x.z0 for x in secoes] + [x.z0 for x in vista])
+                # reserva o lugar do título, embaixo do desenho (no sentido de leitura)
                 fora, dist = cr.fora_da_planta(secoes, a, b, cota, cantos, margem,
-                                               max([x.z1 - cota for x in vista] + [0.0]))
+                                               [z for x in vista for z in (x.z0, x.z1)] + [z_min - 1.2 * margem],
+                                               sinal)
                 comp = math.dist(a, b)
                 d = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp)
                 n = (-d[1], d[0])
                 desloc = (-n[0] * dist, -n[1] * dist)
 
-                def no_desenho(u, z, desloc=desloc, a=a, b=b):
-                    x, y = cr.rebater(a, b, u, z, cota)
+                def no_desenho(u, z, desloc=desloc, a=a, b=b, sinal=sinal):
+                    x, y = cr.rebater(a, b, u, z, cota, sinal)
                     return x + desloc[0], y + desloc[1]
                 # J.1p: o que está além do plano, em vista (contorno fino); pilares segmentados com interrupção
                 e = pl.altura_no_modelo(1.5, self.escala_vista)
@@ -705,7 +710,8 @@ class VistaPlanta(QWidget):
                     sobra = pl.altura_no_modelo(12.0, self.escala_vista)
                     tri = pl.altura_no_modelo(1.6, self.escala_vista)
                     # a marca fica na ponta da direita do desenho (como no exemplo), qualquer que seja o sentido a → b
-                    s_u = 1.0 if d[0] > 1e-9 or (abs(d[0]) <= 1e-9 and d[1] < 0) else -1.0
+                    horizontal = abs(d[0]) >= abs(d[1]) - 1e-12      # vertical: lê-se de baixo para cima
+                    s_u = 1.0 if (d[0] > 0 if horizontal else d[1] > 0) else -1.0
                     ini, fim = (u_ini, u_fim) if s_u > 0 else (u_fim, u_ini)
                     for nivel in cr.niveis_das_lajes(secoes):
                         linha_nivel = [no_desenho(ini - s_u * sobra * 0.3, nivel),
@@ -730,8 +736,7 @@ class VistaPlanta(QWidget):
                         texto(self._nivel(nivel), no_desenho(ponta, nivel + tri * 2.6), pl.ALTURAS_TEXTO_MM["nivel"],
                               corte.id, "nivel_corte")
                 umeio = (min(x.u0 for x in secoes) + max(x.u1 for x in secoes)) / 2
-                recuo = dist - (min([x.z0 for x in secoes] + [x.z0 for x in vista]) - cota) + margem * 0.6
-                centro = (a[0] + d[0] * umeio - n[0] * recuo, a[1] + d[1] * umeio - n[1] * recuo)
+                centro = no_desenho(umeio, z_min - margem * 0.6)          # título embaixo do desenho
                 texto(f"CORTE {corte.titulo}-{corte.titulo}", centro, pl.ALTURAS_TEXTO_MM["titulo"], corte.id,
                       "titulo_corte")
                 # retângulo nulo some no united do Qt: a caixa sai do polígono de todos os cantos (revisor M1)
@@ -750,8 +755,8 @@ class VistaPlanta(QWidget):
                         if ligado:
                             zz = ((u, x.z0 - e), (u, m - altura * 0.3), (u + e, m - altura * 0.1),
                                   (u - e, m + altura * 0.1), (u, m + altura * 0.3), (u, x.z1 + e))
-                            poligono([cr.rebater(a, b, uu, z, cota) for uu, z in zz], fina, False, "interrupcao",
-                                     corte.id)
+                            poligono([cr.rebater(a, b, uu, z, cota, cr.sinal_de_leitura(a, b)) for uu, z in zz],
+                                     fina, False, "interrupcao", corte.id)
             if corte.tipo == "local":          # só a seção, sem linha nem título (Eng. Rodrigo, 09/11/2026)
                 continue
             comp = math.dist(a, b)
@@ -764,9 +769,6 @@ class VistaPlanta(QWidget):
             caminho = QPainterPath()
             caminho.moveTo(*a)
             caminho.lineTo(*b)
-            for p in (a, b):                                  # traço para o lado do rebatimento (acima do nível)
-                caminho.moveTo(*p)
-                caminho.lineTo(p[0] + n[0] * traco, p[1] + n[1] * traco)
             item = QGraphicsPathItem(caminho)
             item.setPen(linha)
             item.setZValue(Z["Pilar"] + 0.3)
@@ -774,6 +776,21 @@ class VistaPlanta(QWidget):
             item.setData(2, corte.id)
             self.cena.addItem(item)
             self.itens_corte.append((item, QPen(linha), item.brush()))
+            # triângulo cheio em cada ponta, apontando para o lado da vista (esboço do Eng. Rodrigo, 09/11/2026)
+            for p, sentido in ((a, 1.0), (b, -1.0)):
+                ponta = QPainterPath()
+                ponta.addPolygon(QPolygonF([QPointF(*p), QPointF(p[0] + n[0] * traco, p[1] + n[1] * traco),
+                                            QPointF(p[0] + d[0] * sentido * traco * 0.6,
+                                                    p[1] + d[1] * sentido * traco * 0.6)]))
+                ponta.closeSubpath()
+                tri = QGraphicsPathItem(ponta)
+                tri.setPen(QPen(Qt.PenStyle.NoPen))
+                tri.setBrush(QColor(cores["marcador"]))
+                tri.setZValue(Z["Pilar"] + 0.3)
+                tri.setData(1, "seta_corte")
+                tri.setData(2, corte.id)
+                self.cena.addItem(tri)
+                self.itens_corte.append((tri, None, tri.brush()))
             for p, sentido in ((a, -1.0), (b, 1.0)):          # letra fora de cada ponta
                 folga = traco * 0.8
                 texto(corte.titulo, (p[0] + d[0] * sentido * folga + n[0] * traco,

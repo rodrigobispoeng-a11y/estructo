@@ -87,12 +87,24 @@ def intervalos_dentro(a: Ponto, b: Ponto, contorno: Sequence[Ponto], furos: Sequ
     return saida
 
 
-def rebater(a: Ponto, b: Ponto, u: float, z: float, cota: float) -> Ponto:
-    """Ponto (u, z) da seção rebatido na planta em torno da linha ab, em verdadeira grandeza."""
+def sinal_de_leitura(a: Ponto, b: Ponto) -> float:
+    """+1 ou −1: para onde vai o "para cima" da seção (±n) para ela ficar de pé no sentido de leitura da planta
+    (pedido do Eng. Rodrigo, 09/11/2026 20h22), como os textos: linha mais horizontal, o de cima é +y; mais vertical,
+    lê-se de baixo para cima e o de cima é −x. Assim a ordem dos cliques não vira o desenho."""
     comprimento = math.dist(a, b)
     d = ((b[0] - a[0]) / comprimento, (b[1] - a[1]) / comprimento)
     n = (-d[1], d[0])
-    h = z - cota
+    referencia = (0.0, 1.0) if abs(d[0]) >= abs(d[1]) - 1e-12 else (-1.0, 0.0)
+    return 1.0 if n[0] * referencia[0] + n[1] * referencia[1] > 0 else -1.0
+
+
+def rebater(a: Ponto, b: Ponto, u: float, z: float, cota: float, sinal: float = 1.0) -> Ponto:
+    """Ponto (u, z) da seção rebatido na planta em torno da linha ab, em verdadeira grandeza; com sinal −1 a seção é
+    virada para ficar de pé no sentido de leitura (`sinal_de_leitura`)."""
+    comprimento = math.dist(a, b)
+    d = ((b[0] - a[0]) / comprimento, (b[1] - a[1]) / comprimento)
+    n = (-d[1], d[0])
+    h = (z - cota) * sinal
     return a[0] + d[0] * u + n[0] * h, a[1] + d[1] * u + n[1] * h
 
 
@@ -118,8 +130,8 @@ def _unir(janelas: list[tuple[float, float]]) -> list[tuple[float, float]]:
     return saida
 
 
-def secoes_rebatidas(prismas, a: Ponto, b: Ponto, cota: float, trecho_laje: float = TRECHO_LAJE
-                     ) -> list[SecaoRebatida]:
+def secoes_rebatidas(prismas, a: Ponto, b: Ponto, cota: float, trecho_laje: float = TRECHO_LAJE,
+                     sinal: float = 1.0) -> list[SecaoRebatida]:
     """Seções dos prismas (vigas e lajes) pelo plano vertical de ab, rebatidas sobre a planta. A laje fica só até
     `trecho_laje` além das faces das vigas cortadas (inteira se nenhuma viga é cortada)."""
     vigas = [(pr, iv) for pr in prismas if pr.tipo == "Viga" for iv in intervalos_dentro(a, b, pr.contorno, pr.furos)]
@@ -135,8 +147,10 @@ def secoes_rebatidas(prismas, a: Ponto, b: Ponto, cota: float, trecho_laje: floa
             pedacos += [(pr, (u0, u1, False, False)) for u0, u1 in intervalos]
     saida = []
     for pr, (u0, u1, ini, fim) in pedacos:
-        cantos = (rebater(a, b, u0, pr.z0, cota), rebater(a, b, u1, pr.z0, cota),
-                  rebater(a, b, u1, pr.z1, cota), rebater(a, b, u0, pr.z1, cota))
+        cantos = (rebater(a, b, u0, pr.z0, cota, sinal), rebater(a, b, u1, pr.z0, cota, sinal),
+                  rebater(a, b, u1, pr.z1, cota, sinal), rebater(a, b, u0, pr.z1, cota, sinal))
+        if sinal < 0:
+            cantos = cantos[::-1]                      # continua anti-horário
         saida.append(SecaoRebatida(pr.elemento_id, pr.tipo, u0, u1, pr.z0, pr.z1, cantos, ini, fim))
     return saida
 
@@ -156,11 +170,13 @@ def secoes_do_pavimento(edificio, pavimento_id: str, a: Ponto, b: Ponto, tipo: s
     prismas = [s for v in pav.vigas for s in solidos_da_viga(edificio, v, pavimento_id) if s.ocorrencia == 1]
     prismas += [s for lj in pav.lajes for s in solidos_da_laje(edificio, lj, pavimento_id, pav.aberturas)
                 if s.ocorrencia == 1]
-    return secoes_rebatidas(prismas, a, b, cota, TRECHO_LAJE if tipo == "local" else math.inf)
+    return secoes_rebatidas(prismas, a, b, cota, TRECHO_LAJE if tipo == "local" else math.inf,
+                            sinal_de_leitura(a, b))
 
 
 def fora_da_planta(secoes: Sequence[SecaoRebatida], a: Ponto, b: Ponto, cota: float, cantos: Sequence[Ponto],
-                   margem: float, topo_minimo: float = 0.0) -> tuple[list[SecaoRebatida], float]:
+                   margem: float, cotas_extra: Sequence[float] = (), sinal: float = 1.0
+                   ) -> tuple[list[SecaoRebatida], float]:
     """Corte do pavimento inteiro desenhado fora da planta (pedidos de 09/11/2026): a seção rebatida é transladada
     para o lado oposto ao da vista (−n), paralela à linha de corte e alinhada ponto a ponto com a planta (o ponto u
     fica na perpendicular à linha que passa por a + u·d). Afastamento D = (quanto a planta, pelos `cantos`, se
@@ -170,7 +186,10 @@ def fora_da_planta(secoes: Sequence[SecaoRebatida], a: Ponto, b: Ponto, cota: fl
     d = ((b[0] - a[0]) / comprimento, (b[1] - a[1]) / comprimento)
     n = (-d[1], d[0])
     extensao = max([-((c[0] - a[0]) * n[0] + (c[1] - a[1]) * n[1]) for c in cantos] + [0.0])
-    topo = max([s.z1 - cota for s in secoes] + [0.0, topo_minimo])    # topo_minimo: a vista além do plano (J.1p)
+    # quanto o desenho volta para o lado da planta (+n): o topo, de pé no sentido de n; a base, virado (sinal −1);
+    # cotas_extra: a vista além do plano (J.1p)
+    zs = [z for s in secoes for z in (s.z0, s.z1)] + list(cotas_extra)
+    topo = max([(z - cota) * sinal for z in zs] + [0.0])
     dist = extensao + margem + topo
     dx, dy = -n[0] * dist, -n[1] * dist
     return [SecaoRebatida(s.elemento_id, s.tipo, s.u0, s.u1, s.z0, s.z1,
@@ -182,13 +201,13 @@ def fora_da_planta(secoes: Sequence[SecaoRebatida], a: Ponto, b: Ponto, cota: fl
 # No corte do pavimento inteiro com profundidade, os elementos entre o plano de corte e o fundo da caixa de escopo
 # aparecem em vista (projetados no plano, sem hachura). Os pilares ficam segmentados como no exemplo do Eng. Rodrigo:
 # só um trecho acima do topo da laje e abaixo do fundo das vigas, com o símbolo de interrupção nas pontas.
-TRECHO_PILAR = 0.60     # m acima do nível e abaixo do fundo da viga mais baixa (hipótese, D-39)
+TRECHO_PILAR = 0.60     # m acima do nível e abaixo do fundo da viga mais baixa (D-39, confirmado em 09/11/2026)
 
 
 @dataclass(frozen=True)
 class VistaAlem:
     elemento_id: str
-    tipo: str                  # "Pilar" ou "Viga"
+    tipo: str                  # "Pilar", "Viga" ou "Laje"
     u0: float                  # m, ao longo de a → b
     u1: float
     z0: float                  # m, cotas absolutas
@@ -209,20 +228,25 @@ def _faixa_da_vista(a: Ponto, b: Ponto, profundidade: float) -> tuple[tuple[floa
     return d, n, faixa
 
 
-def _trecho_u(contorno: Sequence[Ponto], faixa: Sequence[Ponto], a: Ponto, d: tuple[float, float],
-              comprimento: float) -> tuple[float, float] | None:
-    """Projeção em u (m, ao longo de a → b) da parte da base dentro da faixa da vista; None se não toca."""
+def _trechos_u(contorno: Sequence[Ponto], faixa: Sequence[Ponto], a: Ponto, d: tuple[float, float],
+               comprimento: float, furos: Sequence[Sequence[Ponto]] = ()) -> list[tuple[float, float]]:
+    """Projeções em u (m, ao longo de a → b) da parte da base (menos os furos) dentro da faixa da vista, unidas onde se
+    sobrepõem; [] se não toca. Um furo que atravessa a faixa separa os trechos."""
     import pyclipper
     escala = 1e6
     pc = pyclipper.Pyclipper()
     pc.AddPath([(round(x * escala), round(y * escala)) for x, y in contorno], pyclipper.PT_SUBJECT, True)
+    for furo in furos:
+        pc.AddPath([(round(x * escala), round(y * escala)) for x, y in furo], pyclipper.PT_SUBJECT, True)
     pc.AddPath([(round(x * escala), round(y * escala)) for x, y in faixa], pyclipper.PT_CLIP, True)
-    partes = pc.Execute(pyclipper.CT_INTERSECTION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
-    us = [((x / escala - a[0]) * d[0] + (y / escala - a[1]) * d[1]) for parte in partes for x, y in parte]
-    if not us:
-        return None
-    u0, u1 = max(min(us), 0.0), min(max(us), comprimento)
-    return (u0, u1) if u1 - u0 > pg.TOL else None
+    partes = pc.Execute(pyclipper.CT_INTERSECTION, pyclipper.PFT_EVENODD, pyclipper.PFT_NONZERO)
+    intervalos = []
+    for parte in partes:
+        us = [((x / escala - a[0]) * d[0] + (y / escala - a[1]) * d[1]) for x, y in parte]
+        u0, u1 = max(min(us), 0.0), min(max(us), comprimento)
+        if u1 - u0 > pg.TOL:
+            intervalos.append((u0, u1))
+    return _unir(intervalos)
 
 
 def vista_alem_do_plano(edificio, pavimento_id: str, a: Ponto, b: Ponto, profundidade: float,
@@ -230,7 +254,7 @@ def vista_alem_do_plano(edificio, pavimento_id: str, a: Ponto, b: Ponto, profund
     """Vigas do pavimento (ocorrência 1) e pilares que tocam a faixa entre o plano ab e a profundidade da vista (para
     a esquerda de a → b), projetados no plano: retângulos [u0, u1] × [z0, z1]. O pilar fica só entre o fundo da viga
     mais baixa menos `trecho_pilar` e o nível mais `trecho_pilar`; onde continua além, a ponta é interrompida."""
-    from estructo.geometria.solidos import solidos_da_viga, solidos_do_pilar
+    from estructo.geometria.solidos import solidos_da_laje, solidos_da_viga, solidos_do_pilar
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
     comprimento = math.dist(a, b)
     if pav is None or comprimento <= pg.TOL or profundidade <= pg.TOL:
@@ -243,9 +267,15 @@ def vista_alem_do_plano(edificio, pavimento_id: str, a: Ponto, b: Ponto, profund
     saida: list[VistaAlem] = []
     vigas = [s for v in pav.vigas for s in solidos_da_viga(edificio, v, pavimento_id) if s.ocorrencia == 1]
     for pr in vigas:
-        trecho = _trecho_u(pr.contorno, faixa, a, d, comprimento)
-        if trecho is not None:
-            saida.append(VistaAlem(pr.elemento_id, "Viga", trecho[0], trecho[1], pr.z0, pr.z1))
+        for u0, u1 in _trechos_u(pr.contorno, faixa, a, d, comprimento, pr.furos):
+            saida.append(VistaAlem(pr.elemento_id, "Viga", u0, u1, pr.z0, pr.z1))
+    # lajes dentro da caixa de escopo (resposta à D-39, 09/11/2026): a parte da laje na faixa, em vista
+    for lj in pav.lajes:
+        for pr in solidos_da_laje(edificio, lj, pavimento_id, pav.aberturas):
+            if pr.ocorrencia != 1:
+                continue
+            for u0, u1 in _trechos_u(pr.contorno, faixa, a, d, comprimento, pr.furos):
+                saida.append(VistaAlem(pr.elemento_id, "Laje", u0, u1, pr.z0, pr.z1))
     fundo = min([pr.z0 for pr in vigas] + [cota]) - trecho_pilar
     topo = max([pr.z1 for pr in vigas] + [cota]) + trecho_pilar
     xs, ys = [q[0] for q in faixa], [q[1] for q in faixa]
@@ -264,9 +294,10 @@ def vista_alem_do_plano(edificio, pavimento_id: str, a: Ponto, b: Ponto, profund
             z0, z1 = max(pr.z0, fundo), min(pr.z1, topo)
             if z1 - z0 <= pg.TOL:
                 continue
-            trecho = _trecho_u(pr.contorno, faixa, a, d, comprimento)
-            if trecho is None:
+            trechos = _trechos_u(pr.contorno, faixa, a, d, comprimento)
+            if not trechos:
                 continue
+            trecho = (trechos[0][0], trechos[-1][1])
             ultimo = pedacos[-1] if pedacos else None
             if (ultimo is not None and abs(ultimo[0] - trecho[0]) <= pg.TOL and abs(ultimo[1] - trecho[1]) <= pg.TOL
                     and abs(ultimo[3] - z0) <= pg.TOL):

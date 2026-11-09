@@ -161,7 +161,7 @@ def test_corte_completo_mostra_vista_alem_do_plano_e_nivel(qtbot):
     vistos = [i for i in planta.cena.items() if i.data(1) == "vista_corte" and i.data(2) == corte.id]
     from estructo import corte_rebatido as cr
     esperado = cr.vista_alem_do_plano(ed, tipo.id, corte.a, corte.b, corte.profundidade)
-    assert len(vistos) == 4 * len(esperado) and {x.tipo for x in esperado} == {"Pilar", "Viga"}
+    assert len(vistos) == 4 * len(esperado) and {x.tipo for x in esperado} == {"Pilar", "Viga", "Laje"}
     textos = [i.text() for i in planta.cena.items() if i.data(1) == "nivel_corte" and hasattr(i, "text")]
     assert textos == [planta._nivel(3.0)]
     # o corte (com a vista) fica fora da planta e dentro da caixa dos cortes

@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — Corte de pé no sentido de leitura, lajes em vista e setas da linha de corte (respostas de 20h22)
+- `corte_rebatido.sinal_de_leitura`: a seção fica de pé como os textos da planta (linha mais horizontal: o de cima é
+  +y; mais vertical: lê-se de baixo para cima, o de cima é −x), qualquer que seja a ordem dos cliques. `rebater`,
+  `secoes_rebatidas` e `fora_da_planta` recebem o sinal; o afastamento da planta conta o lado que volta para ela (o
+  topo ou a base) e reserva o título, que fica sempre embaixo do desenho.
+- D-39 respondida: trecho de 0,60 m mantido; lajes dentro da caixa de escopo entram na vista além do plano.
+- Linha de corte: triângulo cheio em cada ponta, apontando para o lado da vista (no lugar do traço), como no esboço.
+- Revisão: furos e aberturas da laje separam os trechos da vista. Pendentes: textos do corte (título, letras, cota)
+  seguem horizontais num corte vertical ou inclinado; forma da seta a confirmar com o Eng. Rodrigo.
+- Testes com oráculo manual `test_corte_de_pe_no_sentido_de_leitura` e `test_laje_com_furo_atravessando_a_vista`. Captura `docs/capturas/J.1p-corte-vista.png`
+  refeita (corte traçado da direita para a esquerda, agora de pé).
+
 ## 09/11/2026 — J.1p: vista além do plano e cota do nível no corte do pavimento
 - Pedidos do Eng. Rodrigo (20h02, com exemplo de corte do TQS): segmentar os pilares da vista além do plano e mostrar
   a cota do nível da laje.

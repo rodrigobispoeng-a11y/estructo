@@ -207,3 +207,157 @@ def test_trocar_arranjo_modelo_e_fechar_aba_finalizam_a_vista_vtk(qtbot):
     principal = janela.vista_principal.vista3d
     janela.close()
     assert principal.fechada
+
+
+# --- I.4b: clique, seleção cruzada, ocultar, isolar, transparência, corte ---------------------------
+def _tela(vista, ponto):
+    ren = vista.renderer.ren
+    ren.SetWorldPoint(*ponto, 1.0)
+    ren.WorldToDisplay()
+    x, y, _ = ren.GetDisplayPoint()
+    return int(round(x)), int(round(y))
+
+
+def _topo(vista):
+    """Vista de topo ortogonal com 6 m na altura da janela (ver tests/test_vista3d_vtk.py, _cena_topo)."""
+    from estructo.cena3d import Camera
+    c = vista.cena.vista_padrao("topo")
+    vista.cena.camera = Camera(c.alvo, c.posicao, c.cima, True, c.campo_visao, 6.0)
+    vista.renderer.definir_camera(vista.cena.camera)
+    vista.desenhar()
+
+
+def _selecionados_na_arvore(janela):
+    return sorted(janela.modelo_arvore.itemFromIndex(i).data()[0]
+                  for i in janela.arvore.selectionModel().selectedIndexes())
+
+
+def test_clique_no_3d_seleciona_na_arvore_e_no_inspector_e_ctrl_soma(qtbot):
+    janela, e = _janela_com_edificio(qtbot)
+    vista = janela.vista_principal.vista3d
+    _topo(vista)
+    pilar = e.pilares[0]
+    tipo = sorted(e.pavimentos, key=lambda p: p.cota)[1]
+    viga = tipo.vigas[0]
+    with qtbot.waitSignal(vista.elementoClicado) as sinal:
+        vista.clicar(*_tela(vista, (1.0, 2.0, 0.0)))
+    assert sinal.args == [pilar.id, False]
+    assert _selecionados_na_arvore(janela) == ["pilar"]
+    assert vista.cena.selecao == {pilar.id}
+    assert janela.inspector.objetos and janela.inspector.objetos[0].pilar is pilar
+    assert vista.cena.edificio is e and vista.isVisibleTo(janela.vista_principal)     # a vista não troca
+    vista.clicar(*_tela(vista, (4.03, 1.5, 0.0)), True)                                 # Ctrl + clique na viga
+    assert _selecionados_na_arvore(janela) == ["pilar", "viga"]
+    assert vista.cena.selecao == {pilar.id, viga.id}
+    vista.clicar(*_tela(vista, (1.0, 2.0, 0.0)), True)                                  # Ctrl de novo tira
+    assert _selecionados_na_arvore(janela) == ["viga"] and vista.cena.selecao == {viga.id}
+    # laje não tem nó na árvore: fica selecionada no 3D e o inspector diz o que é
+    laje = e.pavimentos[0].lajes[0]
+    vista.clicar(*_tela(vista, (4.6, 3.6, 0.0)))
+    assert _selecionados_na_arvore(janela) == [] and vista.cena.selecao == {laje.id}
+    assert janela.inspector.objetos == [] and janela.inspector.titulo.text() == "Laje L1"
+    assert vista.isVisibleTo(janela.vista_principal) and vista.cena.edificio is e
+    vista.clicar(*_tela(vista, (1.5, 1.5, 0.0)))                                       # furo: nada
+    assert vista.cena.selecao == frozenset() and _selecionados_na_arvore(janela) == []
+    vista.fechar()
+
+
+def test_selecao_na_arvore_chega_ao_3d_e_ocultar_e_so_desta_vista(qtbot):
+    janela, e = _janela_com_edificio(qtbot)
+    vista = janela.vista_principal.vista3d
+    pilar = e.pilares[0]
+    janela.selecionar_na_arvore(("pilar", e.id, pilar.id))
+    assert vista.cena.selecao == {pilar.id}
+    vista.comandos["ocultar"].click()
+    assert pilar.id in vista.cena.ocultos and vista.cena.selecao == frozenset()
+    assert _selecionados_na_arvore(janela) == ["pilar"]              # a seleção do projeto não muda (D-27)
+    assert janela.inspector.objetos[0].pilar is pilar
+    vista.comandos["mostrar_tudo"].click()
+    assert vista.cena.selecao == {pilar.id}                          # volta a destacar
+    vista.comandos["isolar"].click()
+    assert {p.elemento_id for p in vista.cena.mostrados()} == {pilar.id}
+    assert vista.cena.selecao == {pilar.id}                          # o isolado continua selecionado
+    vista.comandos["transparencia"].click()
+    assert vista.cena.transparentes == {pilar.id}
+    vista.comandos["transparencia"].click()
+    assert vista.cena.transparentes == frozenset()
+    vista.comandos["mostrar_tudo"].click()
+    assert len(vista.cena.mostrados()) == len(vista.cena.prismas())
+    vista.fechar()
+
+
+def test_janela_3d_do_modelador_recebe_a_selecao_e_o_clique_dela_volta(qtbot):
+    janela, e = _janela_com_edificio(qtbot)
+    pilar = e.pilares[0]
+    janela.selecionar_na_arvore(("pilar", e.id, pilar.id))
+    janela.definir_arranjo("Planta e 3D")
+    janela.selecionar_na_arvore(janela.nos["Edifícios"].child(0).data())
+    janela.abrir_editor(janela.vista_principal.alvo)
+    editor = janela.abas_centrais.currentWidget()
+    v3 = editor.vistas3d["3D"]
+    viga = sorted(e.pavimentos, key=lambda p: p.cota)[1].vigas[0]
+    v3.elementoClicado.emit(viga.id, False)                           # como o clique na tela
+    assert v3.cena.selecao == {viga.id} and janela.vista_principal.vista3d.cena.selecao == {viga.id}
+    assert _selecionados_na_arvore(janela) == ["viga"]
+    for v in (janela.vista_principal.vista3d, v3):
+        v.fechar()
+
+
+def test_plano_e_caixa_de_corte_da_barra(qtbot):
+    from estructo.cena3d import CaixaCorte, PlanoCorte
+    janela, e = _janela_com_edificio(qtbot)
+    vista = janela.vista_principal.vista3d
+    terreo, tipo = sorted(e.pavimentos, key=lambda p: p.cota)
+    vista.definir_pavimento(tipo.id)
+    vista.plano_corte.setChecked(True)
+    # forma do tipo (cota 3,00): vigas com topo em 3,00 − dfs 0,10 = 2,90 na 1ª ocorrência; corte em 2,91, normal para
+    # baixo: fica a viga (2,40 a 2,90) e o 1º lance do pilar (0 a 3,00) cortado; o lance do tipo (3,00 a 5,88) sai
+    assert isinstance(vista.cena.corte, PlanoCorte)
+    assert vista.cena.corte.ponto[2] == pytest.approx(2.91) and vista.cena.corte.normal == (0.0, 0.0, -1.0)
+    # térreo (cota 0): só a laje, topo em 0 − rebaixo 0,05 = −0,05; o plano acompanha a troca de pavimento
+    vista.definir_pavimento(terreo.id)
+    assert vista.cena.corte.ponto[2] == pytest.approx(-0.04)
+    vista.caixa_corte.setChecked(True)                               # troca o plano pela caixa
+    assert not vista.plano_corte.isChecked() and isinstance(vista.cena.corte, CaixaCorte)
+    # caixa do edifício em x: de 0,0 (laje e trecho 1 da viga) a 5,0 (laje), largura 5,0, folga 5 % = 0,25;
+    # em y: de −0,07 (face da viga) a 4,0 (laje), largura 4,07, folga 0,2035
+    assert vista.cena.corte.minimo[0] == pytest.approx(-0.25) and vista.cena.corte.maximo[0] == pytest.approx(5.25)
+    assert vista.cena.corte.minimo[1] == pytest.approx(-0.07 - 0.2035)
+    assert vista.cena.corte.maximo[1] == pytest.approx(4.0 + 0.2035)
+    vista.caixa_corte.setChecked(False)
+    assert vista.cena.corte is None
+    vista.caixa_corte.setChecked(True)
+    vista.carregar(_edificio())                                      # outro edifício: o corte sai
+    assert vista.cena.corte is None and not vista.caixa_corte.isChecked()
+    vista.fechar()
+
+
+def test_manipuladores_de_corte_movem_o_corte(qtbot):
+    """Interator VTK fora da tela no lugar do da tela: o arraste vira um InteractionEvent do manipulador."""
+    from estructo.cena3d import CaixaCorte, PlanoCorte
+    from vtkmodules.vtkRenderingUI import vtkGenericRenderWindowInteractor
+    vista = Vista3D()
+    qtbot.addWidget(vista)
+    e = _edificio()
+    vista.carregar(e)
+    vista.interator = vtkGenericRenderWindowInteractor()
+    vista.interator.SetRenderWindow(vista.janela)
+    vista.plano_corte.setChecked(True)
+    w = vista._manipulador
+    assert w is not None and w.GetEnabled()
+    w.GetRepresentation().SetOrigin(1.0, 2.0, 4.5)
+    w.InvokeEvent("InteractionEvent")
+    assert isinstance(vista.cena.corte, PlanoCorte) and vista.cena.corte.ponto == pytest.approx((1.0, 2.0, 4.5))
+    vista.caixa_corte.setChecked(True)                                 # troca: o manipulador do plano sai
+    assert not w.GetEnabled()
+    caixa = vista._manipulador
+    rep = caixa.GetRepresentation()
+    rep.PlaceWidget((0.0, 2.0, 0.0, 3.0, 0.0, 4.0))
+    caixa.InvokeEvent("InteractionEvent")
+    assert vista.cena.corte == CaixaCorte((0.0, 0.0, 0.0), (2.0, 3.0, 4.0))
+    rep.PlaceWidget((0.0, 2.0, 0.0, 3.0, 1.0, 1.0))                   # caixa achatada: fica a última válida
+    caixa.InvokeEvent("InteractionEvent")
+    assert vista.cena.corte == CaixaCorte((0.0, 0.0, 0.0), (2.0, 3.0, 4.0))
+    vista.interator = None                     # o genérico não tem Finalize; a janela fora da tela é finalizada
+    vista.fechar()
+    assert not caixa.GetEnabled() and vista._manipulador is None

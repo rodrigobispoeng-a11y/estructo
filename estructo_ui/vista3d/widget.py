@@ -5,7 +5,10 @@ esquerda, direita, isométrica), perspectiva ou ortogonal e enquadrar. Navegaç�
 - botão esquerdo arrastado ou Shift + botão do meio: órbita em torno do alvo;
 - botão do meio ou direito arrastado: pan;
 - roda: zoom no ponto sob o cursor (o ponto fica parado na tela);
-- cubo de orientação no canto (clique num eixo gira a vista para ele).
+- cubo de orientação no canto (clique num eixo gira a vista para ele);
+- clique escolhe o elemento pelo buffer de IDs (I.4), Ctrl + clique soma ou tira da seleção, clique no vazio limpa.
+Comandos da barra (I.4): ocultar, isolar, mostrar tudo e transparência agem na seleção desta vista (como as vistas
+temporárias do Revit); plano de corte horizontal e caixa de corte, manipuláveis na tela.
 
 Sem OpenGL na tela (plataforma "offscreen" do Qt nos testes) o VTK desenha fora da tela e a área mostra só um aviso;
 a cena, os modos e a câmera continuam funcionando.
@@ -16,13 +19,15 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QComboBox, QLabel, QToolBar, QToolButton, QVBoxLayout, QWidget
 
-from estructo.cena3d import MODOS, Cena3D
+from estructo.cena3d import MODOS, CaixaCorte, Cena3D, PlanoCorte
 from estructo_ui.tema import CORES
 from estructo_ui.vista3d.renderer_vtk import RendererVTK
 
 ROTULOS_VISTAS = (("topo", "Topo"), ("frente", "Frente"), ("tras", "Trás"), ("esquerda", "Esquerda"),
                   ("direita", "Direita"), ("iso", "Isométrica"))
 FATOR_ZOOM = 1.15                     # por clique da roda
+TOLERANCIA_CLIQUE = 4                 # px: soltar mais longe que isso é arrastar (órbita), não clique
+FOLGA_CAIXA = 0.05                    # caixa de corte inicial: caixa do que aparece + 5 % de cada lado
 
 
 def _rgb(hexa: str) -> tuple[float, float, float]:
@@ -52,6 +57,7 @@ def zoom_no_ponto(camera, ponto, fator: float) -> None:
 class Vista3D(QWidget):
     """Mostra um edifício na `Cena3D` com o `RendererVTK`."""
     cameraMudou = Signal()
+    elementoClicado = Signal(str, bool)      # ID do elemento ("" = vazio) e se é Ctrl + clique
 
     def __init__(self, parent: QWidget | None = None, fundo_escuro: bool = False) -> None:
         super().__init__(parent)
@@ -90,6 +96,39 @@ class Vista3D(QWidget):
         enquadrar.setObjectName("vista3d_enquadrar")
         enquadrar.clicked.connect(lambda: self.enquadrar())
         self.barra.addWidget(enquadrar)
+        self.barra.addSeparator()
+        self.comandos: dict[str, QToolButton] = {}
+        for chave, rotulo, dica, acao in (
+                ("ocultar", "Ocultar", "Oculta os elementos selecionados nesta vista", self.ocultar_selecao),
+                ("isolar", "Isolar", "Mostra só os elementos selecionados nesta vista", self.isolar_selecao),
+                ("mostrar_tudo", "Mostrar tudo", "Desfaz o ocultar e o isolar desta vista", self.mostrar_tudo),
+                ("transparencia", "Transparência", "Liga ou desliga a transparência dos selecionados",
+                 self.alternar_transparencia)):
+            b = QToolButton()
+            b.setText(rotulo)
+            b.setToolTip(dica)
+            b.setObjectName(f"vista3d_{chave}")
+            b.clicked.connect(lambda _c=False, f=acao: f())
+            self.barra.addWidget(b)
+            self.comandos[chave] = b
+        self.barra.addSeparator()
+        self.plano_corte = QToolButton()
+        self.plano_corte.setText("Plano de corte")
+        self.plano_corte.setToolTip("Corte horizontal no topo do pavimento ativo (arraste o plano para mover)")
+        self.plano_corte.setObjectName("vista3d_plano_corte")
+        self.plano_corte.setCheckable(True)
+        self.plano_corte.toggled.connect(self.definir_plano_corte)
+        self.barra.addWidget(self.plano_corte)
+        self.caixa_corte = QToolButton()
+        self.caixa_corte.setText("Caixa de corte")
+        self.caixa_corte.setToolTip("Caixa em volta do que aparece (arraste as faces para recortar)")
+        self.caixa_corte.setObjectName("vista3d_caixa_corte")
+        self.caixa_corte.setCheckable(True)
+        self.caixa_corte.toggled.connect(self.definir_caixa_corte)
+        self.barra.addWidget(self.caixa_corte)
+        self._manipulador = None
+        self._apertou_em = None
+        self._pedida: frozenset[str] = frozenset()
         coluna.addWidget(self.barra)
 
         self.interator = None
@@ -150,7 +189,21 @@ class Vista3D(QWidget):
         estilo.AddObserver("MiddleButtonReleaseEvent", meio_solta)
         estilo.AddObserver("RightButtonPressEvent", lambda _o, _e: estilo.StartPan())
         estilo.AddObserver("RightButtonReleaseEvent", lambda _o, _e: (estilo.EndPan(), self._camera_mudou()))
-        estilo.AddObserver("LeftButtonReleaseEvent", lambda _o, _e: (estilo.OnLeftButtonUp(), self._camera_mudou()))
+        def esquerdo_aperta(_obj, _evento):
+            self._apertou_em = interator.GetEventPosition()
+            estilo.OnLeftButtonDown()
+
+        def esquerdo_solta(_obj, _evento):
+            estilo.OnLeftButtonUp()
+            x, y = interator.GetEventPosition()
+            antes, self._apertou_em = self._apertou_em, None
+            if antes is not None and max(abs(x - antes[0]), abs(y - antes[1])) <= TOLERANCIA_CLIQUE:
+                self.clicar(x, y, bool(interator.GetControlKey()))
+            else:
+                self._camera_mudou()
+
+        estilo.AddObserver("LeftButtonPressEvent", esquerdo_aperta)
+        estilo.AddObserver("LeftButtonReleaseEvent", esquerdo_solta)
         interator.SetInteractorStyle(estilo)
         self.estilo = estilo
         cubo = vtkCameraOrientationWidget()
@@ -178,10 +231,171 @@ class Vista3D(QWidget):
         self.cena.camera = self.renderer.camera()
         self.cameraMudou.emit()
 
+    # --- seleção, ocultar, isolar, transparência (I.4) ------------------------------------------
+    def clicar(self, x: int, y: int, aditivo: bool = False) -> str:
+        """Clique na área de desenho (pixel do VTK): avisa qual elemento está sob o cursor ("" = nada)."""
+        elemento = self.renderer.escolher(x, y) if self.cena.edificio is not None else None
+        self.elementoClicado.emit(elemento or "", aditivo)
+        return elemento or ""
+
+    def selecionar(self, ids) -> frozenset:
+        """Seleção pedida (árvore, outra vista); o escondido fica de fora até voltar a aparecer."""
+        self._pedida = frozenset(ids)
+        sel = self.cena.selecionar(self._pedida)
+        self.desenhar()
+        return sel
+
+    # Ocultar e isolar são desta vista (D-27): a seleção do projeto (árvore, inspector, outras vistas) não muda; esta
+    # vista só deixa de destacar o que escondeu e volta a destacar no "Mostrar tudo".
+    def ocultar_selecao(self) -> None:
+        if self.cena.selecao:
+            self.cena.ocultar(self.cena.selecao)
+            self.desenhar()
+
+    def isolar_selecao(self) -> None:
+        if self.cena.selecao:
+            self.cena.isolar(self.cena.selecao)
+            self.desenhar()
+
+    def mostrar_tudo(self) -> None:
+        self.cena.mostrar_tudo()
+        self.cena.selecionar(self._pedida | self.cena.selecao)    # o pedido na árvore enquanto oculto aparece
+        self.desenhar()
+
+    def alternar_transparencia(self) -> None:
+        """Seleção toda transparente: volta ao normal; senão, fica toda transparente."""
+        sel = self.cena.selecao
+        if sel:
+            self.cena.definir_transparencia(sel, not sel <= self.cena.transparentes)
+            self.desenhar()
+
+    # --- corte (I.4) ---------------------------------------------------------------------------
+    def _caixa_mostrada(self):
+        return self.cena.caixa(self.cena.mostrados())
+
+    def definir_plano_corte(self, ligado: bool) -> None:
+        """Plano horizontal que mantém o que está abaixo; começa no topo do pavimento ativo (ou no meio do que
+        aparece). Na tela, um manipulador move e inclina o plano."""
+        self._tirar_manipulador()
+        if not ligado:
+            self.cena.cortar(None)
+            self.desenhar()
+            return
+        self.caixa_corte.blockSignals(True)
+        self.caixa_corte.setChecked(False)
+        self.caixa_corte.blockSignals(False)
+        caixa = self._caixa_mostrada()
+        if caixa is None:
+            self.plano_corte.setChecked(False)
+            return
+        z = self._topo_do_pavimento_ativo()
+        if z is None:
+            z = (caixa[2] + caixa[5]) / 2
+        centro = ((caixa[0] + caixa[3]) / 2, (caixa[1] + caixa[4]) / 2, z)
+        self.cena.cortar(PlanoCorte(centro, (0.0, 0.0, -1.0)))
+        if self.interator is not None:
+            self._manipular_plano(caixa)
+        self.desenhar()
+
+    def _topo_do_pavimento_ativo(self) -> float | None:
+        """Logo acima (1 cm) do topo das vigas e lajes do pavimento ativo, na primeira ocorrência: o corte mostra a
+        forma do pavimento com os pilares que chegam de baixo cortados, como a planta de formas (o lance do pilar vai
+        até o pavimento de cima e não entra na conta, D-27). Sem vigas nem lajes, a cota do pavimento."""
+        ativo = self.cena.pavimento_ativo
+        if ativo is None or self.cena.edificio is None:
+            return None
+        zs = [p.z1 for p in self.cena.prismas() if p.pavimento_id == ativo and p.tipo != "Pilar" and p.ocorrencia == 1]
+        if zs:
+            return max(zs) + 0.01
+        pav = next((p for p in self.cena.edificio.pavimentos if p.id == ativo), None)
+        return pav.cota + 0.01 if pav is not None else None
+
+    def definir_caixa_corte(self, ligada: bool) -> None:
+        """Caixa alinhada aos eixos em volta do que aparece, com folga; na tela, as faces se arrastam."""
+        self._tirar_manipulador()
+        if not ligada:
+            self.cena.cortar(None)
+            self.desenhar()
+            return
+        self.plano_corte.blockSignals(True)
+        self.plano_corte.setChecked(False)
+        self.plano_corte.blockSignals(False)
+        caixa = self._caixa_mostrada()
+        if caixa is None:
+            self.caixa_corte.setChecked(False)
+            return
+        folga = [max((caixa[i + 3] - caixa[i]) * FOLGA_CAIXA, 0.05) for i in range(3)]
+        minimo = tuple(caixa[i] - folga[i] for i in range(3))
+        maximo = tuple(caixa[i + 3] + folga[i] for i in range(3))
+        self.cena.cortar(CaixaCorte(minimo, maximo))
+        if self.interator is not None:
+            self._manipular_caixa(minimo, maximo)
+        self.desenhar()
+
+    def ajustar_caixa_corte(self, minimo, maximo) -> None:
+        """Caixa de corte com limites dados (liga a caixa se estiver desligada)."""
+        if not self.caixa_corte.isChecked():
+            self.caixa_corte.setChecked(True)
+        self._tirar_manipulador()
+        self.cena.cortar(CaixaCorte(tuple(minimo), tuple(maximo)))
+        if self.interator is not None:
+            self._manipular_caixa(minimo, maximo)
+        self.desenhar()
+
+    def _tirar_manipulador(self) -> None:
+        if self._manipulador is not None:
+            self._manipulador.Off()
+            self._manipulador = None
+
+    def _manipular_plano(self, caixa) -> None:
+        from vtkmodules.vtkInteractionWidgets import vtkImplicitPlaneRepresentation, vtkImplicitPlaneWidget2
+        rep = vtkImplicitPlaneRepresentation()
+        rep.SetPlaceFactor(1.1)
+        rep.PlaceWidget((caixa[0], caixa[3], caixa[1], caixa[4], caixa[2], caixa[5]))
+        rep.SetOrigin(*self.cena.corte.ponto)
+        rep.SetNormal(*self.cena.corte.normal)
+        rep.SetDrawPlane(False)
+        rep.OutlineTranslationOff()
+        w = vtkImplicitPlaneWidget2()
+        w.SetInteractor(self.interator)
+        w.SetRepresentation(rep)
+
+        def mudou(_obj, _evento):
+            self.cena.cortar(PlanoCorte(tuple(rep.GetOrigin()), tuple(rep.GetNormal())))
+            self.desenhar()
+        w.AddObserver("InteractionEvent", mudou)
+        w.On()
+        self._manipulador = w
+
+    def _manipular_caixa(self, minimo, maximo) -> None:
+        from vtkmodules.vtkInteractionWidgets import vtkBoxRepresentation, vtkBoxWidget2
+        rep = vtkBoxRepresentation()
+        rep.SetPlaceFactor(1.0)
+        rep.PlaceWidget((minimo[0], maximo[0], minimo[1], maximo[1], minimo[2], maximo[2]))
+        rep.HandlesOn()
+        w = vtkBoxWidget2()
+        w.SetInteractor(self.interator)
+        w.SetRepresentation(rep)
+        w.RotationEnabledOff()                     # a caixa de corte fica alinhada aos eixos (CaixaCorte)
+
+        def mudou(_obj, _evento):
+            b = rep.GetBounds()
+            try:
+                self.cena.cortar(CaixaCorte((b[0], b[2], b[4]), (b[1], b[3], b[5])))
+            except ValueError:
+                return                             # caixa achatada no arraste: fica a última válida
+            self.desenhar()
+        w.AddObserver("InteractionEvent", mudou)
+        w.On()
+        self._manipulador = w
+
     # --- conteúdo ------------------------------------------------------------------------------
     def carregar(self, edificio, pavimento_id: str | None = None, modo: str | None = None,
                  enquadrar: bool = True) -> None:
         """Mostra o edifício (abrir projeto, trocar de edifício, mudar plantas ou cotas)."""
+        if edificio is not self.cena.edificio:          # o corte era do outro edifício
+            for botao in (self.plano_corte, self.caixa_corte):
+                botao.setChecked(False)
         self.cena.carregar(edificio)
         if modo is not None:
             self.modo.blockSignals(True)
@@ -202,6 +416,8 @@ class Vista3D(QWidget):
 
     def definir_pavimento(self, pavimento_id: str | None) -> None:
         self.cena.definir_modo(self.cena.modo, pavimento_id)
+        if self.plano_corte.isChecked():
+            self.definir_plano_corte(True)          # o plano acompanha o pavimento ativo
         self.desenhar()
 
     def definir_modo(self, modo: str) -> None:
@@ -245,6 +461,7 @@ class Vista3D(QWidget):
         if self.fechada:
             return
         self.fechada = True
+        self._tirar_manipulador()
         if self.cubo is not None:
             self.cubo.Off()
             self.cubo = None

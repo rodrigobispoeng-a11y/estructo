@@ -601,6 +601,7 @@ class _CorpoVista(QWidget):
 class VistaPrincipal(QWidget):
     """Vista única da tela inicial: mostra o alvo escolhido; duplo clique ou botão abrem o editor."""
     abrirEditor = Signal(object)    # Alvo
+    elementoClicado = Signal(str, bool)      # I.4: clique na vista 3D (ID, Ctrl)
 
     def __init__(self) -> None:
         super().__init__()
@@ -663,6 +664,7 @@ class VistaPrincipal(QWidget):
         if self.vista3d is None:
             from estructo_ui.vista3d.widget import Vista3D
             self.vista3d = Vista3D(self, self.fundo_escuro)
+            self.vista3d.elementoClicado.connect(self.elementoClicado)
             self._coluna.addWidget(self.vista3d, 1)
         if edificio is not self.edificio:
             self.edificio = edificio
@@ -730,6 +732,7 @@ class EditorEmConstrucao(QWidget):
     cada uma com o seu modelo de vista (MOD-06); os editores gráficos, a vista do elemento. O desenho
     entra no G02/G05A: por enquanto, a moldura identificada."""
     modeloTrocado = Signal(str, str)        # (janela, modelo de vista)
+    elementoClicado = Signal(str, bool)     # I.4: clique na janela 3D (ID, Ctrl)
 
     def __init__(self, alvo: Alvo, modelos: list | None = None, arranjo: str | None = None,
                  fonte_3d=None) -> None:
@@ -821,6 +824,7 @@ class EditorEmConstrucao(QWidget):
             if edificio is not None:
                 from estructo_ui.vista3d.widget import Vista3D
                 vista = Vista3D(janela, escuro)
+                vista.elementoClicado.connect(self.elementoClicado)
                 vista.setProperty("fundo", painel.property("fundo"))
                 vista.carregar(edificio, pavimento, modo="vizinhos")
                 painel.setVisible(False)

@@ -303,5 +303,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   - num pavimento esmaecido a transparência não muda nada (já está translúcido);
   - elemento escondido não entra na seleção, nem vindo da árvore (hipótese conservadora: nada selecionado fica
     invisível); trocar de edifício zera ocultar, isolar e transparência; apagar o último isolado desfaz o isolamento.
+  - ocultar e isolar são de cada vista 3D (como as vistas temporárias do Revit): a seleção do projeto (árvore,
+    inspector, outras vistas) não muda; a vista que escondeu só deixa de destacar e volta a destacar no "Mostrar tudo";
+  - plano de corte da barra: horizontal, 1 cm acima do topo das vigas e lajes do pavimento ativo (1ª ocorrência),
+    mantendo o de baixo, como a planta de formas (os pilares que chegam de baixo aparecem cortados); acompanha a troca
+    de pavimento. A caixa de corte nasce em volta do que aparece, com 5 % de folga, e não se ajusta sozinha depois.
 - Resolve com: o Eng. Rodrigo diz se o clique deve escolher também o esmaecido e se o elemento novo deve aparecer
   mesmo com isolamento.

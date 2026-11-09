@@ -47,6 +47,15 @@ def criar(nome: str):
         tipo = janela.pavimentos_do_edificio(janela.nos["Edifícios"].child(0))[1]
         janela.selecionar_na_arvore(tipo.child(0).data())  # Vigas do Tipo
         return janela
+    if nome == "vista3d_corte":                  # I.4: pilar selecionado pela árvore e caixa de corte no térreo
+        janela = criar("vista3d")
+        vista = janela.vista_principal.vista3d
+        e = janela.projeto.edificios[0]
+        janela.selecionar_na_arvore(("pilar", e.id, e.pilares[0].id))
+        caixa = vista.cena.caixa()
+        vista.ajustar_caixa_corte((caixa[0] - 0.5, caixa[1] - 0.5, caixa[2] - 0.5),
+                                  ((caixa[0] + caixa[3]) / 2 + 2.0, caixa[4] + 0.5, caixa[5] * 0.6))
+        return janela
     if nome in ("vista3d", "modelador_3d"):     # I.3: Estrutura 3D na tela inicial e janela 3D do modelador
         from estructo.modelo import Obra, Projeto
         from estructo_ui.janela_principal import JanelaPrincipal

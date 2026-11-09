@@ -6,6 +6,26 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — I.4b: seleção e corte na vista 3D (tela)
+- `Vista3D`: clique (soltar a até 4 px do apertar) escolhe pelo buffer de IDs; Ctrl + clique soma ou tira; clique no
+  vazio limpa. Barra com Ocultar, Isolar, Mostrar tudo e Transparência (agem na seleção desta vista), Plano de corte
+  (horizontal logo acima do topo dos sólidos do pavimento ativo, mantém o de baixo) e Caixa de corte (caixa do que
+  aparece + 5 %); na tela, `vtkImplicitPlaneWidget2` e `vtkBoxWidget2` (sem rotação) movem o corte. Trocar de edifício
+  desliga o corte.
+- Seleção cruzada: árvore → todas as vistas 3D (tela inicial e janelas 3D do modelador); clique no 3D → árvore,
+  inspector e as outras vistas. Laje e abertura ainda não têm nó na árvore: ficam selecionadas no 3D e o inspector
+  mostra o nome. O clique no 3D não troca a vista da tela inicial. Pedido na árvore de um elemento oculto aparece
+  quando "Mostrar tudo".
+- Revisão 1 (reprovada) corrigida: o plano de corte ficava acima do pavimento de cima (o lance do pilar entrava na
+  conta); agora fica 1 cm acima das vigas e lajes do pavimento ativo e acompanha a troca de pavimento (oráculo: tipo
+  2,91, térreo −0,04). Ocultar e isolar deixaram de mexer na seleção do projeto (D-27). A árvore move o item atual junto
+  com a seleção vinda do 3D. Manipuladores testados com interator VTK genérico (plano, caixa, caixa achatada, Off ao
+  fechar). Para a J.2: clique no 3D durante um comando de criação.
+- Captura `docs/capturas/I4-vista3d-selecao-corte.png` (Xvfb + Mesa): P00 selecionado pela árvore em azul e caixa de
+  corte com as alças.
+- Pendente: a barra da vista 3D passa da largura em telas estreitas (os botões de corte vão para a seta de extensão);
+  ícones próprios no lugar dos textos quando a ribbon da vista 3D for desenhada (G02).
+
 ## 09/11/2026 — I.4a: escolha por buffer de IDs, ocultar, isolar, transparência e caixa de corte (sem tela)
 - `RendererVTK.escolher(x, y, raio)`: `vtkHardwareSelector` por triângulo, com o índice do prisma em cada célula do
   lote. Respeita o corte (os planos dos mappers entram no desenho dos IDs), o modo e o ocultar. Sem acerto no pixel,

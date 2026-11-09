@@ -501,3 +501,15 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Resolve com: o Eng. Rodrigo confirma o nome das seções novas e se a janela deve abrir sempre.
 - RESPONDIDA pelo Eng. Rodrigo em 09/11/2026 (19h17–19h20): nome "P01 20x40", "V01 19x55" (tipo, número de dois
   dígitos, dimensões em cm); a janela abre quando o tipo ainda não tem seção definida.
+
+## D-39 — Pilares segmentados na vista do corte (hipóteses adotadas)
+- Data: 09/11/2026. Item: J.1p (pedido do Eng. Rodrigo, exemplo de corte do TQS).
+- O pilar além do plano aparece de (fundo da viga mais baixa do pavimento − 0,60 m) até (nível + 0,60 m); sem viga, o
+  fundo é o próprio nível. O 0,60 m (`corte_rebatido.TRECHO_PILAR`) foi estimado pelo exemplo; não é critério de
+  norma. Onde o pilar continua além desse trecho, a aresta leva o símbolo de interrupção; onde nasce ou acaba dentro
+  dele, a aresta fica reta.
+- Os elementos em vista não escondem as linhas uns dos outros (sem remoção de linhas ocultas); a seção cortada,
+  cheia, fica por cima.
+- A cota do nível vai na ponta da direita do desenho, com o formato da planta (+3,00 m), uma por nível distinto de
+  laje cortada (laje rebaixada ganha a sua).
+- Resolve com: o Eng. Rodrigo confirma o trecho (ou o dá em mm de papel) e o formato da cota.

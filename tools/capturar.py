@@ -179,6 +179,22 @@ def criar(nome: str):
         janela._popup_para_captura, janela._ancora_popup = dialogo, ancora
         janela.statusBar().clearMessage()
         return janela
+    if nome == "planta_corte_vista":           # J.1p: corte do pavimento com a vista além do plano e a cota do nível
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        planta.acoes_corte["completo"].trigger()
+        for p in ((15.0, 1.0), (-1.0, 1.0), (5.0, -0.5)):
+            planta.ponto_escolhido(p)
+        planta.cancelar()
+        planta.cancelar()
+        janela.resize(1600, 900)
+        janela.show()
+        planta.enquadrar()
+        centro = planta.caixa_cortes.center()
+        planta.zoom_em(planta.canvas.mapFromScene(centro), 1.1)
+        planta.canvas.centerOn(centro)
+        return janela
     if nome == "planta_corte_grips":           # J.1h: corte do edifício escolhido, na cor da seleção, com os grips
         janela = criar("planta")
         planta = janela.abas_centrais.currentWidget().plantas["Planta"]

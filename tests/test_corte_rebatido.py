@@ -146,3 +146,68 @@ def test_corte_completo_em_elevacao_e_corte_do_edificio():
     tipo_lido.cortes.append(CortePlanta("C", (0.0, 0.0), (1.0, 0.0), "edificio"))   # letra do edifício e tipo errado
     erros = [p.mensagem for p in validar(lido) if "cortes" in p.caminho]
     assert any("repetido" in m for m in erros) and any("tipo desconhecido" in m for m in erros)
+
+
+def _predio_da_vista():
+    """Oráculo manual (J.1p): Térreo (cota 0, 3 m), Tipo (3 m, 3 m) e Cobertura (6 m). P1 em (2; 2) e P2 em (8; 2),
+    20 × 40 (b ao longo de x), com lances do Térreo à Cobertura (o último vai até 9 m); P3 em (5; 8), fora da vista. No Tipo, V1 de (2; 2) a
+    (8; 2), 20 × 50, topo no nível 3,00 e fundo em 2,50."""
+    from estructo.modelo import Edificio, Pavimento, Pilar, Viga
+    from estructo.modelo.elementos import sincronizar_lances
+    terreo, tipo, cob = Pavimento("Térreo", 0.0, 3.0, "Térreo"), Pavimento("Tipo", 3.0, 3.0, "Tipo"), \
+        Pavimento("Cobertura", 6.0, 3.0, "Cobertura")
+    e = Edificio("Vista", pavimentos=[terreo, tipo, cob])
+    for nome, x, y in (("P1", 2.0, 2.0), ("P2", 8.0, 2.0), ("P3", 5.0, 8.0)):
+        p = Pilar(nome, x=x, y=y, nasce_pavimento_id=terreo.id, morre_pavimento_id=cob.id)
+        sincronizar_lances(e, p)
+        for lc in p.lances:
+            lc.b, lc.h = 0.20, 0.40
+        e.pilares.append(p)
+    tipo.vigas.append(Viga("V1", b=0.20, h=0.50, pontos=[(2.0, 2.0), (8.0, 2.0)]))
+    return e, tipo
+
+
+def test_vista_alem_do_plano_com_pilares_segmentados():
+    """Plano a = (0; 1) → b = (10; 1), profundidade 2 m para a esquerda (+y): a faixa vai de y = 1 a y = 3.
+    - V1 (y de 1,9 a 2,1, x de 2 a 8): u = x − 0, entre 2 e 8 (o eixo vai de ponta a ponta), z de 2,50 a 3,00.
+    - P1: x de 1,9 a 2,1 → u de 1,9 a 2,1. Janela do pilar: fundo = 2,50 − 0,60 = 1,90, topo = 3,00 + 0,60 = 3,60;
+      os lances do Térreo (0 a 3) e do Tipo (3 a 6) têm a mesma seção e viram um trecho de 1,90 a 3,60, interrompido
+      embaixo (continua até 0) e em cima (continua até 6). P2: o mesmo em u de 7,9 a 8,1. P3 (y = 8) fica fora."""
+    e, tipo = _predio_da_vista()
+    vista = cr.vista_alem_do_plano(e, tipo.id, (0.0, 1.0), (10.0, 1.0), 2.0)
+    por_nome = {}
+    nomes = {p.id: p.nome for p in e.pilares} | {v.id: v.nome for v in tipo.vigas}
+    for x in vista:
+        por_nome.setdefault(nomes[x.elemento_id], []).append(x)
+    assert set(por_nome) == {"V1", "P1", "P2"}
+    (v1,) = por_nome["V1"]
+    assert (v1.u0, v1.u1, v1.z0, v1.z1) == pytest.approx((2.0, 8.0, 2.5, 3.0), abs=1e-6)
+    for nome, u in (("P1", 2.0), ("P2", 8.0)):
+        (p,) = por_nome[nome]
+        assert (p.u0, p.u1, p.z0, p.z1) == pytest.approx((u - 0.1, u + 0.1, 1.9, 3.6), abs=1e-6)
+        assert p.quebra_baixo and p.quebra_cima
+    # profundidade menor que a distância ao pilar (y = 1 a 1,5): nada aparece
+    assert cr.vista_alem_do_plano(e, tipo.id, (0.0, 1.0), (10.0, 1.0), 0.5) == []
+
+
+def test_pilar_que_morre_no_nivel_sem_interrupcao_em_cima():
+    """P1 com o último lance no Tipo (morre no Tipo: chega à planta da Cobertura, cota 6, e acaba). Na Cobertura, o
+    trecho vai de 6 − 0,6 = 5,40 (sem viga, o fundo é o próprio nível) até 6,00, interrompido só embaixo."""
+    from estructo.modelo.elementos import sincronizar_lances
+    e, tipo = _predio_da_vista()
+    cob = e.pavimentos[2]
+    p1 = e.pilares[0]
+    p1.morre_pavimento_id = tipo.id
+    sincronizar_lances(e, p1)
+    for lc in p1.lances:
+        lc.b, lc.h = 0.20, 0.40
+    vista = [x for x in cr.vista_alem_do_plano(e, cob.id, (0.0, 1.0), (10.0, 1.0), 2.0)
+             if x.elemento_id == e.pilares[0].id]
+    (p,) = vista
+    assert (p.z0, p.z1) == pytest.approx((5.4, 6.0)) and p.quebra_baixo and not p.quebra_cima
+
+
+def test_niveis_das_lajes_cortadas():
+    s = [cr.SecaoRebatida("L1", "Laje", 0, 1, 2.9, 3.0, ()), cr.SecaoRebatida("L2", "Laje", 1, 2, 2.75, 2.85, ()),
+         cr.SecaoRebatida("V1", "Viga", 0, 1, 2.5, 3.0, ()), cr.SecaoRebatida("L3", "Laje", 2, 3, 2.9, 3.0004, ())]
+    assert cr.niveis_das_lajes(s) == [3.0, 2.85]

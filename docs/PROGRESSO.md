@@ -6,6 +6,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.1p: vista além do plano e cota do nível no corte do pavimento
+- Pedidos do Eng. Rodrigo (20h02, com exemplo de corte do TQS): segmentar os pilares da vista além do plano e mostrar
+  a cota do nível da laje.
+- `corte_rebatido.vista_alem_do_plano`: vigas do pavimento e pilares que tocam a faixa entre o plano e a profundidade,
+  projetados no plano (trecho em u pela interseção da base com a faixa, Clipper). O pilar fica entre o fundo da viga
+  mais baixa − 0,60 m e o nível + 0,60 m, com interrupção onde continua (hipótese D-39); lances de mesma seção viram
+  um trecho só (pilar que nasce sobre viga também entra; pré-filtro em planta). `niveis_das_lajes`: níveis distintos
+  do topo das lajes cortadas. Pendente (revisão): lajes além do plano em vista, a confirmar com a D-39.
+- Planta: no corte "completo" com profundidade, os elementos em vista vão em contorno fino sob a seção cheia; a cota do
+  nível (linha tracejada, triângulo, "+3,00 m") fica na ponta da direita; o afastamento da planta conta a vista.
+- Renderizado e plano no 3D ficam no J.1q.
+- Testes: `tests/test_corte_rebatido.py` (oráculo manual, 3) e `tests/test_cortes_edicao.py` (1). Captura
+  `docs/capturas/J.1p-corte-vista.png`.
+
 ## 09/11/2026 — J.1h: corte da planta, escolher, apagar e editar pelos grips
 - O clique na linha, na letra, na seção ou na caixa de escopo escolhe o corte (`_ident_do_item`); o corte escolhido
   fica na cor da seleção e o inspector mostra "Corte A".

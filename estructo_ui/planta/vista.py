@@ -159,7 +159,7 @@ def _triangulo_do_canto(contorno, canto) -> QPainterPath:
     return caminho
 
 
-ITENS_DO_CORTE = ("corte", "interrupcao", "escopo_corte", "linha_corte", "titulo_corte")
+ITENS_DO_CORTE = ("corte", "interrupcao", "escopo_corte", "linha_corte", "titulo_corte", "vista_corte", "nivel_corte")
 
 
 def _ident_do_item(item) -> str:
@@ -648,7 +648,7 @@ class VistaPlanta(QWidget):
             item.setPen(caneta)
             if cheio:
                 item.setBrush(QColor(cores["morre"]))
-            item.setZValue(Z["Pilar"] + (0.2 if cheio else 0.25))
+            item.setZValue(Z["Pilar"] + (0.2 if cheio else 0.15 if tipo_item == "vista_corte" else 0.25))
             item.setData(1, tipo_item)
             item.setData(2, corte_id)
             self.cena.addItem(item)
@@ -676,19 +676,67 @@ class VistaPlanta(QWidget):
                 # alinhado com a planta e paralelo à linha de corte, do lado oposto ao da vista (Eng. Rodrigo)
                 cantos = [(caixa.left(), caixa.top()), (caixa.right(), caixa.top()),
                           (caixa.left(), caixa.bottom()), (caixa.right(), caixa.bottom())]
-                fora, dist = cr.fora_da_planta(secoes, a, b, cota, cantos, margem)
-                for x in fora:
-                    poligono(list(x.contorno), grossa, True, "corte", corte.id)
+                vista = (cr.vista_alem_do_plano(self.edificio, pav.id, a, b, corte.profundidade)
+                         if corte.profundidade > 0 else [])
+                fora, dist = cr.fora_da_planta(secoes, a, b, cota, cantos, margem,
+                                               max([x.z1 - cota for x in vista] + [0.0]))
                 comp = math.dist(a, b)
                 d = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp)
                 n = (-d[1], d[0])
+                desloc = (-n[0] * dist, -n[1] * dist)
+
+                def no_desenho(u, z, desloc=desloc, a=a, b=b):
+                    x, y = cr.rebater(a, b, u, z, cota)
+                    return x + desloc[0], y + desloc[1]
+                # J.1p: o que está além do plano, em vista (contorno fino); pilares segmentados com interrupção
+                e = pl.altura_no_modelo(1.5, self.escala_vista)
+                vistos = []
+                for x in vista:
+                    for borda in self._bordas_da_vista(x, e):
+                        vistos.append([no_desenho(u, z) for u, z in borda])
+                for pontos in vistos:
+                    poligono(pontos, fina, False, "vista_corte", corte.id)
+                for x in fora:
+                    poligono(list(x.contorno), grossa, True, "corte", corte.id)
+                # pedido de 09/11/2026: a cota do nível de cada laje cortada, linha tracejada com o triângulo
+                if secoes:
+                    u_ini = min([x.u0 for x in secoes] + [x.u0 for x in vista])
+                    u_fim = max([x.u1 for x in secoes] + [x.u1 for x in vista])
+                    sobra = pl.altura_no_modelo(12.0, self.escala_vista)
+                    tri = pl.altura_no_modelo(1.6, self.escala_vista)
+                    # a marca fica na ponta da direita do desenho (como no exemplo), qualquer que seja o sentido a → b
+                    s_u = 1.0 if d[0] > 1e-9 or (abs(d[0]) <= 1e-9 and d[1] < 0) else -1.0
+                    ini, fim = (u_ini, u_fim) if s_u > 0 else (u_fim, u_ini)
+                    for nivel in cr.niveis_das_lajes(secoes):
+                        linha_nivel = [no_desenho(ini - s_u * sobra * 0.3, nivel),
+                                       no_desenho(fim + s_u * sobra, nivel)]
+                        poligono(linha_nivel, escopo, False, "nivel_corte", corte.id)
+                        vistos.append(linha_nivel + [no_desenho(fim + s_u * sobra, nivel + tri * 4)])
+                        ponta = fim + s_u * sobra * 0.7
+                        triangulo = [no_desenho(ponta, nivel), no_desenho(ponta - tri * 0.6, nivel + tri),
+                                     no_desenho(ponta + tri * 0.6, nivel + tri)]
+                        marca = QGraphicsPathItem(QPainterPath())
+                        caminho_t = QPainterPath()
+                        caminho_t.addPolygon(QPolygonF([QPointF(*q) for q in triangulo]))
+                        caminho_t.closeSubpath()
+                        marca.setPath(caminho_t)
+                        marca.setPen(QPen(Qt.PenStyle.NoPen))
+                        marca.setBrush(QColor(cores["nivel_corte"]) if "nivel_corte" in cores else QColor("#d03030"))
+                        marca.setZValue(Z["Pilar"] + 0.25)
+                        marca.setData(1, "nivel_corte")
+                        marca.setData(2, corte.id)
+                        self.cena.addItem(marca)
+                        self.itens_corte.append((marca, None, marca.brush()))
+                        texto(self._nivel(nivel), no_desenho(ponta, nivel + tri * 2.6), pl.ALTURAS_TEXTO_MM["nivel"],
+                              corte.id, "nivel_corte")
                 umeio = (min(x.u0 for x in secoes) + max(x.u1 for x in secoes)) / 2
-                recuo = dist - (min(x.z0 for x in secoes) - cota) + margem * 0.6     # além da base da seção
+                recuo = dist - (min([x.z0 for x in secoes] + [x.z0 for x in vista]) - cota) + margem * 0.6
                 centro = (a[0] + d[0] * umeio - n[0] * recuo, a[1] + d[1] * umeio - n[1] * recuo)
                 texto(f"CORTE {corte.titulo}-{corte.titulo}", centro, pl.ALTURAS_TEXTO_MM["titulo"], corte.id,
                       "titulo_corte")
                 # retângulo nulo some no united do Qt: a caixa sai do polígono de todos os cantos (revisor M1)
-                ocupado = QPolygonF([QPointF(*q) for x in fora for q in x.contorno]).boundingRect().united(
+                ocupado = QPolygonF([QPointF(*q) for x in fora for q in x.contorno]
+                                    + [QPointF(*q) for pontos in vistos for q in pontos]).boundingRect().united(
                     QRectF(QPointF(*centro), QPointF(*centro)).adjusted(-margem, -margem, margem, margem))
                 self.caixa_cortes = ocupado if self.caixa_cortes is None else self.caixa_cortes.united(ocupado)
                 caixa = caixa.united(ocupado)                    # o próximo corte completo vai além deste
@@ -731,6 +779,23 @@ class VistaPlanta(QWidget):
                 texto(corte.titulo, (p[0] + d[0] * sentido * folga + n[0] * traco,
                                      p[1] + d[1] * sentido * folga + n[1] * traco),
                       pl.ALTURAS_TEXTO_MM["eixo"], corte.id, "titulo_corte")
+
+    @staticmethod
+    def _bordas_da_vista(x, e: float) -> list[list[tuple[float, float]]]:
+        """Linhas (u, z) do elemento visto além do plano (J.1p): os lados e, onde o pilar continua, a aresta trocada
+        pelo símbolo de interrupção (zigue-zague de amplitude e, um pouco além dos lados, como no exemplo do Eng.
+        Rodrigo de 09/11/2026)."""
+        u0, u1, z0, z1 = x.u0, x.u1, x.z0, x.z1
+        largura = u1 - u0
+
+        def quebra(z: float) -> list[tuple[float, float]]:
+            m = (u0 + u1) / 2
+            return [(u0 - e, z), (m - largura * 0.15, z), (m - largura * 0.05, z + e), (m + largura * 0.05, z - e),
+                    (m + largura * 0.15, z), (u1 + e, z)]
+        bordas = [[(u0, z0), (u0, z1)], [(u1, z0), (u1, z1)]]
+        bordas.append(quebra(z0) if x.quebra_baixo else [(u0, z0), (u1, z0)])
+        bordas.append(quebra(z1) if x.quebra_cima else [(u0, z1), (u1, z1)])
+        return bordas
 
     def _desenhar_vazios(self) -> None:
         """Painel fechado por vigas sem laje: X fino em azul, de canto a canto (como no TQS); não pega clique."""

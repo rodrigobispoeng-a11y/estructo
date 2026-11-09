@@ -20,6 +20,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget
 
 from estructo.cena3d import MODOS, CaixaCorte, Cena3D, PlanoCorte
+from estructo.estilo3d import EstiloVisualizacao
 from estructo_ui.tema import CORES
 from estructo_ui.vista3d.renderer_vtk import RendererVTK
 
@@ -59,6 +60,10 @@ class Vista3D(QWidget):
     cameraMudou = Signal()
     elementoClicado = Signal(str, bool)      # ID do elemento ("" = vazio) e se é Ctrl + clique
     abrirEmJanela = Signal()                 # I.6: pedir a vista 3D em janela própria (VIS-05)
+    pedirEstilos = Signal(object)            # I.6d: abrir Estilos de visualização para esta vista (VIS-07)
+    # estilo do projeto aberto (I.6c/I.6d): a janela principal troca ao abrir projeto e ao aplicar a caixa Estilos;
+    # toda vista nova e toda remontagem usam este
+    estilo_projeto = EstiloVisualizacao()
 
     def __init__(self, parent: QWidget | None = None, fundo_escuro: bool = False) -> None:
         super().__init__(parent)
@@ -123,6 +128,13 @@ class Vista3D(QWidget):
         menu.addAction("Todas as cores originais", self.limpar_cores)
         self.cor.setMenu(menu)
         self.barra.addWidget(self.cor)
+        self.estilos = QToolButton()
+        self.estilos.setText("Estilos")
+        self.estilos.setToolTip("Estilos de visualização: cor e transparência por tipo, dos selecionados e de todo o "
+                                "modelo; preenchimento e hachura da seção cortada")
+        self.estilos.setObjectName("vista3d_estilos")
+        self.estilos.clicked.connect(lambda: self.pedirEstilos.emit(self))
+        self.barra.addWidget(self.estilos)
         self.barra.addSeparator()
         self.plano_corte = QToolButton()
         self.plano_corte.setText("Plano de corte")
@@ -172,6 +184,7 @@ class Vista3D(QWidget):
         self.janela = janela
         self.renderer = RendererVTK(janela, ssao=self.na_tela)
         self.cena = Cena3D(self.renderer)
+        self.cena.definir_estilo(Vista3D.estilo_projeto)
         self.definir_fundo_escuro(fundo_escuro)
         self.cubo = None
         if self.interator is not None:
@@ -434,6 +447,8 @@ class Vista3D(QWidget):
         if edificio is not self.cena.edificio:          # o corte era do outro edifício
             for botao in (self.plano_corte, self.caixa_corte):
                 botao.setChecked(False)
+        if self.cena.estilo != Vista3D.estilo_projeto:
+            self.cena.definir_estilo(Vista3D.estilo_projeto)
         self.cena.carregar(edificio)
         if modo is not None:
             self.modo.blockSignals(True)

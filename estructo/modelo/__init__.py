@@ -21,6 +21,7 @@ from estructo.modelo.vento import Vento, validar_vento
 from estructo.modelo.elementos import Abertura, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.titulos import PadraoTitulo, padroes_iniciais
 from estructo.vistas import ModeloVista, modelos_iniciais, validar_modelos
+from estructo.estilo3d import EstiloVisualizacao
 from estructo.criterios import POR_CHAVE as POR_CHAVE_CRITERIO
 from estructo.funcionalidades import OBRIGATORIAS as FUNCIONALIDADES_OBRIGATORIAS
 from estructo.funcionalidades import PADRAO_PROJETO_NOVO as PADRAO_FUNCIONALIDADES
@@ -398,6 +399,8 @@ class Projeto:
     modelos_vista: list[ModeloVista] = field(default_factory=modelos_iniciais)
     # critérios da distribuição de pranchas (D.2O.3, DOC-05); o algoritmo vem no G11A
     criterios_pranchas: CriteriosPranchas = field(default_factory=CriteriosPranchas)
+    # estilo de visualização do 3D (I.6c/I.6d, VIS-06 e VIS-07): cor e transparência por tipo, seção cortada
+    estilo_3d: EstiloVisualizacao = field(default_factory=EstiloVisualizacao)
     revisao: int = 0
     id: str = field(default_factory=novo_id)
 
@@ -434,6 +437,10 @@ def validar(projeto: Projeto) -> list[Problema]:
         p.append(Problema(AVISO, "obra.autores", "Nenhum autor informado."))
     p.extend(Problema(ERRO, f"criterios_pranchas.{campo}", f"Critérios de pranchas: {m}")
              for campo, m in validar_criterios_pranchas(projeto.criterios_pranchas))
+    if not isinstance(projeto.estilo_3d, EstiloVisualizacao):
+        p.append(Problema(ERRO, "estilo_3d", "Estilo de visualização 3D inválido."))
+    else:
+        p.extend(Problema(ERRO, "estilo_3d", m) for m in projeto.estilo_3d.validar())
     if projeto.norma not in PERFIS_NORMA:
         p.append(Problema(ERRO, "norma", f"Norma desconhecida: {projeto.norma}."))
     for nome in ("norte", "origem_x", "origem_y", "cota_referencia"):

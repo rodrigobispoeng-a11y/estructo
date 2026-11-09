@@ -57,6 +57,34 @@ def criar(nome: str):
         janela.selecionar_na_arvore(janela.nos["Edifícios"].child(0).data())
         janela.statusBar().clearMessage()
         return janela
+    if nome == "vista3d_secao":                  # I.6c: caixa de corte com as seções cheias e hachuradas
+        from estructo.cena3d import Camera
+        janela = criar("exemplo_3d")
+        propria = janela.abrir_vista3d_em_janela()
+        propria.resize(1400, 850)
+        vista = propria.vista
+        vista.ajustar_caixa_corte((-1.0, -1.0, -1.5), (9.6, 12.5, 4.6))
+        vista.cena.camera = Camera((7.0, 5.0, 3.2), (14.5, -3.5, 10.0), (0.0, 0.0, 1.0), False)
+        vista.renderer.definir_camera(vista.cena.camera)
+        vista.desenhar()
+        janela.hide()
+        return propria
+    if nome == "vista3d_secao_detalhe":         # I.6c: de perto, pilar e viga cortados com a hachura
+        from estructo.cena3d import Camera
+        propria = criar("vista3d_secao")
+        vista = propria.vista
+        vista.cena.camera = Camera((4.5, 0.6, 4.3), (6.3, -1.6, 6.0), (0.0, 0.0, 1.0), False)
+        vista.renderer.definir_camera(vista.cena.camera)
+        vista.desenhar()
+        return propria
+    if nome == "estilos_3d":                     # I.6d: caixa Estilos de visualização
+        from estructo_ui.janelas.estilos_3d import JanelaEstilos3D
+        propria = criar("vista3d_secao")
+        janela = propria.parent() or propria
+        caixa = JanelaEstilos3D(propria.vista.cena.estilo, propria.vista, propria)
+        caixa.abas.setCurrentIndex(1)
+        janela.hide()
+        return caixa
     if nome == "vista3d_cor":                    # I.6: janela própria com pilares em cor e lajes transparentes
         janela = criar("vista3d")
         e = janela.projeto.edificios[0]

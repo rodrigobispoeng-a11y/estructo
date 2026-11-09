@@ -11,6 +11,7 @@ identificadas como "em construção".
 """
 from __future__ import annotations
 
+import copy
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -212,6 +213,9 @@ class JanelaPrincipal(QMainWindow):
             botao.clicked.connect(lambda _=False, i=id_: self.registro.executar(i))
 
         # Centro: aba Início (vista do item escolhido) + uma aba por editor aberto (ADR-0003 rev. 2)
+        from estructo.estilo3d import EstiloVisualizacao as _Estilo
+        from estructo_ui.vista3d.widget import Vista3D as _Vista3D
+        _Vista3D.estilo_projeto = _Estilo()          # outra janela ou projeto anterior não passa o estilo
         self.vista_principal = VistaPrincipal()
         self.vista_principal.abrirEditor.connect(self.abrir_editor)
         # I.4: seleção cruzada árvore ↔ vistas 3D (lajes e aberturas ainda não estão na árvore: ficam à parte)
@@ -220,6 +224,7 @@ class JanelaPrincipal(QMainWindow):
         self._do_3d = False
         self.vista_principal.elementoClicado.connect(self._ao_clicar_no_3d)
         self.vista_principal.abrirEmJanela.connect(self.abrir_vista3d_em_janela)
+        self.vista_principal.pedirEstilos.connect(self.editar_estilos_3d)
         self.janelas_3d: list = []           # I.6: vistas 3D em janela própria (VIS-05)
         self.vista_principal.definir_fundo_escuro(self.preferencias.vista_escura)
         self.abas_centrais = QTabWidget()
@@ -641,6 +646,7 @@ class JanelaPrincipal(QMainWindow):
         pav = self.pavimento_atual if any(p.id == self.pavimento_atual for p in edificio.pavimentos) else None
         janela = JanelaVista3D(edificio, pav, self.vista_principal.fundo_escuro)
         janela.vista.elementoClicado.connect(self._ao_clicar_no_3d)
+        janela.vista.pedirEstilos.connect(self.editar_estilos_3d)
         janela.vista.selecionar(self._selecao_3d)
         janela.fechada.connect(lambda j: self.janelas_3d.remove(j) if j in self.janelas_3d else None)
         self.janelas_3d.append(janela)
@@ -946,10 +952,35 @@ class JanelaPrincipal(QMainWindow):
             if isinstance(aba, EditorEmConstrucao):
                 aba.aplicar_diferenca(diferenca)
 
+    def editar_estilos_3d(self, vista=None) -> None:
+        """Estilos de visualização (I.6c/I.6d, VIS-06 e VIS-07): o estilo por tipo e o da seção cortada ficam no
+        projeto (pilha das configurações, MOD-21); a cor e a transparência dos selecionados agem na vista que pediu."""
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        from estructo_ui.janelas.estilos_3d import JanelaEstilos3D, SubstituirEstilo3D
+        janela = JanelaEstilos3D(self.projeto.estilo_3d, vista, self)
+        self._janela_estilos = janela
+        if janela.exec() and janela.estilo != self.projeto.estilo_3d:
+            self._configurar(SubstituirEstilo3D(self.projeto, janela.estilo))
+
+    def _aplicar_estilo_3d(self) -> None:
+        """Estilo do projeto em todas as vistas 3D abertas: só os lotes afetados mudam (quem chama ainda pode
+        remontar a cena por outro motivo, como o `_recarregar_3d`)."""
+        from estructo.estilo3d import EstiloVisualizacao
+        from estructo_ui.vista3d.widget import Vista3D
+        estilo = self.projeto.estilo_3d if self.projeto is not None else EstiloVisualizacao()
+        Vista3D.estilo_projeto = copy.deepcopy(estilo)
+        for vista in self._vistas_3d():
+            if vista.cena.estilo != estilo:
+                vista.cena.definir_estilo(Vista3D.estilo_projeto)
+                vista.desenhar()
+
     def _recarregar_3d(self, _indice: int = 0) -> None:
         """Configuração mudou (plantas, cotas, edifício trocado): as vistas 3D remontam a cena."""
         if not shiboken6.isValid(self.vista_principal):
             return
+        self._aplicar_estilo_3d()
         self.vista_principal.recarregar_modelo()
         for janela in list(self.janelas_3d):       # janela própria: remonta, ou fecha se o edifício saiu do projeto
             if not shiboken6.isValid(janela):
@@ -1296,6 +1327,7 @@ class JanelaPrincipal(QMainWindow):
                                         self.arranjo_modelador(), self._fonte_3d)
             editor.elementoClicado.connect(self._ao_clicar_no_3d)
             editor.abrirEmJanela.connect(self.abrir_vista3d_em_janela)
+            editor.pedirEstilos.connect(self.editar_estilos_3d)
             for vista in editor.vistas3d.values():
                 vista.selecionar(self._selecao_3d)
             rotulo = f"{'Modelador' if alvo.modelador else alvo.titulo} • {alvo.local}" if alvo.local else alvo.editor

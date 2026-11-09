@@ -47,11 +47,17 @@ para teste; para gerar de novo: `.venv\Scripts\python -m tools.exemplo_3d`.
 - [ ] Com uma viga selecionada, Ocultar a tira só desta vista; a árvore continua com ela. Mostrar tudo a devolve.
 - [ ] Isolar mostra só os selecionados. Transparência deixa a laje translúcida, e a viga atrás continua clicável.
 - [ ] Cor › Escolher cor… pinta os selecionados. Cor original volta à cor do tipo.
+- [ ] **Estilos** (barra 3D): na aba Elementos, mude a cor e a transparência de um tipo e dê OK: todas as vistas
+  mudam, e um pilar novo já nasce com a cor. "Aplicar a todos" põe a mesma cor e transparência nos três tipos.
+  Com elementos selecionados, "Aplicar cor" e "Aplicar transparência" valem só nesta vista. Salve, feche e abra o
+  projeto: o estilo volta igual.
 
 **5. Cortes**
 - [ ] Plano de corte: o 3D corta 1 cm acima do pavimento ativo. Arraste o plano: o corte acompanha. Troque o
   pavimento ativo: o plano vai junto.
 - [ ] Caixa de corte: arraste uma face da caixa; o que fica fora some. Clique num elemento cortado: ele é escolhido.
+- [ ] Os pilares, vigas e lajes cortados aparecem com a seção cheia e hachurada. Em Estilos › Seção cortada, troque o
+  preenchimento, a hachura (diagonal, cruzada, concreto…), a cor e o espaçamento: a seção muda junto.
 
 **6. Edição e desfazer com o 3D aberto**
 - [ ] No painel Propriedades, mude a altura de uma viga: o 3D muda na hora. `Ctrl+Z` volta.
@@ -61,7 +67,7 @@ para teste; para gerar de novo: `.venv\Scripts\python -m tools.exemplo_3d`.
 - [ ] Botão **Janela própria** na barra 3D: abre uma janela separada. Leve-a para outro monitor. A seleção vai e
   volta entre ela e a árvore. Fechar o Estructo fecha a janela própria junto.
 
-**8. Decisões D-25 a D-28** (tabela da seção 2 do `G02-ACEITE.md`): responda a cada uma, ou "mantém".
+**8. Decisões D-25 a D-29** (tabela da seção 2 do `G02-ACEITE.md`): responda a cada uma, ou "mantém".
 
 ### H.6 — Aceite do G01 (domínio, desfazer, revisões e arquivo de projeto)
 

@@ -226,7 +226,10 @@ def test_visibilidade_refaz_so_os_lotes_afetados_e_caixa_de_corte(renderer):
     cena.definir_transparencia([laje])
     assert renderer.atualizar() == 1                            # só o lote da laje do térreo
     assert set(renderer.lote_transparente.prismas) == {p.id for p in cena.por_elemento[laje]}
-    assert renderer.lote_transparente.solido.GetProperty().GetOpacity() == pytest.approx(0.35)
+    # VIS-07: a opacidade vai por elemento no canal alfa (0,35 · 255 = 89,25 → 89), não na propriedade do ator
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    rgba = vtk_to_numpy(renderer.lote_transparente.solido.GetMapper().GetInput().GetCellData().GetScalars())
+    assert rgba.shape[1] == 4 and (rgba[:, 3] == 89).all()
     cena.cortar(CaixaCorte((0.0, 0.0, -1.0), (5.0, 4.0, 2.0)))
     for lote in (*renderer.lotes.values(), renderer.lote_transparente):
         if lote.solido is not None:
@@ -284,7 +287,7 @@ def test_cor_por_elemento_pinta_so_os_triangulos_dele_e_refaz_so_o_lote(renderer
 
 def test_cor_por_elemento_vale_no_lote_transparente(renderer):
     """Oráculo: laje do térreo transparente e pintada de azul; o lote transparente refaz com todos os triângulos
-    da laje em (0, 0, 255) e a opacidade continua 0,35."""
+    da laje em (0, 0, 255) e o alfa continua 0,35."""
     from vtkmodules.util.numpy_support import vtk_to_numpy
     e, cena, pilar, viga, laje = _cena_topo(renderer)
     cena.definir_transparencia([laje])
@@ -293,5 +296,88 @@ def test_cor_por_elemento_vale_no_lote_transparente(renderer):
     renderer.atualizar()
     tr = renderer.lote_transparente.solido
     rgb = vtk_to_numpy(tr.GetMapper().GetInput().GetCellData().GetScalars())
-    assert len(rgb) > 0 and (rgb == [0, 0, 255]).all()
-    assert tr.GetProperty().GetOpacity() == pytest.approx(0.35)
+    assert len(rgb) > 0 and (rgb == [0, 0, 255, 89]).all()       # alfa 0,35 · 255 → 89 (VIS-07)
+
+
+def _area_da_malha(poly):
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    pts = vtk_to_numpy(poly.GetPoints().GetData())
+    tri = vtk_to_numpy(poly.GetPolys().GetConnectivityArray()).reshape(-1, 3)
+    v = pts[tri]
+    return float(np.linalg.norm(np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0]), axis=1).sum() / 2)
+
+
+def test_secao_cortada_preenchida_no_plano_e_na_caixa(renderer):
+    """VIS-06. Plano horizontal em z = 1,5 (fica o de baixo): só o lance do pilar no térreo é cortado; a seção tem
+    área 0,20 · 0,40 = 0,080 m², fica em z = 1,5, tem a hachura do estilo e escolhe o pilar no clique."""
+    from estructo.cena3d import CaixaCorte
+    from estructo.estilo3d import EstiloVisualizacao
+    e, cena, pilar, viga, laje = _cena_topo(renderer)
+    cena.cortar(PlanoCorte((0.0, 0.0, 1.5), (0.0, 0.0, -1.0)))
+    renderer.desenhar()
+    assert len(renderer.lotes_corte) == 1
+    lote = renderer.lotes_corte[0]
+    poly = lote.solido.GetMapper().GetInput()
+    assert _area_da_malha(poly) == pytest.approx(0.080, abs=1e-9)
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    assert np.allclose(vtk_to_numpy(poly.GetPoints().GetData())[:, 2], 1.5)
+    assert set(lote.elementos) == {pilar} and lote.solido.GetTexture() is not None
+    assert poly.GetPointData().GetTCoords() is not None
+    assert lote.solido.GetMapper().GetClippingPlanes() is None or \
+        lote.solido.GetMapper().GetClippingPlanes().GetNumberOfItems() == 0     # o próprio plano não corta a seção
+    assert renderer.escolher(*_tela(renderer, (1.0, 2.0, 1.5)), raio=0) == pilar
+    # sem hachura: só a cor de preenchimento
+    estilo = EstiloVisualizacao()
+    estilo.corte.hachura, estilo.corte.preenchimento = "Sem hachura", (0.9, 0.1, 0.1)
+    cena.definir_estilo(estilo)
+    renderer.atualizar()
+    cap = renderer.lotes_corte[0].solido
+    assert cap.GetTexture() is None and cap.GetProperty().GetColor() == pytest.approx((0.9, 0.1, 0.1))
+    # oculto não tem seção; esmaecido também não
+    cena.ocultar([pilar])
+    renderer.atualizar()
+    assert renderer.lotes_corte == []
+    cena.mostrar_tudo()
+    # caixa: cada face com seção é recortada pelas outras cinco
+    cena.cortar(CaixaCorte((0.5, 1.5, -1.0), (0.95, 2.5, 10.0)))
+    renderer.desenhar()
+    assert renderer.lotes_corte
+    for lote in renderer.lotes_corte:
+        assert lote.solido.GetMapper().GetClippingPlanes().GetNumberOfItems() == 5
+    assert any(pilar in lote.elementos for lote in renderer.lotes_corte)
+    # tipo transparente pelo estilo também mostra só o corte (D-29)
+    cena.cortar(PlanoCorte((0.0, 0.0, 1.5), (0.0, 0.0, -1.0)))
+    estilo = EstiloVisualizacao()
+    estilo.opacidades["Pilar"] = 0.5
+    cena.definir_estilo(estilo)
+    renderer.atualizar()
+    assert renderer.lotes_corte == []
+    cena.cortar(None)
+    renderer.atualizar()
+    assert renderer.lotes_corte == []
+
+
+def test_estilo_cor_e_opacidade_por_tipo(renderer):
+    """VIS-07: cor do tipo refaz só os lotes desse tipo (pilar no térreo e no tipo = 2); a opacidade do tipo muda só a
+    propriedade do ator, sem refazer."""
+    from estructo.estilo3d import EstiloVisualizacao
+    e, cena, pilar, viga, laje = _cena_topo(renderer)
+    estilo = EstiloVisualizacao()
+    estilo.cores["Pilar"] = (1.0, 0.0, 0.0)
+    estilo.opacidades["Viga"] = 0.5
+    cena.definir_estilo(estilo)
+    assert renderer.atualizar() == 2
+    lote_pilar = next(l for k, l in renderer.lotes.items() if k[1] == "Pilar")
+    assert lote_pilar.solido.GetProperty().GetColor() == pytest.approx((1.0, 0.0, 0.0))
+    lote_viga = next(l for k, l in renderer.lotes.items() if k[1] == "Viga")
+    assert lote_viga.solido.GetProperty().GetOpacity() == pytest.approx(0.5)
+    estilo.opacidades["Viga"] = 1.0           # o renderer guarda uma cópia: mudar o objeto não muda a vista
+    assert lote_viga.solido.GetProperty().GetOpacity() == pytest.approx(0.5)
+    # transparência por elemento com grau próprio (canal alfa): 0,6 · 255 = 153
+    cena.definir_transparencia([laje], opacidade=0.6)
+    renderer.atualizar()
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    rgba = vtk_to_numpy(renderer.lote_transparente.solido.GetMapper().GetInput().GetCellData().GetScalars())
+    assert (rgba[:, 3] == 153).all()
+    with pytest.raises(ValueError):
+        cena.definir_transparencia([laje], opacidade=0.0)

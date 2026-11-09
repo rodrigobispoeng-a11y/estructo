@@ -123,6 +123,25 @@ def criar(nome: str):
         janela.colar()
         planta.mover_cursor(planta.canvas.mapFromScene(p6.x + 2.5, p6.y + 2.0).toPointF())
         return janela
+    if nome == "planta_laje_vazio":             # J.2e (PLA-27): vazio confirmado, título da laje seguindo o cursor
+        from estructo.geometria import poligonos as pg
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        janela.resize(1600, 900)
+        janela.show()
+        planta.enquadrar()
+        tipo = next(p for p in planta.edificio.pavimentos if p.id == planta.pavimento_ativo)
+        tipo.lajes = [lj for lj in tipo.lajes if lj.nome != "L4"]          # abre um vazio onde estava a L4
+        planta.redesenhar()
+        janela.iniciar_comando("modelagem.laje")
+        janela.barra_opcoes.campos["h"].definir_valor(0.12)
+        if planta.vazios:
+            c = pg.centroide(planta.vazios[0])
+            planta.ponto_escolhido(c)
+            planta.confirmar_vazio()
+            planta.mover_cursor(planta.canvas.mapFromScene(c[0] + 0.6, c[1] - 0.4).toPointF())
+        return janela
     if nome == "planta_ponto_fixo":             # J.1k: pilar P6 com o canto 1 fixo (triângulo vermelho, PLA-47)
         from estructo.modelo import comandos as cm
         janela = criar("planta")

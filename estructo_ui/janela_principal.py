@@ -46,6 +46,7 @@ from estructo_ui.navegador import (
 )
 from estructo.modelo import biblioteca
 from estructo.modelo.comandos import ComandoRecusado, Historico, criar
+from estructo import planta as pl
 from estructo.modelo import elementos as el
 from estructo_ui.janelas.biblioteca import JanelaAplicarBiblioteca, SubstituirPorBiblioteca
 from estructo_ui import preferencias as pref
@@ -752,6 +753,7 @@ class JanelaPrincipal(QMainWindow):
         planta.colarPedido.connect(lambda ponto, p=planta: self._colar(p, ponto))
         planta.textoComando.connect(self._letra_para_linha)
         planta.elementoLancado.connect(self._lancar)
+        planta.lajeLancada.connect(lambda contorno, pos, p=planta: self._lancar_laje(p, contorno, pos))
         planta.teclaLancamento.connect(self._tecla_lancamento)
         planta.lancamentoEncerrado.connect(lambda: self.barra_opcoes.cancelar() if self.barra_opcoes.ativo else None)
         planta.selecionar(self._selecao_3d)
@@ -1050,6 +1052,8 @@ class JanelaPrincipal(QMainWindow):
         valores = self.barra_opcoes.valores()
         secao = next((s for s in self.projeto.secoes if s.id == valores.get("secao")), None)
         b, h = (secao.parametros.get("b"), secao.parametros.get("h")) if secao and secao.forma == "retangular" else (None, None)
+        if self.barra_opcoes.comando == "modelagem.laje":
+            return {"h": valores.get("h")}
         if self.barra_opcoes.comando == "modelagem.pilar":
             padrao = el.LancePilar("")
             return {"b": b or padrao.b, "h": h or padrao.h, "angulo": valores.get("angulo") or 0.0,
@@ -1082,6 +1086,31 @@ class JanelaPrincipal(QMainWindow):
             criado = self.inserir_viga(ajustar_viga, selecionar=False)
         if criado is not None:
             self.statusBar().showMessage(f"{criado.nome} lançado; clique para o próximo (Esc encerra)", 4000)
+
+    def _lancar_laje(self, planta, contorno, posicao) -> bool:
+        """J.2e (PLA-27): laje no vazio confirmado, com o h da barra e o título onde o usuário clicou (deslocamento em
+        relação ao centroide); as vigas do contorno são as que têm um trecho sobre os lados do painel."""
+        from estructo.geometria import poligonos as pg
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        e = planta.edificio
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e else None
+        h = self._opcoes_do_lancamento().get("h")
+        if pav is None:
+            return False
+        if not h or h <= 0:
+            self.statusBar().showMessage("Laje: informe o h na barra de opções", 5000)
+            return False
+        self.barra_opcoes.guardar()
+        c = pg.centroide(contorno)
+        laje = el.Laje(nome=proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [], "Laje"),
+                                           [lj.nome for lj in pav.lajes]),
+                       contorno=[(float(x), float(y)) for x, y in contorno], espessura=float(h),
+                       vigas_contorno=pl.vigas_do_painel(planta.figuras, contorno),
+                       deslocamento_titulo=(float(posicao[0] - c[0]), float(posicao[1] - c[1])))
+        if not self._executar_dominio(criar(e, laje, pav.id)):
+            return False
+        self.statusBar().showMessage(f"{laje.nome} lançada; clique no próximo vazio (Esc encerra)", 4000)
+        return True
 
     def _tecla_lancamento(self, tecla: str) -> None:
         """F2: próximo ponto de inserção do pilar (Centro, Canto 1…4) ou alinhamento da viga (eixo, faces); F4: gira
@@ -2586,9 +2615,9 @@ class JanelaPrincipal(QMainWindow):
                                   secoes=[(s.nome, s.id) for s in self.projeto.secoes])
         self.atalho_cancelar.setEnabled(True)
         self.statusBar().showMessage(f"{rotulo}: confira as opções e clique na planta (Esc cancela)", 5000)
-        if id_comando in ("modelagem.pilar", "modelagem.viga"):          # J.2: a planta passa a lançar
+        if id_comando in ("modelagem.pilar", "modelagem.viga", "modelagem.laje"):   # J.2: a planta passa a lançar
             for planta in self._plantas():
-                planta.iniciar_lancamento("Pilar" if id_comando == "modelagem.pilar" else "Viga")
+                planta.iniciar_lancamento({"modelagem.pilar": "Pilar", "modelagem.viga": "Viga"}.get(id_comando, "Laje"))
 
     def _opcoes_aceitas(self, id_comando: str, valores: dict) -> None:
         rotulo = self.registro.obter(id_comando).rotulo

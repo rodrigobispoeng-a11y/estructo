@@ -483,4 +483,6 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Viga copiada sem os pilares de apoio mantém os apoios nos pilares originais (`cm.copiar`); a revisão dos apoios
   entra com o J.2c.
 - Colar uma vez por Ctrl+V; a área de cópia vale enquanto o programa está aberto e no mesmo edifício.
+- Laje pelo vazio (J.2e): o título só vale estritamente dentro do painel escolhido; um anel de vigas solto dentro do
+  painel (B1 do D-31) ou uma abertura nele ainda não barram o título (raro: a abertura mora numa laje).
 - Resolve com: o Eng. Rodrigo confirma o pavimento de destino da cópia e se o Ctrl+V deve seguir colando até o Esc.

@@ -212,3 +212,63 @@ def test_letra_na_planta_vai_para_a_linha_de_comando(janela_planta, qtbot):
     qtbot.keyClicks(planta.canvas, "m")
     assert janela.linha_comando.text() == "m"
     janela.linha_comando.clear()
+
+
+# --- J.2e: laje pelo vazio (PLA-27) ---------------------------------------------------------------------------
+def test_vigas_do_painel():
+    """Painel 4×3 com canto na origem. À mão: V1 (−1;0)–(5;0) cobre o lado de baixo; V2 (4;−1)–(4;1) cobre 1 m do
+    lado direito; V3 corta o painel no meio (não é lado); V4 está na reta do lado de cima mas fora dele; V5 só toca o
+    canto (4;3), sobreposição nula; V6 é de outra camada."""
+    def viga(i, eixo, camada="ativo"):
+        return SimpleNamespace(elemento_id=i, tipo="Viga", camada=camada, eixo=eixo)
+    figuras = [viga("V1", ((-1, 0), (5, 0))), viga("V2", ((4, -1), (4, 1))), viga("V3", ((2, 1), (2, 5))),
+               viga("V4", ((5, 3), (7, 3))), viga("V5", ((4, 3), (6, 3))), viga("V6", ((0, 0), (0, 3)), "abaixo")]
+    painel = ((0, 0), (4, 0), (4, 3), (0, 3))
+    assert pl.vigas_do_painel(figuras, painel) == ["V1", "V2"]
+
+
+def test_laje_pelo_clique_no_vazio(janela_planta, qtbot):
+    """Comando Laje: clique no vazio (X), confirmação (Enter ou botão direito), o título segue o cursor e o clique
+    dentro do contorno cria a laje com o h da barra e o título onde se clicou; fora do contorno nada acontece; Esc
+    volta um passo; Ctrl+Z desfaz."""
+    from estructo.geometria import poligonos as pg
+    janela, planta, ed, tipo = janela_planta
+    removida = tipo.lajes.pop(0)                          # abre um vazio onde ela estava
+    planta.redesenhar()
+    c = pg.centroide(removida.contorno)
+    vazio = next(v for v in planta.vazios if pg.ponto_no_poligono(c, v) == pg.DENTRO)
+    n = len(tipo.lajes)
+    janela.iniciar_comando("modelagem.laje")
+    assert planta.comando == "laje"
+    janela.barra_opcoes.campos["h"].definir_valor(0.12)
+    assert not planta.confirmar_vazio()                   # nada escolhido ainda
+    planta.ponto_escolhido(c)
+    assert planta.vazio_escolhido == vazio and planta.previa.isVisible()
+    planta.cancelar()                                     # Esc larga o vazio, fica no comando
+    assert planta.vazio_escolhido is None and planta.comando == "laje"
+    planta.ponto_escolhido(c)
+    qtbot.keyClick(planta.canvas, Qt.Key.Key_Return)      # confirma
+    assert planta.fase_laje == "titulo"
+    planta.ponto_cursor = c
+    planta._atualizar_marcador()
+    assert planta.previa_texto.isVisible() and planta.previa_texto.text() == "h=12"   # 0,12 m → 12 cm
+    xs = [p[0] for p in vazio]
+    planta.ponto_escolhido((max(xs) + 5.0, c[1]))         # fora do contorno: não cria
+    assert len(tipo.lajes) == n
+    alvo = (c[0] + 0.5, c[1] - 0.3)
+    janela.barra_opcoes.campos["h"].definir_valor(None)
+    planta.ponto_escolhido(alvo)                          # sem h: recusa e continua no título, com o vazio
+    assert len(tipo.lajes) == n and planta.fase_laje == "titulo" and planta.vazio_escolhido == vazio
+    janela.barra_opcoes.campos["h"].definir_valor(0.12)
+    planta.ponto_escolhido(alvo)
+    assert len(tipo.lajes) == n + 1 and planta.comando == "laje" and planta.fase_laje == "vazio"
+    nova = tipo.lajes[-1]
+    assert nova.espessura == pytest.approx(0.12) and len({lj.nome for lj in tipo.lajes}) == len(tipo.lajes)
+    cn = pg.centroide(nova.contorno)
+    assert (cn[0] + nova.deslocamento_titulo[0], cn[1] + nova.deslocamento_titulo[1]) == pytest.approx(alvo)
+    assert len(nova.vigas_contorno) >= 3                  # painel fechado por vigas
+    assert not any(pg.ponto_no_poligono(c, v) == pg.DENTRO for v in planta.vazios)   # o X some
+    janela.pilha_desfazer.undo()
+    assert len(tipo.lajes) == n
+    planta.cancelar()
+    assert planta.comando is None and not janela.barra_opcoes.ativo

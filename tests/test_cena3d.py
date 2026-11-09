@@ -227,3 +227,62 @@ def test_cena_sem_qt():
         assert "PySide6" not in open(modulo.__file__, encoding="utf-8").read()
     e = _edificio()
     assert set(solidos_do_edificio(e)) == {e.pilares[0].id, e.pavimentos[1].vigas[0].id, e.pavimentos[0].lajes[0].id}
+
+
+# --- modos e vistas padrão (I.3) -----------------------------------------------------------------
+def _tres_pavimentos():
+    pavs = [Pavimento(f"P{k}", 3.0 * k, 3.0, "Tipo") for k in range(4)]
+    e = Edificio("M", "Residencial", pavimentos=[pavs[2], pavs[0], pavs[3], pavs[1]])   # fora de ordem de cota
+    p = Pilar("P1", x=0.0, y=0.0, nasce_pavimento_id=pavs[0].id, morre_pavimento_id=pavs[3].id)
+    sincronizar_lances(e, p)
+    e.pilares.append(p)
+    return e, pavs
+
+
+def test_modos_isolado_vizinhos_e_edificio():
+    e, (a, b, c, d) = _tres_pavimentos()
+    r = RendererNulo()
+    cena = Cena3D(r)
+    cena.carregar(e)
+    assert r.estados == {a.id: "normal", b.id: "normal", c.id: "normal", d.id: "normal"}
+    cam = cena.camera
+    assert cena.definir_modo("isolado", b.id) == {a.id: "oculto", b.id: "normal", c.id: "oculto", d.id: "oculto"}
+    # vizinhos pela ordem de cota (não pela ordem da lista): b tem a embaixo e c em cima
+    assert cena.definir_modo("vizinhos", b.id) == {a.id: "esmaecido", b.id: "normal", c.id: "esmaecido",
+                                                   d.id: "oculto"}
+    assert cena.definir_modo("vizinhos", d.id) == {a.id: "oculto", b.id: "oculto", c.id: "esmaecido",
+                                                   d.id: "normal"}
+    assert r.estados[d.id] == "normal" and cena.camera is cam          # trocar o modo não mexe na câmera
+    assert set(cena.definir_modo("isolado", None).values()) == {"normal"}  # sem pavimento ativo: edifício
+    assert set(cena.definir_modo("edificio", b.id).values()) == {"normal"}
+    with pytest.raises(ValueError):
+        cena.definir_modo("explodido")
+
+
+def test_enquadrar_no_modo_isolado_so_ve_o_pavimento():
+    e, (a, b, c, d) = _tres_pavimentos()
+    cena = Cena3D()
+    cena.carregar(e)
+    cena.definir_modo("isolado", b.id)
+    # pilar 20 × 20 (padrão do lance) em (0; 0), lance de b de 3 a 6 m: centro (0; 0; 4,5)
+    assert cena.enquadrar().alvo == pytest.approx((0.0, 0.0, 4.5), **APROX)
+    assert all(p.pavimento_id == b.id for p in cena.mostrados())
+
+
+def test_vistas_padrao():
+    e, _ = _tres_pavimentos()
+    r = RendererNulo()
+    cena = Cena3D(r)
+    cena.carregar(e)
+    cam = cena.vista_padrao("topo")
+    # caixa do pilar inteiro: z de 0 a 12 m; câmera acima do alvo, olhando para baixo, norte (+y) para cima
+    assert cam.alvo[2] == pytest.approx(6.0, **APROX)
+    assert cam.posicao[0] == pytest.approx(cam.alvo[0]) and cam.posicao[1] == pytest.approx(cam.alvo[1])
+    assert cam.posicao[2] > cam.alvo[2] and cam.cima == (0.0, 1.0, 0.0) and cam.ortogonal
+    frente = cena.vista_padrao("frente")
+    assert frente.posicao[1] < frente.alvo[1] and frente.cima == (0.0, 0.0, 1.0) and frente.ortogonal
+    iso = cena.vista_padrao("iso")
+    d = [iso.posicao[i] - iso.alvo[i] for i in range(3)]
+    assert d[0] > 0 and d[1] < 0 and d[2] > 0 and not iso.ortogonal
+    assert d[0] == pytest.approx(-d[1]) and d[0] == pytest.approx(d[2])
+    assert r.camera == iso

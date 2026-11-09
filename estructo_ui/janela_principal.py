@@ -35,7 +35,7 @@ from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentac
 from estructo_ui.barra_opcoes import OPCOES_DO_COMANDO, BarraOpcoes
 from estructo_ui.busca import Resultado, buscar
 from estructo_ui.comandos import RegistroComandos
-from estructo_ui.desfazer import AlterarValor, ComandoDominio, TrocarEstado
+from estructo_ui.desfazer import AlterarValor, Avisar, ComandoDominio, TrocarEstado
 from estructo_ui.janelas import elementos as jel
 from estructo_ui.inspector import Inspector
 from estructo_ui.navegador import (
@@ -280,6 +280,7 @@ class JanelaPrincipal(QMainWindow):
         self.pilha_desfazer.indexChanged.connect(self._apos_alteracao)
         self.pilha_desfazer.cleanChanged.connect(self._ao_mudar_limpo)
         self.pilha_configuracoes.indexChanged.connect(self._apos_alteracao)
+        self.pilha_configuracoes.indexChanged.connect(self._recarregar_3d)
         self.pilha_configuracoes.cleanChanged.connect(self._ao_mudar_limpo)
 
         # Layout padrão guardado antes de aplicar o do usuário (B.3)
@@ -504,6 +505,12 @@ class JanelaPrincipal(QMainWindow):
         if self._antes_da_area_maxima is not None:
             self.area_maxima()   # D.2R: sai do F11 antes de gravar o layout, senão os painéis somem na volta
         self.salvar_layout_do_usuario()
+        for i in range(1, self.abas_centrais.count()):        # I.3: Finalize das janelas VTK
+            aba = self.abas_centrais.widget(i)
+            if isinstance(aba, EditorEmConstrucao):
+                aba.fechar_vistas3d()
+        if shiboken6.isValid(self.vista_principal):
+            self.vista_principal.fechar()
         super().closeEvent(evento)
 
     # --- aba Ver no estilo do Revit (D.2M) --------------------------------------------------
@@ -800,11 +807,36 @@ class JanelaPrincipal(QMainWindow):
     def _executar_dominio(self, diferenca) -> bool:
         """Comando de domínio (H.2) no desfazer: valida e, se recusar, nada muda e a barra avisa."""
         try:
-            self.pilha_desfazer.push(ComandoDominio(self.historico, diferenca))
+            self.pilha_desfazer.push(ComandoDominio(self.historico, diferenca, self._propagar_diferenca))
         except ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             return False
         return True
+
+    def _propagar_diferenca(self, diferenca) -> None:
+        """I.3: a diferença do domínio (executar, desfazer, refazer) vai para todas as vistas 3D abertas."""
+        if shiboken6.isValid(self.vista_principal):
+            self.vista_principal.aplicar_diferenca(diferenca)
+        for i in range(1, self.abas_centrais.count()):
+            aba = self.abas_centrais.widget(i)
+            if isinstance(aba, EditorEmConstrucao):
+                aba.aplicar_diferenca(diferenca)
+
+    def _recarregar_3d(self, _indice: int = 0) -> None:
+        """Configuração mudou (plantas, cotas, edifício trocado): as vistas 3D remontam a cena."""
+        if not shiboken6.isValid(self.vista_principal):
+            return
+        self.vista_principal.recarregar_modelo()
+        for i in range(1, self.abas_centrais.count()):
+            aba = self.abas_centrais.widget(i)
+            if isinstance(aba, EditorEmConstrucao):
+                aba.recarregar_3d()
+
+    def _fonte_3d(self):
+        """Edifício e pavimento ativo da janela 3D do modelador."""
+        e = self._edificio_de_trabalho()
+        pav = self.pavimento_atual if e is not None and any(p.id == self.pavimento_atual for p in e.pavimentos) else None
+        return e, pav
 
     def _edificio_de_trabalho(self):
         """Edifício do pavimento de trabalho (ou o primeiro)."""
@@ -841,6 +873,8 @@ class JanelaPrincipal(QMainWindow):
         do_projeto = self.projeto is not None and any(getattr(o, "objeto", None) is self.projeto for o in objetos)
         pilha = self.pilha_configuracoes if do_projeto else self.pilha_desfazer
         pilha.beginMacro("Alterar propriedades")
+        if not do_projeto:      # I.3: as vistas 3D remontam depois da edição, do desfazer e do refazer
+            pilha.push(Avisar(ao_desfazer=self._recarregar_3d))
         for objeto in objetos:
             if hasattr(objeto, "estado"):      # desfazer por instantâneo (seções do pilar por planta)
                 antes = objeto.estado()
@@ -853,6 +887,8 @@ class JanelaPrincipal(QMainWindow):
                 pilha.push(AlterarValor(
                     f"Alterar {chave}", f"{id(objeto)}:{chave}", lambda o=objeto, k=chave: o.get(k),
                     lambda v, o=objeto, k=chave: o.__setitem__(k, v), valor))
+        if not do_projeto:
+            pilha.push(Avisar(ao_refazer=self._recarregar_3d))
         pilha.endMacro()
         if self.projeto is not None:
             self.projeto.registrar_alteracao()
@@ -1026,6 +1062,16 @@ class JanelaPrincipal(QMainWindow):
             item = item.parent()
         return list(reversed(caminho))
 
+    def _edificio_da_vista(self, dado):
+        """Edifício do nó (edifício ou pasta Pavimentos); na pasta Edifícios, o do pavimento de trabalho."""
+        if self.projeto is None:
+            return None
+        if isinstance(dado, tuple) and len(dado) > 1:
+            e = next((e for e in self.projeto.edificios if e.id == dado[1]), None)
+            if e is not None:
+                return e
+        return self._edificio_de_trabalho()
+
     def _atualizar_vista(self, itens: list[QStandardItem]) -> None:
         if not shiboken6.isValid(self.vista_principal):
             return
@@ -1038,12 +1084,17 @@ class JanelaPrincipal(QMainWindow):
         else:
             item = self.nos["Edifícios"]   # nada selecionado: a estrutura inteira
         if self.projeto is None:
+            self.vista_principal.definir_modelo(None)
             self.vista_principal.mostrar(None)
             self.itens.mostrar([], [])
             self._atualizar_estado_navegacao()
             return
         alvo = alvo_do_item(item.data(), self._rotulos)
         self.vista_principal.mostrar(alvo)
+        edificio = self._edificio_da_vista(item.data()) if alvo.titulo == "Estrutura 3D" else None
+        pav = self.pavimento_atual if edificio is not None and any(p.id == self.pavimento_atual
+                                                                    for p in edificio.pavimentos) else None
+        self.vista_principal.definir_modelo(edificio, pav)
         filhos = [item.child(i).data() for i in range(item.rowCount())]
         self.itens.mostrar(self._caminho(item), produtos_da_pasta(item.data(), self._rotulos, filhos), atual=alvo)
         self._atualizar_estado_navegacao()
@@ -1092,7 +1143,7 @@ class JanelaPrincipal(QMainWindow):
                 break
         else:
             editor = EditorEmConstrucao(alvo, self.projeto.modelos_vista if self.projeto else None,
-                                        self.arranjo_modelador())
+                                        self.arranjo_modelador(), self._fonte_3d)
             rotulo = f"{'Modelador' if alvo.modelador else alvo.titulo} • {alvo.local}" if alvo.local else alvo.editor
             indice = self.abas_centrais.addTab(editor, rotulo)
             self.abas_centrais.setTabToolTip(indice, f"{alvo.editor} • {alvo.local}")
@@ -1106,6 +1157,8 @@ class JanelaPrincipal(QMainWindow):
         if indice > 0:
             editor = self.abas_centrais.widget(indice)
             self.abas_centrais.removeTab(indice)
+            if isinstance(editor, EditorEmConstrucao):
+                editor.fechar_vistas3d()
             editor.deleteLater()
 
     def no_editor(self) -> bool:
@@ -1431,7 +1484,10 @@ class JanelaPrincipal(QMainWindow):
         self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
         self.projeto, self.caminho_projeto = projeto, caminho
         self.historico = Historico(projeto) if projeto is not None else None   # comandos de domínio (H.2)
+        if shiboken6.isValid(self.vista_principal):
+            self.vista_principal.definir_modelo(None)    # I.3: limpar as pilhas não remonta o edifício anterior
         self._limpar_pilhas()
+        self._recarregar_3d()                            # janelas 3D do modelador: o edifício do projeto novo
         self.atualizar_estado_do_projeto()
         self.arvore.selectionModel().clearSelection()
         self._ao_selecionar()
@@ -1911,6 +1967,21 @@ class JanelaPrincipal(QMainWindow):
         self.pavimento_atual = self.barra_topo.pavimento.currentData()
         if self.inspector.descricao is not None and self.inspector.descricao.tipo == "Pilar":
             self._ao_selecionar()          # a seção mostrada é a da planta de trabalho
+        self._pavimento_nas_vistas_3d()
+
+    def _pavimento_nas_vistas_3d(self) -> None:
+        """I.3: o pavimento de trabalho é o ativo dos modos isolado e vizinhos, nas vistas do mesmo edifício."""
+        if not shiboken6.isValid(self.vista_principal):
+            return
+        vistas = [self.vista_principal.vista3d] + [v for i in range(1, self.abas_centrais.count())
+                                                   if isinstance(self.abas_centrais.widget(i), EditorEmConstrucao)
+                                                   for v in self.abas_centrais.widget(i).vistas3d.values()]
+        for v in vistas:
+            if v is None or not shiboken6.isValid(v) or v.cena.edificio is None:
+                continue
+            pav = self.pavimento_atual if any(p.id == self.pavimento_atual for p in v.cena.edificio.pavimentos) else None
+            if pav is not None and pav != v.cena.pavimento_ativo:
+                v.definir_pavimento(pav)
 
     # --- modelador e aba Modelo (D.2J) -------------------------------------------------------
     def abrir_modelador(self, dado: tuple) -> None:

@@ -17,6 +17,8 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field
 
+import shiboken6
+
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
@@ -605,7 +607,10 @@ class VistaPrincipal(QWidget):
         self.setObjectName("vistaPrincipal")
         self.alvo: Alvo | None = None
         self.fundo_escuro = False
+        self.vista3d = None               # I.3: criada na primeira vez que há edifício para mostrar
+        self.edificio = None
         coluna = QVBoxLayout(self)
+        self._coluna = coluna
         coluna.setContentsMargins(0, 0, 0, 0)
         coluna.setSpacing(0)
         barra = QToolBar()
@@ -646,9 +651,46 @@ class VistaPrincipal(QWidget):
         self.definir_fundo_escuro(False)
         self.mostrar(None)
 
+    # --- vista 3D do edifício (I.3) ---------------------------------------------------------
+    def definir_modelo(self, edificio, pavimento_id: str | None = None) -> None:
+        """Edifício da "Estrutura 3D" (None: volta à figura). Mesmo objeto já carregado: a câmera fica."""
+        if edificio is None:
+            self.edificio = None
+            if self.vista3d is not None:
+                self.vista3d.setVisible(False)
+            self.corpo.setVisible(True)
+            return
+        if self.vista3d is None:
+            from estructo_ui.vista3d.widget import Vista3D
+            self.vista3d = Vista3D(self, self.fundo_escuro)
+            self._coluna.addWidget(self.vista3d, 1)
+        if edificio is not self.edificio:
+            self.edificio = edificio
+            self.vista3d.carregar(edificio, pavimento_id, modo="edificio")
+        elif pavimento_id != self.vista3d.cena.pavimento_ativo:
+            self.vista3d.definir_pavimento(pavimento_id)
+        self.corpo.setVisible(False)
+        self.vista3d.setVisible(True)
+
+    def fechar(self) -> None:
+        """Fechamento da janela principal: libera a janela VTK."""
+        if self.vista3d is not None and shiboken6.isValid(self.vista3d):
+            self.vista3d.fechar()
+
+    def recarregar_modelo(self) -> None:
+        """Plantas, cotas ou o edifício mudaram fora de uma diferença: monta a cena de novo, sem mexer na câmera."""
+        if self.vista3d is not None and self.edificio is not None:
+            self.vista3d.carregar(self.edificio, self.vista3d.cena.pavimento_ativo, enquadrar=False)
+
+    def aplicar_diferenca(self, diferenca) -> None:
+        if self.vista3d is not None and self.edificio is not None:
+            self.vista3d.aplicar(diferenca)
+
     def definir_fundo_escuro(self, escuro: bool) -> None:
         """Preferência do usuário: fundo escuro como no CAD e no TQS (o resto do tema fica claro)."""
         self.fundo_escuro = escuro
+        if self.vista3d is not None:
+            self.vista3d.definir_fundo_escuro(escuro)
         fundo = CORES.fundo_vista_escuro if escuro else CORES.fundo_vista
         texto = CORES.texto_vista_escuro if escuro else CORES.texto_secundario
         self.corpo.setStyleSheet(f"QWidget#corpoVista {{ background:{fundo}; }} "
@@ -689,10 +731,13 @@ class EditorEmConstrucao(QWidget):
     entra no G02/G05A: por enquanto, a moldura identificada."""
     modeloTrocado = Signal(str, str)        # (janela, modelo de vista)
 
-    def __init__(self, alvo: Alvo, modelos: list | None = None, arranjo: str | None = None) -> None:
+    def __init__(self, alvo: Alvo, modelos: list | None = None, arranjo: str | None = None,
+                 fonte_3d=None) -> None:
         super().__init__()
         from estructo.vistas import ARRANJO_PADRAO, modelos_iniciais
         self.alvo = alvo
+        self.fonte_3d = fonte_3d          # I.3: () -> (edifício, pavimento ativo) para a janela 3D do modelador
+        self.vistas3d: dict[str, QWidget] = {}
         self.setObjectName("abaEditor")
         self.modelos = [copy.deepcopy(m) for m in modelos] if modelos else modelos_iniciais()
         self.modelo_por_janela: dict[str, str] = {}
@@ -713,6 +758,7 @@ class EditorEmConstrucao(QWidget):
         janelas_do_arranjo(arranjo)                 # arranjo desconhecido falha alto
         self.arranjo = arranjo
         if self.divisor is not None:
+            self.fechar_vistas3d()
             self.divisor.setParent(None)
             self.divisor.deleteLater()
         self.janelas = {}
@@ -770,17 +816,59 @@ class EditorEmConstrucao(QWidget):
         caixa.addStretch(1)
         coluna.addWidget(painel, 1)
         janela.corpo = painel
+        if self.alvo.modelador and nome == "3D" and self.fonte_3d is not None:
+            edificio, pavimento = self.fonte_3d()
+            if edificio is not None:
+                from estructo_ui.vista3d.widget import Vista3D
+                vista = Vista3D(janela, escuro)
+                vista.setProperty("fundo", painel.property("fundo"))
+                vista.carregar(edificio, pavimento, modo="vizinhos")
+                painel.setVisible(False)
+                coluna.addWidget(vista, 1)
+                janela.corpo = vista
+                self.vistas3d[nome] = vista
         return janela
+
+    def aplicar_diferenca(self, diferenca) -> None:
+        for vista in self.vistas3d.values():
+            if shiboken6.isValid(vista):
+                vista.aplicar(diferenca)
+
+    def _fechar_vista3d(self, nome: str) -> None:
+        """A janela VTK precisa de Finalize antes de o widget sumir (senão o contexto OpenGL fica para trás)."""
+        vista = self.vistas3d.pop(nome, None)
+        if vista is not None and shiboken6.isValid(vista):
+            vista.fechar()
+
+    def fechar_vistas3d(self) -> None:
+        for nome in list(self.vistas3d):
+            self._fechar_vista3d(nome)
+
+    def recarregar_3d(self) -> None:
+        if self.fonte_3d is None:
+            return
+        edificio, pavimento = self.fonte_3d()
+        for nome in [n for n in self.janelas if n == "3D" and self.alvo.modelador]:
+            vista = self.vistas3d.get(nome)
+            if edificio is None or vista is None:      # projeto fechado, ou edifício que surgiu: refaz a janela
+                if edificio is not None or vista is not None:
+                    self._refazer_janela(nome)
+            else:
+                vista.carregar(edificio, pavimento, enquadrar=edificio is not vista.cena.edificio)
+
+    def _refazer_janela(self, nome: str) -> None:
+        antigo = self.janelas[nome]
+        self._fechar_vista3d(nome)
+        novo = self._janela(nome)
+        self.divisor.replaceWidget(self.divisor.indexOf(antigo), novo)
+        antigo.deleteLater()
+        self.janelas[nome] = novo
 
     def _trocar_modelo(self, nome: str, modelo: str) -> None:
         if not modelo or self.modelo_por_janela.get(nome) == modelo:
             return
         self.modelo_por_janela[nome] = modelo
-        antigo = self.janelas[nome]
-        novo = self._janela(nome)
-        self.divisor.replaceWidget(self.divisor.indexOf(antigo), novo)
-        antigo.deleteLater()
-        self.janelas[nome] = novo
+        self._refazer_janela(nome)
         self.modeloTrocado.emit(nome, modelo)
 
 

@@ -47,6 +47,22 @@ def criar(nome: str):
         tipo = janela.pavimentos_do_edificio(janela.nos["Edifícios"].child(0))[1]
         janela.selecionar_na_arvore(tipo.child(0).data())  # Vigas do Tipo
         return janela
+    if nome in ("vista3d", "modelador_3d"):     # I.3: Estrutura 3D na tela inicial e janela 3D do modelador
+        from estructo.modelo import Obra, Projeto
+        from estructo_ui.janela_principal import JanelaPrincipal
+        from tools.ensaio_renderer.capturas_cena import edificio_modelo
+        janela = JanelaPrincipal()
+        janela.resize(1600, 900)
+        e = edificio_modelo()
+        e.nome = "Torre"
+        janela.definir_projeto(Projeto(obra=Obra("Residencial exemplo", autores=["Eng. Rodrigo"]), edificios=[e]))
+        janela.selecionar_na_arvore(janela.nos["Edifícios"].child(0).data())
+        if nome == "modelador_3d":
+            janela.barra_topo.pavimento.setCurrentIndex(3)
+            janela.definir_arranjo("Planta e 3D")
+            janela.abrir_editor(janela.vista_principal.alvo)
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "editor_em_aba":
         janela = criar("navegador")
         janela.abrir_editor(janela.vista_principal.alvo)
@@ -455,7 +471,15 @@ def main() -> None:
     for _ in range(5):
         app.processEvents()
     destino.parent.mkdir(parents=True, exist_ok=True)
-    imagem = tela.grab()
+    if os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+        # com OpenGL na tela (vista 3D), o grab do widget não pega o desenho do VTK: captura a tela
+        import time
+        for _ in range(20):
+            app.processEvents()
+            time.sleep(0.05)
+        imagem = app.primaryScreen().grabWindow(tela.winId())
+    else:
+        imagem = tela.grab()
     popup = getattr(tela, "_popup_para_captura", None)
     if popup is not None and (popup.isVisible() or getattr(tela, "_ancora_popup", None) is not None):
         # janela flutuante (lista da busca): desenhada por cima, na posição em que aparece

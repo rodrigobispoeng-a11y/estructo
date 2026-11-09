@@ -112,11 +112,11 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
   - [x] I.4a Base sem tela: escolha por buffer de IDs no `RendererVTK` (raio de 5 px, respeita corte, modo e ocultar), ocultar, isolar, mostrar tudo e transparência na `Cena3D` (D-27), caixa de corte (seis planos)
   - [x] I.4b Na tela: clique e Ctrl+clique no 3D, seleção cruzada com árvore e inspector, comandos ocultar, isolar, mostrar tudo e transparência, plano e caixa de corte manipuláveis; captura
 - [x] I.5 Teste de desempenho: latência edição→3D por elemento, por pavimento e por desfazer, e latência de seleção depois de corte, medidas e registradas, com limite provisório (O2)
-- [ ] I.6 [validação] Aceite do G02 (G.2 entra aqui na parte de janela própria, cor e transparência)
+- [x] I.6 [validação] Aceite do G02 (ACEITO pelo Eng. Rodrigo em 09/11/2026) (G.2 entra aqui na parte de janela própria, cor e transparência)
   - [x] I.6a Vista 3D em janela própria (segue seleção, diferenças e projeto) e cor por elemento por vista (G.2/VIS-05, parte do G02); transparência já na I.4
   - [x] I.6c Seção cortada preenchida (VIS-06, pedido de 09/11/2026): no plano e na caixa de corte, cada elemento cortado mostra a seção cheia, com cor de preenchimento, hachura, cor da hachura e espaçamento configuráveis; cálculo da seção com teste de área
   - [x] I.6d Caixa Estilos de visualização (VIS-07): cor e transparência por tipo (valem para todo o modelo, inclusive os elementos novos), para os selecionados e para todos; estilo do corte; gravado no projeto
-  - [x] I.6b [validação] Documento de aceite do G02 e roteiro de conferência no PC (`docs/gates/G02-ACEITE.md`, `docs/TESTAR.md` seção I.6); AGUARDA VALIDAÇÃO
+  - [x] I.6b [validação] Documento de aceite do G02 e roteiro de conferência no PC (`docs/gates/G02-ACEITE.md`, `docs/TESTAR.md` seção I.6); VALIDADO em 09/11/2026
 
 ## Fase J — G05A: modelador de pavimento com 3D simultâneo
 - [ ] J.1 Planta de lançamento em `QGraphicsView` (ADR-0006): pavimento ativo e vizinhos esmaecidos, eixos e grade, zoom e pan, snaps (ponto, interseção, perpendicular, ortogonal, distância digitada)

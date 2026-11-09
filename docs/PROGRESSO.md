@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — I.6: G02 ACEITO
+- O Eng. Rodrigo aceitou o G02 às 14h37 ("aceito o G02"). `docs/gates/G02-ACEITE.md` e ROADMAP atualizados.
+- D-25 a D-29 seguem como hipóteses adotadas, sem resposta separada.
+- Marca sugerida para esta versão: `g02-aceito` (o Eng. Rodrigo envia as tags).
+- Próximo: Fase J (G05A), item J.1, planta de lançamento.
+
 ## 09/11/2026 — I.6c e I.6d: seção cortada preenchida e caixa Estilos de visualização (VIS-06, VIS-07)
 - `estructo/geometria/secao_corte.py`: seção da malha fechada por um plano qualquer (anéis pelas arestas cortadas,
   furos pela contenção, triangulação do I.3). Testes com área à mão: pilar girado 0,080 m², viga 0,070 m², laje

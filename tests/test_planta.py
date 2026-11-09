@@ -228,6 +228,21 @@ def test_paineis_fechados_por_vigas():
                 ((4.0, 0.0), (0.0, 4.0))]
     assert sorted(round(pg.area(x), 9) for x in pl.paineis(quadrado)) == [4.0] * 4
     # diagonais do retângulo: cantos opostos
+    # laje e vazio (achado M1 do revisor): painel 4 × 3 fechado por quatro vigas de 15 cm
+    anel = [((0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0), (0.0, 0.0))]
+
+    def figs(*lajes):
+        vigas = [pl.Figura("v", "Viga", "V", (), camada="ativo", eixo=anel[0])]
+        return vigas + [pl.Figura(f"l{k}", "Laje", "L", (c,), camada="ativo") for k, c in enumerate(lajes)]
+    assert len(pl.vazios(figs())) == 1
+    faces = ((0.075, 0.075), (3.925, 0.075), (3.925, 2.925), (0.075, 2.925))   # laje pelas faces internas
+    assert pl.vazios(figs(faces)) == []
+    assert pl.vazios(figs(((1.0, 1.0), (3.0, 1.0), (3.0, 2.0), (1.0, 2.0)))) == []    # laje só no meio
+    assert pl.vazios(figs(((0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)))) == []    # laje igual ao painel
+    vizinha = ((4.0, 0.0), (8.0, 0.0), (8.0, 3.0), (4.0, 3.0))                        # só encosta no lado x = 4
+    assert len(pl.vazios(figs(vizinha))) == 1
+    atravessa = ((-1.0, 1.0), (5.0, 1.0), (5.0, 2.0), (-1.0, 2.0))                   # sem vértice dentro, cruza
+    assert pl.vazios(figs(atravessa)) == []
     d = pl.diagonais_do_vazio(((0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)))
     assert {frozenset(s) for s in d} == {frozenset({(0.0, 0.0), (4.0, 3.0)}), frozenset({(4.0, 0.0), (0.0, 3.0)})}
 

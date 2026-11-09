@@ -714,8 +714,8 @@ class VistaPlanta(QWidget):
 
     def fator_anotacao(self) -> float:
         """Metros do modelo por unidade local das anotações. As anotações são montadas em "pixels de texto" da fonte
-        base; a altura dessa fonte vale ALTURA_TEXTO_MM no papel, então no modelo vale ALTURA_TEXTO_MM·N/1000 m."""
-        return pl.altura_no_modelo(pl.ALTURA_TEXTO_MM, self.escala_vista) / QFontMetricsF(self._fonte_base()).height()
+        base; a altura das maiúsculas dessa fonte (como a altura de texto do CAD) vale ALTURA_TEXTO_MM no papel, então no modelo vale ALTURA_TEXTO_MM·N/1000 m."""
+        return pl.altura_no_modelo(pl.ALTURA_TEXTO_MM, self.escala_vista) / QFontMetricsF(self._fonte_base()).capHeight()
 
     def _fonte_base(self) -> QFont:
         fonte = QFont()

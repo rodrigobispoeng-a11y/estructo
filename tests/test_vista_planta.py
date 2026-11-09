@@ -307,7 +307,7 @@ def test_escala_da_vista_muda_so_as_anotacoes(planta, qtbot):
         return next(i for i in v.cena.items() if i.data(1) == "rotulo" and getattr(i, "text", lambda: "")() == nome)
 
     def altura_no_modelo(item):                      # altura da fonte base do item, em metros do modelo
-        h = QFontMetricsF(v._fonte_base()).height()
+        h = QFontMetricsF(v._fonte_base()).capHeight()   # altura das maiúsculas, como no CAD
         return abs(item.sceneTransform().map(QPointF(0, h)).y() - item.sceneTransform().map(QPointF(0, 0)).y())
 
     escala, centro = v.escala(), v._centro()

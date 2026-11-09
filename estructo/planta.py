@@ -540,5 +540,24 @@ def vazios(figuras: Sequence[Figura]) -> list[tuple[Ponto, ...]]:
     """Painéis do pavimento ativo fechados por vigas e sem laje lançada (o TQS desenha um X de canto a canto)."""
     eixos = [f.eixo for f in figuras if f.camada == "ativo" and f.tipo == "Viga" and len(f.eixo) > 1]
     lajes = [f.contornos[0] for f in figuras if f.camada == "ativo" and f.tipo == "Laje"]
-    return [p for p in paineis(eixos)
-            if not any(pg.ponto_no_poligono(_ponto_interno(p), laje) != pg.FORA for laje in lajes)]
+    return [p for p in paineis(eixos) if not any(_area_em_comum(p, laje) for laje in lajes)]
+
+
+def _area_em_comum(painel: Sequence[Ponto], laje: Sequence[Ponto]) -> bool:
+    """A laje cobre alguma área do painel (encostar só na borda, como a laje do painel vizinho, não conta): vértice de
+    um no interior do outro, lados que se cruzam de verdade, ou um ponto do interior de um dentro do outro (laje igual
+    ao painel ou encostada por dentro nos lados)."""
+    if any(pg.ponto_no_poligono(q, painel) == pg.DENTRO for q in laje):
+        return True
+    if any(pg.ponto_no_poligono(q, laje) == pg.DENTRO for q in painel):
+        return True
+    n, m = len(painel), len(laje)
+    for i in range(n):
+        a, b = painel[i], painel[(i + 1) % n]
+        for j in range(m):
+            c, d = laje[j], laje[(j + 1) % m]
+            o = (pg._lado(a, b, c), pg._lado(a, b, d), pg._lado(c, d, a), pg._lado(c, d, b))
+            if 0 not in o and o[0] != o[1] and o[2] != o[3]:
+                return True
+    return (pg.ponto_no_poligono(_ponto_interno(painel), laje) == pg.DENTRO
+            or pg.ponto_no_poligono(_ponto_interno(_anti_horario(laje)), painel) == pg.DENTRO)

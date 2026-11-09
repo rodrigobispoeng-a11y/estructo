@@ -388,16 +388,19 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   - o X vai de canto a canto dos eixos (no exemplo do TQS parece ir aos cantos internos das faces; com os eixos a
     diferença é de meia largura de viga);
   - painel com quatro cantos: as duas diagonais; com outro número de cantos: os cantos mais perto dos da caixa;
-  - painel fechado só em parte por laje (laje menor que o painel) não é vazio; abertura dentro de laje continua com
+  - painel com alguma área coberta por laje (laje pelas faces internas das vigas, laje menor no meio) não é vazio;
+    laje do painel vizinho que só encosta no lado não conta; abertura dentro de laje continua com
     o símbolo de abertura;
-  - o vazio é só desenho: não é elemento, não pega clique nem snap.
+  - o vazio é só desenho: não é elemento, não pega clique nem snap;
+  - limites conhecidos: anel de vigas solto dentro de outro não vira furo do painel de fora; viga-ponte entre dois
+    anéis entra no contorno como ida e volta (área certa, cantos do X podem cair na ponte).
 - Resolve com: o Eng. Rodrigo confirma se o X vai aos eixos ou às faces internas e o que fazer com painel parcialmente
   coberto por laje.
 
 ## D-32 — Tamanho das anotações pela escala da vista (hipótese adotada)
 - Data: 09/11/2026. Item: J.1f (pedido do Eng. Rodrigo: a escala da vista é a do desenho impresso e só afeta textos,
   títulos e cotas; a folha pode trocá-la depois).
-- Hipótese adotada: escala padrão 1:50; texto base com 2,0 mm no papel e título 25 % maior (2,5 mm); símbolos (apoio,
+- Hipótese adotada: escala padrão 1:50; texto base com 2,0 mm no papel (altura das maiúsculas, como no CAD) e título 25 % maior (2,5 mm); símbolos (apoio,
   nível, desnível, ponto do pilar) na mesma proporção do texto; espessura das linhas das anotações acompanha.
   A escala fica na planta aberta (não grava no projeto) até existirem as folhas, onde cada vista terá a sua.
 - Resolve com: o Eng. Rodrigo diz as alturas de texto do escritório (ou o arquivo de critérios de desenho) e a escala

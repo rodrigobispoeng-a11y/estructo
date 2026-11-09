@@ -65,11 +65,11 @@ from estructo_ui.ribbon import ABAS, COMANDO_MODIFICAR, CONTEXTO_DO_COMANDO, ETA
 
 # J.3g: formas temporárias da aba Desenho (comando da planta → nome na barra de estado)
 FORMAS_DESENHO = {"polilinha": ("Polilinha", "clique os vértices; clicar no primeiro fecha (Esc encerra)"),
-                  "retangulo": ("Retângulo", "clique dois cantos opostos"),
+                  "retangulo": ("Retângulo", "clique dois cantos opostos (ou digite @dx;dy)"),
                   "poligono": ("Polígono", "clique o centro e um vértice"),
                   "circulo": ("Círculo", "clique o centro e um ponto da circunferência (ou digite o raio)"),
                   "arco": ("Arco", "clique o início, um ponto do arco e o fim"),
-                  "elipse": ("Elipse", "clique o centro, a ponta do primeiro eixo e um ponto que dá o outro semi-eixo")}
+                  "elipse": ("Elipse", "clique o centro, a ponta do primeiro eixo e o outro semi-eixo (clique ou digite)")}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
 REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar",
                         "editar.espelhar", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO)})

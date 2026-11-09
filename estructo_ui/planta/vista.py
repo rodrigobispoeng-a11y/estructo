@@ -541,6 +541,7 @@ class VistaPlanta(QWidget):
         # pedido de 09/11/2026 22h35/22h36: linhas de construção do comando Linha (L); somem no zoom ou quando outro
         # comando termina; não vão para o modelo, mas dão snap enquanto aparecem
         self.linhas_temporarias: list[tuple[tuple[float, float], tuple[float, float]]] = []
+        self.curvas_temporarias: list[tuple[tuple[float, float], tuple[float, float]]] = []   # J.3g: sem snap nas pontas
         # J.3g (aba Desenho): pontos notáveis das formas temporárias (centro, quadrantes) para os snaps, os cliques da
         # forma em andamento e o número de lados do polígono
         self.pontos_temporarios: list[tuple[float, float]] = []
@@ -581,7 +582,8 @@ class VistaPlanta(QWidget):
 
     def definir_pavimento(self, pavimento_id: str | None) -> None:
         if pavimento_id != self.pavimento_ativo:
-            self.linhas_temporarias = []             # as linhas de construção são do pavimento em que nasceram
+            self.limpar_linhas_temporarias()         # as linhas de construção são do pavimento em que nasceram
+            self.cliques_forma = []                  # revisor M1 (J.3g): a forma em andamento também
             self._caixa = None                       # troca de pavimento larga só o transitório (caixa e base)
             self.caixa_selecao.setVisible(False)
             self.base = self.base2 = None
@@ -2027,6 +2029,8 @@ class VistaPlanta(QWidget):
                 self.cliques_forma, self.base = [], None
                 if forma is not None:
                     self.adicionar_forma_temporaria(forma)
+                else:                                   # revisor m2: forma sem tamanho (ou arco alinhado)
+                    self.cursorMudou.emit("Forma sem tamanho (ou pontos alinhados no arco): não foi desenhada")
             elif self.comando in ("circulo", "poligono"):
                 self.base = self.cliques_forma[0]       # a distância digitada é o raio, a partir do centro
         elif self.comando == "espelhar":                # eixo de simetria por dois pontos
@@ -2070,6 +2074,15 @@ class VistaPlanta(QWidget):
             entrada = (tipo, (m(valor[0]), m(valor[1])))
         else:
             entrada = (tipo, (m(valor[0]), valor[1]))
+        if (self.comando == "elipse" and len(self.cliques_forma) == 2 and tipo == "distancia"
+                and self.referencia is None and entrada[1] > 0):
+            # J.3g (revisor m1): na elipse, a distância digitada depois do eixo é o outro semi-eixo
+            (cx, cy), (ex, ey) = self.cliques_forma
+            a = math.hypot(ex - cx, ey - cy)
+            ponto = (cx - (ey - cy) / a * entrada[1], cy + (ex - cx) / a * entrada[1])
+            self.ponto_cursor, self.ultimo_snap = ponto, None
+            self.ponto_escolhido(ponto)
+            return True
         try:
             ponto = sn.ponto_digitado(entrada, self.ponto_de_referencia(), self.ponto_cursor)
         except ValueError:
@@ -2218,16 +2231,17 @@ class VistaPlanta(QWidget):
     # --- Linha (temporária) e Espelhar (pedidos de 09/11/2026 22h34 a 22h36) ---------------------------
     def _referencias_com_linhas(self):
         base = pl.referencias_de_snap(self.figuras)
-        if not self.linhas_temporarias and not self.pontos_temporarios:
+        if not self.linhas_temporarias and not self.pontos_temporarios and not self.curvas_temporarias:
             return base
         pontos = list(base.pontos) + [p for seg in self.linhas_temporarias for p in seg] + list(self.pontos_temporarios)
-        return sn.referencias(pontos, list(base.segmentos) + list(self.linhas_temporarias))
+        return sn.referencias(pontos, list(base.segmentos) + list(self.linhas_temporarias)
+                              + list(self.curvas_temporarias))
 
     def _desenhar_linhas_temporarias(self) -> None:
-        if not self.linhas_temporarias:
+        if not self.linhas_temporarias and not self.curvas_temporarias:
             return
         caminho = QPainterPath()
-        for a, b in self.linhas_temporarias:
+        for a, b in self.linhas_temporarias + self.curvas_temporarias:
             caminho.moveTo(*a)
             caminho.lineTo(*b)
         item = QGraphicsPathItem(caminho)
@@ -2245,7 +2259,12 @@ class VistaPlanta(QWidget):
 
     def adicionar_forma_temporaria(self, forma: fm.Forma) -> None:
         """J.3g: a forma vira linhas de construção (somem como a Linha) e os pontos notáveis entram nos snaps."""
-        self.linhas_temporarias.extend(forma.segmentos())
+        if forma.tipo in ("Círculo", "Arco", "Elipse"):  # revisor m3: só os pontos notáveis (e as pontas do arco)
+            self.curvas_temporarias.extend(forma.segmentos())
+            if not forma.fechada:
+                self.pontos_temporarios.extend((forma.pontos[0], forma.pontos[-1]))
+        else:
+            self.linhas_temporarias.extend(forma.segmentos())
         self.pontos_temporarios.extend(forma.notaveis)
         self.referencias = self._referencias_com_linhas()
         self.redesenhar_linhas()
@@ -2257,8 +2276,8 @@ class VistaPlanta(QWidget):
         self._iniciar_comando_de_ponto(comando)
 
     def limpar_linhas_temporarias(self) -> None:
-        if self.linhas_temporarias or self.pontos_temporarios:
-            self.linhas_temporarias, self.pontos_temporarios = [], []
+        if self.linhas_temporarias or self.pontos_temporarios or self.curvas_temporarias:
+            self.linhas_temporarias, self.pontos_temporarios, self.curvas_temporarias = [], [], []
             for item in [i for i in self.cena.items() if i.data(1) == "linha_temporaria"]:
                 self.cena.removeItem(item)
             self.referencias = self._referencias_com_linhas()

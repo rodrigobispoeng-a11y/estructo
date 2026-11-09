@@ -13,12 +13,12 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | PySide6-Essentials (e shiboken6) | 6.12.0 | LGPL-3.0 (também GPL-2/3 ou comercial) | Sim (LGPL, ligação dinâmica) | Em uso | Interface (ADR-0002) |
 | pytest | 9.2.0 | MIT | Sim | Em uso (só desenvolvimento) | Testes |
 | pytest-qt | 4.5.0 | MIT | Sim | Em uso (só desenvolvimento) | Testes de tela |
-| numpy | 2.5.3 | BSD-3-Clause | Sim | Ensaio I.2 (`requirements-ensaio.txt`); candidata no cálculo | Cálculo, malhas do ensaio |
+| numpy | 2.5.3 | BSD-3-Clause | Sim | `requirements.txt` (malhas do renderer, ADR-0005) | Cálculo, malhas do ensaio |
 | scipy | — | BSD-3-Clause | Sim | Candidata | Cálculo, solver esparso |
 | ezdxf | — | MIT | Sim | Candidata | DXF |
 | ifcopenshell | — | LGPL-3.0 | Sim (LGPL, ligação dinâmica) | Candidata | IFC (G03) |
 | reportlab | — | BSD | Sim | Candidata | PDF |
-| VTK | 9.5.2 | BSD-3-Clause | Sim | Ensaio I.2 (`requirements-ensaio.txt`) | Renderer 3D (G02, ADR-0005) |
+| VTK | 9.5.2 | BSD-3-Clause | Sim | `requirements.txt` (ADR-0005 aprovado em 09/11/2026) | Renderer 3D (G02, ADR-0005) |
 | PySide6-Addons | 6.12.0 | LGPL-3.0 (também GPL-2/3 ou comercial) | Sim (LGPL, ligação dinâmica) | Ensaio I.2 | QtWebChannel (ponte do three.js) |
 | PySide6-WebEngine | 6.12.0.140 | LGPL-3.0 (também GPL-2/3 ou comercial); traz o Chromium (BSD e outras permissivas) | Sim (LGPL, ligação dinâmica; sem codecs proprietários) | Ensaio I.2 | QWebEngine (candidato three.js) |
 | psutil | 7.2.2 | BSD-3-Clause | Sim | Ensaio I.2 (só medição) | RAM do ensaio |

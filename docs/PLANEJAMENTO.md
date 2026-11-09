@@ -1,8 +1,8 @@
 # ESTRUCTO — Planejamento integrado
 
-**Versão 0.8 • 07/11/2026 • Documento único e evolutivo**
+**Versão 0.9 • 09/11/2026 • Documento único e evolutivo**
 
-Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; os pedidos de 07/11/2026 sobre modelador, vistas, documentação e emissão, com **[v0.8]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
+Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; os pedidos de 07/11/2026 sobre modelador, vistas, documentação e emissão, com **[v0.8]**; a meta de equivalência ao TQS Pleno, com **[v0.9]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
 
 Este documento planeja o trabalho. Não registra como implementados recursos futuros, não certifica motores existentes, não executa validação normativa e não demonstra equivalência ao TQS. Ainda não houve execução de solver, comparação numérica com o TQS nem benchmark do visualizador.
 
@@ -26,6 +26,7 @@ O escopo final reúne edifícios de concreto armado e protendido: pórtico espac
 
 ### 1.1 Decisões confirmadas pelo usuário
 - **TQS como referência absoluta** de fluxo, análise e dimensionamento e **baseline principal de validação comparativa**. A equivalência será demonstrada por casos versionados, não presumida.
+- [v0.9] **Equivalente ao TQS Pleno em limitações e recursos** (decisão de 09/11/2026, seção 1.3).
 - **Modelos IV e VI** contemplados, com critérios e discretização compatibilizados na comparação com o TQS.
 - **Conceito A** como identidade comum das telas, com coerência de navegação, ferramentas, seleção e propriedades em todos os módulos.
 - Geometria física realista, sobretudo de armaduras, e interoperabilidade IFC.
@@ -50,7 +51,42 @@ Os cinco objetivos declarados pelo usuário em 05/11/2026 governam as prioridade
 | O4. Pranchas com eficiência Revit | Pranchas de formas e de armaduras de um pavimento geradas, revisadas e emitidas a partir do modelo, sem redesenho; tempo e cliques medidos contra o fluxo atual do escritório | G03, G11A |
 | O5. Armaduras realistas, colisão e critérios transparentes | Comprimentos e massas reproduzíveis; colisões e violações de espaçamento/cobrimento detectadas nos casos CT-20 a CT-23; todo número dimensionado com "por quê?" navegável | G03, G03A, G10, G10A |
 
-### 1.3 Princípios de engenharia
+### 1.3 Meta de equivalência: TQS Pleno [v0.9]
+
+Decisão do Eng. Rodrigo em 09/11/2026: o Estructo será **equivalente ao TQS Pleno** em limitações e
+recursos disponíveis. A tabela de comparação, recurso a recurso, está em
+`docs/validacao/EQUIVALENCIA-TQS-PLENO.md`. Ela foi tirada da tabela pública de pacotes do TQS
+(versão 26) e mostra para cada recurso a meta, o gate e a situação.
+
+- Os limites numéricos do Pleno são capacidade mínima, não teto. São eles:
+  - 80 pavimentos;
+  - 600 pilares por edifício e 80 lances por pilar;
+  - 600 vigas e 1000 lajes por pavimento;
+  - 21 apoios por viga;
+  - 32 000 nós na grelha e no pórtico;
+  - 600 elementos de fundação;
+  - fck até 500 kgf/cm² em vigas e lajes e até 900 kgf/cm² em pilares.
+
+  Eles viram casos de desempenho no G02, no G05A e no G04/G05.
+- Todo recurso marcado no Pleno entra no escopo final; os opcionais do TQS (protensão, sísmica)
+  viram funcionalidades opcionais. O que só existe no Advanced ou em outro pacote fica além da meta,
+  sem bloquear a equivalência. É o caso da fluência e retração na análise, do Alvest, das paredes de
+  concreto e dos pré-moldados.
+- Recursos que passam a ter gate:
+  - análise de conforto;
+  - empuxo;
+  - variação de seção no vão;
+  - arranque em separado;
+  - escada;
+  - blocos de transição;
+  - perfis metálicos e mistos (precisa de decisão de escopo e norma);
+  - telas soldadas;
+  - radier estaqueado sem detalhamento;
+  - interação solo-estrutura simplificada (sapatas, tubulões, estacas).
+- A equivalência continua sendo demonstrada por casos (seção 19), contra a V22 plena. Esta meta não
+  declara paridade de nenhum recurso.
+
+### 1.4 Princípios de engenharia
 - Toda fórmula cita norma ou referência bibliográfica. Toda verificação nova tem teste com oráculo independente; o oráculo nunca é ajustado para o código passar.
 - Ambiguidade normativa ou falta de dado não é preenchida por invenção: registra-se a dúvida e adota-se a hipótese mais conservadora, marcada como tal.
 - Separação entre geometria válida, regra construtiva atendida, dimensionamento aprovado e aprovação humana.
@@ -955,5 +991,6 @@ Fontes consultadas em 04/11/2026; regras e limites normativos dependem dos texto
 | 0.6 | 05/11/2026 | Inventário de menus, ferramentas, critérios e processamento do TQS V22 e proposta de acesso às ferramentas (fluxo + contexto + busca; SCIA, TQS e Revit) em `docs/interface/ACESSO-FERRAMENTAS.md` e ADR-0003; seções 3.2, 3.3 e 20.3 |
 | 0.7 | 05/11/2026 | Edição da NBR 6118: 2023 com a emenda de 2026 (não há edição 2026); inventário da instalação do TQS V22 (`docs/inventario/TQSW.md`): perfis de norma, árvore de critérios, unidades, desenho, casos e combinações, edifícios de exemplo; biblioteca de cargas NBR 6120 no formato do TQS (4.4, `docs/cargas/TABELA-CARGAS.md`); padrão de desenho de armação a partir dos DXFs de exemplo do TQS em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (seção 13.5); dois sistemas de numeração de camadas (elemento × prancha); pilar continua com a referência Eberick |
 | 0.8 | 07/11/2026 | Pedidos do Eng. Rodrigo sobre modelador, vistas, documentação e emissão (`docs/interface/PEDIDOS-07-11-2026.md`): dados de pilar e viga no inspector, abas de lançamento, plano de cobertura e catálogo de reservatórios (4.4), janelas divididas (5.1), memorial editável (7.4), anotações e compatibilização (7.5), regras de processamento global e por pavimento (8.3), fluxo de emissão com lista, revisões e distribuição automática (13.6), 3D em janela própria (14.1), sobreposição BIM (15.2), etapas Geotecnia e Protensão (3.4), menu Ferramentas e tema escuro (3.2); ROADMAP D.2I a D.2P e fase G |
+| 0.9 | 09/11/2026 | Meta de equivalência ao TQS Pleno em limitações e recursos (1.3), com a tabela de comparação em `docs/validacao/EQUIVALENCIA-TQS-PLENO.md`; princípios de engenharia passam a 1.4 |
 
 Atualizar este arquivo quando houver decisão de produto, resultado de benchmark, conclusão de gate ou mudança de escopo. Registrar realizado e planejado separadamente; decisões detalhadas vão para o registro D-xx/ADR, não para este texto.

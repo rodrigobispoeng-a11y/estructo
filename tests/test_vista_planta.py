@@ -64,7 +64,7 @@ def test_desenha_o_ativo_e_os_vizinhos(planta):
     assert {i.text() for i in v.cena.items() if i.data(1) == "nivel"} == {"+3,00 m", "+2,95 m"}
     # rótulos: viga vertical gira 90° na tela
     v4 = next(i for i in v.cena.items() if i.data(1) == "rotulo" and i.text() == "V4")
-    assert abs(v4.data(3)) == pytest.approx(90.0) and abs(v4.transform().m12()) == pytest.approx(1.0)
+    assert abs(v4.data(3)) == pytest.approx(90.0) and v4.transform().m11() == pytest.approx(0.0, abs=1e-12) and abs(v4.transform().m12()) > 0
 
 
 def test_enquadrar_zoom_no_cursor_e_arrasto(planta):
@@ -298,39 +298,54 @@ def test_planta_no_modelador_segue_selecao_diferenca_e_pavimento(qtbot):
         janela.vista_principal.vista3d.fechar()
 
 
-def test_controle_de_escala(planta, qtbot):
+def test_escala_da_vista_muda_so_as_anotacoes(planta, qtbot):
+    from PySide6.QtGui import QFontMetricsF
     v, ed = planta
-    v.dpi_tela = 96.0                                   # 3,779527559 px/mm (oráculo em test_planta)
-    cx, cy = v._centro()
+    assert v.denominador() == 50 and v.combo_escala.currentText() == "1:50"
+
+    def titulo(nome):
+        return next(i for i in v.cena.items() if i.data(1) == "rotulo" and getattr(i, "text", lambda: "")() == nome)
+
+    def altura_no_modelo(item):                      # altura das maiúsculas da fonte do item, em metros do modelo
+        h = QFontMetricsF(item.font()).capHeight()
+        return abs(item.sceneTransform().map(QPointF(0, h)).y() - item.sceneTransform().map(QPointF(0, 0)).y())
+
+    escala, centro = v.escala(), v._centro()
+    p1 = titulo("P1")
+    # 1:50, como no DXF do escritório: título 3,2 mm × 50 = 0,16 m; seção 2,4 mm × 50 = 0,12 m; nível 0,125 m
+    assert altura_no_modelo(p1) == pytest.approx(0.16, rel=1e-3)
+    dim = next(i for i in p1.childItems() if i.data(1) == "rotulo")
+    def altura_filho(filho):
+        t = filho.sceneTransform()
+        h = QFontMetricsF(filho.font()).capHeight()
+        return abs(t.map(QPointF(0, h)).y() - t.map(QPointF(0, 0)).y())
+    assert altura_filho(dim) == pytest.approx(0.12, rel=1e-3)
+    nivel = next(i for i in v.cena.items() if i.data(1) == "nivel")
+    assert altura_filho(nivel) == pytest.approx(0.125, rel=1e-3)
     v.definir_escala(100)
-    assert v.escala() == pytest.approx(37.79527559)
-    assert v.denominador() == pytest.approx(100.0)
     assert v.combo_escala.currentText() == "1:100"
-    nx, ny = v._centro()
-    assert (nx, ny) == pytest.approx((cx, cy), abs=1.5 / v.escala())   # o centro fica
-    # 1 m do modelo = 10 mm na tela = 37,8 px
-    a, b = _pixel(v, 0.0, 0.0), _pixel(v, 1.0, 0.0)
-    assert b.x() - a.x() == pytest.approx(37.8, abs=1.0)
-    # zoom atualiza a caixa: 2× o tamanho → 1:50
+    assert altura_no_modelo(titulo("P1")) == pytest.approx(0.32, rel=1e-3)    # o dobro
+    assert v.escala() == escala and v._centro() == pytest.approx(centro)     # não é zoom
+    # a geometria não muda: o contorno do P1 é o mesmo
+    p1_id = _el(ed, "P1").id
+    assert v.itens[p1_id][0].path().boundingRect().width() == pytest.approx(0.20)
+    # o zoom não muda a escala da vista; a anotação cresce na tela junto com o desenho
+    px_antes = altura_no_modelo(titulo("P1")) * v.escala()
     v.zoom_em(QPointF(100, 80), 2.0)
-    assert v.combo_escala.currentText() == "1:50"
-    # escolha na lista
-    i = v.combo_escala.findText("1:200")
-    v.combo_escala.activated.emit(i)
-    assert v.denominador() == pytest.approx(200.0)
-    # digitada
+    assert v.combo_escala.currentText() == "1:100"
+    assert altura_no_modelo(titulo("P1")) * v.escala() == pytest.approx(2 * px_antes, rel=1e-6)
+    # lista e digitada
+    v.combo_escala.activated.emit(v.combo_escala.findText("1:25"))
+    assert v.denominador() == 25
     v.combo_escala.setEditText("1:75")
     qtbot.keyClick(v.combo_escala.lineEdit(), Qt.Key.Key_Return)
-    assert v.denominador() == pytest.approx(75.0)
-    assert v.combo_escala.currentText() == "1:75"
-    # inválida: nada muda e a caixa volta a mostrar a atual
-    v.combo_escala.setEditText("2:abc")
+    assert v.denominador() == 75 and v.combo_escala.currentText() == "1:75"
+    v.combo_escala.setEditText("2:abc")                 # inválida: fica a atual
     qtbot.keyClick(v.combo_escala.lineEdit(), Qt.Key.Key_Return)
-    assert v.denominador() == pytest.approx(75.0)
-    assert v.combo_escala.currentText() == "1:75"
-    # enquadrar mostra a escala que resultou
-    v.enquadrar()
-    assert v.combo_escala.currentText() == f"1:{round(v.denominador())}"
+    assert v.denominador() == 75 and v.combo_escala.currentText() == "1:75"
+    # símbolos de apoio também seguem a escala da vista (não ignoram mais a transformação)
+    apoio = next(i for i in v.cena.items() if i.data(1) == "apoio")
+    assert not apoio.flags() & apoio.GraphicsItemFlag.ItemIgnoresTransformations
 
 
 def test_hachura_clara_e_rodape(planta):
@@ -396,3 +411,24 @@ def test_ortogonal_f10_e_sistema_local(planta, qtbot):
     assert p == pytest.approx((5.0, 3.0), abs=0.05)
     v.botao_local.setChecked(False)                      # desligar volta a 0° e 90°
     assert not v.sistema_local and not v.angulo.isEnabled() and v.angulo_ortogonal() == 0.0
+
+
+def test_vazio_com_x_azul(planta):
+    v, ed = planta
+    assert v.vazios == [] and not [i for i in v.cena.items() if i.data(1) == "vazio"]
+    tipo = _pav(ed, "Tipo")
+    laje = tipo.lajes.pop(0)
+    try:
+        v.aplicar()
+        itens = [i for i in v.cena.items() if i.data(1) == "vazio"]
+        assert len(v.vazios) == 1 and len(itens) == 1
+        assert itens[0].pen().color().name().upper() == "#1F5BB5"          # azul da abertura, fundo claro
+        assert itens[0].path().elementCount() == 4                       # duas diagonais
+        cx, cy = pl_centro(v.vazios[0])
+        assert v.elemento_em(_pixel(v, cx, cy)) == ""                    # o X não pega clique
+    finally:
+        tipo.lajes.insert(0, laje)
+
+
+def pl_centro(contorno):
+    return sum(p[0] for p in contorno) / len(contorno), sum(p[1] for p in contorno) / len(contorno)

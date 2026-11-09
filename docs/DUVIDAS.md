@@ -379,3 +379,32 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   vigas retas levam símbolo de apoio, dizendo qual viga apoia em qual, e **o apoio é definido pelo usuário** (não
   deduzido): entra no lançamento de vigas (J.2c no ROADMAP); até lá vale a dedução pela geometria acima.
 - Ainda abertos: outro vizinho padrão e quando os eixos de locação devem entrar.
+
+## D-31 — O que é um vazio na planta (hipótese adotada)
+- Data: 09/11/2026. Item: J.1e (pedido do Eng. Rodrigo, exemplo do TQS: X azul de canto a canto no trecho sem laje).
+- Hipótese adotada (`estructo.planta.paineis`, `vazios`, `diagonais_do_vazio`):
+  - painel = região fechada pelos **eixos** das vigas do pavimento (pontas e cruzamentos viram nós; balanços e vigas
+    soltas não fecham painel); é vazio se um ponto do interior não cai em nenhuma laje lançada;
+  - o X vai de canto a canto dos eixos (no exemplo do TQS parece ir aos cantos internos das faces; com os eixos a
+    diferença é de meia largura de viga);
+  - painel com quatro cantos: as duas diagonais; com outro número de cantos: os cantos mais perto dos da caixa;
+  - painel com alguma área coberta por laje (laje pelas faces internas das vigas, laje menor no meio) não é vazio;
+    laje do painel vizinho que só encosta no lado não conta; abertura dentro de laje continua com
+    o símbolo de abertura;
+  - o vazio é só desenho: não é elemento, não pega clique nem snap;
+  - limites conhecidos: anel de vigas solto dentro de outro não vira furo do painel de fora; viga-ponte entre dois
+    anéis entra no contorno como ida e volta (área certa, cantos do X podem cair na ponte).
+- Resolve com: o Eng. Rodrigo confirma se o X vai aos eixos ou às faces internas e o que fazer com painel parcialmente
+  coberto por laje.
+
+## D-32 — Tamanho das anotações pela escala da vista (hipótese adotada)
+- Data: 09/11/2026. Item: J.1f (pedido do Eng. Rodrigo: a escala da vista é a do desenho impresso e só afeta textos,
+  títulos e cotas; a folha pode trocá-la depois).
+- Respondido em parte (09/11/2026, 15h57): o Eng. Rodrigo enviou uma planta de fôrmas 1:50 do TQS como referência.
+  Alturas medidas (desenho em cm ÷ 50): título do elemento 3,2 mm; seção e espessura 2,4 mm; nível 2,5 mm; cotas
+  2,0 mm; títulos de eixo 4,0 mm. O arquivo é de projeto de cliente e não entra no repositório (só os números).
+- Hipótese adotada: escala padrão 1:50; alturas acima como altura das maiúsculas (como no CAD); símbolos (apoio,
+  nível, desnível, ponto do pilar) na mesma proporção do texto; espessura das linhas das anotações acompanha.
+  A escala fica na planta aberta (não grava no projeto) até existirem as folhas, onde cada vista terá a sua.
+- Resolve com: o Eng. Rodrigo diz as alturas de texto do escritório (ou o arquivo de critérios de desenho) e a escala
+  padrão das plantas de fôrma.

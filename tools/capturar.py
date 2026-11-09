@@ -57,6 +57,15 @@ def criar(nome: str):
         janela.selecionar_na_arvore(janela.nos["Edifícios"].child(0).data())
         janela.statusBar().clearMessage()
         return janela
+    if nome == "planta_vazio":                  # J.1e: o Tipo sem a primeira laje mostra o vazio com o X azul
+        janela = criar("planta")
+        e = janela.projeto.edificios[0]
+        tipo = next(p for p in e.pavimentos if p.nome == "Tipo")
+        tipo.lajes.pop(0)
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        planta.aplicar()
+        return janela
     if nome in ("planta", "planta_cobertura"):  # J.1: modelador com a planta de lançamento e o 3D lado a lado
         from PySide6.QtCore import QPointF
         from PySide6.QtWidgets import QApplication

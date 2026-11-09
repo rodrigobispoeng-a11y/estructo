@@ -5,8 +5,9 @@ A cena Qt fica em metros do modelo; a vista inverte o y (y para cima, como no TQ
 o zoom, o arrasto e os cliques.
 
 - Roda do mouse: zoom no cursor (o ponto sob o cursor fica parado). Botão do meio: arrastar a planta. Duplo clique
-  do meio ou Enquadrar: tudo à vista. Na barra do rodapé (como a do Revit), a escala mostra a escala da tela (1:N, pelo dpi do monitor) e aplica a
-  escolhida ou digitada, mantendo o centro.
+  do meio ou Enquadrar: tudo à vista.
+- Escala da vista no rodapé (como a do Revit): é a escala do desenho impresso, não o zoom. Só os textos, títulos e
+  símbolos mudam de tamanho: altura no papel (mm) × N (pedido de 09/11/2026); a geometria fica como está.
 - Clique: escolhe o elemento do pavimento ativo (Ctrl soma ou tira); o acerto no pixel vence, senão o mais perto num
   raio de 5 px. Os vizinhos esmaecidos não pegam o clique.
 - Snaps (ponto, interseção, perpendicular, ortogonal) com marcador; F10 (ou F8) liga e desliga o ortogonal, que
@@ -18,7 +19,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QTransform
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsScene, QGraphicsSimpleTextItem,
                                QGraphicsView, QLabel, QLineEdit, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
@@ -220,6 +221,7 @@ class VistaPlanta(QWidget):
         self.referencias = sn.Referencias()
         self.selecao: frozenset[str] = frozenset()
         self.itens: dict[str, list[QGraphicsItem]] = {}
+        self.vazios: list = []                    # painéis fechados por vigas sem laje (X azul)
         self.base: tuple[float, float] | None = None       # ponto base do comando (Medir; lançamentos no J.2)
         self.comando: str | None = None
         self.ultimo_snap: sn.Snap | None = None
@@ -269,8 +271,8 @@ class VistaPlanta(QWidget):
         self.combo_escala.setObjectName("plantaEscala")
         self.combo_escala.setEditable(True)
         self.combo_escala.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        self.combo_escala.setToolTip("Escala da planta na tela (1:N, pelo tamanho físico do monitor). "
-                                     "Escolha uma da lista ou digite 1:N e Enter.")
+        self.combo_escala.setToolTip("Escala da vista (do desenho impresso): muda só o tamanho dos textos, títulos e "
+                                     "símbolos, não o zoom. Escolha uma da lista ou digite 1:N e Enter.")
         self.combo_escala.addItems([pl.texto_da_escala(n) for n in pl.ESCALAS])
         self.combo_escala.setMinimumContentsLength(7)
         self.combo_escala.activated.connect(lambda i: self.definir_escala(pl.ESCALAS[i]))
@@ -341,7 +343,7 @@ class VistaPlanta(QWidget):
         self.elastico = QGraphicsPathItem()           # linha do ponto base ao cursor
         self.elastico.setZValue(Z_MARCADOR)
         self._escala = 40.0
-        self.dpi_tela: float | None = None        # None: o do monitor da janela (os testes fixam 96)
+        self.escala_vista = pl.ESCALA_VISTA_PADRAO     # N de 1:N: tamanho das anotações (hipótese D-32)
         self.canvas.setTransform(self.canvas.transform().fromScale(self._escala, -self._escala))
         self._mostrar_escala()
 
@@ -393,10 +395,10 @@ class VistaPlanta(QWidget):
         existentes = {f.elemento_id for f in self.figuras if f.camada == "ativo"}
         self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
         self.referencias = pl.referencias_de_snap(self.figuras)
-        fonte = QFont()
-        fonte.setPointSizeF(7.5)
+        fonte = self._fonte_base()
         for f in self.figuras:
             self._desenhar_figura(f, fonte)
+        self._desenhar_vazios()
         caixa = pl.caixa(self.figuras) or (0.0, 0.0, 10.0, 10.0)
         self.cena.setSceneRect(QRectF(caixa[0] - MARGEM_CENA, caixa[1] - MARGEM_CENA,
                                       caixa[2] - caixa[0] + 2 * MARGEM_CENA, caixa[3] - caixa[1] + 2 * MARGEM_CENA))
@@ -404,6 +406,22 @@ class VistaPlanta(QWidget):
         self.cena.addItem(self.elastico)
         self._estilo_selecao()
         self._atualizar_marcador()
+
+    def _desenhar_vazios(self) -> None:
+        """Painel fechado por vigas sem laje: X fino em azul, de canto a canto (como no TQS); não pega clique."""
+        self.vazios = pl.vazios(self.figuras)
+        caneta = QPen(QColor(self.cores["Abertura"][0]), 0.8)
+        caneta.setCosmetic(True)
+        for contorno in self.vazios:
+            caminho = QPainterPath()
+            for a, b in pl.diagonais_do_vazio(contorno):
+                caminho.moveTo(*a)
+                caminho.lineTo(*b)
+            item = QGraphicsPathItem(caminho)
+            item.setPen(caneta)
+            item.setZValue(Z["Laje"] + 0.5)
+            item.setData(1, "vazio")
+            self.cena.addItem(item)
 
     def _desenhar_figura(self, f: pl.Figura, fonte: QFont) -> None:
         cores = self.cores
@@ -457,7 +475,7 @@ class VistaPlanta(QWidget):
             itens.append(traco)
         if f.tipo == "Pilar":
             ponto = QGraphicsEllipseItem(-1.6, -1.6, 3.2, 3.2)
-            ponto.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+            self._anotacao(ponto)
             ponto.setPos(*pg_centroide(f.contornos[0]))
             ponto.setZValue(Z["Pilar"] + 0.5)
             ponto.setData(1, "detalhe")
@@ -468,7 +486,7 @@ class VistaPlanta(QWidget):
             simbolo.addEllipse(QPointF(0, 0), 6, 6)
             marca = QGraphicsPathItem(simbolo)
             marca.setPen(QPen(QColor(cores["apoio_circulo"]), 1.0))
-            marca.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+            self._anotacao(marca)
             marca.setPos(*ponto)
             marca.setZValue(Z_ROTULO - 0.5)
             marca.setData(1, "apoio")
@@ -485,7 +503,7 @@ class VistaPlanta(QWidget):
             cheio.setPen(Qt.PenStyle.NoPen)
             cheio.setBrush(QColor(cores["apoio"]))
             if tipo == "viga":
-                cheio.setRotation(-angulo)              # ao longo da viga que recebe (tela com y para baixo)
+                cheio.setRotation(-angulo)              # ao longo da viga que recebe (local com y para baixo)
             self.cena.addItem(marca)
             itens.append(marca)
         if f.titulo and f.tipo != "Abertura":         # abertura: só o quadro com o X, em azul (como no TQS)
@@ -497,12 +515,11 @@ class VistaPlanta(QWidget):
         em azul, ao lado; laje com o título e a espessura no centro."""
         cores = self.cores
         grande = QFont(fonte)
-        grande.setPointSizeF(fonte.pointSizeF() * 1.25)
+        grande.setPointSizeF(fonte.pointSizeF() * pl.ALTURAS_TEXTO_MM["titulo"] / pl.ALTURA_TEXTO_MM)
         dupla = f.tipo in ("Viga", "Pilar", "Laje")
         titulo = QGraphicsSimpleTextItem(f.titulo if dupla else f.rotulo)
         titulo.setFont(grande if dupla else fonte)
         titulo.setBrush(QColor(cores["titulo"] if dupla else cores["texto"]))
-        titulo.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
         titulo.setZValue(Z_ROTULO)
         lt, at = titulo.boundingRect().width(), titulo.boundingRect().height()
         largura = lt
@@ -540,7 +557,9 @@ class VistaPlanta(QWidget):
                 marca.setPen(QPen(QColor(cores["nivel"]), 1.0))
                 marca.setData(1, "simbolo_nivel")
                 texto_nivel = QGraphicsSimpleTextItem(self._nivel(f.nivel), titulo)
-                texto_nivel.setFont(fonte)
+                fonte_nivel = QFont(fonte)
+                fonte_nivel.setPointSizeF(fonte.pointSizeF() * pl.ALTURAS_TEXTO_MM["nivel"] / pl.ALTURA_TEXTO_MM)
+                texto_nivel.setFont(fonte_nivel)
                 texto_nivel.setBrush(QColor(cores["titulo"]))
                 texto_nivel.setPos(16, y - texto_nivel.boundingRect().height() - 1)
                 texto_nivel.setData(1, "nivel")
@@ -556,6 +575,11 @@ class VistaPlanta(QWidget):
         # a tela tem y para baixo: o ângulo do modelo vira o oposto (no QTransform a última operação escrita é a
         # primeira aplicada ao ponto: primeiro desloca, depois gira em volta do ponto do rótulo)
         titulo.setTransform(QTransform().rotate(-f.angulo_rotulo).translate(dx, dy))
+        k = self._anotacao(titulo, pl.ALTURAS_TEXTO_MM["titulo"] if dupla else pl.ALTURA_TEXTO_MM, titulo.font())
+        for filho in titulo.childItems():           # seção, nível e desnível na altura de papel de cada um
+            if isinstance(filho, QGraphicsSimpleTextItem):
+                alvo = pl.ALTURAS_TEXTO_MM["nivel"] if filho.data(1) == "nivel" else pl.ALTURA_TEXTO_MM
+                filho.setScale(pl.altura_no_modelo(alvo, self.escala_vista) / (QFontMetricsF(filho.font()).capHeight() * k))
         titulo.setPos(*f.posicao_rotulo)
         titulo.setData(1, "rotulo")
         titulo.setData(3, f.angulo_rotulo)
@@ -680,38 +704,41 @@ class VistaPlanta(QWidget):
         self.canvas.setTransform(self.canvas.transform().fromScale(nova, -nova))
         self._mover_centro(antes[0] + (cx - antes[0]) * f, antes[1] + (cy - antes[1]) * f)
         self.canvas.viewport().update()
-        self._mostrar_escala()
 
     # --- escala 1:N ------------------------------------------------------------------------------
-    def dpi(self) -> float:
-        """Pixels (independentes do dispositivo, os da vista) por polegada física do monitor; 96 se o sistema não
-        informar um tamanho físico plausível."""
-        if self.dpi_tela:
-            return self.dpi_tela
-        tela = self.screen()
-        dpi = tela.physicalDotsPerInchX() if tela is not None else 0.0
-        return dpi if 50.0 <= dpi <= 1000.0 else 96.0
-
-    def showEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
-        super().showEvent(evento)
-        janela = self.window().windowHandle()
-        if janela is not None and not getattr(self, "_tela_ligada", False):
-            janela.screenChanged.connect(lambda *_: self._mostrar_escala())   # outro monitor, outro dpi
-            self._tela_ligada = True
-
     def denominador(self) -> float:
-        """N da escala 1:N em que a planta aparece agora."""
-        return pl.denominador_da_escala(self._escala, self.dpi())
+        """N da escala da vista 1:N."""
+        return self.escala_vista
 
     def definir_escala(self, denominador: float) -> None:
-        """Mostra a planta em 1:N, com o mesmo ponto do modelo no centro."""
-        self._enquadrar_pendente = False
-        cx, cy = self._centro()
-        self._escala = min(max(pl.px_por_metro_da_escala(denominador, self.dpi()), ESCALA_MIN), ESCALA_MAX)
-        self.canvas.setTransform(self.canvas.transform().fromScale(self._escala, -self._escala))
-        self._mover_centro(cx, cy)
-        self.canvas.viewport().update()
+        """Escala da vista 1:N: refaz as anotações no tamanho do papel × N; o zoom e a geometria não mudam."""
+        if not denominador > 0:
+            return
+        self.escala_vista = float(denominador)
         self._mostrar_escala()
+        self.redesenhar()
+
+    def fator_anotacao(self) -> float:
+        """Metros do modelo por unidade local das anotações. As anotações são montadas em "pixels de texto" da fonte
+        base; a altura das maiúsculas dessa fonte (como a altura de texto do CAD) vale ALTURA_TEXTO_MM no papel, então no modelo vale ALTURA_TEXTO_MM·N/1000 m. Títulos e níveis usam fontes
+        proporcionais (ALTURAS_TEXTO_MM)."""
+        return pl.altura_no_modelo(pl.ALTURA_TEXTO_MM, self.escala_vista) / QFontMetricsF(self._fonte_base()).capHeight()
+
+    def _fonte_base(self) -> QFont:
+        fonte = QFont()
+        fonte.setPointSizeF(7.5)
+        return fonte
+
+    def _anotacao(self, item: QGraphicsItem, altura_mm: float | None = None, fonte: QFont | None = None) -> float:
+        """Anotação em tamanho de papel: unidades locais × fator, com o y de volta para baixo (texto legível). Com
+        `altura_mm` e `fonte`, o fator faz as maiúsculas dessa fonte medirem exatamente essa altura no papel (o tamanho
+        em pontos das fontes arredonda as métricas). Devolve o fator."""
+        if altura_mm is None:
+            k = self.fator_anotacao()
+        else:
+            k = pl.altura_no_modelo(altura_mm, self.escala_vista) / QFontMetricsF(fonte).capHeight()
+        item.setTransform(item.transform() * QTransform.fromScale(k, -k))
+        return k
 
     def _escala_digitada(self) -> None:
         n = pl.ler_escala(self.combo_escala.currentText())
@@ -748,7 +775,6 @@ class VistaPlanta(QWidget):
         self.canvas.setTransform(self.canvas.transform().fromScale(self._escala, -self._escala))
         self._mover_centro((caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2)
         self.canvas.viewport().update()
-        self._mostrar_escala()
         if self.isVisible():
             self._enquadrar_pendente = False
 

@@ -6,6 +6,26 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.1f: escala da vista é a do desenho impresso (Eng. Rodrigo, PLA-18)
+- Correção do J.1d: a escala 1:N do rodapé deixou de ser zoom. Agora só dimensiona as anotações (títulos, seções,
+  níveis, desníveis, símbolos de apoio e o ponto do pilar): altura no papel × N (`planta.altura_no_modelo`), com o
+  alturas da planta 1:50 de referência do escritório (`planta.ALTURAS_TEXTO_MM`: título 3,2 mm, seção 2,4 mm,
+  nível 2,5 mm; altura das maiúsculas, com o fator de cada fonte calculado para não depender do arredondamento das
+  métricas); padrão 1:50 (D-32). As anotações deixaram de ignorar a
+  transformação da vista: crescem e diminuem com o zoom, como no CAD. Saíram as funções de dpi do J.1d.
+- Testes: oráculo manual (2,0 mm em 1:50 = 0,10 m; em 1:100 = 0,20 m; tabela do DXF: 16 cm ÷ 50 = 3,2 mm…); na vista,
+  título do P1 com 0,16 m, seção 0,12 m e nível 0,125 m no modelo em 1:50, o zoom e a geometria que não mudam com a escala.
+
+## 09/11/2026 — J.1e: vazio na planta (pedido do Eng. Rodrigo, PLA-17)
+- Painel fechado pelos eixos das vigas e sem laje lançada ganha um X azul fino de canto a canto, como no exemplo do
+  TQS. `estructo.planta.paineis` monta o arranjo dos eixos (nós nas pontas e cruzamentos, balanços fora, faces pelo
+  percurso das semiarestas, de Berg et al., cap. 2); `vazios` tira os que têm área em comum com alguma laje
+  (`area_em_comum`: triangulação e recorte de Sutherland–Hodgman; revisor: M1 em duas rodadas); `diagonais_do_vazio` dá o X.
+  Na vista, o X não pega clique nem snap. Hipóteses na D-31 (eixos × faces internas, painel coberto em parte).
+- Testes: oráculo à mão (grade 2 × 1 com balanço e viga solta → dois painéis de 12 m²; quadrado com vigas em X →
+  quatro triângulos de 4 m²), o Tipo do exemplo sem a L1 → um vazio em volta do centro dela, e o X azul na vista.
+  Captura `docs/capturas/J1e-vazio.png` (caso `planta_vazio`).
+
 ## 09/11/2026 — J.1d: rodapé de controle da vista, escala, hachura cinza-claro, ortogonal e sistema local (PLA-11 a PLA-16)
 - Barra no rodapé da planta (como a do Revit, PLA-12): escala, vizinhos, grade, hachuras, enquadrar, Ortogonal e
   Sistema local com o ângulo. Em cima

@@ -14,6 +14,7 @@ Oráculos manuais, contados no código do exemplo:
 import pytest
 
 from estructo import planta as pl
+from estructo.geometria import poligonos as pg
 from estructo.geometria import snaps
 from tools.exemplo_3d import edificio_exemplo
 
@@ -188,18 +189,19 @@ def test_titulo_da_viga_no_inicio():
     assert pos == pytest.approx((4.5, 10.65)) and ang == pytest.approx(90.0) and anc == "inicio"
 
 
-def test_escala_da_tela():
-    # Oráculo manual: tela de 96 dpi → 96/25,4 = 3,779527559 px/mm. Em 1:100, 1 m do modelo = 10 mm na tela
-    # = 37,79527559 px. Em 1:50, 20 mm = 75,59055118 px.
-    assert pl.px_por_metro_da_escala(100, 96) == pytest.approx(37.79527559)
-    assert pl.px_por_metro_da_escala(50, 96) == pytest.approx(75.59055118)
-    assert pl.denominador_da_escala(37.79527559, 96) == pytest.approx(100.0)
-    # 40 px/m a 96 dpi: 1 m = 40/3,779527559 = 10,583333 mm → N = 1000/10,583333 = 94,488189
-    assert pl.denominador_da_escala(40.0, 96) == pytest.approx(94.488189)
-    # monitor de 144 dpi físicos, 1:200: 1 m = 5 mm = 5·144/25,4 = 28,346457 px
-    assert pl.px_por_metro_da_escala(200, 144) == pytest.approx(28.346457)
+def test_altura_das_anotacoes_pela_escala_da_vista():
+    # Oráculo manual: texto de 2,0 mm no papel em 1:50 tem 2,0 × 50 = 100 mm = 0,10 m no modelo; em 1:100, 0,20 m;
+    # título de 2,5 mm em 1:50, 0,125 m.
+    assert pl.altura_no_modelo(2.0, 50) == pytest.approx(0.10)
+    assert pl.altura_no_modelo(2.0, 100) == pytest.approx(0.20)
+    assert pl.altura_no_modelo(2.5, 50) == pytest.approx(0.125)
+    assert pl.ESCALA_VISTA_PADRAO == 50
+    # referência do escritório (DXF 1:50 em cm): título 16 cm, seção 12 cm, nível 12,5 cm, cota 10 cm → ÷ 50 no papel
+    assert pl.ALTURAS_TEXTO_MM == {"titulo": 16 * 10 / 50, "dimensao": 12 * 10 / 50, "nivel": 12.5 * 10 / 50,
+                                   "cota": 10 * 10 / 50, "eixo": 20 * 10 / 50}
+    assert pl.altura_no_modelo(pl.ALTURAS_TEXTO_MM["titulo"], 50) == pytest.approx(0.16)
     with pytest.raises(ValueError):
-        pl.denominador_da_escala(0, 96)
+        pl.altura_no_modelo(2.0, 0)
 
 
 def test_ler_e_escrever_escala():
@@ -213,3 +215,63 @@ def test_ler_e_escrever_escala():
     assert pl.texto_da_escala(100) == "1:100"
     assert pl.texto_da_escala(2.5) == "1:2,5"
     assert pl.ESCALAS[0] == 20 and 100 in pl.ESCALAS and 50 in pl.ESCALAS
+
+
+def test_paineis_fechados_por_vigas():
+    # Oráculo à mão: grade 2 × 1 de 4 m × 3 m (verticais em x = 0, 4, 8; horizontais em y = 0 e 3) mais um balanço de
+    # (8; 3) a (10; 3) e uma viga solta de (2; 5) a (4; 5): dois painéis, [0,4]×[0,3] e [4,8]×[0,3], de 12 m² cada.
+    eixos = [((0.0, 0.0), (8.0, 0.0)), ((0.0, 3.0), (10.0, 3.0)), ((0.0, 0.0), (0.0, 3.0)), ((4.0, 3.0), (4.0, 0.0)),
+             ((8.0, 0.0), (8.0, 3.0)), ((2.0, 5.0), (4.0, 5.0))]
+    p = pl.paineis(eixos)
+    assert sorted(round(pg.area(x), 9) for x in p) == [12.0, 12.0]
+    assert all(pg.area_assinada(x) > 0 and len(x) == 4 for x in p)          # anti-horários, sem o nó do meio
+    caixas = sorted((min(q[0] for q in x), max(q[0] for q in x)) for x in p)
+    assert caixas == [(0.0, 4.0), (4.0, 8.0)]
+    # cruzamento sem nó nas pontas: duas vigas em X dentro de um quadrado 4 × 4 → quatro triângulos de 4 m²
+    quadrado = [((0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0), (0.0, 0.0)), ((0.0, 0.0), (4.0, 4.0)),
+                ((4.0, 0.0), (0.0, 4.0))]
+    assert sorted(round(pg.area(x), 9) for x in pl.paineis(quadrado)) == [4.0] * 4
+    # diagonais do retângulo: cantos opostos
+    # laje e vazio (achado M1 do revisor): painel 4 × 3 fechado por quatro vigas de 15 cm
+    anel = [((0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0), (0.0, 0.0))]
+
+    def figs(*lajes):
+        vigas = [pl.Figura("v", "Viga", "V", (), camada="ativo", eixo=anel[0])]
+        return vigas + [pl.Figura(f"l{k}", "Laje", "L", (c,), camada="ativo") for k, c in enumerate(lajes)]
+    assert len(pl.vazios(figs())) == 1
+    faces = ((0.075, 0.075), (3.925, 0.075), (3.925, 2.925), (0.075, 2.925))   # laje pelas faces internas
+    assert pl.vazios(figs(faces)) == []
+    assert pl.vazios(figs(((1.0, 1.0), (3.0, 1.0), (3.0, 2.0), (1.0, 2.0)))) == []    # laje só no meio
+    assert pl.vazios(figs(((0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)))) == []    # laje igual ao painel
+    vizinha = ((4.0, 0.0), (8.0, 0.0), (8.0, 3.0), (4.0, 3.0))                        # só encosta no lado x = 4
+    assert len(pl.vazios(figs(vizinha))) == 1
+    atravessa = ((-1.0, 1.0), (5.0, 1.0), (5.0, 2.0), (-1.0, 2.0))                   # sem vértice dentro, cruza
+    assert pl.vazios(figs(atravessa)) == []
+    metade = ((2.0, 0.0), (6.0, 0.0), (6.0, 3.0), (2.0, 3.0))       # lados colineares, cobre x de 2 a 4 (rodada 2)
+    assert pl.vazios(figs(metade)) == []
+    # área em comum à mão: [0,4]×[0,3] com [2,6]×[0,3] = 2 × 3 = 6 m²; com o triângulo (0,0)-(4,0)-(0,3) = 6 m²;
+    # com [3,5]×[2,4] = 1 × 1 = 1 m²; com a vizinha [4,8]×[0,3] = 0
+    painel = ((0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0))
+    assert pl.area_em_comum(painel, metade) == pytest.approx(6.0)
+    assert pl.area_em_comum(painel, ((0.0, 0.0), (4.0, 0.0), (0.0, 3.0))) == pytest.approx(6.0)
+    assert pl.area_em_comum(painel, ((3.0, 2.0), (5.0, 2.0), (5.0, 4.0), (3.0, 4.0))) == pytest.approx(1.0)
+    assert pl.area_em_comum(painel, vizinha) == pytest.approx(0.0, abs=1e-12)
+    em_l = ((0.0, 0.0), (4.0, 0.0), (4.0, 1.0), (1.0, 1.0), (1.0, 3.0), (0.0, 3.0))  # L: 4·1 + 1·2 = 6 m²
+    assert pl.area_em_comum(painel, em_l) == pytest.approx(6.0)
+    d = pl.diagonais_do_vazio(((0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)))
+    assert {frozenset(s) for s in d} == {frozenset({(0.0, 0.0), (4.0, 3.0)}), frozenset({(4.0, 0.0), (0.0, 3.0)})}
+
+
+def test_vazio_sem_laje():
+    ed = edificio_exemplo()                              # cópia própria: o teste tira uma laje
+    tipo = _pav(ed, "Tipo")
+    figuras = pl.figuras_da_planta(ed, tipo.id)
+    assert pl.vazios(figuras) == []                      # todos os painéis do Tipo têm laje
+    alvo = tipo.lajes[0]
+    caixa_laje = _caixa(alvo.contorno)
+    tipo.lajes.remove(alvo)
+    v = pl.vazios(pl.figuras_da_planta(ed, tipo.id))
+    assert len(v) == 1
+    # o vazio é o painel entre os eixos das vigas em volta da laje retirada: contém o centro da laje
+    cx, cy = (caixa_laje[0] + caixa_laje[2]) / 2, (caixa_laje[1] + caixa_laje[3]) / 2
+    assert pg.ponto_no_poligono((cx, cy), v[0]) == pg.DENTRO

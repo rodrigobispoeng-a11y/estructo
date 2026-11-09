@@ -22,7 +22,7 @@ from PySide6.QtCore import QModelIndex, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QActionGroup, QKeySequence, QPainter, QShortcut, QStandardItem, QStandardItemModel, QUndoStack
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QHeaderView, QLabel, QSizePolicy, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
-    QFileDialog, QMessageBox,
+    QFileDialog, QInputDialog, QMessageBox,
     QStackedWidget, QTabBar, QTabWidget, QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
 )
 
@@ -63,9 +63,16 @@ from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto, atributos_do_projeto
 from estructo_ui.ribbon import ABAS, COMANDO_MODIFICAR, CONTEXTO_DO_COMANDO, ETAPAS, Ribbon, etapa
 
+# J.3g: formas temporárias da aba Desenho (comando da planta → nome na barra de estado)
+FORMAS_DESENHO = {"polilinha": ("Polilinha", "clique os vértices; clicar no primeiro fecha (Esc encerra)"),
+                  "retangulo": ("Retângulo", "clique dois cantos opostos (ou digite @dx;dy)"),
+                  "poligono": ("Polígono", "clique o centro e um vértice"),
+                  "circulo": ("Círculo", "clique o centro e um ponto da circunferência (ou digite o raio)"),
+                  "arco": ("Arco", "clique o início, um ponto do arco e o fim"),
+                  "elipse": ("Elipse", "clique o centro, a ponta do primeiro eixo e o outro semi-eixo (clique ou digite)")}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
 REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar",
-                        "editar.espelhar", "desenho.linha"})
+                        "editar.espelhar", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO)})
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
 
@@ -1773,6 +1780,29 @@ class JanelaPrincipal(QMainWindow):
                                      "próximo comando)", 6000)
         return True
 
+    def perguntar_lados(self, atual: int) -> int | None:
+        """Número de lados do polígono (gancho para os testes)."""
+        n, ok = QInputDialog.getInt(self, "Polígono", "Número de lados:", atual, 3, 64)
+        return n if ok else None
+
+    def iniciar_forma(self, forma: str) -> bool:
+        """J.3g: Polilinha, Retângulo, Polígono, Círculo, Arco ou Elipse na planta; temporários como a Linha
+        (decisão de 09/11/2026 22h39): dão snap e somem no zoom ou no fim do próximo comando."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            self.statusBar().showMessage("Abra o modelador na planta para desenhar", 4000)
+            return False
+        if forma == "poligono":
+            lados = self.perguntar_lados(planta.lados_poligono)
+            if lados is None:
+                return False
+            planta.lados_poligono = lados
+        planta.iniciar_forma(forma)
+        self._ultimo_comando = f"desenho.{forma}"
+        nome, dica = FORMAS_DESENHO[forma]
+        self.statusBar().showMessage(f"{nome}: {dica}", 6000)
+        return True
+
     def _ids_do_modelo(self) -> list[str]:
         """A seleção sem os cortes da planta (J.1h): o que Mover, Copiar e as propriedades levam."""
         return [i for i in self._selecao_3d if i and self._corte_e_dono(i)[0] is None]
@@ -2837,6 +2867,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("editar.espelhar", self.espelhar_selecao)
         r.definir_acao("editar.converter", self.converter_elementos)
         r.definir_acao("desenho.linha", self.iniciar_linha)
+        for forma in FORMAS_DESENHO:
+            r.definir_acao(f"desenho.{forma}", lambda f=forma: self.iniciar_forma(f))
         r.definir_acao("editar.colar", self.colar)
         r.definir_acao("modelagem.numeracao", lambda: self._mostrar_menu(self.menu_renumerar(), "modelagem.numeracao"))
         r.definir_acao(COMANDO_MODIFICAR, self.barra_opcoes.cancelar)

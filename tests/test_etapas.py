@@ -15,7 +15,7 @@ from estructo_ui.ribbon import ABA_VER, CONTEXTUAIS, ETAPAS, GRANDE, LIMITES
 # Tabela 3.3 e coluna "Abas (antes de Ver)" da tabela 3.4
 ABAS_POR_ETAPA = {
     "Projeto": ["Projeto", "Critérios", "Bibliotecas"],
-    "Modelo": ["Modelo", "Pilares", "Vigas", "Lajes", "Fundações", "Instalações"],   # D.2L
+    "Modelo": ["Modelo", "Pilares", "Vigas", "Lajes", "Fundações", "Instalações", "Desenho"],   # D.2L, J.3g
     "Cargas": ["Cargas", "Casos e combinações", "Ações horizontais"],
     "Análise": ["Modelos", "Resultados", "Estabilidade"],
     "Dimensionamento": ["Vigas", "Pilares", "Lajes", "Fundações", "Outros", "Protensão"],

@@ -591,4 +591,6 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Ficam para depois: cópia para outros pavimentos (o Z / "anexar ao nível" da referência), alinhamento e adaptação.
 - A aba Desenho pedida às 22h38 não cabe na etapa Modelo (limite de 7 abas do ADR-0003); a Linha ficou no grupo
   Eixos. Resolve com: o Eng. Rodrigo escolhe onde entra a aba Desenho (ou se o limite muda).
+- **Respondido em 09/11/2026 (Eng. Rodrigo):** aba Desenho nova na etapa Modelo; o limite do ADR-0003 vai a 8 abas.
+  A Linha saiu do grupo Eixos para a aba Desenho (J.3g).
 

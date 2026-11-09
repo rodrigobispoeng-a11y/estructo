@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.3g: aba Desenho com as formas de construção
+- Etapa Modelo › aba Desenho (nova; o limite do ADR-0003 foi a 8 abas por decisão do Eng. Rodrigo, D-45 respondida):
+  grupo Linhas (Linha, que saiu do grupo Eixos, Polilinha, Retângulo, Polígono) e grupo Curvas (Círculo, Arco, Elipse).
+- `estructo/geometria/formas.py` (sem Qt): retângulo por cantos opostos, polígono regular inscrito (centro e vértice),
+  círculo (centro e raio, 72 lados), arco por três pontos (centro pelas mediatrizes; sentido que contém o ponto do
+  meio), elipse (centro, ponta do eixo, semi-eixo pelo terceiro clique). Pontos notáveis (centro, quadrantes, vértices
+  da elipse, meio do arco) entram nos snaps.
+- Planta: as formas viram linhas de construção (somem no zoom, no enquadrar, na troca de pavimento e no fim de outro
+  comando), com prévia tracejada até o cursor; a polilinha fecha ao clicar no primeiro vértice; Esc larga a forma em
+  andamento. O polígono pergunta o número de lados. Linha de comando: PL, REC, POL, C, ARC, EL.
+- Leitura junto ao ponteiro (pedidos de 23h07 e 23h08, já no PR #124): Arial 7 pt (estilo Standard), em cm, empilhada.
+- Testes: `tests/test_formas_desenho.py` (oráculos à mão: hexágono de lado r, arco de meia volta por cima e por baixo,
+  elipse x²/a² + y²/b² = 1, quadrantes); listas de abas atualizadas (Desenho antes de Ver).
+- Pendências: J.3h anotações gravadas (texto, nível, inclinação, nota), J.3i malha de eixos.
+
 ## 09/11/2026 — J.3f: Converter elementos
 - Botão direito › Converter elementos… e Modelo › Modificar › Converter elementos: janela com a operação e os valores.
   Copiar (matriz em X e Y, distância e número de cópias; distância 0 = sem cópia naquela direção), Mover, Matriz

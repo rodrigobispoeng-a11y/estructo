@@ -111,3 +111,6 @@ Pedido do Eng. Rodrigo em 09/11/2026 (FER-03, docs/interface/PEDIDOS-09-11-2026.
 ## Condição de revisão
 Rever se o teste dos 20 comandos (seção 6 do documento) falhar no protótipo, ou se alguma etapa
 precisar de mais de 7 abas.
+
+**Revisão de 09/11/2026 (decisão do Eng. Rodrigo):** a etapa Modelo ganha a aba Desenho (formas de construção,
+textos e símbolos) e o limite passa a `LIMITES["abas_por_etapa"] = 8` (contando a aba Ver). Ver D-45.

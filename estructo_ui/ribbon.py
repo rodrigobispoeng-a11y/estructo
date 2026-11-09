@@ -20,7 +20,8 @@ from estructo_ui.tema.qt import icone
 
 GRANDE, PEQUENO = "grande", "pequeno"
 # ACESSO-FERRAMENTAS seção 5: etapas, abas por etapa (contando Ver), grupos por aba, grandes por grupo
-LIMITES = {"etapas": 11, "abas_por_etapa": 7, "grupos_por_aba": 8, "grandes_por_grupo": 3}
+# abas_por_etapa: 7 → 8 por decisão do Eng. Rodrigo (09/11/2026, aba Desenho na etapa Modelo; D-45)
+LIMITES = {"etapas": 11, "abas_por_etapa": 8, "grupos_por_aba": 8, "grandes_por_grupo": 3}
 # Aba com poucos comandos (pedido de 08/11/2026): até este total de comandos, os grupos que cabem inteiros em
 # botões grandes (no máximo `grandes_por_grupo` comandos) mostram todos grandes, como na aba Modelo.
 ITENS_ABA_ESPACOSA = 12
@@ -198,11 +199,7 @@ ETAPAS: tuple[Etapa, ...] = (
             # caber as abas Pilares, Vigas, Lajes e Fundações (limite de 7 abas por etapa, ADR-0003)
             GrupoRibbon("Eixos", (_p("modelagem.eixos", "Eixos", "eixos"),
                                   _p("modelagem.inserir_eixo", "Inserir eixo", "inserir_eixo"),
-                                  _p("modelagem.editar_eixos", "Editar eixos", "editar_eixos"),
-                                  # 09/11/2026 22h35: linha de construção (temporária), perto dos eixos; a aba
-                                  # Desenho pedida às 22h38 depende de vaga na etapa (limite do ADR-0003)
-                                  _p("desenho.linha", "Linha", "linha",
-                                     palavras=("linha de construção", "auxiliar", "desenho", "L")))),
+                                  _p("modelagem.editar_eixos", "Editar eixos", "editar_eixos"))),
             GrupoRibbon("Modificar", (_p("editar.mover", "Mover", "mover"), _p("editar.copiar", "Copiar", "copiar"),
                                       _p("editar.rodar", "Rodar", "rodar"), _p("editar.espelhar", "Espelhar", "espelhar"),
                                       _p("editar.converter", "Converter elementos", "converter",
@@ -270,6 +267,19 @@ ETAPAS: tuple[Etapa, ...] = (
             GrupoRibbon("Instalações", (_g("modelagem.furos", "Furos e shafts", "furos_shafts"),
                                         _p("modelagem.interferencias", "Interferências", "interferencia"))),
         ), "instalacoes"),
+        # J.3g (pedidos de 09/11/2026 22h38 e 22h42; aba nova por decisão do Eng. Rodrigo): desenho de construção,
+        # temporário como a Linha (dá snap; some no zoom ou no fim do próximo comando)
+        AbaRibbon("Desenho", (
+            GrupoRibbon("Linhas", (_g("desenho.linha", "Linha", "linha",
+                                      palavras=("linha de construção", "auxiliar", "desenho", "L")),
+                                   _p("desenho.polilinha", "Polilinha", "polilinha", palavras=("PL", "poligonal")),
+                                   _p("desenho.retangulo", "Retângulo", "retangulo", palavras=("REC", "retângulo")),
+                                   _p("desenho.poligono", "Polígono", "poligono",
+                                      palavras=("POL", "polígono regular", "hexágono")))),
+            GrupoRibbon("Curvas", (_p("desenho.circulo", "Círculo", "circulo", palavras=("C", "circunferência", "raio")),
+                                   _p("desenho.arco", "Arco", "arco", palavras=("ARC", "três pontos")),
+                                   _p("desenho.elipse", "Elipse", "elipse", palavras=("EL", "oval")))),
+        )),
     )),
     Etapa(3, "Cargas", "cargas", (
         AbaRibbon("Cargas", (

@@ -142,6 +142,22 @@ def criar(nome: str):
             planta.confirmar_vazio()
             planta.mover_cursor(planta.canvas.mapFromScene(c[0] + 0.6, c[1] - 0.4).toPointF())
         return janela
+    if nome == "planta_bordo":                  # J.2f (PLA-27): balanço fechado por fechamento de bordo, vazio com X
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        e = planta.edificio
+        janela.resize(1600, 900)
+        janela.show()
+        planta.enquadrar()
+        p1, p4 = e.pilares[0], e.pilares[3]
+        janela.iniciar_bordo()
+        for q in ((p1.x, p1.y), (p1.x, p1.y - 2.0), (p4.x, p4.y - 2.0), (p4.x, p4.y)):
+            planta.ponto_escolhido(q)
+        planta.concluir_viga()
+        planta.ativar_selecionar()
+        planta.enquadrar()
+        return janela
     if nome == "planta_ponto_fixo":             # J.1k: pilar P6 com o canto 1 fixo (triângulo vermelho, PLA-47)
         from estructo.modelo import comandos as cm
         janela = criar("planta")

@@ -40,16 +40,16 @@ TIPOS_COM_GRIP = ("Pilar", "Viga", "Laje")     # PLA-37: títulos que se movem p
 GRIP_PX = 9                                    # lado do grip do título da viga (px de tela)
 MARGEM_CENA = 1.0e5          # m em volta do desenho: no zoom mínimo a cena ainda é maior que qualquer monitor
 ESCALA_MIN, ESCALA_MAX = 0.5, 20000.0      # px por metro
-Z = {"Laje": 0, "Abertura": 1, "Viga": 2, "Pilar": 3}
+Z = {"Laje": 0, "Abertura": 1, "Bordo": 1.5, "Viga": 2, "Pilar": 3}
 Z_VIZINHO, Z_ROTULO, Z_MARCADOR = -10, 5, 10
 
 # Cores da planta (claro, escuro): contorno e preenchimento por tipo; vizinhos só com contorno claro.
 _CORES = {
-    False: {"Laje": ("#6B7A75", "#F1F4F3"), "Abertura": ("#1F5BB5", "#FFFFFF"), "Viga": ("#2E3B37", "#DCE2E0"),
+    False: {"Bordo": ("#C0392B", "#FFFFFF"), "Laje": ("#6B7A75", "#F1F4F3"), "Abertura": ("#1F5BB5", "#FFFFFF"), "Viga": ("#2E3B37", "#DCE2E0"),
             "Pilar": ("#1F2925", "#A3AEAA"), "vizinho": "#C3CBC8", "eixo": "#8A9894", "texto": "#2E3B37",
             "titulo": "#2E7D32", "nivel": "#00897B", "apoio": "#E0A800", "apoio_circulo": "#5B6B66", "dim_pilar": "#1F5BB5", "morre": "#8C8C8C", "hachura": "#C0392B", "hachura_clara": "#AEB6B3",
             "grade": "#EEF1F0", "grade_forte": "#DDE3E1", "x": "#C0504D", "y": "#4E9A57", "marcador": "#D98E04"},
-    True: {"Laje": ("#93A29D", "#1F262E"), "Abertura": ("#4F7FD9", "#15191E"), "Viga": ("#C9D3CF", "#33404A"),
+    True: {"Bordo": ("#E06A5E", "#15191E"), "Laje": ("#93A29D", "#1F262E"), "Abertura": ("#4F7FD9", "#15191E"), "Viga": ("#C9D3CF", "#33404A"),
            "Pilar": ("#E3E9E7", "#5E6C76"), "vizinho": "#3E4A55", "eixo": "#6F7E79", "texto": "#D5DDDA",
            "titulo": "#6CCB72", "nivel": "#3FD9C2", "apoio": "#F7D774", "apoio_circulo": "#E3E9E7", "dim_pilar": "#6FA3FF", "morre": "#6E737A", "hachura": "#E06A5E", "hachura_clara": "#6A757D",
            "grade": "#1C2229", "grade_forte": "#252D36", "x": "#D06A66", "y": "#68B070", "marcador": "#F0A92B"},
@@ -236,13 +236,13 @@ class _Canvas(QGraphicsView):
             self.dona.alternar_ortogonal()
         elif evento.key() == Qt.Key.Key_Escape:
             self.dona.cancelar()
-        elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando == "viga":
+        elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando in ("viga", "bordo"):
             self.dona.concluir_viga()
         elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando == "laje":
             self.dona.confirmar_vazio()
         elif evento.key() in (Qt.Key.Key_F2, Qt.Key.Key_F4) and self.dona.lancamento is not None:
             self.dona.teclaLancamento.emit("F2" if evento.key() == Qt.Key.Key_F2 else "F4")
-        elif evento.key() == Qt.Key.Key_U and self.dona.comando == "viga":
+        elif evento.key() == Qt.Key.Key_U and self.dona.comando in ("viga", "bordo"):
             self.dona.desfazer_ponto()
         elif (evento.text() and evento.text()[0].isalpha() and self.dona.comando is None
               and not evento.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
@@ -734,6 +734,17 @@ class VistaPlanta(QWidget):
             return
         item.setZValue(Z[f.tipo])
         self.cena.addItem(item)
+        if f.tipo == "Bordo" and len(f.eixo) > 1:        # J.2f: linha tracejada do fechamento de bordo
+            eixo = QPainterPath()
+            eixo.moveTo(*f.eixo[0])
+            for p in f.eixo[1:]:
+                eixo.lineTo(*p)
+            linha = QGraphicsPathItem(eixo, item)
+            caneta = QPen(QColor(cores["Bordo"][0]), 1.4, Qt.PenStyle.DashLine)
+            caneta.setCosmetic(True)
+            linha.setPen(caneta)
+            linha.setData(1, "linha_bordo")
+            itens.append(linha)
         if f.tipo == "Viga" and len(f.eixo) > 1:
             eixo = QPainterPath()
             eixo.moveTo(*f.eixo[0])
@@ -935,9 +946,14 @@ class VistaPlanta(QWidget):
             grossa = f.tipo == "Pilar"
             caneta = QPen(cor, 2.6 if selecionado else (1.8 if grossa else 1.0))
             caneta.setCosmetic(True)
-            item.setPen(caneta)
+            item.setPen(caneta if f.tipo != "Bordo" or selecionado else QPen(Qt.PenStyle.NoPen))
             for filho in item.childItems():                  # hachura e traços dos cantos
                 if filho.data(1) == "hachura_clara":        # cor fixa, cinza-claro
+                    continue
+                if filho.data(1) == "linha_bordo":          # J.2f: tracejada, na cor da seleção quando escolhido
+                    tracejada = QPen(cor, 1.4, Qt.PenStyle.DashLine)
+                    tracejada.setCosmetic(True)
+                    filho.setPen(tracejada)
                     continue
                 if filho.data(1) == "secao_abaixo":         # a parte da seção de baixo que acaba aqui: cinza cheio
                     filho.setPen(caneta)
@@ -1140,7 +1156,7 @@ class VistaPlanta(QWidget):
     def botao_direito(self, pos, global_pos=None) -> bool:
         """Botão direito: no comando, fica para a confirmação (J.2e); sem comando, sobre um elemento fora da seleção
         seleciona só ele, e com seleção pede o menu (Propriedades, Mover, Copiar, Apagar, propriedades, Ponto fixo)."""
-        if self.comando == "viga":
+        if self.comando in ("viga", "bordo"):
             self.concluir_viga()                        # PLA-39: o botão direito conclui a viga
             return True
         if self.comando == "laje":
@@ -1426,7 +1442,7 @@ class VistaPlanta(QWidget):
                     self.corteDesenhado.emit(a, b, self.tipo_corte, h)
         elif self.comando == "pilar":
             self.elementoLancado.emit("Pilar", [ponto])
-        elif self.comando == "viga":                    # PLA-39: cada clique é um vértice; Enter ou direito conclui
+        elif self.comando in ("viga", "bordo"):                    # PLA-39: cada clique é um vértice; Enter ou direito conclui
             if not self.pontos_viga or math.dist(self.pontos_viga[-1], ponto) > 1e-6:
                 self.pontos_viga.append(ponto)
             self.base = self.pontos_viga[-1]
@@ -1567,7 +1583,7 @@ class VistaPlanta(QWidget):
                 botao.blockSignals(True)
                 botao.setChecked(False)
                 botao.blockSignals(False)
-        self.comando = {"Pilar": "pilar", "Viga": "viga", "Laje": "laje"}[tipo]
+        self.comando = {"Pilar": "pilar", "Viga": "viga", "Laje": "laje", "Bordo": "bordo"}[tipo]
         self.lancamento = {"tipo": tipo}
         self.pontos_viga = []
         self.vazio_escolhido, self.fase_laje = None, "vazio"
@@ -1631,17 +1647,17 @@ class VistaPlanta(QWidget):
 
     def concluir_viga(self) -> bool:
         """Enter ou botão direito no lançamento da viga: com dois pontos ou mais, lança a viga e segue no comando."""
-        if self.comando != "viga":
+        if self.comando not in ("viga", "bordo"):
             return False
         pontos, self.pontos_viga, self.base = list(self.pontos_viga), [], None
         if len(pontos) >= 2:
-            self.elementoLancado.emit("Viga", pontos)
+            self.elementoLancado.emit("Viga" if self.comando == "viga" else "Bordo", pontos)
         self._atualizar_marcador()
         return len(pontos) >= 2
 
     def desfazer_ponto(self) -> bool:
         """U (MOD-22): tira o último vértice da viga sem sair do comando."""
-        if self.comando != "viga" or not self.pontos_viga:
+        if self.comando not in ("viga", "bordo") or not self.pontos_viga:
             return False
         self.pontos_viga.pop()
         self.base = self.pontos_viga[-1] if self.pontos_viga else None
@@ -1658,7 +1674,7 @@ class VistaPlanta(QWidget):
                                      op.get("angulo") or 0.0, op.get("insercao") or "Centro")
             caminho.addPolygon(QPolygonF([QPointF(*c) for c in cantos]))
             caminho.closeSubpath()
-        elif self.comando == "viga" and self.pontos_viga and self.ponto_cursor is not None:
+        elif self.comando in ("viga", "bordo") and self.pontos_viga and self.ponto_cursor is not None:
             caminho.moveTo(*self.pontos_viga[0])
             for q in self.pontos_viga[1:] + [self.ponto_cursor]:
                 caminho.lineTo(*q)

@@ -19,7 +19,7 @@ from estructo.modelo.emissao import Folha
 from estructo.modelo.pranchas import CriteriosPranchas
 from estructo.modelo.registro_processamento import RegistroProcessamento
 from estructo.modelo.vento import Vento
-from estructo.modelo.elementos import construir_abertura, construir_laje, construir_pilar, construir_viga
+from estructo.modelo.elementos import construir_abertura, construir_bordo, construir_laje, construir_pilar, construir_viga
 from estructo.modelo.titulos import PadraoTitulo
 from estructo.vistas import ModeloVista
 from estructo.estilo3d import construir_estilo
@@ -62,6 +62,7 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
             "lajes": [construir_laje(lj, construtor(f"lajes[{j}]")) for j, lj in enumerate(pavimento.get("lajes", []))],
             "aberturas": [construir_abertura(a, construtor(f"aberturas[{j}]"))
                           for j, a in enumerate(pavimento.get("aberturas", []))],
+            "bordos": [construir_bordo(b, construtor(f"bordos[{j}]")) for j, b in enumerate(pavimento.get("bordos", []))],
             "cortes": [_construir(CortePlanta, _corte_do_arquivo(c), f"{caminho}.cortes[{j}]")
                        for j, c in enumerate(pavimento.get("cortes", []))]}
 

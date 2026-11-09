@@ -83,13 +83,13 @@ def elementos_da_ocorrencia(edificio, pavimento_id: str, indice: int) -> list:
     if pav is None or not 1 <= indice <= pav.repeticoes:
         raise KeyError(f"ocorrência {indice} da planta {pavimento_id} não existe")
     pilares = [p for p in edificio.pilares if p.lance(pavimento_id) is not None]
-    return [resolver(x, pavimento_id, indice) for x in (*pilares, *pav.vigas, *pav.lajes, *pav.aberturas)]
+    return [resolver(x, pavimento_id, indice) for x in (*pilares, *pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos)]
 
 
 def listar_excecoes(edificio) -> list[Excecao]:
     nomes = {p.id: p.nome for p in edificio.pavimentos}
     saida = []
-    todos = (*edificio.pilares, *(x for pv in edificio.pavimentos for x in (*pv.vigas, *pv.lajes, *pv.aberturas)))
+    todos = (*edificio.pilares, *(x for pv in edificio.pavimentos for x in (*pv.vigas, *pv.lajes, *pv.aberturas, *pv.bordos)))
     for x in todos:
         for k, valores in (x.excecoes.items() if isinstance(x.excecoes, dict) else ()):
             lida = ler_chave(k)
@@ -160,6 +160,7 @@ def _edificio_da_ocorrencia(edificio, pavimento_id: str, indice: int):
             pav.vigas = [resolver(x, pavimento_id, indice) for x in pav.vigas]
             pav.lajes = [resolver(x, pavimento_id, indice) for x in pav.lajes]
             pav.aberturas = [resolver(x, pavimento_id, indice) for x in pav.aberturas]
+            pav.bordos = [resolver(x, pavimento_id, indice) for x in pav.bordos]
         vista.pavimentos.append(pav)
     return vista
 
@@ -172,7 +173,7 @@ def validar_excecoes(edificio, base: str) -> list:
     ocorrencias: set[tuple[str, int]] = set()
     grupos = [("pilares", None, edificio.pilares)]
     grupos += [(f"pavimentos[{k}].{nome}", pv, getattr(pv, nome))
-               for k, pv in enumerate(edificio.pavimentos) for nome in ("vigas", "lajes", "aberturas")]
+               for k, pv in enumerate(edificio.pavimentos) for nome in ("vigas", "lajes", "aberturas", "bordos")]
     for caminho_lista, pav_dono, lista in grupos:
         for j, x in enumerate(lista):
             b = f"{base}.{caminho_lista}[{j}].excecoes"

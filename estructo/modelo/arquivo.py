@@ -65,7 +65,7 @@ CREATE TABLE blobs (nome TEXT PRIMARY KEY, hash TEXT NOT NULL, dados BLOB NOT NU
 # versão v -> função que leva o banco da v para a v+1 (nenhuma ainda: o esquema 1 é o primeiro)
 MIGRACOES: dict[int, Callable[[sqlite3.Connection], None]] = {}
 
-_LISTAS_PAVIMENTO = (("vigas", "Viga"), ("lajes", "Laje"), ("aberturas", "Abertura"))
+_LISTAS_PAVIMENTO = (("vigas", "Viga"), ("lajes", "Laje"), ("aberturas", "Abertura"), ("bordos", "Bordo"))
 
 
 def _texto(valor: Any) -> str:

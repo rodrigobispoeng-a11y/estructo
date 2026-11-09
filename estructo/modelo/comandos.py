@@ -24,7 +24,8 @@ from typing import Any, Callable, Iterable
 from estructo.modelo import elementos as el
 
 # local de um elemento: (lista, pavimento_id); pilares ficam no edifício (pavimento_id = "")
-LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "aberturas"}
+# Tipo nos comandos = nome da classe ("FechamentoBordo"); no arquivo e na Figura da planta o bordo é "Bordo".
+LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "aberturas", "FechamentoBordo": "bordos"}
 
 
 class ComandoRecusado(ValueError):
@@ -223,6 +224,8 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
         obj.furos = [[(x + dx, y + dy) for x, y in f] for f in obj.furos]
     elif isinstance(obj, el.Abertura):
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
+    elif isinstance(obj, el.FechamentoBordo):
+        obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
 
 
 def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
@@ -392,7 +395,7 @@ class Historico:
 def _containers(edificio) -> list[list]:
     listas = [edificio.pilares]
     for pav in edificio.pavimentos:
-        listas += [pav.vigas, pav.lajes, pav.aberturas]
+        listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos]
     return listas
 
 

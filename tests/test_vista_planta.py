@@ -481,3 +481,14 @@ def test_grip_move_o_titulo_da_viga(qtbot):
     assert v1.deslocamento_titulo is None
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
+
+
+def test_ctrl_clique_no_grip_sem_deslocamento_nao_emite(planta):
+    v, ed = planta
+    v1 = _el(ed, "V1", "Tipo")
+    v.selecionar({v1.id})
+    emitidos = []
+    v.rotuloMovido.connect(lambda i, d: emitidos.append((i, d)))
+    g = v.canvas.mapFromScene(v.grip.pos())
+    assert v.clique(QPointF(g), aditivo=True) is None and emitidos == []
+    assert not v.no_grip(QPointF(g.x() + 8, g.y()))           # fora da alça (lado 9 px + 2 px de folga)

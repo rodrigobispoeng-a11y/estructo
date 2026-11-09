@@ -824,7 +824,8 @@ class VistaPlanta(QWidget):
         if not self.grip.isVisible():
             return False
         p = self.canvas.mapFromScene(self.grip.pos())
-        return abs(pos.x() - p.x()) <= GRIP_PX and abs(pos.y() - p.y()) <= GRIP_PX
+        folga = GRIP_PX / 2 + 2
+        return abs(pos.x() - p.x()) <= folga and abs(pos.y() - p.y()) <= folga
 
     def pegar_grip(self, pos, restaurar: bool = False) -> bool:
         """Clique no grip: começa a arrastar o título; com Ctrl, volta o título à posição automática."""
@@ -832,7 +833,9 @@ class VistaPlanta(QWidget):
             return False
         ident = self.viga_do_grip()
         if restaurar:
-            self.rotuloMovido.emit(ident, None)
+            viga = self._viga(ident)
+            if viga is not None and viga.deslocamento_titulo is not None:   # já automático: nada a desfazer
+                self.rotuloMovido.emit(ident, None)
             return True
         titulo = self.rotulos[ident]
         self._arrasto_rotulo = (ident, self._modelo_no_pixel(float(pos.x()), float(pos.y())), (titulo.pos().x(), titulo.pos().y()))
@@ -861,6 +864,7 @@ class VistaPlanta(QWidget):
         self.rotuloMovido.emit(ident, (antes[0] + dx, antes[1] + dy))
 
     def _viga(self, ident: str):
+        """A viga do pavimento ativo (no pavimento-tipo é a mesma viga em todas as ocorrências)."""
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None) if self.edificio else None
         return next((v for v in pav.vigas if v.id == ident), None) if pav else None
 

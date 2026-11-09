@@ -309,3 +309,16 @@ def test_deslocamento_do_titulo_grava_e_valida():
     assert not [p for p in validar(lido) if "deslocamento_titulo" in p.caminho]
     v1b.deslocamento_titulo = (float("nan"), 0.0)
     assert [p for p in validar(lido) if "deslocamento_titulo" in p.caminho]
+
+
+def test_mover_o_titulo_nao_desatualiza_o_processamento():
+    """Posição do título é desenho (D-16, FORA_DA_ASSINATURA): o hash do modelo não muda."""
+    from estructo.modelo import Obra, Projeto
+    from estructo.modelo.revisoes import calcular_hash
+    ed = edificio_exemplo()
+    projeto = Projeto(obra=Obra("X", autores=["A"]), edificios=[ed])
+    antes = calcular_hash(projeto, ed)
+    next(v for v in _pav(ed, "Tipo").vigas if v.nome == "V1").deslocamento_titulo = (0.3, 0.4)
+    assert calcular_hash(projeto, ed) == antes
+    next(v for v in _pav(ed, "Tipo").vigas if v.nome == "V1").b = 0.20      # mudar o modelo continua mudando
+    assert calcular_hash(projeto, ed) != antes

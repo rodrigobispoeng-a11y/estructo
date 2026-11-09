@@ -11,7 +11,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   leitura (excentricidade e alinhamento contam); a vista põe o texto acima desse ponto, em qualquer escala.
 - Grip: com uma viga selecionada, um quadrado no início do título; arrastar move o título e grava o deslocamento na
   viga (`Viga.deslocamento_titulo`, m, relativo à posição automática; acompanha a viga quando ela se move), pelo
-  comando de alteração (desfazer e refazer); Ctrl + clique no grip volta ao automático. Gravado no arquivo e validado.
+  comando de alteração (desfazer e refazer); Ctrl + clique no grip volta ao automático. Gravado no arquivo e validado;
+  fica fora da assinatura do modelo (é desenho, D-16): mover o título não desatualiza o processamento (revisor M1).
 - Testes: oráculos à mão da face (15 cm no eixo → y = 0,075; vertical de 20 cm → x = −0,10; excêntrica → 0,30), o
   deslocamento nas figuras, gravação e validação, e o arrasto na janela com desfazer, refazer e Ctrl + clique.
 - Pendência: grips para os títulos de pilar e laje.

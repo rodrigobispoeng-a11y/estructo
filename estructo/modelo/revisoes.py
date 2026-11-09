@@ -51,7 +51,7 @@ def _numeros(valor):
 
 
 def _sem_revisao(dados: dict) -> dict:
-    """Tira o campo `revisao` dos elementos (pilares, vigas, lajes, aberturas) do conteúdo do hash.
+    """Tira o campo `revisao` e o deslocamento do título (anotação) dos elementos do conteúdo do hash.
     Outros campos chamados `revisao` (ex.: a das folhas emitidas) continuam."""
     import copy
     dados = copy.deepcopy(dados)
@@ -62,6 +62,10 @@ def _sem_revisao(dados: dict) -> dict:
             elementos += pav.get(nome, [])
     for x in elementos:
         x.pop("revisao", None)
+        x.pop("deslocamento_titulo", None)            # posição do título na planta: desenho, não modelo (D-16)
+        for exc in (x.get("excecoes") or {}).values():
+            if isinstance(exc, dict):
+                exc.pop("deslocamento_titulo", None)
     for chave in FORA_DA_ASSINATURA:
         e.pop(chave, None)
     e["pilares"] = sorted(e.get("pilares", []), key=lambda d: d["id"])

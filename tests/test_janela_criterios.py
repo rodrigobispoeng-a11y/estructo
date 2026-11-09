@@ -111,7 +111,8 @@ def test_janela_principal_aplica_e_desfaz(qtbot, monkeypatch):
     assert [c.chave for c in projeto.criterios] == ["gama_c"]
     assert jp.nos["Critérios"].text() == "Critérios (1 sobrescrita)"
     assert jp.nos["Critérios"].child(0).text() == "Durabilidade e incêndio"
-    jp.pilha_desfazer.undo()
+    assert not jp.pilha_desfazer.canUndo()   # MOD-21: configuração fica fora do Ctrl+Z
+    jp.pilha_configuracoes.undo()
     assert projeto.criterios == []
 
 

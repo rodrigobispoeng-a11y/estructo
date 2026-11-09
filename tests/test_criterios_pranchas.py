@@ -92,7 +92,8 @@ def test_janela_grava_com_desfazer(janela, monkeypatch):
     c = janela.projeto.criterios_pranchas
     assert (c.caderno, c.formato_caderno, c.margem_esquerda, c.numero_inicial, c.ordenacao) == (
         True, "A3", 30.0, 101, "Otimizar a área útil")
-    janela.pilha_desfazer.undo()
+    assert not janela.pilha_desfazer.canUndo()   # MOD-21: configuração fica fora do Ctrl+Z
+    janela.pilha_configuracoes.undo()
     assert janela.projeto.criterios_pranchas == CriteriosPranchas()
 
 

@@ -96,7 +96,8 @@ def test_janela_principal_aplica_e_desfaz(qtbot, monkeypatch):
     monkeypatch.setattr(JanelaDurabilidade, "exec", aceitar)
     jp.registro.executar("projeto.incendio")
     assert projeto.incendio.trrf == 60
-    jp.pilha_desfazer.undo()
+    assert not jp.pilha_desfazer.canUndo()   # MOD-21: configuração fica fora do Ctrl+Z
+    jp.pilha_configuracoes.undo()
     assert projeto.incendio.trrf == 0
 
 

@@ -6,6 +6,24 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — MOD-21: Ctrl+Z e Ctrl+Y só no contexto do modelador (pedido do Eng. Rodrigo, 01h33)
+- `JanelaPrincipal.pilha_configuracoes`: seções, materiais, critérios, durabilidade, biblioteca, unidades,
+  funcionalidades, dados do edifício, novo edifício, padrões de título, parâmetros de visualização, anotações,
+  lista de emissão e os dados do projeto no painel Propriedades aplicam por ela, fora do Ctrl+Z.
+  `pilha_desfazer` (Ctrl+Z/Ctrl+Y) fica só com as ações do modelo (inserir, alterar propriedades de elementos).
+- `ha_alteracoes()` junta as duas pilhas para o asterisco, a recuperação, salvar e compactar.
+- Hipótese conservadora: configuração que muda edifícios, plantas (ordem, cota, altura, repetições) ou os lances
+  dos pilares recomeça o histórico do modelo, com aviso na barra de status, porque as ações guardadas trazem o
+  elemento inteiro e desfazê-las depois deixaria nasce/morre incoerente. Seções, materiais e critérios não recomeçam.
+- Revisor: 1ª rodada reprovou (planta nova entre nasce e morre + Ctrl+Z deixava erro de validação); corrigido com
+  o gatilho acima e teste do cenário.
+- Testes: `tests/test_desfazer_modelo.py` (cenário do pedido: pilar, pilar, viga, seção e concreto novos; Ctrl+Z
+  tira só a viga). Os testes das janelas de configuração passaram a conferir que o Ctrl+Z não as alcança.
+- Pendência: o U (desfazer o último clique do comando, MOD-22) entra na J.2 com o lançamento por cliques.
+- Pendência: por essa hipótese, o primeiro OK nos Dados do edifício de um projeto sem Fundação (a janela a
+  acrescenta) e qualquer mudança de cota ou repetição também recomeçam o histórico do modelo. Revisor: 2ª rodada
+  aprovou; sugestão fina: comparar os lances por campos em vez de `repr`.
+
 VALIDADO por Eng. Rodrigo em 09/11/2026: "aprovo" — especificação do modelo analítico aprovada com as propostas
 de Q1 a Q5 (sinais internos com conversão para "positivo traciona embaixo"; eixo da viga no centroide com offset
 rígido vertical, D-22; diafragma por inércia lateral elevada no perfil de validação e mestre–escravo como

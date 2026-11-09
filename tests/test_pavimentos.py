@@ -184,7 +184,8 @@ def test_janela_principal_aplica_com_desfazer(qtbot, monkeypatch):
     jp.registro.executar("projeto.pavimentos")
     assert projeto.edificios[0].nome == "Torre B"
     assert jp.nos["Edifícios"].child(0).text() == "Torre B"
-    jp.pilha_desfazer.undo()
+    assert not jp.pilha_desfazer.canUndo()   # MOD-21: configuração fica fora do Ctrl+Z
+    jp.pilha_configuracoes.undo()
     assert projeto.edificios[0].nome == "Torre"
 
 

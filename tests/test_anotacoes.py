@@ -149,7 +149,8 @@ def test_nova_anotacao_com_desfazer(janela, monkeypatch, qtbot):
     assert [a.titulo for a in e.anotacoes][-1] == "Laje L3 sem apoio"
     assert e.anotacoes[-1].categoria == "Correção"
     assert _item_pasta(janela, "anotacoes").text() == "Anotações (3)"
-    janela.pilha_desfazer.undo()
+    assert not janela.pilha_desfazer.canUndo()   # MOD-21: configuração fica fora do Ctrl+Z
+    janela.pilha_configuracoes.undo()
     assert len(janela.projeto.edificios[0].anotacoes) == 5
     assert _item_pasta(janela, "anotacoes").text() == "Anotações (2)"
 

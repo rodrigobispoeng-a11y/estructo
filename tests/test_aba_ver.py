@@ -85,12 +85,13 @@ def test_parametros_de_visualizacao_com_desfazer(janela, monkeypatch):
     combo = editor.findChild(QComboBox, "modeloVista_Planta")
     assert [combo.itemText(i) for i in range(combo.count())][-1] == "Minha vista"
     combo.setCurrentText("Minha vista")
-    janela.pilha_desfazer.undo()
+    assert not janela.pilha_desfazer.canUndo()   # MOD-21: configuração fica fora do Ctrl+Z
+    janela.pilha_configuracoes.undo()
     assert len(janela.projeto.modelos_vista) == 3 and janela.projeto.modelos_vista[0].fundo == "Escuro"
     combo = editor.findChild(QComboBox, "modeloVista_Planta")             # revisão D.2M: a janela acompanha
     assert [combo.itemText(i) for i in range(combo.count())] == ["Modelagem", "Fôrmas", "Verificação"]
     assert combo.currentText() == "Modelagem" and editor.janelas["Planta"].corpo.property("fundo") == "escuro"
-    janela.pilha_desfazer.redo()
+    janela.pilha_configuracoes.redo()
     combo = editor.findChild(QComboBox, "modeloVista_Planta")
     assert combo.count() == 4 and editor.janelas["Planta"].corpo.property("fundo") == "claro"
 

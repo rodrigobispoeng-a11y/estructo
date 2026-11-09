@@ -129,9 +129,11 @@ def test_arvore_e_inspector_sincronizados(qtbot):
     j.inspector.barra.botao_aplicar.click()
     assert j.unidades.text().startswith("Unidades: kN")
     assert j.projeto.revisao == 2
-    j.pilha_desfazer.undo()                                     # desfaz por comando
+    assert not j.pilha_desfazer.canUndo()   # MOD-21: configuração fica fora do Ctrl+Z
+    j.pilha_configuracoes.undo()                                     # desfaz por comando
     assert j.unidades.text().startswith("Unidades: tf")
-    j.pilha_desfazer.undo()
+    assert not j.pilha_desfazer.canUndo()   # MOD-21: configuração fica fora do Ctrl+Z
+    j.pilha_configuracoes.undo()
     assert j.item_projeto.text() == "Obra A"
     _selecionar(j, j.item_projeto.child(2))
     assert j.inspector.titulo.text() == "Materiais" and j.inspector.descricao is None

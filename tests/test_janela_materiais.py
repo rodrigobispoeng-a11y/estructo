@@ -89,7 +89,8 @@ def test_janela_principal_aplica_materiais(qtbot, monkeypatch):
     jp.registro.executar("projeto.materiais")
     assert len(projeto.materiais) == 6
     assert jp.nos["Materiais"].rowCount() == 6
-    jp.pilha_desfazer.undo()
+    assert not jp.pilha_desfazer.canUndo()   # MOD-21: configuração fica fora do Ctrl+Z
+    jp.pilha_configuracoes.undo()
     assert projeto.materiais == [] and jp.nos["Materiais"].rowCount() == 0
 
 

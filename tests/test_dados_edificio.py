@@ -432,7 +432,8 @@ def test_comando_novo_edificio_e_criacao_do_projeto_abrem_dados_do_edificio(qtbo
     janela.registro.executar("projeto.novo_edificio")
     assert abertas == ["Novo edifício — Dados do edifício"]
     assert [e.nome for e in janela.projeto.edificios] == ["Torre", "Anexo"]
-    janela.pilha_desfazer.undo()
+    assert not janela.pilha_desfazer.canUndo()   # MOD-21: configuração fica fora do Ctrl+Z
+    janela.pilha_configuracoes.undo()
     assert [e.nome for e in janela.projeto.edificios] == ["Torre"]
 
 

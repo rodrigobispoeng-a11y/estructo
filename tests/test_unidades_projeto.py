@@ -89,5 +89,6 @@ def test_comando_unidades_muda_a_barra_de_estado(qtbot, monkeypatch):
     monkeypatch.setattr(JanelaUnidades, "exec", exec_falso)
     janela.registro.executar("projeto.unidades")
     assert janela.projeto.perfil_unidades == "SI" and janela.unidades.text().startswith("Unidades: kN")
-    janela.pilha_desfazer.undo()
+    assert not janela.pilha_desfazer.canUndo()   # MOD-21: configuração fica fora do Ctrl+Z
+    janela.pilha_configuracoes.undo()
     assert janela.unidades.text().startswith("Unidades: tf")

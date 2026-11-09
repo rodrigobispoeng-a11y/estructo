@@ -208,7 +208,14 @@ class JanelaPrincipal(QMainWindow):
         self.temporizador_recuperacao = QTimer(self)
         self.temporizador_recuperacao.setObjectName("temporizadorRecuperacao")
         self.temporizador_recuperacao.timeout.connect(self.salvar_recuperacao)
+        # Ctrl+Z/Ctrl+Y só no contexto do modelador (pedido de 09/11/2026, MOD-21): a pilha do
+        # modelo guarda as ações sobre os elementos. Seções, materiais, critérios, dados do
+        # edifício e as demais janelas de configuração aplicam pela pilha de configurações, que
+        # não tem desfazer na interface e só serve para marcar o projeto como alterado.
         self.pilha_desfazer = QUndoStack(self)
+        self.pilha_configuracoes = QUndoStack(self)
+        self.pilha_configuracoes.setUndoLimit(50)   # só marca alterado/limpo; não guarda além disso
+        self._alteracoes_fora_das_pilhas = False
         self.ribbon.comandoAcionado.connect(self.registro.executar)
         for id_, botao in self.barra_topo.botoes.items():
             botao.clicked.connect(lambda _=False, i=id_: self.registro.executar(i))
@@ -281,6 +288,8 @@ class JanelaPrincipal(QMainWindow):
         self.inspector.acaoCampo.connect(self._acao_campo)
         self.pilha_desfazer.indexChanged.connect(self._apos_alteracao)
         self.pilha_desfazer.cleanChanged.connect(self._ao_mudar_limpo)
+        self.pilha_configuracoes.indexChanged.connect(self._apos_alteracao)
+        self.pilha_configuracoes.cleanChanged.connect(self._ao_mudar_limpo)
 
         # Layout padrão guardado antes de aplicar o do usuário (B.3)
         self._geometria_padrao = self.saveGeometry()
@@ -559,7 +568,7 @@ class JanelaPrincipal(QMainWindow):
         from estructo_ui.janelas.parametros_visualizacao import JanelaParametrosVisualizacao, SubstituirModelosVista
         janela = JanelaParametrosVisualizacao(self.projeto, self)
         if janela.exec():
-            self.pilha_desfazer.push(SubstituirModelosVista(self.projeto, janela.modelos))
+            self._configurar(SubstituirModelosVista(self.projeto, janela.modelos))
 
     def _atualizar_modelos_nos_editores(self) -> None:
         if self.projeto is None:
@@ -671,7 +680,7 @@ class JanelaPrincipal(QMainWindow):
             disciplina = DISCIPLINAS[0]
         self.janela_anotacoes = janela = JanelaAnotacoes(self.projeto, e, disciplina, self)
         if janela.exec() and janela.alterado():
-            self.pilha_desfazer.push(SubstituirAnotacoes(self.projeto, e, janela.anotacoes))
+            self._configurar(SubstituirAnotacoes(self.projeto, e, janela.anotacoes))
         self.janela_anotacoes = None
 
     def criar_folha(self):
@@ -688,7 +697,7 @@ class JanelaPrincipal(QMainWindow):
         if not dialogo.exec():
             return None
         folha = dialogo.folha()
-        self.pilha_desfazer.push(SubstituirFolhas(self.projeto, e, e.folhas + [folha], f"Criar folha {folha.titulo}"))
+        self._configurar(SubstituirFolhas(self.projeto, e, e.folhas + [folha], f"Criar folha {folha.titulo}"))
         if folha.pavimento_id:
             self.selecionar_na_arvore(("folha", e.id, folha.pavimento_id, folha.id))
         self.statusBar().showMessage(f"Folha {folha.titulo} criada, em edição na lista de emissão", 5000)
@@ -703,7 +712,7 @@ class JanelaPrincipal(QMainWindow):
         from estructo_ui.janelas.emissao import JanelaListaEmissao, SubstituirFolhas
         janela = JanelaListaEmissao(self.projeto, e, self)
         if janela.exec() and janela.alterado():
-            self.pilha_desfazer.push(SubstituirFolhas(self.projeto, e, janela.folhas, "Alterar lista de emissão"))
+            self._configurar(SubstituirFolhas(self.projeto, e, janela.folhas, "Alterar lista de emissão"))
 
     def editar_criterios_pranchas(self) -> None:
         """Critérios da distribuição de pranchas do projeto (D.2O.3, DOC-05)."""
@@ -713,7 +722,7 @@ class JanelaPrincipal(QMainWindow):
         from estructo_ui.janelas.criterios_pranchas import JanelaCriteriosPranchas, SubstituirCriteriosPranchas
         janela = JanelaCriteriosPranchas(self.projeto, self)
         if janela.exec() and janela.alterado():
-            self.pilha_desfazer.push(SubstituirCriteriosPranchas(self.projeto, janela.criterios()))
+            self._configurar(SubstituirCriteriosPranchas(self.projeto, janela.criterios()))
 
     def abrir_memorial(self) -> None:
         e = self._edificio_selecionado() if self.projeto else None
@@ -729,7 +738,7 @@ class JanelaPrincipal(QMainWindow):
         from estructo_ui.janelas.titulos import JanelaPadroesTitulo, SubstituirPadroesTitulo
         janela = JanelaPadroesTitulo(self.projeto, tipo if isinstance(tipo, str) else None, self)
         if janela.exec():
-            self.pilha_desfazer.push(SubstituirPadroesTitulo(self.projeto, janela.padroes()))
+            self._configurar(SubstituirPadroesTitulo(self.projeto, janela.padroes()))
 
     def inserir_pilar(self, ajustar=None):
         """Cria um pilar pelos dados (o lançamento na planta entra no G05A) e o seleciona."""
@@ -760,6 +769,42 @@ class JanelaPrincipal(QMainWindow):
             return None
         self._selecionar_dado(("viga", e.id, pav.id, viga.id))
         return viga
+
+    def ha_alteracoes(self) -> bool:
+        """Alterações não salvas no modelo, nas configurações ou numa pilha já descartada."""
+        return self.projeto is not None and (not self.pilha_desfazer.isClean()
+                                             or not self.pilha_configuracoes.isClean()
+                                             or self._alteracoes_fora_das_pilhas)
+
+    def _limpar_pilhas(self) -> None:
+        self.pilha_desfazer.clear()
+        self.pilha_desfazer.setClean()
+        self.pilha_configuracoes.clear()
+        self.pilha_configuracoes.setClean()
+        self._alteracoes_fora_das_pilhas = False
+
+    def _assinatura_das_plantas(self) -> tuple:
+        """O que as ações guardadas do modelo pressupõem: edifícios, plantas (ordem, cota, altura,
+        repetições) e os lances dos pilares (nasce/morre), que dependem das plantas."""
+        if self.projeto is None:
+            return ()
+        return tuple((e.id, tuple((p.id, p.cota, p.altura, p.repeticoes) for p in e.pavimentos),
+                      tuple((pil.id, repr(pil.lances)) for pil in e.pilares)) for e in self.projeto.edificios)
+
+    def _configurar(self, comando) -> None:
+        """Alteração feita numa janela de configuração (MOD-21): aplica sem entrar no Ctrl+Z.
+
+        As ações guardadas do modelo trazem o elemento inteiro (com os lances do pilar, que
+        dependem das plantas). Se a configuração mexeu em edifícios, plantas ou lances, desfazer
+        uma ação antiga deixaria o modelo incoerente: o histórico do modelo recomeça (hipótese
+        conservadora, avisada na barra de status). Seções, materiais e critérios não recomeçam."""
+        antes = self._assinatura_das_plantas()
+        self.pilha_configuracoes.push(comando)
+        if antes != self._assinatura_das_plantas() and self.pilha_desfazer.count():
+            self._alteracoes_fora_das_pilhas = self._alteracoes_fora_das_pilhas or not self.pilha_desfazer.isClean()
+            self.pilha_desfazer.clear()
+            self.historico = Historico(self.projeto)
+            self.statusBar().showMessage("Edifício ou plantas alterados: o histórico de desfazer do modelo recomeçou", 6000)
 
     def _executar_dominio(self, diferenca) -> bool:
         """Comando de domínio (H.2) no desfazer: valida e, se recusar, nada muda e a barra avisa."""
@@ -800,20 +845,24 @@ class JanelaPrincipal(QMainWindow):
         # escopo da seção do pilar vem antes das dimensões)
         ordem = [c for c in self.inspector.campos if c in alteracoes] + [c for c in alteracoes
                                                                        if c not in self.inspector.campos]
-        self.pilha_desfazer.beginMacro("Alterar propriedades")
+        # dados do projeto (obra, unidades) são configuração: fora do Ctrl+Z do modelo (MOD-21)
+        # (o projeto aparece sozinho no inspector, nunca junto de elementos)
+        do_projeto = self.projeto is not None and any(getattr(o, "objeto", None) is self.projeto for o in objetos)
+        pilha = self.pilha_configuracoes if do_projeto else self.pilha_desfazer
+        pilha.beginMacro("Alterar propriedades")
         for objeto in objetos:
             if hasattr(objeto, "estado"):      # desfazer por instantâneo (seções do pilar por planta)
                 antes = objeto.estado()
                 for chave in ordem:
                     objeto[chave] = alteracoes[chave]
-                self.pilha_desfazer.push(TrocarEstado("Alterar propriedades", objeto.restaurar, antes,
+                pilha.push(TrocarEstado("Alterar propriedades", objeto.restaurar, antes,
                                                       objeto.estado()))
                 continue
             for chave, valor in ((c, alteracoes[c]) for c in ordem):
-                self.pilha_desfazer.push(AlterarValor(
+                pilha.push(AlterarValor(
                     f"Alterar {chave}", f"{id(objeto)}:{chave}", lambda o=objeto, k=chave: o.get(k),
                     lambda v, o=objeto, k=chave: o.__setitem__(k, v), valor))
-        self.pilha_desfazer.endMacro()
+        pilha.endMacro()
         if self.projeto is not None:
             self.projeto.registrar_alteracao()
 
@@ -836,7 +885,7 @@ class JanelaPrincipal(QMainWindow):
 
     def atualizar_estado_do_projeto(self) -> None:
         nome = self.nome_do_projeto()
-        alterado = self.projeto is not None and not self.pilha_desfazer.isClean()
+        alterado = self.ha_alteracoes()
         self.item_projeto.setText(nome)
         self.barra_topo.titulo.setText(f"{TITULO} | {nome}{' *' if alterado else ''}")
         import estructo.unidades as un
@@ -1155,11 +1204,11 @@ class JanelaPrincipal(QMainWindow):
         if not self.projeto.edificios:
             from estructo.modelo import adicionar_edificio, edificio_padrao
             adicionar_edificio(self.projeto, edificio_padrao(self.projeto), date.today().strftime("%d/%m/%Y"))
-            self.pilha_desfazer.resetClean()
+            self.pilha_configuracoes.resetClean()
         alvo = next((e for e in self.projeto.edificios if e.id == edificio_id), self.projeto.edificios[0])
         janela = JanelaEdificio(alvo, self, self.projeto)
         if janela.exec():
-            self.pilha_desfazer.push(SubstituirEdificio(self.projeto, alvo, janela.edificio()))
+            self._configurar(SubstituirEdificio(self.projeto, alvo, janela.edificio()))
 
     def editar_unidades(self) -> None:
         """Unidades do projeto por categoria, com casas decimais (D.2G)."""
@@ -1169,7 +1218,7 @@ class JanelaPrincipal(QMainWindow):
         from estructo_ui.janelas.unidades import JanelaUnidades, SubstituirUnidades
         janela = JanelaUnidades(self.projeto, self)
         if janela.exec():
-            self.pilha_desfazer.push(SubstituirUnidades(self.projeto, *janela.resultado()))
+            self._configurar(SubstituirUnidades(self.projeto, *janela.resultado()))
 
     def _templates_recentes(self) -> list[str]:
         valor = self.configuracoes.value("templates/recentes", [])
@@ -1209,7 +1258,7 @@ class JanelaPrincipal(QMainWindow):
         janela.setWindowTitle("Novo edifício — Dados do edifício")
         janela.barra.botao_aplicar.setText("Criar edifício")
         if janela.exec():
-            self.pilha_desfazer.push(AdicionarEdificio(self.projeto, janela.edificio(), janela.criterios_template,
+            self._configurar(AdicionarEdificio(self.projeto, janela.edificio(), janela.criterios_template,
                                                        date.today().strftime("%d/%m/%Y")))
 
     def editar_materiais(self) -> None:
@@ -1218,7 +1267,7 @@ class JanelaPrincipal(QMainWindow):
             return
         janela = JanelaMateriais(self.projeto, self)
         if janela.exec():
-            self.pilha_desfazer.push(SubstituirMateriais(self.projeto, janela.materiais()))
+            self._configurar(SubstituirMateriais(self.projeto, janela.materiais()))
 
     def editar_secoes(self) -> None:
         if self.projeto is None:
@@ -1226,7 +1275,7 @@ class JanelaPrincipal(QMainWindow):
             return
         janela = JanelaSecoes(self.projeto, self)
         if janela.exec():
-            self.pilha_desfazer.push(SubstituirSecoes(self.projeto, janela.secoes))
+            self._configurar(SubstituirSecoes(self.projeto, janela.secoes))
 
     def editar_criterios(self, assunto: str = "", chaves: tuple[str, ...] = (), so_alterados: bool = False) -> None:
         """Central de critérios; pelo ⚙ de um grupo, já filtrada nos critérios dele (D.2B.4)."""
@@ -1235,7 +1284,7 @@ class JanelaPrincipal(QMainWindow):
             return
         janela = JanelaCriterios(self.projeto, self, assunto=assunto, chaves=tuple(chaves), so_alterados=so_alterados)
         if janela.exec():
-            self.pilha_desfazer.push(SubstituirCriterios(self.projeto, janela.criterios(), janela.norma.currentText()))
+            self._configurar(SubstituirCriterios(self.projeto, janela.criterios(), janela.norma.currentText()))
 
     # --- funcionalidades (D.2B.6) ------------------------------------------------------------
     def editar_funcionalidades(self) -> None:
@@ -1244,7 +1293,7 @@ class JanelaPrincipal(QMainWindow):
             return
         janela = JanelaFuncionalidades(self.projeto, self)
         if janela.exec():
-            self.pilha_desfazer.push(SubstituirFuncionalidades(self.projeto, janela.funcionalidades()))
+            self._configurar(SubstituirFuncionalidades(self.projeto, janela.funcionalidades()))
 
     def _confirmar_ativacao(self, nome: str, rotulo: str) -> bool:
         resposta = QMessageBox.question(
@@ -1260,7 +1309,7 @@ class JanelaPrincipal(QMainWindow):
         if self.projeto is None or not self._confirmar_ativacao(nome, comando.rotulo):
             self.statusBar().showMessage(f"{comando.rotulo}: {nome} está desligada neste projeto", 5000)
             return
-        self.pilha_desfazer.push(SubstituirFuncionalidades(
+        self._configurar(SubstituirFuncionalidades(
             self.projeto, list(self.projeto.funcionalidades) + [comando.funcionalidade]))
         self.registro.executar(id_comando)
 
@@ -1303,7 +1352,7 @@ class JanelaPrincipal(QMainWindow):
 
     def salvar_recuperacao(self) -> Path | None:
         """Cópia do projeto com alterações não salvas; não mexe no arquivo do usuário."""
-        if self.projeto is None or self.pilha_desfazer.isClean() or not self.preferencias.recuperacao:
+        if not self.ha_alteracoes() or not self.preferencias.recuperacao:
             return None
         destino = self.caminho_recuperacao()
         try:
@@ -1371,7 +1420,7 @@ class JanelaPrincipal(QMainWindow):
         if not janela.exec():
             return False
         materiais, criterios = janela.resultado()
-        self.pilha_desfazer.push(SubstituirPorBiblioteca(self.projeto, materiais, criterios, lida.nome))
+        self._configurar(SubstituirPorBiblioteca(self.projeto, materiais, criterios, lida.nome))
         return True
 
     def editar_durabilidade(self) -> None:
@@ -1380,7 +1429,7 @@ class JanelaPrincipal(QMainWindow):
             return
         janela = JanelaDurabilidade(self.projeto, self)
         if janela.exec():
-            self.pilha_desfazer.push(SubstituirDurabilidade(self.projeto, janela.regioes(), janela.incendio()))
+            self._configurar(SubstituirDurabilidade(self.projeto, janela.regioes(), janela.incendio()))
 
     def _estado(self, nome_icone: str, texto: str) -> None:
         self.simbolo_estado.setPixmap(icone(nome_icone).pixmap(16, 16))
@@ -1391,8 +1440,7 @@ class JanelaPrincipal(QMainWindow):
         self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
         self.projeto, self.caminho_projeto = projeto, caminho
         self.historico = Historico(projeto) if projeto is not None else None   # comandos de domínio (H.2)
-        self.pilha_desfazer.clear()
-        self.pilha_desfazer.setClean()
+        self._limpar_pilhas()
         self.atualizar_estado_do_projeto()
         self.arvore.selectionModel().clearSelection()
         self._ao_selecionar()
@@ -1401,7 +1449,7 @@ class JanelaPrincipal(QMainWindow):
 
     def pode_descartar_alteracoes(self) -> bool:
         """Pergunta antes de perder alterações não salvas. True = pode seguir."""
-        if self.projeto is None or self.pilha_desfazer.isClean():
+        if not self.ha_alteracoes():
             return True
         resposta = QMessageBox.question(
             self, "Alterações não salvas", f"Salvar as alterações em '{self.nome_do_projeto()}'?",
@@ -1420,7 +1468,7 @@ class JanelaPrincipal(QMainWindow):
         assistente = AssistenteNovoProjeto(self, self.preferencias.perfil_unidades)
         if assistente.exec():
             self.definir_projeto(assistente.projeto())
-            self.pilha_desfazer.resetClean()  # projeto novo ainda não está em disco
+            self.pilha_configuracoes.resetClean()  # projeto novo ainda não está em disco
             self.atualizar_estado_do_projeto()
             if self.projeto.edificios:      # parâmetros do edifício definidos já na criação (07/11/2026)
                 self.editar_edificio(self.projeto.edificios[0].id)
@@ -1501,6 +1549,8 @@ class JanelaPrincipal(QMainWindow):
         from estructo_ui import recentes as rec
         rec.registrar(self.configuracoes, self.projeto, str(caminho))
         self.pilha_desfazer.setClean()
+        self.pilha_configuracoes.setClean()
+        self._alteracoes_fora_das_pilhas = False
         situacao = " (incompleto)" if self.projeto.incompleto() else ""
         self.statusBar().showMessage(f"Projeto salvo{situacao}: {caminho}", 6000)
         self.atualizar_estado_do_projeto()
@@ -2029,7 +2079,7 @@ class JanelaPrincipal(QMainWindow):
 
     def compactar_modelo(self, destino: str | None = None) -> Path | None:
         """Cópia única para enviar ou arquivar (FER-01): o projeto salvo, com os resultados da pasta ao lado."""
-        if self.projeto is None or self.caminho_projeto is None or not self.pilha_desfazer.isClean():
+        if self.projeto is None or self.caminho_projeto is None or self.ha_alteracoes():
             QMessageBox.information(self, "Compactar modelo", "Salve o projeto antes de compactar.")
             return None
         origem = Path(self.caminho_projeto)

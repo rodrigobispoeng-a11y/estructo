@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — Edifício de exemplo para testar o 3D (pedido do Eng. Rodrigo)
+- `tools/exemplo_3d.py` gera `exemplos/Edificio-exemplo-3D.estr`: Fundação, Térreo, Tipo ×6, Cobertura e
+  Reservatório; 12 pilares (seções e giro variados, núcleo subindo até o reservatório), vigas da malha, viga em L,
+  viga invertida, laje com furo, abertura e sacada rebaixada. Só geometria, sem dimensionamento.
+- Teste `tests/test_exemplo_3d.py` (sem erro de validação, todos os tipos no 3D, grava e abre igual); captura
+  `docs/capturas/exemplo-3d.png`; roteiro I.6 do TESTAR passa a usar esse arquivo.
+
 ## 09/11/2026 — I.6b: documento de aceite do G02
 - `docs/gates/G02-ACEITE.md`: entregas do G02 (ADR-0005, ensaio 1k/10k/100k, cena por diferença, vista 3D, picking,
   seleção cruzada, ocultar/isolar/transparência, cortes, latências no Predator, janela própria e cor), decisões

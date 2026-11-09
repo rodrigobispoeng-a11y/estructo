@@ -2,7 +2,7 @@
 
 **09/11/2026 • Item H.4c do ROADMAP (é o K.1, adiantado para o G01) • PLANEJAMENTO 6.1, 6.2, 6.3, 8.1, 8.2 e 16**
 
-Situação: **proposta para validação do Eng. Rodrigo.** Nada aqui é código ainda. O solver, o backend e
+Situação: **aprovada pelo Eng. Rodrigo em 09/11/2026**, com as propostas de Q1 a Q5 (seção 12). Nada aqui é código ainda. O solver, o backend e
 o gerador continuam dependentes dos ADRs do G04 e do G05. Esta especificação fixa o que o gerador
 entrega e o que o solver recebe, para que o modelo físico do G01 (H.1 a H.4b) já guarde o que o
 analítico vai precisar e para que os casos calibradores (CT-C1 a CT-C5) saibam o que comparar.

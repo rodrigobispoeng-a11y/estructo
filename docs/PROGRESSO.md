@@ -6,6 +6,11 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+VALIDADO por Eng. Rodrigo em 09/11/2026: "aprovo" — especificação do modelo analítico aprovada com as propostas
+de Q1 a Q5 (sinais internos com conversão para "positivo traciona embaixo"; eixo da viga no centroide com offset
+rígido vertical, D-22; diafragma por inércia lateral elevada no perfil de validação e mestre–escravo como
+alternativa; gerador na ordem pórtico → grelha → transferência; pilar nascendo em laje como carga na grelha).
+
 ## 09/11/2026 — H.4c [validação] (= K.1): especificação do modelo analítico
 - `docs/analise/MODELO-ANALITICO.md`: contrato `AnalysisSnapshot` desde o G01, sem código. Referencial (X, Y em
   planta, Z para cima, cota da instância da planta), unidades do ADR-0001, eixos locais da barra (vetor de

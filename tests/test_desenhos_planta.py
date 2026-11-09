@@ -69,3 +69,67 @@ def test_desenho_salvo_e_aberto_e_fora_da_assinatura(tmp_path):
     nota = _pav(lido.edificios[0], "Tipo").desenhos[0]
     assert nota.pontos == [(2.0, 3.0)] and nota.texto == "Conferir\ncom arquitetura" and nota.cor_fundo == "#80D8FF"
     assert nota.opacidade == 0.3 and nota.largura == 60.0
+
+
+def test_texto_simbolos_e_nota_na_planta(qtbot):
+    from PySide6.QtWidgets import QGraphicsSimpleTextItem, QGraphicsTextItem
+
+    from tests.test_cortes_edicao import _janela, _pixel
+    janela, planta, ed, tipo = _janela(qtbot)
+    # Texto: um clique e o texto perguntado; cancelar não cria
+    janela.perguntar_texto = lambda titulo, atual="": None
+    janela.registro.executar("desenho.texto")
+    planta.ponto_escolhido((1.0, 1.0))
+    assert tipo.desenhos == []
+    janela.perguntar_texto = lambda titulo, atual="": "Shaft\nver detalhe"
+    planta.ponto_escolhido((1.0, 1.0))
+    texto = tipo.desenhos[-1]
+    assert (texto.tipo, texto.nome, texto.pontos, texto.texto) == ("Texto", "T1", [(1.0, 1.0)], "Shaft\nver detalhe")
+    itens = planta.itens_desenho[texto.id]
+    assert any(isinstance(i, QGraphicsSimpleTextItem) and i.text() == "Shaft\nver detalhe" for i in itens)
+    # Nível em planta e em vista: texto vazio = cota da planta (Tipo, 3,00 m)
+    janela.registro.executar("desenho.nivel")
+    planta.ponto_escolhido((3.0, 3.0))
+    janela.registro.executar("desenho.nivel_vista")
+    planta.ponto_escolhido((5.0, 3.0))
+    nivel, nivel_vista = tipo.desenhos[-2:]
+    assert (nivel.estilo, nivel_vista.estilo) == ("planta", "vista")
+    textos = lambda d: [i.text() for i in planta.itens_desenho[d.id] if isinstance(i, QGraphicsSimpleTextItem)]  # noqa: E731
+    assert textos(nivel) == ["+3,00"] and textos(nivel_vista) == ["N: +3,00m"]
+    # Inclinação: dois pontos, texto em cima e "i = 8,33%" embaixo
+    janela.perguntar_inclinacao = lambda: ("Rampa", 8.33)
+    janela.registro.executar("desenho.inclinacao")
+    planta.ponto_escolhido((6.0, 1.0))
+    planta.ponto_escolhido((9.0, 1.0))
+    seta = tipo.desenhos[-1]
+    assert seta.pontos == [(6.0, 1.0), (9.0, 1.0)] and textos(seta) == ["Rampa", "i = 8,33%"]
+    cima, baixo = [i for i in planta.itens_desenho[seta.id] if isinstance(i, QGraphicsSimpleTextItem)]
+    assert cima.sceneBoundingRect().center().y() > 1.0 > baixo.sceneBoundingRect().center().y()
+    # Nota: caixa com fundo translúcido na cor escolhida
+    janela.perguntar_texto = lambda titulo, atual="": "Conferir com a arquitetura"
+    janela.registro.executar("desenho.nota")
+    planta.ponto_escolhido((2.0, 6.0))
+    nota = tipo.desenhos[-1]
+    fundo = next(i for i in planta.itens_desenho[nota.id] if i.data(1) == "fundo_nota")
+    assert fundo.brush().color().name().upper() == nota.cor_fundo and 0.4 < fundo.brush().color().alphaF() < 0.5
+    caixa = fundo.mapToScene(fundo.rect()).boundingRect()                # sem a caneta
+    # canto de baixo à esquerda no ponto (no modelo y cresce para cima: o menor y do retângulo é o de baixo)
+    assert (caixa.left(), caixa.top()) == pytest.approx((2.0, 6.0), abs=1e-6) and caixa.height() > 0
+    assert any(isinstance(i, QGraphicsTextItem) for i in planta.itens_desenho[nota.id])
+    # clique escolhe; Mover leva junto; Delete apaga; Ctrl+Z volta
+    planta.ativar_selecionar()
+    assert planta.elemento_em(_pixel(planta, 7.5, 1.0)) == seta.id
+    janela._selecionar_do_3d(frozenset({seta.id}))
+    assert janela.inspector.objetos and janela.inspector.objetos[0].desenho is seta
+    janela._aplicar_propriedades({"texto": "Rampa | acesso"})             # o painel Propriedades
+    assert seta.texto == "Rampa\nacesso" and textos(seta)[0] == "Rampa\nacesso"   # a planta redesenha
+    janela._selecionar_do_3d(frozenset({seta.id}))     # aplicar no painel limpa a seleção (como na laje, hoje)
+    janela._mover(planta, (0.0, 0.0), (0.0, 2.0))
+    assert seta.pontos == [(6.0, 3.0), (9.0, 3.0)]
+    janela._selecionar_do_3d(frozenset({seta.id}))
+    janela.apagar_selecao()
+    assert seta not in tipo.desenhos
+    janela.pilha_desfazer.undo()
+    assert seta in tipo.desenhos
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()

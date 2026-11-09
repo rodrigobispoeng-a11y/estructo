@@ -206,6 +206,59 @@ DESCRICAO_ABERTURA = DescricaoObjeto("Abertura", "abertura_laje", (
 ))
 
 
+# J.3h: textos e símbolos da planta no painel Propriedades. O texto de várias linhas aparece com " | " entre as
+# linhas (o campo do painel é de uma linha só).
+SEPARADOR_LINHAS = " | "
+CORES_NOTA = (("Amarelo", "#FFF176"), ("Laranja", "#FFD180"), ("Verde", "#B9F6CA"), ("Azul", "#80D8FF"),
+              ("Rosa", "#FF8A80"), ("Lilás", "#E1BEE7"), ("Cinza", "#E0E0E0"))
+_NOME = Propriedade("nome", "Nome", "Identificação", TEXTO)
+_TEXTO = Propriedade("texto", "Texto", "Texto", TEXTO, obrigatorio=False)
+_ALTURA = Propriedade("altura_texto", "Altura do texto (mm no papel)", "Texto", NUMERO, grandeza="adimensional",
+                      minimo=0.0, minimo_inclusivo=False, casas=1)
+_ANGULO = Propriedade("angulo", "Ângulo", "Texto", NUMERO, grandeza="angulo", casas=1)
+DESCRICOES_DESENHO = {
+    "Texto": DescricaoObjeto("Texto", "texto", (_NOME, _TEXTO, _ALTURA, _ANGULO)),
+    "Nível": DescricaoObjeto("Nível", "nivel", (
+        _NOME, Propriedade("texto", "Texto (vazio = cota da planta)", "Nível", TEXTO, obrigatorio=False),
+        Propriedade("estilo", "Estilo", "Nível", ESCOLHA, opcoes=(("Em planta", "planta"), ("Em vista", "vista"))))),
+    "Inclinação": DescricaoObjeto("Inclinação", "inclinacao", (
+        _NOME, Propriedade("texto", "Texto de cima", "Inclinação", TEXTO, obrigatorio=False),
+        Propriedade("inclinacao", "Inclinação (%)", "Inclinação", NUMERO, grandeza="adimensional", casas=2),
+        _ALTURA)),
+    "Nota": DescricaoObjeto("Nota", "nota", (
+        _NOME, _TEXTO, _ALTURA,
+        Propriedade("largura", "Largura (mm no papel)", "Caixa", NUMERO, grandeza="adimensional", minimo=0.0,
+                    minimo_inclusivo=False, casas=0),
+        Propriedade("cor_fundo", "Cor do fundo", "Caixa", ESCOLHA, opcoes=CORES_NOTA),
+        Propriedade("opacidade", "Opacidade (0 a 1)", "Caixa", NUMERO, grandeza="adimensional", minimo=0.0,
+                    maximo=1.0, casas=2),
+        _ANGULO)),
+}
+
+
+class AtributosDesenho:
+    tipo_titulo = "Desenho"
+
+    def __init__(self, desenho: el.DesenhoPlanta, pavimento: Pavimento | None = None) -> None:
+        self.desenho, self.pavimento = desenho, pavimento
+
+    def titulos_em_uso(self) -> list[str]:
+        return [x.nome for x in self.pavimento.desenhos] if self.pavimento else [self.desenho.nome]
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        if chave == "texto":
+            return self.desenho.texto.replace("\n", SEPARADOR_LINHAS)
+        return getattr(self.desenho, chave, padrao)
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def __setitem__(self, chave: str, valor: Any) -> None:
+        if chave == "texto" and isinstance(valor, str):
+            valor = valor.replace(SEPARADOR_LINHAS, "\n")
+        setattr(self.desenho, chave, valor)
+
+
 class AtributosLaje:
     """A laje como dicionário para o inspector; os títulos numeram por planta."""
     tipo_titulo = "Laje"

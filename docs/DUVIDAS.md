@@ -594,3 +594,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - **Respondido em 09/11/2026 (Eng. Rodrigo):** aba Desenho nova na etapa Modelo; o limite do ADR-0003 vai a 8 abas.
   A Linha saiu do grupo Eixos para a aba Desenho (J.3g).
 
+## D-46 — Anotações da aba Desenho (hipóteses adotadas)
+- Data: 09/11/2026. Pedidos das 22h39 a 22h52 (texto, símbolo de nível em planta e em vista, símbolo de inclinação,
+  caixa de nota).
+- "Nível em vista" é o estilo do símbolo (triângulo com a ponta no nível, haste e linha de chamada, como o bloco dos
+  cortes); hoje ele se insere na planta. Inserir dentro das vistas de corte fica para quando as vistas forem editáveis.
+- A seta da inclinação aponta do primeiro para o segundo clique (sentido da descida); os textos ficam sempre legíveis
+  (da esquerda para a direita), o digitado em cima e "i = x%" embaixo, com até duas casas.
+- Nível com texto vazio mostra a cota da planta (a da primeira ocorrência no pavimento-tipo).
+- Nota: o ponto clicado é o canto de baixo à esquerda da caixa; largura em mm de papel (o texto quebra nela); cores
+  do painel numa lista (amarelo, laranja, verde, azul, rosa, lilás, cinza) e opacidade de 0 a 1.
+- Resolve com: o Eng. Rodrigo confirma ou ajusta ao usar.

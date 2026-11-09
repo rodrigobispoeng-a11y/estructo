@@ -65,7 +65,9 @@ ABREVIATURAS = {"M": "editar.mover", "MV": "editar.mover", "CO": "editar.copiar"
                 "L": "desenho.linha", "ES": "editar.espelhar", "ESP": "editar.espelhar",
                 # J.3g: formas da aba Desenho
                 "PL": "desenho.polilinha", "REC": "desenho.retangulo", "POL": "desenho.poligono", "C": "desenho.circulo",
-                "ARC": "desenho.arco", "EL": "desenho.elipse"}
+                "ARC": "desenho.arco", "EL": "desenho.elipse",
+                # J.3h: textos e símbolos gravados
+                "TX": "desenho.texto", "NV": "desenho.nivel", "IN": "desenho.inclinacao", "NT": "desenho.nota"}
 COMANDOS_EXTRAS = (
     Comando("projeto.novo", "Novo projeto", "novo", "Arquivo"),
     Comando("projeto.abrir", "Abrir projeto", "abrir", "Arquivo"),

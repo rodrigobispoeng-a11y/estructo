@@ -70,9 +70,17 @@ FORMAS_DESENHO = {"polilinha": ("Polilinha", "clique os vértices; clicar no pri
                   "circulo": ("Círculo", "clique o centro e um ponto da circunferência (ou digite o raio)"),
                   "arco": ("Arco", "clique o início, um ponto do arco e o fim"),
                   "elipse": ("Elipse", "clique o centro, a ponta do primeiro eixo e o outro semi-eixo (clique ou digite)")}
+# J.3h: texto e símbolos gravados da aba Desenho (comando da planta → nome e dica na barra de estado)
+ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de baixo à esquerda)"),
+                     "nivel": ("Nível em planta", "clique o ponto do símbolo"),
+                     "nivel_vista": ("Nível em vista", "clique o ponto do nível (ponta do triângulo)"),
+                     "inclinacao": ("Inclinação", "clique o início e o fim da seta (a ponta indica a descida)"),
+                     "nota": ("Nota", "clique o canto de baixo à esquerda da caixa")}
+PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT"}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
 REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar",
-                        "editar.espelhar", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO)})
+                        "editar.espelhar", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
+                        *(f"desenho.{c}" for c in ANOTACOES_DESENHO)})
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
 
@@ -762,6 +770,7 @@ class JanelaPrincipal(QMainWindow):
         planta.corteDesenhado.connect(lambda a, b, tipo, h, p=planta: self._criar_corte(p, a, b, tipo, h))
         planta.corteEditado.connect(self._editar_corte)
         planta.espelharPedido.connect(lambda a, b, p=planta: self._espelhar(p, a, b))
+        planta.desenhoPedido.connect(lambda tipo, estilo, pontos, p=planta: self._criar_desenho(p, tipo, estilo, pontos))
         planta.verticeMovido.connect(lambda ident, k, ponto, p=planta: self._mover_vertice(p, ident, k, ponto))
         planta.fonte_lancamento = self._opcoes_do_lancamento
         planta.moverPedido.connect(lambda a, b, p=planta: self._mover(p, a, b))
@@ -918,7 +927,7 @@ class JanelaPrincipal(QMainWindow):
             return corte
         for e in self.projeto.edificios if self.projeto else ():
             for pav in e.pavimentos:
-                for lista in (pav.lajes, pav.aberturas, pav.bordos):
+                for lista in (pav.lajes, pav.aberturas, pav.bordos, pav.desenhos):
                     obj = next((o for o in lista if o.id == ident), None)
                     if obj is not None:
                         return obj
@@ -977,7 +986,12 @@ class JanelaPrincipal(QMainWindow):
             titulo = f"Corte {objetos[0].titulo}" if len(objetos) == 1 else f"{len(objetos)} cortes"
             self.inspector.limpar(titulo, "Delete apaga; os grips das pontas e da profundidade editam o corte.")
             return
-        from estructo.modelo import Abertura, Laje
+        from estructo.modelo import Abertura, DesenhoPlanta, Laje
+        if objetos and all(isinstance(o, DesenhoPlanta) and o.tipo == objetos[0].tipo for o in objetos):   # J.3h
+            self.inspector.mostrar(jel.DESCRICOES_DESENHO[objetos[0].tipo],
+                                   [jel.AtributosDesenho(o, self._pavimento_do_objeto(o)) for o in objetos],
+                                   objetos[0].nome)
+            return
         for classe, descricao, atributos in ((Laje, jel.DESCRICAO_LAJE, jel.AtributosLaje),
                                              (Abertura, jel.DESCRICAO_ABERTURA, jel.AtributosAbertura)):
             if objetos and all(isinstance(o, classe) for o in objetos):      # J.3: lajes e aberturas no painel
@@ -991,7 +1005,7 @@ class JanelaPrincipal(QMainWindow):
     def _pavimento_do_objeto(self, objeto):
         for e in self.projeto.edificios if self.projeto else ():
             for pav in e.pavimentos:
-                if any(x is objeto for x in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos)):
+                if any(x is objeto for x in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos)):
                     return pav
         return None
 
@@ -1779,6 +1793,74 @@ class JanelaPrincipal(QMainWindow):
         self.statusBar().showMessage("Linha: clique os pontos (Esc encerra; as linhas somem no zoom ou no fim do "
                                      "próximo comando)", 6000)
         return True
+
+    def perguntar_texto(self, titulo: str, atual: str = "") -> str | None:
+        """Texto de várias linhas do Texto e da Nota (gancho para os testes); vazio ou cancelado: None."""
+        texto, ok = QInputDialog.getMultiLineText(self, titulo, "Texto:", atual)
+        return texto if ok and texto.strip() else None
+
+    def perguntar_inclinacao(self) -> tuple[str, float] | None:
+        """Texto de cima e inclinação (%) do símbolo de inclinação (gancho para os testes)."""
+        from PySide6.QtWidgets import QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout
+        dialogo = QDialog(self)
+        dialogo.setWindowTitle("Inclinação")
+        forma = QFormLayout(dialogo)
+        texto = QLineEdit(self._ultima_inclinacao[0])
+        valor = QDoubleSpinBox()
+        valor.setRange(-1000.0, 1000.0)
+        valor.setDecimals(2)
+        valor.setSuffix(" %")
+        valor.setValue(self._ultima_inclinacao[1])
+        forma.addRow("Texto de cima:", texto)
+        forma.addRow("Inclinação (embaixo):", valor)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.accepted.connect(dialogo.accept)
+        botoes.rejected.connect(dialogo.reject)
+        forma.addRow(botoes)
+        if dialogo.exec() != QDialog.DialogCode.Accepted:
+            return None
+        self._ultima_inclinacao = (texto.text(), valor.value())
+        return self._ultima_inclinacao
+
+    _ultima_inclinacao = ("", 1.0)
+
+    def iniciar_anotacao(self, anotacao: str) -> bool:
+        """J.3h: Texto, Nível (planta ou vista), Inclinação e Nota gravados na planta (decisão de 09/11/2026 22h39)."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            self.statusBar().showMessage("Abra o modelador na planta para desenhar", 4000)
+            return False
+        planta.iniciar_anotacao(anotacao)
+        self._ultimo_comando = f"desenho.{anotacao}"
+        nome, dica = ANOTACOES_DESENHO[anotacao]
+        self.statusBar().showMessage(f"{nome}: {dica}", 6000)
+        return True
+
+    def _criar_desenho(self, planta, tipo: str, estilo: str, pontos) -> bool:
+        from estructo.modelo import DesenhoPlanta
+        from estructo.modelo import comandos as cm
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
+        if pav is None:
+            return False
+        campos = {}
+        if tipo in ("Texto", "Nota"):
+            texto = self.perguntar_texto(tipo)
+            if texto is None:
+                return False
+            campos["texto"] = texto
+        elif tipo == "Inclinação":
+            resposta = self.perguntar_inclinacao()
+            if resposta is None:
+                return False
+            campos["texto"], campos["inclinacao"] = resposta
+        prefixo = PREFIXO_DESENHO[tipo]
+        usados = {d.nome for d in pav.desenhos}
+        n = 1
+        while f"{prefixo}{n}" in usados:
+            n += 1
+        desenho = DesenhoPlanta(tipo, f"{prefixo}{n}", pontos=[tuple(q) for q in pontos], estilo=estilo, **campos)
+        return self._executar_dominio(cm.criar(e, desenho, pav_id))
 
     def perguntar_lados(self, atual: int) -> int | None:
         """Número de lados do polígono (gancho para os testes)."""
@@ -2869,6 +2951,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("desenho.linha", self.iniciar_linha)
         for forma in FORMAS_DESENHO:
             r.definir_acao(f"desenho.{forma}", lambda f=forma: self.iniciar_forma(f))
+        for anotacao in ANOTACOES_DESENHO:
+            r.definir_acao(f"desenho.{anotacao}", lambda a=anotacao: self.iniciar_anotacao(a))
         r.definir_acao("editar.colar", self.colar)
         r.definir_acao("modelagem.numeracao", lambda: self._mostrar_menu(self.menu_renumerar(), "modelagem.numeracao"))
         r.definir_acao(COMANDO_MODIFICAR, self.barra_opcoes.cancelar)

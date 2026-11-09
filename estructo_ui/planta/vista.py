@@ -20,7 +20,7 @@ import math
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QPolygonF, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QTransform
-from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem,
+from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsTextItem,
                                QGraphicsView, QLabel, QLineEdit, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
 from estructo import planta as pl
@@ -34,6 +34,15 @@ from estructo_ui.tema import CORES
 
 # J.3g: comandos de desenho temporário (aba Desenho); entre eles as linhas de construção continuam
 COMANDOS_DESENHO = ("linha", "polilinha", "retangulo", "poligono", "circulo", "arco", "elipse")
+# J.3h: comandos que gravam desenho (texto e símbolos) na planta → (tipo do DesenhoPlanta, estilo, cliques)
+COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "planta", 1),
+                     "nivel_vista": ("Nível", "vista", 1), "inclinacao": ("Inclinação", "planta", 2),
+                     "nota": ("Nota", "planta", 1)}
+# J.3h: medidas dos símbolos em mm de papel (seguem a escala do desenho, como os títulos)
+SIMBOLO_NIVEL_PLANTA_MM = {"raio": 1.6, "texto": 2.0, "folga": 1.0}
+SETA_INCLINACAO_MM = {"comprimento": 2.5, "largura": 1.2, "folga_texto": 0.8}
+FOLGA_NOTA_MM = 1.5
+TEXTO_NOTA = "#1E2633"                         # texto da nota: escuro sobre o fundo claro, em vista clara ou escura
 SNAPS_PADRAO = ("Ponto", "Interseção")     # os mesmos marcados nas Capturas da barra de estado
 RAIO_CLIQUE_PX = 5
 RAIO_SNAP_PX = 10
@@ -329,6 +338,7 @@ class VistaPlanta(QWidget):
     copiaBase = Signal(object)                # J.2d (PLA-41): ponto base do Copiar (Ctrl+Shift+C)
     colarPedido = Signal(object)              # J.2d (PLA-41): ponto onde vai o ponto base da cópia (Ctrl+V)
     textoComando = Signal(str)                # J.2d: letra digitada na planta vai para a linha de comando (M+Enter)
+    desenhoPedido = Signal(str, str, object)  # J.3h: tipo e estilo do DesenhoPlanta e os pontos clicados (m)
 
     def __init__(self, parent: QWidget | None = None, fundo_escuro: bool = False) -> None:
         super().__init__(parent)
@@ -619,7 +629,8 @@ class VistaPlanta(QWidget):
         self.grips_vertice = []
         self.figuras = (pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
                         if self.edificio is not None and self.pavimento_ativo else [])
-        existentes = {f.elemento_id for f in self.figuras if f.camada == "ativo"} | self.ids_dos_cortes()
+        existentes = ({f.elemento_id for f in self.figuras if f.camada == "ativo"} | self.ids_dos_cortes()
+                      | {d.id for d in self._desenhos_do_pavimento()})
         self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
         self.referencias = self._referencias_com_linhas()
         self._encontros_guardados = None             # J.2c: recalculados só depois de redesenhar
@@ -628,6 +639,7 @@ class VistaPlanta(QWidget):
             self._desenhar_figura(f, fonte)
         self._desenhar_vazios()
         self._desenhar_cortes(fonte)
+        self._desenhar_desenhos()
         self._desenhar_linhas_temporarias()
         caixa = self._caixa_total()
         self.cena.setSceneRect(QRectF(caixa[0] - MARGEM_CENA, caixa[1] - MARGEM_CENA,
@@ -1165,6 +1177,19 @@ class VistaPlanta(QWidget):
             item.setPen(nova)
             if pincel.style() != Qt.BrushStyle.NoBrush:
                 item.setBrush(QBrush(cor_selecao) if escolhido else pincel)
+        for ident, itens in getattr(self, "itens_desenho", {}).items():   # J.3h: textos e símbolos
+            cor = QColor(CORES.selecao_vista) if ident in self.selecao else QColor(self.cores["titulo"])
+            for item in itens:
+                if isinstance(item, QGraphicsSimpleTextItem):
+                    item.setBrush(cor)
+                elif isinstance(item, QGraphicsTextItem):      # nota: texto escuro sobre o fundo claro
+                    item.setDefaultTextColor(cor if ident in self.selecao else QColor(TEXTO_NOTA))
+                elif isinstance(item, (QGraphicsPathItem, QGraphicsRectItem)):
+                    caneta = QPen(item.pen())
+                    caneta.setColor(cor)
+                    item.setPen(caneta)
+                    if item.data(5) == "cheio":
+                        item.setBrush(cor)
         for f in self.figuras:
             if f.camada != "ativo" or f.elemento_id not in self.itens:
                 continue
@@ -2011,6 +2036,16 @@ class VistaPlanta(QWidget):
                 self.referencias = self._referencias_com_linhas()
                 self.redesenhar_linhas()
             self.base = tuple(ponto)
+        elif self.comando in COMANDOS_ANOTACAO:         # J.3h: texto e símbolos gravados
+            tipo, estilo, cliques = COMANDOS_ANOTACAO[self.comando]
+            self.cliques_forma.append(tuple(ponto))
+            self.base = tuple(ponto)
+            if len(self.cliques_forma) >= cliques:
+                pontos, self.cliques_forma, self.base = list(self.cliques_forma), [], None
+                if cliques == 2 and math.dist(*pontos) <= 1e-9:
+                    self.cursorMudou.emit("A seta precisa de dois pontos diferentes")
+                else:
+                    self.desenhoPedido.emit(tipo, estilo, pontos)
         elif self.comando == "polilinha":               # J.3g: como a Linha; clicar no primeiro vértice fecha
             if self.base is not None and math.dist(self.base, ponto) > 1e-9:
                 self.linhas_temporarias.append((tuple(self.base), tuple(ponto)))
@@ -2191,7 +2226,15 @@ class VistaPlanta(QWidget):
 
     # --- mover, copiar e colar (J.2d, PLA-16, PLA-41) -----------------------------------------------
     def _contornos_da_selecao(self) -> list:
-        return [c for f in self.figuras if f.camada == "ativo" and f.elemento_id in self.selecao for c in f.contornos]
+        contornos = [c for f in self.figuras if f.camada == "ativo" and f.elemento_id in self.selecao for c in f.contornos]
+        for ident, itens in getattr(self, "itens_desenho", {}).items():   # J.3h: a caixa do texto ou do símbolo
+            if ident in self.selecao and itens:
+                r = itens[0].sceneBoundingRect()
+                for filho in itens[1:]:
+                    r = r.united(filho.sceneBoundingRect())
+                contornos.append([(r.left(), r.top()), (r.right(), r.top()), (r.right(), r.bottom()),
+                                  (r.left(), r.bottom())])
+        return contornos
 
     def _iniciar_comando_de_ponto(self, comando: str) -> None:
         self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None   # revisor m1 (J.3d)
@@ -2227,6 +2270,158 @@ class VistaPlanta(QWidget):
         perto = [(math.dist(e[0], ponto), e) for e in self.encontros()]
         perto = [x for x in perto if x[0] <= raio]
         return min(perto, key=lambda x: x[0])[1] if perto else None
+
+    # --- Desenhos gravados: texto, nível, inclinação e nota (J.3h) ----------------------------------
+    def _desenhos_do_pavimento(self) -> list:
+        if self.edificio is None or not self.pavimento_ativo:
+            return []
+        pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
+        return list(getattr(pav, "desenhos", ())) if pav is not None else []
+
+    @staticmethod
+    def texto_inclinacao(valor: float) -> str:
+        """ "i = 8,33%": até duas casas, sem zeros à direita."""
+        texto = un.formatar_numero(valor, 2)
+        if "," in texto:
+            texto = texto.rstrip("0").rstrip(",")
+        return f"i = {texto}%"
+
+    def texto_do_nivel(self, d) -> str:
+        """O texto do nível: o digitado ou, vazio, a cota da planta (planta: "+3,00"; vista: "N: +3,00m")."""
+        if d.texto:
+            return d.texto
+        inst = self.edificio.instancias_de(self.pavimento_ativo) if self.edificio else []
+        cota = inst[0].cota if inst else 0.0
+        if d.estilo == "vista":
+            return self._texto_nivel_corte(cota)
+        return f"{'+' if cota >= -5e-4 else ''}{self._formatar(cota)}".replace("+-", "-")
+
+    def _desenhar_desenhos(self) -> None:
+        self.itens_desenho: dict[str, list] = {}
+        mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)     # noqa: E731 (mm de papel)
+        cor = QColor(self.cores["titulo"])
+        fonte = QFont("Arial")                                       # estilo Standard (pedido de 23h08)
+        fonte.setStyleHint(QFont.StyleHint.SansSerif)
+        fonte.setPointSizeF(10.0)
+        for d in self._desenhos_do_pavimento():
+            if not d.pontos:
+                continue
+            raiz = QGraphicsPathItem()
+            raiz.setData(4, d.id)                                    # o clique escolhe o desenho (_ident_do_item)
+            raiz.setData(1, "desenho")
+            raiz.setZValue(Z_ROTULO)
+            caneta = QPen(cor, 1.0)
+            caneta.setCosmetic(True)
+            raiz.setPen(caneta)
+            itens = [raiz]
+
+            def texto_simples(conteudo, ponto, altura, angulo_graus=0.0, ancora="baixo-esquerda"):
+                t = QGraphicsSimpleTextItem(conteudo, raiz)
+                t.setFont(fonte)
+                t.setBrush(cor)
+                bw, bh = t.boundingRect().width(), t.boundingRect().height()
+                dx = {"baixo-esquerda": 0.0, "centro-baixo": -bw / 2, "centro-cima": -bw / 2, "meio-esquerda": 0.0}
+                dy = {"baixo-esquerda": -bh, "centro-baixo": -bh, "centro-cima": 0.0, "meio-esquerda": -bh / 2}
+                t.setTransform(QTransform().rotate(-angulo_graus).translate(dx[ancora], dy[ancora]))
+                self._anotacao(t, altura, t.font())
+                t.setPos(*ponto)
+                itens.append(t)
+                return t
+
+            x, y = d.pontos[0]
+            caminho = QPainterPath()
+            if d.tipo == "Texto":
+                texto_simples(d.texto, (x, y), d.altura_texto, math.degrees(d.angulo))
+            elif d.tipo == "Nível" and d.estilo == "vista":
+                # como o símbolo de nível dos cortes (bloco DXF do Eng. Rodrigo): triângulo com a ponta no nível,
+                # haste, linha de chamada e o texto em cima
+                sm = SIMBOLO_NIVEL_MM
+                topo = y + mm(sm["triangulo"])
+                chamada = topo + mm(sm["haste"])
+                caminho.moveTo(x, y)
+                caminho.lineTo(x + mm(sm["triangulo"] / 2), topo)
+                caminho.lineTo(x - mm(sm["triangulo"] / 2), topo)
+                caminho.closeSubpath()
+                caminho.moveTo(x, topo)
+                caminho.lineTo(x, chamada)
+                caminho.lineTo(x + mm(sm["chamada"]), chamada)
+                texto_simples(self.texto_do_nivel(d), (x, chamada + mm(sm["folga_texto"])), sm["texto"])
+            elif d.tipo == "Nível":
+                # nível em planta: círculo com dois quadrantes cheios e o texto à direita
+                r = mm(SIMBOLO_NIVEL_PLANTA_MM["raio"])
+                caminho.addEllipse(QPointF(x, y), r, r)
+                caminho.moveTo(x - r, y)
+                caminho.lineTo(x + r, y)
+                caminho.moveTo(x, y - r)
+                caminho.lineTo(x, y + r)
+                cheio = QPainterPath()
+                for a0 in (0.0, 180.0):
+                    cheio.moveTo(x, y)
+                    cheio.arcTo(QRectF(x - r, y - r, 2 * r, 2 * r), a0, 90.0)
+                    cheio.closeSubpath()
+                quadrantes = QGraphicsPathItem(cheio, raiz)
+                quadrantes.setPen(Qt.PenStyle.NoPen)
+                quadrantes.setBrush(cor)
+                quadrantes.setData(5, "cheio")
+                itens.append(quadrantes)
+                texto_simples(self.texto_do_nivel(d), (x + r + mm(SIMBOLO_NIVEL_PLANTA_MM["folga"]), y),
+                              SIMBOLO_NIVEL_PLANTA_MM["texto"], ancora="meio-esquerda")
+            elif d.tipo == "Inclinação" and len(d.pontos) == 2:
+                (ax, ay), (bx, by) = d.pontos
+                comp = math.hypot(bx - ax, by - ay)
+                if comp > 1e-9:
+                    ux, uy = (bx - ax) / comp, (by - ay) / comp
+                    s_ = SETA_INCLINACAO_MM
+                    caminho.moveTo(ax, ay)
+                    caminho.lineTo(bx, by)
+                    ponta = QPainterPath()                        # cabeça cheia na ponta final (sentido da descida)
+                    base = (bx - ux * mm(s_["comprimento"]), by - uy * mm(s_["comprimento"]))
+                    w = mm(s_["largura"]) / 2
+                    ponta.moveTo(bx, by)
+                    ponta.lineTo(base[0] - uy * w, base[1] + ux * w)
+                    ponta.lineTo(base[0] + uy * w, base[1] - ux * w)
+                    ponta.closeSubpath()
+                    cabeca = QGraphicsPathItem(ponta, raiz)
+                    cabeca.setPen(Qt.PenStyle.NoPen)
+                    cabeca.setBrush(cor)
+                    cabeca.setData(5, "cheio")
+                    itens.append(cabeca)
+                    ang = math.degrees(math.atan2(uy, ux))
+                    if ang > 90.0 + 1e-9 or ang <= -90.0 + 1e-9:  # texto sempre legível (da esquerda para a direita)
+                        ang -= 180.0 if ang > 0 else -180.0
+                    na = math.radians(ang + 90.0)                 # normal "para cima" do texto
+                    meio = ((ax + bx) / 2, (ay + by) / 2)
+                    folga = mm(s_["folga_texto"])
+                    cima = (meio[0] + math.cos(na) * folga, meio[1] + math.sin(na) * folga)
+                    baixo = (meio[0] - math.cos(na) * folga, meio[1] - math.sin(na) * folga)
+                    if d.texto:
+                        texto_simples(d.texto, cima, d.altura_texto, ang, "centro-baixo")
+                    texto_simples(self.texto_inclinacao(d.inclinacao), baixo, d.altura_texto, ang, "centro-cima")
+            elif d.tipo == "Nota":
+                t = QGraphicsTextItem(raiz)
+                t.setFont(fonte)
+                t.setPlainText(d.texto)
+                t.setDefaultTextColor(QColor(TEXTO_NOTA))
+                k = mm(d.altura_texto) / QFontMetricsF(fonte).capHeight()
+                t.setTextWidth(mm(d.largura) / k)
+                folga = mm(FOLGA_NOTA_MM) / k
+                r = t.boundingRect().adjusted(-folga, -folga, folga, folga)
+                fundo = QGraphicsRectItem(r, t)
+                fundo.setFlag(QGraphicsItem.GraphicsItemFlag.ItemStacksBehindParent)
+                fundo_cor = QColor(d.cor_fundo)
+                fundo_cor.setAlphaF(max(0.0, min(1.0, d.opacidade)))
+                fundo.setBrush(fundo_cor)
+                borda = QPen(cor, 0.8)
+                borda.setCosmetic(True)
+                fundo.setPen(borda)
+                fundo.setData(1, "fundo_nota")
+                t.setTransform(QTransform().rotate(-math.degrees(d.angulo)).translate(folga, -r.bottom())
+                               * QTransform.fromScale(k, -k))
+                t.setPos(x, y)                                     # o ponto é o canto de baixo à esquerda da caixa
+                itens += [t, fundo]
+            raiz.setPath(caminho)
+            self.cena.addItem(raiz)
+            self.itens_desenho[d.id] = itens
 
     # --- Linha (temporária) e Espelhar (pedidos de 09/11/2026 22h34 a 22h36) ---------------------------
     def _referencias_com_linhas(self):
@@ -2268,6 +2463,12 @@ class VistaPlanta(QWidget):
         self.pontos_temporarios.extend(forma.notaveis)
         self.referencias = self._referencias_com_linhas()
         self.redesenhar_linhas()
+
+    def iniciar_anotacao(self, comando: str) -> None:
+        """J.3h: Texto, Nível (planta ou vista), Inclinação (dois pontos) ou Nota; cada clique pede um desenho."""
+        if comando not in COMANDOS_ANOTACAO:
+            raise ValueError(comando)
+        self._iniciar_comando_de_ponto(comando)
 
     def iniciar_forma(self, comando: str) -> None:
         """J.3g: Polilinha, Retângulo, Polígono, Círculo, Arco ou Elipse (temporários, decisão de 09/11/2026 22h39)."""

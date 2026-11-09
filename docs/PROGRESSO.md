@@ -6,6 +6,25 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.2g: janela de inserção, seção no catálogo e prévia no 3D (MOD-17)
+- Janela de inserção (`estructo_ui/janelas/insercao.py`): Pilar, Viga e Laje abrem a janela com a seção (do
+  catálogo ou "Pelas dimensões"), b e h, ângulo e inserção do pilar; DFS, referência, carga e captura da viga; h e
+  carga da laje. Os valores ficam lembrados por tipo; OK passa para a barra de opções, Cancelar encerra o comando.
+- Barra de opções: campos b e h (a seção do catálogo é opcional: escolher uma preenche b e h; digitar b e h escolhe
+  a seção igual, se houver); botões "Inserção (F2)", "Girar 90° (F4)" e "Alinhamento (F2)".
+- `estructo/modelo/catalogo_secoes.py`: a seção b × h do lançamento entra no catálogo de Seções sem duplicar (igual a
+  menos de 0,1 mm), fora do Ctrl+Z do modelo (MOD-21). Hipóteses em D-38 (laje ainda fora do catálogo).
+- Prévia fantasma no 3D (`estructo/geometria/previa.py`): os prismas do elemento provisório pelas mesmas funções
+  do modelo, num lote laranja translúcido e sem escolha pelo clique (`RendererVTK.definir_previa`); a planta avisa
+  `previaMudou` quando o elemento em lançamento muda; F2/F4 atualizam a prévia.
+- Testes: `tests/test_insercao.py` (catálogo sem duplicar, prévia da viga e do pilar com cotas à mão, seção digitada
+  no catálogo uma vez, janela e botões F2/F4, prévia na vista 3D). `test_contexto` atualizado (campos b e h).
+  Captura `docs/capturas/J.2g-insercao.png`.
+- Revisor: aprovado. Corrigidos m1 (a prévia sai do desenho da escolha pelo clique no 3D), m2 (a prévia recebe o
+  corte), m3 (troca de pavimento larga o vazio escolhido), m4 (a seção entra no catálogo só depois do lançamento
+  aceito) e m5 (OK da janela recusa campo vazio ou inválido). Fica: escolher a seção na barra só muda a prévia no
+  próximo movimento do cursor.
+
 ## 09/11/2026 — Acabamento dos encontros de vigas na planta (PLA-48)
 - Pedido do Eng. Rodrigo (18h50, captura de um canto em L sem pilar): `planta.acabamento_dos_encontros` monta o
   contorno desenhado das vigas. No L (ponta com ponta) e nos vértices da polilinha cada trecho se estica até a face

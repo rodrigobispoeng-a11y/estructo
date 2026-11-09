@@ -486,3 +486,16 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Laje pelo vazio (J.2e): o título só vale estritamente dentro do painel escolhido; um anel de vigas solto dentro do
   painel (B1 do D-31) ou uma abertura nele ainda não barram o título (raro: a abertura mora numa laje).
 - Resolve com: o Eng. Rodrigo confirma o pavimento de destino da cópia e se o Ctrl+V deve seguir colando até o Esc.
+
+## D-38 — Janela de inserção e catálogo de seções (hipóteses adotadas)
+- Data: 09/11/2026. Item: J.2g (MOD-17).
+- Seção igual = forma retangular com b e h a menos de 0,1 mm; o nome da seção nova é "P 20x40" ou "V 19x55" (tipo do
+  primeiro uso, dimensões em cm). A mesma seção serve a pilar e viga sem duplicar.
+- A espessura da laje ainda não entra no catálogo: o catálogo de Seções (C.5) não tem forma de laje. Entra quando o
+  catálogo ganhar a forma "laje" (ou uma lista de espessuras), sem mudar o lançamento.
+- Sem valores lembrados, a janela começa com a primeira seção retangular do catálogo; catálogo vazio, com as
+  dimensões padrão do modelo (pilar 20 × 40, viga do modelo). Nada disso é critério de norma.
+- Sapata e bloco: o comando Fundação segue avisando "em construção" até a fase das fundações.
+- A janela abre a cada início de comando (pedido "ao clicar em inserir"); se ficar repetitiva, pode virar opção nas
+  Preferências.
+- Resolve com: o Eng. Rodrigo confirma o nome das seções novas e se a janela deve abrir sempre.

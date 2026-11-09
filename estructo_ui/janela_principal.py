@@ -755,6 +755,7 @@ class JanelaPrincipal(QMainWindow):
         planta.elementoLancado.connect(self._lancar)
         planta.lajeLancada.connect(lambda contorno, pos, p=planta: self._lancar_laje(p, contorno, pos))
         planta.teclaLancamento.connect(self._tecla_lancamento)
+        planta.previaMudou.connect(lambda previa, p=planta: self._previa_no_3d(p, previa))
         planta.lancamentoEncerrado.connect(lambda: self.barra_opcoes.cancelar() if self.barra_opcoes.ativo else None)
         planta.selecionar(self._selecao_3d)
 
@@ -1045,13 +1046,12 @@ class JanelaPrincipal(QMainWindow):
     _ALINHAMENTO = {"eixo": "Eixo", "inferior": "Face inferior", "superior": "Face superior"}
 
     def _opcoes_do_lancamento(self) -> dict:
-        """Opções da barra para a prévia e o elemento lançado: b e h da seção (retangular do catálogo; sem seção, os
-        padrões do modelo), ângulo e inserção do pilar; DFS, alinhamento e captura da viga."""
+        """Opções da barra para a prévia e o elemento lançado: b e h digitados ou da seção do catálogo (MOD-17; sem
+        valor válido, os padrões do modelo), ângulo e inserção do pilar; DFS, alinhamento e captura da viga."""
         if not self.barra_opcoes.ativo or self.projeto is None:
             return {}
         valores = self.barra_opcoes.valores()
-        secao = next((s for s in self.projeto.secoes if s.id == valores.get("secao")), None)
-        b, h = (secao.parametros.get("b"), secao.parametros.get("h")) if secao and secao.forma == "retangular" else (None, None)
+        b, h = (v if isinstance(v, float) and v > 0 else None for v in (valores.get("b"), valores.get("h")))
         if self.barra_opcoes.comando == "modelagem.laje":
             return {"h": valores.get("h")}
         if self.barra_opcoes.comando == "modelagem.pilar":
@@ -1062,6 +1062,44 @@ class JanelaPrincipal(QMainWindow):
         return {"b": b or padrao.b, "h": h or padrao.h, "dfs": valores.get("dfs") or 0.0,
                 "alinhamento": self._ALINHAMENTO.get(valores.get("referencia"), padrao.alinhamento),
                 "captura": valores.get("captura") or "Vértice", "tem_secao": bool(b and h)}
+
+    def _secao_no_catalogo(self, b: float, h: float, prefixo: str) -> None:
+        """MOD-17: a seção b × h usada no lançamento entra no catálogo de Seções do projeto, sem duplicar (seção
+        igual é reaproveitada). Fica fora do Ctrl+Z do modelo (MOD-21), como as outras janelas de configuração."""
+        from estructo.modelo.catalogo_secoes import secao_do_lancamento
+        if self.projeto is None:
+            return
+        secao, nova = secao_do_lancamento(self.projeto.secoes, b, h, prefixo)
+        if nova:
+            self._configurar(SubstituirSecoes(self.projeto, [*self.projeto.secoes, secao]))
+            self._atualizar_secoes_da_barra()
+
+    def _atualizar_secoes_da_barra(self) -> None:
+        """Seção nova no catálogo: a escolha da barra passa a mostrá-la (sem perder os valores digitados)."""
+        barra = self.barra_opcoes
+        if not barra.ativo or "secao" not in barra.campos or self.projeto is None:
+            return
+        campo = barra.campos["secao"]
+        barra._dimensoes = self._dimensoes_das_secoes()
+        for s in self.projeto.secoes:
+            if campo.findData(s.id) < 0:
+                campo.addItem(s.nome, s.id)
+        barra._dimensao_digitada()
+
+    def _dimensoes_das_secoes(self) -> dict:
+        return {s.id: (s.parametros["b"], s.parametros["h"]) for s in (self.projeto.secoes if self.projeto else [])
+                if s.forma == "retangular" and "b" in s.parametros and "h" in s.parametros}
+
+    def _previa_no_3d(self, planta, previa) -> None:
+        """J.2g: prévia fantasma no 3D do elemento que o próximo clique cria (a mesma geometria do modelo)."""
+        from estructo.geometria.previa import solidos_da_previa
+        prismas = []
+        if previa is not None and planta.edificio is not None:
+            prismas = solidos_da_previa(planta.edificio, planta.pavimento_ativo, previa[0], previa[1],
+                                        self._opcoes_do_lancamento())
+        for vista in self._vistas_3d():
+            if vista.cena.edificio is planta.edificio or not prismas:
+                vista.definir_previa(prismas)
 
     def _lancar(self, tipo: str, pontos) -> None:
         """Clique na planta no comando Pilar ou Viga: cria o elemento com as opções da barra, sem sair do comando.
@@ -1089,6 +1127,8 @@ class JanelaPrincipal(QMainWindow):
                 viga.dfs, viga.alinhamento = op["dfs"], op["alinhamento"]
             criado = self.inserir_viga(ajustar_viga, selecionar=False)
         if criado is not None:
+            if op["tem_secao"]:                       # só depois do lançamento aceito (revisor m4)
+                self._secao_no_catalogo(op["b"], op["h"], "P" if tipo == "Pilar" else "V")
             self.statusBar().showMessage(f"{criado.nome} lançado; clique para o próximo (Esc encerra)", 4000)
 
     def iniciar_bordo(self) -> bool:
@@ -1159,6 +1199,7 @@ class JanelaPrincipal(QMainWindow):
             campos["referencia"].definir_valor(ordem[(ordem.index(atual) + 1) % len(ordem)] if atual in ordem else ordem[0])
         for planta in self._plantas():
             planta._atualizar_marcador()
+            self._previa_no_3d(planta, planta.previa_do_lancamento())    # F2/F4 mudam a prévia sem mover o cursor
 
     def ha_alteracoes(self) -> bool:
         """Alterações não salvas no modelo, nas configurações ou numa pilha já descartada."""
@@ -2414,6 +2455,7 @@ class JanelaPrincipal(QMainWindow):
         self.barra_opcoes.aceito.connect(self._opcoes_aceitas)
         self.barra_opcoes.recusado.connect(self._opcoes_recusadas)
         self.barra_opcoes.cancelado.connect(self._comando_cancelado)
+        self.barra_opcoes.tecla.connect(self._tecla_lancamento)
         # Delete apaga os elementos selecionados (Eng. Rodrigo, 09/11/2026); só nas vistas centrais, para não roubar a
         # tecla dos campos e tabelas dos painéis
         self.atalho_apagar = QShortcut(QKeySequence(Qt.Key.Key_Delete), self.centralWidget())
@@ -2642,8 +2684,29 @@ class JanelaPrincipal(QMainWindow):
                 self._contexto_antes_do_comando = (self.ribbon.contexto_atual,)
             self.ribbon.mostrar_contexto(None)
             self.ribbon.mostrar_contexto(contexto)
+        # sem valores lembrados: a primeira seção retangular do catálogo (como antes do MOD-17); sem catálogo, as
+        # dimensões padrão do modelo
+        dimensoes = self._dimensoes_das_secoes()
+        padroes = {}
+        if id_comando in ("modelagem.pilar", "modelagem.viga"):
+            if dimensoes:
+                primeira = next(iter(dimensoes))
+                padroes = {"secao": primeira, "b": dimensoes[primeira][0], "h": dimensoes[primeira][1]}
+            elif id_comando == "modelagem.pilar":
+                padroes = {"b": el.LancePilar("").b, "h": el.LancePilar("").h}
+            else:
+                padroes = {"b": el.Viga().b, "h": el.Viga().h}
         self.barra_opcoes.iniciar(id_comando, rotulo, perfil=self.projeto.perfil_unidades,
-                                  secoes=[(s.nome, s.id) for s in self.projeto.secoes])
+                                  secoes=[(s.nome, s.id) for s in self.projeto.secoes],
+                                  dimensoes=dimensoes, padroes=padroes)
+        if id_comando in ("modelagem.pilar", "modelagem.viga", "modelagem.laje"):
+            # MOD-17: janela de inserção com a geometria e as configurações básicas (lembradas por tipo)
+            from estructo_ui.janelas.insercao import JanelaInsercao
+            janela = JanelaInsercao(self.barra_opcoes, rotulo, self.projeto.perfil_unidades, self)
+            if not janela.exec():
+                self.barra_opcoes.cancelar()
+                return
+            janela.aplicar_na_barra()
         self.atalho_cancelar.setEnabled(True)
         self.statusBar().showMessage(f"{rotulo}: confira as opções e clique na planta (Esc cancela)", 5000)
         if id_comando in ("modelagem.pilar", "modelagem.viga", "modelagem.laje"):   # J.2: a planta passa a lançar
@@ -2663,8 +2726,8 @@ class JanelaPrincipal(QMainWindow):
         em planta fica para o lançamento gráfico (G05A)."""
         if id_comando not in ("modelagem.pilar", "modelagem.viga") or self.projeto is None:
             return None
-        secao = next((s for s in self.projeto.secoes if s.id == valores.get("secao")), None)
-        b, h = (secao.parametros.get("b"), secao.parametros.get("h")) if secao and secao.forma == "retangular" else (None, None)
+        b, h = (v if isinstance(v, float) and v > 0 else None for v in (valores.get("b"), valores.get("h")))
+        prefixo = "P" if id_comando == "modelagem.pilar" else "V"
         if id_comando == "modelagem.pilar":
             def ajustar_pilar(pilar):
                 if b and h:
@@ -2673,6 +2736,8 @@ class JanelaPrincipal(QMainWindow):
                 pilar.angulo = valores.get("angulo", 0.0) or 0.0
                 pilar.insercao = valores.get("insercao") or pilar.insercao
             pilar = self.inserir_pilar(ajustar_pilar)
+            if pilar and b and h:
+                self._secao_no_catalogo(b, h, prefixo)
             return pilar.nome if pilar else None
 
         def ajustar_viga(viga):
@@ -2682,6 +2747,8 @@ class JanelaPrincipal(QMainWindow):
             viga.alinhamento = {"eixo": "Eixo", "inferior": "Face inferior", "superior": "Face superior"}.get(
                 valores.get("referencia"), viga.alinhamento)
         viga = self.inserir_viga(ajustar_viga)
+        if viga and b and h:
+            self._secao_no_catalogo(b, h, prefixo)
         return viga.nome if viga else None
 
     def _opcoes_recusadas(self, _id_comando: str, campos: list) -> None:

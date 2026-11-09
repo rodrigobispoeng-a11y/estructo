@@ -273,6 +273,7 @@ class VistaPlanta(QWidget):
     pontoClicado = Signal(float, float)       # ponto (m) depois dos snaps, para os comandos de lançamento (J.2)
     elementoLancado = Signal(str, object)     # J.2: "Pilar" com [ponto] ou "Viga" com os pontos do eixo (m)
     teclaLancamento = Signal(str)             # J.2: F2 (ponto de inserção ou alinhamento) e F4 (gira o pilar 90°)
+    previaMudou = Signal(object)              # J.2g: (tipo, pontos) do elemento em lançamento, ou None (prévia no 3D)
     lajeLancada = Signal(object, object)      # J.2e: contorno do vazio e posição do título (m)
     lancamentoEncerrado = Signal()            # J.2: Esc ou Selecionar saiu do lançamento
     moverPedido = Signal(object, object)      # J.2d: ponto base e destino (m) do Mover da seleção
@@ -511,6 +512,7 @@ class VistaPlanta(QWidget):
             self.caixa_selecao.setVisible(False)
             self.base = self.base2 = None
             self.pontos_viga = []                    # J.2: a viga em curso era do outro pavimento; o comando segue
+            self.vazio_escolhido, self.fase_laje = None, "vazio"     # J.2e/J.2g: o vazio era do outro pavimento
             self.pavimento_ativo = pavimento_id
             self.redesenhar()
 
@@ -1695,6 +1697,7 @@ class VistaPlanta(QWidget):
                 caminho.addPolygon(QPolygonF([QPointF(x + dx, y + dy) for x, y in c]))
                 caminho.closeSubpath()
         self.previa.setPath(caminho)
+        self._avisar_previa()
         texto_laje = self.comando == "laje" and self.fase_laje == "titulo" and self.ponto_cursor is not None
         if texto_laje:
             h = op.get("h")
@@ -1706,6 +1709,22 @@ class VistaPlanta(QWidget):
         caneta.setCosmetic(True)
         self.previa.setPen(caneta)
         self.previa.setVisible(not caminho.isEmpty())
+
+    def previa_do_lancamento(self):
+        """(tipo, pontos) do elemento que o próximo clique (ou Enter) cria, para a prévia fantasma no 3D (J.2g)."""
+        if self.comando == "pilar" and self.ponto_cursor is not None:
+            return ("Pilar", (tuple(self.ponto_cursor),))
+        if self.comando == "viga" and self.pontos_viga and self.ponto_cursor is not None:
+            return ("Viga", tuple(tuple(p) for p in self.pontos_viga) + (tuple(self.ponto_cursor),))
+        if self.comando == "laje" and self.vazio_escolhido is not None:
+            return ("Laje", tuple(tuple(p) for p in self.vazio_escolhido))
+        return None
+
+    def _avisar_previa(self) -> None:
+        atual = self.previa_do_lancamento()
+        if atual != getattr(self, "_previa_avisada", None):
+            self._previa_avisada = atual
+            self.previaMudou.emit(atual)
 
     def _atualizar_selecionar(self) -> None:
         self.botao_selecionar.blockSignals(True)

@@ -1,0 +1,57 @@
+"""Prévia fantasma do lançamento na vista 3D (J.2g, pedido de 09/11/2026). Sem Qt.
+
+Os prismas saem das mesmas funções que desenham o modelo (`estructo.geometria.solidos`) sobre um elemento
+provisório, que nunca entra no edifício: o que a prévia mostra é o que o clique vai criar.
+"""
+from __future__ import annotations
+
+from estructo.geometria import solidos as so
+
+PREFIXO = "previa:"            # id dos prismas da prévia (não colide com o id de um elemento do modelo)
+
+
+def _marcar(prismas):
+    from dataclasses import replace
+    return [replace(p, id=PREFIXO + p.id, elemento_id=PREFIXO + p.elemento_id) for p in prismas]
+
+
+def solidos_da_previa(edificio, pavimento_id: str, tipo: str, pontos, opcoes: dict) -> list:
+    """Prismas do elemento que o lançamento vai criar. `tipo`: "Pilar" (pontos = [ponto de inserção]), "Viga"
+    (vértices já clicados mais o cursor) ou "Laje" (contorno do vazio). `opcoes`: as da barra de opções (b, h,
+    angulo, insercao; dfs, alinhamento; h da laje). Sem dados suficientes, lista vazia."""
+    from estructo.modelo import elementos as el
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    if pav is None or not pontos:
+        return []
+    if tipo == "Pilar":
+        b, h = opcoes.get("b"), opcoes.get("h")
+        if not b or not h:
+            return []
+        plantas = sorted(edificio.pavimentos, key=lambda p: p.cota)
+        pilar = el.Pilar(nome="previa")
+        pilar.nasce_pavimento_id = plantas[0].id                   # como o pilar novo (janelas.elementos.novo_pilar)
+        pilar.morre_pavimento_id = (plantas[-2] if len(plantas) > 1 else plantas[0]).id
+        el.sincronizar_lances(edificio, pilar)
+        pilar.x, pilar.y = float(pontos[0][0]), float(pontos[0][1])
+        pilar.angulo = opcoes.get("angulo") or 0.0
+        pilar.insercao = opcoes.get("insercao") or "Centro"
+        for lance in pilar.lances:
+            lance.b, lance.h = b, h
+        return _marcar(so.solidos_do_pilar(edificio, pilar))
+    if tipo == "Viga":
+        if len(pontos) < 2 or not opcoes.get("b") or not opcoes.get("h"):
+            return []
+        viga = el.Viga(nome="previa")
+        viga.pontos = [(float(x), float(y)) for x, y in pontos]
+        viga.b, viga.h = opcoes["b"], opcoes["h"]
+        viga.dfs = opcoes.get("dfs") or 0.0
+        viga.alinhamento = opcoes.get("alinhamento") or viga.alinhamento
+        return _marcar(so.solidos_da_viga(edificio, viga, pavimento_id))
+    if tipo == "Laje":
+        if len(pontos) < 3 or not opcoes.get("h"):
+            return []
+        laje = el.Laje(nome="previa")
+        laje.contorno = [(float(x), float(y)) for x, y in pontos]
+        laje.espessura = opcoes["h"]
+        return _marcar(so.solidos_da_laje(edificio, laje, pavimento_id))
+    return []

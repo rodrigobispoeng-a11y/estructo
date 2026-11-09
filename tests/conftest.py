@@ -47,3 +47,10 @@ def escolha_de_novo_edificio_sem_bloquear(monkeypatch):
     """Novo edifício começa por uma escolha (edifício ou template); nos testes, aceita o padrão."""
     from estructo_ui.janelas.novo_edificio import DialogoNovoEdificio
     monkeypatch.setattr(DialogoNovoEdificio, "exec", lambda self: 1)
+
+
+@pytest.fixture(autouse=True)
+def janela_de_insercao_sem_bloquear(monkeypatch):
+    """Pilar, viga e laje abrem a janela de inserção (MOD-17); nos testes ela aceita os valores lembrados."""
+    from estructo_ui.janelas.insercao import JanelaInsercao
+    monkeypatch.setattr(JanelaInsercao, "exec", lambda self: 1)

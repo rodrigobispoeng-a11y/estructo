@@ -528,6 +528,11 @@ class Vista3D(QWidget):
         self.desenhar()
         return afetados
 
+    def definir_previa(self, prismas) -> None:
+        """Prévia fantasma do elemento que o lançamento na planta vai criar (J.2g); lista vazia tira."""
+        self.renderer.definir_previa(prismas)
+        self.desenhar()
+
     def definir_pavimento(self, pavimento_id: str | None) -> None:
         self.cena.definir_modo(self.cena.modo, pavimento_id)
         if self.plano_corte.isChecked():

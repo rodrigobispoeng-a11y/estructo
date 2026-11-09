@@ -158,6 +158,27 @@ def criar(nome: str):
         planta.ativar_selecionar()
         planta.enquadrar()
         return janela
+    if nome == "planta_insercao":              # J.2g (MOD-17): janela de inserção do pilar e a prévia fantasma no 3D
+        from estructo_ui.janelas.insercao import JanelaInsercao
+        abertas = []
+        JanelaInsercao.exec = lambda self: (abertas.append(self), 1)[1]
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        e = planta.edificio
+        janela.resize(1600, 900)
+        janela.show()
+        planta.enquadrar()
+        janela.iniciar_comando("modelagem.pilar")
+        planta.mover_cursor(planta.canvas.mapFromScene(2.2, 2.5).toPointF())
+        dialogo = abertas[0]
+        dialogo.adjustSize()
+        from PySide6.QtWidgets import QWidget
+        ancora = QWidget(planta.canvas.viewport())
+        ancora.setGeometry(560, 40, 1, 1)
+        janela._popup_para_captura, janela._ancora_popup = dialogo, ancora
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "planta_encontro":              # 09/11/2026: canto em L de vigas sem pilar (P1 apagado), acabamento
         from estructo.modelo import comandos as cm
         janela = criar("planta")
@@ -714,6 +735,8 @@ def main() -> None:
         QSettings.setPath(formato, QSettings.Scope.UserScope, limpo)
     app = QApplication.instance() or QApplication(sys.argv)
     aplicar_tema(app)
+    from estructo_ui.janelas.insercao import JanelaInsercao
+    JanelaInsercao.exec = lambda self: 1          # MOD-17: nas capturas a janela de inserção aceita os valores lembrados
     tela = criar(nome)
     tela.show()
     for _ in range(5):

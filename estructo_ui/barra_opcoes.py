@@ -21,6 +21,7 @@ from estructo_ui.entrada import CampoEscolha, CampoNumerico
 from estructo_ui.tema.qt import icone
 
 FONTE_SECOES = "secoes"   # opções vindas do catálogo de seções do projeto
+PELAS_DIMENSOES = ""       # MOD-17: sem seção do catálogo, valem b e h digitados (a seção entra no catálogo no lançamento)
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,8 @@ INSERCAO_PILAR = tuple((nome, nome) for nome in ("Centro", "Canto 1", "Canto 2",
 OPCOES_DO_COMANDO: dict[str, tuple[OpcaoNumerica | OpcaoEscolha, ...]] = {
     "modelagem.viga": (
         OpcaoEscolha("secao", "Seção", fonte=FONTE_SECOES),
+        OpcaoNumerica("b", "b", "dimensao_secao", None, minimo=0.0, minimo_inclusivo=False),
+        OpcaoNumerica("h", "h", "dimensao_secao", None, minimo=0.0, minimo_inclusivo=False),
         OpcaoNumerica("dfs", "DFS", "dimensao_secao", 0.0),
         OpcaoEscolha("referencia", "Referência", REFERENCIAS_VIGA),
         OpcaoNumerica("carga", "Carga linear", "forca_por_comprimento", 0.0, minimo=0.0),
@@ -58,6 +61,8 @@ OPCOES_DO_COMANDO: dict[str, tuple[OpcaoNumerica | OpcaoEscolha, ...]] = {
     ),
     "modelagem.pilar": (
         OpcaoEscolha("secao", "Seção", fonte=FONTE_SECOES),
+        OpcaoNumerica("b", "b", "dimensao_secao", None, minimo=0.0, minimo_inclusivo=False),
+        OpcaoNumerica("h", "h", "dimensao_secao", None, minimo=0.0, minimo_inclusivo=False),
         OpcaoNumerica("angulo", "Ângulo", "angulo", 0.0),
         OpcaoEscolha("insercao", "Inserção", INSERCAO_PILAR),
     ),
@@ -68,10 +73,19 @@ OPCOES_DO_COMANDO: dict[str, tuple[OpcaoNumerica | OpcaoEscolha, ...]] = {
 }
 
 
+# MOD-18 a MOD-20: as teclas do lançamento também como botões na barra
+TECLAS_DO_COMANDO: dict[str, tuple[tuple[str, str, str], ...]] = {
+    "modelagem.pilar": (("Inserção (F2)", "F2", "Próximo ponto de inserção: centro, canto 1 a 4"),
+                        ("Girar 90° (F4)", "F4", "Gira o pilar 90° no sentido anti-horário")),
+    "modelagem.viga": (("Alinhamento (F2)", "F2", "Próxima linha de inserção: eixo, face inferior, face superior"),),
+}
+
+
 class BarraOpcoes(QFrame):
     aceito = Signal(str, dict)       # id do comando, valores em unidade interna
     recusado = Signal(str, list)     # id do comando, rótulos dos campos inválidos
     cancelado = Signal(str)
+    tecla = Signal(str)              # F2 ou F4 pelos botões da barra (os mesmos das teclas na planta)
 
     def __init__(self, pai: QWidget | None = None) -> None:
         super().__init__(pai)
@@ -84,6 +98,7 @@ class BarraOpcoes(QFrame):
         self.campos: dict[str, CampoNumerico | CampoEscolha] = {}
         self._guardados: dict[str, dict[str, Any]] = {}
         self._widgets: list[QWidget] = []
+        self._dimensoes: dict[str, tuple[float, float]] = {}
         for tecla in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             atalho = QShortcut(QKeySequence(tecla), self)
             atalho.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -94,11 +109,15 @@ class BarraOpcoes(QFrame):
     def ativo(self) -> bool:
         return self.comando is not None
 
-    def iniciar(self, id_comando: str, rotulo: str, *, perfil: str, secoes: list[tuple[str, str]]) -> None:
-        """Mostra os campos do comando. `secoes` = [(nome, id)] do catálogo do projeto."""
+    def iniciar(self, id_comando: str, rotulo: str, *, perfil: str, secoes: list[tuple[str, str]],
+                dimensoes: dict[str, tuple[float, float]] | None = None, padroes: dict[str, float] | None = None) -> None:
+        """Mostra os campos do comando. `secoes` = [(nome, id)] do catálogo do projeto; `dimensoes` = id → (b, h) das
+        seções retangulares (escolher uma preenche b e h, MOD-17); `padroes` = valores iniciais de b e h (os do
+        modelo) quando o comando ainda não tem valores lembrados."""
         self._limpar()
         self.comando = id_comando
-        guardados = self._guardados.get(id_comando, {})
+        self._dimensoes = dict(dimensoes or {})
+        guardados = {**(padroes or {}), **self._guardados.get(id_comando, {})}
         titulo = QLabel(f"<b>{rotulo}</b>")
         titulo.setObjectName("tituloBarraOpcoes")
         self._adicionar(titulo)
@@ -112,9 +131,8 @@ class BarraOpcoes(QFrame):
                 campo.mensagem.setMaximumHeight(0)   # faixa fina: o erro vai na dica e na borda do campo
                 campo.setFixedWidth(110)
             else:
-                opcoes = tuple(secoes) if opcao.fonte == FONTE_SECOES else opcao.opcoes
-                if not opcoes:
-                    opcoes = (("(nenhuma seção no projeto)", None),)
+                opcoes = (((("Pelas dimensões (b × h)", PELAS_DIMENSOES),) + tuple(secoes))
+                          if opcao.fonte == FONTE_SECOES else opcao.opcoes)
                 valor = guardados.get(opcao.chave, opcoes[0][1])
                 campo = CampoEscolha(opcoes, valor if any(v == valor for _, v in opcoes) else opcoes[0][1])
                 campo.setMinimumWidth(120)
@@ -123,6 +141,19 @@ class BarraOpcoes(QFrame):
             campo.setObjectName(f"opcao_{opcao.chave}")
             self.campos[opcao.chave] = campo
             self._adicionar(campo)
+        for texto, tecla, dica_botao in TECLAS_DO_COMANDO.get(id_comando, ()):
+            botao = QToolButton()
+            botao.setText(texto)
+            botao.setObjectName(f"tecla_{tecla}")
+            botao.setToolTip(dica_botao)
+            botao.setAutoRaise(True)
+            botao.clicked.connect(lambda _c=False, t=tecla: self.tecla.emit(t))
+            self._adicionar(botao)
+        if "secao" in self.campos and "b" in self.campos and "h" in self.campos:
+            self.campos["secao"].escolhaAlterada.connect(self._secao_escolhida)
+            for chave in ("b", "h"):
+                self.campos[chave].valorAlterado.connect(self._dimensao_digitada)
+            self._dimensao_digitada()
         self._linha.addStretch(1)
         dica = QLabel("Enter aceita • Esc cancela")
         dica.setObjectName("dicaBarraOpcoes")
@@ -139,6 +170,30 @@ class BarraOpcoes(QFrame):
         if primeiro is not None:
             primeiro.setFocus()
 
+    def _secao_escolhida(self, ident) -> None:
+        """Seção do catálogo escolhida: b e h passam a ser os dela (MOD-17)."""
+        if ident in self._dimensoes:
+            b, h = self._dimensoes[ident]
+            for chave, valor in (("b", b), ("h", h)):
+                self.campos[chave].blockSignals(True)
+                self.campos[chave].definir_valor(valor)
+                self.campos[chave].blockSignals(False)
+
+    def _dimensao_digitada(self, _valor=None) -> None:
+        """b ou h digitados: a seção do catálogo que tiver essas dimensões fica escolhida; nenhuma, "Pelas
+        dimensões" (a seção nova entra no catálogo no lançamento)."""
+        from estructo.modelo.catalogo_secoes import TOLERANCIA
+        b, h = self.campos["b"].valor(), self.campos["h"].valor()
+        secao = self.campos["secao"]
+        atual = secao.valor()
+        if atual in self._dimensoes and isinstance(b, float) and isinstance(h, float):
+            ab, ah = self._dimensoes[atual]
+            if abs(ab - b) <= TOLERANCIA and abs(ah - h) <= TOLERANCIA:
+                return
+        igual = next((i for i, (sb, sh) in self._dimensoes.items() if isinstance(b, float) and isinstance(h, float)
+                      and abs(sb - b) <= TOLERANCIA and abs(sh - h) <= TOLERANCIA), PELAS_DIMENSOES)
+        secao.definir_valor(igual)
+
     def guardar(self) -> None:
         """Lembra os valores atuais do comando (o próximo comando igual começa com eles)."""
         if self.ativo:
@@ -150,6 +205,8 @@ class BarraOpcoes(QFrame):
     def invalidos(self) -> list[str]:
         ruins = []
         for chave, campo in self.campos.items():
+            if chave == "secao":            # opcional (MOD-17): valem b e h
+                continue
             if isinstance(campo, CampoNumerico):
                 if not campo.valido() or campo.valor() is None:
                     ruins.append(chave)

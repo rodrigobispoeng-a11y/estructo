@@ -6,6 +6,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.1j: grip em todos os títulos e linha de chamada (PLA-37)
+- Pilar e laje ganharam `deslocamento_titulo` (como a viga desde o J.1g), com a mesma validação
+  (`problemas_do_titulo`) e lidos do arquivo como par. O grip aparece no título do único pilar, viga ou laje
+  selecionado (`elemento_do_grip`); arrastar grava o deslocamento (desfazer), Ctrl + clique volta ao automático.
+  Fundações entram quando existirem (TIPOS_COM_GRIP).
+- Linha de chamada (`planta.linha_de_chamada`): título movido pelo grip, fora do elemento e a mais de 5 mm de papel
+  (DISTANCIA_CHAMADA_MM na escala da vista) do contorno ganha uma linha até o ponto mais perto do contorno, com seta
+  cheia de 1,5 mm ali. Hipóteses em D-34 (5 mm; título do pilar igual em todas as plantas). Revisão M1: o título
+  da laje ficava na assinatura das fôrmas (obrigava o global); agora sai, como o da viga e do pilar.
+- Testes: `test_linha_de_chamada_do_titulo_movido` (oráculo manual: face a 1,00 m, canto a 0,5 m),
+  `test_deslocamento_do_titulo_do_pilar_e_da_laje`, `test_grip_no_titulo_do_pilar_e_da_laje_com_linha_de_chamada`,
+  `test_deslocamento_do_titulo_invalido_no_pilar_e_na_laje`. Captura `docs/capturas/J.1j-linha-de-chamada.png`.
+- Pendência: a linha só se refaz ao soltar o grip (durante o arrasto ela fica onde estava).
+
 ## 09/11/2026 — J.1n: encontros sem sobreposição no 3D, aba do tipo, barra do 3D (VIS-09, PLA-43, PLA-44)
 - VIS-09 (17h21): a vista 3D recorta os encontros em planta (`estructo/geometria/encontros.py`): o prisma perde a
   parte coberta por outro de prioridade maior cuja faixa de cotas contém a dele (pilar > viga > laje; entre vigas,

@@ -134,3 +134,11 @@ def test_template_nao_leva_elementos(tmp_path):
     t = tpl.ler(tpl.salvar(tpl.do_projeto(None, e), tmp_path / "t.estedf"))
     assert t.edificio.pilares == [] and all(p.vigas == [] for p in t.edificio.pavimentos)
     assert e.pilares and e.pavimentos[2].vigas          # o edifício original continua com eles
+
+
+def test_deslocamento_do_titulo_invalido_no_pilar_e_na_laje():
+    """PLA-37: o deslocamento do título vale para pilar e laje, com a mesma validação da viga."""
+    from estructo.modelo.elementos import Laje, Pilar, problemas_do_titulo
+    assert problemas_do_titulo(Pilar(deslocamento_titulo=(1.0, 2.0)), "p", "P1") == []
+    assert problemas_do_titulo(Pilar(deslocamento_titulo=(float("nan"), 0.0)), "p", "P1")
+    assert problemas_do_titulo(Laje(deslocamento_titulo=(1.0,)), "l", "L1")

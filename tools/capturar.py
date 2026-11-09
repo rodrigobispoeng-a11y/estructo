@@ -77,6 +77,18 @@ def criar(nome: str):
         planta.arrastar_caixa(QPointF(b))
         janela.statusBar().clearMessage()
         return janela
+    if nome == "planta_chamada":                # J.1j: títulos de pilar e laje movidos pelo grip, com linha de chamada
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        e = planta.edificio
+        tipo = next(p for p in e.pavimentos if p.id == planta.pavimento_ativo)
+        e.pilares[5].deslocamento_titulo = (1.6, -1.2)
+        tipo.lajes[0].deslocamento_titulo = (0.4, 0.3)
+        planta.redesenhar()
+        planta.elementoClicado.emit(e.pilares[5].id, False)
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "planta_corte":                  # J.1c: os três tipos de corte no Tipo
         janela = criar("planta")
         planta = janela.abas_centrais.currentWidget().plantas["Planta"]

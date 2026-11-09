@@ -11,6 +11,8 @@ Oráculos manuais, contados no código do exemplo:
 - V1 do Tipo (y = 0, b = 15, eixo): faixa de y = −0,075 a +0,075, x de 0 a 14.
 - Passo da grade com 24 px no mínimo: 100 px/m → 0,24 m → 0,5 m; 1000 px/m → 0,024 → 0,05; 2 px/m → 12 → 20.
 """
+import math
+
 import pytest
 
 from estructo import planta as pl
@@ -349,6 +351,41 @@ def test_mover_o_titulo_nao_muda_as_assinaturas_do_processamento():
     v1 = next(v for v in tipo.vigas if v.nome == "V1")
     v1.deslocamento_titulo = (0.3, 0.4)
     assert assinaturas(ed) == antes
+    tipo.lajes[0].deslocamento_titulo = (0.2, 0.1)            # J.1j (revisão M1): laje e pilar também
+    ed.pilares[0].deslocamento_titulo = (1.0, -1.0)
+    assert assinaturas(ed) == antes
     v1.b = 0.20
     depois = assinaturas(ed)
     assert depois[tipo.id] != antes[tipo.id]
+
+
+def test_linha_de_chamada_do_titulo_movido():
+    """PLA-37: título movido pelo grip para longe do elemento ganha linha de chamada até o ponto mais perto do
+    contorno (seta ali). Oráculo manual: pilar 20 × 40 centrado na origem (x de −0,10 a 0,10, y de −0,20 a 0,20)."""
+    contorno = ((-0.10, -0.20), (0.10, -0.20), (0.10, 0.20), (-0.10, 0.20))
+    f = pl.Figura("P", "Pilar", "P1", (contorno,), posicao_rotulo=(1.10, 0.0), titulo_movido=True)
+    # o ponto mais perto do contorno é (0,10; 0) na face direita, a 1,00 m: passa do limite de 0,25 m
+    assert pl.linha_de_chamada(f, 0.25) == (pytest.approx((1.10, 0.0)), pytest.approx((0.10, 0.0)))
+    assert pl.linha_de_chamada(f, 1.5) is None                              # perto: sem linha
+    canto = pl.Figura("P", "Pilar", "P1", (contorno,), posicao_rotulo=(0.40, -0.60), titulo_movido=True)
+    # fora do canto (0,10; −0,20): distância √(0,3² + 0,4²) = 0,5 m
+    seg = pl.linha_de_chamada(canto, 0.25)
+    assert seg[1] == pytest.approx((0.10, -0.20)) and math.dist(*seg) == pytest.approx(0.5)
+    parado = pl.Figura("P", "Pilar", "P1", (contorno,), posicao_rotulo=(1.10, 0.0))
+    assert pl.linha_de_chamada(parado, 0.25) is None                      # posição automática: nunca
+    dentro = pl.Figura("L", "Laje", "L1", (((0, 0), (5, 0), (5, 4), (0, 4)),), posicao_rotulo=(1.0, 1.0),
+                       titulo_movido=True)
+    assert pl.linha_de_chamada(dentro, 0.1) is None                       # título dentro da laje: sem linha
+
+
+def test_deslocamento_do_titulo_do_pilar_e_da_laje():
+    from tools.exemplo_3d import edificio_exemplo
+    e = edificio_exemplo()
+    tipo = next(p for p in e.pavimentos if p.nome == "Tipo")
+    pilar, laje = e.pilares[0], tipo.lajes[0]
+    antes = {f.elemento_id: f.posicao_rotulo for f in pl.figuras_da_planta(e, tipo.id)}
+    pilar.deslocamento_titulo, laje.deslocamento_titulo = (1.0, -0.5), (0.3, 0.2)
+    depois = {f.elemento_id: f for f in pl.figuras_da_planta(e, tipo.id) if f.camada == "ativo"}
+    assert depois[pilar.id].posicao_rotulo == pytest.approx((antes[pilar.id][0] + 1.0, antes[pilar.id][1] - 0.5))
+    assert depois[laje.id].posicao_rotulo == pytest.approx((antes[laje.id][0] + 0.3, antes[laje.id][1] + 0.2))
+    assert depois[pilar.id].titulo_movido and depois[laje.id].titulo_movido

@@ -16,17 +16,18 @@ from tools.exemplo_3d import edificio_exemplo
 
 def test_secao_do_lancamento_sem_duplicar():
     """Catálogo com "V 20x60" (0,20 × 0,60). Lançar 20 × 60 (com resto de ponto flutuante abaixo de 0,1 mm)
-    reaproveita a seção; 20 × 50 cria "P 20x50"; nome repetido com outras dimensões ganha "(2)"."""
+    reaproveita a seção; 20 × 50 cria "P01 20x50" (resposta à D-38: tipo, número de dois dígitos e dimensões); com
+    "P01" e "P03" no catálogo, a próxima é a "P04"."""
     catalogo = [Secao("V 20x60", "retangular", {"b": 0.2, "h": 0.6}), Secao("T", "T", {"b": 0.2, "h": 0.6})]
     s, nova = secao_do_lancamento(catalogo, 0.2 + 3e-17, 0.6 - 5e-5, "P")
     assert s is catalogo[0] and not nova
     s, nova = secao_do_lancamento(catalogo, 0.20, 0.50, "P")
-    assert nova and s.nome == "P 20x50" and s.forma == "retangular" and s.parametros == {"b": 0.2, "h": 0.5}
-    catalogo.append(Secao("P 20x50", "T", {"b": 0.2, "h": 0.5, "bf": 0.6, "hf": 0.1}))     # mesmo nome, outra forma
+    assert nova and s.nome == "P01 20x50" and s.forma == "retangular" and s.parametros == {"b": 0.2, "h": 0.5}
+    catalogo += [Secao("P01 20x50", "T", {"b": 0.2, "h": 0.5, "bf": 0.6, "hf": 0.1}), Secao("P03 30x30", "T", {})]
     s, nova = secao_do_lancamento(catalogo, 0.20, 0.50, "P")
-    assert nova and s.nome == "P 20x50 (2)"
+    assert nova and s.nome == "P04 20x50"
     assert secao_igual(catalogo, 0.2, 0.6) is catalogo[0]          # a forma T de mesmas medidas não conta
-    assert nome_da_secao("V", 0.145, 0.4) == "V 14.5x40"
+    assert nome_da_secao("V", 0.145, 0.4, 3) == "V03 14.5x40"
 
 
 def test_previa_3d_da_viga_e_do_pilar():
@@ -65,7 +66,7 @@ def test_secao_digitada_entra_no_catalogo_uma_vez(janela_planta):  # noqa: F811
     planta.ponto_escolhido((30.0, 40.0))
     planta.ponto_escolhido((34.0, 40.0))
     planta.concluir_viga()
-    assert [(s.nome, s.parametros) for s in janela.projeto.secoes] == [("V 19x55", {"b": 0.19, "h": 0.55})]
+    assert [(s.nome, s.parametros) for s in janela.projeto.secoes] == [("V01 19x55", {"b": 0.19, "h": 0.55})]
     assert barra.campos["secao"].valor() == janela.projeto.secoes[0].id       # a barra já mostra a seção nova
     planta.ponto_escolhido((30.0, 44.0))
     planta.ponto_escolhido((34.0, 44.0))
@@ -154,3 +155,48 @@ def test_janela_de_insercao_recusa_campo_vazio(janela_planta, monkeypatch):  # n
     janela.iniciar_comando("modelagem.viga")
     assert resultados[0][0] == 0 and "b" in resultados[0][1].split(":")[1]
     assert resultados[1][0] == 1 and janela.barra_opcoes.ativo
+
+
+def test_janela_so_abre_sem_secao_do_tipo(janela_planta, monkeypatch):  # noqa: F811
+    """Resposta à D-38: a janela abre quando o tipo ainda não tem seção no catálogo; depois da primeira viga (que cria
+    a "V01 …"), o comando Viga segue direto pela barra, já com essa seção; o Pilar ainda abre (nenhuma "P…")."""
+    from estructo_ui.janelas.insercao import JanelaInsercao
+    janela, planta, ed, tipo = janela_planta
+    abertas = []
+    monkeypatch.setattr(JanelaInsercao, "exec", lambda self: (abertas.append(self.barra.comando), 1)[1])
+    janela.iniciar_comando("modelagem.viga")
+    planta.ponto_escolhido((30.0, 40.0))
+    planta.ponto_escolhido((34.0, 40.0))
+    planta.concluir_viga()
+    janela.barra_opcoes.cancelar()
+    janela.iniciar_comando("modelagem.viga")
+    assert abertas == ["modelagem.viga"] and janela.barra_opcoes.ativo
+    assert janela.barra_opcoes.campos["secao"].valor() == janela.projeto.secoes[0].id
+    assert janela.projeto.secoes[0].nome.startswith("V01 ")
+    janela.barra_opcoes.cancelar()
+    janela.iniciar_comando("modelagem.pilar")
+    assert abertas == ["modelagem.viga", "modelagem.pilar"]
+
+
+def test_botao_direito_ou_enter_repete_o_ultimo_comando(janela_planta, qtbot):  # noqa: F811
+    """PLA-50 (Eng. Rodrigo, 09/11/2026): depois de um comando, o botão direito fora de seleção ou o Enter na planta
+    repetem o último comando; durante o comando seguem confirmando (a viga conclui no botão direito)."""
+    from PySide6.QtCore import Qt
+    from tests.test_vista_planta import _pixel
+    janela, planta, ed, tipo = janela_planta
+    janela.iniciar_comando("modelagem.pilar")
+    janela.barra_opcoes.cancelar()
+    assert planta.comando is None and not janela.barra_opcoes.ativo
+    planta.selecionar(frozenset())
+    assert planta.botao_direito(_pixel(planta, 60.0, 60.0))          # longe do edifício, sem seleção
+    assert janela.barra_opcoes.comando == "modelagem.pilar" and planta.comando == "pilar"
+    janela.barra_opcoes.cancelar()
+    qtbot.keyClick(planta.canvas, Qt.Key.Key_Return)
+    assert janela.barra_opcoes.comando == "modelagem.pilar"
+    janela.barra_opcoes.cancelar()
+    janela.iniciar_comando("modelagem.viga")
+    planta.ponto_escolhido((30.0, 40.0))
+    planta.ponto_escolhido((34.0, 40.0))
+    n = len(tipo.vigas)
+    assert planta.botao_direito(_pixel(planta, 60.0, 60.0))          # no comando: conclui a viga, não repete
+    assert len(tipo.vigas) == n + 1 and janela.barra_opcoes.comando == "modelagem.viga"

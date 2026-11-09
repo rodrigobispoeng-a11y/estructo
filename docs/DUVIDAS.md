@@ -499,3 +499,5 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - A janela abre a cada início de comando (pedido "ao clicar em inserir"); se ficar repetitiva, pode virar opção nas
   Preferências.
 - Resolve com: o Eng. Rodrigo confirma o nome das seções novas e se a janela deve abrir sempre.
+- RESPONDIDA pelo Eng. Rodrigo em 09/11/2026 (19h17–19h20): nome "P01 20x40", "V01 19x55" (tipo, número de dois
+  dígitos, dimensões em cm); a janela abre quando o tipo ainda não tem seção definida.

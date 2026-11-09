@@ -63,6 +63,8 @@ class Figura:
     nivel: float | None = None              # laje: nível do topo em relação ao +0,00 (m), cota da planta − rebaixo
     titulo_movido: bool = False             # título levado pelo grip (PLA-37): pode pedir linha de chamada
     ponto_fixo: Ponto | None = None         # pilar com canto de inserção (PLA-42): o canto que fica parado
+    arestas: tuple[tuple[Ponto, Ponto], ...] | None = None   # viga: linhas desenhadas (sem as do encontro com outra
+    #                                                          viga de mesmo fundo, PLA-49); None = o contorno todo
 
     @property
     def rotulo(self) -> str:
@@ -203,7 +205,58 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
                             titulo_movido=v.deslocamento_titulo is not None))
     contornos = acabamento_dos_encontros([(f.elemento_id, f.eixo, f.contornos, alturas[f.elemento_id]) for f in saida],
                                          pilares)
-    return [replace(f, contornos=contornos.get(f.elemento_id, f.contornos)) for f in saida]
+    saida = [replace(f, contornos=contornos.get(f.elemento_id, f.contornos)) for f in saida]
+    if camada != "ativo":
+        return saida
+    arestas = arestas_visiveis({f.elemento_id: f.contornos for f in saida},
+                               {ident: alt[0] for ident, alt in alturas.items()})
+    return [replace(f, arestas=arestas[f.elemento_id]) for f in saida]
+
+
+TOL_FUNDO = 1e-3        # m: fundos de viga a menos de 1 mm contam como alinhados (PLA-49)
+
+
+def arestas_visiveis(contornos: dict, fundos: dict, tol_fundo: float = TOL_FUNDO,
+                     tol: float = 1e-6) -> dict[str, tuple[tuple[Ponto, Ponto], ...]]:
+    """Linhas do contorno de cada viga que a planta desenha (pedido do Eng. Rodrigo de 09/11/2026, PLA-49): no encontro
+    em L ou T, a linha entre duas vigas some quando as faces inferiores estão alinhadas (mesmo fundo, a menos de
+    `tol_fundo`); com fundo diferente (altura ou desnível) a linha fica, mostrando o degrau. Uma aresta perde o
+    trecho que coincide com uma aresta de outra viga de mesmo fundo (colinear e sobreposto)."""
+    def lados(aneis):
+        return [(r[k], r[(k + 1) % len(r)]) for r in aneis for k in range(len(r))]
+    todos = {ident: lados(cs) for ident, cs in contornos.items()}
+    caixas = {ident: _caixa_de(cs) for ident, cs in contornos.items()}
+    saida = {}
+    for ident, segs in todos.items():
+        vizinhos = [o for o in todos if o != ident and abs(fundos.get(o, 0.0) - fundos.get(ident, 0.0)) <= tol_fundo
+                    and _tocam(caixas[o], caixas[ident])]
+        outros = [seg for o in vizinhos for seg in todos[o]]
+        visiveis = []
+        for a, b in segs:
+            comp = math.dist(a, b)
+            if comp <= tol:
+                continue
+            u = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp)
+            cobertos = []
+            for c, d in outros:
+                dc = (c[0] - a[0]) * u[1] - (c[1] - a[1]) * u[0]
+                dd = (d[0] - a[0]) * u[1] - (d[1] - a[1]) * u[0]
+                if abs(dc) > tol or abs(dd) > tol:
+                    continue                                   # não é colinear
+                tc = (c[0] - a[0]) * u[0] + (c[1] - a[1]) * u[1]
+                td = (d[0] - a[0]) * u[0] + (d[1] - a[1]) * u[1]
+                t0, t1 = max(0.0, min(tc, td)), min(comp, max(tc, td))
+                if t1 - t0 > tol:
+                    cobertos.append((t0, t1))
+            t = 0.0
+            for t0, t1 in sorted(cobertos):
+                if t0 - t > tol:
+                    visiveis.append(((a[0] + u[0] * t, a[1] + u[1] * t), (a[0] + u[0] * t0, a[1] + u[1] * t0)))
+                t = max(t, t1)
+            if comp - t > tol:
+                visiveis.append(((a[0] + u[0] * t, a[1] + u[1] * t), b))
+        saida[ident] = tuple(visiveis)
+    return saida
 
 
 def _prolongar(faixa: Sequence[Ponto], a: Ponto, b: Ponto, no_inicio: float, no_fim: float) -> tuple[Ponto, ...]:

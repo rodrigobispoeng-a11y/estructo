@@ -232,7 +232,9 @@ def test_fundo_escuro(planta):
     v, ed = planta
     v.definir_fundo_escuro(True)
     v1 = _el(ed, "V1", "Tipo")
-    assert v.itens[v1.id][0].pen().color().name().lower() == "#c9d3cf"
+    # PLA-49: a viga desenha as linhas num filho (sem as do encontro); a cor do contorno vai nele
+    linhas = next(i for i in v.itens[v1.id] if i.data(1) == "linhas_viga")
+    assert linhas.pen().color().name().lower() == "#c9d3cf"
     imagem = v.canvas.viewport().grab().toImage()
     canto = imagem.pixelColor(2, 2)
     assert canto.lightness() < 80

@@ -240,6 +240,8 @@ class _Canvas(QGraphicsView):
             self.dona.concluir_viga()
         elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando == "laje":
             self.dona.confirmar_vazio()
+        elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando is None:
+            self.dona.repetirPedido.emit()              # PLA-50: sem comando, o Enter repete o último
         elif evento.key() in (Qt.Key.Key_F2, Qt.Key.Key_F4) and self.dona.lancamento is not None:
             self.dona.teclaLancamento.emit("F2" if evento.key() == Qt.Key.Key_F2 else "F4")
         elif evento.key() == Qt.Key.Key_U and self.dona.comando in ("viga", "bordo"):
@@ -273,6 +275,7 @@ class VistaPlanta(QWidget):
     pontoClicado = Signal(float, float)       # ponto (m) depois dos snaps, para os comandos de lançamento (J.2)
     elementoLancado = Signal(str, object)     # J.2: "Pilar" com [ponto] ou "Viga" com os pontos do eixo (m)
     teclaLancamento = Signal(str)             # J.2: F2 (ponto de inserção ou alinhamento) e F4 (gira o pilar 90°)
+    repetirPedido = Signal()                  # PLA-50: botão direito (sem seleção) ou Enter sem comando: repete o último
     previaMudou = Signal(object)              # J.2g: (tipo, pontos) do elemento em lançamento, ou None (prévia no 3D)
     lajeLancada = Signal(object, object)      # J.2e: contorno do vazio e posição do título (m)
     lancamentoEncerrado = Signal()            # J.2: Esc ou Selecionar saiu do lançamento
@@ -747,6 +750,14 @@ class VistaPlanta(QWidget):
             linha.setPen(caneta)
             linha.setData(1, "linha_bordo")
             itens.append(linha)
+        if f.tipo == "Viga" and f.arestas is not None:   # PLA-49: sem a linha no encontro de fundos alinhados
+            caminho = QPainterPath()
+            for a, b in f.arestas:
+                caminho.moveTo(*a)
+                caminho.lineTo(*b)
+            linhas = QGraphicsPathItem(caminho, item)
+            linhas.setData(1, "linhas_viga")
+            itens.append(linhas)
         if f.tipo == "Viga" and len(f.eixo) > 1:
             eixo = QPainterPath()
             eixo.moveTo(*f.eixo[0])
@@ -948,9 +959,13 @@ class VistaPlanta(QWidget):
             grossa = f.tipo == "Pilar"
             caneta = QPen(cor, 2.6 if selecionado else (1.8 if grossa else 1.0))
             caneta.setCosmetic(True)
-            item.setPen(caneta if f.tipo != "Bordo" or selecionado else QPen(Qt.PenStyle.NoPen))
+            so_arestas = f.tipo == "Bordo" or (f.tipo == "Viga" and f.arestas is not None)
+            item.setPen(caneta if not so_arestas or selecionado else QPen(Qt.PenStyle.NoPen))
             for filho in item.childItems():                  # hachura e traços dos cantos
                 if filho.data(1) == "hachura_clara":        # cor fixa, cinza-claro
+                    continue
+                if filho.data(1) == "linhas_viga":          # PLA-49: as linhas da viga, com a caneta do contorno
+                    filho.setPen(caneta)
                     continue
                 if filho.data(1) == "linha_bordo":          # J.2f: tracejada, na cor da seleção quando escolhido
                     tracejada = QPen(cor, 1.4, Qt.PenStyle.DashLine)
@@ -1170,7 +1185,8 @@ class VistaPlanta(QWidget):
         if ident and ident not in self.selecao:
             self.elementoClicado.emit(ident, False)
         if not self.selecao:
-            return False
+            self.repetirPedido.emit()                   # PLA-50: fora de elemento e sem seleção, repete o último
+            return True
         canto = ""
         figura = next((f for f in self.figuras if f.elemento_id == ident and f.camada == "ativo"), None)
         if figura is not None:

@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.3h: texto, níveis, inclinação e nota gravados na planta
+- Modelo: `DesenhoPlanta` em `Pavimento.desenhos` (Texto, Nível em planta ou em vista, Inclinação, Nota), salvo no
+  arquivo com o pavimento, validado (tipo, pontos, cor #RRGGBB, opacidade 0 a 1) e fora das assinaturas e do hash
+  das revisões (é desenho, D-16). Mover, Copiar, Espelhar, Girar, Converter, Apagar e Ctrl+Z valem para eles.
+- Aba Desenho › Anotações: Texto (várias linhas), Nível em planta (círculo com quadrantes cheios e a cota), Nível em
+  vista (triângulo, haste e chamada, como o bloco dos cortes), Inclinação (seta de dois pontos, texto em cima e
+  "i = x%" embaixo, sempre legível) e Nota (caixa com fundo translúcido, cor e opacidade no painel). Vazio no nível =
+  cota da planta. Tamanhos em mm de papel; fonte Arial (estilo Standard). Linha de comando: TX, NV, IN, NT.
+- Painel Propriedades por tipo (texto, altura, ângulo, estilo do nível, inclinação, largura, cor e opacidade da nota);
+  o texto de várias linhas aparece com " | " entre as linhas. Hipóteses em D-46.
+- Testes: `tests/test_desenhos_planta.py` (translação e giro de 90° à mão, espelho por x = 5, validação, arquivo,
+  assinatura; na planta: criação, textos dos níveis e da inclinação, lado de cima/baixo, caixa da nota no ponto,
+  clique, painel, mover, apagar e desfazer). Captura `docs/capturas/J.3h-anotacoes.png`.
+- Pendência: aplicar no painel Propriedades limpa a seleção (já acontecia com a laje); malha de eixos (J.3i).
+
 ## 09/11/2026 — J.3g: aba Desenho com as formas de construção
 - Etapa Modelo › aba Desenho (nova; o limite do ADR-0003 foi a 8 abas por decisão do Eng. Rodrigo, D-45 respondida):
   grupo Linhas (Linha, que saiu do grupo Eixos, Polilinha, Retângulo, Polígono) e grupo Curvas (Círculo, Arco, Elipse).

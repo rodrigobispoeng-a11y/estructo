@@ -784,7 +784,8 @@ class JanelaEdificio(QDialog):
         originais = {p.id: p for p in self.original.pavimentos}
         for pav in e.pavimentos:
             origem = originais.get(pav.id)
-            for lista in ("vigas", "lajes", "aberturas", "bordos"):
+            # desenhos (J.3h) e cortes (J.1c) da planta também seguem do original (revisor M1 da J.3h)
+            for lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "cortes"):
                 setattr(pav, lista, copy.deepcopy(getattr(origem, lista)) if origem else [])
         e.pilares = copy.deepcopy(self.original.pilares)
         from estructo.modelo.elementos import sincronizar_lances

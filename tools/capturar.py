@@ -310,6 +310,29 @@ def criar(nome: str):
         planta.ponto_cursor = (11.0, 8.6)
         planta._atualizar_marcador()
         return janela
+    if nome == "planta_anotacoes":             # J.3h: texto, níveis, inclinação e nota gravados na planta
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        janela.definir_arranjo("Só planta")
+        janela.resize(1600, 900)
+        janela.show()
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.enquadrar()
+        janela.ribbon.setCurrentIndex(janela.ribbon.nomes_das_abas().index("Desenho"))
+        janela.perguntar_texto = lambda titulo, atual="": ("SHAFT\nver detalhe 3" if titulo == "Texto" else
+                                                           "Conferir a posição do shaft com a arquitetura (rev. B)")
+        janela.perguntar_inclinacao = lambda: ("RAMPA", 8.33)
+        for comando, pontos in (("texto", [(1.0, 2.0)]), ("nivel", [(6.0, 8.0)]), ("nivel_vista", [(10.5, 2.0)]),
+                                ("inclinacao", [(1.0, 7.5), (4.0, 7.5)]), ("nota", [(10.5, 7.0)])):
+            janela.iniciar_anotacao(comando)
+            for q in pontos:
+                planta.ponto_escolhido(q)
+        planta.ativar_selecionar()
+        from PySide6.QtCore import QPointF
+        planta.zoom_em(QPointF(planta.canvas.mapFromScene(QPointF(7.0, 5.0))), 1.8)
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "planta_corte_3d":              # J.1q: corte do pavimento mostrado no 3D (renderizado, de frente)
         janela = criar("planta")
         planta = janela.abas_centrais.currentWidget().plantas["Planta"]

@@ -279,6 +279,15 @@ ETAPAS: tuple[Etapa, ...] = (
             GrupoRibbon("Curvas", (_p("desenho.circulo", "Círculo", "circulo", palavras=("C", "circunferência", "raio")),
                                    _p("desenho.arco", "Arco", "arco", palavras=("ARC", "três pontos")),
                                    _p("desenho.elipse", "Elipse", "elipse", palavras=("EL", "oval")))),
+            # J.3h: gravados no pavimento (decisão de 22h39: o texto fica; também os símbolos e a nota)
+            GrupoRibbon("Anotações", (_p("desenho.texto", "Texto", "texto", palavras=("TX", "escrever", "rótulo")),
+                                      _p("desenho.nivel", "Nível em planta", "nivel", palavras=("NV", "cota", "símbolo")),
+                                      _p("desenho.nivel_vista", "Nível em vista", "nivel_vista",
+                                         palavras=("cota", "corte", "elevação")),
+                                      _p("desenho.inclinacao", "Inclinação", "inclinacao",
+                                         palavras=("IN", "caimento", "rampa", "seta", "i = %")),
+                                      _p("desenho.nota", "Nota", "nota",
+                                         palavras=("NT", "caixa de texto", "observação", "lembrete")))),
         )),
     )),
     Etapa(3, "Cargas", "cargas", (

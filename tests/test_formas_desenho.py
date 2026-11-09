@@ -71,7 +71,7 @@ def test_forma_dos_cliques_e_terceiro_clique_da_elipse():
 def test_aba_desenho_tem_as_formas_e_a_linha(qtbot):
     from estructo_ui.ribbon import etapa
     aba = next(a for a in etapa(2).abas if a.nome == "Desenho")
-    ids = [i.id for g in aba.grupos for i in g.itens]
+    ids = [i.id for g in aba.grupos if g.nome in ("Linhas", "Curvas") for i in g.itens]   # Anotações: J.3h
     assert ids == ["desenho.linha", "desenho.polilinha", "desenho.retangulo", "desenho.poligono", "desenho.circulo",
                    "desenho.arco", "desenho.elipse"]
     eixos = next(g for g in etapa(2).abas[0].grupos if g.nome == "Eixos")

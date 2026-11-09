@@ -188,6 +188,34 @@ class FechamentoBordo:
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
 
+# J.3h (pedidos de 09/11/2026 22h39 a 22h52): anotações gráficas gravadas na planta. São desenho, não estrutura:
+# ficam fora das assinaturas do modelo e do hash das revisões (processamento.FORA_DA_ASSINATURA).
+TIPOS_DESENHO = ("Texto", "Nível", "Inclinação", "Nota")
+ESTILOS_NIVEL = ("planta", "vista")
+PONTOS_DO_DESENHO = {"Texto": 1, "Nível": 1, "Inclinação": 2, "Nota": 1}
+
+
+@dataclass
+class DesenhoPlanta:
+    """Texto, símbolo de nível (estilo de planta ou de vista), símbolo de inclinação (seta do primeiro ao segundo
+    ponto, texto em cima e "i = x%" embaixo) ou caixa de nota (fundo colorido translúcido). Tamanhos em mm de papel:
+    seguem a escala do desenho, como os títulos."""
+    tipo: str = "Texto"
+    nome: str = ""
+    id: str = field(default_factory=_novo_id)
+    pontos: list[tuple[float, float]] = field(default_factory=list)   # m; Inclinação: início e fim da seta
+    texto: str = ""              # Texto e Nota: conteúdo (pode ter várias linhas); Nível: vazio = cota da planta;
+    #                              Inclinação: o texto de cima
+    inclinacao: float = 0.0      # %, Inclinação: o texto de baixo "i = x%"
+    estilo: str = "planta"       # Nível: ESTILOS_NIVEL
+    altura_texto: float = 2.5    # mm de papel
+    angulo: float = 0.0          # rad, Texto e Nota
+    cor_fundo: str = "#FFF176"   # Nota: cor do fundo (#RRGGBB)
+    opacidade: float = 0.45      # Nota: 0 transparente a 1 opaco
+    largura: float = 50.0        # mm de papel, Nota: largura da caixa (o texto quebra nela)
+    revisao: int = 0
+
+
 @dataclass
 class Abertura:
     """Abertura (shaft, passagem) hospedada numa laje da mesma planta (H.1). Diferente do furo,
@@ -264,7 +292,7 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         for lc in pilar.lances:
             lc.pavimento_id = mapa_pavimentos.get(lc.pavimento_id, "")
     for pav in edificio.pavimentos:
-        for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos):
+        for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos):
             antigo, elemento.id = elemento.id, _novo_id()
             mapa[antigo] = elemento.id
     def _chave(chave: str) -> str:
@@ -335,6 +363,40 @@ def construir_abertura(dados: dict[str, Any], construir) -> Abertura:
 
 def construir_bordo(dados: dict[str, Any], construir) -> FechamentoBordo:
     return construir(FechamentoBordo, _geometria_do_arquivo(dados), "bordo")
+
+
+def construir_desenho(dados: dict[str, Any], construir) -> DesenhoPlanta:
+    return construir(DesenhoPlanta, _geometria_do_arquivo(dados), "desenho")
+
+
+def validar_desenho(d: DesenhoPlanta, base: str) -> list:
+    """J.3h: tipo conhecido, número de pontos do tipo, números finitos, cor #RRGGBB e opacidade de 0 a 1."""
+    from estructo.modelo import ERRO, Problema
+    rotulo = d.nome or d.tipo
+    if d.tipo not in TIPOS_DESENHO:
+        return [Problema(ERRO, f"{base}.tipo", f"{rotulo}: tipo de desenho desconhecido ({d.tipo}).")]
+    p = []
+    if (not isinstance(d.pontos, list) or len(d.pontos) != PONTOS_DO_DESENHO[d.tipo]
+            or not all(isinstance(q, tuple) and len(q) == 2 and all(_finito(c) for c in q) for q in d.pontos)):
+        p.append(Problema(ERRO, f"{base}.pontos", f"{rotulo}: pontos inválidos."))
+    elif d.tipo == "Inclinação" and math.dist(*d.pontos) <= 1e-9:
+        p.append(Problema(ERRO, f"{base}.pontos", f"{rotulo}: a seta precisa de dois pontos diferentes."))
+    if not isinstance(d.texto, str):
+        p.append(Problema(ERRO, f"{base}.texto", f"{rotulo}: texto inválido."))
+    for campo in ("altura_texto", "largura"):
+        if not _positivo(getattr(d, campo)):
+            p.append(Problema(ERRO, f"{base}.{campo}", f"{rotulo}: {campo} deve ser positivo."))
+    for campo in ("inclinacao", "angulo"):
+        if not _finito(getattr(d, campo)):
+            p.append(Problema(ERRO, f"{base}.{campo}", f"{rotulo}: {campo} deve ser número."))
+    if d.estilo not in ESTILOS_NIVEL:
+        p.append(Problema(ERRO, f"{base}.estilo", f"{rotulo}: estilo desconhecido ({d.estilo})."))
+    if not (isinstance(d.cor_fundo, str) and len(d.cor_fundo) == 7 and d.cor_fundo[0] == "#"
+            and all(c in "0123456789abcdefABCDEF" for c in d.cor_fundo[1:])):
+        p.append(Problema(ERRO, f"{base}.cor_fundo", f"{rotulo}: cor do fundo deve ser #RRGGBB."))
+    if not (_finito(d.opacidade) and 0.0 <= d.opacidade <= 1.0):
+        p.append(Problema(ERRO, f"{base}.opacidade", f"{rotulo}: opacidade deve ficar entre 0 e 1."))
+    return p
 
 
 # --- validação ---------------------------------------------------------------------------------
@@ -562,7 +624,7 @@ def validar_relacoes(edificio, base: str) -> list:
     # ID repetido é acusado no projeto inteiro (Projeto.todos_os_ids); aqui, só o ID vazio
     pares = [(pl.id, f"{base}.pilares[{k}]") for k, pl in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
-        for nome_lista in ("vigas", "lajes", "aberturas", "bordos"):
+        for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos"):
             pares += [(x.id, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for ident, caminho in pares:
         if not isinstance(ident, str) or not ident:
@@ -570,7 +632,7 @@ def validar_relacoes(edificio, base: str) -> list:
     # revisão: inteiro ≥ 0 (H.1)
     elementos = [(x, f"{base}.pilares[{k}]") for k, x in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
-        for nome_lista in ("vigas", "lajes", "aberturas", "bordos"):
+        for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos"):
             elementos += [(x, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for x, caminho in elementos:
         if not isinstance(x.revisao, int) or isinstance(x.revisao, bool) or x.revisao < 0:

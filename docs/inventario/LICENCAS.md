@@ -19,6 +19,7 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | ifcopenshell | — | LGPL-3.0 | Sim (LGPL, ligação dinâmica) | Candidata | IFC (G03) |
 | reportlab | — | BSD | Sim | Candidata | PDF |
 | VTK | 9.5.2 | BSD-3-Clause | Sim | `requirements.txt` (ADR-0005 aprovado em 09/11/2026) | Renderer 3D (G02, ADR-0005) |
+| pyclipper (Clipper 6) | 1.3.0.post6 | MIT (ligação); Clipper: Boost Software License 1.0 | Sim | `requirements.txt` (J.1n, 09/11/2026) | Diferença de polígonos: encontros na vista 3D (VIS-09) |
 | PySide6-Addons | 6.12.0 | LGPL-3.0 (também GPL-2/3 ou comercial) | Sim (LGPL, ligação dinâmica) | Ensaio I.2 | QtWebChannel (ponte do three.js) |
 | PySide6-WebEngine | 6.12.0.140 | LGPL-3.0 (também GPL-2/3 ou comercial); traz o Chromium (BSD e outras permissivas) | Sim (LGPL, ligação dinâmica; sem codecs proprietários) | Ensaio I.2 | QWebEngine (candidato three.js) |
 | psutil | 7.2.2 | BSD-3-Clause | Sim | Ensaio I.2 (só medição) | RAM do ensaio |

@@ -169,6 +169,10 @@ class BarraTopo(QWidget):
         self.botoes["analise.processar"] = self.processar
 
 
+# PLA-43 (09/11/2026): selecionar um elemento (planta, 3D ou árvore) deixa ativa a aba do tipo no ribbon
+ABA_DO_TIPO = {"pilar": "Pilares", "viga": "Vigas", "laje": "Lajes"}
+
+
 class JanelaPrincipal(QMainWindow):
     def __init__(self, configuracoes: QSettings | None = None) -> None:
         super().__init__()
@@ -654,7 +658,7 @@ class JanelaPrincipal(QMainWindow):
     def _ao_selecionar(self) -> None:
         itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
         if self._contexto_antes_do_comando is None:   # D.2R: com comando de criação ativo a aba Colocar fica
-            self.ribbon.mostrar_contexto(self._tipo_da_selecao(itens))
+            self._contexto_da_selecao(itens)
         if not self._do_3d:
             self._fora_da_arvore = frozenset()      # seleção feita na árvore: a laje clicada no 3D sai
         if not (self._do_3d and not itens):
@@ -2215,6 +2219,13 @@ class JanelaPrincipal(QMainWindow):
         tipos = {d[0] for d in dados}
         return tipos.pop() if len(tipos) == 1 else None
 
+    def _contexto_da_selecao(self, itens) -> None:
+        """Aba `Modificar | <tipo>` da seleção; com pilar, viga ou laje fica ativa a aba do tipo (PLA-43)."""
+        tipo = self._tipo_da_selecao(itens)
+        self.ribbon.mostrar_contexto(tipo)
+        if tipo in ABA_DO_TIPO:
+            self.mostrar_aba(ABA_DO_TIPO[tipo])
+
     def _selecionados(self, tipo: str) -> list[tuple]:
         itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
         return [i.data() for i in itens if isinstance(i.data(), tuple) and i.data()[0] == tipo]
@@ -2295,7 +2306,7 @@ class JanelaPrincipal(QMainWindow):
             self._contexto_antes_do_comando = None
             self.ribbon.mostrar_contexto(None)     # volta a aba em que o usuário estava
             itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
-            self.ribbon.mostrar_contexto(self._tipo_da_selecao(itens))   # a aba de seleção sai da seleção atual
+            self._contexto_da_selecao(itens)       # a aba de seleção sai da seleção atual
         self.statusBar().showMessage(f"{self.registro.obter(id_comando).rotulo}: comando cancelado", 3000)
 
     # --- pavimento de trabalho -------------------------------------------------------------

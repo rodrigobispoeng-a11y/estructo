@@ -76,7 +76,10 @@ def test_enter_seleciona_o_pilar_mas_a_aba_colocar_fica_e_esc_volta(janela, qtbo
     assert janela.ribbon.contexto_atual == "colocar_pilar" and janela.barra_opcoes.ativo
     qtbot.keyClick(janela, Qt.Key.Key_Escape)
     assert not janela.barra_opcoes.ativo
-    assert janela.ribbon.tabText(janela.ribbon.currentIndex()) == "Modificar | Pilar"   # pilar inserido selecionado
+    # PLA-43 (09/11/2026, pedido do Eng. Rodrigo): com o pilar selecionado fica ativa a aba Pilares; a Modificar | Pilar
+    # continua no ribbon
+    assert janela.ribbon.tabText(janela.ribbon.currentIndex()) == "Pilares"   # pilar inserido selecionado
+    assert janela.ribbon.nomes_das_abas()[-1] == "Modificar | Pilar"
     assert "Modificar | Colocar pilar" not in janela.ribbon.nomes_das_abas()
 
 

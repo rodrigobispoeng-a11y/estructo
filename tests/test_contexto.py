@@ -176,3 +176,18 @@ def test_trocar_de_projeto_cancela_o_comando(janela):
     assert janela.barra_opcoes.ativo
     janela.definir_projeto(_projeto("SI"))
     assert not janela.barra_opcoes.ativo and janela.barra_opcoes.isHidden()
+
+
+def test_selecionar_elemento_ativa_a_aba_do_tipo(janela, qtbot):
+    """PLA-43 (09/11/2026): selecionar pilar, viga ou laje (planta, 3D ou árvore) deixa ativa a aba do tipo."""
+    from estructo_ui.janela_principal import ABA_DO_TIPO
+    assert ABA_DO_TIPO == {"pilar": "Pilares", "viga": "Vigas", "laje": "Lajes"}
+    janela.trocar_etapa(2)                                      # Modelo
+    janela.registro.executar("modelagem.pilar")
+    janela.barra_opcoes.aceitar()
+    janela.barra_opcoes.cancelar()                              # o pilar inserido fica selecionado
+    assert janela.ribbon.tabText(janela.ribbon.currentIndex()) == "Pilares"
+    janela.mostrar_aba("Lajes")
+    e = janela.projeto.edificios[0]
+    janela._selecionar_do_3d({e.pilares[0].id})                 # clique no 3D ou na planta
+    assert janela.ribbon.tabText(janela.ribbon.currentIndex()) == "Pilares"

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import QLocale, Qt
 
 from estructo import criterios as cr
+from estructo.modelo.invalidacao import invalidar_edificio
 from estructo.modelo import (
     cotas_encadeadas,
     AVISO, CLASSES_FCK, DESCRICAO_MODELO, ERRO, MODELOS_ESTRUTURAIS, PERFIS_NORMA, TIPOS_FUNDACAO, TIPOS_PAVIMENTO,
@@ -85,7 +86,9 @@ class SubstituirEdificio(QUndoCommand):
         self.antes, self.depois = copy.deepcopy(edificio), copy.deepcopy(novo)
 
     def _aplicar(self, origem: Edificio) -> None:
-        for nome in (f.name for f in _campos(Edificio) if f.name != "id"):
+        # anotações, folhas e o registro do processamento não se editam nesta janela: ficam como estão
+        # no modelo (o desfazer não pode devolver uma folha de "Atualizar" para "Emitida", D-21)
+        for nome in (f.name for f in _campos(Edificio) if f.name not in ("id", "anotacoes", "folhas", "processamento")):
             if nome in ("pavimentos", "pilares"):
                 _atualizar_por_id(getattr(self.alvo, nome), getattr(origem, nome))
             else:
@@ -94,10 +97,12 @@ class SubstituirEdificio(QUndoCommand):
     def redo(self) -> None:
         self._aplicar(self.depois)
         self.projeto.registrar_alteracao()
+        invalidar_edificio(self.projeto, self.alvo, self.antes)     # H.4b, PRC-04
 
     def undo(self) -> None:
         self._aplicar(self.antes)
         self.projeto.registrar_alteracao()
+        invalidar_edificio(self.projeto, self.alvo, self.depois)    # desfazer também marca (D-21)
 
 
 class AdicionarEdificio(QUndoCommand):

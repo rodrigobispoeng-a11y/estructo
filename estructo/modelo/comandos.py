@@ -255,6 +255,7 @@ class Historico:
         self.projeto = projeto
         self.desfazer_pilha: list[Diferenca] = []
         self.refazer_pilha: list[Diferenca] = []
+        self.invalidacoes: list = []          # H.4b: uma por comando confirmado, desfeito ou refeito
 
     def _edificio(self, dif: Diferenca):
         e = next((x for x in self.projeto.edificios if x.id == dif.edificio_id), None)
@@ -289,7 +290,12 @@ class Historico:
         self.refazer_pilha.clear()
         from estructo.modelo.revisoes import marcar_revisao
         marcar_revisao(edificio, dif, self.projeto.registrar_alteracao())   # H.4
+        self._invalidar(dif)
         return dif
+
+    def _invalidar(self, dif: Diferenca) -> None:
+        from estructo.modelo.invalidacao import invalidar
+        self.invalidacoes.append(invalidar(self.projeto, dif))
 
     @property
     def pode_desfazer(self) -> bool:
@@ -307,6 +313,7 @@ class Historico:
         reverter(edificio, dif)
         self.refazer_pilha.append(dif)
         self.projeto.registrar_alteracao()
+        self._invalidar(dif)
         return dif.inversa()
 
     def refazer(self) -> Diferenca:
@@ -317,6 +324,7 @@ class Historico:
         aplicar(edificio, dif)
         self.desfazer_pilha.append(dif)
         self.projeto.registrar_alteracao()
+        self._invalidar(dif)
         return dif
 
 

@@ -180,6 +180,13 @@ def criar(nome: str):
         janela.usar_sugestao_v0()
         janela.categoria.setCurrentIndex(janela.categoria.findData("IV"))
         return janela
+    if nome == "casos_vento":   # VEN-02: tabela de casos de vento e Ca
+        janela = criar("vento")
+        janela.resize(1180, 820)
+        m = janela.tabela_vento.modelo
+        for linha, ca in enumerate(("1,35", "1,35", "1,20", "1,20")):
+            m.setData(m.index(linha, 1), ca)
+        return janela
     if nome in ("processamento", "processamento_pavimento"):   # D.2P: plano global e trava do pavimento
         from estructo.modelo import Edificio, Pavimento
         from estructo.modelo.elementos import Viga

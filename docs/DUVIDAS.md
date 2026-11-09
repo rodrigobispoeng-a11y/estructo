@@ -255,3 +255,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   acima do térreo, e o mezanino não conta. Ficam editáveis quando a nomenclatura virar configuração do escritório.
 - Projetos já gravados com subsolo fora de posição, mezanino abaixo do térreo ou ático abaixo de outro pavimento
   passam a mostrar erro na auditoria (coerente com o pedido).
+
+## D-24 — Excentricidade padrão dos casos de vento (hipótese adotada)
+- Data: 09/11/2026. Item: D.2T (VEN-02), pedido do Eng. Rodrigo com a captura da tabela do TQS.
+- A NBR 6123 traz dois valores de excentricidade da força de arrasto, um sem e outro com efeitos de vizinhança
+  (conferir o item na edição 2023). Padrão adotado: 15 % em todos os casos, o maior dos dois e o mesmo do TQS
+  (hipótese conservadora). Editável por edifício; o uso no cálculo entra no G05.
+- O Ca é digitado pelo usuário; a faixa 0,5 a 2,5 é só de digitação. A cota inicial ainda não é conferida contra as
+  cotas dos pavimentos (entra com as forças no G05).

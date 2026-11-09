@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — D.2T: casos de vento e coeficiente de arrasto na aba Vento (VEN-02)
+- `estructo/modelo/vento.py`: `CasoVento` (ângulo em rad, Ca opcional, cota inicial opcional), `casos_padrao`
+  (90°, 270°, 0°, 180°, como o TQS), `Vento.casos`, `excentricidade` (15 % padrão, hipótese conservadora: a maior
+  das duas da NBR 6123) e `casos_nas_plantas`; `validar_casos` (ângulo em [0°, 360°), sem repetição; Ca na faixa
+  0,5 a 2,5 ou vazio). Arquivos antigos sem os campos abrem com o padrão; campo estranho recusa o arquivo.
+- `janelas/edificio.py`: grupo "Casos de vento e coeficiente de arrasto" na aba Vento com a tabela, Inserir
+  (próximo múltiplo de 45° livre), Apagar, Calcular Ca (em construção, G05), excentricidade e caixa das plantas.
+- Sem cálculo: o Ca é dado de entrada (decisão do Eng. Rodrigo no cartão de 09/11/2026).
+- Testes: `tests/test_casos_vento.py`. Captura: `docs/capturas/VEN-02-casos-vento.png`.
+- Pendência de texto: com as duas vizinhas iguais, a origem do V0 diz "vizinhas 30 e 30 m/s, adotada a maior".
+
 ## 09/11/2026 — G.15b: Ferramentas vira etapa da ribbon (FER-03)
 - `estructo_ui/ribbon.py`: etapa 11 "Ferramentas" com os grupos Modelo (Compactar, Restaurar), Editores (Editor de
   folhas, Editor de listagens) e Modelos de desenho (Carimbos, Notas, Blocos de detalhes); `LIMITES["etapas"]` = 11.

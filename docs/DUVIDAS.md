@@ -423,7 +423,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Corte que não cruza nenhuma viga: a laje aparece inteira (não há viga para ancorar o trecho).
 - Lado da vista dos cortes com profundidade: o terceiro clique diz o lado; o corte é gravado com a vista à esquerda
   de a → b (as pontas trocam se preciso), e as marcas das pontas apontam para esse lado. O corte do pavimento inteiro
-  é desenhado como visto desse lado (a → b da esquerda para a direita).
+  (PLA-28) é a seção rebatida transladada na normal da linha para o lado oposto ao da vista, além da planta: fica
+  paralelo à linha e alinhado ponto a ponto com a planta, com o topo voltado para ela. Vista para cima → corte abaixo.
 - Pendente: o corte do pavimento inteiro mostra só vigas e lajes; pilares cortados e os elementos além do plano (dentro
   da profundidade) entram no J.1h.
 - Resolve com: o Eng. Rodrigo confirma o trecho (0,40 ou 0,50 m, ou um campo nos critérios de desenho) e a convenção

@@ -469,9 +469,9 @@ class VistaPlanta(QWidget):
         return caixa
 
     def _desenhar_cortes(self, fonte: QFont) -> None:
-        """Cortes rebatidos da planta (J.1c): linha de corte traço-ponto com o título (letra) nas duas pontas e um traço
-        perpendicular para o lado do rebatimento. Tipo "local": seção cheia em cinza sobre a planta, a laje só junto
-        das vigas, com o símbolo de interrupção; tipo "completo": a seção inteira do pavimento abaixo da planta, com o
+        """Cortes da planta (J.1c). Tipo "local": só a seção cheia em cinza sobre a planta, a laje só junto das vigas,
+        com o símbolo de interrupção, sem linha nem título. Os outros: linha de corte traço-ponto com o título (letra)
+        nas duas pontas e um traço perpendicular para o lado da vista; tipo "completo": a seção inteira do pavimento abaixo da planta, com o
         título "CORTE A-A"; tipo "edificio": só a linha e a letra, em todas as plantas (pedidos de 09/11/2026)."""
         from estructo import corte_rebatido as cr
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None) if self.edificio else None
@@ -491,9 +491,10 @@ class VistaPlanta(QWidget):
         escopo.setCosmetic(True)
         caixa = self.caixa_do_desenho()                # a planta, antes dos cortes: os completos vão abaixo dela
         margem = pl.altura_no_modelo(10.0, self.escala_vista)      # 10 mm no papel entre a planta e o corte
-        y_livre = caixa.top()                          # cena em m com y do modelo: "abaixo" é y menor
         traco = pl.altura_no_modelo(pl.ALTURAS_TEXTO_MM["eixo"], self.escala_vista) * 1.5
         for corte in list(pav.cortes) + list(self.edificio.cortes):     # linhas, letras e escopos também ficam acima
+            if corte.tipo == "local":
+                continue
             pontos = [tuple(corte.a), tuple(corte.b)]
             if corte.tipo != "local" and corte.profundidade > 0 and math.dist(*pontos) > 1e-9:
                 (ax, ay), (bx, by) = pontos
@@ -502,7 +503,6 @@ class VistaPlanta(QWidget):
                 pontos += [(ax + nx, ay + ny), (bx + nx, by + ny)]
             for x, y in pontos:
                 caixa = caixa.united(QRectF(x - 2 * traco, y - 2 * traco, 4 * traco, 4 * traco))
-        y_livre = caixa.top()
 
         def poligono(pontos, caneta, cheio: bool, tipo_item: str, corte_id: str) -> None:
             caminho = QPainterPath()
@@ -538,17 +538,26 @@ class VistaPlanta(QWidget):
             secoes = ([] if corte.tipo == "edificio"          # corte do edifício: só a linha e a letra na planta
                       else cr.secoes_do_pavimento(self.edificio, pav.id, a, b, corte.tipo))
             if corte.tipo == "completo" and secoes:
-                umin, umax = min(x.u0 for x in secoes), max(x.u1 for x in secoes)
-                zmax, zmin = max(x.z1 for x in secoes) - cota, min(x.z0 for x in secoes) - cota
-                origem = (caixa.left() - umin, y_livre - margem - zmax)
-                for x in cr.em_elevacao(secoes, origem, cota):
+                # alinhado com a planta e paralelo à linha de corte, do lado oposto ao da vista (Eng. Rodrigo)
+                cantos = [(caixa.left(), caixa.top()), (caixa.right(), caixa.top()),
+                          (caixa.left(), caixa.bottom()), (caixa.right(), caixa.bottom())]
+                fora, dist = cr.fora_da_planta(secoes, a, b, cota, cantos, margem)
+                for x in fora:
                     poligono(list(x.contorno), grossa, True, "corte", corte.id)
-                y_titulo = origem[1] + zmin - margem * 0.6
-                texto(f"CORTE {corte.titulo}-{corte.titulo}", (origem[0] + (umin + umax) / 2, y_titulo),
-                      pl.ALTURAS_TEXTO_MM["titulo"], corte.id, "titulo_corte")
-                y_livre = y_titulo - margem * 0.6
-                fora = QRectF(origem[0] + umin, y_livre, umax - umin, origem[1] - y_livre)
-                self.caixa_cortes = fora if self.caixa_cortes is None else self.caixa_cortes.united(fora)
+                comp = math.dist(a, b)
+                d = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp)
+                n = (-d[1], d[0])
+                umeio = (min(x.u0 for x in secoes) + max(x.u1 for x in secoes)) / 2
+                recuo = dist - (min(x.z0 for x in secoes) - cota) + margem * 0.6     # além da base da seção
+                centro = (a[0] + d[0] * umeio - n[0] * recuo, a[1] + d[1] * umeio - n[1] * recuo)
+                texto(f"CORTE {corte.titulo}-{corte.titulo}", centro, pl.ALTURAS_TEXTO_MM["titulo"], corte.id,
+                      "titulo_corte")
+                ocupado = QRectF(QPointF(*centro), QPointF(*centro)).adjusted(-margem, -margem, margem, margem)
+                for x in fora:
+                    for q in x.contorno:
+                        ocupado = ocupado.united(QRectF(q[0], q[1], 0.0, 0.0))
+                self.caixa_cortes = ocupado if self.caixa_cortes is None else self.caixa_cortes.united(ocupado)
+                caixa = caixa.united(ocupado)                    # o próximo corte completo vai além deste
             else:
                 for x in secoes:
                     poligono(list(x.contorno), grossa, True, "corte", corte.id)
@@ -561,6 +570,8 @@ class VistaPlanta(QWidget):
                                   (u - e, m + altura * 0.1), (u, m + altura * 0.3), (u, x.z1 + e))
                             poligono([cr.rebater(a, b, uu, z, cota) for uu, z in zz], fina, False, "interrupcao",
                                      corte.id)
+            if corte.tipo == "local":          # só a seção, sem linha nem título (Eng. Rodrigo, 09/11/2026)
+                continue
             comp = math.dist(a, b)
             d = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp)
             n = (-d[1], d[0])
@@ -726,12 +737,13 @@ class VistaPlanta(QWidget):
                 y += 4 + self._circulo_desnivel(titulo, f.desnivel, fonte, 0.0, y + 4 + (ad / 2 + 3))
             if f.nivel is not None:                     # símbolo de nível (círculo com cruz) e o nível do topo
                 y += 10
+                cx = lt / 2                             # centrado sob o título (Eng. Rodrigo, 09/11/2026)
                 simbolo = QPainterPath()
-                simbolo.addEllipse(QPointF(4, y), 5, 5)
-                simbolo.moveTo(-4, y)
-                simbolo.lineTo(12 + 60, y)
-                simbolo.moveTo(4, y - 9)
-                simbolo.lineTo(4, y + 9)
+                simbolo.addEllipse(QPointF(cx, y), 5, 5)
+                simbolo.moveTo(cx - 8, y)
+                simbolo.lineTo(cx + 68, y)
+                simbolo.moveTo(cx, y - 9)
+                simbolo.lineTo(cx, y + 9)
                 marca = QGraphicsPathItem(simbolo, titulo)
                 marca.setPen(QPen(QColor(cores["nivel"]), 1.0))
                 marca.setData(1, "simbolo_nivel")
@@ -740,7 +752,7 @@ class VistaPlanta(QWidget):
                 fonte_nivel.setPointSizeF(fonte.pointSizeF() * pl.ALTURAS_TEXTO_MM["nivel"] / pl.ALTURA_TEXTO_MM)
                 texto_nivel.setFont(fonte_nivel)
                 texto_nivel.setBrush(QColor(cores["titulo"]))
-                texto_nivel.setPos(16, y - texto_nivel.boundingRect().height() - 1)
+                texto_nivel.setPos(cx + 12, y - texto_nivel.boundingRect().height() - 1)
                 texto_nivel.setData(1, "nivel")
         if f.tipo == "Viga":
             dx = 0.0 if f.ancora_rotulo == "inicio" else -largura

@@ -6,6 +6,19 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.1c: ajustes dos cortes e do nível da laje (PLA-26, PLA-28, PLA-29)
+- Pedido do Eng. Rodrigo com captura: no corte rebatido junto das vigas fica só a seção (viga, trecho de laje e
+  interrupção); a linha traço-ponto, as marcas e as letras saem. Os cortes do pavimento inteiro e do edifício
+  continuam com linha, letra e caixa de escopo.
+- PLA-28: o corte do pavimento inteiro deixou de ser desenhado como elevação solta abaixo da planta; agora é a
+  seção rebatida transladada na normal da linha de corte (`corte_rebatido.fora_da_planta`), para o lado oposto ao da
+  vista e além da planta: paralelo à linha e alinhado ponto a ponto com ela, também em corte inclinado (D-33).
+- PLA-29: o símbolo de nível da laje (círculo com cruz e linha) fica centrado sob o título.
+- Registrado o pedido PLA-27 (lançar laje pelo vazio e fechamento de bordo) como J.2e e J.2f.
+- Testes: o corte local tem seções e nenhuma linha ou título; oráculo à mão do afastamento (D = 6 m no exemplo) e
+  do corte a 45° (deslocamento só na normal); na janela, a seção alinhada (x = 11 − u) e além da planta; a cruz do
+  nível no x do ponto do rótulo.
+
 ## 09/11/2026 — J.1c: cortes na planta (PLA-10 e PLA-22 a PLA-25)
 - Botão **Corte** na barra da planta (exclusivo com Medir): duas pontas com os snaps ou digitadas; Esc larga a ponta
   pendente e, de novo, sai do comando. O corte ganha a próxima letra livre do pavimento (A, B, …, Z, AA…) e entra pelo

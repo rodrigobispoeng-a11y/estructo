@@ -335,22 +335,15 @@ def passo_grade(metros_por_pixel: float, minimo_px: float = 24.0) -> float:
 
 
 ESCALAS = (20, 25, 50, 75, 100, 125, 200, 250, 500, 1000)   # denominadores usuais de planta de fôrmas (1:N)
-MM_POR_POLEGADA = 25.4
+ESCALA_VISTA_PADRAO = 50.0     # 1:50, a usual das fôrmas (hipótese D-32; a folha pode trocar a escala da vista)
+ALTURA_TEXTO_MM = 2.0          # altura do texto base no papel (o título sai 25 % maior); hipótese D-32
 
 
-def denominador_da_escala(px_por_metro: float, dpi: float) -> float:
-    """N da escala 1:N vista na tela: 1 m do modelo ocupa `px_por_metro` pixels e a tela tem `dpi` pixels por
-    polegada, então 1 m aparece com px_por_metro·25,4/dpi mm, e N = 1000 mm / esse comprimento."""
-    if not (px_por_metro > 0 and dpi > 0):
-        raise ValueError("escala ou dpi inválido")
-    return 1000.0 * dpi / (px_por_metro * MM_POR_POLEGADA)
-
-
-def px_por_metro_da_escala(denominador: float, dpi: float) -> float:
-    """Inverso de `denominador_da_escala`: pixels por metro que mostram o modelo em 1:N numa tela de `dpi`."""
-    if not (denominador > 0 and dpi > 0):
-        raise ValueError("escala ou dpi inválido")
-    return 1000.0 * dpi / (denominador * MM_POR_POLEGADA)
+def altura_no_modelo(altura_papel_mm: float, denominador: float) -> float:
+    """Altura (m) no modelo de uma anotação com `altura_papel_mm` no papel impresso em 1:N: h·N/1000."""
+    if not (altura_papel_mm > 0 and denominador > 0):
+        raise ValueError("altura ou escala inválida")
+    return altura_papel_mm * denominador / 1000.0
 
 
 def ler_escala(texto: str) -> float | None:

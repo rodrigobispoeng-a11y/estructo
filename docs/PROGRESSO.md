@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.1f: escala da vista é a do desenho impresso (Eng. Rodrigo, PLA-18)
+- Correção do J.1d: a escala 1:N do rodapé deixou de ser zoom. Agora só dimensiona as anotações (títulos, seções,
+  níveis, desníveis, símbolos de apoio e o ponto do pilar): altura no papel × N (`planta.altura_no_modelo`), com o
+  texto base de 2,0 mm e o título 25 % maior; padrão 1:50 (hipótese D-32). As anotações deixaram de ignorar a
+  transformação da vista: crescem e diminuem com o zoom, como no CAD. Saíram as funções de dpi do J.1d.
+- Testes: oráculo manual (2,0 mm em 1:50 = 0,10 m; em 1:100 = 0,20 m; 2,5 mm em 1:50 = 0,125 m); na vista, a
+  altura do título do P1 no modelo, o zoom e a geometria que não mudam com a escala.
+
 ## 09/11/2026 — J.1e: vazio na planta (pedido do Eng. Rodrigo, PLA-17)
 - Painel fechado pelos eixos das vigas e sem laje lançada ganha um X azul fino de canto a canto, como no exemplo do
   TQS. `estructo.planta.paineis` monta o arranjo dos eixos (nós nas pontas e cruzamentos, balanços fora, faces pelo

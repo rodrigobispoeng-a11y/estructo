@@ -189,18 +189,15 @@ def test_titulo_da_viga_no_inicio():
     assert pos == pytest.approx((4.5, 10.65)) and ang == pytest.approx(90.0) and anc == "inicio"
 
 
-def test_escala_da_tela():
-    # Oráculo manual: tela de 96 dpi → 96/25,4 = 3,779527559 px/mm. Em 1:100, 1 m do modelo = 10 mm na tela
-    # = 37,79527559 px. Em 1:50, 20 mm = 75,59055118 px.
-    assert pl.px_por_metro_da_escala(100, 96) == pytest.approx(37.79527559)
-    assert pl.px_por_metro_da_escala(50, 96) == pytest.approx(75.59055118)
-    assert pl.denominador_da_escala(37.79527559, 96) == pytest.approx(100.0)
-    # 40 px/m a 96 dpi: 1 m = 40/3,779527559 = 10,583333 mm → N = 1000/10,583333 = 94,488189
-    assert pl.denominador_da_escala(40.0, 96) == pytest.approx(94.488189)
-    # monitor de 144 dpi físicos, 1:200: 1 m = 5 mm = 5·144/25,4 = 28,346457 px
-    assert pl.px_por_metro_da_escala(200, 144) == pytest.approx(28.346457)
+def test_altura_das_anotacoes_pela_escala_da_vista():
+    # Oráculo manual: texto de 2,0 mm no papel em 1:50 tem 2,0 × 50 = 100 mm = 0,10 m no modelo; em 1:100, 0,20 m;
+    # título de 2,5 mm em 1:50, 0,125 m.
+    assert pl.altura_no_modelo(2.0, 50) == pytest.approx(0.10)
+    assert pl.altura_no_modelo(2.0, 100) == pytest.approx(0.20)
+    assert pl.altura_no_modelo(2.5, 50) == pytest.approx(0.125)
+    assert pl.ESCALA_VISTA_PADRAO == 50 and pl.ALTURA_TEXTO_MM == 2.0
     with pytest.raises(ValueError):
-        pl.denominador_da_escala(0, 96)
+        pl.altura_no_modelo(2.0, 0)
 
 
 def test_ler_e_escrever_escala():

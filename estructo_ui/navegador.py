@@ -739,6 +739,7 @@ class EditorEmConstrucao(QWidget):
     elementoClicado = Signal(str, bool)     # I.4: clique na janela 3D (ID, Ctrl)
     abrirEmJanela = Signal()
     pedirEstilos = Signal(object)
+    plantaCriada = Signal(object)           # J.1: a janela principal liga a planta nova às Capturas e às coordenadas
 
     def __init__(self, alvo: Alvo, modelos: list | None = None, arranjo: str | None = None,
                  fonte_3d=None) -> None:
@@ -747,6 +748,7 @@ class EditorEmConstrucao(QWidget):
         self.alvo = alvo
         self.fonte_3d = fonte_3d          # I.3: () -> (edifício, pavimento ativo) para a janela 3D do modelador
         self.vistas3d: dict[str, QWidget] = {}
+        self.plantas: dict[str, QWidget] = {}      # J.1: planta de lançamento do modelador
         self.setObjectName("abaEditor")
         self.modelos = [copy.deepcopy(m) for m in modelos] if modelos else modelos_iniciais()
         self.modelo_por_janela: dict[str, str] = {}
@@ -771,6 +773,7 @@ class EditorEmConstrucao(QWidget):
             self.divisor.setParent(None)
             self.divisor.deleteLater()
         self.janelas = {}
+        self.plantas = {}
         self.divisor = QSplitter(Qt.Orientation.Horizontal)
         for nome in self.nomes_das_janelas():
             self.janelas[nome] = self._janela(nome)
@@ -839,10 +842,23 @@ class EditorEmConstrucao(QWidget):
                 coluna.addWidget(vista, 1)
                 janela.corpo = vista
                 self.vistas3d[nome] = vista
+        if self.alvo.modelador and nome == "Planta" and self.fonte_3d is not None:
+            edificio, pavimento = self.fonte_3d()
+            if edificio is not None:
+                from estructo_ui.planta import VistaPlanta
+                planta = VistaPlanta(janela, escuro)
+                planta.elementoClicado.connect(self.elementoClicado)
+                planta.setProperty("fundo", painel.property("fundo"))
+                planta.carregar(edificio, pavimento)
+                painel.setVisible(False)
+                coluna.addWidget(planta, 1)
+                janela.corpo = planta
+                self.plantas[nome] = planta
+                self.plantaCriada.emit(planta)
         return janela
 
     def aplicar_diferenca(self, diferenca) -> None:
-        for vista in self.vistas3d.values():
+        for vista in list(self.vistas3d.values()) + list(self.plantas.values()):
             if shiboken6.isValid(vista):
                 vista.aplicar(diferenca)
 
@@ -867,10 +883,18 @@ class EditorEmConstrucao(QWidget):
                     self._refazer_janela(nome)
             else:
                 vista.carregar(edificio, pavimento, enquadrar=edificio is not vista.cena.edificio)
+        for nome in [n for n in self.janelas if n == "Planta" and self.alvo.modelador]:
+            planta = self.plantas.get(nome)
+            if edificio is None or planta is None:
+                if edificio is not None or planta is not None:
+                    self._refazer_janela(nome)
+            else:
+                planta.carregar(edificio, pavimento, enquadrar=edificio is not planta.edificio)
 
     def _refazer_janela(self, nome: str) -> None:
         antigo = self.janelas[nome]
         self._fechar_vista3d(nome)
+        self.plantas.pop(nome, None)
         novo = self._janela(nome)
         self.divisor.replaceWidget(self.divisor.indexOf(antigo), novo)
         antigo.deleteLater()

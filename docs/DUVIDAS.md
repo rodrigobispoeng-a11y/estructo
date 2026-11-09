@@ -340,3 +340,30 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
     muda a revisão nem invalida o processamento.
 - Resolve com: o Eng. Rodrigo diz se o estilo deve ser por vista (como no Revit, por modelo de vista) e se a
   hachura deve ter tamanho fixo na tela.
+
+## D-30 — O que a planta de lançamento mostra (hipótese adotada)
+- Data: 09/11/2026. Item: J.1 (ADR-0006).
+- O ROADMAP pede a planta com o pavimento ativo e os vizinhos esmaecidos, eixos e grade, zoom e pan e os snaps. Não
+  diz quais pilares aparecem nem como, quais vizinhos, nem o que são os "eixos" enquanto o modelo não tem eixos de
+  locação.
+- Hipótese adotada (`estructo/planta.py`, `estructo_ui/planta/vista.py`):
+  - pilares que tocam o nível da planta: o que passa (lance abaixo e acima) com contorno cheio e preenchido; o que
+    nasce nela também com as duas diagonais; o que morre nela (só chega) tracejado e vazio, com a seção do lance que
+    chega;
+  - vizinhos: o pavimento de baixo esmaecido por padrão (vigas, lajes e aberturas, só contorno), trocável na barra para
+    nenhum, o de cima ou os dois; esmaecido não pega clique nem snap (como D-27 no 3D);
+  - "eixos" = os eixos x e y da origem e o eixo de cada viga (traço e ponto), que o snap pega; eixos de locação
+    nomeados (A, B, 1, 2…) ficam para quando entrarem no modelo;
+  - grade de fundo com passo 1, 2 ou 5 × 10ⁿ m, com pelo menos 24 px entre linhas e uma linha forte a cada 5;
+  - snaps: ponto (vértices, pontos de inserção e pontas de eixo), interseção, perpendicular e ortogonal (F8), na ordem
+    do AutoCAD; os da barra de estado (Capturas) valem para a planta, com "Ponto" e "Extrem." ligando o mesmo snap;
+  - distância digitada com um ponto base: comprimento na direção do cursor, "@dx;dy", "x;y" ou "r<ângulo" (graus),
+    na unidade de comprimento da tela; por enquanto só o Medir usa ponto base (os lançamentos vêm no J.2);
+  - "r<ângulo" é sempre relativo ao ponto base (com ou sem "@"), ao contrário do AutoCAD, em que a polar sem "@" é
+    absoluta; "x;y" sem "@" é absoluto;
+  - no pilar que passa, a planta mostra a seção do lance que sobe; se a seção muda nesse nível, o lance de baixo não
+    aparece (o TQS mostra os dois): fica para quando a planta tiver a fôrma completa;
+  - rótulos: nome e seção em cm (P6 30x60, V1 15x50, L1 h=12), desnível da viga (dfs) e rebaixo da laje; sem desvio
+    de colisão entre rótulos.
+- Resolve com: o Eng. Rodrigo diz se prefere a representação do TQS para pilar que nasce e que morre, outro
+  vizinho padrão, e quando os eixos de locação devem entrar.

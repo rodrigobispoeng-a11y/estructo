@@ -20,6 +20,23 @@ No PowerShell, na pasta do Estructo:
 ## Roteiro de aceite de cada etapa
 Cada item `[validação]` de aceite traz aqui o roteiro: o que clicar e o que conferir.
 
+### J.1 — Planta de lançamento (conferência rápida, sem aceite)
+
+Abra `exemplos\Edificio-exemplo-3D.estr`, escolha o pavimento Tipo no topo e dê duplo clique nele na árvore (abre o
+modelador com Planta e 3D).
+- [ ] A planta mostra pilares preenchidos com o nome e a seção, vigas com o eixo em traço e ponto, lajes com h, o furo
+  com o X; o Térreo aparece esmaecido por baixo. Em Vizinhos, troque para Nenhum, Acima e Abaixo e acima.
+- [ ] Roda do mouse aproxima e afasta no cursor; botão do meio arrasta; duplo clique do meio ou Enquadrar mostra tudo.
+  A grade fica mais fina ao aproximar.
+- [ ] Clique num pilar: ele fica destacado na planta, na árvore, no painel Propriedades e no 3D; Ctrl+clique soma.
+  Clique no 3D ou na árvore: a planta acompanha.
+- [ ] Passe o cursor perto de um canto de pilar e de um cruzamento de eixos: aparece o quadrado (ponto) ou o X
+  (interseção); X e Y aparecem na barra de estado. Desligue Ponto e Extrem. nas Capturas: o quadrado some.
+- [ ] Medir: clique num canto, leve o cursor para o lado, digite 3 e Enter: a barra de estado mostra "medida: 3,00 m".
+  F8 liga o ortogonal (a caixa Ortog. da barra acompanha). Esc larga o ponto, outro Esc sai do Medir.
+- [ ] Troque o pavimento para Cobertura: os pilares de fora do núcleo aparecem tracejados (morrem ali) e a V20 mostra
+  dfs -50. Fundação: os pilares têm o X (nascem ali).
+
 ### I.6 — Aceite do G02 (vista 3D, seleção, cortes e latência)
 
 Material: `docs/gates/G02-ACEITE.md`. Abra pelo `Abrir Estructo.cmd`; a janela do atalho deve dizer que os testes

@@ -1,0 +1,644 @@
+"""Planta de lançamento em `QGraphicsView` (J.1, ADR-0006).
+
+A cena Qt fica em metros do modelo; a vista inverte o y (y para cima, como no TQS e no CAD). O que se desenha vem de
+`estructo.planta` (figuras com o ID do elemento) e os snaps de `estructo.geometria.snaps`; aqui só ficam o desenho,
+o zoom, o arrasto e os cliques.
+
+- Roda do mouse: zoom no cursor (o ponto sob o cursor fica parado). Botão do meio: arrastar a planta. Duplo clique
+  do meio ou Enquadrar: tudo à vista.
+- Clique: escolhe o elemento do pavimento ativo (Ctrl soma ou tira); o acerto no pixel vence, senão o mais perto num
+  raio de 5 px. Os vizinhos esmaecidos não pegam o clique.
+- Snaps (ponto, interseção, perpendicular, ortogonal) com marcador; F8 liga e desliga o ortogonal. Com um ponto base
+  (Medir agora; os comandos de lançamento no J.2), digitar um número ou "@dx;dy", "x;y", "r<ângulo" dá o ponto.
+"""
+from __future__ import annotations
+
+import math
+
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QTransform
+from PySide6.QtWidgets import (QComboBox, QGraphicsItem, QGraphicsPathItem, QGraphicsScene, QGraphicsSimpleTextItem,
+                               QGraphicsView, QLabel, QLineEdit, QToolBar, QToolButton, QVBoxLayout, QWidget)
+
+from estructo import planta as pl
+from estructo import unidades as un
+from estructo.geometria import snaps as sn
+from estructo_ui.tema import CORES
+
+SNAPS_PADRAO = ("Ponto", "Interseção")     # os mesmos marcados nas Capturas da barra de estado
+RAIO_CLIQUE_PX = 5
+RAIO_SNAP_PX = 10
+MARGEM_CENA = 1.0e5          # m em volta do desenho: no zoom mínimo a cena ainda é maior que qualquer monitor
+ESCALA_MIN, ESCALA_MAX = 0.5, 20000.0      # px por metro
+Z = {"Laje": 0, "Abertura": 1, "Viga": 2, "Pilar": 3}
+Z_VIZINHO, Z_ROTULO, Z_MARCADOR = -10, 5, 10
+
+# Cores da planta (claro, escuro): contorno e preenchimento por tipo; vizinhos só com contorno claro.
+_CORES = {
+    False: {"Laje": ("#6B7A75", "#F1F4F3"), "Abertura": ("#6B7A75", "#FFFFFF"), "Viga": ("#2E3B37", "#DCE2E0"),
+            "Pilar": ("#1F2925", "#A3AEAA"), "vizinho": "#C3CBC8", "eixo": "#8A9894", "texto": "#2E3B37",
+            "grade": "#EEF1F0", "grade_forte": "#DDE3E1", "x": "#C0504D", "y": "#4E9A57", "marcador": "#D98E04"},
+    True: {"Laje": ("#93A29D", "#1F262E"), "Abertura": ("#93A29D", "#15191E"), "Viga": ("#C9D3CF", "#33404A"),
+           "Pilar": ("#E3E9E7", "#5E6C76"), "vizinho": "#3E4A55", "eixo": "#6F7E79", "texto": "#D5DDDA",
+           "grade": "#1C2229", "grade_forte": "#252D36", "x": "#D06A66", "y": "#68B070", "marcador": "#F0A92B"},
+}
+
+
+def _aneis(figura: pl.Figura) -> QPainterPath:
+    caminho = QPainterPath()
+    caminho.setFillRule(Qt.FillRule.OddEvenFill)
+    for anel in figura.contornos + figura.furos:
+        caminho.moveTo(*anel[0])
+        for p in anel[1:]:
+            caminho.lineTo(*p)
+        caminho.closeSubpath()
+    return caminho
+
+
+def _caminho(figura: pl.Figura) -> QPainterPath:
+    caminho = _aneis(figura)
+    if figura.diagonais:              # pilar que nasce, abertura e furo: as duas diagonais (como o X do TQS)
+        for anel in figura.contornos:
+            if len(anel) == 4:
+                caminho.moveTo(*anel[0])
+                caminho.lineTo(*anel[2])
+                caminho.moveTo(*anel[1])
+                caminho.lineTo(*anel[3])
+    if figura.tipo == "Laje":
+        for furo in figura.furos:
+            if len(furo) == 4:
+                caminho.moveTo(*furo[0])
+                caminho.lineTo(*furo[2])
+                caminho.moveTo(*furo[1])
+                caminho.lineTo(*furo[3])
+    return caminho
+
+
+def _marcador(tipo: str) -> QPainterPath:
+    """Símbolo do snap em pixels (o item ignora a escala da vista)."""
+    c = QPainterPath()
+    r = 6
+    if tipo == "Ponto":
+        c.addRect(QRectF(-r, -r, 2 * r, 2 * r))
+    elif tipo == "Interseção":
+        c.moveTo(-r, -r)
+        c.lineTo(r, r)
+        c.moveTo(-r, r)
+        c.lineTo(r, -r)
+    elif tipo == "Perpendicular":
+        c.moveTo(-r, r)
+        c.lineTo(r, r)
+        c.moveTo(0, r)
+        c.lineTo(0, -r)
+    else:                                             # ortogonal e ponto digitado
+        c.addEllipse(QPointF(0, 0), r * 0.6, r * 0.6)
+    return c
+
+
+class _ItemFigura(QGraphicsPathItem):
+    """Figura de um elemento. A forma do clique é só a área dos anéis: o padrão do Qt soma a largura da caneta em
+    unidades da cena (1 m com a caneta cosmética) e as diagonais do X."""
+
+    def __init__(self, figura: pl.Figura) -> None:
+        super().__init__(_caminho(figura))
+        self._forma = _aneis(figura)
+
+    def shape(self) -> QPainterPath:  # noqa: D102 (nome do Qt)
+        return self._forma
+
+    def boundingRect(self) -> QRectF:  # noqa: N802
+        return self.path().boundingRect()
+
+
+class _Canvas(QGraphicsView):
+    def __init__(self, dona: "VistaPlanta") -> None:
+        super().__init__(dona)
+        self.dona = dona
+        self.setObjectName("plantaCanvas")
+        self.setRenderHint(QPainter.RenderHint.Antialiasing)
+        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.NoAnchor)
+        self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._arrasto = None
+
+    def wheelEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        passos = evento.angleDelta().y() / 120.0
+        if passos:
+            self.dona.zoom_em(evento.position(), 1.2 ** passos)
+        evento.accept()
+
+    def mousePressEvent(self, evento) -> None:  # noqa: N802
+        if evento.button() == Qt.MouseButton.MiddleButton:
+            self._arrasto = evento.position()
+            self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
+        elif evento.button() == Qt.MouseButton.LeftButton:
+            self.dona.clique(evento.position(), bool(evento.modifiers() & Qt.KeyboardModifier.ControlModifier))
+        evento.accept()
+
+    def mouseMoveEvent(self, evento) -> None:  # noqa: N802
+        if self._arrasto is not None:
+            delta = evento.position() - self._arrasto
+            self._arrasto = evento.position()
+            self.dona.arrastar(delta.x(), delta.y())
+        else:
+            self.dona.mover_cursor(evento.position())
+        evento.accept()
+
+    def mouseReleaseEvent(self, evento) -> None:  # noqa: N802
+        if evento.button() == Qt.MouseButton.MiddleButton:
+            self._arrasto = None
+            self.viewport().unsetCursor()
+        evento.accept()
+
+    def mouseDoubleClickEvent(self, evento) -> None:  # noqa: N802
+        if evento.button() == Qt.MouseButton.MiddleButton:
+            self.dona.enquadrar()
+        evento.accept()
+
+    def keyPressEvent(self, evento) -> None:  # noqa: N802
+        if evento.key() == Qt.Key.Key_F8:
+            self.dona.alternar_ortogonal()
+        elif evento.key() == Qt.Key.Key_Escape:
+            self.dona.cancelar()
+        elif evento.text() and (evento.text()[0].isdigit() or evento.text()[0] in "@-+.,"):
+            self.dona.entrada.setFocus()             # digitar na planta escreve na entrada de distância
+            self.dona.entrada.setText(self.dona.entrada.text() + evento.text())
+        else:
+            super().keyPressEvent(evento)
+
+    def drawBackground(self, painter: QPainter, retangulo: QRectF) -> None:  # noqa: N802
+        painter.fillRect(retangulo, QColor(CORES.fundo_vista_escuro if self.dona.fundo_escuro else CORES.fundo_vista))
+        self.dona.desenhar_grade(painter, retangulo)
+
+
+class VistaPlanta(QWidget):
+    """Planta de lançamento de um pavimento, com os vizinhos esmaecidos."""
+    elementoClicado = Signal(str, bool)       # ID do elemento ("" = vazio) e se foi Ctrl + clique
+    cursorMudou = Signal(str)                 # coordenadas, snap e distância, para a barra de estado
+    snapsMudaram = Signal(object)             # F8 trocou o ortogonal: a barra de estado acompanha
+    pontoClicado = Signal(float, float)       # ponto (m) depois dos snaps, para os comandos de lançamento (J.2)
+
+    def __init__(self, parent: QWidget | None = None, fundo_escuro: bool = False) -> None:
+        super().__init__(parent)
+        self.setObjectName("vistaPlanta")
+        self.fundo_escuro = fundo_escuro
+        self.edificio = None
+        self.pavimento_ativo: str | None = None
+        self.vizinhos = pl.VIZINHOS_PADRAO
+        self.figuras: list[pl.Figura] = []
+        self.referencias = sn.Referencias()
+        self.selecao: frozenset[str] = frozenset()
+        self.itens: dict[str, list[QGraphicsItem]] = {}
+        self.base: tuple[float, float] | None = None       # ponto base do comando (Medir; lançamentos no J.2)
+        self.comando: str | None = None
+        self.ultimo_snap: sn.Snap | None = None
+        self.ponto_cursor: tuple[float, float] | None = None
+        self.medida: float | None = None
+        self.grade_ligada = True
+        self.snaps_ligados: set[str] = set(SNAPS_PADRAO)   # a janela principal liga às Capturas da barra de estado
+        self.texto_cursor = ""
+        self._enquadrar_pendente = True          # até o primeiro zoom ou arrasto, cada novo tamanho enquadra
+
+        coluna = QVBoxLayout(self)
+        coluna.setContentsMargins(0, 0, 0, 0)
+        coluna.setSpacing(0)
+        self.barra = QToolBar()
+        self.barra.setObjectName("barraPlanta")
+        self.barra.addWidget(QLabel(" Vizinhos "))
+        self.combo_vizinhos = QComboBox()
+        self.combo_vizinhos.setObjectName("plantaVizinhos")
+        self.combo_vizinhos.setToolTip("Pavimentos vizinhos mostrados esmaecidos, como referência")
+        self.combo_vizinhos.addItems(pl.VIZINHOS)
+        self.combo_vizinhos.setCurrentText(self.vizinhos)
+        self.combo_vizinhos.currentTextChanged.connect(self.definir_vizinhos)
+        self.barra.addWidget(self.combo_vizinhos)
+        self.barra.addSeparator()
+        self.botao_grade = QToolButton()
+        self.botao_grade.setText("Grade")
+        self.botao_grade.setObjectName("plantaGrade")
+        self.botao_grade.setCheckable(True)
+        self.botao_grade.setChecked(True)
+        self.botao_grade.toggled.connect(self._definir_grade)
+        self.barra.addWidget(self.botao_grade)
+        enquadrar = QToolButton()
+        enquadrar.setText("Enquadrar")
+        enquadrar.setObjectName("plantaEnquadrar")
+        enquadrar.setToolTip("Mostra o pavimento inteiro (ou duplo clique com o botão do meio)")
+        enquadrar.clicked.connect(lambda: self.enquadrar())
+        self.barra.addWidget(enquadrar)
+        self.botao_medir = QToolButton()
+        self.botao_medir.setText("Medir")
+        self.botao_medir.setObjectName("plantaMedir")
+        self.botao_medir.setToolTip("Distância entre dois pontos, com os snaps (Esc cancela)")
+        self.botao_medir.setCheckable(True)
+        self.botao_medir.toggled.connect(self._definir_medir)
+        self.barra.addWidget(self.botao_medir)
+        self.barra.addSeparator()
+        self.entrada = QLineEdit()
+        self.entrada.setObjectName("plantaEntrada")
+        self.entrada.setPlaceholderText("distância, @dx;dy, x;y ou r<ângulo")
+        self.entrada.setToolTip("Com um ponto base: comprimento na direção do cursor, deslocamento relativo, "
+                                "coordenada absoluta ou polar (ângulo em graus). Enter confirma.")
+        self.entrada.setMaximumWidth(220)
+        self.entrada.returnPressed.connect(lambda: self.digitar(self.entrada.text()))
+        self.barra.addWidget(self.entrada)
+        coluna.addWidget(self.barra)
+
+        self.cena = QGraphicsScene(self)
+        self.canvas = _Canvas(self)
+        self.canvas.setScene(self.cena)
+        coluna.addWidget(self.canvas, 1)
+        self.marcador = QGraphicsPathItem()
+        self.marcador.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+        self.marcador.setZValue(Z_MARCADOR)
+        self.elastico = QGraphicsPathItem()           # linha do ponto base ao cursor
+        self.elastico.setZValue(Z_MARCADOR)
+        self._escala = 40.0
+        self.canvas.setTransform(self.canvas.transform().fromScale(self._escala, -self._escala))
+
+    # --- carga e desenho -------------------------------------------------------------------------
+    @property
+    def cores(self) -> dict:
+        return _CORES[self.fundo_escuro]
+
+    def carregar(self, edificio, pavimento_id: str | None = None, enquadrar: bool = True) -> None:
+        self.edificio = edificio
+        if edificio is not None and (pavimento_id is None or not any(p.id == pavimento_id for p in edificio.pavimentos)):
+            pavimento_id = edificio.pavimentos[0].id if edificio.pavimentos else None
+        self.pavimento_ativo = pavimento_id
+        self.redesenhar()
+        if enquadrar:
+            self.enquadrar()
+            self._enquadrar_pendente = True
+
+    def aplicar(self, _diferenca=None) -> None:
+        """Diferença do modelo (executar, desfazer, refazer): a planta do pavimento é refeita, sem mexer no zoom."""
+        self.redesenhar()
+
+    def definir_pavimento(self, pavimento_id: str | None) -> None:
+        if pavimento_id != self.pavimento_ativo:
+            self.cancelar()
+            self.pavimento_ativo = pavimento_id
+            self.redesenhar()
+
+    def definir_vizinhos(self, vizinhos: str) -> None:
+        if vizinhos not in pl.VIZINHOS or vizinhos == self.vizinhos:
+            return
+        self.vizinhos = vizinhos
+        if self.combo_vizinhos.currentText() != vizinhos:
+            self.combo_vizinhos.setCurrentText(vizinhos)
+        self.redesenhar()
+
+    def definir_fundo_escuro(self, escuro: bool) -> None:
+        self.fundo_escuro = escuro
+        self.redesenhar()
+
+    def redesenhar(self) -> None:
+        for item in (self.marcador, self.elastico):
+            if item.scene() is not None:
+                self.cena.removeItem(item)
+        self.cena.clear()
+        self.itens = {}
+        self.figuras = (pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
+                        if self.edificio is not None and self.pavimento_ativo else [])
+        existentes = {f.elemento_id for f in self.figuras if f.camada == "ativo"}
+        self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
+        self.referencias = pl.referencias_de_snap(self.figuras)
+        fonte = QFont()
+        fonte.setPointSizeF(7.5)
+        for f in self.figuras:
+            self._desenhar_figura(f, fonte)
+        caixa = pl.caixa(self.figuras) or (0.0, 0.0, 10.0, 10.0)
+        self.cena.setSceneRect(QRectF(caixa[0] - MARGEM_CENA, caixa[1] - MARGEM_CENA,
+                                      caixa[2] - caixa[0] + 2 * MARGEM_CENA, caixa[3] - caixa[1] + 2 * MARGEM_CENA))
+        self.cena.addItem(self.marcador)
+        self.cena.addItem(self.elastico)
+        self._estilo_selecao()
+        self._atualizar_marcador()
+
+    def _desenhar_figura(self, f: pl.Figura, fonte: QFont) -> None:
+        cores = self.cores
+        item = _ItemFigura(f)
+        item.setData(0, f.elemento_id)
+        item.setData(1, f.camada)
+        item.setData(2, f.tipo)
+        itens = [item]
+        if f.camada != "ativo":
+            caneta = QPen(QColor(cores["vizinho"]), 1.0)
+            caneta.setCosmetic(True)
+            item.setPen(caneta)
+            item.setBrush(Qt.BrushStyle.NoBrush)
+            item.setZValue(Z_VIZINHO)
+            self.cena.addItem(item)
+            return
+        item.setZValue(Z[f.tipo])
+        self.cena.addItem(item)
+        if f.tipo == "Viga" and len(f.eixo) > 1:
+            eixo = QPainterPath()
+            eixo.moveTo(*f.eixo[0])
+            for p in f.eixo[1:]:
+                eixo.lineTo(*p)
+            linha = QGraphicsPathItem(eixo)
+            caneta = QPen(QColor(cores["eixo"]), 0.8, Qt.PenStyle.DashDotLine)
+            caneta.setCosmetic(True)
+            linha.setPen(caneta)
+            linha.setZValue(Z["Viga"] + 0.5)
+            linha.setData(0, f.elemento_id)
+            linha.setData(1, "eixo")
+            self.cena.addItem(linha)
+        if f.rotulo:
+            texto = QGraphicsSimpleTextItem(f.rotulo)
+            texto.setFont(fonte)
+            texto.setBrush(QColor(cores["texto"]))
+            texto.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+            texto.setZValue(Z_ROTULO)
+            larg, alt = texto.boundingRect().width(), texto.boundingRect().height()
+            angulo = 0.0
+            if f.tipo == "Viga" and len(f.eixo) > 1:
+                a, b = max(zip(f.eixo, f.eixo[1:]), key=lambda t: math.dist(*t))
+                angulo = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
+                if angulo > 90.0 + 1e-9 or angulo <= -90.0 + 1e-9:
+                    angulo -= math.copysign(180.0, angulo)
+            # centrado no ponto e girado em volta dele; a tela tem y para baixo, então o ângulo do modelo vira o
+            # oposto (no QTransform a última operação escrita é a primeira aplicada ao ponto)
+            dx, dy = {"Viga": (-larg / 2, -alt - 2), "Pilar": (2, -alt)}.get(f.tipo, (-larg / 2, -alt / 2))
+            texto.setTransform(QTransform().rotate(-angulo).translate(dx, dy))
+            texto.setPos(f.posicao_rotulo[0], f.posicao_rotulo[1])
+            texto.setData(1, "rotulo")
+            texto.setData(3, angulo)
+            self.cena.addItem(texto)
+        self.itens[f.elemento_id] = itens
+
+    def _estilo_selecao(self) -> None:
+        cores = self.cores
+        for f in self.figuras:
+            if f.camada != "ativo" or f.elemento_id not in self.itens:
+                continue
+            item = self.itens[f.elemento_id][0]
+            selecionado = f.elemento_id in self.selecao
+            contorno, preenchimento = cores[f.tipo]
+            cor = QColor(CORES.selecao_vista) if selecionado else QColor(contorno)
+            caneta = QPen(cor, 2.2 if selecionado else 1.0,
+                          Qt.PenStyle.DashLine if f.tracejado else Qt.PenStyle.SolidLine)
+            caneta.setCosmetic(True)
+            item.setPen(caneta)
+            if f.tracejado:
+                item.setBrush(Qt.BrushStyle.NoBrush)
+            else:
+                fundo = QColor(preenchimento)
+                if selecionado:
+                    fundo = QColor(CORES.selecao_vista)
+                    fundo.setAlpha(70)
+                item.setBrush(QBrush(fundo))
+
+    def resizeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        super().resizeEvent(evento)
+        if self._enquadrar_pendente:
+            self.enquadrar()
+            self._enquadrar_pendente = True
+
+    # --- grade e eixos ---------------------------------------------------------------------------
+    def _definir_grade(self, ligada: bool) -> None:
+        self.grade_ligada = ligada
+        self.canvas.viewport().update()
+
+    def passo_da_grade(self) -> float:
+        return pl.passo_grade(1.0 / self._escala)
+
+    def desenhar_grade(self, painter: QPainter, retangulo: QRectF) -> None:
+        cores = self.cores
+        if self.grade_ligada:
+            passo = self.passo_da_grade()
+            forte = passo * 5
+            x0, x1 = retangulo.left(), retangulo.right()
+            y0, y1 = retangulo.top(), retangulo.bottom()
+            for cor, p in ((cores["grade"], passo), (cores["grade_forte"], forte)):
+                caneta = QPen(QColor(cor), 0)
+                painter.setPen(caneta)
+                i0, i1 = math.floor(x0 / p), math.ceil(x1 / p)
+                j0, j1 = math.floor(y0 / p), math.ceil(y1 / p)
+                if (i1 - i0) + (j1 - j0) > 2000:
+                    continue
+                for i in range(i0, i1 + 1):
+                    painter.drawLine(QPointF(i * p, y0), QPointF(i * p, y1))
+                for j in range(j0, j1 + 1):
+                    painter.drawLine(QPointF(x0, j * p), QPointF(x1, j * p))
+        # eixos da origem: x em vermelho, y em verde (como no CAD)
+        for cor, a, b in ((cores["x"], QPointF(retangulo.left(), 0.0), QPointF(retangulo.right(), 0.0)),
+                          (cores["y"], QPointF(0.0, retangulo.top()), QPointF(0.0, retangulo.bottom()))):
+            caneta = QPen(QColor(cor), 1.2)
+            caneta.setCosmetic(True)
+            painter.setPen(caneta)
+            painter.drawLine(a, b)
+
+    # --- zoom, arrasto e enquadrar ---------------------------------------------------------------
+    def escala(self) -> float:
+        """Pixels por metro."""
+        return self._escala
+
+    def _mover_centro(self, cx: float, cy: float) -> None:
+        self.canvas.centerOn(cx, cy)
+
+    def _centro(self) -> tuple[float, float]:
+        c = self.canvas.mapToScene(self.canvas.viewport().rect().center())
+        return c.x(), c.y()
+
+    def zoom_em(self, pos, fator: float) -> None:
+        """Zoom com o ponto do modelo sob `pos` (pixels do viewport) parado."""
+        self._enquadrar_pendente = False
+        nova = min(max(self._escala * fator, ESCALA_MIN), ESCALA_MAX)
+        if nova == self._escala:
+            return
+        px, py = float(pos.x()), float(pos.y())
+        antes = self._modelo_no_pixel(px, py)
+        cx, cy = self._centro()
+        f = self._escala / nova
+        # o centro novo mantém `antes` no mesmo pixel: c' = p + (c − p)·(escala antiga / nova)
+        self._escala = nova
+        self.canvas.setTransform(self.canvas.transform().fromScale(nova, -nova))
+        self._mover_centro(antes[0] + (cx - antes[0]) * f, antes[1] + (cy - antes[1]) * f)
+        self.canvas.viewport().update()
+
+    def _modelo_no_pixel(self, px: float, py: float) -> tuple[float, float]:
+        """Ponto do modelo num pixel do viewport, sem arredondar o pixel (o mapToScene do Qt pede inteiros)."""
+        centro_px = QPointF(self.canvas.viewport().rect().center())
+        cx, cy = self._centro()
+        return cx + (px - centro_px.x()) / self._escala, cy - (py - centro_px.y()) / self._escala
+
+    def arrastar(self, dx: float, dy: float) -> None:
+        self._enquadrar_pendente = False
+        cx, cy = self._centro()
+        self._mover_centro(cx - dx / self._escala, cy + dy / self._escala)
+        self.canvas.viewport().update()
+
+    def enquadrar(self, margem: float = 0.08) -> None:
+        caixa = pl.caixa(self.figuras) or (0.0, 0.0, 10.0, 10.0)
+        largura = max(caixa[2] - caixa[0], 1.0)
+        altura = max(caixa[3] - caixa[1], 1.0)
+        vp = self.canvas.viewport().rect()
+        escala = min(vp.width() / largura, vp.height() / altura) * (1 - 2 * margem)
+        self._escala = min(max(escala, ESCALA_MIN), ESCALA_MAX)
+        self.canvas.setTransform(self.canvas.transform().fromScale(self._escala, -self._escala))
+        self._mover_centro((caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2)
+        self.canvas.viewport().update()
+        if self.isVisible():
+            self._enquadrar_pendente = False
+
+    # --- seleção ---------------------------------------------------------------------------------
+    def selecionar(self, ids) -> frozenset[str]:
+        self.selecao = frozenset(ids)
+        self._estilo_selecao()
+        return self.selecao
+
+    def elemento_em(self, pos) -> str:
+        """ID do elemento do pavimento ativo no pixel (o de cima vence); senão o mais perto num raio de 5 px."""
+        px, py = round(pos.x()), round(pos.y())
+        for item in self.canvas.items(px, py):
+            if item.data(1) == "ativo" and item.data(0):
+                return item.data(0)
+        r = RAIO_CLIQUE_PX
+        ponto = self._modelo_no_pixel(px, py)
+        candidatos = [i for i in self.canvas.items(QRect(px - r, py - r, 2 * r + 1, 2 * r + 1))
+                      if i.data(1) == "ativo" and i.data(0)]
+        if not candidatos:
+            return ""
+        z_max = max(i.zValue() for i in candidatos)
+
+        def distancia(item) -> float:
+            caminho = item.shape()          # só os anéis: as diagonais do X não contam como borda
+            melhor = math.inf
+            for k in range(caminho.elementCount()):
+                e = caminho.elementAt(k)
+                if k + 1 < caminho.elementCount() and caminho.elementAt(k + 1).isLineTo():
+                    f = caminho.elementAt(k + 1)
+                    melhor = min(melhor, sn._distancia_segmento(ponto, (e.x, e.y), (f.x, f.y)))
+            return melhor
+        return min((i for i in candidatos if i.zValue() == z_max), key=distancia).data(0)
+
+    # --- cursor, snaps e cliques -----------------------------------------------------------------
+    def snaps_ativos(self) -> set[str]:
+        return set(self.snaps_ligados)
+
+    def definir_snaps(self, ligados) -> None:
+        self.snaps_ligados = {t for t in ligados if t in sn.TIPOS_SNAP}
+
+    def alternar_ortogonal(self) -> None:
+        self.snaps_ligados ^= {"Ortogonal"}
+        self.snapsMudaram.emit(set(self.snaps_ligados))
+
+    def resolver_ponto(self, pos) -> tuple[tuple[float, float], sn.Snap | None]:
+        cursor = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
+        snap = sn.resolver(cursor, self.referencias, RAIO_SNAP_PX / self._escala, self.base, self.snaps_ativos())
+        return (snap.ponto if snap else cursor), snap
+
+    def mover_cursor(self, pos) -> None:
+        self.ponto_cursor, self.ultimo_snap = self.resolver_ponto(pos)
+        self._atualizar_marcador()
+
+    def _formatar(self, valor: float) -> str:
+        unidade = un.unidade_de_apresentacao("comprimento")
+        return un.formatar_numero(un.de_interna(valor, "comprimento", unidade), un.casas_de_apresentacao("comprimento", 2))
+
+    def _atualizar_marcador(self) -> None:
+        unidade = un.unidade_de_apresentacao("comprimento")
+        if self.ponto_cursor is None:
+            self._texto("")
+            self.marcador.setVisible(False)
+            self.elastico.setVisible(False)
+            return
+        x, y = self.ponto_cursor
+        texto = f"X = {self._formatar(x)}   Y = {self._formatar(y)} {unidade}"
+        if self.ultimo_snap is not None:
+            texto += f"   • {self.ultimo_snap.tipo}"
+        if self.base is not None:
+            texto += f"   d = {self._formatar(math.dist(self.base, self.ponto_cursor))} {unidade}"
+        elif self.medida is not None:
+            texto += f"   medida: {self._formatar(self.medida)} {unidade}"
+        self._texto(texto.strip())
+        caneta = QPen(QColor(self.cores["marcador"]), 1.6)
+        caneta.setCosmetic(True)
+        self.marcador.setPen(caneta)
+        if self.ultimo_snap is not None:
+            self.marcador.setPath(_marcador(self.ultimo_snap.tipo))
+            self.marcador.setPos(*self.ultimo_snap.ponto)
+            self.marcador.setVisible(True)
+        else:
+            self.marcador.setVisible(False)
+        if self.base is not None:
+            linha = QPainterPath()
+            linha.moveTo(*self.base)
+            linha.lineTo(*self.ponto_cursor)
+            self.elastico.setPath(linha)
+            elastico = QPen(QColor(self.cores["marcador"]), 1.0, Qt.PenStyle.DashLine)
+            elastico.setCosmetic(True)
+            self.elastico.setPen(elastico)
+            self.elastico.setVisible(True)
+        else:
+            self.elastico.setVisible(False)
+
+    def _texto(self, texto: str) -> None:
+        if texto != self.texto_cursor:
+            self.texto_cursor = texto
+            self.cursorMudou.emit(texto)
+
+    def clique(self, pos, aditivo: bool = False) -> None:
+        if self.comando is None:
+            self.elementoClicado.emit(self.elemento_em(pos), aditivo)
+            return
+        ponto, _snap = self.resolver_ponto(pos)
+        self.ponto_cursor = ponto
+        self.ponto_escolhido(ponto)
+
+    def ponto_escolhido(self, ponto: tuple[float, float]) -> None:
+        """Ponto do comando ativo (clique com snap ou valor digitado)."""
+        self.pontoClicado.emit(*ponto)
+        if self.comando == "medir":
+            if self.base is None:
+                self.base = ponto
+                self.medida = None
+            else:
+                self.medida = math.dist(self.base, ponto)
+                self.base = None
+        self._atualizar_marcador()
+
+    def digitar(self, texto: str) -> bool:
+        """Entrada digitada (comprimentos na unidade da tela, ângulo em graus). Devolve se virou ponto."""
+        entrada = sn.ler_entrada(texto)
+        self.entrada.clear()
+        self.canvas.setFocus()
+        if entrada is None or self.comando is None:
+            return False
+        unidade = un.unidade_de_apresentacao("comprimento")
+        tipo, valor = entrada
+        m = lambda v: un.para_interna(v, "comprimento", unidade)   # noqa: E731
+        if tipo == "distancia":
+            entrada = (tipo, m(valor))
+        elif tipo in ("relativo", "absoluto"):
+            entrada = (tipo, (m(valor[0]), m(valor[1])))
+        else:
+            entrada = (tipo, (m(valor[0]), valor[1]))
+        try:
+            ponto = sn.ponto_digitado(entrada, self.base, self.ponto_cursor)
+        except ValueError:
+            return False
+        self.ponto_cursor, self.ultimo_snap = ponto, None
+        self.ponto_escolhido(ponto)
+        return True
+
+    def _definir_medir(self, ligado: bool) -> None:
+        self.comando = "medir" if ligado else None
+        self.base = None
+        self.medida = None
+        self._atualizar_marcador()
+
+    def cancelar(self) -> None:
+        """Esc: larga o ponto base; com nada pendente, sai do comando."""
+        if self.base is not None:
+            self.base = None
+        elif self.comando is not None:
+            self.botao_medir.setChecked(False)
+        self._atualizar_marcador()

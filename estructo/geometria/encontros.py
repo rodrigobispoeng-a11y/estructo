@@ -241,3 +241,16 @@ def recortar_encontros(prismas: Iterable[Prisma], somente: set[str] | None = Non
                     vistos[q.id] = q
         saida.setdefault(p.elemento_id, []).extend(recortar(p, vistos.values()))
     return saida
+
+
+def area_em_comum(p1, p2) -> float:
+    """Área (m²) da interseção de dois polígonos simples pelo Clipper; lados comuns não contam (J.3: a laje desenhada
+    não pode entrar em outra, mas pode encostar nela pela viga)."""
+    pc = pyclipper.Pyclipper()
+    pc.AddPath(_int(p1), pyclipper.PT_SUBJECT, True)
+    pc.AddPath(_int(p2), pyclipper.PT_CLIP, True)
+    try:
+        partes = pc.Execute(pyclipper.CT_INTERSECTION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+    except pyclipper.ClipperException:
+        return 0.0
+    return sum(abs(pyclipper.Area(c)) for c in partes) / ESCALA ** 2

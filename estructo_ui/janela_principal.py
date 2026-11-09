@@ -64,7 +64,7 @@ from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto
 from estructo_ui.ribbon import ABAS, COMANDO_MODIFICAR, CONTEXTO_DO_COMANDO, ETAPAS, Ribbon, etapa
 
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
-REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "vigas.apoios", "editar.mover", "editar.copiar"})
+REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar"})
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
 
@@ -957,9 +957,23 @@ class JanelaPrincipal(QMainWindow):
             titulo = f"Corte {objetos[0].titulo}" if len(objetos) == 1 else f"{len(objetos)} cortes"
             self.inspector.limpar(titulo, "Delete apaga; os grips das pontas e da profundidade editam o corte.")
             return
+        from estructo.modelo import Abertura, Laje
+        for classe, descricao, atributos in ((Laje, jel.DESCRICAO_LAJE, jel.AtributosLaje),
+                                             (Abertura, jel.DESCRICAO_ABERTURA, jel.AtributosAbertura)):
+            if objetos and all(isinstance(o, classe) for o in objetos):      # J.3: lajes e aberturas no painel
+                self.inspector.mostrar(descricao, [atributos(o, self._pavimento_do_objeto(o)) for o in objetos],
+                                       objetos[0].nome)
+                return
         tipo = type(objetos[0]).__name__ if objetos else ""
         titulo = (f"{tipo} {objetos[0].nome}".strip() if len(objetos) == 1 else f"{len(objetos)} elementos")
-        self.inspector.limpar(titulo, "As propriedades de lajes e aberturas entram com o lançamento de lajes (J.3).")
+        self.inspector.limpar(titulo, "Seleção de tipos diferentes: escolha um tipo para ver as propriedades.")
+
+    def _pavimento_do_objeto(self, objeto):
+        for e in self.projeto.edificios if self.projeto else ():
+            for pav in e.pavimentos:
+                if any(x is objeto for x in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos)):
+                    return pav
+        return None
 
     # --- pilares e vigas no inspector (D.2K) ------------------------------------------------
     def _edificio(self, e_id: str):
@@ -1256,6 +1270,9 @@ class JanelaPrincipal(QMainWindow):
         if tipo == "Bordo":
             self._lancar_bordo(pontos)
             return
+        if tipo == "Abertura":
+            self._lancar_abertura(pontos)
+            return
         op = self._opcoes_do_lancamento()
         if not op:
             return
@@ -1292,6 +1309,45 @@ class JanelaPrincipal(QMainWindow):
         self.statusBar().showMessage("Fechamento de bordo: clique os pontos; botão direito ou Enter conclui", 6000)
         return True
 
+    def iniciar_abertura(self) -> bool:
+        """J.3: abertura (shaft, passagem) desenhada por cliques dentro de uma laje (Enter ou botão direito fecha o
+        polígono, U desfaz o vértice, Esc sai); fica hospedada na laje que contém o polígono."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            self.statusBar().showMessage("Abra o modelador na planta para desenhar a abertura", 4000)
+            return False
+        planta.iniciar_lancamento("Abertura")
+        self._ultimo_comando = "modelagem.abertura"
+        self.statusBar().showMessage("Abertura: clique os vértices dentro da laje; botão direito ou Enter fecha", 6000)
+        return True
+
+    def _lancar_abertura(self, pontos) -> bool:
+        """A laje hospedeira é a do pavimento que contém a abertura inteira, sem encostar no contorno (o mesmo critério
+        da validação); sem laje, recusa."""
+        from estructo.geometria import poligonos as pg
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta else None
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e else None
+        if pav is None:
+            return False
+        contorno = [(float(x), float(y)) for x, y in pontos]
+        if abs(pg.area_assinada(contorno)) <= 1e-9:
+            self.statusBar().showMessage("Abertura sem área", 4000)
+            return False
+        laje = next((lj for lj in pav.lajes if pg.contido_estritamente(contorno, lj.contorno)), None)
+        if laje is None:
+            self.statusBar().showMessage("A abertura precisa ficar inteira dentro de uma laje, sem encostar na borda",
+                                         5000)
+            return False
+        abertura = el.Abertura(nome=proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [],
+                                                                  "Abertura"), [a.nome for a in pav.aberturas]),
+                               laje_id=laje.id, contorno=contorno)
+        if not self._executar_dominio(criar(e, abertura, pav.id)):
+            return False
+        self.statusBar().showMessage(f"{abertura.nome} em {laje.nome}; desenhe a próxima (Esc encerra)", 4000)
+        return True
+
     def _lancar_bordo(self, pontos) -> bool:
         from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
         planta = self._planta_de_trabalho()
@@ -1319,6 +1375,14 @@ class JanelaPrincipal(QMainWindow):
             return False
         if not h or h <= 0:
             self.statusBar().showMessage("Laje: informe o h na barra de opções", 5000)
+            return False
+        if pg.problemas_poligono(contorno):
+            self.statusBar().showMessage("Laje: contorno inválido (lados cruzados ou repetidos)", 5000)
+            return False
+        from estructo.geometria.encontros import area_em_comum
+        sobre = next((lj for lj in pav.lajes if area_em_comum(contorno, lj.contorno) > 1e-4), None)
+        if sobre is not None:                         # J.3: o contorno desenhado não entra em outra laje
+            self.statusBar().showMessage(f"Laje: o contorno entra na {sobre.nome}", 5000)
             return False
         self.barra_opcoes.guardar()
         c = pg.centroide(contorno)
@@ -1808,11 +1872,13 @@ class JanelaPrincipal(QMainWindow):
         from estructo.modelo.comandos import Diferenca, Entrada
         por_edificio: dict[str, list] = {}
         for o in objetos:
-            alvo = getattr(o, "pilar", None) or getattr(o, "viga", None)
+            alvo = (getattr(o, "pilar", None) or getattr(o, "viga", None) or getattr(o, "laje", None)
+                    or getattr(o, "abertura", None))
             if alvo is None or self.projeto is None:
                 return None
             e = getattr(o, "edificio", None) or next(
-                (e for e in self.projeto.edificios if any(v is alvo for p in e.pavimentos for v in p.vigas)), None)
+                (e for e in self.projeto.edificios if any(v is alvo for p in e.pavimentos
+                                                          for v in (*p.vigas, *p.lajes, *p.aberturas))), None)
             if e is None:
                 return None
             por_edificio.setdefault(e.id, []).append(Entrada(alvo.id, type(alvo).__name__, ""))
@@ -2599,6 +2665,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("vigas.apoios", self.iniciar_apoios)
         r.definir_acao("editar.mover", self.mover_selecao)
         r.definir_acao("lajes.bordo", self.iniciar_bordo)
+        r.definir_acao("modelagem.abertura", self.iniciar_abertura)
         r.definir_acao("editar.copiar", self.copiar_selecao)
         r.definir_acao("editar.colar", self.colar)
         r.definir_acao("modelagem.numeracao", lambda: self._mostrar_menu(self.menu_renumerar(), "modelagem.numeracao"))

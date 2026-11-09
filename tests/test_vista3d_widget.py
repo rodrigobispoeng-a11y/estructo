@@ -269,11 +269,11 @@ def test_clique_no_3d_seleciona_na_arvore_e_no_inspector_e_ctrl_soma(qtbot):
     assert vista.cena.selecao == {pilar.id, viga.id}
     vista.clicar(*_tela(vista, (1.0, 2.0, 0.0)), True)                                  # Ctrl de novo tira
     assert _selecionados_na_arvore(janela) == ["viga"] and vista.cena.selecao == {viga.id}
-    # laje não tem nó na árvore: fica selecionada no 3D e o inspector diz o que é
+    # laje não tem nó na árvore: fica selecionada no 3D e o inspector mostra as propriedades dela (J.3)
     laje = e.pavimentos[0].lajes[0]
     vista.clicar(*_tela(vista, (4.6, 3.6, 0.0)))
     assert _selecionados_na_arvore(janela) == [] and vista.cena.selecao == {laje.id}
-    assert janela.inspector.objetos == [] and janela.inspector.titulo.text() == "Laje L1"
+    assert [o.laje for o in janela.inspector.objetos] == [laje] and janela.inspector.titulo.text() == "L1"
     assert vista.isVisibleTo(janela.vista_principal) and vista.cena.edificio is e
     vista.clicar(*_tela(vista, (1.5, 1.5, 0.0)))                                       # furo: nada
     assert vista.cena.selecao == frozenset() and _selecionados_na_arvore(janela) == []

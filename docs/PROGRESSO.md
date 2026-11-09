@@ -6,6 +6,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.3: lançar lajes (contorno desenhado, aberturas, propriedades)
+- Comando Laje: clicar fora de qualquer vazio começa um contorno por cliques (U desfaz o vértice, Esc larga o
+  contorno, Enter ou botão direito fecha com 3 vértices ou mais); depois segue como o vazio (J.2e): o título acompanha
+  o cursor e o clique dentro cria a laje. Contorno com lados cruzados ou que entra noutra laje (área em comum pelo
+  Clipper, `encontros.area_em_comum`; encostar pela viga vale) é recusado.
+- Lajes › Criar › Abertura: polígono por cliques, como o bordo; fica hospedada na laje que contém todos os vértices,
+  fora de laje é recusada; repete com o botão direito (PLA-50).
+- Painel Propriedades: laje (Nome, Tipo, Altura h, Rebaixo) e abertura (Nome, laje hospedeira); alterar é ação do
+  modelo (Ctrl+Z) e refaz só a laje no 3D.
+- Testes: laje desenhada (área 12 m² à mão), abertura (0,36 m²), propriedades (cotas da laje com rebaixo à mão),
+  área em comum (oráculo manual) e laje sobreposta recusada. Captura `docs/capturas/J.3-laje-desenhada.png`.
+- Revisor: rodada 1 reprovada (M1: o clique no canto de um vazio escolhia o vazio e impedia começar o contorno ali;
+  agora só o clique dentro escolhe); m1 corrigido (abertura usa o critério da validação, inteira dentro sem encostar).
+- Fica para depois: furos como anéis da própria laje (hoje a passagem é a abertura), editar o contorno por grips,
+  abertura sobre viga, laje não convexa com mensagem própria, trocar de pavimento no comando Laje (m3 do J.2g).
+
 ## 09/11/2026 — D-41: corte fora da planta girado 180° (vista verdadeira)
 - Escolha do Eng. Rodrigo (21h09, depois das capturas das duas opções): nos cortes com sinal de leitura −1, o desenho
   fora da planta é girado 180° em vez de espelhado; fica igual ao 3D e às setas, sem o alinhamento ponto a ponto com a

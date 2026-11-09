@@ -16,6 +16,10 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - "Envio para conferência" é proposta minha para o "etc." do pedido; fica a critério do Eng. Rodrigo.
 - Testes: `test_compactar_conforme_o_conteudo_escolhido`, `test_compactar_abre_o_seletor_de_conteudo`.
   Captura: `docs/capturas/FER-02-compactar.png`.
+- Revisor: aprovado na 1ª rodada; acertados a escolha lembrada inexistente e a extensão com caixa diferente.
+- Pendências: restaurar só aceita `.npy`; seguir `CATEGORIAS_COMPACTAR` quando listagens e desenhos tiverem
+  extensão. Abrir um compactado e salvar mantém os blobs e o `conteudo_compactado` antigos. Hoje Envio sai igual
+  ao Backup (não há listagens nem desenhos).
 
 ## 09/11/2026 — MOD-21: Ctrl+Z e Ctrl+Y só no contexto do modelador (pedido do Eng. Rodrigo, 01h33)
 - `JanelaPrincipal.pilha_configuracoes`: seções, materiais, critérios, durabilidade, biblioteca, unidades,

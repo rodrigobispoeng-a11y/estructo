@@ -203,6 +203,7 @@ def test_compactar_conforme_o_conteudo_escolhido(ctx, tmp_path):
     resultados.mkdir()
     (resultados / "caso1.npy").write_bytes(b"um")
     (resultados / "anotacao.txt").write_bytes(b"fora")
+    (resultados / "MAIUSCULO.NPY").write_bytes(b"fora")      # o restaurar recusaria: não entra
     esperado = {"backup": [], "envio": [], "completo": ["caso1.npy"]}
     for conteudo, nomes in esperado.items():
         pacote = arq.compactar(caminho, resultados, tmp_path / f"{conteudo}.estr", conteudo)

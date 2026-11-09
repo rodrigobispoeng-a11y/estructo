@@ -27,6 +27,8 @@ class DialogoCompactar(QDialog):
         caixa.addWidget(QLabel("O que vai no modelo compactado?"))
         self.grupo = QButtonGroup(self)
         self.opcoes: dict[str, QRadioButton] = {}
+        if inicial not in {c for c, _r, _d in OPCOES}:
+            inicial = PADRAO                     # escolha lembrada que não existe mais
         for chave, rotulo, descricao in OPCOES:
             botao = QRadioButton(rotulo)
             botao.setObjectName(f"compactar_{chave}")

@@ -115,6 +115,8 @@ def test_compactar_abre_o_seletor_de_conteudo(janela, tmp_path, monkeypatch):
     pacote = janela.compactar_modelo(str(tmp_path / "b.estr"))
     assert arq.conteudo_compactado(pacote) == "backup"
     assert arq.restaurar(pacote, tmp_path / "r2") == []
+    janela.configuracoes.setValue("compactar/conteudo", "removida")
+    assert DialogoCompactar(janela, "removida").conteudo() == "backup"   # escolha que não existe mais
     monkeypatch.setattr(DialogoCompactar, "exec", lambda dialogo: False)     # Cancelar
     assert janela.compactar_modelo(str(tmp_path / "x.estr")) is None
     assert not (tmp_path / "x.estr").exists()

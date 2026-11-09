@@ -470,7 +470,7 @@ def compactar(caminho: str | os.PathLike, pasta_resultados: str | os.PathLike | 
             con.execute("INSERT OR REPLACE INTO manifesto VALUES ('conteudo_compactado', ?)", (conteudo,))
             if extensoes and pasta_resultados and Path(pasta_resultados).is_dir():
                 for arquivo in sorted(Path(pasta_resultados).iterdir()):
-                    if not (arquivo.is_file() and arquivo.suffix.lower() in extensoes):
+                    if not (arquivo.is_file() and arquivo.suffix in extensoes):
                         continue
                     dados = arquivo.read_bytes()
                     con.execute("INSERT OR REPLACE INTO blobs (nome, hash, dados) VALUES (?, ?, ?)",

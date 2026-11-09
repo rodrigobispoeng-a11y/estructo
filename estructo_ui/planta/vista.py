@@ -573,6 +573,7 @@ class VistaPlanta(QWidget):
 
     def definir_pavimento(self, pavimento_id: str | None) -> None:
         if pavimento_id != self.pavimento_ativo:
+            self.linhas_temporarias = []             # as linhas de construção são do pavimento em que nasceram
             self._caixa = None                       # troca de pavimento larga só o transitório (caixa e base)
             self.caixa_selecao.setVisible(False)
             self.base = self.base2 = None
@@ -1356,6 +1357,7 @@ class VistaPlanta(QWidget):
                 max(caixa[2], fora.right()), max(caixa[3], fora.bottom()))
 
     def enquadrar(self, margem: float = 0.08) -> None:
+        self.limpar_linhas_temporarias()             # zoom (enquadrar também): as linhas de construção somem
         caixa = self._caixa_total()
         largura = max(caixa[2] - caixa[0], 1.0)
         altura = max(caixa[3] - caixa[1], 1.0)

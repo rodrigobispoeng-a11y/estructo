@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.3f: Converter elementos
+- Botão direito › Converter elementos… e Modelo › Modificar › Converter elementos: janela com a operação e os valores.
+  Copiar (matriz em X e Y, distância e número de cópias; distância 0 = sem cópia naquela direção), Mover, Matriz
+  polar (centro, itens, ângulo entre eles, girar os elementos), Girar (centro, ângulo, apagar os originais) e
+  Reflexão (volta à planta para o eixo do Espelhar). Cada operação é uma ação só (Ctrl+Z). Hipóteses na D-45.
+- `comandos.matriz`, `matriz_polar`, `girar` (rotação p' = c + R(φ)(p − c)); títulos novos sem repetir entre as cópias.
+- Testes: distância 0 em Y com 3 cópias pedidas = só as 2 em X; grade 2 × 2; polar 4 itens a 90° (posições e ângulos
+  à mão); viga girada 90°; janela e execução na planta.
+
 ## 09/11/2026 — J.3e: Espelhar e Linha temporária
 - Espelhar (botão direito, Modificar › Espelhar, ES/ESP + Enter): dois pontos do eixo de simetria, com a prévia do
   espelho da seleção; depois a pergunta "Apagar os elementos originais?" (Sim, Não, Cancelar; decisão das 22h37).
@@ -17,6 +26,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Testes: pilar com canto fixo espelhado por x = 7 (cantos à mão), pilar poligonal por y = x, cópia espelhada de laje
   e viga, eixo nulo recusado, planta (Linha, Espelhar com e sem apagar, cancelar, zoom). Captura
   `docs/capturas/J.3e-espelhar.png`.
+- Revisor: rodada 1 reprovada (M1: o engaste da viga espelhada ficava na ponta errada; agora troca início e fim, também
+  nas exceções); m: linhas somem também no Enquadrar e na troca de pavimento, sem ruído −0,0 nos eixos ortogonais,
+  testes do pilar girado em eixo oblíquo e da face da viga. A Linha ficou no grupo Eixos (limite de grupos da aba).
 
 ## 09/11/2026 — J.3d: teclas auxiliares M, A e F; DIST, DX, DY e ANG junto ao ponteiro
 - Durante um comando com pontos: M pede dois cliques e o ponto do comando é o meio; A ou F pedem um clique que vira o

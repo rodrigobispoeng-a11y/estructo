@@ -121,3 +121,41 @@ def test_espelhar_na_planta_pergunta_e_linha_temporaria(qtbot):
     assert planta.linhas_temporarias == []
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
+
+
+def test_viga_espelhada_leva_o_engaste_e_a_face():
+    """Revisor M1: V1 (0;0)→(14;0) engastada no início, alinhada pela face inferior (lado direito do sentido 0→14,
+    y < 0), espelhada por x = 7 apagando a original: o engaste vai para a ponta (14;0), imagem de (0;0); a faixa
+    continua do lado y < 0 (o espelho por uma reta vertical não muda o lado em y)."""
+    from estructo.geometria.solidos import faixa_viga
+    projeto, ed, tipo, hist = _modelo()
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    v1.engaste_inicio, v1.alinhamento = True, "Face inferior"
+    antes = faixa_viga(v1.pontos[0], v1.pontos[1], v1.b, v1.alinhamento)
+    novo = cm.espelhar(ed, [v1.id], (7.0, -1.0), (7.0, 11.0), apagar_originais=True).alterados[0].depois
+    engastada = novo.pontos[0] if novo.engaste_inicio else novo.pontos[-1]
+    assert engastada == pytest.approx((14.0, 0.0)) and not (novo.engaste_inicio and novo.engaste_fim)
+    depois = faixa_viga(novo.pontos[0], novo.pontos[1], novo.b, novo.alinhamento)
+    assert _conjunto(depois) == _conjunto([(14.0 - x, y) for x, y in antes])
+
+
+def test_pilar_girado_em_eixo_obliquo():
+    """Pilar 20×40 a 30° com o Canto 2 em (3; 1), eixo y = x (reflexão (x, y) → (y, x)): o contorno espelhado é o
+    reflexo ponto a ponto do original."""
+    projeto, ed, tipo, hist = _modelo()
+    p = ed.pilares[0]
+    p.x, p.y, p.angulo, p.insercao = 3.0, 1.0, math.radians(30), "Canto 2"
+    for lc in p.lances:
+        lc.b, lc.h = 0.2, 0.4
+    original = retangulo_pilar(3.0, 1.0, 0.2, 0.4, math.radians(30), "Canto 2")
+    novo = cm.espelhar(ed, [p.id], (0.0, 0.0), (2.0, 2.0), apagar_originais=True).alterados[0].depois
+    assert _conjunto(retangulo_pilar(novo.x, novo.y, 0.2, 0.4, novo.angulo, novo.insercao)) == \
+        _conjunto([(y, x) for x, y in original])
+    assert (novo.x, novo.y) == pytest.approx((1.0, 3.0))
+
+
+def test_espelho_vertical_sem_ruido():
+    projeto, ed, tipo, hist = _modelo()
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    novo = cm.espelhar(ed, [v1.id], (7.0, 0.0), (7.0, 10.0), apagar_originais=True).alterados[0].depois
+    assert all(math.copysign(1, y) == 1 and y == 0.0 for _, y in novo.pontos)

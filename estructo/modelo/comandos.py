@@ -19,6 +19,7 @@ import copy
 import math
 from collections import Counter
 from dataclasses import dataclass, field, fields
+from dataclasses import replace as dataclasses_replace
 from typing import Any, Callable, Iterable
 
 from estructo.modelo import elementos as el
@@ -327,13 +328,14 @@ def _refletor(a, b):
     ax, ay = float(a[0]), float(a[1])
     th = math.atan2(b[1] - ay, b[0] - ax)
     c2, s2 = math.cos(2 * th), math.sin(2 * th)
+    c2, s2 = (round(c2) if abs(c2 - round(c2)) < 1e-12 else c2), (round(s2) if abs(s2 - round(s2)) < 1e-12 else s2)
 
     def vetor(v):
         return (c2 * v[0] + s2 * v[1], s2 * v[0] - c2 * v[1])
 
     def ponto(p):
         u = vetor((p[0] - ax, p[1] - ay))
-        return (ax + u[0], ay + u[1])
+        return (ax + u[0] + 0.0, ay + u[1] + 0.0)      # + 0.0 tira o −0,0
     return ponto, vetor, th
 
 
@@ -352,6 +354,15 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
                 lc.poligono = [vetor(v) for v in lc.poligono]
     elif isinstance(obj, el.Viga):
         obj.pontos = [ponto(p) for p in reversed(obj.pontos)]
+        # a ordem inversa troca as pontas: o engaste segue a ponta física (revisor M1); também nas exceções (H.3)
+        obj.engaste_inicio, obj.engaste_fim = obj.engaste_fim, obj.engaste_inicio
+        for exc in obj.excecoes.values():
+            if isinstance(exc, dict) and ({"engaste_inicio", "engaste_fim"} & set(exc)):
+                ini, fim = exc.pop("engaste_inicio", None), exc.pop("engaste_fim", None)
+                if fim is not None:
+                    exc["engaste_inicio"] = fim
+                if ini is not None:
+                    exc["engaste_fim"] = ini
     elif isinstance(obj, el.Laje):
         obj.contorno = [ponto(p) for p in obj.contorno]
         obj.furos = [[ponto(p) for p in f] for f in obj.furos]
@@ -384,6 +395,131 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
         _espelhar_objeto(depois, a, b)
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
     return Diferenca(f"Espelhar {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
+
+
+def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> None:
+    """Gira o elemento de `angulo` (rad, anti-horário) em volta do centro: p' = c + R(φ)(p − c). Pilar: o ponto de
+    inserção gira e, com `girar_secao`, o ângulo soma φ e o polígono gira como vetor (sem, a seção fica como estava,
+    só transladada: "Girar elementos" desligado na matriz polar)."""
+    cx, cy = float(centro[0]), float(centro[1])
+    c, s_ = math.cos(angulo), math.sin(angulo)
+
+    def vetor(v):
+        return (c * v[0] - s_ * v[1], s_ * v[0] + c * v[1])
+
+    def ponto(p):
+        u = vetor((p[0] - cx, p[1] - cy))
+        return (cx + u[0], cy + u[1])
+    if isinstance(obj, el.Pilar):
+        obj.x, obj.y = ponto((obj.x, obj.y))
+        if girar_secao:
+            obj.angulo = (obj.angulo + angulo) % (2 * math.pi)
+            for lc in obj.lances:
+                if lc.poligono:
+                    lc.poligono = [vetor(v) for v in lc.poligono]
+    elif isinstance(obj, el.Viga):
+        obj.pontos = [ponto(p) for p in obj.pontos]
+    elif isinstance(obj, el.Laje):
+        obj.contorno = [ponto(p) for p in obj.contorno]
+        obj.furos = [[ponto(p) for p in f] for f in obj.furos]
+        if obj.ponto_titulo is not None:
+            obj.ponto_titulo = ponto(obj.ponto_titulo)
+    elif isinstance(obj, el.Abertura):
+        obj.contorno = [ponto(p) for p in obj.contorno]
+    elif isinstance(obj, el.FechamentoBordo):
+        obj.pontos = [ponto(p) for p in obj.pontos]
+    d = getattr(obj, "deslocamento_titulo", None)
+    if d is not None and girar_secao:
+        obj.deslocamento_titulo = vetor(d)
+
+
+def _juntar(descricao: str, edificio, difs: Iterable[Diferenca]) -> Diferenca:
+    """Várias cópias numa diferença só (um Ctrl+Z). Os índices de inserção seguem o tamanho das listas."""
+    criados, tamanhos = [], {}
+    for dif in difs:
+        for e in dif.criados:
+            chave = (e.tipo, e.pavimento_id)
+            if chave not in tamanhos:
+                tamanhos[chave] = e.indice
+            criados.append(dataclasses_replace(e, indice=tamanhos[chave]))
+            tamanhos[chave] += 1
+    return Diferenca(descricao, edificio.id, criados=tuple(criados))
+
+
+def matriz(edificio, ids: Iterable[str], dx: float, nx: int, dy: float, ny: int,
+           nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:
+    """Converter elementos › Copiar/Matriz (pedido de 09/11/2026 22h45): cópias em (i·dx; j·dy), i = 0..nx,
+    j = 0..ny, menos (0; 0). Distância 0 numa direção: nenhuma cópia nela (o número de cópias é ignorado)."""
+    nx = int(nx) if abs(dx) > 1e-12 else 0
+    ny = int(ny) if abs(dy) > 1e-12 else 0
+    if nx < 0 or ny < 0:
+        raise ComandoRecusado("o número de cópias não pode ser negativo")
+    if nx == 0 and ny == 0:
+        raise ComandoRecusado("nenhuma cópia: informe uma distância diferente de zero e o número de cópias")
+    ids = list(dict.fromkeys(ids))
+    difs, nomes = [], _NomesAcumulados(edificio, nomear)
+    for j in range(ny + 1):
+        for i in range(nx + 1):
+            if i == 0 and j == 0:
+                continue
+            difs.append(copiar(edificio, ids, i * dx, j * dy, nomes.nomear))
+            nomes.registrar(difs[-1])
+    return _juntar(f"Matriz de {len(ids)} elemento(s): {len(difs)} cópia(s)", edificio, difs)
+
+
+def matriz_polar(edificio, ids: Iterable[str], centro, n_itens: int, angulo_entre: float,
+                 girar_elementos: bool = True, nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:
+    """Converter elementos › Matriz polar: n_itens no total (o original conta), cada cópia k girada k·Δθ em volta
+    do centro (Δθ em rad, anti-horário)."""
+    if int(n_itens) < 2:
+        raise ComandoRecusado("a matriz polar precisa de 2 itens ou mais")
+    ids = list(dict.fromkeys(ids))
+    difs, nomes = [], _NomesAcumulados(edificio, nomear)
+    for k in range(1, int(n_itens)):
+        dif = copiar(edificio, ids, 0.0, 0.0, nomes.nomear)
+        for e in dif.criados:
+            _girar_objeto(e.objeto, centro, k * angulo_entre, girar_elementos)
+        difs.append(dif)
+        nomes.registrar(dif)
+    return _juntar(f"Matriz polar de {len(ids)} elemento(s): {len(difs)} cópia(s)", edificio, difs)
+
+
+def girar(edificio, ids: Iterable[str], centro, angulo: float, apagar_originais: bool = True,
+          nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:
+    """Converter elementos › Girar: os elementos giram em volta do centro (ou, sem apagar os originais, as cópias)."""
+    if not apagar_originais:
+        dif = copiar(edificio, ids, 0.0, 0.0, nomear)
+        for e in dif.criados:
+            _girar_objeto(e.objeto, centro, angulo)
+        return Diferenca(f"Girar {len(dif.criados)} elemento(s)", edificio.id, criados=dif.criados)
+    alterados = []
+    for ident in dict.fromkeys(ids):
+        tipo, pav_id, _, obj = localizar(edificio, ident)
+        depois = copy.deepcopy(obj)
+        _girar_objeto(depois, centro, angulo)
+        alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    return Diferenca(f"Girar {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
+
+
+class _NomesAcumulados:
+    """Títulos usados entre as cópias de uma matriz (cada `copiar` só vê as listas do edifício)."""
+
+    def __init__(self, edificio, nomear) -> None:
+        self.edificio, self._nomear, self.extras = edificio, nomear, {}
+
+    def nomear(self, obj, usados):
+        tipo = type(obj).__name__
+        usados.extend(n for n in self.extras.get(tipo, []) if n not in usados)
+        if self._nomear is not None:
+            return self._nomear(obj, usados)
+        nome = obj.nome
+        while nome in usados:
+            nome += "'"
+        return nome
+
+    def registrar(self, dif) -> None:
+        for e in dif.criados:
+            self.extras.setdefault(type(e.objeto).__name__, []).append(e.objeto.nome)
 
 
 def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:

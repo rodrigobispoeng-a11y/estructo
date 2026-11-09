@@ -6,6 +6,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — Acabamento dos encontros de vigas na planta (PLA-48)
+- Pedido do Eng. Rodrigo (18h50, captura de um canto em L sem pilar): `planta.acabamento_dos_encontros` monta o
+  contorno desenhado das vigas. No L (ponta com ponta) e nos vértices da polilinha cada trecho se estica até a face
+  de fora do trecho que chega (continuação reta não estica); os trechos da mesma viga viram um contorno só; a viga
+  de prioridade menor perde a parte coberta pela outra (T: a que chega para na face da que segue; L: ganha a que
+  contém a outra em altura, depois a primeira nos IDs, como o 3D do J.1n); a seção dos pilares corta as vigas.
+  União e diferença pelo Clipper (pyclipper, já no projeto). Só desenho: sólidos, eixo, vazios e modelo analítico
+  não mudam.
+- Testes com cálculo manual: L sem pilar, T, U, continuação reta, L com pilar. `test_planta` (V1 entre as faces dos
+  pilares, U num contorno) e o snap do `test_vista_planta` (zoom maior: há cantos novos a 7,5 cm do ponto do P6)
+  atualizados pela mudança pedida. Captura `docs/capturas/encontro-vigas.png` (P1 apagado, canto V1/V4).
+- Revisor: aprovado. Corrigidos m1 (pilar que nasce não corta a viga, como no 3D), m2 (posição por dicionário e
+  pré-filtro por caixa; antes ~1 s com 420 vigas) e m6 (comentário da `Figura`).
+- Pendências: o mesmo acabamento do canto em L na vista 3D; ângulo agudo na polilinha deixa entalhe no canto de fora
+  (o trecho só estica ao longo do eixo); vigas colineares sobrepostas (modelo duvidoso) apagam o trecho comum;
+  viga toda coberta por pilar volta sem recorte; alturas que não se contêm seguem sobrepostas (intencional).
+
 ## 09/11/2026 — J.2f: fechamento de bordo (PLA-27)
 - Elemento novo `FechamentoBordo` (nome B1…, pontos, revisão, exceções do H.3) na lista `bordos` do pavimento: entra
   no arquivo (tabela de objetos, tipo "Bordo"; sem mudança de esquema), nos comandos (criar, alterar, mover, copiar,

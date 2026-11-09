@@ -160,6 +160,9 @@ def test_selecao_destacada(planta):
 
 def test_snaps_e_medir_com_distancia_digitada(planta, qtbot):
     v, ed = planta
+    # 1 px = 5 mm: com o acabamento dos encontros (09/11/2026) há cantos de viga a 7,5 cm do ponto do P6, que no
+    # zoom de enquadrar caem a poucos pixels; aqui o cursor fica claramente sobre o ponto de inserção
+    v.zoom_em(_pixel(v, 4.5, 5.0), 200.0 / v._escala)
     v.mover_cursor(QPointF(_pixel(v, 4.5, 5.0).x() + 3, _pixel(v, 4.5, 5.0).y() - 2))
     assert v.ultimo_snap.tipo == "Ponto" and v.ultimo_snap.ponto == pytest.approx((4.5, 5.0))
     assert v.marcador.isVisible() and "Ponto" in v.texto_cursor

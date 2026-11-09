@@ -158,6 +158,21 @@ def criar(nome: str):
         planta.ativar_selecionar()
         planta.enquadrar()
         return janela
+    if nome == "planta_encontro":              # 09/11/2026: canto em L de vigas sem pilar (P1 apagado), acabamento
+        from estructo.modelo import comandos as cm
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        e = planta.edificio
+        janela._executar_dominio(cm.apagar(e, [e.pilares[0].id]))
+        janela.resize(1600, 900)
+        janela.show()
+        planta.enquadrar()
+        for _ in range(8):                                  # aproxima no canto (0; 0)
+            planta.zoom_em(planta.canvas.mapFromScene(0.0, 0.0), 1.25)
+        planta.canvas.centerOn(0.6, 0.6)
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "planta_ponto_fixo":             # J.1k: pilar P6 com o canto 1 fixo (triângulo vermelho, PLA-47)
         from estructo.modelo import comandos as cm
         janela = criar("planta")

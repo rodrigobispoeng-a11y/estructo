@@ -45,7 +45,7 @@ class Figura:
     elemento_id: str
     tipo: str                               # "Pilar", "Viga", "Laje", "Abertura", "Bordo"
     nome: str
-    contornos: tuple[tuple[Ponto, ...], ...]   # anti-horários; viga = um por trecho
+    contornos: tuple[tuple[Ponto, ...], ...]   # anti-horários; viga = o desenho com o acabamento dos encontros
     furos: tuple[tuple[Ponto, ...], ...] = ()
     camada: str = "ativo"
     situacao: str = ""                      # pilar: passa, nasce ou morre
@@ -181,9 +181,10 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
     return saida
 
 
-def _figuras_vigas(pavimento, camada: str) -> list[Figura]:
+def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = ()) -> list[Figura]:
     from estructo.modelo import pavimento_tipo as pt
     saida = []
+    alturas: dict[str, tuple[float, float]] = {}
     for viga in pavimento.vigas:
         v = pt.resolver(viga, pavimento.id, 1)
         pontos = tuple((float(x), float(y)) for x, y in v.pontos)
@@ -195,11 +196,146 @@ def _figuras_vigas(pavimento, camada: str) -> list[Figura]:
         if v.deslocamento_titulo is not None:          # título movido pelo usuário (grip): fica onde ele pôs
             posicao = (posicao[0] + v.deslocamento_titulo[0], posicao[1] + v.deslocamento_titulo[1])
         dimensao = f"{_cm(v.b)}/{_cm(v.h)}"
+        alturas[viga.id] = (-v.dfs - v.h, -v.dfs)
         saida.append(Figura(viga.id, "Viga", viga.nome, faixas, camada=camada, eixo=pontos, titulo=viga.nome,
                             dimensao=dimensao, desnivel=-v.dfs if abs(v.dfs) > pg.TOL else None,
                             posicao_rotulo=posicao, angulo_rotulo=angulo, ancora_rotulo=ancora,
                             titulo_movido=v.deslocamento_titulo is not None))
+    contornos = acabamento_dos_encontros([(f.elemento_id, f.eixo, f.contornos, alturas[f.elemento_id]) for f in saida],
+                                         pilares)
+    return [replace(f, contornos=contornos.get(f.elemento_id, f.contornos)) for f in saida]
+
+
+def _prolongar(faixa: Sequence[Ponto], a: Ponto, b: Ponto, no_inicio: float, no_fim: float) -> tuple[Ponto, ...]:
+    """A faixa do trecho a→b esticada `no_inicio` antes de a e `no_fim` depois de b, na direção do eixo."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    comp = math.hypot(dx, dy)
+    ux, uy = dx / comp, dy / comp
+    saida = []
+    for c in faixa:
+        t = (c[0] - a[0]) * ux + (c[1] - a[1]) * uy
+        d = -no_inicio if t < comp / 2 else no_fim
+        saida.append((c[0] + ux * d, c[1] + uy * d))
+    return tuple(saida)
+
+
+def _alcance(faixa: Sequence[Ponto], p: Ponto, u: Ponto, direcao: Ponto) -> float:
+    """Até onde, a partir de p e na direção u, vai a faixa do trecho que chega (a face de fora dele). Trecho quase
+    paralelo (continuação em linha reta, menos de ~6°): nada a esticar."""
+    if abs(u[0] * direcao[1] - u[1] * direcao[0]) < 0.1:
+        return 0.0
+    return max(0.0, max((c[0] - p[0]) * u[0] + (c[1] - p[1]) * u[1] for c in faixa))
+
+
+def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = ()) -> dict[str, tuple[tuple[Ponto, ...], ...]]:
+    """Acabamento dos encontros de vigas sem pilar em planta (pedido do Eng. Rodrigo de 09/11/2026, com o recorte
+    do 3D do J.1n). `vigas` = [(id, eixo, faixas por trecho, (fundo, topo))]. Devolve id → contornos desenhados:
+
+    - canto em L (ponta com ponta) e vértice da própria polilinha: cada trecho se estica até a face de fora do outro,
+      e o canto de fora fica fechado (sem o dente de b/2 × b/2);
+    - os trechos da mesma viga viram um contorno só (sem linha interna nos vértices);
+    - a viga de prioridade menor perde a parte coberta pela outra: em T, a que chega para na face da que segue; no
+      L, ganha a que contém a outra em altura e, com a mesma altura, a primeira na ordem dos IDs (como no 3D,
+      `geometria.encontros`). Faixas de altura que não se contêm (viga invertida) ficam como estão;
+    - a seção dos `pilares` (contornos em planta; a planta passa só os que passam ou morrem no nível) corta as
+      vigas: pilar > viga, como no 3D. Viga toda coberta fica com o desenho de antes (o recorte vazio não apaga).
+
+    Só desenho: os sólidos e o modelo analítico não mudam (ADR-0006). Diferença e união pelo Clipper (pyclipper,
+    MIT), em micrômetros."""
+    import pyclipper
+    from estructo.geometria.encontros import ESCALA
+    pontas = {}                      # id → [(ponto, direção para fora)]
+    for ident, eixo, _faixas, _alt in vigas:
+        if len(eixo) >= 2:
+            pontas[ident] = [(eixo[0], _unitario(eixo[0], eixo[1])), (eixo[-1], _unitario(eixo[-1], eixo[-2]))]
+    esticadas: dict[str, list[tuple[Ponto, ...]]] = {}
+    recebe: dict[str, set[str]] = {}            # id → vigas que chegam nela em T (ela ganha)
+    originais = {ident: _caixa_de(faixas) for ident, _e, faixas, _alt in vigas}   # pré-filtro (desempenho)
+    for ident, eixo, faixas, _alt in vigas:
+        trechos = [(a, b) for a, b in zip(eixo, eixo[1:]) if math.hypot(b[0] - a[0], b[1] - a[1]) > pg.TOL]
+        if len(trechos) != len(faixas):
+            esticadas[ident] = list(faixas)
+            continue
+        novas = []
+        for k, ((a, b), faixa) in enumerate(zip(trechos, faixas)):
+            u_ini, u_fim = _unitario(b, a), _unitario(a, b)        # para fora, no início e no fim do trecho
+            ini = _alcance(faixas[k - 1], a, u_ini, _unitario(*trechos[k - 1])) if k > 0 else 0.0
+            fim = _alcance(faixas[k + 1], b, u_fim, _unitario(*trechos[k + 1])) if k + 1 < len(faixas) else 0.0
+            for outro, eixo2, faixas2, _a2 in vigas:
+                if outro == ident or not _tocam(originais[outro], originais[ident]):
+                    continue
+                for ponta, u, primeiro in ((a, u_ini, True), (b, u_fim, False)):
+                    if (primeiro and k > 0) or (not primeiro and k + 1 < len(faixas)):
+                        continue
+                    toca = [j for j, (q, _u) in enumerate(pontas.get(outro, ())) if math.dist(ponta, q) <= TOL_NO]
+                    if toca:                                      # L: até a face de fora do trecho que chega
+                        j = 0 if toca[0] == 0 else len(faixas2) - 1
+                        alc = _alcance(faixas2[j], ponta, u, pontas[outro][toca[0]][1])
+                        if primeiro:
+                            ini = max(ini, alc)
+                        else:
+                            fim = max(fim, alc)
+                    elif _no_eixo(ponta, eixo2, TOL_NO) is not None:
+                        recebe.setdefault(outro, set()).add(ident)    # T: a outra recebe
+            novas.append(_prolongar(faixa, a, b, max(ini, 0.0), max(fim, 0.0)))
+        esticadas[ident] = novas
+    alturas = {ident: alt for ident, _e, _f, alt in vigas}
+    ordem = [ident for ident, *_ in vigas]
+    posicao = {ident: k for k, ident in enumerate(ordem)}
+    caixas = {ident: _caixa_de(cs) for ident, cs in esticadas.items()}
+
+    def ganha(x: str, y: str) -> bool:
+        """x corta y no desenho."""
+        if y in recebe.get(x, set()):
+            return True
+        if x in recebe.get(y, set()):
+            return False
+        (fx, tx), (fy, ty) = alturas[x], alturas[y]
+        x_contem = fx <= fy + 1e-6 and tx >= ty - 1e-6
+        y_contem = fy <= fx + 1e-6 and ty >= tx - 1e-6
+        if x_contem and y_contem:
+            return posicao[x] < posicao[y]
+        return x_contem
+
+    def inteiro(c):
+        return [(round(x * ESCALA), round(y * ESCALA)) for x, y in c]
+
+    saida = {}
+    for ident in ordem:
+        pc = pyclipper.Pyclipper()
+        for c in esticadas[ident]:
+            pc.AddPath(inteiro(c), pyclipper.PT_SUBJECT, True)
+        cortes = [c for outro in ordem if outro != ident and _tocam(caixas[outro], caixas[ident])
+                  and ganha(outro, ident) for c in esticadas[outro]]
+        cortes += [c for c in pilares if len(c) >= 3 and _tocam(_caixa_de([c]), caixas[ident])]
+        for c in cortes:
+            pc.AddPath(inteiro(c), pyclipper.PT_CLIP, True)
+        try:
+            tipo = pyclipper.CT_DIFFERENCE if cortes else pyclipper.CT_UNION
+            resultado = pc.Execute(tipo, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+        except pyclipper.ClipperException:
+            continue
+        aneis = [tuple((x / ESCALA, y / ESCALA) for x, y in r) for r in resultado]
+        aneis = [r for r in aneis if len(r) >= 3 and abs(pg.area_assinada(r)) > 1e-8]
+        if aneis:
+            saida[ident] = tuple(aneis)
     return saida
+
+
+def _caixa_de(contornos) -> tuple[float, float, float, float]:
+    xs = [p[0] for c in contornos for p in c]
+    ys = [p[1] for c in contornos for p in c]
+    return (min(xs), min(ys), max(xs), max(ys)) if xs else (0.0, 0.0, 0.0, 0.0)
+
+
+def _tocam(a, b, folga: float = 1e-3) -> bool:
+    return a[0] - folga < b[2] and b[0] - folga < a[2] and a[1] - folga < b[3] and b[1] - folga < a[3]
+
+
+def _unitario(de: Ponto, para: Ponto) -> Ponto:
+    dx, dy = para[0] - de[0], para[1] - de[1]
+    n = math.hypot(dx, dy) or 1.0
+    return (dx / n, dy / n)
 
 
 DISTANCIA_CHAMADA_MM = 5.0   # mm de papel: título movido mais longe que isso do elemento ganha linha de chamada
@@ -369,8 +505,10 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     for camada, viz in vizinhos_do_pavimento(edificio, pavimento_id, vizinhos):
         saida += _figuras_lajes(viz, camada) + _figuras_vigas(viz, camada)
     saida += _figuras_lajes(pavimento, "ativo") + _figuras_bordos(pavimento, "ativo")
-    vigas = _figuras_vigas(pavimento, "ativo")
     pilares = _figuras_pilares(edificio, pavimento)
+    # só o pilar que chega ao nível (passa ou morre) cruza a viga; o que nasce começa em cima dela (como no 3D)
+    vigas = _figuras_vigas(pavimento, "ativo", [f.contornos[0] for f in pilares
+                                                 if f.contornos and f.situacao in ("passa", "morre")])
     vigas = [replace(f, apoios=apoios_da_viga(f, vigas, pilares)) for f in vigas]
     return saida + vigas + pilares
 

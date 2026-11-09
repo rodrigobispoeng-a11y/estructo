@@ -288,3 +288,20 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   seleção aparece opaco mesmo num pavimento esmaecido; no oculto, some.
 - Resolve com: o Eng. Rodrigo diz se prefere todos os outros esmaecidos (em vez de ocultos), mais de um vizinho, e
   se o isolado deve mostrar os pilares que chegam ao piso.
+
+## D-27 — O que o clique no 3D escolhe e como ocultar, isolar e transparência se combinam (hipótese adotada)
+- Data: 09/11/2026. Item: I.4 (seleção por buffer de IDs, ocultar, isolar, transparência).
+- O planejamento pede seleção por buffer de IDs, ocultar, isolar e transparência, sem dizer como se combinam.
+- Hipótese adotada (`estructo/cena3d.py`, `estructo_ui/vista3d/renderer_vtk.py`):
+  - o clique passa pelos pavimentos esmaecidos (são contexto) e escolhe o elemento normal que está atrás; elemento
+    transparente num pavimento normal continua escolhível (como no Revit);
+  - sem acerto no pixel, vale o elemento mais perto num raio de 5 px; acerto no próprio pixel sempre vence;
+  - ocultar e isolar tiram o elemento da seleção; isolar não mostra o que estava oculto; "mostrar tudo" desfaz o
+    ocultar e o isolar e mantém a transparência;
+  - elemento criado durante um isolamento fica escondido até "mostrar tudo"; elemento que volta pelo desfazer volta
+    oculto se estava oculto;
+  - num pavimento esmaecido a transparência não muda nada (já está translúcido);
+  - elemento escondido não entra na seleção, nem vindo da árvore (hipótese conservadora: nada selecionado fica
+    invisível); trocar de edifício zera ocultar, isolar e transparência; apagar o último isolado desfaz o isolamento.
+- Resolve com: o Eng. Rodrigo diz se o clique deve escolher também o esmaecido e se o elemento novo deve aparecer
+  mesmo com isolamento.

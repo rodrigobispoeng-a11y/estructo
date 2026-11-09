@@ -6,6 +6,24 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — I.4a: escolha por buffer de IDs, ocultar, isolar, transparência e caixa de corte (sem tela)
+- `RendererVTK.escolher(x, y, raio)`: `vtkHardwareSelector` por triângulo, com o índice do prisma em cada célula do
+  lote. Respeita o corte (os planos dos mappers entram no desenho dos IDs), o modo e o ocultar. Sem acerto no pixel,
+  vale o mais perto num raio de 5 px (barra fina). Arestas e esmaecidos ficam fora só durante a captura, porque o
+  seletor do VTK 9.5.2 desenha todo ator visível, pickable ou não.
+- `Cena3D`: `ocultar`, `isolar`, `mostrar_tudo`, `definir_transparencia`, `escondidos()`, e `CaixaCorte` (seis
+  planos para dentro). O renderer recebe `definir_visibilidade(escondidos, transparentes)` e refaz só os lotes com
+  elementos que mudaram; os transparentes vão para um lote à parte com 35 % de opacidade. Hipóteses em D-27.
+- Testes com oráculo geométrico na vista de topo: pilar, viga sobre a laje, laje, furo vazio, barra fina pelo raio,
+  corte horizontal, ocultar, esmaecido, isolar, caixa de corte (filtro pela caixa envolvente com as cotas calculadas
+  no comentário).
+- Revisão 1 aprovada com achados médios corrigidos: trocar de edifício zera ocultar, isolar e transparência; apagar o
+  último isolado desfaz o isolamento; o realce da seleção não pega o clique (o esmaecido selecionado não tapa o normal
+  atrás); seleção ignora escondidos; teste com duas barras finas no raio. Pendente para o I.5: medir o clique (até 81
+  `GenerateSelection` com raio 5) contra a meta de seleção.
+- Suíte no notebook depois do PR #78: 1015 passaram, 1 pulado (D-09). As capturas com OpenGL real não foram feitas,
+  porque abririam a janela na tela; ficam para quando o Eng. Rodrigo liberar.
+
 ## 09/11/2026 — I.3b: vista 3D no shell
 - `estructo_ui/vista3d/widget.py`: `Vista3D` (VTK no Qt) com barra de modo (pavimento isolado, vizinhos
   esmaecidos, edifício inteiro), vistas padrão (topo, frente, trás, esquerda, direita, isométrica), perspectiva ou

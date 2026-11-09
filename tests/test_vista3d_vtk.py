@@ -134,3 +134,131 @@ def test_selecao_mantem_furos_e_some_no_pavimento_oculto(renderer):
     cena.definir_modo("isolado", tipo.id)                          # laje do térreo fica oculta
     renderer.atualizar()
     assert renderer.lote_selecao.prismas == {} and renderer.lote_selecao.solido is None
+
+
+# --- I.4: escolha por buffer de IDs, ocultar, transparência, caixa de corte ------------------------
+def _tela(renderer, ponto):
+    """Pixel (x, y) do VTK de um ponto do mundo."""
+    ren = renderer.ren
+    ren.SetWorldPoint(*ponto, 1.0)
+    ren.WorldToDisplay()
+    x, y, _ = ren.GetDisplayPoint()
+    return int(round(x)), int(round(y))
+
+
+def _cena_topo(renderer):
+    """Vista de topo ortogonal do edifício de teste. Em planta: pilar 0,2 × 0,4 centrado em (1; 2); viga V1 com
+    trecho 1 de (0; 0) a (4; 0) e trecho 2 de (4; 0) a (4; 3), largura 0,14; laje 5 × 4 com furo 1..2 × 1..2 e abertura
+    3..4 × 1..3; ponto (4,03; 1,5) fica sobre o trecho 2 da viga e sobre a laje (fora da abertura)."""
+    e = _edificio()
+    cena = Cena3D(renderer)
+    cena.carregar(e)
+    c = cena.vista_padrao("topo")
+    cena.camera = Camera(c.alvo, c.posicao, c.cima, True, c.campo_visao, 6.0)   # 6 m na altura de 200 px
+    renderer.definir_camera(cena.camera)
+    renderer.desenhar()
+    tipo = sorted(e.pavimentos, key=lambda p: p.cota)[1]
+    return e, cena, e.pilares[0].id, tipo.vigas[0].id, e.pavimentos[0].lajes[0].id
+
+
+def test_escolha_por_id_no_pixel_e_no_furo(renderer):
+    e, cena, pilar, viga, laje = _cena_topo(renderer)
+    assert renderer.escolher(*_tela(renderer, (1.0, 2.0, 0.0)), raio=0) == pilar
+    assert renderer.escolher(*_tela(renderer, (4.03, 1.5, 0.0)), raio=0) == viga     # viga por cima da laje
+    assert renderer.escolher(*_tela(renderer, (4.6, 3.6, 0.0)), raio=0) == laje
+    assert renderer.escolher(*_tela(renderer, (1.5, 1.5, 0.0)), raio=0) is None      # centro do furo da laje
+    assert renderer.escolher(-5, -5) is None
+
+
+def test_barra_fina_achada_pelo_raio_e_a_mais_perto_ganha(renderer):
+    e, cena, pilar, viga, laje = _cena_topo(renderer)
+    xa, _ = _tela(renderer, (0.0, 0.0, 0.0))
+    xb, _ = _tela(renderer, (1.0, 0.0, 0.0))
+    px_por_m = xb - xa
+    assert px_por_m > 20                                       # escala da vista: 0,07 m da meia largura ≥ 1 px
+    # clique 3 px abaixo da face y = −0,07 da viga, fora da laje (que começa em y = 0): sem acerto no pixel
+    x, y = _tela(renderer, (2.5, -0.07, 0.0))
+    assert renderer.escolher(x, y - 3, raio=0) is None
+    assert renderer.escolher(x, y - 3, raio=5) == viga
+    # entre a viga (trecho 2, face x = 4,07) e nada à direita até a laje acabar em x = 5: clique sobre a laje perto
+    # da viga fica na laje (acerto no próprio pixel vence o vizinho)
+    xv, yv = _tela(renderer, (4.07, 3.5, 0.0))
+    assert renderer.escolher(xv + 3, yv, raio=5) == laje
+
+
+def test_escolha_respeita_corte_ocultar_modo_e_transparencia(renderer):
+    e, cena, pilar, viga, laje = _cena_topo(renderer)
+    ponto = _tela(renderer, (4.03, 1.5, 0.0))
+    # corte horizontal mantendo z ≤ 2,0: a viga (2,40 a 2,90) sai; o clique passa à laje
+    cena.cortar(PlanoCorte((0.0, 0.0, 2.0), (0.0, 0.0, -1.0)))
+    renderer.desenhar()
+    assert renderer.escolher(*ponto, raio=0) == laje
+    cena.cortar(None)
+    cena.definir_transparencia([viga])                          # transparente continua escolhível
+    renderer.desenhar()
+    assert renderer.escolher(*ponto, raio=0) == viga
+    cena.ocultar([viga])
+    renderer.desenhar()
+    assert renderer.escolher(*ponto, raio=0) == laje
+    cena.mostrar_tudo()
+    terreo = sorted(e.pavimentos, key=lambda p: p.cota)[0]
+    cena.definir_transparencia([viga], False)
+    cena.definir_modo("vizinhos", terreo.id)                     # viga do tipo esmaecida: o clique passa (D-27)
+    renderer.desenhar()
+    assert renderer.escolher(*ponto, raio=0) == laje
+    cena.definir_transparencia([viga])                          # transparente num pavimento esmaecido também passa
+    renderer.desenhar()
+    assert renderer.escolher(*ponto, raio=0) == laje
+    cena.definir_modo("edificio", None)
+    cena.isolar([pilar])
+    renderer.desenhar()
+    assert renderer.escolher(*ponto, raio=5) is None
+    assert renderer.escolher(*_tela(renderer, (1.0, 2.0, 0.0)), raio=0) == pilar
+
+
+def test_visibilidade_refaz_so_os_lotes_afetados_e_caixa_de_corte(renderer):
+    from estructo.cena3d import CaixaCorte
+    e, cena, pilar, viga, laje = _cena_topo(renderer)
+    assert renderer.atualizar() == 0
+    cena.ocultar([viga])
+    assert renderer.atualizar() == 1                            # só o lote da viga no tipo
+    assert renderer.lotes[next(k for k in renderer.lotes if k[1] == "Viga")].solido is None
+    cena.definir_transparencia([laje])
+    assert renderer.atualizar() == 1                            # só o lote da laje do térreo
+    assert set(renderer.lote_transparente.prismas) == {p.id for p in cena.por_elemento[laje]}
+    assert renderer.lote_transparente.solido.GetProperty().GetOpacity() == pytest.approx(0.35)
+    cena.cortar(CaixaCorte((0.0, 0.0, -1.0), (5.0, 4.0, 2.0)))
+    for lote in (*renderer.lotes.values(), renderer.lote_transparente):
+        if lote.solido is not None:
+            assert lote.solido.GetMapper().GetClippingPlanes().GetNumberOfItems() == 6
+    renderer.desenhar()
+
+
+def test_entre_duas_barras_finas_no_raio_a_mais_perto_ganha(renderer):
+    """Segunda viga paralela no tipo, de (0; −0,5) a (4; −0,5), faces em y −0,57 e −0,43; a V1 tem a face de baixo em
+    y −0,07. Vão livre de 0,36 m (12 px com 6 m em 200 px): clique 2 px abaixo da V1 fica a ~10 px da outra."""
+    e = _edificio()
+    tipo = sorted(e.pavimentos, key=lambda p: p.cota)[1]
+    from estructo.modelo.elementos import Viga
+    v2 = Viga("V2", b=0.14, h=0.50, dfs=0.10, pontos=[(0.0, -0.5), (4.0, -0.5)])
+    tipo.vigas.append(v2)
+    cena = Cena3D(renderer)
+    cena.carregar(e)
+    c = cena.vista_padrao("topo")
+    cena.camera = Camera(c.alvo, c.posicao, c.cima, True, c.campo_visao, 6.0)
+    renderer.definir_camera(cena.camera)
+    renderer.desenhar()
+    v1 = tipo.vigas[0].id
+    x, y1 = _tela(renderer, (2.5, -0.07, 0.0))
+    _, y2 = _tela(renderer, (2.5, -0.43, 0.0))
+    assert y1 - y2 >= 10
+    assert renderer.escolher(x, y1 - 2, raio=0) is None
+    assert renderer.escolher(x, y1 - 2, raio=12) == v1
+    assert renderer.escolher(x, y2 + 2, raio=12) == v2.id
+    # V1 selecionada num pavimento esmaecido: o realce não pega o clique (D-27)
+    cena.selecionar([v1])
+    terreo = sorted(e.pavimentos, key=lambda p: p.cota)[0]
+    cena.definir_modo("vizinhos", terreo.id)
+    renderer.desenhar()
+    assert renderer.lote_selecao.solido is not None
+    assert renderer.escolher(*_tela(renderer, (2.5, 0.0, 0.0)), raio=0) == e.pavimentos[0].lajes[0].id

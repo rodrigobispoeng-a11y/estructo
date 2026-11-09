@@ -263,3 +263,54 @@ def test_intercalado_com_alterar_valor_no_qundostack(qapp, ctx):
     while pilha.canRedo():
         pilha.redo()
     assert (v1.pontos[0], v1.b, v1.h) == ((1.0, 0.0), 0.30, 0.80)
+
+
+# --- J.1k: copiar/aplicar propriedades e ponto fixo do pilar (PLA-38, PLA-42) ---------------------------------
+def _edificio_pilares():
+    from tools.exemplo_3d import edificio_exemplo
+    return edificio_exemplo()
+
+
+def test_aplicar_propriedades_entre_pilares_e_recusa_tipo_diferente():
+    e = _edificio_pilares()
+    tipo = next(p for p in e.pavimentos if p.nome == "Tipo")
+    origem, alvo = e.pilares[5], e.pilares[0]
+    origem.fck, origem.revestimento = 40.0, 0.02
+    origem.insercao, alvo.angulo = "Canto 1", 1.5707963267948966      # revisão M1: ângulo e ponto fixo não vão
+    pos = (alvo.x, alvo.y, alvo.nome, alvo.angulo, alvo.insercao)
+    dif = cmd.aplicar_propriedades(e, origem.id, [alvo.id, origem.id])
+    assert [x.id for x in dif.alterados] == [alvo.id]                    # a própria origem não entra
+    cmd.aplicar(e, dif)
+    assert (alvo.fck, alvo.revestimento) == (40.0, 0.02)
+    assert (alvo.x, alvo.y, alvo.nome, alvo.angulo, alvo.insercao) == pos   # posição, giro, ponto fixo e nome ficam
+    so = {lc.pavimento_id: (lc.b, lc.h) for lc in origem.lances}
+    assert all((lc.b, lc.h) == so[lc.pavimento_id] for lc in alvo.lances if lc.pavimento_id in so)
+    cmd.reverter(e, dif)
+    assert alvo.fck != 40.0
+    with pytest.raises(cmd.ComandoRecusado):
+        cmd.aplicar_propriedades(e, origem.id, [tipo.vigas[0].id])
+
+
+def test_ponto_fixo_mantem_o_pilar_e_o_canto_parado():
+    from estructo.geometria.solidos import retangulo_pilar
+    e = _edificio_pilares()
+    p = e.pilares[0]
+    pav = p.lances[0].pavimento_id
+    p.x, p.y, p.angulo, p.insercao = 0.0, 0.0, 0.0, "Centro"
+    for lc in p.lances:
+        lc.b, lc.h = 0.20, 0.40
+    antes = sorted(retangulo_pilar(p.x, p.y, 0.20, 0.40, p.angulo, p.insercao))
+    cmd.aplicar(e, cmd.fixar_canto_pilar(e, p.id, "Canto 1", pav))
+    # manual: canto 1 (x e y locais mínimos) de um 20 × 40 centrado na origem = (−0,10; −0,20)
+    assert (p.x, p.y, p.insercao) == (pytest.approx(-0.10), pytest.approx(-0.20), "Canto 1")
+    depois = sorted(retangulo_pilar(p.x, p.y, 0.20, 0.40, p.angulo, p.insercao))
+    assert [c for q in depois for c in q] == pytest.approx([c for q in antes for c in q])
+    # a seção cresce para 30 × 60 e o canto 1 continua em (−0,10; −0,20)
+    assert min(retangulo_pilar(p.x, p.y, 0.30, 0.60, p.angulo, p.insercao)) == (pytest.approx(-0.10), pytest.approx(-0.20))
+    # girado 90°: o x local aponta para o +y global; canto 3 (+b/2; +h/2) local = (0,10; 0,20) → global (−0,20; 0,10)
+    import math
+    p.x, p.y, p.angulo, p.insercao = 0.0, 0.0, math.pi / 2, "Centro"
+    cmd.aplicar(e, cmd.fixar_canto_pilar(e, p.id, "Canto 3", pav))
+    assert (p.x, p.y) == (pytest.approx(-0.20), pytest.approx(0.10))
+    cmd.aplicar(e, cmd.fixar_canto_pilar(e, p.id, "Centro", pav))       # tira o ponto fixo sem mover
+    assert (p.x, p.y, p.insercao) == (pytest.approx(0.0, abs=1e-12), pytest.approx(0.0, abs=1e-12), "Centro")

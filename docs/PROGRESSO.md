@@ -6,6 +6,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.1k: menu do botão direito e ponto fixo do pilar (PLA-38, PLA-42)
+- Botão direito na planta, sem comando: sobre um elemento fora da seleção, seleciona só ele; com seleção, abre o menu
+  Propriedades, Mover (F4) e Copiar (Ctrl+Shift+C) desligados até o J.2d, Apagar, Copiar propriedades e Aplicar
+  propriedades; num canto de pilar (até 8 px), Ponto fixo neste vértice; pilar com canto fixo, Tirar ponto fixo.
+  Com comando ativo o botão direito fica para a confirmação (J.2e).
+- Copiar/Aplicar propriedades (`comandos.aplicar_propriedades`): leva tudo menos identidade, posição e geometria em
+  planta, ligações e desenho (`FORA_DA_COPIA`); do pilar vai a seção das plantas em comum. Só entre elementos do
+  mesmo tipo (tipos diferentes: recusado), numa ação do modelo.
+- Ponto fixo (`comandos.fixar_canto_pilar`): o canto vira o ponto de inserção e x;y passam a ser a posição dele, com
+  a seção da planta ativa; o pilar não se move e, daí em diante, mudar seção ou ângulo deixa esse canto parado. Um
+  só por pilar (é o ponto de inserção). A planta marca o canto com uma bandeira vermelha.
+- Testes: `test_aplicar_propriedades_entre_pilares_e_recusa_tipo_diferente`,
+  `test_ponto_fixo_mantem_o_pilar_e_o_canto_parado` (oráculo manual, também girado 90°),
+  `test_botao_direito_menu_propriedades_e_ponto_fixo`. Captura `docs/capturas/J.1k-ponto-fixo.png`.
+- Pendências: menu do botão direito no 3D (lá o botão direito é o pan); com seções diferentes por planta, fixar o
+  canto pela seção da planta ativa desloca a seção das outras plantas (o ponto de inserção é um só).
+
 ## 09/11/2026 — J.1j: grip em todos os títulos e linha de chamada (PLA-37)
 - Pilar e laje ganharam `deslocamento_titulo` (como a viga desde o J.1g), com a mesma validação
   (`problemas_do_titulo`) e lidos do arquivo como par. O grip aparece no título do único pilar, viga ou laje

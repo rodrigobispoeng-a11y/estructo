@@ -739,6 +739,7 @@ class JanelaPrincipal(QMainWindow):
         planta.snapsMudaram.connect(lambda ligados: self.capturas["Ortog."].setChecked("Ortogonal" in ligados))
         planta.rotuloMovido.connect(lambda ident, desl, p=planta: self._mover_titulo(p, ident, desl))
         planta.apagarPedido.connect(self.apagar_selecao)
+        planta.menuPedido.connect(lambda gpos, ident, canto, p=planta: self.menu_da_planta(p, ident, canto).popup(gpos))
         planta.caixaSelecionou.connect(lambda ids, aditivo: self._selecionar_do_3d(
             (self._selecao_3d | frozenset(ids)) if aditivo else frozenset(ids)))
         planta.corteDesenhado.connect(lambda a, b, tipo, h, p=planta: self._criar_corte(p, a, b, tipo, h))
@@ -1129,6 +1130,102 @@ class JanelaPrincipal(QMainWindow):
         e = self._edificio_de_trabalho()
         pav = self.pavimento_atual if e is not None and any(p.id == self.pavimento_atual for p in e.pavimentos) else None
         return e, pav
+
+    # --- menu do botão direito (J.1k, PLA-38 e PLA-42) -----------------------------------------
+    def menu_da_planta(self, planta, ident: str, canto: str = "") -> QMenu:
+        """Menu da seleção na planta: Propriedades, Mover, Copiar, Apagar, Copiar e Aplicar propriedades e, num canto
+        de pilar, o Ponto fixo. Mover e Copiar entram com o J.2d (aparecem desligados)."""
+        from estructo.modelo import comandos as cm
+        menu = QMenu(self)
+        menu.setObjectName("menuPlanta")
+        sel = [i for i in self._selecao_3d if i]
+        e = self._edificio_de_trabalho()
+
+        def tipo_de(i):
+            try:
+                return cm.localizar(e, i)[0]
+            except (KeyError, LookupError, cm.ComandoRecusado):
+                return None
+        tipos = {tipo_de(i) for i in sel} if e is not None else set()
+        propriedades = menu.addAction("Propriedades", self._mostrar_propriedades)
+        propriedades.setEnabled(bool(sel))
+        menu.addSeparator()
+        for rotulo, atalho in (("Mover", "F4"), ("Copiar", "Ctrl+Shift+C")):
+            acao = menu.addAction(f"{rotulo}\t{atalho}")
+            acao.setEnabled(False)
+            acao.setToolTip("Em construção (J.2d)")
+        menu.addAction("Apagar\tDelete", self.apagar_selecao).setEnabled(bool(sel))
+        menu.addSeparator()
+        copiar = menu.addAction("Copiar propriedades", lambda: self._copiar_propriedades(sel[0], tipo_de(sel[0])))
+        copiar.setEnabled(len(sel) == 1 and None not in tipos)
+        origem = self._propriedades_copiadas
+        aplicar = menu.addAction("Aplicar propriedades", self.aplicar_propriedades)
+        aplicar.setEnabled(bool(origem) and bool(sel) and tipos == {origem[1]} and sel != [origem[0]])
+        if origem:
+            aplicar.setToolTip(f"De {origem[2]} ({origem[1].lower()})")
+        pilar = next((p for p in e.pilares if p.id == ident), None) if e is not None else None
+        if pilar is not None:
+            menu.addSeparator()
+            if canto:
+                menu.addAction("Ponto fixo neste vértice",
+                               lambda: self._fixar_canto(planta, pilar.id, canto)).setObjectName("pontoFixo")
+            if pilar.insercao != "Centro":
+                menu.addAction("Tirar ponto fixo", lambda: self._fixar_canto(planta, pilar.id, "Centro"))
+        return menu
+
+    _propriedades_copiadas: tuple | None = None       # (ID, tipo, nome) da origem do Copiar propriedades
+
+    def _mostrar_propriedades(self) -> None:
+        self.painel_propriedades.show()
+        self.painel_propriedades.raise_()
+
+    def _copiar_propriedades(self, ident: str, tipo: str | None) -> None:
+        from estructo.modelo import comandos as cm
+        e = self._edificio_de_trabalho()
+        if e is None or tipo is None:
+            return
+        nome = cm.localizar(e, ident)[3].nome
+        self._propriedades_copiadas = (ident, tipo, nome)
+        self.statusBar().showMessage(f"Propriedades de {nome} copiadas: selecione outros e Aplicar propriedades", 5000)
+
+    def aplicar_propriedades(self) -> bool:
+        """Leva as propriedades copiadas à seleção (só do mesmo tipo), numa ação do modelo (Ctrl+Z desfaz)."""
+        from estructo.modelo import comandos as cm
+        e = self._edificio_de_trabalho()
+        if e is None or self._propriedades_copiadas is None:
+            return False
+        try:
+            dif = cm.aplicar_propriedades(e, self._propriedades_copiadas[0], [i for i in self._selecao_3d if i])
+        except (cm.ComandoRecusado, KeyError, LookupError) as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        if dif.vazia:
+            self.statusBar().showMessage("Nada a aplicar: as propriedades já são iguais", 4000)
+            return False
+        if self._executar_dominio(dif):
+            self.statusBar().showMessage(f"Propriedades de {self._propriedades_copiadas[2]} aplicadas em "
+                                         f"{len(dif.alterados)} elemento(s)", 5000)
+            self._selecionar_do_3d(self._selecao_3d)         # o inspector relê os valores
+            return True
+        return False
+
+    def _fixar_canto(self, planta, pilar_id: str, canto: str) -> bool:
+        from estructo import planta as pl
+        from estructo.modelo import comandos as cm
+        e = planta.edificio
+        pilar = next((p for p in e.pilares if p.id == pilar_id), None) if e is not None else None
+        sit = pl.situacao_do_pilar(e, pilar, planta.pavimento_ativo) if pilar is not None else None
+        pavimento = sit[1].id if sit is not None else planta.pavimento_ativo     # o lance que a planta mostra (revisão m1)
+        try:
+            dif = cm.fixar_canto_pilar(e, pilar_id, canto, pavimento)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        if canto != "Centro":
+            self.statusBar().showMessage("Ponto fixo: o pilar fica alinhado por este canto em todas as plantas", 5000)
+        return True
 
     def apagar_selecao(self) -> bool:
         """Delete: apaga do modelo os elementos selecionados, como ação do modelo (Ctrl+Z desfaz). Quem depende deles

@@ -43,6 +43,7 @@ class OpcaoEscolha:
 
 # alinhamento e inserção com os mesmos nomes do modelo (estructo.modelo.elementos, MOD-10 e MOD-11)
 REFERENCIAS_VIGA = (("Eixo", "eixo"), ("Face inferior", "inferior"), ("Face superior", "superior"))
+CAPTURA_VIGA = tuple((nome, nome) for nome in ("Vértice", "Meio da face", "Desligada"))   # PLA-46
 INSERCAO_PILAR = tuple((nome, nome) for nome in ("Centro", "Canto 1", "Canto 2", "Canto 3", "Canto 4"))
 
 # 3.6: Viga (tipo, b × h pela seção, DFS, referência, carga linear); Pilar (tipo, ângulo, inserção);
@@ -53,6 +54,7 @@ OPCOES_DO_COMANDO: dict[str, tuple[OpcaoNumerica | OpcaoEscolha, ...]] = {
         OpcaoNumerica("dfs", "DFS", "dimensao_secao", 0.0),
         OpcaoEscolha("referencia", "Referência", REFERENCIAS_VIGA),
         OpcaoNumerica("carga", "Carga linear", "forca_por_comprimento", 0.0, minimo=0.0),
+        OpcaoEscolha("captura", "Captura no pilar", CAPTURA_VIGA),
     ),
     "modelagem.pilar": (
         OpcaoEscolha("secao", "Seção", fonte=FONTE_SECOES),
@@ -136,6 +138,11 @@ class BarraOpcoes(QFrame):
         primeiro = next(iter(self.campos.values()), None)
         if primeiro is not None:
             primeiro.setFocus()
+
+    def guardar(self) -> None:
+        """Lembra os valores atuais do comando (o próximo comando igual começa com eles)."""
+        if self.ativo:
+            self._guardados[self.comando] = self.valores()
 
     def valores(self) -> dict[str, Any]:
         return {chave: campo.valor() for chave, campo in self.campos.items()}

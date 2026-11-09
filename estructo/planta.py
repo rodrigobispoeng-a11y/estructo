@@ -216,6 +216,31 @@ def canto_no_ponto(f: Figura, ponto: Ponto, raio: float) -> str:
     return f"Canto {k + 1}" if d <= raio and len(cantos) == 4 else ""
 
 
+CAPTURAS_NO_PILAR = ("Vértice", "Meio da face", "Desligada")
+
+
+def captura_no_pilar(figuras: Iterable[Figura], cursor: Ponto, raio: float, criterio: str = "Vértice"):
+    """Captura magnética da viga no pilar (PLA-46, pedido de 09/11/2026): o ponto mais perto do cursor, a até
+    `raio`, entre os vértices ("Vértice") ou os pontos médios das faces ("Meio da face") dos pilares do pavimento
+    ativo. Devolve `snaps.Snap` com o tipo "Vértice do pilar" ou "Meio da face", ou None."""
+    if criterio not in CAPTURAS_NO_PILAR[:2]:
+        return None
+    melhor, dmin = None, raio
+    for f in figuras:
+        if f.tipo != "Pilar" or f.camada != "ativo" or not f.contornos:
+            continue
+        c = f.contornos[0]
+        pontos = c if criterio == "Vértice" else [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                                                   for a, b in zip(c, list(c[1:]) + [c[0]])]
+        for q in pontos:
+            d = math.dist(q, cursor)
+            if d <= dmin:
+                melhor, dmin = q, d
+    if melhor is None:
+        return None
+    return snaps.Snap("Vértice do pilar" if criterio == "Vértice" else "Meio da face", (melhor[0], melhor[1]))
+
+
 def linha_de_chamada(f: Figura, limite: float) -> tuple[Ponto, Ponto] | None:
     """Linha de chamada do título movido (PLA-37, pedido de 09/11/2026): do ponto do título até o ponto mais perto
     do contorno do elemento, onde fica a seta; só quando o título foi movido pelo grip, está fora do elemento e a

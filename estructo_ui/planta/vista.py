@@ -27,11 +27,13 @@ from estructo import planta as pl
 from estructo import unidades as un
 from estructo.geometria import snaps as sn
 from estructo.geometria.poligonos import centroide as pg_centroide
+from estructo.geometria.solidos import retangulo_pilar
 from estructo_ui.tema import CORES
 
 SNAPS_PADRAO = ("Ponto", "Interseção")     # os mesmos marcados nas Capturas da barra de estado
 RAIO_CLIQUE_PX = 5
 RAIO_SNAP_PX = 10
+RAIO_IMA_PX = 14                               # px: captura magnética da viga no pilar (PLA-46)
 RAIO_CANTO_PX = 8                              # px: o botão direito a até isso de um canto do pilar oferece o Ponto fixo
 TIPOS_COM_GRIP = ("Pilar", "Viga", "Laje")     # PLA-37: títulos que se movem pelo grip (fundações quando existirem)
 GRIP_PX = 9                                    # lado do grip do título da viga (px de tela)
@@ -109,8 +111,13 @@ def _marcador(tipo: str) -> QPainterPath:
     """Símbolo do snap em pixels (o item ignora a escala da vista)."""
     c = QPainterPath()
     r = 6
-    if tipo == "Ponto":
+    if tipo in ("Ponto", "Vértice do pilar"):
         c.addRect(QRectF(-r, -r, 2 * r, 2 * r))
+    elif tipo == "Meio da face":                       # triângulo, como o ponto médio dos CADs
+        c.moveTo(0, -r)
+        c.lineTo(r, r)
+        c.lineTo(-r, r)
+        c.closeSubpath()
     elif tipo == "Interseção":
         c.moveTo(-r, -r)
         c.lineTo(r, r)
@@ -228,6 +235,12 @@ class _Canvas(QGraphicsView):
             self.dona.alternar_ortogonal()
         elif evento.key() == Qt.Key.Key_Escape:
             self.dona.cancelar()
+        elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando == "viga":
+            self.dona.concluir_viga()
+        elif evento.key() in (Qt.Key.Key_F2, Qt.Key.Key_F4) and self.dona.lancamento is not None:
+            self.dona.teclaLancamento.emit("F2" if evento.key() == Qt.Key.Key_F2 else "F4")
+        elif evento.key() == Qt.Key.Key_U and self.dona.comando == "viga":
+            self.dona.desfazer_ponto()
         elif evento.key() == Qt.Key.Key_Delete:
             self.dona.apagarPedido.emit()            # a janela apaga a seleção (ação do modelo, Ctrl+Z desfaz)
         elif evento.text() and (evento.text()[0].isdigit() or evento.text()[0] in "@-+.,"):
@@ -252,6 +265,9 @@ class VistaPlanta(QWidget):
     menuPedido = Signal(object, str, str)     # J.1k: botão direito na seleção: posição global, elemento, canto do pilar
     rotuloMovido = Signal(str, object)        # grip do título: ID da viga e o deslocamento novo (m) ou None (automático)
     pontoClicado = Signal(float, float)       # ponto (m) depois dos snaps, para os comandos de lançamento (J.2)
+    elementoLancado = Signal(str, object)     # J.2: "Pilar" com [ponto] ou "Viga" com os pontos do eixo (m)
+    teclaLancamento = Signal(str)             # J.2: F2 (ponto de inserção ou alinhamento) e F4 (gira o pilar 90°)
+    lancamentoEncerrado = Signal()            # J.2: Esc ou Selecionar saiu do lançamento
 
     def __init__(self, parent: QWidget | None = None, fundo_escuro: bool = False) -> None:
         super().__init__(parent)
@@ -439,6 +455,13 @@ class VistaPlanta(QWidget):
         self.marcador.setZValue(Z_MARCADOR)
         self.elastico = QGraphicsPathItem()           # linha do ponto base ao cursor
         self.elastico.setZValue(Z_MARCADOR)
+        self.previa = QGraphicsPathItem()             # J.2: prévia do pilar ou da viga no cursor
+        self.previa.setZValue(Z_MARCADOR)
+        self.previa.setData(1, "previa")
+        self.previa.setVisible(False)
+        self.lancamento: dict | None = None           # J.2: tipo e opções do elemento a lançar
+        self.fonte_lancamento = None                  # J.2: função que devolve as opções atuais (barra de opções)
+        self.pontos_viga: list[tuple[float, float]] = []
         self._escala = 40.0
         self.escala_vista = pl.ESCALA_VISTA_PADRAO     # N de 1:N: tamanho das anotações (hipótese D-32)
         self.canvas.setTransform(self.canvas.transform().fromScale(self._escala, -self._escala))
@@ -468,6 +491,7 @@ class VistaPlanta(QWidget):
             self._caixa = None                       # troca de pavimento larga só o transitório (caixa e base)
             self.caixa_selecao.setVisible(False)
             self.base = self.base2 = None
+            self.pontos_viga = []                    # J.2: a viga em curso era do outro pavimento; o comando segue
             self.pavimento_ativo = pavimento_id
             self.redesenhar()
 
@@ -484,7 +508,7 @@ class VistaPlanta(QWidget):
         self.redesenhar()
 
     def redesenhar(self) -> None:
-        for item in (self.marcador, self.elastico, self.grip, self.caixa_selecao):
+        for item in (self.marcador, self.elastico, self.previa, self.grip, self.caixa_selecao):
             if item.scene() is not None:
                 self.cena.removeItem(item)
         self.cena.clear()
@@ -506,6 +530,7 @@ class VistaPlanta(QWidget):
                                       caixa[2] - caixa[0] + 2 * MARGEM_CENA, caixa[3] - caixa[1] + 2 * MARGEM_CENA))
         self.cena.addItem(self.marcador)
         self.cena.addItem(self.elastico)
+        self.cena.addItem(self.previa)
         self.cena.addItem(self.grip)
         self.cena.addItem(self.caixa_selecao)
         self._estilo_selecao()
@@ -1095,6 +1120,9 @@ class VistaPlanta(QWidget):
     def botao_direito(self, pos, global_pos=None) -> bool:
         """Botão direito: no comando, fica para a confirmação (J.2e); sem comando, sobre um elemento fora da seleção
         seleciona só ele, e com seleção pede o menu (Propriedades, Mover, Copiar, Apagar, propriedades, Ponto fixo)."""
+        if self.comando == "viga":
+            self.concluir_viga()                        # PLA-39: o botão direito conclui a viga
+            return True
         if self.comando is not None:
             return False
         ident = self.elemento_em(pos)
@@ -1259,6 +1287,11 @@ class VistaPlanta(QWidget):
 
     def resolver_ponto(self, pos) -> tuple[tuple[float, float], sn.Snap | None]:
         cursor = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
+        if self.comando == "viga":                      # PLA-46: captura magnética no pilar, pelo critério
+            ima = pl.captura_no_pilar(self.figuras, cursor, RAIO_IMA_PX / self._escala,
+                                      (self._opcoes_lancamento().get("captura") or "Vértice"))
+            if ima is not None:
+                return ima.ponto, ima
         snap = sn.resolver(cursor, self.referencias, RAIO_SNAP_PX / self._escala, self.base, self.snaps_ativos(),
                            self.angulo_ortogonal())
         return (snap.ponto if snap else cursor), snap
@@ -1291,6 +1324,7 @@ class VistaPlanta(QWidget):
 
     def _atualizar_marcador(self) -> None:
         unidade = un.unidade_de_apresentacao("comprimento")
+        self._desenhar_previa()
         if self.ponto_cursor is None:
             self._texto("")
             self.marcador.setVisible(False)
@@ -1367,6 +1401,12 @@ class VistaPlanta(QWidget):
                     if h < 0:                   # vista para o outro lado: inverte o sentido para a vista à esquerda
                         a, b, h = b, a, -h
                     self.corteDesenhado.emit(a, b, self.tipo_corte, h)
+        elif self.comando == "pilar":
+            self.elementoLancado.emit("Pilar", [ponto])
+        elif self.comando == "viga":                    # PLA-39: cada clique é um vértice; Enter ou direito conclui
+            if not self.pontos_viga or math.dist(self.pontos_viga[-1], ponto) > 1e-6:
+                self.pontos_viga.append(ponto)
+            self.base = self.pontos_viga[-1]
         elif self.comando == "medir":
             if self.base is None:
                 self.base = ponto
@@ -1437,6 +1477,7 @@ class VistaPlanta(QWidget):
             self.caixa_selecao.setVisible(False)
         elif self.base is not None:
             self.base = self.base2 = None
+            self.pontos_viga = []
         elif self.comando is not None:
             self.ativar_selecionar()
         elif self.selecao and limpar_selecao:
@@ -1448,10 +1489,78 @@ class VistaPlanta(QWidget):
         for botao in (self.botao_medir, self.botao_corte):
             if botao.isChecked():
                 botao.setChecked(False)
+        lancando = self.lancamento is not None
         self.comando = None
+        self.lancamento = None
+        self.pontos_viga = []
         self.base = self.base2 = None
         self._atualizar_selecionar()
         self._atualizar_marcador()
+        if lancando:
+            self.lancamentoEncerrado.emit()
+
+    # --- lançamento de pilares e vigas (J.2, PLA-39, PLA-46) -----------------------------------------
+    def iniciar_lancamento(self, tipo: str) -> None:
+        """Pilar: cada clique lança um pilar no ponto. Viga: cada clique é um vértice do eixo; Enter ou o botão
+        direito concluem (dois pontos, viga reta; mais, uma viga contínua poligonal); U desfaz o último vértice.
+        As opções (seção, ângulo, inserção, alinhamento, captura) vêm de `fonte_lancamento`."""
+        for botao in (self.botao_medir, self.botao_corte):
+            if botao.isChecked():
+                botao.blockSignals(True)
+                botao.setChecked(False)
+                botao.blockSignals(False)
+        self.comando = "pilar" if tipo == "Pilar" else "viga"
+        self.lancamento = {"tipo": tipo}
+        self.pontos_viga = []
+        self.base = self.base2 = None
+        self.medida = None
+        self._atualizar_selecionar()
+        self._atualizar_marcador()
+        self.canvas.setFocus()
+
+    def _opcoes_lancamento(self) -> dict:
+        if self.lancamento is None:
+            return {}
+        return dict(self.fonte_lancamento() if self.fonte_lancamento is not None else {})
+
+    def concluir_viga(self) -> bool:
+        """Enter ou botão direito no lançamento da viga: com dois pontos ou mais, lança a viga e segue no comando."""
+        if self.comando != "viga":
+            return False
+        pontos, self.pontos_viga, self.base = list(self.pontos_viga), [], None
+        if len(pontos) >= 2:
+            self.elementoLancado.emit("Viga", pontos)
+        self._atualizar_marcador()
+        return len(pontos) >= 2
+
+    def desfazer_ponto(self) -> bool:
+        """U (MOD-22): tira o último vértice da viga sem sair do comando."""
+        if self.comando != "viga" or not self.pontos_viga:
+            return False
+        self.pontos_viga.pop()
+        self.base = self.pontos_viga[-1] if self.pontos_viga else None
+        self._atualizar_marcador()
+        return True
+
+    def _desenhar_previa(self) -> None:
+        """Prévia tracejada: a seção do pilar no cursor, com o ponto de inserção e o ângulo; ou o eixo da viga pelos
+        vértices já clicados até o cursor."""
+        caminho = QPainterPath()
+        op = self._opcoes_lancamento()
+        if self.comando == "pilar" and self.ponto_cursor is not None and op.get("b") and op.get("h"):
+            cantos = retangulo_pilar(self.ponto_cursor[0], self.ponto_cursor[1], op["b"], op["h"],
+                                     op.get("angulo") or 0.0, op.get("insercao") or "Centro")
+            caminho.addPolygon(QPolygonF([QPointF(*c) for c in cantos]))
+            caminho.closeSubpath()
+        elif self.comando == "viga" and self.pontos_viga and self.ponto_cursor is not None:
+            caminho.moveTo(*self.pontos_viga[0])
+            for q in self.pontos_viga[1:] + [self.ponto_cursor]:
+                caminho.lineTo(*q)
+        self.previa.setPath(caminho)
+        caneta = QPen(QColor(self.cores["marcador"]), 1.4, Qt.PenStyle.DashLine)
+        caneta.setCosmetic(True)
+        self.previa.setPen(caneta)
+        self.previa.setVisible(not caminho.isEmpty())
 
     def _atualizar_selecionar(self) -> None:
         self.botao_selecionar.blockSignals(True)

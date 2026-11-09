@@ -219,6 +219,8 @@ class JanelaPrincipal(QMainWindow):
         self._fora_da_arvore: frozenset[str] = frozenset()
         self._do_3d = False
         self.vista_principal.elementoClicado.connect(self._ao_clicar_no_3d)
+        self.vista_principal.abrirEmJanela.connect(self.abrir_vista3d_em_janela)
+        self.janelas_3d: list = []           # I.6: vistas 3D em janela própria (VIS-05)
         self.vista_principal.definir_fundo_escuro(self.preferencias.vista_escura)
         self.abas_centrais = QTabWidget()
         self.abas_centrais.setObjectName("vistas")
@@ -516,6 +518,8 @@ class JanelaPrincipal(QMainWindow):
                 aba.fechar_vistas3d()
         if shiboken6.isValid(self.vista_principal):
             self.vista_principal.fechar()
+        for janela in list(self.janelas_3d):
+            janela.close()
         super().closeEvent(evento)
 
     # --- aba Ver no estilo do Revit (D.2M) --------------------------------------------------
@@ -624,7 +628,24 @@ class JanelaPrincipal(QMainWindow):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
                 vistas.extend(v for v in aba.vistas3d.values() if shiboken6.isValid(v))
+        vistas.extend(j.vista for j in self.janelas_3d if shiboken6.isValid(j))
         return vistas
+
+    def abrir_vista3d_em_janela(self):
+        """Vista 3D do edifício mostrado (ou do pavimento de trabalho) numa janela própria (VIS-05)."""
+        from estructo_ui.vista3d.janela import JanelaVista3D
+        edificio = self.vista_principal.edificio or self._edificio_de_trabalho()
+        if edificio is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        pav = self.pavimento_atual if any(p.id == self.pavimento_atual for p in edificio.pavimentos) else None
+        janela = JanelaVista3D(edificio, pav, self.vista_principal.fundo_escuro)
+        janela.vista.elementoClicado.connect(self._ao_clicar_no_3d)
+        janela.vista.selecionar(self._selecao_3d)
+        janela.fechada.connect(lambda j: self.janelas_3d.remove(j) if j in self.janelas_3d else None)
+        self.janelas_3d.append(janela)
+        janela.show()
+        return janela
 
     def _sincronizar_selecao_3d(self, itens) -> None:
         ids = {d[-1] for d in (i.data() for i in itens) if isinstance(d, tuple) and d and d[0] in ("pilar", "viga")}
@@ -917,6 +938,9 @@ class JanelaPrincipal(QMainWindow):
         """I.3: a diferença do domínio (executar, desfazer, refazer) vai para todas as vistas 3D abertas."""
         if shiboken6.isValid(self.vista_principal):
             self.vista_principal.aplicar_diferenca(diferenca)
+        for janela in self.janelas_3d:
+            if shiboken6.isValid(janela):
+                janela.vista.aplicar(diferenca)
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
@@ -927,6 +951,13 @@ class JanelaPrincipal(QMainWindow):
         if not shiboken6.isValid(self.vista_principal):
             return
         self.vista_principal.recarregar_modelo()
+        for janela in list(self.janelas_3d):       # janela própria: remonta, ou fecha se o edifício saiu do projeto
+            if not shiboken6.isValid(janela):
+                continue
+            if self.projeto is None or not any(e is janela.edificio for e in self.projeto.edificios):
+                janela.close()
+            else:
+                janela.vista.carregar(janela.edificio, janela.vista.cena.pavimento_ativo, enquadrar=False)
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
@@ -1264,6 +1295,7 @@ class JanelaPrincipal(QMainWindow):
             editor = EditorEmConstrucao(alvo, self.projeto.modelos_vista if self.projeto else None,
                                         self.arranjo_modelador(), self._fonte_3d)
             editor.elementoClicado.connect(self._ao_clicar_no_3d)
+            editor.abrirEmJanela.connect(self.abrir_vista3d_em_janela)
             for vista in editor.vistas3d.values():
                 vista.selecionar(self._selecao_3d)
             rotulo = f"{'Modelador' if alvo.modelador else alvo.titulo} • {alvo.local}" if alvo.local else alvo.editor

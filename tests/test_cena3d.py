@@ -390,3 +390,29 @@ def test_outro_edificio_zera_ocultar_isolar_e_apagar_o_isolado_desfaz_o_isolamen
     h = Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[outro]))
     c.aplicar(h.executar(cm.apagar(outro, [v])))
     assert c.isolados is None and r.escondidos == frozenset() and c.mostrados()
+
+
+def test_cor_por_elemento_liga_desliga_e_sai_com_outro_edificio():
+    e, r, c, pilar, viga, laje = _cena()
+    with pytest.raises(ValueError):
+        c.definir_cor([viga], (1.2, 0.0, 0.0))
+    c.definir_cor([viga, pilar], (1.0, 0.0, 0.0))
+    assert r.cores == {viga: (1.0, 0.0, 0.0), pilar: (1.0, 0.0, 0.0)}
+    c.definir_cor([pilar], None)
+    assert r.cores == {viga: (1.0, 0.0, 0.0)}
+    c.carregar(_edificio())
+    assert c.cores == {} and r.cores == {}
+
+
+def test_cor_de_elemento_apagado_volta_com_o_desfazer():
+    """A cor definida com o elemento apagado chega ao renderer; quando o desfazer o recria, ele volta pintado."""
+    from estructo.modelo import Obra, Projeto
+    from estructo.modelo.comandos import Historico
+    e, r, c, pilar, viga, laje = _cena()
+    h = Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[e]))
+    c.aplicar(h.executar(cm.apagar(e, [viga])))
+    assert viga not in c.por_elemento
+    c.definir_cor([viga], (0.0, 1.0, 0.0))
+    assert r.cores == {viga: (0.0, 1.0, 0.0)}
+    c.aplicar(h.desfazer())
+    assert viga in c.por_elemento and r.cores == {viga: (0.0, 1.0, 0.0)}

@@ -96,6 +96,7 @@ class RendererVTK:
         self.lote_transparente = Lote(("", "transparente"))
         self.escondidos: frozenset[str] = frozenset()
         self.transparentes: frozenset[str] = frozenset()
+        self.cores: dict[str, tuple] = {}
         self._transparente_sujo = False
         self.corte: Corte | None = None
         self._planos: list = []
@@ -146,6 +147,16 @@ class RendererVTK:
             self._planos.append(vp)
         for lote in self._todos_os_lotes():
             self._aplicar_corte(lote)
+
+    def definir_cores(self, cores: dict[str, tuple]) -> None:
+        """Cor por elemento (VIS-05): só os lotes com elementos cuja cor mudou são refeitos, com cor por triângulo."""
+        antes, self.cores = self.cores, dict(cores)
+        mudaram = {i for i in set(antes) | set(self.cores) if antes.get(i) != self.cores.get(i)}
+        for lote in self.lotes.values():
+            if any(p.elemento_id in mudaram for p in lote.prismas.values()):
+                lote.sujo = True
+        if self.transparentes & mudaram:
+            self._transparente_sujo = True
 
     def definir_visibilidade(self, escondidos: frozenset[str], transparentes: frozenset[str]) -> None:
         """Ocultar e isolar tiram o elemento do lote dele; transparente vai para um lote à parte. Só os lotes com
@@ -319,6 +330,15 @@ class RendererVTK:
         ms = vtkPolyDataMapper()
         ms.SetInputData(poly)
         ms.ScalarVisibilityOff()
+        if lote is not self.lote_selecao and any(p.elemento_id in self.cores for p in prismas):
+            # cor por triângulo (VIS-05): a do elemento, ou a do lote
+            tabela = np.array([self.cores.get(p.elemento_id, cor) for p in prismas], dtype=np.float64)
+            rgb = numpy_to_vtk(np.ascontiguousarray(np.round(tabela[m.elemento] * 255).astype(np.uint8)), deep=True)
+            rgb.SetName("cor")
+            poly.GetCellData().SetScalars(rgb)
+            ms.ScalarVisibilityOn()
+            ms.SetScalarModeToUseCellData()
+            ms.SetColorModeToDirectScalars()
         solido = vtkActor()
         solido.SetMapper(ms)
         pr = solido.GetProperty()

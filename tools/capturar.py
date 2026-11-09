@@ -47,6 +47,17 @@ def criar(nome: str):
         tipo = janela.pavimentos_do_edificio(janela.nos["Edifícios"].child(0))[1]
         janela.selecionar_na_arvore(tipo.child(0).data())  # Vigas do Tipo
         return janela
+    if nome == "vista3d_cor":                    # I.6: janela própria com pilares em cor e lajes transparentes
+        janela = criar("vista3d")
+        e = janela.projeto.edificios[0]
+        propria = janela.abrir_vista3d_em_janela()
+        propria.resize(1400, 850)
+        v = propria.vista
+        v.cena.definir_cor([p.id for p in e.pilares], (0.80, 0.33, 0.16))
+        v.cena.definir_transparencia([la.id for pav in e.pavimentos for la in pav.lajes])
+        v.desenhar()
+        janela.hide()
+        return propria
     if nome == "vista3d_corte":                  # I.4: pilar selecionado pela árvore e caixa de corte no térreo
         janela = criar("vista3d")
         vista = janela.vista_principal.vista3d

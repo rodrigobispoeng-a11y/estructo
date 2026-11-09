@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — I.6a: vista 3D em janela própria e cor por elemento (G.2 parcial, VIS-05)
+- `estructo_ui/vista3d/janela.py`: `JanelaVista3D`, aberta pelo botão "Janela própria" da barra 3D (tela inicial e
+  modelador). Segue a seleção do projeto, as diferenças do modelo e as remontagens; fecha quando o edifício sai do
+  projeto e junto com a janela principal.
+- Cor por elemento: `Cena3D.definir_cor` (componentes de 0 a 1, None volta à cor do tipo) e `RendererVTK.definir_cores`
+  com cor por triângulo só nos lotes afetados (a escolha pelo buffer de IDs não muda). Botão "Cor" com "Escolher cor…",
+  "Cor original" e "Todas as cores originais"; vale para a vista (D-27).
+- Testes: cor nos 12 triângulos do pilar e só 2 lotes refeitos; janela própria com seleção nos dois sentidos,
+  diferença, cor só nela e fechamento com o projeto; cor no lote transparente; cor definida com o elemento apagado
+  volta com o desfazer (achado da revisão).
+- Revisão independente: aprovada na rodada 1; os três achados leves foram corrigidos. Suíte: 1037 passaram.
+- Captura `docs/capturas/I6-vista3d-janela-cor.png`: janela própria com pilares em cor e lajes transparentes.
+- Fica para o G14V (G.2 completo): anotação com captura gravada na pasta Anotações, corte em qualquer direção pela
+  caixa girada.
+
 ## 09/11/2026 — I.5 (parte 2): latências medidas no Predator
 - `docs/hardware/latencias-vista3d.md`: RTX 3070, duas vistas 3D em 1600 × 900, edifício de 579 prismas. Todos os
   cenários dentro dos limites provisórios, pelo p95: edição de viga pelo Propriedades 39 ms (limite 100), Ctrl+Z

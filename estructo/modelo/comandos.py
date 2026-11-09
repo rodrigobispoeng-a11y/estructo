@@ -28,7 +28,9 @@ from estructo.geometria import poligonos as pg
 # local de um elemento: (lista, pavimento_id); pilares ficam no edifício (pavimento_id = "")
 # Tipo nos comandos = nome da classe ("FechamentoBordo"); no arquivo e na Figura da planta o bordo é "Bordo".
 LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "aberturas", "FechamentoBordo": "bordos",
-          "DesenhoPlanta": "desenhos"}   # J.3h: textos e símbolos da planta
+          "DesenhoPlanta": "desenhos",   # J.3h: textos e símbolos da planta
+          "Eixo": "eixos"}               # J.3i: eixos de locação (do edifício, como o pilar)
+DO_EDIFICIO = ("Pilar", "Eixo")      # tipos guardados no edifício, não no pavimento
 
 
 class ComandoRecusado(ValueError):
@@ -83,8 +85,8 @@ class Diferenca:
 
 # --- localizar e aplicar -----------------------------------------------------------------------
 def _lista(edificio, tipo: str, pavimento_id: str) -> list:
-    if tipo == "Pilar":
-        return edificio.pilares
+    if tipo in DO_EDIFICIO:
+        return getattr(edificio, LISTAS[tipo])
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
     if pav is None:
         raise ComandoRecusado(f"planta {pavimento_id or 'vazia'} não existe")
@@ -93,12 +95,13 @@ def _lista(edificio, tipo: str, pavimento_id: str) -> list:
 
 def localizar(edificio, ident: str) -> tuple[str, str, int, Any]:
     """(tipo, pavimento_id, índice, objeto) do elemento com o ID dado."""
-    for i, pilar in enumerate(edificio.pilares):
-        if pilar.id == ident:
-            return "Pilar", "", i, pilar
+    for tipo in DO_EDIFICIO:
+        for i, x in enumerate(getattr(edificio, LISTAS[tipo])):
+            if x.id == ident:
+                return tipo, "", i, x
     for pav in edificio.pavimentos:
         for tipo, nome in LISTAS.items():
-            if tipo == "Pilar":
+            if tipo in DO_EDIFICIO:
                 continue
             for i, x in enumerate(getattr(pav, nome)):
                 if x.id == ident:
@@ -134,8 +137,9 @@ def criar(edificio, objeto: Any, pavimento_id: str = "") -> Diferenca:
     tipo = type(objeto).__name__
     if tipo not in LISTAS:
         raise ComandoRecusado(f"tipo de elemento desconhecido: {tipo}")
-    if tipo == "Pilar":
+    if tipo in DO_EDIFICIO:
         pavimento_id = ""
+    if tipo == "Pilar":
         el.sincronizar_lances(edificio, objeto)
     lista = _lista(edificio, tipo, pavimento_id)
     return Diferenca(f"Criar {objeto.nome}", edificio.id, criados=(Entrada(objeto.id, tipo, pavimento_id, len(lista), objeto),))
@@ -269,7 +273,7 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
             obj.ponto_titulo = (obj.ponto_titulo[0] + dx, obj.ponto_titulo[1] + dy)
     elif isinstance(obj, el.Abertura):
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
-    elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta)):
+    elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo)):
         obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
 
 
@@ -371,7 +375,7 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
             obj.ponto_titulo = ponto(obj.ponto_titulo)
     elif isinstance(obj, (el.Abertura,)):
         obj.contorno = [ponto(p) for p in obj.contorno]
-    elif isinstance(obj, el.FechamentoBordo):
+    elif isinstance(obj, (el.FechamentoBordo, el.Eixo)):
         obj.pontos = [ponto(p) for p in obj.pontos]
     elif isinstance(obj, el.DesenhoPlanta):              # J.3h: o texto continua legível (não espelha as letras)
         obj.pontos = [ponto(p) for p in obj.pontos]
@@ -434,7 +438,7 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
             obj.ponto_titulo = ponto(obj.ponto_titulo)
     elif isinstance(obj, el.Abertura):
         obj.contorno = [ponto(p) for p in obj.contorno]
-    elif isinstance(obj, el.FechamentoBordo):
+    elif isinstance(obj, (el.FechamentoBordo, el.Eixo)):
         obj.pontos = [ponto(p) for p in obj.pontos]
     elif isinstance(obj, el.DesenhoPlanta):              # J.3h: texto e nota giram junto
         obj.pontos = [ponto(p) for p in obj.pontos]
@@ -652,7 +656,7 @@ class Historico:
 
 
 def _containers(edificio) -> list[list]:
-    listas = [edificio.pilares]
+    listas = [edificio.pilares, edificio.eixos]
     for pav in edificio.pavimentos:
         listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos]
     return listas

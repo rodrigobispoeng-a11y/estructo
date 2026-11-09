@@ -37,7 +37,8 @@ COMANDOS_DESENHO = ("linha", "polilinha", "retangulo", "poligono", "circulo", "a
 # J.3h: comandos que gravam desenho (texto e símbolos) na planta → (tipo do DesenhoPlanta, estilo, cliques)
 COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "planta", 1),
                      "nivel_vista": ("Nível", "vista", 1), "inclinacao": ("Inclinação", "planta", 2),
-                     "nota": ("Nota", "planta", 1)}
+                     "nota": ("Nota", "planta", 1), "eixo": ("Eixo", "", 2)}
+BOLHA_EIXO_MM = {"raio": 4.0, "texto": 3.0}    # J.3i: bolha do nome nas pontas do eixo, em mm de papel
 # J.3h: medidas dos símbolos em mm de papel (seguem a escala do desenho, como os títulos)
 SIMBOLO_NIVEL_PLANTA_MM = {"raio": 1.6, "texto": 2.0, "folga": 1.0}
 SETA_INCLINACAO_MM = {"comprimento": 2.5, "largura": 1.2, "folga_texto": 0.8}
@@ -630,7 +631,8 @@ class VistaPlanta(QWidget):
         self.figuras = (pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
                         if self.edificio is not None and self.pavimento_ativo else [])
         existentes = ({f.elemento_id for f in self.figuras if f.camada == "ativo"} | self.ids_dos_cortes()
-                      | {d.id for d in self._desenhos_do_pavimento()})
+                      | {d.id for d in self._desenhos_do_pavimento()}
+                      | {x.id for x in (self.edificio.eixos if self.edificio is not None else ())})
         self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
         self.referencias = self._referencias_com_linhas()
         self._encontros_guardados = None             # J.2c: recalculados só depois de redesenhar
@@ -640,6 +642,7 @@ class VistaPlanta(QWidget):
         self._desenhar_vazios()
         self._desenhar_cortes(fonte)
         self._desenhar_desenhos()
+        self._desenhar_eixos()
         self._desenhar_linhas_temporarias()
         caixa = self._caixa_total()
         self.cena.setSceneRect(QRectF(caixa[0] - MARGEM_CENA, caixa[1] - MARGEM_CENA,
@@ -1178,7 +1181,8 @@ class VistaPlanta(QWidget):
             if pincel.style() != Qt.BrushStyle.NoBrush:
                 item.setBrush(QBrush(cor_selecao) if escolhido else pincel)
         for ident, itens in getattr(self, "itens_desenho", {}).items():   # J.3h: textos e símbolos
-            cor = QColor(CORES.selecao_vista) if ident in self.selecao else QColor(self.cores["titulo"])
+            base = itens[0].data(6) or self.cores["titulo"]                  # eixo: a cor dos eixos (J.3i)
+            cor = QColor(CORES.selecao_vista) if ident in self.selecao else QColor(base)
             for item in itens:
                 if isinstance(item, QGraphicsSimpleTextItem):
                     item.setBrush(cor)
@@ -2043,7 +2047,7 @@ class VistaPlanta(QWidget):
             if len(self.cliques_forma) >= cliques:
                 pontos, self.cliques_forma, self.base = list(self.cliques_forma), [], None
                 if cliques == 2 and math.dist(*pontos) <= 1e-9:
-                    self.cursorMudou.emit("A seta precisa de dois pontos diferentes")
+                    self.cursorMudou.emit("São precisos dois pontos diferentes")
                 else:
                     self.desenhoPedido.emit(tipo, estilo, pontos)
         elif self.comando == "polilinha":               # J.3g: como a Linha; clicar no primeiro vértice fecha
@@ -2424,8 +2428,62 @@ class VistaPlanta(QWidget):
             self.itens_desenho[d.id] = itens
 
     # --- Linha (temporária) e Espelhar (pedidos de 09/11/2026 22h34 a 22h36) ---------------------------
+    def _segmentos_dos_eixos(self) -> list:
+        return [tuple(tuple(q) for q in x.pontos) for x in (self.edificio.eixos if self.edificio is not None else ())
+                if len(x.pontos) == 2]
+
+    def _desenhar_eixos(self) -> None:
+        """J.3i: eixos de locação do edifício (em todas as plantas): traço-ponto com a bolha do nome nas duas pontas."""
+        if self.edificio is None:
+            return
+        mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)     # noqa: E731
+        cor = QColor(self.cores["eixo"])
+        fonte = QFont("Arial")
+        fonte.setStyleHint(QFont.StyleHint.SansSerif)
+        fonte.setPointSizeF(10.0)
+        r = mm(BOLHA_EIXO_MM["raio"])
+        for eixo in self.edificio.eixos:
+            if len(eixo.pontos) != 2 or math.dist(*eixo.pontos) <= 1e-9:
+                continue
+            (ax, ay), (bx, by) = eixo.pontos
+            comp = math.hypot(bx - ax, by - ay)
+            ux, uy = (bx - ax) / comp, (by - ay) / comp
+            linha = QPainterPath()
+            linha.moveTo(ax, ay)
+            linha.lineTo(bx, by)
+            raiz = QGraphicsPathItem(linha)
+            raiz.setData(4, eixo.id)
+            raiz.setData(1, "eixo_locacao")
+            raiz.setData(6, self.cores["eixo"])
+            raiz.setZValue(Z_ROTULO - 0.5)
+            caneta = QPen(cor, 1.0, Qt.PenStyle.DashDotLine)
+            caneta.setCosmetic(True)
+            raiz.setPen(caneta)
+            itens = [raiz]
+            for (px, py), s_ in (((ax, ay), -1.0), ((bx, by), 1.0)):   # a bolha fica para fora da ponta
+                c = (px + s_ * ux * r, py + s_ * uy * r)
+                bolha = QGraphicsEllipseItem(c[0] - r, c[1] - r, 2 * r, 2 * r, raiz)
+                cheia = QPen(cor, 1.0)
+                cheia.setCosmetic(True)
+                bolha.setPen(cheia)
+                bolha.setData(1, "bolha_eixo")
+                t = QGraphicsSimpleTextItem(eixo.nome, raiz)
+                t.setFont(fonte)
+                t.setBrush(cor)
+                bw, bh = t.boundingRect().width(), t.boundingRect().height()
+                t.setTransform(QTransform().translate(-bw / 2, -bh / 2))
+                self._anotacao(t, BOLHA_EIXO_MM["texto"], t.font())
+                t.setPos(*c)
+                itens += [bolha, t]
+            self.cena.addItem(raiz)
+            self.itens_desenho[eixo.id] = itens
+
     def _referencias_com_linhas(self):
         base = pl.referencias_de_snap(self.figuras)
+        eixos = self._segmentos_dos_eixos()           # J.3i: os eixos dão snap (pontas e cruzamentos)
+        if eixos:
+            base = sn.referencias(list(base.pontos) + [p for seg in eixos for p in seg],
+                                  list(base.segmentos) + eixos)
         if not self.linhas_temporarias and not self.pontos_temporarios and not self.curvas_temporarias:
             return base
         pontos = list(base.pontos) + [p for seg in self.linhas_temporarias for p in seg] + list(self.pontos_temporarios)

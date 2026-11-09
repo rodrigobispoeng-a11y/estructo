@@ -19,7 +19,7 @@ from estructo.modelo.emissao import Folha
 from estructo.modelo.pranchas import CriteriosPranchas
 from estructo.modelo.registro_processamento import RegistroProcessamento
 from estructo.modelo.vento import Vento
-from estructo.modelo.elementos import construir_desenho
+from estructo.modelo.elementos import construir_desenho, construir_eixo
 from estructo.modelo.elementos import construir_abertura, construir_bordo, construir_laje, construir_pilar, construir_viga
 from estructo.modelo.titulos import PadraoTitulo
 from estructo.vistas import ModeloVista
@@ -109,6 +109,8 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                            for k, f in enumerate(e.get("folhas", []))],
                 "cortes": [_construir(CortePlanta, _corte_do_arquivo(c), f"edificios[{i}].cortes[{k}]")
                            for k, c in enumerate(e.get("cortes", []))],
+                "eixos": [construir_eixo(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].eixos[{k}]"))
+                          for k, x in enumerate(e.get("eixos", []))],
                 "vento": _construir(Vento, e.get("vento", {}), f"edificios[{i}].vento"),
                 "processamento": _construir(RegistroProcessamento, e.get("processamento", {}),
                                             f"edificios[{i}].processamento")},

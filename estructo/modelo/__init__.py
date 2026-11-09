@@ -18,7 +18,7 @@ from estructo.modelo.emissao import Folha, validar_folha
 from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranchas
 from estructo.modelo.registro_processamento import RegistroProcessamento, validar_registro
 from estructo.modelo.vento import Vento, validar_vento
-from estructo.modelo.elementos import Abertura, DesenhoPlanta, FechamentoBordo, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
+from estructo.modelo.elementos import Abertura, DesenhoPlanta, Eixo, FechamentoBordo, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.titulos import PadraoTitulo, padroes_iniciais
 from estructo.vistas import ModeloVista, modelos_iniciais, validar_modelos
 from estructo.estilo3d import EstiloVisualizacao
@@ -181,6 +181,7 @@ class Edificio:
     # cortes do edifício (pedido de 09/11/2026): linha e letra em todas as plantas; a posição define o corte do
     # edifício inteiro na geração de desenhos. Desenho: fora das assinaturas (FORA_DA_ASSINATURA)
     cortes: list[CortePlanta] = field(default_factory=list)
+    eixos: list[Eixo] = field(default_factory=list)      # J.3i: eixos de locação, em todas as plantas (desenho)
 
     def fck_do_pavimento(self, pavimento: "Pavimento", pilares: bool = False) -> float:
         proprio = pavimento.fck_pilares if pilares else pavimento.fck
@@ -437,6 +438,7 @@ class Projeto:
             ids.append(e.id)
             ids.extend(p.id for p in e.pavimentos)
             ids.extend(pl.id for pl in e.pilares if isinstance(pl.id, str))
+            ids.extend(x.id for x in e.eixos if isinstance(x.id, str))
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos) if isinstance(x.id, str))
         for lista in (self.materiais, self.secoes, self.criterios, self.regioes):
@@ -645,6 +647,8 @@ def validar(projeto: Projeto) -> list[Problema]:
             for j, desenho in enumerate(pav.desenhos):          # J.3h: nome repetido pode (é desenho)
                 p.extend(validar_desenho(desenho, f"{base}.pavimentos[{k}].desenhos[{j}]"))
         p.extend(validar_relacoes(e, base))
+        from estructo.modelo.elementos import validar_eixos
+        p.extend(validar_eixos(e, base))
         p.extend(validar_excecoes(e, base))
         ordenados = sorted((x for x in e.pavimentos if _finito(x.cota) and _finito(x.altura)
                             and isinstance(x.repeticoes, int)), key=lambda x: x.cota)

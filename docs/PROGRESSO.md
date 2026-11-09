@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — G.15b: Ferramentas vira etapa da ribbon (FER-03)
+- `estructo_ui/ribbon.py`: etapa 11 "Ferramentas" com os grupos Modelo (Compactar, Restaurar), Editores (Editor de
+  folhas, Editor de listagens) e Modelos de desenho (Carimbos, Notas, Blocos de detalhes); `LIMITES["etapas"]` = 11.
+- `estructo_ui/comandos.py`: os comandos de Ferramentas saem dos extras e passam a ser da etapa 11; Ctrl+1 a Ctrl+0
+  continuam com as 10 etapas (a 11 fica sem atalho, editável na janela Atalhos).
+- `janela_principal.py`: sai o botão Ferramentas da barra superior e o menu suspenso.
+- Testes: `test_menu_ferramentas.py` reescrito (etapa, grupos, rótulos, em construção pelos botões, busca).
+- Captura: `docs/capturas/FER-03-etapa-ferramentas.png`.
+
 ## 09/11/2026 — D.2S: pedidos de 09/11/2026 nos Dados do edifício (PAV-01 a PAV-03, COR-02 a COR-04, MOD-23, VEN-01)
 - `estructo/modelo`: `nomes_automaticos`, `numeros_dos_pavimentos`, `nome_automatico` (nome pelo tipo e sequência
   0, 1, 2…; repetido "Tipo"; nomes digitados ficam); `problemas_ordem_pavimentos` no `validar` (subsolo entre

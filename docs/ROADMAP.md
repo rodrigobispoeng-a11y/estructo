@@ -155,3 +155,4 @@ Especificação em `docs/interface/PEDIDOS-07-11-2026.md`. Cada item entra no ga
 - [ ] G.14 (G13) Geotecnia (sondagens, muros de arrimo pelo MuroCalc, cortinas de estacas) e Protensão de vigas isoladas (VigaCalc/FNSvigas), depois do inventário E.1 (TIP-02, TIP-03)
 - [x] G.15 (G01, feito no H.5) Compactar e restaurar modelo, depois do ADR de persistência (FER-01)
 - [x] G.15a (pedido de 09/11/2026, FER-02) Seletor do conteúdo ao compactar: Backup, Envio para conferência e Completo; listagens e desenhos entram nas categorias quando o G08/G11 definir os arquivos
+- [x] G.15b (pedido de 09/11/2026, FER-03) Ferramentas vira a etapa 11 da ribbon (Modelo, Editores, Modelos de desenho) e sai da barra superior

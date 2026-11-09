@@ -34,7 +34,7 @@ from estructo.modelo.emissao import da_planta
 from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
 from estructo_ui.barra_opcoes import OPCOES_DO_COMANDO, BarraOpcoes
 from estructo_ui.busca import Resultado, buscar
-from estructo_ui.comandos import MENU_FERRAMENTAS, RegistroComandos
+from estructo_ui.comandos import RegistroComandos
 from estructo_ui.desfazer import AlterarValor, ComandoDominio, TrocarEstado
 from estructo_ui.janelas import elementos as jel
 from estructo_ui.inspector import Inspector
@@ -119,15 +119,6 @@ class BarraTopo(QWidget):
         self.arquivo.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.arquivo.setAutoRaise(True)
         linha.addWidget(self.arquivo)
-        # Ferramentas (FER-01, D.2N): menu ao lado do Arquivo, montado pela janela
-        self.ferramentas = QToolButton()
-        self.ferramentas.setObjectName("botaoFerramentas")
-        self.ferramentas.setText("Ferramentas")
-        self.ferramentas.setIcon(icone_claro("ferramentas"))
-        self.ferramentas.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.ferramentas.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.ferramentas.setAutoRaise(True)
-        linha.addWidget(self.ferramentas)
         logo = QLabel()
         logo.setPixmap(icone_claro("pavimentos").pixmap(22, 22))
         linha.addWidget(logo)
@@ -1653,14 +1644,6 @@ class JanelaPrincipal(QMainWindow):
             else:
                 self.menu_arquivo.addAction(r.qaction(id_, self))
         self.barra_topo.arquivo.setMenu(self.menu_arquivo)
-        self.menu_ferramentas = QMenu("Ferramentas", self)
-        self.menu_ferramentas.setObjectName("menuFerramentas")
-        for id_ in MENU_FERRAMENTAS:
-            if id_ is None:
-                self.menu_ferramentas.addSeparator()
-            else:
-                self.menu_ferramentas.addAction(r.qaction(id_, self))
-        self.barra_topo.ferramentas.setMenu(self.menu_ferramentas)
         self.pilha_desfazer.canUndoChanged.connect(self.barra_topo.botoes["editar.desfazer"].setEnabled)
         self.pilha_desfazer.canRedoChanged.connect(self.barra_topo.botoes["editar.refazer"].setEnabled)
         self.barra_topo.botoes["editar.desfazer"].setEnabled(False)

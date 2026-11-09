@@ -1,4 +1,5 @@
-"""D.2N: menu superior Ferramentas (FER-01).
+"""Ferramentas (FER-01): desde 09/11/2026 é uma etapa da ribbon, junto das demais (pedido do Eng. Rodrigo);
+antes era um menu ao lado do Arquivo (D.2N).
 
 Oráculo: docs/interface/PEDIDOS-07-11-2026.md, linha FER-01 (pedido do Eng. Rodrigo): compactar e
 restaurar um modelo; editor de folhas do modelo; editor de listagens do modelo; editor de modelos
@@ -8,12 +9,12 @@ de carimbo, de notas e de blocos de detalhes típicos. Compactar e restaurar fun
 import pytest
 from PySide6.QtCore import QSettings
 
-from estructo_ui.comandos import FORA_DAS_ETAPAS, MENU_FERRAMENTAS, RegistroComandos
+from estructo_ui.comandos import MENU_FERRAMENTAS, RegistroComandos
 from estructo_ui.janela_principal import JanelaPrincipal
+from estructo_ui.ribbon import ETAPAS
 
-ROTULOS = ["Compactar modelo", "Restaurar modelo", "Editor de folhas do modelo",
-           "Editor de listagens do modelo", "Modelos de carimbo", "Modelos de notas",
-           "Blocos de detalhes típicos"]
+ROTULOS = ["Compactar modelo", "Restaurar modelo", "Editor de folhas", "Editor de listagens", "Carimbos", "Notas",
+           "Blocos de detalhes"]
 
 
 @pytest.fixture
@@ -24,36 +25,34 @@ def janela(qtbot):
     return j
 
 
-def test_menu_ao_lado_do_arquivo(janela):
-    linha = janela.barra_topo.layout()
-    indices = [linha.indexOf(w) for w in (janela.barra_topo.arquivo, janela.barra_topo.ferramentas)]
-    assert indices[1] == indices[0] + 1
-    assert janela.barra_topo.ferramentas.text() == "Ferramentas"
-    assert janela.barra_topo.ferramentas.menu() is janela.menu_ferramentas
-
-
-def test_itens_e_separadores(janela):
-    acoes = janela.menu_ferramentas.actions()
-    assert [a.text() for a in acoes if not a.isSeparator()] == ROTULOS
-    # compactar/restaurar | folhas/listagens | carimbos/notas/blocos
-    assert [i for i, a in enumerate(acoes) if a.isSeparator()] == [2, 5]
+def test_ferramentas_e_etapa_da_ribbon_e_sai_da_barra_superior(janela):
+    etapa = ETAPAS[-1]
+    assert (etapa.numero, etapa.nome) == (11, "Ferramentas")
+    assert [g.nome for g in etapa.abas[0].grupos] == ["Modelo", "Editores", "Modelos de desenho"]
+    assert [i.rotulo for g in etapa.abas[0].grupos for i in g.itens] == ROTULOS
+    assert not hasattr(janela.barra_topo, "ferramentas") and not hasattr(janela, "menu_ferramentas")
+    janela.registro.executar("etapa.11")
+    assert janela.etapa_atual == 11
+    assert all(janela.ribbon.botoes[i].isVisible() for i in filter(None, MENU_FERRAMENTAS))
+    assert janela.registro.atalho("etapa.11") == ""            # Ctrl+1 a Ctrl+0 ficam com as 10 etapas
 
 
 @pytest.mark.parametrize("id_", [i for i in MENU_FERRAMENTAS if i and i not in ("ferramentas.compactar",
                                                                                 "ferramentas.restaurar")])
 def test_cada_item_informa_em_construcao(janela, qtbot, id_):
     assert not janela.registro.implementado(id_)
+    janela.registro.executar("etapa.11")
     with qtbot.waitSignal(janela.registro.emConstrucao) as sinal:
-        next(a for a in janela.menu_ferramentas.actions() if a.text() == janela.registro.obter(id_).rotulo).trigger()
+        janela.ribbon.botoes[id_].click()
     assert sinal.args == [id_]
     assert "construção" in janela.statusBar().currentMessage().lower()
 
 
-def test_comandos_fora_das_etapas_e_na_busca(qapp, tmp_path):
+def test_comandos_na_etapa_e_na_busca(qapp, tmp_path):
     r = RegistroComandos(QSettings(str(tmp_path / "c.ini"), QSettings.Format.IniFormat))
     for id_ in filter(None, MENU_FERRAMENTAS):
         c = r.obter(id_)
-        assert c.etapa == FORA_DAS_ETAPAS and c.caminho == "Ferramentas"
+        assert c.etapa == 11 and c.caminho.startswith("Ferramentas")
     assert r.pesquisar("backup")[0].id in {"ferramentas.compactar", "ferramentas.restaurar"}
     assert [c.id for c in r.pesquisar("carimbo")][0] == "ferramentas.carimbos"
 

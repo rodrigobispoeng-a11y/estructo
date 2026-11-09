@@ -17,7 +17,7 @@ from estructo_ui.ribbon import ABA_VER, CONTEXTUAIS, ETAPAS, AbaRibbon
 from estructo_ui.tema.qt import icone
 
 
-FORA_DAS_ETAPAS = 0   # Arquivo, Ferramentas, barra superior, barra de estado, aba Ver e abas contextuais
+FORA_DAS_ETAPAS = 0   # Arquivo, barra superior, barra de estado, aba Ver e abas contextuais
 
 
 @dataclass(frozen=True)
@@ -60,30 +60,19 @@ COMANDOS_EXTRAS = (
     Comando("projeto.salvar", "Salvar projeto", "salvar", "Arquivo"),
     Comando("programa.configuracoes", "Preferências", "menu", "Arquivo",
             palavras=("configurações", "opções", "atalhos", "unidades", "recuperação")),
-    *(Comando(id_, rotulo, ic, "Ferramentas", palavras=palavras) for id_, rotulo, ic, palavras in (
-        ("ferramentas.compactar", "Compactar modelo", "compactar", ("backup", "zip", "arquivar")),
-        ("ferramentas.restaurar", "Restaurar modelo", "restaurar", ("backup", "descompactar")),
-        ("ferramentas.folhas", "Editor de folhas do modelo", "pranchas", ("pranchas", "formato", "folha")),
-        ("ferramentas.listagens", "Editor de listagens do modelo", "listagem", ("relatório", "tabela")),
-        ("ferramentas.carimbos", "Modelos de carimbo", "carimbo", ("selo", "legenda", "prancha")),
-        ("ferramentas.notas", "Modelos de notas", "notas", ("observações", "texto padrão")),
-        ("ferramentas.blocos", "Blocos de detalhes típicos", "blocos", ("biblioteca", "catálogo", "detalhe")),
-    )),
     Comando("editar.desfazer", "Desfazer", "desfazer", "Barra superior"),
     Comando("editar.refazer", "Refazer", "refazer", "Barra superior"),
     Comando("programa.pesquisar", "Pesquisar comando", "pesquisar", "Barra superior", palavras=("buscar",)),
     Comando("modelagem.capturas", "Capturas", "capturas", "Barra de estado", palavras=("snap", "ortogonal")),
 )
-# Menu superior Ferramentas (FER-01, D.2N), na ordem e com os separadores do menu. Todos
-# "em construção": compactar/restaurar depende do ADR de persistência (G01, G.15); folhas,
-# listagens, carimbos, notas e blocos dependem do desenho e da emissão (G.6, G.10).
+# Comandos de Ferramentas (FER-01): desde 09/11/2026 na etapa Ferramentas da ribbon (ribbon.ETAPAS)
 MENU_FERRAMENTAS = ("ferramentas.compactar", "ferramentas.restaurar", None,
                     "ferramentas.folhas", "ferramentas.listagens", None,
                     "ferramentas.carimbos", "ferramentas.notas", "ferramentas.blocos")
 # Barra de etapas (3.3): Ctrl+1 a Ctrl+9 e Ctrl+0 para a 10ª (Protensão)
 COMANDOS_ETAPA = tuple(Comando(f"etapa.{e.numero}", e.nome, e.icone, "Barra de etapas", palavras=("etapa",))
                        for e in ETAPAS)
-ATALHOS_PADRAO.update({f"etapa.{e.numero}": f"Ctrl+{e.numero % 10}" for e in ETAPAS})
+ATALHOS_PADRAO.update({f"etapa.{e.numero}": f"Ctrl+{e.numero % 10}" for e in ETAPAS if e.numero <= 10})
 ATALHOS_PADRAO["analise.processar"] = "F5"
 ATALHOS_PADRAO["ver.minimizar_ribbon"] = "Ctrl+F1"   # D.2R, como no Office e no Revit
 ATALHOS_PADRAO["ver.area_maxima"] = "F11"

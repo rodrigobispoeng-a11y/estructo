@@ -25,6 +25,8 @@ ABAS_POR_ETAPA = {
     # ADR-0003 rev. 3: etapas 9 e 10 sempre visíveis (TIP-02, TIP-03; decisão do Eng. Rodrigo em 07/11/2026)
     "Geotecnia": ["Sondagens", "Contenções"],
     "Protensão": ["Vigas protendidas"],
+    # FER-03 (pedido do Eng. Rodrigo em 09/11/2026): Ferramentas sai da barra superior e vira a etapa 11
+    "Ferramentas": ["Ferramentas"],
 }
 
 

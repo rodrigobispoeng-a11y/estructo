@@ -345,13 +345,9 @@ def criar(nome: str):
             janela.minimizar_ribbon(True)
         janela.statusBar().clearMessage()
         return janela
-    if nome == "menu_ferramentas":   # D.2N: menu aberto sob o botão Ferramentas
+    if nome == "menu_ferramentas":   # Ferramentas: etapa da ribbon desde 09/11/2026 (era o menu do D.2N)
         janela = criar("etapas")
-        menu = janela.menu_ferramentas
-        menu.adjustSize()
-        janela._popup_para_captura = menu
-        janela._ancora_popup = janela.barra_topo.ferramentas
-        menu.show()
+        janela.registro.executar("etapa.11")
         return janela
     if nome in ("anotacoes", "compatibilizacao", "pasta_compatibilizacao"):   # D.2O.1
         from estructo.modelo import Edificio, Obra, Pavimento, Projeto, adicionar_edificio

@@ -322,3 +322,17 @@ def test_mover_o_titulo_nao_desatualiza_o_processamento():
     assert calcular_hash(projeto, ed) == antes
     next(v for v in _pav(ed, "Tipo").vigas if v.nome == "V1").b = 0.20      # mudar o modelo continua mudando
     assert calcular_hash(projeto, ed) != antes
+
+
+def test_mover_o_titulo_nao_muda_as_assinaturas_do_processamento():
+    """Revisor J.1g M1: o plano de processamento (D-16) também ignora o deslocamento do título."""
+    from estructo.processamento import assinaturas
+    ed = edificio_exemplo()
+    tipo = _pav(ed, "Tipo")
+    antes = assinaturas(ed)
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    v1.deslocamento_titulo = (0.3, 0.4)
+    assert assinaturas(ed) == antes
+    v1.b = 0.20
+    depois = assinaturas(ed)
+    assert depois[tipo.id] != antes[tipo.id]

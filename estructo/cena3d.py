@@ -13,6 +13,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Iterable, Protocol
 
+from estructo.estilo3d import OPACIDADE_MINIMA, EstiloVisualizacao
 from estructo.geometria.solidos import Prisma, solidos_do_edificio, solidos_do_elemento
 
 Vetor = tuple[float, float, float]
@@ -78,6 +79,7 @@ class Camera:
 # resto oculto (hipótese D-26). Sem pavimento ativo, qualquer modo mostra o edifício inteiro.
 MODOS = {"isolado": "Pavimento isolado", "vizinhos": "Vizinhos esmaecidos", "edificio": "Edifício inteiro"}
 NORMAL, ESMAECIDO, OCULTO = "normal", "esmaecido", "oculto"
+OPACIDADE_TRANSPARENTE = 0.35        # padrão do botão Transparência (I.4)
 
 # Vistas padrão: direção do alvo para a câmera, vetor "cima" e se a projeção é ortogonal
 VISTAS_PADRAO: dict[str, tuple[Vetor, Vetor, bool]] = {
@@ -97,8 +99,10 @@ class Renderer(Protocol):
     def definir_corte(self, plano: Corte | None) -> None: ...
     def definir_camera(self, camera: Camera) -> None: ...
     def definir_estados(self, estados: dict[str, str]) -> None: ...   # pavimento_id → normal/esmaecido/oculto
-    def definir_visibilidade(self, escondidos: frozenset[str], transparentes: frozenset[str]) -> None: ...
+    def definir_visibilidade(self, escondidos: frozenset[str], transparentes: frozenset[str],
+                             opacidades: dict[str, float] | None = None) -> None: ...
     def definir_cores(self, cores: dict[str, Cor]) -> None: ...      # elemento_id → (r, g, b) de 0 a 1
+    def definir_estilo(self, estilo: EstiloVisualizacao) -> None: ...   # I.6c/I.6d: estilo do projeto
 
 
 @dataclass
@@ -112,6 +116,8 @@ class RendererNulo:
     escondidos: frozenset[str] = frozenset()
     transparentes: frozenset[str] = frozenset()
     cores: dict[str, Cor] = field(default_factory=dict)
+    opacidades: dict[str, float] = field(default_factory=dict)
+    estilo: EstiloVisualizacao = field(default_factory=EstiloVisualizacao)
     chamadas: list[tuple[str, str]] = field(default_factory=list)
 
     def adicionar(self, prisma: Prisma) -> None:
@@ -126,13 +132,19 @@ class RendererNulo:
         self.selecao = ids
         self.chamadas.append(("selecao", ",".join(sorted(ids))))
 
-    def definir_visibilidade(self, escondidos: frozenset[str], transparentes: frozenset[str]) -> None:
+    def definir_visibilidade(self, escondidos: frozenset[str], transparentes: frozenset[str],
+                             opacidades: dict[str, float] | None = None) -> None:
         self.escondidos, self.transparentes = frozenset(escondidos), frozenset(transparentes)
+        self.opacidades = dict(opacidades or {})
         self.chamadas.append(("visibilidade", f"{len(self.escondidos)}/{len(self.transparentes)}"))
 
     def definir_cores(self, cores: dict[str, Cor]) -> None:
         self.cores = dict(cores)
         self.chamadas.append(("cores", str(len(self.cores))))
+
+    def definir_estilo(self, estilo: EstiloVisualizacao) -> None:
+        self.estilo = estilo
+        self.chamadas.append(("estilo", ""))
 
     def definir_corte(self, plano: Corte | None) -> None:
         self.corte = plano
@@ -157,6 +169,8 @@ class Cena3D:
         self.isolados: frozenset[str] | None = None         # I.4: isolar (None = sem isolamento)
         self.transparentes: frozenset[str] = frozenset()    # I.4: elementos transparentes
         self.cores: dict[str, Cor] = {}                     # I.6: cor por elemento (VIS-05)
+        self.opacidades: dict[str, float] = {}              # I.6d: opacidade dos transparentes (VIS-07)
+        self.estilo = EstiloVisualizacao()                  # I.6c/I.6d: estilo do projeto
         self.corte: Corte | None = None
         self.camera = Camera()
         self.modo = "edificio"
@@ -170,6 +184,7 @@ class Cena3D:
                 self.renderer.remover(p.id)
         if edificio is not self.edificio:          # outro edifício: ocultar, isolar, transparência e cor não passam
             self.ocultos, self.isolados, self.transparentes = frozenset(), None, frozenset()
+            self.opacidades = {}
             if self.cores:
                 self.cores = {}
                 self.renderer.definir_cores({})
@@ -258,8 +273,9 @@ class Cena3D:
         return frozenset(i for i in fora if i in self.por_elemento)
 
     def _avisar_visibilidade(self) -> None:
-        self.renderer.definir_visibilidade(self.escondidos(), frozenset(i for i in self.transparentes
-                                                                         if i in self.por_elemento))
+        transparentes = frozenset(i for i in self.transparentes if i in self.por_elemento)
+        self.renderer.definir_visibilidade(self.escondidos(), transparentes,
+                                           {i: self.opacidade(i) for i in transparentes})
         escondidos = self.escondidos()
         if self.selecao & escondidos:                    # o que sai do desenho sai da seleção
             self.selecionar(self.selecao - escondidos)
@@ -275,6 +291,14 @@ class Cena3D:
         self.isolados = ids or None
         self._avisar_visibilidade()
         return self.escondidos()
+
+    def definir_estilo(self, estilo: EstiloVisualizacao) -> None:
+        """Estilo de visualização do projeto (cor e opacidade por tipo, seção cortada): vale para a vista inteira."""
+        erros = estilo.validar()
+        if erros:
+            raise ValueError("; ".join(erros))
+        self.estilo = estilo
+        self.renderer.definir_estilo(estilo)
 
     def mostrar_tudo(self) -> None:
         """Desfaz o ocultar e o isolar (a transparência fica)."""
@@ -296,9 +320,22 @@ class Cena3D:
         self.renderer.definir_cores(dict(novas))
         return self.cores
 
-    def definir_transparencia(self, ids: Iterable[str], transparente: bool = True) -> frozenset[str]:
+    def opacidade(self, elemento_id: str) -> float:
+        """Opacidade do elemento transparente (1 = opaco); sem valor próprio, a padrão da transparência."""
+        return self.opacidades.get(elemento_id, OPACIDADE_TRANSPARENTE)
+
+    def definir_transparencia(self, ids: Iterable[str], transparente: bool = True,
+                              opacidade: float | None = None) -> frozenset[str]:
+        """Liga ou tira a transparência; `opacidade` (de 0,05 a 1) é o grau para estes elementos (VIS-07)."""
+        if opacidade is not None and not OPACIDADE_MINIMA <= opacidade <= 1.0:
+            raise ValueError(f"opacidade de {OPACIDADE_MINIMA:g} a 1")
         ids = frozenset(ids)
         self.transparentes = (self.transparentes | ids) if transparente else (self.transparentes - ids)
+        for i in ids:
+            if transparente and opacidade is not None:
+                self.opacidades[i] = float(opacidade)
+            elif not transparente:
+                self.opacidades.pop(i, None)
         self._avisar_visibilidade()
         return self.transparentes
 

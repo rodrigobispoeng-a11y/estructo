@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — I.6c e I.6d: seção cortada preenchida e caixa Estilos de visualização (VIS-06, VIS-07)
+- `estructo/geometria/secao_corte.py`: seção da malha fechada por um plano qualquer (anéis pelas arestas cortadas,
+  furos pela contenção, triangulação do I.3). Testes com área à mão: pilar girado 0,080 m², viga 0,070 m², laje
+  com furo 19 m² e 0,36 m² na vertical, plano a 45° com A/cos θ.
+- `estructo/estilo3d.py`: estilo do projeto (cor e opacidade por tipo; preenchimento, hachura, cor da hachura,
+  espaçamento e contorno da seção), gravado em `Projeto.estilo_3d` e validado.
+- Renderer: um lote de seção por plano, recortado pelos outros planos da caixa, com a hachura como textura
+  (`estructo_ui/vista3d/hachura.py`) e escolhível no clique; transparência por elemento no canal alfa (o teste do
+  lote transparente passou a ler o alfa, 0,35 · 255 = 89, em vez da opacidade do ator: mudança de requisito VIS-07).
+- `estructo_ui/janelas/estilos_3d.py`: caixa Estilos (botão "Estilos" na barra 3D), aba Elementos (por tipo, todos
+  os tipos, selecionados nesta vista) e aba Seção cortada com prévia; entra pela pilha das configurações (MOD-21).
+- Revisão independente aprovada na rodada 1; os seis achados leves foram corrigidos (tipo transparente sem seção
+  cheia, estilo reposto a cada janela principal, leitura de arquivo antigo testada). Suíte: 1058 passaram.
+- Hipóteses em D-29. Capturas `I6-vista3d_secao.png`, `I6-vista3d_secao_detalhe.png`, `I6-estilos_3d.png`.
+
 ## 09/11/2026 — Edifício de exemplo para testar o 3D (pedido do Eng. Rodrigo)
 - `tools/exemplo_3d.py` gera `exemplos/Edificio-exemplo-3D.estr`: Fundação, Térreo, Tipo ×6, Cobertura e
   Reservatório; 12 pilares (seções e giro variados, núcleo subindo até o reservatório), vigas da malha, viga em L,

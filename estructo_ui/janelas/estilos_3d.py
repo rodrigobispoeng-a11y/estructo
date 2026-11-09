@@ -1,0 +1,292 @@
+"""Estilos de visualização do 3D (I.6c e I.6d, pedidos VIS-06 e VIS-07 de 09/11/2026).
+
+Aba **Elementos**:
+- por tipo (pilar, viga, laje): cor e transparência que valem para todo o modelo, inclusive para os elementos lançados
+  depois; a linha "Todos os tipos" copia a mesma cor e a mesma transparência para os três;
+- elementos selecionados na vista que abriu a janela: cor e transparência próprias, aplicadas na hora e só nessa
+  vista (como o botão Cor e o Transparência da barra, D-27).
+
+Aba **Seção cortada**: cor de preenchimento, hachura, cor da hachura, espaçamento e contorno da seção que o plano e a
+caixa de corte mostram.
+
+O estilo por tipo e o da seção ficam no projeto (`Projeto.estilo_3d`) e entram pela pilha das configurações
+(MOD-21): marcam o projeto como alterado, sem entrar no Ctrl+Z do modelo e sem invalidar o processamento.
+"""
+from __future__ import annotations
+
+import copy
+
+import numpy as np
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QImage, QPixmap, QUndoCommand
+from PySide6.QtWidgets import (
+    QCheckBox, QColorDialog, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
+    QLabel, QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget,
+)
+
+from estructo.cena3d import OPACIDADE_TRANSPARENTE
+from estructo.estilo3d import (
+    ESPACAMENTO_MAX, ESPACAMENTO_MIN, HACHURAS, OPACIDADE_MINIMA, TIPOS_ESTILO, Cor, EstiloVisualizacao,
+)
+from estructo_ui.entrada import BarraAplicarCancelar
+from estructo_ui.tema import CORES
+from estructo_ui.vista3d import hachura
+
+TRANSPARENCIA_MAX = int(round((1.0 - OPACIDADE_MINIMA) * 100))     # %
+
+
+class SubstituirEstilo3D(QUndoCommand):
+    """Configuração do projeto (MOD-21): só troca o estilo; visualização não muda a revisão do modelo."""
+
+    def __init__(self, projeto, estilo: EstiloVisualizacao) -> None:
+        super().__init__("Alterar estilos de visualização")
+        self.projeto = projeto
+        self.antes, self.depois = copy.deepcopy(projeto.estilo_3d), copy.deepcopy(estilo)
+
+    def redo(self) -> None:
+        self.projeto.estilo_3d = copy.deepcopy(self.depois)
+
+    def undo(self) -> None:
+        self.projeto.estilo_3d = copy.deepcopy(self.antes)
+
+
+class BotaoCor(QPushButton):
+    """Amostra da cor; o clique abre o seletor de cores."""
+
+    def __init__(self, cor: Cor, titulo: str, ao_mudar=None) -> None:
+        super().__init__()
+        self.titulo = titulo
+        self.ao_mudar = ao_mudar
+        self.setFixedSize(56, 24)
+        self.setToolTip(titulo)
+        self.definir(cor)
+        self.clicked.connect(self.escolher)
+
+    def definir(self, cor: Cor) -> None:
+        self.cor = tuple(float(c) for c in cor)
+        q = QColor.fromRgbF(*self.cor)
+        self.setStyleSheet(f"QPushButton {{ background:{q.name()}; border:1px solid {CORES.borda}; }}")
+
+    def escolher(self) -> None:
+        q = QColorDialog.getColor(QColor.fromRgbF(*self.cor), self, self.titulo)
+        if q.isValid():
+            self.definir((q.redF(), q.greenF(), q.blueF()))
+            if self.ao_mudar is not None:
+                self.ao_mudar()
+
+
+def _transparencia(opacidade: float) -> int:
+    return int(round((1.0 - opacidade) * 100))
+
+
+def _spin_transparencia(valor: int = 0) -> QSpinBox:
+    s = QSpinBox()
+    s.setRange(0, TRANSPARENCIA_MAX)
+    s.setSuffix(" %")
+    s.setToolTip(f"Transparência: 0 % = opaco; até {TRANSPARENCIA_MAX} % (para tirar da vista, use Ocultar)")
+    s.setValue(valor)
+    return s
+
+
+class JanelaEstilos3D(QDialog):
+    def __init__(self, estilo: EstiloVisualizacao, vista=None, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("janelaEstilos3D")
+        self.setWindowTitle("Estilos de visualização")
+        self.resize(560, 460)
+        self.estilo = copy.deepcopy(estilo)
+        self._inicial = copy.deepcopy(estilo)
+        self.vista = vista
+        coluna = QVBoxLayout(self)
+        self.abas = QTabWidget()
+        coluna.addWidget(self.abas, 1)
+        self.abas.addTab(self._aba_elementos(), "Elementos")
+        self.abas.addTab(self._aba_corte(), "Seção cortada")
+        self.erros = QLabel()
+        self.erros.setObjectName("errosEstilos3D")
+        self.erros.setWordWrap(True)
+        self.erros.setStyleSheet(f"color:{CORES.vermelho};")
+        coluna.addWidget(self.erros)
+        self.barra = BarraAplicarCancelar()
+        self.barra.botao_aplicar.setText("OK")
+        coluna.addWidget(self.barra)
+        self.barra.aplicar.connect(self._ok)
+        self.barra.cancelar.connect(self.reject)
+        self._atualizar_previa()
+        self._atualizar_barra()
+
+    # --- aba Elementos ---------------------------------------------------------------------------
+    def _aba_elementos(self) -> QWidget:
+        aba = QWidget()
+        col = QVBoxLayout(aba)
+        caixa = QGroupBox("Por tipo (todo o modelo, inclusive os elementos novos)")
+        grade = QGridLayout(caixa)
+        grade.addWidget(QLabel("Cor"), 0, 1)
+        grade.addWidget(QLabel("Transparência"), 0, 2)
+        self.cor_tipo: dict[str, BotaoCor] = {}
+        self.transp_tipo: dict[str, QSpinBox] = {}
+        for i, tipo in enumerate(TIPOS_ESTILO, start=1):
+            grade.addWidget(QLabel(tipo), i, 0)
+            self.cor_tipo[tipo] = BotaoCor(self.estilo.cor(tipo), f"Cor de {tipo.lower()}", self._guardar_tipos)
+            grade.addWidget(self.cor_tipo[tipo], i, 1)
+            self.transp_tipo[tipo] = _spin_transparencia(_transparencia(self.estilo.opacidade(tipo)))
+            self.transp_tipo[tipo].setObjectName(f"transparencia{tipo}")
+            self.transp_tipo[tipo].valueChanged.connect(lambda *_: self._guardar_tipos())
+            grade.addWidget(self.transp_tipo[tipo], i, 2)
+        n = len(TIPOS_ESTILO) + 1
+        grade.addWidget(QLabel("Todos os tipos"), n, 0)
+        self.cor_todos = BotaoCor(self.estilo.cor("Viga"), "Cor de todos os elementos")
+        grade.addWidget(self.cor_todos, n, 1)
+        self.transp_todos = _spin_transparencia(0)
+        self.transp_todos.setObjectName("transparenciaTodos")
+        grade.addWidget(self.transp_todos, n, 2)
+        aplicar_todos = QPushButton("Aplicar a todos")
+        aplicar_todos.setObjectName("aplicarTodosTipos")
+        aplicar_todos.clicked.connect(self.aplicar_a_todos)
+        grade.addWidget(aplicar_todos, n, 3)
+        restaurar = QPushButton("Restaurar padrão")
+        restaurar.setObjectName("restaurarEstiloTipos")
+        restaurar.clicked.connect(self.restaurar_tipos)
+        grade.addWidget(restaurar, n + 1, 3)
+        col.addWidget(caixa)
+
+        n_sel = len(self.vista.cena.selecao) if self.vista is not None else 0
+        self.caixa_selecao = QGroupBox(f"Elementos selecionados nesta vista ({n_sel})")
+        self.caixa_selecao.setObjectName("caixaSelecaoEstilos")
+        grade = QGridLayout(self.caixa_selecao)
+        self.cor_selecao = BotaoCor((0.80, 0.33, 0.16), "Cor dos elementos selecionados")
+        grade.addWidget(QLabel("Cor"), 0, 0)
+        grade.addWidget(self.cor_selecao, 0, 1)
+        b = QPushButton("Aplicar cor")
+        b.setObjectName("aplicarCorSelecao")
+        b.clicked.connect(self.aplicar_cor_selecao)
+        grade.addWidget(b, 0, 2)
+        b = QPushButton("Cor do tipo")
+        b.clicked.connect(lambda: self._na_vista(lambda v: v.definir_cor_selecao(None)))
+        grade.addWidget(b, 0, 3)
+        grade.addWidget(QLabel("Transparência"), 1, 0)
+        self.transp_selecao = _spin_transparencia(_transparencia(OPACIDADE_TRANSPARENTE))
+        self.transp_selecao.setObjectName("transparenciaSelecao")
+        grade.addWidget(self.transp_selecao, 1, 1)
+        b = QPushButton("Aplicar transparência")
+        b.setObjectName("aplicarTransparenciaSelecao")
+        b.clicked.connect(self.aplicar_transparencia_selecao)
+        grade.addWidget(b, 1, 2)
+        b = QPushButton("Opaco")
+        b.clicked.connect(lambda: self._na_vista(lambda v: v.cena.definir_transparencia(v.cena.selecao, False)))
+        grade.addWidget(b, 1, 3)
+        nota = QLabel("Estes botões agem na hora, só nesta vista, e não ficam gravados no projeto (Cancelar não os desfaz).")
+        nota.setWordWrap(True)
+        grade.addWidget(nota, 2, 0, 1, 4)
+        self.caixa_selecao.setEnabled(n_sel > 0)
+        col.addWidget(self.caixa_selecao)
+        col.addStretch(1)
+        return aba
+
+    def _guardar_tipos(self) -> None:
+        for tipo in TIPOS_ESTILO:
+            self.estilo.cores[tipo] = self.cor_tipo[tipo].cor
+            self.estilo.opacidades[tipo] = round(1.0 - self.transp_tipo[tipo].value() / 100.0, 4)
+        self._atualizar_barra()
+
+    def aplicar_a_todos(self) -> None:
+        for tipo in TIPOS_ESTILO:
+            self.cor_tipo[tipo].definir(self.cor_todos.cor)
+            self.transp_tipo[tipo].blockSignals(True)
+            self.transp_tipo[tipo].setValue(self.transp_todos.value())
+            self.transp_tipo[tipo].blockSignals(False)
+        self._guardar_tipos()
+
+    def restaurar_tipos(self) -> None:
+        padrao = EstiloVisualizacao()
+        for tipo in TIPOS_ESTILO:
+            self.cor_tipo[tipo].definir(padrao.cor(tipo))
+            self.transp_tipo[tipo].blockSignals(True)
+            self.transp_tipo[tipo].setValue(0)
+            self.transp_tipo[tipo].blockSignals(False)
+        self._guardar_tipos()
+
+    def _na_vista(self, acao) -> None:
+        if self.vista is not None and self.vista.cena.selecao:
+            acao(self.vista)
+            self.vista.desenhar()
+
+    def aplicar_cor_selecao(self) -> None:
+        self._na_vista(lambda v: v.definir_cor_selecao(self.cor_selecao.cor))
+
+    def aplicar_transparencia_selecao(self) -> None:
+        opacidade = round(1.0 - self.transp_selecao.value() / 100.0, 4)
+        if opacidade >= 1.0:
+            self._na_vista(lambda v: v.cena.definir_transparencia(v.cena.selecao, False))
+        else:
+            self._na_vista(lambda v: v.cena.definir_transparencia(v.cena.selecao, True, opacidade))
+
+    # --- aba Seção cortada -----------------------------------------------------------------------
+    def _aba_corte(self) -> QWidget:
+        aba = QWidget()
+        col = QHBoxLayout(aba)
+        form = QFormLayout()
+        c = self.estilo.corte
+        self.preenchimento = BotaoCor(c.preenchimento, "Cor de preenchimento da seção", self._guardar_corte)
+        self.hachura = QComboBox()
+        self.hachura.setObjectName("hachuraCorte")
+        self.hachura.addItems(HACHURAS)
+        self.hachura.setCurrentText(c.hachura)
+        self.cor_hachura = BotaoCor(c.cor_hachura, "Cor da hachura", self._guardar_corte)
+        self.espacamento = QDoubleSpinBox()
+        self.espacamento.setObjectName("espacamentoHachura")
+        self.espacamento.setRange(ESPACAMENTO_MIN * 100, ESPACAMENTO_MAX * 100)
+        self.espacamento.setDecimals(1)
+        self.espacamento.setSuffix(" cm")
+        self.espacamento.setToolTip("Distância entre as linhas da hachura, medida no modelo (acompanha o zoom)")
+        self.espacamento.setValue(c.espacamento * 100)
+        self.contorno = QCheckBox("Linha de contorno da seção")
+        self.contorno.setChecked(c.contorno)
+        form.addRow("Preenchimento", self.preenchimento)
+        form.addRow("Hachura", self.hachura)
+        form.addRow("Cor da hachura", self.cor_hachura)
+        form.addRow("Espaçamento", self.espacamento)
+        form.addRow("", self.contorno)
+        col.addLayout(form, 1)
+        self.previa = QLabel()
+        self.previa.setObjectName("previaHachura")
+        self.previa.setFixedSize(128, 128)
+        self.previa.setStyleSheet(f"border:1px solid {CORES.borda};")
+        col.addWidget(self.previa, 0, Qt.AlignmentFlag.AlignTop)
+        self.hachura.currentIndexChanged.connect(lambda *_: self._guardar_corte())
+        self.espacamento.valueChanged.connect(lambda *_: self._guardar_corte())
+        self.contorno.toggled.connect(lambda *_: self._guardar_corte())
+        return aba
+
+    def _guardar_corte(self) -> None:
+        c = self.estilo.corte
+        c.preenchimento = self.preenchimento.cor
+        c.hachura = self.hachura.currentText()
+        c.cor_hachura = self.cor_hachura.cor
+        c.espacamento = round(self.espacamento.value() / 100.0, 4)
+        c.contorno = self.contorno.isChecked()
+        self._atualizar_previa()
+        self._atualizar_barra()
+
+    def _atualizar_previa(self) -> None:
+        c = self.estilo.corte
+        img = np.tile(hachura.imagem(c.hachura, c.preenchimento, c.cor_hachura), (2, 2, 1))[::-1].copy()
+        q = QImage(img.data, img.shape[1], img.shape[0], img.shape[1] * 3, QImage.Format.Format_RGB888)
+        self.previa.setPixmap(QPixmap.fromImage(q.copy()))
+
+    # --- fim ------------------------------------------------------------------------------------
+    def _atualizar_barra(self) -> None:
+        if not hasattr(self, "barra"):
+            return
+        erros = self.estilo.validar()
+        alterado = self.estilo != self._inicial
+        self.barra.botao_aplicar.setEnabled(alterado and not erros)
+        self.barra.motivo.setText(f"Corrija {len(erros)} campo(s)" if erros else ("" if alterado else "Nada alterado"))
+
+    def _ok(self) -> None:
+        self._guardar_tipos()
+        self._guardar_corte()
+        erros = self.estilo.validar()
+        self.erros.setText("\n".join(erros))
+        if not erros:
+            self.accept()

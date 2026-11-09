@@ -319,3 +319,24 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Hipótese adotada (`tools/ensaio_vista3d/latencias.py`): o mesmo limite provisório da replicação, 500 ms pelo p95,
   com as duas vistas 3D abertas.
 - Resolve com: o Eng. Rodrigo confirma o limite ou dá outro no aceite do G02 (I.6).
+
+## D-29 — Seção cortada e estilos de visualização no 3D (hipótese adotada)
+- Data: 09/11/2026. Itens: I.6c e I.6d (pedidos VIS-06 e VIS-07).
+- O pedido diz que a seção cortada fica preenchida, com hachura e cor configuráveis, e que a caixa de estilos aplica
+  cor e transparência aos selecionados ou a todo o modelo. Não diz onde o estilo fica guardado nem como a hachura
+  escala.
+- Hipótese adotada (`estructo/estilo3d.py`, `estructo_ui/vista3d/renderer_vtk.py`):
+  - o estilo por tipo (cor e transparência de pilar, viga e laje) e o da seção ficam no projeto e valem para todas as
+    vistas 3D, inclusive para os elementos lançados depois; "aplicar a todos" copia a mesma cor e transparência
+    para os três tipos;
+  - a cor e a transparência dos selecionados continuam sendo só da vista e não são gravadas (como o Cor e o
+    Transparência da barra, D-27);
+  - o espaçamento da hachura é medido no modelo (padrão de 5 cm), como o padrão de modelo do Revit: as linhas
+    acompanham o zoom;
+  - só os elementos opacos dos pavimentos normais ganham seção cheia; transparente (pelo elemento ou pelo tipo) e
+    esmaecido mostram só o corte; plano exatamente sobre uma face (ex.: no topo da laje) não corta o elemento, que
+    fica inteiro do lado mantido;
+  - mudar o estilo é configuração (MOD-21): marca o projeto como alterado, não entra no Ctrl+Z do modelo e não
+    muda a revisão nem invalida o processamento.
+- Resolve com: o Eng. Rodrigo diz se o estilo deve ser por vista (como no Revit, por modelo de vista) e se a
+  hachura deve ter tamanho fixo na tela.

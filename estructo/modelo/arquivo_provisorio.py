@@ -22,6 +22,7 @@ from estructo.modelo.vento import Vento
 from estructo.modelo.elementos import construir_abertura, construir_laje, construir_pilar, construir_viga
 from estructo.modelo.titulos import PadraoTitulo
 from estructo.vistas import ModeloVista
+from estructo.estilo3d import construir_estilo
 from estructo.modelo import (
     Corpo, Criterio, Edificio, Incendio, Junta, Material, Obra, Pavimento, Projeto, RegiaoDurabilidade, Secao,
 )
@@ -112,6 +113,8 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
         if "modelos_vista" in bruto:           # arquivos anteriores ao D.2M ficam com os iniciais
             bruto["modelos_vista"] = [_construir(ModeloVista, m, f"modelos_vista[{i}]")
                                       for i, m in enumerate(bruto["modelos_vista"])]
+        if "estilo_3d" in bruto:              # arquivos anteriores ao I.6d ficam com o estilo inicial
+            bruto["estilo_3d"] = construir_estilo(bruto["estilo_3d"])
         bruto["criterios"] = [_construir(Criterio, c, f"criterios[{i}]") for i, c in enumerate(bruto.get("criterios", []))]
         projeto = _construir(Projeto, bruto, "projeto")
         for e in projeto.edificios:            # uso em texto livre (antes de 07/11/2026)

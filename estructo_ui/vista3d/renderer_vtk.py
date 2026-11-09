@@ -13,12 +13,14 @@ from dataclasses import dataclass, field
 import numpy as np
 import vtkmodules.vtkRenderingOpenGL2  # noqa: F401  (fábrica do OpenGL: antes de criar qualquer janela)
 
-from estructo.cena3d import ESMAECIDO, NORMAL, OCULTO, Camera, Corte, planos_do_corte
+from estructo.cena3d import ESMAECIDO, NORMAL, OCULTO, OPACIDADE_TRANSPARENTE, Camera, Corte, planos_do_corte
+from estructo.estilo3d import EstiloVisualizacao
+from estructo.geometria.secao_corte import base_do_plano, secoes_da_malha
+from estructo_ui.vista3d import hachura
 from estructo_ui.vista3d.malha import malha_de_prismas
 
 COR_FUNDO = (0.914, 0.929, 0.945)
 COR_FUNDO_ESCURO = (0.11, 0.13, 0.14)
-CORES_TIPO = {"Pilar": (0.765, 0.749, 0.718), "Viga": (0.784, 0.769, 0.737), "Laje": (0.835, 0.824, 0.800)}
 COR_PADRAO = (0.784, 0.769, 0.737)
 COR_SELECAO = (0.184, 0.498, 0.847)
 COR_ARESTA = (0.15, 0.15, 0.15)
@@ -26,7 +28,7 @@ COR_ARESTA_ESMAECIDA = (0.55, 0.57, 0.60)
 LARGURA_ARESTA = 1.5
 LARGURA_ARESTA_SELECAO = 3.0
 OPACIDADE_ESMAECIDA = 0.25
-OPACIDADE_TRANSPARENTE = 0.35
+LARGURA_CONTORNO_CORTE = 2.0
 RAIO_ESCOLHA = 5                      # px: tolerância do clique (barra fina entre muitas)
 
 
@@ -97,6 +99,11 @@ class RendererVTK:
         self.escondidos: frozenset[str] = frozenset()
         self.transparentes: frozenset[str] = frozenset()
         self.cores: dict[str, tuple] = {}
+        self.opacidades: dict[str, float] = {}
+        self.estilo = EstiloVisualizacao()
+        self.lotes_corte: list[Lote] = []        # I.6c: seção cortada, um lote por plano do corte
+        self._corte_sujo = False
+        self._textura = None
         self._transparente_sujo = False
         self.corte: Corte | None = None
         self._planos: list = []
@@ -147,6 +154,21 @@ class RendererVTK:
             self._planos.append(vp)
         for lote in self._todos_os_lotes():
             self._aplicar_corte(lote)
+        self._corte_sujo = True
+
+    def definir_estilo(self, estilo: EstiloVisualizacao) -> None:
+        """Estilo do projeto (I.6c/I.6d): cor e opacidade por tipo e a seção cortada. Só os lotes do tipo cuja cor
+        mudou são refeitos; a opacidade só muda a propriedade do ator."""
+        import copy
+        antes, self.estilo = self.estilo, copy.deepcopy(estilo)
+        tipos = {t for t in (*antes.cores, *self.estilo.cores) if antes.cor(t) != self.estilo.cor(t)}
+        for lote in self.lotes.values():
+            if lote.chave[1] in tipos:
+                lote.sujo = True
+            self._aplicar_estado(lote)
+        self._transparente_sujo = True
+        self._corte_sujo = True
+        self._textura = None
 
     def definir_cores(self, cores: dict[str, tuple]) -> None:
         """Cor por elemento (VIS-05): só os lotes com elementos cuja cor mudou são refeitos, com cor por triângulo."""
@@ -158,14 +180,20 @@ class RendererVTK:
         if self.transparentes & mudaram:
             self._transparente_sujo = True
 
-    def definir_visibilidade(self, escondidos: frozenset[str], transparentes: frozenset[str]) -> None:
-        """Ocultar e isolar tiram o elemento do lote dele; transparente vai para um lote à parte. Só os lotes com
-        elementos que mudaram são refeitos."""
+    def definir_visibilidade(self, escondidos: frozenset[str], transparentes: frozenset[str],
+                             opacidades: dict[str, float] | None = None) -> None:
+        """Ocultar e isolar tiram o elemento do lote dele; transparente vai para um lote à parte, com a opacidade
+        de cada um (VIS-07). Só os lotes com elementos que mudaram são refeitos."""
         escondidos, transparentes = frozenset(escondidos), frozenset(transparentes)
+        opacidades = dict(opacidades or {})
         mudaram = (escondidos ^ self.escondidos) | (transparentes ^ self.transparentes)
-        self.escondidos, self.transparentes = escondidos, transparentes
+        opacidade_mudou = opacidades != self.opacidades
+        self.escondidos, self.transparentes, self.opacidades = escondidos, transparentes, opacidades
+        if opacidade_mudou:
+            self._transparente_sujo = True
         if not mudaram:
             return
+        self._corte_sujo = True
         for lote in self.lotes.values():
             if any(p.elemento_id in mudaram for p in lote.prismas.values()):
                 lote.sujo = True
@@ -192,6 +220,7 @@ class RendererVTK:
             self._aplicar_estado(lote)
         self._selecao_suja = True             # o destaque some junto com o pavimento oculto
         self._transparente_sujo = True
+        self._corte_sujo = True
 
     # --- leitura e desenho -------------------------------------------------------------------
     def camera(self) -> Camera:
@@ -235,7 +264,8 @@ class RendererVTK:
         if not capturou:
             return None
         try:
-            por_ator = {id(lote.solido): lote for lote in self._todos_os_lotes() if lote.solido is not None}
+            por_ator = {id(lote.solido): lote for lote in (*self._todos_os_lotes(), *self.lotes_corte)
+                        if lote.solido is not None}
             pixels = sorted(((px, py) for px in range(x0, x1 + 1) for py in range(y0, y1 + 1)
                              if (px - x) ** 2 + (py - y) ** 2 <= raio * raio),
                             key=lambda q: ((q[0] - x) ** 2 + (q[1] - y) ** 2, q))
@@ -248,7 +278,8 @@ class RendererVTK:
             sel.ClearBuffers()
 
     def _atores(self):
-        return [a for lote in self._todos_os_lotes() for a in (lote.solido, lote.linhas) if a is not None]
+        return [a for lote in (*self._todos_os_lotes(), *self.lotes_corte) for a in (lote.solido, lote.linhas)
+                if a is not None]
 
     @staticmethod
     def _elemento_no_pixel(selecao, por_ator) -> str | None:
@@ -274,7 +305,7 @@ class RendererVTK:
                 self._tirar(lote)
                 del self.lotes[chave]
             else:
-                self._montar(lote, CORES_TIPO.get(chave[1], COR_PADRAO))
+                self._montar(lote, self.estilo.cor(chave[1]))
                 self._aplicar_estado(lote)
             refeitos += 1
         if self._transparente_sujo:
@@ -283,6 +314,11 @@ class RendererVTK:
         if self._selecao_suja:
             self._montar_selecao()
             self._selecao_suja = False
+        if refeitos and self._planos:
+            self._corte_sujo = True
+        if self._corte_sujo:
+            self._montar_corte()
+            self._corte_sujo = False
         return refeitos
 
     def desenhar(self) -> None:
@@ -330,9 +366,15 @@ class RendererVTK:
         ms = vtkPolyDataMapper()
         ms.SetInputData(poly)
         ms.ScalarVisibilityOff()
-        if lote is not self.lote_selecao and any(p.elemento_id in self.cores for p in prismas):
-            # cor por triângulo (VIS-05): a do elemento, ou a do lote
-            tabela = np.array([self.cores.get(p.elemento_id, cor) for p in prismas], dtype=np.float64)
+        transparente = lote is self.lote_transparente
+        if lote is not self.lote_selecao and (transparente or any(p.elemento_id in self.cores for p in prismas)):
+            # cor por triângulo (VIS-05): a do elemento, ou a do lote (no transparente, a do tipo de cada um); no
+            # transparente vai também a opacidade de cada elemento, no canal alfa (VIS-07)
+            tabela = np.array([self.cores.get(p.elemento_id, self.estilo.cor(p.tipo) if transparente else cor)
+                               for p in prismas], dtype=np.float64)
+            if transparente:
+                alfa = [self.opacidades.get(p.elemento_id, OPACIDADE_TRANSPARENTE) for p in prismas]
+                tabela = np.column_stack([tabela, alfa])
             rgb = numpy_to_vtk(np.ascontiguousarray(np.round(tabela[m.elemento] * 255).astype(np.uint8)), deep=True)
             rgb.SetName("cor")
             poly.GetCellData().SetScalars(rgb)
@@ -388,7 +430,6 @@ class RendererVTK:
                       and self.estados.get(p.pavimento_id, NORMAL) == NORMAL}
         self._montar(tr, COR_PADRAO, prismas=list(tr.prismas.values()))
         if tr.solido is not None:
-            tr.solido.GetProperty().SetOpacity(OPACIDADE_TRANSPARENTE)
             tr.linhas.GetProperty().SetColor(*COR_ARESTA_ESMAECIDA)
 
     def _aplicar_estado(self, lote: Lote) -> None:
@@ -400,7 +441,7 @@ class RendererVTK:
         lote.linhas.SetVisibility(visivel)
         esmaecido = estado == ESMAECIDO
         lote.solido.SetPickable(not esmaecido)       # D-27: o esmaecido é contexto, o clique passa por ele
-        lote.solido.GetProperty().SetOpacity(OPACIDADE_ESMAECIDA if esmaecido else 1.0)
+        lote.solido.GetProperty().SetOpacity(OPACIDADE_ESMAECIDA if esmaecido else self.estilo.opacidade(lote.chave[1]))
         lote.linhas.GetProperty().SetColor(*(COR_ARESTA_ESMAECIDA if esmaecido else COR_ARESTA))
 
     def _aplicar_corte(self, lote: Lote) -> None:
@@ -411,3 +452,117 @@ class RendererVTK:
             mapper.RemoveAllClippingPlanes()
             for plano in self._planos:
                 mapper.AddClippingPlane(plano)
+
+    # --- seção cortada (I.6c, VIS-06) -----------------------------------------------------------
+    def _textura_corte(self):
+        """Ladrilho da hachura como textura repetida; None sem hachura (só a cor de preenchimento)."""
+        est = self.estilo.corte
+        if est.hachura == "Sem hachura":
+            return None
+        if self._textura is None:
+            from vtkmodules.util.numpy_support import numpy_to_vtk
+            from vtkmodules.vtkCommonDataModel import vtkImageData
+            from vtkmodules.vtkRenderingCore import vtkTexture
+            img = hachura.imagem(est.hachura, est.preenchimento, est.cor_hachura)
+            dados = vtkImageData()
+            dados.SetDimensions(img.shape[1], img.shape[0], 1)
+            cores = numpy_to_vtk(np.ascontiguousarray(img.reshape(-1, 3)), deep=True)
+            cores.SetName("hachura")
+            dados.GetPointData().SetScalars(cores)
+            tex = vtkTexture()
+            tex.SetInputData(dados)
+            tex.RepeatOn()
+            tex.InterpolateOn()
+            tex.MipmapOn()
+            self._textura = tex
+        return self._textura
+
+    @staticmethod
+    def _atravessa(prisma, plano) -> bool:
+        """A caixa envolvente do prisma tem cantos dos dois lados do plano (filtro antes da malha)."""
+        xy = np.asarray(prisma.contorno, dtype=np.float64)
+        cantos = np.array([(x, y, z) for x in (xy[:, 0].min(), xy[:, 0].max()) for y in (xy[:, 1].min(), xy[:, 1].max())
+                           for z in (prisma.z0, prisma.z1)])
+        d = (cantos - np.asarray(plano.ponto)) @ np.asarray(plano.normal, dtype=np.float64)
+        return d.min() < 0.0 < d.max()
+
+    def _montar_corte(self) -> None:
+        """Um lote por plano do corte: a seção cheia dos elementos opacos dos pavimentos normais, com a hachura do
+        estilo, recortada pelos outros planos (na caixa, cada face só mostra o que está dentro das outras cinco).
+        A seção escolhe o elemento no clique, como a face dele."""
+        from vtkmodules.util.numpy_support import numpy_to_vtk
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+        for lote in self.lotes_corte:
+            self._tirar(lote)
+        self.lotes_corte = []
+        planos = planos_do_corte(self.corte)
+        if not planos:
+            return
+        # só os opacos: tipo com transparência pelo estilo e elemento transparente mostram só o corte (D-29)
+        prismas = [p for lote in self.lotes.values() if self.estados.get(lote.chave[0], NORMAL) == NORMAL
+                   and self.estilo.opacidade(lote.chave[1]) >= 1.0 for p in self._desenhados(lote)]
+        est = self.estilo.corte
+        textura = self._textura_corte()
+        escala = est.espacamento * hachura.periodo(est.hachura)
+        for k, plano in enumerate(planos):
+            cortados = [p for p in prismas if self._atravessa(p, plano)]
+            if not cortados:
+                continue
+            m = malha_de_prismas(cortados)
+            secoes = secoes_da_malha(m.pontos, m.triangulos, m.elemento, plano.ponto, plano.normal)
+            if not secoes:
+                continue
+            u, v, _n = base_do_plano(plano.normal)
+            origem = np.asarray(plano.ponto, dtype=np.float64)
+            pts, tris, uvs, celulas, linhas_pts, linhas = [], [], [], [], [], []
+            base = base_linhas = 0
+            for sec in secoes:
+                pts.append(sec.pontos)
+                uvs.append(sec.uv)
+                tris.append(sec.triangulos + base)
+                celulas += [sec.prisma] * len(sec.triangulos)
+                base += len(sec.pontos)
+                for anel in (sec.contorno, *sec.furos):
+                    a = np.asarray(anel, dtype=np.float64)
+                    linhas_pts.append(origem + a[:, :1] * u + a[:, 1:] * v)
+                    n = len(a)
+                    linhas += [(base_linhas + i, base_linhas + (i + 1) % n) for i in range(n)]
+                    base_linhas += n
+            lote = Lote(("", f"corte{k}"), sujo=False)
+            lote.elementos = [p.elemento_id for p in cortados]
+            lote.celulas = np.asarray(celulas, dtype=np.int64)
+            poly = _poly(np.concatenate(pts), np.concatenate(tris), "polys")
+            tc = numpy_to_vtk(np.ascontiguousarray(np.concatenate(uvs) / escala), deep=True)
+            tc.SetName("TCoords")
+            poly.GetPointData().SetTCoords(tc)
+            ms = vtkPolyDataMapper()
+            ms.SetInputData(poly)
+            ms.ScalarVisibilityOff()
+            cap = vtkActor()
+            cap.SetMapper(ms)
+            pr = cap.GetProperty()
+            pr.LightingOff()                        # cor chapada, como o preenchimento de um desenho
+            if textura is not None:
+                pr.SetColor(1.0, 1.0, 1.0)
+                cap.SetTexture(textura)
+            else:
+                pr.SetColor(*est.preenchimento)
+            ml = vtkPolyDataMapper()
+            ml.SetInputData(_poly(np.concatenate(linhas_pts), np.asarray(linhas, dtype=np.int64), "lines"))
+            ml.ScalarVisibilityOff()
+            contorno = vtkActor()
+            contorno.SetMapper(ml)
+            contorno.PickableOff()
+            pl = contorno.GetProperty()
+            pl.LightingOff()
+            pl.SetColor(*COR_ARESTA)
+            pl.SetLineWidth(LARGURA_CONTORNO_CORTE)
+            contorno.SetVisibility(est.contorno)
+            for ator in (cap, contorno):
+                mapper = ator.GetMapper()
+                for j, vp in enumerate(self._planos):
+                    if j != k:                      # o próprio plano cortaria a seção, que está nele
+                        mapper.AddClippingPlane(vp)
+                self.ren.AddActor(ator)
+            lote.solido, lote.linhas = cap, contorno
+            self.lotes_corte.append(lote)

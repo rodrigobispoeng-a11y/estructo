@@ -393,3 +393,55 @@ def test_vista_3d_em_janela_propria_segue_selecao_diferenca_e_fecha_com_o_projet
     janela.definir_projeto(None)                                       # o edifício saiu: a janela fecha
     assert janela.janelas_3d == [] and propria.vista.fechada
     vista.fechar()
+
+
+def test_estilos_de_visualizacao_tipo_todos_selecionados_e_corte(qtbot, monkeypatch):
+    """VIS-06/VIS-07: a caixa Estilos põe o estilo por tipo e o da seção no projeto (pilha das configurações, sem
+    Ctrl+Z do modelo e sem mudar a revisão) e em todas as vistas; a cor e a transparência dos selecionados ficam só
+    na vista que abriu a caixa. Transparência de 50 % = opacidade 0,5; 30 % em todos = 0,7."""
+    from estructo_ui.janelas.estilos_3d import JanelaEstilos3D
+    janela, e = _janela_com_edificio(qtbot)
+    vista = janela.vista_principal.vista3d
+    pilar = e.pilares[0].id
+    janela.selecionar_na_arvore(("pilar", e.id, pilar))
+    assert vista.cena.selecao == {pilar}
+    revisao = janela.projeto.revisao
+
+    caixa = JanelaEstilos3D(janela.projeto.estilo_3d, vista, janela)
+    qtbot.addWidget(caixa)
+    assert caixa.caixa_selecao.isEnabled()
+    caixa.transp_selecao.setValue(50)
+    caixa.aplicar_transparencia_selecao()
+    assert vista.cena.transparentes == {pilar} and vista.cena.opacidade(pilar) == pytest.approx(0.5)
+    caixa.cor_selecao.definir((0.0, 1.0, 0.0))
+    caixa.aplicar_cor_selecao()
+    assert vista.cena.cores == {pilar: (0.0, 1.0, 0.0)}
+    caixa.cor_todos.definir((0.0, 0.0, 1.0))
+    caixa.transp_todos.setValue(30)
+    caixa.aplicar_a_todos()
+    assert all(caixa.estilo.cor(t) == (0.0, 0.0, 1.0) for t in ("Pilar", "Viga", "Laje"))
+    assert all(caixa.estilo.opacidade(t) == pytest.approx(0.7) for t in ("Pilar", "Viga", "Laje"))
+    caixa.hachura.setCurrentText("Concreto")
+    caixa.espacamento.setValue(10.0)
+    assert caixa.estilo.corte.hachura == "Concreto" and caixa.estilo.corte.espacamento == pytest.approx(0.10)
+    assert not caixa.previa.pixmap().isNull()
+    caixa._ok()
+    assert caixa.result() == 1
+    estilo = caixa.estilo
+
+    # pela janela principal: a caixa devolve o estilo e ele entra no projeto e nas vistas
+    monkeypatch.setattr(JanelaEstilos3D, "exec", lambda self: (setattr(self, "estilo", estilo), 1)[1])
+    desfazer_antes = janela.pilha_desfazer.count()
+    janela.editar_estilos_3d(vista)
+    assert janela.projeto.estilo_3d == estilo and janela.projeto.estilo_3d is not estilo
+    assert janela.pilha_configuracoes.count() == 1 and janela.pilha_desfazer.count() == desfazer_antes
+    assert janela.projeto.revisao == revisao
+    assert vista.renderer.estilo.cor("Laje") == (0.0, 0.0, 1.0)
+    assert vista.cena.cores == {pilar: (0.0, 1.0, 0.0)}           # o da seleção continua, só nesta vista
+    propria = janela.abrir_vista3d_em_janela()
+    qtbot.addWidget(propria)
+    assert propria.vista.renderer.estilo.corte.hachura == "Concreto" and propria.vista.cena.cores == {}
+    janela.pilha_configuracoes.undo()
+    assert janela.projeto.estilo_3d == type(estilo)()
+    assert vista.renderer.estilo.corte.hachura == "Diagonal"
+    propria.close()

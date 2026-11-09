@@ -26,9 +26,10 @@ Este documento diz o que foi entregue, onde está e o que fica aberto. O roteiro
 | Cortes | Plano de corte horizontal no topo do pavimento ativo, que acompanha a troca de pavimento. Caixa de corte em volta do que aparece. As duas se manipulam na tela | I.4b | idem |
 | Latência edição→3D | Medida no Predator com 2 vistas 3D abertas, p95: edição 39 ms, Ctrl+Z 51 ms, pavimento inteiro 83 ms, tipo com 20 repetições 38 ms. Seleção depois do corte: 6, 5 e 19 ms, com 30/30 acertos. Tudo dentro de O2/O3 | I.5 | `docs/hardware/latencias-vista3d.md`, `tests/test_latencias_vista3d.py` |
 | Janela própria e cor (parte do G.2) | Vista 3D em janela separada, para outro monitor; segue a seleção, as diferenças e o projeto. Cor por elemento, por vista (VIS-05) | I.6a | `tests/test_vista3d_widget.py`, `tests/test_vista3d_vtk.py`; captura `I6-vista3d-janela-cor.png` |
+| Seção cortada e estilos (pedido de 09/11) | Seção cheia, com cor e hachura configuráveis, no plano e na caixa de corte (área conferida à mão). Caixa Estilos de visualização: cor e transparência por tipo, para todos e para os selecionados; estilo gravado no projeto (VIS-06, VIS-07) | I.6c, I.6d | `tests/test_secao_corte.py`, `tests/test_estilo3d.py`, `tests/test_vista3d_vtk.py`, `tests/test_vista3d_widget.py`; capturas `I6-vista3d_secao*.png`, `I6-estilos_3d.png` |
 
 Cada item passou pelo revisor independente; os reprovados (I.4b, I.5) foram corrigidos e aprovados na rodada seguinte.
-A suíte inteira passa: 1037 testes na nuvem, e a do notebook é conferida depois de cada mesclagem.
+A suíte inteira passa na nuvem, e a do notebook é conferida depois de cada mesclagem.
 
 ## 2. O que precisa da sua decisão neste aceite
 
@@ -38,6 +39,7 @@ A suíte inteira passa: 1037 testes na nuvem, e a do notebook é conferida depoi
 | D-26 | Vizinhos esmaecidos = só o pavimento de baixo e o de cima; os demais ficam ocultos; o isolado mostra os pilares que sobem do piso | Prefere todos os outros esmaecidos, ou os pilares que chegam ao piso? |
 | D-27 | O clique passa pelo esmaecido; elemento criado durante o isolamento fica escondido; ocultar, isolar e cor são por vista | Mantém? |
 | D-28 | Pavimento inteiro editado: mesmo limite da replicação, 500 ms pelo p95 | Confirma o limite? |
+| D-29 | Estilo 3D gravado no projeto e igual em todas as vistas; hachura medida no modelo (5 cm); seção cheia só nos opacos | Prefere estilo por vista ou hachura de tamanho fixo na tela? |
 
 ## 3. O que fica aberto (não impede o G02)
 

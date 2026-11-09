@@ -603,6 +603,7 @@ class VistaPrincipal(QWidget):
     abrirEditor = Signal(object)    # Alvo
     elementoClicado = Signal(str, bool)      # I.4: clique na vista 3D (ID, Ctrl)
     abrirEmJanela = Signal()                 # I.6: vista 3D em janela própria
+    pedirEstilos = Signal(object)            # I.6d: Estilos de visualização (a vista 3D que pediu)
 
     def __init__(self) -> None:
         super().__init__()
@@ -667,6 +668,7 @@ class VistaPrincipal(QWidget):
             self.vista3d = Vista3D(self, self.fundo_escuro)
             self.vista3d.elementoClicado.connect(self.elementoClicado)
             self.vista3d.abrirEmJanela.connect(self.abrirEmJanela)
+            self.vista3d.pedirEstilos.connect(self.pedirEstilos)
             self._coluna.addWidget(self.vista3d, 1)
         if edificio is not self.edificio:
             self.edificio = edificio
@@ -736,6 +738,7 @@ class EditorEmConstrucao(QWidget):
     modeloTrocado = Signal(str, str)        # (janela, modelo de vista)
     elementoClicado = Signal(str, bool)     # I.4: clique na janela 3D (ID, Ctrl)
     abrirEmJanela = Signal()
+    pedirEstilos = Signal(object)
 
     def __init__(self, alvo: Alvo, modelos: list | None = None, arranjo: str | None = None,
                  fonte_3d=None) -> None:
@@ -829,6 +832,7 @@ class EditorEmConstrucao(QWidget):
                 vista = Vista3D(janela, escuro)
                 vista.elementoClicado.connect(self.elementoClicado)
                 vista.abrirEmJanela.connect(self.abrirEmJanela)
+                vista.pedirEstilos.connect(self.pedirEstilos)
                 vista.setProperty("fundo", painel.property("fundo"))
                 vista.carregar(edificio, pavimento, modo="vizinhos")
                 painel.setVisible(False)

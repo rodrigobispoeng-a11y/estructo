@@ -1,5 +1,11 @@
 """Configuração comum dos testes."""
-import pytest
+import os
+
+# Pedido do Eng. Rodrigo (09/11/2026): no Windows os testes não abrem janelas na tela. A plataforma
+# "offscreen" do Qt desenha em memória; para ver as janelas, rode com QT_QPA_PLATFORM=windows.
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest  # noqa: E402
 from PySide6.QtCore import QSettings
 
 

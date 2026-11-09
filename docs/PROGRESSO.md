@@ -6,6 +6,10 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — Testes sem janelas na tela (pedido do Eng. Rodrigo)
+- `tests/conftest.py`: `QT_QPA_PLATFORM=offscreen` por padrão; no Windows a suíte roda sem abrir janelas sobre o
+  trabalho. Para ver as janelas: `set QT_QPA_PLATFORM=windows` antes do pytest.
+
 ## 09/11/2026 — D.2T: casos de vento e coeficiente de arrasto na aba Vento (VEN-02)
 - `estructo/modelo/vento.py`: `CasoVento` (ângulo em rad, Ca opcional, cota inicial opcional), `casos_padrao`
   (90°, 270°, 0°, 180°, como o TQS), `Vento.casos`, `excentricidade` (15 % padrão, hipótese conservadora: a maior

@@ -273,16 +273,25 @@ class Cena3D:
         recortados = recortar_encontros(self.prismas(), elementos)
         if elementos is None:
             novos = {p.id: p for lista in recortados.values() for p in lista}
-        else:
-            novos = {pid: p for pid, p in self.exibidos.items() if p.elemento_id not in elementos}
-            novos.update((p.id, p) for lista in recortados.values() for p in lista)
-        for pid, p in self.exibidos.items():
-            if novos.get(pid) != p:
-                self.renderer.remover(pid)
-        for pid, p in novos.items():
+            for pid, p in self.exibidos.items():
+                if novos.get(pid) != p:
+                    self.renderer.remover(pid)
+            for pid, p in novos.items():
+                if self.exibidos.get(pid) != p:
+                    self.renderer.adicionar(p)
+            self.exibidos = novos
+            return
+        # edição (J.7): só os prismas dos elementos refeitos são comparados; os outros ficam como estão
+        refeitos = {p.id: p for lista in recortados.values() for p in lista}
+        antigos = [pid for pid, p in self.exibidos.items() if p.elemento_id in elementos]
+        mudados = [pid for pid in antigos if refeitos.get(pid) != self.exibidos[pid]]
+        for pid in mudados:                       # como no caso geral: primeiro saem, depois entram
+            self.renderer.remover(pid)
+            del self.exibidos[pid]
+        for pid, p in refeitos.items():
             if self.exibidos.get(pid) != p:
                 self.renderer.adicionar(p)
-        self.exibidos = novos
+                self.exibidos[pid] = p
 
     def prismas(self) -> list[Prisma]:
         return [p for lista in self.por_elemento.values() for p in lista]

@@ -6,6 +6,19 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — J.7 rodada 3, crash dos testes no Windows e a cauda da edição no tipo
+- Rodada 3 no Predator (`docs/validacao/G05A-aceite-predator-rodada3.md`): sem divergência; ocorrência 82, replicação
+  156 e desfazer 91 ms (p95) dentro; edição no tipo com mediana 83 e p95 100,04 ms (a cauda de ~20% sobre a mediana).
+- Crash dos testes no Windows (relatado pelo Eng. Rodrigo, 11h55): `test_latencias_vista3d` derrubava o Python
+  (access violation em `renderer_vtk.escolher`): com o Render adiado, o seletor de hardware rodava numa janela ainda sem
+  quadro. A escolha agora desenha antes o quadro pendente (e o primeiro, se nunca houve); os ensaios usam
+  `desenhar_agora` e processam os eventos antes de esperar a placa.
+- Cortes para a edição no tipo: a planta não calcula as figuras duas vezes (a comparação da J.7 passa as dela ao
+  redesenho); a cena 3D, numa edição, só compara os prismas dos elementos refeitos (a ordem remover → adicionar fica).
+- Contêiner, janela de 800 × 450: edição no tipo, mediana 122 → 108 ms.
+
+AGUARDA VALIDAÇÃO: rodar o ensaio no Predator (rodada 4) e decidir o aceite do G05A.
+
 ## 10/11/2026 — J.7 latência do G05A, segunda rodada de cortes
 - Rodada 2 no Predator (14h20, `docs/validacao/G05A-aceite-predator-rodada2.md`): sem divergência; replicação (157 ms)
   e desfazer (94 ms) dentro; edição no tipo no limite (p95 100,05 ms) e na ocorrência acima (125 ms).
@@ -18,8 +31,6 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   - 3D: vizinhos do recorte com pré-filtro pela caixa de tudo o que mudou; células do índice guardadas; malha montada
     com uma soma só para os deslocamentos.
 - Contêiner, tempo de Python por comando (sem o Render, que aqui é por software): edição numa ocorrência ~268 → ~158 ms.
-
-AGUARDA VALIDAÇÃO: rodar o ensaio no Predator (rodada 3) e decidir o aceite do G05A.
 
 ## 10/11/2026 — J.7 latência do aceite do G05A (decisão do Eng. Rodrigo, 13h43: segurar o gate e otimizar antes)
 - Rodada 1 no Predator (`docs/validacao/G05A-aceite-predator-rodada1.md`): nenhuma divergência nos 7 passos, mas as

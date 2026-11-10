@@ -208,7 +208,7 @@ def solidos_do_pilar(edificio, pilar) -> list[Prisma]:
     for pav in plantas:
         insts = _instancias(edificio, pav.id)
         for inst in insts:
-            p = pt.resolver(pilar, pav.id, inst.indice)
+            p = pt.ler(pilar, pav.id, inst.indice)
             lance = p.lance(pav.id)
             if lance is None:
                 continue
@@ -229,7 +229,7 @@ def solidos_da_viga(edificio, viga, pavimento_id: str) -> list[Prisma]:
     from estructo.modelo import pavimento_tipo as pt
     saida: list[Prisma] = []
     for inst in _instancias(edificio, pavimento_id):
-        v = pt.resolver(viga, pavimento_id, inst.indice)
+        v = pt.ler(viga, pavimento_id, inst.indice)
         topo = inst.cota - v.dfs
         for k, base in enumerate(faixas_da_polilinha(v.pontos, v.b, v.alinhamento, v.excentricidade), start=1):
             saida.append(Prisma(f"{viga.id}:{pavimento_id}:{inst.indice}:{k}", viga.id, "Viga", pavimento_id,
@@ -241,11 +241,11 @@ def solidos_da_laje(edificio, laje, pavimento_id: str, aberturas: Sequence = ())
     from estructo.modelo import pavimento_tipo as pt
     saida: list[Prisma] = []
     for inst in _instancias(edificio, pavimento_id):
-        lj = pt.resolver(laje, pavimento_id, inst.indice)
+        lj = pt.ler(laje, pavimento_id, inst.indice)
         if len(lj.contorno) < 3:
             continue
         furos = [tuple(f) for f in lj.furos]
-        furos += [tuple(pt.resolver(a, pavimento_id, inst.indice).contorno) for a in aberturas
+        furos += [tuple(pt.ler(a, pavimento_id, inst.indice).contorno) for a in aberturas
                   if a.laje_id == laje.id]
         topo = inst.cota - lj.rebaixo
         saida.append(Prisma(f"{laje.id}:{pavimento_id}:{inst.indice}", laje.id, "Laje", pavimento_id, inst.indice,

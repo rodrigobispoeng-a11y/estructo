@@ -24,6 +24,7 @@ O que entra (hipóteses DUVIDAS D-30, até o Eng. Rodrigo confirmar):
 """
 from __future__ import annotations
 
+import functools
 import math
 from dataclasses import dataclass, replace
 from typing import Iterable, Sequence
@@ -147,7 +148,7 @@ def _lance_que_chega(edificio, pilar, pavimento_id: str):
     if i == 0:
         return None
     baixo = ordem[i - 1]
-    p = pt.resolver(pilar, baixo.id, max(int(baixo.repeticoes), 1))
+    p = pt.ler(pilar, baixo.id, max(int(baixo.repeticoes), 1))
     lance = p.lance(baixo.id)
     return None if lance is None else (p, lance)
 
@@ -161,7 +162,7 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
             continue
         situacao, planta = sit
         indice = 1 if situacao != "morre" else max(int(planta.repeticoes), 1)   # o lance que chega é o último
-        p = pt.resolver(pilar, planta.id, indice)
+        p = pt.ler(pilar, planta.id, indice)
         lance = p.lance(planta.id)
         if lance is None:
             continue
@@ -200,7 +201,7 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
     alturas: dict[str, tuple[float, float]] = {}
     apoios: dict[str, set[str]] = {}
     for viga in pavimento.vigas:
-        v = pt.resolver(viga, pavimento.id, 1)
+        v = pt.ler(viga, pavimento.id, 1)
         pontos = tuple((float(x), float(y)) for x, y in v.pontos)
         trechos = [(a, b) for a, b in zip(pontos, pontos[1:]) if math.hypot(b[0] - a[0], b[1] - a[1]) > pg.TOL]
         if not trechos:
@@ -551,7 +552,7 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
     from estructo.modelo import pavimento_tipo as pt
     saida = []
     for laje in pavimento.lajes:
-        lj = pt.resolver(laje, pavimento.id, 1)
+        lj = pt.ler(laje, pavimento.id, 1)
         if lj.sem_contorno:                         # J.3c: só o título, sem geometria (some do desenho e do 3D)
             saida.append(Figura(laje.id, "Laje", laje.nome, (), camada=camada, titulo=laje.nome,
                                 dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - lj.rebaixo,
@@ -575,7 +576,7 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
                             posicao_rotulo=posicao, titulo_movido=desl is not None, marcas_nivel=marcas,
                             deslocamento_dimensao=_vetor_ou_none(laje.deslocamento_dimensao)))
     for ab in pavimento.aberturas:
-        a = pt.resolver(ab, pavimento.id, 1)
+        a = pt.ler(ab, pavimento.id, 1)
         if len(a.contorno) < 3 or pg.area(a.contorno) <= pg.TOL_AREA:
             continue
         contorno = _anti_horario(a.contorno)
@@ -592,7 +593,7 @@ def _figuras_bordos(pavimento, camada: str) -> list[Figura]:
     from estructo.modelo import pavimento_tipo as pt
     saida = []
     for bordo in getattr(pavimento, "bordos", []):
-        b = pt.resolver(bordo, pavimento.id, 1)
+        b = pt.ler(bordo, pavimento.id, 1)
         pontos = tuple((float(x), float(y)) for x, y in b.pontos)
         trechos = tuple(_anti_horario(faixa_viga(p, q, LARGURA_BORDO)) for p, q in zip(pontos, pontos[1:])
                         if math.dist(p, q) > pg.TOL)
@@ -617,10 +618,23 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
                                                  if f.contornos and f.situacao in ("passa", "morre")])
     escolhidos = {v.id: set(v.apoios) for v in pavimento.vigas}            # J.2c: apoios definidos pelo usuário
     # pedido de 10/11/2026 09h17: a ponta que encosta na face do pilar também apoia (o eixo pode ficar fora dele)
-    from estructo.modelo.consistencia_planta import ponta_na_face
-    secoes = [f.contornos[0] for f in pilares if f.contornos]
-    faces = {v.id: [q for fim in (0, -1) for s in secoes for q in (ponta_na_face(v, fim, s),) if q is not None]
-             for v in pavimento.vigas if len(v.pontos) >= 2}
+    from estructo.modelo import consistencia_planta as cp
+    secoes = [(f.contornos[0], cp._caixa(f.contornos[0])) for f in pilares if f.contornos and f.contornos[0]]
+    faces: dict[str, list] = {}
+    for v in pavimento.vigas:
+        if len(v.pontos) < 2:
+            continue
+        faces[v.id] = []
+        for fim in (0, -1):
+            linha = cp.secao_da_ponta(v, fim)
+            if linha is None:
+                continue
+            caixa_linha = cp._caixa(linha)          # J.7: os pilares longe saem antes da conta
+            for s, caixa_s in secoes:
+                if not cp._caixas_longe(caixa_linha, caixa_s):
+                    q = cp.ponta_na_face(v, fim, s, linha)
+                    if q is not None:
+                        faces[v.id].append(q)
     vigas = [replace(f, apoios=apoios_da_viga(f, vigas, pilares, escolhidos, faces.get(f.elemento_id, ())))
              for f in vigas]
     return saida + vigas + pilares
@@ -649,9 +663,24 @@ def ponto_de_encontro(a: Sequence[Ponto], b: Sequence[Ponto], tol: float = 1e-3)
     return None
 
 
+@functools.lru_cache(maxsize=4096)
+def _caixa_contorno(contorno: tuple) -> tuple[float, float, float, float]:
+    xs, ys = [c[0] for c in contorno], [c[1] for c in contorno]
+    return min(xs) - 1e-6, min(ys) - 1e-6, max(xs) + 1e-6, max(ys) + 1e-6
+
+
+def _dentro(p: Ponto, contorno) -> bool:
+    """Ponto dentro ou na borda; a caixa descarta antes o que está longe (latência do G05A, J.7)."""
+    if not contorno:
+        return False
+    c = _caixa_contorno(tuple(contorno))
+    if not (c[0] <= p[0] <= c[2] and c[1] <= p[1] <= c[3]):
+        return False
+    return pg.ponto_no_poligono(p, contorno) != pg.FORA
+
+
 def _no_pilar(p: Ponto, pilares: Sequence[Figura]) -> bool:
-    return any(pg.ponto_no_poligono(p, f.contornos[0]) != pg.FORA
-               or (f.contorno_abaixo and pg.ponto_no_poligono(p, f.contorno_abaixo) != pg.FORA) for f in pilares)
+    return any(_dentro(p, f.contornos[0]) or (f.contorno_abaixo and _dentro(p, f.contorno_abaixo)) for f in pilares)
 
 
 def _caixa_eixo(eixo: Sequence[Ponto], folga: float = 0.01) -> tuple[float, float, float, float]:
@@ -708,10 +737,15 @@ def apoios_da_viga(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Figu
     meus = escolhidos.get(viga.elemento_id, set())
     saida = []
     pontas = (viga.eixo[0], viga.eixo[-1]) if viga.eixo else ()
+    if viga.eixo:            # todo ponto testado abaixo está no eixo: só os pilares perto dele contam (J.7)
+        cx = _caixa_eixo(viga.eixo, 1e-3)
+        pilares = [f for f in pilares if any(_caixas_tocam(cx, _caixa_contorno(tuple(c)))
+                                             for c in (f.contornos[0], f.contorno_abaixo) if c)]
     for p in viga.eixo:
         if _no_pilar(p, pilares):
             saida.append(("pilar", p, 0.0))
     pontas_no_pilar = [p for p in pontas if _no_pilar(p, pilares)]
+    pontas_livres = [p for p in pontas if not any(p is q for q in pontas_no_pilar)]
     for q in faces:                    # ponta encostada na face do pilar, com o eixo fora dele (10/11/2026 09h17)
         if not any(math.dist(q, p) <= 0.05 for p in pontas_no_pilar) and not any(
                 math.dist(q, x[1]) <= 1e-6 for x in saida):
@@ -726,9 +760,7 @@ def apoios_da_viga(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Figu
             continue
         if viga.elemento_id in escolhidos.get(outra.elemento_id, set()):
             continue                                                    # escolha: a outra apoia nesta
-        for p in pontas:
-            if _no_pilar(p, pilares):
-                continue
+        for p in pontas_livres:
             achado = _no_eixo(p, outra.eixo, 1e-3)
             if achado is not None and achado[0] > 1e-3:
                 saida.append(("viga", p, achado[1]))

@@ -634,7 +634,8 @@ class VistaPlanta(QWidget):
         self.grips_vertice = []
         self.figuras = (pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
                         if self.edificio is not None and self.pavimento_ativo else [])
-        existentes = ({f.elemento_id for f in self.figuras if f.camada == "ativo"} | self.ids_dos_cortes()
+        existentes = ({f.elemento_id for f in self.figuras if f.camada == "ativo" and self.visivel_no_modelo(f.tipo)}
+                      | self.ids_dos_cortes()
                       | {d.id for d in self._desenhos_do_pavimento()}
                       | {x.id for x in (self.edificio.eixos if self.edificio is not None else ())})
         self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
@@ -642,11 +643,13 @@ class VistaPlanta(QWidget):
         self._encontros_guardados = None             # J.2c: recalculados só depois de redesenhar
         fonte = self._fonte_base()
         for f in self.figuras:
-            self._desenhar_figura(f, fonte)
+            if self.visivel_no_modelo(f.tipo):
+                self._desenhar_figura(f, fonte)
         self._desenhar_vazios()
         self._desenhar_cortes(fonte)
         self._desenhar_desenhos()
-        self._desenhar_eixos()
+        if self.visivel_no_modelo("Eixo"):
+            self._desenhar_eixos()
         self._desenhar_linhas_temporarias()
         caixa = self._caixa_total()
         self.cena.setSceneRect(QRectF(caixa[0] - MARGEM_CENA, caixa[1] - MARGEM_CENA,
@@ -661,6 +664,18 @@ class VistaPlanta(QWidget):
         self._estilo_selecao()
         self._mostrar_grip()
         self._atualizar_marcador()
+
+    modelo_vista = None                               # ModeloVista da janela (None: tudo visível)
+    CATEGORIA_DO_TIPO = {"Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Bordo": "Lajes",
+                         "Abertura": "Furos", "Eixo": "Eixos"}
+
+    def visivel_no_modelo(self, tipo: str) -> bool:
+        """Elementos visíveis do modelo de vista (pedido de 10/11/2026 00h28: o filtro vale na planta)."""
+        cat = self.CATEGORIA_DO_TIPO.get(tipo)
+        return self.modelo_vista is None or cat is None or cat in self.modelo_vista.elementos
+
+    def _texto_no_modelo(self, chave: str) -> bool:
+        return self.modelo_vista is None or bool(getattr(self.modelo_vista, chave, True))
 
     def caixa_do_desenho(self) -> QRectF:
         """Retângulo (m) do que está desenhado, pela geometria: o contorno dos caminhos sem a largura da caneta
@@ -1051,7 +1066,7 @@ class VistaPlanta(QWidget):
                 cheio.setRotation(-angulo)              # ao longo da viga que recebe (local com y para baixo)
             self.cena.addItem(marca)
             itens.append(marca)
-        if f.titulo and f.tipo != "Abertura":         # abertura: só o quadro com o X, em azul (como no TQS)
+        if f.titulo and f.tipo != "Abertura" and self._texto_no_modelo("nomes"):   # abertura: só o quadro com o X
             self._rotular(f, fonte)
         self.itens[f.elemento_id] = itens
 
@@ -1070,6 +1085,7 @@ class VistaPlanta(QWidget):
         largura = lt
         if dupla and f.dimensao:
             dim = QGraphicsSimpleTextItem(f.dimensao, titulo)
+            dim.setVisible(self._texto_no_modelo("secoes"))   # "Seções junto do título" do modelo (10/11/2026)
             dim.setFont(fonte)
             dim.setBrush(QColor(cores["dim_pilar"] if f.tipo == "Pilar" else cores["titulo"]))
             ld, ad = dim.boundingRect().width(), dim.boundingRect().height()
@@ -1086,6 +1102,7 @@ class VistaPlanta(QWidget):
                     sup.setBrush(QColor(cores["dim_pilar"]))
                     sup.setPos(0, at - 2 + ad)
                     sup.setData(1, "rotulo")
+                    sup.setVisible(dim.isVisible())
             dim.setData(1, "rotulo")
             y = at - 2 + ad
             if f.tipo == "Laje" and f.desnivel is not None:     # desnível no círculo, embaixo do h
@@ -2552,8 +2569,8 @@ class VistaPlanta(QWidget):
             self.itens_desenho[eixo.id] = itens
 
     def _referencias_com_linhas(self):
-        base = pl.referencias_de_snap(self.figuras)
-        eixos = self._segmentos_dos_eixos()           # J.3i: os eixos dão snap (pontas e cruzamentos)
+        base = pl.referencias_de_snap([f for f in self.figuras if self.visivel_no_modelo(f.tipo)])  # ocultos: sem snap
+        eixos = self._segmentos_dos_eixos() if self.visivel_no_modelo("Eixo") else []           # J.3i: os eixos dão snap (pontas e cruzamentos)
         if eixos:
             base = sn.referencias(list(base.pontos) + [p for seg in eixos for p in seg],
                                   list(base.segmentos) + eixos)

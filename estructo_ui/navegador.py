@@ -850,6 +850,7 @@ class EditorEmConstrucao(QWidget):
                 planta.elementoClicado.connect(self.elementoClicado)
                 planta.setProperty("fundo", painel.property("fundo"))
                 if modelo is not None:
+                    planta.modelo_vista = modelo            # 10/11/2026: elementos e textos do modelo valem
                     planta.hachuras_ligadas = modelo.hachuras
                     planta.botao_hachuras.setChecked(modelo.hachuras)
                 planta.carregar(edificio, pavimento)

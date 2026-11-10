@@ -42,7 +42,8 @@ class ModeloVista:
 
 def modelos_iniciais() -> list[ModeloVista]:
     return [
-        ModeloVista("Modelagem", "Escuro", "Médio", list(ELEMENTOS_VISIVEIS), nomes=True),
+        # secoes=True: a planta passou a obedecer ao modelo (10/11/2026) e a modelagem mostra a seção junto do título
+        ModeloVista("Modelagem", "Escuro", "Médio", list(ELEMENTOS_VISIVEIS), nomes=True, secoes=True),
         ModeloVista("Fôrmas", "Claro", "Alto", ["Pilares", "Vigas", "Lajes", "Eixos", "Furos"],
                     nomes=True, secoes=True, cotas=True, notas=True),
         ModeloVista("Verificação", "Claro", "Baixo", ["Pilares", "Vigas", "Lajes", "Fundações", "Cargas"],

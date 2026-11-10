@@ -77,6 +77,18 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                      "inclinacao": ("Inclinação", "clique o início e o fim da seta (a ponta indica a descida)"),
                      "nota": ("Nota", "clique o canto de baixo à esquerda da caixa"),
                      "eixo": ("Eixo", "clique o início e o fim do eixo (o nome segue o último)")}
+
+
+def _edificio_do_local(local: str) -> str:
+    return (local or "").split(" › ")[0]
+
+
+def _mesmo_editor(aberto, alvo) -> bool:
+    """Pedido de 10/11/2026 00h18: um só modelador por edifício; abrir outro pavimento troca a planta nele."""
+    if aberto.modelador and alvo.modelador:
+        return _edificio_do_local(aberto.local) == _edificio_do_local(alvo.local)
+    return aberto.chave == alvo.chave
+
 AVISO_LAJE_PRESA = "As lajes de contorno por vigas ficaram no lugar: o contorno vem das vigas"   # pedido de 10/11/2026 00h00
 PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT"}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
@@ -761,6 +773,7 @@ class JanelaPrincipal(QMainWindow):
             planta.definir_snaps(self._snaps_das_capturas())
 
     def _ligar_planta(self, planta) -> None:
+        self._seletor_de_pavimento_na_barra(planta)
         planta.definir_snaps(self._snaps_das_capturas())
         planta.cursorMudou.connect(lambda texto: self.coordenadas.setText(texto or "X = —   Y = —   Z = —"))
         planta.snapsMudaram.connect(lambda ligados: self.capturas["Ortog."].setChecked("Ortogonal" in ligados))
@@ -1589,9 +1602,50 @@ class JanelaPrincipal(QMainWindow):
         menu.addAction("Pilares do edifício pelo CG", lambda: self.renumerar("Pilar"))
         menu.addAction("Vigas do pavimento pelo CG", lambda: self.renumerar("Viga"))
         menu.addAction("Lajes do pavimento pelo CG", lambda: self.renumerar("Laje"))
+        menu.addSeparator()
+        menu.addAction("Só os selecionados pelo CG", self.renumerar_selecionados).setObjectName("renumerarSelecionados")
         menu.setToolTip("Esquerda para a direita, de cima para baixo; vigas: horizontais e depois verticais "
                         "(da esquerda para a direita, de baixo para cima). Números únicos.")
         return menu
+
+    def renumerar_selecionados(self) -> bool:
+        """Pedido de 10/11/2026 00h26: renumera só a seleção (pilares, vigas e lajes), pelo CG, num Ctrl+Z."""
+        from estructo.modelo import comandos as cm
+        from estructo.modelo import numeracao as nu
+        e = self._edificio_de_trabalho()
+        ids = self._ids_do_modelo()
+        if e is None or not ids:
+            self.statusBar().showMessage("Selecione os elementos a renumerar", 4000)
+            return False
+        tipos = []
+        for i in ids:
+            try:
+                t = cm.localizar(e, i)[0]
+            except cm.ComandoRecusado:
+                continue
+            if t in ("Pilar", "Viga", "Laje") and t not in tipos:
+                tipos.append(t)
+        if not tipos:
+            self.statusBar().showMessage("Renumerar vale para pilares, vigas e lajes", 4000)
+            return False
+        difs = []
+        try:
+            for t in tipos:
+                d = nu.renumerar(e, t, self.pavimento_atual or "", self.projeto.padroes_titulo, somente=ids)
+                if not d.vazia:
+                    difs.append(d)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        if not difs:
+            self.statusBar().showMessage("Numeração da seleção já está na ordem pelo CG", 4000)
+            return False
+        dif = cm.Diferenca("Renumerar os selecionados pelo CG", e.id,
+                           alterados=tuple(x for d in difs for x in d.alterados))
+        if not self._executar_dominio(dif):
+            return False
+        self.statusBar().showMessage(f"{dif.descricao}: {len(dif.alterados)} título(s) trocados", 5000)
+        return True
 
     def renumerar(self, tipo: str) -> bool:
         """Renumera pelo CG (ação do modelo, Ctrl+Z desfaz): pilares no edifício, vigas e lajes no pavimento atual."""
@@ -2484,7 +2538,7 @@ class JanelaPrincipal(QMainWindow):
             return
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
-            if isinstance(aba, EditorEmConstrucao) and aba.alvo.chave == alvo.chave:
+            if isinstance(aba, EditorEmConstrucao) and _mesmo_editor(aba.alvo, alvo):
                 self.abas_centrais.setCurrentIndex(i)
                 break
         else:
@@ -2498,7 +2552,8 @@ class JanelaPrincipal(QMainWindow):
                 self._ligar_planta(planta)
             for vista in list(editor.vistas3d.values()) + list(editor.plantas.values()):
                 vista.selecionar(self._selecao_3d)
-            rotulo = f"{'Modelador' if alvo.modelador else alvo.titulo} • {alvo.local}" if alvo.local else alvo.editor
+            local = _edificio_do_local(alvo.local) if alvo.modelador else alvo.local   # um modelador por edifício
+            rotulo = f"{'Modelador' if alvo.modelador else alvo.titulo} • {local}" if local else alvo.editor
             indice = self.abas_centrais.addTab(editor, rotulo)
             self.abas_centrais.setTabToolTip(indice, f"{alvo.editor} • {alvo.local}")
             self.abas_centrais.setCurrentIndex(indice)
@@ -3396,6 +3451,50 @@ class JanelaPrincipal(QMainWindow):
         combo.setEnabled(combo.currentData() is not None)
         combo.blockSignals(False)
         self.pavimento_atual = combo.currentData()
+        self._sincronizar_seletores_planta()
+
+    def _seletor_de_pavimento_na_barra(self, planta) -> None:
+        """Pedido de 10/11/2026 00h18: o seletor de pavimento sempre à vista no modelador, na barra da planta, só com
+        os pavimentos do edifício da planta; trocar nele troca o do topo, e ele acompanha o pavimento da planta."""
+        janela = planta.parentWidget()
+        barra = janela.findChild(QToolBar, "barraJanela") if janela is not None else None
+        if barra is None or barra.findChild(QComboBox, "pavimentoModelador") is not None:
+            return
+        barra.addSeparator()
+        barra.addWidget(QLabel(" Pavimento "))
+        combo = QComboBox()
+        combo.setObjectName("pavimentoModelador")
+        combo.activated.connect(lambda _i, c=combo: self._escolher_na_barra(c))
+        barra.addWidget(combo)
+        self._seletores_planta = [*self._seletores_planta, (combo, planta)]
+        self._sincronizar_seletores_planta()
+
+    _seletores_planta: list = []
+
+    def _escolher_na_barra(self, combo) -> None:
+        topo = self.barra_topo.pavimento
+        indice = topo.findData(combo.currentData())
+        if indice >= 0:
+            topo.setCurrentIndex(indice)
+
+    def _sincronizar_seletores_planta(self) -> None:
+        """Refaz a lista de cada seletor da barra (pavimentos do edifício da planta) e marca o pavimento da planta."""
+        vivos = []
+        topo = self.barra_topo.pavimento
+        for combo, planta in self._seletores_planta:
+            if not (shiboken6.isValid(combo) and shiboken6.isValid(planta)):
+                continue
+            vivos.append((combo, planta))
+            ids = {p.id for p in planta.edificio.pavimentos} if planta.edificio is not None else set()
+            combo.blockSignals(True)
+            combo.clear()
+            for k in range(topo.count()):
+                if topo.itemData(k) in ids:
+                    combo.addItem(topo.itemText(k).split(" › ")[-1], topo.itemData(k))
+            combo.setCurrentIndex(max(combo.findData(planta.pavimento_ativo), 0))
+            combo.setEnabled(combo.count() > 0)
+            combo.blockSignals(False)
+        self._seletores_planta = vivos
 
     def _ao_trocar_pavimento(self, _indice: int) -> None:
         self.pavimento_atual = self.barra_topo.pavimento.currentData()
@@ -3419,6 +3518,7 @@ class JanelaPrincipal(QMainWindow):
         for planta in self._plantas():
             if planta.edificio is not None and any(p.id == self.pavimento_atual for p in planta.edificio.pavimentos):
                 planta.definir_pavimento(self.pavimento_atual)
+        self._sincronizar_seletores_planta()
 
     # --- modelador e aba Modelo (D.2J) -------------------------------------------------------
     def abrir_modelador(self, dado: tuple) -> None:

@@ -64,5 +64,22 @@ def test_renumerar_pela_janela_com_desfazer(qtbot):
     assert [p.nome for p in e.pilares] != antes and len({p.nome for p in e.pilares}) == len(e.pilares)
     janela.pilha_desfazer.undo()
     assert [p.nome for p in e.pilares] == antes
-    textos = [a.text() for a in janela.menu_renumerar().actions()]
-    assert textos == ["Pilares do edifício pelo CG", "Vigas do pavimento pelo CG", "Lajes do pavimento pelo CG"]
+    textos = [a.text() for a in janela.menu_renumerar().actions() if not a.isSeparator()]
+    assert textos == ["Pilares do edifício pelo CG", "Vigas do pavimento pelo CG", "Lajes do pavimento pelo CG",
+                      "Só os selecionados pelo CG"]
+
+
+def test_renumerar_so_os_selecionados():
+    """Pedido de 10/11/2026 00h26. Malha à mão: A (0;4) = P4, B (5;4) = P3, C (0;0) = P1, D (5;0) = P2. Selecionados
+    B e C: pelo CG, B (linha de cima) vem antes de C; fora da seleção estão P4 e P2, então os números livres são 1 e 3:
+    B = P1 e C = P3. A e D não mudam; renumerar de novo não muda nada."""
+    from estructo.modelo import Edificio
+    from estructo.modelo import elementos as el
+    e = Edificio("E")
+    for nome, x, y in (("P4", 0.0, 4.0), ("P3", 5.0, 4.0), ("P1", 0.0, 0.0), ("P2", 5.0, 0.0)):
+        e.pilares.append(el.Pilar(nome, x=x, y=y, lances=[el.LancePilar("t", 0.2, 0.2)]))
+    a, b, c, d = e.pilares
+    dif = nu.renumerar(e, "Pilar", somente=[b.id, c.id])
+    cm.aplicar(e, dif)
+    assert [p.nome for p in e.pilares] == ["P4", "P1", "P3", "P2"]
+    assert nu.renumerar(e, "Pilar", somente=[b.id, c.id]).vazia

@@ -13,6 +13,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   trecho curto: retângulo simples, como antes. Oráculos: área = comprimento do eixo × b; o L de 20 cm dá o hexágono
   calculado à mão. Mudança de especificação pedida pelo Eng. Rodrigo: os centroides dos prismas do L em
   `test_cena3d.py` foram recalculados à mão para o trapézio (cálculo no próprio teste).
+- Renumerar só os selecionados (00h26): nova opção no menu Renumerar; mesma ordem pelo CG, cada um com o menor
+  número cujo título nenhum elemento fora da seleção usa. Teste com oráculo à mão em `tests/test_numeracao.py`.
+- Um só modelador por edifício (00h18): abrir outro pavimento (árvore, Pavimento acima/abaixo) troca a planta no
+  modelador aberto; a barra da planta ganha o seletor de pavimento, ligado ao do topo. Teste: `tests/test_um_modelador.py`.
+- Parâmetros de visualização (00h28): a planta obedece aos Elementos visíveis (Pilares, Vigas, Lajes e bordos, Furos,
+  Eixos) e aos textos (Títulos; Seções junto do título); oculto não dá snap nem fica na seleção. A Modelagem padrão
+  passa a mostrar as seções; projeto já salvo com a Modelagem sem "Seções junto do título" passa a esconder a seção
+  (basta marcar). Pendente (revisor): textos, níveis e notas da planta ainda não seguem o modelo. Teste:
+  `tests/test_filtro_modelo_vista.py`.
 - Distâncias digitadas e coordenadas (00h15): nova grandeza `coordenada`, em cm nos perfis TQS e SI (interno em m).
   Valem na entrada da planta, na barra de coordenadas, no Converter elementos e na Malha de eixos (espaçamentos em
   cm). Os testes que digitavam em metros passaram a digitar em cm (mesmos pontos esperados).

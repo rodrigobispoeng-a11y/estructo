@@ -1,9 +1,14 @@
 """K.4a: cargas lançadas na laje e na viga, peso próprio e somatório por caso e por ocorrência (TOLERANCIAS item 3).
 
 Oráculos à mão. Caso base: laje maciça de 4,00 × 2,50 m (contorno nos eixos das vigas), h = 12 cm; vigas 20 × 50
-nos quatro lados (V1 e V2 de 4,00 m, V3 e V4 de 2,50 m); γ = 25 kN/m³ (NBR 6120:2019, tabela 1).
-- PP da laje: 25 × 0,12 = 3,0 kN/m² × 10,0 m² = 30,0 kN.
-- PP das vigas: 25 × 0,20 × 0,50 = 2,5 kN/m × (4 + 4 + 2,5 + 2,5 = 13,0 m) = 32,5 kN. PP total: 62,5 kN.
+nos quatro lados (V1 e V2 de 4,00 m, V3 e V4 de 2,50 m, IDs iguais aos nomes); γ = 25 kN/m³ (NBR 6120:2019,
+tabela 1). Peso próprio contado uma vez só (decisão do Eng. Rodrigo de 10/11/2026, D-57; K.4b): pilar > viga > laje,
+cantos em L fechados e o canto fica com a viga de ID menor.
+- Vigas: a faixa das quatro é o anel [−0,1; 4,1] × [−0,1; 2,6] menos [0,1; 3,9] × [0,1; 2,4] = 11,34 − 8,74 = 2,60 m²;
+  × 0,50 = 1,30 m³ → 32,5 kN. V1 e V2 ficam com os cantos: 4,2 × 0,2 = 0,84 m² → 0,42 m³ cada; V3 e V4: (2,7 − 2 × 0,2)
+  × 0,2 = 0,46 m² → 0,23 m³.
+- Laje: o que sobra dentro das faces das vigas, [0,1; 3,9] × [0,1; 2,4] = 3,8 × 2,3 = 8,74 m²; × 0,12 = 1,0488 m³
+  → 26,22 kN. PP total: 58,72 kN (no K.4a, com a contagem dupla, eram 62,5).
 """
 import pytest
 
@@ -24,7 +29,7 @@ def _caso(repeticoes=1):
     eixos = {"V1": [(0.0, 0.0), (4.0, 0.0)], "V2": [(0.0, 2.5), (4.0, 2.5)],
              "V3": [(0.0, 0.0), (0.0, 2.5)], "V4": [(4.0, 0.0), (4.0, 2.5)]}
     for nome, pts in eixos.items():
-        tipo.vigas.append(el.Viga(nome, b=0.20, h=0.50, pontos=pts))
+        tipo.vigas.append(el.Viga(nome, id=nome, b=0.20, h=0.50, pontos=pts))
     laje = el.Laje("L1", contorno=[(0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)], espessura=0.12)
     tipo.lajes.append(laje)
     return proj, ed, tipo, laje
@@ -33,33 +38,39 @@ def _caso(repeticoes=1):
 def test_peso_proprio_da_laje_e_das_vigas():
     proj, ed, tipo, _laje = _caso()
     s = som.somar(proj, ed, tipo.id)
-    assert s.por_caso() == pytest.approx({"PP": 62.5, "Permanente": 0.0, "Variável": 0.0}, rel=1e-12)
+    assert s.por_caso() == pytest.approx({"PP": 58.72, "Permanente": 0.0, "Variável": 0.0}, rel=1e-12)
     pp_laje = [p for p in s.parcelas if p.caso == "PP" and p.nome == "L1"]
-    assert [(p.intensidade, p.medida, p.total) for p in pp_laje] == [pytest.approx((3.0, 10.0, 30.0), rel=1e-12)]
+    assert [(p.intensidade, p.medida, p.total) for p in pp_laje] == [pytest.approx((25.0, 1.0488, 26.22), rel=1e-12)]
+    vol = {p.nome: p.medida for p in s.parcelas if p.caso == "PP"}
+    assert vol == pytest.approx({"L1": 1.0488, "V1": 0.42, "V2": 0.42, "V3": 0.23, "V4": 0.23}, rel=1e-12)
     assert s.avisos == []
 
 
 def test_viga_sem_peso_proprio_e_gama_do_criterio():
-    """V1 sem peso próprio: 32,5 − 2,5 × 4 = 22,5 kN nas vigas. Com γ = 24: laje 24 × 0,12 × 10 = 28,8; vigas
-    24 × 0,1 × 9 = 21,6; PP = 50,4 kN."""
+    """V1 sem peso próprio (D-58): fica fora do recorte. Sem a V1 não há canto em L em y = 0, então a V3 e a V4 não se
+    estendem ali: faixa [−0,1; 0,1] × [0; 2,6] = 0,52 m², menos o canto em y = 2,5 que fica com a V2 (ID menor),
+    0,04 m² → 0,48 m² × 0,5 = 0,24 m³ cada; V2 0,42 m³. A laje ganha a faixa da V1 dentro dela, [0,1; 3,9] × [0; 0,1] =
+    0,38 m²: (8,74 + 0,38) × 0,12 = 1,0944 m³. PP = 25 × (1,0944 + 0,42 + 0,24 + 0,24) = 25 × 1,9944 = 49,86 kN. Com
+    γ = 24: 47,8656 kN. (A primeira conta à mão estendia a V3 e a V4 até y = −0,1 como se o canto com a V1 existisse;
+    corrigida pela regra dos cantos em L do recorte, não pelo valor do código.)"""
     proj, ed, tipo, _laje = _caso()
     tipo.vigas[0].sem_peso_proprio = True
-    assert som.somar(proj, ed, tipo.id).total("PP") == pytest.approx(30.0 + 22.5, rel=1e-12)
+    assert som.somar(proj, ed, tipo.id).total("PP") == pytest.approx(49.86, rel=1e-12)
     proj.criterios.append(Criterio("peso_especifico_concreto_armado", 24.0, "edifício", ed.id))
-    assert som.somar(proj, ed, tipo.id).total("PP") == pytest.approx(28.8 + 21.6, rel=1e-12)
+    assert som.somar(proj, ed, tipo.id).total("PP") == pytest.approx(47.8656, rel=1e-12)
 
 
 def test_cargas_lancadas_por_caso_com_furo_e_abertura():
     """Revestimento 1,0 kN/m² (permanente) e uso 1,5 kN/m² (variável) na laje com um furo de 1 × 1 e uma abertura de
     0,5 × 1: área 10 − 1 − 0,5 = 8,5 m² → 8,5 e 12,75 kN; alvenaria de 5 kN/m na V1 (4 m) → 20 kN permanente.
-    PP: laje 3,0 × 8,5 = 25,5 + vigas 32,5 = 58,0 kN."""
+    PP: laje (8,74 − 1,5) × 0,12 = 0,8688 m³ → 21,72 + vigas 32,5 = 54,22 kN."""
     proj, ed, tipo, laje = _caso()
     laje.furos = [[(1.0, 1.0), (2.0, 1.0), (2.0, 2.0), (1.0, 2.0)]]
     tipo.aberturas.append(el.Abertura("A1", laje_id=laje.id, contorno=[(3.0, 1.0), (3.5, 1.0), (3.5, 2.0), (3.0, 2.0)]))
     laje.cargas = [el.CargaAplicada("Permanente", 1.0, "revestimento"), el.CargaAplicada("Variável", 1.5, "uso")]
     tipo.vigas[0].cargas = [el.CargaAplicada("Permanente", 5.0, "alvenaria")]
     s = som.somar(proj, ed, tipo.id)
-    assert s.por_caso() == pytest.approx({"PP": 58.0, "Permanente": 8.5 + 20.0, "Variável": 12.75}, rel=1e-12)
+    assert s.por_caso() == pytest.approx({"PP": 54.22, "Permanente": 8.5 + 20.0, "Variável": 12.75}, rel=1e-12)
 
 
 def test_comando_alterar_cargas_e_desfazer():
@@ -125,12 +136,12 @@ def test_carga_da_biblioteca_guarda_a_origem():
 
 
 def test_laje_nervurada_com_peso_proprio_de_macica_conservador():
-    """D-57: sem os campos de nervura, a nervurada pesa como maciça da mesma espessura (limite superior): PP 62,5 kN,
+    """D-57: sem os campos de nervura, a nervurada pesa como maciça da mesma espessura (limite superior): PP 58,72 kN,
     com aviso de hipótese conservadora e a parcela marcada."""
     proj, ed, tipo, laje = _caso()
     laje.tipo = "Nervurada"
     s = som.somar(proj, ed, tipo.id)
-    assert s.total("PP") == pytest.approx(62.5, rel=1e-12)
+    assert s.total("PP") == pytest.approx(58.72, rel=1e-12)
     assert len(s.avisos) == 1 and "conservadora" in s.avisos[0]
     (p,) = [p for p in s.parcelas if p.nome == "L1"]
     assert "conservadora" in p.descricao
@@ -160,3 +171,72 @@ def test_carga_muda_o_hash_e_vai_com_as_propriedades():
     tipo.vigas[0].cargas = [el.CargaAplicada("Permanente", 5.0, "alvenaria")]
     cmd.Historico(proj).executar(cmd.aplicar_propriedades(ed, tipo.vigas[0].id, [tipo.vigas[1].id]))
     assert tipo.vigas[1].cargas == tipo.vigas[0].cargas and tipo.vigas[1].cargas is not tipo.vigas[0].cargas
+
+
+def _pilares(ed, b=0.20, h=0.20):
+    fund = ed.pavimentos[0]
+    for i, (x, y) in enumerate(((0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)), start=1):
+        p = el.Pilar(f"P{i}", x=x, y=y, nasce_pavimento_id=fund.id, morre_pavimento_id=fund.id)
+        el.sincronizar_lances(ed, p)
+        for lc in p.lances:
+            lc.b, lc.h = b, h
+        ed.pilares.append(p)
+
+
+def test_pilares_pesam_na_planta_que_sustentam_e_cortam_vigas_e_laje():
+    """K.4b (D-58): pilares 20 × 20 nos cantos, lance de 0 a 3,0 m (chega à cota do Tipo): 4 × 0,04 × 3,0 = 0,48 m³
+    → 12,0 kN no Tipo e nada na Fundação. Os cantos das vigas ficam dentro dos pilares: V1 e V2 = (4,2 × 0,2 − 2 ×
+    0,04) × 0,5 = 0,38 m³; V3 e V4 = 0,23 m³ (os cantos já eram das V1 e V2). Laje inalterada (1,0488 m³).
+    PP: 25 × (0,48 + 1,22 + 1,0488) = 68,72 kN."""
+    proj, ed, tipo, _laje = _caso()
+    _pilares(ed)
+    s = som.somar(proj, ed, tipo.id)
+    vol = {p.nome: p.medida for p in s.parcelas if p.caso == "PP"}
+    assert vol == pytest.approx({"P1": 0.12, "P2": 0.12, "P3": 0.12, "P4": 0.12, "L1": 1.0488, "V1": 0.38,
+                                 "V2": 0.38, "V3": 0.23, "V4": 0.23}, rel=1e-12)
+    assert s.total("PP") == pytest.approx(68.72, rel=1e-12)
+    assert som.somar(proj, ed, ed.pavimentos[0].id).total("PP") == 0.0
+
+
+def test_volume_total_igual_a_uniao_dos_solidos():
+    """Contar uma vez: a soma dos volumes recortados é o volume da união (anel das vigas + laje interna + parte dos
+    pilares abaixo do anel). Os pilares em −0,1..0,1 ficam dentro do anel das vigas (o anel vai a −0,1): união =
+    1,30 + 1,0488 + pilares abaixo das vigas (a parte de 0 a 2,5 m de altura, 4 × 0,04 × 2,5 = 0,40) = 2,7488 m³."""
+    proj, ed, tipo, _laje = _caso()
+    _pilares(ed)
+    s = som.somar(proj, ed, tipo.id)
+    assert sum(p.medida for p in s.parcelas if p.caso == "PP") == pytest.approx(2.7488, rel=1e-12)
+
+
+def test_edificio_de_exemplo_cada_lance_e_cada_elemento_pesa_uma_vez():
+    """No edifício de exemplo, a soma do PP de todas as ocorrências é γ × o volume de todos os sólidos do edifício
+    recortados de uma vez (cada lance de pilar numa planta só, nenhum perdido)."""
+    from pathlib import Path
+    from estructo.geometria import encontros as enc
+    from estructo.geometria import solidos as sol
+    proj = arquivo.abrir(Path(__file__).resolve().parents[1] / "exemplos" / "Edificio-exemplo-3D.estr")
+    ed = proj.edificios[0]
+    total = sum(som.somar(proj, ed, i.pavimento_id, i.indice).total("PP") for i in ed.instancias())
+    # viga sem peso próprio fica fora do recorte (D-58), como no somatório
+    sem_pp = {v.id for pav in ed.pavimentos for v in pav.vigas if v.sem_peso_proprio}
+    prismas = [p for lista in sol.solidos_do_edificio(ed).values() for p in lista if p.elemento_id not in sem_pp]
+    pilares = sum(p.volume for p in prismas if p.tipo == "Pilar")
+    recortados = enc.recortar_encontros(prismas)
+    tipos = {p.elemento_id: p.tipo for p in prismas}
+    outros = sum(q.volume for k, v in recortados.items() if tipos[k] != "Pilar" for q in v)
+    assert total == pytest.approx(25.0 * (pilares + outros), rel=1e-9)    # soma de centenas de volumes
+
+
+def test_lance_acima_da_planta_mais_alta_pesa_nela():
+    """Revisão do K.4b: pilares que nascem na Fundação e morrem no Tipo (a planta mais alta) têm dois lances, 0–3 m e
+    3–6 m. O de cima não chega a planta nenhuma e pesa no próprio Tipo: Tipo = 68,72 + 25 × 4 × 0,04 × 3,0 = 80,72 kN;
+    Fundação 0."""
+    proj, ed, tipo, _laje = _caso()
+    _pilares(ed)
+    for p in ed.pilares:
+        p.morre_pavimento_id = tipo.id
+        el.sincronizar_lances(ed, p)
+        for lc in p.lances:
+            lc.b, lc.h = 0.20, 0.20
+    assert som.somar(proj, ed, tipo.id).total("PP") == pytest.approx(80.72, rel=1e-12)
+    assert som.somar(proj, ed, ed.pavimentos[0].id).total("PP") == 0.0

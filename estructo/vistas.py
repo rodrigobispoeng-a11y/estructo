@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-ARRANJOS_MODELADOR = ("Só planta", "Planta e 3D", "Planta e elevação")
+ARRANJOS_MODELADOR = ("Só planta", "Planta e 3D", "Planta e elevação", "Planta, 3D e elevação")   # J.5: as três
 ARRANJO_PADRAO = "Planta e 3D"
 TIPOS_JANELA = ("Planta", "3D", "Elevação")
 ELEMENTOS_VISIVEIS = ("Pilares", "Vigas", "Lajes", "Fundações", "Eixos", "Cargas", "Furos", "Referências")
@@ -55,7 +55,8 @@ def janelas_do_arranjo(arranjo: str) -> tuple[str, ...]:
     if arranjo not in ARRANJOS_MODELADOR:
         raise ValueError(f"arranjo desconhecido: {arranjo}")
     return {"Só planta": ("Planta",), "Planta e 3D": ("Planta", "3D"),
-            "Planta e elevação": ("Planta", "Elevação")}[arranjo]
+            "Planta e elevação": ("Planta", "Elevação"),
+            "Planta, 3D e elevação": ("Planta", "3D", "Elevação")}[arranjo]
 
 
 def modelo_padrao_da_janela(tipo: str) -> str:

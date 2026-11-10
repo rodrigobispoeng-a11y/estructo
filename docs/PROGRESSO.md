@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — J.5 planta, elevação e 3D lado a lado
+- Novo arranjo do modelador "Planta, 3D e elevação" (Ver › Arranjo): três janelas sincronizadas pelo mesmo
+  edifício e pavimento. A janela Elevação passou a ser uma vista 3D de verdade (antes era só o rótulo da janela):
+  edifício inteiro, câmera ortogonal pelo lado escolhido na caixa "Lado" (Frente, Direita, Trás, Esquerda).
+- Tempo real: a elevação recarrega pelo mesmo caminho do 3D a cada comando, desfazer e refazer; o arranjo
+  "Planta e elevação" também ganhou a elevação real.
+- Testes: `tests/test_elevacao.py` (três janelas, câmera ortogonal pelo lado, troca de lado, viga criada aparece na
+  elevação e some no Ctrl+Z). Captura `docs/capturas/J.5-elevacao.png` (o servidor de captura não tem OpenGL: o
+  desenho do VTK fica fora da imagem, como nas capturas do G02).
+- Pendências: cotas de nível na elevação e corte vertical pelo eixo (com os cortes da J.1) ficam para a Fase K.
+
 ## 10/11/2026 — J.4 editar pelos comandos da D.2L
 - Mover, Copiar/Colar, Espelhar, Estender (esticar), Apagar, Converter elementos e o painel Propriedades já vinham
   dos itens J.2d, J.3e, J.3f e do pedido do Estender. Faltavam dois comandos da aba Modificar:

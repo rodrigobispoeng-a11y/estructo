@@ -81,24 +81,36 @@ def vigas_sobrepostas(pav) -> list[tuple[str, str]]:
     return pares
 
 
+def _trecho_toca_secao(a, b, s) -> bool:
+    """O trecho ab do eixo passa pela seção do pilar (entra nela, cruza ou encosta a até TOL_CONTATO)."""
+    if pg.ponto_no_poligono(a, s) != pg.FORA or pg.ponto_no_poligono(b, s) != pg.FORA:
+        return True
+    lados = [(s[k], s[(k + 1) % len(s)]) for k in range(len(s))]
+    return any(pg.segmentos_se_tocam(a, b, c, d) for c, d in lados) or min(
+        min(pg.distancia_ponto_segmento(q, c, d) for q in (a, b)) for c, d in lados) <= TOL_CONTATO
+
+
 def vigas_soltas(edificio, pav) -> list[str]:
+    """C-04. Apoio: (1) uma ponta a até b/2 do eixo de outra viga (viga secundária); (2) o eixo, em qualquer
+    trecho, passa por um pilar (vale o pilar no meio, com balanço nas duas pontas, revisão M1 de 10/11/2026);
+    (3) o eixo cruza ou toca o eixo de outra viga (grelha). Limitação (D-48): o apoio não é seguido até um pilar;
+    duas vigas que só se apoiam uma na outra passam."""
     secoes = list(_secoes(edificio, pav).values())
+    trechos_de = {v.id: _trechos(v) for v in pav.vigas}
     soltas = []
     for v in pav.vigas:
-        trechos = _trechos(v)
+        trechos = trechos_de[v.id]
         if not trechos:
             continue
+        outras = [(o, c, d) for o in pav.vigas if o.id != v.id for c, d in trechos_de[o.id]]
         pontas = (trechos[0][0], trechos[-1][1])
-
-        def apoiada(p, v=v):
-            if any(pg.ponto_no_poligono(p, s) != pg.FORA
-                   or min(pg.distancia_ponto_segmento(p, s[k], s[(k + 1) % len(s)]) for k in range(len(s)))
-                   <= TOL_CONTATO for s in secoes):
-                return True
-            return any(pg.distancia_ponto_segmento(p, c, d) <= o.b / 2 + TOL_CONTATO
-                       for o in pav.vigas if o.id != v.id for c, d in _trechos(o))
-        if not any(apoiada(p) for p in pontas):
-            soltas.append(v.id)
+        if any(pg.distancia_ponto_segmento(p, c, d) <= o.b / 2 + TOL_CONTATO for p in pontas for o, c, d in outras):
+            continue
+        if any(_trecho_toca_secao(a, b, s) for a, b in trechos for s in secoes):
+            continue
+        if any(pg.segmentos_se_tocam(a, b, c, d) for a, b in trechos for _o, c, d in outras):
+            continue
+        soltas.append(v.id)
     return soltas
 
 
@@ -115,7 +127,8 @@ def lajes_sem_apoio(edificio, pav) -> list[str]:
         if any(pg.se_sobrepoem(s, contorno) for s in secoes):
             continue
         lados = [(contorno[k], contorno[(k + 1) % len(contorno)]) for k in range(len(contorno))]
-        if any(sobreposicao_colinear(a, b, c, d) > TOL_CONTATO          # viga sobre um lado (laje desenhada)
+        # viga sobre um lado: eixo no lado ou paralelo a ele a até b/2 (laje desenhada pela face, revisão m2)
+        if any(sobreposicao_colinear(a, b, c, d, v.b / 2 + TOL_CONTATO) > TOL_CONTATO
                for v in pav.vigas for c, d in _trechos(v) for a, b in lados if math.dist(a, b) > pg.TOL):
             continue
         saida.append(lj.id)

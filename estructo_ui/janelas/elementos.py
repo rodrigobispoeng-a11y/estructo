@@ -362,8 +362,16 @@ def novo_pilar(edificio: Edificio, padroes: list[PadraoTitulo] | None = None) ->
     a cobertura que ele sustenta); com uma planta só, nasce e morre nela."""
     plantas = sorted(edificio.pavimentos, key=lambda p: p.cota)
     pilar = el.Pilar(nome=proximo_titulo(padrao_do_tipo(padroes or [], "Pilar"), [p.nome for p in edificio.pilares]))
-    if edificio.pilares:                 # 10/11/2026 (C-01): o pilar do painel nasce 1 m à direita do último, sem encostar
-        pilar.x = max(p.x for p in edificio.pilares) + 1.0
+    if edificio.pilares:                 # 10/11/2026 (C-01): o pilar do painel nasce 1 m à direita das seções, sem encostar
+        from estructo.geometria.solidos import contorno_do_pilar
+        xs = [p.x for p in edificio.pilares]
+        for p in edificio.pilares:
+            for lance in p.lances:
+                try:
+                    xs += [c[0] for c in contorno_do_pilar(p, lance)]
+                except (TypeError, ValueError):
+                    pass
+        pilar.x = max(xs) + 1.0          # a seção padrão (20 × 40) tem meia diagonal bem menor que 1 m
     if plantas:
         pilar.nasce_pavimento_id = plantas[0].id
         pilar.morre_pavimento_id = (plantas[-2] if len(plantas) > 1 else plantas[0]).id

@@ -24,7 +24,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Grade da planta (01h09): no tema escuro, os modelos Fôrmas e Verificação (fundo "Claro") pintavam a grade clara
   sobre o fundo escuro do tema; as cores da planta agora seguem o fundo realmente pintado. Teste:
   `tests/test_grade_tema_escuro.py`.
-- O Pilar novo do painel nasce 1 m à direita do último (antes, em cima do P1).
+- Revisão: viga com pilar no meio e balanço nas duas pontas, e viga que cruza outra, contam como apoiadas; laje
+  desenhada pela face da viga conta como apoiada; a recusa compara os erros pelos IDs (renomear num projeto com
+  erro antigo passa). Pilar novo do painel nasce 1 m à direita da maior seção (antes, em cima do P1).
 - Testes antigos que lançavam vigas e lajes soltas num canto vazio ganharam pilares de apoio (`tests/apoios_de_teste.py`)
   ou trocaram o deslocamento (cópia 5 m abaixo em vez de 5 m à direita, espelho por x = 8 em vez de x = 7, mover a V1
   5 cm). Os oráculos são os mesmos, recalculados para a nova entrada.

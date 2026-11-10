@@ -767,16 +767,20 @@ def _consistencia_geometrica(edificio, base: str) -> list:
             continue                                   # geometria inválida: as regras de forma já acusam
         for a, b in encostados:
             p.append(Problema(ERRO, f"{bp}.consistencia.pilares",
-                              f"C-01: {nomes[a]} encosta em {nomes[b]} ou se sobrepõe a ele na planta {pav.nome}."))
+                              f"C-01: {nomes[a]} encosta em {nomes[b]} ou se sobrepõe a ele na planta {pav.nome}.",
+                              chave=f"C-01:{pav.id}:{a}:{b}"))
         for a, b in sobrepostas:
             p.append(Problema(ERRO, f"{bp}.consistencia.vigas",
-                              f"C-02: {nomes[a]} e {nomes[b]} estão sobre o mesmo alinhamento na planta {pav.nome}."))
+                              f"C-02: {nomes[a]} e {nomes[b]} estão sobre o mesmo alinhamento na planta {pav.nome}.",
+                              chave=f"C-02:{pav.id}:{a}:{b}"))
         for lj in sem_apoio:
             p.append(Problema(ERRO, f"{bp}.consistencia.lajes",
-                              f"C-03: {nomes[lj]} sem apoio em viga ou pilar na planta {pav.nome}."))
+                              f"C-03: {nomes[lj]} sem apoio em viga ou pilar na planta {pav.nome}.",
+                              chave=f"C-03:{pav.id}:{lj}"))
         for v in soltas:
             p.append(Problema(ERRO, f"{bp}.consistencia.vigas",
-                              f"C-04: {nomes[v]} solta: nenhuma ponta apoia em pilar ou viga na planta {pav.nome}."))
+                              f"C-04: {nomes[v]} solta: sem apoio em pilar nem em outra viga na planta {pav.nome}.",
+                              chave=f"C-04:{pav.id}:{v}"))
     return p
 
 

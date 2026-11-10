@@ -65,3 +65,47 @@ def test_comando_que_cria_a_inconsistencia_e_recusado():
     with pytest.raises(cm.ComandoRecusado, match="C-04"):
         h.executar(cm.criar(e, el.Viga("V9", pontos=[(10.0, 10.0), (12.0, 10.0)]), tipo.id))
     assert len(tipo.vigas) == 2
+
+
+def test_viga_com_pilar_no_meio_e_balanco_nas_duas_pontas():
+    """Revisão M1 (10/11/2026): pilares em (40;40) e (46;40); a V90 de (38,5;40) a (47,5;40) passa por eles com 1,5 m
+    de balanço em cada ponta: apoiada. A V91 cruza a V90 no meio sem pilar (grelha): apoiada. A V92 longe: solta."""
+    e = _modelo()
+    tipo = _pav(e, "Tipo")
+    _pilar(e, "P40", "Fundação", "Tipo", 40.0, 40.0)
+    _pilar(e, "P46", "Fundação", "Tipo", 46.0, 40.0)
+    v90 = el.Viga("V90", pontos=[(38.5, 40.0), (47.5, 40.0)])
+    v91 = el.Viga("V91", pontos=[(43.0, 38.0), (43.0, 42.0)])
+    v92 = el.Viga("V92", pontos=[(60.0, 60.0), (62.0, 60.0)])
+    tipo.vigas += [v90, v91, v92]
+    assert cp.vigas_soltas(e, tipo) == [v92.id]
+
+
+def test_laje_desenhada_pela_face_da_viga():
+    """Revisão m2: a laje de (0; 0,10) a (6; 3) tem o lado de baixo na face superior da V1 (eixo y = 0, b = 20 cm na
+    face a 10 cm): apoiada. Afastada 1 cm a mais (y = 0,11): sem apoio."""
+    e = _modelo()
+    tipo = _pav(e, "Tipo")
+    tipo.vigas[0].b = 0.20
+    laje = el.Laje("L9", contorno=[(10.0, 0.10), (16.0, 0.10), (16.0, 3.0), (10.0, 3.0)])
+    tipo.vigas.append(el.Viga("V8", pontos=[(9.0, 0.0), (17.0, 0.0)], b=0.20))
+    tipo.lajes.append(laje)
+    assert laje.id not in cp.lajes_sem_apoio(e, tipo)
+    laje.contorno = [(10.0, 0.12), (16.0, 0.12), (16.0, 3.0), (10.0, 3.0)]
+    assert laje.id in cp.lajes_sem_apoio(e, tipo)
+
+
+def test_renomear_com_erro_antigo_nao_e_recusado():
+    """Revisão m1: projeto que já tem uma viga solta (salvo antes da regra) pode renomeá-la; a recusa compara os erros
+    pela chave com os IDs, não pela mensagem com o nome."""
+    from estructo.modelo import Obra, Projeto, adicionar_edificio
+    proj = Projeto(obra=Obra("Obra", autores=["A"]))
+    e = adicionar_edificio(proj, _modelo())
+    tipo = _pav(e, "Tipo")
+    solta = el.Viga("V99", pontos=[(30.0, 30.0), (32.0, 30.0)])
+    tipo.vigas.append(solta)
+    h = cm.Historico(proj)
+    h.executar(cm.alterar(e, solta.id, nome="V50"))
+    assert solta.nome == "V50"
+    with pytest.raises(cm.ComandoRecusado, match="C-04: V9 solta"):
+        h.executar(cm.criar(e, el.Viga("V9", pontos=[(10.0, 10.0), (12.0, 10.0)]), tipo.id))

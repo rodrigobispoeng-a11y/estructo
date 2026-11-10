@@ -188,6 +188,39 @@ class FechamentoBordo:
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
 
+@dataclass
+class Eixo:
+    """Eixo de locação do edifício (J.3i, pedido de 09/11/2026 22h42): reta de referência com o nome nas bolhas das
+    pontas, em todas as plantas. É desenho: fica fora das assinaturas do modelo."""
+    nome: str = "1"
+    id: str = field(default_factory=_novo_id)
+    pontos: list[tuple[float, float]] = field(default_factory=list)   # m: início e fim
+    revisao: int = 0
+
+
+def construir_eixo(dados: dict[str, Any], construir) -> "Eixo":
+    return construir(Eixo, _geometria_do_arquivo(dados), "eixo")
+
+
+def validar_eixos(edificio, base: str) -> list:
+    """J.3i: dois pontos diferentes e finitos; nome não vazio e único no edifício."""
+    from estructo.modelo import ERRO, Problema
+    p = []
+    nomes = [x.nome for x in edificio.eixos]
+    for j, x in enumerate(edificio.eixos):
+        b = f"{base}.eixos[{j}]"
+        if not isinstance(x.nome, str) or not x.nome.strip():
+            p.append(Problema(ERRO, f"{b}.nome", f"{edificio.nome}: eixo sem nome."))
+        elif nomes.count(x.nome) > 1:
+            p.append(Problema(ERRO, f"{b}.nome", f"{edificio.nome}: nome de eixo repetido ({x.nome})."))
+        if (not isinstance(x.pontos, list) or len(x.pontos) != 2
+                or not all(isinstance(q, tuple) and len(q) == 2 and all(_finito(c) for c in q) for q in x.pontos)):
+            p.append(Problema(ERRO, f"{b}.pontos", f"Eixo {x.nome}: pontos inválidos."))
+        elif math.dist(*x.pontos) <= 1e-9:
+            p.append(Problema(ERRO, f"{b}.pontos", f"Eixo {x.nome}: precisa de dois pontos diferentes."))
+    return p
+
+
 # J.3h (pedidos de 09/11/2026 22h39 a 22h52): anotações gráficas gravadas na planta. São desenho, não estrutura:
 # ficam fora das assinaturas do modelo e do hash das revisões (processamento.FORA_DA_ASSINATURA).
 TIPOS_DESENHO = ("Texto", "Nível", "Inclinação", "Nota")
@@ -291,6 +324,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         pilar.morre_pavimento_id = mapa_pavimentos.get(pilar.morre_pavimento_id, "")
         for lc in pilar.lances:
             lc.pavimento_id = mapa_pavimentos.get(lc.pavimento_id, "")
+    for eixo in edificio.eixos:                      # J.3i
+        eixo.id = _novo_id()
     for pav in edificio.pavimentos:
         for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos):
             antigo, elemento.id = elemento.id, _novo_id()

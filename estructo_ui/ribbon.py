@@ -288,6 +288,10 @@ ETAPAS: tuple[Etapa, ...] = (
                                          palavras=("IN", "caimento", "rampa", "seta", "i = %")),
                                       _p("desenho.nota", "Nota", "nota",
                                          palavras=("NT", "caixa de texto", "observação", "lembrete")))),
+            # J.3i (pedido de 22h42): eixos de locação do edifício
+            GrupoRibbon("Eixos", (_p("desenho.malha_eixos", "Malha de eixos", "eixos",
+                                     palavras=("ME", "grade", "grid", "locação", "espaçamentos")),
+                                  _p("desenho.eixo", "Eixo", "inserir_eixo", palavras=("EI", "eixo de locação")))),
         )),
     )),
     Etapa(3, "Cargas", "cargas", (

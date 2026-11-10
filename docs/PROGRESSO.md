@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 09/11/2026 — J.3i: malha de eixos
+- Modelo: `Eixo` (nome e dois pontos) em `Edificio.eixos`, em todas as plantas; salvo no arquivo com o edifício,
+  validado (nome único, dois pontos diferentes) e fora das assinaturas (desenho). Os comandos de domínio tratam o eixo
+  como o pilar (lista do edifício): Mover, Copiar, Girar, Espelhar, Apagar e Ctrl+Z valem.
+- `estructo/geometria/malha_eixos.py`: espaçamentos "3*5 4,5", nomes 1, 2, 3… (verticais) e A, B, C… (horizontais),
+  extensão além dos extremos e giro em volta da origem (D-47).
+- Aba Desenho › Eixos: Malha de eixos (janela com origem, espaçamentos, ângulo, extensão e primeiros nomes; um Ctrl+Z
+  desfaz a malha toda; nome repetido recusa) e Eixo por dois pontos (o nome segue o último). Modelo › Eixos › Eixos e
+  Inserir eixo passam a abrir os mesmos comandos. Na planta: traço-ponto com a bolha do nome nas duas pontas; os eixos
+  dão snap nas pontas e nos cruzamentos. Linha de comando: ME e EI.
+- Correção: OK em "Edifício e pavimentos" também mantém os cortes do edifício (só os da planta estavam no J.3h).
+- Testes: `tests/test_malha_eixos.py` (oráculos à mão: posições acumuladas, giro de 90°). Captura
+  `docs/capturas/J.3i-malha-eixos.png`.
+- Pendências: "Pilares nos cruzamentos de eixos" e "Editar eixos" (janela de edição da malha) ainda sem ação.
+
 ## 09/11/2026 — J.3h: texto, níveis, inclinação e nota gravados na planta
 - Modelo: `DesenhoPlanta` em `Pavimento.desenhos` (Texto, Nível em planta ou em vista, Inclinação, Nota), salvo no
   arquivo com o pavimento, validado (tipo, pontos, cor #RRGGBB, opacidade 0 a 1) e fora das assinaturas e do hash

@@ -75,7 +75,8 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                      "nivel": ("Nível em planta", "clique o ponto do símbolo"),
                      "nivel_vista": ("Nível em vista", "clique o ponto do nível (ponta do triângulo)"),
                      "inclinacao": ("Inclinação", "clique o início e o fim da seta (a ponta indica a descida)"),
-                     "nota": ("Nota", "clique o canto de baixo à esquerda da caixa")}
+                     "nota": ("Nota", "clique o canto de baixo à esquerda da caixa"),
+                     "eixo": ("Eixo", "clique o início e o fim do eixo (o nome segue o último)")}
 PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT"}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
 REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar",
@@ -931,6 +932,9 @@ class JanelaPrincipal(QMainWindow):
                     obj = next((o for o in lista if o.id == ident), None)
                     if obj is not None:
                         return obj
+            eixo = next((x for x in e.eixos if x.id == ident), None)   # J.3i
+            if eixo is not None:
+                return eixo
         return None
 
     def _ao_clicar_no_3d(self, ident: str, aditivo: bool) -> None:
@@ -986,7 +990,11 @@ class JanelaPrincipal(QMainWindow):
             titulo = f"Corte {objetos[0].titulo}" if len(objetos) == 1 else f"{len(objetos)} cortes"
             self.inspector.limpar(titulo, "Delete apaga; os grips das pontas e da profundidade editam o corte.")
             return
-        from estructo.modelo import Abertura, DesenhoPlanta, Laje
+        from estructo.modelo import Abertura, DesenhoPlanta, Eixo, Laje
+        if objetos and all(isinstance(o, Eixo) for o in objetos):        # J.3i: o nome no painel
+            e = next((e for e in self.projeto.edificios if any(x is objetos[0] for x in e.eixos)), None)
+            self.inspector.mostrar(jel.DESCRICAO_EIXO, [jel.AtributosEixo(o, e) for o in objetos], objetos[0].nome)
+            return
         if objetos and all(isinstance(o, DesenhoPlanta) and o.tipo == objetos[0].tipo for o in objetos):   # J.3h
             self.inspector.mostrar(jel.DESCRICOES_DESENHO[objetos[0].tipo],
                                    [jel.AtributosDesenho(o, self._pavimento_do_objeto(o)) for o in objetos],
@@ -1721,6 +1729,12 @@ class JanelaPrincipal(QMainWindow):
         def nomear(obj, usados):
             if type(obj).__name__ in ("Pilar", "Viga", "Laje"):
                 return proximo_titulo(padrao_do_tipo(padroes, type(obj).__name__), usados)
+            if type(obj).__name__ == "Eixo":             # J.3i (revisor m2): 1 → 2, B → C
+                from estructo.geometria.malha_eixos import proximo_nome
+                nome = obj.nome
+                while nome in usados:
+                    nome = proximo_nome(nome)
+                return nome
             nome = obj.nome
             while nome in usados:
                 nome += "'"
@@ -1768,6 +1782,12 @@ class JanelaPrincipal(QMainWindow):
         def nomear(obj, usados):
             if type(obj).__name__ in ("Pilar", "Viga", "Laje"):
                 return proximo_titulo(padrao_do_tipo(padroes, type(obj).__name__), usados)
+            if type(obj).__name__ == "Eixo":             # J.3i (revisor m2): 1 → 2, B → C
+                from estructo.geometria.malha_eixos import proximo_nome
+                nome = obj.nome
+                while nome in usados:
+                    nome = proximo_nome(nome)
+                return nome
             nome = obj.nome
             while nome in usados:
                 nome += "'"
@@ -1836,10 +1856,47 @@ class JanelaPrincipal(QMainWindow):
         self.statusBar().showMessage(f"{nome}: {dica}", 6000)
         return True
 
+    def abrir_malha_eixos(self, origem) -> dict | None:
+        """Gancho para os testes: a janela da malha; cancelada: None."""
+        from estructo_ui.janelas.malha_eixos import JanelaMalhaEixos
+        janela = JanelaMalhaEixos(origem, self)
+        return janela.pedido() if janela.exec() == JanelaMalhaEixos.DialogCode.Accepted else None
+
+    def malha_de_eixos(self) -> bool:
+        """J.3i: eixos de locação do edifício em malha (espaçamentos em X e Y); um Ctrl+Z desfaz a malha toda.
+        Nome que já existe no edifício recusa a malha (o Eng. Rodrigo escolhe o primeiro nome)."""
+        from estructo.geometria import malha_eixos as me
+        from estructo.modelo import Eixo
+        from estructo.modelo import comandos as cm
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta is not None else self._edificio_selecionado() if self.projeto else None
+        if e is None:
+            self.statusBar().showMessage("Abra um edifício para criar a malha de eixos", 4000)
+            return False
+        pedido = self.abrir_malha_eixos((0.0, 0.0))
+        if pedido is None:
+            return False
+        eixos = [Eixo(nome, pontos=[a, b]) for nome, a, b in me.malha(**pedido)]
+        repetidos = sorted({x.nome for x in eixos} & {x.nome for x in e.eixos})
+        if repetidos:
+            self.statusBar().showMessage(f"Já existem eixos com os nomes {', '.join(repetidos)}: escolha outros "
+                                         "nomes iniciais", 8000)
+            return False
+        criados = tuple(cm.Entrada(x.id, "Eixo", "", len(e.eixos) + k, x) for k, x in enumerate(eixos))
+        return self._executar_dominio(cm.Diferenca(f"Malha de {len(eixos)} eixos", e.id, criados=criados))
+
     def _criar_desenho(self, planta, tipo: str, estilo: str, pontos) -> bool:
         from estructo.modelo import DesenhoPlanta
         from estructo.modelo import comandos as cm
         e, pav_id = planta.edificio, planta.pavimento_ativo
+        if tipo == "Eixo" and e is not None:                     # J.3i: um eixo por dois pontos
+            from estructo.geometria.malha_eixos import proximo_nome
+            from estructo.modelo import Eixo
+            usados = {x.nome for x in e.eixos}
+            nome = proximo_nome(e.eixos[-1].nome) if e.eixos else "1"
+            while nome in usados:
+                nome = proximo_nome(nome)
+            return self._executar_dominio(cm.criar(e, Eixo(nome, pontos=[tuple(q) for q in pontos])))
         pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
         if pav is None:
             return False
@@ -1967,6 +2024,11 @@ class JanelaPrincipal(QMainWindow):
             if tipo in ("Pilar", "Viga", "Laje"):
                 return proximo_titulo(padrao_do_tipo(padroes, tipo), usados)
             nome = obj.nome
+            if tipo == "Eixo":                           # J.3i (revisor m2): 1 → 2, B → C
+                from estructo.geometria.malha_eixos import proximo_nome
+                while nome in usados:
+                    nome = proximo_nome(nome)
+                return nome
             while nome in usados:
                 nome += "'"
             return nome
@@ -2152,7 +2214,7 @@ class JanelaPrincipal(QMainWindow):
         por_edificio: dict[str, list] = {}
         for o in objetos:                                # J.3h (revisor m5): o desenho vai por diferença (a planta
             alvo = (getattr(o, "pilar", None) or getattr(o, "viga", None) or getattr(o, "laje", None)   # refaz; o 3D
-                    or getattr(o, "abertura", None) or getattr(o, "desenho", None))                     # não tem nada)
+                    or getattr(o, "abertura", None) or getattr(o, "desenho", None) or getattr(o, "eixo", None))                     # não tem nada)
             if alvo is None or self.projeto is None:
                 return None
             e = getattr(o, "edificio", None) or next(
@@ -2954,6 +3016,9 @@ class JanelaPrincipal(QMainWindow):
             r.definir_acao(f"desenho.{forma}", lambda f=forma: self.iniciar_forma(f))
         for anotacao in ANOTACOES_DESENHO:
             r.definir_acao(f"desenho.{anotacao}", lambda a=anotacao: self.iniciar_anotacao(a))
+        r.definir_acao("desenho.malha_eixos", self.malha_de_eixos)                 # J.3i
+        r.definir_acao("modelagem.eixos", self.malha_de_eixos)
+        r.definir_acao("modelagem.inserir_eixo", lambda: self.iniciar_anotacao("eixo"))
         r.definir_acao("editar.colar", self.colar)
         r.definir_acao("modelagem.numeracao", lambda: self._mostrar_menu(self.menu_renumerar(), "modelagem.numeracao"))
         r.definir_acao(COMANDO_MODIFICAR, self.barra_opcoes.cancelar)

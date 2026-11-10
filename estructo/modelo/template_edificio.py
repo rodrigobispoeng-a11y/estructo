@@ -41,6 +41,7 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
     copia = copy.deepcopy(edificio)
     copia.pilares = []                 # o template guarda a configuração, não os elementos (D.2K)
     copia.anotacoes, copia.folhas = [], []   # nem as pendências e folhas da obra (D.2O)
+    copia.eixos = []                   # nem os eixos de locação (J.3i)
     copia.vento.v0, copia.vento.origem_v0 = 0.0, ""   # V0 é do local da obra; S1, S2 e S3 seguem (D.2Q)
     copia.processamento = RegistroProcessamento()     # o template nunca foi processado (D.2P)
     for pav in copia.pavimentos:
@@ -81,6 +82,7 @@ def ler(caminho: str | os.PathLike) -> TemplateEdificio:
     bruto.pop("pilares", None)          # elementos não entram no template (D.2K)
     bruto.pop("anotacoes", None)        # nem anotações e folhas da obra (D.2O)
     bruto.pop("folhas", None)
+    bruto.pop("eixos", None)            # nem os eixos de locação (J.3i)
     bruto["vento"] = _construir(Vento, bruto.get("vento", {}), "vento")   # D.2Q
     bruto.pop("processamento", None)    # D.2P: edifício do template nunca foi processado
     bruto["pavimentos"] = [_construir(Pavimento, {**p, "vigas": [], "lajes": [], "aberturas": [], "bordos": [], "desenhos": []} if isinstance(p, dict) else p, f"pavimentos[{k}]")

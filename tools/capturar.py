@@ -333,6 +333,22 @@ def criar(nome: str):
         planta.zoom_em(QPointF(planta.canvas.mapFromScene(QPointF(7.0, 5.0))), 1.8)
         janela.statusBar().clearMessage()
         return janela
+    if nome == "planta_malha_eixos":           # J.3i: malha de eixos do edifício
+        janela = criar("planta")
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        planta.botao_medir.setChecked(False)
+        janela.definir_arranjo("Só planta")
+        janela.resize(1600, 900)
+        janela.show()
+        planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+        janela.abrir_malha_eixos = lambda origem: {"origem": (0.0, 0.0), "espacos_x": [4.5, 5.0, 4.5],
+                                                   "espacos_y": [5.0, 5.5], "angulo": 0.0, "extensao": 1.5,
+                                                   "primeiro_x": "1", "primeiro_y": "A"}
+        janela.malha_de_eixos()
+        planta.enquadrar()
+        janela.ribbon.setCurrentIndex(janela.ribbon.nomes_das_abas().index("Desenho"))
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "planta_corte_3d":              # J.1q: corte do pavimento mostrado no 3D (renderizado, de frente)
         janela = criar("planta")
         planta = janela.abas_centrais.currentWidget().plantas["Planta"]

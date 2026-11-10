@@ -612,3 +612,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Cor da nota: lista de sete cores no painel; uma cor #RRGGBB fora da lista (arquivo editado à mão) é aceita, mas o
   painel não a mostra.
 - Resolve com: o Eng. Rodrigo confirma ou ajusta ao usar.
+
+## D-47 — Malha de eixos (hipóteses adotadas)
+- Data: 09/11/2026. Pedido das 22h42 ("malha de eixos" na aba Desenho).
+- Os eixos são do edifício (valem em todas as plantas), como no TQS e no Revit; são desenho (fora das assinaturas).
+- Eixos verticais (espaçados ao longo de X) recebem números 1, 2, 3…; horizontais, letras A, B, C… O primeiro nome
+  de cada direção é escolhido na janela. A extensão padrão além dos eixos extremos é 1 m.
+- Bolha do nome com raio de 4 mm e texto de 3 mm no papel, nas duas pontas, sem bloco de referência do escritório.
+- Cópias (Copiar, Converter, Espelhar) recebem o próximo nome livre (1 → 2, B → C). Mudar eixos não marca folhas
+  emitidas para atualizar (o eixo é do edifício, sem planta); rever quando as pranchas de fôrma existirem.
+- Resolve com: o Eng. Rodrigo confirma ou manda o bloco da bolha de eixo.

@@ -236,6 +236,29 @@ DESCRICOES_DESENHO = {
 }
 
 
+DESCRICAO_EIXO = DescricaoObjeto("Eixo", "eixos", (Propriedade("nome", "Nome", "Identificação", TEXTO),))
+
+
+class AtributosEixo:
+    """J.3i: eixo de locação no painel (nome único no edifício)."""
+    tipo_titulo = "Eixo"
+
+    def __init__(self, eixo: el.Eixo, edificio: Edificio | None = None) -> None:
+        self.eixo, self.edificio = eixo, edificio
+
+    def titulos_em_uso(self) -> list[str]:
+        return [x.nome for x in self.edificio.eixos] if self.edificio else [self.eixo.nome]
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        return getattr(self.eixo, chave, padrao)
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def __setitem__(self, chave: str, valor: Any) -> None:
+        setattr(self.eixo, chave, valor)
+
+
 class AtributosDesenho:
     tipo_titulo = "Desenho"
 

@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — J.8 desfazer tudo volta também a replicação (pendência do G05A)
+- `_configurar` (MOD-21) recomeçava o histórico do modelo sempre que a configuração mudava plantas, cotas, alturas,
+  repetições ou lances. As ações guardadas apontam as plantas pelo ID, sem cota; mudar cota, altura ou aumentar as
+  repetições não as invalida. Agora o histórico só recomeça quando mudam edifícios, a lista de plantas (IDs e ordem) ou
+  os lances dos pilares, ou quando as repetições de alguma planta diminuem (hipótese conservadora: uma exceção guardada
+  numa ocorrência que deixou de existir não teria onde voltar). As configurações continuam fora do Ctrl+Z (MOD-21).
+- Ensaio do aceite: o passo final "Ctrl+Z das configurações até o fim" saiu (as configurações não têm desfazer na
+  interface; o `SubstituirEdificio` desfeito devolvia a cópia inteira do edifício, com os elementos, o que só o ensaio
+  fazia). Entrou "Ctrl+Y do modelo até o fim". O Ctrl+Z do modelo agora chega ao edifício vazio, ainda com as 10
+  repetições, e o Ctrl+Y devolve os 640 prismas com a exceção da ocorrência 5.
+- Testes: `test_replicar_o_tipo_mantem_o_historico_do_modelo_e_desfazer_tudo_volta_ao_vazio`,
+  `test_reduzir_as_repeticoes_recomeca_o_historico`; `test_aceite_g05a` passa a conferir o vazio depois do Ctrl+Z e o
+  estado completo depois do Ctrl+Y (antes conferia 82 prismas depois de voltar as configurações, comportamento que
+  saiu); suíte completa verde no contêiner.
+
 ## 10/11/2026 — J.7 G05A aceito
 VALIDADO por Eng. Rodrigo em 10/11/2026 (14h29): aceite do G05A com as pendências já conhecidas. J.7 marcado; as
 pendências viraram J.8 (desfazer tudo além da replicação), J.9 (interface de edição numa ocorrência) e J.10 (tabelas

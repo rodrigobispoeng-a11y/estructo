@@ -26,7 +26,9 @@ def test_cenario_da_5_3_sem_divergencia(monkeypatch):
     assert lancado["recusados"] == []
     assert passos["Tipo replicado em 10 pavimentos"]["prismas"] == 640
     assert passos["Pilar P8 editado só na ocorrência 5"]["excecoes"] == 1
-    fim = r["passos"][-1]
-    assert fim["repeticoes"] == 1 and fim["prismas"] == 82
+    vazio = passos["Ctrl+Z do modelo até o fim"]                     # J.8: o desfazer tudo chega ao edifício vazio
+    assert (vazio["pilares"], vazio["vigas"], vazio["lajes"], vazio["prismas"], vazio["repeticoes"]) == (0, 0, 0, 0, 10)
+    fim = r["passos"][-1]                                             # e o refazer tudo devolve tudo, com a exceção
+    assert (fim["pilares"], fim["prismas"], fim["repeticoes"], fim["excecoes"]) == (20, 640, 10, 1)
     assert set(r["cenarios"]) == set(LIMITES_MS) and all(c["n"] >= 1 for c in r["cenarios"].values())
     assert "| nenhuma |" in relatorio(r)

@@ -107,6 +107,8 @@ class Vista3D(QWidget):
     duploCliqueVazio = Signal()              # 10/11/2026: dois cliques no vazio maximizam a vista no editor
     abrirEmJanela = Signal()                 # I.6: pedir a vista 3D em janela própria (VIS-05)
     pedirEstilos = Signal(object)            # I.6d: abrir Estilos de visualização para esta vista (VIS-07)
+    # barra flutuante (pedido de 10/11/2026 04h54): comandos de edição do modelo pedidos à janela pelo ID do ribbon
+    comandoModelo = Signal(str)
     # estilo do projeto aberto (I.6c/I.6d): a janela principal troca ao abrir projeto e ao aplicar a caixa Estilos;
     # toda vista nova e toda remontagem usam este
     estilo_projeto = EstiloVisualizacao()
@@ -313,9 +315,99 @@ class Vista3D(QWidget):
         self.cena.definir_estilo(Vista3D.estilo_projeto)
         self.definir_fundo_escuro(fundo_escuro)
         self.cubo = None
+        self._montar_barra_flutuante()
         if self.interator is not None:
             self._configurar_interacao()
             self.interator.Initialize()
+
+    # --- barra flutuante (pedido do Eng. Rodrigo, 10/11/2026 04h54) ----------------------------------------------
+    # Botões só com ícone, embaixo e no meio da área de desenho, com as edições que valem no modelo 3D: as do modelo
+    # (desfazer, refazer, apagar, mover, copiar, espelhar; a janela executa pelo ID do ribbon, sobre a seleção) e as da
+    # vista (ocultar, isolar, mostrar tudo, transparência, cor, plano e caixa de corte, medir, enquadrar). Os botões
+    # da vista usam as mesmas ações dos menus da barra de cima (o estado marcado é um só).
+    COMANDOS_MODELO = (("editar.desfazer", "desfazer", "Desfazer (Ctrl+Z)"),
+                       ("editar.refazer", "refazer", "Refazer (Ctrl+Y)"),
+                       ("editar.apagar", "apagar", "Apagar os elementos selecionados (Delete)"),
+                       ("editar.mover", "mover", "Mover a seleção: ponto base e destino na planta"),
+                       ("editar.copiar", "copiar", "Copiar a seleção: ponto base e destino na planta"),
+                       ("editar.espelhar", "espelhar", "Espelhar a seleção: dois pontos do eixo na planta"))
+    MARGEM_BARRA_FLUTUANTE = 14       # px da borda de baixo da área de desenho
+
+    def _montar_barra_flutuante(self) -> None:
+        from PySide6.QtWidgets import QFrame, QHBoxLayout
+        from estructo_ui.tema.qt import icone
+        barra = QFrame(self)
+        barra.setObjectName("barraFlutuante3d")
+        # janela nativa própria: fica por cima da área do VTK (também nativa, OpenGL) em vez de ser coberta por ela
+        barra.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
+        barra.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        linha = QHBoxLayout(barra)
+        linha.setContentsMargins(6, 4, 6, 4)
+        linha.setSpacing(2)
+        self.botoes_flutuantes: dict[str, QToolButton] = {}
+
+        def botao(chave: str, nome_icone: str, dica: str, acao=None) -> QToolButton:
+            b = QToolButton(barra)
+            b.setObjectName(f"flutuante_{chave}")
+            b.setAutoRaise(True)
+            if acao is not None:                    # a mesma ação do menu: texto, marcado e habilitado juntos
+                acao.setIcon(icone(nome_icone))
+                b.setDefaultAction(acao)
+            else:
+                b.setIcon(icone(nome_icone))
+            b.setToolTip(dica)
+            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+            from PySide6.QtCore import QSize
+            b.setIconSize(QSize(20, 20))
+            linha.addWidget(b)
+            self.botoes_flutuantes[chave] = b
+            return b
+
+        def separador() -> None:
+            s = QFrame(barra)
+            s.setFrameShape(QFrame.Shape.VLine)
+            s.setObjectName("separadorFlutuante3d")
+            linha.addWidget(s)
+
+        for ident, nome_icone, dica in self.COMANDOS_MODELO:
+            botao(ident, nome_icone, dica).clicked.connect(lambda _c=False, i=ident: self.comandoModelo.emit(i))
+            if ident == "editar.refazer":
+                separador()
+        separador()
+        for chave, nome_icone in (("ocultar", "ocultar"), ("isolar", "isolar"), ("mostrar_tudo", "mostrar_tudo"),
+                                  ("transparencia", "transparencia")):
+            acao = self.comandos[chave]
+            botao(chave, nome_icone, acao.toolTip() or acao.text(), acao)
+        cor = botao("cor", "cor", "Cor dos selecionados nesta vista")
+        cor.setMenu(self.cor)
+        cor.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        separador()
+        botao("plano_corte", "plano_corte", "Plano de corte horizontal no topo do pavimento ativo (Enter conclui)",
+              self.planos["Z"])
+        botao("caixa_corte", "caixa_corte", "Caixa de corte (arraste as faces para recortar)", self.caixa_corte)
+        botao("medir", "medir", "Medir distância no 3D (Esc conclui)", self.modos_medicao["Distância"])
+        separador()
+        botao("enquadrar", "enquadrar", "Enquadrar a seleção (ou tudo, sem seleção)").clicked.connect(
+            lambda: self.enquadrar(self.cena.selecao or None))
+        barra.adjustSize()
+        self.barra_flutuante = barra
+        self._posicionar_barra_flutuante()
+        barra.raise_()
+
+    def _posicionar_barra_flutuante(self) -> None:
+        barra = getattr(self, "barra_flutuante", None)
+        if barra is None:
+            return
+        barra.adjustSize()
+        topo = self.barra.geometry().bottom() + 1
+        x = max(0, (self.width() - barra.width()) // 2)
+        y = max(topo, self.height() - barra.height() - self.MARGEM_BARRA_FLUTUANTE)
+        barra.move(x, y)
+        barra.raise_()
+
+    def resizeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        super().resizeEvent(evento)
+        self._posicionar_barra_flutuante()
 
     # --- interação -----------------------------------------------------------------------------
     def _configurar_interacao(self) -> None:

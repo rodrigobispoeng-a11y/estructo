@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — barra flutuante de edição na vista 3D
+- Pedido das 04h54: botões com ícone numa barra flutuante embaixo da vista 3D, com as edições que valem no modelo.
+  A barra fica no meio, 14 px acima da borda, e acompanha o redimensionamento; é uma janela nativa própria para ficar
+  por cima da área OpenGL do VTK. Botões: Desfazer, Refazer, Apagar, Mover, Copiar, Espelhar (a janela executa pelo
+  ID do ribbon, sobre a seleção; mover/copiar/espelhar pedem os pontos na planta), Ocultar, Isolar, Mostrar tudo,
+  Transparência, Cor, Plano de corte em Z, Caixa de corte, Medir distância e Enquadrar (as mesmas ações dos menus de
+  cima: o estado marcado é um só). Oito ícones novos; estilo na folha do tema (tokens).
+- Testes: `tests/test_barra_flutuante_3d.py`. Suíte completa passando. Captura `docs/capturas/barra-flutuante-3d.png`
+  (montada: sem OpenGL na nuvem, o 3D foi desenhado fora da tela).
+- Pendência: conferir no Windows que a barra nativa fica por cima do VTK.
+
 ## 10/11/2026 — linhas ocultas dos vizinhos na planta e lajes que ficavam sem as vigas
 - Pedido das 03h18 (com captura da planta): "linhas fantasmas de geometria oculta ainda surgem quando o zoom está
   longe" e "mesmo deletando vigas, as lajes ainda continuam existindo".

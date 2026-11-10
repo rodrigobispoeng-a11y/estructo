@@ -731,3 +731,29 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   seção T, lajes nervuradas e treliçadas (erro K3-TIPO-LAJE até haver a regra).
 - Resolve com: CT-C1, CT-C3 e CT-C4 contra o TQS, e o Eng. Rodrigo confirma o tratamento das lajes nervuradas.
 
+## D-53 — Seção T e diafragma no pórtico (hipóteses adotadas)
+- Data: 10/11/2026. Item: K.2b (`estructo/analitico/portico.py`, `estructo/geometria/secoes.viga_com_mesas`).
+- Mesa colaborante (P11, NBR 6118, item 14.6.2.2, só citado): por barra de viga, de cada lado, a laje maciça que
+  encosta na face (a 1 cm dela). A distância na perpendicular pelo meio da barra até o fim da laje dá b2 (até a face da
+  viga vizinha, b1 ≤ 0,5·b2) ou b4 (bordo livre, b3 ≤ b4); os dois com o limite 0,1·a.
+- Distância a entre pontos de momento nulo: pelo vão ℓ entre os apoios da própria viga (pilares e vigas em que ela se
+  apoia): ℓ sem continuidade, 0,75·ℓ com um apoio contínuo (a viga segue além dele), 0,60·ℓ com os dois, 2·ℓ no
+  balanço (do apoio à ponta livre). Vértices e encontros em que outra viga se apoia nesta não partem o vão. Cruzamento
+  em X sem apoio declarado também não parte o vão (nenhuma das duas se apoia): a confirmar com o Eng. Rodrigo.
+- A laje do lado é procurada na perpendicular pelo meio da barra (laje em L ou abertura fora do meio não mudam a aba;
+  abertura no meio tira a aba da barra toda). Laje que não encosta na viga (desnível dos topos ≥ espessura): sem aba,
+  com aviso. Espessura ≥ h: sem aba, com aviso.
+- "Máxima": sem o limite 0,1·a. "Fixa": `mesa_largura` total, a sobra sobre bw repartida igualmente entre os lados com
+  laje.
+- Espessura da aba: a da laje do lado, com o topo da aba no topo da viga (DFS e rebaixo da laje não deslocam a aba).
+  Laje nervurada ou treliçada ao lado: sem aba, com aviso.
+- Posição da barra: os nós da viga ficam no meio da alma (cota − DFS − h/2) e cada barra no centroide da sua seção,
+  ligada aos nós por offset rígido vertical (no pilar, o offset da ligação já leva a nova cota). O deslocamento lateral
+  do centroide da seção assimétrica é desprezado (a barra fica no eixo da alma), e o ângulo principal fica 0 com o Iyz
+  registrado na seção.
+- Diafragma (P16, opção (b) da Q3): "inércia lateral fixa = 10" lido como multiplicador da inércia lateral (fIz) das
+  barras de viga com laje ao lado (de qualquer tipo, procurada em cinco pontos da barra, independente da mesa), em
+  todos os conjuntos de rigidez (substitui o redutor do conjunto). Valor 1 desliga.
+  Se o TQS usa valor fixo (e em que unidade) fica a conferir no CT-C (D-18).
+- Resolve com: CT-C5 (P11) e CT-C contra o TQS (P16).
+

@@ -24,6 +24,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol",
                                           "portico_trecho_rigido", "portico_trecho_rigido_fracao_h", "portico_mulaxi",
                                           "portico_divisor_torcao_vigas",   # K.2
+                                          "portico_secao_t", "portico_diafragma_fator_iz",   # K.2b
                                           "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
                                           "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol"]  # K.3
     assert cr.da_categoria("Plotagem") == []
@@ -61,7 +62,7 @@ def _projeto_dois_edificios():
 def test_arvore_separa_por_elemento(qtbot):
     j = _janela(qtbot, _projeto_dois_edificios())
     textos = [j.itens_categoria[c].text(0) for c in cr.CATEGORIAS]
-    assert textos[2] == "Vigas (10)" and textos[3] == "Pilares (6)"   # K.2 e K.3: pórtico e grelha
+    assert textos[2] == "Vigas (12)" and textos[3] == "Pilares (6)"   # K.2, K.2b e K.3
     assert "Plotagem (vazio)" in textos
     j.mostrar_categoria("Pilares")
     assert j.visiveis() == ["gama_c", "gama_s", "inercia_pilares", "portico_flexibilizar_ligacoes", "portico_mulaxi",

@@ -6,6 +6,32 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — K.2b seção T e diafragma no pórtico
+- O K.2b foi dividido: este item faz P11 e P16; corpos e juntas, pilar não retangular, canto em L face a face, mecanismo
+  por rótulas e o diafragma mestre–escravo foram para o K.2c.
+- `estructo/geometria/secoes.viga_com_mesas`: alma com aba de cada lado (larguras e espessuras próprias), área e
+  inércias pelo polígono, J pela soma dos retângulos (aproximado).
+- `estructo/analitico/portico.py`:
+  - mesa colaborante por barra de viga (P11, NBR 6118 item 14.6.2.2 citado): laje maciça de cada lado, b1 ≤ 0,5·b2 até
+    a viga vizinha, b3 ≤ b4 até o bordo, os dois ≤ 0,1·a, com a pelo vão entre os apoios da viga (pilares e vigas em
+    que ela se apoia; o pilar que nasce nela não conta) e a continuidade; "Máxima" e "Fixa" pela `Viga.mesa`;
+  - nós da viga no meio da alma e cada barra no centroide da sua seção, ligada por offset vertical (no pilar, o
+    offset da ligação já leva a cota da barra);
+  - diafragma (P16, Q3 (b)): inércia lateral × 10 nas barras com laje ao lado, de qualquer tipo, independente da mesa;
+  - avisos K2-MESA-TIPO, K2-MESA-ESPESSURA e K2-MESA-DESNIVEL.
+- Critérios novos: `portico_secao_t` (1) e `portico_diafragma_fator_iz` (10); testes que enumeram o catálogo
+  atualizados.
+- Hipóteses em DUVIDAS D-53 (vão a, laje procurada pelo meio da barra, P16 como multiplicador, centroide lateral e
+  ângulo principal desprezados até o G04).
+- Teste: 10 casos novos com oráculo à mão em `tests/test_portico_espacial.py` (aba com bordo livre: A 0,125, zc 0,17,
+  Iy 2,8042e-3; Máxima e Fixa; limite pela viga vizinha 0,925; vão entre apoios 0,175; continuidade 0,375; viga de
+  transição 1,0; laje grossa; espessuras diferentes; critérios desligados e diafragma). Testes antigos sem mudança.
+- Exemplo 3D: 46 seções T, sem erro.
+- Revisor: rodada 1 REPROVADA (vão a medido por barra, exceção com mesa "Fixa" em laje grossa, diafragma preso à
+  mesa); rodada 2 REPROVADA (pilar nascendo na viga contava como apoio); rodada 3 APROVADA.
+- Pendência de texto: a especificação (Q2) fala em nó no centroide da seção T; o gerador põe o nó no meio da alma e a
+  barra no centroide por offset (mesmo efeito mecânico, D-53).
+
 ## 10/11/2026 — K.3 gerador da grelha do pavimento (Modelo IV)
 - `estructo/analitico/grelha.py` (`gerar(projeto, edificio, pavimento_id, ocorrencia)`): grelha plana de uma ocorrência
   da planta (a ocorrência com exceção tem a sua), GL UZ, RX e RY, sem cargas (K.4):

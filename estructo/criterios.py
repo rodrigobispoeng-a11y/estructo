@@ -92,6 +92,16 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_divisor_torcao_vigas", "Pórtico: divisor da inércia à torção das vigas",
                       "Pórtico espacial", 100.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (TQS: POR_REDTORSEM, P6)", ("escritório", "edifício", "pavimento"), _GLOBAL),
+    # K.2b: seção T (P11, POR_INERVG = 0, considera) e diafragma pelas vigas (P16, "inércia lateral fixa = 10", lido como
+    # multiplicador até o CT-C; DUVIDAS D-18 e D-53)
+    DefinicaoCriterio("portico_secao_t", "Pórtico: mesa colaborante das lajes na inércia das vigas (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (TQS: POR_INERVG, P11); largura pelo item 14.6.2.2",
+                      ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_diafragma_fator_iz",
+                      "Pórtico: diafragma rígido, multiplicador da inércia lateral das vigas com laje (1 desliga)",
+                      "Pórtico espacial", 10.0, 1.0, 1000.0, "adimensional",
+                      "critério de modelo (TQS: CRITPOR.DAT linhas 70 a 72, P16)", ("escritório", "edifício"), _GLOBAL),
     # K.3: critérios da grelha do pavimento (Modelo IV), com os padrões do TQS V22 do mapa de calibração
     # (docs/validacao/parametros-calibracao.md, G1, G2 e G7 a G9). Efeito a conferir nos CT-C1 e CT-C3.
     DefinicaoCriterio("grelha_divisor_torcao_lajes", "Grelha: divisor da inércia à torção das barras de laje",
@@ -135,6 +145,8 @@ _ELEMENTOS = {
     "portico_trecho_rigido_fracao_h": ("Análise", "Vigas"),
     "portico_mulaxi": ("Análise", "Pilares"),
     "portico_divisor_torcao_vigas": ("Análise", "Vigas"),
+    "portico_secao_t": ("Análise", "Vigas"),
+    "portico_diafragma_fator_iz": ("Análise", "Vigas", "Lajes"),
     "grelha_divisor_torcao_lajes": ("Análise", "Lajes"),
     "grelha_divisor_torcao_vigas": ("Análise", "Vigas"),
     "grelha_apoio_elastico_independente": ("Análise", "Vigas", "Pilares"),

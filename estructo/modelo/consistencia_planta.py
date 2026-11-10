@@ -13,6 +13,7 @@ Tolerância TOL_CONTATO = 1 mm (hipótese, D-48): encostar a menos de 1 mm conta
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 from estructo.geometria import poligonos as pg
 
@@ -133,4 +134,163 @@ def lajes_sem_apoio(edificio, pav) -> list[str]:
                for v in pav.vigas for c, d in _trechos(v) for a, b in lados if math.dist(a, b) > pg.TOL):
             continue
         saida.append(lj.id)
+    return saida
+
+
+# --- J.6 (5.1, MOD-04): pilar sem apoio, nós quase coincidentes e os marcadores clicáveis -----------------------
+# Tolerância dos nós quase coincidentes (hipótese D-50): pontos de vigas diferentes a mais de TOL_CONTATO (1 mm) e até
+# TOL_QUASE (2 cm) quase certamente queriam ser o mesmo nó; acima disso é distância de projeto.
+TOL_QUASE = 0.02
+
+
+def _plantas_por_cota(edificio) -> list:
+    return sorted(edificio.pavimentos, key=lambda p: p.cota)
+
+
+def _centro_da_secao(edificio, pilar, pav):
+    sec = _secoes(edificio, pav).get(pilar.id)
+    return pg.centroide(list(sec)) if sec else None
+
+
+def apoio_do_pilar(edificio, pilar) -> bool:
+    """C-05. O pilar se apoia no que declara em "Nasce em", na planta em que nasce (centro da seção nela):
+    - Fundação ou solo: a planta é a mais baixa do edifício ou uma planta de fundação;
+    - Viga: o centro fica na faixa de uma viga da planta (eixo a até b/2), a viga de transição;
+    - Laje: o centro fica numa laje da planta (contorno fechado);
+    - Pilar, bloco, sapata ou tubulão: planta mais baixa ou de fundação (bloco, sapata, tubulão) ou outro pilar com
+      seção na planta logo abaixo contendo o centro (pilar que muda de seção ou nasce sobre outro)."""
+    from estructo.modelo.elementos import APOIOS_PILAR
+    plantas = _plantas_por_cota(edificio)
+    pav = next((p for p in plantas if p.id == pilar.nasce_pavimento_id), None)
+    if pav is None:
+        return True                       # nasce sem planta: a validação do pilar já acusa
+    base = pav is plantas[0] or pav.tipo == "Fundação"
+    solo, viga, pilar_bloco, laje = APOIOS_PILAR
+    if pilar.nasce_em == solo:
+        return base
+    centro = _centro_da_secao(edificio, pilar, pav)
+    if centro is None:
+        return True                       # seção inválida: as regras de forma acusam
+    if pilar.nasce_em == viga:
+        return any(pg.distancia_ponto_segmento(centro, a, b) <= v.b / 2 + TOL_CONTATO
+                   for v in pav.vigas for a, b in _trechos(v))
+    if pilar.nasce_em == laje:
+        return any(len(lj.contorno) >= 3 and pg.ponto_no_poligono(centro, [tuple(q) for q in lj.contorno]) != pg.FORA
+                   for lj in pav.lajes)
+    if pilar.nasce_em == pilar_bloco:
+        if base:
+            return True
+        abaixo = plantas[plantas.index(pav) - 1]
+        return any(pg.ponto_no_poligono(centro, list(s)) != pg.FORA
+                   for pid, s in _secoes(edificio, abaixo).items() if pid != pilar.id)
+    return True                           # apoio desconhecido: a validação do pilar acusa
+
+
+def pilares_sem_apoio(edificio, pav) -> list[str]:
+    """C-05 dos pilares que nascem na planta `pav`."""
+    return [p.id for p in edificio.pilares if p.nasce_pavimento_id == pav.id and not apoio_do_pilar(edificio, p)]
+
+
+def nos_quase_coincidentes(pav) -> list[tuple[str, str, tuple[float, float]]]:
+    """C-06. Pares de vigas com um vértice de uma a mais de 1 mm e até 2 cm de um vértice da outra (o nó que
+    quase coincide); devolve (viga a, viga b, ponto médio do par mais próximo)."""
+    vertices = [(v.id, [tuple(map(float, q)) for q in v.pontos]) for v in pav.vigas]
+    saida = []
+    for i in range(len(vertices)):
+        for j in range(i + 1, len(vertices)):
+            pares = [(math.dist(p, q), p, q) for p in vertices[i][1] for q in vertices[j][1]]
+            perto = [x for x in pares if TOL_CONTATO < x[0] <= TOL_QUASE]
+            if perto and not any(x[0] <= TOL_CONTATO for x in pares):
+                _d, p, q = min(perto)
+                saida.append((vertices[i][0], vertices[j][0], ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)))
+    return saida
+
+
+ERRO_C, AVISO_C = "erro", "aviso"
+
+
+@dataclass(frozen=True)
+class Marcador:
+    """Ocorrência da consistência com lugar na planta: código, severidade ("erro" impede o processamento, "aviso"
+    é para verificar), mensagem, planta, ponto (m) e os elementos envolvidos (o clique seleciona-os)."""
+    codigo: str
+    severidade: str
+    mensagem: str
+    pavimento_id: str
+    ponto: tuple[float, float]
+    ids: tuple[str, ...]
+
+    @property
+    def chave(self) -> str:
+        return ":".join((self.codigo, self.pavimento_id, *self.ids))
+
+
+def _meio_da_viga(v) -> tuple[float, float]:
+    from estructo.modelo.elementos import ponto_na_viga
+    pts = [tuple(map(float, q)) for q in v.pontos]
+    total = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
+    achado = ponto_na_viga(v, total / 2) if total > 0 else None
+    return achado[0] if achado else pts[0]
+
+
+def _meio_comum(v1, v2) -> tuple[float, float]:
+    for a, b in _trechos(v1):
+        for c, d in _trechos(v2):
+            if sobreposicao_colinear(a, b, c, d) > TOL_CONTATO:
+                comp = math.dist(a, b)
+                u = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp)
+                tc, td = (((q[0] - a[0]) * u[0] + (q[1] - a[1]) * u[1]) for q in (c, d))
+                t = (max(0.0, min(tc, td)) + min(comp, max(tc, td))) / 2      # meio do trecho em comum
+                return (a[0] + u[0] * t, a[1] + u[1] * t)
+    return _meio_da_viga(v1)
+
+
+def ocorrencias(edificio) -> list[Marcador]:
+    """Regras C-01 a C-07 da planta, cada uma com o lugar do marcador. Fonte única: a validação do modelo transforma
+    as de C-01 a C-06 em problemas (`elementos._consistencia_geometrica`); a C-07 (laje aberta, J.3c) já é aviso da
+    própria laje e só ganha o marcador aqui."""
+    saida: list[Marcador] = []
+    nomes = {x.id: x.nome for x in edificio.pilares}
+    for pav in edificio.pavimentos:
+        vigas = {v.id: v for v in pav.vigas}
+        lajes = {lj.id: lj for lj in pav.lajes}
+        nomes.update({x.id: x.nome for x in (*pav.vigas, *pav.lajes)})
+        try:
+            secoes = _secoes(edificio, pav)
+            encostados = pilares_encostados(edificio, pav)
+            sobrepostas = vigas_sobrepostas(pav)
+            soltas = vigas_soltas(edificio, pav)
+            sem_apoio = lajes_sem_apoio(edificio, pav)
+            pilares_soltos = pilares_sem_apoio(edificio, pav)
+            quase = nos_quase_coincidentes(pav)
+        except (TypeError, ValueError, ZeroDivisionError):
+            continue                                   # geometria inválida: as regras de forma já acusam
+
+        def m(codigo, sev, texto, ponto, *ids):
+            saida.append(Marcador(codigo, sev, texto, pav.id, (float(ponto[0]), float(ponto[1])), ids))
+        for a, b in encostados:
+            ca, cb = pg.centroide(list(secoes[a])), pg.centroide(list(secoes[b]))
+            m("C-01", ERRO_C, f"C-01: {nomes[a]} encosta em {nomes[b]} ou se sobrepõe a ele na planta {pav.nome}.",
+              ((ca[0] + cb[0]) / 2, (ca[1] + cb[1]) / 2), a, b)
+        for a, b in sobrepostas:
+            m("C-02", ERRO_C, f"C-02: {nomes[a]} e {nomes[b]} estão sobre o mesmo alinhamento na planta {pav.nome}.",
+              _meio_comum(vigas[a], vigas[b]), a, b)
+        for lj in sem_apoio:
+            m("C-03", ERRO_C, f"C-03: {nomes[lj]} sem apoio em viga ou pilar na planta {pav.nome}.",
+              pg.centroide([tuple(q) for q in lajes[lj].contorno]), lj)
+        for v in soltas:
+            m("C-04", ERRO_C, f"C-04: {nomes[v]} solta: sem apoio em pilar nem em outra viga na planta {pav.nome} "
+              "(erro grave: a viga fica lançada, mas o processamento não roda).", _meio_da_viga(vigas[v]), v)
+        for p in pilares_soltos:
+            pilar = next(x for x in edificio.pilares if x.id == p)
+            centro = pg.centroide(list(secoes[p])) if p in secoes else (pilar.x, pilar.y)
+            m("C-05", ERRO_C, f"C-05: {nomes[p]} sem apoio: nasce em \"{pilar.nasce_em.lower()}\" na planta "
+              f"{pav.nome}, mas não há o apoio embaixo dele (erro grave: o processamento não roda).", centro, p)
+        for a, b, ponto in quase:
+            m("C-06", AVISO_C, f"C-06: {nomes[a]} e {nomes[b]} têm nós quase coincidentes (menos de "
+              f"{TOL_QUASE * 100:.0f} cm) na planta {pav.nome}: junte os pontos ou afaste-os.", ponto, a, b)
+        for lj in pav.lajes:
+            if lj.sem_contorno:
+                m("C-07", AVISO_C, f"C-07: {lj.nome} aberta (sem contorno fechado) na planta {pav.nome}.",
+                  tuple(lj.ponto_titulo), lj.id)
     return saida

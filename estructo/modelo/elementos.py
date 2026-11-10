@@ -937,39 +937,20 @@ def validar_relacoes(edificio, base: str) -> list:
 
 
 def _consistencia_geometrica(edificio, base: str) -> list:
-    """Regras C-01 a C-04 da planta (pedidos de 10/11/2026 00h05 e 00h07; `consistencia_planta`): são erros, então
-    o comando que as cria é recusado e o processamento não roda com elas."""
-    from estructo.modelo import ERRO, Problema
+    """Regras C-01 a C-06 da planta (pedidos de 10/11/2026 00h05 e 00h07; J.6; `consistencia_planta`). C-01 a C-05
+    são erros: impedem o processamento; o comando que cria C-01 a C-03 é recusado (C-04 e C-05 ficam lançados,
+    `comandos.ERROS_QUE_NAO_RECUSAM`). C-06 é aviso. A C-07 (laje aberta) já é aviso da laje."""
+    from estructo.modelo import AVISO, ERRO, Problema
     from estructo.modelo import consistencia_planta as cp
+    indices = {pav.id: k for k, pav in enumerate(edificio.pavimentos)}
+    grupo = {"C-01": "pilares", "C-02": "vigas", "C-03": "lajes", "C-04": "vigas", "C-05": "pilares", "C-06": "vigas"}
     p: list = []
-    nomes = {x.id: x.nome for x in edificio.pilares}
-    for k, pav in enumerate(edificio.pavimentos):
-        bp = f"{base}.pavimentos[{k}]"
-        nomes.update({x.id: x.nome for x in (*pav.vigas, *pav.lajes)})
-        try:
-            encostados = cp.pilares_encostados(edificio, pav)
-            sobrepostas = cp.vigas_sobrepostas(pav)
-            soltas = cp.vigas_soltas(edificio, pav)
-            sem_apoio = cp.lajes_sem_apoio(edificio, pav)
-        except (TypeError, ValueError, ZeroDivisionError):
-            continue                                   # geometria inválida: as regras de forma já acusam
-        for a, b in encostados:
-            p.append(Problema(ERRO, f"{bp}.consistencia.pilares",
-                              f"C-01: {nomes[a]} encosta em {nomes[b]} ou se sobrepõe a ele na planta {pav.nome}.",
-                              chave=f"C-01:{pav.id}:{a}:{b}"))
-        for a, b in sobrepostas:
-            p.append(Problema(ERRO, f"{bp}.consistencia.vigas",
-                              f"C-02: {nomes[a]} e {nomes[b]} estão sobre o mesmo alinhamento na planta {pav.nome}.",
-                              chave=f"C-02:{pav.id}:{a}:{b}"))
-        for lj in sem_apoio:
-            p.append(Problema(ERRO, f"{bp}.consistencia.lajes",
-                              f"C-03: {nomes[lj]} sem apoio em viga ou pilar na planta {pav.nome}.",
-                              chave=f"C-03:{pav.id}:{lj}"))
-        for v in soltas:
-            p.append(Problema(ERRO, f"{bp}.consistencia.vigas",
-                              f"C-04: {nomes[v]} solta: sem apoio em pilar nem em outra viga na planta {pav.nome} "
-                              "(erro grave: a viga fica lançada, mas o processamento não roda).",
-                              chave=f"C-04:{pav.id}:{v}"))
+    for m in cp.ocorrencias(edificio):
+        if m.codigo not in grupo:
+            continue
+        p.append(Problema(ERRO if m.severidade == cp.ERRO_C else AVISO,
+                          f"{base}.pavimentos[{indices[m.pavimento_id]}].consistencia.{grupo[m.codigo]}",
+                          m.mensagem, chave=m.chave))
     return p
 
 

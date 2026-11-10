@@ -116,6 +116,8 @@ class Alvo:
 
 
 MODELADOR = "Modelador estrutural"
+# J.5: lados da janela Elevação (vistas ortogonais da cena 3D)
+LADOS_ELEVACAO = (("frente", "Frente"), ("direita", "Direita"), ("tras", "Trás"), ("esquerda", "Esquerda"))
 
 
 @dataclass(frozen=True)
@@ -761,6 +763,7 @@ class EditorEmConstrucao(QWidget):
         self.alvo = alvo
         self.fonte_3d = fonte_3d          # I.3: () -> (edifício, pavimento ativo) para a janela 3D do modelador
         self.vistas3d: dict[str, QWidget] = {}
+        self.lado_elevacao = "frente"               # J.5: o lado escolhido fica ao refazer as janelas
         self.plantas: dict[str, QWidget] = {}      # J.1: planta de lançamento do modelador
         self.setObjectName("abaEditor")
         self.modelos = [copy.deepcopy(m) for m in modelos] if modelos else modelos_iniciais()
@@ -814,6 +817,7 @@ class EditorEmConstrucao(QWidget):
         coluna.setContentsMargins(0, 0, 0, 0)
         coluna.setSpacing(0)
         modelo = self._modelo(nome)
+        barra = None
         if self.alvo.modelador:
             barra = _BarraJanela()
             barra.setObjectName("barraJanela")
@@ -842,7 +846,7 @@ class EditorEmConstrucao(QWidget):
         caixa.addStretch(1)
         coluna.addWidget(painel, 1)
         janela.corpo = painel
-        if self.alvo.modelador and nome == "3D" and self.fonte_3d is not None:
+        if self.alvo.modelador and nome in ("3D", "Elevação") and self.fonte_3d is not None:
             edificio, pavimento = self.fonte_3d()
             if edificio is not None:
                 from estructo_ui.vista3d.widget import Vista3D
@@ -853,7 +857,22 @@ class EditorEmConstrucao(QWidget):
                 vista.pedirEstilos.connect(self.pedirEstilos)
                 vista.comandoModelo.connect(self.comandoModelo)
                 vista.setProperty("fundo", painel.property("fundo"))
-                vista.carregar(edificio, pavimento, modo="vizinhos")
+                if nome == "Elevação":
+                    # J.5 (MOD-05): o edifício inteiro de frente, em projeção ortogonal; o lado se escolhe na barra
+                    vista.carregar(edificio, pavimento, modo="edificio", enquadrar=False)
+                    vista.vista_padrao(self.lado_elevacao)
+                    if self.alvo.modelador and barra is not None:
+                        lado = QComboBox()
+                        lado.setObjectName("ladoElevacao")
+                        for chave, rotulo in LADOS_ELEVACAO:
+                            lado.addItem(rotulo, chave)
+                        lado.setCurrentIndex(lado.findData(self.lado_elevacao))
+                        lado.currentIndexChanged.connect(
+                            lambda _i, c=lado, v=vista: self._trocar_lado_elevacao(v, c.currentData()))
+                        barra.addWidget(QLabel("  Lado "))
+                        barra.addWidget(lado)
+                else:
+                    vista.carregar(edificio, pavimento, modo="vizinhos")
                 painel.setVisible(False)
                 coluna.addWidget(vista, 1)
                 janela.corpo = vista
@@ -878,6 +897,10 @@ class EditorEmConstrucao(QWidget):
                 self.plantas[nome] = planta
                 self.plantaCriada.emit(planta)
         return janela
+
+    def _trocar_lado_elevacao(self, vista, lado: str) -> None:
+        self.lado_elevacao = lado
+        vista.vista_padrao(lado)
 
     def alternar_maximizada(self, nome: str) -> bool:
         """Dois cliques no vazio da vista (ou na barra dela), pedido de 10/11/2026: a vista ocupa o editor todo; de

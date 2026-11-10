@@ -18,6 +18,10 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Revisão do plano de corte: outra seleção solta o ícone escolhido (o Delete não apaga o plano por engano); o ícone
   escolhido muda o texto ("Corte · Delete apaga"), não só a cor; o contorno do plano concluído é refeito ao recarregar
   e ao trocar o modo.
+- Revisão (rodada 3, aprovada): Esc agora conclui a medição (atalho ligado só com a medição ativa, para não disputar o
+  Esc da janela). Pendências: o texto da medição fica em cm, fora da unidade de apresentação do projeto; a
+  perpendicular usa o plano infinito da face (sem aviso quando o pé cai fora dela); conferir o pick com o plano de
+  corte ligado; a seleção mista com marcas de nível ainda desfaz em dois passos.
 
 ## 10/11/2026 — plano de corte transparente, Concluir e apagar pelo ícone
 - Pedido das 01h39: em edição o plano é uma lâmina âmbar transparente com borda amarela (sem a caixa em volta);

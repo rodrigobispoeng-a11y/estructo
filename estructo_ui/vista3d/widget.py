@@ -227,6 +227,10 @@ class Vista3D(QWidget):
             atalho = QShortcut(QKeySequence(tecla), self)
             atalho.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             atalho.activated.connect(self.concluir_plano)
+        self.atalho_esc_medicao = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)   # Esc conclui a medição
+        self.atalho_esc_medicao.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.atalho_esc_medicao.activated.connect(lambda: self.definir_modo_medicao(None))
+        self.atalho_esc_medicao.setEnabled(False)    # só com medição ativa: não disputa o Esc da janela
         self.caixa_corte = menu_corte.addAction("Caixa de corte")
         self.caixa_corte.setToolTip("Caixa em volta do que aparece (arraste as faces para recortar)")
         self.caixa_corte.setObjectName("vista3d_caixa_corte")
@@ -625,6 +629,7 @@ class Vista3D(QWidget):
         self._pontos_medicao = []
         self.medir.setText(f"Medir: {modo.lower()}" if modo else "Medir")
         self.medir.setDown(modo is not None)
+        self.atalho_esc_medicao.setEnabled(modo is not None)
         self._desenhar_medicoes()
         self.desenhar()
 

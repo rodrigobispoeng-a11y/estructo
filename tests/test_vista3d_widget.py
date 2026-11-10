@@ -588,7 +588,9 @@ def test_medicao_3d_distancia_perpendicular_ponto_angulo_inclinacao(vista):
     vista.registrar_ponto_medicao((0.0, 0.0, 1.15))
     assert vista.registrar_ponto_medicao((3.0, 4.0, 0.0), vertice=True).texto().startswith("-23,0 %")
     assert len(vista.medicoes) == 5
-    vista.definir_modo_medicao(None)
+    assert vista.atalho_esc_medicao.isEnabled()
+    vista.atalho_esc_medicao.activated.emit()                          # Esc conclui
     assert vista.modo_medicao is None and len(vista.medicoes) == 5     # concluir não apaga
+    assert not vista.atalho_esc_medicao.isEnabled()
     vista.limpar_medicoes()
     assert vista.medicoes == []

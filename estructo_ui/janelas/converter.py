@@ -42,7 +42,7 @@ class JanelaConverter(QDialog):
         # Copiar (matriz em X e Y)
         p = QWidget()
         f = QFormLayout(p)
-        self.dx, self.dy = CampoNumerico("comprimento", 0.0), CampoNumerico("comprimento", 0.0)
+        self.dx, self.dy = CampoNumerico("coordenada", 0.0), CampoNumerico("coordenada", 0.0)
         self.nx, self.ny = QSpinBox(), QSpinBox()
         for n in (self.nx, self.ny):
             n.setRange(0, 999)
@@ -61,7 +61,7 @@ class JanelaConverter(QDialog):
         # Mover
         p = QWidget()
         f = QFormLayout(p)
-        self.mx, self.my = CampoNumerico("comprimento", 0.0), CampoNumerico("comprimento", 0.0)
+        self.mx, self.my = CampoNumerico("coordenada", 0.0), CampoNumerico("coordenada", 0.0)
         f.addRow("Deslocamento em X", self.mx)
         f.addRow("Deslocamento em Y", self.my)
         self.paginas.addWidget(p)
@@ -69,7 +69,7 @@ class JanelaConverter(QDialog):
         # Matriz polar
         p = QWidget()
         f = QFormLayout(p)
-        self.pcx, self.pcy = CampoNumerico("comprimento", centro_padrao[0]), CampoNumerico("comprimento", centro_padrao[1])
+        self.pcx, self.pcy = CampoNumerico("coordenada", centro_padrao[0]), CampoNumerico("coordenada", centro_padrao[1])
         self.itens = QSpinBox()
         self.itens.setRange(2, 999)
         self.itens.setValue(4)
@@ -86,7 +86,7 @@ class JanelaConverter(QDialog):
         # Girar
         p = QWidget()
         f = QFormLayout(p)
-        self.gcx, self.gcy = CampoNumerico("comprimento", centro_padrao[0]), CampoNumerico("comprimento", centro_padrao[1])
+        self.gcx, self.gcy = CampoNumerico("coordenada", centro_padrao[0]), CampoNumerico("coordenada", centro_padrao[1])
         self.ang = CampoNumerico("angulo", 0.0)
         self.apagar_fonte = QCheckBox("Apagar os elementos originais")
         self.apagar_fonte.setChecked(True)

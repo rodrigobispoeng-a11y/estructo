@@ -191,6 +191,9 @@ def fechar_cantos(prismas: Iterable[Prisma]) -> list[Prisma]:
             if abs(up[0] * uq[1] - up[1] * uq[0]) < 0.1:
                 continue                              # continuação em linha reta
             mesmo = p.elemento_id == q.elemento_id
+            if mesmo and len({(round(x, 9), round(y, 9)) for x, y in p.contorno}
+                             & {(round(x, 9), round(y, 9)) for x, y in q.contorno}) >= 2:
+                continue                              # 10/11/2026: vértice da polilinha já em esquadria (lado comum)
             primeiro, segundo = (p, q) if p.id < q.id else (q, p)
             for x, outro, m, u in ((p, q, mp, up), (q, p, mq, uq)):
                 if mesmo and x is segundo:

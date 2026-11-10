@@ -1903,8 +1903,13 @@ class VistaPlanta(QWidget):
         unidade = un.unidade_de_apresentacao("comprimento")
         return un.formatar_numero(un.de_interna(valor, "comprimento", unidade), un.casas_de_apresentacao("comprimento", 2))
 
+    def _formatar_coordenada(self, valor: float) -> str:
+        """Coordenadas e distâncias do modelador (pedido de 10/11/2026 00h15: em cm por padrão)."""
+        unidade = un.unidade_de_apresentacao("coordenada")
+        return un.formatar_numero(un.de_interna(valor, "coordenada", unidade), un.casas_de_apresentacao("coordenada", 1))
+
     def _atualizar_marcador(self) -> None:
-        unidade = un.unidade_de_apresentacao("comprimento")
+        unidade = un.unidade_de_apresentacao("coordenada")
         self._desenhar_previa()
         if self.ponto_cursor is None:
             self._texto("")
@@ -1912,14 +1917,14 @@ class VistaPlanta(QWidget):
             self.elastico.setVisible(False)
             return
         x, y = self.ponto_cursor
-        texto = f"X = {self._formatar(x)}   Y = {self._formatar(y)} {unidade}"
+        texto = f"X = {self._formatar_coordenada(x)}   Y = {self._formatar_coordenada(y)} {unidade}"
         if self.ultimo_snap is not None:
             texto += f"   • {self.ultimo_snap.tipo}"
         ref = self.ponto_de_referencia()
         if ref is not None:
-            texto += f"   d = {self._formatar(math.dist(ref, self.ponto_cursor))} {unidade}"
+            texto += f"   d = {self._formatar_coordenada(math.dist(ref, self.ponto_cursor))} {unidade}"
         elif self.medida is not None:
-            texto += f"   medida: {self._formatar(self.medida)} {unidade}"
+            texto += f"   medida: {self._formatar_coordenada(self.medida)} {unidade}"
         self._texto(texto.strip())
         caneta = QPen(QColor(self.cores["marcador"]), 1.6)
         caneta.setCosmetic(True)
@@ -2172,9 +2177,9 @@ class VistaPlanta(QWidget):
         self.canvas.setFocus()
         if entrada is None or self.comando is None:
             return False
-        unidade = un.unidade_de_apresentacao("comprimento")
+        unidade = un.unidade_de_apresentacao("coordenada")       # 10/11/2026: cm por padrão
         tipo, valor = entrada
-        m = lambda v: un.para_interna(v, "comprimento", unidade)   # noqa: E731
+        m = lambda v: un.para_interna(v, "coordenada", unidade)   # noqa: E731
         if tipo == "distancia":
             entrada = (tipo, m(valor))
         elif tipo in ("relativo", "absoluto"):

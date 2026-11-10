@@ -200,7 +200,7 @@ def test_copiar_com_ponto_base_e_colar_no_clique_ou_na_coordenada(janela_planta)
     assert janela._selecao_3d == {copia.id, tipo.vigas[-1].id}
     # colar na coordenada digitada (x;y = onde fica o ponto base)
     janela.colar()
-    assert planta.digitar("10;20")
+    assert planta.digitar("1000;2000")                    # cm na tela (10/11/2026)
     assert (ed.pilares[-1].x, ed.pilares[-1].y) == pytest.approx((p0.x + 10.0, p0.y + 20.0))
     janela.pilha_desfazer.undo()
     janela.pilha_desfazer.undo()

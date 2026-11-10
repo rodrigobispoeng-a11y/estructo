@@ -87,3 +87,12 @@ def test_ler_numero_ambiguo_e_recusado(texto):
     # "1.500" pode ser 1,5 (ponto decimal, hábito do TQS) ou 1500 (milhar brasileiro): erro de 1000×
     with pytest.raises(u.NumeroAmbiguo, match="ambíguo"):
         u.ler_numero(texto)
+
+
+def test_coordenada_do_modelador_em_cm_por_padrao():
+    """Pedido de 10/11/2026 00h15: distâncias digitadas e coordenadas do modelador em cm (interno em m).
+    Oráculo dimensional: 150 cm = 1,5 m; 1,5 m = 150 cm."""
+    from estructo import unidades as un
+    assert un.PERFIS["TQS"]["coordenada"] == "cm" and un.PERFIS["SI"]["coordenada"] == "cm"
+    assert un.para_interna(150.0, "coordenada", "cm") == pytest.approx(1.5)
+    assert un.de_interna(1.5, "coordenada", "cm") == pytest.approx(150.0)

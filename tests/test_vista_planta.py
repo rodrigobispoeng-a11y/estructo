@@ -179,15 +179,15 @@ def test_snaps_e_medir_com_distancia_digitada(planta, qtbot):
     assert v.base == pytest.approx((0.0, 0.0))
     v.mover_cursor(_pixel(v, 2.0, 0.0))
     assert v.elastico.isVisible() and "d = " in v.texto_cursor
-    assert v.digitar("3")
+    assert v.digitar("300")                                   # cm na tela (10/11/2026): 3 m
     assert pontos[-1] == pytest.approx((3.0, 0.0)) and v.medida == pytest.approx(3.0) and v.base is None
-    assert "medida: 3,00 m" in v.texto_cursor
+    assert "medida: 300,0 cm" in v.texto_cursor
     # relativo e polar a partir de uma base nova
     v.ponto_escolhido((1.0, 1.0))
-    assert v.digitar("@2;0,5")
+    assert v.digitar("@200;50")
     assert pontos[-1] == pytest.approx((3.0, 1.5)) and v.medida == pytest.approx(math.hypot(2, 0.5))
     v.ponto_escolhido((0.0, 0.0))
-    assert v.digitar("2<90") and pontos[-1] == pytest.approx((0.0, 2.0))
+    assert v.digitar("200<90") and pontos[-1] == pytest.approx((0.0, 2.0))
     assert not v.digitar("abc")
     # ortogonal (F8) a partir da base: o cursor anda só em x ou y
     v.ponto_escolhido((1.0, 1.0))

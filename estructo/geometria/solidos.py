@@ -130,6 +130,69 @@ def faixa_viga(a: Ponto, b: Ponto, largura: float, alinhamento: str = "Eixo",
     return _anti_horario(pts)
 
 
+MITRA_MAXIMA = 4.0      # × largura: além disso (ângulo muito fechado) o vértice fica sem esquadria
+
+
+def _cruzamento(p, d, q, e):
+    """Interseção das retas p + t·d e q + s·e; paralelas: None."""
+    det = d[0] * e[1] - d[1] * e[0]
+    if abs(det) < 1e-12:
+        return None
+    t = ((q[0] - p[0]) * e[1] - (q[1] - p[1]) * e[0]) / det
+    return (p[0] + t * d[0], p[1] + t * d[1])
+
+
+def faixas_da_polilinha(pontos, largura: float, alinhamento: str = "Eixo",
+                        excentricidade: float = 0.0) -> tuple[tuple[Ponto, ...], ...]:
+    """Faixas dos trechos de uma viga poligonal com os vértices em esquadria (pedido de 10/11/2026 00h16): em cada
+    vértice interno, as faces do mesmo lado dos dois trechos se encontram na interseção das retas paralelas ao eixo,
+    sem sobra nem entalhe; a área total é a do comprimento do eixo × largura. Trechos sem comprimento saem; ângulo
+    fechado demais (esquadria maior que `MITRA_MAXIMA` × largura) ou trecho curto demais: o retângulo simples."""
+    pts = [tuple(p) for p in pontos]
+    trechos = [(a, b) for a, b in zip(pts, pts[1:]) if math.hypot(b[0] - a[0], b[1] - a[1]) > pg.TOL]
+    retangulos = [faixa_viga(a, b, largura, alinhamento, excentricidade) for a, b in trechos]
+    if len(trechos) < 2:
+        return tuple(retangulos)
+    if alinhamento == "Eixo":
+        lados = (-largura / 2 + excentricidade, largura / 2 + excentricidade)
+    elif alinhamento == "Face superior":
+        lados = (-largura + excentricidade, excentricidade)
+    else:
+        lados = (excentricidade, largura + excentricidade)
+    dirs = []
+    for a, b in trechos:
+        c = math.hypot(b[0] - a[0], b[1] - a[1])
+        dirs.append(((b[0] - a[0]) / c, (b[1] - a[1]) / c))
+    normais = [(-d[1], d[0]) for d in dirs]
+
+    def desloc(p, n, s):
+        return (p[0] + n[0] * s, p[1] + n[1] * s)
+
+    # canto[k][lado]: ponto da face no vértice entre o trecho k e o k + 1
+    cantos = []
+    for k in range(len(trechos) - 1):
+        b = trechos[k][1]
+        par = []
+        for s in lados:
+            x = _cruzamento(desloc(b, normais[k], s), dirs[k], desloc(b, normais[k + 1], s), dirs[k + 1])
+            if x is None or math.dist(x, b) > MITRA_MAXIMA * max(largura, pg.TOL) + abs(excentricidade):
+                x = None
+            par.append(x)
+        cantos.append(par if None not in par else None)
+    saida = []
+    for k, (a, b) in enumerate(trechos):
+        ini = cantos[k - 1] if k > 0 else None
+        fim = cantos[k] if k < len(cantos) else None
+        dir_ini = ini[0] if ini else desloc(a, normais[k], lados[0])
+        esq_ini = ini[1] if ini else desloc(a, normais[k], lados[1])
+        dir_fim = fim[0] if fim else desloc(b, normais[k], lados[0])
+        esq_fim = fim[1] if fim else desloc(b, normais[k], lados[1])
+        quad = (dir_ini, dir_fim, esq_fim, esq_ini)
+        # trecho curto demais para a esquadria (as faces se cruzam): o retângulo simples
+        saida.append(retangulos[k] if pg.problemas_poligono(list(quad)) else _anti_horario(quad))
+    return tuple(saida)
+
+
 def _instancias(edificio, pavimento_id: str):
     return edificio.instancias_de(pavimento_id)
 
@@ -168,10 +231,7 @@ def solidos_da_viga(edificio, viga, pavimento_id: str) -> list[Prisma]:
     for inst in _instancias(edificio, pavimento_id):
         v = pt.resolver(viga, pavimento_id, inst.indice)
         topo = inst.cota - v.dfs
-        for k, (a, b) in enumerate(zip(v.pontos, v.pontos[1:]), start=1):
-            if math.hypot(b[0] - a[0], b[1] - a[1]) <= pg.TOL:
-                continue
-            base = faixa_viga(tuple(a), tuple(b), v.b, v.alinhamento, v.excentricidade)
+        for k, base in enumerate(faixas_da_polilinha(v.pontos, v.b, v.alinhamento, v.excentricidade), start=1):
             saida.append(Prisma(f"{viga.id}:{pavimento_id}:{inst.indice}:{k}", viga.id, "Viga", pavimento_id,
                                 inst.indice, base, (), topo - v.h, topo))
     return saida

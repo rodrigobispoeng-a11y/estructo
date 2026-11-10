@@ -53,7 +53,7 @@ def test_f_referencia_e_distancia_digitada_no_mover(qtbot):
     assert linhas[1] == "DX 300,0 cm" and linhas[2] == "DY 0,0 cm"
     assert planta.leitura_texto.font().family() == "Arial" and not planta.leitura_texto.font().bold()
     assert planta.elastico.isVisible()
-    assert planta.digitar("2")
+    assert planta.digitar("200")                       # cm na tela (10/11/2026): 2 m
     assert (p1.x, p1.y) == pytest.approx((12.0, 0.0))
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
@@ -69,7 +69,7 @@ def test_referencia_na_viga_e_troca_de_comando(qtbot):
     planta.ponto_escolhido((30.0, 20.0))
     assert planta.pontos_viga == [(20.0, 20.0)]          # o clique da referência não vira vértice
     planta.ponto_cursor = (35.0, 20.0)
-    assert planta.digitar("2")
+    assert planta.digitar("200")                       # cm na tela (10/11/2026): 2 m
     assert planta.pontos_viga == [(20.0, 20.0), (32.0, 20.0)] and planta.referencia is None
     qtbot.keyClick(planta.canvas, Qt.Key.Key_A)
     assert planta.auxiliar == "referencia"

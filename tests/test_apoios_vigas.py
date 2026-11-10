@@ -36,6 +36,8 @@ def test_comando_apoios_na_planta(janela_planta):  # noqa: F811
     """Comando Apoios: o clique perto do canto de um L sem pilar abre a escolha; "V… apoia em V…" grava nos apoios,
     a planta mostra a barra e o desenho do canto segue a escolha; Ctrl+Z desfaz."""
     janela, planta, ed, tipo = janela_planta
+    from tests.apoios_de_teste import pilares_em
+    pilares_em(ed, (34.0, 40.0), (30.0, 44.0))          # C-04 (10/11/2026): as pontas de fora apoiam em pilar
     janela.iniciar_comando("modelagem.viga")
     for pontos in (((30.0, 40.0), (34.0, 40.0)), ((30.0, 40.0), (30.0, 44.0))):
         for q in pontos:

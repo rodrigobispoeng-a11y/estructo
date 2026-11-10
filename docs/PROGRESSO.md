@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — consistência geométrica da planta (C-01 a C-04)
+- Pedidos das 00h05 e 00h07: pilar encostado em outro (C-01), vigas sobre o mesmo alinhamento (C-02), laje sem apoio
+  em viga ou pilar (C-03) e viga solta, sem nenhuma ponta em pilar ou viga (C-04) passam a ser erros da auditoria;
+  o comando que cria um deles é recusado com a mensagem. Hipóteses em D-48. Teste: `tests/test_consistencia_planta.py`.
+- O Pilar novo do painel nasce 1 m à direita do último (antes, em cima do P1).
+- Testes antigos que lançavam vigas e lajes soltas num canto vazio ganharam pilares de apoio (`tests/apoios_de_teste.py`)
+  ou trocaram o deslocamento (cópia 5 m abaixo em vez de 5 m à direita, espelho por x = 8 em vez de x = 7, mover a V1
+  5 cm). Os oráculos são os mesmos, recalculados para a nova entrada.
+
 ## 10/11/2026 — viga poligonal em esquadria e distâncias em cm no modelador
 - Viga poligonal (00h16): `solidos.faixas_da_polilinha` faz os trechos se encontrarem em esquadria nos vértices (as
   faces do mesmo lado na interseção das paralelas ao eixo); a planta e o 3D usam essas faixas e não esticam mais os

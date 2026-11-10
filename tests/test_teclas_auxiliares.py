@@ -7,6 +7,7 @@ import math
 import pytest
 from PySide6.QtCore import Qt
 
+from tests.apoios_de_teste import pilares_em
 from tests.test_cortes_edicao import _janela
 
 
@@ -20,6 +21,7 @@ def test_leitura_relativa_a_mao():
 
 def test_m_ponto_medio_na_viga(qtbot):
     janela, planta, ed, tipo = _janela(qtbot)
+    pilares_em(ed, (20.0, 20.0))                                  # apoio da viga (C-04, 10/11/2026)
     n = len(tipo.vigas)
     janela.iniciar_comando("modelagem.viga")
     planta.ponto_escolhido((20.0, 20.0))

@@ -267,7 +267,9 @@ def test_planta_no_modelador_segue_selecao_diferenca_e_pavimento(qtbot):
     p1 = _el(ed, "P1")
     janela.selecionar_na_arvore(("pilar", ed.id, p1.id))
     assert planta.selecao == {p1.id}
-    # comando de domínio, desfazer e refazer chegam à planta
+    # comando de domínio, desfazer e refazer chegam à planta (C-04: a V99 apoia em dois pilares de teste)
+    from tests.apoios_de_teste import pilares_em
+    pilares_em(ed, (1.0, 2.0), (3.0, 2.0))
     assert janela._executar_dominio(cm.criar(ed, Viga("V99", b=0.15, h=0.5, pontos=[(1.0, 2.0), (3.0, 2.0)]),
                                              pavimento_id=tipo.id))
     nova = next(v for v in tipo.vigas if v.nome == "V99")

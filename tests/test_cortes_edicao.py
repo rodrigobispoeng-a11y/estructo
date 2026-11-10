@@ -143,9 +143,9 @@ def test_corte_segue_escolhido_no_redesenho_e_fica_fora_do_mover(qtbot):
     janela._selecionar_do_3d(frozenset({corte.id, viga.id}))
     x0 = viga.pontos[0][0]
     assert janela._ids_do_modelo() == [viga.id]
-    assert janela._mover(planta, (0.0, 0.0), (0.5, 0.0))
+    assert janela._mover(planta, (0.0, 0.0), (0.05, 0.0))          # 5 cm: a viga continua no pilar (C-04)
     assert ed.cortes[0].a == (5.0, -2.0)
-    assert viga.pontos[0][0] == pytest.approx(x0 + 0.5)
+    assert viga.pontos[0][0] == pytest.approx(x0 + 0.05)
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
 

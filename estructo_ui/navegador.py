@@ -934,11 +934,17 @@ class EditorEmConstrucao(QWidget):
         if self.fonte_3d is None:
             return
         edificio, pavimento = self.fonte_3d()
-        for nome in [n for n in self.janelas if n == "3D" and self.alvo.modelador]:
+        # J.7: a Elevação também remonta (antes ficava com as plantas e as repetições de antes da configuração)
+        for nome in [n for n in self.janelas if n in ("3D", "Elevação") and self.alvo.modelador]:
             vista = self.vistas3d.get(nome)
             if edificio is None or vista is None:      # projeto fechado, ou edifício que surgiu: refaz a janela
                 if edificio is not None or vista is not None:
                     self._refazer_janela(nome)
+            elif nome == "Elevação":
+                outro = edificio is not vista.cena.edificio
+                vista.carregar(edificio, pavimento, enquadrar=False)
+                if outro:
+                    vista.vista_padrao(self.lado_elevacao)
             else:
                 vista.carregar(edificio, pavimento, enquadrar=edificio is not vista.cena.edificio)
         for nome in [n for n in self.janelas if n == "Planta" and self.alvo.modelador]:

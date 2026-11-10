@@ -6,6 +6,24 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — J.7 [validação] aceite do G05A: material preparado
+- Ensaio `tools/ensaio_g05a/aceite.py` no caminho real do programa (modelador "Planta, 3D e elevação" e Estrutura 3D):
+  lança 20 pilares, 30 vigas e 12 lajes (uma com furo, uma rebaixada), replica o tipo em 10, edita o P8 no tipo e na
+  ocorrência 5 e desfaz tudo; depois de cada passo compara planta, as três vistas 3D, árvore e inspector com o modelo
+  recalculado do zero. Teste `tests/test_aceite_g05a.py` (oráculos: 82 prismas com o tipo simples, 640 com 10
+  repetições). Relatório `docs/validacao/G05A-aceite.md`.
+- Divergência achada e corrigida: a Elevação (J.5) não remontava depois da replicação (ficava com 1 repetição).
+- Sem divergência nos 7 passos depois da correção.
+- Latências medidas aqui não valem (sem placa de vídeo): falta a rodada no Predator. O perfil de um comando mostra a
+  consistência rodando duas vezes (validação e marcadores), a planta redesenhada inteira e os recortes do 3D; o teste
+  de caixas envolventes em `pilares_encostados` cortou a maior parte da consistência.
+- Pontos para o Eng. Rodrigo: "desfazer tudo" não passa da replicação (a configuração recomeça o histórico do modelo,
+  MOD-21); a edição numa ocorrência não tem caminho na interface; não há tabelas de elementos.
+
+AGUARDA VALIDAÇÃO: rodar o ensaio no Predator e decidir o aceite do G05A, inclusive se o "desfazer tudo" que não
+passa da replicação, a falta da edição de ocorrência na interface e a falta de tabelas de elementos ficam como
+pendências ou seguram o gate.
+
 ## 10/11/2026 — J.6 consistência do lançamento como marcadores clicáveis
 - Regras novas em `consistencia_planta` (hipóteses em DUVIDAS D-50): C-05 pilar sem apoio (pelo "Nasce em": fundação,
   viga, laje ou outro pilar na planta de baixo; erro grave que não recusa o comando, como a C-04), C-06 nós quase

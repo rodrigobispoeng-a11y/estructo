@@ -1,0 +1,32 @@
+"""J.7: o ensaio do aceite do G05A (cenário da 5.3) roda no caminho real e não acha divergência entre planta, 3D (as
+três vistas: Estrutura 3D, 3D e Elevação do modelador), árvore e inspector em nenhum passo.
+
+Oráculos à mão: 20 pilares (5 × 4), 30 vigas (16 em x + 12 em y + 2 na linha de x = 20 m) e 12 lajes (4 × 3). Prismas
+com o tipo simples: 20 pilares × 2 plantas (Fundação e Tipo) + 30 vigas + 12 lajes = 82; com 10 repetições: 20 na
+Fundação + 10 × (20 + 30 + 12) = 640. Os tempos só valem no hardware de referência: aqui só a mecânica."""
+import pytest
+
+pytest.importorskip("vtkmodules")
+
+
+def test_cenario_da_5_3_sem_divergencia(monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from tools.ensaio_g05a.aceite import LIMITES_MS, executar, relatorio
+
+    def pergunta(*_a, **_k):
+        raise AssertionError("o ensaio não pode abrir caixa de diálogo")
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(pergunta))
+    r = executar(repeticoes=2, largura=320, altura=200)
+    assert r["vistas"] == 3
+    passos = {p["passo"]: p for p in r["passos"]}
+    assert all(p["divergencias"] == [] for p in r["passos"]), [p["divergencias"] for p in r["passos"]]
+    lancado = passos["Tipo lançado (20 pilares, 30 vigas, 12 lajes)"]
+    assert (lancado["pilares"], lancado["vigas"], lancado["lajes"], lancado["prismas"]) == (20, 30, 12, 82)
+    assert lancado["recusados"] == []
+    assert passos["Tipo replicado em 10 pavimentos"]["prismas"] == 640
+    assert passos["Pilar P8 editado só na ocorrência 5"]["excecoes"] == 1
+    fim = r["passos"][-1]
+    assert fim["repeticoes"] == 1 and fim["prismas"] == 82
+    assert set(r["cenarios"]) == set(LIMITES_MS) and all(c["n"] >= 1 for c in r["cenarios"].values())
+    assert "| nenhuma |" in relatorio(r)

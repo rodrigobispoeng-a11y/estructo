@@ -45,11 +45,25 @@ def _distancia_poligonos(a, b) -> float:
                min(pg.distancia_ponto_segmento(p, c, d) for p in b for c, d in arestas(a)))
 
 
+def _caixa(poligono) -> tuple[float, float, float, float]:
+    xs, ys = [q[0] for q in poligono], [q[1] for q in poligono]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _caixas_longe(a, b) -> bool:
+    """As caixas envolventes estão a mais de TOL_CONTATO: os polígonos também (J.7: evita a conta exata, que era a
+    maior parte do tempo de cada comando com 20 pilares em 10 plantas)."""
+    return a[0] > b[2] + TOL_CONTATO or b[0] > a[2] + TOL_CONTATO or a[1] > b[3] + TOL_CONTATO or b[1] > a[3] + TOL_CONTATO
+
+
 def pilares_encostados(edificio, pav) -> list[tuple[str, str]]:
     secoes = list(_secoes(edificio, pav).items())
+    caixas = [_caixa(s) for _i, s in secoes]
     pares = []
     for i in range(len(secoes)):
         for j in range(i + 1, len(secoes)):
+            if _caixas_longe(caixas[i], caixas[j]):
+                continue
             if _distancia_poligonos(secoes[i][1], secoes[j][1]) <= TOL_CONTATO:
                 pares.append((secoes[i][0], secoes[j][0]))
     return pares

@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — nasce / morre pelo esquema dos pavimentos
+- Pedido: o botão Nasce / morre (Pilares) abre uma janela com o esquema dos pavimentos do edifício, e o nível em que o
+  pilar nasce e o em que morre se escolhem graficamente. A janela usa o corte esquemático dos Dados do edifício: o
+  primeiro clique num andar escolhe a planta em que nasce, o seguinte a planta em que morre (o seletor diz qual é a
+  vez); os andares do trecho mostram o pilar central na cor da seleção, com "Nasce" e "Morre" ao lado; as listas
+  embaixo mostram e mudam a escolha. Morre abaixo de nasce: aviso em vermelho e OK desligado. Vale para todos os
+  pilares escolhidos, com um Ctrl+Z; os lances seguem a regra do modelo (`sincronizar_lances`, um por planta).
+- Testes: `tests/test_nasce_morre.py` (cliques nos andares, lances = plantas do trecho, desfazer dos dois pilares,
+  escolha invertida recusada, sem pilar escolhido). Captura `docs/capturas/J-nasce-morre.png`.
+
 ## 10/11/2026 — abertura e fechamento de bordo retangulares ou circulares
 - Pedido das 00h14: os comandos Abertura e Fechamento de bordo ganham a escolha da forma na barra da planta:
   Retangular (dois cantos opostos), Circular (centro e um ponto do círculo; o raio pode ser digitado) ou Poligonal

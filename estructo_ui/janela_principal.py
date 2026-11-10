@@ -1847,6 +1847,31 @@ class JanelaPrincipal(QMainWindow):
         self.statusBar().showMessage("Estender: clique o ponto base e o destino (x;y digitado vale; Esc cancela)", 6000)
         return True
 
+    def nascer_morrer(self, janela_pronta=None) -> bool:
+        """Nasce / morre (pedido de 10/11/2026): a janela com o esquema dos pavimentos para escolher graficamente a
+        planta em que os pilares escolhidos nascem e morrem; um Ctrl+Z desfaz todos. `janela_pronta(janela)` é o
+        gancho dos testes (em vez do exec)."""
+        from estructo.modelo import comandos as cm
+        from estructo_ui.janelas.nasce_morre import JanelaNasceMorre
+        e = self._edificio_de_trabalho()
+        pilares = [p for p in (e.pilares if e else ()) if p.id in set(self._ids_do_modelo())]
+        if not pilares:
+            self.statusBar().showMessage("Nasce / morre: escolha um ou mais pilares na planta", 5000)
+            return False
+        janela = JanelaNasceMorre(e, [p.nome for p in pilares], pilares[0].nasce_pavimento_id,
+                                  pilares[0].morre_pavimento_id, self)
+        if not (janela_pronta(janela) if janela_pronta else janela.exec()):
+            return False
+        nasce, morre = janela.escolha()
+        alterados = []
+        for p in pilares:
+            if (p.nasce_pavimento_id, p.morre_pavimento_id) != (nasce, morre):
+                alterados += cm.alterar(e, p.id, nasce_pavimento_id=nasce, morre_pavimento_id=morre).alterados
+        if not alterados:
+            return False
+        nomes = ", ".join(p.nome for p in pilares)
+        return self._executar_dominio(cm.Diferenca(f"Nasce / morre de {nomes}", e.id, alterados=tuple(alterados)))
+
     def _estender(self, planta, a, b, caixa) -> bool:
         from estructo.modelo import comandos as cm
         e = planta.edificio
@@ -3217,6 +3242,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("editar.copiar", self.copiar_selecao)
         r.definir_acao("editar.espelhar", self.espelhar_selecao)
         r.definir_acao("editar.estender", self.estender_selecao)
+        r.definir_acao("pilares.nascer_morrer", self.nascer_morrer)
         r.definir_acao("editar.converter", self.converter_elementos)
         r.definir_acao("desenho.linha", self.iniciar_linha)
         for forma in FORMAS_DESENHO:

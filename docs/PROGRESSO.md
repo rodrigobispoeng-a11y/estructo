@@ -9,7 +9,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 ## 10/11/2026 — Tela de carregamento (pedido do Eng. Rodrigo, fora da fila)
 - Arte original gerada por código em `tools/splash/gerar_splash.py` (VTK fora da tela + Pillow): edifício de 3 × 2
   vãos e 5 pavimentos; à esquerda do plano de corte, concreto; à direita, modelo de análise deformado (deformada
-  exagerada) com mapa de deslocamentos, malha de elementos finitos nas lajes, barras analíticas e eixos A–D/1–3.
+  exagerada) com mapa de deslocamentos, malha de elementos finitos nas lajes, barras analíticas e eixos A–D/1–3 (sem legenda, a pedido do Eng. Rodrigo).
   O campo de deslocamentos é ilustrativo (função analítica suave), não é resultado de cálculo.
 - `estructo_ui/tema/splash.png` (1920 × 1080) e prévia em `docs/capturas/splash-previa.png`.
 - `estructo_ui/splash.py` (`TelaCarregamento`): escala a arte para ~55% da largura da tela (760 a 1280 px), desenha

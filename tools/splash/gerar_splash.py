@@ -457,27 +457,6 @@ def compor(arte, projetar, umax, paradas, tam_arte, com_status=True):
     tela.alpha_composite(arte2, (ox, oy))
     d = ImageDraw.Draw(tela)
 
-    # legenda do mapa de cores (canto inferior direito)
-    lx, ly, lw, lh = W - 300 * K, Hh - 118 * K, 240 * K, 12 * K
-    d.text((lx, ly - 30 * K), "Deslocamentos (deformada exagerada)", font=fonte("med", 13 * K),
-           fill=(0x33, 0x40, 0x52, 255))
-    for i in range(lw):
-        t = i / (lw - 1)
-        for (t0, c0), (t1, c1) in zip(paradas, paradas[1:]):
-            if t0 <= t <= t1:
-                f = (t - t0) / (t1 - t0)
-                c = tuple(int(255 * (a + (b - a) * f)) for a, b in zip(c0, c1))
-                break
-        d.line([(lx + i, ly), (lx + i, ly + lh)], fill=c + (255,))
-    d.rectangle([lx, ly, lx + lw, ly + lh], outline=(0x33, 0x40, 0x52, 120), width=1 * K)
-    fpeq = fonte("reg", 12 * K)
-    for t, rot in ((0, "mín"), (0.5, ""), (1, "máx")):
-        xx = lx + t * lw
-        d.line([(xx, ly + lh), (xx, ly + lh + 5 * K)], fill=(0x33, 0x40, 0x52, 200), width=K)
-        if rot:
-            tw = d.textlength(rot, font=fpeq)
-            d.text((xx - tw / 2, ly + lh + 8 * K), rot, font=fpeq, fill=(0x5B, 0x65, 0x74, 255))
-
     # painel marinho em diagonal
     painel = Image.new("RGBA", (W, Hh), (0, 0, 0, 0))
     dp = ImageDraw.Draw(painel)

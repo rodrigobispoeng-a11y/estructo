@@ -59,6 +59,7 @@ class EstiloVisualizacao:
     cores: dict[str, Cor] = field(default_factory=lambda: dict(CORES_TIPO))
     opacidades: dict[str, float] = field(default_factory=lambda: {t: 1.0 for t in TIPOS_ESTILO})
     corte: EstiloCorte = field(default_factory=EstiloCorte)
+    perfis: dict[str, dict] = field(default_factory=dict)   # perfis do usuário (10/11/2026): nome → dados do estilo
 
     def cor(self, tipo: str) -> Cor:
         return _cor(self.cores.get(tipo, CORES_TIPO.get(tipo, CORES_TIPO["Viga"])))
@@ -78,7 +79,74 @@ class EstiloVisualizacao:
                 erros.append(f"Estilo 3D: tipo '{tipo}' desconhecido.")
             elif not (isinstance(op, (int, float)) and OPACIDADE_MINIMA <= op <= 1.0):
                 erros.append(f"Estilo 3D: opacidade de {tipo} fora de {OPACIDADE_MINIMA:g} a 1.")
+        for nome, dados in self.perfis.items():
+            if not str(nome).strip() or nome in PERFIS_PRE_DEFINIDOS:
+                erros.append(f"Estilo 3D: nome de perfil '{nome}' vazio ou igual a um pré-definido.")
+                continue
+            try:
+                erros += [f"Perfil {nome}: {m}" for m in _construir_estilo(dados).validar()]
+            except (TypeError, ValueError) as erro:
+                erros.append(f"Perfil {nome}: {erro}")
         return erros + self.corte.validar()
+
+
+# --- perfis (pedido de 10/11/2026: padrões pré-definidos que o usuário aplica ou personaliza) ---------------------
+def _perfil(cores=None, opacidades=None, **corte) -> EstiloVisualizacao:
+    e = EstiloVisualizacao()
+    e.cores.update(cores or {})
+    e.opacidades.update(opacidades or {})
+    for chave, valor in corte.items():
+        setattr(e.corte, chave, valor)
+    return e
+
+
+PERFIS_PRE_DEFINIDOS: dict[str, EstiloVisualizacao] = {
+    "Padrão": EstiloVisualizacao(),
+    "Cores por tipo": _perfil({"Pilar": (0.80, 0.33, 0.16), "Viga": (0.20, 0.45, 0.75), "Laje": (0.78, 0.78, 0.72)}),
+    "Lajes transparentes": _perfil(opacidades={"Laje": 0.35}),
+    "Raio X": _perfil(opacidades={t: 0.35 for t in TIPOS_ESTILO}),
+    "Apresentação": _perfil({t: (0.95, 0.95, 0.95) for t in TIPOS_ESTILO}, hachura="Sem hachura",
+                            preenchimento=(0.30, 0.30, 0.30)),
+}
+
+
+def dados_do_estilo(estilo: EstiloVisualizacao) -> dict:
+    """Cores, opacidades e corte (sem os perfis), no formato do arquivo."""
+    from dataclasses import asdict
+    dados = asdict(estilo)
+    dados.pop("perfis", None)
+    return dados
+
+
+def nomes_dos_perfis(estilo: EstiloVisualizacao) -> list[str]:
+    return list(PERFIS_PRE_DEFINIDOS) + sorted(estilo.perfis)
+
+
+def aplicar_perfil(estilo: EstiloVisualizacao, nome: str) -> EstiloVisualizacao:
+    """Estilo novo com cores, opacidades e corte do perfil; os perfis do usuário ficam."""
+    import copy
+    if nome in PERFIS_PRE_DEFINIDOS:
+        novo = copy.deepcopy(PERFIS_PRE_DEFINIDOS[nome])
+    elif nome in estilo.perfis:
+        novo = _construir_estilo(estilo.perfis[nome])
+    else:
+        raise KeyError(f"perfil '{nome}' não existe")
+    novo.perfis = copy.deepcopy(estilo.perfis)
+    return novo
+
+
+def salvar_perfil(estilo: EstiloVisualizacao, nome: str) -> None:
+    """Guarda o estilo atual como perfil do usuário (substitui um de mesmo nome; pré-definido não)."""
+    nome = nome.strip()
+    if not nome or nome in PERFIS_PRE_DEFINIDOS:
+        raise ValueError(f"nome de perfil '{nome}' vazio ou igual a um pré-definido")
+    estilo.perfis[nome] = _como_json(dados_do_estilo(estilo))
+
+
+def _como_json(dados: dict) -> dict:
+    """Na forma em que volta do arquivo (tuplas viram listas), para o projeto salvo e relido ser igual."""
+    import json
+    return json.loads(json.dumps(dados))
 
 
 def construir_estilo(dados) -> EstiloVisualizacao:
@@ -105,4 +173,9 @@ def _construir_estilo(dados) -> EstiloVisualizacao:
         estilo.cores = {str(t): _cor(c) for t, c in dict(dados["cores"]).items()}
     if "opacidades" in dados:
         estilo.opacidades = {str(t): float(o) for t, o in dict(dados["opacidades"]).items()}
+    if "perfis" in dados:
+        perfis = dict(dados["perfis"] or {})
+        for nome, d in perfis.items():
+            _construir_estilo(d)                       # perfil ilegível: arquivo inválido
+        estilo.perfis = {str(n): _como_json(dict(d)) for n, d in perfis.items()}
     return estilo

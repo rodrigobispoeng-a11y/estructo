@@ -83,7 +83,7 @@ def test_viga_com_pilar_no_meio_e_balanco_nas_duas_pontas():
 
 def test_laje_desenhada_pela_face_da_viga():
     """Revisão m2: a laje de (0; 0,10) a (6; 3) tem o lado de baixo na face superior da V1 (eixo y = 0, b = 20 cm na
-    face a 10 cm): apoiada. Afastada 1 cm a mais (y = 0,11): sem apoio."""
+    face a 10 cm): apoiada. Afastada 2 cm a mais (y = 0,12): sem apoio."""
     e = _modelo()
     tipo = _pav(e, "Tipo")
     tipo.vigas[0].b = 0.20

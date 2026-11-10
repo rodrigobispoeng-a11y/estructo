@@ -101,7 +101,7 @@ def test_formas_na_planta_sao_temporarias_e_dao_snap(qtbot):
     janela.registro.executar("desenho.circulo")
     planta.ponto_escolhido((10.0, 0.0))
     planta.ponto_cursor = (10.0, 5.0)
-    assert planta.digitar("2")                                            # m na tela: raio 2, para cima
+    assert planta.digitar("200")                                          # cm na tela (10/11/2026): raio 2 m
     assert (10.0, 2.0) in planta.referencias.pontos and (12.0, 0.0) in planta.referencias.pontos
     # Polígono: o número de lados vem da pergunta; cancelar não inicia
     janela.perguntar_lados = lambda atual: None
@@ -124,7 +124,7 @@ def test_formas_na_planta_sao_temporarias_e_dao_snap(qtbot):
     planta.ponto_escolhido((30.0, 10.0))
     planta.ponto_escolhido((32.0, 10.0))
     planta.ponto_cursor = (35.0, 13.0)
-    assert planta.digitar("1,5")
+    assert planta.digitar("150")                                         # cm (10/11/2026)
     assert (30.0, 11.5) in planta.referencias.pontos
     # revisor m2: arco alinhado não desenha e avisa
     avisos = []

@@ -29,6 +29,8 @@ class Grandeza:
 
 GRANDEZAS: dict[str, Grandeza] = {g.nome: g for g in (
     Grandeza("comprimento", "m", {"m": 1.0, "cm": 0.01, "mm": 0.001}),
+    # pedido de 10/11/2026 00h15: distâncias digitadas e coordenadas do modelador, em cm por padrão
+    Grandeza("coordenada", "m", {"cm": 0.01, "m": 1.0, "mm": 0.001}),
     Grandeza("dimensao_secao", "m", {"cm": 0.01, "m": 1.0, "mm": 0.001}),
     Grandeza("comprimento_armadura", "mm", {"mm": 1.0, "cm": 10.0}),
     Grandeza("forca", "kN", {"kN": 1.0, "tf": KN_POR_TF, "kgf": KN_POR_KGF, "N": 0.001}),
@@ -45,10 +47,10 @@ GRANDEZAS: dict[str, Grandeza] = {g.nome: g for g in (
 
 # Perfis de apresentação. "TQS" é o padrão (pedido do Eng. Rodrigo, ADR-0001).
 PERFIS: dict[str, dict[str, str]] = {
-    "TQS": {"comprimento": "m", "dimensao_secao": "cm", "comprimento_armadura": "mm", "forca": "tf",
+    "TQS": {"comprimento": "m", "coordenada": "cm", "dimensao_secao": "cm", "comprimento_armadura": "mm", "forca": "tf",
             "momento": "tf·m", "forca_por_comprimento": "tf/m", "pressao": "tf/m²", "resistencia": "MPa",
             "peso_especifico": "tf/m³", "area_secao": "cm²", "inercia": "cm⁴", "angulo": "°", "adimensional": ""},
-    "SI": {"comprimento": "m", "dimensao_secao": "cm", "comprimento_armadura": "mm", "forca": "kN",
+    "SI": {"comprimento": "m", "coordenada": "cm", "dimensao_secao": "cm", "comprimento_armadura": "mm", "forca": "kN",
            "momento": "kN·m", "forca_por_comprimento": "kN/m", "pressao": "kN/m²", "resistencia": "MPa",
            "peso_especifico": "kN/m³", "area_secao": "cm²", "inercia": "cm⁴", "angulo": "°", "adimensional": ""},
 }
@@ -58,6 +60,7 @@ PERFIL_PADRAO = "TQS"
 # Unidades de projeto do TQS. (grandeza, descrição, casas decimais padrão)
 CATEGORIAS_UNIDADES: tuple[tuple[str, tuple[tuple[str, str, int], ...]], ...] = (
     ("Geometria", (("comprimento", "Comprimento, vão, cota", 3),
+                   ("coordenada", "Distância digitada e coordenada no modelador", 1),
                    ("dimensao_secao", "Dimensão de seção", 1),
                    ("area_secao", "Área de seção", 2),
                    ("inercia", "Momento de inércia", 0),

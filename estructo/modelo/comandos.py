@@ -255,16 +255,16 @@ def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = 
             if (lc.b, lc.h, lc.poligono) == igual:
                 lc.poligono = list(novo)
         depois.forma = "Poligonal"
-    elif tipo == "Eixo" or (tipo == "DesenhoPlanta" and obj.tipo == "Inclinação"):
+    elif tipo == "Eixo" or (tipo == "DesenhoPlanta" and obj.tipo in el.DESENHOS_COM_GRIP):
         # pedidos de 10/11/2026: os dois pontos da seta de inclinação (04h59) e as pontas do eixo de locação (05h11)
         # são grips
         if not 0 <= indice < len(obj.pontos):
             raise ComandoRecusado("vértice inexistente")
         depois.pontos[indice] = (px, py)
         if math.dist(depois.pontos[0], depois.pontos[-1]) <= pg.TOL:
-            raise ComandoRecusado("a seta ou o eixo ficaria sem comprimento")
+            raise ComandoRecusado("o desenho ou o eixo ficaria sem comprimento")
     else:
-        raise ComandoRecusado("só pilar, viga, eixo e seta de inclinação têm vértices para arrastar")
+        raise ComandoRecusado("só pilar, viga, eixo, seta, nuvem, chamada e tag têm vértices para arrastar")
     return Diferenca(f"Mover vértice de {obj.nome or obj.tipo}", edificio.id,
                      alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
 

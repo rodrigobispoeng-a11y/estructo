@@ -79,7 +79,11 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                      "inclinacao": ("Inclinação", "clique o início e o fim da seta (a ponta indica a descida)"),
                      "nota": ("Nota", "clique o canto de baixo à esquerda da caixa"),
                      "eixo": ("Eixo", "clique o início e o fim do eixo (o nome segue o último)"),
-                     "nivel_laje": ("Nível da laje", "clique dentro da laje onde vai a marca de nível")}
+                     "nivel_laje": ("Nível da laje", "clique dentro da laje onde vai a marca de nível"),
+                     "titulo_planta": ("Título da planta", "clique o ponto do título (a escala vai embaixo)"),
+                     "nuvem": ("Nuvem de revisão", "clique dois cantos opostos da nuvem"),
+                     "chamada": ("Texto com chamada", "clique a ponta da chamada e depois onde vai o texto"),
+                     "tag": ("Tag", "clique a ponta da chamada e depois o centro da tag")}
 
 
 class MarcaNivelLaje:
@@ -101,7 +105,9 @@ def _mesmo_editor(aberto, alvo) -> bool:
     return aberto.chave == alvo.chave
 
 AVISO_LAJE_PRESA = "As lajes de contorno por vigas ficaram no lugar: o contorno vem das vigas"   # pedido de 10/11/2026 00h00
-PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT"}
+ALTURA_REVISAO_MM = 5.0          # número da revisão no meio da nuvem: maior que os textos comuns (2,5 mm)
+PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT", "Título": "TP", "Nuvem": "R",
+                   "Chamada": "TC", "Tag": "TG"}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
 REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar",
                         "editar.espelhar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
@@ -1676,8 +1682,35 @@ class JanelaPrincipal(QMainWindow):
                 vista.cena.definir_estilo(Vista3D.estilo_projeto)
                 vista.desenhar()
 
+    def editar_estilos_planta(self) -> None:
+        """Estilos da planta (pedido de 10/11/2026 05h11), primeira página da Central de estilos do modelador."""
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        from estructo_ui.janelas.estilos_planta import JanelaEstilosPlanta
+        janela = JanelaEstilosPlanta(self.projeto.estilo_planta, self)
+        if janela.exec() and janela.alterado():
+            self.aplicar_estilo_planta(janela.estilo())
+
+    def aplicar_estilo_planta(self, estilo) -> None:
+        """Grava o estilo no projeto pela pilha das configurações (Ctrl+Z das configurações volta)."""
+        from estructo_ui.janelas.estilos_planta import SubstituirEstiloPlanta
+        self._configurar(SubstituirEstiloPlanta(self.projeto, estilo))
+
+    def _aplicar_estilo_planta(self) -> None:
+        """Estilo do projeto em todas as plantas abertas: as que tinham outro estilo redesenham."""
+        from estructo.estilo_planta import EstiloPlanta
+        from estructo_ui.planta.vista import VistaPlanta
+        estilo = copy.deepcopy(self.projeto.estilo_planta if self.projeto is not None else EstiloPlanta())
+        if estilo == VistaPlanta.estilo_projeto:
+            return
+        VistaPlanta.estilo_projeto = estilo
+        for planta in self._plantas():
+            planta.redesenhar()
+
     def _recarregar_3d(self, _indice: int = 0) -> None:
         """Configuração mudou (plantas, cotas, edifício trocado): as vistas 3D remontam a cena."""
+        self._aplicar_estilo_planta()
         if not shiboken6.isValid(self.vista_principal):
             return
         self._aplicar_estilo_3d()
@@ -2052,6 +2085,45 @@ class JanelaPrincipal(QMainWindow):
         texto, ok = QInputDialog.getMultiLineText(self, titulo, "Texto:", atual)
         return texto if ok and texto.strip() else None
 
+    def perguntar_revisao(self) -> str | None:
+        """Número ou letra da revisão no meio da nuvem (pode ficar vazio); cancelado: None (gancho dos testes)."""
+        texto, ok = QInputDialog.getText(self, "Nuvem de revisão", "Revisão (pode ficar vazio):",
+                                         text=getattr(self, "_ultima_revisao", ""))
+        if not ok:
+            return None
+        self._ultima_revisao = texto.strip()
+        return self._ultima_revisao
+
+    def perguntar_chamada(self, tipo: str) -> tuple[str, str, str] | None:
+        """Texto (várias linhas), ponta da chamada e, na tag, a forma (gancho dos testes); cancelado: None."""
+        from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QFormLayout, QPlainTextEdit
+        from estructo.modelo import elementos as el
+        anterior = getattr(self, "_ultima_chamada", {})
+        dialogo = QDialog(self)
+        dialogo.setWindowTitle("Tag" if tipo == "Tag" else "Texto com chamada")
+        forma = QFormLayout(dialogo)
+        texto = QPlainTextEdit(anterior.get(f"texto_{tipo}", ""))
+        texto.setFixedHeight(90 if tipo == "Chamada" else 50)
+        ponta = QComboBox()
+        ponta.addItems(el.TERMINACOES_CHAMADA)
+        ponta.setCurrentText(anterior.get("terminacao", el.TERMINACOES_CHAMADA[0]))
+        forma.addRow("Texto:", texto)
+        forma.addRow("Ponta da chamada:", ponta)
+        figura = QComboBox()
+        figura.addItems(el.FORMAS_TAG)
+        figura.setCurrentText(anterior.get("forma_tag", el.FORMAS_TAG[0]))
+        if tipo == "Tag":
+            forma.addRow("Forma da tag:", figura)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.accepted.connect(dialogo.accept)
+        botoes.rejected.connect(dialogo.reject)
+        forma.addRow(botoes)
+        if dialogo.exec() != QDialog.DialogCode.Accepted or not texto.toPlainText().strip():
+            return None
+        self._ultima_chamada = {f"texto_{tipo}": texto.toPlainText(), "terminacao": ponta.currentText(),
+                                "forma_tag": figura.currentText()}
+        return texto.toPlainText(), ponta.currentText(), figura.currentText()
+
     def perguntar_inclinacao(self) -> tuple[str, float] | None:
         """Texto de cima e inclinação (%) do símbolo de inclinação (gancho para os testes)."""
         from PySide6.QtWidgets import QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout
@@ -2146,6 +2218,24 @@ class JanelaPrincipal(QMainWindow):
             if resposta is None:
                 return False
             campos["texto"], campos["inclinacao"] = resposta
+        elif tipo == "Título":                                   # pedido de 10/11/2026 04h59
+            texto = self.perguntar_texto("Título da planta", f"PLANTA DE FÔRMAS DO PAVIMENTO {pav.nome.upper()}")
+            if texto is None:
+                return False
+            from estructo.modelo.elementos import ALTURA_TITULO_MM
+            campos.update(texto=texto, altura_texto=ALTURA_TITULO_MM)
+        elif tipo == "Nuvem":                                    # pedido de 05h00: o número da revisão no meio
+            texto = self.perguntar_revisao()
+            if texto is None:
+                return False
+            campos.update(texto=texto, altura_texto=ALTURA_REVISAO_MM)
+        elif tipo in ("Chamada", "Tag"):                         # pedidos de 05h00 e 05h01
+            resposta = self.perguntar_chamada(tipo)
+            if resposta is None:
+                return False
+            campos["texto"], campos["terminacao"], forma = resposta
+            if tipo == "Tag":
+                campos["forma_tag"] = forma
         prefixo = PREFIXO_DESENHO[tipo]
         usados = {d.nome for d in pav.desenhos}
         n = 1
@@ -3266,6 +3356,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("vigas.apoios", self.iniciar_apoios)
         r.definir_acao("editar.mover", self.mover_selecao)
         r.definir_acao("ferramentas.medir", self.medir_distancia)
+        r.definir_acao("ferramentas.estilos_planta", self.editar_estilos_planta)   # 10/11/2026 05h11
         r.definir_acao("lajes.bordo", self.iniciar_bordo)
         r.definir_acao("modelagem.abertura", self.iniciar_abertura)
         r.definir_acao("editar.copiar", self.copiar_selecao)

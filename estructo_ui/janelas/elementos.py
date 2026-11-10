@@ -227,6 +227,18 @@ _TEXTO = Propriedade("texto", "Texto", "Texto", TEXTO, obrigatorio=False)
 _ALTURA = Propriedade("altura_texto", "Altura do texto (mm no papel)", "Texto", NUMERO, grandeza="adimensional",
                       minimo=0.0, minimo_inclusivo=False, casas=1)
 _ANGULO = Propriedade("angulo", "Ângulo", "Texto", NUMERO, grandeza="angulo", casas=1)
+# pedido de 10/11/2026 04h59: estilo da letra, margem e borda da caixa
+_SIM_NAO = (("Não", False), ("Sim", True))
+_LETRA = (Propriedade("fonte", "Fonte", "Letra", ESCOLHA, opcoes=_opcoes(el.FONTES_DESENHO)),
+          Propriedade("negrito", "Negrito", "Letra", ESCOLHA, opcoes=_SIM_NAO),
+          Propriedade("italico", "Itálico", "Letra", ESCOLHA, opcoes=_SIM_NAO))
+_MARGEM = Propriedade("margem", "Margem do texto à borda (mm no papel)", "Caixa", NUMERO, grandeza="adimensional",
+                      minimo=0.0, casas=1)
+_BORDA = Propriedade("borda", "Estilo da borda", "Caixa", ESCOLHA, opcoes=_opcoes(el.ESTILOS_BORDA))
+_ESPESSURA_BORDA = Propriedade("espessura_borda", "Espessura da linha (mm no papel)", "Caixa", NUMERO,
+                               grandeza="adimensional", minimo=0.0, minimo_inclusivo=False, casas=2)
+_TERMINACAO = Propriedade("terminacao", "Ponta da chamada", "Chamada", ESCOLHA,
+                          opcoes=_opcoes(el.TERMINACOES_CHAMADA))
 DESCRICOES_DESENHO = {
     "Texto": DescricaoObjeto("Texto", "texto", (_NOME, _TEXTO, _ALTURA, _ANGULO)),
     "Nível": DescricaoObjeto("Nível", "nivel", (
@@ -237,13 +249,26 @@ DESCRICOES_DESENHO = {
         Propriedade("inclinacao", "Inclinação (%)", "Inclinação", NUMERO, grandeza="adimensional", casas=2),
         _ALTURA)),
     "Nota": DescricaoObjeto("Nota", "nota", (
-        _NOME, _TEXTO, _ALTURA,
+        _NOME, _TEXTO, _ALTURA, *_LETRA,
         Propriedade("largura", "Largura (mm no papel)", "Caixa", NUMERO, grandeza="adimensional", minimo=0.0,
                     minimo_inclusivo=False, casas=0),
+        _MARGEM, _BORDA, _ESPESSURA_BORDA,
         Propriedade("cor_fundo", "Cor do fundo", "Caixa", ESCOLHA, opcoes=CORES_NOTA),
         Propriedade("opacidade", "Opacidade (0 a 1)", "Caixa", NUMERO, grandeza="adimensional", minimo=0.0,
                     maximo=1.0, casas=2),
         _ANGULO)),
+    # pedidos de 10/11/2026 04h59 a 05h01
+    "Título": DescricaoObjeto("Título da planta", "titulo_planta", (
+        _NOME, Propriedade("texto", "Título", "Texto", TEXTO), _ALTURA, *_LETRA)),
+    "Nuvem": DescricaoObjeto("Nuvem de revisão", "nuvem", (
+        _NOME, Propriedade("texto", "Revisão (no meio)", "Texto", TEXTO, obrigatorio=False), _ALTURA,
+        _ESPESSURA_BORDA)),
+    "Chamada": DescricaoObjeto("Texto com chamada", "chamada", (
+        _NOME, _TEXTO, _ALTURA, *_LETRA, _TERMINACAO)),
+    "Tag": DescricaoObjeto("Tag", "tag", (
+        _NOME, _TEXTO, _ALTURA, *_LETRA, _TERMINACAO,
+        Propriedade("forma_tag", "Forma", "Caixa", ESCOLHA, opcoes=_opcoes(el.FORMAS_TAG)),
+        _MARGEM, _BORDA, _ESPESSURA_BORDA)),
 }
 
 

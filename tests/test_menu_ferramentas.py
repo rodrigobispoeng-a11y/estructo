@@ -14,7 +14,7 @@ from estructo_ui.janela_principal import JanelaPrincipal
 from estructo_ui.ribbon import ETAPAS
 
 ROTULOS = ["Compactar modelo", "Restaurar modelo", "Editor de folhas", "Editor de listagens", "Medir distância",
-           "Carimbos", "Notas", "Blocos de detalhes"]       # Medir distância: pedido de 10/11/2026 05h01
+           "Estilos da planta", "Carimbos", "Notas", "Blocos de detalhes"]       # Medir distância e Estilos da planta: 10/11/2026
 
 
 @pytest.fixture

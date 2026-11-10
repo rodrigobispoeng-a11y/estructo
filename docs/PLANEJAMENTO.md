@@ -541,7 +541,7 @@ Pedido do Eng. Rodrigo (10/11/2026): o Estructo nasce preparado para ser control
 
 **Superfície prevista (ferramentas e recursos MCP):** consulta (edifício, pavimentos, elementos, critérios, consistência, resultados quando houver, captura de vista); modelagem (pilares, vigas, lajes, cargas, eixos, replicação de pavimentos); documentação (vistas, pranchas, exportação DWG, DXF, PDF e IFC); processamento (análise e dimensionamento, com andamento e cancelamento); recursos com o modelo, os critérios e o catálogo de comandos.
 
-**Dependência e decisão.** SDK Python oficial do MCP (licença a conferir no registro de licenças antes de entrar). Protocolo, transporte, permissões e mapeamento dos comandos decididos por ADR antes do primeiro servidor. [proposta] Os princípios 1 a 5 valem já (custam pouco agora e muito depois); servidor de leitura e modelagem depois do G05A; documentação depois do G11A; processamento depois do G04 (D-08).
+**Dependência e decisão.** SDK Python oficial do MCP (licença a conferir no registro de licenças antes de entrar). Protocolo, transporte, permissões e mapeamento dos comandos decididos por ADR antes do primeiro servidor. **Decidido em 10/11/2026 (D-08):** os princípios valem já (custam pouco agora e muito depois); servidor de leitura e modelagem depois do G05A; documentação depois do G11A; processamento depois do G04.
 
 Decisões de arquitetura pendentes, cada uma com ADR (problema, alternativas, evidências, restrições, escolha, condição de revisão): unidades canônicas (G00), formato de projeto (G01), renderer (G02), motor vetorial 2D (G03), kernel geométrico (G03), backend de solver (G04), perfil IFC (G03). Backend escolhido declara capacidades; parâmetro não suportado bloqueia a execução em vez de ser ignorado.
 
@@ -934,7 +934,7 @@ Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isol
 | D-03 | Resolução de colisão automática ou assistida | **Decidido em 05/11/2026: assistida, com menu de avisos e proposta automática por situação (12.4)** |
 | D-04 | Formatos de saída | **Decidido em 05/11/2026: DWG, DXF, PDF e IFC obrigatórios**; biblioteca DWG por ADR no G03 |
 | D-05 | Plataforma | **Decidido em 05/11/2026: só Windows** (o hardware de referência é Windows 11) |
-| D-08 [v0.10] | Controle por IA via MCP | **Pedido em 10/11/2026: o Estructo nasce preparado (10.1).** [proposta] Princípios já; servidor MCP de leitura e modelagem depois do G05A, por ADR; documentação depois do G11A; processamento depois do G04 |
+| D-08 [v0.10] | Controle por IA via MCP | **Decidido em 10/11/2026: o Estructo nasce preparado (10.1); princípios já; servidor MCP de leitura e modelagem depois do G05A, por ADR; documentação depois do G11A; processamento depois do G04** |
 | D-06 | Versão do TQS usada como baseline | **Decidido em 05/11/2026: V22 plena é o baseline principal de aceite; V23 estudante é usada só como validação complementar** (conferência cruzada e diferenças entre versões), nunca como única evidência de um gate. **Em revisão (P13):** se a V25 for de uso contínuo e implementar a edição de norma adotada, ela passa a ser a candidata natural a baseline principal, porque o Python permite automatizar a extração dos resultados |
 
 ### 20.3 Decisões de arquitetura pendentes (ADR)

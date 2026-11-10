@@ -1,8 +1,8 @@
 # ESTRUCTO — Planejamento integrado
 
-**Versão 0.10 • 10/11/2026 • Documento único e evolutivo**
+**Versão 0.11 • 10/11/2026 • Documento único e evolutivo**
 
-Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; os pedidos de 07/11/2026 sobre modelador, vistas, documentação e emissão, com **[v0.8]**; a meta de equivalência ao TQS Pleno, com **[v0.9]**; o preparo para controle por IA via MCP, com **[v0.10]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
+Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; os pedidos de 07/11/2026 sobre modelador, vistas, documentação e emissão, com **[v0.8]**; a meta de equivalência ao TQS Pleno, com **[v0.9]**; o preparo para controle por IA via MCP, com **[v0.10]**; os objetos de volumetria (sólidos 3D sem caráter estrutural), com **[v0.11]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
 
 Este documento planeja o trabalho. Não registra como implementados recursos futuros, não certifica motores existentes, não executa validação normativa e não demonstra equivalência ao TQS. Ainda não houve execução de solver, comparação numérica com o TQS nem benchmark do visualizador.
 
@@ -738,6 +738,41 @@ Começar por referências IFC para inspeção, alinhamento e compatibilização.
 - Arquivos de referência e relatórios como regressão.
 - Trimble Connect como um dos verificadores visuais, além da validação automática.
 
+### 15.4 Objetos de volumetria [v0.11]
+Pedido do Eng. Rodrigo (10/11/2026 15h06): criar sólidos 3D **sem caráter estrutural**, só de volumetria, para o IFC
+(e para a compatibilização). Referências enviadas: a aba Modelagem 3D do EAG do TQS e o Editor de objetos paramétricos
+do TQS (capturas no projeto, fora do repositório).
+
+**O que são.** Um tipo de objeto próprio do modelo (`ObjetoVolumetria`), separado de pilar, viga e laje: tem nome, ID,
+pavimento de referência (o andar do IFC), cota de base, material de aparência, classe IFC e atributos livres. Não entra
+na análise, no dimensionamento, nas cargas, nos quantitativos de concreto estrutural nem na consistência estrutural;
+não apoia e não é apoiado. Aparece na árvore (grupo Volumetria de cada pavimento), no 3D, no painel Propriedades e,
+em planta, como projeção tracejada que se liga e desliga nos Estilos da planta. Passa pelos comandos de domínio
+(diferença, desfazer, auditoria e o caminho do MCP, 10.1), como qualquer outro elemento.
+
+**Ferramentas** (na referência do EAG, com nomes do Estructo):
+- Sólidos: caixa, cilindro, cone, extrusão de um contorno desenhado ou escolhido na planta, revolução de um perfil e
+  extrusão ao longo de um caminho.
+- Transformar: mover, copiar, espelhar, girar e escalar, com prévia e as capturas do modelador.
+- Operações: união, diferença e interseção entre sólidos de volumetria. Dependem do kernel geométrico (ADR do G03);
+  até lá, os sólidos ficam como primitivas e extrusões, sem booleanas.
+- Geometria interna (adicionar, mover e remover ponto ou face, unir pontos próximos): depois das booleanas, só se o uso
+  pedir.
+- Atributos: adicionar e remover atributos (vão para um conjunto de propriedades do IFC).
+- Objetos paramétricos: na referência do Editor de objetos paramétricos, um objeto é uma composição de partes com
+  parâmetros (seção, extrusão, chanfro), transformação e replicação; fica numa biblioteca do projeto ou do escritório,
+  com inserção por ponto na planta.
+
+**IFC.** Cada sólido sai com a geometria exata da primitiva (extrusão ou revolução, não malha) quando o esquema permitir,
+no `IfcBuildingStorey` do pavimento, com a classe escolhida e os atributos num `Pset` próprio. Classe padrão
+**[proposta]** `IfcBuildingElementProxy`, com escolha por objeto entre as classes não estruturais do perfil IFC do G03
+(por exemplo, `IfcFurnishingElement`, `IfcCovering`, `IfcBuildingElementProxy`). Nada sai como `IfcBeam`, `IfcColumn`
+ou `IfcSlab`, para não fingir elemento estrutural. A exportação depende do ADR do perfil IFC (G03).
+
+**Aceite.** Criar, transformar, desfazer e salvar cada tipo de sólido com o 3D, a árvore e o painel iguais ao modelo;
+o processamento ignora os objetos de volumetria (teste); o IFC abre num visualizador independente com a contagem, a
+classe, o andar e os atributos conferidos automaticamente (15.3).
+
 ---
 
 # Parte E — Execução
@@ -815,6 +850,8 @@ Aceite: nenhuma divergência geométrica conhecida entre representações; erros
 - Planta de formas e pranchas de armação; montagem automática de folhas.
 - Federação IFC, medições e vistas salvas.
 - [v0.10] Servidor MCP de leitura e modelagem (10.1), depois do G05A e do ADR.
+- [v0.11] Objetos de volumetria (15.4): sólidos, transformações e objetos paramétricos; booleanas depois do kernel
+  geométrico e IFC depois do perfil IFC (G03).
 
 ### P1 — R3 e R4
 - Solver linear com diagnóstico; gerador analítico; vento, combinações e envoltórias.
@@ -935,6 +972,7 @@ Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isol
 | D-04 | Formatos de saída | **Decidido em 05/11/2026: DWG, DXF, PDF e IFC obrigatórios**; biblioteca DWG por ADR no G03 |
 | D-05 | Plataforma | **Decidido em 05/11/2026: só Windows** (o hardware de referência é Windows 11) |
 | D-08 [v0.10] | Controle por IA via MCP | **Decidido em 10/11/2026: o Estructo nasce preparado (10.1); princípios já; servidor MCP de leitura e modelagem depois do G05A, por ADR; documentação depois do G11A; processamento depois do G04** |
+| D-09 [v0.11] | Classe IFC padrão dos objetos de volumetria (15.4) | **[proposta]** `IfcBuildingElementProxy`, com escolha por objeto entre as classes não estruturais; nunca classe estrutural |
 | D-06 | Versão do TQS usada como baseline | **Decidido em 05/11/2026: V22 plena é o baseline principal de aceite; V23 estudante é usada só como validação complementar** (conferência cruzada e diferenças entre versões), nunca como única evidência de um gate. **Em revisão (P13):** se a V25 for de uso contínuo e implementar a edição de norma adotada, ela passa a ser a candidata natural a baseline principal, porque o Python permite automatizar a extração dos resultados |
 
 ### 20.3 Decisões de arquitetura pendentes (ADR)
@@ -1010,6 +1048,7 @@ Fontes consultadas em 04/11/2026; regras e limites normativos dependem dos texto
 | 0.7 | 05/11/2026 | Edição da NBR 6118: 2023 com a emenda de 2026 (não há edição 2026); inventário da instalação do TQS V22 (`docs/inventario/TQSW.md`): perfis de norma, árvore de critérios, unidades, desenho, casos e combinações, edifícios de exemplo; biblioteca de cargas NBR 6120 no formato do TQS (4.4, `docs/cargas/TABELA-CARGAS.md`); padrão de desenho de armação a partir dos DXFs de exemplo do TQS em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (seção 13.5); dois sistemas de numeração de camadas (elemento × prancha); pilar continua com a referência Eberick |
 | 0.8 | 07/11/2026 | Pedidos do Eng. Rodrigo sobre modelador, vistas, documentação e emissão (`docs/interface/PEDIDOS-07-11-2026.md`): dados de pilar e viga no inspector, abas de lançamento, plano de cobertura e catálogo de reservatórios (4.4), janelas divididas (5.1), memorial editável (7.4), anotações e compatibilização (7.5), regras de processamento global e por pavimento (8.3), fluxo de emissão com lista, revisões e distribuição automática (13.6), 3D em janela própria (14.1), sobreposição BIM (15.2), etapas Geotecnia e Protensão (3.4), menu Ferramentas e tema escuro (3.2); ROADMAP D.2I a D.2P e fase G |
 | 0.9 | 09/11/2026 | Meta de equivalência ao TQS Pleno em limitações e recursos (1.3), com a tabela de comparação em `docs/validacao/EQUIVALENCIA-TQS-PLENO.md`; princípios de engenharia passam a 1.4 |
+| 0.11 | 10/11/2026 | Objetos de volumetria, sólidos 3D sem caráter estrutural para o IFC e a compatibilização (15.4, D-09 em proposta, backlog P1, ROADMAP fase N), na referência da Modelagem 3D do EAG e do Editor de objetos paramétricos do TQS |
 | 0.10 | 10/11/2026 | Preparo para controle por IA via MCP (10.1, D-08, backlog P1): um caminho só pelos comandos, domínio sem interface, comandos descritos, mesmo crivo de consistência, rastro no desfazer e na auditoria, níveis de permissão, servidor local |
 
 Atualizar este arquivo quando houver decisão de produto, resultado de benchmark, conclusão de gate ou mudança de escopo. Registrar realizado e planejado separadamente; decisões detalhadas vão para o registro D-xx/ADR, não para este texto.

@@ -1655,6 +1655,7 @@ class JanelaPrincipal(QMainWindow):
 
     def _propagar_diferenca(self, diferenca) -> None:
         """I.3: a diferença do domínio (executar, desfazer, refazer) vai para todas as vistas 3D abertas."""
+        self._memo_consistencia = {}       # J.7: a consistência deste comando, para os marcadores e a validação
         if shiboken6.isValid(self.vista_principal):
             self.vista_principal.aplicar_diferenca(diferenca)
         for janela in self.janelas_3d:
@@ -1664,7 +1665,7 @@ class JanelaPrincipal(QMainWindow):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
                 aba.aplicar_diferenca(diferenca)
-        self._atualizar_marcadores()
+        self._atualizar_marcadores(self._memo_consistencia)
 
     def editar_estilos_3d(self, vista=None) -> None:
         """Estilos de visualização (I.6c/I.6d, VIS-06 e VIS-07): o estilo por tipo e o da seção cortada ficam no
@@ -2715,8 +2716,11 @@ class JanelaPrincipal(QMainWindow):
         return self.projeto.obra.nome or "(obra sem nome)"
 
     def _ao_mudar_limpo(self, _limpo: bool) -> None:
+        """Só o "*" do título depende do estado limpo; o resto vem com `_apos_alteracao` (J.7: sem validar duas
+        vezes a cada desfazer)."""
         if shiboken6.isValid(self.modelo_arvore):
-            self.atualizar_estado_do_projeto()
+            nome = self.nome_do_projeto()
+            self.barra_topo.titulo.setText(f"{TITULO} | {nome}{' *' if self.ha_alteracoes() else ''}")
 
     def atualizar_estado_do_projeto(self) -> None:
         nome = self.nome_do_projeto()
@@ -2746,7 +2750,11 @@ class JanelaPrincipal(QMainWindow):
             self._estado("info", "Nenhum projeto aberto")
             return
         self.inicio.setCurrentWidget(self.vista_principal)
-        problemas = validar(self.projeto)
+        from estructo.modelo import consistencia_planta as cp
+        # J.7: logo depois de um comando, a consistência dele já foi feita para os marcadores (vale só uma vez)
+        memo, self._memo_consistencia = getattr(self, "_memo_consistencia", {}), {}
+        with cp.memorizado(memo):
+            problemas = validar(self.projeto)
         for p in problemas:
             item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), p.mensagem)
             item.setToolTip(f"{p.caminho}\nImpede o processamento" if p.severidade == ERRO else p.caminho)
@@ -2770,6 +2778,11 @@ class JanelaPrincipal(QMainWindow):
         Fundações, Pavimentos › pavimento (de cima para baixo; a planta de formas é o próprio
         pavimento) › Vigas, Lajes, Escadas."""
         no = self.nos["Edifícios"]
+        chave = self._chave_arvore()
+        if chave is not None and chave == getattr(self, "_ultima_chave_arvore", None) \
+                and no.rowCount() == len(self.projeto.edificios):
+            return        # J.7: nada do que a árvore mostra mudou (editar a seção de um pilar): não remonta
+        self._ultima_chave_arvore = chave
         selecionados = [self.modelo_arvore.itemFromIndex(i).data()
                         for i in self.arvore.selectionModel().selectedIndexes()
                         if self._dentro_de(self.modelo_arvore.itemFromIndex(i), no)]
@@ -2832,6 +2845,22 @@ class JanelaPrincipal(QMainWindow):
             self.arvore.expand(self._pasta_pavimentos(edificio).index())
         if selecionados:                   # a seleção sobrevive à remontagem (inspector aberto)
             self._selecionar_por_dados(no, selecionados)
+
+    def _chave_arvore(self):
+        """Tudo o que `_atualizar_no_edificios` mostra (nomes, ids, ordem, rótulos de folhas e pendências); None sem
+        projeto. Igual à da última montagem = árvore em dia."""
+        if self.projeto is None:
+            return None
+        chave = [self.nome_do_projeto()]
+        for e in self.projeto.edificios:
+            chave.append((e.id, e.nome, tuple((p.id, p.nome) for p in e.pilares),
+                          tuple((pav.id, pav.nome, pav.repeticoes, pav.cota,
+                                 tuple((v.id, v.nome) for v in pav.vigas),
+                                 tuple((f.id, f.titulo, f.formato, f.status, f.rotulo_revisao)
+                                       for f in da_planta(e.folhas, pav.id))) for pav in e.pavimentos),
+                          tuple((a.aberta, bool(a.disciplina)) for a in e.anotacoes),
+                          tuple(f.status for f in e.folhas)))
+        return tuple(chave)
 
     @staticmethod
     def _dentro_de(item, no) -> bool:
@@ -4057,25 +4086,24 @@ class JanelaPrincipal(QMainWindow):
         self._atualizar_marcadores()
         self.statusBar().showMessage("Marcadores de consistência " + ("visíveis" if visiveis else "ocultos"), 4000)
 
-    def _atualizar_marcadores(self) -> None:
+    def _atualizar_marcadores(self, memo: dict | None = None) -> None:
         """As ocorrências da consistência de cada edifício nas plantas e nas vistas 3D abertas (refeitas a cada
-        comando, desfazer e refazer)."""
+        comando, desfazer e refazer). Com `memo` (o do comando, J.7), a conta fica para a validação que vem logo
+        depois, em `atualizar_estado_do_projeto`."""
         from estructo.modelo import consistencia_planta as cp
         if not shiboken6.isValid(self):
             return
-        calculadas: dict[int, list] = {}
 
         def do_edificio(e) -> list:
             if e is None or not getattr(self, "marcadores_visiveis", True) or self.projeto is None \
                     or not any(x is e for x in self.projeto.edificios):
                 return []
-            if id(e) not in calculadas:
-                calculadas[id(e)] = cp.ocorrencias(e)
-            return calculadas[id(e)]
-        for planta in self._plantas():
-            planta.definir_marcadores(do_edificio(planta.edificio))
-        for vista in self._vistas_3d():
-            vista.definir_marcadores(do_edificio(vista.cena.edificio))
+            return cp.ocorrencias(e)
+        with cp.memorizado({} if memo is None else memo):
+            for planta in self._plantas():
+                planta.definir_marcadores(do_edificio(planta.edificio))
+            for vista in self._vistas_3d():
+                vista.definir_marcadores(do_edificio(vista.cena.edificio))
 
     def ir_para_ocorrencia(self, item) -> bool:
         """Dois cliques numa ocorrência com elementos (C-01 a C-06): a planta vai para o pavimento dela e os

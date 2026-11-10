@@ -13,6 +13,7 @@ Tolerância TOL_CONTATO = 1 mm (hipótese, D-48): encostar a menos de 1 mm conta
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from estructo.geometria import poligonos as pg
@@ -122,17 +123,28 @@ def secao_da_ponta(viga, fim: int) -> tuple[tuple[float, float], tuple[float, fl
     return tuple((p[0] + n[0] * (s + e), p[1] + n[1] * (s + e)) for s in lados)
 
 
-def ponta_na_face(viga, fim: int, secao) -> tuple[float, float] | None:
+def ponta_na_face(viga, fim: int, secao, linha=None) -> tuple[float, float] | None:
     """Pedido do Eng. Rodrigo (10/11/2026 09h17): a viga que encosta na face do pilar está apoiada nele, mesmo com
     o eixo fora da seção. Vale quando a seção transversal da ponta toca o pilar (a até TOL_CONTATO); devolve o meio
     do trecho de contato (lugar do símbolo de apoio), ou None."""
-    linha = secao_da_ponta(viga, fim)
+    if linha is None:              # quem testa vários pilares calcula a linha uma vez (J.7, latência)
+        linha = secao_da_ponta(viga, fim)
     if linha is None or len(secao) < 3:
         return None
     q1, q2 = linha
     if _caixas_longe(_caixa((q1, q2)), _caixa(secao)):
         return None                                    # longe: sem a conta ponto a ponto
     lados = [(secao[k], secao[(k + 1) % len(secao)]) for k in range(len(secao))]
+    # atalho (J.7): a linha longe de todos os lados (mais de TOL_CONTATO) fica toda dentro ou toda fora; dentro, as
+    # 21 amostras dão o meio da linha, fora, nenhuma (a distância entre segmentos que não se tocam é a menor das
+    # quatro de ponta a segmento)
+    if not any(pg.segmentos_se_tocam(q1, q2, c, d) for c, d in lados) and min(
+            min(pg.distancia_ponto_segmento(q1, c, d), pg.distancia_ponto_segmento(q2, c, d),
+                pg.distancia_ponto_segmento(c, q1, q2), pg.distancia_ponto_segmento(d, q1, q2))
+            for c, d in lados) > TOL_CONTATO:
+        if pg.ponto_no_poligono(q1, secao) == pg.FORA:
+            return None
+        return ((q1[0] + q2[0]) / 2, (q1[1] + q2[1]) / 2)
     perto = []
     for k in range(21):
         t = k / 20
@@ -165,7 +177,8 @@ def vigas_soltas(edificio, pav) -> list[str]:
             continue
         if any(_trecho_toca_secao(a, b, s) for a, b in trechos for s in secoes):
             continue
-        if any(ponta_na_face(v, fim, s) is not None for fim in (0, -1) for s in secoes):
+        if any(ponta_na_face(v, fim, s, linha) is not None for fim in (0, -1)
+               for linha in (secao_da_ponta(v, fim),) for s in secoes):
             continue                                   # a seção da ponta encosta na face de um pilar
         if any(pg.segmentos_se_tocam(a, b, c, d) for a, b in trechos for _o, c, d in outras):
             continue
@@ -302,10 +315,37 @@ def _meio_comum(v1, v2) -> tuple[float, float]:
     return _meio_da_viga(v1)
 
 
+_MEMO: dict | None = None
+
+
+@contextmanager
+def memorizado(memo: dict):
+    """Dentro do bloco, `ocorrencias` guarda e reaproveita o resultado por edifício em `memo` (J.7, latência do
+    G05A: os marcadores e a validação do mesmo comando pedem a mesma conta). Quem passa o `memo` garante que o
+    modelo não muda enquanto ele vale."""
+    global _MEMO
+    antes, _MEMO = _MEMO, memo
+    try:
+        yield memo
+    finally:
+        _MEMO = antes
+
+
 def ocorrencias(edificio) -> list[Marcador]:
     """Regras C-01 a C-07 da planta, cada uma com o lugar do marcador. Fonte única: a validação do modelo transforma
     as de C-01 a C-06 em problemas (`elementos._consistencia_geometrica`); a C-07 (laje aberta, J.3c) já é aviso da
     própria laje e só ganha o marcador aqui."""
+    if _MEMO is not None:
+        par = _MEMO.get(id(edificio))
+        if par is not None and par[0] is edificio:
+            return list(par[1])
+    saida = _ocorrencias(edificio)
+    if _MEMO is not None:
+        _MEMO[id(edificio)] = (edificio, saida)
+    return list(saida)
+
+
+def _ocorrencias(edificio) -> list[Marcador]:
     saida: list[Marcador] = []
     nomes = {x.id: x.nome for x in edificio.pilares}
     for pav in edificio.pavimentos:

@@ -19,7 +19,7 @@ import math
 
 import numpy as np
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget
 
@@ -295,6 +295,7 @@ class Vista3D(QWidget):
 
         self.interator = None
         self.fechada = False
+        self._quadro_pendente = False      # J.7: um quadro por volta do laço de eventos
         if self.na_tela:
             import vtkmodules.qt
             vtkmodules.qt.PyQtImpl = "PySide6"
@@ -1148,6 +1149,27 @@ class Vista3D(QWidget):
         self.desenhar()
 
     def desenhar(self) -> None:
+        """Atualiza os lotes já e pede um quadro para a próxima volta do laço de eventos (J.7, latência do G05A): os
+        vários pedidos de um mesmo comando (diferença, seleção, marcadores) viram um só Render."""
+        self._rotular_corte()
+        if self.fechada:
+            return
+        self.renderer.atualizar()
+        if self.renderer.janela is not None:
+            self.renderer.ren.ResetCameraClippingRange()
+        if not self._quadro_pendente:
+            self._quadro_pendente = True
+            QTimer.singleShot(0, self._desenhar_quadro_pendente)
+
+    def _desenhar_quadro_pendente(self) -> None:
+        import shiboken6
+        if not shiboken6.isValid(self) or not self._quadro_pendente:
+            return
+        self.desenhar_agora()
+
+    def desenhar_agora(self) -> None:
+        """Render imediato (captura, medição): o quadro pendente, se houver, já sai neste."""
+        self._quadro_pendente = False
         self._rotular_corte()
         if not self.fechada:
             self.renderer.desenhar()

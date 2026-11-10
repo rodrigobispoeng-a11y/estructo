@@ -6,6 +6,26 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — J.7 latência do aceite do G05A (decisão do Eng. Rodrigo, 13h43: segurar o gate e otimizar antes)
+- Rodada 1 no Predator (`docs/validacao/G05A-aceite-predator-rodada1.md`): nenhuma divergência nos 7 passos, mas as
+  latências ~3 vezes acima do limite (p95: edição no tipo 328 ms, na ocorrência 360, replicação 684, desfazer 333).
+- Perfil de um comando e cortes, sem mudar nenhum resultado:
+  - vista 3D: um Render por volta do laço de eventos (antes, cinco por vista a cada comando: diferença, seleção,
+    marcadores); `desenhar_agora` para captura e medição;
+  - recorte dos encontros guardado (as três vistas pedem o mesmo), cantos em L guardados por pavimento e ocorrência
+    (editar pilar não refaz os cantos das vigas) e índice espacial também por cota; vizinhos do recorte guardados;
+  - malha guardada por prisma (refazer um lote só triangula o que mudou);
+  - árvore só remonta quando muda o que ela mostra;
+  - consistência uma vez por comando (marcadores e validação; o "limpo" do desfazer só troca o "*" do título);
+  - planta: pré-filtro por caixa nos apoios da viga, na face do pilar e na sobreposição de polígonos; leitura das
+    ocorrências do tipo sem cópia quando não há exceção (`pavimento_tipo.ler`).
+- Teste novo em `tests/test_encontros.py`: o recorte com `somente` igual ao do edifício inteiro, elemento por elemento,
+  no tipo do ensaio com 3 ocorrências e um canto em L com pilar só no dente fechado.
+- No contêiner (sem placa de vídeo, cerca de 3 vezes mais lento): edição no tipo 799 → 244 ms, ocorrência 870 → 276,
+  replicação 1698 → 333, desfazer 803 → 259 (medianas). Sem divergência.
+
+AGUARDA VALIDAÇÃO: rodar de novo o ensaio no Predator (rodada 2) e decidir o aceite do G05A.
+
 ## 10/11/2026 — Viga encostada na face do pilar (pedido do Eng. Rodrigo, 09h17)
 - A ponta da viga cuja seção transversal encosta na face do pilar (até 1 mm) conta como apoiada, mesmo com o eixo
   fora do pilar: sai da C-04 e ganha o triângulo de apoio no meio do contato (`consistencia_planta.ponta_na_face`).

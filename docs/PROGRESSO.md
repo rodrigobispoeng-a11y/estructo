@@ -10,6 +10,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Pedidos das 00h05 e 00h07: pilar encostado em outro (C-01), vigas sobre o mesmo alinhamento (C-02), laje sem apoio
   em viga ou pilar (C-03) e viga solta, sem nenhuma ponta em pilar ou viga (C-04) passam a ser erros da auditoria;
   o comando que cria um deles é recusado com a mensagem. Hipóteses em D-48. Teste: `tests/test_consistencia_planta.py`.
+- Planos de corte pré-definidos no 3D (pedido de 10/11/2026): em Z (horizontal, no topo do pavimento ativo), em X e
+  em Y (verticais no meio do que aparece, normal travada no eixo) e livre (inclinado, gira pelo manipulador). Um
+  exclui o outro e a caixa. Teste em `tests/test_vista3d_widget.py`.
 - Dois cliques (pedido de 10/11/2026): no vazio da planta, no vazio do 3D ou na barra da janela, a vista ocupa o
   modelador todo; de novo, volta ao arranjo. Num elemento da planta, abre o painel Propriedades. Teste:
   `tests/test_duplo_clique_maximiza.py`.

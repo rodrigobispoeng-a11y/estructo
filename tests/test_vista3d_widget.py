@@ -72,7 +72,9 @@ def test_barra_agrupada(vista):
     assert {"Enquadrar", "Perspectiva", "Visibilidade", "Estilos", "Corte"} <= set(textos)     # sem Isométrica (10/11/2026)
     vis = [a.text() for a in vista.visibilidade.menu().actions()]
     assert vis == ["Ocultar", "Isolar", "Mostrar tudo", "Transparência", "Cor"]
-    assert [a.text() for a in vista.corte.menu().actions()] == ["Plano de corte", "Caixa de corte", "Corte da planta"]
+    assert [a.text() for a in vista.corte.menu().actions()] == [       # planos pré-definidos desde 10/11/2026
+        "Plano de corte em Z", "Plano de corte em X", "Plano de corte em Y", "Plano de corte livre",
+        "Caixa de corte", "Corte da planta"]
 
 
 def test_diferenca_desfazer_e_refazer_atualizam_so_o_lote(vista):
@@ -516,3 +518,28 @@ def test_barra_3d_sem_botoes_das_vistas_do_eixo(qtbot):
 def test_sem_botao_isometrica_na_barra(vista):
     from PySide6.QtWidgets import QToolButton
     assert "Isométrica" not in [b.text() for b in vista.barra.findChildren(QToolButton)]
+
+
+def test_planos_de_corte_pre_definidos(vista):
+    """Pedido de 10/11/2026: planos em X, Y, Z e livre. Oráculo: o meio da caixa do que aparece; X e Y verticais com a
+    normal no eixo; livre com a normal (1; 1; −1)/√3; um plano exclui o outro e a caixa; desligar tira o corte."""
+    import math
+
+    from estructo.cena3d import PlanoCorte
+    vista.carregar(_edificio())
+    caixa = vista._caixa_mostrada()
+    meio = ((caixa[0] + caixa[3]) / 2, (caixa[1] + caixa[4]) / 2, (caixa[2] + caixa[5]) / 2)
+    vista.planos["X"].setChecked(True)
+    assert isinstance(vista.cena.corte, PlanoCorte) and vista.cena.corte.normal == (1.0, 0.0, 0.0)
+    assert vista.cena.corte.ponto == pytest.approx(meio) and vista.corte.text() == "Corte: plano X"
+    vista.planos["Y"].setChecked(True)
+    assert not vista.planos["X"].isChecked() and vista.cena.corte.normal == (0.0, 1.0, 0.0)
+    vista.planos["Livre"].setChecked(True)
+    r = 1 / math.sqrt(3)
+    assert vista.cena.corte.normal == pytest.approx((r, r, -r)) and vista.plano_ligado() == "Livre"
+    vista.caixa_corte.setChecked(True)
+    assert vista.plano_ligado() is None
+    vista.planos["Z"].setChecked(True)
+    assert vista.cena.corte.normal == (0.0, 0.0, -1.0) and not vista.caixa_corte.isChecked()
+    vista.planos["Z"].setChecked(False)
+    assert vista.cena.corte is None and vista.corte.text() == "Corte"

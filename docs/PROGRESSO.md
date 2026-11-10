@@ -15,6 +15,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   pilares escolhidos, com um Ctrl+Z; os lances seguem a regra do modelo (`sincronizar_lances`, um por planta).
 - Testes: `tests/test_nasce_morre.py` (cliques nos andares, lances = plantas do trecho, desfazer dos dois pilares,
   escolha invertida recusada, sem pilar escolhido). Captura `docs/capturas/J-nasce-morre.png`.
+- Revisão aprovada. Ajustes: o aviso conta plantas e andares ("3 plantas (8 andares)") e diz que o pavimento-tipo vale
+  para todas as repetições (nasce e morre são por planta no modelo: o clique numa repetição escolhe o Tipo inteiro);
+  com pilares de nasce/morre diferentes, a janela avisa que abre com os do primeiro e que o OK vale para todos.
 
 ## 10/11/2026 — abertura e fechamento de bordo retangulares ou circulares
 - Pedido das 00h14: os comandos Abertura e Fechamento de bordo ganham a escolha da forma na barra da planta:

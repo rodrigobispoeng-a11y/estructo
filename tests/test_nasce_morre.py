@@ -35,6 +35,8 @@ def test_nasce_morre_pelo_esquema_com_desfazer(janela_planta):  # noqa: F811
         assert j.escolha() == (nasce, morre)
         n = len(j.esquema.plantas_do_trecho())
         assert n == len(plantas) - 2 and j.botoes.button(j.botoes.StandardButton.Ok).isEnabled()
+        andares = sum(1 for i in ed.instancias() if i.pavimento_id in j.esquema.plantas_do_trecho())
+        assert f"({andares} andares)" in j.aviso.text() and "todas as repetições" in j.aviso.text()
         j.esquema.grab()                                   # desenha o trecho sem erro
         return True
     assert janela.nascer_morrer(escolher)

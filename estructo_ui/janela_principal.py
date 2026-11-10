@@ -1858,8 +1858,9 @@ class JanelaPrincipal(QMainWindow):
         if not pilares:
             self.statusBar().showMessage("Nasce / morre: escolha um ou mais pilares na planta", 5000)
             return False
+        diferentes = len({(p.nasce_pavimento_id, p.morre_pavimento_id) for p in pilares}) > 1
         janela = JanelaNasceMorre(e, [p.nome for p in pilares], pilares[0].nasce_pavimento_id,
-                                  pilares[0].morre_pavimento_id, self)
+                                  pilares[0].morre_pavimento_id, self, diferentes=diferentes)
         if not (janela_pronta(janela) if janela_pronta else janela.exec()):
             return False
         nasce, morre = janela.escolha()

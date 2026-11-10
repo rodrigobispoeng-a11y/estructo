@@ -92,14 +92,20 @@ class EsquemaNasceMorre(CorteEsquematico):
 class JanelaNasceMorre(QDialog):
     """Escolha gráfica de onde o pilar (ou os pilares escolhidos) nasce e morre."""
 
-    def __init__(self, edificio: Edificio, nomes: list[str], nasce_id: str, morre_id: str, pai=None) -> None:
+    def __init__(self, edificio: Edificio, nomes: list[str], nasce_id: str, morre_id: str, pai=None,
+                 diferentes: bool = False) -> None:
         super().__init__(pai)
         self.setObjectName("janelaNasceMorre")
         self.setWindowTitle("Nasce / morre")
         self.edificio = edificio
         plantas = sorted(edificio.pavimentos, key=lambda p: p.cota)
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(f"Pilar{'es' if len(nomes) > 1 else ''}: {', '.join(nomes)}"))
+        cabecalho = f"Pilar{'es' if len(nomes) > 1 else ''}: {', '.join(nomes)}"
+        if diferentes:                                   # revisão: a janela abre com os valores do primeiro
+            cabecalho += f" (nascem e morrem em plantas diferentes; abre com as do {nomes[0]}, o OK vale para todos)"
+        rotulo = QLabel(cabecalho)
+        rotulo.setWordWrap(True)
+        layout.addWidget(rotulo)
         self.esquema = EsquemaNasceMorre(self)
         self.esquema.mostrar(edificio, None)
         layout.addWidget(self.esquema, 1)
@@ -162,9 +168,17 @@ class JanelaNasceMorre(QDialog):
     def _atualizar(self) -> None:
         nasce, morre = self.escolha()
         self.esquema.definir_trecho(nasce, morre)
-        n = len(self.esquema.plantas_do_trecho())
+        trecho = self.esquema.plantas_do_trecho()
+        n = len(trecho)
         ok = n > 0
-        self.aviso.setText(f"{n} planta{'s' if n != 1 else ''} com o pilar." if ok else
-                           "A planta em que o pilar morre está abaixo da que ele nasce.")
+        andares = sum(1 for i in self.edificio.instancias() if i.pavimento_id in trecho)
+        repetidas = [p.nome for p in self.edificio.pavimentos
+                     if p.id in trecho and isinstance(p.repeticoes, int) and p.repeticoes > 1]
+        texto = (f"{n} planta{'s' if n != 1 else ''} ({andares} andar{'es' if andares != 1 else ''}) com o pilar."
+                 if ok else "A planta em que o pilar morre está abaixo da que ele nasce.")
+        if ok and repetidas:                             # nasce e morre são por planta (revisão)
+            texto += (f" {', '.join(repetidas)} vale para todas as repetições: o pilar não nasce nem morre numa "
+                      "repetição só.")
+        self.aviso.setText(texto)
         self.aviso.setStyleSheet("" if ok else f"color: {CORES.vermelho};")
         self.botoes.button(QDialogButtonBox.StandardButton.Ok).setEnabled(ok)

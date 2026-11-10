@@ -13,6 +13,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   trecho curto: retângulo simples, como antes. Oráculos: área = comprimento do eixo × b; o L de 20 cm dá o hexágono
   calculado à mão. Mudança de especificação pedida pelo Eng. Rodrigo: os centroides dos prismas do L em
   `test_cena3d.py` foram recalculados à mão para o trapézio (cálculo no próprio teste).
+- Parâmetros de visualização (00h28): a planta obedece aos Elementos visíveis (Pilares, Vigas, Lajes e bordos, Furos,
+  Eixos) e aos textos (Títulos; Seções junto do título). A Modelagem padrão passa a mostrar as seções. Teste:
+  `tests/test_filtro_modelo_vista.py`.
 - Distâncias digitadas e coordenadas (00h15): nova grandeza `coordenada`, em cm nos perfis TQS e SI (interno em m).
   Valem na entrada da planta, na barra de coordenadas, no Converter elementos e na Malha de eixos (espaçamentos em
   cm). Os testes que digitavam em metros passaram a digitar em cm (mesmos pontos esperados).

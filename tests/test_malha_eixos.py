@@ -100,3 +100,14 @@ def test_malha_e_eixo_na_planta(qtbot):
     assert ed.eixos[-1].id in planta.itens_desenho
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
+
+
+def test_janela_da_malha_le_os_espacamentos_em_cm(qtbot):
+    """10/11/2026: espaçamentos digitados em cm; "3*500" = três vãos de 5 m; "2*450 500" = 4,5; 4,5; 5,0 m."""
+    import pytest
+    from estructo_ui.janelas.malha_eixos import JanelaMalhaEixos
+    j = JanelaMalhaEixos()
+    qtbot.addWidget(j)
+    assert j.pedido()["espacos_x"] == pytest.approx([5.0, 5.0, 5.0])
+    j.espacos_y.setText("2*450 500")
+    assert j.pedido()["espacos_y"] == pytest.approx([4.5, 4.5, 5.0])

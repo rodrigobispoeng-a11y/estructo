@@ -1617,12 +1617,17 @@ class JanelaPrincipal(QMainWindow):
         self._alteracoes_fora_das_pilhas = False
 
     def _assinatura_das_plantas(self) -> tuple:
-        """O que as ações guardadas do modelo pressupõem: edifícios, plantas (ordem, cota, altura,
-        repetições) e os lances dos pilares (nasce/morre), que dependem das plantas."""
+        """O que as ações guardadas do modelo pressupõem: edifícios, plantas (IDs e ordem) e os lances dos pilares
+        (nasce/morre), que dependem das plantas. Cota e altura das plantas não entram: as ações guardam os elementos
+        pelos IDs das plantas, sem cota (J.8)."""
         if self.projeto is None:
             return ()
-        return tuple((e.id, tuple((p.id, p.cota, p.altura, p.repeticoes) for p in e.pavimentos),
+        return tuple((e.id, tuple(p.id for p in e.pavimentos),
                       tuple((pil.id, repr(pil.lances)) for pil in e.pilares)) for e in self.projeto.edificios)
+
+    def _repeticoes(self) -> dict:
+        return {} if self.projeto is None else {
+            (e.id, p.id): p.repeticoes for e in self.projeto.edificios for p in e.pavimentos}
 
     def _configurar(self, comando) -> None:
         """Alteração feita numa janela de configuração (MOD-21): aplica sem entrar no Ctrl+Z.
@@ -1630,10 +1635,16 @@ class JanelaPrincipal(QMainWindow):
         As ações guardadas do modelo trazem o elemento inteiro (com os lances do pilar, que
         dependem das plantas). Se a configuração mexeu em edifícios, plantas ou lances, desfazer
         uma ação antiga deixaria o modelo incoerente: o histórico do modelo recomeça (hipótese
-        conservadora, avisada na barra de status). Seções, materiais e critérios não recomeçam."""
-        antes = self._assinatura_das_plantas()
+        conservadora, avisada na barra de status). Seções, materiais e critérios não recomeçam.
+
+        J.8 (pendência do G05A): replicar o tipo (mais repetições), mudar cota ou altura não recomeça: as plantas e os
+        lances são os mesmos e o "desfazer tudo" do modelo volta ao edifício vazio. Menos repetições recomeça
+        (hipótese conservadora: uma exceção guardada numa ocorrência que deixou de existir não teria onde voltar)."""
+        antes, repeticoes = self._assinatura_das_plantas(), self._repeticoes()
         self.pilha_configuracoes.push(comando)
-        if antes != self._assinatura_das_plantas() and self.pilha_desfazer.count():
+        depois = self._repeticoes()
+        menos = any(depois.get(k, 0) < n for k, n in repeticoes.items())
+        if (antes != self._assinatura_das_plantas() or menos) and self.pilha_desfazer.count():
             self._alteracoes_fora_das_pilhas = self._alteracoes_fora_das_pilhas or not self.pilha_desfazer.isClean()
             self.pilha_desfazer.clear()
             self.historico = Historico(self.projeto)

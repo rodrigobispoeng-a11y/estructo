@@ -26,7 +26,9 @@ from estructo_ui.vista3d.renderer_vtk import RendererVTK
 
 # PLA-44 (09/11/2026): Topo, Frente, Trás, Esquerda e Direita saíram da barra; o eixo de orientação no canto já
 # leva a cada uma (clique no eixo ou no ponto do eixo oposto). `vista_padrao` continua para a busca e o código.
-ROTULOS_VISTAS = (("iso", "Isométrica"),)
+# 10/11/2026: sem o botão Isométrica (o Eng. Rodrigo: sobra, a projeção é o botão Perspectiva/Ortogonal e as vistas
+# vêm do eixo de orientação)
+ROTULOS_VISTAS: tuple = ()
 FATOR_ZOOM = 1.15                     # por clique da roda
 TOLERANCIA_CLIQUE = 4                 # px: soltar mais longe que isso é arrastar (órbita), não clique
 FOLGA_CAIXA = 0.05                    # caixa de corte inicial: caixa do que aparece + 5 % de cada lado

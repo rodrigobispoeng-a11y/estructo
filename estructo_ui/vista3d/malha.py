@@ -75,8 +75,12 @@ def malha_de_prismas(prismas) -> Malha:
         vazio = np.zeros((0, 3))
         return Malha(vazio, np.zeros((0, 3), dtype=np.int64), np.zeros((0, 2), dtype=np.int64),
                      np.zeros(0, dtype=np.int64))
-    bases = np.cumsum([0] + [len(v) for v, _t, _a in pecas[:-1]])
-    tris = np.concatenate([t + b for (_v, t, _a), b in zip(pecas, bases)])
-    ares = np.concatenate([a + b for (_v, _t, a), b in zip(pecas, bases)])
-    elem = np.repeat(np.arange(len(pecas), dtype=np.int64), [len(t) for _v, t, _a in pecas])
+    nv = np.fromiter((len(v) for v, _t, _a in pecas), dtype=np.int64, count=len(pecas))
+    nt = np.fromiter((len(t) for _v, t, _a in pecas), dtype=np.int64, count=len(pecas))
+    na = np.fromiter((len(a) for _v, _t, a in pecas), dtype=np.int64, count=len(pecas))
+    bases = np.concatenate(([0], np.cumsum(nv)[:-1]))
+    # uma soma só para todos os deslocamentos (J.7: centenas de somas pequenas custavam mais que a conta)
+    tris = np.concatenate([t for _v, t, _a in pecas]) + np.repeat(bases, nt)[:, None]
+    ares = np.concatenate([a for _v, _t, a in pecas]) + np.repeat(bases, na)[:, None]
+    elem = np.repeat(np.arange(len(pecas), dtype=np.int64), nt)
     return Malha(np.concatenate([v for v, _t, _a in pecas]), tris, ares, elem)

@@ -11,6 +11,15 @@ Regras (hipóteses D-44):
 - fecha a laje sem contorno quando o título cai dentro de um painel do arranjo dos eixos (`planta.paineis`) em que não
   há outra laje (área em comum) nem outro título de laje sem contorno;
 - furos ficam guardados e voltam junto; o deslocamento do título vira automático ao fechar.
+
+Correção de 10/11/2026 (Rodrigo: "mesmo deletando vigas, as lajes ainda continuam existindo"): a regra acima só
+valia para a laje com todos os lados exatamente sobre os eixos (tolerância de 1e-6 m). A laje cujo contorno foi
+desenhado pelas faces da viga, ou com um lado só em parte sobre vigas, ficava inteira depois de apagar a viga. Agora a
+laje também abre quando:
+- o comando apaga uma viga ou um bordo da lista `vigas_contorno` da laje; ou
+- o comprimento dos lados da laje apoiado em vigas ou bordos diminui. Um lado está apoiado num trecho de viga quando
+  é paralelo a ele e fica dentro da faixa da viga em planta (largura, alinhamento e excentricidade) com folga de
+  `FOLGA_APOIO`; o bordo não tem largura (só a folga). A laje sem nenhum lado apoiado continua fora da regra.
 """
 from __future__ import annotations
 
@@ -22,6 +31,9 @@ from typing import Sequence
 from estructo.geometria import poligonos as pg
 
 TOL = 1e-6              # m: colinearidade e cobertura dos lados
+FOLGA_APOIO = 0.02      # m: além da faixa da viga, o lado da laje ainda conta como apoiado nela
+TOL_ANGULO = 1e-3       # rad: lado da laje paralelo ao trecho da viga
+TOL_PERDA = 0.01        # m: perda de comprimento apoiado que abre a laje
 
 
 def _lado_coberto(a, b, eixos: Sequence[Sequence[tuple[float, float]]], tol: float = TOL) -> bool:
@@ -56,6 +68,62 @@ def contorno_coberto(contorno: Sequence[tuple[float, float]], eixos) -> bool:
         return False
     lados = zip(contorno, list(contorno[1:]) + [contorno[0]])
     return all(_lado_coberto(a, b, eixos) for a, b in lados)
+
+
+def _faixas_laterais(vigas, bordos) -> list[tuple[tuple, tuple, float, float]]:
+    """Trechos (a, b, lado direito, lado esquerdo): deslocamentos laterais da faixa em relação ao eixo a→b, positivos
+    para a esquerda, como em `geometria.solidos.faixa_viga` (alinhamento e excentricidade da viga)."""
+    saida = []
+    for v in vigas:
+        b = float(getattr(v, "b", 0.0) or 0.0)
+        alinhamento = getattr(v, "alinhamento", "Eixo")
+        esq, dir_ = {"Face superior": (0.0, -b), "Face inferior": (b, 0.0)}.get(alinhamento, (b / 2, -b / 2))
+        exc = float(getattr(v, "excentricidade", 0.0) or 0.0)
+        for a, c in zip(v.pontos, v.pontos[1:]):
+            saida.append((tuple(a), tuple(c), dir_ + exc, esq + exc))
+    for bd in bordos:
+        for a, c in zip(bd.pontos, bd.pontos[1:]):
+            saida.append((tuple(a), tuple(c), 0.0, 0.0))
+    return saida
+
+
+def comprimento_apoiado(contorno: Sequence[tuple[float, float]], faixas, folga: float = FOLGA_APOIO) -> float:
+    """Soma, nos lados do contorno, do comprimento que fica dentro da faixa de um trecho de viga ou bordo paralelo
+    (união dos trechos de cada lado; projeção no parâmetro t ∈ [0, L] do lado)."""
+    if len(contorno) < 3:
+        return 0.0
+    total = 0.0
+    for a, b in zip(contorno, list(contorno[1:]) + [contorno[0]]):
+        comp = math.dist(a, b)
+        if comp <= TOL:
+            continue
+        ux, uy = (b[0] - a[0]) / comp, (b[1] - a[1]) / comp
+        trechos = []
+        for c, d, direita, esquerda in faixas:
+            ce = math.dist(c, d)
+            if ce <= TOL:
+                continue
+            vx, vy = (d[0] - c[0]) / ce, (d[1] - c[1]) / ce
+            if abs(ux * vy - uy * vx) > TOL_ANGULO:
+                continue                                    # não paralelos
+            # deslocamento lateral do lado da laje em relação ao eixo c→d (positivo à esquerda de c→d)
+            s_a = (a[0] - c[0]) * -vy + (a[1] - c[1]) * vx
+            s_b = (b[0] - c[0]) * -vy + (b[1] - c[1]) * vx
+            if min(s_a, s_b) < direita - folga or max(s_a, s_b) > esquerda + folga:
+                continue
+            tc = (c[0] - a[0]) * ux + (c[1] - a[1]) * uy
+            td = (d[0] - a[0]) * ux + (d[1] - a[1]) * uy
+            lo, hi = max(0.0, min(tc, td)), min(comp, max(tc, td))
+            if hi > lo:
+                trechos.append((lo, hi))
+        alcance = coberto = 0.0
+        for lo, hi in sorted(trechos):
+            lo = max(lo, alcance)
+            if hi > lo:
+                coberto += hi - lo
+                alcance = hi
+        total += coberto
+    return total
 
 
 def posicao_do_titulo(laje) -> tuple[float, float]:
@@ -97,20 +165,27 @@ def ajustar_lajes(edificio, dif):
         if pav.id not in tocados:
             continue
         eixos_antes = [list(v.pontos) for v in pav.vigas] + [list(b.pontos) for b in pav.bordos]
+        faixas_antes = _faixas_laterais(pav.vigas, pav.bordos)
         vigas, bordos, lajes = _estado_depois(edificio, dif, pav)
         eixos = [list(v.pontos) for v in vigas] + [list(b.pontos) for b in bordos]
+        faixas = _faixas_laterais(vigas, bordos)
         originais = {lj.id: lj for lj in pav.lajes}
         novas: dict[str, object] = {}
         for lj in lajes:
             if lj.id in criados_ids or lj.id in apagados_ids or lj.sem_contorno:
                 continue
             antes = originais.get(lj.id)
-            if antes is None or not contorno_coberto(antes.contorno, eixos_antes):
-                continue                               # laje desenhada à mão: fora da regra
+            if antes is None:
+                continue
             if [tuple(p) for p in antes.contorno] != [tuple(p) for p in lj.contorno]:
                 continue                               # o próprio comando mudou a laje (mover a laje): fica como ficou
-            if contorno_coberto(lj.contorno, eixos):
-                continue
+            pelos_eixos = contorno_coberto(antes.contorno, eixos_antes) and not contorno_coberto(lj.contorno, eixos)
+            perdeu_viga = bool(set(antes.vigas_contorno) & apagados_ids)
+            apoio_antes = comprimento_apoiado(antes.contorno, faixas_antes)
+            perdeu_apoio = apoio_antes > TOL_PERDA and \
+                apoio_antes - comprimento_apoiado(lj.contorno, faixas) > TOL_PERDA
+            if not (pelos_eixos or perdeu_viga or perdeu_apoio):
+                continue                               # laje desenhada à mão sem vigas em volta: fora da regra
             aberta = copy.deepcopy(lj)
             aberta.ponto_titulo = posicao_do_titulo(lj)
             aberta.contorno, aberta.vigas_contorno, aberta.deslocamento_titulo = [], [], None

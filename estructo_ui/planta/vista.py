@@ -691,6 +691,10 @@ class VistaPlanta(QWidget):
         self.referencias = self._referencias_com_linhas()
         self._encontros_guardados = None             # J.2c: recalculados só depois de redesenhar
         fonte = self._fonte_base()
+        # 10/11/2026: as arestas dos vizinhos escondidas pelo pavimento ativo saem da geometria (não só da ordem de
+        # desenho), para não reaparecerem com o zoom longe
+        self.linhas_vizinhos = pl.linhas_visiveis_dos_vizinhos(
+            self.figuras, {t for t in ("Pilar", "Viga", "Laje", "Abertura", "Bordo") if self.visivel_no_modelo(t)})
         for f in self.figuras:
             if self.visivel_no_modelo(f.tipo):
                 self._desenhar_figura(f, fonte)
@@ -1013,6 +1017,14 @@ class VistaPlanta(QWidget):
         item.setData(2, f.tipo)
         itens = [item]
         if f.camada != "ativo":
+            linhas = getattr(self, "linhas_vizinhos", {}).get((f.elemento_id, f.camada))
+            if linhas is not None:                      # só as arestas que o pavimento ativo não cobre
+                caminho = QPainterPath()
+                for linha in linhas:
+                    caminho.moveTo(*linha[0])
+                    for p in linha[1:]:
+                        caminho.lineTo(*p)
+                item.setPath(caminho)
             caneta = QPen(QColor(cores["vizinho"]), 1.0)
             caneta.setCosmetic(True)
             item.setPen(caneta)

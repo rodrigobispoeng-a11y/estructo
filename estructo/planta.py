@@ -1090,3 +1090,62 @@ def area_em_comum(a: Sequence[Ponto], b: Sequence[Ponto]) -> float:
 def _area_em_comum(painel: Sequence[Ponto], laje: Sequence[Ponto]) -> bool:
     """A laje cobre alguma área do painel (só encostar na borda, como a laje do painel vizinho, não conta)."""
     return area_em_comum(painel, laje) > 1e-6
+
+FOLGA_OCULTA = 0.005      # m: aresta de vizinho a até 5 mm da borda do que está por cima também fica escondida
+
+
+def linhas_visiveis_dos_vizinhos(figuras: Sequence[Figura], tipos_visiveis=None,
+                                 folga: float = FOLGA_OCULTA) -> dict[tuple[str, str], list[tuple[Ponto, ...]]]:
+    """Arestas dos vizinhos (camadas "abaixo" e "acima") que ficam fora do que o pavimento ativo cobre em planta.
+
+    Pedido do Eng. Rodrigo (10/11/2026): "linhas fantasmas de geometria oculta ainda surgem quando o zoom está longe".
+    A planta escondia o vizinho só pela ordem de desenho (atrás do preenchimento das lajes, vigas e pilares); com o zoom
+    longe, a caneta de 1 pixel do vizinho passa da borda do preenchimento e a linha escondida aparece. Aqui a linha
+    escondida sai da geometria (remoção de linhas ocultas em planta): cobertura = união das lajes, vigas e pilares do
+    pavimento ativo, sem os furos e as aberturas (por onde se vê o de baixo), alargada pela `folga` para levar junto a
+    aresta que coincide com uma borda; as arestas dos vizinhos são recortadas por ela (Clipper, diferença de caminhos
+    abertos). Retorna, por (elemento, camada) do vizinho, as polilinhas que sobram (lista vazia: tudo escondido)."""
+    import pyclipper
+    from estructo.geometria.encontros import ESCALA, _int
+
+    def visivel(tipo):
+        return tipos_visiveis is None or tipo in tipos_visiveis
+
+    cheios = [c for f in figuras if f.camada == "ativo" and f.tipo in ("Laje", "Viga", "Pilar") and visivel(f.tipo)
+              for c in f.contornos if len(c) >= 3]
+    vazados = [c for f in figuras if f.camada == "ativo" and visivel(f.tipo)
+               for c in ((f.contornos if f.tipo == "Abertura" else ()) + (f.furos if f.tipo == "Laje" else ()))
+               if len(c) >= 3]
+    vizinhos = [f for f in figuras if f.camada != "ativo" and visivel(f.tipo)]
+    saida: dict[tuple[str, str], list[tuple[Ponto, ...]]] = {}
+    if not vizinhos:
+        return saida
+    cobertura = []
+    if cheios:
+        of = pyclipper.PyclipperOffset()
+        for c in cheios:
+            of.AddPath(_int(c), pyclipper.JT_MITER, pyclipper.ET_CLOSEDPOLYGON)
+        cobertura = of.Execute(folga * ESCALA)
+        if vazados and cobertura:
+            of = pyclipper.PyclipperOffset()
+            for c in vazados:
+                of.AddPath(_int(c), pyclipper.JT_MITER, pyclipper.ET_CLOSEDPOLYGON)
+            buracos = of.Execute(-folga * ESCALA)
+            if buracos:
+                pc = pyclipper.Pyclipper()
+                pc.AddPaths(cobertura, pyclipper.PT_SUBJECT, True)
+                pc.AddPaths(buracos, pyclipper.PT_CLIP, True)
+                cobertura = pc.Execute(pyclipper.CT_DIFFERENCE, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+    for f in vizinhos:
+        aneis = [tuple(a) + (a[0],) for a in f.contornos + f.furos if len(a) >= 2]
+        if not cobertura:
+            saida[(f.elemento_id, f.camada)] = [tuple(map(tuple, a)) for a in aneis]
+            continue
+        pc = pyclipper.Pyclipper()
+        for a in aneis:
+            pc.AddPath(_int(a), pyclipper.PT_SUBJECT, False)
+        pc.AddPaths(cobertura, pyclipper.PT_CLIP, True)
+        arvore = pc.Execute2(pyclipper.CT_DIFFERENCE, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+        saida[(f.elemento_id, f.camada)] = [tuple((x / ESCALA, y / ESCALA) for x, y in linha)
+                                for linha in pyclipper.OpenPathsFromPolyTree(arvore) if len(linha) >= 2]
+    return saida

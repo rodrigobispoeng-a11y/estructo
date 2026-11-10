@@ -6,6 +6,25 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — linhas ocultas dos vizinhos na planta e lajes que ficavam sem as vigas
+- Pedido das 03h18 (com captura da planta): "linhas fantasmas de geometria oculta ainda surgem quando o zoom está
+  longe" e "mesmo deletando vigas, as lajes ainda continuam existindo".
+- Linhas ocultas: o pavimento vizinho (Abaixo/Acima) era escondido só pela ordem de desenho, atrás do preenchimento
+  das lajes, vigas e pilares do ativo; com o zoom longe a caneta de 1 pixel passava da borda e a linha escondida
+  aparecia. Agora `planta.linhas_visiveis_dos_vizinhos` recorta as arestas dos vizinhos pela cobertura do ativo
+  (união das lajes, vigas e pilares visíveis, menos furos e aberturas, alargada 5 mm) com o Clipper; só sobra o que
+  de fato fica fora. O filtro do modelo de vista vale (lajes ocultas não cobrem).
+- Lajes: a regra J.3c só abria a laje com todos os lados exatamente sobre os eixos (1e-6 m). A laje desenhada pelas
+  faces da viga, com vértices imprecisos ou só em parte apoiada continuava inteira. Agora também abre quando o comando
+  apaga uma viga/bordo de `vigas_contorno` ou quando diminui o comprimento dos lados apoiados em vigas/bordos (lado
+  paralelo dentro da faixa da viga, com largura, alinhamento e excentricidade, folga de 2 cm). A laje sem nenhum lado
+  apoiado continua fora da regra (hipótese D-44 mantida).
+- Testes: `tests/test_linhas_ocultas_planta.py` (comprimentos visíveis à mão: 0,78 m, com furo 2,76 m, filtro e borda
+  coincidente; exemplo sem linha de baixo dentro do ativo) e 5 novos em `tests/test_laje_sem_contorno.py` (laje pelas
+  faces: 18,4 m e 14,05 m de apoio à mão; vértices imprecisos; viga da lista; laje solta; viga de face). Suíte completa
+  passando. Captura `docs/capturas/linhas-ocultas-e-lajes-sem-viga.png` (V3 apagada: L2, L3, L5 e L7 só com o título
+  vermelho; a V3 de baixo aparece onde não há mais laje).
+
 ## 10/11/2026 — nasce / morre pelo esquema dos pavimentos
 - Pedido: o botão Nasce / morre (Pilares) abre uma janela com o esquema dos pavimentos do edifício, e o nível em que o
   pilar nasce e o em que morre se escolhem graficamente. A janela usa o corte esquemático dos Dados do edifício: o

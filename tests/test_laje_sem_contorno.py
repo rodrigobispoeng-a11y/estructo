@@ -133,3 +133,71 @@ def test_mover_so_a_laje_nao_apaga_a_geometria():
     hist.executar(ajustar_lajes(ed, cm.mover(ed, [_laje(tipo, "L1").id], 0.5, 0.0)))
     l1 = _laje(tipo, "L1")
     assert not l1.sem_contorno and l1.contorno[0] == pytest.approx((0.5, 0.0))
+
+
+# --- correção de 10/11/2026 (Rodrigo: "mesmo deletando vigas, as lajes ainda continuam existindo") -----------------
+# Oráculos à mão. V1 do exemplo: eixo y = 0 de x = 0 a 14, b = 0,15, alinhamento "Eixo" → faixa de y = −0,075 a
+# +0,075; com a folga de 0,02 m, um lado paralelo em y ≤ 0,095 conta como apoiado em V1.
+
+def _trocar_contorno(laje, contorno, vigas_contorno=None):
+    laje.contorno = [tuple(p) for p in contorno]
+    laje.vigas_contorno = [] if vigas_contorno is None else list(vigas_contorno)
+
+
+def test_laje_pelas_faces_das_vigas_abre_ao_apagar_a_viga():
+    """L1 desenhada pelas faces internas das vigas (recuo de 0,075 m dos eixos), sem vigas_contorno: o lado de baixo
+    (y = 0,075) fica dentro da faixa de V1; apagar V1 tira 4,35 m de apoio (de 0,075 a 4,425) e a laje abre."""
+    from estructo.modelo.contorno_lajes import comprimento_apoiado, _faixas_laterais
+    projeto, ed, tipo, hist = _modelo()
+    l1, v1 = _laje(tipo, "L1"), _viga(tipo, "V1")
+    assert v1.b == pytest.approx(0.15)
+    _trocar_contorno(l1, [(0.075, 0.075), (4.425, 0.075), (4.425, 4.925), (0.075, 4.925)])
+    # perímetro inteiro apoiado (V1, V5, V2, V4): 2 × 4,35 + 2 × 4,85 = 18,4 m; sem V1: 18,4 − 4,35 = 14,05 m
+    assert comprimento_apoiado(l1.contorno, _faixas_laterais(tipo.vigas, tipo.bordos)) == pytest.approx(18.4)
+    sem_v1 = [v for v in tipo.vigas if v.id != v1.id]
+    assert comprimento_apoiado(l1.contorno, _faixas_laterais(sem_v1, tipo.bordos)) == pytest.approx(14.05)
+    hist.executar(ajustar_lajes(ed, cm.apagar(ed, [v1.id], propagar=True)))
+    assert _laje(tipo, "L1").sem_contorno
+    assert solidos_da_laje(ed, _laje(tipo, "L1"), tipo.id) == []
+
+
+def test_laje_com_vertices_imprecisos_abre_ao_apagar_a_viga():
+    """Vértices 0,4 mm fora dos eixos (lançamento sem snap): a regra exata (1e-6 m) não via; a faixa vê."""
+    projeto, ed, tipo, hist = _modelo()
+    l1 = _laje(tipo, "L1")
+    _trocar_contorno(l1, [(0.0004, -0.0004), (4.5004, 0.0003), (4.4996, 5.0004), (-0.0003, 4.9996)])
+    hist.executar(ajustar_lajes(ed, cm.apagar(ed, [_viga(tipo, "V1").id], propagar=True)))
+    assert _laje(tipo, "L1").sem_contorno
+
+
+def test_viga_da_lista_do_contorno_apagada_abre_a_laje_mesmo_longe_da_faixa():
+    """L1 recuada 0,30 m dos eixos (fora da faixa), mas com V1 em vigas_contorno: apagar V1 abre a laje."""
+    projeto, ed, tipo, hist = _modelo()
+    l1, v1 = _laje(tipo, "L1"), _viga(tipo, "V1")
+    _trocar_contorno(l1, [(0.3, 0.3), (4.2, 0.3), (4.2, 4.7), (0.3, 4.7)], vigas_contorno=[v1.id])
+    hist.executar(ajustar_lajes(ed, cm.apagar(ed, [v1.id], propagar=True)))
+    assert _laje(tipo, "L1").sem_contorno
+
+
+def test_laje_solta_sem_apoio_continua_ao_apagar_a_viga():
+    """L1 recuada 0,30 m dos eixos e sem vigas_contorno: nenhum lado apoiado (comprimento 0); fica como está."""
+    from estructo.modelo.contorno_lajes import comprimento_apoiado, _faixas_laterais
+    projeto, ed, tipo, hist = _modelo()
+    l1 = _laje(tipo, "L1")
+    _trocar_contorno(l1, [(0.3, 0.3), (4.2, 0.3), (4.2, 4.7), (0.3, 4.7)])
+    assert comprimento_apoiado(l1.contorno, _faixas_laterais(tipo.vigas, tipo.bordos)) == 0.0
+    hist.executar(ajustar_lajes(ed, cm.apagar(ed, [_viga(tipo, "V1").id], propagar=True)))
+    l1 = _laje(tipo, "L1")
+    assert not l1.sem_contorno and l1.contorno[0] == pytest.approx((0.3, 0.3))
+
+
+def test_comprimento_apoiado_na_viga_de_face():
+    """Viga de 0,20 m com alinhamento "Face superior" no eixo y = 0 de x = 0 a 4 (sentido +x): a faixa fica à direita,
+    de y = −0,20 a 0. Um lado em y = −0,10 de x = 1 a 3 está na faixa (2,0 m); em y = +0,05 fica fora (folga 0,02)."""
+    from estructo.modelo.contorno_lajes import comprimento_apoiado, _faixas_laterais
+    viga = Viga(nome="V", pontos=[(0.0, 0.0), (4.0, 0.0)], b=0.20, alinhamento="Face superior")
+    faixas = _faixas_laterais([viga], [])
+    dentro = [(1.0, -0.10), (3.0, -0.10), (3.0, -2.0), (1.0, -2.0)]
+    fora = [(1.0, 0.05), (3.0, 0.05), (3.0, 2.0), (1.0, 2.0)]
+    assert comprimento_apoiado(dentro, faixas) == pytest.approx(2.0)
+    assert comprimento_apoiado(fora, faixas) == 0.0

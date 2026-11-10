@@ -46,6 +46,19 @@ DETALHAR_VIGA = ("Sim", "Não", "Como viga de compatibilização")
 
 TIPOS_LAJE = ("Maciça", "Nervurada", "Treliçada")
 TIPOS_ELEMENTO = ("Pilar", "Viga", "Laje", "Abertura")
+NATUREZAS_CARGA = ("Permanente", "Variável")
+
+
+@dataclass
+class CargaAplicada:
+    """K.4a: carga lançada num elemento (PLANEJAMENTO 4.4, CAR-02 e CAR-03): por área na laje (kN/m²), linear na viga
+    (kN/m), em unidade interna (ADR-0001). `origem` guarda de onde veio (biblioteca NBR 6120: arquivo, tabela,
+    categoria, descrição, valor e unidade do arquivo, como `cargas.biblioteca.OrigemCarga`); mudar a biblioteca depois
+    não muda a carga lançada. Sem origem = valor digitado."""
+    natureza: str = NATUREZAS_CARGA[0]
+    valor: float = 0.0
+    descricao: str = ""
+    origem: dict[str, Any] | None = None
 
 
 @dataclass
@@ -129,6 +142,7 @@ class Viga:
     engaste_inicio: bool = False
     engaste_fim: bool = False
     sem_peso_proprio: bool = False
+    cargas: list[CargaAplicada] = field(default_factory=list)       # K.4a: lineares, kN/m
     trabalho: str = TRABALHO_VIGA[0]
     divisor_torcao: float | None = None    # None = o dos critérios
     divisor_flexao: float | None = None
@@ -169,6 +183,7 @@ class Laje:
     furos: list[list[tuple[float, float]]] = field(default_factory=list)    # m
     espessura: float = 0.10            # m
     rebaixo: float = 0.0               # m, positivo para baixo
+    cargas: list[CargaAplicada] = field(default_factory=list)       # K.4a: por área, kN/m² (além do peso próprio)
     vigas_contorno: list[str] = field(default_factory=list)                # IDs das vigas da planta
     # m, deslocamento do título em relação ao centroide (grip, PLA-37); None = automática
     deslocamento_titulo: tuple[float, float] | None = None
@@ -537,8 +552,15 @@ def _geometria_do_arquivo(bruto: dict[str, Any]) -> dict[str, Any]:
     return bruto
 
 
+def _cargas_do_arquivo(bruto: Any, construir) -> Any:
+    if isinstance(bruto, dict) and isinstance(bruto.get("cargas"), list):
+        bruto["cargas"] = [construir(CargaAplicada, c, f"cargas[{i}]") if isinstance(c, dict) else c
+                           for i, c in enumerate(bruto["cargas"])]
+    return bruto
+
+
 def construir_viga(dados: dict[str, Any], construir) -> Viga:
-    return construir(Viga, _geometria_do_arquivo(dados), "viga")
+    return construir(Viga, _cargas_do_arquivo(_geometria_do_arquivo(dados), construir), "viga")
 
 
 def construir_laje(dados: dict[str, Any], construir) -> Laje:
@@ -548,7 +570,7 @@ def construir_laje(dados: dict[str, Any], construir) -> Laje:
             bruto[campo] = tuple(bruto[campo])
     if isinstance(bruto, dict) and isinstance(bruto.get("marcas_nivel"), list):
         bruto["marcas_nivel"] = _pontos_do_arquivo(bruto["marcas_nivel"])
-    return construir(Laje, bruto, "laje")
+    return construir(Laje, _cargas_do_arquivo(bruto, construir), "laje")
 
 
 def construir_furo_viga(dados: dict[str, Any], construir) -> FuroViga:
@@ -702,6 +724,7 @@ def validar_viga(viga: Viga, base: str) -> list:
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: opção desconhecida ({getattr(viga, campo)})."))
     if not (_positivo(viga.b) and _positivo(viga.h)):
         p.append(Problema(ERRO, f"{base}.secao", f"{nome}: largura e altura devem ser maiores que zero."))
+    p.extend(problemas_das_cargas(viga, base, nome))
     for campo in ("dfs", "excentricidade"):
         if not _finito(getattr(viga, campo)):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: valor numérico inválido."))
@@ -756,6 +779,26 @@ def validar_geometria_viga(viga: Viga, base: str) -> list:
     return [Problema(ERRO, f"{base}.pontos", f"{nome}: {m}.") for m in pg.problemas_polilinha(viga.pontos)]
 
 
+def problemas_das_cargas(obj: Any, base: str, nome: str) -> list:
+    """K.4a: natureza conhecida e valor finito. Valor negativo é aceito (sucção, alívio), com aviso."""
+    from estructo.modelo import AVISO, ERRO, Problema
+    p: list = []
+    for i, c in enumerate(getattr(obj, "cargas", []) or []):
+        if not isinstance(c, CargaAplicada):
+            p.append(Problema(ERRO, f"{base}.cargas[{i}]", f"{nome}: carga inválida."))
+            continue
+        if _fora_da_lista(c.natureza, NATUREZAS_CARGA):
+            p.append(Problema(ERRO, f"{base}.cargas[{i}].natureza", f"{nome}: natureza de carga desconhecida "
+                                                                      f"({c.natureza})."))
+        if not _finito(c.valor):
+            p.append(Problema(ERRO, f"{base}.cargas[{i}].valor", f"{nome}: valor de carga inválido."))
+        elif c.valor < 0:
+            p.append(Problema(AVISO, f"{base}.cargas[{i}].valor", f"{nome}: carga negativa (para cima)."))
+        if c.origem is not None and not isinstance(c.origem, dict):
+            p.append(Problema(ERRO, f"{base}.cargas[{i}].origem", f"{nome}: origem da carga inválida."))
+    return p
+
+
 def validar_laje(laje: Laje, base: str) -> list:
     from estructo.modelo import AVISO, ERRO, Problema
     p: list = []
@@ -769,6 +812,7 @@ def validar_laje(laje: Laje, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.espessura", f"{nome}: espessura deve ser maior que zero."))
     if not _finito(laje.rebaixo):
         p.append(Problema(ERRO, f"{base}.rebaixo", f"{nome}: valor numérico inválido."))
+    p.extend(problemas_das_cargas(laje, base, nome))
     if laje.ponto_titulo is not None and not _pontos_validos([laje.ponto_titulo]):
         p.append(Problema(ERRO, f"{base}.ponto_titulo", f"{nome}: posição do título inválida."))
         return p

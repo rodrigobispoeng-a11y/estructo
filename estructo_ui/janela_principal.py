@@ -1041,6 +1041,10 @@ class JanelaPrincipal(QMainWindow):
         """Leva uma seleção feita no 3D à árvore (e por ela ao inspector e às outras vistas 3D)."""
         from PySide6.QtCore import QItemSelection, QItemSelectionModel
         ids = frozenset(ids)
+        if ids:                                      # outra seleção solta o ícone do plano de corte (revisão)
+            for v in self._vistas_3d():
+                if getattr(v, "icone_plano_escolhido", False):
+                    v.escolher_icone_plano(False)
         dados = {i: self._dado_do_elemento(i) for i in ids}
         self._fora_da_arvore = frozenset(i for i, d in dados.items() if d is None
                                          and self._elemento_fora_da_arvore(i) is not None)

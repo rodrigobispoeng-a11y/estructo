@@ -563,3 +563,32 @@ def test_plano_concluido_fica_so_o_contorno_e_o_icone_apaga(vista):
     assert vista.icone_plano_escolhido
     assert vista.excluir_plano()
     assert vista.cena.corte is None and not vista.plano_concluido and vista.plano_ligado() is None
+
+
+def test_medicao_3d_distancia_perpendicular_ponto_angulo_inclinacao(vista):
+    """Pedidos de 10/11/2026 (01h42–01h44). Oráculos à mão: face z = 3,24 (normal +z) sob o 2º clique de (1; 2; 0) →
+    pé (1; 2; 3,24), 324 cm; num vértice, a distância inclinada; ponto único em cm; ângulo de 90°; rampa −23 %."""
+    vista.carregar(_edificio())
+    vista.modos_medicao["Distância"].setChecked(True)
+    assert vista.modo_medicao == "Distância"
+    assert vista.registrar_ponto_medicao((1.0, 2.0, 0.0)) is None
+    m = vista.registrar_ponto_medicao((7.0, 9.0, 3.24), (0.0, 0.0, 1.0))
+    assert m.perpendicular and m.pontos[1] == pytest.approx((1.0, 2.0, 3.24)) and m.texto() == "324,0 cm ⟂"
+    vista.registrar_ponto_medicao((0.0, 0.0, 0.0))
+    m = vista.registrar_ponto_medicao((3.0, 4.0, 0.0), (0.0, 0.0, 1.0), vertice=True)
+    assert not m.perpendicular and m.texto() == "500,0 cm"
+    vista.modos_medicao["Ponto único"].setChecked(True)
+    assert not vista.modos_medicao["Distância"].isChecked()
+    assert vista.registrar_ponto_medicao((1.0, 2.0, 3.0)).texto() == "X 100,0 cm | Y 200,0 cm | Z 300,0 cm"
+    vista.modos_medicao["Ângulo"].setChecked(True)
+    for p in ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0)):
+        vista.registrar_ponto_medicao(p)
+    assert vista.registrar_ponto_medicao((0.0, 1.0, 0.0)).texto() == "90,00°"
+    vista.modos_medicao["Inclinação"].setChecked(True)
+    vista.registrar_ponto_medicao((0.0, 0.0, 1.15))
+    assert vista.registrar_ponto_medicao((3.0, 4.0, 0.0), vertice=True).texto().startswith("-23,0 %")
+    assert len(vista.medicoes) == 5
+    vista.definir_modo_medicao(None)
+    assert vista.modo_medicao is None and len(vista.medicoes) == 5     # concluir não apaga
+    vista.limpar_medicoes()
+    assert vista.medicoes == []

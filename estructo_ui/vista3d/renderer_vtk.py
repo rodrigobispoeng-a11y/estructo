@@ -248,6 +248,32 @@ class RendererVTK:
                       bool(c.GetParallelProjection()), float(np.radians(c.GetViewAngle())),
                       2 * float(c.GetParallelScale()))
 
+    def ponto_na_superficie(self, x: int, y: int):
+        """Medição 3D (10/11/2026): (ponto, normal da face, vértices do triângulo) sob o pixel, nas faces dos
+        elementos e das seções cortadas; None no vazio."""
+        from vtkmodules.vtkRenderingCore import vtkCellPicker
+        if self.janela is None:
+            return None
+        self.atualizar()
+        picker = vtkCellPicker()
+        picker.SetTolerance(0.0005)
+        picker.PickFromListOn()
+        for lote in (*self.lotes.values(), self.lote_transparente, self.lote_selecao, *self.lotes_corte):
+            if lote.solido is not None and lote.solido.GetVisibility():
+                picker.AddPickList(lote.solido)
+        if not picker.Pick(x, y, 0.0, self.ren) or picker.GetCellId() < 0:
+            return None
+        celula = picker.GetDataSet().GetCell(picker.GetCellId())
+        pts = celula.GetPoints()
+        vertices = [tuple(pts.GetPoint(i)) for i in range(pts.GetNumberOfPoints())]
+        return tuple(picker.GetPickPosition()), tuple(picker.GetPickNormal()), vertices
+
+    def ponto_na_tela(self, p) -> tuple[float, float]:
+        self.ren.SetWorldPoint(*p, 1.0)
+        self.ren.WorldToDisplay()
+        x, y, _ = self.ren.GetDisplayPoint()
+        return x, y
+
     def escolher(self, x: int, y: int, raio: int = RAIO_ESCOLHA) -> str | None:
         """Elemento sob o pixel (x, y) da janela (origem embaixo à esquerda, como no VTK), pelo buffer de IDs
         (`vtkHardwareSelector`): o desenho com uma cor por triângulo respeita o corte, o modo e o ocultar. Sem acerto

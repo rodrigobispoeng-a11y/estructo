@@ -6,6 +6,19 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — medição no 3D
+- Pedidos das 01h42 a 01h44: botão Medir na barra do 3D com quatro modos. Distância: do primeiro ponto (vértice ou
+  face) ao segundo; com o segundo clique numa face, vale o pé da perpendicular sobre o plano dela (marca "⟂"), e num
+  vértice a distância inclinada. Ponto único: coordenadas em cm. Ângulo: vértice e um ponto em cada lado, com o arco.
+  Inclinação: Δz sobre a horizontal, em % (negativa quando desce) e graus; "vertical" quando não há horizontal.
+  Magnetismo nos vértices a 10 px. Medições ficam até Limpar; Concluir sai do modo. Magenta da paleta, valores em cm
+  com vírgula. Geometria em `estructo/geometria/medicao3d.py` (sem Qt).
+- Testes: `tests/test_medicao3d.py` (oráculos à mão) e `tests/test_vista3d_widget.py`; o clique real (pelo
+  `vtkCellPicker`) foi conferido na captura `docs/capturas/J-medicao-3d.png` (Xvfb).
+- Revisão do plano de corte: outra seleção solta o ícone escolhido (o Delete não apaga o plano por engano); o ícone
+  escolhido muda o texto ("Corte · Delete apaga"), não só a cor; o contorno do plano concluído é refeito ao recarregar
+  e ao trocar o modo.
+
 ## 10/11/2026 — plano de corte transparente, Concluir e apagar pelo ícone
 - Pedido das 01h39: em edição o plano é uma lâmina âmbar transparente com borda amarela (sem a caixa em volta);
   Corte › Concluir plano (ou Enter na vista) tira a lâmina e o manipulador e deixa só o contorno fino do plano na

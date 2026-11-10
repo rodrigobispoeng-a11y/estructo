@@ -594,3 +594,28 @@ def test_medicao_3d_distancia_perpendicular_ponto_angulo_inclinacao(vista):
     assert not vista.atalho_esc_medicao.isEnabled()
     vista.limpar_medicoes()
     assert vista.medicoes == []
+
+
+def test_vista_escondida_nao_refaz_lotes_e_desenha_ao_aparecer(qtbot):
+    """J.7 (latência do G05A): vista na tela atrás de outra aba (a Estrutura 3D com o modelador aberto) recebe a
+    diferença na cena, mas não refaz lotes nem desenha; ao aparecer, sai tudo em dia."""
+    v = Vista3D()
+    qtbot.addWidget(v)
+    e = _edificio()
+    v.carregar(e)
+    v.desenhar_agora()                  # o quadro da carga sai antes
+    v.na_tela = True                    # simula a vista com OpenGL na tela (o teste roda sem)
+    assert v.escondida()                # nunca mostrada
+    tipo = sorted(e.pavimentos, key=lambda p: p.cota)[1]
+    dif = cm.criar(e, Viga("V2", b=0.14, h=0.4, pontos=[(0.0, 1.0), (4.0, 1.0)]), pavimento_id=tipo.id)
+    cm.aplicar(e, dif)
+    v.aplicar(dif)
+    assert any(p.elemento_id == dif.criados[0].id for p in v.cena.prismas())        # a cena está em dia
+    assert any(lote.sujo for lote in v.renderer.lotes.values())                    # o desenho espera
+    assert not v._quadro_pendente
+    v.show()
+    qtbot.waitExposed(v)
+    assert not v.escondida()
+    assert not any(lote.sujo for lote in v.renderer.lotes.values())
+    v.na_tela = False
+    v.fechar()

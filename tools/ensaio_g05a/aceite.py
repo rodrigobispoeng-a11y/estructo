@@ -114,6 +114,8 @@ def divergencias(j, ed, pilar_editado=None) -> list[str]:
         errados = [k for k in set(mostrado) & set(esperado) if list(mostrado[k]) != list(esperado[k])]
         if errados:
             achados.append(f"3D ({v.objectName()}): geometria diferente em {len(errados)} elemento(s)")
+        if not v.escondida() and any(lote.sujo for lote in v.renderer.lotes.values()):
+            achados.append(f"3D ({v.objectName()}): vista visível com desenho atrasado")
     plantas = j._plantas()
     if not plantas:
         achados.append("Planta: nenhuma planta aberta")
@@ -156,11 +158,28 @@ def _janela(ed, largura: int, altura: int):
     j.definir_arranjo("Planta, 3D e elevação")
     j.abrir_editor(j.vista_principal.alvo)
     j.barra_topo.pavimento.setCurrentIndex(j.barra_topo.pavimento.findData(ed.pavimentos[1].id))
+    # J.7 (rodada 6): a janela aparece de verdade, em largura × altura, como o usuário a vê; cada vista 3D fica no
+    # tamanho que o arranjo dá a ela, e a que está atrás de outra aba (a Estrutura 3D, com o modelador aberto) só
+    # desenha quando aparecer. Sem OpenGL na tela (contêiner), as vistas desenham fora da tela em largura × altura.
+    from PySide6.QtTest import QTest
+    j.resize(largura, altura)
+    j.show()
+    QTest.qWaitForWindowExposed(j)
     vistas = j._vistas_3d()
     for v in vistas:
-        v.janela.SetSize(largura, altura)
+        if not v.na_tela:
+            v.janela.SetSize(largura, altura)
         v.desenhar_agora()
     return j, vistas
+
+
+def _tamanhos(vistas) -> list[dict]:
+    return [{"vista": _nome_da_vista(v), "visivel": not v.escondida(), "tamanho": list(v.janela.GetSize())}
+            for v in vistas]
+
+
+def _nome_da_vista(v) -> str:
+    return "Estrutura 3D" if type(v.parent()).__name__ == "VistaPrincipal" else "modelador"
 
 
 def _esperar(j) -> None:
@@ -184,7 +203,9 @@ def _secao_pelo_painel(j, ed, pilar, b: float) -> None:
 
 
 def executar(repeticoes: int = 20, largura: int = 1600, altura: int = 900) -> dict:
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    if sys.platform != "win32":
+        # sem tela no contêiner; no Windows (hardware de referência) a janela abre de verdade, com OpenGL (rodada 6)
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
     from estructo.modelo import comandos as cm
@@ -262,6 +283,7 @@ def executar(repeticoes: int = 20, largura: int = 1600, altura: int = 900) -> di
         j.pilha_configuracoes.undo()
     registrar("Ctrl+Z das configurações até o fim", alvo)
     mem = memoria()
+    tamanhos = _tamanhos(vistas)
     for v in j._vistas_3d():
         v.fechar()
     j.deleteLater()      # sem close(): ele perguntaria "Salvar alterações?" e gravaria o layout do usuário
@@ -269,7 +291,7 @@ def executar(repeticoes: int = 20, largura: int = 1600, altura: int = 900) -> di
 
     resultado = {"maquina": {"sistema": platform.platform(), "processador": platform.processor(),
                              "python": platform.python_version()},
-                 "janela": [largura, altura], "vistas": len(vistas), "memoria": mem, "passos": passos,
+                 "janela": [largura, altura], "vistas": len(vistas), "tamanhos": tamanhos, "memoria": mem, "passos": passos,
                  "cenarios": {}}
     for chave in LIMITES_MS:
         est = estatisticas(tempos[chave])
@@ -283,8 +305,12 @@ def executar(repeticoes: int = 20, largura: int = 1600, altura: int = 900) -> di
 def relatorio(r: dict) -> str:
     linhas = ["# Aceite do G05A: ensaio do cenário da 5.3 (J.7)", "",
               f"Máquina: {r['maquina']['sistema']} · {r['maquina']['processador']} · Python {r['maquina']['python']}",
-              f"{r['vistas']} vistas 3D abertas (Estrutura 3D, 3D e Elevação do modelador) em {r['janela'][0]} × "
-              f"{r['janela'][1]}, com a planta. Memória: {r['memoria'] or 'psutil ausente'}.", "",
+              f"Janela em {r['janela'][0]} × {r['janela'][1]}, arranjo planta, 3D e elevação, com "
+              f"{r['vistas']} vistas 3D abertas: "
+              + "; ".join(f"{t['vista']} {t['tamanho'][0]} × {t['tamanho'][1]}"
+                          f"{'' if t['visivel'] else ' (escondida atrás de outra aba: desenha ao aparecer)'}"
+                          for t in r.get("tamanhos", []))
+              + f". Memória: {r['memoria'] or 'psutil ausente'}.", "",
               "## Divergências entre planta, 3D, árvore e inspector", "",
               "| Passo | Pilares | Vigas | Lajes | Repetições | Prismas | Ações no Ctrl+Z | Divergências |",
               "|---|---|---|---|---|---|---|---|"]

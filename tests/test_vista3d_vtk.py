@@ -36,6 +36,17 @@ def test_malha_da_caixa():
     assert _volume(malha_de_prismas([q])) == pytest.approx(0.24)
 
 
+def test_malha_guardada_pelos_mesmos_prismas_e_refeita_com_outros():
+    """J.7: as vistas 3D abertas pedem a mesma malha; prismas novos (mesmo iguais) refazem, e a conta não muda."""
+    p = Prisma("a", "e", "Pilar", "pav", 1, ((0, 0), (0.2, 0), (0.2, 0.4), (0, 0.4)), z0=0.0, z1=3.0)
+    q = Prisma("b", "f", "Pilar", "pav", 1, ((1, 0), (1.2, 0), (1.2, 0.4), (1, 0.4)), z0=0.0, z1=3.0)
+    m = malha_de_prismas([p, q])
+    assert malha_de_prismas([p, q]) is m
+    assert malha_de_prismas([q, p]) is not m and _volume(malha_de_prismas([q, p])) == pytest.approx(0.48)
+    r = Prisma("b", "f", "Pilar", "pav", 1, ((1, 0), (1.5, 0), (1.5, 0.4), (1, 0.4)), z0=0.0, z1=3.0)
+    assert _volume(malha_de_prismas([p, r])) == pytest.approx(0.24 + 0.6)     # 0,2·0,4·3 + 0,5·0,4·3
+
+
 def test_malha_da_laje_com_furo_e_varios_prismas():
     laje = Prisma("l", "L1", "Laje", "pav", 1, ((0, 0), (5, 0), (5, 4), (0, 4)),
                   furos=(((1, 1), (2, 1), (2, 2), (1, 2)),), z0=2.88, z1=3.0)

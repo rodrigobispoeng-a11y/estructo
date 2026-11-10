@@ -756,4 +756,26 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   todos os conjuntos de rigidez (substitui o redutor do conjunto). Valor 1 desliga.
   Se o TQS usa valor fixo (e em que unidade) fica a conferir no CT-C (D-18).
 - Resolve com: CT-C5 (P11) e CT-C contra o TQS (P16).
+- CONFIRMADO pelo Eng. Rodrigo em 10/11/2026 17h50 ("concordo"): o "inércia lateral fixa = 10" do P16 lido como
+  multiplicador, e o cruzamento de vigas sem apoio declarado não parte o vão da mesa. O CT-C ainda confere contra o
+  TQS.
+
+## D-54 — Pilar poligonal e canto em L no pórtico (hipóteses adotadas)
+- Data: 10/11/2026. Item: K.2c (`estructo/analitico/portico.py`, `estructo/geometria/secoes.propriedades_poligono`).
+- Pilar com polígono no lance (`LancePilar.poligono`): área, centroide e inércias exatas pelo polígono, nos eixos
+  locais do pilar (y local na direção do ângulo do pilar, z local perpendicular em planta), com Iyz e o ângulo dos
+  eixos principais registrados na seção. Convenção do ângulo: o eixo principal mais próximo do y local
+  (|θ| ≤ 45°, θ = ½·atan(−2·Iyz/(Iy − Iz)); ±45° quando Iy ≈ Iz, com o sinal de −Iyz). O nó fica no centroide.
+- Torção (especificação 4.2): polígono de lados ortogonais decomposto em retângulos por faixas nas duas direções;
+  J = soma dos J de retângulo de cada faixa, adotada a menor das duas decomposições (a favor da segurança, menor
+  rigidez à torção). Marcado aproximado quando há mais de um retângulo. Polígono com lado inclinado é erro
+  (K2-SECAO) até a integração numérica do G04.
+- Pilar com forma "Em L", "Em U", "Circular" ou "Perfil" sem polígono em todos os lances continua erro (K2-SECAO).
+- Canto em L de vigas desenhado face a face, sem pilar: quando as retas dos trechos das pontas se cortam com ângulo
+  de pelo menos 30° e a até meia largura da outra viga de cada ponta, há encontro em L no ponto de corte (mesmo que
+  o par já tenha outro encontro, desde que distante); cada viga tem nó na sua ponta e um elo rígido liga os dois
+  nós. Vigas quase colineares com folga não viram canto. Sem escolha de apoio, contínuo (D-51).
+- Limite conhecido: a tolerância de meia largura só cobre o canto a 90°; canto oblíquo desenhado até a face fica a
+  b/(2·sen α) do corte e não é detectado (K.2d).
+- Resolve com: CT-C contra o TQS (pilar poligonal) e o Eng. Rodrigo confirma o canto em L.
 

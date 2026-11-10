@@ -26,7 +26,7 @@ from estructo.analitico.portico import (ROTULA_Y, _abscissa, _acumulados, _eixo_
                                         _ponto_em)
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
-from estructo.geometria.solidos import retangulo_pilar
+from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.elementos import plantas_do_pilar
 
@@ -133,11 +133,11 @@ class _Gerador:
             if lance is None:
                 self.aviso("K3-SEM-ORIGEM", f"{pilar.nome}: sem lance na planta de referência, fora da grelha", pilar.id)
                 continue
-            if p.forma != "Retangular" or lance.poligono:
+            if p.forma != "Retangular" and not lance.poligono:
                 self.erro("K3-SECAO", f"{pilar.nome}: seção {p.forma} ainda sem contorno no gerador (MODELO-ANALITICO "
                           "11)", pilar.id)
                 continue
-            poli = list(retangulo_pilar(p.x, p.y, lance.b, lance.h, p.angulo, p.insercao))
+            poli = list(contorno_do_pilar(p, lance))
             self.pilares.append((pilar, poli, pg.centroide(poli)))
 
     def nascendo(self, pilar) -> None:
@@ -225,7 +225,7 @@ class _Gerador:
             lance = p.lance(self.pav.id)
             if lance is None:
                 continue
-            c = pg.centroide(list(retangulo_pilar(p.x, p.y, lance.b, lance.h, p.angulo, p.insercao)))
+            c = pg.centroide(list(contorno_do_pilar(p, lance)))
             for v, r, eixo in self.vigas:
                 s = _abscissa(eixo, c)
                 if math.dist(_ponto_em(eixo, s), c) <= r.b / 2 + 1e-3:
@@ -401,8 +401,8 @@ class _Gerador:
             ids = sorted({self.no_de_estacao.get((v.id, ct.arred(s))) for v, s, _e in nos} - {None})
             if len(ids) == 2:
                 a, b = ids
-                origem = tuple(sorted(ct.OrigemAnalitica(v.id, v.revisao, "trecho_rigido", None, self.k, 1,
-                                                         "encontro_vigas") for v, _s, _e in nos))
+                origem = tuple(sorted((ct.OrigemAnalitica(v.id, v.revisao, "trecho_rigido", None, self.k, 1,
+                                                          "encontro_vigas") for v, _s, _e in nos), key=_chave_origem))
                 ident = ct.id_curto("B", "elo_rigido", a, b)
                 self.barras.append(ct.BarraAnalitica(ident, "elo_rigido", a, b, (0.0, 0.0, 1.0), "", "",
                                                      self.p("P17_formulacao"), LIVRE, LIVRE, None, None, None, None,

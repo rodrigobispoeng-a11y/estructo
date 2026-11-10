@@ -6,6 +6,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — K.2c pilar poligonal e canto em L de vigas no pórtico e na grelha
+- `estructo/geometria/secoes.propriedades_poligono`: área, centroide e inércias exatas (Green); J pela soma de
+  retângulos da decomposição em faixas (a menor das duas direções, especificação 4.2), marcado aproximado quando há
+  mais de um retângulo; lado inclinado devolve None (erro K2-SECAO no pórtico; a grelha usa só o contorno). `retangulos_ortogonais` faz a
+  decomposição.
+- `portico.py`: pilar com polígono em todos os lances usa a seção poligonal nos eixos locais, nó no centroide, Iyz e
+  ângulo principal (eixo mais próximo do y local). Canto em L de vigas face a face sem pilar vira encontro com elo
+  rígido (ângulo ≥ 30°, retas cortando a até meia largura da outra viga). `grelha.py` usa o mesmo contorno do pilar.
+- Testes: 8 novos no pórtico (retângulo poligonal igual ao retangular, L com oráculo manual de A, centroide, Iyz,
+  θ e J; girado a 30°; lado inclinado; L sem polígono; canto em L; quase colinear com folga; canto com outro encontro)
+  e 2 na grelha. Hipóteses em D-54; D-53 confirmada pelo Eng. Rodrigo.
+- Revisor rodada 1 REPROVADO: canto em L quebrava a grelha (ordenação de OrigemAnalitica) e J de Saint-Venant
+  contrariava a especificação 4.2. Corrigidos, com os itens não bloqueantes (regra dos 30°, canto com outro encontro,
+  convenção do ângulo, teste girado, oráculo de J independente).
+- Pendências no K.2d: juntas e corpos, pilares Em L/U/Circular/Perfil sem polígono, mecanismo por rótulas,
+  diafragma mestre–escravo.
+
 ## 10/11/2026 — K.2b seção T e diafragma no pórtico
 - O K.2b foi dividido: este item faz P11 e P16; corpos e juntas, pilar não retangular, canto em L face a face, mecanismo
   por rótulas e o diafragma mestre–escravo foram para o K.2c.

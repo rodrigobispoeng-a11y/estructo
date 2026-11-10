@@ -150,3 +150,58 @@ def viga_com_mesas(bw: float, h: float, b_esq: float, hf_esq: float, b_dir: floa
     a, yc, zc, iy, iz, iyz = _poligono(v)
     j = j_retangulo(bw, h) + sum(j_retangulo(b, hf) for b, hf in abas if b > 0)
     return Propriedades(a, yc, zc, iy, iz, 0.0 if abs(iyz) < 1e-15 else iyz, j, True)
+
+
+
+def retangulos_ortogonais(vertices: list[tuple[float, float]], direcao: str) -> list[tuple[float, float]] | None:
+    """Decomposição de um polígono ortogonal (lados paralelos aos eixos y e z) em retângulos por faixas na direção
+    dada ("y": faixas horizontais, cortes em z; "z": faixas verticais, cortes em y), juntando os de mesma faixa
+    transversal que se sucedem. Devolve [(lado1, lado2)] ou None se algum lado for inclinado."""
+    v = [tuple(map(float, q)) for q in vertices]
+    escala = max(max(abs(a) for q in v for a in q), 1e-9)
+    for (y0, z0), (y1, z1) in zip(v, v[1:] + v[:1]):
+        if abs(y1 - y0) > 1e-9 * escala and abs(z1 - z0) > 1e-9 * escala:
+            return None
+    k_corte, k_faixa = (1, 0) if direcao == "y" else (0, 1)
+    cortes = sorted({round(q[k_corte], 12) for q in v})
+    abertos: dict[tuple[float, float], list[float]] = {}     # intervalo na faixa → [início, fim] no corte
+    saida = []
+    for c0, c1 in zip(cortes, cortes[1:]):
+        meio = (c0 + c1) / 2
+        xs = []
+        for a, b in zip(v, v[1:] + v[:1]):
+            if (a[k_corte] - meio) * (b[k_corte] - meio) < 0 and abs(a[k_faixa] - b[k_faixa]) <= 1e-9 * escala:
+                xs.append(a[k_faixa])
+        xs.sort()
+        intervalos = {(round(xs[i], 12), round(xs[i + 1], 12)) for i in range(0, len(xs) - 1, 2)}
+        for chave in list(abertos):
+            if chave not in intervalos:
+                ini, fim = abertos.pop(chave)
+                saida.append((chave[1] - chave[0], fim - ini))
+        for chave in intervalos:
+            if chave in abertos:
+                abertos[chave][1] = c1
+            else:
+                abertos[chave] = [c0, c1]
+    for chave, (ini, fim) in abertos.items():
+        saida.append((chave[1] - chave[0], fim - ini))
+    return saida
+
+
+def propriedades_poligono(vertices: list[tuple[float, float]]) -> Propriedades | None:
+    """Seção poligonal (pilar poligonal, K.2c), vértices (y, z) em eixos locais. Área, centroide e inércias exatas pelo
+    polígono (Green). J pela regra da especificação (MODELO-ANALITICO 4.2): soma dos retângulos, cada um com o
+    coeficiente de Saint-Venant da sua relação de lados (`j_retangulo`); o polígono tem de ser ortogonal, decomposto em
+    faixas nas duas direções, e vale o menor dos dois J. Polígono com lado inclinado: None (sem regra até a integração
+    numérica do G04)."""
+    if len(vertices) < 3:
+        raise SecaoInvalida("polígono com menos de 3 vértices")
+    a, yc, zc, iy, iz, iyz = _poligono([tuple(map(float, v)) for v in vertices])
+    if a <= 1e-12:
+        raise SecaoInvalida("polígono sem área")
+    decomposicoes = [retangulos_ortogonais(vertices, d) for d in ("y", "z")]
+    if decomposicoes[0] is None:
+        return None
+    j = min(sum(j_retangulo(l1, l2) for l1, l2 in r) for r in decomposicoes)
+    unico = len(decomposicoes[0]) == 1
+    return Propriedades(a, yc, zc, iy, iz, 0.0 if abs(iyz) <= 1e-12 * (iy + iz) else iyz, j, not unico)

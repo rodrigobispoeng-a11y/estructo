@@ -448,6 +448,9 @@ ETAPAS = ETAPAS + (
                                         palavras=("pranchas", "formato", "folha")),
                                      _g("ferramentas.listagens", "Editor de listagens", "listagem",
                                         palavras=("relatório", "tabela")))),
+            # pedido de 10/11/2026 05h01: botão para medir distâncias (na planta de trabalho; sem planta, no 3D)
+            GrupoRibbon("Medir", (_g("ferramentas.medir", "Medir distância", "distancia",
+                                     palavras=("distância", "medida", "régua", "cota")),)),
             GrupoRibbon("Modelos de desenho", (_g("ferramentas.carimbos", "Carimbos", "carimbo",
                                                   palavras=("selo", "legenda", "prancha")),
                                                _g("ferramentas.notas", "Notas", "notas",

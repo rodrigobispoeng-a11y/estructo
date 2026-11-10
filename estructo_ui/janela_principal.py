@@ -1833,6 +1833,22 @@ class JanelaPrincipal(QMainWindow):
         atual = self.abas_centrais.currentWidget()
         return next((p for p in plantas if atual is not None and atual.isAncestorOf(p)), plantas[0] if plantas else None)
 
+    def medir_distancia(self) -> bool:
+        """Ferramentas > Medir distância (pedido de 10/11/2026 05h01): liga o Medir da planta de trabalho (dois pontos,
+        com os snaps); sem planta aberta, a medição de distância da vista 3D."""
+        planta = self._planta_de_trabalho()
+        if planta is not None:
+            planta.botao_medir.setChecked(True)
+            self.statusBar().showMessage("Medir: clique os dois pontos na planta (Esc cancela)", 6000)
+            return True
+        vista = next(iter(self._vistas_3d()), None)
+        if vista is not None:
+            vista.modos_medicao["Distância"].setChecked(True)
+            self.statusBar().showMessage("Medir: clique os dois pontos no 3D (Esc conclui)", 6000)
+            return True
+        self.statusBar().showMessage("Abra um edifício para medir", 4000)
+        return False
+
     def mover_selecao(self) -> bool:
         """F4 (ou M+Enter): Mover a seleção por ponto base e destino. No lançamento do pilar, o F4 gira 90°."""
         if any(p.lancamento is not None for p in self._plantas()):
@@ -3249,6 +3265,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("pilares.renumerar", lambda: self.renumerar("Pilar"))
         r.definir_acao("vigas.apoios", self.iniciar_apoios)
         r.definir_acao("editar.mover", self.mover_selecao)
+        r.definir_acao("ferramentas.medir", self.medir_distancia)
         r.definir_acao("lajes.bordo", self.iniciar_bordo)
         r.definir_acao("modelagem.abertura", self.iniciar_abertura)
         r.definir_acao("editar.copiar", self.copiar_selecao)

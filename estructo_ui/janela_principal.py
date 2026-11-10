@@ -1852,7 +1852,7 @@ class JanelaPrincipal(QMainWindow):
         if e is None or not ids or caixa is None:
             return False
         try:
-            dif = cm.estender(e, ids, caixa, b[0] - a[0], b[1] - a[1])
+            dif = cm.estender(e, ids, caixa, b[0] - a[0], b[1] - a[1], planta.pavimento_ativo or "")
         except cm.ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             return False

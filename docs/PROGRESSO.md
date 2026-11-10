@@ -16,7 +16,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   `estender.svg`.
 - Testes: `tests/test_estender.py` (vértices calculados à mão, elemento só cruzado, recusa e o fluxo na planta com a
   caixa, o F12 e o desfazer). Captura `docs/capturas/J-estender.png` (prévia esticando o lado direito).
-- Cotas: ainda não há cota gravada na planta; quando houver, entra no Estender pelos pontos, como os desenhos.
+- Cotas: ainda não há cota gravada na planta; quando houver, entra no Estender pelos pontos, como os desenhos. As
+  formas da aba Desenho (linha, retângulo, círculo) são linhas de construção temporárias e ficam de fora.
+- Revisão (reprovada na 1ª rodada, um maior): o pilar só anda se a seção na planta cruza a caixa (antes andava todo
+  pilar da seleção), e as pontas de viga e bordo dentro da seção do pilar movido andam junto (o apoio não se solta,
+  mesmo com a caixa só na borda da seção). A caixa vale só para a seleção que ela fez (outra seleção, Ctrl+caixa ou
+  repetir o comando pedem outra caixa). A prévia usa a mesma tolerância do domínio. Testes novos: pilar fora da
+  caixa, pilar cruzado na borda, furo, abertura, bordo, laje só com título; os dois cliques abrem o painel de
+  Propriedades.
 - Ajuste de testes de tela: o clique em (7; 12) no eixo C caía no título da L7, que agora escolhe a laje; o teste
   clica em x = 9. O clique no furo da L6 foi para (6,65; 3,0), longe do título e da marca de nível.
 

@@ -316,26 +316,55 @@ def _na_caixa(p, caixa) -> bool:
     return x0 - pg.TOL <= p[0] <= x1 + pg.TOL and y0 - pg.TOL <= p[1] <= y1 + pg.TOL
 
 
-def estender(edificio, ids: Iterable[str], caixa, dx: float, dy: float) -> Diferenca:
+def _cruza_caixa(poligono, caixa) -> bool:
+    """O polígono toca a caixa: um vértice dentro dela, um canto dela dentro do polígono ou dois lados se tocando."""
+    x0, y0, x1, y1 = caixa
+    cantos = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    if any(_na_caixa(p, caixa) for p in poligono) or any(pg.ponto_no_poligono(c, poligono) != pg.FORA for c in cantos):
+        return True
+    lados = list(zip(poligono, list(poligono[1:]) + [poligono[0]]))
+    return any(pg.segmentos_se_tocam(a, b, c, d) for a, b in lados for c, d in zip(cantos, cantos[1:] + cantos[:1]))
+
+
+def estender(edificio, ids: Iterable[str], caixa, dx: float, dy: float, pavimento_id: str = "") -> Diferenca:
     """Estender (stretch, pedido de 10/11/2026 00h00): `ids` é a seleção feita pela caixa de cruzamento `caixa`
-    (xmin, ymin, xmax, ymax, m). Os pilares cruzados andam inteiros; nas vigas, lajes (contorno e furos), aberturas,
-    bordos, eixos e desenhos andam só os vértices dentro da caixa (todos dentro: o elemento anda inteiro). Elemento
-    só cruzado por um lado, sem vértice dentro, fica. Recusa trecho sem comprimento ou polígono inválido."""
+    (xmin, ymin, xmax, ymax, m) na planta `pavimento_id`. O pilar cuja seção (nesta planta) cruza a caixa anda
+    inteiro, e as pontas de viga e de bordo dentro da seção dele andam junto (o apoio não se solta). Nas vigas, lajes
+    (contorno e furos), aberturas, bordos, eixos e desenhos andam os vértices dentro da caixa (todos dentro: o elemento
+    anda inteiro). Elemento da seleção que não cruza a caixa fica. Recusa trecho sem comprimento ou polígono inválido."""
+    from estructo.geometria.solidos import contorno_do_pilar
     x0, x1 = sorted((float(caixa[0]), float(caixa[2])))
     y0, y1 = sorted((float(caixa[1]), float(caixa[3])))
     caixa = (x0, y0, x1, y1)
+    ids = list(dict.fromkeys(ids))
+    secoes = []                                         # seções (antes) dos pilares que andam
+    for ident in ids:
+        tipo, _, _, obj = localizar(edificio, ident)
+        if isinstance(obj, el.Pilar):
+            lance = obj.lance(pavimento_id) or (obj.lances[0] if obj.lances else None)
+            secao = list(contorno_do_pilar(obj, lance)) if lance is not None else [(obj.x, obj.y)]
+            if (_cruza_caixa(secao, caixa) if len(secao) >= 3 else _na_caixa(secao[0], caixa)):
+                secoes.append(secao)
 
-    def esticar(pontos):
-        return [(x + dx, y + dy) if _na_caixa((x, y), caixa) else (x, y) for x, y in pontos]
+    def no_pilar(p) -> bool:
+        return any(pg.ponto_no_poligono(p, s) != pg.FORA if len(s) >= 3 else math.dist(p, s[0]) <= pg.TOL
+                   for s in secoes)
+
+    def esticar(pontos, com_pilares: bool = False):
+        return [(x + dx, y + dy) if _na_caixa((x, y), caixa) or (com_pilares and no_pilar((x, y))) else (x, y)
+                for x, y in pontos]
 
     alterados = []
-    for ident in dict.fromkeys(ids):
+    for ident in ids:
         tipo, pav_id, _, obj = localizar(edificio, ident)
         depois = copy.deepcopy(obj)
         if isinstance(obj, el.Pilar):
-            _transladar(depois, dx, dy)
+            lance = obj.lance(pavimento_id) or (obj.lances[0] if obj.lances else None)
+            secao = list(contorno_do_pilar(obj, lance)) if lance is not None else [(obj.x, obj.y)]
+            if secao in secoes:
+                _transladar(depois, dx, dy)
         elif isinstance(obj, (el.Viga, el.FechamentoBordo, el.Eixo, el.DesenhoPlanta)):
-            depois.pontos = esticar(obj.pontos)
+            depois.pontos = esticar(obj.pontos, isinstance(obj, (el.Viga, el.FechamentoBordo)))
             if isinstance(obj, (el.Viga, el.FechamentoBordo)) and any(
                     math.dist(a, b) <= pg.TOL for a, b in zip(depois.pontos, depois.pontos[1:])):
                 raise ComandoRecusado(f"{obj.nome}: um trecho ficaria sem comprimento")

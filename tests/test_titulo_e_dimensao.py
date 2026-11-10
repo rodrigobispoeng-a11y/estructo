@@ -118,6 +118,15 @@ def test_dois_cliques_no_titulo_pedem_as_propriedades_do_elemento(janela_planta,
         qtbot.mouseDClick(planta.canvas.viewport(), Qt.MouseButton.LeftButton,
                           pos=_pixel(planta, _centro_cena(titulo)).toPoint())
     assert sinal.args == [v1.id]
+    assert not janela.painel_propriedades.isHidden()        # o fim do caminho: o painel de Propriedades aberto
+
+
+def test_dois_cliques_abrem_o_painel_de_propriedades_escondido(janela_planta):  # noqa: F811
+    janela, planta, ed, tipo = janela_planta
+    v1 = _v1(tipo)
+    janela.painel_propriedades.hide()
+    planta.duploClique.emit(v1.id)
+    assert not janela.painel_propriedades.isHidden()
 
 
 def test_circulo_do_desnivel_acompanha_a_dimensao(janela_planta):  # noqa: F811

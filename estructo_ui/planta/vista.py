@@ -596,6 +596,7 @@ class VistaPlanta(QWidget):
         self.fase_laje = "vazio"                      # J.2e: "vazio" (escolher) ou "titulo" (posicionar o título)
         self.moveis: list = []                        # J.2d: contornos que acompanham o cursor (Mover, Colar)
         self.caixa_cruzamento: tuple | None = None    # Estender: a última caixa da direita para a esquerda (m)
+        self.ids_da_caixa: frozenset = frozenset()    # o que essa caixa pegou: outra seleção invalida a caixa
         self.base_moveis: tuple[float, float] | None = None
         self._escala = 40.0
         self.escala_vista = pl.ESCALA_VISTA_PADRAO     # N de 1:N: tamanho das anotações (hipótese D-32)
@@ -2317,6 +2318,7 @@ class VistaPlanta(QWidget):
                 self.base = self.base_moveis = ponto
             else:
                 a, caixa = self.base, self.caixa_cruzamento
+                self.caixa_cruzamento = None            # repetir pede outra caixa (os vértices já saíram dela)
                 self.ativar_selecionar()
                 self.estenderPedido.emit(a, ponto, caixa)
                 return
@@ -2845,8 +2847,9 @@ class VistaPlanta(QWidget):
     def iniciar_estender(self) -> bool:
         """F12 ou S+Enter (pedido de 10/11/2026): com a seleção feita pela caixa da direita para a esquerda, ponto base
         e destino; os vértices dentro da caixa andam (os pilares inteiros). False sem a caixa de cruzamento."""
-        if not self.elementos_escolhidos() or self.caixa_cruzamento is None:
-            return False
+        escolhidos = self.elementos_escolhidos()
+        if not escolhidos or self.caixa_cruzamento is None or not escolhidos <= self.ids_da_caixa:
+            return False                                # sem caixa, ou a seleção mudou por outra via
         caixa = self.caixa_cruzamento
         self._iniciar_comando_de_ponto("estender")
         self.caixa_cruzamento = caixa
@@ -2976,8 +2979,9 @@ class VistaPlanta(QWidget):
         elif self.comando == "estender" and self.base_moveis is not None and self.ponto_cursor is not None:
             dx, dy = self.ponto_cursor[0] - self.base_moveis[0], self.ponto_cursor[1] - self.base_moveis[1]
             x0, y0, x1, y1 = self.caixa_cruzamento
+            t = 1e-6                                    # a mesma tolerância do domínio (pg.TOL)
             for c in self.moveis:                       # só os vértices dentro da caixa andam
-                caminho.addPolygon(QPolygonF([QPointF(x + dx, y + dy) if x0 <= x <= x1 and y0 <= y <= y1
+                caminho.addPolygon(QPolygonF([QPointF(x + dx, y + dy) if x0 - t <= x <= x1 + t and y0 - t <= y <= y1 + t
                                               else QPointF(x, y) for x, y in c]))
                 caminho.closeSubpath()
         self.previa.setPath(caminho)
@@ -3086,9 +3090,12 @@ class VistaPlanta(QWidget):
         retangulo, janela = self._retangulo_da_caixa(pos)
         self._caixa = None
         self.caixa_selecao.setVisible(False)
-        self.caixa_cruzamento = None if janela else (retangulo.left(), retangulo.top(), retangulo.right(),
-                                                     retangulo.bottom())
-        self.caixaSelecionou.emit(self.elementos_na_caixa(retangulo, janela), aditivo)
+        pegos = self.elementos_na_caixa(retangulo, janela)
+        # Estender: só a caixa de cruzamento sem Ctrl vale (com Ctrl a seleção soma o que outra caixa pegou)
+        self.caixa_cruzamento = None if janela or aditivo else (retangulo.left(), retangulo.top(), retangulo.right(),
+                                                                retangulo.bottom())
+        self.ids_da_caixa = frozenset(pegos)
+        self.caixaSelecionou.emit(pegos, aditivo)
 
     def elementos_na_caixa(self, retangulo: QRectF, janela: bool) -> list[str]:
         """IDs dos elementos do pavimento ativo 100 % dentro (janela) ou cruzados (cruzamento) pela caixa (m)."""

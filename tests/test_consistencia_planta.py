@@ -57,14 +57,32 @@ def test_laje_sem_apoio():
 
 
 def test_comando_que_cria_a_inconsistencia_e_recusado():
+    """C-02 (vigas no mesmo alinhamento) recusa o comando: V3 de (5;0) a (8;0) tem 1 m em comum com a V1."""
     from estructo.modelo import Obra, Projeto, adicionar_edificio
     proj = Projeto(obra=Obra("Obra", autores=["A"]))
     e = adicionar_edificio(proj, _modelo())
     h = cm.Historico(proj)
     tipo = _pav(e, "Tipo")
-    with pytest.raises(cm.ComandoRecusado, match="C-04"):
-        h.executar(cm.criar(e, el.Viga("V9", pontos=[(10.0, 10.0), (12.0, 10.0)]), tipo.id))
+    with pytest.raises(cm.ComandoRecusado, match="C-02"):
+        h.executar(cm.criar(e, el.Viga("V3", pontos=[(5.0, 0.0), (8.0, 0.0)]), tipo.id))
     assert len(tipo.vigas) == 2
+
+
+def test_viga_solta_e_lancada_mas_fica_como_erro_grave():
+    """Pedido de 10/11/2026 05h05: a V9 longe de pilares e vigas (de (10;10) a (12;10)) é lançada; o C-04 continua
+    erro (ERRO, "erro grave") na validação, que é o que a consistência da planta e o processamento usam."""
+    from estructo.modelo import ERRO, Obra, Projeto, adicionar_edificio, validar
+    proj = Projeto(obra=Obra("Obra", autores=["A"]))
+    e = adicionar_edificio(proj, _modelo())
+    h = cm.Historico(proj)
+    tipo = _pav(e, "Tipo")
+    v9 = el.Viga("V9", pontos=[(10.0, 10.0), (12.0, 10.0)])
+    h.executar(cm.criar(e, v9, tipo.id))
+    assert any(v.id == v9.id for v in tipo.vigas)
+    erros = [p for p in validar(proj) if p.severidade == ERRO and p.chave == f"C-04:{tipo.id}:{v9.id}"]
+    assert len(erros) == 1 and "erro grave" in erros[0].mensagem
+    h.desfazer()
+    assert all(v.id != v9.id for v in tipo.vigas)
 
 
 def test_viga_com_pilar_no_meio_e_balanco_nas_duas_pontas():
@@ -107,5 +125,5 @@ def test_renomear_com_erro_antigo_nao_e_recusado():
     h = cm.Historico(proj)
     h.executar(cm.alterar(e, solta.id, nome="V50"))
     assert solta.nome == "V50"
-    with pytest.raises(cm.ComandoRecusado, match="C-04: V9 solta"):
-        h.executar(cm.criar(e, el.Viga("V9", pontos=[(10.0, 10.0), (12.0, 10.0)]), tipo.id))
+    with pytest.raises(cm.ComandoRecusado, match="C-02"):
+        h.executar(cm.criar(e, el.Viga("V3", pontos=[(5.0, 0.0), (8.0, 0.0)]), tipo.id))

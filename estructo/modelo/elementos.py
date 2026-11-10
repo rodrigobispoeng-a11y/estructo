@@ -804,7 +804,8 @@ def _consistencia_geometrica(edificio, base: str) -> list:
                               chave=f"C-03:{pav.id}:{lj}"))
         for v in soltas:
             p.append(Problema(ERRO, f"{bp}.consistencia.vigas",
-                              f"C-04: {nomes[v]} solta: sem apoio em pilar nem em outra viga na planta {pav.nome}.",
+                              f"C-04: {nomes[v]} solta: sem apoio em pilar nem em outra viga na planta {pav.nome} "
+                              "(erro grave: a viga fica lançada, mas o processamento não roda).",
                               chave=f"C-04:{pav.id}:{v}"))
     return p
 

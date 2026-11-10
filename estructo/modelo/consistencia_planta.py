@@ -6,7 +6,8 @@ Regras (erros: impedem o processamento e recusam o comando que os cria):
 - C-03 laje sem apoio: nenhuma viga no contorno (fechamento de bordo não apoia) e nenhum pilar na laje;
 - C-04 viga solta: nenhuma das pontas apoiada em pilar (ponta na seção) ou em outra viga (ponta a até b/2 do eixo
   dela). Viga secundária apoiada em viga vale (resposta ao Eng. Rodrigo, 10/11/2026 00h08); balanço com uma ponta
-  apoiada vale.
+  apoiada vale. Desde 10/11/2026 05h05 (Eng. Rodrigo) a viga solta pode ser lançada: o C-04 continua erro grave na
+  consistência e no processamento, mas não recusa o comando (`comandos.ERROS_QUE_NAO_RECUSAM`).
 
 Tolerância TOL_CONTATO = 1 mm (hipótese, D-48): encostar a menos de 1 mm conta como contato."""
 from __future__ import annotations

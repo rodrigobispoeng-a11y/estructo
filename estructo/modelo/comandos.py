@@ -678,11 +678,17 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
 
 
 # --- histórico transacional --------------------------------------------------------------------
+# Erros graves que NÃO recusam o comando (continuam erros: aparecem na consistência e impedem o processamento).
+# C-04 viga solta: o Eng. Rodrigo (10/11/2026 05h05) liberou de novo lançar a viga sem apoio, porque a recusa limitava a
+# modelagem; ela fica como erro grave na consistência da planta.
+ERROS_QUE_NAO_RECUSAM = ("C-04:",)
+
+
 def _erros(projeto) -> Counter:
     """Erros contados pela chave estável (IDs, quando o problema tem; senão a mensagem). O caminho tem índices, que
     mudam ao apagar; a mensagem com o nome mudaria ao renomear (revisão de 10/11/2026, m1)."""
     from estructo.modelo import ERRO, validar
-    erros = [p for p in validar(projeto) if p.severidade == ERRO]
+    erros = [p for p in validar(projeto) if p.severidade == ERRO and not p.chave.startswith(ERROS_QUE_NAO_RECUSAM)]
     contagem = Counter(p.chave or p.mensagem for p in erros)
     contagem.mensagens = {p.chave or p.mensagem: p.mensagem for p in erros}   # para o texto da recusa
     return contagem

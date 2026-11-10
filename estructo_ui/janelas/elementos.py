@@ -148,11 +148,18 @@ class AtributosPilar:
     def _nome_planta(self, pav_id: str) -> str:
         return next((p.nome for p in self.edificio.pavimentos if p.id == pav_id), "—")
 
+    def travados(self) -> set[str]:
+        """Pilar poligonal (grip de vértice, D-42): b e h não descrevem a seção; o campo fica vazio e travado."""
+        lance = self._lance()
+        return {"b", "h"} if lance is not None and lance.poligono else set()
+
     def get(self, chave: str, padrao: Any = None) -> Any:
         if chave == "escopo":
             return self.escopo
         if chave in ("b", "h"):
             lance = self._lance()
+            if lance is not None and lance.poligono:
+                return None                           # pedido de 10/11/2026 00h02: em branco
             return getattr(lance, chave) if lance else None
         if chave == "planta_secao":
             lance = self._lance()
@@ -181,6 +188,10 @@ class AtributosPilar:
             lance = self._lance()
             if lance is not None:
                 el.alterar_secao(self.pilar, lance.pavimento_id, escopo=self.escopo, **{chave: valor})
+        elif chave == "forma" and valor == "Retangular" and (self._lance() is not None and self._lance().poligono):
+            # 10/11/2026: com b e h travados no poligonal, a Forma Retangular volta a seção ao b × h guardado (D-42)
+            lance = self._lance()
+            el.alterar_secao(self.pilar, lance.pavimento_id, escopo=self.escopo, b=lance.b)
         else:
             setattr(self.pilar, chave, valor)
             if chave in ("nasce_pavimento_id", "morre_pavimento_id"):

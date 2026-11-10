@@ -145,3 +145,20 @@ def test_viga_que_termina_no_pilar_nao_e_puxada(qtbot):
     assert len(tipo.vigas) == n + 1 and tipo.vigas[-1].pontos == [(0.05, 4.0), (0.05, 0.15)]
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
+
+
+def test_painel_do_pilar_poligonal_trava_b_e_h(qtbot):
+    """Pedido de 10/11/2026 00h02: no pilar poligonal, b e h ficam vazios e travados; Forma Retangular volta ao b × h."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    p1 = _p1(ed)
+    janela._executar_dominio(cm.mover_vertice(ed, p1.id, 0, (-0.2, -0.3), tipo.id))
+    p1 = _p1(ed)
+    janela._selecionar_do_3d(frozenset({p1.id}))
+    b, h = janela.inspector.campos["b"], janela.inspector.campos["h"]
+    assert not b.isEnabled() and not h.isEnabled() and b.valor() is None and b.editor.text() == ""
+    janela._aplicar_propriedades({"forma": "Retangular"})
+    assert all(lc.poligono is None for lc in p1.lances) and p1.forma == "Retangular"
+    janela._selecionar_do_3d(frozenset({p1.id}))
+    assert janela.inspector.campos["b"].isEnabled() and janela.inspector.campos["b"].valor() == pytest.approx(0.2)
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()

@@ -75,7 +75,8 @@ def test_alterar_campo_desconhecido_ou_id_e_recusado(ctx):
 def test_mover_translada_toda_a_geometria(ctx):
     _, e, h = ctx
     ids = _ids(e)
-    h.executar(cmd.mover(e, [ids["L1"], ids["A1"], ids["V2"], ids["P2"]], 0.5, -1.0))
+    # V1 junto: a L1 tem o contorno pela V1 e não se move sozinha (pedido de 10/11/2026 00h00)
+    h.executar(cmd.mover(e, [ids["L1"], ids["A1"], ids["V1"], ids["V2"], ids["P2"]], 0.5, -1.0))
     tipo = _pav(e, "Tipo")
     # oráculo: cada vértice + (0,5; −1,0)
     assert tipo.lajes[0].contorno[2] == (6.5, 3.0)
@@ -314,3 +315,23 @@ def test_ponto_fixo_mantem_o_pilar_e_o_canto_parado():
     assert (p.x, p.y) == (pytest.approx(-0.20), pytest.approx(0.10))
     cmd.aplicar(e, cmd.fixar_canto_pilar(e, p.id, "Centro", pav))       # tira o ponto fixo sem mover
     assert (p.x, p.y, p.insercao) == (pytest.approx(0.0, abs=1e-12), pytest.approx(0.0, abs=1e-12), "Centro")
+
+
+def test_laje_de_contorno_por_vigas_nao_se_move_sozinha(ctx):
+    """Pedido de 10/11/2026 00h00: a laje formada por vigas não existe sem elas; sozinha, Mover, Girar e Espelhar
+    recusam; junto com outros elementos, ela fica e os outros vão. Oráculo: coordenadas somadas à mão."""
+    import math
+    _, e, h = ctx
+    ids = _ids(e)
+    tipo = _pav(e, "Tipo")
+    for fazer in (lambda s: cmd.mover(e, s, 1.0, 0.0), lambda s: cmd.girar(e, s, (0.0, 0.0), math.pi / 2),
+                  lambda s: cmd.espelhar(e, s, (0.0, 0.0), (0.0, 1.0), apagar_originais=True)):
+        with pytest.raises(cmd.ComandoRecusado, match="L1: o contorno vem das vigas"):
+            fazer([ids["L1"]])
+    assert cmd.lajes_presas(e, [ids["L1"], ids["A1"]]) == [ids["L1"]]
+    assert cmd.lajes_presas(e, [ids["L1"], ids["V1"]]) == []
+    h.executar(cmd.mover(e, [ids["L1"], ids["A1"]], 1.0, 0.0))
+    assert tipo.lajes[0].contorno == L                                   # a laje ficou
+    assert tipo.aberturas[0].contorno[0] == (5.0, 1.0)                   # a abertura: (4; 1) + (1; 0)
+    # as cópias continuam valendo (a laje copiada é outra laje)
+    assert cmd.espelhar(e, [ids["L1"]], (0.0, 0.0), (0.0, 1.0)).criados

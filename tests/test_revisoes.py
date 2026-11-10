@@ -29,8 +29,9 @@ def test_cada_comando_confirmado_avanca_a_revisao(ctx):
     with pytest.raises(cmd.ComandoRecusado):
         h.executar(cmd.alterar(e, v1.id, h=0.0))
     assert proj.revisao == r0 + 1 and v1.revisao == r0 + 1       # recusa não conta
-    h.executar(cmd.mover(e, [tipo.lajes[0].id], 0.0, 0.0))
-    assert tipo.lajes[0].revisao == r0 + 2 and v1.revisao == r0 + 1   # só o alterado sobe
+    # 10/11/2026: a laje de contorno por vigas não se move sozinha; a abertura serve de "outro elemento"
+    h.executar(cmd.mover(e, [tipo.aberturas[0].id], 0.0, 0.0))
+    assert tipo.aberturas[0].revisao == r0 + 2 and v1.revisao == r0 + 1   # só o alterado sobe
 
 
 def test_criado_ganha_a_revisao_e_desfazer_volta_a_de_antes(ctx):

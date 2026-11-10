@@ -77,6 +77,7 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                      "inclinacao": ("Inclinação", "clique o início e o fim da seta (a ponta indica a descida)"),
                      "nota": ("Nota", "clique o canto de baixo à esquerda da caixa"),
                      "eixo": ("Eixo", "clique o início e o fim do eixo (o nome segue o último)")}
+AVISO_LAJE_PRESA = "As lajes de contorno por vigas ficaram no lugar: o contorno vem das vigas"   # pedido de 10/11/2026 00h00
 PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT"}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
 REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar",
@@ -1753,7 +1754,8 @@ class JanelaPrincipal(QMainWindow):
             return False
         ok = self._executar_dominio(dif)
         if ok:
-            self.statusBar().showMessage(f"{dif.descricao}; Ctrl+Z desfaz", 5000)
+            presas = cm.lajes_presas(e, ids) if op in ("Mover", "Girar") and dif.alterados else []
+            self.statusBar().showMessage(AVISO_LAJE_PRESA if presas else f"{dif.descricao}; Ctrl+Z desfaz", 5000)
         return ok
 
     def perguntar_apagar_originais(self) -> bool | None:
@@ -1800,6 +1802,8 @@ class JanelaPrincipal(QMainWindow):
         ok = self._executar_dominio(dif)
         if ok and dif.criados:
             self._selecionar_do_3d(frozenset(x.id for x in dif.criados))
+        elif ok and cm.lajes_presas(e, ids):
+            self.statusBar().showMessage(AVISO_LAJE_PRESA, 6000)
         return ok
 
     def iniciar_linha(self) -> bool:
@@ -1952,7 +1956,16 @@ class JanelaPrincipal(QMainWindow):
         ids = self._ids_do_modelo()
         if e is None or not ids:
             return False
-        return self._executar_dominio(cm.mover(e, ids, b[0] - a[0], b[1] - a[1]))
+        try:
+            dif = cm.mover(e, ids, b[0] - a[0], b[1] - a[1])
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        presas = cm.lajes_presas(e, ids)
+        ok = self._executar_dominio(dif)
+        if ok and presas:
+            self.statusBar().showMessage(AVISO_LAJE_PRESA, 6000)
+        return ok
 
     def _mover_vertice(self, planta, ident: str, indice: int, ponto) -> bool:
         """Grip no vértice (09/11/2026): pilar vira poligonal, viga arrasta a extremidade; Ctrl+Z desfaz."""

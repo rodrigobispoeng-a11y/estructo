@@ -188,6 +188,14 @@ class Inspector(QWidget):
                         grupo.formulario.addRow("", campo.mensagem)
                         campo.textoAlterado.connect(lambda *_: self.barra.atualizar())
             coluna.addWidget(grupo)
+        # campos que o objeto trava (ex.: b e h do pilar poligonal, pedido de 10/11/2026 00h02): vazios e desabilitados
+        travados = set().union(*(o.travados() for o in self.objetos if hasattr(o, "travados")))
+        for chave in travados & set(self.campos):
+            campo = self.campos[chave]
+            if isinstance(campo, CampoNumerico):
+                campo.definir_valor(None)
+            campo.setEnabled(False)
+            campo.setToolTip("Não se aplica a esta forma")
         coluna.addStretch(1)
         self.rolagem.setWidget(conteudo)
         self.barra.show()

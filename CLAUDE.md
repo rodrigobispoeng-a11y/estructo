@@ -66,6 +66,8 @@ o agente prepara o material, registra em `PROGRESSO.md` e termina a iteração c
   conferir compatibilidade com uso comercial fechado.
 - Separação: pacote `estructo/` = domínio e cálculo, **sem importar Qt**; `estructo_ui/` = telas.
 - Unidades internas decididas no ADR-0001 (G00). Conversões só nas bordas, com teste dimensional.
+- Preparo para controle por IA via MCP (PLANEJAMENTO 10.1): toda alteração do modelo passa pelos comandos de domínio
+  (diferença, desfazer), nunca direto pela tela; comando novo nasce com nome estável e parâmetros serializáveis.
 
 ## Projetos da família (somente leitura)
 

@@ -1,8 +1,8 @@
 # ESTRUCTO — Planejamento integrado
 
-**Versão 0.9 • 09/11/2026 • Documento único e evolutivo**
+**Versão 0.10 • 10/11/2026 • Documento único e evolutivo**
 
-Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; os pedidos de 07/11/2026 sobre modelador, vistas, documentação e emissão, com **[v0.8]**; a meta de equivalência ao TQS Pleno, com **[v0.9]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
+Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; os pedidos de 07/11/2026 sobre modelador, vistas, documentação e emissão, com **[v0.8]**; a meta de equivalência ao TQS Pleno, com **[v0.9]**; o preparo para controle por IA via MCP, com **[v0.10]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
 
 Este documento planeja o trabalho. Não registra como implementados recursos futuros, não certifica motores existentes, não executa validação normativa e não demonstra equivalência ao TQS. Ainda não houve execução de solver, comparação numérica com o TQS nem benchmark do visualizador.
 
@@ -526,6 +526,23 @@ Python/PySide6 é a hipótese inicial. [v0.5] **Fronteiras de desempenho declara
 - Projetos de clientes, inclusive o edifício canônico do CT-17. Ele fica no repositório privado, anonimizado se for usado em relatório.
 - Credenciais e integração com a conta do site EstructoCalc (`acesso_estructocalc.py` e afins). Os motores dos apps da família podem ser abertos (P12), mas o controle de acesso do site não entra no Estructo.
 
+### 10.1 Controle por IA via MCP [v0.10]
+
+Pedido do Eng. Rodrigo (10/11/2026): o Estructo nasce preparado para ser controlado por inteligência artificial pelo **Model Context Protocol (MCP)**, para modelar, gerar desenhos e executar comandos.
+
+**Princípios (valem desde já, em todo gate):**
+1. **Um caminho só.** Toda ação da IA passa pelos mesmos comandos da camada de Aplicação que a interface usa (comandos de domínio, diferenças, desfazer e refazer; hoje em `estructo/modelo/comandos.py`). A IA nunca escreve direto no modelo nem na tela.
+2. **Domínio sem interface.** O pacote `estructo/` continua sem Qt, para o servidor MCP agir na sessão aberta do usuário ou rodar sem tela (processamento em lote).
+3. **Comandos descritos.** Cada comando tem nome estável, parâmetros tipados e serializáveis (JSON), unidades declaradas (as da tela, convertidas na borda como hoje) e IDs estáveis. Comando novo já nasce assim.
+4. **Mesmo crivo.** A ação da IA passa pela consistência (7.1), pelos critérios e pelas verificações, que recusam ou marcam como fariam com o usuário. A IA não aprova resultado, não muda critério normativo aprovado e não emite prancha: isso fica com o engenheiro.
+5. **Rastro.** Cada pedido da IA entra na pilha de desfazer como uma ação só, com rótulo "IA: ...", e na trilha de auditoria (7.5) com a origem "IA". O que mudou aparece realçado na planta e no 3D, e um Ctrl+Z desfaz.
+6. **Permissões.** Três níveis: *Leitura* (consulta modelo, resultados, consistência e capturas), *Proposta* (a IA monta a diferença e o usuário aceita ou recusa, com a prévia fantasma do lançamento) e *Execução* (aplica direto). Padrão: Proposta. Ação que não se desfaz (gravar por cima, apagar arquivo, emitir) sempre pede confirmação.
+7. **Local por padrão.** Servidor MCP na máquina do usuário (stdio ou localhost); acesso remoto só por decisão própria.
+
+**Superfície prevista (ferramentas e recursos MCP):** consulta (edifício, pavimentos, elementos, critérios, consistência, resultados quando houver, captura de vista); modelagem (pilares, vigas, lajes, cargas, eixos, replicação de pavimentos); documentação (vistas, pranchas, exportação DWG, DXF, PDF e IFC); processamento (análise e dimensionamento, com andamento e cancelamento); recursos com o modelo, os critérios e o catálogo de comandos.
+
+**Dependência e decisão.** SDK Python oficial do MCP (licença a conferir no registro de licenças antes de entrar). Protocolo, transporte, permissões e mapeamento dos comandos decididos por ADR antes do primeiro servidor. [proposta] Os princípios 1 a 5 valem já (custam pouco agora e muito depois); servidor de leitura e modelagem depois do G05A; documentação depois do G11A; processamento depois do G04 (D-08).
+
 Decisões de arquitetura pendentes, cada uma com ADR (problema, alternativas, evidências, restrições, escolha, condição de revisão): unidades canônicas (G00), formato de projeto (G01), renderer (G02), motor vetorial 2D (G03), kernel geométrico (G03), backend de solver (G04), perfil IFC (G03). Backend escolhido declara capacidades; parâmetro não suportado bloqueia a execução em vez de ser ignorado.
 
 ---
@@ -797,6 +814,7 @@ Aceite: nenhuma divergência geométrica conhecida entre representações; erros
 - Modelador de pavimento com 3D simultâneo, capturas e replicação.
 - Planta de formas e pranchas de armação; montagem automática de folhas.
 - Federação IFC, medições e vistas salvas.
+- [v0.10] Servidor MCP de leitura e modelagem (10.1), depois do G05A e do ADR.
 
 ### P1 — R3 e R4
 - Solver linear com diagnóstico; gerador analítico; vento, combinações e envoltórias.
@@ -916,6 +934,7 @@ Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isol
 | D-03 | Resolução de colisão automática ou assistida | **Decidido em 05/11/2026: assistida, com menu de avisos e proposta automática por situação (12.4)** |
 | D-04 | Formatos de saída | **Decidido em 05/11/2026: DWG, DXF, PDF e IFC obrigatórios**; biblioteca DWG por ADR no G03 |
 | D-05 | Plataforma | **Decidido em 05/11/2026: só Windows** (o hardware de referência é Windows 11) |
+| D-08 [v0.10] | Controle por IA via MCP | **Pedido em 10/11/2026: o Estructo nasce preparado (10.1).** [proposta] Princípios já; servidor MCP de leitura e modelagem depois do G05A, por ADR; documentação depois do G11A; processamento depois do G04 |
 | D-06 | Versão do TQS usada como baseline | **Decidido em 05/11/2026: V22 plena é o baseline principal de aceite; V23 estudante é usada só como validação complementar** (conferência cruzada e diferenças entre versões), nunca como única evidência de um gate. **Em revisão (P13):** se a V25 for de uso contínuo e implementar a edição de norma adotada, ela passa a ser a candidata natural a baseline principal, porque o Python permite automatizar a extração dos resultados |
 
 ### 20.3 Decisões de arquitetura pendentes (ADR)
@@ -991,5 +1010,6 @@ Fontes consultadas em 04/11/2026; regras e limites normativos dependem dos texto
 | 0.7 | 05/11/2026 | Edição da NBR 6118: 2023 com a emenda de 2026 (não há edição 2026); inventário da instalação do TQS V22 (`docs/inventario/TQSW.md`): perfis de norma, árvore de critérios, unidades, desenho, casos e combinações, edifícios de exemplo; biblioteca de cargas NBR 6120 no formato do TQS (4.4, `docs/cargas/TABELA-CARGAS.md`); padrão de desenho de armação a partir dos DXFs de exemplo do TQS em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (seção 13.5); dois sistemas de numeração de camadas (elemento × prancha); pilar continua com a referência Eberick |
 | 0.8 | 07/11/2026 | Pedidos do Eng. Rodrigo sobre modelador, vistas, documentação e emissão (`docs/interface/PEDIDOS-07-11-2026.md`): dados de pilar e viga no inspector, abas de lançamento, plano de cobertura e catálogo de reservatórios (4.4), janelas divididas (5.1), memorial editável (7.4), anotações e compatibilização (7.5), regras de processamento global e por pavimento (8.3), fluxo de emissão com lista, revisões e distribuição automática (13.6), 3D em janela própria (14.1), sobreposição BIM (15.2), etapas Geotecnia e Protensão (3.4), menu Ferramentas e tema escuro (3.2); ROADMAP D.2I a D.2P e fase G |
 | 0.9 | 09/11/2026 | Meta de equivalência ao TQS Pleno em limitações e recursos (1.3), com a tabela de comparação em `docs/validacao/EQUIVALENCIA-TQS-PLENO.md`; princípios de engenharia passam a 1.4 |
+| 0.10 | 10/11/2026 | Preparo para controle por IA via MCP (10.1, D-08, backlog P1): um caminho só pelos comandos, domínio sem interface, comandos descritos, mesmo crivo de consistência, rastro no desfazer e na auditoria, níveis de permissão, servidor local |
 
 Atualizar este arquivo quando houver decisão de produto, resultado de benchmark, conclusão de gate ou mudança de escopo. Registrar realizado e planejado separadamente; decisões detalhadas vão para o registro D-xx/ADR, não para este texto.

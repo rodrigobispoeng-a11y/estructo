@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — K.4b peso próprio contado uma vez e peso dos pilares
+- Decisão do Eng. Rodrigo (10/11/2026 22h52, cartão de decisão): contar o peso próprio uma vez só onde laje, viga e
+  pilar se sobrepõem. O K.4b foi dividido: este item faz o somatório; as cargas nas barras dos geradores ficaram no
+  K.4b2.
+- `somatorios.somar`: PP = γ × volume de cada elemento recortado nos encontros (`geometria.encontros`), com os
+  lances de pilar que chegam à planta. Hipóteses em D-58.
+- Testes: oráculos do K.4a refeitos pela decisão (PP de 62,5 para 58,72 kN no caso base, com a conta na docstring:
+  anel das vigas 2,60 m², laje 8,74 m²); pilares nos cantos (68,72 kN e nada na Fundação); edifício de exemplo: a soma
+  das ocorrências é γ × volume de todos os sólidos recortados de uma vez (cada lance numa planta só).
+- Revisor: reprovado na 1ª rodada (lance acima da planta mais alta se perdia; tolerâncias afrouxadas para 1e-9; viga
+  sem peso próprio ainda recortava a laje). Corrigido: o lance sem planta acima pesa na planta da base (teste, Tipo
+  80,72 kN); oráculos à mão de volta a rel=1e-12; viga sem peso próprio fora do recorte (D-58, a favor da segurança).
+  No teste da viga sem peso próprio, a minha primeira conta à mão estendia a V3 e a V4 como se o canto com a V1
+  existisse; refeita pela regra dos cantos em L: 49,86 kN. Aprovado na 2ª rodada.
+
 ## 10/11/2026 — K.4a cargas no domínio, peso próprio e somatório por pavimento
 - O K.4 foi dividido em K.4a (domínio e somatório), K.4b (geradores e balanço) e K.4c (tela). O K.3d fica depois do K.4,
   porque depende das cargas, do CT-C e dos campos de nervura.

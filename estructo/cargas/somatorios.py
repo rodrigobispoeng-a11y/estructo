@@ -3,15 +3,16 @@
 Equilíbrio puro, sem modelo: é o número que os geradores (K.4b) têm de devolver como soma das cargas aplicadas e que
 se compara com o somatório do TQS. Casos, como no TQS: peso próprio ("PP"), permanente adicional ("Permanente") e
 variável ("Variável"). Hipóteses em DUVIDAS D-57:
-- peso próprio da laje maciça: γ·h (kN/m²) sobre a área da laje (contorno menos furos e aberturas); da viga: γ·b·h
-  (kN/m) no comprimento do eixo, salvo `Viga.sem_peso_proprio`; γ = critério `peso_especifico_concreto_armado`
-  (25 kN/m³, NBR 6120:2019, tabela 1);
-- a laje é medida pelo contorno desenhado, que vai até o eixo das vigas: o trecho de laje sobre a viga conta duas
-  vezes (na laje e na viga). É a favor da segurança (carga a mais, da ordem de h·b/(b·h) da viga) e fica a conferir
-  no primeiro caso comparativo;
+- peso próprio contado uma vez só (decisão do Eng. Rodrigo, 10/11/2026, D-57; K.4b, D-58): γ × volume de cada
+  elemento depois do recorte dos encontros (pilar > viga > laje; entre vigas, a mais alta; cantos em L fechados),
+  o mesmo de `geometria.encontros` (geometria simplificada do ADR-0006); γ = critério
+  `peso_especifico_concreto_armado` (25 kN/m³, NBR 6120:2019, tabela 1); viga com `sem_peso_proprio` não pesa
+  e fica fora do recorte (a laje e as vigas vizinhas não perdem volume para ela);
+- o lance de pilar pesa na planta de cota mais próxima do topo dele, entre as que ficam acima da base (o lance que
+  sustenta a planta); o lance acima da planta mais alta pesa nela;
 - laje nervurada ou treliçada: peso próprio de maciça com a espessura total (γ·h), limite superior, até os campos de
   nervura (K.3d); hipótese conservadora, com aviso;
-- pilares fora do somatório desta versão (o lance que pesa em cada planta fica para o K.4b, com o pórtico).
+- as cargas lançadas na laje valem na área do contorno desenhado (até o eixo das vigas), menos furos e aberturas.
 """
 from __future__ import annotations
 
@@ -57,16 +58,6 @@ def peso_especifico(projeto, edificio) -> float:
     return float(v.valor)
 
 
-def peso_proprio_laje(laje, gama: float) -> float:
-    """kN/m²: γ·h. Na nervurada e na treliçada é o limite superior (como se fosse maciça), D-57."""
-    return gama * laje.espessura
-
-
-def peso_proprio_viga(viga, gama: float) -> float:
-    """kN/m: γ·b·h, zero com `sem_peso_proprio`."""
-    return 0.0 if viga.sem_peso_proprio else gama * viga.b * viga.h
-
-
 def area_da_laje(laje, aberturas: list) -> float:
     """m²: contorno menos furos e aberturas da laje (fórmula de Gauss pela `poligonos.area`)."""
     if len(laje.contorno) < 3:
@@ -83,6 +74,12 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     gama = peso_especifico(projeto, edificio)
     s = Somatorio(pavimento_id, ocorrencia)
+    volumes = _volumes_recortados(edificio, pav, ocorrencia)
+    nomes = {p.id: p.nome for p in edificio.pilares}
+    inst = next(i for i in edificio.instancias_de(pavimento_id) if i.indice == ocorrencia)
+    for pilar_id, v in sorted(volumes["Pilar"].items()):
+        s.parcelas.append(Parcela("PP", pilar_id, nomes.get(pilar_id, pilar_id),
+                                  f"peso próprio do lance que chega à cota {inst.cota:g} m", gama, v, gama * v))
     aberturas: dict[str, list] = {}
     for a in pav.aberturas:
         ra = pt.ler(a, pavimento_id, ocorrencia)
@@ -94,28 +91,67 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
             if r.cargas:
                 s.avisos.append(f"{r.nome}: laje sem contorno; as cargas dela ficam fora do somatório")
             continue
-        g = peso_proprio_laje(r, gama)
-        descricao = "peso próprio"
+        v = volumes["Laje"].get(laje.id, 0.0)
+        descricao = "peso próprio (volume sem os encontros)"
         if r.tipo != "Maciça":
             descricao = "peso próprio como maciça (hipótese conservadora, D-57)"
             s.avisos.append(f"{r.nome}: laje {r.tipo.lower()} com peso próprio de maciça de {r.espessura * 100:g} cm "
                             "(hipótese conservadora até os campos de nervura)")
-        s.parcelas.append(Parcela("PP", laje.id, r.nome, descricao, g, area, g * area))
+        if v > 0.0:
+            s.parcelas.append(Parcela("PP", laje.id, r.nome, descricao, gama, v, gama * v))
         for c in _validas(r):
             s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], laje.id, r.nome, _descricao(c), c.valor, area,
                                       c.valor * area))
     for viga in sorted(pav.vigas, key=lambda x: x.id):
         r = pt.ler(viga, pavimento_id, ocorrencia)
         comp = comprimento_da_viga(r)
+        v = volumes["Viga"].get(viga.id, 0.0)
+        if v > 0.0 and not r.sem_peso_proprio:
+            s.parcelas.append(Parcela("PP", viga.id, r.nome, "peso próprio (volume sem os encontros)", gama, v,
+                                      gama * v))
         if comp <= 0.0:
             continue
-        g = peso_proprio_viga(r, gama)
-        if g:
-            s.parcelas.append(Parcela("PP", viga.id, r.nome, "peso próprio", g, comp, g * comp))
         for c in _validas(r):
             s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], viga.id, r.nome, _descricao(c), c.valor, comp,
                                       c.valor * comp))
     return s
+
+
+def _volumes_recortados(edificio, pav, ocorrencia: int) -> dict[str, dict[str, float]]:
+    """m³ por tipo e elemento na ocorrência, depois do recorte dos encontros (pilar > viga > laje). Entram os lances de
+    pilar que chegam à cota da ocorrência (pesam nela) ou partem dela (só recortam)."""
+    from estructo.geometria import encontros as enc
+    from estructo.geometria import solidos as sol
+    inst = next(i for i in edificio.instancias_de(pav.id) if i.indice == ocorrencia)
+    # viga sem peso próprio (fictícia) fica fora do recorte: não tira volume da laje nem dos cantos das vizinhas (D-58,
+    # a favor da segurança)
+    prismas = [p for viga in pav.vigas if not pt.ler(viga, pav.id, ocorrencia).sem_peso_proprio
+               for p in sol.solidos_da_viga(edificio, viga, pav.id) if p.ocorrencia == ocorrencia]
+    prismas += [p for laje in pav.lajes for p in sol.solidos_da_laje(edificio, laje, pav.id, pav.aberturas)
+                if p.ocorrencia == ocorrencia]
+    z_baixo = min((p.z0 for p in prismas), default=inst.cota)
+    cotas = [i.cota for i in edificio.instancias()]
+    chegam = []
+    for pilar in edificio.pilares:
+        for p in sol.solidos_do_pilar(edificio, pilar):
+            acima = [c for c in cotas if c > p.z0 + enc.TOL_Z]
+            # o lance pesa na planta de cota mais próxima do topo, entre as acima da base; sem planta acima (lance
+            # sobre a planta mais alta), na própria planta da base (D-58)
+            dono = min(acima, key=lambda c: abs(c - p.z1)) if acima else max(c for c in cotas if c <= p.z0 + enc.TOL_Z)
+            if abs(dono - inst.cota) <= enc.TOL_Z:
+                chegam.append(p)
+                prismas.append(p)
+            elif p.z0 <= inst.cota + enc.TOL_Z and p.z1 > z_baixo:
+                prismas.append(p)          # só recorta (cruza a faixa de cotas dos elementos da planta)
+    recortados = enc.recortar_encontros(prismas)
+    saida: dict[str, dict[str, float]] = {"Pilar": {}, "Viga": {}, "Laje": {}}
+    for p in chegam:
+        saida["Pilar"][p.elemento_id] = saida["Pilar"].get(p.elemento_id, 0.0) + p.volume
+    tipos = {p.elemento_id: p.tipo for p in prismas}
+    for elemento_id, pedacos in recortados.items():
+        if tipos.get(elemento_id) in ("Viga", "Laje"):
+            saida[tipos[elemento_id]][elemento_id] = sum(q.volume for q in pedacos)
+    return saida
 
 
 def _validas(elemento) -> list:

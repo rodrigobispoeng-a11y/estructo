@@ -824,8 +824,26 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   desconta o trecho dentro do pilar, o cruzamento conta uma vez). Aplicar no K.4b, junto com o peso dos pilares.
 - Laje nervurada ou treliçada: peso de maciça com a espessura total (limite superior). Conservadora, com aviso e a
   parcela marcada, até os campos de nervura (K.3d).
-- Pilares fora do somatório do K.4a: a qual planta pertence o peso de cada lance fica para o K.4b, com o pórtico.
-  O somatório desta versão não é o total do pavimento enquanto os pilares não entrarem.
+- Pilares fora do somatório do K.4a: entraram no K.4b (D-58).
 - Carga negativa (para cima) é aceita com aviso (entrada do usuário); carga da biblioteca por faixa ("peso próprio
   < 1,0") não entra direto; carga inválida (também numa exceção gravada) faz o somatório recusar com o nome.
 - Resolve com: decisão da convenção pelo Eng. Rodrigo e CT de somatório de cargas contra o TQS (G05/K.7).
+
+## D-58 — Peso próprio contado uma vez e peso dos pilares por planta, K.4b (hipóteses adotadas)
+- Data: 10/11/2026. Item: K.4b (`estructo/cargas/somatorios.py`), aplicando a decisão do Eng. Rodrigo na D-57.
+- Volume de cada elemento depois do recorte dos encontros de `geometria.encontros` (pilar > viga > laje; entre vigas
+  de mesma faixa de cotas, a de ID menor fica com o canto; cantos em L fechados). É a geometria simplificada do
+  ADR-0006 (encontros só em planta; viga invertida e laje rebaixada abaixo do fundo da viga não se recortam) e não é
+  quantitativo oficial até o G03: o somatório continua marcado "não comparado com o TQS" até o K.7.
+- Lance de pilar: pesa na planta de cota mais próxima do topo dele entre as que ficam acima da base (a planta que o
+  lance sustenta); o lance acima da planta mais alta pesa nela. O total do edifício não depende dessa escolha; a
+  divisão por pavimento fica a conferir com o somatório do TQS.
+- Viga com `sem_peso_proprio` (fictícia) não pesa e fica fora do recorte: a laje sob ela e os cantos das vizinhas
+  continuam pesando. Conservadora (nenhum concreto real se perde por causa de uma viga sem peso).
+- Contagem dupla que sobra, a favor da segurança, pela regra do ADR-0006 (só recorta quem contém a faixa de cotas do
+  outro): pilar com desnível de topo acima da viga, viga invertida entre lances de pilar e laje rebaixada que corta só
+  parte da altura da viga.
+- Cargas lançadas na laje continuam na área do contorno desenhado (até o eixo das vigas): o revestimento e o uso
+  existem também sobre a viga.
+- Resolve com: CT de somatório de cargas contra o TQS (K.7) e o kernel geométrico do G03.
+

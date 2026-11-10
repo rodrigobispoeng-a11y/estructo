@@ -126,3 +126,27 @@ def propriedades(forma: str, p: dict[str, float]) -> Propriedades:
         j = j_retangulo(p["bf"], p["hf"]) + j_retangulo(p["bw"], p["h"] - p["hf"])
         aproximado = True
     return Propriedades(a, yc, zc, iy, iz, 0.0 if abs(iyz) < 1e-15 else iyz, j, aproximado)
+
+
+def viga_com_mesas(bw: float, h: float, b_esq: float, hf_esq: float, b_dir: float, hf_dir: float) -> Propriedades:
+    """Viga com mesa colaborante de cada lado (P11, K.2b): alma bw × h e abas de largura b_esq e b_dir (fora da alma)
+    e espessuras hf_esq e hf_dir, todas com o topo no topo da alma. Aba de largura 0 não existe. yc a partir da ponta da
+    aba esquerda. Área e inércias pelo polígono (Green, como `propriedades`); J pela soma dos retângulos (alma inteira
+    e cada aba fora dela; Roark, tabela 10.7, caso 26), aproximado."""
+    for nome, v in (("bw", bw), ("h", h)):
+        if not (math.isfinite(v) and v > 0):
+            raise SecaoInvalida(f"{ROTULOS[nome]} deve ser maior que zero", nome)
+    abas = []
+    for b, hf in ((b_esq, hf_esq), (b_dir, hf_dir)):
+        if b < 0 or hf < 0 or (b > 0 and not 0 < hf < h):
+            raise SecaoInvalida("aba da mesa inválida (largura ≥ 0 e espessura entre 0 e h)", "hf")
+        abas.append((b, hf) if b > 0 else (0.0, 0.0))
+    (be, he), (bd, hd) = abas
+    if be == 0 and bd == 0:
+        p = propriedades("retangular", {"b": bw, "h": h})
+        return p
+    v = [(0.0, 0.0), (be + bw + bd, 0.0), (be + bw + bd, hd), (be + bw, hd), (be + bw, h), (be, h), (be, he), (0.0, he)]
+    v = [q for k, q in enumerate(v) if k == 0 or q != v[k - 1]]
+    a, yc, zc, iy, iz, iyz = _poligono(v)
+    j = j_retangulo(bw, h) + sum(j_retangulo(b, hf) for b, hf in abas if b > 0)
+    return Propriedades(a, yc, zc, iy, iz, 0.0 if abs(iyz) < 1e-15 else iyz, j, True)

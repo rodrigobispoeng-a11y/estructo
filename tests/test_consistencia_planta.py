@@ -127,3 +127,24 @@ def test_renomear_com_erro_antigo_nao_e_recusado():
     assert solta.nome == "V50"
     with pytest.raises(cm.ComandoRecusado, match="C-02"):
         h.executar(cm.criar(e, el.Viga("V3", pontos=[(5.0, 0.0), (8.0, 0.0)]), tipo.id))
+
+
+def test_viga_encostada_na_face_do_pilar_esta_apoiada():
+    """Pedido do Eng. Rodrigo (10/11/2026 09h17): a viga que encosta na face do pilar está apoiada nele. P1 em (0; 0),
+    20 × 40 cm: faces em x = ±0,10 e y = ±0,20. Viga de 20 cm com o eixo em y = 0,25 até x = −0,10: a faixa vai de
+    y = 0,15 a 0,35 e encosta na face x = −0,10 entre y = 0,15 e 0,20 (eixo fora do pilar) → apoiada, símbolo no meio do
+    contato (−0,10; 0,175). Com o eixo em y = 0,31 a faixa começa em 0,21: 1 cm acima do canto, não encosta."""
+    from estructo import planta as pl
+    e = _modelo()
+    tipo = _pav(e, "Tipo")
+    v = el.Viga("V8", pontos=[(-5.0, 0.25), (-0.10, 0.25)], b=0.20)
+    tipo.vigas.append(v)
+    assert v.id not in cp.vigas_soltas(e, tipo)
+    assert cp.ponta_na_face(v, -1, cp._secoes(e, tipo)[e.pilares[0].id]) == pytest.approx((-0.10, 0.175))
+    f, = [f for f in pl.figuras_da_planta(e, tipo.id, pl.VIZINHOS[0]) if f.elemento_id == v.id and f.camada == "ativo"]
+    (tipo_apoio, ponto, _angulo), = f.apoios
+    assert tipo_apoio == "pilar" and ponto == pytest.approx((-0.10, 0.175))
+    v.pontos = [(-5.0, 0.31), (-0.10, 0.31)]
+    assert v.id in cp.vigas_soltas(e, tipo)
+    v.pontos = [(-5.0, 0.0), (-0.105, 0.0)]                      # eixo 5 mm antes da face: não encosta (tolerância 1 mm)
+    assert v.id in cp.vigas_soltas(e, tipo)

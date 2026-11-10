@@ -106,6 +106,47 @@ def _trecho_toca_secao(a, b, s) -> bool:
         min(pg.distancia_ponto_segmento(q, c, d) for q in (a, b)) for c, d in lados) <= TOL_CONTATO
 
 
+def secao_da_ponta(viga, fim: int) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    """Linha da seção transversal da viga na ponta (fim 0 = início, −1 = fim do eixo), de face a face, com o
+    alinhamento e a excentricidade (mesma convenção de `solidos.faixa_viga`)."""
+    trechos = _trechos(viga)
+    if not trechos:
+        return None
+    a, b = trechos[0] if fim == 0 else trechos[-1]
+    p = a if fim == 0 else b
+    comp = math.dist(a, b)
+    n = (-(b[1] - a[1]) / comp, (b[0] - a[0]) / comp)
+    largura, e = float(viga.b), float(getattr(viga, "excentricidade", 0.0) or 0.0)
+    lados = {"Face superior": (-largura, 0.0), "Face inferior": (0.0, largura)}.get(viga.alinhamento,
+                                                                                   (-largura / 2, largura / 2))
+    return tuple((p[0] + n[0] * (s + e), p[1] + n[1] * (s + e)) for s in lados)
+
+
+def ponta_na_face(viga, fim: int, secao) -> tuple[float, float] | None:
+    """Pedido do Eng. Rodrigo (10/11/2026 09h17): a viga que encosta na face do pilar está apoiada nele, mesmo com
+    o eixo fora da seção. Vale quando a seção transversal da ponta toca o pilar (a até TOL_CONTATO); devolve o meio
+    do trecho de contato (lugar do símbolo de apoio), ou None."""
+    linha = secao_da_ponta(viga, fim)
+    if linha is None or len(secao) < 3:
+        return None
+    q1, q2 = linha
+    if _caixas_longe(_caixa((q1, q2)), _caixa(secao)):
+        return None                                    # longe: sem a conta ponto a ponto
+    lados = [(secao[k], secao[(k + 1) % len(secao)]) for k in range(len(secao))]
+    perto = []
+    for k in range(21):
+        t = k / 20
+        q = (q1[0] + (q2[0] - q1[0]) * t, q1[1] + (q2[1] - q1[1]) * t)
+        if pg.ponto_no_poligono(q, secao) != pg.FORA or min(pg.distancia_ponto_segmento(q, c, d)
+                                                             for c, d in lados) <= TOL_CONTATO:
+            perto.append(q)
+    if not perto and not any(pg.segmentos_se_tocam(q1, q2, c, d) for c, d in lados):
+        return None
+    if not perto:
+        return ((q1[0] + q2[0]) / 2, (q1[1] + q2[1]) / 2)
+    return (sum(q[0] for q in perto) / len(perto), sum(q[1] for q in perto) / len(perto))
+
+
 def vigas_soltas(edificio, pav) -> list[str]:
     """C-04. Apoio: (1) uma ponta a até b/2 do eixo de outra viga (viga secundária); (2) o eixo, em qualquer
     trecho, passa por um pilar (vale o pilar no meio, com balanço nas duas pontas, revisão M1 de 10/11/2026);
@@ -124,6 +165,8 @@ def vigas_soltas(edificio, pav) -> list[str]:
             continue
         if any(_trecho_toca_secao(a, b, s) for a, b in trechos for s in secoes):
             continue
+        if any(ponta_na_face(v, fim, s) is not None for fim in (0, -1) for s in secoes):
+            continue                                   # a seção da ponta encosta na face de um pilar
         if any(pg.segmentos_se_tocam(a, b, c, d) for a, b in trechos for _o, c, d in outras):
             continue
         soltas.append(v.id)

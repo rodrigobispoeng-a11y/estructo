@@ -127,7 +127,65 @@ DESCRICAO_VIGA = DescricaoObjeto("Viga", "viga", (
 ))
 
 
-class AtributosPilar:
+# --- J.9: edição numa ocorrência do pavimento tipo ----------------------------------------------------
+TODAS_OCORRENCIAS = 0
+
+
+def com_ocorrencia(descricao: DescricaoObjeto, repeticoes: int) -> DescricaoObjeto:
+    """A descrição com o grupo Ocorrência (logo depois da identificação), para a planta que se repete: "Editar em"
+    todas as ocorrências (o tipo) ou só numa, e as exceções dela. Planta com uma ocorrência só fica como está."""
+    if repeticoes <= 1:
+        return descricao
+    opcoes = (("Todas (o tipo)", TODAS_OCORRENCIAS),
+              *((f"Ocorrência {n}", n) for n in range(1, repeticoes + 1)))
+    extras = (Propriedade("ocorrencia", "Editar em", "Ocorrência", ESCOLHA, opcoes=opcoes),
+              Propriedade("excecoes_ocorrencia", "Diferenças do tipo", "Ocorrência", CALCULADO,
+                          calcular=lambda o: o.get("excecoes_ocorrencia")))
+    props = list(descricao.propriedades)
+    k = next((i for i, x in enumerate(props) if x.grupo != "Identificação"), len(props))
+    return DescricaoObjeto(descricao.tipo, descricao.icone, (*props[:k], *extras, *props[k:]))
+
+
+class _NaOcorrencia:
+    """Mistura dos adaptadores de pilar, viga e laje (J.9): com uma ocorrência escolhida, os campos mostram o elemento
+    como ele é nela (`pavimento_tipo.ler`) e os que não variam por ocorrência ficam travados. A gravação vai pelo
+    comando de domínio `definir_na_ocorrencia` (a janela principal), não por aqui."""
+    ocorrencia = TODAS_OCORRENCIAS
+    pavimento_ocorrencia: str | None = None
+
+    def _elemento(self):
+        raise NotImplementedError
+
+    def na_ocorrencia(self) -> bool:
+        return bool(self.ocorrencia) and self.pavimento_ocorrencia is not None
+
+    def _ler_na_ocorrencia(self, chave: str):
+        from estructo.modelo import pavimento_tipo as pt
+        if chave == "ocorrencia":
+            return self.ocorrencia
+        if chave == "excecoes_ocorrencia":
+            if not self.na_ocorrencia():
+                return "—"
+            valores = self._elemento().excecoes.get(pt.chave(self.pavimento_ocorrencia, self.ocorrencia), {})
+            return ", ".join(sorted(valores)) if valores else "nenhuma"
+        if self.na_ocorrencia() and chave in pt.campos_variaveis(self._elemento()):
+            visto = pt.ler(self._elemento(), self.pavimento_ocorrencia, self.ocorrencia)
+            return pt.valor_no_tipo(visto, self.pavimento_ocorrencia, chave)
+        return _NADA
+
+    def fixos_na_ocorrencia(self) -> set[str]:
+        """Campos que não variam por ocorrência: travados (com o valor à vista) enquanto uma ocorrência está escolhida."""
+        from estructo.modelo import pavimento_tipo as pt
+        if not self.na_ocorrencia():
+            return set()
+        variaveis = pt.campos_variaveis(self._elemento())
+        return ({f.name for f in fields(self._elemento())} | {"escopo"}) - variaveis
+
+
+_NADA = object()
+
+
+class AtributosPilar(_NaOcorrencia):
     """Vê o pilar como dicionário para o inspector. "b" e "h" são da planta de trabalho (ou da
     primeira planta do pilar, se ele não passa por ela); "escopo" fica no adaptador."""
 
@@ -153,7 +211,13 @@ class AtributosPilar:
         lance = self._lance()
         return {"b", "h"} if lance is not None and lance.poligono else set()
 
+    def _elemento(self):
+        return self.pilar
+
     def get(self, chave: str, padrao: Any = None) -> Any:
+        lido = self._ler_na_ocorrencia(chave)
+        if lido is not _NADA:
+            return lido
         if chave == "escopo":
             return self.escopo
         if chave in ("b", "h"):
@@ -336,18 +400,22 @@ class AtributosDesenho:
         setattr(self.desenho, chave, valor)
 
 
-class AtributosLaje:
+class AtributosLaje(_NaOcorrencia):
     """A laje como dicionário para o inspector; os títulos numeram por planta."""
     tipo_titulo = "Laje"
 
     def __init__(self, laje: el.Laje, pavimento: Pavimento | None = None) -> None:
         self.laje, self.pavimento = laje, pavimento
 
+    def _elemento(self):
+        return self.laje
+
     def titulos_em_uso(self) -> list[str]:
         return [x.nome for x in self.pavimento.lajes] if self.pavimento else [self.laje.nome]
 
     def get(self, chave: str, padrao: Any = None) -> Any:
-        return getattr(self.laje, chave, padrao)
+        lido = self._ler_na_ocorrencia(chave)
+        return getattr(self.laje, chave, padrao) if lido is _NADA else lido
 
     def __getitem__(self, chave: str) -> Any:
         return self.get(chave)
@@ -404,18 +472,22 @@ class AtributosFuroViga:
         setattr(self.furo, chave, valor)
 
 
-class AtributosViga:
+class AtributosViga(_NaOcorrencia):
     tipo_titulo = "Viga"
 
     def __init__(self, viga: el.Viga, pavimento: Pavimento | None = None) -> None:
         self.viga, self.pavimento = viga, pavimento
+
+    def _elemento(self):
+        return self.viga
 
     def titulos_em_uso(self) -> list[str]:
         """Vigas numeram por planta, como no TQS."""
         return [v.nome for v in self.pavimento.vigas] if self.pavimento else [self.viga.nome]
 
     def get(self, chave: str, padrao: Any = None) -> Any:
-        return getattr(self.viga, chave, padrao)
+        lido = self._ler_na_ocorrencia(chave)
+        return getattr(self.viga, chave, padrao) if lido is _NADA else lido
 
     def __getitem__(self, chave: str) -> Any:
         return self.get(chave)

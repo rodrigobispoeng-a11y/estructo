@@ -266,6 +266,7 @@ class JanelaPrincipal(QMainWindow):
         # não tem desfazer na interface e só serve para marcar o projeto como alterado.
         self.pilha_desfazer = QUndoStack(self)
         self.pilha_configuracoes = QUndoStack(self)
+        self._ocorrencias_no_painel: dict[str, int] = {}   # J.9: ocorrência escolhida no painel, por planta
         self.pilha_configuracoes.setUndoLimit(50)   # só marca alterado/limpo; não guarda além disso
         self._alteracoes_fora_das_pilhas = False
         self.ribbon.comandoAcionado.connect(self.registro.executar)
@@ -1132,8 +1133,10 @@ class JanelaPrincipal(QMainWindow):
                                              (Abertura, jel.DESCRICAO_ABERTURA, jel.AtributosAbertura),
                                              (FuroViga, jel.DESCRICAO_FURO_VIGA, jel.AtributosFuroViga)):
             if objetos and all(isinstance(o, classe) for o in objetos):      # J.3: lajes e aberturas no painel
-                self.inspector.mostrar(descricao, [atributos(o, self._pavimento_do_objeto(o)) for o in objetos],
-                                       objetos[0].nome)
+                adaptadores = [atributos(o, self._pavimento_do_objeto(o)) for o in objetos]
+                if classe is Laje and adaptadores:       # J.9: a laje do tipo também se edita numa ocorrência
+                    descricao = self._na_ocorrencia(descricao, adaptadores, adaptadores[0].pavimento)
+                self.inspector.mostrar(descricao, adaptadores, objetos[0].nome)
                 return
         tipo = type(objetos[0]).__name__ if objetos else ""
         titulo = (f"{tipo} {objetos[0].nome}".strip() if len(objetos) == 1 else f"{len(objetos)} elementos")
@@ -1172,11 +1175,28 @@ class JanelaPrincipal(QMainWindow):
                 self.inspector.limpar(f"{len(pares)} pilares", "Pilares de edifícios diferentes: selecione um edifício.")
                 return
             objetos = [jel.AtributosPilar(edificio, p, self.pavimento_atual) for _, p in pares]
-            self.inspector.mostrar(jel.descricao_pilar(edificio), objetos, pares[0][1].nome)
+            pav = next((x for x in edificio.pavimentos if x.id == self.pavimento_atual), None)
+            if pav is not None and not all(p.lance(pav.id) is not None for _, p in pares):
+                pav = None                               # J.9: só se todos passam pela planta de trabalho
+            self.inspector.mostrar(self._na_ocorrencia(jel.descricao_pilar(edificio), objetos, pav), objetos,
+                                   pares[0][1].nome)
         else:
             objetos = [jel.AtributosViga(v, self._pavimento_da_viga(d))
                        for d, v in ((d, self._elemento(d)[1]) for d in dados) if v is not None]
-            self.inspector.mostrar(jel.DESCRICAO_VIGA, objetos, pares[0][1].nome)
+            pav = objetos[0].pavimento if objetos and all(o.pavimento is objetos[0].pavimento for o in objetos) \
+                else None
+            self.inspector.mostrar(self._na_ocorrencia(jel.DESCRICAO_VIGA, objetos, pav), objetos, pares[0][1].nome)
+
+    def _na_ocorrencia(self, descricao, adaptadores, pav):
+        """J.9: planta que se repete ganha o grupo Ocorrência no painel; a ocorrência escolhida da planta fica guardada
+        na janela (o painel é refeito a cada comando) e volta a "todas" se a planta não tem mais tantas."""
+        if pav is None or pav.repeticoes <= 1:
+            return descricao
+        n = self._ocorrencias_no_painel.get(pav.id, jel.TODAS_OCORRENCIAS)
+        n = n if n <= pav.repeticoes else jel.TODAS_OCORRENCIAS
+        for a in adaptadores:
+            a.pavimento_ocorrencia, a.ocorrencia = pav.id, n
+        return jel.com_ocorrencia(descricao, pav.repeticoes)
 
     def _pavimento_da_viga(self, dado: tuple):
         e = self._edificio(dado[1])
@@ -2661,6 +2681,9 @@ class JanelaPrincipal(QMainWindow):
 
     def _aplicar_propriedades(self, alteracoes: dict) -> None:
         objetos = self.inspector.objetos
+        if "ocorrencia" in alteracoes or any(getattr(o, "na_ocorrencia", lambda: False)() for o in objetos):
+            self._aplicar_na_ocorrencia(objetos, dict(alteracoes))
+            return
         # o sinal do Qt devolve o dicionário em ordem alfabética: volta à ordem dos campos (o
         # escopo da seção do pilar vem antes das dimensões)
         ordem = [c for c in self.inspector.campos if c in alteracoes] + [c for c in alteracoes
@@ -2692,6 +2715,43 @@ class JanelaPrincipal(QMainWindow):
         pilha.endMacro()
         if self.projeto is not None:
             self.projeto.registrar_alteracao()
+
+    def _aplicar_na_ocorrencia(self, objetos, alteracoes: dict) -> None:
+        """J.9: "Editar em" troca a ocorrência do painel (estado da tela, fora do Ctrl+Z); com uma ocorrência escolhida,
+        os campos editados vão pelo comando de domínio `definir_na_ocorrencia`, um por elemento, numa ação só do Ctrl+Z
+        (o tipo não muda; o valor igual ao do tipo tira a exceção)."""
+        from estructo.modelo import pavimento_tipo as pt
+        from estructo.modelo.comandos import ComandoRecusado
+        if "ocorrencia" in alteracoes:
+            n = alteracoes.pop("ocorrencia")
+            for o in objetos:
+                if getattr(o, "pavimento_ocorrencia", None):
+                    self._ocorrencias_no_painel[o.pavimento_ocorrencia] = n
+                    o.ocorrencia = n
+        if alteracoes and not any(o.na_ocorrencia() for o in objetos):
+            self._aplicar_propriedades(alteracoes)        # voltou a "todas": edição normal do tipo
+            return
+        if alteracoes:
+            difs = []
+            for o in objetos:
+                elemento = o._elemento()
+                edificio = getattr(o, "edificio", None) or next(
+                    (e for e in self.projeto.edificios if any(p.id == o.pavimento_ocorrencia for p in e.pavimentos)))
+                campos = {k: v for k, v in alteracoes.items() if v != o.get(k)}
+                if not campos:
+                    continue
+                try:
+                    difs.append(pt.definir_na_ocorrencia(edificio, elemento.id, o.pavimento_ocorrencia, o.ocorrencia,
+                                                         **campos))
+                except ComandoRecusado as recusa:
+                    self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+                    return
+            if difs:
+                self.pilha_desfazer.beginMacro(f"Alterar só na ocorrência {objetos[0].ocorrencia}")
+                for dif in difs:
+                    self._executar_dominio(dif)
+                self.pilha_desfazer.endMacro()
+        self._ao_selecionar()                              # o painel mostra a ocorrência escolhida
 
     def _diferencas_das_propriedades(self, objetos) -> list | None:
         """Pilares e vigas do painel Propriedades como diferenças de "alterados" (uma por edifício), para as vistas 3D

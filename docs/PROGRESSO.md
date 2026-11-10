@@ -6,6 +6,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — J.9 editar um elemento só numa ocorrência pelo painel (pendência do G05A)
+- Painel Propriedades: pilar (na planta de trabalho), viga e laje de planta que se repete ganham o grupo Ocorrência,
+  com "Editar em" (Todas, que é o tipo, ou Ocorrência 1 a N) e "Diferenças do tipo" (os campos da exceção). Com uma
+  ocorrência escolhida, os campos mostram o elemento como ele é nela e os que não variam por ocorrência (nome, posição,
+  forma, nasce/morre...) ficam travados com o valor à vista. A ocorrência escolhida fica guardada por planta na janela
+  (o painel é refeito a cada comando) e volta a "Todas" se a planta passa a ter menos ocorrências.
+- A gravação vai pelo comando de domínio novo `pavimento_tipo.definir_na_ocorrencia` (preparo do MCP, PLANEJAMENTO
+  10.1): o valor diferente do tipo vira exceção, o igual ao tipo tira o campo dela, e a exceção vazia some; recusa
+  campo que não varia, ocorrência que não existe e comando que não muda nada. Vários elementos selecionados: uma ação
+  só no Ctrl+Z.
+- Testes: `test_definir_na_ocorrencia_grava_o_diferente_e_tira_o_igual_ao_tipo`,
+  `test_definir_na_ocorrencia_na_secao_do_pilar_e_recusas` (oráculo à mão) e `tests/test_ocorrencia_painel.py` (tela);
+  captura em `docs/capturas/J.9.png`; `test_propriedades_da_laje_e_da_abertura_no_painel` passa a conferir os campos da laje (a descrição ganhou o grupo Ocorrência); suíte completa verde no contêiner.
+
 ## 10/11/2026 — J.8 desfazer tudo volta também a replicação (pendência do G05A)
 - `_configurar` (MOD-21) recomeçava o histórico do modelo sempre que a configuração mudava plantas, cotas, alturas,
   repetições ou lances. As ações guardadas apontam as plantas pelo ID, sem cota; mudar cota, altura ou aumentar as

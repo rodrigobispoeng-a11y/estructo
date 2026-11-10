@@ -435,7 +435,11 @@ def test_propriedades_da_laje_e_da_abertura_no_painel(janela_planta, qtbot):
     laje = tipo.lajes[0]
     antes = (laje.espessura, laje.rebaixo)
     janela._ao_clicar_no_3d(laje.id, False)
-    assert janela.inspector.descricao is jel.DESCRICAO_LAJE
+    # J.9: a laje de planta que se repete ganha também o grupo Ocorrência; os campos da laje são os mesmos
+    chaves = [p.chave for p in janela.inspector.descricao.propriedades]
+    assert janela.inspector.descricao.tipo == "Laje"
+    assert [c for c in chaves if c not in ("ocorrencia", "excecoes_ocorrencia")] == \
+        [p.chave for p in jel.DESCRICAO_LAJE.propriedades]
     assert janela.inspector.titulo.text() == laje.nome
     janela._aplicar_propriedades({"espessura": 0.12, "rebaixo": 0.05})
     assert (laje.espessura, laje.rebaixo) == (pytest.approx(0.12), pytest.approx(0.05))

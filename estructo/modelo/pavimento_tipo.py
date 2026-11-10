@@ -128,6 +128,46 @@ def alterar_ocorrencia(edificio, ident: str, pavimento_id: str, indice: int, **c
     return cmd.Diferenca(f"Alterar {obj.nome} só na ocorrência {indice}", dif.edificio_id, alterados=dif.alterados)
 
 
+def valor_no_tipo(elemento: Any, pavimento_id: str, campo: str) -> Any:
+    """O valor do campo no tipo (sem exceção); no pilar, b e h são os do lance da planta."""
+    if isinstance(elemento, el.Pilar) and campo in CAMPOS_DO_LANCE:
+        lance = elemento.lance(pavimento_id)
+        return getattr(lance, campo) if lance is not None else None
+    return getattr(elemento, campo)
+
+
+def definir_na_ocorrencia(edificio, ident: str, pavimento_id: str, indice: int, **campos: Any) -> cmd.Diferenca:
+    """J.9 (painel Propriedades numa ocorrência): os campos dados passam a valer na ocorrência `indice`. O valor
+    diferente do do tipo fica na exceção; o igual ao do tipo sai dela (a ocorrência volta ao tipo nesse campo), e a
+    exceção sem campos some. Recusa o que não varia por ocorrência, a ocorrência que não existe e o comando que não
+    muda nada."""
+    _, _, _, obj = cmd.localizar(edificio, ident)
+    pav = next((x for x in edificio.pavimentos if x.id == pavimento_id), None)
+    if pav is None or not (isinstance(indice, int) and 1 <= indice <= pav.repeticoes):
+        raise cmd.ComandoRecusado(f"a ocorrência {indice} não existe nesta planta")
+    if pav.repeticoes == 1:
+        raise cmd.ComandoRecusado(f"{pav.nome} tem uma ocorrência só: edite o elemento direto")
+    proibidos = set(campos) - campos_variaveis(obj)
+    if proibidos:
+        raise cmd.ComandoRecusado(f"campos que não variam por ocorrência: {sorted(proibidos)}")
+    novas = copy.deepcopy(obj.excecoes)
+    k = chave(pavimento_id, indice)
+    valores = dict(novas.get(k, {}))
+    for nome, valor in campos.items():
+        if valor == valor_no_tipo(obj, pavimento_id, nome):
+            valores.pop(nome, None)
+        else:
+            valores[nome] = copy.deepcopy(valor)
+    if valores:
+        novas[k] = valores
+    else:
+        novas.pop(k, None)
+    if novas == obj.excecoes:
+        raise cmd.ComandoRecusado(f"{obj.nome} já está assim na ocorrência {indice}")
+    dif = cmd.alterar(edificio, ident, excecoes=novas)
+    return cmd.Diferenca(f"Alterar {obj.nome} só na ocorrência {indice}", dif.edificio_id, alterados=dif.alterados)
+
+
 def remover_excecao(edificio, ident: str, pavimento_id: str, indice: int, *campos: str) -> cmd.Diferenca:
     """Tira os campos dados da exceção (ou a exceção inteira, sem campos): a ocorrência volta ao tipo."""
     _, _, _, obj = cmd.localizar(edificio, ident)

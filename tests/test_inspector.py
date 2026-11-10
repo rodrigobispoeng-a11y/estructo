@@ -137,3 +137,29 @@ def test_arvore_e_inspector_sincronizados(qtbot):
     assert j.item_projeto.text() == "Obra A"
     _selecionar(j, j.item_projeto.child(2))
     assert j.inspector.titulo.text() == "Materiais" and j.inspector.descricao is None
+
+
+def test_enter_aplica_e_campo_vazio_obrigatorio_impede(inspector, qtbot):
+    """Pedido de 10/11/2026: alterar a dimensão + Enter aplica; com campo obrigatório vazio, o Enter não aplica."""
+    inspector.mostrar(VIGA, [{"nome": "V12", "b": 0.2, "h": 0.6, "material": "C30"}], "V12")
+    campo = inspector.campos["b"]
+    campo.editor.clear()
+    qtbot.keyClicks(campo.editor, "25")
+    with qtbot.waitSignal(inspector.aplicado) as sinal:
+        qtbot.keyClick(campo.editor, Qt.Key.Key_Return)
+    assert sinal.args[0] == pytest.approx({"b": 0.25})
+    emitidos = []
+    inspector.aplicado.connect(emitidos.append)
+    h = inspector.campos["h"]
+    h.editor.clear()
+    qtbot.keyClicks(h.editor, "x")                     # inválido (o vazio obrigatório também é)
+    qtbot.keyClick(h.editor, Qt.Key.Key_Return)
+    assert emitidos == []
+
+
+def test_unidade_nao_encolhe_no_painel_estreito(inspector):
+    """O "cm" ao lado da Dimensão b aparecia cortado ("m") com o painel estreito (10/11/2026)."""
+    inspector.mostrar(VIGA, [{"nome": "V12", "b": 0.2, "h": 0.6, "material": "C30"}], "V12")
+    inspector.resize(180, 400)
+    rot = inspector.campos["b"].rotulo_unidade
+    assert rot.minimumWidth() >= rot.fontMetrics().horizontalAdvance("cm")

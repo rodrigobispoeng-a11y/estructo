@@ -10,6 +10,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Pedidos das 00h05 e 00h07: pilar encostado em outro (C-01), vigas sobre o mesmo alinhamento (C-02), laje sem apoio
   em viga ou pilar (C-03) e viga solta, sem nenhuma ponta em pilar ou viga (C-04) passam a ser erros da auditoria;
   o comando que cria um deles é recusado com a mensagem. Hipóteses em D-48. Teste: `tests/test_consistencia_planta.py`.
+- Enter aplica (pedido de 10/11/2026): num campo de Propriedades, alterar e teclar Enter aplica, salvo se houver
+  campo inválido ou obrigatório vazio; nas janelas o Enter já ia ao botão padrão. A unidade ao lado do campo não
+  encolhe mais com o painel estreito (o "cm" aparecia como "m"). Testes em `tests/test_inspector.py`.
 - Barra do 3D sem o botão Isométrica (pedido do Eng. Rodrigo: sobra ao lado de Perspectiva/Ortogonal); as vistas
   vêm do eixo de orientação e o carregar continua abrindo na isométrica.
 - Prévia da viga (01h08): no lançamento, além do eixo tracejado, a faixa da viga (largura b) aparece transparente,

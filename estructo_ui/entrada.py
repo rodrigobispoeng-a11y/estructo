@@ -17,7 +17,7 @@ from typing import Any, Callable, Sequence
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton,
-    QStyledItemDelegate, QTableView, QWidget,
+    QSizePolicy, QStyledItemDelegate, QTableView, QWidget,
 )
 
 from estructo import unidades as u
@@ -85,7 +85,9 @@ class CampoNumerico(QWidget):
         self.editor = QLineEdit()
         self.editor.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.rotulo_unidade = QLabel(self.unidade)
-        self.rotulo_unidade.setMinimumWidth(36)
+        # a unidade não encolhe com o painel estreito ("cm" aparecia cortado como "m", 10/11/2026)
+        self.rotulo_unidade.setMinimumWidth(max(36, self.rotulo_unidade.fontMetrics().horizontalAdvance("kN/m²") + 4))
+        self.rotulo_unidade.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
         self.mensagem = Mensagem()
         grade.addWidget(self.editor, 0, 0)
         grade.addWidget(self.rotulo_unidade, 0, 1)
@@ -280,7 +282,21 @@ class BarraAplicarCancelar(QWidget):
             sinal = getattr(campo, nome, None)
             if sinal is not None:
                 sinal.connect(lambda *_: self.atualizar())
+        # pedido de 10/11/2026: Enter num campo aplica, salvo se algum campo estiver inválido (vazio obrigatório)
+        editor = campo if isinstance(campo, QLineEdit) else getattr(campo, "editor", None)
+        if isinstance(editor, QLineEdit):
+            editor.returnPressed.connect(self.enter)
         self.atualizar()
+
+    def enter(self) -> bool:
+        from PySide6.QtWidgets import QDialog
+        if isinstance(self.window(), QDialog):           # na janela, o Enter já vai ao botão padrão (Aplicar)
+            return False
+        self.atualizar()
+        if not self.botao_aplicar.isEnabled():
+            return False
+        self.aplicar.emit()
+        return True
 
     def atualizar(self) -> None:
         invalidos = [c for c in self.campos if not c.valido()]

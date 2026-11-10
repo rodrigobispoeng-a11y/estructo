@@ -66,18 +66,33 @@ $ErrorActionPreference = "Stop"
 $descricao = git describe --tags --always --dirty
 Escrever "Versão do código: $descricao" Cyan
 
-# 3. Ambiente Python (.venv), reinstalando dependências só quando os requisitos mudam
-$python = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
+# 3. Ambiente Python, reinstalando dependências só quando os requisitos mudam.
+# O ambiente fica em cada computador (%LOCALAPPDATA%\Estructo\venv), fora da pasta do OneDrive: um .venv
+# sincronizado aponta para o Python do outro PC e não abre (10/11/2026: "did not find executable at
+# C:\Users\...\Python313\python.exe"). Se o ambiente existir mas não rodar, é refeito.
+$pastaVenv = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Estructo\venv" } else { Join-Path $PSScriptRoot ".venv" }
+$python = Join-Path $pastaVenv "Scripts\python.exe"
+if (Test-Path $python) {
+    $ErrorActionPreference = "Continue"
+    & $python -c "import sys" *> $null
+    $funciona = ($LASTEXITCODE -eq 0)
+    $ErrorActionPreference = "Stop"
+    if (-not $funciona) {
+        Escrever "O ambiente Python deste computador não roda (Python movido ou reinstalado); refazendo..." Yellow
+        Remove-Item -Recurse -Force $pastaVenv
+    }
+}
 if (-not (Test-Path $python)) {
-    Escrever "Criando o ambiente Python (.venv) pela primeira vez..." Cyan
-    & $pyCmd @pyArgs -m venv .venv
-    if ($LASTEXITCODE -ne 0) { Escrever "Falha ao criar o .venv (precisa do Python 3.13)." Red; exit 1 }
+    Escrever "Criando o ambiente Python deste computador em $pastaVenv (só na primeira vez)..." Cyan
+    New-Item -ItemType Directory -Force -Path (Split-Path $pastaVenv) | Out-Null
+    & $pyCmd @pyArgs -m venv $pastaVenv
+    if ($LASTEXITCODE -ne 0) { Escrever "Falha ao criar o ambiente Python (precisa do Python 3.13)." Red; exit 1 }
 }
 $requisitos = Get-ChildItem requirements*.txt | Sort-Object Name | Get-Content -Raw
 $hashAtual = [System.BitConverter]::ToString(
     [System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes($requisitos))
 )
-$arquivoHash = Join-Path $PSScriptRoot ".venv\requisitos.sha256"
+$arquivoHash = Join-Path $pastaVenv "requisitos.sha256"
 $hashSalvo = if (Test-Path $arquivoHash) { Get-Content $arquivoHash -Raw } else { "" }
 if ($hashAtual -ne $hashSalvo.Trim()) {
     Escrever "Instalando ou atualizando dependências..." Cyan
@@ -104,7 +119,7 @@ if (-not $SemTestes) {
 
 # 5. Abrir o app
 Escrever "Abrindo o Estructo..." Cyan
-$pythonw = Join-Path $PSScriptRoot ".venv\Scripts\pythonw.exe"
+$pythonw = Join-Path $pastaVenv "Scripts\pythonw.exe"
 Start-Process -FilePath $pythonw -ArgumentList "app.py" -WorkingDirectory $PSScriptRoot
 
 if ($aviso) { Read-Host "Leia os avisos acima e tecle Enter para fechar esta janela" | Out-Null }

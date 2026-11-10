@@ -1254,6 +1254,11 @@ class VistaPlanta(QWidget):
         dim.setPos(auto + delta)
         if sup is not None:
             sup.setPos(sup.data(6) + delta)
+        for parte in titulo.childItems():               # o círculo do desnível fica junto da seção (revisão, 10/11)
+            if parte.data(1) in ("desnivel", "circulo_desnivel"):
+                if parte.data(6) is None:
+                    parte.setData(6, QPointF(parte.pos()))
+                parte.setPos(parte.data(6) + delta)
 
 
     def _linha_de_chamada(self, f: pl.Figura, titulo=None) -> None:

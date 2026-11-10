@@ -106,3 +106,28 @@ def test_selecao_realca_titulo_e_dimensao_e_clique_no_titulo_escolhe(janela_plan
 def pl_cor(nome):
     from PySide6.QtGui import QColor
     return QColor(nome)
+
+
+def test_dois_cliques_no_titulo_pedem_as_propriedades_do_elemento(janela_planta, qtbot):  # noqa: F811
+    from PySide6.QtCore import Qt
+    janela, planta, ed, tipo = janela_planta
+    v1 = _v1(tipo)
+    titulo = planta.rotulos[v1.id]
+    _ampliar(planta, titulo)
+    with qtbot.waitSignal(planta.duploClique) as sinal:
+        qtbot.mouseDClick(planta.canvas.viewport(), Qt.MouseButton.LeftButton,
+                          pos=_pixel(planta, _centro_cena(titulo)).toPoint())
+    assert sinal.args == [v1.id]
+
+
+def test_circulo_do_desnivel_acompanha_a_dimensao(janela_planta):  # noqa: F811
+    janela, planta, ed, tipo = janela_planta
+    v1 = _v1(tipo)
+    janela._executar_dominio(cm.alterar(ed, v1.id, dfs=0.10))       # desnível −10 cm: círculo depois da seção
+    circulo = next(c for c in planta.rotulos[v1.id].childItems() if c.data(1) == "circulo_desnivel")
+    c0, d0 = _centro_cena(circulo), _centro_cena(planta.rotulos_dim[v1.id][0])
+    planta.rotuloMovido.emit(v1.id + pl.SUFIXO_DIMENSAO, (0.5, 0.3))
+    circulo = next(c for c in planta.rotulos[v1.id].childItems() if c.data(1) == "circulo_desnivel")
+    c1, d1 = _centro_cena(circulo), _centro_cena(planta.rotulos_dim[v1.id][0])
+    assert (c1.x() - c0.x(), c1.y() - c0.y()) == pytest.approx((0.5, 0.3), abs=1e-6)
+    assert (d1.x() - d0.x(), d1.y() - d0.y()) == pytest.approx((0.5, 0.3), abs=1e-6)

@@ -18,6 +18,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Testes: `tests/test_titulo_e_dimensao.py` (deslocamentos impostos à mão, espelho em x = 0, desfazer, Ctrl,
   realce, clique no título). `test_clique_escolhe_e_vizinho_nao_pega` passou a clicar no furo fora do título da L6
   (o título agora escolhe a laje). Captura `docs/capturas/J-titulo-dimensao.png`.
+- Revisão (aprovada): o círculo do desnível acompanha a dimensão; teste dos dois cliques no título pelo mouse.
+  Pendências: a dimensão levada para longe não ganha linha de chamada; o Esc da medição 3D e o da janela podem
+  disputar a tecla com um comando ativo na planta e a medição ativa ao mesmo tempo.
 
 ## 10/11/2026 — medição no 3D
 - Pedidos das 01h42 a 01h44: botão Medir na barra do 3D com quatro modos. Distância: do primeiro ponto (vértice ou

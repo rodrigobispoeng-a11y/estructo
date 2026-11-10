@@ -573,7 +573,7 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
                             dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - lj.rebaixo,
                             desnivel=-lj.rebaixo if abs(lj.rebaixo) > pg.TOL else None,
                             posicao_rotulo=posicao, titulo_movido=desl is not None, marcas_nivel=marcas,
-                            deslocamento_dimensao=_vetor_ou_none(lj.deslocamento_dimensao)))
+                            deslocamento_dimensao=_vetor_ou_none(laje.deslocamento_dimensao)))
     for ab in pavimento.aberturas:
         a = pt.resolver(ab, pavimento.id, 1)
         if len(a.contorno) < 3 or pg.area(a.contorno) <= pg.TOL_AREA:

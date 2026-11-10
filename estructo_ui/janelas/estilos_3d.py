@@ -7,7 +7,8 @@ Aba **Elementos**:
   vista (como o botão Cor e o Transparência da barra, D-27).
 
 Aba **Seção cortada**: cor de preenchimento, hachura, cor da hachura, espaçamento e contorno da seção que o plano e a
-caixa de corte mostram.
+caixa de corte mostram, e a cor de destaque da borda cortada (10/11/2026). Na aba Elementos, a cor de fundo da vista.
+As cores saem de uma paleta fixa, com a cor personalizada pelo RGB (pedido de 10/11/2026).
 
 O estilo por tipo e o da seção ficam no projeto (`Projeto.estilo_3d`) e entram pela pilha das configurações
 (MOD-21): marcam o projeto como alterado, sem entrar no Ctrl+Z do modelo e sem invalidar o processamento.
@@ -18,7 +19,7 @@ import copy
 
 import numpy as np
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QImage, QPixmap, QUndoCommand
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap, QUndoCommand
 from PySide6.QtWidgets import (
     QCheckBox, QColorDialog, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
     QLabel, QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget,
@@ -26,7 +27,8 @@ from PySide6.QtWidgets import (
 
 from estructo.cena3d import OPACIDADE_TRANSPARENTE
 from estructo.estilo3d import (
-    ESPACAMENTO_MAX, ESPACAMENTO_MIN, HACHURAS, OPACIDADE_MINIMA, TIPOS_ESTILO, Cor, EstiloVisualizacao,
+    CORES_BORDA_CORTADA, ESPACAMENTO_MAX, ESPACAMENTO_MIN, FUNDO_AUTOMATICO, FUNDOS, HACHURAS, OPACIDADE_MINIMA,
+    PALETA, TIPOS_ESTILO, Cor, EstiloVisualizacao,
 )
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
@@ -50,8 +52,49 @@ class SubstituirEstilo3D(QUndoCommand):
         self.projeto.estilo_3d = copy.deepcopy(self.antes)
 
 
+class JanelaPaleta(QDialog):
+    """Paleta de cores (10/11/2026): as cores da paleta fixa e "Personalizado…" pelo RGB."""
+
+    def __init__(self, cor: Cor, titulo: str, cores=PALETA, colunas: int = 6, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("janelaPaleta")
+        self.setWindowTitle(titulo)
+        self.cor = tuple(cor)
+        col = QVBoxLayout(self)
+        grade = QGridLayout()
+        grade.setSpacing(6)
+        self.amostras: list[QPushButton] = []
+        for i, c in enumerate(cores):
+            b = QPushButton()
+            b.setFixedSize(26, 26)
+            q = QColor.fromRgbF(*c)
+            marcada = all(abs(a - x) < 1e-3 for a, x in zip(c, self.cor))
+            b.setStyleSheet(f"QPushButton {{ background:{q.name()}; border-radius:13px; "
+                            f"border:{3 if marcada else 1}px solid {CORES.texto if marcada else CORES.borda}; }}")
+            b.setToolTip(q.name().upper())
+            b.clicked.connect(lambda _=False, c=c: self.escolher(c))
+            grade.addWidget(b, i // colunas, i % colunas)
+            self.amostras.append(b)
+        col.addLayout(grade)
+        pers = QPushButton("Personalizado…")
+        pers.setObjectName("corPersonalizada")
+        pers.clicked.connect(self._personalizado)
+        col.addWidget(pers)
+
+    def escolher(self, cor: Cor) -> None:
+        self.cor = tuple(float(c) for c in cor)
+        self.accept()
+
+    def _personalizado(self) -> None:
+        q = QColorDialog.getColor(QColor.fromRgbF(*self.cor), self, "Cor personalizada (RGB)")
+        if q.isValid():
+            self.escolher((q.redF(), q.greenF(), q.blueF()))
+
+
 class BotaoCor(QPushButton):
-    """Amostra da cor; o clique abre o seletor de cores."""
+    """Amostra da cor; o clique abre a paleta (com a cor personalizada pelo RGB)."""
+
+    paleta = PALETA
 
     def __init__(self, cor: Cor, titulo: str, ao_mudar=None) -> None:
         super().__init__()
@@ -68,9 +111,9 @@ class BotaoCor(QPushButton):
         self.setStyleSheet(f"QPushButton {{ background:{q.name()}; border:1px solid {CORES.borda}; }}")
 
     def escolher(self) -> None:
-        q = QColorDialog.getColor(QColor.fromRgbF(*self.cor), self, self.titulo)
-        if q.isValid():
-            self.definir((q.redF(), q.greenF(), q.blueF()))
+        janela = JanelaPaleta(self.cor, self.titulo, self.paleta, pai=self)
+        if janela.exec():
+            self.definir(janela.cor)
             if self.ao_mudar is not None:
                 self.ao_mudar()
 
@@ -188,14 +231,18 @@ class JanelaEstilos3D(QDialog):
             self.transp_tipo[tipo].setValue(_transparencia(self.estilo.opacidade(tipo)))
             self.transp_tipo[tipo].blockSignals(False)
         c = self.estilo.corte
-        for w in (self.hachura, self.espacamento, self.contorno):
+        for w in (self.hachura, self.espacamento, self.contorno, self.destaque, self.fundo):
             w.blockSignals(True)
+        self.destaque.setChecked(c.cor_contorno is not None)
+        if c.cor_contorno is not None:
+            self.cor_destaque.definir(c.cor_contorno)
+        self.fundo.setCurrentText(self.estilo.fundo)
         self.preenchimento.definir(c.preenchimento)
         self.cor_hachura.definir(c.cor_hachura)
         self.hachura.setCurrentText(c.hachura)
         self.espacamento.setValue(c.espacamento * 100)
         self.contorno.setChecked(c.contorno)
-        for w in (self.hachura, self.espacamento, self.contorno):
+        for w in (self.hachura, self.espacamento, self.contorno, self.destaque, self.fundo):
             w.blockSignals(False)
         self._guardar_tipos()
         self._guardar_corte()
@@ -265,8 +312,31 @@ class JanelaEstilos3D(QDialog):
         grade.addWidget(nota, 2, 0, 1, 4)
         self.caixa_selecao.setEnabled(n_sel > 0)
         col.addWidget(self.caixa_selecao)
+        linha = QHBoxLayout()
+        linha.addWidget(QLabel("Cor de fundo da vista"))
+        self.fundo = QComboBox()
+        self.fundo.setObjectName("fundoEstilo3D")
+        self.fundo.addItem(FUNDO_AUTOMATICO)
+        for nome, (pe, topo) in FUNDOS.items():
+            img = QPixmap(28, 14)
+            img.fill(QColor.fromRgbF(*(topo or pe)))
+            pintor = QPainter(img)
+            pintor.fillRect(0, 7, 28, 7, QColor.fromRgbF(*pe))
+            pintor.setPen(QColor(CORES.borda))
+            pintor.drawRect(0, 0, 27, 13)
+            pintor.end()
+            self.fundo.addItem(QIcon(img), nome)
+        self.fundo.setToolTip("Automático segue o tema; os esmaecidos são um degradê do pé para o topo")
+        self.fundo.setCurrentText(self.estilo.fundo)
+        self.fundo.currentTextChanged.connect(lambda *_: self._guardar_fundo())
+        linha.addWidget(self.fundo, 1)
+        col.addLayout(linha)
         col.addStretch(1)
         return aba
+
+    def _guardar_fundo(self) -> None:
+        self.estilo.fundo = self.fundo.currentText()
+        self._atualizar_barra()
 
     def _guardar_tipos(self) -> None:
         for tipo in TIPOS_ESTILO:
@@ -327,11 +397,23 @@ class JanelaEstilos3D(QDialog):
         self.espacamento.setValue(c.espacamento * 100)
         self.contorno = QCheckBox("Linha de contorno da seção")
         self.contorno.setChecked(c.contorno)
+        self.destaque = QCheckBox("Destacar a borda cortada")
+        self.destaque.setObjectName("destaqueBordaCortada")
+        self.destaque.setChecked(c.cor_contorno is not None)
+        self.cor_destaque = BotaoCor(c.cor_contorno or CORES_BORDA_CORTADA[0], "Cor de destaque da borda cortada",
+                                     self._guardar_corte)
+        self.cor_destaque.paleta = CORES_BORDA_CORTADA
+        self.cor_destaque.setEnabled(self.destaque.isChecked())
         form.addRow("Preenchimento", self.preenchimento)
         form.addRow("Hachura", self.hachura)
         form.addRow("Cor da hachura", self.cor_hachura)
         form.addRow("Espaçamento", self.espacamento)
         form.addRow("", self.contorno)
+        linha = QHBoxLayout()
+        linha.addWidget(self.destaque)
+        linha.addWidget(self.cor_destaque)
+        linha.addStretch(1)
+        form.addRow("", linha)
         col.addLayout(form, 1)
         self.previa = QLabel()
         self.previa.setObjectName("previaHachura")
@@ -341,6 +423,7 @@ class JanelaEstilos3D(QDialog):
         self.hachura.currentIndexChanged.connect(lambda *_: self._guardar_corte())
         self.espacamento.valueChanged.connect(lambda *_: self._guardar_corte())
         self.contorno.toggled.connect(lambda *_: self._guardar_corte())
+        self.destaque.toggled.connect(lambda *_: self._guardar_corte())
         return aba
 
     def _guardar_corte(self) -> None:
@@ -350,6 +433,8 @@ class JanelaEstilos3D(QDialog):
         c.cor_hachura = self.cor_hachura.cor
         c.espacamento = round(self.espacamento.value() / 100.0, 4)
         c.contorno = self.contorno.isChecked()
+        self.cor_destaque.setEnabled(self.destaque.isChecked())
+        c.cor_contorno = self.cor_destaque.cor if self.destaque.isChecked() else None
         self._atualizar_previa()
         self._atualizar_barra()
 

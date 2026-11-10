@@ -21,11 +21,14 @@ from estructo_ui.vista3d.malha import malha_de_prismas
 
 COR_FUNDO = (0.914, 0.929, 0.945)
 COR_FUNDO_ESCURO = (0.11, 0.13, 0.14)
+# faces empurradas para trás (fator, unidades) em vez de linhas puxadas para a frente: a aresta que está na face
+# visível ganha dela, e a que está atrás de uma laje fina não atravessa (pedido de 10/11/2026: sem arestas ocultas)
+DESLOCAMENTO_FACES = (1.0, 2.0)
 COR_PADRAO = (0.784, 0.769, 0.737)
 COR_SELECAO = (0.184, 0.498, 0.847)
-COR_ARESTA = (0.15, 0.15, 0.15)
+COR_ARESTA = (0.40, 0.40, 0.43)        # 10/11/2026: arestas suaves, cinza médio (antes quase pretas)
 COR_ARESTA_ESMAECIDA = (0.55, 0.57, 0.60)
-LARGURA_ARESTA = 1.5
+LARGURA_ARESTA = 1.0
 LARGURA_ARESTA_SELECAO = 3.0
 OPACIDADE_ESMAECIDA = 0.25
 LARGURA_CONTORNO_CORTE = 2.0
@@ -76,6 +79,8 @@ class RendererVTK:
         vtkMapper.SetResolveCoincidentTopologyToPolygonOffset()
         self.ren = vtkRenderer()
         self.ren.SetBackground(*COR_FUNDO)
+        self.escuro = False
+        self.fundos_do_tema = (COR_FUNDO, COR_FUNDO_ESCURO)    # (claro, escuro) do fundo Automático
         self.ren.AutomaticLightCreationOff()
         luz = vtkLight()
         luz.SetLightTypeToCameraLight()
@@ -181,6 +186,7 @@ class RendererVTK:
         self._transparente_sujo = True
         self._corte_sujo = True
         self._textura = None
+        self._aplicar_fundo()
 
     def definir_cores(self, cores: dict[str, tuple]) -> None:
         """Cor por elemento (VIS-05): só os lotes com elementos cuja cor mudou são refeitos, com cor por triângulo."""
@@ -340,7 +346,24 @@ class RendererVTK:
             self.janela.Render()
 
     def definir_fundo_escuro(self, escuro: bool) -> None:
-        self.ren.SetBackground(*(COR_FUNDO_ESCURO if escuro else COR_FUNDO))
+        self.escuro = escuro
+        self._aplicar_fundo()
+
+    def cores_do_fundo(self) -> tuple[tuple, tuple | None]:
+        """(cor do pé, cor do topo ou None): a do estilo, ou a do tema no fundo Automático."""
+        from estructo.estilo3d import FUNDOS
+        if self.estilo.fundo in FUNDOS:
+            return FUNDOS[self.estilo.fundo]
+        return self.fundos_do_tema[1 if self.escuro else 0], None
+
+    def _aplicar_fundo(self) -> None:
+        pe, topo = self.cores_do_fundo()
+        self.ren.SetBackground(*pe)
+        if topo is None:
+            self.ren.GradientBackgroundOff()
+        else:
+            self.ren.SetBackground2(*topo)
+            self.ren.GradientBackgroundOn()
 
     # --- lotes -------------------------------------------------------------------------------
     def _tirar(self, lote: Lote) -> None:
@@ -379,6 +402,7 @@ class RendererVTK:
         ms = vtkPolyDataMapper()
         ms.SetInputData(poly)
         ms.ScalarVisibilityOff()
+        ms.SetRelativeCoincidentTopologyPolygonOffsetParameters(*DESLOCAMENTO_FACES)
         transparente = lote is self.lote_transparente
         if lote is not self.lote_selecao and (transparente or any(p.elemento_id in self.cores for p in prismas)):
             # cor por triângulo (VIS-05): a do elemento, ou a do lote (no transparente, a do tipo de cada um); no
@@ -406,6 +430,7 @@ class RendererVTK:
         ml = vtkPolyDataMapper()
         ml.SetInputData(_poly(m.pontos, m.arestas, "lines"))
         ml.ScalarVisibilityOff()
+        ml.SetRelativeCoincidentTopologyLineOffsetParameters(0.0, 0.0)   # a aresta não é puxada para a frente
         linhas = vtkActor()
         linhas.SetMapper(ml)
         linhas.PickableOff()                      # a escolha é pelas faces (IDs por triângulo)
@@ -568,8 +593,8 @@ class RendererVTK:
             contorno.PickableOff()
             pl = contorno.GetProperty()
             pl.LightingOff()
-            pl.SetColor(*COR_ARESTA)
-            pl.SetLineWidth(LARGURA_CONTORNO_CORTE)
+            pl.SetColor(*(est.cor_contorno if est.cor_contorno is not None else COR_ARESTA))
+            pl.SetLineWidth(LARGURA_CONTORNO_CORTE if est.cor_contorno is None else LARGURA_CONTORNO_CORTE + 1.0)
             contorno.SetVisibility(est.contorno)
             for ator in (cap, contorno):
                 mapper = ator.GetMapper()

@@ -662,7 +662,9 @@ class Vista3D(QWidget):
         self.desenhar()
 
     def definir_fundo_escuro(self, escuro: bool) -> None:
-        self.renderer.ren.SetBackground(*_rgb(CORES.fundo_vista_escuro if escuro else CORES.fundo_vista))
+        """Fundo do tema; o estilo de visualização pode trocar por um fixo ou esmaecido (10/11/2026)."""
+        self.renderer.fundos_do_tema = (_rgb(CORES.fundo_vista), _rgb(CORES.fundo_vista_escuro))
+        self.renderer.definir_fundo_escuro(escuro)
         self.desenhar()
 
     def desenhar(self) -> None:

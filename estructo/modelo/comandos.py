@@ -378,7 +378,7 @@ def estender(edificio, ids: Iterable[str], caixa, dx: float, dy: float, paviment
             if not obj.contorno and getattr(obj, "ponto_titulo", None) is not None:   # J.3c: laje só com o título
                 depois.ponto_titulo = tuple(esticar([obj.ponto_titulo])[0])
             else:
-                depois.contorno = esticar(obj.contorno)
+                depois.contorno = esticar(obj.contorno, isinstance(obj, el.Laje))   # o canto no pilar movido vai junto
                 aneis = [depois.contorno]
                 if isinstance(obj, el.Laje):
                     depois.furos = [esticar(f) for f in obj.furos]

@@ -49,3 +49,10 @@ def test_bordo_retangular_fecha_o_contorno(janela_planta):  # noqa: F811
     assert {tuple(p) for p in pts} == {(20.0, 0.0), (22.0, 0.0), (22.0, 3.0), (20.0, 3.0)}
     planta.ativar_selecionar()
     assert not planta.acao_forma.isVisible()
+    # o bordo fechado (primeiro ponto repetido no fim) passa na consistência e delimita um vazio de 2 m × 3 m
+    from estructo.auditoria import consistencia
+    erros, _avisos = consistencia(janela.projeto)
+    assert not [p for p in erros if "bordo" in p.caminho.lower() or tipo.bordos[-1].nome in p.mensagem]
+    janela.iniciar_comando("modelagem.laje")
+    vazio = next(v for v in planta.vazios if pg.ponto_no_poligono((21.0, 1.5), v) == pg.DENTRO)
+    assert abs(pg.area(vazio)) == pytest.approx(6.0)

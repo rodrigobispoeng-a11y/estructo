@@ -17,6 +17,10 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   4 lados). Captura `docs/capturas/J-abertura-forma.png` (abertura retangular feita e prévia da circular).
 - A abertura circular fica gravada como polígono: o "circular" não é guardado como tipo (para a forma e o IFC, o
   polígono de 72 lados tem cerca de 0,13 % de área a menos que o círculo).
+- Leitura adotada de "para formas poligonais, será utilizado o fechamento de bordo": a abertura mantém também a opção
+  Poligonal (já existia); a confirmar com o Eng. Rodrigo. Revisão aprovada; testes acrescentados: o bordo fechado
+  passa na consistência e delimita o vazio de 2 m × 3 m que aceita laje. No Estender, o canto da laje no pilar movido
+  também vai junto.
 
 ## 10/11/2026 — Estender (stretch)
 - Pedido das 00h00: com a seleção feita pela caixa da direita para a esquerda, Estender (F12, S ou EST + Enter, ou

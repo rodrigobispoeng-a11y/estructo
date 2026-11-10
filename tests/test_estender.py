@@ -74,6 +74,9 @@ def test_pilar_fora_da_caixa_fica_e_pilar_cruzado_na_borda_leva_as_pontas_das_vi
     p = _depois(dif, p2.id)
     assert (p.x, p.y) == pytest.approx((6.0, 0.0))
     assert _plano(_depois(dif, v1.id).pontos) == pytest.approx(_plano([(0.0, 0.0), (6.0, 0.0)]))
+    # a laje da seleção com o canto (5; 0) no P2 também leva o canto: (5; 0) → (6; 0); (5; 4) fica
+    dif = cm.estender(ed, [p2.id, l1.id], (5.05, -1.0, 6.0, 1.0), 1.0, 0.0, pav.id)
+    assert _plano(_depois(dif, l1.id).contorno) == pytest.approx(_plano([(0.0, 0.0), (6.0, 0.0), (5.0, 4.0), (0.0, 4.0)]))
     # V1 fora da seleção (a caixa só pegou o P2): a ponta apoiada no P2 anda junto mesmo assim
     dif = cm.estender(ed, [p2.id], (5.05, -1.0, 6.0, 1.0), 1.0, 0.0, pav.id)
     assert _plano(_depois(dif, v1.id).pontos) == pytest.approx(_plano([(0.0, 0.0), (6.0, 0.0)]))

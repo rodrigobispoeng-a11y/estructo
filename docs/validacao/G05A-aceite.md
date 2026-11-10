@@ -11,6 +11,8 @@ as medianas aqui caíram de 799/870/1698/803 ms para cerca de 244/276/333/259 ms
 no limite (p95 100,05 ms) e na ocorrência acima (125 ms); segunda rodada de cortes no PROGRESSO. Rodada 3
 (`G05A-aceite-predator-rodada3.md`): só a edição no tipo fora (p95 100,04 ms); terceira rodada de cortes. Rodadas 4 e 5 (`...-rodada4.md`, `...-rodada5.md`): oscilação da máquina (o Estructo ficava aberto durante as rodadas 1 a 4); com ele fechado, medianas de 86 a 88 ms e p95 de 100 a 112 ms. A partir da rodada 6 a janela abre de verdade no Windows, e a vista 3D escondida atrás de outra aba só desenha ao aparecer (PROGRESSO). Rodada 6 (`...-rodada6.md`): sem divergência e as quatro latências dentro (p95 84, 66, 153 e 90 ms).
 
+**VALIDADO por Eng. Rodrigo em 10/11/2026 (14h29): G05A aceito com as pendências J.8 (desfazer tudo além da replicação), J.9 (interface de edição numa ocorrência) e J.10 (tabelas de elementos).**
+
 Máquina: Linux-6.18.44-fc-v338-x86_64-with-glibc2.39 · x86_64 · Python 3.13.18
 3 vistas 3D abertas (Estrutura 3D, 3D e Elevação do modelador) em 1600 × 900, com a planta. Memória: psutil ausente.
 

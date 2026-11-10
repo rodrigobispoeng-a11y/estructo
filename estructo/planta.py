@@ -470,6 +470,11 @@ def linha_de_chamada(f: Figura, limite: float) -> tuple[Ponto, Ponto] | None:
     p = f.posicao_rotulo
     if any(pg.ponto_no_poligono(p, c) != pg.FORA for c in f.contornos):
         return None
+    alvo = ponto_mais_perto_do_contorno(f, p)
+    return (p, alvo) if math.hypot(p[0] - alvo[0], p[1] - alvo[1]) > limite else None
+
+
+def ponto_mais_perto_do_contorno(f: Figura, p: Ponto) -> Ponto:
     melhor, alvo = math.inf, p
     for c in f.contornos:
         for a, b in zip(c, c[1:] + c[:1]):
@@ -480,7 +485,7 @@ def linha_de_chamada(f: Figura, limite: float) -> tuple[Ponto, Ponto] | None:
             d = math.hypot(p[0] - q[0], p[1] - q[1])
             if d < melhor:
                 melhor, alvo = d, q
-    return (p, alvo) if melhor > limite else None
+    return alvo
 
 
 FOLGA_ROTULO_VIGA = 0.15     # m: o título começa um pouco depois do início do eixo (fora do apoio)

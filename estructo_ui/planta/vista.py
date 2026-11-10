@@ -1211,23 +1211,35 @@ class VistaPlanta(QWidget):
                     parte.setBrush(QColor(CORES.vermelho))
             titulo.setData(4, f.elemento_id)
         self.cena.addItem(titulo)
-        self._linha_de_chamada(f)
+        self._linha_de_chamada(f, titulo)
         if f.camada == "ativo":
             self.rotulos[f.elemento_id] = titulo
 
 
-    def _linha_de_chamada(self, f: pl.Figura) -> None:
+    def _linha_de_chamada(self, f: pl.Figura, titulo=None) -> None:
         """PLA-37: título levado para longe do elemento ganha linha de chamada com seta no elemento."""
         seg = pl.linha_de_chamada(f, pl.altura_no_modelo(pl.DISTANCIA_CHAMADA_MM, self.escala_vista))
         if seg is None:
             return
         (x0, y0), (x1, y1) = seg
+        sublinhado = self._sublinhado_do_titulo(titulo)
+        if sublinhado is not None:
+            # pedido de 10/11/2026: a linha fica sob o título (primeira linha) e a chamada sai da ponta dele que fica
+            # mais perto do elemento
+            a, b = sublinhado
+            pa, pb = pl.ponto_mais_perto_do_contorno(f, a), pl.ponto_mais_perto_do_contorno(f, b)
+            (x0, y0), (x1, y1) = (a, pa) if math.dist(a, pa) <= math.dist(b, pb) else (b, pb)
         comp = math.hypot(x1 - x0, y1 - y0)
+        if comp <= 1e-9:
+            return
         seta = min(pl.altura_no_modelo(pl.SETA_CHAMADA_MM, self.escala_vista), comp)
         ux, uy = (x1 - x0) / comp, (y1 - y0) / comp
         bx, by = x1 - ux * seta, y1 - uy * seta              # base da seta, com meia largura de seta/3
         caminho = QPainterPath(QPointF(x0, y0))
         caminho.lineTo(bx, by)
+        if sublinhado is not None:
+            caminho.moveTo(*sublinhado[0])
+            caminho.lineTo(*sublinhado[1])
         ponta = QPainterPath(QPointF(x1, y1))
         ponta.lineTo(bx - uy * seta / 3, by + ux * seta / 3)
         ponta.lineTo(bx + uy * seta / 3, by - ux * seta / 3)
@@ -1239,11 +1251,22 @@ class VistaPlanta(QWidget):
         linha.setPen(caneta)
         cabeca = QGraphicsPathItem(ponta, linha)
         cabeca.setPen(caneta)
-        cabeca.setBrush(QBrush(cor))
+        cabeca.setBrush(Qt.BrushStyle.NoBrush)           # seta vazada (pedido de 10/11/2026)
+        cabeca.setData(1, "seta_chamada")
         linha.setZValue(Z_ROTULO)
         linha.setData(1, "chamada")
         linha.setData(2, f.elemento_id)
         self.cena.addItem(linha)
+
+    @staticmethod
+    def _sublinhado_do_titulo(titulo):
+        """Pontas (m) da linha sob a primeira linha do título (o nome, sem a seção), no ângulo do título; None se o
+        título não está desenhado."""
+        if titulo is None or titulo.scene() is None:
+            return None
+        r = titulo.boundingRect()
+        a, b = titulo.mapToScene(QPointF(r.left(), r.bottom())), titulo.mapToScene(QPointF(r.right(), r.bottom()))
+        return (a.x(), a.y()), (b.x(), b.y())
 
     def _estilo_selecao(self) -> None:
         cores = self.cores

@@ -100,8 +100,8 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
         if v > 0.0:
             s.parcelas.append(Parcela("PP", laje.id, r.nome, descricao, gama, v, gama * v))
         for c in _validas(r):
-            s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], laje.id, r.nome, _descricao(c), c.valor, area,
-                                      c.valor * area))
+            s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], laje.id, r.nome, descricao_da_carga(c), c.valor,
+                                      area, c.valor * area))
     for viga in sorted(pav.vigas, key=lambda x: x.id):
         r = pt.ler(viga, pavimento_id, ocorrencia)
         comp = comprimento_da_viga(r)
@@ -112,8 +112,8 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
         if comp <= 0.0:
             continue
         for c in _validas(r):
-            s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], viga.id, r.nome, _descricao(c), c.valor, comp,
-                                      c.valor * comp))
+            s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], viga.id, r.nome, descricao_da_carga(c), c.valor,
+                                      comp, c.valor * comp))
     return s
 
 
@@ -163,7 +163,7 @@ def _validas(elemento) -> list:
     return list(elemento.cargas)
 
 
-def _descricao(c) -> str:
+def descricao_da_carga(c) -> str:
     if c.origem:
         o = c.origem
         return f"{o.get('tabela', '')} › {o.get('categoria', '')} › {o.get('descricao', '')}".strip(" ›")

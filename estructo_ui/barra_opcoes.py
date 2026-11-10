@@ -56,7 +56,7 @@ OPCOES_DO_COMANDO: dict[str, tuple[OpcaoNumerica | OpcaoEscolha, ...]] = {
         OpcaoNumerica("h", "h", "dimensao_secao", None, minimo=0.0, minimo_inclusivo=False),
         OpcaoNumerica("dfs", "DFS", "dimensao_secao", 0.0),
         OpcaoEscolha("referencia", "Referência", REFERENCIAS_VIGA),
-        OpcaoNumerica("carga", "Carga linear", "forca_por_comprimento", 0.0, minimo=0.0),
+        OpcaoNumerica("carga", "Carga linear permanente", "forca_por_comprimento", 0.0, minimo=0.0),
         OpcaoEscolha("captura", "Captura no pilar", CAPTURA_VIGA),
     ),
     "modelagem.pilar": (
@@ -68,7 +68,7 @@ OPCOES_DO_COMANDO: dict[str, tuple[OpcaoNumerica | OpcaoEscolha, ...]] = {
     ),
     "modelagem.laje": (
         OpcaoNumerica("h", "h", "dimensao_secao", None, minimo=0.0, minimo_inclusivo=False),
-        OpcaoNumerica("carga", "Carga", "pressao", 0.0, minimo=0.0),
+        OpcaoNumerica("carga", "Carga permanente", "pressao", 0.0, minimo=0.0),
     ),
 }
 

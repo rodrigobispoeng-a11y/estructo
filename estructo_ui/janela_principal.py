@@ -228,6 +228,12 @@ class BarraTopo(QWidget):
 ABA_DO_TIPO = {"pilar": "Pilares", "viga": "Vigas", "laje": "Lajes"}
 
 
+def _carga_da_barra(valor: float) -> list:
+    """K.4c (D-60): a carga digitada na barra de opções ao lançar a viga ou a laje entra como permanente (hipótese
+    conservadora: a permanente não é reduzida por ψ nas combinações); a variável se lança na janela de cargas."""
+    return [el.CargaAplicada("Permanente", float(valor), "carga da barra de opções")] if valor and valor > 0 else []
+
+
 class JanelaPrincipal(QMainWindow):
     def __init__(self, configuracoes: QSettings | None = None) -> None:
         super().__init__()
@@ -1352,14 +1358,16 @@ class JanelaPrincipal(QMainWindow):
             return {}
         valores = self.barra_opcoes.valores()
         b, h = (v if isinstance(v, float) and v > 0 else None for v in (valores.get("b"), valores.get("h")))
+        carga = valores.get("carga")
+        carga = carga if isinstance(carga, float) and carga > 0 else 0.0
         if self.barra_opcoes.comando == "modelagem.laje":
-            return {"h": valores.get("h")}
+            return {"h": valores.get("h"), "carga": carga}
         if self.barra_opcoes.comando == "modelagem.pilar":
             padrao = el.LancePilar("")
             return {"b": b or padrao.b, "h": h or padrao.h, "angulo": valores.get("angulo") or 0.0,
                     "insercao": valores.get("insercao") or "Centro", "tem_secao": bool(b and h)}
         padrao = el.Viga()
-        return {"b": b or padrao.b, "h": h or padrao.h, "dfs": valores.get("dfs") or 0.0,
+        return {"b": b or padrao.b, "h": h or padrao.h, "dfs": valores.get("dfs") or 0.0, "carga": carga,
                 "alinhamento": self._ALINHAMENTO.get(valores.get("referencia"), padrao.alinhamento),
                 "captura": valores.get("captura") or "Vértice", "tem_secao": bool(b and h)}
 
@@ -1505,6 +1513,7 @@ class JanelaPrincipal(QMainWindow):
                 if op["tem_secao"]:
                     viga.b, viga.h = op["b"], op["h"]
                 viga.dfs, viga.alinhamento = op["dfs"], op["alinhamento"]
+                viga.cargas = _carga_da_barra(op["carga"])
             criado = self.inserir_viga(ajustar_viga, selecionar=False)
         if criado is not None:
             if op["tem_secao"]:                       # só depois do lançamento aceito (revisor m4)
@@ -1587,7 +1596,8 @@ class JanelaPrincipal(QMainWindow):
         from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
         e = planta.edificio
         pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e else None
-        h = self._opcoes_do_lancamento().get("h")
+        op = self._opcoes_do_lancamento()
+        h = op.get("h")
         if pav is None:
             return False
         if not h or h <= 0:
@@ -1607,7 +1617,8 @@ class JanelaPrincipal(QMainWindow):
                                            [lj.nome for lj in pav.lajes]),
                        contorno=[(float(x), float(y)) for x, y in contorno], espessura=float(h),
                        vigas_contorno=pl.vigas_do_painel(planta.figuras, contorno),
-                       deslocamento_titulo=(float(posicao[0] - c[0]), float(posicao[1] - c[1])))
+                       deslocamento_titulo=(float(posicao[0] - c[0]), float(posicao[1] - c[1])),
+                       cargas=_carga_da_barra(op.get("carga", 0.0)))
         if not self._executar_dominio(criar(e, laje, pav.id)):
             return False
         self.statusBar().showMessage(f"{laje.nome} lançada; clique no próximo vazio (Esc encerra)", 4000)
@@ -3423,6 +3434,53 @@ class JanelaPrincipal(QMainWindow):
         self._configurar(SubstituirPorBiblioteca(self.projeto, materiais, criterios, lida.nome))
         return True
 
+    # --- K.4c: cargas lançadas e somatório ---------------------------------------------------------
+    def _laje_ou_viga_selecionada(self):
+        """(edifício, tipo, elemento) da seleção quando ela é uma laje ou uma viga só; senão None."""
+        if self.projeto is None:
+            return None
+        from estructo.modelo import Laje
+        vigas = self._selecionados("viga")
+        lajes = [o for o in (self._elemento_fora_da_arvore(i) for i in sorted(self._fora_da_arvore))
+                 if isinstance(o, Laje)]
+        if len(vigas) + len(lajes) != 1:
+            return None
+        if vigas:
+            e, viga = self._elemento(vigas[0])
+            return (e, "Viga", viga) if viga is not None else None
+        laje = lajes[0]
+        e = next((e for e in self.projeto.edificios for pav in e.pavimentos if any(x is laje for x in pav.lajes)), None)
+        return (e, "Laje", laje) if e is not None else None
+
+    def editar_cargas_do_elemento(self) -> bool:
+        """Cargas por área da laje ou lineares da viga selecionada (K.4c), gravadas pelo comando `alterar`."""
+        from estructo.modelo import comandos as cm
+        from estructo_ui.janelas.cargas_elemento import JanelaCargasElemento
+        alvo = self._laje_ou_viga_selecionada()
+        if alvo is None:
+            self.statusBar().showMessage("Selecione uma laje ou uma viga para lançar as cargas", 5000)
+            return False
+        e, tipo, elemento = alvo
+        janela = JanelaCargasElemento(elemento, tipo, self.projeto.perfil_unidades,
+                                      pref.ler_biblioteca_cargas(self.configuracoes), self)
+        if not janela.exec():
+            return False
+        cargas = janela.cargas()
+        if cargas == list(elemento.cargas):
+            return True
+        ok = self._executar_dominio(cm.alterar(e, elemento.id, cargas=cargas))
+        if ok:
+            self.statusBar().showMessage(f"Cargas de {elemento.nome}: {len(cargas)} lançada(s)", 4000)
+        return ok
+
+    def mostrar_somatorio_cargas(self) -> None:
+        from estructo_ui.janelas.somatorio_cargas import JanelaSomatorioCargas
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        JanelaSomatorioCargas(self.projeto, e, self.projeto.perfil_unidades, self).exec()
+
     def editar_durabilidade(self) -> None:
         if self.projeto is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
@@ -3583,6 +3641,9 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("programa.configuracoes", self.abrir_configuracoes)
         r.definir_acao("programa.camadas", self.editar_camadas)
         r.definir_acao("projeto.tabela_cargas", self.editar_tabela_cargas)
+        r.definir_acao("lajes.carregamentos", self.editar_cargas_do_elemento)
+        r.definir_acao("modelagem.carga_distribuida", self.editar_cargas_do_elemento)
+        r.definir_acao("cargas.ler", self.mostrar_somatorio_cargas)
         r.definir_acao("projeto.biblioteca_salvar", self.salvar_biblioteca)
         r.definir_acao("projeto.biblioteca_aplicar", self.aplicar_biblioteca)
         r.definir_acao("projeto.durabilidade", self.editar_durabilidade)

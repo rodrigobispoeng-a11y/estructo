@@ -875,3 +875,18 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   o aviso K4-LAJES-PORTICO.
 - Resolve com: CT-C1 e CT-C3 (cargas nas barras da grelha e do pórtico do TQS) no K.7.
 
+## D-60 — Cargas na tela, K.4c (hipóteses adotadas)
+- Data: 10/11/2026. Item: K.4c (`estructo_ui/janelas/cargas_elemento.py`, `somatorio_cargas.py`).
+- A "carga" da barra de opções ao lançar a viga (linear) ou a laje (por área) entra como **permanente** (hipótese
+  conservadora: a permanente não é reduzida por ψ nas combinações). O rótulo diz "permanente"; a variável se lança na
+  janela de cargas do elemento (Lajes › Carregamentos ou Cargas › Carga distribuída).
+- A janela de cargas edita o elemento base; a carga só de uma ocorrência continua pela exceção de ocorrência (J.9) no
+  arquivo, sem tela própria ainda (a janela avisa quantas ocorrências têm cargas próprias).
+- O valor aparece arredondado na unidade do perfil (3 casas); sem edição, a carga guarda o valor exato (não relê o
+  texto arredondado). A carga da biblioteca entra travada, com a origem; para outro valor, remover e digitar.
+- O somatório da tela é o do K.4a/K.4b, marcado "não comparado com o TQS" até o K.7.
+- Com alguma planta sem somatório (carga inválida), o total do edifício não aparece (seria parcial).
+- "Cargas › Carga distribuída" abre, por ora, as cargas da laje ou da viga selecionada; a carga livre desenhada na
+  planta (fora de um elemento, como no TQS) fica para depois, com as cargas concentradas.
+- Resolve com: uso pelo Eng. Rodrigo e comparação com o TQS no K.7.
+

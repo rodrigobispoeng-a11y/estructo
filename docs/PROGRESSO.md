@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — K.4c cargas na tela
+- `estructo_ui/janelas/cargas_elemento.py`: cargas da laje (por área) ou da viga (linear) selecionada, com natureza,
+  valor na unidade do perfil e descrição; "Da biblioteca…" traz a carga NBR 6120 com a origem (travada). Grava pelo
+  comando de domínio `alterar` (Ctrl+Z desfaz). Ribbon: Lajes › Carregamentos e Cargas › Carga distribuída.
+- `estructo_ui/janelas/somatorio_cargas.py`: totais por caso de cada ocorrência e do edifício (tf ou kN pelo perfil) e
+  as parcelas da planta escolhida, com os avisos; marcado "não comparado com o TQS". Ribbon: Cargas › Ler cargas.
+- Barra de opções: a carga ao lançar viga ou laje entra como permanente (rótulo "permanente"). Hipóteses em D-60.
+- Testes (`tests/test_cargas_k4c.py`): conversão tf/m² e kN/m, carga da biblioteca com origem, valor sem edição
+  exato, somatório por ocorrência e do edifício nos dois perfis, gravação pela janela principal com desfazer.
+- Capturas: `docs/capturas/K.4c-cargas_laje.png` e `K.4c-somatorio.png` (tema claro do Conceito A).
+- Revisor: reprovado na 1ª rodada (total do edifício parcial quando uma planta tem carga inválida); corrigido (linha
+  "Edifício" com "—" e o motivo, teste), mais aviso de exceção de cargas na janela. Aprovado na 2ª rodada.
+  Pendências da lista: biblioteca importada dentro de "Da biblioteca…" não fica gravada nas preferências; falta teste
+  pelo lançamento real com a carga da barra de opções (conferido por sonda).
+
 ## 10/11/2026 — K.4b2 cargas nas barras da grelha e do pórtico
 - Contrato do modelo analítico, esquema 2: `CasoAnalise` (casos do somatório, cada um num conjunto de rigidez) e
   `CargaBarra` (uniforme no trecho deformável, kN/m, vetor global, origem com papel "carga").

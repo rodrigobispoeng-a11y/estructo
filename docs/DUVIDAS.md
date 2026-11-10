@@ -649,6 +649,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   só confere a geometria (o furo dentro do comprimento e da altura da viga, erro); a verificação normativa e o efeito
   no dimensionamento entram com o motor de vigas (F/G), sem resultado até lá.
 - Resolve com: o Eng. Rodrigo confere um furo lançado no TQS (título e posição no corte da viga).
+- RESOLVIDA em 10/11/2026 08h47 (Eng. Rodrigo: "ok"): o H vale como adotado (Topo: topo da viga ao topo do furo;
+  Base: fundo da viga ao fundo do furo; Eixo: meio da altura da viga ao centro do furo). A verificação normativa
+  continua para o motor de vigas.
 
 ## D-50 — Consistência do lançamento: pilar sem apoio e nós quase coincidentes (hipóteses adotadas)
 - Data: 10/11/2026. Item: J.6 (5.1, MOD-04). Regras C-05 a C-07 em `estructo/modelo/consistencia_planta.py`.

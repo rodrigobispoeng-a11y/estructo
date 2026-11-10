@@ -174,6 +174,10 @@ def contido_estritamente(interno: Sequence[Ponto], externo: Sequence[Ponto]) -> 
 
 def se_sobrepoem(p1: Sequence[Ponto], p2: Sequence[Ponto]) -> bool:
     """Os dois polígonos simples têm interior ou borda em comum."""
+    x1, y1 = [q[0] for q in p1], [q[1] for q in p1]
+    x2, y2 = [q[0] for q in p2], [q[1] for q in p2]
+    if min(x1) > max(x2) + TOL or min(x2) > max(x1) + TOL or min(y1) > max(y2) + TOL or min(y2) > max(y1) + TOL:
+        return False                  # caixas separadas (mais de TOL): nada em comum (J.7, latência)
     if any(segmentos_se_tocam(a, b, c, d) for a, b in _arestas(p1) for c, d in _arestas(p2)):
         return True
     return (ponto_no_poligono(p1[0], p2) != FORA) or (ponto_no_poligono(p2[0], p1) != FORA)

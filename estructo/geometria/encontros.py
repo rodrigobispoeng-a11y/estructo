@@ -15,6 +15,7 @@ inteiros de micrômetro (ESCALA): a coordenada em metros vezes 10⁶.
 """
 from __future__ import annotations
 
+import functools
 import math
 from dataclasses import replace
 from typing import Iterable
@@ -39,8 +40,13 @@ def _real(poligono) -> tuple[tuple[float, float], ...]:
 
 
 def _caixa(p: Prisma) -> tuple[float, float, float, float]:
-    xs = [c[0] for c in p.contorno]
-    ys = [c[1] for c in p.contorno]
+    return _caixa_contorno(p.contorno)
+
+
+@functools.lru_cache(maxsize=50000)
+def _caixa_contorno(contorno) -> tuple[float, float, float, float]:
+    xs = [c[0] for c in contorno]
+    ys = [c[1] for c in contorno]
     return min(xs), min(ys), max(xs), max(ys)
 
 
@@ -48,9 +54,21 @@ def _caixas_tocam(a, b) -> bool:
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
 
+_ULTIMOS_VIZINHOS: list = []      # J.7: as vistas 3D abertas pedem os mesmos vizinhos a cada comando
+
+
 def vizinhos(prismas: Iterable[Prisma], alterados: Iterable[Prisma]) -> set[str]:
     """Elementos cujo recorte pode mudar quando os prismas `alterados` (antes e depois da edição) mudam: os que
     tocam algum deles em planta (com folga de 1 mm) e na faixa de cotas, mais os próprios alterados."""
+    chave = (tuple(prismas), tuple(alterados))
+    if _ULTIMOS_VIZINHOS and _ULTIMOS_VIZINHOS[0][0] == chave:
+        return set(_ULTIMOS_VIZINHOS[0][1])
+    saida = _vizinhos(*chave)
+    _ULTIMOS_VIZINHOS[:] = [(chave, saida)]
+    return set(saida)
+
+
+def _vizinhos(prismas, alterados) -> set[str]:
     caixas = []
     for q in alterados:
         x0, y0, x1, y1 = _caixa(q)
@@ -120,6 +138,7 @@ def recortar(prisma: Prisma, cortadores: Iterable[Prisma]) -> list[Prisma]:
 
 
 CELULA = 2.0                           # m: malha do índice espacial em planta
+CELULA_Z = 1.0                         # m: e na vertical (J.7)
 
 
 def _pontas(p: Prisma):
@@ -157,6 +176,48 @@ def _esticar(p: Prisma, meio, u, d: float) -> Prisma:
     return replace(p, contorno=tuple(novo))
 
 
+@functools.lru_cache(maxsize=1024)
+def _cantos_do_grupo(grupo: tuple[Prisma, ...]) -> tuple[tuple, tuple]:
+    """Cantos em L de um pavimento e ocorrência: (id → viga esticada, id → trechos que a cortam). Guardado pelas
+    vigas do grupo: editar um pilar ou uma laje não refaz os cantos (J.7, latência do G05A)."""
+    trocar: dict[str, Prisma] = {}
+    cortar: dict[str, list[Prisma]] = {}
+    caixas = {p.id: _caixa(p) for p in grupo}
+    grade: dict[tuple[int, int], list[int]] = {}          # índice em planta (desempenho, revisor m1)
+    for k, p in enumerate(grupo):
+        c = caixas[p.id]
+        for i in range(int(c[0] // CELULA), int(c[2] // CELULA) + 1):
+            for j in range(int(c[1] // CELULA), int(c[3] // CELULA) + 1):
+                grade.setdefault((i, j), []).append(k)
+    pares = {(a, b) for lista in grade.values() for a in lista for b in lista if a < b}
+    for a, b in sorted(pares):
+        p, q = grupo[a], grupo[b]
+        if not _caixas_tocam(caixas[p.id], caixas[q.id]) or not (p.z0 < q.z1 - TOL_Z and q.z0 < p.z1 - TOL_Z):
+            continue
+        pp = [(m, u) for m, u in _pontas(p) if pg.ponto_no_poligono(m, q.contorno) != pg.FORA]
+        pq = [(m, u) for m, u in _pontas(q) if pg.ponto_no_poligono(m, p.contorno) != pg.FORA]
+        if not pp or not pq:
+            continue                              # T ou cruzamento: o recorte resolve
+        (mp, up), (mq, uq) = pp[0], pq[0]
+        if abs(up[0] * uq[1] - up[1] * uq[0]) < 0.1:
+            continue                              # continuação em linha reta
+        mesmo = p.elemento_id == q.elemento_id
+        if mesmo and len({(round(x, 9), round(y, 9)) for x, y in p.contorno}
+                         & {(round(x, 9), round(y, 9)) for x, y in q.contorno}) >= 2:
+            continue                              # 10/11/2026: vértice da polilinha já em esquadria (lado comum)
+        primeiro, segundo = (p, q) if p.id < q.id else (q, p)
+        for x, outro, m, u in ((p, q, mp, up), (q, p, mq, uq)):
+            if mesmo and x is segundo:
+                continue
+            alcance = max((c[0] - m[0]) * u[0] + (c[1] - m[1]) * u[1] for c in outro.contorno)
+            if alcance > 0:
+                atual = trocar.get(x.id, x)
+                trocar[x.id] = _esticar(atual, m, u, alcance)
+        if mesmo:
+            cortar.setdefault(segundo.id, []).append(primeiro)
+    return tuple(trocar.items()), tuple((k, tuple(v)) for k, v in cortar.items())
+
+
 def fechar_cantos(prismas: Iterable[Prisma]) -> list[Prisma]:
     """Canto em L de vigas no 3D (pedido do Eng. Rodrigo de 09/11/2026, o mesmo acabamento da planta, PLA-48): quando a
     ponta de uma viga cai dentro da outra e a ponta da outra cai dentro dela (L, e não T), cada uma avança até a face
@@ -171,39 +232,10 @@ def fechar_cantos(prismas: Iterable[Prisma]) -> list[Prisma]:
     trocar: dict[str, Prisma] = {}
     cortar: dict[str, list[Prisma]] = {}
     for grupo in grupos.values():
-        caixas = {p.id: _caixa(p) for p in grupo}
-        grade: dict[tuple[int, int], list[int]] = {}          # índice em planta (desempenho, revisor m1)
-        for k, p in enumerate(grupo):
-            c = caixas[p.id]
-            for i in range(int(c[0] // CELULA), int(c[2] // CELULA) + 1):
-                for j in range(int(c[1] // CELULA), int(c[3] // CELULA) + 1):
-                    grade.setdefault((i, j), []).append(k)
-        pares = {(a, b) for lista in grade.values() for a in lista for b in lista if a < b}
-        for a, b in sorted(pares):
-            p, q = grupo[a], grupo[b]
-            if not _caixas_tocam(caixas[p.id], caixas[q.id]) or not (p.z0 < q.z1 - TOL_Z and q.z0 < p.z1 - TOL_Z):
-                continue
-            pp = [(m, u) for m, u in _pontas(p) if pg.ponto_no_poligono(m, q.contorno) != pg.FORA]
-            pq = [(m, u) for m, u in _pontas(q) if pg.ponto_no_poligono(m, p.contorno) != pg.FORA]
-            if not pp or not pq:
-                continue                              # T ou cruzamento: o recorte resolve
-            (mp, up), (mq, uq) = pp[0], pq[0]
-            if abs(up[0] * uq[1] - up[1] * uq[0]) < 0.1:
-                continue                              # continuação em linha reta
-            mesmo = p.elemento_id == q.elemento_id
-            if mesmo and len({(round(x, 9), round(y, 9)) for x, y in p.contorno}
-                             & {(round(x, 9), round(y, 9)) for x, y in q.contorno}) >= 2:
-                continue                              # 10/11/2026: vértice da polilinha já em esquadria (lado comum)
-            primeiro, segundo = (p, q) if p.id < q.id else (q, p)
-            for x, outro, m, u in ((p, q, mp, up), (q, p, mq, uq)):
-                if mesmo and x is segundo:
-                    continue
-                alcance = max((c[0] - m[0]) * u[0] + (c[1] - m[1]) * u[1] for c in outro.contorno)
-                if alcance > 0:
-                    atual = trocar.get(x.id, x)
-                    trocar[x.id] = _esticar(atual, m, u, alcance)
-            if mesmo:
-                cortar.setdefault(segundo.id, []).append(primeiro)
+        t, c = _cantos_do_grupo(tuple(grupo))
+        trocar.update(t)
+        for k, v in c:
+            cortar.setdefault(k, []).extend(v)
     saida = []
     for p in todos:
         novo = trocar.get(p.id, p)
@@ -216,29 +248,46 @@ def fechar_cantos(prismas: Iterable[Prisma]) -> list[Prisma]:
     return saida
 
 
+_ULTIMO: list = []          # J.7: (chave, resultado) do último recorte; as várias vistas 3D pedem o mesmo
+
+
 def recortar_encontros(prismas: Iterable[Prisma], somente: set[str] | None = None) -> dict[str, list[Prisma]]:
     """Prismas da vista 3D por elemento, com os encontros recortados (pilar > viga > laje) e os cantos em L fechados
     (`fechar_cantos`). Com `somente`, só os elementos com esses IDs são recortados (os outros entram como cortadores):
-    edição sem refazer o edifício."""
+    edição sem refazer o edifício.
+
+    O último resultado fica guardado: com as mesmas entradas (prismas iguais, mesmo `somente`), volta sem recalcular
+    (cada vista 3D aberta recorta o mesmo edifício a cada comando; latência do G05A, J.7)."""
+    chave = (tuple(prismas), None if somente is None else frozenset(somente))
+    if _ULTIMO and _ULTIMO[0][0] == chave:
+        return {k: list(v) for k, v in _ULTIMO[0][1].items()}
+    saida = _recortar_encontros(chave[0], somente)
+    _ULTIMO[:] = [(chave, saida)]
+    return {k: list(v) for k, v in saida.items()}
+
+
+def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
     todos = fechar_cantos(prismas)
     caixas = {p.id: _caixa(p) for p in todos}
     indice: dict[tuple[int, int], list[Prisma]] = {}
 
-    def celulas(c):
-        for i in range(int(c[0] // CELULA), int(c[2] // CELULA) + 1):
-            for j in range(int(c[1] // CELULA), int(c[3] // CELULA) + 1):
-                yield i, j
+    def celulas(c, p):
+        # J.7: o índice também separa por cota (CELULA_Z), senão cada célula junta as ocorrências todas do tipo
+        for k in range(int(p.z0 // CELULA_Z), int(p.z1 // CELULA_Z) + 1):
+            for i in range(int(c[0] // CELULA), int(c[2] // CELULA) + 1):
+                for j in range(int(c[1] // CELULA), int(c[3] // CELULA) + 1):
+                    yield i, j, k
 
     for q in todos:
         if q.tipo in ("Pilar", "Viga"):          # só pilar e viga recortam alguém
-            for cel in celulas(caixas[q.id]):
+            for cel in celulas(caixas[q.id], q):
                 indice.setdefault(cel, []).append(q)
     saida: dict[str, list[Prisma]] = {}
     for p in todos:
         if somente is not None and p.elemento_id not in somente:
             continue
         vistos: dict[str, Prisma] = {}
-        for cel in celulas(caixas[p.id]):
+        for cel in celulas(caixas[p.id], p):
             for q in indice.get(cel, ()):
                 if q.id not in vistos and _caixas_tocam(caixas[q.id], caixas[p.id]) and ganha(q, p):
                     vistos[q.id] = q

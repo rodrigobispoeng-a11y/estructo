@@ -77,6 +77,15 @@ def resolver(elemento: Any, pavimento_id: str, indice: int) -> Any:
     return copia
 
 
+def ler(elemento: Any, pavimento_id: str, indice: int) -> Any:
+    """Como `resolver`, só para leitura (desenho, sólidos): sem exceção nessa ocorrência, devolve o próprio elemento,
+    sem copiar (J.7, latência do G05A). Quem recebe não pode alterar o que recebeu."""
+    excecoes = elemento.excecoes if isinstance(elemento.excecoes, dict) else {}
+    if not excecoes.get(chave(pavimento_id, indice)):
+        return elemento
+    return resolver(elemento, pavimento_id, indice)
+
+
 def elementos_da_ocorrencia(edificio, pavimento_id: str, indice: int) -> list:
     """Pilares que passam pela planta e vigas, lajes e aberturas dela, resolvidos na ocorrência."""
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)

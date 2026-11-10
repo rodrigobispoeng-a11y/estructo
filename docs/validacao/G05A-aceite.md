@@ -2,7 +2,12 @@
 
 Rodada no servidor de desenvolvimento em 10/11/2026 (Linux, sem placa de vídeo: o VTK desenha por software). Serve para
 conferir a mecânica e as divergências; os tempos NÃO valem para o aceite. A rodada válida é no Predator, na pasta do projeto, com
-`%LOCALAPPDATA%\Estructo\venv\Scripts\python -m tools.ensaio_g05a.aceite docs\validacao\G05A-aceite-predator.md`.
+`& "$env:LOCALAPPDATA\Estructo\venv\Scripts\python.exe" -m tools.ensaio_g05a.aceite docs\validacao\G05A-aceite-predator.md`
+(PowerShell).
+
+Rodada 1 no Predator (10/11/2026 13h40, `G05A-aceite-predator-rodada1.md`): sem divergência; latências ~3 vezes acima
+do limite. O Eng. Rodrigo decidiu segurar o gate e otimizar antes (13h43). Depois da otimização (PROGRESSO, mesma data),
+as medianas aqui caíram de 799/870/1698/803 ms para cerca de 244/276/333/259 ms; falta a rodada 2 no Predator.
 
 Máquina: Linux-6.18.44-fc-v338-x86_64-with-glibc2.39 · x86_64 · Python 3.13.18
 3 vistas 3D abertas (Estrutura 3D, 3D e Elevação do modelador) em 1600 × 900, com a planta. Memória: psutil ausente.

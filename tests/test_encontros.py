@@ -100,3 +100,34 @@ def test_canto_em_l_fechado_no_3d():
     r = recortar_encontros([viga("A:p:1:1", "A", (-2, 0), (4, 0)), viga("B:p:1:1", "B", (0, 0), (0, 3))])
     assert caixa(r["A"][0].contorno) == pytest.approx((-2.0, -0.1, 4.0, 0.1))
     assert caixa(r["B"][0].contorno) == pytest.approx((-0.1, 0.1, 0.1, 3.0))
+
+
+def test_recorte_local_igual_ao_do_edificio_inteiro():
+    """J.7 (latência do G05A): com `somente` (e com os cantos em L e o índice por cota guardados), o recorte dos
+    elementos pedidos não muda. Oráculo: o recorte do edifício inteiro, sem o atalho, para cada elemento do pavimento
+    tipo do ensaio (20 pilares, 30 vigas, 12 lajes, 3 ocorrências), um de cada vez e em grupos com os vizinhos."""
+    from estructo.geometria import encontros as enc
+    from estructo.geometria.encontros import vizinhos
+    from estructo.geometria.solidos import solidos_do_edificio, faixa_viga
+    from estructo.modelo import comandos as cm
+    from tools.ensaio_g05a.aceite import edificio_inicial, elementos_do_tipo
+    ed = edificio_inicial()
+    tipo = ed.pavimentos[1]
+    pilares, vigas, lajes = elementos_do_tipo(ed)
+    for obj in (*pilares, *vigas, *lajes):
+        cm.aplicar(ed, cm.criar(ed, obj, "" if type(obj).__name__ == "Pilar" else tipo.id))
+    tipo.repeticoes = 3
+    prismas = [p for lista in solidos_do_edificio(ed).values() for p in lista]
+    # canto em L solto, longe do resto, para o caso da viga esticada pela parceira
+    prismas += [Prisma("A:p:1:1", "A", "Viga", "p", 1, faixa_viga((40, 0), (44, 0), 0.2), (), -0.5, 0.0),
+                Prisma("B:p:1:1", "B", "Viga", "p", 1, faixa_viga((40, 0), (40, 3), 0.2), (), -0.5, 0.0),
+                Prisma("Q:p:1:1", "Q", "Pilar", "p", 1, _ret(39.85, -0.15, 39.95, -0.05), (), -1.0, 0.5)]
+    completo = enc._recortar_encontros(tuple(prismas), None)
+    ids = sorted({p.elemento_id for p in prismas})
+    for ident in ids:
+        alvo = [p for p in prismas if p.elemento_id == ident]
+        for somente in ({ident}, vizinhos(prismas, alvo)):
+            enc._ULTIMO.clear()
+            parcial = recortar_encontros(prismas, somente)
+            assert set(parcial) == set(somente) & set(completo), ident
+            assert all(parcial[k] == completo[k] for k in parcial), ident

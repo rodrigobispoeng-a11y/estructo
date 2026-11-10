@@ -7,6 +7,7 @@ VTK as recebe (capturas da I.2: em coordenadas UTM o float32 deforma o modelo).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 
@@ -43,34 +44,39 @@ def _aneis(prisma) -> list[list[tuple[float, float]]]:
     return [contorno] + furos
 
 
+@lru_cache(maxsize=20000)
+def _peca(p) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Pontos, triângulos e arestas de um prisma, com índices locais (a partir de 0). Guardada por prisma: refazer
+    um lote com um elemento mudado só triangula esse (latência do G05A, J.7). Os arrays não são alterados depois."""
+    aneis = _aneis(p)
+    planta, tampa = triangular(aneis[0], aneis[1:])
+    n = len(planta)
+    xy = np.asarray(planta, dtype=np.float64)
+    v = np.empty((2 * n, 3))
+    v[:n, :2], v[:n, 2] = xy, p.z0
+    v[n:, :2], v[n:, 2] = xy, p.z1
+    t = [(c, b, a) for a, b, c in tampa]              # fundo, visto de baixo
+    t += [(n + a, n + b, n + c) for a, b, c in tampa]  # topo
+    ares = []
+    inicio = 0
+    for anel in aneis:
+        m = len(anel)
+        for i in range(m):
+            a, b = inicio + i, inicio + (i + 1) % m
+            t += [(a, b, b + n), (a, b + n, a + n)]
+            ares += [(a, b), (a + n, b + n), (a, a + n)]
+        inicio += m
+    return v, np.asarray(t, dtype=np.int64).reshape(-1, 3), np.asarray(ares, dtype=np.int64).reshape(-1, 2)
+
+
 def malha_de_prismas(prismas) -> Malha:
-    pts, tris, ares, elem = [], [], [], []
-    base = 0
-    for k, p in enumerate(prismas):
-        aneis = _aneis(p)
-        planta, tampa = triangular(aneis[0], aneis[1:])
-        n = len(planta)
-        xy = np.asarray(planta, dtype=np.float64)
-        v = np.empty((2 * n, 3))
-        v[:n, :2], v[:n, 2] = xy, p.z0
-        v[n:, :2], v[n:, 2] = xy, p.z1
-        t = [(base + c, base + b, base + a) for a, b, c in tampa]              # fundo, visto de baixo
-        t += [(base + n + a, base + n + b, base + n + c) for a, b, c in tampa]  # topo
-        inicio = 0
-        for anel in aneis:
-            m = len(anel)
-            for i in range(m):
-                a, b = base + inicio + i, base + inicio + (i + 1) % m
-                t += [(a, b, b + n), (a, b + n, a + n)]
-                ares += [(a, b), (a + n, b + n), (a, a + n)]
-            inicio += m
-        pts.append(v)
-        tris += t
-        elem += [k] * len(t)
-        base += 2 * n
-    if not pts:
+    pecas = [_peca(p) for p in prismas]
+    if not pecas:
         vazio = np.zeros((0, 3))
         return Malha(vazio, np.zeros((0, 3), dtype=np.int64), np.zeros((0, 2), dtype=np.int64),
                      np.zeros(0, dtype=np.int64))
-    return Malha(np.concatenate(pts), np.asarray(tris, dtype=np.int64), np.asarray(ares, dtype=np.int64),
-                 np.asarray(elem, dtype=np.int64))
+    bases = np.cumsum([0] + [len(v) for v, _t, _a in pecas[:-1]])
+    tris = np.concatenate([t + b for (_v, t, _a), b in zip(pecas, bases)])
+    ares = np.concatenate([a + b for (_v, _t, a), b in zip(pecas, bases)])
+    elem = np.repeat(np.arange(len(pecas), dtype=np.int64), [len(t) for _v, t, _a in pecas])
+    return Malha(np.concatenate([v for v, _t, _a in pecas]), tris, ares, elem)

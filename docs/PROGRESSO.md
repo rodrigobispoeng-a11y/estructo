@@ -6,6 +6,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — J.7 rodada 6: as quatro latências dentro
+- Rodada 6 no Predator (`docs/validacao/G05A-aceite-predator-rodada6.md`, 14h09), já com a janela de verdade em
+  1600 × 900: sem divergência em nenhum passo; p95 de 84 ms (edição no tipo), 66 ms (ocorrência), 153 ms (replicação) e
+  90 ms (Ctrl+Z), todos dentro dos limites O2.
+- Ressalva registrada: nesse arranjo as duas vistas 3D do modelador ficam estreitas (cerca de 250 × 800 px), porque a
+  planta ocupa a maior parte da janela; a Estrutura 3D ficou atrás da aba e só desenha ao aparecer. Com vistas 3D maiores
+  o custo do desenho cresce, mas foi o Python (planta, recorte, lotes) e não a GPU que dominou o tempo no perfil do
+  Predator.
+- O Ctrl+Z é o de menor folga (p95 90 ms, máximo 99,6 ms).
+- No fim da rodada 6 o console encheu de "wglMakeCurrent failed" (print do Eng. Rodrigo, 14h09). Reproduzido no
+  Predator: só nas duas vistas visíveis, depois do ensaio; um paintEvent na fila redesenhava depois do `Finalize` e
+  recriava o contexto numa janela que o Qt destruía. `Vista3D.fechar` passa a desligar as atualizações e esconder o
+  interator antes do `Finalize`; conferido no Predator (sem nenhuma linha de erro). Não afeta as medidas.
+
+AGUARDA VALIDAÇÃO: aceite do G05A pelo Eng. Rodrigo, com as pendências já conhecidas (desfazer tudo para na replicação,
+edição de ocorrência sem interface, sem tabelas de elementos).
+
 ## 10/11/2026 — J.7 rodadas 4 e 5, vista escondida e ensaio com a janela de verdade
 - Rodada 4 (`G05A-aceite-predator-rodada4.md`): pior que a 3 (tipo 126, ocorrência 120, desfazer 112 ms de p95). No
   contêiner o código das rodadas 3 e 4 mede igual (duas medidas de cada): oscilação da máquina. O Eng. Rodrigo deixava o

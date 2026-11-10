@@ -1221,6 +1221,10 @@ class Vista3D(QWidget):
             self.cubo.Off()
             self.cubo = None
         if self.interator is not None:
+            # J.7 (rodada 6, Windows): um paintEvent ainda na fila redesenhava depois do Finalize e recriava o contexto
+            # numa janela que o Qt ia destruir; na saída, o VTK enchia o console de "wglMakeCurrent failed"
+            self.interator.setUpdatesEnabled(False)
+            self.interator.hide()
             self.interator.Finalize()
         else:
             self.janela.Finalize()

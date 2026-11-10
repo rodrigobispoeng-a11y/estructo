@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — Planejamento v0.11: objetos de volumetria
+- Pedido do Eng. Rodrigo (15h06): sólidos 3D sem caráter estrutural, só de volumetria, para o IFC. Registrado no
+  PLANEJAMENTO 15.4 (o que são, ferramentas na referência da Modelagem 3D do EAG e do Editor de objetos paramétricos do
+  TQS, IFC e aceite), D-09 em proposta (classe IFC padrão `IfcBuildingElementProxy`), backlog P1 e fase N do ROADMAP
+  (N.1 a N.6; booleanas e IFC esperam os ADRs do kernel geométrico e do perfil IFC, G03).
+
 ## 10/11/2026 — J.10 tabelas de elementos (pendência do G05A)
 - Painel Tabelas na área de baixo, junto de Ocorrências, Processamento e Comandos (PLANEJAMENTO 5.3), recolhido no
   início como os outros: abas Pilares, Vigas e Lajes da planta de trabalho, só leitura (a edição continua pelo painel

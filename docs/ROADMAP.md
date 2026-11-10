@@ -174,6 +174,16 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [ ] M.1 [validação] ADR do servidor MCP: SDK e licença, transporte local, níveis de permissão (Leitura, Proposta, Execução), mapeamento dos comandos de domínio e rastro na auditoria
 - [ ] M.2 Servidor MCP de leitura e modelagem, sobre os comandos de domínio (depois do M.1)
 
+## Fase N — Objetos de volumetria (PLANEJAMENTO 15.4, pedido de 10/11/2026)
+Sólidos 3D sem caráter estrutural, só de volumetria, para o IFC e a compatibilização. Fora da análise, das cargas, do
+dimensionamento e dos quantitativos estruturais.
+- [ ] N.1 Domínio: `ObjetoVolumetria` (caixa, cilindro, cone, extrusão de contorno, revolução), com pavimento, cota de base, material de aparência, classe IFC e atributos; comandos de domínio criar, alterar e apagar com nome estável; arquivo de projeto; teste de volume e caixa envolvente com oráculo à mão
+- [ ] N.2 Interface: grupo Volumetria na aba Modelo (ou BIM), criação pela planta e pelo 3D com prévia, árvore, painel Propriedades, 3D e projeção tracejada na planta (Estilos da planta); captura
+- [ ] N.3 Transformar: mover, copiar, espelhar, girar e escalar sólidos de volumetria, com prévia, capturas e desfazer
+- [ ] N.4 Objetos paramétricos: composição de partes com parâmetros (seção, extrusão, chanfro), transformação e replicação; biblioteca do projeto e do escritório; inserção por ponto
+- [ ] N.5 Operações booleanas (união, diferença, interseção), depois do ADR do kernel geométrico (G03)
+- [ ] N.6 Exportação IFC dos objetos de volumetria (classe, andar, Pset de atributos, geometria exata), depois do ADR do perfil IFC (G03); validação com IfcOpenShell e visualizador independente
+
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.
 - [ ] F.1 [validação] O Eng. Rodrigo confere a especificação e responde DUVIDAS D-05 a D-08 (D-05, D-06 e D-07 respondidas em 08/11/2026; perdas no peso, `RD=`, escala do pilar pela referência Eberick)

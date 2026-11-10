@@ -27,13 +27,16 @@ def _pilar(ed, nome, x, y, nasce, morre, b=0.20, h=0.20, **kw):
     return p
 
 
-def _caso(espacamento=1.0, vigas=("V1", "V2", "V3", "V4"), pilares=True, tipo_laje="Maciça"):
+def _caso(espacamento=1.0, vigas=("V1", "V2", "V3", "V4"), pilares=True, tipo_laje="Maciça", plastifica=True):
+    """plastifica=False desliga o G12 (K.3b) nos testes cujo oráculo é a malha sem os trechos sobre as vigas."""
     ed = Edificio("Grelha", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                        Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     proj = Projeto(edificios=[ed])
     fund, cob = ed.pavimentos
     if espacamento is not None:
         proj.criterios.append(Criterio("grelha_espacamento_macica", espacamento, "edifício", ed.id))
+    if not plastifica:
+        proj.criterios.append(Criterio("grelha_plastifica_lajes_vigas", 0.0, "edifício", ed.id))
     if pilares:
         for i, (x, y) in enumerate(((0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)), start=1):
             _pilar(ed, f"P{i}", x, y, fund, fund)
@@ -83,7 +86,7 @@ def test_laje_retangular_malha_nos_e_barras():
     Vigas: V1 e V2 com nós em x = 0 (apoio), 1, 2, 3, 4 (apoio) → 4 barras cada; V3 e V4 com y = 0, 1, 2, 2,5 → 3
     cada. Barras de viga: 14. Nós: 6 cruzamentos internos + 3 + 3 + 2 + 2 nós de viga + 8 apoios (G7, uma mola por
     viga em cada pilar: 4 pilares × 2 vigas) = 24."""
-    proj, ed, cob, laje = _caso()
+    proj, ed, cob, laje = _caso(plastifica=False)
     s = _gerar(proj, ed, cob)
     assert s.erros == []
     lajes, vigas = _de_tipo(s, "grelha_laje"), _de_tipo(s, "grelha_viga")
@@ -115,11 +118,12 @@ def test_larguras_tributarias_ate_o_bordo():
 
 def test_secoes_e_divisores_de_torcao():
     """Barra de laje x = 2 (largura 1,0, espessura 0,12): A = 0,12 m²; inércia à flexão b·h³/12 = 1,0 × 0,001728 / 12
-    = 1,44e-4 m⁴ (em torno do y local, horizontal). Torção dividida por G1 = 6 (fJ = 1/6); vigas por G2 = 100."""
+    = 1,44e-4 m⁴ (em torno do y local, horizontal). Torção dividida por G1 = 6 (fJ = 1/6); vigas por G2 = 100. A barra
+    é a do meio da linha (y de 1 a 2), longe das vigas: sem a plastificação do G12."""
     proj, ed, cob, _laje = _caso()
     s = _gerar(proj, ed, cob)
     secoes = {x.id: x for x in s.secoes}
-    b = next(b for b in _de_tipo(s, "grelha_laje") if _pontos(s, b)[0][0] == 2.0 and _direcao(s, b) == "y")
+    b = next(b for b in _de_tipo(s, "grelha_laje") if _pontos(s, b)[0] == (2.0, 1.0) and _direcao(s, b) == "y")
     sec = secoes[b.secao_id]
     assert sec.area == pytest.approx(0.12, rel=1e-12)
     assert sec.iy == pytest.approx(1.44e-4, rel=1e-12)
@@ -133,6 +137,62 @@ def test_secoes_e_divisores_de_torcao():
     s = _gerar(proj, ed, cob)
     assert all(dict(b.modificadores)["grelha"][3] == pytest.approx(0.25) for b in _de_tipo(s, "grelha_laje"))
     assert all(dict(b.modificadores)["grelha"][3] == pytest.approx(0.1) for b in _de_tipo(s, "grelha_viga"))
+
+
+def _plastificadas(s):
+    return {_pontos(s, b) for b in _de_tipo(s, "grelha_laje") if dict(b.modificadores)["grelha"][1] != 1.0}
+
+
+def test_plastificacao_das_lajes_sobre_as_vigas_g12():
+    """G12 (D-55): cada barra de laje que chega a uma viga ganha nó na face dela; o trecho da face ao eixo (0,10 m,
+    meia largura da viga 20) tem fIy = fIz = 1/40 e torção 1/6 (G1), com a largura tributária da barra vizinha.
+    Faces em x = 0,1 e 3,9, y = 0,1 e 2,4. Linhas x = 1, 2, 3: (x; 0)–(x; 0,1) e (x; 2,4)–(x; 2,5); linhas y = 1, 2:
+    (0; y)–(0,1; y) e (3,9; y)–(4; y). São 10 trechos novos, independentes da malha; as 17 barras do caso sem
+    plastificação continuam, encurtadas até a face."""
+    proj, ed, cob, _laje = _caso()
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    esperado = set()
+    for x in (1.0, 2.0, 3.0):
+        esperado |= {((x, 0.0), (x, 0.1)), ((x, 2.4), (x, 2.5))}
+    for y in (1.0, 2.0):
+        esperado |= {((0.0, y), (0.1, y)), ((3.9, y), (4.0, y))}
+    assert {tuple(sorted(p)) for p in _plastificadas(s)} == {tuple(sorted(p)) for p in esperado}
+    assert len(_de_tipo(s, "grelha_laje")) == 17 + 10
+    larguras = {}
+    for b in _de_tipo(s, "grelha_laje"):
+        mods = dict(b.modificadores)["grelha"]
+        if _pontos(s, b) in _plastificadas(s):
+            assert mods == pytest.approx((1.0, 1 / 40, 1 / 40, 1 / 6), rel=1e-12)
+            assert b.origem[0].motivo.endswith("_plastificada")
+        else:
+            assert mods == pytest.approx((1.0, 1.0, 1.0, 1 / 6), rel=1e-12)
+        larguras.setdefault(_direcao(s, b), {}).setdefault(
+            _pontos(s, b)[0][0] if _direcao(s, b) == "y" else _pontos(s, b)[0][1], set()).add(b.largura_tributaria)
+    assert all(len(v) == 1 for d in larguras.values() for v in d.values())   # o trecho leva a largura da linha
+    assert all(dict(b.modificadores)["grelha"][:3] == (1.0, 1.0, 1.0) for b in _de_tipo(s, "grelha_viga"))
+    proj.criterios.append(Criterio("grelha_divisor_plastificacao", 20.0, "edifício", ed.id))
+    s = _gerar(proj, ed, cob)
+    assert sorted({dict(b.modificadores)["grelha"][1] for b in _de_tipo(s, "grelha_laje")}) == \
+        pytest.approx([1 / 20, 1.0], rel=1e-12)
+    proj.criterios.append(Criterio("grelha_plastifica_lajes_vigas", 0.0, "edifício", ed.id))
+    s = _gerar(proj, ed, cob)
+    assert _plastificadas(s) == set() and len(_de_tipo(s, "grelha_laje")) == 17
+
+
+def test_plastificacao_nao_depende_da_malha():
+    """Com a malha padrão de 35 cm (D-18), o trecho plastificado continua a meia largura da viga: todas as barras com
+    1/40 medem 0,10 m e há duas por linha que vai de viga a viga."""
+    proj, ed, cob, _laje = _caso(espacamento=None)
+    s = _gerar(proj, ed, cob)
+    plast = [b for b in _de_tipo(s, "grelha_laje") if dict(b.modificadores)["grelha"][1] != 1.0]
+    assert plast and all(math.dist(*_pontos(s, b)) == pytest.approx(0.10, abs=1e-9) for b in plast)
+
+
+def test_laje_lisa_nao_plastifica_no_pilar():
+    """G13 (pilar dentro da laje) fica para o K.3c: na laje lisa nenhuma barra sai com a inércia dividida."""
+    proj, ed, cob, _laje = _caso(espacamento=0.5, vigas=())
+    assert _plastificadas(_gerar(proj, ed, cob)) == set()
 
 
 def test_apoio_elastico_independente_g7():
@@ -170,7 +230,7 @@ def test_viga_que_passa_pelo_pilar_apoia_nele():
 
 def test_apoio_simples_comum():
     """Critério G7 = 0: um nó por pilar, comum às vigas que chegam, UZ preso e giros livres: 4 vínculos, 20 nós."""
-    proj, ed, cob, _laje = _caso()
+    proj, ed, cob, _laje = _caso(plastifica=False)
     proj.criterios.append(Criterio("grelha_apoio_elastico_independente", 0.0, "edifício", ed.id))
     s = _gerar(proj, ed, cob)
     assert s.erros == []
@@ -198,7 +258,7 @@ def test_abertura_corta_a_malha():
     e volta em 2,5. Não há nó em (2, 1); as pontas na abertura são livres (uma barra). A linha x = 2 fica com
     [0; 0,5], [1,5; 2] e [2; 2,5] (3 barras, como antes) e a y = 1 com [0; 1], [1; 1,5], [2,5; 3] e [3; 4] (4, como
     antes): o total continua 9 + 8 = 17."""
-    proj, ed, cob, laje = _caso()
+    proj, ed, cob, laje = _caso(plastifica=False)
     cob.aberturas.append(el.Abertura("A1", laje_id=laje.id, contorno=[(1.5, 0.5), (2.5, 0.5), (2.5, 1.5), (1.5, 1.5)]))
     s = _gerar(proj, ed, cob)
     assert s.erros == []
@@ -324,6 +384,7 @@ def test_laje_menor_que_a_malha_ganha_linha_pelo_centroide():
     proj = Projeto(edificios=[ed])
     fund, cob = ed.pavimentos
     proj.criterios.append(Criterio("grelha_espacamento_macica", 1.0, "edifício", ed.id))
+    proj.criterios.append(Criterio("grelha_plastifica_lajes_vigas", 0.0, "edifício", ed.id))   # malha sem o G12
     cantos = [(0.0, 0.0), (0.8, 0.0), (0.8, 0.6), (0.0, 0.6)]
     for i, (x, y) in enumerate(cantos, start=1):
         _pilar(ed, f"P{i}", x, y, fund, fund)

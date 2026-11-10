@@ -120,6 +120,13 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("grelha_lepmol", "Grelha: multiplicador da largura do pilar fictício (LEPMOL)",
                       "Modelo de grelha", 1.0, 0.1, 10.0, "adimensional",
                       "critério de modelo (TQS: GRE_ALEPMO, G9)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_plastifica_lajes_vigas", "Grelha: plastificar as barras de laje sobre as vigas (1 = sim)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (TQS: GRE_IPSLJP = 1, G12)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_divisor_plastificacao", "Grelha: divisor da inércia à flexão do trecho plastificado",
+                      "Modelo de grelha", 40.0, 1.0, 1000.0, "adimensional",
+                      "critério de modelo (TQS: divisor 40 de GREPLA, G12)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
 )
 POR_CHAVE = {d.chave: d for d in CATALOGO}
 
@@ -152,6 +159,8 @@ _ELEMENTOS = {
     "grelha_apoio_elastico_independente": ("Análise", "Vigas", "Pilares"),
     "grelha_redmol": ("Análise",),
     "grelha_lepmol": ("Análise",),
+    "grelha_plastifica_lajes_vigas": ("Análise", "Lajes"),
+    "grelha_divisor_plastificacao": ("Análise", "Lajes"),
 }
 CATALOGO = tuple(DefinicaoCriterio(**{**d.__dict__, "elementos": _ELEMENTOS.get(d.chave, ("Gerais",))})
                  for d in CATALOGO)

@@ -779,3 +779,19 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   b/(2·sen α) do corte e não é detectado (K.2d).
 - Resolve com: CT-C contra o TQS (pilar poligonal) e o Eng. Rodrigo confirma o canto em L.
 
+## D-55 — Plastificação das barras de laje sobre as vigas na grelha, G12 (hipóteses adotadas)
+- Data: 10/11/2026. Item: K.3b (`estructo/analitico/grelha.py`).
+- O mapa de calibração dá o padrão do TQS V22 (plastifica, divisor 40 no trecho de ponta), sem dizer o comprimento do
+  trecho nem quais inércias se dividem. Hipótese adotada: o trecho plastificado é o que fica sobre a viga, do eixo
+  dela até a face (nó novo na face), com fIy e fIz divididos (na grelha só fIy pesa; fIz não tem GL); área e torção
+  (G1) não mudam. A largura tributária é a da barra vizinha. Vale em toda viga em que a barra termina.
+- Por que esta e não "a barra de ponta inteira": o comprimento não depende da malha. Na primeira versão (barra de
+  ponta até o primeiro cruzamento) a fração plastificada ia de 22% (malha de 35 cm) a 55% (malha de 1 m) na mesma laje,
+  e a laje pequena ficava inteira com I/40. O trecho sobre a viga é o sentido físico de "sobre vigas".
+- Efeito nos dois sentidos (nenhuma escolha é conservadora em tudo): plastificar reduz o negativo sobre a viga e
+  aumenta o positivo e a flecha da laje; não plastificar faz o contrário. Seguimos o padrão do TQS (ligado), marcado
+  no aviso K3-PARAMETRO como a conferir no CT-C4; o critério `grelha_plastifica_lajes_vigas` = 0 desliga.
+- G13 (pilar dentro da laje) não foi aplicado: a barra para na face do pilar (apoio G11), sem trecho sobre ele; fica
+  para o K.3c, junto com as barras rígidas dentro do pilar (G14).
+- Critérios novos: `grelha_plastifica_lajes_vigas` (1), `grelha_divisor_plastificacao` (40).
+- Resolve com: CT-C4 contra o TQS (negativos das lajes sobre vigas, com e sem plastificação).

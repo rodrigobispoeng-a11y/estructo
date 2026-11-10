@@ -690,7 +690,7 @@ class _Gerador:
 
 
 def gerar(projeto, edificio) -> ct.AnalysisSnapshot:
-    """Pórtico espacial do Modelo IV do edifício (sem grelha e sem cargas). Erro nos diagnósticos bloqueia o solver."""
+    """Pórtico espacial do Modelo IV do edifício (sem grelha; as cargas entram com `cargas.carregar_portico`, K.4b2). Erro nos diagnósticos bloqueia o solver."""
     return _Gerador(projeto, edificio).gerar()
 
 

@@ -6,6 +6,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — K.4b2 cargas nas barras da grelha e do pórtico
+- Contrato do modelo analítico, esquema 2: `CasoAnalise` (casos do somatório, cada um num conjunto de rigidez) e
+  `CargaBarra` (uniforme no trecho deformável, kN/m, vetor global, origem com papel "carga").
+- `estructo/analitico/cargas.py`: `carregar_grelha` (lajes pela área tributária, metade por direção, com correção
+  linear que preserva resultante e momentos; vigas pelo trecho do eixo), `carregar_portico` (vigas de todas as
+  ocorrências e lances de pilar; lajes pela transferência da grelha no K.3d, com aviso) e `balanco`. Hipóteses em D-59.
+- Testes (`tests/test_cargas_k4b2.py`): resultante e momentos à mão no caso base, com furo fora do centro e em laje em
+  L; carga da viga por metro nas barras (grelha 5,0 kN/m; pórtico com trecho rígido nulo e com trecho rígido de 0,05 m,
+  20 / 3,9); pilar 1,0 kN/m com altura de fundação; Tipo repetido (139,5 kN); edifício de exemplo com balanço em todas
+  as ocorrências e no pórtico. Sonda: sem a correção linear os três testes de momento falham.
+- Revisor: aprovado na 1ª rodada. Ressalvas aplicadas: fator negativo cai para só a resultante (K4-FATOR-NEGATIVO,
+  teste), teste do momento aproximado no pórtico com pilares diferentes (36,5 contra 40 kN·m) e D-59 explicitando o
+  momento da área no peso próprio da laje.
+
 ## 10/11/2026 — K.4b peso próprio contado uma vez e peso dos pilares
 - Decisão do Eng. Rodrigo (10/11/2026 22h52, cartão de decisão): contar o peso próprio uma vez só onde laje, viga e
   pilar se sobrepõem. O K.4b foi dividido: este item faz o somatório; as cargas nas barras dos geradores ficaram no

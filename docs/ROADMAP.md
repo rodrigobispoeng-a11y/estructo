@@ -154,7 +154,10 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
 - [x] J.4 Editar pelos comandos da D.2L: mover, copiar, girar, espelhar, esticar, apagar, propriedades no inspector
 - [x] J.5 Planta, elevação e 3D lado a lado em tempo real (G.3, MOD-05)
 - [x] J.6 Consistência do lançamento: pilar sem apoio, viga sem apoio, laje aberta, nós quase coincidentes, como marcadores clicáveis na planta e no 3D (5.1, MOD-04)
-- [ ] J.7 [validação] Aceite do G05A: cenário da 5.3 (20 pilares, 30 vigas, lajes com furo e rebaixo, 10 pavimentos, edição no tipo e numa ocorrência, desfazer tudo) sem divergência entre planta, 3D, árvore, inspector e tabelas e dentro das latências
+- [x] J.7 [validação] Aceite do G05A: cenário da 5.3 (20 pilares, 30 vigas, lajes com furo e rebaixo, 10 pavimentos, edição no tipo e numa ocorrência, desfazer tudo) sem divergência entre planta, 3D, árvore, inspector e tabelas e dentro das latências. VALIDADO por Eng. Rodrigo em 10/11/2026 (rodada 6 no Predator), com as pendências J.8 a J.10
+- [ ] J.8 Pendência do G05A: "desfazer tudo" volta também a replicação (hoje o Ctrl+Z do modelo para na replicação, que fica na pilha das configurações; MOD-21)
+- [ ] J.9 Pendência do G05A: interface para editar um elemento só numa ocorrência do tipo (exceção), hoje só pelo comando de domínio
+- [ ] J.10 Pendência do G05A: tabelas de elementos (pilares, vigas, lajes) ligadas ao modelo, conferidas contra planta, 3D, árvore e inspector no ensaio do aceite
 
 ## Fase K — G05: modelo analítico, pórtico espacial e grelhas (sem esforços)
 Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G04) e da comparação com o TQS.
@@ -166,6 +169,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [ ] K.6 Checagem sem solver: nós soltos, barras sem ligação, grupos desconexos, vínculos redundantes
 - [ ] K.7 Comparar a geometria analítica e os somatórios com o TQS (VAL-01 e VAL-02) nos CT-C, quando o E.9b tiver as listagens
 - [ ] K.8 [validação] Aceite parcial do G05 (gerador e ações; vento fica para depois do G04). Exceção à regra de gate completo, a decidir pelo Eng. Rodrigo (G00-ACEITE seção 4)
+
+## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
+- [ ] M.1 [validação] ADR do servidor MCP: SDK e licença, transporte local, níveis de permissão (Leitura, Proposta, Execução), mapeamento dos comandos de domínio e rastro na auditoria
+- [ ] M.2 Servidor MCP de leitura e modelagem, sobre os comandos de domínio (depois do M.1)
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.

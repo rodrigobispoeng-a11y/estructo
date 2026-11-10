@@ -6,6 +6,11 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — J.7 G05A aceito
+VALIDADO por Eng. Rodrigo em 10/11/2026 (14h29): aceite do G05A com as pendências já conhecidas. J.7 marcado; as
+pendências viraram J.8 (desfazer tudo além da replicação), J.9 (interface de edição numa ocorrência) e J.10 (tabelas
+de elementos). Fase M criada para o controle por IA via MCP (D-08: depois do G05A, por ADR). Próximo: J.8.
+
 ## 10/11/2026 — J.7 rodada 6: as quatro latências dentro
 - Rodada 6 no Predator (`docs/validacao/G05A-aceite-predator-rodada6.md`, 14h09), já com a janela de verdade em
   1600 × 900: sem divergência em nenhum passo; p95 de 84 ms (edição no tipo), 66 ms (ocorrência), 153 ms (replicação) e

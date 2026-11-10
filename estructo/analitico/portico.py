@@ -1,0 +1,649 @@
+"""K.2: gerador do pórtico espacial do Modelo IV (docs/analise/MODELO-ANALITICO.md, seções 2 a 10). Sem Qt.
+
+Do modelo físico e dos critérios sai o `AnalysisSnapshot` só com pilares e vigas em barras (a grelha do pavimento é o
+K.3; as cargas, o K.4). Regras aplicadas, cada uma da especificação aprovada em 09/11/2026 (Q1 a Q5):
+- pilar: nó no centroide da seção do lance em cada planta (cada ocorrência do tipo) e no topo; ajuste da base
+  (rebaixo ou altura da fundação) e do topo (desnível) como nó próprio; mudança de centroide entre lances, elo rígido;
+- viga: nó no centroide da seção (cota − DFS − h/2, Q2), nas pontas, vértices e encontros com outras vigas; no pilar,
+  a viga liga ao nó do pilar por offset rígido (trecho rígido pela altura da viga, T1/T2, e excentricidade);
+- vigas que se encontram em alturas diferentes: elo rígido; viga apoiada em viga sem engaste: rótula do giro em torno
+  do y local na ponta apoiada (hipótese, DUVIDAS D-51);
+- base dos pilares pela tabela 6.1; pilar nascendo em viga, sem vínculo (o nó é da viga); nascendo em laje, aviso (Q5);
+- conjuntos de rigidez ELU vertical (com MULAXI), ELU horizontal e ELS (P5, P8, P9, P10), divisor de torção (P6).
+Pendentes, declarados no snapshot como aviso: seção T (P11), diafragma (P16), corpos e juntas, pilar não retangular.
+"""
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+from estructo import criterios as cr
+from estructo.analitico import contrato as ct
+from estructo.geometria import poligonos as pg
+from estructo.geometria import secoes as sec
+from estructo.geometria.solidos import retangulo_pilar
+from estructo.modelo import pavimento_tipo as pt
+from estructo.modelo.elementos import plantas_do_pilar
+
+GERADOR = "estructo.portico 1 (K.2)"
+CORPO = "1"
+LIVRE = (False,) * 6
+# P18: molas padrão de apoio do TQS V22 (RZ, TX e TY = 50 000; RX, RY e TZ = 0, lido como restrito). A unidade fica a
+# conferir no CT-C5 (DUVIDAS D-18); o snapshot marca o vínculo como "a conferir".
+MOLA_BASE_PADRAO = 50000.0
+ROTULA_Y = (False, False, False, False, True, False)
+
+
+def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
+    saida = {}
+    for chave in ("portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol", "portico_trecho_rigido",
+                  "portico_trecho_rigido_fracao_h", "portico_mulaxi", "portico_divisor_torcao_vigas",
+                  "inercia_vigas", "inercia_pilares"):
+        v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
+        saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
+    saida["P9_els"] = ct.Parametro("P9_els", 1.0, "padrão do perfil (rigidez integral no ELS)")
+    saida["P17_formulacao"] = ct.Parametro("P17_formulacao", "euler_bernoulli", "padrão (como o TQS)")
+    saida["P18_molas_base"] = ct.Parametro("P18_molas_base", MOLA_BASE_PADRAO, "padrão do TQS V22, unidade a conferir (D-18)")
+    return saida
+
+
+@dataclass
+class _Estacao:
+    """Ponto do eixo analítico da viga onde há nó: pilar (com o trecho [s0, s1] dentro dele) ou nó próprio."""
+    s0: float
+    s1: float
+    tipo: str                       # "pilar" | "viga" | "ponta" | "vertice"
+    pilar_no: str = ""
+    pilar_id: str = ""
+    pilar_nome: str = ""
+    poligono: tuple = ()
+    encontros: list = field(default_factory=list)    # (outra viga, ponto desenhado, rótula?)
+
+
+class _Gerador:
+    def __init__(self, projeto, edificio) -> None:
+        self.projeto, self.ed = projeto, edificio
+        self.par = _parametros(projeto, edificio)
+        self.nos: dict[str, dict] = {}
+        self.barras: list[ct.BarraAnalitica] = []
+        self.offsets: dict[str, ct.Offset] = {}
+        self.secoes: dict[str, ct.SecaoAnalitica] = {}
+        self.materiais: dict[str, ct.MaterialAnalitico] = {}
+        self.vinculos: list[ct.Vinculo] = []
+        self.diag: list[ct.Diagnostico] = []
+        self.instancias = edificio.instancias()
+        self.pavs = {p.id: p for p in edificio.pavimentos}
+        # (pav_id, ocorrência) → [(pilar, id do nó, polígono, centroide)] dos pilares que têm nó nesse nível
+        self.pilares_no_nivel: dict[tuple[str, int], list] = defaultdict(list)
+        self.base_pilar: dict[str, str] = {}
+        self.pilares_por_id = {p.id: p for p in edificio.pilares}
+
+    def p(self, chave: str):
+        return self.par[chave].valor
+
+    def p_pav(self, chave: str, pav) -> float:
+        """Critério com escopo de pavimento: o valor efetivo na planta; diferente do edifício, vai aos parâmetros."""
+        v = cr.valor_efetivo(chave, self.projeto.criterios, self.ed.norma, edificio=self.ed.id, pavimento=pav.id)
+        if v.escopo == "pavimento":
+            nome = f"{chave}@{pav.id}"
+            self.par.setdefault(nome, ct.Parametro(nome, float(v.valor), f"pavimento ({pav.nome})"))
+        return float(v.valor)
+
+    def aviso(self, codigo, msg, ident=""):
+        self.diag.append(ct.Diagnostico("aviso", codigo, msg, ident))
+
+    def erro(self, codigo, msg, ident=""):
+        self.diag.append(ct.Diagnostico("erro", codigo, msg, ident))
+
+    # --- nós -------------------------------------------------------------------------------------------------
+    def no(self, x, y, z, planta_id, ocorrencia, origem: ct.OrigemAnalitica) -> str:
+        chave = (ct.arred(x), ct.arred(y), ct.arred(z), CORPO)
+        ident = ct.id_curto("N", *chave)
+        if ident not in self.nos:
+            self.nos[ident] = {"xyz": chave[:3], "planta_id": planta_id, "ocorrencia": ocorrencia, "origem": []}
+        if origem not in self.nos[ident]["origem"]:
+            self.nos[ident]["origem"].append(origem)
+        return ident
+
+    def xyz(self, ident):
+        return self.nos[ident]["xyz"]
+
+    # --- seções e materiais ------------------------------------------------------------------------------------
+    def secao_retangular(self, b, h) -> str:
+        ident = ct.id_curto("S", "retangular", ct.arred(b), ct.arred(h))
+        if ident not in self.secoes:
+            pr = sec.propriedades("retangular", {"b": b, "h": h})
+            self.secoes[ident] = ct.SecaoAnalitica(ident, "Retangular", pr.area, pr.iy, pr.iz, pr.iyz, 0.0, pr.j,
+                                                   pr.j_aproximado, (("b", ct.arred(b)), ("h", ct.arred(h))))
+        return ident
+
+    def material(self, fck) -> str:
+        ident = f"C{fck:g}"
+        self.materiais.setdefault(ident, ct.MaterialAnalitico(ident, float(fck)))
+        return ident
+
+    def offset(self, no, vetor, base, ponto, motivo) -> str | None:
+        if math.hypot(*vetor) <= pg.TOL:
+            return None
+        v = tuple(ct.arred(c) for c in vetor)
+        ident = ct.id_curto("O", no, v, motivo)
+        self.offsets[ident] = ct.Offset(ident, no, v, base, tuple(ct.arred(c) for c in ponto), motivo)
+        return ident
+
+    def barra(self, tipo, ni, nj, v_ref, secao, material, origem, *, lib_i=LIVRE, lib_j=LIVRE, mola_i=None,
+              mola_j=None, off_i=None, off_j=None, modificadores=(), trabalho="") -> None:
+        if ni == nj and off_i is None and off_j is None:
+            self.erro("K2-BARRA-CURTA", "barra sem comprimento", origem[0].elemento_id)
+            return
+        ident = ct.id_curto("B", tipo, [(o.elemento_id, o.intervalo, o.ocorrencia, o.motivo) for o in origem], ni, nj)
+        self.barras.append(ct.BarraAnalitica(ident, tipo, ni, nj, tuple(ct.arred(c) for c in v_ref), secao, material,
+                                             self.p("P17_formulacao"), lib_i, lib_j, mola_i, mola_j, off_i, off_j,
+                                             tuple(modificadores), trabalho, tuple(origem)))
+
+    def elo(self, a, b, origens, motivo) -> None:
+        if a == b:
+            return
+        xa, xb = self.xyz(a), self.xyz(b)
+        d = (xb[0] - xa[0], xb[1] - xa[1], xb[2] - xa[2])
+        vertical = math.hypot(d[0], d[1]) <= pg.TOL
+        v_ref = (1.0, 0.0, 0.0) if vertical else (0.0, 0.0, 1.0)
+        ni, nj = (a, b) if (xa < xb) else (b, a)
+        self.barra("elo_rigido", ni, nj, v_ref, "", "", [ct.OrigemAnalitica(o[0], o[1], "trecho_rigido", None, o[2], 1,
+                                                                             motivo) for o in sorted(origens)])
+
+    # --- pilares -----------------------------------------------------------------------------------------------
+    def pilares(self) -> None:
+        ordem = {(i.pavimento_id, i.indice): k for k, i in enumerate(self.instancias)}
+        for pilar in sorted(self.ed.pilares, key=lambda x: x.id):
+            if pilar.forma != "Retangular" or any(lc.poligono for lc in pilar.lances):
+                self.erro("K2-SECAO", f"{pilar.nome}: seção {pilar.forma} ainda sem propriedades no pórtico "
+                          "(campo de contorno por lance, MODELO-ANALITICO 11)", pilar.id)
+                continue
+            plantas = plantas_do_pilar(self.ed, pilar)
+            if not plantas:
+                self.aviso("K2-SEM-ORIGEM", f"{pilar.nome}: nasce/morre inválidos, fora do pórtico", pilar.id)
+                continue
+            niveis = [(pav, inst) for pav in plantas for inst in self.ed.instancias_de(pav.id)]
+            fck = pilar.fck or self.ed.fck_do_pavimento(plantas[0], pilares=True)
+            mat = self.material(fck)
+            anterior_topo = None         # nó do topo do lance de baixo
+            for k, (pav, inst) in enumerate(niveis):
+                p = pt.ler(pilar, pav.id, inst.indice)
+                lance = p.lance(pav.id)
+                if lance is None:
+                    continue
+                poligono = retangulo_pilar(p.x, p.y, lance.b, lance.h, p.angulo, p.insercao)
+                cx, cy = pg.centroide(poligono)
+                z0, z1 = inst.cota, inst.cota + inst.altura
+                primeiro, ultimo = k == 0, k == len(niveis) - 1
+                # hipótese da especificação (3), D-51: a altura da fundação, quando preenchida, substitui o rebaixo
+                ajuste_base = (p.altura_fundacao or p.rebaixo_base) if primeiro else 0.0
+                if primeiro and p.altura_fundacao and p.rebaixo_base:
+                    self.aviso("K2-BASE", f"{pilar.nome}: altura da fundação e rebaixo preenchidos; vale a altura da "
+                               "fundação (D-51)", pilar.id)
+                if primeiro and ajuste_base < -pg.TOL:
+                    self.aviso("K2-BASE", f"{pilar.nome}: ajuste da base negativo ignorado", pilar.id)
+                    ajuste_base = 0.0
+                if ultimo:
+                    z1 -= p.desnivel_topo
+                origem_no = ct.OrigemAnalitica(pilar.id, pilar.revisao, "no", None, inst.indice, 1, "pilar")
+                no_nivel = self.no(cx, cy, z0, pav.id, inst.indice, origem_no)
+                secao = self.secao_retangular(lance.b, lance.h)
+                ang = p.angulo
+                v_ref = (math.cos(ang), math.sin(ang), 0.0)
+                f = self.p_pav("inercia_pilares", pav)
+                mods = (("ELS", (1.0, 1.0, 1.0, 1.0)), ("ELU_horizontal", (1.0, f, f, 1.0)),
+                        ("ELU_vertical", (self.p("portico_mulaxi"), f, f, 1.0)))
+                comprimento = z1 - (z0 - ajuste_base)
+
+                def barra_pilar(ni, nj, s0, s1):
+                    self.barra("portico", ni, nj, v_ref, secao, mat,
+                               [ct.OrigemAnalitica(pilar.id, pilar.revisao, "barra", (ct.arred(s0), ct.arred(s1)),
+                                                   inst.indice, 1, "lance_pilar")],
+                               modificadores=mods, trabalho=p.trabalho)
+                if primeiro:
+                    if ajuste_base > pg.TOL:
+                        base = self.no(cx, cy, z0 - ajuste_base, pav.id, inst.indice, origem_no)
+                        barra_pilar(base, no_nivel, 0.0, ajuste_base)
+                    else:
+                        base = no_nivel
+                    self.base_pilar[pilar.id] = base
+                    self.vinculo_da_base(p, base, inst.indice)
+                elif anterior_topo is not None and anterior_topo != no_nivel:
+                    self.elo(anterior_topo, no_nivel, [(pilar.id, pilar.revisao, inst.indice)], "mudanca_secao")
+                self.pilares_no_nivel[(pav.id, inst.indice)].append((pilar, no_nivel, poligono))
+                topo = self.no(cx, cy, z1, pav.id, inst.indice, origem_no)
+                barra_pilar(no_nivel, topo, ajuste_base, comprimento)
+                anterior_topo = topo
+                if ultimo:
+                    seguinte = ordem[(pav.id, inst.indice)] + 1
+                    if seguinte < len(self.instancias):
+                        acima = self.instancias[seguinte]
+                        self.pilares_no_nivel[(acima.pavimento_id, acima.indice)].append((pilar, topo, poligono))
+            if pilar.trabalho not in ("Compressão", "Tração e compressão"):
+                self.aviso("K2-TRABALHO", f"{pilar.nome}: \"{pilar.trabalho}\" entra como barra comum no solver "
+                           "linear (não linearidade no G09)", pilar.id)
+
+    def vinculo_da_base(self, pilar, no, ocorrencia) -> None:
+        origem = (ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, ocorrencia, 1, "base_pilar"),)
+        if pilar.nasce_em == "Viga":
+            return                        # o nó da base é da viga de transição (D-20); conferido depois das vigas
+        if pilar.nasce_em == "Laje":
+            self.aviso("K2-NASCE-LAJE", f"{pilar.nome}: nasce em laje; no Modelo IV descarrega na grelha (K.3, Q5), "
+                       "sem apoio no pórtico", pilar.id)
+            return
+        vinculo = pilar.vinculo
+        if vinculo == "Conforme critérios":
+            m = self.p("P18_molas_base")
+            restricoes, molas, unidade, conferir = (False, False, True, True, True, False), \
+                (("RZ", m), ("UX", m), ("UY", m)), "TQS V22 (a conferir, D-18)", True
+        elif vinculo.startswith("Articulado"):
+            restricoes, molas, unidade, conferir = (True, True, True, False, False, False), (), "", False
+        else:                             # elástico: molas do pilar (hipótese da tabela 6.1, DUVIDAS D-51)
+            mt, mr = pilar.mola_translacao, pilar.mola_rotacao
+            restricoes = tuple(v is None for v in (mt, mt, mt, mr, mr, mr))
+            molas = tuple((g, v) for g, v in zip(ct.GLS, (mt, mt, mt, mr, mr, mr)) if v is not None)
+            unidade, conferir = "kN/m e kN·m/rad", False
+        ident = ct.id_curto("V", no)
+        self.vinculos.append(ct.Vinculo(ident, no, restricoes, tuple(sorted(molas)), unidade, conferir, origem))
+
+    # --- vigas -------------------------------------------------------------------------------------------------
+    def vigas(self) -> None:
+        for pav in sorted(self.ed.pavimentos, key=lambda x: x.id):
+            fck = self.ed.fck_do_pavimento(pav)
+            for inst in self.ed.instancias_de(pav.id):
+                vigas = [(v, pt.ler(v, pav.id, inst.indice)) for v in sorted(pav.vigas, key=lambda x: x.id)]
+                self.vigas_do_nivel(pav, inst, vigas, self.material(fck))
+
+    def vigas_do_nivel(self, pav, inst, vigas, mat) -> None:
+        pilares = self.pilares_no_nivel.get((pav.id, inst.indice), [])
+        eixos = {}
+        for v, r in vigas:
+            if len(r.pontos) < 2 or pg.comprimento(r.pontos) <= pg.TOL:
+                self.aviso("K2-SEM-ORIGEM", f"{v.nome}: viga sem eixo, fora do pórtico", v.id)
+                continue
+            eixos[v.id] = _eixo_analitico(r.pontos, r.b, r.alinhamento, r.excentricidade)
+        estacoes = {v.id: self.estacoes_nos_pilares(eixos[v.id], r, pilares) for v, r in vigas if v.id in eixos}
+        self.encontros(vigas, eixos, estacoes, pilares)
+        for v, r in vigas:
+            if v.id in eixos:
+                self.barras_da_viga(pav, inst, v, r, eixos[v.id], estacoes[v.id], mat)
+
+    def estacoes_nos_pilares(self, eixo, viga, pilares) -> list[_Estacao]:
+        saida: list[_Estacao] = []
+        total = pg.comprimento(eixo)
+        acum = _acumulados(eixo)
+        for pilar, no, poli in pilares:
+            dentro = [acum[i] for i, q in enumerate(eixo) if pg.ponto_no_poligono(q, poli) != pg.FORA]
+            if not dentro:
+                c = pg.centroide(poli)
+                for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
+                    if any(pg.segmentos_se_tocam(a, b, e0, e1) for e0, e1 in zip(poli, poli[1:] + poli[:1])):
+                        t = _projecao(c, a, b)
+                        dentro.append(acum[i] + t * math.dist(a, b))
+                        break
+            if not dentro:                # ponta encostada na face (pedido de 10/11/2026 09h17)
+                for s, q in ((0.0, eixo[0]), (total, eixo[-1])):
+                    if _distancia_poligono(q, poli) <= viga.b / 2 + 1e-3:
+                        dentro.append(s)
+            if dentro:
+                saida.append(_Estacao(min(dentro), max(dentro), "pilar", no, pilar.id, pilar.nome, poli))
+        return saida
+
+    def encontros(self, vigas, eixos, estacoes, pilares) -> None:
+        dados = {v.id: (v, r) for v, r in vigas if v.id in eixos}
+        ids = sorted(dados)
+        for i, a in enumerate(ids):
+            for b in ids[i + 1:]:
+                va, ra = dados[a]
+                vb, rb = dados[b]
+                achados = _encontros_de_vigas(ra, rb)
+                if not achados:
+                    for v, outra in ((va, vb), (vb, va)):
+                        if outra.id in v.apoios:
+                            self.erro("K2-APOIO-SEM-ENCONTRO", f"{v.nome}: apoio declarado na {outra.nome}, mas os "
+                                      "eixos não se encontram (nem a até meia largura da viga de apoio)", v.id)
+                    continue
+                for ponto, forma, ponta_de in achados:
+                    if any(pg.ponto_no_poligono(ponto, poli) != pg.FORA for _p, _n, poli in pilares):
+                        continue          # encontro dentro do pilar: as duas ligam no nó dele
+                    for (v, r, outra) in ((va, ra, vb), (vb, rb, va)):
+                        s = _abscissa(eixos[v.id], ponto)
+                        ponta = s <= 1e-3 or s >= pg.comprimento(eixos[v.id]) - 1e-3
+                        if outra.id in v.apoios:
+                            apoiada = True
+                        elif v.id in outra.apoios:
+                            apoiada = False
+                        else:             # sem escolha: a ponta sobre o meio da outra apoia (T), D-30
+                            apoiada = forma == "T" and ponta_de == v.id
+                        engastada = (r.engaste_inicio if s <= 1e-3 else r.engaste_fim) if ponta else True
+                        est = _Estacao(s, s, "viga")
+                        est.encontros.append((outra.id, ponto, apoiada and ponta and not engastada))
+                        estacoes[v.id].append(est)
+
+    def barras_da_viga(self, pav, inst, v, r, eixo, estacoes, mat) -> None:
+        acum = _acumulados(eixo)
+        lista = list(estacoes)
+        for i, s in enumerate(acum):                       # pontas e vértices
+            lista.append(_Estacao(s, s, "ponta" if i in (0, len(eixo) - 1) else "vertice"))
+        lista.sort(key=lambda e: (e.s0, {"pilar": 0, "viga": 1, "vertice": 2, "ponta": 3}[e.tipo]))
+        fundidas: list[_Estacao] = []
+        for e in lista:                                    # pilar engole o que cai dentro dele; iguais se juntam
+            ult = fundidas[-1] if fundidas else None
+            if ult is not None and ult.tipo == "pilar" and e.s0 <= ult.s1 + pg.TOL:
+                if e.tipo == "pilar" and e.pilar_id != ult.pilar_id:
+                    fundidas.append(e)
+                else:
+                    ult.s1 = max(ult.s1, e.s1)
+                continue
+            if ult is not None and abs(e.s0 - ult.s1) <= pg.TOL and e.tipo != "pilar":
+                ult.encontros += e.encontros
+                continue
+            if ult is not None and abs(e.s0 - ult.s1) <= pg.TOL and e.tipo == "pilar" and ult.tipo != "pilar":
+                e.encontros += ult.encontros
+                fundidas[-1] = e
+                continue
+            fundidas.append(e)
+        z = inst.cota - r.dfs - r.h / 2
+        origem_no = ct.OrigemAnalitica(v.id, v.revisao, "no", None, inst.indice, 1, "viga")
+        nos = []
+        for e in fundidas:
+            if e.tipo == "pilar":
+                nos.append(e.pilar_no)
+            else:
+                x, y = _ponto_em(eixo, e.s0)
+                nos.append(self.no(x, y, z, pav.id, inst.indice, origem_no))
+        self._nos_de_encontro[(pav.id, inst.indice, v.id)] = [(e, n) for e, n in zip(fundidas, nos)]
+        secao = self.secao_retangular(r.b, r.h)
+        f = self.p_pav("inercia_vigas", pav)
+        divisor = r.divisor_torcao or self.p_pav("portico_divisor_torcao_vigas", pav)
+        fj = 1.0 / divisor
+        mods = (("ELS", (1.0, 1.0, 1.0, fj)), ("ELU_horizontal", (1.0, f, f, fj)), ("ELU_vertical", (1.0, f, f, fj)))
+        flex = None
+        if self.p("portico_flexibilizar_ligacoes") >= 0.5:
+            flex = ct.MolaLigacao("4EI/L do pilar equivalente (P1; rigidez com o material, G04)",
+                                  self.p("portico_lepmol"), self.p("portico_redmol"))
+        for k in range(len(fundidas) - 1):
+            ea, eb = fundidas[k], fundidas[k + 1]
+            sa, sb = ea.s1, eb.s0
+            if sb - sa <= pg.TOL:
+                continue
+            ini, fim = sa, sb
+            off_i = off_j = None
+            if ea.tipo == "pilar":
+                ini, off_i = self.ligacao(ea, eixo, r, z, sa, +1, sb)
+            if eb.tipo == "pilar":
+                fim, off_j = self.ligacao(eb, eixo, r, z, sb, -1, sa)
+            mola_i = flex if ea.tipo == "pilar" and not self.transicao(ea) else None
+            mola_j = flex if eb.tipo == "pilar" and not self.transicao(eb) else None
+            if fim - ini <= pg.TOL:
+                self.erro("K2-BARRA-CURTA", f"{v.nome}: trecho deformável sem comprimento entre os apoios", v.id)
+                continue
+            lib_i = ROTULA_Y if any(rot for _o, _p, rot in ea.encontros) else LIVRE
+            lib_j = ROTULA_Y if any(rot for _o, _p, rot in eb.encontros) else LIVRE
+            self.barra("portico", nos[k], nos[k + 1], (0.0, 0.0, 1.0), secao, mat,
+                       [ct.OrigemAnalitica(v.id, v.revisao, "barra", (ct.arred(sa), ct.arred(sb)), inst.indice, 1,
+                                           "trecho_viga")],
+                       lib_i=lib_i, lib_j=lib_j, mola_i=mola_i, mola_j=mola_j, off_i=off_i, off_j=off_j, modificadores=mods,
+                       trabalho=r.trabalho)
+        if r.trabalho != "Viga":
+            self.aviso("K2-TRABALHO", f"{v.nome}: \"{r.trabalho}\" entra como barra comum no solver linear (G09)", v.id)
+
+    def transicao(self, est) -> bool:
+        """O nó é a base de um pilar que nasce em viga (a viga passa contínua por baixo dele)."""
+        pilar = self.pilares_por_id.get(est.pilar_id)
+        return pilar is not None and pilar.nasce_em == "Viga" and self.base_pilar.get(pilar.id) == est.pilar_no
+
+    def ligacao(self, est, eixo, viga, z, s_apoio, sentido, s_vizinho):
+        """Offset da ponta da barra no pilar: do nó do pilar ao começo do trecho deformável (seção 5)."""
+        # viga de transição (D-51): contínua sob o pilar que nasce nela, sem trecho rígido nem mola
+        rigido = self.p("portico_trecho_rigido") >= 0.5 and viga.apoia_pilar_pelas_faces and not self.transicao(est)
+        s = s_apoio
+        base = "eixo_pilar"
+        if rigido:
+            face = _saida_do_poligono(eixo, est.poligono, s_apoio, sentido)
+            extensao = abs(face - s_apoio) - self.p("portico_trecho_rigido_fracao_h") * viga.h
+            if extensao <= pg.TOL:
+                extensao = 0.0
+                if abs(face - s_apoio) > pg.TOL:
+                    self.aviso("K2-TRECHO-NULO", f"{viga.nome} no {est.pilar_nome}: trecho rígido nulo (a fração da "
+                               "altura da viga passa da face do pilar)", est.pilar_id)
+            limite = abs(s_vizinho - s_apoio) / 2
+            s = s_apoio + sentido * min(extensao, limite)
+            base = "altura_viga"
+        x, y = _ponto_em(eixo, s)
+        nx, ny, nz = self.xyz(est.pilar_no)
+        ident = self.offset(est.pilar_no, (x - nx, y - ny, z - nz), base, (x, y, z), "ligacao_viga_pilar")
+        return s, ident
+
+    # --- encontros de vigas: elo rígido quando os nós não coincidem ----------------------------------------------
+    def elos_de_encontro(self) -> None:
+        por_ponto = defaultdict(list)
+        for (pav_id, ocorrencia, viga_id), itens in self._nos_de_encontro.items():
+            for e, no in itens:
+                for outra_id, ponto, _rot in e.encontros:
+                    chave = (pav_id, ocorrencia, tuple(sorted((viga_id, outra_id))), ct.arred(ponto[0]), ct.arred(ponto[1]))
+                    por_ponto[chave].append((viga_id, no))
+        vigas = {v.id: v for p in self.ed.pavimentos for v in p.vigas}
+        for chave, itens in sorted(por_ponto.items()):
+            nos = sorted({n for _v, n in itens})
+            if len(nos) == 2:
+                origens = [(vid, vigas[vid].revisao, chave[1]) for vid in sorted({v for v, _n in itens})]
+                self.elo(nos[0], nos[1], origens, "encontro_vigas")
+
+    def conferir_nascimentos(self) -> None:
+        for pilar in self.ed.pilares:
+            base = self.base_pilar.get(pilar.id)
+            if pilar.nasce_em != "Viga" or base is None:
+                continue
+            ligadas = sum(1 for b in self.barras for o in b.origem if b.tipo == "portico" and (b.no_i == base or
+                          b.no_j == base) and o.elemento_id != pilar.id)
+            if not ligadas:
+                self.erro("K2-NASCE-VIGA", f"{pilar.nome}: nasce em viga, mas nenhuma viga da planta passa sob ele",
+                          pilar.id)
+
+    def conferir_conectividade(self) -> None:
+        """Seção 10: nó solto e grupo de barras sem caminho até um vínculo (mecanismo) são erro."""
+        pai = {n: n for n in self.nos}
+
+        def raiz(n):
+            while pai[n] != n:
+                pai[n] = pai[pai[n]]
+                n = pai[n]
+            return n
+        usados = set()
+        for b in self.barras:
+            usados |= {b.no_i, b.no_j}
+            pai[raiz(b.no_i)] = raiz(b.no_j)
+        for n, d in sorted(self.nos.items()):
+            if n not in usados:
+                self.erro("K2-NO-SOLTO", "nó sem barra", d["origem"][0].elemento_id if d["origem"] else "")
+        apoiados = {raiz(v.no) for v in self.vinculos}
+        grupos = defaultdict(set)
+        for b in self.barras:
+            for o in b.origem:
+                grupos[raiz(b.no_i)].add(o.elemento_id)
+        nomes = {p.id: p.nome for p in self.ed.pilares} | {v.id: v.nome for p in self.ed.pavimentos for v in p.vigas}
+        for r, elementos in sorted(grupos.items()):
+            if r not in apoiados:
+                lista = sorted(nomes.get(e, e) for e in elementos)
+                self.erro("K2-SEM-APOIO", "barras sem caminho até um apoio (mecanismo): " + ", ".join(lista[:8])
+                          + ("…" if len(lista) > 8 else ""), min(elementos))
+
+    def gerar(self) -> ct.AnalysisSnapshot:
+        from estructo.modelo import revisoes
+        self._nos_de_encontro = {}
+        self.pilares()
+        self.vigas()
+        self.elos_de_encontro()
+        self.conferir_nascimentos()
+        self.conferir_conectividade()
+        self.aviso("K2-PARAMETRO", "molas padrão da base (P18) com unidade a conferir no CT-C5 (D-18); seção T das "
+                   "vigas (P11) e diafragma (P16) ainda não aplicados no pórtico")
+        if getattr(self.ed, "juntas", None):
+            self.aviso("K2-CORPOS", "juntas de dilatação ainda não separam corpos no pórtico (um corpo só)")
+        hash_origem = revisoes.calcular_hash(self.projeto, self.ed)
+        nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], ct.TODOS_GL, CORPO, d["planta_id"], d["ocorrencia"],
+                                           tuple(sorted(d["origem"], key=_chave_origem)))
+                            for i, d in self.nos.items()), key=lambda n: n.id))
+        conjuntos = (ct.ConjuntoRigidez("ELS", "P9: rigidez integral"),
+                     ct.ConjuntoRigidez("ELU_horizontal", "P8: inercia_vigas e inercia_pilares; vento e horizontais"),
+                     ct.ConjuntoRigidez("ELU_vertical", "P8 e MULAXI (P5) na área dos pilares; casos verticais"))
+        snap = ct.AnalysisSnapshot(
+            ct.VERSAO_ESQUEMA, self.projeto.revisao, hash_origem, "IV", GERADOR,
+            tuple(sorted(self.par.values(), key=lambda x: x.chave)), nos,
+            tuple(sorted(self.barras, key=lambda b: b.id)), tuple(sorted(self.secoes.values(), key=lambda x: x.id)),
+            tuple(sorted(self.materiais.values(), key=lambda x: x.id)),
+            tuple(sorted(self.offsets.values(), key=lambda x: x.id)), tuple(sorted(self.vinculos, key=lambda x: x.id)),
+            conjuntos, tuple(sorted(set(self.diag), key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem))))
+        return ct.com_hash(snap)
+
+
+def gerar(projeto, edificio) -> ct.AnalysisSnapshot:
+    """Pórtico espacial do Modelo IV do edifício (sem grelha e sem cargas). Erro nos diagnósticos bloqueia o solver."""
+    return _Gerador(projeto, edificio).gerar()
+
+
+# --- geometria do eixo -------------------------------------------------------------------------------------------
+def _chave_origem(o: ct.OrigemAnalitica):
+    return (o.elemento_id, o.papel, o.intervalo or (), o.ocorrencia, o.motivo)
+
+
+def _deslocamento_lateral(b: float, alinhamento: str, excentricidade: float) -> float:
+    """Distância do eixo da seção à linha desenhada, positiva à esquerda (mesma regra de `solidos.faixa_viga`)."""
+    if alinhamento == "Face superior":
+        return -b / 2 + excentricidade
+    if alinhamento == "Face inferior":
+        return b / 2 + excentricidade
+    return excentricidade
+
+
+def _eixo_analitico(pontos, b, alinhamento, excentricidade) -> list[tuple[float, float]]:
+    """Linha do centroide da seção em planta: a desenhada deslocada, com os vértices na interseção das paralelas."""
+    pts = [tuple(map(float, p)) for p in pontos]
+    pts = [p for k, p in enumerate(pts) if k == 0 or math.dist(p, pts[k - 1]) > pg.TOL]
+    d = _deslocamento_lateral(b, alinhamento, excentricidade)
+    if abs(d) <= pg.TOL:
+        return pts
+    normais = []
+    for a, c in zip(pts, pts[1:]):
+        L = math.dist(a, c)
+        normais.append((-(c[1] - a[1]) / L, (c[0] - a[0]) / L))
+    saida = [(pts[0][0] + normais[0][0] * d, pts[0][1] + normais[0][1] * d)]
+    for k in range(1, len(pts) - 1):
+        n0, n1 = normais[k - 1], normais[k]
+        soma = (n0[0] + n1[0], n0[1] + n1[1])
+        cos = (1 + n0[0] * n1[0] + n0[1] * n1[1]) / 2
+        if cos <= 1e-6:
+            saida.append((pts[k][0] + n1[0] * d, pts[k][1] + n1[1] * d))
+        else:
+            fator = d / (2 * cos)
+            saida.append((pts[k][0] + soma[0] * fator, pts[k][1] + soma[1] * fator))
+    saida.append((pts[-1][0] + normais[-1][0] * d, pts[-1][1] + normais[-1][1] * d))
+    return saida
+
+
+def _acumulados(eixo) -> list[float]:
+    s = [0.0]
+    for a, b in zip(eixo, eixo[1:]):
+        s.append(s[-1] + math.dist(a, b))
+    return s
+
+
+def _projecao(p, a, b) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    L2 = dx * dx + dy * dy
+    return 0.0 if L2 <= 0 else min(max(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2, 0.0), 1.0)
+
+
+def _abscissa(eixo, p) -> float:
+    """Abscissa (m) do ponto do eixo mais perto de p."""
+    acum = _acumulados(eixo)
+    melhor = (math.inf, 0.0)
+    for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
+        t = _projecao(p, a, b)
+        q = (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+        melhor = min(melhor, (math.dist(p, q), acum[i] + t * math.dist(a, b)))
+    return melhor[1]
+
+
+def _abscissa_no_meio(pontos, p) -> bool:
+    s = _abscissa(pontos, p)
+    return 1e-3 < s < pg.comprimento(pontos) - 1e-3
+
+
+def _ponto_em(eixo, s) -> tuple[float, float]:
+    acum = _acumulados(eixo)
+    for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
+        L = acum[i + 1] - acum[i]
+        if s <= acum[i + 1] + pg.TOL or i == len(eixo) - 2:
+            t = 0.0 if L <= 0 else (s - acum[i]) / L
+            return (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+    return eixo[-1]
+
+
+def _distancia_poligono(p, poli) -> float:
+    if pg.ponto_no_poligono(p, poli) != pg.FORA:
+        return 0.0
+    return min(pg.distancia_ponto_segmento(p, a, b) for a, b in zip(poli, poli[1:] + poli[:1]))
+
+
+def _saida_do_poligono(eixo, poli, s, sentido) -> float:
+    """Abscissa em que o eixo, andando de s no sentido dado, sai do polígono (a face do pilar). Fora dele: s."""
+    if pg.ponto_no_poligono(_ponto_em(eixo, s), poli) == pg.FORA:
+        return s
+    acum = _acumulados(eixo)
+    cortes = []
+    for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
+        for c, d in zip(poli, poli[1:] + poli[:1]):
+            t = _corte_segmentos(a, b, c, d)
+            if t is not None:
+                cortes.append(acum[i] + t * math.dist(a, b))
+    adiante = [c for c in cortes if (c - s) * sentido > pg.TOL]
+    if not adiante:
+        return acum[-1] if sentido > 0 else 0.0
+    return min(adiante, key=lambda c: abs(c - s))
+
+
+def _corte_segmentos(a, b, c, d) -> float | None:
+    r = (b[0] - a[0], b[1] - a[1])
+    q = (d[0] - c[0], d[1] - c[1])
+    den = r[0] * q[1] - r[1] * q[0]
+    if abs(den) < 1e-15:
+        return None
+    t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den
+    u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den
+    return t if -1e-12 <= t <= 1 + 1e-12 and -1e-12 <= u <= 1 + 1e-12 else None
+
+
+def _encontros_de_vigas(ra, rb) -> list[tuple[tuple[float, float], str, str]]:
+    """Encontros dos eixos desenhados de duas vigas: (ponto, "L"/"T"/"X", id da viga cuja ponta encontra).
+    Ponta a até meia largura do eixo da outra conta (viga desenhada até a face da outra); o ponto do encontro em T é a
+    projeção da ponta no eixo da que recebe. Todos os cruzamentos do par entram."""
+    saida = []
+    for v, o in ((ra, rb), (rb, ra)):
+        for q in (v.pontos[0], v.pontos[-1]):
+            if any(math.dist(q, x) <= 1e-3 for x in (o.pontos[0], o.pontos[-1])):
+                saida.append((tuple(q), "L", v.id))
+                continue
+            perto = min(((pg.distancia_ponto_segmento(q, a, b), a, b) for a, b in zip(o.pontos, o.pontos[1:])),
+                        key=lambda t: t[0])
+            if perto[0] <= o.b / 2 + 1e-3:
+                t = _projecao(q, perto[1], perto[2])
+                ponto = (perto[1][0] + t * (perto[2][0] - perto[1][0]), perto[1][1] + t * (perto[2][1] - perto[1][1]))
+                if _abscissa_no_meio(o.pontos, ponto):
+                    saida.append((ponto, "T", v.id))
+    for a, b in zip(ra.pontos, ra.pontos[1:]):
+        for c, d in zip(rb.pontos, rb.pontos[1:]):
+            t = _corte_segmentos(a, b, c, d)
+            if t is None:
+                continue
+            x = (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+            if not any(math.dist(x, e[0]) <= max(ra.b, rb.b) for e in saida):
+                saida.append((x, "X", ""))
+    unicos = []
+    for e in saida:                       # L achado pelos dois lados: um só
+        if not any(math.dist(e[0], u[0]) <= 1e-3 for u in unicos):
+            unicos.append(e)
+    return unicos

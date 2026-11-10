@@ -16,9 +16,12 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
     # oráculo pela própria definição: γc pondera o concreto de vigas, pilares, lajes e fundações (12.4.1);
     # a redução de rigidez de pilares (15.7.3) é da análise global e do pilar
     assert "gama_c" in cr.da_categoria("Vigas") and "gama_c" in cr.da_categoria("Pilares")
-    assert cr.da_categoria("Pilares") == ["gama_c", "gama_s", "inercia_pilares"]
+    assert cr.da_categoria("Pilares") == ["gama_c", "gama_s", "inercia_pilares", "portico_flexibilizar_ligacoes", "portico_mulaxi"]   # K.2: pórtico
     assert cr.da_categoria("Análise") == ["gama_f", "inercia_pilares", "inercia_vigas", "inercia_lajes",
-                                          "gama_z_nos_fixos", "grelha_espacamento_macica"]   # D-18
+                                          "gama_z_nos_fixos", "grelha_espacamento_macica",   # D-18
+                                          "portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol",
+                                          "portico_trecho_rigido", "portico_trecho_rigido_fracao_h", "portico_mulaxi",
+                                          "portico_divisor_torcao_vigas"]   # K.2
     assert cr.da_categoria("Plotagem") == []
     with pytest.raises(ValueError):
         cr.da_categoria("Escadas inexistentes")
@@ -54,10 +57,10 @@ def _projeto_dois_edificios():
 def test_arvore_separa_por_elemento(qtbot):
     j = _janela(qtbot, _projeto_dois_edificios())
     textos = [j.itens_categoria[c].text(0) for c in cr.CATEGORIAS]
-    assert textos[2] == "Vigas (4)" and textos[3] == "Pilares (3)"
+    assert textos[2] == "Vigas (8)" and textos[3] == "Pilares (5)"   # K.2: critérios do pórtico
     assert "Plotagem (vazio)" in textos
     j.mostrar_categoria("Pilares")
-    assert j.visiveis() == ["gama_c", "gama_s", "inercia_pilares"]
+    assert j.visiveis() == ["gama_c", "gama_s", "inercia_pilares", "portico_flexibilizar_ligacoes", "portico_mulaxi"]
     assert j.chave_atual() in j.visiveis()
     j.mostrar_categoria("Plotagem")
     assert j.visiveis() == [] and "ainda sem critérios" in j.grupo_sobrescritas.title()

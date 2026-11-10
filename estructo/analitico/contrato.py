@@ -1,0 +1,209 @@
+"""Contrato do modelo analítico (`AnalysisSnapshot`), docs/analise/MODELO-ANALITICO.md (H.4c, aprovada em 09/11/2026).
+
+Dado puro, sem Qt e sem solver: o gerador entrega, o solver (G04) recebe. Unidades do ADR-0001 (m, kN, rad; MPa só
+nos materiais). IDs estáveis derivados da origem ou da posição (seção 9), nunca de contador; hash SHA-256 do JSON
+canônico sem as revisões dos elementos (o mesmo conteúdo físico em revisões diferentes dá o mesmo hash).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import asdict, dataclass, field, replace
+from typing import Any
+
+VERSAO_ESQUEMA = 1
+GLS = ("UX", "UY", "UZ", "RX", "RY", "RZ")
+TODOS_GL = (True,) * 6
+CASAS = 9                 # arredondamento no JSON canônico e nos IDs (nm em m)
+
+
+def id_curto(prefixo: str, *partes: Any) -> str:
+    """ID estável: prefixo + 12 hexadecimais do SHA-256 das partes (seção 9)."""
+    texto = json.dumps(partes, sort_keys=True, ensure_ascii=False, default=str, separators=(",", ":"))
+    return prefixo + hashlib.sha256(texto.encode("utf-8")).hexdigest()[:12]
+
+
+def arred(v: float) -> float:
+    r = round(float(v), CASAS)
+    return 0.0 if r == 0 else r
+
+
+@dataclass(frozen=True)
+class OrigemAnalitica:
+    """De onde veio o objeto (seção 8): elemento físico, trecho ao longo dele, ocorrência e regra do gerador."""
+    elemento_id: str
+    elemento_revisao: int
+    papel: str                                   # "barra" | "trecho_rigido" | "apoio" | "no"
+    intervalo: tuple[float, float] | None        # m: pelo eixo (viga) ou a partir da base do lance (pilar)
+    ocorrencia: int
+    sentido: int
+    motivo: str
+
+
+@dataclass(frozen=True)
+class NoAnalitico:
+    id: str
+    x: float
+    y: float
+    z: float
+    gl_ativos: tuple[bool, ...]
+    corpo: str
+    planta_id: str
+    ocorrencia: int
+    origem: tuple[OrigemAnalitica, ...]
+
+
+@dataclass(frozen=True)
+class Offset:
+    """Trecho rígido entre o nó analítico e o começo do trecho deformável da barra (seção 5)."""
+    id: str
+    no_analitico: str
+    vetor: tuple[float, float, float]            # m, global
+    base: str                                    # "eixo_pilar" | "face_pilar" | "altura_viga"
+    ponto_fisico: tuple[float, float, float]
+    motivo: str
+    rigido: bool = True
+
+
+@dataclass(frozen=True)
+class SecaoAnalitica:
+    id: str
+    forma: str
+    area: float
+    iy: float                                    # m⁴, em torno do y local
+    iz: float                                    # m⁴, em torno do z local
+    iyz: float
+    angulo_principal: float                      # rad
+    j: float
+    j_aproximado: bool
+    dimensoes: tuple[tuple[str, float], ...]
+    fonte: str = "formula_fechada"
+
+
+@dataclass(frozen=True)
+class MaterialAnalitico:
+    id: str
+    fck: float                                   # MPa
+    nota: str = "E e G pela NBR 6118, item 8.2.8, com o solver (G04)"
+
+
+@dataclass(frozen=True)
+class MolaLigacao:
+    """Ligação viga–pilar flexibilizada (P1 a P3). A rigidez (4EI/L do pilar equivalente) sai com o módulo do material,
+    no G04; o snapshot guarda a regra e os parâmetros, a conferir no CT-C1."""
+    regra: str
+    lepmol: float
+    redmol: float
+    a_conferir: bool = True
+
+
+@dataclass(frozen=True)
+class BarraAnalitica:
+    id: str
+    tipo: str                                    # "portico" | "elo_rigido"
+    no_i: str
+    no_j: str
+    v_ref: tuple[float, float, float]
+    secao_id: str
+    material_id: str
+    formulacao: str
+    liberacoes_i: tuple[bool, ...]               # GL locais (UX, UY, UZ, RX, RY, RZ) liberados
+    liberacoes_j: tuple[bool, ...]
+    mola_i: MolaLigacao | None
+    mola_j: MolaLigacao | None
+    offset_i: str | None
+    offset_j: str | None
+    modificadores: tuple[tuple[str, tuple[float, float, float, float]], ...]   # conjunto → (fA, fIy, fIz, fJ)
+    trabalho: str
+    origem: tuple[OrigemAnalitica, ...]
+
+
+@dataclass(frozen=True)
+class Vinculo:
+    id: str
+    no: str
+    restricoes: tuple[bool, ...]                 # GL globais presos
+    molas: tuple[tuple[str, float], ...]         # GL global → rigidez
+    unidade_molas: str
+    a_conferir: bool
+    origem: tuple[OrigemAnalitica, ...]
+
+
+@dataclass(frozen=True)
+class ConjuntoRigidez:
+    id: str
+    regras: str
+
+
+@dataclass(frozen=True)
+class Parametro:
+    chave: str
+    valor: Any
+    fonte: str
+
+
+@dataclass(frozen=True)
+class Diagnostico:
+    gravidade: str                               # "erro" (bloqueia) | "aviso"
+    codigo: str
+    mensagem: str
+    elemento_id: str = ""
+
+
+@dataclass(frozen=True)
+class AnalysisSnapshot:
+    versao_esquema: int
+    revisao_origem: int
+    hash_origem: str
+    estrategia: str
+    gerador: str
+    parametros: tuple[Parametro, ...]
+    nos: tuple[NoAnalitico, ...]
+    barras: tuple[BarraAnalitica, ...]
+    secoes: tuple[SecaoAnalitica, ...]
+    materiais: tuple[MaterialAnalitico, ...]
+    offsets: tuple[Offset, ...]
+    vinculos: tuple[Vinculo, ...]
+    conjuntos_rigidez: tuple[ConjuntoRigidez, ...]
+    diagnosticos: tuple[Diagnostico, ...]
+    hash: str = field(default="")
+
+    @property
+    def erros(self) -> list[Diagnostico]:
+        return [d for d in self.diagnosticos if d.gravidade == "erro"]
+
+    @property
+    def bloqueado(self) -> bool:
+        return bool(self.erros)
+
+    def no(self, ident: str) -> NoAnalitico:
+        return next(n for n in self.nos if n.id == ident)
+
+    def offset(self, ident: str | None) -> Offset | None:
+        return None if ident is None else next(o for o in self.offsets if o.id == ident)
+
+    def barras_de(self, elemento_id: str) -> list[BarraAnalitica]:
+        return [b for b in self.barras if any(o.elemento_id == elemento_id for o in b.origem)]
+
+
+def _canonico(valor: Any) -> Any:
+    if isinstance(valor, float):
+        return arred(valor)
+    if isinstance(valor, dict):
+        return {k: _canonico(v) for k, v in valor.items() if k != "elemento_revisao"}
+    if isinstance(valor, (list, tuple)):
+        return [_canonico(v) for v in valor]
+    return valor
+
+
+def texto_canonico(snapshot: AnalysisSnapshot) -> str:
+    """JSON canônico sem o hash, sem a revisão de origem e sem as revisões dos elementos (seção 9)."""
+    dados = asdict(snapshot)
+    dados.pop("hash", None)
+    dados.pop("revisao_origem", None)
+    return json.dumps(_canonico(dados), sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def com_hash(snapshot: AnalysisSnapshot) -> AnalysisSnapshot:
+    return replace(snapshot, hash=hashlib.sha256(texto_canonico(snapshot).encode("utf-8")).hexdigest())
+

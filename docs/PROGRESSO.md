@@ -6,6 +6,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — K.3c pendências pequenas da grelha
+- O K.3c ficou com o que não depende de dado novo nem de semântica do TQS a conferir; G10, G13 com G14, nervuradas,
+  rebaixo fora do plano, folga e a transferência ao pórtico foram para o K.3d.
+- `grelha._intervalos`: o trecho é partido nos vértices que caem sobre a reta e o pedaço sem laje de nenhum lado sai
+  (`_laje_ao_lado`): tira a barra de laje sobre o elo do canto em L (pendência do revisor do K.3b) e a barra sobre o
+  vazio de uma abertura no bordo.
+- `contrato.MolaLigacao.redmol_z` (opcional): o apoio G11 guarda o divisor 4,0 em Z; G7 fica sem ele.
+- Aviso K3-REBAIXO para laje rebaixada, que continua no plano da grelha. Hipóteses em D-56.
+- Testes: canto em L sem barra sobre o elo, bordo livre colado em pilar de fachada, em abertura e em viga que termina
+  antes (cobertura da linha com oráculo manual), divisores do G11, aviso de rebaixo. Edifício de exemplo: todas as
+  ocorrências sem erro e com as mesmas barras.
+- Revisor rodada 1 REPROVADO: o filtro decidia a linha inteira pelo ponto médio e derrubava bordos livres legítimos
+  (pilar de fachada, abertura e viga faceando o bordo). Corrigido partindo o trecho nos vértices sobre a reta. Errei
+  dois oráculos novos ao escrever (esqueci que a ponta na face da viga vai ao eixo, regra do K.3) e os corrigi pela
+  regra, com o motivo na docstring. Rodada 2 APROVADO.
+
 ## 10/11/2026 — K.3b plastificação das barras de laje sobre as vigas na grelha (G12)
 - O K.3b foi dividido: este item faz o G12; G10, G13 com G14, nervuradas, rebaixo, mola em Z, folga e transferência
   ao pórtico foram para o K.3c.

@@ -72,8 +72,10 @@ para teste; para gerar de novo: `.venv\Scripts\python -m tools.exemplo_3d`.
   projeto: o estilo volta igual.
 
 **5. Cortes**
-- [ ] Plano de corte: o 3D corta 1 cm acima do pavimento ativo. Arraste o plano: o corte acompanha. Troque o
+- [ ] Plano de corte em Z: o 3D corta 1 cm acima do pavimento ativo. Arraste o plano: o corte acompanha. Troque o
   pavimento ativo: o plano vai junto.
+- [ ] Planos de corte em X e em Y: corte vertical no meio do que aparece, visto de frente na isométrica; o plano só anda
+  na própria direção. Plano livre: inclinado, a seta gira o plano.
 - [ ] Caixa de corte: arraste uma face da caixa; o que fica fora some. Clique num elemento cortado: ele é escolhido.
 - [ ] Os pilares, vigas e lajes cortados aparecem com a seção cheia e hachurada. Em Estilos › Seção cortada, troque o
   preenchimento, a hachura (diagonal, cruzada, concreto…), a cor e o espaçamento: a seção muda junto.

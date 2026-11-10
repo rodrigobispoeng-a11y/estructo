@@ -98,6 +98,28 @@ class JanelaEstilos3D(QDialog):
         self._inicial = copy.deepcopy(estilo)
         self.vista = vista
         coluna = QVBoxLayout(self)
+        # perfis (pedido de 10/11/2026): pré-definidos e do usuário; aplicar troca os campos abaixo
+        linha = QHBoxLayout()
+        linha.addWidget(QLabel("Perfil"))
+        self.perfil = QComboBox()
+        self.perfil.setObjectName("perfilEstilo3D")
+        linha.addWidget(self.perfil, 1)
+        b = QPushButton("Aplicar perfil")
+        b.setObjectName("aplicarPerfilEstilo3D")
+        b.clicked.connect(lambda: self.aplicar_perfil(self.perfil.currentText()))
+        linha.addWidget(b)
+        b = QPushButton("Salvar como perfil…")
+        b.setObjectName("salvarPerfilEstilo3D")
+        b.clicked.connect(self._pedir_nome_do_perfil)
+        linha.addWidget(b)
+        self.excluir_perfil_botao = QPushButton("Excluir")
+        self.excluir_perfil_botao.setObjectName("excluirPerfilEstilo3D")
+        self.excluir_perfil_botao.clicked.connect(lambda: self.excluir_perfil(self.perfil.currentText()))
+        linha.addWidget(self.excluir_perfil_botao)
+        coluna.addLayout(linha)
+        self.perfil.currentTextChanged.connect(
+            lambda nome: self.excluir_perfil_botao.setEnabled(nome in self.estilo.perfis))
+        self._listar_perfis()
         self.abas = QTabWidget()
         coluna.addWidget(self.abas, 1)
         self.abas.addTab(self._aba_elementos(), "Elementos")
@@ -114,6 +136,69 @@ class JanelaEstilos3D(QDialog):
         self.barra.cancelar.connect(self.reject)
         self._atualizar_previa()
         self._atualizar_barra()
+
+    # --- perfis ---------------------------------------------------------------------------------
+    def _listar_perfis(self, escolhido: str | None = None) -> None:
+        from estructo.estilo3d import nomes_dos_perfis
+        self.perfil.blockSignals(True)
+        self.perfil.clear()
+        self.perfil.addItems(nomes_dos_perfis(self.estilo))
+        if escolhido:
+            self.perfil.setCurrentText(escolhido)
+        self.perfil.blockSignals(False)
+        self.excluir_perfil_botao.setEnabled(self.perfil.currentText() in self.estilo.perfis)
+
+    def aplicar_perfil(self, nome: str) -> None:
+        from estructo.estilo3d import aplicar_perfil
+        self.estilo = aplicar_perfil(self.estilo, nome)
+        self._mostrar_estilo()
+
+    def salvar_como_perfil(self, nome: str) -> bool:
+        from estructo.estilo3d import salvar_perfil
+        self._guardar_tipos()
+        self._guardar_corte()
+        try:
+            salvar_perfil(self.estilo, nome)
+        except ValueError as erro:
+            self.erros.setText(str(erro))
+            return False
+        self._listar_perfis(nome.strip())
+        self._atualizar_barra()
+        return True
+
+    def _pedir_nome_do_perfil(self) -> None:
+        from PySide6.QtWidgets import QInputDialog
+        nome, ok = QInputDialog.getText(self, "Salvar como perfil", "Nome do perfil")
+        if ok:
+            self.salvar_como_perfil(nome)
+
+    def excluir_perfil(self, nome: str) -> bool:
+        if nome not in self.estilo.perfis:
+            return False
+        del self.estilo.perfis[nome]
+        self._listar_perfis()
+        self._atualizar_barra()
+        return True
+
+    def _mostrar_estilo(self) -> None:
+        """Campos das abas a partir de self.estilo (depois de aplicar um perfil)."""
+        for tipo in TIPOS_ESTILO:
+            self.cor_tipo[tipo].definir(self.estilo.cor(tipo))
+            self.transp_tipo[tipo].blockSignals(True)
+            self.transp_tipo[tipo].setValue(_transparencia(self.estilo.opacidade(tipo)))
+            self.transp_tipo[tipo].blockSignals(False)
+        c = self.estilo.corte
+        for w in (self.hachura, self.espacamento, self.contorno):
+            w.blockSignals(True)
+        self.preenchimento.definir(c.preenchimento)
+        self.cor_hachura.definir(c.cor_hachura)
+        self.hachura.setCurrentText(c.hachura)
+        self.espacamento.setValue(c.espacamento * 100)
+        self.contorno.setChecked(c.contorno)
+        for w in (self.hachura, self.espacamento, self.contorno):
+            w.blockSignals(False)
+        self._guardar_tipos()
+        self._guardar_corte()
 
     # --- aba Elementos ---------------------------------------------------------------------------
     def _aba_elementos(self) -> QWidget:

@@ -15,6 +15,8 @@ a cena, os modos e a câmera continuam funcionando.
 """
 from __future__ import annotations
 
+import math
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget
@@ -181,11 +183,21 @@ class Vista3D(QWidget):
         self.corte.setToolTip("Plano de corte ou caixa de corte")
         self.corte.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu_corte = QMenu(self.corte)
-        self.plano_corte = menu_corte.addAction("Plano de corte")
-        self.plano_corte.setToolTip("Corte horizontal no topo do pavimento ativo (arraste o plano para mover)")
-        self.plano_corte.setObjectName("vista3d_plano_corte")
-        self.plano_corte.setCheckable(True)
-        self.plano_corte.toggled.connect(self.definir_plano_corte)
+        # planos pré-definidos (pedido de 10/11/2026): em Z (horizontal, no topo do pavimento ativo), em X e em Y
+        # (verticais, no meio do que aparece) e livre (inclinado, gira pelo manipulador)
+        self.planos: dict[str, object] = {}
+        for direcao, rotulo, dica in (
+                ("Z", "Plano de corte em Z", "Corte horizontal no topo do pavimento ativo (arraste o plano para mover)"),
+                ("X", "Plano de corte em X", "Corte vertical perpendicular a X, no meio do que aparece"),
+                ("Y", "Plano de corte em Y", "Corte vertical perpendicular a Y, no meio do que aparece"),
+                ("Livre", "Plano de corte livre", "Plano inclinado; arraste a seta para girar e o plano para mover")):
+            acao = menu_corte.addAction(rotulo)
+            acao.setToolTip(dica)
+            acao.setObjectName("vista3d_plano_corte" if direcao == "Z" else f"vista3d_plano_corte_{direcao.lower()}")
+            acao.setCheckable(True)
+            acao.toggled.connect(lambda ligado, d=direcao: self.definir_plano_corte(ligado, d))
+            self.planos[direcao] = acao
+        self.plano_corte = self.planos["Z"]
         self.caixa_corte = menu_corte.addAction("Caixa de corte")
         self.caixa_corte.setToolTip("Caixa em volta do que aparece (arraste as faces para recortar)")
         self.caixa_corte.setObjectName("vista3d_caixa_corte")
@@ -405,29 +417,46 @@ class Vista3D(QWidget):
     def _caixa_mostrada(self):
         return self.cena.caixa(self.cena.mostrados())
 
-    def definir_plano_corte(self, ligado: bool) -> None:
-        """Plano horizontal que mantém o que está abaixo; começa no topo do pavimento ativo (ou no meio do que
-        aparece). Na tela, um manipulador move e inclina o plano."""
+    def plano_ligado(self) -> str | None:
+        return next((d for d, a in self.planos.items() if a.isChecked()), None)
+
+    def _desmarcar_planos(self, exceto: str | None = None) -> None:
+        for d, acao in self.planos.items():
+            if d != exceto:
+                acao.blockSignals(True)
+                acao.setChecked(False)
+                acao.blockSignals(False)
+
+    def definir_plano_corte(self, ligado: bool, direcao: str = "Z") -> None:
+        """Plano de corte pré-definido. Z: horizontal, mantém o que está abaixo, no topo do pavimento ativo (ou no meio
+        do que aparece). X e Y: verticais no meio do que aparece, mantendo o lado longe da câmera da isométrica (ela
+        fica em (1; −1; 1): mantém −X e +Y), que assim vê a seção cortada. Livre: inclinado (normal (1; 1; −1)/√3), mantém o lado para onde ela aponta. X, Y e Z
+        só andam na própria direção; o livre também gira pelo manipulador."""
         self._tirar_manipulador()
         if not ligado:
-            self.cena.cortar(None)
-            self.desenhar()
+            if self.plano_ligado() is None:
+                self.cena.cortar(None)
+                self.desenhar()
             return
+        self._desmarcar_planos(exceto=direcao)
         self.caixa_corte.blockSignals(True)
         self.caixa_corte.setChecked(False)
         self.caixa_corte.blockSignals(False)
         self._desmarcar_corte_planta()
         caixa = self._caixa_mostrada()
         if caixa is None:
-            self.plano_corte.setChecked(False)
+            self.planos[direcao].setChecked(False)
             return
-        z = self._topo_do_pavimento_ativo()
-        if z is None:
-            z = (caixa[2] + caixa[5]) / 2
-        centro = ((caixa[0] + caixa[3]) / 2, (caixa[1] + caixa[4]) / 2, z)
-        self.cena.cortar(PlanoCorte(centro, (0.0, 0.0, -1.0)))
+        meio = ((caixa[0] + caixa[3]) / 2, (caixa[1] + caixa[4]) / 2, (caixa[2] + caixa[5]) / 2)
+        if direcao == "Z":
+            z = self._topo_do_pavimento_ativo()
+            centro, normal = (meio[0], meio[1], meio[2] if z is None else z), (0.0, 0.0, -1.0)
+        else:
+            r = 1 / math.sqrt(3)
+            centro, normal = meio, {"X": (-1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0), "Livre": (r, r, -r)}[direcao]
+        self.cena.cortar(PlanoCorte(centro, normal))
         if self.interator is not None:
-            self._manipular_plano(caixa)
+            self._manipular_plano(caixa, direcao)
         self.desenhar()
 
     def _topo_do_pavimento_ativo(self) -> float | None:
@@ -450,9 +479,7 @@ class Vista3D(QWidget):
             self.cena.cortar(None)
             self.desenhar()
             return
-        self.plano_corte.blockSignals(True)
-        self.plano_corte.setChecked(False)
-        self.plano_corte.blockSignals(False)
+        self._desmarcar_planos()
         self._desmarcar_corte_planta()
         caixa = self._caixa_mostrada()
         if caixa is None:
@@ -486,7 +513,8 @@ class Vista3D(QWidget):
         except ValueError:
             return False
         self._tirar_manipulador()
-        for botao in (self.plano_corte, self.caixa_corte):
+        self._desmarcar_planos()
+        for botao in (self.caixa_corte,):
             botao.blockSignals(True)
             botao.setChecked(False)
             botao.blockSignals(False)
@@ -520,7 +548,7 @@ class Vista3D(QWidget):
             self._manipulador.Off()
             self._manipulador = None
 
-    def _manipular_plano(self, caixa) -> None:
+    def _manipular_plano(self, caixa, direcao: str = "Livre") -> None:
         from vtkmodules.vtkInteractionWidgets import vtkImplicitPlaneRepresentation, vtkImplicitPlaneWidget2
         rep = vtkImplicitPlaneRepresentation()
         rep.SetPlaceFactor(1.1)
@@ -529,6 +557,9 @@ class Vista3D(QWidget):
         rep.SetNormal(*self.cena.corte.normal)
         rep.SetDrawPlane(False)
         rep.OutlineTranslationOff()
+        if direcao in ("X", "Y", "Z"):              # pré-definido: a normal fica travada no eixo
+            {"X": rep.SetNormalToXAxis, "Y": rep.SetNormalToYAxis, "Z": rep.SetNormalToZAxis}[direcao](1)
+            rep.SetNormal(*self.cena.corte.normal)
         w = vtkImplicitPlaneWidget2()
         w.SetInteractor(self.interator)
         w.SetRepresentation(rep)
@@ -567,7 +598,8 @@ class Vista3D(QWidget):
                  enquadrar: bool = True) -> None:
         """Mostra o edifício (abrir projeto, trocar de edifício, mudar plantas ou cotas)."""
         if edificio is not self.cena.edificio:          # o corte era do outro edifício
-            for botao in (self.plano_corte, self.caixa_corte, self.corte_planta):
+            self._desmarcar_planos()
+            for botao in (self.caixa_corte, self.corte_planta):
                 botao.setChecked(False)
         if self.cena.estilo != Vista3D.estilo_projeto:
             self.cena.definir_estilo(Vista3D.estilo_projeto)
@@ -597,7 +629,7 @@ class Vista3D(QWidget):
     def definir_pavimento(self, pavimento_id: str | None) -> None:
         self.cena.definir_modo(self.cena.modo, pavimento_id)
         if self.plano_corte.isChecked():
-            self.definir_plano_corte(True)          # o plano acompanha o pavimento ativo
+            self.definir_plano_corte(True, "Z")     # o plano horizontal acompanha o pavimento ativo
         self.desenhar()
 
     def definir_modo(self, modo: str) -> None:
@@ -640,7 +672,8 @@ class Vista3D(QWidget):
 
     def _rotular_corte(self) -> None:
         """PLA-40: o grupo Corte mostra qual corte está ligado (afundado e com o nome)."""
-        ativo = ("plano" if self.plano_corte.isChecked() else "caixa" if self.caixa_corte.isChecked()
+        plano = self.plano_ligado()
+        ativo = ((f"plano {plano}" if plano != "Livre" else "plano livre") if plano else "caixa" if self.caixa_corte.isChecked()
                  else self.corte_planta.text().removeprefix("Corte da planta").strip() or "planta"
                  if self.corte_planta.isChecked() else "")
         self.corte.setCheckable(bool(ativo))

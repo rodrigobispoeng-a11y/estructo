@@ -77,6 +77,18 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                      "inclinacao": ("Inclinação", "clique o início e o fim da seta (a ponta indica a descida)"),
                      "nota": ("Nota", "clique o canto de baixo à esquerda da caixa"),
                      "eixo": ("Eixo", "clique o início e o fim do eixo (o nome segue o último)")}
+
+
+def _edificio_do_local(local: str) -> str:
+    return (local or "").split(" › ")[0]
+
+
+def _mesmo_editor(aberto, alvo) -> bool:
+    """Pedido de 10/11/2026 00h18: um só modelador por edifício; abrir outro pavimento troca a planta nele."""
+    if aberto.modelador and alvo.modelador:
+        return _edificio_do_local(aberto.local) == _edificio_do_local(alvo.local)
+    return aberto.chave == alvo.chave
+
 AVISO_LAJE_PRESA = "As lajes de contorno por vigas ficaram no lugar: o contorno vem das vigas"   # pedido de 10/11/2026 00h00
 PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT"}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
@@ -761,6 +773,7 @@ class JanelaPrincipal(QMainWindow):
             planta.definir_snaps(self._snaps_das_capturas())
 
     def _ligar_planta(self, planta) -> None:
+        self._seletor_de_pavimento_na_barra(planta)
         planta.definir_snaps(self._snaps_das_capturas())
         planta.cursorMudou.connect(lambda texto: self.coordenadas.setText(texto or "X = —   Y = —   Z = —"))
         planta.snapsMudaram.connect(lambda ligados: self.capturas["Ortog."].setChecked("Ortogonal" in ligados))
@@ -2484,7 +2497,7 @@ class JanelaPrincipal(QMainWindow):
             return
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
-            if isinstance(aba, EditorEmConstrucao) and aba.alvo.chave == alvo.chave:
+            if isinstance(aba, EditorEmConstrucao) and _mesmo_editor(aba.alvo, alvo):
                 self.abas_centrais.setCurrentIndex(i)
                 break
         else:
@@ -2498,7 +2511,8 @@ class JanelaPrincipal(QMainWindow):
                 self._ligar_planta(planta)
             for vista in list(editor.vistas3d.values()) + list(editor.plantas.values()):
                 vista.selecionar(self._selecao_3d)
-            rotulo = f"{'Modelador' if alvo.modelador else alvo.titulo} • {alvo.local}" if alvo.local else alvo.editor
+            local = _edificio_do_local(alvo.local) if alvo.modelador else alvo.local   # um modelador por edifício
+            rotulo = f"{'Modelador' if alvo.modelador else alvo.titulo} • {local}" if local else alvo.editor
             indice = self.abas_centrais.addTab(editor, rotulo)
             self.abas_centrais.setTabToolTip(indice, f"{alvo.editor} • {alvo.local}")
             self.abas_centrais.setCurrentIndex(indice)
@@ -3396,6 +3410,30 @@ class JanelaPrincipal(QMainWindow):
         combo.setEnabled(combo.currentData() is not None)
         combo.blockSignals(False)
         self.pavimento_atual = combo.currentData()
+
+    def _seletor_de_pavimento_na_barra(self, planta) -> None:
+        """Pedido de 10/11/2026 00h18: o seletor de pavimento sempre à vista no modelador, na barra da planta. É o
+        mesmo seletor do topo (mesma lista): trocar num troca no outro."""
+        janela = planta.parentWidget()
+        barra = janela.findChild(QToolBar, "barraJanela") if janela is not None else None
+        if barra is None or barra.findChild(QComboBox, "pavimentoModelador") is not None:
+            return
+        topo = self.barra_topo.pavimento
+        barra.addSeparator()
+        barra.addWidget(QLabel(" Pavimento "))
+        combo = QComboBox()
+        combo.setObjectName("pavimentoModelador")
+        combo.setModel(topo.model())
+        combo.setCurrentIndex(topo.currentIndex())
+        combo.setEnabled(topo.isEnabled())
+        combo.activated.connect(topo.setCurrentIndex)
+
+        def seguir(indice, c=combo):
+            if shiboken6.isValid(c):
+                c.setCurrentIndex(indice)
+                c.setEnabled(topo.isEnabled())
+        topo.currentIndexChanged.connect(seguir)
+        barra.addWidget(combo)
 
     def _ao_trocar_pavimento(self, _indice: int) -> None:
         self.pavimento_atual = self.barra_topo.pavimento.currentData()

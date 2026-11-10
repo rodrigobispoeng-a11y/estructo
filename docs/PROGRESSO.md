@@ -13,6 +13,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   trecho curto: retângulo simples, como antes. Oráculos: área = comprimento do eixo × b; o L de 20 cm dá o hexágono
   calculado à mão. Mudança de especificação pedida pelo Eng. Rodrigo: os centroides dos prismas do L em
   `test_cena3d.py` foram recalculados à mão para o trapézio (cálculo no próprio teste).
+- Um só modelador por edifício (00h18): abrir outro pavimento (árvore, Pavimento acima/abaixo) troca a planta no
+  modelador aberto; a barra da planta ganha o seletor de pavimento, ligado ao do topo. Teste: `tests/test_um_modelador.py`.
 - Parâmetros de visualização (00h28): a planta obedece aos Elementos visíveis (Pilares, Vigas, Lajes e bordos, Furos,
   Eixos) e aos textos (Títulos; Seções junto do título). A Modelagem padrão passa a mostrar as seções. Teste:
   `tests/test_filtro_modelo_vista.py`.

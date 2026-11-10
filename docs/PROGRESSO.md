@@ -6,6 +6,24 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — K.3b plastificação das barras de laje sobre as vigas na grelha (G12)
+- O K.3b foi dividido: este item faz o G12; G10, G13 com G14, nervuradas, rebaixo, mola em Z, folga e transferência
+  ao pórtico foram para o K.3c.
+- `grelha.py`: `ponta` diz se a barra termina em viga, pilar ou bordo livre; a que chega a uma viga ganha nó na face e
+  o trecho da face ao eixo recebe fIy = fIz = 1/`grelha_divisor_plastificacao`, motivo "malha_x_plastificada", com a
+  largura da barra vizinha. Hipóteses em D-55.
+- Critérios novos (Análise, Lajes): `grelha_plastifica_lajes_vigas`, `grelha_divisor_plastificacao`. Contagens da
+  central de critérios atualizadas.
+- Testes: G12 com oráculo manual dos 10 trechos sobre as vigas da laje 4 × 2,5 (divisor 40 e 20, desligado), trecho
+  de 0,10 m também na malha de 35 cm, laje lisa sem plastificação. Os testes cujo oráculo é a malha sem o G12 passam
+  a desligá-lo explicitamente (`_caso(plastifica=False)`); o teste de seção usa a barra do meio da linha.
+- Revisor rodada 1 REPROVADO: uma asserção do teste de torção das vigas tinha ido parar no fim de outro teste (lista
+  vazia), e a hipótese "barra de ponta inteira" dependia da malha. Corrigidos: asserção de volta, trecho do eixo à
+  face, G13 adiado, D-55 com o efeito nos dois sentidos. Rodada 2 APROVADO; pendências: testes do toco em viga
+  inclinada (b/2 / sen θ) e do toco no nó da mola G7, captura da central de critérios no fim do lote.
+- Achado: um arquivo .pyc antigo (mesmo tamanho e segundo do fonte) fez um teste do pórtico falhar só nesta
+  máquina; limpar `__pycache__` depois de sondas que trocam o fonte.
+
 ## 10/11/2026 — K.2c pilar poligonal e canto em L de vigas no pórtico e na grelha
 - `estructo/geometria/secoes.propriedades_poligono`: área, centroide e inércias exatas (Green); J pela soma de
   retângulos da decomposição em faixas (a menor das duas direções, especificação 4.2), marcado aproximado quando há

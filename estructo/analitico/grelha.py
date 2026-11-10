@@ -13,7 +13,9 @@ depois do pórtico) e do mapa de calibração (G1, G2, G4, G5, G7 a G9, G11):
   laje e pilares nascendo nelas; no pilar, G7: nó e mola próprios de cada viga (critério ligado) ou nó comum no
   centroide do pilar, apoio simples (desligado); viga apoiada em viga sem engaste, rótula (D-51, como o pórtico);
 - divisores de torção G1 (lajes) e G2 (vigas, ou `Viga.divisor_torcao`); conjunto de rigidez único "grelha".
-Pendentes, declarados como aviso no snapshot: G10, G12 a G14, seção T, lajes nervuradas e treliçadas, cargas (K.4).
+- G12 (D-55): a barra de laje que chega a uma viga ganha nó na face; o trecho da face ao eixo tem as inércias à flexão
+  divididas por `grelha_divisor_plastificacao` (motivo "malha_x_plastificada");
+Pendentes, declarados como aviso no snapshot: G10, G13, G14, seção T, lajes nervuradas e treliçadas, cargas (K.4).
 """
 from __future__ import annotations
 
@@ -39,7 +41,8 @@ SENO_MINIMO = math.sin(math.radians(10))   # abaixo de 10° entre a linha da mal
 FOLGA = 0.02            # m: além da meia largura da viga, a ponta da barra de laje ainda liga nela (contorno_lajes)
 CONJUNTO = "grelha"
 _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
-              "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol")
+              "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
+              "grelha_divisor_plastificacao")
 
 
 class _Gerador:
@@ -99,13 +102,14 @@ class _Gerador:
                                                    pr.j_aproximado, (("b", ct.arred(b)), ("h", ct.arred(h))))
         return ident
 
-    def barra(self, tipo, ni, nj, secao, material, origem, fj, *, lib_i=LIVRE, lib_j=LIVRE, largura=None) -> None:
+    def barra(self, tipo, ni, nj, secao, material, origem, fj, *, lib_i=LIVRE, lib_j=LIVRE, largura=None,
+              fi=1.0) -> None:
         if ni == nj:
             return
         ident = ct.id_curto("B", tipo, [(o.elemento_id, o.ocorrencia, o.motivo) for o in origem], ni, nj)
         self.barras.append(ct.BarraAnalitica(
             ident, tipo, ni, nj, (0.0, 0.0, 1.0), secao, material, self.p("P17_formulacao"), lib_i, lib_j, None, None,
-            None, None, ((CONJUNTO, (1.0, 1.0, 1.0, fj)),), "", tuple(origem),
+            None, None, ((CONJUNTO, (1.0, fi, fi, fj)),), "", tuple(origem),
             None if largura is None else ct.arred(largura)))
 
     def vinculo(self, no, origem, regra: ct.MolaLigacao | None) -> None:
@@ -291,21 +295,38 @@ class _Gerador:
 
     def linha_de_laje(self, laje, r, p0, d, t0, t1, cruzam, regiao, fj, direcao, paralelas, c) -> None:
         origem_no = ct.OrigemAnalitica(laje.id, laje.revisao, "no", None, self.k, 1, "laje")
-        ta, na = self.ponta(laje, p0, d, t0, -1, origem_no)
-        tb, nb = self.ponta(laje, p0, d, t1, +1, origem_no)
+        ta, na, apoio_a = self.ponta(laje, p0, d, t0, -1, origem_no)
+        tb, nb, apoio_b = self.ponta(laje, p0, d, t1, +1, origem_no)
+        # G12 (D-55): a barra que chega a uma viga ganha nó na face; o trecho da face ao eixo, sobre a viga, tem a
+        # inércia à flexão dividida (plastificação do negativo). O comprimento é o da faixa da viga, não o da malha.
+        plastifica = self.p("grelha_plastifica_lajes_vigas") >= 0.5
+        toco_a = plastifica and apoio_a == "viga" and t0 - ta > pg.TOL
+        toco_b = plastifica and apoio_b == "viga" and tb - t1 > pg.TOL
         meio = [t for t in cruzam if t0 + pg.TOL < t < t1 - pg.TOL]
-        params = [ta, *meio, tb]
-        nos = [na, *(self.no(p0[0] + t * d[0], p0[1] + t * d[1], origem_no) for t in meio), nb]
+        params = [t0 if toco_a else ta, *meio, t1 if toco_b else tb]
+        ponto = lambda t: self.no(p0[0] + t * d[0], p0[1] + t * d[1], origem_no)   # noqa: E731
+        nos = [ponto(t0) if toco_a else na, *(ponto(t) for t in meio), ponto(t1) if toco_b else nb]
+        larguras = []
         for (sa, a), (sb, b) in zip(zip(params, nos), zip(params[1:], nos[1:])):
             tm = (max(sa, t0) + min(sb, t1)) / 2           # meio da parte dentro da laje (fora da faixa da viga)
             m = (p0[0] + tm * d[0], p0[1] + tm * d[1])
             largura = self.largura(m, d, regiao, direcao, paralelas, c)
+            larguras.append(largura)
             origem = ct.OrigemAnalitica(laje.id, laje.revisao, "barra", None, self.k, 1, f"malha_{direcao}")
             self.barra("grelha_laje", a, b, self.secao(largura, r.espessura), self.material, [origem], fj,
                        largura=largura)
+        fi = 1.0 / self.p("grelha_divisor_plastificacao")
+        for toco, (ext, no_ext), (face, no_face), largura in ((toco_a, (ta, na), (params[0], nos[0]), larguras[0]),
+                                                              (toco_b, (tb, nb), (params[-1], nos[-1]), larguras[-1])):
+            if toco:
+                origem = ct.OrigemAnalitica(laje.id, laje.revisao, "barra", None, self.k, 1,
+                                            f"malha_{direcao}_plastificada")
+                self.barra("grelha_laje", no_ext, no_face, self.secao(largura, r.espessura), self.material, [origem], fj,
+                           largura=largura, fi=fi)
 
     def ponta(self, laje, p0, d, t, sentido, origem_no):
-        """Ponta da linha de laje: prolonga até o eixo da viga (nó da viga), apoia no pilar (G11) ou fica livre."""
+        """Ponta da linha de laje: prolonga até o eixo da viga (nó da viga), apoia no pilar (G11) ou fica livre.
+        Devolve (parâmetro, nó, "viga" | "pilar" | "livre")."""
         q = (p0[0] + t * d[0], p0[1] + t * d[1])
         melhor = None
         for v, r, eixo in self.vigas:
@@ -329,7 +350,7 @@ class _Gerador:
             s = _abscissa(eixo, (x, y))
             self.estacoes[v.id].append((s, "laje", False))
             zona = self.zona(v.id, s)
-            return corte, (zona if zona is not None else self.no(x, y, origem_no))
+            return corte, (zona if zona is not None else self.no(x, y, origem_no)), "viga"
         for pilar, poli, _c in self.pilares:
             if _distancia_poligono(q, poli) <= 1e-6:
                 origem = ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, self.k, 1, "apoio_laje_grelha")
@@ -338,8 +359,8 @@ class _Gerador:
                 self.vinculo(no, origem, ct.MolaLigacao(
                     f"G11: apoio elástico independente da barra de laje no pilar (divisores {g_rot:g} na rotação e "
                     f"{g_z:g} em Z; rigidez com o material, G04)", 1.0, g_rot))
-                return t, no
-        return t, self.no(q[0], q[1], origem_no)
+                return t, no, "pilar"
+        return t, self.no(q[0], q[1], origem_no), "livre"
 
     def zona(self, viga_id, s):
         for s0, s1, _s, no in self.zonas.get(viga_id, []):
@@ -455,8 +476,9 @@ class _Gerador:
                            "recebe carga dela)", pilar.id)
         self.aviso("K3-PARAMETRO", "origem e ângulo da malha (G5) no padrão (0, 0, 0); torção das barras de laje pela "
                    "seção retangular dividida por G1 (base a conferir no CT-C3); molas G7 e G11 com rigidez no G04; "
-                   "ainda não aplicados: engaste parcial (G10), plastificação (G12, G13), barras rígidas no pilar (G14) "
-                   "e seção T das vigas")
+                   "plastificação G12 no trecho sobre a viga, do eixo à face (D-55, a conferir no CT-C4); ainda não "
+                   "aplicados: engaste parcial (G10), plastificação no pilar (G13), barras rígidas no pilar (G14) e "
+                   "seção T das vigas")
         if getattr(self.ed, "juntas", None):
             self.aviso("K3-CORPOS", "juntas de dilatação ainda não separam corpos na grelha (um corpo só)")
         nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], GL_GRELHA, CORPO, self.pav.id, self.k,

@@ -275,13 +275,17 @@ def executar(repeticoes: int = 20, largura: int = 1600, altura: int = 900) -> di
     excecoes = [(x.elemento_id == alvo.id, x.indice) for x in pt.listar_excecoes(ed)] \
         if hasattr(pt, "listar_excecoes") else []
     registrar(f"Pilar P8 editado só na ocorrência {OCORRENCIA_EDITADA}", alvo, excecoes=len(excecoes))
-    # 5. desfazer tudo: o modelo até o fim, depois as configurações até o fim
+    # 5. desfazer tudo e refazer tudo. J.8: a replicação não recomeça mais o histórico do modelo, então o Ctrl+Z
+    # chega ao edifício vazio (com as 10 repetições, que são configuração e não entram no Ctrl+Z, MOD-21) e o Ctrl+Y
+    # devolve tudo, com a exceção da ocorrência. As configurações não têm desfazer na interface: o ensaio não as volta.
     while j.pilha_desfazer.canUndo():
         j.pilha_desfazer.undo()
     registrar("Ctrl+Z do modelo até o fim", alvo)
-    while j.pilha_configuracoes.canUndo():
-        j.pilha_configuracoes.undo()
-    registrar("Ctrl+Z das configurações até o fim", alvo)
+    while j.pilha_desfazer.canRedo():
+        j.pilha_desfazer.redo()
+    excecoes = [(x.elemento_id == alvo.id, x.indice) for x in pt.listar_excecoes(ed)] \
+        if hasattr(pt, "listar_excecoes") else []
+    registrar("Ctrl+Y do modelo até o fim", alvo, excecoes=len(excecoes))
     mem = memoria()
     tamanhos = _tamanhos(vistas)
     for v in j._vistas_3d():

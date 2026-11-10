@@ -111,3 +111,38 @@ def test_secao_nova_nao_recomeca_o_historico(janela):
     janela._configurar(SubstituirSecoes(janela.projeto, [*janela.projeto.secoes,
                                                          Secao("P 20x50", "retangular", {"b": 0.20, "h": 0.50})]))
     assert janela.pilha_desfazer.count() == 3
+
+
+def _replicar(janela, e, repeticoes):
+    novo = copy.deepcopy(e)
+    tipo = next(p for p in novo.pavimentos if p.id == e.pavimentos[1].id)
+    tipo.repeticoes = repeticoes
+    janela._configurar(SubstituirEdificio(janela.projeto, e, novo))
+
+
+def test_replicar_o_tipo_mantem_o_historico_do_modelo_e_desfazer_tudo_volta_ao_vazio(janela):
+    """J.8 (pendência do aceite do G05A): aumentar as repetições do tipo não mexe nas plantas nem nos lances (o tipo
+    é uma planta só, com o mesmo ID); as ações guardadas continuam válidas e o Ctrl+Z do modelo desfaz tudo."""
+    from estructo.modelo import ERRO, validar
+    e = _pilar_pilar_viga(janela)
+    _replicar(janela, e, 10)
+    assert e.pavimentos[1].repeticoes == 10
+    assert janela.pilha_desfazer.count() == 3                       # o histórico do modelo ficou
+    while janela.pilha_desfazer.canUndo():
+        janela.registro.executar("editar.desfazer")
+    assert e.pilares == [] and e.pavimentos[1].vigas == []          # edifício vazio, ainda com 10 repetições
+    assert e.pavimentos[1].repeticoes == 10
+    assert not [x for x in validar(janela.projeto) if x.severidade == ERRO]
+    while janela.pilha_desfazer.canRedo():
+        janela.registro.executar("editar.refazer")
+    assert len(e.pilares) == 2 and len(e.pavimentos[1].vigas) == 1
+    assert not [x for x in validar(janela.projeto) if x.severidade == ERRO]
+
+
+def test_reduzir_as_repeticoes_recomeca_o_historico(janela):
+    """Hipótese conservadora (J.8): com menos repetições, uma exceção guardada numa ocorrência que deixou de existir
+    não teria onde voltar; o histórico do modelo recomeça, como antes."""
+    e = _pilar_pilar_viga(janela)
+    _replicar(janela, e, 10)
+    _replicar(janela, e, 4)
+    assert not janela.pilha_desfazer.canUndo() and janela.ha_alteracoes()

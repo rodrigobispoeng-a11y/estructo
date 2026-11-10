@@ -13,8 +13,8 @@ from estructo_ui.comandos import MENU_FERRAMENTAS, RegistroComandos
 from estructo_ui.janela_principal import JanelaPrincipal
 from estructo_ui.ribbon import ETAPAS
 
-ROTULOS = ["Compactar modelo", "Restaurar modelo", "Editor de folhas", "Editor de listagens", "Carimbos", "Notas",
-           "Blocos de detalhes"]
+ROTULOS = ["Compactar modelo", "Restaurar modelo", "Editor de folhas", "Editor de listagens", "Medir distância",
+           "Estilos da planta", "Carimbos", "Notas", "Blocos de detalhes"]       # Medir distância e Estilos da planta: 10/11/2026
 
 
 @pytest.fixture
@@ -28,7 +28,7 @@ def janela(qtbot):
 def test_ferramentas_e_etapa_da_ribbon_e_sai_da_barra_superior(janela):
     etapa = ETAPAS[-1]
     assert (etapa.numero, etapa.nome) == (11, "Ferramentas")
-    assert [g.nome for g in etapa.abas[0].grupos] == ["Modelo", "Editores", "Modelos de desenho"]
+    assert [g.nome for g in etapa.abas[0].grupos] == ["Modelo", "Editores", "Medir", "Modelos de desenho"]
     assert [i.rotulo for g in etapa.abas[0].grupos for i in g.itens] == ROTULOS
     assert not hasattr(janela.barra_topo, "ferramentas") and not hasattr(janela, "menu_ferramentas")
     janela.registro.executar("etapa.11")

@@ -30,6 +30,8 @@ from estructo.geometria import snaps as sn
 from estructo.geometria.poligonos import DENTRO as pg_DENTRO, FORA as pg_FORA, centroide as pg_centroide
 from estructo.geometria.poligonos import ponto_no_poligono as pg_ponto_no_poligono
 from estructo.geometria.solidos import contorno_do_pilar, retangulo_pilar
+from estructo.estilo_planta import EstiloPlanta
+from estructo.modelo.elementos import ALTURA_ESCALA_MM, DESENHOS_COM_GRIP
 from estructo_ui.tema import CORES
 
 # J.3g: comandos de desenho temporário (aba Desenho); entre eles as linhas de construção continuam
@@ -38,11 +40,24 @@ COMANDOS_DESENHO = ("linha", "polilinha", "retangulo", "poligono", "circulo", "a
 COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "planta", 1),
                      "nivel_vista": ("Nível", "vista", 1), "inclinacao": ("Inclinação", "planta", 2),
                      "nota": ("Nota", "planta", 1), "eixo": ("Eixo", "", 2),
-                     "nivel_laje": ("NivelLaje", "", 1)}      # 10/11/2026: marca de nível da laje no clique
-BOLHA_EIXO_MM = {"raio": 4.0, "texto": 3.0}    # J.3i: bolha do nome nas pontas do eixo, em mm de papel
+                     "nivel_laje": ("NivelLaje", "", 1),       # 10/11/2026: marca de nível da laje no clique
+                     # pedidos de 10/11/2026 04h59 a 05h01
+                     "titulo_planta": ("Título", "planta", 1), "nuvem": ("Nuvem", "planta", 2),
+                     "chamada": ("Chamada", "planta", 2), "tag": ("Tag", "planta", 2)}
 # J.3h: medidas dos símbolos em mm de papel (seguem a escala do desenho, como os títulos)
 SIMBOLO_NIVEL_PLANTA_MM = {"raio": 1.6, "texto": 2.0, "folga": 1.0}
 SETA_INCLINACAO_MM = {"comprimento": 2.5, "largura": 1.2, "folga_texto": 0.8}
+# pedidos de 10/11/2026 04h59 a 05h01, em mm de papel: título da planta, nuvem de revisão, chamada e tag
+TITULO_PLANTA_MM = {"entrelinha": 2.5}
+NUVEM_MM = {"arco": 6.0, "bojo": 0.45}       # corda de cada arco e flecha (fração da corda) dos arcos da nuvem
+CHAMADA_MM = {"seta_comprimento": 2.5, "seta_largura": 1.2, "circulo": 1.0, "ponto": 0.6, "patamar": 2.0,
+              "folga": 1.0}
+# estilo da borda da nota (padrão de traços em larguras da caneta)
+# tipo de linha dos eixos (Estilos da planta, 10/11/2026)
+# traços em mm de papel (traço, espaço, ...): no papel o padrão não depende da espessura da linha
+LINHAS_EIXO_MM = {"Traço-ponto": [6.0, 1.5, 0.5, 1.5], "Tracejada": [4.0, 2.0], "Contínua": [],
+                  "Pontilhada": [0.5, 1.5], "Traço-dois-pontos": [6.0, 1.5, 0.5, 1.5, 0.5, 1.5]}
+PADROES_BORDA = {"Tracejada": [8.0, 4.0], "Pontilhada": [1.0, 3.0], "Traço-ponto": [12.0, 3.0, 1.0, 3.0]}
 FOLGA_NOTA_MM = 1.5
 TEXTO_NOTA = "#1E2633"                         # texto da nota: escuro sobre o fundo claro, em vista clara ou escura
 SNAPS_PADRAO = ("Ponto", "Interseção", "No eixo")     # os mesmos marcados nas Capturas da barra de estado
@@ -329,6 +344,8 @@ class _Canvas(QGraphicsView):
 
 
 class VistaPlanta(QWidget):
+    # estilos do desenho da planta do projeto aberto (a janela principal atualiza, como o Vista3D.estilo_projeto)
+    estilo_projeto: EstiloPlanta = EstiloPlanta()
     """Planta de lançamento de um pavimento, com os vizinhos esmaecidos."""
     elementoClicado = Signal(str, bool)       # ID do elemento ("" = vazio) e se foi Ctrl + clique
     cursorMudou = Signal(str)                 # coordenadas, snap e distância, para a barra de estado
@@ -1373,7 +1390,8 @@ class VistaPlanta(QWidget):
             cor = QColor(CORES.selecao_vista) if ident in self.selecao else QColor(base)
             for item in itens:
                 if isinstance(item, QGraphicsSimpleTextItem):
-                    item.setBrush(cor)
+                    fixa = item.data(7)                        # número da nuvem: vermelho fora da seleção
+                    item.setBrush(QColor(fixa) if fixa and ident not in self.selecao else cor)
                 elif isinstance(item, QGraphicsTextItem):      # nota: texto escuro sobre o fundo claro
                     item.setDefaultTextColor(cor if ident in self.selecao else QColor(TEXTO_NOTA))
                 elif isinstance(item, (QGraphicsPathItem, QGraphicsRectItem)):
@@ -1774,6 +1792,12 @@ class VistaPlanta(QWidget):
         viga = next((v for v in pav.vigas if v.id == ident), None)
         if viga is not None:
             return ident, [tuple(p) for p in viga.pontos]
+        seta = next((d for d in getattr(pav, "desenhos", ()) if d.id == ident and d.tipo in DESENHOS_COM_GRIP), None)
+        if seta is not None:                             # pedido de 10/11/2026 04h59: início e ponta da seta (e chamadas)
+            return ident, [tuple(p) for p in seta.pontos]
+        eixo = next((x for x in self.edificio.eixos if x.id == ident), None)
+        if eixo is not None:                             # pedido de 10/11/2026 05h11: as pontas do eixo de locação
+            return ident, [tuple(p) for p in eixo.pontos]
         pilar = next((p for p in self.edificio.pilares if p.id == ident), None)
         lance = pilar.lance(self.pavimento_ativo) if pilar is not None else None
         if lance is None:
@@ -1830,7 +1854,9 @@ class VistaPlanta(QWidget):
         caminho.moveTo(*novos[0])
         for q in novos[1:]:
             caminho.lineTo(*q)
-        if ident not in {v.id for p in self.edificio.pavimentos for v in p.vigas}:
+        abertos = {v.id for p in self.edificio.pavimentos for v in (*p.vigas, *getattr(p, "desenhos", ()))} | \
+            {x.id for x in self.edificio.eixos}
+        if ident not in abertos:
             caminho.closeSubpath()                        # pilar: seção fechada
         self.previa.setPath(caminho)
         self.previa.setVisible(True)
@@ -2636,12 +2662,14 @@ class VistaPlanta(QWidget):
         self.itens_desenho: dict[str, list] = {}
         mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)     # noqa: E731 (mm de papel)
         cor = QColor(self.cores["titulo"])
-        fonte = QFont("Arial")                                       # estilo Standard (pedido de 23h08)
-        fonte.setStyleHint(QFont.StyleHint.SansSerif)
-        fonte.setPointSizeF(10.0)
         for d in self._desenhos_do_pavimento():
             if not d.pontos:
                 continue
+            fonte = QFont(getattr(d, "fonte", "Arial") or "Arial")   # estilo Standard (pedido de 23h08)
+            fonte.setStyleHint(QFont.StyleHint.SansSerif)
+            fonte.setPointSizeF(10.0)
+            fonte.setBold(bool(getattr(d, "negrito", False)))        # pedido de 10/11/2026 04h59
+            fonte.setItalic(bool(getattr(d, "italico", False)))
             raiz = QGraphicsPathItem()
             raiz.setData(4, d.id)                                    # o clique escolhe o desenho (_ident_do_item)
             raiz.setData(1, "desenho")
@@ -2656,8 +2684,10 @@ class VistaPlanta(QWidget):
                 t.setFont(fonte)
                 t.setBrush(cor)
                 bw, bh = t.boundingRect().width(), t.boundingRect().height()
-                dx = {"baixo-esquerda": 0.0, "centro-baixo": -bw / 2, "centro-cima": -bw / 2, "meio-esquerda": 0.0}
-                dy = {"baixo-esquerda": -bh, "centro-baixo": -bh, "centro-cima": 0.0, "meio-esquerda": -bh / 2}
+                dx = {"baixo-esquerda": 0.0, "centro-baixo": -bw / 2, "centro-cima": -bw / 2, "meio-esquerda": 0.0,
+                      "cima-esquerda": 0.0, "centro": -bw / 2, "meio-direita": -bw}
+                dy = {"baixo-esquerda": -bh, "centro-baixo": -bh, "centro-cima": 0.0, "meio-esquerda": -bh / 2,
+                      "cima-esquerda": 0.0, "centro": -bh / 2, "meio-direita": -bh / 2}
                 t.setTransform(QTransform().rotate(-angulo_graus).translate(dx[ancora], dy[ancora]))
                 self._anotacao(t, altura, t.font())
                 t.setPos(*ponto)
@@ -2740,24 +2770,176 @@ class VistaPlanta(QWidget):
                 t.setDefaultTextColor(QColor(TEXTO_NOTA))
                 k = mm(d.altura_texto) / QFontMetricsF(fonte).capHeight()
                 t.setTextWidth(mm(d.largura) / k)
-                folga = mm(FOLGA_NOTA_MM) / k
+                # margem do texto à caixa (pedido de 10/11/2026 04h59): o QTextDocument já põe 4 px de margem interna;
+                # ela sai para valer só a margem pedida
+                t.document().setDocumentMargin(0.0)
+                t.setTextWidth(mm(d.largura) / k)
+                margem = getattr(d, "margem", FOLGA_NOTA_MM)
+                folga = (mm(margem) if margem > 0 else 0.0) / k
                 r = t.boundingRect().adjusted(-folga, -folga, folga, folga)
                 fundo = QGraphicsRectItem(r, t)
                 fundo.setFlag(QGraphicsItem.GraphicsItemFlag.ItemStacksBehindParent)
                 fundo_cor = QColor(d.cor_fundo)
                 fundo_cor.setAlphaF(max(0.0, min(1.0, d.opacidade)))
                 fundo.setBrush(fundo_cor)
-                borda = QPen(cor, 0.8)
-                borda.setCosmetic(True)
-                fundo.setPen(borda)
+                fundo.setPen(self._caneta_borda(cor, getattr(d, "borda", "Contínua"),
+                                                mm(getattr(d, "espessura_borda", 0.25)) / k))
                 fundo.setData(1, "fundo_nota")
                 t.setTransform(QTransform().rotate(-math.degrees(d.angulo)).translate(folga, -r.bottom())
                                * QTransform.fromScale(k, -k))
                 t.setPos(x, y)                                     # o ponto é o canto de baixo à esquerda da caixa
                 itens += [t, fundo]
+            elif d.tipo == "Título":
+                # pedido de 10/11/2026 04h59: o título (8 mm) e, logo abaixo, a escala da vista (4 mm), que muda com ela
+                titulo = texto_simples(d.texto, (x, y), d.altura_texto, ancora="baixo-esquerda")
+                titulo.setData(5, "titulo_planta")
+                escala = texto_simples(self.texto_escala_titulo(), (x, y - mm(TITULO_PLANTA_MM["entrelinha"])),
+                                       ALTURA_ESCALA_MM, ancora="cima-esquerda")
+                escala.setData(5, "escala_planta")
+            elif d.tipo == "Nuvem" and len(d.pontos) == 2:
+                # pedido de 10/11/2026 05h00: retângulo de arcos com o número da revisão em vermelho no meio
+                self._caminho_nuvem(caminho, d.pontos[0], d.pontos[1], mm(NUVEM_MM["arco"]))
+                raiz.setPen(QPen(cor, mm(d.espessura_borda)))     # espessura impressa (mm de papel)
+                if d.texto:
+                    cx, cy = (d.pontos[0][0] + d.pontos[1][0]) / 2, (d.pontos[0][1] + d.pontos[1][1]) / 2
+                    numero = texto_simples(d.texto, (cx, cy), d.altura_texto, ancora="centro")
+                    numero.setBrush(QColor(CORES.vermelho))
+                    numero.setData(7, CORES.vermelho)          # cor fixa fora da seleção
+            elif d.tipo in ("Chamada", "Tag") and len(d.pontos) == 2:
+                (ax, ay), (bx, by) = d.pontos
+                if math.dist((ax, ay), (bx, by)) > 1e-9:
+                    if d.tipo == "Chamada":
+                        # pedido de 05h00: texto de uma ou várias linhas com patamar horizontal no fim da chamada
+                        lado = 1.0 if bx >= ax else -1.0
+                        fim = (bx + lado * mm(CHAMADA_MM["patamar"]), by)
+                        ponto_texto = (fim[0] + lado * mm(CHAMADA_MM["folga"]), by)
+                        texto_simples(d.texto, ponto_texto, d.altura_texto,
+                                      ancora="meio-esquerda" if lado > 0 else "meio-direita")
+                        inicio_linha = (bx, by)
+                        caminho.moveTo(*fim)
+                        caminho.lineTo(bx, by)
+                    else:
+                        # pedido de 05h01: tag com círculo, slot ou retângulo em volta do texto
+                        t = texto_simples(d.texto, (bx, by), d.altura_texto, ancora="centro")
+                        caixa = t.sceneBoundingRect() if t.scene() else t.mapRectToParent(t.boundingRect())
+                        m = mm(d.margem) if d.margem > 0 else 0.0
+                        contorno = QPainterPath()
+                        dentro = self._forma_tag(contorno, (bx, by), caixa.width() / 2 + m, caixa.height() / 2 + m,
+                                                 d.forma_tag)
+                        figura = QGraphicsPathItem(contorno, raiz)        # a forma com o estilo de borda escolhido
+                        figura.setPen(self._caneta_borda(cor, d.borda, mm(d.espessura_borda)))
+                        figura.setData(5, "forma_tag")
+                        itens.append(figura)
+                        inicio_linha = self._borda_da_forma(dentro, (bx, by), (ax, ay))
+                    fim_linha = self._ponta_chamada(raiz, itens, caminho, (ax, ay), inicio_linha, d.terminacao, cor)
+                    caminho.moveTo(*inicio_linha)
+                    caminho.lineTo(*fim_linha)
             raiz.setPath(caminho)
             self.cena.addItem(raiz)
             self.itens_desenho[d.id] = itens
+
+    def texto_escala_titulo(self) -> str:
+        """Segunda linha do título da planta: a escala da vista (muda com ela)."""
+        return f"ESCALA 1/{int(round(self.denominador()))}"
+
+    @staticmethod
+    def _caneta_borda(cor: QColor, estilo: str, largura: float) -> QPen:
+        """Caneta da borda da nota no estilo escolhido (largura em unidades do item, não cosmética)."""
+        if estilo == "Sem borda":
+            return QPen(Qt.PenStyle.NoPen)
+        caneta = QPen(cor, max(largura, 1e-9))
+        padrao = PADROES_BORDA.get(estilo)
+        if padrao:
+            caneta.setDashPattern(padrao)
+        return caneta
+
+    @staticmethod
+    def _caminho_nuvem(caminho: QPainterPath, p0, p1, arco: float) -> None:
+        """Nuvem de revisão: o retângulo dos dois cantos com arcos para fora em cada lado (anti-horário)."""
+        x0, x1 = sorted((p0[0], p1[0]))
+        y0, y1 = sorted((p0[1], p1[1]))
+        cantos = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        caminho.moveTo(*cantos[0])
+        for i in range(4):
+            a, b = cantos[i], cantos[(i + 1) % 4]
+            comp = math.dist(a, b)
+            if comp <= 1e-12:
+                continue
+            ux, uy = (b[0] - a[0]) / comp, (b[1] - a[1]) / comp
+            nx, ny = uy, -ux                              # normal para fora (contorno anti-horário, y para cima)
+            n = max(1, round(comp / max(arco, 1e-9)))
+            corda = comp / n
+            for k in range(n):
+                fim = (a[0] + ux * corda * (k + 1), a[1] + uy * corda * (k + 1))
+                meio = (a[0] + ux * corda * (k + 0.5), a[1] + uy * corda * (k + 0.5))
+                h = 2 * NUVEM_MM["bojo"] * corda          # controle da quadrática: o dobro da flecha
+                caminho.quadTo(meio[0] + nx * h, meio[1] + ny * h, *fim)
+
+    @staticmethod
+    def _forma_tag(caminho: QPainterPath, centro, meia_l: float, meia_a: float, forma: str):
+        """Desenha a forma da tag e devolve o teste "ponto dentro" (para cortar a linha de chamada na borda)."""
+        cx, cy = centro
+        if forma == "Círculo":
+            r = math.hypot(meia_l, meia_a) if meia_l > meia_a * 1.2 else max(meia_l, meia_a)
+            caminho.addEllipse(QPointF(cx, cy), r, r)
+            return lambda p: math.dist(p, centro) <= r
+        if forma == "Slot":
+            r = meia_a
+            a = max(0.0, meia_l)                          # semicírculos nas pontas, além do texto
+            caminho.addRoundedRect(QRectF(cx - a - r, cy - r, 2 * (a + r), 2 * r), r, r)
+
+            def dentro(p):
+                dx = max(abs(p[0] - cx) - a, 0.0)
+                return math.hypot(dx, p[1] - cy) <= r
+            return dentro
+        caminho.addRect(QRectF(cx - meia_l, cy - meia_a, 2 * meia_l, 2 * meia_a))
+        return lambda p: abs(p[0] - cx) <= meia_l and abs(p[1] - cy) <= meia_a
+
+    @staticmethod
+    def _borda_da_forma(dentro, centro, alvo):
+        """Ponto da borda da forma no segmento centro → alvo (bissecção); o alvo dentro da forma: o próprio centro."""
+        if dentro(alvo):
+            return centro
+        lo, hi = 0.0, 1.0
+        for _ in range(40):
+            m = (lo + hi) / 2
+            p = (centro[0] + (alvo[0] - centro[0]) * m, centro[1] + (alvo[1] - centro[1]) * m)
+            lo, hi = (m, hi) if dentro(p) else (lo, m)
+        return (centro[0] + (alvo[0] - centro[0]) * hi, centro[1] + (alvo[1] - centro[1]) * hi)
+
+    def _ponta_chamada(self, raiz, itens, caminho, ponta, origem, terminacao, cor):
+        """Símbolo na ponta da chamada (seta cheia, seta vazada, círculo ou ponto); devolve onde a linha termina."""
+        mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)     # noqa: E731
+        comp = math.dist(ponta, origem)
+        if comp <= 1e-12:
+            return ponta
+        ux, uy = (ponta[0] - origem[0]) / comp, (ponta[1] - origem[1]) / comp
+        px, py = ponta
+        cheio = QPainterPath()
+        fim = ponta
+        if terminacao in ("Seta cheia", "Seta vazada"):
+            c, w = mm(CHAMADA_MM["seta_comprimento"]), mm(CHAMADA_MM["seta_largura"]) / 2
+            base = (px - ux * c, py - uy * c)
+            alvo = cheio if terminacao == "Seta cheia" else caminho
+            alvo.moveTo(px, py)
+            alvo.lineTo(base[0] - uy * w, base[1] + ux * w)
+            alvo.lineTo(base[0] + uy * w, base[1] - ux * w)
+            alvo.closeSubpath()
+            fim = base if c < comp else ponta
+        elif terminacao == "Círculo":
+            r = mm(CHAMADA_MM["circulo"])
+            caminho.addEllipse(QPointF(px, py), r, r)
+            fim = (px - ux * r, py - uy * r) if r < comp else ponta
+        else:                                             # Ponto
+            r = mm(CHAMADA_MM["ponto"])
+            cheio.addEllipse(QPointF(px, py), r, r)
+        if not cheio.isEmpty():
+            item = QGraphicsPathItem(cheio, raiz)
+            item.setPen(Qt.PenStyle.NoPen)
+            item.setBrush(cor)
+            item.setData(5, "cheio")
+            itens.append(item)
+        return fim
 
     # --- Linha (temporária) e Espelhar (pedidos de 09/11/2026 22h34 a 22h36) ---------------------------
     def _segmentos_dos_eixos(self) -> list:
@@ -2769,11 +2951,13 @@ class VistaPlanta(QWidget):
         if self.edificio is None:
             return
         mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)     # noqa: E731
-        cor = QColor(self.cores["eixo"])
+        estilo = self.estilo_projeto                                 # Estilos da planta (10/11/2026 05h11)
+        nome_cor = estilo.eixo_cor or self.cores["eixo"]
+        cor = QColor(nome_cor)
         fonte = QFont("Arial")
         fonte.setStyleHint(QFont.StyleHint.SansSerif)
         fonte.setPointSizeF(10.0)
-        r = mm(BOLHA_EIXO_MM["raio"])
+        r = mm(estilo.eixo_raio_bolha_mm)
         for eixo in self.edificio.eixos:
             if len(eixo.pontos) != 2 or math.dist(*eixo.pontos) <= 1e-9:
                 continue
@@ -2786,10 +2970,13 @@ class VistaPlanta(QWidget):
             raiz = QGraphicsPathItem(linha)
             raiz.setData(4, eixo.id)
             raiz.setData(1, "eixo_locacao")
-            raiz.setData(6, self.cores["eixo"])
+            raiz.setData(6, nome_cor)
             raiz.setZValue(Z_ROTULO - 0.5)
-            caneta = QPen(cor, 1.0, Qt.PenStyle.DashDotLine)
-            caneta.setCosmetic(True)
+            # espessura impressa (mm de papel): a caneta fica no modelo e o traço segue a escala, como no papel
+            caneta = QPen(cor, mm(estilo.eixo_espessura_mm))
+            padrao = LINHAS_EIXO_MM.get(estilo.eixo_tipo_linha, LINHAS_EIXO_MM["Traço-ponto"])
+            if padrao:                                   # o Qt mede o padrão em larguras da caneta
+                caneta.setDashPattern([v / estilo.eixo_espessura_mm for v in padrao])
             raiz.setPen(caneta)
             itens = [raiz]
             for (px, py), s_ in (((ax, ay), -1.0), ((bx, by), 1.0)):   # a bolha fica para fora da ponta
@@ -2804,7 +2991,7 @@ class VistaPlanta(QWidget):
                 t.setBrush(cor)
                 bw, bh = t.boundingRect().width(), t.boundingRect().height()
                 t.setTransform(QTransform().translate(-bw / 2, -bh / 2))
-                self._anotacao(t, BOLHA_EIXO_MM["texto"], t.font())
+                self._anotacao(t, estilo.eixo_texto_mm, t.font())
                 t.setPos(*c)
                 itens += [bolha, t]
             self.cena.addItem(raiz)

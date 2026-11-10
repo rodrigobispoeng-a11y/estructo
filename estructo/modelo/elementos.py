@@ -235,9 +235,18 @@ def validar_eixos(edificio, base: str) -> list:
 
 # J.3h (pedidos de 09/11/2026 22h39 a 22h52): anotações gráficas gravadas na planta. São desenho, não estrutura:
 # ficam fora das assinaturas do modelo e do hash das revisões (processamento.FORA_DA_ASSINATURA).
-TIPOS_DESENHO = ("Texto", "Nível", "Inclinação", "Nota")
+# pedidos de 10/11/2026 04h59 a 05h01: título da planta com a escala, nuvem de revisão, texto com linha de chamada e
+# tag com linha de chamada (dois pontos: a ponta da chamada e o lugar do texto ou da tag)
+TIPOS_DESENHO = ("Texto", "Nível", "Inclinação", "Nota", "Título", "Nuvem", "Chamada", "Tag")
 ESTILOS_NIVEL = ("planta", "vista")
-PONTOS_DO_DESENHO = {"Texto": 1, "Nível": 1, "Inclinação": 2, "Nota": 1}
+PONTOS_DO_DESENHO = {"Texto": 1, "Nível": 1, "Inclinação": 2, "Nota": 1, "Título": 1, "Nuvem": 2, "Chamada": 2,
+                     "Tag": 2}
+FONTES_DESENHO = ("Arial", "Arial Narrow", "Calibri", "Courier New", "Times New Roman", "Verdana")
+ESTILOS_BORDA = ("Contínua", "Tracejada", "Pontilhada", "Traço-ponto", "Sem borda")
+TERMINACOES_CHAMADA = ("Seta cheia", "Seta vazada", "Círculo", "Ponto")
+FORMAS_TAG = ("Círculo", "Slot", "Retangular")
+DESENHOS_COM_GRIP = ("Inclinação", "Nuvem", "Chamada", "Tag")   # os dois pontos são grips (pedidos de 10/11/2026)
+ALTURA_TITULO_MM, ALTURA_ESCALA_MM = 8.0, 4.0     # Título da planta: 8 mm e 4 mm impressos (pedido de 04h59)
 
 
 @dataclass
@@ -258,6 +267,15 @@ class DesenhoPlanta:
     cor_fundo: str = "#FFF176"   # Nota: cor do fundo (#RRGGBB)
     opacidade: float = 0.45      # Nota: 0 transparente a 1 opaco
     largura: float = 50.0        # mm de papel, Nota: largura da caixa (o texto quebra nela)
+    # pedido de 10/11/2026 04h59: margem entre o texto e a caixa da nota, estilo da letra e da borda
+    margem: float = 1.5          # mm de papel, Nota e Tag: do texto até a borda
+    fonte: str = "Arial"         # FONTES_DESENHO
+    negrito: bool = False
+    italico: bool = False
+    borda: str = "Contínua"      # ESTILOS_BORDA (Nota e Tag)
+    espessura_borda: float = 0.25    # mm de papel
+    terminacao: str = "Seta cheia"   # Chamada e Tag: ponta da linha de chamada (TERMINACOES_CHAMADA)
+    forma_tag: str = "Círculo"       # Tag: FORMAS_TAG
     revisao: int = 0
 
 
@@ -432,6 +450,8 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.pontos", f"{rotulo}: pontos inválidos."))
     elif d.tipo == "Inclinação" and math.dist(*d.pontos) <= 1e-9:
         p.append(Problema(ERRO, f"{base}.pontos", f"{rotulo}: a seta precisa de dois pontos diferentes."))
+    elif d.tipo in ("Nuvem", "Chamada", "Tag") and math.dist(*d.pontos) <= 1e-9:
+        p.append(Problema(ERRO, f"{base}.pontos", f"{rotulo}: os dois pontos precisam ser diferentes."))
     if not isinstance(d.texto, str):
         p.append(Problema(ERRO, f"{base}.texto", f"{rotulo}: texto inválido."))
     for campo in ("altura_texto", "largura"):
@@ -447,6 +467,17 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.cor_fundo", f"{rotulo}: cor do fundo deve ser #RRGGBB."))
     if not (_finito(d.opacidade) and 0.0 <= d.opacidade <= 1.0):
         p.append(Problema(ERRO, f"{base}.opacidade", f"{rotulo}: opacidade deve ficar entre 0 e 1."))
+    if not (_finito(d.margem) and d.margem >= 0.0):
+        p.append(Problema(ERRO, f"{base}.margem", f"{rotulo}: margem não pode ser negativa."))
+    if not _positivo(d.espessura_borda):
+        p.append(Problema(ERRO, f"{base}.espessura_borda", f"{rotulo}: espessura da borda deve ser positiva."))
+    for campo, opcoes in (("fonte", FONTES_DESENHO), ("borda", ESTILOS_BORDA), ("terminacao", TERMINACOES_CHAMADA),
+                          ("forma_tag", FORMAS_TAG)):
+        if getattr(d, campo) not in opcoes:
+            p.append(Problema(ERRO, f"{base}.{campo}", f"{rotulo}: {campo} desconhecido ({getattr(d, campo)})."))
+    for campo in ("negrito", "italico"):
+        if not isinstance(getattr(d, campo), bool):
+            p.append(Problema(ERRO, f"{base}.{campo}", f"{rotulo}: {campo} deve ser sim ou não."))
     return p
 
 
@@ -804,7 +835,8 @@ def _consistencia_geometrica(edificio, base: str) -> list:
                               chave=f"C-03:{pav.id}:{lj}"))
         for v in soltas:
             p.append(Problema(ERRO, f"{bp}.consistencia.vigas",
-                              f"C-04: {nomes[v]} solta: sem apoio em pilar nem em outra viga na planta {pav.nome}.",
+                              f"C-04: {nomes[v]} solta: sem apoio em pilar nem em outra viga na planta {pav.nome} "
+                              "(erro grave: a viga fica lançada, mas o processamento não roda).",
                               chave=f"C-04:{pav.id}:{v}"))
     return p
 

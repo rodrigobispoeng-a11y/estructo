@@ -82,3 +82,14 @@ def test_apagar_pela_barra_apaga_a_selecao(qtbot):
     assert any(v.id == viga.id for v in tipo.vigas)
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
+
+
+def test_ferramentas_medir_liga_o_medir_da_planta(qtbot):
+    """Pedido de 10/11/2026 05h01: botão Medir distância na etapa Ferramentas."""
+    from tests.test_cortes_edicao import _janela
+    janela, planta, ed, tipo = _janela(qtbot)
+    assert "ferramentas.medir" in janela.ribbon.botoes
+    janela.registro.executar("ferramentas.medir")
+    assert planta.botao_medir.isChecked() and planta.comando == "medir"
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()

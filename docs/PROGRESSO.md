@@ -6,6 +6,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — K.4a cargas no domínio, peso próprio e somatório por pavimento
+- O K.4 foi dividido em K.4a (domínio e somatório), K.4b (geradores e balanço) e K.4c (tela). O K.3d fica depois do K.4,
+  porque depende das cargas, do CT-C e dos campos de nervura.
+- `elementos.CargaAplicada` (natureza, valor, descrição, origem); `Laje.cargas` (kN/m²) e `Viga.cargas` (kN/m), com
+  leitura do arquivo, validação (natureza, valor finito, aviso se negativa) e exceção por ocorrência
+  (`pavimento_tipo.resolver` converte o dicionário lido do arquivo).
+- `estructo/cargas/somatorios.py`: peso próprio da laje maciça e da viga, somatório por caso (PP, Permanente,
+  Variável) e por ocorrência, com as parcelas; `carga_da_biblioteca` grava a origem da NBR 6120.
+- Critério novo `peso_especifico_concreto_armado` (25 kN/m³). Hipóteses em D-57.
+- Testes (`tests/test_cargas_k4a.py`): PP com oráculo manual (62,5 kN), γ do critério, viga sem PP, furo e abertura,
+  comando com desfazer, gravação, validação, exceção numa ocorrência gravada, origem da biblioteca, nervurada, carga
+  inválida na exceção, hash e copiar propriedades.
+- Revisor rodada 1 REPROVADO: nervurada com PP zero não era conservadora. Agora pesa como maciça (limite superior),
+  com aviso; D-57 diz se cada hipótese é conservadora; carga inválida numa exceção não derruba mais com TypeError;
+  K.2d e K.3d desceram para depois do K.4c no ROADMAP. A convenção da dupla contagem vai ao Eng. Rodrigo. Rodada 2
+  APROVADO.
+
 ## 10/11/2026 — K.3c pendências pequenas da grelha
 - O K.3c ficou com o que não depende de dado novo nem de semântica do TQS a conferir; G10, G13 com G14, nervuradas,
   rebaixo fora do plano, folga e a transferência ao pórtico foram para o K.3d.

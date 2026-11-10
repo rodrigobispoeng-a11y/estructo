@@ -17,6 +17,7 @@ Regras:
 from __future__ import annotations
 
 import copy
+import dataclasses
 import re
 from dataclasses import dataclass, fields
 from typing import Any
@@ -72,9 +73,18 @@ def resolver(elemento: Any, pavimento_id: str, indice: int) -> Any:
             lance = copia.lance(pavimento_id)
             if lance is not None:
                 setattr(lance, nome, copy.deepcopy(valor))
+        elif nome == "cargas" and isinstance(valor, list):     # K.4a: exceção lida do arquivo vem como dicionário
+            setattr(copia, nome, [_carga(c) for c in valor])
         else:
             setattr(copia, nome, copy.deepcopy(valor))
     return copia
+
+
+def _carga(c: Any) -> Any:
+    """Dicionário da exceção vira CargaAplicada; com campo desconhecido fica como está (a validação acusa)."""
+    if isinstance(c, dict) and set(c) <= {f.name for f in dataclasses.fields(el.CargaAplicada)}:
+        return el.CargaAplicada(**c)
+    return copy.deepcopy(c)
 
 
 def ler(elemento: Any, pavimento_id: str, indice: int) -> Any:

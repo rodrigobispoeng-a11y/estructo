@@ -811,3 +811,21 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   às vigas fica para o K.3d.
 - Resolve com: CT-C4 (apoio da laje no pilar) e o caso do canto em L no G05.
 
+## D-57 — Peso próprio e somatório de cargas por pavimento, K.4a (hipóteses adotadas)
+- Data: 10/11/2026. Item: K.4a (`estructo/cargas/somatorios.py`).
+- γ do concreto armado = 25 kN/m³ (NBR 6120:2019, tabela 1), critério `peso_especifico_concreto_armado` (edição da
+  NBR 6120 a fixar por projeto, PLANEJAMENTO 4).
+- Laje medida pelo contorno desenhado (até o eixo das vigas), menos furos e aberturas; viga pelo comprimento do eixo
+  com b·h cheio. Conservadora: o trecho de laje sobre a viga, o trecho de viga dentro do pilar e o b×b do cruzamento
+  de vigas contam duas vezes (carga a mais). Diverge da leitura literal do CAR-01 (peso gerado uma única vez) e, no
+  caso do teste, dá cerca de 13 % a mais no PP da laje, acima da tolerância de 0,1 % (TOLERANCIAS item 3): a
+  convenção (contar uma vez, como o balanço de volumes, ou nas duas) vai ao Eng. Rodrigo antes do K.4b.
+- DECIDIDO pelo Eng. Rodrigo em 10/11/2026 22h52: **contar uma vez só** (a laje desconta a faixa das vigas, a viga
+  desconta o trecho dentro do pilar, o cruzamento conta uma vez). Aplicar no K.4b, junto com o peso dos pilares.
+- Laje nervurada ou treliçada: peso de maciça com a espessura total (limite superior). Conservadora, com aviso e a
+  parcela marcada, até os campos de nervura (K.3d).
+- Pilares fora do somatório do K.4a: a qual planta pertence o peso de cada lance fica para o K.4b, com o pórtico.
+  O somatório desta versão não é o total do pavimento enquanto os pilares não entrarem.
+- Carga negativa (para cima) é aceita com aviso (entrada do usuário); carga da biblioteca por faixa ("peso próprio
+  < 1,0") não entra direto; carga inválida (também numa exceção gravada) faz o somatório recusar com o nome.
+- Resolve com: decisão da convenção pelo Eng. Rodrigo e CT de somatório de cargas contra o TQS (G05/K.7).

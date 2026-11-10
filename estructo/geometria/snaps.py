@@ -5,10 +5,12 @@ calcula a partir do raio em pixels e do zoom):
 - Ponto: vértices e pontos de inserção (cantos de pilar, pontas de eixo de viga, vértices de laje);
 - Interseção: cruzamento de dois segmentos (eixos e faces);
 - Perpendicular: pé da perpendicular baixada do ponto base sobre um segmento;
+- No eixo: ponto mais perto do cursor sobre o eixo de uma viga (pedido de 10/11/2026: a viga que chega inclinada
+  também se apoia no eixo da outra, onde a perpendicular não cai);
 - Ortogonal: o cursor anda só nas duas direções da cruz (eixos x e y, ou girados) a partir do ponto base;
 - Distância digitada: comprimento, deslocamento relativo (@dx;dy), ponto absoluto (x;y) ou polar (r<ângulo em graus).
 
-Ordem de prioridade quando mais de um se aplica: ponto, interseção, perpendicular, ortogonal (a do AutoCAD com o
+Ordem de prioridade quando mais de um se aplica: ponto, interseção, perpendicular, no eixo, ortogonal (a do AutoCAD com o
 modo ortogonal ligado). Fórmulas de geometria analítica: interseção paramétrica de segmentos e projeção ortogonal
 (O'Rourke, Computational Geometry in C, 2ª ed., seções 1.5 e 7.2).
 """
@@ -24,7 +26,7 @@ import numpy as np
 Ponto = tuple[float, float]
 Segmento = tuple[Ponto, Ponto]
 
-TIPOS_SNAP = ("Ponto", "Interseção", "Perpendicular", "Ortogonal")
+TIPOS_SNAP = ("Ponto", "Interseção", "Perpendicular", "No eixo", "Ortogonal")
 EPS = 1e-12
 
 
@@ -39,6 +41,7 @@ class Referencias:
     """O que a planta oferece aos snaps: pontos notáveis e segmentos."""
     pontos: tuple[Ponto, ...] = ()
     segmentos: tuple[Segmento, ...] = ()
+    eixos: tuple[Segmento, ...] = ()        # trechos dos eixos das vigas (snap No eixo)
     _matriz: np.ndarray = field(default=None, repr=False, compare=False)
 
     def matriz(self) -> np.ndarray:
@@ -187,14 +190,30 @@ def resolver(cursor, refs: Referencias, raio: float, base=None, ativos: Iterable
         q = _mais_proximo(cursor, (p for p in pes if p is not None), raio)
         if q is not None:
             return Snap("Perpendicular", q)
+    if "No eixo" in ativos and refs.eixos:
+        q = _mais_proximo(cursor, (projecao_no_segmento(cursor, _p(a), _p(b)) for a, b in refs.eixos), raio)
+        if q is not None:
+            return Snap("No eixo", q)
     if base is not None and "Ortogonal" in ativos:
         return Snap("Ortogonal", ortogonal(base, cursor, angulo_orto))
     return None
 
 
-def referencias(pontos: Sequence[Ponto] = (), segmentos: Sequence[Segmento] = ()) -> Referencias:
+def projecao_no_segmento(p: Ponto, a: Ponto, b: Ponto) -> Ponto:
+    """Ponto do segmento a–b mais perto de p (projeção ortogonal limitada ao trecho)."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    comp2 = dx * dx + dy * dy
+    if comp2 <= EPS:
+        return a
+    t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / comp2))
+    return (a[0] + t * dx, a[1] + t * dy)
+
+
+def referencias(pontos: Sequence[Ponto] = (), segmentos: Sequence[Segmento] = (),
+                eixos: Sequence[Segmento] = ()) -> Referencias:
     """Referências sem pontos repetidos (vértices comuns a dois elementos)."""
     vistos: dict[tuple[float, float], Ponto] = {}
     for p in pontos:
         vistos.setdefault((round(p[0], 9), round(p[1], 9)), _p(p))
-    return Referencias(tuple(vistos.values()), tuple((_p(a), _p(b)) for a, b in segmentos))
+    return Referencias(tuple(vistos.values()), tuple((_p(a), _p(b)) for a, b in segmentos),
+                       tuple((_p(a), _p(b)) for a, b in eixos))

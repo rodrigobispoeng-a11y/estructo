@@ -721,6 +721,7 @@ def referencias_de_snap(figuras: Iterable[Figura]) -> snaps.Referencias:
     """Pontos e segmentos das figuras do pavimento ativo (os vizinhos não dão snap)."""
     pontos: list[Ponto] = []
     segmentos: list[tuple[Ponto, Ponto]] = []
+    eixos: list[tuple[Ponto, Ponto]] = []
     for f in figuras:
         if f.camada != "ativo":
             continue
@@ -729,7 +730,9 @@ def referencias_de_snap(figuras: Iterable[Figura]) -> snaps.Referencias:
             segmentos += list(zip(anel, anel[1:] + anel[:1]))
         pontos += f.eixo
         segmentos += list(zip(f.eixo, f.eixo[1:]))
-    return snaps.referencias(pontos, segmentos)
+        if f.tipo == "Viga":
+            eixos += list(zip(f.eixo, f.eixo[1:]))
+    return snaps.referencias(pontos, segmentos, eixos)
 
 
 def caixa(figuras: Sequence[Figura]) -> tuple[float, float, float, float] | None:

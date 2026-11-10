@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — captura no eixo da viga que chega inclinada
+- Pedido das 00h36: o snap novo "No eixo" (Modos de captura, ligado por padrão) leva o cursor ao ponto mais perto do
+  eixo de qualquer viga, inclusive inclinada, onde a perpendicular não cai; marcador em ampulheta. A conexão automática
+  da ponta (D-43) passa a valer para qualquer viga a 15° ou mais da paralela (antes, só a até 30° de 90°).
+- Testes: `tests/test_snaps.py` (dois novos, oráculo à mão) e `tests/test_ligacao_vigas.py` (a viga a 45° agora liga;
+  oráculo do caso de 45° mudou por pedido do Eng. Rodrigo, registrado em D-43).
+
 ## 10/11/2026 — consistência geométrica da planta (C-01 a C-04)
 - Pedidos das 00h05 e 00h07: pilar encostado em outro (C-01), vigas sobre o mesmo alinhamento (C-02), laje sem apoio
   em viga ou pilar (C-03) e viga solta, sem nenhuma ponta em pilar ou viga (C-04) passam a ser erros da auditoria;

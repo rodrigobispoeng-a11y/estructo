@@ -138,6 +138,12 @@ def _marcador(tipo: str) -> QPainterPath:
         c.lineTo(r, r)
         c.moveTo(-r, r)
         c.lineTo(r, -r)
+    elif tipo == "No eixo":                           # ampulheta, como o "mais próximo" dos CADs
+        c.moveTo(-r, -r)
+        c.lineTo(r, -r)
+        c.lineTo(-r, r)
+        c.lineTo(r, r)
+        c.closeSubpath()
     elif tipo == "Perpendicular":
         c.moveTo(-r, r)
         c.lineTo(r, r)
@@ -1939,7 +1945,7 @@ class VistaPlanta(QWidget):
                 or self._cache_andamento[0][1] != chave[1]:
             ref = self.referencias
             segs = [(andamento[i], andamento[i + 1]) for i in range(len(andamento) - 1)]
-            self._cache_andamento = (chave, sn.referencias(list(ref.pontos) + andamento, list(ref.segmentos) + segs))
+            self._cache_andamento = (chave, sn.referencias(list(ref.pontos) + andamento, list(ref.segmentos) + segs, ref.eixos))
         return self._cache_andamento[1]
 
     def fechar_poligonal(self) -> bool:
@@ -2663,12 +2669,12 @@ class VistaPlanta(QWidget):
         eixos = self._segmentos_dos_eixos() if self.visivel_no_modelo("Eixo") else []           # J.3i: os eixos dão snap (pontas e cruzamentos)
         if eixos:
             base = sn.referencias(list(base.pontos) + [p for seg in eixos for p in seg],
-                                  list(base.segmentos) + eixos)
+                                  list(base.segmentos) + eixos, base.eixos)
         if not self.linhas_temporarias and not self.pontos_temporarios and not self.curvas_temporarias:
             return base
         pontos = list(base.pontos) + [p for seg in self.linhas_temporarias for p in seg] + list(self.pontos_temporarios)
         return sn.referencias(pontos, list(base.segmentos) + list(self.linhas_temporarias)
-                              + list(self.curvas_temporarias))
+                              + list(self.curvas_temporarias), base.eixos)
 
     def _desenhar_linhas_temporarias(self) -> None:
         if not self.linhas_temporarias and not self.curvas_temporarias:

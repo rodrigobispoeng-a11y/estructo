@@ -528,7 +528,7 @@ class JanelaPrincipal(QMainWindow):
         self._atualizar_botao_ocorrencias()
         self.capturas: dict[str, QCheckBox] = {}
         for nome, marcado in (("Ponto", True), ("Extrem.", True), ("Interseção", True),
-                              ("Perpend.", False), ("Ortog.", False)):
+                              ("Perpend.", False), ("Ortog.", False), ("No eixo", True)):
             caixa = QCheckBox(nome)
             caixa.setChecked(marcado)
             barra.addPermanentWidget(caixa)
@@ -773,7 +773,7 @@ class JanelaPrincipal(QMainWindow):
 
     # Capturas da barra de estado → snaps da planta (J.1); "Ponto" e "Extrem." ligam o mesmo snap de ponto
     _CAPTURA_SNAP = {"Ponto": "Ponto", "Extrem.": "Ponto", "Interseção": "Interseção", "Perpend.": "Perpendicular",
-                     "Ortog.": "Ortogonal"}
+                     "Ortog.": "Ortogonal", "No eixo": "No eixo"}
 
     def _snaps_das_capturas(self) -> set[str]:
         return {self._CAPTURA_SNAP[n] for n, c in self.capturas.items() if c.isChecked()}

@@ -311,6 +311,52 @@ def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
     return Diferenca(f"Mover {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
 
 
+def _na_caixa(p, caixa) -> bool:
+    x0, y0, x1, y1 = caixa
+    return x0 - pg.TOL <= p[0] <= x1 + pg.TOL and y0 - pg.TOL <= p[1] <= y1 + pg.TOL
+
+
+def estender(edificio, ids: Iterable[str], caixa, dx: float, dy: float) -> Diferenca:
+    """Estender (stretch, pedido de 10/11/2026 00h00): `ids` é a seleção feita pela caixa de cruzamento `caixa`
+    (xmin, ymin, xmax, ymax, m). Os pilares cruzados andam inteiros; nas vigas, lajes (contorno e furos), aberturas,
+    bordos, eixos e desenhos andam só os vértices dentro da caixa (todos dentro: o elemento anda inteiro). Elemento
+    só cruzado por um lado, sem vértice dentro, fica. Recusa trecho sem comprimento ou polígono inválido."""
+    x0, x1 = sorted((float(caixa[0]), float(caixa[2])))
+    y0, y1 = sorted((float(caixa[1]), float(caixa[3])))
+    caixa = (x0, y0, x1, y1)
+
+    def esticar(pontos):
+        return [(x + dx, y + dy) if _na_caixa((x, y), caixa) else (x, y) for x, y in pontos]
+
+    alterados = []
+    for ident in dict.fromkeys(ids):
+        tipo, pav_id, _, obj = localizar(edificio, ident)
+        depois = copy.deepcopy(obj)
+        if isinstance(obj, el.Pilar):
+            _transladar(depois, dx, dy)
+        elif isinstance(obj, (el.Viga, el.FechamentoBordo, el.Eixo, el.DesenhoPlanta)):
+            depois.pontos = esticar(obj.pontos)
+            if isinstance(obj, (el.Viga, el.FechamentoBordo)) and any(
+                    math.dist(a, b) <= pg.TOL for a, b in zip(depois.pontos, depois.pontos[1:])):
+                raise ComandoRecusado(f"{obj.nome}: um trecho ficaria sem comprimento")
+        elif isinstance(obj, (el.Laje, el.Abertura)):
+            if not obj.contorno and getattr(obj, "ponto_titulo", None) is not None:   # J.3c: laje só com o título
+                depois.ponto_titulo = tuple(esticar([obj.ponto_titulo])[0])
+            else:
+                depois.contorno = esticar(obj.contorno)
+                aneis = [depois.contorno]
+                if isinstance(obj, el.Laje):
+                    depois.furos = [esticar(f) for f in obj.furos]
+                    aneis += depois.furos
+                if any(pg.problemas_poligono(a) or abs(pg.area_assinada(a)) <= pg.TOL for a in aneis if len(a) >= 3):
+                    raise ComandoRecusado(f"{obj.nome}: o contorno ficaria com lados cruzados ou sem área")
+        else:
+            continue
+        if depois != obj:
+            alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    return Diferenca(f"Estender {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
+
+
 def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
            nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:
     """Cópias transladadas, com IDs novos. Relações entre elementos copiados juntos passam para as

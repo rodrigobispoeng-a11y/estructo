@@ -55,14 +55,16 @@ ATALHOS_PADRAO = {
     "desenho.linha": "L",               # 09/11/2026 22h35: L é a Linha (a Laje fica com LA na linha de comando)
     "editar.mover": "F4",               # J.2d (PLA-16); no lançamento do pilar o F4 gira 90° (MOD-19)
     "editar.copiar": "Ctrl+Shift+C",    # J.2d (PLA-41): pede o ponto base
+    "editar.estender": "F12",           # stretch (pedido de 10/11/2026)
     "editar.colar": "Ctrl+V",
 }
 # J.2d: atalhos que só valem nas vistas centrais (não roubam a tecla de campos e tabelas)
-ATALHOS_DAS_VISTAS = ("editar.mover", "editar.copiar", "editar.colar")
+ATALHOS_DAS_VISTAS = ("editar.mover", "editar.copiar", "editar.colar", "editar.estender")
 # Linha de comando (J.2d, PLA-16): abreviaturas digitadas + Enter
 ABREVIATURAS = {"M": "editar.mover", "MV": "editar.mover", "CO": "editar.copiar", "CP": "editar.copiar",
                 "COL": "editar.colar", "P": "modelagem.pilar", "V": "modelagem.viga", "LA": "modelagem.laje",
                 "L": "desenho.linha", "ES": "editar.espelhar", "ESP": "editar.espelhar",
+                "S": "editar.estender", "EST": "editar.estender",
                 # J.3g: formas da aba Desenho
                 "PL": "desenho.polilinha", "REC": "desenho.retangulo", "POL": "desenho.poligono", "C": "desenho.circulo",
                 "ARC": "desenho.arco", "EL": "desenho.elipse",

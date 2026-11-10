@@ -104,7 +104,7 @@ AVISO_LAJE_PRESA = "As lajes de contorno por vigas ficaram no lugar: o contorno 
 PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT"}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
 REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar",
-                        "editar.espelhar", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
+                        "editar.espelhar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
                         *(f"desenho.{c}" for c in ANOTACOES_DESENHO)})
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
@@ -800,6 +800,7 @@ class JanelaPrincipal(QMainWindow):
         planta.verticeMovido.connect(lambda ident, k, ponto, p=planta: self._mover_vertice(p, ident, k, ponto))
         planta.fonte_lancamento = self._opcoes_do_lancamento
         planta.moverPedido.connect(lambda a, b, p=planta: self._mover(p, a, b))
+        planta.estenderPedido.connect(lambda a, b, caixa, p=planta: self._estender(p, a, b, caixa))
         planta.copiaBase.connect(lambda ponto, p=planta: self._copia_base(p, ponto))
         planta.colarPedido.connect(lambda ponto, p=planta: self._colar(p, ponto))
         planta.textoComando.connect(self._letra_para_linha)
@@ -1831,6 +1832,34 @@ class JanelaPrincipal(QMainWindow):
             return False
         self.statusBar().showMessage("Mover: clique o ponto base e o destino (x;y digitado vale; Esc cancela)", 6000)
         return True
+
+    def estender_selecao(self) -> bool:
+        """F12 ou S+Enter (stretch, pedido de 10/11/2026): com a seleção da caixa da direita para a esquerda, ponto
+        base e destino; os pilares cruzados andam inteiros, vigas, lajes e desenhos esticam pelos vértices na caixa."""
+        planta = self._planta_de_trabalho()
+        if planta is None or not planta.iniciar_estender():
+            self.statusBar().showMessage("Estender: selecione com a caixa da direita para a esquerda (cruzando) e "
+                                         "tecle F12 de novo", 6000)
+            return False
+        self._ultimo_comando = "editar.estender"
+        self.statusBar().showMessage("Estender: clique o ponto base e o destino (x;y digitado vale; Esc cancela)", 6000)
+        return True
+
+    def _estender(self, planta, a, b, caixa) -> bool:
+        from estructo.modelo import comandos as cm
+        e = planta.edificio
+        ids = self._ids_do_modelo()
+        if e is None or not ids or caixa is None:
+            return False
+        try:
+            dif = cm.estender(e, ids, caixa, b[0] - a[0], b[1] - a[1])
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        if not dif.alterados:
+            self.statusBar().showMessage("Estender: nenhum vértice dentro da caixa", 5000)
+            return False
+        return self._executar_dominio(dif)
 
     def espelhar_selecao(self) -> bool:
         """Espelhar a seleção (09/11/2026 22h34): dois pontos do eixo de simetria, como a Linha; depois a pergunta
@@ -3185,6 +3214,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("modelagem.abertura", self.iniciar_abertura)
         r.definir_acao("editar.copiar", self.copiar_selecao)
         r.definir_acao("editar.espelhar", self.espelhar_selecao)
+        r.definir_acao("editar.estender", self.estender_selecao)
         r.definir_acao("editar.converter", self.converter_elementos)
         r.definir_acao("desenho.linha", self.iniciar_linha)
         for forma in FORMAS_DESENHO:

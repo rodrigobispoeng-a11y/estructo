@@ -202,6 +202,8 @@ ETAPAS: tuple[Etapa, ...] = (
                                   _p("modelagem.editar_eixos", "Editar eixos", "editar_eixos"))),
             GrupoRibbon("Modificar", (_p("editar.mover", "Mover", "mover"), _p("editar.copiar", "Copiar", "copiar"),
                                       _p("editar.rodar", "Rodar", "rodar"), _p("editar.espelhar", "Espelhar", "espelhar"),
+                                      _p("editar.estender", "Estender", "estender",
+                                         palavras=("stretch", "esticar", "alongar")),
                                       _p("editar.converter", "Converter elementos", "converter",
                                          palavras=("matriz", "array", "matriz polar", "girar", "cópias")),
                                       _p("editar.semelhantes", "Selecionar semelhantes", "semelhantes"))),

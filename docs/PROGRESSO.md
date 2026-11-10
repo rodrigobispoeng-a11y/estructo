@@ -6,6 +6,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — Estender (stretch)
+- Pedido das 00h00: com a seleção feita pela caixa da direita para a esquerda, Estender (F12, S ou EST + Enter, ou
+  Modelo › Modificar › Estender) pede o ponto base e o destino. Os pilares cruzados andam inteiros; nas vigas, lajes
+  (contorno e furos), aberturas, bordos, eixos e desenhos (texto, nível, inclinação, nota) andam só os vértices dentro
+  da caixa; elemento sem vértice dentro fica. Recusa trecho de viga sem comprimento e contorno cruzado ou sem área.
+  Seleção por clique não guarda caixa: o F12 avisa para fazer a caixa. A prévia estica os contornos pela caixa.
+- Domínio: `comandos.estender(edificio, ids, caixa, dx, dy)` (uma diferença, um Ctrl+Z). Ícone próprio
+  `estender.svg`.
+- Testes: `tests/test_estender.py` (vértices calculados à mão, elemento só cruzado, recusa e o fluxo na planta com a
+  caixa, o F12 e o desfazer). Captura `docs/capturas/J-estender.png` (prévia esticando o lado direito).
+- Cotas: ainda não há cota gravada na planta; quando houver, entra no Estender pelos pontos, como os desenhos.
+- Ajuste de testes de tela: o clique em (7; 12) no eixo C caía no título da L7, que agora escolhe a laje; o teste
+  clica em x = 9. O clique no furo da L6 foi para (6,65; 3,0), longe do título e da marca de nível.
+
 ## 10/11/2026 — título e dimensão separados
 - Pedido: a seleção do elemento inclui o título e a dimensão; dois cliques no título abrem as propriedades; o título
   e a dimensão se movem separados (o título leva a dimensão, a dimensão anda sozinha).

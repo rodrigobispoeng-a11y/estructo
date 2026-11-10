@@ -351,6 +351,7 @@ class VistaPlanta(QWidget):
     lajeLancada = Signal(object, object)      # J.2e: contorno do vazio e posição do título (m)
     lancamentoEncerrado = Signal()            # J.2: Esc ou Selecionar saiu do lançamento
     moverPedido = Signal(object, object)      # J.2d: ponto base e destino (m) do Mover da seleção
+    estenderPedido = Signal(object, object, object)   # 10/11/2026: ponto base, destino e caixa de cruzamento (m)
     copiaBase = Signal(object)                # J.2d (PLA-41): ponto base do Copiar (Ctrl+Shift+C)
     colarPedido = Signal(object)              # J.2d (PLA-41): ponto onde vai o ponto base da cópia (Ctrl+V)
     textoComando = Signal(str)                # J.2d: letra digitada na planta vai para a linha de comando (M+Enter)
@@ -594,6 +595,7 @@ class VistaPlanta(QWidget):
         self.vazio_escolhido = None                   # J.2e: painel vazio escolhido para a laje
         self.fase_laje = "vazio"                      # J.2e: "vazio" (escolher) ou "titulo" (posicionar o título)
         self.moveis: list = []                        # J.2d: contornos que acompanham o cursor (Mover, Colar)
+        self.caixa_cruzamento: tuple | None = None    # Estender: a última caixa da direita para a esquerda (m)
         self.base_moveis: tuple[float, float] | None = None
         self._escala = 40.0
         self.escala_vista = pl.ESCALA_VISTA_PADRAO     # N de 1:N: tamanho das anotações (hipótese D-32)
@@ -2310,6 +2312,14 @@ class VistaPlanta(QWidget):
                 self.ativar_selecionar()
                 self.moverPedido.emit(a, ponto)
                 return
+        elif self.comando == "estender":                # 10/11/2026: ponto base e destino, como o Mover
+            if self.base is None:
+                self.base = self.base_moveis = ponto
+            else:
+                a, caixa = self.base, self.caixa_cruzamento
+                self.ativar_selecionar()
+                self.estenderPedido.emit(a, ponto, caixa)
+                return
         elif self.comando == "linha":                   # linhas de construção encadeadas
             if self.base is not None and math.dist(self.base, ponto) > 1e-9:
                 self.linhas_temporarias.append((tuple(self.base), tuple(ponto)))
@@ -2457,7 +2467,7 @@ class VistaPlanta(QWidget):
             self.base = self.base2 = None
             self.pontos_viga = []
             self.cliques_forma = []
-            if self.comando == "mover":
+            if self.comando in ("mover", "estender"):
                 self.base_moveis = None                 # a prévia espera o novo ponto base
         elif self.comando is not None:
             self.ativar_selecionar()
@@ -2832,6 +2842,17 @@ class VistaPlanta(QWidget):
         self.moveis, self.base_moveis = self._contornos_da_selecao(), None
         return True
 
+    def iniciar_estender(self) -> bool:
+        """F12 ou S+Enter (pedido de 10/11/2026): com a seleção feita pela caixa da direita para a esquerda, ponto base
+        e destino; os vértices dentro da caixa andam (os pilares inteiros). False sem a caixa de cruzamento."""
+        if not self.elementos_escolhidos() or self.caixa_cruzamento is None:
+            return False
+        caixa = self.caixa_cruzamento
+        self._iniciar_comando_de_ponto("estender")
+        self.caixa_cruzamento = caixa
+        self.moveis, self.base_moveis = self._contornos_da_selecao(), None
+        return True
+
     def iniciar_mover(self) -> bool:
         """F4 ou M+Enter com seleção: ponto base e destino (snaps, ortogonal, distância digitada); a seleção
         acompanha o cursor depois do ponto base."""
@@ -2952,6 +2973,13 @@ class VistaPlanta(QWidget):
             for c in self.moveis:
                 caminho.addPolygon(QPolygonF([QPointF(x + dx, y + dy) for x, y in c]))
                 caminho.closeSubpath()
+        elif self.comando == "estender" and self.base_moveis is not None and self.ponto_cursor is not None:
+            dx, dy = self.ponto_cursor[0] - self.base_moveis[0], self.ponto_cursor[1] - self.base_moveis[1]
+            x0, y0, x1, y1 = self.caixa_cruzamento
+            for c in self.moveis:                       # só os vértices dentro da caixa andam
+                caminho.addPolygon(QPolygonF([QPointF(x + dx, y + dy) if x0 <= x <= x1 and y0 <= y <= y1
+                                              else QPointF(x, y) for x, y in c]))
+                caminho.closeSubpath()
         self.previa.setPath(caminho)
         self._avisar_previa()
         texto_laje = self.comando == "laje" and self.fase_laje == "titulo" and self.ponto_cursor is not None
@@ -3052,11 +3080,14 @@ class VistaPlanta(QWidget):
             self._caixa = None
             self.caixa_selecao.setVisible(False)
             if ident or not aditivo:
+                self.caixa_cruzamento = None                # seleção por clique: o Estender pede a caixa de novo
                 self.elementoClicado.emit(ident, aditivo)
             return
         retangulo, janela = self._retangulo_da_caixa(pos)
         self._caixa = None
         self.caixa_selecao.setVisible(False)
+        self.caixa_cruzamento = None if janela else (retangulo.left(), retangulo.top(), retangulo.right(),
+                                                     retangulo.bottom())
         self.caixaSelecionou.emit(self.elementos_na_caixa(retangulo, janela), aditivo)
 
     def elementos_na_caixa(self, retangulo: QRectF, janela: bool) -> list[str]:

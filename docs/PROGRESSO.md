@@ -6,6 +6,24 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — J.6 consistência do lançamento como marcadores clicáveis
+- Regras novas em `consistencia_planta` (hipóteses em DUVIDAS D-50): C-05 pilar sem apoio (pelo "Nasce em": fundação,
+  viga, laje ou outro pilar na planta de baixo; erro grave que não recusa o comando, como a C-04), C-06 nós quase
+  coincidentes (vértices de vigas diferentes entre 1 mm e 2 cm, aviso) e C-07 laje aberta (o aviso da J.3c ganha
+  marcador no 3D; na planta o título vermelho já faz esse papel). A validação do modelo passa a vir de `consistencia_planta.ocorrencias`, fonte única das regras C-01 a
+  C-06 e do lugar de cada marcador.
+- Planta: marcador redondo de tamanho fixo na tela, vermelho (erro) ou âmbar (aviso), com "!" e a mensagem na dica;
+  o clique nele escolhe o elemento. Só os do pavimento ativo.
+- 3D: o mesmo marcador 10 cm acima da cota do pavimento; o clique nele escolhe o elemento.
+- Ocorrências: dois cliques numa ocorrência C-01 a C-06 vão ao pavimento dela e selecionam os elementos.
+- Botão "Marcadores na planta e no 3D" no grupo Consistência da aba Modelo (ligado por padrão). Os marcadores são
+  refeitos a cada comando, desfazer e refazer.
+- Testes: `tests/test_marcadores_consistencia.py` (oráculos à mão: lugares dos marcadores, regras C-05 e C-06 com casos
+  que disparam e que não disparam, clique na planta e no 3D, Ocorrências, botão, Ctrl+Z). Captura
+  `docs/capturas/J.6-marcadores.png`.
+- Pendências: "laje com furo e rebaixo" do cenário da J.7 sem regra própria; o reconhecimento de ocorrência média
+  (PLANEJAMENTO 7.1) entra com a emissão.
+
 ## 10/11/2026 — J.5 planta, elevação e 3D lado a lado
 - Novo arranjo do modelador "Planta, 3D e elevação" (Ver › Arranjo): três janelas sincronizadas pelo mesmo
   edifício e pavimento. A janela Elevação passou a ser uma vista 3D de verdade (antes era só o rótulo da janela):

@@ -321,6 +321,7 @@ class JanelaPrincipal(QMainWindow):
         self.painel_propriedades = self._dock("Propriedades", "painelPropriedades", self._conteudo_propriedades(),
                                               Qt.DockWidgetArea.RightDockWidgetArea)
         self.lista_ocorrencias = QListWidget()
+        self.lista_ocorrencias.itemDoubleClicked.connect(lambda item: self.ir_para_ocorrencia(item))
         self.lista_processamento = QListWidget()
         self.lista_comandos = QListWidget()
         self.lista_processamento.addItem("Nenhum processamento executado.")
@@ -794,6 +795,7 @@ class JanelaPrincipal(QMainWindow):
 
     def _ligar_planta(self, planta) -> None:
         self._seletor_de_pavimento_na_barra(planta)
+        QTimer.singleShot(0, self._atualizar_marcadores)   # J.6: o 3D do mesmo arranjo nasce logo depois da planta
         planta.definir_snaps(self._snaps_das_capturas())
         planta.cursorMudou.connect(lambda texto: self.coordenadas.setText(texto or "X = —   Y = —   Z = —"))
         planta.snapsMudaram.connect(lambda ligados: self.capturas["Ortog."].setChecked("Ortogonal" in ligados))
@@ -1662,6 +1664,7 @@ class JanelaPrincipal(QMainWindow):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
                 aba.aplicar_diferenca(diferenca)
+        self._atualizar_marcadores()
 
     def editar_estilos_3d(self, vista=None) -> None:
         """Estilos de visualização (I.6c/I.6d, VIS-06 e VIS-07): o estilo por tipo e o da seção cortada ficam no
@@ -1731,6 +1734,7 @@ class JanelaPrincipal(QMainWindow):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
                 aba.recarregar_3d()
+        self._atualizar_marcadores()
 
     def _fonte_3d(self):
         """Edifício e pavimento ativo da janela 3D do modelador."""
@@ -2746,6 +2750,9 @@ class JanelaPrincipal(QMainWindow):
         for p in problemas:
             item = QListWidgetItem(icone("erro" if p.severidade == ERRO else "aviso"), p.mensagem)
             item.setToolTip(f"{p.caminho}\nImpede o processamento" if p.severidade == ERRO else p.caminho)
+            partes = p.chave.split(":") if p.chave.startswith("C-0") else []
+            if len(partes) >= 3:                     # J.6: dois cliques vão ao pavimento e selecionam os elementos
+                item.setData(Qt.ItemDataRole.UserRole, (partes[1], tuple(partes[2:])))
             self.lista_ocorrencias.addItem(item)
         from estructo.auditoria import auditar
         for p in auditar(self.projeto):     # auditoria do projeto: avisos para verificação
@@ -3476,6 +3483,12 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("editar.filtro", self._mostrar_filtro_selecao)
         r.definir_acao("modelo.capturas", lambda: self._mostrar_menu(self.menu_capturas, "modelo.capturas"))
         r.definir_acao("modelagem.consistencia", self.consistencia_da_planta)
+        # J.6 (5.1, MOD-04): marcadores clicáveis das ocorrências da consistência, ligados por padrão
+        r.definir_acao("modelagem.marcadores", lambda: self.mostrar_marcadores(not self.marcadores_visiveis))
+        self.marcadores_visiveis = True
+        if "modelagem.marcadores" in self.ribbon.botoes:
+            self.ribbon.botoes["modelagem.marcadores"].setCheckable(True)
+            self.ribbon.botoes["modelagem.marcadores"].setChecked(True)
         # J.1o (PLA-45): renumerar pelo CG
         r.definir_acao("pilares.renumerar", lambda: self.renumerar("Pilar"))
         r.definir_acao("vigas.apoios", self.iniciar_apoios)
@@ -4034,6 +4047,49 @@ class JanelaPrincipal(QMainWindow):
             texto = "Seleção: só " + ", ".join(t.lower() for t in TIPOS_SELECIONAVEIS if t in self.filtro_selecao)
         self.rotulo_filtro.setText(texto)
         self.rotulo_filtro.setVisible(bool(texto))
+
+    # --- J.6 (5.1, MOD-04): marcadores clicáveis da consistência -----------------------------------------------
+    def mostrar_marcadores(self, visiveis: bool) -> None:
+        self.marcadores_visiveis = visiveis
+        botao = self.ribbon.botoes.get("modelagem.marcadores")
+        if botao is not None and botao.isChecked() != visiveis:
+            botao.setChecked(visiveis)
+        self._atualizar_marcadores()
+        self.statusBar().showMessage("Marcadores de consistência " + ("visíveis" if visiveis else "ocultos"), 4000)
+
+    def _atualizar_marcadores(self) -> None:
+        """As ocorrências da consistência de cada edifício nas plantas e nas vistas 3D abertas (refeitas a cada
+        comando, desfazer e refazer)."""
+        from estructo.modelo import consistencia_planta as cp
+        if not shiboken6.isValid(self):
+            return
+        calculadas: dict[int, list] = {}
+
+        def do_edificio(e) -> list:
+            if e is None or not getattr(self, "marcadores_visiveis", True) or self.projeto is None \
+                    or not any(x is e for x in self.projeto.edificios):
+                return []
+            if id(e) not in calculadas:
+                calculadas[id(e)] = cp.ocorrencias(e)
+            return calculadas[id(e)]
+        for planta in self._plantas():
+            planta.definir_marcadores(do_edificio(planta.edificio))
+        for vista in self._vistas_3d():
+            vista.definir_marcadores(do_edificio(vista.cena.edificio))
+
+    def ir_para_ocorrencia(self, item) -> bool:
+        """Dois cliques numa ocorrência com elementos (C-01 a C-06): a planta vai para o pavimento dela e os
+        elementos ficam selecionados em todas as vistas."""
+        dado = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        if not dado:
+            return False
+        pav_id, ids = dado
+        if pav_id and pav_id != self.pavimento_atual:
+            indice = self.barra_topo.pavimento.findData(pav_id)
+            if indice >= 0:
+                self.barra_topo.pavimento.setCurrentIndex(indice)
+        self._selecionar_do_3d(frozenset(ids))
+        return True
 
     def consistencia_da_planta(self) -> tuple[list, list] | None:
         """Refaz a lista de ocorrências e a mostra (MOD-04): erros que impedem o processamento e

@@ -68,6 +68,7 @@ RAIO_IMA_PX = 14                               # px: captura magnética da viga 
 RAIO_CANTO_PX = 8                              # px: o botão direito a até isso de um canto do pilar oferece o Ponto fixo
 TIPOS_COM_GRIP = ("Pilar", "Viga", "Laje")     # PLA-37: títulos que se movem pelo grip (fundações quando existirem)
 GRIP_PX = 9                                    # lado do grip do título da viga (px de tela)
+MARCADOR_CONSISTENCIA_PX = 18                  # J.6: diâmetro do marcador da consistência (px de tela)
 MARGEM_CENA = 1.0e5          # m em volta do desenho: no zoom mínimo a cena ainda é maior que qualquer monitor
 ESCALA_MIN, ESCALA_MAX = 0.5, 20000.0      # px por metro
 Z = {"Laje": 0, "Abertura": 1, "Bordo": 1.5, "Viga": 2, "Pilar": 3}
@@ -394,6 +395,8 @@ class VistaPlanta(QWidget):
         self.grips_corte: list = []                   # J.1h: alças das pontas e da profundidade do corte escolhido
         self._arrasto_vertice: tuple | None = None    # grip no vértice: (ID, índice, vértices) do arrasto
         self.grips_vertice: list = []                 # alças dos vértices do pilar ou da viga escolhida
+        self.marcadores_consistencia: list = []       # J.6: ocorrências da consistência (consistencia_planta.Marcador)
+        self.itens_marcadores: list = []
         self.grip = QGraphicsRectItem(-GRIP_PX / 2, -GRIP_PX / 2, GRIP_PX, GRIP_PX)
         self.grip.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)   # alça de tela, tamanho fixo
         self.grip.setZValue(Z_MARCADOR)
@@ -700,6 +703,7 @@ class VistaPlanta(QWidget):
         self.grips_corte = []
         self._arrasto_vertice = None
         self.grips_vertice = []
+        self.itens_marcadores = []
         self.figuras = (pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
                         if self.edificio is not None and self.pavimento_ativo else [])
         existentes = ({f.elemento_id for f in self.figuras if f.camada == "ativo" and self.visivel_no_modelo(f.tipo)}
@@ -724,6 +728,7 @@ class VistaPlanta(QWidget):
         if self.visivel_no_modelo("Eixo"):
             self._desenhar_eixos()
         self._desenhar_linhas_temporarias()
+        self._desenhar_marcadores()
         caixa = self._caixa_total()
         self.cena.setSceneRect(QRectF(caixa[0] - MARGEM_CENA, caixa[1] - MARGEM_CENA,
                                       caixa[2] - caixa[0] + 2 * MARGEM_CENA, caixa[3] - caixa[1] + 2 * MARGEM_CENA))
@@ -1990,6 +1995,53 @@ class VistaPlanta(QWidget):
             return pilar
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
         return next((e for e in (*pav.vigas, *pav.lajes) if e.id == ident), None) if pav else None
+
+    # --- J.6 (5.1, MOD-04): marcadores da consistência ------------------------------------------------------------
+    def definir_marcadores(self, marcadores) -> None:
+        """Ocorrências da consistência com lugar na planta; só as do pavimento ativo aparecem. O clique no marcador
+        escolhe o elemento (dado 4, como o clique no próprio elemento) e a dica mostra a mensagem."""
+        self.marcadores_consistencia = list(marcadores)
+        self._desenhar_marcadores()
+
+    def _desenhar_marcadores(self) -> None:
+        for item in self.itens_marcadores:
+            if item.scene() is not None:
+                self.cena.removeItem(item)
+        self.itens_marcadores = []
+        fonte = QFont(self._fonte_base())
+        fonte.setBold(True)
+        fonte.setPixelSize(MARCADOR_CONSISTENCIA_PX - 4)
+        for m in self.marcadores_consistencia:
+            # a laje aberta (C-07) já tem o título vermelho como marcador na planta; o "!" só cobriria o título
+            if m.pavimento_id != self.pavimento_ativo or m.codigo == "C-07":
+                continue
+            raio = MARCADOR_CONSISTENCIA_PX / 2
+            cor = QColor(CORES.vermelho if m.severidade == "erro" else CORES.ambar)
+            bola = QGraphicsEllipseItem(-raio, -raio, 2 * raio, 2 * raio)
+            bola.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)   # tamanho de tela fixo
+            bola.setPos(QPointF(*m.ponto))
+            bola.setBrush(QBrush(cor))
+            bola.setPen(QPen(QColor("#FFFFFF"), 1.5))
+            bola.setZValue(Z_MARCADOR - 1)
+            bola.setData(1, "marcador")
+            bola.setData(4, m.ids[0] if m.ids else "")
+            bola.setData(8, m.chave)
+            bola.setToolTip(m.mensagem)
+            sinal = QGraphicsSimpleTextItem("!", bola)
+            sinal.setFont(fonte)
+            sinal.setBrush(QBrush(QColor("#FFFFFF")))
+            r = sinal.boundingRect()
+            sinal.setPos(-r.width() / 2, -r.height() / 2)
+            self.cena.addItem(bola)
+            self.itens_marcadores.append(bola)
+
+    def marcador_em(self, pos):
+        """Marcador da consistência no pixel (ou None)."""
+        for item in self.canvas.items(round(pos.x()), round(pos.y())):
+            dono = item.parentItem() or item
+            if dono.data(1) == "marcador":
+                return next((m for m in self.marcadores_consistencia if m.chave == dono.data(8)), None)
+        return None
 
     def elemento_em(self, pos) -> str:
         """ID do elemento do pavimento ativo no pixel (o de cima vence); senão o mais perto num raio de 5 px."""

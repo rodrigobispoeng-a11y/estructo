@@ -690,7 +690,8 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
 # Erros graves que NÃO recusam o comando (continuam erros: aparecem na consistência e impedem o processamento).
 # C-04 viga solta: o Eng. Rodrigo (10/11/2026 05h05) liberou de novo lançar a viga sem apoio, porque a recusa limitava a
 # modelagem; ela fica como erro grave na consistência da planta.
-ERROS_QUE_NAO_RECUSAM = ("C-04:",)
+# C-05 pilar sem apoio (J.6): mesmo critério; o "Nasce em" muda antes de a viga de transição existir.
+ERROS_QUE_NAO_RECUSAM = ("C-04:", "C-05:")
 
 
 def _erros(projeto) -> Counter:

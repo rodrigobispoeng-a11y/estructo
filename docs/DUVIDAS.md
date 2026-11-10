@@ -649,3 +649,19 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   só confere a geometria (o furo dentro do comprimento e da altura da viga, erro); a verificação normativa e o efeito
   no dimensionamento entram com o motor de vigas (F/G), sem resultado até lá.
 - Resolve com: o Eng. Rodrigo confere um furo lançado no TQS (título e posição no corte da viga).
+
+## D-50 — Consistência do lançamento: pilar sem apoio e nós quase coincidentes (hipóteses adotadas)
+- Data: 10/11/2026. Item: J.6 (5.1, MOD-04). Regras C-05 a C-07 em `estructo/modelo/consistencia_planta.py`.
+- C-05 pilar sem apoio (erro grave, mas o comando não é recusado, como a C-04): o apoio é o que o pilar declara em
+  "Nasce em", conferido pelo centro da seção na planta em que nasce. Fundação ou solo: só na planta mais baixa ou numa
+  planta de fundação. Viga: centro a até b/2 do eixo de uma viga da planta. Laje: centro dentro de uma laje da planta.
+  Pilar, bloco, sapata ou tubulão: planta mais baixa ou de fundação, ou centro dentro da seção de outro pilar na planta
+  logo abaixo. Limitação: não confere se a viga de transição está ela mesma apoiada.
+- C-06 nós quase coincidentes (aviso): vértices de vigas diferentes a mais de 1 mm e até 2 cm um do outro, sem um nó
+  comum entre as duas. 2 cm é hipótese: acima disso tratamos como distância de projeto.
+- C-07 laje aberta: a laje sem contorno fechado (J.3c), já aviso da própria laje, ganha o marcador no 3D (onde a laje
+  some); na planta o próprio título vermelho é o marcador, para o "!" não cobrir o título que se clica.
+- Marcador: no meio da viga (C-04), no meio do trecho em comum (C-02), entre os centros dos pilares (C-01), no
+  centroide da laje (C-03), no centro do pilar (C-05), no meio do par de nós (C-06). No 3D, 10 cm acima da cota do
+  pavimento, na primeira ocorrência.
+- Resolve com: o Eng. Rodrigo confirma a tolerância de 2 cm e se o "Fundação ou solo" acima da fundação é erro.

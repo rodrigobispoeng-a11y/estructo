@@ -42,6 +42,7 @@ COR_CONTORNO_PLANO = (0.45, 0.45, 0.48)  # plano concluído: só o contorno fino
 COR_ICONE_ESCOLHIDO = (1.0, 0.85, 0.30)
 RAIO_ICONE_PLANO_PX = 14
 COR_MEDICAO = (0xEC / 255, 0.0, 0xB6 / 255)   # magenta da paleta (pedido de 10/11/2026)
+RAIO_MARCADOR_PX = 12                          # J.6: raio de clique do marcador da consistência
 RAIO_VERTICE_PX = 10                   # magnetismo da medição nos vértices
 FOLGA_CAIXA = 0.05                    # caixa de corte inicial: caixa do que aparece + 5 % de cada lado
 
@@ -278,6 +279,8 @@ class Vista3D(QWidget):
         self.medicoes: list = []
         self._pontos_medicao: list = []
         self._atores_medicao: list = []
+        self.marcadores: list = []                 # J.6: (consistencia_planta.Marcador, ponto 3D)
+        self._atores_marcadores: list = []
         self.separador_em_janela = self.barra.addSeparator()
         self.em_janela = QToolButton()
         self.em_janela.setText("Janela própria")
@@ -514,6 +517,10 @@ class Vista3D(QWidget):
             self.escolher_icone_plano(True)
             return ""
         self.escolher_icone_plano(False)
+        marcador = self.marcador_no_pixel(x, y)        # J.6: o marcador da consistência escolhe o elemento dele
+        if marcador is not None and marcador.ids:
+            self.elementoClicado.emit(marcador.ids[0], aditivo)
+            return marcador.ids[0]
         elemento = self.renderer.escolher(x, y) if self.cena.edificio is not None else None
         self.elementoClicado.emit(elemento or "", aditivo)
         agora = time.monotonic()
@@ -841,6 +848,52 @@ class Vista3D(QWidget):
         pr.RenderPointsAsSpheresOn()
         self.renderer.ren.AddActor(ator)
         self._atores_medicao.append(ator)
+
+    # --- J.6 (5.1, MOD-04): marcadores da consistência --------------------------------------------------------
+    def definir_marcadores(self, marcadores) -> None:
+        """Ocorrências da consistência no 3D: um "!" vermelho (erro) ou âmbar (aviso) logo acima da planta do
+        elemento, na primeira ocorrência do pavimento; o clique no marcador escolhe o elemento."""
+        edificio = self.cena.edificio
+        cotas = {p.id: p.cota for p in edificio.pavimentos} if edificio is not None else {}
+        self.marcadores = [(m, (m.ponto[0], m.ponto[1], cotas[m.pavimento_id] + 0.10))
+                           for m in marcadores if m.pavimento_id in cotas]
+        self._desenhar_marcadores()
+        self.desenhar()
+
+    def _desenhar_marcadores(self) -> None:
+        from vtkmodules.vtkRenderingCore import vtkBillboardTextActor3D
+        for ator in self._atores_marcadores:
+            self.renderer.ren.RemoveActor(ator)
+        self._atores_marcadores = []
+        for m, ponto in self.marcadores:
+            ator = vtkBillboardTextActor3D()
+            ator.SetInput(" ! ")
+            ator.SetPosition(*ponto)
+            ator.PickableOff()
+            tp = ator.GetTextProperty()
+            tp.SetFontSize(14)
+            tp.BoldOn()
+            tp.SetColor(1.0, 1.0, 1.0)
+            tp.SetBackgroundColor(*_rgb(CORES.vermelho if m.severidade == "erro" else CORES.ambar))
+            tp.SetBackgroundOpacity(1.0)
+            tp.SetJustificationToCentered()
+            tp.SetVerticalJustificationToCentered()
+            self.renderer.ren.AddActor(ator)
+            self._atores_marcadores.append(ator)
+
+    def pixel_do_ponto(self, ponto) -> tuple[float, float]:
+        ren = self.renderer.ren
+        ren.SetWorldPoint(*ponto, 1.0)
+        ren.WorldToDisplay()
+        dx, dy, _ = ren.GetDisplayPoint()
+        return dx, dy
+
+    def marcador_no_pixel(self, x: int, y: int):
+        """Marcador mais perto do pixel, até RAIO_MARCADOR_PX (ou None)."""
+        perto = [(math.hypot(px - x, py - y), k) for k, (_m, p) in enumerate(self.marcadores)
+                 for px, py in (self.pixel_do_ponto(p),)]
+        perto = [x for x in perto if x[0] <= RAIO_MARCADOR_PX]
+        return self.marcadores[min(perto)[1]][0] if perto else None
 
     # --- plano concluído: contorno e ícone (pedido de 10/11/2026 01h39) ------------------------
     def _tirar_contorno_plano(self) -> None:

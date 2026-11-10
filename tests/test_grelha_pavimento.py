@@ -388,3 +388,29 @@ def test_hash_deterministico():
     assert a.hash == b.hash and a.hash
     proj.criterios.append(Criterio("grelha_espacamento_macica", 0.5, "edifício", ed.id))
     assert _gerar(proj, ed, cob).hash != a.hash
+
+
+def test_canto_em_l_face_a_face_na_grelha():
+    """Revisão do K.2c: sem P1 e com a V3 desenhada da face da V1, de (0; 0,1) a (0; 2,5): a grelha liga o canto por
+    elo rígido (antes abortava ao ordenar a origem do elo) e não acusa erro."""
+    proj, ed, cob, _laje = _caso()
+    ed.pilares = [p for p in ed.pilares if p.nome != "P1"]
+    next(v for v in cob.vigas if v.nome == "V3").pontos = [(0.0, 0.1), (0.0, 2.5)]
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    (elo,) = _de_tipo(s, "elo_rigido")
+    assert sorted(_pontos(s, elo)) == [(0.0, 0.0), (0.0, 0.1)]
+
+
+def test_pilar_poligonal_apoia_a_grelha():
+    """Revisão do K.2c: P1 poligonal em L (abas de 0,30 × 0,20, a partir do canto (−0,1; −0,1)) no lugar do quadrado:
+    as vigas V1 e V3 continuam apoiadas nele (8 vínculos, sem erro)."""
+    proj, ed, cob, _laje = _caso()
+    p1 = next(p for p in ed.pilares if p.nome == "P1")
+    p1.forma = "Poligonal"
+    for lc in p1.lances:
+        lc.poligono = [(-0.1, -0.1), (0.3, -0.1), (0.3, 0.1), (0.1, 0.1), (0.1, 0.3), (-0.1, 0.3)]
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    assert len(s.vinculos) == 8
+    assert sum(1 for v in s.vinculos if v.origem[0].elemento_id == p1.id) == 2

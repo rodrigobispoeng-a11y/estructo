@@ -13,7 +13,10 @@ K.3; as cargas, o K.4). Regras aplicadas, cada uma da especificação aprovada e
 - K.2b: mesa colaborante das lajes maciças ao lado de cada barra de viga (P11, NBR 6118 item 14.6.2.2), com a barra
   no centroide da seção T ligada aos nós (meio da alma) por offset vertical; diafragma pela inércia lateral das vigas
   com laje (P16, Q3 (b)).
-Pendentes, declarados no snapshot como aviso: corpos e juntas, pilar não retangular (K.2c).
+- K.2c: pilar poligonal (contorno do lance, propriedades nos eixos locais, J aproximado); canto em L de vigas
+  desenhado face a face, sem pilar, ligado por elo rígido.
+Pendentes (K.2d): corpos e juntas (aviso no snapshot), pilar Em L/Em U/Circular/Perfil sem polígono e polígono com
+lado inclinado (erro K2-SECAO), mecanismo por rótulas (com o solver), diafragma mestre–escravo.
 """
 from __future__ import annotations
 
@@ -25,7 +28,7 @@ from estructo import criterios as cr
 from estructo.analitico import contrato as ct
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
-from estructo.geometria.solidos import retangulo_pilar
+from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.elementos import plantas_do_pilar
 
@@ -123,6 +126,29 @@ class _Gerador:
                                                    pr.j_aproximado, (("b", ct.arred(b)), ("h", ct.arred(h))))
         return ident
 
+    def secao_poligonal(self, poligono, angulo) -> str:
+        """Pilar poligonal (K.2c): propriedades nos eixos locais do pilar (y local = (cos a, sin a), z local
+        perpendicular em planta), com o Iyz e o ângulo do eixo principal mais próximo do y local (|θ| ≤ 45°, positivo
+        do y para o z local); J pela soma dos retângulos (MODELO-ANALITICO 4.2). Lado inclinado nos eixos locais: None."""
+        c, s_ = math.cos(angulo), math.sin(angulo)
+        cx, cy = pg.centroide(list(poligono))
+        locais = [((x - cx) * c + (y - cy) * s_, (y - cy) * c - (x - cx) * s_) for x, y in poligono]
+        pr = sec.propriedades_poligono(locais)
+        if pr is None:
+            return None
+        dims = tuple((f"v{i}_{eixo}", ct.arred(c_)) for i, (u, w) in enumerate(locais) for eixo, c_ in (("y", u), ("z", w)))
+        ident = ct.id_curto("S", "poligonal", dims)
+        if ident not in self.secoes:
+            if pr.iyz == 0.0:
+                ang = 0.0
+            elif abs(pr.iy - pr.iz) <= 1e-12 * (pr.iy + pr.iz):
+                ang = math.copysign(math.pi / 4, -pr.iyz)
+            else:                         # tan 2θ = −2·Iyz/(Iy − Iz) (Gere & Goodno, eixos principais de áreas planas)
+                ang = 0.5 * math.atan(-2.0 * pr.iyz / (pr.iy - pr.iz))
+            self.secoes[ident] = ct.SecaoAnalitica(ident, "Poligonal", pr.area, pr.iy, pr.iz, pr.iyz, ang, pr.j,
+                                                   pr.j_aproximado, dims)
+        return ident
+
     def material(self, fck) -> str:
         ident = f"C{fck:g}"
         self.materiais.setdefault(ident, ct.MaterialAnalitico(ident, float(fck)))
@@ -161,9 +187,9 @@ class _Gerador:
     def pilares(self) -> None:
         ordem = {(i.pavimento_id, i.indice): k for k, i in enumerate(self.instancias)}
         for pilar in sorted(self.ed.pilares, key=lambda x: x.id):
-            if pilar.forma != "Retangular" or any(lc.poligono for lc in pilar.lances):
-                self.erro("K2-SECAO", f"{pilar.nome}: seção {pilar.forma} ainda sem propriedades no pórtico "
-                          "(campo de contorno por lance, MODELO-ANALITICO 11)", pilar.id)
+            if pilar.forma != "Retangular" and not all(lc.poligono for lc in pilar.lances):
+                self.erro("K2-SECAO", f"{pilar.nome}: seção {pilar.forma} sem contorno no lance; desenhe o pilar como "
+                          "poligonal (MODELO-ANALITICO 11)", pilar.id)
                 continue
             plantas = plantas_do_pilar(self.ed, pilar)
             if not plantas:
@@ -178,7 +204,7 @@ class _Gerador:
                 lance = p.lance(pav.id)
                 if lance is None:
                     continue
-                poligono = retangulo_pilar(p.x, p.y, lance.b, lance.h, p.angulo, p.insercao)
+                poligono = contorno_do_pilar(p, lance)
                 cx, cy = pg.centroide(poligono)
                 z0, z1 = inst.cota, inst.cota + inst.altura
                 primeiro, ultimo = k == 0, k == len(niveis) - 1
@@ -194,7 +220,12 @@ class _Gerador:
                     z1 -= p.desnivel_topo
                 origem_no = ct.OrigemAnalitica(pilar.id, pilar.revisao, "no", None, inst.indice, 1, "pilar")
                 no_nivel = self.no(cx, cy, z0, pav.id, inst.indice, origem_no)
-                secao = self.secao_retangular(lance.b, lance.h)
+                secao = self.secao_poligonal(poligono, p.angulo) if lance.poligono else \
+                    self.secao_retangular(lance.b, lance.h)
+                if secao is None:
+                    self.erro("K2-SECAO", f"{pilar.nome}: polígono com lado inclinado nos eixos do pilar; sem regra de "
+                              "torção até a integração numérica (G04, MODELO-ANALITICO 4.2)", pilar.id)
+                    break
                 ang = p.angulo
                 v_ref = (math.cos(ang), math.sin(ang), 0.0)
                 f = self.p_pav("inercia_pilares", pav)
@@ -775,6 +806,17 @@ def _corte_segmentos(a, b, c, d) -> float | None:
     return t if -1e-12 <= t <= 1 + 1e-12 and -1e-12 <= u <= 1 + 1e-12 else None
 
 
+def _corte_retas(a, b, c, d) -> tuple[float, float] | None:
+    """Interseção das retas a–b e c–d (infinitas); None se paralelas."""
+    r = (b[0] - a[0], b[1] - a[1])
+    q = (d[0] - c[0], d[1] - c[1])
+    den = r[0] * q[1] - r[1] * q[0]
+    if abs(den) < 1e-12 * max(1.0, math.hypot(*r) * math.hypot(*q)):
+        return None
+    t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den
+    return (a[0] + t * r[0], a[1] + t * r[1])
+
+
 def _encontros_de_vigas(ra, rb) -> list[tuple[tuple[float, float], str, str]]:
     """Encontros dos eixos desenhados de duas vigas: (ponto, "L"/"T"/"X", id da viga cuja ponta encontra).
     Ponta a até meia largura do eixo da outra conta (viga desenhada até a face da outra); o ponto do encontro em T é a
@@ -800,6 +842,19 @@ def _encontros_de_vigas(ra, rb) -> list[tuple[tuple[float, float], str, str]]:
             x = (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
             if not any(math.dist(x, e[0]) <= max(ra.b, rb.b) for e in saida):
                 saida.append((x, "X", ""))
+    # canto em L desenhado face a face, sem pilar (K.2c): as retas das pontas se cortam a até meia largura da outra
+    # viga de cada ponta, com ângulo de pelo menos 30° entre elas (sequência quase colinear não é canto)
+    for qa, viz_a in ((ra.pontos[0], ra.pontos[1]), (ra.pontos[-1], ra.pontos[-2])):
+        for qb, viz_b in ((rb.pontos[0], rb.pontos[1]), (rb.pontos[-1], rb.pontos[-2])):
+            da, db = (viz_a[0] - qa[0], viz_a[1] - qa[1]), (viz_b[0] - qb[0], viz_b[1] - qb[1])
+            na, nb = math.hypot(*da), math.hypot(*db)
+            if na <= pg.TOL or nb <= pg.TOL or abs(da[0] * db[1] - da[1] * db[0]) / (na * nb) < 0.5:
+                continue
+            x = _corte_retas(qa, viz_a, qb, viz_b)
+            if x is None or math.dist(qa, x) > rb.b / 2 + 1e-3 or math.dist(qb, x) > ra.b / 2 + 1e-3:
+                continue
+            if not any(math.dist(x, e[0]) <= max(ra.b, rb.b) for e in saida):
+                saida.append((x, "L", ""))
     unicos = []
     for e in saida:                       # L achado pelos dois lados: um só
         if not any(math.dist(e[0], u[0]) <= 1e-3 for u in unicos):

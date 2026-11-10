@@ -473,3 +473,138 @@ def test_sem_secao_t_e_diafragma():
     proj.criterios.append(Criterio("portico_diafragma_fator_iz", 1.0, "edifício", ed.id))
     (bv,) = portico.gerar(proj, ed).barras_de(v1.id)
     assert {c: m[2] for c, m in bv.modificadores} == {"ELS": 1.0, "ELU_horizontal": 0.4, "ELU_vertical": 0.4}
+
+
+# --- K.2c: pilar poligonal e canto em L face a face ---------------------------------------------------------------
+def _pilar_poligonal(ed, nome, x, y, vertices, nasce, morre):
+    p = el.Pilar(nome, x=x, y=y, nasce_pavimento_id=nasce.id, morre_pavimento_id=morre.id, forma="Poligonal")
+    el.sincronizar_lances(ed, p)
+    for lc in p.lances:
+        lc.poligono = list(vertices)
+    ed.pilares.append(p)
+    return p
+
+
+def test_pilar_poligonal_retangular_igual_ao_retangulo():
+    """Polígono 0,40 × 0,20 centrado (ângulo 0): mesmas A = 0,08, Iy = 0,40·0,20³/12 = 2,6667e-4 e
+    Iz = 0,20·0,40³/12 = 1,0667e-3 do pilar retangular; J do retângulo (um só na decomposição, exato como no pilar
+    retangular): a·b³·[1/3 − 0,21·(b/a)·(1 − b⁴/(12a⁴))] com a = 0,40, b = 0,20 (Roark, tabela 10.7, caso 4)."""
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund = ed.pavimentos[0]
+    p = _pilar_poligonal(ed, "P1", 1.0, 2.0, [(-0.2, -0.1), (0.2, -0.1), (0.2, 0.1), (-0.2, 0.1)], fund, fund)
+    s = portico.gerar(proj, ed)
+    (b,) = s.barras_de(p.id)
+    sec = next(x for x in s.secoes if x.id == b.secao_id)
+    assert sec.forma == "Poligonal" and not sec.j_aproximado
+    assert sec.area == pytest.approx(0.08, rel=1e-12)
+    assert sec.iy == pytest.approx(0.4 * 0.2 ** 3 / 12, rel=1e-12)
+    assert sec.iz == pytest.approx(0.2 * 0.4 ** 3 / 12, rel=1e-12)
+    assert sec.j == pytest.approx(0.4 * 0.2 ** 3 * (1 / 3 - 0.21 * 0.5 * (1 - 0.5 ** 4 / 12)), rel=1e-12)
+    assert (s.no(b.no_i).x, s.no(b.no_i).y) == pytest.approx((1.0, 2.0))
+
+
+def test_pilar_em_l_poligonal():
+    """L de abas 0,60 com 0,20 de espessura, vértices a partir do canto (0, 0): A = 0,12 + 0,08 = 0,20; centroide
+    (0,22; 0,22). Iy = [0,6·0,2³/12 + 0,12·0,12²] + [0,2·0,4³/12 + 0,08·0,18²] = 0,002128 + 0,0036587 = 0,0057867 = Iz;
+    Iyz = 0,12·(0,08)(−0,12) + 0,08·(−0,12)(0,18) = −0,00288; eixos principais a 45° (Iy = Iz). J pela soma dos
+    retângulos (MODELO-ANALITICO 4.2): 0,60 × 0,20 e 0,40 × 0,20, cada um pela fórmula do retângulo (Roark 10.7, 4)."""
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund = ed.pavimentos[0]
+    vert = [(0.0, 0.0), (0.6, 0.0), (0.6, 0.2), (0.2, 0.2), (0.2, 0.6), (0.0, 0.6)]
+    p = _pilar_poligonal(ed, "P1", 0.0, 0.0, vert, fund, fund)
+    s = portico.gerar(proj, ed)
+    assert s.erros == []
+    (b,) = s.barras_de(p.id)
+    sec = next(x for x in s.secoes if x.id == b.secao_id)
+    assert sec.area == pytest.approx(0.20, rel=1e-12)
+    assert (s.no(b.no_i).x, s.no(b.no_i).y) == pytest.approx((0.22, 0.22), abs=1e-12)
+    assert sec.iy == pytest.approx(0.002128 + 0.2 * 0.4 ** 3 / 12 + 0.08 * 0.18 ** 2, rel=1e-9)
+    assert sec.iz == pytest.approx(sec.iy, rel=1e-12)
+    assert sec.iyz == pytest.approx(-0.00288, rel=1e-9)
+    assert sec.angulo_principal == pytest.approx(math.pi / 4, abs=1e-12)
+
+    def j(a, b):
+        return a * b ** 3 * (1 / 3 - 0.21 * (b / a) * (1 - b ** 4 / (12 * a ** 4)))
+    assert sec.j == pytest.approx(j(0.6, 0.2) + j(0.4, 0.2), rel=1e-12) and sec.j_aproximado
+
+
+def test_pilar_poligonal_girado_igual_ao_retangular_girado():
+    """Retângulo 0,40 × 0,20 desenhado como polígono girado 30° e pilar com ângulo 30°: nos eixos locais é o mesmo
+    retângulo: Iy = 2,6667e-4, Iz = 1,0667e-3, Iyz = 0, ângulo principal 0, v_ref = (cos 30°, sen 30°, 0)."""
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund = ed.pavimentos[0]
+    a = math.radians(30)
+    c, s_ = math.cos(a), math.sin(a)
+    vert = [(u * c - w * s_, u * s_ + w * c) for u, w in ((-0.2, -0.1), (0.2, -0.1), (0.2, 0.1), (-0.2, 0.1))]
+    p = _pilar_poligonal(ed, "P1", 0.0, 0.0, vert, fund, fund)
+    p.angulo = a
+    s = portico.gerar(proj, ed)
+    (b,) = s.barras_de(p.id)
+    sec = next(x for x in s.secoes if x.id == b.secao_id)
+    assert (sec.iy, sec.iz) == pytest.approx((0.4 * 0.2 ** 3 / 12, 0.2 * 0.4 ** 3 / 12), rel=1e-9)
+    assert sec.iyz == 0.0 and sec.angulo_principal == 0.0
+    assert b.v_ref == pytest.approx((c, s_, 0.0), abs=1e-9)
+
+
+def test_pilar_poligonal_com_lado_inclinado_e_erro():
+    """Trapézio: sem regra de J (só polígono ortogonal, MODELO-ANALITICO 4.2) até a integração numérica do G04."""
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund = ed.pavimentos[0]
+    _pilar_poligonal(ed, "P1", 0.0, 0.0, [(0.0, 0.0), (0.6, 0.0), (0.4, 0.3), (0.0, 0.3)], fund, fund)
+    assert "K2-SECAO" in {d.codigo for d in portico.gerar(proj, ed).erros}
+
+
+def test_pilar_em_l_sem_poligono_continua_erro():
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund = ed.pavimentos[0]
+    _pilar(ed, "P1", 0.0, 0.0, 0.4, 0.2, fund, fund, forma="Em L")
+    assert "K2-SECAO" in {d.codigo for d in portico.gerar(proj, ed).erros}
+
+
+def test_canto_em_l_face_a_face_sem_pilar():
+    """V1 (eixo y = 0, de x = 0 a 5) e V2 (eixo x = 0, desenhada da face da V1, de y = 0,1 a 4), 20 × 50, sem pilar no
+    canto: as retas dos eixos se cortam em (0, 0), a 0 da ponta da V1 e a 0,1 = b/2 da ponta da V2. Encontro em L: nó
+    da V1 em (0; 0; 2,75), nó da V2 em (0; 0,1; 2,75) e elo rígido de 0,1 m entre eles."""
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund, cob = ed.pavimentos
+    _pilar(ed, "P1", 5.0, 0.0, 0.2, 0.2, fund, fund)
+    _pilar(ed, "P2", 0.0, 4.0, 0.2, 0.2, fund, fund)
+    v1 = el.Viga("V1", b=0.20, h=0.50, pontos=[(0.0, 0.0), (5.0, 0.0)])
+    v2 = el.Viga("V2", b=0.20, h=0.50, pontos=[(0.0, 0.1), (0.0, 4.0)])
+    cob.vigas += [v1, v2]
+    s = portico.gerar(proj, ed)
+    assert s.erros == []
+    (elo,) = [b for b in s.barras if b.tipo == "elo_rigido"]
+    pontos = sorted((round(s.no(n).x, 9), round(s.no(n).y, 9), round(s.no(n).z, 9)) for n in (elo.no_i, elo.no_j))
+    assert pontos == [(0.0, 0.0, 2.75), (0.0, 0.1, 2.75)]
+    assert elo.origem[0].motivo == "encontro_vigas"
+
+
+def test_vigas_quase_colineares_com_folga_nao_viram_canto():
+    """V1 (0, 0)–(5, 0) e V2 (5,05; 0)–(10; 0,2): ângulo de ~2°, abaixo dos 30° do canto em L; sem encontro (sem elo).
+    Sem pilar nas pontas soltas: o corte (5,05; 0) fica a 0,05 da ponta da V1, dentro da meia largura, e só a regra
+    dos 30° descarta o canto."""
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund, cob = ed.pavimentos
+    _pilar(ed, "P1", 0.0, 0.0, 0.2, 0.2, fund, fund)
+    _pilar(ed, "P2", 10.0, 0.2, 0.2, 0.2, fund, fund)
+    cob.vigas += [el.Viga("V1", b=0.20, h=0.50, pontos=[(0.0, 0.0), (5.0, 0.0)]),
+                  el.Viga("V2", b=0.20, h=0.50, pontos=[(5.05, 0.0), (10.0, 0.2)])]
+    assert [b for b in portico.gerar(proj, ed).barras if b.tipo == "elo_rigido"] == []
+
+
+def test_canto_em_l_com_outro_encontro_do_mesmo_par():
+    """V2 em polilinha (0; 0,1)–(0; 3)–(3; 3)–(3; −1) cruza a V1 (0, 0)–(6, 0) em (3, 0) (X) e começa na face dela em
+    (0; 0,1): os dois encontros entram; o canto em (0, 0) liga por elo de 0,1 m."""
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund, cob = ed.pavimentos
+    _pilar(ed, "P1", 6.0, 0.0, 0.2, 0.2, fund, fund)
+    _pilar(ed, "P2", 3.0, -1.0, 0.2, 0.2, fund, fund)
+    cob.vigas += [el.Viga("V1", b=0.20, h=0.50, pontos=[(0.0, 0.0), (6.0, 0.0)]),
+                  el.Viga("V2", b=0.20, h=0.50, pontos=[(0.0, 0.1), (0.0, 3.0), (3.0, 3.0), (3.0, -1.0)])]
+    s = portico.gerar(proj, ed)
+    assert s.erros == []
+    elos = [b for b in s.barras if b.tipo == "elo_rigido"]
+    assert len(elos) == 1
+    pts = sorted((round(s.no(n).x, 9), round(s.no(n).y, 9)) for n in (elos[0].no_i, elos[0].no_j))
+    assert pts == [(0.0, 0.0), (0.0, 0.1)]

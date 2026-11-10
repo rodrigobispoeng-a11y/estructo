@@ -13,10 +13,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Testes: `tests/test_snaps.py` (dois novos, oráculo à mão) e `tests/test_ligacao_vigas.py` (a viga a 45° agora liga;
   oráculo do caso de 45° mudou por pedido do Eng. Rodrigo, registrado em D-43).
 
-## 10/11/2026 — consistência geométrica da planta (C-01 a C-04)
-- Pedidos das 00h05 e 00h07: pilar encostado em outro (C-01), vigas sobre o mesmo alinhamento (C-02), laje sem apoio
-  em viga ou pilar (C-03) e viga solta, sem nenhuma ponta em pilar ou viga (C-04) passam a ser erros da auditoria;
-  o comando que cria um deles é recusado com a mensagem. Hipóteses em D-48. Teste: `tests/test_consistencia_planta.py`.
+## 10/11/2026 — estilo do 3D: arestas suaves, fundo, paleta e destaque da borda cortada
+- Pedidos das 00h23, 01h38 e 01h40 (referência visual de um visualizador BIM enviada pelo Eng. Rodrigo; só os valores
+  de cor): arestas em cinza médio e mais finas; as faces são empurradas para trás no lugar de puxar as arestas para a
+  frente, e as arestas de trás de uma laje fina deixam de vazar. Estilos de visualização ganham a cor de fundo
+  (Automático pelo tema, sete tons de branco a azul-noite e dois esmaecidos em degradê), a cor de destaque da borda
+  cortada (nove cores) e a paleta fixa de 30 cores com "Personalizado…" pelo RGB. Perfil novo "Concreto claro".
+- Testes: `tests/test_perfis_estilo3d.py` (fundo e destaque no arquivo, valores das paletas).
+
+## 10/11/2026 — linha de chamada e marca de nível da laje
 - Linha de chamada (pedido de 10/11/2026): seta vazada; a linha passa sob a primeira linha do título (o nome) e a
   chamada sai da ponta desse sublinhado mais perto do elemento. Teste: `tests/test_linha_de_chamada.py`; captura
   `docs/capturas/J-linha-chamada.png`.
@@ -24,6 +29,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   grip e o Delete apaga só ela (a laje fica); Lajes › Nível da laje põe outra marca onde se clica. Gravadas em
   `Laje.marcas_nivel` (deslocamentos do centroide, desenho fora das assinaturas); None = uma automática abaixo do
   título. Testes: `tests/test_marcas_nivel_laje.py`; captura `docs/capturas/J-marca-nivel-laje.png`.
+- Revisão: com o Ortogonal ligado, o "No eixo" toma o cruzamento do raio ortogonal com o eixo (a viga não entorta;
+  teste com oráculo à mão); Delete de marcas de várias lajes é um Ctrl+Z só; seleção mista apaga marcas e elementos;
+  Mover/Copiar ignoram marcas; título encostado no elemento não leva chamada.
+
+## 10/11/2026 — consistência geométrica da planta (C-01 a C-04)
+- Pedidos das 00h05 e 00h07: pilar encostado em outro (C-01), vigas sobre o mesmo alinhamento (C-02), laje sem apoio
+  em viga ou pilar (C-03) e viga solta, sem nenhuma ponta em pilar ou viga (C-04) passam a ser erros da auditoria;
+  o comando que cria um deles é recusado com a mensagem. Hipóteses em D-48. Teste: `tests/test_consistencia_planta.py`.
 - Perfis de estilo de visualização (pedido de 10/11/2026): Padrão, Cores por tipo, Lajes transparentes, Raio X e
   Apresentação, pré-definidos; o usuário aplica, personaliza e salva como perfil dele (gravado no projeto), ou exclui.
   Testes: `tests/test_perfis_estilo3d.py`.

@@ -61,3 +61,17 @@ def test_grip_arrasta_a_marca(janela_planta):  # noqa: F811
     depois = planta.marcas_nivel_itens[ident].pos()
     assert (depois.x() - antes.x(), depois.y() - antes.y()) == pytest.approx((0.5, -0.25))
     assert l1.marcas_nivel is not None and len(l1.marcas_nivel) == 1
+
+
+def test_apagar_marcas_de_varias_lajes_desfaz_de_uma_vez(janela_planta):  # noqa: F811
+    janela, planta, ed, tipo = janela_planta
+    lajes = [lj for lj in tipo.lajes][:2]
+    assert len(lajes) == 2
+    marcas = frozenset(pl.id_da_marca_nivel(lj.id, 0) for lj in lajes)
+    janela._selecionar_do_3d(marcas)
+    assert janela.apagar_selecao()
+    assert all(lj.marcas_nivel == [] for lj in lajes)
+    janela.pilha_desfazer.undo()                              # um Ctrl+Z volta as duas
+    assert all(lj.marcas_nivel is None for lj in lajes)
+    janela._selecionar_do_3d(marcas)
+    assert janela._ids_do_modelo() == []                      # Mover/Copiar não levam marcas

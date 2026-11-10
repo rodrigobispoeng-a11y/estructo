@@ -45,7 +45,7 @@ SIMBOLO_NIVEL_PLANTA_MM = {"raio": 1.6, "texto": 2.0, "folga": 1.0}
 SETA_INCLINACAO_MM = {"comprimento": 2.5, "largura": 1.2, "folga_texto": 0.8}
 FOLGA_NOTA_MM = 1.5
 TEXTO_NOTA = "#1E2633"                         # texto da nota: escuro sobre o fundo claro, em vista clara ou escura
-SNAPS_PADRAO = ("Ponto", "Interseção")     # os mesmos marcados nas Capturas da barra de estado
+SNAPS_PADRAO = ("Ponto", "Interseção", "No eixo")     # os mesmos marcados nas Capturas da barra de estado
 RAIO_CLIQUE_PX = 5
 RAIO_SNAP_PX = 10
 RAIO_IMA_PX = 14                               # px: captura magnética da viga no pilar (PLA-46)
@@ -1235,6 +1235,9 @@ class VistaPlanta(QWidget):
             a, b = sublinhado
             pa, pb = pl.ponto_mais_perto_do_contorno(f, a), pl.ponto_mais_perto_do_contorno(f, b)
             (x0, y0), (x1, y1) = (a, pa) if math.dist(a, pa) <= math.dist(b, pb) else (b, pb)
+            # ponta do sublinhado dentro do elemento: o título encosta nele e não leva chamada (revisão m6)
+            if any(pg_ponto_no_poligono((x0, y0), c) != pg_FORA for c in f.contornos):
+                return
         comp = math.hypot(x1 - x0, y1 - y0)
         if comp <= 1e-9:
             return

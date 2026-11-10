@@ -279,7 +279,7 @@ def test_planta_no_modelador_segue_selecao_diferenca_e_pavimento(qtbot):
     janela.pilha_desfazer.redo()
     assert nova.id in planta.itens
     # Capturas da barra de estado ↔ snaps da planta; coordenadas na barra de estado
-    assert planta.snaps_ativos() == {"Ponto", "Interseção"}
+    assert planta.snaps_ativos() == {"Ponto", "Interseção", "No eixo"}   # "No eixo" nasce marcado (10/11/2026)
     janela.capturas["Perpend."].setChecked(True)
     assert "Perpendicular" in planta.snaps_ativos()
     planta.alternar_ortogonal()                          # F8
@@ -294,7 +294,7 @@ def test_planta_no_modelador_segue_selecao_diferenca_e_pavimento(qtbot):
     janela.definir_arranjo("Planta e elevação")
     planta2 = editor.plantas["Planta"]
     assert planta2 is not planta and planta2.selecao == janela._selecao_3d
-    assert planta2.snaps_ativos() == {"Interseção", "Perpendicular", "Ortogonal"}
+    assert planta2.snaps_ativos() == {"Interseção", "Perpendicular", "No eixo", "Ortogonal"}
     # modelo de vista sem hachuras → a planta refeita nasce com a hachura desligada
     import copy
     modelos = copy.deepcopy(editor.modelos)

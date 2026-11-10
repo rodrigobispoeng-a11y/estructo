@@ -191,12 +191,32 @@ def resolver(cursor, refs: Referencias, raio: float, base=None, ativos: Iterable
         if q is not None:
             return Snap("Perpendicular", q)
     if "No eixo" in ativos and refs.eixos:
-        q = _mais_proximo(cursor, (projecao_no_segmento(cursor, _p(a), _p(b)) for a, b in refs.eixos), raio)
+        if base is not None and "Ortogonal" in ativos:
+            # com o Ortogonal ligado, o ponto no eixo é onde o raio ortogonal o cruza (a direção não entorta)
+            o = ortogonal(base, cursor, angulo_orto)
+            alvos = (_raio_no_segmento(_p(base), o, _p(a), _p(b)) for a, b in refs.eixos)
+            q = _mais_proximo(o, (t for t in alvos if t is not None), raio)
+        else:
+            q = _mais_proximo(cursor, (projecao_no_segmento(cursor, _p(a), _p(b)) for a, b in refs.eixos), raio)
         if q is not None:
             return Snap("No eixo", q)
     if base is not None and "Ortogonal" in ativos:
         return Snap("Ortogonal", ortogonal(base, cursor, angulo_orto))
     return None
+
+
+def _raio_no_segmento(base: Ponto, por: Ponto, a: Ponto, b: Ponto) -> Ponto | None:
+    """Cruzamento da reta base→por com o segmento a–b (pontas incluídas); None se paralelos ou fora do trecho."""
+    d = (por[0] - base[0], por[1] - base[1])
+    e = (b[0] - a[0], b[1] - a[1])
+    det = d[0] * e[1] - d[1] * e[0]
+    if abs(det) < EPS:
+        return None
+    rx, ry = a[0] - base[0], a[1] - base[1]
+    s = (rx * d[1] - ry * d[0]) / det
+    if not -EPS <= s <= 1 + EPS:
+        return None
+    return (a[0] + s * e[0], a[1] + s * e[1])
 
 
 def projecao_no_segmento(p: Ponto, a: Ponto, b: Ponto) -> Ponto:

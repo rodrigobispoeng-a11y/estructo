@@ -109,3 +109,11 @@ def test_referencias_de_snap_trazem_os_eixos_das_vigas():
     from estructo import planta as pl
     f = pl.Figura("V1", "Viga", "V1", (), eixo=((0.0, 0.0), (4.0, 3.0)))
     assert pl.referencias_de_snap([f]).eixos == (((0.0, 0.0), (4.0, 3.0)),)
+
+
+def test_no_eixo_com_ortogonal_nao_entorta_a_viga():
+    # revisão: base (1; −3), Ortogonal ligado, cursor (1,04; −0,03) perto do eixo y = 0 de (−5; 0)–(5; 0).
+    # O ortogonal trava x = 1 → (1; −0,03); o raio vertical x = 1 corta o eixo em (1; 0), não em (1,04; 0)
+    refs = sn.referencias([], [], [((-5.0, 0.0), (5.0, 0.0))])
+    s = sn.resolver((1.04, -0.03), refs, 0.10, base=(1.0, -3.0), ativos=("No eixo", "Ortogonal"))
+    assert s.tipo == "No eixo" and s.ponto == (pytest.approx(1.0), pytest.approx(0.0))

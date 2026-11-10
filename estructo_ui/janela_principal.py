@@ -937,11 +937,15 @@ class JanelaPrincipal(QMainWindow):
         for ident in idents:
             laje_id, k = pl_marca_nivel_do_id(ident)
             por_laje.setdefault(laje_id, set()).add(k)
-        feito = False
+        alterados = []
         for laje_id, indices in por_laje.items():
             laje = cm.localizar(planta.edificio, laje_id)[3]
             marcas = [m for i, m in enumerate(self._marcas_da_laje(planta, laje)) if i not in indices]
-            feito = self._executar_dominio(cm.alterar(planta.edificio, laje_id, marcas_nivel=marcas)) or feito
+            alterados += cm.alterar(planta.edificio, laje_id, marcas_nivel=marcas).alterados
+        n = len(idents)
+        dif = cm.Diferenca(f"Apagar {n} marca{'s' if n > 1 else ''} de nível", planta.edificio.id,
+                           alterados=tuple(alterados))          # um Ctrl+Z desfaz o Delete inteiro (revisão m3)
+        feito = self._executar_dominio(dif)
         self._selecionar_do_3d(frozenset())
         return feito
 
@@ -2083,7 +2087,8 @@ class JanelaPrincipal(QMainWindow):
 
     def _ids_do_modelo(self) -> list[str]:
         """A seleção sem os cortes da planta (J.1h): o que Mover, Copiar e as propriedades levam."""
-        return [i for i in self._selecao_3d if i and self._corte_e_dono(i)[0] is None]
+        return [i for i in self._selecao_3d if i and self._corte_e_dono(i)[0] is None
+                and pl_marca_nivel_do_id(i) is None]           # marcas de nível: só Delete e grip (revisão m4)
 
     def _mover(self, planta, a, b) -> bool:
         from estructo.modelo import comandos as cm
@@ -2270,7 +2275,12 @@ class JanelaPrincipal(QMainWindow):
         ids = [i for i in self._selecao_3d if i]
         marcas = [i for i in ids if pl_marca_nivel_do_id(i) is not None]
         if marcas:                                   # marcas de nível: sai só a marca (10/11/2026)
-            return self.apagar_marcas_nivel(marcas)
+            resto = [i for i in ids if i not in marcas]
+            feito = self.apagar_marcas_nivel(marcas)
+            if not resto:
+                return feito
+            self._selecionar_do_3d(frozenset(resto))   # seleção mista: o resto sai em seguida (revisão m2)
+            return self.apagar_selecao() or feito
         e = self._edificio_de_trabalho()
         cortes = [i for i in ids if self._corte_e_dono(i)[0] is not None]
         if cortes:                                   # J.1h: cortes da planta saem pela pilha (desenho, não modelo)

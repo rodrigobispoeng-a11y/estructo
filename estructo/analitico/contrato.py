@@ -93,8 +93,9 @@ class MolaLigacao:
     no G04; o snapshot guarda a regra e os parâmetros, a conferir no CT-C1."""
     regra: str
     lepmol: float
-    redmol: float
+    redmol: float                                # divisor da mola de rotação
     a_conferir: bool = True
+    redmol_z: float | None = None                # divisor da mola em Z (G11); None = Z preso pela restrição
 
 
 @dataclass(frozen=True)

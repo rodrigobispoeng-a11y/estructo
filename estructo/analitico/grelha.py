@@ -15,7 +15,9 @@ depois do pórtico) e do mapa de calibração (G1, G2, G4, G5, G7 a G9, G11):
 - divisores de torção G1 (lajes) e G2 (vigas, ou `Viga.divisor_torcao`); conjunto de rigidez único "grelha".
 - G12 (D-55): a barra de laje que chega a uma viga ganha nó na face; o trecho da face ao eixo tem as inércias à flexão
   divididas por `grelha_divisor_plastificacao` (motivo "malha_x_plastificada");
-Pendentes, declarados como aviso no snapshot: G10, G13, G14, seção T, lajes nervuradas e treliçadas, cargas (K.4).
+- K.3c (D-56): trecho sem laje de nenhum lado não vira barra; G11 com divisor em Z; laje rebaixada avisa (K3-REBAIXO).
+Pendentes (K.3d), declarados como aviso no snapshot: G10, G13, G14, rebaixo fora do plano, folga de 2 cm, transferência ao
+pórtico, seção T, lajes nervuradas e treliçadas, cargas (K.4).
 """
 from __future__ import annotations
 
@@ -251,6 +253,9 @@ class _Gerador:
                 self.erro("K3-TIPO-LAJE", f"{laje.nome}: laje {r.tipo.lower()} ainda sem regra de grelha (só maciça)",
                           laje.id)
                 continue
+            if abs(float(r.rebaixo)) > 1e-9:
+                self.aviso("K3-REBAIXO", f"{laje.nome}: laje rebaixada ({float(r.rebaixo) * 100:g} cm) no plano da "
+                           "grelha; a excentricidade em relação às vigas fica para o K.3d", laje.id)
             contorno = [tuple(map(float, q)) for q in r.contorno]
             vazios = [[tuple(map(float, q)) for q in f] for f in r.furos if len(f) >= 3] + aberturas[laje.id]
             obstaculos = vazios + [poli for _v, _r, _e, fx in self.faixas for poli in fx] + \
@@ -358,7 +363,8 @@ class _Gerador:
                 g_rot, g_z = self.p("G11_divisores")
                 self.vinculo(no, origem, ct.MolaLigacao(
                     f"G11: apoio elástico independente da barra de laje no pilar (divisores {g_rot:g} na rotação e "
-                    f"{g_z:g} em Z; rigidez com o material, G04)", 1.0, g_rot))
+                    f"{g_z:g} em Z; rigidez com o material, G04, que troca a restrição em Z pela mola)", 1.0, g_rot,
+                    redmol_z=g_z))
                 return t, no, "pilar"
         return t, self.no(q[0], q[1], origem_no), "livre"
 
@@ -579,7 +585,39 @@ def _intervalos(p0, d, regiao) -> list[tuple[float, float]]:
                 if c1 < t1 - pg.TOL:
                     novos.append((c1, t1))
             trechos = novos
-    return [(t0, t1) for t0, t1 in trechos if t1 - t0 > pg.TOL]
+    trechos = [(t0, t1) for t0, t1 in trechos if t1 - t0 > pg.TOL]
+    # K.3c (D-56): a reta pode correr colada na face de um obstáculo ou no bordo só em parte do trecho. Parte-se o trecho
+    # nos vértices que ficam sobre a reta e cada pedaço fica só se tiver laje de um lado; pedaços contíguos se juntam.
+    cortes = sorted({_parametro(p0, d, q) for poli in (contorno, *obstaculos) for q in poli
+                     if abs((q[0] - p0[0]) * d[1] - (q[1] - p0[1]) * d[0]) <= pg.TOL})
+    saida: list[list[float]] = []
+    for t0, t1 in trechos:
+        marcos = [t0, *(t for t in cortes if t0 + pg.TOL < t < t1 - pg.TOL), t1]
+        for a, b in zip(marcos, marcos[1:]):
+            if not _laje_ao_lado(p0, d, (a + b) / 2, regiao):
+                continue
+            if saida and abs(saida[-1][1] - a) <= pg.TOL:
+                saida[-1][1] = b
+            else:
+                saida.append([a, b])
+    return [(a, b) for a, b in saida if b - a > pg.TOL]
+
+
+def _parametro(p0, d, q) -> float:
+    return ((q[0] - p0[0]) * d[0] + (q[1] - p0[1]) * d[1]) / (d[0] ** 2 + d[1] ** 2)
+
+
+def _laje_ao_lado(p0, d, t, regiao, delta=1e-4) -> bool:
+    """O trecho sobre o contorno de um obstáculo só é laje se houver laje de um dos lados (K.3c): a linha que corre na
+    testa de uma viga, no bordo da laje (canto em L desenhado face a face), não tem largura e sai."""
+    contorno, obstaculos = regiao
+    m = (p0[0] + t * d[0], p0[1] + t * d[1])
+    for sinal in (-1.0, 1.0):
+        q = (m[0] - sinal * delta * d[1], m[1] + sinal * delta * d[0])
+        if pg.ponto_no_poligono(q, contorno) != pg.FORA and \
+                all(pg.ponto_no_poligono(q, o) == pg.FORA for o in obstaculos):
+            return True
+    return False
 
 
 def _distancia_poligono(p, poli) -> float:

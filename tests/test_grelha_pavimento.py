@@ -190,7 +190,7 @@ def test_plastificacao_nao_depende_da_malha():
 
 
 def test_laje_lisa_nao_plastifica_no_pilar():
-    """G13 (pilar dentro da laje) fica para o K.3c: na laje lisa nenhuma barra sai com a inércia dividida."""
+    """G13 (pilar dentro da laje) fica para o K.3d: na laje lisa nenhuma barra sai com a inércia dividida."""
     proj, ed, cob, _laje = _caso(espacamento=0.5, vigas=())
     assert _plastificadas(_gerar(proj, ed, cob)) == set()
 
@@ -315,6 +315,73 @@ def test_pilar_nascendo_em_viga_ganha_no_na_viga():
     assert s.erros == []
     assert len(_no_em(s, 1.5, 0.0)) == 1
     assert "K3-CARGA-PILAR" in {d.codigo for d in s.diagnosticos}
+
+
+def _cobertura(s, direcao, c):
+    """União dos trechos cobertos pelas barras de laje da linha (direcao, c), em coordenada crescente."""
+    k = 0 if direcao == "y" else 1          # coordenada fixa da linha
+    trechos = sorted(tuple(sorted((p[1 - k] for p in _pontos(s, b)))) for b in _de_tipo(s, "grelha_laje")
+                     if _direcao(s, b) == direcao and abs(_pontos(s, b)[0][k] - c) < 1e-9)
+    saida = []
+    for a, b in trechos:
+        if saida and abs(saida[-1][1] - a) < 1e-9:
+            saida[-1][1] = b
+        else:
+            saida.append([a, b])
+    return [tuple(round(v, 6) for v in t) for t in saida]
+
+
+def test_bordo_livre_colado_na_face_de_pilar_de_fachada():
+    """Revisão do K.3c, laje lisa (malha 0,5) com P5 20 × 20 em (2,0; 0,1), face inferior no bordo y = 0: a linha y = 0
+    corre colada na face do P5 entre x = 1,9 e 2,1, sem laje de nenhum lado (fora do contorno abaixo, pilar acima),
+    e sai só ali. Cobertura esperada: [0,1; 1,9] (da face do P1 à do P5) e [2,1; 3,9]."""
+    proj, ed, cob, _laje = _caso(espacamento=0.5, vigas=())
+    _pilar(ed, "P5", 2.0, 0.1, ed.pavimentos[0], ed.pavimentos[0])
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    assert _cobertura(s, "x", 0.0) == [(0.1, 1.9), (2.1, 3.9)]
+
+
+def test_bordo_livre_colado_na_abertura():
+    """Revisão do K.3c: sem a V1 e com abertura x ∈ [1,5; 2,5], y ∈ [0; 1] no bordo y = 0, a linha y = 0 fica só onde há
+    laje: [0; 1,5] e [2,5; 4] (as pontas nas faces da V3 e da V4 vão até o eixo delas, regra do K.3; antes do K.3c saía
+    também uma barra sobre o vazio, de 1,5 a 2,5)."""
+    proj, ed, cob, laje = _caso(vigas=("V2", "V3", "V4"), plastifica=False)
+    cob.aberturas.append(el.Abertura("A1", laje_id=laje.id, contorno=[(1.5, 0.0), (2.5, 0.0), (2.5, 1.0), (1.5, 1.0)]))
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    assert _cobertura(s, "x", 0.0) == [(0.0, 1.5), (2.5, 4.0)]
+
+
+def test_bordo_livre_colado_na_face_de_viga_que_termina_antes():
+    """Revisão do K.3c: no lugar da V3, viga de (0,1; 0) a (0,1; 1,5), 20 cm, com a face externa no bordo x = 0. A linha
+    x = 0 corre colada nela até y = 1,5 (sem laje dos lados) e depois tem laje à direita até a face da V2 (y = 2,4),
+    prolongada até o eixo dela (regra do K.3): cobertura [1,5; 2,5]."""
+    proj, ed, cob, _laje = _caso(vigas=("V1", "V2", "V4"), plastifica=False)
+    cob.vigas.append(el.Viga("V3", b=0.20, h=0.50, pontos=[(0.1, 0.0), (0.1, 1.5)]))
+    s = _gerar(proj, ed, cob)
+    assert _cobertura(s, "y", 0.0) == [(1.5, 2.5)]
+
+
+def test_mola_em_z_do_apoio_da_laje_no_pilar_g11():
+    """K.3c: o apoio G11 guarda os dois divisores do mapa de calibração (4,0 na rotação e 4,0 em Z); a mola das vigas
+    (G7) continua sem divisor em Z (Z preso pela restrição)."""
+    proj, ed, cob, _laje = _caso(espacamento=0.5, vigas=())
+    s = _gerar(proj, ed, cob)
+    assert s.vinculos and all((v.mola_regra.redmol, v.mola_regra.redmol_z) == (4.0, 4.0) for v in s.vinculos)
+    proj, ed, cob, _laje = _caso()
+    assert all(v.mola_regra.redmol_z is None for v in _gerar(proj, ed, cob).vinculos)
+
+
+def test_laje_rebaixada_avisa():
+    """K.3c: laje com rebaixo de 5 cm fica no plano da grelha, com aviso K3-REBAIXO; sem rebaixo, sem aviso."""
+    proj, ed, cob, laje = _caso()
+    assert not [d for d in _gerar(proj, ed, cob).diagnosticos if d.codigo == "K3-REBAIXO"]
+    laje.rebaixo = 0.05
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    (d,) = [d for d in s.diagnosticos if d.codigo == "K3-REBAIXO"]
+    assert d.gravidade == "aviso" and d.elemento_id == laje.id and "5 cm" in d.mensagem
 
 
 def test_laje_lisa_apoia_nos_pilares_g11():
@@ -461,6 +528,10 @@ def test_canto_em_l_face_a_face_na_grelha():
     assert s.erros == []
     (elo,) = _de_tipo(s, "elo_rigido")
     assert sorted(_pontos(s, elo)) == [(0.0, 0.0), (0.0, 0.1)]
+    # K.3c: a linha x = 0 corre na testa da V1 entre y = 0 e 0,1, no bordo da laje, sem laje de nenhum lado: não vira
+    # barra de laje sobre o elo (antes saía uma barra de 0,1 m com largura 1,0)
+    assert not [b for b in _de_tipo(s, "grelha_laje") if _pontos(s, b)[0][0] == 0.0 and _pontos(s, b)[1][0] == 0.0
+                and max(_pontos(s, b)[0][1], _pontos(s, b)[1][1]) <= 0.1 + 1e-9]
 
 
 def test_pilar_poligonal_apoia_a_grelha():

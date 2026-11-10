@@ -795,3 +795,19 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   para o K.3c, junto com as barras rígidas dentro do pilar (G14).
 - Critérios novos: `grelha_plastifica_lajes_vigas` (1), `grelha_divisor_plastificacao` (40).
 - Resolve com: CT-C4 contra o TQS (negativos das lajes sobre vigas, com e sem plastificação).
+
+## D-56 — Pendências pequenas da grelha, K.3c (hipóteses adotadas)
+- Data: 10/11/2026. Item: K.3c (`estructo/analitico/grelha.py`, `contrato.MolaLigacao`).
+- Trecho de linha da malha sem laje de nenhum lado (corre colado na testa ou na face de uma viga, de um pilar ou de
+  uma abertura, no bordo da laje): não é barra. O trecho é partido nos vértices do contorno e dos obstáculos que caem
+  sobre a reta; cada pedaço fica se um ponto a 0,1 mm de um dos lados do meio dele estiver na laje e fora dos
+  obstáculos, e os pedaços contíguos que ficam se juntam. Casos: canto em L desenhado face a face (saía uma barra de
+  0,1 m com largura de 1,0 m sobre o elo), pilar de fachada e viga de bordo faceando o bordo livre, abertura no bordo
+  (saía uma barra sobre o vazio).
+- G11: o mapa de calibração dá dois divisores (4,0 na rotação e 4,0 em Z). O contrato ganha `MolaLigacao.redmol_z`;
+  o snapshot continua com Z preso na restrição e a regra diz que o G04 troca a restrição pela mola. Sem solver, nada
+  muda nos números.
+- Laje rebaixada: continua no plano da grelha (a grelha é plana), com aviso K3-REBAIXO; a excentricidade em relação
+  às vigas fica para o K.3d.
+- Resolve com: CT-C4 (apoio da laje no pilar) e o caso do canto em L no G05.
+

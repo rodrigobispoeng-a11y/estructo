@@ -62,6 +62,7 @@ class Figura:
     #                                                     do eixo da viga que recebe; 0 no pilar)
     desnivel: float | None = None           # m, topo em relação ao nível da planta: positivo para cima (−dfs, −rebaixo)
     nivel: float | None = None              # laje: nível do topo em relação ao +0,00 (m), cota da planta − rebaixo
+    marcas_nivel: tuple[Ponto, ...] | None = None   # laje: onde ficam as marcas de nível (m); None = abaixo do título
     titulo_movido: bool = False             # título levado pelo grip (PLA-37): pode pedir linha de chamada
     sem_contorno: bool = False              # J.3c: laje sem contorno fechado: só o título, em vermelho
     ponto_fixo: Ponto | None = None         # pilar com canto de inserção (PLA-42): o canto que fica parado
@@ -553,10 +554,13 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
         desl = laje.deslocamento_titulo
         if desl is not None:                       # título movido pelo grip (PLA-37)
             posicao = (posicao[0] + desl[0], posicao[1] + desl[1])
+        centro = pg.centroide(contorno)
+        marcas = None if laje.marcas_nivel is None else tuple(
+            (centro[0] + m[0], centro[1] + m[1]) for m in laje.marcas_nivel)
         saida.append(Figura(laje.id, "Laje", laje.nome, (contorno,), furos, camada=camada, titulo=laje.nome,
                             dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - lj.rebaixo,
                             desnivel=-lj.rebaixo if abs(lj.rebaixo) > pg.TOL else None,
-                            posicao_rotulo=posicao, titulo_movido=desl is not None))
+                            posicao_rotulo=posicao, titulo_movido=desl is not None, marcas_nivel=marcas))
     for ab in pavimento.aberturas:
         a = pt.resolver(ab, pavimento.id, 1)
         if len(a.contorno) < 3 or pg.area(a.contorno) <= pg.TOL_AREA:
@@ -751,6 +755,23 @@ ESCALA_VISTA_PADRAO = 50.0     # 1:50, a usual das fôrmas (hipótese D-32; a fo
 # Altura das maiúsculas no papel (mm), pela planta de fôrmas 1:50 do escritório do Eng. Rodrigo (DXF do TQS enviado em
 # 09/11/2026, alturas medidas no desenho ÷ 50): título do elemento 3,2; seção e espessura 2,4; nível 2,5; cotas 2,0;
 # títulos de eixo 4,0.
+# marca de nível automática da laje (10/11/2026): este tanto de papel abaixo do ponto do título
+MARCA_NIVEL_ABAIXO_MM = 9.0
+SEPARADOR_MARCA_NIVEL = "#nivel:"           # ID da marca na planta: "<id da laje>#nivel:<índice>"
+
+
+def id_da_marca_nivel(laje_id: str, indice: int) -> str:
+    return f"{laje_id}{SEPARADOR_MARCA_NIVEL}{indice}"
+
+
+def marca_nivel_do_id(ident: str) -> tuple[str, int] | None:
+    """(id da laje, índice) de uma marca de nível; None se o ID não é de marca."""
+    if SEPARADOR_MARCA_NIVEL not in (ident or ""):
+        return None
+    laje_id, _, k = ident.rpartition(SEPARADOR_MARCA_NIVEL)
+    return (laje_id, int(k)) if k.isdigit() else None
+
+
 ALTURAS_TEXTO_MM = {"titulo": 3.2, "dimensao": 2.4, "nivel": 2.5, "cota": 2.0, "eixo": 4.0}
 ALTURA_TEXTO_MM = ALTURAS_TEXTO_MM["dimensao"]     # texto base das anotações da planta
 

@@ -169,6 +169,9 @@ class Laje:
     # J.3c (pedido de 09/11/2026 22h21): laje sem contorno fechado (uma viga do contorno apagada): o contorno fica vazio
     # e só o título fica, neste ponto (m), em vermelho, até outra viga ou um fechamento de bordo fechar o painel
     ponto_titulo: tuple[float, float] | None = None
+    # marcas de nível do topo (pedido de 10/11/2026): independentes do título; m, deslocamentos em relação ao
+    # centroide, como o título. None = uma marca automática logo abaixo do título; [] = nenhuma marca
+    marcas_nivel: list[tuple[float, float]] | None = None
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -389,6 +392,8 @@ def construir_laje(dados: dict[str, Any], construir) -> Laje:
     for campo in ("ponto_titulo", "deslocamento_titulo"):
         if isinstance(bruto, dict) and isinstance(bruto.get(campo), list) and len(bruto[campo]) == 2:
             bruto[campo] = tuple(bruto[campo])
+    if isinstance(bruto, dict) and isinstance(bruto.get("marcas_nivel"), list):
+        bruto["marcas_nivel"] = _pontos_do_arquivo(bruto["marcas_nivel"])
     return construir(Laje, bruto, "laje")
 
 
@@ -552,6 +557,9 @@ def problemas_do_titulo(elemento, base: str, nome: str) -> list:
     d = getattr(elemento, "deslocamento_titulo", None)
     if d is not None and not (isinstance(d, (tuple, list)) and len(d) == 2 and all(_finito(c) for c in d)):
         return [Problema(ERRO, f"{base}.deslocamento_titulo", f"{nome}: deslocamento do título inválido.")]
+    m = getattr(elemento, "marcas_nivel", None)
+    if m is not None and not _pontos_validos(m):
+        return [Problema(ERRO, f"{base}.marcas_nivel", f"{nome}: marcas de nível inválidas.")]
     return []
 
 

@@ -168,7 +168,7 @@ FORA_DA_COPIA = {
     # ângulo e inserção (ponto fixo) também são posição em planta: copiá-los moveria ou giraria o destino (revisão M1)
     "Pilar": {"x", "y", "angulo", "insercao", "nasce_pavimento_id", "morre_pavimento_id", "lances"},
     "Viga": {"pontos", "apoios", "alinhamento", "excentricidade"},
-    "Laje": {"contorno", "furos", "vigas_contorno", "ponto_titulo"},
+    "Laje": {"contorno", "furos", "vigas_contorno", "ponto_titulo", "marcas_nivel"},
 }
 
 
@@ -411,6 +411,8 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
     d = getattr(obj, "deslocamento_titulo", None)
     if d is not None:
         obj.deslocamento_titulo = vetor(d)
+    if getattr(obj, "marcas_nivel", None):               # marcas de nível: deslocamentos do centroide, como o título
+        obj.marcas_nivel = [vetor(m) for m in obj.marcas_nivel]
 
 
 def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
@@ -471,6 +473,8 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
     d = getattr(obj, "deslocamento_titulo", None)
     if d is not None and girar_secao:
         obj.deslocamento_titulo = vetor(d)
+    if getattr(obj, "marcas_nivel", None) and girar_secao:
+        obj.marcas_nivel = [vetor(m) for m in obj.marcas_nivel]
 
 
 def _juntar(descricao: str, edificio, difs: Iterable[Diferenca]) -> Diferenca:

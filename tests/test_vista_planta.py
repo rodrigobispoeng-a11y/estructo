@@ -642,10 +642,11 @@ def test_tipos_de_corte_completo_abaixo_e_do_edificio(qtbot):
 def test_nivel_da_laje_centrado_sob_o_titulo(planta):
     """Pedido de 09/11/2026: o símbolo de nível da laje (círculo com cruz) fica centrado sob o título, que é centrado
     no ponto do rótulo: o eixo vertical da cruz cai no x do ponto do rótulo."""
+    from estructo import planta as pl
     v, ed = planta
     l3 = next(lj for lj in _pav(ed, "Tipo").lajes if lj.nome == "L3")
     titulo = v.rotulos[l3.id]
-    (marca,) = [f for f in titulo.childItems() if f.data(1) == "simbolo_nivel"]
+    marca = v.marcas_nivel_itens[pl.id_da_marca_nivel(l3.id, 0)]   # desde 10/11/2026 a marca é um item próprio
     caminho = marca.path()
     cruz = caminho.elementAt(caminho.elementCount() - 2)          # moveTo do traço vertical da cruz
     x_cena = marca.mapToScene(QPointF(cruz.x, cruz.y)).x()

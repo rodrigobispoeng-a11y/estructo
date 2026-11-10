@@ -10,6 +10,10 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Pedidos das 00h05 e 00h07: pilar encostado em outro (C-01), vigas sobre o mesmo alinhamento (C-02), laje sem apoio
   em viga ou pilar (C-03) e viga solta, sem nenhuma ponta em pilar ou viga (C-04) passam a ser erros da auditoria;
   o comando que cria um deles é recusado com a mensagem. Hipóteses em D-48. Teste: `tests/test_consistencia_planta.py`.
+- Marca de nível da laje independente do título (pedido de 10/11/2026): cada marca é escolhida sozinha, anda pelo
+  grip e o Delete apaga só ela (a laje fica); Lajes › Nível da laje põe outra marca onde se clica. Gravadas em
+  `Laje.marcas_nivel` (deslocamentos do centroide, desenho fora das assinaturas); None = uma automática abaixo do
+  título. Testes: `tests/test_marcas_nivel_laje.py`; captura `docs/capturas/J-marca-nivel-laje.png`.
 - Perfis de estilo de visualização (pedido de 10/11/2026): Padrão, Cores por tipo, Lajes transparentes, Raio X e
   Apresentação, pré-definidos; o usuário aplica, personaliza e salva como perfil dele (gravado no projeto), ou exclui.
   Testes: `tests/test_perfis_estilo3d.py`.

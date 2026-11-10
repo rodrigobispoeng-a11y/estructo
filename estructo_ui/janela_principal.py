@@ -34,6 +34,7 @@ from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
 from estructo.modelo.emissao import da_planta
+from estructo.planta import marca_nivel_do_id as pl_marca_nivel_do_id
 from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
 from estructo_ui.barra_opcoes import INSERCAO_PILAR, OPCOES_DO_COMANDO, REFERENCIAS_VIGA, BarraOpcoes
 from estructo_ui.busca import Resultado, buscar
@@ -76,7 +77,16 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                      "nivel_vista": ("Nível em vista", "clique o ponto do nível (ponta do triângulo)"),
                      "inclinacao": ("Inclinação", "clique o início e o fim da seta (a ponta indica a descida)"),
                      "nota": ("Nota", "clique o canto de baixo à esquerda da caixa"),
-                     "eixo": ("Eixo", "clique o início e o fim do eixo (o nome segue o último)")}
+                     "eixo": ("Eixo", "clique o início e o fim do eixo (o nome segue o último)"),
+                     "nivel_laje": ("Nível da laje", "clique dentro da laje onde vai a marca de nível")}
+
+
+class MarcaNivelLaje:
+    """Marca de nível escolhida na planta (10/11/2026): não é elemento do modelo, é desenho da laje."""
+
+    def __init__(self, laje, indice: int) -> None:
+        self.laje, self.indice = laje, indice
+        self.nome = f"Nível de {laje.nome}"
 
 
 def _edificio_do_local(local: str) -> str:
@@ -879,6 +889,11 @@ class JanelaPrincipal(QMainWindow):
         from estructo.modelo import comandos as cm
         if planta.edificio is None:
             return
+        marca = pl_marca_nivel_do_id(ident)
+        if marca is not None:                          # marca de nível da laje: o grip leva o arrasto (10/11/2026)
+            if deslocamento is not None:
+                self._mover_marca_nivel(planta, marca, deslocamento)
+            return
         obj = cm.localizar(planta.edificio, ident)[3]
         if getattr(obj, "sem_contorno", False):       # J.3c: laje só com o título: o ponto dele anda
             if deslocamento is None:
@@ -889,6 +904,61 @@ class JanelaPrincipal(QMainWindow):
                                               ponto_titulo=(x + deslocamento[0], y + deslocamento[1])))
             return
         self._executar_dominio(cm.alterar(planta.edificio, ident, deslocamento_titulo=deslocamento))
+
+    def _marcas_da_laje(self, planta, laje) -> list:
+        """Marcas de nível gravadas da laje (deslocamentos do centroide, m); a automática vira gravada aqui."""
+        from estructo import planta as pl
+        from estructo.geometria import poligonos as pg
+        if laje.marcas_nivel is not None:
+            return [tuple(m) for m in laje.marcas_nivel]
+        figura = next((f for f in planta.figuras if f.elemento_id == laje.id and f.camada == "ativo"), None)
+        if figura is None or len(laje.contorno) < 3:
+            return []
+        c = pg.centroide(laje.contorno)
+        return [(x - c[0], y - c[1]) for x, y in planta.posicoes_marcas_nivel(figura)]
+
+    def _mover_marca_nivel(self, planta, marca, deslocamento) -> bool:
+        from estructo.modelo import comandos as cm
+        laje_id, k = marca
+        laje = cm.localizar(planta.edificio, laje_id)[3]
+        marcas = self._marcas_da_laje(planta, laje)
+        if not 0 <= k < len(marcas):
+            return False
+        marcas[k] = (marcas[k][0] + deslocamento[0], marcas[k][1] + deslocamento[1])
+        return self._executar_dominio(cm.alterar(planta.edificio, laje_id, marcas_nivel=marcas))
+
+    def apagar_marcas_nivel(self, idents) -> bool:
+        """Delete com marcas de nível escolhidas: sai só a marca, a laje fica (pedido de 10/11/2026)."""
+        from estructo.modelo import comandos as cm
+        planta = next((p for p in self._plantas() if set(idents) & set(getattr(p, "marcas_nivel_itens", {}))), None)
+        if planta is None or planta.edificio is None:
+            return False
+        por_laje: dict[str, set[int]] = {}
+        for ident in idents:
+            laje_id, k = pl_marca_nivel_do_id(ident)
+            por_laje.setdefault(laje_id, set()).add(k)
+        feito = False
+        for laje_id, indices in por_laje.items():
+            laje = cm.localizar(planta.edificio, laje_id)[3]
+            marcas = [m for i, m in enumerate(self._marcas_da_laje(planta, laje)) if i not in indices]
+            feito = self._executar_dominio(cm.alterar(planta.edificio, laje_id, marcas_nivel=marcas)) or feito
+        self._selecionar_do_3d(frozenset())
+        return feito
+
+    def adicionar_marca_nivel(self, planta, ponto) -> bool:
+        """Comando Nível da laje: a marca vai para o ponto clicado, na laje que o contém (10/11/2026)."""
+        from estructo import planta as pl
+        from estructo.geometria import poligonos as pg
+        from estructo.modelo import comandos as cm
+        pav = next((p for p in planta.edificio.pavimentos if p.id == planta.pavimento_ativo), None)
+        laje = next((lj for lj in (pav.lajes if pav else ()) if len(lj.contorno) >= 3
+                     and pg.ponto_no_poligono(ponto, lj.contorno) != pg.FORA), None)
+        if laje is None:
+            self.statusBar().showMessage("Nível da laje: clique dentro de uma laje", 4000)
+            return False
+        c = pg.centroide(laje.contorno)
+        marcas = self._marcas_da_laje(planta, laje) + [(ponto[0] - c[0], ponto[1] - c[1])]
+        return self._executar_dominio(cm.alterar(planta.edificio, laje.id, marcas_nivel=marcas))
 
     def _plantas(self) -> list:
         """J.1: plantas de lançamento abertas nos modeladores."""
@@ -937,6 +1007,10 @@ class JanelaPrincipal(QMainWindow):
         return None, None
 
     def _elemento_fora_da_arvore(self, ident: str):
+        marca = pl_marca_nivel_do_id(ident)
+        if marca is not None:                          # marca de nível da laje (10/11/2026): "Nível de L1"
+            laje = self._elemento_fora_da_arvore(marca[0])
+            return MarcaNivelLaje(laje, marca[1]) if laje is not None else None
         corte, _dono = self._corte_e_dono(ident)
         if corte is not None:
             return corte
@@ -1000,6 +1074,11 @@ class JanelaPrincipal(QMainWindow):
         objetos = [self._elemento_fora_da_arvore(i) for i in sorted(self._fora_da_arvore)]
         objetos = [o for o in objetos if o is not None]
         from estructo.modelo import CortePlanta
+        if objetos and all(isinstance(o, MarcaNivelLaje) for o in objetos):
+            titulo = objetos[0].nome if len(objetos) == 1 else f"{len(objetos)} marcas de nível"
+            self.inspector.limpar(titulo, "Marca de nível da laje: Delete apaga só a marca; o grip move; "
+                                          "Lajes › Nível da laje põe outra.")
+            return
         if objetos and all(isinstance(o, CortePlanta) for o in objetos):
             titulo = f"Corte {objetos[0].titulo}" if len(objetos) == 1 else f"{len(objetos)} cortes"
             self.inspector.limpar(titulo, "Delete apaga; os grips das pontas e da profundidade editam o corte.")
@@ -1909,7 +1988,7 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage("Abra o modelador na planta para desenhar", 4000)
             return False
         planta.iniciar_anotacao(anotacao)
-        self._ultimo_comando = f"desenho.{anotacao}"
+        self._ultimo_comando = "lajes.nivel" if anotacao == "nivel_laje" else f"desenho.{anotacao}"
         nome, dica = ANOTACOES_DESENHO[anotacao]
         self.statusBar().showMessage(f"{nome}: {dica}", 6000)
         return True
@@ -1947,6 +2026,8 @@ class JanelaPrincipal(QMainWindow):
         from estructo.modelo import DesenhoPlanta
         from estructo.modelo import comandos as cm
         e, pav_id = planta.edificio, planta.pavimento_ativo
+        if tipo == "NivelLaje" and e is not None:                # marca de nível da laje (10/11/2026)
+            return self.adicionar_marca_nivel(planta, tuple(pontos[0]))
         if tipo == "Eixo" and e is not None:                     # J.3i: um eixo por dois pontos
             from estructo.geometria.malha_eixos import proximo_nome
             from estructo.modelo import Eixo
@@ -2187,6 +2268,9 @@ class JanelaPrincipal(QMainWindow):
         perde a referência (viga apoiada, laje contornada) e as aberturas de uma laje apagada saem junto."""
         from estructo.modelo import comandos as cm
         ids = [i for i in self._selecao_3d if i]
+        marcas = [i for i in ids if pl_marca_nivel_do_id(i) is not None]
+        if marcas:                                   # marcas de nível: sai só a marca (10/11/2026)
+            return self.apagar_marcas_nivel(marcas)
         e = self._edificio_de_trabalho()
         cortes = [i for i in ids if self._corte_e_dono(i)[0] is not None]
         if cortes:                                   # J.1h: cortes da planta saem pela pilha (desenho, não modelo)
@@ -3084,10 +3168,12 @@ class JanelaPrincipal(QMainWindow):
         for forma in FORMAS_DESENHO:
             r.definir_acao(f"desenho.{forma}", lambda f=forma: self.iniciar_forma(f))
         for anotacao in ANOTACOES_DESENHO:
-            r.definir_acao(f"desenho.{anotacao}", lambda a=anotacao: self.iniciar_anotacao(a))
+            if anotacao != "nivel_laje":                                       # esse é da aba Lajes
+                r.definir_acao(f"desenho.{anotacao}", lambda a=anotacao: self.iniciar_anotacao(a))
         r.definir_acao("desenho.malha_eixos", self.malha_de_eixos)                 # J.3i
         r.definir_acao("modelagem.eixos", self.malha_de_eixos)
         r.definir_acao("modelagem.inserir_eixo", lambda: self.iniciar_anotacao("eixo"))
+        r.definir_acao("lajes.nivel", lambda: self.iniciar_anotacao("nivel_laje"))
         r.definir_acao("editar.colar", self.colar)
         r.definir_acao("modelagem.numeracao", lambda: self._mostrar_menu(self.menu_renumerar(), "modelagem.numeracao"))
         r.definir_acao(COMANDO_MODIFICAR, self.barra_opcoes.cancelar)

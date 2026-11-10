@@ -92,6 +92,7 @@ class Vista3D(QWidget):
     """Mostra um edifício na `Cena3D` com o `RendererVTK`."""
     cameraMudou = Signal()
     elementoClicado = Signal(str, bool)      # ID do elemento ("" = vazio) e se é Ctrl + clique
+    duploCliqueVazio = Signal()              # 10/11/2026: dois cliques no vazio maximizam a vista no editor
     abrirEmJanela = Signal()                 # I.6: pedir a vista 3D em janela própria (VIS-05)
     pedirEstilos = Signal(object)            # I.6d: abrir Estilos de visualização para esta vista (VIS-07)
     # estilo do projeto aberto (I.6c/I.6d): a janela principal troca ao abrir projeto e ao aplicar a caixa Estilos;
@@ -336,8 +337,18 @@ class Vista3D(QWidget):
     # --- seleção, ocultar, isolar, transparência (I.4) ------------------------------------------
     def clicar(self, x: int, y: int, aditivo: bool = False) -> str:
         """Clique na área de desenho (pixel do VTK): avisa qual elemento está sob o cursor ("" = nada)."""
+        import time
+
+        from PySide6.QtWidgets import QApplication
         elemento = self.renderer.escolher(x, y) if self.cena.edificio is not None else None
         self.elementoClicado.emit(elemento or "", aditivo)
+        agora = time.monotonic()
+        anterior, self._ultimo_clique = getattr(self, "_ultimo_clique", None), (agora, x, y, elemento or "")
+        if (not elemento and anterior is not None and not anterior[3]
+                and agora - anterior[0] <= QApplication.doubleClickInterval() / 1000.0
+                and max(abs(x - anterior[1]), abs(y - anterior[2])) <= TOLERANCIA_CLIQUE):
+            self._ultimo_clique = None
+            self.duploCliqueVazio.emit()
         return elemento or ""
 
     def selecionar(self, ids) -> frozenset:

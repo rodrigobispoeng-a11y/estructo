@@ -589,6 +589,15 @@ class PainelItens(QWidget):
             self.itemAberto.emit(produto.alvo)
 
 
+class _BarraJanela(QToolBar):
+    """Barra da janela do editor: dois cliques nela maximizam a vista (pedido de 10/11/2026)."""
+    duploClique = Signal()
+
+    def mouseDoubleClickEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        if evento.button() == Qt.MouseButton.LeftButton:
+            self.duploClique.emit()
+
+
 class _CorpoVista(QWidget):
     """Área de desenho da vista: o clique seleciona (o 3D entra com o G02); duplo clique abre."""
     duploClique = Signal()
@@ -740,6 +749,7 @@ class EditorEmConstrucao(QWidget):
     abrirEmJanela = Signal()
     pedirEstilos = Signal(object)
     plantaCriada = Signal(object)           # J.1: a janela principal liga a planta nova às Capturas e às coordenadas
+    propriedadesPedidas = Signal(str)       # 10/11/2026: dois cliques num elemento da planta
 
     def __init__(self, alvo: Alvo, modelos: list | None = None, arranjo: str | None = None,
                  fonte_3d=None) -> None:
@@ -802,8 +812,9 @@ class EditorEmConstrucao(QWidget):
         coluna.setSpacing(0)
         modelo = self._modelo(nome)
         if self.alvo.modelador:
-            barra = QToolBar()
+            barra = _BarraJanela()
             barra.setObjectName("barraJanela")
+            barra.duploClique.connect(lambda n=nome: self.alternar_maximizada(n))
             barra.addWidget(QLabel(f"  {nome}  "))
             barra.addWidget(QLabel("Modelo de vista "))
             combo = QComboBox()
@@ -834,6 +845,7 @@ class EditorEmConstrucao(QWidget):
                 from estructo_ui.vista3d.widget import Vista3D
                 vista = Vista3D(janela, escuro)
                 vista.elementoClicado.connect(self.elementoClicado)
+                vista.duploCliqueVazio.connect(lambda n=nome: self.alternar_maximizada(n))
                 vista.abrirEmJanela.connect(self.abrirEmJanela)
                 vista.pedirEstilos.connect(self.pedirEstilos)
                 vista.setProperty("fundo", painel.property("fundo"))
@@ -848,6 +860,8 @@ class EditorEmConstrucao(QWidget):
                 from estructo_ui.planta import VistaPlanta
                 planta = VistaPlanta(janela, escuro)
                 planta.elementoClicado.connect(self.elementoClicado)
+                planta.duploClique.connect(lambda ident, n=nome: self.propriedadesPedidas.emit(ident) if ident
+                                           else self.alternar_maximizada(n))
                 planta.setProperty("fundo", painel.property("fundo"))
                 if modelo is not None:
                     planta.modelo_vista = modelo            # 10/11/2026: elementos e textos do modelo valem
@@ -860,6 +874,19 @@ class EditorEmConstrucao(QWidget):
                 self.plantas[nome] = planta
                 self.plantaCriada.emit(planta)
         return janela
+
+    def alternar_maximizada(self, nome: str) -> bool:
+        """Dois cliques no vazio da vista (ou na barra dela), pedido de 10/11/2026: a vista ocupa o editor todo; de
+        novo, volta ao arranjo. Devolve se ficou maximizada."""
+        outras = [j for n, j in self.janelas.items() if n != nome]
+        maximizar = any(not j.isHidden() for j in outras)
+        for j in outras:
+            j.setVisible(not maximizar)
+        return maximizar and bool(outras)
+
+    def maximizada(self) -> str | None:
+        visiveis = [n for n, j in self.janelas.items() if not j.isHidden()]
+        return visiveis[0] if len(visiveis) == 1 and len(self.janelas) > 1 else None
 
     def aplicar_diferenca(self, diferenca) -> None:
         for vista in list(self.vistas3d.values()) + list(self.plantas.values()):

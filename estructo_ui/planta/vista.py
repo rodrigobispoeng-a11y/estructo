@@ -277,6 +277,9 @@ class _Canvas(QGraphicsView):
     def mouseDoubleClickEvent(self, evento) -> None:  # noqa: N802
         if evento.button() == Qt.MouseButton.MiddleButton:
             self.dona.enquadrar()
+        elif evento.button() == Qt.MouseButton.LeftButton and self.dona.comando is None:
+            # pedido de 10/11/2026: dois cliques no vazio maximizam a vista; num elemento, abrem as propriedades
+            self.dona.duploClique.emit(self.dona.elemento_em(evento.position()))
         evento.accept()
 
     def keyPressEvent(self, evento) -> None:  # noqa: N802
@@ -335,6 +338,7 @@ class VistaPlanta(QWidget):
     elementoLancado = Signal(str, object)     # J.2: "Pilar" com [ponto] ou "Viga" com os pontos do eixo (m)
     teclaLancamento = Signal(str)             # J.2: F2 (ponto de inserção ou alinhamento) e F4 (gira o pilar 90°)
     encontroClicado = Signal(object, str, str)   # J.2c: (ponto, id_a, id_b) do encontro de vigas escolhido
+    duploClique = Signal(str)                 # 10/11/2026: dois cliques sem comando: ID do elemento ("" = vazio)
     repetirPedido = Signal()                  # PLA-50: botão direito (sem seleção) ou Enter sem comando: repete o último
     previaMudou = Signal(object)              # J.2g: (tipo, pontos) do elemento em lançamento, ou None (prévia no 3D)
     lajeLancada = Signal(object, object)      # J.2e: contorno do vazio e posição do título (m)

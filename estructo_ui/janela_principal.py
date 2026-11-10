@@ -1602,9 +1602,50 @@ class JanelaPrincipal(QMainWindow):
         menu.addAction("Pilares do edifício pelo CG", lambda: self.renumerar("Pilar"))
         menu.addAction("Vigas do pavimento pelo CG", lambda: self.renumerar("Viga"))
         menu.addAction("Lajes do pavimento pelo CG", lambda: self.renumerar("Laje"))
+        menu.addSeparator()
+        menu.addAction("Só os selecionados pelo CG", self.renumerar_selecionados).setObjectName("renumerarSelecionados")
         menu.setToolTip("Esquerda para a direita, de cima para baixo; vigas: horizontais e depois verticais "
                         "(da esquerda para a direita, de baixo para cima). Números únicos.")
         return menu
+
+    def renumerar_selecionados(self) -> bool:
+        """Pedido de 10/11/2026 00h26: renumera só a seleção (pilares, vigas e lajes), pelo CG, num Ctrl+Z."""
+        from estructo.modelo import comandos as cm
+        from estructo.modelo import numeracao as nu
+        e = self._edificio_de_trabalho()
+        ids = self._ids_do_modelo()
+        if e is None or not ids:
+            self.statusBar().showMessage("Selecione os elementos a renumerar", 4000)
+            return False
+        tipos = []
+        for i in ids:
+            try:
+                t = cm.localizar(e, i)[0]
+            except cm.ComandoRecusado:
+                continue
+            if t in ("Pilar", "Viga", "Laje") and t not in tipos:
+                tipos.append(t)
+        if not tipos:
+            self.statusBar().showMessage("Renumerar vale para pilares, vigas e lajes", 4000)
+            return False
+        difs = []
+        try:
+            for t in tipos:
+                d = nu.renumerar(e, t, self.pavimento_atual or "", self.projeto.padroes_titulo, somente=ids)
+                if not d.vazia:
+                    difs.append(d)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        if not difs:
+            self.statusBar().showMessage("Numeração da seleção já está na ordem pelo CG", 4000)
+            return False
+        dif = cm.Diferenca("Renumerar os selecionados pelo CG", e.id,
+                           alterados=tuple(x for d in difs for x in d.alterados))
+        if not self._executar_dominio(dif):
+            return False
+        self.statusBar().showMessage(f"{dif.descricao}: {len(dif.alterados)} título(s) trocados", 5000)
+        return True
 
     def renumerar(self, tipo: str) -> bool:
         """Renumera pelo CG (ação do modelo, Ctrl+Z desfaz): pilares no edifício, vigas e lajes no pavimento atual."""

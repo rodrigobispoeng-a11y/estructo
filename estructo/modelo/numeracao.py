@@ -81,9 +81,12 @@ def cg_do_pilar(pilar) -> Ponto:
 
 
 def renumerar(edificio, tipo: str, pavimento_id: str = "", padroes: Iterable[PadraoTitulo] = (),
-              tol: float = TOLERANCIA):
+              tol: float = TOLERANCIA, somente: Iterable[str] | None = None):
     """Diferença (ação do modelo, desfaz) que renumera pelo CG: pilares do edifício inteiro; vigas ou lajes do
-    pavimento. Só entram os elementos cujo título muda."""
+    pavimento. Só entram os elementos cujo título muda.
+
+    `somente` (pedido de 10/11/2026 00h26): renumera só esses elementos, na mesma ordem pelo CG; cada um recebe o
+    menor número cujo título nenhum elemento fora da seleção usa (nunca repete título)."""
     from estructo.modelo import comandos as cm
     padrao = padrao_do_tipo(list(padroes), tipo)
     if tipo == "Pilar":
@@ -106,10 +109,21 @@ def renumerar(edificio, tipo: str, pavimento_id: str = "", padroes: Iterable[Pad
         else:
             raise cm.ComandoRecusado(f"renumerar {tipo.lower()} ainda não existe")
     por_id = {e.id: e for e in elementos}
+    numeros = None
+    if somente is not None:
+        escolhidos = set(somente)
+        ordem = [i for i in ordem if i in escolhidos]
+        ocupados = {e.nome for e in elementos if e.id not in escolhidos}
+        numeros, n = [], 0
+        while len(numeros) < len(ordem):
+            n += 1
+            if padrao.titulo(n) not in ocupados:
+                numeros.append(n)
     entradas = []
-    for n, ident in enumerate(ordem, start=1):
+    for k, ident in enumerate(ordem):
+        n = numeros[k] if numeros is not None else k + 1
         novo = padrao.titulo(n)
         if por_id[ident].nome != novo:
             entradas.extend(cm.alterar(edificio, ident, nome=novo).alterados)
-    onde = "do edifício" if tipo == "Pilar" else "do pavimento"
+    onde = "selecionados" if somente is not None else ("do edifício" if tipo == "Pilar" else "do pavimento")
     return cm.Diferenca(f"Renumerar {padrao.prefixo} {onde} pelo CG", edificio.id, alterados=tuple(entradas))

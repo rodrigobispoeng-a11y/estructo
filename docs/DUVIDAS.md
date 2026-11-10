@@ -847,3 +847,31 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   existem também sobre a viga.
 - Resolve com: CT de somatório de cargas contra o TQS (K.7) e o kernel geométrico do G03.
 
+## D-59 — Cargas nas barras da grelha e do pórtico, K.4b2 (hipóteses adotadas)
+- Data: 10/11/2026. Item: K.4b2 (`estructo/analitico/cargas.py`; contrato: `CasoAnalise`, `CargaBarra`, esquema 2).
+- Casos: os do somatório (PP, Permanente, Variável), cada carga uniforme no trecho deformável da barra (entre os
+  offsets), em kN/m, vetor global. Na grelha, o conjunto "grelha"; no pórtico, "ELU_vertical" (o ELS usa os mesmos
+  casos com o conjunto ELS, no G04).
+- Laje na grelha (MODELO-ANALITICO 7: área tributária, preservando resultante e momento): cada barra de laje pesa
+  largura tributária × comprimento / 2 (as duas direções da malha cobrem a mesma área e dividem a carga ao meio). Nos
+  bordos irregulares, nos furos, nos pilares e nas faixas das vigas a soma desses pesos não é a área da laje; um fator
+  linear em planta, f = a + b·x + c·y no meio de cada barra, corrige os pesos para que a resultante e os dois momentos
+  sejam exatamente os da carga uniforme na área da laje (contorno menos furos e aberturas). Correção grande
+  (|f − 1| > 0,5) dá aviso K4-CORRECAO; barras alinhadas (só resultante) dá K4-MOMENTO. Se o TQS reparte de outro jeito
+  (outra fração por direção, carga nos nós), aparece no CT-C3.
+- Se preservar o momento pedir fator negativo numa barra (malha que cobre mal a laje, como pilar grande numa laje
+  estreita), a barra seria carregada para cima, o que não é conservador: a carga da laje fica só com a resultante
+  (fator único), com o aviso K4-FATOR-NEGATIVO. Nos casos reais sondados o fator fica entre 0,99 e 1,04.
+- Peso próprio da laje: γ × volume recortado (D-58) como carga uniforme equivalente na mesma área; o momento
+  preservado é o da área do contorno, não o do sólido recortado (viga larga de um lado só desloca o centroide do
+  sólido; com b = 0,6 m na V1 do caso base, cerca de 2,4 kN·m).
+- Viga: o total do somatório (carga lançada × comprimento do eixo; peso próprio recortado) se reparte pelas barras
+  da viga na proporção do trecho do eixo físico que cada uma cobre. No pórtico, o trecho dentro do pilar não tem barra
+  e o trecho rígido (offset) não recebe carga: o que cai neles vai para o trecho deformável (resultante exata, momento
+  e cortante na face aproximados; com pilares diferentes nas pontas o centro da carga se desloca, teste com 36,5
+  contra 40 kN·m). A favor da segurança no vão; a conferir no CT-C1.
+- Pilar (pórtico): γ × volume de cada lance (o sólido inteiro, como no somatório) nas barras do lance, pela altura.
+- Lajes no pórtico: chegam pela transferência da grelha (ANA-02, K.3d); até lá o pórtico só leva vigas e pilares, com
+  o aviso K4-LAJES-PORTICO.
+- Resolve com: CT-C1 e CT-C3 (cargas nas barras da grelha e do pórtico do TQS) no K.7.
+

@@ -17,7 +17,7 @@ depois do pórtico) e do mapa de calibração (G1, G2, G4, G5, G7 a G9, G11):
   divididas por `grelha_divisor_plastificacao` (motivo "malha_x_plastificada");
 - K.3c (D-56): trecho sem laje de nenhum lado não vira barra; G11 com divisor em Z; laje rebaixada avisa (K3-REBAIXO).
 Pendentes (K.3d), declarados como aviso no snapshot: G10, G13, G14, rebaixo fora do plano, folga de 2 cm, transferência ao
-pórtico, seção T, lajes nervuradas e treliçadas, cargas (K.4).
+pórtico, seção T, lajes nervuradas e treliçadas. Cargas nas barras: `analitico.cargas` (K.4b2, D-59).
 """
 from __future__ import annotations
 
@@ -502,7 +502,7 @@ class _Gerador:
 
 
 def gerar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> ct.AnalysisSnapshot:
-    """Grelha da ocorrência da planta (Modelo IV, sem cargas). Erro nos diagnósticos bloqueia o solver."""
+    """Grelha da ocorrência da planta (Modelo IV; as cargas entram com `cargas.carregar_grelha`, K.4b2). Erro nos diagnósticos bloqueia o solver."""
     return _Gerador(projeto, edificio, pavimento_id, ocorrencia).gerar()
 
 

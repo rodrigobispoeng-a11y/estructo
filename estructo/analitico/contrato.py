@@ -11,7 +11,7 @@ import json
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
-VERSAO_ESQUEMA = 1
+VERSAO_ESQUEMA = 2       # 2: casos e cargas nas barras (K.4b2)
 GLS = ("UX", "UY", "UZ", "RX", "RY", "RZ")
 TODOS_GL = (True,) * 6
 CASAS = 9                 # arredondamento no JSON canônico e nos IDs (nm em m)
@@ -33,7 +33,7 @@ class OrigemAnalitica:
     """De onde veio o objeto (seção 8): elemento físico, trecho ao longo dele, ocorrência e regra do gerador."""
     elemento_id: str
     elemento_revisao: int
-    papel: str                                   # "barra" | "trecho_rigido" | "apoio" | "no"
+    papel: str                                   # "barra" | "trecho_rigido" | "apoio" | "no" | "carga"
     intervalo: tuple[float, float] | None        # m: pelo eixo (viga) ou a partir da base do lance (pilar)
     ocorrencia: int
     sentido: int
@@ -139,6 +139,25 @@ class ConjuntoRigidez:
 
 
 @dataclass(frozen=True)
+class CasoAnalise:
+    """Caso de carga do snapshot (seção 4.1): os casos do somatório (K.4a), cada um num conjunto de rigidez."""
+    id: str                                      # "PP" | "Permanente" | "Variável"
+    conjunto_id: str
+    descricao: str = ""
+
+
+@dataclass(frozen=True)
+class CargaBarra:
+    """Carga distribuída uniforme no trecho deformável da barra (entre os offsets), em kN/m, vetor global (seção 7;
+    K.4b2). A origem (papel "carga") diz de que elemento e de que parcela veio."""
+    id: str
+    caso: str
+    barra_id: str
+    q: tuple[float, float, float]
+    origem: tuple[OrigemAnalitica, ...]
+
+
+@dataclass(frozen=True)
 class Parametro:
     chave: str
     valor: Any
@@ -169,6 +188,8 @@ class AnalysisSnapshot:
     vinculos: tuple[Vinculo, ...]
     conjuntos_rigidez: tuple[ConjuntoRigidez, ...]
     diagnosticos: tuple[Diagnostico, ...]
+    casos: tuple[CasoAnalise, ...] = ()
+    cargas: tuple[CargaBarra, ...] = ()
     hash: str = field(default="")
 
     @property

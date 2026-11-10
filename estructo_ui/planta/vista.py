@@ -658,8 +658,19 @@ class VistaPlanta(QWidget):
             self.enquadrar()
             self._enquadrar_pendente = True
 
-    def aplicar(self, _diferenca=None) -> None:
-        """Diferença do modelo (executar, desfazer, refazer): a planta do pavimento é refeita, sem mexer no zoom."""
+    TIPOS_SO_FIGURAS = frozenset({"Pilar", "Viga", "Laje", "Abertura", "Bordo"})
+
+    def aplicar(self, diferenca=None) -> None:
+        """Diferença do modelo (executar, desfazer, refazer): a planta do pavimento é refeita, sem mexer no zoom.
+        J.7 (latência do G05A): se a diferença só tem elementos que a planta mostra como figuras, não há corte
+        desenhado e as figuras saem iguais às desenhadas (exceção numa ocorrência que não é a da planta, por exemplo),
+        o desenho fica como está."""
+        if diferenca is not None and self.edificio is not None and self.pavimento_ativo and not self.ids_dos_cortes():
+            entradas = (*diferenca.criados, *diferenca.alterados, *diferenca.apagados)
+            if entradas and all(e.tipo in self.TIPOS_SO_FIGURAS for e in entradas):
+                figuras = pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
+                if figuras == self.figuras:
+                    return
         self.redesenhar()
 
     def definir_pavimento(self, pavimento_id: str | None) -> None:
@@ -2000,7 +2011,11 @@ class VistaPlanta(QWidget):
     def definir_marcadores(self, marcadores) -> None:
         """Ocorrências da consistência com lugar na planta; só as do pavimento ativo aparecem. O clique no marcador
         escolhe o elemento (dado 4, como o clique no próprio elemento) e a dica mostra a mensagem."""
-        self.marcadores_consistencia = list(marcadores)
+        novos = list(marcadores)
+        if novos == self.marcadores_consistencia and self.itens_marcadores and all(
+                item.scene() is self.cena for item in self.itens_marcadores):
+            return                          # J.7: os mesmos marcadores já desenhados
+        self.marcadores_consistencia = novos
         self._desenhar_marcadores()
 
     def _desenhar_marcadores(self) -> None:

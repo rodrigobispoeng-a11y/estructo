@@ -7,7 +7,8 @@ conferir a mecânica e as divergências; os tempos NÃO valem para o aceite. A r
 
 Rodada 1 no Predator (10/11/2026 13h40, `G05A-aceite-predator-rodada1.md`): sem divergência; latências ~3 vezes acima
 do limite. O Eng. Rodrigo decidiu segurar o gate e otimizar antes (13h43). Depois da otimização (PROGRESSO, mesma data),
-as medianas aqui caíram de 799/870/1698/803 ms para cerca de 244/276/333/259 ms; falta a rodada 2 no Predator.
+as medianas aqui caíram de 799/870/1698/803 ms para cerca de 244/276/333/259 ms; rodada 2 no Predator (14h20, `G05A-aceite-predator-rodada2.md`): replicação e desfazer dentro, edição no tipo
+no limite (p95 100,05 ms) e na ocorrência acima (125 ms); segunda rodada de cortes no PROGRESSO; falta a rodada 3.
 
 Máquina: Linux-6.18.44-fc-v338-x86_64-with-glibc2.39 · x86_64 · Python 3.13.18
 3 vistas 3D abertas (Estrutura 3D, 3D e Elevação do modelador) em 1600 × 900, com a planta. Memória: psutil ausente.

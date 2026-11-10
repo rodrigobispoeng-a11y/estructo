@@ -158,18 +158,19 @@ def ocorrencias_alteradas(dif: cmd.Diferenca, ident: str) -> list[tuple[str, int
 
 def _edificio_da_ocorrencia(edificio, pavimento_id: str, indice: int):
     """Cópia rasa do edifício com a planta e os pilares resolvidos na ocorrência (para validar as
-    relações nela). Os outros pavimentos são os mesmos objetos (só leitura)."""
+    relações nela). Os outros pavimentos são os mesmos objetos (só leitura); sem exceção, o elemento é o próprio
+    (`ler`, J.7)."""
     vista = copy.copy(edificio)
-    vista.pilares = [resolver(p, pavimento_id, indice) if p.lance(pavimento_id) is not None else p
+    vista.pilares = [ler(p, pavimento_id, indice) if p.lance(pavimento_id) is not None else p
                      for p in edificio.pilares]
     vista.pavimentos = []
     for pav in edificio.pavimentos:
         if pav.id == pavimento_id:
             pav = copy.copy(pav)
-            pav.vigas = [resolver(x, pavimento_id, indice) for x in pav.vigas]
-            pav.lajes = [resolver(x, pavimento_id, indice) for x in pav.lajes]
-            pav.aberturas = [resolver(x, pavimento_id, indice) for x in pav.aberturas]
-            pav.bordos = [resolver(x, pavimento_id, indice) for x in pav.bordos]
+            pav.vigas = [ler(x, pavimento_id, indice) for x in pav.vigas]
+            pav.lajes = [ler(x, pavimento_id, indice) for x in pav.lajes]
+            pav.aberturas = [ler(x, pavimento_id, indice) for x in pav.aberturas]
+            pav.bordos = [ler(x, pavimento_id, indice) for x in pav.bordos]
         vista.pavimentos.append(pav)
     return vista
 

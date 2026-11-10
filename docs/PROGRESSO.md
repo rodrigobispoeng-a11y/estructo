@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — J.7 latência do G05A, segunda rodada de cortes
+- Rodada 2 no Predator (14h20, `docs/validacao/G05A-aceite-predator-rodada2.md`): sem divergência; replicação (157 ms)
+  e desfazer (94 ms) dentro; edição no tipo no limite (p95 100,05 ms) e na ocorrência acima (125 ms).
+- Cortes novos, sem mudar resultados:
+  - validação: seções dos pilares guardadas pela forma; a mesma consistência é reaproveitada dentro de uma validação
+    (`validar` abre o memo da `consistencia_planta`); a ocorrência com exceção é lida sem cópia (`pavimento_tipo.ler`);
+  - planta: não redesenha quando a diferença só tem pilares, vigas, lajes, aberturas ou bordos, não há corte e as
+    figuras saem iguais (exceção numa ocorrência que não é a da planta); marcadores só refeitos quando mudam (planta e
+    3D); vazios com pré-filtro por caixa;
+  - 3D: vizinhos do recorte com pré-filtro pela caixa de tudo o que mudou; células do índice guardadas; malha montada
+    com uma soma só para os deslocamentos.
+- Contêiner, tempo de Python por comando (sem o Render, que aqui é por software): edição numa ocorrência ~268 → ~158 ms.
+
+AGUARDA VALIDAÇÃO: rodar o ensaio no Predator (rodada 3) e decidir o aceite do G05A.
+
 ## 10/11/2026 — J.7 latência do aceite do G05A (decisão do Eng. Rodrigo, 13h43: segurar o gate e otimizar antes)
 - Rodada 1 no Predator (`docs/validacao/G05A-aceite-predator-rodada1.md`): nenhuma divergência nos 7 passos, mas as
   latências ~3 vezes acima do limite (p95: edição no tipo 328 ms, na ocorrência 360, replicação 684, desfazer 333).
@@ -23,8 +38,6 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   no tipo do ensaio com 3 ocorrências e um canto em L com pilar só no dente fechado.
 - No contêiner (sem placa de vídeo, cerca de 3 vezes mais lento): edição no tipo 799 → 244 ms, ocorrência 870 → 276,
   replicação 1698 → 333, desfazer 803 → 259 (medianas). Sem divergência.
-
-AGUARDA VALIDAÇÃO: rodar de novo o ensaio no Predator (rodada 2) e decidir o aceite do G05A.
 
 ## 10/11/2026 — Viga encostada na face do pilar (pedido do Eng. Rodrigo, 09h17)
 - A ponta da viga cuja seção transversal encosta na face do pilar (até 1 mm) conta como apoiada, mesmo com o eixo

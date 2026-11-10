@@ -31,6 +31,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   mesa); rodada 2 REPROVADA (pilar nascendo na viga contava como apoio); rodada 3 APROVADA.
 - Pendência de texto: a especificação (Q2) fala em nó no centroide da seção T; o gerador põe o nó no meio da alma e a
   barra no centroide por offset (mesmo efeito mecânico, D-53).
+## 10/11/2026 — Tela de carregamento (pedido do Eng. Rodrigo, fora da fila)
+- Arte original gerada por código em `tools/splash/gerar_splash.py` (VTK fora da tela + Pillow): edifício de 3 × 2
+  vãos e 5 pavimentos; à esquerda do plano de corte, concreto; à direita, modelo de análise deformado (deformada
+  exagerada) com mapa de deslocamentos, malha de elementos finitos nas lajes, barras analíticas e eixos A–D/1–3 (sem legenda, a pedido do Eng. Rodrigo).
+  O campo de deslocamentos é ilustrativo (função analítica suave), não é resultado de cálculo.
+- `estructo_ui/tema/splash.png` (1920 × 1080) e prévia em `docs/capturas/splash-previa.png`.
+- `estructo_ui/splash.py` (`TelaCarregamento`): escala a arte para ~55% da largura da tela (760 a 1280 px), desenha
+  a mensagem de etapa e a barra de progresso no painel marinho. `app.py` mostra o splash antes de importar a janela
+  principal (VTK) e o fecha quando a janela abre.
+- Pillow registrado em LICENCAS só como ferramenta de geração (não entra nos requirements do app).
+- Teste: `tests/test_splash.py` (arte 16:9, escala, limites do progresso, cor da barra).
+- Pendência: aprovação visual da arte pelo Eng. Rodrigo.
 
 ## 10/11/2026 — K.3 gerador da grelha do pavimento (Modelo IV)
 - `estructo/analitico/grelha.py` (`gerar(projeto, edificio, pavimento_id, ocorrencia)`): grelha plana de uma ocorrência

@@ -114,8 +114,9 @@ def test_clique_escolhe_e_vizinho_nao_pega(planta, qtbot):
     # dentro da laje com furo, longe de vigas e pilares: a laje
     laje = next(lj for lj in _pav(ed, "Tipo").lajes if lj.furos)
     assert v.elemento_em(_pixel(v, 5.5, 4.0)) == laje.id
-    # no furo da laje (6,5–7,5 × 2,0–3,2) não há laje
-    assert v.elemento_em(_pixel(v, 7.0, 2.6)) == ""
+    # no furo da laje (6,5–7,5 × 2,0–3,2) não há laje; fora do título da L6 que fica no furo (o título escolhe o
+    # elemento desde 10/11/2026)
+    assert v.elemento_em(_pixel(v, 6.7, 2.2)) == ""
     # fundação: só pilares; o térreo de cima esmaecido não pega o clique
     v.definir_pavimento(_pav(ed, "Fundação").id)
     v.definir_vizinhos("Acima")

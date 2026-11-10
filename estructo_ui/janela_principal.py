@@ -34,6 +34,7 @@ from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
 from estructo.modelo.emissao import da_planta
+from estructo.planta import elemento_da_dimensao as pl_elemento_da_dimensao
 from estructo.planta import marca_nivel_do_id as pl_marca_nivel_do_id
 from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
 from estructo_ui.barra_opcoes import INSERCAO_PILAR, OPCOES_DO_COMANDO, REFERENCIAS_VIGA, BarraOpcoes
@@ -893,6 +894,10 @@ class JanelaPrincipal(QMainWindow):
         if marca is not None:                          # marca de nível da laje: o grip leva o arrasto (10/11/2026)
             if deslocamento is not None:
                 self._mover_marca_nivel(planta, marca, deslocamento)
+            return
+        dono = pl_elemento_da_dimensao(ident)
+        if dono is not None:                           # grip da dimensão: só ela anda (10/11/2026)
+            self._executar_dominio(cm.alterar(planta.edificio, dono, deslocamento_dimensao=deslocamento))
             return
         obj = cm.localizar(planta.edificio, ident)[3]
         if getattr(obj, "sem_contorno", False):       # J.3c: laje só com o título: o ponto dele anda

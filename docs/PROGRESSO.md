@@ -6,6 +6,19 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — título e dimensão separados
+- Pedido: a seleção do elemento inclui o título e a dimensão; dois cliques no título abrem as propriedades; o título
+  e a dimensão se movem separados (o título leva a dimensão, a dimensão anda sozinha).
+- Modelo: `deslocamento_dimensao` (m, em relação ao lugar automático junto do título) no pilar, na viga e na laje, com
+  leitura do arquivo, validação, espelhar/girar como o do título, fora do Copiar propriedades e entre os campos de
+  desenho (não pedem reprocessamento). Na planta, a dimensão continua filha do título; o grip losango à esquerda dela
+  a arrasta (Ctrl no losango volta ao automático), o quadrado do título leva os dois. O título do pavimento ativo
+  escolhe o elemento no clique, no menu e nos dois cliques; o escolhido fica com o título e a dimensão na cor da
+  seleção.
+- Testes: `tests/test_titulo_e_dimensao.py` (deslocamentos impostos à mão, espelho em x = 0, desfazer, Ctrl,
+  realce, clique no título). `test_clique_escolhe_e_vizinho_nao_pega` passou a clicar no furo fora do título da L6
+  (o título agora escolhe a laje). Captura `docs/capturas/J-titulo-dimensao.png`.
+
 ## 10/11/2026 — medição no 3D
 - Pedidos das 01h42 a 01h44: botão Medir na barra do 3D com quatro modos. Distância: do primeiro ponto (vértice ou
   face) ao segundo; com o segundo clique numa face, vale o pé da perpendicular sobre o plano dela (marca "⟂"), e num

@@ -64,6 +64,7 @@ class Figura:
     nivel: float | None = None              # laje: nível do topo em relação ao +0,00 (m), cota da planta − rebaixo
     marcas_nivel: tuple[Ponto, ...] | None = None   # laje: onde ficam as marcas de nível (m); None = abaixo do título
     titulo_movido: bool = False             # título levado pelo grip (PLA-37): pode pedir linha de chamada
+    deslocamento_dimensao: Ponto | None = None   # m, dimensão levada pelo grip dela (10/11/2026); None = junto do título
     sem_contorno: bool = False              # J.3c: laje sem contorno fechado: só o título, em vermelho
     ponto_fixo: Ponto | None = None         # pilar com canto de inserção (PLA-42): o canto que fica parado
     arestas: tuple[tuple[Ponto, Ponto], ...] | None = None   # viga: linhas desenhadas (sem as do encontro com outra
@@ -184,8 +185,13 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
         saida.append(Figura(pilar.id, "Pilar", pilar.nome, (base,), situacao=situacao, eixo=((p.x, p.y),),
                             titulo=pilar.nome, dimensao=dimensao, contorno_abaixo=abaixo, dimensao_superior=superior,
                             posicao_rotulo=posicao, titulo_movido=desl is not None,
+                            deslocamento_dimensao=_vetor_ou_none(pilar.deslocamento_dimensao),
                             ponto_fixo=(p.x, p.y) if p.insercao != "Centro" else None))
     return saida
+
+
+def _vetor_ou_none(d) -> Ponto | None:
+    return None if d is None else (float(d[0]), float(d[1]))
 
 
 def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = ()) -> list[Figura]:
@@ -209,7 +215,8 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
         saida.append(Figura(viga.id, "Viga", viga.nome, faixas, camada=camada, eixo=pontos, titulo=viga.nome,
                             dimensao=dimensao, desnivel=-v.dfs if abs(v.dfs) > pg.TOL else None,
                             posicao_rotulo=posicao, angulo_rotulo=angulo, ancora_rotulo=ancora,
-                            titulo_movido=v.deslocamento_titulo is not None))
+                            titulo_movido=v.deslocamento_titulo is not None,
+                            deslocamento_dimensao=_vetor_ou_none(v.deslocamento_dimensao)))
     contornos = acabamento_dos_encontros([(f.elemento_id, f.eixo, f.contornos, alturas[f.elemento_id]) for f in saida],
                                          pilares, apoios)
     saida = [replace(f, contornos=contornos.get(f.elemento_id, f.contornos)) for f in saida]
@@ -565,7 +572,8 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
         saida.append(Figura(laje.id, "Laje", laje.nome, (contorno,), furos, camada=camada, titulo=laje.nome,
                             dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - lj.rebaixo,
                             desnivel=-lj.rebaixo if abs(lj.rebaixo) > pg.TOL else None,
-                            posicao_rotulo=posicao, titulo_movido=desl is not None, marcas_nivel=marcas))
+                            posicao_rotulo=posicao, titulo_movido=desl is not None, marcas_nivel=marcas,
+                            deslocamento_dimensao=_vetor_ou_none(lj.deslocamento_dimensao)))
     for ab in pavimento.aberturas:
         a = pt.resolver(ab, pavimento.id, 1)
         if len(a.contorno) < 3 or pg.area(a.contorno) <= pg.TOL_AREA:
@@ -765,6 +773,14 @@ ESCALA_VISTA_PADRAO = 50.0     # 1:50, a usual das fôrmas (hipótese D-32; a fo
 # títulos de eixo 4,0.
 # marca de nível automática da laje (10/11/2026): este tanto de papel abaixo do ponto do título
 MARCA_NIVEL_ABAIXO_MM = 9.0
+SUFIXO_DIMENSAO = "#dim"                    # grip da dimensão: "<id do elemento>#dim" (10/11/2026)
+
+
+def elemento_da_dimensao(ident: str) -> str | None:
+    """ID do elemento dono da dimensão no ID do grip dela; None se o ID não é de dimensão."""
+    return ident[:-len(SUFIXO_DIMENSAO)] if (ident or "").endswith(SUFIXO_DIMENSAO) else None
+
+
 SEPARADOR_MARCA_NIVEL = "#nivel:"           # ID da marca na planta: "<id da laje>#nivel:<índice>"
 
 

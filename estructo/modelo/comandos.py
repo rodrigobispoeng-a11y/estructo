@@ -164,7 +164,7 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
 # J.1k (PLA-38): copiar e aplicar propriedades entre elementos do mesmo tipo. Ficam de fora a identidade, a posição
 # e a geometria em planta, as ligações e o desenho; do pilar vai a seção (b × h) das plantas em comum.
 FORA_DA_COPIA = {
-    "*": {"id", "nome", "revisao", "excecoes", "deslocamento_titulo"},
+    "*": {"id", "nome", "revisao", "excecoes", "deslocamento_titulo", "deslocamento_dimensao"},
     # ângulo e inserção (ponto fixo) também são posição em planta: copiá-los moveria ou giraria o destino (revisão M1)
     "Pilar": {"x", "y", "angulo", "insercao", "nasce_pavimento_id", "morre_pavimento_id", "lances"},
     "Viga": {"pontos", "apoios", "alinhamento", "excentricidade"},
@@ -408,9 +408,10 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
             if math.pi / 2 + 1e-9 < a_ < 3 * math.pi / 2 - 1e-9:
                 a_ = (a_ - math.pi) % (2 * math.pi)
             obj.angulo = 0.0 if min(a_, 2 * math.pi - a_) < 1e-12 else a_
-    d = getattr(obj, "deslocamento_titulo", None)
-    if d is not None:
-        obj.deslocamento_titulo = vetor(d)
+    for campo in ("deslocamento_titulo", "deslocamento_dimensao"):    # deslocamentos: vetores, refletem sem a âncora
+        d = getattr(obj, campo, None)
+        if d is not None:
+            setattr(obj, campo, vetor(d))
     if getattr(obj, "marcas_nivel", None):               # marcas de nível: deslocamentos do centroide, como o título
         obj.marcas_nivel = [vetor(m) for m in obj.marcas_nivel]
 
@@ -470,9 +471,10 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
         obj.pontos = [ponto(p) for p in obj.pontos]
         if girar_secao and obj.tipo in ("Texto", "Nota"):
             obj.angulo = (obj.angulo + angulo) % (2 * math.pi)
-    d = getattr(obj, "deslocamento_titulo", None)
-    if d is not None and girar_secao:
-        obj.deslocamento_titulo = vetor(d)
+    for campo in ("deslocamento_titulo", "deslocamento_dimensao"):
+        d = getattr(obj, campo, None)
+        if d is not None and girar_secao:
+            setattr(obj, campo, vetor(d))
     if getattr(obj, "marcas_nivel", None) and girar_secao:
         obj.marcas_nivel = [vetor(m) for m in obj.marcas_nivel]
 

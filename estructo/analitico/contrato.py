@@ -100,7 +100,7 @@ class MolaLigacao:
 @dataclass(frozen=True)
 class BarraAnalitica:
     id: str
-    tipo: str                                    # "portico" | "elo_rigido"
+    tipo: str                                    # "portico" | "grelha_viga" | "grelha_laje" | "elo_rigido"
     no_i: str
     no_j: str
     v_ref: tuple[float, float, float]
@@ -116,6 +116,7 @@ class BarraAnalitica:
     modificadores: tuple[tuple[str, tuple[float, float, float, float]], ...]   # conjunto → (fA, fIy, fIz, fJ)
     trabalho: str
     origem: tuple[OrigemAnalitica, ...]
+    largura_tributaria: float | None = None      # m, só nas barras de laje da grelha (seção 7)
 
 
 @dataclass(frozen=True)
@@ -127,6 +128,7 @@ class Vinculo:
     unidade_molas: str
     a_conferir: bool
     origem: tuple[OrigemAnalitica, ...]
+    mola_regra: MolaLigacao | None = None        # mola de rigidez a calcular com o material no G04 (G7, G11)
 
 
 @dataclass(frozen=True)

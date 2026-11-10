@@ -39,6 +39,7 @@ class DefinicaoCriterio:
 _TODOS = ESCOPOS_SOBRESCRITA
 _DIM = ("dimensionamento de vigas", "dimensionamento de pilares", "dimensionamento de lajes")
 _GLOBAL = ("análise global (esforços)", "estabilidade global (γz)")
+_GRELHA = ("análise global (esforços)", "dimensionamento de lajes", "verificação de flechas")
 
 CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("gama_c", "γc (concreto, combinações normais)", "Coeficientes de ponderação",
@@ -91,6 +92,24 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_divisor_torcao_vigas", "Pórtico: divisor da inércia à torção das vigas",
                       "Pórtico espacial", 100.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (TQS: POR_REDTORSEM, P6)", ("escritório", "edifício", "pavimento"), _GLOBAL),
+    # K.3: critérios da grelha do pavimento (Modelo IV), com os padrões do TQS V22 do mapa de calibração
+    # (docs/validacao/parametros-calibracao.md, G1, G2 e G7 a G9). Efeito a conferir nos CT-C1 e CT-C3.
+    DefinicaoCriterio("grelha_divisor_torcao_lajes", "Grelha: divisor da inércia à torção das barras de laje",
+                      "Modelo de grelha", 6.0, 1.0, 1000.0, "adimensional",
+                      "critério de modelo (TQS: GRE_DTRLJP, G1)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_divisor_torcao_vigas", "Grelha: divisor da inércia à torção das vigas",
+                      "Modelo de grelha", 100.0, 1.0, 1000.0, "adimensional",
+                      "critério de modelo (TQS: GRE_REDTORSEM, G2)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_apoio_elastico_independente",
+                      "Grelha: cada viga apoia no pilar numa mola própria (1 sim; 0 apoio simples comum)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (TQS: GRE_ITPAPO = 4, G7)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_redmol", "Grelha: divisor da mola das vigas no pilar (REDMOL)",
+                      "Modelo de grelha", 4.0, 0.1, 100.0, "adimensional",
+                      "critério de modelo (TQS: GRE_REDMOL, G8)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_lepmol", "Grelha: multiplicador da largura do pilar fictício (LEPMOL)",
+                      "Modelo de grelha", 1.0, 0.1, 10.0, "adimensional",
+                      "critério de modelo (TQS: GRE_ALEPMO, G9)", ("escritório", "edifício", "pavimento"), _GRELHA),
 )
 POR_CHAVE = {d.chave: d for d in CATALOGO}
 
@@ -116,6 +135,11 @@ _ELEMENTOS = {
     "portico_trecho_rigido_fracao_h": ("Análise", "Vigas"),
     "portico_mulaxi": ("Análise", "Pilares"),
     "portico_divisor_torcao_vigas": ("Análise", "Vigas"),
+    "grelha_divisor_torcao_lajes": ("Análise", "Lajes"),
+    "grelha_divisor_torcao_vigas": ("Análise", "Vigas"),
+    "grelha_apoio_elastico_independente": ("Análise", "Vigas", "Pilares"),
+    "grelha_redmol": ("Análise",),
+    "grelha_lepmol": ("Análise",),
 }
 CATALOGO = tuple(DefinicaoCriterio(**{**d.__dict__, "elementos": _ELEMENTOS.get(d.chave, ("Gerais",))})
                  for d in CATALOGO)

@@ -696,3 +696,38 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   face da outra); o nó da que recebe fica na projeção da ponta, ligado à ponta da outra por elo rígido. Apoio
   declarado (`Viga.apoios`) sem encontro geométrico é erro.
 - Resolve com: o Eng. Rodrigo confirma a leitura do engaste e do vínculo, e o CT-C1/CT-C5 confere contra o TQS.
+
+## D-52 — Gerador da grelha do pavimento (hipóteses adotadas)
+- Data: 10/11/2026. Item: K.3 (`estructo/analitico/grelha.py`, docs/analise/MODELO-ANALITICO.md, seção 7).
+- Grelha plana na cota da ocorrência (rebaixo da laje e DFS da viga não mudam a cota dos nós), com os GL UZ, RX e RY.
+- Malha (G4, G5): linhas em x = k·e e y = k·e, origem (0, 0) e ângulo 0, o padrão do TQS; a linha que cai dentro da
+  faixa de uma viga (eixo analítico ± b/2) ou de um pilar sai naquele trecho. A linha sobre o contorno de uma laje sem
+  viga entra (bordo livre).
+- Linhas a mais (revisão do K.3): pilar sem viga dentro da laje que nenhuma linha atravessa ganha uma linha pelo
+  centroide em cada direção; laje em que nenhuma linha de uma direção cabe ganha uma pelo centroide dela. Laje sem
+  barra nenhuma é erro (a carga se perderia).
+- Ponta da barra de laje: a até b/2 + 2 cm do eixo de uma viga (na perpendicular ao eixo), prolonga até o eixo (nó da
+  viga); com a viga inclinada, o prolongamento ao longo da linha vai até (b/2 + 2 cm)/sen θ; abaixo de 10° entre a
+  linha e a viga, não prolonga. Na face de um pilar sem viga, apoio próprio (G11: UZ preso e mola de rotação; o divisor
+  4 em Z fica só no texto da regra até o G04 ter o campo); no contorno sem viga, num furo ou numa abertura, livre.
+- Largura tributária: metade da distância à linha paralela vizinha de cada lado, ou a distância ao bordo (contorno,
+  furo, face de viga ou de pilar) quando ele vem antes dessa linha, medida na perpendicular pelo meio da parte da barra
+  dentro da laje (aproximação perto de bordo inclinado ou abertura). A faixa entre a face e o eixo da viga não entra
+  na rigidez da laje.
+- Viga com excentricidade que tira o eixo analítico do pilar: se a linha desenhada chega ao pilar (até b/2 + 1 mm), a
+  ponta apoia nele mesmo assim.
+- Torção da barra de laje: J de Saint-Venant da seção retangular (largura × espessura) dividido por G1. Se o TQS parte
+  de outra base (por exemplo b·h³/6 da placa) fica a conferir no CT-C3.
+- Apoio das vigas no pilar (G7, critério ligado): cada viga tem nó e vínculo próprios no pilar, na projeção do
+  centroide do pilar sobre o eixo dela; o trecho da viga dentro do pilar não tem barra. Vínculo: UZ preso; giros pela
+  mola do pilar fictício (largura da viga × LEPMOL, divisor REDMOL), rigidez no G04. Critério desligado: um nó comum no
+  centroide do pilar, UZ preso e giros livres (simplificação nossa, fora do mapa do TQS). Os vínculos "contínuo" e "independente" do pilar não mudam a grelha por
+  enquanto (6.1 da especificação deixa a diferença como hipótese).
+- Pilares que apoiam a planta: os que chegam de baixo (lance na ocorrência de baixo) e os que nascem nela fora de viga e
+  de laje (fundação, bloco...). O que nasce em viga ganha nó na viga; o que nasce em laje só tem aviso; a carga dos
+  dois entra no K.4.
+- Viga apoiada em viga sem engaste: rótula do giro em torno do y local, como no pórtico (D-51).
+- Pendências declaradas no snapshot: G10 (engaste parcial), G12 e G13 (plastificação), G14 (barras rígidas no pilar),
+  seção T, lajes nervuradas e treliçadas (erro K3-TIPO-LAJE até haver a regra).
+- Resolve com: CT-C1, CT-C3 e CT-C4 contra o TQS, e o Eng. Rodrigo confirma o tratamento das lajes nervuradas.
+

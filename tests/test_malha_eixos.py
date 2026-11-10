@@ -91,7 +91,7 @@ def test_malha_e_eixo_na_planta(qtbot):
     janela.pilha_desfazer.undo()
     # clique escolhe o eixo, o painel mostra o nome; em outra planta o eixo continua
     planta.ativar_selecionar()
-    assert planta.elemento_em(_pixel(planta, 7.0, 12.0)) == ed.eixos[-1].id
+    assert planta.elemento_em(_pixel(planta, 9.0, 12.0)) == ed.eixos[-1].id   # em x = 7 fica o título da L7
     janela._selecionar_do_3d(frozenset({ed.eixos[-1].id}))
     assert janela.inspector.objetos[0].eixo is ed.eixos[-1]
     outro = next(p.id for p in ed.pavimentos if p.id != planta.pavimento_ativo)

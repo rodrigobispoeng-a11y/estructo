@@ -164,7 +164,7 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
 # J.1k (PLA-38): copiar e aplicar propriedades entre elementos do mesmo tipo. Ficam de fora a identidade, a posição
 # e a geometria em planta, as ligações e o desenho; do pilar vai a seção (b × h) das plantas em comum.
 FORA_DA_COPIA = {
-    "*": {"id", "nome", "revisao", "excecoes", "deslocamento_titulo"},
+    "*": {"id", "nome", "revisao", "excecoes", "deslocamento_titulo", "deslocamento_dimensao"},
     # ângulo e inserção (ponto fixo) também são posição em planta: copiá-los moveria ou giraria o destino (revisão M1)
     "Pilar": {"x", "y", "angulo", "insercao", "nasce_pavimento_id", "morre_pavimento_id", "lances"},
     "Viga": {"pontos", "apoios", "alinhamento", "excentricidade"},
@@ -311,6 +311,87 @@ def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
     return Diferenca(f"Mover {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
 
 
+def _na_caixa(p, caixa) -> bool:
+    x0, y0, x1, y1 = caixa
+    return x0 - pg.TOL <= p[0] <= x1 + pg.TOL and y0 - pg.TOL <= p[1] <= y1 + pg.TOL
+
+
+def _cruza_caixa(poligono, caixa) -> bool:
+    """O polígono toca a caixa: um vértice dentro dela, um canto dela dentro do polígono ou dois lados se tocando."""
+    x0, y0, x1, y1 = caixa
+    cantos = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    if any(_na_caixa(p, caixa) for p in poligono) or any(pg.ponto_no_poligono(c, poligono) != pg.FORA for c in cantos):
+        return True
+    lados = list(zip(poligono, list(poligono[1:]) + [poligono[0]]))
+    return any(pg.segmentos_se_tocam(a, b, c, d) for a, b in lados for c, d in zip(cantos, cantos[1:] + cantos[:1]))
+
+
+def estender(edificio, ids: Iterable[str], caixa, dx: float, dy: float, pavimento_id: str = "") -> Diferenca:
+    """Estender (stretch, pedido de 10/11/2026 00h00): `ids` é a seleção feita pela caixa de cruzamento `caixa`
+    (xmin, ymin, xmax, ymax, m) na planta `pavimento_id`. O pilar cuja seção (nesta planta) cruza a caixa anda
+    inteiro, e as pontas de viga e de bordo da planta dentro da seção dele andam junto, mesmo fora da seleção (o
+    apoio não se solta). Nas vigas, lajes
+    (contorno e furos), aberturas, bordos, eixos e desenhos andam os vértices dentro da caixa (todos dentro: o elemento
+    anda inteiro). Elemento da seleção que não cruza a caixa fica. Recusa trecho sem comprimento ou polígono inválido."""
+    from estructo.geometria.solidos import contorno_do_pilar
+    x0, x1 = sorted((float(caixa[0]), float(caixa[2])))
+    y0, y1 = sorted((float(caixa[1]), float(caixa[3])))
+    caixa = (x0, y0, x1, y1)
+    ids = list(dict.fromkeys(ids))
+    secoes = []                                         # seções (antes) dos pilares que andam
+    for ident in ids:
+        tipo, _, _, obj = localizar(edificio, ident)
+        if isinstance(obj, el.Pilar):
+            lance = obj.lance(pavimento_id) or (obj.lances[0] if obj.lances else None)
+            secao = list(contorno_do_pilar(obj, lance)) if lance is not None else [(obj.x, obj.y)]
+            if (_cruza_caixa(secao, caixa) if len(secao) >= 3 else _na_caixa(secao[0], caixa)):
+                secoes.append(secao)
+
+    def no_pilar(p) -> bool:
+        return any(pg.ponto_no_poligono(p, s) != pg.FORA if len(s) >= 3 else math.dist(p, s[0]) <= pg.TOL
+                   for s in secoes)
+
+    def esticar(pontos, com_pilares: bool = False):
+        return [(x + dx, y + dy) if _na_caixa((x, y), caixa) or (com_pilares and no_pilar((x, y))) else (x, y)
+                for x, y in pontos]
+
+    if secoes:                                          # revisão: viga ou bordo apoiado num pilar que anda, mesmo
+        pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)   # fora da seleção, vai junto
+        for x in (*(pav.vigas if pav else ()), *(pav.bordos if pav else ())):
+            if x.id not in ids and any(no_pilar(q) for q in x.pontos):
+                ids.append(x.id)
+    alterados = []
+    for ident in ids:
+        tipo, pav_id, _, obj = localizar(edificio, ident)
+        depois = copy.deepcopy(obj)
+        if isinstance(obj, el.Pilar):
+            lance = obj.lance(pavimento_id) or (obj.lances[0] if obj.lances else None)
+            secao = list(contorno_do_pilar(obj, lance)) if lance is not None else [(obj.x, obj.y)]
+            if secao in secoes:
+                _transladar(depois, dx, dy)
+        elif isinstance(obj, (el.Viga, el.FechamentoBordo, el.Eixo, el.DesenhoPlanta)):
+            depois.pontos = esticar(obj.pontos, isinstance(obj, (el.Viga, el.FechamentoBordo)))
+            if isinstance(obj, (el.Viga, el.FechamentoBordo)) and any(
+                    math.dist(a, b) <= pg.TOL for a, b in zip(depois.pontos, depois.pontos[1:])):
+                raise ComandoRecusado(f"{obj.nome}: um trecho ficaria sem comprimento")
+        elif isinstance(obj, (el.Laje, el.Abertura)):
+            if not obj.contorno and getattr(obj, "ponto_titulo", None) is not None:   # J.3c: laje só com o título
+                depois.ponto_titulo = tuple(esticar([obj.ponto_titulo])[0])
+            else:
+                depois.contorno = esticar(obj.contorno, isinstance(obj, el.Laje))   # o canto no pilar movido vai junto
+                aneis = [depois.contorno]
+                if isinstance(obj, el.Laje):
+                    depois.furos = [esticar(f) for f in obj.furos]
+                    aneis += depois.furos
+                if any(pg.problemas_poligono(a) or abs(pg.area_assinada(a)) <= pg.TOL for a in aneis if len(a) >= 3):
+                    raise ComandoRecusado(f"{obj.nome}: o contorno ficaria com lados cruzados ou sem área")
+        else:
+            continue
+        if depois != obj:
+            alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    return Diferenca(f"Estender {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
+
+
 def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
            nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:
     """Cópias transladadas, com IDs novos. Relações entre elementos copiados juntos passam para as
@@ -408,9 +489,10 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
             if math.pi / 2 + 1e-9 < a_ < 3 * math.pi / 2 - 1e-9:
                 a_ = (a_ - math.pi) % (2 * math.pi)
             obj.angulo = 0.0 if min(a_, 2 * math.pi - a_) < 1e-12 else a_
-    d = getattr(obj, "deslocamento_titulo", None)
-    if d is not None:
-        obj.deslocamento_titulo = vetor(d)
+    for campo in ("deslocamento_titulo", "deslocamento_dimensao"):    # deslocamentos: vetores, refletem sem a âncora
+        d = getattr(obj, campo, None)
+        if d is not None:
+            setattr(obj, campo, vetor(d))
     if getattr(obj, "marcas_nivel", None):               # marcas de nível: deslocamentos do centroide, como o título
         obj.marcas_nivel = [vetor(m) for m in obj.marcas_nivel]
 
@@ -470,9 +552,10 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
         obj.pontos = [ponto(p) for p in obj.pontos]
         if girar_secao and obj.tipo in ("Texto", "Nota"):
             obj.angulo = (obj.angulo + angulo) % (2 * math.pi)
-    d = getattr(obj, "deslocamento_titulo", None)
-    if d is not None and girar_secao:
-        obj.deslocamento_titulo = vetor(d)
+    for campo in ("deslocamento_titulo", "deslocamento_dimensao"):
+        d = getattr(obj, campo, None)
+        if d is not None and girar_secao:
+            setattr(obj, campo, vetor(d))
     if getattr(obj, "marcas_nivel", None) and girar_secao:
         obj.marcas_nivel = [vetor(m) for m in obj.marcas_nivel]
 

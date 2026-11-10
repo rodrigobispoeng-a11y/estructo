@@ -6,6 +6,73 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — nasce / morre pelo esquema dos pavimentos
+- Pedido: o botão Nasce / morre (Pilares) abre uma janela com o esquema dos pavimentos do edifício, e o nível em que o
+  pilar nasce e o em que morre se escolhem graficamente. A janela usa o corte esquemático dos Dados do edifício: o
+  primeiro clique num andar escolhe a planta em que nasce, o seguinte a planta em que morre (o seletor diz qual é a
+  vez); os andares do trecho mostram o pilar central na cor da seleção, com "Nasce" e "Morre" ao lado; as listas
+  embaixo mostram e mudam a escolha. Morre abaixo de nasce: aviso em vermelho e OK desligado. Vale para todos os
+  pilares escolhidos, com um Ctrl+Z; os lances seguem a regra do modelo (`sincronizar_lances`, um por planta).
+- Testes: `tests/test_nasce_morre.py` (cliques nos andares, lances = plantas do trecho, desfazer dos dois pilares,
+  escolha invertida recusada, sem pilar escolhido). Captura `docs/capturas/J-nasce-morre.png`.
+- Revisão aprovada. Ajustes: o aviso conta plantas e andares ("3 plantas (8 andares)") e diz que o pavimento-tipo vale
+  para todas as repetições (nasce e morre são por planta no modelo: o clique numa repetição escolhe o Tipo inteiro);
+  com pilares de nasce/morre diferentes, a janela avisa que abre com os do primeiro e que o OK vale para todos.
+
+## 10/11/2026 — abertura e fechamento de bordo retangulares ou circulares
+- Pedido das 00h14: os comandos Abertura e Fechamento de bordo ganham a escolha da forma na barra da planta:
+  Retangular (dois cantos opostos), Circular (centro e um ponto do círculo; o raio pode ser digitado) ou Poligonal
+  (um clique por vértice, como antes). A abertura começa em Retangular e o bordo em Poligonal; cada comando lembra a
+  última forma. O círculo é a poligonal de 72 lados das formas da aba Desenho (`formas.circulo`); o bordo retangular
+  ou circular é uma poligonal fechada (último ponto igual ao primeiro), e o vazio dentro dele aceita laje. A prévia
+  mostra o retângulo ou o círculo até o cursor.
+- Testes: `tests/test_abertura_bordo_forma.py` (cantos do retângulo e raio de 0,3 m à mão, desfazer, bordo fechado com
+  4 lados). Captura `docs/capturas/J-abertura-forma.png` (abertura retangular feita e prévia da circular).
+- A abertura circular fica gravada como polígono: o "circular" não é guardado como tipo (para a forma e o IFC, o
+  polígono de 72 lados tem cerca de 0,13 % de área a menos que o círculo).
+- Leitura adotada de "para formas poligonais, será utilizado o fechamento de bordo": a abertura mantém também a opção
+  Poligonal (já existia); a confirmar com o Eng. Rodrigo. Revisão aprovada; testes acrescentados: o bordo fechado
+  passa na consistência e delimita o vazio de 2 m × 3 m que aceita laje. No Estender, o canto da laje no pilar movido
+  também vai junto.
+
+## 10/11/2026 — Estender (stretch)
+- Pedido das 00h00: com a seleção feita pela caixa da direita para a esquerda, Estender (F12, S ou EST + Enter, ou
+  Modelo › Modificar › Estender) pede o ponto base e o destino. Os pilares cruzados andam inteiros; nas vigas, lajes
+  (contorno e furos), aberturas, bordos, eixos e desenhos (texto, nível, inclinação, nota) andam só os vértices dentro
+  da caixa; elemento sem vértice dentro fica. Recusa trecho de viga sem comprimento e contorno cruzado ou sem área.
+  Seleção por clique não guarda caixa: o F12 avisa para fazer a caixa. A prévia estica os contornos pela caixa.
+- Domínio: `comandos.estender(edificio, ids, caixa, dx, dy)` (uma diferença, um Ctrl+Z). Ícone próprio
+  `estender.svg`.
+- Testes: `tests/test_estender.py` (vértices calculados à mão, elemento só cruzado, recusa e o fluxo na planta com a
+  caixa, o F12 e o desfazer). Captura `docs/capturas/J-estender.png` (prévia esticando o lado direito).
+- Cotas: ainda não há cota gravada na planta; quando houver, entra no Estender pelos pontos, como os desenhos. As
+  formas da aba Desenho (linha, retângulo, círculo) são linhas de construção temporárias e ficam de fora.
+- Revisão (reprovada na 1ª rodada, um maior): o pilar só anda se a seção na planta cruza a caixa (antes andava todo
+  pilar da seleção), e as pontas de viga e bordo dentro da seção do pilar movido andam junto (o apoio não se solta,
+  mesmo com a caixa só na borda da seção). A caixa vale só para a seleção que ela fez (outra seleção, Ctrl+caixa ou
+  repetir o comando pedem outra caixa). A prévia usa a mesma tolerância do domínio. Testes novos: pilar fora da
+  caixa, pilar cruzado na borda, furo, abertura, bordo, laje só com título; os dois cliques abrem o painel de
+  Propriedades. Rodada 2 aprovada; o menor dela (viga apoiada no pilar movido mas fora da seleção) também foi
+  tratado: as vigas e bordos da planta com ponta na seção do pilar que anda vão junto.
+- Ajuste de testes de tela: o clique em (7; 12) no eixo C caía no título da L7, que agora escolhe a laje; o teste
+  clica em x = 9. O clique no furo da L6 foi para (6,65; 3,0), longe do título e da marca de nível.
+
+## 10/11/2026 — título e dimensão separados
+- Pedido: a seleção do elemento inclui o título e a dimensão; dois cliques no título abrem as propriedades; o título
+  e a dimensão se movem separados (o título leva a dimensão, a dimensão anda sozinha).
+- Modelo: `deslocamento_dimensao` (m, em relação ao lugar automático junto do título) no pilar, na viga e na laje, com
+  leitura do arquivo, validação, espelhar/girar como o do título, fora do Copiar propriedades e entre os campos de
+  desenho (não pedem reprocessamento). Na planta, a dimensão continua filha do título; o grip losango à esquerda dela
+  a arrasta (Ctrl no losango volta ao automático), o quadrado do título leva os dois. O título do pavimento ativo
+  escolhe o elemento no clique, no menu e nos dois cliques; o escolhido fica com o título e a dimensão na cor da
+  seleção.
+- Testes: `tests/test_titulo_e_dimensao.py` (deslocamentos impostos à mão, espelho em x = 0, desfazer, Ctrl,
+  realce, clique no título). `test_clique_escolhe_e_vizinho_nao_pega` passou a clicar no furo fora do título da L6
+  (o título agora escolhe a laje). Captura `docs/capturas/J-titulo-dimensao.png`.
+- Revisão (aprovada): o círculo do desnível acompanha a dimensão; teste dos dois cliques no título pelo mouse.
+  Pendências: a dimensão levada para longe não ganha linha de chamada; o Esc da medição 3D e o da janela podem
+  disputar a tecla com um comando ativo na planta e a medição ativa ao mesmo tempo.
+
 ## 10/11/2026 — medição no 3D
 - Pedidos das 01h42 a 01h44: botão Medir na barra do 3D com quatro modos. Distância: do primeiro ponto (vértice ou
   face) ao segundo; com o segundo clique numa face, vale o pé da perpendicular sobre o plano dela (marca "⟂"), e num

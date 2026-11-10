@@ -60,7 +60,7 @@ EDIFICIO = "edificio"     # chave da assinatura dos dados do edifício (ids das 
 FORA_DA_ASSINATURA = {"anotacoes", "folhas", "processamento", "cortes", "desenhos", "eixos"}   # só documentação e desenho (D-16)
 # Campos de desenho guardados nos elementos (posição de título movida no grip, J.1g): também ficam fora das
 # assinaturas do modelo (D-16) e do hash das revisões; as duas usam este mesmo conjunto.
-CAMPOS_DE_DESENHO = {"deslocamento_titulo", "marcas_nivel", "cortes", "desenhos"}    # cortes (J.1c); desenhos: textos e símbolos (J.3h)
+CAMPOS_DE_DESENHO = {"deslocamento_titulo", "deslocamento_dimensao", "marcas_nivel", "cortes", "desenhos"}    # cortes (J.1c); desenhos: textos e símbolos (J.3h)
 
 
 def sem_desenho(dados: dict) -> dict:

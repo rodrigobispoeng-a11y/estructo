@@ -102,6 +102,9 @@ class Pilar:
     pe_direito_duplo: bool = False
     # m, deslocamento do título em relação à posição automática (grip, PLA-37); None = automática
     deslocamento_titulo: tuple[float, float] | None = None
+    # m, deslocamento da dimensão (seção) em relação ao lugar automático junto do título; o título leva a dimensão
+    # junto (pedido de 10/11/2026); None = automática
+    deslocamento_dimensao: tuple[float, float] | None = None
     revisao: int = 0                       # revisão do elemento (H.1); avançada pelo histórico no H.4
     # H.3: exceções por ocorrência do pavimento tipo: "pavimento_id#n" → {campo: valor}
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -148,6 +151,9 @@ class Viga:
     apoios: list[str] = field(default_factory=list)
     # m, deslocamento do título na planta em relação à posição automática (grip, pedido de 09/11/2026); None = automática
     deslocamento_titulo: tuple[float, float] | None = None
+    # m, deslocamento da dimensão (seção) em relação ao lugar automático junto do título; o título leva a dimensão
+    # junto (pedido de 10/11/2026); None = automática
+    deslocamento_dimensao: tuple[float, float] | None = None
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -166,6 +172,9 @@ class Laje:
     vigas_contorno: list[str] = field(default_factory=list)                # IDs das vigas da planta
     # m, deslocamento do título em relação ao centroide (grip, PLA-37); None = automática
     deslocamento_titulo: tuple[float, float] | None = None
+    # m, deslocamento da dimensão (seção) em relação ao lugar automático junto do título; o título leva a dimensão
+    # junto (pedido de 10/11/2026); None = automática
+    deslocamento_dimensao: tuple[float, float] | None = None
     # J.3c (pedido de 09/11/2026 22h21): laje sem contorno fechado (uma viga do contorno apagada): o contorno fica vazio
     # e só o título fica, neste ponto (m), em vermelho, até outra viga ou um fechamento de bordo fechar o painel
     ponto_titulo: tuple[float, float] | None = None
@@ -353,8 +362,9 @@ def construir_pilar(dados: dict[str, Any], construir) -> Pilar:
     """`construir(classe, dados, caminho)` é o construtor estrito do formato (campos conhecidos)."""
     bruto = dict(dados)
     bruto["lances"] = [construir(LancePilar, lc, f"lances[{k}]") for k, lc in enumerate(bruto.get("lances", []))]
-    if isinstance(bruto.get("deslocamento_titulo"), list) and len(bruto["deslocamento_titulo"]) == 2:
-        bruto["deslocamento_titulo"] = tuple(bruto["deslocamento_titulo"])
+    for campo in ("deslocamento_titulo", "deslocamento_dimensao"):
+        if isinstance(bruto.get(campo), list) and len(bruto[campo]) == 2:
+            bruto[campo] = tuple(bruto[campo])
     return construir(Pilar, bruto, "pilar")
 
 
@@ -376,8 +386,9 @@ def _geometria_do_arquivo(bruto: dict[str, Any]) -> dict[str, Any]:
             bruto[campo] = _pontos_do_arquivo(bruto[campo])
     if isinstance(bruto.get("furos"), list):
         bruto["furos"] = [_pontos_do_arquivo(f) for f in bruto["furos"]]
-    if isinstance(bruto.get("deslocamento_titulo"), list) and len(bruto["deslocamento_titulo"]) == 2:
-        bruto["deslocamento_titulo"] = tuple(bruto["deslocamento_titulo"])
+    for campo in ("deslocamento_titulo", "deslocamento_dimensao"):
+        if isinstance(bruto.get(campo), list) and len(bruto[campo]) == 2:
+            bruto[campo] = tuple(bruto[campo])
     if isinstance(bruto.get("excecoes"), dict):
         bruto["excecoes"] = {k: _geometria_do_arquivo(v) for k, v in bruto["excecoes"].items()}
     return bruto
@@ -389,7 +400,7 @@ def construir_viga(dados: dict[str, Any], construir) -> Viga:
 
 def construir_laje(dados: dict[str, Any], construir) -> Laje:
     bruto = _geometria_do_arquivo(dados)
-    for campo in ("ponto_titulo", "deslocamento_titulo"):
+    for campo in ("ponto_titulo", "deslocamento_titulo", "deslocamento_dimensao"):
         if isinstance(bruto, dict) and isinstance(bruto.get(campo), list) and len(bruto[campo]) == 2:
             bruto[campo] = tuple(bruto[campo])
     if isinstance(bruto, dict) and isinstance(bruto.get("marcas_nivel"), list):
@@ -557,6 +568,9 @@ def problemas_do_titulo(elemento, base: str, nome: str) -> list:
     d = getattr(elemento, "deslocamento_titulo", None)
     if d is not None and not (isinstance(d, (tuple, list)) and len(d) == 2 and all(_finito(c) for c in d)):
         return [Problema(ERRO, f"{base}.deslocamento_titulo", f"{nome}: deslocamento do título inválido.")]
+    d = getattr(elemento, "deslocamento_dimensao", None)
+    if d is not None and not (isinstance(d, (tuple, list)) and len(d) == 2 and all(_finito(c) for c in d)):
+        return [Problema(ERRO, f"{base}.deslocamento_dimensao", f"{nome}: deslocamento da dimensão inválido.")]
     m = getattr(elemento, "marcas_nivel", None)
     if m is not None and not _pontos_validos(m):
         return [Problema(ERRO, f"{base}.marcas_nivel", f"{nome}: marcas de nível inválidas.")]
@@ -571,6 +585,9 @@ def validar_geometria_viga(viga: Viga, base: str) -> list:
     d = viga.deslocamento_titulo
     if d is not None and not (isinstance(d, (tuple, list)) and len(d) == 2 and all(_finito(c) for c in d)):
         return [Problema(ERRO, f"{base}.deslocamento_titulo", f"{nome}: deslocamento do título inválido.")]
+    d = viga.deslocamento_dimensao
+    if d is not None and not (isinstance(d, (tuple, list)) and len(d) == 2 and all(_finito(c) for c in d)):
+        return [Problema(ERRO, f"{base}.deslocamento_dimensao", f"{nome}: deslocamento da dimensão inválido.")]
     if not viga.pontos:      # vigas criadas pelo painel antes do lançamento gráfico (G05A)
         return [Problema(AVISO, f"{base}.pontos", f"{nome}: sem eixo em planta (lançamento gráfico pendente).")]
     return [Problema(ERRO, f"{base}.pontos", f"{nome}: {m}.") for m in pg.problemas_polilinha(viga.pontos)]

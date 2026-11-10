@@ -351,6 +351,7 @@ class VistaPlanta(QWidget):
     lajeLancada = Signal(object, object)      # J.2e: contorno do vazio e posição do título (m)
     lancamentoEncerrado = Signal()            # J.2: Esc ou Selecionar saiu do lançamento
     moverPedido = Signal(object, object)      # J.2d: ponto base e destino (m) do Mover da seleção
+    estenderPedido = Signal(object, object, object)   # 10/11/2026: ponto base, destino e caixa de cruzamento (m)
     copiaBase = Signal(object)                # J.2d (PLA-41): ponto base do Copiar (Ctrl+Shift+C)
     colarPedido = Signal(object)              # J.2d (PLA-41): ponto onde vai o ponto base da cópia (Ctrl+V)
     textoComando = Signal(str)                # J.2d: letra digitada na planta vai para a linha de comando (M+Enter)
@@ -379,6 +380,15 @@ class VistaPlanta(QWidget):
         self.grip.setZValue(Z_MARCADOR)
         self.grip.setData(1, "grip")
         self.grip.setVisible(False)
+        # grip da dimensão (pedido de 10/11/2026): leva só a seção; o do título leva os dois. Losango, para não confundir
+        self.grip_dim = QGraphicsRectItem(-GRIP_PX / 2, -GRIP_PX / 2, GRIP_PX, GRIP_PX)
+        self.grip_dim.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+        self.grip_dim.setRotation(45)
+        self.grip_dim.setZValue(Z_MARCADOR)
+        self.grip_dim.setData(1, "grip")
+        self.grip_dim.setVisible(False)
+        self.rotulos_dim: dict[str, tuple] = {}       # dimensão de cada elemento do ativo: (texto, linha de cima ou None)
+        self.partes_rotulo: dict[str, list] = {}      # textos do título e da dimensão com o pincel de antes (seleção)
         self.base: tuple[float, float] | None = None       # ponto base do comando (Medir; lançamentos no J.2)
         self.comando: str | None = None
         self.base2: tuple[float, float] | None = None      # segunda ponta do corte, à espera da profundidade
@@ -445,6 +455,18 @@ class VistaPlanta(QWidget):
         self.botao_corte.setMenu(menu_corte)
         self.botao_corte.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
         self.barra.addWidget(self.botao_corte)
+        # forma da abertura e do fechamento de bordo (pedido de 10/11/2026 00h14): retângulo por dois cantos, círculo
+        # por centro e raio, ou polígono por cliques
+        self.combo_forma = QComboBox()
+        self.combo_forma.setObjectName("plantaForma")
+        for texto, valor in (("Retangular", "Retangular"), ("Circular", "Circular"), ("Poligonal (cliques)", "Poligonal")):
+            self.combo_forma.addItem(texto, valor)
+        self.combo_forma.setToolTip("Retangular: dois cantos opostos. Circular: centro e um ponto do círculo (o raio "
+                                    "pode ser digitado). Poligonal: um clique por vértice, Enter conclui")
+        self.combo_forma.currentIndexChanged.connect(self._forma_escolhida)
+        self.acao_forma = self.barra.addWidget(self.combo_forma)
+        self.acao_forma.setVisible(False)
+        self.formas_por_comando = {"abertura": "Retangular", "bordo": "Poligonal"}
         self.barra.addSeparator()
         self.entrada = QLineEdit()
         self.entrada.setObjectName("plantaEntrada")
@@ -585,6 +607,8 @@ class VistaPlanta(QWidget):
         self.vazio_escolhido = None                   # J.2e: painel vazio escolhido para a laje
         self.fase_laje = "vazio"                      # J.2e: "vazio" (escolher) ou "titulo" (posicionar o título)
         self.moveis: list = []                        # J.2d: contornos que acompanham o cursor (Mover, Colar)
+        self.caixa_cruzamento: tuple | None = None    # Estender: a última caixa da direita para a esquerda (m)
+        self.ids_da_caixa: frozenset = frozenset()    # o que essa caixa pegou: outra seleção invalida a caixa
         self.base_moveis: tuple[float, float] | None = None
         self._escala = 40.0
         self.escala_vista = pl.ESCALA_VISTA_PADRAO     # N de 1:N: tamanho das anotações (hipótese D-32)
@@ -642,13 +666,15 @@ class VistaPlanta(QWidget):
 
     def redesenhar(self) -> None:
         for item in (self.marcador, self.elastico, self.previa, self.previa_faixa, self.previa_texto, self.grip,
-                     self.caixa_selecao,
+                     self.grip_dim, self.caixa_selecao,
                      self.leitura):
             if item.scene() is not None:
                 self.cena.removeItem(item)
         self.cena.clear()
         self.itens = {}
         self.rotulos = {}
+        self.rotulos_dim = {}
+        self.partes_rotulo = {}
         self.marcas_nivel_itens = {}
         self._arrasto_rotulo = None
         self._arrasto_corte = None
@@ -683,6 +709,7 @@ class VistaPlanta(QWidget):
         self.cena.addItem(self.previa_faixa)
         self.cena.addItem(self.previa_texto)
         self.cena.addItem(self.grip)
+        self.cena.addItem(self.grip_dim)
         self.cena.addItem(self.caixa_selecao)
         self.cena.addItem(self.leitura)
         self._estilo_selecao()
@@ -1148,6 +1175,7 @@ class VistaPlanta(QWidget):
         titulo.setZValue(Z_ROTULO)
         lt, at = titulo.boundingRect().width(), titulo.boundingRect().height()
         largura = lt
+        dim = sup = None
         if dupla and f.dimensao:
             dim = QGraphicsSimpleTextItem(f.dimensao, titulo)
             dim.setVisible(self._texto_no_modelo("secoes"))   # "Seções junto do título" do modelo (10/11/2026)
@@ -1162,13 +1190,16 @@ class VistaPlanta(QWidget):
             else:
                 dim.setPos(0, at - 2)                    # na linha de baixo
                 if f.dimensao_superior:                 # variação de seção: a de cima numa terceira linha
-                    sup = QGraphicsSimpleTextItem(f.dimensao_superior, titulo)
+                    sup = QGraphicsSimpleTextItem(f.dimensao_superior, titulo)   # acompanha a dimensão
                     sup.setFont(fonte)
                     sup.setBrush(QColor(cores["dim_pilar"]))
                     sup.setPos(0, at - 2 + ad)
                     sup.setData(1, "rotulo")
                     sup.setVisible(dim.isVisible())
             dim.setData(1, "rotulo")
+            dim.setData(6, QPointF(dim.pos()))           # lugar automático (grip da dimensão e Ctrl)
+            if sup is not None:
+                sup.setData(6, QPointF(sup.pos()))
             y = at - 2 + ad
             if f.tipo == "Laje" and f.desnivel is not None:     # desnível no círculo, embaixo do h
                 y += 4 + self._circulo_desnivel(titulo, f.desnivel, fonte, 0.0, y + 4 + (ad / 2 + 3))
@@ -1211,15 +1242,38 @@ class VistaPlanta(QWidget):
         titulo.setPos(*f.posicao_rotulo)
         titulo.setData(1, "rotulo")
         titulo.setData(3, f.angulo_rotulo)
-        if f.sem_contorno and f.camada == "ativo":     # J.3c: título vermelho, escolhido pelo clique nele
+        if dim is not None and f.deslocamento_dimensao is not None:   # dimensão levada pelo grip dela (10/11/2026)
+            self._colocar_dimensao(titulo, dim, sup, f.deslocamento_dimensao)
+        if f.sem_contorno and f.camada == "ativo":     # J.3c: título vermelho
             for parte in (titulo, *titulo.childItems()):
                 if isinstance(parte, QGraphicsSimpleTextItem):
                     parte.setBrush(QColor(CORES.vermelho))
+        if f.camada == "ativo":                         # o clique (e os dois cliques) no título escolhe o elemento
             titulo.setData(4, f.elemento_id)
         self.cena.addItem(titulo)
         self._linha_de_chamada(f, titulo)
         if f.camada == "ativo":
             self.rotulos[f.elemento_id] = titulo
+            if dim is not None:
+                self.rotulos_dim[f.elemento_id] = (dim, sup)
+            self.partes_rotulo[f.elemento_id] = [(parte, parte.brush()) for parte in (titulo, *titulo.childItems())
+                                                 if isinstance(parte, QGraphicsSimpleTextItem)]
+
+    @staticmethod
+    def _colocar_dimensao(titulo, dim, sup, deslocamento) -> None:
+        """Leva a dimensão (e a linha de cima da variação de seção) ao lugar automático mais o deslocamento (m, no
+        modelo). A dimensão é filha do título: mover o título a leva junto."""
+        auto = dim.data(6)                                # lugar automático (no título), gravado no _rotular
+        alvo = titulo.mapFromScene(titulo.mapToScene(auto) + QPointF(*deslocamento))
+        delta = alvo - auto
+        dim.setPos(auto + delta)
+        if sup is not None:
+            sup.setPos(sup.data(6) + delta)
+        for parte in titulo.childItems():               # o círculo do desnível fica junto da seção (revisão, 10/11)
+            if parte.data(1) in ("desnivel", "circulo_desnivel"):
+                if parte.data(6) is None:
+                    parte.setData(6, QPointF(parte.pos()))
+                parte.setPos(parte.data(6) + delta)
 
 
     def _linha_de_chamada(self, f: pl.Figura, titulo=None) -> None:
@@ -1280,6 +1334,10 @@ class VistaPlanta(QWidget):
     def _estilo_selecao(self) -> None:
         cores = self.cores
         cor_selecao = QColor(CORES.selecao_vista)
+        for ident, partes in getattr(self, "partes_rotulo", {}).items():   # título e dimensão do escolhido (10/11/2026)
+            escolhido = ident in self.selecao
+            for parte, pincel in partes:
+                parte.setBrush(QBrush(cor_selecao) if escolhido else pincel)
         for ident, marca in getattr(self, "marcas_nivel_itens", {}).items():   # marcas de nível da laje
             escolhida = ident in self.selecao
             caneta = QPen(cor_selecao if escolhida else QColor(cores["nivel"]), 2.0 if escolhida else 1.0)
@@ -1790,21 +1848,56 @@ class VistaPlanta(QWidget):
             caneta.setCosmetic(True)
             self.grip.setPen(caneta)
             self.grip.setBrush(QColor(CORES.selecao_vista).lighter(160))
+        dim = self._dimensao_do_grip(ident)
+        self.grip_dim.setVisible(dim is not None)
+        if dim is not None:
+            self.grip_dim.setPos(self._ponto_do_grip_dim(dim[0]))
+            self.grip_dim.setPen(self.grip.pen())
+            self.grip_dim.setBrush(self.grip.brush())
 
-    def no_grip(self, pos) -> bool:
-        if not self.grip.isVisible():
+    def _dimensao_do_grip(self, ident: str | None):
+        """(texto, linha de cima) da dimensão visível do elemento com grip; None se não há."""
+        if ident is None or ident not in self.rotulos_dim:
+            return None
+        dim = self.rotulos_dim[ident]
+        return dim if dim[0].isVisible() else None
+
+    @staticmethod
+    def _ponto_do_grip_dim(dim) -> QPointF:
+        r = dim.boundingRect()
+        return dim.mapToScene(QPointF(r.left() - r.height() / 2, r.center().y()))   # à esquerda, sem cobrir o texto
+
+    def _no_grip(self, grip, pos) -> bool:
+        if not grip.isVisible():
             return False
-        p = self.canvas.mapFromScene(self.grip.pos())
+        p = self.canvas.mapFromScene(grip.pos())
         folga = GRIP_PX / 2 + 2
         return abs(pos.x() - p.x()) <= folga and abs(pos.y() - p.y()) <= folga
 
+    def no_grip(self, pos) -> bool:
+        return self._no_grip(self.grip, pos)
+
+    def no_grip_dim(self, pos) -> bool:
+        return self._no_grip(self.grip_dim, pos)
+
     def pegar_grip(self, pos, restaurar: bool = False) -> bool:
-        """Clique no grip: começa a arrastar o título; com Ctrl, volta o título à posição automática."""
-        if not self.no_grip(pos):
+        """Clique no grip: começa a arrastar o título (a dimensão vai junto); no losango da dimensão, só ela. Com
+        Ctrl, volta à posição automática."""
+        no_titulo = self.no_grip(pos)
+        if not no_titulo and not self.no_grip_dim(pos):
             return False
         ident = self.elemento_do_grip()
+        el = self._elemento_do_titulo(ident)
+        if not no_titulo:                                  # grip da dimensão (pedido de 10/11/2026)
+            if restaurar:
+                if el is not None and el.deslocamento_dimensao is not None:
+                    self.rotuloMovido.emit(ident + pl.SUFIXO_DIMENSAO, None)
+                return True
+            antes = el.deslocamento_dimensao if el is not None and el.deslocamento_dimensao else (0.0, 0.0)
+            self._arrasto_rotulo = (ident + pl.SUFIXO_DIMENSAO, self._modelo_no_pixel(float(pos.x()), float(pos.y())),
+                                    tuple(antes))
+            return True
         if restaurar:
-            el = self._elemento_do_titulo(ident)
             if el is not None and el.deslocamento_titulo is not None:   # já automático: nada a desfazer
                 self.rotuloMovido.emit(ident, None)
             return True
@@ -1816,8 +1909,17 @@ class VistaPlanta(QWidget):
         ident, inicio, origem = self._arrasto_rotulo
         p = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
         novo = QPointF(origem[0] + p[0] - inicio[0], origem[1] + p[1] - inicio[1])
+        dono = pl.elemento_da_dimensao(ident)
+        if dono is not None:                               # só a dimensão anda, dentro do título
+            dim, sup = self.rotulos_dim[dono]
+            self._colocar_dimensao(self.rotulos[dono], dim, sup, (novo.x(), novo.y()))
+            self.grip_dim.setPos(self._ponto_do_grip_dim(dim))
+            return
         self.rotulos[ident].setPos(novo)
         self.grip.setPos(novo)
+        dim = self._dimensao_do_grip(ident)
+        if dim is not None:
+            self.grip_dim.setPos(self._ponto_do_grip_dim(dim[0]))
 
     def soltar_rotulo(self, pos) -> None:
         """Fim do arrasto: o deslocamento novo (o antigo mais o arrasto) vai para o modelo (comando que se desfaz)."""
@@ -1830,8 +1932,11 @@ class VistaPlanta(QWidget):
         dx, dy = p[0] - inicio[0], p[1] - inicio[1]
         if math.hypot(dx, dy) * self._escala < 1.0:       # menos de 1 px: foi só um clique
             return
-        el = self._elemento_do_titulo(ident)
-        antes = el.deslocamento_titulo if el is not None and el.deslocamento_titulo else (0.0, 0.0)
+        dono = pl.elemento_da_dimensao(ident)
+        el = self._elemento_do_titulo(dono or ident)
+        campo = "deslocamento_dimensao" if dono is not None else "deslocamento_titulo"
+        antes = getattr(el, campo, None) if el is not None else None
+        antes = antes or (0.0, 0.0)
         self.rotuloMovido.emit(ident, (antes[0] + dx, antes[1] + dy))
 
     def _elemento_do_titulo(self, ident: str):
@@ -2191,6 +2296,16 @@ class VistaPlanta(QWidget):
                     self.corteDesenhado.emit(a, b, self.tipo_corte, h)
         elif self.comando == "pilar":
             self.elementoLancado.emit("Pilar", [ponto])
+        elif self.comando in ("bordo", "abertura") and self.forma_lancamento() != "Poligonal":
+            if self.base is None:                       # 10/11/2026: primeiro canto ou centro
+                self.pontos_viga, self.base = [ponto], ponto
+            else:
+                forma = self._forma_ate(ponto)
+                if forma is None:
+                    return True                         # sem área: espera outro ponto
+                pontos = list(forma.pontos) + ([forma.pontos[0]] if self.comando == "bordo" else [])
+                self.pontos_viga, self.base = [], None
+                self.elementoLancado.emit({"bordo": "Bordo", "abertura": "Abertura"}[self.comando], pontos)
         elif self.comando in ("viga", "bordo", "abertura"):        # PLA-39: cada clique é um vértice; Enter ou direito conclui
             if not self.pontos_viga or math.dist(self.pontos_viga[-1], ponto) > 1e-6:
                 self.pontos_viga.append(ponto)
@@ -2219,6 +2334,15 @@ class VistaPlanta(QWidget):
                 a = self.base
                 self.ativar_selecionar()
                 self.moverPedido.emit(a, ponto)
+                return
+        elif self.comando == "estender":                # 10/11/2026: ponto base e destino, como o Mover
+            if self.base is None:
+                self.base = self.base_moveis = ponto
+            else:
+                a, caixa = self.base, self.caixa_cruzamento
+                self.caixa_cruzamento = None            # repetir pede outra caixa (os vértices já saíram dela)
+                self.ativar_selecionar()
+                self.estenderPedido.emit(a, ponto, caixa)
                 return
         elif self.comando == "linha":                   # linhas de construção encadeadas
             if self.base is not None and math.dist(self.base, ponto) > 1e-9:
@@ -2367,7 +2491,7 @@ class VistaPlanta(QWidget):
             self.base = self.base2 = None
             self.pontos_viga = []
             self.cliques_forma = []
-            if self.comando == "mover":
+            if self.comando in ("mover", "estender"):
                 self.base_moveis = None                 # a prévia espera o novo ponto base
         elif self.comando is not None:
             self.ativar_selecionar()
@@ -2385,6 +2509,7 @@ class VistaPlanta(QWidget):
             if botao.isChecked():
                 botao.setChecked(False)
         lancando = self.lancamento is not None
+        self.acao_forma.setVisible(False)
         self.comando = None
         self.lancamento = None
         self.pontos_viga = []
@@ -2409,6 +2534,12 @@ class VistaPlanta(QWidget):
         self.comando = {"Pilar": "pilar", "Viga": "viga", "Laje": "laje", "Bordo": "bordo", "Abertura": "abertura"}[tipo]
         self.lancamento = {"tipo": tipo}
         self.pontos_viga = []
+        com_forma = self.comando in self.formas_por_comando
+        if com_forma:
+            self.combo_forma.blockSignals(True)
+            self.combo_forma.setCurrentIndex(self.combo_forma.findData(self.formas_por_comando[self.comando]))
+            self.combo_forma.blockSignals(False)
+        self.acao_forma.setVisible(com_forma)
         self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None
         self.vazio_escolhido, self.fase_laje = None, "vazio"
         self.base = self.base2 = None
@@ -2742,6 +2873,18 @@ class VistaPlanta(QWidget):
         self.moveis, self.base_moveis = self._contornos_da_selecao(), None
         return True
 
+    def iniciar_estender(self) -> bool:
+        """F12 ou S+Enter (pedido de 10/11/2026): com a seleção feita pela caixa da direita para a esquerda, ponto base
+        e destino; os vértices dentro da caixa andam (os pilares inteiros). False sem a caixa de cruzamento."""
+        escolhidos = self.elementos_escolhidos()
+        if not escolhidos or self.caixa_cruzamento is None or not escolhidos <= self.ids_da_caixa:
+            return False                                # sem caixa, ou a seleção mudou por outra via
+        caixa = self.caixa_cruzamento
+        self._iniciar_comando_de_ponto("estender")
+        self.caixa_cruzamento = caixa
+        self.moveis, self.base_moveis = self._contornos_da_selecao(), None
+        return True
+
     def iniciar_mover(self) -> bool:
         """F4 ou M+Enter com seleção: ponto base e destino (snaps, ortogonal, distância digitada); a seleção
         acompanha o cursor depois do ponto base."""
@@ -2784,6 +2927,26 @@ class VistaPlanta(QWidget):
         self._atualizar_marcador()
         return True
 
+    def forma_lancamento(self) -> str:
+        """Forma da abertura ou do fechamento de bordo: "Retangular", "Circular" ou "Poligonal"."""
+        return self.combo_forma.currentData() or "Poligonal"
+
+    def definir_forma(self, forma: str) -> None:
+        self.combo_forma.setCurrentIndex(self.combo_forma.findData(forma))
+
+    def _forma_escolhida(self) -> None:
+        if self.comando in self.formas_por_comando:
+            self.formas_por_comando[self.comando] = self.forma_lancamento()
+            self.pontos_viga, self.base = [], None      # troca de forma recomeça o desenho
+            self._atualizar_marcador()
+            self.canvas.setFocus()
+
+    def _forma_ate(self, ponto):
+        """Retângulo (cantos base e ponto) ou círculo (centro na base, ponto no círculo), como no Desenho (J.3g)."""
+        if self.forma_lancamento() == "Retangular":
+            return fm.retangulo(tuple(self.base), tuple(ponto))
+        return fm.circulo(tuple(self.base), tuple(ponto))
+
     def concluir_viga(self) -> bool:
         """Enter ou botão direito no lançamento da viga: com dois pontos ou mais, lança a viga e segue no comando."""
         if self.comando not in ("viga", "bordo", "abertura"):
@@ -2816,6 +2979,12 @@ class VistaPlanta(QWidget):
                                      op.get("angulo") or 0.0, op.get("insercao") or "Centro")
             caminho.addPolygon(QPolygonF([QPointF(*c) for c in cantos]))
             caminho.closeSubpath()
+        elif (self.comando in ("bordo", "abertura") and self.forma_lancamento() != "Poligonal"
+              and self.base is not None and self.ponto_cursor is not None):
+            forma = self._forma_ate(self.ponto_cursor)
+            if forma is not None:
+                caminho.addPolygon(QPolygonF([QPointF(*q) for q in forma.pontos]))
+                caminho.closeSubpath()
         elif self.comando in ("viga", "bordo") and self.pontos_viga and self.ponto_cursor is not None:
             caminho.moveTo(*self.pontos_viga[0])
             for q in self.pontos_viga[1:] + [self.ponto_cursor]:
@@ -2861,6 +3030,14 @@ class VistaPlanta(QWidget):
             dx, dy = self.ponto_cursor[0] - self.base_moveis[0], self.ponto_cursor[1] - self.base_moveis[1]
             for c in self.moveis:
                 caminho.addPolygon(QPolygonF([QPointF(x + dx, y + dy) for x, y in c]))
+                caminho.closeSubpath()
+        elif self.comando == "estender" and self.base_moveis is not None and self.ponto_cursor is not None:
+            dx, dy = self.ponto_cursor[0] - self.base_moveis[0], self.ponto_cursor[1] - self.base_moveis[1]
+            x0, y0, x1, y1 = self.caixa_cruzamento
+            t = 1e-6                                    # a mesma tolerância do domínio (pg.TOL)
+            for c in self.moveis:                       # só os vértices dentro da caixa andam
+                caminho.addPolygon(QPolygonF([QPointF(x + dx, y + dy) if x0 - t <= x <= x1 + t and y0 - t <= y <= y1 + t
+                                              else QPointF(x, y) for x, y in c]))
                 caminho.closeSubpath()
         self.previa.setPath(caminho)
         self._avisar_previa()
@@ -2962,12 +3139,18 @@ class VistaPlanta(QWidget):
             self._caixa = None
             self.caixa_selecao.setVisible(False)
             if ident or not aditivo:
+                self.caixa_cruzamento = None                # seleção por clique: o Estender pede a caixa de novo
                 self.elementoClicado.emit(ident, aditivo)
             return
         retangulo, janela = self._retangulo_da_caixa(pos)
         self._caixa = None
         self.caixa_selecao.setVisible(False)
-        self.caixaSelecionou.emit(self.elementos_na_caixa(retangulo, janela), aditivo)
+        pegos = self.elementos_na_caixa(retangulo, janela)
+        # Estender: só a caixa de cruzamento sem Ctrl vale (com Ctrl a seleção soma o que outra caixa pegou)
+        self.caixa_cruzamento = None if janela or aditivo else (retangulo.left(), retangulo.top(), retangulo.right(),
+                                                                retangulo.bottom())
+        self.ids_da_caixa = frozenset(pegos)
+        self.caixaSelecionou.emit(pegos, aditivo)
 
     def elementos_na_caixa(self, retangulo: QRectF, janela: bool) -> list[str]:
         """IDs dos elementos do pavimento ativo 100 % dentro (janela) ou cruzados (cruzamento) pela caixa (m)."""

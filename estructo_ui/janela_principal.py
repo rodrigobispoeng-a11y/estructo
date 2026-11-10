@@ -34,6 +34,7 @@ from estructo.modelo import ERRO, Projeto, validar
 from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
 from estructo.modelo.emissao import da_planta
+from estructo.planta import elemento_da_dimensao as pl_elemento_da_dimensao
 from estructo.planta import marca_nivel_do_id as pl_marca_nivel_do_id
 from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
 from estructo_ui.barra_opcoes import INSERCAO_PILAR, OPCOES_DO_COMANDO, REFERENCIAS_VIGA, BarraOpcoes
@@ -103,7 +104,7 @@ AVISO_LAJE_PRESA = "As lajes de contorno por vigas ficaram no lugar: o contorno 
 PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT"}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
 REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar",
-                        "editar.espelhar", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
+                        "editar.espelhar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
                         *(f"desenho.{c}" for c in ANOTACOES_DESENHO)})
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
@@ -799,6 +800,7 @@ class JanelaPrincipal(QMainWindow):
         planta.verticeMovido.connect(lambda ident, k, ponto, p=planta: self._mover_vertice(p, ident, k, ponto))
         planta.fonte_lancamento = self._opcoes_do_lancamento
         planta.moverPedido.connect(lambda a, b, p=planta: self._mover(p, a, b))
+        planta.estenderPedido.connect(lambda a, b, caixa, p=planta: self._estender(p, a, b, caixa))
         planta.copiaBase.connect(lambda ponto, p=planta: self._copia_base(p, ponto))
         planta.colarPedido.connect(lambda ponto, p=planta: self._colar(p, ponto))
         planta.textoComando.connect(self._letra_para_linha)
@@ -893,6 +895,10 @@ class JanelaPrincipal(QMainWindow):
         if marca is not None:                          # marca de nível da laje: o grip leva o arrasto (10/11/2026)
             if deslocamento is not None:
                 self._mover_marca_nivel(planta, marca, deslocamento)
+            return
+        dono = pl_elemento_da_dimensao(ident)
+        if dono is not None:                           # grip da dimensão: só ela anda (10/11/2026)
+            self._executar_dominio(cm.alterar(planta.edificio, dono, deslocamento_dimensao=deslocamento))
             return
         obj = cm.localizar(planta.edificio, ident)[3]
         if getattr(obj, "sem_contorno", False):       # J.3c: laje só com o título: o ponto dele anda
@@ -1463,7 +1469,8 @@ class JanelaPrincipal(QMainWindow):
             return False
         planta.iniciar_lancamento("Bordo")
         self._ultimo_comando = "lajes.bordo"
-        self.statusBar().showMessage("Fechamento de bordo: clique os pontos; botão direito ou Enter conclui", 6000)
+        self.statusBar().showMessage("Fechamento de bordo: escolha a forma na barra da planta (poligonal: clique os pontos e Enter conclui; "
+                                     "retangular: dois cantos; circular: centro e raio)", 6000)
         return True
 
     def iniciar_abertura(self) -> bool:
@@ -1475,7 +1482,8 @@ class JanelaPrincipal(QMainWindow):
             return False
         planta.iniciar_lancamento("Abertura")
         self._ultimo_comando = "modelagem.abertura"
-        self.statusBar().showMessage("Abertura: clique os vértices dentro da laje; botão direito ou Enter fecha", 6000)
+        self.statusBar().showMessage("Abertura: escolha a forma na barra da planta (retangular: dois cantos; circular: centro e "
+                                     "raio; poligonal: clique os vértices e Enter fecha)", 6000)
         return True
 
     def _lancar_abertura(self, pontos) -> bool:
@@ -1826,6 +1834,60 @@ class JanelaPrincipal(QMainWindow):
             return False
         self.statusBar().showMessage("Mover: clique o ponto base e o destino (x;y digitado vale; Esc cancela)", 6000)
         return True
+
+    def estender_selecao(self) -> bool:
+        """F12 ou S+Enter (stretch, pedido de 10/11/2026): com a seleção da caixa da direita para a esquerda, ponto
+        base e destino; os pilares cruzados andam inteiros, vigas, lajes e desenhos esticam pelos vértices na caixa."""
+        planta = self._planta_de_trabalho()
+        if planta is None or not planta.iniciar_estender():
+            self.statusBar().showMessage("Estender: selecione com a caixa da direita para a esquerda (cruzando) e "
+                                         "tecle F12 de novo", 6000)
+            return False
+        self._ultimo_comando = "editar.estender"
+        self.statusBar().showMessage("Estender: clique o ponto base e o destino (x;y digitado vale; Esc cancela)", 6000)
+        return True
+
+    def nascer_morrer(self, janela_pronta=None) -> bool:
+        """Nasce / morre (pedido de 10/11/2026): a janela com o esquema dos pavimentos para escolher graficamente a
+        planta em que os pilares escolhidos nascem e morrem; um Ctrl+Z desfaz todos. `janela_pronta(janela)` é o
+        gancho dos testes (em vez do exec)."""
+        from estructo.modelo import comandos as cm
+        from estructo_ui.janelas.nasce_morre import JanelaNasceMorre
+        e = self._edificio_de_trabalho()
+        pilares = [p for p in (e.pilares if e else ()) if p.id in set(self._ids_do_modelo())]
+        if not pilares:
+            self.statusBar().showMessage("Nasce / morre: escolha um ou mais pilares na planta", 5000)
+            return False
+        diferentes = len({(p.nasce_pavimento_id, p.morre_pavimento_id) for p in pilares}) > 1
+        janela = JanelaNasceMorre(e, [p.nome for p in pilares], pilares[0].nasce_pavimento_id,
+                                  pilares[0].morre_pavimento_id, self, diferentes=diferentes)
+        if not (janela_pronta(janela) if janela_pronta else janela.exec()):
+            return False
+        nasce, morre = janela.escolha()
+        alterados = []
+        for p in pilares:
+            if (p.nasce_pavimento_id, p.morre_pavimento_id) != (nasce, morre):
+                alterados += cm.alterar(e, p.id, nasce_pavimento_id=nasce, morre_pavimento_id=morre).alterados
+        if not alterados:
+            return False
+        nomes = ", ".join(p.nome for p in pilares)
+        return self._executar_dominio(cm.Diferenca(f"Nasce / morre de {nomes}", e.id, alterados=tuple(alterados)))
+
+    def _estender(self, planta, a, b, caixa) -> bool:
+        from estructo.modelo import comandos as cm
+        e = planta.edificio
+        ids = self._ids_do_modelo()
+        if e is None or not ids or caixa is None:
+            return False
+        try:
+            dif = cm.estender(e, ids, caixa, b[0] - a[0], b[1] - a[1], planta.pavimento_ativo or "")
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        if not dif.alterados:
+            self.statusBar().showMessage("Estender: nenhum vértice dentro da caixa", 5000)
+            return False
+        return self._executar_dominio(dif)
 
     def espelhar_selecao(self) -> bool:
         """Espelhar a seleção (09/11/2026 22h34): dois pontos do eixo de simetria, como a Linha; depois a pergunta
@@ -3180,6 +3242,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("modelagem.abertura", self.iniciar_abertura)
         r.definir_acao("editar.copiar", self.copiar_selecao)
         r.definir_acao("editar.espelhar", self.espelhar_selecao)
+        r.definir_acao("editar.estender", self.estender_selecao)
+        r.definir_acao("pilares.nascer_morrer", self.nascer_morrer)
         r.definir_acao("editar.converter", self.converter_elementos)
         r.definir_acao("desenho.linha", self.iniciar_linha)
         for forma in FORMAS_DESENHO:

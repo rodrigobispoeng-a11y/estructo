@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 
+from tests.apoios_de_teste import pilares_em
 from tests.test_cortes_edicao import _janela, _pixel
 
 
@@ -62,6 +63,7 @@ def test_c_fecha_a_linha_e_a_polilinha(qtbot):
 def test_c_na_viga_fecha_com_uma_viga_de_fechamento(qtbot):
     """Revisor M1: o domínio não aceita viga em anel; o C lança a viga aberta e a viga do último ao primeiro ponto."""
     janela, planta, ed, tipo = _janela(qtbot)
+    pilares_em(ed, (40.0, 40.0))                                  # apoio das vigas (C-04, 10/11/2026)
     n = len(tipo.vigas)
     janela.iniciar_comando("modelagem.viga")
     for p in ((40.0, 40.0), (44.0, 40.0), (44.0, 43.0)):

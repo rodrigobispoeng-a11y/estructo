@@ -2545,6 +2545,7 @@ class JanelaPrincipal(QMainWindow):
             editor = EditorEmConstrucao(alvo, self.projeto.modelos_vista if self.projeto else None,
                                         self.arranjo_modelador(), self._fonte_3d)
             editor.elementoClicado.connect(self._ao_clicar_no_3d)
+            editor.propriedadesPedidas.connect(lambda _i: self._mostrar_propriedades())   # dois cliques no elemento
             editor.abrirEmJanela.connect(self.abrir_vista3d_em_janela)
             editor.pedirEstilos.connect(self.editar_estilos_3d)
             editor.plantaCriada.connect(self._ligar_planta)

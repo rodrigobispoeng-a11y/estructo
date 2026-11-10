@@ -11,7 +11,7 @@ import pytest
 from estructo.modelo import Obra, Projeto, adicionar_edificio
 from estructo.modelo import comandos as cmd
 from estructo.modelo import elementos as el
-from tests.test_elementos_fisicos import L, _modelo, _pav, _quadrado
+from tests.test_elementos_fisicos import L, _modelo, _pav, _pilar, _quadrado
 
 
 @pytest.fixture
@@ -166,9 +166,11 @@ def test_sequencia_longa_desfaz_tudo(ctx):
     _, e, h = ctx
     ids = _ids(e)
     tipo = _pav(e, "Tipo")
+    _pilar(e, "P3", "Fundação", "Tipo", 11.5, 11.5)     # apoio da L2 (C-03), dentro dela antes e depois de mover
     antes = copy.deepcopy(e)
+    # cópia 6 m à direita, com a V1' apoiada no P2 (C-02/C-04, 10/11/2026)
     h.executar(cmd.criar(e, el.Laje("L2", contorno=_quadrado(10, 10, 3)), tipo.id))
-    h.executar(cmd.copiar(e, [ids["V1"], ids["V2"]], 0.0, 0.0))
+    h.executar(cmd.copiar(e, [ids["V1"], ids["V2"]], 6.0, 0.0))
     h.executar(cmd.mover(e, [tipo.lajes[1].id], 1.0, 1.0))
     h.executar(cmd.apagar(e, [ids["P2"]], propagar=True))
     h.executar(cmd.alterar(e, ids["P1"], nome="P10"))
@@ -177,7 +179,7 @@ def test_sequencia_longa_desfaz_tudo(ctx):
     assert e == antes
     while h.pode_refazer:
         h.refazer()
-    assert e.pilares[0].nome == "P10" and len(e.pilares) == 1 and len(tipo.vigas) == 4
+    assert e.pilares[0].nome == "P10" and len(e.pilares) == 2 and len(tipo.vigas) == 4
 
 
 def test_ligacao_com_qundostack(qapp, ctx):
@@ -254,16 +256,16 @@ def test_intercalado_com_alterar_valor_no_qundostack(qapp, ctx):
     v1 = _pav(e, "Tipo").vigas[0]
     antes = copy.deepcopy(e)
     pilha = QUndoStack()
-    pilha.push(ComandoDominio(h, cmd.mover(e, [ids["V1"]], 1.0, 0.0)))
+    pilha.push(ComandoDominio(h, cmd.mover(e, [ids["V1"]], 0.05, 0.0)))   # fica no P1 (C-04)
     pilha.push(AlterarValor("b", "v1.b", lambda: v1.b, lambda x: setattr(v1, "b", x), 0.30))
     pilha.push(ComandoDominio(h, cmd.alterar(e, ids["V1"], h=0.80)))
-    assert (v1.pontos[0], v1.b, v1.h) == ((1.0, 0.0), 0.30, 0.80)
+    assert (v1.pontos[0], v1.b, v1.h) == ((0.05, 0.0), 0.30, 0.80)
     while pilha.canUndo():
         pilha.undo()
     assert e == antes
     while pilha.canRedo():
         pilha.redo()
-    assert (v1.pontos[0], v1.b, v1.h) == ((1.0, 0.0), 0.30, 0.80)
+    assert (v1.pontos[0], v1.b, v1.h) == ((0.05, 0.0), 0.30, 0.80)
 
 
 # --- J.1k: copiar/aplicar propriedades e ponto fixo do pilar (PLA-38, PLA-42) ---------------------------------

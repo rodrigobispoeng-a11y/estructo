@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QToolButton
 from estructo.geometria.previa import PREFIXO, solidos_da_previa
 from estructo.modelo import Secao
 from estructo.modelo.catalogo_secoes import nome_da_secao, secao_do_lancamento, secao_igual
+from tests.apoios_de_teste import pilares_em
 from tests.test_lancamento import janela_planta  # noqa: F401  (fixture)
 from tests.test_vista_planta import _pav
 from tools.exemplo_3d import edificio_exemplo
@@ -58,6 +59,7 @@ def test_secao_digitada_entra_no_catalogo_uma_vez(janela_planta):  # noqa: F811
     """MOD-17: sem cadastrar antes, b × h digitados na barra; a seção entra no catálogo no primeiro lançamento e a
     segunda viga igual não duplica; fora do Ctrl+Z do modelo (MOD-21)."""
     janela, planta, ed, tipo = janela_planta
+    pilares_em(ed, (30.0, 40.0), (30.0, 44.0))                   # apoio das vigas (C-04, 10/11/2026)
     janela.iniciar_comando("modelagem.viga")
     barra = janela.barra_opcoes
     assert barra.campos["secao"].valor() == ""                     # projeto sem seções: "Pelas dimensões"
@@ -162,6 +164,7 @@ def test_janela_so_abre_sem_secao_do_tipo(janela_planta, monkeypatch):  # noqa: 
     a "V01 …"), o comando Viga segue direto pela barra, já com essa seção; o Pilar ainda abre (nenhuma "P…")."""
     from estructo_ui.janelas.insercao import JanelaInsercao
     janela, planta, ed, tipo = janela_planta
+    pilares_em(ed, (30.0, 40.0), (30.0, 44.0))                   # apoio das vigas (C-04, 10/11/2026)
     abertas = []
     monkeypatch.setattr(JanelaInsercao, "exec", lambda self: (abertas.append(self.barra.comando), 1)[1])
     janela.iniciar_comando("modelagem.viga")
@@ -184,6 +187,7 @@ def test_botao_direito_ou_enter_repete_o_ultimo_comando(janela_planta, qtbot):  
     from PySide6.QtCore import Qt
     from tests.test_vista_planta import _pixel
     janela, planta, ed, tipo = janela_planta
+    pilares_em(ed, (30.0, 40.0), (30.0, 44.0))                   # apoio das vigas (C-04, 10/11/2026)
     janela.iniciar_comando("modelagem.pilar")
     janela.barra_opcoes.cancelar()
     assert planta.comando is None and not janela.barra_opcoes.ativo

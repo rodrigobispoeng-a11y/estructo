@@ -58,7 +58,7 @@ def test_modos_vistas_e_enquadrar(vista):
     assert vista.ortogonal.text() == "Ortogonal"          # PLA-40: um botão só mostra a projeção atual
     vista.ortogonal.setChecked(False)
     assert not vista.renderer.camera().ortogonal and vista.ortogonal.text() == "Perspectiva"
-    vista.botoes["iso"].click()
+    vista.vista_padrao("iso")
     assert not vista.renderer.camera().ortogonal
 
 
@@ -69,7 +69,7 @@ def test_barra_agrupada(vista):
     textos = [b.text() for b in vista.barra.findChildren(QToolButton)]
     for solto in ("Ocultar", "Isolar", "Mostrar tudo", "Transparência", "Cor", "Plano de corte", "Caixa de corte"):
         assert solto not in textos
-    assert {"Isométrica", "Enquadrar", "Perspectiva", "Visibilidade", "Estilos", "Corte"} <= set(textos)
+    assert {"Enquadrar", "Perspectiva", "Visibilidade", "Estilos", "Corte"} <= set(textos)     # sem Isométrica (10/11/2026)
     vis = [a.text() for a in vista.visibilidade.menu().actions()]
     assert vis == ["Ocultar", "Isolar", "Mostrar tudo", "Transparência", "Cor"]
     assert [a.text() for a in vista.corte.menu().actions()] == ["Plano de corte", "Caixa de corte", "Corte da planta"]
@@ -507,6 +507,12 @@ def test_orbita_limita_a_elevacao_e_sai_do_topo_sem_pulo():
 
 
 def test_barra_3d_sem_botoes_das_vistas_do_eixo(qtbot):
-    """PLA-44: só a Isométrica fica na barra; as vistas ortogonais vêm do eixo de orientação no canto."""
+    """PLA-44: as vistas vêm do eixo de orientação no canto; desde 10/11/2026 nem a Isométrica fica na barra (pedido do
+    Eng. Rodrigo: sobra ao lado do botão Perspectiva/Ortogonal)."""
     from estructo_ui.vista3d.widget import ROTULOS_VISTAS
-    assert [c for c, _ in ROTULOS_VISTAS] == ["iso"]
+    assert ROTULOS_VISTAS == ()
+
+
+def test_sem_botao_isometrica_na_barra(vista):
+    from PySide6.QtWidgets import QToolButton
+    assert "Isométrica" not in [b.text() for b in vista.barra.findChildren(QToolButton)]

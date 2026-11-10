@@ -130,7 +130,7 @@ def test_numero_igual_e_ordem_das_listas_nao_mudam_o_hash(ctx):
 def test_criado_e_propagado_ganham_a_revisao(ctx):
     from estructo.modelo import elementos as el
     proj, e, h, tipo = ctx
-    nova = el.Viga("V9", pontos=[(0.0, 5.0), (2.0, 5.0)])
+    nova = el.Viga("V9", pontos=[(0.0, 0.0), (0.0, -2.0)])          # nasce no P1 (C-04)
     h.executar(cmd.criar(e, nova, tipo.id))
     assert nova.revisao == proj.revisao
     r = proj.revisao

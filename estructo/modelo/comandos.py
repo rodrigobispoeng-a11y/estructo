@@ -592,9 +592,13 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
 
 # --- histórico transacional --------------------------------------------------------------------
 def _erros(projeto) -> Counter:
-    """Mensagens de erro contadas (o caminho tem índices, que mudam ao apagar; a mensagem não)."""
+    """Erros contados pela chave estável (IDs, quando o problema tem; senão a mensagem). O caminho tem índices, que
+    mudam ao apagar; a mensagem com o nome mudaria ao renomear (revisão de 10/11/2026, m1)."""
     from estructo.modelo import ERRO, validar
-    return Counter(p.mensagem for p in validar(projeto) if p.severidade == ERRO)
+    erros = [p for p in validar(projeto) if p.severidade == ERRO]
+    contagem = Counter(p.chave or p.mensagem for p in erros)
+    contagem.mensagens = {p.chave or p.mensagem: p.mensagem for p in erros}   # para o texto da recusa
+    return contagem
 
 
 class Historico:
@@ -628,7 +632,8 @@ class Historico:
         try:
             antes = _erros(self.projeto)
             aplicar(edificio, dif)
-            novos = sorted((_erros(self.projeto) - antes).elements())
+            depois = _erros(self.projeto)
+            novos = sorted(depois.mensagens[k] for k in (depois - antes).elements())
         except Exception as erro:  # noqa: BLE001 (rollback de qualquer falha)
             _restaurar(edificio, instantaneo)
             if isinstance(erro, ComandoRecusado):

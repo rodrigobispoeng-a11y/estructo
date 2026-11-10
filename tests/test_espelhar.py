@@ -54,6 +54,7 @@ def test_copia_espelhada_mantem_os_originais_e_espelha_laje_e_viga():
     projeto, ed, tipo, hist = _modelo()
     l1 = next(lj for lj in tipo.lajes if lj.nome == "L1")
     v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    tipo.vigas.remove(next(v for v in tipo.vigas if v.nome == "V4"))   # a V1' cairia sobre a V4 (C-02, 10/11/2026)
     nl, nv = len(tipo.lajes), len(tipo.vigas)
     hist.executar(cm.espelhar(ed, [l1.id, v1.id], (0.0, 0.0), (5.0, 5.0)))
     assert len(tipo.lajes) == nl + 1 and len(tipo.vigas) == nv + 1
@@ -80,38 +81,38 @@ def test_espelhar_na_planta_pergunta_e_linha_temporaria(qtbot):
     n = len(ed.pilares)
     # Linha: dois trechos encadeados
     assert janela.registro.executar("desenho.linha") is not False and planta.comando == "linha"
-    for p in ((7.0, -1.0), (7.0, 11.0), (8.0, 11.0)):
+    for p in ((8.0, -1.0), (8.0, 11.0), (9.0, 11.0)):
         planta.ponto_escolhido(p)
-    assert planta.linhas_temporarias == [((7.0, -1.0), (7.0, 11.0)), ((7.0, 11.0), (8.0, 11.0))]
-    assert (7.0, -1.0) in planta.referencias.pontos       # dão snap
+    assert planta.linhas_temporarias == [((8.0, -1.0), (8.0, 11.0)), ((8.0, 11.0), (9.0, 11.0))]
+    assert (8.0, -1.0) in planta.referencias.pontos       # dão snap
     planta.cancelar()
     planta.cancelar()
     assert planta.comando is None and planta.linhas_temporarias    # sair da Linha não apaga as linhas
-    # Espelhar P1 pela linha x = 7, mantendo o original: cópia em (14; 0)
+    # Espelhar P1 pela linha x = 8 (não 7: a cópia cairia sobre o P4, C-01), mantendo o original: cópia em (16; 0)
     janela._selecionar_do_3d(frozenset({p1.id}))
     janela.perguntar_apagar_originais = lambda: False
     assert janela.espelhar_selecao() and planta.comando == "espelhar"
-    planta.ponto_escolhido((7.0, -1.0))
-    planta.ponto_escolhido((7.0, 11.0))
-    assert len(ed.pilares) == n + 1 and (ed.pilares[-1].x, ed.pilares[-1].y) == pytest.approx((14.0, 0.0))
+    planta.ponto_escolhido((8.0, -1.0))
+    planta.ponto_escolhido((8.0, 11.0))
+    assert len(ed.pilares) == n + 1 and (ed.pilares[-1].x, ed.pilares[-1].y) == pytest.approx((16.0, 0.0))
     assert (p1.x, p1.y) == (0.0, 0.0)
     assert planta.linhas_temporarias == []               # o Espelhar terminou: as linhas sumiram
     janela.pilha_desfazer.undo()
     assert len(ed.pilares) == n
-    # apagando os originais: o próprio P1 vai para (14; 0); cancelar não faz nada
+    # apagando os originais: o próprio P1 vai para (16; 0); cancelar não faz nada
     janela._selecionar_do_3d(frozenset({p1.id}))
     janela.perguntar_apagar_originais = lambda: None
     janela.espelhar_selecao()
-    planta.ponto_escolhido((7.0, -1.0))
-    planta.ponto_escolhido((7.0, 11.0))
+    planta.ponto_escolhido((8.0, -1.0))
+    planta.ponto_escolhido((8.0, 11.0))
     assert (p1.x, p1.y) == (0.0, 0.0)
     janela._selecionar_do_3d(frozenset({p1.id}))
     janela.perguntar_apagar_originais = lambda: True
     janela.espelhar_selecao()
-    planta.ponto_escolhido((7.0, -1.0))
-    planta.ponto_escolhido((7.0, 11.0))
+    planta.ponto_escolhido((8.0, -1.0))
+    planta.ponto_escolhido((8.0, 11.0))
     p1 = next(p for p in ed.pilares if p.nome == "P1")
-    assert (p1.x, p1.y) == pytest.approx((14.0, 0.0)) and len(ed.pilares) == n
+    assert (p1.x, p1.y) == pytest.approx((16.0, 0.0)) and len(ed.pilares) == n
     # zoom apaga as linhas
     janela.registro.executar("desenho.linha")
     planta.ponto_escolhido((0.0, 0.0))

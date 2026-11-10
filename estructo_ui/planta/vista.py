@@ -277,6 +277,9 @@ class _Canvas(QGraphicsView):
     def mouseDoubleClickEvent(self, evento) -> None:  # noqa: N802
         if evento.button() == Qt.MouseButton.MiddleButton:
             self.dona.enquadrar()
+        elif evento.button() == Qt.MouseButton.LeftButton and self.dona.comando is None:
+            # pedido de 10/11/2026: dois cliques no vazio maximizam a vista; num elemento, abrem as propriedades
+            self.dona.duploClique.emit(self.dona.elemento_em(evento.position()))
         evento.accept()
 
     def keyPressEvent(self, evento) -> None:  # noqa: N802
@@ -335,6 +338,7 @@ class VistaPlanta(QWidget):
     elementoLancado = Signal(str, object)     # J.2: "Pilar" com [ponto] ou "Viga" com os pontos do eixo (m)
     teclaLancamento = Signal(str)             # J.2: F2 (ponto de inserção ou alinhamento) e F4 (gira o pilar 90°)
     encontroClicado = Signal(object, str, str)   # J.2c: (ponto, id_a, id_b) do encontro de vigas escolhido
+    duploClique = Signal(str)                 # 10/11/2026: dois cliques sem comando: ID do elemento ("" = vazio)
     repetirPedido = Signal()                  # PLA-50: botão direito (sem seleção) ou Enter sem comando: repete o último
     previaMudou = Signal(object)              # J.2g: (tipo, pontos) do elemento em lançamento, ou None (prévia no 3D)
     lajeLancada = Signal(object, object)      # J.2e: contorno do vazio e posição do título (m)
@@ -539,6 +543,10 @@ class VistaPlanta(QWidget):
         self.previa.setZValue(Z_MARCADOR)
         self.previa.setData(1, "previa")
         self.previa.setVisible(False)
+        self.previa_faixa = QGraphicsPathItem()       # 10/11/2026: faixa transparente da viga em lançamento
+        self.previa_faixa.setZValue(Z_MARCADOR - 0.5)
+        self.previa_faixa.setData(1, "previa_faixa")
+        self.previa_faixa.setVisible(False)
         self.previa_texto = QGraphicsSimpleTextItem()  # J.2e: "h=12" da laje junto do cursor
         self.previa_texto.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
         # pedido de 09/11/2026 22h32: DIST, DX, DY e ANG junto ao ponteiro, do ponto de referência ao cursor
@@ -579,7 +587,13 @@ class VistaPlanta(QWidget):
     # --- carga e desenho -------------------------------------------------------------------------
     @property
     def cores(self) -> dict:
-        return _CORES[self.fundo_escuro]
+        """Cores pelo fundo que de fato se pinta: no tema escuro o fundo "claro" da vista também é escuro, e as cores
+        claras (grade quase branca) ficavam gritando sobre ele (Eng. Rodrigo, 10/11/2026, Fôrmas e Verificação)."""
+        return _CORES[self.fundo_e_escuro()]
+
+    def fundo_e_escuro(self) -> bool:
+        cor = QColor(CORES.fundo_vista_escuro if self.fundo_escuro else CORES.fundo_vista)
+        return cor.lightnessF() < 0.5
 
     def carregar(self, edificio, pavimento_id: str | None = None, enquadrar: bool = True) -> None:
         self.edificio = edificio
@@ -620,7 +634,8 @@ class VistaPlanta(QWidget):
         self.redesenhar()
 
     def redesenhar(self) -> None:
-        for item in (self.marcador, self.elastico, self.previa, self.previa_texto, self.grip, self.caixa_selecao,
+        for item in (self.marcador, self.elastico, self.previa, self.previa_faixa, self.previa_texto, self.grip,
+                     self.caixa_selecao,
                      self.leitura):
             if item.scene() is not None:
                 self.cena.removeItem(item)
@@ -657,6 +672,7 @@ class VistaPlanta(QWidget):
         self.cena.addItem(self.marcador)
         self.cena.addItem(self.elastico)
         self.cena.addItem(self.previa)
+        self.cena.addItem(self.previa_faixa)
         self.cena.addItem(self.previa_texto)
         self.cena.addItem(self.grip)
         self.cena.addItem(self.caixa_selecao)
@@ -2775,7 +2791,37 @@ class VistaPlanta(QWidget):
         caneta = QPen(QColor(self.cores["marcador"]), 1.4, Qt.PenStyle.DashLine)
         caneta.setCosmetic(True)
         self.previa.setPen(caneta)
+        cor = QColor(self.cores["marcador"])
+        cor.setAlpha(60)
+        self.previa.setBrush(QBrush(cor) if self.comando == "pilar" else Qt.BrushStyle.NoBrush)
         self.previa.setVisible(not caminho.isEmpty())
+        # pedido de 10/11/2026 01h08: a viga em lançamento mostra a faixa (largura b) transparente, na posição da
+        # referência (eixo ou face) em relação aos pontos clicados
+        faixa = QPainterPath()
+        faixa.setFillRule(Qt.FillRule.WindingFill)
+        for f in self.faixas_da_previa_viga():
+            faixa.addPolygon(QPolygonF([QPointF(*c) for c in f]))
+            faixa.closeSubpath()
+        self.previa_faixa.setPath(faixa)
+        caneta = QPen(QColor(self.cores["marcador"]), 1.0)
+        caneta.setCosmetic(True)
+        self.previa_faixa.setPen(caneta)
+        self.previa_faixa.setBrush(QBrush(cor))
+        self.previa_faixa.setVisible(not faixa.isEmpty())
+
+    def faixas_da_previa_viga(self) -> tuple:
+        """Faixas (largura b) da viga em lançamento, dos vértices clicados até o cursor, na posição que a referência
+        da barra dá (eixo, face inferior ou superior) e com os vértices em esquadria, como a viga lançada."""
+        from estructo.geometria.solidos import faixas_da_polilinha
+        op = self._opcoes_lancamento()
+        b = op.get("b")
+        if self.comando != "viga" or not self.pontos_viga or self.ponto_cursor is None or not b:
+            return ()
+        try:
+            return faixas_da_polilinha(list(self.pontos_viga) + [tuple(self.ponto_cursor)], b,
+                                       op.get("alinhamento") or "Eixo", op.get("excentricidade") or 0.0)
+        except (TypeError, ValueError):
+            return ()
 
     def previa_do_lancamento(self):
         """(tipo, pontos) do elemento que o próximo clique (ou Enter) cria, para a prévia fantasma no 3D (J.2g)."""

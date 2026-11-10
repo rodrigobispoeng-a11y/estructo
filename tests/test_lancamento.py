@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt
 
 from estructo import planta as pl
 from estructo.geometria.solidos import retangulo_pilar
+from tests.apoios_de_teste import pilares_em
 from tests.test_vista_planta import _pav, _pixel
 from tools.exemplo_3d import edificio_exemplo
 
@@ -84,6 +85,7 @@ def test_viga_por_cliques_poligonal_u_e_conclusao(janela_planta, qtbot):
     """Comando Viga: cliques são os vértices do eixo; U tira o último; o botão direito conclui (três pontos: uma
     viga contínua poligonal só) e o Enter também (dois pontos: viga reta); o comando continua."""
     janela, planta, ed, tipo = janela_planta
+    pilares_em(ed, (30.0, 40.0), (40.0, 40.0), (50.0, 40.0))      # apoio das vigas (C-04, 10/11/2026)
     n = len(tipo.vigas)
     janela.iniciar_comando("modelagem.viga")
     assert planta.comando == "viga"
@@ -188,14 +190,15 @@ def test_copiar_com_ponto_base_e_colar_no_clique_ou_na_coordenada(janela_planta)
     assert planta.comando is None and janela._area_copia[2] == (0.0, 0.0)
     # colar com clique
     assert janela.colar() and planta.comando == "colar"
-    planta.ponto_cursor = (5.0, 0.0)
+    # 5 m abaixo (não 5 m à direita: a cópia da V1 ficaria sobre a própria V1, C-02 de 10/11/2026)
+    planta.ponto_cursor = (0.0, -5.0)
     planta._atualizar_marcador()
     assert planta.previa.isVisible()
-    planta.ponto_escolhido((5.0, 0.0))
+    planta.ponto_escolhido((0.0, -5.0))
     assert len(ed.pilares) == n_p + 1 and len(tipo.vigas) == n_v + 1
     copia = ed.pilares[-1]
-    assert (copia.x, copia.y) == pytest.approx((p0.x + 5.0, p0.y)) and copia.id != p0.id
-    assert [c for q in tipo.vigas[-1].pontos for c in q] == pytest.approx([c for x, y in v0.pontos for c in (x + 5.0, y)])
+    assert (copia.x, copia.y) == pytest.approx((p0.x, p0.y - 5.0)) and copia.id != p0.id
+    assert [c for q in tipo.vigas[-1].pontos for c in q] == pytest.approx([c for x, y in v0.pontos for c in (x, y - 5.0)])
     assert len({p.nome for p in ed.pilares}) == len(ed.pilares) and "'" not in copia.nome
     assert janela._selecao_3d == {copia.id, tipo.vigas[-1].id}
     # colar na coordenada digitada (x;y = onde fica o ponto base)
@@ -324,6 +327,7 @@ def test_laje_no_painel_fechado_por_bordo_e_template_sem_bordos(janela_planta):
     from estructo.modelo import ERRO, validar
     from estructo.modelo import template_edificio as te
     janela, planta, ed, tipo = janela_planta
+    pilares_em(ed, (50.0, 40.0), (54.0, 40.0))                    # apoio das vigas (C-04, 10/11/2026)
     janela.iniciar_comando("modelagem.viga")
     for a, b in (((50.0, 40.0), (54.0, 40.0)), ((54.0, 40.0), (54.0, 43.0)), ((50.0, 40.0), (50.0, 43.0))):
         planta.ponto_escolhido(a)
@@ -356,9 +360,11 @@ def test_laje_no_painel_fechado_por_bordo_e_template_sem_bordos(janela_planta):
 def test_laje_com_contorno_desenhado(janela_planta, qtbot):
     """J.3: no comando Laje, clicar fora de qualquer vazio começa um contorno por cliques; U desfaz o vértice, Esc
     larga o contorno; Enter fecha (três vértices ou mais) e segue como o vazio: o título acompanha o cursor e o clique
-    dentro cria a laje. Oráculo: retângulo 4 × 3 m em (20; 0) a (24; 3), área 12 m², fora do edifício (sem vigas)."""
+    dentro cria a laje. Oráculo: retângulo 4 × 3 m em (20; 0) a (24; 3), área 12 m², fora do edifício (sem vigas);
+    um pilar no meio dela é o apoio (C-03, 10/11/2026)."""
     from estructo.geometria import poligonos as pg
     janela, planta, ed, tipo = janela_planta
+    pilares_em(ed, (22.0, 1.0))
     n = len(tipo.lajes)
     janela.iniciar_comando("modelagem.laje")
     janela.barra_opcoes.campos["h"].definir_valor(0.10)
@@ -508,3 +514,25 @@ def test_viga_lancada_liga_na_viga_perpendicular(janela_planta, qtbot):
     assert planta.concluir_viga()
     assert tipo.vigas[-1].pontos == [(7.0, 4.0), (7.0, 0.0)]
     assert v1.nome in janela.statusBar().currentMessage()
+
+
+def test_previa_da_viga_mostra_a_faixa_na_referencia(janela_planta):
+    """Pedido de 10/11/2026 01h08: no lançamento, a viga mostra a faixa transparente com a largura b na posição da
+    referência. Oráculo à mão: b = 20 cm, cliques (30; 40) e cursor (34; 40). Eixo: faixa de y = 39,9 a 40,1; Face
+    inferior (os pontos na face de baixo): y = 40,0 a 40,2."""
+    janela, planta, ed, tipo = janela_planta
+    janela.iniciar_comando("modelagem.viga")
+    janela.barra_opcoes.campos["b"].definir_valor(0.20)
+    janela.barra_opcoes.campos["h"].definir_valor(0.50)
+    planta.ponto_escolhido((30.0, 40.0))
+    planta.ponto_cursor = (34.0, 40.0)
+    planta._atualizar_marcador()
+    assert planta.previa_faixa.isVisible() and planta.previa_faixa.brush().color().alpha() < 255
+    r = planta.previa_faixa.path().boundingRect()
+    assert (r.left(), r.right(), r.top(), r.bottom()) == pytest.approx((30.0, 34.0, 39.9, 40.1))
+    planta.teclaLancamento.emit("F2")                       # eixo → face inferior
+    planta._atualizar_marcador()
+    r = planta.previa_faixa.path().boundingRect()
+    assert (r.top(), r.bottom()) == pytest.approx((40.0, 40.2))
+    planta.cancelar()
+    assert not planta.previa_faixa.isVisible()

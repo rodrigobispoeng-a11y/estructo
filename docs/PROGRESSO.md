@@ -6,6 +6,31 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — consistência geométrica da planta (C-01 a C-04)
+- Pedidos das 00h05 e 00h07: pilar encostado em outro (C-01), vigas sobre o mesmo alinhamento (C-02), laje sem apoio
+  em viga ou pilar (C-03) e viga solta, sem nenhuma ponta em pilar ou viga (C-04) passam a ser erros da auditoria;
+  o comando que cria um deles é recusado com a mensagem. Hipóteses em D-48. Teste: `tests/test_consistencia_planta.py`.
+- Dois cliques (pedido de 10/11/2026): no vazio da planta, no vazio do 3D ou na barra da janela, a vista ocupa o
+  modelador todo; de novo, volta ao arranjo. Num elemento da planta, abre o painel Propriedades. Teste:
+  `tests/test_duplo_clique_maximiza.py`.
+- Enter aplica (pedido de 10/11/2026): num campo de Propriedades, alterar e teclar Enter aplica, salvo se houver
+  campo inválido ou obrigatório vazio; nas janelas o Enter já ia ao botão padrão. A unidade ao lado do campo não
+  encolhe mais com o painel estreito (o "cm" aparecia como "m"). Testes em `tests/test_inspector.py`.
+- Barra do 3D sem o botão Isométrica (pedido do Eng. Rodrigo: sobra ao lado de Perspectiva/Ortogonal); as vistas
+  vêm do eixo de orientação e o carregar continua abrindo na isométrica.
+- Prévia da viga (01h08): no lançamento, além do eixo tracejado, a faixa da viga (largura b) aparece transparente,
+  na posição da referência (eixo ou faces) e com os vértices em esquadria. Teste em `tests/test_lancamento.py`;
+  captura `docs/capturas/J-previa-faixa-viga.png`.
+- Grade da planta (01h09): no tema escuro, os modelos Fôrmas e Verificação (fundo "Claro") pintavam a grade clara
+  sobre o fundo escuro do tema; as cores da planta agora seguem o fundo realmente pintado. Teste:
+  `tests/test_grade_tema_escuro.py`.
+- Revisão: viga com pilar no meio e balanço nas duas pontas, e viga que cruza outra, contam como apoiadas; laje
+  desenhada pela face da viga conta como apoiada; a recusa compara os erros pelos IDs (renomear num projeto com
+  erro antigo passa). Pilar novo do painel nasce 1 m à direita da maior seção (antes, em cima do P1).
+- Testes antigos que lançavam vigas e lajes soltas num canto vazio ganharam pilares de apoio (`tests/apoios_de_teste.py`)
+  ou trocaram o deslocamento (cópia 5 m abaixo em vez de 5 m à direita, espelho por x = 8 em vez de x = 7, mover a V1
+  5 cm). Os oráculos são os mesmos, recalculados para a nova entrada.
+
 ## 10/11/2026 — viga poligonal em esquadria e distâncias em cm no modelador
 - Viga poligonal (00h16): `solidos.faixas_da_polilinha` faz os trechos se encontrarem em esquadria nos vértices (as
   faces do mesmo lado na interseção das paralelas ao eixo); a planta e o 3D usam essas faixas e não esticam mais os

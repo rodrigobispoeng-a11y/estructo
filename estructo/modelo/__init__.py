@@ -82,6 +82,7 @@ class Problema:
     severidade: str
     caminho: str      # ex.: "edificios[0].pavimentos[2].altura"
     mensagem: str
+    chave: str = field(default="", compare=False)   # identidade estável (por ID) para o Historico; vazio: a mensagem
 
 
 @dataclass

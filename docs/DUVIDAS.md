@@ -622,3 +622,20 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Cópias (Copiar, Converter, Espelhar) recebem o próximo nome livre (1 → 2, B → C). Mudar eixos não marca folhas
   emitidas para atualizar (o eixo é do edifício, sem planta); rever quando as pranchas de fôrma existirem.
 - Resolve com: o Eng. Rodrigo confirma ou manda o bloco da bolha de eixo.
+
+## D-48 — Consistência geométrica da planta (hipóteses adotadas)
+- Data: 10/11/2026. Pedidos das 00h05 e 00h07 (pilar encostado, vigas no mesmo alinhamento, laje sem apoio, viga
+  solta). Regras C-01 a C-04 em `estructo/modelo/consistencia_planta.py`, como erros da auditoria: o comando que cria
+  um desses erros é recusado.
+- Contato: distância de até 1 mm (TOL_CONTATO) conta como encostado ou apoiado.
+- Vigas no mesmo alinhamento: só trechos colineares com comprimento em comum; vigas que se tocam só pela ponta, na
+  mesma reta, são aceitas (continuidade por duas vigas).
+- Apoio da viga: ponta a até b/2 do eixo de outra viga (viga apoiada em viga vale, resposta dada ao Eng. Rodrigo às
+  00h08); o eixo passando por um pilar em qualquer trecho (vale o pilar no meio com balanço nas duas pontas); ou o
+  eixo cruzando o de outra viga (grelha). Limitação: o apoio não é seguido até um pilar, então duas vigas que só se
+  apoiam uma na outra passam.
+- Apoio da laje: viga do contorno, viga sobre um lado do contorno (eixo no lado ou paralelo a ele a até b/2: laje
+  desenhada pela face da viga), ou pilar dentro da laje (laje cogumelo). O fechamento de bordo não apoia.
+- A recusa do comando compara os erros pelos IDs (chave), não pelo texto: renomear ou renumerar num projeto que já
+  tem uma dessas inconsistências é aceito.
+- Resolve com: o Eng. Rodrigo confirma a tolerância e se a viga apoiada só em viga basta.

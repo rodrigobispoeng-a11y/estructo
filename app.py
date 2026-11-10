@@ -6,19 +6,26 @@ import sys
 
 from PySide6.QtWidgets import QApplication
 
-from estructo_ui.janela_principal import JanelaPrincipal
-from estructo_ui.tema.qt import aplicar_tema
-
 
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Estructo")
     app.setOrganizationName("EstructoCalc")
-    from estructo_ui.janela_principal import configuracoes_do_usuario
+    # Tela de carregamento antes dos módulos pesados (VTK, janela principal)
+    from estructo_ui.splash import TelaCarregamento
+    splash = TelaCarregamento()
+    splash.show()
+    splash.avancar(10, "Iniciando o Estructo…")
+    from estructo_ui.janela_principal import JanelaPrincipal, configuracoes_do_usuario
+    from estructo_ui.tema.qt import aplicar_tema
+    splash.avancar(45, "Carregando o tema…")
     tema = str(configuracoes_do_usuario().value("interface/tema", "claro"))
     aplicar_tema(app, tema if tema in ("claro", "escuro") else "claro")   # VIS-02: escolha do usuário
+    splash.avancar(60, "Montando a janela principal…")
     janela = JanelaPrincipal()
+    splash.avancar(100, "Pronto")
     janela.show()
+    splash.finish(janela)
     return app.exec()
 
 

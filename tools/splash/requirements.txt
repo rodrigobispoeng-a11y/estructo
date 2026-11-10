@@ -1,0 +1,3 @@
+# Só para regenerar a arte da tela de carregamento (não é dependência do app)
+-r ../../requirements.txt
+pillow==12.3.0

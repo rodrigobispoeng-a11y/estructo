@@ -639,6 +639,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - A recusa do comando compara os erros pelos IDs (chave), não pelo texto: renomear ou renumerar num projeto que já
   tem uma dessas inconsistências é aceito.
 - Resolve com: o Eng. Rodrigo confirma a tolerância e se a viga apoiada só em viga basta.
+- 10/11/2026 09h17 (Eng. Rodrigo): a viga que encosta na face do pilar está apoiada nele. Regra: a seção
+  transversal da ponta (de face a face, com alinhamento e excentricidade) tocando o pilar a até 1 mm apoia, mesmo com
+  o eixo fora da seção; o símbolo de apoio fica no meio do trecho de contato.
 
 ## D-49 — Furo em viga (hipóteses adotadas)
 - Data: 10/11/2026. Item: J.3b (PLA-09).

@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — Viga encostada na face do pilar (pedido do Eng. Rodrigo, 09h17)
+- A ponta da viga cuja seção transversal encosta na face do pilar (até 1 mm) conta como apoiada, mesmo com o eixo
+  fora do pilar: sai da C-04 e ganha o triângulo de apoio no meio do contato (`consistencia_planta.ponta_na_face`).
+- Teste em `tests/test_consistencia_planta.py` (faixa de 20 cm encostando 5 cm na face: apoiada; a 1 cm do canto ou
+  com a ponta 5 mm antes da face: solta). Registro na D-48.
+
 ## 10/11/2026 — J.7 [validação] aceite do G05A: material preparado
 - Ensaio `tools/ensaio_g05a/aceite.py` no caminho real do programa (modelador "Planta, 3D e elevação" e Estrutura 3D):
   lança 20 pilares, 30 vigas e 12 lajes (uma com furo, uma rebaixada), replica o tipo em 10, edita o P8 no tipo e na

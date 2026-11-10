@@ -616,7 +616,13 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     vigas = _figuras_vigas(pavimento, "ativo", [f.contornos[0] for f in pilares
                                                  if f.contornos and f.situacao in ("passa", "morre")])
     escolhidos = {v.id: set(v.apoios) for v in pavimento.vigas}            # J.2c: apoios definidos pelo usuário
-    vigas = [replace(f, apoios=apoios_da_viga(f, vigas, pilares, escolhidos)) for f in vigas]
+    # pedido de 10/11/2026 09h17: a ponta que encosta na face do pilar também apoia (o eixo pode ficar fora dele)
+    from estructo.modelo.consistencia_planta import ponta_na_face
+    secoes = [f.contornos[0] for f in pilares if f.contornos]
+    faces = {v.id: [q for fim in (0, -1) for s in secoes for q in (ponta_na_face(v, fim, s),) if q is not None]
+             for v in pavimento.vigas if len(v.pontos) >= 2}
+    vigas = [replace(f, apoios=apoios_da_viga(f, vigas, pilares, escolhidos, faces.get(f.elemento_id, ())))
+             for f in vigas]
     return saida + vigas + pilares
 
 
@@ -690,7 +696,7 @@ def _no_eixo(p: Ponto, eixo: Sequence[Ponto], tol: float) -> tuple[float, float]
 
 
 def apoios_da_viga(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Figura],
-                   escolhidos: dict[str, set[str]] | None = None) -> tuple:
+                   escolhidos: dict[str, set[str]] | None = None, faces: Sequence[Ponto] = ()) -> tuple:
     """Onde a viga se apoia, para o símbolo da planta (exemplo do TQS do Eng. Rodrigo, 09/11/2026): triângulo no
     pilar e barra na viga que recebe. Hipótese D-30, pela geometria (os apoios por ID entram com o lançamento, J.2):
     - vértice do eixo dentro de um pilar da planta → apoio no pilar;
@@ -705,6 +711,11 @@ def apoios_da_viga(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Figu
     for p in viga.eixo:
         if _no_pilar(p, pilares):
             saida.append(("pilar", p, 0.0))
+    pontas_no_pilar = [p for p in pontas if _no_pilar(p, pilares)]
+    for q in faces:                    # ponta encostada na face do pilar, com o eixo fora dele (10/11/2026 09h17)
+        if not any(math.dist(q, p) <= 0.05 for p in pontas_no_pilar) and not any(
+                math.dist(q, x[1]) <= 1e-6 for x in saida):
+            saida.append(("pilar", q, 0.0))
     for outra in vigas:
         if outra.elemento_id == viga.elemento_id or len(outra.eixo) < 2 or len(viga.eixo) < 2:
             continue

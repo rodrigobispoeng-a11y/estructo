@@ -196,6 +196,11 @@ class Inspector(QWidget):
                 campo.definir_valor(None)
             campo.setEnabled(False)
             campo.setToolTip("Não se aplica a esta forma")
+        # J.9: com uma ocorrência do tipo escolhida, o que não varia por ocorrência fica à vista e travado
+        fixos = set().union(*(o.fixos_na_ocorrencia() for o in self.objetos if hasattr(o, "fixos_na_ocorrencia")))
+        for chave in (fixos - travados) & set(self.campos):
+            self.campos[chave].setEnabled(False)
+            self.campos[chave].setToolTip("Não varia por ocorrência: edite em \"Todas (o tipo)\"")
         coluna.addStretch(1)
         self.rolagem.setWidget(conteudo)
         self.barra.show()

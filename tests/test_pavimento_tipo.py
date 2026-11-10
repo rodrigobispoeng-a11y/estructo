@@ -181,3 +181,35 @@ def test_diferenca_diz_quais_ocorrencias_mudaram(ctx):
     h.executar(pt.alterar_ocorrencia(e, v1.id, tipo.id, 2, h=0.5))
     dif = h.executar(pt.alterar_ocorrencia(e, v1.id, tipo.id, 6, h=0.6))
     assert pt.ocorrencias_alteradas(dif, v1.id) == [(tipo.id, 6)]
+
+
+def test_definir_na_ocorrencia_grava_o_diferente_e_tira_o_igual_ao_tipo(ctx):
+    """J.9 (o painel Propriedades numa ocorrência): o valor diferente do tipo vira exceção; o igual ao tipo tira o campo
+    da exceção (a ocorrência volta ao tipo nesse campo). Oráculo à mão: V1 com h = 0,40 e b = 0,14 no tipo."""
+    _, e, h, tipo = ctx
+    v1 = tipo.vigas[0]
+    assert (v1.h, v1.b) == (0.40, 0.14)
+    h.executar(pt.definir_na_ocorrencia(e, v1.id, tipo.id, 3, h=0.70, b=0.20))
+    assert v1.excecoes == {f"{tipo.id}#3": {"h": 0.70, "b": 0.20}}
+    assert (v1.h, v1.b) == (0.40, 0.14)                              # o tipo não muda
+    h.executar(pt.definir_na_ocorrencia(e, v1.id, tipo.id, 3, h=0.40))   # igual ao tipo: sai da exceção
+    assert v1.excecoes == {f"{tipo.id}#3": {"b": 0.20}}
+    h.executar(pt.definir_na_ocorrencia(e, v1.id, tipo.id, 3, b=0.14))   # o último campo: a exceção some
+    assert v1.excecoes == {}
+    h.desfazer()
+    assert v1.excecoes == {f"{tipo.id}#3": {"b": 0.20}}
+
+
+def test_definir_na_ocorrencia_na_secao_do_pilar_e_recusas(ctx):
+    _, e, h, tipo = ctx
+    p = next(x for x in e.pilares if x.lance(tipo.id) is not None)
+    b_tipo = p.lance(tipo.id).b
+    h.executar(pt.definir_na_ocorrencia(e, p.id, tipo.id, 2, b=b_tipo + 0.10))
+    assert p.excecoes == {f"{tipo.id}#2": {"b": pytest.approx(b_tipo + 0.10)}}
+    assert p.lance(tipo.id).b == b_tipo
+    with pytest.raises(cmd.ComandoRecusado):
+        pt.definir_na_ocorrencia(e, p.id, tipo.id, 2, b=b_tipo + 0.10)       # nada muda
+    with pytest.raises(cmd.ComandoRecusado):
+        pt.definir_na_ocorrencia(e, p.id, tipo.id, 2, nome="P99")           # não varia por ocorrência
+    with pytest.raises(cmd.ComandoRecusado):
+        pt.definir_na_ocorrencia(e, p.id, tipo.id, 9, b=0.5)                # o tipo tem 8

@@ -10,6 +10,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Pedidos das 00h05 e 00h07: pilar encostado em outro (C-01), vigas sobre o mesmo alinhamento (C-02), laje sem apoio
   em viga ou pilar (C-03) e viga solta, sem nenhuma ponta em pilar ou viga (C-04) passam a ser erros da auditoria;
   o comando que cria um deles é recusado com a mensagem. Hipóteses em D-48. Teste: `tests/test_consistencia_planta.py`.
+- Prévia da viga (01h08): no lançamento, além do eixo tracejado, a faixa da viga (largura b) aparece transparente,
+  na posição da referência (eixo ou faces) e com os vértices em esquadria. Teste em `tests/test_lancamento.py`;
+  captura `docs/capturas/J-previa-faixa-viga.png`.
 - Grade da planta (01h09): no tema escuro, os modelos Fôrmas e Verificação (fundo "Claro") pintavam a grade clara
   sobre o fundo escuro do tema; as cores da planta agora seguem o fundo realmente pintado. Teste:
   `tests/test_grade_tema_escuro.py`.

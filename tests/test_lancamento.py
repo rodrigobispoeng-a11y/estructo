@@ -514,3 +514,25 @@ def test_viga_lancada_liga_na_viga_perpendicular(janela_planta, qtbot):
     assert planta.concluir_viga()
     assert tipo.vigas[-1].pontos == [(7.0, 4.0), (7.0, 0.0)]
     assert v1.nome in janela.statusBar().currentMessage()
+
+
+def test_previa_da_viga_mostra_a_faixa_na_referencia(janela_planta):
+    """Pedido de 10/11/2026 01h08: no lançamento, a viga mostra a faixa transparente com a largura b na posição da
+    referência. Oráculo à mão: b = 20 cm, cliques (30; 40) e cursor (34; 40). Eixo: faixa de y = 39,9 a 40,1; Face
+    inferior (os pontos na face de baixo): y = 40,0 a 40,2."""
+    janela, planta, ed, tipo = janela_planta
+    janela.iniciar_comando("modelagem.viga")
+    janela.barra_opcoes.campos["b"].definir_valor(0.20)
+    janela.barra_opcoes.campos["h"].definir_valor(0.50)
+    planta.ponto_escolhido((30.0, 40.0))
+    planta.ponto_cursor = (34.0, 40.0)
+    planta._atualizar_marcador()
+    assert planta.previa_faixa.isVisible() and planta.previa_faixa.brush().color().alpha() < 255
+    r = planta.previa_faixa.path().boundingRect()
+    assert (r.left(), r.right(), r.top(), r.bottom()) == pytest.approx((30.0, 34.0, 39.9, 40.1))
+    planta.teclaLancamento.emit("F2")                       # eixo → face inferior
+    planta._atualizar_marcador()
+    r = planta.previa_faixa.path().boundingRect()
+    assert (r.top(), r.bottom()) == pytest.approx((40.0, 40.2))
+    planta.cancelar()
+    assert not planta.previa_faixa.isVisible()

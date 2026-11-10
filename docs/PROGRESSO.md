@@ -6,6 +6,33 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — K.3 gerador da grelha do pavimento (Modelo IV)
+- `estructo/analitico/grelha.py` (`gerar(projeto, edificio, pavimento_id, ocorrencia)`): grelha plana de uma ocorrência
+  da planta (a ocorrência com exceção tem a sua), GL UZ, RX e RY, sem cargas (K.4):
+  - barras de laje maciça nas linhas k·e (espaçamento do critério, D-18; origem e ângulo do G5), recortadas pelo
+    contorno, furos, aberturas, faixas das vigas e pilares; ponta na face da viga prolonga até o eixo (também com a
+    viga inclinada); ponta na face de pilar sem viga, apoio próprio (G11); bordo, furo e abertura, ponta livre;
+  - largura tributária pela metade da distância às linhas vizinhas ou até o bordo; linha extra pelo centroide do
+    pilar sem viga dentro da laje e da laje menor que a malha;
+  - vigas no eixo analítico, com nós nas pontas, vértices, encontros, barras de laje e pilares nascendo nelas; no
+    pilar, nó e mola próprios por viga (G7, LEPMOL e REDMOL; rigidez no G04) ou nó comum com apoio simples;
+  - torção dividida por G1 (lajes, 6) e G2 (vigas, 100, ou o divisor da viga); conjunto de rigidez "grelha";
+  - diagnósticos: nó solto, grupo sem apoio, laje sem barra e laje nervurada/treliçada (erros); pilar sem barra, pilar
+    nascendo (carga no K.4) e parâmetros a conferir (avisos).
+- Contrato: `BarraAnalitica.largura_tributaria` e `Vinculo.mola_regra` (opcionais).
+- Critérios novos (padrões do TQS V22): `grelha_divisor_torcao_lajes`, `grelha_divisor_torcao_vigas`,
+  `grelha_apoio_elastico_independente`, `grelha_redmol` e `grelha_lepmol`; testes que enumeram o catálogo atualizados.
+- Hipóteses em DUVIDAS D-52. Pendências no K.3b (G10, G12 a G14, nervuradas, rebaixo, mola em Z do G11, folga fixa,
+  transferência grelha → pórtico).
+- Teste: `tests/test_grelha_pavimento.py` (20 casos com oráculo à mão: laje 4 × 2,5 com malha de 1 m, 17 barras de
+  laje e 14 de viga, 24 nós; larguras 1,4/1,0/1,4 e 1,4/0,9; seções e divisores; G7 ligado e desligado; bordo livre;
+  abertura; malha de 35 cm; viga sobre viga; pilar no meio da viga; pilar nascendo em viga; laje lisa; pilar dentro da
+  laje; viga a 45°; laje menor que a malha; viga excêntrica; exceção do tipo; determinismo).
+- Exemplo `exemplos/Edificio-exemplo-3D.estr`: as 10 ocorrências geram sem erro, cerca de 0,5 s cada (2 663 barras na
+  planta tipo).
+- Revisor: rodada 1 REPROVADA (pilar dentro da laje sem linha, viga inclinada, laje menor que a malha, viga
+  excêntrica, lance ausente: apoio perdido sem diagnóstico); corrigido com testes; rodada 2 APROVADA.
+
 ## 10/11/2026 — K.2 gerador do pórtico espacial (Modelo IV)
 - Ordem do Eng. Rodrigo (15h19): K.2 antes da fase N.
 - `estructo/analitico/contrato.py`: o contrato `AnalysisSnapshot` da especificação aprovada (H.4c): nós, barras,

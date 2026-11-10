@@ -1,0 +1,390 @@
+"""K.3: gerador da grelha do pavimento (Modelo IV), docs/analise/MODELO-ANALITICO.md, seção 7.
+
+Oráculos escritos à mão em cada teste, antes do código. Sem solver: só malha, conectividade, larguras tributárias,
+seções, apoios e determinismo. Caso base: laje maciça de 4,00 × 2,50 m (eixos das vigas em x = 0 e 4, y = 0 e 2,5),
+vigas 20 × 50, pilares 20 × 20 nos cantos, espessura 12 cm, malha de 1,00 m (critério) com origem (0, 0) e ângulo 0
+(G5). As faces das vigas ficam em x = 0,1 e 3,9, y = 0,1 e 2,4.
+"""
+import math
+
+import pytest
+
+from estructo.analitico import grelha
+from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
+from estructo.modelo import elementos as el
+from estructo.modelo import pavimento_tipo as pt
+
+TOL = 1e-9
+GL_GRELHA = (False, False, True, True, True, False)
+
+
+def _pilar(ed, nome, x, y, nasce, morre, b=0.20, h=0.20, **kw):
+    p = el.Pilar(nome, x=x, y=y, nasce_pavimento_id=nasce.id, morre_pavimento_id=morre.id, **kw)
+    el.sincronizar_lances(ed, p)
+    for lc in p.lances:
+        lc.b, lc.h = b, h
+    ed.pilares.append(p)
+    return p
+
+
+def _caso(espacamento=1.0, vigas=("V1", "V2", "V3", "V4"), pilares=True, tipo_laje="Maciça"):
+    ed = Edificio("Grelha", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                       Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    proj = Projeto(edificios=[ed])
+    fund, cob = ed.pavimentos
+    if espacamento is not None:
+        proj.criterios.append(Criterio("grelha_espacamento_macica", espacamento, "edifício", ed.id))
+    if pilares:
+        for i, (x, y) in enumerate(((0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)), start=1):
+            _pilar(ed, f"P{i}", x, y, fund, fund)
+    eixos = {"V1": [(0.0, 0.0), (4.0, 0.0)], "V2": [(0.0, 2.5), (4.0, 2.5)],
+             "V3": [(0.0, 0.0), (0.0, 2.5)], "V4": [(4.0, 0.0), (4.0, 2.5)]}
+    for nome in vigas:
+        cob.vigas.append(el.Viga(nome, b=0.20, h=0.50, pontos=eixos[nome]))
+    laje = el.Laje("L1", tipo=tipo_laje, contorno=[(0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)], espessura=0.12)
+    cob.lajes.append(laje)
+    return proj, ed, cob, laje
+
+
+def _gerar(proj, ed, pav, k=1):
+    return grelha.gerar(proj, ed, pav.id, k)
+
+
+def _de_tipo(s, tipo):
+    return [b for b in s.barras if b.tipo == tipo]
+
+
+def _pontos(s, b):
+    ni, nj = s.no(b.no_i), s.no(b.no_j)
+    return (round(ni.x, 6), round(ni.y, 6)), (round(nj.x, 6), round(nj.y, 6))
+
+
+def _direcao(s, b):
+    (xa, ya), (xb, yb) = _pontos(s, b)
+    return "x" if abs(yb - ya) < 1e-9 else ("y" if abs(xb - xa) < 1e-9 else "?")
+
+
+def _grau(s):
+    g = {}
+    for b in s.barras:
+        for n in (b.no_i, b.no_j):
+            g[n] = g.get(n, 0) + 1
+    return g
+
+
+def _no_em(s, x, y):
+    return [n for n in s.nos if abs(n.x - x) < 1e-6 and abs(n.y - y) < 1e-6]
+
+
+def test_laje_retangular_malha_nos_e_barras():
+    """Linhas da malha: x = 1, 2, 3 (x = 0 e 4 caem dentro das vigas V3 e V4 e saem) e y = 1, 2 (y = 0 e 2,5 nas
+    vigas V1 e V2). Cada linha vai da face da viga até o eixo dela (prolongada). Linha em x: nós em y = 0, 1, 2, 2,5,
+    3 barras × 3 linhas = 9; linha em y: nós em x = 0, 1, 2, 3, 4, 4 barras × 2 = 8. Barras de laje: 17.
+    Vigas: V1 e V2 com nós em x = 0 (apoio), 1, 2, 3, 4 (apoio) → 4 barras cada; V3 e V4 com y = 0, 1, 2, 2,5 → 3
+    cada. Barras de viga: 14. Nós: 6 cruzamentos internos + 3 + 3 + 2 + 2 nós de viga + 8 apoios (G7, uma mola por
+    viga em cada pilar: 4 pilares × 2 vigas) = 24."""
+    proj, ed, cob, laje = _caso()
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    lajes, vigas = _de_tipo(s, "grelha_laje"), _de_tipo(s, "grelha_viga")
+    assert len(lajes) == 17 and len(vigas) == 14
+    assert len(s.nos) == 24
+    assert all(n.z == pytest.approx(3.0, abs=TOL) and n.gl_ativos == GL_GRELHA for n in s.nos)
+    assert sorted({p[0][0] for b in lajes if _direcao(s, b) == "y" for p in [_pontos(s, b)]}) == [1.0, 2.0, 3.0]
+    assert sorted({p[0][1] for b in lajes if _direcao(s, b) == "x" for p in [_pontos(s, b)]}) == [1.0, 2.0]
+    comprimento = sum(math.dist(*_pontos(s, b)) for b in lajes)
+    assert comprimento == pytest.approx(3 * 2.5 + 2 * 4.0, abs=1e-6)      # as linhas vão até os eixos das vigas
+    assert sum(math.dist(*_pontos(s, b)) for b in vigas) == pytest.approx(2 * 4.0 + 2 * 2.5, abs=1e-6)
+    assert all(o.elemento_id == laje.id for b in lajes for o in b.origem)
+
+
+def test_larguras_tributarias_ate_o_bordo():
+    """Largura = meio espaçamento de cada lado, ou a distância até o bordo (face da viga) quando não há outra linha
+    antes dele (distância < espaçamento). x = 1: 0,9 até a face x = 0,1 + 0,5 = 1,4; x = 2: 1,0; x = 3: 1,4
+    (soma 3,8 = 3,9 − 0,1). y = 1: 0,9 + 0,5 = 1,4; y = 2: 0,5 + 0,4 (face y = 2,4) = 0,9 (soma 2,3)."""
+    proj, ed, cob, _laje = _caso()
+    s = _gerar(proj, ed, cob)
+    por_linha = {}
+    for b in _de_tipo(s, "grelha_laje"):
+        (xa, ya), _ = _pontos(s, b)
+        chave = ("x=", xa) if _direcao(s, b) == "y" else ("y=", ya)
+        por_linha.setdefault(chave, set()).add(round(b.largura_tributaria, 9))
+    assert por_linha == {("x=", 1.0): {1.4}, ("x=", 2.0): {1.0}, ("x=", 3.0): {1.4},
+                         ("y=", 1.0): {1.4}, ("y=", 2.0): {0.9}}
+
+
+def test_secoes_e_divisores_de_torcao():
+    """Barra de laje x = 2 (largura 1,0, espessura 0,12): A = 0,12 m²; inércia à flexão b·h³/12 = 1,0 × 0,001728 / 12
+    = 1,44e-4 m⁴ (em torno do y local, horizontal). Torção dividida por G1 = 6 (fJ = 1/6); vigas por G2 = 100."""
+    proj, ed, cob, _laje = _caso()
+    s = _gerar(proj, ed, cob)
+    secoes = {x.id: x for x in s.secoes}
+    b = next(b for b in _de_tipo(s, "grelha_laje") if _pontos(s, b)[0][0] == 2.0 and _direcao(s, b) == "y")
+    sec = secoes[b.secao_id]
+    assert sec.area == pytest.approx(0.12, rel=1e-12)
+    assert sec.iy == pytest.approx(1.44e-4, rel=1e-12)
+    assert dict(b.modificadores) == {"grelha": pytest.approx((1.0, 1.0, 1.0, 1 / 6), rel=1e-12)}
+    bv = _de_tipo(s, "grelha_viga")[0]
+    assert dict(bv.modificadores)["grelha"][3] == pytest.approx(1 / 100, rel=1e-12)
+    assert secoes[bv.secao_id].iy == pytest.approx(0.20 * 0.5 ** 3 / 12, rel=1e-12)
+    assert b.v_ref == (0.0, 0.0, 1.0)
+    proj.criterios += [Criterio("grelha_divisor_torcao_lajes", 4.0, "edifício", ed.id),
+                       Criterio("grelha_divisor_torcao_vigas", 10.0, "edifício", ed.id)]
+    s = _gerar(proj, ed, cob)
+    assert all(dict(b.modificadores)["grelha"][3] == pytest.approx(0.25) for b in _de_tipo(s, "grelha_laje"))
+    assert all(dict(b.modificadores)["grelha"][3] == pytest.approx(0.1) for b in _de_tipo(s, "grelha_viga"))
+
+
+def test_apoio_elastico_independente_g7():
+    """G7 (padrão): cada viga tem nó e mola próprios em cada pilar: 8 vínculos, 2 em cada canto, UZ preso, giros pela
+    mola do pilar fictício (LEPMOL 1,0 e REDMOL 4,0, rigidez com o material no G04)."""
+    proj, ed, cob, _laje = _caso()
+    s = _gerar(proj, ed, cob)
+    assert len(s.vinculos) == 8
+    for v in s.vinculos:
+        assert v.restricoes == (False, False, True, False, False, False)
+        assert v.mola_regra is not None and (v.mola_regra.lepmol, v.mola_regra.redmol) == (1.0, 4.0)
+    cantos = {}
+    for v in s.vinculos:
+        n = s.no(v.no)
+        cantos.setdefault((round(n.x, 6), round(n.y, 6)), set()).add(v.no)
+    assert {k: len(x) for k, x in cantos.items()} == {(0.0, 0.0): 2, (4.0, 0.0): 2, (4.0, 2.5): 2, (0.0, 2.5): 2}
+    assert _grau(s)[next(iter(cantos[(0.0, 0.0)]))] == 1          # cada nó de apoio só tem a barra da sua viga
+
+
+def test_viga_que_passa_pelo_pilar_apoia_nele():
+    """P5 (20 × 20) em (1,5; 0), no meio da V1, onde não chega linha da malha: a V1 tem de apoiar nele mesmo assim.
+    V1: nós em x = 0 (P1), 1, 1,5 (P5), 2, 3, 4 (P4) → 5 barras; vínculos 8 + 1 = 9."""
+    proj, ed, cob, _laje = _caso()
+    fund = ed.pavimentos[0]
+    _pilar(ed, "P5", 1.5, 0.0, fund, fund)
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    v1 = next(v for v in cob.vigas if v.nome == "V1")
+    pontos = sorted(_pontos(s, b) for b in s.barras_de(v1.id))
+    assert [p[0][0] for p in pontos] == [0.0, 1.0, 1.5, 2.0, 3.0]
+    assert len(s.vinculos) == 9
+    (no,) = _no_em(s, 1.5, 0.0)
+    assert any(v.no == no.id for v in s.vinculos) and _grau(s)[no.id] == 2
+
+
+def test_apoio_simples_comum():
+    """Critério G7 = 0: um nó por pilar, comum às vigas que chegam, UZ preso e giros livres: 4 vínculos, 20 nós."""
+    proj, ed, cob, _laje = _caso()
+    proj.criterios.append(Criterio("grelha_apoio_elastico_independente", 0.0, "edifício", ed.id))
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    assert len(s.vinculos) == 4 and len(s.nos) == 20
+    assert all(v.mola_regra is None and v.restricoes == (False, False, True, False, False, False) for v in s.vinculos)
+    assert all(_grau(s)[v.no] == 2 for v in s.vinculos)
+
+
+def test_bordo_livre_sem_viga():
+    """Sem a V2 (y = 2,5): as linhas em x terminam no contorno da laje, sem prolongar e sem apoio (nó com uma barra
+    só). y = 2: 0,5 + 0,5 (até o contorno em 2,5, sem face) = 1,0."""
+    proj, ed, cob, _laje = _caso(vigas=("V1", "V3", "V4"))
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    for x in (1.0, 2.0, 3.0):
+        (no,) = _no_em(s, x, 2.5)
+        assert _grau(s)[no.id] == 1 and not any(v.no == no.id for v in s.vinculos)
+    larg = {round(b.largura_tributaria, 9) for b in _de_tipo(s, "grelha_laje")
+            if _direcao(s, b) == "x" and _pontos(s, b)[0][1] == 2.0}
+    assert larg == {1.0}
+
+
+def test_abertura_corta_a_malha():
+    """Abertura x ∈ [1,5; 2,5], y ∈ [0,5; 1,5]: a linha x = 2 para em y = 0,5 e volta em 1,5; a y = 1 para em x = 1,5
+    e volta em 2,5. Não há nó em (2, 1); as pontas na abertura são livres (uma barra). A linha x = 2 fica com
+    [0; 0,5], [1,5; 2] e [2; 2,5] (3 barras, como antes) e a y = 1 com [0; 1], [1; 1,5], [2,5; 3] e [3; 4] (4, como
+    antes): o total continua 9 + 8 = 17."""
+    proj, ed, cob, laje = _caso()
+    cob.aberturas.append(el.Abertura("A1", laje_id=laje.id, contorno=[(1.5, 0.5), (2.5, 0.5), (2.5, 1.5), (1.5, 1.5)]))
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    assert _no_em(s, 2.0, 1.0) == []
+    g = _grau(s)
+    for x, y in ((2.0, 0.5), (2.0, 1.5), (1.5, 1.0), (2.5, 1.0)):
+        (no,) = _no_em(s, x, y)
+        assert g[no.id] == 1
+    linha_x2 = sorted(_pontos(s, b) for b in _de_tipo(s, "grelha_laje") if _direcao(s, b) == "y"
+                      and _pontos(s, b)[0][0] == 2.0)
+    assert linha_x2 == [((2.0, 0.0), (2.0, 0.5)), ((2.0, 1.5), (2.0, 2.0)), ((2.0, 2.0), (2.0, 2.5))]
+    assert len(_de_tipo(s, "grelha_laje")) == 17
+
+
+def test_espacamento_padrao_de_35_cm():
+    """Sem critério: 35 cm (D-18). Linhas em x = k·0,35 entre as faces 0,1 e 3,9: k = 1 a 11 (3,85). Em y: 0,35 a
+    2,10 (k = 1 a 6); 2,45 cai dentro da V2 (2,4 a 2,6). A última em y vai até a face 2,4: 0,175 + 0,30 = 0,475."""
+    proj, ed, cob, _laje = _caso(espacamento=None)
+    s = _gerar(proj, ed, cob)
+    lajes = _de_tipo(s, "grelha_laje")
+    xs = sorted({_pontos(s, b)[0][0] for b in lajes if _direcao(s, b) == "y"})
+    ys = sorted({_pontos(s, b)[0][1] for b in lajes if _direcao(s, b) == "x"})
+    assert xs == pytest.approx([0.35 * k for k in range(1, 12)], abs=1e-9)
+    assert ys == pytest.approx([0.35 * k for k in range(1, 7)], abs=1e-9)
+    ultima = {round(b.largura_tributaria, 9) for b in lajes if _direcao(s, b) == "x" and abs(_pontos(s, b)[0][1] - 2.1) < 1e-9}
+    assert ultima == {0.475}
+    assert next(p for p in s.parametros if p.chave == "grelha_espacamento_macica").valor == pytest.approx(0.35)
+
+
+def test_viga_apoiada_em_viga_rotula_e_continuidade():
+    """V5 em x = 2 entre V1 e V2, sem pilar: a linha x = 2 da laje sai (cai dentro da V5). V5 tem nós em y = 0
+    (comum com a V1), 1, 2 e 2,5 (comum com a V2); pontas apoiadas sem engaste: rótula do giro em y local (D-51)."""
+    proj, ed, cob, _laje = _caso()
+    v5 = el.Viga("V5", b=0.20, h=0.50, pontos=[(2.0, 0.0), (2.0, 2.5)])
+    cob.vigas.append(v5)
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    barras = sorted(s.barras_de(v5.id), key=lambda b: s.no(b.no_i).y)
+    assert [(_pontos(s, b)) for b in barras] == [((2.0, 0.0), (2.0, 1.0)), ((2.0, 1.0), (2.0, 2.0)),
+                                                  ((2.0, 2.0), (2.0, 2.5))]
+    assert barras[0].liberacoes_i[4] and barras[-1].liberacoes_j[4]
+    assert not any(_direcao(s, b) == "y" and _pontos(s, b)[0][0] == 2.0 for b in _de_tipo(s, "grelha_laje"))
+    (no,) = _no_em(s, 2.0, 0.0)
+    assert _grau(s)[no.id] == 3                                     # V1 dos dois lados e a V5
+
+
+def test_pilar_nascendo_em_viga_ganha_no_na_viga():
+    """P5 nasce na V1 da cobertura em x = 1,5: a V1 ganha nó em (1,5; 0) para a carga do K.4 (Q5/D-20)."""
+    proj, ed, cob, _laje = _caso()
+    cob2 = Pavimento("Ático", 6.0, 3.0, "Cobertura")
+    ed.pavimentos.append(cob2)
+    _pilar(ed, "P5", 1.5, 0.0, cob, cob, nasce_em="Viga")
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    assert len(_no_em(s, 1.5, 0.0)) == 1
+    assert "K3-CARGA-PILAR" in {d.codigo for d in s.diagnosticos}
+
+
+def test_laje_lisa_apoia_nos_pilares_g11():
+    """Sem vigas, malha de 0,50 m (para que 2,5 e 4,0 sejam múltiplos do espaçamento): as linhas sobre o contorno
+    (x = 0 e 4, y = 0 e 2,5) entram, com meia largura de um lado só (0,25); onde cortam um pilar, a barra para na face
+    dele e ganha apoio próprio (G11). 4 pilares × 2 linhas = 8 apoios."""
+    proj, ed, cob, _laje = _caso(espacamento=0.5, vigas=())
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    assert len(s.vinculos) == 8
+    assert all(v.mola_regra is not None and "G11" in v.mola_regra.regra for v in s.vinculos)
+    (no,) = _no_em(s, 0.0, 0.1)
+    assert any(v.no == no.id for v in s.vinculos)
+    borda = {round(b.largura_tributaria, 9) for b in _de_tipo(s, "grelha_laje")
+             if _direcao(s, b) == "y" and _pontos(s, b)[0][0] == 0.0}
+    assert borda == {0.25}
+
+
+def test_pilar_dentro_da_laje_sem_linha_ganha_linhas_proprias():
+    """Revisão do K.3: P5 20 × 20 em (1,2; 1,2), malha de 35 cm (linhas em 1,05 e 1,40, nenhuma corta o pilar). O
+    gerador põe uma linha pelo centroide em cada direção (x = 1,2 e y = 1,2), que param nas faces e apoiam nele (G11):
+    4 apoios. Largura da linha x = 1,2 longe do pilar: metade dos vãos às vizinhas, 0,15/2 + 0,20/2 = 0,175."""
+    proj, ed, cob, _laje = _caso(espacamento=None)
+    _pilar(ed, "P5", 1.2, 1.2, ed.pavimentos[0], ed.pavimentos[0])
+    p5 = ed.pilares[-1]
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    assert sum(1 for v in s.vinculos if v.origem[0].elemento_id == p5.id) == 4
+    for x, y in ((1.2, 1.1), (1.2, 1.3), (1.1, 1.2), (1.3, 1.2)):
+        assert len(_no_em(s, x, y)) == 1
+    larg = {round(b.largura_tributaria, 9) for b in _de_tipo(s, "grelha_laje")
+            if _direcao(s, b) == "y" and abs(_pontos(s, b)[0][0] - 1.2) < 1e-9}
+    assert larg == {0.175}
+
+
+def test_viga_inclinada_recebe_as_barras_de_laje():
+    """Revisão do K.3: laje trapezoidal com a V4 a 45° de (4, 0) a (6,5; 2,5). A linha y = 1 para na face da V4 e
+    prolonga até o eixo dela em (5, 1) (o alcance ao longo da linha é b/2 / sen 45°); y = 2 até (6, 2); as linhas
+    x = 5 e 6 descem até os mesmos nós. V4: apoio em (4, 0), nós (5, 1) e (6, 2), apoio em (6,5; 2,5) → 3 barras.
+    Nenhuma ponta de laje fica livre."""
+    ed = Edificio("Grelha", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                       Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    proj = Projeto(edificios=[ed])
+    fund, cob = ed.pavimentos
+    proj.criterios.append(Criterio("grelha_espacamento_macica", 1.0, "edifício", ed.id))
+    for i, (x, y) in enumerate(((0.0, 0.0), (4.0, 0.0), (6.5, 2.5), (0.0, 2.5)), start=1):
+        _pilar(ed, f"P{i}", x, y, fund, fund)
+    for nome, pts in (("V1", [(0.0, 0.0), (4.0, 0.0)]), ("V2", [(0.0, 2.5), (6.5, 2.5)]),
+                      ("V3", [(0.0, 0.0), (0.0, 2.5)]), ("V4", [(4.0, 0.0), (6.5, 2.5)])):
+        cob.vigas.append(el.Viga(nome, b=0.20, h=0.50, pontos=pts))
+    cob.lajes.append(el.Laje("L1", contorno=[(0.0, 0.0), (4.0, 0.0), (6.5, 2.5), (0.0, 2.5)], espessura=0.12))
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    v4 = next(v for v in cob.vigas if v.nome == "V4")
+    assert sorted(_pontos(s, b) for b in s.barras_de(v4.id)) == [((4.0, 0.0), (5.0, 1.0)), ((5.0, 1.0), (6.0, 2.0)),
+                                                                  ((6.0, 2.0), (6.5, 2.5))]
+    apoios = {v.no for v in s.vinculos}
+    assert [n for n, g in _grau(s).items() if g == 1 and n not in apoios] == []
+
+
+def test_laje_menor_que_a_malha_ganha_linha_pelo_centroide():
+    """Revisão do K.3: laje de 0,8 × 0,6 com vigas nos eixos do contorno e malha de 1,00 m: só x = 0 e y = 0, ambas
+    dentro de vigas. O gerador põe uma linha pelo centroide em cada direção (x = 0,4, y = 0,3), com a largura até as
+    faces: 0,3 + 0,3 = 0,6 e 0,2 + 0,2 = 0,4; 2 barras em cada."""
+    ed = Edificio("Grelha", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                       Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    proj = Projeto(edificios=[ed])
+    fund, cob = ed.pavimentos
+    proj.criterios.append(Criterio("grelha_espacamento_macica", 1.0, "edifício", ed.id))
+    cantos = [(0.0, 0.0), (0.8, 0.0), (0.8, 0.6), (0.0, 0.6)]
+    for i, (x, y) in enumerate(cantos, start=1):
+        _pilar(ed, f"P{i}", x, y, fund, fund)
+    for i, (a, b) in enumerate(zip(cantos, cantos[1:] + cantos[:1]), start=1):
+        cob.vigas.append(el.Viga(f"V{i}", b=0.20, h=0.50, pontos=[a, b]))
+    cob.lajes.append(el.Laje("L1", contorno=cantos, espessura=0.12))
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    larg = sorted((_direcao(s, b), round(b.largura_tributaria, 9)) for b in _de_tipo(s, "grelha_laje"))
+    assert larg == [("x", 0.4), ("x", 0.4), ("y", 0.6), ("y", 0.6)]
+
+
+def test_viga_excentrica_ainda_apoia_no_pilar():
+    """Revisão do K.3: V1 com excentricidade de 0,30 m (eixo analítico em y = 0,3, fora dos pilares de 20 cm): a linha
+    desenhada chega aos pilares, então a viga apoia neles (8 vínculos, como no caso base)."""
+    proj, ed, cob, _laje = _caso()
+    next(v for v in cob.vigas if v.nome == "V1").excentricidade = 0.30
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    assert len(s.vinculos) == 8
+
+
+def test_laje_sem_apoio_e_erro():
+    proj, ed, cob, _laje = _caso(vigas=(), pilares=False)
+    s = _gerar(proj, ed, cob)
+    assert "K3-SEM-APOIO" in {d.codigo for d in s.erros}
+
+
+def test_laje_nervurada_ainda_nao_tem_regra():
+    proj, ed, cob, _laje = _caso(tipo_laje="Nervurada")
+    s = _gerar(proj, ed, cob)
+    assert "K3-TIPO-LAJE" in {d.codigo for d in s.erros}
+
+
+def test_ocorrencia_com_excecao_tem_grelha_propria():
+    """Tipo × 2: na 2.ª ocorrência a laje tem 15 cm (exceção); a 1.ª fica com 12 cm. Os pilares vêm do lance de baixo
+    (cota 4,5 na 2.ª ocorrência)."""
+    ed = Edificio("Grelha", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 1.5, "Fundação"),
+                                                       Pavimento("Tipo", 1.5, 3.0, "Tipo", repeticoes=2)])
+    proj = Projeto(edificios=[ed])
+    fund, tipo = ed.pavimentos
+    proj.criterios.append(Criterio("grelha_espacamento_macica", 1.0, "edifício", ed.id))
+    for i, (x, y) in enumerate(((0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)), start=1):
+        _pilar(ed, f"P{i}", x, y, fund, tipo)
+    for nome, pts in (("V1", [(0.0, 0.0), (4.0, 0.0)]), ("V2", [(0.0, 2.5), (4.0, 2.5)]),
+                      ("V3", [(0.0, 0.0), (0.0, 2.5)]), ("V4", [(4.0, 0.0), (4.0, 2.5)])):
+        tipo.vigas.append(el.Viga(nome, b=0.20, h=0.50, pontos=pts))
+    laje = el.Laje("L1", contorno=[(0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)], espessura=0.12)
+    laje.excecoes[pt.chave(tipo.id, 2)] = {"espessura": 0.15}
+    tipo.lajes.append(laje)
+    s1, s2 = grelha.gerar(proj, ed, tipo.id, 1), grelha.gerar(proj, ed, tipo.id, 2)
+    assert s1.erros == [] and s2.erros == []
+    assert all(n.z == pytest.approx(1.5) for n in s1.nos) and all(n.z == pytest.approx(4.5) for n in s2.nos)
+    h = {s: {dict(x.dimensoes)["h"] for x in snap.secoes} - {0.5} for s, snap in (("1", s1), ("2", s2))}
+    assert h == {"1": {0.12}, "2": {0.15}}
+    assert all(n.ocorrencia == 2 for n in s2.nos)
+
+
+def test_hash_deterministico():
+    proj, ed, cob, _laje = _caso()
+    a, b = _gerar(proj, ed, cob), _gerar(proj, ed, cob)
+    assert a.hash == b.hash and a.hash
+    proj.criterios.append(Criterio("grelha_espacamento_macica", 0.5, "edifício", ed.id))
+    assert _gerar(proj, ed, cob).hash != a.hash

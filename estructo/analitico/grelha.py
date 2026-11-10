@@ -1,0 +1,566 @@
+"""K.3: gerador da grelha do pavimento do Modelo IV (docs/analise/MODELO-ANALITICO.md, seção 7). Sem Qt.
+
+Uma grelha por ocorrência de planta (a ocorrência com exceção tem a sua, pela regra de `pavimento_tipo.ler`). Plana, na
+cota da ocorrência, com os GL de grelha (UZ, RX, RY). Regras, cada uma da especificação aprovada (Q4: grelha isolada
+depois do pórtico) e do mapa de calibração (G1, G2, G4, G5, G7 a G9, G11):
+- barras de laje (maciça) nas linhas x = k·e e y = k·e (espaçamento G4, origem (0, 0) e ângulo 0, G5), recortadas pelo
+  contorno da laje, pelos furos, pelas aberturas, pelas faixas das vigas e pelos pilares que apoiam a planta;
+- a ponta que para na face de uma viga se prolonga até o eixo dela (nó da viga); a que para na face de um pilar sem
+  viga ganha apoio próprio (G11); a que para no contorno sem viga, num furo ou numa abertura fica livre;
+- largura tributária da barra: meio espaçamento de cada lado, ou a distância até o bordo quando ela é menor que o
+  espaçamento (não há outra linha antes do bordo), medida na perpendicular pelo meio da barra;
+- vigas no eixo analítico (alinhamento e excentricidade), com nós nas pontas, vértices, encontros, pontas das barras de
+  laje e pilares nascendo nelas; no pilar, G7: nó e mola próprios de cada viga (critério ligado) ou nó comum no
+  centroide do pilar, apoio simples (desligado); viga apoiada em viga sem engaste, rótula (D-51, como o pórtico);
+- divisores de torção G1 (lajes) e G2 (vigas, ou `Viga.divisor_torcao`); conjunto de rigidez único "grelha".
+Pendentes, declarados como aviso no snapshot: G10, G12 a G14, seção T, lajes nervuradas e treliçadas, cargas (K.4).
+"""
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+
+from estructo import criterios as cr
+from estructo.analitico import contrato as ct
+from estructo.analitico.portico import (ROTULA_Y, _abscissa, _acumulados, _eixo_analitico, _encontros_de_vigas,
+                                        _ponto_em)
+from estructo.geometria import poligonos as pg
+from estructo.geometria import secoes as sec
+from estructo.geometria.solidos import retangulo_pilar
+from estructo.modelo import pavimento_tipo as pt
+from estructo.modelo.elementos import plantas_do_pilar
+
+GERADOR = "estructo.grelha 1 (K.3)"
+CORPO = "1"
+GL_GRELHA = (False, False, True, True, True, False)
+LIVRE = (False,) * 6
+UZ = (False, False, True, False, False, False)
+SENO_MINIMO = math.sin(math.radians(10))   # abaixo de 10° entre a linha da malha e a viga, não prolonga
+FOLGA = 0.02            # m: além da meia largura da viga, a ponta da barra de laje ainda liga nela (contorno_lajes)
+CONJUNTO = "grelha"
+_CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
+              "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol")
+
+
+class _Gerador:
+    def __init__(self, projeto, edificio, pavimento_id: str, ocorrencia: int) -> None:
+        self.projeto, self.ed = projeto, edificio
+        self.pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+        insts = edificio.instancias()
+        idx = next(i for i, x in enumerate(insts) if x.pavimento_id == pavimento_id and x.indice == ocorrencia)
+        self.inst, self.abaixo = insts[idx], (insts[idx - 1] if idx > 0 else None)
+        self.k = ocorrencia
+        self.z = self.inst.cota
+        self.par: dict[str, ct.Parametro] = {}
+        for chave in _CRITERIOS:
+            v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id, pavimento=pavimento_id)
+            self.par[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
+        self.par["G5_origem_angulo"] = ct.Parametro("G5_origem_angulo", (0.0, 0.0, 0.0), "padrão do TQS (LAJEPLAN.DAT)")
+        self.par["G11_divisores"] = ct.Parametro("G11_divisores", (4.0, 4.0), "padrão do TQS V22 (rotação, Z), a conferir no CT-C4")
+        self.par["P17_formulacao"] = ct.Parametro("P17_formulacao", "euler_bernoulli", "padrão (como o TQS)")
+        self.par["planta"] = ct.Parametro("planta", (pavimento_id, ocorrencia), "grelha da ocorrência")
+        self.e = self.p("grelha_espacamento_macica")
+        self.independente = self.p("grelha_apoio_elastico_independente") >= 0.5
+        self.nos: dict[str, dict] = {}
+        self.barras: list[ct.BarraAnalitica] = []
+        self.secoes: dict[str, ct.SecaoAnalitica] = {}
+        self.vinculos: dict[str, ct.Vinculo] = {}
+        self.diag: list[ct.Diagnostico] = []
+        self.material = f"C{edificio.fck_do_pavimento(self.pav):g}"
+        self.pilares: list[tuple] = []        # (pilar, polígono, centroide) dos que apoiam a planta
+        self.vigas: list[tuple] = []          # (viga, resolvida, eixo analítico)
+        self.estacoes: dict[str, list] = defaultdict(list)   # viga → [(s, tipo, dado)]
+
+    def p(self, chave):
+        return self.par[chave].valor
+
+    def aviso(self, codigo, msg, ident=""):
+        self.diag.append(ct.Diagnostico("aviso", codigo, msg, ident))
+
+    def erro(self, codigo, msg, ident=""):
+        self.diag.append(ct.Diagnostico("erro", codigo, msg, ident))
+
+    # --- nós, seções e barras --------------------------------------------------------------------------------------
+    def no(self, x, y, origem: ct.OrigemAnalitica, apoio: str = "") -> str:
+        """Nó da grelha; `apoio` separa os nós coincidentes de apoios independentes (G7, G11)."""
+        chave = (ct.arred(x), ct.arred(y), ct.arred(self.z), CORPO, apoio)
+        ident = ct.id_curto("N", *chave)
+        if ident not in self.nos:
+            self.nos[ident] = {"xyz": chave[:3], "origem": []}
+        if origem not in self.nos[ident]["origem"]:
+            self.nos[ident]["origem"].append(origem)
+        return ident
+
+    def secao(self, b, h) -> str:
+        ident = ct.id_curto("S", "retangular", ct.arred(b), ct.arred(h))
+        if ident not in self.secoes:
+            pr = sec.propriedades("retangular", {"b": b, "h": h})
+            self.secoes[ident] = ct.SecaoAnalitica(ident, "Retangular", pr.area, pr.iy, pr.iz, pr.iyz, 0.0, pr.j,
+                                                   pr.j_aproximado, (("b", ct.arred(b)), ("h", ct.arred(h))))
+        return ident
+
+    def barra(self, tipo, ni, nj, secao, material, origem, fj, *, lib_i=LIVRE, lib_j=LIVRE, largura=None) -> None:
+        if ni == nj:
+            return
+        ident = ct.id_curto("B", tipo, [(o.elemento_id, o.ocorrencia, o.motivo) for o in origem], ni, nj)
+        self.barras.append(ct.BarraAnalitica(
+            ident, tipo, ni, nj, (0.0, 0.0, 1.0), secao, material, self.p("P17_formulacao"), lib_i, lib_j, None, None,
+            None, None, ((CONJUNTO, (1.0, 1.0, 1.0, fj)),), "", tuple(origem),
+            None if largura is None else ct.arred(largura)))
+
+    def vinculo(self, no, origem, regra: ct.MolaLigacao | None) -> None:
+        ident = ct.id_curto("V", no)
+        self.vinculos[ident] = ct.Vinculo(ident, no, UZ, (), "" if regra is None else "regra (rigidez no G04)",
+                                          regra is not None, (origem,), regra)
+
+    # --- elementos da ocorrência -----------------------------------------------------------------------------------
+    def ler_pilares(self) -> None:
+        for pilar in sorted(self.ed.pilares, key=lambda x: x.id):
+            plantas = [p.id for p in plantas_do_pilar(self.ed, pilar)]
+            if not plantas:
+                continue
+            if self.abaixo is not None and self.abaixo.pavimento_id in plantas:
+                ref = (self.abaixo.pavimento_id, self.abaixo.indice)      # chega de baixo: apoia a planta
+            elif plantas[0] == self.pav.id and pilar.nasce_em not in ("Viga", "Laje"):
+                ref = (self.pav.id, self.k)                                  # base na planta (fundação, bloco...)
+            elif plantas[0] == self.pav.id:
+                self.nascendo(pilar)
+                continue
+            else:
+                continue
+            p = pt.ler(pilar, *ref)
+            lance = p.lance(ref[0])
+            if lance is None:
+                self.aviso("K3-SEM-ORIGEM", f"{pilar.nome}: sem lance na planta de referência, fora da grelha", pilar.id)
+                continue
+            if p.forma != "Retangular" or lance.poligono:
+                self.erro("K3-SECAO", f"{pilar.nome}: seção {p.forma} ainda sem contorno no gerador (MODELO-ANALITICO "
+                          "11)", pilar.id)
+                continue
+            poli = list(retangulo_pilar(p.x, p.y, lance.b, lance.h, p.angulo, p.insercao))
+            self.pilares.append((pilar, poli, pg.centroide(poli)))
+
+    def nascendo(self, pilar) -> None:
+        self.aviso("K3-CARGA-PILAR", f"{pilar.nome}: nasce em {pilar.nasce_em.lower()} nesta planta; a carga dele entra na "
+                   "grelha com as cargas (K.4, Q5)", pilar.id)
+        self._nascendo.append(pilar)
+
+    def ler_vigas(self) -> None:
+        for v in sorted(self.pav.vigas, key=lambda x: x.id):
+            r = pt.ler(v, self.pav.id, self.k)
+            if len(r.pontos) < 2 or pg.comprimento(r.pontos) <= pg.TOL:
+                self.aviso("K3-SEM-ORIGEM", f"{v.nome}: viga sem eixo, fora da grelha", v.id)
+                continue
+            self.vigas.append((v, r, _eixo_analitico(r.pontos, r.b, r.alinhamento, r.excentricidade)))
+        self.faixas = [(v, r, eixo, [_faixa(a, b, r.b) for a, b in zip(eixo, eixo[1:]) if math.dist(a, b) > pg.TOL])
+                       for v, r, eixo in self.vigas]
+
+    # --- vigas: zonas nos pilares, encontros e nascimentos ---------------------------------------------------------
+    def zonas_nos_pilares(self) -> None:
+        """Por viga, o trecho do eixo dentro de cada pilar vira um nó só (o apoio, G7)."""
+        self.zonas: dict[str, list] = defaultdict(list)    # viga → [(s0, s1, nó)]
+        for v, r, eixo in self.vigas:
+            total = pg.comprimento(eixo)
+            for pilar, poli, c in self.pilares:
+                faixa = []
+                acum = _acumulados(eixo)
+                for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
+                    L = math.dist(a, b)
+                    if L <= pg.TOL:
+                        continue
+                    for t0, t1 in _dentro(a, ((b[0] - a[0]) / L, (b[1] - a[1]) / L), poli, borda=True, lim=(0.0, L)):
+                        faixa += [acum[i] + t0, acum[i] + t1]
+                for s, q, desenhada in ((0.0, eixo[0], r.pontos[0]), (total, eixo[-1], r.pontos[-1])):
+                    # ponta encostada na face; ou a linha desenhada chega ao pilar e a excentricidade tira o eixo dele
+                    if not faixa and (_distancia_poligono(q, poli) <= r.b / 2 + 1e-3
+                                      or _distancia_poligono(tuple(desenhada), poli) <= r.b / 2 + 1e-3):
+                        faixa += [s, s]
+                if not faixa:
+                    continue
+                s0, s1 = min(faixa), max(faixa)
+                origem = ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, self.k, 1, "apoio_viga_grelha")
+                if self.independente:
+                    s = min(max(_abscissa(eixo, c), s0), s1)
+                    x, y = _ponto_em(eixo, s)
+                    no = self.no(x, y, origem, apoio=f"{v.id}|{pilar.id}")
+                    regra = ct.MolaLigacao("G7: pilar fictício da largura da viga (4EI/L; rigidez com o material, G04)",
+                                           self.p("grelha_lepmol"), self.p("grelha_redmol"))
+                else:
+                    s = min(max(_abscissa(eixo, c), s0), s1)
+                    no = self.no(c[0], c[1], origem, apoio=f"pilar|{pilar.id}")
+                    regra = None
+                self.vinculo(no, origem, regra)
+                self.zonas[v.id].append((s0, s1, s, no))
+                self.estacoes[v.id].append((s, "pilar", False))     # a viga que passa pelo pilar apoia nele
+
+    def encontros(self) -> None:
+        dados = {v.id: (v, r, eixo) for v, r, eixo in self.vigas}
+        ids = sorted(dados)
+        self.pares_elo: list = []
+        for i, a in enumerate(ids):
+            for b in ids[i + 1:]:
+                va, ra, ea = dados[a]
+                vb, rb, eb = dados[b]
+                for ponto, forma, ponta_de in _encontros_de_vigas(ra, rb):
+                    if any(pg.ponto_no_poligono(ponto, poli) != pg.FORA for _p, poli, _c in self.pilares):
+                        continue                  # dentro do pilar: cada viga vai ao seu apoio
+                    nos = []
+                    for v, r, eixo, outra in ((va, ra, ea, vb), (vb, rb, eb, va)):
+                        s = _abscissa(eixo, ponto)
+                        ponta = s <= 1e-3 or s >= pg.comprimento(eixo) - 1e-3
+                        if outra.id in r.apoios:
+                            apoiada = True
+                        elif v.id in getattr(dados[outra.id][1], "apoios", []):
+                            apoiada = False
+                        else:                     # a ponta sobre o meio da outra apoia (T), D-30
+                            apoiada = forma == "T" and ponta_de == v.id
+                        engastada = (r.engaste_inicio if s <= 1e-3 else r.engaste_fim) if ponta else True
+                        self.estacoes[v.id].append((s, "viga", apoiada and ponta and not engastada))
+                        nos.append((v, s, eixo))
+                    self.pares_elo.append(nos)
+
+    def nascimentos_nas_vigas(self) -> None:
+        for pilar in self._nascendo:
+            p = pt.ler(pilar, self.pav.id, self.k)
+            lance = p.lance(self.pav.id)
+            if lance is None:
+                continue
+            c = pg.centroide(list(retangulo_pilar(p.x, p.y, lance.b, lance.h, p.angulo, p.insercao)))
+            for v, r, eixo in self.vigas:
+                s = _abscissa(eixo, c)
+                if math.dist(_ponto_em(eixo, s), c) <= r.b / 2 + 1e-3:
+                    self.estacoes[v.id].append((s, "pilar_nascendo", False))
+
+    # --- lajes ------------------------------------------------------------------------------------------------------
+    def lajes(self) -> None:
+        aberturas = defaultdict(list)
+        for a in self.pav.aberturas:
+            ra = pt.ler(a, self.pav.id, self.k)
+            if len(ra.contorno) >= 3:
+                aberturas[ra.laje_id].append([tuple(map(float, q)) for q in ra.contorno])
+        for laje in sorted(self.pav.lajes, key=lambda x: x.id):
+            r = pt.ler(laje, self.pav.id, self.k)
+            if len(r.contorno) < 3:
+                self.aviso("K3-SEM-ORIGEM", f"{laje.nome}: laje sem contorno, fora da grelha", laje.id)
+                continue
+            if r.tipo != "Maciça":
+                self.erro("K3-TIPO-LAJE", f"{laje.nome}: laje {r.tipo.lower()} ainda sem regra de grelha (só maciça)",
+                          laje.id)
+                continue
+            contorno = [tuple(map(float, q)) for q in r.contorno]
+            vazios = [[tuple(map(float, q)) for q in f] for f in r.furos if len(f) >= 3] + aberturas[laje.id]
+            obstaculos = vazios + [poli for _v, _r, _e, fx in self.faixas for poli in fx] + \
+                [poli for _p, poli, _c in self.pilares]
+            regiao = (contorno, obstaculos)
+            fj = 1.0 / self.p("grelha_divisor_torcao_lajes")
+            xs = [q[0] for q in contorno]
+            ys = [q[1] for q in contorno]
+            linhas = {"y": _linhas(min(xs), max(xs), self.e), "x": _linhas(min(ys), max(ys), self.e)}
+            self.linhas_dos_pilares(contorno, linhas)
+            trechos = {}
+            for direcao in ("y", "x"):
+                trechos[direcao] = {c: _intervalos(*_reta(direcao, c), regiao) for c in linhas[direcao]}
+                if not any(trechos[direcao].values()):       # laje menor que a malha: uma linha pelo centroide
+                    cx, cy = pg.centroide(contorno)
+                    c = round(cx if direcao == "y" else cy, 9)
+                    linhas[direcao] = sorted(linhas[direcao] + [c])
+                    trechos[direcao][c] = _intervalos(*_reta(direcao, c), regiao)
+            antes = len(self.barras)
+            for direcao, outra in (("y", "x"), ("x", "y")):
+                for c in linhas[direcao]:
+                    for t0, t1 in trechos[direcao][c]:
+                        self.linha_de_laje(laje, r, *_reta(direcao, c), t0, t1, linhas[outra], regiao, fj, direcao,
+                                           linhas[direcao], c)
+            if len(self.barras) == antes:
+                self.erro("K3-LAJE-SEM-BARRA", f"{laje.nome}: nenhuma barra da malha cabe na laje (carga perdida)",
+                          laje.id)
+
+    def linhas_dos_pilares(self, contorno, linhas) -> None:
+        """Pilar sem viga dentro da laje que nenhuma linha atravessa: linha pelo centroide em cada direção, para a laje
+        apoiar nele (G11). As vizinhas dividem a largura com ela (regra das larguras)."""
+        com_viga = {no for zonas in self.zonas.values() for _a, _b, _s, no in zonas}
+        for pilar, poli, c in self.pilares:
+            if any(v.origem[0].elemento_id == pilar.id for v in self.vinculos.values() if v.no in com_viga):
+                continue
+            if not any(pg.ponto_no_poligono(q, contorno) != pg.FORA for q in (*poli, c)):
+                continue
+            for direcao, k in (("y", 0), ("x", 1)):
+                lo, hi = min(q[k] for q in poli), max(q[k] for q in poli)
+                if not any(lo + pg.TOL < x < hi - pg.TOL for x in linhas[direcao]):
+                    linhas[direcao] = sorted(linhas[direcao] + [round(c[k], 9)])
+
+    def linha_de_laje(self, laje, r, p0, d, t0, t1, cruzam, regiao, fj, direcao, paralelas, c) -> None:
+        origem_no = ct.OrigemAnalitica(laje.id, laje.revisao, "no", None, self.k, 1, "laje")
+        ta, na = self.ponta(laje, p0, d, t0, -1, origem_no)
+        tb, nb = self.ponta(laje, p0, d, t1, +1, origem_no)
+        meio = [t for t in cruzam if t0 + pg.TOL < t < t1 - pg.TOL]
+        params = [ta, *meio, tb]
+        nos = [na, *(self.no(p0[0] + t * d[0], p0[1] + t * d[1], origem_no) for t in meio), nb]
+        for (sa, a), (sb, b) in zip(zip(params, nos), zip(params[1:], nos[1:])):
+            tm = (max(sa, t0) + min(sb, t1)) / 2           # meio da parte dentro da laje (fora da faixa da viga)
+            m = (p0[0] + tm * d[0], p0[1] + tm * d[1])
+            largura = self.largura(m, d, regiao, direcao, paralelas, c)
+            origem = ct.OrigemAnalitica(laje.id, laje.revisao, "barra", None, self.k, 1, f"malha_{direcao}")
+            self.barra("grelha_laje", a, b, self.secao(largura, r.espessura), self.material, [origem], fj,
+                       largura=largura)
+
+    def ponta(self, laje, p0, d, t, sentido, origem_no):
+        """Ponta da linha de laje: prolonga até o eixo da viga (nó da viga), apoia no pilar (G11) ou fica livre."""
+        q = (p0[0] + t * d[0], p0[1] + t * d[1])
+        melhor = None
+        for v, r, eixo in self.vigas:
+            alcance = r.b / 2 + FOLGA
+            for a, b in zip(eixo, eixo[1:]):
+                L = math.dist(a, b)
+                if L <= pg.TOL or pg.distancia_ponto_segmento(q, a, b) > alcance + pg.TOL:
+                    continue
+                seno = abs(d[0] * (b[1] - a[1]) - d[1] * (b[0] - a[0])) / L
+                if seno < SENO_MINIMO:                   # linha quase paralela à viga: não prolonga
+                    continue
+                corte = _corte_reta(p0, d, a, b)
+                if corte is None:
+                    continue
+                dt = (corte - t) * sentido                # viga inclinada: o alcance ao longo da linha é b/2 / sen θ
+                if -pg.TOL <= dt <= alcance / seno + pg.TOL and (melhor is None or dt < melhor[0]):
+                    melhor = (dt, corte, v, eixo)
+        if melhor is not None:
+            _dt, corte, v, eixo = melhor
+            x, y = p0[0] + corte * d[0], p0[1] + corte * d[1]
+            s = _abscissa(eixo, (x, y))
+            self.estacoes[v.id].append((s, "laje", False))
+            zona = self.zona(v.id, s)
+            return corte, (zona if zona is not None else self.no(x, y, origem_no))
+        for pilar, poli, _c in self.pilares:
+            if _distancia_poligono(q, poli) <= 1e-6:
+                origem = ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, self.k, 1, "apoio_laje_grelha")
+                no = self.no(q[0], q[1], origem, apoio=f"{laje.id}|{pilar.id}|{ct.arred(q[0])}|{ct.arred(q[1])}")
+                g_rot, g_z = self.p("G11_divisores")
+                self.vinculo(no, origem, ct.MolaLigacao(
+                    f"G11: apoio elástico independente da barra de laje no pilar (divisores {g_rot:g} na rotação e "
+                    f"{g_z:g} em Z; rigidez com o material, G04)", 1.0, g_rot))
+                return t, no
+        return t, self.no(q[0], q[1], origem_no)
+
+    def zona(self, viga_id, s):
+        for s0, s1, _s, no in self.zonas.get(viga_id, []):
+            if s0 - pg.TOL <= s <= s1 + pg.TOL:
+                return no
+        return None
+
+    def largura(self, m, d, regiao, direcao, paralelas, c) -> float:
+        """Largura tributária: na perpendicular pelo meio da barra, até a metade da distância à linha paralela vizinha
+        de cada lado, ou até o bordo quando ele vem antes dessa linha (seção 7, "ou à faixa até o bordo")."""
+        perp = (-d[1], d[0])                    # linha x = c: perp = (−1, 0); linha y = c: perp = (0, 1)
+        antes = [x for x in paralelas if x < c - 1e-9]
+        depois = [x for x in paralelas if x > c + 1e-9]
+        vaos = (c - max(antes) if antes else math.inf, min(depois) - c if depois else math.inf)
+        for t0, t1 in _intervalos(m, perp, regiao):
+            if t0 - pg.TOL <= 0.0 <= t1 + pg.TOL:
+                menos, mais = max(0.0, -t0), max(0.0, t1)           # ao longo de perp
+                abaixo, acima = (mais, menos) if direcao == "y" else (menos, mais)   # em coordenada crescente
+                return sum(dist if dist < vao - 1e-9 else vao / 2 for dist, vao in ((abaixo, vaos[0]), (acima, vaos[1])))
+        return self.e
+
+    # --- barras das vigas -------------------------------------------------------------------------------------------
+    def barras_das_vigas(self) -> None:
+        fj_padrao = self.p("grelha_divisor_torcao_vigas")
+        self.no_de_estacao: dict[tuple[str, float], str] = {}
+        for v, r, eixo in self.vigas:
+            acum = _acumulados(eixo)
+            origem_no = ct.OrigemAnalitica(v.id, v.revisao, "no", None, self.k, 1, "viga")
+            lista = [(s, "ponta" if i in (0, len(eixo) - 1) else "vertice", False) for i, s in enumerate(acum)]
+            lista += self.estacoes[v.id]
+            pontos: list[list] = []                       # [s, nó, rótula]
+            for s, tipo, rot in sorted(lista, key=lambda t: t[0]):
+                zona = self.zona(v.id, s)
+                if zona is not None:
+                    s_no = next(z[2] for z in self.zonas[v.id] if z[3] == zona)
+                    no = zona
+                else:
+                    s_no = s
+                    x, y = _ponto_em(eixo, s)
+                    no = self.no(x, y, origem_no)
+                self.no_de_estacao[(v.id, ct.arred(s))] = no
+                if pontos and pontos[-1][1] == no:
+                    pontos[-1][2] = pontos[-1][2] or rot
+                    continue
+                pontos.append([s_no, no, rot])
+            pontos.sort(key=lambda t: t[0])
+            secao = self.secao(r.b, r.h)
+            fj = 1.0 / (r.divisor_torcao or fj_padrao)
+            for (sa, na, ra), (sb, nb, rb) in zip(pontos, pontos[1:]):
+                if na == nb or sb - sa <= pg.TOL:
+                    continue
+                self.barra("grelha_viga", na, nb, secao, self.material,
+                           [ct.OrigemAnalitica(v.id, v.revisao, "barra", (ct.arred(sa), ct.arred(sb)), self.k, 1,
+                                               "trecho_viga")], fj,
+                           lib_i=ROTULA_Y if ra else LIVRE, lib_j=ROTULA_Y if rb else LIVRE)
+
+    def elos_de_encontro(self) -> None:
+        for nos in self.pares_elo:
+            ids = sorted({self.no_de_estacao.get((v.id, ct.arred(s))) for v, s, _e in nos} - {None})
+            if len(ids) == 2:
+                a, b = ids
+                origem = tuple(sorted(ct.OrigemAnalitica(v.id, v.revisao, "trecho_rigido", None, self.k, 1,
+                                                         "encontro_vigas") for v, _s, _e in nos))
+                ident = ct.id_curto("B", "elo_rigido", a, b)
+                self.barras.append(ct.BarraAnalitica(ident, "elo_rigido", a, b, (0.0, 0.0, 1.0), "", "",
+                                                     self.p("P17_formulacao"), LIVRE, LIVRE, None, None, None, None,
+                                                     (), "", origem))
+
+    # --- conferências ------------------------------------------------------------------------------------------------
+    def conferir_conectividade(self) -> None:
+        pai = {n: n for n in self.nos}
+
+        def raiz(n):
+            while pai[n] != n:
+                pai[n] = pai[pai[n]]
+                n = pai[n]
+            return n
+        usados = set()
+        for b in self.barras:
+            usados |= {b.no_i, b.no_j}
+            pai[raiz(b.no_i)] = raiz(b.no_j)
+        for n, d in sorted(self.nos.items()):
+            if n not in usados:
+                self.erro("K3-NO-SOLTO", "nó sem barra", d["origem"][0].elemento_id if d["origem"] else "")
+        apoiados = {raiz(v.no) for v in self.vinculos.values()}
+        grupos = defaultdict(set)
+        for b in self.barras:
+            for o in b.origem:
+                grupos[raiz(b.no_i)].add(o.elemento_id)
+        nomes = {v.id: v.nome for v in self.pav.vigas} | {x.id: x.nome for x in self.pav.lajes}
+        for r, elementos in sorted(grupos.items()):
+            if r not in apoiados:
+                lista = sorted(nomes.get(e, e) for e in elementos)
+                self.erro("K3-SEM-APOIO", "barras da grelha sem caminho até um apoio (mecanismo): " + ", ".join(lista[:8])
+                          + ("…" if len(lista) > 8 else ""), min(elementos))
+
+    def gerar(self) -> ct.AnalysisSnapshot:
+        from estructo.modelo import revisoes
+        self._nascendo: list = []
+        self.ler_pilares()
+        self.ler_vigas()
+        self.zonas_nos_pilares()
+        self.encontros()
+        self.nascimentos_nas_vigas()
+        self.lajes()
+        self.barras_das_vigas()
+        self.elos_de_encontro()
+        self.conferir_conectividade()
+        ligados = {o.elemento_id for v in self.vinculos.values() for o in v.origem}
+        for pilar, _poli, _c in self.pilares if (self.pav.vigas or self.pav.lajes) else ():
+            if pilar.id not in ligados:
+                self.aviso("K3-PILAR-SEM-BARRA", f"{pilar.nome}: nenhuma viga nem laje desta planta chega a ele (não "
+                           "recebe carga dela)", pilar.id)
+        self.aviso("K3-PARAMETRO", "origem e ângulo da malha (G5) no padrão (0, 0, 0); torção das barras de laje pela "
+                   "seção retangular dividida por G1 (base a conferir no CT-C3); molas G7 e G11 com rigidez no G04; "
+                   "ainda não aplicados: engaste parcial (G10), plastificação (G12, G13), barras rígidas no pilar (G14) "
+                   "e seção T das vigas")
+        if getattr(self.ed, "juntas", None):
+            self.aviso("K3-CORPOS", "juntas de dilatação ainda não separam corpos na grelha (um corpo só)")
+        nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], GL_GRELHA, CORPO, self.pav.id, self.k,
+                                           tuple(sorted(d["origem"], key=_chave_origem)))
+                            for i, d in self.nos.items()), key=lambda n: n.id))
+        snap = ct.AnalysisSnapshot(
+            ct.VERSAO_ESQUEMA, self.projeto.revisao, revisoes.calcular_hash(self.projeto, self.ed), "IV_grelha",
+            GERADOR, tuple(sorted(self.par.values(), key=lambda x: x.chave)), nos,
+            tuple(sorted(self.barras, key=lambda b: b.id)), tuple(sorted(self.secoes.values(), key=lambda x: x.id)),
+            (ct.MaterialAnalitico(self.material, float(self.ed.fck_do_pavimento(self.pav))),), (),
+            tuple(sorted(self.vinculos.values(), key=lambda x: x.id)),
+            (ct.ConjuntoRigidez(CONJUNTO, "rigidez integral; torção dividida por G1 (lajes) e G2 (vigas)"),),
+            tuple(sorted(set(self.diag), key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem))))
+        return ct.com_hash(snap)
+
+
+def gerar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> ct.AnalysisSnapshot:
+    """Grelha da ocorrência da planta (Modelo IV, sem cargas). Erro nos diagnósticos bloqueia o solver."""
+    return _Gerador(projeto, edificio, pavimento_id, ocorrencia).gerar()
+
+
+# --- geometria ---------------------------------------------------------------------------------------------------
+def _chave_origem(o: ct.OrigemAnalitica):
+    return (o.elemento_id, o.papel, o.intervalo or (), o.ocorrencia, o.motivo)
+
+
+def _linhas(minimo: float, maximo: float, e: float) -> list[float]:
+    """Coordenadas k·e (origem 0, G5) entre os limites, inclusive."""
+    k0, k1 = math.ceil(minimo / e - 1e-9), math.floor(maximo / e + 1e-9)
+    return [round(k * e, 9) for k in range(k0, k1 + 1)]
+
+
+def _faixa(a, b, largura) -> list[tuple[float, float]]:
+    L = math.dist(a, b)
+    nx, ny = -(b[1] - a[1]) / L * largura / 2, (b[0] - a[0]) / L * largura / 2
+    return [(a[0] - nx, a[1] - ny), (b[0] - nx, b[1] - ny), (b[0] + nx, b[1] + ny), (a[0] + nx, a[1] + ny)]
+
+
+def _reta(direcao: str, c: float):
+    """Linha da malha: x = c (barras na direção y) ou y = c (direção x), como ponto e direção."""
+    return ((c, 0.0), (0.0, 1.0)) if direcao == "y" else ((0.0, c), (1.0, 0.0))
+
+
+def _corte_reta(p0, d, a, b) -> float | None:
+    """Parâmetro t da reta p0 + t·d onde ela corta o segmento a–b (None se paralela ou fora dele)."""
+    r = (b[0] - a[0], b[1] - a[1])
+    den = d[0] * r[1] - d[1] * r[0]
+    if abs(den) < 1e-12:
+        return None
+    w = (a[0] - p0[0], a[1] - p0[1])
+    t = (w[0] * r[1] - w[1] * r[0]) / den
+    u = (w[0] * d[1] - w[1] * d[0]) / den
+    return t if -1e-9 <= u <= 1 + 1e-9 else None
+
+
+def _dentro(p0, d, poli, *, borda: bool, lim=None) -> list[tuple[float, float]]:
+    """Trechos [t0, t1] da reta p0 + t·d dentro do polígono (com a borda, se `borda`), opcionalmente limitados."""
+    ts = []
+    for a, b in zip(poli, poli[1:] + poli[:1]):
+        t = _corte_reta(p0, d, a, b)
+        if t is not None:
+            ts.append(t)
+        else:                                     # lado paralelo: as pontas dele, se estiverem na reta
+            for q in (a, b):
+                w = (q[0] - p0[0], q[1] - p0[1])
+                if abs(w[0] * d[1] - w[1] * d[0]) <= 1e-9:
+                    ts.append(w[0] * d[0] + w[1] * d[1])
+    if lim is not None:
+        ts = [min(max(t, lim[0]), lim[1]) for t in ts] + list(lim)
+    ts = sorted(set(round(t, 12) for t in ts))
+    saida = []
+    for t0, t1 in zip(ts, ts[1:]):
+        if t1 - t0 <= 1e-12:
+            continue
+        tm = (t0 + t1) / 2
+        lugar = pg.ponto_no_poligono((p0[0] + tm * d[0], p0[1] + tm * d[1]), poli)
+        if lugar == pg.DENTRO or (borda and lugar != pg.FORA):
+            if saida and abs(saida[-1][1] - t0) <= 1e-12:
+                saida[-1] = (saida[-1][0], t1)
+            else:
+                saida.append((t0, t1))
+    return saida
+
+
+def _intervalos(p0, d, regiao) -> list[tuple[float, float]]:
+    """Trechos da reta dentro da laje (com o contorno), fora dos furos, aberturas, vigas e pilares (só o interior)."""
+    contorno, obstaculos = regiao
+    trechos = _dentro(p0, d, contorno, borda=True)
+    for poli in obstaculos:
+        for c0, c1 in _dentro(p0, d, poli, borda=False):
+            novos = []
+            for t0, t1 in trechos:
+                if c1 <= t0 or c0 >= t1:
+                    novos.append((t0, t1))
+                    continue
+                if c0 > t0 + pg.TOL:
+                    novos.append((t0, c0))
+                if c1 < t1 - pg.TOL:
+                    novos.append((c1, t1))
+            trechos = novos
+    return [(t0, t1) for t0, t1 in trechos if t1 - t0 > pg.TOL]
+
+
+def _distancia_poligono(p, poli) -> float:
+    if pg.ponto_no_poligono(p, poli) != pg.FORA:
+        return 0.0
+    return min(pg.distancia_ponto_segmento(p, a, b) for a, b in zip(poli, poli[1:] + poli[:1]))

@@ -21,6 +21,37 @@ OPACIDADE_MINIMA = 0.05        # abaixo disso o elemento sumiria; para tirar da 
 ESPACAMENTO_MIN, ESPACAMENTO_MAX = 0.005, 1.0     # m
 
 
+def _hex(h: str) -> Cor:
+    return tuple(int(h[i:i + 2], 16) / 255.0 for i in (1, 3, 5))
+
+
+# Pedido de 10/11/2026 01h38–01h40 (referência visual: visualizador de modelos BIM enviado pelo Eng. Rodrigo; só os
+# valores de cor, amostrados da captura). Fundo: tons neutros claros, um escuro e dois esmaecidos (degradê do pé para
+# o topo); "Automático" segue o tema da janela, como antes.
+FUNDO_AUTOMATICO = "Automático"
+FUNDOS: dict[str, tuple[Cor, Cor | None]] = {
+    "Branco": (_hex("#FFFFFF"), None),
+    "Gelo": (_hex("#F3F3F7"), None),
+    "Cinza muito claro": (_hex("#EEEEEE"), None),
+    "Cinza claro": (_hex("#E2E2E7"), None),
+    "Cinza": (_hex("#D0D0D7"), None),
+    "Cinza médio": (_hex("#BFBFC6"), None),
+    "Azul-noite": (_hex("#1B1A26"), None),
+    "Esmaecido claro": (_hex("#C9C9D0"), _hex("#F6F6F8")),
+    "Esmaecido escuro": (_hex("#14141C"), _hex("#3C3E4A")),
+}
+# cor de destaque da borda cortada (contorno da seção no plano de corte)
+CORES_BORDA_CORTADA: tuple[Cor, ...] = tuple(_hex(h) for h in (
+    "#00F5C4", "#EF11FA", "#001EE0", "#5CE000", "#FFCC00", "#FFECC4", "#BDF3F6", "#F57B00", "#BACAFF"))
+# paleta dos elementos (6 colunas × 5 linhas); fora dela, a cor "Personalizado" por RGB
+PALETA: tuple[Cor, ...] = tuple(_hex(h) for h in (
+    "#AD1457", "#F4511E", "#FFFD38", "#0A8043", "#3F51B5", "#1B1A27",
+    "#EC00B6", "#EF6C00", "#E4C442", "#019688", "#7886CB", "#6A6977",
+    "#D50002", "#FD8B25", "#C0CA33", "#50D0CB", "#B39DDB", "#AEAEB7",
+    "#FC0D1B", "#F09300", "#7CB342", "#029BE5", "#DCA1DC", "#D0D0D7",
+    "#E67C73", "#F7BF25", "#3CCB3E", "#446DDE", "#B85AD0", "#F3F3F7"))
+
+
 def _cor(valor) -> Cor:
     return tuple(float(c) for c in valor)
 
@@ -38,7 +69,8 @@ class EstiloCorte:
     hachura: str = "Diagonal"
     cor_hachura: Cor = (0.22, 0.22, 0.22)
     espacamento: float = 0.05          # m entre as linhas da hachura, no modelo
-    contorno: bool = True              # linha escura em volta da seção
+    contorno: bool = True              # linha em volta da seção
+    cor_contorno: Cor | None = None    # destaque da borda cortada (10/11/2026); None = a cor das arestas
 
     def validar(self) -> list[str]:
         erros = []
@@ -46,6 +78,8 @@ class EstiloCorte:
             erros.append("Corte: cor de preenchimento inválida (três componentes de 0 a 1).")
         if not cor_valida(self.cor_hachura):
             erros.append("Corte: cor da hachura inválida (três componentes de 0 a 1).")
+        if self.cor_contorno is not None and not cor_valida(self.cor_contorno):
+            erros.append("Corte: cor de destaque da borda inválida (três componentes de 0 a 1).")
         if self.hachura not in HACHURAS:
             erros.append(f"Corte: hachura '{self.hachura}' desconhecida.")
         if not (isinstance(self.espacamento, (int, float)) and ESPACAMENTO_MIN <= self.espacamento <= ESPACAMENTO_MAX):
@@ -60,6 +94,7 @@ class EstiloVisualizacao:
     opacidades: dict[str, float] = field(default_factory=lambda: {t: 1.0 for t in TIPOS_ESTILO})
     corte: EstiloCorte = field(default_factory=EstiloCorte)
     perfis: dict[str, dict] = field(default_factory=dict)   # perfis do usuário (10/11/2026): nome → dados do estilo
+    fundo: str = FUNDO_AUTOMATICO      # cor de fundo da vista 3D (10/11/2026): FUNDO_AUTOMATICO ou um nome de FUNDOS
 
     def cor(self, tipo: str) -> Cor:
         return _cor(self.cores.get(tipo, CORES_TIPO.get(tipo, CORES_TIPO["Viga"])))
@@ -87,6 +122,8 @@ class EstiloVisualizacao:
                 erros += [f"Perfil {nome}: {m}" for m in _construir_estilo(dados).validar()]
             except (TypeError, ValueError) as erro:
                 erros.append(f"Perfil {nome}: {erro}")
+        if self.fundo != FUNDO_AUTOMATICO and self.fundo not in FUNDOS:
+            erros.append(f"Estilo 3D: fundo '{self.fundo}' desconhecido.")
         return erros + self.corte.validar()
 
 
@@ -107,6 +144,8 @@ PERFIS_PRE_DEFINIDOS: dict[str, EstiloVisualizacao] = {
     "Raio X": _perfil(opacidades={t: 0.35 for t in TIPOS_ESTILO}),
     "Apresentação": _perfil({t: (0.95, 0.95, 0.95) for t in TIPOS_ESTILO}, hachura="Sem hachura",
                             preenchimento=(0.30, 0.30, 0.30)),
+    "Concreto claro": _perfil({t: _hex("#C4C4CA") for t in TIPOS_ESTILO}, hachura="Sem hachura",
+                              preenchimento=_hex("#9A9AA2"), cor_contorno=_hex("#00F5C4")),
 }
 
 
@@ -165,10 +204,10 @@ def _construir_estilo(dados) -> EstiloVisualizacao:
     desconhecidos |= set(dados) - set(EstiloVisualizacao.__dataclass_fields__)
     if desconhecidos:
         raise TypeError(f"estilo_3d: campos desconhecidos {sorted(desconhecidos)}")
-    for chave in ("preenchimento", "cor_hachura"):
-        if chave in corte:
+    for chave in ("preenchimento", "cor_hachura", "cor_contorno"):
+        if corte.get(chave) is not None:
             corte[chave] = _cor(corte[chave])
-    estilo = EstiloVisualizacao(corte=EstiloCorte(**corte))
+    estilo = EstiloVisualizacao(corte=EstiloCorte(**corte), fundo=str(dados.get("fundo", FUNDO_AUTOMATICO)))
     if "cores" in dados:
         estilo.cores = {str(t): _cor(c) for t, c in dict(dados["cores"]).items()}
     if "opacidades" in dados:

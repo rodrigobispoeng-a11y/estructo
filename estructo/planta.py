@@ -62,6 +62,7 @@ class Figura:
     #                                                     do eixo da viga que recebe; 0 no pilar)
     desnivel: float | None = None           # m, topo em relação ao nível da planta: positivo para cima (−dfs, −rebaixo)
     nivel: float | None = None              # laje: nível do topo em relação ao +0,00 (m), cota da planta − rebaixo
+    marcas_nivel: tuple[Ponto, ...] | None = None   # laje: onde ficam as marcas de nível (m); None = abaixo do título
     titulo_movido: bool = False             # título levado pelo grip (PLA-37): pode pedir linha de chamada
     sem_contorno: bool = False              # J.3c: laje sem contorno fechado: só o título, em vermelho
     ponto_fixo: Ponto | None = None         # pilar com canto de inserção (PLA-42): o canto que fica parado
@@ -469,6 +470,11 @@ def linha_de_chamada(f: Figura, limite: float) -> tuple[Ponto, Ponto] | None:
     p = f.posicao_rotulo
     if any(pg.ponto_no_poligono(p, c) != pg.FORA for c in f.contornos):
         return None
+    alvo = ponto_mais_perto_do_contorno(f, p)
+    return (p, alvo) if math.hypot(p[0] - alvo[0], p[1] - alvo[1]) > limite else None
+
+
+def ponto_mais_perto_do_contorno(f: Figura, p: Ponto) -> Ponto:
     melhor, alvo = math.inf, p
     for c in f.contornos:
         for a, b in zip(c, c[1:] + c[:1]):
@@ -479,7 +485,7 @@ def linha_de_chamada(f: Figura, limite: float) -> tuple[Ponto, Ponto] | None:
             d = math.hypot(p[0] - q[0], p[1] - q[1])
             if d < melhor:
                 melhor, alvo = d, q
-    return (p, alvo) if melhor > limite else None
+    return alvo
 
 
 FOLGA_ROTULO_VIGA = 0.15     # m: o título começa um pouco depois do início do eixo (fora do apoio)
@@ -553,10 +559,13 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
         desl = laje.deslocamento_titulo
         if desl is not None:                       # título movido pelo grip (PLA-37)
             posicao = (posicao[0] + desl[0], posicao[1] + desl[1])
+        centro = pg.centroide(contorno)
+        marcas = None if laje.marcas_nivel is None else tuple(
+            (centro[0] + m[0], centro[1] + m[1]) for m in laje.marcas_nivel)
         saida.append(Figura(laje.id, "Laje", laje.nome, (contorno,), furos, camada=camada, titulo=laje.nome,
                             dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - lj.rebaixo,
                             desnivel=-lj.rebaixo if abs(lj.rebaixo) > pg.TOL else None,
-                            posicao_rotulo=posicao, titulo_movido=desl is not None))
+                            posicao_rotulo=posicao, titulo_movido=desl is not None, marcas_nivel=marcas))
     for ab in pavimento.aberturas:
         a = pt.resolver(ab, pavimento.id, 1)
         if len(a.contorno) < 3 or pg.area(a.contorno) <= pg.TOL_AREA:
@@ -712,6 +721,7 @@ def referencias_de_snap(figuras: Iterable[Figura]) -> snaps.Referencias:
     """Pontos e segmentos das figuras do pavimento ativo (os vizinhos não dão snap)."""
     pontos: list[Ponto] = []
     segmentos: list[tuple[Ponto, Ponto]] = []
+    eixos: list[tuple[Ponto, Ponto]] = []
     for f in figuras:
         if f.camada != "ativo":
             continue
@@ -720,7 +730,9 @@ def referencias_de_snap(figuras: Iterable[Figura]) -> snaps.Referencias:
             segmentos += list(zip(anel, anel[1:] + anel[:1]))
         pontos += f.eixo
         segmentos += list(zip(f.eixo, f.eixo[1:]))
-    return snaps.referencias(pontos, segmentos)
+        if f.tipo == "Viga":
+            eixos += list(zip(f.eixo, f.eixo[1:]))
+    return snaps.referencias(pontos, segmentos, eixos)
 
 
 def caixa(figuras: Sequence[Figura]) -> tuple[float, float, float, float] | None:
@@ -751,6 +763,23 @@ ESCALA_VISTA_PADRAO = 50.0     # 1:50, a usual das fôrmas (hipótese D-32; a fo
 # Altura das maiúsculas no papel (mm), pela planta de fôrmas 1:50 do escritório do Eng. Rodrigo (DXF do TQS enviado em
 # 09/11/2026, alturas medidas no desenho ÷ 50): título do elemento 3,2; seção e espessura 2,4; nível 2,5; cotas 2,0;
 # títulos de eixo 4,0.
+# marca de nível automática da laje (10/11/2026): este tanto de papel abaixo do ponto do título
+MARCA_NIVEL_ABAIXO_MM = 9.0
+SEPARADOR_MARCA_NIVEL = "#nivel:"           # ID da marca na planta: "<id da laje>#nivel:<índice>"
+
+
+def id_da_marca_nivel(laje_id: str, indice: int) -> str:
+    return f"{laje_id}{SEPARADOR_MARCA_NIVEL}{indice}"
+
+
+def marca_nivel_do_id(ident: str) -> tuple[str, int] | None:
+    """(id da laje, índice) de uma marca de nível; None se o ID não é de marca."""
+    if SEPARADOR_MARCA_NIVEL not in (ident or ""):
+        return None
+    laje_id, _, k = ident.rpartition(SEPARADOR_MARCA_NIVEL)
+    return (laje_id, int(k)) if k.isdigit() else None
+
+
 ALTURAS_TEXTO_MM = {"titulo": 3.2, "dimensao": 2.4, "nivel": 2.5, "cota": 2.0, "eixo": 4.0}
 ALTURA_TEXTO_MM = ALTURAS_TEXTO_MM["dimensao"]     # texto base das anotações da planta
 

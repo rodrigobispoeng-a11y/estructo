@@ -37,14 +37,15 @@ COMANDOS_DESENHO = ("linha", "polilinha", "retangulo", "poligono", "circulo", "a
 # J.3h: comandos que gravam desenho (texto e símbolos) na planta → (tipo do DesenhoPlanta, estilo, cliques)
 COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "planta", 1),
                      "nivel_vista": ("Nível", "vista", 1), "inclinacao": ("Inclinação", "planta", 2),
-                     "nota": ("Nota", "planta", 1), "eixo": ("Eixo", "", 2)}
+                     "nota": ("Nota", "planta", 1), "eixo": ("Eixo", "", 2),
+                     "nivel_laje": ("NivelLaje", "", 1)}      # 10/11/2026: marca de nível da laje no clique
 BOLHA_EIXO_MM = {"raio": 4.0, "texto": 3.0}    # J.3i: bolha do nome nas pontas do eixo, em mm de papel
 # J.3h: medidas dos símbolos em mm de papel (seguem a escala do desenho, como os títulos)
 SIMBOLO_NIVEL_PLANTA_MM = {"raio": 1.6, "texto": 2.0, "folga": 1.0}
 SETA_INCLINACAO_MM = {"comprimento": 2.5, "largura": 1.2, "folga_texto": 0.8}
 FOLGA_NOTA_MM = 1.5
 TEXTO_NOTA = "#1E2633"                         # texto da nota: escuro sobre o fundo claro, em vista clara ou escura
-SNAPS_PADRAO = ("Ponto", "Interseção")     # os mesmos marcados nas Capturas da barra de estado
+SNAPS_PADRAO = ("Ponto", "Interseção", "No eixo")     # os mesmos marcados nas Capturas da barra de estado
 RAIO_CLIQUE_PX = 5
 RAIO_SNAP_PX = 10
 RAIO_IMA_PX = 14                               # px: captura magnética da viga no pilar (PLA-46)
@@ -137,6 +138,12 @@ def _marcador(tipo: str) -> QPainterPath:
         c.lineTo(r, r)
         c.moveTo(-r, r)
         c.lineTo(r, -r)
+    elif tipo == "No eixo":                           # ampulheta, como o "mais próximo" dos CADs
+        c.moveTo(-r, -r)
+        c.lineTo(r, -r)
+        c.lineTo(-r, r)
+        c.lineTo(r, r)
+        c.closeSubpath()
     elif tipo == "Perpendicular":
         c.moveTo(-r, r)
         c.lineTo(r, r)
@@ -642,6 +649,7 @@ class VistaPlanta(QWidget):
         self.cena.clear()
         self.itens = {}
         self.rotulos = {}
+        self.marcas_nivel_itens = {}
         self._arrasto_rotulo = None
         self._arrasto_corte = None
         self.grips_corte = []
@@ -1084,7 +1092,48 @@ class VistaPlanta(QWidget):
             itens.append(marca)
         if f.titulo and f.tipo != "Abertura" and self._texto_no_modelo("nomes"):   # abertura: só o quadro com o X
             self._rotular(f, fonte)
+        if f.tipo == "Laje" and f.nivel is not None and not f.sem_contorno and self._texto_no_modelo("nomes"):
+            self._marcas_nivel(f, fonte)
         self.itens[f.elemento_id] = itens
+
+    def posicoes_marcas_nivel(self, f: pl.Figura) -> tuple:
+        """Onde ficam as marcas de nível da laje (m): as gravadas, ou a automática abaixo do título."""
+        if f.marcas_nivel is not None:
+            return tuple(f.marcas_nivel)
+        x, y = f.posicao_rotulo
+        return ((x, y - pl.altura_no_modelo(pl.MARCA_NIVEL_ABAIXO_MM, self.escala_vista)),)
+
+    def _marcas_nivel(self, f: pl.Figura, fonte: QFont) -> None:
+        """Marca de nível do topo da laje (círculo com cruz, traço e o nível em cima), independente do título
+        (pedido de 10/11/2026): escolhe-se, arrasta-se pelo grip e apaga-se sozinha; a laje pode ter várias."""
+        cores = self.cores
+        fonte_nivel = QFont(fonte)
+        fonte_nivel.setPointSizeF(fonte.pointSizeF() * pl.ALTURAS_TEXTO_MM["nivel"] / pl.ALTURA_TEXTO_MM)
+        for k, pos in enumerate(self.posicoes_marcas_nivel(f)):
+            simbolo = QPainterPath()
+            simbolo.addEllipse(QPointF(0, 0), 5, 5)
+            simbolo.moveTo(-8, 0)
+            simbolo.lineTo(68, 0)
+            simbolo.moveTo(0, -9)
+            simbolo.lineTo(0, 9)
+            marca = QGraphicsPathItem(simbolo)
+            marca.setPen(QPen(QColor(cores["nivel"]), 1.0))
+            marca.setBrush(Qt.BrushStyle.NoBrush)
+            marca.setZValue(Z_ROTULO)
+            marca.setData(1, "marca_nivel")
+            ident = pl.id_da_marca_nivel(f.elemento_id, k)
+            marca.setData(4 if f.camada == "ativo" else 5, ident)
+            texto = QGraphicsSimpleTextItem(self._nivel(f.nivel), marca)
+            texto.setFont(fonte_nivel)
+            texto.setBrush(QColor(cores["titulo"]))
+            texto.setPos(12, -texto.boundingRect().height() - 1)
+            texto.setData(1, "nivel")
+            self._anotacao(marca, pl.ALTURAS_TEXTO_MM["nivel"], fonte_nivel)
+            marca.setPos(*pos)
+            self.cena.addItem(marca)
+            if f.camada == "ativo":
+                self.rotulos[ident] = marca
+                self.marcas_nivel_itens[ident] = marca
 
     def _rotular(self, f: pl.Figura, fonte: QFont) -> None:
         """Título e seção como no TQS: viga "V304 19/60" no início, acima e paralela; pilar "P1" com "25/100" embaixo,
@@ -1123,7 +1172,7 @@ class VistaPlanta(QWidget):
             y = at - 2 + ad
             if f.tipo == "Laje" and f.desnivel is not None:     # desnível no círculo, embaixo do h
                 y += 4 + self._circulo_desnivel(titulo, f.desnivel, fonte, 0.0, y + 4 + (ad / 2 + 3))
-            if f.nivel is not None:                     # símbolo de nível (círculo com cruz) e o nível do topo
+            if f.nivel is not None and f.tipo != "Laje":   # laje: marcas de nível próprias (10/11/2026)
                 y += 10
                 cx = lt / 2                             # centrado sob o título (Eng. Rodrigo, 09/11/2026)
                 simbolo = QPainterPath()
@@ -1168,23 +1217,38 @@ class VistaPlanta(QWidget):
                     parte.setBrush(QColor(CORES.vermelho))
             titulo.setData(4, f.elemento_id)
         self.cena.addItem(titulo)
-        self._linha_de_chamada(f)
+        self._linha_de_chamada(f, titulo)
         if f.camada == "ativo":
             self.rotulos[f.elemento_id] = titulo
 
 
-    def _linha_de_chamada(self, f: pl.Figura) -> None:
+    def _linha_de_chamada(self, f: pl.Figura, titulo=None) -> None:
         """PLA-37: título levado para longe do elemento ganha linha de chamada com seta no elemento."""
         seg = pl.linha_de_chamada(f, pl.altura_no_modelo(pl.DISTANCIA_CHAMADA_MM, self.escala_vista))
         if seg is None:
             return
         (x0, y0), (x1, y1) = seg
+        sublinhado = self._sublinhado_do_titulo(titulo)
+        if sublinhado is not None:
+            # pedido de 10/11/2026: a linha fica sob o título (primeira linha) e a chamada sai da ponta dele que fica
+            # mais perto do elemento
+            a, b = sublinhado
+            pa, pb = pl.ponto_mais_perto_do_contorno(f, a), pl.ponto_mais_perto_do_contorno(f, b)
+            (x0, y0), (x1, y1) = (a, pa) if math.dist(a, pa) <= math.dist(b, pb) else (b, pb)
+            # ponta do sublinhado dentro do elemento: o título encosta nele e não leva chamada (revisão m6)
+            if any(pg_ponto_no_poligono((x0, y0), c) != pg_FORA for c in f.contornos):
+                return
         comp = math.hypot(x1 - x0, y1 - y0)
+        if comp <= 1e-9:
+            return
         seta = min(pl.altura_no_modelo(pl.SETA_CHAMADA_MM, self.escala_vista), comp)
         ux, uy = (x1 - x0) / comp, (y1 - y0) / comp
         bx, by = x1 - ux * seta, y1 - uy * seta              # base da seta, com meia largura de seta/3
         caminho = QPainterPath(QPointF(x0, y0))
         caminho.lineTo(bx, by)
+        if sublinhado is not None:
+            caminho.moveTo(*sublinhado[0])
+            caminho.lineTo(*sublinhado[1])
         ponta = QPainterPath(QPointF(x1, y1))
         ponta.lineTo(bx - uy * seta / 3, by + ux * seta / 3)
         ponta.lineTo(bx + uy * seta / 3, by - ux * seta / 3)
@@ -1196,15 +1260,32 @@ class VistaPlanta(QWidget):
         linha.setPen(caneta)
         cabeca = QGraphicsPathItem(ponta, linha)
         cabeca.setPen(caneta)
-        cabeca.setBrush(QBrush(cor))
+        cabeca.setBrush(Qt.BrushStyle.NoBrush)           # seta vazada (pedido de 10/11/2026)
+        cabeca.setData(1, "seta_chamada")
         linha.setZValue(Z_ROTULO)
         linha.setData(1, "chamada")
         linha.setData(2, f.elemento_id)
         self.cena.addItem(linha)
 
+    @staticmethod
+    def _sublinhado_do_titulo(titulo):
+        """Pontas (m) da linha sob a primeira linha do título (o nome, sem a seção), no ângulo do título; None se o
+        título não está desenhado."""
+        if titulo is None or titulo.scene() is None:
+            return None
+        r = titulo.boundingRect()
+        a, b = titulo.mapToScene(QPointF(r.left(), r.bottom())), titulo.mapToScene(QPointF(r.right(), r.bottom()))
+        return (a.x(), a.y()), (b.x(), b.y())
+
     def _estilo_selecao(self) -> None:
         cores = self.cores
         cor_selecao = QColor(CORES.selecao_vista)
+        for ident, marca in getattr(self, "marcas_nivel_itens", {}).items():   # marcas de nível da laje
+            escolhida = ident in self.selecao
+            caneta = QPen(cor_selecao if escolhida else QColor(cores["nivel"]), 2.0 if escolhida else 1.0)
+            marca.setPen(caneta)
+            for filho in marca.childItems():
+                filho.setBrush(cor_selecao if escolhida else QColor(cores["titulo"]))
         for item, caneta, pincel in getattr(self, "itens_corte", ()):     # J.1h: o corte escolhido na cor da seleção
             escolhido = item.data(2) in self.selecao
             if caneta is None:                                         # texto (letra, título)
@@ -1485,6 +1566,8 @@ class VistaPlanta(QWidget):
     def elemento_do_grip(self) -> str | None:
         """Elemento cujo título tem grip (PLA-37: pilar, viga ou laje; fundação quando existir): o único selecionado
         no pavimento ativo."""
+        if len(self.selecao) == 1 and next(iter(self.selecao)) in getattr(self, "marcas_nivel_itens", {}):
+            return next(iter(self.selecao))           # marca de nível da laje (10/11/2026): grip próprio
         ids = [f.elemento_id for f in self.figuras if f.camada == "ativo" and f.tipo in TIPOS_COM_GRIP
                and f.elemento_id in self.selecao]
         return ids[0] if len(self.selecao) == 1 and len(ids) == 1 and ids[0] in self.rotulos else None
@@ -1865,7 +1948,7 @@ class VistaPlanta(QWidget):
                 or self._cache_andamento[0][1] != chave[1]:
             ref = self.referencias
             segs = [(andamento[i], andamento[i + 1]) for i in range(len(andamento) - 1)]
-            self._cache_andamento = (chave, sn.referencias(list(ref.pontos) + andamento, list(ref.segmentos) + segs))
+            self._cache_andamento = (chave, sn.referencias(list(ref.pontos) + andamento, list(ref.segmentos) + segs, ref.eixos))
         return self._cache_andamento[1]
 
     def fechar_poligonal(self) -> bool:
@@ -2589,12 +2672,12 @@ class VistaPlanta(QWidget):
         eixos = self._segmentos_dos_eixos() if self.visivel_no_modelo("Eixo") else []           # J.3i: os eixos dão snap (pontas e cruzamentos)
         if eixos:
             base = sn.referencias(list(base.pontos) + [p for seg in eixos for p in seg],
-                                  list(base.segmentos) + eixos)
+                                  list(base.segmentos) + eixos, base.eixos)
         if not self.linhas_temporarias and not self.pontos_temporarios and not self.curvas_temporarias:
             return base
         pontos = list(base.pontos) + [p for seg in self.linhas_temporarias for p in seg] + list(self.pontos_temporarios)
         return sn.referencias(pontos, list(base.segmentos) + list(self.linhas_temporarias)
-                              + list(self.curvas_temporarias))
+                              + list(self.curvas_temporarias), base.eixos)
 
     def _desenhar_linhas_temporarias(self) -> None:
         if not self.linhas_temporarias and not self.curvas_temporarias:

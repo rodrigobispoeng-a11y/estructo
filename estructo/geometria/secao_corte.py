@@ -21,6 +21,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import math
+
 import numpy as np
 
 from estructo.geometria import poligonos as pg
@@ -144,3 +146,37 @@ def _ponto_interno(anel: list[Ponto2]) -> Ponto2:
     comp = (dx * dx + dy * dy) ** 0.5 or 1.0
     passo = 1e-4
     return (mx - sinal * dy / comp * passo, my + sinal * dx / comp * passo)
+
+
+def poligono_do_plano_na_caixa(ponto, normal, caixa) -> list[tuple[float, float, float]]:
+    """Contorno do plano (ponto, normal) dentro da caixa (xmin, ymin, zmin, xmax, ymax, zmax): o polígono convexo dos
+    cruzamentos do plano com as 12 arestas da caixa, em ordem em volta do centro (pedido de 10/11/2026: o plano de
+    corte concluído fica só com o contorno). Vazio se o plano não passa pela caixa. Interseção reta–plano:
+    t = n·(p − a) / n·(b − a) (O'Rourke, Computational Geometry in C, 2ª ed., seção 7.2)."""
+    n = np.asarray(normal, dtype=np.float64)
+    n = n / np.linalg.norm(n)
+    p0 = np.asarray(ponto, dtype=np.float64)
+    x0, y0, z0, x1, y1, z1 = (float(c) for c in caixa)
+    cantos = [np.array((x, y, z)) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+    arestas = [(i, j) for i in range(8) for j in range(i + 1, 8)
+               if sum(cantos[i][k] != cantos[j][k] for k in range(3)) == 1]
+    pts: list[np.ndarray] = []
+    for i, j in arestas:
+        a, b = cantos[i], cantos[j]
+        da, db = float(n @ (a - p0)), float(n @ (b - p0))
+        if abs(da) < 1e-12:
+            pts.append(a)
+        if abs(db) < 1e-12:
+            pts.append(b)
+        if da * db < 0:
+            pts.append(a + (b - a) * (da / (da - db)))
+    unicos: list[np.ndarray] = []
+    for q in pts:
+        if all(np.linalg.norm(q - u) > 1e-9 for u in unicos):
+            unicos.append(q)
+    if len(unicos) < 3:
+        return []
+    u, v, _ = base_do_plano(n)
+    c = sum(unicos) / len(unicos)
+    unicos.sort(key=lambda q: math.atan2(float((q - c) @ v), float((q - c) @ u)))
+    return [tuple(float(x) for x in q) for q in unicos]

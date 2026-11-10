@@ -1,6 +1,8 @@
 """Conexão automática da ponta da viga na viga perpendicular (09/11/2026 22h19). Oráculos por geometria à mão."""
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from estructo.geometria.ligacao_vigas import FOLGA_M, ligar_ponta
@@ -23,8 +25,14 @@ def test_ponta_alem_do_eixo_volta_e_mantem_a_direcao():
 def test_longe_ou_paralela_nao_liga():
     assert ligar_ponta([(0.0, 3.0), (4.6, 3.0)], [V_VERTICAL]) == ([(0.0, 3.0), (4.6, 3.0)], None)   # 0,40 > 0,30
     assert ligar_ponta([(4.9, 0.0), (4.9, 3.0)], [V_VERTICAL])[1] is None                          # paralela
-    # 45°: fora da tolerância de 30° em torno de 90°
-    assert ligar_ponta([(2.0, 0.0), (4.9, 2.9)], [V_VERTICAL])[1] is None
+    # 10°: quase paralela (abaixo dos 15° mínimos), não liga
+    assert ligar_ponta([(4.0, 0.0), (4.9, 0.9 / math.tan(math.radians(10.0)))], [V_VERTICAL])[1] is None
+
+
+def test_viga_inclinada_tambem_liga_no_eixo():
+    # pedido de 10/11/2026: a 45°, reta y = x − 2 corta x = 5 em (5; 3); clique a 0,10 m do eixo
+    pts, k = ligar_ponta([(2.0, 0.0), (4.9, 2.9)], [V_VERTICAL])
+    assert k == 0 and pts[-1] == (pytest.approx(5.0), pytest.approx(3.0))
 
 
 def test_fora_do_trecho_nao_liga_no_prolongamento():

@@ -75,7 +75,7 @@ def test_comando_ainda_nao_implementado_avisa(janela, qtbot):
 
 def test_barra_de_estado(janela):
     assert janela.unidades.text().startswith("Unidades: tf")
-    assert set(janela.capturas) == {"Ponto", "Extrem.", "Interseção", "Perpend.", "Ortog."}
+    assert set(janela.capturas) == {"Ponto", "Extrem.", "Interseção", "Perpend.", "No eixo", "Ortog."}
     # Início: barra de navegação; linha de comando, XYZ e capturas só no editor (estudo de 07/11/2026)
     assert not janela.linha_comando.isVisible() and janela.estado_navegacao.isVisible()
     from estructo_ui.navegador import Alvo

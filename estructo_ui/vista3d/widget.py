@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget
@@ -33,6 +35,14 @@ from estructo_ui.vista3d.renderer_vtk import RendererVTK
 ROTULOS_VISTAS: tuple = ()
 FATOR_ZOOM = 1.15                     # por clique da roda
 TOLERANCIA_CLIQUE = 4                 # px: soltar mais longe que isso é arrastar (órbita), não clique
+COR_PLANO = (1.0, 0.86, 0.45)          # plano de corte em edição: âmbar transparente (pedido de 10/11/2026)
+OPACIDADE_PLANO = 0.25
+COR_BORDA_PLANO = (0.95, 0.72, 0.05)
+COR_CONTORNO_PLANO = (0.45, 0.45, 0.48)  # plano concluído: só o contorno fino
+COR_ICONE_ESCOLHIDO = (1.0, 0.85, 0.30)
+RAIO_ICONE_PLANO_PX = 14
+COR_MEDICAO = (0xEC / 255, 0.0, 0xB6 / 255)   # magenta da paleta (pedido de 10/11/2026)
+RAIO_VERTICE_PX = 10                   # magnetismo da medição nos vértices
 FOLGA_CAIXA = 0.05                    # caixa de corte inicial: caixa do que aparece + 5 % de cada lado
 
 
@@ -198,6 +208,29 @@ class Vista3D(QWidget):
             acao.toggled.connect(lambda ligado, d=direcao: self.definir_plano_corte(ligado, d))
             self.planos[direcao] = acao
         self.plano_corte = self.planos["Z"]
+        # pedido de 10/11/2026 (01h39): o plano em edição é transparente; Concluir (ou Enter) deixa só o contorno e o
+        # ícone no centro; o ícone escolhido sai com Delete
+        self.concluir_plano_acao = menu_corte.addAction("Concluir plano (Enter)")
+        self.concluir_plano_acao.setObjectName("vista3d_concluir_plano")
+        self.concluir_plano_acao.triggered.connect(self.concluir_plano)
+        self.concluir_plano_acao.setEnabled(False)
+        self.excluir_plano_acao = menu_corte.addAction("Excluir plano (Delete no ícone)")
+        self.excluir_plano_acao.setObjectName("vista3d_excluir_plano")
+        self.excluir_plano_acao.triggered.connect(self.excluir_plano)
+        self.excluir_plano_acao.setEnabled(False)
+        self.plano_concluido = False
+        self.icone_plano_escolhido = False
+        self.contorno_plano: list[tuple[float, float, float]] = []
+        self._atores_plano: list = []
+        from PySide6.QtGui import QKeySequence, QShortcut
+        for tecla in (Qt.Key.Key_Return, Qt.Key.Key_Enter):    # Enter conclui o plano em edição
+            atalho = QShortcut(QKeySequence(tecla), self)
+            atalho.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            atalho.activated.connect(self.concluir_plano)
+        self.atalho_esc_medicao = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)   # Esc conclui a medição
+        self.atalho_esc_medicao.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.atalho_esc_medicao.activated.connect(lambda: self.definir_modo_medicao(None))
+        self.atalho_esc_medicao.setEnabled(False)    # só com medição ativa: não disputa o Esc da janela
         self.caixa_corte = menu_corte.addAction("Caixa de corte")
         self.caixa_corte.setToolTip("Caixa em volta do que aparece (arraste as faces para recortar)")
         self.caixa_corte.setObjectName("vista3d_caixa_corte")
@@ -213,6 +246,36 @@ class Vista3D(QWidget):
         menu_corte.setToolTipsVisible(True)
         self.corte.setMenu(menu_corte)
         self.barra.addWidget(self.corte)
+        # medição (pedidos de 10/11/2026 01h42–01h44): distância (perpendicular à face sob o ponteiro, ou inclinada
+        # até um vértice), ponto único, ângulo e inclinação
+        self.medir = QToolButton()
+        self.medir.setText("Medir")
+        self.medir.setObjectName("vista3d_medir")
+        self.medir.setToolTip("Medir no 3D: distância (perpendicular à face ou até um vértice), coordenadas de um "
+                              "ponto, ângulo e inclinação; os pontos têm magnetismo nos vértices")
+        self.medir.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu_medir = QMenu(self.medir)
+        self.modos_medicao: dict[str, object] = {}
+        for modo, dica in (("Distância", "Dois cliques; numa face, vale a perpendicular a ela; num vértice, a "
+                                         "distância inclinada"),
+                           ("Ponto único", "Um clique: coordenadas do ponto, em cm"),
+                           ("Ângulo", "Três cliques: o vértice e um ponto em cada lado"),
+                           ("Inclinação", "Dois cliques: Δz sobre a distância horizontal, em % e graus")):
+            acao = menu_medir.addAction(modo)
+            acao.setCheckable(True)
+            acao.setToolTip(dica)
+            acao.toggled.connect(lambda ligado, m=modo: self.definir_modo_medicao(m if ligado else None))
+            self.modos_medicao[modo] = acao
+        menu_medir.addSeparator()
+        menu_medir.addAction("Limpar medições", self.limpar_medicoes).setObjectName("vista3d_limpar_medicoes")
+        menu_medir.addAction("Concluir (Esc)", lambda: self.definir_modo_medicao(None))
+        menu_medir.setToolTipsVisible(True)
+        self.medir.setMenu(menu_medir)
+        self.barra.addWidget(self.medir)
+        self.modo_medicao: str | None = None
+        self.medicoes: list = []
+        self._pontos_medicao: list = []
+        self._atores_medicao: list = []
         self.separador_em_janela = self.barra.addSeparator()
         self.em_janela = QToolButton()
         self.em_janela.setText("Janela própria")
@@ -352,6 +415,13 @@ class Vista3D(QWidget):
         import time
 
         from PySide6.QtWidgets import QApplication
+        if self.modo_medicao is not None:              # medindo: o clique é um ponto da medição
+            self._clique_de_medicao(x, y)
+            return ""
+        if self._icone_no_pixel(x, y):                  # ícone do plano concluído: escolhe o plano (Delete apaga)
+            self.escolher_icone_plano(True)
+            return ""
+        self.escolher_icone_plano(False)
         elemento = self.renderer.escolher(x, y) if self.cena.edificio is not None else None
         self.elementoClicado.emit(elemento or "", aditivo)
         agora = time.monotonic()
@@ -547,6 +617,258 @@ class Vista3D(QWidget):
         if self._manipulador is not None:
             self._manipulador.Off()
             self._manipulador = None
+        self._tirar_contorno_plano()
+
+    # --- medição 3D (pedidos de 10/11/2026) -----------------------------------------------------
+    def definir_modo_medicao(self, modo: str | None) -> None:
+        for m, acao in self.modos_medicao.items():
+            acao.blockSignals(True)
+            acao.setChecked(m == modo)
+            acao.blockSignals(False)
+        self.modo_medicao = modo
+        self._pontos_medicao = []
+        self.medir.setText(f"Medir: {modo.lower()}" if modo else "Medir")
+        self.medir.setDown(modo is not None)
+        self.atalho_esc_medicao.setEnabled(modo is not None)
+        self._desenhar_medicoes()
+        self.desenhar()
+
+    def _clique_de_medicao(self, x: int, y: int) -> None:
+        achado = self.renderer.ponto_na_superficie(x, y)
+        if achado is None:
+            return
+        ponto, normal, vertices = achado
+        # magnetismo: o vértice do triângulo mais perto do clique, se a até RAIO_VERTICE_PX na tela
+        perto = min(vertices, key=lambda v: math.dist(self.renderer.ponto_na_tela(v), (x, y)), default=None)
+        if perto is not None and math.dist(self.renderer.ponto_na_tela(perto), (x, y)) <= RAIO_VERTICE_PX:
+            self.registrar_ponto_medicao(perto, normal, vertice=True)
+        else:
+            self.registrar_ponto_medicao(ponto, normal, vertice=False)
+
+    def registrar_ponto_medicao(self, ponto, normal=None, vertice: bool = False):
+        """Um ponto da medição em curso. Na distância, o segundo ponto numa face (não num vértice) vira o pé da
+        perpendicular baixada do primeiro sobre o plano dessa face. Devolve a medição pronta, ou None."""
+        from estructo.geometria import medicao3d as md
+        if self.modo_medicao is None:
+            return None
+        perpendicular = False
+        ponto = tuple(float(c) for c in ponto)
+        if (self.modo_medicao == "Distância" and len(self._pontos_medicao) == 1 and not vertice
+                and normal is not None and math.hypot(*normal) > 1e-9):
+            ponto = md.pe_no_plano(self._pontos_medicao[0], ponto, normal)
+            perpendicular = True
+        self._pontos_medicao.append(ponto)
+        pronta = None
+        if len(self._pontos_medicao) == md.PONTOS_POR_MODO[self.modo_medicao]:
+            try:
+                pronta = md.Medicao(self.modo_medicao, tuple(self._pontos_medicao), perpendicular)
+                pronta.texto()
+                self.medicoes.append(pronta)
+            except ValueError:
+                pronta = None                         # ângulo com lado nulo: descarta e recomeça
+            self._pontos_medicao = []
+        self._desenhar_medicoes()
+        self.desenhar()
+        return pronta
+
+    def limpar_medicoes(self) -> None:
+        self.medicoes = []
+        self._pontos_medicao = []
+        self._desenhar_medicoes()
+        self.desenhar()
+
+    def _desenhar_medicoes(self) -> None:
+        from vtkmodules.vtkCommonCore import vtkPoints
+        from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkBillboardTextActor3D, vtkPolyDataMapper
+        for ator in self._atores_medicao:
+            self.renderer.ren.RemoveActor(ator)
+        self._atores_medicao = []
+        pts, linhas, marcas = vtkPoints(), vtkCellArray(), vtkCellArray()
+
+        def ponto(p) -> int:
+            return pts.InsertNextPoint(*p)
+
+        def linha(a, b) -> None:
+            linhas.InsertNextCell(2)
+            linhas.InsertCellPoint(ponto(a))
+            linhas.InsertCellPoint(ponto(b))
+
+        def marca(p) -> None:
+            marcas.InsertNextCell(1)
+            marcas.InsertCellPoint(ponto(p))
+        for m in self.medicoes:
+            for p in m.pontos:
+                marca(p)
+            if m.modo in ("Distância", "Inclinação"):
+                linha(*m.pontos)
+            elif m.modo == "Ângulo":
+                v, a, b = (np.asarray(q, dtype=float) for q in m.pontos)
+                linha(v, a)
+                linha(v, b)
+                r = 0.3 * min(np.linalg.norm(a - v), np.linalg.norm(b - v))
+                ua, ub = (a - v) / np.linalg.norm(a - v), (b - v) / np.linalg.norm(b - v)
+                arco = [v + r * (ua * (1 - t) + ub * t) / max(np.linalg.norm(ua * (1 - t) + ub * t), 1e-9)
+                        for t in np.linspace(0.0, 1.0, 17)]
+                for q0, q1 in zip(arco, arco[1:]):
+                    linha(q0, q1)
+            rotulo = vtkBillboardTextActor3D()
+            rotulo.SetInput(m.texto())
+            rotulo.SetPosition(*m.posicao_do_texto())
+            rotulo.PickableOff()
+            tp = rotulo.GetTextProperty()
+            tp.SetFontSize(12)
+            tp.BoldOn()
+            tp.SetColor(1.0, 1.0, 1.0)
+            tp.SetBackgroundColor(*COR_MEDICAO)
+            tp.SetBackgroundOpacity(1.0)
+            if m.modo == "Ponto único":
+                tp.SetJustificationToLeft()
+                rotulo.SetDisplayOffset(10, 0)
+            else:
+                tp.SetJustificationToCentered()
+            tp.SetVerticalJustificationToCentered()
+            self.renderer.ren.AddActor(rotulo)
+            self._atores_medicao.append(rotulo)
+        for p in self._pontos_medicao:              # pontos da medição em curso
+            marca(p)
+        poly = vtkPolyData()
+        poly.SetPoints(pts)
+        poly.SetLines(linhas)
+        poly.SetVerts(marcas)
+        mapper = vtkPolyDataMapper()
+        mapper.SetInputData(poly)
+        ator = vtkActor()
+        ator.SetMapper(mapper)
+        ator.PickableOff()
+        pr = ator.GetProperty()
+        pr.LightingOff()
+        pr.SetColor(*COR_MEDICAO)
+        pr.SetLineWidth(2.0)
+        pr.SetPointSize(9.0)
+        pr.RenderPointsAsSpheresOn()
+        self.renderer.ren.AddActor(ator)
+        self._atores_medicao.append(ator)
+
+    # --- plano concluído: contorno e ícone (pedido de 10/11/2026 01h39) ------------------------
+    def _tirar_contorno_plano(self) -> None:
+        for ator in self._atores_plano:
+            self.renderer.ren.RemoveActor(ator)
+        self._atores_plano = []
+        self.plano_concluido = False
+        self.icone_plano_escolhido = False
+        self.contorno_plano = []
+        if hasattr(self, "concluir_plano_acao"):
+            self.concluir_plano_acao.setEnabled(self.plano_ligado() is not None)
+            self.excluir_plano_acao.setEnabled(self.plano_ligado() is not None)
+
+    def concluir_plano(self) -> bool:
+        """Fim da edição do plano: some o plano transparente e o manipulador; ficam o contorno fino e o ícone no
+        centro. O corte continua."""
+        from estructo.cena3d import PlanoCorte as _Plano
+        from estructo.geometria.secao_corte import poligono_do_plano_na_caixa
+        corte = self.cena.corte
+        if not isinstance(corte, _Plano) or self.plano_concluido:
+            return False
+        caixa = self._caixa_mostrada()
+        if caixa is None:
+            return False
+        if self._manipulador is not None:
+            self._manipulador.Off()
+            self._manipulador = None
+        folga = 0.05 * max(caixa[3] - caixa[0], caixa[4] - caixa[1], caixa[5] - caixa[2], 1.0)
+        caixa = (caixa[0] - folga, caixa[1] - folga, caixa[2] - folga, caixa[3] + folga, caixa[4] + folga,
+                 caixa[5] + folga)
+        self.contorno_plano = poligono_do_plano_na_caixa(corte.ponto, corte.normal, caixa)
+        self.plano_concluido = True
+        self.icone_plano_escolhido = False
+        self.concluir_plano_acao.setEnabled(False)
+        self._desenhar_contorno_plano()
+        self.desenhar()
+        return True
+
+    def _refazer_contorno_plano(self) -> None:
+        """O contorno do plano concluído acompanha a caixa do que aparece (recarregar, ocultar, modo)."""
+        if self.plano_concluido:
+            self.plano_concluido = False
+            self.concluir_plano()
+
+    def centro_do_icone_plano(self) -> tuple[float, float, float] | None:
+        return tuple(self.cena.corte.ponto) if self.plano_concluido and self.cena.corte is not None else None
+
+    def _desenhar_contorno_plano(self) -> None:
+        from vtkmodules.vtkCommonCore import vtkPoints
+        from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData, vtkPolyLine
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkBillboardTextActor3D, vtkPolyDataMapper
+        for ator in self._atores_plano:
+            self.renderer.ren.RemoveActor(ator)
+        self._atores_plano = []
+        if self.contorno_plano:
+            pts = vtkPoints()
+            for q in self.contorno_plano:
+                pts.InsertNextPoint(*q)
+            linha = vtkPolyLine()
+            n = len(self.contorno_plano)
+            linha.GetPointIds().SetNumberOfIds(n + 1)
+            for i in range(n + 1):
+                linha.GetPointIds().SetId(i, i % n)
+            celulas = vtkCellArray()
+            celulas.InsertNextCell(linha)
+            poly = vtkPolyData()
+            poly.SetPoints(pts)
+            poly.SetLines(celulas)
+            m = vtkPolyDataMapper()
+            m.SetInputData(poly)
+            contorno = vtkActor()
+            contorno.SetMapper(m)
+            contorno.PickableOff()
+            pr = contorno.GetProperty()
+            pr.LightingOff()
+            pr.SetColor(*COR_CONTORNO_PLANO)
+            pr.SetLineWidth(1.0)
+            self.renderer.ren.AddActor(contorno)
+            self._atores_plano.append(contorno)
+        icone = vtkBillboardTextActor3D()
+        # o ícone do plano (a fonte do VTK não tem a tesoura); escolhido: outro texto e moldura, não só a cor (revisão)
+        icone.SetInput(" Corte · Delete apaga " if self.icone_plano_escolhido else " Corte ")
+        icone.SetPosition(*self.centro_do_icone_plano())
+        icone.PickableOff()
+        tp = icone.GetTextProperty()
+        tp.SetFontSize(13)
+        tp.BoldOn()
+        tp.SetJustificationToCentered()
+        tp.SetVerticalJustificationToCentered()
+        tp.SetColor(0.25, 0.25, 0.28)
+        tp.SetBackgroundColor(*(COR_ICONE_ESCOLHIDO if self.icone_plano_escolhido else (1.0, 1.0, 1.0)))
+        tp.SetBackgroundOpacity(1.0)
+        tp.SetFrame(True)
+        tp.SetFrameColor(0.55, 0.55, 0.58)
+        self.renderer.ren.AddActor(icone)
+        self._atores_plano.append(icone)
+
+    def _icone_no_pixel(self, x: int, y: int) -> bool:
+        centro = self.centro_do_icone_plano()
+        if centro is None:
+            return False
+        ren = self.renderer.ren
+        ren.SetWorldPoint(*centro, 1.0)
+        ren.WorldToDisplay()
+        dx, dy, _ = ren.GetDisplayPoint()
+        return math.hypot(dx - x, dy - y) <= RAIO_ICONE_PLANO_PX
+
+    def escolher_icone_plano(self, escolhido: bool = True) -> None:
+        if self.plano_concluido and escolhido != self.icone_plano_escolhido:
+            self.icone_plano_escolhido = escolhido
+            self._desenhar_contorno_plano()
+            self.desenhar()
+
+    def excluir_plano(self) -> bool:
+        """Delete com o ícone do plano escolhido (ou Corte › Excluir plano): o corte sai e o modelo volta inteiro."""
+        direcao = self.plano_ligado()
+        if direcao is None:
+            return False
+        self.planos[direcao].setChecked(False)          # definir_plano_corte(False) tira o corte e o contorno
+        return True
 
     def _manipular_plano(self, caixa, direcao: str = "Livre") -> None:
         from vtkmodules.vtkInteractionWidgets import vtkImplicitPlaneRepresentation, vtkImplicitPlaneWidget2
@@ -555,8 +877,14 @@ class Vista3D(QWidget):
         rep.PlaceWidget((caixa[0], caixa[3], caixa[1], caixa[4], caixa[2], caixa[5]))
         rep.SetOrigin(*self.cena.corte.ponto)
         rep.SetNormal(*self.cena.corte.normal)
-        rep.SetDrawPlane(False)
+        # em edição: plano transparente com borda amarela, sem a caixa em volta (pedido de 10/11/2026 01h39)
+        rep.SetDrawPlane(True)
+        rep.DrawOutlineOff()
         rep.OutlineTranslationOff()
+        for prop, opac in ((rep.GetPlaneProperty(), OPACIDADE_PLANO), (rep.GetSelectedPlaneProperty(), OPACIDADE_PLANO + 0.1)):
+            prop.SetColor(*COR_PLANO)
+            prop.SetOpacity(opac)
+        rep.SetEdgeColor(*COR_BORDA_PLANO)
         if direcao in ("X", "Y", "Z"):              # pré-definido: a normal fica travada no eixo
             {"X": rep.SetNormalToXAxis, "Y": rep.SetNormalToYAxis, "Z": rep.SetNormalToZAxis}[direcao](1)
             rep.SetNormal(*self.cena.corte.normal)
@@ -570,6 +898,8 @@ class Vista3D(QWidget):
         w.AddObserver("InteractionEvent", mudou)
         w.On()
         self._manipulador = w
+        self.concluir_plano_acao.setEnabled(True)
+        self.excluir_plano_acao.setEnabled(True)
 
     def _manipular_caixa(self, minimo, maximo) -> None:
         from vtkmodules.vtkInteractionWidgets import vtkBoxRepresentation, vtkBoxWidget2
@@ -611,6 +941,10 @@ class Vista3D(QWidget):
         self.cena.definir_modo(self.modo.currentData(), pavimento_id)
         if enquadrar:
             self.cena.vista_padrao("iso")
+        if self.medicoes or self._pontos_medicao:      # medições são do modelo mostrado
+            self.medicoes, self._pontos_medicao = [], []
+            self._desenhar_medicoes()
+        self._refazer_contorno_plano()
         self.desenhar()
 
     def aplicar(self, diferenca) -> set[str]:
@@ -635,6 +969,7 @@ class Vista3D(QWidget):
     def definir_modo(self, modo: str) -> None:
         self.cena.camera = self.renderer.camera()
         self.cena.definir_modo(modo, self.cena.pavimento_ativo)     # a câmera fica onde está
+        self._refazer_contorno_plano()
         self.desenhar()
 
     def vista_padrao(self, nome: str) -> None:
@@ -662,7 +997,9 @@ class Vista3D(QWidget):
         self.desenhar()
 
     def definir_fundo_escuro(self, escuro: bool) -> None:
-        self.renderer.ren.SetBackground(*_rgb(CORES.fundo_vista_escuro if escuro else CORES.fundo_vista))
+        """Fundo do tema; o estilo de visualização pode trocar por um fixo ou esmaecido (10/11/2026)."""
+        self.renderer.fundos_do_tema = (_rgb(CORES.fundo_vista), _rgb(CORES.fundo_vista_escuro))
+        self.renderer.definir_fundo_escuro(escuro)
         self.desenhar()
 
     def desenhar(self) -> None:

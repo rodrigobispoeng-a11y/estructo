@@ -4,7 +4,8 @@ Ao lançar uma viga, se o último clique cai perto de outra viga quase perpendic
 o eixo dessa viga, mantendo a direção do trecho (interseção das duas retas), e as duas passam a se encontrar.
 
 Hipóteses (D-43, conservadoras e ajustáveis): "perto" = distância do clique ao eixo da outra viga até a meia largura
-dela mais FOLGA_M; "perpendicular" = ângulo entre os eixos a até ANGULO_GRAUS de 90°; o ponto no eixo tem de cair
+dela mais FOLGA_M; "não paralela" = ângulo entre os eixos a até ANGULO_GRAUS de 90° (10/11/2026: a viga que chega inclinada também
+liga; antes eram 30°); o ponto no eixo tem de cair
 dentro do trecho da outra viga (sem ligar no prolongamento; perto da ponta valem os snaps de extremidade).
 """
 from __future__ import annotations
@@ -13,7 +14,7 @@ import math
 from typing import Iterable, Sequence
 
 FOLGA_M = 0.20          # m além da meia largura da viga encontrada (D-43)
-ANGULO_GRAUS = 30.0     # tolerância em torno de 90° (D-43)
+ANGULO_GRAUS = 75.0     # tolerância em torno de 90°: liga toda viga a 15° ou mais da paralela (D-43, 10/11/2026)
 
 Ponto = tuple[float, float]
 

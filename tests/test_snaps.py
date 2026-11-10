@@ -93,3 +93,27 @@ def test_ponto_mais_proximo_entre_varios():
     refs = sn.Referencias(pontos=((0, 0), (0.1, 0.0), (0.3, 0.0)))
     assert sn.resolver((0.12, 0.0), refs, 0.5).ponto == pytest.approx((0.1, 0.0))
     assert sn.resolver((0.12, 0.0), sn.Referencias(), 0.5) is None
+
+
+def test_snap_no_eixo_de_viga_inclinada():
+    # pedido de 10/11/2026: eixo de (0;0) a (4;3) (comprimento 5). Cursor (2,05; 1,45):
+    # t = ((2,05·4 + 1,45·3) / 25) = (8,2 + 4,35)/25 = 0,502 → ponto (2,008; 1,506), a 0,07 do cursor (< raio 0,1)
+    refs = sn.referencias([], [], [((0.0, 0.0), (4.0, 3.0))])
+    s = sn.resolver((2.05, 1.45), refs, 0.10, ativos=("No eixo",))
+    assert s.tipo == "No eixo" and s.ponto == (pytest.approx(2.008), pytest.approx(1.506))
+    assert sn.resolver((2.05, 1.45), refs, 0.05, ativos=("No eixo",)) is None          # fora do raio
+    assert sn.projecao_no_segmento((9.0, 0.0), (0.0, 0.0), (4.0, 3.0)) == (4.0, 3.0)   # limitado ao trecho
+
+
+def test_referencias_de_snap_trazem_os_eixos_das_vigas():
+    from estructo import planta as pl
+    f = pl.Figura("V1", "Viga", "V1", (), eixo=((0.0, 0.0), (4.0, 3.0)))
+    assert pl.referencias_de_snap([f]).eixos == (((0.0, 0.0), (4.0, 3.0)),)
+
+
+def test_no_eixo_com_ortogonal_nao_entorta_a_viga():
+    # revisão: base (1; −3), Ortogonal ligado, cursor (1,04; −0,03) perto do eixo y = 0 de (−5; 0)–(5; 0).
+    # O ortogonal trava x = 1 → (1; −0,03); o raio vertical x = 1 corta o eixo em (1; 0), não em (1,04; 0)
+    refs = sn.referencias([], [], [((-5.0, 0.0), (5.0, 0.0))])
+    s = sn.resolver((1.04, -0.03), refs, 0.10, base=(1.0, -3.0), ativos=("No eixo", "Ortogonal"))
+    assert s.tipo == "No eixo" and s.ponto == (pytest.approx(1.0), pytest.approx(0.0))

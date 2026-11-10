@@ -556,7 +556,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ## D-43 — Conexão automática da ponta da viga (hipóteses adotadas)
 - Data: 09/11/2026. Pedido das 22h19 (ao criar a viga, a ponta final perto de uma viga perpendicular conecta sozinha).
-- "Perto": o último clique a até b/2 + 0,20 m do eixo da outra viga. "Perpendicular": eixos a até 30° de 90°.
+- "Perto": o último clique a até b/2 + 0,20 m do eixo da outra viga. "Perpendicular": eixos a até 30° de 90°. Em 10/11/2026 Rodrigo pediu que a viga inclinada também ligue: passa a valer qualquer viga a 15° ou mais da paralela (75° em torno de 90°), e entra o snap "No eixo" (ponto mais perto do eixo de qualquer viga).
 - A ponta vai para a interseção do último trecho com o eixo da outra viga (mantém a direção do trecho, estica ou
   encurta); só dentro do trecho da outra viga (não liga no prolongamento; perto da ponta valem os snaps). Com mais de
   uma candidata, a de eixo mais perto do clique. Só a ponta final; o primeiro ponto segue os snaps.

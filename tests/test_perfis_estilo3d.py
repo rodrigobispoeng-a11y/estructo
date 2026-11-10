@@ -47,3 +47,25 @@ def test_janela_aplica_salva_e_exclui_perfil(qtbot):
     j.aplicar_perfil("Apresentação")
     assert j.hachura.currentText() == "Sem hachura" and "Meu raio X" in j.estilo.perfis
     assert j.excluir_perfil("Meu raio X") and "Meu raio X" not in j.estilo.perfis
+
+
+# --- 10/11/2026: fundo, destaque da borda cortada e paleta (valores de cor amostrados da referência do Eng. Rodrigo)
+def test_fundo_e_destaque_da_borda_no_estilo_e_no_arquivo():
+    e = es.EstiloVisualizacao()
+    assert e.fundo == es.FUNDO_AUTOMATICO and e.corte.cor_contorno is None and e.validar() == []
+    e.fundo = "Esmaecido claro"
+    e.corte.cor_contorno = es.CORES_BORDA_CORTADA[1]
+    assert e.validar() == []
+    volta = es.construir_estilo(es._como_json(es.dados_do_estilo(e)))
+    assert volta.fundo == "Esmaecido claro"
+    assert volta.corte.cor_contorno == pytest.approx((0xEF / 255, 0x11 / 255, 0xFA / 255))
+    e.fundo = "Rosa"
+    assert any("fundo" in m for m in e.validar())
+
+
+def test_paletas_com_os_valores_da_referencia():
+    assert len(es.PALETA) == 30 and len(es.CORES_BORDA_CORTADA) == 9
+    assert es.PALETA[0] == pytest.approx((0xAD / 255, 0x14 / 255, 0x57 / 255))
+    assert es.FUNDOS["Branco"] == ((1.0, 1.0, 1.0), None)
+    assert all(es.cor_valida(c) for c in es.PALETA + es.CORES_BORDA_CORTADA)
+    assert es.PERFIS_PRE_DEFINIDOS["Concreto claro"].validar() == []

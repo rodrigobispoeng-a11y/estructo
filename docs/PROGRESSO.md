@@ -6,6 +6,59 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — medição no 3D
+- Pedidos das 01h42 a 01h44: botão Medir na barra do 3D com quatro modos. Distância: do primeiro ponto (vértice ou
+  face) ao segundo; com o segundo clique numa face, vale o pé da perpendicular sobre o plano dela (marca "⟂"), e num
+  vértice a distância inclinada. Ponto único: coordenadas em cm. Ângulo: vértice e um ponto em cada lado, com o arco.
+  Inclinação: Δz sobre a horizontal, em % (negativa quando desce) e graus; "vertical" quando não há horizontal.
+  Magnetismo nos vértices a 10 px. Medições ficam até Limpar; Concluir sai do modo. Magenta da paleta, valores em cm
+  com vírgula. Geometria em `estructo/geometria/medicao3d.py` (sem Qt).
+- Testes: `tests/test_medicao3d.py` (oráculos à mão) e `tests/test_vista3d_widget.py`; o clique real (pelo
+  `vtkCellPicker`) foi conferido na captura `docs/capturas/J-medicao-3d.png` (Xvfb).
+- Revisão do plano de corte: outra seleção solta o ícone escolhido (o Delete não apaga o plano por engano); o ícone
+  escolhido muda o texto ("Corte · Delete apaga"), não só a cor; o contorno do plano concluído é refeito ao recarregar
+  e ao trocar o modo.
+- Revisão (rodada 3, aprovada): Esc agora conclui a medição (atalho ligado só com a medição ativa, para não disputar o
+  Esc da janela). Pendências: o texto da medição fica em cm, fora da unidade de apresentação do projeto; a
+  perpendicular usa o plano infinito da face (sem aviso quando o pé cai fora dela); conferir o pick com o plano de
+  corte ligado; a seleção mista com marcas de nível ainda desfaz em dois passos.
+
+## 10/11/2026 — plano de corte transparente, Concluir e apagar pelo ícone
+- Pedido das 01h39: em edição o plano é uma lâmina âmbar transparente com borda amarela (sem a caixa em volta);
+  Corte › Concluir plano (ou Enter na vista) tira a lâmina e o manipulador e deixa só o contorno fino do plano na
+  caixa do modelo e o ícone "Corte" no centro; clicar no ícone o escolhe (amarelo) e o Delete apaga o plano, com o
+  modelo de volta inteiro. Contorno pela interseção do plano com as arestas da caixa (`poligono_do_plano_na_caixa`).
+- Testes: `tests/test_poligono_plano_caixa.py` (retângulo, hexágono regular do cubo e plano fora, à mão) e
+  `tests/test_vista3d_widget.py`. Captura `docs/capturas/J-plano-corte-concluir.png` (em edição e concluído).
+- A fonte do VTK não tem o desenho da tesoura; o ícone é o rótulo "Corte" numa caixa.
+
+## 10/11/2026 — captura no eixo da viga que chega inclinada
+- Pedido das 00h36: o snap novo "No eixo" (Modos de captura, ligado por padrão) leva o cursor ao ponto mais perto do
+  eixo de qualquer viga, inclusive inclinada, onde a perpendicular não cai; marcador em ampulheta. A conexão automática
+  da ponta (D-43) passa a valer para qualquer viga a 15° ou mais da paralela (antes, só a até 30° de 90°).
+- Testes: `tests/test_snaps.py` (dois novos, oráculo à mão) e `tests/test_ligacao_vigas.py` (a viga a 45° agora liga;
+  oráculo do caso de 45° mudou por pedido do Eng. Rodrigo, registrado em D-43).
+
+## 10/11/2026 — estilo do 3D: arestas suaves, fundo, paleta e destaque da borda cortada
+- Pedidos das 00h23, 01h38 e 01h40 (referência visual de um visualizador BIM enviada pelo Eng. Rodrigo; só os valores
+  de cor): arestas em cinza médio e mais finas; as faces são empurradas para trás no lugar de puxar as arestas para a
+  frente, e as arestas de trás de uma laje fina deixam de vazar. Estilos de visualização ganham a cor de fundo
+  (Automático pelo tema, sete tons de branco a azul-noite e dois esmaecidos em degradê), a cor de destaque da borda
+  cortada (nove cores) e a paleta fixa de 30 cores com "Personalizado…" pelo RGB. Perfil novo "Concreto claro".
+- Testes: `tests/test_perfis_estilo3d.py` (fundo e destaque no arquivo, valores das paletas).
+
+## 10/11/2026 — linha de chamada e marca de nível da laje
+- Linha de chamada (pedido de 10/11/2026): seta vazada; a linha passa sob a primeira linha do título (o nome) e a
+  chamada sai da ponta desse sublinhado mais perto do elemento. Teste: `tests/test_linha_de_chamada.py`; captura
+  `docs/capturas/J-linha-chamada.png`.
+- Marca de nível da laje independente do título (pedido de 10/11/2026): cada marca é escolhida sozinha, anda pelo
+  grip e o Delete apaga só ela (a laje fica); Lajes › Nível da laje põe outra marca onde se clica. Gravadas em
+  `Laje.marcas_nivel` (deslocamentos do centroide, desenho fora das assinaturas); None = uma automática abaixo do
+  título. Testes: `tests/test_marcas_nivel_laje.py`; captura `docs/capturas/J-marca-nivel-laje.png`.
+- Revisão: com o Ortogonal ligado, o "No eixo" toma o cruzamento do raio ortogonal com o eixo (a viga não entorta;
+  teste com oráculo à mão); Delete de marcas de várias lajes é um Ctrl+Z só; seleção mista apaga marcas e elementos;
+  Mover/Copiar ignoram marcas; título encostado no elemento não leva chamada.
+
 ## 10/11/2026 — consistência geométrica da planta (C-01 a C-04)
 - Pedidos das 00h05 e 00h07: pilar encostado em outro (C-01), vigas sobre o mesmo alinhamento (C-02), laje sem apoio
   em viga ou pilar (C-03) e viga solta, sem nenhuma ponta em pilar ou viga (C-04) passam a ser erros da auditoria;

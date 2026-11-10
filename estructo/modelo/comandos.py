@@ -277,9 +277,33 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
         obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
 
 
+def lajes_presas(edificio, ids: Iterable[str]) -> list[str]:
+    """Lajes da seleção cujo contorno vem de vigas ou fechamentos de bordo que não estão na seleção (pedido de
+    10/11/2026 00h00): a laje não existe sem eles, então não se move, gira nem espelha sozinha."""
+    sel = set(ids)
+    presas = []
+    for ident in dict.fromkeys(ids):
+        tipo, _, _, obj = localizar(edificio, ident)
+        if tipo == "Laje" and obj.vigas_contorno and not set(obj.vigas_contorno) <= sel:
+            presas.append(ident)
+    return presas
+
+
+def _soltas(edificio, ids: Iterable[str], acao: str) -> list[str]:
+    """A seleção sem as lajes presas ao contorno; se só restam elas, recusa com o motivo."""
+    ids = list(dict.fromkeys(ids))
+    presas = set(lajes_presas(edificio, ids))
+    resto = [i for i in ids if i not in presas]
+    if presas and not resto:
+        nomes = ", ".join(localizar(edificio, i)[3].nome for i in ids if i in presas)
+        raise ComandoRecusado(f"{nomes}: o contorno vem das vigas e dos bordos; para {acao} a laje, "
+                              f"{acao} as vigas junto")
+    return resto
+
+
 def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
     alterados = []
-    for ident in dict.fromkeys(ids):
+    for ident in _soltas(edificio, ids, "mover"):
         tipo, pav_id, _, obj = localizar(edificio, ident)
         depois = copy.deepcopy(obj)
         _transladar(depois, dx, dy)
@@ -401,7 +425,7 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
             _espelhar_objeto(e.objeto, a, b)
         return Diferenca(f"Espelhar {len(dif.criados)} elemento(s)", edificio.id, criados=dif.criados)
     alterados = []
-    for ident in dict.fromkeys(ids):
+    for ident in _soltas(edificio, ids, "espelhar"):
         tipo, pav_id, _, obj = localizar(edificio, ident)
         depois = copy.deepcopy(obj)
         _espelhar_objeto(depois, a, b)
@@ -509,7 +533,7 @@ def girar(edificio, ids: Iterable[str], centro, angulo: float, apagar_originais:
             _girar_objeto(e.objeto, centro, angulo)
         return Diferenca(f"Girar {len(dif.criados)} elemento(s)", edificio.id, criados=dif.criados)
     alterados = []
-    for ident in dict.fromkeys(ids):
+    for ident in _soltas(edificio, ids, "girar"):
         tipo, pav_id, _, obj = localizar(edificio, ident)
         depois = copy.deepcopy(obj)
         _girar_objeto(depois, centro, angulo)

@@ -1952,7 +1952,16 @@ class JanelaPrincipal(QMainWindow):
         ids = self._ids_do_modelo()
         if e is None or not ids:
             return False
-        return self._executar_dominio(cm.mover(e, ids, b[0] - a[0], b[1] - a[1]))
+        try:
+            dif = cm.mover(e, ids, b[0] - a[0], b[1] - a[1])
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        presas = cm.lajes_presas(e, ids)
+        ok = self._executar_dominio(dif)
+        if ok and presas:
+            self.statusBar().showMessage("As lajes de contorno por vigas ficaram no lugar: o contorno vem das vigas", 6000)
+        return ok
 
     def _mover_vertice(self, planta, ident: str, indice: int, ponto) -> bool:
         """Grip no vértice (09/11/2026): pilar vira poligonal, viga arrasta a extremidade; Ctrl+Z desfaz."""

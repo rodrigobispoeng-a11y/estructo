@@ -312,3 +312,164 @@ def test_offset_com_a_viga_desenhada_pela_face():
     s = portico.gerar(proj, ed)
     (bv,) = s.barras_de(v1.id)
     assert s.offset(bv.offset_i).vetor == pytest.approx((0.05, -0.075, -0.25), abs=TOL)
+
+
+# --- K.2b: seção T (P11) e diafragma (P16) ------------------------------------------------------------------------
+def _com_laje(contorno=((0.0, 0.0), (5.0, 0.0), (5.0, 3.0), (0.0, 3.0)), espessura=0.10):
+    proj, ed, p1, p2, v1 = _portico_simples()
+    ed.pavimentos[1].lajes.append(el.Laje("L1", contorno=list(contorno), espessura=espessura))
+    return proj, ed, p1, p2, v1
+
+
+def _secao(s, b):
+    return next(x for x in s.secoes if x.id == b.secao_id)
+
+
+def test_mesa_colaborante_de_um_lado_com_bordo_livre():
+    """Viga 15 × 50 de 5 m entre dois pilares (sem continuidade: a = ℓ = 5,0), laje de 10 cm só do lado +y até y = 3
+    (bordo livre, b4 = 3 − 0,075 = 2,925). b3 = min(0,1·5,0; 2,925) = 0,50. Seção: alma 0,075 m² (z 0,25) e aba
+    0,05 m² (z 0,05): A = 0,125; zc = (0,01875 + 0,0025)/0,125 = 0,17; Iy = 0,15·0,5³/12 + 0,075·0,08² + 0,5·0,1³/12
+    + 0,05·0,12² = 2,8041667e-3. A barra fica no centroide: offset vertical −0,17 a partir do nó do pilar (cota 3)."""
+    proj, ed, _p1, _p2, v1 = _com_laje()
+    s = portico.gerar(proj, ed)
+    assert s.erros == []
+    (bv,) = s.barras_de(v1.id)
+    sec = _secao(s, bv)
+    assert sec.forma == "T"
+    assert sec.area == pytest.approx(0.125, rel=1e-12)
+    assert sec.iy == pytest.approx(2.8041666666666667e-3, rel=1e-12)
+    assert sorted(v for n, v in sec.dimensoes if n in ("b_esq", "b_dir")) == pytest.approx([0.0, 0.5])
+    assert s.offset(bv.offset_i).vetor == pytest.approx((0.05, 0.0, -0.17), abs=TOL)
+    assert s.offset(bv.offset_j).vetor == pytest.approx((-0.05, 0.0, -0.17), abs=TOL)
+
+
+def test_mesa_maxima_e_fixa():
+    """Máxima: sem o limite 0,1·a, a aba vai até o bordo: b = 2,925; A = 0,075 + 0,2925 = 0,3675;
+    zc = (0,01875 + 0,2925·0,05)/0,3675 = 0,0908163. Fixa 0,95: aba de 0,95 − 0,15 = 0,80 no único lado com laje;
+    A = 0,155; zc = (0,01875 + 0,004)/0,155 = 0,1467742."""
+    proj, ed, _p1, _p2, v1 = _com_laje()
+    v1.mesa = "Máxima"
+    s = portico.gerar(proj, ed)
+    (bv,) = s.barras_de(v1.id)
+    assert _secao(s, bv).area == pytest.approx(0.3675, rel=1e-12)
+    assert s.offset(bv.offset_i).vetor[2] == pytest.approx(-0.033375 / 0.3675, abs=TOL)
+    v1.mesa, v1.mesa_largura = "Fixa", 0.95
+    s = portico.gerar(proj, ed)
+    (bv,) = s.barras_de(v1.id)
+    assert _secao(s, bv).area == pytest.approx(0.155, rel=1e-12)
+    assert s.offset(bv.offset_i).vetor[2] == pytest.approx(-0.02275 / 0.155, abs=TOL)
+
+
+def test_mesa_limitada_pela_viga_vizinha():
+    """Vigas 15 × 50 de 12 m em y = 0 e y = 2, laje entre elas: b2 = 2 − 0,15 = 1,85 (entre faces); a = 12 →
+    0,1·a = 1,2 > 0,5·b2 = 0,925, então b1 = 0,925 em cada viga, do lado da laje."""
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund, cob = ed.pavimentos
+    for i, (x, y) in enumerate(((0.0, 0.0), (12.0, 0.0), (0.0, 2.0), (12.0, 2.0)), start=1):
+        _pilar(ed, f"P{i}", x, y, 0.40, 0.20, fund, fund)
+    va = el.Viga("V1", b=0.15, h=0.50, pontos=[(0.0, 0.0), (12.0, 0.0)])
+    vb = el.Viga("V2", b=0.15, h=0.50, pontos=[(0.0, 2.0), (12.0, 2.0)])
+    cob.vigas += [va, vb]
+    cob.lajes.append(el.Laje("L1", contorno=[(0.0, 0.0), (12.0, 0.0), (12.0, 2.0), (0.0, 2.0)], espessura=0.10))
+    s = portico.gerar(proj, ed)
+    for v in (va, vb):
+        (b,) = s.barras_de(v.id)
+        abas = dict(_secao(s, b).dimensoes)
+        assert sorted((abas["b_esq"], abas["b_dir"])) == pytest.approx([0.0, 0.925])
+
+
+def test_mesa_vao_entre_apoios_e_offset_no_no_da_viga():
+    """V1 de (0, 0) a (10, 0) com pilares nas pontas; a V2 se apoia nela em (5, 0) (T, D-30), o que dá à V1 um nó
+    próprio em z = 3 − 0,25 = 2,75, mas não parte o vão: a = ℓ = 10 (entre os pilares, sem continuidade). Laje só em
+    x ∈ [0, 5], y ∈ [0, 3]: na barra [0; 5], aba = min(0,1·10; 2,925) = 1,0. A = 0,075 + 0,1 = 0,175;
+    zc = (0,01875 + 0,005)/0,175 = 0,135714. No nó do encontro, offset vertical 0,25 − 0,135714. Barra [5; 10] sem laje:
+    retangular, sem offset nesse nó."""
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund, cob = ed.pavimentos
+    for i, (x, y) in enumerate(((0.0, 0.0), (10.0, 0.0), (5.0, 3.0)), start=1):
+        _pilar(ed, f"P{i}", x, y, 0.40, 0.20, fund, fund)
+    v1 = el.Viga("V1", b=0.15, h=0.50, pontos=[(0.0, 0.0), (10.0, 0.0)])
+    v2 = el.Viga("V2", b=0.15, h=0.50, pontos=[(5.0, 0.0), (5.0, 3.0)])
+    cob.vigas += [v1, v2]
+    cob.lajes.append(el.Laje("L1", contorno=[(0.0, 0.0), (5.0, 0.0), (5.0, 3.0), (0.0, 3.0)], espessura=0.10))
+    s = portico.gerar(proj, ed)
+    assert s.erros == []
+    b1, b2 = sorted(s.barras_de(v1.id), key=lambda b: s.no(b.no_i).x)
+    assert _secao(s, b1).area == pytest.approx(0.175, rel=1e-12)
+    assert s.offset(b1.offset_j).vetor == pytest.approx((0.0, 0.0, 0.25 - 0.02375 / 0.175), abs=TOL)
+    assert s.offset(b1.offset_j).motivo == "centroide_secao_t"
+    assert _secao(s, b2).forma == "Retangular" and b2.offset_i is None
+
+
+def test_mesa_com_continuidade_no_pilar_do_meio():
+    """V1 de (0, 0) a (10, 0) com pilares em 0, 5 e 10 e laje dos dois vãos do lado +y até y = 3: cada vão tem uma
+    ponta contínua (o pilar do meio), a = 0,75·5 = 3,75 e aba 0,375."""
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund, cob = ed.pavimentos
+    for i, x in enumerate((0.0, 5.0, 10.0), start=1):
+        _pilar(ed, f"P{i}", x, 0.0, 0.40, 0.20, fund, fund)
+    v1 = el.Viga("V1", b=0.15, h=0.50, pontos=[(0.0, 0.0), (10.0, 0.0)])
+    cob.vigas.append(v1)
+    cob.lajes.append(el.Laje("L1", contorno=[(0.0, 0.0), (10.0, 0.0), (10.0, 3.0), (0.0, 3.0)], espessura=0.10))
+    s = portico.gerar(proj, ed)
+    for b in s.barras_de(v1.id):
+        abas = dict(_secao(s, b).dimensoes)
+        assert sorted((abas["b_esq"], abas["b_dir"])) == pytest.approx([0.0, 0.375])
+
+
+def test_mesa_da_viga_de_transicao_nao_parte_o_vao():
+    """Revisão do K.2b: viga 30 × 80 de 10 m entre P1 e P2, com P3 nascendo nela em x = 5 (carga, não apoio), e laje
+    do lado +y até y = 3: a = ℓ = 10 (sem continuidade), aba = min(1,0; 3 − 0,15) = 1,0 nas duas barras."""
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura"),
+                         Pavimento("Ático", 6.0, 3.0, "Cobertura")])
+    fund, cob, atico = ed.pavimentos
+    _pilar(ed, "P1", 0.0, 0.0, 0.40, 0.30, fund, fund)
+    _pilar(ed, "P2", 10.0, 0.0, 0.40, 0.30, fund, fund)
+    _pilar(ed, "P3", 5.0, 0.0, 0.20, 0.20, cob, cob, nasce_em="Viga")
+    v1 = el.Viga("V1", b=0.30, h=0.80, pontos=[(0.0, 0.0), (10.0, 0.0)])
+    cob.vigas.append(v1)
+    cob.lajes.append(el.Laje("L1", contorno=[(0.0, 0.0), (10.0, 0.0), (10.0, 3.0), (0.0, 3.0)], espessura=0.10))
+    s = portico.gerar(proj, ed)
+    barras = s.barras_de(v1.id)
+    assert len(barras) == 2
+    for b in barras:
+        abas = dict(_secao(s, b).dimensoes)
+        assert sorted((abas["b_esq"], abas["b_dir"])) == pytest.approx([0.0, 1.0])
+
+
+def test_mesa_fixa_com_laje_grossa_e_diafragma_sem_mesa():
+    """Revisão do K.2b: viga 15 × 20 (faixa) com laje de 20 cm e mesa "Fixa": sem aba (hf ≥ h), com aviso, sem
+    exceção; o diafragma (P16) vale mesmo sem mesa (há laje ao lado): fIz = 10."""
+    proj, ed, _p1, _p2, v1 = _com_laje(espessura=0.20)
+    v1.h, v1.mesa, v1.mesa_largura = 0.20, "Fixa", 0.95
+    s = portico.gerar(proj, ed)
+    (bv,) = s.barras_de(v1.id)
+    assert _secao(s, bv).forma == "Retangular"
+    assert "K2-MESA-ESPESSURA" in {d.codigo for d in s.diagnosticos}
+    assert {c: m[2] for c, m in bv.modificadores} == {"ELS": 10.0, "ELU_horizontal": 10.0, "ELU_vertical": 10.0}
+
+
+def test_viga_com_mesas_de_espessuras_diferentes():
+    """Alma 0,20 × 0,50, abas de 0,30 com 10 cm (esquerda) e 12 cm (direita): A = 0,10 + 0,03 + 0,036 = 0,166;
+    zc = (0,10·0,25 + 0,03·0,05 + 0,036·0,06)/0,166 = 0,02866/0,166 = 0,1726506; J = soma dos retângulos."""
+    from estructo.geometria import secoes as sec
+    p = sec.viga_com_mesas(0.20, 0.50, 0.30, 0.10, 0.30, 0.12)
+    assert p.area == pytest.approx(0.166, rel=1e-12)
+    assert p.zc == pytest.approx(0.02866 / 0.166, rel=1e-12)
+    assert p.j == pytest.approx(sec.j_retangulo(0.2, 0.5) + sec.j_retangulo(0.3, 0.1) + sec.j_retangulo(0.3, 0.12))
+    assert p.j_aproximado and p.iyz != 0.0
+
+
+def test_sem_secao_t_e_diafragma():
+    """Critério P11 desligado: seção retangular e offset −0,25. P16: a barra com laje ao lado tem a inércia lateral
+    (fIz) multiplicada por 10 em todos os conjuntos; com o fator 1, volta ao redutor do conjunto."""
+    proj, ed, _p1, _p2, v1 = _com_laje()
+    proj.criterios.append(Criterio("portico_secao_t", 0.0, "edifício", ed.id))
+    s = portico.gerar(proj, ed)
+    (bv,) = s.barras_de(v1.id)
+    assert _secao(s, bv).forma == "Retangular"
+    assert s.offset(bv.offset_i).vetor == pytest.approx((0.05, 0.0, -0.25), abs=TOL)
+    assert {c: m[2] for c, m in bv.modificadores} == {"ELS": 10.0, "ELU_horizontal": 10.0, "ELU_vertical": 10.0}
+    proj.criterios.append(Criterio("portico_diafragma_fator_iz", 1.0, "edifício", ed.id))
+    (bv,) = portico.gerar(proj, ed).barras_de(v1.id)
+    assert {c: m[2] for c, m in bv.modificadores} == {"ELS": 1.0, "ELU_horizontal": 0.4, "ELU_vertical": 0.4}

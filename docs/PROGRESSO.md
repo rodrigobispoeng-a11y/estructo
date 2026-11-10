@@ -18,7 +18,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Um só modelador por edifício (00h18): abrir outro pavimento (árvore, Pavimento acima/abaixo) troca a planta no
   modelador aberto; a barra da planta ganha o seletor de pavimento, ligado ao do topo. Teste: `tests/test_um_modelador.py`.
 - Parâmetros de visualização (00h28): a planta obedece aos Elementos visíveis (Pilares, Vigas, Lajes e bordos, Furos,
-  Eixos) e aos textos (Títulos; Seções junto do título). A Modelagem padrão passa a mostrar as seções. Teste:
+  Eixos) e aos textos (Títulos; Seções junto do título); oculto não dá snap nem fica na seleção. A Modelagem padrão
+  passa a mostrar as seções; projeto já salvo com a Modelagem sem "Seções junto do título" passa a esconder a seção
+  (basta marcar). Pendente (revisor): textos, níveis e notas da planta ainda não seguem o modelo. Teste:
   `tests/test_filtro_modelo_vista.py`.
 - Distâncias digitadas e coordenadas (00h15): nova grandeza `coordenada`, em cm nos perfis TQS e SI (interno em m).
   Valem na entrada da planta, na barra de coordenadas, no Converter elementos e na Malha de eixos (espaçamentos em

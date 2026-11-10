@@ -31,3 +31,19 @@ def test_so_pilares_visiveis_e_sem_secao(qtbot):
     assert not any(n.startswith("V") or n.startswith("L") for n in nomes)
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
+
+
+def test_oculto_nao_da_snap(qtbot):
+    """Revisor m1: com só Lajes visíveis, as faixas das vigas (faces) não entram nos segmentos de snap."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    antes = set(planta.referencias.segmentos)
+    modelos = copy.deepcopy(janela.projeto.modelos_vista)
+    m = next(x for x in modelos if x.nome == "Modelagem")
+    m.elementos = ["Lajes"]
+    from estructo_ui.janelas.parametros_visualizacao import SubstituirModelosVista
+    janela._configurar(SubstituirModelosVista(janela.projeto, modelos))
+    planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+    depois = set(planta.referencias.segmentos)
+    assert depois < antes                                   # só sai (as vigas e os pilares), nada entra
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()

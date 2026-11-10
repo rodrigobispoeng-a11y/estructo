@@ -634,7 +634,8 @@ class VistaPlanta(QWidget):
         self.grips_vertice = []
         self.figuras = (pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
                         if self.edificio is not None and self.pavimento_ativo else [])
-        existentes = ({f.elemento_id for f in self.figuras if f.camada == "ativo"} | self.ids_dos_cortes()
+        existentes = ({f.elemento_id for f in self.figuras if f.camada == "ativo" and self.visivel_no_modelo(f.tipo)}
+                      | self.ids_dos_cortes()
                       | {d.id for d in self._desenhos_do_pavimento()}
                       | {x.id for x in (self.edificio.eixos if self.edificio is not None else ())})
         self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
@@ -2568,8 +2569,8 @@ class VistaPlanta(QWidget):
             self.itens_desenho[eixo.id] = itens
 
     def _referencias_com_linhas(self):
-        base = pl.referencias_de_snap(self.figuras)
-        eixos = self._segmentos_dos_eixos()           # J.3i: os eixos dão snap (pontas e cruzamentos)
+        base = pl.referencias_de_snap([f for f in self.figuras if self.visivel_no_modelo(f.tipo)])  # ocultos: sem snap
+        eixos = self._segmentos_dos_eixos() if self.visivel_no_modelo("Eixo") else []           # J.3i: os eixos dão snap (pontas e cruzamentos)
         if eixos:
             base = sn.referencias(list(base.pontos) + [p for seg in eixos for p in seg],
                                   list(base.segmentos) + eixos)

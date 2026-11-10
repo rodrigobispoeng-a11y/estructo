@@ -23,6 +23,11 @@ def test_abrir_outro_pavimento_usa_o_mesmo_modelador(qtbot):
     combo.activated.emit(combo.currentIndex())                       # escolha do usuário na barra
     assert janela.barra_topo.pavimento.currentData() == tipo.id and planta.pavimento_ativo == tipo.id
     janela.mudar_pavimento(+1)                                       # Pavimento abaixo: a barra acompanha
-    assert combo.currentIndex() == janela.barra_topo.pavimento.currentIndex()
+    assert combo.currentData() == janela.barra_topo.pavimento.currentData() == planta.pavimento_ativo
+    # revisor M1: um comando do modelo refaz a lista do topo; a barra continua no pavimento da planta
+    from estructo.modelo import comandos as cm
+    janela._executar_dominio(cm.mover(ed, [ed.pilares[0].id], 0.1, 0.0))
+    assert combo.currentData() == planta.pavimento_ativo
+    assert combo.count() == len(ed.pavimentos)                       # só os pavimentos deste edifício
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()

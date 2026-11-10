@@ -3451,30 +3451,50 @@ class JanelaPrincipal(QMainWindow):
         combo.setEnabled(combo.currentData() is not None)
         combo.blockSignals(False)
         self.pavimento_atual = combo.currentData()
+        self._sincronizar_seletores_planta()
 
     def _seletor_de_pavimento_na_barra(self, planta) -> None:
-        """Pedido de 10/11/2026 00h18: o seletor de pavimento sempre à vista no modelador, na barra da planta. É o
-        mesmo seletor do topo (mesma lista): trocar num troca no outro."""
+        """Pedido de 10/11/2026 00h18: o seletor de pavimento sempre à vista no modelador, na barra da planta, só com
+        os pavimentos do edifício da planta; trocar nele troca o do topo, e ele acompanha o pavimento da planta."""
         janela = planta.parentWidget()
         barra = janela.findChild(QToolBar, "barraJanela") if janela is not None else None
         if barra is None or barra.findChild(QComboBox, "pavimentoModelador") is not None:
             return
-        topo = self.barra_topo.pavimento
         barra.addSeparator()
         barra.addWidget(QLabel(" Pavimento "))
         combo = QComboBox()
         combo.setObjectName("pavimentoModelador")
-        combo.setModel(topo.model())
-        combo.setCurrentIndex(topo.currentIndex())
-        combo.setEnabled(topo.isEnabled())
-        combo.activated.connect(topo.setCurrentIndex)
-
-        def seguir(indice, c=combo):
-            if shiboken6.isValid(c):
-                c.setCurrentIndex(indice)
-                c.setEnabled(topo.isEnabled())
-        topo.currentIndexChanged.connect(seguir)
+        combo.activated.connect(lambda _i, c=combo: self._escolher_na_barra(c))
         barra.addWidget(combo)
+        self._seletores_planta = [*self._seletores_planta, (combo, planta)]
+        self._sincronizar_seletores_planta()
+
+    _seletores_planta: list = []
+
+    def _escolher_na_barra(self, combo) -> None:
+        topo = self.barra_topo.pavimento
+        indice = topo.findData(combo.currentData())
+        if indice >= 0:
+            topo.setCurrentIndex(indice)
+
+    def _sincronizar_seletores_planta(self) -> None:
+        """Refaz a lista de cada seletor da barra (pavimentos do edifício da planta) e marca o pavimento da planta."""
+        vivos = []
+        topo = self.barra_topo.pavimento
+        for combo, planta in self._seletores_planta:
+            if not (shiboken6.isValid(combo) and shiboken6.isValid(planta)):
+                continue
+            vivos.append((combo, planta))
+            ids = {p.id for p in planta.edificio.pavimentos} if planta.edificio is not None else set()
+            combo.blockSignals(True)
+            combo.clear()
+            for k in range(topo.count()):
+                if topo.itemData(k) in ids:
+                    combo.addItem(topo.itemText(k).split(" › ")[-1], topo.itemData(k))
+            combo.setCurrentIndex(max(combo.findData(planta.pavimento_ativo), 0))
+            combo.setEnabled(combo.count() > 0)
+            combo.blockSignals(False)
+        self._seletores_planta = vivos
 
     def _ao_trocar_pavimento(self, _indice: int) -> None:
         self.pavimento_atual = self.barra_topo.pavimento.currentData()
@@ -3498,6 +3518,7 @@ class JanelaPrincipal(QMainWindow):
         for planta in self._plantas():
             if planta.edificio is not None and any(p.id == self.pavimento_atual for p in planta.edificio.pavimentos):
                 planta.definir_pavimento(self.pavimento_atual)
+        self._sincronizar_seletores_planta()
 
     # --- modelador e aba Modelo (D.2J) -------------------------------------------------------
     def abrir_modelador(self, dado: tuple) -> None:

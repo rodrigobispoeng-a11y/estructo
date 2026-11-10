@@ -315,6 +315,7 @@ class Vista3D(QWidget):
             coluna.addWidget(aviso, 1)
         self.janela = janela
         self.renderer = RendererVTK(janela, ssao=self.na_tela)
+        self.renderer.antes_de_escolher = self._descarregar_quadro
         self.cena = Cena3D(self.renderer)
         self.cena.definir_estilo(Vista3D.estilo_projeto)
         self.definir_fundo_escuro(fundo_escuro)
@@ -1167,6 +1168,10 @@ class Vista3D(QWidget):
         if not shiboken6.isValid(self) or not self._quadro_pendente:
             return
         self.desenhar_agora()
+
+    def _descarregar_quadro(self) -> None:
+        if self._quadro_pendente and not self.fechada:
+            self.desenhar_agora()
 
     def desenhar_agora(self) -> None:
         """Render imediato (captura, medição): o quadro pendente, se houver, já sai neste."""

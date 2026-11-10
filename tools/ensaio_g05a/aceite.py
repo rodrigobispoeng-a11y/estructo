@@ -159,7 +159,7 @@ def _janela(ed, largura: int, altura: int):
     vistas = j._vistas_3d()
     for v in vistas:
         v.janela.SetSize(largura, altura)
-        v.desenhar()
+        v.desenhar_agora()
     return j, vistas
 
 

@@ -282,6 +282,12 @@ class RendererVTK:
         from vtkmodules.vtkRenderingCore import vtkHardwareSelector
         if self.janela is None:
             return None
+        # o seletor de hardware numa janela ainda sem quadro derruba o processo no Windows (access violation, J.7):
+        # o quadro pendente sai antes
+        if self.antes_de_escolher is not None:
+            self.antes_de_escolher()
+        if not self._desenhou:
+            self.desenhar()
         self.atualizar()
         largura, altura = self.janela.GetSize()
         if not (0 <= x < largura and 0 <= y < altura):
@@ -365,11 +371,15 @@ class RendererVTK:
             self._corte_sujo = False
         return refeitos
 
+    antes_de_escolher = None          # J.7: quem adia o Render (Vista3D) desenha o quadro pendente antes da escolha
+    _desenhou = False
+
     def desenhar(self) -> None:
         self.atualizar()
         if self.janela is not None:
             self.ren.ResetCameraClippingRange()
             self.janela.Render()
+            self._desenhou = True
 
     def definir_fundo_escuro(self, escuro: bool) -> None:
         self.escuro = escuro

@@ -671,6 +671,8 @@ class VistaPlanta(QWidget):
                 figuras = pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
                 if figuras == self.figuras:
                     return
+                self.redesenhar(figuras)          # as figuras já calculadas (sem a conta de novo)
+                return
         self.redesenhar()
 
     def definir_pavimento(self, pavimento_id: str | None) -> None:
@@ -697,7 +699,7 @@ class VistaPlanta(QWidget):
         self.fundo_escuro = escuro
         self.redesenhar()
 
-    def redesenhar(self) -> None:
+    def redesenhar(self, figuras: list | None = None) -> None:
         for item in (self.marcador, self.elastico, self.previa, self.previa_faixa, self.previa_texto, self.grip,
                      self.grip_dim, self.caixa_selecao,
                      self.leitura):
@@ -715,8 +717,10 @@ class VistaPlanta(QWidget):
         self._arrasto_vertice = None
         self.grips_vertice = []
         self.itens_marcadores = []
-        self.figuras = (pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
-                        if self.edificio is not None and self.pavimento_ativo else [])
+        if figuras is None:
+            figuras = (pl.figuras_da_planta(self.edificio, self.pavimento_ativo, self.vizinhos)
+                       if self.edificio is not None and self.pavimento_ativo else [])
+        self.figuras = figuras
         existentes = ({f.elemento_id for f in self.figuras if f.camada == "ativo" and self.visivel_no_modelo(f.tipo)}
                       | self.ids_dos_cortes()
                       | {d.id for d in self._desenhos_do_pavimento()}

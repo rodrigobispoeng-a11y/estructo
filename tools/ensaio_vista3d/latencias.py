@@ -52,7 +52,7 @@ def _janela(e, largura: int, altura: int):
     for v in vistas:
         v.janela.SetSize(largura, altura)
         v.janela.SetMultiSamples(8)
-        v.desenhar()
+        v.desenhar_agora()
     return j, vistas
 
 
@@ -66,6 +66,8 @@ def placa_de_video(janela) -> str:
 
 
 def _esperar(vistas) -> None:
+    from PySide6.QtWidgets import QApplication
+    QApplication.processEvents()        # J.7: o Render da vista sai na volta do laço de eventos
     for v in vistas:
         v.janela.WaitForCompletion()
 
@@ -122,7 +124,7 @@ def medir(repeticoes: int = 30, largura: int = 1600, altura: int = 900) -> dict:
     from estructo.cena3d import PlanoCorte
     v = vistas[0]
     v.cena.cortar(PlanoCorte((11.0, 0.0, 0.0), (1.0, 0.0, 0.0)))
-    v.desenhar()
+    v.desenhar_agora()
     ren = v.renderer.ren
 
     def tela(ponto):

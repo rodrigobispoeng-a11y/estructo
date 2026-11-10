@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — pedidos da madrugada: pilar poligonal, laje presa às vigas, fechar a poligonal
+- Pilar poligonal (00h02): b e h ficam vazios e travados no painel; escolher Forma Retangular volta ao b × h.
+- Laje de contorno por vigas ou bordos (00h00): não se move, gira nem espelha (apagando os originais) sozinha.
+  `comandos.lajes_presas` e `_soltas`: sozinha recusa com o motivo; com outros elementos, a laje fica e os outros vão,
+  e a barra avisa. Dois testes antigos passaram a levar a V1 (ou uma abertura) na seleção; os oráculos não mudaram.
+- Fechar a poligonal (00h11): os vértices já clicados da Viga, do Fechamento de bordo, da Abertura, do contorno da
+  Laje, da Linha e da Polilinha dão snap (inclusive o primeiro); com três pontos ou mais, C liga o último ao primeiro
+  e conclui. Testes: `tests/test_fechar_poligonal.py`.
+- Lista do revisor (menores, para depois): seleção mista de pilar poligonal e retangular trava b e h dos dois;
+  Forma Retangular com polígonos diferentes por planta pode deixar plantas poligonais; copiar só a laje presa ainda
+  é aceito (a cópia fica com as vigas do contorno originais).
+
 ## 09/11/2026 — J.3i: malha de eixos
 - Modelo: `Eixo` (nome e dois pontos) em `Edificio.eixos`, em todas as plantas; salvo no arquivo com o edifício,
   validado (nome único, dois pontos diferentes) e fora das assinaturas (desenho). Os comandos de domínio tratam o eixo

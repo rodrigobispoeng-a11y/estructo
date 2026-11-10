@@ -294,6 +294,10 @@ class _Canvas(QGraphicsView):
             self.dona.teclaLancamento.emit("F2" if evento.key() == Qt.Key.Key_F2 else "F4")
         elif evento.key() == Qt.Key.Key_U and self.dona.comando in ("viga", "bordo", "abertura", "laje"):
             self.dona.desfazer_ponto()
+        elif (evento.key() == Qt.Key.Key_C and self.dona.pontos_em_andamento()
+              and not evento.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
+            if not self.dona.fechar_poligonal():
+                self.dona.cursorMudou.emit("Fechar (C): são precisos três pontos ou mais")
         elif (evento.key() in (Qt.Key.Key_M, Qt.Key.Key_A, Qt.Key.Key_F) and self.dona.comando is not None
               and not evento.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
               and self.dona.tecla_auxiliar(evento.text() or chr(evento.key()))):
@@ -1802,10 +1806,52 @@ class VistaPlanta(QWidget):
                                       (self._opcoes_lancamento().get("captura") or "Vértice"))
             if ima is not None:
                 return ima.ponto, ima
-        snap = sn.resolver(cursor, self.referencias, RAIO_SNAP_PX / self._escala, self.ponto_de_referencia(),
+        snap = sn.resolver(cursor, self._referencias_do_cursor(), RAIO_SNAP_PX / self._escala, self.ponto_de_referencia(),
                            self.snaps_ativos(),
                            self.angulo_ortogonal())
         return (snap.ponto if snap else cursor), snap
+
+    _cache_andamento: tuple = (None, None)
+
+    def pontos_em_andamento(self) -> list[tuple[float, float]]:
+        """Vértices já clicados da poligonal em andamento (viga, bordo, abertura, contorno de laje, linha, polilinha)."""
+        if self.comando in ("viga", "bordo", "abertura", "laje"):
+            return [tuple(p) for p in self.pontos_viga]
+        if self.comando in ("linha", "polilinha"):
+            return list(self.cliques_forma)
+        return []
+
+    def _referencias_do_cursor(self):
+        """As referências da planta mais os vértices e trechos da poligonal em andamento (pedido de 10/11/2026
+        00h11: snap na extremidade da linha, inclusive no primeiro ponto, para fechar a poligonal)."""
+        andamento = self.pontos_em_andamento()
+        if not andamento:
+            return self.referencias
+        chave = (id(self.referencias), tuple(andamento))
+        if self._cache_andamento[0] != chave:
+            ref = self.referencias
+            segs = [(andamento[i], andamento[i + 1]) for i in range(len(andamento) - 1)]
+            self._cache_andamento = (chave, sn.referencias(list(ref.pontos) + andamento, list(ref.segmentos) + segs))
+        return self._cache_andamento[1]
+
+    def fechar_poligonal(self) -> bool:
+        """C (close, pedido de 10/11/2026 00h11): com três vértices ou mais, liga o último ao primeiro e conclui."""
+        pontos = self.pontos_em_andamento()
+        if len(pontos) < 3:
+            return False
+        if self.comando in ("viga", "bordo"):
+            self.pontos_viga.append(tuple(self.pontos_viga[0]))
+            return self.concluir_viga()
+        if self.comando == "abertura":
+            return self.concluir_viga()                 # a abertura já é um polígono fechado
+        if self.comando == "laje":
+            return self.confirmar_vazio()
+        self.linhas_temporarias.append((tuple(pontos[-1]), tuple(pontos[0])))     # linha e polilinha
+        self.referencias = self._referencias_com_linhas()
+        self.redesenhar_linhas()
+        self.cliques_forma, self.base = [], None
+        self._atualizar_marcador()
+        return True
 
     def mover_cursor(self, pos) -> None:
         self.ponto_cursor, self.ultimo_snap = self.resolver_ponto(pos)
@@ -2039,6 +2085,9 @@ class VistaPlanta(QWidget):
                 self.linhas_temporarias.append((tuple(self.base), tuple(ponto)))
                 self.referencias = self._referencias_com_linhas()
                 self.redesenhar_linhas()
+            if self.base is None:
+                self.cliques_forma = []                 # 10/11/2026: a cadeia guarda o início para o C fechar
+            self.cliques_forma.append(tuple(ponto))
             self.base = tuple(ponto)
         elif self.comando in COMANDOS_ANOTACAO:         # J.3h: texto e símbolos gravados
             tipo, estilo, cliques = COMANDOS_ANOTACAO[self.comando]

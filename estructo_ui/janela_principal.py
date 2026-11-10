@@ -111,7 +111,7 @@ PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT
                    "Chamada": "TC", "Tag": "TG"}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
 REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar",
-                        "editar.espelhar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
+                        "editar.espelhar", "editar.rodar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
                         *(f"desenho.{c}" for c in ANOTACOES_DESENHO)})
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
@@ -805,6 +805,7 @@ class JanelaPrincipal(QMainWindow):
         planta.corteDesenhado.connect(lambda a, b, tipo, h, p=planta: self._criar_corte(p, a, b, tipo, h))
         planta.corteEditado.connect(self._editar_corte)
         planta.espelharPedido.connect(lambda a, b, p=planta: self._espelhar(p, a, b))
+        planta.rodarPedido.connect(lambda c, ang, p=planta: self._rodar(p, c, ang))
         planta.desenhoPedido.connect(lambda tipo, estilo, pontos, p=planta: self._criar_desenho(p, tipo, estilo, pontos))
         planta.verticeMovido.connect(lambda ident, k, ponto, p=planta: self._mover_vertice(p, ident, k, ponto))
         planta.fonte_lancamento = self._opcoes_do_lancamento
@@ -1962,6 +1963,77 @@ class JanelaPrincipal(QMainWindow):
         self._ultimo_comando = "editar.espelhar"
         self.statusBar().showMessage("Espelhar: clique os dois pontos do eixo de simetria (Esc cancela)", 6000)
         return True
+
+    def rodar_selecao(self) -> bool:
+        """J.4 Rodar (D.2L): centro, direção de referência e direção final na planta; os elementos giram em volta do
+        centro (Ctrl+Z desfaz). Para cópias giradas ou ângulo digitado: Converter elementos › Girar."""
+        planta = self._planta_de_trabalho()
+        if planta is None or not planta.iniciar_rodar():
+            self.statusBar().showMessage("Selecione na planta o que rodar", 4000)
+            return False
+        self._ultimo_comando = "editar.rodar"
+        self.statusBar().showMessage("Rodar: clique o centro, um ponto da direção de referência e o da direção final "
+                                     "(Esc cancela)", 6000)
+        return True
+
+    def _rodar(self, planta, centro, angulo: float) -> bool:
+        import math
+        from estructo.modelo import comandos as cm
+        e = planta.edificio
+        ids = self._ids_do_modelo()
+        if e is None or not ids or abs(angulo) <= 1e-12:
+            return False
+        try:
+            dif = cm.girar(e, ids, centro, angulo)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        ok = self._executar_dominio(dif)
+        if ok:
+            presas = cm.lajes_presas(e, ids)
+            self.statusBar().showMessage(AVISO_LAJE_PRESA if presas else
+                                         f"{dif.descricao} ({math.degrees(angulo):.1f}°); Ctrl+Z desfaz", 5000)
+        return ok
+
+    def selecionar_semelhantes(self) -> bool:
+        """J.4 Selecionar semelhantes (D.2L): na planta de trabalho, os elementos do mesmo tipo e da mesma seção que
+        os escolhidos (pilar: b × h ou o polígono nesta planta; viga: b × h; laje: tipo e h; os demais: o tipo)."""
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta is not None else None
+        ids = self._ids_do_modelo()
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e is not None else None
+        if pav is None or not ids:
+            self.statusBar().showMessage("Selecione na planta um elemento para achar os semelhantes", 4000)
+            return False
+        from estructo.modelo import comandos as cm
+
+        def chave(obj):
+            tipo = type(obj).__name__
+            if tipo == "Pilar":
+                lance = obj.lance(pav.id)
+                if lance is None:
+                    return None
+                return tipo, round(lance.b, 4), round(lance.h, 4), tuple(lance.poligono or ())
+            if tipo == "Viga":
+                return tipo, round(obj.b, 4), round(obj.h, 4)
+            if tipo == "Laje":
+                return tipo, obj.tipo, round(obj.espessura, 4)
+            if tipo == "DesenhoPlanta":
+                return tipo, obj.tipo
+            return (tipo,)
+        alvos = set()
+        for ident in ids:
+            try:
+                alvos.add(chave(cm.localizar(e, ident)[3]))
+            except cm.ComandoRecusado:
+                continue
+        alvos.discard(None)
+        candidatos = [*e.pilares, *pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
+                      *pav.furos_viga, *e.eixos]
+        achados = frozenset(o.id for o in candidatos if chave(o) in alvos)
+        self._selecionar_do_3d(achados)
+        self.statusBar().showMessage(f"Selecionar semelhantes: {len(achados)} elemento(s)", 5000)
+        return bool(achados)
 
     def abrir_converter(self, n: int, centro):
         """A janela do Converter elementos (os testes trocam por uma que já responde)."""
@@ -3414,6 +3486,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("modelagem.abertura", self.iniciar_abertura)
         r.definir_acao("editar.copiar", self.copiar_selecao)
         r.definir_acao("editar.espelhar", self.espelhar_selecao)
+        r.definir_acao("editar.rodar", self.rodar_selecao)                        # J.4
+        r.definir_acao("editar.semelhantes", self.selecionar_semelhantes)         # J.4
         r.definir_acao("editar.estender", self.estender_selecao)
         r.definir_acao("pilares.nascer_morrer", self.nascer_morrer)
         r.definir_acao("editar.converter", self.converter_elementos)

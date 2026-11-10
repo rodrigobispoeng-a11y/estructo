@@ -357,6 +357,7 @@ class VistaPlanta(QWidget):
     caixaSelecionou = Signal(object, bool)    # caixa de seleção: IDs pegos e se soma (Ctrl) à seleção atual
     menuPedido = Signal(object, str, str)     # J.1k: botão direito na seleção: posição global, elemento, canto do pilar
     espelharPedido = Signal(object, object)   # 22h34: os dois pontos do eixo de simetria (m)
+    rodarPedido = Signal(object, float)       # J.4: centro (m) e ângulo (rad, anti-horário) do Rodar
     verticeMovido = Signal(str, int, object)  # grip no vértice (09/11/2026): ID do pilar/viga, índice e ponto novo (m)
     rotuloMovido = Signal(str, object)        # grip do título: ID da viga e o deslocamento novo (m) ou None (automático)
     pontoClicado = Signal(float, float)       # ponto (m) depois dos snaps, para os comandos de lançamento (J.2)
@@ -2433,6 +2434,18 @@ class VistaPlanta(QWidget):
                 self.ativar_selecionar()
                 self.espelharPedido.emit(a, tuple(ponto))
                 return
+        elif self.comando == "rodar":                   # J.4: centro, direção de referência e direção final
+            if self.base is None:
+                self.base = tuple(ponto)
+            elif self.base2 is None:
+                if math.dist(self.base, ponto) > 1e-9:
+                    self.base2 = tuple(ponto)
+            elif math.dist(self.base, ponto) > 1e-9:
+                angulo = self.angulo_do_rodar(self.base, self.base2, tuple(ponto))
+                centro = self.base
+                self.ativar_selecionar()
+                self.rodarPedido.emit(centro, angulo)
+                return
         elif self.comando == "copiar":                  # PLA-41: só o ponto base
             self.ativar_selecionar()
             self.copiaBase.emit(ponto)
@@ -3127,6 +3140,26 @@ class VistaPlanta(QWidget):
         self.moveis, self.base_moveis = self._contornos_da_selecao(), None
         return True
 
+    def iniciar_rodar(self) -> bool:
+        """J.4 Rodar a seleção: o centro, um ponto da direção de referência e um da direção final (como no CAD);
+        a prévia gira os contornos com o cursor."""
+        if not self.elementos_escolhidos():
+            return False
+        self._iniciar_comando_de_ponto("rodar")
+        self.moveis, self.base_moveis = self._contornos_da_selecao(), None
+        return True
+
+    @staticmethod
+    def angulo_do_rodar(centro, referencia, final) -> float:
+        """Ângulo (rad, anti-horário, em (−π, π]) da direção centro→referência até centro→final."""
+        a = math.atan2(final[1] - centro[1], final[0] - centro[0]) - math.atan2(referencia[1] - centro[1],
+                                                                                   referencia[0] - centro[0])
+        while a <= -math.pi:
+            a += 2 * math.pi
+        while a > math.pi:
+            a -= 2 * math.pi
+        return a
+
     def iniciar_estender(self) -> bool:
         """F12 ou S+Enter (pedido de 10/11/2026): com a seleção feita pela caixa da direita para a esquerda, ponto base
         e destino; os vértices dentro da caixa andam (os pilares inteiros). False sem a caixa de cruzamento."""
@@ -3270,6 +3303,19 @@ class VistaPlanta(QWidget):
                 caminho.addPolygon(QPolygonF([QPointF(ax + c2 * (x - ax) + s2 * (y - ay),
                                                       ay + s2 * (x - ax) - c2 * (y - ay)) for x, y in c]))
                 caminho.closeSubpath()
+        elif self.comando == "rodar" and self.base is not None and self.ponto_cursor is not None:
+            caminho.moveTo(*self.base)                  # J.4: linha do centro ao cursor e, com a referência, o giro
+            caminho.lineTo(*self.ponto_cursor)
+            if self.base2 is not None and math.dist(self.base, self.ponto_cursor) > 1e-9:
+                ang = self.angulo_do_rodar(self.base, self.base2, self.ponto_cursor)
+                c, s_ = math.cos(ang), math.sin(ang)
+                cx, cy = self.base
+                caminho.moveTo(*self.base)
+                caminho.lineTo(*self.base2)
+                for contorno in self.moveis:
+                    caminho.addPolygon(QPolygonF([QPointF(cx + c * (x - cx) - s_ * (y - cy),
+                                                          cy + s_ * (x - cx) + c * (y - cy)) for x, y in contorno]))
+                    caminho.closeSubpath()
         elif self.comando in fm.CLIQUES and self.cliques_forma and self.ponto_cursor is not None:
             cliques = self.cliques_forma + [tuple(self.ponto_cursor)]
             forma = fm.forma_dos_cliques(self.comando, cliques, self.lados_poligono)

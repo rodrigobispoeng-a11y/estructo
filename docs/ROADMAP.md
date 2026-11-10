@@ -151,7 +151,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
 - [x] J.3h Anotações gravadas na aba Desenho (pedidos de 09/11/2026 22h39 a 22h52): Texto; símbolo de nível (planta e vista); símbolo de inclinação (seta por dois pontos, texto editável em cima e "i = x%" embaixo); caixa de nota com cor de fundo translúcida configurável
 - [x] J.3i Malha de eixos (pedido de 09/11/2026 22h42): eixos como elementos do pavimento, criados em malha (espaçamentos em X e Y), com os comandos Eixos, Inserir eixo e Editar eixos
 - [x] J.3b Furo em viga (PLA-09, pedido de 09/11/2026): elemento hospedado na viga, janela "Dados de furos em vigas" (largura ou diâmetro, identificação, referência topo/eixo/base, rebaixo e altura, retangular ou circular, linha de chamada) e símbolo na planta com o título "Furo 20×20 H25"
-- [ ] J.4 Editar pelos comandos da D.2L: mover, copiar, girar, espelhar, esticar, apagar, propriedades no inspector
+- [x] J.4 Editar pelos comandos da D.2L: mover, copiar, girar, espelhar, esticar, apagar, propriedades no inspector
 - [ ] J.5 Planta, elevação e 3D lado a lado em tempo real (G.3, MOD-05)
 - [ ] J.6 Consistência do lançamento: pilar sem apoio, viga sem apoio, laje aberta, nós quase coincidentes, como marcadores clicáveis na planta e no 3D (5.1, MOD-04)
 - [ ] J.7 [validação] Aceite do G05A: cenário da 5.3 (20 pilares, 30 vigas, lajes com furo e rebaixo, 10 pavimentos, edição no tipo e numa ocorrência, desfazer tudo) sem divergência entre planta, 3D, árvore, inspector e tabelas e dentro das latências

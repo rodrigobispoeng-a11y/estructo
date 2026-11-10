@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — J.4 editar pelos comandos da D.2L
+- Mover, Copiar/Colar, Espelhar, Estender (esticar), Apagar, Converter elementos e o painel Propriedades já vinham
+  dos itens J.2d, J.3e, J.3f e do pedido do Estender. Faltavam dois comandos da aba Modificar:
+  - Rodar (RO/ROT): centro, ponto da direção de referência e ponto da direção final, como no CAD; a prévia gira os
+    contornos com o cursor; repete com o botão direito/Enter; laje presa ao contorno não gira sozinha.
+  - Selecionar semelhantes: na planta de trabalho, o mesmo tipo e a mesma seção (pilar: b × h ou polígono nesta
+    planta; viga: b × h; laje: tipo e h; desenho: o tipo; os demais: o tipo).
+- Testes: `tests/test_rodar_semelhantes.py` (ângulo pelo caminho mais curto, giro de 90° da V1 em volta de (7; 0)
+  com o oráculo à mão, desfazer, semelhantes por seção). Captura `docs/capturas/J.4-rodar.png`.
+- Fora do J.4 (continuam "em construção" na aba Vigas/Pilares): Dividir, Unir, Inverter, Retificar, Mover/Ajustar
+  face, Rotacionar pilar e as janelas Dados.
+
 ## 10/11/2026 — J.3b furo em viga
 - Pedido PLA-09 (09/11/2026 15h21). Elemento novo `FuroViga` (lista `furos_viga` da planta), hospedado na viga pelo
   ID, com a posição ao longo do eixo (acompanha a viga ao mover, girar e espelhar). Dados: identificação, formato

@@ -30,7 +30,8 @@ from typing import Iterable, Sequence
 
 from estructo.geometria import poligonos as pg
 from estructo.geometria import snaps
-from estructo.geometria.solidos import _anti_horario, contorno_do_pilar, faixa_viga, retangulo_pilar
+from estructo.geometria.solidos import (_anti_horario, contorno_do_pilar, faixa_viga, faixas_da_polilinha,
+                                        retangulo_pilar)
 
 Ponto = tuple[float, float]
 
@@ -197,7 +198,7 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
         trechos = [(a, b) for a, b in zip(pontos, pontos[1:]) if math.hypot(b[0] - a[0], b[1] - a[1]) > pg.TOL]
         if not trechos:
             continue
-        faixas = tuple(faixa_viga(a, b, v.b, v.alinhamento, v.excentricidade) for a, b in trechos)
+        faixas = faixas_da_polilinha(pontos, v.b, v.alinhamento, v.excentricidade)   # 10/11/2026: esquadria
         posicao, angulo, ancora = rotulo_da_viga(pontos, faixas[0] if ponta_do_titulo(pontos) == 0 else faixas[-1])
         if v.deslocamento_titulo is not None:          # título movido pelo usuário (grip): fica onde ele pôs
             posicao = (posicao[0] + v.deslocamento_titulo[0], posicao[1] + v.deslocamento_titulo[1])
@@ -321,8 +322,8 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
         novas = []
         for k, ((a, b), faixa) in enumerate(zip(trechos, faixas)):
             u_ini, u_fim = _unitario(b, a), _unitario(a, b)        # para fora, no início e no fim do trecho
-            ini = _alcance(faixas[k - 1], a, u_ini, _unitario(*trechos[k - 1])) if k > 0 else 0.0
-            fim = _alcance(faixas[k + 1], b, u_fim, _unitario(*trechos[k + 1])) if k + 1 < len(faixas) else 0.0
+            # vértice da própria polilinha: as faixas já vêm em esquadria (10/11/2026), sem esticar
+            ini = fim = 0.0
             for outro, eixo2, faixas2, _a2 in vigas:
                 if outro == ident or not _tocam(originais[outro], originais[ident]):
                     continue

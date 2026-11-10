@@ -57,6 +57,25 @@ def criar(nome: str):
         janela.selecionar_na_arvore(janela.nos["Edifícios"].child(0).data())
         janela.statusBar().clearMessage()
         return janela
+    if nome == "tabelas":                       # J.10: painel Tabelas com o cenário do aceite do G05A, P8 selecionado
+        from estructo.modelo import comandos as cm
+        from estructo.modelo import pavimento_tipo as pt
+        from tools.ensaio_g05a import aceite
+        ed = aceite.edificio_inicial()
+        janela, _vistas = aceite._janela(ed, 1600, 900)
+        tipo = ed.pavimentos[1]
+        pilares, vigas, lajes = aceite.elementos_do_tipo(ed)
+        for obj in (*pilares, *vigas, *lajes):
+            janela._executar_dominio(cm.criar(ed, obj, "" if type(obj).__name__ == "Pilar" else tipo.id))
+        aceite._replicar(janela, ed, aceite.REPETICOES_TIPO)
+        janela._executar_dominio(pt.alterar_ocorrencia(ed, pilares[7].id, tipo.id, aceite.OCORRENCIA_EDITADA, b=0.30))
+        from PySide6.QtCore import Qt
+        janela.resizeDocks([janela.painel_tabelas], [230], Qt.Orientation.Vertical)
+        from PySide6.QtCore import QCoreApplication
+        QCoreApplication.processEvents()
+        janela._selecionar_do_3d(frozenset({pilares[7].id}))
+        janela.statusBar().clearMessage()
+        return janela
     if nome == "planta_vazio":                  # J.1e: o Tipo sem a primeira laje mostra o vazio com o X azul
         janela = criar("planta")
         e = janela.projeto.edificios[0]

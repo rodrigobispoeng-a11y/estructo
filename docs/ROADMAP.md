@@ -157,7 +157,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
 - [x] J.7 [validação] Aceite do G05A: cenário da 5.3 (20 pilares, 30 vigas, lajes com furo e rebaixo, 10 pavimentos, edição no tipo e numa ocorrência, desfazer tudo) sem divergência entre planta, 3D, árvore, inspector e tabelas e dentro das latências. VALIDADO por Eng. Rodrigo em 10/11/2026 (rodada 6 no Predator), com as pendências J.8 a J.10
 - [x] J.8 Pendência do G05A: "desfazer tudo" volta também a replicação (hoje o Ctrl+Z do modelo para na replicação, que fica na pilha das configurações; MOD-21)
 - [x] J.9 Pendência do G05A: interface para editar um elemento só numa ocorrência do tipo (exceção), hoje só pelo comando de domínio
-- [ ] J.10 Pendência do G05A: tabelas de elementos (pilares, vigas, lajes) ligadas ao modelo, conferidas contra planta, 3D, árvore e inspector no ensaio do aceite
+- [x] J.10 Pendência do G05A: tabelas de elementos (pilares, vigas, lajes) ligadas ao modelo, conferidas contra planta, 3D, árvore e inspector no ensaio do aceite
 
 ## Fase K — G05: modelo analítico, pórtico espacial e grelhas (sem esforços)
 Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G04) e da comparação com o TQS.

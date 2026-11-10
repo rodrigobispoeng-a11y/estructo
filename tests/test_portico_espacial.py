@@ -1,0 +1,314 @@
+"""K.2: gerador do pórtico espacial (Modelo IV), docs/analise/MODELO-ANALITICO.md.
+
+Oráculos escritos à mão em cada teste, antes do código. Sem solver: só conectividade, geometria, offsets, vínculos,
+modificadores e determinismo.
+"""
+import math
+import random
+
+import pytest
+
+from estructo.analitico import portico
+from estructo.analitico.contrato import TODOS_GL
+from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
+from estructo.modelo import elementos as el
+
+TOL = 1e-9
+
+
+def _projeto(pavimentos):
+    ed = Edificio("Pórtico", "Residencial", pavimentos=pavimentos)
+    return Projeto(edificios=[ed]), ed
+
+
+def _pilar(ed, nome, x, y, b, h, nasce, morre, **kw):
+    p = el.Pilar(nome, x=x, y=y, nasce_pavimento_id=nasce.id, morre_pavimento_id=morre.id, **kw)
+    el.sincronizar_lances(ed, p)
+    for lc in p.lances:
+        lc.b, lc.h = b, h
+    ed.pilares.append(p)
+    return p
+
+
+def _portico_simples():
+    """Dois pilares 40 × 20 cm (b em x) a 5 m, de 0 a 3 m, e a viga 15 × 50 cm em cima, de eixo a eixo."""
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund, cob = ed.pavimentos
+    p1 = _pilar(ed, "P1", 0.0, 0.0, 0.40, 0.20, fund, fund)
+    p2 = _pilar(ed, "P2", 5.0, 0.0, 0.40, 0.20, fund, fund)
+    v1 = el.Viga("V1", b=0.15, h=0.50, pontos=[(0.0, 0.0), (5.0, 0.0)])
+    cob.vigas.append(v1)
+    return proj, ed, p1, p2, v1
+
+
+def _coords(s):
+    return sorted((round(n.x, 6), round(n.y, 6), round(n.z, 6)) for n in s.nos)
+
+
+def test_dois_pilares_e_uma_viga_nos_e_barras():
+    proj, ed, p1, p2, v1 = _portico_simples()
+    s = portico.gerar(proj, ed)
+    assert s.erros == []
+    # oráculo: 4 nós (base e topo de cada pilar); a viga não tem nó próprio, liga nos topos por offset
+    assert _coords(s) == [(0.0, 0.0, 0.0), (0.0, 0.0, 3.0), (5.0, 0.0, 0.0), (5.0, 0.0, 3.0)]
+    assert len(s.barras) == 3
+    (bp1,), (bp2,), (bv,) = s.barras_de(p1.id), s.barras_de(p2.id), s.barras_de(v1.id)
+    assert (s.no(bp1.no_i).z, s.no(bp1.no_j).z) == (0.0, 3.0)        # x local do pilar para cima
+    assert (s.no(bv.no_i).x, s.no(bv.no_j).x) == (0.0, 5.0)          # nó i no início do eixo
+    assert bv.origem[0].intervalo == (0.0, 5.0) and bp1.origem[0].intervalo == (0.0, 3.0)
+
+
+def test_offset_da_ligacao_viga_pilar_pela_altura_da_viga():
+    """Método 2 (T2): trecho rígido do eixo do pilar até a face menos 0,3·h. Face a 0,20 m do eixo (b = 40 cm em x),
+    0,3 × 0,50 = 0,15 → trecho rígido de 0,05 m em cada ponta. Vertical: nó da viga no centroide, 3 − 0 − 0,25 =
+    2,75 m, então −0,25 m a partir do nó do pilar (3,00). Trecho deformável = vão livre 4,60 + 2 × 0,15 = 4,90 m."""
+    proj, ed, _p1, _p2, v1 = _portico_simples()
+    s = portico.gerar(proj, ed)
+    (bv,) = s.barras_de(v1.id)
+    oi, oj = s.offset(bv.offset_i), s.offset(bv.offset_j)
+    assert oi.vetor == pytest.approx((0.05, 0.0, -0.25), abs=TOL)
+    assert oj.vetor == pytest.approx((-0.05, 0.0, -0.25), abs=TOL)
+    assert oi.motivo == "ligacao_viga_pilar" and oi.base == "altura_viga" and oi.rigido
+    ni, nj = s.no(bv.no_i), s.no(bv.no_j)
+    a = (ni.x + oi.vetor[0], ni.y + oi.vetor[1], ni.z + oi.vetor[2])
+    b = (nj.x + oj.vetor[0], nj.y + oj.vetor[1], nj.z + oj.vetor[2])
+    assert math.dist(a, b) == pytest.approx(4.90, abs=TOL)
+
+
+def test_sem_trecho_rigido_fica_so_o_offset_vertical():
+    proj, ed, _p1, _p2, v1 = _portico_simples()
+    proj.criterios.append(Criterio("portico_trecho_rigido", 0.0, "edifício", ed.id))
+    s = portico.gerar(proj, ed)
+    (bv,) = s.barras_de(v1.id)
+    assert s.offset(bv.offset_i).vetor == pytest.approx((0.0, 0.0, -0.25), abs=TOL)
+    assert s.offset(bv.offset_i).base == "eixo_pilar"
+
+
+def test_secoes_eixos_locais_e_modificadores():
+    """Pilar b = 0,40 em y local (= x global, ângulo 0) e h = 0,20 em z local: A = 0,08 m²; Iy = b·h³/12 =
+    0,40 × 0,008 / 12 = 2,6667e-4; Iz = h·b³/12 = 0,20 × 0,064 / 12 = 1,0667e-3. Viga 15 × 50: Iy = 0,15 × 0,125 / 12
+    = 1,5625e-3; Iz = 0,50 × 0,003375 / 12 = 1,40625e-4. Modificadores (padrões do mapa de calibração): pilar ELU
+    vertical (MULAXI 3; 0,8; 0,8; 1), ELU horizontal (1; 0,8; 0,8; 1), ELS (1; 1; 1; 1); viga (1; 0,4; 0,4; 1/100)
+    nos dois ELU e (1; 1; 1; 1/100) no ELS."""
+    proj, ed, p1, _p2, v1 = _portico_simples()
+    s = portico.gerar(proj, ed)
+    secoes = {x.id: x for x in s.secoes}
+    (bp,), (bv,) = s.barras_de(p1.id), s.barras_de(v1.id)
+    sp, sv = secoes[bp.secao_id], secoes[bv.secao_id]
+    assert (sp.area, sp.iy, sp.iz) == pytest.approx((0.08, 0.40 * 0.2 ** 3 / 12, 0.20 * 0.4 ** 3 / 12))
+    assert (sv.area, sv.iy, sv.iz) == pytest.approx((0.075, 0.15 * 0.5 ** 3 / 12, 0.50 * 0.15 ** 3 / 12))
+    assert bp.v_ref == pytest.approx((1.0, 0.0, 0.0))         # y local do pilar na direção de b
+    assert bv.v_ref == pytest.approx((0.0, 0.0, 1.0))         # z local da viga para cima
+    assert dict(bp.modificadores) == {"ELU_vertical": (3.0, 0.8, 0.8, 1.0), "ELU_horizontal": (1.0, 0.8, 0.8, 1.0),
+                                      "ELS": (1.0, 1.0, 1.0, 1.0)}
+    esperado = {"ELU_vertical": (1.0, 0.4, 0.4, 0.01), "ELU_horizontal": (1.0, 0.4, 0.4, 0.01),
+                "ELS": (1.0, 1.0, 1.0, 0.01)}
+    mods = dict(bv.modificadores)
+    assert set(mods) == set(esperado) and all(mods[k] == pytest.approx(esperado[k]) for k in esperado)
+
+
+def test_criterios_mulaxi_e_divisor_da_viga():
+    proj, ed, p1, _p2, v1 = _portico_simples()
+    proj.criterios.append(Criterio("portico_mulaxi", 1.0, "edifício", ed.id))
+    v1.divisor_torcao = 5.0                                      # a viga marcada usa o divisor dela
+    s = portico.gerar(proj, ed)
+    assert dict(s.barras_de(p1.id)[0].modificadores)["ELU_vertical"][0] == 1.0
+    assert dict(s.barras_de(v1.id)[0].modificadores)["ELS"][3] == pytest.approx(0.2)
+
+
+def test_flexibilizacao_da_ligacao_marcada_nas_pontas():
+    proj, ed, _p1, _p2, v1 = _portico_simples()
+    s = portico.gerar(proj, ed)
+    (bv,) = s.barras_de(v1.id)
+    assert bv.mola_i is not None and bv.mola_i.lepmol == 1.5 and bv.mola_i.redmol == 1.0 and bv.mola_i.a_conferir
+    proj.criterios.append(Criterio("portico_flexibilizar_ligacoes", 0.0, "edifício", ed.id))
+    (bv,) = portico.gerar(proj, ed).barras_de(v1.id)
+    assert bv.mola_i is None and bv.mola_j is None
+
+
+def test_vinculos_da_base():
+    proj, ed, p1, p2, _v1 = _portico_simples()
+    p2.vinculo = "Articulado contínuo"
+    s = portico.gerar(proj, ed)
+    por_no = {v.no: v for v in s.vinculos}
+    base1 = next(n for n in s.nos if (n.x, n.z) == (0.0, 0.0))
+    base2 = next(n for n in s.nos if (n.x, n.z) == (5.0, 0.0))
+    # "Conforme critérios" (P18): RX, RY e UZ presos; UX, UY e RZ em mola 50 000, unidade a conferir no CT-C5
+    v1_ = por_no[base1.id]
+    assert v1_.restricoes == (False, False, True, True, True, False)
+    assert dict(v1_.molas) == {"UX": 50000.0, "UY": 50000.0, "RZ": 50000.0} and v1_.a_conferir
+    # articulado: translações presas, rotações livres
+    assert por_no[base2.id].restricoes == (True, True, True, False, False, False) and not por_no[base2.id].molas
+    assert len(s.vinculos) == 2
+    assert any(d.codigo == "K2-PARAMETRO" for d in s.diagnosticos)
+
+
+def test_pilar_continuo_viga_no_meio_e_viga_apoiada_em_viga():
+    """Três pilares em linha (0, 5 e 10 m) e V1 contínua por cima: o pilar do meio parte a V1 em duas barras.
+    V2 sai do meio do 1.º vão (2,5; 0) para (2,5; 4) e apoia na V1 (encontro em T): mesma altura e DFS, então o nó é
+    o mesmo (2,5; 0; 2,75); a ponta da V2 que apoia fica rotulada (engaste_inicio = não, giro em torno do y local).
+    A outra ponta fica livre (balanço), com nó próprio. Oráculo: nós = 3 bases + 3 topos + (2,5; 0; 2,75) + (2,5; 4;
+    2,75) = 8; barras = 3 pilares + 3 da V1 (o nó da V2 parte o 1.º vão) + 1 da V2 = 7."""
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund, cob = ed.pavimentos
+    for i, x in enumerate((0.0, 5.0, 10.0), start=1):
+        _pilar(ed, f"P{i}", x, 0.0, 0.40, 0.20, fund, fund)
+    v1 = el.Viga("V1", b=0.15, h=0.50, pontos=[(0.0, 0.0), (10.0, 0.0)])
+    v2 = el.Viga("V2", b=0.15, h=0.50, pontos=[(2.5, 0.0), (2.5, 4.0)])
+    cob.vigas += [v1, v2]
+    s = portico.gerar(proj, ed)
+    assert s.erros == []
+    assert len(s.nos) == 8 and len(s.barras) == 7
+    assert sorted(b.origem[0].intervalo for b in s.barras_de(v1.id)) == [(0.0, 2.5), (2.5, 5.0), (5.0, 10.0)]
+    (b2,) = s.barras_de(v2.id)
+    assert (s.no(b2.no_i).x, s.no(b2.no_i).y, s.no(b2.no_i).z) == pytest.approx((2.5, 0.0, 2.75))
+    assert b2.liberacoes_i == (False, False, False, False, True, False) and b2.liberacoes_j == (False,) * 6
+    assert b2.offset_i is None and b2.offset_j is None
+
+
+def test_vigas_de_alturas_diferentes_ligadas_por_elo_rigido():
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund, cob = ed.pavimentos
+    _pilar(ed, "P1", 0.0, 0.0, 0.40, 0.20, fund, fund)
+    _pilar(ed, "P2", 5.0, 0.0, 0.40, 0.20, fund, fund)
+    v1 = el.Viga("V1", b=0.15, h=0.50, pontos=[(0.0, 0.0), (5.0, 0.0)])
+    v2 = el.Viga("V2", b=0.15, h=0.30, pontos=[(2.5, 0.0), (2.5, 4.0)])   # nó em 3 − 0,15 = 2,85
+    cob.vigas += [v1, v2]
+    s = portico.gerar(proj, ed)
+    (elo,) = [b for b in s.barras if b.tipo == "elo_rigido"]
+    zs = sorted((s.no(elo.no_i).z, s.no(elo.no_j).z))
+    assert zs == pytest.approx([2.75, 2.85])
+    assert {o.elemento_id for o in elo.origem} == {v1.id, v2.id}
+
+
+def test_pavimento_tipo_repetido_e_rebaixo_da_base():
+    """Fundação (0 a 1,5 m) e tipo com 3 repetições de 3 m (1,5; 4,5; 7,5); pilar com rebaixo de 0,5 m na base e
+    viga no tipo. Nós do pilar: −0,5 (base), 0 (planta da fundação, nó próprio do ajuste), 1,5; 4,5; 7,5 e o topo
+    10,5 = 6 nós por pilar → 12; barras de pilar: 5 por pilar → 10; vigas: uma por ocorrência → 3."""
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 1.5, "Fundação"), Pavimento("Tipo", 1.5, 3.0, "Tipo", repeticoes=3)])
+    fund, tipo = ed.pavimentos
+    p1 = _pilar(ed, "P1", 0.0, 0.0, 0.40, 0.20, fund, tipo, rebaixo_base=0.5)
+    _pilar(ed, "P2", 5.0, 0.0, 0.40, 0.20, fund, tipo)
+    tipo.vigas.append(el.Viga("V1", b=0.15, h=0.50, pontos=[(0.0, 0.0), (5.0, 0.0)]))
+    s = portico.gerar(proj, ed)
+    zs_p1 = sorted({round(n.z, 6) for n in s.nos if abs(n.x) < 1e-9})
+    assert zs_p1 == [-0.5, 0.0, 1.5, 4.5, 7.5, 10.5]
+    assert len(s.nos) == 11                     # P2 sem rebaixo: 0; 1,5; 4,5; 7,5; 10,5
+    assert len(s.barras_de(p1.id)) == 5
+    assert len(s.barras_de(tipo.vigas[0].id)) == 3
+    assert sorted(o.ocorrencia for b in s.barras_de(tipo.vigas[0].id) for o in b.origem) == [1, 2, 3]
+    base = next(n for n in s.nos if abs(n.x) < 1e-9 and abs(n.z + 0.5) < 1e-9)
+    assert any(v.no == base.id for v in s.vinculos)
+
+
+def test_excecao_numa_ocorrencia_muda_so_a_barra_dela():
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import pavimento_tipo as pt
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 1.5, "Fundação"), Pavimento("Tipo", 1.5, 3.0, "Tipo", repeticoes=3)])
+    fund, tipo = ed.pavimentos
+    _pilar(ed, "P1", 0.0, 0.0, 0.40, 0.20, fund, tipo)
+    _pilar(ed, "P2", 5.0, 0.0, 0.40, 0.20, fund, tipo)
+    v1 = el.Viga("V1", b=0.15, h=0.50, pontos=[(0.0, 0.0), (5.0, 0.0)])
+    tipo.vigas.append(v1)
+    cmd.Historico(proj).executar(pt.alterar_ocorrencia(ed, v1.id, tipo.id, 2, h=0.70))
+    s = portico.gerar(proj, ed)
+    secoes = {x.id: x for x in s.secoes}
+    alturas = {b.origem[0].ocorrencia: dict(secoes[b.secao_id].dimensoes)["h"] for b in s.barras_de(v1.id)}
+    assert alturas == {1: 0.50, 2: 0.70, 3: 0.50}
+
+
+def test_pilar_nascendo_em_viga_sem_vinculo_e_sem_viga_da_erro():
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Térreo", 3.0, 3.0, "Térreo"),
+                         Pavimento("Cobertura", 6.0, 3.0, "Cobertura")])
+    fund, ter, _cob = ed.pavimentos
+    _pilar(ed, "P1", 0.0, 0.0, 0.40, 0.20, fund, fund)
+    _pilar(ed, "P2", 6.0, 0.0, 0.40, 0.20, fund, fund)
+    ter.vigas.append(el.Viga("VT", b=0.20, h=0.60, pontos=[(0.0, 0.0), (6.0, 0.0)]))
+    p3 = _pilar(ed, "P3", 3.0, 0.0, 0.20, 0.20, ter, ter, nasce_em="Viga")
+    s = portico.gerar(proj, ed)
+    assert s.erros == []
+    base3 = next(n for n in s.nos if (round(n.x, 6), round(n.z, 6)) == (3.0, 3.0))
+    assert not any(v.no == base3.id for v in s.vinculos)             # sem vínculo externo (D-20)
+    vt = s.barras_de(ed.pavimentos[1].vigas[0].id)
+    assert len(vt) == 2                                                # a VT é partida pelo pilar que nasce nela
+    # viga de transição contínua sob o P3: sem mola de flexibilização e sem trecho rígido horizontal ali (D-51)
+    em_p3 = [(b.mola_j, s.offset(b.offset_j)) if b.no_j == base3.id else (b.mola_i, s.offset(b.offset_i)) for b in vt]
+    assert all(m is None for m, _o in em_p3)
+    assert all(o is not None and o.vetor == pytest.approx((0.0, 0.0, -0.30), abs=TOL) for _m, o in em_p3)
+    p3.x = 20.0                                                         # longe de qualquer viga
+    # sem viga embaixo: o erro do nascimento e o do pilar solto no ar (mecanismo)
+    assert sorted(d.codigo for d in portico.gerar(proj, ed).erros) == ["K2-NASCE-VIGA", "K2-SEM-APOIO"]
+
+
+def test_pilar_nao_retangular_bloqueia_com_erro():
+    proj, ed, p1, _p2, _v1 = _portico_simples()
+    p1.forma = "Em L"
+    s = portico.gerar(proj, ed)
+    assert s.bloqueado and [d.codigo for d in s.erros] == ["K2-SECAO"] and s.erros[0].elemento_id == p1.id
+
+
+def test_determinismo_ids_e_hash():
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund, cob = ed.pavimentos
+    for i, x in enumerate((0.0, 5.0, 10.0), start=1):
+        _pilar(ed, f"P{i}", x, 0.0, 0.40, 0.20, fund, fund)
+    cob.vigas += [el.Viga("V1", b=0.15, h=0.50, pontos=[(0.0, 0.0), (10.0, 0.0)]),
+                  el.Viga("V2", b=0.15, h=0.50, pontos=[(2.5, 0.0), (2.5, 4.0)])]
+    a = portico.gerar(proj, ed)
+    random.Random(7).shuffle(ed.pilares)
+    cob.vigas.reverse()
+    for p in ed.pilares:
+        p.revisao += 3                                                  # outra revisão, mesmo conteúdo
+    b = portico.gerar(proj, ed)
+    assert a.hash == b.hash and len(a.hash) == 64
+    assert [n.id for n in a.nos] == [n.id for n in b.nos]
+    ed.pilares[0].lances[0].b = 0.50                                     # muda o conteúdo: muda o hash
+    assert portico.gerar(proj, ed).hash != a.hash
+
+
+def test_todos_os_gl_ativos_no_portico():
+    proj, ed, *_ = _portico_simples()
+    assert all(n.gl_ativos == TODOS_GL for n in portico.gerar(proj, ed).nos)
+
+
+def test_viga_desenhada_ate_a_face_da_outra_apoia_nela():
+    """V2 nasce na face da V1 (y = 0,075 = b/2 da V1), não no eixo: o encontro vale, no ponto (2,5; 0) da V1."""
+    proj, ed, _p1, _p2, v1 = _portico_simples()
+    v2 = el.Viga("V2", b=0.15, h=0.50, pontos=[(2.5, 0.075), (2.5, 4.0)])
+    ed.pavimentos[1].vigas.append(v2)
+    s = portico.gerar(proj, ed)
+    assert s.erros == []
+    vigas_v1 = [b for b in s.barras_de(v1.id) if b.tipo == "portico"]
+    assert len(vigas_v1) == 2                        # a V1 é partida em (2,5; 0)
+    (b2,) = [b for b in s.barras_de(v2.id) if b.tipo == "portico"]
+    (elo,) = [b for b in s.barras if b.tipo == "elo_rigido"]
+    # elo de 7,5 cm em y entre a ponta da V2 (2,5; 0,075; 2,75) e o nó da V1 (2,5; 0; 2,75)
+    assert sorted((s.no(n).y for n in (elo.no_i, elo.no_j))) == pytest.approx([0.0, 0.075])
+    ligados = {elo.no_i, elo.no_j} & {b2.no_i, b2.no_j}
+    assert ligados                                   # a V2 está presa na V1 (nó comum ou elo)
+
+
+def test_apoio_declarado_sem_encontro_e_viga_solta_sao_erro():
+    proj, ed, _p1, _p2, v1 = _portico_simples()
+    solta = el.Viga("V9", b=0.15, h=0.50, pontos=[(20.0, 0.0), (25.0, 0.0)], apoios=[v1.id])
+    ed.pavimentos[1].vigas.append(solta)
+    codigos = sorted(d.codigo for d in portico.gerar(proj, ed).erros)
+    assert codigos == ["K2-APOIO-SEM-ENCONTRO", "K2-SEM-APOIO"]
+
+
+def test_criterio_por_pavimento_chega_na_barra():
+    proj, ed, _p1, _p2, v1 = _portico_simples()
+    proj.criterios.append(Criterio("inercia_vigas", 0.7, "pavimento", ed.pavimentos[1].id))
+    s = portico.gerar(proj, ed)
+    assert dict(s.barras_de(v1.id)[0].modificadores)["ELU_horizontal"][1:3] == pytest.approx((0.7, 0.7))
+    assert any(p.chave.startswith("inercia_vigas@") and p.valor == 0.7 for p in s.parametros)
+
+
+def test_offset_com_a_viga_desenhada_pela_face():
+    """V1 desenhada pela face superior em y = 0 (a viga fica à direita do sentido, para −y): eixo da seção em
+    y = −0,075. Offset no P1 = (0,05; −0,075; −0,25), à mão: trecho rígido 0,20 − 0,15, excentricidade −b/2, vertical."""
+    proj, ed, _p1, _p2, v1 = _portico_simples()
+    v1.alinhamento = "Face superior"
+    s = portico.gerar(proj, ed)
+    (bv,) = s.barras_de(v1.id)
+    assert s.offset(bv.offset_i).vetor == pytest.approx((0.05, -0.075, -0.25), abs=TOL)

@@ -6,6 +6,36 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — K.2 gerador do pórtico espacial (Modelo IV)
+- Ordem do Eng. Rodrigo (15h19): K.2 antes da fase N.
+- `estructo/analitico/contrato.py`: o contrato `AnalysisSnapshot` da especificação aprovada (H.4c): nós, barras,
+  offsets, seções, materiais, vínculos, conjuntos de rigidez, parâmetros com a fonte, diagnósticos; IDs estáveis
+  derivados da posição ou da origem e hash SHA-256 do JSON canônico sem as revisões.
+- `estructo/analitico/portico.py` (`gerar(projeto, edificio)`), sem grelha e sem cargas:
+  - pilar retangular: nó no centroide de cada lance em cada ocorrência do tipo e no topo; rebaixo ou altura da
+    fundação e desnível do topo viram nó próprio; mudança de centroide entre lances, elo rígido;
+  - viga: barra entre nós consecutivos do eixo (pontas, vértices, encontros com vigas e pilares), nó no centroide da
+    seção (cota − DFS − h/2, Q2); no pilar, offset rígido do nó do pilar ao começo do trecho deformável: a face menos
+    0,3·h (T1/T2) com a viga "apoia pelas faces", mais a excentricidade em planta e o vertical; trecho nulo vira aviso;
+  - vigas que se encontram: nó comum se coincidem, elo rígido se não; ponta apoiada em viga sem engaste, rotulada;
+  - base pela tabela 6.1 (P18 com a unidade a conferir, articulado, elástico); pilar nascendo em viga liga no nó da
+    viga, sem vínculo, e dá erro se nenhuma viga passa sob ele; nascendo em laje, aviso (Q5);
+  - conjuntos ELU vertical (MULAXI), ELU horizontal e ELS, com redutores de inércia e divisor de torção das vigas;
+    ligação viga–pilar flexibilizada marcada nas pontas (P1 a P3; a rigidez sai com o material no G04).
+- Critérios novos no catálogo (padrões do TQS V22 do mapa de calibração): `portico_flexibilizar_ligacoes`,
+  `portico_lepmol`, `portico_redmol`, `portico_trecho_rigido`, `portico_trecho_rigido_fracao_h`, `portico_mulaxi` e
+  `portico_divisor_torcao_vigas`. Os testes que enumeram o catálogo foram atualizados.
+- Hipóteses em DUVIDAS D-51 (engaste das pontas, vínculo elástico, nó das vigas na mudança de seção). Pendências no
+  K.2b (seção T, diafragma, juntas, pilar não retangular), todas declaradas como aviso no snapshot.
+- Teste: `tests/test_portico_espacial.py` (15 casos com oráculo à mão: 2 e 3 pilares, offset pela altura da viga com o
+  trecho deformável de 4,90 m, seções e eixos locais, critérios, vínculos, viga apoiada em viga, elo entre alturas
+  diferentes, tipo repetido com rebaixo, exceção numa ocorrência, pilar nascendo em viga, seção não retangular,
+  determinismo do hash, viga até a face da outra, viga solta, critério por pavimento, offset com a viga pela face).
+  No edifício do ensaio do G05A (tipo × 10): 240 nós e 530 barras em 0,3 s, sem erro.
+- Revisor independente: reprovado na 1.ª rodada (viga desenhada até a face da outra ficava solta, faltavam nó solto e
+  mecanismo, critérios por pavimento não chegavam à barra, viga de transição com mola sob o pilar); corrigido e
+  aprovado na 2.ª. Restos menores no K.2b.
+
 ## 10/11/2026 — Planejamento v0.11: objetos de volumetria
 - Pedido do Eng. Rodrigo (15h06): sólidos 3D sem caráter estrutural, só de volumetria, para o IFC. Registrado no
   PLANEJAMENTO 15.4 (o que são, ferramentas na referência da Modelagem 3D do EAG e do Editor de objetos paramétricos do

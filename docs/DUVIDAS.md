@@ -671,3 +671,28 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   centroide da laje (C-03), no centro do pilar (C-05), no meio do par de nós (C-06). No 3D, 10 cm acima da cota do
   pavimento, na primeira ocorrência.
 - Resolve com: o Eng. Rodrigo confirma a tolerância de 2 cm e se o "Fundação ou solo" acima da fundação é erro.
+
+## D-51 — Gerador do pórtico espacial (hipóteses adotadas)
+- Data: 10/11/2026. Item: K.2 (`estructo/analitico/portico.py`, docs/analise/MODELO-ANALITICO.md).
+- `Viga.engaste_inicio` e `engaste_fim` ("Engastar o início/o fim", padrão não): lidos como o engaste da ponta que
+  apoia em outra viga. Sem engaste, a ponta apoiada em viga fica rotulada no giro em torno do y local (flexão
+  vertical); a ponta no pilar é contínua (P12 = 1,0, engaste pleno). Encontro em L ou cruzamento sem escolha de apoio:
+  contínuo.
+- Vínculo elástico da base: `mola_translacao` nas três translações e `mola_rotacao` nas três rotações; campo vazio
+  prende o GL. O rótulo do campo na tela é "Vínculo na grelha": a especificação aprovada (6.1) usa o mesmo campo para a
+  base do pórtico; a diferença entre "contínuo" e "independente" fica para a grelha (K.3).
+- P18 ("Conforme critérios"): RX, RY e UZ presos; UX, UY e RZ em mola de 50 000 na unidade do TQS, marcada "a
+  conferir" no snapshot (D-18, CT-C5).
+- Mudança de centroide entre lances: as vigas da planta ligam no nó do lance de cima (o que começa na planta); o nó do
+  topo do lance de baixo liga a ele por elo rígido.
+- Ponta da viga encostada na face do pilar (eixo fora da seção, até b/2 + 1 mm): liga no nó do pilar, com o trecho
+  rígido nulo e o offset da excentricidade.
+- O trecho rígido nunca passa da metade da distância ao nó vizinho da viga.
+- Viga de transição: no nó da base de um pilar que nasce nela, a viga segue contínua (sem mola de flexibilização e
+  sem trecho rígido horizontal; fica só o offset vertical e o da excentricidade).
+- Base do pilar: com `altura_fundacao` e `rebaixo_base` preenchidos, vale a altura da fundação (hipótese da
+  especificação, 3), com aviso; ajuste negativo é ignorado, com aviso.
+- Encontro de vigas: a ponta a até meia largura do eixo da outra viga conta como encontro em T (viga desenhada até a
+  face da outra); o nó da que recebe fica na projeção da ponta, ligado à ponta da outra por elo rígido. Apoio
+  declarado (`Viga.apoios`) sem encontro geométrico é erro.
+- Resolve com: o Eng. Rodrigo confirma a leitura do engaste e do vínculo, e o CT-C1/CT-C5 confere contra o TQS.

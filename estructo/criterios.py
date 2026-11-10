@@ -66,6 +66,31 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("grelha_espacamento_macica", "Grelha: espaçamento da malha (laje maciça)", "Modelo de grelha",
                       0.35, 0.10, 1.00, "comprimento", "critério de modelo (TQS: GRE_ESPACHORJP, GRE_ESPACVERJP)",
                       ("escritório", "edifício", "pavimento"), ("análise global (esforços)", "dimensionamento de lajes", "verificação de flechas")),
+    # K.2: critérios do pórtico espacial (Modelo IV), com os padrões do TQS V22 do mapa de calibração
+    # (docs/validacao/parametros-calibracao.md, P1 a P6 e T2). Efeito a conferir nos CT-C1, CT-C2, CT-C3 e CT-C5.
+    # Os de ligar e desligar valem 1 (sim) ou 0 (não).
+    DefinicaoCriterio("portico_flexibilizar_ligacoes", "Pórtico: flexibilizar as ligações viga–pilar (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (TQS: POR_IFLXPIL, P1)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_lepmol", "Pórtico: multiplicador da largura de apoio da mola (LEPMOL)",
+                      "Pórtico espacial", 1.5, 0.1, 10.0, "adimensional",
+                      "critério de modelo (TQS: POR_ALEPMO, P2)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_redmol", "Pórtico: divisor da mola da ligação (REDMOL)",
+                      "Pórtico espacial", 1.0, 0.1, 100.0, "adimensional",
+                      "critério de modelo (TQS: POR_REDMOL, P3)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_trecho_rigido", "Pórtico: trecho rígido nas ligações viga–pilar (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (TQS: POR_IOFFRIG, P4)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_trecho_rigido_fracao_h", "Pórtico: trecho rígido até a face menos esta fração da altura da viga",
+                      "Pórtico espacial", 0.3, 0.0, 1.0, "adimensional",
+                      "critério de modelo (TQS: FOR_EXTHVG, T2; método pela altura da viga, T1)",
+                      ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_mulaxi", "Pórtico: multiplicador da rigidez axial dos pilares nos casos verticais (MULAXI; 1 desliga)",
+                      "Pórtico espacial", 3.0, 1.0, 10.0, "adimensional",
+                      "critério de modelo (TQS: POR_IRGAXI e POR_VALAXI, P5)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_divisor_torcao_vigas", "Pórtico: divisor da inércia à torção das vigas",
+                      "Pórtico espacial", 100.0, 1.0, 1000.0, "adimensional",
+                      "critério de modelo (TQS: POR_REDTORSEM, P6)", ("escritório", "edifício", "pavimento"), _GLOBAL),
 )
 POR_CHAVE = {d.chave: d for d in CATALOGO}
 
@@ -84,6 +109,13 @@ _ELEMENTOS = {
     "gama_z_nos_fixos": ("Análise",),
     "flecha_denominador": ("Vigas", "Lajes"),
     "grelha_espacamento_macica": ("Análise", "Lajes"),
+    "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),
+    "portico_lepmol": ("Análise",),
+    "portico_redmol": ("Análise",),
+    "portico_trecho_rigido": ("Análise", "Vigas"),
+    "portico_trecho_rigido_fracao_h": ("Análise", "Vigas"),
+    "portico_mulaxi": ("Análise", "Pilares"),
+    "portico_divisor_torcao_vigas": ("Análise", "Vigas"),
 }
 CATALOGO = tuple(DefinicaoCriterio(**{**d.__dict__, "elementos": _ELEMENTOS.get(d.chave, ("Gerais",))})
                  for d in CATALOGO)

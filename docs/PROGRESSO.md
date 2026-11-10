@@ -15,6 +15,10 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   o custo do desenho cresce, mas foi o Python (planta, recorte, lotes) e não a GPU que dominou o tempo no perfil do
   Predator.
 - O Ctrl+Z é o de menor folga (p95 90 ms, máximo 99,6 ms).
+- No fim da rodada 6 o console encheu de "wglMakeCurrent failed" (print do Eng. Rodrigo, 14h09). Reproduzido no
+  Predator: só nas duas vistas visíveis, depois do ensaio; um paintEvent na fila redesenhava depois do `Finalize` e
+  recriava o contexto numa janela que o Qt destruía. `Vista3D.fechar` passa a desligar as atualizações e esconder o
+  interator antes do `Finalize`; conferido no Predator (sem nenhuma linha de erro). Não afeta as medidas.
 
 AGUARDA VALIDAÇÃO: aceite do G05A pelo Eng. Rodrigo, com as pendências já conhecidas (desfazer tudo para na replicação,
 edição de ocorrência sem interface, sem tabelas de elementos).

@@ -278,6 +278,7 @@ class JanelaPrincipal(QMainWindow):
         self.vista_principal.elementoClicado.connect(self._ao_clicar_no_3d)
         self.vista_principal.abrirEmJanela.connect(self.abrir_vista3d_em_janela)
         self.vista_principal.pedirEstilos.connect(self.editar_estilos_3d)
+        self.vista_principal.comandoModelo.connect(self.comando_da_barra_3d)
         self.janelas_3d: list = []           # I.6: vistas 3D em janela própria (VIS-05)
         self.vista_principal.definir_fundo_escuro(self.preferencias.vista_escura)
         self.abas_centrais = QTabWidget()
@@ -757,6 +758,7 @@ class JanelaPrincipal(QMainWindow):
         janela = JanelaVista3D(edificio, pav, self.vista_principal.fundo_escuro)
         janela.vista.elementoClicado.connect(self._ao_clicar_no_3d)
         janela.vista.pedirEstilos.connect(self.editar_estilos_3d)
+        janela.vista.comandoModelo.connect(self.comando_da_barra_3d)
         janela.vista.selecionar(self._selecao_3d)
         janela.fechada.connect(lambda j: self.janelas_3d.remove(j) if j in self.janelas_3d else None)
         self.janelas_3d.append(janela)
@@ -1034,6 +1036,14 @@ class JanelaPrincipal(QMainWindow):
             if eixo is not None:
                 return eixo
         return None
+
+    def comando_da_barra_3d(self, ident: str) -> bool:
+        """Barra flutuante da vista 3D (pedido de 10/11/2026 04h54): o comando do modelo pedido pelo botão. Apagar é o
+        Delete; os outros são os do ribbon (mover, copiar e espelhar pedem os pontos na planta, sobre a seleção)."""
+        if ident == "editar.apagar":
+            return bool(self.apagar_selecao())
+        self.registro.executar(ident)
+        return True
 
     def _ao_clicar_no_3d(self, ident: str, aditivo: bool) -> None:
         """Clique no 3D: escolhe o elemento (Ctrl soma ou tira); clique no vazio sem Ctrl limpa a seleção."""
@@ -2708,6 +2718,7 @@ class JanelaPrincipal(QMainWindow):
             editor = EditorEmConstrucao(alvo, self.projeto.modelos_vista if self.projeto else None,
                                         self.arranjo_modelador(), self._fonte_3d)
             editor.elementoClicado.connect(self._ao_clicar_no_3d)
+            editor.comandoModelo.connect(self.comando_da_barra_3d)
             editor.propriedadesPedidas.connect(lambda _i: self._mostrar_propriedades())   # dois cliques no elemento
             editor.abrirEmJanela.connect(self.abrir_vista3d_em_janela)
             editor.pedirEstilos.connect(self.editar_estilos_3d)

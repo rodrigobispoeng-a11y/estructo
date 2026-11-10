@@ -142,6 +142,11 @@ QWidget#barraTitulo QToolButton {{ color: {c.marinho_texto}; }}
 QWidget#barraTitulo QToolButton:hover {{ background: {c.marinho_realce}; border-color: {c.marinho_borda}; }}
 QWidget#barraTitulo QToolButton::menu-indicator {{ image: none; }}
 QListView#listaBusca {{ border: 1px solid {c.borda_forte}; }}
+QFrame#barraFlutuante3d {{ background: {c.fundo_painel}; border: 1px solid {c.borda_forte}; border-radius: 8px; }}
+QFrame#separadorFlutuante3d {{ color: {c.borda}; }}
+QFrame#barraFlutuante3d QToolButton {{ border: none; border-radius: 4px; padding: 3px; background: transparent; }}
+QFrame#barraFlutuante3d QToolButton:hover {{ background: {c.fundo_vista}; }}
+QFrame#barraFlutuante3d QToolButton:checked {{ background: {c.selecao_lista}; }}
 QListView#listaBusca::item {{ padding: 3px 8px; }}
 QFrame#barraOpcoes {{ background: {c.ribbon_corpo}; border: none; border-bottom: 1px solid {c.borda};
     border-left: 4px solid {c.petroleo}; }}

@@ -613,6 +613,7 @@ class VistaPrincipal(QWidget):
     elementoClicado = Signal(str, bool)      # I.4: clique na vista 3D (ID, Ctrl)
     abrirEmJanela = Signal()                 # I.6: vista 3D em janela própria
     pedirEstilos = Signal(object)            # I.6d: Estilos de visualização (a vista 3D que pediu)
+    comandoModelo = Signal(str)              # barra flutuante do 3D (10/11/2026): ID do comando do ribbon
 
     def __init__(self) -> None:
         super().__init__()
@@ -678,6 +679,7 @@ class VistaPrincipal(QWidget):
             self.vista3d.elementoClicado.connect(self.elementoClicado)
             self.vista3d.abrirEmJanela.connect(self.abrirEmJanela)
             self.vista3d.pedirEstilos.connect(self.pedirEstilos)
+            self.vista3d.comandoModelo.connect(self.comandoModelo)
             self._coluna.addWidget(self.vista3d, 1)
         if edificio is not self.edificio:
             self.edificio = edificio
@@ -748,6 +750,7 @@ class EditorEmConstrucao(QWidget):
     elementoClicado = Signal(str, bool)     # I.4: clique na janela 3D (ID, Ctrl)
     abrirEmJanela = Signal()
     pedirEstilos = Signal(object)
+    comandoModelo = Signal(str)             # barra flutuante do 3D (10/11/2026)
     plantaCriada = Signal(object)           # J.1: a janela principal liga a planta nova às Capturas e às coordenadas
     propriedadesPedidas = Signal(str)       # 10/11/2026: dois cliques num elemento da planta
 
@@ -848,6 +851,7 @@ class EditorEmConstrucao(QWidget):
                 vista.duploCliqueVazio.connect(lambda n=nome: self.alternar_maximizada(n))
                 vista.abrirEmJanela.connect(self.abrirEmJanela)
                 vista.pedirEstilos.connect(self.pedirEstilos)
+                vista.comandoModelo.connect(self.comandoModelo)
                 vista.setProperty("fundo", painel.property("fundo"))
                 vista.carregar(edificio, pavimento, modo="vizinhos")
                 painel.setVisible(False)

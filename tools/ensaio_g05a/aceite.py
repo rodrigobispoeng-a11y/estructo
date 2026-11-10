@@ -15,7 +15,8 @@ Depois de cada passo, a conferência de divergências compara cada vista com o m
 - planta (cada planta aberta): figuras iguais a `figuras_da_planta`, e um desenho para cada figura do pavimento ativo;
 - árvore: os nós de pilares e vigas são exatamente os do modelo, com os nomes;
 - inspector: o pilar editado, selecionado, mostra a seção do modelo na planta de trabalho;
-- tabelas: o programa ainda não tem tabelas de elementos (registrado no relatório, nada a comparar).
+- tabelas (J.10): o painel Tabelas fica aberto; pilares, vigas e lajes mostrados são os da planta de trabalho no modelo,
+  na mesma ordem, e cada célula tem o texto do valor do modelo; o pilar selecionado tem a linha marcada.
 
 Latências (O2, provisórias, julgadas pelo p95): edição de um pilar no tipo → vistas ≤ 100 ms; ocorrência ≤ 100 ms;
 replicação do tipo em 10 ≤ 500 ms; desfazer ≤ 100 ms. Os tempos só valem no hardware de referência (Predator).
@@ -100,6 +101,8 @@ def divergencias(j, ed, pilar_editado=None) -> list[str]:
     """Lista do que alguma vista mostra diferente do modelo (vazia = nenhuma divergência)."""
     from estructo import planta as pl
     from estructo.geometria.solidos import solidos_do_edificio
+    from PySide6.QtCore import Qt
+
     from estructo_ui.janelas import elementos as jel
     achados: list[str] = []
     esperado = solidos_do_edificio(ed)
@@ -144,7 +147,43 @@ def divergencias(j, ed, pilar_editado=None) -> list[str]:
         elif (objetos[0].get("b"), objetos[0].get("h")) != (lance.b, lance.h):
             achados.append(f"Inspector: seção {objetos[0].get('b')} × {objetos[0].get('h')} "
                            f"≠ modelo {lance.b} × {lance.h}")
+        tab = getattr(j, "tabelas", None)
+        if tab is not None:
+            vista = tab.vistas["pilares"]
+            marcados = {vista.model().data(i, Qt.ItemDataRole.UserRole) for i in vista.selectionModel().selectedRows()}
+            if marcados != {pilar_editado.id}:
+                achados.append("Tabelas: a linha do pilar selecionado não está marcada")
         j._selecionar_do_3d(frozenset())
+    achados += _divergencias_das_tabelas(j, ed)
+    return achados
+
+
+def _divergencias_das_tabelas(j, ed) -> list[str]:
+    """J.10: o painel Tabelas contra o modelo da planta de trabalho (IDs, ordem e o texto de cada célula)."""
+    from estructo import tabelas_elementos as te
+    from estructo_ui import tabelas as ut
+    tab = getattr(j, "tabelas", None)
+    if tab is None:
+        return ["Tabelas: painel ausente"]
+    achados = []
+    if j.painel_tabelas.isVisible() and tab.atrasada:
+        achados.append("Tabelas: painel visível com linhas atrasadas")
+    pav = next((p for p in ed.pavimentos if p.id == j.pavimento_atual), None)
+    if pav is None:
+        return achados + ["Tabelas: planta de trabalho fora do edifício do ensaio"]
+    no_modelo = {"pilares": [p.id for p in ed.pilares if p.lance(pav.id) is not None],
+                 "vigas": [v.id for v in pav.vigas], "lajes": [lj.id for lj in pav.lajes]}
+    for nome in te.TABELAS:
+        mostrados = tab.ids_mostrados(nome)
+        if mostrados != no_modelo[nome]:
+            achados.append(f"Tabelas ({nome}): {len(set(no_modelo[nome]) - set(mostrados))} faltando, "
+                           f"{len(set(mostrados) - set(no_modelo[nome]))} sobrando")
+            continue
+        esperado = [[ut.texto_do_valor(chave, valor) for (chave, _t), valor in zip(te.COLUNAS[nome], ln.valores)]
+                    for ln in te.linhas(ed, pav.id, nome)]
+        errados = sum(1 for a, b in zip(tab.textos(nome), esperado) if a != b)
+        if errados:
+            achados.append(f"Tabelas ({nome}): {errados} linha(s) com valor diferente do modelo")
     return achados
 
 
@@ -162,6 +201,8 @@ def _janela(ed, largura: int, altura: int):
     # tamanho que o arranjo dá a ela, e a que está atrás de outra aba (a Estrutura 3D, com o modelador aberto) só
     # desenha quando aparecer. Sem OpenGL na tela (contêiner), as vistas desenham fora da tela em largura × altura.
     from PySide6.QtTest import QTest
+    j.painel_tabelas.show()                # J.10: as tabelas abertas entram na conferência e no tempo de cada comando
+    j.painel_tabelas.raise_()
     j.resize(largura, altura)
     j.show()
     QTest.qWaitForWindowExposed(j)
@@ -315,14 +356,15 @@ def relatorio(r: dict) -> str:
                           f"{'' if t['visivel'] else ' (escondida atrás de outra aba: desenha ao aparecer)'}"
                           for t in r.get("tamanhos", []))
               + f". Memória: {r['memoria'] or 'psutil ausente'}.", "",
-              "## Divergências entre planta, 3D, árvore e inspector", "",
+              "## Divergências entre planta, 3D, árvore, inspector e tabelas", "",
               "| Passo | Pilares | Vigas | Lajes | Repetições | Prismas | Ações no Ctrl+Z | Divergências |",
               "|---|---|---|---|---|---|---|---|"]
     for p in r["passos"]:
         div = "; ".join(p["divergencias"]) or "nenhuma"
         linhas.append(f"| {p['passo']} | {p['pilares']} | {p['vigas']} | {p['lajes']} | {p['repeticoes']} "
                       f"| {p['prismas']} | {p['desfazer']} | {div} |")
-    linhas += ["", "Tabelas: o programa ainda não tem tabelas de elementos; não há o que comparar.", "",
+    linhas += ["", "Tabelas (J.10): o painel Tabelas fica aberto durante o ensaio, com pilares, vigas e lajes da planta "
+               "de trabalho; a conferência compara IDs, ordem e o texto de cada célula com o modelo.", "",
                "## Latências", "",
                "| Cenário | n | mediana (ms) | p95 (ms) | máx. (ms) | limite p95 (ms) | dentro |",
                "|---|---|---|---|---|---|---|"]

@@ -119,7 +119,7 @@ from estructo_ui.tema.qt import icone, icone_claro
 TITULO = "ESTRUCTO"
 SEM_PROJETO = "Sem projeto"
 ETAPA_INICIAL = 2  # Modelo, como no Conceito A
-VERSAO_LAYOUT = 5  # aumentar quando a disposição padrão dos painéis mudar
+VERSAO_LAYOUT = 6  # aumentar quando a disposição padrão dos painéis mudar
 NOS_PROJETO = (
     ("Edifícios", "edificio"), ("Critérios", "criterios"), ("Materiais", "materiais"), ("Seções", "viga"),
     ("Vistas", "planta"), ("Ações", "cargas"), ("Modelo analítico", "eixos"),
@@ -334,6 +334,14 @@ class JanelaPrincipal(QMainWindow):
                                           Qt.DockWidgetArea.BottomDockWidgetArea)
         self.tabifyDockWidget(self.painel_ocorrencias, self.painel_processamento)
         self.tabifyDockWidget(self.painel_processamento, self.painel_comandos)
+        # J.10: tabelas de elementos da planta de trabalho, junto dos outros painéis de baixo (PLANEJAMENTO 5.3)
+        from estructo_ui.tabelas import PainelTabelas
+        self.tabelas = PainelTabelas()
+        self.tabelas.selecionados.connect(self._selecionar_das_tabelas)
+        self.painel_tabelas = self._dock("Tabelas", "painelTabelas", self.tabelas,
+                                         Qt.DockWidgetArea.BottomDockWidgetArea)
+        self.tabifyDockWidget(self.painel_comandos, self.painel_tabelas)
+        self.painel_tabelas.visibilityChanged.connect(self._ao_mostrar_tabelas)
         self.painel_ocorrencias.raise_()
         self.resizeDocks([self.painel_projeto, self.painel_itens, self.painel_propriedades], [240, 200, 250], Qt.Orientation.Horizontal)
         self.resizeDocks([self.painel_ocorrencias], [130], Qt.Orientation.Vertical)
@@ -560,7 +568,7 @@ class JanelaPrincipal(QMainWindow):
 
     # --- layout (B.3) --------------------------------------------------------------------
     def paineis_inferiores(self) -> list[QDockWidget]:
-        return [self.painel_ocorrencias, self.painel_processamento, self.painel_comandos]
+        return [self.painel_ocorrencias, self.painel_processamento, self.painel_comandos, self.painel_tabelas]
 
     def alternar_ocorrencias(self) -> None:
         """Botão de ocorrências da barra de estado (D.2R): abre ou recolhe os painéis de baixo."""
@@ -601,7 +609,7 @@ class JanelaPrincipal(QMainWindow):
 
     def paineis(self) -> list[QDockWidget]:
         return [self.painel_projeto, self.painel_itens, self.painel_propriedades, self.painel_ocorrencias,
-                self.painel_processamento, self.painel_comandos]
+                self.painel_processamento, self.painel_comandos, self.painel_tabelas]
 
     def salvar_layout_do_usuario(self) -> None:
         self.configuracoes.setValue("janela/geometria", self.saveGeometry())
@@ -782,6 +790,7 @@ class JanelaPrincipal(QMainWindow):
                 vista.selecionar(self._selecao_3d)
         for planta in self._plantas():
             planta.selecionar(self._selecao_3d)
+        self.tabelas.selecionar(self._selecao_3d)
 
     # Capturas da barra de estado → snaps da planta (J.1); "Ponto" e "Extrem." ligam o mesmo snap de ponto
     _CAPTURA_SNAP = {"Ponto": "Ponto", "Extrem.": "Ponto", "Interseção": "Interseção", "Perpend.": "Perpendicular",
@@ -2778,6 +2787,7 @@ class JanelaPrincipal(QMainWindow):
             return  # janela sendo destruída
         self.atualizar_estado_do_projeto()
         self._atualizar_modelos_nos_editores()     # D.2M: desfazer/refazer dos parâmetros de visualização
+        self._atualizar_tabelas()
         self._ao_selecionar()
 
     # --- projeto: novo, abrir, salvar (C.2) ------------------------------------------------
@@ -2785,6 +2795,26 @@ class JanelaPrincipal(QMainWindow):
         if self.projeto is None:
             return SEM_PROJETO
         return self.projeto.obra.nome or "(obra sem nome)"
+
+    # --- tabelas de elementos (J.10) --------------------------------------------------------------------------
+    def _atualizar_tabelas(self) -> None:
+        """Tabelas da planta de trabalho; com o painel recolhido, só ficam marcadas para refazer ao aparecer."""
+        tabelas = getattr(self, "tabelas", None)
+        if tabelas is None or not shiboken6.isValid(tabelas):
+            return
+        edificio = self._edificio_de_trabalho()
+        pav = self.pavimento_atual if edificio is not None and any(
+            p.id == self.pavimento_atual for p in edificio.pavimentos) else ""
+        tabelas.definir(edificio, pav, visivel=self.painel_tabelas.isVisible())
+
+    def _ao_mostrar_tabelas(self, visivel: bool) -> None:
+        if visivel and self.tabelas.atrasada:
+            self.tabelas.atualizar()
+            self.tabelas.selecionar(self._selecao_3d)
+
+    def _selecionar_das_tabelas(self, ids) -> None:
+        """Linha escolhida na tabela: o mesmo caminho da seleção no 3D (árvore, painel, planta e vistas)."""
+        self._selecionar_do_3d(frozenset(ids))
 
     def _ao_mudar_limpo(self, _limpo: bool) -> None:
         """Só o "*" do título depende do estado limpo; o resto vem com `_apos_alteracao` (J.7: sem validar duas
@@ -3980,6 +4010,7 @@ class JanelaPrincipal(QMainWindow):
         combo.blockSignals(False)
         self.pavimento_atual = combo.currentData()
         self._sincronizar_seletores_planta()
+        self._atualizar_tabelas()
 
     def _seletor_de_pavimento_na_barra(self, planta) -> None:
         """Pedido de 10/11/2026 00h18: o seletor de pavimento sempre à vista no modelador, na barra da planta, só com
@@ -4026,6 +4057,7 @@ class JanelaPrincipal(QMainWindow):
 
     def _ao_trocar_pavimento(self, _indice: int) -> None:
         self.pavimento_atual = self.barra_topo.pavimento.currentData()
+        self._atualizar_tabelas()
         if self.inspector.descricao is not None and self.inspector.descricao.tipo == "Pilar":
             self._ao_selecionar()          # a seção mostrada é a da planta de trabalho
         self._pavimento_nas_vistas_3d()

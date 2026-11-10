@@ -6,6 +6,25 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — J.10 tabelas de elementos (pendência do G05A)
+- Painel Tabelas na área de baixo, junto de Ocorrências, Processamento e Comandos (PLANEJAMENTO 5.3), recolhido no
+  início como os outros: abas Pilares, Vigas e Lajes da planta de trabalho, só leitura (a edição continua pelo painel
+  Propriedades). Colunas: pilar com nome, x, y, b, h, forma, nasce e morre; viga com b, h, DFS e comprimento; laje com
+  tipo, h, rebaixo, área líquida e furos; todas com "Exceções" (quantas ocorrências da planta têm valor próprio, H.3).
+  Os valores são os do tipo; as unidades e as casas são as da apresentação do projeto.
+- As linhas vêm do domínio (`estructo/tabelas_elementos.py`, sem Qt) e são refeitas a cada comando, Ctrl+Z, troca de
+  planta e mudança de configuração; com o painel recolhido a tabela só fica marcada e se refaz ao aparecer. Clicar numa
+  linha seleciona o elemento em todas as vistas (o caminho da seleção do 3D); a seleção feita em outra vista marca a
+  linha. Layout padrão na versão 6 (painel novo).
+- Ensaio do aceite (`tools/ensaio_g05a/aceite.py`): o painel Tabelas fica aberto, entra no tempo de cada comando, e a
+  conferência compara IDs, ordem e o texto de cada célula com o modelo, além da linha marcada do pilar selecionado.
+  No contêiner, os 7 passos sem divergência. A rodada no Predator com as tabelas abertas fica para quando o Eng. Rodrigo
+  quiser conferir os tempos (o aceite do G05A já está dado).
+- Testes: `tests/test_tabelas_elementos.py` (oráculos à mão: viga em L de 3 + 4 m, laje 5 × 4 m menos furo 1 × 0,5 m,
+  exceção numa ocorrência) e `tests/test_tabelas_painel.py` (tela, Ctrl+Z, painel recolhido, seleção cruzada e a
+  conferência do ensaio achando a tabela atrasada); `test_menu_de_paineis_lista_todos` ganhou o painel; captura em
+  `docs/capturas/J.10.png`.
+
 ## 10/11/2026 — J.9 editar um elemento só numa ocorrência pelo painel (pendência do G05A)
 - Painel Propriedades: pilar (na planta de trabalho), viga e laje de planta que se repete ganham o grupo Ocorrência,
   com "Editar em" (Todas, que é o tipo, ou Ocorrência 1 a N) e "Diferenças do tipo" (os campos da exceção). Com uma

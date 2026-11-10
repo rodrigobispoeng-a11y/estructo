@@ -639,3 +639,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - A recusa do comando compara os erros pelos IDs (chave), não pelo texto: renomear ou renumerar num projeto que já
   tem uma dessas inconsistências é aceito.
 - Resolve com: o Eng. Rodrigo confirma a tolerância e se a viga apoiada só em viga basta.
+
+## D-49 — Furo em viga (hipóteses adotadas)
+- Data: 10/11/2026. Item: J.3b (PLA-09).
+- Pergunta: no TQS, o "H" do título do furo ("Furo 20×20 H25") e a distância da janela "Dados de furos em vigas" são
+  medidos até o topo, o centro ou o fundo do furo? E a verificação do furo pela NBR 6118:2023, 13.2.5, entra onde?
+- Hipótese adotada (`estructo/modelo/elementos.py`, `FuroViga`): Topo, do topo da viga ao topo do furo; Base, do
+  fundo da viga ao fundo do furo; Eixo, do meio da altura da viga ao centro do furo, positiva para cima. A validação
+  só confere a geometria (o furo dentro do comprimento e da altura da viga, erro); a verificação normativa e o efeito
+  no dimensionamento entram com o motor de vigas (F/G), sem resultado até lá.
+- Resolve com: o Eng. Rodrigo confere um furo lançado no TQS (título e posição no corte da viga).

@@ -459,10 +459,11 @@ ETAPAS = ETAPAS + (
             # pedido de 10/11/2026 05h01: botão para medir distâncias (na planta de trabalho; sem planta, no 3D)
             GrupoRibbon("Medir", (_g("ferramentas.medir", "Medir distância", "distancia",
                                      palavras=("distância", "medida", "régua", "cota")),)),
-            GrupoRibbon("Modelos de desenho", (_g("ferramentas.estilos_planta", "Estilos da planta", "estilos_planta",
-                                                  palavras=("eixo", "bolha", "tipo de linha", "cor", "letra",
-                                                            "central de estilos")),
-                                               _g("ferramentas.carimbos", "Carimbos", "carimbo",
+            # 10/11/2026 05h11: primeira página da Central de estilos do modelador
+            GrupoRibbon("Estilos", (_g("ferramentas.estilos_planta", "Estilos da planta", "estilos_planta",
+                                       palavras=("eixo", "bolha", "tipo de linha", "cor", "letra",
+                                                 "central de estilos")),)),
+            GrupoRibbon("Modelos de desenho", (_g("ferramentas.carimbos", "Carimbos", "carimbo",
                                                   palavras=("selo", "legenda", "prancha")),
                                                _g("ferramentas.notas", "Notas", "notas",
                                                   palavras=("observações", "texto padrão")),

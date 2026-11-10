@@ -29,7 +29,8 @@ from estructo.geometria import poligonos as pg
 # Tipo nos comandos = nome da classe ("FechamentoBordo"); no arquivo e na Figura da planta o bordo é "Bordo".
 LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "aberturas", "FechamentoBordo": "bordos",
           "DesenhoPlanta": "desenhos",   # J.3h: textos e símbolos da planta
-          "Eixo": "eixos"}               # J.3i: eixos de locação (do edifício, como o pilar)
+          "Eixo": "eixos",               # J.3i: eixos de locação (do edifício, como o pilar)
+          "FuroViga": "furos_viga"}      # J.3b: furos hospedados nas vigas
 DO_EDIFICIO = ("Pilar", "Eixo")      # tipos guardados no edifício, não no pavimento
 
 
@@ -665,7 +666,7 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
     if propagar:
         for ident in list(alvo):
             for dep in el.dependentes(edificio, ident):
-                if dep.tipo == "Abertura" and dep.id not in alvo:
+                if dep.tipo in ("Abertura", "FuroViga") and dep.id not in alvo:   # hospedados saem junto
                     alvo.append(dep.id)
     conjunto = set(alvo)
     apagados = [Entrada(i, t, p, k, o) for i, (t, p, k, o) in ((i, localizar(edificio, i)) for i in alvo)]
@@ -788,7 +789,7 @@ class Historico:
 def _containers(edificio) -> list[list]:
     listas = [edificio.pilares, edificio.eixos]
     for pav in edificio.pavimentos:
-        listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos]
+        listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga]
     return listas
 
 

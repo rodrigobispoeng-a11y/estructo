@@ -58,7 +58,7 @@ def _sem_revisao(dados: dict) -> dict:
     e = dados["edificio"]
     elementos = list(e.get("pilares", []))
     for pav in e.get("pavimentos", []):
-        for nome in ("vigas", "lajes", "aberturas", "bordos"):
+        for nome in ("vigas", "lajes", "aberturas", "bordos", "furos_viga"):
             elementos += pav.get(nome, [])
     for x in elementos:
         x.pop("revisao", None)
@@ -71,7 +71,7 @@ def _sem_revisao(dados: dict) -> dict:
     e["pavimentos"] = [sem_desenho(p) for p in e.get("pavimentos", [])]   # cortes da planta são desenho
     e["pilares"] = sorted(e.get("pilares", []), key=lambda d: d["id"])
     for pav in e.get("pavimentos", []):
-        for nome in ("vigas", "lajes", "aberturas", "bordos"):
+        for nome in ("vigas", "lajes", "aberturas", "bordos", "furos_viga"):
             pav[nome] = sorted(pav.get(nome, []), key=lambda d: d["id"])
     return _numeros(dados)
 

@@ -43,7 +43,8 @@ COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "plant
                      "nivel_laje": ("NivelLaje", "", 1),       # 10/11/2026: marca de nível da laje no clique
                      # pedidos de 10/11/2026 04h59 a 05h01
                      "titulo_planta": ("Título", "planta", 1), "nuvem": ("Nuvem", "planta", 2),
-                     "chamada": ("Chamada", "planta", 2), "tag": ("Tag", "planta", 2)}
+                     "chamada": ("Chamada", "planta", 2), "tag": ("Tag", "planta", 2),
+                     "furo_viga": ("FuroViga", "", 1)}         # J.3b: clique na viga, no centro do furo
 # J.3h: medidas dos símbolos em mm de papel (seguem a escala do desenho, como os títulos)
 SIMBOLO_NIVEL_PLANTA_MM = {"raio": 1.6, "texto": 2.0, "folga": 1.0}
 SETA_INCLINACAO_MM = {"comprimento": 2.5, "largura": 1.2, "folga_texto": 0.8}
@@ -718,6 +719,7 @@ class VistaPlanta(QWidget):
         self._desenhar_vazios()
         self._desenhar_cortes(fonte)
         self._desenhar_desenhos()
+        self._desenhar_furos_viga()
         if self.visivel_no_modelo("Eixo"):
             self._desenhar_eixos()
         self._desenhar_linhas_temporarias()
@@ -2837,6 +2839,59 @@ class VistaPlanta(QWidget):
             raiz.setPath(caminho)
             self.cena.addItem(raiz)
             self.itens_desenho[d.id] = itens
+
+    def _desenhar_furos_viga(self) -> None:
+        """J.3b (PLA-09): o quadro do furo com o X na faixa da viga e o título vermelho "Furo 20×20 H25", com a linha
+        de chamada do centro até o título. Vai em `itens_desenho` (o clique escolhe; a seleção pinta)."""
+        if self.edificio is None or not self.pavimento_ativo or not self.visivel_no_modelo("Viga"):
+            return
+        pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
+        if pav is None:
+            return
+        vigas = {v.id: v for v in pav.vigas}
+        cor = QColor(self.cores["titulo"])
+        fonte = QFont("Arial")
+        fonte.setStyleHint(QFont.StyleHint.SansSerif)
+        fonte.setPointSizeF(10.0)
+        for furo in getattr(pav, "furos_viga", ()):
+            viga = vigas.get(furo.viga_id)
+            contorno = pl.contorno_do_furo(viga, furo) if viga is not None else None
+            if not contorno:
+                continue
+            caminho = QPainterPath()
+            caminho.moveTo(*contorno[0])
+            for q in contorno[1:]:
+                caminho.lineTo(*q)
+            caminho.closeSubpath()
+            caminho.moveTo(*contorno[0])                  # o X
+            caminho.lineTo(*contorno[2])
+            caminho.moveTo(*contorno[1])
+            caminho.lineTo(*contorno[3])
+            cx = sum(q[0] for q in contorno) / 4
+            cy = sum(q[1] for q in contorno) / 4
+            dx, dy = furo.deslocamento_titulo
+            alvo = (cx + dx, cy + dy)
+            if furo.chamada and math.hypot(dx, dy) > 1e-9:
+                caminho.moveTo(cx, cy)
+                caminho.lineTo(*alvo)
+            raiz = QGraphicsPathItem(caminho)
+            raiz.setData(4, furo.id)
+            raiz.setData(1, "furo_viga")
+            raiz.setZValue(Z_ROTULO)
+            caneta = QPen(cor, 1.0)
+            caneta.setCosmetic(True)
+            raiz.setPen(caneta)
+            t = QGraphicsSimpleTextItem(furo.titulo(), raiz)
+            t.setFont(fonte)
+            t.setBrush(QColor(CORES.vermelho))
+            t.setData(7, CORES.vermelho)                  # título vermelho fora da seleção (PLA-09)
+            bw, bh = t.boundingRect().width(), t.boundingRect().height()
+            esquerda = dx < -1e-9                         # título à esquerda: o texto termina na chamada
+            t.setTransform(QTransform().translate(-bw if esquerda else 0.0, -bh / 2))
+            self._anotacao(t, pl.ALTURAS_TEXTO_MM["titulo"], t.font())
+            t.setPos(*alvo)
+            self.cena.addItem(raiz)
+            self.itens_desenho[furo.id] = [raiz, t]
 
     def texto_escala_titulo(self) -> str:
         """Segunda linha do título da planta: a escala da vista (muda com ela)."""

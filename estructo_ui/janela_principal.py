@@ -80,6 +80,7 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                      "nota": ("Nota", "clique o canto de baixo à esquerda da caixa"),
                      "eixo": ("Eixo", "clique o início e o fim do eixo (o nome segue o último)"),
                      "nivel_laje": ("Nível da laje", "clique dentro da laje onde vai a marca de nível"),
+                     "furo_viga": ("Furo em viga", "clique na viga, no centro do furo"),
                      "titulo_planta": ("Título da planta", "clique o ponto do título (a escala vai embaixo)"),
                      "nuvem": ("Nuvem de revisão", "clique dois cantos opostos da nuvem"),
                      "chamada": ("Texto com chamada", "clique a ponta da chamada e depois onde vai o texto"),
@@ -1034,7 +1035,7 @@ class JanelaPrincipal(QMainWindow):
             return corte
         for e in self.projeto.edificios if self.projeto else ():
             for pav in e.pavimentos:
-                for lista in (pav.lajes, pav.aberturas, pav.bordos, pav.desenhos):
+                for lista in (pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga):
                     obj = next((o for o in lista if o.id == ident), None)
                     if obj is not None:
                         return obj
@@ -1123,8 +1124,10 @@ class JanelaPrincipal(QMainWindow):
                                    [jel.AtributosDesenho(o, self._pavimento_do_objeto(o)) for o in objetos],
                                    objetos[0].nome)
             return
+        from estructo.modelo import FuroViga
         for classe, descricao, atributos in ((Laje, jel.DESCRICAO_LAJE, jel.AtributosLaje),
-                                             (Abertura, jel.DESCRICAO_ABERTURA, jel.AtributosAbertura)):
+                                             (Abertura, jel.DESCRICAO_ABERTURA, jel.AtributosAbertura),
+                                             (FuroViga, jel.DESCRICAO_FURO_VIGA, jel.AtributosFuroViga)):
             if objetos and all(isinstance(o, classe) for o in objetos):      # J.3: lajes e aberturas no painel
                 self.inspector.mostrar(descricao, [atributos(o, self._pavimento_do_objeto(o)) for o in objetos],
                                        objetos[0].nome)
@@ -1136,7 +1139,8 @@ class JanelaPrincipal(QMainWindow):
     def _pavimento_do_objeto(self, objeto):
         for e in self.projeto.edificios if self.projeto else ():
             for pav in e.pavimentos:
-                if any(x is objeto for x in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos)):
+                if any(x is objeto for x in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
+                                             *pav.furos_viga)):
                     return pav
         return None
 
@@ -2085,6 +2089,51 @@ class JanelaPrincipal(QMainWindow):
         texto, ok = QInputDialog.getMultiLineText(self, titulo, "Texto:", atual)
         return texto if ok and texto.strip() else None
 
+    def perguntar_furo(self, furo, viga):
+        """Janela "Dados de furos em vigas" (gancho dos testes); cancelada: None."""
+        from estructo_ui.janelas.furo_viga import JanelaFuroViga
+        janela = JanelaFuroViga(furo, viga, self)
+        return janela.furo() if janela.exec() == JanelaFuroViga.DialogCode.Accepted else None
+
+    def criar_furo_viga(self, planta, ponto) -> bool:
+        """J.3b (PLA-09): o clique escolhe a viga da planta mais perto (até meia largura + 10 cm do eixo) e a posição
+        do furo ao longo dela; a janela pede os dados. Os últimos dados digitados voltam no próximo furo."""
+        import math
+        from estructo.modelo import FuroViga
+        from estructo.modelo import comandos as cm
+        from estructo.modelo.elementos import ponto_na_viga, posicao_na_viga
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
+        if pav is None:
+            return False
+        perto = []
+        for v in pav.vigas:
+            if len(v.pontos) < 2:
+                continue
+            s = posicao_na_viga(v, ponto)
+            lugar = ponto_na_viga(v, s)
+            if lugar is not None:
+                perto.append((math.dist(lugar[0], ponto) - (v.b / 2 + abs(v.excentricidade)), v, s))
+        perto = [x for x in perto if x[0] <= 0.10]
+        if not perto:
+            self.statusBar().showMessage("Furo em viga: clique sobre uma viga", 5000)
+            return False
+        _d, viga, posicao = min(perto, key=lambda x: x[0])
+        usados = {f.nome for f in pav.furos_viga}
+        n = 1
+        while f"F{n}" in usados:
+            n += 1
+        base = getattr(self, "_ultimo_furo", None)
+        furo = FuroViga(f"F{n}", viga_id=viga.id, posicao=round(posicao, 4))
+        if base is not None:
+            for campo in ("formato", "largura", "altura", "referencia", "distancia", "chamada"):
+                setattr(furo, campo, getattr(base, campo))
+        dados = self.perguntar_furo(furo, viga)
+        if dados is None:
+            return False
+        self._ultimo_furo = dados
+        return self._executar_dominio(cm.criar(e, dados, pav.id))
+
     def perguntar_revisao(self) -> str | None:
         """Número ou letra da revisão no meio da nuvem (pode ficar vazio); cancelado: None (gancho dos testes)."""
         texto, ok = QInputDialog.getText(self, "Nuvem de revisão", "Revisão (pode ficar vazio):",
@@ -2156,7 +2205,8 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage("Abra o modelador na planta para desenhar", 4000)
             return False
         planta.iniciar_anotacao(anotacao)
-        self._ultimo_comando = "lajes.nivel" if anotacao == "nivel_laje" else f"desenho.{anotacao}"
+        self._ultimo_comando = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos"}.get(anotacao,
+                                                                                         f"desenho.{anotacao}")
         nome, dica = ANOTACOES_DESENHO[anotacao]
         self.statusBar().showMessage(f"{nome}: {dica}", 6000)
         return True
@@ -2196,6 +2246,8 @@ class JanelaPrincipal(QMainWindow):
         e, pav_id = planta.edificio, planta.pavimento_ativo
         if tipo == "NivelLaje" and e is not None:                # marca de nível da laje (10/11/2026)
             return self.adicionar_marca_nivel(planta, tuple(pontos[0]))
+        if tipo == "FuroViga" and e is not None:                 # J.3b
+            return self.criar_furo_viga(planta, tuple(pontos[0]))
         if tipo == "Eixo" and e is not None:                     # J.3i: um eixo por dois pontos
             from estructo.geometria.malha_eixos import proximo_nome
             from estructo.modelo import Eixo
@@ -2560,13 +2612,14 @@ class JanelaPrincipal(QMainWindow):
         por_edificio: dict[str, list] = {}
         for o in objetos:                                # J.3h (revisor m5): o desenho vai por diferença (a planta
             alvo = (getattr(o, "pilar", None) or getattr(o, "viga", None) or getattr(o, "laje", None)   # refaz; o 3D
-                    or getattr(o, "abertura", None) or getattr(o, "desenho", None) or getattr(o, "eixo", None))                     # não tem nada)
+                    or getattr(o, "abertura", None) or getattr(o, "desenho", None) or getattr(o, "eixo", None)
+                    or getattr(o, "furo", None))                     # não tem nada)
             if alvo is None or self.projeto is None:
                 return None
             e = getattr(o, "edificio", None) or next(
                 (e for e in self.projeto.edificios if any(v is alvo for p in e.pavimentos
                                                           for v in (*p.vigas, *p.lajes, *p.aberturas,
-                                                                    *p.desenhos))), None)
+                                                                    *p.desenhos, *p.furos_viga))), None)
             if e is None:
                 return None
             por_edificio.setdefault(e.id, []).append(Entrada(alvo.id, type(alvo).__name__, ""))
@@ -3368,12 +3421,13 @@ class JanelaPrincipal(QMainWindow):
         for forma in FORMAS_DESENHO:
             r.definir_acao(f"desenho.{forma}", lambda f=forma: self.iniciar_forma(f))
         for anotacao in ANOTACOES_DESENHO:
-            if anotacao != "nivel_laje":                                       # esse é da aba Lajes
+            if anotacao not in ("nivel_laje", "furo_viga"):                    # esses são das abas Lajes e Vigas
                 r.definir_acao(f"desenho.{anotacao}", lambda a=anotacao: self.iniciar_anotacao(a))
         r.definir_acao("desenho.malha_eixos", self.malha_de_eixos)                 # J.3i
         r.definir_acao("modelagem.eixos", self.malha_de_eixos)
         r.definir_acao("modelagem.inserir_eixo", lambda: self.iniciar_anotacao("eixo"))
         r.definir_acao("lajes.nivel", lambda: self.iniciar_anotacao("nivel_laje"))
+        r.definir_acao("vigas.furos", lambda: self.iniciar_anotacao("furo_viga"))   # J.3b
         r.definir_acao("editar.colar", self.colar)
         r.definir_acao("modelagem.numeracao", lambda: self._mostrar_menu(self.menu_renumerar(), "modelagem.numeracao"))
         r.definir_acao(COMANDO_MODIFICAR, self.barra_opcoes.cancelar)

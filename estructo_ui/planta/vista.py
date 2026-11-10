@@ -579,7 +579,13 @@ class VistaPlanta(QWidget):
     # --- carga e desenho -------------------------------------------------------------------------
     @property
     def cores(self) -> dict:
-        return _CORES[self.fundo_escuro]
+        """Cores pelo fundo que de fato se pinta: no tema escuro o fundo "claro" da vista também é escuro, e as cores
+        claras (grade quase branca) ficavam gritando sobre ele (Eng. Rodrigo, 10/11/2026, Fôrmas e Verificação)."""
+        return _CORES[self.fundo_e_escuro()]
+
+    def fundo_e_escuro(self) -> bool:
+        cor = QColor(CORES.fundo_vista_escuro if self.fundo_escuro else CORES.fundo_vista)
+        return cor.lightnessF() < 0.5
 
     def carregar(self, edificio, pavimento_id: str | None = None, enquadrar: bool = True) -> None:
         self.edificio = edificio

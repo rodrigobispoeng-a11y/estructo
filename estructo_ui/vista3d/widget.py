@@ -33,6 +33,12 @@ from estructo_ui.vista3d.renderer_vtk import RendererVTK
 ROTULOS_VISTAS: tuple = ()
 FATOR_ZOOM = 1.15                     # por clique da roda
 TOLERANCIA_CLIQUE = 4                 # px: soltar mais longe que isso é arrastar (órbita), não clique
+COR_PLANO = (1.0, 0.86, 0.45)          # plano de corte em edição: âmbar transparente (pedido de 10/11/2026)
+OPACIDADE_PLANO = 0.25
+COR_BORDA_PLANO = (0.95, 0.72, 0.05)
+COR_CONTORNO_PLANO = (0.45, 0.45, 0.48)  # plano concluído: só o contorno fino
+COR_ICONE_ESCOLHIDO = (1.0, 0.85, 0.30)
+RAIO_ICONE_PLANO_PX = 14
 FOLGA_CAIXA = 0.05                    # caixa de corte inicial: caixa do que aparece + 5 % de cada lado
 
 
@@ -198,6 +204,25 @@ class Vista3D(QWidget):
             acao.toggled.connect(lambda ligado, d=direcao: self.definir_plano_corte(ligado, d))
             self.planos[direcao] = acao
         self.plano_corte = self.planos["Z"]
+        # pedido de 10/11/2026 (01h39): o plano em edição é transparente; Concluir (ou Enter) deixa só o contorno e o
+        # ícone no centro; o ícone escolhido sai com Delete
+        self.concluir_plano_acao = menu_corte.addAction("Concluir plano (Enter)")
+        self.concluir_plano_acao.setObjectName("vista3d_concluir_plano")
+        self.concluir_plano_acao.triggered.connect(self.concluir_plano)
+        self.concluir_plano_acao.setEnabled(False)
+        self.excluir_plano_acao = menu_corte.addAction("Excluir plano (Delete no ícone)")
+        self.excluir_plano_acao.setObjectName("vista3d_excluir_plano")
+        self.excluir_plano_acao.triggered.connect(self.excluir_plano)
+        self.excluir_plano_acao.setEnabled(False)
+        self.plano_concluido = False
+        self.icone_plano_escolhido = False
+        self.contorno_plano: list[tuple[float, float, float]] = []
+        self._atores_plano: list = []
+        from PySide6.QtGui import QKeySequence, QShortcut
+        for tecla in (Qt.Key.Key_Return, Qt.Key.Key_Enter):    # Enter conclui o plano em edição
+            atalho = QShortcut(QKeySequence(tecla), self)
+            atalho.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            atalho.activated.connect(self.concluir_plano)
         self.caixa_corte = menu_corte.addAction("Caixa de corte")
         self.caixa_corte.setToolTip("Caixa em volta do que aparece (arraste as faces para recortar)")
         self.caixa_corte.setObjectName("vista3d_caixa_corte")
@@ -352,6 +377,10 @@ class Vista3D(QWidget):
         import time
 
         from PySide6.QtWidgets import QApplication
+        if self._icone_no_pixel(x, y):                  # ícone do plano concluído: escolhe o plano (Delete apaga)
+            self.escolher_icone_plano(True)
+            return ""
+        self.escolher_icone_plano(False)
         elemento = self.renderer.escolher(x, y) if self.cena.edificio is not None else None
         self.elementoClicado.emit(elemento or "", aditivo)
         agora = time.monotonic()
@@ -547,6 +576,120 @@ class Vista3D(QWidget):
         if self._manipulador is not None:
             self._manipulador.Off()
             self._manipulador = None
+        self._tirar_contorno_plano()
+
+    # --- plano concluído: contorno e ícone (pedido de 10/11/2026 01h39) ------------------------
+    def _tirar_contorno_plano(self) -> None:
+        for ator in self._atores_plano:
+            self.renderer.ren.RemoveActor(ator)
+        self._atores_plano = []
+        self.plano_concluido = False
+        self.icone_plano_escolhido = False
+        self.contorno_plano = []
+        if hasattr(self, "concluir_plano_acao"):
+            self.concluir_plano_acao.setEnabled(self.plano_ligado() is not None)
+            self.excluir_plano_acao.setEnabled(self.plano_ligado() is not None)
+
+    def concluir_plano(self) -> bool:
+        """Fim da edição do plano: some o plano transparente e o manipulador; ficam o contorno fino e o ícone no
+        centro. O corte continua."""
+        from estructo.cena3d import PlanoCorte as _Plano
+        from estructo.geometria.secao_corte import poligono_do_plano_na_caixa
+        corte = self.cena.corte
+        if not isinstance(corte, _Plano) or self.plano_concluido:
+            return False
+        caixa = self._caixa_mostrada()
+        if caixa is None:
+            return False
+        if self._manipulador is not None:
+            self._manipulador.Off()
+            self._manipulador = None
+        folga = 0.05 * max(caixa[3] - caixa[0], caixa[4] - caixa[1], caixa[5] - caixa[2], 1.0)
+        caixa = (caixa[0] - folga, caixa[1] - folga, caixa[2] - folga, caixa[3] + folga, caixa[4] + folga,
+                 caixa[5] + folga)
+        self.contorno_plano = poligono_do_plano_na_caixa(corte.ponto, corte.normal, caixa)
+        self.plano_concluido = True
+        self.icone_plano_escolhido = False
+        self.concluir_plano_acao.setEnabled(False)
+        self._desenhar_contorno_plano()
+        self.desenhar()
+        return True
+
+    def centro_do_icone_plano(self) -> tuple[float, float, float] | None:
+        return tuple(self.cena.corte.ponto) if self.plano_concluido and self.cena.corte is not None else None
+
+    def _desenhar_contorno_plano(self) -> None:
+        from vtkmodules.vtkCommonCore import vtkPoints
+        from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData, vtkPolyLine
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkBillboardTextActor3D, vtkPolyDataMapper
+        for ator in self._atores_plano:
+            self.renderer.ren.RemoveActor(ator)
+        self._atores_plano = []
+        if self.contorno_plano:
+            pts = vtkPoints()
+            for q in self.contorno_plano:
+                pts.InsertNextPoint(*q)
+            linha = vtkPolyLine()
+            n = len(self.contorno_plano)
+            linha.GetPointIds().SetNumberOfIds(n + 1)
+            for i in range(n + 1):
+                linha.GetPointIds().SetId(i, i % n)
+            celulas = vtkCellArray()
+            celulas.InsertNextCell(linha)
+            poly = vtkPolyData()
+            poly.SetPoints(pts)
+            poly.SetLines(celulas)
+            m = vtkPolyDataMapper()
+            m.SetInputData(poly)
+            contorno = vtkActor()
+            contorno.SetMapper(m)
+            contorno.PickableOff()
+            pr = contorno.GetProperty()
+            pr.LightingOff()
+            pr.SetColor(*COR_CONTORNO_PLANO)
+            pr.SetLineWidth(1.0)
+            self.renderer.ren.AddActor(contorno)
+            self._atores_plano.append(contorno)
+        icone = vtkBillboardTextActor3D()
+        icone.SetInput(" Corte ")                      # o ícone do plano (a fonte do VTK não tem a tesoura)
+        icone.SetPosition(*self.centro_do_icone_plano())
+        icone.PickableOff()
+        tp = icone.GetTextProperty()
+        tp.SetFontSize(13)
+        tp.BoldOn()
+        tp.SetJustificationToCentered()
+        tp.SetVerticalJustificationToCentered()
+        tp.SetColor(0.25, 0.25, 0.28)
+        tp.SetBackgroundColor(*(COR_ICONE_ESCOLHIDO if self.icone_plano_escolhido else (1.0, 1.0, 1.0)))
+        tp.SetBackgroundOpacity(1.0)
+        tp.SetFrame(True)
+        tp.SetFrameColor(0.55, 0.55, 0.58)
+        self.renderer.ren.AddActor(icone)
+        self._atores_plano.append(icone)
+
+    def _icone_no_pixel(self, x: int, y: int) -> bool:
+        centro = self.centro_do_icone_plano()
+        if centro is None:
+            return False
+        ren = self.renderer.ren
+        ren.SetWorldPoint(*centro, 1.0)
+        ren.WorldToDisplay()
+        dx, dy, _ = ren.GetDisplayPoint()
+        return math.hypot(dx - x, dy - y) <= RAIO_ICONE_PLANO_PX
+
+    def escolher_icone_plano(self, escolhido: bool = True) -> None:
+        if self.plano_concluido and escolhido != self.icone_plano_escolhido:
+            self.icone_plano_escolhido = escolhido
+            self._desenhar_contorno_plano()
+            self.desenhar()
+
+    def excluir_plano(self) -> bool:
+        """Delete com o ícone do plano escolhido (ou Corte › Excluir plano): o corte sai e o modelo volta inteiro."""
+        direcao = self.plano_ligado()
+        if direcao is None:
+            return False
+        self.planos[direcao].setChecked(False)          # definir_plano_corte(False) tira o corte e o contorno
+        return True
 
     def _manipular_plano(self, caixa, direcao: str = "Livre") -> None:
         from vtkmodules.vtkInteractionWidgets import vtkImplicitPlaneRepresentation, vtkImplicitPlaneWidget2
@@ -555,8 +698,14 @@ class Vista3D(QWidget):
         rep.PlaceWidget((caixa[0], caixa[3], caixa[1], caixa[4], caixa[2], caixa[5]))
         rep.SetOrigin(*self.cena.corte.ponto)
         rep.SetNormal(*self.cena.corte.normal)
-        rep.SetDrawPlane(False)
+        # em edição: plano transparente com borda amarela, sem a caixa em volta (pedido de 10/11/2026 01h39)
+        rep.SetDrawPlane(True)
+        rep.DrawOutlineOff()
         rep.OutlineTranslationOff()
+        for prop, opac in ((rep.GetPlaneProperty(), OPACIDADE_PLANO), (rep.GetSelectedPlaneProperty(), OPACIDADE_PLANO + 0.1)):
+            prop.SetColor(*COR_PLANO)
+            prop.SetOpacity(opac)
+        rep.SetEdgeColor(*COR_BORDA_PLANO)
         if direcao in ("X", "Y", "Z"):              # pré-definido: a normal fica travada no eixo
             {"X": rep.SetNormalToXAxis, "Y": rep.SetNormalToYAxis, "Z": rep.SetNormalToZAxis}[direcao](1)
             rep.SetNormal(*self.cena.corte.normal)
@@ -570,6 +719,8 @@ class Vista3D(QWidget):
         w.AddObserver("InteractionEvent", mudou)
         w.On()
         self._manipulador = w
+        self.concluir_plano_acao.setEnabled(True)
+        self.excluir_plano_acao.setEnabled(True)
 
     def _manipular_caixa(self, minimo, maximo) -> None:
         from vtkmodules.vtkInteractionWidgets import vtkBoxRepresentation, vtkBoxWidget2

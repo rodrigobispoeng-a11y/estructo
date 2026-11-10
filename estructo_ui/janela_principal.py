@@ -2272,6 +2272,9 @@ class JanelaPrincipal(QMainWindow):
         """Delete: apaga do modelo os elementos selecionados, como ação do modelo (Ctrl+Z desfaz). Quem depende deles
         perde a referência (viga apoiada, laje contornada) e as aberturas de uma laje apagada saem junto."""
         from estructo.modelo import comandos as cm
+        vista = next((v for v in self._vistas_3d() if getattr(v, "icone_plano_escolhido", False)), None)
+        if vista is not None:                        # ícone do plano de corte escolhido: sai o plano (10/11/2026)
+            return vista.excluir_plano()
         ids = [i for i in self._selecao_3d if i]
         marcas = [i for i in ids if pl_marca_nivel_do_id(i) is not None]
         if marcas:                                   # marcas de nível: sai só a marca (10/11/2026)

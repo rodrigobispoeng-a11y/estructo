@@ -543,3 +543,23 @@ def test_planos_de_corte_pre_definidos(vista):
     assert vista.cena.corte.normal == (0.0, 0.0, -1.0) and not vista.caixa_corte.isChecked()
     vista.planos["Z"].setChecked(False)
     assert vista.cena.corte is None and vista.corte.text() == "Corte"
+
+
+def test_plano_concluido_fica_so_o_contorno_e_o_icone_apaga(vista):
+    """Pedido de 10/11/2026 (01h39): Concluir tira o plano em edição e deixa o contorno e o ícone no centro; o ícone
+    escolhido sai com Delete (Excluir plano) e o modelo volta inteiro."""
+    from estructo.cena3d import PlanoCorte
+    vista.carregar(_edificio())
+    assert not vista.concluir_plano()                        # sem plano, nada a concluir
+    vista.planos["X"].setChecked(True)
+    assert vista.concluir_plano() and vista.plano_concluido
+    caixa = vista._caixa_mostrada()
+    # plano x = meio cortando a caixa com folga: um retângulo de 4 vértices, todos em x = meio
+    meio_x = (caixa[0] + caixa[3]) / 2
+    assert len(vista.contorno_plano) == 4 and all(q[0] == pytest.approx(meio_x) for q in vista.contorno_plano)
+    assert isinstance(vista.cena.corte, PlanoCorte)          # o corte continua
+    assert vista.centro_do_icone_plano() == pytest.approx(vista.cena.corte.ponto)
+    vista.escolher_icone_plano(True)
+    assert vista.icone_plano_escolhido
+    assert vista.excluir_plano()
+    assert vista.cena.corte is None and not vista.plano_concluido and vista.plano_ligado() is None

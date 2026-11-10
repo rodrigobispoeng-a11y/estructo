@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — plano de corte transparente, Concluir e apagar pelo ícone
+- Pedido das 01h39: em edição o plano é uma lâmina âmbar transparente com borda amarela (sem a caixa em volta);
+  Corte › Concluir plano (ou Enter na vista) tira a lâmina e o manipulador e deixa só o contorno fino do plano na
+  caixa do modelo e o ícone "Corte" no centro; clicar no ícone o escolhe (amarelo) e o Delete apaga o plano, com o
+  modelo de volta inteiro. Contorno pela interseção do plano com as arestas da caixa (`poligono_do_plano_na_caixa`).
+- Testes: `tests/test_poligono_plano_caixa.py` (retângulo, hexágono regular do cubo e plano fora, à mão) e
+  `tests/test_vista3d_widget.py`. Captura `docs/capturas/J-plano-corte-concluir.png` (em edição e concluído).
+- A fonte do VTK não tem o desenho da tesoura; o ícone é o rótulo "Corte" numa caixa.
+
 ## 10/11/2026 — captura no eixo da viga que chega inclinada
 - Pedido das 00h36: o snap novo "No eixo" (Modos de captura, ligado por padrão) leva o cursor ao ponto mais perto do
   eixo de qualquer viga, inclusive inclinada, onde a perpendicular não cai; marcador em ampulheta. A conexão automática

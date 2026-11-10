@@ -429,8 +429,8 @@ class Vista3D(QWidget):
 
     def definir_plano_corte(self, ligado: bool, direcao: str = "Z") -> None:
         """Plano de corte pré-definido. Z: horizontal, mantém o que está abaixo, no topo do pavimento ativo (ou no meio
-        do que aparece). X e Y: verticais no meio do que aparece, mantendo o lado de trás (+X, +Y) para a câmera da
-        isométrica ver o corte. Livre: inclinado (normal (1; 1; −1)/√3), mantém o lado para onde ela aponta. X, Y e Z
+        do que aparece). X e Y: verticais no meio do que aparece, mantendo o lado longe da câmera da isométrica (ela
+        fica em (1; −1; 1): mantém −X e +Y), que assim vê a seção cortada. Livre: inclinado (normal (1; 1; −1)/√3), mantém o lado para onde ela aponta. X, Y e Z
         só andam na própria direção; o livre também gira pelo manipulador."""
         self._tirar_manipulador()
         if not ligado:
@@ -453,7 +453,7 @@ class Vista3D(QWidget):
             centro, normal = (meio[0], meio[1], meio[2] if z is None else z), (0.0, 0.0, -1.0)
         else:
             r = 1 / math.sqrt(3)
-            centro, normal = meio, {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0), "Livre": (r, r, -r)}[direcao]
+            centro, normal = meio, {"X": (-1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0), "Livre": (r, r, -r)}[direcao]
         self.cena.cortar(PlanoCorte(centro, normal))
         if self.interator is not None:
             self._manipular_plano(caixa, direcao)

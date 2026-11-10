@@ -530,7 +530,7 @@ def test_planos_de_corte_pre_definidos(vista):
     caixa = vista._caixa_mostrada()
     meio = ((caixa[0] + caixa[3]) / 2, (caixa[1] + caixa[4]) / 2, (caixa[2] + caixa[5]) / 2)
     vista.planos["X"].setChecked(True)
-    assert isinstance(vista.cena.corte, PlanoCorte) and vista.cena.corte.normal == (1.0, 0.0, 0.0)
+    assert isinstance(vista.cena.corte, PlanoCorte) and vista.cena.corte.normal == (-1.0, 0.0, 0.0)   # a isométrica (1; −1; 1) vê o corte
     assert vista.cena.corte.ponto == pytest.approx(meio) and vista.corte.text() == "Corte: plano X"
     vista.planos["Y"].setChecked(True)
     assert not vista.planos["X"].isChecked() and vista.cena.corte.normal == (0.0, 1.0, 0.0)

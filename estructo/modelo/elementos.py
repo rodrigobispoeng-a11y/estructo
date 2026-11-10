@@ -291,6 +291,128 @@ class Abertura:
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
 
+FORMATOS_FURO = ("Retangular", "Circular")
+REFERENCIAS_FURO = ("Topo", "Eixo", "Base")
+
+
+@dataclass
+class FuroViga:
+    """Furo horizontal que atravessa a viga na direção da largura (J.3b, PLA-09, pedido de 09/11/2026 15h21), hospedado
+    na viga pelo ID. A posição é medida ao longo do eixo da viga, a partir do primeiro ponto: o furo acompanha a viga
+    quando ela se move, gira ou espelha. Medidas em m.
+
+    `distancia` (o "H" do título) parte da referência (DUVIDAS D-49, hipótese até a conferência com o TQS): Topo, do
+    topo da viga ao topo do furo; Base, do fundo da viga ao fundo do furo; Eixo, do meio da altura da viga ao centro
+    do furo, positiva para cima."""
+    nome: str = "F1"
+    id: str = field(default_factory=_novo_id)
+    viga_id: str = ""
+    posicao: float = 0.0                 # m ao longo do eixo da viga, até o centro do furo
+    formato: str = FORMATOS_FURO[0]
+    largura: float = 0.20                # m, ao longo da viga; no circular, o diâmetro
+    altura: float = 0.20                 # m; no circular vale o diâmetro (largura)
+    referencia: str = REFERENCIAS_FURO[0]
+    distancia: float = 0.25              # m
+    chamada: bool = True                 # linha de chamada do centro do furo até o título
+    deslocamento_titulo: tuple[float, float] = (0.30, 0.30)   # m, do centro do furo até o título
+    revisao: int = 0
+
+    def altura_efetiva(self) -> float:
+        return self.largura if self.formato == "Circular" else self.altura
+
+    def titulo(self) -> str:
+        """"Furo 20×20 H25" (cm), "Furo Ø15 H25" no circular."""
+        cm = lambda v: f"{v * 100:.1f}".rstrip("0").rstrip(".").replace(".", ",")   # noqa: E731
+        medida = f"Ø{cm(self.largura)}" if self.formato == "Circular" else f"{cm(self.largura)}×{cm(self.altura)}"
+        return f"Furo {medida} H{cm(self.distancia)}"
+
+    def profundidade_topo(self, h: float) -> float:
+        """Distância (m) do topo da viga de altura `h` ao topo do furo."""
+        a = self.altura_efetiva()
+        if self.referencia == "Topo":
+            return self.distancia
+        if self.referencia == "Base":
+            return h - self.distancia - a
+        return h / 2 - self.distancia - a / 2
+
+
+def ponto_na_viga(viga: Viga, posicao: float) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    """(ponto, direção unitária) a `posicao` m do primeiro ponto do eixo da viga; fora do eixo: None."""
+    if posicao < -1e-9:
+        return None
+    resto = posicao
+    for a, b in zip(viga.pontos, viga.pontos[1:]):
+        comp = math.dist(a, b)
+        if comp <= 1e-12:
+            continue
+        if resto <= comp + 1e-9:
+            u = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp)
+            t = min(resto, comp)
+            return (a[0] + u[0] * t, a[1] + u[1] * t), u
+        resto -= comp
+    return None
+
+
+def posicao_na_viga(viga: Viga, ponto) -> float:
+    """Posição (m ao longo do eixo) do ponto do eixo da viga mais perto de `ponto`."""
+    melhor, acumulado, resposta = math.inf, 0.0, 0.0
+    for a, b in zip(viga.pontos, viga.pontos[1:]):
+        comp = math.dist(a, b)
+        if comp > 1e-12:
+            t = max(0.0, min(comp, ((ponto[0] - a[0]) * (b[0] - a[0]) + (ponto[1] - a[1]) * (b[1] - a[1])) / comp))
+            q = (a[0] + (b[0] - a[0]) * t / comp, a[1] + (b[1] - a[1]) * t / comp)
+            d = math.dist(q, ponto)
+            if d < melhor - 1e-12:
+                melhor, resposta = d, acumulado + t
+        acumulado += comp
+    return resposta
+
+
+def validar_furo_viga(furo: FuroViga, viga: Viga | None, base: str) -> list:
+    """Dados do furo e a posição dele dentro da viga (no comprimento e na altura). A verificação normativa do furo
+    (NBR 6118:2023, 13.2.5) entra com o dimensionamento de vigas (DUVIDAS D-49)."""
+    from estructo.modelo import ERRO, Problema
+    nome = furo.nome or "Furo"
+    p: list = []
+    if not isinstance(furo.nome, str) or not furo.nome.strip():
+        p.append(Problema(ERRO, f"{base}.nome", "Furo em viga sem nome."))
+    if furo.formato not in FORMATOS_FURO:
+        p.append(Problema(ERRO, f"{base}.formato", f"{nome}: formato desconhecido ({furo.formato})."))
+    if furo.referencia not in REFERENCIAS_FURO:
+        p.append(Problema(ERRO, f"{base}.referencia", f"{nome}: referência desconhecida ({furo.referencia})."))
+    medidas_ok = True
+    for campo in ("largura", "altura"):
+        if not _positivo(getattr(furo, campo)):
+            p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: {campo} deve ser positiva."))
+            medidas_ok = False
+    for campo in ("posicao", "distancia"):
+        if not _finito(getattr(furo, campo)):
+            p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: {campo} deve ser número."))
+            medidas_ok = False
+    if not (isinstance(furo.deslocamento_titulo, tuple) and len(furo.deslocamento_titulo) == 2
+            and all(_finito(c) for c in furo.deslocamento_titulo)):
+        p.append(Problema(ERRO, f"{base}.deslocamento_titulo", f"{nome}: posição do título inválida."))
+    if not isinstance(furo.chamada, bool):
+        p.append(Problema(ERRO, f"{base}.chamada", f"{nome}: linha de chamada deve ser sim ou não."))
+    if viga is None:
+        p.append(Problema(ERRO, f"{base}.viga_id", f"{nome}: a viga do furo não existe nesta planta.",
+                          f"furo-sem-viga:{furo.id}"))
+        return p
+    if not medidas_ok or furo.formato not in FORMATOS_FURO or furo.referencia not in REFERENCIAS_FURO:
+        return p
+    comp = pg.comprimento(viga.pontos) if len(viga.pontos) >= 2 else 0.0
+    meia = furo.largura / 2
+    if furo.posicao - meia < -1e-6 or furo.posicao + meia > comp + 1e-6:
+        p.append(Problema(ERRO, f"{base}.posicao", f"{nome}: o furo sai do comprimento da {viga.nome}.",
+                          f"furo-fora-comprimento:{furo.id}"))
+    if _positivo(viga.h):
+        topo = furo.profundidade_topo(viga.h)
+        if topo < -1e-6 or topo + furo.altura_efetiva() > viga.h + 1e-6:
+            p.append(Problema(ERRO, f"{base}.distancia", f"{nome}: o furo sai da altura da {viga.nome} "
+                              f"(h = {viga.h * 100:.0f} cm).", f"furo-fora-altura:{furo.id}"))
+    return p
+
+
 # --- nasce / morre e seções por planta --------------------------------------------------------
 def plantas_do_pilar(edificio, pilar: Pilar) -> list:
     """Plantas (pavimentos) do pilar, de baixo para cima, da que ele nasce até a que morre."""
@@ -357,7 +479,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for eixo in edificio.eixos:                      # J.3i
         eixo.id = _novo_id()
     for pav in edificio.pavimentos:
-        for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos):
+        for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
+                         *getattr(pav, "furos_viga", ())):
             antigo, elemento.id = elemento.id, _novo_id()
             mapa[antigo] = elemento.id
     def _chave(chave: str) -> str:
@@ -373,6 +496,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
             laje.vigas_contorno = [mapa.get(i, "") for i in laje.vigas_contorno]
         for abertura in pav.aberturas:
             abertura.laje_id = mapa.get(abertura.laje_id, "")
+        for furo in getattr(pav, "furos_viga", ()):  # J.3b
+            furo.viga_id = mapa.get(furo.viga_id, "")
 
 
 # --- leitura de arquivo ------------------------------------------------------------------------
@@ -424,6 +549,13 @@ def construir_laje(dados: dict[str, Any], construir) -> Laje:
     if isinstance(bruto, dict) and isinstance(bruto.get("marcas_nivel"), list):
         bruto["marcas_nivel"] = _pontos_do_arquivo(bruto["marcas_nivel"])
     return construir(Laje, bruto, "laje")
+
+
+def construir_furo_viga(dados: dict[str, Any], construir) -> FuroViga:
+    bruto = dict(dados) if isinstance(dados, dict) else dados
+    if isinstance(bruto, dict) and isinstance(bruto.get("deslocamento_titulo"), list) and len(bruto["deslocamento_titulo"]) == 2:
+        bruto["deslocamento_titulo"] = tuple(bruto["deslocamento_titulo"])
+    return construir(FuroViga, bruto, "furo_viga")
 
 
 def construir_abertura(dados: dict[str, Any], construir) -> Abertura:
@@ -715,7 +847,7 @@ def validar_relacoes(edificio, base: str) -> list:
     # ID repetido é acusado no projeto inteiro (Projeto.todos_os_ids); aqui, só o ID vazio
     pares = [(pl.id, f"{base}.pilares[{k}]") for k, pl in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
-        for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos"):
+        for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga"):
             pares += [(x.id, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for ident, caminho in pares:
         if not isinstance(ident, str) or not ident:
@@ -723,7 +855,7 @@ def validar_relacoes(edificio, base: str) -> list:
     # revisão: inteiro ≥ 0 (H.1)
     elementos = [(x, f"{base}.pilares[{k}]") for k, x in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
-        for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos"):
+        for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga"):
             elementos += [(x, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for x, caminho in elementos:
         if not isinstance(x.revisao, int) or isinstance(x.revisao, bool) or x.revisao < 0:
@@ -885,6 +1017,10 @@ def elementos_fisicos(edificio) -> list[ElementoFisico]:
             saida.append(ElementoFisico(abertura.id, abertura.revisao, "Abertura", abertura.nome, (pav.id,),
                                         tuple(abertura.contorno), (None,), (), (("laje", abertura.laje_id),),
                                         abertura))
+        for furo in pav.furos_viga:                   # J.3b: hospedado na viga
+            saida.append(ElementoFisico(furo.id, furo.revisao, "FuroViga", furo.nome, (pav.id,),
+                                        (furo.posicao, furo.formato, furo.largura, furo.altura, furo.referencia,
+                                         furo.distancia), (None,), (), (("viga", furo.viga_id),), furo))
         for bordo in pav.bordos:                      # J.2f: sem seção nem material; só a linha
             saida.append(ElementoFisico(bordo.id, bordo.revisao, "FechamentoBordo", bordo.nome, (pav.id,),
                                         tuple(bordo.pontos), (None,), (), (), bordo))

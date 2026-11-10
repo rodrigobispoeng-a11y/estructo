@@ -1149,3 +1149,19 @@ def linhas_visiveis_dos_vizinhos(figuras: Sequence[Figura], tipos_visiveis=None,
         saida[(f.elemento_id, f.camada)] = [tuple((x / ESCALA, y / ESCALA) for x, y in linha)
                                 for linha in pyclipper.OpenPathsFromPolyTree(arvore) if len(linha) >= 2]
     return saida
+
+
+# --- J.3b: furo em viga ------------------------------------------------------------------------
+def contorno_do_furo(viga, furo) -> tuple[Ponto, ...] | None:
+    """Quadro do furo em planta (m): a largura do furo ao longo do eixo e a largura da viga, com o alinhamento e a
+    excentricidade dela (PLA-09: o quadro com o X na viga). Furo fora do eixo da viga: None."""
+    from estructo.modelo.elementos import ponto_na_viga
+    if len(viga.pontos) < 2 or not furo.largura > 0 or not viga.b > 0:
+        return None
+    lugar = ponto_na_viga(viga, furo.posicao)
+    if lugar is None:
+        return None
+    (cx, cy), (ux, uy) = lugar
+    meia = furo.largura / 2
+    a, b = (cx - ux * meia, cy - uy * meia), (cx + ux * meia, cy + uy * meia)
+    return faixa_viga(a, b, viga.b, viga.alinhamento, viga.excentricidade)

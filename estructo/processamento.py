@@ -60,7 +60,8 @@ EDIFICIO = "edificio"     # chave da assinatura dos dados do edifício (ids das 
 FORA_DA_ASSINATURA = {"anotacoes", "folhas", "processamento", "cortes", "desenhos", "eixos"}   # só documentação e desenho (D-16)
 # Campos de desenho guardados nos elementos (posição de título movida no grip, J.1g): também ficam fora das
 # assinaturas do modelo (D-16) e do hash das revisões; as duas usam este mesmo conjunto.
-CAMPOS_DE_DESENHO = {"deslocamento_titulo", "deslocamento_dimensao", "marcas_nivel", "cortes", "desenhos"}    # cortes (J.1c); desenhos: textos e símbolos (J.3h)
+CAMPOS_DE_DESENHO = {"deslocamento_titulo", "deslocamento_dimensao", "marcas_nivel", "cortes", "desenhos",
+                     "chamada"}   # chamada: a linha até o título do furo em viga (J.3b)    # cortes (J.1c); desenhos: textos e símbolos (J.3h)
 
 
 def sem_desenho(dados: dict) -> dict:
@@ -86,9 +87,12 @@ def assinatura_formas(edificio, pavimento) -> str:
                       if p.lance(pavimento.id) is not None
                       or pavimento.id in (p.nasce_pavimento_id, p.morre_pavimento_id)), key=lambda d: d["id"])
     planta = _sem(pavimento, "vigas")
-    for lista in ("lajes", "aberturas"):        # revisão J.1j M1: o título da laje (grip) também é só desenho
+    for lista in ("lajes", "aberturas", "furos_viga"):   # revisão J.1j M1: o título da laje (grip) também é só desenho
         if isinstance(planta.get(lista), list):
             planta[lista] = [sem_desenho(x) if isinstance(x, dict) else x for x in planta[lista]]
+    if isinstance(planta.get("furos_viga"), list):      # J.3b: a contagem de revisões do furo não é conteúdo
+        planta["furos_viga"] = [{k: v for k, v in x.items() if k != "revisao"} if isinstance(x, dict) else x
+                                for x in planta["furos_viga"]]
     return _resumo([planta, vigas, pilares])
 
 

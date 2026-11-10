@@ -6,6 +6,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — J.3b furo em viga
+- Pedido PLA-09 (09/11/2026 15h21). Elemento novo `FuroViga` (lista `furos_viga` da planta), hospedado na viga pelo
+  ID, com a posição ao longo do eixo (acompanha a viga ao mover, girar e espelhar). Dados: identificação, formato
+  retangular ou circular, largura (ou diâmetro) e altura, referência topo/eixo/base com a distância (o "H"), linha
+  de chamada e posição do título.
+- Vigas › Dados › Furos em viga: o clique sobre a viga escolhe a viga e a posição; a janela "Dados de furos em
+  vigas" (medidas em cm, com a prévia do título) só libera o OK com o furo dentro da viga. Na planta, o quadro com o
+  X na faixa da viga e o título vermelho "Furo 20×20 H25" com a chamada. Painel Propriedades com a viga e o título.
+- Validação: furo fora do comprimento ou da altura da viga é erro (o comando é recusado); viga inexistente é erro.
+  Apagar a viga pede a propagação e leva os furos junto. Título e chamada são desenho (fora da assinatura das
+  fôrmas); o resto do furo é modelo.
+- Hipóteses em DUVIDAS D-49 (como o "H" é medido; a verificação da NBR 6118:2023, 13.2.5, entra com o motor de vigas).
+- Testes: `tests/test_furo_viga.py` (profundidade pelas três referências à mão, posição em viga poligonal, validação,
+  arquivo, apagar com a viga, mover, assinatura, quadro 6,9 a 7,1 × ±0,075 m, fluxo pela janela). Captura
+  `docs/capturas/J.3b-furo-viga.png`.
+- Pendências: o furo ainda não aparece no 3D nem nos cortes; arrastar o título por grip.
+
 ## 10/11/2026 — estilos da planta (eixos) e plano da Central de estilos do modelador
 - Pedido das 05h11: critérios para a letra da bolha do eixo, o tipo e a cor das linhas, e o plano de uma central de
   estilos do modelador. `Projeto.estilo_planta` (`estructo/estilo_planta.py`, sem Qt): altura da letra e raio da bolha,

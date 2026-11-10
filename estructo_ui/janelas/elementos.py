@@ -217,6 +217,24 @@ DESCRICAO_ABERTURA = DescricaoObjeto("Abertura", "abertura_laje", (
 ))
 
 
+# J.3b: furo em viga no painel (medidas em cm, como a seção; a posição ao longo da viga em m)
+DESCRICAO_FURO_VIGA = DescricaoObjeto("Furo em viga", "furo_viga", (
+    Propriedade("nome", "Nome", "Identificação", TEXTO),
+    Propriedade("viga", "Viga", "Identificação", CALCULADO, calcular=lambda o: o.get("viga")),
+    Propriedade("titulo", "Título na planta", "Identificação", CALCULADO, calcular=lambda o: o.get("titulo")),
+    Propriedade("formato", "Formato", "Furo", ESCOLHA, opcoes=_opcoes(el.FORMATOS_FURO)),
+    Propriedade("largura", "Largura (ou diâmetro)", "Furo", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                minimo_inclusivo=False, casas=1),
+    Propriedade("altura", "Altura", "Furo", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
+                casas=1),
+    Propriedade("referencia", "Referência", "Posição", ESCOLHA, opcoes=_opcoes(el.REFERENCIAS_FURO)),
+    Propriedade("distancia", "Distância da referência (H)", "Posição", NUMERO, grandeza="dimensao_secao", casas=1),
+    Propriedade("posicao", "Posição ao longo da viga", "Posição", NUMERO, grandeza="comprimento", minimo=0.0,
+                casas=2),
+    Propriedade("chamada", "Linha de chamada", "Título", ESCOLHA, opcoes=(("Sim", True), ("Não", False))),
+))
+
+
 # J.3h: textos e símbolos da planta no painel Propriedades. O texto de várias linhas aparece com " | " entre as
 # linhas (o campo do painel é de uma linha só).
 SEPARADOR_LINHAS = " | "
@@ -359,6 +377,31 @@ class AtributosAbertura:
 
     def __setitem__(self, chave: str, valor: Any) -> None:
         setattr(self.abertura, chave, valor)
+
+
+class AtributosFuroViga:
+    tipo_titulo = "FuroViga"
+
+    def __init__(self, furo: el.FuroViga, pavimento: Pavimento | None = None) -> None:
+        self.furo, self.pavimento = furo, pavimento
+
+    def titulos_em_uso(self) -> list[str]:
+        return [x.nome for x in self.pavimento.furos_viga] if self.pavimento else [self.furo.nome]
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        if chave == "viga":
+            viga = next((v for v in self.pavimento.vigas if v.id == self.furo.viga_id), None) \
+                if self.pavimento else None
+            return viga.nome if viga is not None else "—"
+        if chave == "titulo":
+            return self.furo.titulo()
+        return getattr(self.furo, chave, padrao)
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def __setitem__(self, chave: str, valor: Any) -> None:
+        setattr(self.furo, chave, valor)
 
 
 class AtributosViga:

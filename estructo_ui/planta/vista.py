@@ -455,6 +455,18 @@ class VistaPlanta(QWidget):
         self.botao_corte.setMenu(menu_corte)
         self.botao_corte.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
         self.barra.addWidget(self.botao_corte)
+        # forma da abertura e do fechamento de bordo (pedido de 10/11/2026 00h14): retângulo por dois cantos, círculo
+        # por centro e raio, ou polígono por cliques
+        self.combo_forma = QComboBox()
+        self.combo_forma.setObjectName("plantaForma")
+        for texto, valor in (("Retangular", "Retangular"), ("Circular", "Circular"), ("Poligonal (cliques)", "Poligonal")):
+            self.combo_forma.addItem(texto, valor)
+        self.combo_forma.setToolTip("Retangular: dois cantos opostos. Circular: centro e um ponto do círculo (o raio "
+                                    "pode ser digitado). Poligonal: um clique por vértice, Enter conclui")
+        self.combo_forma.currentIndexChanged.connect(self._forma_escolhida)
+        self.acao_forma = self.barra.addWidget(self.combo_forma)
+        self.acao_forma.setVisible(False)
+        self.formas_por_comando = {"abertura": "Retangular", "bordo": "Poligonal"}
         self.barra.addSeparator()
         self.entrada = QLineEdit()
         self.entrada.setObjectName("plantaEntrada")
@@ -2284,6 +2296,16 @@ class VistaPlanta(QWidget):
                     self.corteDesenhado.emit(a, b, self.tipo_corte, h)
         elif self.comando == "pilar":
             self.elementoLancado.emit("Pilar", [ponto])
+        elif self.comando in ("bordo", "abertura") and self.forma_lancamento() != "Poligonal":
+            if self.base is None:                       # 10/11/2026: primeiro canto ou centro
+                self.pontos_viga, self.base = [ponto], ponto
+            else:
+                forma = self._forma_ate(ponto)
+                if forma is None:
+                    return True                         # sem área: espera outro ponto
+                pontos = list(forma.pontos) + ([forma.pontos[0]] if self.comando == "bordo" else [])
+                self.pontos_viga, self.base = [], None
+                self.elementoLancado.emit({"bordo": "Bordo", "abertura": "Abertura"}[self.comando], pontos)
         elif self.comando in ("viga", "bordo", "abertura"):        # PLA-39: cada clique é um vértice; Enter ou direito conclui
             if not self.pontos_viga or math.dist(self.pontos_viga[-1], ponto) > 1e-6:
                 self.pontos_viga.append(ponto)
@@ -2487,6 +2509,7 @@ class VistaPlanta(QWidget):
             if botao.isChecked():
                 botao.setChecked(False)
         lancando = self.lancamento is not None
+        self.acao_forma.setVisible(False)
         self.comando = None
         self.lancamento = None
         self.pontos_viga = []
@@ -2511,6 +2534,12 @@ class VistaPlanta(QWidget):
         self.comando = {"Pilar": "pilar", "Viga": "viga", "Laje": "laje", "Bordo": "bordo", "Abertura": "abertura"}[tipo]
         self.lancamento = {"tipo": tipo}
         self.pontos_viga = []
+        com_forma = self.comando in self.formas_por_comando
+        if com_forma:
+            self.combo_forma.blockSignals(True)
+            self.combo_forma.setCurrentIndex(self.combo_forma.findData(self.formas_por_comando[self.comando]))
+            self.combo_forma.blockSignals(False)
+        self.acao_forma.setVisible(com_forma)
         self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None
         self.vazio_escolhido, self.fase_laje = None, "vazio"
         self.base = self.base2 = None
@@ -2898,6 +2927,26 @@ class VistaPlanta(QWidget):
         self._atualizar_marcador()
         return True
 
+    def forma_lancamento(self) -> str:
+        """Forma da abertura ou do fechamento de bordo: "Retangular", "Circular" ou "Poligonal"."""
+        return self.combo_forma.currentData() or "Poligonal"
+
+    def definir_forma(self, forma: str) -> None:
+        self.combo_forma.setCurrentIndex(self.combo_forma.findData(forma))
+
+    def _forma_escolhida(self) -> None:
+        if self.comando in self.formas_por_comando:
+            self.formas_por_comando[self.comando] = self.forma_lancamento()
+            self.pontos_viga, self.base = [], None      # troca de forma recomeça o desenho
+            self._atualizar_marcador()
+            self.canvas.setFocus()
+
+    def _forma_ate(self, ponto):
+        """Retângulo (cantos base e ponto) ou círculo (centro na base, ponto no círculo), como no Desenho (J.3g)."""
+        if self.forma_lancamento() == "Retangular":
+            return fm.retangulo(tuple(self.base), tuple(ponto))
+        return fm.circulo(tuple(self.base), tuple(ponto))
+
     def concluir_viga(self) -> bool:
         """Enter ou botão direito no lançamento da viga: com dois pontos ou mais, lança a viga e segue no comando."""
         if self.comando not in ("viga", "bordo", "abertura"):
@@ -2930,6 +2979,12 @@ class VistaPlanta(QWidget):
                                      op.get("angulo") or 0.0, op.get("insercao") or "Centro")
             caminho.addPolygon(QPolygonF([QPointF(*c) for c in cantos]))
             caminho.closeSubpath()
+        elif (self.comando in ("bordo", "abertura") and self.forma_lancamento() != "Poligonal"
+              and self.base is not None and self.ponto_cursor is not None):
+            forma = self._forma_ate(self.ponto_cursor)
+            if forma is not None:
+                caminho.addPolygon(QPolygonF([QPointF(*q) for q in forma.pontos]))
+                caminho.closeSubpath()
         elif self.comando in ("viga", "bordo") and self.pontos_viga and self.ponto_cursor is not None:
             caminho.moveTo(*self.pontos_viga[0])
             for q in self.pontos_viga[1:] + [self.ponto_cursor]:

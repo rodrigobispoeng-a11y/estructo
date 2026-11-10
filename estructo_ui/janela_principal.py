@@ -1469,7 +1469,8 @@ class JanelaPrincipal(QMainWindow):
             return False
         planta.iniciar_lancamento("Bordo")
         self._ultimo_comando = "lajes.bordo"
-        self.statusBar().showMessage("Fechamento de bordo: clique os pontos; botão direito ou Enter conclui", 6000)
+        self.statusBar().showMessage("Fechamento de bordo: escolha a forma na barra da planta (poligonal: clique os pontos e Enter conclui; "
+                                     "retangular: dois cantos; circular: centro e raio)", 6000)
         return True
 
     def iniciar_abertura(self) -> bool:
@@ -1481,7 +1482,8 @@ class JanelaPrincipal(QMainWindow):
             return False
         planta.iniciar_lancamento("Abertura")
         self._ultimo_comando = "modelagem.abertura"
-        self.statusBar().showMessage("Abertura: clique os vértices dentro da laje; botão direito ou Enter fecha", 6000)
+        self.statusBar().showMessage("Abertura: escolha a forma na barra da planta (retangular: dois cantos; circular: centro e "
+                                     "raio; poligonal: clique os vértices e Enter fecha)", 6000)
         return True
 
     def _lancar_abertura(self, pontos) -> bool:

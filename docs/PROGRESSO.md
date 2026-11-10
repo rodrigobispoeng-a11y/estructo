@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — abertura e fechamento de bordo retangulares ou circulares
+- Pedido das 00h14: os comandos Abertura e Fechamento de bordo ganham a escolha da forma na barra da planta:
+  Retangular (dois cantos opostos), Circular (centro e um ponto do círculo; o raio pode ser digitado) ou Poligonal
+  (um clique por vértice, como antes). A abertura começa em Retangular e o bordo em Poligonal; cada comando lembra a
+  última forma. O círculo é a poligonal de 72 lados das formas da aba Desenho (`formas.circulo`); o bordo retangular
+  ou circular é uma poligonal fechada (último ponto igual ao primeiro), e o vazio dentro dele aceita laje. A prévia
+  mostra o retângulo ou o círculo até o cursor.
+- Testes: `tests/test_abertura_bordo_forma.py` (cantos do retângulo e raio de 0,3 m à mão, desfazer, bordo fechado com
+  4 lados). Captura `docs/capturas/J-abertura-forma.png` (abertura retangular feita e prévia da circular).
+- A abertura circular fica gravada como polígono: o "circular" não é guardado como tipo (para a forma e o IFC, o
+  polígono de 72 lados difere do círculo em menos de 0,1 % da área).
+
 ## 10/11/2026 — Estender (stretch)
 - Pedido das 00h00: com a seleção feita pela caixa da direita para a esquerda, Estender (F12, S ou EST + Enter, ou
   Modelo › Modificar › Estender) pede o ponto base e o destino. Os pilares cruzados andam inteiros; nas vigas, lajes

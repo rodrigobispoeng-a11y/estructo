@@ -1774,6 +1774,12 @@ class VistaPlanta(QWidget):
         viga = next((v for v in pav.vigas if v.id == ident), None)
         if viga is not None:
             return ident, [tuple(p) for p in viga.pontos]
+        seta = next((d for d in getattr(pav, "desenhos", ()) if d.id == ident and d.tipo == "Inclinação"), None)
+        if seta is not None:                             # pedido de 10/11/2026 04h59: início e ponta da seta
+            return ident, [tuple(p) for p in seta.pontos]
+        eixo = next((x for x in self.edificio.eixos if x.id == ident), None)
+        if eixo is not None:                             # pedido de 10/11/2026 05h11: as pontas do eixo de locação
+            return ident, [tuple(p) for p in eixo.pontos]
         pilar = next((p for p in self.edificio.pilares if p.id == ident), None)
         lance = pilar.lance(self.pavimento_ativo) if pilar is not None else None
         if lance is None:
@@ -1830,7 +1836,9 @@ class VistaPlanta(QWidget):
         caminho.moveTo(*novos[0])
         for q in novos[1:]:
             caminho.lineTo(*q)
-        if ident not in {v.id for p in self.edificio.pavimentos for v in p.vigas}:
+        abertos = {v.id for p in self.edificio.pavimentos for v in (*p.vigas, *getattr(p, "desenhos", ()))} | \
+            {x.id for x in self.edificio.eixos}
+        if ident not in abertos:
             caminho.closeSubpath()                        # pilar: seção fechada
         self.previa.setPath(caminho)
         self.previa.setVisible(True)

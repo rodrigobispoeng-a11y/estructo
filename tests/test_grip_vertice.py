@@ -162,3 +162,33 @@ def test_painel_do_pilar_poligonal_trava_b_e_h(qtbot):
     assert janela.inspector.campos["b"].isEnabled() and janela.inspector.campos["b"].valor() == pytest.approx(0.2)
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
+
+
+def test_grips_na_seta_de_inclinacao_e_no_eixo(qtbot):
+    """Pedidos de 10/11/2026 04h59 (seta de inclinação) e 05h11 (eixos): escolhidos, os dois pontos viram grips e o
+    arrasto move só aquele ponto; Ctrl+Z volta. Seta de (1;1) a (3;1): a ponta vai a (3;2). Eixo A de (−1;0) a (15;0):
+    a ponta final vai a (16;0)."""
+    from estructo.modelo.elementos import DesenhoPlanta, Eixo
+    janela, planta, ed, tipo = _janela(qtbot)
+    seta = DesenhoPlanta("Inclinação", "I1", pontos=[(1.0, 1.0), (3.0, 1.0)], texto="Rampa", inclinacao=8.0)
+    eixo = Eixo("A", pontos=[(-1.0, 0.0), (15.0, 0.0)])
+    assert janela._executar_dominio(cm.criar(ed, seta, tipo.id))
+    assert janela._executar_dominio(cm.criar(ed, eixo))
+    for ident, ponta, k, novo, esperado in (
+            (seta.id, (3.0, 1.0), 1, (3.0, 2.0), [(1.0, 1.0), (3.0, 2.0)]),
+            (eixo.id, (15.0, 0.0), 1, (16.0, 0.0), [(-1.0, 0.0), (16.0, 0.0)])):
+        planta.selecionar([ident])
+        planta._mostrar_grips_vertice()
+        antes = [(g.pos().x(), g.pos().y()) for g in planta.grips_vertice]
+        assert antes[k] == ponta and len(antes) == 2
+        alvo = [novo]
+        planta.resolver_ponto = lambda pos, a=alvo: (a[0], None)
+        assert planta.pegar_vertice(_pixel(planta, *ponta))
+        planta.arrastar_vertice(_pixel(planta, *novo))
+        planta.soltar_vertice(_pixel(planta, *novo))
+        _, _, _, obj = cm.localizar(ed, ident)
+        assert [tuple(p) for p in obj.pontos] == esperado
+        janela.pilha_desfazer.undo()
+        assert tuple(cm.localizar(ed, ident)[3].pontos[k]) == ponta
+    with pytest.raises(cm.ComandoRecusado):
+        cm.mover_vertice(ed, seta.id, 1, (1.0, 1.0), tipo.id)          # seta sem comprimento

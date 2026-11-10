@@ -7,6 +7,7 @@ VTK as recebe (capturas da I.2: em coordenadas UTM o float32 deforma o modelo).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections import OrderedDict
 from functools import lru_cache
 
 import numpy as np
@@ -69,7 +70,28 @@ def _peca(p) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return v, np.asarray(t, dtype=np.int64).reshape(-1, 3), np.asarray(ares, dtype=np.int64).reshape(-1, 2)
 
 
+_MALHAS: OrderedDict = OrderedDict()     # J.7: as vistas 3D abertas montam os mesmos lotes a cada comando
+_MALHAS_MAX = 64
+
+
 def malha_de_prismas(prismas) -> Malha:
+    """Malha única dos prismas. As últimas ficam guardadas pela identidade dos prismas (a entrada guarda os próprios
+    prismas, então um id não é reaproveitado enquanto ela existe): cada vista 3D aberta pede a mesma (latência do
+    G05A, J.7). Quem recebe não altera os arrays (o VTK copia)."""
+    prismas = tuple(prismas)
+    chave = tuple(map(id, prismas))
+    guardada = _MALHAS.get(chave)
+    if guardada is not None:
+        _MALHAS.move_to_end(chave)
+        return guardada[1]
+    m = _malha_de_prismas(prismas)
+    _MALHAS[chave] = (prismas, m)
+    if len(_MALHAS) > _MALHAS_MAX:
+        _MALHAS.popitem(last=False)
+    return m
+
+
+def _malha_de_prismas(prismas) -> Malha:
     pecas = [_peca(p) for p in prismas]
     if not pecas:
         vazio = np.zeros((0, 3))

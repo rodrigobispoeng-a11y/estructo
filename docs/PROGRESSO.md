@@ -6,6 +6,29 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — J.7 rodadas 4 e 5, vista escondida e ensaio com a janela de verdade
+- Rodada 4 (`G05A-aceite-predator-rodada4.md`): pior que a 3 (tipo 126, ocorrência 120, desfazer 112 ms de p95). No
+  contêiner o código das rodadas 3 e 4 mede igual (duas medidas de cada): oscilação da máquina. O Eng. Rodrigo deixava o
+  Estructo aberto durante as rodadas 1 a 4; a rodada 5 (`G05A-aceite-predator-rodada5.md`), com ele fechado: tipo 100,1,
+  ocorrência 112, desfazer 102, replicação 191 ms (p95); medianas de 86 a 88 ms.
+- Perfil no Predator (edição no tipo, 20 vezes): ~108 ms de Python por comando com o perfilador ligado (planta 42,
+  recorte dos encontros 21, lotes do 3D 22, consistência e validação ~11) e ~22 ms de Render das 3 vistas.
+- Pergunta do Eng. Rodrigo (13h06): limitar a duas telas. Resposta: não precisa; a Estrutura 3D principal fica atrás da
+  aba quando o modelador está aberto e era refeita e desenhada à toa.
+- `Vista3D.escondida()`: vista com OpenGL na tela e não visível (atrás de outra aba, janela fechada) recebe a diferença na
+  cena, mas não refaz lotes nem desenha; `showEvent` desenha o que ficou pendente. Vista sem OpenGL (testes, captura)
+  nunca conta como escondida.
+- Ensaio do aceite (`tools/ensaio_g05a/aceite.py`): no Windows a janela abre de verdade (não mais "offscreen"), em
+  1600 × 900, no arranjo planta, 3D e elevação; cada vista 3D fica no tamanho que o arranjo dá e o relatório lista os
+  tamanhos e qual vista está escondida. Nova divergência: vista visível com desenho atrasado (lote sujo). Até a rodada 5
+  as três vistas desenhavam fora da tela, cada uma em 1600 × 900, sem SSAO.
+- Recorte dos encontros na edição: só entram no índice os cortadores que tocam a caixa dos alvos.
+- `malha_de_prismas` guarda as últimas 64 malhas pela identidade dos prismas: as vistas abertas montam a mesma.
+- Testes: `test_vista_escondida_nao_refaz_lotes_e_desenha_ao_aparecer`,
+  `test_malha_guardada_pelos_mesmos_prismas_e_refeita_com_outros`; suíte completa verde no contêiner.
+
+AGUARDA VALIDAÇÃO: rodada 6 do ensaio no Predator (com a janela de verdade) e o aceite do G05A.
+
 ## 10/11/2026 — J.7 rodada 3, crash dos testes no Windows e a cauda da edição no tipo
 - Rodada 3 no Predator (`docs/validacao/G05A-aceite-predator-rodada3.md`): sem divergência; ocorrência 82, replicação
   156 e desfazer 91 ms (p95) dentro; edição no tipo com mediana 83 e p95 100,04 ms (a cauda de ~20% sobre a mediana).

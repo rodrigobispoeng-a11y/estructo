@@ -296,6 +296,7 @@ class Vista3D(QWidget):
         self.interator = None
         self.fechada = False
         self._quadro_pendente = False      # J.7: um quadro por volta do laço de eventos
+        self._suja_escondida = False       # J.7: mudou enquanto escondida; desenha ao aparecer
         if self.na_tela:
             import vtkmodules.qt
             vtkmodules.qt.PyQtImpl = "PySide6"
@@ -1158,10 +1159,26 @@ class Vista3D(QWidget):
         self._rotular_corte()
         if self.fechada:
             return
+        if self.escondida():
+            # J.7 (latência do G05A): vista na tela mas escondida (atrás de outra aba, por exemplo a Estrutura 3D com
+            # o modelador aberto) não refaz lotes nem desenha; a cena fica em dia e o quadro sai quando ela aparece
+            self._suja_escondida = True
+            return
         self.renderer.atualizar()
         if not self._quadro_pendente:
             self._quadro_pendente = True
             QTimer.singleShot(0, self._desenhar_quadro_pendente)
+
+    def escondida(self) -> bool:
+        """Vista na tela (OpenGL) que o usuário não vê: janela fechada ou minimizada, ou atrás de outra aba. A vista
+        fora da tela (sem OpenGL: testes, captura) nunca conta como escondida."""
+        return self.na_tela and not self.isVisible()
+
+    def showEvent(self, evento) -> None:
+        super().showEvent(evento)
+        if self._suja_escondida:
+            self._suja_escondida = False
+            self.desenhar()
 
     def _desenhar_quadro_pendente(self) -> None:
         import shiboken6

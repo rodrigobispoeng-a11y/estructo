@@ -282,21 +282,28 @@ def _celulas(c: tuple, z0: float, z1: float) -> tuple[tuple[int, int, int], ...]
 
 def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
     todos = fechar_cantos(prismas)
-    caixas = {p.id: _caixa(p) for p in todos}
+    alvos = todos if somente is None else [p for p in todos if p.elemento_id in somente]
+    cortadores = [q for q in todos if q.tipo in ("Pilar", "Viga")]       # só pilar e viga recortam alguém
+    caixas = {p.id: _caixa(p) for p in alvos}
+    if somente is not None and alvos:
+        # J.7 (latência do G05A): na edição, só entram no índice os cortadores que tocam a caixa dos alvos em planta
+        # (_caixas_tocam é estrita: quem não toca a união não toca nenhum alvo)
+        uniao = (min(c[0] for c in caixas.values()), min(c[1] for c in caixas.values()),
+                 max(c[2] for c in caixas.values()), max(c[3] for c in caixas.values()))
+        cortadores = [q for q in cortadores if _caixas_tocam(uniao, _caixa(q))]
+    for q in cortadores:
+        caixas.setdefault(q.id, _caixa(q))
     indice: dict[tuple[int, int], list[Prisma]] = {}
 
     def celulas(c, p):
         # J.7: o índice também separa por cota (CELULA_Z), senão cada célula junta as ocorrências todas do tipo
         return _celulas(c, p.z0, p.z1)
 
-    for q in todos:
-        if q.tipo in ("Pilar", "Viga"):          # só pilar e viga recortam alguém
-            for cel in celulas(caixas[q.id], q):
-                indice.setdefault(cel, []).append(q)
+    for q in cortadores:
+        for cel in celulas(caixas[q.id], q):
+            indice.setdefault(cel, []).append(q)
     saida: dict[str, list[Prisma]] = {}
-    for p in todos:
-        if somente is not None and p.elemento_id not in somente:
-            continue
+    for p in alvos:
         vistos: dict[str, Prisma] = {}
         for cel in celulas(caixas[p.id], p):
             for q in indice.get(cel, ()):

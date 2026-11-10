@@ -13,7 +13,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   e a barra avisa. Dois testes antigos passaram a levar a V1 (ou uma abertura) na seleção; os oráculos não mudaram.
 - Fechar a poligonal (00h11): os vértices já clicados da Viga, do Fechamento de bordo, da Abertura, do contorno da
   Laje, da Linha e da Polilinha dão snap (inclusive o primeiro); com três pontos ou mais, C liga o último ao primeiro
-  e conclui. Testes: `tests/test_fechar_poligonal.py`.
+  e conclui. Na Viga, como o domínio não aceita viga em anel, o trecho de fechamento vira uma viga própria (do
+  último ao primeiro ponto). Testes: `tests/test_fechar_poligonal.py`.
 - Lista do revisor (menores, para depois): seleção mista de pilar poligonal e retangular trava b e h dos dois;
   Forma Retangular com polígonos diferentes por planta pode deixar plantas poligonais; copiar só a laje presa ainda
   é aceito (a cópia fica com as vigas do contorno originais).

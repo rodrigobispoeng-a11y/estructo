@@ -57,3 +57,43 @@ def test_c_fecha_a_linha_e_a_polilinha(qtbot):
     assert planta.linhas_temporarias[-1] == ((60.0, 2.0), (60.0, 0.0)) and planta.cliques_forma == []
     assert len(planta.linhas_temporarias) == 7
     _fechar(qtbot, janela)
+
+
+def test_c_na_viga_fecha_com_uma_viga_de_fechamento(qtbot):
+    """Revisor M1: o domínio não aceita viga em anel; o C lança a viga aberta e a viga do último ao primeiro ponto."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    n = len(tipo.vigas)
+    janela.iniciar_comando("modelagem.viga")
+    for p in ((40.0, 40.0), (44.0, 40.0), (44.0, 43.0)):
+        planta.ponto_escolhido(p)
+    qtbot.keyClick(planta.canvas, Qt.Key.Key_C)
+    assert len(tipo.vigas) == n + 2
+    assert tipo.vigas[-2].pontos == [(40.0, 40.0), (44.0, 40.0), (44.0, 43.0)]
+    assert tipo.vigas[-1].pontos == [(44.0, 43.0), (40.0, 40.0)]
+    _fechar(qtbot, janela)
+
+
+def test_clicar_no_primeiro_e_c_nao_repete_o_ponto(qtbot):
+    """Revisor m1: com o primeiro vértice clicado de novo, o C só conclui (sem trecho de comprimento zero)."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    janela.iniciar_bordo()
+    for p in ((30.0, 40.0), (34.0, 40.0), (34.0, 43.0), (30.0, 40.0)):
+        planta.ponto_escolhido(p)
+    qtbot.keyClick(planta.canvas, Qt.Key.Key_C)
+    assert tipo.bordos[0].pontos == [(30.0, 40.0), (34.0, 40.0), (34.0, 43.0), (30.0, 40.0)]
+    janela.registro.executar("desenho.linha")
+    for p in ((50.0, 0.0), (52.0, 0.0), (52.0, 2.0), (50.0, 0.0)):
+        planta.ponto_escolhido(p)
+    qtbot.keyClick(planta.canvas, Qt.Key.Key_C)
+    assert all(a != b for a, b in planta.linhas_temporarias) and len(planta.linhas_temporarias) == 3
+    _fechar(qtbot, janela)
+
+
+def test_c_fecha_o_contorno_da_laje(qtbot):
+    janela, planta, ed, tipo = _janela(qtbot)
+    janela.iniciar_comando("modelagem.laje")
+    for p in ((60.0, 60.0), (64.0, 60.0), (64.0, 63.0)):
+        planta.ponto_escolhido(p)
+    qtbot.keyClick(planta.canvas, Qt.Key.Key_C)
+    assert planta.vazio_escolhido == [(60.0, 60.0), (64.0, 60.0), (64.0, 63.0)] and planta.fase_laje == "titulo"
+    _fechar(qtbot, janela)

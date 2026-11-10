@@ -1827,8 +1827,9 @@ class VistaPlanta(QWidget):
         andamento = self.pontos_em_andamento()
         if not andamento:
             return self.referencias
-        chave = (id(self.referencias), tuple(andamento))
-        if self._cache_andamento[0] != chave:
+        chave = (self.referencias, tuple(andamento))
+        if self._cache_andamento[0] is None or self._cache_andamento[0][0] is not chave[0] \
+                or self._cache_andamento[0][1] != chave[1]:
             ref = self.referencias
             segs = [(andamento[i], andamento[i + 1]) for i in range(len(andamento) - 1)]
             self._cache_andamento = (chave, sn.referencias(list(ref.pontos) + andamento, list(ref.segmentos) + segs))
@@ -1839,16 +1840,34 @@ class VistaPlanta(QWidget):
         pontos = self.pontos_em_andamento()
         if len(pontos) < 3:
             return False
-        if self.comando in ("viga", "bordo"):
-            self.pontos_viga.append(tuple(self.pontos_viga[0]))
+        primeiro, ultimo = tuple(pontos[0]), tuple(pontos[-1])
+        ja_fechada = math.dist(primeiro, ultimo) <= 1e-9
+        if ja_fechada:          # revisor m1: já clicou no primeiro; só conclui
+            pontos = pontos[:-1]
+            if self.comando in ("viga", "bordo", "abertura", "laje"):
+                self.pontos_viga.pop()
+            else:
+                self.cliques_forma.pop()
+            if len(pontos) < 3:
+                return False
+            ultimo = tuple(pontos[-1])
+        if self.comando == "bordo":
+            self.pontos_viga.append(primeiro)
+            return self.concluir_viga()
+        if self.comando == "viga":
+            # revisor M1: o domínio não aceita viga em anel; o trecho de fechamento vira uma viga própria
+            if not self.concluir_viga():
+                return False
+            self.pontos_viga = [ultimo, primeiro]
             return self.concluir_viga()
         if self.comando == "abertura":
             return self.concluir_viga()                 # a abertura já é um polígono fechado
         if self.comando == "laje":
             return self.confirmar_vazio()
-        self.linhas_temporarias.append((tuple(pontos[-1]), tuple(pontos[0])))     # linha e polilinha
-        self.referencias = self._referencias_com_linhas()
-        self.redesenhar_linhas()
+        if not ja_fechada:                              # linha e polilinha: o trecho do último ao primeiro
+            self.linhas_temporarias.append((ultimo, primeiro))
+            self.referencias = self._referencias_com_linhas()
+            self.redesenhar_linhas()
         self.cliques_forma, self.base = [], None
         self._atualizar_marcador()
         return True

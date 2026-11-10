@@ -16,7 +16,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Testes: `tests/test_abertura_bordo_forma.py` (cantos do retângulo e raio de 0,3 m à mão, desfazer, bordo fechado com
   4 lados). Captura `docs/capturas/J-abertura-forma.png` (abertura retangular feita e prévia da circular).
 - A abertura circular fica gravada como polígono: o "circular" não é guardado como tipo (para a forma e o IFC, o
-  polígono de 72 lados difere do círculo em menos de 0,1 % da área).
+  polígono de 72 lados tem cerca de 0,13 % de área a menos que o círculo).
 
 ## 10/11/2026 — Estender (stretch)
 - Pedido das 00h00: com a seleção feita pela caixa da direita para a esquerda, Estender (F12, S ou EST + Enter, ou
@@ -35,7 +35,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   mesmo com a caixa só na borda da seção). A caixa vale só para a seleção que ela fez (outra seleção, Ctrl+caixa ou
   repetir o comando pedem outra caixa). A prévia usa a mesma tolerância do domínio. Testes novos: pilar fora da
   caixa, pilar cruzado na borda, furo, abertura, bordo, laje só com título; os dois cliques abrem o painel de
-  Propriedades.
+  Propriedades. Rodada 2 aprovada; o menor dela (viga apoiada no pilar movido mas fora da seleção) também foi
+  tratado: as vigas e bordos da planta com ponta na seção do pilar que anda vão junto.
 - Ajuste de testes de tela: o clique em (7; 12) no eixo C caía no título da L7, que agora escolhe a laje; o teste
   clica em x = 9. O clique no furo da L6 foi para (6,65; 3,0), longe do título e da marca de nível.
 

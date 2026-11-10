@@ -329,7 +329,8 @@ def _cruza_caixa(poligono, caixa) -> bool:
 def estender(edificio, ids: Iterable[str], caixa, dx: float, dy: float, pavimento_id: str = "") -> Diferenca:
     """Estender (stretch, pedido de 10/11/2026 00h00): `ids` é a seleção feita pela caixa de cruzamento `caixa`
     (xmin, ymin, xmax, ymax, m) na planta `pavimento_id`. O pilar cuja seção (nesta planta) cruza a caixa anda
-    inteiro, e as pontas de viga e de bordo dentro da seção dele andam junto (o apoio não se solta). Nas vigas, lajes
+    inteiro, e as pontas de viga e de bordo da planta dentro da seção dele andam junto, mesmo fora da seleção (o
+    apoio não se solta). Nas vigas, lajes
     (contorno e furos), aberturas, bordos, eixos e desenhos andam os vértices dentro da caixa (todos dentro: o elemento
     anda inteiro). Elemento da seleção que não cruza a caixa fica. Recusa trecho sem comprimento ou polígono inválido."""
     from estructo.geometria.solidos import contorno_do_pilar
@@ -354,6 +355,11 @@ def estender(edificio, ids: Iterable[str], caixa, dx: float, dy: float, paviment
         return [(x + dx, y + dy) if _na_caixa((x, y), caixa) or (com_pilares and no_pilar((x, y))) else (x, y)
                 for x, y in pontos]
 
+    if secoes:                                          # revisão: viga ou bordo apoiado num pilar que anda, mesmo
+        pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)   # fora da seleção, vai junto
+        for x in (*(pav.vigas if pav else ()), *(pav.bordos if pav else ())):
+            if x.id not in ids and any(no_pilar(q) for q in x.pontos):
+                ids.append(x.id)
     alterados = []
     for ident in ids:
         tipo, pav_id, _, obj = localizar(edificio, ident)

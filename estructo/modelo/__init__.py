@@ -22,6 +22,7 @@ from estructo.modelo.elementos import Abertura, DesenhoPlanta, Eixo, FechamentoB
 from estructo.modelo.titulos import PadraoTitulo, padroes_iniciais
 from estructo.vistas import ModeloVista, modelos_iniciais, validar_modelos
 from estructo.estilo3d import EstiloVisualizacao
+from estructo.estilo_planta import EstiloPlanta
 from estructo.criterios import POR_CHAVE as POR_CHAVE_CRITERIO
 from estructo.funcionalidades import OBRIGATORIAS as FUNCIONALIDADES_OBRIGATORIAS
 from estructo.funcionalidades import PADRAO_PROJETO_NOVO as PADRAO_FUNCIONALIDADES
@@ -423,6 +424,8 @@ class Projeto:
     criterios_pranchas: CriteriosPranchas = field(default_factory=CriteriosPranchas)
     # estilo de visualização do 3D (I.6c/I.6d, VIS-06 e VIS-07): cor e transparência por tipo, seção cortada
     estilo_3d: EstiloVisualizacao = field(default_factory=EstiloVisualizacao)
+    # estilos do desenho da planta (10/11/2026, Central de estilos do modelador): por ora os eixos de locação
+    estilo_planta: EstiloPlanta = field(default_factory=EstiloPlanta)
     revisao: int = 0
     id: str = field(default_factory=novo_id)
 
@@ -489,6 +492,10 @@ def validar(projeto: Projeto) -> list[Problema]:
         p.append(Problema(ERRO, "estilo_3d", "Estilo de visualização 3D inválido."))
     else:
         p.extend(Problema(ERRO, "estilo_3d", m) for m in projeto.estilo_3d.validar())
+    if not isinstance(projeto.estilo_planta, EstiloPlanta):
+        p.append(Problema(ERRO, "estilo_planta", "Estilo da planta inválido."))
+    else:
+        p.extend(Problema(ERRO, "estilo_planta", f"Estilos da planta: {m}") for m in projeto.estilo_planta.validar())
     if projeto.norma not in PERFIS_NORMA:
         p.append(Problema(ERRO, "norma", f"Norma desconhecida: {projeto.norma}."))
     for nome in ("norte", "origem_x", "origem_y", "cota_referencia"):

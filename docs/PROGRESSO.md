@@ -6,6 +6,33 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — estilos da planta (eixos) e plano da Central de estilos do modelador
+- Pedido das 05h11: critérios para a letra da bolha do eixo, o tipo e a cor das linhas, e o plano de uma central de
+  estilos do modelador. `Projeto.estilo_planta` (`estructo/estilo_planta.py`, sem Qt): altura da letra e raio da bolha,
+  tipo de linha (traço-ponto, tracejada, contínua, pontilhada, traço-dois-pontos), espessura impressa e cor (vazia =
+  cor do tema), tudo em mm de papel. Vai no arquivo (arquivos antigos ficam com o padrão) e passa pela validação.
+- Janela Estilos da planta (Ferramentas › Modelos de desenho), pela pilha das configurações. A linha do eixo passa a
+  ter espessura e traços em mm de papel (seguem a escala, como no papel impresso).
+- Plano da central: `docs/interface/CENTRAL-ESTILOS-MODELADOR.md` (textos, linhas por categoria, eixos, estilos de
+  vista, 3D e camadas DXF; ordem proposta).
+- Testes: `tests/test_estilo_planta.py` (raio da bolha 6 mm a 1:50 = 0,30 m; altura do texto na razão 6/3;
+  tracejada 4 + 2 mm = 8 e 4 larguras de 0,5 mm; desfazer volta ao padrão).
+
+## 10/11/2026 — nota com margem e estilos, título da planta, nuvem de revisão, chamada e tag
+- Pedidos das 04h59 a 05h01. Nota: margem do texto à caixa (o QTextDocument tinha 4 px próprios, retirados), fonte,
+  negrito, itálico, estilo da borda (contínua, tracejada, pontilhada, traço-ponto, sem borda) e espessura em mm de papel.
+- Título da planta (Desenho › Anotações): linha de 8 mm com "PLANTA DE FÔRMAS DO PAVIMENTO <NOME>" (editável) e,
+  logo abaixo, "ESCALA 1/xx" em 4 mm, refeita a cada troca de escala da vista.
+- Grupo Chamadas (aba Desenho): nuvem de revisão (dois cantos, arcos para fora, número da revisão em vermelho de 5 mm
+  no meio); texto com chamada de uma ou mais linhas (ponta: seta cheia, seta vazada, círculo ou ponto; patamar
+  horizontal no texto); tag com chamada (círculo, slot ou retângulo em volta do texto; a linha para na borda da forma).
+  Os dois pontos da nuvem, da chamada e da tag são grips. Tudo editável no painel Propriedades.
+- Também nesta leva (commits anteriores): viga solta volta a ser lançada e fica como erro grave C-04 na consistência;
+  botão Medir distância em Ferramentas; grips na seta de inclinação e nas pontas dos eixos.
+- Testes: `tests/test_chamadas_planta.py` (alturas 8/4 mm, ESCALA 1/50 → 1/100, margem 3 mm a 1:50 = 0,30 m, borda,
+  flecha dos arcos 0,45 × corda à mão, as quatro pontas, as três formas, borda da forma por bissecção, grips,
+  validação). Captura `docs/capturas/chamadas-nuvem-titulo.png`.
+
 ## 10/11/2026 — barra flutuante de edição na vista 3D
 - Pedido das 04h54: botões com ícone numa barra flutuante embaixo da vista 3D, com as edições que valem no modelo.
   A barra fica no meio, 14 px acima da borda, e acompanha o redimensionamento; é uma janela nativa própria para ficar

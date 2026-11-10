@@ -322,8 +322,12 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
         novas = []
         for k, ((a, b), faixa) in enumerate(zip(trechos, faixas)):
             u_ini, u_fim = _unitario(b, a), _unitario(a, b)        # para fora, no início e no fim do trecho
-            # vértice da própria polilinha: as faixas já vêm em esquadria (10/11/2026), sem esticar
-            ini = fim = 0.0
+            # vértice da própria polilinha: em esquadria (10/11/2026; lado comum com o vizinho) não estica;
+            # faixas retangulares (sem esquadria) esticam até a face de fora do vizinho, como antes
+            ini = (_alcance(faixas[k - 1], a, u_ini, _unitario(*trechos[k - 1]))
+                   if k > 0 and not _lado_comum(faixas[k - 1], faixa) else 0.0)
+            fim = (_alcance(faixas[k + 1], b, u_fim, _unitario(*trechos[k + 1]))
+                   if k + 1 < len(faixas) and not _lado_comum(faixa, faixas[k + 1]) else 0.0)
             for outro, eixo2, faixas2, _a2 in vigas:
                 if outro == ident or not _tocam(originais[outro], originais[ident]):
                     continue
@@ -394,6 +398,11 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
         if aneis:
             saida[ident] = tuple(aneis)
     return saida
+
+
+def _lado_comum(f1, f2) -> bool:
+    """Duas faixas com dois vértices em comum (vértice da polilinha em esquadria)."""
+    return len({(round(x, 9), round(y, 9)) for x, y in f1} & {(round(x, 9), round(y, 9)) for x, y in f2}) >= 2
 
 
 def _caixa_de(contornos) -> tuple[float, float, float, float]:

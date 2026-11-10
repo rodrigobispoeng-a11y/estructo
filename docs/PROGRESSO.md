@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — viga poligonal em esquadria e distâncias em cm no modelador
+- Viga poligonal (00h16): `solidos.faixas_da_polilinha` faz os trechos se encontrarem em esquadria nos vértices (as
+  faces do mesmo lado na interseção das paralelas ao eixo); a planta e o 3D usam essas faixas e não esticam mais os
+  trechos da mesma viga (sumiram as pontas em X e o entalhe). Ângulo muito fechado (esquadria maior que 4 × b) ou
+  trecho curto: retângulo simples, como antes. Oráculos: área = comprimento do eixo × b; o L de 20 cm dá o hexágono
+  calculado à mão. Mudança de especificação pedida pelo Eng. Rodrigo: os centroides dos prismas do L em
+  `test_cena3d.py` foram recalculados à mão para o trapézio (cálculo no próprio teste).
+- Distâncias digitadas e coordenadas (00h15): nova grandeza `coordenada`, em cm nos perfis TQS e SI (interno em m).
+  Valem na entrada da planta, na barra de coordenadas, no Converter elementos e na Malha de eixos (espaçamentos em
+  cm). Os testes que digitavam em metros passaram a digitar em cm (mesmos pontos esperados).
+
 ## 10/11/2026 — pedidos da madrugada: pilar poligonal, laje presa às vigas, fechar a poligonal
 - Pilar poligonal (00h02): b e h ficam vazios e travados no painel; escolher Forma Retangular volta ao b × h.
 - Laje de contorno por vigas ou bordos (00h00): não se move, gira nem espelha (apagando os originais) sozinha.

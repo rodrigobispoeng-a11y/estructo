@@ -100,10 +100,17 @@ def test_viga_um_prisma_por_trecho_e_ocorrencia():
     # trecho (0,0)→(4,0), b = 0,14 no eixo: x 0..4, y −0,07..0,07 → área 0,56, centroide (2; 0)
     # topo = 3,00 − 0,10 = 2,90; fundo = 2,90 − 0,50 = 2,40; volume = 0,56 × 0,50 = 0,28
     assert t1.area_base == pytest.approx(0.56, **APROX)
-    assert t1.centroide == pytest.approx((2.0, 0.0, 2.65), **APROX)
+    # 10/11/2026 (pedido de 00h16, vértice em esquadria): o trecho é o trapézio (0;−0,07) (4,07;−0,07) (3,93;0,07)
+    # (0;0,07), mesma área 0,56. Centroide à mão: retângulo 3,93 × 0,14 (A = 0,5502, x = 1,965, y = 0) + triângulo
+    # (3,93;−0,07) (4,07;−0,07) (3,93;0,07) (A = 0,0098, x = 11,93/3, y = −0,07/3):
+    # x = (0,5502 × 1,965 + 0,0098 × 3,976667) / 0,56 = 2,000204; y = 0,0098 × (−0,023333) / 0,56 = −0,000408
+    assert t1.centroide == pytest.approx((2.000204167, -0.000408333, 2.65), **APROX)
     assert t1.volume == pytest.approx(0.28, **APROX)
     # trecho (4,0)→(4,3): x 3,93..4,07, área 0,42, centroide (4; 1,5)
-    assert prismas[1].centroide[:2] == pytest.approx((4.0, 1.5), **APROX)
+    # 10/11/2026 (esquadria): (4,07;−0,07) (4,07;3) (3,93;3) (3,93;0,07). À mão: retângulo 0,14 × 2,93 (A = 0,4102,
+    # c = (4; 1,535)) + triângulo (3,93;0,07) (4,07;−0,07) (4,07;0,07) (A = 0,0098, c = (12,07/3; 0,07/3)):
+    # x = (0,4102 × 4 + 0,0098 × 4,023333) / 0,42 = 4,000544; y = (0,4102 × 1,535 + 0,0098 × 0,023333) / 0,42 = 1,499728
+    assert prismas[1].centroide[:2] == pytest.approx((4.000544444, 1.499727778), **APROX)
     # segunda ocorrência do tipo: cota 3 + 2,88 = 5,88; topo 5,78
     assert prismas[2].z1 == pytest.approx(5.78, **APROX)
 

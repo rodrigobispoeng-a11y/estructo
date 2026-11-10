@@ -74,10 +74,16 @@ def _vizinhos(prismas, alterados) -> set[str]:
         x0, y0, x1, y1 = _caixa(q)
         caixas.append(((x0 - 1e-3, y0 - 1e-3, x1 + 1e-3, y1 + 1e-3), q.z0, q.z1, q.elemento_id))
     saida = {c[3] for c in caixas}
+    if not caixas:
+        return saida
+    uniao = (min(c[0][0] for c in caixas), min(c[0][1] for c in caixas),     # J.7: descarta antes o que está longe
+             max(c[0][2] for c in caixas), max(c[0][3] for c in caixas))
     for p in prismas:
         if p.elemento_id in saida:
             continue
         cp = _caixa(p)
+        if not _caixas_tocam(uniao, cp):
+            continue
         if any(_caixas_tocam(c, cp) and z0 <= p.z1 + TOL_Z and p.z0 <= z1 + TOL_Z for c, z0, z1, _ in caixas):
             saida.add(p.elemento_id)
     return saida
@@ -266,6 +272,14 @@ def recortar_encontros(prismas: Iterable[Prisma], somente: set[str] | None = Non
     return {k: list(v) for k, v in saida.items()}
 
 
+@functools.lru_cache(maxsize=50000)
+def _celulas(c: tuple, z0: float, z1: float) -> tuple[tuple[int, int, int], ...]:
+    """Células do índice espacial de `_recortar_encontros` (planta em CELULA, cota em CELULA_Z), guardadas."""
+    return tuple((i, j, k) for k in range(int(z0 // CELULA_Z), int(z1 // CELULA_Z) + 1)
+                 for i in range(int(c[0] // CELULA), int(c[2] // CELULA) + 1)
+                 for j in range(int(c[1] // CELULA), int(c[3] // CELULA) + 1))
+
+
 def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
     todos = fechar_cantos(prismas)
     caixas = {p.id: _caixa(p) for p in todos}
@@ -273,10 +287,7 @@ def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
 
     def celulas(c, p):
         # J.7: o índice também separa por cota (CELULA_Z), senão cada célula junta as ocorrências todas do tipo
-        for k in range(int(p.z0 // CELULA_Z), int(p.z1 // CELULA_Z) + 1):
-            for i in range(int(c[0] // CELULA), int(c[2] // CELULA) + 1):
-                for j in range(int(c[1] // CELULA), int(c[3] // CELULA) + 1):
-                    yield i, j, k
+        return _celulas(c, p.z0, p.z1)
 
     for q in todos:
         if q.tipo in ("Pilar", "Viga"):          # só pilar e viga recortam alguém

@@ -856,8 +856,11 @@ class Vista3D(QWidget):
         elemento, na primeira ocorrência do pavimento; o clique no marcador escolhe o elemento."""
         edificio = self.cena.edificio
         cotas = {p.id: p.cota for p in edificio.pavimentos} if edificio is not None else {}
-        self.marcadores = [(m, (m.ponto[0], m.ponto[1], cotas[m.pavimento_id] + 0.10))
-                           for m in marcadores if m.pavimento_id in cotas]
+        novos = [(m, (m.ponto[0], m.ponto[1], cotas[m.pavimento_id] + 0.10))
+                 for m in marcadores if m.pavimento_id in cotas]
+        if novos == self.marcadores and len(self._atores_marcadores) == len(novos):
+            return                          # J.7: os mesmos marcadores; os atores ficam
+        self.marcadores = novos
         self._desenhar_marcadores()
         self.desenhar()
 
@@ -1155,8 +1158,6 @@ class Vista3D(QWidget):
         if self.fechada:
             return
         self.renderer.atualizar()
-        if self.renderer.janela is not None:
-            self.renderer.ren.ResetCameraClippingRange()
         if not self._quadro_pendente:
             self._quadro_pendente = True
             QTimer.singleShot(0, self._desenhar_quadro_pendente)

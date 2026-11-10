@@ -483,6 +483,13 @@ def _problemas_de_cortes(cortes, base: str, onde: str, tipos, outros_titulos=fro
 
 def validar(projeto: Projeto) -> list[Problema]:
     """Problemas do projeto. ERRO deixa o projeto incompleto; AVISO só informa."""
+    from estructo.modelo import consistencia_planta as cp
+    memo = cp.memo_atual()
+    with cp.memorizado({} if memo is None else memo):   # J.7: a mesma consistência é pedida mais de uma vez aqui
+        return _validar(projeto)
+
+
+def _validar(projeto: Projeto) -> list[Problema]:
     p: list[Problema] = []
     if not projeto.obra.nome.strip():
         p.append(Problema(ERRO, "obra.nome", "Nome da obra não informado."))

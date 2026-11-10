@@ -12,6 +12,7 @@ Regras (erros: impedem o processamento e recusam o comando que os cria):
 Tolerância TOL_CONTATO = 1 mm (hipótese, D-48): encostar a menos de 1 mm conta como contato."""
 from __future__ import annotations
 
+import functools
 import math
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -33,9 +34,15 @@ def _secoes(edificio, pav) -> dict[str, tuple]:
             sec = contorno_do_pilar(p, lance)
         except (TypeError, ValueError):
             continue
-        if len(sec) >= 3 and not pg.problemas_poligono(list(sec)):
+        if _secao_valida(tuple(tuple(q) for q in sec)):
             saida[p.id] = sec
     return saida
+
+
+@functools.lru_cache(maxsize=4096)
+def _secao_valida(sec: tuple) -> bool:
+    """Contorno simples com 3 vértices ou mais; guardado pela forma (J.7: cada regra pedia as seções de novo)."""
+    return len(sec) >= 3 and not pg.problemas_poligono(list(sec))
 
 
 def _distancia_poligonos(a, b) -> float:
@@ -329,6 +336,10 @@ def memorizado(memo: dict):
         yield memo
     finally:
         _MEMO = antes
+
+
+def memo_atual() -> dict | None:
+    return _MEMO
 
 
 def ocorrencias(edificio) -> list[Marcador]:

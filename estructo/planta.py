@@ -1132,6 +1132,11 @@ def area_em_comum(a: Sequence[Ponto], b: Sequence[Ponto]) -> float:
 
 def _area_em_comum(painel: Sequence[Ponto], laje: Sequence[Ponto]) -> bool:
     """A laje cobre alguma área do painel (só encostar na borda, como a laje do painel vizinho, não conta)."""
+    a, b = _caixa_contorno(tuple(painel)), _caixa_contorno(tuple(laje))
+    largura = min(a[2], b[2]) - max(a[0], b[0]) - 2e-6      # a caixa guardada tem 1e-6 de folga de cada lado
+    altura = min(a[3], b[3]) - max(a[1], b[1]) - 2e-6
+    if largura <= 0 or altura <= 0 or largura * altura <= 1e-6:
+        return False             # a área em comum não passa da das caixas (J.7)
     return area_em_comum(painel, laje) > 1e-6
 
 FOLGA_OCULTA = 0.005      # m: aresta de vizinho a até 5 mm da borda do que está por cima também fica escondida

@@ -6,6 +6,111 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — observações da revisão do J.15j
+
+- Unir troca a viga eliminada pela que fica também nas exceções H.3 de apoios das outras vigas (por ocorrência).
+- O teste do engaste ficou mais forte: só a ponta livre da V4 é engastada, e o engaste do encontro sai.
+- Ficam anotados:
+  - o furo não tem exceção por ocorrência no modelo, então a observação sobre a posição do furo não se aplica;
+  - no empate de numeração (ou com títulos sem número), a viga que fica depende da ordem interna da seleção;
+  - o número do título é o último grupo de algarismos ("V10-2" vale 2);
+  - a união pode criar apoio mútuo, que a consistência mostra como aviso.
+
+## 11/11/2026 — J.15k ajustar face
+
+- `comandos.ajustar_face(edificio, viga, ponto_viga, aresta)`: a face da viga mais perto do primeiro clique (pelas
+  faces do alinhamento e da excentricidade, mesma convenção de `faixa_viga`) vai para a reta da face de referência. A
+  viga inteira anda na normal do trecho clicado, sem mudar a largura, a excentricidade nem o comprimento. Recusa quando:
+  - a face de referência não é paralela ao trecho (até 1°, hipótese);
+  - a face já está alinhada;
+  - há exceção de eixo na ocorrência.
+- As cotas amarradas à viga ficam soltas onde estavam.
+- `planta.aresta_mais_proxima`: a face do elemento clicado é a aresta do contorno mais perto do segundo clique.
+- Vigas › Ajustar face: primeiro clique na viga, perto da face que anda; segundo clique no pilar ou noutra viga, perto
+  da face de referência. Ctrl+Z volta.
+- Testes com oráculo manual em `tests/test_pedidos_j15.py`:
+  - V1 para a face de baixo do P2: −2,5 cm;
+  - viga com alinhamento pela face superior: +30 cm;
+  - recusas.
+- Captura `docs/capturas/J15k-ajustar-face.png`: a V2 com a face de cima alinhada à do P6.
+
+## 11/11/2026 — correções da revisão do J.15h e do J.15i
+
+- B1: dividir ou unir mudam os vértices da viga, e a chave da cota paramétrica ("<id>|n<N>...") continuaria valendo num
+  ponto diferente: a ponta do fim viraria o corte. Agora as cotas amarradas às vigas mudadas ficam soltas onde estavam,
+  e o usuário amarra de novo pelo cadeado. O J.15j faz o mesmo, em vez de deixar a cota perdida.
+- Dividir: a laje contornada pela viga inteira ganha a parte nova no contorno.
+- Exceção H.3 no eixo ou nos engastes de uma ocorrência: dividir e unir recusam até a exceção sair (hipótese
+  conservadora).
+- Inverter o sentido devolve o título e a dimensão movidos à mão para a posição automática (Ctrl+Z devolve).
+- Ficam como estão, anotados:
+  - o clique de Dividir usa o eixo do modelo, não a ocorrência; com a recusa acima, os dois coincidem;
+  - um furo que atravessa o ponto do corte vai inteiro para o lado do seu centro, sem aviso.
+- Testes em `tests/test_pedidos_j15.py` (cota de 14 m continua de (0;0) a (14;0), recusas, título). O teste da volta
+  ao Selecionar ficou exato.
+
+## 11/11/2026 — J.15j unir vigas
+
+- `comandos.unir_vigas(edificio, id_a, id_b)`: duas vigas da mesma planta que se encontram pela ponta viram uma só;
+  sai a de maior numeração (último grupo de algarismos do título; empate, fica a primeira). O sentido da que fica é
+  mantido e a outra entra invertida se preciso. Encontro reto perde o vértice do meio; em L, o canto fica. Os furos da
+  eliminada passam para a que fica, com a posição no eixo unido; os engastes das pontas livres continuam e os do
+  encontro saem. As escolhas de apoio se somam, e as vigas apoiadas e as lajes contornadas pela eliminada passam para a
+  que fica, sem repetir. Vigas sem ponta comum são recusadas.
+- Hipótese: a seção, o DFS, o alinhamento e as cargas são os da que fica, sem aviso quando diferem. As cotas
+  paramétricas amarradas às duas ficam perdidas, porque o número de vértices muda (regra do J.12). O mesmo vale para a
+  viga dividida no J.15i.
+- Vigas › Unir age nas duas vigas escolhidas; com outra escolha, a barra avisa. Ctrl+Z separa de novo.
+- Testes com oráculo manual em `tests/test_pedidos_j15.py` (V4 + V1 em L com furos, engastes, apoios e laje; V1
+  dividida e unida de novo; recusas). Captura `docs/capturas/J15j-unir-vigas.png`.
+
+## 11/11/2026 — J.15i dividir viga
+
+- `comandos.dividir_viga(edificio, id, posicao, nome_novo)`: corta o eixo a `posicao` m do primeiro ponto (em
+  qualquer trecho da polilinha; corte num vértice não repete o vértice). A primeira parte fica com o ID e o título; a
+  segunda nasce com as mesmas propriedades e o próximo título livre. O engaste do fim vai com a parte nova. Os furos
+  depois do corte passam para ela, com a posição contada do corte. As escolhas de apoio valem para as duas partes, e
+  quem apoiava na viga inteira passa a apoiar também na nova. Corte fora das pontas é recusado.
+- Vigas › Dividir: clique na viga no ponto do corte (escolha da viga como no furo). O encontro das duas partes fica
+  indefinido (asterisco) até o usuário dizer quem apoia em quem. Ctrl+Z junta de novo.
+- Testes com oráculo manual em `tests/test_pedidos_j15.py` (V1 cortada a 7 m, V8 em polilinha, corte no vértice,
+  furos, engastes, planta). Captura `docs/capturas/J15i-dividir-viga.png`.
+
+## 11/11/2026 — J.15h inverter o sentido da viga
+
+- `Viga.titulo_invertido` e `comandos.inverter_vigas` (Vigas › Inverter o sentido, nas vigas escolhidas; de novo,
+  volta; Ctrl+Z desfaz). `planta.rotulo_da_viga(..., invertido)`: o título e a dimensão giram 180° (lidos do outro
+  lado). Eles começam na outra ponta e ficam junto da outra face.
+- Hipótese: só o desenho muda. O eixo, os engastes, as cargas e os furos não trocam de ponta, e o modelo analítico
+  não é afetado. Se o sentido também tiver que mudar o cálculo (numeração dos vãos), fica para a Fase K.
+- Testes com oráculo manual em `tests/test_pedidos_j15.py`. Captura `docs/capturas/J15h-viga-invertida.png` (a V1
+  invertida).
+
+## 11/11/2026 — J.15g3 alinhamento da cota pelo snap Sobre a linha
+
+- `estructo/geometria/snaps.py`: snap `SOBRE_A_LINHA` ("Sobre a linha"), o ponto mais perto do cursor sobre qualquer
+  segmento das referências, depois de Ponto, Interseção, Perpendicular e No eixo e antes do Ortogonal. A marca é a
+  ampulheta do "mais próximo".
+- Planta: só na posição final da cota (último clique das cotas linear, alinhada, angular e de arco; na contínua, só no
+  primeiro elo) o snap liga sozinho. As referências ganham as linhas de cota das cotas do pavimento, guardadas até o
+  próximo redesenho, e o clique sobre a linha da cota vizinha, de uma face ou de uma linha define o alinhamento.
+- Testes em `tests/test_pedidos_j15.py`: projeção à mão no snap, e a cota B alinhada pela linha da cota A
+  (y = −0,8). Captura `docs/capturas/J15g3-snap-sobre-a-linha.png`.
+
+## 11/11/2026 — J.15g4 texto da cota pequena vai para fora
+
+- `estructo/desenho/cotas.py`: na cota reta (linear e alinhada), quando a largura estimada do texto passa da distância
+  entre as linhas de chamada, o texto vai para fora. Ele fica depois da ponta a (esquerda ou de baixo) e embaixo da linha
+  de cota, que se prolonga até o fim dele, como na imagem do pedido. `GeometriaCota.texto_fora` indica o caso.
+- A largura sai de `largura_do_texto_mm`: proporções da Arial em relação à altura das maiúsculas (algarismo 0,78;
+  vírgula 0,39). `ParametrosCota.texto_mm` vem do estilo de cota.
+- Teste com oráculo manual (cotas de 5 e 20 cm a 1:50) em `tests/test_pedidos_j15.py`. Captura
+  `docs/capturas/J15g4-texto-da-cota-pequena.png`.
+- Fica de fora: cota de raio, diâmetro, angular e de arco continuam com o texto no meio.
+- Revisão: reprovado uma vez porque o critério usava só a medida. Agora usa o texto que aparece ("<>" trocado), o
+  bloco de várias linhas fica todo embaixo da linha, e o cadeado vai para o outro lado do texto quando ele está fora.
+  Para depois: a largura é estimada pela Arial (outra fonte, negrito e o " ?" da cota perdida não entram).
+
 ## 11/11/2026 — J.15g2 grips da cota
 
 - Cota escolhida sozinha: grips nos pontos medidos (onde estão agora, na paramétrica) e na posição da linha, pelo

@@ -6,6 +6,7 @@ import math
 import pytest
 from PySide6.QtCore import QPointF
 
+from estructo.modelo import Obra, Projeto
 from estructo.geometria.solidos import deslocamento_do_centroide, eixo_no_centroide
 from tests.test_cortes_edicao import _janela
 from tests.test_lancamento import janela_planta  # noqa: F401  (fixture)
@@ -478,3 +479,371 @@ def test_cadeado_da_cota_continua_troca_a_cadeia(qtbot):
     janela.alternar_cadeado_da_cota(elos[1].id)
     assert janela.alternar_cadeado_da_cota(elos[2].id)
     assert [bool(any(d.ancoras)) for d in elos] == [True, True, False]
+
+
+# ---- J.15g4: texto da cota pequena para fora (pedido de 11/11/2026 00h07) -------------------------------------------
+# Oráculo (manual), 1:50 (1 mm de papel = 0,05 m), texto com maiúsculas de 2 mm (Arial: algarismo = 0,556 em,
+# maiúscula = 0,716 em → 0,776, arredondado a 0,78 → 1,56 mm por algarismo):
+# - cota de 5 cm: "5" tem 1,56 mm = 0,078 m > 0,05 m entre as linhas → fora. Recuo = símbolo 1,5 + afastamento 0,8 =
+#   2,3 mm = 0,115 m; a linha vai de x = 0 a 0 − 0,115 − 0,078 = −0,193; o texto centrado em x = −0,115 − 0,039 =
+#   −0,154, embaixo da linha: y = −0,5 − (0,8 + 2) × 0,05 = −0,64.
+# - cota de 20 cm: "20" tem 3,12 mm = 0,156 m < 0,20 m → dentro, centrado em x = 0,1, acima: y = −0,5 + 0,04 = −0,46.
+
+
+def test_texto_da_cota_pequena_vai_para_fora():
+    from estructo.desenho import cotas as ct
+    mm = lambda v: v * 0.05                                      # noqa: E731
+    g = ct.geometria("Cota linear", [(0.0, 0.0), (0.05, 0.0), (0.02, -0.5)], ct.ParametrosCota(), mm, "horizontal")
+    assert g.texto == "5" and g.texto_fora
+    assert g.ponto_texto == pytest.approx((-0.154, -0.64))
+    assert ((0.0, -0.5), pytest.approx((-0.193, -0.5))) in [(tuple(a), b) for a, b in g.linhas]
+    g = ct.geometria("Cota linear", [(0.0, 0.0), (0.20, 0.0), (0.1, -0.5)], ct.ParametrosCota(), mm, "horizontal")
+    assert g.texto == "20" and not g.texto_fora
+    assert g.ponto_texto == pytest.approx((0.1, -0.46))
+    assert len(g.linhas) == 3                                    # linha de cota e duas de chamada, sem prolongamento
+
+
+def test_texto_proprio_e_varias_linhas_da_cota_pequena():
+    """Revisão J.15g4: o critério usa o texto que aparece. "<> cm" na cota de 20 cm: "20 cm" = 0,78 × 2 + 0,39 + 0,9 ×
+    2 = 3,75 × 2 mm = 7,5 mm = 0,375 m > 0,20 m → fora; a linha vai até 0 − 0,115 − 0,375 = −0,49. Duas linhas
+    ("A\\n<>") na cota de 5 cm: o bloco fica embaixo: y = −0,5 − (0,8 + 2 × (1 + 1,6)) × 0,05 = −0,80."""
+    from estructo.desenho import cotas as ct
+    mm = lambda v: v * 0.05                                      # noqa: E731
+    pts = [(0.0, 0.0), (0.20, 0.0), (0.1, -0.5)]
+    g = ct.geometria("Cota linear", pts, ct.ParametrosCota(), mm, "horizontal", "<> cm")
+    assert g.texto_fora and ((0.0, -0.5), pytest.approx((-0.49, -0.5))) in [(tuple(a), b) for a, b in g.linhas]
+    assert not ct.geometria("Cota linear", pts, ct.ParametrosCota(), mm, "horizontal").texto_fora
+    g = ct.geometria("Cota linear", [(0.0, 0.0), (0.05, 0.0), (0.02, -0.5)], ct.ParametrosCota(), mm, "horizontal",
+                     "A\n<>")
+    assert g.texto_fora and g.ponto_texto[1] == pytest.approx(-0.80)
+
+
+# ---- J.15g3: alinhamento da cota pelo snap Sobre a linha (pedido de 11/11/2026 01h58) -------------------------------
+
+
+def test_snap_sobre_a_linha():
+    """Oráculo (projeção à mão): segmento (0;0)–(4;0), cursor (1,3;0,04), raio 0,1 → (1,3;0); cursor (5;0,04) está a
+    1,0 da ponta → nada. Sem o tipo ligado, nada."""
+    from estructo.geometria import snaps as sn
+    refs = sn.referencias(segmentos=[((0.0, 0.0), (4.0, 0.0))])
+    s = sn.resolver((1.3, 0.04), refs, 0.1, None, {sn.SOBRE_A_LINHA})
+    assert s.tipo == sn.SOBRE_A_LINHA and s.ponto == pytest.approx((1.3, 0.0))
+    assert sn.resolver((5.0, 0.04), refs, 0.1, None, {sn.SOBRE_A_LINHA}) is None
+    assert sn.resolver((1.3, 0.04), refs, 0.1, None, set()) is None
+
+
+def test_posicao_da_cota_alinha_pela_linha_da_cota_vizinha(qtbot):
+    """Cota A do P1 com a linha em y = −0,8; cota B de (3;0) a (3,5;0): na posição final o cursor perto da linha da
+    cota A (y = −0,8 + 0,01) cai sobre ela, e a cota B fica com a linha em y = −0,8 (alinhada). Fora da posição (no
+    primeiro ponto), o snap Sobre a linha não vale."""
+    from tests.test_cortes_edicao import _janela
+    janela, planta, ed, tipo = _janela(qtbot)
+    janela.alternar_cota_parametrica(False)
+    janela.registro.executar("desenho.cota_linear")
+    for q in ((-0.1, -0.2), (0.1, -0.2), (0.0, -0.8)):
+        planta.ponto_escolhido(q)
+    planta.redesenhar()
+    janela.registro.executar("desenho.cota_linear")
+    assert not planta.na_posicao_da_cota()
+    planta.ponto_escolhido((3.0, 0.0))
+    planta.ponto_escolhido((3.5, 0.0))
+    assert planta.na_posicao_da_cota()
+    refs = planta._referencias_com_cotas(planta._referencias_do_cursor())
+    linha_a = ((-0.1, -0.8), (0.1, -0.8))
+    assert any(tuple(a) == pytest.approx(linha_a[0]) and tuple(b) == pytest.approx(linha_a[1])
+               for a, b in refs.segmentos)
+    from estructo.geometria import snaps as sn
+    s = sn.resolver((0.05, -0.79), refs, 0.05, None, {sn.SOBRE_A_LINHA})
+    assert s.tipo == sn.SOBRE_A_LINHA and s.ponto == pytest.approx((0.05, -0.8))
+    planta.ponto_escolhido(s.ponto)
+    b = tipo.desenhos[-1]
+    g = planta.geometria_da_cota(b.tipo, b.pontos, b.orientacao)
+    assert g.linhas[0][0][1] == pytest.approx(-0.8) and g.texto == "50"
+
+
+# ---- J.15h: inverter o sentido da viga gira o título 180° (pedido de 11/11/2026 02h01) ------------------------------
+# Oráculo (manual): eixo (0;0)→(10;0), faixa de 15 cm centrada (faces em y = ±0,075). Normal: texto a 0°, começa
+# 0,15 depois da ponta da esquerda e fica acima da face de cima → (0,15; 0,075), âncora "inicio". Invertido: texto a
+# 180° (lido do outro lado), começa 0,15 antes da ponta da direita, e o "acima" dele é −y → face de baixo: (9,85; −0,075).
+# Vertical (0;0)→(0;5) com faixa de 20 cm: normal a 90° em (−0,10; 0,15); invertido a −90°, começa 0,15 abaixo da ponta
+# de cima e o "acima" dele é +x: (0,10; 4,85).
+
+
+def test_rotulo_da_viga_invertido():
+    from estructo import planta as pl
+    faixa = ((0.0, -0.075), (10.0, -0.075), (10.0, 0.075), (0.0, 0.075))
+    pos, ang, anc = pl.rotulo_da_viga([(0, 0), (10, 0)], faixa)
+    assert pos == pytest.approx((0.15, 0.075)) and ang == pytest.approx(0.0) and anc == "inicio"
+    pos, ang, anc = pl.rotulo_da_viga([(0, 0), (10, 0)], faixa, invertido=True)
+    assert pos == pytest.approx((9.85, -0.075)) and abs(ang) == pytest.approx(180.0) and anc == "inicio"
+    vertical = ((-0.10, 0.0), (0.10, 0.0), (0.10, 5.0), (-0.10, 5.0))
+    pos, ang, _anc = pl.rotulo_da_viga([(0, 0), (0, 5)], vertical, invertido=True)
+    assert pos == pytest.approx((0.10, 4.85)) and ang == pytest.approx(-90.0)
+
+
+def test_comando_inverter_o_sentido_da_viga(qtbot):
+    """Vigas › Inverter o sentido com a V1 escolhida: o título gira 180° na planta; de novo, volta; Ctrl+Z desfaz."""
+    from tests.test_cortes_edicao import _janela
+    janela, planta, ed, tipo = _janela(qtbot)
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    fig = lambda: next(f for f in planta.figuras if f.elemento_id == v1.id)    # noqa: E731
+    antes = fig().angulo_rotulo
+    assert not janela.inverter_vigas()                     # nada escolhido: recusa
+    janela._selecionar_do_3d(frozenset({v1.id}))
+    assert janela.registro.implementado("vigas.inverter") and janela.inverter_vigas()
+    assert v1.titulo_invertido and abs(fig().angulo_rotulo - antes) == pytest.approx(180.0)
+    janela.pilha_desfazer.undo()
+    assert not v1.titulo_invertido and fig().angulo_rotulo == pytest.approx(antes)
+
+
+def test_dividir_viga_no_dominio():
+    """J.15i, oráculo manual: V1 (0;0)→(14;0) cortada a 7 m do início → V1 (0;0)→(7;0) e a nova (7;0)→(14;0) com o
+    próximo título livre (V9: o exemplo vai de V1 a V8). O furo a 10 m vai para a nova, a 10 − 7 = 3 m do corte;
+    o furo a 2 m fica. O engaste do fim vai com a parte nova; a V5 apoiada na V1 passa a apoiar também na nova."""
+    from estructo.modelo import FuroViga
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.comandos import Historico
+    from tests.test_cortes_edicao import edificio_exemplo
+    ed = edificio_exemplo()
+    tipo = next(p for p in ed.pavimentos if p.nome == "Tipo")
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    v5 = next(v for v in tipo.vigas if v.nome == "V5")
+    v1.engaste_inicio = v1.engaste_fim = True
+    v5.apoios = [v1.id]
+    tipo.furos_viga += [FuroViga("F1", viga_id=v1.id, posicao=2.0), FuroViga("F2", viga_id=v1.id, posicao=10.0)]
+    h = Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    h.executar(cm.dividir_viga(ed, v1.id, 7.0, "V9"))
+    nova = next(v for v in tipo.vigas if v.nome == "V9")
+    assert v1.pontos == [(0.0, 0.0), (7.0, 0.0)] and nova.pontos == [(7.0, 0.0), (14.0, 0.0)]
+    assert nova.id != v1.id and (nova.b, nova.h) == (v1.b, v1.h)
+    assert v1.engaste_inicio and not v1.engaste_fim and not nova.engaste_inicio and nova.engaste_fim
+    f1, f2 = tipo.furos_viga
+    assert (f1.viga_id, f1.posicao) == (v1.id, 2.0)
+    assert f2.viga_id == nova.id and f2.posicao == pytest.approx(3.0)
+    assert set(v5.apoios) == {v1.id, nova.id}
+    h.desfazer()
+    assert v1.pontos == [(0.0, 0.0), (14.0, 0.0)] and v1.engaste_fim and len(tipo.vigas) == 8
+    assert (f2.viga_id, f2.posicao) == (v1.id, 10.0) and v5.apoios == [v1.id]
+
+
+def test_dividir_viga_em_polilinha_e_fora_das_pontas():
+    """V8 (4,5;10,5)→(4,5;12)→(9,5;12)→(9,5;10,5), 1,5 + 5 + 1,5 m: corte a 4 m cai no 2º trecho, em (7;12)."""
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.comandos import ComandoRecusado, Historico
+    from tests.test_cortes_edicao import edificio_exemplo
+    ed = edificio_exemplo()
+    tipo = next(p for p in ed.pavimentos if p.nome == "Tipo")
+    v8 = next(v for v in tipo.vigas if v.nome == "V8")
+    for s in (0.0, 8.0, -1.0):
+        with pytest.raises(ComandoRecusado):
+            cm.dividir_viga(ed, v8.id, s, "V9")
+    Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed])).executar(cm.dividir_viga(ed, v8.id, 4.0, "V9"))
+    nova = tipo.vigas[-1]
+    assert v8.pontos == [(4.5, 10.5), (4.5, 12.0), (7.0, 12.0)]
+    assert nova.pontos == [(7.0, 12.0), (9.5, 12.0), (9.5, 10.5)]
+    # corte num vértice: o vértice não se repete
+    ed = edificio_exemplo()
+    tipo = next(p for p in ed.pavimentos if p.nome == "Tipo")
+    v8 = next(v for v in tipo.vigas if v.nome == "V8")
+    Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed])).executar(cm.dividir_viga(ed, v8.id, 1.5, "V9"))
+    assert v8.pontos == [(4.5, 10.5), (4.5, 12.0)] and tipo.vigas[-1].pontos == [(4.5, 12.0), (9.5, 12.0), (9.5, 10.5)]
+
+
+def test_comando_dividir_viga_na_planta(qtbot):
+    """Vigas › Dividir: clique na V1 em (7;0,03) corta ali; a nova é a V9; o encontro das duas fica indefinido (*);
+    o comando volta ao Selecionar; Ctrl+Z junta de novo."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    assert janela.registro.implementado("vigas.dividir")
+    janela.registro.executar("vigas.dividir")
+    assert planta.comando == "dividir_viga"
+    planta.ponto_escolhido((7.0, 0.03))
+    assert planta.comando is None                          # volta ao Selecionar
+    nova = next(v for v in tipo.vigas if v.nome == "V9")
+    assert v1.pontos[-1] == pytest.approx((7.0, 0.0)) and nova.pontos[0] == pytest.approx((7.0, 0.0))
+    fig = next(f for f in planta.figuras if f.elemento_id in (v1.id, nova.id) and f.marcas_apoio
+               and any(t == "indefinido" and p == pytest.approx((7.0, 0.0)) for t, p in f.marcas_apoio))
+    assert fig is not None
+    janela.pilha_desfazer.undo()
+    assert v1.pontos == [(0.0, 0.0), (14.0, 0.0)] and all(v.nome != "V9" for v in tipo.vigas)
+
+
+def _exemplo_tipo():
+    from tests.test_cortes_edicao import edificio_exemplo
+    ed = edificio_exemplo()
+    tipo = next(p for p in ed.pavimentos if p.nome == "Tipo")
+    return ed, tipo, {v.nome: v for v in tipo.vigas}
+
+
+def test_unir_vigas_em_l_fica_a_de_menor_numero():
+    """J.15j, oráculo manual: V4 (0;0)→(0;10,5) e V1 (0;0)→(14;0) se encontram no início das duas. Fica a V1 (número
+    menor), com o sentido dela: a V4 entra invertida antes → (0;10,5)→(0;0)→(14;0), canto mantido. Furo da V4 a 2 m
+    do (0;0) → 10,5 − 2 = 8,5 m no eixo unido, ponto (0;2); furo da V1 a 3 m → 10,5 + 3 = 13,5 m, ponto (3;0).
+    Engaste do fim da V4 em (0;10,5) vira o do início; o do encontro sai. Quem apoiava na V4 passa para a V1."""
+    from estructo.modelo import FuroViga
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.comandos import Historico
+    from estructo.modelo.elementos import ponto_na_viga
+    ed, tipo, v = _exemplo_tipo()
+    v1, v4, v2 = v["V1"], v["V4"], v["V2"]
+    v4.engaste_inicio, v4.engaste_fim = False, True        # só a ponta livre (0;10,5) engastada
+    v1.engaste_inicio, v1.engaste_fim = True, True          # o do encontro (0;0) sai
+    v2.apoios = [v4.id]
+    v2.excecoes = {f"{tipo.id}#2": {"apoios": [v4.id]}}       # revisor J.15j (obs. 3)
+    laje = tipo.lajes[0]
+    laje.vigas_contorno = [v1.id, v4.id]
+    tipo.furos_viga += [FuroViga("F1", viga_id=v4.id, posicao=2.0), FuroViga("F2", viga_id=v1.id, posicao=3.0)]
+    h = Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    h.executar(cm.unir_vigas(ed, v4.id, v1.id))
+    assert all(x.id != v4.id for x in tipo.vigas)
+    assert v1.pontos == [(0.0, 10.5), (0.0, 0.0), (14.0, 0.0)]
+    assert v1.engaste_inicio and v1.engaste_fim
+    f1, f2 = tipo.furos_viga
+    assert f1.viga_id == f2.viga_id == v1.id
+    assert (f1.posicao, f2.posicao) == pytest.approx((8.5, 13.5))
+    assert ponto_na_viga(v1, f1.posicao)[0] == pytest.approx((0.0, 2.0))
+    assert ponto_na_viga(v1, f2.posicao)[0] == pytest.approx((3.0, 0.0))
+    assert v2.apoios == [v1.id] and v2.excecoes[f"{tipo.id}#2"]["apoios"] == [v1.id]
+    assert laje.vigas_contorno == [v1.id]                  # sem repetir a V1
+    h.desfazer()
+    assert any(x.id == v4.id for x in tipo.vigas) and v1.pontos == [(0.0, 0.0), (14.0, 0.0)]
+    assert (f1.viga_id, f1.posicao) == (v4.id, 2.0) and v2.apoios == [v4.id]
+    assert laje.vigas_contorno == [v1.id, v4.id]
+
+
+def test_unir_vigas_alinhadas_tira_o_vertice_do_meio_e_recusa_sem_encontro():
+    """V1 dividida a 7 m (V1 e V9) e unida de novo: volta (0;0)→(14;0) sem o vértice (7;0); sai a V9 (maior número).
+    V1 e V2 (paralelas, sem ponta comum) são recusadas."""
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.comandos import ComandoRecusado, Historico
+    ed, tipo, v = _exemplo_tipo()
+    h = Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    h.executar(cm.dividir_viga(ed, v["V1"].id, 7.0, "V9"))
+    v9 = next(x for x in tipo.vigas if x.nome == "V9")
+    h.executar(cm.unir_vigas(ed, v9.id, v["V1"].id))
+    assert v["V1"].pontos == [(0.0, 0.0), (14.0, 0.0)] and all(x.nome != "V9" for x in tipo.vigas)
+    with pytest.raises(ComandoRecusado):
+        cm.unir_vigas(ed, v["V1"].id, v["V2"].id)
+    with pytest.raises(ComandoRecusado):
+        cm.unir_vigas(ed, v["V1"].id, v["V1"].id)
+
+
+def test_comando_unir_vigas_na_planta(qtbot):
+    """Vigas › Unir com V1 e V4 escolhidas: fica a V1 em L; uma só escolhida é recusada; Ctrl+Z separa."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    v = {x.nome: x for x in tipo.vigas}
+    assert janela.registro.implementado("vigas.unir")
+    janela._selecionar_do_3d(frozenset({v["V1"].id}))
+    assert not janela.unir_vigas()
+    janela._selecionar_do_3d(frozenset({v["V1"].id, v["V4"].id}))
+    assert janela.unir_vigas()
+    assert all(x.nome != "V4" for x in tipo.vigas) and len(v["V1"].pontos) == 3
+    assert any(f.elemento_id == v["V1"].id for f in planta.figuras)
+    janela.pilha_desfazer.undo()
+    assert any(x.nome == "V4" for x in tipo.vigas) and len(v["V1"].pontos) == 2
+
+
+def test_dividir_e_unir_soltam_a_cota_amarrada_na_viga():
+    """Revisor J.15i (B1), oráculo manual: cota alinhada amarrada ao eixo da V1 em n2e0 (0;0) e n2e1 (14;0) mede 14 m.
+    Dividida a 7 m, a V1 continua com 2 pontos e a chave n2e1 cairia no corte (7;0): a cota fica solta onde estava,
+    ainda (0;0)→(14;0). Unindo de novo, idem. A laje contornada pela V1 ganha a V9 no contorno."""
+    from estructo.modelo import DesenhoPlanta
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.comandos import Historico
+    from estructo.desenho.cotas import mapa_de_ancoras, pontos_da_cota
+    ed, tipo, v = _exemplo_tipo()
+    v1 = v["V1"]
+    cota = DesenhoPlanta("Cota alinhada", "CT1", pontos=[(0.0, 0.0), (14.0, 0.0), (7.0, -1.0)],
+                         ancoras=[f"{v1.id}|n2e0", f"{v1.id}|n2e1"])
+    tipo.desenhos.append(cota)
+    tipo.lajes[0].vigas_contorno = [v1.id]
+    medida = lambda: pontos_da_cota(cota, mapa_de_ancoras(ed, tipo))[0][:2]    # noqa: E731
+    assert medida() == [(0.0, 0.0), (14.0, 0.0)]
+    h = Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    h.executar(cm.dividir_viga(ed, v1.id, 7.0, "V9"))
+    v9 = next(x for x in tipo.vigas if x.nome == "V9")
+    assert cota.ancoras == [] and medida() == [(0.0, 0.0), (14.0, 0.0)]
+    assert tipo.lajes[0].vigas_contorno == [v1.id, v9.id]
+    h.desfazer()
+    assert cota.ancoras == [f"{v1.id}|n2e0", f"{v1.id}|n2e1"] and tipo.lajes[0].vigas_contorno == [v1.id]
+    h.executar(cm.dividir_viga(ed, v1.id, 7.0, "V9"))
+    v9 = next(x for x in tipo.vigas if x.nome == "V9")
+    cota.ancoras = [f"{v1.id}|n2e0", f"{v1.id}|n2e1"]          # amarrada de novo à V1 (0;0)→(7;0)
+    h.executar(cm.unir_vigas(ed, v1.id, v9.id))
+    assert cota.ancoras == [] and medida() == [(0.0, 0.0), (7.0, 0.0)]
+
+
+def test_dividir_e_unir_recusam_excecao_de_eixo():
+    """Revisor J.15i (obs. 2): exceção H.3 no eixo ou no engaste da ocorrência recusa dividir e unir."""
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.comandos import ComandoRecusado
+    ed, tipo, v = _exemplo_tipo()
+    v["V1"].excecoes = {f"{tipo.id}#2": {"engaste_fim": True}}
+    with pytest.raises(ComandoRecusado):
+        cm.dividir_viga(ed, v["V1"].id, 7.0, "V9")
+    with pytest.raises(ComandoRecusado):
+        cm.unir_vigas(ed, v["V1"].id, v["V4"].id)
+
+
+def test_inverter_volta_o_titulo_movido_ao_automatico():
+    """Revisor J.15h (obs. 5): o deslocamento do título não segue para a outra ponta; Ctrl+Z devolve."""
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.comandos import Historico
+    ed, tipo, v = _exemplo_tipo()
+    v["V1"].deslocamento_titulo = (1.0, 0.5)
+    h = Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    h.executar(cm.inverter_vigas(ed, [v["V1"].id]))
+    assert v["V1"].titulo_invertido and v["V1"].deslocamento_titulo is None
+    h.desfazer()
+    assert v["V1"].deslocamento_titulo == (1.0, 0.5)
+
+
+def test_ajustar_face_no_dominio():
+    """J.15k, oráculo manual. V1 (0;0)→(14;0), b = 15 cm pelo eixo: faces em y = −0,075 (direita do sentido) e
+    +0,075. Clique em (2;−0,05) escolhe a de baixo; face de referência y = −0,10 (P2 20×50 girado: y de −0,10 a
+    +0,10) → a viga anda −0,025: eixo em y = −0,025. Viga "Face superior" b = 0,20: faces em −0,20 e 0 do eixo; clique
+    em cima (y = +0,01, a face 0) com referência y = 0,30 → anda +0,30. Face inclinada (não paralela) e face já
+    alinhada recusam."""
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.comandos import ComandoRecusado, Historico
+    ed, tipo, v = _exemplo_tipo()
+    v1 = v["V1"]
+    h = Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    h.executar(cm.ajustar_face(ed, v1.id, (2.0, -0.05), ((4.25, -0.10), (4.75, -0.10))))
+    assert v1.pontos == [pytest.approx((0.0, -0.025)), pytest.approx((14.0, -0.025))]
+    h.desfazer()
+    assert v1.pontos == [(0.0, 0.0), (14.0, 0.0)]
+    v1.alinhamento, v1.b = "Face superior", 0.20
+    h.executar(cm.ajustar_face(ed, v1.id, (2.0, 0.01), ((0.0, 0.30), (1.0, 0.30))))
+    assert v1.pontos == [pytest.approx((0.0, 0.30)), pytest.approx((14.0, 0.30))]
+    with pytest.raises(ComandoRecusado):
+        cm.ajustar_face(ed, v1.id, (2.0, 0.31), ((4.25, -0.10), (4.25, 0.10)))     # face vertical
+    with pytest.raises(ComandoRecusado):
+        cm.ajustar_face(ed, v1.id, (2.0, 0.31), ((0.0, 0.30), (1.0, 0.30)))        # já alinhada
+
+
+def test_aresta_mais_proxima():
+    from estructo.planta import aresta_mais_proxima
+    quadrado = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+    assert aresta_mais_proxima([quadrado], (0.5, 0.1)) == ((0.0, 0.0), (1.0, 0.0))
+    assert aresta_mais_proxima([quadrado], (0.95, 0.5)) == ((1.0, 0.0), (1.0, 1.0))
+
+
+def test_comando_ajustar_face_na_planta(qtbot):
+    """Vigas › Ajustar face: clique na V1 perto da face de baixo e no P2 perto da face de baixo → V1 em y = −0,025;
+    clique no P2 perto da face da esquerda (não paralela) recusa; Ctrl+Z volta."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    assert janela.registro.implementado("vigas.ajustar_face")
+    janela.registro.executar("vigas.ajustar_face")
+    assert planta.comando == "ajustar_face"
+    planta.ponto_escolhido((2.0, -0.05))
+    planta.ponto_escolhido((4.5, -0.09))
+    assert planta.comando is None
+    assert v1.pontos == [pytest.approx((0.0, -0.025)), pytest.approx((14.0, -0.025))]
+    janela.pilha_desfazer.undo()
+    assert v1.pontos == [(0.0, 0.0), (14.0, 0.0)]
+    janela.registro.executar("vigas.ajustar_face")
+    planta.ponto_escolhido((2.0, -0.05))
+    planta.ponto_escolhido((4.26, 0.0))
+    assert v1.pontos == [(0.0, 0.0), (14.0, 0.0)]

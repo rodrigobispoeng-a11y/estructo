@@ -48,12 +48,14 @@ class ParametrosCota:
     precisao: int = 0
     precisao_angular: int = 0
     simbolo_arco: str = "Antes do texto"
+    texto_mm: float = 2.0          # J.15g4: altura das maiúsculas do texto (para saber se ele cabe na cota)
 
     @classmethod
     def do_estilo(cls, estilo) -> "ParametrosCota":
         return cls(estilo.cota_simbolo, estilo.cota_simbolo_mm, estilo.cota_afastamento_texto_mm,
                    estilo.cota_extensao_mm, estilo.cota_afastamento_origem_mm, estilo.cota_unidade,
-                   int(estilo.cota_precisao), int(estilo.cota_precisao_angular), estilo.cota_simbolo_arco)
+                   int(estilo.cota_precisao), int(estilo.cota_precisao_angular), estilo.cota_simbolo_arco,
+                   float(estilo.cota_texto_mm))
 
 
 @dataclass
@@ -67,6 +69,7 @@ class GeometriaCota:
     #                                                                               (graus, anti-horário)
     simbolos: list[tuple[Ponto, float]] = field(default_factory=list)  # ponta e direção (graus) para onde aponta
     perdida: bool = False
+    texto_fora: bool = False                       # J.15g4: o texto não coube entre as linhas de chamada
 
 
 # --- números ----------------------------------------------------------------------------
@@ -130,7 +133,7 @@ def orientacao_linear(p1: Ponto, p2: Ponto, posicao: Ponto) -> str:
 
 
 def _cota_reta(a: Ponto, b: Ponto, base1: Ponto, base2: Ponto, valor: float, tipo: str, par: ParametrosCota,
-               mm: Callable[[float], float]) -> GeometriaCota:
+               mm: Callable[[float], float], exibido: str = "") -> GeometriaCota:
     """Linha de cota de a a b (já na posição) com as linhas de chamada desde base1 e base2 (pontos medidos)."""
     linhas = [(a, b)]
     for base, ponta in ((base1, a), (base2, b)):
@@ -145,13 +148,40 @@ def _cota_reta(a: Ponto, b: Ponto, base1: Ponto, base2: Ponto, valor: float, tip
     ang = _legivel(graus)
     normal = (-math.sin(math.radians(ang)), math.cos(math.radians(ang)))   # "para cima" do texto
     meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    texto = formatar(tipo, valor, par)
     texto_pt = _soma(meio, normal, mm(par.afastamento_texto_mm))
     simbolos = [(a, graus + 180.0), (b, graus)]
-    return GeometriaCota(valor, formatar(tipo, valor, par), texto_pt, ang, linhas, [], simbolos)
+    # o que aparece: o texto próprio com "<>" trocado pela medida (revisor J.15g4), senão a medida
+    conteudo = exibido.replace("<>", texto) if exibido else texto
+    largura = mm(largura_do_texto_mm(conteudo, par.texto_mm))
+    fora = largura > math.dist(a, b)
+    if fora:
+        # J.15g4 (pedido de 11/11/2026 00h07): o texto não cabe entre as linhas de chamada: vai para fora, depois da
+        # ponta a (esquerda ou de baixo), embaixo da linha de cota, que se prolonga até o fim dele. Várias linhas: o
+        # bloco todo fica embaixo (a tela empilha para cima a 1,6 × a altura a partir de ponto_texto)
+        recuo = mm(par.simbolo_mm) + mm(par.afastamento_texto_mm)
+        fim = _soma(a, u, -(recuo + largura))
+        linhas.append((a, fim))
+        centro = _soma(a, u, -(recuo + largura / 2))
+        n_linhas = len(conteudo.split("\n"))
+        abaixo = mm(par.afastamento_texto_mm) + mm(par.texto_mm) * (1 + 1.6 * (n_linhas - 1))
+        texto_pt = _soma(centro, normal, -abaixo)
+    return GeometriaCota(valor, texto, texto_pt, ang, linhas, [], simbolos, texto_fora=fora)
+
+
+# J.15g4: largura dos caracteres em Arial, em múltiplos da altura das maiúsculas (avanço da fonte / altura das
+# maiúsculas, 0,716 em): algarismos 0,556 em → 0,78; vírgula e ponto 0,278 em → 0,39; espaço 0,39; o resto 0,9
+_LARGURA_CARACTER = {**{c: 0.78 for c in "0123456789"}, ",": 0.39, ".": 0.39, " ": 0.39}
+
+
+def largura_do_texto_mm(texto: str, altura_mm: float) -> float:
+    """Largura estimada do texto (mm de papel) com maiúsculas de `altura_mm`, para saber se ele cabe na cota."""
+    linhas = texto.split("\n") or [""]
+    return max(sum(_LARGURA_CARACTER.get(c, 0.9) for c in linha) for linha in linhas) * altura_mm
 
 
 def geometria(tipo: str, pontos: Sequence[Ponto], par: ParametrosCota, mm: Callable[[float], float],
-              orientacao: str = "") -> GeometriaCota | None:
+              orientacao: str = "", exibido: str = "") -> GeometriaCota | None:
     """Geometria da cota em metros do modelo; `mm(v)` converte mm de papel em metros (escala da vista).
     None quando os pontos não definem a medida (pontos coincidentes, arco por pontos alinhados)."""
     pts = [(float(x), float(y)) for x, y in pontos]
@@ -168,7 +198,7 @@ def geometria(tipo: str, pontos: Sequence[Ponto], par: ParametrosCota, mm: Calla
             return None
         if (o == "horizontal" and a[0] > b[0]) or (o == "vertical" and a[1] > b[1]):
             a, b, p1, p2 = b, a, p2, p1                     # da esquerda para a direita, de baixo para cima
-        return _cota_reta(a, b, p1, p2, valor, tipo, par, mm)
+        return _cota_reta(a, b, p1, p2, valor, tipo, par, mm, exibido)
     if tipo == "Cota alinhada":
         p1, p2, pos = pts
         u = _unit(_sub(p2, p1))
@@ -176,7 +206,7 @@ def geometria(tipo: str, pontos: Sequence[Ponto], par: ParametrosCota, mm: Calla
             return None
         n = (-u[1], u[0])
         d = (pos[0] - p1[0]) * n[0] + (pos[1] - p1[1]) * n[1]
-        return _cota_reta(_soma(p1, n, d), _soma(p2, n, d), p1, p2, math.dist(p1, p2), tipo, par, mm)
+        return _cota_reta(_soma(p1, n, d), _soma(p2, n, d), p1, p2, math.dist(p1, p2), tipo, par, mm, exibido)
     if tipo in ("Cota de raio", "Cota de diâmetro"):
         centro, ponto = pts
         r = math.dist(centro, ponto)

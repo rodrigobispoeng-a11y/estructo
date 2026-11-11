@@ -50,6 +50,8 @@ COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "plant
                      "titulo_planta": ("Título", "planta", 1), "nuvem": ("Nuvem", "planta", 2),
                      "chamada": ("Chamada", "planta", 2), "tag": ("Tag", "planta", 2),
                      "furo_viga": ("FuroViga", "", 1),         # J.3b: clique na viga, no centro do furo
+                     "dividir_viga": ("DividirViga", "", 1),   # J.15i: clique na viga, no ponto do corte
+                     "ajustar_face": ("AjustarFace", "", 2),   # J.15k: clique na face da viga e na face do outro
                      # cotas (pedidos de 11/11/2026 00h28): o estilo leva a orientação ("" = pela posição)
                      "cota_linear": ("Cota linear", "", 3), "cota_alinhada": ("Cota alinhada", "", 3),
                      "cota_angular": ("Cota angular", "", 4), "cota_arco": ("Cota de arco", "", 4),
@@ -181,7 +183,7 @@ def _marcador(tipo: str) -> QPainterPath:
         c.lineTo(r, r)
         c.moveTo(-r, r)
         c.lineTo(r, -r)
-    elif tipo == "No eixo":                           # ampulheta, como o "mais próximo" dos CADs
+    elif tipo in ("No eixo", "Sobre a linha"):        # ampulheta, como o "mais próximo" dos CADs
         c.moveTo(-r, -r)
         c.lineTo(r, -r)
         c.lineTo(-r, r)
@@ -2459,12 +2461,41 @@ class VistaPlanta(QWidget):
                                       (self._opcoes_lancamento().get("captura") or "Vértice"))
             if ima is not None:
                 return ima.ponto, ima
-        snap = sn.resolver(cursor, self._referencias_do_cursor(), RAIO_SNAP_PX / self._escala, self.ponto_de_referencia(),
-                           self.snaps_ativos(),
+        refs, ativos = self._referencias_do_cursor(), self.snaps_ativos()
+        if self.na_posicao_da_cota():                   # J.15g3: alinhar pela cota vizinha ou por qualquer linha
+            refs, ativos = self._referencias_com_cotas(refs), ativos | {sn.SOBRE_A_LINHA}
+        snap = sn.resolver(cursor, refs, RAIO_SNAP_PX / self._escala, self.ponto_de_referencia(), ativos,
                            self.angulo_ortogonal())
         return (snap.ponto if snap else cursor), snap
 
     _cache_andamento: tuple = (None, None)
+    _cache_cotas: tuple = (None, None)
+
+    def na_posicao_da_cota(self) -> bool:
+        """J.15g3: o próximo clique é a posição da linha de cota (o último ponto das cotas reta, angular e de arco; na
+        cota contínua, só no primeiro elo)."""
+        if self.comando not in COMANDOS_COTA or self.comando in ("cota_raio", "cota_diametro"):
+            return False
+        if self.comando == "cota_continua" and self.cadeia_cota is not None:
+            return False
+        return len(self.cliques_forma) == COMANDOS_ANOTACAO[self.comando][2] - 1
+
+    def _referencias_com_cotas(self, refs):
+        """As referências mais as linhas de cota das cotas do pavimento (para o snap Sobre a linha), guardadas até o
+        próximo redesenho."""
+        chave = (refs, id(getattr(self, "itens_desenho", None)))
+        anterior = self._cache_cotas[0]
+        if anterior is None or anterior[0] is not refs or anterior[1] != chave[1]:
+            from estructo.desenho import cotas as ct
+            mapa = self.mapa_de_ancoras()
+            linhas = []
+            for d in self._desenhos_do_pavimento():
+                if d.tipo in ("Cota linear", "Cota alinhada"):
+                    g = self.geometria_da_cota(d.tipo, ct.pontos_da_cota(d, mapa)[0], d.orientacao)
+                    if g is not None and g.linhas:
+                        linhas.append(g.linhas[0])
+            self._cache_cotas = (chave, sn.referencias(refs.pontos, list(refs.segmentos) + linhas, refs.eixos))
+        return self._cache_cotas[1]
 
     def pontos_em_andamento(self) -> list[tuple[float, float]]:
         """Vértices já clicados da poligonal em andamento (viga, bordo, abertura, contorno de laje, linha, polilinha)."""
@@ -3166,10 +3197,12 @@ class VistaPlanta(QWidget):
     def _mm_vista(self, v: float) -> float:
         return pl.altura_no_modelo(v, self.escala_vista)
 
-    def geometria_da_cota(self, tipo: str, pontos, orientacao: str = ""):
-        """Geometria da cota no estilo do projeto e na escala da vista (texto e símbolos em mm de papel)."""
+    def geometria_da_cota(self, tipo: str, pontos, orientacao: str = "", exibido: str = ""):
+        """Geometria da cota no estilo do projeto e na escala da vista (texto e símbolos em mm de papel). `exibido`: o
+        texto próprio da cota ("<>" = a medida), para saber se ele cabe entre as linhas de chamada (J.15g4)."""
         from estructo.desenho import cotas as ct
-        return ct.geometria(tipo, pontos, ct.ParametrosCota.do_estilo(self.estilo_projeto), self._mm_vista, orientacao)
+        return ct.geometria(tipo, pontos, ct.ParametrosCota.do_estilo(self.estilo_projeto), self._mm_vista, orientacao,
+                            exibido)
 
     def mapa_de_ancoras(self) -> dict:
         """Vértices de pilar e viga do pavimento ativo para amarrar e resolver as cotas paramétricas."""
@@ -3192,10 +3225,10 @@ class VistaPlanta(QWidget):
         from estructo.desenho import cotas as ct
         est = self.estilo_projeto
         pontos, perdida = ct.pontos_da_cota(d, mapa)
-        g = self.geometria_da_cota(d.tipo, pontos, d.orientacao)
+        g = self.geometria_da_cota(d.tipo, pontos, d.orientacao, d.texto or "")
         if g is None:                                   # revisor J.12: a cota nunca some; sem medida, fica perdida
             perdida = True
-            g = self.geometria_da_cota(d.tipo, pontos, "")
+            g = self.geometria_da_cota(d.tipo, pontos, "", d.texto or "")
         if g is None:
             g = ct.GeometriaCota(0.0, "?", tuple(pontos[-1]), 0.0,
                                  [(tuple(a), tuple(b)) for a, b in zip(pontos, pontos[1:])])
@@ -3246,8 +3279,10 @@ class VistaPlanta(QWidget):
         corpo, alca = ct.cadeado(ct.cota_parametrica(d))
         a = math.radians(g.angulo_texto)
         u, n = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
-        o = (g.ponto_texto[0] + u[0] * (meia_largura + self._mm_vista(ct.CADEADO_MM["folga"])),
-             g.ponto_texto[1] + u[1] * (meia_largura + self._mm_vista(ct.CADEADO_MM["folga"])))
+        avanco = meia_largura + self._mm_vista(ct.CADEADO_MM["folga"])
+        if getattr(g, "texto_fora", False):               # J.15g4: texto fora, à esquerda: o cadeado vai além dele
+            avanco = -(avanco + self._mm_vista(ct.CADEADO_MM["largura"]))
+        o = (g.ponto_texto[0] + u[0] * avanco, g.ponto_texto[1] + u[1] * avanco)
 
         m = self._mm_vista(1.0)                         # 1 mm de papel no modelo
 

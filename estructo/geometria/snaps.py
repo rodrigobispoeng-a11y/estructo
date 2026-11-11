@@ -27,6 +27,9 @@ Ponto = tuple[float, float]
 Segmento = tuple[Ponto, Ponto]
 
 TIPOS_SNAP = ("Ponto", "Interseção", "Perpendicular", "No eixo", "Ortogonal")
+# J.15g3 (pedido de 11/11/2026 01h58): ponto mais perto do cursor sobre qualquer segmento das referências; a planta o
+# liga só na posição final da cota (o clique define o alinhamento da linha de cota)
+SOBRE_A_LINHA = "Sobre a linha"
 EPS = 1e-12
 
 
@@ -206,6 +209,10 @@ def resolver(cursor, refs: Referencias, raio: float, base=None, ativos: Iterable
             q = _mais_proximo(cursor, (projecao_no_segmento(cursor, _p(a), _p(b)) for a, b in refs.eixos), raio)
         if q is not None:
             return Snap("No eixo", q)
+    if SOBRE_A_LINHA in ativos and refs.segmentos:
+        q = _mais_proximo(cursor, (projecao_no_segmento(cursor, _p(a), _p(b)) for a, b in refs.segmentos), raio)
+        if q is not None:
+            return Snap(SOBRE_A_LINHA, q)
     if base is not None and "Ortogonal" in ativos:
         return Snap("Ortogonal", ortogonal(base, cursor, angulo_orto))
     return None

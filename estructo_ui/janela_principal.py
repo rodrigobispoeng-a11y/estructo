@@ -87,6 +87,9 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                      "eixo": ("Eixo", "clique o início e o fim do eixo (o nome segue o último)"),
                      "nivel_laje": ("Nível da laje", "clique dentro da laje onde vai a marca de nível"),
                      "furo_viga": ("Furo em viga", "clique na viga, no centro do furo"),
+                     "dividir_viga": ("Dividir viga", "clique na viga, no ponto do corte"),
+                     "ajustar_face": ("Ajustar face", "clique perto da face da viga que vai andar e, depois, perto da "
+                                      "face do pilar ou da viga de referência"),
                      "titulo_planta": ("Título da planta", "clique o ponto do título (a escala vai embaixo)"),
                      "nuvem": ("Nuvem de revisão", "clique dois cantos opostos da nuvem"),
                      "chamada": ("Texto com chamada", "clique a ponta da chamada e depois onde vai o texto"),
@@ -1844,6 +1847,52 @@ class JanelaPrincipal(QMainWindow):
             self.historico = Historico(self.projeto)
             self.statusBar().showMessage("Edifício ou plantas alterados: o histórico de desfazer do modelo recomeçou", 6000)
 
+    def inverter_vigas(self) -> bool:
+        """J.15h: Vigas › Inverter o sentido nas vigas escolhidas: título e dimensão girados 180° (Ctrl+Z desfaz)."""
+        from estructo.modelo import comandos as cm
+        e = self._edificio_de_trabalho()
+        if e is None:
+            return False
+        try:
+            dif = cm.inverter_vigas(e, self._selecao_3d)
+        except ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Inverter o sentido: {recusa}", 6000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        self.statusBar().showMessage(dif.descricao, 4000)
+        return True
+
+    def unir_vigas(self) -> bool:
+        """J.15j: Vigas › Unir com duas vigas escolhidas que se encontram pela ponta: vira uma só e a de maior numeração
+        sai (Ctrl+Z separa de novo)."""
+        from estructo.modelo import comandos as cm
+        e = self._edificio_de_trabalho()
+        if e is None:
+            return False
+        vigas = [i for i in self._selecao_3d if self._tipo_do_id(e, i) == "Viga"]
+        try:
+            if len(vigas) != 2:
+                raise ComandoRecusado("escolha duas vigas que se encontram pela ponta")
+            a, b = sorted(vigas)
+            dif = cm.unir_vigas(e, a, b)
+        except ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Unir vigas: {recusa}", 6000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        self._selecionar_do_3d(frozenset(x.id for x in dif.alterados[:1]))
+        self.statusBar().showMessage(dif.descricao, 4000)
+        return True
+
+    @staticmethod
+    def _tipo_do_id(edificio, ident: str) -> str:
+        from estructo.modelo import comandos as cm
+        try:
+            return cm.localizar(edificio, ident)[0]
+        except cm.ComandoRecusado:      # id de outro edifício ou já apagado
+            return ""
+
     def alternar_cadeado_da_cota(self, ident: str) -> bool:
         """J.15g1: clique no cadeado da cota: fechado (paramétrica) solta; aberto (comum) amarra aos vértices."""
         from estructo.modelo import comandos as cm
@@ -2495,6 +2544,75 @@ class JanelaPrincipal(QMainWindow):
         self._ultimo_furo = dados
         return self._executar_dominio(cm.criar(e, dados, pav.id))
 
+    @staticmethod
+    def _figura_no_ponto(planta, ponto, tipos=("Pilar", "Viga"), fora=()):
+        """Figura do pavimento ativo (pilar ou viga) que contém o ponto; a menor, se houver mais de uma."""
+        from estructo.geometria import poligonos as pg
+        achadas = []
+        for f in planta.figuras:
+            if f.tipo not in tipos or f.camada != "ativo" or f.elemento_id in fora or not f.contornos:
+                continue
+            if any(len(c) >= 3 and pg.ponto_no_poligono(ponto, c) != pg.FORA for c in f.contornos):
+                achadas.append((sum(abs(pg.area_assinada(c)) for c in f.contornos if len(c) >= 3), f))
+        return min(achadas, key=lambda x: x[0])[1] if achadas else None
+
+    def ajustar_face_nos_pontos(self, planta, ponto_viga, ponto_alvo) -> bool:
+        """J.15k: o primeiro clique escolhe a viga e a face dela (a mais perto do clique); o segundo, o pilar ou a viga
+        de referência e a face dele mais perto do clique. A viga anda até as faces ficarem alinhadas (Ctrl+Z volta)."""
+        from estructo.modelo import comandos as cm
+        from estructo.planta import aresta_mais_proxima
+        e = planta.edificio
+        viga = self._figura_no_ponto(planta, ponto_viga, ("Viga",))
+        if viga is None:
+            self.statusBar().showMessage("Ajustar face: o primeiro clique precisa ser numa viga", 5000)
+            return False
+        alvo = self._figura_no_ponto(planta, ponto_alvo, fora=(viga.elemento_id,))
+        if alvo is None:
+            self.statusBar().showMessage("Ajustar face: o segundo clique precisa ser num pilar ou noutra viga", 5000)
+            return False
+        aresta = aresta_mais_proxima(alvo.contornos, ponto_alvo)
+        try:
+            dif = cm.ajustar_face(e, viga.elemento_id, ponto_viga, aresta)
+        except cm.ComandoRecusado as erro:
+            self.statusBar().showMessage(f"Ajustar face: {erro}", 6000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        self.statusBar().showMessage(dif.descricao, 4000)
+        return True
+
+    def dividir_viga_no_ponto(self, planta, ponto) -> bool:
+        """J.15i: o clique escolhe a viga mais perto (como o furo) e o ponto do corte ao longo dela; o trecho depois do
+        corte vira uma viga nova com o próximo título livre. Um Ctrl+Z junta de novo."""
+        import math
+        from estructo.modelo import comandos as cm
+        from estructo.modelo.elementos import ponto_na_viga, posicao_na_viga
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
+        if pav is None:
+            return False
+        perto = []
+        for v in pav.vigas:
+            if len(v.pontos) < 2:
+                continue
+            s = posicao_na_viga(v, ponto)
+            lugar = ponto_na_viga(v, s)
+            if lugar is not None:
+                perto.append((math.dist(lugar[0], ponto) - (v.b / 2 + abs(v.excentricidade)), v, s))
+        perto = [x for x in perto if x[0] <= 0.10]
+        if not perto:
+            self.statusBar().showMessage("Dividir viga: clique sobre uma viga", 5000)
+            return False
+        _d, viga, posicao = min(perto, key=lambda x: x[0])
+        usados = [v.nome for v in pav.vigas]
+        nome = proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo, "Viga"), usados)
+        try:
+            return self._executar_dominio(cm.dividir_viga(e, viga.id, posicao, nome))
+        except cm.ComandoRecusado as erro:
+            self.statusBar().showMessage(str(erro), 6000)
+            return False
+
     def perguntar_revisao(self) -> str | None:
         """Número ou letra da revisão no meio da nuvem (pode ficar vazio); cancelado: None (gancho dos testes)."""
         texto, ok = QInputDialog.getText(self, "Nuvem de revisão", "Revisão (pode ficar vazio):",
@@ -2566,7 +2684,8 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage("Abra o modelador na planta para desenhar", 4000)
             return False
         planta.iniciar_anotacao(anotacao)
-        self._ultimo_comando = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos"}.get(anotacao,
+        self._ultimo_comando = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
+                 "ajustar_face": "vigas.ajustar_face"}.get(anotacao,
                                                                                          f"desenho.{anotacao}")
         nome, dica = ANOTACOES_DESENHO[anotacao]
         self.statusBar().showMessage(f"{nome}: {dica}", 6000)
@@ -2609,6 +2728,10 @@ class JanelaPrincipal(QMainWindow):
             return self.adicionar_marca_nivel(planta, tuple(pontos[0]))
         if tipo == "FuroViga" and e is not None:                 # J.3b
             return self.criar_furo_viga(planta, tuple(pontos[0]))
+        if tipo == "DividirViga" and e is not None:              # J.15i
+            return self.dividir_viga_no_ponto(planta, tuple(pontos[0]))
+        if tipo == "AjustarFace" and e is not None:              # J.15k
+            return self.ajustar_face_nos_pontos(planta, tuple(pontos[0]), tuple(pontos[1]))
         if tipo == "Eixo" and e is not None:                     # J.3i: um eixo por dois pontos
             from estructo.geometria.malha_eixos import proximo_nome
             from estructo.modelo import Eixo
@@ -2837,7 +2960,8 @@ class JanelaPrincipal(QMainWindow):
     def dicas_extras(self) -> dict[str, str]:
         """Dicas das formas e anotações da aba Desenho: as frases que a barra de estado já usava."""
         extras = {f"desenho.{k}": d for k, (_n, d) in FORMAS_DESENHO.items()}
-        ids = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos"}
+        ids = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
+                 "ajustar_face": "vigas.ajustar_face"}
         extras.update({ids.get(k, f"desenho.{k}"): d for k, (_n, d) in ANOTACOES_DESENHO.items()})
         return {k: d[0].upper() + d[1:] + ("" if d.endswith((".", ")")) else ".") for k, d in extras.items()}
 
@@ -4009,15 +4133,19 @@ class JanelaPrincipal(QMainWindow):
         for forma in FORMAS_DESENHO:
             r.definir_acao(f"desenho.{forma}", lambda f=forma: self.iniciar_forma(f))
         for anotacao in ANOTACOES_DESENHO:
-            if anotacao not in ("nivel_laje", "furo_viga"):                    # esses são das abas Lajes e Vigas
+            if anotacao not in ("nivel_laje", "furo_viga", "dividir_viga", "ajustar_face"):                    # esses são das abas Lajes e Vigas
                 r.definir_acao(f"desenho.{anotacao}", lambda a=anotacao: self.iniciar_anotacao(a))
         r.definir_acao("desenho.cota_parametrica", self.alternar_cota_parametrica)   # 11/11/2026
+        r.definir_acao("vigas.inverter", self.inverter_vigas)                      # J.15h
+        r.definir_acao("vigas.unir", self.unir_vigas)                              # J.15j
         r.definir_acao("desenho.estilo_cota", self.editar_estilo_cota)
         r.definir_acao("desenho.malha_eixos", self.malha_de_eixos)                 # J.3i
         r.definir_acao("modelagem.eixos", self.malha_de_eixos)
         r.definir_acao("modelagem.inserir_eixo", lambda: self.iniciar_anotacao("eixo"))
         r.definir_acao("lajes.nivel", lambda: self.iniciar_anotacao("nivel_laje"))
         r.definir_acao("vigas.furos", lambda: self.iniciar_anotacao("furo_viga"))   # J.3b
+        r.definir_acao("vigas.dividir", lambda: self.iniciar_anotacao("dividir_viga"))   # J.15i
+        r.definir_acao("vigas.ajustar_face", lambda: self.iniciar_anotacao("ajustar_face"))   # J.15k
         r.definir_acao("editar.colar", self.colar)
         r.definir_acao("modelagem.numeracao", lambda: self._mostrar_menu(self.menu_renumerar(), "modelagem.numeracao"))
         r.definir_acao(COMANDO_MODIFICAR, self.barra_opcoes.cancelar)

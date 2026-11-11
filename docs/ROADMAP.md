@@ -189,16 +189,16 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
       ou amarra os pontos que estão em vértices); só no modelador e na verificação
     - [x] J.15g2 Grips da cota escolhida (pontos medidos e posição da linha); na paramétrica, o ponto medido só cai num
       vértice
-    - [ ] J.15g3 Alinhamento da posição final: snap "sobre a linha" que corre por qualquer linha, cota vizinha ou
+    - [x] J.15g3 Alinhamento da posição final: snap "sobre a linha" que corre por qualquer linha, cota vizinha ou
       objeto; o clique define a linha da cota
-    - [ ] J.15g4 Cota pequena: quando o texto não cabe entre as linhas de chamada, ele vai para fora, ao lado de uma
+    - [x] J.15g4 Cota pequena: quando o texto não cabe entre as linhas de chamada, ele vai para fora, ao lado de uma
       ponta, com a linha de cota prolongada até ele (pedido de 11/11/2026 00h07, imagem com a cota "5")
-  - [ ] J.15h Inverter o sentido da viga gira 180° o título e a dimensão (texto lido do outro lado), pedido de 02h01
-  - [ ] J.15i Dividir viga: corta a viga em duas no ponto clicado; o apoio entre as duas fica indefinido (asterisco) até
+  - [x] J.15h Inverter o sentido da viga gira 180° o título e a dimensão (texto lido do outro lado), pedido de 02h01
+  - [x] J.15i Dividir viga: corta a viga em duas no ponto clicado; o apoio entre as duas fica indefinido (asterisco) até
     o usuário definir qual apoia em qual, pedido de 02h03; a parte nova recebe o próximo título de viga disponível
     (02h03)
-  - [ ] J.15j Unir vigas: une as vigas em uma só e elimina a de maior numeração (pedido de 02h04)
-  - [ ] J.15k Ajustar face: move a face da viga para o alinhamento da face do elemento clicado; a face escolhida é a mais
+  - [x] J.15j Unir vigas: une as vigas em uma só e elimina a de maior numeração (pedido de 02h04)
+  - [x] J.15k Ajustar face: move a face da viga para o alinhamento da face do elemento clicado; a face escolhida é a mais
     próxima do clique dentro do elemento (pedido de 02h07)
   - [x] J.15l Pré-seleção: passar o mouse sobre um elemento estrutural o destaca (viga preenchida em claro; no pilar, um
     retângulo claro menor dentro dele); afastando o mouse, o destaque some (pedidos de 02h08 a 02h09). Correção de 02h13:

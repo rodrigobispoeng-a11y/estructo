@@ -192,7 +192,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
   - [ ] J.15j Unir vigas: une as vigas em uma só e elimina a de maior numeração (pedido de 02h04)
   - [ ] J.15k Ajustar face: move a face da viga para o alinhamento da face do elemento clicado; a face escolhida é a mais
     próxima do clique dentro do elemento (pedido de 02h07)
-  - [ ] J.15l Pré-seleção: passar o mouse sobre um elemento estrutural o destaca (viga preenchida em claro; no pilar, um
+  - [x] J.15l Pré-seleção: passar o mouse sobre um elemento estrutural o destaca (viga preenchida em claro; no pilar, um
     retângulo claro menor dentro dele); afastando o mouse, o destaque some (pedidos de 02h08 a 02h09). Correção de 02h13:
     elementos de desenho (linhas, textos, cotas) não têm pré-seleção; só clique ou caixa de seleção
     Referência TQS V22 ("Brilho de seleção", imagem de 02h22): comando de edição por acelerador (ex.: F4 Mover) com
@@ -201,6 +201,9 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
     selecionam normalmente). Em vigas e pilares, a parte que brilha indica a alteração possível (ponta, face, trecho)
     O brilho usa a mesma escolha do clique (`elemento_em`, J.15d): o que brilha é exatamente o que o clique seleciona
     (Rodrigo, 02h55). Sobe na fila: vem logo depois do J.15d
+    Feito: brilho no Selecionar para pilar, viga e laje. Ficam para depois: J.15l2 acelerador com elemento sob o
+    cursor aceita na hora (F4 Mover etc.); J.15l3 brilho da parte (ponta, face, trecho) nos comandos de viga e pilar
+    que escolhem elemento (Viga × viga, Ajustar face, Dividir), junto com esses comandos
   - [ ] J.15m Grips do texto: inferior esquerdo = ponto de inserção (arrastar move o texto, sem F4 ou M); inferior direito
     = rotação; superior direito = escala livre na tela; um valor digitado ao puxar a escala vira multiplicador (2x, 4x)
     (pedido de 02h13). Conferido no EAG V22 em 11/11 02h44: os três grips do texto ficam nesses cantos; o inferior

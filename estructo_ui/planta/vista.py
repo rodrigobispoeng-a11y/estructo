@@ -114,6 +114,8 @@ def _aneis(figura: pl.Figura, com_abaixo: bool = False) -> QPainterPath:
 # J.14b: chaves das cores da planta → (objeto, parte) do esquema de plotagem
 PRIORIDADE_CLIQUE = {"Pilar": 0, "Viga": 1, "Sapata": 2, "Bloco": 2, "Estaca": 2, "Fundação": 2, "Laje": 3}
 FOLGA_TITULO_VIGA = 1.0   # unidades de anotação entre a face da viga e a linha de base do título
+FATOR_BRILHO_PILAR = 0.6   # J.15l: o retângulo do brilho do pilar, em relação ao pilar
+ALFA_BRILHO = 90           # J.15l: transparência do brilho (0–255)
 RAIO_APOIO = 3.5          # J.15b: raio do símbolo de apoio, em unidades de anotação (era 6)
 CHAVES_DO_ESQUEMA = {"vizinho": ("Vizinho", "linha"), "eixo": ("Viga", "eixo"), "texto": ("Texto", "texto"),
                      "titulo": ("Pilar", "titulo"), "nivel": ("Nível", "simbolo"), "apoio": ("Viga", "apoio"),
@@ -317,6 +319,7 @@ class _Canvas(QGraphicsView):
 
     def leaveEvent(self, evento) -> None:  # noqa: N802
         self.dona.cursor_na_planta = False         # Mover pelo ribbon ou pelo 3D: prende pelo centro da seleção
+        self.dona.apagar_brilho()                  # J.15l: o mouse saiu, o brilho some
         super().leaveEvent(evento)
 
     def wheelEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
@@ -661,6 +664,13 @@ class VistaPlanta(QWidget):
         self.marcador.setZValue(Z_MARCADOR)
         self.elastico = QGraphicsPathItem()           # linha do ponto base ao cursor
         self.elastico.setZValue(Z_MARCADOR)
+        self.brilho = QGraphicsPathItem()             # J.15l: brilho de pré-seleção sob o cursor
+        self.brilho.setZValue(Z_ROTULO - 0.6)
+        self.brilho.setData(1, "brilho")
+        self.brilho.setPen(QPen(Qt.PenStyle.NoPen))
+        self.brilho.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.brilho.setVisible(False)
+        self.brilho_id = ""
         self.previa = QGraphicsPathItem()             # J.2: prévia do pilar ou da viga no cursor
         self.previa.setZValue(Z_MARCADOR)
         self.previa.setData(1, "previa")
@@ -908,7 +918,7 @@ class VistaPlanta(QWidget):
 
     def redesenhar(self, figuras: list | None = None) -> None:
         self._esquema_conferido = False                 # J.14b: a sobreposição do edifício pode ter mudado
-        for item in (self.marcador, self.elastico, self.previa, self.previa_faixa, self.previa_texto, self.grip,
+        for item in (self.marcador, self.elastico, self.brilho, self.previa, self.previa_faixa, self.previa_texto, self.grip,
                      self.grip_dim, self.caixa_selecao,
                      self.leitura):
             if item.scene() is not None:
@@ -957,6 +967,8 @@ class VistaPlanta(QWidget):
                                       caixa[2] - caixa[0] + 2 * MARGEM_CENA, caixa[3] - caixa[1] + 2 * MARGEM_CENA))
         self.cena.addItem(self.marcador)
         self.cena.addItem(self.elastico)
+        self.cena.addItem(self.brilho)
+        self.apagar_brilho()
         self.cena.addItem(self.previa)
         self.cena.addItem(self.previa_faixa)
         self.cena.addItem(self.previa_texto)
@@ -2502,6 +2514,58 @@ class VistaPlanta(QWidget):
         self.cursor_na_planta = True
         self.ponto_cursor, self.ultimo_snap = self.resolver_ponto(pos)
         self._atualizar_marcador()
+        self.atualizar_brilho(pos)
+
+    # --- J.15l: brilho de pré-seleção ----------------------------------------------------------------
+    @property
+    def comando(self) -> str | None:
+        return self.__dict__.get("_comando_atual")
+
+    @comando.setter
+    def comando(self, valor: str | None) -> None:
+        self.__dict__["_comando_atual"] = valor
+        if valor is not None and "brilho" in self.__dict__:   # comando começou (até pelo teclado): o brilho some
+            self.apagar_brilho()
+
+    def apagar_brilho(self) -> None:
+        self.brilho_id = ""
+        self.brilho.setVisible(False)
+
+    def atualizar_brilho(self, pos) -> None:
+        """Brilho de seleção (pedidos de 11/11/2026 02h08–02h13 e 02h55; referência: "Brilho de seleção" do TQS V22):
+        no Selecionar, o elemento estrutural que o clique escolheria (`elemento_em`, a mesma regra) brilha: a viga e a
+        laje preenchidas em claro; o pilar com um retângulo claro menor por dentro. Elementos de desenho (linhas,
+        textos, cotas) não brilham: só se escolhem pelo clique ou pela caixa. Some quando o cursor se afasta."""
+        if self.comando is not None or self.modo_plotagem or getattr(self, "_arrasto_vertice", None) is not None:
+            self.apagar_brilho()
+            return
+        ident = self.elemento_em(pos)
+        figura = next((f for f in self.figuras if f.elemento_id == ident and f.camada == "ativo"
+                       and f.tipo in ("Pilar", "Viga", "Laje")), None) if ident else None
+        if figura is None:
+            self.apagar_brilho()
+            return
+        if ident == self.brilho_id and self.brilho.isVisible():
+            return
+        caminho = QPainterPath()
+        caminho.setFillRule(Qt.FillRule.OddEvenFill)
+        if figura.tipo == "Pilar":                    # retângulo menor, no centro do pilar
+            anel = figura.contornos[0]
+            cx = sum(p[0] for p in anel) / len(anel)
+            cy = sum(p[1] for p in anel) / len(anel)
+            menor = [(cx + (x - cx) * FATOR_BRILHO_PILAR, cy + (y - cy) * FATOR_BRILHO_PILAR) for x, y in anel]
+            caminho.addPolygon(QPolygonF([QPointF(*p) for p in menor]))
+            caminho.closeSubpath()
+        else:
+            for anel in (*figura.contornos, *figura.furos):
+                caminho.addPolygon(QPolygonF([QPointF(*p) for p in anel]))
+                caminho.closeSubpath()
+        cor = QColor("#FFFFFF" if self.fundo_e_escuro() else CORES.petroleo)
+        cor.setAlpha(ALFA_BRILHO)
+        self.brilho.setBrush(QBrush(cor))
+        self.brilho.setPath(caminho)
+        self.brilho.setVisible(True)
+        self.brilho_id = ident
 
     def _circulo_desnivel(self, pai, desnivel: float, fonte: QFont, x: float, y_centro: float) -> float:
         """Círculo com o desnível em cm (positivo: topo acima do nível da planta), à direita de x; devolve a largura."""

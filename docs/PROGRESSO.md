@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.15l brilho de pré-seleção
+
+- `PlantaVista.atualizar_brilho` (chamado em `mover_cursor`): no Selecionar, fora do modo fôrmas, o elemento que o
+  clique escolheria (`elemento_em`, a mesma regra do J.15d) brilha se for pilar, viga ou laje: viga e laje preenchidas
+  em claro (branco translúcido no fundo escuro, petróleo no claro), pilar com um retângulo menor no centro
+  (`FATOR_BRILHO_PILAR` = 0,6). Elementos de desenho não brilham (correção de 02h13). Some ao afastar o cursor, ao
+  sair da planta, durante comandos e no redesenho.
+- Teste em `tests/test_pedidos_j15.py`. Capturas `docs/capturas/J15l-brilho-{pilar,viga}.png`.
+- Revisor (aprovado): o comando que começa pelo teclado apaga o brilho (`comando` virou propriedade). Ficam na lista:
+  brilho preso durante arrastos de caixa/pan/grip, cor ao trocar o fundo, cache das prioridades por redesenho.
+- Pendente: J.15l2 (acelerador aceita o elemento sob o cursor) e J.15l3 (brilho da parte nos comandos de viga).
+
 ## 11/11/2026 — J.15d prioridade do clique; eixo da viga traço longo-traço; título da viga junto da face
 
 - J.15d: `elemento_em` usa a prioridade `PRIORIDADE_CLIQUE` (pilar 0, viga 1, fundação 2, laje 3, cota 4, os

@@ -176,7 +176,10 @@ ETAPAS: tuple[Etapa, ...] = (
                                            palavras=("LAYERST", "layer", "DXF")),
                                         # J.14c: níveis, hachuras, linhas e penas dos três estados
                                         _p("projeto.esquema_plotagem", "Esquema de plotagem", "pranchas",
-                                           palavras=(".LAYER", "penas", "níveis", "cores", "plotagem", "CTB")))),
+                                           palavras=(".LAYER", "penas", "níveis", "cores", "plotagem", "CTB")),
+                                        # J.14d: layer, cor, tipo de linha e espessura no DWG
+                                        _p("projeto.config_dwg", "Configuração do DWG", "camadas",
+                                           palavras=("DWG", "DXF", "layer", "lineweight", "exportar")))),
         )),
     )),
     Etapa(2, "Modelo", "pilar", (

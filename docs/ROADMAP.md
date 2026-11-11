@@ -170,7 +170,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
   - [x] J.14a Formato .LAYER, padrão do programa, sobreposição por edifício no modelo, exportar e importar (D-64)
   - [x] J.14b Estados na vista: modelador pelo esquema, verificação (Ctrl+Shift+V, com nós, eixos e apoios) e fôrmas (Ctrl+P) pela conversão nível → pena impressa
   - [x] J.14c Janela de configuração do esquema (três estados, conversão, exportar e importar)
-  - [ ] J.14d Arquivo de configuração do DWG (nome da layer, cor, propriedades), iniciado pelas layers da fôrma
+  - [x] J.14d Arquivo de configuração do DWG (nome da layer, cor, propriedades), iniciado pelas layers da fôrma
 - [ ] J.15 Ajustes da planta (pedidos de 11/11/2026 01h45 a 01h56):
   - [x] J.15a Eixo da viga sempre no centroide da seção (não na linha de inserção pela face)
   - [x] J.15b Símbolos de apoio menores, como no TQS: só círculo na ponta livre; triângulo inscrito no círculo na ponta

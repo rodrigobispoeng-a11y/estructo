@@ -1013,3 +1013,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   contínua. Os elos gravam o mesmo `cadeia`; o estado da cota clicada decide; ao amarrar, o elo sem vértice continua
   comum.
 
+
+## D-67 — Configuração do DWG, J.14d (hipótese adotada, 11/11/2026)
+
+- Pedido de 01h06 (resposta 8): um segundo arquivo de configuração, para o DWG, com nome da layer, cor e propriedades,
+  iniciado pelas layers da fôrma.
+- Hipóteses: o padrão vem do estado fôrmas do esquema de plotagem do edifício (cor = nível da parte, tipo de linha =
+  estilo, espessura = pena impressa do nível); o nome padrão da layer é OBJETO-PARTE em maiúsculas, sem acento; os tipos
+  de linha usam os nomes do acad.lin (CONTINUOUS, DASHED, DASHDOT, DOT, DIVIDE, CENTER); a espessura é arredondada para
+  o lineweight padrão do DWG mais próximo (empate: o mais fino) só na gravação; cor 256 = BYLAYER. Quando o
+  `LAYERST.DAT` do escritório for liberado, os nomes padrão podem passar a vir dele.

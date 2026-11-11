@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.14d arquivo de configuração do DWG
+
+- `estructo/desenho/config_dwg.py` (sem Qt): para cada parte de cada objeto, layer, cor ACI (1–255, 256 = BYLAYER),
+  tipo de linha (acad.lin) e espessura. O padrão nasce das layers da fôrma (estado fôrmas do esquema de plotagem do
+  edifício); o edifício guarda só o que muda em `Edificio.config_dwg` (validado em `validar`, fora da assinatura do
+  processamento). Exportar e importar em `.DWGCFG` (JSON); `lineweight()` arredonda para o lineweight padrão.
+- Projeto › Camadas CAD › Configuração do DWG abre `estructo_ui/janelas/config_dwg.py`: tabela editável, cor pintada,
+  importar, exportar, restaurar as layers da fôrma; OK grava pelo desfazer; layer inválida é recusada.
+- Hipóteses em DUVIDAS D-67. Testes: `tests/test_config_dwg.py`. Captura: `docs/capturas/J14d-configuracao-do-dwg.png`.
+- Pendência: o gravador de DWG/DXF (fase de desenho) passa a ler esta configuração.
+
 ## 11/11/2026 — J.14c janela do esquema de plotagem
 
 - Projeto › Camadas CAD › Esquema de plotagem abre `estructo_ui/janelas/esquema_plotagem.py`.

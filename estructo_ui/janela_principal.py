@@ -2015,6 +2015,25 @@ class JanelaPrincipal(QMainWindow):
         """Gancho dos testes."""
         return bool(janela.exec())
 
+    def editar_config_dwg(self) -> bool:
+        """J.14d: layers do DWG do edifício (começam iguais às layers da fôrma do esquema de plotagem)."""
+        from estructo.desenho import esquema_plotagem as ep
+        e = self._edificio_de_trabalho() if self.projeto is not None else None
+        if e is None:
+            self.statusBar().showMessage("Abra um edifício para configurar o DWG", 5000)
+            return False
+        from estructo_ui.janelas.config_dwg import JanelaConfigDwg, SubstituirConfigDwg
+        try:
+            esquema = ep.do_edificio(e.esquema_plotagem)
+        except ep.EsquemaInvalido:
+            esquema = ep.padrao()
+        janela = JanelaConfigDwg(e.config_dwg, esquema, self)
+        if not self.executar_janela_esquema(janela) or not janela.alterado():
+            return False
+        self._configurar(SubstituirConfigDwg(self.projeto, e, janela.sobreposicao()))
+        self.statusBar().showMessage(f"Configuração do DWG de {e.nome} alterada", 4000)
+        return True
+
     def aplicar_esquema_plotagem(self, edificio, sobreposicao: dict) -> bool:
         from estructo_ui.janelas.esquema_plotagem import SubstituirEsquemaPlotagem
         self._configurar(SubstituirEsquemaPlotagem(self.projeto, edificio, sobreposicao))
@@ -4239,6 +4258,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("vigas.unir", self.unir_vigas)                              # J.15j
         r.definir_acao("desenho.estilo_cota", self.editar_estilo_cota)
         r.definir_acao("projeto.esquema_plotagem", self.editar_esquema_plotagem)  # J.14c
+        r.definir_acao("projeto.config_dwg", self.editar_config_dwg)              # J.14d
         r.definir_acao("desenho.malha_eixos", self.malha_de_eixos)                 # J.3i
         r.definir_acao("modelagem.eixos", self.malha_de_eixos)
         r.definir_acao("modelagem.inserir_eixo", lambda: self.iniciar_anotacao("eixo"))

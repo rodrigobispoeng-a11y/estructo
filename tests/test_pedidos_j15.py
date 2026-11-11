@@ -938,3 +938,53 @@ def test_grips_da_linha_de_construcao(qtbot):
     assert planta.linhas_temporarias == [((1.0, 5.0), (3.0, 6.0))] and planta._grip_pendente is None
     planta.cancelar()
     assert planta.linha_escolhida is None and not planta.grips_vertice
+
+
+def test_viga_x_viga_no_dominio():
+    """J.15o, oráculo manual (retas dos eixos). Canto em L: V1 começa em (0,3;0) e V4 em (0;−0,2); as retas y = 0 e
+    x = 0 cruzam em (0;0); a ponta da V1 anda 0,30 m e a da V4 0,20 m (≤ 0,50): as duas vão a (0;0). Encontro em T: V5
+    começa em (4,5;0,4); cruza a V1 em (4,5;0), dentro do trecho dela e longe das pontas (4,5 m e 9,5 m): só a V5 anda.
+    Ponta a 0,70 m recusa com 50 cm e passa com 1 m. Paralelas recusam."""
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.comandos import ComandoRecusado, Historico
+    ed, tipo, v = _exemplo_tipo()
+    v1, v4, v5 = v["V1"], v["V4"], v["V5"]
+    v1.pontos = [(0.3, 0.0), (14.0, 0.0)]
+    v4.pontos = [(0.0, -0.2), (0.0, 10.5)]
+    h = Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    h.executar(cm.viga_x_viga(ed, v1.id, (0.4, 0.0), v4.id, (0.0, 0.5)))
+    assert v1.pontos == [(0.0, 0.0), (14.0, 0.0)] and v4.pontos == [(0.0, 0.0), (0.0, 10.5)]
+    h.desfazer()
+    assert v1.pontos == [(0.3, 0.0), (14.0, 0.0)] and v4.pontos == [(0.0, -0.2), (0.0, 10.5)]
+    v5.pontos = [(4.5, 0.4), (4.5, 10.5)]
+    h.executar(cm.viga_x_viga(ed, v5.id, (4.5, 0.5), v1.id, (4.0, 0.0)))
+    assert v5.pontos == [(4.5, 0.0), (4.5, 10.5)] and v1.pontos == [(0.3, 0.0), (14.0, 0.0)]
+    v5.pontos = [(4.5, 0.7), (4.5, 10.5)]
+    with pytest.raises(ComandoRecusado):
+        cm.viga_x_viga(ed, v5.id, (4.5, 0.8), v1.id, (4.0, 0.0))
+    dif = cm.viga_x_viga(ed, v5.id, (4.5, 0.8), v1.id, (4.0, 0.0), distancia_maxima=1.0)
+    assert dif.alterados[0].depois.pontos[0] == pytest.approx((4.5, 0.0))
+    with pytest.raises(ComandoRecusado):
+        cm.viga_x_viga(ed, v1.id, (0.4, 0.0), v["V2"].id, (1.0, 5.0))
+    with pytest.raises(ComandoRecusado):                       # já no cruzamento
+        cm.viga_x_viga(ed, v["V2"].id, (0.1, 5.0), v4.id, (0.0, 5.0))
+
+
+def test_comando_viga_x_viga_na_planta(qtbot):
+    """Vigas › Viga × viga com cliques; o critério de fôrmas do edifício (1 m) deixa a ponta a 0,70 m andar."""
+    from estructo.modelo import Criterio
+    janela, planta, ed, tipo = _janela(qtbot)
+    v = {x.nome: x for x in tipo.vigas}
+    v["V5"].pontos = [(4.5, 0.7), (4.5, 10.5)]
+    planta.redesenhar()
+    assert janela.registro.implementado("vigas.viga_viga")
+    janela.registro.executar("vigas.viga_viga")
+    planta.ponto_escolhido((4.5, 0.9))
+    planta.ponto_escolhido((3.0, 0.02))
+    assert v["V5"].pontos[0] == (4.5, 0.7) and planta.comando == "viga_viga"   # 0,70 m > 0,50 m: recusa, segue
+    janela.projeto.criterios.append(Criterio("formas_viga_viga_distancia_maxima", 1.0, "edifício", ed.id))
+    planta.ponto_escolhido((4.5, 0.9))
+    planta.ponto_escolhido((3.0, 0.02))
+    assert v["V5"].pontos[0] == pytest.approx((4.5, 0.0)) and planta.comando is None
+    janela.pilha_desfazer.undo()
+    assert v["V5"].pontos[0] == (4.5, 0.7)

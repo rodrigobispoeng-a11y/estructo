@@ -748,6 +748,77 @@ def ajustar_face(edificio, ident: str, ponto_viga, aresta) -> Diferenca:
     return Diferenca(f"Ajustar face de {viga.nome} ({delta * 100:+.1f} cm)", edificio.id, alterados=tuple(alterados))
 
 
+def _intersecao_de_retas(a, b, c, d):
+    """Interseção das retas ab e cd (ou None se paralelas)."""
+    r = (b[0] - a[0], b[1] - a[1])
+    q = (d[0] - c[0], d[1] - c[1])
+    den = r[0] * q[1] - r[1] * q[0]
+    if abs(den) <= 1e-12 * max(1.0, math.hypot(*r) * math.hypot(*q)):
+        return None
+    t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den
+    return (a[0] + r[0] * t, a[1] + r[1] * t)
+
+
+def _ponta_que_anda(pontos, k: int, alvo) -> bool:
+    """A ponta k (0 ou −1) pode ir até `alvo` sem o trecho final virar ao contrário ou sumir."""
+    fim, antes = (pontos[0], pontos[1]) if k == 0 else (pontos[-1], pontos[-2])
+    return ((alvo[0] - antes[0]) * (fim[0] - antes[0]) + (alvo[1] - antes[1]) * (fim[1] - antes[1])) > pg.TOL
+
+
+def viga_x_viga(edificio, id1: str, ponto1, id2: str, ponto2, distancia_maxima: float = 0.50) -> Diferenca:
+    """J.15o (pedido de 11/11/2026 02h20; referência: TQS V22, Modelador, comando "Viga x viga"). A ponta da viga 1 mais
+    perto de `ponto1` vai até o cruzamento do trecho final dela com o trecho da viga 2 mais perto de `ponto2` (retas
+    dos eixos), estendendo ou cortando, com nó coincidente (canto em L, como o fillet de raio zero). Só as coordenadas
+    das pontas mudam: alinhamento e excentricidade ficam. A viga 2 também tem a ponta levada ao cruzamento quando a
+    ponta mais perto dele está a até `distancia_maxima`; senão o cruzamento precisa cair no trecho dela (encontro em
+    T) e ela fica como está. A ponta da viga 1 só anda até `distancia_maxima` (critério de fôrmas, 50 cm no TQS)."""
+    t1, pav1, _a, v1 = localizar(edificio, id1)
+    t2, pav2, _b, v2 = localizar(edificio, id2)
+    if t1 != "Viga" or t2 != "Viga" or id1 == id2:
+        raise ComandoRecusado("escolha duas vigas diferentes")
+    if pav1 != pav2:
+        raise ComandoRecusado("as vigas precisam estar na mesma planta")
+    _sem_excecao_de_eixo(v1)
+    _sem_excecao_de_eixo(v2)
+    p1 = [tuple(map(float, q)) for q in v1.pontos]
+    p2 = [tuple(map(float, q)) for q in v2.pontos]
+    if len(p1) < 2 or len(p2) < 2:
+        raise ComandoRecusado("viga sem eixo")
+    k1 = 0 if math.dist(p1[0], ponto1) <= math.dist(p1[-1], ponto1) else -1
+    a1, b1 = (p1[1], p1[0]) if k1 == 0 else (p1[-2], p1[-1])
+    trechos2 = list(zip(p2, p2[1:]))
+    j = min(range(len(trechos2)), key=lambda i: pg.distancia_ponto_segmento(ponto2, *trechos2[i]))
+    a2, b2 = trechos2[j]
+    cruz = _intersecao_de_retas(a1, b1, a2, b2)
+    if cruz is None:
+        raise ComandoRecusado("as vigas são paralelas: não há cruzamento")
+    cruz = (round(cruz[0], 9) + 0.0, round(cruz[1], 9) + 0.0)   # sem ruído de ponto flutuante (nm)
+    dmax = float(distancia_maxima) + pg.TOL
+    if math.dist(p1[k1], cruz) > dmax:
+        raise ComandoRecusado(f"a ponta de {v1.nome} está a mais de {distancia_maxima * 100:.0f} cm do cruzamento")
+    if not _ponta_que_anda(p1, k1, cruz):
+        raise ComandoRecusado(f"{v1.nome} ficaria sem o trecho final")
+    novos1 = list(p1)
+    novos1[k1] = cruz
+    alterados = list(alterar(edificio, id1, pontos=novos1).alterados)
+    pontas2 = [k for k, i in ((0, 0), (-1, len(trechos2) - 1)) if i == j]
+    k2 = min(pontas2, key=lambda k: math.dist(p2[k], cruz)) if pontas2 else None
+    if k2 is not None and math.dist(p2[k2], cruz) <= dmax:
+        if not _ponta_que_anda(p2, k2, cruz):
+            raise ComandoRecusado(f"{v2.nome} ficaria sem o trecho final")
+        if math.dist(p2[k2], cruz) > pg.TOL:
+            novos2 = list(p2)
+            novos2[k2] = cruz
+            alterados.extend(alterar(edificio, id2, pontos=novos2).alterados)
+    elif pg.distancia_ponto_segmento(cruz, a2, b2) > pg.TOL:
+        raise ComandoRecusado(f"o cruzamento fica fora de {v2.nome} e longe da ponta dela")
+    if all(math.dist(e.antes.pontos[i], e.depois.pontos[i]) <= pg.TOL
+           for e in alterados for i in range(len(e.antes.pontos))):
+        raise ComandoRecusado("as pontas já estão no cruzamento")
+    alterados.extend(_soltar_cotas_das_vigas(edificio, pav1, tuple(e.id for e in alterados)))
+    return Diferenca(f"Viga × viga: {v1.nome} e {v2.nome}", edificio.id, alterados=tuple(alterados))
+
+
 def inverter_vigas(edificio, ids: Iterable[str]) -> Diferenca:
     """J.15h (pedido de 11/11/2026 02h01): inverter o sentido da viga gira o título e a dimensão 180° (lidos do outro
     lado); de novo, volta. Só o desenho muda: o eixo, as cargas, os furos e os engastes ficam como estão."""

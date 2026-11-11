@@ -88,6 +88,8 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                      "nivel_laje": ("Nível da laje", "clique dentro da laje onde vai a marca de nível"),
                      "furo_viga": ("Furo em viga", "clique na viga, no centro do furo"),
                      "dividir_viga": ("Dividir viga", "clique na viga, no ponto do corte"),
+                     "viga_viga": ("Viga × viga", "clique perto da ponta da viga 1 e depois perto da viga 2: as pontas "
+                                   "vão até o cruzamento dos eixos"),
                      "ajustar_face": ("Ajustar face", "clique perto da face da viga que vai andar e, depois, perto da "
                                       "face do pilar ou da viga de referência"),
                      "titulo_planta": ("Título da planta", "clique o ponto do título (a escala vai embaixo)"),
@@ -2582,20 +2584,14 @@ class JanelaPrincipal(QMainWindow):
         self.statusBar().showMessage(dif.descricao, 4000)
         return True
 
-    def dividir_viga_no_ponto(self, planta, ponto) -> bool:
-        """J.15i: o clique escolhe a viga mais perto (como o furo) e o ponto do corte ao longo dela; o trecho depois do
-        corte vira uma viga nova com o próximo título livre. Um Ctrl+Z junta de novo."""
+    @staticmethod
+    def _viga_perto(pav, ponto, fora=()):
+        """(viga, posição no eixo) da viga mais perto do clique, até meia largura + 10 cm do eixo (como o furo)."""
         import math
-        from estructo.modelo import comandos as cm
         from estructo.modelo.elementos import ponto_na_viga, posicao_na_viga
-        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
-        e, pav_id = planta.edificio, planta.pavimento_ativo
-        pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
-        if pav is None:
-            return False
         perto = []
         for v in pav.vigas:
-            if len(v.pontos) < 2:
+            if len(v.pontos) < 2 or v.id in fora:
                 continue
             s = posicao_na_viga(v, ponto)
             lugar = ponto_na_viga(v, s)
@@ -2603,9 +2599,50 @@ class JanelaPrincipal(QMainWindow):
                 perto.append((math.dist(lugar[0], ponto) - (v.b / 2 + abs(v.excentricidade)), v, s))
         perto = [x for x in perto if x[0] <= 0.10]
         if not perto:
+            return None
+        _d, viga, posicao = min(perto, key=lambda x: x[0])
+        return viga, posicao
+
+    def viga_x_viga_nos_pontos(self, planta, ponto1, ponto2) -> bool:
+        """J.15o: Vigas › Viga × viga. O primeiro clique escolhe a viga 1 e a ponta mais perto; o segundo, a viga 2 e
+        o trecho dela. A distância máxima vem do critério de fôrmas do edifício (50 cm por padrão)."""
+        from estructo import criterios as cr
+        from estructo.modelo import comandos as cm
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
+        if pav is None:
+            return False
+        a = self._viga_perto(pav, ponto1)
+        b = self._viga_perto(pav, ponto2, fora=(a[0].id,) if a else ())
+        if a is None or b is None:
+            self.statusBar().showMessage("Viga × viga: clique perto da ponta de uma viga e depois sobre a outra", 5000)
+            return False
+        dmax = cr.valor_efetivo("formas_viga_viga_distancia_maxima", self.projeto.criterios, e.norma,
+                                edificio=e.id).valor
+        try:
+            dif = cm.viga_x_viga(e, a[0].id, ponto1, b[0].id, ponto2, dmax)
+        except cm.ComandoRecusado as erro:
+            self.statusBar().showMessage(f"Viga × viga: {erro}", 6000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        self.statusBar().showMessage(dif.descricao, 4000)
+        return True
+
+    def dividir_viga_no_ponto(self, planta, ponto) -> bool:
+        """J.15i: o clique escolhe a viga mais perto (como o furo) e o ponto do corte ao longo dela; o trecho depois do
+        corte vira uma viga nova com o próximo título livre. Um Ctrl+Z junta de novo."""
+        from estructo.modelo import comandos as cm
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
+        if pav is None:
+            return False
+        achado = self._viga_perto(pav, ponto)
+        if achado is None:
             self.statusBar().showMessage("Dividir viga: clique sobre uma viga", 5000)
             return False
-        _d, viga, posicao = min(perto, key=lambda x: x[0])
+        viga, posicao = achado
         usados = [v.nome for v in pav.vigas]
         nome = proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo, "Viga"), usados)
         try:
@@ -2686,7 +2723,7 @@ class JanelaPrincipal(QMainWindow):
             return False
         planta.iniciar_anotacao(anotacao)
         self._ultimo_comando = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
-                 "ajustar_face": "vigas.ajustar_face"}.get(anotacao,
+                 "ajustar_face": "vigas.ajustar_face", "viga_viga": "vigas.viga_viga"}.get(anotacao,
                                                                                          f"desenho.{anotacao}")
         nome, dica = ANOTACOES_DESENHO[anotacao]
         self.statusBar().showMessage(f"{nome}: {dica}", 6000)
@@ -2731,6 +2768,8 @@ class JanelaPrincipal(QMainWindow):
             return self.criar_furo_viga(planta, tuple(pontos[0]))
         if tipo == "DividirViga" and e is not None:              # J.15i
             return self.dividir_viga_no_ponto(planta, tuple(pontos[0]))
+        if tipo == "VigaViga" and e is not None:                 # J.15o
+            return self.viga_x_viga_nos_pontos(planta, tuple(pontos[0]), tuple(pontos[1]))
         if tipo == "AjustarFace" and e is not None:              # J.15k
             return self.ajustar_face_nos_pontos(planta, tuple(pontos[0]), tuple(pontos[1]))
         if tipo == "Eixo" and e is not None:                     # J.3i: um eixo por dois pontos
@@ -2977,7 +3016,7 @@ class JanelaPrincipal(QMainWindow):
         """Dicas das formas e anotações da aba Desenho: as frases que a barra de estado já usava."""
         extras = {f"desenho.{k}": d for k, (_n, d) in FORMAS_DESENHO.items()}
         ids = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
-                 "ajustar_face": "vigas.ajustar_face"}
+                 "ajustar_face": "vigas.ajustar_face", "viga_viga": "vigas.viga_viga"}
         extras.update({ids.get(k, f"desenho.{k}"): d for k, (_n, d) in ANOTACOES_DESENHO.items()})
         return {k: d[0].upper() + d[1:] + ("" if d.endswith((".", ")")) else ".") for k, d in extras.items()}
 
@@ -4149,7 +4188,7 @@ class JanelaPrincipal(QMainWindow):
         for forma in FORMAS_DESENHO:
             r.definir_acao(f"desenho.{forma}", lambda f=forma: self.iniciar_forma(f))
         for anotacao in ANOTACOES_DESENHO:
-            if anotacao not in ("nivel_laje", "furo_viga", "dividir_viga", "ajustar_face"):                    # esses são das abas Lajes e Vigas
+            if anotacao not in ("nivel_laje", "furo_viga", "dividir_viga", "ajustar_face", "viga_viga"):                    # esses são das abas Lajes e Vigas
                 r.definir_acao(f"desenho.{anotacao}", lambda a=anotacao: self.iniciar_anotacao(a))
         r.definir_acao("desenho.cota_parametrica", self.alternar_cota_parametrica)   # 11/11/2026
         r.definir_acao("vigas.inverter", self.inverter_vigas)                      # J.15h
@@ -4162,6 +4201,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("vigas.furos", lambda: self.iniciar_anotacao("furo_viga"))   # J.3b
         r.definir_acao("vigas.dividir", lambda: self.iniciar_anotacao("dividir_viga"))   # J.15i
         r.definir_acao("vigas.ajustar_face", lambda: self.iniciar_anotacao("ajustar_face"))   # J.15k
+        r.definir_acao("vigas.viga_viga", lambda: self.iniciar_anotacao("viga_viga"))         # J.15o
         r.definir_acao("editar.colar", self.colar)
         r.definir_acao("modelagem.numeracao", lambda: self._mostrar_menu(self.menu_renumerar(), "modelagem.numeracao"))
         r.definir_acao(COMANDO_MODIFICAR, self.barra_opcoes.cancelar)

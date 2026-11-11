@@ -222,7 +222,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
     (pontas e meio); no EAG o grip funciona por clique e clique (meio: "ponto final ou F, F2..F7", a linha inteira
     acompanha; ponta: "Aponte a nova posição", com elástico e cotas dinâmicas DIST/DX/DY/ANG e arco do ângulo).
     No Estructo: arrastar como Rodrigo pediu, e o clique-clique também funciona; as cotas dinâmicas entram junto
-  - [ ] J.15o Comando Viga × viga (grupo Ligações): clicar perto da extremidade da viga 1 (a pré-seleção mostra a ponta
+  - [x] J.15o Comando Viga × viga (grupo Ligações): clicar perto da extremidade da viga 1 (a pré-seleção mostra a ponta
     escolhida) + Enter, depois a da viga 2 + Enter; as duas mantêm o alinhamento e as pontas escolhidas se estendem ou
     se cortam até o cruzamento dos eixos, com nó coincidente (canto em L, como o fillet de raio zero) (pedido de 02h20)
     Referência TQS V22 (Modelador, capítulo Vigas, comando "Viga x viga", docs.tqs.com.br id=3778): só as

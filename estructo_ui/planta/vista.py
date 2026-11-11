@@ -52,6 +52,7 @@ COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "plant
                      "furo_viga": ("FuroViga", "", 1),         # J.3b: clique na viga, no centro do furo
                      "dividir_viga": ("DividirViga", "", 1),   # J.15i: clique na viga, no ponto do corte
                      "ajustar_face": ("AjustarFace", "", 2),   # J.15k: clique na face da viga e na face do outro
+                     "viga_viga": ("VigaViga", "", 2),         # J.15o: perto da ponta da viga 1 e da viga 2
                      # cotas (pedidos de 11/11/2026 00h28): o estilo leva a orientação ("" = pela posição)
                      "cota_linear": ("Cota linear", "", 3), "cota_alinhada": ("Cota alinhada", "", 3),
                      "cota_angular": ("Cota angular", "", 4), "cota_arco": ("Cota de arco", "", 4),

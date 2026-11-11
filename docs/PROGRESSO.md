@@ -6,6 +6,35 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.15o Viga × viga
+
+- `comandos.viga_x_viga(edificio, v1, ponto1, v2, ponto2, distancia_maxima)`, pela referência do TQS V22 (Modelador,
+  comando "Viga x viga"):
+  - A ponta da viga 1 mais perto do primeiro clique vai até o cruzamento da reta do trecho final dela com a reta do
+    trecho da viga 2 mais perto do segundo clique. Ela estende ou corta, com nó coincidente (canto em L).
+  - Só as coordenadas das pontas mudam. O alinhamento e a excentricidade ficam.
+  - A viga 2 também tem a ponta levada ao cruzamento quando a ponta dela mais perto está a até a distância máxima.
+  - Se não está, o cruzamento precisa cair no trecho da viga 2 (encontro em T) e ela fica como está.
+- Recusas:
+  - ponta da viga 1 a mais que a distância máxima do cruzamento;
+  - vigas paralelas;
+  - trecho final que viraria ao contrário;
+  - pontas já no cruzamento;
+  - exceção de eixo na ocorrência.
+- As cotas amarradas às vigas mudadas ficam soltas, como no J.15i.
+- Critério novo `formas_viga_viga_distancia_maxima`: 0,50 m por padrão, como no TQS. Fica nos escopos escritório e
+  edifício, nas categorias Formas e Vigas da Central de critérios, e não invalida nenhum cálculo.
+- Vigas › Viga × viga: o primeiro clique vai perto da ponta da viga 1 e o segundo sobre a viga 2. Na recusa, o comando
+  continua, para tentar de novo. Ctrl+Z desfaz.
+- Pendente: o pedido fala em Enter depois de cada clique; aqui o clique basta. O brilho da ponta escolhida fica para o
+  J.15l3.
+- Testes com oráculo manual em `tests/test_pedidos_j15.py`:
+  - canto em L com as pontas a 0,30 e 0,20 m;
+  - T na V1;
+  - 0,70 m recusa com 50 cm e passa com o critério de 1 m;
+  - paralelas.
+- Captura `docs/capturas/J15o-viga-x-viga.png`, com o antes e o depois.
+
 ## 11/11/2026 — J.15n grips da linha
 
 - A linha (de construção, temporária) a até 3 px do clique fica escolhida e mostra 3 grips: as duas pontas e o meio.

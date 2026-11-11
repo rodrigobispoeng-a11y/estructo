@@ -6,6 +6,47 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.14b esquema de plotagem na planta
+- A planta tem três estados:
+  - modelador;
+  - verificação (Ctrl+Shift+V, botão Visualizar verificação): mostra os nós das vigas;
+  - fôrmas (Ctrl+P).
+- Cores, visibilidade, estilo de linha e espessura de cada parte vêm do esquema do edifício (`CHAVES_DO_ESQUEMA`,
+  `PARTES_DA_FIGURA`, `caneta_parte`, `fundo_parte` em `estructo_ui/planta/vista.py`).
+- Na tela:
+  - a cor é a do nível na paleta ACI, e no fundo claro a 7 e os cinzas se invertem;
+  - a espessura é em pixels;
+  - o traço é em mm de papel na escala da vista.
+- Nas fôrmas:
+  - cada parte sai na pena impressa do seu nível (cor, e espessura em mm de papel);
+  - a viga sai sem eixo, sem nós e sem apoio;
+  - o modelo não é editado: `_executar_dominio` recusa e avisa.
+- O Ctrl+P deixou de usar a tabela de penas da D-62.
+- Pedido de 01h45, já nesta entrega:
+  - o eixo da viga é verde e contínuo (nível 3);
+  - o centro do pilar é um ponto verde sem dimensão (parte nova "centro" do pilar, caneta cosmética redonda).
+- Testes:
+  - novo `tests/test_esquema_vista.py`;
+  - ajustados os de cor que esperavam as cores fixas do tema: `test_vista_planta`, `test_furo_viga` e
+    `test_planta_pedidos_11_11`;
+  - `test_comandos`: o atalho livre do teste passou a Ctrl+Alt+V.
+- Capturas: `docs/capturas/J14b-*.png`.
+- Revisor:
+  - fôrmas sem edição também nos cortes (`_sem_edicao_nas_formas`);
+  - esquema conferido uma vez por desenho (antes, um `json.dumps` por cor);
+  - nós da viga acima dos pilares;
+  - captura da verificação refeita;
+  - o teste da abertura compara com o valor fixo.
+- O padrão do modelador foi reescolhido para ficar perto das cores de antes:
+  - preenchimento da viga no nível 250, opaco;
+  - pilar que continua com hachura no nível 11;
+  - títulos 91, dimensões do pilar 151, nível 131, apoio 41.
+  - No fundo claro, a 7 e os cinzas se invertem (D-64).
+- Pendências:
+  - o Eng. Rodrigo confirmar a inversão dos cinzas;
+  - a tela fica com o traço do zoom em que foi desenhada (redesenha ao mudar a vista);
+  - um comando iniciado já nas fôrmas só é recusado no fim.
+
 ## 11/11/2026 — J.14a esquema de plotagem: formato .LAYER
 - J.14 foi dividido em quatro partes:
   - a: o formato;

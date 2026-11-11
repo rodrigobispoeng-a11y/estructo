@@ -133,7 +133,9 @@ ABA_VER = AbaRibbon("Ver", (   # D.2M: no estilo da aba Vista do Revit (VIS-01 a
                           _p("ver.chamada", "Chamada de detalhe", "chamada_detalhe"),
                           # pedido de 11/11/2026: Ctrl+P mostra a planta como sai impressa (penas por elemento)
                           _p("ver.plotagem", "Visualizar plotagem", "pranchas",
-                             palavras=("impressão", "imprimir", "penas", "papel", "ctrl+p")))),
+                             palavras=("impressão", "imprimir", "penas", "papel", "ctrl+p", "fôrmas")),
+                          _p("ver.verificacao", "Visualizar verificação", "verificar",
+                             palavras=("nós", "eixos", "apoios", "conferir", "ctrl+shift+v")))),
     GrupoRibbon("Consultar", (_p("ver.distancia", "Distância", "distancia"), _p("ver.area", "Área e CG", "area_cg"),
                               _p("ver.inercia", "Inércia por pontos", "inercia"))),
 ))

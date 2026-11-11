@@ -790,26 +790,37 @@ class JanelaPrincipal(QMainWindow):
                     vista.selecionar(self._selecao_3d)
         self.statusBar().showMessage(f"Vistas lado a lado: {arranjo}", 3000)
 
-    def alternar_plotagem(self) -> bool:
-        """Ctrl+P (pedido de 11/11/2026): liga ou desliga a visualização de plotagem nas plantas do editor aberto (e
-        nas que abrirem depois). Penas da tabela padrão ou do arquivo escolhido em Preferências (`plotagem/penas`).
-        Devolve se ficou ligada."""
-        from estructo.desenho import penas as pn
-        self.plotagem_ligada = not getattr(self, "plotagem_ligada", False)
-        tabela = None
-        if self.plotagem_ligada:
-            arquivo = str(self.configuracoes.value("plotagem/penas", "") or "")
-            try:
-                tabela = pn.abrir(arquivo or None)
-            except (OSError, pn.ArquivoPenasInvalido) as erro:
-                self.statusBar().showMessage(f"Penas de plotagem: {erro}; usando a tabela padrão", 6000)
-                tabela = pn.padrao()
-        self._penas_plotagem = tabela
+    @property
+    def plotagem_ligada(self) -> bool:
+        return getattr(self, "estado_plotagem", "modelador") == "formas"
+
+    def definir_estado_plotagem(self, estado: str) -> None:
+        """J.14b: o estado do esquema de plotagem (modelador, verificação ou fôrmas) em todas as plantas do editor
+        aberto e nas que abrirem depois."""
+        self.estado_plotagem = estado
         for planta in self._todas_as_plantas():
-            planta.definir_plotagem(self.plotagem_ligada, tabela)
-        self.statusBar().showMessage("Visualização de plotagem " + ("ligada (Ctrl+P desliga)" if self.plotagem_ligada
-                                                                  else "desligada"), 4000)
+            planta.definir_estado_plotagem(estado)
+        from estructo.desenho.esquema_plotagem import NOMES_ESTADOS
+        self.statusBar().showMessage(f"Esquema de plotagem: {NOMES_ESTADOS[estado]}", 4000)
+
+    def _sem_edicao_nas_formas(self) -> bool:
+        """J.14b: fôrmas (Ctrl+P) sem edição (resposta 6 de 01h06); avisa e devolve True quando é para recusar."""
+        if self.plotagem_ligada:
+            self.statusBar().showMessage("Fôrmas (Ctrl+P) não edita o modelo: Ctrl+P volta ao modelador", 5000)
+            return True
+        return False
+
+    def alternar_plotagem(self) -> bool:
+        """Ctrl+P (pedido de 11/11/2026): liga ou desliga o estado fôrmas do esquema de plotagem (J.14b; substitui a
+        tabela de penas da D-62). Devolve se ficou ligado."""
+        self.definir_estado_plotagem("modelador" if self.plotagem_ligada else "formas")
         return self.plotagem_ligada
+
+    def alternar_verificacao(self) -> bool:
+        """Ctrl+Shift+V (J.14b): liga ou desliga o estado verificação. Devolve se ficou ligado."""
+        ligada = getattr(self, "estado_plotagem", "modelador") == "verificacao"
+        self.definir_estado_plotagem("modelador" if ligada else "verificacao")
+        return not ligada
 
     def _todas_as_plantas(self) -> list:
         plantas = []
@@ -942,8 +953,8 @@ class JanelaPrincipal(QMainWindow):
         planta.botao_grade.setChecked(self.botao_grade.isChecked())   # a grade segue o botão da barra de estado
         planta.medidaFeita.connect(lambda m, p=planta: self.statusBar().showMessage(
             f"Distância medida: {p._formatar_coordenada(m)} {unidade_de_apresentacao('coordenada')}", 15000))
-        if getattr(self, "plotagem_ligada", False):          # planta nova (troca de arranjo) segue o Ctrl+P
-            planta.definir_plotagem(True, self._penas_plotagem)
+        if getattr(self, "estado_plotagem", "modelador") != "modelador":   # planta nova segue o Ctrl+P / Ctrl+Shift+V
+            planta.definir_estado_plotagem(self.estado_plotagem)
         QTimer.singleShot(0, self._atualizar_marcadores)   # J.6: o 3D do mesmo arranjo nasce logo depois da planta
         planta.definir_snaps(self._snaps_das_capturas())
         planta.cursorMudou.connect(lambda texto: self.coordenadas.setText(texto or "X = —   Y = —   Z = —"))
@@ -981,6 +992,8 @@ class JanelaPrincipal(QMainWindow):
         """J.1c: corte novo na planta, com a próxima letra livre (A, B, …, Z, AA, …) entre os do pavimento e os do
         edifício; o corte do edifício vai para o edifício (aparece em todas as plantas). Desfaz com Ctrl+Z."""
         from estructo.modelo import CortePlanta
+        if self._sem_edicao_nas_formas():
+            return
         ed = planta.edificio
         pav = next((p for p in ed.pavimentos if p.id == planta.pavimento_ativo), None) if ed else None
         if pav is None:
@@ -1016,6 +1029,8 @@ class JanelaPrincipal(QMainWindow):
         return escrever
 
     def _editar_corte(self, ident: str, a, b, profundidade: float) -> bool:
+        if self._sem_edicao_nas_formas():
+            return False
         """J.1h: grips do corte (pontas e profundidade): uma ação que o Ctrl+Z desfaz; o corte segue escolhido."""
         import dataclasses
         corte, dono = self._corte_e_dono(ident)
@@ -1031,6 +1046,8 @@ class JanelaPrincipal(QMainWindow):
         return True
 
     def _apagar_cortes(self, cortes: list[str], outros: list[str]) -> bool:
+        if self._sem_edicao_nas_formas():
+            return False
         """J.1h: Delete com cortes escolhidos: saem numa ação só (Ctrl+Z desfaz); os elementos escolhidos junto ficam
         para um segundo Delete (a pilha do modelo é outra, MOD-21)."""
         donos: dict[int, tuple] = {}
@@ -1829,6 +1846,8 @@ class JanelaPrincipal(QMainWindow):
     def _executar_dominio(self, diferenca) -> bool:
         """Comando de domínio (H.2) no desfazer: valida e, se recusar, nada muda e a barra avisa."""
         from estructo.modelo.contorno_lajes import ajustar_lajes
+        if self._sem_edicao_nas_formas():
+            return False
         edificio = next((e for e in self.projeto.edificios if e.id == diferenca.edificio_id), None) \
             if self.projeto is not None else None
         if edificio is not None:                      # J.3c: lajes que o comando abre ou fecha, na mesma ação
@@ -3897,6 +3916,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("ver.tema", self.trocar_tema)                                   # D.2M
         r.definir_acao("ver.lado_a_lado", self._mostrar_menu_arranjo)
         r.definir_acao("ver.plotagem", self.alternar_plotagem)
+        r.definir_acao("ver.verificacao", self.alternar_verificacao)                # J.14b
         r.definir_acao("ver.parametros", self.editar_parametros_visualizacao)
         r.definir_acao("modelo.parametros_visualizacao", self.editar_parametros_visualizacao)
         r.definir_acao("projeto.materiais", self.editar_materiais)

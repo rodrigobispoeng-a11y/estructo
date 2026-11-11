@@ -82,7 +82,7 @@ NOMES_INGLES = {"editar.mover": "Move", "editar.copiar": "Copy", "editar.colar":
                 "editar.desfazer": "Undo", "editar.refazer": "Redo", "desenho.linha": "Line",
                 "desenho.polilinha": "Pline", "desenho.retangulo": "Rectangle", "desenho.poligono": "Polygon",
                 "desenho.circulo": "Circle", "desenho.arco": "Arc", "desenho.elipse": "Ellipse",
-                "desenho.texto": "Text", "ferramentas.medir": "Dist", "ver.plotagem": "Plot preview",
+                "desenho.texto": "Text", "ferramentas.medir": "Dist", "ver.plotagem": "Plot preview", "ver.verificacao": "Check view",
                 "desenho.cota_linear": "Dimlinear", "desenho.cota_alinhada": "Dimaligned",
                 "desenho.cota_continua": "Dimcontinue", "desenho.cota_angular": "Dimangular",
                 "desenho.cota_arco": "Dimarc", "desenho.cota_raio": "Dimradius",
@@ -111,6 +111,7 @@ ATALHOS_PADRAO["analise.processar"] = "F5"
 ATALHOS_PADRAO["ver.minimizar_ribbon"] = "Ctrl+F1"   # D.2R, como no Office e no Revit
 ATALHOS_PADRAO["ver.area_maxima"] = "F11"
 ATALHOS_PADRAO["ver.plotagem"] = "Ctrl+P"          # pedido de 11/11/2026: visualização de plotagem
+ATALHOS_PADRAO["ver.verificacao"] = "Ctrl+Shift+V"   # J.14b: estado verificação do esquema de plotagem
 # Ids da fila de 10 abas (B.2) que viraram outro comando no ADR-0003: continuam valendo.
 APELIDOS = {
     "vigas.lancar": "modelagem.viga",

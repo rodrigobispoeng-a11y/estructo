@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QGraphicsEllipseItem
 
 from tests.test_cortes_edicao import _janela
 from tests.test_vista_planta import _pav
@@ -20,11 +19,13 @@ def test_pilar_que_nasce_branco_opaco_e_centro_em_ponto(qtbot):
         for f in nascem:
             pincel = planta.itens[f.elemento_id][0].brush()
             assert pincel.style() == Qt.BrushStyle.SolidPattern and pincel.color() == QColor("#FFFFFF")
-        pontos = [i for f in nascem for i in planta.itens[f.elemento_id] if isinstance(i, QGraphicsEllipseItem)]
+        # ponto do CG sem dimensão, verde (pedido de 11/11/2026 01h45): caneta cosmética redonda, nível 3 do esquema
+        pontos = [i for f in nascem for i in planta.itens[f.elemento_id] if i.data(1) == "centro_pilar"]
         assert len(pontos) == len(nascem)
-        for p in pontos:                                   # ponto cheio, sem o anel vazado de antes
-            assert p.pen().style() == Qt.PenStyle.NoPen and p.brush().style() == Qt.BrushStyle.SolidPattern
-            assert p.brush().color().lightness() < 100      # escuro sobre o branco, também no fundo escuro
+        for p in pontos:
+            caneta = p.pen()
+            assert caneta.isCosmetic() and caneta.capStyle() == Qt.PenCapStyle.RoundCap
+            assert caneta.color() == QColor("#00FF00") and p.path().boundingRect().width() < 1e-5
 
 
 def test_u_desfaz_o_ultimo_segmento_da_linha_e_o_clique_da_forma(qtbot):

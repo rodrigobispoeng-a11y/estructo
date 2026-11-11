@@ -168,9 +168,37 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
 
   O arquivo .LAYER converte tela → impresso. Há um padrão do programa, e cada edifício guarda o seu arquivo no modelo, que sobrepõe o padrão e pode ser exportado e importado. Uma janela de configuração edita os três estados. Um segundo arquivo configura o DWG (nome da layer, cor, propriedades); no início ele segue as layers da fôrma. Substitui a tabela de penas da D-62.
   - [x] J.14a Formato .LAYER, padrão do programa, sobreposição por edifício no modelo, exportar e importar (D-64)
-  - [ ] J.14b Estados na vista: modelador pelo esquema, verificação (Ctrl+Shift+V, com nós, eixos e apoios) e fôrmas (Ctrl+P) pela conversão nível → pena impressa
+  - [x] J.14b Estados na vista: modelador pelo esquema, verificação (Ctrl+Shift+V, com nós, eixos e apoios) e fôrmas (Ctrl+P) pela conversão nível → pena impressa
   - [ ] J.14c Janela de configuração do esquema (três estados, conversão, exportar e importar)
   - [ ] J.14d Arquivo de configuração do DWG (nome da layer, cor, propriedades), iniciado pelas layers da fôrma
+- [ ] J.15 Ajustes da planta (pedidos de 11/11/2026 01h45 a 01h56):
+  - [ ] J.15a Eixo da viga sempre no centroide da seção (não na linha de inserção pela face)
+  - [ ] J.15b Símbolos de apoio menores, como no TQS: só círculo na ponta livre; triângulo inscrito no círculo na ponta
+    apoiada em pilar; cruz no cruzamento viga–viga definido; asterisco quando não está definido qual viga apoia em qual
+  - [ ] J.15c Título e dimensão do pilar mais perto do vértice inferior direito da poligonal
+  - [ ] J.15d Prioridade da captura do clique: pilar > viga > fundação > laje > cotas > outros
+  - [ ] J.15e Viga ligada a pilar ou a viga: a geometria se ajusta até o apoio, sem vazio (também viga inclinada)
+  - [ ] J.15f Coordenada x;y + Enter relativa ao ponto de referência no Mover e na criação de qualquer elemento (viga,
+    pilar, linha, polilinha, texto...)
+  - [ ] J.15g Cota: grips de posição; cadeado fechado (paramétrica, a linha de cota presa a um vértice) ou aberto
+    (comum) ao lado do texto, por cota, a cadeia com a mesma propriedade; a posição final pode alinhar pela linha da
+    cota vizinha ou por qualquer linha ou objeto; ao passar o mouse sobre uma linha qualquer, um snap "sobre a linha"
+    corre por ela e o clique define o alinhamento final da cota (pedido de 01h58)
+  - [ ] J.15h Inverter o sentido da viga gira 180° o título e a dimensão (texto lido do outro lado), pedido de 02h01
+  - [ ] J.15i Dividir viga: corta a viga em duas no ponto clicado; o apoio entre as duas fica indefinido (asterisco) até
+    o usuário definir qual apoia em qual, pedido de 02h03; a parte nova recebe o próximo título de viga disponível
+    (02h03)
+  - [ ] J.15j Unir vigas: une as vigas em uma só e elimina a de maior numeração (pedido de 02h04)
+  - [ ] J.15k Ajustar face: move a face da viga para o alinhamento da face do elemento clicado; a face escolhida é a mais
+    próxima do clique dentro do elemento (pedido de 02h07)
+  - [ ] J.15l Pré-seleção: passar o mouse sobre um elemento estrutural o destaca (viga preenchida em claro; no pilar, um
+    retângulo claro menor dentro dele); afastando o mouse, o destaque some (pedidos de 02h08 a 02h09). Correção de 02h13:
+    elementos de desenho (linhas, textos, cotas) não têm pré-seleção; só clique ou caixa de seleção
+  - [ ] J.15m Grips do texto: inferior esquerdo = ponto de inserção (arrastar move o texto, sem F4 ou M); inferior direito
+    = rotação; superior direito = escala livre na tela; um valor digitado ao puxar a escala vira multiplicador (2x, 4x)
+    (pedido de 02h13)
+  - [ ] J.15n Grips da linha: os das extremidades movem cada ponta; o grip central move a linha inteira, só clicando e
+    arrastando (pedido de 02h14)
 
 ## Fase K — G05: modelo analítico, pórtico espacial e grelhas (sem esforços)
 Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G04) e da comparação com o TQS.

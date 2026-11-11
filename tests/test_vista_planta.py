@@ -239,7 +239,7 @@ def test_fundo_escuro(planta):
     v1 = _el(ed, "V1", "Tipo")
     # PLA-49: a viga desenha as linhas num filho (sem as do encontro); a cor do contorno vai nele
     linhas = next(i for i in v.itens[v1.id] if i.data(1) == "linhas_viga")
-    assert linhas.pen().color().name().lower() == "#c9d3cf"
+    assert linhas.pen().color().name().lower() == v.cor_parte("Viga", "face").lower() == "#ffffff"   # J.14b: nível 7
     imagem = v.canvas.viewport().grab().toImage()
     canto = imagem.pixelColor(2, 2)
     assert canto.lightness() < 80
@@ -438,7 +438,8 @@ def test_vazio_com_x_azul(planta):
         v.aplicar()
         itens = [i for i in v.cena.items() if i.data(1) == "vazio"]
         assert len(v.vazios) == 1 and len(itens) == 1
-        assert itens[0].pen().color().name().upper() == "#1F5BB5"          # azul da abertura, fundo claro
+        # azul da abertura: a cor do contorno da abertura no esquema de plotagem (J.14b)
+        assert itens[0].pen().color().name().upper() == "#0080FF"     # nível 150 da abertura (ACI, matiz 210°)
         assert itens[0].path().elementCount() == 4                       # duas diagonais
         cx, cy = pl_centro(v.vazios[0])
         assert v.elemento_em(_pixel(v, cx, cy)) == ""                    # o X não pega clique

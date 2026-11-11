@@ -30,10 +30,11 @@ VERSAO = 1
 ESTADOS = ("modelador", "verificacao", "formas")
 NOMES_ESTADOS = {"modelador": "Modelador", "verificacao": "Verificação (Ctrl+Shift+V)",
                  "formas": "Fôrmas (Ctrl+P)"}
-TIPOS_LINHA = ("Contínua", "Tracejada", "Traço-ponto", "Pontilhada", "Traço-dois-pontos")
+TIPOS_LINHA = ("Contínua", "Tracejada", "Traço-ponto", "Pontilhada", "Traço-dois-pontos", "Traço longo-traço")
 # traço e espaço em mm de papel (seguem a escala da vista, J.14b): risco, vão, risco, vão...
 PADROES_TRACO_MM = {"Contínua": (), "Tracejada": (3.0, 1.5), "Traço-ponto": (6.0, 1.5, 0.5, 1.5),
-                    "Pontilhada": (0.5, 1.5), "Traço-dois-pontos": (6.0, 1.5, 0.5, 1.5, 0.5, 1.5)}
+                    "Pontilhada": (0.5, 1.5), "Traço-dois-pontos": (6.0, 1.5, 0.5, 1.5, 0.5, 1.5),
+                    "Traço longo-traço": (8.0, 1.5, 2.0, 1.5)}   # eixo da viga (Rodrigo, 11/11/2026 02h39)
 NIVEIS = (1, 255)
 ESPESSURA_TELA_PX = (1, 10)
 ESPESSURA_IMPRESSA_MM = (0.05, 2.0)

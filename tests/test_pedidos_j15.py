@@ -90,3 +90,67 @@ def test_simbolos_de_apoio_na_verificacao(qtbot):
             caminho = filhos[0].path()
             pts = [caminho.elementAt(k) for k in range(3)]
             assert [math.hypot(p.x, p.y) for p in pts] == pytest.approx([RAIO_APOIO] * 3)
+
+
+# ---- J.15d: prioridade do clique ------------------------------------------------------------------------------------
+
+def test_clique_prioriza_pilar_viga_laje(qtbot):
+    from PySide6.QtCore import QPointF
+    janela, planta, ed, _tipo = _janela(qtbot)
+    janela.show()
+    figs = {f.elemento_id: f for f in planta.figuras if f.camada == "ativo"}
+    prio = planta._prioridades_de_clique()
+    assert {prio[i] for i, f in figs.items() if f.tipo == "Pilar"} == {0}
+    assert {prio[i] for i, f in figs.items() if f.tipo == "Viga"} == {1}
+    assert {prio[i] for i, f in figs.items() if f.tipo == "Laje"} == {3}
+    # perto (no raio de 5 px) da junção de um pilar com a ponta de uma viga, fora dos dois: vence o pilar
+    from estructo_ui.planta.vista import _ident_do_item
+    planta.canvas.resize(900, 650)
+    planta.enquadrar()
+    achou = False
+    for pilar in (f for f in figs.values() if f.tipo == "Pilar"):
+        for viga in (v for v in figs.values() if v.tipo == "Viga"):
+            for canto in pilar.contornos[0]:
+                c = planta.canvas.mapFromScene(QPointF(*canto))
+                for dx, dy in ((3, 3), (-3, 3), (3, -3), (-3, -3)):
+                    q = c + __import__("PySide6.QtCore", fromlist=["QPoint"]).QPoint(dx, dy)
+                    if [i for i in planta.canvas.items(q) if _ident_do_item(i)]:
+                        continue                                  # cai dentro de algum elemento
+                    perto = {_ident_do_item(i) for i in planta.canvas.items(q.x() - 5, q.y() - 5, 11, 11)
+                             if _ident_do_item(i)}
+                    if {pilar.elemento_id, viga.elemento_id} <= perto:
+                        assert planta.elemento_em(q) == pilar.elemento_id
+                        achou = True
+    assert achou
+    # no meio de uma viga sobre a laje, a viga
+    viga = next(f for f in figs.values() if f.tipo == "Viga" and len(f.eixo) == 2)
+    meio = ((viga.eixo[0][0] + viga.eixo[1][0]) / 2, (viga.eixo[0][1] + viga.eixo[1][1]) / 2)
+    assert planta.elemento_em(planta.canvas.mapFromScene(QPointF(*meio))) == viga.elemento_id
+
+
+# ---- pedidos de 02h39 e 02h40: eixo da viga em traço longo-traço e título junto da face ------------------------------
+
+def test_eixo_da_viga_em_traco_longo_traco(qtbot):
+    from estructo.desenho import esquema_plotagem as ep
+    janela, planta, ed, _tipo = _janela(qtbot)
+    assert planta.parte("Viga", "eixo").estilo_linha == "Traço longo-traço"
+    padrao = planta.caneta_parte("Viga", "eixo").dashPattern()
+    assert len(padrao) == 4
+    # proporção do padrão em mm de papel: 8 / 1,5 / 2 / 1,5 (traço longo, vão, traço curto, vão)
+    assert [v / padrao[1] for v in padrao] == pytest.approx([8 / 1.5, 1.0, 2 / 1.5, 1.0])
+    assert ep.PADROES_TRACO_MM["Traço longo-traço"] == (8.0, 1.5, 2.0, 1.5)
+
+
+def test_titulo_da_viga_junto_da_face(qtbot):
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QFontMetricsF
+    janela, planta, ed, _tipo = _janela(qtbot)
+    vigas = [f for f in planta.figuras if f.tipo == "Viga" and f.camada == "ativo" and not f.titulo_movido
+             and abs(f.angulo_rotulo) < 1e-6]
+    assert vigas
+    mm_por_m = 1000.0 / planta.escala_vista
+    for f in vigas:
+        titulo = planta.rotulos[f.elemento_id]
+        base = titulo.mapToScene(QPointF(0.0, QFontMetricsF(titulo.font()).ascent()))
+        folga_mm = (base.y() - f.posicao_rotulo[1]) * mm_por_m      # y do modelo para cima: a base fica acima
+        assert 0.0 < folga_mm < 0.8, (f.nome, folga_mm)

@@ -6,6 +6,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.15d prioridade do clique; eixo da viga traço longo-traço; título da viga junto da face
+
+- J.15d: `elemento_em` usa a prioridade `PRIORIDADE_CLIQUE` (pilar 0, viga 1, fundação 2, laje 3, cota 4, os
+  demais 5). No clique sobre um item: se o de cima é anotação (texto, cota, furo, marca de nível, eixo), ele vence
+  (senão um texto sobre a laje não se escolheria pelo clique; 4 testes antigos pegaram isso); entre estruturais
+  sobrepostos, a prioridade. No raio de 5 px (clique fora de tudo): a prioridade primeiro, depois o de cima e o
+  mais perto. Interpretação em DUVIDAS D-65. Fundação: prioridade 2 reservada (ainda sem figura). Esquemas já salvos
+  pelo usuário com o eixo "Contínua" não mudam sozinhos.
+- Eixo da viga (pedido de 02h39): tipo de linha novo "Traço longo-traço" (8 / 1,5 / 2 / 1,5 mm de papel) em
+  `esquema_plotagem.TIPOS_LINHA`; padrão do esquema para Viga.eixo nos três estados.
+- Título e dimensão da viga (pedido de 02h40): a linha de base fica a `FOLGA_TITULO_VIGA` = 1 unidade de anotação
+  da face (antes a caixa inteira do texto, com a descida da fonte, ficava 2 unidades acima).
+- Testes em `tests/test_pedidos_j15.py`; captura `docs/capturas/J15d-verificacao-eixo-titulo.png`.
+
 ## 11/11/2026 — J.15a, J.15b e J.15c (eixo no centroide, símbolos de apoio do TQS, título do pilar)
 
 - J.15a: `eixo_no_centroide` e `deslocamento_do_centroide` em `estructo/geometria/solidos.py` (centro entre as

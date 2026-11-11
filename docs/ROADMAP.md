@@ -232,6 +232,12 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
   - [x] J.15p Título da laje sobre abertura, shaft ou furo é erro (pedido de 11/11/2026 01h09): o título é o ponto de
     inserção que faz a laje existir; na posição sobre o vazio o h= da prévia fica vermelho e a laje não fecha; título já
     lançado ali (abertura desenhada por cima, título movido) fica vermelho, regra C-08
+  - [x] J.16 Pedidos de 11/11/2026 18h25–18h45 (D-73): mover eixo leva os eixos criados juntos; mover cota de cadeia
+    travada leva a linha da cadeia; Medir por D + Enter e Shift+F9; Ir para o Corte no botão direito do corte; caixa
+    de seleção nos desenhos; brilho do título em retângulo pontilhado; grips de mover e girar no texto do furo; escala
+    do título com a metade da altura dele; caixa flutuante do texto (dois cliques); coordenada digitada leva o
+    elemento solto; botão Vista 3D em janela separada; viga entre dois pilares (Shift + Enter); propriedades
+    flutuantes no centro; seção repetida no próximo lançamento e botões Dados do pilar, da viga e da laje
 
 ## Fase K — G05: modelo analítico, pórtico espacial e grelhas (sem esforços)
 Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G04) e da comparação com o TQS.

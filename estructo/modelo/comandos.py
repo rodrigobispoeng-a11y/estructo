@@ -167,7 +167,8 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
 # J.1k (PLA-38): copiar e aplicar propriedades entre elementos do mesmo tipo. Ficam de fora a identidade, a posição
 # e a geometria em planta, as ligações e o desenho; do pilar vai a seção (b × h) das plantas em comum.
 FORA_DA_COPIA = {
-    "*": {"id", "nome", "revisao", "excecoes", "deslocamento_titulo", "deslocamento_dimensao"},
+    "*": {"id", "nome", "revisao", "excecoes", "deslocamento_titulo", "deslocamento_dimensao", "deslocamento_texto",
+          "angulo_texto"},
     # ângulo e inserção (ponto fixo) também são posição em planta: copiá-los moveria ou giraria o destino (revisão M1)
     "Pilar": {"x", "y", "angulo", "insercao", "nasce_pavimento_id", "morre_pavimento_id", "lances"},
     "Viga": {"pontos", "apoios", "alinhamento", "excentricidade"},
@@ -255,6 +256,26 @@ def _grip_do_texto(obj, depois, indice: int, ponto, referencia) -> None:
         raise ComandoRecusado("vértice inexistente")
 
 
+def _grip_do_texto_do_furo(furo, depois, indice: int, ponto, referencia) -> None:
+    """Pedido de 11/11/2026 18h27: grips do texto do furo. `referencia` = o ponto automático do texto (a planta o
+    calcula: depende da escala). 0 = a inserção (move: deslocamento = ponto − automático); 1 = o fim da primeira
+    linha, que gira o texto em volta da inserção (ângulo da inserção ao ponto)."""
+    if referencia is None:
+        raise ComandoRecusado("falta o ponto automático do texto do furo")
+    ax, ay = map(float, referencia)
+    px, py = ponto
+    if indice == 0:
+        depois.deslocamento_texto = (px - ax, py - ay)
+        return
+    if indice != 1:
+        raise ComandoRecusado("vértice inexistente")
+    dx, dy = furo.deslocamento_texto or (0.0, 0.0)
+    ix, iy = ax + dx, ay + dy
+    if math.hypot(px - ix, py - iy) <= pg.TOL:
+        raise ComandoRecusado("o ponto coincide com a inserção do texto")
+    depois.angulo_texto = math.atan2(py - iy, px - ix)
+
+
 def escalar_altura_texto(texto, fator: float) -> None:
     altura = texto.altura_texto * fator
     if fator <= 0 or altura < ALTURA_TEXTO_MINIMA_MM:
@@ -306,8 +327,23 @@ def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = 
         depois.forma = "Poligonal"
     elif tipo == "DesenhoPlanta" and obj.tipo.startswith("Cota "):
         _mover_ponto_da_cota(edificio, pav_id, obj, depois, indice, (px, py))
+        from estructo.desenho.cotas import MEDIDOS_COTA
+        if indice >= MEDIDOS_COTA.get(obj.tipo, 0):     # pedido de 18h25: a linha da cadeia travada anda junto
+            ddx, ddy = px - obj.pontos[indice][0], py - obj.pontos[indice][1]
+            extras = []
+            for d in elos_da_cadeia_travada(edificio, pav_id, obj):
+                if d.id != ident:
+                    novo = copy.deepcopy(d)
+                    _transladar_linha_da_cota(novo, ddx, ddy)
+                    extras.append(Entrada(d.id, tipo, pav_id, antes=copy.deepcopy(d), depois=novo))
+            if extras:
+                return Diferenca(f"Mover a linha da cadeia de {obj.nome}", edificio.id,
+                                 alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),
+                                            *extras))
     elif tipo == "DesenhoPlanta" and obj.tipo == "Texto":
         _grip_do_texto(obj, depois, indice, (px, py), referencia)
+    elif tipo == "FuroViga":
+        _grip_do_texto_do_furo(obj, depois, indice, (px, py), referencia)
     elif tipo == "DesenhoPlanta" and obj.tipo == "Nível" and obj.estilo == "planta":
         # pedido de 11/11/2026 09h16: grip 0 no símbolo; grip 1 no texto, que arrastado cria a linha de chamada (o
         # texto volta para junto do símbolo quando o grip é largado sobre ele)
@@ -331,7 +367,8 @@ def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = 
         if math.dist(depois.pontos[0], depois.pontos[-1]) <= pg.TOL:
             raise ComandoRecusado("o desenho ou o eixo ficaria sem comprimento")
     else:
-        raise ComandoRecusado("só pilar, viga, eixo, cota, texto, nível, seta, nuvem, chamada e tag têm vértices para arrastar")
+        raise ComandoRecusado("só pilar, viga, eixo, cota, texto, texto do furo, nível, seta, nuvem, chamada e tag têm "
+                              "vértices para arrastar")
     return Diferenca(f"Mover vértice de {obj.nome or obj.tipo}", edificio.id,
                      alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
 
@@ -387,12 +424,55 @@ def _soltas(edificio, ids: Iterable[str], acao: str) -> list[str]:
     return resto
 
 
+def elos_da_cadeia_travada(edificio, pav_id: str, cota) -> list:
+    """Pedido de 11/11/2026 18h25: os elos da cota contínua (`cadeia`) quando o cadeado da cadeia está travado
+    (algum elo amarrado a vértice); senão []. Inclui a própria cota."""
+    from estructo.desenho.cotas import TIPOS_COTA
+    if not isinstance(cota, el.DesenhoPlanta) or cota.tipo not in TIPOS_COTA or not cota.cadeia:
+        return []
+    pav = next((p for p in edificio.pavimentos if p.id == pav_id), None)
+    elos = [d for d in (pav.desenhos if pav else ()) if d.cadeia == cota.cadeia and d.tipo in TIPOS_COTA]
+    return elos if any(any(d.ancoras) for d in elos) else []
+
+
+def grupo_de_mover(edificio, ids: Iterable[str]) -> tuple[list[str], set[str]]:
+    """Pedido de 11/11/2026 18h25: o que o Mover leva além da seleção. Eixo de locação: os eixos do mesmo grupo
+    (criados juntos no mesmo alinhamento). Cota de cadeia travada: os elos da cadeia, que andam só na posição da
+    linha (os pontos medidos ficam presos aos vértices; a prévia do Mover usa a mesma lista). Devolve (ids, ids das
+    cotas que andam só na linha)."""
+    saida = list(dict.fromkeys(ids))
+    so_linha: set[str] = set()
+    for ident in list(saida):
+        try:
+            tipo, pav_id, _, obj = localizar(edificio, ident)
+        except ComandoRecusado:
+            continue
+        if tipo == "Eixo" and obj.grupo:
+            saida += [x.id for x in edificio.eixos if x.grupo == obj.grupo and x.id not in saida]
+        elif tipo == "DesenhoPlanta":
+            elos = elos_da_cadeia_travada(edificio, pav_id, obj)
+            so_linha |= {d.id for d in elos}
+            saida += [d.id for d in elos if d.id not in saida]
+    return saida, so_linha
+
+
+def _transladar_linha_da_cota(cota, dx: float, dy: float) -> None:
+    """Só a posição da linha (pontos depois dos medidos) anda: o elo continua medindo os mesmos pontos."""
+    from estructo.desenho.cotas import MEDIDOS_COTA
+    k = MEDIDOS_COTA.get(cota.tipo, 0)
+    cota.pontos = [tuple(q) for q in cota.pontos[:k]] + [(x + dx, y + dy) for x, y in cota.pontos[k:]]
+
+
 def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
     alterados = []
-    for ident in _soltas(edificio, ids, "mover"):
+    todos, so_linha = grupo_de_mover(edificio, ids)
+    for ident in _soltas(edificio, todos, "mover"):
         tipo, pav_id, _, obj = localizar(edificio, ident)
         depois = copy.deepcopy(obj)
-        _transladar(depois, dx, dy)
+        if ident in so_linha:
+            _transladar_linha_da_cota(depois, dx, dy)
+        else:
+            _transladar(depois, dx, dy)
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
     return Diferenca(f"Mover {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
 
@@ -487,6 +567,7 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
     mapa = {obj.id: el._novo_id() for _, _, _, obj in origem}
     usados: dict[tuple[str, str], list[str]] = {}
     tamanhos: dict[tuple[str, str], int] = {}
+    grupos_novos: dict[str, str] = {}
     criados = []
     for tipo, pav_id, _, obj in origem:
         chave = (tipo, pav_id)
@@ -497,6 +578,8 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
         novo = copy.deepcopy(obj)
         novo.id = mapa[obj.id]
         novo.revisao = 0
+        if isinstance(novo, el.Eixo) and novo.grupo:    # as cópias de um grupo formam um grupo novo
+            novo.grupo = grupos_novos.setdefault(novo.grupo, el._novo_id())
         if isinstance(novo, el.DesenhoPlanta) and any(novo.ancoras):
             novo.pontos = _pontos_atuais_da_cota(edificio, pav_id, novo)
         _transladar(novo, dx, dy)

@@ -105,7 +105,10 @@ def test_janela_de_insercao_e_botoes_f2_f4(janela_planta, monkeypatch):  # noqa:
     assert barra.campos["angulo"].valor() == pytest.approx(math.pi / 2)
     barra.cancelar()
     monkeypatch.setattr(JanelaInsercao, "exec", lambda self: 0)
-    janela.iniciar_comando("modelagem.pilar")
+    janela.iniciar_comando("modelagem.pilar")                                   # 11/11 18h44: não pergunta de novo
+    assert barra.ativo and len(vistas) == 1
+    barra.cancelar()
+    janela.registro.executar("pilares.dados")                                   # o Dados do pilar reabre a janela
     assert not barra.ativo and planta.comando != "pilar"                       # Cancelar encerra o comando
     monkeypatch.setattr(JanelaInsercao, "exec", lambda self: 1)
     janela.iniciar_comando("modelagem.pilar")                                   # lembra os valores do pilar

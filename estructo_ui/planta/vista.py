@@ -34,7 +34,7 @@ from estructo.geometria.poligonos import DENTRO as pg_DENTRO, FORA as pg_FORA, c
 from estructo.geometria.poligonos import ponto_no_poligono as pg_ponto_no_poligono
 from estructo.geometria.solidos import contorno_do_pilar, retangulo_pilar
 from estructo.estilo_planta import EstiloPlanta
-from estructo.modelo.elementos import ALTURA_ESCALA_MM, DESENHOS_COM_GRIP
+from estructo.modelo.elementos import ALTURA_ESCALA_MM, ALTURA_TITULO_MM, DESENHOS_COM_GRIP
 from estructo_ui.tema import CORES, TIPOGRAFIA
 
 # J.3g: comandos de desenho temporário (aba Desenho); entre eles as linhas de construção continuam
@@ -129,6 +129,7 @@ PRIORIDADE_CLIQUE = {"Pilar": 0, "Viga": 1, "Sapata": 2, "Bloco": 2, "Estaca": 2
 FOLGA_TITULO_VIGA = 1.0   # unidades de anotação entre a face da viga e a linha de base do título
 FATOR_BRILHO_PILAR = 0.6   # J.15l: o retângulo do brilho do pilar, em relação ao pilar
 ALFA_BRILHO = 90           # J.15l: transparência do brilho (0–255)
+ALFA_BRILHO_TITULO = 150   # pedido de 11/11/2026 18h27: o pontilhado em volta do título, discreto
 RAIO_APOIO = 3.5          # J.15b: raio do símbolo de apoio, em unidades de anotação (era 6)
 CHAVES_DO_ESQUEMA = {"vizinho": ("Vizinho", "linha"), "eixo": ("Viga", "eixo"), "texto": ("Texto", "texto"),
                      "titulo": ("Pilar", "titulo"), "nivel": ("Nível", "simbolo"), "apoio": ("Viga", "apoio"),
@@ -255,6 +256,33 @@ def _pai_do_item(item):
     return None if item.topLevelItem() is item else item.parentItem()
 
 
+def _caminho_cruza(caminho: QPainterPath, retangulo: QRectF) -> bool:
+    """O traço (aberto ou fechado) toca o retângulo: um ponto dentro ou um segmento cruzando um lado. O intersects do
+    Qt fecha os caminhos abertos (uma linha inclinada pegaria a caixa no triângulo que ela não desenha)."""
+    from estructo.geometria import poligonos as pg
+    if retangulo.contains(caminho.boundingRect()):
+        return True
+    cantos = [(retangulo.left(), retangulo.top()), (retangulo.right(), retangulo.top()),
+              (retangulo.right(), retangulo.bottom()), (retangulo.left(), retangulo.bottom())]
+    lados = list(zip(cantos, cantos[1:] + cantos[:1]))
+    for poligono in caminho.toSubpathPolygons():
+        pts = [(q.x(), q.y()) for q in poligono]
+        if any(retangulo.contains(QPointF(*q)) for q in pts):
+            return True
+        for a, b in zip(pts, pts[1:]):
+            if any(pg.segmentos_se_tocam(a, b, c, d) for c, d in lados):
+                return True
+    return False
+
+
+def _descendentes(item) -> list:
+    """Todos os itens abaixo de `item` (filhos, netos...)."""
+    saida = []
+    for filho in item.childItems():
+        saida += [filho, *_descendentes(filho)]
+    return saida
+
+
 def _ident_do_item(item) -> str:
     """ID que o clique escolhe num item da planta: o elemento do pavimento ativo ou o corte (J.1h); "" se nenhum.
     A laje sem contorno (J.3c) se escolhe pelo título (dado 4 no título e nos textos dele)."""
@@ -369,7 +397,9 @@ class _Canvas(QGraphicsView):
             self._arrasto = evento.position()
             self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
         elif evento.button() == Qt.MouseButton.LeftButton:
-            self.dona.clique(evento.position(), bool(evento.modifiers() & Qt.KeyboardModifier.ControlModifier))
+            # Ctrl ou Shift somam à seleção (Shift: pedido de 11/11/2026 18h38, viga entre dois pilares)
+            self.dona.clique(evento.position(), bool(evento.modifiers() & (Qt.KeyboardModifier.ControlModifier
+                                                                           | Qt.KeyboardModifier.ShiftModifier)))
         elif evento.button() == Qt.MouseButton.RightButton:
             self.dona.botao_direito(evento.position(), evento.globalPosition().toPoint())
         evento.accept()
@@ -474,6 +504,7 @@ class VistaPlanta(QWidget):
     elementoLancado = Signal(str, object)     # J.2: "Pilar" com [ponto] ou "Viga" com os pontos do eixo (m)
     teclaLancamento = Signal(str)             # J.2: F2 (ponto de inserção ou alinhamento) e F4 (gira o pilar 90°)
     encontroClicado = Signal(object, str, str)   # J.2c: (ponto, id_a, id_b) do encontro de vigas escolhido
+    escNoSelecionar = Signal()                # Esc no Selecionar (18h38: encerra a viga entre dois pilares)
     duploClique = Signal(str)                 # 10/11/2026: dois cliques sem comando: ID do elemento ("" = vazio)
     repetirPedido = Signal()                  # PLA-50: botão direito (sem seleção) ou Enter sem comando: repete o último
     previaMudou = Signal(object)              # J.2g: (tipo, pontos) do elemento em lançamento, ou None (prévia no 3D)
@@ -615,6 +646,8 @@ class VistaPlanta(QWidget):
                                 "Enter confirma.")
         self.entrada.setMaximumWidth(220)
         self.entrada.returnPressed.connect(lambda: self.digitar(self.entrada.text()))
+        self.entrada.textChanged.connect(self._previa_digitada)    # 18h36: o elemento solto vai à coordenada
+        self._ponto_digitado = None
         self.barra.addWidget(self.entrada)
         coluna.addWidget(self.barra)
 
@@ -2223,6 +2256,23 @@ class VistaPlanta(QWidget):
         return [(ix, iy), (ix + u[0] * w, iy + u[1] * w), (ix + u[0] * w + v[0] * h, iy + u[1] * w + v[1] * h),
                 (ix + v[0] * h, iy + v[1] * h)]
 
+    def cantos_do_texto_do_furo(self, furo) -> list[tuple[float, float]] | None:
+        """Pedido de 11/11/2026 18h27: [inserção (alto à esquerda da primeira linha), fim da primeira linha na direção
+        do texto] em m, ou None sem texto na tela. O fim fica na largura da linha mais comprida."""
+        textos = [i for i in self.itens_desenho.get(furo.id) or () if isinstance(i, QGraphicsSimpleTextItem)]
+        if not textos:
+            return None
+        ins = textos[0].mapToScene(textos[0].boundingRect().topLeft())
+        u = (math.cos(furo.angulo_texto), math.sin(furo.angulo_texto))
+        largura = max(max((c.x() - ins.x()) * u[0] + (c.y() - ins.y()) * u[1]
+                          for c in (t.mapToScene(t.boundingRect().topRight()),
+                                    t.mapToScene(t.boundingRect().bottomRight()))) for t in textos)
+        return [(ins.x(), ins.y()), (ins.x() + u[0] * largura, ins.y() + u[1] * largura)]
+
+    def _furo_do_grip(self, ident: str):
+        return next((f for p in self.edificio.pavimentos for f in getattr(p, "furos_viga", ())
+                     if f.id == ident), None) if self.edificio is not None else None
+
     def vertices_do_grip(self) -> tuple[str, list[tuple[float, float]]] | None:
         """(ID, vértices em m) do pilar ou da viga quando é o único escolhido no pavimento ativo: os cantos da seção
         do pilar nesta planta (o retângulo ou o polígono) ou os pontos do eixo da viga; senão None."""
@@ -2256,6 +2306,10 @@ class VistaPlanta(QWidget):
         seta = next((d for d in getattr(pav, "desenhos", ()) if d.id == ident and d.tipo in DESENHOS_COM_GRIP), None)
         if seta is not None:                             # pedido de 10/11/2026 04h59: início e ponta da seta (e chamadas)
             return ident, [tuple(p) for p in seta.pontos]
+        furo = next((f for f in getattr(pav, "furos_viga", ()) if f.id == ident), None)
+        if furo is not None:                             # pedido de 11/11/2026 18h27: inserção e giro do texto
+            cantos = self.cantos_do_texto_do_furo(furo)
+            return (ident, cantos) if cantos is not None else None
         eixo = next((x for x in self.edificio.eixos if x.id == ident), None)
         if eixo is not None:                             # pedido de 10/11/2026 05h11: as pontas do eixo de locação
             return ident, [tuple(p) for p in eixo.pontos]
@@ -2349,6 +2403,17 @@ class VistaPlanta(QWidget):
             g = self.geometria_da_cota(cota.tipo, novos, cota.orientacao)
             if g is not None:
                 caminho = self._caminho_da_cota(g)[0]
+        if self._furo_do_grip(ident) is not None:          # texto do furo: a linha de base girada ou movida
+            a, b = vertices[0], vertices[1]
+            if k == 0:
+                a, b = tuple(ponto), (b[0] + ponto[0] - a[0], b[1] + ponto[1] - a[1])
+            elif math.dist(ponto, a) > 1e-9:
+                comp = math.dist(a, b)
+                ang = math.atan2(ponto[1] - a[1], ponto[0] - a[0])
+                b = (a[0] + comp * math.cos(ang), a[1] + comp * math.sin(ang))
+            caminho = QPainterPath()
+            caminho.moveTo(*a)
+            caminho.lineTo(*b)
         if self._texto_do_grip(ident) is not None:        # J.15m: a caixa do texto movida, girada ou esticada
             caminho = QPainterPath()
             caixa = self._caixa_do_grip_de_texto(vertices, k, ponto)
@@ -2383,6 +2448,8 @@ class VistaPlanta(QWidget):
     def _aplicar_grip(self, ident: str, k: int, vertices, ponto) -> None:
         """Fim do grip: no modelo pela janela (Ctrl+Z desfaz); na linha de construção, aqui mesmo (ela é temporária)."""
         self.referencia_grip = vertices[k]
+        if ident in self.pontos_auto_furo:               # texto do furo: o domínio mede do ponto automático
+            self.referencia_grip = self.pontos_auto_furo[ident]
         if ident.startswith("linha:"):
             i = int(ident.split(":", 1)[1])
             a, b = self._linha_movida(vertices, k, ponto)
@@ -2832,6 +2899,8 @@ class VistaPlanta(QWidget):
 
     def mover_cursor(self, pos) -> None:
         self.cursor_na_planta = True
+        if self._ponto_digitado is not None and self.entrada.text():
+            return                                      # 18h36: a prévia fica na coordenada digitada
         self.ponto_cursor, self.ultimo_snap = self.resolver_ponto(pos)
         if self.comando is None and self._grip_pendente_vale():
             self._previa_do_grip(*self._grip_pendente, self.ponto_cursor)
@@ -2863,6 +2932,22 @@ class VistaPlanta(QWidget):
             return
         if self.comando is not None or self.modo_plotagem or getattr(self, "_arrasto_vertice", None) is not None:
             self.apagar_brilho()
+            return
+        titulo = self._titulo_no_pixel(pos)
+        if titulo is not None:                          # pedido de 11/11/2026 18h27: título = retângulo pontilhado
+            ident, caminho = titulo
+            if "titulo:" + ident == self.brilho_id and self.brilho.isVisible():
+                return
+            cor = QColor("#FFFFFF" if self.fundo_e_escuro() else CORES.petroleo)
+            cor.setAlpha(ALFA_BRILHO_TITULO)
+            caneta = QPen(cor, 1.0, Qt.PenStyle.DotLine)
+            caneta.setCosmetic(True)
+            self.brilho.setPen(caneta)
+            self.brilho.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+            self.brilho.setPath(caminho)
+            self.brilho.setZValue(Z_ROTULO + 0.1)
+            self.brilho.setVisible(True)
+            self.brilho_id = "titulo:" + ident
             return
         ident = self.elemento_em(pos)
         figura = next((f for f in self.figuras if f.elemento_id == ident and f.camada == "ativo"
@@ -2901,6 +2986,7 @@ class VistaPlanta(QWidget):
                 caminho = caminho.subtracted(recorte)
         cor = QColor("#FFFFFF" if self.fundo_e_escuro() else CORES.petroleo)
         cor.setAlpha(ALFA_BRILHO)
+        self.brilho.setPen(QPen(Qt.PenStyle.NoPen))
         self.brilho.setBrush(QBrush(cor))
         self.brilho.setPath(caminho)
         # logo acima do preenchimento do próprio elemento e abaixo do que vem depois dele (eixo das vigas, vigas sobre a
@@ -2908,6 +2994,36 @@ class VistaPlanta(QWidget):
         self.brilho.setZValue(Z[figura.tipo] + 0.25)
         self.brilho.setVisible(True)
         self.brilho_id = ident
+
+    def _titulo_no_pixel(self, pos):
+        """Pedido de 11/11/2026 18h27: o cursor sobre o título de um elemento (pilar, viga, laje, fundação, marca de
+        nível, furo de viga) → (id, retângulo em volta do texto, na rotação dele); senão None. O retângulo é o da
+        união dos textos visíveis do título, com uma folga de 15 % da altura da linha."""
+        px, py = round(pos.x()), round(pos.y())
+        topo = next((i for i in self.canvas.items(px, py) if _ident_do_item(i)), None)
+        if topo is None:
+            return None
+        ident = _ident_do_item(topo)
+        quadro, item = None, topo
+        while item is not None:
+            if self.rotulos.get(ident) is item or item.data(1) == "furo_viga":
+                quadro = item
+                break
+            item = _pai_do_item(item)
+        if quadro is None or (quadro.data(1) == "furo_viga" and not isinstance(topo, QGraphicsSimpleTextItem)):
+            return None                                 # no furo, só o texto é título (o X é o furo)
+        textos = [t for t in (quadro, *_descendentes(quadro))
+                  if isinstance(t, QGraphicsSimpleTextItem) and t.isVisible() and t.text().strip()]
+        if not textos:
+            return None
+        caixa = QRectF()
+        for t in textos:
+            caixa = caixa.united(quadro.mapFromItem(t, t.boundingRect()).boundingRect())
+        folga = 0.15 * min(quadro.mapFromItem(t, t.boundingRect()).boundingRect().height() for t in textos)
+        caminho = QPainterPath()
+        caminho.addPolygon(quadro.mapToScene(caixa.adjusted(-folga, -folga, folga, folga)))
+        caminho.closeSubpath()
+        return ident, caminho
 
     def titulo_sobre_vazio(self, ponto) -> bool:
         """J.15p (C-08): o ponto está sobre uma abertura (shaft) ou um furo de laje do pavimento ativo (borda conta)."""
@@ -3476,6 +3592,31 @@ class VistaPlanta(QWidget):
         self.ponto_escolhido(ponto)
         return True
 
+    def ponto_do_texto(self, texto: str):
+        """Ponto (m) de uma coordenada digitada (x;y, @dx;dy, #x;y, r<ângulo) com a referência atual; distância e texto
+        incompleto → None. É o mesmo cálculo do Enter (`digitar`)."""
+        entrada = sn.ler_entrada(texto)
+        if entrada is None or entrada[0] == "distancia":
+            return None
+        unidade = un.unidade_de_apresentacao("coordenada")
+        m = lambda v: un.para_interna(v, "coordenada", unidade)   # noqa: E731
+        tipo, valor = entrada
+        entrada = (tipo, (m(valor[0]), m(valor[1]) if tipo != "polar" else valor[1]))
+        try:
+            return sn.ponto_digitado(entrada, self.ponto_de_referencia(), self.ponto_cursor)
+        except ValueError:
+            return None
+
+    def _previa_digitada(self, texto: str) -> None:
+        """Pedido de 11/11/2026 18h36: no lançamento (pilar, viga, laje...) e nos comandos de ponto, enquanto a
+        coordenada digitada se lê, o elemento solto no mouse (a prévia) vai para ela; o Enter confirma. Texto apagado
+        ou incompleto: a prévia volta ao cursor no próximo movimento do mouse."""
+        ponto = self.ponto_do_texto(texto) if self.comando is not None and texto else None
+        self._ponto_digitado = ponto
+        if ponto is not None:
+            self.ponto_cursor, self.ultimo_snap = ponto, None
+            self._atualizar_marcador()
+
     def _digitar_no_grip(self, entrada) -> bool:
         """J.15m/J.15n: com um grip escolhido no clique-clique, o número no grip de escala do texto é o multiplicador;
         o resto é o ponto (x;y relativo ao grip, #x;y absoluto, @dx;dy, distância na direção do cursor)."""
@@ -3564,6 +3705,8 @@ class VistaPlanta(QWidget):
             self.ativar_selecionar()
         elif self.selecao and limpar_selecao:
             self.elementoClicado.emit("", False)
+        if self.comando is None and limpar_selecao:
+            self.escNoSelecionar.emit()                 # a janela encerra o que espera seleção (viga entre pilares)
         self._atualizar_marcador()
 
     def ativar_selecionar(self) -> None:
@@ -3844,6 +3987,7 @@ class VistaPlanta(QWidget):
 
     def _desenhar_desenhos(self) -> None:
         self.itens_desenho: dict[str, list] = {}
+        self.pontos_auto_furo: dict[str, tuple[float, float]] = {}   # ponto automático do texto de cada furo (m)
         mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)     # noqa: E731 (mm de papel)
         cor_layer = QColor(self.cores["titulo"])
         desenhos = self._desenhos_do_pavimento()
@@ -4003,8 +4147,9 @@ class VistaPlanta(QWidget):
                 # pedido de 10/11/2026 04h59: o título (8 mm) e, logo abaixo, a escala da vista (4 mm), que muda com ela
                 titulo = texto_simples(d.texto, (x, y), d.altura_texto, ancora="baixo-esquerda")
                 titulo.setData(5, "titulo_planta")
+                # pedido de 11/11/2026 18h30: a escala é sempre a metade do título (8 mm → 4 mm), nunca maior que ele
                 escala = texto_simples(self.texto_escala_titulo(), (x, y - mm(TITULO_PLANTA_MM["entrelinha"])),
-                                       ALTURA_ESCALA_MM, ancora="cima-esquerda")
+                                       d.altura_texto * ALTURA_ESCALA_MM / ALTURA_TITULO_MM, ancora="cima-esquerda")
                 escala.setData(5, "escala_planta")
             elif d.tipo == "Nuvem" and len(d.pontos) == 2:
                 # pedido de 10/11/2026 05h00: retângulo de arcos com o número da revisão em vermelho no meio
@@ -4090,6 +4235,8 @@ class VistaPlanta(QWidget):
             raiz.setZValue(Z_ROTULO)
             raiz.setPen(self.caneta_parte("Furo de viga", "quadro", cor))
             itens = [raiz]
+            self.pontos_auto_furo[furo.id] = (direita, base)
+            dx, dy = furo.deslocamento_texto or (0.0, 0.0)     # grips do texto (pedido de 11/11/2026 18h27)
             for n, linha in enumerate(furo.linhas_titulo() if titulo_visivel else ()):
                 t = QGraphicsSimpleTextItem(linha, raiz)
                 t.setFont(fonte)
@@ -4099,7 +4246,11 @@ class VistaPlanta(QWidget):
                 # da caixa é o ascendente)
                 t.setTransform(QTransform().translate(0.0, n * metricas.lineSpacing()))
                 self._anotacao(t, altura_mm, t.font())
-                t.setPos(direita, base)
+                # o Qt gira antes da transformação do item, que inverte o y (texto legível): o ângulo vai negativo para
+                # o texto girar no sentido anti-horário do modelo
+                t.setRotation(-math.degrees(furo.angulo_texto))
+                t.setPos(direita + dx, base + dy)
+                t.setData(5, "texto_furo")
                 itens.append(t)
             self.cena.addItem(raiz)
             self.itens_desenho[furo.id] = itens
@@ -4798,6 +4949,33 @@ class VistaPlanta(QWidget):
                 pega = retangulo.contains(forma.boundingRect())
             else:
                 pega = forma.intersects(retangulo)
+            if pega:
+                saida.append(ident)
+        # pedido de 11/11/2026 18h26: a caixa também pega os desenhos (linhas, textos, cotas, símbolos, eixos de
+        # locação, furos de viga). A forma é a união das partes visíveis (texto: o retângulo dele)
+        for ident, itens in getattr(self, "itens_desenho", {}).items():
+            if ident in saida:
+                continue
+            partes = [i for i in itens if i.isVisible() and i.scene() is self.cena]
+            partes += [f for i in partes for f in _descendentes(i) if f.isVisible()]
+            formas = []
+            for i in partes:
+                if isinstance(i, QGraphicsSimpleTextItem):
+                    caminho = QPainterPath()
+                    caminho.addPolygon(i.mapToScene(i.boundingRect()))
+                    caminho.closeSubpath()
+                    formas.append(caminho)
+                elif isinstance(i, QGraphicsPathItem) and not i.path().isEmpty():
+                    formas.append(i.mapToScene(i.path()))
+            if not formas:
+                continue
+            if janela:
+                caixa = QRectF()
+                for f in formas:
+                    caixa = caixa.united(f.boundingRect())
+                pega = retangulo.contains(caixa)
+            else:
+                pega = any(_caminho_cruza(f, retangulo) for f in formas)
             if pega:
                 saida.append(ident)
         return saida

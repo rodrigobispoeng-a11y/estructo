@@ -29,7 +29,7 @@ from pathlib import Path
 from estructo.modelo import CortePlanta, Edificio, Obra, Pavimento, Projeto
 from estructo.modelo import arquivo
 from estructo.modelo.elementos import (
-    Abertura, CargaAplicada, DesenhoPlanta, Eixo, FuroViga, Laje, Pilar, Viga, sincronizar_lances,
+    ALTURA_TITULO_MM, Abertura, CargaAplicada, DesenhoPlanta, Eixo, FuroViga, Laje, Pilar, Viga, sincronizar_lances,
 )
 
 DESTINO = Path(__file__).resolve().parents[1] / "exemplos" / ("Edificio-exemplo-3D" + arquivo.EXTENSAO)
@@ -141,9 +141,11 @@ def completar_modelo_de_teste(e: Edificio) -> Edificio:
     cobertura = next(p for p in e.pavimentos if p.nome == "Cobertura")
     folga = 2.0
     for nome, x in zip("ABCD", XS):
-        e.eixos.append(Eixo(nome, pontos=[(x, YS[0] - folga), (x, YS[-1] + 1.5 + folga)], orientacao="Vertical"))
+        e.eixos.append(Eixo(nome, pontos=[(x, YS[0] - folga), (x, YS[-1] + 1.5 + folga)], orientacao="Vertical",
+                            grupo="eixos-letras"))
     for nome, y in zip("123", YS):
-        e.eixos.append(Eixo(nome, pontos=[(XS[0] - folga, y), (XS[-1] + folga, y)], orientacao="Horizontal"))
+        e.eixos.append(Eixo(nome, pontos=[(XS[0] - folga, y), (XS[-1] + folga, y)], orientacao="Horizontal",
+                            grupo="eixos-numeros"))
     e.cortes.append(CortePlanta("A", a=(7.0, YS[0] - 1.5), b=(7.0, YS[-1] + 3.0), tipo="edificio", profundidade=3.0))
 
     # cargas de teste nas lajes do tipo (kN/m²): revestimento e uso residencial
@@ -160,7 +162,8 @@ def completar_modelo_de_teste(e: Edificio) -> Edificio:
     _cota_em_cadeia(tipo, [(x, YS[0]) for x in XS], -1.2, True, "cotas-x")
     _cota_em_cadeia(tipo, [(XS[0], y) for y in YS], -1.2, False, "cotas-y")
     d = tipo.desenhos
-    d.append(DesenhoPlanta("Título", pontos=[(7.0, -3.2)], texto="PLANTA DE FÔRMAS DO TIPO"))
+    d.append(DesenhoPlanta("Título", pontos=[(7.0, -3.2)], texto="PLANTA DE FÔRMAS DO TIPO",
+                           altura_texto=ALTURA_TITULO_MM))
     d.append(DesenhoPlanta("Nota", pontos=[(15.0, 9.5)], largura=55.0,
                            texto="Modelo de teste do Estructo.\nCargas e seções sem dimensionamento."))
     d.append(DesenhoPlanta("Nível", pontos=[(8.6, 11.5), (10.5, 12.6)]))          # sacada: cota menos o rebaixo
@@ -171,7 +174,8 @@ def completar_modelo_de_teste(e: Edificio) -> Edificio:
 
     cobertura.desenhos.append(DesenhoPlanta("Inclinação", pontos=[(2.0, 2.5), (2.0, 4.5)], texto="Telhado",
                                             inclinacao=10.0))
-    cobertura.desenhos.append(DesenhoPlanta("Título", pontos=[(7.0, -3.2)], texto="PLANTA DE FÔRMAS DA COBERTURA"))
+    cobertura.desenhos.append(DesenhoPlanta("Título", pontos=[(7.0, -3.2)], texto="PLANTA DE FÔRMAS DA COBERTURA",
+                                                altura_texto=ALTURA_TITULO_MM))
     return e
 
 

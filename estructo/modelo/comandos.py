@@ -311,6 +311,8 @@ def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = 
         # são grips
         if not 0 <= indice < len(obj.pontos):
             raise ComandoRecusado("vértice inexistente")
+        if tipo == "Eixo":                              # pedido de 11/11/2026 09h04: o grip anda só na direção do eixo
+            px, py = ponto_do_grip_do_eixo(obj, indice, (px, py))
         depois.pontos[indice] = (px, py)
         if math.dist(depois.pontos[0], depois.pontos[-1]) <= pg.TOL:
             raise ComandoRecusado("o desenho ou o eixo ficaria sem comprimento")
@@ -318,6 +320,17 @@ def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = 
         raise ComandoRecusado("só pilar, viga, eixo, cota, texto, seta, nuvem, chamada e tag têm vértices para arrastar")
     return Diferenca(f"Mover vértice de {obj.nome or obj.tipo}", edificio.id,
                      alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
+
+
+def ponto_do_grip_do_eixo(eixo, indice: int, ponto) -> tuple[float, float]:
+    """Pedido de 11/11/2026 09h04: no eixo horizontal a ponta só anda em x; no vertical, só em y; o inclinado é livre."""
+    ori = el.orientacao_do_eixo(eixo)
+    x0, y0 = eixo.pontos[indice]
+    if ori == "Horizontal":
+        return (float(ponto[0]), float(y0))
+    if ori == "Vertical":
+        return (float(x0), float(ponto[1]))
+    return (float(ponto[0]), float(ponto[1]))
 
 
 def _transladar(obj: Any, dx: float, dy: float) -> None:

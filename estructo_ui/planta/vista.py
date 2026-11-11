@@ -44,7 +44,9 @@ COMANDOS_QUE_CONCLUEM = ("viga", "bordo", "abertura", "linha", "polilinha", "pil
 # J.3h: comandos que gravam desenho (texto e símbolos) na planta → (tipo do DesenhoPlanta, estilo, cliques)
 COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "planta", 1),
                      "nivel_vista": ("Nível", "vista", 1), "inclinacao": ("Inclinação", "planta", 2),
-                     "nota": ("Nota", "planta", 1), "eixo": ("Eixo", "", 2),
+                     "nota": ("Nota", "planta", 1), "eixo": ("Eixo", "Inclinado", 2),
+                     # pedido de 11/11/2026 09h04: três tipos de eixo; o estilo é a orientação
+                     "eixo_horizontal": ("Eixo", "Horizontal", 2), "eixo_vertical": ("Eixo", "Vertical", 2),
                      "nivel_laje": ("NivelLaje", "", 1),       # 10/11/2026: marca de nível da laje no clique
                      # pedidos de 10/11/2026 04h59 a 05h01
                      "titulo_planta": ("Título", "planta", 1), "nuvem": ("Nuvem", "planta", 2),
@@ -88,6 +90,11 @@ MARGEM_CENA = 1.0e5          # m em volta do desenho: no zoom mínimo a cena ain
 ESCALA_MIN, ESCALA_MAX = 0.5, 20000.0      # px por metro
 Z = {"Laje": 0, "Abertura": 1, "Bordo": 1.5, "Viga": 2, "Pilar": 3}
 Z_VIZINHO, Z_ROTULO, Z_MARCADOR = -10, 5, 10
+# padrão da hachura do esquema → padrão do Qt (espaçamento em pixels de tela, como a hachura clara)
+ESTILOS_HACHURA = {"Sólida": Qt.BrushStyle.SolidPattern, "Diagonal": Qt.BrushStyle.BDiagPattern,
+                   "Diagonal invertida": Qt.BrushStyle.FDiagPattern, "Cruzada": Qt.BrushStyle.CrossPattern,
+                   "Cruzada diagonal": Qt.BrushStyle.DiagCrossPattern, "Horizontal": Qt.BrushStyle.HorPattern,
+                   "Vertical": Qt.BrushStyle.VerPattern, "Pontilhada": Qt.BrushStyle.Dense6Pattern}
 
 # Cores da planta (claro, escuro): contorno e preenchimento por tipo; vizinhos só com contorno claro.
 _CORES = {
@@ -818,6 +825,13 @@ class VistaPlanta(QWidget):
             return "#00000000"
         return self._cor_do_nivel(p.hachura_nivel, p.hachura_transparencia)
 
+    def pincel_do_desnivel(self, f) -> QBrush:
+        """Hachura de desnível da laje ou da viga pelo esquema (pedidos de 11/11/2026 09h10 e 09h12): cor, opacidade e
+        padrão da parte "desnivel_negativo" (rebaixo) ou "desnivel_positivo" no estado da vista."""
+        p = self.parte(f.tipo, f.parte_do_desnivel)
+        cor = QColor(self.fundo_parte(f.tipo, f.parte_do_desnivel))
+        return QBrush(cor, ESTILOS_HACHURA.get(p.hachura_padrao, Qt.BrushStyle.SolidPattern))
+
     def caneta_parte(self, objeto: str, parte: str, cor: QColor | None = None, minimo_px: float = 0.0) -> QPen:
         """Caneta da parte: cor do nível, estilo de linha com o traço em mm de papel e espessura. Na tela, espessura
         em pixels (cosmética); nas fôrmas, a espessura impressa do nível, em mm de papel na escala da vista."""
@@ -1384,7 +1398,8 @@ class VistaPlanta(QWidget):
                 if f.contorno_abaixo else _aneis(f)
             hachura = QGraphicsPathItem(regiao, item)
             hachura.setPen(Qt.PenStyle.NoPen)
-            hachura.setBrush(QBrush(QColor(cores["hachura_clara"]), Qt.BrushStyle.BDiagPattern))
+            hachura.setBrush(self.pincel_do_desnivel(f) if f.parte_do_desnivel else
+                             QBrush(QColor(cores["hachura_clara"]), Qt.BrushStyle.BDiagPattern))
             hachura.setData(1, "hachura_clara")
             itens.append(hachura)
         detalhes = _detalhes(f)
@@ -2224,6 +2239,7 @@ class VistaPlanta(QWidget):
 
     def _previa_do_grip(self, ident: str, k: int, vertices, ponto) -> None:
         """Prévia do grip arrastado (ou do grip escolhido no clique-clique, J.15n) até `ponto`."""
+        ponto = self._restringir_grip(ident, k, ponto)
         if ident.startswith("linha:"):                    # J.15n: a linha nova e as cotas dinâmicas
             a, b = self._linha_movida(vertices, k, ponto)
             caminho = QPainterPath()
@@ -2277,6 +2293,15 @@ class VistaPlanta(QWidget):
             return a, tuple(ponto)
         dx, dy = ponto[0] - vertices[2][0], ponto[1] - vertices[2][1]
         return (a[0] + dx, a[1] + dy), (b[0] + dx, b[1] + dy)
+
+    def _restringir_grip(self, ident: str, k: int, ponto):
+        """Pedido de 11/11/2026 09h04: o grip do eixo horizontal anda só em x; o do vertical, só em y (a mesma regra do
+        comando de domínio, para a prévia mostrar onde a ponta vai parar)."""
+        eixo = next((x for x in getattr(self.edificio, "eixos", None) or () if x.id == ident), None)
+        if eixo is None or not 0 <= k < len(eixo.pontos):
+            return ponto
+        from estructo.modelo.comandos import ponto_do_grip_do_eixo
+        return ponto_do_grip_do_eixo(eixo, k, ponto)
 
     def _aplicar_grip(self, ident: str, k: int, vertices, ponto) -> None:
         """Fim do grip: no modelo pela janela (Ctrl+Z desfaz); na linha de construção, aqui mesmo (ela é temporária)."""
@@ -2621,6 +2646,13 @@ class VistaPlanta(QWidget):
         cursor = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
         if self.comando in ("viga_viga", "ajustar_face"):   # J.15l3: escolhem a parte pelo cursor, sem snap
             return cursor, None
+        if self.comando in ("eixo_horizontal", "eixo_vertical") and self.cliques_forma:
+            ponto, snap = self._resolver_sem_restricao(pos, cursor)     # 09h04: o fim fica na direção do eixo
+            x0, y0 = self.cliques_forma[0]
+            return ((ponto[0], y0) if self.comando == "eixo_horizontal" else (x0, ponto[1])), snap
+        return self._resolver_sem_restricao(pos, cursor)
+
+    def _resolver_sem_restricao(self, pos, cursor):
         if self.comando == "viga":                      # PLA-46: captura magnética no pilar, pelo critério
             ima = pl.captura_no_pilar(self.figuras, cursor, RAIO_IMA_PX / self._escala,
                                       (self._opcoes_lancamento().get("captura") or "Vértice"))

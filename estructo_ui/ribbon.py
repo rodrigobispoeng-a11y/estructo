@@ -342,7 +342,13 @@ ETAPAS: tuple[Etapa, ...] = (
             # J.3i (pedido de 22h42): eixos de locação do edifício
             GrupoRibbon("Eixos", (_p("desenho.malha_eixos", "Malha de eixos", "eixos",
                                      palavras=("ME", "grade", "grid", "locação", "espaçamentos")),
-                                  _p("desenho.eixo", "Eixo", "inserir_eixo", palavras=("EI", "eixo de locação")))),
+                                  # pedido de 11/11/2026 09h04: três tipos de eixo
+                                  _p("desenho.eixo_horizontal", "Eixo horizontal", "inserir_eixo",
+                                     palavras=("EH", "eixo de locação", "horizontal")),
+                                  _p("desenho.eixo_vertical", "Eixo vertical", "inserir_eixo",
+                                     palavras=("EV", "eixo de locação", "vertical")),
+                                  _p("desenho.eixo", "Eixo inclinado", "inserir_eixo",
+                                     palavras=("EI", "eixo de locação", "inclinado")))),
         )),
     )),
     Etapa(3, "Cargas", "cargas", (

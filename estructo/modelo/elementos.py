@@ -225,6 +225,28 @@ class Eixo:
     id: str = field(default_factory=_novo_id)
     pontos: list[tuple[float, float]] = field(default_factory=list)   # m: início e fim
     revisao: int = 0
+    # pedido de 11/11/2026 09h04: "Horizontal" e "Vertical" só andam na própria direção pelo grip; "Inclinado" é
+    # livre; "" (arquivos antigos) = pelos pontos
+    orientacao: str = ""
+
+
+ORIENTACOES_EIXO = ("Horizontal", "Vertical", "Inclinado")
+TOL_ORIENTACAO_EIXO = 1e-6     # m: diferença de coordenada que ainda conta como horizontal ou vertical
+
+
+def orientacao_do_eixo(eixo) -> str:
+    """A orientação que vale: a gravada, se os pontos ainda batem com ela (um eixo horizontal girado pelo Rodar vira
+    inclinado); senão a dos pontos."""
+    pontos = list(getattr(eixo, "pontos", []) or [])
+    if len(pontos) != 2:
+        return "Inclinado"
+    (x0, y0), (x1, y1) = pontos
+    pelos_pontos = ("Horizontal" if abs(y1 - y0) <= TOL_ORIENTACAO_EIXO else
+                    "Vertical" if abs(x1 - x0) <= TOL_ORIENTACAO_EIXO else "Inclinado")
+    gravada = getattr(eixo, "orientacao", "") or ""
+    if gravada == "Inclinado" or gravada == pelos_pontos:
+        return gravada
+    return pelos_pontos
 
 
 def construir_eixo(dados: dict[str, Any], construir) -> "Eixo":
@@ -247,6 +269,8 @@ def validar_eixos(edificio, base: str) -> list:
             p.append(Problema(ERRO, f"{b}.pontos", f"Eixo {x.nome}: pontos inválidos."))
         elif math.dist(*x.pontos) <= 1e-9:
             p.append(Problema(ERRO, f"{b}.pontos", f"Eixo {x.nome}: precisa de dois pontos diferentes."))
+        if getattr(x, "orientacao", "") not in ("", *ORIENTACOES_EIXO):
+            p.append(Problema(ERRO, f"{b}.orientacao", f"Eixo {x.nome}: orientação desconhecida ({x.orientacao})."))
     return p
 
 

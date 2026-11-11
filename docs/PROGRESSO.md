@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — Pedidos de 09h04–09h12 (tipos de eixo, hachura de desnível)
+
+- Três tipos de eixo (Desenho › Eixos: horizontal, vertical, inclinado; o "Inserir eixo" do Modelo é o inclinado).
+  `Eixo.orientacao` ("" nos arquivos antigos = pelos pontos); `elementos.orientacao_do_eixo` vale a gravada enquanto
+  os pontos baterem com ela (girado pelo Rodar, vira inclinado). O fim do eixo horizontal fica na altura do início e o
+  do vertical no mesmo alinhamento; o grip das pontas anda só na direção do eixo (`comandos.ponto_do_grip_do_eixo`,
+  também na prévia). A malha de eixos sai horizontal e vertical pelos pontos.
+- Hachura de desnível: a laje com rebaixo ganha a hachura (antes só viga e pilar). Partes novas no esquema de
+  plotagem, em Laje e Viga: "Desnível − (rebaixo)" e "Desnível +", com cor, opacidade e padrão (propriedade nova
+  `hachura_padrao`: sólida, diagonal, cruzada...). Padrão: cinza-claro (254 na tela, 9 nas fôrmas), 55 % / 50 %
+  transparente; − sólida, + cruzada diagonal. A janela do esquema ganhou a coluna "Padrão da hachura".
+- Hipóteses em DUVIDAS D-70. Testes: `tests/test_tipos_de_eixo.py`, `tests/test_pedidos_11_11_manha.py`.
+  Capturas: `docs/capturas/pedido-11-11-eixos-e-rebaixo.png`, `docs/capturas/pedido-11-11-rebaixo-na-plotagem.png`.
+- Pendente: fundações com rebaixo, quando a fundação for desenhada na planta (ainda não é).
+
 ## 11/11/2026 — Pedidos de 08h59–09h07 (brilho, marca de nível, variação de seção)
 
 - Bug do brilho: `elemento_em` chamava `parentItem()` em itens de topo; no PySide 6.12 isso passa a posse do item ao

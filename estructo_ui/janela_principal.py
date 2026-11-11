@@ -84,7 +84,13 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                      "nivel_vista": ("Nível em vista", "clique o ponto do nível (ponta do triângulo)"),
                      "inclinacao": ("Inclinação", "clique o início e o fim da seta (a ponta indica a descida)"),
                      "nota": ("Nota", "clique o canto de baixo à esquerda da caixa"),
-                     "eixo": ("Eixo", "clique o início e o fim do eixo (o nome segue o último)"),
+                     "eixo": ("Eixo inclinado", "clique o início e o fim do eixo (o nome segue o último); o grip das "
+                              "pontas é livre"),
+                     # pedido de 11/11/2026 09h04: o grip dos eixos horizontal e vertical anda só na direção do eixo
+                     "eixo_horizontal": ("Eixo horizontal", "clique o início e o fim do eixo: o fim fica na mesma altura "
+                                         "(o nome segue o último)"),
+                     "eixo_vertical": ("Eixo vertical", "clique o início e o fim do eixo: o fim fica no mesmo "
+                                       "alinhamento (o nome segue o último)"),
                      "nivel_laje": ("Nível da laje", "clique dentro da laje onde vai a marca de nível"),
                      "furo_viga": ("Furo em viga", "clique na viga, no centro do furo"),
                      "dividir_viga": ("Dividir viga", "clique na viga, no ponto do corte"),
@@ -2847,7 +2853,14 @@ class JanelaPrincipal(QMainWindow):
             nome = proximo_nome(e.eixos[-1].nome) if e.eixos else "1"
             while nome in usados:
                 nome = proximo_nome(nome)
-            return self._executar_dominio(cm.criar(e, Eixo(nome, pontos=[tuple(q) for q in pontos])))
+            (x0, y0), (x1, y1) = (tuple(q) for q in pontos[:2])
+            if estilo == "Horizontal":                    # pedido de 11/11/2026 09h04
+                y1 = y0
+            elif estilo == "Vertical":
+                x1 = x0
+            orientacao = estilo if estilo in ("Horizontal", "Vertical", "Inclinado") else ""
+            return self._executar_dominio(cm.criar(e, Eixo(nome, pontos=[(x0, y0), (x1, y1)],
+                                                           orientacao=orientacao)))
         pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
         if pav is None:
             return False

@@ -96,9 +96,11 @@ def test_vigas_lajes_e_aberturas(ed):
     v20 = next(f for f in cob if f.nome == "V20")
     assert v20.rotulo == "V20 15/60" and v20.desnivel == pytest.approx(0.50)
     assert next(f for f in cob if f.nome == "V1").desnivel is None
-    # hachura cinza-claro: a V20 (com desnível) sim, a V1 não; laje rebaixada não (só vigas e pilares)
+    # hachura cinza-claro: a V20 (com desnível) sim, a V1 não; a laje rebaixada também, desde o pedido de 11/11/2026
+    # 09h10 (antes eram só vigas e pilares); a parte do esquema diz o sinal do desnível
     assert v20.hachura_clara and not next(f for f in cob if f.nome == "V1").hachura_clara
-    assert not sacada.hachura_clara
+    assert sacada.hachura_clara and sacada.parte_do_desnivel == "desnivel_negativo"
+    assert v20.parte_do_desnivel == "desnivel_positivo"
     assert sacada.desnivel == pytest.approx(-0.05)       # rebaixo de 5 cm: topo 5 cm abaixo
 
 

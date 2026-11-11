@@ -95,8 +95,17 @@ class Figura:
     @property
     def hachura_clara(self) -> bool:
         """Hachura cinza-claro (pedido de 09/11/2026, como a hachura de desnível do TQS): viga com desnível e pilar
-        com variação de seção (na seção de baixo). Liga e desliga pelo modelo de vista."""
-        return (self.tipo == "Viga" and self.desnivel is not None) or (self.tipo == "Pilar" and bool(self.contorno_abaixo))
+        com variação de seção (na seção de baixo). Liga e desliga pelo modelo de vista. Desde 11/11/2026 09h10 a laje
+        com rebaixo (ou desnível) também; a cor, a opacidade e o padrão do desnível vêm do esquema de plotagem."""
+        return ((self.tipo in ("Viga", "Laje") and self.desnivel is not None)
+                or (self.tipo == "Pilar" and bool(self.contorno_abaixo)))
+
+    @property
+    def parte_do_desnivel(self) -> str:
+        """Parte do esquema da hachura de desnível: "desnivel_negativo" (rebaixo) ou "desnivel_positivo"; "" sem."""
+        if self.tipo not in ("Viga", "Laje") or self.desnivel is None:
+            return ""
+        return "desnivel_negativo" if self.desnivel < 0 else "desnivel_positivo"
 
 
 def _cm(valor: float) -> str:

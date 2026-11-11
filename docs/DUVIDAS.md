@@ -1039,3 +1039,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   aparece depois (abertura desenhada sobre o título, título movido pelo grip), o comando não é recusado: o título fica
   vermelho e a regra C-08 é erro, que impede o processamento (como a C-04). O exemplo `tools/exemplo_3d.py` tinha o
   título da L6 dentro do shaft; o título foi levado para (7,0; 1,25).
+
+## D-70 — Tipos de eixo e hachura de desnível (hipóteses adotadas, 11/11/2026 09h04–09h12)
+
+- Eixo horizontal e vertical: o grip das pontas só muda o comprimento (anda na direção do eixo); para deslocar o eixo
+  usa-se o Mover. Um eixo horizontal ou vertical girado pelo Rodar passa a valer como inclinado.
+- Hachura de desnível: valores iniciais cinza-claro (nível 254 na tela, 9 nas fôrmas), 55 % de transparência na tela
+  e 50 % nas fôrmas; desnível − (rebaixo) sólido e desnível + cruzado na diagonal, para se distinguirem. Fundação com
+  rebaixo entra quando a fundação for desenhada na planta.

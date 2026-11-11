@@ -35,6 +35,10 @@ TIPOS_LINHA = ("Contínua", "Tracejada", "Traço-ponto", "Pontilhada", "Traço-d
 PADROES_TRACO_MM = {"Contínua": (), "Tracejada": (3.0, 1.5), "Traço-ponto": (6.0, 1.5, 0.5, 1.5),
                     "Pontilhada": (0.5, 1.5), "Traço-dois-pontos": (6.0, 1.5, 0.5, 1.5, 0.5, 1.5),
                     "Traço longo-traço": (8.0, 1.5, 2.0, 1.5)}   # eixo da viga (Rodrigo, 11/11/2026 02h39)
+# padrão da hachura (pedido de 11/11/2026 09h12: o desnível com cor, opacidade e padrão configuráveis); "Sólida" é o
+# preenchimento cheio de antes
+PADROES_HACHURA = ("Sólida", "Diagonal", "Diagonal invertida", "Cruzada", "Cruzada diagonal", "Horizontal",
+                   "Vertical", "Pontilhada")
 NIVEIS = (1, 255)
 ESPESSURA_TELA_PX = (1, 10)
 ESPESSURA_IMPRESSA_MM = (0.05, 2.0)
@@ -45,8 +49,9 @@ PARTES: dict[str, dict[str, str]] = {
     "Pilar": {"contorno": "linha", "preenchimento": "hachura", "hachura_continua": "linha", "morre": "linha",
               "centro": "linha", "titulo": "texto", "dimensao": "texto"},
     "Viga": {"face": "linha", "preenchimento": "hachura", "eixo": "linha", "no": "linha", "apoio": "linha",
-             "titulo": "texto", "dimensao": "texto"},
-    "Laje": {"contorno": "linha", "preenchimento": "hachura", "titulo": "texto", "dimensao": "texto"},
+             "titulo": "texto", "dimensao": "texto", "desnivel_negativo": "hachura", "desnivel_positivo": "hachura"},
+    "Laje": {"contorno": "linha", "preenchimento": "hachura", "titulo": "texto", "dimensao": "texto",
+             "desnivel_negativo": "hachura", "desnivel_positivo": "hachura"},
     "Abertura": {"contorno": "linha", "diagonais": "linha"},
     "Bordo": {"linha": "linha"},
     "Furo de viga": {"quadro": "linha", "titulo": "texto"},
@@ -67,7 +72,8 @@ NOMES_PARTES = {"contorno": "Contorno", "preenchimento": "Preenchimento", "hachu
                 "morre": "Pilar que morre", "titulo": "Título", "dimensao": "Dimensão", "face": "Faces",
                 "eixo": "Eixo", "no": "Nós", "apoio": "Ícone de apoio", "diagonais": "Diagonais", "linha": "Linha",
                 "quadro": "Quadro", "bolha": "Bolha", "texto": "Texto", "simbolo": "Símbolo", "caixa": "Caixa",
-                "seta": "Seta", "forma": "Forma", "centro": "Ponto do centro (CG)"}
+                "seta": "Seta", "forma": "Forma", "centro": "Ponto do centro (CG)",
+                "desnivel_negativo": "Desnível − (rebaixo)", "desnivel_positivo": "Desnível +"}
 
 
 class EsquemaInvalido(ValueError):
@@ -82,6 +88,7 @@ class Propriedades:
     nivel: int = 7                       # cor na tela (ACI 1–255)
     hachura_nivel: int = 0               # 0 = sem hachura
     hachura_transparencia: int = 0       # %, 0 opaca a 100 invisível
+    hachura_padrao: str = "Sólida"       # um de PADROES_HACHURA
     estilo_linha: str = "Contínua"
     espessura_px: int = 1                # na tela
 
@@ -175,6 +182,8 @@ def _ler_propriedades(dados, caminho: str, erros: list, base: Propriedades) -> P
         erros.append(f"{caminho}.hachura_nivel: inteiro de 0 (sem hachura) a 255 ({p.hachura_nivel!r})")
     if not _inteiro(p.hachura_transparencia, 0, 100):
         erros.append(f"{caminho}.hachura_transparencia: inteiro de 0 a 100 % ({p.hachura_transparencia!r})")
+    if p.hachura_padrao not in PADROES_HACHURA:
+        erros.append(f"{caminho}.hachura_padrao: desconhecido ({p.hachura_padrao!r})")
     if p.estilo_linha not in TIPOS_LINHA:
         erros.append(f"{caminho}.estilo_linha: desconhecido ({p.estilo_linha!r})")
     if not _inteiro(p.espessura_px, *ESPESSURA_TELA_PX):

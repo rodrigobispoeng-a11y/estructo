@@ -119,3 +119,50 @@ def test_trecho_que_morre_da_variacao_de_secao_e_solido(qtbot):
         assert hachura is None or not hachura.path().contains(meio)
         conferidos += 1
     assert conferidos
+
+
+def test_hachura_de_desnivel_pelo_esquema(qtbot):
+    """Pedidos de 09h10 e 09h12: a laje rebaixada (sacada do exemplo, rebaixo de 5 cm) e a viga com desnível ganham a
+    hachura de desnível; cor, opacidade e padrão vêm das partes "desnivel_negativo" e "desnivel_positivo" do esquema.
+    Padrão: cinza-claro (nível 254 na tela), 55 % transparente; − sólida, + cruzada diagonal. Mudando a sobreposição do
+    edifício para nível 1 (vermelho), 0 % e "Diagonal", o pincel segue."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor
+    from estructo.desenho import esquema_plotagem as ep
+    from tests.test_vista_planta import _pav, edificio_exemplo
+    from estructo_ui.planta.vista import VistaPlanta
+    v = VistaPlanta()
+    qtbot.addWidget(v)
+    v.resize(900, 650)
+    v.show()
+    ed = edificio_exemplo()
+    v.carregar(ed, _pav(ed, "Tipo").id)
+
+    def pincel(nome):
+        f = next(x for x in v.figuras if x.nome == nome and x.camada == "ativo")
+        h = next(c for c in v.itens[f.elemento_id][0].childItems() if c.data(1) == "hachura_clara")
+        return h.brush()
+    sacada = next(f for f in v.figuras if f.tipo == "Laje" and f.camada == "ativo" and f.desnivel is not None)
+    b = pincel(sacada.nome)
+    esperado = QColor(ep.cor_aci(254, v.fundo_e_escuro()))
+    assert b.style() == Qt.BrushStyle.SolidPattern and b.color().rgb() == esperado.rgb()
+    assert b.color().alpha() == round(255 * 45 / 100)
+    ed.esquema_plotagem = {"partes": {"Laje": {"desnivel_negativo": {"modelador": {
+        "hachura_nivel": 1, "hachura_transparencia": 0, "hachura_padrao": "Diagonal"}}}}}
+    v.redesenhar()
+    b = pincel(sacada.nome)
+    assert b.style() == Qt.BrushStyle.BDiagPattern and b.color().name() == "#ff0000" and b.color().alpha() == 255
+    v.carregar(ed, _pav(ed, "Cobertura").id)
+    assert pincel("V20").style() == Qt.BrushStyle.DiagCrossPattern          # desnível +: cruzada diagonal
+
+
+def test_janela_do_esquema_edita_o_padrao_da_hachura(qtbot):
+    """A coluna "Padrão da hachura" da janela do esquema grava só a diferença (a parte do rebaixo da laje)."""
+    from estructo_ui.janelas.esquema_plotagem import JanelaEsquemaPlotagem
+    j = JanelaEsquemaPlotagem({})
+    qtbot.addWidget(j)
+    i = j.linha_da_parte("Laje", "desnivel_negativo")
+    assert j.tabela_partes.cellWidget(i, 8).currentText() == "Sólida"
+    j.tabela_partes.cellWidget(i, 8).setCurrentText("Cruzada")
+    assert j.sobreposicao() == {"partes": {"Laje": {"desnivel_negativo": {"modelador": {"hachura_padrao": "Cruzada"}}}}}
+    assert not j.tabela_partes.cellWidget(j.linha_da_parte("Laje", "titulo"), 8).isEnabled()

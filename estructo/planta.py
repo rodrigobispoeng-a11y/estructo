@@ -948,6 +948,9 @@ ESCALA_VISTA_PADRAO = 50.0     # 1:50, a usual das fôrmas (hipótese D-32; a fo
 # títulos de eixo 4,0.
 # marca de nível automática da laje (10/11/2026): este tanto de papel abaixo do ponto do título
 MARCA_NIVEL_ABAIXO_MM = 9.0
+# pedido de 11/11/2026 09h22: com desnível, a marca automática fica este tanto abaixo do círculo (cabe o texto do nível,
+# 2,5 mm, em cima do traço, com 1 mm de folga)
+MARCA_NIVEL_FOLGA_CIRCULO_MM = 6.0
 SUFIXO_DIMENSAO = "#dim"                    # grip da dimensão: "<id do elemento>#dim" (10/11/2026)
 
 

@@ -6,6 +6,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — Pedidos de 09h16–09h22 (nível em planta e marca de nível com DFS)
+
+- Nível em planta: grip no texto (`vertices_do_grip` devolve símbolo e texto); arrastado, grava o segundo ponto
+  (opcional, `elementos.pontos_aceitos`) e desenha a linha de chamada da borda do círculo até o traço horizontal sob o
+  texto, para o lado em que o texto foi (`comandos.mover_vertice`, com Ctrl+Z). Largado sobre o símbolo, volta sem
+  chamada.
+- O nível em planta sem texto digitado acompanha o DFS da viga e o rebaixo da laje sob o símbolo
+  (`PlantaVista.desnivel_no_ponto`).
+- Revisão de 338ce82/27a2988 aprovada; das observações: coluna do padrão da hachura só nas partes de desnível, dois
+  testes sem `parentItem()` em item de topo, eixos antigos restritos registrados em D-70.
+- Marca de nível automática da laje com DFS (09h22): desce para baixo do círculo do desnível
+  (`planta.MARCA_NIVEL_FOLGA_CIRCULO_MM` = 6 mm de papel abaixo do círculo); sem desnível fica onde ficava.
+- Teste: `tests/test_nivel_planta_desnivel.py`. Hipóteses em D-70.
+
 ## 11/11/2026 — Pedidos de 09h04–09h12 (tipos de eixo, hachura de desnível)
 
 - Três tipos de eixo (Desenho › Eixos: horizontal, vertical, inclinado; o "Inserir eixo" do Modelo é o inclinado).

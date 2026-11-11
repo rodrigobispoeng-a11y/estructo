@@ -1491,7 +1491,16 @@ class VistaPlanta(QWidget):
         if f.marcas_nivel is not None:
             return tuple(f.marcas_nivel)
         x, y = f.posicao_rotulo
-        return ((x, y - pl.altura_no_modelo(pl.MARCA_NIVEL_ABAIXO_MM, self.escala_vista)),)
+        y -= pl.altura_no_modelo(pl.MARCA_NIVEL_ABAIXO_MM, self.escala_vista)
+        titulo = self.rotulos.get(f.elemento_id) if f.desnivel is not None else None
+        circulo = next((c for c in titulo.childItems() if c.data(1) == "circulo_desnivel"), None) \
+            if titulo is not None and titulo.scene() is not None else None
+        if circulo is not None:
+            # pedido de 11/11/2026 09h22: com DFS (rebaixo), o círculo do desnível fica embaixo do h; a marca automática
+            # desce para baixo dele (o texto do nível vai em cima do traço)
+            embaixo = circulo.sceneBoundingRect().top()
+            y = min(y, embaixo - pl.altura_no_modelo(pl.MARCA_NIVEL_FOLGA_CIRCULO_MM, self.escala_vista))
+        return ((x, y),)
 
     def _marcas_nivel(self, f: pl.Figura, fonte: QFont) -> None:
         """Marca de nível do topo da laje (círculo com cruz, traço e o nível em cima), independente do título
@@ -2176,6 +2185,10 @@ class VistaPlanta(QWidget):
         if texto is not None:                            # J.15m: inserção, giro (inferior direito) e escala
             caixa = self.caixa_do_texto(texto)
             return (ident, caixa[:3]) if caixa is not None else None
+        nivel = next((d for d in getattr(pav, "desenhos", ()) if d.id == ident and d.tipo == "Nível"
+                      and d.estilo == "planta" and d.pontos), None)
+        if nivel is not None:                            # pedido de 11/11/2026 09h16: símbolo e texto (chamada)
+            return ident, [tuple(nivel.pontos[0]), self.ponto_do_texto_do_nivel(nivel)]
         seta = next((d for d in getattr(pav, "desenhos", ()) if d.id == ident and d.tipo in DESENHOS_COM_GRIP), None)
         if seta is not None:                             # pedido de 10/11/2026 04h59: início e ponta da seta (e chamadas)
             return ident, [tuple(p) for p in seta.pontos]
@@ -3733,6 +3746,27 @@ class VistaPlanta(QWidget):
             texto = texto.rstrip("0").rstrip(",")
         return f"i = {texto}%"
 
+    def desnivel_no_ponto(self, ponto) -> float:
+        """Desnível do topo do elemento sob o ponto, em relação à cota da planta (pedido de 11/11/2026 09h17: o nível
+        em planta acompanha o DFS da viga e o rebaixo da laje). A viga vale sobre a laje, como no desenho; fora de
+        viga e laje, 0."""
+        p = (float(ponto[0]), float(ponto[1]))
+        for tipo in ("Viga", "Laje"):
+            for f in self.figuras:
+                if (f.tipo == tipo and f.camada == "ativo"
+                        and any(len(c) >= 3 and pg_ponto_no_poligono(p, c) != pg_FORA for c in f.contornos)):
+                    return f.desnivel or 0.0
+        return 0.0
+
+    def ponto_do_texto_do_nivel(self, d) -> tuple[float, float]:
+        """Grip do texto do nível em planta: o começo do traço sob o texto (o segundo ponto) ou, sem chamada, o
+        começo do texto junto do símbolo."""
+        if len(d.pontos) >= 2:
+            return tuple(d.pontos[1])
+        x, y = d.pontos[0]
+        sm = SIMBOLO_NIVEL_PLANTA_MM
+        return (x + pl.altura_no_modelo(sm["raio"] + sm["folga"], self.escala_vista), y)
+
     def texto_do_nivel(self, d) -> str:
         """O texto do nível: o digitado ou, vazio, a cota da planta (planta: "+3,00"; vista: "N: +3,00m")."""
         if d.texto:
@@ -3741,6 +3775,7 @@ class VistaPlanta(QWidget):
         cota = inst[0].cota if inst else 0.0
         if d.estilo == "vista":
             return self._texto_nivel_corte(cota)
+        cota += self.desnivel_no_ponto(d.pontos[0]) if d.pontos else 0.0
         return f"{'+' if cota >= -5e-4 else ''}{self._formatar(cota)}".replace("+-", "-")
 
     def _desenhar_desenhos(self) -> None:
@@ -3773,9 +3808,9 @@ class VistaPlanta(QWidget):
                 t.setBrush(cor)
                 bw, bh = t.boundingRect().width(), t.boundingRect().height()
                 dx = {"baixo-esquerda": 0.0, "centro-baixo": -bw / 2, "centro-cima": -bw / 2, "meio-esquerda": 0.0,
-                      "cima-esquerda": 0.0, "centro": -bw / 2, "meio-direita": -bw}
+                      "cima-esquerda": 0.0, "centro": -bw / 2, "meio-direita": -bw, "baixo-direita": -bw}
                 dy = {"baixo-esquerda": -bh, "centro-baixo": -bh, "centro-cima": 0.0, "meio-esquerda": -bh / 2,
-                      "cima-esquerda": 0.0, "centro": -bh / 2, "meio-direita": -bh / 2}
+                      "cima-esquerda": 0.0, "centro": -bh / 2, "meio-direita": -bh / 2, "baixo-direita": -bh}
                 t.setTransform(QTransform().rotate(-angulo_graus).translate(dx[ancora], dy[ancora]))
                 self._anotacao(t, altura, t.font())
                 t.setPos(*ponto)
@@ -3823,8 +3858,23 @@ class VistaPlanta(QWidget):
                 quadrantes.setBrush(cor)
                 quadrantes.setData(5, "cheio")
                 itens.append(quadrantes)
-                texto_simples(self.texto_do_nivel(d), (x + r + mm(SIMBOLO_NIVEL_PLANTA_MM["folga"]), y),
-                              SIMBOLO_NIVEL_PLANTA_MM["texto"], ancora="meio-esquerda")
+                if len(d.pontos) >= 2 and math.dist(d.pontos[0], d.pontos[1]) > r:
+                    # pedido de 11/11/2026 09h16: o texto arrastado pelo grip puxa uma linha de chamada do símbolo
+                    # até o começo de um traço horizontal sob o texto
+                    bx, by = d.pontos[1]
+                    lado = 1.0 if bx >= x else -1.0
+                    folga = mm(SIMBOLO_NIVEL_PLANTA_MM["folga"])
+                    t = texto_simples(self.texto_do_nivel(d), (bx + lado * folga, by + folga / 2),
+                                      SIMBOLO_NIVEL_PLANTA_MM["texto"],
+                                      ancora="baixo-esquerda" if lado > 0 else "baixo-direita")
+                    largura = t.mapRectToParent(t.boundingRect()).width()
+                    dist = math.hypot(bx - x, by - y)
+                    caminho.moveTo(x + (bx - x) / dist * r, y + (by - y) / dist * r)
+                    caminho.lineTo(bx, by)
+                    caminho.lineTo(bx + lado * (largura + 2 * folga), by)
+                else:
+                    texto_simples(self.texto_do_nivel(d), (x + r + mm(SIMBOLO_NIVEL_PLANTA_MM["folga"]), y),
+                                  SIMBOLO_NIVEL_PLANTA_MM["texto"], ancora="meio-esquerda")
             elif d.tipo == "Inclinação" and len(d.pontos) == 2:
                 (ax, ay), (bx, by) = d.pontos
                 comp = math.hypot(bx - ax, by - ay)

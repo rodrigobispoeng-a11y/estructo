@@ -141,8 +141,8 @@ class JanelaEsquemaPlotagem(QDialog):
             if tipo == "texto":                     # texto: só visível e nível
                 for w in (hachura, transp, estilo, espessura, padrao):
                     w.setEnabled(False)
-            elif tipo == "linha":                   # linha: sem padrão de hachura
-                padrao.setEnabled(False)
+            elif tipo == "linha" or not parte.startswith("desnivel_"):
+                padrao.setEnabled(False)            # o padrão só vale, por ora, na hachura de desnível (D-70)
         self._carregar_partes()
         t.resizeColumnsToContents()
 

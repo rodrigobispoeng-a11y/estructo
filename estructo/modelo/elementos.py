@@ -290,6 +290,14 @@ ESTILOS_BORDA = ("Contínua", "Tracejada", "Pontilhada", "Traço-ponto", "Sem bo
 TERMINACOES_CHAMADA = ("Seta cheia", "Seta vazada", "Círculo", "Ponto")
 FORMAS_TAG = ("Círculo", "Slot", "Retangular")
 DESENHOS_COM_GRIP = ("Inclinação", "Nuvem", "Chamada", "Tag")   # os dois pontos são grips (pedidos de 10/11/2026)
+
+
+def pontos_aceitos(d) -> tuple[int, ...]:
+    """Quantidades de pontos válidas do desenho. O nível em planta aceita um segundo ponto opcional, o começo do traço
+    sob o texto, que puxa a linha de chamada (pedido de 11/11/2026 09h16)."""
+    if d.tipo == "Nível" and getattr(d, "estilo", "planta") == "planta":
+        return (1, 2)
+    return (PONTOS_DO_DESENHO[d.tipo],)
 ALTURA_TITULO_MM, ALTURA_ESCALA_MM = 8.0, 4.0     # Título da planta: 8 mm e 4 mm impressos (pedido de 04h59)
 
 
@@ -638,7 +646,7 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
     if d.tipo not in TIPOS_DESENHO:
         return [Problema(ERRO, f"{base}.tipo", f"{rotulo}: tipo de desenho desconhecido ({d.tipo}).")]
     p = []
-    if (not isinstance(d.pontos, list) or len(d.pontos) != PONTOS_DO_DESENHO[d.tipo]
+    if (not isinstance(d.pontos, list) or len(d.pontos) not in pontos_aceitos(d)
             or not all(isinstance(q, tuple) and len(q) == 2 and all(_finito(c) for c in q) for q in d.pontos)):
         p.append(Problema(ERRO, f"{base}.pontos", f"{rotulo}: pontos inválidos."))
     elif d.tipo == "Inclinação" and math.dist(*d.pontos) <= 1e-9:

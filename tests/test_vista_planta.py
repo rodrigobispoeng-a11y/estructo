@@ -376,9 +376,7 @@ def test_hachura_clara_e_rodape(planta):
         ids = set()
         for item in v.cena.items():
             if item.data(1) == "hachura_clara":
-                dono = item.parentItem()
-                while dono.parentItem() is not None:
-                    dono = dono.parentItem()
+                dono = item.topLevelItem()        # sem parentItem() no topo (defeito de posse do PySide 6.12)
                 ids.add(dono.data(0))
         return ids
 

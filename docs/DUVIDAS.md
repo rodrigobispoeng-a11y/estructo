@@ -1047,3 +1047,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Hachura de desnível: valores iniciais cinza-claro (nível 254 na tela, 9 nas fôrmas), 55 % de transparência na tela
   e 50 % nas fôrmas; desnível − (rebaixo) sólido e desnível + cruzado na diagonal, para se distinguirem. Fundação com
   rebaixo entra quando a fundação for desenhada na planta.
+- Eixos de arquivos antigos (sem `orientacao`) que por acaso estão na horizontal ou na vertical passam a ter o grip
+  restrito à direção deles, como os novos; para mudar a direção, o Rodar. O padrão da hachura só vale, por ora, nas
+  partes de desnível (a coluna fica inativa nas outras).
+- Nível em planta (09h16–09h17): sem texto digitado, mostra a cota da planta mais o desnível do elemento sob o símbolo
+  (viga: −DFS; laje: −rebaixo; a viga vale sobre a laje; fora deles, a cota da planta). O grip do texto grava um
+  segundo ponto, o começo do traço sob o texto; a chamada sai da borda do círculo até ele, e o traço vai para o lado
+  em que o texto foi. Largar o texto sobre o símbolo tira a chamada.

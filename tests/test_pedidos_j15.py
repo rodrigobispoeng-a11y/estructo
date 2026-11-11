@@ -658,7 +658,7 @@ def test_comando_dividir_viga_na_planta(qtbot):
     janela.registro.executar("vigas.dividir")
     assert planta.comando == "dividir_viga"
     planta.ponto_escolhido((7.0, 0.03))
-    assert planta.comando in ("", None, "selecionar")
+    assert planta.comando is None                          # volta ao Selecionar
     nova = next(v for v in tipo.vigas if v.nome == "V9")
     assert v1.pontos[-1] == pytest.approx((7.0, 0.0)) and nova.pontos[0] == pytest.approx((7.0, 0.0))
     fig = next(f for f in planta.figuras if f.elemento_id in (v1.id, nova.id) and f.marcas_apoio
@@ -740,3 +740,58 @@ def test_comando_unir_vigas_na_planta(qtbot):
     assert any(f.elemento_id == v["V1"].id for f in planta.figuras)
     janela.pilha_desfazer.undo()
     assert any(x.nome == "V4" for x in tipo.vigas) and len(v["V1"].pontos) == 2
+
+
+def test_dividir_e_unir_soltam_a_cota_amarrada_na_viga():
+    """Revisor J.15i (B1), oráculo manual: cota alinhada amarrada ao eixo da V1 em n2e0 (0;0) e n2e1 (14;0) mede 14 m.
+    Dividida a 7 m, a V1 continua com 2 pontos e a chave n2e1 cairia no corte (7;0): a cota fica solta onde estava,
+    ainda (0;0)→(14;0). Unindo de novo, idem. A laje contornada pela V1 ganha a V9 no contorno."""
+    from estructo.modelo import DesenhoPlanta
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.comandos import Historico
+    from estructo.desenho.cotas import mapa_de_ancoras, pontos_da_cota
+    ed, tipo, v = _exemplo_tipo()
+    v1 = v["V1"]
+    cota = DesenhoPlanta("Cota alinhada", "CT1", pontos=[(0.0, 0.0), (14.0, 0.0), (7.0, -1.0)],
+                         ancoras=[f"{v1.id}|n2e0", f"{v1.id}|n2e1"])
+    tipo.desenhos.append(cota)
+    tipo.lajes[0].vigas_contorno = [v1.id]
+    medida = lambda: pontos_da_cota(cota, mapa_de_ancoras(ed, tipo))[0][:2]    # noqa: E731
+    assert medida() == [(0.0, 0.0), (14.0, 0.0)]
+    h = Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    h.executar(cm.dividir_viga(ed, v1.id, 7.0, "V9"))
+    v9 = next(x for x in tipo.vigas if x.nome == "V9")
+    assert cota.ancoras == [] and medida() == [(0.0, 0.0), (14.0, 0.0)]
+    assert tipo.lajes[0].vigas_contorno == [v1.id, v9.id]
+    h.desfazer()
+    assert cota.ancoras == [f"{v1.id}|n2e0", f"{v1.id}|n2e1"] and tipo.lajes[0].vigas_contorno == [v1.id]
+    h.executar(cm.dividir_viga(ed, v1.id, 7.0, "V9"))
+    v9 = next(x for x in tipo.vigas if x.nome == "V9")
+    cota.ancoras = [f"{v1.id}|n2e0", f"{v1.id}|n2e1"]          # amarrada de novo à V1 (0;0)→(7;0)
+    h.executar(cm.unir_vigas(ed, v1.id, v9.id))
+    assert cota.ancoras == [] and medida() == [(0.0, 0.0), (7.0, 0.0)]
+
+
+def test_dividir_e_unir_recusam_excecao_de_eixo():
+    """Revisor J.15i (obs. 2): exceção H.3 no eixo ou no engaste da ocorrência recusa dividir e unir."""
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.comandos import ComandoRecusado
+    ed, tipo, v = _exemplo_tipo()
+    v["V1"].excecoes = {f"{tipo.id}#2": {"engaste_fim": True}}
+    with pytest.raises(ComandoRecusado):
+        cm.dividir_viga(ed, v["V1"].id, 7.0, "V9")
+    with pytest.raises(ComandoRecusado):
+        cm.unir_vigas(ed, v["V1"].id, v["V4"].id)
+
+
+def test_inverter_volta_o_titulo_movido_ao_automatico():
+    """Revisor J.15h (obs. 5): o deslocamento do título não segue para a outra ponta; Ctrl+Z devolve."""
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.comandos import Historico
+    ed, tipo, v = _exemplo_tipo()
+    v["V1"].deslocamento_titulo = (1.0, 0.5)
+    h = Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    h.executar(cm.inverter_vigas(ed, [v["V1"].id]))
+    assert v["V1"].titulo_invertido and v["V1"].deslocamento_titulo is None
+    h.desfazer()
+    assert v["V1"].deslocamento_titulo == (1.0, 0.5)

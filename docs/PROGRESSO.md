@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — correções da revisão do J.15h e do J.15i
+
+- B1: dividir ou unir mudam os vértices da viga, e a chave da cota paramétrica ("<id>|n<N>...") continuaria valendo num
+  ponto diferente: a ponta do fim viraria o corte. Agora as cotas amarradas às vigas mudadas ficam soltas onde estavam,
+  e o usuário amarra de novo pelo cadeado. O J.15j faz o mesmo, em vez de deixar a cota perdida.
+- Dividir: a laje contornada pela viga inteira ganha a parte nova no contorno.
+- Exceção H.3 no eixo ou nos engastes de uma ocorrência: dividir e unir recusam até a exceção sair (hipótese
+  conservadora).
+- Inverter o sentido devolve o título e a dimensão movidos à mão para a posição automática (Ctrl+Z devolve).
+- Ficam como estão, anotados:
+  - o clique de Dividir usa o eixo do modelo, não a ocorrência; com a recusa acima, os dois coincidem;
+  - um furo que atravessa o ponto do corte vai inteiro para o lado do seu centro, sem aviso.
+- Testes em `tests/test_pedidos_j15.py` (cota de 14 m continua de (0;0) a (14;0), recusas, título). O teste da volta
+  ao Selecionar ficou exato.
+
 ## 11/11/2026 — J.15j unir vigas
 
 - `comandos.unir_vigas(edificio, id_a, id_b)`: duas vigas da mesma planta que se encontram pela ponta viram uma só;

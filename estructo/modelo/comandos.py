@@ -481,6 +481,32 @@ def _mover_ponto_da_cota(edificio, pav_id: str, cota, depois, indice: int, ponto
     depois.pontos = pontos
 
 
+def _soltar_cotas_das_vigas(edificio, pav_id: str, ids: Iterable[str]) -> list:
+    """Revisor J.15i (B1): dividir ou unir muda os vértices da viga, e a chave "<id>|n<N>..." poderia continuar valendo
+    num ponto diferente (a ponta do fim viraria o corte). As cotas amarradas às vigas mudadas ficam soltas onde estão
+    agora (pontos resolvidos antes do comando), sem pular; o usuário amarra de novo pelo cadeado."""
+    pav = next((p for p in edificio.pavimentos if p.id == pav_id), None)
+    if pav is None:
+        return []
+    prefixos = tuple(f"{i}|" for i in ids)
+    alterados = []
+    for d in pav.desenhos:
+        ancoras = getattr(d, "ancoras", None) or []
+        if any(a.startswith(prefixos) for a in ancoras if a):
+            pontos = _pontos_atuais_da_cota(edificio, pav_id, d)
+            alterados.extend(alterar(edificio, d.id, pontos=[tuple(q) for q in pontos], ancoras=[]).alterados)
+    return alterados
+
+
+def _sem_excecao_de_eixo(viga) -> None:
+    """Revisor J.15i (obs. 2): exceção por ocorrência (H.3) no eixo ou nos engastes não sabe em qual parte ficar; o
+    comando recusa até o usuário tirar a exceção (hipótese conservadora)."""
+    for ocorrencia, campos in (viga.excecoes or {}).items():
+        if {"pontos", "engaste_inicio", "engaste_fim"} & set(campos):
+            raise ComandoRecusado(f"{viga.nome} tem exceção de eixo ou engaste na ocorrência {ocorrencia}: "
+                                  "tire a exceção antes")
+
+
 def dividir_viga(edificio, ident: str, posicao: float, nome_novo: str) -> Diferenca:
     """J.15i (pedidos de 11/11/2026 02h03): corta a viga em duas a `posicao` m do primeiro ponto do eixo. A primeira
     parte fica com o ID e o título; a segunda nasce com `nome_novo` (o próximo título livre) e com as mesmas
@@ -490,6 +516,7 @@ def dividir_viga(edificio, ident: str, posicao: float, nome_novo: str) -> Difere
     tipo, pav_id, _i, viga = localizar(edificio, ident)
     if tipo != "Viga":
         raise ComandoRecusado(f"{viga.nome} não é uma viga")
+    _sem_excecao_de_eixo(viga)
     pontos = [tuple(map(float, q)) for q in viga.pontos]
     total = sum(math.dist(a, b) for a, b in zip(pontos, pontos[1:]))
     if not pg.TOL < posicao < total - pg.TOL:
@@ -520,6 +547,10 @@ def dividir_viga(edificio, ident: str, posicao: float, nome_novo: str) -> Difere
     for outra in pav.vigas:            # quem apoiava na viga inteira continua apoiado na parte que encontrar
         if outra.id != ident and ident in outra.apoios:
             alterados.extend(alterar(edificio, outra.id, apoios=[*outra.apoios, nova.id]).alterados)
+    for laje in pav.lajes:             # revisor J.15i (obs. 1): a laje contornada pela viga inteira ganha a parte nova
+        if ident in laje.vigas_contorno:
+            alterados.extend(alterar(edificio, laje.id, vigas_contorno=[*laje.vigas_contorno, nova.id]).alterados)
+    alterados.extend(_soltar_cotas_das_vigas(edificio, pav_id, (ident,)))
     criado = Entrada(nova.id, "Viga", pav_id, len(pav.vigas), nova)
     return Diferenca(f"Dividir {viga.nome} em {viga.nome} e {nome_novo}", edificio.id, criados=(criado,),
                      alterados=tuple(alterados))
@@ -542,13 +573,15 @@ def unir_vigas(edificio, id_a: str, id_b: str) -> Diferenca:
     vértice do meio sai. Os furos da eliminada passam para a que fica, com a posição medida no eixo unido; os engastes
     das pontas livres continuam e os do encontro saem; as escolhas de apoio se somam (menos uma na outra); quem apoiava
     ou era contornado pela eliminada passa a apontar para a que fica. As propriedades (seção, DFS, alinhamento, cargas)
-    são as da que fica. Cotas paramétricas amarradas às duas ficam perdidas (o número de vértices muda, J.12)."""
+    são as da que fica. Cotas paramétricas amarradas às duas ficam soltas onde estavam (revisor J.15i)."""
     ta, pav_a, _i, a = localizar(edificio, id_a)
     tb, pav_b, _j, b = localizar(edificio, id_b)
     if ta != "Viga" or tb != "Viga" or id_a == id_b:
         raise ComandoRecusado("escolha duas vigas para unir")
     if pav_a != pav_b:
         raise ComandoRecusado("as vigas precisam estar na mesma planta")
+    _sem_excecao_de_eixo(a)
+    _sem_excecao_de_eixo(b)
     fica, sai = (b, a) if _numero_do_titulo(b.nome) < _numero_do_titulo(a.nome) else (a, b)
     pf = [tuple(map(float, q)) for q in fica.pontos]
     ps = [tuple(map(float, q)) for q in sai.pontos]
@@ -599,6 +632,7 @@ def unir_vigas(edificio, id_a: str, id_b: str) -> Diferenca:
         if sai.id in laje.vigas_contorno:
             novos = list(dict.fromkeys(fica.id if i == sai.id else i for i in laje.vigas_contorno))
             alterados.extend(alterar(edificio, laje.id, vigas_contorno=novos).alterados)
+    alterados.extend(_soltar_cotas_das_vigas(edificio, pav_a, (fica.id, sai.id)))
     _t, _p, indice, _o = localizar(edificio, sai.id)
     apagado = Entrada(sai.id, "Viga", pav_a, indice, sai)
     return Diferenca(f"Unir {fica.nome} e {sai.nome} em {fica.nome}", edificio.id, alterados=tuple(alterados),
@@ -614,7 +648,9 @@ def inverter_vigas(edificio, ids: Iterable[str]) -> Diferenca:
         tipo, _pav, _i, obj = localizar(edificio, ident)
         if tipo != "Viga":
             continue
-        alterados.extend(alterar(edificio, ident, titulo_invertido=not obj.titulo_invertido).alterados)
+        # revisor J.15h (obs. 5): o título movido à mão voltaria do outro lado com o mesmo deslocamento; volta ao automático
+        alterados.extend(alterar(edificio, ident, titulo_invertido=not obj.titulo_invertido, deslocamento_titulo=None,
+                                 deslocamento_dimensao=None).alterados)
         nomes.append(obj.nome)
     if not alterados:
         raise ComandoRecusado("escolha uma ou mais vigas para inverter o sentido")

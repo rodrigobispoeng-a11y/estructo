@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — Pedido de 13h24 (atalho abre direto, sem rodar os testes)
+
+- `Abrir Estructo.cmd` deixa de rodar a suíte a cada abertura: atualiza o código, confere o ambiente e abre o app, que
+  mostra a tela de carregamento do programa. A janela do atalho abre minimizada; avisos (sem atualizar, versão fixada)
+  e erros (sem Git ou Python, falha de dependências) aparecem numa caixa de mensagem.
+- Novo `Testar Estructo.cmd` (`iniciar.ps1 -ComTestes`): roda a suíte e abre o app, como o atalho fazia antes. Os
+  roteiros de aceite do `docs/TESTAR.md` passam a indicar esse atalho. `-SemTestes` continua aceito, sem efeito.
+
 ## 11/11/2026 — Pedidos de 10h01–10h02 e 10h16 (linha clara na plotagem, parâmetros de visualização)
 
 - Linha clara sobre a face da viga na plotagem: era o contorno da laje traçado de novo sobre a face (meio traço para

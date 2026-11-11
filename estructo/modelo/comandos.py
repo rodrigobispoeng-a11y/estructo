@@ -256,6 +256,8 @@ def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = 
             if (lc.b, lc.h, lc.poligono) == igual:
                 lc.poligono = list(novo)
         depois.forma = "Poligonal"
+    elif tipo == "DesenhoPlanta" and obj.tipo.startswith("Cota "):
+        _mover_ponto_da_cota(edificio, pav_id, obj, depois, indice, (px, py))
     elif tipo == "Eixo" or (tipo == "DesenhoPlanta" and obj.tipo in el.DESENHOS_COM_GRIP):
         # pedidos de 10/11/2026: os dois pontos da seta de inclinação (04h59) e as pontas do eixo de locação (05h11)
         # são grips
@@ -265,7 +267,7 @@ def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = 
         if math.dist(depois.pontos[0], depois.pontos[-1]) <= pg.TOL:
             raise ComandoRecusado("o desenho ou o eixo ficaria sem comprimento")
     else:
-        raise ComandoRecusado("só pilar, viga, eixo, seta, nuvem, chamada e tag têm vértices para arrastar")
+        raise ComandoRecusado("só pilar, viga, eixo, cota, seta, nuvem, chamada e tag têm vértices para arrastar")
     return Diferenca(f"Mover vértice de {obj.nome or obj.tipo}", edificio.id,
                      alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
 
@@ -453,24 +455,64 @@ def _pontos_atuais_da_cota(edificio, pav_id: str, cota) -> list:
     return pontos_da_cota(cota, mapa_de_ancoras(edificio, pav))[0]
 
 
+def _mover_ponto_da_cota(edificio, pav_id: str, cota, depois, indice: int, ponto) -> None:
+    """J.15g2 (pedido de 11/11/2026 01h56): grip da cota. Os pontos medidos e a posição da linha se arrastam; na cota
+    paramétrica (cadeado fechado) o ponto medido só cai num vértice de pilar ou viga, e a âncora passa a ele (o
+    ponto solto recusa: solte a cota pelo cadeado antes). A posição da linha é livre."""
+    from estructo.desenho.cotas import MEDIDOS_COTA, ancora_no_ponto, mapa_de_ancoras
+    if not 0 <= indice < len(cota.pontos):
+        raise ComandoRecusado("vértice inexistente")
+    medidos = MEDIDOS_COTA.get(cota.tipo, 0)
+    pontos = [tuple(q) for q in _pontos_atuais_da_cota(edificio, pav_id, cota)] if any(cota.ancoras) \
+        else [tuple(q) for q in cota.pontos]
+    pontos[indice] = ponto
+    if indice < medidos and any(cota.ancoras):
+        pav = next(p for p in edificio.pavimentos if p.id == pav_id)
+        chave = ancora_no_ponto(mapa_de_ancoras(edificio, pav), ponto)
+        if not chave:
+            raise ComandoRecusado(f"{cota.nome} é paramétrica: o ponto medido precisa cair num vértice de pilar ou "
+                                  "viga (clique no cadeado para soltá-la)")
+        ancoras = list(cota.ancoras) + [""] * (medidos - len(cota.ancoras))
+        ancoras[indice] = chave
+        depois.ancoras = ancoras
+    if medidos >= 2 and any(math.dist(a, b) <= pg.TOL for i, a in enumerate(pontos[:medidos])
+                            for b in pontos[i + 1:medidos]):
+        raise ComandoRecusado("os pontos medidos da cota ficariam no mesmo lugar")
+    depois.pontos = pontos
+
+
 def alternar_cota_parametrica(edificio, ident: str) -> Diferenca:
     """J.15g1 (pedido de 11/11/2026 01h56): clique no cadeado da cota. Fechado → aberto: as âncoras saem e a cota fica
     onde está (pontos resolvidos agora). Aberto → fechado: os pontos medidos que estão num vértice de pilar ou viga se
-    amarram a ele; sem nenhum, recusa (a cota paramétrica precisa estar vinculada a um vértice)."""
+    amarram a ele; sem nenhum, recusa (a cota paramétrica precisa estar vinculada a um vértice). Elos da mesma cota
+    contínua (`cadeia`) trocam juntos (Eng. Rodrigo, 11/11/2026 00h04): o estado da clicada decide; ao amarrar, os elos
+    sem vértice ficam comuns, e só recusa se nenhum elo tiver vértice."""
     from estructo.desenho.cotas import MEDIDOS_COTA, TIPOS_COTA, ancora_no_ponto, mapa_de_ancoras
     tipo, pav_id, _i, cota = localizar(edificio, ident)
     if tipo != "DesenhoPlanta" or cota.tipo not in TIPOS_COTA:
         raise ComandoRecusado(f"{cota.nome} não é uma cota")
-    if any(cota.ancoras):
-        pontos = [tuple(q) for q in _pontos_atuais_da_cota(edificio, pav_id, cota)]
-        dif = alterar(edificio, ident, ancoras=[], pontos=pontos)
-        return dataclasses_replace(dif, descricao=f"Soltar {cota.nome} (cota comum)")
     pav = next(p for p in edificio.pavimentos if p.id == pav_id)
+    elos = [d for d in pav.desenhos if cota.cadeia and d.cadeia == cota.cadeia and d.tipo in TIPOS_COTA] or [cota]
+    nomes = cota.nome if len(elos) == 1 else f"a cadeia de {cota.nome} ({len(elos)} cotas)"
+    difs = []
+    if any(cota.ancoras):
+        for d in elos:
+            if any(d.ancoras):
+                pontos = [tuple(q) for q in _pontos_atuais_da_cota(edificio, pav_id, d)]
+                difs.append(alterar(edificio, d.id, ancoras=[], pontos=pontos))
+        return Diferenca(f"Soltar {nomes} (cota comum)", edificio.id,
+                         alterados=tuple(e for dif in difs for e in dif.alterados))
     mapa = mapa_de_ancoras(edificio, pav)
-    ancoras = [ancora_no_ponto(mapa, tuple(q)) for q in cota.pontos[:MEDIDOS_COTA[cota.tipo]]]
-    if not any(ancoras):
+    for d in elos:
+        if any(d.ancoras):
+            continue
+        ancoras = [ancora_no_ponto(mapa, tuple(q)) for q in d.pontos[:MEDIDOS_COTA[d.tipo]]]
+        if any(ancoras):
+            difs.append(alterar(edificio, d.id, ancoras=ancoras))
+    if not difs:
         raise ComandoRecusado(f"{cota.nome}: nenhum ponto medido está num vértice de pilar ou viga")
-    return dataclasses_replace(alterar(edificio, ident, ancoras=ancoras), descricao=f"Amarrar {cota.nome} (cota paramétrica)")
+    return Diferenca(f"Amarrar {nomes} (cota paramétrica)", edificio.id,
+                     alterados=tuple(e for dif in difs for e in dif.alterados))
 
 
 def _ancora_copiada(ancora: str, mapa: dict) -> str:

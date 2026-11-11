@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 
 import pytest
+from PySide6.QtCore import QPointF
 
 from estructo.geometria.solidos import deslocamento_do_centroide, eixo_no_centroide
 from tests.test_cortes_edicao import _janela
@@ -395,3 +396,85 @@ def test_cadeado_na_planta_e_clique_alterna(qtbot):
     assert "aberto" in cadeados[0].toolTip()
     janela.pilha_desfazer.undo()
     assert cota.ancoras
+
+
+# ---- J.15g2: grips da cota (pedido de 11/11/2026 01h56) ------------------------------------------------------------
+
+
+def test_grips_da_cota_comum_e_parametrica():
+    """Cota do P1 (20/40 em (0;0)) amarrada aos cantos (−0,1;−0,2) e (0,1;−0,2), linha em y = −0,7.
+    - Posição da linha: o grip 2 vai a (0;−1,0); livre, as âncoras ficam.
+    - Paramétrica, ponto medido solto em (0,5;−0,2): recusa. No canto de cima (0,1;0,2): a âncora 1 passa a ele.
+    - Comum (soltada pelo cadeado): o ponto 1 vai a (0,5;−0,2), sem âncora.
+    - Pontos medidos no mesmo lugar: recusa."""
+    from estructo.modelo import comandos as cm
+    from tests.test_cotas import _cota_do_p1
+    ed, pav, p1, cota = _cota_do_p1()
+    cm.aplicar(ed, cm.mover_vertice(ed, cota.id, 2, (0.0, -1.0)))
+    assert cota.pontos[2] == (0.0, -1.0) and len([a for a in cota.ancoras if a]) == 2
+    with pytest.raises(cm.ComandoRecusado):
+        cm.mover_vertice(ed, cota.id, 1, (0.5, -0.2))
+    antes = cota.ancoras[1]
+    cm.aplicar(ed, cm.mover_vertice(ed, cota.id, 1, (0.1, 0.2)))
+    assert cota.ancoras[1] != antes and cota.ancoras[1].startswith(p1.id + "|n4v")
+    assert cota.pontos[1] == pytest.approx((0.1, 0.2))
+    cm.aplicar(ed, cm.alternar_cota_parametrica(ed, cota.id))
+    cm.aplicar(ed, cm.mover_vertice(ed, cota.id, 1, (0.5, -0.2)))
+    assert cota.ancoras == [] and cota.pontos[1] == (0.5, -0.2)
+    with pytest.raises(cm.ComandoRecusado):
+        cm.mover_vertice(ed, cota.id, 1, tuple(cota.pontos[0]))
+
+
+def test_grips_da_cota_na_planta(qtbot):
+    """Na planta: a cota escolhida sozinha mostra 3 grips (os dois pontos medidos e a posição); arrastar o da posição
+    para y = −1,0 move a linha (Ctrl+Z volta)."""
+    from tests.test_cortes_edicao import _janela
+    janela, planta, ed, tipo = _janela(qtbot)
+    janela.alternar_cota_parametrica(True)
+    janela.registro.executar("desenho.cota_linear")
+    for q in ((-0.1, -0.2), (0.1, -0.2), (0.0, -0.8)):
+        planta.ponto_escolhido(q)
+    cota = tipo.desenhos[-1]
+    janela._selecionar_do_3d(frozenset({cota.id}))
+    planta.redesenhar()
+    assert [tuple(g.pos().toTuple()) for g in planta.grips_vertice] == [
+        pytest.approx((-0.1, -0.2)), pytest.approx((0.1, -0.2)), pytest.approx((0.0, -0.8))]
+    planta.resolver_ponto = lambda pos: ((0.0, -1.0), None)   # o ponto do arrasto (os snaps têm testes próprios)
+    planta._arrasto_vertice = (cota.id, 2, [(-0.1, -0.2), (0.1, -0.2), (0.0, -0.8)])
+    alvo = planta.canvas.mapFromScene(QPointF(0.0, -1.0))
+    planta.arrastar_vertice(alvo)
+    assert not planta.previa.path().isEmpty()
+    planta.soltar_vertice(alvo)
+    assert cota.pontos[2][1] == pytest.approx(-1.0, abs=0.05) and cota.ancoras
+    janela.pilha_desfazer.undo()
+    assert cota.pontos[2] == pytest.approx((0.0, -0.8))
+
+
+def test_cadeado_da_cota_continua_troca_a_cadeia(qtbot):
+    """Eng. Rodrigo (11/11/2026 00h04): o clique troca a cadeia inteira criada pela cota contínua. Cadeia de três elos
+    a partir dos cantos de baixo do P1 (20/40 em (0;0)): (−0,1;−0,2)→(0,1;−0,2)→(2;−0,2)→(3;−0,2), linha em y = −0,8.
+    Elos 1 e 2 têm vértice (cadeado fechado), o 3 não (aberto). Uma cota avulsa fica de fora.
+    - Clique no cadeado do elo 2: os três ficam comuns, a avulsa segue amarrada; um Ctrl+Z desfaz tudo.
+    - Clique de novo (todos abertos): amarra os elos 1 e 2; o 3 continua comum."""
+    from tests.test_cortes_edicao import _janela
+    janela, planta, ed, tipo = _janela(qtbot)
+    janela.alternar_cota_parametrica(True)
+    janela.registro.executar("desenho.cota_linear")
+    for q in ((-0.1, 0.2), (0.1, 0.2), (0.0, 0.8)):
+        planta.ponto_escolhido(q)
+    avulsa = tipo.desenhos[-1]
+    n = len(tipo.desenhos)
+    janela.registro.executar("desenho.cota_continua")
+    for q in ((-0.1, -0.2), (0.1, -0.2), (0.0, -0.8), (2.0, -0.2), (3.0, -0.2)):
+        planta.ponto_escolhido(q)
+    elos = tipo.desenhos[n:]
+    planta.cancelar()
+    assert len(elos) == 3 and elos[0].cadeia and len({d.cadeia for d in elos}) == 1 and not avulsa.cadeia
+    assert [bool(any(d.ancoras)) for d in elos] == [True, True, False]
+    assert janela.alternar_cadeado_da_cota(elos[1].id)
+    assert [d.ancoras for d in elos] == [[], [], []] and any(avulsa.ancoras)
+    janela.pilha_desfazer.undo()
+    assert [bool(any(d.ancoras)) for d in elos] == [True, True, False]
+    janela.alternar_cadeado_da_cota(elos[1].id)
+    assert janela.alternar_cadeado_da_cota(elos[2].id)
+    assert [bool(any(d.ancoras)) for d in elos] == [True, True, False]

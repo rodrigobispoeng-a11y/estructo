@@ -2664,6 +2664,11 @@ class JanelaPrincipal(QMainWindow):
                 if not any(ancoras):
                     ancoras = []
             campos.update(orientacao=estilo if tipo == "Cota linear" else "", ancoras=ancoras)
+            if planta.comando == "cota_continua":             # J.15g1: os elos levam o mesmo identificador
+                if not planta.cadeia_cota_id:
+                    import uuid
+                    planta.cadeia_cota_id = uuid.uuid4().hex
+                campos["cadeia"] = planta.cadeia_cota_id
             estilo = "planta"
         prefixo = PREFIXO_DESENHO[tipo]
         usados = {d.nome for d in pav.desenhos}

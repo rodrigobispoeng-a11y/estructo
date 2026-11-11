@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.15g2 grips da cota
+
+- Cota escolhida sozinha: grips nos pontos medidos (onde estão agora, na paramétrica) e na posição da linha, pelo
+  mesmo mecanismo dos grips de vértice (arrastar com snaps; Ctrl+Z desfaz). A prévia do arrasto é a própria cota.
+- `comandos.mover_vertice` aceita cota (`_mover_ponto_da_cota`): a posição é livre; na paramétrica, o ponto medido
+  só cai num vértice de pilar ou viga e a âncora passa a ele (fora de vértice, recusa e manda soltar pelo cadeado);
+  na comum, vai para onde for. Recusa pontos medidos no mesmo lugar.
+- Testes em `tests/test_pedidos_j15.py`: domínio (oráculo pelas coordenadas do P1) e planta (3 grips, arrasto da
+  posição, desfazer). Captura `docs/capturas/J15g2-grips-da-cota.png`.
+- Cadeado da cota contínua (resposta de 11/11/2026 00h04 à D-66): `DesenhoPlanta.cadeia` identifica os elos criados
+  juntos; `alternar_cota_parametrica` troca todos num Ctrl+Z (soltar: todos; amarrar: os que têm vértice). Teste
+  `test_cadeado_da_cota_continua_troca_a_cadeia`.
+- Revisão aprovada. Para depois: recusar com mensagem os arrastos que deixam a cota sem medida (linear com dx = 0 na
+  orientação fixada, arco com 3 pontos alinhados), em vez de deixá-la vermelha.
+
 ## 11/11/2026 — J.15g1 cadeado da cota (paramétrica ou comum)
 
 - J.15g dividido em g1 (cadeado), g2 (grips da cota) e g3 (alinhamento pelo snap sobre a linha).

@@ -1009,5 +1009,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Hipótese: os elos da cota contínua nascem com a escolha do botão Cota paramétrica. Um elo sem nenhum ponto num vértice
   fica comum (cadeado aberto), porque a paramétrica precisa estar presa a um vértice. O clique no cadeado alterna só a
   cota clicada.
-- A confirmar com o Eng. Rodrigo: se o clique num elo deve alternar a cadeia toda.
+- RESPONDIDO pelo Eng. Rodrigo em 11/11/2026 00h04: o clique troca a cadeia inteira quando ela foi criada pela cota
+  contínua. Os elos gravam o mesmo `cadeia`; o estado da cota clicada decide; ao amarrar, o elo sem vértice continua
+  comum.
 

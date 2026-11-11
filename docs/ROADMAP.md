@@ -198,7 +198,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
     o usuário definir qual apoia em qual, pedido de 02h03; a parte nova recebe o próximo título de viga disponível
     (02h03)
   - [x] J.15j Unir vigas: une as vigas em uma só e elimina a de maior numeração (pedido de 02h04)
-  - [ ] J.15k Ajustar face: move a face da viga para o alinhamento da face do elemento clicado; a face escolhida é a mais
+  - [x] J.15k Ajustar face: move a face da viga para o alinhamento da face do elemento clicado; a face escolhida é a mais
     próxima do clique dentro do elemento (pedido de 02h07)
   - [x] J.15l Pré-seleção: passar o mouse sobre um elemento estrutural o destaca (viga preenchida em claro; no pilar, um
     retângulo claro menor dentro dele); afastando o mouse, o destaque some (pedidos de 02h08 a 02h09). Correção de 02h13:

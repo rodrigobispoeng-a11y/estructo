@@ -795,3 +795,54 @@ def test_inverter_volta_o_titulo_movido_ao_automatico():
     assert v["V1"].titulo_invertido and v["V1"].deslocamento_titulo is None
     h.desfazer()
     assert v["V1"].deslocamento_titulo == (1.0, 0.5)
+
+
+def test_ajustar_face_no_dominio():
+    """J.15k, oráculo manual. V1 (0;0)→(14;0), b = 15 cm pelo eixo: faces em y = −0,075 (direita do sentido) e
+    +0,075. Clique em (2;−0,05) escolhe a de baixo; face de referência y = −0,10 (P2 20×50 girado: y de −0,10 a
+    +0,10) → a viga anda −0,025: eixo em y = −0,025. Viga "Face superior" b = 0,20: faces em −0,20 e 0 do eixo; clique
+    em cima (y = +0,01, a face 0) com referência y = 0,30 → anda +0,30. Face inclinada (não paralela) e face já
+    alinhada recusam."""
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.comandos import ComandoRecusado, Historico
+    ed, tipo, v = _exemplo_tipo()
+    v1 = v["V1"]
+    h = Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    h.executar(cm.ajustar_face(ed, v1.id, (2.0, -0.05), ((4.25, -0.10), (4.75, -0.10))))
+    assert v1.pontos == [pytest.approx((0.0, -0.025)), pytest.approx((14.0, -0.025))]
+    h.desfazer()
+    assert v1.pontos == [(0.0, 0.0), (14.0, 0.0)]
+    v1.alinhamento, v1.b = "Face superior", 0.20
+    h.executar(cm.ajustar_face(ed, v1.id, (2.0, 0.01), ((0.0, 0.30), (1.0, 0.30))))
+    assert v1.pontos == [pytest.approx((0.0, 0.30)), pytest.approx((14.0, 0.30))]
+    with pytest.raises(ComandoRecusado):
+        cm.ajustar_face(ed, v1.id, (2.0, 0.31), ((4.25, -0.10), (4.25, 0.10)))     # face vertical
+    with pytest.raises(ComandoRecusado):
+        cm.ajustar_face(ed, v1.id, (2.0, 0.31), ((0.0, 0.30), (1.0, 0.30)))        # já alinhada
+
+
+def test_aresta_mais_proxima():
+    from estructo.planta import aresta_mais_proxima
+    quadrado = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+    assert aresta_mais_proxima([quadrado], (0.5, 0.1)) == ((0.0, 0.0), (1.0, 0.0))
+    assert aresta_mais_proxima([quadrado], (0.95, 0.5)) == ((1.0, 0.0), (1.0, 1.0))
+
+
+def test_comando_ajustar_face_na_planta(qtbot):
+    """Vigas › Ajustar face: clique na V1 perto da face de baixo e no P2 perto da face de baixo → V1 em y = −0,025;
+    clique no P2 perto da face da esquerda (não paralela) recusa; Ctrl+Z volta."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    assert janela.registro.implementado("vigas.ajustar_face")
+    janela.registro.executar("vigas.ajustar_face")
+    assert planta.comando == "ajustar_face"
+    planta.ponto_escolhido((2.0, -0.05))
+    planta.ponto_escolhido((4.5, -0.09))
+    assert planta.comando is None
+    assert v1.pontos == [pytest.approx((0.0, -0.025)), pytest.approx((14.0, -0.025))]
+    janela.pilha_desfazer.undo()
+    assert v1.pontos == [(0.0, 0.0), (14.0, 0.0)]
+    janela.registro.executar("vigas.ajustar_face")
+    planta.ponto_escolhido((2.0, -0.05))
+    planta.ponto_escolhido((4.26, 0.0))
+    assert v1.pontos == [(0.0, 0.0), (14.0, 0.0)]

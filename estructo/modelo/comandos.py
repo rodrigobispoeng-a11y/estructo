@@ -639,6 +639,62 @@ def unir_vigas(edificio, id_a: str, id_b: str) -> Diferenca:
                      apagados=(apagado,))
 
 
+def _lados_da_viga(viga) -> tuple[float, float]:
+    """Deslocamentos das duas faces em relação ao eixo, pela normal à esquerda do sentido (mesma convenção de
+    `geometria.solidos.faixa_viga`): (direita, esquerda)."""
+    b, e = float(viga.b), float(viga.excentricidade)
+    if viga.alinhamento == "Face superior":
+        return (-b + e, e)
+    if viga.alinhamento == "Face inferior":
+        return (e, b + e)
+    return (-b / 2 + e, b / 2 + e)
+
+
+ANGULO_PARALELO = math.radians(1.0)      # tolerância para "face paralela" no Ajustar face (hipótese, 1°)
+
+
+def ajustar_face(edificio, ident: str, ponto_viga, aresta) -> Diferenca:
+    """J.15k (pedido de 11/11/2026 02h07): leva a face da viga mais perto de `ponto_viga` (o clique na viga) para a reta
+    da `aresta` (a face do outro elemento mais perto do segundo clique). A viga inteira anda na direção normal ao trecho
+    clicado, sem mudar a largura, a excentricidade nem o comprimento; o resto da geometria acompanha. A face precisa ser
+    paralela ao trecho (até 1°); senão, recusa. Cotas amarradas à viga ficam soltas onde estavam (como no J.15i)."""
+    tipo, pav_id, _i, viga = localizar(edificio, ident)
+    if tipo != "Viga":
+        raise ComandoRecusado(f"{viga.nome} não é uma viga")
+    _sem_excecao_de_eixo(viga)
+    pontos = [tuple(map(float, q)) for q in viga.pontos]
+    trechos = [(a, b) for a, b in zip(pontos, pontos[1:]) if math.dist(a, b) > pg.TOL]
+    if not trechos:
+        raise ComandoRecusado("viga sem eixo")
+    px, py = map(float, ponto_viga)
+
+    def dist_trecho(t):
+        (ax, ay), (bx, by) = t
+        dx, dy = bx - ax, by - ay
+        u = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+        return math.hypot(px - ax - u * dx, py - ay - u * dy)
+    (ax, ay), (bx, by) = min(trechos, key=dist_trecho)
+    comp = math.hypot(bx - ax, by - ay)
+    d = ((bx - ax) / comp, (by - ay) / comp)
+    n = (-d[1], d[0])
+    (qx, qy), (rx, ry) = (tuple(map(float, q)) for q in aresta)
+    ca = math.hypot(rx - qx, ry - qy)
+    if ca <= pg.TOL:
+        raise ComandoRecusado("face sem comprimento")
+    if abs(d[0] * (ry - qy) - d[1] * (rx - qx)) / ca > math.sin(ANGULO_PARALELO):
+        raise ComandoRecusado("a face escolhida não é paralela à viga")
+    t_clique = (px - ax) * n[0] + (py - ay) * n[1]
+    face = min(_lados_da_viga(viga), key=lambda s_: abs(s_ - t_clique))
+    t_alvo = (qx - ax) * n[0] + (qy - ay) * n[1]
+    delta = t_alvo - face
+    if abs(delta) <= pg.TOL:
+        raise ComandoRecusado("a face já está alinhada")
+    novos = [(x + n[0] * delta, y + n[1] * delta) for x, y in pontos]
+    alterados = list(alterar(edificio, ident, pontos=novos).alterados)
+    alterados.extend(_soltar_cotas_das_vigas(edificio, pav_id, (ident,)))
+    return Diferenca(f"Ajustar face de {viga.nome} ({delta * 100:+.1f} cm)", edificio.id, alterados=tuple(alterados))
+
+
 def inverter_vigas(edificio, ids: Iterable[str]) -> Diferenca:
     """J.15h (pedido de 11/11/2026 02h01): inverter o sentido da viga gira o título e a dimensão 180° (lidos do outro
     lado); de novo, volta. Só o desenho muda: o eixo, as cargas, os furos e os engastes ficam como estão."""

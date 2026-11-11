@@ -1328,3 +1328,18 @@ def contorno_do_furo(viga, furo) -> tuple[Ponto, ...] | None:
     meia = furo.largura / 2
     a, b = (cx - ux * meia, cy - uy * meia), (cx + ux * meia, cy + uy * meia)
     return faixa_viga(a, b, viga.b, viga.alinhamento, viga.excentricidade)
+
+
+def aresta_mais_proxima(contornos: Sequence[Sequence[Ponto]], ponto: Ponto) -> tuple[Ponto, Ponto] | None:
+    """J.15k: a face (aresta do contorno) mais perto do ponto; serve para o Ajustar face escolher a face do elemento
+    clicado."""
+    melhor, saida = math.inf, None
+    for contorno in contornos:
+        pts = [tuple(map(float, q)) for q in contorno]
+        for a, b in zip(pts, pts[1:] + pts[:1]):
+            if math.dist(a, b) <= 1e-9:
+                continue
+            d = pg.distancia_ponto_segmento(ponto, a, b)
+            if d < melhor:
+                melhor, saida = d, (a, b)
+    return saida

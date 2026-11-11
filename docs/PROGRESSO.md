@@ -6,6 +6,24 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.15k ajustar face
+
+- `comandos.ajustar_face(edificio, viga, ponto_viga, aresta)`: a face da viga mais perto do primeiro clique (pelas
+  faces do alinhamento e da excentricidade, mesma convenção de `faixa_viga`) vai para a reta da face de referência. A
+  viga inteira anda na normal do trecho clicado, sem mudar a largura, a excentricidade nem o comprimento. Recusa quando:
+  - a face de referência não é paralela ao trecho (até 1°, hipótese);
+  - a face já está alinhada;
+  - há exceção de eixo na ocorrência.
+- As cotas amarradas à viga ficam soltas onde estavam.
+- `planta.aresta_mais_proxima`: a face do elemento clicado é a aresta do contorno mais perto do segundo clique.
+- Vigas › Ajustar face: primeiro clique na viga, perto da face que anda; segundo clique no pilar ou noutra viga, perto
+  da face de referência. Ctrl+Z volta.
+- Testes com oráculo manual em `tests/test_pedidos_j15.py`:
+  - V1 para a face de baixo do P2: −2,5 cm;
+  - viga com alinhamento pela face superior: +30 cm;
+  - recusas.
+- Captura `docs/capturas/J15k-ajustar-face.png`: a V2 com a face de cima alinhada à do P6.
+
 ## 11/11/2026 — correções da revisão do J.15h e do J.15i
 
 - B1: dividir ou unir mudam os vértices da viga, e a chave da cota paramétrica ("<id>|n<N>...") continuaria valendo num

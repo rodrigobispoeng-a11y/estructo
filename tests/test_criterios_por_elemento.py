@@ -64,7 +64,7 @@ def _projeto_dois_edificios():
 def test_arvore_separa_por_elemento(qtbot):
     j = _janela(qtbot, _projeto_dois_edificios())
     textos = [j.itens_categoria[c].text(0) for c in cr.CATEGORIAS]
-    assert textos[2] == "Vigas (12)" and textos[3] == "Pilares (6)"   # K.2, K.2b e K.3
+    assert textos[2] == "Vigas (13)" and textos[3] == "Pilares (6)"   # K.2, K.2b, K.3 e J.15o (viga × viga)
     assert "Plotagem (vazio)" in textos
     j.mostrar_categoria("Pilares")
     assert j.visiveis() == ["gama_c", "gama_s", "inercia_pilares", "portico_flexibilizar_ligacoes", "portico_mulaxi",

@@ -1,6 +1,8 @@
 """J.2c (resposta à D-30): apoios de viga definidos pelo usuário nos encontros sem pilar."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from estructo import planta as pl
@@ -15,7 +17,7 @@ def _fig(ident, eixo, b=0.2):
 
 def test_encontros_e_apoios_escolhidos():
     """L: A (0,0)–(4,0) e B (0,0)–(0,3); T: C (2,0)–(2,3) chega no meio da A; X: D (3,−1)–(3,1) cruza a A.
-    Sem escolha: só o T tem símbolo (C apoia na A, barra a 0°, ao longo da A). Escolha "B apoia em A": a B ganha a
+    Sem escolha: só o T tem apoio (C apoia na A, barra a 0°, ao longo da A). Escolha "B apoia em A": a B ganha a
     barra no canto (0;0) ao longo da A (0°); "A apoia em C": no T a proposta se inverte (a C não apoia mais na A e a A
     ganha a barra em (2;0) ao longo da C, 90°)."""
     a, b = _fig("A", [(0, 0), (4, 0)]), _fig("B", [(0, 0), (0, 3)])
@@ -30,6 +32,29 @@ def test_encontros_e_apoios_escolhidos():
     assert pl.apoios_da_viga(b, vigas, [], escolhidos) == (("viga", (0, 0), 0.0),)
     assert pl.apoios_da_viga(c, vigas, [], escolhidos) == ()
     assert pl.apoios_da_viga(a, vigas, [], escolhidos) == (("viga", (2, 0), 90.0),)
+
+
+def test_pontas_livres_e_encontros_indefinidos():
+    """J.15b (convenção do TQS, pedidos de 11/11/2026 01h45 e 01h52), mesma geometria do teste acima. Marcas só de
+    desenho (`marcas_de_apoio`, fora de `apoios`). Ponta livre (que
+    não toca pilar nem outra viga) ganha "livre"; L ou X sem escolha, fora de pilar, ganha "*" ("indefinido") uma vez,
+    na viga de menor id. Contagem manual: A tem a ponta (4;0) livre, "*" no L com B em (0;0) e no X com D em (3;0); o
+    T com C já tem barra (na C). B: (0;3) livre. C: (2;3) livre. D: as duas pontas livres. Com a escolha "B apoia em
+    A", o L deixa de ser indefinido."""
+    a, b = _fig("A", [(0, 0), (4, 0)]), _fig("B", [(0, 0), (0, 3)])
+    c, d = _fig("C", [(2, 0), (2, 3)]), _fig("D", [(3, -1), (3, 1)])
+    vigas = [a, b, c, d]
+
+    def de(tipo, f, escolhidos=None):
+        f = replace(f, apoios=pl.apoios_da_viga(f, vigas, [], escolhidos))
+        return [x[1] for x in pl.marcas_de_apoio(f, vigas, [], escolhidos) if x[0] == tipo]
+
+    assert de("livre", a) == [(4, 0)] and de("livre", b) == [(0, 3)] and de("livre", c) == [(2, 3)]
+    assert de("livre", d) == [(3, -1), (3, 1)]
+    indef = de("indefinido", a)
+    assert len(indef) == 2 and indef[0] == (0, 0) and indef[1] == pytest.approx((3.0, 0.0))
+    assert de("indefinido", b) == de("indefinido", c) == de("indefinido", d) == []
+    assert de("indefinido", a, {"B": {"A"}}) == [pytest.approx((3.0, 0.0))]
 
 
 def test_comando_apoios_na_planta(janela_planta):  # noqa: F811

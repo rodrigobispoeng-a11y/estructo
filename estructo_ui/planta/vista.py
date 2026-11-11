@@ -112,6 +112,7 @@ def _aneis(figura: pl.Figura, com_abaixo: bool = False) -> QPainterPath:
 
 
 # J.14b: chaves das cores da planta → (objeto, parte) do esquema de plotagem
+RAIO_APOIO = 3.5          # J.15b: raio do símbolo de apoio, em unidades de anotação (era 6)
 CHAVES_DO_ESQUEMA = {"vizinho": ("Vizinho", "linha"), "eixo": ("Viga", "eixo"), "texto": ("Texto", "texto"),
                      "titulo": ("Pilar", "titulo"), "nivel": ("Nível", "simbolo"), "apoio": ("Viga", "apoio"),
                      "apoio_circulo": ("Viga", "apoio"), "dim_pilar": ("Pilar", "dimensao"),
@@ -1299,8 +1300,8 @@ class VistaPlanta(QWidget):
             linhas.setData(1, "linhas_viga")
             itens.append(linhas)
         if f.tipo == "Viga" and len(f.eixo) > 1 and self.parte_visivel("Viga", "no"):
-            nos = QPainterPath()                        # J.14b: nós da viga (verificação)
-            for p in f.eixo:
+            nos = QPainterPath()                        # J.14b: nós da viga (verificação), no centroide (J.15a)
+            for p in (f.eixo_centroide or f.eixo):
                 nos.addEllipse(QPointF(*p), pl.altura_no_modelo(1.0, self.escala_vista),
                                pl.altura_no_modelo(1.0, self.escala_vista))
             marca_nos = QGraphicsPathItem(nos)
@@ -1310,8 +1311,9 @@ class VistaPlanta(QWidget):
             self.cena.addItem(marca_nos)
         if f.tipo == "Viga" and len(f.eixo) > 1 and self.parte_visivel("Viga", "eixo"):
             eixo = QPainterPath()
-            eixo.moveTo(*f.eixo[0])
-            for p in f.eixo[1:]:
+            centro = f.eixo_centroide or f.eixo         # J.15a: o eixo desenhado passa no centroide da seção
+            eixo.moveTo(*centro[0])
+            for p in centro[1:]:
                 eixo.lineTo(*p)
             linha = QGraphicsPathItem(eixo)
             linha.setPen(self.caneta_parte("Viga", "eixo"))
@@ -1366,12 +1368,17 @@ class VistaPlanta(QWidget):
             marca.setData(1, "ponto_fixo")
             self.cena.addItem(marca)
             itens.append(marca)
-        for tipo, ponto, angulo in (f.apoios if self.parte_visivel("Viga", "apoio") else ()):
-            # apoio da viga: triângulo no pilar, barra na viga que recebe
+        marcas = (*f.apoios, *((t, q, 0.0) for t, q in f.marcas_apoio))
+        for tipo, ponto, angulo in (marcas if self.parte_visivel("Viga", "apoio") else ()):
+            # J.15b, convenção do TQS (pedidos de 11/11/2026 01h45–01h52), símbolos menores: ponta livre = só o
+            # círculo; apoio em pilar = triângulo inscrito no círculo; apoio em viga = cruz inscrita, ao longo da viga
+            # que recebe; encontro sem definição de quem apoia em quem = "*" (sem círculo)
+            r = RAIO_APOIO
             simbolo = QPainterPath()
-            simbolo.addEllipse(QPointF(0, 0), 6, 6)
+            if tipo != "indefinido":
+                simbolo.addEllipse(QPointF(0, 0), r, r)
             marca = QGraphicsPathItem(simbolo)
-            marca.setPen(QPen(QColor(cores["apoio_circulo"]), 1.0))
+            marca.setPen(QPen(QColor(cores["apoio_circulo"]), 0.8))
             self._anotacao(marca)
             marca.setPos(*ponto)
             marca.setZValue(Z_ROTULO - 0.5)
@@ -1379,17 +1386,30 @@ class VistaPlanta(QWidget):
             marca.setData(2, tipo)
             dentro = QPainterPath()
             if tipo == "pilar":
-                dentro.moveTo(0, -5)
-                dentro.lineTo(4.5, 3.5)
-                dentro.lineTo(-4.5, 3.5)
+                c = r * math.cos(math.radians(30))
+                dentro.moveTo(0, -r)
+                dentro.lineTo(c, r / 2)
+                dentro.lineTo(-c, r / 2)
                 dentro.closeSubpath()
-            else:
-                dentro.addRect(QRectF(-8, -2.5, 16, 5))
-            cheio = QGraphicsPathItem(dentro, marca)
-            cheio.setPen(Qt.PenStyle.NoPen)
-            cheio.setBrush(QColor(cores["apoio"]))
-            if tipo == "viga":
-                cheio.setRotation(-angulo)              # ao longo da viga que recebe (local com y para baixo)
+            elif tipo == "viga":
+                dentro.moveTo(-r, 0)
+                dentro.lineTo(r, 0)
+                dentro.moveTo(0, -r)
+                dentro.lineTo(0, r)
+            elif tipo == "indefinido":
+                for k in range(3):
+                    a = math.radians(90 + 60 * k)
+                    dentro.moveTo(r * math.cos(a), -r * math.sin(a))
+                    dentro.lineTo(-r * math.cos(a), r * math.sin(a))
+            if not dentro.isEmpty():
+                cheio = QGraphicsPathItem(dentro, marca)
+                if tipo == "pilar":
+                    cheio.setPen(Qt.PenStyle.NoPen)
+                    cheio.setBrush(QColor(cores["apoio"]))
+                else:
+                    cheio.setPen(QPen(QColor(cores["apoio"]), 0.9))
+                if tipo == "viga":
+                    cheio.setRotation(-angulo)          # ao longo da viga que recebe (local com y para baixo)
             self.cena.addItem(marca)
             itens.append(marca)
         titulo_visivel = f.tipo not in ("Pilar", "Viga", "Laje") or self.parte_visivel(f.tipo, "titulo")
@@ -1504,7 +1524,7 @@ class VistaPlanta(QWidget):
             dx = 0.0 if f.ancora_rotulo == "inicio" else -largura
             dy = -at - 2
         elif f.tipo == "Pilar":
-            dx, dy = 3.0, 2.0                            # abaixo e à direita: não cruza o título da viga
+            dx, dy = 1.0, 0.5      # abaixo e à direita, junto do vértice (J.15c, pedido de 11/11 01h45)
         elif f.tipo == "Laje":
             dx, dy = -lt / 2, -at
         else:

@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.15a, J.15b e J.15c (eixo no centroide, símbolos de apoio do TQS, título do pilar)
+
+- J.15a: `eixo_no_centroide` e `deslocamento_do_centroide` em `estructo/geometria/solidos.py` (centro entre as
+  faces, com esquadria nos vértices); `Figura.eixo_centroide` só para o desenho: o eixo verde e os nós da verificação
+  passam no centroide; o eixo lançado (`Figura.eixo`) segue para snap, encontros e apoios.
+- J.15b: `marcas_de_apoio` (só desenho) dá "livre" (ponta que não toca pilar nem outra viga) e "indefinido" (L ou X sem escolha,
+  fora de pilar, uma vez por par). Símbolos com raio 3,5 (era 6): círculo; triângulo inscrito no pilar; cruz inscrita
+  na viga que recebe; "*" sem círculo no encontro indefinido.
+- J.15c: título e dimensão do pilar a 1,0/0,5 unidade de anotação do vértice (era 3,0/2,0).
+- Testes: `tests/test_pedidos_j15.py` (oráculo por cálculo manual) e `test_apoios_vigas.py` (pontas livres e "*";
+  `apoios_da_viga` não muda). Capturas `docs/capturas/J15abc-verificacao*.png` e `J15b-marcas.png` (ponta livre, cruz no T, "*" no L). Revisor: as marcas foram separadas dos apoios estruturais (`Figura.marcas_apoio`, `marcas_de_apoio`), sem mudar oráculos.
+
 ## 11/11/2026 — J.14b esquema de plotagem na planta
 - A planta tem três estados:
   - modelador;

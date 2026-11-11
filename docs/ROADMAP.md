@@ -172,10 +172,10 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
   - [ ] J.14c Janela de configuração do esquema (três estados, conversão, exportar e importar)
   - [ ] J.14d Arquivo de configuração do DWG (nome da layer, cor, propriedades), iniciado pelas layers da fôrma
 - [ ] J.15 Ajustes da planta (pedidos de 11/11/2026 01h45 a 01h56):
-  - [ ] J.15a Eixo da viga sempre no centroide da seção (não na linha de inserção pela face)
-  - [ ] J.15b Símbolos de apoio menores, como no TQS: só círculo na ponta livre; triângulo inscrito no círculo na ponta
+  - [x] J.15a Eixo da viga sempre no centroide da seção (não na linha de inserção pela face)
+  - [x] J.15b Símbolos de apoio menores, como no TQS: só círculo na ponta livre; triângulo inscrito no círculo na ponta
     apoiada em pilar; cruz no cruzamento viga–viga definido; asterisco quando não está definido qual viga apoia em qual
-  - [ ] J.15c Título e dimensão do pilar mais perto do vértice inferior direito da poligonal
+  - [x] J.15c Título e dimensão do pilar mais perto do vértice inferior direito da poligonal
   - [ ] J.15d Prioridade da captura do clique: pilar > viga > fundação > laje > cotas > outros
   - [ ] J.15e Viga ligada a pilar ou a viga: a geometria se ajusta até o apoio, sem vazio (também viga inclinada)
   - [ ] J.15f Coordenada x;y + Enter relativa ao ponto de referência no Mover e na criação de qualquer elemento (viga,
@@ -194,11 +194,22 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
   - [ ] J.15l Pré-seleção: passar o mouse sobre um elemento estrutural o destaca (viga preenchida em claro; no pilar, um
     retângulo claro menor dentro dele); afastando o mouse, o destaque some (pedidos de 02h08 a 02h09). Correção de 02h13:
     elementos de desenho (linhas, textos, cotas) não têm pré-seleção; só clique ou caixa de seleção
+    Referência TQS V22 ("Brilho de seleção", imagem de 02h22): comando de edição por acelerador (ex.: F4 Mover) com
+    elemento sob o cursor aceita esse elemento na hora e processa; sem elemento achado, ou em qualquer outra seleção,
+    os selecionáveis brilham quando o cursor passa perto. Só pilares, vigas e lajes recebem brilho (os demais se
+    selecionam normalmente). Em vigas e pilares, a parte que brilha indica a alteração possível (ponta, face, trecho)
   - [ ] J.15m Grips do texto: inferior esquerdo = ponto de inserção (arrastar move o texto, sem F4 ou M); inferior direito
     = rotação; superior direito = escala livre na tela; um valor digitado ao puxar a escala vira multiplicador (2x, 4x)
     (pedido de 02h13)
   - [ ] J.15n Grips da linha: os das extremidades movem cada ponta; o grip central move a linha inteira, só clicando e
     arrastando (pedido de 02h14)
+  - [ ] J.15o Comando Viga × viga (grupo Ligações): clicar perto da extremidade da viga 1 (a pré-seleção mostra a ponta
+    escolhida) + Enter, depois a da viga 2 + Enter; as duas mantêm o alinhamento e as pontas escolhidas se estendem ou
+    se cortam até o cruzamento dos eixos, com nó coincidente (canto em L, como o fillet de raio zero) (pedido de 02h20)
+    Referência TQS V22 (Modelador, capítulo Vigas, comando "Viga x viga", docs.tqs.com.br id=3778): só as
+    coordenadas dos nós das pontas mudam (a excentricidade fica); a outra viga pode ser ponta ou trecho intermediário;
+    a ponta só é ajustada se estiver até uma distância máxima da interseção (50 cm no TQS, critério de desenho de
+    fôrmas): entra como critério do edifício com o mesmo padrão
 
 ## Fase K — G05: modelo analítico, pórtico espacial e grelhas (sem esforços)
 Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G04) e da comparação com o TQS.

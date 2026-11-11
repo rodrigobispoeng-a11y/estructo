@@ -188,6 +188,9 @@ class Edificio:
     # J.14: esquema de plotagem do edifício, só o que muda em relação ao padrão do programa (estructo.desenho.
     # esquema_plotagem; o arquivo .LAYER completo sai por exportar e entra por importar)
     esquema_plotagem: dict = field(default_factory=dict)
+    # J.14d: configuração do DWG (layer, cor, tipo de linha e espessura por parte), só o que muda em relação às
+    # layers da fôrma (estructo.desenho.config_dwg)
+    config_dwg: dict = field(default_factory=dict)
 
     def fck_do_pavimento(self, pavimento: "Pavimento", pilares: bool = False) -> float:
         proprio = pavimento.fck_pilares if pilares else pavimento.fck
@@ -628,6 +631,9 @@ def _validar(projeto: Projeto) -> list[Problema]:
         from estructo.desenho.esquema_plotagem import validar_sobreposicao
         p.extend(Problema(ERRO, f"{base}.esquema_plotagem", f"{e.nome}: esquema de plotagem: {m}")
                  for m in validar_sobreposicao(e.esquema_plotagem))
+        from estructo.desenho.config_dwg import validar_sobreposicao as validar_dwg
+        p.extend(Problema(ERRO, f"{base}.config_dwg", f"{e.nome}: configuração do DWG: {m}")
+                 for m in validar_dwg(getattr(e, "config_dwg", {})))
         if isinstance(e.vento, Vento):
             p.extend(Problema(ERRO, f"{base}.vento.{campo}", f"{e.nome}: {m}") for campo, m in validar_vento(e.vento))
         else:

@@ -225,7 +225,53 @@ def fixar_canto_pilar(edificio, pilar_id: str, canto: str, pavimento_id: str) ->
                      alterados=(Entrada(pilar_id, tipo, pav_id, antes=copy.deepcopy(pilar), depois=depois),))
 
 
-def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = "") -> Diferenca:
+ALTURA_TEXTO_MINIMA_MM = 0.1     # mm de papel: abaixo disso o texto some (o grip de escala recusa)
+
+
+def _grip_do_texto(obj, depois, indice: int, ponto, referencia) -> None:
+    """J.15m (pedido de 11/11/2026 02h13, conferido no EAG V22): grips do texto. 0 = inferior esquerdo, o ponto de
+    inserção (move o texto); 1 = inferior direito, gira o texto em volta da inserção (ângulo da inserção ao ponto);
+    2 = superior direito, escala: o fator é a projeção do ponto novo na diagonal da caixa, ((p − i)·(c − i)) / |c − i|²,
+    com `referencia` = o canto c antes do arrasto (a caixa do texto depende da fonte, que só a tela mede)."""
+    ix, iy = map(float, obj.pontos[0])
+    px, py = ponto
+    if indice == 0:
+        depois.pontos[0] = (px, py)
+    elif indice == 1:
+        if math.hypot(px - ix, py - iy) <= pg.TOL:
+            raise ComandoRecusado("o ponto coincide com a inserção do texto")
+        depois.angulo = math.atan2(py - iy, px - ix)
+    elif indice == 2:
+        if referencia is None:
+            raise ComandoRecusado("falta o canto do texto para a escala")
+        cx, cy = map(float, referencia)
+        d2 = (cx - ix) ** 2 + (cy - iy) ** 2
+        if d2 <= pg.TOL ** 2:
+            raise ComandoRecusado("texto sem tamanho")
+        escalar_altura_texto(depois, ((px - ix) * (cx - ix) + (py - iy) * (cy - iy)) / d2)
+    else:
+        raise ComandoRecusado("vértice inexistente")
+
+
+def escalar_altura_texto(texto, fator: float) -> None:
+    altura = texto.altura_texto * fator
+    if fator <= 0 or altura < ALTURA_TEXTO_MINIMA_MM:
+        raise ComandoRecusado(f"o texto ficaria com altura menor que {ALTURA_TEXTO_MINIMA_MM} mm")
+    texto.altura_texto = altura
+
+
+def multiplicar_texto(edificio, ident: str, fator: float) -> Diferenca:
+    """J.15m: valor digitado com o grip de escala do texto: multiplica a altura (2 → 2x, 0,5 → metade)."""
+    tipo, pav_id, _i, obj = localizar(edificio, ident)
+    if tipo != "DesenhoPlanta" or obj.tipo != "Texto":
+        raise ComandoRecusado("só o texto tem escala pelo grip")
+    depois = copy.deepcopy(obj)
+    escalar_altura_texto(depois, float(fator))
+    return Diferenca(f"Escalar texto {fator:g}x", edificio.id,
+                     alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
+
+
+def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = "", referencia=None) -> Diferenca:
     """Grip no vértice (pedido do Eng. Rodrigo, 09/11/2026 22h18). Viga: o vértice `indice` do eixo (as pontas
     arrastam a extremidade). Pilar: o vértice da seção na planta dada; o pilar passa a poligonal (forma "Poligonal")
     nos lances com a mesma seção da planta (como o escopo padrão do painel); x; y (ponto de inserção) não muda.
@@ -258,6 +304,8 @@ def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = 
         depois.forma = "Poligonal"
     elif tipo == "DesenhoPlanta" and obj.tipo.startswith("Cota "):
         _mover_ponto_da_cota(edificio, pav_id, obj, depois, indice, (px, py))
+    elif tipo == "DesenhoPlanta" and obj.tipo == "Texto":
+        _grip_do_texto(obj, depois, indice, (px, py), referencia)
     elif tipo == "Eixo" or (tipo == "DesenhoPlanta" and obj.tipo in el.DESENHOS_COM_GRIP):
         # pedidos de 10/11/2026: os dois pontos da seta de inclinação (04h59) e as pontas do eixo de locação (05h11)
         # são grips
@@ -267,7 +315,7 @@ def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = 
         if math.dist(depois.pontos[0], depois.pontos[-1]) <= pg.TOL:
             raise ComandoRecusado("o desenho ou o eixo ficaria sem comprimento")
     else:
-        raise ComandoRecusado("só pilar, viga, eixo, cota, seta, nuvem, chamada e tag têm vértices para arrastar")
+        raise ComandoRecusado("só pilar, viga, eixo, cota, texto, seta, nuvem, chamada e tag têm vértices para arrastar")
     return Diferenca(f"Mover vértice de {obj.nome or obj.tipo}", edificio.id,
                      alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
 
@@ -698,6 +746,77 @@ def ajustar_face(edificio, ident: str, ponto_viga, aresta) -> Diferenca:
     alterados = list(alterar(edificio, ident, pontos=novos).alterados)
     alterados.extend(_soltar_cotas_das_vigas(edificio, pav_id, (ident,)))
     return Diferenca(f"Ajustar face de {viga.nome} ({delta * 100:+.1f} cm)", edificio.id, alterados=tuple(alterados))
+
+
+def _intersecao_de_retas(a, b, c, d):
+    """Interseção das retas ab e cd (ou None se paralelas)."""
+    r = (b[0] - a[0], b[1] - a[1])
+    q = (d[0] - c[0], d[1] - c[1])
+    den = r[0] * q[1] - r[1] * q[0]
+    if abs(den) <= 1e-12 * max(1.0, math.hypot(*r) * math.hypot(*q)):
+        return None
+    t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den
+    return (a[0] + r[0] * t, a[1] + r[1] * t)
+
+
+def _ponta_que_anda(pontos, k: int, alvo) -> bool:
+    """A ponta k (0 ou −1) pode ir até `alvo` sem o trecho final virar ao contrário ou sumir."""
+    fim, antes = (pontos[0], pontos[1]) if k == 0 else (pontos[-1], pontos[-2])
+    return ((alvo[0] - antes[0]) * (fim[0] - antes[0]) + (alvo[1] - antes[1]) * (fim[1] - antes[1])) > pg.TOL
+
+
+def viga_x_viga(edificio, id1: str, ponto1, id2: str, ponto2, distancia_maxima: float = 0.50) -> Diferenca:
+    """J.15o (pedido de 11/11/2026 02h20; referência: TQS V22, Modelador, comando "Viga x viga"). A ponta da viga 1 mais
+    perto de `ponto1` vai até o cruzamento do trecho final dela com o trecho da viga 2 mais perto de `ponto2` (retas
+    dos eixos), estendendo ou cortando, com nó coincidente (canto em L, como o fillet de raio zero). Só as coordenadas
+    das pontas mudam: alinhamento e excentricidade ficam. A viga 2 também tem a ponta levada ao cruzamento quando a
+    ponta mais perto dele está a até `distancia_maxima`; senão o cruzamento precisa cair no trecho dela (encontro em
+    T) e ela fica como está. A ponta da viga 1 só anda até `distancia_maxima` (critério de fôrmas, 50 cm no TQS)."""
+    t1, pav1, _a, v1 = localizar(edificio, id1)
+    t2, pav2, _b, v2 = localizar(edificio, id2)
+    if t1 != "Viga" or t2 != "Viga" or id1 == id2:
+        raise ComandoRecusado("escolha duas vigas diferentes")
+    if pav1 != pav2:
+        raise ComandoRecusado("as vigas precisam estar na mesma planta")
+    _sem_excecao_de_eixo(v1)
+    _sem_excecao_de_eixo(v2)
+    p1 = [tuple(map(float, q)) for q in v1.pontos]
+    p2 = [tuple(map(float, q)) for q in v2.pontos]
+    if len(p1) < 2 or len(p2) < 2:
+        raise ComandoRecusado("viga sem eixo")
+    k1 = 0 if math.dist(p1[0], ponto1) <= math.dist(p1[-1], ponto1) else -1
+    a1, b1 = (p1[1], p1[0]) if k1 == 0 else (p1[-2], p1[-1])
+    trechos2 = list(zip(p2, p2[1:]))
+    j = min(range(len(trechos2)), key=lambda i: pg.distancia_ponto_segmento(ponto2, *trechos2[i]))
+    a2, b2 = trechos2[j]
+    cruz = _intersecao_de_retas(a1, b1, a2, b2)
+    if cruz is None:
+        raise ComandoRecusado("as vigas são paralelas: não há cruzamento")
+    cruz = (round(cruz[0], 9) + 0.0, round(cruz[1], 9) + 0.0)   # sem ruído de ponto flutuante (nm)
+    dmax = float(distancia_maxima) + pg.TOL
+    if math.dist(p1[k1], cruz) > dmax:
+        raise ComandoRecusado(f"a ponta de {v1.nome} está a mais de {distancia_maxima * 100:.0f} cm do cruzamento")
+    if not _ponta_que_anda(p1, k1, cruz):
+        raise ComandoRecusado(f"{v1.nome} ficaria sem o trecho final")
+    novos1 = list(p1)
+    novos1[k1] = cruz
+    alterados = list(alterar(edificio, id1, pontos=novos1).alterados)
+    pontas2 = [k for k, i in ((0, 0), (-1, len(trechos2) - 1)) if i == j]
+    k2 = min(pontas2, key=lambda k: math.dist(p2[k], cruz)) if pontas2 else None
+    if k2 is not None and math.dist(p2[k2], cruz) <= dmax:
+        if not _ponta_que_anda(p2, k2, cruz):
+            raise ComandoRecusado(f"{v2.nome} ficaria sem o trecho final")
+        if math.dist(p2[k2], cruz) > pg.TOL:
+            novos2 = list(p2)
+            novos2[k2] = cruz
+            alterados.extend(alterar(edificio, id2, pontos=novos2).alterados)
+    elif pg.distancia_ponto_segmento(cruz, a2, b2) > pg.TOL:
+        raise ComandoRecusado(f"o cruzamento fica fora de {v2.nome} e longe da ponta dela")
+    if all(math.dist(e.antes.pontos[i], e.depois.pontos[i]) <= pg.TOL
+           for e in alterados for i in range(len(e.antes.pontos))):
+        raise ComandoRecusado("as pontas já estão no cruzamento")
+    alterados.extend(_soltar_cotas_das_vigas(edificio, pav1, tuple(e.id for e in alterados)))
+    return Diferenca(f"Viga × viga: {v1.nome} e {v2.nome}", edificio.id, alterados=tuple(alterados))
 
 
 def inverter_vigas(edificio, ids: Iterable[str]) -> Diferenca:
@@ -1145,7 +1264,9 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
 # C-04 viga solta: o Eng. Rodrigo (10/11/2026 05h05) liberou de novo lançar a viga sem apoio, porque a recusa limitava a
 # modelagem; ela fica como erro grave na consistência da planta.
 # C-05 pilar sem apoio (J.6): mesmo critério; o "Nasce em" muda antes de a viga de transição existir.
-ERROS_QUE_NAO_RECUSAM = ("C-04:", "C-05:")
+# C-08 título da laje sobre abertura ou furo (J.15p): o lançamento da laje recusa na tela; uma abertura desenhada
+# sobre o título, ou o título levado para o shaft, fica lançado com o título vermelho (erro: o processamento não roda).
+ERROS_QUE_NAO_RECUSAM = ("C-04:", "C-05:", "C-08:")
 
 
 def _erros(projeto) -> Counter:

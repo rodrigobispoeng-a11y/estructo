@@ -6,6 +6,148 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.15p título da laje sobre abertura ou shaft é erro
+
+- Regra C-08 em `estructo/modelo/consistencia_planta.py` (`titulos_sobre_vazio`): título da laje sobre um furo dela
+  ou sobre uma abertura da planta (borda inclusa) é erro do grupo lajes. Fica em `ERROS_QUE_NAO_RECUSAM`: a abertura
+  desenhada por cima ou o título movido ficam lançados, com o título vermelho na planta (`Figura.titulo_sobre_vazio`).
+- Comando Laje: com o cursor sobre o shaft o h= da prévia fica vermelho e o clique não fecha a laje (mensagem na
+  barra); continua no título até um clique dentro da laje.
+- O exemplo (`tools/exemplo_3d.py` e `exemplos/Edificio-exemplo-3D.estr`) tinha a L6 com o título no shaft: o título
+  foi para (7,0; 1,25). Hipóteses em DUVIDAS D-69. Testes: `tests/test_titulo_laje_sobre_vazio.py`. Captura:
+  `docs/capturas/J15p-titulo-da-laje-sobre-shaft.png`.
+
+## 11/11/2026 — Revisão do lote J.15k–J.15o, J.15l2, J.15l3, J.14c, J.14d
+
+- B1 (J.15n): o grip do clique-clique é largado quando a seleção muda, no redesenho (modelo mudado, Ctrl+Z), ao
+  voltar ao Selecionar e quando os vértices do elemento já não são os do clique; o clique seguinte é comum. "2x" só
+  vale no grip de escala do texto. Testes novos em `tests/test_pedidos_j15.py`.
+- B (J.15l3): o primeiro clique do Ajustar face usa a mesma regra do brilho (a viga mais perto, até meia largura +
+  10 cm do eixo); antes brilhava uma face que o clique recusava.
+- J.15k: o snap fica desligado no Ajustar face e no Viga × viga, para a parte que brilha ser a do clique.
+- Tolerância de 1° e cruzamento pelas linhas de inserção registrados em DUVIDAS D-68.
+- Pendências menores: J.15o pede "clique + Enter" no ROADMAP e ficou em dois cliques; lajes com `vigas_contorno` não
+  são reajustadas quando a ponta anda; cor 256 na definição da layer precisa de regra no gravador de DXF.
+
+## 11/11/2026 — J.14d arquivo de configuração do DWG
+
+- `estructo/desenho/config_dwg.py` (sem Qt): para cada parte de cada objeto, layer, cor ACI (1–255, 256 = BYLAYER),
+  tipo de linha (acad.lin) e espessura. O padrão nasce das layers da fôrma (estado fôrmas do esquema de plotagem do
+  edifício); o edifício guarda só o que muda em `Edificio.config_dwg` (validado em `validar`, fora da assinatura do
+  processamento). Exportar e importar em `.DWGCFG` (JSON); `lineweight()` arredonda para o lineweight padrão.
+- Projeto › Camadas CAD › Configuração do DWG abre `estructo_ui/janelas/config_dwg.py`: tabela editável, cor pintada,
+  importar, exportar, restaurar as layers da fôrma; OK grava pelo desfazer; layer inválida é recusada.
+- Hipóteses em DUVIDAS D-67. Testes: `tests/test_config_dwg.py`. Captura: `docs/capturas/J14d-configuracao-do-dwg.png`.
+- Pendência: o gravador de DWG/DXF (fase de desenho) passa a ler esta configuração.
+
+## 11/11/2026 — J.14c janela do esquema de plotagem
+
+- Projeto › Camadas CAD › Esquema de plotagem abre `estructo_ui/janelas/esquema_plotagem.py`.
+- O estado (modelador, verificação, fôrmas) escolhe o que a tabela de partes mostra. Para cada parte de cada objeto, a
+  tabela tem:
+  - visível;
+  - nível, com a amostra da cor ACI;
+  - hachura e transparência;
+  - estilo de linha;
+  - espessura na tela.
+  - Nas partes de texto, só o visível e o nível valem.
+- Aba Conversão: nível → cor e espessura impressas. Cor inválida é recusada com a lista.
+- Importar e exportar .LAYER (D-64) e Restaurar o padrão.
+- O edifício grava só o que difere do padrão, pela pilha das configurações (`SubstituirEsquemaPlotagem`, como os
+  estilos da planta). As plantas redesenham, também no desfazer e no refazer das configurações.
+- Testes em `tests/test_esquema_plotagem_janela.py`:
+  - três mudanças em estados diferentes dão exatamente essas três diferenças;
+  - ida e volta pelo .LAYER;
+  - cor e arquivo inválidos;
+  - aplicação no edifício com a cor nova na planta e o desfazer.
+- Capturas `docs/capturas/J14c-esquema-de-plotagem.png` e `J14c-esquema-conversao.png`.
+- A cor impressa é digitada (#RRGGBB) na célula. O seletor de cor fica como melhoria.
+
+## 11/11/2026 — J.15l3 brilho da parte nos comandos de viga
+
+- Nos comandos que escolhem a parte de uma viga, o brilho mostra o que o clique vai escolher
+  (`VistaPlanta.partes_do_comando`):
+  - Viga × viga, 1º clique: o pedaço da ponta mais perto, até 1/3 do trecho final e no máximo 50 cm.
+  - Viga × viga, 2º clique: o trecho da outra viga.
+  - Ajustar face: a face da viga mais perto do cursor; no 2º clique, a face do pilar ou da viga de referência.
+  - Dividir: a linha do corte, de face a face.
+- Viga × viga e Ajustar face escolhem pelo cursor sem snap, porque o snap levava o cursor ao canto do pilar e trocava
+  a viga escolhida. O Dividir mantém os snaps, porque cortar num cruzamento ou no meio é útil.
+- O brilho da parte não conta para o J.15l2 (`brilho_id` vazio).
+- Teste com oráculo manual em `tests/test_pedidos_j15.py`: a ponta de x = 0 a 0,5; o corte em x = 7 de face a face;
+  a face y = −0,075; a face do P2 y = −0,10.
+- Captura `docs/capturas/J15l3-brilho-da-parte.png`, com os três comandos.
+
+## 11/11/2026 — J.15l2 acelerador aceita o elemento que brilha
+
+- Sem nada escolhido, os comandos de edição pelo acelerador aceitam na hora o elemento que brilha sob o cursor e
+  seguem. Isso vale para F4 (Mover), Ctrl+Shift+C (Copiar), Espelhar, Rodar e Delete. O elemento aceito é o mesmo que
+  o clique escolheria (`elemento_em`, J.15d), conforme a referência TQS V22 "Brilho de seleção".
+- Sem elemento brilhando, o comando avisa como antes. Com seleção, vale a seleção.
+- Teste em `tests/test_pedidos_j15.py`:
+  - F4 longe de tudo só avisa;
+  - F4 sobre o pilar escolhe o pilar e começa o Mover;
+  - Delete sobre a viga apaga a viga, e o Ctrl+Z volta.
+- Captura `docs/capturas/J15l2-f4-no-elemento-sob-o-cursor.png`.
+
+## 11/11/2026 — J.15o Viga × viga
+
+- `comandos.viga_x_viga(edificio, v1, ponto1, v2, ponto2, distancia_maxima)`, pela referência do TQS V22 (Modelador,
+  comando "Viga x viga"):
+  - A ponta da viga 1 mais perto do primeiro clique vai até o cruzamento da reta do trecho final dela com a reta do
+    trecho da viga 2 mais perto do segundo clique. Ela estende ou corta, com nó coincidente (canto em L).
+  - Só as coordenadas das pontas mudam. O alinhamento e a excentricidade ficam.
+  - A viga 2 também tem a ponta levada ao cruzamento quando a ponta dela mais perto está a até a distância máxima.
+  - Se não está, o cruzamento precisa cair no trecho da viga 2 (encontro em T) e ela fica como está.
+- Recusas:
+  - ponta da viga 1 a mais que a distância máxima do cruzamento;
+  - vigas paralelas;
+  - trecho final que viraria ao contrário;
+  - pontas já no cruzamento;
+  - exceção de eixo na ocorrência.
+- As cotas amarradas às vigas mudadas ficam soltas, como no J.15i.
+- Critério novo `formas_viga_viga_distancia_maxima`: 0,50 m por padrão, como no TQS. Fica nos escopos escritório e
+  edifício, nas categorias Formas e Vigas da Central de critérios, e não invalida nenhum cálculo.
+- Vigas › Viga × viga: o primeiro clique vai perto da ponta da viga 1 e o segundo sobre a viga 2. Na recusa, o comando
+  continua, para tentar de novo. Ctrl+Z desfaz.
+- Pendente: o pedido fala em Enter depois de cada clique; aqui o clique basta. O brilho da ponta escolhida fica para o
+  J.15l3.
+- Testes com oráculo manual em `tests/test_pedidos_j15.py`:
+  - canto em L com as pontas a 0,30 e 0,20 m;
+  - T na V1;
+  - 0,70 m recusa com 50 cm e passa com o critério de 1 m;
+  - paralelas.
+- Captura `docs/capturas/J15o-viga-x-viga.png`, com o antes e o depois.
+
+## 11/11/2026 — J.15n grips da linha
+
+- A linha (de construção, temporária) a até 3 px do clique fica escolhida e mostra 3 grips: as duas pontas e o meio.
+  - Ponta: move só aquela ponta.
+  - Meio: move a linha inteira.
+- Os grips funcionam arrastando e também por clique-clique (do J.15m). O valor digitado conta a partir do grip.
+- Durante o grip, a barra de comando mostra as cotas dinâmicas DIST, DX, DY (cm) e ANG, como no EAG.
+- Pendente: o EAG desenha essas cotas e o arco do ângulo na própria planta. Aqui elas ficam por enquanto na barra.
+- Esc ou clique fora larga a linha. Ela continua temporária: some no zoom, como antes, e não entra no Ctrl+Z.
+- Teste com oráculo manual em `tests/test_pedidos_j15.py`: DIST = √5 m = 223,6 cm e ANG = 26,6°; o meio levado
+  a (2;5,5) move a linha (0;4). Captura `docs/capturas/J15n-grips-da-linha.png`.
+
+## 11/11/2026 — J.15m grips do texto
+
+- O texto escolhido mostra 3 grips nos cantos da caixa como desenhada, medida na tela, porque depende da fonte:
+  - inferior esquerdo: a inserção; arrastar move o texto;
+  - inferior direito: gira o texto em volta da inserção, com o ângulo da inserção ao ponto;
+  - superior direito: escala livre. O fator é a projeção do ponto na diagonal da caixa.
+- A prévia mostra a caixa movida, girada ou esticada.
+- Clique no grip sem arrastar deixa o grip escolhido; o próximo clique é o destino. É o clique-clique do EAG, que
+  serve também para os outros grips. Com o grip escolhido, um valor digitado é o ponto (x;y a partir do grip, #x;y
+  ou @dx;dy). No grip de escala do texto, o número é o multiplicador (2 ou 2x). Esc larga o grip.
+- Domínio:
+  - `mover_vertice(..., referencia)` cobre o texto (`_grip_do_texto`), e a referência é o canto antes do arrasto;
+  - `multiplicar_texto` cobre o valor digitado;
+  - a altura mínima é 0,1 mm.
+- Testes com oráculo manual em `tests/test_pedidos_j15.py` (ângulo de 90°, fator 0,58/0,29 = 2, 2x, Esc). Captura
+  `docs/capturas/J15m-grips-do-texto.png`.
+
 ## 11/11/2026 — observações da revisão do J.15j
 
 - Unir troca a viga eliminada pela que fica também nas exceções H.3 de apoios das outras vigas (por ocorrência).

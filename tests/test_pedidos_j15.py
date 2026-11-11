@@ -847,3 +847,261 @@ def test_comando_ajustar_face_na_planta(qtbot):
     planta.ponto_escolhido((2.0, -0.05))
     planta.ponto_escolhido((4.26, 0.0))
     assert v1.pontos == [(0.0, 0.0), (14.0, 0.0)]
+
+
+def test_grips_do_texto_no_dominio():
+    """J.15m, oráculo manual. Texto em (1;1), 0°, altura 2,5 mm. Grip 0 → (2;3): a inserção vai para lá. Grip 1 →
+    (1;2): ângulo atan2(1, 0) = 90°. Grip 2 com o canto antes em (1,5;1,2) e o ponto novo em (2;1,4): fator =
+    ((1)(0,5) + (0,4)(0,2)) / (0,5² + 0,2²) = 0,58 / 0,29 = 2 → altura 5 mm. Digitado 2 → 2x; 0 recusa."""
+    from estructo.modelo import DesenhoPlanta
+    from estructo.modelo import comandos as cm
+    ed, tipo, _v = _exemplo_tipo()
+    t = DesenhoPlanta("Texto", "T1", pontos=[(1.0, 1.0)], texto="ABC", altura_texto=2.5)
+    tipo.desenhos.append(t)
+    d = cm.mover_vertice(ed, t.id, 0, (2.0, 3.0), tipo.id).alterados[0].depois
+    assert d.pontos[0] == (2.0, 3.0) and d.altura_texto == 2.5
+    d = cm.mover_vertice(ed, t.id, 1, (1.0, 2.0), tipo.id).alterados[0].depois
+    assert d.angulo == pytest.approx(math.pi / 2) and d.pontos[0] == (1.0, 1.0)
+    d = cm.mover_vertice(ed, t.id, 2, (2.0, 1.4), tipo.id, referencia=(1.5, 1.2)).alterados[0].depois
+    assert d.altura_texto == pytest.approx(5.0)
+    assert cm.multiplicar_texto(ed, t.id, 2.0).alterados[0].depois.altura_texto == pytest.approx(5.0)
+    for ruim in (lambda: cm.multiplicar_texto(ed, t.id, 0.0),
+                 lambda: cm.mover_vertice(ed, t.id, 2, (0.0, 0.0), tipo.id, referencia=(1.5, 1.2)),
+                 lambda: cm.mover_vertice(ed, t.id, 1, (1.0, 1.0), tipo.id)):
+        with pytest.raises(cm.ComandoRecusado):
+            ruim()
+
+
+def test_grips_do_texto_na_planta(qtbot):
+    """J.15m: o texto escolhido mostra 3 grips (inserção, inferior direito na linha de base, superior direito). Arrastar
+    o inferior direito para cima da inserção gira 90°; clicar o grip de escala sem arrastar e digitar 2x dobra a
+    altura; Esc larga o grip escolhido; Ctrl+Z desfaz."""
+    from estructo.modelo import DesenhoPlanta
+    from estructo.modelo import comandos as cm
+    janela, planta, ed, tipo = _janela(qtbot)
+    t = DesenhoPlanta("Texto", "T1", pontos=[(1.0, 1.0)], texto="ABC", altura_texto=2.5)
+    assert janela._executar_dominio(cm.criar(ed, t, tipo.id))
+    planta.selecionar([t.id])
+    planta._mostrar_grips_vertice()
+    g = [(q.pos().x(), q.pos().y()) for q in planta.grips_vertice]
+    assert len(g) == 3 and g[0] == pytest.approx((1.0, 1.0))
+    assert g[1][0] > 1.0 and g[1][1] == pytest.approx(1.0)
+    assert g[2][0] == pytest.approx(g[1][0]) and g[2][1] > 1.0
+    alvo = [(1.0, 3.0)]
+    real = planta.resolver_ponto
+    planta.resolver_ponto = lambda pos, a=alvo: (a[0], None)
+    assert planta.pegar_vertice(QPointF(planta.canvas.mapFromScene(QPointF(*g[1]))))
+    planta.arrastar_vertice(QPointF(0, 0))
+    planta.soltar_vertice(QPointF(0, 0))
+    assert t.angulo == pytest.approx(math.pi / 2)
+    janela.pilha_desfazer.undo()
+    assert t.angulo == 0.0
+    planta.selecionar([t.id])
+    planta._mostrar_grips_vertice()
+    alvo[0] = g[2]
+    assert planta.pegar_vertice(QPointF(planta.canvas.mapFromScene(QPointF(*g[2]))))
+    planta.soltar_vertice(QPointF(0, 0))                    # sem arrastar: o grip fica escolhido
+    assert planta._grip_pendente is not None
+    planta.cancelar()
+    assert planta._grip_pendente is None and t.altura_texto == 2.5
+    assert planta.pegar_vertice(QPointF(planta.canvas.mapFromScene(QPointF(*g[2]))))
+    planta.soltar_vertice(QPointF(0, 0))
+    planta.resolver_ponto = real
+    assert planta.digitar("2x")
+    assert t.altura_texto == pytest.approx(5.0) and planta._grip_pendente is None
+
+
+def test_grips_da_linha_de_construcao(qtbot):
+    """J.15n, oráculo manual. Linha de (1;1) a (3;1): o clique sobre ela mostra 3 grips, (1;1), (3;1) e o meio (2;1).
+    Arrastar a ponta final a (3;2) → (1;1)-(3;2), com DIST = √(2² + 1²) = 223,6 cm e ANG = atan(1/2) = 26,6°.
+    Clique-clique no meio, novo meio em (2;5,5) → a linha anda (0;4) inteira: (1;5)-(3;6). Esc larga a linha."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    planta.linhas_temporarias = [((1.0, 1.0), (3.0, 1.0))]
+    planta.redesenhar_linhas()
+    px = lambda x, y: QPointF(planta.canvas.mapFromScene(QPointF(x, y)))    # noqa: E731
+    planta.linha_em = lambda pos: 0                     # tela de teste minúscula: o clique cai na linha
+    planta.clique(px(1.5, 1.0))
+    assert planta.linha_escolhida == 0
+    assert [(g.pos().x(), g.pos().y()) for g in planta.grips_vertice] == [(1.0, 1.0), (3.0, 1.0), (2.0, 1.0)]
+    alvo = [(3.0, 2.0)]
+    planta.resolver_ponto = lambda pos, a=alvo: (a[0], None)
+    planta._arrasto_vertice = ("linha:0", 1, [(1.0, 1.0), (3.0, 1.0), (2.0, 1.0)])
+    textos = []
+    planta.cursorMudou.connect(textos.append)
+    planta.arrastar_vertice(QPointF(0, 0))
+    assert "DIST = 223,6" in textos[-1] and "ANG = 26,6°" in textos[-1]
+    planta.soltar_vertice(QPointF(0, 0))
+    assert planta.linhas_temporarias == [((1.0, 1.0), (3.0, 2.0))]
+    planta._grip_pendente = ("linha:0", 2, [(1.0, 1.0), (3.0, 2.0), (2.0, 1.5)])
+    alvo[0] = (2.0, 5.5)
+    planta.clique(px(0, 0))
+    assert planta.linhas_temporarias == [((1.0, 5.0), (3.0, 6.0))] and planta._grip_pendente is None
+    planta.cancelar()
+    assert planta.linha_escolhida is None and not planta.grips_vertice
+
+
+
+def _grip_pendente_na_ponta_da_v1(qtbot):
+    janela, planta, ed, tipo = _janela(qtbot)
+    v = {x.nome: x for x in tipo.vigas}
+    planta.selecionar([v["V1"].id])
+    planta._mostrar_grips_vertice()
+    g = [(q.pos().x(), q.pos().y()) for q in planta.grips_vertice]
+    planta.resolver_ponto = lambda pos: (g[0], None)
+    assert planta.pegar_vertice(QPointF(planta.canvas.mapFromScene(QPointF(*g[0]))))
+    planta.soltar_vertice(QPointF(0, 0))
+    assert planta._grip_pendente is not None
+    planta.resolver_ponto = lambda pos: ((5.0, 5.0), None)
+    return janela, planta, v
+
+
+def test_grip_pendente_cai_quando_a_selecao_muda(qtbot):
+    """Revisão J.15n (B1): grip escolhido na ponta da V1, depois a V2 escolhida pela árvore/3D. O clique seguinte é
+    um clique comum: a V1 continua (0;0)-(14;0)."""
+    janela, planta, v = _grip_pendente_na_ponta_da_v1(qtbot)
+    planta.selecionar([v["V2"].id])
+    assert planta._grip_pendente is None
+    planta.clique(QPointF(10, 10))
+    assert [tuple(p) for p in v["V1"].pontos] == [(0.0, 0.0), (14.0, 0.0)]
+
+
+def test_grip_pendente_cai_depois_de_um_comando_e_do_desfazer(qtbot):
+    """Revisão J.15n (B1): um comando no meio (ou o modelo mudado por Ctrl+Z) larga o grip; a V1 não anda."""
+    from estructo.modelo import comandos as cm
+    janela, planta, v = _grip_pendente_na_ponta_da_v1(qtbot)
+    janela.registro.executar("vigas.dividir")
+    planta.cancelar()
+    planta.cancelar()
+    assert planta.comando is None and planta._grip_pendente is None
+    janela, planta, v = _grip_pendente_na_ponta_da_v1(qtbot)
+    assert janela._executar_dominio(cm.mover_vertice(planta.edificio, v["V1"].id, 1, (14.0, 0.5)))
+    planta.clique(QPointF(10, 10))
+    assert planta._grip_pendente is None
+    assert [tuple(p) for p in v["V1"].pontos] == [(0.0, 0.0), (14.0, 0.5)]
+
+
+def test_2x_so_vale_no_grip_de_escala_do_texto(qtbot):
+    """Revisão J.15n, obs. 1: "2x" num grip de viga não vira 2 cm; a entrada é recusada e a V1 fica onde está."""
+    janela, planta, v = _grip_pendente_na_ponta_da_v1(qtbot)
+    assert not planta.digitar("2x")
+    assert [tuple(p) for p in v["V1"].pontos] == [(0.0, 0.0), (14.0, 0.0)]
+
+def test_viga_x_viga_no_dominio():
+    """J.15o, oráculo manual (retas dos eixos). Canto em L: V1 começa em (0,3;0) e V4 em (0;−0,2); as retas y = 0 e
+    x = 0 cruzam em (0;0); a ponta da V1 anda 0,30 m e a da V4 0,20 m (≤ 0,50): as duas vão a (0;0). Encontro em T: V5
+    começa em (4,5;0,4); cruza a V1 em (4,5;0), dentro do trecho dela e longe das pontas (4,5 m e 9,5 m): só a V5 anda.
+    Ponta a 0,70 m recusa com 50 cm e passa com 1 m. Paralelas recusam."""
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.comandos import ComandoRecusado, Historico
+    ed, tipo, v = _exemplo_tipo()
+    v1, v4, v5 = v["V1"], v["V4"], v["V5"]
+    v1.pontos = [(0.3, 0.0), (14.0, 0.0)]
+    v4.pontos = [(0.0, -0.2), (0.0, 10.5)]
+    h = Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    h.executar(cm.viga_x_viga(ed, v1.id, (0.4, 0.0), v4.id, (0.0, 0.5)))
+    assert v1.pontos == [(0.0, 0.0), (14.0, 0.0)] and v4.pontos == [(0.0, 0.0), (0.0, 10.5)]
+    h.desfazer()
+    assert v1.pontos == [(0.3, 0.0), (14.0, 0.0)] and v4.pontos == [(0.0, -0.2), (0.0, 10.5)]
+    v5.pontos = [(4.5, 0.4), (4.5, 10.5)]
+    h.executar(cm.viga_x_viga(ed, v5.id, (4.5, 0.5), v1.id, (4.0, 0.0)))
+    assert v5.pontos == [(4.5, 0.0), (4.5, 10.5)] and v1.pontos == [(0.3, 0.0), (14.0, 0.0)]
+    v5.pontos = [(4.5, 0.7), (4.5, 10.5)]
+    with pytest.raises(ComandoRecusado):
+        cm.viga_x_viga(ed, v5.id, (4.5, 0.8), v1.id, (4.0, 0.0))
+    dif = cm.viga_x_viga(ed, v5.id, (4.5, 0.8), v1.id, (4.0, 0.0), distancia_maxima=1.0)
+    assert dif.alterados[0].depois.pontos[0] == pytest.approx((4.5, 0.0))
+    with pytest.raises(ComandoRecusado):
+        cm.viga_x_viga(ed, v1.id, (0.4, 0.0), v["V2"].id, (1.0, 5.0))
+    with pytest.raises(ComandoRecusado):                       # já no cruzamento
+        cm.viga_x_viga(ed, v["V2"].id, (0.1, 5.0), v4.id, (0.0, 5.0))
+
+
+def test_comando_viga_x_viga_na_planta(qtbot):
+    """Vigas › Viga × viga com cliques; o critério de fôrmas do edifício (1 m) deixa a ponta a 0,70 m andar."""
+    from estructo.modelo import Criterio
+    janela, planta, ed, tipo = _janela(qtbot)
+    v = {x.nome: x for x in tipo.vigas}
+    v["V5"].pontos = [(4.5, 0.7), (4.5, 10.5)]
+    planta.redesenhar()
+    assert janela.registro.implementado("vigas.viga_viga")
+    janela.registro.executar("vigas.viga_viga")
+    planta.ponto_escolhido((4.5, 0.9))
+    planta.ponto_escolhido((3.0, 0.02))
+    assert v["V5"].pontos[0] == (4.5, 0.7) and planta.comando == "viga_viga"   # 0,70 m > 0,50 m: recusa, segue
+    janela.projeto.criterios.append(Criterio("formas_viga_viga_distancia_maxima", 1.0, "edifício", ed.id))
+    planta.ponto_escolhido((4.5, 0.9))
+    planta.ponto_escolhido((3.0, 0.02))
+    assert v["V5"].pontos[0] == pytest.approx((4.5, 0.0)) and planta.comando is None
+    janela.pilha_desfazer.undo()
+    assert v["V5"].pontos[0] == (4.5, 0.7)
+
+
+def test_acelerador_aceita_o_elemento_que_brilha(qtbot):
+    """J.15l2: sem nada escolhido, F4 (Mover) com o pilar brilhando sob o cursor escolhe o pilar e já começa o Mover;
+    Delete com a viga brilhando apaga a viga (Ctrl+Z volta). Com o cursor longe de tudo, o F4 só avisa."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    janela.show()
+    figs = [f for f in planta.figuras if f.camada == "ativo"]
+    pilar = next(f for f in figs if f.tipo == "Pilar")
+    anel = pilar.contornos[0]
+    cx, cy = sum(p[0] for p in anel) / len(anel), sum(p[1] for p in anel) / len(anel)
+    caixa = planta.cena.itemsBoundingRect()
+    planta.mover_cursor(planta.canvas.mapFromScene(QPointF(caixa.right() + 50, caixa.bottom() + 50)))
+    assert not janela.mover_selecao() and not planta.selecao
+    planta.mover_cursor(planta.canvas.mapFromScene(QPointF(cx, cy)))
+    assert janela.mover_selecao()
+    assert planta.selecao == frozenset({pilar.elemento_id}) and planta.comando == "mover"
+    planta.cancelar()
+    planta.cancelar()
+    janela._selecionar_do_3d(frozenset())
+    viga = next(f for f in figs if f.tipo == "Viga" and len(f.eixo) == 2)
+    meio = ((viga.eixo[0][0] + viga.eixo[1][0]) / 2, (viga.eixo[0][1] + viga.eixo[1][1]) / 2)
+    planta.mover_cursor(planta.canvas.mapFromScene(QPointF(*meio)))
+    assert planta.brilho_id == viga.elemento_id
+    n = len(tipo.vigas)
+    assert janela.apagar_selecao() and len(tipo.vigas) == n - 1
+    janela.pilha_desfazer.undo()
+    assert len(tipo.vigas) == n
+
+
+def test_brilho_da_parte_nos_comandos_de_viga(qtbot):
+    """J.15l3, oráculo manual na V1 (0;0)→(14;0), b = 15 cm pelo eixo (faces em y = ±0,075):
+    - Viga × viga, cursor em (0,2;0,02): a ponta inicial, de x = 0 a min(14/3; 0,5) = 0,5;
+    - Dividir, cursor em (7;0,03): a linha do corte em x = 7, de y = −0,075 a +0,075;
+    - Ajustar face, cursor em (2;−0,05): a face de baixo, y = −0,075, de x = 0 a 14; no 2º clique, cursor no P2 em
+      (4,5;−0,09): a face de baixo do P2, y = −0,10."""
+    janela, planta, ed, tipo = _janela(qtbot)
+
+    def caixa(pol):
+        xs, ys = [p[0] for p in pol], [p[1] for p in pol]
+        return min(xs), max(xs), min(ys), max(ys)
+    janela.iniciar_anotacao("viga_viga")
+    x0, x1, y0, y1 = caixa(planta.partes_do_comando((0.2, 0.02)))
+    assert (x0, x1, y0, y1) == pytest.approx((0.0, 0.5, -0.075, 0.075))
+    planta.mover_cursor(QPointF(planta.canvas.mapFromScene(QPointF(0.2, 0.02))))
+    assert planta.brilho.isVisible() and planta.brilho_id == ""
+    planta.cancelar()
+    janela.iniciar_anotacao("dividir_viga")
+    x0, x1, y0, y1 = caixa(planta.partes_do_comando((7.0, 0.03)))
+    assert (x0 + x1) / 2 == pytest.approx(7.0) and (y0, y1) == pytest.approx((-0.075, 0.075), abs=1e-3)
+    planta.cancelar()
+    janela.iniciar_anotacao("ajustar_face")
+    x0, x1, y0, y1 = caixa(planta.partes_do_comando((2.0, -0.05)))
+    assert (x0, x1, (y0 + y1) / 2) == pytest.approx((0.0, 14.0, -0.075), abs=1e-3)
+    planta.cliques_forma = [(2.0, -0.05)]
+    x0, x1, y0, y1 = caixa(planta.partes_do_comando((4.5, -0.09)))
+    assert (y0 + y1) / 2 == pytest.approx(-0.10, abs=1e-3) and (x0, x1) == pytest.approx((4.25, 4.75), abs=1e-3)
+    assert planta.partes_do_comando((50.0, 50.0)) is None
+
+
+def test_ajustar_face_brilho_e_clique_com_a_mesma_regra(qtbot):
+    """Revisão J.15l3: cursor em (2;−0,12), 4,5 cm fora da face de baixo da V1 (|−0,12| ≤ 0,075 + 0,10): a face de
+    baixo brilha e o clique a aceita; com o P2 (face de baixo em y = −0,10) a V1 vai a y = −0,10 + 0,075 = −0,025."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    janela.iniciar_anotacao("ajustar_face")
+    pol = planta.partes_do_comando((2.0, -0.12))
+    assert pol is not None and sum(p[1] for p in pol) / len(pol) == pytest.approx(-0.075, abs=1e-3)
+    planta.ponto_escolhido((2.0, -0.12))
+    planta.ponto_escolhido((4.5, -0.09))
+    assert v1.pontos == [pytest.approx((0.0, -0.025)), pytest.approx((14.0, -0.025))]

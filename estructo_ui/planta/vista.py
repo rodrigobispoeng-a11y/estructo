@@ -52,12 +52,14 @@ COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "plant
                      "furo_viga": ("FuroViga", "", 1),         # J.3b: clique na viga, no centro do furo
                      "dividir_viga": ("DividirViga", "", 1),   # J.15i: clique na viga, no ponto do corte
                      "ajustar_face": ("AjustarFace", "", 2),   # J.15k: clique na face da viga e na face do outro
+                     "viga_viga": ("VigaViga", "", 2),         # J.15o: perto da ponta da viga 1 e da viga 2
                      # cotas (pedidos de 11/11/2026 00h28): o estilo leva a orientação ("" = pela posição)
                      "cota_linear": ("Cota linear", "", 3), "cota_alinhada": ("Cota alinhada", "", 3),
                      "cota_angular": ("Cota angular", "", 4), "cota_arco": ("Cota de arco", "", 4),
                      "cota_raio": ("Cota de raio", "", 2), "cota_diametro": ("Cota de diâmetro", "", 2),
                      "cota_continua": ("Cota linear", "", 3)}   # a contínua segue da última até o Enter
 COMANDOS_COTA = tuple(k for k in COMANDOS_ANOTACAO if k.startswith("cota_"))
+COMANDOS_COM_PARTE = ("viga_viga", "ajustar_face", "dividir_viga")   # J.15l3: o brilho mostra a parte escolhida
 # J.3h: medidas dos símbolos em mm de papel (seguem a escala do desenho, como os títulos)
 SIMBOLO_NIVEL_PLANTA_MM = {"raio": 1.6, "texto": 2.0, "folga": 1.0}
 SETA_INCLINACAO_MM = {"comprimento": 2.5, "largura": 1.2, "folga_texto": 0.8}
@@ -433,6 +435,7 @@ class VistaPlanta(QWidget):
     espelharPedido = Signal(object, object)   # 22h34: os dois pontos do eixo de simetria (m)
     rodarPedido = Signal(object, float)       # J.4: centro (m) e ângulo (rad, anti-horário) do Rodar
     escalarPedido = Signal(object, float)     # J.13: ponto base (m) e fator do Escalar
+    textoMultiplicado = Signal(str, float)    # J.15m: valor digitado no grip de escala do texto (2 = 2x)
     verticeMovido = Signal(str, int, object)  # grip no vértice (09/11/2026): ID do pilar/viga, índice e ponto novo (m)
     rotuloMovido = Signal(str, object)        # grip do título: ID da viga e o deslocamento novo (m) ou None (automático)
     pontoClicado = Signal(float, float)       # ponto (m) depois dos snaps, para os comandos de lançamento (J.2)
@@ -470,6 +473,9 @@ class VistaPlanta(QWidget):
         self._arrasto_corte: tuple | None = None      # J.1h: (corte, "a"/"b"/"profundidade") do grip arrastado
         self.grips_corte: list = []                   # J.1h: alças das pontas e da profundidade do corte escolhido
         self._arrasto_vertice: tuple | None = None    # grip no vértice: (ID, índice, vértices) do arrasto
+        self._grip_pendente: tuple | None = None      # J.15n: grip clicado sem arrastar; o próximo clique é o destino
+        self.linha_escolhida: int | None = None        # J.15n: linha de construção escolhida (índice), com 3 grips
+        self.referencia_grip = None                    # J.15m: posição do grip antes (a escala do texto mede por ele)
         self.grips_vertice: list = []                 # alças dos vértices do pilar ou da viga escolhida
         self.marcadores_consistencia: list = []       # J.6: ocorrências da consistência (consistencia_planta.Marcador)
         self.itens_marcadores: list = []
@@ -939,6 +945,7 @@ class VistaPlanta(QWidget):
         self._arrasto_corte = None
         self.grips_corte = []
         self._arrasto_vertice = None
+        self._grip_pendente = None                      # o modelo pode ter mudado: o grip do clique-clique é largado
         self.grips_vertice = []
         self.itens_marcadores = []
         if figuras is None:
@@ -1564,7 +1571,7 @@ class VistaPlanta(QWidget):
         titulo.setData(3, f.angulo_rotulo)
         if dim is not None and f.deslocamento_dimensao is not None:   # dimensão levada pelo grip dela (10/11/2026)
             self._colocar_dimensao(titulo, dim, sup, f.deslocamento_dimensao)
-        if f.sem_contorno and f.camada == "ativo":     # J.3c: título vermelho
+        if (f.sem_contorno or f.titulo_sobre_vazio) and f.camada == "ativo":   # J.3c, J.15p (C-08): título vermelho
             for parte in (titulo, *titulo.childItems()):
                 if isinstance(parte, QGraphicsSimpleTextItem):
                     parte.setBrush(QColor(CORES.vermelho))
@@ -1933,6 +1940,8 @@ class VistaPlanta(QWidget):
 
     # --- seleção ---------------------------------------------------------------------------------
     def selecionar(self, ids) -> frozenset[str]:
+        if frozenset(ids) != self.selecao:
+            self.largar_grip_pendente()                 # outra seleção (árvore, 3D, painel): o grip pendente cai
         self.selecao = frozenset(ids)
         self._estilo_selecao()
         self._mostrar_grip()
@@ -2096,9 +2105,31 @@ class VistaPlanta(QWidget):
         self.corteEditado.emit(corte.id, a, b, float(h))
 
     # --- grip no vértice (pedido de 09/11/2026 22h18) ---------------------------------------------------
+    def caixa_do_texto(self, d) -> list[tuple[float, float]] | None:
+        """J.15m: cantos do texto como desenhado (inserção, inferior direito, superior direito, superior esquerdo), em
+        m. A largura e a altura vêm do item da tela (dependem da fonte), medidas na direção do ângulo do texto."""
+        itens = self.itens_desenho.get(d.id) or []
+        item = next((i for i in itens if isinstance(i, QGraphicsSimpleTextItem)), None)
+        if item is None or not d.pontos:
+            return None
+        ix, iy = map(float, d.pontos[0])
+        u = (math.cos(d.angulo), math.sin(d.angulo))
+        v = (-u[1], u[0])
+        r = item.boundingRect()
+        cantos = [item.mapToScene(q) for q in (r.topLeft(), r.topRight(), r.bottomLeft(), r.bottomRight())]
+        w = max((c.x() - ix) * u[0] + (c.y() - iy) * u[1] for c in cantos)
+        h = max((c.x() - ix) * v[0] + (c.y() - iy) * v[1] for c in cantos)
+        return [(ix, iy), (ix + u[0] * w, iy + u[1] * w), (ix + u[0] * w + v[0] * h, iy + u[1] * w + v[1] * h),
+                (ix + v[0] * h, iy + v[1] * h)]
+
     def vertices_do_grip(self) -> tuple[str, list[tuple[float, float]]] | None:
         """(ID, vértices em m) do pilar ou da viga quando é o único escolhido no pavimento ativo: os cantos da seção
         do pilar nesta planta (o retângulo ou o polígono) ou os pontos do eixo da viga; senão None."""
+        if self.linha_escolhida is not None and not self.selecao:   # J.15n: pontas e meio da linha de construção
+            if 0 <= self.linha_escolhida < len(self.linhas_temporarias):
+                a, b = self.linhas_temporarias[self.linha_escolhida]
+                return f"linha:{self.linha_escolhida}", [tuple(a), tuple(b), ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)]
+            self.linha_escolhida = None
         if len(self.selecao) != 1 or self.edificio is None:
             return None
         ident = next(iter(self.selecao))
@@ -2113,6 +2144,10 @@ class VistaPlanta(QWidget):
             from estructo.desenho import cotas as ct
             mapa = self.mapa_de_ancoras() if any(cota.ancoras) else {}
             return ident, [tuple(p) for p in ct.pontos_da_cota(cota, mapa)[0]]
+        texto = next((d for d in getattr(pav, "desenhos", ()) if d.id == ident and d.tipo == "Texto"), None)
+        if texto is not None:                            # J.15m: inserção, giro (inferior direito) e escala
+            caixa = self.caixa_do_texto(texto)
+            return (ident, caixa[:3]) if caixa is not None else None
         seta = next((d for d in getattr(pav, "desenhos", ()) if d.id == ident and d.tipo in DESENHOS_COM_GRIP), None)
         if seta is not None:                             # pedido de 10/11/2026 04h59: início e ponta da seta (e chamadas)
             return ident, [tuple(p) for p in seta.pontos]
@@ -2168,7 +2203,30 @@ class VistaPlanta(QWidget):
     def arrastar_vertice(self, pos) -> None:
         ponto, _snap = self.resolver_ponto(pos)
         self.ponto_cursor = ponto
-        ident, k, vertices = self._arrasto_vertice
+        self._previa_do_grip(*self._arrasto_vertice, ponto)
+
+    def _texto_do_grip(self, ident: str):
+        return next((d for p in self.edificio.pavimentos for d in getattr(p, "desenhos", ())
+                     if d.id == ident and d.tipo == "Texto"), None) if self.edificio is not None else None
+
+    def _previa_do_grip(self, ident: str, k: int, vertices, ponto) -> None:
+        """Prévia do grip arrastado (ou do grip escolhido no clique-clique, J.15n) até `ponto`."""
+        if ident.startswith("linha:"):                    # J.15n: a linha nova e as cotas dinâmicas
+            a, b = self._linha_movida(vertices, k, ponto)
+            caminho = QPainterPath()
+            caminho.moveTo(*a)
+            caminho.lineTo(*b)
+            self.previa.setPath(caminho)
+            self.previa.setVisible(True)
+            origem = vertices[k] if k == 2 else (b if k == 0 else a)
+            fim = ponto if k == 2 else (a if k == 0 else b)
+            dx, dy = fim[0] - origem[0], fim[1] - origem[1]
+            cm_ = lambda v: f"{v * 100:.1f}".replace(".", ",")      # noqa: E731
+            self.cursorMudou.emit(f"DIST = {cm_(math.hypot(dx, dy))}  DX = {cm_(dx)}  DY = {cm_(dy)}  "
+                                  f"ANG = {math.degrees(math.atan2(dy, dx)):.1f}°".replace(".", ","))
+            if k < len(self.grips_vertice):
+                self.grips_vertice[k].setPos(*ponto)
+            return
         novos = list(vertices)
         novos[k] = tuple(ponto)
         caminho = QPainterPath()
@@ -2185,9 +2243,71 @@ class VistaPlanta(QWidget):
             g = self.geometria_da_cota(cota.tipo, novos, cota.orientacao)
             if g is not None:
                 caminho = self._caminho_da_cota(g)[0]
+        if self._texto_do_grip(ident) is not None:        # J.15m: a caixa do texto movida, girada ou esticada
+            caminho = QPainterPath()
+            caixa = self._caixa_do_grip_de_texto(vertices, k, ponto)
+            if caixa is not None:
+                caminho.addPolygon(QPolygonF([QPointF(*q) for q in caixa]))
+                caminho.closeSubpath()
         self.previa.setPath(caminho)
         self.previa.setVisible(True)
-        self.grips_vertice[k].setPos(*ponto)
+        if k < len(self.grips_vertice):
+            self.grips_vertice[k].setPos(*ponto)
+
+    @staticmethod
+    def _linha_movida(vertices, k: int, ponto):
+        """J.15n: pontas (0 e 1) movem cada ponta; o meio (2) move a linha inteira."""
+        a, b = tuple(vertices[0]), tuple(vertices[1])
+        if k == 0:
+            return tuple(ponto), b
+        if k == 1:
+            return a, tuple(ponto)
+        dx, dy = ponto[0] - vertices[2][0], ponto[1] - vertices[2][1]
+        return (a[0] + dx, a[1] + dy), (b[0] + dx, b[1] + dy)
+
+    def _aplicar_grip(self, ident: str, k: int, vertices, ponto) -> None:
+        """Fim do grip: no modelo pela janela (Ctrl+Z desfaz); na linha de construção, aqui mesmo (ela é temporária)."""
+        self.referencia_grip = vertices[k]
+        if ident.startswith("linha:"):
+            i = int(ident.split(":", 1)[1])
+            a, b = self._linha_movida(vertices, k, ponto)
+            if math.dist(a, b) > 1e-9 and 0 <= i < len(self.linhas_temporarias):
+                self.linhas_temporarias[i] = (a, b)
+                self.referencias = self._referencias_com_linhas()
+                self.redesenhar_linhas()
+            self._mostrar_grip()
+            return
+        self.verticeMovido.emit(ident, k, (float(ponto[0]), float(ponto[1])))
+
+    def linha_em(self, pos) -> int | None:
+        """J.15n: a linha de construção a até 3 px do clique (a mais perto)."""
+        from estructo.geometria import poligonos as pg
+        if not self.linhas_temporarias:
+            return None
+        m = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
+        px = self._modelo_no_pixel(float(pos.x()) + 3.0, float(pos.y()))
+        folga = math.dist(m, px)
+        perto = [(pg.distancia_ponto_segmento(m, a, b), i) for i, (a, b) in enumerate(self.linhas_temporarias)]
+        d, i = min(perto)
+        return i if d <= folga else None
+
+    @staticmethod
+    def _caixa_do_grip_de_texto(vertices, k: int, ponto):
+        """Os 4 cantos da caixa do texto depois do grip k ir até `ponto` (mesma regra do domínio)."""
+        (ix, iy), (rx, ry), (sx, sy) = vertices[:3]
+        caixa = [(ix, iy), (rx, ry), (sx, sy), (ix + sx - rx, iy + sy - ry)]
+        px, py = ponto
+        if k == 0:
+            return [(x + px - ix, y + py - iy) for x, y in caixa]
+        if k == 1:
+            if math.hypot(px - ix, py - iy) < 1e-9:
+                return None
+            giro = math.atan2(py - iy, px - ix) - math.atan2(ry - iy, rx - ix)
+            c, s_ = math.cos(giro), math.sin(giro)
+            return [(ix + (x - ix) * c - (y - iy) * s_, iy + (x - ix) * s_ + (y - iy) * c) for x, y in caixa]
+        d2 = (sx - ix) ** 2 + (sy - iy) ** 2
+        f = ((px - ix) * (sx - ix) + (py - iy) * (sy - iy)) / d2 if d2 > 1e-18 else 0.0
+        return [(ix + (x - ix) * f, iy + (y - iy) * f) for x, y in caixa] if f > 0 else None
 
     def soltar_vertice(self, pos) -> None:
         """Fim do arrasto do vértice: o ponto novo vai para a janela (ação que o Ctrl+Z desfaz)."""
@@ -2197,10 +2317,40 @@ class VistaPlanta(QWidget):
         ident, k, vertices = self._arrasto_vertice
         self._arrasto_vertice = None
         self.previa.setPath(QPainterPath())
-        if math.dist(ponto, vertices[k]) < 1e-6:          # sem arrasto: foi só um clique no grip
+        if math.dist(ponto, vertices[k]) < 1e-6:          # sem arrasto: clique no grip → clique-clique (J.15n)
+            self._grip_pendente = (ident, k, vertices)
+            self.cursorMudou.emit("Grip: clique a nova posição ou digite (x;y, @dx;dy); no grip de escala do texto, "
+                                  "o número é o multiplicador (2 = 2x). Esc cancela.")
+            return
+        self._aplicar_grip(ident, k, vertices, ponto)
+
+    def largar_grip_pendente(self) -> None:
+        """Larga o grip do clique-clique (e a prévia dele)."""
+        if self._grip_pendente is not None:
+            self._grip_pendente = None
+            self.previa.setPath(QPainterPath())
+
+    def _grip_pendente_vale(self) -> bool:
+        """O grip pendente só vale enquanto o mesmo elemento continua o escolhido, com os mesmos vértices (a seleção
+        mudou pela árvore ou pelo 3D, um comando dividiu ou apagou, Ctrl+Z: o grip é largado e o clique é normal)."""
+        if self._grip_pendente is None:
+            return False
+        ident, _k, vertices = self._grip_pendente
+        atual = self.vertices_do_grip()
+        if atual is None or atual[0] != ident or [tuple(v) for v in atual[1]] != [tuple(v) for v in vertices]:
+            self.largar_grip_pendente()
+            return False
+        return True
+
+    def concluir_grip_pendente(self, ponto) -> None:
+        """J.15n: destino do grip do clique-clique (clique ou valor digitado)."""
+        ident, k, vertices = self._grip_pendente
+        self._grip_pendente = None
+        self.previa.setPath(QPainterPath())
+        if math.dist(ponto, vertices[k]) < 1e-6:
             self._mostrar_grip()
             return
-        self.verticeMovido.emit(ident, k, (float(ponto[0]), float(ponto[1])))
+        self._aplicar_grip(ident, k, vertices, ponto)
 
     def _mostrar_grip(self) -> None:
         self._mostrar_grips_corte()
@@ -2336,7 +2486,7 @@ class VistaPlanta(QWidget):
         fonte.setPixelSize(MARCADOR_CONSISTENCIA_PX - 4)
         for m in self.marcadores_consistencia:
             # a laje aberta (C-07) já tem o título vermelho como marcador na planta; o "!" só cobriria o título
-            if m.pavimento_id != self.pavimento_ativo or m.codigo == "C-07":
+            if m.pavimento_id != self.pavimento_ativo or m.codigo in ("C-07", "C-08"):
                 continue
             raio = MARCADOR_CONSISTENCIA_PX / 2
             cor = QColor(CORES.vermelho if m.severidade == "erro" else CORES.ambar)
@@ -2456,6 +2606,8 @@ class VistaPlanta(QWidget):
 
     def resolver_ponto(self, pos) -> tuple[tuple[float, float], sn.Snap | None]:
         cursor = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
+        if self.comando in ("viga_viga", "ajustar_face"):   # J.15l3: escolhem a parte pelo cursor, sem snap
+            return cursor, None
         if self.comando == "viga":                      # PLA-46: captura magnética no pilar, pelo critério
             ima = pl.captura_no_pilar(self.figuras, cursor, RAIO_IMA_PX / self._escala,
                                       (self._opcoes_lancamento().get("captura") or "Vértice"))
@@ -2559,6 +2711,8 @@ class VistaPlanta(QWidget):
     def mover_cursor(self, pos) -> None:
         self.cursor_na_planta = True
         self.ponto_cursor, self.ultimo_snap = self.resolver_ponto(pos)
+        if self.comando is None and self._grip_pendente_vale():
+            self._previa_do_grip(*self._grip_pendente, self.ponto_cursor)
         self._atualizar_marcador()
         self.atualizar_brilho(pos)
 
@@ -2582,6 +2736,9 @@ class VistaPlanta(QWidget):
         no Selecionar, o elemento estrutural que o clique escolheria (`elemento_em`, a mesma regra) brilha: a viga e a
         laje preenchidas em claro; o pilar com um retângulo claro menor por dentro. Elementos de desenho (linhas,
         textos, cotas) não brilham: só se escolhem pelo clique ou pela caixa. Some quando o cursor se afasta."""
+        if self.comando in COMANDOS_COM_PARTE and not self.modo_plotagem:
+            self._brilho_da_parte(pos)                  # J.15l3: a parte que o comando vai mudar
+            return
         if self.comando is not None or self.modo_plotagem or getattr(self, "_arrasto_vertice", None) is not None:
             self.apagar_brilho()
             return
@@ -2612,6 +2769,131 @@ class VistaPlanta(QWidget):
         self.brilho.setPath(caminho)
         self.brilho.setVisible(True)
         self.brilho_id = ident
+
+    def titulo_sobre_vazio(self, ponto) -> bool:
+        """J.15p (C-08): o ponto está sobre uma abertura (shaft) ou um furo de laje do pavimento ativo (borda conta)."""
+        from estructo.geometria import poligonos as pg
+        for f in self.figuras:
+            if f.camada != "ativo":
+                continue
+            aneis = f.contornos if f.tipo == "Abertura" else (f.furos if f.tipo == "Laje" else ())
+            if any(len(c) >= 3 and pg.ponto_no_poligono(tuple(ponto), c) != pg.FORA for c in aneis):
+                return True
+        return False
+
+    def partes_do_comando(self, ponto) -> list[tuple[float, float]] | None:
+        """J.15l3 (pedido de 02h22, referência "Brilho de seleção" do TQS V22): nos comandos que escolhem a parte de
+        uma viga ou pilar, o polígono da parte que o clique em `ponto` escolheria (m), ou None.
+        - Viga × viga, 1º clique: o pedaço da ponta da viga mais perto (até 1/3 do trecho final, no máximo 50 cm);
+          2º clique: o trecho da outra viga mais perto.
+        - Ajustar face, 1º clique: a face da viga mais perto do cursor; 2º: a face do pilar ou viga mais perto.
+        - Dividir: a linha do corte, de face a face."""
+        from estructo.geometria import poligonos as pg
+        from estructo.geometria.solidos import faixa_viga
+        from estructo.planta import aresta_mais_proxima
+        if self.edificio is None:
+            return None
+        pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
+        if pav is None:
+            return None
+        n_clique = len(self.cliques_forma)
+        espessura = max(math.dist(self._modelo_no_pixel(0.0, 0.0), self._modelo_no_pixel(3.0, 0.0)), 1e-4)
+
+        def faixa_fina(a, b):
+            c = math.dist(a, b)
+            if c <= 1e-9:
+                return None
+            nx, ny = -(b[1] - a[1]) / c * espessura / 2, (b[0] - a[0]) / c * espessura / 2
+            return [(a[0] + nx, a[1] + ny), (b[0] + nx, b[1] + ny), (b[0] - nx, b[1] - ny), (a[0] - nx, a[1] - ny)]
+
+        def viga_perto(fora=()):
+            perto = []
+            for v in pav.vigas:
+                if v.id in fora or len(v.pontos) < 2:
+                    continue
+                for a, b in zip(v.pontos, v.pontos[1:]):
+                    d = pg.distancia_ponto_segmento(ponto, tuple(a), tuple(b)) - (v.b / 2 + abs(v.excentricidade))
+                    perto.append((d, v, (tuple(a), tuple(b))))
+            perto = [x for x in perto if x[0] <= 0.10]
+            return min(perto, key=lambda x: x[0])[1:] if perto else (None, None)
+
+        if self.comando == "viga_viga":
+            v, trecho = viga_perto(fora=self._ids_do_primeiro_clique())
+            if v is None:
+                return None
+            if n_clique == 0:
+                pts = [tuple(q) for q in v.pontos]
+                fim, antes = (pts[0], pts[1]) if math.dist(pts[0], ponto) <= math.dist(pts[-1], ponto) else (pts[-1], pts[-2])
+                c = math.dist(fim, antes)
+                if c <= 1e-9:
+                    return None
+                comp = min(c / 3, 0.5)
+                inicio = (fim[0] + (antes[0] - fim[0]) * comp / c, fim[1] + (antes[1] - fim[1]) * comp / c)
+                return list(faixa_viga(inicio, fim, v.b, v.alinhamento, v.excentricidade))
+            return list(faixa_viga(trecho[0], trecho[1], v.b, v.alinhamento, v.excentricidade))
+        if self.comando == "dividir_viga":
+            v, trecho = viga_perto()
+            if v is None:
+                return None
+            a, b = trecho
+            c = math.dist(a, b)
+            u = max(0.0, min(1.0, ((ponto[0] - a[0]) * (b[0] - a[0]) + (ponto[1] - a[1]) * (b[1] - a[1])) / (c * c)))
+            q = (a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u)
+            faixa = faixa_viga(a, b, v.b, v.alinhamento, v.excentricidade)
+            n = (-(b[1] - a[1]) / c, (b[0] - a[0]) / c)
+            lados = [(p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1] for p in faixa]
+            return faixa_fina((q[0] + n[0] * min(lados), q[1] + n[1] * min(lados)),
+                              (q[0] + n[0] * max(lados), q[1] + n[1] * max(lados)))
+        if self.comando == "ajustar_face":
+            if n_clique == 0:
+                v, trecho = viga_perto()
+                if v is None:
+                    return None
+                faixa = list(faixa_viga(trecho[0], trecho[1], v.b, v.alinhamento, v.excentricidade))
+                a, b = trecho
+                faces = [(p, q) for p, q in zip(faixa, faixa[1:] + faixa[:1])
+                         if abs((q[0] - p[0]) * (b[1] - a[1]) - (q[1] - p[1]) * (b[0] - a[0])) < 1e-9]
+                if not faces:
+                    return None
+                face = min(faces, key=lambda f: pg.distancia_ponto_segmento(ponto, *f))
+                return faixa_fina(*face)
+            fora = self._ids_do_primeiro_clique()
+            achadas = [f for f in self.figuras if f.tipo in ("Pilar", "Viga") and f.camada == "ativo"
+                       and f.elemento_id not in fora and f.contornos
+                       and any(len(c) >= 3 and pg.ponto_no_poligono(ponto, c) != pg.FORA for c in f.contornos)]
+            if not achadas:
+                return None
+            aresta = aresta_mais_proxima(achadas[0].contornos, ponto)
+            return faixa_fina(*aresta) if aresta else None
+        return None
+
+    def _ids_do_primeiro_clique(self) -> tuple[str, ...]:
+        """A viga do primeiro clique do comando (fica de fora no segundo)."""
+        if not self.cliques_forma or self.edificio is None:
+            return ()
+        from estructo.geometria import poligonos as pg
+        pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
+        q = self.cliques_forma[0]
+        perto = [(min(pg.distancia_ponto_segmento(q, tuple(a), tuple(b)) for a, b in zip(v.pontos, v.pontos[1:]))
+                  - (v.b / 2 + abs(v.excentricidade)), v.id) for v in (pav.vigas if pav else ()) if len(v.pontos) > 1]
+        perto = [x for x in perto if x[0] <= 0.10]
+        return (min(perto)[1],) if perto else ()
+
+    def _brilho_da_parte(self, pos) -> None:
+        self.brilho_id = ""                             # o J.15l2 só usa o brilho do Selecionar
+        ponto = self.ponto_cursor if self.ponto_cursor is not None else self._modelo_no_pixel(pos.x(), pos.y())
+        poligono = self.partes_do_comando(tuple(ponto))
+        if not poligono:
+            self.brilho.setVisible(False)
+            return
+        caminho = QPainterPath()
+        caminho.addPolygon(QPolygonF([QPointF(*p) for p in poligono]))
+        caminho.closeSubpath()
+        cor = QColor("#FFFFFF" if self.fundo_e_escuro() else CORES.petroleo)
+        cor.setAlpha(min(255, ALFA_BRILHO * 2))
+        self.brilho.setBrush(QBrush(cor))
+        self.brilho.setPath(caminho)
+        self.brilho.setVisible(True)
 
     def _circulo_desnivel(self, pai, desnivel: float, fonte: QFont, x: float, y_centro: float) -> float:
         """Círculo com o desnível em cm (positivo: topo acima do nível da planta), à direita de x; devolve a largura."""
@@ -2752,6 +3034,10 @@ class VistaPlanta(QWidget):
             self.cursorMudou.emit(texto)
 
     def clique(self, pos, aditivo: bool = False) -> None:
+        if self.comando is None and self._grip_pendente_vale():   # J.15n: segundo clique do grip
+            ponto, _snap = self.resolver_ponto(pos)
+            self.concluir_grip_pendente(ponto)
+            return
         if self.comando is None and self.pegar_grip(pos, restaurar=aditivo):
             return
         if self.comando is None and not aditivo and (cota := self.cadeado_em(pos)):
@@ -2761,7 +3047,15 @@ class VistaPlanta(QWidget):
             return
         if self.comando is None and not aditivo and self.pegar_vertice(pos):
             return
+        if self.comando is None and not aditivo and (linha := self.linha_em(pos)) is not None:
+            self.elementoClicado.emit("", False)        # J.15n: a linha de construção escolhida mostra 3 grips
+            self.linha_escolhida = linha
+            self._mostrar_grip()
+            return
         if self.comando is None:
+            if self.linha_escolhida is not None:
+                self.linha_escolhida = None
+                self._mostrar_grip()
             # a seleção se resolve ao soltar: sem arrasto é o clique no elemento (ou no vazio, que limpa); com arrasto
             # é a caixa, mesmo começando em cima de uma laje (dentro do edifício tudo é laje)
             self._caixa = (QPointF(pos), aditivo, self.elemento_em(pos))
@@ -2995,9 +3289,15 @@ class VistaPlanta(QWidget):
 
     def digitar(self, texto: str) -> bool:
         """Entrada digitada (comprimentos na unidade da tela, ângulo em graus). Devolve se virou ponto."""
+        grip = self._grip_pendente if self.comando is None and self._grip_pendente_vale() else None
+        if (grip is not None and grip[1] == 2 and self._texto_do_grip(grip[0]) is not None
+                and texto.strip().lower().endswith("x")):
+            texto = texto.strip()[:-1]                  # J.15m: "2x" só no grip de escala do texto = multiplicador 2
         entrada = sn.ler_entrada(texto)
         self.entrada.clear()
         self.canvas.setFocus()
+        if entrada is not None and grip is not None:
+            return self._digitar_no_grip(entrada)
         if entrada is None or self.comando is None:
             return False
         unidade = un.unidade_de_apresentacao("coordenada")       # 10/11/2026: cm por padrão
@@ -3036,6 +3336,31 @@ class VistaPlanta(QWidget):
         self.ponto_escolhido(ponto)
         return True
 
+    def _digitar_no_grip(self, entrada) -> bool:
+        """J.15m/J.15n: com um grip escolhido no clique-clique, o número no grip de escala do texto é o multiplicador;
+        o resto é o ponto (x;y relativo ao grip, #x;y absoluto, @dx;dy, distância na direção do cursor)."""
+        ident, k, vertices = self._grip_pendente
+        tipo, valor = entrada
+        if self._texto_do_grip(ident) is not None and k == 2 and tipo == "distancia":
+            self._grip_pendente = None
+            self.previa.setPath(QPainterPath())
+            self.textoMultiplicado.emit(ident, float(valor))
+            return True
+        unidade = un.unidade_de_apresentacao("coordenada")
+        m = lambda v: un.para_interna(v, "coordenada", unidade)   # noqa: E731
+        if tipo == "distancia":
+            entrada = (tipo, m(valor))
+        elif tipo in ("relativo", "absoluto", "coordenada"):
+            entrada = (tipo, (m(valor[0]), m(valor[1])))
+        else:
+            entrada = (tipo, (m(valor[0]), valor[1]))
+        try:
+            ponto = sn.ponto_digitado(entrada, tuple(vertices[k]), self.ponto_cursor)
+        except ValueError:
+            return False
+        self.concluir_grip_pendente(ponto)
+        return True
+
     def definir_tipo_corte(self, tipo: str) -> None:
         """Tipo dos próximos cortes; escolher no menu já liga o comando."""
         self.tipo_corte = tipo
@@ -3068,7 +3393,14 @@ class VistaPlanta(QWidget):
     def cancelar(self, limpar_selecao: bool = True) -> None:
         """Esc: larga o ponto base; com nada pendente, sai do comando e volta ao Selecionar; já no Selecionar,
         limpa a seleção (como no Revit). Trocar de pavimento cancela sem limpar a seleção."""
-        if self._caixa is not None:
+        if self._grip_pendente is not None:            # J.15n: Esc larga o grip escolhido
+            self._grip_pendente = None
+            self.previa.setPath(QPainterPath())
+            self._mostrar_grip()
+        elif self.linha_escolhida is not None and self.comando is None:
+            self.linha_escolhida = None
+            self._mostrar_grip()
+        elif self._caixa is not None:
             self._caixa = None
             self.caixa_selecao.setVisible(False)
         elif self.auxiliar is not None or self.referencia is not None:   # Esc larga M, A ou F primeiro
@@ -3096,6 +3428,7 @@ class VistaPlanta(QWidget):
 
     def ativar_selecionar(self) -> None:
         """Botão Selecionar (e Esc): sai do comando ativo."""
+        self.largar_grip_pendente()
         self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None
         self.mover_flutuante = False
         self.cadeia_cota = None
@@ -3809,8 +4142,12 @@ class VistaPlanta(QWidget):
     def limpar_linhas_temporarias(self) -> None:
         if self.linhas_temporarias or self.pontos_temporarios or self.curvas_temporarias:
             self.linhas_temporarias, self.pontos_temporarios, self.curvas_temporarias = [], [], []
+            self.linha_escolhida = None
+            self.largar_grip_pendente()
             for item in [i for i in self.cena.items() if i.data(1) == "linha_temporaria"]:
                 self.cena.removeItem(item)
+            if getattr(self, "grips_vertice", None):
+                self._mostrar_grips_vertice()
             self.referencias = self._referencias_com_linhas()
 
     def iniciar_linha(self) -> None:
@@ -4161,7 +4498,8 @@ class VistaPlanta(QWidget):
         if texto_laje:
             h = op.get("h")
             self.previa_texto.setText(f"h={h * 100:.4g}" if h else "h=?")
-            self.previa_texto.setBrush(QColor(self.cores["marcador"]))
+            sobre_vazio = self.titulo_sobre_vazio(self.ponto_cursor)     # J.15p: ali a laje não fecha (vermelho)
+            self.previa_texto.setBrush(QColor(CORES.vermelho if sobre_vazio else self.cores["marcador"]))
             self.previa_texto.setPos(*self.ponto_cursor)
         self.previa_texto.setVisible(texto_laje)
         caneta = QPen(QColor(self.cores["marcador"]), 1.4, Qt.PenStyle.DashLine)

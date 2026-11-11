@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — Pedido de 13h33 (novo modelo de teste do edifício)
+
+- `exemplos/Edificio-exemplo-3D.estr` refeito pelo `tools/exemplo_3d.py` com o que entrou na planta desde o G02: eixos
+  de locação A–D e 1–3, corte do edifício A; no Tipo, cargas de teste nas lajes (1,0 kN/m² permanente e 1,5 kN/m²
+  variável, digitadas), DFS de 5 cm na viga da sacada, furo F1 na V1, cotas em cadeia nas duas direções, título da
+  planta, nota, nível com chamada na sacada, tag no shaft, texto com chamada, nuvem de revisão e corte local B; na
+  Cobertura, inclinação do telhado e título. `edificio_exemplo()` continua a base pura dos testes; o acréscimo é
+  `completar_modelo_de_teste()`.
+- Teste: `tests/test_exemplo_3d.py`. Capturas: `docs/capturas/exemplo-novo-tipo.png` e `exemplo-novo-tipo-formas.png`.
+
 ## 11/11/2026 — Pedido de 13h24 (atalho abre direto, sem rodar os testes)
 
 - `Abrir Estructo.cmd` deixa de rodar a suíte a cada abertura: atualiza o código, confere o ambiente e abre o app, que

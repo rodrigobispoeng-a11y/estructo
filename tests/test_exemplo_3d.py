@@ -27,3 +27,16 @@ def test_exemplo_grava_e_abre_igual(tmp_path):
     e = aberto.edificios[0]
     assert e.nome == "Edifício Exemplo 3D" and len(e.pilares) == 12
     assert sum(len(p.vigas) for p in e.pavimentos) == sum(len(p.vigas) for p in edificio_exemplo().pavimentos)
+
+
+def test_modelo_de_teste_traz_as_anotacoes_e_cargas():
+    """Pedido de 11/11/2026 13h33: o arquivo de exemplo traz eixos, cortes, cargas, DFS, furo de viga e as anotações
+    da planta; a base `edificio_exemplo()` continua sem eles."""
+    ed = projeto_exemplo().edificios[0]
+    tipo = next(p for p in ed.pavimentos if p.nome == "Tipo")
+    assert [x.nome for x in ed.eixos] == ["A", "B", "C", "D", "1", "2", "3"] and ed.cortes
+    assert {d.tipo for d in tipo.desenhos} == {"Cota linear", "Título", "Nota", "Nível", "Tag", "Chamada", "Nuvem"}
+    assert all(len(x.cargas) == 2 for x in tipo.lajes) and tipo.furos_viga and tipo.cortes
+    assert any(v.dfs == 0.05 for v in tipo.vigas)
+    base = edificio_exemplo()
+    assert not base.eixos and not any(p.desenhos for p in base.pavimentos)

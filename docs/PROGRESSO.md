@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.15f coordenada x;y + Enter a partir do ponto de referência
+
+- `estructo/geometria/snaps.py`: "x;y" passa a ser ("coordenada", …), somada ao ponto de referência quando há um (o
+  ponto F/A, senão o ponto base do comando: o ponto tomado no Mover flutuante, o ponto inicial do Mover por dois
+  pontos, o ponto anterior da viga, linha ou polilinha, o original no Colar); sem referência (primeiro ponto de um
+  lançamento) continua da origem. "#x;y" é a coordenada absoluta; "@dx;dy" segue igual.
+- Vale para todos os comandos que pedem ponto, porque todos passam por `VistaPlanta.digitar`. Dicas do Mover e do
+  Colar e o texto da caixa de entrada atualizados; D-30 (DUVIDAS) anotada.
+- Testes: `tests/test_snaps.py` e dois testes em `tests/test_pedidos_j15.py` (Mover flutuante, Mover por dois pontos,
+  #x;y, pilar com e sem F, segundo ponto da viga), oráculo por soma manual; falham com o código anterior.
+- Revisão: reprovado uma vez porque o "#" teclado com o foco na planta era descartado (virava x;y relativo); agora
+  vai para a entrada como os dígitos, com teste de teclado. Observações para depois: no corte, a profundidade conta
+  do primeiro ponto; na elipse, o 3º ponto x;y conta da ponta do eixo; a linha de comando principal não aceita
+  coordenada (só a entrada da planta).
+
 ## 11/11/2026 — J.15e a ponta da viga encosta no apoio (sem vazio)
 
 - `estructo/planta.py`: `encostar_no_apoio` (com `_cantos_da_ponta` e `_raio_ate_poligono`). No acabamento dos

@@ -123,7 +123,8 @@ def _num(texto: str) -> float:
 
 def ler_entrada(texto: str):
     """Valor digitado na planta. Vírgula ou ponto decimal; ponto e vírgula separa as coordenadas.
-    "3,5" → ("distancia", 3.5); "@dx;dy" → ("relativo", (dx, dy)); "x;y" → ("absoluto", (x, y));
+    "3,5" → ("distancia", 3.5); "@dx;dy" → ("relativo", (dx, dy)); "x;y" → ("coordenada", (x, y)), relativa ao
+    ponto de referência quando há um (J.15f, pedido de 11/11/2026 01h48, como no TQS); "#x;y" → ("absoluto", (x, y));
     "r<graus" → ("polar", (r, rad)). Texto que não se lê → None."""
     t = (texto or "").strip().replace(" ", "")
     if m := re.fullmatch(rf"({_NUM})", t):
@@ -131,8 +132,10 @@ def ler_entrada(texto: str):
         return ("distancia", d) if d > 0 else None
     if m := re.fullmatch(rf"@({_NUM});({_NUM})", t):
         return "relativo", (_num(m[1]), _num(m[2]))
-    if m := re.fullmatch(rf"({_NUM});({_NUM})", t):
+    if m := re.fullmatch(rf"#({_NUM});({_NUM})", t):
         return "absoluto", (_num(m[1]), _num(m[2]))
+    if m := re.fullmatch(rf"({_NUM});({_NUM})", t):
+        return "coordenada", (_num(m[1]), _num(m[2]))
     if m := re.fullmatch(rf"@?({_NUM})<({_NUM})", t):
         r = _num(m[1])
         return ("polar", (r, math.radians(_num(m[2])))) if r > 0 else None
@@ -140,10 +143,13 @@ def ler_entrada(texto: str):
 
 
 def ponto_digitado(entrada, base, cursor) -> Ponto:
-    """Ponto da entrada lida (`ler_entrada`). Distância usa a direção base→cursor; relativo e polar, a base."""
+    """Ponto da entrada lida (`ler_entrada`). Distância usa a direção base→cursor; relativo e polar, a base;
+    coordenada (x;y), a base quando há uma, senão a origem (J.15f)."""
     tipo, valor = entrada
-    if tipo == "absoluto":
+    if tipo == "absoluto" or (tipo == "coordenada" and base is None):
         return _p(valor)
+    if tipo == "coordenada":
+        tipo = "relativo"
     if base is None:
         raise ValueError("falta o ponto base")
     base = _p(base)

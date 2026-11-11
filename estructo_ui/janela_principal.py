@@ -2130,8 +2130,9 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage("Selecione na planta o que mover", 4000)
             return False
         self.mostrar_dica("editar.mover", "O elemento acompanha o mouse: clique a posição final (ou digite x;y e "
-                          "Enter). F + Enter: o elemento volta ao lugar e você clica o ponto inicial e o final, e ele "
-                          "anda na direção e pela distância da reta entre os dois. Esc cancela.")
+                          "Enter: o deslocamento a partir do ponto de referência). F + Enter: o elemento volta ao "
+                          "lugar e você clica o ponto inicial e o final, e ele anda na direção e pela distância da "
+                          "reta entre os dois. Esc cancela.")
         return True
 
     def estender_selecao(self) -> bool:
@@ -2739,7 +2740,7 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage("Nada copiado: selecione e Ctrl+Shift+C", 4000)
             return False
         planta.iniciar_colar(self._area_copia[2], self._area_copia[3])
-        self.statusBar().showMessage("Colar: clique ou digite (x;y) a posição do ponto base", 6000)
+        self.statusBar().showMessage("Colar: clique a posição do ponto base ou digite x;y (deslocamento) ou #x;y", 6000)
         return True
 
     def _colar(self, planta, ponto) -> bool:

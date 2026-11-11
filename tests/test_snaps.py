@@ -49,12 +49,15 @@ def test_ler_entrada_digitada():
     assert sn.ler_entrada("3,5") == ("distancia", 3.5)
     assert sn.ler_entrada(" 2.25 ") == ("distancia", 2.25)
     assert sn.ler_entrada("@1,2;-3") == ("relativo", (1.2, -3.0))
-    assert sn.ler_entrada("4;5") == ("absoluto", (4.0, 5.0))
+    assert sn.ler_entrada("4;5") == ("coordenada", (4.0, 5.0))      # J.15f: conta do ponto de referência
+    assert sn.ler_entrada("#4;5") == ("absoluto", (4.0, 5.0))
     tipo, (r, a) = sn.ler_entrada("2<90")
     assert tipo == "polar" and r == 2.0 and a == pytest.approx(math.pi / 2)
     assert sn.ponto_digitado(sn.ler_entrada("2<90"), (0, 0), (5, 5)) == pytest.approx((0.0, 2.0))
     assert sn.ponto_digitado(sn.ler_entrada("@1;2"), (3, 3), None) == pytest.approx((4.0, 5.0))
-    assert sn.ponto_digitado(sn.ler_entrada("4;5"), None, None) == pytest.approx((4.0, 5.0))
+    assert sn.ponto_digitado(sn.ler_entrada("4;5"), None, None) == pytest.approx((4.0, 5.0))       # sem base: da origem
+    assert sn.ponto_digitado(sn.ler_entrada("4;5"), (3, 3), None) == pytest.approx((7.0, 8.0))     # J.15f: 3+4; 3+5
+    assert sn.ponto_digitado(sn.ler_entrada("#4;5"), (3, 3), None) == pytest.approx((4.0, 5.0))
     assert sn.ponto_digitado(sn.ler_entrada("5"), (1, 1), (4, 5)) == pytest.approx((4.0, 5.0))
     for ruim in ("", "abc", "1;2;3", "@", "-2", "0", "2<", "nan"):
         assert sn.ler_entrada(ruim) is None, ruim

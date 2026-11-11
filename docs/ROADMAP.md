@@ -179,7 +179,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
   - [x] J.15d Prioridade da captura do clique: pilar > viga > fundação > laje > cotas > outros
   - [x] J.15d2 Eixo da viga em traço longo-traço e título/dimensão da viga junto da face (pedidos de 02h39 e 02h40)
   - [x] J.15e Viga ligada a pilar ou a viga: a geometria se ajusta até o apoio, sem vazio (também viga inclinada)
-  - [ ] J.15f Coordenada x;y + Enter relativa ao ponto de referência no Mover e na criação de qualquer elemento (viga,
+  - [x] J.15f Coordenada x;y + Enter relativa ao ponto de referência no Mover e na criação de qualquer elemento (viga,
     pilar, linha, polilinha, texto...)
   - [ ] J.15g Cota: grips de posição; cadeado fechado (paramétrica, a linha de cota presa a um vértice) ou aberto
     (comum) ao lado do texto, por cota, a cadeia com a mesma propriedade; a posição final pode alinhar pela linha da

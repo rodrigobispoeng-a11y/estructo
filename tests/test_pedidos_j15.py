@@ -7,6 +7,7 @@ import pytest
 
 from estructo.geometria.solidos import deslocamento_do_centroide, eixo_no_centroide
 from tests.test_cortes_edicao import _janela
+from tests.test_lancamento import janela_planta  # noqa: F401  (fixture)
 
 
 def _plano(pontos):
@@ -260,3 +261,68 @@ def test_viga_reta_no_pilar_nao_muda():
     saida = pl.acabamento_dos_encontros([v], [pilar])
     xs = sorted({round(p[0], 6) for c in saida["V"] for p in c})
     assert xs == [0.1, 2.0]                                    # para na face do pilar, reta
+
+
+
+# ---- J.15f: x;y + Enter conta do ponto de referência (pedido de 11/11/2026 01h48) -----------------------------------
+# Oráculo (soma manual): o ponto digitado é referência + (x; y), com x e y na unidade da tela (cm) → m (÷100).
+
+
+def test_mover_com_coordenada_digitada_a_partir_da_referencia(janela_planta):  # noqa: F811
+    """Mover flutuante: a referência é o ponto tomado no M (o cursor); 200;100 cm → o pilar anda (2; 1) m. Mover por
+    dois pontos: ponto inicial (1; 1) clicado, 300;-100 → destino (4; 0), o pilar anda (3; −1). #x;y é absoluta:
+    ponto inicial (1; 1), #500;100 → destino (5; 1), o pilar anda (4; 0)."""
+    janela, planta, ed, tipo = janela_planta
+    p0 = ed.pilares[0]
+    x0, y0 = p0.x, p0.y
+    janela._selecionar_do_3d(frozenset({p0.id}))
+    planta.ponto_cursor, planta.cursor_na_planta = (x0 + 0.05, y0 + 0.05), True
+    assert janela.executar_linha("m") and planta.mover_flutuante
+    assert planta.digitar("200;100") and planta.comando is None
+    assert (p0.x, p0.y) == pytest.approx((x0 + 2.0, y0 + 1.0))
+    janela.pilha_desfazer.undo()
+    assert janela.executar_linha("m") and janela.executar_linha("f")
+    planta.ponto_escolhido((1.0, 1.0))
+    assert planta.digitar("300;-100")
+    assert (p0.x, p0.y) == pytest.approx((x0 + 3.0, y0 - 1.0))
+    janela.pilha_desfazer.undo()
+    assert janela.executar_linha("m") and janela.executar_linha("f")
+    planta.ponto_escolhido((1.0, 1.0))
+    assert planta.digitar("#500;100")
+    assert (p0.x, p0.y) == pytest.approx((x0 + 4.0, y0))
+
+
+def test_criacao_com_coordenada_digitada_a_partir_da_referencia(janela_planta):  # noqa: F811
+    """Pilar: sem referência, 3000;4000 é absoluta → (30; 40) m. Com F e o clique em (30; 40), 200;-50 → (32; 39,5).
+    Viga: o primeiro ponto (30; 44) clicado é a referência do segundo; 400;0 → (34; 44)."""
+    janela, planta, ed, tipo = janela_planta
+    n = len(ed.pilares)
+    janela.iniciar_comando("modelagem.pilar")
+    assert planta.digitar("3000;4000")
+    assert (ed.pilares[-1].x, ed.pilares[-1].y) == pytest.approx((30.0, 40.0)) and len(ed.pilares) == n + 1
+    assert planta.tecla_auxiliar("F")
+    planta.ponto_escolhido((30.0, 40.0))                 # só marca a referência
+    assert len(ed.pilares) == n + 1 and planta.referencia == (30.0, 40.0)
+    assert planta.digitar("200;-50")
+    assert (ed.pilares[-1].x, ed.pilares[-1].y) == pytest.approx((32.0, 39.5)) and len(ed.pilares) == n + 2
+    planta.cancelar()
+    janela.barra_opcoes.cancelar()
+    nv = len(tipo.vigas)
+    janela.iniciar_comando("modelagem.viga")
+    planta.ponto_escolhido((30.0, 44.0))
+    assert planta.digitar("400;0")
+    planta.concluir_viga()
+    assert len(tipo.vigas) == nv + 1
+    assert [tuple(q) for q in tipo.vigas[-1].pontos] == [pytest.approx((30.0, 44.0)), pytest.approx((34.0, 44.0))]
+
+
+def test_cerquilha_digitada_na_planta_vai_para_a_entrada(janela_planta, qtbot):  # noqa: F811
+    """Revisão J.15f: "#" teclado com o foco na planta abre a entrada como os dígitos (senão "#500;100" virava
+    "500;100", relativa)."""
+    janela, planta, ed, tipo = janela_planta
+    janela.iniciar_comando("modelagem.pilar")
+    planta.canvas.setFocus()
+    qtbot.keyClicks(planta.canvas, "#5")
+    assert planta.entrada.text() == "#5"
+    planta.entrada.clear()
+    planta.cancelar()

@@ -10,11 +10,13 @@ DICAS = {
                                 "viga fica amarrada a ele e acompanha o elemento quando ele muda de seção ou é movido.",
     "desenho.estilo_cota": "Abre o estilo de cota do projeto: tamanho, fonte e cor do texto, símbolo da ponta, unidade "
                            "e precisão. Os tamanhos são em mm de papel e seguem a escala da vista.",
-    "editar.mover": "O elemento acompanha o mouse: clique a posição final (ou digite x;y e Enter). F + Enter: o elemento "
+    "editar.mover": "O elemento acompanha o mouse: clique a posição final (ou digite x;y e Enter: o "
+                    "deslocamento a partir do ponto de referência). F + Enter: o elemento "
                     "volta ao lugar e você clica o ponto inicial e o final, e ele anda na direção e pela distância da "
                     "reta entre os dois. " + ESC,
     "editar.copiar": "Clique (ou digite x;y) o ponto base da cópia; depois Ctrl+V cola com a cópia presa ao mouse. " + ESC,
-    "editar.colar": "A cópia acompanha o mouse pelo ponto base: clique onde ela fica (ou digite x;y e Enter). " + ESC,
+    "editar.colar": "A cópia acompanha o mouse pelo ponto base: clique onde ela fica (ou digite x;y e Enter: o "
+                    "deslocamento a partir do original; #x;y, a coordenada absoluta). " + ESC,
     "editar.rodar": "Clique o centro, um ponto da direção de referência e um da direção final. " + ESC,
     "editar.escalar": "Só textos, desenhos e anotações. Clique o ponto base e digite o fator (Enter), ou clique o "
                       "comprimento de referência e o novo (fator = novo / referência; depois da referência, o número digitado é o "

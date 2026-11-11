@@ -3210,7 +3210,8 @@ class VistaPlanta(QWidget):
 
     def _desenhar_furos_viga(self) -> None:
         """J.3b (PLA-09): o quadro do furo com o X na faixa da viga e o título vermelho embaixo, em três linhas
-        centradas ("Furo", "20×20", "H25"), 2 mm no papel e sem linha de chamada (pedido de 11/11/2026). Vai em
+        ("Furo", "20×20", "H25"), 2 mm no papel e sem linha de chamada (pedido de 11/11/2026), justificadas à esquerda
+        no vértice inferior direito do furo (pedido de 11/11/2026 01h25). Vai em
         `itens_desenho` (o clique escolhe; a seleção pinta)."""
         if self.edificio is None or not self.pavimento_ativo or not self.visivel_no_modelo("Viga"):
             return
@@ -3239,7 +3240,7 @@ class VistaPlanta(QWidget):
             caminho.lineTo(*contorno[2])
             caminho.moveTo(*contorno[1])
             caminho.lineTo(*contorno[3])
-            cx = sum(q[0] for q in contorno) / 4
+            direita = max(q[0] for q in contorno)        # x do vértice inferior direito (na tela)
             base = min(q[1] for q in contorno) - folga    # embaixo do furo na tela (y do modelo para cima)
             raiz = QGraphicsPathItem(caminho)
             raiz.setData(4, furo.id)
@@ -3254,11 +3255,11 @@ class VistaPlanta(QWidget):
                 t.setFont(fonte)
                 t.setBrush(QColor(CORES.vermelho))
                 t.setData(7, CORES.vermelho)              # título vermelho fora da seleção (PLA-09)
-                largura = t.boundingRect().width()
-                # cada linha centrada no furo; a de cima encosta na folga (o topo da caixa é o ascendente)
-                t.setTransform(QTransform().translate(-largura / 2, n * metricas.lineSpacing()))
+                # justificada à esquerda no x do vértice inferior direito; a linha de cima encosta na folga (o topo
+                # da caixa é o ascendente)
+                t.setTransform(QTransform().translate(0.0, n * metricas.lineSpacing()))
                 self._anotacao(t, altura_mm, t.font())
-                t.setPos(cx, base)
+                t.setPos(direita, base)
                 itens.append(t)
             self.cena.addItem(raiz)
             self.itens_desenho[furo.id] = itens

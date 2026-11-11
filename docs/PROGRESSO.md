@@ -6,6 +6,11 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — título do furo de viga justificado à esquerda (pedido de 01h25)
+- As três linhas do título ("Furo", "20×20", "H25") começam no x do vértice inferior direito do quadro do furo (antes,
+  centradas no furo), 1 mm de papel abaixo dele. Teste em `tests/test_furo_viga.py`; captura
+  `docs/capturas/furo-titulo-a-esquerda.png`.
+
 ## 11/11/2026 — J.13 Escalar objeto
 - Botão Escalar no grupo Modificar da aba Modelo; na linha de comando, SC ou ESCA (Scale, em inglês), com dica na
   barra de comando.

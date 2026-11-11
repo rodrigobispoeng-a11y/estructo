@@ -149,12 +149,17 @@ def test_furo_pela_aba_vigas_com_a_janela(qtbot):
     furo, = tipo.furos_viga
     assert (furo.viga_id, furo.largura, furo.altura, furo.referencia, furo.distancia) == (v5.id, 0.30, 0.15,
                                                                                        "Base", 0.10)
-    # título embaixo do furo, três linhas centradas, 2 mm no papel, sem chamada (pedido de 11/11/2026)
+    # título embaixo do furo, três linhas, 2 mm no papel, sem chamada (pedido de 11/11/2026); justificado à esquerda no
+    # vértice inferior direito do furo (pedido de 11/11/2026 01h25): a V5 vertical em x = 4,5, a borda direita do
+    # quadro é a face direita da viga
     linhas = [i for i in planta.itens_desenho[furo.id] if isinstance(i, QGraphicsSimpleTextItem)]
     assert [t.text() for t in linhas] == ["Furo", "30×15", "H10"]
     assert all(t.brush().color().name().upper() == CORES.vermelho.upper() for t in linhas)
     caixas = [t.sceneBoundingRect() for t in linhas]
-    assert all(c.center().x() == pytest.approx(4.5, abs=1e-6) for c in caixas)            # centradas no furo
+    from estructo import planta as pl
+    direita = max(q[0] for q in pl.contorno_do_furo(v5, furo))
+    assert direita > 4.5
+    assert all(c.left() == pytest.approx(direita, abs=1e-6) for c in caixas)               # à esquerda, no vértice
     assert caixas[0].top() > caixas[1].top() > caixas[2].top()      # y do modelo para cima: a 1ª linha mais alta
     assert caixas[0].bottom() < 3.0 - 0.15 / 2                      # inteiramente abaixo do furo (y 2,85 a 3,15)
     from estructo import planta as pl

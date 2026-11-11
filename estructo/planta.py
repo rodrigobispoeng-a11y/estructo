@@ -209,7 +209,9 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
         if not trechos:
             continue
         faixas = faixas_da_polilinha(pontos, v.b, v.alinhamento, v.excentricidade)   # 10/11/2026: esquadria
-        posicao, angulo, ancora = rotulo_da_viga(pontos, faixas[0] if ponta_do_titulo(pontos) == 0 else faixas[-1])
+        inv = bool(getattr(v, "titulo_invertido", False))
+        posicao, angulo, ancora = rotulo_da_viga(pontos, faixas[0] if ponta_do_titulo(pontos, inv) == 0 else faixas[-1],
+                                                 inv)
         if v.deslocamento_titulo is not None:          # título movido pelo usuário (grip): fica onde ele pôs
             posicao = (posicao[0] + v.deslocamento_titulo[0], posicao[1] + v.deslocamento_titulo[1])
         dimensao = f"{_cm(v.b)}/{_cm(v.h)}"
@@ -583,7 +585,7 @@ def inicio_da_viga(pontos: Sequence[Ponto]) -> int:
     return 0 if p0[1] >= pn[1] else len(pontos) - 1
 
 
-def ponta_do_titulo(pontos: Sequence[Ponto]) -> int:
+def ponta_do_titulo(pontos: Sequence[Ponto], invertido: bool = False) -> int:
     """Índice da ponta onde fica o título: o início no sentido de leitura (Eng. Rodrigo, 09/11/2026: "extremidade
     esquerda, do ponto de vista do observador"): na horizontal a da esquerda; na vertical, com o texto lido de baixo
     para cima, a de baixo. Vale a direção geral, da primeira à última ponta."""
@@ -593,16 +595,20 @@ def ponta_do_titulo(pontos: Sequence[Ponto]) -> int:
         geral -= 180.0
     elif geral <= -90.0 + 1e-9:
         geral += 180.0
+    if invertido:                          # J.15h: lido do outro lado, o início de leitura é a outra ponta
+        geral += 180.0
     leitura = (math.cos(math.radians(geral)), math.sin(math.radians(geral)))
     return 0 if (pn[0] - p0[0]) * leitura[0] + (pn[1] - p0[1]) * leitura[1] >= 0 else len(pontos) - 1
 
 
-def rotulo_da_viga(pontos: Sequence[Ponto], faixa: Sequence[Ponto] | None = None) -> tuple[Ponto, float, str]:
+def rotulo_da_viga(pontos: Sequence[Ponto], faixa: Sequence[Ponto] | None = None,
+                   invertido: bool = False) -> tuple[Ponto, float, str]:
     """Posição, ângulo (graus, de −90 a 90) e âncora do título da viga: no início de leitura, paralelo ao trecho.
     A âncora diz se o texto começa no ponto ("inicio") ou termina nele ("fim"), conforme o sentido de leitura. Com a
     `faixa` do primeiro trecho, o ponto vai para a face de cima no sentido de leitura (Eng. Rodrigo, 09/11/2026: o
-    título fica sempre acima da face superior, em qualquer escala; a vista põe o texto acima desse ponto)."""
-    k = ponta_do_titulo(pontos)          # a mesma ponta da faixa que `_figuras_vigas` passa (revisor M1)
+    título fica sempre acima da face superior, em qualquer escala; a vista põe o texto acima desse ponto). J.15h:
+    `invertido` gira o título 180° (ângulo de −180 a 180): começa na outra ponta e fica do lado da outra face."""
+    k = ponta_do_titulo(pontos, invertido)          # a mesma ponta da faixa que `_figuras_vigas` passa (revisor M1)
     s, q = (pontos[0], pontos[1]) if k == 0 else (pontos[-1], pontos[-2])
     w = (q[0] - s[0], q[1] - s[1])
     n = math.hypot(*w)
@@ -612,6 +618,8 @@ def rotulo_da_viga(pontos: Sequence[Ponto], faixa: Sequence[Ponto] | None = None
         angulo -= 180.0
     elif angulo <= -90.0 + 1e-9:
         angulo += 180.0
+    if invertido:
+        angulo = angulo - 180.0 if angulo > 0.0 else angulo + 180.0
     u = (math.cos(math.radians(angulo)), math.sin(math.radians(angulo)))
     folga = min(FOLGA_ROTULO_VIGA, n / 4)
     posicao = (s[0] + w[0] * folga, s[1] + w[1] * folga)

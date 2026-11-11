@@ -168,6 +168,8 @@ class Viga:
     # m, deslocamento da dimensão (seção) em relação ao lugar automático junto do título; o título leva a dimensão
     # junto (pedido de 10/11/2026); None = automática
     deslocamento_dimensao: tuple[float, float] | None = None
+    # J.15h (pedido de 11/11/2026 02h01): sentido invertido: título e dimensão girados 180° (lidos do outro lado)
+    titulo_invertido: bool = False
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 

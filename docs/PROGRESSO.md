@@ -6,6 +6,28 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.15i dividir viga
+
+- `comandos.dividir_viga(edificio, id, posicao, nome_novo)`: corta o eixo a `posicao` m do primeiro ponto (em
+  qualquer trecho da polilinha; corte num vértice não repete o vértice). A primeira parte fica com o ID e o título; a
+  segunda nasce com as mesmas propriedades e o próximo título livre. O engaste do fim vai com a parte nova. Os furos
+  depois do corte passam para ela, com a posição contada do corte. As escolhas de apoio valem para as duas partes, e
+  quem apoiava na viga inteira passa a apoiar também na nova. Corte fora das pontas é recusado.
+- Vigas › Dividir: clique na viga no ponto do corte (escolha da viga como no furo). O encontro das duas partes fica
+  indefinido (asterisco) até o usuário dizer quem apoia em quem. Ctrl+Z junta de novo.
+- Testes com oráculo manual em `tests/test_pedidos_j15.py` (V1 cortada a 7 m, V8 em polilinha, corte no vértice,
+  furos, engastes, planta). Captura `docs/capturas/J15i-dividir-viga.png`.
+
+## 11/11/2026 — J.15h inverter o sentido da viga
+
+- `Viga.titulo_invertido` e `comandos.inverter_vigas` (Vigas › Inverter o sentido, nas vigas escolhidas; de novo,
+  volta; Ctrl+Z desfaz). `planta.rotulo_da_viga(..., invertido)`: o título e a dimensão giram 180° (lidos do outro
+  lado). Eles começam na outra ponta e ficam junto da outra face.
+- Hipótese: só o desenho muda. O eixo, os engastes, as cargas e os furos não trocam de ponta, e o modelo analítico
+  não é afetado. Se o sentido também tiver que mudar o cálculo (numeração dos vãos), fica para a Fase K.
+- Testes com oráculo manual em `tests/test_pedidos_j15.py`. Captura `docs/capturas/J15h-viga-invertida.png` (a V1
+  invertida).
+
 ## 11/11/2026 — J.15g3 alinhamento da cota pelo snap Sobre a linha
 
 - `estructo/geometria/snaps.py`: snap `SOBRE_A_LINHA` ("Sobre a linha"), o ponto mais perto do cursor sobre qualquer

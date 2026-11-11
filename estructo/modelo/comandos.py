@@ -481,6 +481,66 @@ def _mover_ponto_da_cota(edificio, pav_id: str, cota, depois, indice: int, ponto
     depois.pontos = pontos
 
 
+def dividir_viga(edificio, ident: str, posicao: float, nome_novo: str) -> Diferenca:
+    """J.15i (pedidos de 11/11/2026 02h03): corta a viga em duas a `posicao` m do primeiro ponto do eixo. A primeira
+    parte fica com o ID e o título; a segunda nasce com `nome_novo` (o próximo título livre) e com as mesmas
+    propriedades. O encontro entre as duas fica indefinido (asterisco) até o usuário dizer qual apoia em qual. Os furos
+    depois do corte passam para a parte nova (posição a partir do corte); o engaste do fim vai com ela. As escolhas de
+    apoio (`apoios`) valem para as duas partes, e quem apoiava na viga inteira passa a apoiar também na parte nova."""
+    tipo, pav_id, _i, viga = localizar(edificio, ident)
+    if tipo != "Viga":
+        raise ComandoRecusado(f"{viga.nome} não é uma viga")
+    pontos = [tuple(map(float, q)) for q in viga.pontos]
+    total = sum(math.dist(a, b) for a, b in zip(pontos, pontos[1:]))
+    if not pg.TOL < posicao < total - pg.TOL:
+        raise ComandoRecusado("o corte precisa ficar entre as pontas da viga")
+    antes, depois, acumulado = [pontos[0]], [], 0.0
+    for k, (a, b) in enumerate(zip(pontos, pontos[1:])):
+        comp = math.dist(a, b)
+        if not depois and acumulado + comp >= posicao - pg.TOL:
+            t = (posicao - acumulado) / comp if comp > 0 else 0.0
+            corte = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+            if math.dist(corte, antes[-1]) > pg.TOL:
+                antes.append(corte)
+            depois = [corte] + ([b] if math.dist(corte, b) > pg.TOL else []) + pontos[k + 2:]
+            break
+        antes.append(b)
+        acumulado += comp
+    if len(antes) < 2 or len(depois) < 2:
+        raise ComandoRecusado("o corte precisa ficar entre as pontas da viga")
+    nova = copy.deepcopy(viga)
+    nova.id, nova.nome, nova.pontos = el._novo_id(), nome_novo, depois
+    nova.engaste_inicio, nova.deslocamento_titulo, nova.deslocamento_dimensao = False, None, None
+    nova.revisao = 0
+    pav = next(p for p in edificio.pavimentos if p.id == pav_id)
+    alterados = list(alterar(edificio, ident, pontos=antes, engaste_fim=False).alterados)
+    for furo in pav.furos_viga:
+        if furo.viga_id == ident and furo.posicao > posicao:
+            alterados.extend(alterar(edificio, furo.id, viga_id=nova.id, posicao=furo.posicao - posicao).alterados)
+    for outra in pav.vigas:            # quem apoiava na viga inteira continua apoiado na parte que encontrar
+        if outra.id != ident and ident in outra.apoios:
+            alterados.extend(alterar(edificio, outra.id, apoios=[*outra.apoios, nova.id]).alterados)
+    criado = Entrada(nova.id, "Viga", pav_id, len(pav.vigas), nova)
+    return Diferenca(f"Dividir {viga.nome} em {viga.nome} e {nome_novo}", edificio.id, criados=(criado,),
+                     alterados=tuple(alterados))
+
+
+def inverter_vigas(edificio, ids: Iterable[str]) -> Diferenca:
+    """J.15h (pedido de 11/11/2026 02h01): inverter o sentido da viga gira o título e a dimensão 180° (lidos do outro
+    lado); de novo, volta. Só o desenho muda: o eixo, as cargas, os furos e os engastes ficam como estão."""
+    alterados = []
+    nomes = []
+    for ident in ids:
+        tipo, _pav, _i, obj = localizar(edificio, ident)
+        if tipo != "Viga":
+            continue
+        alterados.extend(alterar(edificio, ident, titulo_invertido=not obj.titulo_invertido).alterados)
+        nomes.append(obj.nome)
+    if not alterados:
+        raise ComandoRecusado("escolha uma ou mais vigas para inverter o sentido")
+    return Diferenca(f"Inverter o sentido de {', '.join(nomes)}", edificio.id, alterados=tuple(alterados))
+
+
 def alternar_cota_parametrica(edificio, ident: str) -> Diferenca:
     """J.15g1 (pedido de 11/11/2026 01h56): clique no cadeado da cota. Fechado → aberto: as âncoras saem e a cota fica
     onde está (pontos resolvidos agora). Aberto → fechado: os pontos medidos que estão num vértice de pilar ou viga se

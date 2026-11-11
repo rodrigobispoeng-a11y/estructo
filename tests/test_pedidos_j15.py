@@ -6,6 +6,7 @@ import math
 import pytest
 from PySide6.QtCore import QPointF
 
+from estructo.modelo import Obra, Projeto
 from estructo.geometria.solidos import deslocamento_do_centroide, eixo_no_centroide
 from tests.test_cortes_edicao import _janela
 from tests.test_lancamento import janela_planta  # noqa: F401  (fixture)
@@ -558,3 +559,110 @@ def test_posicao_da_cota_alinha_pela_linha_da_cota_vizinha(qtbot):
     b = tipo.desenhos[-1]
     g = planta.geometria_da_cota(b.tipo, b.pontos, b.orientacao)
     assert g.linhas[0][0][1] == pytest.approx(-0.8) and g.texto == "50"
+
+
+# ---- J.15h: inverter o sentido da viga gira o título 180° (pedido de 11/11/2026 02h01) ------------------------------
+# Oráculo (manual): eixo (0;0)→(10;0), faixa de 15 cm centrada (faces em y = ±0,075). Normal: texto a 0°, começa
+# 0,15 depois da ponta da esquerda e fica acima da face de cima → (0,15; 0,075), âncora "inicio". Invertido: texto a
+# 180° (lido do outro lado), começa 0,15 antes da ponta da direita, e o "acima" dele é −y → face de baixo: (9,85; −0,075).
+# Vertical (0;0)→(0;5) com faixa de 20 cm: normal a 90° em (−0,10; 0,15); invertido a −90°, começa 0,15 abaixo da ponta
+# de cima e o "acima" dele é +x: (0,10; 4,85).
+
+
+def test_rotulo_da_viga_invertido():
+    from estructo import planta as pl
+    faixa = ((0.0, -0.075), (10.0, -0.075), (10.0, 0.075), (0.0, 0.075))
+    pos, ang, anc = pl.rotulo_da_viga([(0, 0), (10, 0)], faixa)
+    assert pos == pytest.approx((0.15, 0.075)) and ang == pytest.approx(0.0) and anc == "inicio"
+    pos, ang, anc = pl.rotulo_da_viga([(0, 0), (10, 0)], faixa, invertido=True)
+    assert pos == pytest.approx((9.85, -0.075)) and abs(ang) == pytest.approx(180.0) and anc == "inicio"
+    vertical = ((-0.10, 0.0), (0.10, 0.0), (0.10, 5.0), (-0.10, 5.0))
+    pos, ang, _anc = pl.rotulo_da_viga([(0, 0), (0, 5)], vertical, invertido=True)
+    assert pos == pytest.approx((0.10, 4.85)) and ang == pytest.approx(-90.0)
+
+
+def test_comando_inverter_o_sentido_da_viga(qtbot):
+    """Vigas › Inverter o sentido com a V1 escolhida: o título gira 180° na planta; de novo, volta; Ctrl+Z desfaz."""
+    from tests.test_cortes_edicao import _janela
+    janela, planta, ed, tipo = _janela(qtbot)
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    fig = lambda: next(f for f in planta.figuras if f.elemento_id == v1.id)    # noqa: E731
+    antes = fig().angulo_rotulo
+    assert not janela.inverter_vigas()                     # nada escolhido: recusa
+    janela._selecionar_do_3d(frozenset({v1.id}))
+    assert janela.registro.implementado("vigas.inverter") and janela.inverter_vigas()
+    assert v1.titulo_invertido and abs(fig().angulo_rotulo - antes) == pytest.approx(180.0)
+    janela.pilha_desfazer.undo()
+    assert not v1.titulo_invertido and fig().angulo_rotulo == pytest.approx(antes)
+
+
+def test_dividir_viga_no_dominio():
+    """J.15i, oráculo manual: V1 (0;0)→(14;0) cortada a 7 m do início → V1 (0;0)→(7;0) e a nova (7;0)→(14;0) com o
+    próximo título livre (V9: o exemplo vai de V1 a V8). O furo a 10 m vai para a nova, a 10 − 7 = 3 m do corte;
+    o furo a 2 m fica. O engaste do fim vai com a parte nova; a V5 apoiada na V1 passa a apoiar também na nova."""
+    from estructo.modelo import FuroViga
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.comandos import Historico
+    from tests.test_cortes_edicao import edificio_exemplo
+    ed = edificio_exemplo()
+    tipo = next(p for p in ed.pavimentos if p.nome == "Tipo")
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    v5 = next(v for v in tipo.vigas if v.nome == "V5")
+    v1.engaste_inicio = v1.engaste_fim = True
+    v5.apoios = [v1.id]
+    tipo.furos_viga += [FuroViga("F1", viga_id=v1.id, posicao=2.0), FuroViga("F2", viga_id=v1.id, posicao=10.0)]
+    h = Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    h.executar(cm.dividir_viga(ed, v1.id, 7.0, "V9"))
+    nova = next(v for v in tipo.vigas if v.nome == "V9")
+    assert v1.pontos == [(0.0, 0.0), (7.0, 0.0)] and nova.pontos == [(7.0, 0.0), (14.0, 0.0)]
+    assert nova.id != v1.id and (nova.b, nova.h) == (v1.b, v1.h)
+    assert v1.engaste_inicio and not v1.engaste_fim and not nova.engaste_inicio and nova.engaste_fim
+    f1, f2 = tipo.furos_viga
+    assert (f1.viga_id, f1.posicao) == (v1.id, 2.0)
+    assert f2.viga_id == nova.id and f2.posicao == pytest.approx(3.0)
+    assert set(v5.apoios) == {v1.id, nova.id}
+    h.desfazer()
+    assert v1.pontos == [(0.0, 0.0), (14.0, 0.0)] and v1.engaste_fim and len(tipo.vigas) == 8
+    assert (f2.viga_id, f2.posicao) == (v1.id, 10.0) and v5.apoios == [v1.id]
+
+
+def test_dividir_viga_em_polilinha_e_fora_das_pontas():
+    """V8 (4,5;10,5)→(4,5;12)→(9,5;12)→(9,5;10,5), 1,5 + 5 + 1,5 m: corte a 4 m cai no 2º trecho, em (7;12)."""
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.comandos import ComandoRecusado, Historico
+    from tests.test_cortes_edicao import edificio_exemplo
+    ed = edificio_exemplo()
+    tipo = next(p for p in ed.pavimentos if p.nome == "Tipo")
+    v8 = next(v for v in tipo.vigas if v.nome == "V8")
+    for s in (0.0, 8.0, -1.0):
+        with pytest.raises(ComandoRecusado):
+            cm.dividir_viga(ed, v8.id, s, "V9")
+    Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed])).executar(cm.dividir_viga(ed, v8.id, 4.0, "V9"))
+    nova = tipo.vigas[-1]
+    assert v8.pontos == [(4.5, 10.5), (4.5, 12.0), (7.0, 12.0)]
+    assert nova.pontos == [(7.0, 12.0), (9.5, 12.0), (9.5, 10.5)]
+    # corte num vértice: o vértice não se repete
+    ed = edificio_exemplo()
+    tipo = next(p for p in ed.pavimentos if p.nome == "Tipo")
+    v8 = next(v for v in tipo.vigas if v.nome == "V8")
+    Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed])).executar(cm.dividir_viga(ed, v8.id, 1.5, "V9"))
+    assert v8.pontos == [(4.5, 10.5), (4.5, 12.0)] and tipo.vigas[-1].pontos == [(4.5, 12.0), (9.5, 12.0), (9.5, 10.5)]
+
+
+def test_comando_dividir_viga_na_planta(qtbot):
+    """Vigas › Dividir: clique na V1 em (7;0,03) corta ali; a nova é a V9; o encontro das duas fica indefinido (*);
+    o comando volta ao Selecionar; Ctrl+Z junta de novo."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    assert janela.registro.implementado("vigas.dividir")
+    janela.registro.executar("vigas.dividir")
+    assert planta.comando == "dividir_viga"
+    planta.ponto_escolhido((7.0, 0.03))
+    assert planta.comando in ("", None, "selecionar")
+    nova = next(v for v in tipo.vigas if v.nome == "V9")
+    assert v1.pontos[-1] == pytest.approx((7.0, 0.0)) and nova.pontos[0] == pytest.approx((7.0, 0.0))
+    fig = next(f for f in planta.figuras if f.elemento_id in (v1.id, nova.id) and f.marcas_apoio
+               and any(t == "indefinido" and p == pytest.approx((7.0, 0.0)) for t, p in f.marcas_apoio))
+    assert fig is not None
+    janela.pilha_desfazer.undo()
+    assert v1.pontos == [(0.0, 0.0), (14.0, 0.0)] and all(v.nome != "V9" for v in tipo.vigas)

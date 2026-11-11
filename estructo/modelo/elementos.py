@@ -328,8 +328,9 @@ class FuroViga:
     altura: float = 0.20                 # m; no circular vale o diâmetro (largura)
     referencia: str = REFERENCIAS_FURO[0]
     distancia: float = 0.25              # m
-    chamada: bool = True                 # linha de chamada do centro do furo até o título
-    deslocamento_titulo: tuple[float, float] = (0.30, 0.30)   # m, do centro do furo até o título
+    # a planta põe o título embaixo do furo, sem chamada (pedido de 11/11/2026); os dois campos ficam no arquivo
+    chamada: bool = True                 # linha de chamada do centro do furo até o título (não desenhada)
+    deslocamento_titulo: tuple[float, float] = (0.30, 0.30)   # m, do centro do furo até o título (não usado)
     revisao: int = 0
 
     def altura_efetiva(self) -> float:
@@ -340,6 +341,10 @@ class FuroViga:
         cm = lambda v: f"{v * 100:.1f}".rstrip("0").rstrip(".").replace(".", ",")   # noqa: E731
         medida = f"Ø{cm(self.largura)}" if self.formato == "Circular" else f"{cm(self.largura)}×{cm(self.altura)}"
         return f"Furo {medida} H{cm(self.distancia)}"
+
+    def linhas_titulo(self) -> tuple[str, str, str]:
+        """O título em três linhas, como vai na planta (pedido de 11/11/2026): "Furo", "20×20", "H25"."""
+        return tuple(self.titulo().split(" "))  # type: ignore[return-value]
 
     def profundidade_topo(self, h: float) -> float:
         """Distância (m) do topo da viga de altura `h` ao topo do furo."""

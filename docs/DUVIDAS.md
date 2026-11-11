@@ -909,3 +909,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Um corpo só, até as juntas (K.2e).
 - Resolve com: CT-C contra o TQS (que usa o P16) e o Eng. Rodrigo confirma o uso da alternativa.
 
+## D-62 — Tabela de penas da visualização de plotagem, J.11 (hipótese adotada)
+- Data: 11/11/2026. Item: J.11 (`estructo/desenho/penas.py`, `estructo/desenho/dados/penas-plotagem-padrao.json`).
+- O Eng. Rodrigo pediu que as cores da plotagem venham de um arquivo específico, com a pena de cada elemento do desenho.
+  Esse arquivo do escritório ainda não chegou. Hipótese: JSON próprio, uma pena (cor #RRGGBB e espessura em mm) por
+  elemento da planta (pilar, viga, laje, bordo, abertura, vizinho, eixo, textos, hachuras, nível, furo); a tabela padrão
+  é monocromática (preto, cinza nos vizinhos, na hachura clara e no pilar que morre). O arquivo do usuário vem da
+  configuração `plotagem/penas` e sobrepõe a padrão; com erro, vale a padrão e a barra de estado avisa.
+- A visualização usa só a cor; a espessura fica guardada para a emissão em PDF/DWG (G11A).
+- Resolve com: o arquivo de penas do escritório (formato e chaves); se for uma tabela por cor do AutoCAD (CTB), ligar
+  pela tabela de camadas do LAYERST (D-05).
+

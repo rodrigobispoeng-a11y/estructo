@@ -149,8 +149,21 @@ def test_furo_pela_aba_vigas_com_a_janela(qtbot):
     furo, = tipo.furos_viga
     assert (furo.viga_id, furo.largura, furo.altura, furo.referencia, furo.distancia) == (v5.id, 0.30, 0.15,
                                                                                        "Base", 0.10)
-    titulo = next(i for i in planta.itens_desenho[furo.id] if isinstance(i, QGraphicsSimpleTextItem))
-    assert titulo.text() == "Furo 30×15 H10" and titulo.brush().color().name().upper() == CORES.vermelho.upper()
+    # título embaixo do furo, três linhas centradas, 2 mm no papel, sem chamada (pedido de 11/11/2026)
+    linhas = [i for i in planta.itens_desenho[furo.id] if isinstance(i, QGraphicsSimpleTextItem)]
+    assert [t.text() for t in linhas] == ["Furo", "30×15", "H10"]
+    assert all(t.brush().color().name().upper() == CORES.vermelho.upper() for t in linhas)
+    caixas = [t.sceneBoundingRect() for t in linhas]
+    assert all(c.center().x() == pytest.approx(4.5, abs=1e-6) for c in caixas)            # centradas no furo
+    assert caixas[0].top() > caixas[1].top() > caixas[2].top()      # y do modelo para cima: a 1ª linha mais alta
+    assert caixas[0].bottom() < 3.0 - 0.15 / 2                      # inteiramente abaixo do furo (y 2,85 a 3,15)
+    from estructo import planta as pl
+    k = linhas[0].transform().m11()
+    from PySide6.QtGui import QFontMetricsF
+    altura = QFontMetricsF(linhas[0].font()).capHeight() * k
+    assert altura == pytest.approx(pl.altura_no_modelo(2.0, planta.escala_vista), rel=1e-9)
+    raiz = planta.itens_desenho[furo.id][0]
+    assert raiz.path().elementCount() == 5 + 4                    # quadro e X, sem a linha de chamada
     # o clique no quadro escolhe o furo e o painel mostra a viga e o título
     planta.ativar_selecionar()
     assert planta.elemento_em(_pixel(planta, 4.5, 3.0)) == furo.id

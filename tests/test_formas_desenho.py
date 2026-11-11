@@ -89,7 +89,7 @@ def test_formas_na_planta_sao_temporarias_e_dao_snap(qtbot):
     assert planta.previa.isVisible()                                     # prévia até o cursor
     planta.ponto_escolhido((4.0, 3.0))
     assert len(planta.linhas_temporarias) == 4 and (3.0, 2.5) in planta.referencias.pontos
-    assert planta.comando == "retangulo" and planta.cliques_forma == []   # continua para o próximo retângulo
+    assert planta.comando is None and planta.cliques_forma == []   # concluído: volta ao Selecionar (11/11/2026)
     # Círculo: centro e raio; quadrante no snap
     janela.registro.executar("desenho.circulo")
     planta.ponto_escolhido((10.0, 10.0))
@@ -121,6 +121,7 @@ def test_formas_na_planta_sao_temporarias_e_dao_snap(qtbot):
         planta.ponto_escolhido(p)
     assert (30.0, 1.0) in planta.referencias.pontos                       # ponta do outro semi-eixo
     # revisor m1: a distância digitada depois do eixo é o semi-eixo b, qualquer que seja o cursor
+    janela.registro.executar("desenho.elipse")
     planta.ponto_escolhido((30.0, 10.0))
     planta.ponto_escolhido((32.0, 10.0))
     planta.ponto_cursor = (35.0, 13.0)

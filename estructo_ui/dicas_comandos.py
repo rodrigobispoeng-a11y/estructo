@@ -1,0 +1,58 @@
+"""Dicas da barra de comando (pedido do Eng. Rodrigo, 11/11/2026): todo comando, ao ser chamado (botão, atalho ou
+digitado), mostra o nome e como funciona, em até três linhas. Comandos de clique na planta têm a dica escrita aqui; os
+demais (janelas, listagens, processamento) recebem a dica geral do tipo de comando. Quando o comando avança de etapa
+(ponto base, destino), a janela troca a dica pelo passo seguinte."""
+from __future__ import annotations
+
+ESC = "Esc cancela."
+DICAS = {
+    "editar.mover": "O elemento acompanha o mouse: clique a posição final (ou digite x;y e Enter). F + Enter: o elemento "
+                    "volta ao lugar e você clica o ponto inicial e o final, e ele anda na direção e pela distância da "
+                    "reta entre os dois. " + ESC,
+    "editar.copiar": "Clique (ou digite x;y) o ponto base da cópia; depois Ctrl+V cola com a cópia presa ao mouse. " + ESC,
+    "editar.colar": "A cópia acompanha o mouse pelo ponto base: clique onde ela fica (ou digite x;y e Enter). " + ESC,
+    "editar.rodar": "Clique o centro, um ponto da direção de referência e um da direção final. " + ESC,
+    "editar.espelhar": "Clique os dois pontos do eixo de simetria; a seleção é refletida por ele. " + ESC,
+    "editar.estender": "Selecione com a caixa da direita para a esquerda (cruzando); clique o ponto base e o destino: "
+                       "os vértices dentro da caixa andam, os pilares cruzados andam inteiros. " + ESC,
+    "editar.desfazer": "Desfaz a última alteração do modelo (Ctrl+Z).",
+    "editar.refazer": "Refaz a alteração desfeita (Ctrl+Y).",
+    "editar.filtro": "Escolha os tipos de elemento que a seleção pega (o filtro ativo aparece na barra de estado).",
+    "editar.semelhantes": "Seleciona os elementos do mesmo tipo e seção do selecionado.",
+    "editar.converter": "Converte o elemento selecionado em outro tipo, mantendo a geometria.",
+    "modelagem.pilar": "Clique o ponto de inserção do pilar (opções na barra de cima). F4 gira 90°, F2 troca o ponto de "
+                       "inserção; cada clique lança um pilar. " + ESC,
+    "modelagem.viga": "Clique o início e os pontos seguintes da viga (encadeada); U desfaz o último ponto; Enter ou "
+                      "botão direito lança a viga e volta ao Selecionar. " + ESC,
+    "modelagem.laje": "Clique dentro de um vazio fechado por vigas e confirme (Enter); depois clique onde vai o título. "
+                      "Fora de vazio, desenhe o contorno por cliques (C fecha). " + ESC,
+    "modelagem.abertura": "Clique os cantos da abertura (C fecha o contorno) ou escolha a forma na barra da planta. " + ESC,
+    "modelagem.furos": "Clique na viga, no centro do furo; a janela pede as medidas e a altura (H). " + ESC,
+    "modelagem.inserir_eixo": "Clique o início e o fim do eixo; o nome segue o último. " + ESC,
+    "desenho.linha": "Clique os pontos das linhas de construção (encadeadas); U desfaz o último segmento; Enter ou "
+                     "botão direito conclui e volta ao Selecionar. " + ESC,
+    "desenho.polilinha": "Clique os vértices; clicar no primeiro fecha; U desfaz o último; Enter ou botão direito "
+                         "conclui e volta ao Selecionar. " + ESC,
+    "ferramentas.medir": "Clique os dois pontos; a distância, DX, DY e o ângulo aparecem junto ao cursor. " + ESC,
+    "ver.plotagem": "Mostra a planta como sai impressa: fundo branco, sem grade, linhas e textos na cor das penas. "
+                    "Ctrl+P de novo volta ao normal.",
+    "ver.lado_a_lado": "Escolha as janelas do modelador lado a lado (planta, 3D, elevação). Dois cliques no vazio da "
+                       "planta também trocam: planta e 3D, mais a elevação, só a planta.",
+}
+# formas, textos e símbolos da aba Desenho: as frases de FORMAS_DESENHO e ANOTACOES_DESENHO da janela principal
+# (as mesmas da barra de estado), passadas como `extras`
+
+
+def dica(comando, extras: dict[str, str] | None = None) -> str:
+    """A dica do comando: a escrita para ele, a das anotações (`extras`) ou a geral pelo tipo."""
+    texto = DICAS.get(comando.id) or (extras or {}).get(comando.id)
+    if texto:
+        return texto
+    onde = f" (em {comando.caminho})" if getattr(comando, "caminho", "") else ""
+    if comando.id.startswith("etapa."):
+        return f"Vai para a etapa {comando.rotulo}: a ribbon mostra as abas dela."
+    if any(p in comando.id for p in ("processar", "dimensionar", "detalhar", "regerar", "verificar")):
+        return f"Executa {comando.rotulo.lower()}{onde} no edifício aberto; o andamento e os avisos aparecem na barra " \
+               "de estado e em Ocorrências."
+    return f"Abre {comando.rotulo}{onde}: preencha ou confira os campos e confirme com OK (Esc ou Cancelar fecha sem " \
+           "mudar nada)."

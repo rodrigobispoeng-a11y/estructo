@@ -65,6 +65,12 @@ from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto, atributos_do_projeto
 from estructo_ui.ribbon import ABAS, COMANDO_MODIFICAR, CONTEXTO_DO_COMANDO, ETAPAS, Ribbon, etapa
 
+# capturas da barra de estado (pedido de 11/11/2026): ícone e nome completo de cada modo
+ICONES_CAPTURA = {"Ponto": "snap_ponto", "Extrem.": "snap_extremo", "Interseção": "snap_intersecao",
+                  "Perpend.": "snap_perpendicular", "Ortog.": "ortogonal", "No eixo": "snap_eixo"}
+NOMES_CAPTURA = {"Ponto": "Ponto", "Extrem.": "Extremidade", "Interseção": "Interseção", "Perpend.": "Perpendicular",
+                 "Ortog.": "Ortogonal (F8)", "No eixo": "No eixo"}
+LINHAS_DICA = 3                     # altura da dica na barra de comando (pedido de 11/11/2026)
 # J.3g: formas temporárias da aba Desenho (comando da planta → nome na barra de estado)
 FORMAS_DESENHO = {"polilinha": ("Polilinha", "clique os vértices; clicar no primeiro fecha (Esc encerra)"),
                   "retangulo": ("Retângulo", "clique dois cantos opostos (ou digite @dx;dy)"),
@@ -262,6 +268,7 @@ class JanelaPrincipal(QMainWindow):
         self.setMenuWidget(topo)
         self.ribbon.currentChanged.connect(self._ao_trocar_aba)
         self.registro = RegistroComandos(self.configuracoes, self)
+        self.registro.iniciado.connect(self.mostrar_dica)        # 11/11/2026: nome e dica na barra de comando
         self.preferencias = pref.ler(self.configuracoes)
         self.temporizador_recuperacao = QTimer(self)
         self.temporizador_recuperacao.setObjectName("temporizadorRecuperacao")
@@ -518,15 +525,55 @@ class JanelaPrincipal(QMainWindow):
         self.estado_navegacao = QLabel("")
         self.estado_navegacao.setObjectName("estadoNavegacao")
         barra.addWidget(self.estado_navegacao, 1)
+        # barra de comando (pedido de 11/11/2026): a linha de comando e, ao lado, o nome do comando chamado (botão,
+        # atalho ou digitado) com a dica de como ele funciona, em até três linhas
+        self.barra_comando = QToolBar("Barra de comando", self)
+        self.barra_comando.setObjectName("barraComando")
+        self.barra_comando.setMovable(False)
+        self.barra_comando.setFloatable(False)
+        painel = QWidget()
+        linha_cmd = QHBoxLayout(painel)
+        linha_cmd.setContentsMargins(6, 2, 6, 2)
+        coluna_cmd = QVBoxLayout()
+        coluna_cmd.setSpacing(1)
         rotulo_comando = QLabel("Comando:")
-        # permanentes: a mensagem temporária da barra não esconde a linha de comando do editor
-        barra.addPermanentWidget(rotulo_comando)
+        coluna_cmd.addWidget(rotulo_comando)
         self.linha_comando = QLineEdit()
         self.linha_comando.setObjectName("linhaComando")
         self.linha_comando.setPlaceholderText("digite um comando")
-        self.linha_comando.setMinimumWidth(160)
+        self.linha_comando.setMinimumWidth(200)
+        self.linha_comando.setMaximumWidth(280)
         self.linha_comando.returnPressed.connect(self.executar_linha)        # J.2d: M+Enter, CO, P, V…
-        barra.addPermanentWidget(self.linha_comando, 1)
+        # Pedido de 11/11/2026: lista suspensa com os comandos que começam pelo digitado; o acelerador vem primeiro
+        self.modelo_sugestoes = QStandardItemModel(self)
+        self.completador_comando = QCompleter(self.modelo_sugestoes, self)
+        self.completador_comando.setCompletionMode(QCompleter.CompletionMode.UnfilteredPopupCompletion)
+        self.completador_comando.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self.completador_comando.setMaxVisibleItems(10)
+        self.completador_comando.setWidget(self.linha_comando)
+        self.completador_comando.popup().setMinimumWidth(460)
+        self.completador_comando.activated[QModelIndex].connect(self._executar_sugestao)
+        self.linha_comando.textChanged.connect(self._atualizar_sugestoes)
+        coluna_cmd.addWidget(self.linha_comando)
+        linha_cmd.addLayout(coluna_cmd)
+        coluna_dica = QVBoxLayout()
+        coluna_dica.setSpacing(1)
+        self.nome_comando = QLabel("")
+        self.nome_comando.setObjectName("nomeComando")
+        self.nome_comando.setStyleSheet("font-weight:600;")
+        coluna_dica.addWidget(self.nome_comando)
+        self.dica_comando = QLabel("Digite um comando (M, CO, P, V, LA…) ou use um botão: a dica de como ele funciona "
+                                   "aparece aqui.")
+        self.dica_comando.setObjectName("dicaComando")
+        self.dica_comando.setWordWrap(True)
+        self.dica_comando.setStyleSheet(f"color:{CORES.texto_secundario};")
+        altura = self.dica_comando.fontMetrics().lineSpacing()
+        self.dica_comando.setFixedHeight(altura * LINHAS_DICA + 2)           # até três linhas, altura fixa
+        self.dica_comando.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        coluna_dica.addWidget(self.dica_comando)
+        linha_cmd.addLayout(coluna_dica, 1)
+        self.barra_comando.addWidget(painel)
+        self.addToolBar(Qt.ToolBarArea.BottomToolBarArea, self.barra_comando)
         self.coordenadas = QLabel("X = —   Y = —   Z = —")
         self.coordenadas.setObjectName("coordenadas")
         barra.addPermanentWidget(self.coordenadas)
@@ -551,26 +598,57 @@ class JanelaPrincipal(QMainWindow):
         for sinal in (modelo.rowsInserted, modelo.rowsRemoved, modelo.modelReset):
             sinal.connect(lambda *_: self._atualizar_botao_ocorrencias())
         self._atualizar_botao_ocorrencias()
-        self.capturas: dict[str, QCheckBox] = {}
+        # pedido de 11/11/2026: botões pequenos com ícone (ícones próprios) no lugar das caixas de marcar; a lista
+        # suspensa ao lado tem os mesmos modos com ícone e nome; a grade das plantas também ganhou botão
+        self.capturas: dict[str, QToolButton] = {}
         for nome, marcado in (("Ponto", True), ("Extrem.", True), ("Interseção", True),
                               ("Perpend.", False), ("Ortog.", False), ("No eixo", True)):
-            caixa = QCheckBox(nome)
+            caixa = self._botao_de_estado(ICONES_CAPTURA[nome], f"{NOMES_CAPTURA[nome]} (captura)")
+            caixa.setObjectName(f"captura_{ICONES_CAPTURA[nome]}")
             caixa.setChecked(marcado)
             barra.addPermanentWidget(caixa)
             self.capturas[nome] = caixa
+        self.botao_lista_capturas = QToolButton()
+        self.botao_lista_capturas.setObjectName("listaCapturas")
+        self.botao_lista_capturas.setArrowType(Qt.ArrowType.UpArrow)
+        self.botao_lista_capturas.setAutoRaise(True)
+        self.botao_lista_capturas.setToolTip("Modos de captura")
+        self.botao_lista_capturas.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        barra.addPermanentWidget(self.botao_lista_capturas)
+        self.botao_grade = self._botao_de_estado("grade", "Grade da planta")
+        self.botao_grade.setObjectName("botaoGrade")
+        self.botao_grade.setChecked(True)
+        self.botao_grade.toggled.connect(self._grade_nas_plantas)
+        barra.addPermanentWidget(self.botao_grade)
         barra.addPermanentWidget(self.botao_ocorrencias)   # no canto direito, como os avisos do Revit
-        self._estado_de_editor = [rotulo_comando, self.linha_comando, self.coordenadas, rotulo_capturas,
-                                  *self.capturas.values()]
+        self._estado_de_editor = [self.barra_comando, self.coordenadas, rotulo_capturas, self.botao_lista_capturas,
+                                  self.botao_grade, *self.capturas.values()]
         self._montar_filtro_selecao()
         self.menu_capturas = QMenu("Modos de captura", self)
         self.menu_capturas.setObjectName("menuCapturas")
         for nome, caixa in self.capturas.items():   # o menu e as caixas da barra de estado são o mesmo estado
-            acao = self.menu_capturas.addAction(nome)
+            acao = self.menu_capturas.addAction(icone(ICONES_CAPTURA[nome]), NOMES_CAPTURA[nome])
             acao.setCheckable(True)
             acao.setChecked(caixa.isChecked())
             acao.toggled.connect(caixa.setChecked)
             caixa.toggled.connect(acao.setChecked)
             caixa.toggled.connect(lambda _c: self._snaps_nas_plantas())
+        self.botao_lista_capturas.setMenu(self.menu_capturas)
+
+    @staticmethod
+    def _botao_de_estado(nome_icone: str, dica: str) -> QToolButton:
+        b = QToolButton()
+        b.setIcon(icone(nome_icone))
+        b.setIconSize(QSize(16, 16))
+        b.setCheckable(True)
+        b.setAutoRaise(True)
+        b.setToolTip(dica)
+        b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        return b
+
+    def _grade_nas_plantas(self, ligada: bool) -> None:
+        for planta in self._plantas():
+            planta.botao_grade.setChecked(ligada)
 
     # --- layout (B.3) --------------------------------------------------------------------
     def paineis_inferiores(self) -> list[QDockWidget]:
@@ -690,6 +768,35 @@ class JanelaPrincipal(QMainWindow):
                 for vista in list(aba.vistas3d.values()) + list(aba.plantas.values()):
                     vista.selecionar(self._selecao_3d)
         self.statusBar().showMessage(f"Vistas lado a lado: {arranjo}", 3000)
+
+    def alternar_plotagem(self) -> bool:
+        """Ctrl+P (pedido de 11/11/2026): liga ou desliga a visualização de plotagem nas plantas do editor aberto (e
+        nas que abrirem depois). Penas da tabela padrão ou do arquivo escolhido em Preferências (`plotagem/penas`).
+        Devolve se ficou ligada."""
+        from estructo.desenho import penas as pn
+        self.plotagem_ligada = not getattr(self, "plotagem_ligada", False)
+        tabela = None
+        if self.plotagem_ligada:
+            arquivo = str(self.configuracoes.value("plotagem/penas", "") or "")
+            try:
+                tabela = pn.abrir(arquivo or None)
+            except (OSError, pn.ArquivoPenasInvalido) as erro:
+                self.statusBar().showMessage(f"Penas de plotagem: {erro}; usando a tabela padrão", 6000)
+                tabela = pn.padrao()
+        self._penas_plotagem = tabela
+        for planta in self._todas_as_plantas():
+            planta.definir_plotagem(self.plotagem_ligada, tabela)
+        self.statusBar().showMessage("Visualização de plotagem " + ("ligada (Ctrl+P desliga)" if self.plotagem_ligada
+                                                                  else "desligada"), 4000)
+        return self.plotagem_ligada
+
+    def _todas_as_plantas(self) -> list:
+        plantas = []
+        for i in range(1, self.abas_centrais.count()):
+            aba = self.abas_centrais.widget(i)
+            if isinstance(aba, EditorEmConstrucao):
+                plantas += [p for p in aba.plantas.values() if shiboken6.isValid(p)]
+        return plantas
 
     def menu_arranjo(self) -> QMenu:
         from estructo.vistas import ARRANJOS_MODELADOR
@@ -811,6 +918,11 @@ class JanelaPrincipal(QMainWindow):
 
     def _ligar_planta(self, planta) -> None:
         self._seletor_de_pavimento_na_barra(planta)
+        planta.botao_grade.setChecked(self.botao_grade.isChecked())   # a grade segue o botão da barra de estado
+        planta.medidaFeita.connect(lambda m, p=planta: self.statusBar().showMessage(
+            f"Distância medida: {p._formatar_coordenada(m)} {unidade_de_apresentacao('coordenada')}", 15000))
+        if getattr(self, "plotagem_ligada", False):          # planta nova (troca de arranjo) segue o Ctrl+P
+            planta.definir_plotagem(True, self._penas_plotagem)
         QTimer.singleShot(0, self._atualizar_marcadores)   # J.6: o 3D do mesmo arranjo nasce logo depois da planta
         planta.definir_snaps(self._snaps_das_capturas())
         planta.cursorMudou.connect(lambda texto: self.coordenadas.setText(texto or "X = —   Y = —   Z = —"))
@@ -824,7 +936,9 @@ class JanelaPrincipal(QMainWindow):
         planta.corteEditado.connect(self._editar_corte)
         planta.espelharPedido.connect(lambda a, b, p=planta: self._espelhar(p, a, b))
         planta.rodarPedido.connect(lambda c, ang, p=planta: self._rodar(p, c, ang))
-        planta.desenhoPedido.connect(lambda tipo, estilo, pontos, p=planta: self._criar_desenho(p, tipo, estilo, pontos))
+        # 11/11/2026: criado o texto, símbolo ou furo, volta ao Selecionar; cancelado ou recusado, segue no comando
+        planta.desenhoPedido.connect(lambda tipo, estilo, pontos, p=planta: self._criar_desenho(p, tipo, estilo, pontos)
+                                     and p.ativar_selecionar())
         planta.verticeMovido.connect(lambda ident, k, ponto, p=planta: self._mover_vertice(p, ident, k, ponto))
         planta.fonte_lancamento = self._opcoes_do_lancamento
         planta.moverPedido.connect(lambda a, b, p=planta: self._mover(p, a, b))
@@ -1952,7 +2066,9 @@ class JanelaPrincipal(QMainWindow):
         if planta is None or not planta.iniciar_mover():
             self.statusBar().showMessage("Selecione na planta o que mover", 4000)
             return False
-        self.statusBar().showMessage("Mover: clique o ponto base e o destino (x;y digitado vale; Esc cancela)", 6000)
+        self.mostrar_dica("editar.mover", "O elemento acompanha o mouse: clique a posição final (ou digite x;y e "
+                          "Enter). F + Enter: o elemento volta ao lugar e você clica o ponto inicial e o final, e ele "
+                          "anda na direção e pela distância da reta entre os dois. Esc cancela.")
         return True
 
     def estender_selecao(self) -> bool:
@@ -2561,6 +2677,12 @@ class JanelaPrincipal(QMainWindow):
         self.linha_comando.clear()
         if not texto:
             return False
+        planta = self._planta_de_trabalho()
+        if texto.upper() == "F" and planta is not None and planta.mover_por_dois_pontos():   # 11/11/2026: F+Enter
+            self.mostrar_dica("editar.mover", "Mover: clique o ponto inicial e depois o final; a seleção anda pela "
+                              "reta entre os dois (distância digitada vale). Esc cancela.")
+            planta.canvas.setFocus()
+            return True
         alvo = ABREVIATURAS.get(texto.upper())
         if alvo is None:
             alvo = next((c.id for c in self.registro.todos()
@@ -2573,6 +2695,51 @@ class JanelaPrincipal(QMainWindow):
         if planta is not None:
             planta.canvas.setFocus()
         return True
+
+    def dicas_extras(self) -> dict[str, str]:
+        """Dicas das formas e anotações da aba Desenho: as frases que a barra de estado já usava."""
+        extras = {f"desenho.{k}": d for k, (_n, d) in FORMAS_DESENHO.items()}
+        ids = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos"}
+        extras.update({ids.get(k, f"desenho.{k}"): d for k, (_n, d) in ANOTACOES_DESENHO.items()})
+        return {k: d[0].upper() + d[1:] + ("" if d.endswith((".", ")")) else ".") for k, d in extras.items()}
+
+    def mostrar_dica(self, id_comando: str, texto: str | None = None) -> None:
+        """Barra de comando: nome do comando (com o atalho) e a dica dele; `texto` troca a dica pelo passo atual."""
+        from estructo_ui.dicas_comandos import dica
+        try:
+            comando = self.registro.obter(id_comando)
+        except KeyError:
+            return
+        atalho = self.registro.atalho(comando.id)
+        self.nome_comando.setText(comando.rotulo + (f"  ({atalho})" if atalho else ""))
+        if texto is not None and ":" in texto.split(" ")[0]:
+            texto = texto.split(":", 1)[1].strip()        # "Mover: clique…" → só a dica (o nome já está ao lado)
+        self.dica_comando.setText(texto or dica(comando, self.dicas_extras()))
+
+    def _atualizar_sugestoes(self, texto: str) -> None:
+        """Lista suspensa da linha de comando: refaz a lista a cada letra; vazia, fecha."""
+        popup = self.completador_comando.popup()
+        planta = self._planta_de_trabalho()
+        if texto.strip().upper() == "F" and planta is not None and getattr(planta, "mover_flutuante", False):
+            popup.hide()                                       # F+Enter do Mover: não é comando novo
+            return
+        self.modelo_sugestoes.clear()
+        for comando, rotulo in self.registro.sugestoes(texto):
+            item = QStandardItem(icone(comando.icone), rotulo)
+            item.setData(comando.id, Qt.ItemDataRole.UserRole)
+            item.setEditable(False)
+            self.modelo_sugestoes.appendRow(item)
+        if self.modelo_sugestoes.rowCount() == 0:
+            popup.hide()
+            return
+        self.completador_comando.complete()
+        popup.setCurrentIndex(self.completador_comando.completionModel().index(0, 0))   # Enter direto: o acelerador
+
+    def _executar_sugestao(self, indice: QModelIndex) -> None:
+        ident = indice.data(Qt.ItemDataRole.UserRole)
+        self.linha_comando.clear()
+        if ident:
+            self.executar_linha(ident)
 
     def _letra_para_linha(self, letra: str) -> None:
         self.linha_comando.setText(self.linha_comando.text() + letra)
@@ -3099,6 +3266,8 @@ class JanelaPrincipal(QMainWindow):
             editor.elementoClicado.connect(self._ao_clicar_no_3d)
             editor.comandoModelo.connect(self.comando_da_barra_3d)
             editor.propriedadesPedidas.connect(lambda _i: self._mostrar_propriedades())   # dois cliques no elemento
+            # o editor refaz as janelas: fora do evento de dois cliques da planta que vai ser apagada
+            editor.arranjoPedido.connect(lambda a: QTimer.singleShot(0, lambda: self.definir_arranjo(a)))
             editor.abrirEmJanela.connect(self.abrir_vista3d_em_janela)
             editor.pedirEstilos.connect(self.editar_estilos_3d)
             editor.plantaCriada.connect(self._ligar_planta)
@@ -3631,6 +3800,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("modelagem.padrao_titulos", self.editar_padroes_titulo)
         r.definir_acao("ver.tema", self.trocar_tema)                                   # D.2M
         r.definir_acao("ver.lado_a_lado", self._mostrar_menu_arranjo)
+        r.definir_acao("ver.plotagem", self.alternar_plotagem)
         r.definir_acao("ver.parametros", self.editar_parametros_visualizacao)
         r.definir_acao("modelo.parametros_visualizacao", self.editar_parametros_visualizacao)
         r.definir_acao("projeto.materiais", self.editar_materiais)

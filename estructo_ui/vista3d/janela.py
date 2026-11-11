@@ -23,6 +23,7 @@ class JanelaVista3D(QWidget):
         self.vista = Vista3D(self, fundo_escuro)
         self.vista.acao_em_janela.setVisible(False)     # já está numa janela própria
         self.vista.separador_em_janela.setVisible(False)
+        self.vista.acao_menu_em_janela.setVisible(False)
         coluna.addWidget(self.vista)
         self.edificio = edificio
         self.setWindowTitle(f"Estructo • 3D • {edificio.nome}")

@@ -9,8 +9,12 @@ from estructo_ui.vista3d.widget import Vista3D
 from tools.exemplo_3d import edificio_exemplo
 
 ESPERADOS = ("editar.desfazer", "editar.refazer", "editar.apagar", "editar.mover", "editar.copiar", "editar.espelhar",
-             "ocultar", "isolar", "mostrar_tudo", "transparencia", "cor", "plano_corte", "caixa_corte", "medir",
-             "enquadrar")
+             "vista", "visibilidade", "corte", "medir", "enquadrar")
+GRUPOS = ("vista", "visibilidade", "corte", "medir")     # pedido de 11/11/2026: um botão por grupo, com a lista
+
+
+def _acao(vista, grupo, texto):
+    return next(a for a in vista.botoes_flutuantes[grupo].menu().actions() if a.text() == texto)
 
 
 @pytest.fixture
@@ -50,25 +54,48 @@ def test_comandos_do_modelo_saem_pelo_sinal(vista, qtbot):
     assert pedidos == list(ESPERADOS[:6])
 
 
-def test_botoes_da_vista_usam_as_acoes_dos_menus(vista):
+def test_grupos_abrem_a_lista_com_as_acoes_dos_menus(vista):
+    """11/11/2026: a barra de cima sai; cada grupo da vista é um botão que abre a lista (as mesmas ações)."""
+    from PySide6.QtWidgets import QToolButton
+    assert not vista.barra.isVisible()
+    for g in GRUPOS:
+        b = vista.botoes_flutuantes[g]
+        assert b.menu() is not None and b.popupMode() == QToolButton.ToolButtonPopupMode.InstantPopup
+    assert [a.text() for a in vista.botoes_flutuantes["medir"].menu().actions() if a.text()][:4] == [
+        "Distância", "Ponto único", "Ângulo", "Inclinação"]
+    vis = [a.text() for a in vista.botoes_flutuantes["visibilidade"].menu().actions() if a.text()]
+    assert vis[:4] == ["Ocultar", "Isolar", "Mostrar tudo", "Transparência"] and "Estilos de visualização…" in vis
     pilar = vista.cena.edificio.pilares[0].id
     vista.selecionar([pilar])
-    vista.botoes_flutuantes["ocultar"].click()
+    _acao(vista, "visibilidade", "Ocultar").trigger()
     assert pilar in vista.cena.escondidos()
-    vista.botoes_flutuantes["mostrar_tudo"].click()
+    _acao(vista, "visibilidade", "Mostrar tudo").trigger()
     assert pilar not in vista.cena.escondidos()
-    b = vista.botoes_flutuantes["plano_corte"]
-    b.click()
-    assert vista.planos["Z"].isChecked() and b.isChecked()
-    b.click()
+    _acao(vista, "corte", "Plano de corte em Z").trigger()
+    assert vista.planos["Z"].isChecked()
+    _acao(vista, "corte", "Plano de corte em Z").trigger()
     assert not vista.planos["Z"].isChecked()
-    vista.botoes_flutuantes["caixa_corte"].click()
+    _acao(vista, "corte", "Caixa de corte").trigger()
     assert vista.caixa_corte.isChecked()
-    vista.botoes_flutuantes["caixa_corte"].click()
-    vista.botoes_flutuantes["medir"].click()
+    _acao(vista, "corte", "Caixa de corte").trigger()
+    _acao(vista, "medir", "Distância").trigger()
     assert vista.modo_medicao == "Distância"
-    vista.botoes_flutuantes["medir"].click()
+    _acao(vista, "medir", "Distância").trigger()
     assert vista.modo_medicao is None
+    # Vista: modo de exibição (sincronizado com o combo de antes) e projeção
+    _acao(vista, "vista", "Pavimento isolado").trigger()
+    assert vista.modo.currentData() == "isolado"
+    vista.modo.setCurrentIndex(vista.modo.findData("edificio"))
+    assert _acao(vista, "vista", "Edifício inteiro").isChecked()
+    _acao(vista, "vista", "Projeção ortogonal").trigger()
+    assert vista.renderer.camera().ortogonal and vista.ortogonal.isChecked()
+    vista.ortogonal.setChecked(False)
+    assert not _acao(vista, "vista", "Projeção ortogonal").isChecked()
+    escolhas = []
+    sub = vista.adicionar_opcoes_da_janela("Lado", [("Frente", "frente"), ("Fundos", "fundos")], "frente",
+                                           escolhas.append)
+    next(a for a in sub.actions() if a.text() == "Fundos").trigger()
+    assert escolhas == ["fundos"]
 
 
 def test_apagar_pela_barra_apaga_a_selecao(qtbot):

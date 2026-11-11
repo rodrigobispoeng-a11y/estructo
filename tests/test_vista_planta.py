@@ -183,14 +183,18 @@ def test_snaps_e_medir_com_distancia_digitada(planta, qtbot):
     assert v.digitar("300")                                   # cm na tela (10/11/2026): 3 m
     assert pontos[-1] == pytest.approx((3.0, 0.0)) and v.medida == pytest.approx(3.0) and v.base is None
     assert "medida: 300,0 cm" in v.texto_cursor
+    assert v.comando is None and not v.botao_medir.isChecked()   # medida feita: volta ao Selecionar (11/11/2026)
     # relativo e polar a partir de uma base nova
+    v.botao_medir.setChecked(True)
     v.ponto_escolhido((1.0, 1.0))
     assert v.digitar("@200;50")
     assert pontos[-1] == pytest.approx((3.0, 1.5)) and v.medida == pytest.approx(math.hypot(2, 0.5))
+    v.botao_medir.setChecked(True)
     v.ponto_escolhido((0.0, 0.0))
     assert v.digitar("200<90") and pontos[-1] == pytest.approx((0.0, 2.0))
     assert not v.digitar("abc")
     # ortogonal (F8) a partir da base: o cursor anda só em x ou y
+    v.botao_medir.setChecked(True)
     v.ponto_escolhido((1.0, 1.0))
     with qtbot.waitSignal(v.snapsMudaram) as sinal:
         qtbot.keyClick(v.canvas, Qt.Key.Key_F8)
@@ -546,7 +550,9 @@ def test_corte_rebatido_desenhado_na_planta(qtbot):
     secoes = [i for i in planta.cena.items() if i.data(1) == "corte"]
     assert secoes                                         # só a seção: sem linha nem título no corte local
     assert not [i for i in planta.cena.items() if i.data(1) in ("linha_corte", "titulo_corte")]
+    assert planta.comando is None and not planta.botao_corte.isChecked()   # volta ao Selecionar (11/11/2026)
     # o segundo corte ganha a letra seguinte
+    planta.botao_corte.setChecked(True)
     planta.ponto_escolhido((0.0, 1.0))
     planta.ponto_escolhido((4.0, 1.0))
     assert [c.titulo for c in tipo.cortes] == ["A", "B"]

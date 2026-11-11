@@ -498,6 +498,7 @@ class VistaPlanta(QWidget):
         self.ponto_cursor: tuple[float, float] | None = None
         self.cursor_na_planta = False      # o mouse está sobre a planta (o Mover flutuante prende a seleção nele)
         self.cadeia_cota = None            # cota contínua: (último ponto, posição da linha, orientação)
+        self.cadeia_cota_id = ""           # J.15g1: identificador gravado nos elos da cota contínua em andamento
         self.medida: float | None = None
         self.grade_ligada = True
         self.sistema_local = False               # ortogonal no ângulo do usuário (senão 0° e 90°)
@@ -2105,6 +2106,11 @@ class VistaPlanta(QWidget):
         viga = next((v for v in pav.vigas if v.id == ident), None)
         if viga is not None:
             return ident, [tuple(p) for p in viga.pontos]
+        cota = next((d for d in getattr(pav, "desenhos", ()) if d.id == ident and d.tipo.startswith("Cota ")), None)
+        if cota is not None:                             # J.15g2: pontos medidos (onde estão agora) e a posição
+            from estructo.desenho import cotas as ct
+            mapa = self.mapa_de_ancoras() if any(cota.ancoras) else {}
+            return ident, [tuple(p) for p in ct.pontos_da_cota(cota, mapa)[0]]
         seta = next((d for d in getattr(pav, "desenhos", ()) if d.id == ident and d.tipo in DESENHOS_COM_GRIP), None)
         if seta is not None:                             # pedido de 10/11/2026 04h59: início e ponta da seta (e chamadas)
             return ident, [tuple(p) for p in seta.pontos]
@@ -2171,6 +2177,12 @@ class VistaPlanta(QWidget):
             {x.id for x in self.edificio.eixos}
         if ident not in abertos:
             caminho.closeSubpath()                        # pilar: seção fechada
+        cota = next((d for p in self.edificio.pavimentos for d in getattr(p, "desenhos", ())
+                     if d.id == ident and d.tipo.startswith("Cota ")), None)
+        if cota is not None:                              # J.15g2: a prévia é a própria cota com o ponto novo
+            g = self.geometria_da_cota(cota.tipo, novos, cota.orientacao)
+            if g is not None:
+                caminho = self._caminho_da_cota(g)[0]
         self.previa.setPath(caminho)
         self.previa.setVisible(True)
         self.grips_vertice[k].setPos(*ponto)
@@ -2863,6 +2875,7 @@ class VistaPlanta(QWidget):
                     self.base = None
                 else:
                     antes = len(self._desenhos_do_pavimento())
+                    self.cadeia_cota_id = ""            # primeiro elo: cadeia nova
                     self.desenhoPedido.emit("Cota linear", orientacao, pontos)
                     if len(self._desenhos_do_pavimento()) > antes:
                         self.cadeia_cota = (pontos[1], pontos[2], orientacao)

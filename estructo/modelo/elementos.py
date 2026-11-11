@@ -298,6 +298,7 @@ class DesenhoPlanta:
     # medida; "<>" dentro do texto é trocado pela medida (como nos CADs)
     orientacao: str = ""
     ancoras: list[str] = field(default_factory=list)   # cota paramétrica: "<id>|<vértice>" por ponto medido; "" = solto
+    cadeia: str = ""   # J.15g1 (11/11/2026 00h04): elos da mesma cota contínua; o cadeado troca a cadeia inteira
     revisao: int = 0
 
 

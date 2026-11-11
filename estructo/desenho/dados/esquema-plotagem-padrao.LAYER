@@ -1,0 +1,2261 @@
+{
+ "formato": "estructo-esquema-plotagem",
+ "versao": 1,
+ "descricao": "Esquema de plotagem padrão do Estructo (J.14): partes de cada objeto nos estados modelador, verificação e fôrmas, e a conversão nível → pena impressa do estado fôrmas. Hipótese inicial (DUVIDAS D-64); cada edifício sobrepõe o que mudar.",
+ "partes": {
+  "Pilar": {
+   "contorno": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 2
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 2
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 1,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 2
+    }
+   },
+   "preenchimento": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 8,
+     "hachura_nivel": 8,
+     "hachura_transparencia": 40,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 8,
+     "hachura_nivel": 8,
+     "hachura_transparencia": 40,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": false,
+     "nivel": 1,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "hachura_continua": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "morre": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Tracejada",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Tracejada",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Tracejada",
+     "espessura_px": 1
+    }
+   },
+   "titulo": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "dimensao": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 5,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 5,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   }
+  },
+  "Viga": {
+   "face": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 2
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 2
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 2,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 2
+    }
+   },
+   "preenchimento": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 252,
+     "hachura_nivel": 252,
+     "hachura_transparencia": 30,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 252,
+     "hachura_nivel": 252,
+     "hachura_transparencia": 30,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": false,
+     "nivel": 2,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "eixo": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Traço-ponto",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Traço-ponto",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": false,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Traço-ponto",
+     "espessura_px": 1
+    }
+   },
+   "no": {
+    "modelador": {
+     "visivel": false,
+     "nivel": 2,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 2,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": false,
+     "nivel": 2,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "apoio": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 2,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 2,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": false,
+     "nivel": 2,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "titulo": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "dimensao": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   }
+  },
+  "Laje": {
+   "contorno": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "preenchimento": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 254,
+     "hachura_nivel": 254,
+     "hachura_transparencia": 80,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 254,
+     "hachura_nivel": 254,
+     "hachura_transparencia": 80,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": false,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "titulo": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "dimensao": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   }
+  },
+  "Abertura": {
+   "contorno": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 5,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 5,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "diagonais": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 5,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 5,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 6,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   }
+  },
+  "Bordo": {
+   "linha": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 1,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 1,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 2,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   }
+  },
+  "Furo de viga": {
+   "quadro": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "titulo": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 1,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 1,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   }
+  },
+  "Vizinho": {
+   "linha": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 250,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Tracejada",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 250,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Tracejada",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 9,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Tracejada",
+     "espessura_px": 1
+    }
+   }
+  },
+  "Eixo": {
+   "linha": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Traço-ponto",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Traço-ponto",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 5,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Traço-ponto",
+     "espessura_px": 1
+    }
+   },
+   "bolha": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 5,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "texto": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   }
+  },
+  "Corte": {
+   "linha": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 1,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Traço-ponto",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 1,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Traço-ponto",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 2,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Traço-ponto",
+     "espessura_px": 1
+    }
+   },
+   "texto": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 1,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 1,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   }
+  },
+  "Cota": {
+   "linha": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 6,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "simbolo": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 6,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "texto": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   }
+  },
+  "Texto": {
+   "texto": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   }
+  },
+  "Nota": {
+   "caixa": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 2,
+     "hachura_nivel": 2,
+     "hachura_transparencia": 55,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 2,
+     "hachura_nivel": 2,
+     "hachura_transparencia": 55,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": false,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "texto": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   }
+  },
+  "Nível": {
+   "simbolo": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "texto": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   }
+  },
+  "Inclinação": {
+   "seta": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "texto": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   }
+  },
+  "Título": {
+   "texto": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "linha": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 3,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   }
+  },
+  "Nuvem": {
+   "linha": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 1,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 1,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "texto": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 1,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 1,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   }
+  },
+  "Chamada": {
+   "linha": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "texto": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   }
+  },
+  "Tag": {
+   "forma": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   },
+   "texto": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 7,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": true,
+     "nivel": 4,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Contínua",
+     "espessura_px": 1
+    }
+   }
+  }
+ },
+ "conversao": {
+  "1": {
+   "cor": "#000000",
+   "espessura_mm": 0.5
+  },
+  "2": {
+   "cor": "#000000",
+   "espessura_mm": 0.35
+  },
+  "3": {
+   "cor": "#000000",
+   "espessura_mm": 0.25
+  },
+  "4": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "5": {
+   "cor": "#000000",
+   "espessura_mm": 0.13
+  },
+  "6": {
+   "cor": "#000000",
+   "espessura_mm": 0.09
+  },
+  "7": {
+   "cor": "#000000",
+   "espessura_mm": 0.25
+  },
+  "8": {
+   "cor": "#808080",
+   "espessura_mm": 0.13
+  },
+  "9": {
+   "cor": "#C0C0C0",
+   "espessura_mm": 0.09
+  },
+  "10": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "11": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "12": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "13": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "14": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "15": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "16": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "17": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "18": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "19": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "20": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "21": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "22": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "23": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "24": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "25": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "26": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "27": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "28": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "29": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "30": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "31": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "32": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "33": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "34": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "35": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "36": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "37": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "38": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "39": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "40": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "41": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "42": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "43": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "44": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "45": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "46": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "47": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "48": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "49": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "50": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "51": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "52": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "53": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "54": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "55": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "56": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "57": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "58": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "59": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "60": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "61": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "62": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "63": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "64": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "65": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "66": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "67": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "68": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "69": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "70": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "71": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "72": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "73": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "74": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "75": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "76": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "77": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "78": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "79": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "80": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "81": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "82": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "83": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "84": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "85": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "86": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "87": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "88": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "89": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "90": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "91": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "92": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "93": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "94": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "95": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "96": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "97": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "98": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "99": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "100": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "101": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "102": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "103": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "104": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "105": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "106": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "107": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "108": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "109": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "110": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "111": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "112": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "113": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "114": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "115": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "116": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "117": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "118": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "119": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "120": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "121": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "122": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "123": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "124": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "125": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "126": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "127": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "128": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "129": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "130": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "131": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "132": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "133": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "134": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "135": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "136": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "137": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "138": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "139": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "140": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "141": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "142": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "143": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "144": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "145": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "146": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "147": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "148": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "149": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "150": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "151": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "152": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "153": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "154": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "155": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "156": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "157": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "158": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "159": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "160": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "161": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "162": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "163": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "164": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "165": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "166": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "167": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "168": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "169": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "170": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "171": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "172": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "173": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "174": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "175": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "176": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "177": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "178": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "179": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "180": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "181": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "182": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "183": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "184": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "185": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "186": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "187": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "188": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "189": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "190": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "191": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "192": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "193": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "194": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "195": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "196": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "197": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "198": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "199": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "200": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "201": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "202": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "203": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "204": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "205": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "206": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "207": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "208": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "209": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "210": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "211": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "212": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "213": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "214": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "215": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "216": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "217": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "218": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "219": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "220": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "221": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "222": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "223": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "224": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "225": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "226": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "227": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "228": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "229": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "230": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "231": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "232": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "233": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "234": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "235": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "236": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "237": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "238": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "239": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "240": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "241": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "242": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "243": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "244": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "245": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "246": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "247": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "248": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "249": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  },
+  "250": {
+   "cor": "#333333",
+   "espessura_mm": 0.18
+  },
+  "251": {
+   "cor": "#505050",
+   "espessura_mm": 0.18
+  },
+  "252": {
+   "cor": "#696969",
+   "espessura_mm": 0.18
+  },
+  "253": {
+   "cor": "#828282",
+   "espessura_mm": 0.18
+  },
+  "254": {
+   "cor": "#BEBEBE",
+   "espessura_mm": 0.18
+  },
+  "255": {
+   "cor": "#000000",
+   "espessura_mm": 0.18
+  }
+ }
+}

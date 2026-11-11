@@ -945,6 +945,7 @@ class VistaPlanta(QWidget):
         self._arrasto_corte = None
         self.grips_corte = []
         self._arrasto_vertice = None
+        self._grip_pendente = None                      # o modelo pode ter mudado: o grip do clique-clique é largado
         self.grips_vertice = []
         self.itens_marcadores = []
         if figuras is None:
@@ -1939,6 +1940,8 @@ class VistaPlanta(QWidget):
 
     # --- seleção ---------------------------------------------------------------------------------
     def selecionar(self, ids) -> frozenset[str]:
+        if frozenset(ids) != self.selecao:
+            self.largar_grip_pendente()                 # outra seleção (árvore, 3D, painel): o grip pendente cai
         self.selecao = frozenset(ids)
         self._estilo_selecao()
         self._mostrar_grip()
@@ -2321,6 +2324,24 @@ class VistaPlanta(QWidget):
             return
         self._aplicar_grip(ident, k, vertices, ponto)
 
+    def largar_grip_pendente(self) -> None:
+        """Larga o grip do clique-clique (e a prévia dele)."""
+        if self._grip_pendente is not None:
+            self._grip_pendente = None
+            self.previa.setPath(QPainterPath())
+
+    def _grip_pendente_vale(self) -> bool:
+        """O grip pendente só vale enquanto o mesmo elemento continua o escolhido, com os mesmos vértices (a seleção
+        mudou pela árvore ou pelo 3D, um comando dividiu ou apagou, Ctrl+Z: o grip é largado e o clique é normal)."""
+        if self._grip_pendente is None:
+            return False
+        ident, _k, vertices = self._grip_pendente
+        atual = self.vertices_do_grip()
+        if atual is None or atual[0] != ident or [tuple(v) for v in atual[1]] != [tuple(v) for v in vertices]:
+            self.largar_grip_pendente()
+            return False
+        return True
+
     def concluir_grip_pendente(self, ponto) -> None:
         """J.15n: destino do grip do clique-clique (clique ou valor digitado)."""
         ident, k, vertices = self._grip_pendente
@@ -2690,7 +2711,7 @@ class VistaPlanta(QWidget):
     def mover_cursor(self, pos) -> None:
         self.cursor_na_planta = True
         self.ponto_cursor, self.ultimo_snap = self.resolver_ponto(pos)
-        if self._grip_pendente is not None and self.comando is None:
+        if self.comando is None and self._grip_pendente_vale():
             self._previa_do_grip(*self._grip_pendente, self.ponto_cursor)
         self._atualizar_marcador()
         self.atualizar_brilho(pos)
@@ -3002,7 +3023,7 @@ class VistaPlanta(QWidget):
             self.cursorMudou.emit(texto)
 
     def clique(self, pos, aditivo: bool = False) -> None:
-        if self.comando is None and self._grip_pendente is not None:   # J.15n: segundo clique do grip
+        if self.comando is None and self._grip_pendente_vale():   # J.15n: segundo clique do grip
             ponto, _snap = self.resolver_ponto(pos)
             self.concluir_grip_pendente(ponto)
             return
@@ -3257,12 +3278,14 @@ class VistaPlanta(QWidget):
 
     def digitar(self, texto: str) -> bool:
         """Entrada digitada (comprimentos na unidade da tela, ângulo em graus). Devolve se virou ponto."""
-        if self._grip_pendente is not None and texto.strip().lower().endswith("x"):
-            texto = texto.strip()[:-1]                  # J.15m: "2x" no grip de escala do texto = multiplicador 2
+        grip = self._grip_pendente if self.comando is None and self._grip_pendente_vale() else None
+        if (grip is not None and grip[1] == 2 and self._texto_do_grip(grip[0]) is not None
+                and texto.strip().lower().endswith("x")):
+            texto = texto.strip()[:-1]                  # J.15m: "2x" só no grip de escala do texto = multiplicador 2
         entrada = sn.ler_entrada(texto)
         self.entrada.clear()
         self.canvas.setFocus()
-        if entrada is not None and self.comando is None and self._grip_pendente is not None:
+        if entrada is not None and grip is not None:
             return self._digitar_no_grip(entrada)
         if entrada is None or self.comando is None:
             return False
@@ -3394,6 +3417,7 @@ class VistaPlanta(QWidget):
 
     def ativar_selecionar(self) -> None:
         """Botão Selecionar (e Esc): sai do comando ativo."""
+        self.largar_grip_pendente()
         self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None
         self.mover_flutuante = False
         self.cadeia_cota = None
@@ -4107,7 +4131,8 @@ class VistaPlanta(QWidget):
     def limpar_linhas_temporarias(self) -> None:
         if self.linhas_temporarias or self.pontos_temporarios or self.curvas_temporarias:
             self.linhas_temporarias, self.pontos_temporarios, self.curvas_temporarias = [], [], []
-            self.linha_escolhida, self._grip_pendente = None, None
+            self.linha_escolhida = None
+            self.largar_grip_pendente()
             for item in [i for i in self.cena.items() if i.data(1) == "linha_temporaria"]:
                 self.cena.removeItem(item)
             if getattr(self, "grips_vertice", None):

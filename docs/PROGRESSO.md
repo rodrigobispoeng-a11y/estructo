@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — Revisão do lote J.15k–J.15o, J.15l2, J.15l3, J.14c, J.14d
+
+- B1 (J.15n): o grip do clique-clique é largado quando a seleção muda, no redesenho (modelo mudado, Ctrl+Z), ao
+  voltar ao Selecionar e quando os vértices do elemento já não são os do clique; o clique seguinte é comum. "2x" só
+  vale no grip de escala do texto. Testes novos em `tests/test_pedidos_j15.py`.
+- B (J.15l3): o primeiro clique do Ajustar face usa a mesma regra do brilho (a viga mais perto, até meia largura +
+  10 cm do eixo); antes brilhava uma face que o clique recusava.
+- J.15k: o snap fica desligado no Ajustar face e no Viga × viga, para a parte que brilha ser a do clique.
+- Tolerância de 1° e cruzamento pelas linhas de inserção registrados em DUVIDAS D-68.
+- Pendências menores: J.15o pede "clique + Enter" no ROADMAP e ficou em dois cliques; lajes com `vigas_contorno` não
+  são reajustadas quando a ponta anda; cor 256 na definição da layer precisa de regra no gravador de DXF.
+
 ## 11/11/2026 — J.14d arquivo de configuração do DWG
 
 - `estructo/desenho/config_dwg.py` (sem Qt): para cada parte de cada objeto, layer, cor ACI (1–255, 256 = BYLAYER),

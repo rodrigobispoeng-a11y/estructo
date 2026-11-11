@@ -940,6 +940,52 @@ def test_grips_da_linha_de_construcao(qtbot):
     assert planta.linha_escolhida is None and not planta.grips_vertice
 
 
+
+def _grip_pendente_na_ponta_da_v1(qtbot):
+    janela, planta, ed, tipo = _janela(qtbot)
+    v = {x.nome: x for x in tipo.vigas}
+    planta.selecionar([v["V1"].id])
+    planta._mostrar_grips_vertice()
+    g = [(q.pos().x(), q.pos().y()) for q in planta.grips_vertice]
+    planta.resolver_ponto = lambda pos: (g[0], None)
+    assert planta.pegar_vertice(QPointF(planta.canvas.mapFromScene(QPointF(*g[0]))))
+    planta.soltar_vertice(QPointF(0, 0))
+    assert planta._grip_pendente is not None
+    planta.resolver_ponto = lambda pos: ((5.0, 5.0), None)
+    return janela, planta, v
+
+
+def test_grip_pendente_cai_quando_a_selecao_muda(qtbot):
+    """Revisão J.15n (B1): grip escolhido na ponta da V1, depois a V2 escolhida pela árvore/3D. O clique seguinte é
+    um clique comum: a V1 continua (0;0)-(14;0)."""
+    janela, planta, v = _grip_pendente_na_ponta_da_v1(qtbot)
+    planta.selecionar([v["V2"].id])
+    assert planta._grip_pendente is None
+    planta.clique(QPointF(10, 10))
+    assert [tuple(p) for p in v["V1"].pontos] == [(0.0, 0.0), (14.0, 0.0)]
+
+
+def test_grip_pendente_cai_depois_de_um_comando_e_do_desfazer(qtbot):
+    """Revisão J.15n (B1): um comando no meio (ou o modelo mudado por Ctrl+Z) larga o grip; a V1 não anda."""
+    from estructo.modelo import comandos as cm
+    janela, planta, v = _grip_pendente_na_ponta_da_v1(qtbot)
+    janela.registro.executar("vigas.dividir")
+    planta.cancelar()
+    planta.cancelar()
+    assert planta.comando is None and planta._grip_pendente is None
+    janela, planta, v = _grip_pendente_na_ponta_da_v1(qtbot)
+    assert janela._executar_dominio(cm.mover_vertice(planta.edificio, v["V1"].id, 1, (14.0, 0.5)))
+    planta.clique(QPointF(10, 10))
+    assert planta._grip_pendente is None
+    assert [tuple(p) for p in v["V1"].pontos] == [(0.0, 0.0), (14.0, 0.5)]
+
+
+def test_2x_so_vale_no_grip_de_escala_do_texto(qtbot):
+    """Revisão J.15n, obs. 1: "2x" num grip de viga não vira 2 cm; a entrada é recusada e a V1 fica onde está."""
+    janela, planta, v = _grip_pendente_na_ponta_da_v1(qtbot)
+    assert not planta.digitar("2x")
+    assert [tuple(p) for p in v["V1"].pontos] == [(0.0, 0.0), (14.0, 0.0)]
+
 def test_viga_x_viga_no_dominio():
     """J.15o, oráculo manual (retas dos eixos). Canto em L: V1 começa em (0,3;0) e V4 em (0;−0,2); as retas y = 0 e
     x = 0 cruzam em (0;0); a ponta da V1 anda 0,30 m e a da V4 0,20 m (≤ 0,50): as duas vão a (0;0). Encontro em T: V5
@@ -1046,3 +1092,16 @@ def test_brilho_da_parte_nos_comandos_de_viga(qtbot):
     x0, x1, y0, y1 = caixa(planta.partes_do_comando((4.5, -0.09)))
     assert (y0 + y1) / 2 == pytest.approx(-0.10, abs=1e-3) and (x0, x1) == pytest.approx((4.25, 4.75), abs=1e-3)
     assert planta.partes_do_comando((50.0, 50.0)) is None
+
+
+def test_ajustar_face_brilho_e_clique_com_a_mesma_regra(qtbot):
+    """Revisão J.15l3: cursor em (2;−0,12), 4,5 cm fora da face de baixo da V1 (|−0,12| ≤ 0,075 + 0,10): a face de
+    baixo brilha e o clique a aceita; com o P2 (face de baixo em y = −0,10) a V1 vai a y = −0,10 + 0,075 = −0,025."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    janela.iniciar_anotacao("ajustar_face")
+    pol = planta.partes_do_comando((2.0, -0.12))
+    assert pol is not None and sum(p[1] for p in pol) / len(pol) == pytest.approx(-0.075, abs=1e-3)
+    planta.ponto_escolhido((2.0, -0.12))
+    planta.ponto_escolhido((4.5, -0.09))
+    assert v1.pontos == [pytest.approx((0.0, -0.025)), pytest.approx((14.0, -0.025))]

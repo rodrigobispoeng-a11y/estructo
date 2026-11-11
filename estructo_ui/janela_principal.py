@@ -2626,17 +2626,20 @@ class JanelaPrincipal(QMainWindow):
         from estructo.modelo import comandos as cm
         from estructo.planta import aresta_mais_proxima
         e = planta.edificio
-        viga = self._figura_no_ponto(planta, ponto_viga, ("Viga",))
-        if viga is None:
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e is not None else None
+        # a mesma regra do brilho da parte (J.15l3): a viga mais perto, até meia largura + 10 cm do eixo
+        achado = self._viga_perto(pav, ponto_viga) if pav is not None else None
+        if achado is None:
             self.statusBar().showMessage("Ajustar face: o primeiro clique precisa ser numa viga", 5000)
             return False
-        alvo = self._figura_no_ponto(planta, ponto_alvo, fora=(viga.elemento_id,))
+        viga_id = achado[0].id
+        alvo = self._figura_no_ponto(planta, ponto_alvo, fora=(viga_id,))
         if alvo is None:
             self.statusBar().showMessage("Ajustar face: o segundo clique precisa ser num pilar ou noutra viga", 5000)
             return False
         aresta = aresta_mais_proxima(alvo.contornos, ponto_alvo)
         try:
-            dif = cm.ajustar_face(e, viga.elemento_id, ponto_viga, aresta)
+            dif = cm.ajustar_face(e, viga_id, ponto_viga, aresta)
         except cm.ComandoRecusado as erro:
             self.statusBar().showMessage(f"Ajustar face: {erro}", 6000)
             return False
@@ -2967,6 +2970,8 @@ class JanelaPrincipal(QMainWindow):
     def _multiplicar_texto(self, planta, ident: str, fator: float) -> bool:
         """J.15m: número digitado no grip de escala do texto multiplica a altura (Ctrl+Z desfaz)."""
         from estructo.modelo import comandos as cm
+        if planta.edificio is None:
+            return False
         try:
             dif = cm.multiplicar_texto(planta.edificio, ident, fator)
         except ComandoRecusado as recusa:

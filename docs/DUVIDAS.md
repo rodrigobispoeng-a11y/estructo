@@ -1023,3 +1023,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   de linha usam os nomes do acad.lin (CONTINUOUS, DASHED, DASHDOT, DOT, DIVIDE, CENTER); a espessura é arredondada para
   o lineweight padrão do DWG mais próximo (empate: o mais fino) só na gravação; cor 256 = BYLAYER. Quando o
   `LAYERST.DAT` do escritório for liberado, os nomes padrão podem passar a vir dele.
+
+## D-68 — Tolerância de paralelismo do Ajustar face, J.15k (hipótese adotada, 11/11/2026)
+
+- O Ajustar face só alinha faces paralelas. Hipótese: paralelas quando o ângulo entre elas é de até 1°
+  (`ANGULO_PARALELO` em `estructo/modelo/comandos.py`); acima disso o comando recusa. No Viga × viga (J.15o) o canto é
+  o cruzamento das linhas de inserção das vigas (`pontos`), não do eixo do centroide, como no TQS, onde só os nós mudam.

@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.15l2 acelerador aceita o elemento que brilha
+
+- Sem nada escolhido, os comandos de edição pelo acelerador aceitam na hora o elemento que brilha sob o cursor e
+  seguem. Isso vale para F4 (Mover), Ctrl+Shift+C (Copiar), Espelhar, Rodar e Delete. O elemento aceito é o mesmo que
+  o clique escolheria (`elemento_em`, J.15d), conforme a referência TQS V22 "Brilho de seleção".
+- Sem elemento brilhando, o comando avisa como antes. Com seleção, vale a seleção.
+- Teste em `tests/test_pedidos_j15.py`:
+  - F4 longe de tudo só avisa;
+  - F4 sobre o pilar escolhe o pilar e começa o Mover;
+  - Delete sobre a viga apaga a viga, e o Ctrl+Z volta.
+- Captura `docs/capturas/J15l2-f4-no-elemento-sob-o-cursor.png`.
+
 ## 11/11/2026 — J.15o Viga × viga
 
 - `comandos.viga_x_viga(edificio, v1, ponto1, v2, ponto2, distancia_maxima)`, pela referência do TQS V22 (Modelador,

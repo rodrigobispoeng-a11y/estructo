@@ -2189,12 +2189,22 @@ class JanelaPrincipal(QMainWindow):
         self.statusBar().showMessage("Abra um edifício para medir", 4000)
         return False
 
+    def aceitar_elemento_sob_o_cursor(self):
+        """J.15l2 (referência TQS V22, "Brilho de seleção", 11/11/2026 02h22): comando de edição pelo acelerador sem
+        nada escolhido aceita na hora o elemento que brilha sob o cursor (o mesmo que o clique escolheria) e segue.
+        Devolve a planta de trabalho."""
+        planta = self._planta_de_trabalho()
+        if (planta is not None and planta.comando is None and not planta.selecao and planta.brilho_id
+                and planta.brilho.isVisible()):
+            self._selecionar_do_3d(frozenset({planta.brilho_id}))
+        return planta
+
     def mover_selecao(self) -> bool:
         """F4 (ou M+Enter): Mover a seleção por ponto base e destino. No lançamento do pilar, o F4 gira 90°."""
         if any(p.lancamento is not None for p in self._plantas()):
             self._tecla_lancamento("F4")
             return False
-        planta = self._planta_de_trabalho()
+        planta = self.aceitar_elemento_sob_o_cursor()
         if planta is None or not planta.iniciar_mover():
             self.statusBar().showMessage("Selecione na planta o que mover", 4000)
             return False
@@ -2261,7 +2271,7 @@ class JanelaPrincipal(QMainWindow):
     def espelhar_selecao(self) -> bool:
         """Espelhar a seleção (09/11/2026 22h34): dois pontos do eixo de simetria, como a Linha; depois a pergunta
         se apaga os originais (decisão das 22h37)."""
-        planta = self._planta_de_trabalho()
+        planta = self.aceitar_elemento_sob_o_cursor()
         if planta is None or not planta.iniciar_espelhar():
             self.statusBar().showMessage("Selecione na planta o que espelhar", 4000)
             return False
@@ -2272,7 +2282,7 @@ class JanelaPrincipal(QMainWindow):
     def rodar_selecao(self) -> bool:
         """J.4 Rodar (D.2L): centro, direção de referência e direção final na planta; os elementos giram em volta do
         centro (Ctrl+Z desfaz). Para cópias giradas ou ângulo digitado: Converter elementos › Girar."""
-        planta = self._planta_de_trabalho()
+        planta = self.aceitar_elemento_sob_o_cursor()
         if planta is None or not planta.iniciar_rodar():
             self.statusBar().showMessage("Selecione na planta o que rodar", 4000)
             return False
@@ -2919,7 +2929,7 @@ class JanelaPrincipal(QMainWindow):
 
     def copiar_selecao(self) -> bool:
         """Ctrl+Shift+C: pede o ponto base da cópia (clique ou x;y digitado), PLA-41."""
-        planta = self._planta_de_trabalho()
+        planta = self.aceitar_elemento_sob_o_cursor()
         if planta is None or not planta.iniciar_copia():
             self.statusBar().showMessage("Selecione na planta o que copiar", 4000)
             return False
@@ -3121,6 +3131,8 @@ class JanelaPrincipal(QMainWindow):
         vista = next((v for v in self._vistas_3d() if getattr(v, "icone_plano_escolhido", False)), None)
         if vista is not None:                        # ícone do plano de corte escolhido: sai o plano (10/11/2026)
             return vista.excluir_plano()
+        if not self._selecao_3d:
+            self.aceitar_elemento_sob_o_cursor()     # J.15l2: Delete com o elemento brilhando sob o cursor
         ids = [i for i in self._selecao_3d if i]
         marcas = [i for i in ids if pl_marca_nivel_do_id(i) is not None]
         if marcas:                                   # marcas de nível: sai só a marca (10/11/2026)

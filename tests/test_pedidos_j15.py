@@ -988,3 +988,31 @@ def test_comando_viga_x_viga_na_planta(qtbot):
     assert v["V5"].pontos[0] == pytest.approx((4.5, 0.0)) and planta.comando is None
     janela.pilha_desfazer.undo()
     assert v["V5"].pontos[0] == (4.5, 0.7)
+
+
+def test_acelerador_aceita_o_elemento_que_brilha(qtbot):
+    """J.15l2: sem nada escolhido, F4 (Mover) com o pilar brilhando sob o cursor escolhe o pilar e já começa o Mover;
+    Delete com a viga brilhando apaga a viga (Ctrl+Z volta). Com o cursor longe de tudo, o F4 só avisa."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    janela.show()
+    figs = [f for f in planta.figuras if f.camada == "ativo"]
+    pilar = next(f for f in figs if f.tipo == "Pilar")
+    anel = pilar.contornos[0]
+    cx, cy = sum(p[0] for p in anel) / len(anel), sum(p[1] for p in anel) / len(anel)
+    caixa = planta.cena.itemsBoundingRect()
+    planta.mover_cursor(planta.canvas.mapFromScene(QPointF(caixa.right() + 50, caixa.bottom() + 50)))
+    assert not janela.mover_selecao() and not planta.selecao
+    planta.mover_cursor(planta.canvas.mapFromScene(QPointF(cx, cy)))
+    assert janela.mover_selecao()
+    assert planta.selecao == frozenset({pilar.elemento_id}) and planta.comando == "mover"
+    planta.cancelar()
+    planta.cancelar()
+    janela._selecionar_do_3d(frozenset())
+    viga = next(f for f in figs if f.tipo == "Viga" and len(f.eixo) == 2)
+    meio = ((viga.eixo[0][0] + viga.eixo[1][0]) / 2, (viga.eixo[0][1] + viga.eixo[1][1]) / 2)
+    planta.mover_cursor(planta.canvas.mapFromScene(QPointF(*meio)))
+    assert planta.brilho_id == viga.elemento_id
+    n = len(tipo.vigas)
+    assert janela.apagar_selecao() and len(tipo.vigas) == n - 1
+    janela.pilha_desfazer.undo()
+    assert len(tipo.vigas) == n

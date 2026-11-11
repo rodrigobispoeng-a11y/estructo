@@ -203,3 +203,60 @@ def test_brilho_de_preselecao(qtbot):
     assert not planta.brilho.isVisible()
     planta.mover_cursor(pos)
     assert not planta.brilho.isVisible()
+
+
+# ---- J.15e: a ponta da viga encosta no apoio (sem vazio) -------------------------------------------------------------
+
+def _viga(ident, eixo, b):
+    from estructo.geometria.solidos import faixa_viga
+    return (ident, tuple(eixo), tuple(faixa_viga(p, q, b) for p, q in zip(eixo, eixo[1:])), (-0.5, 0.0))
+
+
+def _perto(contornos, alvo, tol=1e-4):
+    return min(math.dist(p, alvo) for c in contornos for p in c) < tol
+
+
+def test_viga_inclinada_encosta_na_face_do_pilar():
+    from estructo import planta as pl
+    # pilar 20×40 centrado na origem; viga b = 20 de (2; 1) até o meio da face direita (0,1; 0)
+    pilar = ((-0.1, -0.2), (0.1, -0.2), (0.1, 0.2), (-0.1, 0.2))
+    eixo = ((2.0, 1.0), (0.1, 0.0))
+    # oráculo (cálculo manual): u = (−1,9; −1)/|·| (para fora, no fim); normal n = (−u_y, u_x)·(±1).
+    L = math.hypot(1.9, 1.0)
+    u = (-1.9 / L, -1.0 / L)
+    n = (-u[1], u[0])
+    canto = (0.1 + 0.1 * n[0], 0.0 + 0.1 * n[1])           # o canto de fora (x > 0,1), longe da face
+    if canto[0] < 0.1:
+        canto = (0.1 - 0.1 * n[0], 0.0 - 0.1 * n[1])
+    t = (canto[0] - 0.1) / -u[0]                              # anda em u até x = 0,1
+    alvo = (0.1, canto[1] + u[1] * t)
+    assert -0.2 < alvo[1] < 0.2                                # cai na face do pilar
+    saida = pl.acabamento_dos_encontros([_viga("V", eixo, 0.20)], [pilar])
+    assert _perto(saida["V"], alvo)                            # o canto encosta na face: sem vazio
+    assert not _perto(saida["V"], canto)                       # o canto antigo (com o vazio) sumiu
+
+
+def test_viga_inclinada_em_t_encosta_na_viga_que_recebe():
+    from estructo import planta as pl
+    # recebe: horizontal, b = 12 (faces y = ±0,06); chega: de (3; 1) até (0; 0), b = 20
+    recebe = _viga("A", ((-2.0, 0.0), (2.0, 0.0)), 0.12)
+    chega = _viga("B", ((3.0, 1.0), (0.0, 0.0)), 0.20)
+    L = math.hypot(3.0, 1.0)
+    u = (-3.0 / L, -1.0 / L)
+    n = (-u[1], u[0])
+    canto = max(((0.1 * n[0], 0.1 * n[1]), (-0.1 * n[0], -0.1 * n[1])), key=lambda c: c[1])   # o de cima, y > 0,06
+    assert canto[1] > 0.06
+    t = (canto[1] - 0.06) / -u[1]
+    alvo = (canto[0] + u[0] * t, 0.06)
+    saida = pl.acabamento_dos_encontros([recebe, chega])
+    assert _perto(saida["B"], alvo)
+    assert not _perto(saida["B"], canto)
+
+
+def test_viga_reta_no_pilar_nao_muda():
+    from estructo import planta as pl
+    pilar = ((-0.1, -0.2), (0.1, -0.2), (0.1, 0.2), (-0.1, 0.2))
+    v = _viga("V", ((2.0, 0.0), (0.0, 0.0)), 0.15)
+    saida = pl.acabamento_dos_encontros([v], [pilar])
+    xs = sorted({round(p[0], 6) for c in saida["V"] for p in c})
+    assert xs == [0.1, 2.0]                                    # para na face do pilar, reta

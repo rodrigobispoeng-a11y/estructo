@@ -298,6 +298,51 @@ def _alcance(faixa: Sequence[Ponto], p: Ponto, u: Ponto, direcao: Ponto) -> floa
     return max(0.0, max((c[0] - p[0]) * u[0] + (c[1] - p[1]) * u[1] for c in faixa))
 
 
+ALCANCE_MAXIMO_APOIO = 1.0      # m: J.15e, até onde a ponta se estica para encostar no apoio (pilar ou viga)
+DISTANCIA_APOIO_PILAR = 0.05    # m: ponta a até isso da seção do pilar conta como apoiada nele (como as faces)
+
+
+def _cantos_da_ponta(faixa: Sequence[Ponto], ponta: Ponto, u: Ponto) -> list[Ponto]:
+    """Os dois vértices da faixa na ponta (os mais avançados na direção u, para fora)."""
+    return sorted(faixa, key=lambda c: -((c[0] - ponta[0]) * u[0] + (c[1] - ponta[1]) * u[1]))[:2]
+
+
+def _raio_ate_poligono(c: Ponto, u: Ponto, poligono: Sequence[Ponto]) -> float | None:
+    """Distância, de c na direção u, até a primeira aresta do polígono; 0 se c já está dentro ou na borda; None se o
+    raio não o encontra."""
+    if pg.ponto_no_poligono(c, poligono) != pg.FORA:
+        return 0.0
+    melhor = None
+    n = len(poligono)
+    for k in range(n):
+        a, b = poligono[k], poligono[(k + 1) % n]
+        e = (b[0] - a[0], b[1] - a[1])
+        det = u[0] * (-e[1]) - u[1] * (-e[0])
+        if abs(det) < 1e-12:
+            continue
+        w = (a[0] - c[0], a[1] - c[1])
+        t = (w[0] * (-e[1]) - w[1] * (-e[0])) / det          # c + t·u = a + s·e
+        s = (u[0] * w[1] - u[1] * w[0]) / det
+        if t >= -1e-9 and -1e-9 <= s <= 1 + 1e-9:
+            melhor = t if melhor is None else min(melhor, t)
+    return melhor
+
+
+def encostar_no_apoio(faixa: Sequence[Ponto], ponta: Ponto, u: Ponto, apoio: Sequence[Ponto]) -> tuple[Ponto, ...]:
+    """J.15e (pedido de 11/11/2026 01h47): os cantos da ponta da viga avançam, cada um na direção u, até encostar no
+    apoio (seção do pilar ou faixa da viga que recebe), sem o vazio triangular da viga inclinada ou excêntrica. Cada
+    canto anda o seu tanto (a ponta passa a seguir a face do apoio, sem atravessá-lo); canto já dentro fica; canto
+    cujo raio não encontra o apoio (viga mais larga que ele) ou que andaria mais que ALCANCE_MAXIMO_APOIO fica."""
+    cantos = _cantos_da_ponta(faixa, ponta, u)
+    saida = []
+    for c in faixa:
+        r = _raio_ate_poligono(c, u, apoio) if c in cantos else None
+        if r is not None and 0.0 < r <= ALCANCE_MAXIMO_APOIO:
+            c = (c[0] + u[0] * r, c[1] + u[1] * r)
+        saida.append(c)
+    return tuple(saida)
+
+
 def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
                              apoios: dict[str, set[str]] | None = None) -> dict[str, tuple[tuple[Ponto, ...], ...]]:
     """Acabamento dos encontros de vigas sem pilar em planta (pedido do Eng. Rodrigo de 09/11/2026, com o recorte
@@ -326,12 +371,17 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
         for outro in ids:
             recebe.setdefault(outro, set()).add(ident)
     originais = {ident: _caixa_de(faixas) for ident, _e, faixas, _alt in vigas}   # pré-filtro (desempenho)
+    dp = DISTANCIA_APOIO_PILAR     # J.15e: caixas dos pilares, ampliadas, para descartar os longes antes da conta
+    caixas_pilares = [(pil, (min(x for x, _ in pil) - dp, min(y for _, y in pil) - dp,
+                             max(x for x, _ in pil) + dp, max(y for _, y in pil) + dp))
+                      for pil in pilares if len(pil) >= 3]
     for ident, eixo, faixas, _alt in vigas:
         trechos = [(a, b) for a, b in zip(eixo, eixo[1:]) if math.hypot(b[0] - a[0], b[1] - a[1]) > pg.TOL]
         if len(trechos) != len(faixas):
             esticadas[ident] = list(faixas)
             continue
         novas = []
+        encostar: dict[tuple[int, bool], list] = {}     # J.15e: (trecho, é o início) → faixas das vigas que recebem
         for k, ((a, b), faixa) in enumerate(zip(trechos, faixas)):
             u_ini, u_fim = _unitario(b, a), _unitario(a, b)        # para fora, no início e no fim do trecho
             # vértice da própria polilinha: em esquadria (10/11/2026; lado comum com o vizinho) não estica;
@@ -357,6 +407,12 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
                     elif _no_eixo(ponta, eixo2, TOL_NO) is not None:
                         if ident not in (apoios or {}).get(outro, set()):   # sem escolha contrária (J.2c)
                             recebe.setdefault(outro, set()).add(ident)    # T: a outra recebe
+                            # J.15e: viga inclinada chegando em T: os cantos encostam na viga que recebe
+                            trechos2 = list(zip(eixo2, eixo2[1:]))
+                            j = next((t for t, (c, d) in enumerate(trechos2)
+                                      if pg.distancia_ponto_segmento(ponta, c, d) <= TOL_NO), None)
+                            if j is not None and j < len(faixas2):
+                                encostar.setdefault((k, primeiro), []).append(faixas2[j])
                         else:                                     # J.2c: a que segue apoia nesta: esta atravessa
                             trechos2 = list(zip(eixo2, eixo2[1:]))
                             j = next((t for t, (c, d) in enumerate(trechos2)
@@ -367,7 +423,22 @@ def acabamento_dos_encontros(vigas, pilares: Sequence[Sequence[Ponto]] = (),
                                     ini = max(ini, alc)
                                 else:
                                     fim = max(fim, alc)
-            novas.append(_prolongar(faixa, a, b, max(ini, 0.0), max(fim, 0.0)))
+            nova = _prolongar(faixa, a, b, max(ini, 0.0), max(fim, 0.0))
+            # J.15e: ponta apoiada em pilar (dentro dele ou a até DISTANCIA_APOIO_PILAR da seção) ou chegando em T
+            # numa viga: cada canto da ponta encosta no apoio
+            for ponta, u, primeiro in ((a, u_ini, True), (b, u_fim, False)):
+                if (primeiro and k > 0) or (not primeiro and k + 1 < len(faixas)):
+                    continue
+                for pil, (x0, y0, x1, y1) in caixas_pilares:
+                    if not (x0 <= ponta[0] <= x1 and y0 <= ponta[1] <= y1):
+                        continue
+                    if (pg.ponto_no_poligono(ponta, pil) != pg.FORA or min(
+                            pg.distancia_ponto_segmento(ponta, pil[j], pil[(j + 1) % len(pil)])
+                            for j in range(len(pil))) <= DISTANCIA_APOIO_PILAR):
+                        nova = encostar_no_apoio(nova, ponta, u, pil)
+                for apoio in encostar.get((k, primeiro), ()):
+                    nova = encostar_no_apoio(nova, ponta, u, apoio)
+            novas.append(nova)
         esticadas[ident] = novas
     alturas = {ident: alt for ident, _e, _f, alt in vigas}
     ordem = [ident for ident, *_ in vigas]

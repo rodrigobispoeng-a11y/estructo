@@ -6,6 +6,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.15e a ponta da viga encosta no apoio (sem vazio)
+
+- `estructo/planta.py`: `encostar_no_apoio` (com `_cantos_da_ponta` e `_raio_ate_poligono`). No acabamento dos
+  encontros, a ponta da viga apoiada em pilar (dentro da seção ou a até 5 cm dela) e a ponta que chega em T numa viga
+  têm cada canto avançado na direção do eixo até encostar no apoio; o recorte (pilar > viga, a viga que recebe ganha)
+  tira a sobra. Cada canto anda o seu tanto, então a ponta segue a face do apoio sem atravessá-lo. Limite de 1 m;
+  canto cujo raio não encontra o apoio (viga mais larga que ele) fica como está.
+- Só desenho (como todo o acabamento, ADR-0006): sólidos e modelo analítico não mudam.
+- Testes (oráculo por cálculo manual da interseção do raio com a face) em `tests/test_pedidos_j15.py`; falham com o
+  código anterior. Captura `docs/capturas/J15e-viga-inclinada-no-pilar.png`.
+- Fica de fora: em T muito inclinado, o canto que já passa da face de trás da viga que recebe continua passando
+  (comportamento anterior, não é vazio). Idem a lasca no L inclinado com pilar no canto.
+- Revisão: reprovado uma vez por desempenho (laço sobre todos os pilares a cada ponta, até 8x mais lento em 565 vigas);
+  corrigido com pré-filtro pela caixa do pilar ampliada de 5 cm, de volta ao tempo anterior (0,19 s em 565/300).
+- Pendências: viga mais larga que o pilar deixa vazio do lado que passa ao lado dele; testes de cobertura para a
+  ponta a até 5 cm, pilar girado/poligonal, polilinha e o limite de 1 m.
+
 ## 11/11/2026 — J.15l brilho de pré-seleção
 
 - `PlantaVista.atualizar_brilho` (chamado em `mover_cursor`): no Selecionar, fora do modo fôrmas, o elemento que o

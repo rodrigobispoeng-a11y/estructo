@@ -25,6 +25,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "portico_trecho_rigido", "portico_trecho_rigido_fracao_h", "portico_mulaxi",
                                           "portico_divisor_torcao_vigas",   # K.2
                                           "portico_secao_t", "portico_diafragma_fator_iz",   # K.2b
+                                          "portico_diafragma_mestre_escravo",   # K.2d
                                           "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
                                           "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol",  # K.3
                                           "grelha_plastifica_lajes_vigas", "grelha_divisor_plastificacao"]   # K.3b

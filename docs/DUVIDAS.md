@@ -890,3 +890,22 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   planta (fora de um elemento, como no TQS) fica para depois, com as cargas concentradas.
 - Resolve com: uso pelo Eng. Rodrigo e comparação com o TQS no K.7.
 
+## D-61 — Canto em L oblíquo e diafragma mestre–escravo no pórtico, K.2d (hipóteses adotadas)
+- Data: 10/11/2026. Item: K.2d (`estructo/analitico/portico.py`, contrato `DiafragmaRigido`).
+- Canto em L desenhado até a face da outra viga, com ângulo α entre os eixos (α ≥ 30°, como no K.2c): a ponta fica a
+  b/(2·sen α) do corte dos eixos, e essa passa a ser a tolerância (era b/2, só o canto a 90°). Abaixo de 30° continua
+  sem canto (sequência quase colinear). Também vale para a grelha, que usa a mesma detecção de encontros.
+- Diafragma por restrição cinemática (Q3 (a)), pelo critério `portico_diafragma_mestre_escravo` (padrão 0: vale o
+  P16, como o TQS). Ligado: por ocorrência de planta com laje, um nó mestre no centroide das lajes (contorno menos
+  furos; as aberturas não descontam, hipótese a rever), na cota da planta, sem barra, massa nem rigidez; escravos em
+  UX, UY e RZ: os nós das barras de viga da ocorrência e os nós dos pilares na cota dela. Um escravo nunca entra em
+  dois mestres (fica no da ocorrência de menor cota, com aviso). Com o mestre ligado, o multiplicador do P16 sai.
+- Nó com vínculo rígido em UX, UY ou RZ (base articulada, engaste) fica fora do diafragma, com aviso (restrição
+  contraditória com o mestre); mola nesses graus não conflita e o nó entra. Canto obtuso: a mesma tolerância
+  b/(2·sen α) vale com α o ângulo entre as retas dos eixos (agudo ou obtuso).
+- Efeitos declarados no aviso K2-DIAFRAGMA: axial das vigas no plano do piso nulo (afeta P13); restrição linear, a
+  rever com P-Δ (G09); planta com aberturas fica com aviso de diafragma rígido por hipótese (semirrígido sem decisão
+  automática). O mestre não conta como apoio vertical na conferência de mecanismo.
+- Um corpo só, até as juntas (K.2e).
+- Resolve com: CT-C contra o TQS (que usa o P16) e o Eng. Rodrigo confirma o uso da alternativa.
+

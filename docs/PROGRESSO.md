@@ -39,8 +39,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   ao fechar a janela (o teste dos dois cliques deixava uma janela solta e o processo caía na saída, com o VTK).
 - Pendências menores: elo de cadeia com várias amarrações (basta um elemento amarrado andar para o elo escolhido ir
   inteiro); Shift sobre cadeado, grip de corte, vértice e linha de construção sem teste próprio.
-- Suíte em blocos (a–c, d–f, g–k, l–ma, mb–p, q–z): verde. A suíte num processo só cai no VTK offscreen depois de
-  muitos testes; o main passa inteiro.
+- Suíte completa num processo só: verde (rc 0), depois de devolver o painel flutuante no teste dos dois cliques.
 
 ## 11/11/2026 — Pedido de 13h33 (novo modelo de teste do edifício)
 

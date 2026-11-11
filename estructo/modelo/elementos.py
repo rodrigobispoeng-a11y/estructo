@@ -333,6 +333,10 @@ class DesenhoPlanta:
     orientacao: str = ""
     ancoras: list[str] = field(default_factory=list)   # cota paramétrica: "<id>|<vértice>" por ponto medido; "" = solto
     cadeia: str = ""   # J.15g1 (11/11/2026 00h04): elos da mesma cota contínua; o cadeado troca a cadeia inteira
+    # pedido de 11/11/2026 09h20: cor própria ("#RRGGBB"; vazia = a da layer) e o estilo de anotação de onde vieram os
+    # valores (estructo.desenho.estilos_anotacao; vazio = solto)
+    cor: str = ""
+    estilo_anotacao: str = ""
     revisao: int = 0
 
 
@@ -681,6 +685,11 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
             p.append(Problema(ERRO, f"{base}.{campo}", f"{rotulo}: {campo} deve ser sim ou não."))
     if d.orientacao not in ("", "horizontal", "vertical"):
         p.append(Problema(ERRO, f"{base}.orientacao", f"{rotulo}: orientação desconhecida ({d.orientacao})."))
+    if not (isinstance(d.cor, str) and (d.cor == "" or (len(d.cor) == 7 and d.cor[0] == "#"
+                                                        and all(c in "0123456789abcdefABCDEF" for c in d.cor[1:])))):
+        p.append(Problema(ERRO, f"{base}.cor", f"{rotulo}: cor deve ser #RRGGBB ou vazia (cor da layer)."))
+    if not isinstance(d.estilo_anotacao, str):
+        p.append(Problema(ERRO, f"{base}.estilo_anotacao", f"{rotulo}: estilo de anotação inválido."))
     if not (isinstance(d.ancoras, list) and all(isinstance(a, str) for a in d.ancoras)
             and len(d.ancoras) <= len(d.pontos if isinstance(d.pontos, list) else [])):
         p.append(Problema(ERRO, f"{base}.ancoras", f"{rotulo}: âncoras inválidas."))

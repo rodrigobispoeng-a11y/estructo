@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — Pedido de 09h20 (estilos de anotação)
+
+- Desenho › Chamadas › Estilos de anotação (atalho EA): estilos com nome para tag, texto com chamada, nota e título da
+  planta (altura em mm de papel, fonte, negrito, itálico, cor e o que é de cada tipo). Um "em uso" por tipo vale nos
+  desenhos novos (a janela da chamada e da tag já abre com a ponta e a forma do estilo). Mudar um estilo muda os
+  desenhos dele por um comando de domínio.
+- Domínio sem Qt em `estructo/desenho/estilos_anotacao.py` (validação, dicionário mínimo no edifício, arquivo
+  .ESTANOT); `Edificio.estilos_anotacao` (fora da assinatura do modelo); `DesenhoPlanta.cor` e `estilo_anotacao`.
+- Padrão do usuário: "Gravar como meu padrão" nas configurações; edifício novo começa com ele; o template leva os
+  estilos do edifício.
+- Correção achada no caminho: aplicar os Dados do edifício perdia o esquema de plotagem e a configuração do DWG; agora
+  seguem do original (ou do template carregado).
+- Hipóteses em D-71. Testes: `tests/test_estilos_anotacao.py`. Capturas:
+  `docs/capturas/pedido-11-11-estilos-de-anotacao.png`, `docs/capturas/pedido-11-11-nivel-em-planta.png`.
+
 ## 11/11/2026 — Pedidos de 09h16–09h22 (nível em planta e marca de nível com DFS)
 
 - Nível em planta: grip no texto (`vertices_do_grip` devolve símbolo e texto); arrastado, grava o segundo ponto

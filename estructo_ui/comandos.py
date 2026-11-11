@@ -75,7 +75,8 @@ ABREVIATURAS = {"M": "editar.mover", "MV": "editar.mover", "CO": "editar.copiar"
                 # cotas (11/11/2026)
                 "CL": "desenho.cota_linear", "DIM": "desenho.cota_linear", "CA": "desenho.cota_alinhada",
                 "CC": "desenho.cota_continua", "CAN": "desenho.cota_angular", "CAR": "desenho.cota_arco",
-                "CR": "desenho.cota_raio", "CD": "desenho.cota_diametro", "EC": "desenho.estilo_cota"}
+                "CR": "desenho.cota_raio", "CD": "desenho.cota_diametro", "EC": "desenho.estilo_cota",
+                "EA": "desenho.estilos_anotacao"}
 # Nomes em inglês (pedido de 11/11/2026: "Mirror (espelhar)"): quem vem do AutoCAD acha o comando pelo nome que conhece
 NOMES_INGLES = {"editar.mover": "Move", "editar.copiar": "Copy", "editar.colar": "Paste", "editar.espelhar": "Mirror",
                 "editar.rodar": "Rotate", "editar.escalar": "Scale", "editar.estender": "Stretch", "editar.apagar": "Erase",
@@ -86,7 +87,8 @@ NOMES_INGLES = {"editar.mover": "Move", "editar.copiar": "Copy", "editar.colar":
                 "desenho.cota_linear": "Dimlinear", "desenho.cota_alinhada": "Dimaligned",
                 "desenho.cota_continua": "Dimcontinue", "desenho.cota_angular": "Dimangular",
                 "desenho.cota_arco": "Dimarc", "desenho.cota_raio": "Dimradius",
-                "desenho.cota_diametro": "Dimdiameter", "desenho.estilo_cota": "Dimstyle"}
+                "desenho.cota_diametro": "Dimdiameter", "desenho.estilo_cota": "Dimstyle",
+                "desenho.estilos_anotacao": "Style"}
 COMANDOS_EXTRAS = (
     Comando("projeto.novo", "Novo projeto", "novo", "Arquivo"),
     Comando("projeto.abrir", "Abrir projeto", "abrir", "Arquivo"),

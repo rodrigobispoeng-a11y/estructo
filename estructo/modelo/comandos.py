@@ -156,6 +156,8 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
     depois = copy.deepcopy(obj)
     for nome, valor in campos.items():
         setattr(depois, nome, copy.deepcopy(valor))
+    if tipo == "DesenhoPlanta" and depois.tipo == "Nível" and depois.estilo != "planta" and len(depois.pontos) > 1:
+        depois.pontos = depois.pontos[:1]               # nível em vista não tem chamada (pedido de 11/11/2026 09h16)
     if tipo == "Pilar" and {"nasce_pavimento_id", "morre_pavimento_id"} & set(campos):
         el.sincronizar_lances(edificio, depois)
     return Diferenca(f"Alterar {obj.nome}", edificio.id,
@@ -311,6 +313,8 @@ def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = 
         # texto volta para junto do símbolo quando o grip é largado sobre ele)
         if indice == 0:
             depois.pontos[0] = (px, py)
+            if len(obj.pontos) > 1 and math.dist(obj.pontos[1], (px, py)) <= pg.TOL:
+                depois.pontos = [(px, py)]                  # símbolo largado no texto: sem chamada
         elif indice == 1:
             perto = math.dist(obj.pontos[0], (px, py)) <= pg.TOL
             depois.pontos = [tuple(obj.pontos[0])] if perto else [tuple(obj.pontos[0]), (px, py)]

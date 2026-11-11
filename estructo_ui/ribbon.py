@@ -338,7 +338,11 @@ ETAPAS: tuple[Etapa, ...] = (
                                         palavras=("TC", "leader", "seta", "multilinha", "linha de chamada")),
                                      _p("desenho.tag", "Tag", "tag", palavras=("TG", "etiqueta", "slot", "balão")),
                                      _p("desenho.nuvem", "Nuvem de revisão", "nuvem",
-                                        palavras=("NV", "revisão", "cloud", "alteração")))),
+                                        palavras=("NV", "revisão", "cloud", "alteração")),
+                                     # pedido de 11/11/2026 09h20
+                                     _p("desenho.estilos_anotacao", "Estilos de anotação", "estilos_anotacao",
+                                        palavras=("EA", "text style", "estilo de texto", "padrão", "tag", "nota",
+                                                  "chamada", "título")))),
             # J.3i (pedido de 22h42): eixos de locação do edifício
             GrupoRibbon("Eixos", (_p("desenho.malha_eixos", "Malha de eixos", "eixos",
                                      palavras=("ME", "grade", "grid", "locação", "espaçamentos")),

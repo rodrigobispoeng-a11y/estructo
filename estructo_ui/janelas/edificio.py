@@ -113,6 +113,8 @@ def _atualizar_por_id(alvo: list, origem: list) -> None:
     alvo[:] = novos
 
 
+CONFIG_DE_DESENHO = ("esquema_plotagem", "config_dwg", "estilos_anotacao")
+
 class SubstituirEdificio(QUndoCommand):
     """Troca o conteúdo do edifício (mantém o objeto e o ID)."""
 
@@ -466,6 +468,8 @@ class JanelaEdificio(QDialog):
             return False
         e = tpl.novo_edificio(template)
         garantir_fundacao(e)
+        # desenho do template (esquema de plotagem, DWG e estilos de anotação, pedido de 11/11/2026 09h20)
+        self._desenho_do_template = {c: copy.deepcopy(getattr(e, c)) for c in CONFIG_DE_DESENHO}
         self.uso.setCurrentIndex(USOS_EDIFICIO.index(e.uso) if e.uso in USOS_EDIFICIO else -1)
         self.norma.setCurrentText(e.norma)
         self.fundacao.setCurrentText(e.fundacao)
@@ -782,6 +786,12 @@ class JanelaEdificio(QDialog):
         e.cortes = copy.deepcopy(self.original.cortes)       # desenho do edifício (J.1c, J.3i): segue do original
         e.eixos = copy.deepcopy(self.original.eixos)
         e.processamento = copy.deepcopy(self.original.processamento)   # só a execução grava (D.2P)
+        # configuração de desenho do edifício: segue do original (ou do template carregado); antes de 11/11/2026 o
+        # esquema de plotagem se perdia ao aplicar os Dados do edifício
+        origem_desenho = getattr(self, "_desenho_do_template", None)
+        for campo in CONFIG_DE_DESENHO:
+            setattr(e, campo, copy.deepcopy(origem_desenho[campo] if origem_desenho is not None
+                                            else getattr(self.original, campo)))
         # elementos não se editam aqui: seguem do original, pelos ids das plantas (D.2K, H.1)
         originais = {p.id: p for p in self.original.pavimentos}
         for pav in e.pavimentos:

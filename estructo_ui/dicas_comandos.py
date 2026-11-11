@@ -10,6 +10,10 @@ DICAS = {
                                 "viga fica amarrada a ele e acompanha o elemento quando ele muda de seção ou é movido.",
     "desenho.estilo_cota": "Abre o estilo de cota do projeto: tamanho, fonte e cor do texto, símbolo da ponta, unidade "
                            "e precisão. Os tamanhos são em mm de papel e seguem a escala da vista.",
+    "desenho.estilos_anotacao": "Abre os estilos da tag, do texto com chamada, da nota e do título da planta: altura, "
+                                "fonte e cor do texto e o que é de cada um. O estilo em uso vale para os desenhos "
+                                "novos; mudar um estilo muda os desenhos dele. Os estilos ficam no edifício (e no "
+                                "template) e podem ser gravados como o seu padrão.",
     "editar.mover": "O elemento acompanha o mouse: clique a posição final (ou digite x;y e Enter: o "
                     "deslocamento a partir do ponto de referência). F + Enter: o elemento "
                     "volta ao lugar e você clica o ponto inicial e o final, e ele anda na direção e pela distância da "

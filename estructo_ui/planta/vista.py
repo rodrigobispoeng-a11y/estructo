@@ -3781,7 +3781,7 @@ class VistaPlanta(QWidget):
     def _desenhar_desenhos(self) -> None:
         self.itens_desenho: dict[str, list] = {}
         mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)     # noqa: E731 (mm de papel)
-        cor = QColor(self.cores["titulo"])
+        cor_layer = QColor(self.cores["titulo"])
         desenhos = self._desenhos_do_pavimento()
         from estructo.desenho.cotas import TIPOS_COTA
         mapa = self.mapa_de_ancoras() if any(getattr(d, "ancoras", None) for d in desenhos) else {}
@@ -3796,6 +3796,9 @@ class VistaPlanta(QWidget):
             raiz = QGraphicsPathItem()
             raiz.setData(4, d.id)                                    # o clique escolhe o desenho (_ident_do_item)
             raiz.setData(1, "desenho")
+            cor = QColor(d.cor) if getattr(d, "cor", "") else cor_layer   # pedido de 11/11/2026 09h20
+            if getattr(d, "cor", ""):
+                raiz.setData(6, d.cor)                               # a seleção volta para esta cor
             raiz.setZValue(Z_ROTULO)
             caneta = QPen(cor, 1.0)
             caneta.setCosmetic(True)

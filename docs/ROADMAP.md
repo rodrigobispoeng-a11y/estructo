@@ -181,10 +181,16 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
   - [x] J.15e Viga ligada a pilar ou a viga: a geometria se ajusta até o apoio, sem vazio (também viga inclinada)
   - [x] J.15f Coordenada x;y + Enter relativa ao ponto de referência no Mover e na criação de qualquer elemento (viga,
     pilar, linha, polilinha, texto...)
-  - [ ] J.15g Cota: grips de posição; cadeado fechado (paramétrica, a linha de cota presa a um vértice) ou aberto
+  - J.15g Cota: grips de posição; cadeado fechado (paramétrica, a linha de cota presa a um vértice) ou aberto
     (comum) ao lado do texto, por cota, a cadeia com a mesma propriedade; a posição final pode alinhar pela linha da
     cota vizinha ou por qualquer linha ou objeto; ao passar o mouse sobre uma linha qualquer, um snap "sobre a linha"
     corre por ela e o clique define o alinhamento final da cota (pedido de 01h58)
+    - [x] J.15g1 Cadeado ao lado do texto (fechado = paramétrica, aberto = comum; o clique alterna: solta as âncoras
+      ou amarra os pontos que estão em vértices); só no modelador e na verificação
+    - [ ] J.15g2 Grips da cota escolhida (pontos medidos e posição da linha); na paramétrica, o ponto medido só cai num
+      vértice
+    - [ ] J.15g3 Alinhamento da posição final: snap "sobre a linha" que corre por qualquer linha, cota vizinha ou
+      objeto; o clique define a linha da cota
   - [ ] J.15h Inverter o sentido da viga gira 180° o título e a dimensão (texto lido do outro lado), pedido de 02h01
   - [ ] J.15i Dividir viga: corta a viga em duas no ponto clicado; o apoio entre as duas fica indefinido (asterisco) até
     o usuário definir qual apoia em qual, pedido de 02h03; a parte nova recebe o próximo título de viga disponível

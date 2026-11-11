@@ -973,6 +973,7 @@ class JanelaPrincipal(QMainWindow):
         planta.desenhoPedido.connect(lambda tipo, estilo, pontos, p=planta: self._criar_desenho(p, tipo, estilo, pontos)
                                      and p.comando != "cota_continua" and p.ativar_selecionar())
         planta.verticeMovido.connect(lambda ident, k, ponto, p=planta: self._mover_vertice(p, ident, k, ponto))
+        planta.cadeadoClicado.connect(self.alternar_cadeado_da_cota)     # J.15g1
         planta.fonte_lancamento = self._opcoes_do_lancamento
         planta.moverPedido.connect(lambda a, b, p=planta: self._mover(p, a, b))
         planta.estenderPedido.connect(lambda a, b, caixa, p=planta: self._estender(p, a, b, caixa))
@@ -1842,6 +1843,22 @@ class JanelaPrincipal(QMainWindow):
             self.pilha_desfazer.clear()
             self.historico = Historico(self.projeto)
             self.statusBar().showMessage("Edifício ou plantas alterados: o histórico de desfazer do modelo recomeçou", 6000)
+
+    def alternar_cadeado_da_cota(self, ident: str) -> bool:
+        """J.15g1: clique no cadeado da cota: fechado (paramétrica) solta; aberto (comum) amarra aos vértices."""
+        from estructo.modelo import comandos as cm
+        e = self._edificio_de_trabalho()
+        if e is None:
+            return False
+        try:
+            dif = cm.alternar_cota_parametrica(e, ident)
+        except ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Cadeado: {recusa}", 6000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        self.statusBar().showMessage(dif.descricao, 4000)
+        return True
 
     def _executar_dominio(self, diferenca) -> bool:
         """Comando de domínio (H.2) no desfazer: valida e, se recusar, nada muda e a barra avisa."""

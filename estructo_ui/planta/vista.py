@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 import math
 
-from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QPolygonF, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem, QGraphicsPolygonItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsTextItem,
                                QGraphicsView, QLabel, QLineEdit, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget)
@@ -448,6 +448,7 @@ class VistaPlanta(QWidget):
     colarPedido = Signal(object)              # J.2d (PLA-41): ponto onde vai o ponto base da cópia (Ctrl+V)
     textoComando = Signal(str)                # J.2d: letra digitada na planta vai para a linha de comando (M+Enter)
     medidaFeita = Signal(float)               # 11/11/2026: Medir concluído (m); a planta volta ao Selecionar
+    cadeadoClicado = Signal(str)              # J.15g1: ID da cota cujo cadeado foi clicado
     desenhoPedido = Signal(str, str, object)  # J.3h: tipo e estilo do DesenhoPlanta e os pontos clicados (m)
 
     def __init__(self, parent: QWidget | None = None, fundo_escuro: bool = False) -> None:
@@ -2710,6 +2711,9 @@ class VistaPlanta(QWidget):
     def clique(self, pos, aditivo: bool = False) -> None:
         if self.comando is None and self.pegar_grip(pos, restaurar=aditivo):
             return
+        if self.comando is None and not aditivo and (cota := self.cadeado_em(pos)):
+            self.cadeadoClicado.emit(cota)              # J.15g1: o clique no cadeado alterna paramétrica e comum
+            return
         if self.comando is None and not aditivo and self.pegar_grip_corte(pos):
             return
         if self.comando is None and not aditivo and self.pegar_vertice(pos):
@@ -3211,14 +3215,65 @@ class VistaPlanta(QWidget):
             t.setBrush(cor_texto)
             bw, bh = t.boundingRect().width(), t.boundingRect().height()
             t.setTransform(QTransform().rotate(-g.angulo_texto).translate(-bw / 2, -bh))
-            self._anotacao(t, est.cota_texto_mm, t.font())
+            fator = self._anotacao(t, est.cota_texto_mm, t.font())
             na = math.radians(g.angulo_texto + 90.0)
             dy = k * altura * 1.6
             t.setPos(g.ponto_texto[0] + math.cos(na) * dy, g.ponto_texto[1] + math.sin(na) * dy)
             t.setData(5, "texto_cota")
             t.setData(7, cor_texto.name())                # cor do texto do estilo fora da seleção
             itens.append(t)
+            if k == 0 and not self.modo_plotagem:         # J.15g1: cadeado à direita da linha de baixo do texto
+                self._desenhar_cadeado(d, g, bw * fator / 2, raiz, itens, cor_texto)
         raiz.setData(5, "cota_perdida" if perdida else "cota")
+
+    def _desenhar_cadeado(self, d, g, meia_largura: float, raiz, itens, cor) -> None:
+        """J.15g1 (pedido de 11/11/2026 01h56): cadeado fechado (paramétrica) ou aberto (comum) ao lado do texto da
+        cota, na direção do texto; só no modelador e na verificação (não vai para a fôrma). O clique nele alterna."""
+        from estructo.desenho import cotas as ct
+        corpo, alca = ct.cadeado(ct.cota_parametrica(d))
+        a = math.radians(g.angulo_texto)
+        u, n = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+        o = (g.ponto_texto[0] + u[0] * (meia_largura + self._mm_vista(ct.CADEADO_MM["folga"])),
+             g.ponto_texto[1] + u[1] * (meia_largura + self._mm_vista(ct.CADEADO_MM["folga"])))
+
+        m = self._mm_vista(1.0)                         # 1 mm de papel no modelo
+
+        def p(q):
+            x, y = q[0] * m, q[1] * m
+            return QPointF(o[0] + u[0] * x + n[0] * y, o[1] + u[1] * x + n[1] * y)
+
+        caminho = QPainterPath()
+        caminho.addPolygon(QPolygonF([p(q) for q in corpo]))
+        caminho.closeSubpath()
+        for linha in alca:
+            caminho.moveTo(p(linha[0]))
+            for q in linha[1:]:
+                caminho.lineTo(p(q))
+        item = QGraphicsPathItem(caminho, raiz)
+        caneta = QPen(cor, 1.0)
+        caneta.setCosmetic(True)
+        item.setPen(caneta)
+        item.setData(5, "cadeado")
+        item.setData(2, d.id)
+        item.setToolTip("Cota paramétrica (cadeado fechado): clique para soltar" if ct.cota_parametrica(d)
+                        else "Cota comum (cadeado aberto): clique para amarrar aos vértices")
+        itens.append(item)
+
+    def cadeado_em(self, pos) -> str:
+        """J.15g1: ID da cota cujo cadeado está sob o pixel (com 3 px de folga; o mais perto, se houver mais de um),
+        senão ""."""
+        cena = self.canvas.mapToScene(QPoint(round(pos.x()), round(pos.y())))
+        folga = 3.0 / max(self.canvas.transform().m11(), 1e-12)
+        melhor, dmin = "", None
+        for item in self.cena.items():
+            if item.data(5) == "cadeado" and item.isVisible():
+                # o retângulo do caminho (o sceneBoundingRect soma a caneta cosmética de 1 em unidades do modelo)
+                caixa = item.mapRectToScene(item.path().boundingRect())
+                if caixa.adjusted(-folga, -folga, folga, folga).contains(cena):
+                    d = math.dist((caixa.center().x(), caixa.center().y()), (cena.x(), cena.y()))
+                    if dmin is None or d < dmin:
+                        melhor, dmin = item.data(2), d
+        return melhor
 
     def _desenhos_do_pavimento(self) -> list:
         if self.edificio is None or not self.pavimento_ativo:

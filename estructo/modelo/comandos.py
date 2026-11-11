@@ -453,6 +453,26 @@ def _pontos_atuais_da_cota(edificio, pav_id: str, cota) -> list:
     return pontos_da_cota(cota, mapa_de_ancoras(edificio, pav))[0]
 
 
+def alternar_cota_parametrica(edificio, ident: str) -> Diferenca:
+    """J.15g1 (pedido de 11/11/2026 01h56): clique no cadeado da cota. Fechado → aberto: as âncoras saem e a cota fica
+    onde está (pontos resolvidos agora). Aberto → fechado: os pontos medidos que estão num vértice de pilar ou viga se
+    amarram a ele; sem nenhum, recusa (a cota paramétrica precisa estar vinculada a um vértice)."""
+    from estructo.desenho.cotas import MEDIDOS_COTA, TIPOS_COTA, ancora_no_ponto, mapa_de_ancoras
+    tipo, pav_id, _i, cota = localizar(edificio, ident)
+    if tipo != "DesenhoPlanta" or cota.tipo not in TIPOS_COTA:
+        raise ComandoRecusado(f"{cota.nome} não é uma cota")
+    if any(cota.ancoras):
+        pontos = [tuple(q) for q in _pontos_atuais_da_cota(edificio, pav_id, cota)]
+        dif = alterar(edificio, ident, ancoras=[], pontos=pontos)
+        return dataclasses_replace(dif, descricao=f"Soltar {cota.nome} (cota comum)")
+    pav = next(p for p in edificio.pavimentos if p.id == pav_id)
+    mapa = mapa_de_ancoras(edificio, pav)
+    ancoras = [ancora_no_ponto(mapa, tuple(q)) for q in cota.pontos[:MEDIDOS_COTA[cota.tipo]]]
+    if not any(ancoras):
+        raise ComandoRecusado(f"{cota.nome}: nenhum ponto medido está num vértice de pilar ou viga")
+    return dataclasses_replace(alterar(edificio, ident, ancoras=ancoras), descricao=f"Amarrar {cota.nome} (cota paramétrica)")
+
+
 def _ancora_copiada(ancora: str, mapa: dict) -> str:
     if not ancora:
         return ""

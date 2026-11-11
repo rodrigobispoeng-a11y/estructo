@@ -1002,3 +1002,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   vem primeiro. Fundação (sapata, bloco, estaca) já tem prioridade 2 reservada, mas ainda não há figura de fundação
   na planta.
 - Resolve com: confirmação do Eng. Rodrigo.
+
+## D-66 — Cadeado da cota em cadeia (hipótese adotada, J.15g1, 11/11/2026)
+
+- Pedido de 01h56: a vinculação é individual, mas a cadeia criada junta recebe a mesma propriedade.
+- Hipótese: os elos da cota contínua nascem com a escolha do botão Cota paramétrica. Um elo sem nenhum ponto num vértice
+  fica comum (cadeado aberto), porque a paramétrica precisa estar presa a um vértice. O clique no cadeado alterna só a
+  cota clicada.
+- A confirmar com o Eng. Rodrigo: se o clique num elo deve alternar a cadeia toda.
+

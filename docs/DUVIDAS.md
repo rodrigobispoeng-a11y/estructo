@@ -1029,3 +1029,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - O Ajustar face só alinha faces paralelas. Hipótese: paralelas quando o ângulo entre elas é de até 1°
   (`ANGULO_PARALELO` em `estructo/modelo/comandos.py`); acima disso o comando recusa. No Viga × viga (J.15o) o canto é
   o cruzamento das linhas de inserção das vigas (`pontos`), não do eixo do centroide, como no TQS, onde só os nós mudam.
+
+## D-69 — Título da laje sobre abertura ou furo, J.15p (hipótese adotada, 11/11/2026)
+
+- Pedido de 01h09: o título é o ponto de inserção que faz a laje existir; sobre vazio ou shaft dá erro, fica vermelho
+  e não fecha a laje.
+- Hipóteses: "vazio" é um furo da própria laje ou uma abertura (shaft) da planta, qualquer que seja a laje que a
+  hospeda; o ponto na borda do vazio também conta (conservador). O lançamento da laje recusa na tela. Quando o estado
+  aparece depois (abertura desenhada sobre o título, título movido pelo grip), o comando não é recusado: o título fica
+  vermelho e a regra C-08 é erro, que impede o processamento (como a C-04). O exemplo `tools/exemplo_3d.py` tinha o
+  título da L6 dentro do shaft; o título foi levado para (7,0; 1,25).

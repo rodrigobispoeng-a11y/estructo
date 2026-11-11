@@ -1007,7 +1007,7 @@ def _consistencia_geometrica(edificio, base: str) -> list:
     from estructo.modelo import AVISO, ERRO, Problema
     from estructo.modelo import consistencia_planta as cp
     indices = {pav.id: k for k, pav in enumerate(edificio.pavimentos)}
-    grupo = {"C-01": "pilares", "C-02": "vigas", "C-03": "lajes", "C-04": "vigas", "C-05": "pilares", "C-06": "vigas"}
+    grupo = {"C-01": "pilares", "C-02": "vigas", "C-03": "lajes", "C-04": "vigas", "C-05": "pilares", "C-06": "vigas", "C-08": "lajes"}
     p: list = []
     for m in cp.ocorrencias(edificio):
         if m.codigo not in grupo:

@@ -95,7 +95,8 @@ def edificio_exemplo() -> Edificio:
     tipo.vigas.append(Viga(f"V{k}", b=0.15, h=0.40, pontos=[(4.5, 10.5), (4.5, 12.0), (9.5, 12.0), (9.5, 10.5)]))
     k_laje = lajes_da_malha(tipo, 0.12, pular={(1, 0)})
     tipo.lajes.append(Laje(f"L{k_laje}", contorno=_retangulo(4.5, 0.0, 9.5, 5.0), espessura=0.12,
-                           furos=[_retangulo(6.5, 2.0, 7.5, 3.2)]))
+                           furos=[_retangulo(6.5, 2.0, 7.5, 3.2)],
+                           deslocamento_titulo=(0.0, -1.25)))   # J.15p: o título fora do shaft (C-08)
     tipo.lajes.append(Laje(f"L{k_laje + 1}", contorno=_retangulo(4.5, 10.5, 9.5, 12.0), espessura=0.10,
                            rebaixo=0.05))
 

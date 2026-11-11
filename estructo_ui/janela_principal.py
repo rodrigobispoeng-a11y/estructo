@@ -1766,6 +1766,10 @@ class JanelaPrincipal(QMainWindow):
         if pg.problemas_poligono(contorno):
             self.statusBar().showMessage("Laje: contorno inválido (lados cruzados ou repetidos)", 5000)
             return False
+        if planta.titulo_sobre_vazio(posicao):      # J.15p (C-08): o título é o ponto que faz a laje existir
+            self.statusBar().showMessage("Laje: o título não pode ficar sobre uma abertura ou um shaft; "
+                                         "clique dentro da laje", 6000)
+            return False
         from estructo.geometria.encontros import area_em_comum
         sobre = next((lj for lj in pav.lajes if area_em_comum(contorno, lj.contorno) > 1e-4), None)
         if sobre is not None:                         # J.3: o contorno desenhado não entra em outra laje

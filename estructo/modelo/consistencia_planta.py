@@ -283,6 +283,23 @@ def nos_quase_coincidentes(pav) -> list[tuple[str, str, tuple[float, float]]]:
     return saida
 
 
+def titulos_sobre_vazio(pav) -> list[tuple[str, tuple[float, float]]]:
+    """C-08 (pedido do Eng. Rodrigo, 11/11/2026 01h09): o título é o ponto de inserção que faz a laje existir, então
+    não pode ficar sobre um furo da própria laje nem sobre uma abertura (shaft) da planta. Na borda do vazio também
+    conta como sobre ele (hipótese conservadora, DUVIDAS D-69). Devolve (ID da laje, posição do título)."""
+    from estructo.modelo.contorno_lajes import posicao_do_titulo
+    vazios_da_planta = [list(map(tuple, ab.contorno)) for ab in pav.aberturas if len(ab.contorno) >= 3]
+    saida = []
+    for lj in pav.lajes:
+        if len(lj.contorno) < 3 and lj.ponto_titulo is None:
+            continue
+        ponto = tuple(posicao_do_titulo(lj))
+        furos = [list(map(tuple, f)) for f in lj.furos if len(f) >= 3]
+        if any(pg.ponto_no_poligono(ponto, v) != pg.FORA for v in furos + vazios_da_planta):
+            saida.append((lj.id, ponto))
+    return saida
+
+
 ERRO_C, AVISO_C = "erro", "aviso"
 
 
@@ -343,7 +360,7 @@ def memo_atual() -> dict | None:
 
 
 def ocorrencias(edificio) -> list[Marcador]:
-    """Regras C-01 a C-07 da planta, cada uma com o lugar do marcador. Fonte única: a validação do modelo transforma
+    """Regras C-01 a C-08 da planta, cada uma com o lugar do marcador. Fonte única: a validação do modelo transforma
     as de C-01 a C-06 em problemas (`elementos._consistencia_geometrica`); a C-07 (laje aberta, J.3c) já é aviso da
     própria laje e só ganha o marcador aqui."""
     if _MEMO is not None:
@@ -371,6 +388,7 @@ def _ocorrencias(edificio) -> list[Marcador]:
             sem_apoio = lajes_sem_apoio(edificio, pav)
             pilares_soltos = pilares_sem_apoio(edificio, pav)
             quase = nos_quase_coincidentes(pav)
+            titulos_vazios = titulos_sobre_vazio(pav)
         except (TypeError, ValueError, ZeroDivisionError):
             continue                                   # geometria inválida: as regras de forma já acusam
 
@@ -397,6 +415,9 @@ def _ocorrencias(edificio) -> list[Marcador]:
         for a, b, ponto in quase:
             m("C-06", AVISO_C, f"C-06: {nomes[a]} e {nomes[b]} têm nós quase coincidentes (menos de "
               f"{TOL_QUASE * 100:.0f} cm) na planta {pav.nome}: junte os pontos ou afaste-os.", ponto, a, b)
+        for lj, ponto in titulos_vazios:
+            m("C-08", ERRO_C, f"C-08: o título da {nomes[lj]} está sobre uma abertura ou um furo na planta {pav.nome}: "
+              "o título é o ponto que faz a laje existir; leve-o para dentro da laje.", ponto, lj)
         for lj in pav.lajes:
             if lj.sem_contorno:
                 m("C-07", AVISO_C, f"C-07: {lj.nome} aberta (sem contorno fechado) na planta {pav.nome}.",

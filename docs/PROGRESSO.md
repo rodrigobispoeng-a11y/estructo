@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.15p título da laje sobre abertura ou shaft é erro
+
+- Regra C-08 em `estructo/modelo/consistencia_planta.py` (`titulos_sobre_vazio`): título da laje sobre um furo dela
+  ou sobre uma abertura da planta (borda inclusa) é erro do grupo lajes. Fica em `ERROS_QUE_NAO_RECUSAM`: a abertura
+  desenhada por cima ou o título movido ficam lançados, com o título vermelho na planta (`Figura.titulo_sobre_vazio`).
+- Comando Laje: com o cursor sobre o shaft o h= da prévia fica vermelho e o clique não fecha a laje (mensagem na
+  barra); continua no título até um clique dentro da laje.
+- O exemplo (`tools/exemplo_3d.py` e `exemplos/Edificio-exemplo-3D.estr`) tinha a L6 com o título no shaft: o título
+  foi para (7,0; 1,25). Hipóteses em DUVIDAS D-69. Testes: `tests/test_titulo_laje_sobre_vazio.py`. Captura:
+  `docs/capturas/J15p-titulo-da-laje-sobre-shaft.png`.
+
 ## 11/11/2026 — Revisão do lote J.15k–J.15o, J.15l2, J.15l3, J.14c, J.14d
 
 - B1 (J.15n): o grip do clique-clique é largado quando a seleção muda, no redesenho (modelo mudado, Ctrl+Z), ao

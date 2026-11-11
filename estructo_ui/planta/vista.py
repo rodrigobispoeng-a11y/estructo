@@ -1571,7 +1571,7 @@ class VistaPlanta(QWidget):
         titulo.setData(3, f.angulo_rotulo)
         if dim is not None and f.deslocamento_dimensao is not None:   # dimensão levada pelo grip dela (10/11/2026)
             self._colocar_dimensao(titulo, dim, sup, f.deslocamento_dimensao)
-        if f.sem_contorno and f.camada == "ativo":     # J.3c: título vermelho
+        if (f.sem_contorno or f.titulo_sobre_vazio) and f.camada == "ativo":   # J.3c, J.15p (C-08): título vermelho
             for parte in (titulo, *titulo.childItems()):
                 if isinstance(parte, QGraphicsSimpleTextItem):
                     parte.setBrush(QColor(CORES.vermelho))
@@ -2486,7 +2486,7 @@ class VistaPlanta(QWidget):
         fonte.setPixelSize(MARCADOR_CONSISTENCIA_PX - 4)
         for m in self.marcadores_consistencia:
             # a laje aberta (C-07) já tem o título vermelho como marcador na planta; o "!" só cobriria o título
-            if m.pavimento_id != self.pavimento_ativo or m.codigo == "C-07":
+            if m.pavimento_id != self.pavimento_ativo or m.codigo in ("C-07", "C-08"):
                 continue
             raio = MARCADOR_CONSISTENCIA_PX / 2
             cor = QColor(CORES.vermelho if m.severidade == "erro" else CORES.ambar)
@@ -2769,6 +2769,17 @@ class VistaPlanta(QWidget):
         self.brilho.setPath(caminho)
         self.brilho.setVisible(True)
         self.brilho_id = ident
+
+    def titulo_sobre_vazio(self, ponto) -> bool:
+        """J.15p (C-08): o ponto está sobre uma abertura (shaft) ou um furo de laje do pavimento ativo (borda conta)."""
+        from estructo.geometria import poligonos as pg
+        for f in self.figuras:
+            if f.camada != "ativo":
+                continue
+            aneis = f.contornos if f.tipo == "Abertura" else (f.furos if f.tipo == "Laje" else ())
+            if any(len(c) >= 3 and pg.ponto_no_poligono(tuple(ponto), c) != pg.FORA for c in aneis):
+                return True
+        return False
 
     def partes_do_comando(self, ponto) -> list[tuple[float, float]] | None:
         """J.15l3 (pedido de 02h22, referência "Brilho de seleção" do TQS V22): nos comandos que escolhem a parte de
@@ -4487,7 +4498,8 @@ class VistaPlanta(QWidget):
         if texto_laje:
             h = op.get("h")
             self.previa_texto.setText(f"h={h * 100:.4g}" if h else "h=?")
-            self.previa_texto.setBrush(QColor(self.cores["marcador"]))
+            sobre_vazio = self.titulo_sobre_vazio(self.ponto_cursor)     # J.15p: ali a laje não fecha (vermelho)
+            self.previa_texto.setBrush(QColor(CORES.vermelho if sobre_vazio else self.cores["marcador"]))
             self.previa_texto.setPos(*self.ponto_cursor)
         self.previa_texto.setVisible(texto_laje)
         caneta = QPen(QColor(self.cores["marcador"]), 1.4, Qt.PenStyle.DashLine)

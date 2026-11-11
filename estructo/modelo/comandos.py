@@ -1264,7 +1264,9 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
 # C-04 viga solta: o Eng. Rodrigo (10/11/2026 05h05) liberou de novo lançar a viga sem apoio, porque a recusa limitava a
 # modelagem; ela fica como erro grave na consistência da planta.
 # C-05 pilar sem apoio (J.6): mesmo critério; o "Nasce em" muda antes de a viga de transição existir.
-ERROS_QUE_NAO_RECUSAM = ("C-04:", "C-05:")
+# C-08 título da laje sobre abertura ou furo (J.15p): o lançamento da laje recusa na tela; uma abertura desenhada
+# sobre o título, ou o título levado para o shaft, fica lançado com o título vermelho (erro: o processamento não roda).
+ERROS_QUE_NAO_RECUSAM = ("C-04:", "C-05:", "C-08:")
 
 
 def _erros(projeto) -> Counter:

@@ -68,6 +68,7 @@ class Figura:
     titulo_movido: bool = False             # título levado pelo grip (PLA-37): pode pedir linha de chamada
     deslocamento_dimensao: Ponto | None = None   # m, dimensão levada pelo grip dela (10/11/2026); None = junto do título
     sem_contorno: bool = False              # J.3c: laje sem contorno fechado: só o título, em vermelho
+    titulo_sobre_vazio: bool = False        # J.15p (C-08): título da laje sobre abertura ou furo, em vermelho
     ponto_fixo: Ponto | None = None         # pilar com canto de inserção (PLA-42): o canto que fica parado
     eixo_centroide: tuple[Ponto, ...] = ()  # viga: polilinha no centroide da seção, para o desenho (J.15a); vazio = eixo
     arestas: tuple[tuple[Ponto, Ponto], ...] | None = None   # viga: linhas desenhadas (sem as do encontro com outra
@@ -632,14 +633,20 @@ def rotulo_da_viga(pontos: Sequence[Ponto], faixa: Sequence[Ponto] | None = None
 
 def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
     from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo.consistencia_planta import titulos_sobre_vazio
     saida = []
+    try:
+        sobre_vazio = {i for i, _p in titulos_sobre_vazio(pavimento)}
+    except (TypeError, ValueError, ZeroDivisionError):
+        sobre_vazio = set()
     for laje in pavimento.lajes:
         lj = pt.ler(laje, pavimento.id, 1)
         if lj.sem_contorno:                         # J.3c: só o título, sem geometria (some do desenho e do 3D)
             saida.append(Figura(laje.id, "Laje", laje.nome, (), camada=camada, titulo=laje.nome,
                                 dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - lj.rebaixo,
                                 desnivel=-lj.rebaixo if abs(lj.rebaixo) > pg.TOL else None,
-                                posicao_rotulo=tuple(lj.ponto_titulo), sem_contorno=True))
+                                posicao_rotulo=tuple(lj.ponto_titulo), sem_contorno=True,
+                                titulo_sobre_vazio=laje.id in sobre_vazio))
             continue
         if len(lj.contorno) < 3 or pg.area(lj.contorno) <= pg.TOL_AREA:
             continue
@@ -656,7 +663,8 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
                             dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - lj.rebaixo,
                             desnivel=-lj.rebaixo if abs(lj.rebaixo) > pg.TOL else None,
                             posicao_rotulo=posicao, titulo_movido=desl is not None, marcas_nivel=marcas,
-                            deslocamento_dimensao=_vetor_ou_none(laje.deslocamento_dimensao)))
+                            deslocamento_dimensao=_vetor_ou_none(laje.deslocamento_dimensao),
+                            titulo_sobre_vazio=laje.id in sobre_vazio))
     for ab in pavimento.aberturas:
         a = pt.ler(ab, pavimento.id, 1)
         if len(a.contorno) < 3 or pg.area(a.contorno) <= pg.TOL_AREA:

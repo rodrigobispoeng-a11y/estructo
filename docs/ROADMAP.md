@@ -229,6 +229,9 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
     coordenadas dos nós das pontas mudam (a excentricidade fica); a outra viga pode ser ponta ou trecho intermediário;
     a ponta só é ajustada se estiver até uma distância máxima da interseção (50 cm no TQS, critério de desenho de
     fôrmas): entra como critério do edifício com o mesmo padrão
+  - [x] J.15p Título da laje sobre abertura, shaft ou furo é erro (pedido de 11/11/2026 01h09): o título é o ponto de
+    inserção que faz a laje existir; na posição sobre o vazio o h= da prévia fica vermelho e a laje não fecha; título já
+    lançado ali (abertura desenhada por cima, título movido) fica vermelho, regra C-08
 
 ## Fase K — G05: modelo analítico, pórtico espacial e grelhas (sem esforços)
 Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G04) e da comparação com o TQS.

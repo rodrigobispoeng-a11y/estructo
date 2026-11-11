@@ -1,0 +1,130 @@
+"""Parâmetros de visualização da planta (pedidos do Eng. Rodrigo, 11/11/2026 10h02 e 10h16; modelo: a janela do TQS).
+
+Abas Vigas, Pilares, Lajes e Outros, com uma caixa por item (`estructo.desenho.parametros_visualizacao`). À direita,
+os grupos padrão: Modelo, Fôrmas e Verificação carregam o que o esquema de plotagem mostra em cada estado; Predefinido 1 e
+Predefinido 2 carregam o que o usuário gravou neles (o botão ao lado grava). Ler padrão e Gravar padrão usam o padrão do
+usuário; Limpar desmarca tudo. OK aplica na planta (só na vista, não muda o modelo).
+"""
+from __future__ import annotations
+
+import copy
+
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (
+    QCheckBox, QDialog, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QPushButton, QTabWidget, QToolButton,
+    QVBoxLayout, QWidget,
+)
+
+from estructo.desenho import parametros_visualizacao as pv
+from estructo_ui.entrada import BarraAplicarCancelar
+from estructo_ui.tema import CORES
+
+
+class JanelaParametrosPlanta(QDialog):
+    grupoGravado = Signal(str, dict)       # "Predefinido 1"/"Predefinido 2"/"padrao" → itens (a janela principal grava)
+
+    def __init__(self, atuais: dict, esquema, grupos_usuario: dict | None = None, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("janelaParametrosPlanta")
+        self.setWindowTitle("Parâmetros de visualização")
+        self.resize(820, 420)
+        self.esquema = esquema
+        self.grupos_usuario = copy.deepcopy(grupos_usuario or {})
+        self._original = dict(atuais)
+        linha = QHBoxLayout(self)
+        esquerda = QVBoxLayout()
+        self.abas = QTabWidget()
+        self.abas.setObjectName("abasParametrosPlanta")
+        self.caixas: dict[str, QCheckBox] = {}
+        for nome, itens in pv.ABAS.items():
+            pagina = QWidget()
+            grade = QGridLayout(pagina)
+            metade = (len(itens) + 1) // 2
+            for k, (chave, rotulo, _partes) in enumerate(itens):
+                caixa = QCheckBox(rotulo)
+                caixa.setObjectName(f"item_{chave}")
+                caixa.setChecked(bool(atuais.get(chave, False)))
+                caixa.toggled.connect(lambda *_: self._atualizar())
+                self.caixas[chave] = caixa
+                grade.addWidget(caixa, k % metade, k // metade)
+            grade.setRowStretch(metade, 1)
+            grade.setColumnStretch(2, 1)
+            self.abas.addTab(pagina, nome)
+        esquerda.addWidget(self.abas, 1)
+        self.aviso = QLabel("Só esta vista muda; o modelo e o esquema de plotagem ficam como estão. Trocar o modo "
+                            "(Ctrl+P, Ctrl+Shift+V) volta aos itens do modo.")
+        self.aviso.setWordWrap(True)
+        self.aviso.setStyleSheet(f"color:{CORES.texto_secundario};")
+        esquerda.addWidget(self.aviso)
+        linha.addLayout(esquerda, 3)
+
+        direita = QVBoxLayout()
+        grupos = QGroupBox("Grupos padrão")
+        coluna = QVBoxLayout(grupos)
+        self.botoes: dict[str, QPushButton] = {}
+        for nome in (*pv.GRUPOS_DO_ESQUEMA, *pv.GRUPOS_DO_USUARIO):
+            fila = QHBoxLayout()
+            b = QPushButton(nome)
+            b.setObjectName(f"grupo_{nome}")
+            b.clicked.connect(lambda _=False, n=nome: self.carregar_grupo(n))
+            self.botoes[nome] = b
+            fila.addWidget(b, 1)
+            if nome in pv.GRUPOS_DO_USUARIO:
+                gravar = QToolButton()
+                gravar.setText("💾")
+                gravar.setToolTip(f"Gravar as caixas marcadas no {nome}")
+                gravar.setObjectName(f"gravar_{nome}")
+                gravar.clicked.connect(lambda _=False, n=nome: self.gravar_grupo(n))
+                self.botoes[f"gravar {nome}"] = gravar
+                fila.addWidget(gravar)
+            coluna.addLayout(fila)
+        for chave, rotulo, acao in (("ler", "Ler padrão", lambda: self.carregar_grupo("padrao")),
+                                    ("gravar", "Gravar padrão", lambda: self.gravar_grupo("padrao")),
+                                    ("limpar", "Limpar", self.limpar)):
+            b = QPushButton(rotulo)
+            b.setObjectName(f"botao_{chave}")
+            b.clicked.connect(lambda _=False, f=acao: f())
+            self.botoes[chave] = b
+            coluna.addWidget(b)
+        coluna.addStretch(1)
+        direita.addWidget(grupos, 1)
+        self.barra = BarraAplicarCancelar()
+        self.barra.botao_aplicar.setText("OK")
+        self.barra.botao_aplicar.setEnabled(True)
+        self.barra.aplicar.connect(self.accept)
+        self.barra.cancelar.connect(self.reject)
+        direita.addWidget(self.barra)
+        linha.addLayout(direita, 1)
+        self._atualizar()
+
+    def valores(self) -> dict[str, bool]:
+        return {chave: caixa.isChecked() for chave, caixa in self.caixas.items()}
+
+    def definir(self, valores: dict[str, bool]) -> None:
+        for chave, caixa in self.caixas.items():
+            caixa.setChecked(bool(valores.get(chave, False)))
+
+    def carregar_grupo(self, nome: str) -> None:
+        if nome in pv.GRUPOS_DO_ESQUEMA:
+            self.definir(pv.do_estado(self.esquema, pv.GRUPOS_DO_ESQUEMA[nome]))
+        elif nome in self.grupos_usuario:
+            self.definir(pv.ler(self.grupos_usuario[nome], self.valores()))
+        else:
+            self.barra.motivo.setText(f"{'O padrão' if nome == 'padrao' else nome} ainda não foi gravado")
+            return
+        self.barra.motivo.setText(f"{'Padrão' if nome == 'padrao' else nome} carregado")
+
+    def gravar_grupo(self, nome: str) -> None:
+        self.grupos_usuario[nome] = self.valores()
+        self.grupoGravado.emit(nome, dict(self.grupos_usuario[nome]))
+        self.barra.motivo.setText(f"{'Padrão' if nome == 'padrao' else nome} gravado")
+
+    def limpar(self) -> None:
+        self.definir(pv.limpos())
+
+    def alterado(self) -> bool:
+        return self.valores() != self._original
+
+    def _atualizar(self) -> None:
+        if not self.barra.motivo.text().endswith(("carregado", "gravado")):
+            self.barra.motivo.setText("" if self.alterado() else "Nada alterado")

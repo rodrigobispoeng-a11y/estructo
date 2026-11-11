@@ -1277,6 +1277,112 @@ def _area_em_comum(painel: Sequence[Ponto], laje: Sequence[Ponto]) -> bool:
 FOLGA_OCULTA = 0.005      # m: aresta de vizinho a até 5 mm da borda do que está por cima também fica escondida
 
 
+def _distancia_ao_segmento(p, a, b) -> float:
+    ax, ay = a
+    dx, dy = b[0] - ax, b[1] - ay
+    comp2 = dx * dx + dy * dy
+    t = 0.0 if comp2 <= 0 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / comp2))
+    return math.hypot(p[0] - (ax + t * dx), p[1] - (ay + t * dy))
+
+
+TOL_ARESTA_APOIADA = 0.003     # m: a aresta da laje a até 3 mm da face de viga ou pilar é a própria face
+SENO_PARALELA = math.sin(math.radians(1.0))   # face paralela à aresta da laje (até 1°, como o Ajustar face, D-68)
+
+
+def _t_do_cruzamento(a, b, c, d):
+    """Parâmetro t em a→b do cruzamento com c→d (None se paralelos ou fora de c→d)."""
+    rx, ry = b[0] - a[0], b[1] - a[1]
+    sx, sy = d[0] - c[0], d[1] - c[1]
+    den = rx * sy - ry * sx
+    if abs(den) <= 1e-15:
+        return None
+    t = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / den
+    u = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / den
+    return t if -1e-12 <= u <= 1 + 1e-12 else None
+
+
+def arestas_livres_da_laje(laje: "Figura", apoios: Iterable["Figura"]) -> list:
+    """Pedido de 11/11/2026 10h01 (linha clara sobre a face da viga na plotagem): os trechos do contorno da laje (e dos
+    furos) que não estão sobre viga ou pilar. O trecho sobre a face já é desenhado pela viga ou pelo pilar; desenhado
+    de novo, na pena da laje, aparece ao lado da face. Cada aresta é cortada nos cruzamentos com os contornos dos
+    apoios e nas projeções dos vértices deles; cada pedaço vale pelo ponto do meio (dentro do apoio ou a até
+    TOL_ARESTA_APOIADA da borda dele = coberto). Pedaços livres vizinhos se juntam; menores que a tolerância somem."""
+    aneis_laje = [c for c in tuple(laje.contornos) + tuple(laje.furos) if len(c) >= 2]
+    if not aneis_laje:
+        return []
+    tol = TOL_ARESTA_APOIADA
+    xs = [x for c in aneis_laje for x, _ in c]
+    ys = [y for c in aneis_laje for _, y in c]
+    caixa_laje = (min(xs) - tol, min(ys) - tol, max(xs) + tol, max(ys) + tol)
+    aneis, caixas = [], []
+    for f in apoios:
+        for c in f.contornos:
+            if len(c) < 3:
+                continue
+            cx = (min(x for x, _ in c) - tol, min(y for _, y in c) - tol,
+                  max(x for x, _ in c) + tol, max(y for _, y in c) + tol)
+            if cx[0] <= caixa_laje[2] and cx[2] >= caixa_laje[0] and cx[1] <= caixa_laje[3] and cx[3] >= caixa_laje[1]:
+                aneis.append(c)
+                caixas.append(cx)
+
+    def coberto(q, perto, u) -> bool:
+        """Dentro do apoio, ou a até `tol` de uma borda dele paralela à aresta (a folga vale só de lado, não na ponta)."""
+        for anel in perto:
+            if pg.ponto_no_poligono(q, anel) != pg.FORA:
+                return True
+            for k in range(len(anel)):
+                c, d = anel[k], anel[(k + 1) % len(anel)]
+                lc = math.dist(c, d)
+                if lc <= 1e-12 or abs((d[0] - c[0]) * u[1] - (d[1] - c[1]) * u[0]) / lc > SENO_PARALELA:
+                    continue
+                t = ((q[0] - c[0]) * (d[0] - c[0]) + (q[1] - c[1]) * (d[1] - c[1])) / (lc * lc)
+                if 0.0 <= t <= 1.0 and _distancia_ao_segmento(q, c, d) <= tol:
+                    return True
+        return False
+
+    livres = []
+    for anel in aneis_laje:
+        n = len(anel)
+        for k in range(n):
+            a, b = tuple(anel[k]), tuple(anel[(k + 1) % n])
+            comp = math.dist(a, b)
+            if comp <= tol:
+                continue
+            caixa = (min(a[0], b[0]) - tol, min(a[1], b[1]) - tol, max(a[0], b[0]) + tol, max(a[1], b[1]) + tol)
+            perto = [r for r, cx in zip(aneis, caixas)
+                     if cx[0] <= caixa[2] and cx[2] >= caixa[0] and cx[1] <= caixa[3] and cx[3] >= caixa[1]]
+            if not perto:
+                livres.append((a, b))
+                continue
+            ts = {0.0, 1.0}
+            ux, uy = (b[0] - a[0]) / comp, (b[1] - a[1]) / comp
+            for r in perto:
+                for m in range(len(r)):
+                    c, d = r[m], r[(m + 1) % len(r)]
+                    t = _t_do_cruzamento(a, b, c, d)
+                    if t is not None:
+                        ts.add(t)
+                    proj = ((c[0] - a[0]) * ux + (c[1] - a[1]) * uy) / comp      # vértice do apoio projetado
+                    ts.add(proj)
+            ts = sorted(t for t in ts if 0.0 <= t <= 1.0)
+            inicio = None
+            for t0, t1 in zip(ts, ts[1:]):
+                if t1 - t0 <= 1e-12:
+                    continue
+                tm = (t0 + t1) / 2
+                livre = not coberto((a[0] + (b[0] - a[0]) * tm, a[1] + (b[1] - a[1]) * tm), perto, (ux, uy))
+                if livre and inicio is None:
+                    inicio = t0
+                elif not livre and inicio is not None:
+                    if (t0 - inicio) * comp > tol:
+                        livres.append(((a[0] + (b[0] - a[0]) * inicio, a[1] + (b[1] - a[1]) * inicio),
+                                       (a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0)))
+                    inicio = None
+            if inicio is not None and (1.0 - inicio) * comp > tol:
+                livres.append(((a[0] + (b[0] - a[0]) * inicio, a[1] + (b[1] - a[1]) * inicio), b))
+    return livres
+
+
 def linhas_visiveis_dos_vizinhos(figuras: Sequence[Figura], tipos_visiveis=None,
                                  folga: float = FOLGA_OCULTA) -> dict[tuple[str, str], list[tuple[Ponto, ...]]]:
     """Arestas dos vizinhos (camadas "abaixo" e "acima") que ficam fora do que o pavimento ativo cobre em planta.

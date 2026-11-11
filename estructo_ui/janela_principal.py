@@ -866,6 +866,44 @@ class JanelaPrincipal(QMainWindow):
         if janela.exec():
             self._configurar(SubstituirModelosVista(self.projeto, janela.modelos))
 
+    def grupos_parametros_planta(self) -> dict:
+        """Predefinido 1, Predefinido 2 e o padrão dos parâmetros da planta, gravados no programa (fora do projeto)."""
+        import json
+        grupos = {}
+        if not hasattr(self, "configuracoes"):
+            return grupos
+        for nome in ("Predefinido 1", "Predefinido 2", "padrao"):
+            texto = self.configuracoes.value(f"parametros_planta/{nome}", "")
+            try:
+                dados = json.loads(str(texto)) if texto else None
+            except ValueError:
+                dados = None
+            if isinstance(dados, dict):
+                grupos[nome] = dados
+        return grupos
+
+    def gravar_grupo_parametros_planta(self, nome: str, valores: dict) -> None:
+        import json
+        if hasattr(self, "configuracoes"):
+            self.configuracoes.setValue(f"parametros_planta/{nome}", json.dumps(valores, sort_keys=True))
+
+    def editar_parametros_planta(self, planta=None) -> None:
+        """Parâmetros de visualização da planta (pedidos de 11/11/2026 10h02 e 10h16, modelo TQS): o que aparece na
+        vista, item a item. Sem planta aberta, abre os modelos de vista do projeto."""
+        planta = planta or self._planta_de_trabalho()
+        if planta is None:
+            self.editar_parametros_visualizacao()
+            return
+        janela = self.executar_janela_parametros_planta(planta)
+        if janela is not None:
+            planta.definir_parametros_visualizacao(janela.valores())
+
+    def executar_janela_parametros_planta(self, planta):
+        from estructo_ui.janelas.parametros_planta import JanelaParametrosPlanta
+        janela = JanelaParametrosPlanta(planta.parametros_efetivos(), planta.esquema(), self.grupos_parametros_planta(), self)
+        janela.grupoGravado.connect(self.gravar_grupo_parametros_planta)
+        return janela if janela.exec() else None
+
     def _atualizar_modelos_nos_editores(self) -> None:
         if self.projeto is None:
             return
@@ -984,6 +1022,7 @@ class JanelaPrincipal(QMainWindow):
         planta.desenhoPedido.connect(lambda tipo, estilo, pontos, p=planta: self._criar_desenho(p, tipo, estilo, pontos)
                                      and p.comando != "cota_continua" and p.ativar_selecionar())
         planta.verticeMovido.connect(lambda ident, k, ponto, p=planta: self._mover_vertice(p, ident, k, ponto))
+        planta.parametrosPedidos.connect(lambda p=planta: self.editar_parametros_planta(p))
         planta.textoMultiplicado.connect(lambda ident, f, p=planta: self._multiplicar_texto(p, ident, f))
         planta.cadeadoClicado.connect(self.alternar_cadeado_da_cota)     # J.15g1
         planta.fonte_lancamento = self._opcoes_do_lancamento
@@ -4270,7 +4309,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("ver.plotagem", self.alternar_plotagem)
         r.definir_acao("ver.verificacao", self.alternar_verificacao)                # J.14b
         r.definir_acao("ver.parametros", self.editar_parametros_visualizacao)
-        r.definir_acao("modelo.parametros_visualizacao", self.editar_parametros_visualizacao)
+        r.definir_acao("modelo.parametros_visualizacao", lambda: self.editar_parametros_planta())
         r.definir_acao("projeto.materiais", self.editar_materiais)
         r.definir_acao("projeto.secoes", self.editar_secoes)
         r.definir_acao("projeto.criterios", self.editar_criterios)

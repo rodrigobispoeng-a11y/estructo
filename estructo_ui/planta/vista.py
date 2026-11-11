@@ -17,6 +17,7 @@ o zoom, o arrasto e os cliques.
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
 
@@ -456,6 +457,7 @@ class VistaPlanta(QWidget):
     """Planta de lançamento de um pavimento, com os vizinhos esmaecidos."""
     elementoClicado = Signal(str, bool)       # ID do elemento ("" = vazio) e se foi Ctrl + clique
     cursorMudou = Signal(str)                 # coordenadas, snap e distância, para a barra de estado
+    parametrosPedidos = Signal()              # Exibir › Parâmetros de visualização (11/11/2026 10h16)
     snapsMudaram = Signal(object)             # F10/F8 ou o rodapé trocou o ortogonal: a barra de estado acompanha
     corteDesenhado = Signal(object, object, str, float)   # J.1c: pontas (m), tipo e profundidade da vista (m)
     corteEditado = Signal(str, object, object, float)     # J.1h: id do corte, pontas novas (m) e profundidade (m)
@@ -665,6 +667,12 @@ class VistaPlanta(QWidget):
         self.botao_hachuras.setCheckable(True)
         self.botao_hachuras.setChecked(True)
         self.botao_hachuras.toggled.connect(self.definir_hachuras)
+        # pedidos de 11/11/2026 10h02 e 10h16: parâmetros de visualização como os do TQS (o que aparece nesta vista)
+        self.botao_parametros = menu_exibir.addAction("Parâmetros de visualização…")
+        self.botao_parametros.setObjectName("plantaParametrosVisualizacao")
+        self.botao_parametros.setToolTip("O que aparece nesta planta: faces, títulos, eixos, nós, cotas... com os "
+                                         "grupos Modelo, Fôrmas, Verificação, Predefinido 1 e Predefinido 2")
+        self.botao_parametros.triggered.connect(lambda: self.parametrosPedidos.emit())
         self.botao_exibir.setMenu(menu_exibir)
         self.rodape.addWidget(self.botao_exibir)
         enquadrar = QToolButton()
@@ -775,6 +783,9 @@ class VistaPlanta(QWidget):
     # como sai impressa, fundo branco, sem grade, cada parte na pena impressa do seu nível, sem edição). Cores,
     # visibilidade, estilo e espessura de cada parte vêm do esquema do edifício (estructo.desenho.esquema_plotagem)
     estado_plotagem = "modelador"
+    # pedidos de 11/11/2026 10h02 e 10h16: item → ligado (estructo.desenho.parametros_visualizacao); None = os itens
+    # do estado. Trocar o estado volta a None
+    parametros_visualizacao: dict | None = None
     _cache_esquema: tuple = (None, None)
     _esquema_conferido = False
 
@@ -798,8 +809,37 @@ class VistaPlanta(QWidget):
         return self._cache_esquema[1]
 
     def parte(self, objeto: str, parte: str):
-        """Propriedades da parte no estado atual da vista."""
-        return self.esquema().propriedades(objeto, parte, self.estado_plotagem)
+        """Propriedades da parte no estado atual da vista. Com parâmetros de visualização, o item da parte decide se
+        ela aparece; ligada e oculta no estado, aparece com a aparência da verificação ou do modelador."""
+        esquema = self.esquema()
+        p = esquema.propriedades(objeto, parte, self.estado_plotagem)
+        parametros = self.parametros_visualizacao
+        if parametros is None:
+            return p
+        from estructo.desenho.parametros_visualizacao import ITEM_DA_PARTE
+        item = ITEM_DA_PARTE.get((objeto, parte))
+        if item is None or item not in parametros:
+            return p
+        if not parametros[item]:
+            return dataclasses.replace(p, visivel=False) if p.visivel else p
+        if p.visivel:
+            return p
+        for estado in ("verificacao", "modelador"):
+            outra = esquema.propriedades(objeto, parte, estado)
+            if outra.visivel:
+                return outra
+        return dataclasses.replace(p, visivel=True)
+
+    def definir_parametros_visualizacao(self, parametros: dict | None) -> None:
+        self.parametros_visualizacao = dict(parametros) if parametros is not None else None
+        self._esquema_conferido = False
+        self.redesenhar()
+
+    def parametros_efetivos(self) -> dict:
+        """Os itens como a vista está mostrando agora (os do estado, se não houver parâmetros)."""
+        from estructo.desenho import parametros_visualizacao as pv
+        base = pv.do_estado(self.esquema(), self.estado_plotagem)
+        return pv.ler(self.parametros_visualizacao, base)
 
     def parte_visivel(self, objeto: str, parte: str) -> bool:
         return self.parte(objeto, parte).visivel
@@ -880,6 +920,7 @@ class VistaPlanta(QWidget):
             self.ativar_selecionar()                    # fôrmas sem edição (resposta 6 de 01h06)
         self._esquema_conferido = False
         self.estado_plotagem = estado
+        self.parametros_visualizacao = None             # o novo estado traz os itens dele (D-72)
         self.redesenhar()
         self.canvas.viewport().update()
 
@@ -1001,6 +1042,11 @@ class VistaPlanta(QWidget):
         # desenho), para não reaparecerem com o zoom longe
         self.linhas_vizinhos = pl.linhas_visiveis_dos_vizinhos(
             self.figuras, {t for t in ("Pilar", "Viga", "Laje", "Abertura", "Bordo") if self.visivel_no_modelo(t)})
+        # pedido de 11/11/2026 10h01: a laje desenha só as arestas que não estão sobre viga ou pilar (a face é deles)
+        apoios = [f for f in self.figuras if f.camada == "ativo" and f.tipo in ("Viga", "Pilar")
+                  and self.visivel_no_modelo(f.tipo)]
+        self._arestas_laje = {f.elemento_id: pl.arestas_livres_da_laje(f, apoios) for f in self.figuras
+                              if f.camada == "ativo" and f.tipo == "Laje"} if apoios else {}
         for f in self.figuras:
             if self.visivel_no_modelo(f.tipo):
                 self._desenhar_figura(f, fonte)
@@ -1362,6 +1408,20 @@ class VistaPlanta(QWidget):
                 caminho.lineTo(*b)
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_viga")
+            itens.append(linhas)
+        if f.tipo == "Laje" and f.elemento_id in getattr(self, "_arestas_laje", {}):
+            caminho = QPainterPath()
+            for a, b in self._arestas_laje[f.elemento_id]:
+                caminho.moveTo(*a)
+                caminho.lineTo(*b)
+            for furo in f.furos:                        # o X do furo
+                if len(furo) == 4:
+                    caminho.moveTo(*furo[0])
+                    caminho.lineTo(*furo[2])
+                    caminho.moveTo(*furo[1])
+                    caminho.lineTo(*furo[3])
+            linhas = QGraphicsPathItem(caminho, item)
+            linhas.setData(1, "linhas_laje")
             itens.append(linhas)
         if f.tipo == "Viga" and len(f.eixo) > 1 and self.parte_visivel("Viga", "no"):
             nos = QPainterPath()                        # J.14b: nós da viga (verificação), no centroide (J.15a)
@@ -1747,10 +1807,14 @@ class VistaPlanta(QWidget):
                 caneta.setCosmetic(True)
             else:                                           # J.14b: estilo e espessura da parte no esquema
                 caneta = self.caneta_parte(f.tipo, PARTES_DA_FIGURA[f.tipo][0])
-            so_arestas = f.tipo == "Bordo" or (f.tipo == "Viga" and f.arestas is not None)
+            so_arestas = f.tipo == "Bordo" or (f.tipo == "Viga" and f.arestas is not None) or (
+                f.tipo == "Laje" and f.elemento_id in getattr(self, "_arestas_laje", {}))
             item.setPen(caneta if not so_arestas or selecionado else QPen(Qt.PenStyle.NoPen))
             for filho in item.childItems():                  # hachura e traços dos cantos
                 if filho.data(1) == "hachura_clara":        # cor fixa, cinza-claro
+                    continue
+                if filho.data(1) == "linhas_laje":          # 11/11/2026 10h01: só as arestas livres da laje
+                    filho.setPen(QPen(Qt.PenStyle.NoPen) if selecionado else caneta)
                     continue
                 if filho.data(1) == "linhas_viga":          # PLA-49: as linhas da viga, com a caneta do contorno
                     filho.setPen(caneta)

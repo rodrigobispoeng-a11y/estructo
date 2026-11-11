@@ -6,6 +6,25 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — Pedidos de 10h01–10h02 e 10h16 (linha clara na plotagem, parâmetros de visualização)
+
+- Linha clara sobre a face da viga na plotagem: era o contorno da laje traçado de novo sobre a face (meio traço para
+  fora quando a pena da laje é mais grossa que a da face ou a aresta está a milímetros dela). A laje agora traça só
+  as arestas livres (`planta.arestas_livres_da_laje`: fora de viga e pilar, com 3 mm de tolerância) e o X dos furos;
+  escolhida, o contorno inteiro acende como antes.
+- Parâmetros de visualização da planta (10h02 e 10h16, modelo: a janela do TQS que o Rodrigo enviou): Exibir ›
+  Parâmetros de visualização… na planta, ou Modelo › Configurações › Parâmetros de visualização. Abas Vigas, Pilares,
+  Lajes e Outros, uma caixa por item (faces, título, dimensões, eixos, vinculações, nós, furos, desníveis...). Grupos
+  Modelo, Fôrmas e Verificação carregam o que o esquema mostra em cada estado; Predefinido 1 e Predefinido 2 (nomes
+  pedidos às 10h21) e Ler/Gravar padrão ficam gravados no programa. Vale só na vista; trocar o modo volta aos itens
+  do modo. Um item que o modo esconde aparece com a aparência da verificação (ou do modelador). O antigo
+  "Parâmetros de visualização" da aba Ver passa a se chamar "Modelos de vista". Hipóteses em D-72.
+- Revisão: a aresta da laje é recortada pela viga e pelo pilar no trecho exato (viga mais curta que a borda ou vão
+  entre vigas deixam o trecho livre); a tolerância de 3 mm vale só para face paralela.
+- Testes: `tests/test_plotagem_auxiliares_e_laje.py`, `tests/test_parametros_visualizacao_planta.py`. Capturas:
+  `docs/capturas/pedido-11-11-parametros-visualizacao.png` (a janela) e
+  `docs/capturas/pedido-11-11-auxiliares-na-plotagem.png` (fôrmas com eixos e nós de viga ligados).
+
 ## 11/11/2026 — Pedido de 09h20 (estilos de anotação)
 
 - Desenho › Chamadas › Estilos de anotação (atalho EA): estilos com nome para tag, texto com chamada, nota e título da

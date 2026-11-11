@@ -1055,6 +1055,15 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   segundo ponto, o começo do traço sob o texto; a chamada sai da borda do círculo até ele, e o traço vai para o lado
   em que o texto foi. Largar o texto sobre o símbolo tira a chamada.
 
+## D-72 — Parâmetros de visualização da planta (hipóteses adotadas, 11/11/2026 10h16)
+
+- As abas Fundações, Pré-moldados, Cargas, 3D e BIM do TQS ficam para quando esses desenhos existirem na planta.
+- Os parâmetros valem só na vista aberta (não mudam o modelo nem o esquema de plotagem); trocar o modo (Ctrl+P,
+  Ctrl+Shift+V) volta aos itens do modo.
+- Item ligado que o modo esconde aparece com a aparência (cor, linha, pena) da verificação, ou do modelador.
+- Predefinido 1, Predefinido 2 e o padrão (Ler/Gravar padrão) ficam nas configurações do usuário, fora do projeto.
+  A confirmar: se devem ir no edifício (template), como os estilos de anotação.
+
 ## D-71 — Estilos de anotação (hipóteses adotadas, 11/11/2026 09h20)
 
 - Tipos com estilo: tag, texto com chamada, nota e título da planta (os pedidos). Texto simples, nível, inclinação e

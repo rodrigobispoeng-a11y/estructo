@@ -6,6 +6,29 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.14c janela do esquema de plotagem
+
+- Projeto › Camadas CAD › Esquema de plotagem abre `estructo_ui/janelas/esquema_plotagem.py`.
+- O estado (modelador, verificação, fôrmas) escolhe o que a tabela de partes mostra. Para cada parte de cada objeto, a
+  tabela tem:
+  - visível;
+  - nível, com a amostra da cor ACI;
+  - hachura e transparência;
+  - estilo de linha;
+  - espessura na tela.
+  - Nas partes de texto, só o visível e o nível valem.
+- Aba Conversão: nível → cor e espessura impressas. Cor inválida é recusada com a lista.
+- Importar e exportar .LAYER (D-64) e Restaurar o padrão.
+- O edifício grava só o que difere do padrão, pela pilha das configurações (`SubstituirEsquemaPlotagem`, como os
+  estilos da planta). As plantas redesenham, também no desfazer e no refazer das configurações.
+- Testes em `tests/test_esquema_plotagem_janela.py`:
+  - três mudanças em estados diferentes dão exatamente essas três diferenças;
+  - ida e volta pelo .LAYER;
+  - cor e arquivo inválidos;
+  - aplicação no edifício com a cor nova na planta e o desfazer.
+- Capturas `docs/capturas/J14c-esquema-de-plotagem.png` e `J14c-esquema-conversao.png`.
+- A cor impressa é digitada (#RRGGBB) na célula. O seletor de cor fica como melhoria.
+
 ## 11/11/2026 — J.15l3 brilho da parte nos comandos de viga
 
 - Nos comandos que escolhem a parte de uma viga, o brilho mostra o que o clique vai escolher

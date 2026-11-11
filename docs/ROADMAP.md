@@ -169,7 +169,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
   O arquivo .LAYER converte tela → impresso. Há um padrão do programa, e cada edifício guarda o seu arquivo no modelo, que sobrepõe o padrão e pode ser exportado e importado. Uma janela de configuração edita os três estados. Um segundo arquivo configura o DWG (nome da layer, cor, propriedades); no início ele segue as layers da fôrma. Substitui a tabela de penas da D-62.
   - [x] J.14a Formato .LAYER, padrão do programa, sobreposição por edifício no modelo, exportar e importar (D-64)
   - [x] J.14b Estados na vista: modelador pelo esquema, verificação (Ctrl+Shift+V, com nós, eixos e apoios) e fôrmas (Ctrl+P) pela conversão nível → pena impressa
-  - [ ] J.14c Janela de configuração do esquema (três estados, conversão, exportar e importar)
+  - [x] J.14c Janela de configuração do esquema (três estados, conversão, exportar e importar)
   - [ ] J.14d Arquivo de configuração do DWG (nome da layer, cor, propriedades), iniciado pelas layers da fôrma
 - [ ] J.15 Ajustes da planta (pedidos de 11/11/2026 01h45 a 01h56):
   - [x] J.15a Eixo da viga sempre no centroide da seção (não na linha de inserção pela face)

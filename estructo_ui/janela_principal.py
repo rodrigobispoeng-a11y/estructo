@@ -1998,6 +1998,32 @@ class JanelaPrincipal(QMainWindow):
         if janela.exec() and janela.alterado():
             self.aplicar_estilo_planta(janela.estilo())
 
+    def editar_esquema_plotagem(self) -> bool:
+        """J.14c: janela do esquema de plotagem do edifício (três estados, conversão, exportar e importar). O que muda
+        vai pela pilha das configurações (como os estilos da planta) e as plantas redesenham."""
+        e = self._edificio_de_trabalho() if self.projeto is not None else None
+        if e is None:
+            self.statusBar().showMessage("Abra um edifício para configurar o esquema de plotagem", 5000)
+            return False
+        from estructo_ui.janelas.esquema_plotagem import JanelaEsquemaPlotagem
+        janela = JanelaEsquemaPlotagem(e.esquema_plotagem, self)
+        if not self.executar_janela_esquema(janela) or not janela.alterado():
+            return False
+        return self.aplicar_esquema_plotagem(e, janela.sobreposicao())
+
+    def executar_janela_esquema(self, janela) -> bool:
+        """Gancho dos testes."""
+        return bool(janela.exec())
+
+    def aplicar_esquema_plotagem(self, edificio, sobreposicao: dict) -> bool:
+        from estructo_ui.janelas.esquema_plotagem import SubstituirEsquemaPlotagem
+        self._configurar(SubstituirEsquemaPlotagem(self.projeto, edificio, sobreposicao))
+        for planta in self._plantas():
+            planta._esquema_conferido = False
+            planta.redesenhar()
+        self.statusBar().showMessage(f"Esquema de plotagem de {edificio.nome} alterado", 4000)
+        return True
+
     def aplicar_estilo_planta(self, estilo) -> None:
         """Grava o estilo no projeto pela pilha das configurações (Ctrl+Z das configurações volta)."""
         from estructo_ui.janelas.estilos_planta import SubstituirEstiloPlanta
@@ -2017,6 +2043,12 @@ class JanelaPrincipal(QMainWindow):
     def _recarregar_3d(self, _indice: int = 0) -> None:
         """Configuração mudou (plantas, cotas, edifício trocado): as vistas 3D remontam a cena."""
         self._aplicar_estilo_planta()
+        import json
+        for planta in self._plantas():                 # J.14c: esquema de plotagem desfeito ou refeito
+            sobre = getattr(planta.edificio, "esquema_plotagem", None) or {}
+            if planta._cache_esquema[0] is not None and \
+                    json.dumps(sobre, sort_keys=True, ensure_ascii=False) != planta._cache_esquema[0]:
+                planta.redesenhar()
         if not shiboken6.isValid(self.vista_principal):
             return
         self._aplicar_estilo_3d()
@@ -4206,6 +4238,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("vigas.inverter", self.inverter_vigas)                      # J.15h
         r.definir_acao("vigas.unir", self.unir_vigas)                              # J.15j
         r.definir_acao("desenho.estilo_cota", self.editar_estilo_cota)
+        r.definir_acao("projeto.esquema_plotagem", self.editar_esquema_plotagem)  # J.14c
         r.definir_acao("desenho.malha_eixos", self.malha_de_eixos)                 # J.3i
         r.definir_acao("modelagem.eixos", self.malha_de_eixos)
         r.definir_acao("modelagem.inserir_eixo", lambda: self.iniciar_anotacao("eixo"))

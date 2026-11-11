@@ -154,3 +154,52 @@ def test_titulo_da_viga_junto_da_face(qtbot):
         base = titulo.mapToScene(QPointF(0.0, QFontMetricsF(titulo.font()).ascent()))
         folga_mm = (base.y() - f.posicao_rotulo[1]) * mm_por_m      # y do modelo para cima: a base fica acima
         assert 0.0 < folga_mm < 0.8, (f.nome, folga_mm)
+
+
+# ---- J.15l: brilho de pré-seleção ------------------------------------------------------------------------------------
+
+def test_brilho_de_preselecao(qtbot):
+    from PySide6.QtCore import QPointF
+    from estructo_ui.planta.vista import FATOR_BRILHO_PILAR
+    janela, planta, ed, _tipo = _janela(qtbot)
+    janela.show()
+    figs = [f for f in planta.figuras if f.camada == "ativo"]
+    pilar = next(f for f in figs if f.tipo == "Pilar")
+    anel = pilar.contornos[0]
+    cx, cy = sum(p[0] for p in anel) / len(anel), sum(p[1] for p in anel) / len(anel)
+    pos = planta.canvas.mapFromScene(QPointF(cx, cy))
+    assert planta.elemento_em(pos) == pilar.elemento_id
+    planta.mover_cursor(pos)
+    assert planta.brilho.isVisible() and planta.brilho_id == pilar.elemento_id
+    # retângulo menor no centro: a área é FATOR² da do pilar (oráculo: homotetia de razão k multiplica a área por k²)
+    caixa_b, caixa_p = planta.brilho.path().boundingRect(), planta.itens[pilar.elemento_id][0].path().boundingRect()
+    assert caixa_b.width() == pytest.approx(caixa_p.width() * FATOR_BRILHO_PILAR, rel=1e-6)
+    assert caixa_b.center().x() == pytest.approx(cx) and caixa_b.center().y() == pytest.approx(cy)
+    # no meio da viga, a viga brilha inteira
+    viga = next(f for f in figs if f.tipo == "Viga" and len(f.eixo) == 2)
+    meio = ((viga.eixo[0][0] + viga.eixo[1][0]) / 2, (viga.eixo[0][1] + viga.eixo[1][1]) / 2)
+    planta.mover_cursor(planta.canvas.mapFromScene(QPointF(*meio)))
+    assert planta.brilho_id == viga.elemento_id
+    # longe de tudo, o brilho some
+    caixa = planta.cena.itemsBoundingRect()
+    planta.mover_cursor(planta.canvas.mapFromScene(QPointF(caixa.right() + 50, caixa.bottom() + 50)))
+    assert not planta.brilho.isVisible()
+    # um texto (elemento de desenho) não brilha
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.elementos import DesenhoPlanta
+    texto = DesenhoPlanta(tipo="Texto", texto="XXXX", pontos=[(caixa.right() + 5, caixa.top())], altura_texto=10.0)
+    cm.aplicar(ed, cm.criar(ed, texto, planta.pavimento_ativo))
+    planta.redesenhar()
+    from estructo_ui.planta.vista import _ident_do_item
+    item = next(i for i in planta.cena.items() if _ident_do_item(i) == texto.id)
+    pos_t = planta.canvas.mapFromScene(item.sceneBoundingRect().center())
+    assert planta.elemento_em(pos_t) == texto.id
+    planta.mover_cursor(pos_t)
+    assert not planta.brilho.isVisible()
+    # o comando que começa sem mexer o mouse apaga o brilho; durante o comando, não há brilho
+    planta.mover_cursor(pos)
+    assert planta.brilho.isVisible()
+    janela.iniciar_comando("modelagem.viga")
+    assert not planta.brilho.isVisible()
+    planta.mover_cursor(pos)
+    assert not planta.brilho.isVisible()

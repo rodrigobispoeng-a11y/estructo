@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.15j unir vigas
+
+- `comandos.unir_vigas(edificio, id_a, id_b)`: duas vigas da mesma planta que se encontram pela ponta viram uma só;
+  sai a de maior numeração (último grupo de algarismos do título; empate, fica a primeira). O sentido da que fica é
+  mantido e a outra entra invertida se preciso. Encontro reto perde o vértice do meio; em L, o canto fica. Os furos da
+  eliminada passam para a que fica, com a posição no eixo unido; os engastes das pontas livres continuam e os do
+  encontro saem. As escolhas de apoio se somam, e as vigas apoiadas e as lajes contornadas pela eliminada passam para a
+  que fica, sem repetir. Vigas sem ponta comum são recusadas.
+- Hipótese: a seção, o DFS, o alinhamento e as cargas são os da que fica, sem aviso quando diferem. As cotas
+  paramétricas amarradas às duas ficam perdidas, porque o número de vértices muda (regra do J.12). O mesmo vale para a
+  viga dividida no J.15i.
+- Vigas › Unir age nas duas vigas escolhidas; com outra escolha, a barra avisa. Ctrl+Z separa de novo.
+- Testes com oráculo manual em `tests/test_pedidos_j15.py` (V4 + V1 em L com furos, engastes, apoios e laje; V1
+  dividida e unida de novo; recusas). Captura `docs/capturas/J15j-unir-vigas.png`.
+
 ## 11/11/2026 — J.15i dividir viga
 
 - `comandos.dividir_viga(edificio, id, posicao, nome_novo)`: corta o eixo a `posicao` m do primeiro ponto (em

@@ -1861,6 +1861,36 @@ class JanelaPrincipal(QMainWindow):
         self.statusBar().showMessage(dif.descricao, 4000)
         return True
 
+    def unir_vigas(self) -> bool:
+        """J.15j: Vigas › Unir com duas vigas escolhidas que se encontram pela ponta: vira uma só e a de maior numeração
+        sai (Ctrl+Z separa de novo)."""
+        from estructo.modelo import comandos as cm
+        e = self._edificio_de_trabalho()
+        if e is None:
+            return False
+        vigas = [i for i in self._selecao_3d if self._tipo_do_id(e, i) == "Viga"]
+        try:
+            if len(vigas) != 2:
+                raise ComandoRecusado("escolha duas vigas que se encontram pela ponta")
+            a, b = sorted(vigas)
+            dif = cm.unir_vigas(e, a, b)
+        except ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Unir vigas: {recusa}", 6000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        self._selecionar_do_3d(frozenset(x.id for x in dif.alterados[:1]))
+        self.statusBar().showMessage(dif.descricao, 4000)
+        return True
+
+    @staticmethod
+    def _tipo_do_id(edificio, ident: str) -> str:
+        from estructo.modelo import comandos as cm
+        try:
+            return cm.localizar(edificio, ident)[0]
+        except cm.ComandoRecusado:      # id de outro edifício ou já apagado
+            return ""
+
     def alternar_cadeado_da_cota(self, ident: str) -> bool:
         """J.15g1: clique no cadeado da cota: fechado (paramétrica) solta; aberto (comum) amarra aos vértices."""
         from estructo.modelo import comandos as cm
@@ -4064,6 +4094,7 @@ class JanelaPrincipal(QMainWindow):
                 r.definir_acao(f"desenho.{anotacao}", lambda a=anotacao: self.iniciar_anotacao(a))
         r.definir_acao("desenho.cota_parametrica", self.alternar_cota_parametrica)   # 11/11/2026
         r.definir_acao("vigas.inverter", self.inverter_vigas)                      # J.15h
+        r.definir_acao("vigas.unir", self.unir_vigas)                              # J.15j
         r.definir_acao("desenho.estilo_cota", self.editar_estilo_cota)
         r.definir_acao("desenho.malha_eixos", self.malha_de_eixos)                 # J.3i
         r.definir_acao("modelagem.eixos", self.malha_de_eixos)

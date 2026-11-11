@@ -197,7 +197,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
   - [x] J.15i Dividir viga: corta a viga em duas no ponto clicado; o apoio entre as duas fica indefinido (asterisco) até
     o usuário definir qual apoia em qual, pedido de 02h03; a parte nova recebe o próximo título de viga disponível
     (02h03)
-  - [ ] J.15j Unir vigas: une as vigas em uma só e elimina a de maior numeração (pedido de 02h04)
+  - [x] J.15j Unir vigas: une as vigas em uma só e elimina a de maior numeração (pedido de 02h04)
   - [ ] J.15k Ajustar face: move a face da viga para o alinhamento da face do elemento clicado; a face escolhida é a mais
     próxima do clique dentro do elemento (pedido de 02h07)
   - [x] J.15l Pré-seleção: passar o mouse sobre um elemento estrutural o destaca (viga preenchida em claro; no pilar, um

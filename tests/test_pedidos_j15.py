@@ -666,3 +666,77 @@ def test_comando_dividir_viga_na_planta(qtbot):
     assert fig is not None
     janela.pilha_desfazer.undo()
     assert v1.pontos == [(0.0, 0.0), (14.0, 0.0)] and all(v.nome != "V9" for v in tipo.vigas)
+
+
+def _exemplo_tipo():
+    from tests.test_cortes_edicao import edificio_exemplo
+    ed = edificio_exemplo()
+    tipo = next(p for p in ed.pavimentos if p.nome == "Tipo")
+    return ed, tipo, {v.nome: v for v in tipo.vigas}
+
+
+def test_unir_vigas_em_l_fica_a_de_menor_numero():
+    """J.15j, oráculo manual: V4 (0;0)→(0;10,5) e V1 (0;0)→(14;0) se encontram no início das duas. Fica a V1 (número
+    menor), com o sentido dela: a V4 entra invertida antes → (0;10,5)→(0;0)→(14;0), canto mantido. Furo da V4 a 2 m
+    do (0;0) → 10,5 − 2 = 8,5 m no eixo unido, ponto (0;2); furo da V1 a 3 m → 10,5 + 3 = 13,5 m, ponto (3;0).
+    Engaste do fim da V4 em (0;10,5) vira o do início; o do encontro sai. Quem apoiava na V4 passa para a V1."""
+    from estructo.modelo import FuroViga
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.comandos import Historico
+    from estructo.modelo.elementos import ponto_na_viga
+    ed, tipo, v = _exemplo_tipo()
+    v1, v4, v2 = v["V1"], v["V4"], v["V2"]
+    v4.engaste_inicio = v4.engaste_fim = True
+    v1.engaste_fim = True
+    v2.apoios = [v4.id]
+    laje = tipo.lajes[0]
+    laje.vigas_contorno = [v1.id, v4.id]
+    tipo.furos_viga += [FuroViga("F1", viga_id=v4.id, posicao=2.0), FuroViga("F2", viga_id=v1.id, posicao=3.0)]
+    h = Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    h.executar(cm.unir_vigas(ed, v4.id, v1.id))
+    assert all(x.id != v4.id for x in tipo.vigas)
+    assert v1.pontos == [(0.0, 10.5), (0.0, 0.0), (14.0, 0.0)]
+    assert v1.engaste_inicio and v1.engaste_fim
+    f1, f2 = tipo.furos_viga
+    assert f1.viga_id == f2.viga_id == v1.id
+    assert (f1.posicao, f2.posicao) == pytest.approx((8.5, 13.5))
+    assert ponto_na_viga(v1, f1.posicao)[0] == pytest.approx((0.0, 2.0))
+    assert ponto_na_viga(v1, f2.posicao)[0] == pytest.approx((3.0, 0.0))
+    assert v2.apoios == [v1.id]
+    assert laje.vigas_contorno == [v1.id]                  # sem repetir a V1
+    h.desfazer()
+    assert any(x.id == v4.id for x in tipo.vigas) and v1.pontos == [(0.0, 0.0), (14.0, 0.0)]
+    assert (f1.viga_id, f1.posicao) == (v4.id, 2.0) and v2.apoios == [v4.id]
+    assert laje.vigas_contorno == [v1.id, v4.id]
+
+
+def test_unir_vigas_alinhadas_tira_o_vertice_do_meio_e_recusa_sem_encontro():
+    """V1 dividida a 7 m (V1 e V9) e unida de novo: volta (0;0)→(14;0) sem o vértice (7;0); sai a V9 (maior número).
+    V1 e V2 (paralelas, sem ponta comum) são recusadas."""
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.comandos import ComandoRecusado, Historico
+    ed, tipo, v = _exemplo_tipo()
+    h = Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    h.executar(cm.dividir_viga(ed, v["V1"].id, 7.0, "V9"))
+    v9 = next(x for x in tipo.vigas if x.nome == "V9")
+    h.executar(cm.unir_vigas(ed, v9.id, v["V1"].id))
+    assert v["V1"].pontos == [(0.0, 0.0), (14.0, 0.0)] and all(x.nome != "V9" for x in tipo.vigas)
+    with pytest.raises(ComandoRecusado):
+        cm.unir_vigas(ed, v["V1"].id, v["V2"].id)
+    with pytest.raises(ComandoRecusado):
+        cm.unir_vigas(ed, v["V1"].id, v["V1"].id)
+
+
+def test_comando_unir_vigas_na_planta(qtbot):
+    """Vigas › Unir com V1 e V4 escolhidas: fica a V1 em L; uma só escolhida é recusada; Ctrl+Z separa."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    v = {x.nome: x for x in tipo.vigas}
+    assert janela.registro.implementado("vigas.unir")
+    janela._selecionar_do_3d(frozenset({v["V1"].id}))
+    assert not janela.unir_vigas()
+    janela._selecionar_do_3d(frozenset({v["V1"].id, v["V4"].id}))
+    assert janela.unir_vigas()
+    assert all(x.nome != "V4" for x in tipo.vigas) and len(v["V1"].pontos) == 3
+    assert any(f.elemento_id == v["V1"].id for f in planta.figuras)
+    janela.pilha_desfazer.undo()
+    assert any(x.nome == "V4" for x in tipo.vigas) and len(v["V1"].pontos) == 2

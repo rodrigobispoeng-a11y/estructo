@@ -11,6 +11,13 @@ Edifício residencial de 14,0 × 10,5 m em planta:
 - vigas em todas as linhas da malha, uma viga em L na fachada e uma viga invertida na cobertura;
 - lajes por painel, com furo (shaft) numa laje do tipo, abertura na laje do térreo, sacada rebaixada em balanço.
 
+Novo modelo de teste (pedido de 11/11/2026 13h33), com o que entrou na planta desde o G02:
+- eixos de locação A–D e 1–3 e um corte do edifício;
+- no Tipo: cargas nas lajes (revestimento e uso), viga com DFS de 5 cm na sacada, furo de viga, cotas em cadeia nas
+  duas direções, título da planta, nota, nível em planta com chamada, tag, texto com chamada, nuvem de revisão e um
+  corte local; na Cobertura, inclinação do telhado e título.
+As cargas são valores de teste digitados (sem origem na biblioteca), não um carregamento de projeto.
+
 Uso: python -m tools.exemplo_3d [caminho.estr]
 """
 from __future__ import annotations
@@ -19,9 +26,11 @@ import math
 import sys
 from pathlib import Path
 
-from estructo.modelo import Edificio, Obra, Pavimento, Projeto
+from estructo.modelo import CortePlanta, Edificio, Obra, Pavimento, Projeto
 from estructo.modelo import arquivo
-from estructo.modelo.elementos import Abertura, Laje, Pilar, Viga, sincronizar_lances
+from estructo.modelo.elementos import (
+    Abertura, CargaAplicada, DesenhoPlanta, Eixo, FuroViga, Laje, Pilar, Viga, sincronizar_lances,
+)
 
 DESTINO = Path(__file__).resolve().parents[1] / "exemplos" / ("Edificio-exemplo-3D" + arquivo.EXTENSAO)
 
@@ -117,10 +126,59 @@ def edificio_exemplo() -> Edificio:
     return e
 
 
+def _cota_em_cadeia(pav, pontos, deslocamento, horizontal, cadeia):
+    """Cotas lineares em cadeia entre pontos consecutivos; o terceiro ponto é a posição da linha de cota."""
+    for a, b in zip(pontos, pontos[1:]):
+        linha = (a[0], a[1] + deslocamento) if horizontal else (a[0] + deslocamento, a[1])
+        pav.desenhos.append(DesenhoPlanta("Cota linear", pontos=[a, b, linha],
+                                          orientacao="horizontal" if horizontal else "vertical", cadeia=cadeia))
+
+
+def completar_modelo_de_teste(e: Edificio) -> Edificio:
+    """O que entra só no arquivo de exemplo (pedido de 11/11/2026 13h33); `edificio_exemplo()` continua a base pura
+    que os testes usam."""
+    tipo = next(p for p in e.pavimentos if p.nome == "Tipo")
+    cobertura = next(p for p in e.pavimentos if p.nome == "Cobertura")
+    folga = 2.0
+    for nome, x in zip("ABCD", XS):
+        e.eixos.append(Eixo(nome, pontos=[(x, YS[0] - folga), (x, YS[-1] + 1.5 + folga)], orientacao="Vertical"))
+    for nome, y in zip("123", YS):
+        e.eixos.append(Eixo(nome, pontos=[(XS[0] - folga, y), (XS[-1] + folga, y)], orientacao="Horizontal"))
+    e.cortes.append(CortePlanta("A", a=(7.0, YS[0] - 1.5), b=(7.0, YS[-1] + 3.0), tipo="edificio", profundidade=3.0))
+
+    # cargas de teste nas lajes do tipo (kN/m²): revestimento e uso residencial
+    for laje in tipo.lajes:
+        laje.cargas = [CargaAplicada("Permanente", 1.0, "Revestimento (teste)"),
+                       CargaAplicada("Variável", 1.5, "Uso (teste)")]
+    # viga da sacada 5 cm abaixo do nível (acompanha a laje rebaixada) e furo na viga do eixo 1
+    sacada = tipo.vigas[-1]
+    sacada.dfs = 0.05
+    viga_1 = tipo.vigas[0]
+    tipo.furos_viga.append(FuroViga("F1", viga_id=viga_1.id, posicao=2.25, largura=0.15, altura=0.15, distancia=0.10))
+
+    # cotas em cadeia entre os eixos, abaixo e à esquerda da planta
+    _cota_em_cadeia(tipo, [(x, YS[0]) for x in XS], -1.2, True, "cotas-x")
+    _cota_em_cadeia(tipo, [(XS[0], y) for y in YS], -1.2, False, "cotas-y")
+    d = tipo.desenhos
+    d.append(DesenhoPlanta("Título", pontos=[(7.0, -3.2)], texto="PLANTA DE FÔRMAS DO TIPO"))
+    d.append(DesenhoPlanta("Nota", pontos=[(15.0, 9.5)], largura=55.0,
+                           texto="Modelo de teste do Estructo.\nCargas e seções sem dimensionamento."))
+    d.append(DesenhoPlanta("Nível", pontos=[(8.6, 11.5), (10.5, 12.6)]))          # sacada: cota menos o rebaixo
+    d.append(DesenhoPlanta("Tag", pontos=[(7.0, 2.6), (8.6, 4.2)], texto="SH1"))   # o shaft do painel central
+    d.append(DesenhoPlanta("Chamada", pontos=[(2.25, 0.0), (1.7, 1.3)], texto="Furo na viga"))
+    d.append(DesenhoPlanta("Nuvem", pontos=[(9.9, 5.4), (13.6, 10.1)]))
+    tipo.cortes.append(CortePlanta("B", a=(2.25, -0.8), b=(2.25, 5.8), tipo="local"))
+
+    cobertura.desenhos.append(DesenhoPlanta("Inclinação", pontos=[(2.0, 2.5), (2.0, 4.5)], texto="Telhado",
+                                            inclinacao=10.0))
+    cobertura.desenhos.append(DesenhoPlanta("Título", pontos=[(7.0, -3.2)], texto="PLANTA DE FÔRMAS DA COBERTURA"))
+    return e
+
+
 def projeto_exemplo() -> Projeto:
     return Projeto(obra=Obra("Edifício Exemplo 3D", cliente="Exemplo (sem cliente)", cidade="São Paulo", uf="SP",
                              autores=["Eng. Rodrigo de Almeida Bispo"]),
-                   edificios=[edificio_exemplo()])
+                   edificios=[completar_modelo_de_teste(edificio_exemplo())])
 
 
 def main(argv: list[str]) -> int:

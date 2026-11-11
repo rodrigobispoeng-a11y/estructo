@@ -45,7 +45,7 @@ class JanelaParametrosVisualizacao(QDialog):
     def __init__(self, projeto: Projeto, pai: QWidget | None = None) -> None:
         super().__init__(pai)
         self.setObjectName("janelaParametrosVisualizacao")
-        self.setWindowTitle("Parâmetros de visualização")
+        self.setWindowTitle("Modelos de vista")
         self.resize(720, 440)
         self._inicial = copy.deepcopy(projeto.modelos_vista)
         self.modelos = copy.deepcopy(projeto.modelos_vista)

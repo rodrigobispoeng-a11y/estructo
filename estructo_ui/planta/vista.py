@@ -17,6 +17,7 @@ o zoom, o arrasto e os cliques.
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
 
@@ -456,6 +457,7 @@ class VistaPlanta(QWidget):
     """Planta de lançamento de um pavimento, com os vizinhos esmaecidos."""
     elementoClicado = Signal(str, bool)       # ID do elemento ("" = vazio) e se foi Ctrl + clique
     cursorMudou = Signal(str)                 # coordenadas, snap e distância, para a barra de estado
+    parametrosPedidos = Signal()              # Exibir › Parâmetros de visualização (11/11/2026 10h16)
     snapsMudaram = Signal(object)             # F10/F8 ou o rodapé trocou o ortogonal: a barra de estado acompanha
     corteDesenhado = Signal(object, object, str, float)   # J.1c: pontas (m), tipo e profundidade da vista (m)
     corteEditado = Signal(str, object, object, float)     # J.1h: id do corte, pontas novas (m) e profundidade (m)
@@ -665,15 +667,12 @@ class VistaPlanta(QWidget):
         self.botao_hachuras.setCheckable(True)
         self.botao_hachuras.setChecked(True)
         self.botao_hachuras.toggled.connect(self.definir_hachuras)
-        # pedido de 11/11/2026 10h02: no modo fôrmas (Ctrl+P), mostrar ou não o que é do modelador e da verificação
-        # (eixo da viga, nós, apoios...)
-        self.botao_auxiliares = menu_exibir.addAction("Auxiliares na plotagem")
-        self.botao_auxiliares.setObjectName("plantaAuxiliaresPlotagem")
-        self.botao_auxiliares.setToolTip("No modo de plotagem (Ctrl+P), mostra também o que é do modelador e da "
-                                         "verificação: eixo das vigas, nós, apoios e afins")
-        self.botao_auxiliares.setCheckable(True)
-        self.botao_auxiliares.setChecked(self.auxiliares_na_plotagem)
-        self.botao_auxiliares.toggled.connect(self.definir_auxiliares_na_plotagem)
+        # pedidos de 11/11/2026 10h02 e 10h16: parâmetros de visualização como os do TQS (o que aparece nesta vista)
+        self.botao_parametros = menu_exibir.addAction("Parâmetros de visualização…")
+        self.botao_parametros.setObjectName("plantaParametrosVisualizacao")
+        self.botao_parametros.setToolTip("O que aparece nesta planta: faces, títulos, eixos, nós, cotas... com os "
+                                         "grupos Modelo, Fôrmas, Verificação, Predefinido 1 e Predefinido 2")
+        self.botao_parametros.triggered.connect(lambda: self.parametrosPedidos.emit())
         self.botao_exibir.setMenu(menu_exibir)
         self.rodape.addWidget(self.botao_exibir)
         enquadrar = QToolButton()
@@ -784,7 +783,9 @@ class VistaPlanta(QWidget):
     # como sai impressa, fundo branco, sem grade, cada parte na pena impressa do seu nível, sem edição). Cores,
     # visibilidade, estilo e espessura de cada parte vêm do esquema do edifício (estructo.desenho.esquema_plotagem)
     estado_plotagem = "modelador"
-    auxiliares_na_plotagem = False      # pedido de 11/11/2026 10h02 (Exibir › Auxiliares na plotagem)
+    # pedidos de 11/11/2026 10h02 e 10h16: item → ligado (estructo.desenho.parametros_visualizacao); None = os itens
+    # do estado. Trocar o estado volta a None
+    parametros_visualizacao: dict | None = None
     _cache_esquema: tuple = (None, None)
     _esquema_conferido = False
 
@@ -808,26 +809,37 @@ class VistaPlanta(QWidget):
         return self._cache_esquema[1]
 
     def parte(self, objeto: str, parte: str):
-        """Propriedades da parte no estado atual da vista. No modo fôrmas com os auxiliares ligados, a linha oculta
-        nas fôrmas (eixo, nós, apoio...) aparece como na verificação (ou no modelador), na pena impressa do nível
-        dela; preenchimentos e textos seguem os das fôrmas."""
+        """Propriedades da parte no estado atual da vista. Com parâmetros de visualização, o item da parte decide se
+        ela aparece; ligada e oculta no estado, aparece com a aparência da verificação ou do modelador."""
         esquema = self.esquema()
         p = esquema.propriedades(objeto, parte, self.estado_plotagem)
-        from estructo.desenho.esquema_plotagem import PARTES
-        if (self.modo_plotagem and self.auxiliares_na_plotagem and not p.visivel
-                and PARTES.get(objeto, {}).get(parte) == "linha"):     # só linhas e símbolos, sem preenchimento
-            for estado in ("verificacao", "modelador"):
-                outra = esquema.propriedades(objeto, parte, estado)
-                if outra.visivel:
-                    return outra
-        return p
+        parametros = self.parametros_visualizacao
+        if parametros is None:
+            return p
+        from estructo.desenho.parametros_visualizacao import ITEM_DA_PARTE
+        item = ITEM_DA_PARTE.get((objeto, parte))
+        if item is None or item not in parametros:
+            return p
+        if not parametros[item]:
+            return dataclasses.replace(p, visivel=False) if p.visivel else p
+        if p.visivel:
+            return p
+        for estado in ("verificacao", "modelador"):
+            outra = esquema.propriedades(objeto, parte, estado)
+            if outra.visivel:
+                return outra
+        return dataclasses.replace(p, visivel=True)
 
-    def definir_auxiliares_na_plotagem(self, ligado: bool) -> None:
-        self.auxiliares_na_plotagem = bool(ligado)
-        if self.botao_auxiliares.isChecked() != self.auxiliares_na_plotagem:
-            self.botao_auxiliares.setChecked(self.auxiliares_na_plotagem)
-        if self.modo_plotagem:
-            self.redesenhar()
+    def definir_parametros_visualizacao(self, parametros: dict | None) -> None:
+        self.parametros_visualizacao = dict(parametros) if parametros is not None else None
+        self._esquema_conferido = False
+        self.redesenhar()
+
+    def parametros_efetivos(self) -> dict:
+        """Os itens como a vista está mostrando agora (os do estado, se não houver parâmetros)."""
+        from estructo.desenho import parametros_visualizacao as pv
+        base = pv.do_estado(self.esquema(), self.estado_plotagem)
+        return pv.ler(self.parametros_visualizacao, base)
 
     def parte_visivel(self, objeto: str, parte: str) -> bool:
         return self.parte(objeto, parte).visivel
@@ -908,6 +920,7 @@ class VistaPlanta(QWidget):
             self.ativar_selecionar()                    # fôrmas sem edição (resposta 6 de 01h06)
         self._esquema_conferido = False
         self.estado_plotagem = estado
+        self.parametros_visualizacao = None             # o novo estado traz os itens dele (D-72)
         self.redesenhar()
         self.canvas.viewport().update()
 

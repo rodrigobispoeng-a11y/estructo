@@ -16,6 +16,7 @@ o zoom, o arrasto e os cliques.
 """
 from __future__ import annotations
 
+import json
 import math
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
@@ -110,7 +111,15 @@ def _aneis(figura: pl.Figura, com_abaixo: bool = False) -> QPainterPath:
     return caminho
 
 
-RAIO_PONTO_PILAR = 1.2       # unidades de anotação (pixels de texto da fonte base): o ponto cheio do centro do pilar
+# J.14b: chaves das cores da planta → (objeto, parte) do esquema de plotagem
+CHAVES_DO_ESQUEMA = {"vizinho": ("Vizinho", "linha"), "eixo": ("Viga", "eixo"), "texto": ("Texto", "texto"),
+                     "titulo": ("Pilar", "titulo"), "nivel": ("Nível", "simbolo"), "apoio": ("Viga", "apoio"),
+                     "apoio_circulo": ("Viga", "apoio"), "dim_pilar": ("Pilar", "dimensao"),
+                     "morre": ("Pilar", "morre"), "hachura": ("Pilar", "hachura_continua"),
+                     "hachura_clara": ("Pilar", "hachura_continua")}
+# figura → (parte do contorno, parte do preenchimento)
+PARTES_DA_FIGURA = {"Pilar": ("contorno", "preenchimento"), "Viga": ("face", "preenchimento"),
+                    "Laje": ("contorno", "preenchimento"), "Abertura": ("contorno", ""), "Bordo": ("linha", "")}
 BRANCO_PILAR_NASCE = "#FFFFFF"   # pedido de 11/11/2026: o pilar que nasce fica branco opaco nos dois fundos
 ESPACAMENTO_HACHURA = 0.07     # m entre as linhas da hachura do pilar que continua (escala com o desenho)
 
@@ -701,18 +710,116 @@ class VistaPlanta(QWidget):
     def cores(self) -> dict:
         """Cores pelo fundo que de fato se pinta: no tema escuro o fundo "claro" da vista também é escuro, e as cores
         claras (grade quase branca) ficavam gritando sobre ele (Eng. Rodrigo, 10/11/2026, Fôrmas e Verificação)."""
-        if self.modo_plotagem:
-            return self._cores_de_plotagem()
-        return _CORES[self.fundo_e_escuro()]
+        return self._cores_do_esquema()
 
     def fundo_e_escuro(self) -> bool:
         return self.fundo_pintado().lightnessF() < 0.5
 
-    # --- visualização de plotagem (Ctrl+P, pedido de 11/11/2026) ------------------------------------------------
-    # a planta como sai impressa: fundo branco, sem grade nem eixos da origem, cada elemento na cor da sua pena
-    # (estructo/desenho/penas.py); textos e marcas de cor fixa (vermelho do título, seleção) também vão para a pena
-    modo_plotagem = False
-    penas_plotagem: dict | None = None
+    # --- esquema de plotagem (J.14b, pedidos de 11/11/2026 00h57 e 01h06) --------------------------------------
+    # três estados: modelador (edição), verificação (Ctrl+Shift+V: nós, eixos e apoios) e fôrmas (Ctrl+P: a planta
+    # como sai impressa, fundo branco, sem grade, cada parte na pena impressa do seu nível, sem edição). Cores,
+    # visibilidade, estilo e espessura de cada parte vêm do esquema do edifício (estructo.desenho.esquema_plotagem)
+    estado_plotagem = "modelador"
+    _cache_esquema: tuple = (None, None)
+    _esquema_conferido = False
+
+    @property
+    def modo_plotagem(self) -> bool:
+        return self.estado_plotagem == "formas"
+
+    def esquema(self):
+        from estructo.desenho import esquema_plotagem as ep
+        if self._esquema_conferido and self._cache_esquema[1] is not None:
+            return self._cache_esquema[1]                # revisor J.14b: confere a sobreposição uma vez por desenho
+        sobre = getattr(self.edificio, "esquema_plotagem", None) or {}
+        chave = json.dumps(sobre, sort_keys=True, ensure_ascii=False)
+        self._esquema_conferido = True
+        if self._cache_esquema[0] != chave:
+            try:
+                esquema = ep.do_edificio(sobre)
+            except ep.EsquemaInvalido:
+                esquema = ep.padrao()                   # a validação do projeto acusa o erro
+            self._cache_esquema = (chave, esquema)
+        return self._cache_esquema[1]
+
+    def parte(self, objeto: str, parte: str):
+        """Propriedades da parte no estado atual da vista."""
+        return self.esquema().propriedades(objeto, parte, self.estado_plotagem)
+
+    def parte_visivel(self, objeto: str, parte: str) -> bool:
+        return self.parte(objeto, parte).visivel
+
+    def _cor_do_nivel(self, nivel: int, transparencia: int = 0) -> str:
+        from estructo.desenho import esquema_plotagem as ep
+        if self.modo_plotagem:
+            cor = self.esquema().pena_impressa(nivel).cor
+        else:
+            cor = ep.cor_aci(nivel, self.fundo_e_escuro())
+        if transparencia:
+            alfa = round(255 * (100 - transparencia) / 100)
+            return f"#{alfa:02X}{cor[1:]}"
+        return cor
+
+    def cor_parte(self, objeto: str, parte: str) -> str:
+        return self._cor_do_nivel(self.parte(objeto, parte).nivel)
+
+    def fundo_parte(self, objeto: str, parte: str) -> str:
+        """Hachura (preenchimento) da parte: "#AARRGGBB" com a transparência; sem hachura ou oculta, transparente."""
+        p = self.parte(objeto, parte)
+        if not p.visivel or not p.hachura_nivel or p.hachura_transparencia >= 100:
+            return "#00000000"
+        return self._cor_do_nivel(p.hachura_nivel, p.hachura_transparencia)
+
+    def caneta_parte(self, objeto: str, parte: str, cor: QColor | None = None, minimo_px: float = 0.0) -> QPen:
+        """Caneta da parte: cor do nível, estilo de linha com o traço em mm de papel e espessura. Na tela, espessura
+        em pixels (cosmética); nas fôrmas, a espessura impressa do nível, em mm de papel na escala da vista."""
+        from estructo.desenho import esquema_plotagem as ep
+        p = self.parte(objeto, parte)
+        caneta = QPen(cor if cor is not None else QColor(self._cor_do_nivel(p.nivel)))
+        if self.modo_plotagem:
+            largura = pl.altura_no_modelo(self.esquema().pena_impressa(p.nivel).espessura_mm, self.escala_vista)
+            caneta.setWidthF(largura)
+            unidade = largura                           # o padrão do Qt é em larguras da caneta
+            mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)       # noqa: E731
+        else:
+            largura = max(float(p.espessura_px), minimo_px)
+            caneta.setWidthF(largura)
+            caneta.setCosmetic(True)
+            unidade = largura
+            mm = lambda v: pl.altura_no_modelo(v, self.escala_vista) * self._escala   # noqa: E731  pixels na tela
+        padrao = ep.PADROES_TRACO_MM.get(p.estilo_linha, ())
+        if padrao:
+            caneta.setDashPattern([max(mm(v) / unidade, 0.1) for v in padrao])
+        return caneta
+
+    def _cores_do_esquema(self) -> dict:
+        """As cores da planta (chaves de `_CORES`) pelo esquema no estado atual; as de apoio da tela (grade, eixos da
+        origem, marcador) seguem o tema, e somem no papel."""
+        cores = dict(_CORES[self.fundo_e_escuro()])
+        for chave, (objeto, parte) in CHAVES_DO_ESQUEMA.items():
+            cores[chave] = self.cor_parte(objeto, parte)
+        for tipo, (contorno, fundo) in PARTES_DA_FIGURA.items():
+            cores[tipo] = (self.cor_parte(tipo, contorno),
+                           self.fundo_parte(tipo, fundo) if fundo else
+                           ("#00000000" if tipo != "Abertura" else self.fundo_pintado().name()))
+        for tipo in ("Pilar", "Viga", "Laje"):
+            cores[f"titulo.{tipo}"] = self.cor_parte(tipo, "titulo")
+            cores[f"dimensao.{tipo}"] = self.cor_parte(tipo, "dimensao")
+        if self.modo_plotagem:
+            for chave in ("grade", "grade_forte", "x", "y"):
+                cores[chave] = "#FFFFFF"
+        return cores
+
+    def definir_estado_plotagem(self, estado: str) -> None:
+        from estructo.desenho.esquema_plotagem import ESTADOS
+        if estado not in ESTADOS:
+            raise ValueError(estado)
+        if estado == "formas" and self.comando is not None:
+            self.ativar_selecionar()                    # fôrmas sem edição (resposta 6 de 01h06)
+        self._esquema_conferido = False
+        self.estado_plotagem = estado
+        self.redesenhar()
+        self.canvas.viewport().update()
 
     def fundo_pintado(self) -> QColor:
         if self.modo_plotagem:
@@ -722,30 +829,15 @@ class VistaPlanta(QWidget):
     def grade_visivel(self) -> bool:
         return self.grade_ligada and not self.modo_plotagem
 
-    def definir_plotagem(self, ligada: bool, penas: dict | None = None) -> None:
-        from estructo.desenho import penas as pn
-        self.modo_plotagem = ligada
-        self.penas_plotagem = (penas or pn.padrao()) if ligada else None
-        self.redesenhar()
-        self.canvas.viewport().update()
-
-    def _cores_de_plotagem(self) -> dict:
-        p = self.penas_plotagem or {}
-        cor = lambda chave: p[chave].cor if chave in p else "#000000"     # noqa: E731
-        cores = {chave: cor(chave) for chave in _CORES[False] if not isinstance(_CORES[False][chave], tuple)}
-        for tipo, (_contorno, _fundo) in ((k, v) for k, v in _CORES[False].items() if isinstance(v, tuple)):
-            cores[tipo] = (cor(tipo), "#FFFFFF")         # sem preenchimento colorido: papel branco
-        cores["titulo"] = cor("titulo")
-        for chave in ("grade", "grade_forte", "x", "y"):
-            cores[chave] = "#FFFFFF"
-        return cores
+    def definir_plotagem(self, ligada: bool, _penas=None) -> None:
+        """Ctrl+P: estado fôrmas (ligada) ou de volta ao modelador."""
+        self.definir_estado_plotagem("formas" if ligada else "modelador")
 
     def _penas_nos_itens(self) -> None:
         """Depois de pintar: o que ainda tem cor (saturada) vai para a pena de texto, como sai na impressão."""
         if not self.modo_plotagem:
             return
-        p = self.penas_plotagem or {}
-        tinta = QColor(p["texto"].cor if "texto" in p else "#000000")
+        tinta = QColor(self.cor_parte("Texto", "texto"))
         for item in self.cena.items():
             if isinstance(item, (QGraphicsSimpleTextItem, QGraphicsPathItem, QGraphicsRectItem, QGraphicsEllipseItem,
                                  QGraphicsLineItem, QGraphicsPolygonItem)):
@@ -812,6 +904,7 @@ class VistaPlanta(QWidget):
         self.redesenhar()
 
     def redesenhar(self, figuras: list | None = None) -> None:
+        self._esquema_conferido = False                 # J.14b: a sobreposição do edifício pode ter mudado
         for item in (self.marcador, self.elastico, self.previa, self.previa_faixa, self.previa_texto, self.grip,
                      self.grip_dim, self.caixa_selecao,
                      self.leitura):
@@ -1205,15 +1298,23 @@ class VistaPlanta(QWidget):
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_viga")
             itens.append(linhas)
-        if f.tipo == "Viga" and len(f.eixo) > 1:
+        if f.tipo == "Viga" and len(f.eixo) > 1 and self.parte_visivel("Viga", "no"):
+            nos = QPainterPath()                        # J.14b: nós da viga (verificação)
+            for p in f.eixo:
+                nos.addEllipse(QPointF(*p), pl.altura_no_modelo(1.0, self.escala_vista),
+                               pl.altura_no_modelo(1.0, self.escala_vista))
+            marca_nos = QGraphicsPathItem(nos)
+            marca_nos.setPen(self.caneta_parte("Viga", "no"))
+            marca_nos.setZValue(Z_ROTULO - 0.4)        # acima dos pilares (revisor J.14b)
+            marca_nos.setData(1, "nos_viga")
+            self.cena.addItem(marca_nos)
+        if f.tipo == "Viga" and len(f.eixo) > 1 and self.parte_visivel("Viga", "eixo"):
             eixo = QPainterPath()
             eixo.moveTo(*f.eixo[0])
             for p in f.eixo[1:]:
                 eixo.lineTo(*p)
             linha = QGraphicsPathItem(eixo)
-            caneta = QPen(QColor(cores["eixo"]), 0.8, Qt.PenStyle.DashDotLine)
-            caneta.setCosmetic(True)
-            linha.setPen(caneta)
+            linha.setPen(self.caneta_parte("Viga", "eixo"))
             linha.setZValue(Z["Viga"] + 0.5)
             linha.setData(0, f.elemento_id)
             linha.setData(1, "eixo")
@@ -1238,16 +1339,21 @@ class VistaPlanta(QWidget):
             traco = QGraphicsPathItem(detalhes, item)       # filho: acompanha o item e não tem ID (não pega clique)
             traco.setData(1, "detalhe")
             itens.append(traco)
-        if f.tipo == "Pilar":
-            # ponto cheio no centro (pedido de 11/11/2026: era um círculo vazado), na cor do contorno do pilar
-            ponto = QGraphicsEllipseItem(-RAIO_PONTO_PILAR, -RAIO_PONTO_PILAR, 2 * RAIO_PONTO_PILAR, 2 * RAIO_PONTO_PILAR)
-            ponto.setPen(QPen(Qt.PenStyle.NoPen))
-            # no pilar que nasce (fundo branco) o ponto é escuro também no fundo escuro, para aparecer
-            ponto.setBrush(QBrush(QColor(_CORES[False]["Pilar"][0] if f.situacao == "nasce" else cores["Pilar"][0])))
-            self._anotacao(ponto)
-            ponto.setPos(*pg_centroide(f.contornos[0]))
+        if f.tipo == "Pilar" and self.parte_visivel("Pilar", "centro"):
+            # ponto do centro (CG) sem dimensão, verde (pedido de 11/11/2026 01h45): um ponto de CAD, do tamanho da
+            # caneta em pixels, que não cresce com o zoom; cor, espessura e visibilidade pela parte do esquema
+            cx, cy = pg_centroide(f.contornos[0])
+            marca_cg = QPainterPath()
+            marca_cg.moveTo(cx, cy)
+            marca_cg.lineTo(cx + 1e-6, cy)
+            ponto = QGraphicsPathItem(marca_cg)
+            caneta_cg = self.caneta_parte("Pilar", "centro")
+            caneta_cg.setCapStyle(Qt.PenCapStyle.RoundCap)
+            caneta_cg.setCosmetic(True)
+            caneta_cg.setWidthF(max(self.parte("Pilar", "centro").espessura_px, 1))
+            ponto.setPen(caneta_cg)
             ponto.setZValue(Z["Pilar"] + 0.5)
-            ponto.setData(1, "detalhe")
+            ponto.setData(1, "centro_pilar")
             self.cena.addItem(ponto)
             itens.append(ponto)
         if f.ponto_fixo is not None and f.camada == "ativo":   # PLA-42/PLA-47: triângulo vermelho no canto fixo
@@ -1260,7 +1366,8 @@ class VistaPlanta(QWidget):
             marca.setData(1, "ponto_fixo")
             self.cena.addItem(marca)
             itens.append(marca)
-        for tipo, ponto, angulo in f.apoios:          # apoio da viga: triângulo no pilar, barra na viga que recebe
+        for tipo, ponto, angulo in (f.apoios if self.parte_visivel("Viga", "apoio") else ()):
+            # apoio da viga: triângulo no pilar, barra na viga que recebe
             simbolo = QPainterPath()
             simbolo.addEllipse(QPointF(0, 0), 6, 6)
             marca = QGraphicsPathItem(simbolo)
@@ -1285,7 +1392,9 @@ class VistaPlanta(QWidget):
                 cheio.setRotation(-angulo)              # ao longo da viga que recebe (local com y para baixo)
             self.cena.addItem(marca)
             itens.append(marca)
-        if f.titulo and f.tipo != "Abertura" and self._texto_no_modelo("nomes"):   # abertura: só o quadro com o X
+        titulo_visivel = f.tipo not in ("Pilar", "Viga", "Laje") or self.parte_visivel(f.tipo, "titulo")
+        if f.titulo and f.tipo != "Abertura" and self._texto_no_modelo("nomes") and titulo_visivel:
+            # abertura: só o quadro com o X
             self._rotular(f, fonte)
         if f.tipo == "Laje" and f.nivel is not None and not f.sem_contorno and self._texto_no_modelo("nomes"):
             self._marcas_nivel(f, fonte)
@@ -1339,16 +1448,17 @@ class VistaPlanta(QWidget):
         dupla = f.tipo in ("Viga", "Pilar", "Laje")
         titulo = QGraphicsSimpleTextItem(f.titulo if dupla else f.rotulo)
         titulo.setFont(grande if dupla else fonte)
-        titulo.setBrush(QColor(cores["titulo"] if dupla else cores["texto"]))
+        titulo.setBrush(QColor(cores[f"titulo.{f.tipo}"] if dupla else cores["texto"]))
         titulo.setZValue(Z_ROTULO)
         lt, at = titulo.boundingRect().width(), titulo.boundingRect().height()
         largura = lt
         dim = sup = None
         if dupla and f.dimensao:
             dim = QGraphicsSimpleTextItem(f.dimensao, titulo)
-            dim.setVisible(self._texto_no_modelo("secoes"))   # "Seções junto do título" do modelo (10/11/2026)
+            dim.setVisible(self._texto_no_modelo("secoes") and self.parte_visivel(f.tipo, "dimensao"))
+            # "Seções junto do título" do modelo (10/11/2026) e a parte "dimensão" do esquema (J.14b)
             dim.setFont(fonte)
-            dim.setBrush(QColor(cores["dim_pilar"] if f.tipo == "Pilar" else cores["titulo"]))
+            dim.setBrush(QColor(cores[f"dimensao.{f.tipo}"]))
             ld, ad = dim.boundingRect().width(), dim.boundingRect().height()
             if f.tipo == "Viga":
                 dim.setPos(lt + 5, at - ad - 1)          # na mesma linha, menor, alinhado embaixo
@@ -1546,9 +1656,11 @@ class VistaPlanta(QWidget):
             selecionado = f.elemento_id in self.selecao
             contorno, preenchimento = cores[f.tipo]
             cor = QColor(CORES.selecao_vista) if selecionado else QColor(contorno)
-            grossa = f.tipo == "Pilar"
-            caneta = QPen(cor, 2.6 if selecionado else (1.8 if grossa else 1.0))
-            caneta.setCosmetic(True)
+            if selecionado:
+                caneta = QPen(cor, 2.6)
+                caneta.setCosmetic(True)
+            else:                                           # J.14b: estilo e espessura da parte no esquema
+                caneta = self.caneta_parte(f.tipo, PARTES_DA_FIGURA[f.tipo][0])
             so_arestas = f.tipo == "Bordo" or (f.tipo == "Viga" and f.arestas is not None)
             item.setPen(caneta if not so_arestas or selecionado else QPen(Qt.PenStyle.NoPen))
             for filho in item.childItems():                  # hachura e traços dos cantos
@@ -1558,8 +1670,11 @@ class VistaPlanta(QWidget):
                     filho.setPen(caneta)
                     continue
                 if filho.data(1) == "linha_bordo":          # J.2f: tracejada, na cor da seleção quando escolhido
-                    tracejada = QPen(cor, 1.4, Qt.PenStyle.DashLine)
-                    tracejada.setCosmetic(True)
+                    if selecionado:
+                        tracejada = QPen(cor, 1.4, Qt.PenStyle.DashLine)
+                        tracejada.setCosmetic(True)
+                    else:                                   # J.14b: o estilo da linha do bordo no esquema
+                        tracejada = self.caneta_parte("Bordo", "linha", minimo_px=1.4)
                     filho.setPen(tracejada)
                     continue
                 if filho.data(1) == "secao_abaixo":         # a parte da seção de baixo que acaba aqui: cinza cheio
@@ -2959,8 +3074,9 @@ class VistaPlanta(QWidget):
         if g is None:
             g = ct.GeometriaCota(0.0, "?", tuple(pontos[-1]), 0.0,
                                  [(tuple(a), tuple(b)) for a, b in zip(pontos, pontos[1:])])
-        cor = QColor(self.cores["hachura"] if perdida else (est.cota_cor or self.cores["texto"]))
-        cor_texto = QColor(self.cores["hachura"] if perdida else (est.cota_cor_texto or self.cores["texto"]))
+        vermelho = CORES.vermelho if not self.modo_plotagem else self.cor_parte("Cota", "linha")
+        cor = QColor(vermelho if perdida else (est.cota_cor or self.cor_parte("Cota", "linha")))     # J.14b
+        cor_texto = QColor(vermelho if perdida else (est.cota_cor_texto or self.cor_parte("Cota", "texto")))
         tracos, cheios = self._caminho_da_cota(g)
         raiz.setPath(tracos)
         raiz.setData(6, cor.name())                     # a seleção devolve as linhas a esta cor
@@ -3219,7 +3335,9 @@ class VistaPlanta(QWidget):
         if pav is None:
             return
         vigas = {v.id: v for v in pav.vigas}
-        cor = QColor(self.cores["titulo"])
+        cor = QColor(self.cor_parte("Furo de viga", "quadro"))           # J.14b: partes do esquema
+        cor_titulo = self.cor_parte("Furo de viga", "titulo")
+        titulo_visivel = self.parte_visivel("Furo de viga", "titulo")
         fonte = QFont("Arial")
         fonte.setStyleHint(QFont.StyleHint.SansSerif)
         fonte.setPointSizeF(10.0)
@@ -3246,15 +3364,13 @@ class VistaPlanta(QWidget):
             raiz.setData(4, furo.id)
             raiz.setData(1, "furo_viga")
             raiz.setZValue(Z_ROTULO)
-            caneta = QPen(cor, 1.0)
-            caneta.setCosmetic(True)
-            raiz.setPen(caneta)
+            raiz.setPen(self.caneta_parte("Furo de viga", "quadro", cor))
             itens = [raiz]
-            for n, linha in enumerate(furo.linhas_titulo()):
+            for n, linha in enumerate(furo.linhas_titulo() if titulo_visivel else ()):
                 t = QGraphicsSimpleTextItem(linha, raiz)
                 t.setFont(fonte)
-                t.setBrush(QColor(CORES.vermelho))
-                t.setData(7, CORES.vermelho)              # título vermelho fora da seleção (PLA-09)
+                t.setBrush(QColor(cor_titulo))
+                t.setData(7, cor_titulo)                  # título na cor da parte fora da seleção (PLA-09, J.14b)
                 # justificada à esquerda no x do vértice inferior direito; a linha de cima encosta na folga (o topo
                 # da caixa é o ascendente)
                 t.setTransform(QTransform().translate(0.0, n * metricas.lineSpacing()))
@@ -3378,7 +3494,7 @@ class VistaPlanta(QWidget):
             return
         mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)     # noqa: E731
         estilo = self.estilo_projeto                                 # Estilos da planta (10/11/2026 05h11)
-        nome_cor = estilo.eixo_cor or self.cores["eixo"]
+        nome_cor = estilo.eixo_cor or self.cor_parte("Eixo", "linha")      # J.14b: parte do esquema
         cor = QColor(nome_cor)
         fonte = QFont("Arial")
         fonte.setStyleHint(QFont.StyleHint.SansSerif)

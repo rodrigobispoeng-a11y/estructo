@@ -919,6 +919,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - A visualização usa só a cor; a espessura fica guardada para a emissão em PDF/DWG (G11A).
 - Resolve com: o arquivo de penas do escritório (formato e chaves); se for uma tabela por cor do AutoCAD (CTB), ligar
   pela tabela de camadas do LAYERST (D-05).
+- Substituída em 11/11/2026 (J.14b) pelo esquema de plotagem (D-64): o Ctrl+P usa a conversão nível → pena impressa.
+  `penas.py` fica só como leitor do formato antigo, sem uso na tela.
 
 ## D-63 — Cotas da planta e cota paramétrica, J.12 (hipóteses adotadas)
 - Data: 11/11/2026. Item: J.12 (`estructo/desenho/cotas.py`, `estructo_ui/janelas/estilo_cota.py`).

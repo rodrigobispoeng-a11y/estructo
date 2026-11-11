@@ -41,8 +41,10 @@ DICAS = {
     "desenho.polilinha": "Clique os vértices; clicar no primeiro fecha; U desfaz o último; Enter ou botão direito "
                          "conclui e volta ao Selecionar. " + ESC,
     "ferramentas.medir": "Clique os dois pontos; a distância, DX, DY e o ângulo aparecem junto ao cursor. " + ESC,
-    "ver.plotagem": "Mostra a planta como sai impressa: fundo branco, sem grade, linhas e textos na cor das penas. "
-                    "Ctrl+P de novo volta ao normal.",
+    "ver.plotagem": "Mostra a planta como sai impressa (estado fôrmas do esquema de plotagem): fundo branco, sem "
+                    "grade, cada parte na pena impressa do seu nível, sem edição. Ctrl+P de novo volta ao modelador.",
+    "ver.verificacao": "Estado verificação do esquema de plotagem: mostra os nós e os eixos das vigas e os ícones de "
+                       "apoio. Ctrl+Shift+V de novo volta ao modelador.",
     "ver.lado_a_lado": "Escolha as janelas do modelador lado a lado (planta, 3D, elevação). Dois cliques no vazio da "
                        "planta também trocam: planta e 3D, mais a elevação, só a planta.",
 }

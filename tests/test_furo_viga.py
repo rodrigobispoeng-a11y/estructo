@@ -120,7 +120,6 @@ def test_furo_pela_aba_vigas_com_a_janela(qtbot):
     from PySide6.QtWidgets import QGraphicsSimpleTextItem
 
     from estructo_ui.janelas.furo_viga import JanelaFuroViga
-    from estructo_ui.tema import CORES
     from tests.test_cortes_edicao import _janela, _pixel
     janela, planta, ed, tipo = _janela(qtbot)
     v5 = next(v for v in tipo.vigas if v.nome == "V5")          # (4,5; 0) → (4,5; 10,5)
@@ -154,7 +153,7 @@ def test_furo_pela_aba_vigas_com_a_janela(qtbot):
     # quadro é a face direita da viga
     linhas = [i for i in planta.itens_desenho[furo.id] if isinstance(i, QGraphicsSimpleTextItem)]
     assert [t.text() for t in linhas] == ["Furo", "30×15", "H10"]
-    assert all(t.brush().color().name().upper() == CORES.vermelho.upper() for t in linhas)
+    assert all(t.brush().color().name().upper() == "#FF0000" for t in linhas)      # nível 1 do esquema (J.14b)
     caixas = [t.sceneBoundingRect() for t in linhas]
     from estructo import planta as pl
     direita = max(q[0] for q in pl.contorno_do_furo(v5, furo))

@@ -66,8 +66,8 @@ def test_atalhos_padrao_sem_conflito(registro):
 
 def test_atalho_configuravel_persiste(qapp, configuracoes):
     r = RegistroComandos(configuracoes)
-    r.definir_atalho("modelagem.viga", "Ctrl+Shift+V")
-    assert RegistroComandos(configuracoes).atalho("modelagem.viga") == "Ctrl+Shift+V"
+    r.definir_atalho("modelagem.viga", "Ctrl+Alt+V")          # Ctrl+Shift+V é da verificação desde o J.14b
+    assert RegistroComandos(configuracoes).atalho("modelagem.viga") == "Ctrl+Alt+V"
     r.restaurar_atalhos_padrao()
     assert RegistroComandos(configuracoes).atalho("modelagem.viga") == "V"
 

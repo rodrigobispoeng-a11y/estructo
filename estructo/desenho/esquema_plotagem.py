@@ -31,6 +31,9 @@ ESTADOS = ("modelador", "verificacao", "formas")
 NOMES_ESTADOS = {"modelador": "Modelador", "verificacao": "Verificação (Ctrl+Shift+V)",
                  "formas": "Fôrmas (Ctrl+P)"}
 TIPOS_LINHA = ("Contínua", "Tracejada", "Traço-ponto", "Pontilhada", "Traço-dois-pontos")
+# traço e espaço em mm de papel (seguem a escala da vista, J.14b): risco, vão, risco, vão...
+PADROES_TRACO_MM = {"Contínua": (), "Tracejada": (3.0, 1.5), "Traço-ponto": (6.0, 1.5, 0.5, 1.5),
+                    "Pontilhada": (0.5, 1.5), "Traço-dois-pontos": (6.0, 1.5, 0.5, 1.5, 0.5, 1.5)}
 NIVEIS = (1, 255)
 ESPESSURA_TELA_PX = (1, 10)
 ESPESSURA_IMPRESSA_MM = (0.05, 2.0)
@@ -39,7 +42,7 @@ ARQUIVO_PADRAO = Path(__file__).parent / "dados" / "esquema-plotagem-padrao.LAYE
 # objeto → partes (nome da parte → tipo, que diz quais propriedades a janela mostra: linha, hachura ou texto)
 PARTES: dict[str, dict[str, str]] = {
     "Pilar": {"contorno": "linha", "preenchimento": "hachura", "hachura_continua": "linha", "morre": "linha",
-              "titulo": "texto", "dimensao": "texto"},
+              "centro": "linha", "titulo": "texto", "dimensao": "texto"},
     "Viga": {"face": "linha", "preenchimento": "hachura", "eixo": "linha", "no": "linha", "apoio": "linha",
              "titulo": "texto", "dimensao": "texto"},
     "Laje": {"contorno": "linha", "preenchimento": "hachura", "titulo": "texto", "dimensao": "texto"},
@@ -63,7 +66,7 @@ NOMES_PARTES = {"contorno": "Contorno", "preenchimento": "Preenchimento", "hachu
                 "morre": "Pilar que morre", "titulo": "Título", "dimensao": "Dimensão", "face": "Faces",
                 "eixo": "Eixo", "no": "Nós", "apoio": "Ícone de apoio", "diagonais": "Diagonais", "linha": "Linha",
                 "quadro": "Quadro", "bolha": "Bolha", "texto": "Texto", "simbolo": "Símbolo", "caixa": "Caixa",
-                "seta": "Seta", "forma": "Forma"}
+                "seta": "Seta", "forma": "Forma", "centro": "Ponto do centro (CG)"}
 
 
 class EsquemaInvalido(ValueError):
@@ -111,8 +114,9 @@ _BRILHOS = (1.0, 0.65, 0.5, 0.3, 0.15)
 
 
 def cor_aci(nivel: int, fundo_escuro: bool = True) -> str:
-    """#RRGGBB do índice ACI. A cor 7 é branca no fundo escuro e preta no claro, como nos CADs. Construção da paleta
-    pelo padrão do AutoCAD (matiz a cada 15°, cinco brilhos, versão cheia e esbatida), aproximada (D-64)."""
+    """#RRGGBB do índice ACI. A cor 7 é branca no fundo escuro e preta no claro, como nos CADs; no fundo claro os
+    cinzas (8, 9, 250–254) também se invertem (o cinza-escuro de preenchimento vira cinza-claro, D-64). Construção da
+    paleta pelo padrão do AutoCAD (matiz a cada 15°, cinco brilhos, versão cheia e esbatida), aproximada (D-64)."""
     n = int(nivel)
     if not NIVEIS[0] <= n <= NIVEIS[1]:
         raise ValueError(f"nível fora de 1 a 255 ({nivel})")
@@ -120,8 +124,10 @@ def cor_aci(nivel: int, fundo_escuro: bool = True) -> str:
         rgb = (0, 0, 0)
     elif n in _ACI_FIXAS:
         rgb = _ACI_FIXAS[n]
+        if not fundo_escuro and n in (8, 9):
+            rgb = tuple(255 - c for c in rgb)
     elif n in _ACI_CINZAS:
-        rgb = _ACI_CINZAS[n]
+        rgb = _ACI_CINZAS[n] if fundo_escuro or n == 255 else tuple(255 - c for c in _ACI_CINZAS[n])
     else:
         matiz = (n // 10 - 1) * 15.0
         resto = n % 10

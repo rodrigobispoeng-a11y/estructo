@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — observações da revisão do J.15j
+
+- Unir troca a viga eliminada pela que fica também nas exceções H.3 de apoios das outras vigas (por ocorrência).
+- O teste do engaste ficou mais forte: só a ponta livre da V4 é engastada, e o engaste do encontro sai.
+- Ficam anotados:
+  - o furo não tem exceção por ocorrência no modelo, então a observação sobre a posição do furo não se aplica;
+  - no empate de numeração (ou com títulos sem número), a viga que fica depende da ordem interna da seleção;
+  - o número do título é o último grupo de algarismos ("V10-2" vale 2);
+  - a união pode criar apoio mútuo, que a consistência mostra como aviso.
+
 ## 11/11/2026 — J.15k ajustar face
 
 - `comandos.ajustar_face(edificio, viga, ponto_viga, aresta)`: a face da viga mais perto do primeiro clique (pelas

@@ -624,10 +624,15 @@ def unir_vigas(edificio, id_a: str, id_b: str) -> Diferenca:
         elif furo.viga_id == sai.id:
             s = ls - furo.posicao if invertida else furo.posicao
             alterados.extend(alterar(edificio, furo.id, viga_id=fica.id, posicao=(lf + s) if depois else s).alterados)
+    troca = lambda ids: list(dict.fromkeys(fica.id if i == sai.id else i for i in ids))    # noqa: E731
     for outra in pav.vigas:
-        if outra.id not in (fica.id, sai.id) and sai.id in outra.apoios:
-            novos = list(dict.fromkeys(fica.id if i == sai.id else i for i in outra.apoios))
-            alterados.extend(alterar(edificio, outra.id, apoios=novos).alterados)
+        if outra.id in (fica.id, sai.id):
+            continue
+        # revisor J.15j (obs. 3): também nas exceções H.3 de apoios das ocorrências
+        excecoes = {k: ({**c, "apoios": troca(c["apoios"])} if isinstance(c.get("apoios"), list) else c)
+                    for k, c in (outra.excecoes or {}).items()}
+        if sai.id in outra.apoios or excecoes != (outra.excecoes or {}):
+            alterados.extend(alterar(edificio, outra.id, apoios=troca(outra.apoios), excecoes=excecoes).alterados)
     for laje in pav.lajes:
         if sai.id in laje.vigas_contorno:
             novos = list(dict.fromkeys(fica.id if i == sai.id else i for i in laje.vigas_contorno))

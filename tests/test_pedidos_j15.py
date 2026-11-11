@@ -686,9 +686,10 @@ def test_unir_vigas_em_l_fica_a_de_menor_numero():
     from estructo.modelo.elementos import ponto_na_viga
     ed, tipo, v = _exemplo_tipo()
     v1, v4, v2 = v["V1"], v["V4"], v["V2"]
-    v4.engaste_inicio = v4.engaste_fim = True
-    v1.engaste_fim = True
+    v4.engaste_inicio, v4.engaste_fim = False, True        # só a ponta livre (0;10,5) engastada
+    v1.engaste_inicio, v1.engaste_fim = True, True          # o do encontro (0;0) sai
     v2.apoios = [v4.id]
+    v2.excecoes = {f"{tipo.id}#2": {"apoios": [v4.id]}}       # revisor J.15j (obs. 3)
     laje = tipo.lajes[0]
     laje.vigas_contorno = [v1.id, v4.id]
     tipo.furos_viga += [FuroViga("F1", viga_id=v4.id, posicao=2.0), FuroViga("F2", viga_id=v1.id, posicao=3.0)]
@@ -702,7 +703,7 @@ def test_unir_vigas_em_l_fica_a_de_menor_numero():
     assert (f1.posicao, f2.posicao) == pytest.approx((8.5, 13.5))
     assert ponto_na_viga(v1, f1.posicao)[0] == pytest.approx((0.0, 2.0))
     assert ponto_na_viga(v1, f2.posicao)[0] == pytest.approx((3.0, 0.0))
-    assert v2.apoios == [v1.id]
+    assert v2.apoios == [v1.id] and v2.excecoes[f"{tipo.id}#2"]["apoios"] == [v1.id]
     assert laje.vigas_contorno == [v1.id]                  # sem repetir a V1
     h.desfazer()
     assert any(x.id == v4.id for x in tipo.vigas) and v1.pontos == [(0.0, 0.0), (14.0, 0.0)]

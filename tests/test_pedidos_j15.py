@@ -326,3 +326,72 @@ def test_cerquilha_digitada_na_planta_vai_para_a_entrada(janela_planta, qtbot): 
     assert planta.entrada.text() == "#5"
     planta.entrada.clear()
     planta.cancelar()
+
+
+# ---- J.15g1: cadeado da cota (pedido de 11/11/2026 01h56) ----------------------------------------------------------
+# Oráculo (manual): corpo 1,6 × 1,2 mm; alça de raio 0,5 centrada (x = 0,8) com as pernas a 0,35 acima do corpo:
+# topo da alça fechada em 1,2 + 0,35 + 0,5 = 2,05 mm; aberta, sobe 0,5 → 2,55 mm e o pé direito fica em 1,7 mm (solto).
+
+
+def test_desenho_do_cadeado_fechado_e_aberto():
+    from estructo.desenho import cotas as ct
+    corpo, (alca,) = ct.cadeado(True)
+    assert corpo == ((0.0, 0.0), (1.6, 0.0), (1.6, 1.2), (0.0, 1.2))
+    assert max(y for _x, y in alca) == pytest.approx(2.05)
+    assert alca[0] == pytest.approx((1.3, 1.2)) and alca[-1] == pytest.approx((0.3, 1.2))   # as duas pernas no corpo
+    _corpo, (aberta,) = ct.cadeado(False)
+    assert max(y for _x, y in aberta) == pytest.approx(2.55)
+    assert aberta[0] == pytest.approx((1.3, 1.7)) and aberta[-1] == pytest.approx((0.3, 1.2))   # pé direito solto
+
+
+def test_alternar_cadeado_solta_e_amarra_a_cota():
+    """Cota do P1 amarrada (cadeado fechado). Soltar: âncoras saem e os pontos ficam onde a cota está agora (o P1
+    andou 1 m: (0,9;−0,2) e (1,1;−0,2)). Amarrar de novo: os dois pontos caem nos cantos do P1 e voltam as âncoras.
+    Cota solta longe de vértices: recusa."""
+    from estructo.desenho import cotas as ct
+    from estructo.modelo import DesenhoPlanta
+    from estructo.modelo import comandos as cm
+    from tests.test_cotas import _cota_do_p1
+    ed, pav, p1, cota = _cota_do_p1()
+    assert ct.cota_parametrica(cota)
+    p1.x += 1.0
+    dif = cm.alternar_cota_parametrica(ed, cota.id)
+    cm.aplicar(ed, dif)
+    assert cota.ancoras == [] and not ct.cota_parametrica(cota)
+    assert cota.pontos[:2] == [pytest.approx((0.9, -0.2)), pytest.approx((1.1, -0.2))]
+    assert cota.pontos[2] == pytest.approx((0.0, -0.7))
+    cm.aplicar(ed, cm.alternar_cota_parametrica(ed, cota.id))
+    assert all(a.startswith(p1.id + "|n4v") for a in cota.ancoras) and len(cota.ancoras) == 2
+    cm.reverter(ed, dif)
+    longe = DesenhoPlanta("Cota linear", "CT9", pontos=[(50.0, 50.0), (51.0, 50.0), (50.5, 49.0)])
+    pav.desenhos.append(longe)
+    with pytest.raises(cm.ComandoRecusado):
+        cm.alternar_cota_parametrica(ed, longe.id)
+
+
+def test_cadeado_na_planta_e_clique_alterna(qtbot):
+    """Na planta: a cota amarrada mostra o cadeado fechado ao lado do texto, fora do modo fôrmas; o clique nele solta
+    (Ctrl+Z volta); uma cota comum mostra o cadeado aberto."""
+    from tests.test_cortes_edicao import _janela
+    janela, planta, ed, tipo = _janela(qtbot)
+    janela.alternar_cota_parametrica(True)
+    janela.registro.executar("desenho.cota_linear")
+    for q in ((-0.1, -0.2), (0.1, -0.2), (0.0, -0.8)):
+        planta.ponto_escolhido(q)
+    cota = tipo.desenhos[-1]
+    assert cota.ancoras
+    cadeados = [i for i in planta.itens_desenho[cota.id] if i.data(5) == "cadeado"]
+    assert len(cadeados) == 1 and "fechado" in cadeados[0].toolTip()
+    texto = next(i for i in planta.itens_desenho[cota.id] if i.data(5) == "texto_cota")
+    caixa = cadeados[0].mapRectToScene(cadeados[0].path().boundingRect())
+    # ao lado, à direita: o texto termina em +meia largura e o cadeado começa 0,6 mm (0,03 m a 1:50) depois
+    assert caixa.left() == pytest.approx(texto.mapRectToScene(texto.boundingRect()).right() + 0.03, abs=1e-6)
+    assert caixa.width() == pytest.approx(0.08) and caixa.bottom() >= caixa.top()       # 1,6 mm a 1:50
+    centro = planta.canvas.mapFromScene(caixa.center())
+    assert planta.cadeado_em(centro) == cota.id
+    planta.clique(centro)
+    assert cota.ancoras == [] and planta.comando is None
+    cadeados = [i for i in planta.itens_desenho[cota.id] if i.data(5) == "cadeado"]
+    assert "aberto" in cadeados[0].toolTip()
+    janela.pilha_desfazer.undo()
+    assert cota.ancoras

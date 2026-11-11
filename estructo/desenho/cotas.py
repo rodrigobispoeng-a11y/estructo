@@ -333,3 +333,28 @@ def pontos_da_cota(desenho, mapa: dict[str, Ponto]) -> tuple[list[Ponto], bool]:
 
 def elementos_amarrados(desenho) -> set[str]:
     return {c.split("|", 1)[0] for c in (getattr(desenho, "ancoras", None) or []) if c}
+
+
+# --- J.15g1: cadeado ao lado do texto (pedido de 11/11/2026 01h56) -------------------------------------------------
+# Fechado = cota paramétrica (algum ponto medido amarrado a um vértice); aberto = cota comum, que não acompanha os
+# elementos. Medidas em mm de papel, com a origem no canto inferior esquerdo do corpo.
+CADEADO_MM = {"largura": 1.6, "altura": 1.2, "raio_alca": 0.5, "perna": 0.35, "folga": 0.6, "abertura": 0.5}
+
+
+def cota_parametrica(desenho) -> bool:
+    return any(getattr(desenho, "ancoras", None) or [])
+
+
+def cadeado(fechado: bool) -> tuple[tuple[Ponto, Ponto, Ponto, Ponto], list[list[Ponto]]]:
+    """(corpo, alça) do cadeado em mm de papel: o corpo é o retângulo largura × altura com o canto inferior esquerdo
+    na origem; a alça é uma polilinha em U invertido de raio `raio_alca` centrada no corpo, com as pernas de
+    `perna` acima do topo. Aberto: a alça sobe `abertura` e a perna direita fica solta (não toca o corpo)."""
+    c = CADEADO_MM
+    w, h, r, perna = c["largura"], c["altura"], c["raio_alca"], c["perna"]
+    corpo = ((0.0, 0.0), (w, 0.0), (w, h), (0.0, h))
+    sobe = 0.0 if fechado else c["abertura"]
+    cx, base = w / 2, h + perna + sobe
+    arco = [(cx + r * math.cos(math.pi * k / 12), base + r * math.sin(math.pi * k / 12)) for k in range(13)]
+    # perna direita (do pé ao arco), o arco (de 0 a π) e a perna esquerda até o corpo; aberto, o pé direito fica a
+    # `abertura` acima do corpo (solto)
+    return corpo, [[(cx + r, h + sobe)] + arco + [(cx - r, h)]]

@@ -6,6 +6,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.15g1 cadeado da cota (paramétrica ou comum)
+
+- J.15g dividido em g1 (cadeado), g2 (grips da cota) e g3 (alinhamento pelo snap sobre a linha).
+- `estructo/desenho/cotas.py`: `cadeado(fechado)` (corpo e alça em mm de papel) e `cota_parametrica(d)` (alguma
+  âncora). `estructo/modelo/comandos.py`: `alternar_cota_parametrica`. Fechado → aberto: tira as âncoras e grava os
+  pontos onde a cota está agora. Aberto → fechado: amarra os pontos medidos que estão num vértice; sem nenhum, recusa.
+- Planta: o cadeado fica à direita da linha de baixo do texto, 0,6 mm depois dele, na direção do texto. Fica fora do
+  modo fôrmas. O clique nele alterna (Ctrl+Z desfaz) e a dica diz o estado.
+- Cadeia (cota contínua): os elos já nascem com a mesma escolha (o botão Cota paramétrica). Hipótese: um elo sem
+  nenhum ponto em vértice fica comum (cadeado aberto), porque a paramétrica precisa estar vinculada a um vértice.
+- Testes em `tests/test_pedidos_j15.py`, com oráculo das medidas do cadeado e das posições calculadas à mão. Captura
+  `docs/capturas/J15g1-cadeado-da-cota.png`.
+- Revisão aprovada. Ajuste: com dois cadeados no alcance do clique, vence o mais perto. D-66 registra a hipótese da
+  cadeia. Observações para depois: o cadeado fica antes do grip de vértice no clique; depois da seleção ele fica na
+  cor das linhas até o próximo redesenho; em cota estreita encosta na linha de chamada.
+
 ## 11/11/2026 — J.15f coordenada x;y + Enter a partir do ponto de referência
 
 - `estructo/geometria/snaps.py`: "x;y" passa a ser ("coordenada", …), somada ao ponto de referência quando há um (o

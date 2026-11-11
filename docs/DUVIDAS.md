@@ -947,3 +947,44 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   - Unidade: cm sem casas, vírgula decimal.
   - Espessura de 0,18 mm, guardada para a emissão.
 - Resolve com: o padrão de cotagem do escritório (o LAYERST e os DXF de referência).
+
+## D-64 — Esquema de plotagem e arquivo .LAYER, J.14 (hipóteses adotadas)
+- Data: 11/11/2026. Item: J.14a (`estructo/desenho/esquema_plotagem.py`,
+  `estructo/desenho/dados/esquema-plotagem-padrao.LAYER`). Pedido de 00h57 e respostas do Eng. Rodrigo de 01h06.
+- **Decidido por ele:**
+  - nível = cor na tela de 1 a 255;
+  - cada parte do objeto tem as 4 propriedades;
+  - formato próprio e configurável;
+  - padrão do programa sobreposto pelo arquivo do edifício, que fica no modelo e pode ser exportado e importado;
+  - 3 estados na mesma janela (verificação no Ctrl+Shift+V);
+  - fôrmas sem edição;
+  - traço em mm de papel;
+  - DWG num segundo arquivo.
+- **Hipóteses minhas:**
+  - **Paleta:** a ACI dos CADs. As cores de 1 a 7 seguem a tabela dos CADs; os cinzas
+    (8, 9 e 250 a 254) variam entre as tabelas publicadas, e os valores adotados também são aproximação. As de 10 a 249 são
+    construídas pela regra: matiz a cada 15°, cinco brilhos, versão cheia e esbatida. É uma aproximação: os tons
+    esbatidos podem diferir alguns pontos do AutoCAD. A cor 7 é branca no fundo escuro e preta no claro.
+  - **Formato .LAYER:** JSON com `formato`, `versao`, `partes` (objeto → parte → estado → propriedades) e `conversao`
+    (nível → cor e espessura impressas, só no estado fôrmas, como um CTB).
+    - O edifício grava só o que difere do padrão (`Edificio.esquema_plotagem`).
+    - Exportar grava o esquema completo; importar guarda só a diferença.
+  - **Propriedades de cada parte, em cada estado:**
+    - visível;
+    - nível;
+    - hachura (nível, 0 = sem hachura, e transparência de 0 a 100 %);
+    - estilo de linha (`TIPOS_LINHA`);
+    - espessura na tela, em pixels (1 a 10).
+  - **Lista de partes:** a do `PARTES`, tirada do que a planta desenha hoje (pilar, viga, laje, abertura, bordo, furo
+    de viga, vizinho, eixo, corte, cota e anotações).
+  - **Níveis iniciais do estado fôrmas, com a conversão:**
+    - 1 = 0,50 mm (pilar);
+    - 2 = 0,35 mm (viga, bordo, corte);
+    - 3 = 0,25 mm (laje, títulos);
+    - 4 = 0,18 mm (textos, dimensões, abertura, furo);
+    - 5 = 0,13 mm (eixos);
+    - 6 = 0,09 mm (cotas);
+    - 8 e 9 = cinza 0,13 e 0,09 mm (pilar que morre e vizinhos);
+    - os demais níveis saem pretos com 0,18 mm.
+    - Monocromático, como a tabela de penas da D-62, que o esquema substitui.
+- Resolve com: o esquema do escritório, quando o Eng. Rodrigo configurar na janela (J.14c).

@@ -167,6 +167,10 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
   - fôrmas (Ctrl+P, sem edição).
 
   O arquivo .LAYER converte tela → impresso. Há um padrão do programa, e cada edifício guarda o seu arquivo no modelo, que sobrepõe o padrão e pode ser exportado e importado. Uma janela de configuração edita os três estados. Um segundo arquivo configura o DWG (nome da layer, cor, propriedades); no início ele segue as layers da fôrma. Substitui a tabela de penas da D-62.
+  - [x] J.14a Formato .LAYER, padrão do programa, sobreposição por edifício no modelo, exportar e importar (D-64)
+  - [ ] J.14b Estados na vista: modelador pelo esquema, verificação (Ctrl+Shift+V, com nós, eixos e apoios) e fôrmas (Ctrl+P) pela conversão nível → pena impressa
+  - [ ] J.14c Janela de configuração do esquema (três estados, conversão, exportar e importar)
+  - [ ] J.14d Arquivo de configuração do DWG (nome da layer, cor, propriedades), iniciado pelas layers da fôrma
 
 ## Fase K — G05: modelo analítico, pórtico espacial e grelhas (sem esforços)
 Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G04) e da comparação com o TQS.

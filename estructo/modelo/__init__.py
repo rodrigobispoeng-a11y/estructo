@@ -185,6 +185,9 @@ class Edificio:
     # edifício inteiro na geração de desenhos. Desenho: fora das assinaturas (FORA_DA_ASSINATURA)
     cortes: list[CortePlanta] = field(default_factory=list)
     eixos: list[Eixo] = field(default_factory=list)      # J.3i: eixos de locação, em todas as plantas (desenho)
+    # J.14: esquema de plotagem do edifício, só o que muda em relação ao padrão do programa (estructo.desenho.
+    # esquema_plotagem; o arquivo .LAYER completo sai por exportar e entra por importar)
+    esquema_plotagem: dict = field(default_factory=dict)
 
     def fck_do_pavimento(self, pavimento: "Pavimento", pilares: bool = False) -> float:
         proprio = pavimento.fck_pilares if pilares else pavimento.fck
@@ -622,6 +625,9 @@ def _validar(projeto: Projeto) -> list[Problema]:
             if pilar.nome and nomes_pilares.count(pilar.nome) > 1:
                 p.append(Problema(ERRO, f"{base}.pilares[{k}].nome", f"{e.nome}: nome de pilar repetido ({pilar.nome})."))
         ids_pavimentos = {pv.id for pv in e.pavimentos}
+        from estructo.desenho.esquema_plotagem import validar_sobreposicao
+        p.extend(Problema(ERRO, f"{base}.esquema_plotagem", f"{e.nome}: esquema de plotagem: {m}")
+                 for m in validar_sobreposicao(e.esquema_plotagem))
         if isinstance(e.vento, Vento):
             p.extend(Problema(ERRO, f"{base}.vento.{campo}", f"{e.nome}: {m}") for campo, m in validar_vento(e.vento))
         else:

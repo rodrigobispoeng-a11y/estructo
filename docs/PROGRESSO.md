@@ -6,6 +6,28 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.14a esquema de plotagem: formato .LAYER
+- J.14 foi dividido em quatro partes:
+  - a: o formato;
+  - b: os estados na vista;
+  - c: a janela de configuração;
+  - d: o arquivo DWG.
+- `estructo/desenho/esquema_plotagem.py`, sem Qt:
+  - partes de cada objeto (`PARTES`);
+  - as 4 propriedades, mais "visível", nos estados modelador, verificação e fôrmas;
+  - conversão nível → pena impressa;
+  - paleta ACI (`cor_aci`);
+  - leitura estrita que lista todos os erros juntos;
+  - `diferencas`, `do_edificio`, `exportar` e `importar`.
+- Padrão do programa em `estructo/desenho/dados/esquema-plotagem-padrao.LAYER`.
+- `Edificio.esquema_plotagem` guarda só o que muda e é validado com o projeto; vai e volta no arquivo .estr.
+- Hipóteses em DUVIDAS D-64.
+- Testes: `tests/test_esquema_plotagem.py`. O oráculo é a paleta ACI dos CADs e a regra de matiz das cores 10–249.
+- O esquema fica fora das assinaturas do modelo e do hash das revisões (D-16): trocar uma cor não invalida o
+  processamento (revisor).
+- Pendências: J.14b, J.14c e J.14d. Ainda não muda nada na tela. O padrão do traço em mm de papel de cada estilo de
+  linha entra no J.14b.
+
 ## 11/11/2026 — título do furo de viga justificado à esquerda (pedido de 01h25)
 - As três linhas do título ("Furo", "20×20", "H25") começam no x do vértice inferior direito do quadro do furo (antes,
   centradas no furo), 1 mm de papel abaixo dele. Teste em `tests/test_furo_viga.py`; captura

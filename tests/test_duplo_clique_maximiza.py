@@ -53,6 +53,8 @@ def test_dois_cliques_no_vazio_maximizam_e_no_elemento_abrem_propriedades(qtbot)
     assert planta.elemento_em(_pixel(planta, 2.25, 0.0))
     _duplo(planta, 2.25, 0.0)                                # no meio da V1
     assert editor.maximizada() is None and not janela.painel_propriedades.isHidden()
+    assert janela.painel_propriedades.isFloating()           # J.16 (18h43): flutua no centro
+    janela._devolver_propriedades()                          # o OK devolve à lateral (sem janela solta no fim)
     for vista in editor.vistas3d.values():
         vista.fechar()
 

@@ -408,6 +408,8 @@ class JanelaPrincipal(QMainWindow):
         self.barra_topo.pavimento.currentIndexChanged.connect(self._ao_trocar_pavimento)
         self.arvore.selectionModel().selectionChanged.connect(lambda *_: self._ao_selecionar())
         self.inspector.aplicado.connect(self._aplicar_propriedades)
+        self.inspector.barra.aplicar.connect(self._devolver_propriedades)     # 18h43: o OK devolve à lateral
+        self.inspector.barra.cancelar.connect(self._devolver_propriedades)
         self.inspector.acaoCampo.connect(self._acao_campo)
         self.pilha_desfazer.indexChanged.connect(self._apos_alteracao)
         self.pilha_desfazer.cleanChanged.connect(self._ao_mudar_limpo)
@@ -758,6 +760,7 @@ class JanelaPrincipal(QMainWindow):
             return
         if self._antes_da_area_maxima is not None:
             self.area_maxima()   # D.2R: sai do F11 antes de gravar o layout, senão os painéis somem na volta
+        self._devolver_propriedades()   # J.16: o painel flutuante volta à lateral antes de gravar o layout
         self.salvar_layout_do_usuario()
         for i in range(1, self.abas_centrais.count()):        # I.3: Finalize das janelas VTK
             aba = self.abas_centrais.widget(i)
@@ -958,10 +961,10 @@ class JanelaPrincipal(QMainWindow):
         vistas.extend(j.vista for j in self.janelas_3d if shiboken6.isValid(j))
         return vistas
 
-    def abrir_vista3d_em_janela(self):
+    def abrir_vista3d_em_janela(self, edificio=None):
         """Vista 3D do edifício mostrado (ou do pavimento de trabalho) numa janela própria (VIS-05)."""
         from estructo_ui.vista3d.janela import JanelaVista3D
-        edificio = self.vista_principal.edificio or self._edificio_de_trabalho()
+        edificio = edificio or self.vista_principal.edificio or self._edificio_de_trabalho()
         if edificio is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return None
@@ -1035,6 +1038,7 @@ class JanelaPrincipal(QMainWindow):
         planta.lajeLancada.connect(lambda contorno, pos, p=planta: self._lancar_laje(p, contorno, pos))
         planta.teclaLancamento.connect(self._tecla_lancamento)
         planta.repetirPedido.connect(self._repetir_comando)
+        planta.escNoSelecionar.connect(self._encerrar_viga_entre_pilares)
         planta.encontroClicado.connect(lambda ponto, a, b, p=planta: self._menu_de_apoio(p, ponto, a, b))
         planta.previaMudou.connect(lambda previa, p=planta: self._previa_no_3d(p, previa))
         planta.lancamentoEncerrado.connect(lambda: self.barra_opcoes.cancelar() if self.barra_opcoes.ativo else None)
@@ -1238,6 +1242,26 @@ class JanelaPrincipal(QMainWindow):
             return None
         self.statusBar().showMessage(f"Corte {corte.titulo} no 3D; no menu Corte do 3D, desmarque para tirar", 5000)
         return vista
+
+    def ir_para_o_corte(self, ident: str):
+        """Pedido de 11/11/2026 18h25 (botão direito na linha de corte › Ir para o Corte): a elevação na posição do
+        corte, numa janela própria: o edifício inteiro, em projeção ortogonal, de frente para o plano do corte, só
+        com o que está entre o plano e o fundo da caixa de escopo (a mesma região do Mostrar no 3D). Devolve a
+        janela, ou None se o corte não tem comprimento."""
+        corte, dono = self._corte_e_dono(ident)
+        if corte is None:
+            return None
+        edificio = next((e for e in self.projeto.edificios if e is dono or dono in e.pavimentos), None)
+        janela = self.abrir_vista3d_em_janela(edificio)
+        if janela is None:
+            return None
+        if not janela.vista.mostrar_corte_da_planta(corte):
+            janela.close()
+            self.statusBar().showMessage("Este corte não tem comprimento para mostrar a elevação", 4000)
+            return None
+        janela.setWindowTitle(f"Estructo • Corte {corte.titulo} • {edificio.nome}")
+        self.statusBar().showMessage(f"Corte {corte.titulo}: elevação na posição do corte", 5000)
+        return janela
 
     def _corte_e_dono(self, ident: str):
         """J.1h: (corte, dono) do corte da planta com esse id (dono é o pavimento ou, no corte do edifício, o
@@ -1625,9 +1649,82 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage(f"{nomes[0]} apoia em {nomes[1]}", 4000)
         return ok
 
+    def iniciar_viga_entre_pilares(self) -> bool:
+        """Colocar viga › Entre pilares (pedido de 11/11/2026 18h38 e 18h39): a barra de comando pede os dois pilares;
+        o usuário os escolhe (clique, Shift soma) e o Enter cria a viga reta de eixo a eixo (dos pontos de inserção
+        x; y), com a seção e as opções da barra da viga (ou as lembradas). Mais ou menos de dois pilares: erro, e o
+        comando continua esperando. Esc encerra."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            self.statusBar().showMessage("Abra o modelador na planta para lançar a viga entre pilares", 4000)
+            return False
+        op = self._opcoes_do_lancamento() if self.barra_opcoes.comando == "modelagem.viga" else {}
+        if not op:
+            guardados = self.barra_opcoes._guardados.get("modelagem.viga", {})
+            padrao = el.Viga()
+            b, h = (v if isinstance(v, float) and v > 0 else None for v in (guardados.get("b"), guardados.get("h")))
+            op = {"b": b or padrao.b, "h": h or padrao.h, "dfs": guardados.get("dfs") or 0.0, "carga": 0.0,
+                  "alinhamento": self._ALINHAMENTO.get(guardados.get("referencia"), padrao.alinhamento),
+                  "tem_secao": bool(b and h)}
+        if self.barra_opcoes.ativo:
+            self.barra_opcoes.guardar()
+        for p in self._plantas():
+            p.ativar_selecionar()                   # os cliques escolhem (a barra da viga se fecha)
+        self._viga_entre_pilares = op
+        self._ultimo_comando = "colocar.viga.entre_pilares"
+        self.mostrar_dica("colocar.viga.entre_pilares", "Selecione os dois pilares (Shift soma) e tecle Enter. "
+                          "Esc cancela.")
+        self.statusBar().showMessage("Viga entre pilares: selecione os dois pilares e tecle Enter", 6000)
+        planta.canvas.setFocus()
+        return True
+
+    def _encerrar_viga_entre_pilares(self) -> None:
+        if getattr(self, "_viga_entre_pilares", None) is not None:
+            self._viga_entre_pilares = None
+            self.statusBar().showMessage("Viga entre pilares cancelada", 3000)
+
+    def concluir_viga_entre_pilares(self) -> bool:
+        """Enter da viga entre pilares: exatamente dois pilares escolhidos (só pilares contam; outro elemento junto
+        não impede). A viga liga os pontos de inserção dos pilares no pavimento de trabalho."""
+        op = getattr(self, "_viga_entre_pilares", None)
+        e = self._edificio_de_trabalho()
+        if op is None or e is None:
+            return False
+        ids = set(self._ids_do_modelo())
+        pilares = [p for p in e.pilares if p.id in ids]
+        if len(pilares) != 2:
+            mensagem = ("Selecione apenas dois pilares" if len(pilares) > 2 else
+                        f"Selecione os dois pilares ({len(pilares)} escolhido{'s' if len(pilares) != 1 else ''})")
+            self.statusBar().showMessage(f"Viga entre pilares: {mensagem.lower()} e tecle Enter", 6000)
+            self.mostrar_dica("colocar.viga.entre_pilares", f"{mensagem} e tecle Enter. Esc cancela.")
+            return False
+        a, b = pilares
+        if math.dist((a.x, a.y), (b.x, b.y)) <= 1e-6:
+            self.statusBar().showMessage("Os dois pilares estão no mesmo ponto", 5000)
+            return False
+
+        def ajustar_viga(viga):
+            viga.pontos = [(float(a.x), float(a.y)), (float(b.x), float(b.y))]
+            if op["tem_secao"]:
+                viga.b, viga.h = op["b"], op["h"]
+            viga.dfs, viga.alinhamento = op["dfs"], op["alinhamento"]
+            viga.cargas = _carga_da_barra(op.get("carga", 0.0))
+        criado = self.inserir_viga(ajustar_viga, selecionar=False)
+        if criado is None:
+            return False
+        self._viga_entre_pilares = None
+        if op["tem_secao"]:
+            self._secao_no_catalogo(op["b"], op["h"], "V")
+        for p in self._plantas():
+            p.elementoClicado.emit("", False)          # a seleção dos pilares sai
+        self.statusBar().showMessage(f"{criado.nome} lançada entre {a.nome} e {b.nome} (Enter repete)", 5000)
+        return True
+
     def _repetir_comando(self) -> bool:
         """PLA-50 (Eng. Rodrigo, 09/11/2026): sem comando em curso, o botão direito (fora de seleção) ou o Enter na
         planta repete o último comando executado, como no AutoCAD."""
+        if getattr(self, "_viga_entre_pilares", None) is not None:
+            return self.concluir_viga_entre_pilares()   # 18h38: o Enter conclui a viga entre pilares
         if self.barra_opcoes.ativo:
             return False
         if self._ultimo_comando is None:
@@ -2290,7 +2387,7 @@ class JanelaPrincipal(QMainWindow):
             except (KeyError, LookupError, cm.ComandoRecusado):
                 return None
         tipos = {tipo_de(i) for i in sel} if e is not None else set()
-        propriedades = menu.addAction("Propriedades", self._mostrar_propriedades)
+        propriedades = menu.addAction("Propriedades", lambda: self._mostrar_propriedades(flutuante=True))
         propriedades.setEnabled(bool(sel))
         menu.addSeparator()
         menu.addAction("Mover\tF4", self.mover_selecao).setEnabled(bool(sel))
@@ -2311,6 +2408,9 @@ class JanelaPrincipal(QMainWindow):
         if cortes:                                   # J.1q: o corte escolhido no 3D
             menu.addSeparator()
             alvo = ident if ident in cortes else cortes[0]
+            ir = menu.addAction("Ir para o Corte", lambda: self.ir_para_o_corte(alvo))
+            ir.setObjectName("irParaCorte")
+            ir.setEnabled(len(cortes) == 1)
             ver = menu.addAction("Mostrar no 3D", lambda: self.mostrar_corte_no_3d(alvo, planta))
             ver.setObjectName("mostrarCorte3d")
             ver.setEnabled(len(cortes) == 1)
@@ -2916,6 +3016,7 @@ class JanelaPrincipal(QMainWindow):
         from estructo.geometria import malha_eixos as me
         from estructo.modelo import Eixo
         from estructo.modelo import comandos as cm
+        from estructo.modelo.elementos import _novo_id as el_novo_id
         planta = self._planta_de_trabalho()
         e = planta.edificio if planta is not None else self._edificio_selecionado() if self.projeto else None
         if e is None:
@@ -2924,7 +3025,11 @@ class JanelaPrincipal(QMainWindow):
         pedido = self.abrir_malha_eixos((0.0, 0.0))
         if pedido is None:
             return False
-        eixos = [Eixo(nome, pontos=[a, b]) for nome, a, b in me.malha(**pedido)]
+        # pedido de 11/11/2026 18h25: cada direção da malha é um grupo (mover um eixo move os do mesmo alinhamento)
+        n_x = len(pedido.get("espacos_x") or ()) + 1
+        grupo_x, grupo_y = el_novo_id(), el_novo_id()
+        eixos = [Eixo(nome, pontos=[a, b], grupo=grupo_x if k < n_x else grupo_y)
+                 for k, (nome, a, b) in enumerate(me.malha(**pedido))]
         repetidos = sorted({x.nome for x in eixos} & {x.nome for x in e.eixos})
         if repetidos:
             self.statusBar().showMessage(f"Já existem eixos com os nomes {', '.join(repetidos)}: escolha outros "
@@ -3248,9 +3353,75 @@ class JanelaPrincipal(QMainWindow):
         self.linha_comando.setText(self.linha_comando.text() + letra)
         self.linha_comando.setFocus()
 
-    def _mostrar_propriedades(self) -> None:
-        self.painel_propriedades.show()
-        self.painel_propriedades.raise_()
+    def _dois_cliques_no_elemento(self, ident: str) -> None:
+        """Dois cliques num elemento abrem as propriedades; num texto (pedido de 11/11/2026 18h30), a caixa flutuante
+        do texto junto do cursor."""
+        from estructo_ui.janelas.texto_flutuante import TIPOS_COM_TEXTO
+        obj = self._elemento_fora_da_arvore(ident) if ident else None
+        if getattr(obj, "tipo", None) in TIPOS_COM_TEXTO and hasattr(obj, "texto"):
+            self.abrir_caixa_texto(ident)
+            return
+        self._mostrar_propriedades(flutuante=True)
+
+    def abrir_caixa_texto(self, ident: str, posicao=None):
+        """A caixa flutuante do texto `ident`, perto de `posicao` (global; padrão: o cursor). Devolve a caixa."""
+        from PySide6.QtGui import QCursor
+        from estructo_ui.janelas.texto_flutuante import CaixaTextoFlutuante
+        obj = self._elemento_fora_da_arvore(ident)
+        if obj is None or self._sem_edicao_nas_formas():
+            return None
+        planta = self._planta_de_trabalho()
+        cor = planta.cores["titulo"] if planta is not None else "#FFFFFF"
+        anterior = getattr(self, "_caixa_texto", None)
+        if anterior is not None and shiboken6.isValid(anterior):
+            anterior.close()
+        caixa = CaixaTextoFlutuante(obj, cor, self)
+        caixa.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+
+        def aplicar(campos: dict) -> None:
+            from estructo.modelo import comandos as cm
+            e = self._edificio_de_trabalho()
+            try:
+                dif = cm.alterar(e, ident, **campos)
+            except cm.ComandoRecusado as recusa:
+                self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+                return
+            if self._executar_dominio(dif):
+                novo = self._elemento_fora_da_arvore(ident)
+                if novo is not None:
+                    caixa.desenho = novo                 # o próximo Aplicar compara com o gravado
+        caixa.aplicado.connect(aplicar)
+        caixa.adjustSize()
+        ponto = posicao if posicao is not None else QCursor.pos()
+        caixa.move(ponto.x() + 12, ponto.y() + 12)
+        caixa.show()
+        self._caixa_texto = caixa
+        return caixa
+
+    def _mostrar_propriedades(self, flutuante: bool = False) -> None:
+        """Mostra o painel Propriedades. `flutuante` (pedidos de 11/11/2026 18h43 e 18h44: dois cliques no título ou
+        no elemento e o menu Propriedades do botão direito): o painel sai da lateral e flutua no centro da janela; o
+        OK (o Aplicar, que passa a se chamar OK) ou o Cancelar o devolvem à lateral."""
+        painel = self.painel_propriedades
+        painel.show()
+        if flutuante and not painel.isFloating():
+            painel.setFloating(True)
+            painel.resize(max(painel.width(), 380), max(560, min(720, self.height() - 120)))
+            centro = self.frameGeometry().center()
+            painel.move(centro.x() - painel.width() // 2, centro.y() - painel.height() // 2)
+            self.inspector.barra.botao_aplicar.setText("OK")
+            self._propriedades_flutuando = True
+        painel.raise_()
+        if painel.isFloating():
+            painel.activateWindow()
+
+    def _devolver_propriedades(self) -> None:
+        """OK ou Cancelar no painel flutuante: volta à lateral direita, onde ele fica."""
+        if not getattr(self, "_propriedades_flutuando", False):
+            return
+        self._propriedades_flutuando = False
+        self.inspector.barra.botao_aplicar.setText("Aplicar")
+        self.painel_propriedades.setFloating(False)           # volta ao lugar de antes na lateral
 
     def _copiar_propriedades(self, ident: str, tipo: str | None) -> None:
         from estructo.modelo import comandos as cm
@@ -3770,7 +3941,7 @@ class JanelaPrincipal(QMainWindow):
                                         self.arranjo_modelador(), self._fonte_3d)
             editor.elementoClicado.connect(self._ao_clicar_no_3d)
             editor.comandoModelo.connect(self.comando_da_barra_3d)
-            editor.propriedadesPedidas.connect(lambda _i: self._mostrar_propriedades())   # dois cliques no elemento
+            editor.propriedadesPedidas.connect(self._dois_cliques_no_elemento)            # dois cliques no elemento
             # o editor refaz as janelas: fora do evento de dois cliques da planta que vai ser apagada
             editor.arranjoPedido.connect(lambda a: QTimer.singleShot(0, lambda: self.definir_arranjo(a)))
             editor.abrirEmJanela.connect(self.abrir_vista3d_em_janela)
@@ -4395,6 +4566,11 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("vigas.ajustar_face", lambda: self.iniciar_anotacao("ajustar_face"))   # J.15k
         r.definir_acao("vigas.viga_viga", lambda: self.iniciar_anotacao("viga_viga"))         # J.15o
         r.definir_acao("editar.colar", self.colar)
+        r.definir_acao("ver.vista3d_janela", self.abrir_vista3d_em_janela)            # pedido de 11/11/2026 18h37
+        r.definir_acao("pilares.dados", lambda: self.dados_do_lancamento("modelagem.pilar"))   # 18h44
+        r.definir_acao("vigas.dados", lambda: self.dados_do_lancamento("modelagem.viga"))
+        r.definir_acao("lajes.dados", lambda: self.dados_do_lancamento("modelagem.laje"))
+        r.definir_acao("colocar.viga.entre_pilares", self.iniciar_viga_entre_pilares)       # 18h38
         r.definir_acao("modelagem.numeracao", lambda: self._mostrar_menu(self.menu_renumerar(), "modelagem.numeracao"))
         r.definir_acao(COMANDO_MODIFICAR, self.barra_opcoes.cancelar)
         r.definir_acao("ver.minimizar_ribbon", lambda: self.minimizar_ribbon())   # D.2R
@@ -4632,6 +4808,7 @@ class JanelaPrincipal(QMainWindow):
 
     def iniciar_comando(self, id_comando: str) -> None:
         """Comando de criação: abre a barra de opções (o clique na planta entra no G02)."""
+        self._viga_entre_pilares = None                  # outro comando encerra a viga entre pilares
         if self.projeto is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return
@@ -4667,21 +4844,38 @@ class JanelaPrincipal(QMainWindow):
         # MOD-17: janela de inserção com a geometria e as configurações básicas (lembradas por tipo); resposta à D-38:
         # abre quando o tipo ainda não tem seção definida (pilar e viga: nenhuma seção "P…"/"V…" no catálogo; laje:
         # nenhum h usado nesta sessão). Com seção, o comando segue direto pela barra de opções
-        sem_secao = (not do_tipo if prefixo else
-                     id_comando == "modelagem.laje" and not self.barra_opcoes.tem_guardados(id_comando))
+        # pedido de 11/11/2026 18h44: depois do primeiro lançamento (ou da janela aceita) o comando repetido usa a
+        # última seção sem perguntar de novo; outra seção, só pelo botão Dados do pilar, da viga ou da laje (que
+        # força a janela) ou pelas propriedades do elemento
+        forcar = getattr(self, "_forcar_insercao", False)
+        self._forcar_insercao = False
+        sem_secao = forcar or (not self.barra_opcoes.tem_guardados(id_comando) and (
+            not do_tipo if prefixo else id_comando == "modelagem.laje"))
         if sem_secao:
             from estructo_ui.janelas.insercao import JanelaInsercao
             janela = JanelaInsercao(self.barra_opcoes, rotulo, self.projeto.perfil_unidades, self)
-            if not janela.exec():
+            if not self.abrir_janela_insercao(janela):
                 self.barra_opcoes.cancelar()
                 return
             janela.aplicar_na_barra()
+            self.barra_opcoes.guardar()                   # a seção escolhida vale para os próximos
         self.atalho_cancelar.setEnabled(True)
         self.statusBar().showMessage(f"{rotulo}: confira as opções e clique na planta (Esc cancela)", 5000)
         self._ultimo_comando = id_comando
         if id_comando in ("modelagem.pilar", "modelagem.viga", "modelagem.laje"):   # J.2: a planta passa a lançar
             for planta in self._plantas():
                 planta.iniciar_lancamento({"modelagem.pilar": "Pilar", "modelagem.viga": "Viga"}.get(id_comando, "Laje"))
+
+    def abrir_janela_insercao(self, janela) -> bool:
+        """Gancho para os testes: a janela de inserção (MOD-17); True se aceita."""
+        return bool(janela.exec())
+
+    def dados_do_lancamento(self, id_comando: str) -> None:
+        """Botões Dados do pilar, da viga e da laje (pedido de 11/11/2026 18h44): a janela de inserção abre de novo
+        e o lançamento segue com a seção escolhida, que passa a ser a lembrada."""
+        self._forcar_insercao = True
+        self.registro.executar(id_comando)
+        self._forcar_insercao = False
 
     def _opcoes_aceitas(self, id_comando: str, valores: dict) -> None:
         rotulo = self.registro.obter(id_comando).rotulo

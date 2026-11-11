@@ -1055,6 +1055,33 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   segundo ponto, o começo do traço sob o texto; a chamada sai da borda do círculo até ele, e o traço vai para o lado
   em que o texto foi. Largar o texto sobre o símbolo tira a chamada.
 
+## D-73 — Pedidos da noite de 11/11/2026, 18h25–18h45 (hipóteses adotadas)
+
+- Grupo de eixos: cada direção de uma malha de eixos é um grupo (a malha cria dois). Mover um eixo leva o grupo
+  inteiro; eixo avulso e eixo de arquivo antigo não têm grupo e andam sozinhos. A cópia de um grupo forma um grupo
+  novo. Os outros comandos (girar, espelhar, estender, grip) continuam valendo só para o que foi escolhido.
+- Cadeia travada: a cota contínua tem o cadeado travado quando algum elo está amarrado a vértice. Mover um elo, ou o
+  grip da linha dele, leva a linha de todos os elos; os pontos medidos ficam (estão presos aos vértices). Cadeia
+  destravada: a cota escolhida anda inteira, sozinha.
+- Ir para o Corte: a "elevação na posição do corte" é a vista 3D numa janela própria, com o edifício inteiro, em
+  projeção ortogonal, de frente para o plano e recortada pela caixa de escopo do corte (a mesma região do Mostrar no
+  3D). O desenho do corte em 2D (fôrmas) fica para a emissão de desenhos.
+- Caixa de seleção nos desenhos: janela pega o desenho todo dentro (a união das partes visíveis); cruzamento pega o
+  que tem um traço ou texto tocando a caixa. Os cortes continuam fora da caixa (escolhidos pelo clique).
+- Brilho do título: vale para o título do pilar, da viga, da laje, da fundação, para a marca de nível da laje e para o
+  texto do furo de viga. Sobre o título só aparece o pontilhado (o elemento não se pinta).
+- Texto do furo: o deslocamento é medido do ponto automático (junto do vértice inferior direito do furo), que depende
+  da escala da vista; o ângulo é absoluto. Girar ou espelhar a viga não gira o texto do furo.
+- Título da planta: a escala é sempre a metade da altura do título (8 mm → 4 mm do pedido de 10/11).
+- Caixa flutuante do texto: vale para texto, nota, título, texto com chamada e tag; o ângulo só para texto e nota.
+- Viga entre pilares: a viga liga os pontos de inserção (x; y) dos dois pilares, com a seção e as opções da barra da
+  viga (ou as lembradas). Shift e Ctrl somam à seleção em qualquer comando de seleção da planta.
+- Seção lembrada: a janela de inserção abre só no primeiro lançamento do tipo na sessão (e quando não há seção do
+  tipo no catálogo); depois a última seção se repete. Os botões Dados do pilar, da viga e da laje reabrem a janela.
+- Propriedades flutuantes: dois cliques no elemento (ou no título) e o menu Propriedades tiram o painel da lateral
+  para o centro da janela; o Aplicar vira OK, e o OK ou o Cancelar o devolvem à lateral. Pelo botão do painel ele
+  continua abrindo onde está.
+
 ## D-72 — Parâmetros de visualização da planta (hipóteses adotadas, 11/11/2026 10h16)
 
 - As abas Fundações, Pré-moldados, Cargas, 3D e BIM do TQS ficam para quando esses desenhos existirem na planta.

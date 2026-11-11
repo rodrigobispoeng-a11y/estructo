@@ -6,6 +6,41 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.16, pedidos de 18h25–18h45 (planta de lançamento)
+
+- Mover: o eixo tem `grupo` (cada direção da malha é um); mover um eixo leva o grupo, e a cópia forma grupo novo. Na
+  cota contínua com o cadeado travado, mover um elo (ou o grip da linha) leva a linha de todos os elos; os pontos
+  medidos ficam (`comandos.grupo_de_mover`, `elos_da_cadeia_travada`).
+- Medir distância: `D` + Enter na linha de comando e Shift+F9.
+- Botão direito na linha de corte › Ir para o Corte: a elevação na posição do corte, numa janela 3D própria
+  (ortogonal, de frente para o plano, recortada pela caixa de escopo).
+- A caixa de seleção pega também linhas, textos, cotas, símbolos, eixos de locação e furos de viga; o cruzamento mede
+  o traço de verdade (a linha inclinada não pega pela área do triângulo).
+- Brilho de seleção do título (pilar, viga, laje, fundação, marca de nível, furo): retângulo pontilhado discreto em
+  volta do texto, na rotação dele.
+- Texto do furo de viga com grip de mover (inserção) e de girar (fim da primeira linha); `FuroViga.deslocamento_texto`
+  e `angulo_texto`.
+- Título da planta: a escala sai com a metade da altura do título (estava fixa em 4 mm, maior que os títulos de 2,5 mm
+  do modelo de exemplo); o exemplo passa a ter títulos de 8 mm e eixos em dois grupos.
+- Dois cliques num texto abrem a caixa flutuante do texto (conteúdo, altura, fonte, negrito, itálico, cor, ângulo).
+- Coordenada digitada no lançamento: enquanto se digita, a prévia vai para o ponto; o Enter confirma.
+- Ver › Vista 3D em janela separada funciona (estava "em construção").
+- Colocar viga › Entre pilares: escolha dois pilares (Shift ou Ctrl somam) e Enter; com mais de dois, erro e o comando
+  continua esperando.
+- Propriedades flutuantes no centro (dois cliques no elemento ou no título, e o menu Propriedades); OK ou Cancelar
+  devolvem o painel à lateral.
+- A janela de inserção não pergunta de novo a seção depois do primeiro lançamento; os botões Dados do pilar, da viga e
+  da laje a reabrem. Hipóteses em DUVIDAS D-73.
+- Testes: `tests/test_pedidos_11_11_noite.py`.
+- Revisão (1ª rodada reprovada, 2ª aprovada): mover a planta toda leva o elo escolhido inteiro quando os elementos
+  amarrados também andam; a caixa do texto não grava altura/ângulo arredondados sem edição; Esc e Selecionar largam a
+  coordenada digitada; o Shift só soma à seleção (restaurar o título e pular grips continua só com o Ctrl); a prévia do
+  Mover mostra o grupo de eixos; o brilho da parte repõe a caneta. O painel de propriedades flutuante volta à lateral
+  ao fechar a janela (o teste dos dois cliques deixava uma janela solta e o processo caía na saída, com o VTK).
+- Pendências menores: elo de cadeia com várias amarrações (basta um elemento amarrado andar para o elo escolhido ir
+  inteiro); Shift sobre cadeado, grip de corte, vértice e linha de construção sem teste próprio.
+- Suíte completa num processo só: verde (rc 0), depois de devolver o painel flutuante no teste dos dois cliques.
+
 ## 11/11/2026 — Pedido de 13h33 (novo modelo de teste do edifício)
 
 - `exemplos/Edificio-exemplo-3D.estr` refeito pelo `tools/exemplo_3d.py` com o que entrou na planta desde o G02: eixos

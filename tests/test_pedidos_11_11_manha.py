@@ -23,7 +23,8 @@ def test_brilho_fica_abaixo_dos_eixos_e_dos_pilares(qtbot):
     assert Z["Viga"] < planta.brilho.zValue() < Z["Viga"] + 0.5 < Z["Pilar"]
     laje = next(f for f in figs if f.tipo == "Laje")
     planta.apagar_brilho()
-    planta.mover_cursor(planta.canvas.mapFromScene(QPointF(*laje.posicao_rotulo)))
+    # longe do título (sobre o título o brilho é o pontilhado dele, pedido de 11/11/2026 18h27)
+    planta.mover_cursor(planta.canvas.mapFromScene(QPointF(laje.posicao_rotulo[0] + 1.0, laje.posicao_rotulo[1] + 1.0)))
     assert planta.brilho_id == laje.elemento_id
     assert Z["Laje"] < planta.brilho.zValue() < Z["Viga"]
 
@@ -65,7 +66,8 @@ def test_brilho_contorna_vigas_e_pilares(qtbot):
     janela.show()
     figs = [f for f in planta.figuras if f.camada == "ativo"]
     l1 = next(f for f in figs if f.tipo == "Laje" and f.nome == "L1")
-    planta.mover_cursor(planta.canvas.mapFromScene(QPointF(*l1.posicao_rotulo)))
+    # longe do título (sobre o título o brilho é o pontilhado dele, pedido de 11/11/2026 18h27)
+    planta.mover_cursor(planta.canvas.mapFromScene(QPointF(l1.posicao_rotulo[0] + 1.0, l1.posicao_rotulo[1] + 1.0)))
     assert planta.brilho_id == l1.elemento_id
     caminho = planta.brilho.path()
     assert caminho.contains(QPointF(2.25, 2.5))

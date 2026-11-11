@@ -228,6 +228,9 @@ class Eixo:
     # pedido de 11/11/2026 09h04: "Horizontal" e "Vertical" só andam na própria direção pelo grip; "Inclinado" é
     # livre; "" (arquivos antigos) = pelos pontos
     orientacao: str = ""
+    # pedido de 11/11/2026 18h25: eixos criados juntos no mesmo alinhamento (uma direção da malha) têm o mesmo grupo;
+    # mover um move o grupo inteiro. Vazio = eixo solto (eixo avulso ou arquivo antigo)
+    grupo: str = ""
 
 
 ORIENTACOES_EIXO = ("Horizontal", "Vertical", "Inclinado")
@@ -377,6 +380,11 @@ class FuroViga:
     # a planta põe o título embaixo do furo, sem chamada (pedido de 11/11/2026); os dois campos ficam no arquivo
     chamada: bool = True                 # linha de chamada do centro do furo até o título (não desenhada)
     deslocamento_titulo: tuple[float, float] = (0.30, 0.30)   # m, do centro do furo até o título (não usado)
+    # pedido de 11/11/2026 18h27: grips do texto do furo. Deslocamento (m) do ponto automático (junto do vértice
+    # inferior direito do furo, que a planta calcula) até a inserção do texto; None = no ponto automático. O ângulo
+    # (rad) gira o texto em volta da inserção. É desenho: fica fora da assinatura do furo.
+    deslocamento_texto: tuple[float, float] | None = None
+    angulo_texto: float = 0.0
     revisao: int = 0
 
     def altura_efetiva(self) -> float:
@@ -628,6 +636,8 @@ def construir_furo_viga(dados: dict[str, Any], construir) -> FuroViga:
     bruto = dict(dados) if isinstance(dados, dict) else dados
     if isinstance(bruto, dict) and isinstance(bruto.get("deslocamento_titulo"), list) and len(bruto["deslocamento_titulo"]) == 2:
         bruto["deslocamento_titulo"] = tuple(bruto["deslocamento_titulo"])
+    if isinstance(bruto, dict) and isinstance(bruto.get("deslocamento_texto"), list) and len(bruto["deslocamento_texto"]) == 2:
+        bruto["deslocamento_texto"] = tuple(bruto["deslocamento_texto"])
     return construir(FuroViga, bruto, "furo_viga")
 
 

@@ -176,7 +176,8 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
   - [x] J.15b Símbolos de apoio menores, como no TQS: só círculo na ponta livre; triângulo inscrito no círculo na ponta
     apoiada em pilar; cruz no cruzamento viga–viga definido; asterisco quando não está definido qual viga apoia em qual
   - [x] J.15c Título e dimensão do pilar mais perto do vértice inferior direito da poligonal
-  - [ ] J.15d Prioridade da captura do clique: pilar > viga > fundação > laje > cotas > outros
+  - [x] J.15d Prioridade da captura do clique: pilar > viga > fundação > laje > cotas > outros
+  - [x] J.15d2 Eixo da viga em traço longo-traço e título/dimensão da viga junto da face (pedidos de 02h39 e 02h40)
   - [ ] J.15e Viga ligada a pilar ou a viga: a geometria se ajusta até o apoio, sem vazio (também viga inclinada)
   - [ ] J.15f Coordenada x;y + Enter relativa ao ponto de referência no Mover e na criação de qualquer elemento (viga,
     pilar, linha, polilinha, texto...)
@@ -198,11 +199,18 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
     elemento sob o cursor aceita esse elemento na hora e processa; sem elemento achado, ou em qualquer outra seleção,
     os selecionáveis brilham quando o cursor passa perto. Só pilares, vigas e lajes recebem brilho (os demais se
     selecionam normalmente). Em vigas e pilares, a parte que brilha indica a alteração possível (ponta, face, trecho)
+    O brilho usa a mesma escolha do clique (`elemento_em`, J.15d): o que brilha é exatamente o que o clique seleciona
+    (Rodrigo, 02h55). Sobe na fila: vem logo depois do J.15d
   - [ ] J.15m Grips do texto: inferior esquerdo = ponto de inserção (arrastar move o texto, sem F4 ou M); inferior direito
     = rotação; superior direito = escala livre na tela; um valor digitado ao puxar a escala vira multiplicador (2x, 4x)
-    (pedido de 02h13)
+    (pedido de 02h13). Conferido no EAG V22 em 11/11 02h44: os três grips do texto ficam nesses cantos; o inferior
+    direito gira o texto em volta da inserção com o ângulo na tela; o superior direito mostra a caixa do texto
+    esticando até o cursor
   - [ ] J.15n Grips da linha: os das extremidades movem cada ponta; o grip central move a linha inteira, só clicando e
-    arrastando (pedido de 02h14)
+    arrastando (pedido de 02h14). Conferido no EAG V22 em 11/11 02h43: selecionada, a linha mostra 3 grips
+    (pontas e meio); no EAG o grip funciona por clique e clique (meio: "ponto final ou F, F2..F7", a linha inteira
+    acompanha; ponta: "Aponte a nova posição", com elástico e cotas dinâmicas DIST/DX/DY/ANG e arco do ângulo).
+    No Estructo: arrastar como Rodrigo pediu, e o clique-clique também funciona; as cotas dinâmicas entram junto
   - [ ] J.15o Comando Viga × viga (grupo Ligações): clicar perto da extremidade da viga 1 (a pré-seleção mostra a ponta
     escolhida) + Enter, depois a da viga 2 + Enter; as duas mantêm o alinhamento e as pontas escolhidas se estendem ou
     se cortam até o cruzamento dos eixos, com nó coincidente (canto em L, como o fillet de raio zero) (pedido de 02h20)

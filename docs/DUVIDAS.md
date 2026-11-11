@@ -990,3 +990,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
     - os demais níveis saem pretos com 0,18 mm.
     - Monocromático, como a tabela de penas da D-62, que o esquema substitui.
 - Resolve com: o esquema do escritório, quando o Eng. Rodrigo configurar na janela (J.14c).
+
+## D-65 — Prioridade do clique com anotações sobre elementos, J.15d (hipótese adotada)
+- Data: 11/11/2026. Item: J.15d (`estructo_ui/planta/vista.py`, `elemento_em`). Pedido de 01h45: pilar > viga >
+  fundação > laje > cotas > outros.
+- **Dúvida:** ao pé da letra, um texto, cota, seta, corte, abertura ou marca de nível desenhado sobre uma laje nunca
+  se escolheria pelo clique (a laje responde em todo o interior e tem prioridade maior).
+- **Hipótese adotada:** no clique sobre um item, se o de cima é anotação (prioridade > laje), ele vence; entre
+  elementos estruturais sobrepostos vale a ordem do pedido. No raio de 5 px (clique fora de tudo), a ordem do pedido
+  vem primeiro. Fundação (sapata, bloco, estaca) já tem prioridade 2 reservada, mas ainda não há figura de fundação
+  na planta.
+- Resolve com: confirmação do Eng. Rodrigo.

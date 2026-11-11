@@ -112,6 +112,8 @@ def _aneis(figura: pl.Figura, com_abaixo: bool = False) -> QPainterPath:
 
 
 # J.14b: chaves das cores da planta → (objeto, parte) do esquema de plotagem
+PRIORIDADE_CLIQUE = {"Pilar": 0, "Viga": 1, "Sapata": 2, "Bloco": 2, "Estaca": 2, "Fundação": 2, "Laje": 3}
+FOLGA_TITULO_VIGA = 1.0   # unidades de anotação entre a face da viga e a linha de base do título
 RAIO_APOIO = 3.5          # J.15b: raio do símbolo de apoio, em unidades de anotação (era 6)
 CHAVES_DO_ESQUEMA = {"vizinho": ("Vizinho", "linha"), "eixo": ("Viga", "eixo"), "texto": ("Texto", "texto"),
                      "titulo": ("Pilar", "titulo"), "nivel": ("Nível", "simbolo"), "apoio": ("Viga", "apoio"),
@@ -1522,7 +1524,9 @@ class VistaPlanta(QWidget):
                 texto_nivel.setData(1, "nivel")
         if f.tipo == "Viga":
             dx = 0.0 if f.ancora_rotulo == "inicio" else -largura
-            dy = -at - 2
+            # linha de base a FOLGA_TITULO_VIGA da face (pedido de 11/11/2026 02h40: mais perto da face; era a caixa
+            # inteira, com a descida da fonte, 2 unidades acima)
+            dy = -QFontMetricsF(titulo.font()).ascent() - FOLGA_TITULO_VIGA
         elif f.tipo == "Pilar":
             dx, dy = 1.0, 0.5      # abaixo e à direita, junto do vértice (J.15c, pedido de 11/11 01h45)
         elif f.tipo == "Laje":
@@ -2333,17 +2337,35 @@ class VistaPlanta(QWidget):
                 return next((m for m in self.marcadores_consistencia if m.chave == dono.data(8)), None)
         return None
 
+    def _prioridades_de_clique(self) -> dict[str, int]:
+        """J.15d (pedido de 11/11/2026 01h45): prioridade do clique quando há mais de um elemento sob o cursor:
+        pilar 0, viga 1, fundação 2, laje 3, cota 4, os demais 5 (desenhos, aberturas, bordos, cortes)."""
+        saida = {f.elemento_id: PRIORIDADE_CLIQUE.get(f.tipo, 5) for f in self.figuras if f.camada == "ativo"}
+        for d in self._desenhos_do_pavimento():
+            saida[d.id] = 4 if d.tipo.startswith("Cota") else 5
+        return saida
+
     def elemento_em(self, pos) -> str:
-        """ID do elemento do pavimento ativo no pixel (o de cima vence); senão o mais perto num raio de 5 px."""
+        """ID do elemento do pavimento ativo no pixel; senão o mais perto num raio de 5 px. Prioridade J.15d (D-65):
+        anotação por cima vence; entre estruturais, pilar > viga > fundação > laje."""
         px, py = round(pos.x()), round(pos.y())
-        for item in self.canvas.items(px, py):
-            if _ident_do_item(item):
-                return _ident_do_item(item)
+        prioridade = self._prioridades_de_clique()
+        no_pixel = [i for i in self.canvas.items(px, py) if _ident_do_item(i)]   # de cima para baixo
+        if no_pixel:
+            # J.15d: o de cima vence quando é anotação (texto, cota, furo, marca de nível, eixo: ficam por cima e só
+            # se escolhem no clique sobre eles); entre elementos estruturais sobrepostos, pilar > viga > fundação > laje
+            topo = _ident_do_item(no_pixel[0])
+            if prioridade.get(topo, 5) > 3:
+                return topo
+            estruturais = [_ident_do_item(i) for i in no_pixel if prioridade.get(_ident_do_item(i), 5) <= 3]
+            return min(enumerate(estruturais), key=lambda x: (prioridade[x[1]], x[0]))[1]
         r = RAIO_CLIQUE_PX
         ponto = self._modelo_no_pixel(px, py)
         candidatos = [i for i in self.canvas.items(QRect(px - r, py - r, 2 * r + 1, 2 * r + 1)) if _ident_do_item(i)]
         if not candidatos:
             return ""
+        melhor = min(prioridade.get(_ident_do_item(i), 5) for i in candidatos)
+        candidatos = [i for i in candidatos if prioridade.get(_ident_do_item(i), 5) == melhor]
         z_max = max(i.zValue() for i in candidatos)
 
         def distancia(item) -> float:

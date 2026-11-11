@@ -7,10 +7,12 @@
 ## A cada etapa
 - Dar **duplo clique em `Abrir Estructo.cmd`**. Ele:
   1. baixa a versão mais recente do GitHub (`git pull`), a menos que haja alterações locais;
-  2. cria o ambiente `.venv` na primeira vez e reinstala as dependências só quando elas mudam;
-  3. roda os testes e avisa em vermelho se algum falhar;
-  4. abre o Estructo.
-- A versão do código aparece na janela do atalho (ex.: `g00-aceito-3-gab12cd`).
+  2. cria o ambiente Python na primeira vez e reinstala as dependências só quando elas mudam;
+  3. abre o Estructo, que mostra a tela de carregamento do programa.
+  A janela do atalho fica minimizada na barra de tarefas; se algo der errado, aparece uma caixa com o aviso.
+- Os testes não rodam mais a cada abertura (pedido de 11/11/2026): toda versão publicada já passou pela suíte
+  completa. Para conferir no seu PC, **duplo clique em `Testar Estructo.cmd`**: roda a suíte, avisa em vermelho se
+  algum teste falhar e abre o Estructo. A versão do código aparece nessa janela (ex.: `g00-aceito-3-gab12cd`).
 
 ## Voltar para uma versão aceita
 No PowerShell, na pasta do Estructo:
@@ -41,7 +43,7 @@ modelador com Planta e 3D).
 
 ### I.6 — Aceite do G02 (vista 3D, seleção, cortes e latência)
 
-Material: `docs/gates/G02-ACEITE.md`. Abra pelo `Abrir Estructo.cmd`; a janela do atalho deve dizer que os testes
+Material: `docs/gates/G02-ACEITE.md`. abra pelo `Testar Estructo.cmd`; a janela dele deve dizer que os testes
 passaram. Use o projeto de exemplo `exemplos\Edificio-exemplo-3D.estr` (≡ Arquivo › Abrir projeto): 12 pilares,
 Térreo, Tipo ×6, Cobertura e Reservatório, laje com furo, sacada rebaixada e viga invertida. Ele é só geometria
 para teste; para gerar de novo: `.venv\Scripts\python -m tools.exemplo_3d`.
@@ -92,7 +94,7 @@ para teste; para gerar de novo: `.venv\Scripts\python -m tools.exemplo_3d`.
 
 ### H.6 — Aceite do G01 (domínio, desfazer, revisões e arquivo de projeto)
 
-Material: `docs/gates/G01-ACEITE.md`. Antes de começar, abra pelo `Abrir Estructo.cmd`. A janela do atalho
+Material: `docs/gates/G01-ACEITE.md`. Antes de começar, abra pelo `Testar Estructo.cmd`. A janela do atalho
 deve dizer que os testes passaram, e esses testes já cobrem o domínio inteiro. O roteiro abaixo confere o que
 aparece na tela.
 
@@ -135,7 +137,7 @@ aparece na tela.
 
 ### D.3 — Aceite da interface (Fases A a D, Conceito A com o ADR-0003)
 
-Antes de começar: abrir com `Abrir Estructo.cmd`; a janela do atalho deve dizer que os testes passaram.
+Antes de começar: abrir com `Testar Estructo.cmd`; a janela dele deve dizer que os testes passaram.
 As capturas estão em `docs/capturas/` (geradas em Linux, fonte diferente da Segoe UI). Os itens 1 a 7 citam as capturas de cada fase; o jogo completo e atual, com os nomes citados nos itens 8 a 14, está em `docs/capturas/D3/`.
 
 **1. Shell e etapas** (captura `B2`, `D2B-1-2`)

@@ -1,22 +1,39 @@
-﻿# Atalho de teste do Estructo: atualiza o código, prepara o ambiente, roda os testes e abre o app.
-# Uso normal: duplo clique em "Abrir Estructo.cmd".
+﻿# Atalho do Estructo: atualiza o código, prepara o ambiente e abre o app.
+# Uso normal: duplo clique em "Abrir Estructo.cmd" (abre direto, com a tela de carregamento do programa; a janela do
+# atalho fica minimizada e só aparece um aviso se algo der errado).
+# Rodar os testes antes de abrir: duplo clique em "Testar Estructo.cmd" (ou .\iniciar.ps1 -ComTestes). Pedido de
+# 11/11/2026 13h24: os testes deixaram de rodar a cada abertura; cada versão publicada já passou pela suíte completa.
 # Voltar para uma versão aceita:  .\iniciar.ps1 -Versao g00-aceito
 # Voltar para a versão mais recente: .\iniciar.ps1 -Versao main
 param(
     [string]$Versao = "",
-    [switch]$SemTestes
+    [switch]$ComTestes,
+    [switch]$SemTestes     # mantido por compatibilidade: sem -ComTestes os testes já não rodam
 )
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 $aviso = $false
 
-function Escrever([string]$texto, [string]$cor = "Gray") { Write-Host $texto -ForegroundColor $cor }
+function Escrever([string]$texto, [string]$cor = "Gray") {
+    Write-Host $texto -ForegroundColor $cor
+    if ($cor -eq "Red" -or $cor -eq "Yellow") { $script:avisos += $texto }
+}
+$avisos = @()
+# Na abertura normal a janela do atalho fica minimizada: avisos e erros aparecem numa caixa de mensagem.
+function MostrarAvisos {
+    if ($ComTestes -or $avisos.Count -eq 0) { return }
+    try {
+        Add-Type -AssemblyName PresentationFramework
+        [System.Windows.MessageBox]::Show(($avisos -join "`n`n"), "Estructo") | Out-Null
+    } catch { }
+}
+function Sair([int]$codigo) { MostrarAvisos; exit $codigo }
 
 # 1. Ferramentas necessárias
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     Escrever "Git não encontrado. Instale em https://git-scm.com/download/win e abra o atalho de novo." Red
-    exit 1
+    Sair 1
 }
 $pyCmd = $null
 $pyArgs = @()
@@ -27,7 +44,7 @@ elseif (Get-Command python -ErrorAction SilentlyContinue) {
 }
 if (-not $pyCmd) {
     Escrever "Python 3.13 não encontrado. Instale em https://www.python.org/downloads/ e abra o atalho de novo." Red
-    exit 1
+    Sair 1
 }
 
 # 2. Código: versão escolhida ou atualização do ramo atual
@@ -43,7 +60,7 @@ git fetch --tags --quiet origin
 if ($Versao) {
     Escrever "Mudando para a versão '$Versao'..." Cyan
     git checkout --quiet $Versao
-    if ($LASTEXITCODE -ne 0) { Escrever "Não consegui mudar para '$Versao'." Red; exit 1 }
+    if ($LASTEXITCODE -ne 0) { Escrever "Não consegui mudar para '$Versao'." Red; Sair 1 }
     if ($Versao -eq "main") {
         git pull --ff-only --quiet
         if ($LASTEXITCODE -ne 0) { Escrever "Não consegui atualizar a main (git pull). Seguindo com a versão local." Yellow; $aviso = $true }
@@ -86,7 +103,7 @@ if (-not (Test-Path $python)) {
     Escrever "Criando o ambiente Python deste computador em $pastaVenv (só na primeira vez)..." Cyan
     New-Item -ItemType Directory -Force -Path (Split-Path $pastaVenv) | Out-Null
     & $pyCmd @pyArgs -m venv $pastaVenv
-    if ($LASTEXITCODE -ne 0) { Escrever "Falha ao criar o ambiente Python (precisa do Python 3.13)." Red; exit 1 }
+    if ($LASTEXITCODE -ne 0) { Escrever "Falha ao criar o ambiente Python (precisa do Python 3.13)." Red; Sair 1 }
 }
 $requisitos = Get-ChildItem requirements*.txt | Sort-Object Name | Get-Content -Raw
 $hashAtual = [System.BitConverter]::ToString(
@@ -95,15 +112,15 @@ $hashAtual = [System.BitConverter]::ToString(
 $arquivoHash = Join-Path $pastaVenv "requisitos.sha256"
 $hashSalvo = if (Test-Path $arquivoHash) { Get-Content $arquivoHash -Raw } else { "" }
 if ($hashAtual -ne $hashSalvo.Trim()) {
-    Escrever "Instalando ou atualizando dependências..." Cyan
+    Escrever "Instalando ou atualizando dependências (pode levar alguns minutos)..." Cyan
     & $python -m pip install --quiet --upgrade pip
     & $python -m pip install --quiet -r requirements-dev.txt
-    if ($LASTEXITCODE -ne 0) { Escrever "Falha ao instalar dependências." Red; exit 1 }
+    if ($LASTEXITCODE -ne 0) { Escrever "Falha ao instalar dependências." Red; Sair 1 }
     Set-Content -Path $arquivoHash -Value $hashAtual
 }
 
-# 4. Testes rápidos
-if (-not $SemTestes) {
+# 4. Testes (só com -ComTestes, pelo "Testar Estructo.cmd")
+if ($ComTestes) {
     Escrever "Rodando os testes..." Cyan
     $env:QT_QPA_PLATFORM = "offscreen"
     & $python -m pytest -q
@@ -122,4 +139,8 @@ Escrever "Abrindo o Estructo..." Cyan
 $pythonw = Join-Path $pastaVenv "Scripts\pythonw.exe"
 Start-Process -FilePath $pythonw -ArgumentList "app.py" -WorkingDirectory $PSScriptRoot
 
-if ($aviso) { Read-Host "Leia os avisos acima e tecle Enter para fechar esta janela" | Out-Null }
+if ($ComTestes) {
+    if ($aviso) { Read-Host "Leia os avisos acima e tecle Enter para fechar esta janela" | Out-Null }
+} else {
+    MostrarAvisos
+}

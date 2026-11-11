@@ -4978,7 +4978,8 @@ class VistaPlanta(QWidget):
             self.caixa_selecao.setVisible(False)
             return
         inicio, aditivo, ident = self._caixa
-        if ident and not aditivo and ident in self.selecao and self._comecar_arrasto_da_selecao(inicio):
+        if (ident and not aditivo and ident in self.selecao and self._no_corpo_do_elemento(inicio)
+                and self._comecar_arrasto_da_selecao(inicio)):
             self.mover_cursor(pos)
             return
         retangulo, janela = self._retangulo_da_caixa(pos)
@@ -4993,6 +4994,13 @@ class VistaPlanta(QWidget):
         self.caixa_selecao.setVisible(True)
 
     _arrastando_selecao = False
+
+    def _no_corpo_do_elemento(self, pos) -> bool:
+        """O arrasto (19h08) parte do corpo do elemento: sobre o rótulo (nome e seção do pilar, título da viga) o botão
+        pressionado abre a caixa de seleção, como antes."""
+        px, py = round(pos.x()), round(pos.y())
+        no_pixel = [i for i in self.canvas.items(px, py) if _ident_do_item(i)]
+        return not (no_pixel and isinstance(no_pixel[0], (QGraphicsSimpleTextItem, QGraphicsTextItem)))
 
     def _comecar_arrasto_da_selecao(self, inicio) -> bool:
         """Regra de 11/11/2026 19h08: o elemento selecionado se arrasta com o botão esquerdo pressionado sobre ele. É o

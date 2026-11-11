@@ -100,6 +100,8 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                                       "face do pilar ou da viga de referência"),
                      "titulo_planta": ("Título da planta", "clique o ponto do título (a escala vai embaixo)"),
                      "nuvem": ("Nuvem de revisão", "clique dois cantos opostos da nuvem"),
+                     "hachura": ("Hachura", "clique os vértices e Enter (dois cantos opostos e Enter: retângulo); só "
+                                 "no modo fôrmas (Ctrl+P)"),
                      "chamada": ("Texto com chamada", "clique a ponta da chamada e depois onde vai o texto"),
                      "tag": ("Tag", "clique a ponta da chamada e depois o centro da tag"),
                      # cotas (pedidos de 11/11/2026 00h28 a 00h32)
@@ -137,7 +139,7 @@ def _mesmo_editor(aberto, alvo) -> bool:
 AVISO_LAJE_PRESA = "As lajes de contorno por vigas ficaram no lugar: o contorno vem das vigas"   # pedido de 10/11/2026 00h00
 ALTURA_REVISAO_MM = 5.0          # número da revisão no meio da nuvem: maior que os textos comuns (2,5 mm)
 PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT", "Título": "TP", "Nuvem": "R",
-                   "Chamada": "TC", "Tag": "TG", **{t: "CT" for t in ("Cota linear", "Cota alinhada", "Cota angular",
+                   "Chamada": "TC", "Tag": "TG", "Hachura": "HC", **{t: "CT" for t in ("Cota linear", "Cota alinhada", "Cota angular",
                                                                       "Cota de arco", "Cota de raio",
                                                                       "Cota de diâmetro")}}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
@@ -160,6 +162,13 @@ NOS_PROJETO = (
 
 # Tipos do filtro de seleção da aba Modelo (D.2J, MOD-03)
 TIPOS_SELECIONAVEIS = ("Pilares", "Vigas", "Lajes", "Fundações", "Cargas", "Cotas e textos")
+# tipos do modelo de cada grupo do filtro (pedido de 11/11/2026 19h16: o filtro vale também na caixa de seleção)
+# Pedido de 11/11/2026 19h49: botões de acesso rápido do grupo Elementos ("Só pilares" etc.)
+FILTROS_RAPIDOS = {"editar.filtro_pilares": "Pilares", "editar.filtro_vigas": "Vigas", "editar.filtro_lajes": "Lajes",
+                   "editar.filtro_fundacoes": "Fundações"}
+TIPOS_DO_FILTRO = {"Pilares": ("Pilar",), "Vigas": ("Viga",), "Lajes": ("Laje",),
+                   "Fundações": ("Sapata", "Bloco", "Estaca", "Fundação"), "Cargas": ("Carga",),
+                   "Cotas e textos": ("DesenhoPlanta",)}
 
 
 def configuracoes_do_usuario() -> QSettings:
@@ -817,12 +826,15 @@ class JanelaPrincipal(QMainWindow):
         from estructo.desenho.esquema_plotagem import NOMES_ESTADOS
         self.statusBar().showMessage(f"Esquema de plotagem: {NOMES_ESTADOS[estado]}", 4000)
 
-    def _sem_edicao_nas_formas(self) -> bool:
-        """J.14b: fôrmas (Ctrl+P) sem edição (resposta 6 de 01h06); avisa e devolve True quando é para recusar."""
-        if self.plotagem_ligada:
-            self.statusBar().showMessage("Fôrmas (Ctrl+P) não edita o modelo: Ctrl+P volta ao modelador", 5000)
-            return True
-        return False
+    def _sem_edicao_nas_formas(self, diferenca=None, anotacao: bool = False) -> bool:
+        """J.14b: fôrmas (Ctrl+P) sem edição de modelagem; avisa e devolve True quando é para recusar. Pedido de
+        11/11/2026 19h20: a edição de anotação (cotas, textos, legendas, eixos, cortes, posição dos títulos) é livre."""
+        from estructo.modelo.comandos import so_anotacao
+        if not self.plotagem_ligada or anotacao or (diferenca is not None and so_anotacao(diferenca)):
+            return False
+        self.statusBar().showMessage("Fôrmas (Ctrl+P) não edita a modelagem (só anotações): Ctrl+P volta ao "
+                                     "modelador", 5000)
+        return True
 
     def alternar_plotagem(self) -> bool:
         """Ctrl+P (pedido de 11/11/2026): liga ou desliga o estado fôrmas do esquema de plotagem (J.14b; substitui a
@@ -1055,6 +1067,7 @@ class JanelaPrincipal(QMainWindow):
         planta.rotuloMovido.connect(lambda ident, desl, p=planta: self._mover_titulo(p, ident, desl))
         planta.apagarPedido.connect(self.apagar_selecao)
         planta.menuPedido.connect(lambda gpos, ident, canto, p=planta: self.menu_da_planta(p, ident, canto).popup(gpos))
+        planta.filtro_tipos = self.tipos_do_filtro() if hasattr(self, "filtro_selecao") else None
         planta.caixaSelecionou.connect(lambda ids, aditivo: self._selecionar_do_3d(
             (self._selecao_3d | frozenset(ids)) if aditivo else frozenset(ids)))
         planta.corteDesenhado.connect(lambda a, b, tipo, h, p=planta: self._criar_corte(p, a, b, tipo, h))
@@ -1089,7 +1102,7 @@ class JanelaPrincipal(QMainWindow):
         """J.1c: corte novo na planta, com a próxima letra livre (A, B, …, Z, AA, …) entre os do pavimento e os do
         edifício; o corte do edifício vai para o edifício (aparece em todas as plantas). Desfaz com Ctrl+Z."""
         from estructo.modelo import CortePlanta
-        if self._sem_edicao_nas_formas():
+        if self._sem_edicao_nas_formas(anotacao=True):
             return
         ed = planta.edificio
         pav = next((p for p in ed.pavimentos if p.id == planta.pavimento_ativo), None) if ed else None
@@ -1126,7 +1139,7 @@ class JanelaPrincipal(QMainWindow):
         return escrever
 
     def _editar_corte(self, ident: str, a, b, profundidade: float) -> bool:
-        if self._sem_edicao_nas_formas():
+        if self._sem_edicao_nas_formas(anotacao=True):
             return False
         """J.1h: grips do corte (pontas e profundidade): uma ação que o Ctrl+Z desfaz; o corte segue escolhido."""
         import dataclasses
@@ -1143,7 +1156,7 @@ class JanelaPrincipal(QMainWindow):
         return True
 
     def _apagar_cortes(self, cortes: list[str], outros: list[str]) -> bool:
-        if self._sem_edicao_nas_formas():
+        if self._sem_edicao_nas_formas(anotacao=True):
             return False
         """J.1h: Delete com cortes escolhidos: saem numa ação só (Ctrl+Z desfaz); os elementos escolhidos junto ficam
         para um segundo Delete (a pilha do modelo é outra, MOD-21)."""
@@ -2102,7 +2115,7 @@ class JanelaPrincipal(QMainWindow):
     def _executar_dominio(self, diferenca) -> bool:
         """Comando de domínio (H.2) no desfazer: valida e, se recusar, nada muda e a barra avisa."""
         from estructo.modelo.contorno_lajes import ajustar_lajes
-        if self._sem_edicao_nas_formas():
+        if self._sem_edicao_nas_formas(diferenca):
             return False
         edificio = next((e for e in self.projeto.edificios if e.id == diferenca.edificio_id), None) \
             if self.projeto is not None else None
@@ -3029,6 +3042,17 @@ class JanelaPrincipal(QMainWindow):
         self._ultima_inclinacao = (texto.text(), valor.value())
         return self._ultima_inclinacao
 
+    _ultima_hachura = ("Diagonal", "", 1.0)
+
+    def perguntar_hachura(self):
+        """Padrão, cor ("" = a da layer) e opacidade da hachura (gancho dos testes); cancelada: None. Repete a última."""
+        from estructo_ui.janelas.hachura import JanelaHachura
+        janela = JanelaHachura(*self._ultima_hachura, self)
+        if not janela.exec():
+            return None
+        self._ultima_hachura = janela.valores()
+        return self._ultima_hachura
+
     _ultima_inclinacao = ("", 1.0)
 
     def iniciar_anotacao(self, anotacao: str) -> bool:
@@ -3036,6 +3060,9 @@ class JanelaPrincipal(QMainWindow):
         planta = self._planta_de_trabalho()
         if planta is None:
             self.statusBar().showMessage("Abra o modelador na planta para desenhar", 4000)
+            return False
+        if anotacao == "hachura" and not planta.modo_plotagem:   # pedido de 19h27: só no modo fôrmas
+            self.statusBar().showMessage("Hachura: só no modo fôrmas (Ctrl+P)", 5000)
             return False
         planta.iniciar_anotacao(anotacao)
         self._ultimo_comando = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
@@ -3127,6 +3154,12 @@ class JanelaPrincipal(QMainWindow):
             if texto is None:
                 return False
             campos["texto"] = texto                             # a altura (8 mm no Padrão) vem do estilo
+        elif tipo == "Hachura":                                  # pedido de 11/11/2026 19h27
+            resposta = self.perguntar_hachura()
+            if resposta is None:
+                return False
+            campos["padrao_hachura"], campos["cor"], campos["opacidade"] = resposta
+            estilo = "planta"
         elif tipo == "Nuvem":                                    # pedido de 05h00: o número da revisão no meio
             texto = self.perguntar_revisao()
             if texto is None:
@@ -3409,7 +3442,7 @@ class JanelaPrincipal(QMainWindow):
         from PySide6.QtGui import QCursor
         from estructo_ui.janelas.texto_flutuante import CaixaTextoFlutuante
         obj = self._elemento_fora_da_arvore(ident)
-        if obj is None or self._sem_edicao_nas_formas():
+        if obj is None:
             return None
         planta = self._planta_de_trabalho()
         cor = planta.cores["titulo"] if planta is not None else "#FFFFFF"
@@ -3557,6 +3590,39 @@ class JanelaPrincipal(QMainWindow):
         ajustados = f", {len(diferenca.alterados)} dependente(s) ajustado(s)" if diferenca.alterados else ""
         self.statusBar().showMessage(f"{len(diferenca.apagados)} elemento(s) apagado(s){ajustados}; Ctrl+Z desfaz",
                                      5000)
+        return True
+
+    def abrir_janela_copiar_planta(self, janela) -> list[str] | None:
+        """Gancho dos testes: mostra a janela e devolve os grupos escolhidos (None: cancelou)."""
+        return janela.grupos() if janela.exec() else None
+
+    def copiar_planta(self) -> bool:
+        """Copiar planta (pedido de 11/11/2026 19h14): da planta atual para a imediatamente acima, nas mesmas
+        coordenadas, com a escolha do que copiar. Um comando de domínio (Ctrl+Z desfaz)."""
+        from estructo.modelo import comandos as cm
+        from estructo_ui.janelas.copiar_planta import JanelaCopiarPlanta
+        planta = self._planta_de_trabalho()
+        ed = planta.edificio if planta is not None else self._edificio_de_trabalho()
+        pav_id = planta.pavimento_ativo if planta is not None else self.pavimento_atual
+        origem = next((p for p in ed.pavimentos if p.id == pav_id), None) if ed is not None else None
+        if origem is None:
+            self.statusBar().showMessage("Abra a planta de um pavimento para copiar", 5000)
+            return False
+        destino = cm.pavimento_acima(ed, origem.id)
+        if destino is None:
+            self.statusBar().showMessage(f"{origem.nome} é a última planta: não há planta acima", 5000)
+            return False
+        grupos = self.abrir_janela_copiar_planta(JanelaCopiarPlanta(origem.nome, destino.nome, self))
+        if not grupos:
+            return False
+        try:
+            dif = cm.copiar_planta(ed, origem.id, grupos)
+        except cm.ComandoRecusado as erro:
+            self.statusBar().showMessage(str(erro), 6000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        self.statusBar().showMessage(dif.descricao + "; Ctrl+Z desfaz", 6000)
         return True
 
     def _edificio_de_trabalho(self):
@@ -4562,6 +4628,9 @@ class JanelaPrincipal(QMainWindow):
         # o 3D do modelador é o mesmo da aba Ver (G02): um comando só por trás dos dois botões
         r.definir_acao("modelo.visualizacao_3d", lambda: r.executar("ver.vista3d"))
         r.definir_acao("editar.filtro", self._mostrar_filtro_selecao)
+        for chave, tipo in FILTROS_RAPIDOS.items():           # pedido de 11/11/2026 19h49
+            r.definir_acao(chave, lambda t=tipo: self.alternar_filtro_rapido(t))
+        self._marcar_filtros_rapidos()
         r.definir_acao("modelo.capturas", lambda: self._mostrar_menu(self.menu_capturas, "modelo.capturas"))
         r.definir_acao("modelagem.consistencia", self.consistencia_da_planta)
         # J.6 (5.1, MOD-04): marcadores clicáveis das ocorrências da consistência, ligados por padrão
@@ -4609,6 +4678,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("vigas.viga_viga", lambda: self.iniciar_anotacao("viga_viga"))         # J.15o
         r.definir_acao("editar.colar", self.colar)
         r.definir_acao("ver.vista3d_janela", self.abrir_vista3d_em_janela)            # pedido de 11/11/2026 18h37
+        r.definir_acao("modelagem.copiar_planta", self.copiar_planta)                  # pedido de 11/11/2026 19h14
         r.definir_acao("pilares.dados", lambda: self.dados_do_lancamento("modelagem.pilar"))   # 18h44
         r.definir_acao("vigas.dados", lambda: self.dados_do_lancamento("modelagem.viga"))
         r.definir_acao("lajes.dados", lambda: self.dados_do_lancamento("modelagem.laje"))
@@ -5155,7 +5225,36 @@ class JanelaPrincipal(QMainWindow):
         self.filtro_selecao = {t for t in TIPOS_SELECIONAVEIS if t in tipos}
         self._avisar_filtro()
 
+    def alternar_filtro_rapido(self, tipo: str) -> None:
+        """Botão "Só pilares" (e vigas, lajes, fundações): liga o filtro só daquele tipo; com ele já ligado, volta a
+        selecionar todos os tipos."""
+        if self.filtro_selecao == {tipo}:
+            self.definir_filtro_selecao(TIPOS_SELECIONAVEIS)
+        else:
+            self.definir_filtro_selecao((tipo,))
+
+    def _marcar_filtros_rapidos(self) -> None:
+        botoes = getattr(getattr(self, "ribbon", None), "botoes", {})
+        for chave, tipo in FILTROS_RAPIDOS.items():
+            botao = botoes.get(chave)
+            if botao is None:
+                continue
+            botao.setCheckable(True)
+            botao.blockSignals(True)
+            botao.setChecked(self.filtro_selecao == {tipo})
+            botao.blockSignals(False)
+
+    def tipos_do_filtro(self) -> frozenset | None:
+        """Tipos do modelo que o filtro de seleção deixa escolher; None sem filtro (todos, inclusive eixos e furos)."""
+        if self.filtro_selecao == set(TIPOS_SELECIONAVEIS):
+            return None
+        return frozenset(t for g in self.filtro_selecao for t in TIPOS_DO_FILTRO[g])
+
     def _avisar_filtro(self) -> None:
+        tipos = self.tipos_do_filtro()
+        for planta in (self._plantas() if hasattr(self, "abas_centrais") else ()):
+            planta.filtro_tipos = tipos
+            planta.apagar_brilho()
         if self.filtro_selecao == set(TIPOS_SELECIONAVEIS):
             texto = ""
         elif not self.filtro_selecao:
@@ -5164,6 +5263,7 @@ class JanelaPrincipal(QMainWindow):
             texto = "Seleção: só " + ", ".join(t.lower() for t in TIPOS_SELECIONAVEIS if t in self.filtro_selecao)
         self.rotulo_filtro.setText(texto)
         self.rotulo_filtro.setVisible(bool(texto))
+        self._marcar_filtros_rapidos()
 
     # --- J.6 (5.1, MOD-04): marcadores clicáveis da consistência -----------------------------------------------
     def mostrar_marcadores(self, visiveis: bool) -> None:

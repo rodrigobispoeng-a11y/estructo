@@ -283,11 +283,14 @@ def validar_eixos(edificio, base: str) -> list:
 # tag com linha de chamada (dois pontos: a ponta da chamada e o lugar do texto ou da tag)
 TIPOS_DESENHO = ("Texto", "Nível", "Inclinação", "Nota", "Título", "Nuvem", "Chamada", "Tag",
                  # cotas (pedidos de 11/11/2026): estructo.desenho.cotas
-                 "Cota linear", "Cota alinhada", "Cota angular", "Cota de arco", "Cota de raio", "Cota de diâmetro")
+                 "Cota linear", "Cota alinhada", "Cota angular", "Cota de arco", "Cota de raio", "Cota de diâmetro",
+                 "Hachura")      # pedido de 11/11/2026 19h27: polígono fechado ou retângulo, padrão, cor e transparência
 ESTILOS_NIVEL = ("planta", "vista")
 PONTOS_DO_DESENHO = {"Texto": 1, "Nível": 1, "Inclinação": 2, "Nota": 1, "Título": 1, "Nuvem": 2, "Chamada": 2,
                      "Tag": 2, "Cota linear": 3, "Cota alinhada": 3, "Cota angular": 4, "Cota de arco": 4,
-                     "Cota de raio": 2, "Cota de diâmetro": 2}
+                     "Cota de raio": 2, "Cota de diâmetro": 2, "Hachura": 3}
+PADROES_HACHURA = ("Sólida", "Diagonal", "Diagonal invertida", "Cruzada", "Cruzada diagonal", "Horizontal", "Vertical",
+                   "Pontilhada")
 FONTES_DESENHO = ("Arial", "Arial Narrow", "Calibri", "Courier New", "Times New Roman", "Verdana")
 ESTILOS_BORDA = ("Contínua", "Tracejada", "Pontilhada", "Traço-ponto", "Sem borda")
 TERMINACOES_CHAMADA = ("Seta cheia", "Seta vazada", "Círculo", "Ponto")
@@ -300,6 +303,8 @@ def pontos_aceitos(d) -> tuple[int, ...]:
     sob o texto, que puxa a linha de chamada (pedido de 11/11/2026 09h16)."""
     if d.tipo == "Nível" and getattr(d, "estilo", "planta") == "planta":
         return (1, 2)
+    if d.tipo == "Hachura":                                  # polígono: três vértices ou mais
+        return tuple(range(3, max(3, len(d.pontos)) + 1))
     return (PONTOS_DO_DESENHO[d.tipo],)
 ALTURA_TITULO_MM, ALTURA_ESCALA_MM = 8.0, 4.0     # Título da planta: 8 mm e 4 mm impressos (pedido de 04h59)
 
@@ -340,6 +345,7 @@ class DesenhoPlanta:
     # valores (estructo.desenho.estilos_anotacao; vazio = solto)
     cor: str = ""
     estilo_anotacao: str = ""
+    padrao_hachura: str = "Diagonal"    # Hachura: PADROES_HACHURA (cor em `cor`, transparência em `opacidade`)
     revisao: int = 0
 
 
@@ -667,6 +673,11 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.pontos", f"{rotulo}: a seta precisa de dois pontos diferentes."))
     elif d.tipo in ("Nuvem", "Chamada", "Tag") and math.dist(*d.pontos) <= 1e-9:
         p.append(Problema(ERRO, f"{base}.pontos", f"{rotulo}: os dois pontos precisam ser diferentes."))
+    elif d.tipo == "Hachura" and abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(
+            d.pontos, d.pontos[1:] + d.pontos[:1]))) <= 1e-12:
+        p.append(Problema(ERRO, f"{base}.pontos", f"{rotulo}: a hachura precisa de área (polígono sem tamanho)."))
+    if d.tipo == "Hachura" and d.padrao_hachura not in PADROES_HACHURA:
+        p.append(Problema(ERRO, f"{base}.padrao_hachura", f"{rotulo}: padrão de hachura desconhecido."))
     if not isinstance(d.texto, str):
         p.append(Problema(ERRO, f"{base}.texto", f"{rotulo}: texto inválido."))
     for campo in ("altura_texto", "largura"):

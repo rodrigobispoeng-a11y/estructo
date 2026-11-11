@@ -243,6 +243,14 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
     volta a ter âncora no vértice novo (D-63); títulos dos Predefinidos, Gravar padrão no programa e Redefinir padrão
     do aplicativo (D-72); arrastar o selecionado com o botão esquerdo (Mover); grip brilha sob o mouse, anda com o
     ortogonal, distância digitada na direção do mouse e F para a referência
+  - [x] J.18 Pedidos de 11/11/2026 19h14–19h49: Copiar planta (janela com os grupos, para a planta imediatamente
+    acima, mesmas coordenadas); filtro de seleção vale na caixa, no clique e no brilho; brilho ciano só no pilar; brilho
+    em aberturas, shafts e furos de viga; anotação livre no modo fôrmas (só a modelagem é restrita); barra flutuante do
+    3D só com ferramentas da vista; hachura de desenho (retângulo ou polígono, padrão, cor e transparência, só nas
+    fôrmas); botões de filtro rápido (só pilares, vigas, lajes, fundações)
+  - [ ] J.19 Snaps no padrão AutoCAD (pedido de 11/11/2026 19h22): Extremidade, Meio, Centro, Centro geométrico, Nó,
+    Quadrante, Interseção, Extensão, Inserção, Perpendicular, Tangente, Mais próximo, Interseção aparente, Paralelo,
+    com a caixa de configuração
 
 ## Fase K — G05: modelo analítico, pórtico espacial e grelhas (sem esforços)
 Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G04) e da comparação com o TQS.

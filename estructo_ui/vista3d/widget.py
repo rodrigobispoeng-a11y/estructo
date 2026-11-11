@@ -430,11 +430,8 @@ class Vista3D(QWidget):
             s.setObjectName("separadorFlutuante3d")
             linha.addWidget(s)
 
-        for ident, nome_icone, dica in self.COMANDOS_MODELO:
-            botao(ident, nome_icone, dica).clicked.connect(lambda _c=False, i=ident: self.comandoModelo.emit(i))
-            if ident == "editar.refazer":
-                separador()
-        separador()
+        # pedido de 11/11/2026 19h20: a barra flutuante só tem ferramentas da vista 3D (desfazer, apagar, mover, copiar
+        # e espelhar ficam no ribbon e nos atalhos, que valem com o 3D em foco)
         menu_vis = self.visibilidade.menu()
         menu_vis.addSeparator()
         estilos = menu_vis.addAction("Estilos de visualização…", lambda: self.pedirEstilos.emit(self))

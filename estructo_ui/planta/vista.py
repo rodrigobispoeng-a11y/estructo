@@ -41,7 +41,7 @@ from estructo_ui.tema import CORES, TIPOGRAFIA
 COMANDOS_DESENHO = ("linha", "polilinha", "retangulo", "poligono", "circulo", "arco", "elipse")
 # Enter ou botão direito concluem e voltam ao Selecionar (pedidos de 11/11/2026: o Selecionar é a base); o pilar,
 # lançado a cada clique, termina assim
-COMANDOS_QUE_CONCLUEM = ("viga", "bordo", "abertura", "linha", "polilinha", "pilar", "cota_continua")
+COMANDOS_QUE_CONCLUEM = ("viga", "bordo", "abertura", "linha", "polilinha", "pilar", "cota_continua", "hachura")
 # J.3h: comandos que gravam desenho (texto e símbolos) na planta → (tipo do DesenhoPlanta, estilo, cliques)
 COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "planta", 1),
                      "nivel_vista": ("Nível", "vista", 1), "inclinacao": ("Inclinação", "planta", 2),
@@ -60,7 +60,9 @@ COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "plant
                      "cota_linear": ("Cota linear", "", 3), "cota_alinhada": ("Cota alinhada", "", 3),
                      "cota_angular": ("Cota angular", "", 4), "cota_arco": ("Cota de arco", "", 4),
                      "cota_raio": ("Cota de raio", "", 2), "cota_diametro": ("Cota de diâmetro", "", 2),
-                     "cota_continua": ("Cota linear", "", 3)}   # a contínua segue da última até o Enter
+                     "cota_continua": ("Cota linear", "", 3),   # a contínua segue da última até o Enter
+                     # pedido de 11/11/2026 19h27: vértices até o Enter (dois cliques e Enter: retângulo)
+                     "hachura": ("Hachura", "", 10 ** 6)}
 COMANDOS_COTA = tuple(k for k in COMANDOS_ANOTACAO if k.startswith("cota_"))
 COMANDOS_COM_PARTE = ("viga_viga", "ajustar_face", "dividir_viga")   # J.15l3: o brilho mostra a parte escolhida
 # J.3h: medidas dos símbolos em mm de papel (seguem a escala do desenho, como os títulos)
@@ -128,7 +130,9 @@ def _aneis(figura: pl.Figura, com_abaixo: bool = False) -> QPainterPath:
 FOLGA_TITULO_VIGA = 1.0   # unidades de anotação entre a face da viga e a linha de base do título
 FATOR_BRILHO_PILAR = 0.6   # J.15l: o retângulo do brilho do pilar, em relação ao pilar
 ALFA_BRILHO = 90           # J.15l: transparência do brilho (0–255)
-ALFA_BRILHO_TITULO = 150   # pedido de 11/11/2026 18h27: o pontilhado em volta do título, discreto
+ALFA_BRILHO_TITULO = 150
+COR_BRILHO_PILAR = "#00E5FF"     # pedido de 11/11/2026 19h17 (19h29: só no pilar): brilho ciano
+ALFA_BRILHO_PILAR = 150   # pedido de 11/11/2026 18h27: o pontilhado em volta do título, discreto
 RAIO_APOIO = 3.5          # J.15b: raio do símbolo de apoio, em unidades de anotação (era 6)
 CHAVES_DO_ESQUEMA = {"vizinho": ("Vizinho", "linha"), "eixo": ("Viga", "eixo"), "texto": ("Texto", "texto"),
                      "titulo": ("Pilar", "titulo"), "nivel": ("Nível", "simbolo"), "apoio": ("Viga", "apoio"),
@@ -529,6 +533,7 @@ class VistaPlanta(QWidget):
         self.setObjectName("vistaPlanta")
         self.fundo_escuro = fundo_escuro
         self.edificio = None
+        self.contornos_furo_viga: dict[str, list] = {}    # furo de viga → quadro (brilho, 19h30)
         self.pavimento_ativo: str | None = None
         self.vizinhos = pl.VIZINHOS_PADRAO
         self.figuras: list[pl.Figura] = []
@@ -980,6 +985,8 @@ class VistaPlanta(QWidget):
             return
         tinta = QColor(self.cor_parte("Texto", "texto"))
         for item in self.cena.items():
+            if item.data(5) == "hachura":               # 19h27: a hachura sai na cor e transparência escolhidas
+                continue
             if isinstance(item, (QGraphicsSimpleTextItem, QGraphicsPathItem, QGraphicsRectItem, QGraphicsEllipseItem,
                                  QGraphicsLineItem, QGraphicsPolygonItem)):
                 caneta = item.pen()
@@ -2762,17 +2769,33 @@ class VistaPlanta(QWidget):
                 return next((m for m in self.marcadores_consistencia if m.chave == dono.data(8)), None)
         return None
 
+    filtro_tipos: frozenset | None = None   # tipos do modelo que o filtro de seleção deixa escolher (None: todos)
+
+    def passa_no_filtro(self, ident: str) -> bool:
+        if self.filtro_tipos is None:
+            return True
+        if self.edificio is None:
+            return False
+        from estructo.modelo.comandos import ComandoRecusado, localizar
+        try:
+            return localizar(self.edificio, ident)[0] in self.filtro_tipos
+        except ComandoRecusado:
+            return False
+
     def elemento_em(self, pos) -> str:
         """ID do elemento do pavimento ativo no pixel (o de cima, o mesmo que o brilho mostra); senão o mais perto num
         raio de 5 px. Sem prioridade por tipo (D-65, Eng. Rodrigo em 11/11/2026 19h03: "a seleção se dará pelo brilho
         de seleção ou pelo clique sobre ou próximo do elemento")."""
         px, py = round(pos.x()), round(pos.y())
-        no_pixel = [i for i in self.canvas.items(px, py) if _ident_do_item(i)]   # de cima para baixo
+        # pedido de 11/11/2026 19h16: com o filtro de seleção, só os tipos dele se escolhem (clique, brilho, caixa)
+        no_pixel = [i for i in self.canvas.items(px, py) if _ident_do_item(i)
+                    and self.passa_no_filtro(_ident_do_item(i))]   # de cima para baixo
         if no_pixel:
             return _ident_do_item(no_pixel[0])
         r = RAIO_CLIQUE_PX
         ponto = self._modelo_no_pixel(px, py)
-        candidatos = [i for i in self.canvas.items(QRect(px - r, py - r, 2 * r + 1, 2 * r + 1)) if _ident_do_item(i)]
+        candidatos = [i for i in self.canvas.items(QRect(px - r, py - r, 2 * r + 1, 2 * r + 1)) if _ident_do_item(i)
+                      and self.passa_no_filtro(_ident_do_item(i))]
         if not candidatos:
             return ""
 
@@ -2999,7 +3022,16 @@ class VistaPlanta(QWidget):
             return
         ident = self.elemento_em(pos)
         figura = next((f for f in self.figuras if f.elemento_id == ident and f.camada == "ativo"
-                       and f.tipo in ("Pilar", "Viga", "Laje")), None) if ident else None
+                       and f.tipo in ("Pilar", "Viga", "Laje", "Abertura")), None) if ident else None
+        if figura is None and ident in self.contornos_furo_viga:
+            # pedido de 11/11/2026 19h30: o furo de viga também brilha (o quadro preenchido em claro)
+            if ident == self.brilho_id and self.brilho.isVisible():
+                return
+            caminho = QPainterPath()
+            caminho.addPolygon(QPolygonF([QPointF(*p) for p in self.contornos_furo_viga[ident]]))
+            caminho.closeSubpath()
+            self._pintar_brilho(caminho, Z_ROTULO - 0.05, ident)
+            return
         if figura is None:
             self.apagar_brilho()
             return
@@ -3032,14 +3064,19 @@ class VistaPlanta(QWidget):
                             recorte = recorte.united(secao)     # união: anéis em sentidos opostos não se anulam
             if not recorte.isEmpty():
                 caminho = caminho.subtracted(recorte)
-        cor = QColor("#FFFFFF" if self.fundo_e_escuro() else CORES.petroleo)
-        cor.setAlpha(ALFA_BRILHO)
+        # logo acima do preenchimento do próprio elemento e abaixo do que vem depois dele (eixo das vigas, vigas sobre a
+        # laje, pilares sobre a viga): o brilho não apaga as linhas por onde passa (pedido de 11/11/2026 08h59)
+        self._pintar_brilho(caminho, Z[figura.tipo] + 0.25, ident, ciano=figura.tipo == "Pilar")
+
+    def _pintar_brilho(self, caminho, z: float, ident: str, ciano: bool = False) -> None:
+        """Brilho cheio, claro (branco no fundo escuro, petróleo no claro); no pilar, ciano (pedidos de 11/11/2026
+        19h17 e 19h29: só no pilar)."""
+        cor = QColor(COR_BRILHO_PILAR if ciano else "#FFFFFF" if self.fundo_e_escuro() else CORES.petroleo)
+        cor.setAlpha(ALFA_BRILHO_PILAR if ciano else ALFA_BRILHO)
         self.brilho.setPen(QPen(Qt.PenStyle.NoPen))
         self.brilho.setBrush(QBrush(cor))
         self.brilho.setPath(caminho)
-        # logo acima do preenchimento do próprio elemento e abaixo do que vem depois dele (eixo das vigas, vigas sobre a
-        # laje, pilares sobre a viga): o brilho não apaga as linhas por onde passa (pedido de 11/11/2026 08h59)
-        self.brilho.setZValue(Z[figura.tipo] + 0.25)
+        self.brilho.setZValue(z)
         self.brilho.setVisible(True)
         self.brilho_id = ident
 
@@ -3052,6 +3089,8 @@ class VistaPlanta(QWidget):
         if topo is None:
             return None
         ident = _ident_do_item(topo)
+        if not self.passa_no_filtro(ident):
+            return None
         quadro, item = None, topo
         while item is not None:
             if self.rotulos.get(ident) is item or item.data(1) == "furo_viga":
@@ -4229,6 +4268,17 @@ class VistaPlanta(QWidget):
                 escala = texto_simples(self.texto_escala_titulo(), (x, y - mm(TITULO_PLANTA_MM["entrelinha"])),
                                        d.altura_texto * ALTURA_ESCALA_MM / ALTURA_TITULO_MM, ancora="cima-esquerda")
                 escala.setData(5, "escala_planta")
+            elif d.tipo == "Hachura" and len(d.pontos) >= 3:
+                # pedido de 11/11/2026 19h27: polígono fechado com o padrão, a cor e a transparência da hachura
+                caminho.moveTo(*d.pontos[0])
+                for q in d.pontos[1:]:
+                    caminho.lineTo(*q)
+                caminho.closeSubpath()
+                tinta = QColor(cor)
+                tinta.setAlphaF(max(0.0, min(1.0, float(d.opacidade))))
+                raiz.setBrush(QBrush(tinta, ESTILOS_HACHURA.get(d.padrao_hachura, Qt.BrushStyle.BDiagPattern)))
+                raiz.setZValue(Z["Laje"] + 0.5)          # por baixo das vigas, pilares e textos
+                raiz.setData(5, "hachura")
             elif d.tipo == "Nuvem" and len(d.pontos) == 2:
                 # pedido de 10/11/2026 05h00: retângulo de arcos com o número da revisão em vermelho no meio
                 self._caminho_nuvem(caminho, d.pontos[0], d.pontos[1], mm(NUVEM_MM["arco"]))
@@ -4291,6 +4341,7 @@ class VistaPlanta(QWidget):
         metricas = QFontMetricsF(fonte)
         altura_mm = pl.ALTURAS_TEXTO_MM["furo_viga"]
         folga = pl.altura_no_modelo(altura_mm / 2, self.escala_vista)       # 1 mm no papel entre o furo e o texto
+        self.contornos_furo_viga = {}
         for furo in getattr(pav, "furos_viga", ()):
             viga = vigas.get(furo.viga_id)
             contorno = pl.contorno_do_furo(viga, furo) if viga is not None else None
@@ -4310,6 +4361,7 @@ class VistaPlanta(QWidget):
             raiz = QGraphicsPathItem(caminho)
             raiz.setData(4, furo.id)
             raiz.setData(1, "furo_viga")
+            self.contornos_furo_viga[furo.id] = [tuple(q) for q in contorno]
             raiz.setZValue(Z_ROTULO)
             raiz.setPen(self.caneta_parte("Furo de viga", "quadro", cor))
             itens = [raiz]
@@ -4725,10 +4777,29 @@ class VistaPlanta(QWidget):
         """Enter ou botão direito na viga, bordo, abertura, linha e polilinha (pedidos de 11/11/2026 00h16 e 00h17):
         conclui o que está sendo desenhado e já volta ao Selecionar. A abertura com menos de três pontos continua
         desenhando (não fecha polígono)."""
+        if self.comando == "hachura":
+            return self.concluir_hachura()
         if self.comando == "abertura" and 0 < len(self.pontos_viga) < 3:
             return False
         self.concluir_viga()
         self.ativar_selecionar()
+        return True
+
+    def concluir_hachura(self) -> bool:
+        """Enter na hachura: três vértices ou mais fecham o polígono; dois são os cantos opostos do retângulo; menos,
+        continua pedindo pontos."""
+        pontos = [tuple(q) for q in self.cliques_forma]
+        if len(pontos) == 2:
+            (x0, y0), (x1, y1) = pontos
+            if abs(x1 - x0) <= 1e-9 or abs(y1 - y0) <= 1e-9:
+                self.cursorMudou.emit("Hachura: o retângulo precisa de largura e altura")
+                return False
+            pontos = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        elif len(pontos) < 3:
+            self.cursorMudou.emit("Hachura: clique os vértices (dois cantos opostos e Enter fazem um retângulo)")
+            return False
+        self.cliques_forma, self.base = [], None
+        self.desenhoPedido.emit("Hachura", "", pontos)  # criada, a janela volta ao Selecionar
         return True
 
     def concluir_viga(self) -> bool:
@@ -5045,7 +5116,7 @@ class VistaPlanta(QWidget):
         retangulo, janela = self._retangulo_da_caixa(pos)
         self._caixa = None
         self.caixa_selecao.setVisible(False)
-        pegos = self.elementos_na_caixa(retangulo, janela)
+        pegos = [i for i in self.elementos_na_caixa(retangulo, janela) if self.passa_no_filtro(i)]
         # Estender: só a caixa de cruzamento sem Ctrl vale (com Ctrl a seleção soma o que outra caixa pegou)
         self.caixa_cruzamento = None if janela or aditivo else (retangulo.left(), retangulo.top(), retangulo.right(),
                                                                 retangulo.bottom())

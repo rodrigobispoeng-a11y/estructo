@@ -33,6 +33,10 @@ DICAS = {
     "editar.desfazer": "Desfaz a última alteração do modelo (Ctrl+Z).",
     "editar.refazer": "Refaz a alteração desfeita (Ctrl+Y).",
     "editar.filtro": "Escolha os tipos de elemento que a seleção pega (o filtro ativo aparece na barra de estado).",
+    "editar.filtro_pilares": "A seleção pega só pilares; clique de novo para voltar a todos os tipos.",
+    "editar.filtro_vigas": "A seleção pega só vigas; clique de novo para voltar a todos os tipos.",
+    "editar.filtro_lajes": "A seleção pega só lajes; clique de novo para voltar a todos os tipos.",
+    "editar.filtro_fundacoes": "A seleção pega só fundações; clique de novo para voltar a todos os tipos.",
     "editar.semelhantes": "Seleciona os elementos do mesmo tipo e seção do selecionado.",
     "editar.converter": "Converte o elemento selecionado em outro tipo, mantendo a geometria.",
     "modelagem.pilar": "Clique o ponto de inserção do pilar (opções na barra de cima). F4 gira 90°, F2 troca o ponto de "

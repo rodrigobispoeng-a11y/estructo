@@ -202,7 +202,16 @@ ETAPAS: tuple[Etapa, ...] = (
                                          palavras=("prefixo", "sufixo", "nomenclatura", "nome")),
                                       _p("modelo.capturas", "Modos de captura", "captura", palavras=("snap", "osnap")),
                                       _p("editar.filtro", "Filtro de seleção", "filtro",
-                                         palavras=("só vigas", "só pilares", "bloquear seleção")))),
+                                         palavras=("só vigas", "só pilares", "bloquear seleção")),
+                                      # pedido de 11/11/2026 19h49: acesso rápido aos filtros mais usados
+                                      _p("editar.filtro_pilares", "Só pilares", "filtro_pilares",
+                                         palavras=("filtro", "selecionar pilares")),
+                                      _p("editar.filtro_vigas", "Só vigas", "filtro_vigas",
+                                         palavras=("filtro", "selecionar vigas")),
+                                      _p("editar.filtro_lajes", "Só lajes", "filtro_lajes",
+                                         palavras=("filtro", "selecionar lajes")),
+                                      _p("editar.filtro_fundacoes", "Só fundações", "filtro_fundacoes",
+                                         palavras=("filtro", "selecionar fundações", "sapatas", "blocos")))),
             GrupoRibbon("Configurações", (_g("modelo.parametros_visualizacao", "Parâmetros de visualização", "parametros_visualizacao",
                                              palavras=("eixos na plotagem", "auxiliares", "grupo padrão")),)),
             GrupoRibbon("Consistência", (_g("modelagem.consistencia", "Consistência da planta", "consistencia_planta",
@@ -339,6 +348,9 @@ ETAPAS: tuple[Etapa, ...] = (
                                      _p("desenho.tag", "Tag", "tag", palavras=("TG", "etiqueta", "slot", "balão")),
                                      _p("desenho.nuvem", "Nuvem de revisão", "nuvem",
                                         palavras=("NV", "revisão", "cloud", "alteração")),
+                                     # pedido de 11/11/2026 19h27: só no modo fôrmas (Ctrl+P)
+                                     _p("desenho.hachura", "Hachura", "hachura",
+                                        palavras=("HC", "hatch", "preenchimento", "padrão", "transparência")),
                                      # pedido de 11/11/2026 09h20
                                      _p("desenho.estilos_anotacao", "Estilos de anotação", "estilos_anotacao",
                                         palavras=("EA", "text style", "estilo de texto", "padrão", "tag", "nota",

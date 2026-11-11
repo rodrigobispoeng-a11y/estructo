@@ -435,6 +435,30 @@ def elos_da_cadeia_travada(edificio, pav_id: str, cota) -> list:
     return elos if any(any(d.ancoras) for d in elos) else []
 
 
+# Pedido de 11/11/2026 19h20: no modo fôrmas (Ctrl+P), a edição de anotação é livre; só a modelagem fica restrita.
+TIPOS_ANOTACAO = frozenset({"DesenhoPlanta", "Eixo"})      # textos, cotas, linhas, símbolos, legendas; eixos de locação
+CAMPOS_ANOTACAO = frozenset({"deslocamento_titulo", "deslocamento_dimensao", "titulo_invertido", "ponto_titulo",
+                             "deslocamento_texto", "angulo_texto"})   # títulos dos elementos e texto do furo
+
+
+def so_anotacao(diferenca: Diferenca) -> bool:
+    """A diferença só mexe em anotação: cria, apaga ou altera desenhos e eixos, ou só a posição/ângulo dos títulos dos
+    elementos estruturais (a geometria e as propriedades de cálculo não mudam)."""
+    import dataclasses
+    for e in (*diferenca.criados, *diferenca.apagados):
+        if e.tipo not in TIPOS_ANOTACAO:
+            return False
+    for e in diferenca.alterados:
+        if e.tipo in TIPOS_ANOTACAO:
+            continue
+        if not dataclasses.is_dataclass(e.antes):
+            return False
+        mudou = {f.name for f in dataclasses.fields(e.antes) if getattr(e.antes, f.name) != getattr(e.depois, f.name)}
+        if not mudou <= CAMPOS_ANOTACAO:
+            return False
+    return True
+
+
 def grupo_de_mover(edificio, ids: Iterable[str]) -> tuple[list[str], set[str]]:
     """Pedido de 11/11/2026 18h25: o que o Mover leva além da seleção. Eixo de locação: os eixos do mesmo grupo
     (criados juntos no mesmo alinhamento). Cota de cadeia travada: os elos da cadeia, que andam só na posição da
@@ -1505,3 +1529,82 @@ def _restaurar(edificio, instantaneo) -> None:
     for obj, valores in campos:
         for nome, valor in valores.items():
             setattr(obj, nome, valor)
+
+
+# --- Copiar planta (pedido de 11/11/2026 19h14) -------------------------------------------------------------------------
+# Grupos que a janela oferece → tipos do modelo. Os pilares são do edifício (um lance por planta): "copiar" o pilar
+# para a planta de cima é fazê-lo continuar nela, com a mesma seção.
+GRUPOS_COPIAR_PLANTA = {"Pilares": ("Pilar",), "Vigas": ("Viga",), "Lajes": ("Laje",),
+                        "Aberturas e shafts": ("Abertura",), "Bordos": ("FechamentoBordo",),
+                        "Furos em vigas": ("FuroViga",), "Textos, cotas e desenhos": ("DesenhoPlanta",)}
+
+
+def pavimento_acima(edificio, pavimento_id: str):
+    """A planta imediatamente acima (pela cota), ou None."""
+    ordem = sorted(edificio.pavimentos, key=lambda p: p.cota)
+    ids = [p.id for p in ordem]
+    if pavimento_id not in ids:
+        raise ComandoRecusado(f"planta {pavimento_id or 'vazia'} não existe")
+    i = ids.index(pavimento_id)
+    return ordem[i + 1] if i + 1 < len(ordem) else None
+
+
+def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str]) -> Diferenca:
+    """Copia os elementos dos grupos escolhidos da planta `pavimento_id` para a planta imediatamente acima, nas
+    mesmas coordenadas (pedido de 11/11/2026 19h14). Relações entre copiados passam às cópias (apoios das vigas,
+    contorno das lajes, laje da abertura, viga do furo, âncoras das cotas); os pilares continuam os mesmos (são do
+    edifício). Furo cuja viga não vai junto fica de fora. O nome repetido na planta de cima ganha "'"."""
+    grupos = [g for g in grupos if g in GRUPOS_COPIAR_PLANTA]
+    if not grupos:
+        raise ComandoRecusado("escolha o que copiar")
+    origem = next(p for p in edificio.pavimentos if p.id == pavimento_id) if any(
+        p.id == pavimento_id for p in edificio.pavimentos) else None
+    if origem is None:
+        raise ComandoRecusado(f"planta {pavimento_id or 'vazia'} não existe")
+    destino = pavimento_acima(edificio, pavimento_id)
+    if destino is None:
+        raise ComandoRecusado(f"{origem.nome} é a última planta: não há planta acima para receber a cópia")
+    tipos = {t for g in grupos for t in GRUPOS_COPIAR_PLANTA[g]}
+    criados, alterados = [], []
+    if "Pilar" in tipos:
+        for pilar in edificio.pilares:
+            if pilar.morre_pavimento_id == pavimento_id and pavimento_id in [
+                    p.id for p in el.plantas_do_pilar(edificio, pilar)]:
+                depois = copy.deepcopy(pilar)
+                depois.morre_pavimento_id = destino.id
+                el.sincronizar_lances(edificio, depois)
+                alterados.append(Entrada(pilar.id, "Pilar", "", antes=copy.deepcopy(pilar), depois=depois))
+    ordem = [t for t in ("Viga", "Laje", "Abertura", "FechamentoBordo", "FuroViga", "DesenhoPlanta") if t in tipos]
+    objetos = [(t, o) for t in ordem for o in getattr(origem, LISTAS[t])]
+    mapa = {o.id: el._novo_id() for _t, o in objetos}
+    usados = {t: [x.nome for x in getattr(destino, LISTAS[t])] for t in ordem}
+    tamanhos = {t: len(getattr(destino, LISTAS[t])) for t in ordem}
+    for tipo, obj in objetos:
+        if tipo == "FuroViga" and obj.viga_id not in mapa:
+            continue
+        novo = copy.deepcopy(obj)
+        novo.id = mapa[obj.id]
+        if hasattr(novo, "revisao"):
+            novo.revisao = 0
+        if isinstance(novo, el.Viga):
+            novo.apoios = [mapa.get(i, i) for i in novo.apoios]
+        elif isinstance(novo, el.Laje):
+            novo.vigas_contorno = [mapa.get(i, i) for i in novo.vigas_contorno]
+        elif isinstance(novo, el.Abertura):
+            novo.laje_id = mapa.get(novo.laje_id, "")
+        elif isinstance(novo, el.FuroViga):
+            novo.viga_id = mapa[obj.viga_id]
+        elif isinstance(novo, el.DesenhoPlanta) and any(novo.ancoras):
+            pilares = {p.id for p in edificio.pilares}
+            novo.ancoras = [a if a and a.split("|", 1)[0] in pilares else _ancora_copiada(a, mapa)
+                            for a in novo.ancoras]
+        if getattr(novo, "nome", ""):
+            while novo.nome in usados[tipo]:
+                novo.nome += "'"
+            usados[tipo].append(novo.nome)
+        criados.append(Entrada(novo.id, tipo, destino.id, tamanhos[tipo], novo))
+        tamanhos[tipo] += 1
+    if not criados and not alterados:
+        raise ComandoRecusado(f"nada a copiar de {origem.nome} para {destino.nome}")
+    return Diferenca(f"Copiar planta {origem.nome} → {destino.nome} ({len(criados) + len(alterados)} elemento(s))",
+                     edificio.id, criados=tuple(criados), alterados=tuple(alterados))

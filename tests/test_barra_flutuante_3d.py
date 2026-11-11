@@ -8,8 +8,8 @@ import pytest
 from estructo_ui.vista3d.widget import Vista3D
 from tools.exemplo_3d import edificio_exemplo
 
-ESPERADOS = ("editar.desfazer", "editar.refazer", "editar.apagar", "editar.mover", "editar.copiar", "editar.espelhar",
-             "vista", "visibilidade", "corte", "medir", "enquadrar")
+# pedido de 11/11/2026 19h20: só ferramentas da vista 3D (as edições do modelo saíram da barra)
+ESPERADOS = ("vista", "visibilidade", "corte", "medir", "enquadrar")
 GRUPOS = ("vista", "visibilidade", "corte", "medir")     # pedido de 11/11/2026: um botão por grupo, com a lista
 
 
@@ -46,12 +46,8 @@ def test_barra_embaixo_e_no_meio(vista):
     assert abs(g.center().x() - 350) <= 1 and 500 - g.bottom() - 1 == Vista3D.MARGEM_BARRA_FLUTUANTE
 
 
-def test_comandos_do_modelo_saem_pelo_sinal(vista, qtbot):
-    pedidos = []
-    vista.comandoModelo.connect(pedidos.append)
-    for ident in ESPERADOS[:6]:
-        vista.botoes_flutuantes[ident].click()
-    assert pedidos == list(ESPERADOS[:6])
+def test_barra_so_com_ferramentas_da_vista(vista):
+    assert not any(chave.startswith("editar.") for chave in vista.botoes_flutuantes)
 
 
 def test_grupos_abrem_a_lista_com_as_acoes_dos_menus(vista):

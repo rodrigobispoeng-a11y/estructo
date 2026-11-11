@@ -1059,6 +1059,20 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   segundo ponto, o começo do traço sob o texto; a chamada sai da borda do círculo até ele, e o traço vai para o lado
   em que o texto foi. Largar o texto sobre o símbolo tira a chamada.
 
+## D-74 — Pedidos de 11/11/2026, 19h14–19h49 (hipóteses adotadas)
+
+- Copiar planta: "imediatamente acima" é a planta de cota maior mais próxima. Os pilares são do edifício, então
+  copiar pilares quer dizer continuar na planta de cima os que morrem na atual, com a seção do último lance. Furo de
+  viga só vai junto com a viga dele. Nome repetido na planta de cima ganha um apóstrofo. Elemento que cairia sobre
+  outro já existente é recusado pela consistência (a cópia inteira não entra), sem substituir nada em cima.
+- Filtro de seleção: Pilares = pilar; Vigas = viga; Lajes = laje; Fundações = sapata, bloco e estaca; Cargas = cargas;
+  Cotas e textos = desenhos da planta. Com algum filtro ligado, aberturas, bordos, eixos e furos ficam fora.
+- Anotação nas fôrmas: conta como anotação o desenho da planta (texto, cota, linha, símbolo, hachura, legenda), o
+  eixo de locação e, nos elementos, só a posição do título e do texto do furo. Qualquer outra alteração é modelagem.
+- Hachura: oito padrões (sólida, diagonal, diagonal invertida, cruzada, cruzada diagonal, horizontal, vertical,
+  pontilhada), cor e transparência de 0 a 1; fica sob vigas, pilares e textos e não vira preto na plotagem.
+- Filtros rápidos: o botão liga "só aquele tipo"; clicado de novo, volta a todos os tipos.
+
 ## D-73 — Pedidos da noite de 11/11/2026, 18h25–18h45 (hipóteses adotadas)
 
 - Grupo de eixos: cada direção de uma malha de eixos é um grupo (a malha cria dois). Mover um eixo leva o grupo

@@ -240,6 +240,13 @@ ITENS_DO_CORTE = ("corte", "interrupcao", "escopo_corte", "linha_corte", "titulo
                   "seta_corte")
 
 
+def _pai_do_item(item):
+    """O item pai, ou None. Não chama parentItem() num item de topo: no PySide 6.12 essa chamada passa a posse do item
+    de topo para o Python, e o item some da cena quando o objeto Python é coletado (o eixo da viga sumia depois do
+    brilho de seleção passar por ele, pedido de 11/11/2026 08h59)."""
+    return None if item.topLevelItem() is item else item.parentItem()
+
+
 def _ident_do_item(item) -> str:
     """ID que o clique escolhe num item da planta: o elemento do pavimento ativo ou o corte (J.1h); "" se nenhum.
     A laje sem contorno (J.3c) se escolhe pelo título (dado 4 no título e nos textos dele)."""
@@ -247,12 +254,28 @@ def _ident_do_item(item) -> str:
     while dono is not None:
         if dono.data(4):
             return dono.data(4)
-        dono = dono.parentItem()
+        dono = _pai_do_item(dono)
     if item.data(1) == "ativo" and item.data(0):
         return item.data(0)
     if item.data(1) in ITENS_DO_CORTE and item.data(2):
         return item.data(2)
     return ""
+
+# marca de nível (círculo com cruz, traço e o nível em cima), em unidades locais da anotação; pedido de 11/11/2026
+# 08h59: o texto encosta no círculo e o traço acaba logo depois do texto
+TEXTO_NIVEL_X = 7.0           # início do texto: raio do círculo (5) + 2
+FOLGA_TRACO_NIVEL = 3.0       # o traço passa 3 unidades do fim do texto
+
+
+def _simbolo_de_nivel(cx: float, cy: float, largura_texto: float) -> QPainterPath:
+    simbolo = QPainterPath()
+    simbolo.addEllipse(QPointF(cx, cy), 5, 5)
+    simbolo.moveTo(cx - 8, cy)
+    simbolo.lineTo(cx + TEXTO_NIVEL_X + largura_texto + FOLGA_TRACO_NIVEL, cy)
+    simbolo.moveTo(cx, cy - 9)
+    simbolo.lineTo(cx, cy + 9)
+    return simbolo
+
 
 class _ItemFigura(QGraphicsPathItem):
     """Figura de um elemento. A forma do clique é só a área dos anéis: o padrão do Qt soma a largura da caneta em
@@ -1355,8 +1378,9 @@ class VistaPlanta(QWidget):
             itens.append(abaixo)
         if f.hachura_clara and self.hachuras_ligadas:
             # padrão do Qt em pixels de tela: o espaçamento não muda com o zoom (como no TQS)
-            # pilar: a faixa entre as duas seções (par-ímpar), visível se a de baixo for maior ou menor que a de cima
-            regiao = _aneis(pl.Figura(f.elemento_id, "Pilar", "", f.contornos + (f.contorno_abaixo,))) \
+            # pilar com variação de seção: só a parte da seção de cima fora da de baixo; o trecho da de baixo que morre
+            # aqui fica cinza sólido, como o pilar que morre (pedido de 11/11/2026 09h07), sem a hachura inclinada
+            regiao = _aneis(f).subtracted(_aneis(pl.Figura(f.elemento_id, "Pilar", "", (f.contorno_abaixo,)))) \
                 if f.contorno_abaixo else _aneis(f)
             hachura = QGraphicsPathItem(regiao, item)
             hachura.setPen(Qt.PenStyle.NoPen)
@@ -1461,13 +1485,7 @@ class VistaPlanta(QWidget):
         fonte_nivel = QFont(fonte)
         fonte_nivel.setPointSizeF(fonte.pointSizeF() * pl.ALTURAS_TEXTO_MM["nivel"] / pl.ALTURA_TEXTO_MM)
         for k, pos in enumerate(self.posicoes_marcas_nivel(f)):
-            simbolo = QPainterPath()
-            simbolo.addEllipse(QPointF(0, 0), 5, 5)
-            simbolo.moveTo(-8, 0)
-            simbolo.lineTo(68, 0)
-            simbolo.moveTo(0, -9)
-            simbolo.lineTo(0, 9)
-            marca = QGraphicsPathItem(simbolo)
+            marca = QGraphicsPathItem()
             marca.setPen(QPen(QColor(cores["nivel"]), 1.0))
             marca.setBrush(Qt.BrushStyle.NoBrush)
             marca.setZValue(Z_ROTULO)
@@ -1477,8 +1495,9 @@ class VistaPlanta(QWidget):
             texto = QGraphicsSimpleTextItem(self._nivel(f.nivel), marca)
             texto.setFont(fonte_nivel)
             texto.setBrush(QColor(cores["titulo"]))
-            texto.setPos(12, -texto.boundingRect().height() - 1)
+            texto.setPos(TEXTO_NIVEL_X, -texto.boundingRect().height() - 1)
             texto.setData(1, "nivel")
+            marca.setPath(_simbolo_de_nivel(0.0, 0.0, texto.boundingRect().width()))
             self._anotacao(marca, pl.ALTURAS_TEXTO_MM["nivel"], fonte_nivel)
             marca.setPos(*pos)
             self.cena.addItem(marca)
@@ -1531,21 +1550,15 @@ class VistaPlanta(QWidget):
             if f.nivel is not None and f.tipo != "Laje":   # laje: marcas de nível próprias (10/11/2026)
                 y += 10
                 cx = lt / 2                             # centrado sob o título (Eng. Rodrigo, 09/11/2026)
-                simbolo = QPainterPath()
-                simbolo.addEllipse(QPointF(cx, y), 5, 5)
-                simbolo.moveTo(cx - 8, y)
-                simbolo.lineTo(cx + 68, y)
-                simbolo.moveTo(cx, y - 9)
-                simbolo.lineTo(cx, y + 9)
-                marca = QGraphicsPathItem(simbolo, titulo)
-                marca.setPen(QPen(QColor(cores["nivel"]), 1.0))
-                marca.setData(1, "simbolo_nivel")
                 texto_nivel = QGraphicsSimpleTextItem(self._nivel(f.nivel), titulo)
                 fonte_nivel = QFont(fonte)
                 fonte_nivel.setPointSizeF(fonte.pointSizeF() * pl.ALTURAS_TEXTO_MM["nivel"] / pl.ALTURA_TEXTO_MM)
                 texto_nivel.setFont(fonte_nivel)
                 texto_nivel.setBrush(QColor(cores["titulo"]))
-                texto_nivel.setPos(cx + 12, y - texto_nivel.boundingRect().height() - 1)
+                texto_nivel.setPos(cx + TEXTO_NIVEL_X, y - texto_nivel.boundingRect().height() - 1)
+                marca = QGraphicsPathItem(_simbolo_de_nivel(cx, y, texto_nivel.boundingRect().width()), titulo)
+                marca.setPen(QPen(QColor(cores["nivel"]), 1.0))
+                marca.setData(1, "simbolo_nivel")
                 texto_nivel.setData(1, "nivel")
         if f.tipo == "Viga":
             dx = 0.0 if f.ancora_rotulo == "inicio" else -largura
@@ -2511,7 +2524,7 @@ class VistaPlanta(QWidget):
     def marcador_em(self, pos):
         """Marcador da consistência no pixel (ou None)."""
         for item in self.canvas.items(round(pos.x()), round(pos.y())):
-            dono = item.parentItem() or item
+            dono = _pai_do_item(item) or item
             if dono.data(1) == "marcador":
                 return next((m for m in self.marcadores_consistencia if m.chave == dono.data(8)), None)
         return None
@@ -2763,10 +2776,27 @@ class VistaPlanta(QWidget):
             for anel in (*figura.contornos, *figura.furos):
                 caminho.addPolygon(QPolygonF([QPointF(*p) for p in anel]))
                 caminho.closeSubpath()
+            # pedido de 11/11/2026 09h05: o brilho contorna o que fica por cima (a laje, as vigas e os pilares; a viga,
+            # os pilares): não pinta a seção deles
+            por_cima = ("Viga", "Pilar") if figura.tipo == "Laje" else ("Pilar",)
+            recorte = QPainterPath()
+            for f in self.figuras:
+                if f.camada == "ativo" and f.tipo in por_cima and f.elemento_id != ident:
+                    for anel in f.contornos:            # a viga cortada nos pilares tem vários trechos
+                        secao = QPainterPath()
+                        secao.addPolygon(QPolygonF([QPointF(*p) for p in anel]))
+                        secao.closeSubpath()
+                        if secao.boundingRect().intersects(caminho.boundingRect()):
+                            recorte = recorte.united(secao)     # união: anéis em sentidos opostos não se anulam
+            if not recorte.isEmpty():
+                caminho = caminho.subtracted(recorte)
         cor = QColor("#FFFFFF" if self.fundo_e_escuro() else CORES.petroleo)
         cor.setAlpha(ALFA_BRILHO)
         self.brilho.setBrush(QBrush(cor))
         self.brilho.setPath(caminho)
+        # logo acima do preenchimento do próprio elemento e abaixo do que vem depois dele (eixo das vigas, vigas sobre a
+        # laje, pilares sobre a viga): o brilho não apaga as linhas por onde passa (pedido de 11/11/2026 08h59)
+        self.brilho.setZValue(Z[figura.tipo] + 0.25)
         self.brilho.setVisible(True)
         self.brilho_id = ident
 
@@ -2893,6 +2923,7 @@ class VistaPlanta(QWidget):
         cor.setAlpha(min(255, ALFA_BRILHO * 2))
         self.brilho.setBrush(QBrush(cor))
         self.brilho.setPath(caminho)
+        self.brilho.setZValue(Z_ROTULO - 0.6)          # a parte do comando fica por cima de tudo
         self.brilho.setVisible(True)
 
     def _circulo_desnivel(self, pai, desnivel: float, fonte: QFont, x: float, y_centro: float) -> float:

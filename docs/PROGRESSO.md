@@ -6,6 +6,19 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — Pedidos de 08h59–09h07 (brilho, marca de nível, variação de seção)
+
+- Bug do brilho: `elemento_em` chamava `parentItem()` em itens de topo; no PySide 6.12 isso passa a posse do item ao
+  Python, e o eixo da viga (e outros itens de topo sem referência) sumia da cena na coleta. `_pai_do_item` evita a
+  chamada em item de topo. O brilho fica logo acima do preenchimento do próprio elemento (abaixo dos eixos, das vigas
+  sobre a laje e dos pilares) e contorna as seções que ficam por cima (laje: vigas e pilares; viga: pilares).
+- Marca de nível: o texto começa junto do círculo (7) e o traço acaba 3 unidades depois do texto (antes ia até 68).
+- Pilar com variação de seção: o trecho da seção de baixo que morre no pavimento fica cinza sólido, sem a hachura
+  inclinada (a hachura fica só na parte da seção de cima fora da de baixo).
+- Testes: `tests/test_pedidos_11_11_manha.py`. Capturas: `docs/capturas/pedido-11-11-brilho-e-marca-de-nivel.png`,
+  `docs/capturas/pedido-11-11-brilho-da-laje.png`.
+- Pendente: a linha branca sobre a face da viga no modo de plotagem não se reproduz no edifício-exemplo.
+
 ## 11/11/2026 — J.15p título da laje sobre abertura ou shaft é erro
 
 - Regra C-08 em `estructo/modelo/consistencia_planta.py` (`titulos_sobre_vazio`): título da laje sobre um furo dela

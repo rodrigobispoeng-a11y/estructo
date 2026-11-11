@@ -31,7 +31,7 @@ from typing import Iterable, Sequence
 
 from estructo.geometria import poligonos as pg
 from estructo.geometria import snaps
-from estructo.geometria.solidos import (_anti_horario, contorno_do_pilar, faixa_viga, faixas_da_polilinha,
+from estructo.geometria.solidos import (_anti_horario, contorno_do_pilar, faixa_viga, faixas_da_polilinha, eixo_no_centroide,
                                         retangulo_pilar)
 
 Ponto = tuple[float, float]
@@ -61,6 +61,7 @@ class Figura:
     dimensao_superior: str = ""             # e a do lance de cima, "19/30 (sup)"
     apoios: tuple[tuple[str, Ponto, float], ...] = ()   # viga: ("pilar" ou "viga", ponto no eixo, ângulo em graus
     #                                                     do eixo da viga que recebe; 0 no pilar)
+    marcas_apoio: tuple[tuple[str, Ponto], ...] = ()    # viga (J.15b): ("livre" ou "indefinido", ponto) só desenho
     desnivel: float | None = None           # m, topo em relação ao nível da planta: positivo para cima (−dfs, −rebaixo)
     nivel: float | None = None              # laje: nível do topo em relação ao +0,00 (m), cota da planta − rebaixo
     marcas_nivel: tuple[Ponto, ...] | None = None   # laje: onde ficam as marcas de nível (m); None = abaixo do título
@@ -68,6 +69,7 @@ class Figura:
     deslocamento_dimensao: Ponto | None = None   # m, dimensão levada pelo grip dela (10/11/2026); None = junto do título
     sem_contorno: bool = False              # J.3c: laje sem contorno fechado: só o título, em vermelho
     ponto_fixo: Ponto | None = None         # pilar com canto de inserção (PLA-42): o canto que fica parado
+    eixo_centroide: tuple[Ponto, ...] = ()  # viga: polilinha no centroide da seção, para o desenho (J.15a); vazio = eixo
     arestas: tuple[tuple[Ponto, Ponto], ...] | None = None   # viga: linhas desenhadas (sem as do encontro com outra
     #                                                          viga de mesmo fundo, PLA-49); None = o contorno todo
 
@@ -217,7 +219,8 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
                             dimensao=dimensao, desnivel=-v.dfs if abs(v.dfs) > pg.TOL else None,
                             posicao_rotulo=posicao, angulo_rotulo=angulo, ancora_rotulo=ancora,
                             titulo_movido=v.deslocamento_titulo is not None,
-                            deslocamento_dimensao=_vetor_ou_none(v.deslocamento_dimensao)))
+                            deslocamento_dimensao=_vetor_ou_none(v.deslocamento_dimensao),
+                            eixo_centroide=eixo_no_centroide(pontos, v.b, v.alinhamento, v.excentricidade)))
     contornos = acabamento_dos_encontros([(f.elemento_id, f.eixo, f.contornos, alturas[f.elemento_id]) for f in saida],
                                          pilares, apoios)
     saida = [replace(f, contornos=contornos.get(f.elemento_id, f.contornos)) for f in saida]
@@ -637,6 +640,7 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
                         faces[v.id].append(q)
     vigas = [replace(f, apoios=apoios_da_viga(f, vigas, pilares, escolhidos, faces.get(f.elemento_id, ())))
              for f in vigas]
+    vigas = [replace(f, marcas_apoio=marcas_de_apoio(f, vigas, pilares, escolhidos)) for f in vigas]
     return saida + vigas + pilares
 
 
@@ -730,7 +734,8 @@ def apoios_da_viga(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Figu
     pilar e barra na viga que recebe. Hipótese D-30, pela geometria (os apoios por ID entram com o lançamento, J.2):
     - vértice do eixo dentro de um pilar da planta → apoio no pilar;
     - ponta do eixo sobre o eixo de outra viga, longe das pontas dela (encontro em T) → apoio nessa viga; encontro
-      de pontas (canto em L) ou cruzamento sem ponta ficam sem símbolo (quem recebe quem não está definido).
+      de pontas (canto em L) ou cruzamento sem ponta ficam sem apoio (quem recebe quem não está definido; o "*"
+      do desenho sai em `marcas_de_apoio`, J.15b).
     J.2c (resposta à D-30): `escolhidos` = id → apoios definidos pelo usuário (`Viga.apoios`). Entre duas vigas com
     escolha (uma lista a outra), vale a escolha, em qualquer encontro (L, T ou X); sem escolha, a proposta acima."""
     escolhidos = escolhidos or {}
@@ -765,6 +770,37 @@ def apoios_da_viga(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Figu
             if achado is not None and achado[0] > 1e-3:
                 saida.append(("viga", p, achado[1]))
                 break
+    return tuple(saida)
+
+
+def marcas_de_apoio(viga: Figura, vigas: Sequence[Figura], pilares: Sequence[Figura],
+                    escolhidos: dict[str, set[str]] | None = None) -> tuple[tuple[str, Ponto], ...]:
+    """Marcas só de desenho, fora dos apoios estruturais (J.15b, convenção do TQS, pedidos de 11/11/2026 01h45 e
+    01h52): "livre" na ponta que não toca pilar, apoio nem outra viga (só o círculo); "indefinido" ("*") no encontro
+    de vigas em L ou X sem escolha de quem apoia em quem, fora de pilar, uma vez por par (na viga de menor id).
+    `viga.apoios` já calculado (apoios_da_viga)."""
+    escolhidos = escolhidos or {}
+    meus = escolhidos.get(viga.elemento_id, set())
+    saida: list[tuple[str, Ponto]] = []
+    if len(viga.eixo) < 2:
+        return ()
+    cx = _caixa_eixo(viga.eixo, 1e-3)
+    pilares = [f for f in pilares if any(_caixas_tocam(cx, _caixa_contorno(tuple(c)))
+                                         for c in (f.contornos[0], f.contorno_abaixo) if c)]
+    for p in (viga.eixo[0], viga.eixo[-1]):
+        if _no_pilar(p, pilares) or any(math.dist(p, x[1]) <= 0.10 for x in viga.apoios):
+            continue
+        if any(o.elemento_id != viga.elemento_id and len(o.eixo) > 1 and _no_eixo(p, o.eixo, 1e-3) is not None
+               for o in vigas):
+            continue
+        saida.append(("livre", p))
+    for outra in vigas:
+        if (outra.elemento_id <= viga.elemento_id or len(outra.eixo) < 2
+                or outra.elemento_id in meus or viga.elemento_id in escolhidos.get(outra.elemento_id, set())):
+            continue
+        achado = ponto_de_encontro(viga.eixo, outra.eixo)
+        if achado is not None and achado[1] in ("L", "X") and not _no_pilar(achado[0], pilares):
+            saida.append(("indefinido", achado[0]))
     return tuple(saida)
 
 

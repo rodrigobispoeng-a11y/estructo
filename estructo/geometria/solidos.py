@@ -142,6 +142,45 @@ def _cruzamento(p, d, q, e):
     return (p[0] + t * d[0], p[1] + t * d[1])
 
 
+def deslocamento_do_centroide(largura: float, alinhamento: str = "Eixo", excentricidade: float = 0.0) -> float:
+    """Distância (m), na normal à esquerda do eixo lançado, do eixo lançado ao centro da seção retangular: o centroide
+    fica no meio das duas faces (pedido de 11/11/2026 01h45: eixo da viga sempre no centroide)."""
+    if alinhamento == "Eixo":
+        return excentricidade
+    if alinhamento == "Face superior":
+        return -largura / 2 + excentricidade
+    if alinhamento == "Face inferior":
+        return largura / 2 + excentricidade
+    raise ValueError(f"alinhamento desconhecido: {alinhamento}")
+
+
+def eixo_no_centroide(pontos, largura: float, alinhamento: str = "Eixo",
+                      excentricidade: float = 0.0) -> tuple[Ponto, ...]:
+    """Polilinha do centroide da viga: a linha lançada deslocada de `deslocamento_do_centroide` na normal à esquerda de
+    cada trecho; nos vértices internos, a interseção das duas retas deslocadas (a mesma esquadria das faces)."""
+    pts = [tuple(map(float, p)) for p in pontos]
+    pts = [p for k, p in enumerate(pts) if k == 0 or math.dist(p, pts[k - 1]) > pg.TOL]
+    if len(pts) < 2:
+        return tuple(pts)
+    s = deslocamento_do_centroide(largura, alinhamento, excentricidade)
+    if abs(s) < pg.TOL:
+        return tuple(pts)
+    dirs = []
+    for a, b in zip(pts, pts[1:]):
+        c = math.dist(a, b)
+        dirs.append(((b[0] - a[0]) / c, (b[1] - a[1]) / c))
+    normais = [(-d[1], d[0]) for d in dirs]
+    saida = [(pts[0][0] + normais[0][0] * s, pts[0][1] + normais[0][1] * s)]
+    for k in range(1, len(pts) - 1):
+        p = pts[k]
+        a = (p[0] + normais[k - 1][0] * s, p[1] + normais[k - 1][1] * s)
+        b = (p[0] + normais[k][0] * s, p[1] + normais[k][1] * s)
+        x = _cruzamento(a, dirs[k - 1], b, dirs[k])
+        saida.append(x if x is not None else a)
+    saida.append((pts[-1][0] + normais[-1][0] * s, pts[-1][1] + normais[-1][1] * s))
+    return tuple(saida)
+
+
 def faixas_da_polilinha(pontos, largura: float, alinhamento: str = "Eixo",
                         excentricidade: float = 0.0) -> tuple[tuple[Ponto, ...], ...]:
     """Faixas dos trechos de uma viga poligonal com os vértices em esquadria (pedido de 10/11/2026 00h16): em cada

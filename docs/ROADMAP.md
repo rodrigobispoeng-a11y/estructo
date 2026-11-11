@@ -211,7 +211,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
     (Rodrigo, 02h55). Sobe na fila: vem logo depois do J.15d
     Feito: brilho no Selecionar para pilar, viga e laje. Ficam para depois: J.15l2 acelerador com elemento sob o
     cursor aceita na hora (F4 Mover etc.) [x] feito em 11/11; J.15l3 brilho da parte (ponta, face, trecho) nos comandos de viga e pilar
-    que escolhem elemento (Viga × viga, Ajustar face, Dividir), junto com esses comandos
+    que escolhem elemento (Viga × viga, Ajustar face, Dividir), junto com esses comandos [x] feito em 11/11
   - [x] J.15m Grips do texto: inferior esquerdo = ponto de inserção (arrastar move o texto, sem F4 ou M); inferior direito
     = rotação; superior direito = escala livre na tela; um valor digitado ao puxar a escala vira multiplicador (2x, 4x)
     (pedido de 02h13). Conferido no EAG V22 em 11/11 02h44: os três grips do texto ficam nesses cantos; o inferior

@@ -1016,3 +1016,33 @@ def test_acelerador_aceita_o_elemento_que_brilha(qtbot):
     assert janela.apagar_selecao() and len(tipo.vigas) == n - 1
     janela.pilha_desfazer.undo()
     assert len(tipo.vigas) == n
+
+
+def test_brilho_da_parte_nos_comandos_de_viga(qtbot):
+    """J.15l3, oráculo manual na V1 (0;0)→(14;0), b = 15 cm pelo eixo (faces em y = ±0,075):
+    - Viga × viga, cursor em (0,2;0,02): a ponta inicial, de x = 0 a min(14/3; 0,5) = 0,5;
+    - Dividir, cursor em (7;0,03): a linha do corte em x = 7, de y = −0,075 a +0,075;
+    - Ajustar face, cursor em (2;−0,05): a face de baixo, y = −0,075, de x = 0 a 14; no 2º clique, cursor no P2 em
+      (4,5;−0,09): a face de baixo do P2, y = −0,10."""
+    janela, planta, ed, tipo = _janela(qtbot)
+
+    def caixa(pol):
+        xs, ys = [p[0] for p in pol], [p[1] for p in pol]
+        return min(xs), max(xs), min(ys), max(ys)
+    janela.iniciar_anotacao("viga_viga")
+    x0, x1, y0, y1 = caixa(planta.partes_do_comando((0.2, 0.02)))
+    assert (x0, x1, y0, y1) == pytest.approx((0.0, 0.5, -0.075, 0.075))
+    planta.mover_cursor(QPointF(planta.canvas.mapFromScene(QPointF(0.2, 0.02))))
+    assert planta.brilho.isVisible() and planta.brilho_id == ""
+    planta.cancelar()
+    janela.iniciar_anotacao("dividir_viga")
+    x0, x1, y0, y1 = caixa(planta.partes_do_comando((7.0, 0.03)))
+    assert (x0 + x1) / 2 == pytest.approx(7.0) and (y0, y1) == pytest.approx((-0.075, 0.075), abs=1e-3)
+    planta.cancelar()
+    janela.iniciar_anotacao("ajustar_face")
+    x0, x1, y0, y1 = caixa(planta.partes_do_comando((2.0, -0.05)))
+    assert (x0, x1, (y0 + y1) / 2) == pytest.approx((0.0, 14.0, -0.075), abs=1e-3)
+    planta.cliques_forma = [(2.0, -0.05)]
+    x0, x1, y0, y1 = caixa(planta.partes_do_comando((4.5, -0.09)))
+    assert (y0 + y1) / 2 == pytest.approx(-0.10, abs=1e-3) and (x0, x1) == pytest.approx((4.25, 4.75), abs=1e-3)
+    assert planta.partes_do_comando((50.0, 50.0)) is None

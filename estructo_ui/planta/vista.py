@@ -59,6 +59,7 @@ COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "plant
                      "cota_raio": ("Cota de raio", "", 2), "cota_diametro": ("Cota de diâmetro", "", 2),
                      "cota_continua": ("Cota linear", "", 3)}   # a contínua segue da última até o Enter
 COMANDOS_COTA = tuple(k for k in COMANDOS_ANOTACAO if k.startswith("cota_"))
+COMANDOS_COM_PARTE = ("viga_viga", "ajustar_face", "dividir_viga")   # J.15l3: o brilho mostra a parte escolhida
 # J.3h: medidas dos símbolos em mm de papel (seguem a escala do desenho, como os títulos)
 SIMBOLO_NIVEL_PLANTA_MM = {"raio": 1.6, "texto": 2.0, "folga": 1.0}
 SETA_INCLINACAO_MM = {"comprimento": 2.5, "largura": 1.2, "folga_texto": 0.8}
@@ -2584,6 +2585,8 @@ class VistaPlanta(QWidget):
 
     def resolver_ponto(self, pos) -> tuple[tuple[float, float], sn.Snap | None]:
         cursor = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
+        if self.comando in ("viga_viga", "ajustar_face"):   # J.15l3: escolhem a parte pelo cursor, sem snap
+            return cursor, None
         if self.comando == "viga":                      # PLA-46: captura magnética no pilar, pelo critério
             ima = pl.captura_no_pilar(self.figuras, cursor, RAIO_IMA_PX / self._escala,
                                       (self._opcoes_lancamento().get("captura") or "Vértice"))
@@ -2712,6 +2715,9 @@ class VistaPlanta(QWidget):
         no Selecionar, o elemento estrutural que o clique escolheria (`elemento_em`, a mesma regra) brilha: a viga e a
         laje preenchidas em claro; o pilar com um retângulo claro menor por dentro. Elementos de desenho (linhas,
         textos, cotas) não brilham: só se escolhem pelo clique ou pela caixa. Some quando o cursor se afasta."""
+        if self.comando in COMANDOS_COM_PARTE and not self.modo_plotagem:
+            self._brilho_da_parte(pos)                  # J.15l3: a parte que o comando vai mudar
+            return
         if self.comando is not None or self.modo_plotagem or getattr(self, "_arrasto_vertice", None) is not None:
             self.apagar_brilho()
             return
@@ -2742,6 +2748,120 @@ class VistaPlanta(QWidget):
         self.brilho.setPath(caminho)
         self.brilho.setVisible(True)
         self.brilho_id = ident
+
+    def partes_do_comando(self, ponto) -> list[tuple[float, float]] | None:
+        """J.15l3 (pedido de 02h22, referência "Brilho de seleção" do TQS V22): nos comandos que escolhem a parte de
+        uma viga ou pilar, o polígono da parte que o clique em `ponto` escolheria (m), ou None.
+        - Viga × viga, 1º clique: o pedaço da ponta da viga mais perto (até 1/3 do trecho final, no máximo 50 cm);
+          2º clique: o trecho da outra viga mais perto.
+        - Ajustar face, 1º clique: a face da viga mais perto do cursor; 2º: a face do pilar ou viga mais perto.
+        - Dividir: a linha do corte, de face a face."""
+        from estructo.geometria import poligonos as pg
+        from estructo.geometria.solidos import faixa_viga
+        from estructo.planta import aresta_mais_proxima
+        if self.edificio is None:
+            return None
+        pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
+        if pav is None:
+            return None
+        n_clique = len(self.cliques_forma)
+        espessura = max(math.dist(self._modelo_no_pixel(0.0, 0.0), self._modelo_no_pixel(3.0, 0.0)), 1e-4)
+
+        def faixa_fina(a, b):
+            c = math.dist(a, b)
+            if c <= 1e-9:
+                return None
+            nx, ny = -(b[1] - a[1]) / c * espessura / 2, (b[0] - a[0]) / c * espessura / 2
+            return [(a[0] + nx, a[1] + ny), (b[0] + nx, b[1] + ny), (b[0] - nx, b[1] - ny), (a[0] - nx, a[1] - ny)]
+
+        def viga_perto(fora=()):
+            perto = []
+            for v in pav.vigas:
+                if v.id in fora or len(v.pontos) < 2:
+                    continue
+                for a, b in zip(v.pontos, v.pontos[1:]):
+                    d = pg.distancia_ponto_segmento(ponto, tuple(a), tuple(b)) - (v.b / 2 + abs(v.excentricidade))
+                    perto.append((d, v, (tuple(a), tuple(b))))
+            perto = [x for x in perto if x[0] <= 0.10]
+            return min(perto, key=lambda x: x[0])[1:] if perto else (None, None)
+
+        if self.comando == "viga_viga":
+            v, trecho = viga_perto(fora=self._ids_do_primeiro_clique())
+            if v is None:
+                return None
+            if n_clique == 0:
+                pts = [tuple(q) for q in v.pontos]
+                fim, antes = (pts[0], pts[1]) if math.dist(pts[0], ponto) <= math.dist(pts[-1], ponto) else (pts[-1], pts[-2])
+                c = math.dist(fim, antes)
+                if c <= 1e-9:
+                    return None
+                comp = min(c / 3, 0.5)
+                inicio = (fim[0] + (antes[0] - fim[0]) * comp / c, fim[1] + (antes[1] - fim[1]) * comp / c)
+                return list(faixa_viga(inicio, fim, v.b, v.alinhamento, v.excentricidade))
+            return list(faixa_viga(trecho[0], trecho[1], v.b, v.alinhamento, v.excentricidade))
+        if self.comando == "dividir_viga":
+            v, trecho = viga_perto()
+            if v is None:
+                return None
+            a, b = trecho
+            c = math.dist(a, b)
+            u = max(0.0, min(1.0, ((ponto[0] - a[0]) * (b[0] - a[0]) + (ponto[1] - a[1]) * (b[1] - a[1])) / (c * c)))
+            q = (a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u)
+            faixa = faixa_viga(a, b, v.b, v.alinhamento, v.excentricidade)
+            n = (-(b[1] - a[1]) / c, (b[0] - a[0]) / c)
+            lados = [(p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1] for p in faixa]
+            return faixa_fina((q[0] + n[0] * min(lados), q[1] + n[1] * min(lados)),
+                              (q[0] + n[0] * max(lados), q[1] + n[1] * max(lados)))
+        if self.comando == "ajustar_face":
+            if n_clique == 0:
+                v, trecho = viga_perto()
+                if v is None:
+                    return None
+                faixa = list(faixa_viga(trecho[0], trecho[1], v.b, v.alinhamento, v.excentricidade))
+                a, b = trecho
+                faces = [(p, q) for p, q in zip(faixa, faixa[1:] + faixa[:1])
+                         if abs((q[0] - p[0]) * (b[1] - a[1]) - (q[1] - p[1]) * (b[0] - a[0])) < 1e-9]
+                if not faces:
+                    return None
+                face = min(faces, key=lambda f: pg.distancia_ponto_segmento(ponto, *f))
+                return faixa_fina(*face)
+            fora = self._ids_do_primeiro_clique()
+            achadas = [f for f in self.figuras if f.tipo in ("Pilar", "Viga") and f.camada == "ativo"
+                       and f.elemento_id not in fora and f.contornos
+                       and any(len(c) >= 3 and pg.ponto_no_poligono(ponto, c) != pg.FORA for c in f.contornos)]
+            if not achadas:
+                return None
+            aresta = aresta_mais_proxima(achadas[0].contornos, ponto)
+            return faixa_fina(*aresta) if aresta else None
+        return None
+
+    def _ids_do_primeiro_clique(self) -> tuple[str, ...]:
+        """A viga do primeiro clique do comando (fica de fora no segundo)."""
+        if not self.cliques_forma or self.edificio is None:
+            return ()
+        from estructo.geometria import poligonos as pg
+        pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
+        q = self.cliques_forma[0]
+        perto = [(min(pg.distancia_ponto_segmento(q, tuple(a), tuple(b)) for a, b in zip(v.pontos, v.pontos[1:]))
+                  - (v.b / 2 + abs(v.excentricidade)), v.id) for v in (pav.vigas if pav else ()) if len(v.pontos) > 1]
+        perto = [x for x in perto if x[0] <= 0.10]
+        return (min(perto)[1],) if perto else ()
+
+    def _brilho_da_parte(self, pos) -> None:
+        self.brilho_id = ""                             # o J.15l2 só usa o brilho do Selecionar
+        ponto = self.ponto_cursor if self.ponto_cursor is not None else self._modelo_no_pixel(pos.x(), pos.y())
+        poligono = self.partes_do_comando(tuple(ponto))
+        if not poligono:
+            self.brilho.setVisible(False)
+            return
+        caminho = QPainterPath()
+        caminho.addPolygon(QPolygonF([QPointF(*p) for p in poligono]))
+        caminho.closeSubpath()
+        cor = QColor("#FFFFFF" if self.fundo_e_escuro() else CORES.petroleo)
+        cor.setAlpha(min(255, ALFA_BRILHO * 2))
+        self.brilho.setBrush(QBrush(cor))
+        self.brilho.setPath(caminho)
+        self.brilho.setVisible(True)
 
     def _circulo_desnivel(self, pai, desnivel: float, fonte: QFont, x: float, y_centro: float) -> float:
         """Círculo com o desnível em cm (positivo: topo acima do nível da planta), à direita de x; devolve a largura."""

@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.15l3 brilho da parte nos comandos de viga
+
+- Nos comandos que escolhem a parte de uma viga, o brilho mostra o que o clique vai escolher
+  (`VistaPlanta.partes_do_comando`):
+  - Viga × viga, 1º clique: o pedaço da ponta mais perto, até 1/3 do trecho final e no máximo 50 cm.
+  - Viga × viga, 2º clique: o trecho da outra viga.
+  - Ajustar face: a face da viga mais perto do cursor; no 2º clique, a face do pilar ou da viga de referência.
+  - Dividir: a linha do corte, de face a face.
+- Viga × viga e Ajustar face escolhem pelo cursor sem snap, porque o snap levava o cursor ao canto do pilar e trocava
+  a viga escolhida. O Dividir mantém os snaps, porque cortar num cruzamento ou no meio é útil.
+- O brilho da parte não conta para o J.15l2 (`brilho_id` vazio).
+- Teste com oráculo manual em `tests/test_pedidos_j15.py`: a ponta de x = 0 a 0,5; o corte em x = 7 de face a face;
+  a face y = −0,075; a face do P2 y = −0,10.
+- Captura `docs/capturas/J15l3-brilho-da-parte.png`, com os três comandos.
+
 ## 11/11/2026 — J.15l2 acelerador aceita o elemento que brilha
 
 - Sem nada escolhido, os comandos de edição pelo acelerador aceitam na hora o elemento que brilha sob o cursor e

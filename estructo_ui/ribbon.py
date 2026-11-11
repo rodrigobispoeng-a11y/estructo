@@ -44,6 +44,7 @@ class ItemRibbon:
     tamanho: str = PEQUENO
     palavras: tuple[str, ...] = ()     # sinônimos para a busca (ACESSO-FERRAMENTAS 5)
     funcionalidade: str = ""           # estructo.funcionalidades; vazio = sempre disponível
+    lista_de: str = ""                 # 11/11/2026: o item mora na lista suspensa do botão com este id (cotas)
 
 
 @dataclass(frozen=True)
@@ -82,6 +83,11 @@ def _g(id_, rotulo, ic, *, palavras=(), funcionalidade=""):
 
 def _p(id_, rotulo, ic, *, palavras=(), funcionalidade=""):
     return ItemRibbon(id_, rotulo, ic, PEQUENO, tuple(palavras), funcionalidade)
+
+
+def _l(id_, rotulo, ic, lista_de, *, palavras=()):
+    """Item da lista suspensa de outro botão (como o botão de cotas dos CADs, pedido de 11/11/2026 00h28)."""
+    return ItemRibbon(id_, rotulo, ic, PEQUENO, tuple(palavras), "", lista_de)
 
 
 # --- Declaração (ADR-0003; docs/interface/ACESSO-FERRAMENTAS.md 3.3 e 3.4) --------------
@@ -298,6 +304,25 @@ ETAPAS: tuple[Etapa, ...] = (
                                          palavras=("NT", "caixa de texto", "observação", "lembrete")),
                                       _p("desenho.titulo_planta", "Título da planta", "titulo_planta",
                                          palavras=("TP", "título", "escala", "nome da planta")))),
+            # pedidos de 11/11/2026 00h28 a 00h32: cotas na lista suspensa da Cota linear; paramétrica e estilo
+            GrupoRibbon("Cotas", (_g("desenho.cota_linear", "Cota linear", "cota_linear",
+                                     palavras=("CL", "dimension", "dim", "horizontal", "vertical", "cotagem")),
+                                  _l("desenho.cota_alinhada", "Cota alinhada", "cota_alinhada", "desenho.cota_linear",
+                                     palavras=("CA", "inclinada", "aligned", "cotagem")),
+                                  _l("desenho.cota_continua", "Cota contínua", "cota_continua", "desenho.cota_linear",
+                                     palavras=("CC", "encadeada", "continue", "cotagem")),
+                                  _l("desenho.cota_angular", "Cota angular", "cota_angular", "desenho.cota_linear",
+                                     palavras=("CAN", "ângulo", "angular", "cotagem")),
+                                  _l("desenho.cota_arco", "Comprimento de arco", "cota_arco", "desenho.cota_linear",
+                                     palavras=("CAR", "arc length", "cotagem")),
+                                  _l("desenho.cota_raio", "Cota de raio", "cota_raio", "desenho.cota_linear",
+                                     palavras=("CR", "radius", "cotagem")),
+                                  _l("desenho.cota_diametro", "Cota de diâmetro", "cota_diametro", "desenho.cota_linear",
+                                     palavras=("CD", "diameter", "cotagem")),
+                                  _p("desenho.cota_parametrica", "Cota paramétrica", "cota_parametrica",
+                                     palavras=("associativa", "amarrada", "vértice", "cotagem")),
+                                  _p("desenho.estilo_cota", "Estilo de cota", "estilo_cota",
+                                     palavras=("dimension style", "texto da cota", "seta", "tick", "precisão")))),
             # pedidos de 10/11/2026 05h00 e 05h01
             GrupoRibbon("Chamadas", (_p("desenho.chamada", "Texto com chamada", "chamada",
                                         palavras=("TC", "leader", "seta", "multilinha", "linha de chamada")),
@@ -581,7 +606,10 @@ class _Grupo(QWidget):
         pequenos: QGridLayout | None = None
         n_pequenos = 0
         self.botoes: dict[str, QToolButton] = {}
+        self.listas: dict[str, QMenu] = {}
         for item, tamanho in zip(grupo.itens, tamanhos):
+            if item.lista_de:                  # entra no menu do botão dono (montado abaixo)
+                continue
             botao = QToolButton()
             botao.setObjectName(item.id)
             botao.setText(item.rotulo)
@@ -610,6 +638,29 @@ class _Grupo(QWidget):
                 pequenos.addWidget(botao, n_pequenos, 0, Qt.AlignmentFlag.AlignLeft)
                 n_pequenos += 1
             self.botoes[item.id] = botao
+        for item in grupo.itens:
+            if not item.lista_de or item.lista_de not in self.botoes:
+                continue
+            dono = self.botoes[item.lista_de]
+            menu = self.listas.get(item.lista_de)
+            if menu is None:                   # o próprio dono é a primeira opção da lista
+                menu = self.listas[item.lista_de] = QMenu(dono)
+                menu.setObjectName(f"lista_{item.lista_de}")
+                acao = menu.addAction(dono.icon(), dono.text().replace("\n", " "))
+                acao.setData(item.lista_de)
+                acao.triggered.connect(lambda _=False, i=item.lista_de: ao_acionar(i))
+                dono.setMenu(menu)
+                dono.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+            acao = menu.addAction(icone(item.icone), item.rotulo)
+            acao.setData(item.id)
+            acao.triggered.connect(lambda _=False, i=item.id: ao_acionar(i))
+            oculto = QToolButton(self)         # para a busca, os atalhos e o recolhimento acharem o comando
+            oculto.setObjectName(item.id)
+            oculto.setText(item.rotulo)
+            oculto.setIcon(icone(item.icone))
+            oculto.clicked.connect(lambda _=False, i=item.id: ao_acionar(i))
+            oculto.hide()
+            self.botoes[item.id] = oculto
         coluna.addLayout(linha, 1)
         rodape = QHBoxLayout()
         rodape.setSpacing(0)
@@ -637,10 +688,13 @@ class _Grupo(QWidget):
         self.conteudo.setVisible(not sim)
         self.recolhido_botao.setVisible(sim)
 
+    def _da_lista(self, botao) -> bool:
+        return any(a.data() == botao.objectName() for m in self.listas.values() for a in m.actions())
+
     def _montar_menu(self) -> None:
         self.menu_recolhido.clear()
         for botao in self.botoes.values():
-            if botao.isHidden():          # comando de funcionalidade desligada
+            if botao.isHidden() and not self._da_lista(botao):   # comando de funcionalidade desligada
                 continue
             acao = self.menu_recolhido.addAction(botao.icon(), botao.text().replace("\n", " "))
             acao.setEnabled(botao.isEnabled())

@@ -920,3 +920,30 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Resolve com: o arquivo de penas do escritório (formato e chaves); se for uma tabela por cor do AutoCAD (CTB), ligar
   pela tabela de camadas do LAYERST (D-05).
 
+## D-63 — Cotas da planta e cota paramétrica, J.12 (hipóteses adotadas)
+- Data: 11/11/2026. Item: J.12 (`estructo/desenho/cotas.py`, `estructo_ui/janelas/estilo_cota.py`).
+- **Cota linear horizontal ou vertical:** decidida pela posição, como nos CADs.
+  - Acima ou abaixo do vão em x dá horizontal; ao lado do vão em y dá vertical.
+  - Nos cantos vale a maior distância entre os pontos.
+  - A direção fica gravada e troca no painel.
+- **Cota paramétrica:** amarra só aos vértices da seção dos pilares que aparecem na planta, aos vértices das faixas
+  das vigas e aos pontos do eixo das vigas.
+  - A âncora é o número do vértice e quantos vértices o elemento tem, por isso acompanha mudança de seção e movimento.
+  - Se o número de vértices muda (pilar retangular que vira poligonal, viga com outro número de trechos), a âncora
+    não acha mais o vértice. A cota fica perdida, em vez de pular para outro ponto (hipótese conservadora, revisor).
+  - Elemento apagado: a cota fica nos pontos gravados e aparece perdida, em vermelho, tracejada e com "?".
+  - Copiar: com o elemento junto, a cópia amarra na cópia; sozinha, solta-se onde o elemento está.
+  - Girar ou espelhar uma linear: a 90° troca horizontal e vertical; em outro ângulo a direção volta a ser decidida
+    pela posição, e a linear mede a projeção, como nos CADs (a aresta de 20 cm girada 37° mede 16).
+  - Girar ou espelhar o elemento refaz a âncora pela geometria. O ponto vai pela transformação e a cota amarra no
+    vértice que está lá depois. Isso vale também para a cota que ficou medindo o elemento girado ou espelhado; o
+    espelho inverte a numeração dos vértices.
+  - A cota girada, espelhada ou movida sozinha mantém os pontos no elemento; só a linha de cota sai do lugar.
+  - A posição da linha de cota não acompanha o elemento: ela fica onde foi clicada e as linhas de chamada esticam.
+- **Valores iniciais do estilo:** os usuais em planta de fôrma, não tirados de norma.
+  - Texto: 2 mm, Arial.
+  - Símbolo: tick de 1,5 mm.
+  - Chamada: passa 1,5 mm e tem folga de 1 mm.
+  - Unidade: cm sem casas, vírgula decimal.
+  - Espessura de 0,18 mm, guardada para a emissão.
+- Resolve com: o padrão de cotagem do escritório (o LAYERST e os DXF de referência).

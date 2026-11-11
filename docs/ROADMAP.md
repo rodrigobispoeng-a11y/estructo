@@ -159,6 +159,14 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
 - [x] J.9 Pendência do G05A: interface para editar um elemento só numa ocorrência do tipo (exceção), hoje só pelo comando de domínio
 - [x] J.10 Pendência do G05A: tabelas de elementos (pilares, vigas, lajes) ligadas ao modelo, conferidas contra planta, 3D, árvore e inspector no ensaio do aceite
 - [x] J.11 Pedidos de tela de 11/11/2026 (00h00 a 00h24): pilar que nasce branco opaco e centro do pilar em ponto cheio; título do furo em viga embaixo, em três linhas, 2 mm, sem chamada; leitura de distância do tamanho do painel e sem quadro; dois cliques no vazio da planta trocam as janelas (planta e 3D, padrão; + elevação; só a planta); controles da vista 3D na barra flutuante em botões de grupo com lista; Ctrl+P visualização de plotagem com tabela de penas (D-62); barra de comando com nome e dica de cada comando; Mover com a seleção presa ao mouse e F + Enter para dois pontos; U desfaz o último ponto; Enter ou botão direito concluem viga, bordo, abertura, Linha e Polilinha; todo comando concluído volta ao Selecionar; ícones pequenos de captura, ortogonal e grade; lista suspensa na linha de comando com o acelerador primeiro
+- [x] J.12 Cotas (pedidos de 11/11/2026 00h28 a 00h32): botão Cota linear com lista suspensa (alinhada, contínua, angular, comprimento de arco, raio, diâmetro); cota paramétrica amarrada aos vértices de pilar e viga, que acompanha mudança de seção e movimento; janela Estilo de cota (símbolo, tamanhos, fonte, cores, unidade e precisão, com amostra); texto e símbolos em mm de papel na escala da vista (D-63)
+- [ ] J.13 Escalar objeto (pedido de 11/11/2026 00h33): só textos, desenhos, cotas e elementos gráficos; elementos estruturais ficam de fora
+- [ ] J.14 Esquema de plotagem (pedido de 11/11/2026 00h57, respostas de 01h06). Cada parte de cada objeto tem nível (cor de 1 a 255), hachura (cor e transparência), estilo de linha e espessura, em três estados:
+  - modelador;
+  - verificação (Ctrl+Shift+V);
+  - fôrmas (Ctrl+P, sem edição).
+
+  O arquivo .LAYER converte tela → impresso. Há um padrão do programa, e cada edifício guarda o seu arquivo no modelo, que sobrepõe o padrão e pode ser exportado e importado. Uma janela de configuração edita os três estados. Um segundo arquivo configura o DWG (nome da layer, cor, propriedades); no início ele segue as layers da fôrma. Substitui a tabela de penas da D-62.
 
 ## Fase K — G05: modelo analítico, pórtico espacial e grelhas (sem esforços)
 Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G04) e da comparação com o TQS.

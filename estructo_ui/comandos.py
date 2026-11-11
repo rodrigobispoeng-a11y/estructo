@@ -70,14 +70,22 @@ ABREVIATURAS = {"M": "editar.mover", "MV": "editar.mover", "CO": "editar.copiar"
                 "ARC": "desenho.arco", "EL": "desenho.elipse",
                 # J.3h: textos e símbolos gravados
                 "TX": "desenho.texto", "NV": "desenho.nivel", "IN": "desenho.inclinacao", "NT": "desenho.nota",
-                "ME": "desenho.malha_eixos", "EI": "desenho.eixo"}
+                "ME": "desenho.malha_eixos", "EI": "desenho.eixo",
+                # cotas (11/11/2026)
+                "CL": "desenho.cota_linear", "DIM": "desenho.cota_linear", "CA": "desenho.cota_alinhada",
+                "CC": "desenho.cota_continua", "CAN": "desenho.cota_angular", "CAR": "desenho.cota_arco",
+                "CR": "desenho.cota_raio", "CD": "desenho.cota_diametro", "EC": "desenho.estilo_cota"}
 # Nomes em inglês (pedido de 11/11/2026: "Mirror (espelhar)"): quem vem do AutoCAD acha o comando pelo nome que conhece
 NOMES_INGLES = {"editar.mover": "Move", "editar.copiar": "Copy", "editar.colar": "Paste", "editar.espelhar": "Mirror",
                 "editar.rodar": "Rotate", "editar.estender": "Stretch", "editar.apagar": "Erase",
                 "editar.desfazer": "Undo", "editar.refazer": "Redo", "desenho.linha": "Line",
                 "desenho.polilinha": "Pline", "desenho.retangulo": "Rectangle", "desenho.poligono": "Polygon",
                 "desenho.circulo": "Circle", "desenho.arco": "Arc", "desenho.elipse": "Ellipse",
-                "desenho.texto": "Text", "ferramentas.medir": "Dist", "ver.plotagem": "Plot preview"}
+                "desenho.texto": "Text", "ferramentas.medir": "Dist", "ver.plotagem": "Plot preview",
+                "desenho.cota_linear": "Dimlinear", "desenho.cota_alinhada": "Dimaligned",
+                "desenho.cota_continua": "Dimcontinue", "desenho.cota_angular": "Dimangular",
+                "desenho.cota_arco": "Dimarc", "desenho.cota_raio": "Dimradius",
+                "desenho.cota_diametro": "Dimdiameter", "desenho.estilo_cota": "Dimstyle"}
 COMANDOS_EXTRAS = (
     Comando("projeto.novo", "Novo projeto", "novo", "Arquivo"),
     Comando("projeto.abrir", "Abrir projeto", "abrir", "Arquivo"),

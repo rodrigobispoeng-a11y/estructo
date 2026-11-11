@@ -38,7 +38,7 @@ from estructo_ui.tema import CORES, TIPOGRAFIA
 COMANDOS_DESENHO = ("linha", "polilinha", "retangulo", "poligono", "circulo", "arco", "elipse")
 # Enter ou botão direito concluem e voltam ao Selecionar (pedidos de 11/11/2026: o Selecionar é a base); o pilar,
 # lançado a cada clique, termina assim
-COMANDOS_QUE_CONCLUEM = ("viga", "bordo", "abertura", "linha", "polilinha", "pilar")
+COMANDOS_QUE_CONCLUEM = ("viga", "bordo", "abertura", "linha", "polilinha", "pilar", "cota_continua")
 # J.3h: comandos que gravam desenho (texto e símbolos) na planta → (tipo do DesenhoPlanta, estilo, cliques)
 COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "planta", 1),
                      "nivel_vista": ("Nível", "vista", 1), "inclinacao": ("Inclinação", "planta", 2),
@@ -47,7 +47,13 @@ COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "plant
                      # pedidos de 10/11/2026 04h59 a 05h01
                      "titulo_planta": ("Título", "planta", 1), "nuvem": ("Nuvem", "planta", 2),
                      "chamada": ("Chamada", "planta", 2), "tag": ("Tag", "planta", 2),
-                     "furo_viga": ("FuroViga", "", 1)}         # J.3b: clique na viga, no centro do furo
+                     "furo_viga": ("FuroViga", "", 1),         # J.3b: clique na viga, no centro do furo
+                     # cotas (pedidos de 11/11/2026 00h28): o estilo leva a orientação ("" = pela posição)
+                     "cota_linear": ("Cota linear", "", 3), "cota_alinhada": ("Cota alinhada", "", 3),
+                     "cota_angular": ("Cota angular", "", 4), "cota_arco": ("Cota de arco", "", 4),
+                     "cota_raio": ("Cota de raio", "", 2), "cota_diametro": ("Cota de diâmetro", "", 2),
+                     "cota_continua": ("Cota linear", "", 3)}   # a contínua segue da última até o Enter
+COMANDOS_COTA = tuple(k for k in COMANDOS_ANOTACAO if k.startswith("cota_"))
 # J.3h: medidas dos símbolos em mm de papel (seguem a escala do desenho, como os títulos)
 SIMBOLO_NIVEL_PLANTA_MM = {"raio": 1.6, "texto": 2.0, "folga": 1.0}
 SETA_INCLINACAO_MM = {"comprimento": 2.5, "largura": 1.2, "folga_texto": 0.8}
@@ -244,6 +250,44 @@ class _ItemFigura(QGraphicsPathItem):
         return self.path().boundingRect().united(self._forma.boundingRect())
 
 
+def caminho_da_cota(g, simbolo: str, tam: float) -> tuple[QPainterPath, QPainterPath]:
+    """Linhas, arcos e símbolos de uma cota (11/11/2026): (traços, preenchidos), em metros do modelo; `tam` é o
+    tamanho do símbolo já em metros (mm de papel × escala)."""
+    tracos, cheios = QPainterPath(), QPainterPath()
+    for a, b in g.linhas:
+        tracos.moveTo(*a)
+        tracos.lineTo(*b)
+    for (cx, cy), r, inicio, varredura in g.arcos:
+        ret = QRectF(cx - r, cy - r, 2 * r, 2 * r)
+        t0 = math.radians(inicio)
+        tracos.moveTo(cx + r * math.cos(t0), cy + r * math.sin(t0))
+        tracos.arcTo(ret, -inicio, -varredura)           # a cena tem o y para cima: o anti-horário vira horário
+    for (x, y), graus in g.simbolos:
+        t = math.radians(graus)
+        u = (math.cos(t), math.sin(t))
+        n = (-u[1], u[0])
+        if simbolo in ("Tick arquitetônico", "Oblíquo"):
+            d = tam / 2
+            k = ((u[0] + n[0]) / math.sqrt(2), (u[1] + n[1]) / math.sqrt(2))   # 45° com a linha
+            tracos.moveTo(x - k[0] * d, y - k[1] * d)
+            tracos.lineTo(x + k[0] * d, y + k[1] * d)
+        elif simbolo.startswith("Seta"):
+            base = (x - u[0] * tam, y - u[1] * tam)
+            w = tam / 6 if simbolo != "Seta aberta" else tam / 4
+            p1 = (base[0] + n[0] * w, base[1] + n[1] * w)
+            p2 = (base[0] - n[0] * w, base[1] - n[1] * w)
+            alvo = cheios if simbolo == "Seta cheia" else tracos
+            alvo.moveTo(*p1)
+            alvo.lineTo(x, y)
+            alvo.lineTo(*p2)
+            if simbolo != "Seta aberta":
+                alvo.closeSubpath()
+        elif simbolo.startswith("Ponto"):
+            r = tam / 4
+            (cheios if simbolo == "Ponto" else tracos).addEllipse(QPointF(x, y), r, r)
+    return tracos, cheios
+
+
 class _Canvas(QGraphicsView):
     def __init__(self, dona: "VistaPlanta") -> None:
         super().__init__(dona)
@@ -435,6 +479,7 @@ class VistaPlanta(QWidget):
         self.ultimo_snap: sn.Snap | None = None
         self.ponto_cursor: tuple[float, float] | None = None
         self.cursor_na_planta = False      # o mouse está sobre a planta (o Mover flutuante prende a seleção nele)
+        self.cadeia_cota = None            # cota contínua: (último ponto, posição da linha, orientação)
         self.medida: float | None = None
         self.grade_ligada = True
         self.sistema_local = False               # ortogonal no ângulo do usuário (senão 0° e 90°)
@@ -2564,11 +2609,39 @@ class VistaPlanta(QWidget):
                 self.cliques_forma = []                 # 10/11/2026: a cadeia guarda o início para o C fechar
             self.cliques_forma.append(tuple(ponto))
             self.base = tuple(ponto)
+        elif self.comando == "cota_continua" and self.cadeia_cota is not None:
+            # 11/11/2026: cada clique é a ponta da próxima cota, na mesma linha da anterior
+            anterior, posicao, orientacao = self.cadeia_cota
+            ponto = tuple(ponto)
+            g = self.geometria_da_cota("Cota linear", [anterior, ponto, posicao], orientacao)
+            if g is None:
+                self.cursorMudou.emit("A cota contínua precisa de um ponto que avance na direção da cota")
+            else:                                        # só avança se a cota foi criada (revisor J.12)
+                antes = len(self._desenhos_do_pavimento())
+                self.desenhoPedido.emit("Cota linear", orientacao, [anterior, ponto, posicao])
+                if len(self._desenhos_do_pavimento()) > antes:
+                    self.cadeia_cota = (ponto, posicao, orientacao)
+                    self.base = ponto
         elif self.comando in COMANDOS_ANOTACAO:         # J.3h: texto e símbolos gravados
             tipo, estilo, cliques = COMANDOS_ANOTACAO[self.comando]
             self.cliques_forma.append(tuple(ponto))
             self.base = tuple(ponto)
-            if len(self.cliques_forma) >= cliques:
+            if self.comando == "cota_continua" and len(self.cliques_forma) >= cliques:
+                pontos, self.cliques_forma = list(self.cliques_forma), []
+                from estructo.desenho.cotas import orientacao_linear
+                orientacao = orientacao_linear(*pontos)
+                if self.geometria_da_cota("Cota linear", pontos, orientacao) is None:
+                    self.cursorMudou.emit("A cota precisa de dois pontos diferentes na direção medida")
+                    self.base = None
+                else:
+                    antes = len(self._desenhos_do_pavimento())
+                    self.desenhoPedido.emit("Cota linear", orientacao, pontos)
+                    if len(self._desenhos_do_pavimento()) > antes:
+                        self.cadeia_cota = (pontos[1], pontos[2], orientacao)
+                        self.base = pontos[1]
+                    else:
+                        self.base = None
+            elif len(self.cliques_forma) >= cliques:
                 pontos, self.cliques_forma, self.base = list(self.cliques_forma), [], None
                 if cliques == 2 and math.dist(*pontos) <= 1e-9:
                     self.cursorMudou.emit("São precisos dois pontos diferentes")
@@ -2734,6 +2807,7 @@ class VistaPlanta(QWidget):
         """Botão Selecionar (e Esc): sai do comando ativo."""
         self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None
         self.mover_flutuante = False
+        self.cadeia_cota = None
         if self.comando not in (None,) + COMANDOS_DESENHO:   # outro comando terminou: as linhas de construção somem
             self.limpar_linhas_temporarias()
         self.cliques_forma = []
@@ -2802,6 +2876,7 @@ class VistaPlanta(QWidget):
         self.comando = comando
         self.base = self.base2 = None
         self.cliques_forma = []
+        self.cadeia_cota = None
         self.medida = None
         self._atualizar_selecionar()
         self._atualizar_marcador()
@@ -2828,6 +2903,79 @@ class VistaPlanta(QWidget):
         return min(perto, key=lambda x: x[0])[1] if perto else None
 
     # --- Desenhos gravados: texto, nível, inclinação e nota (J.3h) ----------------------------------
+    def _mm_vista(self, v: float) -> float:
+        return pl.altura_no_modelo(v, self.escala_vista)
+
+    def geometria_da_cota(self, tipo: str, pontos, orientacao: str = ""):
+        """Geometria da cota no estilo do projeto e na escala da vista (texto e símbolos em mm de papel)."""
+        from estructo.desenho import cotas as ct
+        return ct.geometria(tipo, pontos, ct.ParametrosCota.do_estilo(self.estilo_projeto), self._mm_vista, orientacao)
+
+    def mapa_de_ancoras(self) -> dict:
+        """Vértices de pilar e viga do pavimento ativo para amarrar e resolver as cotas paramétricas."""
+        from estructo.desenho import cotas as ct
+        pav = self._pavimento_ativo_obj()
+        if pav is None:
+            return {}
+        return ct.mapa_de_ancoras(self.edificio, pav, getattr(self, "figuras", None))
+
+    def _pavimento_ativo_obj(self):
+        if self.edificio is None or not self.pavimento_ativo:
+            return None
+        return next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
+
+    def _caminho_da_cota(self, g) -> tuple[QPainterPath, QPainterPath]:
+        est = self.estilo_projeto
+        return caminho_da_cota(g, est.cota_simbolo, self._mm_vista(est.cota_simbolo_mm))
+
+    def _desenhar_cota(self, d, mapa, raiz, itens, fonte) -> None:
+        from estructo.desenho import cotas as ct
+        est = self.estilo_projeto
+        pontos, perdida = ct.pontos_da_cota(d, mapa)
+        g = self.geometria_da_cota(d.tipo, pontos, d.orientacao)
+        if g is None:                                   # revisor J.12: a cota nunca some; sem medida, fica perdida
+            perdida = True
+            g = self.geometria_da_cota(d.tipo, pontos, "")
+        if g is None:
+            g = ct.GeometriaCota(0.0, "?", tuple(pontos[-1]), 0.0,
+                                 [(tuple(a), tuple(b)) for a, b in zip(pontos, pontos[1:])])
+        cor = QColor(self.cores["hachura"] if perdida else (est.cota_cor or self.cores["texto"]))
+        cor_texto = QColor(self.cores["hachura"] if perdida else (est.cota_cor_texto or self.cores["texto"]))
+        tracos, cheios = self._caminho_da_cota(g)
+        raiz.setPath(tracos)
+        raiz.setData(6, cor.name())                     # a seleção devolve as linhas a esta cor
+        caneta = QPen(cor, 1.0, Qt.PenStyle.DashLine if perdida else Qt.PenStyle.SolidLine)
+        caneta.setCosmetic(True)
+        raiz.setPen(caneta)
+        if not cheios.isEmpty():
+            preenchido = QGraphicsPathItem(cheios, raiz)
+            preenchido.setPen(Qt.PenStyle.NoPen)
+            preenchido.setBrush(cor)
+            preenchido.setData(5, "cheio")
+            itens.append(preenchido)
+        conteudo = g.texto if not d.texto else d.texto.replace("<>", g.texto)
+        if perdida and not conteudo.endswith("?"):      # além da cor: tracejada e com "?" (revisor J.12)
+            conteudo += " ?"
+        fonte.setFamily(est.cota_fonte)
+        fonte.setBold(bool(est.cota_negrito))
+        fonte.setItalic(bool(est.cota_italico))
+        linhas = conteudo.split("\n")
+        altura = self._mm_vista(est.cota_texto_mm)
+        for k, linha in enumerate(reversed(linhas)):     # de baixo para cima: a última linha encosta na cota
+            t = QGraphicsSimpleTextItem(linha, raiz)
+            t.setFont(fonte)
+            t.setBrush(cor_texto)
+            bw, bh = t.boundingRect().width(), t.boundingRect().height()
+            t.setTransform(QTransform().rotate(-g.angulo_texto).translate(-bw / 2, -bh))
+            self._anotacao(t, est.cota_texto_mm, t.font())
+            na = math.radians(g.angulo_texto + 90.0)
+            dy = k * altura * 1.6
+            t.setPos(g.ponto_texto[0] + math.cos(na) * dy, g.ponto_texto[1] + math.sin(na) * dy)
+            t.setData(5, "texto_cota")
+            t.setData(7, cor_texto.name())                # cor do texto do estilo fora da seleção
+            itens.append(t)
+        raiz.setData(5, "cota_perdida" if perdida else "cota")
+
     def _desenhos_do_pavimento(self) -> list:
         if self.edificio is None or not self.pavimento_ativo:
             return []
@@ -2856,7 +3004,10 @@ class VistaPlanta(QWidget):
         self.itens_desenho: dict[str, list] = {}
         mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)     # noqa: E731 (mm de papel)
         cor = QColor(self.cores["titulo"])
-        for d in self._desenhos_do_pavimento():
+        desenhos = self._desenhos_do_pavimento()
+        from estructo.desenho.cotas import TIPOS_COTA
+        mapa = self.mapa_de_ancoras() if any(getattr(d, "ancoras", None) for d in desenhos) else {}
+        for d in desenhos:
             if not d.pontos:
                 continue
             fonte = QFont(getattr(d, "fonte", "Arial") or "Arial")   # estilo Standard (pedido de 23h08)
@@ -2888,6 +3039,11 @@ class VistaPlanta(QWidget):
                 itens.append(t)
                 return t
 
+            if d.tipo in TIPOS_COTA:                    # 11/11/2026: cotas (paramétricas resolvidas no modelo)
+                self._desenhar_cota(d, mapa, raiz, itens, fonte)
+                self.cena.addItem(raiz)
+                self.itens_desenho[d.id] = itens
+                continue
             x, y = d.pontos[0]
             caminho = QPainterPath()
             if d.tipo == "Texto":
@@ -3580,6 +3736,24 @@ class VistaPlanta(QWidget):
             elif len(cliques) == 2:                     # arco e elipse antes do terceiro clique: a corda ou o eixo
                 caminho.moveTo(*cliques[0])
                 caminho.lineTo(*cliques[1])
+        elif self.comando in COMANDOS_COTA:
+            if self.ponto_cursor is not None:             # 11/11/2026: a cota até o cursor
+                tipo, _e, cliques = COMANDOS_ANOTACAO[self.comando]
+                cursor = tuple(self.ponto_cursor)
+                if self.comando == "cota_continua" and self.cadeia_cota is not None:
+                    anterior, posicao, orientacao = self.cadeia_cota
+                    pontos, orientacao = [anterior, cursor, posicao], orientacao
+                else:
+                    pontos, orientacao = self.cliques_forma + [cursor], ""
+                g = self.geometria_da_cota(tipo, pontos, orientacao) if len(pontos) == cliques else None
+                if g is not None:
+                    tracos, cheios = self._caminho_da_cota(g)
+                    caminho.addPath(tracos)
+                    caminho.addPath(cheios)
+                elif len(pontos) >= 2:
+                    caminho.moveTo(*pontos[0])
+                    for q in pontos[1:]:
+                        caminho.lineTo(*q)
         elif self.comando in ("mover", "colar") and self.base_moveis is not None and self.ponto_cursor is not None:
             dx, dy = self.ponto_cursor[0] - self.base_moveis[0], self.ponto_cursor[1] - self.base_moveis[1]
             for c in self.moveis:

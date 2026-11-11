@@ -18,7 +18,7 @@ from __future__ import annotations
 import copy
 import datetime
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QUndoCommand
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton, QSplitter,
@@ -64,6 +64,7 @@ class SubstituirCriterios(QUndoCommand):
 
 
 class JanelaCriterios(QDialog):
+    redefinirPadraoApp = Signal()
     def __init__(self, projeto: Projeto, pai: QWidget | None = None, *, assunto: str = "",
                  chaves: tuple[str, ...] = (), so_alterados: bool = False) -> None:
         super().__init__(pai)
@@ -202,6 +203,13 @@ class JanelaCriterios(QDialog):
         botoes.addWidget(self.botao_adicionar)
         botoes.addWidget(self.botao_remover)
         botoes.addStretch(1)
+        # D-72 (Eng. Rodrigo, 11/11/2026 19h00): volta todos os padrões de instalação do programa
+        self.botao_redefinir_app = QPushButton("Redefinir padrão do aplicativo")
+        self.botao_redefinir_app.setObjectName("botaoRedefinirPadraoApp")
+        self.botao_redefinir_app.setToolTip("Apaga as preferências gravadas no programa e volta às de instalação "
+                                            "(os projetos não mudam)")
+        self.botao_redefinir_app.clicked.connect(self.redefinirPadraoApp.emit)
+        botoes.addWidget(self.botao_redefinir_app)
         caixa.addLayout(botoes)
         nota = QLabel("Precedência: padrão → escritório → edifício → pavimento → elemento (o mais específico "
                       "vence). Sobrescrita por elemento chega quando houver elementos no modelo.")

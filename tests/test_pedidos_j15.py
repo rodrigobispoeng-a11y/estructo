@@ -95,37 +95,53 @@ def test_simbolos_de_apoio_na_verificacao(qtbot):
             assert [math.hypot(p.x, p.y) for p in pts] == pytest.approx([RAIO_APOIO] * 3)
 
 
-# ---- J.15d: prioridade do clique ------------------------------------------------------------------------------------
+# ---- J.15d → D-65 (11/11/2026 19h03): sem prioridade por tipo; o de cima no pixel, senão o mais perto ---------------
 
-def test_clique_prioriza_pilar_viga_laje(qtbot):
-    from PySide6.QtCore import QPointF
+def test_clique_sem_prioridade_pega_o_mais_perto(qtbot):
+    from PySide6.QtCore import QPoint, QPointF
+    from estructo_ui.planta.vista import _ident_do_item
     janela, planta, ed, _tipo = _janela(qtbot)
     janela.show()
     figs = {f.elemento_id: f for f in planta.figuras if f.camada == "ativo"}
-    prio = planta._prioridades_de_clique()
-    assert {prio[i] for i, f in figs.items() if f.tipo == "Pilar"} == {0}
-    assert {prio[i] for i, f in figs.items() if f.tipo == "Viga"} == {1}
-    assert {prio[i] for i, f in figs.items() if f.tipo == "Laje"} == {3}
-    # perto (no raio de 5 px) da junção de um pilar com a ponta de uma viga, fora dos dois: vence o pilar
-    from estructo_ui.planta.vista import _ident_do_item
     planta.canvas.resize(900, 650)
     planta.enquadrar()
-    achou = False
+    # fora de tudo, perto de um canto de pilar: vence o elemento cuja borda está mais perto do clique (oráculo: a
+    # distância do ponto do clique a cada borda, calculada aqui de forma independente pelos segmentos do contorno)
+    import math
+
+    def dist_seg(p, a, b):
+        ax, ay, bx, by = *a, *b
+        dx, dy = bx - ax, by - ay
+        t = max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / (dx * dx + dy * dy or 1)))
+        return math.hypot(p[0] - ax - t * dx, p[1] - ay - t * dy)
+
+    def dist_fig(p, f):
+        return min(dist_seg(p, a, b) for anel in f.contornos for a, b in zip(anel, anel[1:] + anel[:1]))
+
+    testados = 0
     for pilar in (f for f in figs.values() if f.tipo == "Pilar"):
-        for viga in (v for v in figs.values() if v.tipo == "Viga"):
-            for canto in pilar.contornos[0]:
-                c = planta.canvas.mapFromScene(QPointF(*canto))
-                for dx, dy in ((3, 3), (-3, 3), (3, -3), (-3, -3)):
-                    q = c + __import__("PySide6.QtCore", fromlist=["QPoint"]).QPoint(dx, dy)
-                    if [i for i in planta.canvas.items(q) if _ident_do_item(i)]:
-                        continue                                  # cai dentro de algum elemento
-                    perto = {_ident_do_item(i) for i in planta.canvas.items(q.x() - 5, q.y() - 5, 11, 11)
-                             if _ident_do_item(i)}
-                    if {pilar.elemento_id, viga.elemento_id} <= perto:
-                        assert planta.elemento_em(q) == pilar.elemento_id
-                        achou = True
-    assert achou
-    # no meio de uma viga sobre a laje, a viga
+        for canto in pilar.contornos[0]:
+            c = planta.canvas.mapFromScene(QPointF(*canto))
+            for dx, dy in ((3, 3), (-3, 3), (3, -3), (-3, -3)):
+                q = c + QPoint(dx, dy)
+                if [i for i in planta.canvas.items(q) if _ident_do_item(i)]:
+                    continue
+                if any(i.data(1) == "rotulo" for i in planta.canvas.items(q.x() - 5, q.y() - 5, 11, 11)):
+                    continue                                       # título por perto também é "perto do elemento"
+                perto = {_ident_do_item(i) for i in planta.canvas.items(q.x() - 5, q.y() - 5, 11, 11)
+                         if _ident_do_item(i)} & set(figs)
+                if len(perto) < 2:
+                    continue
+                pm = planta.canvas.mapToScene(q)
+                d = {i: dist_fig((pm.x(), pm.y()), figs[i]) for i in perto}
+                ordem = sorted(d.values())
+                if ordem[1] - ordem[0] < 1.5 / abs(planta.canvas.transform().m11()):
+                    continue                                       # diferença abaixo de 1,5 px: não decide o teste
+                r = planta.elemento_em(q)
+                assert r == min(d, key=d.get)
+                testados += 1
+    assert testados
+    # no meio de uma viga sobre a laje, a viga (é o item de cima, o mesmo do brilho)
     viga = next(f for f in figs.values() if f.tipo == "Viga" and len(f.eixo) == 2)
     meio = ((viga.eixo[0][0] + viga.eixo[1][0]) / 2, (viga.eixo[0][1] + viga.eixo[1][1]) / 2)
     assert planta.elemento_em(planta.canvas.mapFromScene(QPointF(*meio))) == viga.elemento_id

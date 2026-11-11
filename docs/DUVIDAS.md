@@ -950,6 +950,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   - Unidade: cm sem casas, vírgula decimal.
   - Espessura de 0,18 mm, guardada para a emissão.
 - Resolve com: o padrão de cotagem do escritório (o LAYERST e os DXF de referência).
+- **Resposta (11/11/2026 19h00, J.17):** a cota perdida (vértices mudaram ou elemento apagado) volta a ter âncora quando o
+  usuário arrasta o ponto dela para um vértice novo (teste em `tests/test_respostas_11_11_noite.py`).
 
 ## D-64 — Esquema de plotagem e arquivo .LAYER, J.14 (hipóteses adotadas)
 - Data: 11/11/2026. Item: J.14a (`estructo/desenho/esquema_plotagem.py`,
@@ -1002,6 +1004,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   vem primeiro. Fundação (sapata, bloco, estaca) já tem prioridade 2 reservada, mas ainda não há figura de fundação
   na planta.
 - Resolve com: confirmação do Eng. Rodrigo.
+- **RESOLVIDA (11/11/2026 19h03, J.17):** o Eng. Rodrigo eliminou a prioridade por tipo. O clique pega o item de cima no
+  pixel (o mesmo que o brilho mostra); fora de tudo, o mais perto no raio de 5 px.
 
 ## D-66 — Cadeado da cota em cadeia (hipótese adotada, J.15g1, 11/11/2026)
 
@@ -1090,6 +1094,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Item ligado que o modo esconde aparece com a aparência (cor, linha, pena) da verificação, ou do modelador.
 - Predefinido 1, Predefinido 2 e o padrão (Ler/Gravar padrão) ficam nas configurações do usuário, fora do projeto.
   A confirmar: se devem ir no edifício (template), como os estilos de anotação.
+- **RESPONDIDA (11/11/2026 19h00, J.17):** títulos do Predefinido 1 e 2 editáveis (✎); "Gravar padrão" grava no programa;
+  "Redefinir padrão do aplicativo" na Central de critérios apaga as preferências gravadas no programa e volta às de
+  instalação (ficam os arquivos recentes e a posição da janela; os projetos não mudam).
 
 ## D-71 — Estilos de anotação (hipóteses adotadas, 11/11/2026 09h20)
 

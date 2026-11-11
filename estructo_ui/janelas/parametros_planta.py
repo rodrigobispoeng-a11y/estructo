@@ -22,8 +22,10 @@ from estructo_ui.tema import CORES
 
 class JanelaParametrosPlanta(QDialog):
     grupoGravado = Signal(str, dict)       # "Predefinido 1"/"Predefinido 2"/"padrao" → itens (a janela principal grava)
+    tituloMudou = Signal(str, str)         # "Predefinido 1"/"Predefinido 2" → título dado pelo usuário (D-72, 19h00)
 
-    def __init__(self, atuais: dict, esquema, grupos_usuario: dict | None = None, pai: QWidget | None = None) -> None:
+    def __init__(self, atuais: dict, esquema, grupos_usuario: dict | None = None, pai: QWidget | None = None,
+                 titulos: dict[str, str] | None = None) -> None:
         super().__init__(pai)
         self.setObjectName("janelaParametrosPlanta")
         self.setWindowTitle("Parâmetros de visualização")
@@ -31,6 +33,7 @@ class JanelaParametrosPlanta(QDialog):
         self.esquema = esquema
         self.grupos_usuario = copy.deepcopy(grupos_usuario or {})
         self._original = dict(atuais)
+        self.titulos = {n: t for n, t in (titulos or {}).items() if n in pv.GRUPOS_DO_USUARIO and t}
         linha = QHBoxLayout(self)
         esquerda = QVBoxLayout()
         self.abas = QTabWidget()
@@ -64,7 +67,7 @@ class JanelaParametrosPlanta(QDialog):
         self.botoes: dict[str, QPushButton] = {}
         for nome in (*pv.GRUPOS_DO_ESQUEMA, *pv.GRUPOS_DO_USUARIO):
             fila = QHBoxLayout()
-            b = QPushButton(nome)
+            b = QPushButton(self.titulos.get(nome, nome))
             b.setObjectName(f"grupo_{nome}")
             b.clicked.connect(lambda _=False, n=nome: self.carregar_grupo(n))
             self.botoes[nome] = b
@@ -77,6 +80,13 @@ class JanelaParametrosPlanta(QDialog):
                 gravar.clicked.connect(lambda _=False, n=nome: self.gravar_grupo(n))
                 self.botoes[f"gravar {nome}"] = gravar
                 fila.addWidget(gravar)
+                renomear = QToolButton()                # D-72 (Eng. Rodrigo, 11/11/2026 19h00): título editável
+                renomear.setText("✎")
+                renomear.setToolTip(f"Dar outro título ao {nome}")
+                renomear.setObjectName(f"renomear_{nome}")
+                renomear.clicked.connect(lambda _=False, n=nome: self._pedir_titulo(n))
+                self.botoes[f"renomear {nome}"] = renomear
+                fila.addWidget(renomear)
             coluna.addLayout(fila)
         for chave, rotulo, acao in (("ler", "Ler padrão", lambda: self.carregar_grupo("padrao")),
                                     ("gravar", "Gravar padrão", lambda: self.gravar_grupo("padrao")),
@@ -110,14 +120,32 @@ class JanelaParametrosPlanta(QDialog):
         elif nome in self.grupos_usuario:
             self.definir(pv.ler(self.grupos_usuario[nome], self.valores()))
         else:
-            self.barra.motivo.setText(f"{'O padrão' if nome == 'padrao' else nome} ainda não foi gravado")
+            self.barra.motivo.setText(f"{'O padrão' if nome == 'padrao' else self.titulos.get(nome, nome)} ainda não "
+                                      "foi gravado")
             return
-        self.barra.motivo.setText(f"{'Padrão' if nome == 'padrao' else nome} carregado")
+        self.barra.motivo.setText(f"{'Padrão' if nome == 'padrao' else self.titulos.get(nome, nome)} carregado")
 
     def gravar_grupo(self, nome: str) -> None:
         self.grupos_usuario[nome] = self.valores()
         self.grupoGravado.emit(nome, dict(self.grupos_usuario[nome]))
-        self.barra.motivo.setText(f"{'Padrão' if nome == 'padrao' else nome} gravado")
+        self.barra.motivo.setText(f"{'Padrão' if nome == 'padrao' else self.titulos.get(nome, nome)} gravado")
+
+    def _pedir_titulo(self, nome: str) -> None:
+        from PySide6.QtWidgets import QInputDialog
+        texto, ok = QInputDialog.getText(self, "Título do grupo", f"Título do {nome}:",
+                                         text=self.titulos.get(nome, nome))
+        if ok:
+            self.renomear_grupo(nome, texto)
+
+    def renomear_grupo(self, nome: str, titulo: str) -> None:
+        """Título do Predefinido mostrado no botão; vazio volta ao nome de fábrica. Gravado no programa."""
+        titulo = titulo.strip()
+        if titulo and titulo != nome:
+            self.titulos[nome] = titulo
+        else:
+            self.titulos.pop(nome, None)
+        self.botoes[nome].setText(self.titulos.get(nome, nome))
+        self.tituloMudou.emit(nome, self.titulos.get(nome, ""))
 
     def limpar(self) -> None:
         self.definir(pv.limpos())

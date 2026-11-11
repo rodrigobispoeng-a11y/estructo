@@ -238,6 +238,11 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
     do título com a metade da altura dele; caixa flutuante do texto (dois cliques); coordenada digitada leva o
     elemento solto; botão Vista 3D em janela separada; viga entre dois pilares (Shift + Enter); propriedades
     flutuantes no centro; seção repetida no próximo lançamento e botões Dados do pilar, da viga e da laje
+  - [x] J.17 Respostas de 11/11/2026 19h00–19h38: borda do pilar por cima da hachura; traços a 45° no pilar que nasce;
+    viga mais larga que o pilar mantém a face da ponta no ponto definido; sem prioridade de clique (D-65); cota perdida
+    volta a ter âncora no vértice novo (D-63); títulos dos Predefinidos, Gravar padrão no programa e Redefinir padrão
+    do aplicativo (D-72); arrastar o selecionado com o botão esquerdo (Mover); grip brilha sob o mouse, anda com o
+    ortogonal, distância digitada na direção do mouse e F para a referência
 
 ## Fase K — G05: modelo analítico, pórtico espacial e grelhas (sem esforços)
 Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G04) e da comparação com o TQS.

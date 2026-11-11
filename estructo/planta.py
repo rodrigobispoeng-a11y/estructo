@@ -344,11 +344,17 @@ def encostar_no_apoio(faixa: Sequence[Ponto], ponta: Ponto, u: Ponto, apoio: Seq
     """J.15e (pedido de 11/11/2026 01h47): os cantos da ponta da viga avançam, cada um na direção u, até encostar no
     apoio (seção do pilar ou faixa da viga que recebe), sem o vazio triangular da viga inclinada ou excêntrica. Cada
     canto anda o seu tanto (a ponta passa a seguir a face do apoio, sem atravessá-lo); canto já dentro fica; canto
-    cujo raio não encontra o apoio (viga mais larga que ele) ou que andaria mais que ALCANCE_MAXIMO_APOIO fica."""
+    cujo raio não encontra o apoio ou que andaria mais que ALCANCE_MAXIMO_APOIO fica.
+    Viga mais larga que o apoio (algum canto da ponta passa ao lado dele): a face da ponta fica inteira no ponto que o
+    usuário definiu, sem avançar canto nenhum (Eng. Rodrigo, 11/11/2026 19h00)."""
     cantos = _cantos_da_ponta(faixa, ponta, u)
+    raios = {c: _raio_ate_poligono(c, u, apoio) for c in cantos}
+    ao_lado = [c for c, r in raios.items() if r is None and _raio_ate_poligono(c, (-u[0], -u[1]), apoio) is None]
+    if ao_lado:                                         # nem para a frente nem para trás encontra o apoio
+        return tuple(faixa)
     saida = []
     for c in faixa:
-        r = _raio_ate_poligono(c, u, apoio) if c in cantos else None
+        r = raios.get(c)
         if r is not None and 0.0 < r <= ALCANCE_MAXIMO_APOIO:
             c = (c[0] + u[0] * r, c[1] + u[1] * r)
         saida.append(c)
@@ -1046,13 +1052,34 @@ def linhas_hachura(contorno: Sequence[Ponto], espacamento: float, angulo: float 
 
 
 def tracos_dos_cantos(contorno: Sequence[Ponto], fracao: float = 0.3) -> list[tuple[Ponto, Ponto]]:
-    """Pilar que nasce: de cada canto sai um traço para fora, na direção centro→canto, com `fracao` da meia-diagonal."""
+    """Pilar que nasce: de cada canto sai um traço para fora, a 45° das faces (pedido de 11/11/2026 19h17: na bissetriz
+    do ângulo externo do canto), com `fracao` da distância centro→canto. Canto reentrante (pilar em L): o traço vai
+    para a região livre, do lado de fora do pilar."""
+    n = len(contorno)
+    if n < 3:
+        return []
     c = pg.centroide(contorno)
+    area2 = sum(contorno[i][0] * contorno[(i + 1) % n][1] - contorno[(i + 1) % n][0] * contorno[i][1] for i in range(n))
     saida = []
-    for p in contorno:
-        v = (p[0] - c[0], p[1] - c[1])
-        saida.append(((p[0], p[1]), (p[0] + v[0] * fracao, p[1] + v[1] * fracao)))
+    for i, p in enumerate(contorno):
+        ant, prox = contorno[i - 1], contorno[(i + 1) % n]
+        u1, u2 = _versor_ou_nada((p[0] - ant[0], p[1] - ant[1])), _versor_ou_nada((p[0] - prox[0], p[1] - prox[1]))
+        if u1 is None or u2 is None:
+            continue
+        b = _versor_ou_nada((u1[0] + u2[0], u1[1] + u2[1]))
+        if b is None:                                   # vértice alinhado: sem canto
+            continue
+        giro = (p[0] - ant[0]) * (prox[1] - p[1]) - (p[1] - ant[1]) * (prox[0] - p[0])
+        if giro * area2 < 0:                            # canto reentrante: a bissetriz externa é a oposta
+            b = (-b[0], -b[1])
+        comp = fracao * math.dist(p, c)
+        saida.append(((p[0], p[1]), (p[0] + b[0] * comp, p[1] + b[1] * comp)))
     return saida
+
+
+def _versor_ou_nada(v) -> Ponto | None:
+    m = math.hypot(v[0], v[1])
+    return None if m < 1e-12 else (v[0] / m, v[1] / m)
 
 
 # --- vazios: painel fechado por vigas sem laje (pedido de 09/11/2026, exemplo do TQS) ----------------------------

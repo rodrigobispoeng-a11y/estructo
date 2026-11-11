@@ -125,7 +125,6 @@ def _aneis(figura: pl.Figura, com_abaixo: bool = False) -> QPainterPath:
 
 
 # J.14b: chaves das cores da planta → (objeto, parte) do esquema de plotagem
-PRIORIDADE_CLIQUE = {"Pilar": 0, "Viga": 1, "Sapata": 2, "Bloco": 2, "Estaca": 2, "Fundação": 2, "Laje": 3}
 FOLGA_TITULO_VIGA = 1.0   # unidades de anotação entre a face da viga e a linha de base do título
 FATOR_BRILHO_PILAR = 0.6   # J.15l: o retângulo do brilho do pilar, em relação ao pilar
 ALFA_BRILHO = 90           # J.15l: transparência do brilho (0–255)
@@ -428,6 +427,7 @@ class _Canvas(QGraphicsView):
             self.dona.soltar_grip_corte(evento.position())
             self.dona.soltar_vertice(evento.position())
             self.dona.soltar_caixa(evento.position())
+            self.dona.soltar_arrasto_da_selecao(evento.position())
         if evento.button() == Qt.MouseButton.MiddleButton:
             self._arrasto = None
             self.viewport().unsetCursor()
@@ -462,6 +462,10 @@ class _Canvas(QGraphicsView):
               and not evento.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
             if not self.dona.fechar_poligonal():
                 self.dona.cursorMudou.emit("Fechar (C): são precisos três pontos ou mais")
+        elif (evento.key() == Qt.Key.Key_F and self.dona.comando is None
+              and not evento.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
+              and self.dona.referencia_no_grip()):
+            pass                                        # F no grip: ponto de referência (19h38)
         elif (evento.key() in (Qt.Key.Key_M, Qt.Key.Key_A, Qt.Key.Key_F) and self.dona.comando is not None
               and not evento.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
               and self.dona.tecla_auxiliar(evento.text() or chr(evento.key()))):
@@ -1501,6 +1505,13 @@ class VistaPlanta(QWidget):
             traco = QGraphicsPathItem(detalhes, item)       # filho: acompanha o item e não tem ID (não pega clique)
             traco.setData(1, "detalhe")
             itens.append(traco)
+            if f.preenchimento == "hachura":
+                # 11/11/2026 19h00: a hachura inclinada não passa por cima da linha de borda do pilar; a borda é
+                # traçada de novo, com a caneta do contorno, por cima dela
+                borda = QGraphicsPathItem(_aneis(f), item)
+                borda.setBrush(Qt.BrushStyle.NoBrush)
+                borda.setData(1, "borda_por_cima")
+                itens.append(borda)
         if f.tipo == "Pilar" and self.parte_visivel("Pilar", "centro"):
             # ponto do centro (CG) sem dimensão, verde (pedido de 11/11/2026 01h45): um ponto de CAD, do tamanho da
             # caneta em pixels, que não cresce com o zoom; cor, espessura e visibilidade pela parte do esquema
@@ -1852,6 +1863,9 @@ class VistaPlanta(QWidget):
                     continue
                 if filho.data(1) == "linhas_viga":          # PLA-49: as linhas da viga, com a caneta do contorno
                     filho.setPen(caneta)
+                    continue
+                if filho.data(1) == "borda_por_cima":       # a borda do pilar acima da hachura
+                    filho.setPen(item.pen())
                     continue
                 if filho.data(1) == "linha_bordo":          # J.2f: tracejada, na cor da seleção quando escolhido
                     if selecionado:
@@ -2507,11 +2521,57 @@ class VistaPlanta(QWidget):
             return
         self._aplicar_grip(ident, k, vertices, ponto)
 
+    _grip_brilhando = None
+
+    def _grips_visiveis(self) -> list:
+        grips = [*getattr(self, "grips_vertice", ()), *getattr(self, "grips_corte", ())]
+        grips += [g for g in (getattr(self, "grip", None), getattr(self, "grip_dim", None)) if g is not None]
+        return [g for g in grips if g.scene() is not None and g.isVisible()]
+
+    def _brilho_dos_grips(self, pos) -> None:
+        """Pedido de 11/11/2026 19h34: no elemento selecionado, o grip sob o mouse brilha (maior e claro): é o que o
+        clique vai pegar."""
+        alvo = None
+        if self.comando is None:
+            folga, melhor = GRIP_PX / 2 + 2, math.inf
+            for g in self._grips_visiveis():
+                p = self.canvas.mapFromScene(g.scenePos())
+                d = max(abs(pos.x() - p.x()), abs(pos.y() - p.y()))
+                if d <= folga and d < melhor:
+                    alvo, melhor = g, d
+        anterior = self._grip_brilhando
+        if anterior is alvo:
+            return
+        import shiboken6
+        if anterior is not None and shiboken6.isValid(anterior) and anterior.scene() is not None:
+            anterior.setScale(1.0)
+            anterior.setBrush(anterior.data(9) if anterior.data(9) is not None else anterior.brush())
+        self._grip_brilhando = alvo
+        if alvo is not None:
+            alvo.setData(9, alvo.brush())
+            alvo.setScale(1.5)
+            alvo.setBrush(QColor("#FFFFFF"))
+
     def largar_grip_pendente(self) -> None:
         """Larga o grip do clique-clique (e a prévia dele)."""
         if self._grip_pendente is not None:
             self._grip_pendente = None
             self.previa.setPath(QPainterPath())
+            if self.comando is None:
+                self.auxiliar, self.referencia = None, None
+
+    def referencia_no_grip(self) -> bool:
+        """Pedido de 11/11/2026 19h38: com um grip escolhido (ou sendo arrastado), F pede um ponto de referência; o
+        x;y digitado depois conta dele (sem F, o número digitado é o deslocamento na direção do mouse)."""
+        if self.comando is not None:
+            return False
+        if self._arrasto_vertice is not None:            # o arrasto vira clique-clique: soltar o botão não aplica
+            self._grip_pendente, self._arrasto_vertice = self._arrasto_vertice, None
+        if not self._grip_pendente_vale():
+            return False
+        self.auxiliar, self.pontos_auxiliares, self.referencia = "referencia", [], None
+        self.cursorMudou.emit("Referência: clique o ponto de referência")
+        return True
 
     def _grip_pendente_vale(self) -> bool:
         """O grip pendente só vale enquanto o mesmo elemento continua o escolhido, com os mesmos vértices (a seleção
@@ -2529,6 +2589,7 @@ class VistaPlanta(QWidget):
         """J.15n: destino do grip do clique-clique (clique ou valor digitado)."""
         ident, k, vertices = self._grip_pendente
         self._grip_pendente = None
+        self.auxiliar, self.referencia = None, None
         self.previa.setPath(QPainterPath())
         if math.dist(ponto, vertices[k]) < 1e-6:
             self._mostrar_grip()
@@ -2699,39 +2760,22 @@ class VistaPlanta(QWidget):
                 return next((m for m in self.marcadores_consistencia if m.chave == dono.data(8)), None)
         return None
 
-    def _prioridades_de_clique(self) -> dict[str, int]:
-        """J.15d (pedido de 11/11/2026 01h45): prioridade do clique quando há mais de um elemento sob o cursor:
-        pilar 0, viga 1, fundação 2, laje 3, cota 4, os demais 5 (desenhos, aberturas, bordos, cortes)."""
-        saida = {f.elemento_id: PRIORIDADE_CLIQUE.get(f.tipo, 5) for f in self.figuras if f.camada == "ativo"}
-        for d in self._desenhos_do_pavimento():
-            saida[d.id] = 4 if d.tipo.startswith("Cota") else 5
-        return saida
-
     def elemento_em(self, pos) -> str:
-        """ID do elemento do pavimento ativo no pixel; senão o mais perto num raio de 5 px. Prioridade J.15d (D-65):
-        anotação por cima vence; entre estruturais, pilar > viga > fundação > laje."""
+        """ID do elemento do pavimento ativo no pixel (o de cima, o mesmo que o brilho mostra); senão o mais perto num
+        raio de 5 px. Sem prioridade por tipo (D-65, Eng. Rodrigo em 11/11/2026 19h03: "a seleção se dará pelo brilho
+        de seleção ou pelo clique sobre ou próximo do elemento")."""
         px, py = round(pos.x()), round(pos.y())
-        prioridade = self._prioridades_de_clique()
         no_pixel = [i for i in self.canvas.items(px, py) if _ident_do_item(i)]   # de cima para baixo
         if no_pixel:
-            # J.15d: o de cima vence quando é anotação (texto, cota, furo, marca de nível, eixo: ficam por cima e só
-            # se escolhem no clique sobre eles); entre elementos estruturais sobrepostos, pilar > viga > fundação > laje
-            topo = _ident_do_item(no_pixel[0])
-            if prioridade.get(topo, 5) > 3:
-                return topo
-            estruturais = [_ident_do_item(i) for i in no_pixel if prioridade.get(_ident_do_item(i), 5) <= 3]
-            return min(enumerate(estruturais), key=lambda x: (prioridade[x[1]], x[0]))[1]
+            return _ident_do_item(no_pixel[0])
         r = RAIO_CLIQUE_PX
         ponto = self._modelo_no_pixel(px, py)
         candidatos = [i for i in self.canvas.items(QRect(px - r, py - r, 2 * r + 1, 2 * r + 1)) if _ident_do_item(i)]
         if not candidatos:
             return ""
-        melhor = min(prioridade.get(_ident_do_item(i), 5) for i in candidatos)
-        candidatos = [i for i in candidatos if prioridade.get(_ident_do_item(i), 5) == melhor]
-        z_max = max(i.zValue() for i in candidatos)
 
         def distancia(item) -> float:
-            caminho = item.shape()          # só os anéis: as diagonais do X não contam como borda
+            caminho = item.sceneTransform().map(item.shape())   # só os anéis (o X não conta como borda)
             melhor = math.inf
             for k in range(caminho.elementCount()):
                 e = caminho.elementAt(k)
@@ -2739,7 +2783,7 @@ class VistaPlanta(QWidget):
                     f = caminho.elementAt(k + 1)
                     melhor = min(melhor, sn._distancia_segmento(ponto, (e.x, e.y), (f.x, f.y)))
             return melhor
-        return _ident_do_item(min((i for i in candidatos if i.zValue() == z_max), key=distancia))
+        return _ident_do_item(min(candidatos, key=lambda i: (round(distancia(i), 9), -i.zValue())))
 
     # --- cursor, snaps e cliques -----------------------------------------------------------------
     def snaps_ativos(self) -> set[str]:
@@ -2903,6 +2947,7 @@ class VistaPlanta(QWidget):
         if self._ponto_digitado is not None and self.comando is not None and self.entrada.text():
             return                                      # 18h36: a prévia fica na coordenada digitada
         self.ponto_cursor, self.ultimo_snap = self.resolver_ponto(pos)
+        self._brilho_dos_grips(pos)
         if self.comando is None and self._grip_pendente_vale():
             self._previa_do_grip(*self._grip_pendente, self.ponto_cursor)
         self._atualizar_marcador()
@@ -3234,6 +3279,9 @@ class VistaPlanta(QWidget):
             return self.base
         if self.comando == "colar" and self.base_moveis is not None:
             return tuple(self.base_moveis)
+        grip = self._arrasto_vertice or self._grip_pendente if self.comando is None else None
+        if grip is not None:                            # 11/11/2026 19h34: o grip anda com o ortogonal a partir dele
+            return tuple(grip[2][grip[1]])
         return None
 
     @staticmethod
@@ -3297,6 +3345,11 @@ class VistaPlanta(QWidget):
         ctrl = aditivo if ctrl is None else ctrl
         if self.comando is None and self._grip_pendente_vale():   # J.15n: segundo clique do grip
             ponto, _snap = self.resolver_ponto(pos)
+            if self.auxiliar == "referencia":           # 19h38: F no grip, o clique é o ponto de referência
+                self.auxiliar, self.referencia = None, ponto
+                self.cursorMudou.emit("Grip: clique a posição final ou digite x;y (a partir da referência) ou a "
+                                      "distância na direção do mouse. Esc cancela.")
+                return
             self.concluir_grip_pendente(ponto)
             return
         if self.comando is None and self.pegar_grip(pos, restaurar=ctrl):
@@ -3641,7 +3694,8 @@ class VistaPlanta(QWidget):
         else:
             entrada = (tipo, (m(valor[0]), valor[1]))
         try:
-            ponto = sn.ponto_digitado(entrada, tuple(vertices[k]), self.ponto_cursor)
+            base = tuple(self.referencia) if self.referencia is not None else tuple(vertices[k])
+            ponto = sn.ponto_digitado(entrada, base, self.ponto_cursor)
         except ValueError:
             return False
         self.concluir_grip_pendente(ponto)
@@ -3680,6 +3734,7 @@ class VistaPlanta(QWidget):
         """Esc: larga o ponto base; com nada pendente, sai do comando e volta ao Selecionar; já no Selecionar,
         limpa a seleção (como no Revit). Trocar de pavimento cancela sem limpar a seleção."""
         self._ponto_digitado = None                     # revisão J.16: a prévia volta ao cursor
+        self._arrastando_selecao = False
         if self._grip_pendente is not None:            # J.15n: Esc larga o grip escolhido
             self._grip_pendente = None
             self.previa.setPath(QPainterPath())
@@ -4922,6 +4977,10 @@ class VistaPlanta(QWidget):
         if (pos - self._caixa[0]).manhattanLength() < 3:
             self.caixa_selecao.setVisible(False)
             return
+        inicio, aditivo, ident = self._caixa
+        if ident and not aditivo and ident in self.selecao and self._comecar_arrasto_da_selecao(inicio):
+            self.mover_cursor(pos)
+            return
         retangulo, janela = self._retangulo_da_caixa(pos)
         cor = QColor(CORES.selecao_vista)
         caneta = QPen(cor, 1.0, Qt.PenStyle.SolidLine if janela else Qt.PenStyle.DashLine)
@@ -4932,6 +4991,29 @@ class VistaPlanta(QWidget):
         self.caixa_selecao.setBrush(fundo)
         self.caixa_selecao.setRect(retangulo)
         self.caixa_selecao.setVisible(True)
+
+    _arrastando_selecao = False
+
+    def _comecar_arrasto_da_selecao(self, inicio) -> bool:
+        """Regra de 11/11/2026 19h08: o elemento selecionado se arrasta com o botão esquerdo pressionado sobre ele. É o
+        Mover (o mesmo comando de domínio, um Ctrl+Z, com os eixos do grupo e a cadeia travada), preso pelo ponto onde
+        o botão desceu; soltar o botão é a posição final (com snaps e ortogonal a partir dele)."""
+        self._caixa = None
+        self.caixa_selecao.setVisible(False)
+        ponto, _snap = self.resolver_ponto(inicio)
+        self.ponto_cursor, self.cursor_na_planta = ponto, True
+        if not self.iniciar_mover():
+            return False
+        self._arrastando_selecao = True
+        self.cursorMudou.emit("Arraste e solte na posição final (ortogonal e snaps valem); Esc cancela")
+        return True
+
+    def soltar_arrasto_da_selecao(self, pos) -> None:
+        if not self._arrastando_selecao:
+            return
+        self._arrastando_selecao = False
+        if self.comando == "mover" and self.base is not None:
+            self.clique(pos)                            # o destino: o Mover emite o pedido e volta ao Selecionar
 
     def soltar_caixa(self, pos) -> None:
         """Fim do arrasto: da esquerda para a direita, os elementos todos dentro; da direita para a esquerda, os que a

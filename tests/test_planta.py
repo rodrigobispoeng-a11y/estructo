@@ -155,9 +155,15 @@ def test_hachura_e_tracos_do_pilar():
     assert [c for p in meio for c in p] == pytest.approx([0, 0, 1, 1], abs=1e-12)
     assert [c for p in linhas[4] for c in p] == pytest.approx([0, 0.25, 0.75, 1], abs=1e-12)
     assert pl.linhas_hachura([(0, 0), (1, 0)], 0.1) == [] and pl.linhas_hachura([(0, 0), (1, 0), (1, 1)], 0) == []
-    # traços: retângulo 2 × 1 centrado em (1; 0,5); canto (2; 1) → vetor (1; 0,5) · 0,3 → ponta (2,3; 1,15)
+    # traços a 45° (pedido de 11/11/2026 19h17): retângulo 2 × 1 centrado em (1; 0,5); canto (2; 1): bissetriz externa
+    # (1; 1)/√2, comprimento 0,3·|(1; 0,5)| = 0,3·√1,25 = 0,33541 → ponta (2 + 0,23717; 1 + 0,23717)
     tracos = pl.tracos_dos_cantos([(0, 0), (2, 0), (2, 1), (0, 1)])
-    assert len(tracos) == 4 and tracos[2][0] == (2, 1) and tracos[2][1] == pytest.approx((2.3, 1.15))
+    assert len(tracos) == 4 and tracos[2][0] == (2, 1)
+    assert tracos[2][1] == pytest.approx((2.23717, 1.23717), abs=1e-5)
+    # canto reentrante do L (0;0)(2;0)(2;1)(1;1)(1;2)(0;2): no (1; 1) o traço vai para (+1; +1), a região livre
+    l = pl.tracos_dos_cantos([(0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2)])
+    (x0, y0), (x1, y1) = l[3]
+    assert (x0, y0) == (1, 1) and x1 > 1 and y1 > 1 and x1 - 1 == pytest.approx(y1 - 1)
 
 
 def test_apoios_das_vigas(ed):

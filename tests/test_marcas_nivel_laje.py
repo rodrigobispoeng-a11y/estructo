@@ -15,7 +15,7 @@ def test_marca_automatica_e_separada_do_titulo(janela_planta):  # noqa: F811
     janela, planta, ed, tipo = janela_planta
     l1 = _l1(tipo)
     ident = pl.id_da_marca_nivel(l1.id, 0)
-    assert ident in planta.marcas_nivel_itens and planta.marcas_nivel_itens[ident].parentItem() is None
+    assert ident in planta.marcas_nivel_itens and (planta.marcas_nivel_itens[ident].topLevelItem() is planta.marcas_nivel_itens[ident])
     titulo = planta.rotulos[l1.id]
     assert not [f for f in titulo.childItems() if f.data(1) == "nivel"]          # o título não leva o nível
     # automática: 9 mm de papel abaixo do ponto do título, na escala da vista

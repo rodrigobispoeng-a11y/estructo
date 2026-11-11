@@ -1039,3 +1039,33 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   aparece depois (abertura desenhada sobre o título, título movido pelo grip), o comando não é recusado: o título fica
   vermelho e a regra C-08 é erro, que impede o processamento (como a C-04). O exemplo `tools/exemplo_3d.py` tinha o
   título da L6 dentro do shaft; o título foi levado para (7,0; 1,25).
+
+## D-70 — Tipos de eixo e hachura de desnível (hipóteses adotadas, 11/11/2026 09h04–09h12)
+
+- Eixo horizontal e vertical: o grip das pontas só muda o comprimento (anda na direção do eixo); para deslocar o eixo
+  usa-se o Mover. Um eixo horizontal ou vertical girado pelo Rodar passa a valer como inclinado.
+- Hachura de desnível: valores iniciais cinza-claro (nível 254 na tela, 9 nas fôrmas), 55 % de transparência na tela
+  e 50 % nas fôrmas; desnível − (rebaixo) sólido e desnível + cruzado na diagonal, para se distinguirem. Fundação com
+  rebaixo entra quando a fundação for desenhada na planta.
+- Eixos de arquivos antigos (sem `orientacao`) que por acaso estão na horizontal ou na vertical passam a ter o grip
+  restrito à direção deles, como os novos; para mudar a direção, o Rodar. O padrão da hachura só vale, por ora, nas
+  partes de desnível (a coluna fica inativa nas outras).
+- Nível em planta (09h16–09h17): sem texto digitado, mostra a cota da planta mais o desnível do elemento sob o símbolo
+  (viga: −DFS; laje: −rebaixo; a viga vale sobre a laje; fora deles, a cota da planta). O grip do texto grava um
+  segundo ponto, o começo do traço sob o texto; a chamada sai da borda do círculo até ele, e o traço vai para o lado
+  em que o texto foi. Largar o texto sobre o símbolo tira a chamada.
+
+## D-71 — Estilos de anotação (hipóteses adotadas, 11/11/2026 09h20)
+
+- Tipos com estilo: tag, texto com chamada, nota e título da planta (os pedidos). Texto simples, nível, inclinação e
+  nuvem podem entrar depois, pelo mesmo módulo.
+- Os estilos ficam no edifício (vão no template). "Gravar como meu padrão" grava nas configurações do usuário; edifício
+  novo sem template começa com esse padrão; com template, vale o do template.
+- Cor vazia = a cor da layer (esquema de plotagem). O "Padrão" de cada tipo tem os valores que os comandos usavam até
+  hoje e não pode ser excluído nem renomeado.
+- O desenho guarda o nome do estilo e uma cópia dos valores. Mudar o estilo muda os desenhos dele (um Ctrl+Z do
+  modelo); mudar um valor do desenho pelo painel não o solta do estilo, e a próxima mudança do estilo volta a valer.
+- Renomear um estilo leva o nome novo aos desenhos dele; excluir solta os desenhos (ficam com os valores que tinham).
+  Carregar um template nos Dados do edifício troca esquema, DWG e estilos pelos do template. O Ctrl+Z do modelo volta
+  os desenhos; o do estilo fica na pilha das configurações. Pendentes: escolher o estilo de um desenho já existente
+  pelo painel e a cor por desenho no painel.

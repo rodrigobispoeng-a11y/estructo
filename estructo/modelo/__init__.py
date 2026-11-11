@@ -191,6 +191,9 @@ class Edificio:
     # J.14d: configuração do DWG (layer, cor, tipo de linha e espessura por parte), só o que muda em relação às
     # layers da fôrma (estructo.desenho.config_dwg)
     config_dwg: dict = field(default_factory=dict)
+    # pedido de 11/11/2026 09h20: estilos de anotação (tag, chamada, nota, título da planta), só o que difere dos
+    # "Padrão" do programa (estructo.desenho.estilos_anotacao); vão junto no template de edifício
+    estilos_anotacao: dict = field(default_factory=dict)
 
     def fck_do_pavimento(self, pavimento: "Pavimento", pilares: bool = False) -> float:
         proprio = pavimento.fck_pilares if pilares else pavimento.fck
@@ -634,6 +637,9 @@ def _validar(projeto: Projeto) -> list[Problema]:
         from estructo.desenho.config_dwg import validar_sobreposicao as validar_dwg
         p.extend(Problema(ERRO, f"{base}.config_dwg", f"{e.nome}: configuração do DWG: {m}")
                  for m in validar_dwg(getattr(e, "config_dwg", {})))
+        from estructo.desenho.estilos_anotacao import validar as validar_estilos_anotacao
+        p.extend(Problema(ERRO, f"{base}.estilos_anotacao", f"{e.nome}: estilos de anotação: {m}")
+                 for m in validar_estilos_anotacao(getattr(e, "estilos_anotacao", {})))
         if isinstance(e.vento, Vento):
             p.extend(Problema(ERRO, f"{base}.vento.{campo}", f"{e.nome}: {m}") for campo, m in validar_vento(e.vento))
         else:

@@ -84,7 +84,13 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                      "nivel_vista": ("Nível em vista", "clique o ponto do nível (ponta do triângulo)"),
                      "inclinacao": ("Inclinação", "clique o início e o fim da seta (a ponta indica a descida)"),
                      "nota": ("Nota", "clique o canto de baixo à esquerda da caixa"),
-                     "eixo": ("Eixo", "clique o início e o fim do eixo (o nome segue o último)"),
+                     "eixo": ("Eixo inclinado", "clique o início e o fim do eixo (o nome segue o último); o grip das "
+                              "pontas é livre"),
+                     # pedido de 11/11/2026 09h04: o grip dos eixos horizontal e vertical anda só na direção do eixo
+                     "eixo_horizontal": ("Eixo horizontal", "clique o início e o fim do eixo: o fim fica na mesma altura "
+                                         "(o nome segue o último)"),
+                     "eixo_vertical": ("Eixo vertical", "clique o início e o fim do eixo: o fim fica no mesmo "
+                                       "alinhamento (o nome segue o último)"),
                      "nivel_laje": ("Nível da laje", "clique dentro da laje onde vai a marca de nível"),
                      "furo_viga": ("Furo em viga", "clique na viga, no centro do furo"),
                      "dividir_viga": ("Dividir viga", "clique na viga, no ponto do corte"),
@@ -1992,6 +1998,66 @@ class JanelaPrincipal(QMainWindow):
         self.statusBar().showMessage("Cota paramétrica " + ("ligada: as cotas novas acompanham pilares e vigas"
                                                             if self.cota_parametrica else "desligada"), 4000)
 
+    def estilos_anotacao(self, edificio=None):
+        """Os estilos de anotação do edifício (o de trabalho, se não vier outro); gravação inválida: os Padrão."""
+        from estructo.desenho import estilos_anotacao as ea
+        e = edificio if edificio is not None else (self._edificio_de_trabalho() if self.projeto is not None else None)
+        try:
+            return ea.ler(getattr(e, "estilos_anotacao", None) or {})
+        except ea.EstilosAnotacaoInvalidos:
+            return ea.ler({})
+
+    def padrao_estilos_anotacao(self) -> dict:
+        """O padrão do usuário (gravado no programa, fora do projeto); vazio se não houver ou estiver inválido."""
+        from estructo.desenho import estilos_anotacao as ea
+        texto = self.configuracoes.value("estilos_anotacao/texto", "") if hasattr(self, "configuracoes") else ""
+        if not texto:
+            return {}
+        try:
+            return ea.de_texto(str(texto))
+        except ea.EstilosAnotacaoInvalidos:
+            return {}
+
+    def gravar_padrao_estilos_anotacao(self, dados: dict) -> None:
+        from estructo.desenho import estilos_anotacao as ea
+        self.configuracoes.setValue("estilos_anotacao/texto", ea.para_texto(dados))
+        self.configuracoes.sync()
+
+    def editar_estilos_anotacao(self) -> bool:
+        """Pedido de 11/11/2026 09h20: estilos da tag, do texto com chamada, da nota e do título da planta, no
+        edifício (vão no template). O que muda vai pela pilha das configurações; os desenhos de cada estilo acompanham
+        por um comando de domínio (Ctrl+Z do modelo)."""
+        e = self._edificio_de_trabalho() if self.projeto is not None else None
+        if e is None:
+            self.statusBar().showMessage("Abra um edifício para editar os estilos de anotação", 5000)
+            return False
+        from estructo_ui.janelas.estilos_anotacao import JanelaEstilosAnotacao
+        janela = JanelaEstilosAnotacao(e.estilos_anotacao, self.padrao_estilos_anotacao(), self)
+        janela.padraoGravado.connect(self.gravar_padrao_estilos_anotacao)
+        if not self.executar_janela_estilos(janela) or not janela.alterado():
+            return False
+        return self.aplicar_estilos_anotacao(e, janela.dados(), janela.renomeados)
+
+    def executar_janela_estilos(self, janela) -> bool:
+        """Gancho dos testes."""
+        return bool(janela.exec())
+
+    def aplicar_estilos_anotacao(self, edificio, dados: dict, renomeados: dict | None = None) -> bool:
+        from estructo.desenho import estilos_anotacao as ea
+        from estructo.modelo import comandos as cm
+        from estructo_ui.janelas.estilos_anotacao import SubstituirEstilosAnotacao
+        self._configurar(SubstituirEstilosAnotacao(self.projeto, edificio, dados))
+        mudancas = ea.desenhos_a_atualizar(edificio, ea.ler(dados), renomeados or {})
+        if mudancas:
+            dif = cm.Diferenca("Desenhos seguem os estilos de anotação", edificio.id, alterados=tuple(
+                a for ident, campos in mudancas.items() for a in cm.alterar(edificio, ident, **campos).alterados))
+            self._executar_dominio(dif)
+        for planta in self._plantas():
+            planta.redesenhar()
+        self.statusBar().showMessage(f"Estilos de anotação de {edificio.nome} alterados"
+                                     + (f"; {len(mudancas)} desenho(s) atualizado(s)" if mudancas else ""), 4000)
+        return True
+
     def editar_estilo_cota(self) -> None:
         """Estilo de cota (pedido de 11/11/2026 00h31): texto, cor, símbolo, unidade e precisão; fica no projeto."""
         if self.projeto is None:
@@ -2732,7 +2798,9 @@ class JanelaPrincipal(QMainWindow):
         """Texto (várias linhas), ponta da chamada e, na tag, a forma (gancho dos testes); cancelado: None."""
         from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QFormLayout, QPlainTextEdit
         from estructo.modelo import elementos as el
-        anterior = getattr(self, "_ultima_chamada", {})
+        anterior = dict(getattr(self, "_ultima_chamada", {}))
+        estilo = self.estilos_anotacao().atual(tipo)       # pedido de 11/11/2026 09h20: a ponta e a forma do estilo
+        anterior.update(terminacao=estilo.terminacao, forma_tag=estilo.forma_tag)
         dialogo = QDialog(self)
         dialogo.setWindowTitle("Tag" if tipo == "Tag" else "Texto com chamada")
         forma = QFormLayout(dialogo)
@@ -2847,7 +2915,14 @@ class JanelaPrincipal(QMainWindow):
             nome = proximo_nome(e.eixos[-1].nome) if e.eixos else "1"
             while nome in usados:
                 nome = proximo_nome(nome)
-            return self._executar_dominio(cm.criar(e, Eixo(nome, pontos=[tuple(q) for q in pontos])))
+            (x0, y0), (x1, y1) = (tuple(q) for q in pontos[:2])
+            if estilo == "Horizontal":                    # pedido de 11/11/2026 09h04
+                y1 = y0
+            elif estilo == "Vertical":
+                x1 = x0
+            orientacao = estilo if estilo in ("Horizontal", "Vertical", "Inclinado") else ""
+            return self._executar_dominio(cm.criar(e, Eixo(nome, pontos=[(x0, y0), (x1, y1)],
+                                                           orientacao=orientacao)))
         pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
         if pav is None:
             return False
@@ -2866,8 +2941,7 @@ class JanelaPrincipal(QMainWindow):
             texto = self.perguntar_texto("Título da planta", f"PLANTA DE FÔRMAS DO PAVIMENTO {pav.nome.upper()}")
             if texto is None:
                 return False
-            from estructo.modelo.elementos import ALTURA_TITULO_MM
-            campos.update(texto=texto, altura_texto=ALTURA_TITULO_MM)
+            campos["texto"] = texto                             # a altura (8 mm no Padrão) vem do estilo
         elif tipo == "Nuvem":                                    # pedido de 05h00: o número da revisão no meio
             texto = self.perguntar_revisao()
             if texto is None:
@@ -2901,6 +2975,9 @@ class JanelaPrincipal(QMainWindow):
                     planta.cadeia_cota_id = uuid.uuid4().hex
                 campos["cadeia"] = planta.cadeia_cota_id
             estilo = "planta"
+        from estructo.desenho import estilos_anotacao as ea
+        if tipo in ea.TIPOS:                                    # pedido de 11/11/2026 09h20: o estilo em uso
+            campos = {**ea.campos_para_desenho(self.estilos_anotacao(e), tipo), **campos}
         prefixo = PREFIXO_DESENHO[tipo]
         usados = {d.nome for d in pav.desenhos}
         n = 1
@@ -3813,6 +3890,7 @@ class JanelaPrincipal(QMainWindow):
         while f"Edifício {n}" in nomes:
             n += 1
         novo = edificio_padrao(self.projeto, f"Edifício {n}")
+        novo.estilos_anotacao = self.padrao_estilos_anotacao()   # pedido de 11/11/2026 09h20: o padrão do usuário
         janela = JanelaEdificio(novo, self, self.projeto)
         template = escolha.template_escolhido()
         if template and janela.carregar_template(template):
@@ -4266,6 +4344,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("vigas.inverter", self.inverter_vigas)                      # J.15h
         r.definir_acao("vigas.unir", self.unir_vigas)                              # J.15j
         r.definir_acao("desenho.estilo_cota", self.editar_estilo_cota)
+        r.definir_acao("desenho.estilos_anotacao", self.editar_estilos_anotacao)
         r.definir_acao("projeto.esquema_plotagem", self.editar_esquema_plotagem)  # J.14c
         r.definir_acao("projeto.config_dwg", self.editar_config_dwg)              # J.14d
         r.definir_acao("desenho.malha_eixos", self.malha_de_eixos)                 # J.3i

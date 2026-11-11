@@ -95,8 +95,17 @@ class Figura:
     @property
     def hachura_clara(self) -> bool:
         """Hachura cinza-claro (pedido de 09/11/2026, como a hachura de desnível do TQS): viga com desnível e pilar
-        com variação de seção (na seção de baixo). Liga e desliga pelo modelo de vista."""
-        return (self.tipo == "Viga" and self.desnivel is not None) or (self.tipo == "Pilar" and bool(self.contorno_abaixo))
+        com variação de seção (na seção de baixo). Liga e desliga pelo modelo de vista. Desde 11/11/2026 09h10 a laje
+        com rebaixo (ou desnível) também; a cor, a opacidade e o padrão do desnível vêm do esquema de plotagem."""
+        return ((self.tipo in ("Viga", "Laje") and self.desnivel is not None)
+                or (self.tipo == "Pilar" and bool(self.contorno_abaixo)))
+
+    @property
+    def parte_do_desnivel(self) -> str:
+        """Parte do esquema da hachura de desnível: "desnivel_negativo" (rebaixo) ou "desnivel_positivo"; "" sem."""
+        if self.tipo not in ("Viga", "Laje") or self.desnivel is None:
+            return ""
+        return "desnivel_negativo" if self.desnivel < 0 else "desnivel_positivo"
 
 
 def _cm(valor: float) -> str:
@@ -939,6 +948,9 @@ ESCALA_VISTA_PADRAO = 50.0     # 1:50, a usual das fôrmas (hipótese D-32; a fo
 # títulos de eixo 4,0.
 # marca de nível automática da laje (10/11/2026): este tanto de papel abaixo do ponto do título
 MARCA_NIVEL_ABAIXO_MM = 9.0
+# pedido de 11/11/2026 09h22: com desnível, a marca automática fica este tanto abaixo do círculo (cabe o texto do nível,
+# 2,5 mm, em cima do traço, com 1 mm de folga)
+MARCA_NIVEL_FOLGA_CIRCULO_MM = 6.0
 SUFIXO_DIMENSAO = "#dim"                    # grip da dimensão: "<id do elemento>#dim" (10/11/2026)
 
 

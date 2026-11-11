@@ -156,6 +156,8 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
     depois = copy.deepcopy(obj)
     for nome, valor in campos.items():
         setattr(depois, nome, copy.deepcopy(valor))
+    if tipo == "DesenhoPlanta" and depois.tipo == "Nível" and depois.estilo != "planta" and len(depois.pontos) > 1:
+        depois.pontos = depois.pontos[:1]               # nível em vista não tem chamada (pedido de 11/11/2026 09h16)
     if tipo == "Pilar" and {"nasce_pavimento_id", "morre_pavimento_id"} & set(campos):
         el.sincronizar_lances(edificio, depois)
     return Diferenca(f"Alterar {obj.nome}", edificio.id,
@@ -306,18 +308,43 @@ def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = 
         _mover_ponto_da_cota(edificio, pav_id, obj, depois, indice, (px, py))
     elif tipo == "DesenhoPlanta" and obj.tipo == "Texto":
         _grip_do_texto(obj, depois, indice, (px, py), referencia)
+    elif tipo == "DesenhoPlanta" and obj.tipo == "Nível" and obj.estilo == "planta":
+        # pedido de 11/11/2026 09h16: grip 0 no símbolo; grip 1 no texto, que arrastado cria a linha de chamada (o
+        # texto volta para junto do símbolo quando o grip é largado sobre ele)
+        if indice == 0:
+            depois.pontos[0] = (px, py)
+            if len(obj.pontos) > 1 and math.dist(obj.pontos[1], (px, py)) <= pg.TOL:
+                depois.pontos = [(px, py)]                  # símbolo largado no texto: sem chamada
+        elif indice == 1:
+            perto = math.dist(obj.pontos[0], (px, py)) <= pg.TOL
+            depois.pontos = [tuple(obj.pontos[0])] if perto else [tuple(obj.pontos[0]), (px, py)]
+        else:
+            raise ComandoRecusado("vértice inexistente")
     elif tipo == "Eixo" or (tipo == "DesenhoPlanta" and obj.tipo in el.DESENHOS_COM_GRIP):
         # pedidos de 10/11/2026: os dois pontos da seta de inclinação (04h59) e as pontas do eixo de locação (05h11)
         # são grips
         if not 0 <= indice < len(obj.pontos):
             raise ComandoRecusado("vértice inexistente")
+        if tipo == "Eixo":                              # pedido de 11/11/2026 09h04: o grip anda só na direção do eixo
+            px, py = ponto_do_grip_do_eixo(obj, indice, (px, py))
         depois.pontos[indice] = (px, py)
         if math.dist(depois.pontos[0], depois.pontos[-1]) <= pg.TOL:
             raise ComandoRecusado("o desenho ou o eixo ficaria sem comprimento")
     else:
-        raise ComandoRecusado("só pilar, viga, eixo, cota, texto, seta, nuvem, chamada e tag têm vértices para arrastar")
+        raise ComandoRecusado("só pilar, viga, eixo, cota, texto, nível, seta, nuvem, chamada e tag têm vértices para arrastar")
     return Diferenca(f"Mover vértice de {obj.nome or obj.tipo}", edificio.id,
                      alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
+
+
+def ponto_do_grip_do_eixo(eixo, indice: int, ponto) -> tuple[float, float]:
+    """Pedido de 11/11/2026 09h04: no eixo horizontal a ponta só anda em x; no vertical, só em y; o inclinado é livre."""
+    ori = el.orientacao_do_eixo(eixo)
+    x0, y0 = eixo.pontos[indice]
+    if ori == "Horizontal":
+        return (float(ponto[0]), float(y0))
+    if ori == "Vertical":
+        return (float(x0), float(ponto[1]))
+    return (float(ponto[0]), float(ponto[1]))
 
 
 def _transladar(obj: Any, dx: float, dy: float) -> None:

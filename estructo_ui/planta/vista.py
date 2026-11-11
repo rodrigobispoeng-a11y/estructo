@@ -44,7 +44,9 @@ COMANDOS_QUE_CONCLUEM = ("viga", "bordo", "abertura", "linha", "polilinha", "pil
 # J.3h: comandos que gravam desenho (texto e símbolos) na planta → (tipo do DesenhoPlanta, estilo, cliques)
 COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "planta", 1),
                      "nivel_vista": ("Nível", "vista", 1), "inclinacao": ("Inclinação", "planta", 2),
-                     "nota": ("Nota", "planta", 1), "eixo": ("Eixo", "", 2),
+                     "nota": ("Nota", "planta", 1), "eixo": ("Eixo", "Inclinado", 2),
+                     # pedido de 11/11/2026 09h04: três tipos de eixo; o estilo é a orientação
+                     "eixo_horizontal": ("Eixo", "Horizontal", 2), "eixo_vertical": ("Eixo", "Vertical", 2),
                      "nivel_laje": ("NivelLaje", "", 1),       # 10/11/2026: marca de nível da laje no clique
                      # pedidos de 10/11/2026 04h59 a 05h01
                      "titulo_planta": ("Título", "planta", 1), "nuvem": ("Nuvem", "planta", 2),
@@ -88,6 +90,11 @@ MARGEM_CENA = 1.0e5          # m em volta do desenho: no zoom mínimo a cena ain
 ESCALA_MIN, ESCALA_MAX = 0.5, 20000.0      # px por metro
 Z = {"Laje": 0, "Abertura": 1, "Bordo": 1.5, "Viga": 2, "Pilar": 3}
 Z_VIZINHO, Z_ROTULO, Z_MARCADOR = -10, 5, 10
+# padrão da hachura do esquema → padrão do Qt (espaçamento em pixels de tela, como a hachura clara)
+ESTILOS_HACHURA = {"Sólida": Qt.BrushStyle.SolidPattern, "Diagonal": Qt.BrushStyle.BDiagPattern,
+                   "Diagonal invertida": Qt.BrushStyle.FDiagPattern, "Cruzada": Qt.BrushStyle.CrossPattern,
+                   "Cruzada diagonal": Qt.BrushStyle.DiagCrossPattern, "Horizontal": Qt.BrushStyle.HorPattern,
+                   "Vertical": Qt.BrushStyle.VerPattern, "Pontilhada": Qt.BrushStyle.Dense6Pattern}
 
 # Cores da planta (claro, escuro): contorno e preenchimento por tipo; vizinhos só com contorno claro.
 _CORES = {
@@ -240,6 +247,13 @@ ITENS_DO_CORTE = ("corte", "interrupcao", "escopo_corte", "linha_corte", "titulo
                   "seta_corte")
 
 
+def _pai_do_item(item):
+    """O item pai, ou None. Não chama parentItem() num item de topo: no PySide 6.12 essa chamada passa a posse do item
+    de topo para o Python, e o item some da cena quando o objeto Python é coletado (o eixo da viga sumia depois do
+    brilho de seleção passar por ele, pedido de 11/11/2026 08h59)."""
+    return None if item.topLevelItem() is item else item.parentItem()
+
+
 def _ident_do_item(item) -> str:
     """ID que o clique escolhe num item da planta: o elemento do pavimento ativo ou o corte (J.1h); "" se nenhum.
     A laje sem contorno (J.3c) se escolhe pelo título (dado 4 no título e nos textos dele)."""
@@ -247,12 +261,28 @@ def _ident_do_item(item) -> str:
     while dono is not None:
         if dono.data(4):
             return dono.data(4)
-        dono = dono.parentItem()
+        dono = _pai_do_item(dono)
     if item.data(1) == "ativo" and item.data(0):
         return item.data(0)
     if item.data(1) in ITENS_DO_CORTE and item.data(2):
         return item.data(2)
     return ""
+
+# marca de nível (círculo com cruz, traço e o nível em cima), em unidades locais da anotação; pedido de 11/11/2026
+# 08h59: o texto encosta no círculo e o traço acaba logo depois do texto
+TEXTO_NIVEL_X = 7.0           # início do texto: raio do círculo (5) + 2
+FOLGA_TRACO_NIVEL = 3.0       # o traço passa 3 unidades do fim do texto
+
+
+def _simbolo_de_nivel(cx: float, cy: float, largura_texto: float) -> QPainterPath:
+    simbolo = QPainterPath()
+    simbolo.addEllipse(QPointF(cx, cy), 5, 5)
+    simbolo.moveTo(cx - 8, cy)
+    simbolo.lineTo(cx + TEXTO_NIVEL_X + largura_texto + FOLGA_TRACO_NIVEL, cy)
+    simbolo.moveTo(cx, cy - 9)
+    simbolo.lineTo(cx, cy + 9)
+    return simbolo
+
 
 class _ItemFigura(QGraphicsPathItem):
     """Figura de um elemento. A forma do clique é só a área dos anéis: o padrão do Qt soma a largura da caneta em
@@ -794,6 +824,13 @@ class VistaPlanta(QWidget):
         if not p.visivel or not p.hachura_nivel or p.hachura_transparencia >= 100:
             return "#00000000"
         return self._cor_do_nivel(p.hachura_nivel, p.hachura_transparencia)
+
+    def pincel_do_desnivel(self, f) -> QBrush:
+        """Hachura de desnível da laje ou da viga pelo esquema (pedidos de 11/11/2026 09h10 e 09h12): cor, opacidade e
+        padrão da parte "desnivel_negativo" (rebaixo) ou "desnivel_positivo" no estado da vista."""
+        p = self.parte(f.tipo, f.parte_do_desnivel)
+        cor = QColor(self.fundo_parte(f.tipo, f.parte_do_desnivel))
+        return QBrush(cor, ESTILOS_HACHURA.get(p.hachura_padrao, Qt.BrushStyle.SolidPattern))
 
     def caneta_parte(self, objeto: str, parte: str, cor: QColor | None = None, minimo_px: float = 0.0) -> QPen:
         """Caneta da parte: cor do nível, estilo de linha com o traço em mm de papel e espessura. Na tela, espessura
@@ -1355,12 +1392,14 @@ class VistaPlanta(QWidget):
             itens.append(abaixo)
         if f.hachura_clara and self.hachuras_ligadas:
             # padrão do Qt em pixels de tela: o espaçamento não muda com o zoom (como no TQS)
-            # pilar: a faixa entre as duas seções (par-ímpar), visível se a de baixo for maior ou menor que a de cima
-            regiao = _aneis(pl.Figura(f.elemento_id, "Pilar", "", f.contornos + (f.contorno_abaixo,))) \
+            # pilar com variação de seção: só a parte da seção de cima fora da de baixo; o trecho da de baixo que morre
+            # aqui fica cinza sólido, como o pilar que morre (pedido de 11/11/2026 09h07), sem a hachura inclinada
+            regiao = _aneis(f).subtracted(_aneis(pl.Figura(f.elemento_id, "Pilar", "", (f.contorno_abaixo,)))) \
                 if f.contorno_abaixo else _aneis(f)
             hachura = QGraphicsPathItem(regiao, item)
             hachura.setPen(Qt.PenStyle.NoPen)
-            hachura.setBrush(QBrush(QColor(cores["hachura_clara"]), Qt.BrushStyle.BDiagPattern))
+            hachura.setBrush(self.pincel_do_desnivel(f) if f.parte_do_desnivel else
+                             QBrush(QColor(cores["hachura_clara"]), Qt.BrushStyle.BDiagPattern))
             hachura.setData(1, "hachura_clara")
             itens.append(hachura)
         detalhes = _detalhes(f)
@@ -1452,7 +1491,16 @@ class VistaPlanta(QWidget):
         if f.marcas_nivel is not None:
             return tuple(f.marcas_nivel)
         x, y = f.posicao_rotulo
-        return ((x, y - pl.altura_no_modelo(pl.MARCA_NIVEL_ABAIXO_MM, self.escala_vista)),)
+        y -= pl.altura_no_modelo(pl.MARCA_NIVEL_ABAIXO_MM, self.escala_vista)
+        titulo = self.rotulos.get(f.elemento_id) if f.desnivel is not None else None
+        circulo = next((c for c in titulo.childItems() if c.data(1) == "circulo_desnivel"), None) \
+            if titulo is not None and titulo.scene() is not None else None
+        if circulo is not None:
+            # pedido de 11/11/2026 09h22: com DFS (rebaixo), o círculo do desnível fica embaixo do h; a marca automática
+            # desce para baixo dele (o texto do nível vai em cima do traço)
+            embaixo = circulo.sceneBoundingRect().top()
+            y = min(y, embaixo - pl.altura_no_modelo(pl.MARCA_NIVEL_FOLGA_CIRCULO_MM, self.escala_vista))
+        return ((x, y),)
 
     def _marcas_nivel(self, f: pl.Figura, fonte: QFont) -> None:
         """Marca de nível do topo da laje (círculo com cruz, traço e o nível em cima), independente do título
@@ -1461,13 +1509,7 @@ class VistaPlanta(QWidget):
         fonte_nivel = QFont(fonte)
         fonte_nivel.setPointSizeF(fonte.pointSizeF() * pl.ALTURAS_TEXTO_MM["nivel"] / pl.ALTURA_TEXTO_MM)
         for k, pos in enumerate(self.posicoes_marcas_nivel(f)):
-            simbolo = QPainterPath()
-            simbolo.addEllipse(QPointF(0, 0), 5, 5)
-            simbolo.moveTo(-8, 0)
-            simbolo.lineTo(68, 0)
-            simbolo.moveTo(0, -9)
-            simbolo.lineTo(0, 9)
-            marca = QGraphicsPathItem(simbolo)
+            marca = QGraphicsPathItem()
             marca.setPen(QPen(QColor(cores["nivel"]), 1.0))
             marca.setBrush(Qt.BrushStyle.NoBrush)
             marca.setZValue(Z_ROTULO)
@@ -1477,8 +1519,9 @@ class VistaPlanta(QWidget):
             texto = QGraphicsSimpleTextItem(self._nivel(f.nivel), marca)
             texto.setFont(fonte_nivel)
             texto.setBrush(QColor(cores["titulo"]))
-            texto.setPos(12, -texto.boundingRect().height() - 1)
+            texto.setPos(TEXTO_NIVEL_X, -texto.boundingRect().height() - 1)
             texto.setData(1, "nivel")
+            marca.setPath(_simbolo_de_nivel(0.0, 0.0, texto.boundingRect().width()))
             self._anotacao(marca, pl.ALTURAS_TEXTO_MM["nivel"], fonte_nivel)
             marca.setPos(*pos)
             self.cena.addItem(marca)
@@ -1531,21 +1574,15 @@ class VistaPlanta(QWidget):
             if f.nivel is not None and f.tipo != "Laje":   # laje: marcas de nível próprias (10/11/2026)
                 y += 10
                 cx = lt / 2                             # centrado sob o título (Eng. Rodrigo, 09/11/2026)
-                simbolo = QPainterPath()
-                simbolo.addEllipse(QPointF(cx, y), 5, 5)
-                simbolo.moveTo(cx - 8, y)
-                simbolo.lineTo(cx + 68, y)
-                simbolo.moveTo(cx, y - 9)
-                simbolo.lineTo(cx, y + 9)
-                marca = QGraphicsPathItem(simbolo, titulo)
-                marca.setPen(QPen(QColor(cores["nivel"]), 1.0))
-                marca.setData(1, "simbolo_nivel")
                 texto_nivel = QGraphicsSimpleTextItem(self._nivel(f.nivel), titulo)
                 fonte_nivel = QFont(fonte)
                 fonte_nivel.setPointSizeF(fonte.pointSizeF() * pl.ALTURAS_TEXTO_MM["nivel"] / pl.ALTURA_TEXTO_MM)
                 texto_nivel.setFont(fonte_nivel)
                 texto_nivel.setBrush(QColor(cores["titulo"]))
-                texto_nivel.setPos(cx + 12, y - texto_nivel.boundingRect().height() - 1)
+                texto_nivel.setPos(cx + TEXTO_NIVEL_X, y - texto_nivel.boundingRect().height() - 1)
+                marca = QGraphicsPathItem(_simbolo_de_nivel(cx, y, texto_nivel.boundingRect().width()), titulo)
+                marca.setPen(QPen(QColor(cores["nivel"]), 1.0))
+                marca.setData(1, "simbolo_nivel")
                 texto_nivel.setData(1, "nivel")
         if f.tipo == "Viga":
             dx = 0.0 if f.ancora_rotulo == "inicio" else -largura
@@ -2148,6 +2185,10 @@ class VistaPlanta(QWidget):
         if texto is not None:                            # J.15m: inserção, giro (inferior direito) e escala
             caixa = self.caixa_do_texto(texto)
             return (ident, caixa[:3]) if caixa is not None else None
+        nivel = next((d for d in getattr(pav, "desenhos", ()) if d.id == ident and d.tipo == "Nível"
+                      and d.estilo == "planta" and d.pontos), None)
+        if nivel is not None:                            # pedido de 11/11/2026 09h16: símbolo e texto (chamada)
+            return ident, [tuple(nivel.pontos[0]), self.ponto_do_texto_do_nivel(nivel)]
         seta = next((d for d in getattr(pav, "desenhos", ()) if d.id == ident and d.tipo in DESENHOS_COM_GRIP), None)
         if seta is not None:                             # pedido de 10/11/2026 04h59: início e ponta da seta (e chamadas)
             return ident, [tuple(p) for p in seta.pontos]
@@ -2211,6 +2252,7 @@ class VistaPlanta(QWidget):
 
     def _previa_do_grip(self, ident: str, k: int, vertices, ponto) -> None:
         """Prévia do grip arrastado (ou do grip escolhido no clique-clique, J.15n) até `ponto`."""
+        ponto = self._restringir_grip(ident, k, ponto)
         if ident.startswith("linha:"):                    # J.15n: a linha nova e as cotas dinâmicas
             a, b = self._linha_movida(vertices, k, ponto)
             caminho = QPainterPath()
@@ -2264,6 +2306,15 @@ class VistaPlanta(QWidget):
             return a, tuple(ponto)
         dx, dy = ponto[0] - vertices[2][0], ponto[1] - vertices[2][1]
         return (a[0] + dx, a[1] + dy), (b[0] + dx, b[1] + dy)
+
+    def _restringir_grip(self, ident: str, k: int, ponto):
+        """Pedido de 11/11/2026 09h04: o grip do eixo horizontal anda só em x; o do vertical, só em y (a mesma regra do
+        comando de domínio, para a prévia mostrar onde a ponta vai parar)."""
+        eixo = next((x for x in getattr(self.edificio, "eixos", None) or () if x.id == ident), None)
+        if eixo is None or not 0 <= k < len(eixo.pontos):
+            return ponto
+        from estructo.modelo.comandos import ponto_do_grip_do_eixo
+        return ponto_do_grip_do_eixo(eixo, k, ponto)
 
     def _aplicar_grip(self, ident: str, k: int, vertices, ponto) -> None:
         """Fim do grip: no modelo pela janela (Ctrl+Z desfaz); na linha de construção, aqui mesmo (ela é temporária)."""
@@ -2511,7 +2562,7 @@ class VistaPlanta(QWidget):
     def marcador_em(self, pos):
         """Marcador da consistência no pixel (ou None)."""
         for item in self.canvas.items(round(pos.x()), round(pos.y())):
-            dono = item.parentItem() or item
+            dono = _pai_do_item(item) or item
             if dono.data(1) == "marcador":
                 return next((m for m in self.marcadores_consistencia if m.chave == dono.data(8)), None)
         return None
@@ -2608,6 +2659,13 @@ class VistaPlanta(QWidget):
         cursor = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
         if self.comando in ("viga_viga", "ajustar_face"):   # J.15l3: escolhem a parte pelo cursor, sem snap
             return cursor, None
+        if self.comando in ("eixo_horizontal", "eixo_vertical") and self.cliques_forma:
+            ponto, snap = self._resolver_sem_restricao(pos, cursor)     # 09h04: o fim fica na direção do eixo
+            x0, y0 = self.cliques_forma[0]
+            return ((ponto[0], y0) if self.comando == "eixo_horizontal" else (x0, ponto[1])), snap
+        return self._resolver_sem_restricao(pos, cursor)
+
+    def _resolver_sem_restricao(self, pos, cursor):
         if self.comando == "viga":                      # PLA-46: captura magnética no pilar, pelo critério
             ima = pl.captura_no_pilar(self.figuras, cursor, RAIO_IMA_PX / self._escala,
                                       (self._opcoes_lancamento().get("captura") or "Vértice"))
@@ -2763,10 +2821,27 @@ class VistaPlanta(QWidget):
             for anel in (*figura.contornos, *figura.furos):
                 caminho.addPolygon(QPolygonF([QPointF(*p) for p in anel]))
                 caminho.closeSubpath()
+            # pedido de 11/11/2026 09h05: o brilho contorna o que fica por cima (a laje, as vigas e os pilares; a viga,
+            # os pilares): não pinta a seção deles
+            por_cima = ("Viga", "Pilar") if figura.tipo == "Laje" else ("Pilar",)
+            recorte = QPainterPath()
+            for f in self.figuras:
+                if f.camada == "ativo" and f.tipo in por_cima and f.elemento_id != ident:
+                    for anel in f.contornos:            # a viga cortada nos pilares tem vários trechos
+                        secao = QPainterPath()
+                        secao.addPolygon(QPolygonF([QPointF(*p) for p in anel]))
+                        secao.closeSubpath()
+                        if secao.boundingRect().intersects(caminho.boundingRect()):
+                            recorte = recorte.united(secao)     # união: anéis em sentidos opostos não se anulam
+            if not recorte.isEmpty():
+                caminho = caminho.subtracted(recorte)
         cor = QColor("#FFFFFF" if self.fundo_e_escuro() else CORES.petroleo)
         cor.setAlpha(ALFA_BRILHO)
         self.brilho.setBrush(QBrush(cor))
         self.brilho.setPath(caminho)
+        # logo acima do preenchimento do próprio elemento e abaixo do que vem depois dele (eixo das vigas, vigas sobre a
+        # laje, pilares sobre a viga): o brilho não apaga as linhas por onde passa (pedido de 11/11/2026 08h59)
+        self.brilho.setZValue(Z[figura.tipo] + 0.25)
         self.brilho.setVisible(True)
         self.brilho_id = ident
 
@@ -2893,6 +2968,7 @@ class VistaPlanta(QWidget):
         cor.setAlpha(min(255, ALFA_BRILHO * 2))
         self.brilho.setBrush(QBrush(cor))
         self.brilho.setPath(caminho)
+        self.brilho.setZValue(Z_ROTULO - 0.6)          # a parte do comando fica por cima de tudo
         self.brilho.setVisible(True)
 
     def _circulo_desnivel(self, pai, desnivel: float, fonte: QFont, x: float, y_centro: float) -> float:
@@ -3670,6 +3746,27 @@ class VistaPlanta(QWidget):
             texto = texto.rstrip("0").rstrip(",")
         return f"i = {texto}%"
 
+    def desnivel_no_ponto(self, ponto) -> float:
+        """Desnível do topo do elemento sob o ponto, em relação à cota da planta (pedido de 11/11/2026 09h17: o nível
+        em planta acompanha o DFS da viga e o rebaixo da laje). A viga vale sobre a laje, como no desenho; fora de
+        viga e laje, 0."""
+        p = (float(ponto[0]), float(ponto[1]))
+        for tipo in ("Viga", "Laje"):
+            for f in self.figuras:
+                if (f.tipo == tipo and f.camada == "ativo"
+                        and any(len(c) >= 3 and pg_ponto_no_poligono(p, c) != pg_FORA for c in f.contornos)):
+                    return f.desnivel or 0.0
+        return 0.0
+
+    def ponto_do_texto_do_nivel(self, d) -> tuple[float, float]:
+        """Grip do texto do nível em planta: o começo do traço sob o texto (o segundo ponto) ou, sem chamada, o
+        começo do texto junto do símbolo."""
+        if len(d.pontos) >= 2:
+            return tuple(d.pontos[1])
+        x, y = d.pontos[0]
+        sm = SIMBOLO_NIVEL_PLANTA_MM
+        return (x + pl.altura_no_modelo(sm["raio"] + sm["folga"], self.escala_vista), y)
+
     def texto_do_nivel(self, d) -> str:
         """O texto do nível: o digitado ou, vazio, a cota da planta (planta: "+3,00"; vista: "N: +3,00m")."""
         if d.texto:
@@ -3678,12 +3775,13 @@ class VistaPlanta(QWidget):
         cota = inst[0].cota if inst else 0.0
         if d.estilo == "vista":
             return self._texto_nivel_corte(cota)
+        cota += self.desnivel_no_ponto(d.pontos[0]) if d.pontos else 0.0
         return f"{'+' if cota >= -5e-4 else ''}{self._formatar(cota)}".replace("+-", "-")
 
     def _desenhar_desenhos(self) -> None:
         self.itens_desenho: dict[str, list] = {}
         mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)     # noqa: E731 (mm de papel)
-        cor = QColor(self.cores["titulo"])
+        cor_layer = QColor(self.cores["titulo"])
         desenhos = self._desenhos_do_pavimento()
         from estructo.desenho.cotas import TIPOS_COTA
         mapa = self.mapa_de_ancoras() if any(getattr(d, "ancoras", None) for d in desenhos) else {}
@@ -3698,6 +3796,9 @@ class VistaPlanta(QWidget):
             raiz = QGraphicsPathItem()
             raiz.setData(4, d.id)                                    # o clique escolhe o desenho (_ident_do_item)
             raiz.setData(1, "desenho")
+            cor = QColor(d.cor) if getattr(d, "cor", "") else cor_layer   # pedido de 11/11/2026 09h20
+            if getattr(d, "cor", ""):
+                raiz.setData(6, d.cor)                               # a seleção volta para esta cor
             raiz.setZValue(Z_ROTULO)
             caneta = QPen(cor, 1.0)
             caneta.setCosmetic(True)
@@ -3710,9 +3811,9 @@ class VistaPlanta(QWidget):
                 t.setBrush(cor)
                 bw, bh = t.boundingRect().width(), t.boundingRect().height()
                 dx = {"baixo-esquerda": 0.0, "centro-baixo": -bw / 2, "centro-cima": -bw / 2, "meio-esquerda": 0.0,
-                      "cima-esquerda": 0.0, "centro": -bw / 2, "meio-direita": -bw}
+                      "cima-esquerda": 0.0, "centro": -bw / 2, "meio-direita": -bw, "baixo-direita": -bw}
                 dy = {"baixo-esquerda": -bh, "centro-baixo": -bh, "centro-cima": 0.0, "meio-esquerda": -bh / 2,
-                      "cima-esquerda": 0.0, "centro": -bh / 2, "meio-direita": -bh / 2}
+                      "cima-esquerda": 0.0, "centro": -bh / 2, "meio-direita": -bh / 2, "baixo-direita": -bh}
                 t.setTransform(QTransform().rotate(-angulo_graus).translate(dx[ancora], dy[ancora]))
                 self._anotacao(t, altura, t.font())
                 t.setPos(*ponto)
@@ -3760,8 +3861,23 @@ class VistaPlanta(QWidget):
                 quadrantes.setBrush(cor)
                 quadrantes.setData(5, "cheio")
                 itens.append(quadrantes)
-                texto_simples(self.texto_do_nivel(d), (x + r + mm(SIMBOLO_NIVEL_PLANTA_MM["folga"]), y),
-                              SIMBOLO_NIVEL_PLANTA_MM["texto"], ancora="meio-esquerda")
+                if len(d.pontos) >= 2 and math.dist(d.pontos[0], d.pontos[1]) > r:
+                    # pedido de 11/11/2026 09h16: o texto arrastado pelo grip puxa uma linha de chamada do símbolo
+                    # até o começo de um traço horizontal sob o texto
+                    bx, by = d.pontos[1]
+                    lado = 1.0 if bx >= x else -1.0
+                    folga = mm(SIMBOLO_NIVEL_PLANTA_MM["folga"])
+                    t = texto_simples(self.texto_do_nivel(d), (bx + lado * folga, by + folga / 2),
+                                      SIMBOLO_NIVEL_PLANTA_MM["texto"],
+                                      ancora="baixo-esquerda" if lado > 0 else "baixo-direita")
+                    largura = t.mapRectToParent(t.boundingRect()).width()
+                    dist = math.hypot(bx - x, by - y)
+                    caminho.moveTo(x + (bx - x) / dist * r, y + (by - y) / dist * r)
+                    caminho.lineTo(bx, by)
+                    caminho.lineTo(bx + lado * (largura + 2 * folga), by)
+                else:
+                    texto_simples(self.texto_do_nivel(d), (x + r + mm(SIMBOLO_NIVEL_PLANTA_MM["folga"]), y),
+                                  SIMBOLO_NIVEL_PLANTA_MM["texto"], ancora="meio-esquerda")
             elif d.tipo == "Inclinação" and len(d.pontos) == 2:
                 (ax, ay), (bx, by) = d.pontos
                 comp = math.hypot(bx - ax, by - ay)

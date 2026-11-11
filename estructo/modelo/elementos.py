@@ -225,6 +225,28 @@ class Eixo:
     id: str = field(default_factory=_novo_id)
     pontos: list[tuple[float, float]] = field(default_factory=list)   # m: início e fim
     revisao: int = 0
+    # pedido de 11/11/2026 09h04: "Horizontal" e "Vertical" só andam na própria direção pelo grip; "Inclinado" é
+    # livre; "" (arquivos antigos) = pelos pontos
+    orientacao: str = ""
+
+
+ORIENTACOES_EIXO = ("Horizontal", "Vertical", "Inclinado")
+TOL_ORIENTACAO_EIXO = 1e-6     # m: diferença de coordenada que ainda conta como horizontal ou vertical
+
+
+def orientacao_do_eixo(eixo) -> str:
+    """A orientação que vale: a gravada, se os pontos ainda batem com ela (um eixo horizontal girado pelo Rodar vira
+    inclinado); senão a dos pontos."""
+    pontos = list(getattr(eixo, "pontos", []) or [])
+    if len(pontos) != 2:
+        return "Inclinado"
+    (x0, y0), (x1, y1) = pontos
+    pelos_pontos = ("Horizontal" if abs(y1 - y0) <= TOL_ORIENTACAO_EIXO else
+                    "Vertical" if abs(x1 - x0) <= TOL_ORIENTACAO_EIXO else "Inclinado")
+    gravada = getattr(eixo, "orientacao", "") or ""
+    if gravada == "Inclinado" or gravada == pelos_pontos:
+        return gravada
+    return pelos_pontos
 
 
 def construir_eixo(dados: dict[str, Any], construir) -> "Eixo":
@@ -247,6 +269,8 @@ def validar_eixos(edificio, base: str) -> list:
             p.append(Problema(ERRO, f"{b}.pontos", f"Eixo {x.nome}: pontos inválidos."))
         elif math.dist(*x.pontos) <= 1e-9:
             p.append(Problema(ERRO, f"{b}.pontos", f"Eixo {x.nome}: precisa de dois pontos diferentes."))
+        if getattr(x, "orientacao", "") not in ("", *ORIENTACOES_EIXO):
+            p.append(Problema(ERRO, f"{b}.orientacao", f"Eixo {x.nome}: orientação desconhecida ({x.orientacao})."))
     return p
 
 
@@ -266,6 +290,14 @@ ESTILOS_BORDA = ("Contínua", "Tracejada", "Pontilhada", "Traço-ponto", "Sem bo
 TERMINACOES_CHAMADA = ("Seta cheia", "Seta vazada", "Círculo", "Ponto")
 FORMAS_TAG = ("Círculo", "Slot", "Retangular")
 DESENHOS_COM_GRIP = ("Inclinação", "Nuvem", "Chamada", "Tag")   # os dois pontos são grips (pedidos de 10/11/2026)
+
+
+def pontos_aceitos(d) -> tuple[int, ...]:
+    """Quantidades de pontos válidas do desenho. O nível em planta aceita um segundo ponto opcional, o começo do traço
+    sob o texto, que puxa a linha de chamada (pedido de 11/11/2026 09h16)."""
+    if d.tipo == "Nível" and getattr(d, "estilo", "planta") == "planta":
+        return (1, 2)
+    return (PONTOS_DO_DESENHO[d.tipo],)
 ALTURA_TITULO_MM, ALTURA_ESCALA_MM = 8.0, 4.0     # Título da planta: 8 mm e 4 mm impressos (pedido de 04h59)
 
 
@@ -301,6 +333,10 @@ class DesenhoPlanta:
     orientacao: str = ""
     ancoras: list[str] = field(default_factory=list)   # cota paramétrica: "<id>|<vértice>" por ponto medido; "" = solto
     cadeia: str = ""   # J.15g1 (11/11/2026 00h04): elos da mesma cota contínua; o cadeado troca a cadeia inteira
+    # pedido de 11/11/2026 09h20: cor própria ("#RRGGBB"; vazia = a da layer) e o estilo de anotação de onde vieram os
+    # valores (estructo.desenho.estilos_anotacao; vazio = solto)
+    cor: str = ""
+    estilo_anotacao: str = ""
     revisao: int = 0
 
 
@@ -614,7 +650,7 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
     if d.tipo not in TIPOS_DESENHO:
         return [Problema(ERRO, f"{base}.tipo", f"{rotulo}: tipo de desenho desconhecido ({d.tipo}).")]
     p = []
-    if (not isinstance(d.pontos, list) or len(d.pontos) != PONTOS_DO_DESENHO[d.tipo]
+    if (not isinstance(d.pontos, list) or len(d.pontos) not in pontos_aceitos(d)
             or not all(isinstance(q, tuple) and len(q) == 2 and all(_finito(c) for c in q) for q in d.pontos)):
         p.append(Problema(ERRO, f"{base}.pontos", f"{rotulo}: pontos inválidos."))
     elif d.tipo == "Inclinação" and math.dist(*d.pontos) <= 1e-9:
@@ -649,6 +685,11 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
             p.append(Problema(ERRO, f"{base}.{campo}", f"{rotulo}: {campo} deve ser sim ou não."))
     if d.orientacao not in ("", "horizontal", "vertical"):
         p.append(Problema(ERRO, f"{base}.orientacao", f"{rotulo}: orientação desconhecida ({d.orientacao})."))
+    if not (isinstance(d.cor, str) and (d.cor == "" or (len(d.cor) == 7 and d.cor[0] == "#"
+                                                        and all(c in "0123456789abcdefABCDEF" for c in d.cor[1:])))):
+        p.append(Problema(ERRO, f"{base}.cor", f"{rotulo}: cor deve ser #RRGGBB ou vazia (cor da layer)."))
+    if not isinstance(d.estilo_anotacao, str):
+        p.append(Problema(ERRO, f"{base}.estilo_anotacao", f"{rotulo}: estilo de anotação inválido."))
     if not (isinstance(d.ancoras, list) and all(isinstance(a, str) for a in d.ancoras)
             and len(d.ancoras) <= len(d.pontos if isinstance(d.pontos, list) else [])):
         p.append(Problema(ERRO, f"{base}.ancoras", f"{rotulo}: âncoras inválidas."))

@@ -18,7 +18,7 @@ from PySide6.QtCore import Qt
 from estructo.desenho import esquema_plotagem as ep
 
 COLUNAS_PARTES = ("Objeto", "Parte", "Visível", "Nível", "Hachura", "Transparência (%)", "Estilo de linha",
-                  "Espessura (px)")
+                  "Espessura (px)", "Padrão da hachura")
 COLUNAS_CONVERSAO = ("Nível", "Cor na tela", "Cor impressa", "Espessura impressa (mm)")
 
 
@@ -135,9 +135,14 @@ class JanelaEsquemaPlotagem(QDialog):
             espessura = QSpinBox()
             espessura.setRange(*ep.ESPESSURA_TELA_PX)
             t.setCellWidget(i, 7, espessura)
+            padrao = QComboBox()                    # 11/11/2026 09h12: padrão da hachura (o desnível, por exemplo)
+            padrao.addItems(ep.PADROES_HACHURA)
+            t.setCellWidget(i, 8, padrao)
             if tipo == "texto":                     # texto: só visível e nível
-                for w in (hachura, transp, estilo, espessura):
+                for w in (hachura, transp, estilo, espessura, padrao):
                     w.setEnabled(False)
+            elif tipo == "linha" or not parte.startswith("desnivel_"):
+                padrao.setEnabled(False)            # o padrão só vale, por ora, na hachura de desnível (D-70)
         self._carregar_partes()
         t.resizeColumnsToContents()
 
@@ -160,6 +165,7 @@ class JanelaEsquemaPlotagem(QDialog):
             t.cellWidget(i, 5).setValue(p.hachura_transparencia)
             t.cellWidget(i, 6).setCurrentText(p.estilo_linha)
             t.cellWidget(i, 7).setValue(p.espessura_px)
+            t.cellWidget(i, 8).setCurrentText(p.hachura_padrao)
 
     def _ler_partes(self) -> None:
         t = self.tabela_partes
@@ -171,6 +177,7 @@ class JanelaEsquemaPlotagem(QDialog):
             p.hachura_transparencia = t.cellWidget(i, 5).value()
             p.estilo_linha = t.cellWidget(i, 6).currentText()
             p.espessura_px = t.cellWidget(i, 7).value()
+            p.hachura_padrao = t.cellWidget(i, 8).currentText()
 
     def _trocar_estado(self, _indice: int) -> None:
         self._ler_partes()

@@ -6,6 +6,63 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — Pedido de 09h20 (estilos de anotação)
+
+- Desenho › Chamadas › Estilos de anotação (atalho EA): estilos com nome para tag, texto com chamada, nota e título da
+  planta (altura em mm de papel, fonte, negrito, itálico, cor e o que é de cada tipo). Um "em uso" por tipo vale nos
+  desenhos novos (a janela da chamada e da tag já abre com a ponta e a forma do estilo). Mudar um estilo muda os
+  desenhos dele por um comando de domínio.
+- Domínio sem Qt em `estructo/desenho/estilos_anotacao.py` (validação, dicionário mínimo no edifício, arquivo
+  .ESTANOT); `Edificio.estilos_anotacao` (fora da assinatura do modelo); `DesenhoPlanta.cor` e `estilo_anotacao`.
+- Padrão do usuário: "Gravar como meu padrão" nas configurações; edifício novo começa com ele; o template leva os
+  estilos do edifício.
+- Correção achada no caminho: aplicar os Dados do edifício perdia o esquema de plotagem e a configuração do DWG; agora
+  seguem do original (ou do template carregado).
+- Hipóteses em D-71. Testes: `tests/test_estilos_anotacao.py`. Capturas:
+  `docs/capturas/pedido-11-11-estilos-de-anotacao.png`, `docs/capturas/pedido-11-11-nivel-em-planta.png`.
+
+## 11/11/2026 — Pedidos de 09h16–09h22 (nível em planta e marca de nível com DFS)
+
+- Nível em planta: grip no texto (`vertices_do_grip` devolve símbolo e texto); arrastado, grava o segundo ponto
+  (opcional, `elementos.pontos_aceitos`) e desenha a linha de chamada da borda do círculo até o traço horizontal sob o
+  texto, para o lado em que o texto foi (`comandos.mover_vertice`, com Ctrl+Z). Largado sobre o símbolo, volta sem
+  chamada.
+- O nível em planta sem texto digitado acompanha o DFS da viga e o rebaixo da laje sob o símbolo
+  (`PlantaVista.desnivel_no_ponto`).
+- Revisão de 338ce82/27a2988 aprovada; das observações: coluna do padrão da hachura só nas partes de desnível, dois
+  testes sem `parentItem()` em item de topo, eixos antigos restritos registrados em D-70.
+- Marca de nível automática da laje com DFS (09h22): desce para baixo do círculo do desnível
+  (`planta.MARCA_NIVEL_FOLGA_CIRCULO_MM` = 6 mm de papel abaixo do círculo); sem desnível fica onde ficava.
+- Teste: `tests/test_nivel_planta_desnivel.py`. Hipóteses em D-70.
+
+## 11/11/2026 — Pedidos de 09h04–09h12 (tipos de eixo, hachura de desnível)
+
+- Três tipos de eixo (Desenho › Eixos: horizontal, vertical, inclinado; o "Inserir eixo" do Modelo é o inclinado).
+  `Eixo.orientacao` ("" nos arquivos antigos = pelos pontos); `elementos.orientacao_do_eixo` vale a gravada enquanto
+  os pontos baterem com ela (girado pelo Rodar, vira inclinado). O fim do eixo horizontal fica na altura do início e o
+  do vertical no mesmo alinhamento; o grip das pontas anda só na direção do eixo (`comandos.ponto_do_grip_do_eixo`,
+  também na prévia). A malha de eixos sai horizontal e vertical pelos pontos.
+- Hachura de desnível: a laje com rebaixo ganha a hachura (antes só viga e pilar). Partes novas no esquema de
+  plotagem, em Laje e Viga: "Desnível − (rebaixo)" e "Desnível +", com cor, opacidade e padrão (propriedade nova
+  `hachura_padrao`: sólida, diagonal, cruzada...). Padrão: cinza-claro (254 na tela, 9 nas fôrmas), 55 % / 50 %
+  transparente; − sólida, + cruzada diagonal. A janela do esquema ganhou a coluna "Padrão da hachura".
+- Hipóteses em DUVIDAS D-70. Testes: `tests/test_tipos_de_eixo.py`, `tests/test_pedidos_11_11_manha.py`.
+  Capturas: `docs/capturas/pedido-11-11-eixos-e-rebaixo.png`, `docs/capturas/pedido-11-11-rebaixo-na-plotagem.png`.
+- Pendente: fundações com rebaixo, quando a fundação for desenhada na planta (ainda não é).
+
+## 11/11/2026 — Pedidos de 08h59–09h07 (brilho, marca de nível, variação de seção)
+
+- Bug do brilho: `elemento_em` chamava `parentItem()` em itens de topo; no PySide 6.12 isso passa a posse do item ao
+  Python, e o eixo da viga (e outros itens de topo sem referência) sumia da cena na coleta. `_pai_do_item` evita a
+  chamada em item de topo. O brilho fica logo acima do preenchimento do próprio elemento (abaixo dos eixos, das vigas
+  sobre a laje e dos pilares) e contorna as seções que ficam por cima (laje: vigas e pilares; viga: pilares).
+- Marca de nível: o texto começa junto do círculo (7) e o traço acaba 3 unidades depois do texto (antes ia até 68).
+- Pilar com variação de seção: o trecho da seção de baixo que morre no pavimento fica cinza sólido, sem a hachura
+  inclinada (a hachura fica só na parte da seção de cima fora da de baixo).
+- Testes: `tests/test_pedidos_11_11_manha.py`. Capturas: `docs/capturas/pedido-11-11-brilho-e-marca-de-nivel.png`,
+  `docs/capturas/pedido-11-11-brilho-da-laje.png`.
+- Pendente: a linha branca sobre a face da viga no modo de plotagem não se reproduz no edifício-exemplo.
+
 ## 11/11/2026 — J.15p título da laje sobre abertura ou shaft é erro
 
 - Regra C-08 em `estructo/modelo/consistencia_planta.py` (`titulos_sobre_vazio`): título da laje sobre um furo dela

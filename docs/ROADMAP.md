@@ -217,7 +217,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
     (pedido de 02h13). Conferido no EAG V22 em 11/11 02h44: os três grips do texto ficam nesses cantos; o inferior
     direito gira o texto em volta da inserção com o ângulo na tela; o superior direito mostra a caixa do texto
     esticando até o cursor
-  - [ ] J.15n Grips da linha: os das extremidades movem cada ponta; o grip central move a linha inteira, só clicando e
+  - [x] J.15n Grips da linha: os das extremidades movem cada ponta; o grip central move a linha inteira, só clicando e
     arrastando (pedido de 02h14). Conferido no EAG V22 em 11/11 02h43: selecionada, a linha mostra 3 grips
     (pontas e meio); no EAG o grip funciona por clique e clique (meio: "ponto final ou F, F2..F7", a linha inteira
     acompanha; ponta: "Aponte a nova posição", com elástico e cotas dinâmicas DIST/DX/DY/ANG e arco do ângulo).

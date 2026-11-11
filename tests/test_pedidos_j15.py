@@ -909,3 +909,32 @@ def test_grips_do_texto_na_planta(qtbot):
     planta.resolver_ponto = real
     assert planta.digitar("2x")
     assert t.altura_texto == pytest.approx(5.0) and planta._grip_pendente is None
+
+
+def test_grips_da_linha_de_construcao(qtbot):
+    """J.15n, oráculo manual. Linha de (1;1) a (3;1): o clique sobre ela mostra 3 grips, (1;1), (3;1) e o meio (2;1).
+    Arrastar a ponta final a (3;2) → (1;1)-(3;2), com DIST = √(2² + 1²) = 223,6 cm e ANG = atan(1/2) = 26,6°.
+    Clique-clique no meio, novo meio em (2;5,5) → a linha anda (0;4) inteira: (1;5)-(3;6). Esc larga a linha."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    planta.linhas_temporarias = [((1.0, 1.0), (3.0, 1.0))]
+    planta.redesenhar_linhas()
+    px = lambda x, y: QPointF(planta.canvas.mapFromScene(QPointF(x, y)))    # noqa: E731
+    planta.linha_em = lambda pos: 0                     # tela de teste minúscula: o clique cai na linha
+    planta.clique(px(1.5, 1.0))
+    assert planta.linha_escolhida == 0
+    assert [(g.pos().x(), g.pos().y()) for g in planta.grips_vertice] == [(1.0, 1.0), (3.0, 1.0), (2.0, 1.0)]
+    alvo = [(3.0, 2.0)]
+    planta.resolver_ponto = lambda pos, a=alvo: (a[0], None)
+    planta._arrasto_vertice = ("linha:0", 1, [(1.0, 1.0), (3.0, 1.0), (2.0, 1.0)])
+    textos = []
+    planta.cursorMudou.connect(textos.append)
+    planta.arrastar_vertice(QPointF(0, 0))
+    assert "DIST = 223,6" in textos[-1] and "ANG = 26,6°" in textos[-1]
+    planta.soltar_vertice(QPointF(0, 0))
+    assert planta.linhas_temporarias == [((1.0, 1.0), (3.0, 2.0))]
+    planta._grip_pendente = ("linha:0", 2, [(1.0, 1.0), (3.0, 2.0), (2.0, 1.5)])
+    alvo[0] = (2.0, 5.5)
+    planta.clique(px(0, 0))
+    assert planta.linhas_temporarias == [((1.0, 5.0), (3.0, 6.0))] and planta._grip_pendente is None
+    planta.cancelar()
+    assert planta.linha_escolhida is None and not planta.grips_vertice

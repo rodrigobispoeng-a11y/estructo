@@ -472,6 +472,7 @@ class VistaPlanta(QWidget):
         self.grips_corte: list = []                   # J.1h: alças das pontas e da profundidade do corte escolhido
         self._arrasto_vertice: tuple | None = None    # grip no vértice: (ID, índice, vértices) do arrasto
         self._grip_pendente: tuple | None = None      # J.15n: grip clicado sem arrastar; o próximo clique é o destino
+        self.linha_escolhida: int | None = None        # J.15n: linha de construção escolhida (índice), com 3 grips
         self.referencia_grip = None                    # J.15m: posição do grip antes (a escala do texto mede por ele)
         self.grips_vertice: list = []                 # alças dos vértices do pilar ou da viga escolhida
         self.marcadores_consistencia: list = []       # J.6: ocorrências da consistência (consistencia_planta.Marcador)
@@ -2119,6 +2120,11 @@ class VistaPlanta(QWidget):
     def vertices_do_grip(self) -> tuple[str, list[tuple[float, float]]] | None:
         """(ID, vértices em m) do pilar ou da viga quando é o único escolhido no pavimento ativo: os cantos da seção
         do pilar nesta planta (o retângulo ou o polígono) ou os pontos do eixo da viga; senão None."""
+        if self.linha_escolhida is not None and not self.selecao:   # J.15n: pontas e meio da linha de construção
+            if 0 <= self.linha_escolhida < len(self.linhas_temporarias):
+                a, b = self.linhas_temporarias[self.linha_escolhida]
+                return f"linha:{self.linha_escolhida}", [tuple(a), tuple(b), ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)]
+            self.linha_escolhida = None
         if len(self.selecao) != 1 or self.edificio is None:
             return None
         ident = next(iter(self.selecao))
@@ -2200,6 +2206,22 @@ class VistaPlanta(QWidget):
 
     def _previa_do_grip(self, ident: str, k: int, vertices, ponto) -> None:
         """Prévia do grip arrastado (ou do grip escolhido no clique-clique, J.15n) até `ponto`."""
+        if ident.startswith("linha:"):                    # J.15n: a linha nova e as cotas dinâmicas
+            a, b = self._linha_movida(vertices, k, ponto)
+            caminho = QPainterPath()
+            caminho.moveTo(*a)
+            caminho.lineTo(*b)
+            self.previa.setPath(caminho)
+            self.previa.setVisible(True)
+            origem = vertices[k] if k == 2 else (b if k == 0 else a)
+            fim = ponto if k == 2 else (a if k == 0 else b)
+            dx, dy = fim[0] - origem[0], fim[1] - origem[1]
+            cm_ = lambda v: f"{v * 100:.1f}".replace(".", ",")      # noqa: E731
+            self.cursorMudou.emit(f"DIST = {cm_(math.hypot(dx, dy))}  DX = {cm_(dx)}  DY = {cm_(dy)}  "
+                                  f"ANG = {math.degrees(math.atan2(dy, dx)):.1f}°".replace(".", ","))
+            if k < len(self.grips_vertice):
+                self.grips_vertice[k].setPos(*ponto)
+            return
         novos = list(vertices)
         novos[k] = tuple(ponto)
         caminho = QPainterPath()
@@ -2226,6 +2248,43 @@ class VistaPlanta(QWidget):
         self.previa.setVisible(True)
         if k < len(self.grips_vertice):
             self.grips_vertice[k].setPos(*ponto)
+
+    @staticmethod
+    def _linha_movida(vertices, k: int, ponto):
+        """J.15n: pontas (0 e 1) movem cada ponta; o meio (2) move a linha inteira."""
+        a, b = tuple(vertices[0]), tuple(vertices[1])
+        if k == 0:
+            return tuple(ponto), b
+        if k == 1:
+            return a, tuple(ponto)
+        dx, dy = ponto[0] - vertices[2][0], ponto[1] - vertices[2][1]
+        return (a[0] + dx, a[1] + dy), (b[0] + dx, b[1] + dy)
+
+    def _aplicar_grip(self, ident: str, k: int, vertices, ponto) -> None:
+        """Fim do grip: no modelo pela janela (Ctrl+Z desfaz); na linha de construção, aqui mesmo (ela é temporária)."""
+        self.referencia_grip = vertices[k]
+        if ident.startswith("linha:"):
+            i = int(ident.split(":", 1)[1])
+            a, b = self._linha_movida(vertices, k, ponto)
+            if math.dist(a, b) > 1e-9 and 0 <= i < len(self.linhas_temporarias):
+                self.linhas_temporarias[i] = (a, b)
+                self.referencias = self._referencias_com_linhas()
+                self.redesenhar_linhas()
+            self._mostrar_grip()
+            return
+        self.verticeMovido.emit(ident, k, (float(ponto[0]), float(ponto[1])))
+
+    def linha_em(self, pos) -> int | None:
+        """J.15n: a linha de construção a até 3 px do clique (a mais perto)."""
+        from estructo.geometria import poligonos as pg
+        if not self.linhas_temporarias:
+            return None
+        m = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
+        px = self._modelo_no_pixel(float(pos.x()) + 3.0, float(pos.y()))
+        folga = math.dist(m, px)
+        perto = [(pg.distancia_ponto_segmento(m, a, b), i) for i, (a, b) in enumerate(self.linhas_temporarias)]
+        d, i = min(perto)
+        return i if d <= folga else None
 
     @staticmethod
     def _caixa_do_grip_de_texto(vertices, k: int, ponto):
@@ -2258,8 +2317,7 @@ class VistaPlanta(QWidget):
             self.cursorMudou.emit("Grip: clique a nova posição ou digite (x;y, @dx;dy); no grip de escala do texto, "
                                   "o número é o multiplicador (2 = 2x). Esc cancela.")
             return
-        self.referencia_grip = vertices[k]
-        self.verticeMovido.emit(ident, k, (float(ponto[0]), float(ponto[1])))
+        self._aplicar_grip(ident, k, vertices, ponto)
 
     def concluir_grip_pendente(self, ponto) -> None:
         """J.15n: destino do grip do clique-clique (clique ou valor digitado)."""
@@ -2269,8 +2327,7 @@ class VistaPlanta(QWidget):
         if math.dist(ponto, vertices[k]) < 1e-6:
             self._mostrar_grip()
             return
-        self.referencia_grip = vertices[k]
-        self.verticeMovido.emit(ident, k, (float(ponto[0]), float(ponto[1])))
+        self._aplicar_grip(ident, k, vertices, ponto)
 
     def _mostrar_grip(self) -> None:
         self._mostrar_grips_corte()
@@ -2837,7 +2894,15 @@ class VistaPlanta(QWidget):
             return
         if self.comando is None and not aditivo and self.pegar_vertice(pos):
             return
+        if self.comando is None and not aditivo and (linha := self.linha_em(pos)) is not None:
+            self.elementoClicado.emit("", False)        # J.15n: a linha de construção escolhida mostra 3 grips
+            self.linha_escolhida = linha
+            self._mostrar_grip()
+            return
         if self.comando is None:
+            if self.linha_escolhida is not None:
+                self.linha_escolhida = None
+                self._mostrar_grip()
             # a seleção se resolve ao soltar: sem arrasto é o clique no elemento (ou no vazio, que limpa); com arrasto
             # é a caixa, mesmo começando em cima de uma laje (dentro do edifício tudo é laje)
             self._caixa = (QPointF(pos), aditivo, self.elemento_em(pos))
@@ -3176,6 +3241,9 @@ class VistaPlanta(QWidget):
         if self._grip_pendente is not None:            # J.15n: Esc larga o grip escolhido
             self._grip_pendente = None
             self.previa.setPath(QPainterPath())
+            self._mostrar_grip()
+        elif self.linha_escolhida is not None and self.comando is None:
+            self.linha_escolhida = None
             self._mostrar_grip()
         elif self._caixa is not None:
             self._caixa = None
@@ -3918,8 +3986,11 @@ class VistaPlanta(QWidget):
     def limpar_linhas_temporarias(self) -> None:
         if self.linhas_temporarias or self.pontos_temporarios or self.curvas_temporarias:
             self.linhas_temporarias, self.pontos_temporarios, self.curvas_temporarias = [], [], []
+            self.linha_escolhida, self._grip_pendente = None, None
             for item in [i for i in self.cena.items() if i.data(1) == "linha_temporaria"]:
                 self.cena.removeItem(item)
+            if getattr(self, "grips_vertice", None):
+                self._mostrar_grips_vertice()
             self.referencias = self._referencias_com_linhas()
 
     def iniciar_linha(self) -> None:

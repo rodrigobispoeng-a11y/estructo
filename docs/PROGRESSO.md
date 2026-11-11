@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.15n grips da linha
+
+- A linha (de construção, temporária) a até 3 px do clique fica escolhida e mostra 3 grips: as duas pontas e o meio.
+  - Ponta: move só aquela ponta.
+  - Meio: move a linha inteira.
+- Os grips funcionam arrastando e também por clique-clique (do J.15m). O valor digitado conta a partir do grip.
+- Durante o grip, a barra de comando mostra as cotas dinâmicas DIST, DX, DY (cm) e ANG, como no EAG.
+- Pendente: o EAG desenha essas cotas e o arco do ângulo na própria planta. Aqui elas ficam por enquanto na barra.
+- Esc ou clique fora larga a linha. Ela continua temporária: some no zoom, como antes, e não entra no Ctrl+Z.
+- Teste com oráculo manual em `tests/test_pedidos_j15.py`: DIST = √5 m = 223,6 cm e ANG = 26,6°; o meio levado
+  a (2;5,5) move a linha (0;4). Captura `docs/capturas/J15n-grips-da-linha.png`.
+
 ## 11/11/2026 — J.15m grips do texto
 
 - O texto escolhido mostra 3 grips nos cantos da caixa como desenhada, medida na tela, porque depende da fonte:

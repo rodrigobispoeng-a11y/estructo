@@ -368,7 +368,8 @@ def test_hachura_clara_e_rodape(planta):
     for w in (v.combo_escala, v.combo_vizinhos, v.botao_exibir):
         assert w.parentWidget() is v.rodape or v.rodape.isAncestorOf(w)
     # PLA-40: Grade e Hachuras agrupadas no Exibir
-    assert [a.text() for a in v.botao_exibir.menu().actions()] == ["Grade", "Hachuras"]
+    # pedido de 11/11/2026 10h02: "Auxiliares na plotagem" entrou no mesmo menu
+    assert [a.text() for a in v.botao_exibir.menu().actions()] == ["Grade", "Hachuras", "Auxiliares na plotagem"]
     assert v.rodape.geometry().top() >= v.canvas.geometry().bottom()      # barra no rodapé, abaixo do desenho
     v.definir_pavimento(_pav(ed, "Cobertura").id)
 

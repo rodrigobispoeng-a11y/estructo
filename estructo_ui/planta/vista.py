@@ -665,6 +665,15 @@ class VistaPlanta(QWidget):
         self.botao_hachuras.setCheckable(True)
         self.botao_hachuras.setChecked(True)
         self.botao_hachuras.toggled.connect(self.definir_hachuras)
+        # pedido de 11/11/2026 10h02: no modo fôrmas (Ctrl+P), mostrar ou não o que é do modelador e da verificação
+        # (eixo da viga, nós, apoios...)
+        self.botao_auxiliares = menu_exibir.addAction("Auxiliares na plotagem")
+        self.botao_auxiliares.setObjectName("plantaAuxiliaresPlotagem")
+        self.botao_auxiliares.setToolTip("No modo de plotagem (Ctrl+P), mostra também o que é do modelador e da "
+                                         "verificação: eixo das vigas, nós, apoios e afins")
+        self.botao_auxiliares.setCheckable(True)
+        self.botao_auxiliares.setChecked(self.auxiliares_na_plotagem)
+        self.botao_auxiliares.toggled.connect(self.definir_auxiliares_na_plotagem)
         self.botao_exibir.setMenu(menu_exibir)
         self.rodape.addWidget(self.botao_exibir)
         enquadrar = QToolButton()
@@ -775,6 +784,7 @@ class VistaPlanta(QWidget):
     # como sai impressa, fundo branco, sem grade, cada parte na pena impressa do seu nível, sem edição). Cores,
     # visibilidade, estilo e espessura de cada parte vêm do esquema do edifício (estructo.desenho.esquema_plotagem)
     estado_plotagem = "modelador"
+    auxiliares_na_plotagem = False      # pedido de 11/11/2026 10h02 (Exibir › Auxiliares na plotagem)
     _cache_esquema: tuple = (None, None)
     _esquema_conferido = False
 
@@ -798,8 +808,26 @@ class VistaPlanta(QWidget):
         return self._cache_esquema[1]
 
     def parte(self, objeto: str, parte: str):
-        """Propriedades da parte no estado atual da vista."""
-        return self.esquema().propriedades(objeto, parte, self.estado_plotagem)
+        """Propriedades da parte no estado atual da vista. No modo fôrmas com os auxiliares ligados, a linha oculta
+        nas fôrmas (eixo, nós, apoio...) aparece como na verificação (ou no modelador), na pena impressa do nível
+        dela; preenchimentos e textos seguem os das fôrmas."""
+        esquema = self.esquema()
+        p = esquema.propriedades(objeto, parte, self.estado_plotagem)
+        from estructo.desenho.esquema_plotagem import PARTES
+        if (self.modo_plotagem and self.auxiliares_na_plotagem and not p.visivel
+                and PARTES.get(objeto, {}).get(parte) == "linha"):     # só linhas e símbolos, sem preenchimento
+            for estado in ("verificacao", "modelador"):
+                outra = esquema.propriedades(objeto, parte, estado)
+                if outra.visivel:
+                    return outra
+        return p
+
+    def definir_auxiliares_na_plotagem(self, ligado: bool) -> None:
+        self.auxiliares_na_plotagem = bool(ligado)
+        if self.botao_auxiliares.isChecked() != self.auxiliares_na_plotagem:
+            self.botao_auxiliares.setChecked(self.auxiliares_na_plotagem)
+        if self.modo_plotagem:
+            self.redesenhar()
 
     def parte_visivel(self, objeto: str, parte: str) -> bool:
         return self.parte(objeto, parte).visivel
@@ -1001,6 +1029,11 @@ class VistaPlanta(QWidget):
         # desenho), para não reaparecerem com o zoom longe
         self.linhas_vizinhos = pl.linhas_visiveis_dos_vizinhos(
             self.figuras, {t for t in ("Pilar", "Viga", "Laje", "Abertura", "Bordo") if self.visivel_no_modelo(t)})
+        # pedido de 11/11/2026 10h01: a laje desenha só as arestas que não estão sobre viga ou pilar (a face é deles)
+        apoios = [f for f in self.figuras if f.camada == "ativo" and f.tipo in ("Viga", "Pilar")
+                  and self.visivel_no_modelo(f.tipo)]
+        self._arestas_laje = {f.elemento_id: pl.arestas_livres_da_laje(f, apoios) for f in self.figuras
+                              if f.camada == "ativo" and f.tipo == "Laje"} if apoios else {}
         for f in self.figuras:
             if self.visivel_no_modelo(f.tipo):
                 self._desenhar_figura(f, fonte)
@@ -1362,6 +1395,20 @@ class VistaPlanta(QWidget):
                 caminho.lineTo(*b)
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_viga")
+            itens.append(linhas)
+        if f.tipo == "Laje" and f.elemento_id in getattr(self, "_arestas_laje", {}):
+            caminho = QPainterPath()
+            for a, b in self._arestas_laje[f.elemento_id]:
+                caminho.moveTo(*a)
+                caminho.lineTo(*b)
+            for furo in f.furos:                        # o X do furo
+                if len(furo) == 4:
+                    caminho.moveTo(*furo[0])
+                    caminho.lineTo(*furo[2])
+                    caminho.moveTo(*furo[1])
+                    caminho.lineTo(*furo[3])
+            linhas = QGraphicsPathItem(caminho, item)
+            linhas.setData(1, "linhas_laje")
             itens.append(linhas)
         if f.tipo == "Viga" and len(f.eixo) > 1 and self.parte_visivel("Viga", "no"):
             nos = QPainterPath()                        # J.14b: nós da viga (verificação), no centroide (J.15a)
@@ -1747,10 +1794,14 @@ class VistaPlanta(QWidget):
                 caneta.setCosmetic(True)
             else:                                           # J.14b: estilo e espessura da parte no esquema
                 caneta = self.caneta_parte(f.tipo, PARTES_DA_FIGURA[f.tipo][0])
-            so_arestas = f.tipo == "Bordo" or (f.tipo == "Viga" and f.arestas is not None)
+            so_arestas = f.tipo == "Bordo" or (f.tipo == "Viga" and f.arestas is not None) or (
+                f.tipo == "Laje" and f.elemento_id in getattr(self, "_arestas_laje", {}))
             item.setPen(caneta if not so_arestas or selecionado else QPen(Qt.PenStyle.NoPen))
             for filho in item.childItems():                  # hachura e traços dos cantos
                 if filho.data(1) == "hachura_clara":        # cor fixa, cinza-claro
+                    continue
+                if filho.data(1) == "linhas_laje":          # 11/11/2026 10h01: só as arestas livres da laje
+                    filho.setPen(QPen(Qt.PenStyle.NoPen) if selecionado else caneta)
                     continue
                 if filho.data(1) == "linhas_viga":          # PLA-49: as linhas da viga, com a caneta do contorno
                     filho.setPen(caneta)

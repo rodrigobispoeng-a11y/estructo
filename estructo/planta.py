@@ -1277,6 +1277,49 @@ def _area_em_comum(painel: Sequence[Ponto], laje: Sequence[Ponto]) -> bool:
 FOLGA_OCULTA = 0.005      # m: aresta de vizinho a até 5 mm da borda do que está por cima também fica escondida
 
 
+def _distancia_ao_segmento(p, a, b) -> float:
+    ax, ay = a
+    dx, dy = b[0] - ax, b[1] - ay
+    comp2 = dx * dx + dy * dy
+    t = 0.0 if comp2 <= 0 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / comp2))
+    return math.hypot(p[0] - (ax + t * dx), p[1] - (ay + t * dy))
+
+
+TOL_ARESTA_APOIADA = 0.003     # m: a aresta da laje a até 3 mm da face de viga ou pilar é a própria face
+
+
+def arestas_livres_da_laje(laje: "Figura", apoios: Iterable["Figura"], amostras: int = 5) -> list:
+    """Pedido de 11/11/2026 10h01 (linha clara sobre a face da viga na plotagem): as arestas do contorno da laje que
+    não estão sobre viga ou pilar. A aresta sobre a face já é desenhada pela viga ou pelo pilar; desenhada de novo,
+    na pena da laje, aparece ao lado da face. Fica a aresta com algum ponto de amostra fora dos apoios (e a mais de
+    TOL_ARESTA_APOIADA das faces)."""
+    aneis = [c for f in apoios for c in f.contornos if len(c) >= 3]
+    caixas = [(min(x for x, _ in c) - TOL_ARESTA_APOIADA, min(y for _, y in c) - TOL_ARESTA_APOIADA,
+               max(x for x, _ in c) + TOL_ARESTA_APOIADA, max(y for _, y in c) + TOL_ARESTA_APOIADA) for c in aneis]
+
+    def coberto(q) -> bool:
+        for anel, (x0, y0, x1, y1) in zip(aneis, caixas):
+            if not (x0 <= q[0] <= x1 and y0 <= q[1] <= y1):
+                continue
+            if pg.ponto_no_poligono(q, anel) != pg.FORA:
+                return True
+            if any(_distancia_ao_segmento(q, anel[k], anel[(k + 1) % len(anel)]) <= TOL_ARESTA_APOIADA
+                   for k in range(len(anel))):
+                return True
+        return False
+
+    livres = []
+    for anel in tuple(laje.contornos) + tuple(laje.furos):
+        n = len(anel)
+        for k in range(n):
+            a, b = anel[k], anel[(k + 1) % n]
+            pontos = [(a[0] + (b[0] - a[0]) * t / (amostras + 1), a[1] + (b[1] - a[1]) * t / (amostras + 1))
+                      for t in range(1, amostras + 1)]
+            if not all(coberto(q) for q in pontos):
+                livres.append((tuple(a), tuple(b)))
+    return livres
+
+
 def linhas_visiveis_dos_vizinhos(figuras: Sequence[Figura], tipos_visiveis=None,
                                  folga: float = FOLGA_OCULTA) -> dict[tuple[str, str], list[tuple[Ponto, ...]]]:
     """Arestas dos vizinhos (camadas "abaixo" e "acima") que ficam fora do que o pavimento ativo cobre em planta.

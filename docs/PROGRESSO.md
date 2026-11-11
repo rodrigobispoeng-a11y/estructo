@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — Pedidos de 10h01–10h02 (linha clara na plotagem, auxiliares no modo fôrmas)
+
+- Linha clara sobre a face da viga na plotagem: era o contorno da laje traçado de novo sobre a face (meio traço para
+  fora quando a pena da laje é mais grossa que a da face ou a aresta está a milímetros dela). A laje agora traça só
+  as arestas livres (`planta.arestas_livres_da_laje`: fora de viga e pilar, com 3 mm de tolerância) e o X dos furos;
+  escolhida, o contorno inteiro acende como antes.
+- Exibir › Auxiliares na plotagem: no modo fôrmas (Ctrl+P), as linhas ocultas nas fôrmas e visíveis na verificação ou
+  no modelador (eixo da viga, nós, ícone de apoio, ponto do centro) aparecem, na pena impressa do nível delas.
+  Preenchimentos e textos seguem os das fôrmas. Desligado por padrão.
+- Teste: `tests/test_plotagem_auxiliares_e_laje.py`. Captura: `docs/capturas/pedido-11-11-auxiliares-na-plotagem.png`.
+
 ## 11/11/2026 — Pedido de 09h20 (estilos de anotação)
 
 - Desenho › Chamadas › Estilos de anotação (atalho EA): estilos com nome para tag, texto com chamada, nota e título da

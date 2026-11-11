@@ -6,6 +6,31 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.15g3 alinhamento da cota pelo snap Sobre a linha
+
+- `estructo/geometria/snaps.py`: snap `SOBRE_A_LINHA` ("Sobre a linha"), o ponto mais perto do cursor sobre qualquer
+  segmento das referências, depois de Ponto, Interseção, Perpendicular e No eixo e antes do Ortogonal. A marca é a
+  ampulheta do "mais próximo".
+- Planta: só na posição final da cota (último clique das cotas linear, alinhada, angular e de arco; na contínua, só no
+  primeiro elo) o snap liga sozinho. As referências ganham as linhas de cota das cotas do pavimento, guardadas até o
+  próximo redesenho, e o clique sobre a linha da cota vizinha, de uma face ou de uma linha define o alinhamento.
+- Testes em `tests/test_pedidos_j15.py`: projeção à mão no snap, e a cota B alinhada pela linha da cota A
+  (y = −0,8). Captura `docs/capturas/J15g3-snap-sobre-a-linha.png`.
+
+## 11/11/2026 — J.15g4 texto da cota pequena vai para fora
+
+- `estructo/desenho/cotas.py`: na cota reta (linear e alinhada), quando a largura estimada do texto passa da distância
+  entre as linhas de chamada, o texto vai para fora. Ele fica depois da ponta a (esquerda ou de baixo) e embaixo da linha
+  de cota, que se prolonga até o fim dele, como na imagem do pedido. `GeometriaCota.texto_fora` indica o caso.
+- A largura sai de `largura_do_texto_mm`: proporções da Arial em relação à altura das maiúsculas (algarismo 0,78;
+  vírgula 0,39). `ParametrosCota.texto_mm` vem do estilo de cota.
+- Teste com oráculo manual (cotas de 5 e 20 cm a 1:50) em `tests/test_pedidos_j15.py`. Captura
+  `docs/capturas/J15g4-texto-da-cota-pequena.png`.
+- Fica de fora: cota de raio, diâmetro, angular e de arco continuam com o texto no meio.
+- Revisão: reprovado uma vez porque o critério usava só a medida. Agora usa o texto que aparece ("<>" trocado), o
+  bloco de várias linhas fica todo embaixo da linha, e o cadeado vai para o outro lado do texto quando ele está fora.
+  Para depois: a largura é estimada pela Arial (outra fonte, negrito e o " ?" da cota perdida não entram).
+
 ## 11/11/2026 — J.15g2 grips da cota
 
 - Cota escolhida sozinha: grips nos pontos medidos (onde estão agora, na paramétrica) e na posição da linha, pelo

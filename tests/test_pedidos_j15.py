@@ -478,3 +478,83 @@ def test_cadeado_da_cota_continua_troca_a_cadeia(qtbot):
     janela.alternar_cadeado_da_cota(elos[1].id)
     assert janela.alternar_cadeado_da_cota(elos[2].id)
     assert [bool(any(d.ancoras)) for d in elos] == [True, True, False]
+
+
+# ---- J.15g4: texto da cota pequena para fora (pedido de 11/11/2026 00h07) -------------------------------------------
+# Oráculo (manual), 1:50 (1 mm de papel = 0,05 m), texto com maiúsculas de 2 mm (Arial: algarismo = 0,556 em,
+# maiúscula = 0,716 em → 0,776, arredondado a 0,78 → 1,56 mm por algarismo):
+# - cota de 5 cm: "5" tem 1,56 mm = 0,078 m > 0,05 m entre as linhas → fora. Recuo = símbolo 1,5 + afastamento 0,8 =
+#   2,3 mm = 0,115 m; a linha vai de x = 0 a 0 − 0,115 − 0,078 = −0,193; o texto centrado em x = −0,115 − 0,039 =
+#   −0,154, embaixo da linha: y = −0,5 − (0,8 + 2) × 0,05 = −0,64.
+# - cota de 20 cm: "20" tem 3,12 mm = 0,156 m < 0,20 m → dentro, centrado em x = 0,1, acima: y = −0,5 + 0,04 = −0,46.
+
+
+def test_texto_da_cota_pequena_vai_para_fora():
+    from estructo.desenho import cotas as ct
+    mm = lambda v: v * 0.05                                      # noqa: E731
+    g = ct.geometria("Cota linear", [(0.0, 0.0), (0.05, 0.0), (0.02, -0.5)], ct.ParametrosCota(), mm, "horizontal")
+    assert g.texto == "5" and g.texto_fora
+    assert g.ponto_texto == pytest.approx((-0.154, -0.64))
+    assert ((0.0, -0.5), pytest.approx((-0.193, -0.5))) in [(tuple(a), b) for a, b in g.linhas]
+    g = ct.geometria("Cota linear", [(0.0, 0.0), (0.20, 0.0), (0.1, -0.5)], ct.ParametrosCota(), mm, "horizontal")
+    assert g.texto == "20" and not g.texto_fora
+    assert g.ponto_texto == pytest.approx((0.1, -0.46))
+    assert len(g.linhas) == 3                                    # linha de cota e duas de chamada, sem prolongamento
+
+
+def test_texto_proprio_e_varias_linhas_da_cota_pequena():
+    """Revisão J.15g4: o critério usa o texto que aparece. "<> cm" na cota de 20 cm: "20 cm" = 0,78 × 2 + 0,39 + 0,9 ×
+    2 = 3,75 × 2 mm = 7,5 mm = 0,375 m > 0,20 m → fora; a linha vai até 0 − 0,115 − 0,375 = −0,49. Duas linhas
+    ("A\\n<>") na cota de 5 cm: o bloco fica embaixo: y = −0,5 − (0,8 + 2 × (1 + 1,6)) × 0,05 = −0,80."""
+    from estructo.desenho import cotas as ct
+    mm = lambda v: v * 0.05                                      # noqa: E731
+    pts = [(0.0, 0.0), (0.20, 0.0), (0.1, -0.5)]
+    g = ct.geometria("Cota linear", pts, ct.ParametrosCota(), mm, "horizontal", "<> cm")
+    assert g.texto_fora and ((0.0, -0.5), pytest.approx((-0.49, -0.5))) in [(tuple(a), b) for a, b in g.linhas]
+    assert not ct.geometria("Cota linear", pts, ct.ParametrosCota(), mm, "horizontal").texto_fora
+    g = ct.geometria("Cota linear", [(0.0, 0.0), (0.05, 0.0), (0.02, -0.5)], ct.ParametrosCota(), mm, "horizontal",
+                     "A\n<>")
+    assert g.texto_fora and g.ponto_texto[1] == pytest.approx(-0.80)
+
+
+# ---- J.15g3: alinhamento da cota pelo snap Sobre a linha (pedido de 11/11/2026 01h58) -------------------------------
+
+
+def test_snap_sobre_a_linha():
+    """Oráculo (projeção à mão): segmento (0;0)–(4;0), cursor (1,3;0,04), raio 0,1 → (1,3;0); cursor (5;0,04) está a
+    1,0 da ponta → nada. Sem o tipo ligado, nada."""
+    from estructo.geometria import snaps as sn
+    refs = sn.referencias(segmentos=[((0.0, 0.0), (4.0, 0.0))])
+    s = sn.resolver((1.3, 0.04), refs, 0.1, None, {sn.SOBRE_A_LINHA})
+    assert s.tipo == sn.SOBRE_A_LINHA and s.ponto == pytest.approx((1.3, 0.0))
+    assert sn.resolver((5.0, 0.04), refs, 0.1, None, {sn.SOBRE_A_LINHA}) is None
+    assert sn.resolver((1.3, 0.04), refs, 0.1, None, set()) is None
+
+
+def test_posicao_da_cota_alinha_pela_linha_da_cota_vizinha(qtbot):
+    """Cota A do P1 com a linha em y = −0,8; cota B de (3;0) a (3,5;0): na posição final o cursor perto da linha da
+    cota A (y = −0,8 + 0,01) cai sobre ela, e a cota B fica com a linha em y = −0,8 (alinhada). Fora da posição (no
+    primeiro ponto), o snap Sobre a linha não vale."""
+    from tests.test_cortes_edicao import _janela
+    janela, planta, ed, tipo = _janela(qtbot)
+    janela.alternar_cota_parametrica(False)
+    janela.registro.executar("desenho.cota_linear")
+    for q in ((-0.1, -0.2), (0.1, -0.2), (0.0, -0.8)):
+        planta.ponto_escolhido(q)
+    planta.redesenhar()
+    janela.registro.executar("desenho.cota_linear")
+    assert not planta.na_posicao_da_cota()
+    planta.ponto_escolhido((3.0, 0.0))
+    planta.ponto_escolhido((3.5, 0.0))
+    assert planta.na_posicao_da_cota()
+    refs = planta._referencias_com_cotas(planta._referencias_do_cursor())
+    linha_a = ((-0.1, -0.8), (0.1, -0.8))
+    assert any(tuple(a) == pytest.approx(linha_a[0]) and tuple(b) == pytest.approx(linha_a[1])
+               for a, b in refs.segmentos)
+    from estructo.geometria import snaps as sn
+    s = sn.resolver((0.05, -0.79), refs, 0.05, None, {sn.SOBRE_A_LINHA})
+    assert s.tipo == sn.SOBRE_A_LINHA and s.ponto == pytest.approx((0.05, -0.8))
+    planta.ponto_escolhido(s.ponto)
+    b = tipo.desenhos[-1]
+    g = planta.geometria_da_cota(b.tipo, b.pontos, b.orientacao)
+    assert g.linhas[0][0][1] == pytest.approx(-0.8) and g.texto == "50"

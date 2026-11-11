@@ -102,6 +102,12 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: diafragma rígido, multiplicador da inércia lateral das vigas com laje (1 desliga)",
                       "Pórtico espacial", 10.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (TQS: CRITPOR.DAT linhas 70 a 72, P16)", ("escritório", "edifício"), _GLOBAL),
+    # K.2d: diafragma por restrição cinemática (Q3 (a), MODELO-ANALITICO 6.2), alternativa declarada ao P16; D-61
+    DefinicaoCriterio("portico_diafragma_mestre_escravo",
+                      "Pórtico: diafragma rígido por nó mestre e escravos em UX, UY e RZ (1 sim, 0 não: inércia lateral)",
+                      "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (alternativa Q3 (a) da especificação do modelo analítico; o TQS usa o P16)",
+                      ("escritório", "edifício"), _GLOBAL),
     # K.3: critérios da grelha do pavimento (Modelo IV), com os padrões do TQS V22 do mapa de calibração
     # (docs/validacao/parametros-calibracao.md, G1, G2 e G7 a G9). Efeito a conferir nos CT-C1 e CT-C3.
     DefinicaoCriterio("grelha_divisor_torcao_lajes", "Grelha: divisor da inércia à torção das barras de laje",
@@ -158,6 +164,7 @@ _ELEMENTOS = {
     "portico_divisor_torcao_vigas": ("Análise", "Vigas"),
     "portico_secao_t": ("Análise", "Vigas"),
     "portico_diafragma_fator_iz": ("Análise", "Vigas", "Lajes"),
+    "portico_diafragma_mestre_escravo": ("Análise", "Lajes"),
     "grelha_divisor_torcao_lajes": ("Análise", "Lajes"),
     "grelha_divisor_torcao_vigas": ("Análise", "Vigas"),
     "grelha_apoio_elastico_independente": ("Análise", "Vigas", "Pilares"),

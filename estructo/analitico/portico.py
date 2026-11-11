@@ -15,8 +15,9 @@ K.3; as cargas, o K.4). Regras aplicadas, cada uma da especificação aprovada e
   com laje (P16, Q3 (b)).
 - K.2c: pilar poligonal (contorno do lance, propriedades nos eixos locais, J aproximado); canto em L de vigas
   desenhado face a face, sem pilar, ligado por elo rígido.
-Pendentes (K.2d): corpos e juntas (aviso no snapshot), pilar Em L/Em U/Circular/Perfil sem polígono e polígono com
-lado inclinado (erro K2-SECAO), mecanismo por rótulas (com o solver), diafragma mestre–escravo.
+- K.2d (D-61): canto em L oblíquo (tolerância b/(2·sen α)) e diafragma por nó mestre e escravos (critério, Q3 (a)).
+Pendentes (K.2e): corpos e juntas (aviso no snapshot), pilar Em L/Em U/Circular/Perfil sem polígono e polígono com
+lado inclinado (erro K2-SECAO), mecanismo por rótulas (com o solver).
 """
 from __future__ import annotations
 
@@ -45,7 +46,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
     saida = {}
     for chave in ("portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol", "portico_trecho_rigido",
                   "portico_trecho_rigido_fracao_h", "portico_mulaxi", "portico_divisor_torcao_vigas",
-                  "portico_secao_t", "portico_diafragma_fator_iz",
+                  "portico_secao_t", "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
@@ -411,7 +412,8 @@ class _Gerador:
             secao, zc, com_laje = self.secao_da_barra(pav, v, r, eixo, sa, sb, fundidas, k)
             z_barra = inst.cota - r.dfs - zc
             fator = self.p("portico_diafragma_fator_iz")              # P16, Q3 (b); 1 desliga
-            fiz = fator if com_laje and fator > 1.0 else None
+            mestre = self.p("portico_diafragma_mestre_escravo") >= 0.5   # Q3 (a) no lugar do P16 (D-61)
+            fiz = fator if com_laje and fator > 1.0 and not mestre else None
             mods = tuple((c, (1.0, fy, fiz if fiz is not None else fy, fj))
                          for c, fy in (("ELS", 1.0), ("ELU_horizontal", f), ("ELU_vertical", f)))
             off_i = off_j = None
@@ -606,6 +608,62 @@ class _Gerador:
         return s, ident
 
     # --- encontros de vigas: elo rígido quando os nós não coincidem ----------------------------------------------
+    def diafragmas(self) -> None:
+        """Q3 (a), D-61: por ocorrência de planta com laje, nó mestre no centroide das lajes (na cota da planta) e os nós
+        das vigas e dos pilares da planta como escravos em UX, UY e RZ. Um corpo só (as juntas ainda não separam)."""
+        if self.p("portico_diafragma_mestre_escravo") < 0.5:
+            return
+        ja_escravo: set[str] = set()
+        # nó com apoio em UX, UY ou RZ não entra (restrição contraditória com o mestre, seção 10)
+        apoiados = {v.no for v in self.vinculos if v.restricoes[0] or v.restricoes[1] or v.restricoes[5]}
+        pavs = {p.id: p for p in self.ed.pavimentos}
+        for inst in self.instancias:                       # pela cota: o escravo fica no mestre da planta de baixo
+            pav = pavs[inst.pavimento_id]
+            area = sx = sy = 0.0
+            for laje in pav.lajes:
+                r = pt.ler(laje, pav.id, inst.indice)
+                if len(r.contorno) < 3:
+                    continue
+                for poli, sinal in [(r.contorno, 1.0)] + [(f, -1.0) for f in r.furos if len(f) >= 3]:
+                    a = abs(pg.area_assinada(poli))
+                    if a <= pg.TOL_AREA:                # contorno degenerado (pontos alinhados): sem área
+                        continue
+                    cx, cy = pg.centroide(poli)
+                    area, sx, sy = area + sinal * a, sx + sinal * a * cx, sy + sinal * a * cy
+            if area <= pg.TOL:
+                continue
+            vigas = {v.id for v in pav.vigas}
+            escravos = {n for b in self.barras if b.tipo == "portico" and b.origem
+                        and b.origem[0].elemento_id in vigas and b.origem[0].ocorrencia == inst.indice
+                        for n in (b.no_i, b.no_j)}
+            escravos |= {no for _p, no, _poli in self.pilares_no_nivel.get((pav.id, inst.indice), [])}
+            com_apoio = escravos & apoiados
+            if com_apoio:
+                self.aviso("K2-DIAFRAGMA", f"{pav.nome}: {len(com_apoio)} nó(s) com apoio fora do diafragma (o "
+                           "vínculo já prende o plano; restrição contraditória com o mestre)", pav.id)
+            repetidos = escravos & ja_escravo
+            if repetidos:
+                self.aviso("K2-DIAFRAGMA", f"{pav.nome}: {len(repetidos)} nó(s) já escravos do diafragma de "
+                           "outra planta ficam só nele (um escravo nunca fica em dois mestres)", pav.id)
+            escravos -= ja_escravo | apoiados
+            if not escravos:
+                continue
+            ja_escravo |= escravos
+            ident = ct.id_curto("N", "mestre_diafragma", pav.id, inst.indice, CORPO)
+            origem = ct.OrigemAnalitica(pav.id, 0, "no", None, inst.indice, 1, "mestre_diafragma")
+            self.nos[ident] = {"xyz": (ct.arred(sx / area), ct.arred(sy / area), ct.arred(inst.cota)),
+                               "planta_id": pav.id, "ocorrencia": inst.indice, "origem": [origem]}
+            self._diafragmas.append(ct.DiafragmaRigido(
+                ct.id_curto("D", pav.id, inst.indice, CORPO), ident, tuple(sorted(escravos)), ("UX", "UY", "RZ"),
+                pav.id, inst.indice, CORPO,
+                (ct.OrigemAnalitica(pav.id, 0, "apoio", None, inst.indice, 1, "diafragma_mestre_escravo"),)))
+            if pav.aberturas:
+                self.aviso("K2-DIAFRAGMA", f"{pav.nome}: planta com aberturas; diafragma rígido por hipótese "
+                           "(semirrígido fica a decidir, MODELO-ANALITICO 6.2)", pav.id)
+        if self._diafragmas:
+            self.aviso("K2-DIAFRAGMA", "diafragma por nó mestre (Q3 (a), D-61): axial das vigas no plano do piso nulo "
+                       "e restrição linear (rever com P-Δ no G09); o P16 fica desligado")
+
     def elos_de_encontro(self) -> None:
         por_ponto = defaultdict(list)
         for (pav_id, ocorrencia, viga_id), itens in self._nos_de_encontro.items():
@@ -644,6 +702,8 @@ class _Gerador:
         for b in self.barras:
             usados |= {b.no_i, b.no_j}
             pai[raiz(b.no_i)] = raiz(b.no_j)
+        # o mestre do diafragma (D-61) não tem barra; a restrição só vale no plano e não conta como apoio vertical
+        usados |= {d.mestre for d in getattr(self, "_diafragmas", ())}
         for n, d in sorted(self.nos.items()):
             if n not in usados:
                 self.erro("K2-NO-SOLTO", "nó sem barra", d["origem"][0].elemento_id if d["origem"] else "")
@@ -662,9 +722,11 @@ class _Gerador:
     def gerar(self) -> ct.AnalysisSnapshot:
         from estructo.modelo import revisoes
         self._nos_de_encontro = {}
+        self._diafragmas: list = []
         self.pilares()
         self.vigas()
         self.elos_de_encontro()
+        self.diafragmas()
         self.conferir_nascimentos()
         self.conferir_conectividade()
         self.aviso("K2-PARAMETRO", "molas padrão da base (P18) com unidade a conferir no CT-C5 (D-18); diafragma (P16) "
@@ -685,7 +747,8 @@ class _Gerador:
             tuple(sorted(self.barras, key=lambda b: b.id)), tuple(sorted(self.secoes.values(), key=lambda x: x.id)),
             tuple(sorted(self.materiais.values(), key=lambda x: x.id)),
             tuple(sorted(self.offsets.values(), key=lambda x: x.id)), tuple(sorted(self.vinculos, key=lambda x: x.id)),
-            conjuntos, tuple(sorted(set(self.diag), key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem))))
+            conjuntos, tuple(sorted(set(self.diag), key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem))),
+            diafragmas=tuple(sorted(self._diafragmas, key=lambda d: d.id)))
         return ct.com_hash(snap)
 
 
@@ -843,15 +906,19 @@ def _encontros_de_vigas(ra, rb) -> list[tuple[tuple[float, float], str, str]]:
             if not any(math.dist(x, e[0]) <= max(ra.b, rb.b) for e in saida):
                 saida.append((x, "X", ""))
     # canto em L desenhado face a face, sem pilar (K.2c): as retas das pontas se cortam a até meia largura da outra
-    # viga de cada ponta, com ângulo de pelo menos 30° entre elas (sequência quase colinear não é canto)
+    # viga de cada ponta, com ângulo de pelo menos 30° entre elas (sequência quase colinear não é canto). Canto
+    # oblíquo (K.2d, D-61): a ponta desenhada até a face da outra fica a b/(2·sen α) do corte dos eixos
     for qa, viz_a in ((ra.pontos[0], ra.pontos[1]), (ra.pontos[-1], ra.pontos[-2])):
         for qb, viz_b in ((rb.pontos[0], rb.pontos[1]), (rb.pontos[-1], rb.pontos[-2])):
             da, db = (viz_a[0] - qa[0], viz_a[1] - qa[1]), (viz_b[0] - qb[0], viz_b[1] - qb[1])
             na, nb = math.hypot(*da), math.hypot(*db)
-            if na <= pg.TOL or nb <= pg.TOL or abs(da[0] * db[1] - da[1] * db[0]) / (na * nb) < 0.5:
+            if na <= pg.TOL or nb <= pg.TOL:
+                continue
+            seno = abs(da[0] * db[1] - da[1] * db[0]) / (na * nb)
+            if seno < 0.5 - 1e-9:                          # 30° exatos entram (sen 30° em ponto flutuante < 0,5)
                 continue
             x = _corte_retas(qa, viz_a, qb, viz_b)
-            if x is None or math.dist(qa, x) > rb.b / 2 + 1e-3 or math.dist(qb, x) > ra.b / 2 + 1e-3:
+            if x is None or math.dist(qa, x) > rb.b / (2 * seno) + 1e-3 or math.dist(qb, x) > ra.b / (2 * seno) + 1e-3:
                 continue
             if not any(math.dist(x, e[0]) <= max(ra.b, rb.b) for e in saida):
                 saida.append((x, "L", ""))

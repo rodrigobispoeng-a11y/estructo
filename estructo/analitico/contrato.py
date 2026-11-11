@@ -11,7 +11,7 @@ import json
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
-VERSAO_ESQUEMA = 2       # 2: casos e cargas nas barras (K.4b2)
+VERSAO_ESQUEMA = 2       # 2: casos e cargas nas barras (K.4b2), diafragma mestre–escravo (K.2d)
 GLS = ("UX", "UY", "UZ", "RX", "RY", "RZ")
 TODOS_GL = (True,) * 6
 CASAS = 9                 # arredondamento no JSON canônico e nos IDs (nm em m)
@@ -139,6 +139,20 @@ class ConjuntoRigidez:
 
 
 @dataclass(frozen=True)
+class DiafragmaRigido:
+    """Restrição cinemática da planta (seção 6.2, Q3 (a)): os escravos seguem o mestre em UX, UY e RZ (globais). O
+    mestre é um nó sem massa nem rigidez, no centroide das lajes da planta; não vincula a flexão vertical."""
+    id: str
+    mestre: str
+    escravos: tuple[str, ...]
+    gl: tuple[str, ...]
+    planta_id: str
+    ocorrencia: int
+    corpo: str
+    origem: tuple[OrigemAnalitica, ...]
+
+
+@dataclass(frozen=True)
 class CasoAnalise:
     """Caso de carga do snapshot (seção 4.1): os casos do somatório (K.4a), cada um num conjunto de rigidez."""
     id: str                                      # "PP" | "Permanente" | "Variável"
@@ -190,6 +204,7 @@ class AnalysisSnapshot:
     diagnosticos: tuple[Diagnostico, ...]
     casos: tuple[CasoAnalise, ...] = ()
     cargas: tuple[CargaBarra, ...] = ()
+    diafragmas: tuple[DiafragmaRigido, ...] = ()
     hash: str = field(default="")
 
     @property

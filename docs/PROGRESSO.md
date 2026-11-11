@@ -6,6 +6,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 10/11/2026 — K.2d canto em L oblíquo e diafragma mestre–escravo
+- O K.2d foi dividido: este item faz o canto oblíquo e o diafragma mestre–escravo; juntas e corpos, pilares Em L, Em U,
+  Circular e Perfil sem polígono, lado inclinado e mecanismo ficaram no K.2e (dependem de campos novos no modelo ou
+  do solver).
+- `portico._encontros_de_vigas`: canto em L com tolerância b/(2·sen α).
+- Contrato: `DiafragmaRigido` (mestre, escravos, GL) e o campo `diafragmas` do snapshot. Critério novo
+  `portico_diafragma_mestre_escravo` (padrão 0). Hipóteses em D-61.
+- Testes: canto a 60° (elo de 0,11547 m; sonda: com a tolerância antiga o teste falha); diafragma por ocorrência
+  (mestre em (2,0; 1,25) nas cotas 3 e 6 m, quatro escravos em cada, P16 desligado); centroide com furo
+  (1,8889; 1,2778). Contagem dos critérios da janela e da categoria Análise atualizada (27).
+- Revisor: rodada 1 reprovou (nó de apoio virando escravo, restrição contraditória). Rodada 2 aprovou: nós com
+  vínculo rígido em UX, UY ou RZ ficam fora (com aviso; mola entra), laje degenerada ignorada, laço em ordem de cota
+  (escravo nunca em dois mestres, com aviso); testes do apoio (molas e articulado), canto obtuso a 120° (elo 0,2 m,
+  abs 1e-8 pelo arredondamento dos nós) e 30° exatos. Lista (não bloqueante): dobra de 150° vira canto com elo de
+  0,386 m (regra dos 30° da D-54); com apoio em parte dos nós o diafragma não amarra os livres aos apoiados (menos
+  rígido, conferir no CT-C); `VERSAO_ESQUEMA` continua 2; canto oblíquo na grelha sem teste próprio.
+
 ## 10/11/2026 — K.4c cargas na tela
 - `estructo_ui/janelas/cargas_elemento.py`: cargas da laje (por área) ou da viga (linear) selecionada, com natureza,
   valor na unidade do perfil e descrição; "Da biblioteca…" traz a carga NBR 6120 com a origem (travada). Grava pelo

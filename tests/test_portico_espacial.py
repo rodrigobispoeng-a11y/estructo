@@ -608,3 +608,124 @@ def test_canto_em_l_com_outro_encontro_do_mesmo_par():
     assert len(elos) == 1
     pts = sorted((round(s.no(n).x, 9), round(s.no(n).y, 9)) for n in (elos[0].no_i, elos[0].no_j))
     assert pts == [(0.0, 0.0), (0.0, 0.1)]
+
+
+def test_canto_em_l_obliquo_desenhado_ate_a_face():
+    """K.2d (D-61): V2 a 60° (eixo pela origem, direção (cos 60°, sen 60°)) e V1 no eixo y = 0, ambas 20 × 50, cada
+    uma desenhada até a face da outra. A face da V2 do lado da V1 é a reta 0,866·x − 0,5·y = 0,1: em y = 0, x = 0,1 /
+    sen 60° = 0,11547 (ponta da V1). A face superior da V1 é y = 0,1: no eixo da V2, t = 0,1 / sen 60° = 0,11547 →
+    (0,057735; 0,1) (ponta da V2). As duas pontas ficam a b/(2·sen 60°) = 0,11547 do corte dos eixos (0, 0), além da
+    meia largura (0,1) do canto a 90°. Encontro em L: elo rígido entre as duas pontas, de comprimento
+    √(0,057735² + 0,1²) = 0,11547 m."""
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    fund, cob = ed.pavimentos
+    c, s_ = math.cos(math.radians(60)), math.sin(math.radians(60))
+    x1 = 0.1 / s_
+    p2 = (0.1 / s_ * c, 0.1)
+    _pilar(ed, "P1", 5.0, 0.0, 0.2, 0.2, fund, fund)
+    _pilar(ed, "P2", 4.0 * c, 4.0 * s_, 0.2, 0.2, fund, fund)
+    cob.vigas += [el.Viga("V1", b=0.20, h=0.50, pontos=[(x1, 0.0), (5.0, 0.0)]),
+                  el.Viga("V2", b=0.20, h=0.50, pontos=[p2, (4.0 * c, 4.0 * s_)])]
+    s = portico.gerar(proj, ed)
+    assert s.erros == []
+    (elo,) = [b for b in s.barras if b.tipo == "elo_rigido"]
+    pts = sorted((s.no(n).x, s.no(n).y) for n in (elo.no_i, elo.no_j))
+    assert pts == [pytest.approx(p2, abs=1e-9), pytest.approx((x1, 0.0), abs=1e-9)]
+    assert math.dist(*pts) == pytest.approx(0.1 / s_, rel=1e-9)
+
+
+def _planta_com_laje(repeticoes=2):
+    """Laje 4 × 2,5 m (h 12) com vigas 20 × 50 nos quatro lados e pilares 20 × 20 nos cantos, da Fundação ao Tipo."""
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                         Pavimento("Tipo", 3.0, 3.0, "Tipo", repeticoes=repeticoes)])
+    fund, tipo = ed.pavimentos
+    for i, (x, y) in enumerate(((0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)), start=1):
+        _pilar(ed, f"P{i}", x, y, 0.2, 0.2, fund, tipo)
+    for nome, pts in {"V1": [(0.0, 0.0), (4.0, 0.0)], "V2": [(0.0, 2.5), (4.0, 2.5)],
+                      "V3": [(0.0, 0.0), (0.0, 2.5)], "V4": [(4.0, 0.0), (4.0, 2.5)]}.items():
+        tipo.vigas.append(el.Viga(nome, b=0.20, h=0.50, pontos=pts))
+    tipo.lajes.append(el.Laje("L1", contorno=[(0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)], espessura=0.12))
+    return proj, ed, tipo
+
+
+def test_diafragma_mestre_escravo_por_ocorrencia():
+    """K.2d (Q3 (a), D-61), critério ligado: uma restrição por ocorrência do Tipo (cotas 3 e 6 m); a Fundação não tem
+    laje e fica sem. Mestre no centroide da laje, (2,0; 1,25), na cota da planta; escravos: os nós dos quatro pilares
+    na cota, onde as vigas se apoiam (o mestre não é escravo de ninguém), em UX, UY e RZ. O P16 fica desligado (as
+    barras de viga sem o multiplicador da inércia lateral)."""
+    proj, ed, tipo = _planta_com_laje()
+    proj.criterios.append(Criterio("portico_diafragma_mestre_escravo", 1.0, "edifício", ed.id))
+    s = portico.gerar(proj, ed)
+    assert s.erros == []
+    assert [(d.planta_id, d.ocorrencia, d.gl) for d in sorted(s.diafragmas, key=lambda d: d.ocorrencia)] == \
+        [(tipo.id, 1, ("UX", "UY", "RZ")), (tipo.id, 2, ("UX", "UY", "RZ"))]
+    for d in s.diafragmas:
+        cota = 3.0 * d.ocorrencia
+        m = s.no(d.mestre)
+        assert (m.x, m.y, m.z) == pytest.approx((2.0, 1.25, cota), abs=1e-9)
+        pts = sorted((round(s.no(n).x, 9), round(s.no(n).y, 9), round(s.no(n).z, 9)) for n in d.escravos)
+        assert pts == [(0.0, 0.0, cota), (0.0, 2.5, cota), (4.0, 0.0, cota), (4.0, 2.5, cota)]
+    assert len({n for d in s.diafragmas for n in d.escravos}) == 8
+    vigas = {v.id for v in tipo.vigas}
+    for b in s.barras:
+        if b.origem and b.origem[0].elemento_id in vigas:
+            assert all(m[1][1] == m[1][2] for m in b.modificadores)       # Iz com o mesmo fator do Iy (sem P16)
+    assert "K2-DIAFRAGMA" in {d.codigo for d in s.diagnosticos}
+
+
+def test_diafragma_com_furo_e_desligado_por_padrao():
+    """Furo de 1 × 1 em [2,5; 3,5] × [0,5; 1,5]: centroide da laje (10 × (2; 1,25) − 1 × (3; 1)) / 9 = (17; 11,5) / 9 =
+    (1,8889; 1,2778). Sem o critério (padrão 0), nenhum diafragma: vale o P16."""
+    proj, ed, tipo = _planta_com_laje(repeticoes=1)
+    tipo.lajes[0].furos.append([(2.5, 0.5), (3.5, 0.5), (3.5, 1.5), (2.5, 1.5)])
+    assert portico.gerar(proj, ed).diafragmas == ()
+    proj.criterios.append(Criterio("portico_diafragma_mestre_escravo", 1.0, "edifício", ed.id))
+    (d,) = portico.gerar(proj, ed).diafragmas
+    m = portico.gerar(proj, ed).no(d.mestre)
+    assert (m.x, m.y) == pytest.approx((17.0 / 9.0, 11.5 / 9.0), rel=1e-9)
+
+
+def test_diafragma_nao_prende_no_com_apoio():
+    """Revisão do K.2d (seção 10, restrição contraditória): laje e vigas baldrame na Fundação (cota 0), onde os pilares
+    têm a base. Com a base padrão (molas em UX, UY e RZ, P18), mola não conflita com o mestre: os quatro nós entram.
+    Com a base articulada (UX e UY presos), os quatro nós de apoio ficam fora do diafragma, com aviso; sem escravo
+    nenhum, a Fundação fica sem mestre. O Tipo (cota 3) continua com o seu."""
+    proj, ed, tipo = _planta_com_laje(repeticoes=1)
+    fund = ed.pavimentos[0]
+    for nome, pts in {"VB1": [(0.0, 0.0), (4.0, 0.0)], "VB2": [(0.0, 2.5), (4.0, 2.5)]}.items():
+        fund.vigas.append(el.Viga(nome, b=0.20, h=0.50, pontos=pts))
+    fund.lajes.append(el.Laje("LB", contorno=[(0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)], espessura=0.12))
+    proj.criterios.append(Criterio("portico_diafragma_mestre_escravo", 1.0, "edifício", ed.id))
+    s = portico.gerar(proj, ed)
+    assert sorted(len(d.escravos) for d in s.diafragmas) == [4, 4]          # molas: a Fundação tem o seu mestre
+    for p in ed.pilares:
+        p.vinculo = "Articulado contínuo"
+    s = portico.gerar(proj, ed)
+    assert [d.planta_id for d in s.diafragmas] == [tipo.id]
+    apoiados = {v.no for v in s.vinculos}
+    assert not apoiados & {n for d in s.diafragmas for n in d.escravos}
+    assert any(d.codigo == "K2-DIAFRAGMA" and "com apoio" in d.mensagem for d in s.diagnosticos)
+
+
+def test_canto_em_l_obtuso_e_trinta_graus():
+    """D-61: a tolerância b/(2·sen α) vale para o ângulo entre as retas dos eixos, seja o canto agudo ou obtuso. A
+    120° (sen = 0,866), V2 desenhada até a face da V1 (y = 0,1): ponta da V2 em t = 0,1/0,866 = 0,11547 da origem,
+    (−0,057735; 0,1); V1 até a face da V2: x = 0,11547. Elo entre as pontas: √(0,173205² + 0,1²) = 0,2 m.
+    A 30° exatos (sen = 0,5), o canto entra: tolerância 0,2 m."""
+    for graus, elo_esperado in ((120.0, 0.2), (30.0, None)):
+        proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+        fund, cob = ed.pavimentos
+        c, s_ = math.cos(math.radians(graus)), math.sin(math.radians(graus))
+        x1 = 0.1 / s_
+        p2 = (0.1 / s_ * c, 0.1)
+        _pilar(ed, "P1", 5.0, 0.0, 0.2, 0.2, fund, fund)
+        _pilar(ed, "P2", 4.0 * c, 4.0 * s_, 0.2, 0.2, fund, fund)
+        cob.vigas += [el.Viga("V1", b=0.20, h=0.50, pontos=[(x1, 0.0), (5.0, 0.0)]),
+                      el.Viga("V2", b=0.20, h=0.50, pontos=[p2, (4.0 * c, 4.0 * s_)])]
+        s = portico.gerar(proj, ed)
+        (elo,) = [b for b in s.barras if b.tipo == "elo_rigido"]
+        pts = [(s.no(n).x, s.no(n).y) for n in (elo.no_i, elo.no_j)]
+        assert {tuple(round(v, 6) for v in q) for q in pts} == {tuple(round(v, 6) for v in p2), (round(x1, 6), 0.0)}
+        if elo_esperado is not None:
+            # os nós saem arredondados a 1e-9 m (ct.arred): o comprimento do elo carrega esse arredondamento
+            assert math.dist(*pts) == pytest.approx(elo_esperado, abs=1e-8)

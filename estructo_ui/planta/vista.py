@@ -433,6 +433,7 @@ class VistaPlanta(QWidget):
     espelharPedido = Signal(object, object)   # 22h34: os dois pontos do eixo de simetria (m)
     rodarPedido = Signal(object, float)       # J.4: centro (m) e ângulo (rad, anti-horário) do Rodar
     escalarPedido = Signal(object, float)     # J.13: ponto base (m) e fator do Escalar
+    textoMultiplicado = Signal(str, float)    # J.15m: valor digitado no grip de escala do texto (2 = 2x)
     verticeMovido = Signal(str, int, object)  # grip no vértice (09/11/2026): ID do pilar/viga, índice e ponto novo (m)
     rotuloMovido = Signal(str, object)        # grip do título: ID da viga e o deslocamento novo (m) ou None (automático)
     pontoClicado = Signal(float, float)       # ponto (m) depois dos snaps, para os comandos de lançamento (J.2)
@@ -470,6 +471,8 @@ class VistaPlanta(QWidget):
         self._arrasto_corte: tuple | None = None      # J.1h: (corte, "a"/"b"/"profundidade") do grip arrastado
         self.grips_corte: list = []                   # J.1h: alças das pontas e da profundidade do corte escolhido
         self._arrasto_vertice: tuple | None = None    # grip no vértice: (ID, índice, vértices) do arrasto
+        self._grip_pendente: tuple | None = None      # J.15n: grip clicado sem arrastar; o próximo clique é o destino
+        self.referencia_grip = None                    # J.15m: posição do grip antes (a escala do texto mede por ele)
         self.grips_vertice: list = []                 # alças dos vértices do pilar ou da viga escolhida
         self.marcadores_consistencia: list = []       # J.6: ocorrências da consistência (consistencia_planta.Marcador)
         self.itens_marcadores: list = []
@@ -2096,6 +2099,23 @@ class VistaPlanta(QWidget):
         self.corteEditado.emit(corte.id, a, b, float(h))
 
     # --- grip no vértice (pedido de 09/11/2026 22h18) ---------------------------------------------------
+    def caixa_do_texto(self, d) -> list[tuple[float, float]] | None:
+        """J.15m: cantos do texto como desenhado (inserção, inferior direito, superior direito, superior esquerdo), em
+        m. A largura e a altura vêm do item da tela (dependem da fonte), medidas na direção do ângulo do texto."""
+        itens = self.itens_desenho.get(d.id) or []
+        item = next((i for i in itens if isinstance(i, QGraphicsSimpleTextItem)), None)
+        if item is None or not d.pontos:
+            return None
+        ix, iy = map(float, d.pontos[0])
+        u = (math.cos(d.angulo), math.sin(d.angulo))
+        v = (-u[1], u[0])
+        r = item.boundingRect()
+        cantos = [item.mapToScene(q) for q in (r.topLeft(), r.topRight(), r.bottomLeft(), r.bottomRight())]
+        w = max((c.x() - ix) * u[0] + (c.y() - iy) * u[1] for c in cantos)
+        h = max((c.x() - ix) * v[0] + (c.y() - iy) * v[1] for c in cantos)
+        return [(ix, iy), (ix + u[0] * w, iy + u[1] * w), (ix + u[0] * w + v[0] * h, iy + u[1] * w + v[1] * h),
+                (ix + v[0] * h, iy + v[1] * h)]
+
     def vertices_do_grip(self) -> tuple[str, list[tuple[float, float]]] | None:
         """(ID, vértices em m) do pilar ou da viga quando é o único escolhido no pavimento ativo: os cantos da seção
         do pilar nesta planta (o retângulo ou o polígono) ou os pontos do eixo da viga; senão None."""
@@ -2113,6 +2133,10 @@ class VistaPlanta(QWidget):
             from estructo.desenho import cotas as ct
             mapa = self.mapa_de_ancoras() if any(cota.ancoras) else {}
             return ident, [tuple(p) for p in ct.pontos_da_cota(cota, mapa)[0]]
+        texto = next((d for d in getattr(pav, "desenhos", ()) if d.id == ident and d.tipo == "Texto"), None)
+        if texto is not None:                            # J.15m: inserção, giro (inferior direito) e escala
+            caixa = self.caixa_do_texto(texto)
+            return (ident, caixa[:3]) if caixa is not None else None
         seta = next((d for d in getattr(pav, "desenhos", ()) if d.id == ident and d.tipo in DESENHOS_COM_GRIP), None)
         if seta is not None:                             # pedido de 10/11/2026 04h59: início e ponta da seta (e chamadas)
             return ident, [tuple(p) for p in seta.pontos]
@@ -2168,7 +2192,14 @@ class VistaPlanta(QWidget):
     def arrastar_vertice(self, pos) -> None:
         ponto, _snap = self.resolver_ponto(pos)
         self.ponto_cursor = ponto
-        ident, k, vertices = self._arrasto_vertice
+        self._previa_do_grip(*self._arrasto_vertice, ponto)
+
+    def _texto_do_grip(self, ident: str):
+        return next((d for p in self.edificio.pavimentos for d in getattr(p, "desenhos", ())
+                     if d.id == ident and d.tipo == "Texto"), None) if self.edificio is not None else None
+
+    def _previa_do_grip(self, ident: str, k: int, vertices, ponto) -> None:
+        """Prévia do grip arrastado (ou do grip escolhido no clique-clique, J.15n) até `ponto`."""
         novos = list(vertices)
         novos[k] = tuple(ponto)
         caminho = QPainterPath()
@@ -2185,9 +2216,34 @@ class VistaPlanta(QWidget):
             g = self.geometria_da_cota(cota.tipo, novos, cota.orientacao)
             if g is not None:
                 caminho = self._caminho_da_cota(g)[0]
+        if self._texto_do_grip(ident) is not None:        # J.15m: a caixa do texto movida, girada ou esticada
+            caminho = QPainterPath()
+            caixa = self._caixa_do_grip_de_texto(vertices, k, ponto)
+            if caixa is not None:
+                caminho.addPolygon(QPolygonF([QPointF(*q) for q in caixa]))
+                caminho.closeSubpath()
         self.previa.setPath(caminho)
         self.previa.setVisible(True)
-        self.grips_vertice[k].setPos(*ponto)
+        if k < len(self.grips_vertice):
+            self.grips_vertice[k].setPos(*ponto)
+
+    @staticmethod
+    def _caixa_do_grip_de_texto(vertices, k: int, ponto):
+        """Os 4 cantos da caixa do texto depois do grip k ir até `ponto` (mesma regra do domínio)."""
+        (ix, iy), (rx, ry), (sx, sy) = vertices[:3]
+        caixa = [(ix, iy), (rx, ry), (sx, sy), (ix + sx - rx, iy + sy - ry)]
+        px, py = ponto
+        if k == 0:
+            return [(x + px - ix, y + py - iy) for x, y in caixa]
+        if k == 1:
+            if math.hypot(px - ix, py - iy) < 1e-9:
+                return None
+            giro = math.atan2(py - iy, px - ix) - math.atan2(ry - iy, rx - ix)
+            c, s_ = math.cos(giro), math.sin(giro)
+            return [(ix + (x - ix) * c - (y - iy) * s_, iy + (x - ix) * s_ + (y - iy) * c) for x, y in caixa]
+        d2 = (sx - ix) ** 2 + (sy - iy) ** 2
+        f = ((px - ix) * (sx - ix) + (py - iy) * (sy - iy)) / d2 if d2 > 1e-18 else 0.0
+        return [(ix + (x - ix) * f, iy + (y - iy) * f) for x, y in caixa] if f > 0 else None
 
     def soltar_vertice(self, pos) -> None:
         """Fim do arrasto do vértice: o ponto novo vai para a janela (ação que o Ctrl+Z desfaz)."""
@@ -2197,9 +2253,23 @@ class VistaPlanta(QWidget):
         ident, k, vertices = self._arrasto_vertice
         self._arrasto_vertice = None
         self.previa.setPath(QPainterPath())
-        if math.dist(ponto, vertices[k]) < 1e-6:          # sem arrasto: foi só um clique no grip
+        if math.dist(ponto, vertices[k]) < 1e-6:          # sem arrasto: clique no grip → clique-clique (J.15n)
+            self._grip_pendente = (ident, k, vertices)
+            self.cursorMudou.emit("Grip: clique a nova posição ou digite (x;y, @dx;dy); no grip de escala do texto, "
+                                  "o número é o multiplicador (2 = 2x). Esc cancela.")
+            return
+        self.referencia_grip = vertices[k]
+        self.verticeMovido.emit(ident, k, (float(ponto[0]), float(ponto[1])))
+
+    def concluir_grip_pendente(self, ponto) -> None:
+        """J.15n: destino do grip do clique-clique (clique ou valor digitado)."""
+        ident, k, vertices = self._grip_pendente
+        self._grip_pendente = None
+        self.previa.setPath(QPainterPath())
+        if math.dist(ponto, vertices[k]) < 1e-6:
             self._mostrar_grip()
             return
+        self.referencia_grip = vertices[k]
         self.verticeMovido.emit(ident, k, (float(ponto[0]), float(ponto[1])))
 
     def _mostrar_grip(self) -> None:
@@ -2559,6 +2629,8 @@ class VistaPlanta(QWidget):
     def mover_cursor(self, pos) -> None:
         self.cursor_na_planta = True
         self.ponto_cursor, self.ultimo_snap = self.resolver_ponto(pos)
+        if self._grip_pendente is not None and self.comando is None:
+            self._previa_do_grip(*self._grip_pendente, self.ponto_cursor)
         self._atualizar_marcador()
         self.atualizar_brilho(pos)
 
@@ -2752,6 +2824,10 @@ class VistaPlanta(QWidget):
             self.cursorMudou.emit(texto)
 
     def clique(self, pos, aditivo: bool = False) -> None:
+        if self.comando is None and self._grip_pendente is not None:   # J.15n: segundo clique do grip
+            ponto, _snap = self.resolver_ponto(pos)
+            self.concluir_grip_pendente(ponto)
+            return
         if self.comando is None and self.pegar_grip(pos, restaurar=aditivo):
             return
         if self.comando is None and not aditivo and (cota := self.cadeado_em(pos)):
@@ -2995,9 +3071,13 @@ class VistaPlanta(QWidget):
 
     def digitar(self, texto: str) -> bool:
         """Entrada digitada (comprimentos na unidade da tela, ângulo em graus). Devolve se virou ponto."""
+        if self._grip_pendente is not None and texto.strip().lower().endswith("x"):
+            texto = texto.strip()[:-1]                  # J.15m: "2x" no grip de escala do texto = multiplicador 2
         entrada = sn.ler_entrada(texto)
         self.entrada.clear()
         self.canvas.setFocus()
+        if entrada is not None and self.comando is None and self._grip_pendente is not None:
+            return self._digitar_no_grip(entrada)
         if entrada is None or self.comando is None:
             return False
         unidade = un.unidade_de_apresentacao("coordenada")       # 10/11/2026: cm por padrão
@@ -3036,6 +3116,31 @@ class VistaPlanta(QWidget):
         self.ponto_escolhido(ponto)
         return True
 
+    def _digitar_no_grip(self, entrada) -> bool:
+        """J.15m/J.15n: com um grip escolhido no clique-clique, o número no grip de escala do texto é o multiplicador;
+        o resto é o ponto (x;y relativo ao grip, #x;y absoluto, @dx;dy, distância na direção do cursor)."""
+        ident, k, vertices = self._grip_pendente
+        tipo, valor = entrada
+        if self._texto_do_grip(ident) is not None and k == 2 and tipo == "distancia":
+            self._grip_pendente = None
+            self.previa.setPath(QPainterPath())
+            self.textoMultiplicado.emit(ident, float(valor))
+            return True
+        unidade = un.unidade_de_apresentacao("coordenada")
+        m = lambda v: un.para_interna(v, "coordenada", unidade)   # noqa: E731
+        if tipo == "distancia":
+            entrada = (tipo, m(valor))
+        elif tipo in ("relativo", "absoluto", "coordenada"):
+            entrada = (tipo, (m(valor[0]), m(valor[1])))
+        else:
+            entrada = (tipo, (m(valor[0]), valor[1]))
+        try:
+            ponto = sn.ponto_digitado(entrada, tuple(vertices[k]), self.ponto_cursor)
+        except ValueError:
+            return False
+        self.concluir_grip_pendente(ponto)
+        return True
+
     def definir_tipo_corte(self, tipo: str) -> None:
         """Tipo dos próximos cortes; escolher no menu já liga o comando."""
         self.tipo_corte = tipo
@@ -3068,7 +3173,11 @@ class VistaPlanta(QWidget):
     def cancelar(self, limpar_selecao: bool = True) -> None:
         """Esc: larga o ponto base; com nada pendente, sai do comando e volta ao Selecionar; já no Selecionar,
         limpa a seleção (como no Revit). Trocar de pavimento cancela sem limpar a seleção."""
-        if self._caixa is not None:
+        if self._grip_pendente is not None:            # J.15n: Esc larga o grip escolhido
+            self._grip_pendente = None
+            self.previa.setPath(QPainterPath())
+            self._mostrar_grip()
+        elif self._caixa is not None:
             self._caixa = None
             self.caixa_selecao.setVisible(False)
         elif self.auxiliar is not None or self.referencia is not None:   # Esc larga M, A ou F primeiro

@@ -976,6 +976,7 @@ class JanelaPrincipal(QMainWindow):
         planta.desenhoPedido.connect(lambda tipo, estilo, pontos, p=planta: self._criar_desenho(p, tipo, estilo, pontos)
                                      and p.comando != "cota_continua" and p.ativar_selecionar())
         planta.verticeMovido.connect(lambda ident, k, ponto, p=planta: self._mover_vertice(p, ident, k, ponto))
+        planta.textoMultiplicado.connect(lambda ident, f, p=planta: self._multiplicar_texto(p, ident, f))
         planta.cadeadoClicado.connect(self.alternar_cadeado_da_cota)     # J.15g1
         planta.fonte_lancamento = self._opcoes_do_lancamento
         planta.moverPedido.connect(lambda a, b, p=planta: self._mover(p, a, b))
@@ -2852,7 +2853,22 @@ class JanelaPrincipal(QMainWindow):
         if planta.edificio is None:
             return False
         try:
-            dif = cm.mover_vertice(planta.edificio, ident, indice, ponto, planta.pavimento_ativo)
+            dif = cm.mover_vertice(planta.edificio, ident, indice, ponto, planta.pavimento_ativo,
+                                   referencia=getattr(planta, "referencia_grip", None))
+        except ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            planta.redesenhar()
+            return False
+        ok = self._executar_dominio(dif)
+        if ok:
+            self._selecionar_do_3d(frozenset({ident}))
+        return ok
+
+    def _multiplicar_texto(self, planta, ident: str, fator: float) -> bool:
+        """J.15m: número digitado no grip de escala do texto multiplica a altura (Ctrl+Z desfaz)."""
+        from estructo.modelo import comandos as cm
+        try:
+            dif = cm.multiplicar_texto(planta.edificio, ident, fator)
         except ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             planta.redesenhar()

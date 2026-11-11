@@ -847,3 +847,65 @@ def test_comando_ajustar_face_na_planta(qtbot):
     planta.ponto_escolhido((2.0, -0.05))
     planta.ponto_escolhido((4.26, 0.0))
     assert v1.pontos == [(0.0, 0.0), (14.0, 0.0)]
+
+
+def test_grips_do_texto_no_dominio():
+    """J.15m, oráculo manual. Texto em (1;1), 0°, altura 2,5 mm. Grip 0 → (2;3): a inserção vai para lá. Grip 1 →
+    (1;2): ângulo atan2(1, 0) = 90°. Grip 2 com o canto antes em (1,5;1,2) e o ponto novo em (2;1,4): fator =
+    ((1)(0,5) + (0,4)(0,2)) / (0,5² + 0,2²) = 0,58 / 0,29 = 2 → altura 5 mm. Digitado 2 → 2x; 0 recusa."""
+    from estructo.modelo import DesenhoPlanta
+    from estructo.modelo import comandos as cm
+    ed, tipo, _v = _exemplo_tipo()
+    t = DesenhoPlanta("Texto", "T1", pontos=[(1.0, 1.0)], texto="ABC", altura_texto=2.5)
+    tipo.desenhos.append(t)
+    d = cm.mover_vertice(ed, t.id, 0, (2.0, 3.0), tipo.id).alterados[0].depois
+    assert d.pontos[0] == (2.0, 3.0) and d.altura_texto == 2.5
+    d = cm.mover_vertice(ed, t.id, 1, (1.0, 2.0), tipo.id).alterados[0].depois
+    assert d.angulo == pytest.approx(math.pi / 2) and d.pontos[0] == (1.0, 1.0)
+    d = cm.mover_vertice(ed, t.id, 2, (2.0, 1.4), tipo.id, referencia=(1.5, 1.2)).alterados[0].depois
+    assert d.altura_texto == pytest.approx(5.0)
+    assert cm.multiplicar_texto(ed, t.id, 2.0).alterados[0].depois.altura_texto == pytest.approx(5.0)
+    for ruim in (lambda: cm.multiplicar_texto(ed, t.id, 0.0),
+                 lambda: cm.mover_vertice(ed, t.id, 2, (0.0, 0.0), tipo.id, referencia=(1.5, 1.2)),
+                 lambda: cm.mover_vertice(ed, t.id, 1, (1.0, 1.0), tipo.id)):
+        with pytest.raises(cm.ComandoRecusado):
+            ruim()
+
+
+def test_grips_do_texto_na_planta(qtbot):
+    """J.15m: o texto escolhido mostra 3 grips (inserção, inferior direito na linha de base, superior direito). Arrastar
+    o inferior direito para cima da inserção gira 90°; clicar o grip de escala sem arrastar e digitar 2x dobra a
+    altura; Esc larga o grip escolhido; Ctrl+Z desfaz."""
+    from estructo.modelo import DesenhoPlanta
+    from estructo.modelo import comandos as cm
+    janela, planta, ed, tipo = _janela(qtbot)
+    t = DesenhoPlanta("Texto", "T1", pontos=[(1.0, 1.0)], texto="ABC", altura_texto=2.5)
+    assert janela._executar_dominio(cm.criar(ed, t, tipo.id))
+    planta.selecionar([t.id])
+    planta._mostrar_grips_vertice()
+    g = [(q.pos().x(), q.pos().y()) for q in planta.grips_vertice]
+    assert len(g) == 3 and g[0] == pytest.approx((1.0, 1.0))
+    assert g[1][0] > 1.0 and g[1][1] == pytest.approx(1.0)
+    assert g[2][0] == pytest.approx(g[1][0]) and g[2][1] > 1.0
+    alvo = [(1.0, 3.0)]
+    real = planta.resolver_ponto
+    planta.resolver_ponto = lambda pos, a=alvo: (a[0], None)
+    assert planta.pegar_vertice(QPointF(planta.canvas.mapFromScene(QPointF(*g[1]))))
+    planta.arrastar_vertice(QPointF(0, 0))
+    planta.soltar_vertice(QPointF(0, 0))
+    assert t.angulo == pytest.approx(math.pi / 2)
+    janela.pilha_desfazer.undo()
+    assert t.angulo == 0.0
+    planta.selecionar([t.id])
+    planta._mostrar_grips_vertice()
+    alvo[0] = g[2]
+    assert planta.pegar_vertice(QPointF(planta.canvas.mapFromScene(QPointF(*g[2]))))
+    planta.soltar_vertice(QPointF(0, 0))                    # sem arrastar: o grip fica escolhido
+    assert planta._grip_pendente is not None
+    planta.cancelar()
+    assert planta._grip_pendente is None and t.altura_texto == 2.5
+    assert planta.pegar_vertice(QPointF(planta.canvas.mapFromScene(QPointF(*g[2]))))
+    planta.soltar_vertice(QPointF(0, 0))
+    planta.resolver_ponto = real
+    assert planta.digitar("2x")
+    assert t.altura_texto == pytest.approx(5.0) and planta._grip_pendente is None

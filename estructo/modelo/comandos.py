@@ -225,7 +225,53 @@ def fixar_canto_pilar(edificio, pilar_id: str, canto: str, pavimento_id: str) ->
                      alterados=(Entrada(pilar_id, tipo, pav_id, antes=copy.deepcopy(pilar), depois=depois),))
 
 
-def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = "") -> Diferenca:
+ALTURA_TEXTO_MINIMA_MM = 0.1     # mm de papel: abaixo disso o texto some (o grip de escala recusa)
+
+
+def _grip_do_texto(obj, depois, indice: int, ponto, referencia) -> None:
+    """J.15m (pedido de 11/11/2026 02h13, conferido no EAG V22): grips do texto. 0 = inferior esquerdo, o ponto de
+    inserção (move o texto); 1 = inferior direito, gira o texto em volta da inserção (ângulo da inserção ao ponto);
+    2 = superior direito, escala: o fator é a projeção do ponto novo na diagonal da caixa, ((p − i)·(c − i)) / |c − i|²,
+    com `referencia` = o canto c antes do arrasto (a caixa do texto depende da fonte, que só a tela mede)."""
+    ix, iy = map(float, obj.pontos[0])
+    px, py = ponto
+    if indice == 0:
+        depois.pontos[0] = (px, py)
+    elif indice == 1:
+        if math.hypot(px - ix, py - iy) <= pg.TOL:
+            raise ComandoRecusado("o ponto coincide com a inserção do texto")
+        depois.angulo = math.atan2(py - iy, px - ix)
+    elif indice == 2:
+        if referencia is None:
+            raise ComandoRecusado("falta o canto do texto para a escala")
+        cx, cy = map(float, referencia)
+        d2 = (cx - ix) ** 2 + (cy - iy) ** 2
+        if d2 <= pg.TOL ** 2:
+            raise ComandoRecusado("texto sem tamanho")
+        escalar_altura_texto(depois, ((px - ix) * (cx - ix) + (py - iy) * (cy - iy)) / d2)
+    else:
+        raise ComandoRecusado("vértice inexistente")
+
+
+def escalar_altura_texto(texto, fator: float) -> None:
+    altura = texto.altura_texto * fator
+    if fator <= 0 or altura < ALTURA_TEXTO_MINIMA_MM:
+        raise ComandoRecusado(f"o texto ficaria com altura menor que {ALTURA_TEXTO_MINIMA_MM} mm")
+    texto.altura_texto = altura
+
+
+def multiplicar_texto(edificio, ident: str, fator: float) -> Diferenca:
+    """J.15m: valor digitado com o grip de escala do texto: multiplica a altura (2 → 2x, 0,5 → metade)."""
+    tipo, pav_id, _i, obj = localizar(edificio, ident)
+    if tipo != "DesenhoPlanta" or obj.tipo != "Texto":
+        raise ComandoRecusado("só o texto tem escala pelo grip")
+    depois = copy.deepcopy(obj)
+    escalar_altura_texto(depois, float(fator))
+    return Diferenca(f"Escalar texto {fator:g}x", edificio.id,
+                     alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
+
+
+def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = "", referencia=None) -> Diferenca:
     """Grip no vértice (pedido do Eng. Rodrigo, 09/11/2026 22h18). Viga: o vértice `indice` do eixo (as pontas
     arrastam a extremidade). Pilar: o vértice da seção na planta dada; o pilar passa a poligonal (forma "Poligonal")
     nos lances com a mesma seção da planta (como o escopo padrão do painel); x; y (ponto de inserção) não muda.
@@ -258,6 +304,8 @@ def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = 
         depois.forma = "Poligonal"
     elif tipo == "DesenhoPlanta" and obj.tipo.startswith("Cota "):
         _mover_ponto_da_cota(edificio, pav_id, obj, depois, indice, (px, py))
+    elif tipo == "DesenhoPlanta" and obj.tipo == "Texto":
+        _grip_do_texto(obj, depois, indice, (px, py), referencia)
     elif tipo == "Eixo" or (tipo == "DesenhoPlanta" and obj.tipo in el.DESENHOS_COM_GRIP):
         # pedidos de 10/11/2026: os dois pontos da seta de inclinação (04h59) e as pontas do eixo de locação (05h11)
         # são grips
@@ -267,7 +315,7 @@ def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = 
         if math.dist(depois.pontos[0], depois.pontos[-1]) <= pg.TOL:
             raise ComandoRecusado("o desenho ou o eixo ficaria sem comprimento")
     else:
-        raise ComandoRecusado("só pilar, viga, eixo, cota, seta, nuvem, chamada e tag têm vértices para arrastar")
+        raise ComandoRecusado("só pilar, viga, eixo, cota, texto, seta, nuvem, chamada e tag têm vértices para arrastar")
     return Diferenca(f"Mover vértice de {obj.nome or obj.tipo}", edificio.id,
                      alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
 

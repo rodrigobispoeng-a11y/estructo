@@ -6,6 +6,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.15m grips do texto
+
+- O texto escolhido mostra 3 grips nos cantos da caixa como desenhada, medida na tela, porque depende da fonte:
+  - inferior esquerdo: a inserção; arrastar move o texto;
+  - inferior direito: gira o texto em volta da inserção, com o ângulo da inserção ao ponto;
+  - superior direito: escala livre. O fator é a projeção do ponto na diagonal da caixa.
+- A prévia mostra a caixa movida, girada ou esticada.
+- Clique no grip sem arrastar deixa o grip escolhido; o próximo clique é o destino. É o clique-clique do EAG, que
+  serve também para os outros grips. Com o grip escolhido, um valor digitado é o ponto (x;y a partir do grip, #x;y
+  ou @dx;dy). No grip de escala do texto, o número é o multiplicador (2 ou 2x). Esc larga o grip.
+- Domínio:
+  - `mover_vertice(..., referencia)` cobre o texto (`_grip_do_texto`), e a referência é o canto antes do arrasto;
+  - `multiplicar_texto` cobre o valor digitado;
+  - a altura mínima é 0,1 mm.
+- Testes com oráculo manual em `tests/test_pedidos_j15.py` (ângulo de 90°, fator 0,58/0,29 = 2, 2x, Esc). Captura
+  `docs/capturas/J15m-grips-do-texto.png`.
+
 ## 11/11/2026 — observações da revisão do J.15j
 
 - Unir troca a viga eliminada pela que fica também nas exceções H.3 de apoios das outras vigas (por ocorrência).

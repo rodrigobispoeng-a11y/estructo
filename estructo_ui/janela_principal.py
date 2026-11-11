@@ -90,7 +90,19 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                      "titulo_planta": ("Título da planta", "clique o ponto do título (a escala vai embaixo)"),
                      "nuvem": ("Nuvem de revisão", "clique dois cantos opostos da nuvem"),
                      "chamada": ("Texto com chamada", "clique a ponta da chamada e depois onde vai o texto"),
-                     "tag": ("Tag", "clique a ponta da chamada e depois o centro da tag")}
+                     "tag": ("Tag", "clique a ponta da chamada e depois o centro da tag"),
+                     # cotas (pedidos de 11/11/2026 00h28 a 00h32)
+                     "cota_linear": ("Cota linear", "clique os dois pontos e depois a posição da linha de cota (acima "
+                                     "ou abaixo dá cota horizontal; ao lado, vertical)"),
+                     "cota_alinhada": ("Cota alinhada", "clique os dois pontos e depois a posição da linha de cota, "
+                                       "paralela aos pontos"),
+                     "cota_continua": ("Cota contínua", "clique os dois pontos e a posição da primeira cota; cada "
+                                       "clique seguinte cota do último ponto até ele na mesma linha; Enter conclui"),
+                     "cota_angular": ("Cota angular", "clique o vértice, um ponto de cada lado e a posição do arco"),
+                     "cota_arco": ("Comprimento de arco", "clique o início, um ponto no meio e o fim do arco, e "
+                                   "depois a posição da cota"),
+                     "cota_raio": ("Cota de raio", "clique o centro e um ponto da circunferência"),
+                     "cota_diametro": ("Cota de diâmetro", "clique o centro e um ponto da circunferência")}
 
 
 class MarcaNivelLaje:
@@ -114,7 +126,9 @@ def _mesmo_editor(aberto, alvo) -> bool:
 AVISO_LAJE_PRESA = "As lajes de contorno por vigas ficaram no lugar: o contorno vem das vigas"   # pedido de 10/11/2026 00h00
 ALTURA_REVISAO_MM = 5.0          # número da revisão no meio da nuvem: maior que os textos comuns (2,5 mm)
 PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT", "Título": "TP", "Nuvem": "R",
-                   "Chamada": "TC", "Tag": "TG"}
+                   "Chamada": "TC", "Tag": "TG", **{t: "CT" for t in ("Cota linear", "Cota alinhada", "Cota angular",
+                                                                      "Cota de arco", "Cota de raio",
+                                                                      "Cota de diâmetro")}}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
 REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar",
                         "editar.espelhar", "editar.rodar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
@@ -269,6 +283,13 @@ class JanelaPrincipal(QMainWindow):
         self.ribbon.currentChanged.connect(self._ao_trocar_aba)
         self.registro = RegistroComandos(self.configuracoes, self)
         self.registro.iniciado.connect(self.mostrar_dica)        # 11/11/2026: nome e dica na barra de comando
+        # cota paramétrica (11/11/2026): ligada por padrão; a escolha fica nas configurações do usuário
+        valor = self.configuracoes.value("cotas/parametrica", True)
+        self.cota_parametrica = valor if isinstance(valor, bool) else str(valor).lower() not in ("false", "0")
+        botao_par = self.ribbon.botoes.get("desenho.cota_parametrica")
+        if botao_par is not None:
+            botao_par.setCheckable(True)
+            botao_par.setChecked(self.cota_parametrica)
         self.preferencias = pref.ler(self.configuracoes)
         self.temporizador_recuperacao = QTimer(self)
         self.temporizador_recuperacao.setObjectName("temporizadorRecuperacao")
@@ -938,7 +959,7 @@ class JanelaPrincipal(QMainWindow):
         planta.rodarPedido.connect(lambda c, ang, p=planta: self._rodar(p, c, ang))
         # 11/11/2026: criado o texto, símbolo ou furo, volta ao Selecionar; cancelado ou recusado, segue no comando
         planta.desenhoPedido.connect(lambda tipo, estilo, pontos, p=planta: self._criar_desenho(p, tipo, estilo, pontos)
-                                     and p.ativar_selecionar())
+                                     and p.comando != "cota_continua" and p.ativar_selecionar())
         planta.verticeMovido.connect(lambda ident, k, ponto, p=planta: self._mover_vertice(p, ident, k, ponto))
         planta.fonte_lancamento = self._opcoes_do_lancamento
         planta.moverPedido.connect(lambda a, b, p=planta: self._mover(p, a, b))
@@ -1866,6 +1887,28 @@ class JanelaPrincipal(QMainWindow):
         if janela.exec() and janela.alterado():
             self.aplicar_estilo_planta(janela.estilo())
 
+    def alternar_cota_parametrica(self, ligada: bool | None = None) -> None:
+        """Cota paramétrica (pedido de 11/11/2026 00h28): ligada, os pontos medidos que caem num vértice de pilar ou
+        de viga ficam amarrados nele e a cota acompanha o elemento. Vale para as cotas novas."""
+        self.cota_parametrica = (not self.cota_parametrica) if ligada is None else bool(ligada)
+        self.configuracoes.setValue("cotas/parametrica", self.cota_parametrica)
+        botao = self.ribbon.botoes.get("desenho.cota_parametrica")
+        if botao is not None:
+            botao.setCheckable(True)
+            botao.setChecked(self.cota_parametrica)
+        self.statusBar().showMessage("Cota paramétrica " + ("ligada: as cotas novas acompanham pilares e vigas"
+                                                            if self.cota_parametrica else "desligada"), 4000)
+
+    def editar_estilo_cota(self) -> None:
+        """Estilo de cota (pedido de 11/11/2026 00h31): texto, cor, símbolo, unidade e precisão; fica no projeto."""
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        from estructo_ui.janelas.estilo_cota import JanelaEstiloCota
+        janela = JanelaEstiloCota(self.projeto.estilo_planta, self)
+        if janela.exec() and janela.alterado():
+            self.aplicar_estilo_planta(janela.estilo())
+
     def aplicar_estilo_planta(self, estilo) -> None:
         """Grava o estilo no projeto pela pilha das configurações (Ctrl+Z das configurações volta)."""
         from estructo_ui.janelas.estilos_planta import SubstituirEstiloPlanta
@@ -2532,6 +2575,22 @@ class JanelaPrincipal(QMainWindow):
             campos["texto"], campos["terminacao"], forma = resposta
             if tipo == "Tag":
                 campos["forma_tag"] = forma
+        elif tipo.startswith("Cota "):                         # 11/11/2026: estilo = orientação da linear
+            from estructo.desenho import cotas as ct
+            pontos = [tuple(q) for q in pontos]
+            if tipo == "Cota linear" and not estilo:
+                estilo = ct.orientacao_linear(*pontos)
+            if planta.geometria_da_cota(tipo, pontos, estilo) is None:
+                self.statusBar().showMessage(f"{tipo}: os pontos não definem a medida", 4000)
+                return False
+            ancoras = []
+            if self.cota_parametrica:                         # amarra os pontos medidos aos vértices
+                mapa = planta.mapa_de_ancoras()
+                ancoras = [ct.ancora_no_ponto(mapa, q) for q in pontos[:ct.MEDIDOS_COTA[tipo]]]
+                if not any(ancoras):
+                    ancoras = []
+            campos.update(orientacao=estilo if tipo == "Cota linear" else "", ancoras=ancoras)
+            estilo = "planta"
         prefixo = PREFIXO_DESENHO[tipo]
         usados = {d.nome for d in pav.desenhos}
         n = 1
@@ -3871,6 +3930,8 @@ class JanelaPrincipal(QMainWindow):
         for anotacao in ANOTACOES_DESENHO:
             if anotacao not in ("nivel_laje", "furo_viga"):                    # esses são das abas Lajes e Vigas
                 r.definir_acao(f"desenho.{anotacao}", lambda a=anotacao: self.iniciar_anotacao(a))
+        r.definir_acao("desenho.cota_parametrica", self.alternar_cota_parametrica)   # 11/11/2026
+        r.definir_acao("desenho.estilo_cota", self.editar_estilo_cota)
         r.definir_acao("desenho.malha_eixos", self.malha_de_eixos)                 # J.3i
         r.definir_acao("modelagem.eixos", self.malha_de_eixos)
         r.definir_acao("modelagem.inserir_eixo", lambda: self.iniciar_anotacao("eixo"))

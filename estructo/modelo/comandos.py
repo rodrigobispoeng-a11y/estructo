@@ -420,6 +420,8 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
         novo = copy.deepcopy(obj)
         novo.id = mapa[obj.id]
         novo.revisao = 0
+        if isinstance(novo, el.DesenhoPlanta) and any(novo.ancoras):
+            novo.pontos = _pontos_atuais_da_cota(edificio, pav_id, novo)
         _transladar(novo, dx, dy)
         if isinstance(novo, el.Viga):
             novo.apoios = [mapa.get(i, i) for i in novo.apoios]
@@ -427,6 +429,10 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
             novo.vigas_contorno = [mapa.get(i, i) for i in novo.vigas_contorno]
         elif isinstance(novo, el.Abertura):
             novo.laje_id = mapa.get(novo.laje_id, novo.laje_id)
+        elif isinstance(novo, el.DesenhoPlanta) and any(novo.ancoras):
+            # cota paramétrica (revisor J.12): amarrada a um elemento copiado junto, passa para a cópia dele; a um
+            # que fica, solta-se no ponto em que ele está (a cópia não mede o original)
+            novo.ancoras = [_ancora_copiada(a, mapa) for a in novo.ancoras]
         if nomear is not None:
             novo.nome = nomear(novo, usados[chave])
         else:
@@ -436,6 +442,90 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
         criados.append(Entrada(novo.id, tipo, pav_id, tamanhos[chave], novo))
         tamanhos[chave] += 1
     return Diferenca(f"Copiar {len(criados)} elemento(s)", edificio.id, criados=tuple(criados))
+
+
+def _pontos_atuais_da_cota(edificio, pav_id: str, cota) -> list:
+    """Pontos da cota paramétrica onde os elementos estão agora (as âncoras resolvidas no modelo)."""
+    from estructo.desenho.cotas import mapa_de_ancoras, pontos_da_cota
+    pav = next((p for p in edificio.pavimentos if p.id == pav_id), None)
+    if pav is None:
+        return list(cota.pontos)
+    return pontos_da_cota(cota, mapa_de_ancoras(edificio, pav))[0]
+
+
+def _ancora_copiada(ancora: str, mapa: dict) -> str:
+    if not ancora:
+        return ""
+    ident, resto = ancora.split("|", 1)
+    return f"{mapa[ident]}|{resto}" if ident in mapa else ""
+
+
+def _reancorar(edificio, ids: Iterable[str], dif: Diferenca, transformar: Callable) -> Diferenca:
+    """Cotas paramétricas depois de girar ou espelhar (revisor J.12): a transformação muda a numeração dos vértices
+    (o espelho inverte o sentido do contorno e o eixo da viga), então a âncora é refeita pela geometria. O ponto onde
+    o vértice estava vai pela transformação e a cota amarra no vértice que está lá depois; sem vértice lá, solta-se
+    nesse ponto. Vale para as cotas da diferença e para as que ficaram mas medem um elemento transformado."""
+    from estructo.desenho.cotas import ancora_no_ponto, mapa_de_ancoras
+    origem = list(dict.fromkeys(ids))
+    if dif.criados and len(dif.criados) == len(origem):      # cópias (copiar mantém a ordem da seleção)
+        de_volta = {e.id: o for e, o in zip(dif.criados, origem)}
+    else:
+        de_volta = {e.id: e.id for e in dif.alterados}
+    transformados = set(de_volta)
+    if not any(isinstance(getattr(e, "objeto", None) or getattr(e, "depois", None), (el.Viga, el.Pilar))
+               for e in (*dif.criados, *dif.alterados)):
+        return dif                                          # sem elemento estrutural, nenhuma âncora muda de vértice
+    clone = copy.deepcopy(edificio)
+    aplicar(clone, dif)
+    mapas_antes = {p.id: mapa_de_ancoras(edificio, p) for p in edificio.pavimentos}
+    mapas_depois = {p.id: mapa_de_ancoras(clone, p) for p in clone.pavimentos}
+    na_dif = {e.id: e for e in dif.alterados}
+    criados = {e.id: e.objeto for e in dif.criados}
+    extras = []
+    for pav in clone.pavimentos:
+        for cota in pav.desenhos:
+            if not any(cota.ancoras):
+                continue
+            alvo = criados.get(cota.id) or (na_dif[cota.id].depois if cota.id in na_dif else None)
+            novas, pontos, mudou = list(cota.ancoras), list(cota.pontos), False
+            for i, chave in enumerate(cota.ancoras):
+                ident = chave.split("|", 1)[0] if chave else ""
+                if ident not in transformados:
+                    continue
+                antiga = f"{de_volta[ident]}|{chave.split('|', 1)[1]}"
+                antes = mapas_antes.get(pav.id, {}).get(antiga)
+                if antes is None:
+                    continue
+                destino = transformar(antes)
+                depois_mapa = {k: q for k, q in mapas_depois.get(pav.id, {}).items() if k.startswith(ident + "|")}
+                novas[i] = ancora_no_ponto(depois_mapa, destino)
+                pontos[i] = destino
+                mudou = True
+            if not mudou:
+                continue
+            if alvo is not None:
+                alvo.ancoras, alvo.pontos = novas, pontos
+            else:                                           # a cota ficou; o elemento que ela mede foi transformado
+                tipo, pav_id, _, original = localizar(edificio, cota.id)
+                depois = copy.deepcopy(original)
+                depois.ancoras, depois.pontos = novas, pontos
+                extras.append(Entrada(cota.id, tipo, pav_id, antes=copy.deepcopy(original), depois=depois))
+    if not extras:
+        return dif
+    return dataclasses_replace(dif, alterados=dif.alterados + tuple(extras))
+
+
+def _orientacao_girada(orientacao: str, graus: float) -> str:
+    """Cota linear depois de girar (revisor J.12): a 90° ou 270° troca horizontal e vertical; a 0° ou 180° fica;
+    em outro ângulo volta a ser decidida pela posição (nunca some por medir zero)."""
+    if not orientacao:
+        return ""
+    resto = graus % 180.0
+    if min(resto, 180.0 - resto) < 1e-6:
+        return orientacao
+    if abs(resto - 90.0) < 1e-6:
+        return "vertical" if orientacao == "horizontal" else "horizontal"
+    return ""
 
 
 _CANTO_ESPELHADO = {"Centro": "Centro", "Canto 1": "Canto 4", "Canto 4": "Canto 1", "Canto 2": "Canto 3",
@@ -493,6 +583,8 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         obj.pontos = [ponto(p) for p in obj.pontos]
     elif isinstance(obj, el.DesenhoPlanta):              # J.3h: o texto continua legível (não espelha as letras)
         obj.pontos = [ponto(p) for p in obj.pontos]
+        if obj.tipo == "Cota linear":                    # a reflexão leva a direção 0° para 2θ
+            obj.orientacao = _orientacao_girada(obj.orientacao, math.degrees(2 * th))
         if obj.tipo in ("Texto", "Nota"):                # a direção do texto é refletida: 2θ − α, virada 180° se
             a_ = (2 * th - obj.angulo) % (2 * math.pi)  # ficaria de cabeça para baixo; a âncora fica (D-46)
             if math.pi / 2 + 1e-9 < a_ < 3 * math.pi / 2 - 1e-9:
@@ -512,18 +604,24 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
     espelhadas (como `copiar`, com IDs e títulos novos); apagando: os próprios elementos vão para o outro lado."""
     if math.dist(a, b) <= 1e-9:
         raise ComandoRecusado("o eixo de simetria precisa de dois pontos diferentes")
+    refletir = _refletor(a, b)[0]
     if not apagar_originais:
         dif = copiar(edificio, ids, 0.0, 0.0, nomear)
         for e in dif.criados:
             _espelhar_objeto(e.objeto, a, b)
-        return Diferenca(f"Espelhar {len(dif.criados)} elemento(s)", edificio.id, criados=dif.criados)
+        return _reancorar(edificio, ids, Diferenca(f"Espelhar {len(dif.criados)} elemento(s)", edificio.id,
+                                                   criados=dif.criados), refletir)
     alterados = []
-    for ident in _soltas(edificio, ids, "espelhar"):
+    soltas = _soltas(edificio, ids, "espelhar")
+    for ident in soltas:
         tipo, pav_id, _, obj = localizar(edificio, ident)
         depois = copy.deepcopy(obj)
+        if isinstance(depois, el.DesenhoPlanta) and any(depois.ancoras):
+            depois.pontos = _pontos_atuais_da_cota(edificio, pav_id, depois)
         _espelhar_objeto(depois, a, b)
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
-    return Diferenca(f"Espelhar {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
+    return _reancorar(edificio, soltas, Diferenca(f"Espelhar {len(alterados)} elemento(s)", edificio.id,
+                                                  alterados=tuple(alterados)), refletir)
 
 
 def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> None:
@@ -559,6 +657,8 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
         obj.pontos = [ponto(p) for p in obj.pontos]
     elif isinstance(obj, el.DesenhoPlanta):              # J.3h: texto e nota giram junto
         obj.pontos = [ponto(p) for p in obj.pontos]
+        if obj.tipo == "Cota linear":
+            obj.orientacao = _orientacao_girada(obj.orientacao, math.degrees(angulo))
         if girar_secao and obj.tipo in ("Texto", "Nota"):
             obj.angulo = (obj.angulo + angulo) % (2 * math.pi)
     for campo in ("deslocamento_titulo", "deslocamento_dimensao"):
@@ -623,18 +723,27 @@ def matriz_polar(edificio, ids: Iterable[str], centro, n_itens: int, angulo_entr
 def girar(edificio, ids: Iterable[str], centro, angulo: float, apagar_originais: bool = True,
           nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:
     """Converter elementos › Girar: os elementos giram em volta do centro (ou, sem apagar os originais, as cópias)."""
+    cx, cy, c_, s_ = float(centro[0]), float(centro[1]), math.cos(angulo), math.sin(angulo)
+
+    def rodar(p):
+        return (cx + c_ * (p[0] - cx) - s_ * (p[1] - cy), cy + s_ * (p[0] - cx) + c_ * (p[1] - cy))
     if not apagar_originais:
         dif = copiar(edificio, ids, 0.0, 0.0, nomear)
         for e in dif.criados:
             _girar_objeto(e.objeto, centro, angulo)
-        return Diferenca(f"Girar {len(dif.criados)} elemento(s)", edificio.id, criados=dif.criados)
+        return _reancorar(edificio, ids, Diferenca(f"Girar {len(dif.criados)} elemento(s)", edificio.id,
+                                                   criados=dif.criados), rodar)
     alterados = []
-    for ident in _soltas(edificio, ids, "girar"):
+    soltas = _soltas(edificio, ids, "girar")
+    for ident in soltas:
         tipo, pav_id, _, obj = localizar(edificio, ident)
         depois = copy.deepcopy(obj)
+        if isinstance(depois, el.DesenhoPlanta) and any(depois.ancoras):
+            depois.pontos = _pontos_atuais_da_cota(edificio, pav_id, depois)
         _girar_objeto(depois, centro, angulo)
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
-    return Diferenca(f"Girar {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
+    return _reancorar(edificio, soltas, Diferenca(f"Girar {len(alterados)} elemento(s)", edificio.id,
+                                                  alterados=tuple(alterados)), rodar)
 
 
 class _NomesAcumulados:

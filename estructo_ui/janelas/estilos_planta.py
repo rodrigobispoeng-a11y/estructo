@@ -5,6 +5,7 @@ da bolha, tipo, espessura e cor da linha. Fica no projeto, pela pilha das config
 from __future__ import annotations
 
 import copy
+import dataclasses
 
 from PySide6.QtCore import QLocale
 from PySide6.QtGui import QColor, QUndoCommand
@@ -112,7 +113,8 @@ class JanelaEstilosPlanta(QDialog):
         cor.setCurrentIndex(cor.findData(valor))
 
     def estilo(self) -> EstiloPlanta:
-        return EstiloPlanta(
+        # replace: os campos das outras janelas (estilo de cota, 11/11/2026) ficam como estavam
+        return dataclasses.replace(self._original,
             eixo_texto_mm=round(self.campos["eixo_texto_mm"].value(), 2),
             eixo_raio_bolha_mm=round(self.campos["eixo_raio_bolha_mm"].value(), 2),
             eixo_espessura_mm=round(self.campos["eixo_espessura_mm"].value(), 2),

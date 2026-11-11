@@ -6,6 +6,47 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.12 cotas e cota paramétrica
+- Aba Desenho, grupo Cotas, com três controles:
+  - O botão Cota linear abre a lista suspensa, como nos CADs: alinhada, contínua, angular, comprimento de arco, raio
+    e diâmetro.
+  - Cota paramétrica é um botão de ligar e desligar; fica ligada por padrão e a escolha fica nas configurações do
+    usuário.
+  - Estilo de cota abre a janela de estilo.
+- A cota é um `DesenhoPlanta` do pavimento com tipos novos e os campos `orientacao` e `ancoras`.
+  - A geometria fica em `estructo/desenho/cotas.py`, sem Qt.
+  - As linhas de chamada têm folga e extensão.
+  - O texto nunca fica de cabeça para baixo e a vírgula é decimal.
+  - "<>" no texto é trocado pela medida.
+- Cota paramétrica: o ponto clicado num vértice de pilar ou de viga fica amarrado. A planta resolve as âncoras a
+  cada desenho, então a cota acompanha mudança de seção e movimento.
+  - Com o elemento apagado, ou com outro número de vértices, a cota fica perdida: vermelha, tracejada e com "?",
+    nos pontos gravados.
+  - Copiar remapeia as âncoras para a cópia do elemento, ou solta a cota onde o elemento está.
+  - Girar ou espelhar ajusta a direção da linear e refaz as âncoras pela geometria: o espelho inverte a numeração
+    dos vértices.
+  - Esses ajustes vieram da 1ª e da 2ª rodada do revisor (D-63).
+- Contínua: depois da primeira cota, cada clique cota do último ponto até ele, na mesma linha. Enter ou o botão
+  direito concluem e voltam ao Selecionar.
+- Estilo de cota (modelo: a janela de estilo de cota dos CADs), com amostra que redesenha a cada mudança. Três abas:
+  - Símbolos e linhas: tick, oblíquo, setas, ponto; tamanho, extensão, folga, espessura e cor.
+  - Texto: altura, fonte, negrito, itálico, cor e afastamento.
+  - Unidades: cm, m ou mm; casas decimais e angulares; símbolo do arco.
+- O estilo fica em `EstiloPlanta` e passa pela pilha das configurações. A janela Estilos da planta passou a usar
+  `replace`, para não zerar os campos de cota.
+- Texto e símbolos em mm de papel, na escala da vista (pedido de 00h32).
+- Linha de comando: CL/DIM, CA, CC, CAN, CAR, CR, CD e EC, com os nomes em inglês (Dimlinear…) na lista.
+- Painel de propriedades: texto da cota e direção da linear.
+- Testes: `test_cotas.py` (oráculos à mão: distâncias, ângulos de 90°, 60° e 270°, arco π·r/2, escala 1:50 contra
+  1:100, pilar que muda de 20 para 30 cm e anda 1 m) e `test_cotas_planta.py`.
+- Capturas: `docs/capturas/J12-*.png`.
+- Pendências:
+  - Cota de arco e raio por clique num arco ou num pilar circular (hoje são por pontos).
+  - Cota em DXF na emissão (G11A).
+  - Âncora em vértice de laje e de abertura.
+  - Matriz polar com "Girar elementos" desligado: a cota da cópia fica perdida (sinalizada).
+  - Custo de `_reancorar` (cópia do edifício a cada giro ou espelho com pilar ou viga): medir em modelo grande.
+
 ## 11/11/2026 — J.11 pedidos de tela (00h00 a 00h24)
 - Planta: pilar que nasce com fundo branco opaco nos dois fundos e o ponto do centro escuro sobre ele; o centro do
   pilar virou ponto cheio (era um anel). Título do furo em viga embaixo do furo, em três linhas centradas

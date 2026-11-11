@@ -6,6 +6,10 @@ from __future__ import annotations
 
 ESC = "Esc cancela."
 DICAS = {
+    "desenho.cota_parametrica": "Liga e desliga a cota paramétrica: ligada, a cota que pega um vértice de pilar ou de "
+                                "viga fica amarrada a ele e acompanha o elemento quando ele muda de seção ou é movido.",
+    "desenho.estilo_cota": "Abre o estilo de cota do projeto: tamanho, fonte e cor do texto, símbolo da ponta, unidade "
+                           "e precisão. Os tamanhos são em mm de papel e seguem a escala da vista.",
     "editar.mover": "O elemento acompanha o mouse: clique a posição final (ou digite x;y e Enter). F + Enter: o elemento "
                     "volta ao lugar e você clica o ponto inicial e o final, e ele anda na direção e pela distância da "
                     "reta entre os dois. " + ESC,

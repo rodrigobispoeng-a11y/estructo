@@ -252,10 +252,13 @@ def validar_eixos(edificio, base: str) -> list:
 # ficam fora das assinaturas do modelo e do hash das revisões (processamento.FORA_DA_ASSINATURA).
 # pedidos de 10/11/2026 04h59 a 05h01: título da planta com a escala, nuvem de revisão, texto com linha de chamada e
 # tag com linha de chamada (dois pontos: a ponta da chamada e o lugar do texto ou da tag)
-TIPOS_DESENHO = ("Texto", "Nível", "Inclinação", "Nota", "Título", "Nuvem", "Chamada", "Tag")
+TIPOS_DESENHO = ("Texto", "Nível", "Inclinação", "Nota", "Título", "Nuvem", "Chamada", "Tag",
+                 # cotas (pedidos de 11/11/2026): estructo.desenho.cotas
+                 "Cota linear", "Cota alinhada", "Cota angular", "Cota de arco", "Cota de raio", "Cota de diâmetro")
 ESTILOS_NIVEL = ("planta", "vista")
 PONTOS_DO_DESENHO = {"Texto": 1, "Nível": 1, "Inclinação": 2, "Nota": 1, "Título": 1, "Nuvem": 2, "Chamada": 2,
-                     "Tag": 2}
+                     "Tag": 2, "Cota linear": 3, "Cota alinhada": 3, "Cota angular": 4, "Cota de arco": 4,
+                     "Cota de raio": 2, "Cota de diâmetro": 2}
 FONTES_DESENHO = ("Arial", "Arial Narrow", "Calibri", "Courier New", "Times New Roman", "Verdana")
 ESTILOS_BORDA = ("Contínua", "Tracejada", "Pontilhada", "Traço-ponto", "Sem borda")
 TERMINACOES_CHAMADA = ("Seta cheia", "Seta vazada", "Círculo", "Ponto")
@@ -291,6 +294,10 @@ class DesenhoPlanta:
     espessura_borda: float = 0.25    # mm de papel
     terminacao: str = "Seta cheia"   # Chamada e Tag: ponta da linha de chamada (TERMINACOES_CHAMADA)
     forma_tag: str = "Círculo"       # Tag: FORMAS_TAG
+    # cotas (11/11/2026): "" decide pela posição; "horizontal" ou "vertical" na cota linear. O texto da cota vazio é a
+    # medida; "<>" dentro do texto é trocado pela medida (como nos CADs)
+    orientacao: str = ""
+    ancoras: list[str] = field(default_factory=list)   # cota paramétrica: "<id>|<vértice>" por ponto medido; "" = solto
     revisao: int = 0
 
 
@@ -637,6 +644,11 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
     for campo in ("negrito", "italico"):
         if not isinstance(getattr(d, campo), bool):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{rotulo}: {campo} deve ser sim ou não."))
+    if d.orientacao not in ("", "horizontal", "vertical"):
+        p.append(Problema(ERRO, f"{base}.orientacao", f"{rotulo}: orientação desconhecida ({d.orientacao})."))
+    if not (isinstance(d.ancoras, list) and all(isinstance(a, str) for a in d.ancoras)
+            and len(d.ancoras) <= len(d.pontos if isinstance(d.pontos, list) else [])):
+        p.append(Problema(ERRO, f"{base}.ancoras", f"{rotulo}: âncoras inválidas."))
     return p
 
 

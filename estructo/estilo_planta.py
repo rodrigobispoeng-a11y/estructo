@@ -11,7 +11,11 @@ from dataclasses import dataclass, fields
 
 TIPOS_LINHA = ("Traço-ponto", "Tracejada", "Contínua", "Pontilhada", "Traço-dois-pontos")
 # campo: (mínimo, máximo), mm de papel
-FAIXAS = {"eixo_texto_mm": (1.0, 10.0), "eixo_raio_bolha_mm": (2.0, 15.0), "eixo_espessura_mm": (0.05, 1.0)}
+FAIXAS = {"eixo_texto_mm": (1.0, 10.0), "eixo_raio_bolha_mm": (2.0, 15.0), "eixo_espessura_mm": (0.05, 1.0),
+          # estilo de cota (pedido de 11/11/2026 00h31)
+          "cota_texto_mm": (1.0, 10.0), "cota_simbolo_mm": (0.5, 6.0), "cota_afastamento_texto_mm": (0.0, 5.0),
+          "cota_extensao_mm": (0.0, 5.0), "cota_afastamento_origem_mm": (0.0, 5.0), "cota_espessura_mm": (0.05, 1.0)}
+FAIXAS_INTEIRAS = {"cota_precisao": (0, 4), "cota_precisao_angular": (0, 4)}
 
 
 def _cor_valida(cor) -> bool:
@@ -27,6 +31,24 @@ class EstiloPlanta:
     eixo_tipo_linha: str = "Traço-ponto"
     eixo_espessura_mm: float = 0.18      # espessura impressa da linha do eixo
     eixo_cor: str = ""                   # "#RRGGBB"; vazio = cor do tema da vista
+    # cotas (pedidos de 11/11/2026 00h28 a 00h32; modelo: estilo de cota dos CADs). Texto e símbolos em mm de papel:
+    # seguem a escala da vista. Valores iniciais: os usuais em plantas de fôrma (texto 2 mm, tick 1,5 mm, cm inteiro)
+    cota_texto_mm: float = 2.0           # altura das maiúsculas
+    cota_fonte: str = "Arial"            # elementos.FONTES_DESENHO
+    cota_negrito: bool = False
+    cota_italico: bool = False
+    cota_cor_texto: str = ""             # "#RRGGBB"; vazio = cor de texto do tema
+    cota_cor: str = ""                   # linhas e símbolos; vazio = cor de texto do tema
+    cota_espessura_mm: float = 0.18      # espessura impressa das linhas
+    cota_simbolo: str = "Tick arquitetônico"   # cotas.SIMBOLOS_COTA
+    cota_simbolo_mm: float = 1.5
+    cota_afastamento_texto_mm: float = 0.8     # do texto à linha de cota
+    cota_extensao_mm: float = 1.5              # a linha de chamada passa da linha de cota
+    cota_afastamento_origem_mm: float = 1.0    # folga entre o ponto medido e a linha de chamada
+    cota_unidade: str = "cm"                   # cotas.UNIDADES_COTA
+    cota_precisao: int = 0                     # casas decimais
+    cota_precisao_angular: int = 0
+    cota_simbolo_arco: str = "Antes do texto"  # cotas.SIMBOLO_ARCO
 
     def validar(self) -> list[str]:
         erros = []
@@ -35,6 +57,25 @@ class EstiloPlanta:
             if not (isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
                     and minimo <= v <= maximo):
                 erros.append(f"{campo.replace('_', ' ')} deve estar entre {minimo:g} e {maximo:g} mm.")
+        for campo, (minimo, maximo) in FAIXAS_INTEIRAS.items():
+            v = getattr(self, campo)
+            if not (isinstance(v, int) and not isinstance(v, bool) and minimo <= v <= maximo):
+                erros.append(f"{campo.replace('_', ' ')} deve ser inteiro entre {minimo} e {maximo}.")
+        from estructo.desenho.cotas import SIMBOLO_ARCO, SIMBOLOS_COTA, UNIDADES_COTA
+        from estructo.modelo.elementos import FONTES_DESENHO
+        if self.cota_simbolo not in SIMBOLOS_COTA:
+            erros.append(f"símbolo de cota desconhecido ({self.cota_simbolo}).")
+        if self.cota_unidade not in UNIDADES_COTA:
+            erros.append(f"unidade de cota desconhecida ({self.cota_unidade}).")
+        if self.cota_simbolo_arco not in SIMBOLO_ARCO:
+            erros.append(f"símbolo de arco desconhecido ({self.cota_simbolo_arco}).")
+        if self.cota_fonte not in FONTES_DESENHO:
+            erros.append(f"fonte de cota desconhecida ({self.cota_fonte}).")
+        if not all(isinstance(getattr(self, c), bool) for c in ("cota_negrito", "cota_italico")):
+            erros.append("negrito e itálico da cota devem ser sim ou não.")
+        for campo in ("cota_cor", "cota_cor_texto"):
+            if not _cor_valida(getattr(self, campo)):
+                erros.append(f"{campo.replace('_', ' ')} deve ser #RRGGBB ou vazia (cor do tema).")
         if self.eixo_tipo_linha not in TIPOS_LINHA:
             erros.append(f"tipo de linha do eixo desconhecido ({self.eixo_tipo_linha}).")
         if not _cor_valida(self.eixo_cor):

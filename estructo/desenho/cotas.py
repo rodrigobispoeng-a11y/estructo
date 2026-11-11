@@ -1,0 +1,335 @@
+"""Cotas da planta (pedidos do Eng. Rodrigo, 11/11/2026 00h28 a 00h32). Sem Qt.
+
+Tipos: linear (horizontal ou vertical), alinhada (inclinada), angular, comprimento de arco, raio e diâmetro; a cota
+contínua é um modo de lançar lineares encadeadas. A cota é um `DesenhoPlanta` do pavimento: `pontos` são os pontos
+medidos e, por último, a posição da linha de cota (ou do texto).
+
+Cota paramétrica: cada ponto medido pode estar amarrado a um vértice de pilar ou de viga (`ancoras`, uma por ponto,
+"" = solto). A posição é recalculada do modelo a cada desenho: se o pilar muda de seção ou é movido, a cota acompanha.
+Âncora que não acha mais o elemento (apagado, vértice que deixou de existir) usa o ponto gravado e a cota fica marcada
+como perdida (desenhada em vermelho).
+
+Tamanhos em mm de papel (estilo de cota do projeto, em `EstiloPlanta`): texto e símbolos seguem a escala da vista,
+como os títulos. A geometria é devolvida em metros do modelo; quem desenha só converte para a tela.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Callable, Sequence
+
+Ponto = tuple[float, float]
+
+TIPOS_COTA = ("Cota linear", "Cota alinhada", "Cota angular", "Cota de arco", "Cota de raio", "Cota de diâmetro")
+# pontos gravados: os medidos e a posição da linha de cota
+PONTOS_COTA = {"Cota linear": 3, "Cota alinhada": 3, "Cota angular": 4, "Cota de arco": 4, "Cota de raio": 2,
+               "Cota de diâmetro": 2}
+# quantos dos pontos são medidos (os que podem ter âncora); o resto é posição
+MEDIDOS_COTA = {"Cota linear": 2, "Cota alinhada": 2, "Cota angular": 3, "Cota de arco": 3, "Cota de raio": 2,
+                "Cota de diâmetro": 2}
+ORIENTACOES_LINEAR = ("", "horizontal", "vertical")      # "" = decidir pela posição (como no AutoCAD)
+SIMBOLOS_COTA = ("Tick arquitetônico", "Oblíquo", "Seta cheia", "Seta vazada", "Seta aberta", "Ponto", "Ponto vazado",
+                 "Nenhum")
+UNIDADES_COTA = {"cm": 100.0, "m": 1.0, "mm": 1000.0}
+SIMBOLO_ARCO = ("Antes do texto", "Acima do texto", "Nenhum")
+PREFIXO_COTA = "CT"
+TOL_ANCORA = 1e-3          # m: ponto clicado a menos de 1 mm de um vértice amarra a cota nele
+
+
+@dataclass(frozen=True)
+class ParametrosCota:
+    """O que a geometria precisa do estilo (mm de papel)."""
+    simbolo: str = "Tick arquitetônico"
+    simbolo_mm: float = 1.5
+    afastamento_texto_mm: float = 0.8
+    extensao_mm: float = 1.5
+    afastamento_origem_mm: float = 1.0
+    unidade: str = "cm"
+    precisao: int = 0
+    precisao_angular: int = 0
+    simbolo_arco: str = "Antes do texto"
+
+    @classmethod
+    def do_estilo(cls, estilo) -> "ParametrosCota":
+        return cls(estilo.cota_simbolo, estilo.cota_simbolo_mm, estilo.cota_afastamento_texto_mm,
+                   estilo.cota_extensao_mm, estilo.cota_afastamento_origem_mm, estilo.cota_unidade,
+                   int(estilo.cota_precisao), int(estilo.cota_precisao_angular), estilo.cota_simbolo_arco)
+
+
+@dataclass
+class GeometriaCota:
+    valor: float                                   # m (linear, raio, diâmetro, arco) ou graus (angular)
+    texto: str
+    ponto_texto: Ponto                             # centro de baixo do texto (o texto fica "em cima" da linha)
+    angulo_texto: float                            # graus, de −90 a 90 (sempre legível)
+    linhas: list[tuple[Ponto, Ponto]] = field(default_factory=list)   # linha de cota e linhas de chamada
+    arcos: list[tuple[Ponto, float, float, float]] = field(default_factory=list)   # centro, raio, início e varredura
+    #                                                                               (graus, anti-horário)
+    simbolos: list[tuple[Ponto, float]] = field(default_factory=list)  # ponta e direção (graus) para onde aponta
+    perdida: bool = False
+
+
+# --- números ----------------------------------------------------------------------------
+def numero(valor: float, casas: int) -> str:
+    """Vírgula decimal (NBR 10126); zero negativo vira zero."""
+    texto = f"{valor:.{max(int(casas), 0)}f}"
+    if float(texto) == 0.0:
+        texto = texto.lstrip("-")
+    return texto.replace(".", ",")
+
+
+def formatar(tipo: str, valor: float, par: ParametrosCota) -> str:
+    if tipo == "Cota angular":
+        return f"{numero(valor, par.precisao_angular)}°"
+    medida = numero(valor * UNIDADES_COTA.get(par.unidade, 100.0), par.precisao)
+    if tipo == "Cota de raio":
+        return f"R{medida}"
+    if tipo == "Cota de diâmetro":
+        return f"Ø{medida}"
+    if tipo == "Cota de arco" and par.simbolo_arco == "Antes do texto":
+        return f"⌒{medida}"
+    return medida
+
+
+# --- vetores ----------------------------------------------------------------------------
+def _sub(a: Ponto, b: Ponto) -> Ponto:
+    return (a[0] - b[0], a[1] - b[1])
+
+
+def _soma(a: Ponto, b: Ponto, k: float = 1.0) -> Ponto:
+    return (a[0] + k * b[0], a[1] + k * b[1])
+
+
+def _unit(v: Ponto) -> Ponto | None:
+    n = math.hypot(*v)
+    return None if n <= 1e-12 else (v[0] / n, v[1] / n)
+
+
+def _legivel(graus: float) -> float:
+    """Ângulo do texto entre −90 (exclusive) e 90: nunca de cabeça para baixo."""
+    a = (graus + 180.0) % 360.0 - 180.0
+    if a > 90.0 + 1e-9:
+        a -= 180.0
+    elif a <= -90.0 + 1e-9:
+        a += 180.0
+    return a
+
+
+def orientacao_linear(p1: Ponto, p2: Ponto, posicao: Ponto) -> str:
+    """Regra do AutoCAD: a posição acima ou abaixo do vão dos pontos dá cota horizontal; à esquerda ou à direita,
+    vertical; nos cantos (fora dos dois vãos) vale a maior das distâncias entre os pontos."""
+    xmin, xmax = sorted((p1[0], p2[0]))
+    ymin, ymax = sorted((p1[1], p2[1]))
+    dentro_x = xmin - 1e-9 <= posicao[0] <= xmax + 1e-9
+    dentro_y = ymin - 1e-9 <= posicao[1] <= ymax + 1e-9
+    if dentro_x and not dentro_y:
+        return "horizontal"
+    if dentro_y and not dentro_x:
+        return "vertical"
+    return "horizontal" if abs(p2[0] - p1[0]) >= abs(p2[1] - p1[1]) else "vertical"
+
+
+def _cota_reta(a: Ponto, b: Ponto, base1: Ponto, base2: Ponto, valor: float, tipo: str, par: ParametrosCota,
+               mm: Callable[[float], float]) -> GeometriaCota:
+    """Linha de cota de a a b (já na posição) com as linhas de chamada desde base1 e base2 (pontos medidos)."""
+    linhas = [(a, b)]
+    for base, ponta in ((base1, a), (base2, b)):
+        u = _unit(_sub(ponta, base))
+        if u is None:
+            continue
+        d = math.dist(base, ponta)
+        inicio = _soma(base, u, min(mm(par.afastamento_origem_mm), d))
+        linhas.append((inicio, _soma(ponta, u, mm(par.extensao_mm))))
+    u = _unit(_sub(b, a)) or (1.0, 0.0)
+    graus = math.degrees(math.atan2(u[1], u[0]))
+    ang = _legivel(graus)
+    normal = (-math.sin(math.radians(ang)), math.cos(math.radians(ang)))   # "para cima" do texto
+    meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    texto_pt = _soma(meio, normal, mm(par.afastamento_texto_mm))
+    simbolos = [(a, graus + 180.0), (b, graus)]
+    return GeometriaCota(valor, formatar(tipo, valor, par), texto_pt, ang, linhas, [], simbolos)
+
+
+def geometria(tipo: str, pontos: Sequence[Ponto], par: ParametrosCota, mm: Callable[[float], float],
+              orientacao: str = "") -> GeometriaCota | None:
+    """Geometria da cota em metros do modelo; `mm(v)` converte mm de papel em metros (escala da vista).
+    None quando os pontos não definem a medida (pontos coincidentes, arco por pontos alinhados)."""
+    pts = [(float(x), float(y)) for x, y in pontos]
+    if len(pts) != PONTOS_COTA.get(tipo, -1):
+        return None
+    if tipo == "Cota linear":
+        p1, p2, pos = pts
+        o = orientacao or orientacao_linear(p1, p2, pos)
+        if o == "horizontal":
+            a, b, valor = (p1[0], pos[1]), (p2[0], pos[1]), abs(p2[0] - p1[0])
+        else:
+            a, b, valor = (pos[0], p1[1]), (pos[0], p2[1]), abs(p2[1] - p1[1])
+        if valor <= 1e-9:
+            return None
+        if (o == "horizontal" and a[0] > b[0]) or (o == "vertical" and a[1] > b[1]):
+            a, b, p1, p2 = b, a, p2, p1                     # da esquerda para a direita, de baixo para cima
+        return _cota_reta(a, b, p1, p2, valor, tipo, par, mm)
+    if tipo == "Cota alinhada":
+        p1, p2, pos = pts
+        u = _unit(_sub(p2, p1))
+        if u is None:
+            return None
+        n = (-u[1], u[0])
+        d = (pos[0] - p1[0]) * n[0] + (pos[1] - p1[1]) * n[1]
+        return _cota_reta(_soma(p1, n, d), _soma(p2, n, d), p1, p2, math.dist(p1, p2), tipo, par, mm)
+    if tipo in ("Cota de raio", "Cota de diâmetro"):
+        centro, ponto = pts
+        r = math.dist(centro, ponto)
+        if r <= 1e-9:
+            return None
+        u = _unit(_sub(ponto, centro))
+        graus = math.degrees(math.atan2(u[1], u[0]))
+        if tipo == "Cota de raio":
+            a, b, valor, simbolos = centro, ponto, r, [(ponto, graus)]
+        else:
+            a, b, valor = _soma(centro, u, -r), ponto, 2 * r
+            simbolos = [(a, graus + 180.0), (b, graus)]
+        ang = _legivel(graus)
+        normal = (-math.sin(math.radians(ang)), math.cos(math.radians(ang)))
+        meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) if tipo == "Cota de diâmetro" else _soma(centro, u, r / 2)
+        return GeometriaCota(valor, formatar(tipo, valor, par), _soma(meio, normal, mm(par.afastamento_texto_mm)),
+                             ang, [(a, b)], [], simbolos)
+    if tipo == "Cota angular":
+        v, p1, p2, pos = pts
+        u1, u2 = _unit(_sub(p1, v)), _unit(_sub(p2, v))
+        if u1 is None or u2 is None:
+            return None
+        a1, a2 = math.degrees(math.atan2(u1[1], u1[0])), math.degrees(math.atan2(u2[1], u2[0]))
+        varredura = (a2 - a1) % 360.0
+        if varredura <= 1e-9:
+            return None
+        ap = math.degrees(math.atan2(pos[1] - v[1], pos[0] - v[0]))
+        medidos = [p1, p2]
+        if (ap - a1) % 360.0 > varredura + 1e-9:            # posição do outro lado: o ângulo de p2 a p1 (replemento)
+            a1, varredura, medidos = a2, 360.0 - varredura, [p2, p1]
+        r = math.dist(v, pos)
+        if r <= 1e-9:
+            return None
+        return _arco_de_cota(v, r, a1, varredura, medidos, varredura, tipo, par, mm)
+    if tipo == "Cota de arco":
+        ini, meio, fim, pos = pts
+        circ = _circulo_por_tres(ini, meio, fim)
+        if circ is None:
+            return None
+        c, raio = circ
+        a_ini = math.degrees(math.atan2(ini[1] - c[1], ini[0] - c[0]))
+        a_meio = math.degrees(math.atan2(meio[1] - c[1], meio[0] - c[0]))
+        a_fim = math.degrees(math.atan2(fim[1] - c[1], fim[0] - c[0]))
+        varredura = (a_fim - a_ini) % 360.0
+        if (a_meio - a_ini) % 360.0 > varredura:            # o arco passa pelo outro lado: do fim ao início
+            a_ini, varredura = a_fim, 360.0 - varredura
+            ini, fim = fim, ini
+        comprimento = raio * math.radians(varredura)
+        r = math.dist(c, pos)
+        if r <= 1e-9:
+            return None
+        return _arco_de_cota(c, r, a_ini, varredura, [ini, fim], comprimento, tipo, par, mm)
+    return None
+
+
+def _arco_de_cota(c: Ponto, r: float, inicio: float, varredura: float, medidos: list[Ponto], valor: float,
+                  tipo: str, par: ParametrosCota, mm) -> GeometriaCota:
+    """Arco de cota de raio r em c, de `inicio` (graus) por `varredura` anti-horária, com linhas de chamada radiais
+    desde os pontos medidos e o texto no meio do arco, por fora."""
+    def no_arco(graus):
+        t = math.radians(graus)
+        return (c[0] + r * math.cos(t), c[1] + r * math.sin(t))
+    p_ini, p_fim = no_arco(inicio), no_arco(inicio + varredura)
+    linhas = []
+    for base, ponta in zip(medidos, (p_ini, p_fim)):
+        u = _unit(_sub(ponta, base))
+        if u is None:
+            continue
+        d = math.dist(base, ponta)
+        linhas.append((_soma(base, u, min(mm(par.afastamento_origem_mm), d)), _soma(ponta, u, mm(par.extensao_mm))))
+    meio_graus = inicio + varredura / 2
+    radial = (math.cos(math.radians(meio_graus)), math.sin(math.radians(meio_graus)))
+    texto_pt = _soma(no_arco(meio_graus), radial, mm(par.afastamento_texto_mm))
+    ang = _legivel(meio_graus - 90.0)
+    simbolos = [(p_ini, inicio - 90.0), (p_fim, inicio + varredura + 90.0)]   # tangentes, para fora do arco
+    g = GeometriaCota(valor, formatar(tipo, valor, par), texto_pt, ang, linhas, [(c, r, inicio, varredura)], simbolos)
+    if tipo == "Cota de arco" and par.simbolo_arco == "Acima do texto":
+        g.texto = "⌒\n" + g.texto
+    return g
+
+
+def _circulo_por_tres(a: Ponto, b: Ponto, c: Ponto) -> tuple[Ponto, float] | None:
+    d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]))
+    if abs(d) <= 1e-12:
+        return None
+    a2, b2, c2 = a[0] ** 2 + a[1] ** 2, b[0] ** 2 + b[1] ** 2, c[0] ** 2 + c[1] ** 2
+    ux = (a2 * (b[1] - c[1]) + b2 * (c[1] - a[1]) + c2 * (a[1] - b[1])) / d
+    uy = (a2 * (c[0] - b[0]) + b2 * (a[0] - c[0]) + c2 * (b[0] - a[0])) / d
+    return (ux, uy), math.dist((ux, uy), a)
+
+
+# --- cota paramétrica --------------------------------------------------------------------
+def mapa_de_ancoras(edificio, pavimento, figuras=None) -> dict[str, Ponto]:
+    """Pontos de amarração do pavimento: vértices da seção dos pilares que aparecem na planta ("<id>|n<N>v<k>"),
+    vértices das faixas das vigas ("<id>|n<N>f<i>v<k>", trecho i) e pontos do eixo das vigas ("<id>|n<N>e<i>"). N é o
+    número de vértices do elemento: se ele muda (pilar que vira poligonal, viga com outro número de trechos), a chave
+    some e a cota fica perdida, em vez de pular para outro vértice (revisor J.12)."""
+    from estructo.geometria.solidos import faixas_da_polilinha
+    from estructo.modelo import pavimento_tipo as pt
+    mapa: dict[str, Ponto] = {}
+    if figuras is None:
+        from estructo.planta import figuras_da_planta
+        figuras = figuras_da_planta(edificio, pavimento.id)
+    for f in figuras:
+        if f.tipo == "Pilar" and f.camada == "ativo" and f.contornos:
+            n = len(f.contornos[0])
+            for k, q in enumerate(f.contornos[0]):
+                mapa[f"{f.elemento_id}|n{n}v{k}"] = (float(q[0]), float(q[1]))
+    for viga in pavimento.vigas:
+        v = pt.ler(viga, pavimento.id, 1)
+        pontos = [(float(x), float(y)) for x, y in v.pontos]
+        n = len(pontos)
+        for i, q in enumerate(pontos):
+            mapa[f"{viga.id}|n{n}e{i}"] = q
+        try:
+            faixas = faixas_da_polilinha(pontos, v.b, v.alinhamento, v.excentricidade)
+        except ValueError:
+            continue
+        for i, faixa in enumerate(faixas):
+            for k, q in enumerate(faixa):
+                mapa[f"{viga.id}|n{n}f{i}v{k}"] = (float(q[0]), float(q[1]))
+    return mapa
+
+
+def ancora_no_ponto(mapa: dict[str, Ponto], ponto: Ponto, tol: float = TOL_ANCORA) -> str:
+    """Âncora do vértice no ponto (o mais perto, a menos de `tol`); pilar antes de viga, face antes de eixo."""
+    melhor, chave_melhor = None, ""
+    for chave, q in mapa.items():
+        d = math.dist(q, ponto)
+        if d > tol:
+            continue
+        vertice = chave.split("|", 1)[1]
+        prioridade = (1 if "f" in vertice else 2 if "e" in vertice else 0, d)
+        if melhor is None or prioridade < melhor:
+            melhor, chave_melhor = prioridade, chave
+    return chave_melhor
+
+
+def pontos_da_cota(desenho, mapa: dict[str, Ponto]) -> tuple[list[Ponto], bool]:
+    """Pontos atuais da cota: os amarrados vêm do modelo; os soltos e os de âncora perdida, do arquivo.
+    Devolve (pontos, perdida)."""
+    pontos = [(float(x), float(y)) for x, y in desenho.pontos]
+    perdida = False
+    for i, chave in enumerate(getattr(desenho, "ancoras", None) or []):
+        if not chave or i >= len(pontos):
+            continue
+        q = mapa.get(chave)
+        if q is None:
+            perdida = True
+        else:
+            pontos[i] = q
+    return pontos, perdida
+
+
+def elementos_amarrados(desenho) -> set[str]:
+    return {c.split("|", 1)[0] for c in (getattr(desenho, "ancoras", None) or []) if c}

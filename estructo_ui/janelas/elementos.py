@@ -352,6 +352,18 @@ DESCRICOES_DESENHO = {
         Propriedade("forma_tag", "Forma", "Caixa", ESCOLHA, opcoes=_opcoes(el.FORMAS_TAG)),
         _MARGEM, _BORDA, _ESPESSURA_BORDA)),
 }
+# cotas (11/11/2026): o texto vazio é a medida; "<>" no texto é trocado por ela. Tamanho, fonte e símbolo vêm do
+# estilo de cota do projeto (Desenho › Cotas › Estilo de cota)
+_TEXTO_COTA = Propriedade("texto", "Texto (vazio = medida; <> = medida)", "Cota", TEXTO, obrigatorio=False)
+DESCRICOES_DESENHO.update({
+    "Cota linear": DescricaoObjeto("Cota linear", "cota_linear", (
+        _NOME, _TEXTO_COTA,
+        Propriedade("orientacao", "Direção", "Cota", ESCOLHA,
+                    opcoes=(("Pela posição", ""), ("Horizontal", "horizontal"), ("Vertical", "vertical"))))),
+    **{t: DescricaoObjeto(t, ic, (_NOME, _TEXTO_COTA)) for t, ic in (
+        ("Cota alinhada", "cota_alinhada"), ("Cota angular", "cota_angular"), ("Cota de arco", "cota_arco"),
+        ("Cota de raio", "cota_raio"), ("Cota de diâmetro", "cota_diametro"))},
+})
 
 
 DESCRICAO_EIXO = DescricaoObjeto("Eixo", "eixos", (Propriedade("nome", "Nome", "Identificação", TEXTO),))

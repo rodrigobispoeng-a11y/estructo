@@ -71,6 +71,13 @@ ABREVIATURAS = {"M": "editar.mover", "MV": "editar.mover", "CO": "editar.copiar"
                 # J.3h: textos e símbolos gravados
                 "TX": "desenho.texto", "NV": "desenho.nivel", "IN": "desenho.inclinacao", "NT": "desenho.nota",
                 "ME": "desenho.malha_eixos", "EI": "desenho.eixo"}
+# Nomes em inglês (pedido de 11/11/2026: "Mirror (espelhar)"): quem vem do AutoCAD acha o comando pelo nome que conhece
+NOMES_INGLES = {"editar.mover": "Move", "editar.copiar": "Copy", "editar.colar": "Paste", "editar.espelhar": "Mirror",
+                "editar.rodar": "Rotate", "editar.estender": "Stretch", "editar.apagar": "Erase",
+                "editar.desfazer": "Undo", "editar.refazer": "Redo", "desenho.linha": "Line",
+                "desenho.polilinha": "Pline", "desenho.retangulo": "Rectangle", "desenho.poligono": "Polygon",
+                "desenho.circulo": "Circle", "desenho.arco": "Arc", "desenho.elipse": "Ellipse",
+                "desenho.texto": "Text", "ferramentas.medir": "Dist", "ver.plotagem": "Plot preview"}
 COMANDOS_EXTRAS = (
     Comando("projeto.novo", "Novo projeto", "novo", "Arquivo"),
     Comando("projeto.abrir", "Abrir projeto", "abrir", "Arquivo"),
@@ -94,6 +101,7 @@ ATALHOS_PADRAO.update({f"etapa.{e.numero}": f"Ctrl+{e.numero % 10}" for e in ETA
 ATALHOS_PADRAO["analise.processar"] = "F5"
 ATALHOS_PADRAO["ver.minimizar_ribbon"] = "Ctrl+F1"   # D.2R, como no Office e no Revit
 ATALHOS_PADRAO["ver.area_maxima"] = "F11"
+ATALHOS_PADRAO["ver.plotagem"] = "Ctrl+P"          # pedido de 11/11/2026: visualização de plotagem
 # Ids da fila de 10 abas (B.2) que viraram outro comando no ADR-0003: continuam valendo.
 APELIDOS = {
     "vigas.lancar": "modelagem.viga",
@@ -115,6 +123,7 @@ class ConflitoDeAtalho(ValueError):
 
 class RegistroComandos(QObject):
     executado = Signal(str)
+    iniciado = Signal(str)                  # 11/11/2026: antes de executar (a barra de comando mostra nome e dica)
     emConstrucao = Signal(str)
     funcionalidadeDesligada = Signal(str)   # id do comando cuja funcionalidade está desligada (D.2B.6)
 
@@ -192,6 +201,7 @@ class RegistroComandos(QObject):
             self.funcionalidadeDesligada.emit(id_comando)
             return
         funcao = self._acoes_executar.get(id_comando)
+        self.iniciado.emit(id_comando)
         if funcao is None:
             self.emConstrucao.emit(id_comando)
             return
@@ -215,6 +225,46 @@ class RegistroComandos(QObject):
             if alvo in campos:
                 achados.append((0 if rotulo.startswith(alvo) else 1, rotulo, c))
         return [c for _, _, c in sorted(achados, key=lambda t: (t[0], t[1]))]
+
+    def sugestoes(self, texto: str, so_implementados: bool = True, limite: int = 40) -> list[tuple[Comando, str]]:
+        """Lista suspensa da linha de comando (pedido de 11/11/2026): (comando, texto da linha) para o que foi
+        digitado. Ordem: o acelerador (abreviatura igual ao texto) primeiro; depois as abreviaturas que começam pelo
+        texto; os rótulos e os nomes em inglês que começam por ele; por fim as palavras do rótulo que começam por ele."""
+        alvo = normalizar(texto.strip())
+        if not alvo:
+            return []
+        abreviaturas: dict[str, list[str]] = {}
+        for abrev, ident in ABREVIATURAS.items():
+            abreviaturas.setdefault(ident, []).append(abrev)
+        achados = []
+        for c in self._comandos.values():
+            if so_implementados and not (self.implementado(c.id) and self.disponivel(c.id)):
+                continue
+            abrevs = [normalizar(a) for a in abreviaturas.get(c.id, ())]
+            rotulo, ingles = normalizar(c.rotulo), normalizar(NOMES_INGLES.get(c.id, ""))
+            if alvo in abrevs:
+                nivel = 0
+            elif any(a.startswith(alvo) for a in abrevs):
+                nivel = 1
+            elif rotulo.startswith(alvo) or (ingles and ingles.startswith(alvo)):
+                nivel = 2
+            elif any(p.startswith(alvo) for p in rotulo.split()):
+                nivel = 3
+            else:
+                continue
+            achados.append((nivel, min((len(a) for a in abrevs), default=9), rotulo, c))
+        achados.sort(key=lambda t: t[:3])
+        saida = []
+        for _n, _l, _r, c in achados[:limite]:
+            texto_linha = c.rotulo + (f" ({NOMES_INGLES[c.id]})" if c.id in NOMES_INGLES else "")
+            extras = [*abreviaturas.get(c.id, ()), self.atalho(c.id)]
+            extras = list(dict.fromkeys(e for e in extras if e))
+            if extras:
+                texto_linha += "   " + " · ".join(extras)
+            if c.caminho:
+                texto_linha += f"   — {c.caminho}"
+            saida.append((c, texto_linha))
+        return saida
 
     # --- atalhos --------------------------------------------------------------------
     def atalho(self, id_comando: str) -> str:

@@ -203,4 +203,5 @@ def test_botao_direito_ou_enter_repete_o_ultimo_comando(janela_planta, qtbot):  
     planta.ponto_escolhido((34.0, 40.0))
     n = len(tipo.vigas)
     assert planta.botao_direito(_pixel(planta, 60.0, 60.0))          # no comando: conclui a viga, não repete
-    assert len(tipo.vigas) == n + 1 and janela.barra_opcoes.comando == "modelagem.viga"
+    # 11/11/2026: concluir pelo botão direito também volta ao Selecionar
+    assert len(tipo.vigas) == n + 1 and planta.comando is None and not janela.barra_opcoes.ativo

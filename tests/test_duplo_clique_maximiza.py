@@ -1,5 +1,6 @@
-"""Pedido do Eng. Rodrigo (10/11/2026): dois cliques no modelador ou na vista 3D maximizam a vista; dois cliques num
-elemento da planta abrem as propriedades."""
+"""Pedido do Eng. Rodrigo (10/11/2026): dois cliques na vista 3D maximizam a vista; dois cliques num elemento da planta
+abrem as propriedades. Pedido de 11/11/2026: dois cliques no vazio do modelador trocam as janelas em ciclo (planta e
+3D, padrão; planta, 3D e elevação; só a planta; de novo planta e 3D)."""
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QMouseEvent
 
@@ -31,11 +32,22 @@ def test_dois_cliques_no_vazio_maximizam_e_no_elemento_abrem_propriedades(qtbot)
     janela.resize(1600, 1000)
     janela.show()
     qtbot.waitExposed(janela)
-    planta.enquadrar()
-    _duplo(planta, 60.0, 60.0)                               # longe do edifício: vazio
-    assert editor.maximizada() == "Planta"
-    _duplo(planta, 60.0, 60.0)
-    assert editor.maximizada() is None
+    from estructo.vistas import ARRANJO_PADRAO
+    janela.definir_arranjo(ARRANJO_PADRAO)
+    assert editor.nomes_das_janelas() == ("Planta", "3D")
+    vistos = []
+    for _ in range(3):
+        planta = editor.plantas["Planta"]
+        planta.enquadrar()
+        _duplo(planta, 60.0, 60.0)                           # longe do edifício: vazio
+        qtbot.waitUntil(lambda: editor.plantas.get("Planta") is not planta)
+        vistos.append(editor.nomes_das_janelas())
+        assert editor.maximizada() is None
+    assert vistos == [("Planta", "3D", "Elevação"), ("Planta",), ("Planta", "3D")]
+    assert janela.arranjo_modelador() == ARRANJO_PADRAO
+    planta = editor.plantas["Planta"]
+    janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(tipo.id))
+    assert planta.pavimento_ativo == tipo.id
     janela.painel_propriedades.hide()
     planta.enquadrar()
     assert planta.elemento_em(_pixel(planta, 2.25, 0.0))

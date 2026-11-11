@@ -97,14 +97,18 @@ def test_viga_por_cliques_poligonal_u_e_conclusao(janela_planta, qtbot):
     planta._atualizar_marcador()
     assert planta.previa.isVisible()
     assert planta.botao_direito(_pixel(planta, 35.0, 44.0))
-    assert len(tipo.vigas) == n + 1 and planta.comando == "viga" and planta.pontos_viga == []
+    # 11/11/2026: o botão direito conclui e volta ao Selecionar
+    assert len(tipo.vigas) == n + 1 and planta.comando is None and planta.pontos_viga == []
     assert tipo.vigas[-1].pontos == [(30.0, 40.0), (34.0, 40.0), (34.0, 44.0)]
+    janela.iniciar_comando("modelagem.viga")
     planta.ponto_escolhido((40.0, 40.0))
     assert not planta.concluir_viga() and len(tipo.vigas) == n + 1      # um ponto só: nada
     planta.ponto_escolhido((40.0, 40.0))
     planta.ponto_escolhido((40.0, 45.0))
     qtbot.keyClick(planta.canvas, Qt.Key.Key_Return)
     assert len(tipo.vigas) == n + 2 and tipo.vigas[-1].pontos == [(40.0, 40.0), (40.0, 45.0)]
+    assert planta.comando is None                          # Enter também volta ao Selecionar (11/11/2026)
+    janela.iniciar_comando("modelagem.viga")
     planta.teclaLancamento.emit("F2")                       # alinhamento: eixo → face inferior
     planta.ponto_escolhido((50.0, 40.0))
     planta.ponto_escolhido((55.0, 40.0))
@@ -154,22 +158,47 @@ def test_viga_captura_magnetica_no_pilar(janela_planta):
 
 # --- J.2d: mover, copiar e colar (PLA-16, PLA-41) -------------------------------------------------------------
 def test_mover_por_ponto_base_e_destino(janela_planta):
-    """F4 (ou M+Enter) com seleção: ponto base, destino; o pilar anda (destino − base); Ctrl+Z volta. No lançamento
-    do pilar o F4 continua girando 90°."""
+    """F4 (ou M+Enter) com seleção (pedido de 11/11/2026): a seleção descola e segue o mouse, presa pelo ponto do
+    cursor; o clique é a posição final (o pilar anda destino − cursor). F + Enter: volta ao lugar e pede ponto inicial
+    e final; o pilar anda pela reta entre os dois. Ctrl+Z volta. No lançamento do pilar o F4 continua girando 90°."""
     janela, planta, ed, tipo = janela_planta
     p0 = ed.pilares[0]
     x0, y0 = p0.x, p0.y
     assert not janela.mover_selecao()                     # sem seleção: nada
     janela._selecionar_do_3d(frozenset({p0.id}))
+    # sem o mouse na planta (Mover pelo ribbon ou pelo 3D): presa pelo centro da seleção (revisor J.11)
+    planta.ponto_cursor, planta.cursor_na_planta = (x0 + 9.0, y0 + 9.0), False
+    assert janela.executar_linha("m")
+    xs = [x for c in planta.moveis for x, _y in c]
+    ys = [y for c in planta.moveis for _x, y in c]
+    assert planta.base == pytest.approx(((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2))
+    planta.cancelar()
+    janela._selecionar_do_3d(frozenset({p0.id}))
+    planta.ponto_cursor, planta.cursor_na_planta = (x0 + 0.05, y0 + 0.05), True   # o mouse em cima do pilar
     assert janela.executar_linha("m") and planta.comando == "mover"      # M+Enter
-    planta.ponto_escolhido((1.0, 1.0))
-    planta.ponto_cursor = (3.0, 2.0)
+    assert planta.mover_flutuante and planta.base == pytest.approx((x0 + 0.05, y0 + 0.05))
+    assert janela.nome_comando.text().startswith("Mover") and "F + Enter" in janela.dica_comando.text()
+    planta.ponto_cursor = (x0 + 2.05, y0 + 1.05)
     planta._atualizar_marcador()
-    assert planta.previa.isVisible()                      # a seleção acompanha o cursor
-    planta.ponto_escolhido((3.0, 2.0))
+    assert planta.previa.isVisible()                      # a seleção acompanha o cursor desde o F4
+    planta.ponto_escolhido((x0 + 2.05, y0 + 1.05))        # um clique: a posição final
     assert (p0.x, p0.y) == pytest.approx((x0 + 2.0, y0 + 1.0)) and planta.comando is None
     janela.pilha_desfazer.undo()
     assert (p0.x, p0.y) == pytest.approx((x0, y0))
+    # F + Enter: de volta ao lugar, ponto inicial e final
+    assert janela.executar_linha("m") and planta.mover_flutuante
+    assert janela.executar_linha("f") and not planta.mover_flutuante and planta.base is None
+    planta.ponto_cursor = (5.0, 5.0)
+    planta._atualizar_marcador()
+    assert not planta.previa.isVisible() or planta.previa.path().isEmpty()   # a seleção não segue sem ponto inicial
+    planta.ponto_escolhido((1.0, 1.0))
+    planta.ponto_escolhido((3.0, 2.0))
+    assert (p0.x, p0.y) == pytest.approx((x0 + 2.0, y0 + 1.0)) and planta.comando is None
+    janela.pilha_desfazer.undo()
+    # Esc no Mover flutuante: sai sem mover
+    janela.executar_linha("m")
+    planta.cancelar()
+    assert planta.comando is None and (p0.x, p0.y) == pytest.approx((x0, y0))
     janela.iniciar_comando("modelagem.pilar")
     janela.mover_selecao()                                # F4 no lançamento: gira, não move
     assert planta.comando == "pilar"
@@ -264,7 +293,7 @@ def test_laje_pelo_clique_no_vazio(janela_planta, qtbot):
     assert len(tipo.lajes) == n and planta.fase_laje == "titulo" and planta.vazio_escolhido == vazio
     janela.barra_opcoes.campos["h"].definir_valor(0.12)
     planta.ponto_escolhido(alvo)
-    assert len(tipo.lajes) == n + 1 and planta.comando == "laje" and planta.fase_laje == "vazio"
+    assert len(tipo.lajes) == n + 1 and planta.comando is None   # concluída: volta ao Selecionar (11/11/2026)
     nova = tipo.lajes[-1]
     assert nova.espessura == pytest.approx(0.12) and len({lj.nome for lj in tipo.lajes}) == len(tipo.lajes)
     cn = pg.centroide(nova.contorno)
@@ -386,7 +415,9 @@ def test_laje_com_contorno_desenhado(janela_planta, qtbot):
     nova = tipo.lajes[-1]
     assert abs(pg.area_assinada(nova.contorno)) == pytest.approx(12.0) and nova.espessura == pytest.approx(0.10)
     assert nova.vigas_contorno == []
+    assert planta.comando is None                         # concluída: volta ao Selecionar (11/11/2026)
     # Esc com contorno pela metade larga só o contorno, fica no comando
+    janela.iniciar_comando("modelagem.laje")
     planta.ponto_escolhido((30.0, 0.0))
     planta.cancelar()
     assert planta.pontos_viga == [] and planta.comando == "laje"

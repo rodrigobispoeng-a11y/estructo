@@ -326,22 +326,79 @@ class Vista3D(QWidget):
             self._configurar_interacao()
             self.interator.Initialize()
 
-    # --- barra flutuante (pedido do Eng. Rodrigo, 10/11/2026 04h54) ----------------------------------------------
-    # Botões só com ícone, embaixo e no meio da área de desenho, com as edições que valem no modelo 3D: as do modelo
-    # (desfazer, refazer, apagar, mover, copiar, espelhar; a janela executa pelo ID do ribbon, sobre a seleção) e as da
-    # vista (ocultar, isolar, mostrar tudo, transparência, cor, plano e caixa de corte, medir, enquadrar). Os botões
-    # da vista usam as mesmas ações dos menus da barra de cima (o estado marcado é um só).
+    # --- barra flutuante (pedido do Eng. Rodrigo, 10/11/2026 04h54; grupos em 11/11/2026) ---------------------------
+    # Botões só com ícone, embaixo e no meio da área de desenho. As edições do modelo (desfazer, refazer, apagar, mover,
+    # copiar, espelhar; a janela executa pelo ID do ribbon, sobre a seleção) ficam soltas. Os controles da vista e da
+    # visualização (pedido de 11/11/2026: todos na barra flutuante, um botão por grupo que abre a lista das opções)
+    # ficam em Vista, Visibilidade, Corte e Medir, mais o Enquadrar; a barra de cima sai. Os itens das listas são as
+    # mesmas ações (o estado marcado é um só).
     COMANDOS_MODELO = (("editar.desfazer", "desfazer", "Desfazer (Ctrl+Z)"),
                        ("editar.refazer", "refazer", "Refazer (Ctrl+Y)"),
                        ("editar.apagar", "apagar", "Apagar os elementos selecionados (Delete)"),
                        ("editar.mover", "mover", "Mover a seleção: ponto base e destino na planta"),
                        ("editar.copiar", "copiar", "Copiar a seleção: ponto base e destino na planta"),
                        ("editar.espelhar", "espelhar", "Espelhar a seleção: dois pontos do eixo na planta"))
+    GRUPOS_VISTA = (("vista", "vistas", "Vista: modo de exibição, modelo de vista, projeção, enquadrar e janela própria"),
+                    ("visibilidade", "visibilidade", "Visibilidade: ocultar, isolar, mostrar tudo, transparência, cor "
+                                                     "e estilos de visualização"),
+                    ("corte", "plano_corte", "Corte: planos em Z, X, Y e livre, caixa de corte e corte da planta"),
+                    ("medir", "medir", "Medir: distância, ponto único, ângulo e inclinação (Esc conclui)"))
     MARGEM_BARRA_FLUTUANTE = 14       # px da borda de baixo da área de desenho
 
+    def _montar_menu_vista(self) -> QMenu:
+        menu = QMenu(self)
+        menu.setObjectName("menuVista3d")
+        menu.setToolTipsVisible(True)
+        from PySide6.QtGui import QActionGroup
+        grupo = QActionGroup(menu)
+        self.acoes_modo: dict[str, QAction] = {}
+        for k in range(self.modo.count()):
+            acao = menu.addAction(self.modo.itemText(k))
+            acao.setCheckable(True)
+            acao.setChecked(k == self.modo.currentIndex())
+            acao.triggered.connect(lambda _c=False, i=k: self.modo.setCurrentIndex(i))
+            grupo.addAction(acao)
+            self.acoes_modo[self.modo.itemData(k)] = acao
+        self.modo.currentIndexChanged.connect(
+            lambda i: self.acoes_modo[self.modo.itemData(i)].setChecked(True) if i >= 0 else None)
+        self.menu_janela_vista = menu.addSeparator()       # a janela do editor põe aqui o modelo de vista e o lado
+        for chave, rotulo in ROTULOS_VISTAS:
+            menu.addAction(rotulo, lambda k=chave: self.vista_padrao(k))
+        menu.addSeparator()
+        self.acao_ortogonal = menu.addAction("Projeção ortogonal")
+        self.acao_ortogonal.setObjectName("vista3d_acao_ortogonal")
+        self.acao_ortogonal.setCheckable(True)
+        self.acao_ortogonal.setChecked(self.ortogonal.isChecked())
+        self.acao_ortogonal.toggled.connect(self.ortogonal.setChecked)
+        self.ortogonal.toggled.connect(self.acao_ortogonal.setChecked)
+        menu.addAction("Enquadrar tudo", lambda: self.enquadrar())
+        self.acao_menu_em_janela = menu.addAction("Janela própria", self.abrirEmJanela)
+        self.acao_menu_em_janela.setToolTip(self.em_janela.toolTip())
+        return menu
+
+    def adicionar_opcoes_da_janela(self, titulo: str, opcoes: list[tuple[str, object]], atual, ao_escolher) -> QMenu:
+        """Submenu no grupo Vista com opções da janela do editor (modelo de vista, lado da elevação), que saíram da
+        barra da janela com o pedido de 11/11/2026. `ao_escolher(dado)` recebe o dado da opção."""
+        from PySide6.QtGui import QActionGroup
+        menu = self.botoes_flutuantes["vista"].menu()
+        sub = QMenu(titulo, menu)
+        sub.setObjectName(f"opcoes_{titulo}")
+        grupo = QActionGroup(sub)
+        for rotulo, dado in opcoes:
+            acao = sub.addAction(rotulo)
+            acao.setCheckable(True)
+            acao.setChecked(dado == atual)
+            acao.setData(dado)
+            acao.triggered.connect(lambda _c=False, d=dado: ao_escolher(d))
+            grupo.addAction(acao)
+        menu.insertMenu(self.menu_janela_vista, sub)
+        return sub
+
     def _montar_barra_flutuante(self) -> None:
+        from PySide6.QtCore import QSize
         from PySide6.QtWidgets import QFrame, QHBoxLayout
         from estructo_ui.tema.qt import icone
+        self.barra.setVisible(False)                        # 11/11/2026: tudo na barra flutuante
         barra = QFrame(self)
         barra.setObjectName("barraFlutuante3d")
         # janela nativa própria: fica por cima da área do VTK (também nativa, OpenGL) em vez de ser coberta por ela
@@ -352,19 +409,17 @@ class Vista3D(QWidget):
         linha.setSpacing(2)
         self.botoes_flutuantes: dict[str, QToolButton] = {}
 
-        def botao(chave: str, nome_icone: str, dica: str, acao=None) -> QToolButton:
+        def botao(chave: str, nome_icone: str, dica: str, menu: QMenu | None = None) -> QToolButton:
             b = QToolButton(barra)
             b.setObjectName(f"flutuante_{chave}")
             b.setAutoRaise(True)
-            if acao is not None:                    # a mesma ação do menu: texto, marcado e habilitado juntos
-                acao.setIcon(icone(nome_icone))
-                b.setDefaultAction(acao)
-            else:
-                b.setIcon(icone(nome_icone))
+            b.setIcon(icone(nome_icone))
             b.setToolTip(dica)
             b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
-            from PySide6.QtCore import QSize
             b.setIconSize(QSize(20, 20))
+            if menu is not None:                     # um botão por grupo: o clique abre a lista
+                b.setMenu(menu)
+                b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
             linha.addWidget(b)
             self.botoes_flutuantes[chave] = b
             return b
@@ -380,18 +435,14 @@ class Vista3D(QWidget):
             if ident == "editar.refazer":
                 separador()
         separador()
-        for chave, nome_icone in (("ocultar", "ocultar"), ("isolar", "isolar"), ("mostrar_tudo", "mostrar_tudo"),
-                                  ("transparencia", "transparencia")):
-            acao = self.comandos[chave]
-            botao(chave, nome_icone, acao.toolTip() or acao.text(), acao)
-        cor = botao("cor", "cor", "Cor dos selecionados nesta vista")
-        cor.setMenu(self.cor)
-        cor.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        separador()
-        botao("plano_corte", "plano_corte", "Plano de corte horizontal no topo do pavimento ativo (Enter conclui)",
-              self.planos["Z"])
-        botao("caixa_corte", "caixa_corte", "Caixa de corte (arraste as faces para recortar)", self.caixa_corte)
-        botao("medir", "medir", "Medir distância no 3D (Esc conclui)", self.modos_medicao["Distância"])
+        menu_vis = self.visibilidade.menu()
+        menu_vis.addSeparator()
+        estilos = menu_vis.addAction("Estilos de visualização…", lambda: self.pedirEstilos.emit(self))
+        estilos.setToolTip(self.estilos.toolTip())
+        menus = {"vista": self._montar_menu_vista(), "visibilidade": menu_vis, "corte": self.corte.menu(),
+                 "medir": self.medir.menu()}
+        for chave, nome_icone, dica in self.GRUPOS_VISTA:
+            botao(chave, nome_icone, dica, menus[chave])
         separador()
         botao("enquadrar", "enquadrar", "Enquadrar a seleção (ou tudo, sem seleção)").clicked.connect(
             lambda: self.enquadrar(self.cena.selecao or None))
@@ -405,7 +456,7 @@ class Vista3D(QWidget):
         if barra is None:
             return
         barra.adjustSize()
-        topo = self.barra.geometry().bottom() + 1
+        topo = self.barra.geometry().bottom() + 1 if self.barra.isVisible() else 0
         x = max(0, (self.width() - barra.width()) // 2)
         y = max(topo, self.height() - barra.height() - self.MARGEM_BARRA_FLUTUANTE)
         barra.move(x, y)

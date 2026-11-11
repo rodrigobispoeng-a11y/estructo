@@ -6,6 +6,43 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.11 pedidos de tela (00h00 a 00h24)
+- Planta: pilar que nasce com fundo branco opaco nos dois fundos e o ponto do centro escuro sobre ele; o centro do
+  pilar virou ponto cheio (era um anel). Título do furo em viga embaixo do furo, em três linhas centradas
+  ("Furo", "20×20", "H25"), 2 mm no papel, sem linha de chamada (a caixa da janela do furo saiu; os campos chamada e
+  deslocamento ficam no arquivo). Leitura DIST/DX/DY/ANG em 9 pt (a letra do painel de propriedades) e sem quadro.
+- Modelador: dois cliques no vazio da planta trocam o arranjo em ciclo (Planta e 3D, padrão → Planta, 3D e elevação →
+  Só planta → Planta e 3D), mantendo zoom e centro da planta. A "janela com o corte" foi lida como a Elevação (a vista
+  ortogonal do edifício); se for outra vista, ajustar. Dois cliques no vazio do 3D continuam maximizando.
+- Vista 3D: a barra de cima saiu; tudo na barra flutuante. Edições soltas (desfazer, refazer, apagar, mover, copiar,
+  espelhar), grupos Vista (modo, modelo de vista, lado da elevação, projeção ortogonal, enquadrar, janela própria),
+  Visibilidade (ocultar, isolar, mostrar tudo, transparência, cor, estilos), Corte e Medir, mais Enquadrar.
+- Ctrl+P (Ver › Visualizar plotagem): fundo branco, sem grade nem eixos da origem, cores das penas
+  (`estructo/desenho/penas.py`, D-62); o que ainda tem cor (título vermelho, marcas) vai para a pena de texto.
+- Barra de comando embaixo: linha de comando, nome do comando com o atalho e a dica em até três linhas; todo comando
+  tem dica (escrita para os de clique, geral para os de janela e processamento; `estructo_ui/dicas_comandos.py`).
+- Mover (F4 ou M+Enter): a seleção descola e segue o mouse; o clique é a posição final. F (ou F+Enter na linha de
+  comando) devolve ao lugar e pede ponto inicial e final; depois do ponto inicial, F volta a ser a referência. Esc
+  sai sem mover.
+- U desfaz o último ponto também na Linha (o último segmento), na Polilinha, nas formas e nas anotações de vários
+  cliques. Enter ou botão direito concluem a viga, o bordo, a abertura, a Linha e a Polilinha e já voltam ao
+  Selecionar (pedidos de 00h16 e 00h17; a abertura com menos de três pontos continua desenhando). Testes da viga
+  que seguiam no comando depois do Enter passaram a reabrir o comando.
+- Regra geral (00h20, "a seleção é a base"): todo comando concluído volta ao Selecionar: corte, formas, laje, bordo e
+  abertura retangulares, anotações (só quando o texto foi aceito), Medir (a distância fica na barra de estado) e o
+  pilar por Enter ou botão direito. Testes que encadeavam dois lançamentos passaram a reabrir o comando.
+- Barra de estado: Ponto, Extremo, Interseção, Perpendicular, Ortogonal, Eixo e Grade viraram botões de ícone de 16 px
+  (desenhos próprios em `tema/icones/`), com a lista de capturas ao lado, ícones e nomes completos.
+- Linha de comando (00h24): lista suspensa com os comandos que começam pelo digitado; o do acelerador vem primeiro
+  (M → Mover, depois Malha de eixos, Espelhar (Mirror), Modificar…), com abreviaturas, atalho e onde mora;
+  `RegistroComandos.sugestoes` e nomes em inglês em `NOMES_INGLES`.
+- Testes: `test_planta_pedidos_11_11.py`, `test_penas_plotagem.py`, `test_barra_comando.py`,
+  `test_linha_comando_lista.py`; ajustados (mudança de
+  comportamento pedida): furo, barra flutuante, duplo clique, Mover, tecla F, alturas de texto, grupo Visibilidade.
+- Capturas em `docs/capturas/pedidos-11-11-*.png`.
+- Pendências: espessura das penas só na emissão; arquivo de penas do escritório (D-62); a barra flutuante corta em
+  janela 3D estreita (menos de ~430 px).
+
 ## 10/11/2026 — K.2d canto em L oblíquo e diafragma mestre–escravo
 - O K.2d foi dividido: este item faz o canto oblíquo e o diafragma mestre–escravo; juntas e corpos, pilares Em L, Em U,
   Circular e Perfil sem polígono, lado inclinado e mecanismo ficaram no K.2e (dependem de campos novos no modelo ou

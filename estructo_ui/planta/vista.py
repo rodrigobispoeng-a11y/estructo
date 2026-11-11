@@ -20,7 +20,7 @@ import math
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QPolygonF, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QTransform
-from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsTextItem,
+from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem, QGraphicsPolygonItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsTextItem,
                                QGraphicsView, QLabel, QLineEdit, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
 from estructo import planta as pl
@@ -32,10 +32,13 @@ from estructo.geometria.poligonos import ponto_no_poligono as pg_ponto_no_poligo
 from estructo.geometria.solidos import contorno_do_pilar, retangulo_pilar
 from estructo.estilo_planta import EstiloPlanta
 from estructo.modelo.elementos import ALTURA_ESCALA_MM, DESENHOS_COM_GRIP
-from estructo_ui.tema import CORES
+from estructo_ui.tema import CORES, TIPOGRAFIA
 
 # J.3g: comandos de desenho temporário (aba Desenho); entre eles as linhas de construção continuam
 COMANDOS_DESENHO = ("linha", "polilinha", "retangulo", "poligono", "circulo", "arco", "elipse")
+# Enter ou botão direito concluem e voltam ao Selecionar (pedidos de 11/11/2026: o Selecionar é a base); o pilar,
+# lançado a cada clique, termina assim
+COMANDOS_QUE_CONCLUEM = ("viga", "bordo", "abertura", "linha", "polilinha", "pilar")
 # J.3h: comandos que gravam desenho (texto e símbolos) na planta → (tipo do DesenhoPlanta, estilo, cliques)
 COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "planta", 1),
                      "nivel_vista": ("Nível", "vista", 1), "inclinacao": ("Inclinação", "planta", 2),
@@ -101,6 +104,8 @@ def _aneis(figura: pl.Figura, com_abaixo: bool = False) -> QPainterPath:
     return caminho
 
 
+RAIO_PONTO_PILAR = 1.2       # unidades de anotação (pixels de texto da fonte base): o ponto cheio do centro do pilar
+BRANCO_PILAR_NASCE = "#FFFFFF"   # pedido de 11/11/2026: o pilar que nasce fica branco opaco nos dois fundos
 ESPACAMENTO_HACHURA = 0.07     # m entre as linhas da hachura do pilar que continua (escala com o desenho)
 
 
@@ -254,6 +259,10 @@ class _Canvas(QGraphicsView):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._arrasto = None
 
+    def leaveEvent(self, evento) -> None:  # noqa: N802
+        self.dona.cursor_na_planta = False         # Mover pelo ribbon ou pelo 3D: prende pelo centro da seleção
+        super().leaveEvent(evento)
+
     def wheelEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
         passos = evento.angleDelta().y() / 120.0
         if passos:
@@ -311,16 +320,18 @@ class _Canvas(QGraphicsView):
             self.dona.alternar_ortogonal()
         elif evento.key() == Qt.Key.Key_Escape:
             self.dona.cancelar()
-        elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando in ("viga", "bordo", "abertura"):
-            self.dona.concluir_viga()
+        elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando in COMANDOS_QUE_CONCLUEM:
+            self.dona.concluir_e_selecionar()
         elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando == "laje":
             self.dona.confirmar_vazio()
         elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando is None:
             self.dona.repetirPedido.emit()              # PLA-50: sem comando, o Enter repete o último
         elif evento.key() in (Qt.Key.Key_F2, Qt.Key.Key_F4) and self.dona.lancamento is not None:
             self.dona.teclaLancamento.emit("F2" if evento.key() == Qt.Key.Key_F2 else "F4")
-        elif evento.key() == Qt.Key.Key_U and self.dona.comando in ("viga", "bordo", "abertura", "laje"):
-            self.dona.desfazer_ponto()
+        elif (evento.key() == Qt.Key.Key_U and self.dona.comando is not None
+              and not evento.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
+            if not self.dona.desfazer_ponto():               # U: desfaz o último ponto do comando (11/11/2026)
+                self.dona.cursorMudou.emit("U: nenhum ponto para desfazer")
         elif (evento.key() == Qt.Key.Key_C and self.dona.pontos_em_andamento()
               and not evento.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
             if not self.dona.fechar_poligonal():
@@ -341,7 +352,7 @@ class _Canvas(QGraphicsView):
             super().keyPressEvent(evento)
 
     def drawBackground(self, painter: QPainter, retangulo: QRectF) -> None:  # noqa: N802
-        painter.fillRect(retangulo, QColor(CORES.fundo_vista_escuro if self.dona.fundo_escuro else CORES.fundo_vista))
+        painter.fillRect(retangulo, self.dona.fundo_pintado())
         self.dona.desenhar_grade(painter, retangulo)
 
 
@@ -375,6 +386,7 @@ class VistaPlanta(QWidget):
     copiaBase = Signal(object)                # J.2d (PLA-41): ponto base do Copiar (Ctrl+Shift+C)
     colarPedido = Signal(object)              # J.2d (PLA-41): ponto onde vai o ponto base da cópia (Ctrl+V)
     textoComando = Signal(str)                # J.2d: letra digitada na planta vai para a linha de comando (M+Enter)
+    medidaFeita = Signal(float)               # 11/11/2026: Medir concluído (m); a planta volta ao Selecionar
     desenhoPedido = Signal(str, str, object)  # J.3h: tipo e estilo do DesenhoPlanta e os pontos clicados (m)
 
     def __init__(self, parent: QWidget | None = None, fundo_escuro: bool = False) -> None:
@@ -422,6 +434,7 @@ class VistaPlanta(QWidget):
         self.caixa_selecao.setVisible(False)
         self.ultimo_snap: sn.Snap | None = None
         self.ponto_cursor: tuple[float, float] | None = None
+        self.cursor_na_planta = False      # o mouse está sobre a planta (o Mover flutuante prende a seleção nele)
         self.medida: float | None = None
         self.grade_ligada = True
         self.sistema_local = False               # ortogonal no ângulo do usuário (senão 0° e 90°)
@@ -642,11 +655,64 @@ class VistaPlanta(QWidget):
     def cores(self) -> dict:
         """Cores pelo fundo que de fato se pinta: no tema escuro o fundo "claro" da vista também é escuro, e as cores
         claras (grade quase branca) ficavam gritando sobre ele (Eng. Rodrigo, 10/11/2026, Fôrmas e Verificação)."""
+        if self.modo_plotagem:
+            return self._cores_de_plotagem()
         return _CORES[self.fundo_e_escuro()]
 
     def fundo_e_escuro(self) -> bool:
-        cor = QColor(CORES.fundo_vista_escuro if self.fundo_escuro else CORES.fundo_vista)
-        return cor.lightnessF() < 0.5
+        return self.fundo_pintado().lightnessF() < 0.5
+
+    # --- visualização de plotagem (Ctrl+P, pedido de 11/11/2026) ------------------------------------------------
+    # a planta como sai impressa: fundo branco, sem grade nem eixos da origem, cada elemento na cor da sua pena
+    # (estructo/desenho/penas.py); textos e marcas de cor fixa (vermelho do título, seleção) também vão para a pena
+    modo_plotagem = False
+    penas_plotagem: dict | None = None
+
+    def fundo_pintado(self) -> QColor:
+        if self.modo_plotagem:
+            return QColor("#FFFFFF")
+        return QColor(CORES.fundo_vista_escuro if self.fundo_escuro else CORES.fundo_vista)
+
+    def grade_visivel(self) -> bool:
+        return self.grade_ligada and not self.modo_plotagem
+
+    def definir_plotagem(self, ligada: bool, penas: dict | None = None) -> None:
+        from estructo.desenho import penas as pn
+        self.modo_plotagem = ligada
+        self.penas_plotagem = (penas or pn.padrao()) if ligada else None
+        self.redesenhar()
+        self.canvas.viewport().update()
+
+    def _cores_de_plotagem(self) -> dict:
+        p = self.penas_plotagem or {}
+        cor = lambda chave: p[chave].cor if chave in p else "#000000"     # noqa: E731
+        cores = {chave: cor(chave) for chave in _CORES[False] if not isinstance(_CORES[False][chave], tuple)}
+        for tipo, (_contorno, _fundo) in ((k, v) for k, v in _CORES[False].items() if isinstance(v, tuple)):
+            cores[tipo] = (cor(tipo), "#FFFFFF")         # sem preenchimento colorido: papel branco
+        cores["titulo"] = cor("titulo")
+        for chave in ("grade", "grade_forte", "x", "y"):
+            cores[chave] = "#FFFFFF"
+        return cores
+
+    def _penas_nos_itens(self) -> None:
+        """Depois de pintar: o que ainda tem cor (saturada) vai para a pena de texto, como sai na impressão."""
+        if not self.modo_plotagem:
+            return
+        p = self.penas_plotagem or {}
+        tinta = QColor(p["texto"].cor if "texto" in p else "#000000")
+        for item in self.cena.items():
+            if isinstance(item, (QGraphicsSimpleTextItem, QGraphicsPathItem, QGraphicsRectItem, QGraphicsEllipseItem,
+                                 QGraphicsLineItem, QGraphicsPolygonItem)):
+                caneta = item.pen()
+                if caneta.style() != Qt.PenStyle.NoPen and caneta.color().saturation() > 0:
+                    caneta.setColor(tinta)
+                    item.setPen(caneta)
+                pincel = item.brush()
+                if pincel.style() != Qt.BrushStyle.NoBrush and pincel.color().saturation() > 0:
+                    pincel.setColor(QColor("#FFFFFF") if not isinstance(item, QGraphicsSimpleTextItem) else tinta)
+                    item.setBrush(pincel)
+            elif isinstance(item, QGraphicsTextItem) and item.defaultTextColor().saturation() > 0:
+                item.setDefaultTextColor(tinta)
 
     def carregar(self, edificio, pavimento_id: str | None = None, enquadrar: bool = True) -> None:
         self.edificio = edificio
@@ -1127,7 +1193,11 @@ class VistaPlanta(QWidget):
             traco.setData(1, "detalhe")
             itens.append(traco)
         if f.tipo == "Pilar":
-            ponto = QGraphicsEllipseItem(-1.6, -1.6, 3.2, 3.2)
+            # ponto cheio no centro (pedido de 11/11/2026: era um círculo vazado), na cor do contorno do pilar
+            ponto = QGraphicsEllipseItem(-RAIO_PONTO_PILAR, -RAIO_PONTO_PILAR, 2 * RAIO_PONTO_PILAR, 2 * RAIO_PONTO_PILAR)
+            ponto.setPen(QPen(Qt.PenStyle.NoPen))
+            # no pilar que nasce (fundo branco) o ponto é escuro também no fundo escuro, para aparecer
+            ponto.setBrush(QBrush(QColor(_CORES[False]["Pilar"][0] if f.situacao == "nasce" else cores["Pilar"][0])))
             self._anotacao(ponto)
             ponto.setPos(*pg_centroide(f.contornos[0]))
             ponto.setZValue(Z["Pilar"] + 0.5)
@@ -1459,9 +1529,13 @@ class VistaPlanta(QWidget):
             elif f.preenchimento in ("hachura", "vazio"):
                 fundo = QColor(CORES.selecao_vista)
                 fundo.setAlpha(70)
-                tampa = QColor(CORES.fundo_vista_escuro if self.fundo_escuro else CORES.fundo_vista)
+                tampa = self.fundo_pintado()
                 if f.contorno_abaixo:                       # tampa o cinza de baixo onde a seção continua
                     item.setBrush(QBrush(QColor(CORES.selecao_vista) if selecionado else tampa))
+                elif f.tipo == "Pilar" and f.situacao == "nasce":
+                    branco = QColor(BRANCO_PILAR_NASCE)
+                    item.setBrush(QBrush(_misturar(branco, QColor(CORES.selecao_vista), 70 / 255) if selecionado
+                                         else branco))
                 elif f.tipo == "Pilar":
                     # seção do pilar sólida (Eng. Rodrigo, 09/11/2026): o fundo opaco esconde as linhas das vigas
                     # que chegam nele; selecionado, a cor da seleção já misturada com o fundo
@@ -1475,6 +1549,7 @@ class VistaPlanta(QWidget):
                     fundo = QColor(CORES.selecao_vista)
                     fundo.setAlpha(70)
                 item.setBrush(QBrush(fundo))
+        self._penas_nos_itens()
 
     def resizeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
         super().resizeEvent(evento)
@@ -1502,6 +1577,8 @@ class VistaPlanta(QWidget):
 
     def desenhar_grade(self, painter: QPainter, retangulo: QRectF) -> None:
         cores = self.cores
+        if self.modo_plotagem:                  # papel: sem grade e sem os eixos da origem
+            return
         if self.grade_ligada:
             passo = self.passo_da_grade()
             forte = passo * 5
@@ -1624,6 +1701,19 @@ class VistaPlanta(QWidget):
         return (min(caixa[0], fora.left()), min(caixa[1], fora.top()),
                 max(caixa[2], fora.right()), max(caixa[3], fora.bottom()))
 
+    def estado_da_vista(self) -> tuple[float, tuple[float, float]]:
+        """Zoom e centro (para a planta refeita na troca de arranjo continuar onde estava)."""
+        c = self.canvas.mapToScene(self.canvas.viewport().rect().center())
+        return self._escala, (c.x(), c.y())
+
+    def restaurar_vista(self, estado) -> None:
+        escala, (cx, cy) = estado
+        self._escala = min(max(escala, ESCALA_MIN), ESCALA_MAX)
+        self.canvas.setTransform(self.canvas.transform().fromScale(self._escala, -self._escala))
+        self._mover_centro(cx, cy)
+        self._enquadrar_pendente = False
+        self.canvas.viewport().update()
+
     def enquadrar(self, margem: float = 0.08) -> None:
         self.limpar_linhas_temporarias()             # zoom (enquadrar também): as linhas de construção somem
         caixa = self._caixa_total()
@@ -1649,8 +1739,8 @@ class VistaPlanta(QWidget):
     def botao_direito(self, pos, global_pos=None) -> bool:
         """Botão direito: no comando, fica para a confirmação (J.2e); sem comando, sobre um elemento fora da seleção
         seleciona só ele, e com seleção pede o menu (Propriedades, Mover, Copiar, Apagar, propriedades, Ponto fixo)."""
-        if self.comando in ("viga", "bordo", "abertura"):
-            self.concluir_viga()                        # PLA-39: o botão direito conclui a viga
+        if self.comando in COMANDOS_QUE_CONCLUEM:
+            self.concluir_e_selecionar()                # PLA-39: conclui; desde 11/11/2026 volta ao Selecionar
             return True
         if self.comando == "laje":
             self.confirmar_vazio()                      # PLA-27: o botão direito confirma o vazio
@@ -2206,6 +2296,7 @@ class VistaPlanta(QWidget):
         return True
 
     def mover_cursor(self, pos) -> None:
+        self.cursor_na_planta = True
         self.ponto_cursor, self.ultimo_snap = self.resolver_ponto(pos)
         self._atualizar_marcador()
 
@@ -2312,18 +2403,15 @@ class VistaPlanta(QWidget):
         fonte.setStyleHint(QFont.StyleHint.SansSerif)
         fonte.setWeight(QFont.Weight.Normal)
         fonte.setItalic(False)
-        fonte.setPointSizeF(7.0)                                # discreto (23h07): texto pequeno, tamanho de tela fixo
+        # pedido de 11/11/2026: do tamanho da letra do painel de propriedades (TIPOGRAFIA.tamanho_base_pt, 9 pt) e sem o quadro
+        fonte.setPointSizeF(float(TIPOGRAFIA.tamanho_base_pt))
         self.leitura_texto.setFont(fonte)
         self.leitura_texto.setBrush(QColor(self.cores["marcador"]))
         caixa = self.leitura_texto.boundingRect()
         self.leitura_texto.setPos(14 + 3, 14 + 1)          # abaixo e à direita do ponteiro, em pixels
         self.leitura.setRect(QRectF(14, 14, caixa.width() + 6, caixa.height() + 2))
-        fundo = QColor(CORES.fundo_vista_escuro if self.fundo_escuro else CORES.fundo_vista)
-        fundo.setAlpha(160)
-        self.leitura.setBrush(fundo)
-        caneta = QPen(QColor(self.cores["marcador"]), 0.6)
-        caneta.setCosmetic(True)
-        self.leitura.setPen(caneta)
+        self.leitura.setBrush(Qt.BrushStyle.NoBrush)
+        self.leitura.setPen(QPen(Qt.PenStyle.NoPen))
         self.leitura.setPos(*self.ponto_cursor)
         self.leitura.setVisible(True)
 
@@ -2333,6 +2421,8 @@ class VistaPlanta(QWidget):
         if self.comando in (None, "apoio"):
             return False
         letra = letra.upper()
+        if letra == "F" and self.mover_por_dois_pontos():     # 11/11/2026: no Mover flutuante, F pede os dois pontos
+            return True
         if letra == "M":
             self.auxiliar, self.pontos_auxiliares = "medio", []
             self.cursorMudou.emit("Ponto médio: clique o primeiro ponto")
@@ -2393,7 +2483,10 @@ class VistaPlanta(QWidget):
                     self.base = None
                 elif self.tipo_corte == "local":
                     a, self.base = self.base, None
-                    self.corteDesenhado.emit(a, ponto, self.tipo_corte, 0.0)
+                    tipo = self.tipo_corte
+                    self.ativar_selecionar()            # 11/11/2026: comando concluído volta ao Selecionar
+                    self.corteDesenhado.emit(a, ponto, tipo, 0.0)
+                    return
                 else:
                     self.base2 = ponto          # o terceiro ponto dá a profundidade e o lado da vista
             else:
@@ -2405,7 +2498,10 @@ class VistaPlanta(QWidget):
                     self.base = self.base2 = None
                     if h < 0:                   # vista para o outro lado: inverte o sentido para a vista à esquerda
                         a, b, h = b, a, -h
-                    self.corteDesenhado.emit(a, b, self.tipo_corte, h)
+                    tipo = self.tipo_corte
+                    self.ativar_selecionar()            # 11/11/2026: comando concluído volta ao Selecionar
+                    self.corteDesenhado.emit(a, b, tipo, h)
+                    return
         elif self.comando == "pilar":
             self.elementoLancado.emit("Pilar", [ponto])
         elif self.comando in ("bordo", "abertura") and self.forma_lancamento() != "Poligonal":
@@ -2418,6 +2514,8 @@ class VistaPlanta(QWidget):
                 pontos = list(forma.pontos) + ([forma.pontos[0]] if self.comando == "bordo" else [])
                 self.pontos_viga, self.base = [], None
                 self.elementoLancado.emit({"bordo": "Bordo", "abertura": "Abertura"}[self.comando], pontos)
+                self.ativar_selecionar()                # 11/11/2026: concluído, volta ao Selecionar
+                return
         elif self.comando in ("viga", "bordo", "abertura"):        # PLA-39: cada clique é um vértice; Enter ou direito conclui
             if not self.pontos_viga or math.dist(self.pontos_viga[-1], ponto) > 1e-6:
                 self.pontos_viga.append(ponto)
@@ -2436,10 +2534,11 @@ class VistaPlanta(QWidget):
             elif self.vazio_escolhido is not None and pg_ponto_no_poligono(ponto, self.vazio_escolhido) == pg_DENTRO:
                 contorno = self.vazio_escolhido
                 self.lajeLancada.emit(contorno, ponto)
-                if not any(tuple(v) == tuple(contorno) for v in self.vazios):   # virou laje: próximo vazio
-                    self.vazio_escolhido, self.fase_laje = None, "vazio"
+                if not any(tuple(v) == tuple(contorno) for v in self.vazios):   # virou laje: volta ao Selecionar
+                    self.ativar_selecionar()            # 11/11/2026 (antes seguia para o próximo vazio)
+                    return
                 # recusada (sem h, por exemplo): continua no título, com o mesmo vazio
-        elif self.comando == "mover":                   # J.2d: ponto base e destino
+        elif self.comando == "mover":                   # J.2d: ponto base e destino (flutuante: só o destino)
             if self.base is None:
                 self.base = self.base_moveis = ponto
             else:
@@ -2474,7 +2573,7 @@ class VistaPlanta(QWidget):
                 if cliques == 2 and math.dist(*pontos) <= 1e-9:
                     self.cursorMudou.emit("São precisos dois pontos diferentes")
                 else:
-                    self.desenhoPedido.emit(tipo, estilo, pontos)
+                    self.desenhoPedido.emit(tipo, estilo, pontos)   # criado, a janela volta ao Selecionar
         elif self.comando == "polilinha":               # J.3g: como a Linha; clicar no primeiro vértice fecha
             if self.base is not None and math.dist(self.base, ponto) > 1e-9:
                 self.linhas_temporarias.append((tuple(self.base), tuple(ponto)))
@@ -2493,6 +2592,8 @@ class VistaPlanta(QWidget):
                 self.cliques_forma, self.base = [], None
                 if forma is not None:
                     self.adicionar_forma_temporaria(forma)
+                    self.ativar_selecionar()            # 11/11/2026: concluído, volta ao Selecionar
+                    return
                 else:                                   # revisor m2: forma sem tamanho (ou arco alinhado)
                     self.cursorMudou.emit("Forma sem tamanho (ou pontos alinhados no arco): não foi desenhada")
             elif self.comando in ("circulo", "poligono"):
@@ -2530,8 +2631,12 @@ class VistaPlanta(QWidget):
                 self.base = ponto
                 self.medida = None
             else:
-                self.medida = math.dist(self.base, ponto)
-                self.base = None
+                medida = math.dist(self.base, ponto)
+                self.ativar_selecionar()                # 11/11/2026: concluído, volta ao Selecionar
+                self.medida = medida                    # a medida fica na barra de estado
+                self.medidaFeita.emit(medida)
+                self._atualizar_marcador()
+                return
         self._atualizar_marcador()
 
     def digitar(self, texto: str) -> bool:
@@ -2604,6 +2709,8 @@ class VistaPlanta(QWidget):
             self.caixa_selecao.setVisible(False)
         elif self.auxiliar is not None or self.referencia is not None:   # Esc larga M, A ou F primeiro
             self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None
+        elif self.comando == "mover" and self.mover_flutuante:
+            self.ativar_selecionar()                    # 11/11/2026: a seleção volta ao lugar e o Mover acaba
         elif self.comando == "laje" and self.pontos_viga:
             self.pontos_viga, self.base = [], None      # J.3: larga o contorno desenhado
         elif self.comando == "laje" and (self.vazio_escolhido is not None or self.fase_laje != "vazio"):
@@ -2626,6 +2733,7 @@ class VistaPlanta(QWidget):
     def ativar_selecionar(self) -> None:
         """Botão Selecionar (e Esc): sai do comando ativo."""
         self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None
+        self.mover_flutuante = False
         if self.comando not in (None,) + COMANDOS_DESENHO:   # outro comando terminou: as linhas de construção somem
             self.limpar_linhas_temporarias()
         self.cliques_forma = []
@@ -2925,8 +3033,9 @@ class VistaPlanta(QWidget):
             self.itens_desenho[d.id] = itens
 
     def _desenhar_furos_viga(self) -> None:
-        """J.3b (PLA-09): o quadro do furo com o X na faixa da viga e o título vermelho "Furo 20×20 H25", com a linha
-        de chamada do centro até o título. Vai em `itens_desenho` (o clique escolhe; a seleção pinta)."""
+        """J.3b (PLA-09): o quadro do furo com o X na faixa da viga e o título vermelho embaixo, em três linhas
+        centradas ("Furo", "20×20", "H25"), 2 mm no papel e sem linha de chamada (pedido de 11/11/2026). Vai em
+        `itens_desenho` (o clique escolhe; a seleção pinta)."""
         if self.edificio is None or not self.pavimento_ativo or not self.visivel_no_modelo("Viga"):
             return
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
@@ -2937,6 +3046,9 @@ class VistaPlanta(QWidget):
         fonte = QFont("Arial")
         fonte.setStyleHint(QFont.StyleHint.SansSerif)
         fonte.setPointSizeF(10.0)
+        metricas = QFontMetricsF(fonte)
+        altura_mm = pl.ALTURAS_TEXTO_MM["furo_viga"]
+        folga = pl.altura_no_modelo(altura_mm / 2, self.escala_vista)       # 1 mm no papel entre o furo e o texto
         for furo in getattr(pav, "furos_viga", ()):
             viga = vigas.get(furo.viga_id)
             contorno = pl.contorno_do_furo(viga, furo) if viga is not None else None
@@ -2952,12 +3064,7 @@ class VistaPlanta(QWidget):
             caminho.moveTo(*contorno[1])
             caminho.lineTo(*contorno[3])
             cx = sum(q[0] for q in contorno) / 4
-            cy = sum(q[1] for q in contorno) / 4
-            dx, dy = furo.deslocamento_titulo
-            alvo = (cx + dx, cy + dy)
-            if furo.chamada and math.hypot(dx, dy) > 1e-9:
-                caminho.moveTo(cx, cy)
-                caminho.lineTo(*alvo)
+            base = min(q[1] for q in contorno) - folga    # embaixo do furo na tela (y do modelo para cima)
             raiz = QGraphicsPathItem(caminho)
             raiz.setData(4, furo.id)
             raiz.setData(1, "furo_viga")
@@ -2965,17 +3072,20 @@ class VistaPlanta(QWidget):
             caneta = QPen(cor, 1.0)
             caneta.setCosmetic(True)
             raiz.setPen(caneta)
-            t = QGraphicsSimpleTextItem(furo.titulo(), raiz)
-            t.setFont(fonte)
-            t.setBrush(QColor(CORES.vermelho))
-            t.setData(7, CORES.vermelho)                  # título vermelho fora da seleção (PLA-09)
-            bw, bh = t.boundingRect().width(), t.boundingRect().height()
-            esquerda = dx < -1e-9                         # título à esquerda: o texto termina na chamada
-            t.setTransform(QTransform().translate(-bw if esquerda else 0.0, -bh / 2))
-            self._anotacao(t, pl.ALTURAS_TEXTO_MM["titulo"], t.font())
-            t.setPos(*alvo)
+            itens = [raiz]
+            for n, linha in enumerate(furo.linhas_titulo()):
+                t = QGraphicsSimpleTextItem(linha, raiz)
+                t.setFont(fonte)
+                t.setBrush(QColor(CORES.vermelho))
+                t.setData(7, CORES.vermelho)              # título vermelho fora da seleção (PLA-09)
+                largura = t.boundingRect().width()
+                # cada linha centrada no furo; a de cima encosta na folga (o topo da caixa é o ascendente)
+                t.setTransform(QTransform().translate(-largura / 2, n * metricas.lineSpacing()))
+                self._anotacao(t, altura_mm, t.font())
+                t.setPos(cx, base)
+                itens.append(t)
             self.cena.addItem(raiz)
-            self.itens_desenho[furo.id] = [raiz, t]
+            self.itens_desenho[furo.id] = itens
 
     def texto_escala_titulo(self) -> str:
         """Segunda linha do título da planta: a escala da vista (muda com ela)."""
@@ -3244,12 +3354,37 @@ class VistaPlanta(QWidget):
         return True
 
     def iniciar_mover(self) -> bool:
-        """F4 ou M+Enter com seleção: ponto base e destino (snaps, ortogonal, distância digitada); a seleção
-        acompanha o cursor depois do ponto base."""
+        """F4 ou M+Enter com seleção (pedido de 11/11/2026): a seleção "descola" e segue o mouse, presa pelo ponto onde
+        o cursor estava (sem cursor na planta, pelo centro da seleção); o clique (ou x;y digitado) é a posição final.
+        F (ou F+Enter na linha de comando) devolve a seleção ao lugar e pede o ponto inicial e o final: o deslocamento
+        é o da reta entre os dois (snaps, ortogonal, distância digitada; depois do ponto inicial, F volta a ser a
+        referência)."""
         if not self.elementos_escolhidos():   # cortes não se movem nem copiam (J.1h)
             return False
         self._iniciar_comando_de_ponto("mover")
-        self.moveis, self.base_moveis = self._contornos_da_selecao(), None
+        self.moveis = self._contornos_da_selecao()
+        if self.ponto_cursor is not None and self.cursor_na_planta:
+            base = (float(self.ponto_cursor[0]), float(self.ponto_cursor[1]))
+        else:
+            xs = [x for c in self.moveis for x, _y in c] or [0.0]
+            ys = [y for c in self.moveis for _x, y in c] or [0.0]
+            base = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+        self.base = self.base_moveis = base
+        self.mover_flutuante = True
+        self._atualizar_marcador()
+        return True
+
+    mover_flutuante = False
+
+    def mover_por_dois_pontos(self) -> bool:
+        """F durante o Mover flutuante: a seleção volta ao lugar; o próximo clique é o ponto inicial e o seguinte o
+        final."""
+        if self.comando != "mover" or not self.mover_flutuante:
+            return False
+        self.mover_flutuante = False
+        self.base = self.base_moveis = None
+        self.cursorMudou.emit("Mover: clique o ponto inicial (F de novo: ponto de referência)")
+        self._atualizar_marcador()
         return True
 
     def iniciar_copia(self) -> bool:
@@ -3305,8 +3440,29 @@ class VistaPlanta(QWidget):
             return fm.retangulo(tuple(self.base), tuple(ponto))
         return fm.circulo(tuple(self.base), tuple(ponto))
 
+    def concluir_cadeia(self) -> bool:
+        """Linha e Polilinha: a cadeia em andamento termina (as linhas de construção ficam)."""
+        if self.comando not in ("linha", "polilinha"):
+            return False
+        pendente = self.base is not None or bool(self.cliques_forma)
+        self.base, self.cliques_forma = None, []
+        self._atualizar_marcador()
+        return pendente
+
+    def concluir_e_selecionar(self) -> bool:
+        """Enter ou botão direito na viga, bordo, abertura, linha e polilinha (pedidos de 11/11/2026 00h16 e 00h17):
+        conclui o que está sendo desenhado e já volta ao Selecionar. A abertura com menos de três pontos continua
+        desenhando (não fecha polígono)."""
+        if self.comando == "abertura" and 0 < len(self.pontos_viga) < 3:
+            return False
+        self.concluir_viga()
+        self.ativar_selecionar()
+        return True
+
     def concluir_viga(self) -> bool:
         """Enter ou botão direito no lançamento da viga: com dois pontos ou mais, lança a viga e segue no comando."""
+        if self.comando in ("linha", "polilinha"):
+            return self.concluir_cadeia()
         if self.comando not in ("viga", "bordo", "abertura"):
             return False
         minimo = 3 if self.comando == "abertura" else 2      # J.3: a abertura é um polígono fechado
@@ -3319,11 +3475,38 @@ class VistaPlanta(QWidget):
         return len(pontos) >= minimo
 
     def desfazer_ponto(self) -> bool:
-        """U (MOD-22): tira o último vértice da viga sem sair do comando."""
-        if self.comando not in ("viga", "bordo", "abertura", "laje") or not self.pontos_viga:
+        """U (MOD-22): tira o último vértice sem sair do comando. Viga, bordo, abertura e laje; desde 11/11/2026 também a
+        Linha e a Polilinha (o último segmento sai e o ponto volta ao início dele), as formas e as anotações de vários
+        cliques (o último clique sai)."""
+        if self.comando in ("viga", "bordo", "abertura", "laje"):
+            if not self.pontos_viga:
+                return False
+            self.pontos_viga.pop()
+            self.base = self.pontos_viga[-1] if self.pontos_viga else None
+        elif self.comando in ("linha", "polilinha"):
+            if self.comando == "polilinha" and self.cliques_forma:
+                self.cliques_forma.pop()
+            ultimo = self.linhas_temporarias[-1] if self.linhas_temporarias else None
+            if ultimo is not None and self.base is not None and math.dist(ultimo[1], self.base) <= 1e-9:
+                self.linhas_temporarias.pop()
+                self.redesenhar_linhas()
+                self.referencias = self._referencias_com_linhas()
+                self.base = tuple(ultimo[0])
+            elif self.base is not None:              # só o primeiro ponto: a cadeia recomeça
+                self.base = None
+                if self.comando == "polilinha":
+                    self.cliques_forma = []
+            else:
+                return False
+        elif self.comando in fm.CLIQUES or self.comando in COMANDOS_ANOTACAO:
+            if not self.cliques_forma:
+                return False
+            self.cliques_forma.pop()
+            self.base = self.cliques_forma[-1] if self.cliques_forma else None
+            if self.comando in ("circulo", "poligono") and self.cliques_forma:
+                self.base = self.cliques_forma[0]
+        else:
             return False
-        self.pontos_viga.pop()
-        self.base = self.pontos_viga[-1] if self.pontos_viga else None
         self._atualizar_marcador()
         return True
 

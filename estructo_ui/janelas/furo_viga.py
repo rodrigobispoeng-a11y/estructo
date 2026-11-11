@@ -1,12 +1,12 @@
 """J.3b: janela "Dados de furos em vigas" (PLA-09, pedido de 09/11/2026 15h21): identificação, formato retangular
 ou circular, largura (ou diâmetro) e altura, referência pelo topo, eixo ou base com a distância (o "H" do título),
-posição ao longo da viga e a linha de chamada do título. Medidas na tela em cm; no modelo, m.
+posição ao longo da viga. O título vai embaixo do furo, sem chamada (pedido de 11/11/2026). Medidas na tela em cm; no modelo, m.
 """
 from __future__ import annotations
 
 from PySide6.QtCore import QLocale
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QLabel, QLineEdit, QVBoxLayout, QWidget,
+    QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QLabel, QLineEdit, QVBoxLayout, QWidget,
 )
 
 from estructo.modelo.elementos import FORMATOS_FURO, REFERENCIAS_FURO, FuroViga, validar_furo_viga
@@ -43,8 +43,6 @@ class JanelaFuroViga(QDialog):
         self.referencia.setCurrentText(furo.referencia)
         self.distancia = _cm(-1000.0, 1000.0, furo.distancia)
         self.posicao = _cm(0.0, 100000.0, furo.posicao)
-        self.chamada = QCheckBox("Linha de chamada até o título")
-        self.chamada.setChecked(furo.chamada)
         self.rotulo_largura = QLabel("Largura")
         form.addRow("Identificação", self.nome)
         form.addRow("Formato", self.formato)
@@ -53,7 +51,6 @@ class JanelaFuroViga(QDialog):
         form.addRow("Referência", self.referencia)
         form.addRow("Distância da referência (H)", self.distancia)
         form.addRow(f"Posição ao longo da {viga.nome}", self.posicao)
-        form.addRow(self.chamada)
         coluna.addLayout(form)
         self.previa = QLabel()
         self.previa.setStyleSheet(f"color:{CORES.texto_secundario};")
@@ -68,7 +65,6 @@ class JanelaFuroViga(QDialog):
         for campo in (self.formato, self.referencia):
             campo.currentIndexChanged.connect(lambda *_: self._atualizar())
         self.nome.textChanged.connect(lambda *_: self._atualizar())
-        self.chamada.toggled.connect(lambda *_: self._atualizar())
         self._atualizar()
 
     def furo(self) -> FuroViga:
@@ -76,7 +72,7 @@ class JanelaFuroViga(QDialog):
         return FuroViga(self.nome.text().strip(), f.id, f.viga_id, round(self.posicao.value() / 100, 4),
                         self.formato.currentText(), round(self.largura.value() / 100, 4),
                         round(self.altura.value() / 100, 4), self.referencia.currentText(),
-                        round(self.distancia.value() / 100, 4), self.chamada.isChecked(), f.deslocamento_titulo,
+                        round(self.distancia.value() / 100, 4), f.chamada, f.deslocamento_titulo,
                         f.revisao)
 
     def _atualizar(self) -> None:

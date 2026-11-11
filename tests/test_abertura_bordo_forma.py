@@ -25,6 +25,8 @@ def test_abertura_retangular_e_circular(janela_planta):  # noqa: F811
     cantos = {(round(x, 9), round(y, 9)) for x, y in tipo.aberturas[-1].contorno}
     assert cantos == {(round(cx - 0.4, 9), round(cy - 0.2, 9)), (round(cx + 0.4, 9), round(cy - 0.2, 9)),
                       (round(cx + 0.4, 9), round(cy + 0.3, 9)), (round(cx - 0.4, 9), round(cy + 0.3, 9))}
+    assert planta.comando is None                            # concluída: volta ao Selecionar (pedido de 11/11/2026)
+    assert janela.iniciar_abertura()
     planta.definir_forma("Circular")                          # centro e um ponto a 0,3 m: raio 0,3
     planta.ponto_escolhido((cx + 1.0, cy))
     planta.ponto_escolhido((cx + 1.3, cy))
@@ -43,7 +45,7 @@ def test_bordo_retangular_fecha_o_contorno(janela_planta):  # noqa: F811
     n = len(tipo.bordos)
     planta.ponto_escolhido((20.0, 0.0))
     planta.ponto_escolhido((22.0, 3.0))
-    assert len(tipo.bordos) == n + 1
+    assert len(tipo.bordos) == n + 1 and planta.comando is None
     pts = tipo.bordos[-1].pontos
     assert pts[0] == pts[-1] and len(pts) == 5                # poligonal fechada: os 4 lados
     assert {tuple(p) for p in pts} == {(20.0, 0.0), (22.0, 0.0), (22.0, 3.0), (20.0, 3.0)}

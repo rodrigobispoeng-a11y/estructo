@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 import shiboken6
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QSplitter, QToolBar, QToolButton, QTreeWidget,
@@ -94,6 +94,13 @@ LISTA_EMISSAO = "Lista de emissão"                              # janela da lis
 # marca do item da folha: emitida em dia ✓, a atualizar ⚠, em edição ou aguardando ✎ (folha não tem cálculo)
 ESTADO_DA_FOLHA = {"Emitida": "em_dia", "Atualizar": "desatualizado"}
 EDITOR_FOLHAS = "Editor de folhas"                              # conteúdo da folha no G11A
+
+
+def proximo_arranjo(atual: str) -> str:
+    """Pedido de 11/11/2026: dois cliques no vazio do modelador abrem o 3D ao lado; de novo, a janela da elevação
+    (o corte do edifício); de novo, só o modelador. O arranjo "Planta e elevação" volta a só o modelador."""
+    ciclo = {"Só planta": "Planta e 3D", "Planta e 3D": "Planta, 3D e elevação"}
+    return ciclo.get(atual, "Só planta")
 
 
 @dataclass(frozen=True)
@@ -755,6 +762,7 @@ class EditorEmConstrucao(QWidget):
     comandoModelo = Signal(str)             # barra flutuante do 3D (10/11/2026)
     plantaCriada = Signal(object)           # J.1: a janela principal liga a planta nova às Capturas e às coordenadas
     propriedadesPedidas = Signal(str)       # 10/11/2026: dois cliques num elemento da planta
+    arranjoPedido = Signal(str)             # 11/11/2026: dois cliques no vazio do modelador trocam as janelas
 
     def __init__(self, alvo: Alvo, modelos: list | None = None, arranjo: str | None = None,
                  fonte_3d=None) -> None:
@@ -784,6 +792,9 @@ class EditorEmConstrucao(QWidget):
         from estructo.vistas import janelas_do_arranjo
         janelas_do_arranjo(arranjo)                 # arranjo desconhecido falha alto
         self.arranjo = arranjo
+        antiga = self.plantas.get("Planta") if self.divisor is not None else None
+        estado = antiga.estado_da_vista() if antiga is not None and shiboken6.isValid(antiga) and antiga.isVisible() \
+            else None
         if self.divisor is not None:
             self.fechar_vistas3d()
             self.divisor.setParent(None)
@@ -795,6 +806,9 @@ class EditorEmConstrucao(QWidget):
             self.janelas[nome] = self._janela(nome)
             self.divisor.addWidget(self.janelas[nome])
         self._coluna.addWidget(self.divisor, 1)
+        nova = self.plantas.get("Planta")
+        if estado is not None and nova is not None:     # 11/11/2026: a planta refeita fica no mesmo zoom e centro
+            QTimer.singleShot(0, lambda: nova.restaurar_vista(estado) if shiboken6.isValid(nova) else None)
 
     def definir_modelos(self, modelos: list) -> None:
         """Modelos do projeto mudaram (Parâmetros de visualização, desfazer ou refazer): refaz as janelas.
@@ -873,6 +887,18 @@ class EditorEmConstrucao(QWidget):
                         barra.addWidget(lado)
                 else:
                     vista.carregar(edificio, pavimento, modo="vizinhos")
+                if barra is not None:
+                    # 11/11/2026: os controles da vista vão para a barra flutuante; a barra da janela sai e as
+                    # escolhas dela (modelo de vista, lado da elevação) entram no grupo Vista, pelos mesmos combos
+                    vista.adicionar_opcoes_da_janela(
+                        "Modelo de vista", [(combo.itemText(k), combo.itemText(k)) for k in range(combo.count())],
+                        combo.currentText(), combo.setCurrentText)
+                    lado = barra.findChild(QComboBox, "ladoElevacao")
+                    if lado is not None:
+                        vista.adicionar_opcoes_da_janela(
+                            "Lado da elevação", [(lado.itemText(k), lado.itemData(k)) for k in range(lado.count())],
+                            lado.currentData(), lambda d, c=lado: c.setCurrentIndex(c.findData(d)))
+                    barra.setVisible(False)
                 painel.setVisible(False)
                 coluna.addWidget(vista, 1)
                 janela.corpo = vista
@@ -883,8 +909,8 @@ class EditorEmConstrucao(QWidget):
                 from estructo_ui.planta import VistaPlanta
                 planta = VistaPlanta(janela, escuro)
                 planta.elementoClicado.connect(self.elementoClicado)
-                planta.duploClique.connect(lambda ident, n=nome: self.propriedadesPedidas.emit(ident) if ident
-                                           else self.alternar_maximizada(n))
+                planta.duploClique.connect(lambda ident: self.propriedadesPedidas.emit(ident) if ident
+                                           else self.arranjoPedido.emit(proximo_arranjo(self.arranjo)))
                 planta.setProperty("fundo", painel.property("fundo"))
                 if modelo is not None:
                     planta.modelo_vista = modelo            # 10/11/2026: elementos e textos do modelo valem
@@ -902,7 +928,7 @@ class EditorEmConstrucao(QWidget):
         self.lado_elevacao = lado
         vista.vista_padrao(lado)
 
-    def alternar_maximizada(self, nome: str) -> bool:
+    def alternar_maximizada(self, nome: str) -> bool:  # 3D e barra da janela; o vazio da planta troca o arranjo
         """Dois cliques no vazio da vista (ou na barra dela), pedido de 10/11/2026: a vista ocupa o editor todo; de
         novo, volta ao arranjo. Devolve se ficou maximizada."""
         outras = [j for n, j in self.janelas.items() if n != nome]

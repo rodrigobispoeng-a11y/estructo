@@ -158,6 +158,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
 - [x] J.8 Pendência do G05A: "desfazer tudo" volta também a replicação (hoje o Ctrl+Z do modelo para na replicação, que fica na pilha das configurações; MOD-21)
 - [x] J.9 Pendência do G05A: interface para editar um elemento só numa ocorrência do tipo (exceção), hoje só pelo comando de domínio
 - [x] J.10 Pendência do G05A: tabelas de elementos (pilares, vigas, lajes) ligadas ao modelo, conferidas contra planta, 3D, árvore e inspector no ensaio do aceite
+- [x] J.11 Pedidos de tela de 11/11/2026 (00h00 a 00h24): pilar que nasce branco opaco e centro do pilar em ponto cheio; título do furo em viga embaixo, em três linhas, 2 mm, sem chamada; leitura de distância do tamanho do painel e sem quadro; dois cliques no vazio da planta trocam as janelas (planta e 3D, padrão; + elevação; só a planta); controles da vista 3D na barra flutuante em botões de grupo com lista; Ctrl+P visualização de plotagem com tabela de penas (D-62); barra de comando com nome e dica de cada comando; Mover com a seleção presa ao mouse e F + Enter para dois pontos; U desfaz o último ponto; Enter ou botão direito concluem viga, bordo, abertura, Linha e Polilinha; todo comando concluído volta ao Selecionar; ícones pequenos de captura, ortogonal e grade; lista suspensa na linha de comando com o acelerador primeiro
 
 ## Fase K — G05: modelo analítico, pórtico espacial e grelhas (sem esforços)
 Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G04) e da comparação com o TQS.

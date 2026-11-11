@@ -41,15 +41,20 @@ def test_f_referencia_e_distancia_digitada_no_mover(qtbot):
     p1 = next(p for p in ed.pilares if p.nome == "P1")
     janela._selecionar_do_3d(frozenset({p1.id}))
     janela.mover_selecao()
+    qtbot.keyClick(planta.canvas, Qt.Key.Key_F)          # 11/11/2026: F no Mover flutuante pede os dois pontos
+    assert not planta.mover_flutuante
     planta.ponto_escolhido((0.0, 0.0))
-    qtbot.keyClick(planta.canvas, Qt.Key.Key_F)
+    qtbot.keyClick(planta.canvas, Qt.Key.Key_F)          # depois do ponto inicial, F é a referência
     planta.ponto_escolhido((10.0, 0.0))
     assert planta.ponto_de_referencia() == (10.0, 0.0)
     planta.ponto_cursor = (13.0, 0.0)
     planta._atualizar_marcador()
     texto = planta.leitura_texto.text()                  # 23h07: em centímetros, discreto
     assert planta.leitura.isVisible() and "DIST 300,0 cm" in texto and "ANG 0,0°" in texto and "DX 300,0" in texto
-    assert planta.leitura_texto.font().pointSizeF() <= 7.5
+    # pedido de 11/11/2026: do tamanho do painel de propriedades e sem quadro (sem contorno nem fundo)
+    from estructo_ui.tema import TIPOGRAFIA
+    assert planta.leitura_texto.font().pointSizeF() == TIPOGRAFIA.tamanho_base_pt
+    assert planta.leitura.pen().style() == Qt.PenStyle.NoPen and planta.leitura.brush().style() == Qt.BrushStyle.NoBrush
     linhas = texto.split("\n")                     # empilhado, de cima para baixo (pedido de 23h08)
     assert [l.split()[0] for l in linhas] == ["DIST", "DX", "DY", "ANG"]
     assert linhas[1] == "DX 300,0 cm" and linhas[2] == "DY 0,0 cm"

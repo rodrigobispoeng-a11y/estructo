@@ -161,7 +161,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
 - [x] J.11 Pedidos de tela de 11/11/2026 (00h00 a 00h24): pilar que nasce branco opaco e centro do pilar em ponto cheio; título do furo em viga embaixo, em três linhas, 2 mm, sem chamada; leitura de distância do tamanho do painel e sem quadro; dois cliques no vazio da planta trocam as janelas (planta e 3D, padrão; + elevação; só a planta); controles da vista 3D na barra flutuante em botões de grupo com lista; Ctrl+P visualização de plotagem com tabela de penas (D-62); barra de comando com nome e dica de cada comando; Mover com a seleção presa ao mouse e F + Enter para dois pontos; U desfaz o último ponto; Enter ou botão direito concluem viga, bordo, abertura, Linha e Polilinha; todo comando concluído volta ao Selecionar; ícones pequenos de captura, ortogonal e grade; lista suspensa na linha de comando com o acelerador primeiro
 - [x] J.12 Cotas (pedidos de 11/11/2026 00h28 a 00h32): botão Cota linear com lista suspensa (alinhada, contínua, angular, comprimento de arco, raio, diâmetro); cota paramétrica amarrada aos vértices de pilar e viga, que acompanha mudança de seção e movimento; janela Estilo de cota (símbolo, tamanhos, fonte, cores, unidade e precisão, com amostra); texto e símbolos em mm de papel na escala da vista (D-63)
 - [x] J.13 Escalar objeto (pedido de 11/11/2026 00h33): só textos, desenhos, cotas e elementos gráficos; elementos estruturais ficam de fora
-- [ ] J.14 Esquema de plotagem (pedido de 11/11/2026 00h57, respostas de 01h06). Cada parte de cada objeto tem nível (cor de 1 a 255), hachura (cor e transparência), estilo de linha e espessura, em três estados:
+- [x] J.14 Esquema de plotagem (pedido de 11/11/2026 00h57, respostas de 01h06). Cada parte de cada objeto tem nível (cor de 1 a 255), hachura (cor e transparência), estilo de linha e espessura, em três estados:
   - modelador;
   - verificação (Ctrl+Shift+V);
   - fôrmas (Ctrl+P, sem edição).
@@ -171,7 +171,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
   - [x] J.14b Estados na vista: modelador pelo esquema, verificação (Ctrl+Shift+V, com nós, eixos e apoios) e fôrmas (Ctrl+P) pela conversão nível → pena impressa
   - [x] J.14c Janela de configuração do esquema (três estados, conversão, exportar e importar)
   - [x] J.14d Arquivo de configuração do DWG (nome da layer, cor, propriedades), iniciado pelas layers da fôrma
-- [ ] J.15 Ajustes da planta (pedidos de 11/11/2026 01h45 a 01h56):
+- [x] J.15 Ajustes da planta (pedidos de 11/11/2026 01h45 a 01h56):
   - [x] J.15a Eixo da viga sempre no centroide da seção (não na linha de inserção pela face)
   - [x] J.15b Símbolos de apoio menores, como no TQS: só círculo na ponta livre; triângulo inscrito no círculo na ponta
     apoiada em pilar; cruz no cruzamento viga–viga definido; asterisco quando não está definido qual viga apoia em qual

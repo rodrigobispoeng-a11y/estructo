@@ -438,10 +438,13 @@ def elos_da_cadeia_travada(edificio, pav_id: str, cota) -> list:
 def grupo_de_mover(edificio, ids: Iterable[str]) -> tuple[list[str], set[str]]:
     """Pedido de 11/11/2026 18h25: o que o Mover leva além da seleção. Eixo de locação: os eixos do mesmo grupo
     (criados juntos no mesmo alinhamento). Cota de cadeia travada: os elos da cadeia, que andam só na posição da
-    linha (os pontos medidos ficam presos aos vértices; a prévia do Mover usa a mesma lista). Devolve (ids, ids das
-    cotas que andam só na linha)."""
-    saida = list(dict.fromkeys(ids))
+    linha (os pontos medidos ficam presos aos vértices). Exceção: o elo escolhido junto com os elementos a que a
+    cadeia está amarrada anda inteiro (mover a planta toda leva a cota inteira). Devolve (ids, ids das cotas que
+    andam só na linha)."""
+    escolhidos = list(dict.fromkeys(ids))
+    saida = list(escolhidos)
     so_linha: set[str] = set()
+    cadeias: list[list] = []
     for ident in list(saida):
         try:
             tipo, pav_id, _, obj = localizar(edificio, ident)
@@ -451,8 +454,14 @@ def grupo_de_mover(edificio, ids: Iterable[str]) -> tuple[list[str], set[str]]:
             saida += [x.id for x in edificio.eixos if x.grupo == obj.grupo and x.id not in saida]
         elif tipo == "DesenhoPlanta":
             elos = elos_da_cadeia_travada(edificio, pav_id, obj)
-            so_linha |= {d.id for d in elos}
+            if elos:
+                cadeias.append(elos)
             saida += [d.id for d in elos if d.id not in saida]
+    movidos = set(saida)
+    for elos in cadeias:
+        amarrados = {a.split("|", 1)[0] for d in elos for a in d.ancoras if a}
+        leva_inteiro = bool(amarrados & movidos)
+        so_linha |= {d.id for d in elos if not (leva_inteiro and d.id in escolhidos)}
     return saida, so_linha
 
 

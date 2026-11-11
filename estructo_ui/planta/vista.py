@@ -398,8 +398,9 @@ class _Canvas(QGraphicsView):
             self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
         elif evento.button() == Qt.MouseButton.LeftButton:
             # Ctrl ou Shift somam à seleção (Shift: pedido de 11/11/2026 18h38, viga entre dois pilares)
-            self.dona.clique(evento.position(), bool(evento.modifiers() & (Qt.KeyboardModifier.ControlModifier
-                                                                           | Qt.KeyboardModifier.ShiftModifier)))
+            mods = evento.modifiers()
+            ctrl = bool(mods & Qt.KeyboardModifier.ControlModifier)
+            self.dona.clique(evento.position(), ctrl or bool(mods & Qt.KeyboardModifier.ShiftModifier), ctrl)
         elif evento.button() == Qt.MouseButton.RightButton:
             self.dona.botao_direito(evento.position(), evento.globalPosition().toPoint())
         evento.accept()
@@ -2899,7 +2900,7 @@ class VistaPlanta(QWidget):
 
     def mover_cursor(self, pos) -> None:
         self.cursor_na_planta = True
-        if self._ponto_digitado is not None and self.entrada.text():
+        if self._ponto_digitado is not None and self.comando is not None and self.entrada.text():
             return                                      # 18h36: a prévia fica na coordenada digitada
         self.ponto_cursor, self.ultimo_snap = self.resolver_ponto(pos)
         if self.comando is None and self._grip_pendente_vale():
@@ -3146,6 +3147,7 @@ class VistaPlanta(QWidget):
         caminho.closeSubpath()
         cor = QColor("#FFFFFF" if self.fundo_e_escuro() else CORES.petroleo)
         cor.setAlpha(min(255, ALFA_BRILHO * 2))
+        self.brilho.setPen(QPen(Qt.PenStyle.NoPen))     # revisão J.16: não herda o pontilhado do título
         self.brilho.setBrush(QBrush(cor))
         self.brilho.setPath(caminho)
         self.brilho.setZValue(Z_ROTULO - 0.6)          # a parte do comando fica por cima de tudo
@@ -3289,21 +3291,24 @@ class VistaPlanta(QWidget):
             self.texto_cursor = texto
             self.cursorMudou.emit(texto)
 
-    def clique(self, pos, aditivo: bool = False) -> None:
+    def clique(self, pos, aditivo: bool = False, ctrl: bool | None = None) -> None:
+        """`aditivo`: Ctrl ou Shift somam à seleção. `ctrl`: só o Ctrl desfaz o deslocamento do título no grip e
+        pula cadeado, grips e linhas de construção (revisão J.16: o Shift não tem esses efeitos)."""
+        ctrl = aditivo if ctrl is None else ctrl
         if self.comando is None and self._grip_pendente_vale():   # J.15n: segundo clique do grip
             ponto, _snap = self.resolver_ponto(pos)
             self.concluir_grip_pendente(ponto)
             return
-        if self.comando is None and self.pegar_grip(pos, restaurar=aditivo):
+        if self.comando is None and self.pegar_grip(pos, restaurar=ctrl):
             return
-        if self.comando is None and not aditivo and (cota := self.cadeado_em(pos)):
+        if self.comando is None and not ctrl and (cota := self.cadeado_em(pos)):
             self.cadeadoClicado.emit(cota)              # J.15g1: o clique no cadeado alterna paramétrica e comum
             return
-        if self.comando is None and not aditivo and self.pegar_grip_corte(pos):
+        if self.comando is None and not ctrl and self.pegar_grip_corte(pos):
             return
-        if self.comando is None and not aditivo and self.pegar_vertice(pos):
+        if self.comando is None and not ctrl and self.pegar_vertice(pos):
             return
-        if self.comando is None and not aditivo and (linha := self.linha_em(pos)) is not None:
+        if self.comando is None and not ctrl and (linha := self.linha_em(pos)) is not None:
             self.elementoClicado.emit("", False)        # J.15n: a linha de construção escolhida mostra 3 grips
             self.linha_escolhida = linha
             self._mostrar_grip()
@@ -3674,6 +3679,7 @@ class VistaPlanta(QWidget):
     def cancelar(self, limpar_selecao: bool = True) -> None:
         """Esc: larga o ponto base; com nada pendente, sai do comando e volta ao Selecionar; já no Selecionar,
         limpa a seleção (como no Revit). Trocar de pavimento cancela sem limpar a seleção."""
+        self._ponto_digitado = None                     # revisão J.16: a prévia volta ao cursor
         if self._grip_pendente is not None:            # J.15n: Esc larga o grip escolhido
             self._grip_pendente = None
             self.previa.setPath(QPainterPath())
@@ -3712,6 +3718,9 @@ class VistaPlanta(QWidget):
     def ativar_selecionar(self) -> None:
         """Botão Selecionar (e Esc): sai do comando ativo."""
         self.largar_grip_pendente()
+        self._ponto_digitado = None                     # revisão J.16: a coordenada digitada não sobra
+        if self.entrada.text():
+            self.entrada.clear()
         self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None
         self.mover_flutuante = False
         self.cadeia_cota = None
@@ -3762,10 +3771,20 @@ class VistaPlanta(QWidget):
         self.canvas.setFocus()
 
     # --- mover, copiar e colar (J.2d, PLA-16, PLA-41) -----------------------------------------------
-    def _contornos_da_selecao(self) -> list:
-        contornos = [c for f in self.figuras if f.camada == "ativo" and f.elemento_id in self.selecao for c in f.contornos]
+    def _ids_do_mover(self) -> set:
+        """Revisão J.16: a prévia do Mover mostra o que o domínio leva (eixos do grupo). Os elos da cadeia
+        acrescentados só andam na linha e ficam fora da prévia."""
+        if self.edificio is None:
+            return set(self.selecao)
+        from estructo.modelo.comandos import grupo_de_mover
+        todos, so_linha = grupo_de_mover(self.edificio, list(self.selecao))
+        return {i for i in todos if i in self.selecao or i not in so_linha}
+
+    def _contornos_da_selecao(self, ids=None) -> list:
+        ids = self.selecao if ids is None else ids
+        contornos = [c for f in self.figuras if f.camada == "ativo" and f.elemento_id in ids for c in f.contornos]
         for ident, itens in getattr(self, "itens_desenho", {}).items():   # J.3h: a caixa do texto ou do símbolo
-            if ident in self.selecao and itens:
+            if ident in ids and itens:
                 r = itens[0].sceneBoundingRect()
                 for filho in itens[1:]:
                     r = r.united(filho.sceneBoundingRect())
@@ -4556,7 +4575,7 @@ class VistaPlanta(QWidget):
         if not self.elementos_escolhidos():   # cortes não se movem nem copiam (J.1h)
             return False
         self._iniciar_comando_de_ponto("mover")
-        self.moveis = self._contornos_da_selecao()
+        self.moveis = self._contornos_da_selecao(self._ids_do_mover())
         if self.ponto_cursor is not None and self.cursor_na_planta:
             base = (float(self.ponto_cursor[0]), float(self.ponto_cursor[1]))
         else:

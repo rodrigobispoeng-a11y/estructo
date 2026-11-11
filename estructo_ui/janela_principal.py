@@ -760,6 +760,7 @@ class JanelaPrincipal(QMainWindow):
             return
         if self._antes_da_area_maxima is not None:
             self.area_maxima()   # D.2R: sai do F11 antes de gravar o layout, senão os painéis somem na volta
+        self._devolver_propriedades()   # J.16: o painel flutuante volta à lateral antes de gravar o layout
         self.salvar_layout_do_usuario()
         for i in range(1, self.abas_centrais.count()):        # I.3: Finalize das janelas VTK
             aba = self.abas_centrais.widget(i)

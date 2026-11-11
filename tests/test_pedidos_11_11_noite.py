@@ -412,3 +412,57 @@ def test_secao_repetida_sem_perguntar_e_dados_reabrem_a_janela(janela_planta, mo
     janela.barra_opcoes.cancelar()
     janela.registro.executar("vigas.dados")
     assert len(aberturas) == 2 and janela.barra_opcoes.comando == "modelagem.viga"
+
+
+# ---- Revisão J.16 (regressões) ---------------------------------------------------------------------------------------
+
+def test_mover_tudo_leva_a_cadeia_travada_inteira():
+    """Oráculo (manual): mover todos os pilares e os dois elos por (1; 0) soma 1 em x a todos os pontos do elo 2
+    (sem âncora): (1,1; −0,2), (3,0; −0,2), (2,0; −0,8). A cota não se solta do pilar."""
+    ed = edificio_exemplo()
+    _tipo, e1, e2 = _cadeia(ed)
+    cm.aplicar(ed, cm.mover(ed, [p.id for p in ed.pilares] + [e1.id, e2.id], 1.0, 0.0))
+    assert e2.pontos == [pytest.approx((1.1, -0.2)), pytest.approx((3.0, -0.2)), pytest.approx((2.0, -0.8))]
+
+
+def test_caixa_do_texto_ok_sem_mexer_nao_grava(qtbot):
+    janela, planta, _ed, tipo = _janela(qtbot)
+    t = DesenhoPlanta("Texto", pontos=[(3.0, 3.0)], texto="ABC", angulo=0.4636476, altura_texto=2.3456)
+    tipo.desenhos.append(t)
+    planta.redesenhar()
+    janela._dois_cliques_no_elemento(t.id)
+    caixa = janela._caixa_texto
+    qtbot.addWidget(caixa)
+    assert caixa.campos() == {}
+    caixa.altura.setValue(3.0)
+    assert caixa.campos() == {"altura_texto": 3.0}
+
+
+def test_esc_larga_a_coordenada_digitada(janela_planta):  # noqa: F811
+    janela, planta, _ed, _tipo = janela_planta
+    janela.iniciar_comando("modelagem.pilar")
+    planta.entrada.setText("3000;4000")
+    for _ in range(4):
+        planta.cancelar()
+    janela.barra_opcoes.cancelar()
+    planta.mover_cursor(QPointF(10, 10))
+    assert planta.ponto_cursor != pytest.approx((30.0, 40.0))
+    assert planta._ponto_digitado is None
+
+
+def test_shift_nao_restaura_o_titulo(janela_planta, monkeypatch):  # noqa: F811
+    """O Shift só soma à seleção; desfazer o deslocamento do título no grip continua só com o Ctrl."""
+    _janela_, planta, _ed, _tipo = janela_planta
+    chamadas = []
+    monkeypatch.setattr(planta, "pegar_grip", lambda pos, restaurar=False: chamadas.append(restaurar) or True)
+    planta.clique(QPointF(5, 5), True, False)             # Shift
+    planta.clique(QPointF(5, 5), True, True)              # Ctrl
+    assert chamadas == [False, True]
+
+
+def test_previa_do_mover_mostra_o_grupo_de_eixos(janela_planta):  # noqa: F811
+    janela, planta, ed, _tipo = janela_planta
+    a, b, _um, _solto = _eixos(ed)
+    planta.redesenhar()
+    planta.selecao = {a.id}
+    assert planta._ids_do_mover() == {a.id, b.id}

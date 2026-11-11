@@ -39,7 +39,7 @@ class CaixaTextoFlutuante(QDialog):
         self.altura = QDoubleSpinBox()
         self.altura.setObjectName("textoAltura")
         self.altura.setRange(ALTURA_TEXTO_MINIMA_MM, 100.0)
-        self.altura.setDecimals(2)
+        self.altura.setDecimals(3)
         self.altura.setSingleStep(0.5)
         self.altura.setSuffix(" mm")
         self.altura.setValue(desenho.altura_texto)
@@ -72,7 +72,7 @@ class CaixaTextoFlutuante(QDialog):
         self.angulo = QDoubleSpinBox()
         self.angulo.setObjectName("textoAngulo")
         self.angulo.setRange(-360.0, 360.0)
-        self.angulo.setDecimals(1)
+        self.angulo.setDecimals(2)
         self.angulo.setSuffix("°")
         self.angulo.setValue(math.degrees(desenho.angulo))
         if desenho.tipo in COM_ANGULO:
@@ -80,6 +80,8 @@ class CaixaTextoFlutuante(QDialog):
         else:
             self.angulo.setVisible(False)
         coluna.addLayout(forma)
+        # Valores como a caixa os mostra (arredondados): só o que o usuário mexer difere deles (revisão J.16).
+        self._mostrados = {"altura_texto": self.altura.value(), "angulo": self.angulo.value()}
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Apply
                                   | QDialogButtonBox.StandardButton.Cancel)
         botoes.button(QDialogButtonBox.StandardButton.Apply).setText("Aplicar")
@@ -104,10 +106,11 @@ class CaixaTextoFlutuante(QDialog):
     def campos(self) -> dict:
         """Só os campos que mudaram (vazio: nada a gravar). Texto vazio não vale (fica o anterior)."""
         d = self.desenho
-        novos = {"texto": self.texto.toPlainText(), "altura_texto": round(self.altura.value(), 4),
-                 "fonte": self.fonte.currentText(), "negrito": self.negrito.isChecked(),
-                 "italico": self.italico.isChecked(), "cor": self._cor}
-        if d.tipo in COM_ANGULO:
+        novos = {"texto": self.texto.toPlainText(), "fonte": self.fonte.currentText(),
+                 "negrito": self.negrito.isChecked(), "italico": self.italico.isChecked(), "cor": self._cor}
+        if self.altura.value() != self._mostrados["altura_texto"]:
+            novos["altura_texto"] = round(self.altura.value(), 4)
+        if d.tipo in COM_ANGULO and self.angulo.value() != self._mostrados["angulo"]:
             novos["angulo"] = math.radians(self.angulo.value())
         if not novos["texto"].strip():
             novos.pop("texto")

@@ -32,6 +32,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - A janela de inserção não pergunta de novo a seção depois do primeiro lançamento; os botões Dados do pilar, da viga e
   da laje a reabrem. Hipóteses em DUVIDAS D-73.
 - Testes: `tests/test_pedidos_11_11_noite.py`.
+- Revisão (1ª rodada reprovada, 2ª aprovada): mover a planta toda leva o elo escolhido inteiro quando os elementos
+  amarrados também andam; a caixa do texto não grava altura/ângulo arredondados sem edição; Esc e Selecionar largam a
+  coordenada digitada; o Shift só soma à seleção (restaurar o título e pular grips continua só com o Ctrl); a prévia do
+  Mover mostra o grupo de eixos; o brilho da parte repõe a caneta. O painel de propriedades flutuante volta à lateral
+  ao fechar a janela (o teste dos dois cliques deixava uma janela solta e o processo caía na saída, com o VTK).
+- Pendências menores: elo de cadeia com várias amarrações (basta um elemento amarrado andar para o elo escolhido ir
+  inteiro); Shift sobre cadeado, grip de corte, vértice e linha de construção sem teste próprio.
+- Suíte em blocos (a–c, d–f, g–k, l–ma, mb–p, q–z): verde. A suíte num processo só cai no VTK offscreen depois de
+  muitos testes; o main passa inteiro.
 
 ## 11/11/2026 — Pedido de 13h33 (novo modelo de teste do edifício)
 

@@ -11,8 +11,9 @@ o zoom, o arrasto e os cliques.
 - Clique: escolhe o elemento do pavimento ativo (Ctrl soma ou tira); o acerto no pixel vence, senão o mais perto num
   raio de 5 px. Os vizinhos esmaecidos não pegam o clique.
 - Snaps (ponto, interseção, perpendicular, ortogonal) com marcador; F10 (ou F8) liga e desliga o ortogonal, que
-  trava em 0° e 90° ou, com o Sistema local do rodapé, no ângulo do usuário e nesse ângulo + 90°. Com um ponto base
-  (Medir agora; os comandos de lançamento no J.2), digitar um número ou "@dx;dy", "x;y", "r<ângulo" dá o ponto.
+  trava em 0° e 90° ou, com o Sistema local do rodapé, no ângulo do usuário e nesse ângulo + 90°. Nos comandos que
+  pedem ponto, digitar um número (distância), "x;y" (J.15f: a partir do ponto de referência ou do ponto base;
+  "@dx;dy" é sinônimo), "#x;y" (absoluta) ou "r<ângulo" dá o ponto.
 """
 from __future__ import annotations
 
@@ -404,7 +405,7 @@ class _Canvas(QGraphicsView):
             self.dona.textoComando.emit(evento.text())  # M+Enter: a letra vai para a linha de comando
         elif evento.key() == Qt.Key.Key_Delete:
             self.dona.apagarPedido.emit()            # a janela apaga a seleção (ação do modelo, Ctrl+Z desfaz)
-        elif evento.text() and (evento.text()[0].isdigit() or evento.text()[0] in "@-+.,"):
+        elif evento.text() and (evento.text()[0].isdigit() or evento.text()[0] in "@#-+.,"):
             self.dona.entrada.setFocus()             # digitar na planta escreve na entrada de distância
             self.dona.entrada.setText(self.dona.entrada.text() + evento.text())
         else:
@@ -566,9 +567,10 @@ class VistaPlanta(QWidget):
         self.barra.addSeparator()
         self.entrada = QLineEdit()
         self.entrada.setObjectName("plantaEntrada")
-        self.entrada.setPlaceholderText("distância, @dx;dy, x;y ou r<ângulo")
-        self.entrada.setToolTip("Com um ponto base: comprimento na direção do cursor, deslocamento relativo, "
-                                "coordenada absoluta ou polar (ângulo em graus). Enter confirma.")
+        self.entrada.setPlaceholderText("distância, x;y (da referência), #x;y ou r<ângulo")
+        self.entrada.setToolTip("Com um ponto base: comprimento na direção do cursor; x;y conta do ponto de "
+                                "referência (F ou A) ou do ponto base, #x;y é absoluta; r<ângulo, polar (graus). "
+                                "Enter confirma.")
         self.entrada.setMaximumWidth(220)
         self.entrada.returnPressed.connect(lambda: self.digitar(self.entrada.text()))
         self.barra.addWidget(self.entrada)
@@ -2965,7 +2967,7 @@ class VistaPlanta(QWidget):
             return False
         if tipo == "distancia":
             entrada = (tipo, m(valor))
-        elif tipo in ("relativo", "absoluto"):
+        elif tipo in ("relativo", "absoluto", "coordenada"):
             entrada = (tipo, (m(valor[0]), m(valor[1])))
         else:
             entrada = (tipo, (m(valor[0]), valor[1]))

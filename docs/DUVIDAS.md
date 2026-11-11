@@ -360,7 +360,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   - distância digitada com um ponto base: comprimento na direção do cursor, "@dx;dy", "x;y" ou "r<ângulo" (graus),
     na unidade de comprimento da tela; por enquanto só o Medir usa ponto base (os lançamentos vêm no J.2);
   - "r<ângulo" é sempre relativo ao ponto base (com ou sem "@"), ao contrário do AutoCAD, em que a polar sem "@" é
-    absoluta; "x;y" sem "@" é absoluto;
+    absoluta; "x;y" sem "@" era absoluto (até 11/11/2026: no J.15f passou a contar do ponto de referência, como no
+    TQS, e "#x;y" é a absoluta);
   - no pilar que passa, a planta mostra a seção do lance que sobe; se a seção muda nesse nível, o lance de baixo não
     aparece (o TQS mostra os dois): fica para quando a planta tiver a fôrma completa;
   - rótulos pelos exemplos do Eng. Rodrigo (09/11/2026, respondido): viga "V304 19/60" no início dela (lançamento da

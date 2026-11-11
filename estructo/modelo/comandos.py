@@ -746,6 +746,52 @@ def girar(edificio, ids: Iterable[str], centro, angulo: float, apagar_originais:
                                                   alterados=tuple(alterados)), rodar)
 
 
+# J.13 Escalar (pedido de 11/11/2026 00h33): só textos, desenhos e anotações; os elementos estruturais não escalam
+# (a seção e o vão são dados de projeto, mudam pelas propriedades). Fator mínimo para não colapsar o desenho num ponto.
+FATOR_ESCALA_MINIMO = 1e-3
+_COTAS_ESCALA = ("Cota linear", "Cota alinhada", "Cota angular", "Cota de arco", "Cota de raio", "Cota de diâmetro")
+
+
+def _escalar_desenho(edificio, pav_id: str, obj: el.DesenhoPlanta, centro, fator: float) -> None:
+    """p' = c + f·(p − c) (homotetia de centro c e razão f). Texto, nota, título, tag e símbolos: a altura do texto, a
+    largura e a margem (mm de papel) multiplicam por f, como o Scale dos CADs. Cota: a geometria escala e o valor medido
+    acompanha; o texto e os símbolos ficam no estilo de cota. Cota paramétrica: o ponto amarrado fica no elemento (que
+    não escala) e só a posição da linha de cota escala, como a cota associativa dos CADs."""
+    cx, cy = float(centro[0]), float(centro[1])
+
+    def ponto(p):
+        return (cx + fator * (p[0] - cx), cy + fator * (p[1] - cy))
+    if obj.tipo in _COTAS_ESCALA and any(obj.ancoras):
+        atuais = _pontos_atuais_da_cota(edificio, pav_id, obj)
+        obj.pontos = [atuais[i] if i < len(obj.ancoras) and obj.ancoras[i] else ponto(p)
+                      for i, p in enumerate(atuais)]
+        return
+    obj.pontos = [ponto(p) for p in obj.pontos]
+    if obj.tipo not in _COTAS_ESCALA:
+        obj.altura_texto *= fator
+        obj.largura *= fator
+        obj.margem *= fator
+
+
+def escalar(edificio, ids: Iterable[str], centro, fator: float) -> Diferenca:
+    """Escalar objeto (J.13): textos, desenhos e anotações da seleção mudam de tamanho em volta do ponto base, pelo
+    fator. Pilares, vigas, lajes, aberturas, bordos e eixos ficam (não escalam); seleção só com eles é recusada."""
+    if not (isinstance(fator, (int, float)) and math.isfinite(fator) and fator >= FATOR_ESCALA_MINIMO):
+        raise ComandoRecusado(f"o fator de escala deve ser positivo (pelo menos {FATOR_ESCALA_MINIMO:g})")
+    alterados = []
+    for ident in dict.fromkeys(ids):
+        tipo, pav_id, _, obj = localizar(edificio, ident)
+        if not isinstance(obj, el.DesenhoPlanta):
+            continue
+        depois = copy.deepcopy(obj)
+        _escalar_desenho(edificio, pav_id, depois, centro, float(fator))
+        alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    if not alterados:
+        raise ComandoRecusado("escalar vale só para textos, desenhos e anotações; os elementos estruturais mudam de "
+                              "tamanho pelas propriedades")
+    return Diferenca(f"Escalar {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
+
+
 class _NomesAcumulados:
     """Títulos usados entre as cópias de uma matriz (cada `copiar` só vê as listas do edifício)."""
 

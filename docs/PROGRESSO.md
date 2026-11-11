@@ -6,6 +6,34 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — título do furo de viga justificado à esquerda (pedido de 01h25)
+- As três linhas do título ("Furo", "20×20", "H25") começam no x do vértice inferior direito do quadro do furo (antes,
+  centradas no furo), 1 mm de papel abaixo dele. Teste em `tests/test_furo_viga.py`; captura
+  `docs/capturas/furo-titulo-a-esquerda.png`.
+
+## 11/11/2026 — J.13 Escalar objeto
+- Botão Escalar no grupo Modificar da aba Modelo; na linha de comando, SC ou ESCA (Scale, em inglês), com dica na
+  barra de comando.
+- Planta: o usuário clica o ponto base. Depois tem dois caminhos:
+  - digita o fator e dá Enter;
+  - ou, como o Scale › Reference dos CADs, clica o comprimento de referência e o novo (fator = novo / referência).
+    Depois da referência, o número digitado é o novo comprimento, na unidade da tela.
+  - A prévia escala as caixas dos desenhos com o cursor. Concluído, volta ao Selecionar.
+- Domínio `comandos.escalar` (homotetia p' = c + f·(p − c)):
+  - Escala só os desenhos da planta: textos, notas, títulos, nuvens, chamadas, tags, símbolos e cotas.
+  - Altura do texto, largura e margem (mm de papel) multiplicam pelo fator.
+  - A cota escala a geometria e o valor medido acompanha; o texto e os símbolos dela seguem o estilo de cota.
+  - Cota paramétrica: o ponto amarrado fica no elemento, e só a linha de cota escala (como a cota associativa dos
+    CADs).
+  - Pilares, vigas, lajes, aberturas, bordos e eixos ficam de fora, e a barra de estado diz quantos ficaram. Seleção
+    só com eles é recusada. Fator não positivo é recusado. Ctrl+Z desfaz.
+- U tira a referência e depois o ponto base (também no Rodar). A espessura da borda da nota e da tag não escala (é
+  espessura de linha, como nos CADs).
+- Pendências: as linhas e formas da aba Desenho são temporárias (fora do modelo) e não escalam; a prévia e a contagem
+  da barra de estado veem só o pavimento ativo (o domínio escala qualquer desenho da seleção).
+- Objetos 3D inseridos no modelo ainda não existem; quando existirem, entram no mesmo comando.
+- Testes: `tests/test_escalar.py` (oráculo: homotetia à mão). Capturas `docs/capturas/J13-*.png`.
+
 ## 11/11/2026 — J.12 cotas e cota paramétrica
 - Aba Desenho, grupo Cotas, com três controles:
   - O botão Cota linear abre a lista suspensa, como nos CADs: alinhada, contínua, angular, comprimento de arco, raio

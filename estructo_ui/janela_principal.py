@@ -131,7 +131,7 @@ PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT
                                                                       "Cota de diâmetro")}}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
 REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar",
-                        "editar.espelhar", "editar.rodar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
+                        "editar.espelhar", "editar.rodar", "editar.escalar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
                         *(f"desenho.{c}" for c in ANOTACOES_DESENHO)})
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, icone_claro
@@ -957,6 +957,7 @@ class JanelaPrincipal(QMainWindow):
         planta.corteEditado.connect(self._editar_corte)
         planta.espelharPedido.connect(lambda a, b, p=planta: self._espelhar(p, a, b))
         planta.rodarPedido.connect(lambda c, ang, p=planta: self._rodar(p, c, ang))
+        planta.escalarPedido.connect(lambda c, f, p=planta: self._escalar(p, c, f))
         # 11/11/2026: criado o texto, símbolo ou furo, volta ao Selecionar; cancelado ou recusado, segue no comando
         planta.desenhoPedido.connect(lambda tipo, estilo, pontos, p=planta: self._criar_desenho(p, tipo, estilo, pontos)
                                      and p.comando != "cota_continua" and p.ativar_selecionar())
@@ -2208,6 +2209,42 @@ class JanelaPrincipal(QMainWindow):
             presas = cm.lajes_presas(e, ids)
             self.statusBar().showMessage(AVISO_LAJE_PRESA if presas else
                                          f"{dif.descricao} ({math.degrees(angulo):.1f}°); Ctrl+Z desfaz", 5000)
+        return ok
+
+    def escalar_selecao(self) -> bool:
+        """J.13 Escalar (pedido de 11/11/2026 00h33): ponto base e fator (digitado, ou referência e novo comprimento
+        por cliques); só textos, desenhos e anotações escalam, os elementos estruturais da seleção ficam."""
+        planta = self._planta_de_trabalho()
+        if planta is None or not planta.iniciar_escalar():
+            self.statusBar().showMessage("Selecione na planta os textos, desenhos ou anotações a escalar (os "
+                                         "elementos estruturais não escalam)", 5000)
+            return False
+        self._ultimo_comando = "editar.escalar"
+        ignorados = len(planta.elementos_escolhidos() - planta.ids_escalaveis())
+        self.statusBar().showMessage("Escalar: clique o ponto base" + (
+            f"; {ignorados} elemento(s) estrutural(is) da seleção não escala(m)" if ignorados else ""), 6000)
+        return True
+
+    def _escalar(self, planta, centro, fator: float) -> bool:
+        from estructo.modelo import comandos as cm
+        e = planta.edificio
+        ids = self._ids_do_modelo()
+        if e is None or not ids:
+            return False
+        if abs(fator - 1.0) <= 1e-12:
+            self.statusBar().showMessage("Escalar: fator 1, nada mudou", 4000)
+            return False
+        try:
+            dif = cm.escalar(e, ids, centro, fator)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        ok = self._executar_dominio(dif)
+        if ok:
+            fora = len(set(ids)) - len(dif.alterados)
+            self.statusBar().showMessage(f"{dif.descricao} (fator {fator:.4g})".replace(".", ",") + (
+                f"; {fora} elemento(s) estrutural(is) ficou(aram) como estava(m)" if fora else "") + "; Ctrl+Z desfaz",
+                5000)
         return ok
 
     def selecionar_semelhantes(self) -> bool:
@@ -3920,6 +3957,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("editar.copiar", self.copiar_selecao)
         r.definir_acao("editar.espelhar", self.espelhar_selecao)
         r.definir_acao("editar.rodar", self.rodar_selecao)                        # J.4
+        r.definir_acao("editar.escalar", self.escalar_selecao)                    # J.13
         r.definir_acao("editar.semelhantes", self.selecionar_semelhantes)         # J.4
         r.definir_acao("editar.estender", self.estender_selecao)
         r.definir_acao("pilares.nascer_morrer", self.nascer_morrer)

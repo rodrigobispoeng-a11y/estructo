@@ -65,6 +65,7 @@ ABREVIATURAS = {"M": "editar.mover", "MV": "editar.mover", "CO": "editar.copiar"
                 "COL": "editar.colar", "P": "modelagem.pilar", "V": "modelagem.viga", "LA": "modelagem.laje",
                 "L": "desenho.linha", "ES": "editar.espelhar", "ESP": "editar.espelhar",
                 "S": "editar.estender", "EST": "editar.estender", "RO": "editar.rodar", "ROT": "editar.rodar",
+                "SC": "editar.escalar", "ESCA": "editar.escalar",
                 # J.3g: formas da aba Desenho
                 "PL": "desenho.polilinha", "REC": "desenho.retangulo", "POL": "desenho.poligono", "C": "desenho.circulo",
                 "ARC": "desenho.arco", "EL": "desenho.elipse",
@@ -77,7 +78,7 @@ ABREVIATURAS = {"M": "editar.mover", "MV": "editar.mover", "CO": "editar.copiar"
                 "CR": "desenho.cota_raio", "CD": "desenho.cota_diametro", "EC": "desenho.estilo_cota"}
 # Nomes em inglês (pedido de 11/11/2026: "Mirror (espelhar)"): quem vem do AutoCAD acha o comando pelo nome que conhece
 NOMES_INGLES = {"editar.mover": "Move", "editar.copiar": "Copy", "editar.colar": "Paste", "editar.espelhar": "Mirror",
-                "editar.rodar": "Rotate", "editar.estender": "Stretch", "editar.apagar": "Erase",
+                "editar.rodar": "Rotate", "editar.escalar": "Scale", "editar.estender": "Stretch", "editar.apagar": "Erase",
                 "editar.desfazer": "Undo", "editar.refazer": "Redo", "desenho.linha": "Line",
                 "desenho.polilinha": "Pline", "desenho.retangulo": "Rectangle", "desenho.poligono": "Polygon",
                 "desenho.circulo": "Circle", "desenho.arco": "Arc", "desenho.elipse": "Ellipse",

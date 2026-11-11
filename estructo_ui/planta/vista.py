@@ -414,6 +414,7 @@ class VistaPlanta(QWidget):
     menuPedido = Signal(object, str, str)     # J.1k: botão direito na seleção: posição global, elemento, canto do pilar
     espelharPedido = Signal(object, object)   # 22h34: os dois pontos do eixo de simetria (m)
     rodarPedido = Signal(object, float)       # J.4: centro (m) e ângulo (rad, anti-horário) do Rodar
+    escalarPedido = Signal(object, float)     # J.13: ponto base (m) e fator do Escalar
     verticeMovido = Signal(str, int, object)  # grip no vértice (09/11/2026): ID do pilar/viga, índice e ponto novo (m)
     rotuloMovido = Signal(str, object)        # grip do título: ID da viga e o deslocamento novo (m) ou None (automático)
     pontoClicado = Signal(float, float)       # ponto (m) depois dos snaps, para os comandos de lançamento (J.2)
@@ -2691,6 +2692,15 @@ class VistaPlanta(QWidget):
                 self.ativar_selecionar()
                 self.rodarPedido.emit(centro, angulo)
                 return
+        elif self.comando == "escalar":                 # J.13: ponto base, comprimento de referência e o novo
+            if self.base is None:
+                self.base = tuple(ponto)
+            elif self.base2 is None:
+                if math.dist(self.base, ponto) > 1e-9:
+                    self.base2 = tuple(ponto)
+            elif math.dist(self.base, ponto) > 1e-9:
+                self._concluir_escalar(math.dist(self.base, ponto) / math.dist(self.base, self.base2))
+                return
         elif self.comando == "copiar":                  # PLA-41: só o ponto base
             self.ativar_selecionar()
             self.copiaBase.emit(ponto)
@@ -2722,6 +2732,16 @@ class VistaPlanta(QWidget):
         unidade = un.unidade_de_apresentacao("coordenada")       # 10/11/2026: cm por padrão
         tipo, valor = entrada
         m = lambda v: un.para_interna(v, "coordenada", unidade)   # noqa: E731
+        if self.comando == "escalar" and self.base is not None and tipo == "distancia":
+            # J.13: depois do ponto base, o número é o fator; depois da referência, o novo comprimento (na unidade da
+            # tela), e o fator é novo / referência (como o Scale › Reference dos CADs)
+            fator = valor if self.base2 is None else m(valor) / math.dist(self.base, self.base2)
+            from estructo.modelo.comandos import FATOR_ESCALA_MINIMO
+            if fator >= FATOR_ESCALA_MINIMO and abs(fator - 1.0) > 1e-12:
+                self._concluir_escalar(fator)
+                return True
+            self.cursorMudou.emit("Escalar: o fator deve ser positivo (pelo menos 0,001) e diferente de 1")
+            return False
         if tipo == "distancia":
             entrada = (tipo, m(valor))
         elif tipo in ("relativo", "absoluto"):
@@ -3190,7 +3210,8 @@ class VistaPlanta(QWidget):
 
     def _desenhar_furos_viga(self) -> None:
         """J.3b (PLA-09): o quadro do furo com o X na faixa da viga e o título vermelho embaixo, em três linhas
-        centradas ("Furo", "20×20", "H25"), 2 mm no papel e sem linha de chamada (pedido de 11/11/2026). Vai em
+        ("Furo", "20×20", "H25"), 2 mm no papel e sem linha de chamada (pedido de 11/11/2026), justificadas à esquerda
+        no vértice inferior direito do furo (pedido de 11/11/2026 01h25). Vai em
         `itens_desenho` (o clique escolhe; a seleção pinta)."""
         if self.edificio is None or not self.pavimento_ativo or not self.visivel_no_modelo("Viga"):
             return
@@ -3219,7 +3240,7 @@ class VistaPlanta(QWidget):
             caminho.lineTo(*contorno[2])
             caminho.moveTo(*contorno[1])
             caminho.lineTo(*contorno[3])
-            cx = sum(q[0] for q in contorno) / 4
+            direita = max(q[0] for q in contorno)        # x do vértice inferior direito (na tela)
             base = min(q[1] for q in contorno) - folga    # embaixo do furo na tela (y do modelo para cima)
             raiz = QGraphicsPathItem(caminho)
             raiz.setData(4, furo.id)
@@ -3234,11 +3255,11 @@ class VistaPlanta(QWidget):
                 t.setFont(fonte)
                 t.setBrush(QColor(CORES.vermelho))
                 t.setData(7, CORES.vermelho)              # título vermelho fora da seleção (PLA-09)
-                largura = t.boundingRect().width()
-                # cada linha centrada no furo; a de cima encosta na folga (o topo da caixa é o ascendente)
-                t.setTransform(QTransform().translate(-largura / 2, n * metricas.lineSpacing()))
+                # justificada à esquerda no x do vértice inferior direito; a linha de cima encosta na folga (o topo
+                # da caixa é o ascendente)
+                t.setTransform(QTransform().translate(0.0, n * metricas.lineSpacing()))
                 self._anotacao(t, altura_mm, t.font())
-                t.setPos(cx, base)
+                t.setPos(direita, base)
                 itens.append(t)
             self.cena.addItem(raiz)
             self.itens_desenho[furo.id] = itens
@@ -3486,6 +3507,28 @@ class VistaPlanta(QWidget):
         self.moveis, self.base_moveis = self._contornos_da_selecao(), None
         return True
 
+    def ids_escalaveis(self) -> frozenset[str]:
+        """J.13: da seleção, o que escala (textos, desenhos e anotações); os elementos estruturais ficam."""
+        return frozenset(i for i in self.elementos_escolhidos() if self.itens_desenho.get(i))
+
+    def iniciar_escalar(self) -> bool:
+        """J.13 Escalar a seleção: o ponto base e o fator digitado, ou dois cliques (o comprimento de referência e o
+        novo; fator = novo / referência). A prévia escala as caixas dos desenhos com o cursor. False sem desenho."""
+        escalaveis = self.ids_escalaveis()
+        if not escalaveis:
+            return False
+        self._iniciar_comando_de_ponto("escalar")
+        selecao = self.selecao
+        self.selecao = escalaveis                       # a prévia mostra só o que escala
+        self.moveis, self.base_moveis = self._contornos_da_selecao(), None
+        self.selecao = selecao
+        return True
+
+    def _concluir_escalar(self, fator: float) -> None:
+        base = self.base
+        self.ativar_selecionar()
+        self.escalarPedido.emit(base, float(fator))
+
     @staticmethod
     def angulo_do_rodar(centro, referencia, final) -> float:
         """Ângulo (rad, anti-horário, em (−π, π]) da direção centro→referência até centro→final."""
@@ -3654,6 +3697,13 @@ class VistaPlanta(QWidget):
                     self.cliques_forma = []
             else:
                 return False
+        elif self.comando in ("rodar", "escalar"):        # J.13 (revisor): a referência sai, depois o ponto base
+            if self.base2 is not None:
+                self.base2 = None
+            elif self.base is not None:
+                self.base = None
+            else:
+                return False
         elif self.comando in fm.CLIQUES or self.comando in COMANDOS_ANOTACAO:
             if not self.cliques_forma:
                 return False
@@ -3725,6 +3775,17 @@ class VistaPlanta(QWidget):
                 for contorno in self.moveis:
                     caminho.addPolygon(QPolygonF([QPointF(cx + c * (x - cx) - s_ * (y - cy),
                                                           cy + s_ * (x - cx) + c * (y - cy)) for x, y in contorno]))
+                    caminho.closeSubpath()
+        elif self.comando == "escalar" and self.base is not None and self.ponto_cursor is not None:
+            caminho.moveTo(*self.base)                  # J.13: a referência e, depois dela, as caixas escaladas
+            caminho.lineTo(*self.ponto_cursor)
+            if self.base2 is not None:
+                f = math.dist(self.base, self.ponto_cursor) / math.dist(self.base, self.base2)
+                cx, cy = self.base
+                caminho.moveTo(*self.base)
+                caminho.lineTo(*self.base2)
+                for contorno in self.moveis:
+                    caminho.addPolygon(QPolygonF([QPointF(cx + f * (x - cx), cy + f * (y - cy)) for x, y in contorno]))
                     caminho.closeSubpath()
         elif self.comando in fm.CLIQUES and self.cliques_forma and self.ponto_cursor is not None:
             cliques = self.cliques_forma + [tuple(self.ponto_cursor)]

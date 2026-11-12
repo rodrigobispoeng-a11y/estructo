@@ -705,6 +705,7 @@ class JanelaPrincipal(QMainWindow):
         # M.2b (ADR-0008, 3): sessão de IA por MCP, desligada por padrão; indicação na barra de estado
         from estructo_ui.mcp_sessao import BotaoIA, SessaoIA
         self.sessao_ia = SessaoIA(self)
+        self.sessao_ia.trocar_nivel(self.preferencias.ia_mcp_nivel)   # M.2b2: Arquivo › Opções › IA (MCP)
         self.dock_ia = None
         self.botao_ia = BotaoIA(self.sessao_ia, self.abrir_propostas_ia)
         barra.addPermanentWidget(self.botao_ia)
@@ -814,6 +815,7 @@ class JanelaPrincipal(QMainWindow):
             self.painel_ia = PainelPropostasIA(self.sessao_ia)
             self.dock_ia = self._dock("Propostas da IA", "dockPropostasIA", self.painel_ia,
                                       Qt.DockWidgetArea.RightDockWidgetArea)
+            self.dock_ia.visibilityChanged.connect(self.painel_ia.ao_mostrar)
         self.dock_ia.show()
         self.dock_ia.raise_()
 
@@ -2478,6 +2480,27 @@ class JanelaPrincipal(QMainWindow):
         self.pilha_da_chave(chave).push(ComandoDominio(self.historico, diferenca, self._propagar_diferenca, chave,
                                                        origem=origem))
         self.statusBar().showMessage(diferenca.descricao, 4000)
+        self.realcar_ia([e.id for e in (*diferenca.criados, *diferenca.alterados)])
+
+    def realcar_ia(self, ids) -> None:
+        """M.2b2 (ADR-0008, 6): o que a IA criou ou mudou fica selecionado na planta e no 3D (o realce some na
+        próxima seleção do engenheiro)."""
+        ids = frozenset(ids)
+        if not ids:
+            return
+        for planta in self._plantas():
+            planta.selecionar(ids)
+        for vista in self._vistas_3d():
+            if shiboken6.isValid(vista):
+                vista.selecionar(ids)
+
+    def mostrar_previa_ia(self, previa) -> None:
+        """M.2b2: prévia fantasma da proposta selecionada no painel (planta e 3D); None tira."""
+        for planta in self._plantas():
+            planta.definir_previa_ia(previa)
+        for vista in self._vistas_3d():
+            if shiboken6.isValid(vista):
+                vista.definir_previa(list(previa.prismas) if previa is not None else [])
 
     def _propagar_diferenca(self, diferenca) -> None:
         """I.3: a diferença do domínio (executar, desfazer, refazer) vai para todas as vistas 3D abertas."""
@@ -4872,9 +4895,11 @@ class JanelaPrincipal(QMainWindow):
         janela = JanelaConfiguracoes(self.preferencias, self.registro, self)
         if janela.exec():
             janela.aplicar_atalhos()
+            antes = self.preferencias
             self.preferencias = janela.preferencias()
             self.vista_principal.definir_fundo_escuro(self.preferencias.vista_escura)
             pref.gravar(self.configuracoes, self.preferencias)
+            self._aplicar_opcoes_ia(antes, self.preferencias)
             self._configurar_recuperacao()
             self.statusBar().showMessage("Configurações gravadas", 4000)
 
@@ -5083,6 +5108,24 @@ class JanelaPrincipal(QMainWindow):
         self.texto_estado.setText(texto)
         self.texto_estado.setToolTip(texto)
 
+    def _aplicar_opcoes_ia(self, antes, depois) -> None:
+        """M.2b2: só o que mudou no diálogo vale já; gravar outra opção não mexe no nível escolhido no painel."""
+        if depois.ia_mcp_nivel != antes.ia_mcp_nivel:
+            self.sessao_ia.trocar_nivel(depois.ia_mcp_nivel)
+        if depois.ia_mcp_ao_abrir and not antes.ia_mcp_ao_abrir:
+            self._ligar_ia_ao_abrir(depois)            # marcou: liga já, se há projeto aberto
+        elif antes.ia_mcp_ao_abrir and not depois.ia_mcp_ao_abrir and self.sessao_ia.ligada:
+            self.sessao_ia.desligar()                  # desmarcou: desliga
+
+    def _ligar_ia_ao_abrir(self, preferencias=None) -> None:
+        """M.2b2: com a opção "ligar ao abrir um projeto", o servidor MCP sobe quando há projeto aberto."""
+        if self.projeto is None or not (preferencias or self.preferencias).ia_mcp_ao_abrir or self.sessao_ia.ligada:
+            return
+        try:
+            self.sessao_ia.ligar()
+        except Exception as erro:  # noqa: BLE001 - porta ou permissão: o projeto abre do mesmo jeito
+            self.statusBar().showMessage(f"IA (MCP): o servidor não ligou ({erro})", 8000)
+
     def definir_projeto(self, projeto: Projeto | None, caminho=None) -> None:
         self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
         self.projeto, self.caminho_projeto = projeto, caminho
@@ -5090,6 +5133,7 @@ class JanelaPrincipal(QMainWindow):
         if getattr(self, "sessao_ia", None) is not None:     # M.2b: propostas eram do projeto anterior
             self.sessao_ia.sessao = None
             self.sessao_ia.mudou.emit()
+            self._ligar_ia_ao_abrir()
         if shiboken6.isValid(self.vista_principal):
             self.vista_principal.definir_modelo(None)    # I.3: limpar as pilhas não remonta o edifício anterior
         self._limpar_pilhas()

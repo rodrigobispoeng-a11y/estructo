@@ -400,7 +400,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
       `ComandoDominio` no `QUndoStack` do pavimento com a origem "IA: <cliente>" (Ctrl+Z desfaz), barra de estado com o
       nível e as propostas, painel Propostas da IA com o nível, aceitar e recusar; captura; latência por chamada medida
       (meta de 100 ms do ADR; no contêiner 48 ms leitura e 56 ms proposta, medir no Predator)
-    - [ ] M.2b2 Prévia fantasma da proposta selecionada na planta e no 3D, realce do que a IA criou ou mudou até a
+    - [x] M.2b2 Prévia fantasma da proposta selecionada na planta e no 3D, realce do que a IA criou ou mudou até a
       próxima ação do usuário; ligar e desligar também em Arquivo › Opções › IA (MCP), lembrando a escolha
       e recusa do pedido também durante arrasto ou menu aberto (hoje só com diálogo modal)
   - [ ] M.2c Catálogo maior: envelopes `criar_pilar`, `criar_viga`, `criar_laje`, `criar_eixo`, espelhar, matriz,

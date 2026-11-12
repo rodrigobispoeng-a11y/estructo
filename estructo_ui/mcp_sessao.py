@@ -116,6 +116,24 @@ class Despachante(QObject):
         return caixa.get("resultado")
 
 
+def _botoes_do_mouse():
+    from PySide6.QtWidgets import QApplication
+    return QApplication.mouseButtons()
+
+
+def interface_ocupada() -> str:
+    """M.2b2 (ADR-0008, 4): o pedido da IA não entra no meio de um gesto do engenheiro. Vazio = pode seguir."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+    if QApplication.activeModalWidget() is not None:
+        return "há uma janela de diálogo aberta"
+    if QApplication.activePopupWidget() is not None:
+        return "há um menu aberto"
+    if _botoes_do_mouse() != Qt.MouseButton.NoButton:
+        return "o engenheiro está arrastando com o mouse"
+    return ""
+
+
 class SessaoIA(QObject):
     """Uma sessão MCP sobre o projeto aberto na janela. Desligada por padrão (ADR-0008, 3)."""
 
@@ -151,9 +169,9 @@ class SessaoIA(QObject):
     def _no_projeto(self, funcao):
         """Executada no thread da interface pelo despachante: confere o projeto e avisa a tela."""
         def rodar():
-            from PySide6.QtWidgets import QApplication
-            if QApplication.activeModalWidget() is not None:
-                raise ComandoRecusado("há uma janela de diálogo aberta no Estructo; tente depois de fechá-la")
+            motivo = interface_ocupada()
+            if motivo:
+                raise ComandoRecusado(f"{motivo} no Estructo; tente de novo em seguida")
             self._sessao_do_projeto()
             try:
                 return funcao()
@@ -212,6 +230,9 @@ class SessaoIA(QObject):
         finally:
             self.mudou.emit()
 
+    def previa(self, ident: str):
+        return self._sessao_do_projeto().previa(ident)
+
     def recusar(self, ident: str) -> None:
         try:
             self._sessao_do_projeto().recusar(ident)
@@ -235,6 +256,7 @@ class PainelPropostasIA(QWidget):
     def __init__(self, sessao_ia: SessaoIA, parent=None) -> None:
         super().__init__(parent)
         self.sessao_ia = sessao_ia
+        self._chave_previa = None
         self.setObjectName("painelPropostasIA")
         coluna = QVBoxLayout(self)
         coluna.setContentsMargins(8, 8, 8, 8)
@@ -275,8 +297,36 @@ class PainelPropostasIA(QWidget):
         self.mensagem.setWordWrap(True)
         coluna.addWidget(self.mensagem)
         sessao_ia.mudou.connect(self.atualizar)
-        self.lista.currentRowChanged.connect(lambda _r: self._botoes())
+        self.lista.currentRowChanged.connect(lambda _r: self._ao_trocar())
         self.atualizar()
+
+    def ao_mostrar(self, visivel: bool) -> None:
+        """Painel fechado: a prévia sai da planta e do 3D; reaberto, volta a da proposta selecionada."""
+        self._chave_previa = None
+        if visivel:
+            self._mostrar_previa()
+        else:
+            self.sessao_ia.janela.mostrar_previa_ia(None)
+
+    def _ao_trocar(self) -> None:
+        self._botoes()
+        self._mostrar_previa()
+
+    def _mostrar_previa(self) -> None:
+        """M.2b2: a proposta selecionada aparece tracejada na planta e translúcida no 3D."""
+        ident = self._atual()
+        projeto = self.sessao_ia.janela.projeto
+        chave = (ident, id(projeto), getattr(projeto, "revisao", None))
+        if chave == self._chave_previa:              # nada mudou: não refaz a cópia do projeto
+            return
+        self._chave_previa = chave
+        previa = None
+        if ident:
+            try:
+                previa = self.sessao_ia.previa(ident)
+            except ComandoRecusado:
+                previa = None
+        self.sessao_ia.janela.mostrar_previa_ia(previa)
 
     def atualizar(self) -> None:
         s = self.sessao_ia
@@ -290,6 +340,7 @@ class PainelPropostasIA(QWidget):
             b.setChecked(True)
             b.blockSignals(False)
         atual = self.lista.currentItem().data(Qt.ItemDataRole.UserRole) if self.lista.currentItem() else None
+        self.lista.blockSignals(True)              # um recálculo da prévia só, no fim
         self.lista.clear()
         for p in s.propostas():
             n = sum(len(v) for v in p["ids"].values())
@@ -302,7 +353,8 @@ class PainelPropostasIA(QWidget):
                 self.lista.setCurrentItem(item)
         if self.lista.currentRow() < 0 and self.lista.count():
             self.lista.setCurrentRow(0)
-        self._botoes()
+        self.lista.blockSignals(False)
+        self._ao_trocar()
 
     def _botoes(self) -> None:
         tem = self.lista.currentItem() is not None

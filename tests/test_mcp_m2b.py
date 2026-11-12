@@ -235,3 +235,125 @@ def test_dialogo_modal_aberto_recusa(qtbot, ligado):
     finally:
         dialogo.close()
     assert erro and "diálogo" in msg and janela.sessao_ia.propostas() == []
+
+
+
+def test_menu_aberto_e_arrasto_recusam(qtbot, ligado, monkeypatch):
+    """M.2b2: com menu aberto ou botão do mouse apertado (arrasto), o pedido da IA é recusado e nada muda."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QMenu
+
+    from estructo_ui import mcp_sessao
+    janela, _ed, tipo, url = ligado
+    token = janela.sessao_ia.http.token
+    menu = QMenu(janela)
+    menu.addAction("x")
+    menu.popup(janela.mapToGlobal(janela.rect().center()))
+    qtbot.waitUntil(lambda: menu.isVisible())
+    try:
+        (msg, erro), = _em_thread(qtbot, url, token, [_criar(tipo)])
+    finally:
+        menu.close()
+    assert erro and "menu" in msg and janela.sessao_ia.propostas() == []
+    monkeypatch.setattr(mcp_sessao, "_botoes_do_mouse", lambda: Qt.MouseButton.LeftButton)
+    (msg, erro), = _em_thread(qtbot, url, token, [_criar(tipo)])
+    assert erro and "arrastando" in msg and janela.sessao_ia.propostas() == []
+    monkeypatch.setattr(mcp_sessao, "_botoes_do_mouse", lambda: Qt.MouseButton.NoButton)
+    (r, erro), = _em_thread(qtbot, url, token, [_criar(tipo)])
+    assert not erro and len(janela.sessao_ia.propostas()) == 1
+
+
+def test_previa_fantasma_e_realce(qtbot, ligado):
+    """M.2b2: a proposta selecionada aparece tracejada na planta (caixa 2 × 1 em (21; 3,5): x de 20 a 22, y de 3 a 4,
+    à mão); o aceite tira a prévia e deixa o sólido novo selecionado (realce)."""
+    janela, _ed, tipo, url = ligado
+    planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+    pedido = ("criar_volumetria", {"pavimento_id": tipo.id, "tipo": "Caixa",
+                                   "campos": {**CAIXA, "origem": [21.0, 3.5]}})
+    _em_thread(qtbot, url, janela.sessao_ia.http.token, [pedido])
+    janela.abrir_propostas_ia()
+    assert planta.previa_ia.isVisible() and not planta.previa_ia_apagados.isVisible()
+    r = planta.previa_ia.path().boundingRect()
+    assert (r.left(), r.top(), r.right(), r.bottom()) == pytest.approx((20.0, 3.0, 22.0, 4.0))
+    assert tipo.volumetria == []
+    janela.painel_ia.aceitar.click()
+    assert not planta.previa_ia.isVisible()
+    assert planta.selecao == {tipo.volumetria[0].id}
+    # apagar proposto: o contorno que some fica em vermelho
+    _em_thread(qtbot, url, janela.sessao_ia.http.token, [("apagar", {"ids": [tipo.volumetria[0].id]})])
+    assert planta.previa_ia_apagados.isVisible() and not planta.previa_ia.isVisible()
+    janela.painel_ia.recusar.click()
+    assert not planta.previa_ia_apagados.isVisible() and len(tipo.volumetria) == 1
+
+
+def test_opcoes_ia_gravam_e_ligam_ao_abrir(qtbot, tmp_path, monkeypatch):
+    """M.2b2: Arquivo › Opções › IA (MCP): as duas opções gravam, voltam ao padrão se inválidas e valem na janela."""
+    from dataclasses import replace
+
+    from PySide6.QtCore import QSettings
+
+    from estructo.modelo import Obra, Projeto
+    from estructo_ui import preferencias as pref
+    from estructo_ui.comandos import RegistroComandos
+    from estructo_ui.janelas.configuracoes import JanelaConfiguracoes
+    c = QSettings(str(tmp_path / "p.ini"), QSettings.Format.IniFormat)
+    assert (pref.ler(c).ia_mcp_ao_abrir, pref.ler(c).ia_mcp_nivel) == (False, "Proposta")    # padrão: desligada
+    pref.gravar(c, replace(pref.Preferencias(), ia_mcp_ao_abrir=True, ia_mcp_nivel="Leitura"))
+    assert (pref.ler(c).ia_mcp_ao_abrir, pref.ler(c).ia_mcp_nivel) == (True, "Leitura")
+    c.setValue("preferencias/ia_mcp_nivel", "Total")
+    assert pref.ler(c).ia_mcp_nivel == "Proposta"
+
+    dialogo = JanelaConfiguracoes(pref.Preferencias(), RegistroComandos(QSettings(str(tmp_path / "r.ini"),
+                                                                                  QSettings.Format.IniFormat)))
+    qtbot.addWidget(dialogo)
+    dialogo.ia_ao_abrir.setChecked(True)
+    dialogo.ia_nivel.setCurrentIndex(dialogo.ia_nivel.findData("Execução"))
+    lidas = dialogo.preferencias()
+    assert (lidas.ia_mcp_ao_abrir, lidas.ia_mcp_nivel) == (True, "Execução")
+
+    monkeypatch.setenv("APPDATA", str(tmp_path))          # o arquivo de conexão vai para a pasta do teste
+    janela, _planta, ed, _tipo = _janela(qtbot)
+    assert not janela.sessao_ia.ligada                    # padrão: abrir projeto não liga
+    janela.preferencias = lidas
+    janela.sessao_ia.trocar_nivel(lidas.ia_mcp_nivel)
+    janela.definir_projeto(Projeto(obra=Obra("Y", autores=["A"]), edificios=[ed]))
+    try:
+        assert janela.sessao_ia.ligada and janela.sessao_ia.nivel == "Execução"
+        assert (tmp_path / "Estructo").is_dir() and any((tmp_path / "Estructo").iterdir())
+        assert janela.botao_ia.text().startswith("IA: Execução")
+    finally:
+        janela.sessao_ia.desligar()
+
+
+def test_gravar_opcoes_so_aplica_o_que_mudou(qtbot, tmp_path, monkeypatch):
+    """Revisor M.2b2: gravar outra opção não sobe o nível escolhido no painel; marcar liga já, desmarcar desliga."""
+    from dataclasses import replace
+
+    from estructo_ui import preferencias as pref
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    janela, _planta, _ed, _tipo = _janela(qtbot)
+    base = replace(pref.Preferencias(), ia_mcp_nivel="Execução")
+    janela.sessao_ia.trocar_nivel("Leitura")                             # escolha do engenheiro no painel
+    janela._aplicar_opcoes_ia(base, replace(base, vista_escura=not base.vista_escura))
+    assert janela.sessao_ia.nivel == "Leitura" and not janela.sessao_ia.ligada
+    janela._aplicar_opcoes_ia(base, replace(base, ia_mcp_ao_abrir=True, ia_mcp_nivel="Proposta"))
+    try:
+        assert janela.sessao_ia.ligada and janela.sessao_ia.nivel == "Proposta"
+        ligado = replace(base, ia_mcp_ao_abrir=True)
+        janela._aplicar_opcoes_ia(ligado, base)
+        assert not janela.sessao_ia.ligada
+    finally:
+        janela.sessao_ia.desligar()
+
+
+def test_fechar_painel_tira_a_previa(qtbot, ligado):
+    janela, _ed, tipo, url = ligado
+    planta = janela.abas_centrais.currentWidget().plantas["Planta"]
+    _em_thread(qtbot, url, janela.sessao_ia.http.token, [_criar(tipo)])
+    janela.abrir_propostas_ia()
+    janela.show()
+    qtbot.waitUntil(lambda: planta.previa_ia.isVisible())
+    janela.dock_ia.close()
+    qtbot.waitUntil(lambda: not planta.previa_ia.isVisible())
+    janela.abrir_propostas_ia()
+    qtbot.waitUntil(lambda: planta.previa_ia.isVisible())

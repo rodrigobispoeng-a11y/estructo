@@ -134,3 +134,14 @@ def test_vazio_cortado_pela_metade():
     assert som.somar(proj, ed, tipo.id).total("PP") == pytest.approx(9.6791, rel=1e-12)
     laje.nervura.vazios[0].medida_x = 0.70          # maior que o vazio da fôrma
     assert any("vazios" in x.mensagem for x in el.validar_laje(laje, "laje") if x.severidade == ERRO)
+
+
+def test_vazio_cortado_em_forma_retangular():
+    """Fôrma retangular (D-99, `extensoes_do_vazio`): vazio_*_x = 0,60/0,56 (medido em y), vazio_*_y = 0,75/0,71
+    (medido em x). Vazio inteiro: 0,21/6 · (0,75·0,60 + 4·0,73·0,58 + 0,71·0,56) = 0,035 · 2,5412 = 0,088942 m³.
+    Cortado ao longo de x com 0,365 (metade de 0,73): 0,375/0,355 em x, 0,035 · (0,375·0,60 + 4·0,365·0,58 +
+    0,355·0,56) = 0,035 · 1,2706 = 0,044471 m³, a metade. Cortar ao longo de y com a mesma medida seria outro sólido."""
+    from estructo.modelo.formas_nervura import volume_do_vazio
+    f = FormaNervura("R", "Teste", "bidirecional", 0.21, 0.65, 0.60, 0.56, 0.80, 0.75, 0.71)
+    assert volume_do_vazio(f) == pytest.approx(0.088942, rel=1e-12)
+    assert volume_do_vazio(f, 0.365, 0.0) == pytest.approx(0.044471, rel=1e-12)

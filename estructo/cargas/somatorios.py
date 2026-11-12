@@ -164,10 +164,8 @@ def _base_do_vazio(n, vazio) -> list[tuple[float, float]]:
     de cada lado para o vazio encostado na face da viga não contar como invasão."""
     ca, sa = math.cos(math.radians(n.angulo)), math.sin(math.radians(n.angulo))
     f = n.forma
-    from estructo.modelo.formas_nervura import larguras_cortadas
-    larguras = [larguras_cortadas(inf, sup, medida)[0]
-                for inf, sup, medida in ((f.vazio_inferior_x, f.vazio_superior_x, vazio.medida_x),
-                                         (f.vazio_inferior_y, f.vazio_superior_y, vazio.medida_y))]
+    from estructo.modelo.formas_nervura import extensoes_do_vazio
+    larguras = [e[0] for e in extensoes_do_vazio(f, vazio.medida_x, vazio.medida_y)]
     hx, hy = larguras[0] / 2 - 1e-3, larguras[1] / 2 - 1e-3
     centro = vazio.centro
     return [(centro[0] + u * ca - v * sa, centro[1] + u * sa + v * ca) for u, v in ((-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy))]

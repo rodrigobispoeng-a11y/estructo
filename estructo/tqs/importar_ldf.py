@@ -246,18 +246,21 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
 def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje:
     """K.3d8a (D-99): fôrma pelas medidas do NERV (nervura embaixo LN, vazio médio DN, nervura em cima LS por direção;
     intereixo = DN + (LN + LS)/2, vazio embaixo = intereixo − LN, em cima = intereixo − LS), capa, ângulo da laje,
-    enchimento (ENCH lido como tf/m³, hipótese da D-99) e os vazios (VNERV) com o centro dentro do contorno."""
+    enchimento (ENCH lido como tf/m³, hipótese da D-99) e os vazios (VNERV) com o centro dentro do contorno.
+    As medidas X do NERV (DNX = ESX do VNERV) são ao longo de x: nervuras que correm em y, os campos `_y` da fôrma
+    (convenção de `formas_nervura.extensoes_do_vazio`, D-99). Eixos da fôrma: os da laje (ANG); o VNERV girado de 90°
+    em relação a ela troca ESX e ESY."""
     n = laje.nervura
     medidas = {}
     for d in ("x", "y"):
         inf, _vazio, sup = getattr(n, d)
         e = n.intereixo(d)
         medidas[d] = (e, e - inf, e - sup)
-    forma = FormaNervura(f"LDF {laje.nome}", "TQS (LDF)", "bidirecional", n.altura, *medidas["x"], *medidas["y"])
+    forma = FormaNervura(f"LDF {laje.nome}", "TQS (LDF)", "bidirecional", n.altura, *medidas["y"], *medidas["x"])
     proprios = [(k, v) for k, v in enumerate(planta.vazios_nervura)
                 if k not in usados and pg.ponto_no_poligono(tuple(v.centro), contorno) == pg.DENTRO]
-    angulo = proprios[0][1].angulo if proprios else laje.angulo       # eixos da fôrma: os do primeiro VNERV
-    medias = ((forma.vazio_inferior_x + forma.vazio_superior_x) / 2, (forma.vazio_inferior_y + forma.vazio_superior_y) / 2)
+    angulo = laje.angulo
+    medias = ((forma.vazio_inferior_y + forma.vazio_superior_y) / 2, (forma.vazio_inferior_x + forma.vazio_superior_x) / 2)
     vazios = []
     for k, v in proprios:
         usados.add(k)

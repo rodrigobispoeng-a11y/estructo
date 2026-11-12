@@ -193,7 +193,21 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Evidência (Mod-Padrão, só na pasta privada): 129 vazios na Cobertura, 19 cortados; peso próprio de 46,79 para
   25,44 tf; sem os pilares, 20,86 tf contra 20,72 do TQS (+0,7 %; 2 vazios de canto encostam num elemento inclinado e
   não foram descontados). A grelha do TQS parece não levar o peso dos pilares; conferir no K.7c.
-- Estado: aberta até o caso comparativo da grelha nervurada (K.3d8b).
+- K.3d8b (grelha): linhas nas nervuras, a meio intereixo do centro do primeiro vazio inteiro e a cada intereixo (no
+  Mod-Padrão as linhas caem nas mesmas abscissas das nervuras do .GRE do TQS). Barra com vazio logo ao lado da face
+  da nervura é nervura: T de `secao_da_nervura` × largura tributária / intereixo (a inércia por nervura confere com a
+  do .GRE, 1,80e-4 m⁴); torção pela soma dos retângulos, dividida pelo critério `grelha_divisor_torcao_nervuras`
+  (padrão 100, o valor que o .GRE traz nas seções das nervuras; o NERVURA.DAT não tem esse critério). As outras são
+  trecho maciço: retângulo largura × espessura, G1. Fôrma só a 0° ou 90° da planta (a malha é ortogonal).
+  Ainda não: trecho maciço em 4 nervuras e capitéis (o .GRE tem barras de capitel com divisores 1,6 e 6), treliçada
+  e unidirecional (K.3d8c). Cobertura do Mod-Padrão: 591 barras contra 704 do .GRE; PP da grelha 20,86 tf.
+- Convenção única das direções (corrigida na revisão do K.3d8b): na `FormaNervura`, `intereixo_x` e `vazio_*_x` são
+  das nervuras que correm em x, medidos em y; então a extensão do vazio ao longo de x vem de `vazio_*_y`
+  (`formas_nervura.extensoes_do_vazio`). `VazioLaje.medida_x` é a largura ao longo de x (como o ESX do VNERV). No
+  NERV do LDF, as medidas X (DNX = ESX) são ao longo de x, então vão para os campos `_y` da fôrma; os eixos da fôrma
+  são os da laje (ANG), e o VNERV girado de 90° em relação a ela troca ESX e ESY. No Mod-Padrão a fôrma é quadrada e
+  nada muda nos números.
+- Estado: aberta até o caso comparativo da grelha nervurada (K.3d8c, K.7c).
 
 ## D-98 — Leitura do LDF do TQS (planta de fôrmas) (hipóteses adotadas, 12/11/2026, K.7a)
 

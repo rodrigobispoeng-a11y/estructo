@@ -6,6 +6,24 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.3d8b: grelha da nervurada pelas nervuras
+
+- `grelha.nervuras`, `secao_da_laje` e `secao_nervura`: linhas da malha nas nervuras (intereixo da fôrma, a partir
+  dos vazios), T da nervura nas barras com vazio ao lado, retângulo no trecho maciço. Erro K3-TIPO-LAJE fica para
+  treliçada, fôrma unidirecional, nervurada sem vazios e fôrma girada fora dos eixos.
+- Critério novo `grelha_divisor_torcao_nervuras` (100, padrão observado no .GRE do TQS).
+- Testes: `tests/test_grelha_nervurada.py` (5; T da nervura à mão, retângulo do maciço, linhas, fôrma a 90°, erros);
+  contagens da central de critérios.
+- Mod-Padrão: a grelha da Cobertura sai sem erro (591 barras; .GRE 704), linhas nas mesmas abscissas do TQS, PP 20,86
+  tf. Próximo: K.3d8c (maciço em 4 nervuras, capitéis, treliçada).
+- Revisor, rodada 1: REPROVADO (direções da fôrma misturadas: as bases dos vazios usavam `vazio_*_x` como extensão em
+  x; só aparecia em fôrma retangular). Corrigido com uma convenção única (`extensoes_do_vazio`, D-99) na grelha, no
+  somatório, na validação e no importador do LDF; testes novos com fôrma retangular a 0° e a 90° e vazio cortado em
+  fôrma retangular. Também: nervurada só com vazios cortados é erro (sem vazio inteiro para alinhar a malha).
+- Revisor, rodada 2: APROVADO. Mod-Padrão regenerado com o ângulo da laje como eixo da fôrma: PP da Cobertura sem os
+  pilares continua 20,86 tf. Para a lista: linha de pilar que caia dentro de um vazio; folga de 5 mm da sonda junto de
+  vazio cortado.
+
 ## 12/11/2026 — K.3d8a: laje nervurada com fôrma e vazios
 
 - `elementos.NervuraLaje`, `VazioLaje` e `Laje.nervura` (fôrma, capa, ângulo, enchimento, vazios inteiros ou cortados),

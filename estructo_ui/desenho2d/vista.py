@@ -24,14 +24,16 @@ from PySide6.QtWidgets import QGraphicsItem, QGraphicsView, QWidget
 from estructo import planta as pl
 from estructo.modelo.elementos import FONTE_PADRAO
 from estructo_ui.desenho2d.captura import CapturaNucleo
+from estructo_ui.desenho2d.grips import GripsNucleo
 from estructo_ui.desenho2d.selecao import SelecaoNucleo
+from estructo_ui.desenho2d.temporarias import TemporariasNucleo
 
 ESCALA_MIN, ESCALA_MAX = 0.5, 20000.0      # px por metro
 ESCALA_INICIAL = 40.0                       # px por metro até o primeiro Enquadrar
 # cores de apoio da tela (claro, escuro): grade, grade a cada cinco passos e eixos da origem
 CORES_APOIO = {
-    False: {"grade": "#EEF1F0", "grade_forte": "#DDE3E1", "x": "#C0504D", "y": "#4E9A57"},
-    True: {"grade": "#1C2229", "grade_forte": "#252D36", "x": "#D06A66", "y": "#68B070"},
+    False: {"grade": "#EEF1F0", "grade_forte": "#DDE3E1", "x": "#C0504D", "y": "#4E9A57", "marcador": "#D98E04"},
+    True: {"grade": "#1C2229", "grade_forte": "#252D36", "x": "#D06A66", "y": "#68B070", "marcador": "#F0A92B"},
 }
 FUNDO = {False: "#FFFFFF", True: "#15191E"}
 
@@ -97,15 +99,21 @@ class CanvasDesenho2D(QGraphicsView):
         self.dona.desenhar_grade(painter, retangulo)
 
 
-class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, QWidget):
-    """Zoom, arrasto, Enquadrar, escala 1:N, fator das anotações, grade, seleção (`SelecaoNucleo`) e capturas
-    (`CapturaNucleo`). Sem documento: a aplicação desenha."""
+class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucleo, QWidget):
+    """Zoom, arrasto, Enquadrar, escala 1:N, fator das anotações, grade, seleção (`SelecaoNucleo`), capturas
+    (`CapturaNucleo`), grips (`GripsNucleo`) e linhas temporárias (`TemporariasNucleo`). Sem documento: a aplicação
+    desenha."""
     _escala = ESCALA_INICIAL                   # px por metro
     escala_vista = pl.ESCALA_VISTA_PADRAO      # N de 1:N (hipótese D-32)
     grade_ligada = True
     fundo_escuro = False
     _enquadrar_pendente = True                 # até o primeiro zoom ou arrasto, cada novo tamanho enquadra
     combo_escala = None                        # caixa 1:N do rodapé, quando a aplicação tem
+    referencias = None                         # referências de snap da aplicação (sn.Referencias)
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self._iniciar_temporarias()            # zoom e Enquadrar apagam as linhas temporárias (P.1d2)
 
     # --- ganchos da aplicação --------------------------------------------------------------------------------------
     @property
@@ -129,9 +137,6 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, QWidget):
 
     def redesenhar(self) -> None:
         """Refaz o desenho (a escala 1:N mudou)."""
-
-    def limpar_linhas_temporarias(self) -> None:
-        """Zoom e Enquadrar apagam as linhas de construção da aplicação."""
 
     # --- tamanho ----------------------------------------------------------------------------------------------------
     def resizeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)

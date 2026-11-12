@@ -371,13 +371,17 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.1c Capturas no núcleo (`estructo_ui/desenho2d/captura.py`): snaps com linhas adquiridas, ortogonal, sistema
     local, entrada digitada (distância, x;y, #x;y, r<ângulo) na unidade da tela e com a coordenada compartilhada,
     leitura DIST/DX/DY/ANG; as referências e os casos de cada comando ficam na planta
-  - [ ] P.1d Comandos genéricos no núcleo (linha, mover, copiar, espelhar, rodar, escalar, estender), grips e linhas
+  - [x] P.1d Comandos genéricos no núcleo (linha, mover, copiar, espelhar, rodar, escalar, estender), grips e linhas
     temporárias, com o desfazer sobre o documento
     - [x] P.1d1 Comandos do documento sem Qt (`estructo/desenho/comandos_documento.py`): criar, apagar, mover,
       copiar, espelhar, rodar, escalar, estender, mover vértice e trocar de nível, como diferenças com desfazer e
       refazer (`HistoricoDocumento`); só nível visível e não travado
-    - [ ] P.1d2 Grips e linhas temporárias no núcleo da vista; a vista do documento desenha as primitivas e executa
-      os comandos da P.1d1 pelo histórico do documento
+    - [x] P.1d2 Grips (`estructo_ui/desenho2d/grips.py`: desenho, clique com folga, o mais perto no modelo, brilho) e
+      linhas temporárias (`temporarias.py`: linhas e formas de construção com snap, somem no zoom) no núcleo da vista;
+      a planta escolhe quais grips mostra e o que cada um move
+    - [x] P.1d3 Vista do documento: desenha as primitivas e anotações do `DocumentoDesenho` por nível e executa os
+      comandos da P.1d1 (com grips de vértice e linhas temporárias) pelo histórico do documento
+      (`estructo_ui/desenho2d/documento_vista.py`; anotações em prévia simples até a P.1e)
   - [ ] P.1e Anotações, cotas, hachuras, estilos e plotagem (penas) no núcleo; a planta como aplicação; medida de
     desempenho com 16 mil traços (condição de revisão do ADR-0007: até 100 ms por edição)
 - [ ] P.2 Editor de detalhes típicos: abrir um detalhe da biblioteca no editor, editar com as ferramentas da planta,

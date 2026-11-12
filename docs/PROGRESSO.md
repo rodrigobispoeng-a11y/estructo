@@ -6,6 +6,28 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — M.1, ADR do servidor MCP (controle por IA)
+
+- `docs/decisoes/ADR-0008-servidor-mcp.md` (Proposto). Ele propõe:
+  - o SDK oficial `mcp` 2.3.0 (MIT), com as licenças das dependências conferidas, todas permissivas;
+  - o servidor dentro do Estructo aberto, por HTTP em 127.0.0.1 com token, e stdio sem tela para lote e testes;
+  - os níveis Leitura, Proposta (padrão: a `Diferenca` planejada sem aplicar, com aceite pelo `Historico`) e
+    Execução;
+  - uma ferramenta por comando de um catálogo novo (`estructo/aplicacao/catalogo.py`);
+  - rótulo "IA:", origem no `Historico` e registro de ações.
+- Protótipo fora do repositório confirmou: proposta sem mexer no modelo, aceite e desfazer, recusa pela validação,
+  0,38 ms por chamada em memória e 3,0 ms por stdio.
+- Lacunas achadas: pavimentos, critérios, materiais e outras configurações mudam por `QUndoCommand` da interface,
+  fora do domínio (D-161). Os documentos 2D têm histórico próprio e ficam fora da v1 (D-08: depois do G11A).
+- Revisor: reprovou a primeira versão (desfazer da tela pelo `ComandoDominio`, documentos 2D, envelopes do `criar`,
+  lista de lacunas, unidades conforme o ADR-0001); tudo corrigido.
+- Dúvidas D-160 a D-163, faixa nova da Fase M (D-160 a D-179). Nenhum código nem dependência entrou: o `mcp` só entra
+  no M.2, depois do aceite.
+
+AGUARDA VALIDAÇÃO: aceite do ADR-0008 pelo Eng. Rodrigo e respostas às D-160 (registro da IA dentro do arquivo do
+projeto?), D-161 (lacunas fora do MCP até virarem comando), D-162 (proposta obsoleta recusada) e D-163 (unidades fixas
+do perfil TQS na borda MCP).
+
 ## 12/11/2026 — N.4c3, editor dos paramétricos e grupo
 
 - `estructo_ui/volumetria_editor.py`: editor da definição (nome, categoria, descrição, parâmetros, partes em texto),

@@ -6,6 +6,28 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — M.2a, servidor MCP sem tela (ADR-0008)
+
+- `estructo/aplicacao/catalogo.py`: catálogo de comandos (nome estável, função, nível Leitura ou Modelagem, unidades da
+  borda, se desfaz, chave do pavimento). Leitura: `listar_edificios`, `listar_pavimentos`, `listar_elementos`,
+  `ler_elemento`, `consistencia`. Modelagem (planejadores): `mover`, `copiar`, `girar`, `apagar`, `criar_volumetria`,
+  `alterar_volumetria`, `apagar_volumetria`. Unidades fixas do perfil TQS (D-163): m, cm, graus; conversão só ali.
+- `estructo/mcp/sessao.py`: níveis Leitura, Proposta (padrão) e Execução; a proposta é conferida numa cópia do projeto
+  (mesmo crivo do `Historico`) e fica à espera do aceite do engenheiro; proposta obsoleta recusada (D-162); rótulo
+  "IA: <descrição>" e origem "IA: <cliente>" no `Historico` (`Historico.origem`); desfazer da IA só da própria ação.
+- `Projeto.registro_ia` (D-160): uma linha por pedido de modelagem, aceite ou recusa (data, cliente, nível,
+  ferramenta, parâmetros na unidade da borda, resultado, ids, revisão), gravada no arquivo do projeto. Consultas não
+  geram linha.
+- `estructo/mcp/servidor.py` e `python -m estructo.mcp --projeto x.estr --nivel ...`: uma ferramenta por comando, esquema
+  com a unidade de cada parâmetro, recurso `estructo://catalogo`, `listar_propostas`, `nivel_da_sessao`, `desfazer` e,
+  só sem tela, `salvar_como` (arquivo novo, nível Execução; o arquivo aberto nunca é gravado por cima).
+- Dependência nova: `mcp` 2.3.0 (MIT) e as dependências dele, todas permissivas (LICENCAS.md; NOTICE das Apache-2.0
+  no instalador).
+- Testes: `tests/test_mcp_m2a.py` (17): esquema e unidades, recusa por nível, Proposta sem mexer no modelo, aceite,
+  desfazer, obsoleta, recusa do planejador e do `Historico` sem mudar nada, giro de 90° e 30° em graus (oráculo à mão),
+  registro no arquivo, `salvar_como`, ida e volta por stdio.
+- Pendências: M.2b (borda Qt, painel de propostas, capturas) e M.2c (catálogo maior). O ROADMAP divide o M.2 nesses três.
+
 ## 12/11/2026 — Escada: respostas do Eng. Rodrigo às dúvidas da D-116 (14h58–15h01)
 
 - Plissada com espessura mínima de 12 cm (erro abaixo disso, `ESPESSURA_MINIMA_PLISSADA`).

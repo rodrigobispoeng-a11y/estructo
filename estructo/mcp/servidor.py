@@ -1,0 +1,158 @@
+"""M.2 (ADR-0008, seções 3 a 5): o `MCPServer` montado a partir do catálogo. Sem Qt.
+
+Uma ferramenta por entrada do catálogo, com o mesmo nome estável. O esquema JSON sai da assinatura da função do
+catálogo: o primeiro parâmetro (projeto ou edifício) some; as de Modelagem ganham `edificio_id` (vazio = o primeiro
+edifício); cada parâmetro com unidade declarada leva a unidade na descrição do esquema.
+
+As ferramentas são assíncronas de propósito: rodam no laço do servidor, um pedido de cada vez, sem thread de trabalho
+mexendo no modelo (princípio 2 do 10.1; a borda Qt do M.2b passa o pedido para o thread da interface).
+
+Recusas (nível, parâmetro inválido, elemento inexistente) voltam como erro da ferramenta com o motivo em texto
+(`ToolError`); a recusa da validação volta como resultado normal, `{"resultado": "recusada pela validação", ...}`,
+como diz a seção 4 do ADR.
+"""
+from __future__ import annotations
+
+import inspect
+import json
+import typing
+from pathlib import Path
+from typing import Annotated, Any
+
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+from pydantic import Field
+
+from estructo.aplicacao.catalogo import CATALOGO, LEITURA, MODELAGEM, EntradaCatalogo
+from estructo.modelo.comandos import ComandoRecusado
+from estructo.mcp.sessao import NIVEL_EXECUCAO, PermissaoNegada, Sessao
+
+NOME_SERVIDOR = "estructo"
+EXTENSAO_PROJETO = ".estr"
+INSTRUCOES = ("Estructo: modelo de edifício de concreto armado. Unidades da borda fixas (ADR-0008, D-163): "
+              "comprimentos em m, seções em cm, ângulos em graus, forças em tf. Comandos de modelagem no nível "
+              "Proposta só viram propostas; o engenheiro aceita ou recusa no Estructo. O nível é do engenheiro.")
+
+
+def _descricao_unidade(entrada: EntradaCatalogo, nome: str) -> str:
+    """Unidade do parâmetro (ou dos campos do dicionário, "campos.x")."""
+    if nome in entrada.unidades:
+        return f"unidade: {entrada.unidades[nome]}"
+    internos = {k.split(".", 1)[1]: u for k, u in entrada.unidades.items() if k.startswith(nome + ".")}
+    if internos:
+        return "unidades: " + ", ".join(f"{'demais' if k == '*' else k} em {u}" for k, u in internos.items())
+    return ""
+
+
+def assinatura(entrada: EntradaCatalogo) -> inspect.Signature:
+    """Assinatura exposta: sem o primeiro parâmetro (projeto ou edifício); `edificio_id` na Modelagem; unidades na
+    descrição do esquema (Annotated + Field)."""
+    sig = inspect.signature(entrada.funcao)
+    dicas = typing.get_type_hints(entrada.funcao)
+    params = []
+    for p in list(sig.parameters.values())[1:]:
+        tipo = dicas.get(p.name, Any)
+        texto = _descricao_unidade(entrada, p.name)
+        if texto:
+            tipo = Annotated[tipo, Field(description=texto)]
+        params.append(p.replace(kind=inspect.Parameter.KEYWORD_ONLY, annotation=tipo))
+    if entrada.nivel == MODELAGEM and "edificio_id" not in sig.parameters:
+        params.append(inspect.Parameter("edificio_id", inspect.Parameter.KEYWORD_ONLY, default="",
+                                        annotation=Annotated[str, Field(description="vazio = o primeiro edifício")]))
+    obrigatorios = [p for p in params if p.default is inspect.Parameter.empty]
+    opcionais = [p for p in params if p.default is not inspect.Parameter.empty]
+    return inspect.Signature(obrigatorios + opcionais)
+
+
+def _ferramenta(sessao: Sessao, entrada: EntradaCatalogo):
+    sig = assinatura(entrada)
+
+    async def ferramenta(**kwargs):
+        try:
+            resultado = sessao.chamar(entrada.nome, kwargs)
+        except ComandoRecusado as recusa:          # inclui PermissaoNegada
+            raise ToolError(str(recusa)) from recusa
+        return {"itens": resultado} if isinstance(resultado, list) else resultado   # um só JSON por resposta
+
+    ferramenta.__signature__ = sig
+    ferramenta.__annotations__ = {p.name: p.annotation for p in sig.parameters.values()}
+    ferramenta.__name__ = entrada.nome
+    return ferramenta
+
+
+def _anotacoes(entrada: EntradaCatalogo) -> ToolAnnotations:
+    leitura = entrada.nivel == LEITURA
+    return ToolAnnotations(read_only_hint=leitura, destructive_hint=not leitura and not entrada.desfaz,
+                           idempotent_hint=leitura, open_world_hint=False)
+
+
+def catalogo_json() -> list[dict]:
+    return [{"nome": e.nome, "nivel": e.nivel, "descricao": e.descricao, "unidades": e.unidades,
+             "desfaz": e.desfaz} for e in CATALOGO.values()]
+
+
+def criar_servidor(sessao: Sessao, permitir_salvar_como: bool = False) -> MCPServer:
+    """Servidor MCP da sessão. `permitir_salvar_como`: só no processo sem tela (stdio); grava uma cópia num arquivo
+    novo (nunca por cima de um existente) e só no nível Execução."""
+    servidor = MCPServer(NOME_SERVIDOR, instructions=INSTRUCOES)
+    for entrada in CATALOGO.values():
+        servidor.add_tool(_ferramenta(sessao, entrada), name=entrada.nome, description=entrada.descricao,
+                          annotations=_anotacoes(entrada))
+
+    async def nivel_da_sessao() -> dict:
+        return {"nivel": sessao.nivel, "cliente": sessao.cliente, "revisao": sessao.projeto.revisao}
+
+    servidor.add_tool(nivel_da_sessao, name="nivel_da_sessao",
+                      description="Nível de permissão da sessão (Leitura, Proposta ou Execução) e revisão do projeto.",
+                      annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False))
+
+    async def listar_propostas() -> dict:
+        return {"itens": sessao.listar_propostas()}
+
+    servidor.add_tool(listar_propostas, name="listar_propostas",
+                      description="Propostas da IA que aguardam o aceite do engenheiro.",
+                      annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False))
+
+    async def desfazer() -> dict:
+        try:
+            return sessao.desfazer()
+        except ComandoRecusado as recusa:
+            raise ToolError(str(recusa)) from recusa
+
+    servidor.add_tool(desfazer, name="desfazer",
+                      description="Desfaz a última ação, se foi desta IA (só no nível Execução).",
+                      annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False,
+                                                  open_world_hint=False))
+
+    if permitir_salvar_como:
+        async def salvar_como(caminho: Annotated[str, Field(description="arquivo novo .estr; nunca sobrescreve")]
+                              ) -> dict:
+            from estructo.modelo import arquivo
+            if sessao.nivel != NIVEL_EXECUCAO:
+                raise ToolError("salvar_como: só no nível Execução")
+            destino = Path(caminho)
+            if destino.suffix.lower() != EXTENSAO_PROJETO:
+                raise ToolError(f"salvar_como: o arquivo precisa ter a extensão {EXTENSAO_PROJETO}")
+            if destino.exists():
+                raise ToolError("salvar_como: o arquivo já existe; gravar por cima pede o engenheiro")
+            if not destino.parent.is_dir():
+                raise ToolError("salvar_como: a pasta não existe")
+            sessao._registrar("salvar_como", {"caminho": str(destino)}, "gravado")
+            arquivo.salvar(sessao.projeto, destino)
+            return {"resultado": "gravado", "caminho": str(destino), "revisao": sessao.projeto.revisao}
+
+        servidor.add_tool(salvar_como, name="salvar_como",
+                          description="Grava uma cópia do projeto num arquivo novo (Execução; nunca sobrescreve).",
+                          annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False,
+                                                      open_world_hint=False))
+
+    @servidor.resource("estructo://catalogo", name="catalogo", mime_type="application/json",
+                       description="Comandos do Estructo: nível, unidades da borda e se a ação se desfaz.")
+    def _catalogo() -> str:
+        return json.dumps(catalogo_json(), ensure_ascii=False)
+
+    return servidor
+
+
+__all__ = ["criar_servidor", "assinatura", "catalogo_json", "PermissaoNegada"]

@@ -329,7 +329,11 @@ class JanelaPrincipal(QMainWindow):
         # modelo guarda as ações sobre os elementos. Seções, materiais, critérios, dados do
         # edifício e as demais janelas de configuração aplicam pela pilha de configurações, que
         # não tem desfazer na interface e só serve para marcar o projeto como alterado.
-        self.pilha_desfazer = QUndoStack(self)
+        # J.22 (pedido de 11/11/2026 22h31): uma pilha do modelo por pavimento, no grupo; `pilha_desfazer` é a do
+        # pavimento de trabalho, e Desfazer/Refazer só andam nela (D-85)
+        from PySide6.QtGui import QUndoGroup
+        self.grupo_desfazer = QUndoGroup(self)
+        self._pilhas_modelo: dict = {}
         self.pilha_configuracoes = QUndoStack(self)
         self._ocorrencias_no_painel: dict[str, int] = {}   # J.9: ocorrência escolhida no painel, por planta
         self.pilha_configuracoes.setUndoLimit(50)   # só marca alterado/limpo; não guarda além disso
@@ -431,8 +435,8 @@ class JanelaPrincipal(QMainWindow):
         self.inspector.barra.aplicar.connect(self._devolver_propriedades)     # 18h43: o OK devolve à lateral
         self.inspector.barra.cancelar.connect(self._devolver_propriedades)
         self.inspector.acaoCampo.connect(self._acao_campo)
-        self.pilha_desfazer.indexChanged.connect(self._apos_alteracao)
-        self.pilha_desfazer.cleanChanged.connect(self._ao_mudar_limpo)
+        self.grupo_desfazer.indexChanged.connect(self._apos_alteracao)
+        self.grupo_desfazer.cleanChanged.connect(self._ao_mudar_limpo)
         self.pilha_configuracoes.indexChanged.connect(self._apos_alteracao)
         self.pilha_configuracoes.indexChanged.connect(lambda *_: self._referencial_nas_plantas())   # J.19c
         self.pilha_configuracoes.indexChanged.connect(self._recarregar_3d)
@@ -2190,15 +2194,67 @@ class JanelaPrincipal(QMainWindow):
             planta._atualizar_marcador()
             self._previa_no_3d(planta, planta.previa_do_lancamento())    # F2/F4 mudam a prévia sem mover o cursor
 
+    # --- J.22: desfazer por pavimento ----------------------------------------------------------------------------
+    def _chave_desfazer(self):
+        """O pavimento de trabalho (e o edifício dele): a pilha em que as ações entram e que Desfazer usa."""
+        e = self._edificio_de_trabalho() if self.projeto is not None else None
+        return (e.id if e is not None else None, self.pavimento_atual)
+
+    @property
+    def pilha_desfazer(self) -> QUndoStack:
+        """A pilha do modelo do pavimento de trabalho (criada na primeira vez), ativa no grupo."""
+        chave = self._chave_desfazer()
+        pilha = self._pilhas_modelo.get(chave)
+        if pilha is None:
+            pilha = QUndoStack(self)
+            self._pilhas_modelo[chave] = pilha
+            self.grupo_desfazer.addStack(pilha)
+        if self.grupo_desfazer.activeStack() is not pilha:
+            self.grupo_desfazer.setActiveStack(pilha)
+        return pilha
+
+    def _ativar_pilha_do_pavimento(self) -> None:
+        """J.22: trocar o pavimento de trabalho troca a pilha ativa (os botões Desfazer/Refazer acompanham)."""
+        if getattr(self, "grupo_desfazer", None) is not None and self.projeto is not None:
+            self.pilha_desfazer  # noqa: B018 (a propriedade cria e ativa a pilha do pavimento)
+
+    def _pilhas_do_modelo(self) -> list:
+        return list(self._pilhas_modelo.values())
+
+    def _mover_no_modelo(self, desfazendo: bool) -> bool:
+        """Desfazer/Refazer do modelo no pavimento de trabalho. Fora de ordem (outro pavimento fez ações depois), o
+        histórico confere antes; se recusar, nada muda e a barra diz por quê."""
+        from estructo_ui.desfazer import comandos_de_dominio
+        pilha = self.pilha_desfazer
+        if not (pilha.canUndo() if desfazendo else pilha.canRedo()):
+            return False
+        comando = pilha.command(pilha.index() - 1 if desfazendo else pilha.index())
+        n = comandos_de_dominio(comando)
+        if n and self.historico is not None:
+            motivo = self.historico.motivo_para_nao_mover(self._chave_desfazer(), n, desfazendo)
+            if motivo:
+                verbo = "Desfazer" if desfazendo else "Refazer"
+                self.statusBar().showMessage(f"{verbo}: {motivo}", 8000)
+                return False
+        pilha.undo() if desfazendo else pilha.redo()
+        return True
+
+    def desfazer_modelo(self) -> bool:
+        return self._mover_no_modelo(True)
+
+    def refazer_modelo(self) -> bool:
+        return self._mover_no_modelo(False)
+
     def ha_alteracoes(self) -> bool:
         """Alterações não salvas no modelo, nas configurações ou numa pilha já descartada."""
-        return self.projeto is not None and (not self.pilha_desfazer.isClean()
+        return self.projeto is not None and (any(not p.isClean() for p in self._pilhas_do_modelo())
                                              or not self.pilha_configuracoes.isClean()
                                              or self._alteracoes_fora_das_pilhas)
 
     def _limpar_pilhas(self) -> None:
-        self.pilha_desfazer.clear()
-        self.pilha_desfazer.setClean()
+        for pilha in self._pilhas_do_modelo():
+            pilha.clear()
+            pilha.setClean()
         self.pilha_configuracoes.clear()
         self.pilha_configuracoes.setClean()
         self._alteracoes_fora_das_pilhas = False
@@ -2231,9 +2287,11 @@ class JanelaPrincipal(QMainWindow):
         self.pilha_configuracoes.push(comando)
         depois = self._repeticoes()
         menos = any(depois.get(k, 0) < n for k, n in repeticoes.items())
-        if (antes != self._assinatura_das_plantas() or menos) and self.pilha_desfazer.count():
-            self._alteracoes_fora_das_pilhas = self._alteracoes_fora_das_pilhas or not self.pilha_desfazer.isClean()
-            self.pilha_desfazer.clear()
+        if (antes != self._assinatura_das_plantas() or menos) and any(p.count() for p in self._pilhas_do_modelo()):
+            self._alteracoes_fora_das_pilhas = (self._alteracoes_fora_das_pilhas
+                                                or any(not p.isClean() for p in self._pilhas_do_modelo()))
+            for pilha in self._pilhas_do_modelo():
+                pilha.clear()
             self.historico = Historico(self.projeto)
             self.statusBar().showMessage("Edifício ou plantas alterados: o histórico de desfazer do modelo recomeçou", 6000)
 
@@ -2309,7 +2367,8 @@ class JanelaPrincipal(QMainWindow):
         if self._sem_edicao_nas_formas(diferenca):    # depois do ajuste: o que ele acrescenta também conta
             return False
         try:
-            self.pilha_desfazer.push(ComandoDominio(self.historico, diferenca, self._propagar_diferenca))
+            self.pilha_desfazer.push(ComandoDominio(self.historico, diferenca, self._propagar_diferenca,
+                                                    self._chave_desfazer()))
         except ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             return False
@@ -4750,7 +4809,8 @@ class JanelaPrincipal(QMainWindow):
         self.caminho_projeto = caminho
         from estructo_ui import recentes as rec
         rec.registrar(self.configuracoes, self.projeto, str(caminho))
-        self.pilha_desfazer.setClean()
+        for pilha in self._pilhas_do_modelo():
+            pilha.setClean()
         self.pilha_configuracoes.setClean()
         self._alteracoes_fora_das_pilhas = False
         situacao = " (incompleto)" if self.projeto.incompleto() else ""
@@ -4792,8 +4852,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("projeto.durabilidade", self.editar_durabilidade)
         r.definir_acao("projeto.incendio", self.editar_durabilidade)
         r.definir_acao("janela.paineis", self._mostrar_menu_paineis)
-        r.definir_acao("editar.desfazer", self.pilha_desfazer.undo)
-        r.definir_acao("editar.refazer", self.pilha_desfazer.redo)
+        r.definir_acao("editar.desfazer", self.desfazer_modelo)
+        r.definir_acao("editar.refazer", self.refazer_modelo)
         r.definir_acao("programa.pesquisar", self._focar_pesquisa)
         for id_comando in OPCOES_DO_COMANDO:
             r.definir_acao(id_comando, lambda i=id_comando: self.iniciar_comando(i))
@@ -4922,8 +4982,8 @@ class JanelaPrincipal(QMainWindow):
             else:
                 self.menu_arquivo.addAction(r.qaction(id_, self))
         self.barra_topo.arquivo.setMenu(self.menu_arquivo)
-        self.pilha_desfazer.canUndoChanged.connect(self.barra_topo.botoes["editar.desfazer"].setEnabled)
-        self.pilha_desfazer.canRedoChanged.connect(self.barra_topo.botoes["editar.refazer"].setEnabled)
+        self.grupo_desfazer.canUndoChanged.connect(self.barra_topo.botoes["editar.desfazer"].setEnabled)
+        self.grupo_desfazer.canRedoChanged.connect(self.barra_topo.botoes["editar.refazer"].setEnabled)
         self.barra_topo.botoes["editar.desfazer"].setEnabled(False)
         self.barra_topo.botoes["editar.refazer"].setEnabled(False)
         # Busca universal na barra superior (D.2B.5): o modelo do completador é refeito a cada tecla
@@ -5252,6 +5312,7 @@ class JanelaPrincipal(QMainWindow):
         combo.setEnabled(combo.currentData() is not None)
         combo.blockSignals(False)
         self.pavimento_atual = combo.currentData()
+        self._ativar_pilha_do_pavimento()
         self._sincronizar_seletores_planta()
         self._atualizar_tabelas()
 
@@ -5300,6 +5361,7 @@ class JanelaPrincipal(QMainWindow):
 
     def _ao_trocar_pavimento(self, _indice: int) -> None:
         self.pavimento_atual = self.barra_topo.pavimento.currentData()
+        self._ativar_pilha_do_pavimento()
         self._atualizar_tabelas()
         if self.inspector.descricao is not None and self.inspector.descricao.tipo == "Pilar":
             self._ao_selecionar()          # a seção mostrada é a da planta de trabalho

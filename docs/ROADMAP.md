@@ -294,7 +294,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] J.21 Medir no 3D com captura (pedido de 11/11/2026 22h28): snaps de vértice, face e perpendicular, priorizando
   medidas ortogonais; clique em vértice → outro vértice, perpendicular a uma face ou ponto qualquer; clique em face →
   perpendicular à outra face nas três direções ortogonais ou ponto qualquer
-- [ ] J.22 Desfazer por pavimento (pedido de 11/11/2026 22h31): nas abas de modelagem, Desfazer só desfaz as ações feitas
+- [x] J.22 Desfazer por pavimento (pedido de 11/11/2026 22h31): nas abas de modelagem, Desfazer só desfaz as ações feitas
   no pavimento ativo; ao voltar a outro pavimento, Desfazer retoma a pilha daquele pavimento
 - [ ] J.23 Salvamento automático incremental (pedido de 11/11/2026 22h32): salvar sozinho a cada intervalo definido nas
   configurações gerais do programa; ao sair do modelador com alterações, caixa pedindo para salvar ou cancelar (22h33)
@@ -303,6 +303,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   mouse e recolhe sozinha ao afastá-lo (22h36)
 - [ ] J.25 Botões com opções extras (seta, como Cota linear no ribbon) expandem ao passar o mouse e recolhem ao afastá-lo
   (pedido de 11/11/2026 22h37)
+- [ ] J.26 Padrão de títulos com o primeiro número (pedido de 11/11/2026 22h42): V1, V101, V201…, P101, PC526; a
+  renumeração e o próximo título seguem a sequência a partir do primeiro número definido; com elementos selecionados,
+  Renumerar mexe só neles, senão no pavimento ou no modelo (22h46)
 - [ ] K.2e4 Mecanismo por rótulas (seção 10, com o solver, G04)
 - [ ] K.3d Demais pendências da grelha (declaradas como aviso no snapshot): engaste parcial das vigas (G10), plastificação no pilar dentro da laje (G13) junto com as barras rígidas dentro do pilar (G14), lajes nervuradas e treliçadas (faltam os campos de nervura na laje), laje com rebaixo fora do plano, folga fixa de 2 cm entre a laje e a face da viga, testes do toco G12 em viga inclinada e no nó da mola G7, transferência grelha → pórtico (ANA-02, com as cargas do K.4)
 - [ ] K.5 Vista analítica no 3D: sólido desligado, barras, nós, vínculos, eixos locais e cargas, com o aviso "não comparado com o TQS" até o K.7

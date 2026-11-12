@@ -1059,6 +1059,19 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   segundo ponto, o começo do traço sob o texto; a chamada sai da borda do círculo até ele, e o traço vai para o lado
   em que o texto foi. Largar o texto sobre o símbolo tira a chamada.
 
+## D-85 — Desfazer por pavimento (hipóteses adotadas, 11/11/2026 23h00, J.22)
+
+- Pedido (22h31): Desfazer só desfaz as ações feitas no pavimento ativo. Cada ação do modelo entra na pilha do
+  pavimento de trabalho em que foi feita (edifício + pavimento); trocar o pavimento troca a pilha e os botões.
+- Ações sem pavimento próprio (corte do edifício, propriedades de um pilar que atravessa várias plantas) ficam com o
+  pavimento que estava ativo quando foram feitas.
+- Fora de ordem (outro pavimento fez ações depois), a ação só é desfeita (ou refeita) se os elementos dela estão
+  exatamente como ela os deixou e se voltar não cria erro novo na validação; senão, recusa e a barra de status diz
+  por quê ("desfaça lá primeiro"). Hipótese conservadora: nunca restaura um estado velho por cima de uma mudança feita
+  em outro pavimento (ex.: pilar comum às plantas alterado no Tipo e depois na Cobertura).
+- Ação nova num pavimento descarta só o refazer daquele pavimento.
+- As configurações (seções, materiais, critérios, dados do edifício) continuam fora do Desfazer (MOD-21).
+
 ## D-84 — Medir no 3D com captura (hipóteses adotadas, 11/11/2026 22h45, J.21)
 
 - Pedido (22h28): priorizar medidas ortogonais. Regra adotada para a distância:

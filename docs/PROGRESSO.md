@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.22, desfazer por pavimento
+
+- `Historico` com chave por ação (o pavimento): `desfazer(chave)`/`refazer(chave)` pegam a última ação da chave;
+  fora de ordem, conferem o estado dos elementos (cópia antes/depois de cada ação, sem a revisão) e a validação, com
+  rollback; `motivo_para_nao_mover` simula sem mudar nada (D-85).
+- Janela: `QUndoGroup` com uma pilha por (edifício, pavimento); `pilha_desfazer` é a do pavimento de trabalho;
+  Desfazer/Refazer confere antes e avisa na barra se recusar; salvar, limpar e "alterado" olham todas as pilhas.
+- Testes: `tests/test_desfazer_por_pavimento.py` (a sequência do pedido, refazer por pavimento, recusa por elemento
+  alterado depois e por erro novo) e dois testes de tela em `tests/test_desfazer_modelo.py`. O teste dos tipos de
+  corte (`test_vista_planta`) passou a desfazer o corte do edifício no pavimento em que foi feito (regra nova).
+- Pedidos anotados: J.26 (primeiro número nos títulos; renumerar só a seleção).
+
 ## 11/11/2026 — J.21, medir no 3D com captura
 
 - `medicao3d.segundo_ponto_distancia` (vértice → vértice livre; vértice → face, pé da perpendicular; face → face, ao

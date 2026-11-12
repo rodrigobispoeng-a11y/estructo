@@ -643,7 +643,10 @@ def test_tipos_de_corte_completo_abaixo_e_do_edificio(qtbot):
     janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(cobertura.id))
     assert [i for i in planta.cena.items() if i.data(1) == "linha_corte" and i.data(2) == corte_c.id]
     assert not [i for i in planta.cena.items() if i.data(2) == corte_b.id]       # corte B é só do Tipo
-    janela.pilha_desfazer.undo()
+    # J.22 (pedido de 11/11/2026 22h31): o corte C foi feito com o Tipo ativo; na Cobertura, Desfazer não o alcança
+    assert not janela.desfazer_modelo() and len(ed.cortes) == 1
+    janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(tipo.id))
+    assert janela.desfazer_modelo()
     assert ed.cortes == []
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()

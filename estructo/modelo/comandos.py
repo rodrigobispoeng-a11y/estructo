@@ -24,13 +24,15 @@ from typing import Any, Callable, Iterable
 
 from estructo.modelo import elementos as el
 from estructo.geometria import poligonos as pg
+from estructo.modelo.volumetria import ObjetoVolumetria
 
 # local de um elemento: (lista, pavimento_id); pilares ficam no edifício (pavimento_id = "")
 # Tipo nos comandos = nome da classe ("FechamentoBordo"); no arquivo e na Figura da planta o bordo é "Bordo".
 LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "aberturas", "FechamentoBordo": "bordos",
           "DesenhoPlanta": "desenhos",   # J.3h: textos e símbolos da planta
           "Eixo": "eixos",               # J.3i: eixos de locação (do edifício, como o pilar)
-          "FuroViga": "furos_viga"}      # J.3b: furos hospedados nas vigas
+          "FuroViga": "furos_viga",      # J.3b: furos hospedados nas vigas
+          "ObjetoVolumetria": "volumetria"}   # N.1: sólidos de volumetria (sem caráter estrutural)
 DO_EDIFICIO = ("Pilar", "Eixo")      # tipos guardados no edifício, não no pavimento
 
 
@@ -401,6 +403,8 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo)):
         obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
+    elif isinstance(obj, ObjetoVolumetria):              # N.3: o contorno e o perfil são locais, só a origem anda
+        obj.origem = (obj.origem[0] + dx, obj.origem[1] + dy)
 
 
 def lajes_presas(edificio, ids: Iterable[str]) -> list[str]:
@@ -1164,6 +1168,17 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.Eixo)):
         obj.pontos = [ponto(p) for p in obj.pontos]
+    elif isinstance(obj, ObjetoVolumetria):
+        # N.3: Ref·R(α) = R(2θ − α)·diag(1, −1). Caixa, cilindro e cone são simétricos em y local (o diag some);
+        # a extrusão leva o diag no contorno local; a revolução troca o arco [0, Θ] por [−Θ, 0], que é o mesmo arco
+        # começando em 2θ − α − Θ (sem diag)
+        obj.origem = ponto(obj.origem)
+        if obj.tipo == "Revolução":
+            obj.angulo = (2 * th - obj.angulo - obj.angulo_revolucao) % (2 * math.pi)
+        else:
+            obj.angulo = (2 * th - obj.angulo) % (2 * math.pi)
+        if obj.tipo == "Extrusão":
+            obj.contorno = [(x + 0.0, -y + 0.0) for x, y in obj.contorno]
     elif isinstance(obj, el.DesenhoPlanta):              # J.3h: o texto continua legível (não espelha as letras)
         obj.pontos = [ponto(p) for p in obj.pontos]
         if obj.tipo == "Cota linear":                    # a reflexão leva a direção 0° para 2θ
@@ -1238,6 +1253,10 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.Eixo)):
         obj.pontos = [ponto(p) for p in obj.pontos]
+    elif isinstance(obj, ObjetoVolumetria):              # N.3: a origem gira e o sistema local soma φ
+        obj.origem = ponto(obj.origem)
+        if girar_secao:
+            obj.angulo = (obj.angulo + angulo) % (2 * math.pi)
     elif isinstance(obj, el.DesenhoPlanta):              # J.3h: texto e nota giram junto
         obj.pontos = [ponto(p) for p in obj.pontos]
         if obj.tipo == "Cota linear":
@@ -1407,14 +1426,33 @@ def _escalar_desenho(edificio, pav_id: str, obj: el.DesenhoPlanta, centro, fator
         obj.margem *= fator
 
 
+def _escalar_volumetria(obj: ObjetoVolumetria, centro, fator: float) -> None:
+    """N.3: homotetia de razão `fator` em volta do ponto base, em planta e na altura; a base fica na mesma cota
+    (`cota_base` não muda, hipótese D-101; na revolução, o z do perfil escala em volta do seu ponto mais baixo).
+    O ângulo e o ângulo de revolução não mudam."""
+    cx, cy = float(centro[0]), float(centro[1])
+    obj.origem = (cx + fator * (obj.origem[0] - cx), cy + fator * (obj.origem[1] - cy))
+    for campo in ("largura", "profundidade", "altura", "raio", "raio_topo"):
+        setattr(obj, campo, getattr(obj, campo) * fator)
+    obj.contorno = [(x * fator, y * fator) for x, y in obj.contorno]
+    z0 = min((z for _, z in obj.perfil), default=0.0)
+    obj.perfil = [(r * fator, z0 + (z - z0) * fator) for r, z in obj.perfil]
+
+
 def escalar(edificio, ids: Iterable[str], centro, fator: float) -> Diferenca:
     """Escalar objeto (J.13): textos, desenhos e anotações da seleção mudam de tamanho em volta do ponto base, pelo
-    fator. Pilares, vigas, lajes, aberturas, bordos e eixos ficam (não escalam); seleção só com eles é recusada."""
+    fator. Pilares, vigas, lajes, aberturas, bordos e eixos ficam (não escalam); seleção só com eles é recusada.
+    Objetos de volumetria (N.3) escalam por inteiro, em planta e na altura."""
     if not (isinstance(fator, (int, float)) and math.isfinite(fator) and fator >= FATOR_ESCALA_MINIMO):
         raise ComandoRecusado(f"o fator de escala deve ser positivo (pelo menos {FATOR_ESCALA_MINIMO:g})")
     alterados = []
     for ident in dict.fromkeys(ids):
         tipo, pav_id, _, obj = localizar(edificio, ident)
+        if isinstance(obj, ObjetoVolumetria):            # N.3: o sólido de volumetria escala (não é estrutural)
+            depois = copy.deepcopy(obj)
+            _escalar_volumetria(depois, centro, float(fator))
+            alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+            continue
         if not isinstance(obj, el.DesenhoPlanta):
             continue
         depois = copy.deepcopy(obj)
@@ -1681,7 +1719,7 @@ class Historico:
 def _containers(edificio) -> list[list]:
     listas = [edificio.pilares, edificio.eixos]
     for pav in edificio.pavimentos:
-        listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga]
+        listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria]
     return listas
 
 

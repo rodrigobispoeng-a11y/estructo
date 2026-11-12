@@ -174,7 +174,8 @@ FORA_DA_COPIA = {
     # ângulo e inserção (ponto fixo) também são posição em planta: copiá-los moveria ou giraria o destino (revisão M1)
     "Pilar": {"x", "y", "angulo", "insercao", "nasce_pavimento_id", "morre_pavimento_id", "lances"},
     "Viga": {"pontos", "apoios", "alinhamento", "excentricidade"},
-    "Laje": {"contorno", "furos", "vigas_contorno", "ponto_titulo", "marcas_nivel"},
+    "Laje": {"contorno", "furos", "vigas_contorno", "ponto_titulo", "marcas_nivel",
+             "cargas_lineares"},             # K.4d: a parede tem lugar na planta, não passa para outra laje
 }
 
 
@@ -397,6 +398,8 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
     elif isinstance(obj, el.Laje):
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
         obj.furos = [[(x + dx, y + dy) for x, y in f] for f in obj.furos]
+        for carga in getattr(obj, "cargas_lineares", []):      # K.4d: a parede anda com a laje
+            carga.pontos = [(x + dx, y + dy) for x, y in carga.pontos]
         if obj.ponto_titulo is not None:          # J.3c: laje só com o título
             obj.ponto_titulo = (obj.ponto_titulo[0] + dx, obj.ponto_titulo[1] + dy)
     elif isinstance(obj, el.Abertura):
@@ -592,6 +595,8 @@ def estender(edificio, ids: Iterable[str], caixa, dx: float, dy: float, paviment
                 if isinstance(obj, el.Laje):
                     depois.furos = [esticar(f) for f in obj.furos]
                     aneis += depois.furos
+                    for carga in depois.cargas_lineares:     # K.4d: os pontos da parede dentro da caixa andam junto
+                        carga.pontos = esticar(carga.pontos)
                 if any(pg.problemas_poligono(a) or abs(pg.area_assinada(a)) <= pg.TOL for a in aneis if len(a) >= 3):
                     raise ComandoRecusado(f"{obj.nome}: o contorno ficaria com lados cruzados ou sem área")
         else:
@@ -1163,6 +1168,8 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
     elif isinstance(obj, el.Laje):
         obj.contorno = [ponto(p) for p in obj.contorno]
         obj.furos = [[ponto(p) for p in f] for f in obj.furos]
+        for carga in getattr(obj, "cargas_lineares", []):      # K.4d
+            carga.pontos = [ponto(p) for p in carga.pontos]
         if obj.ponto_titulo is not None:
             obj.ponto_titulo = ponto(obj.ponto_titulo)
     elif isinstance(obj, (el.Abertura,)):
@@ -1251,6 +1258,8 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
     elif isinstance(obj, el.Laje):
         obj.contorno = [ponto(p) for p in obj.contorno]
         obj.furos = [[ponto(p) for p in f] for f in obj.furos]
+        for carga in getattr(obj, "cargas_lineares", []):      # K.4d
+            carga.pontos = [ponto(p) for p in carga.pontos]
         if obj.ponto_titulo is not None:
             obj.ponto_titulo = ponto(obj.ponto_titulo)
     elif isinstance(obj, el.Abertura):
@@ -1409,7 +1418,7 @@ FATOR_ESCALA_MINIMO = 1e-3
 _COTAS_ESCALA = ("Cota linear", "Cota alinhada", "Cota angular", "Cota de arco", "Cota de raio", "Cota de diâmetro")
 
 
-CAMPOS_GEOMETRIA = ("x", "y", "angulo", "pontos", "contorno", "furos", "ponto_titulo")
+CAMPOS_GEOMETRIA = ("x", "y", "angulo", "pontos", "contorno", "furos", "ponto_titulo", "cargas_lineares")
 
 
 def _transformar_excecoes(antes, depois, centro, angulo: float, dx: float, dy: float) -> None:

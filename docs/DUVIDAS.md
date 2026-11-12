@@ -1579,6 +1579,29 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   recusada ao gravar. Quatro exemplos de fábrica: mesa, reservatório cilíndrico com tampa cônica, pilar metálico I com
   placa de base e guarda-corpo.
 
+## D-111 — Carga linear na laje (hipóteses adotadas, 12/11/2026, K.4d)
+
+- Data: 12/11/2026. Item: K.4d (PLANEJAMENTO 4.4, CAR-02; parede sobre laje).
+- A carga linear pertence à laje (lista `cargas_lineares`), com a polilinha em coordenadas da planta. Ela anda,
+  gira e espelha com a laje, e não passa para outra laje pelo "copiar propriedades".
+- Validação (conservadora): a polilinha fica inteira dentro do contorno ou na borda e fora dos furos. Parede que sai
+  da laje é erro, porque a parte de fora não teria onde apoiar no modelo da laje.
+- Somatório: total = valor × comprimento da polilinha, numa parcela própria por linha.
+- Entrega à grelha (Modelo IV), feita para o balanço do somatório, não para a forma do diagrama:
+  - a linha é cortada em pedaços de até 5 cm;
+  - o peso de cada pedaço vai às barras da laje a menos de um passo de malha R (comprimento mediano das barras da
+    laje), com peso (1 − d/R);
+  - o pedaço que fica sobre uma viga (dentro da meia largura dela) vai às barras da viga, porque é ela que apoia a
+    parede;
+  - um fator linear f(x, y) preserva a resultante e os momentos em torno dos dois eixos, como na D-59. Com malha
+    alinhada, só o momento possível é corrigido; com fator negativo, fica só a resultante, com o aviso
+    K4-LINHA-MOMENTO.
+- Diferença conhecida do TQS: ele aplica a carga linear da laje como cargas concentradas nos cruzamentos com as barras
+  da grelha. O contrato do snapshot só tem carga uniforme por barra; a resultante e os momentos batem, mas os esforços
+  locais perto da parede podem diferir. Comparar no K.7c (parede DIP da L4 do Mod-Padrão).
+- Resolve com: a comparação do K.7c. Se a diferença local pesar, a carga concentrada entra no contrato do snapshot
+  (frente de Análise).
+
 ## D-110 — Editor dos paramétricos e grupo (hipóteses adotadas, 12/11/2026, N.4c3)
 
 - O editor trabalha na biblioteca do escritório. Editar um exemplo de fábrica cria um objeto novo no escritório (os

@@ -282,6 +282,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] K.4b Peso próprio contado uma vez só onde laje, viga e pilar se sobrepõem (decisão de 10/11/2026, D-57) e peso dos lances de pilar no somatório por pavimento, D-58
 - [x] K.4b2 Cargas nos geradores: peso próprio e cargas lançadas nas barras do pórtico e da grelha, conversão para a grelha preservando resultante e momento, balanço contra o somatório do K.4a/K.4b
 - [x] K.4c Cargas na tela: lançamento na laje e na viga (barra de opções e biblioteca), somatórios por caso e por pavimento, marcados "não comparado com o TQS" até o K.7
+- [x] K.4d Carga linear na laje (parede sobre laje; CAR-02, MOD-14): polilinha em planta com natureza e valor em kN/m,
+  validação (dentro da laje ou na borda, fora dos furos), gravação, exceção por ocorrência, transformações; somatório
+  (valor × comprimento) e entrega à grelha perto da linha preservando resultante e momentos, a parede sobre a viga indo
+  à viga; tabela de paredes na janela de cargas da laje; D-111 (12/11/2026; a importação do DIP na laje pelo LDF fica
+  com a frente de Análise, K.7)
 - [x] K.2d Pendências do gerador do pórtico, parte 1: canto em L oblíquo desenhado até a face (tolerância b/(2·sen α)) e diafragma por restrição mestre–escravo (Q3 (a), alternativa declarada, critério), D-61
 - [x] K.2e1 Pilar circular (pedido de 11/11/2026 22h07, "continue no K.2e"): diâmetro = b do lance; contorno em
   planta por polígono de 48 lados com a área do círculo (D-81); seção analítica exata (A, I = π·d⁴/64, J = π·d⁴/32);

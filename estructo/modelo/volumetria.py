@@ -15,6 +15,9 @@ Convenções (hipóteses DUVIDAS D-100, até a conferência com o EAG do TQS):
 - Extrusão: `contorno` em coordenadas locais (m), extrudado na vertical por `altura`.
 - Revolução: `perfil` em pares (r, z) no plano vertical local x–z (r ≥ 0 é a distância ao eixo, z acima da base),
   girado de 0 até `angulo_revolucao` (rad, anti-horário, a partir do x local) em volta do eixo vertical.
+- Varredura (extrusão ao longo de caminho, N.2c, D-106): `secao` em pares (u, v) andando pelo `caminho`, polilinha
+  aberta em planta no sistema local; u fica à esquerda do sentido do caminho e v para cima a partir da base. Nas dobras
+  a seção é cortada no plano da bissetriz (meia-esquadria); nas pontas, no plano perpendicular ao trecho.
 - Pavimento-tipo: o objeto repete em cada ocorrência da planta, como os elementos dela.
 
 Classe IFC (PLANEJAMENTO 15.4, D-09 do PLANEJAMENTO em proposta): `IfcBuildingElementProxy` por padrão, com escolha
@@ -37,7 +40,7 @@ def _novo_id() -> str:
     return str(uuid.uuid4())
 
 
-TIPOS_VOLUMETRIA = ("Caixa", "Cilindro", "Cone", "Extrusão", "Revolução")
+TIPOS_VOLUMETRIA = ("Caixa", "Cilindro", "Cone", "Extrusão", "Revolução", "Varredura")
 
 # Material de aparência → cor padrão (#RRGGBB). Só aparência: nenhum peso, nenhuma propriedade mecânica.
 MATERIAIS_APARENCIA = {
@@ -74,6 +77,8 @@ class ObjetoVolumetria:
     contorno: list[tuple[float, float]] = field(default_factory=list)   # Extrusão, local
     perfil: list[tuple[float, float]] = field(default_factory=list)     # Revolução, (r, z)
     angulo_revolucao: float = ANGULO_COMPLETO                           # Revolução
+    caminho: list[tuple[float, float]] = field(default_factory=list)    # Varredura, local (polilinha aberta)
+    secao: list[tuple[float, float]] = field(default_factory=list)      # Varredura, (u, v)
     material: str = "Genérico"
     cor: str = ""                         # "" = a cor do material
     opacidade: float = 1.0                # 0 transparente a 1 opaco
@@ -97,6 +102,9 @@ class ObjetoVolumetria:
             return f"Cone Ø{cm(2 * self.raio)}/Ø{cm(2 * self.raio_topo)}×{cm(self.altura)}"
         if self.tipo == "Extrusão":
             return f"Extrusão {len(self.contorno)} vértices×{cm(self.altura)}"
+        if self.tipo == "Varredura":
+            comprimento = pg.comprimento(self.caminho) if _pares(self.caminho) else 0.0
+            return f"Varredura {cm(comprimento)} ({len(self.secao)} vértices)"
         return f"Revolução {math.degrees(self.angulo_revolucao):.0f}°"
 
 
@@ -108,7 +116,7 @@ def construir_volumetria(dados: dict[str, Any], construir) -> ObjetoVolumetria:
     bruto = dict(dados)
     if isinstance(bruto.get("origem"), list) and len(bruto["origem"]) == 2:
         bruto["origem"] = tuple(bruto["origem"])
-    for campo in ("contorno", "perfil"):
+    for campo in ("contorno", "perfil", "caminho", "secao"):
         if isinstance(bruto.get(campo), list):
             try:
                 bruto[campo] = pg.normalizar(bruto[campo])
@@ -141,7 +149,51 @@ CAMPOS_POR_TIPO = {
     "Cone": ("raio", "altura"),
     "Extrusão": ("altura",),
     "Revolução": (),
+    "Varredura": (),
 }
+DOBRA_MAXIMA = math.radians(179.0)    # Varredura: dobra maior que isto é volta (a esquadria iria ao infinito, D-106)
+
+
+def problemas_varredura(caminho, secao) -> list[tuple[str, str]]:
+    """Caminho: polilinha aberta sem trecho nulo, sem voltar e sem se cruzar, dobras até 179°. Seção: polígono
+    simples. Junta: em cada trecho, a reta paralela na distância u (u da seção) fica com comprimento positivo,
+    Lᵢ − u·(tg(φᵢ/2) + tg(φᵢ₊₁/2)) > 0 (φ a dobra com sinal, à esquerda positiva; nas pontas φ = 0); é linear em u,
+    então basta conferir o menor e o maior u da seção."""
+    p: list[tuple[str, str]] = []
+    if not _pares(caminho) or len(caminho) < 2:
+        p.append(("caminho", "o caminho precisa de dois pontos ou mais."))
+    else:
+        p.extend(("caminho", f"caminho: {m.replace('eixo', 'caminho')}") for m in pg.problemas_polilinha(caminho))
+    if not _pares(secao) or len(secao) < 3:
+        p.append(("secao", "a seção precisa de três vértices ou mais."))
+    else:
+        p.extend(("secao", f"seção: {m}") for m in pg.problemas_poligono(secao))
+    if p:
+        return p
+    dobras = dobras_do_caminho(caminho)
+    if any(abs(f) > DOBRA_MAXIMA for f in dobras):
+        return [("caminho", "o caminho não pode dobrar mais de 179° (volta sobre si).")]
+    tg = [0.0, *(math.tan(f / 2) for f in dobras), 0.0]
+    us = [u for u, _ in secao]
+    for i, (a, b) in enumerate(zip(caminho, caminho[1:])):
+        L = math.dist(a, b)
+        if any(L - u * (tg[i] + tg[i + 1]) <= pg.TOL for u in (min(us), max(us))):
+            return [("secao", f"a seção é larga demais para a dobra no trecho {i + 1} do caminho (as juntas se "
+                              "cruzam).")]
+    from estructo.geometria.volumetria import anel_da_varredura
+    if pg.problemas_poligono(anel_da_varredura(caminho, secao)):     # trechos longe no caminho, perto na faixa
+        return [("secao", "a faixa da seção se sobrepõe ao longo do caminho (o sólido passaria por dentro de si).")]
+    return []
+
+
+def dobras_do_caminho(caminho) -> list[float]:
+    """Ângulo de cada dobra interna do caminho (rad, à esquerda positivo, entre −π e π)."""
+    saida = []
+    for a, b, c in zip(caminho, caminho[1:], caminho[2:]):
+        a1 = math.atan2(b[1] - a[1], b[0] - a[0])
+        a2 = math.atan2(c[1] - b[1], c[0] - b[0])
+        saida.append((a2 - a1 + math.pi) % (2 * math.pi) - math.pi)
+    return saida
 
 
 def problemas_volumetria(obj: ObjetoVolumetria) -> list[tuple[str, str]]:
@@ -178,6 +230,8 @@ def problemas_volumetria(obj: ObjetoVolumetria) -> list[tuple[str, str]]:
             p.extend(("perfil", f"perfil: {m}") for m in pg.problemas_poligono(obj.perfil))
         if not (_finito(obj.angulo_revolucao) and 0 < obj.angulo_revolucao <= ANGULO_COMPLETO + 1e-12):
             p.append(("angulo_revolucao", "o ângulo de revolução deve ficar entre 0 e 360°."))
+    if obj.tipo == "Varredura":
+        p.extend(problemas_varredura(obj.caminho, obj.secao))
     if obj.material not in MATERIAIS_APARENCIA:
         p.append(("material", f"material de aparência desconhecido ({obj.material})."))
     if not (obj.cor == "" or _cor_valida(obj.cor)):
@@ -301,7 +355,7 @@ def criar_pelo_3d(edificio, tipo: str, pontos3d):
 
 # --- comandos de domínio (nome estável, parâmetros serializáveis) -----------------------------
 _PARES = ("origem",)
-_LISTAS_DE_PARES = ("contorno", "perfil")
+_LISTAS_DE_PARES = ("contorno", "perfil", "caminho", "secao")
 
 
 def _de_json(campos: dict[str, Any]) -> dict[str, Any]:

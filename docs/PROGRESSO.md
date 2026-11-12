@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — N.2c, extrusão ao longo de caminho (varredura)
+
+- `estructo/modelo/volumetria.py`: tipo "Varredura" com `caminho` (polilinha local) e `secao` (u, v), validação
+  (caminho sem trecho nulo nem cruzamento, dobra até 179°, seção simples e que cabe nas juntas) e arquivo.
+- `estructo/geometria/volumetria.py`: volume exato V = A·L − 2·A·ū·Σ tg(φ/2), malha fechada com juntas em
+  meia-esquadria, projeção em planta, caixa envolvente e cotas.
+- `estructo/modelo/comandos.py`: espelhar troca o lado da seção; escalar mantém a base. Painel: caminho e seção em cm.
+- Testes: `tests/test_volumetria_varredura.py` (caminho em L calculado à mão no docstring: 0,28; 0,792; 0,888).
+- Pendência: comando de clique do caminho na planta e no 3D, com o N.4c (depois do P.1). Hipóteses em D-106.
+
 ## 12/11/2026 — P.1e2 Estilos e penas no núcleo 2D
 - `estructo_ui/desenho2d/estilos.py`: `EstilosNucleo` com o esquema de plotagem e os três estados (modelador,
   verificação e fôrmas), os parâmetros de visualização, `parte`, `cor_parte`, `fundo_parte`, `caneta_parte`,

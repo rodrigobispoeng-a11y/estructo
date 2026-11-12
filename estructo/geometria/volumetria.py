@@ -8,6 +8,11 @@ Fórmulas (referências independentes do código):
 - Extrusão: V = A·H, com A pela fórmula do agrimensor (O'Rourke, Computational Geometry in C, 2ª ed., seção 1.3).
 - Revolução: segundo teorema de Pappus–Guldin, V = θ·∬ r dA = θ·A·r̄ (Stewart, seção 8.3), com o momento estático
   ∬ r dA do polígono pelo teorema de Green: Σ (rᵢ + rᵢ₊₁)·(rᵢ·zᵢ₊₁ − rᵢ₊₁·zᵢ) / 6.
+- Varredura (seção A andando por um caminho com juntas em meia-esquadria): cada trecho é um prisma de comprimento Lᵢ
+  cortado nas pontas pelos planos das bissetrizes; a fibra na distância u do caminho tem comprimento
+  Lᵢ − u·(tg(φᵢ/2) + tg(φᵢ₊₁/2)) (φ a dobra, à esquerda positiva). Integrando na seção:
+  V = A·L − 2·A·ū·Σ tg(φₖ/2), com ū o u do centroide (∬ u dA = A·ū; dedução própria pela integração da fibra,
+  conferida à mão no caminho em L de tests/test_volumetria_varredura.py).
 - Malha fechada: volume pela divergência, V = Σ (a · (b × c)) / 6 por triângulo orientado para fora.
 """
 from __future__ import annotations
@@ -47,7 +52,67 @@ def volume(obj) -> float:
         return pg.area(obj.contorno) * obj.altura
     if obj.tipo == "Revolução":
         return obj.angulo_revolucao * abs(momento_estatico_r(obj.perfil))
+    if obj.tipo == "Varredura":
+        u_c = pg.centroide(obj.secao)[0]
+        tg = sum(math.tan(f / 2) for f in _dobras(obj.caminho))
+        return pg.area(obj.secao) * (pg.comprimento(obj.caminho) - 2.0 * u_c * tg)
     raise ValueError(f"tipo de sólido desconhecido: {obj.tipo}")
+
+
+# --- varredura (extrusão ao longo de caminho, N.2c) --------------------------------------------------
+def _dobras(caminho: Sequence[Ponto]) -> list[float]:
+    from estructo.modelo.volumetria import dobras_do_caminho
+    return dobras_do_caminho(caminho)
+
+
+def _juntas(caminho: Sequence[Ponto]) -> list[Ponto]:
+    """Vetor w de cada ponto do caminho: o ponto da seção na distância u fica em P + u·w. Nas pontas, a normal à
+    esquerda do trecho; nas dobras, w = (n₁ + n₂)/(1 + n₁·n₂), que tem projeção 1 nas duas normais (fica nas duas
+    retas paralelas, a junta em meia-esquadria)."""
+    normais = []
+    for a, b in zip(caminho, caminho[1:]):
+        L = math.dist(a, b)
+        normais.append((-(b[1] - a[1]) / L, (b[0] - a[0]) / L))
+    w = [normais[0]]
+    for n1, n2 in zip(normais, normais[1:]):
+        f = 1.0 + n1[0] * n2[0] + n1[1] * n2[1]
+        w.append(((n1[0] + n2[0]) / f, (n1[1] + n2[1]) / f))
+    return w + [normais[-1]]
+
+
+def anel_da_varredura(caminho: Sequence[Ponto], secao: Sequence[Ponto]) -> list[Ponto]:
+    """Silhueta em planta (local): a paralela no maior u, ida, e a do menor u, volta."""
+    us = [u for u, _ in secao]
+    w = _juntas(caminho)
+    ida = [(p[0] + max(us) * q[0], p[1] + max(us) * q[1]) for p, q in zip(caminho, w)]
+    volta = [(p[0] + min(us) * q[0], p[1] + min(us) * q[1]) for p, q in zip(caminho, w)]
+    return ida + volta[::-1]
+
+
+def _anel_da_varredura(obj) -> list[Ponto]:
+    return anel_da_varredura(obj.caminho, obj.secao)
+
+
+def _varredura(caminho: Sequence[Ponto], secao: Sequence[Ponto]) -> Malha:
+    secao = [(float(u), float(v)) for u, v in secao]
+    if pg.area_assinada(secao) < 0:
+        secao = secao[::-1]
+    m, w = len(secao), _juntas(caminho)
+    vert = [(p[0] + u * q[0], p[1] + u * q[1], v) for p, q in zip(caminho, w) for u, v in secao]
+    faces = []
+    # base (tangente t, u à esquerda, v para cima) direta: t × u = v, e a seção anti-horária em (u, v) tem normal +t;
+    # o lado do segmento a→b da seção tem normal (b − a) × t, para fora
+    for k in range(len(caminho) - 1):
+        for i in range(m):
+            a, b = k * m + i, k * m + (i + 1) % m
+            faces += [(a, b, b + m), (a, b + m, a + m)]
+    pts2, tris = triangular(secao)
+    if len(pts2) != m:                            # a triangulação não acrescenta vértice (seção simples)
+        raise ValueError("seção da varredura com vértice repetido")
+    ultimo = (len(caminho) - 1) * m
+    faces += [(a, c, b) for a, b, c in tris]                         # começo: normal −t
+    faces += [(ultimo + a, ultimo + b, ultimo + c) for a, b, c in tris]   # fim: normal +t
+    return vert, faces
 
 
 # --- sistema local → planta ---------------------------------------------------------------------
@@ -81,6 +146,9 @@ def cotas(obj, cota_piso: float = 0.0) -> tuple[float, float]:
     if obj.tipo == "Revolução":
         zs = [z for _, z in obj.perfil]
         return z0 + min(zs), z0 + max(zs)
+    if obj.tipo == "Varredura":
+        vs = [v for _, v in obj.secao]
+        return z0 + min(vs), z0 + max(vs)
     return z0, z0 + obj.altura
 
 
@@ -100,6 +168,8 @@ def caixa_envolvente(obj, cota_piso: float = 0.0) -> tuple[float, float, float, 
     z0, z1 = cotas(obj, cota_piso)
     if obj.tipo in ("Caixa", "Extrusão"):
         pts = [_para_planta(obj, p) for p in contorno_local(obj)]
+    elif obj.tipo == "Varredura":                 # a silhueta é um polígono: os extremos estão nos vértices
+        pts = [_para_planta(obj, p) for p in _anel_da_varredura(obj)]
     elif obj.tipo in ("Cilindro", "Cone"):
         r = max(obj.raio, obj.raio_topo if obj.tipo == "Cone" else 0.0)
         ox, oy = obj.origem
@@ -122,6 +192,8 @@ def projecao_planta(obj, n: int = SEGMENTOS_PADRAO) -> list[list[Ponto]]:
     """Polilinhas fechadas (último ponto ≠ primeiro) da silhueta em planta, em coordenadas da planta."""
     if obj.tipo in ("Caixa", "Extrusão"):
         return [[_para_planta(obj, p) for p in contorno_local(obj)]]
+    if obj.tipo == "Varredura":
+        return [[_para_planta(obj, p) for p in _anel_da_varredura(obj)]]
     if obj.tipo in ("Cilindro", "Cone"):
         r = max(obj.raio, obj.raio_topo if obj.tipo == "Cone" else 0.0)
         return [[_para_planta(obj, p) for p in _circulo(r, n)]]
@@ -220,6 +292,9 @@ def malha(obj, cota_piso: float = 0.0, n: int = SEGMENTOS_PADRAO) -> Malha:
     elif obj.tipo == "Revolução":
         zmin = min(z for _, z in obj.perfil)
         vert, faces = _revolucao([(r, z - zmin) for r, z in obj.perfil], obj.angulo_revolucao, n)
+    elif obj.tipo == "Varredura":                 # o v da seção já é medido da base: z0 sem o menor v
+        vert, faces = _varredura(obj.caminho, obj.secao)
+        z0 = cota_piso + obj.cota_base
     else:
         raise ValueError(f"tipo de sólido desconhecido: {obj.tipo}")
     saida = []

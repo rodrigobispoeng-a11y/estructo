@@ -66,6 +66,9 @@ DESCRICAO_VOLUMETRIA = DescricaoObjeto("Volumetria", "vol_caixa", (
                   minimo_inclusivo=c == "raio_topo", casas=1) for c, r in _NOMES_GEOMETRIA.items()),
     Propriedade("contorno_texto", "Contorno (x;y em cm, | entre vértices)", "Geometria", TEXTO, obrigatorio=False),
     Propriedade("perfil_texto", "Perfil (r;z em cm, | entre vértices)", "Geometria", TEXTO, obrigatorio=False),
+    Propriedade("caminho_texto", "Caminho (x;y em cm, | entre pontos)", "Geometria", TEXTO, obrigatorio=False),   # N.2c
+    Propriedade("secao_texto", "Seção (u;v em cm: u à esquerda do caminho, v para cima)", "Geometria", TEXTO,
+                obrigatorio=False),
     Propriedade("angulo_revolucao_graus", "Ângulo de revolução (°)", "Geometria", NUMERO, grandeza="adimensional",
                 minimo=0.0, maximo=360.0, minimo_inclusivo=False, casas=1),
     Propriedade("x", "Inserção x", "Posição", NUMERO, grandeza="comprimento", casas=3),
@@ -87,8 +90,10 @@ CAMPOS_DO_TIPO = {
     "Cone": {"raio", "raio_topo", "altura"},
     "Extrusão": {"altura", "contorno_texto"},
     "Revolução": {"perfil_texto", "angulo_revolucao_graus"},
+    "Varredura": {"caminho_texto", "secao_texto"},
 }
-_GEOMETRIA = set(_NOMES_GEOMETRIA) | {"contorno_texto", "perfil_texto", "angulo_revolucao_graus"}
+_TEXTOS = ("contorno_texto", "perfil_texto", "caminho_texto", "secao_texto")
+_GEOMETRIA = set(_NOMES_GEOMETRIA) | set(_TEXTOS) | {"angulo_revolucao_graus"}
 
 
 def descricao_para(objetos) -> DescricaoObjeto:
@@ -101,7 +106,7 @@ def descricao_para(objetos) -> DescricaoObjeto:
 
 
 ICONES = {"Caixa": "vol_caixa", "Cilindro": "vol_cilindro", "Cone": "vol_cone", "Extrusão": "vol_extrusao",
-          "Revolução": "vol_revolucao"}
+          "Revolução": "vol_revolucao", "Varredura": "vol_extrusao"}   # N.2c: sem comando de clique até o P.1
 
 
 class AtributosVolumetria:
@@ -134,8 +139,8 @@ class AtributosVolumetria:
             return math.degrees(o.angulo_revolucao)
         if chave == "contorno_texto":
             return _texto_dos_pares(o.contorno)
-        if chave == "perfil_texto":
-            return _texto_dos_pares(o.perfil)
+        if chave in ("perfil_texto", "caminho_texto", "secao_texto"):
+            return _texto_dos_pares(getattr(o, chave.removesuffix("_texto")))
         if chave == "atributos_texto":
             return " | ".join(f"{k}={v}" for k, v in o.atributos.items())
         return getattr(o, chave, padrao)
@@ -154,7 +159,7 @@ class AtributosVolumetria:
                 campos["angulo"] = math.radians(float(valor))
             elif chave == "angulo_revolucao_graus":
                 campos["angulo_revolucao"] = math.radians(float(valor))
-            elif chave in ("contorno_texto", "perfil_texto"):
+            elif chave in _TEXTOS:
                 try:
                     campos[chave.removesuffix("_texto")] = pares_do_texto(valor)
                 except ValueError as erro:
@@ -176,7 +181,7 @@ class AtributosVolumetria:
         return campos
 
 
-TIPO_DO_COMANDO = {comando: tipo for tipo, comando in ICONES.items()}     # "vol_caixa" → "Caixa"
+TIPO_DO_COMANDO = {comando: tipo for tipo, comando in ICONES.items() if tipo != "Varredura"}   # "vol_caixa" → "Caixa"
 
 
 def iniciar_no_3d(vistas, comando: str, ativa, ao_pedir) -> int:

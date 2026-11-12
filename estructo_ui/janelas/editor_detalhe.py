@@ -8,9 +8,10 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
-from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-                               QMessageBox, QPushButton, QToolButton, QVBoxLayout)
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QHBoxLayout, QInputDialog, QLabel,
+                               QLineEdit, QMessageBox, QPushButton, QToolButton, QVBoxLayout)
 
+from estructo.desenho import comandos_documento as cd
 from estructo.desenho import detalhes_tipicos as dt
 from estructo.desenho import documento as dd
 from estructo.desenho import ferramentas_documento as fd
@@ -37,7 +38,7 @@ class JanelaEditorDetalhe(QDialog):
         topo.addWidget(QLabel("Nome"))
         self.nome = QLineEdit(detalhe.nome)
         self.nome.setObjectName("nomeDetalheEditado")
-        self.nome.textEdited.connect(lambda _t: self._marcar())
+        self.nome.editingFinished.connect(self._renomear)
         topo.addWidget(self.nome, 1)
         topo.addWidget(QLabel(f"{detalhe.categoria}, escala 1:{detalhe.escala}"))
         topo.addWidget(QLabel("Nível"))
@@ -46,6 +47,23 @@ class JanelaEditorDetalhe(QDialog):
         self.nivel.setToolTip("Nível em que as ferramentas desenham")
         self.nivel.currentIndexChanged.connect(self._trocar_nivel)
         topo.addWidget(self.nivel)
+        # P.2b2: níveis por comando de documento (desfazer)
+        self.ver_nivel = QCheckBox("Visível")
+        self.ver_nivel.setObjectName("nivelVisivel")
+        self.ver_nivel.clicked.connect(lambda v: self._comando_nivel(cd.definir_nivel, visivel=v))
+        self.travar_nivel = QCheckBox("Travado")
+        self.travar_nivel.setObjectName("nivelTravado")
+        self.travar_nivel.clicked.connect(lambda v: self._comando_nivel(cd.definir_nivel, travado=v))
+        topo.addWidget(self.ver_nivel)
+        topo.addWidget(self.travar_nivel)
+        for texto, nome, acao in (("Novo nível", "novoNivel", self.novo_nivel),
+                                  ("Renomear", "renomearNivel", self.renomear_nivel),
+                                  ("Apagar", "apagarNivel", lambda: self._comando_nivel(cd.apagar_nivel)),
+                                  ("Levar ao nível", "levarAoNivel", self.levar_ao_nivel)):
+            b = QPushButton(texto)
+            b.setObjectName(nome)
+            b.clicked.connect(acao)
+            topo.addWidget(b)
         coluna.addLayout(topo)
 
         barra = QHBoxLayout()
@@ -83,6 +101,8 @@ class JanelaEditorDetalhe(QDialog):
         self.vista = VistaDocumento(dd.de_detalhe(detalhe))
         self.vista.setObjectName("vistaEditorDetalhe")
         self.vista.documentoMudou.connect(self._marcar)
+        self.vista.documentoMudou.connect(self._listar_niveis)
+        self.vista.documentoMudou.connect(lambda: self.nome.setText(self.vista.doc.nome))   # desfazer volta o nome
         self.vista.pedidoMudou.connect(self._mostrar_pedido)
         self.vista.comandoRecusado.connect(lambda m: self.mensagem.setText(m))
         coluna.addWidget(self.vista, 1)
@@ -109,8 +129,8 @@ class JanelaEditorDetalhe(QDialog):
         self.vista.enquadrar()
 
     # --- ganchos dos testes --------------------------------------------------------------------------------------
-    def perguntar_texto(self, titulo: str) -> str | None:
-        texto, ok = QInputDialog.getText(self, titulo, "Texto:")
+    def perguntar_texto(self, titulo: str, atual: str = "") -> str | None:
+        texto, ok = QInputDialog.getText(self, titulo, "Texto:", text=atual)
         return texto if ok and texto.strip() else None
 
     def confirmar(self, texto: str) -> bool:
@@ -118,12 +138,22 @@ class JanelaEditorDetalhe(QDialog):
 
     # --- estado ----------------------------------------------------------------------------------------------------
     def _titulo(self) -> None:
-        self.setWindowTitle(f"Editor de detalhe — {self.nome.text() or self.original.nome}"
+        self.setWindowTitle(f"Editor de detalhe — {self.vista.doc.nome}"
                             + (" *" if self.alterado else ""))
 
     def _marcar(self) -> None:
         self.alterado = True
         self._titulo()
+
+    def _renomear(self) -> bool:
+        """O nome entra pelo histórico ao sair do campo (P.2b2); vazio é recusado e o campo volta."""
+        if self.nome.text().strip() == self.vista.doc.nome:
+            return True
+        if not self.vista.comando_documento(cd.renomear_documento, self.nome.text()):
+            self.nome.setText(self.vista.doc.nome)
+            return False
+        self._titulo()
+        return True
 
     def _mostrar_pedido(self, texto: str) -> None:
         nome = self.vista.ferramenta.nome if self.vista.ferramenta is not None else ""
@@ -133,19 +163,52 @@ class JanelaEditorDetalhe(QDialog):
             self.mensagem.clear()
 
     def _listar_niveis(self) -> None:
+        escolhido = self.nivel.currentData()
         self.nivel.blockSignals(True)
         self.nivel.clear()
         for n in self.vista.doc.niveis:
             marcas = ("" if n.visivel else " (escondido)") + (" (travado)" if n.travado else "")
             self.nivel.addItem(f"{n.numero} — {n.nome}{marcas}", n.numero)
-        k = self.nivel.findData(self.vista.nivel_corrente())
+        k = self.nivel.findData(escolhido if self.vista.doc.nivel(escolhido or -1) else self.vista.nivel_corrente())
         self.nivel.setCurrentIndex(max(k, 0))
-        self.vista.nivel_atual = self.nivel.currentData()
         self.nivel.blockSignals(False)
+        self._trocar_nivel(self.nivel.currentIndex())
 
     def _trocar_nivel(self, _k: int) -> None:
-        if self.nivel.currentData() is not None:
-            self.vista.nivel_atual = self.nivel.currentData()
+        """O nível escolhido é o corrente das ferramentas; as caixas mostram se está visível e travado."""
+        numero = self.nivel.currentData()
+        n = self.vista.doc.nivel(numero) if numero is not None else None
+        if n is None:
+            return
+        self.vista.nivel_atual = numero
+        self.ver_nivel.setChecked(n.visivel)
+        self.travar_nivel.setChecked(n.travado)
+
+    def _comando_nivel(self, planejar, *args, **kwargs) -> bool:
+        numero = self.nivel.currentData()
+        if numero is None:
+            return False
+        feito = self.vista.comando_documento(planejar, numero, *args, **kwargs)
+        if not feito:
+            self._trocar_nivel(self.nivel.currentIndex())        # recusado: as caixas voltam ao estado do nível
+        return feito
+
+    def novo_nivel(self) -> bool:
+        nome = self.perguntar_texto("Nome do nível novo")
+        if nome is None or not self.vista.comando_documento(cd.criar_nivel, nome):
+            return False
+        self.nivel.setCurrentIndex(self.nivel.count() - 1)        # o novo vira o corrente
+        return True
+
+    def renomear_nivel(self) -> bool:
+        n = self.vista.doc.nivel(self.nivel.currentData() if self.nivel.currentData() is not None else -1)
+        nome = self.perguntar_texto("Renomear nível", n.nome) if n is not None else None
+        return nome is not None and self._comando_nivel(cd.renomear_nivel, nome)
+
+    def levar_ao_nivel(self) -> bool:
+        """A seleção vai para o nível escolhido (comando Levar ao nível, com desfazer)."""
+        numero = self.nivel.currentData()
+        return numero is not None and self.vista.comando(cd.trocar_nivel, numero)
 
     # --- ações -----------------------------------------------------------------------------------------------------
     def usar(self, nome: str) -> bool:
@@ -170,7 +233,9 @@ class JanelaEditorDetalhe(QDialog):
         Falhou a gravação: a biblioteca volta como estava."""
         self.vista.ativar_selecionar()
         doc = self.vista.doc
-        doc.nome = self.nome.text().strip()
+        if not self._renomear():                                  # o nome ainda no campo (P.2b2)
+            self.mensagem.setText(f"Não foi possível salvar: {self.mensagem.text()}")
+            return False
         try:
             novo = dd.para_detalhe(doc, self.original.categoria, self.original.descricao)
         except dd.DocumentoInvalido as erro:

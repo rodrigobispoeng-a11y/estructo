@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.2b2 Níveis e nome do desenho por comando
+- `comandos_documento`: a diferença ganha `propriedades` (campo do documento, antes, depois) para "niveis" e "nome";
+  novos `criar_nivel` (sem número, o maior mais 1), `renomear_nivel`, `definir_nivel` (visível, travado),
+  `apagar_nivel` (só vazio e nunca o último) e `renomear_documento`. O histórico volta também os campos quando a ação
+  falha e, com campo do documento mudado, confere todos os objetos.
+- `VistaDocumento.comando_documento`; mudança de nível redesenha tudo. Editor: Visível, Travado, Novo nível,
+  Renomear, Apagar e Levar ao nível; o nome entra pelo histórico ao sair do campo (o desfazer volta o nome).
+- Testes: três em `test_comandos_documento.py` (criar e desfazer, recusas, nome e volta quando falha) e um em
+  `test_editor_detalhe.py` (níveis pela tela, gravação na biblioteca e nome desfeito).
+
 ## 12/11/2026 — P.2b Editor de detalhe típico
 - `estructo_ui/janelas/editor_detalhe.py` (novo): `JanelaEditorDetalhe` abre o detalhe no `VistaDocumento` com a barra
   de ferramentas da P.2a, o nível corrente, a barra de comando com a dica, Desfazer, Refazer e Enquadrar; Salvar grava

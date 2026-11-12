@@ -58,16 +58,19 @@ class DiferencaDocumento:
     criados: tuple[EntradaDocumento, ...] = ()
     alterados: tuple[EntradaDocumento, ...] = ()
     apagados: tuple[EntradaDocumento, ...] = ()
+    # P.2b2: campos do próprio documento, (campo, antes, depois), com cópias independentes: "niveis" e "nome"
+    propriedades: tuple = field(default=(), compare=False)
 
     @property
     def vazia(self) -> bool:
-        return not (self.criados or self.alterados or self.apagados)
+        return not (self.criados or self.alterados or self.apagados or self.propriedades)
 
     def inversa(self) -> DiferencaDocumento:
         return DiferencaDocumento(f"Desfazer {self.descricao}".strip(), self.documento_id, criados=self.apagados,
                                   alterados=tuple(EntradaDocumento(e.id, antes=e.depois, depois=e.antes)
                                                   for e in self.alterados),
-                                  apagados=self.criados)
+                                  apagados=self.criados,
+                                  propriedades=tuple((c, depois, antes) for c, antes, depois in self.propriedades))
 
 
 # --- aplicar ----------------------------------------------------------------------------------------------------------
@@ -90,6 +93,13 @@ def aplicar(doc: dd.DocumentoDesenho, dif: DiferencaDocumento) -> None:
     for e in sorted(dif.criados, key=lambda x: x.indice):
         k = e.indice if 0 <= e.indice <= len(doc.objetos) else len(doc.objetos)
         doc.objetos.insert(k, copy.deepcopy(e.objeto))      # a lista nunca guarda o objeto da diferença
+    for campo, _antes, depois in dif.propriedades:
+        if campo not in CAMPOS_DOCUMENTO:
+            raise ComandoRecusado(f"campo {campo} do desenho não se muda por comando")
+        setattr(doc, campo, copy.deepcopy(depois))
+
+
+CAMPOS_DOCUMENTO = ("niveis", "nome")
 
 
 def reverter(doc: dd.DocumentoDesenho, dif: DiferencaDocumento) -> None:
@@ -319,6 +329,78 @@ def trocar_nivel(doc: dd.DocumentoDesenho, ids: Iterable[str], nivel: int) -> Di
     return _alterar(doc, f"Levar ao nível {nivel}:", _escolhidos(doc, ids), trocar)
 
 
+# --- níveis e nome (P.2b2) ------------------------------------------------------------------------------------------
+def _niveis(doc: dd.DocumentoDesenho, descricao: str, mudar) -> DiferencaDocumento:
+    antes = copy.deepcopy(doc.niveis)
+    depois = copy.deepcopy(doc.niveis)
+    mudar(depois)
+    return DiferencaDocumento(descricao, doc.id, propriedades=(("niveis", antes, depois),))
+
+
+def _existente(doc: dd.DocumentoDesenho, numero: int) -> dd.NivelDesenho:
+    n = doc.nivel(numero)
+    if n is None:
+        raise ComandoRecusado(f"o nível {numero} não existe")
+    return n
+
+
+def _nome_ok(nome) -> str:
+    if not isinstance(nome, str) or not nome.strip():
+        raise ComandoRecusado("o nome não pode ficar vazio")
+    return nome.strip()
+
+
+def criar_nivel(doc: dd.DocumentoDesenho, nome: str, numero: int | None = None) -> DiferencaDocumento:
+    """Nível novo no fim da lista; sem número, o maior que existe mais 1."""
+    nome = _nome_ok(nome)
+    if numero is None:
+        numero = max((n.numero for n in doc.niveis), default=0) + 1
+    if not (isinstance(numero, int) and dd.NIVEL_MIN <= numero <= dd.NIVEL_MAX):
+        raise ComandoRecusado(f"o número do nível vai de {dd.NIVEL_MIN} a {dd.NIVEL_MAX} ({numero})")
+    if doc.nivel(numero) is not None:
+        raise ComandoRecusado(f"o nível {numero} já existe")
+    return _niveis(doc, f"Criar o nível {numero}", lambda ns: ns.append(dd.NivelDesenho(numero, nome)))
+
+
+def renomear_nivel(doc: dd.DocumentoDesenho, numero: int, nome: str) -> DiferencaDocumento:
+    nome = _nome_ok(nome)
+    _existente(doc, numero)
+
+    def mudar(ns):
+        next(n for n in ns if n.numero == numero).nome = nome
+    return _niveis(doc, f"Renomear o nível {numero}", mudar)
+
+
+def definir_nivel(doc: dd.DocumentoDesenho, numero: int, visivel: bool | None = None,
+                  travado: bool | None = None) -> DiferencaDocumento:
+    """Liga ou esconde, trava ou destrava (None = não muda)."""
+    _existente(doc, numero)
+
+    def mudar(ns):
+        n = next(n for n in ns if n.numero == numero)
+        if visivel is not None:
+            n.visivel = bool(visivel)
+        if travado is not None:
+            n.travado = bool(travado)
+    return _niveis(doc, f"Nível {numero}", mudar)
+
+
+def apagar_nivel(doc: dd.DocumentoDesenho, numero: int) -> DiferencaDocumento:
+    """Só o nível vazio, e nunca o último (hipótese conservadora: não apaga nem move objetos junto)."""
+    _existente(doc, numero)
+    if len(doc.niveis) == 1:
+        raise ComandoRecusado("o desenho precisa de ao menos um nível: o último não se apaga")
+    usados = sum(1 for o in doc.objetos if o.nivel == numero)
+    if usados:
+        raise ComandoRecusado(f"o nível {numero} tem {usados} objeto(s): leve-os a outro nível antes")
+    return _niveis(doc, f"Apagar o nível {numero}", lambda ns: ns.remove(next(n for n in ns if n.numero == numero)))
+
+
+def renomear_documento(doc: dd.DocumentoDesenho, nome: str) -> DiferencaDocumento:
+    nome = _nome_ok(nome)
+    return DiferencaDocumento("Renomear o desenho", doc.id, propriedades=(("nome", doc.nome, nome),))
+
+
 # --- histórico ------------------------------------------------------------------------------------------------------
 class HistoricoDocumento:
     """Executa diferenças no documento com validação e volta, e guarda as pilhas de desfazer e refazer (Ctrl+Z e
@@ -332,15 +414,20 @@ class HistoricoDocumento:
     def _aplicar_validando(self, dif: DiferencaDocumento) -> None:
         """Aplica; se a aplicação falha no meio ou o documento fica inválido, volta à lista de antes."""
         objetos = list(self.doc.objetos)
+        campos = {c: getattr(self.doc, c) for c, _a, _d in dif.propriedades if hasattr(self.doc, c)}
         try:
             aplicar(self.doc, dif)
             # só os objetos que a ação criou ou alterou (os outros não mudaram); o documento inteiro se confere ao
-            # gravar (`para_dict`). P.1e3: com 16 mil traços a validação completa levava ~40 ms por edição
-            erros = dd.validar(self.doc, objetos=[e.id for e in (*dif.criados, *dif.alterados)])
+            # gravar (`para_dict`). P.1e3: com 16 mil traços a validação completa levava ~40 ms por edição. Mudou o
+            # documento (níveis, P.2b2): confere todos os objetos
+            ids = None if dif.propriedades else [e.id for e in (*dif.criados, *dif.alterados)]
+            erros = dd.validar(self.doc, objetos=ids)
             if erros:
                 raise ComandoRecusado("; ".join(erros))
         except BaseException:
             self.doc.objetos[:] = objetos
+            for c, v in campos.items():
+                setattr(self.doc, c, v)
             raise
 
     def executar(self, dif: DiferencaDocumento) -> bool:

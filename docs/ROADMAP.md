@@ -401,7 +401,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     cliques com snap; prévia elástica, U tira o ponto, Enter ou botão direito concluem, Esc cancela, volta ao Selecionar
   - [x] P.2b Janela do editor de detalhe: abre um detalhe da biblioteca no documento, barra de ferramentas, níveis e
     nível corrente, barra de comando com a dica; salvar de volta na biblioteca (com desfazer até salvar)
-  - [ ] P.2b2 Criar, renomear e apagar níveis no editor por comando de domínio com desfazer (D-137)
+  - [x] P.2b2 Criar, renomear e apagar níveis no editor por comando de domínio com desfazer (D-137)
   - [ ] P.2c Redefinir os detalhes já inseridos no projeto pelo comando de domínio (opcional, com prévia e desfazer)
   - [ ] P.2d Separar uma folha DXF inteira em vários detalhes (agrupamento por proximidade, com prévia e nomes)
 - [ ] P.3 Ferro inteligente (domínio com oráculo de comprimento e massa pela NBR 7480/6118): tipos reto, genérico,

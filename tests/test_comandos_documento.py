@@ -308,3 +308,65 @@ def test_criado_e_apagado_nao_compartilham_o_objeto_com_a_diferenca():
     hist.refazer()
     hist.desfazer()
     assert _obj(doc, "C").primitiva.raio == 0.5
+
+
+# --- P.2b2: níveis e nome do documento pelo histórico ----------------------------------------------------------------
+def _doc_niveis():
+    return dd.DocumentoDesenho(nome="Furo", niveis=[dd.NivelDesenho(1, "Geral"), dd.NivelDesenho(4, "Cotas")],
+                               objetos=[dd.ObjetoDesenho(4, Primitiva("Linha", [(0, 0), (1, 0)]), id="L")])
+
+
+def test_criar_renomear_e_definir_nivel_com_desfazer():
+    doc = _doc_niveis()
+    h = cd.HistoricoDocumento(doc)
+    assert h.executar(cd.criar_nivel(doc, "Ferros"))                     # número livre seguinte: 4 + 1 = 5
+    assert [(n.numero, n.nome) for n in doc.niveis] == [(1, "Geral"), (4, "Cotas"), (5, "Ferros")]
+    h.executar(cd.criar_nivel(doc, "Eixos", numero=2))
+    h.executar(cd.renomear_nivel(doc, 4, "Cotas e textos"))
+    h.executar(cd.definir_nivel(doc, 4, visivel=False))
+    assert doc.nivel(4).nome == "Cotas e textos" and not doc.nivel(4).visivel
+    h.executar(cd.definir_nivel(doc, 5, travado=True))
+    assert doc.nivel(5).travado
+    for _ in range(5):
+        h.desfazer()
+    assert [(n.numero, n.nome, n.visivel, n.travado) for n in doc.niveis] == [
+        (1, "Geral", True, False), (4, "Cotas", True, False)]
+    h.refazer()
+    assert doc.nivel(5).nome == "Ferros"
+
+
+def test_niveis_recusados():
+    doc = _doc_niveis()
+    with pytest.raises(cd.ComandoRecusado, match="já existe"):
+        cd.criar_nivel(doc, "X", numero=4)
+    with pytest.raises(cd.ComandoRecusado, match="nome"):
+        cd.criar_nivel(doc, "  ")
+    with pytest.raises(cd.ComandoRecusado, match="não existe"):
+        cd.renomear_nivel(doc, 9, "Y")
+    with pytest.raises(cd.ComandoRecusado, match="objeto"):
+        cd.apagar_nivel(doc, 4)                                           # tem a linha L
+    doc.niveis.append(dd.NivelDesenho(255, "Último"))
+    with pytest.raises(cd.ComandoRecusado, match="255"):
+        cd.criar_nivel(doc, "Sem número")                                 # 255 + 1 passa do limite
+    h = cd.HistoricoDocumento(doc)
+    h.executar(cd.apagar_nivel(doc, 255))
+    assert doc.nivel(255) is None
+    with pytest.raises(cd.ComandoRecusado, match="último"):
+        h.executar(cd.apagar_nivel(dd.DocumentoDesenho(), 1))
+
+
+def test_renomear_documento_com_desfazer_e_historico_volta_tudo_quando_falha():
+    doc = _doc_niveis()
+    h = cd.HistoricoDocumento(doc)
+    h.executar(cd.renomear_documento(doc, "Furo revisado"))
+    assert doc.nome == "Furo revisado"
+    h.desfazer()
+    assert doc.nome == "Furo"
+    with pytest.raises(cd.ComandoRecusado, match="nome"):
+        cd.renomear_documento(doc, " ")
+    # diferença montada à mão que tira o nível em uso: o histórico confere o documento inteiro e volta tudo
+    ruim = cd.DiferencaDocumento("x", doc.id, propriedades=(("niveis", copy.deepcopy(doc.niveis),
+                                                              [dd.NivelDesenho(1, "Geral")]),))
+    with pytest.raises(cd.ComandoRecusado, match="não existe"):
+        h.executar(ruim)
+    assert [n.numero for n in doc.niveis] == [1, 4]

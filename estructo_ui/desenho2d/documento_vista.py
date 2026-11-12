@@ -358,9 +358,25 @@ class VistaDocumento(VistaDesenho2D):
             if criados:
                 tocados |= set(self.selecionados)
                 self.selecionados = criados
-            self._atualizar(tocados)
+            self._refazer_desenho(dif, tocados)
             self.documentoMudou.emit()
         return feito
+
+    def _refazer_desenho(self, dif: cd.DiferencaDocumento, tocados: set) -> None:
+        """Só os objetos tocados; mudou o próprio documento (níveis, P.2b2), o desenho inteiro."""
+        if dif.propriedades:
+            self.redesenhar()
+        else:
+            self._atualizar(tocados)
+
+    def comando_documento(self, planejar, *args, **kwargs) -> bool:
+        """P.2b2: um comando sobre o próprio documento (níveis, nome), `planejar(doc, *args)`, com desfazer."""
+        try:
+            dif = planejar(self.doc, *args, **kwargs)
+        except cd.ComandoRecusado as erro:
+            self.comandoRecusado.emit(str(erro))
+            return False
+        return self.executar(dif)
 
     def comando(self, planejar, *args, **kwargs) -> bool:
         """Planeja um comando de `comandos_documento` sobre a seleção (`planejar(doc, ids, *args)`) e executa."""
@@ -385,7 +401,7 @@ class VistaDocumento(VistaDesenho2D):
             return False
         if dif is None:
             return False
-        self._atualizar(_ids_da_diferenca(dif))
+        self._refazer_desenho(dif, _ids_da_diferenca(dif))
         self.documentoMudou.emit()
         return True
 

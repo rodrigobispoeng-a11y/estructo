@@ -67,3 +67,29 @@ def test_janela_da_biblioteca_abre_o_editor_e_mostra_o_salvo(qtbot, tmp_path):
     assert j.editar()
     assert j.detalhe_atual().nome == "Gancho 2" and "editado" in j.mensagem.text()
     assert j.botao_editar.isEnabled()
+
+
+def test_niveis_no_editor_com_desfazer_e_gravados(qtbot, tmp_path):
+    """P.2b2: criar, renomear, esconder e levar ao nível pelo histórico; os níveis vão para a biblioteca (D-137)."""
+    j, ed = _editor(qtbot, tmp_path)
+    ed.perguntar_texto = lambda titulo, atual="": "Ferros"
+    assert ed.novo_nivel()
+    assert ed.nivel.currentData() == 2 and ed.vista.nivel_atual == 2
+    linha = ed.vista.doc.objetos[0].id
+    ed.vista.selecionar([linha])
+    assert ed.levar_ao_nivel() and ed.vista.doc.objetos[0].nivel == 2
+    ed.perguntar_texto = lambda titulo, atual="": "Ferros N1"
+    assert ed.renomear_nivel() and ed.vista.doc.nivel(2).nome == "Ferros N1"
+    ed.ver_nivel.click()                                             # esconde o nível 2
+    assert not ed.vista.doc.nivel(2).visivel and linha not in ed.vista.itens
+    ed.vista.desfazer()
+    assert ed.vista.doc.nivel(2).visivel and linha in ed.vista.itens and ed.ver_nivel.isChecked()
+    ed.nivel.setCurrentIndex(ed.nivel.findData(2))
+    assert not ed._comando_nivel(cd.apagar_nivel) and "objeto" in ed.mensagem.text()
+    assert ed.salvar()
+    d = next(x for x in dt.abrir(j.caminho).detalhes if x.nome == "Gancho")
+    assert d.niveis == [[1, "Geral"], [2, "Ferros N1"]] and d.nivel_objetos == [2, 1, 1, 1]
+    ed.nome.setText("Gancho B")
+    assert ed.salvar()
+    ed.vista.desfazer()                                              # o nome também se desfaz (fica alterado)
+    assert ed.vista.doc.nome == "Gancho" and ed.nome.text() == "Gancho" and ed.alterado

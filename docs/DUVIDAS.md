@@ -21,9 +21,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   depois anotações). Vazios = tudo no nível 1 "Geral", que é como os detalhes antigos abrem. Visível e travado não vão
   para a biblioteca (são estado do editor). Na inserção na planta o nível ainda não muda a pena: o detalhe inserido
   continua com a camada da planta. Revisar quando a inserção usar as penas do detalhe.
-- Pendente: criar, renomear e apagar níveis no editor, por comando de domínio com desfazer (o histórico do documento
-  só cobre objetos); por ora o editor usa os níveis que o detalhe já tem. O nome do detalhe também muda fora do
-  histórico (no Salvar); entra no mesmo comando de documento.
+- Níveis e nome no editor (P.2b2): criar, renomear, esconder, travar e apagar níveis e renomear o desenho são
+  comandos do documento com desfazer (`criar_nivel`, `renomear_nivel`, `definir_nivel`, `apagar_nivel`,
+  `renomear_documento`). Hipótese conservadora: só se apaga nível vazio, e nunca o último.
 - Limite conhecido: a biblioteca guarda as primitivas antes das anotações, então a ordem de desenho entre uma linha e
   um texto não se mantém depois de salvar (vem da P.1a).
 - Estado: aberta (hipótese adotada).

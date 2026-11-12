@@ -182,6 +182,24 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
 
+## 12/11/2026 — U.4 Relação momento-curvatura e rigidez secante
+- `estructo/concreto/secao/momento_curvatura.py`: ponto com curvatura dada para N e direção de momento β (Newton em
+  ε0 e na direção α do vetor curvatura, que só coincide com β em seção simétrica); curva M × 1/r até a curvatura
+  última (εcu no concreto ou −10‰ no aço); rigidez secante pela 15.3.1 e Figura 15.1: curva de 2ª ordem com
+  N = NRd/γf3, ponto B em M = MRd/γf3 (MRd do ELU em NRd), (EI)sec = (MRd/γf3)/(1/r)B e κsec = (EI)sec/(Ac·h²·fcd).
+- Revisão: a 1ª rodada REPROVOU (a curvatura última ignorava o pivô C e passava do ELU no domínio 5, até 3,6×);
+  corrigido em `_excesso` (εc2 a (1 − εc2/εcu)·h da borda, na direção do gradiente) e testado; 2ª rodada APROVADO.
+- Testes (`tests/test_momento_curvatura.py`, 9): parábola integrada à mão no retângulo todo comprimido; pontos da
+  curva e curvatura última nos pivôs A, B e C (domínio 5 com N e M integrados por quad em y) contra equilíbrio escalar com o bloco parábola-retângulo fechado; EIsec e κ com MRd e o
+  ponto B achados só pela conta à mão; simetria no quadrado e flexão oblíqua em L (momento na direção pedida).
+- Captura de resultado: `/mnt/project-files/estructo/pilares/capturas/U4-momento-curvatura.png` (provisória,
+  matplotlib fora do repositório).
+- Pendências: seção assimétrica com momento já em curvatura nula (N fora do centroide) não satisfaz a direção do
+  momento para curvaturas pequenas (a curva para no primeiro ponto sem equilíbrio); o pico 1,10 fcd literal da
+  Figura 15.1 contra o 1,10·0,85·ηc·fcd adotado segue na D-223; comparação informativa com o Kimura (Ex. 10 a 13);
+  em 1/r = 0 não há solução para N entre N(εc2 uniforme) e o pico real (aço CA-50 com εyd > εc2); κ em flexão
+  oblíqua usa h projetado na direção β (ambíguo em seção assimétrica, registrar com a D-222).
+
 ## 12/11/2026 — U.3 ELU e equilíbrio da seção
 - `estructo/concreto/secao/elu.py`: planos de ruína pelos pivôs A, B e C (17.2.2, εc2 e εcu da 8.2.10.1, 10‰ no aço)
   num parâmetro contínuo t ∈ [0, 3] por direção θ; domínios 1, 2, 3, 4, 4a e 5; superfície de interação (malha

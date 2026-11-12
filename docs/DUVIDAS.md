@@ -199,7 +199,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - Data: 12/11/2026. Item: U.5 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Pela 11.3.3.4.3, comparar o momento de 1ª ordem com o mínimo por direção e, na seção retangular, usar a envoltória elíptica; na leitura conservadora, quando o mínimo governa, αb = 1. O critério do TQS que altera MB fica como opção de paridade.
-- Estado: Aberta (hipótese conservadora).
+- U.5 (12/11): o caso d) da 15.8.2 ("momentos menores que o mínimo") admite duas leituras. (1) Basta um extremo
+  abaixo do mínimo, inclusive M_B, para αb = 1: é a mais conservadora (menor λ1) e é o padrão do código.
+  (2) Só quando o maior extremo, M_A, fica abaixo do mínimo (leitura usual da literatura): opção `maior_extremo`.
+  Exemplo do teste: pilar 20 × 50, Nd = 1000 kN, M = 25 e −10 kN·m, mínimo 21: a leitura (1) dá λ1 = 35 e exige
+  2ª ordem (λ = 48,5); a (2) dá λ1 = 60,4 e dispensa. A opção do TQS "M1d,mín altera MB" não foi implementada.
+  Impacto da leitura (1): todo pilar com um extremo de momento pequeno (base quase articulada, M_B ≈ 0) recebe
+  αb = 1, e o caso a) quase não se aplica.
+- Estado: Aberta (hipótese conservadora); pergunta ao Eng. Rodrigo: qual leitura do caso d) vira o padrão.
 
 ## D-226 — Seções de verificação do lance (aberta, 12/11/2026, U.9)
 

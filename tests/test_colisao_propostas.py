@@ -118,3 +118,28 @@ def test_sessao_recusar_filtrar_e_lote_explicito():
     # sobra só o alerta leve do envolvente (30 − 5,75 = 24,25 mm < 25)
     assert len(feitas) == 1 and [(i.classe, i.severidade) for i, _ in s.pendentes()] == [("C3", "leve")]
     assert [b.id for b in s.barras if b.pontos[0][1] == pytest.approx(0.030)] == ["C"]
+
+
+def test_encurtar_que_nao_cabe_a_dobra_vira_sem_proposta():
+    # revisão do P.4d: perna de 8 cm subindo até z = 0,52 (2 cm fora do topo). Encurtar até 0,5 − 0,025 − 0,00575
+    # → corte de 51 mm deixa a perna com 29 mm, menos que a tangente da dobra r·tan 45° = 30 mm: sem proposta
+    b = b3.Barra3D(id="L", pontos=((0.1, 0.1, 0.44), (3.9, 0.1, 0.44), (3.9, 0.1, 0.52)), bitola=10.0)
+    s = pr.SessaoColisao([b], [VIGA])
+    (item, prop) = [x for x in s.pendentes() if x[0].classe == "C5"][0]
+    assert prop.codigo == "nenhuma" and "curto" in prop.descricao
+    assert not any(i.classe == "C3" for i, _ in s.pendentes())          # o C3 da mesma barra espera o C5
+    assert s.aceitar([0]) == [] and s.historico == []
+
+
+def test_c1_do_mesmo_par_fora_do_pilar_continua_visivel():
+    # revisão do P.4d: a barra Z (de outra viga, sem pilar) cruza X0 e X1 em x = −1,0, longe do pilar: esses C1 não
+    # são do nó e ficam na lista; recusado o nó, os 4 C1 do pilar voltam (6 no total)
+    vx = [_reta(f"X{i}", (-1.9, y, 0.45), (0.27, y, 0.45), 12.5, "VX") for i, y in enumerate((0.10, 0.20))]
+    vy = [_reta(f"Y{i}", (x, 2.2, 0.45), (x, 0.03, 0.45), 10.0, "VY") for i, x in enumerate((0.10, 0.20))]
+    perdida = _reta("Z", (-1.0, -0.2, 0.45), (-1.0, 0.4, 0.45), 10.0, "VZ")
+    s = pr.SessaoColisao(vx + vy + [perdida], [PILAR, VX, VY])
+    c1 = [i for i, _ in s.pendentes() if getattr(i, "classe", None) == "C1"]
+    assert [tuple(i.ids) for i in c1] == [("X0", "Z"), ("X1", "Z")]
+    s.recusar(next(k for k, (i, _) in enumerate(s.pendentes()) if isinstance(i, oc.NoVigaPilar)))
+    s.verificar()
+    assert len([i for i, _ in s.pendentes() if getattr(i, "classe", None) == "C1"]) == 6

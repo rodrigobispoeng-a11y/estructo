@@ -32,6 +32,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   - Barra sem `elemento` fica fora do nó. Ela ainda aparece no C1.
   - Viga sem hospedeiro de mesmo id tem altura 0, e a prioridade passa a depender só da descida.
   - O C4 não conta a abertura entre a barra da ponta e o estribo ou a fôrma.
+  - No menu (P.4d), o C1 é um por par de barras, no pior ponto. Se esse ponto está dentro do pilar de um nó, o C1 fica
+    atrás do nó, e uma segunda interpenetração do mesmo par fora do pilar só aparece depois de resolvido o nó.
 - Estado: aberta.
 
 ---

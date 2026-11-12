@@ -85,7 +85,18 @@ def _encurtar(b: b3.Barra3D, hospedeiros):
 
 
 def propor(item, barras, hospedeiros=()) -> Proposta:
-    """Proposta para uma Ocorrencia ou um NoVigaPilar."""
+    """Proposta para uma Ocorrencia ou um NoVigaPilar. A barra proposta tem de formar curva (retos que cabem as
+    dobras); se não formar, a proposta vira "nenhuma" com o motivo."""
+    p = _propor(item, barras, hospedeiros)
+    for _, depois in p.mudancas:
+        try:
+            b3.curva(depois)
+        except ValueError as erro:
+            return Proposta("nenhuma", f"{p.descricao} Não aplicável: {erro}; resolver no desenho da barra.")
+    return p
+
+
+def _propor(item, barras, hospedeiros=()) -> Proposta:
     por_id = {b.id: b for b in barras}
     if isinstance(item, oc.NoVigaPilar):
         desce = mm_acima(item.descida[item.por_baixo])
@@ -148,9 +159,20 @@ class SessaoColisao:
     def verificar(self) -> list:
         lista = oc.verificar(self.barras, self.hospedeiros, self.contatos)
         nos = oc.nos_viga_pilar(self.barras, self.hospedeiros) if self.hospedeiros else []
-        # o nó explica os C1 dos seus cruzamentos: mostra o nó e esconde esses C1
-        nos_pares = {tuple(sorted(p)) for n in nos for p in n.cruzamentos}
-        lista = [o for o in lista if not (o.classe == "C1" and tuple(o.ids) in nos_pares)]
+        # o nó explica os C1 dos seus cruzamentos dentro do pilar: mostra o nó e esconde só esses C1 (se o nó não foi
+        # recusado). C3 de barra que já tem C5 sai: a proposta do C5 (encurtar) vem primeiro; a nova verificação
+        # mostra o que sobrar.
+        hosp = {h.id: h for h in self.hospedeiros}
+        escondidos = set()
+        for n in nos:
+            if _chave(n) in self.recusados:
+                continue
+            pares = {tuple(sorted(p)) for p in n.cruzamentos}
+            for o in lista:
+                if o.classe == "C1" and tuple(o.ids) in pares and hosp[n.pilar].contem(o.ponto, folga=1e-6):
+                    escondidos.add(id(o))
+        com_c5 = {o.mover for o in lista if o.classe == "C5"}
+        lista = [o for o in lista if id(o) not in escondidos and not (o.classe == "C3" and o.mover in com_c5)]
         self.itens = [(n, propor(n, self.barras, self.hospedeiros)) for n in nos] + \
                      [(o, propor(o, self.barras, self.hospedeiros)) for o in lista]
         return self.itens
@@ -174,18 +196,26 @@ class SessaoColisao:
         """Aplica as propostas dos itens pendentes de índices dados (lista explícita), verifica de novo."""
         pend = self.pendentes()
         escolhidas = [pend[i][1] for i in indices]
-        feitas = []
+        feitas, novas = [], list(self.barras)
         for p in escolhidas:
             if not p.mudancas:
                 continue
-            atuais = {b.id: b for b in self.barras}
+            atuais = {b.id: b for b in novas}
             if any(atuais[a.id] != a for a, _ in p.mudancas):
                 continue                      # outra proposta do mesmo lote já mexeu nessa barra
-            self.barras = aplicar(self.barras, p)
+            novas = aplicar(novas, p)
             feitas.append(p)
-        if feitas:
-            self.historico.append(feitas)
-        self.verificar()
+        if not feitas:
+            return []
+        antigas = self.barras
+        self.barras = novas
+        try:
+            self.verificar()
+        except ValueError:                    # atômico: nada muda se o lote não verifica
+            self.barras = antigas
+            self.verificar()
+            raise
+        self.historico.append(feitas)
         return feitas
 
     def recusar(self, indice: int) -> None:

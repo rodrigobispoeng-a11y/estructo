@@ -192,8 +192,10 @@ class VistaDocumento(VistaDesenho2D):
             caneta = self.caneta_do_nivel(o.nivel, QColor(COR_TRAVADO))
         else:
             caneta = self.caneta_do_nivel(o.nivel)
-        if o.primitiva is not None or o.ferro is not None:
-            item = QGraphicsPathItem(caminho_da_primitiva(dd.geometria(o)))
+        if o.ferro is not None:
+            item = self._item_do_ferro(o.ferro, QColor(caneta.color()))
+        elif o.primitiva is not None:
+            item = QGraphicsPathItem(caminho_da_primitiva(o.primitiva))
             self.cena.addItem(item)
         else:                                    # P.1e1: o mesmo desenho das anotações da planta (núcleo)
             _dono, partes = self.desenhar_anotacao(o.anotacao, QColor(caneta.color()))
@@ -208,6 +210,34 @@ class VistaDocumento(VistaDesenho2D):
         c = caixa_do_snap(o)
         if c is not None:
             self.indice.inserir(o.id, c)
+        return item
+
+    def _item_do_ferro(self, ferro, cor: QColor) -> QGraphicsPathItem:
+        """P.3d2: o ferro desenhado (`ferro_desenho.representacao`): eixo com as dobras no raio do pino, faixa com os
+        marcadores e os textos em Romans, centrados no ponto, como filhos do traço (a seleção pega o conjunto)."""
+        from PySide6.QtGui import QFont, QTransform
+        from PySide6.QtWidgets import QGraphicsSimpleTextItem
+        from estructo.desenho.ferro_desenho import representacao
+        from estructo.modelo.elementos import fonte_na_tela
+        rep = representacao(ferro, self.escala_vista)
+        caminho = QPainterPath()
+        for p in (*rep.eixo, *rep.faixa):
+            caminho_da_primitiva(p, caminho)
+        item = QGraphicsPathItem(caminho)
+        self.cena.addItem(item)
+        for t in rep.textos:
+            familia, negrito = fonte_na_tela(t.fonte)
+            fonte = QFont(familia)
+            fonte.setPointSizeF(10.0)
+            fonte.setBold(negrito)
+            txt = QGraphicsSimpleTextItem(t.texto, item)
+            txt.setFont(fonte)
+            txt.setBrush(cor)
+            r = txt.boundingRect()
+            txt.setTransform(QTransform().rotate(-math.degrees(t.angulo)).translate(-r.width() / 2, -r.height()))
+            self._anotacao(txt, t.altura_texto, fonte)
+            txt.setPos(*t.pontos[0])
+            txt.setData(1, DADO_OBJETO)
         return item
 
     def _niveis(self) -> tuple[set, set, set]:

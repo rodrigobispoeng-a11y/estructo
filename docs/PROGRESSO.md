@@ -6,6 +6,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.3d2 Desenho do ferro
+- `ferro_desenho.py`: `eixo_desenhado` (cada dobra vira o arco de raio no eixo tangente aos dois trechos, como na
+  P.3a), `texto_chamada` ("[qtd] N<marca> ø <bitola> C=<cm>", comprimento pela convenção da D-139) e `representacao`
+  (eixo, faixa com linha e marcadores de 0,75 mm de papel, texto da faixa em 1,7 mm e chamada em 2,0 mm, os dois em
+  Romans, ao longo do traço e virados para leitura, a 1 mm acima dele).
+- `documento_vista.py`: o ferro é desenhado pela representação, com os textos centrados no ponto como filhos do
+  traço. `detalhes_tipicos.expandir`: o ferro inserido na planta aparece com as dobras e a faixa (sem os textos).
+- Testes: `test_ferro_representacao.py` (arco da dobra à esquerda e à direita com centro e ângulos à mão, estribo
+  fechado com o comprimento da P.3a, trecho sem dobra, faixa e textos, chamada com quantidade), o detalhe inserido
+  em `test_ferro_documento.py` e o item da vista em `test_vista_documento.py`. Captura:
+  `docs/capturas/P3d2-ferro-desenhado.png` (barra com ganchos, estribo com faixa e grampo).
+- Revisão aprovada; corrigidos: a chamada vai para o lado de fora do ferro (oposto ao centro dos vértices; a
+  expectativa do teste da barra em L mudou com a regra, não com o código), trecho curto para as dobras não desenha
+  reta invertida, comprimento com meio centímetro arredonda para cima. Para a lista: textos do ferro no detalhe
+  inserido (P.3g); a âncora centro-baixo dos textos do ferro precisa de tratamento na exportação DXF (F.5); posição
+  da chamada editável (P.3d4).
+
 ## 12/11/2026 — P.3d1 Ferro como objeto do documento e do detalhe típico
 - P.3d quebrado em P.3d1–P.3d4 no ROADMAP.
 - `estructo/desenho/ferro_desenho.py` (novo, sem Qt): `Ferro` (eixo, bitola, aço, uso, fechada, pino, marca,

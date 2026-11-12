@@ -350,3 +350,19 @@ def test_ferro_aparece_pelo_eixo_com_snap_grips_e_mover(qtbot):
     assert doc.objetos[0].ferro.pontos[0] == (1.0, 0.0)
     v.desfazer()
     assert doc.objetos[0].ferro.pontos[0] == (0.0, 0.0)
+
+
+def test_ferro_desenhado_com_dobra_faixa_e_textos(qtbot):
+    # P.3d2: o item do ferro tem o traço do eixo com o arco e a faixa, e os dois textos (faixa e chamada) como filhos
+    from PySide6.QtWidgets import QGraphicsSimpleTextItem
+    from estructo.desenho.ferro_desenho import Ferro
+    f = Ferro(pontos=[(0, 0), (0.2, 0), (0.2, 0.5), (0, 0.5)], bitola=5.0, aco="60A", uso="estribo", fechada=True,
+              marca=3, faixa=[(1.0, 0.0), (1.0, 1.44), 0.18])
+    doc = dd.DocumentoDesenho(escala=50, objetos=[dd.ObjetoDesenho(ferro=f, id="E")])
+    v = dv.VistaDocumento(doc)
+    qtbot.addWidget(v)
+    item = v.itens["E"]
+    textos = sorted(c.text() for c in item.childItems() if isinstance(c, QGraphicsSimpleTextItem))
+    assert textos == ["9 N3 ø 5 C/18", "N3 ø 5 C=142"]
+    r = item.path().boundingRect()            # do estribo (0..0,2) até a faixa com o marcador (1 + 0,0375)
+    assert r.left() == pytest.approx(0.0, abs=1e-9) and r.right() == pytest.approx(1.0375, abs=1e-6)

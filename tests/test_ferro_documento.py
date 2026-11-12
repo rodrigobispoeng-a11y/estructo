@@ -161,12 +161,15 @@ def test_detalhe_tipico_leva_os_ferros():
     assert dt.validar_detalhe(so)
 
 
-def test_detalhe_expandido_mostra_o_eixo():
-    # inserido a 1:50 com o detalhe a 1:25 (f = 2) em (10, 0): o eixo vira polilinha (10,0)-(12,0)-(12,1)
+def test_detalhe_expandido_mostra_o_ferro():
+    # inserido a 1:50 com o detalhe a 1:25 (f = 2) em (10, 0): o L ø10 (r = 0,03 no detalhe) vira reta (10,0)-(11,94;0),
+    # arco de raio 0,06 e centro (11,94; 0,06), reta (12; 0,06)-(12; 1) (P.3d2: dobras no raio, tudo vezes f)
     d = dt.DetalheTipico(nome="S", escala=25, ferros=[_l()])
     prims, _ = dt.expandir(dt.desenho_de_insercao(d, (10.0, 0.0)), 50)
-    assert len(prims) == 1 and prims[0].tipo == "Polilinha"
-    assert [tuple(p) for p in prims[0].pontos] == [(10.0, 0.0), (12.0, 0.0), (12.0, 1.0)]
+    assert [p.tipo for p in prims] == ["Linha", "Arco", "Linha"]
+    assert prims[0].pontos[0] == pytest.approx((10.0, 0.0)) and prims[0].pontos[1] == pytest.approx((11.94, 0.0))
+    assert prims[1].pontos[0] == pytest.approx((11.94, 0.06)) and prims[1].raio == pytest.approx(0.06)
+    assert prims[2].pontos[1] == pytest.approx((12.0, 1.0))
 
 
 def test_niveis_dos_ferros_no_detalhe():

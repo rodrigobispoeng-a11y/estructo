@@ -417,15 +417,19 @@ def expandir(desenho, escala_planta: float) -> tuple[list[Primitiva], list[tuple
     ang = desenho.angulo
     t = _transformar(desenho.pontos[0], ang, f)
     prims = []
-    for p in detalhe.primitivas:
+    # P.3d2: o ferro inserido aparece com as dobras e a faixa (os textos do ferro ficam para a tabela ligada, P.3g)
+    from estructo.desenho.ferro_desenho import representacao
+    dos_ferros = []
+    for fe in detalhe.ferros:
+        rep = representacao(fe, detalhe.escala)
+        dos_ferros += [*rep.eixo, *rep.faixa]
+    for p in (*detalhe.primitivas, *dos_ferros):
         q = copy.deepcopy(p)
         q.pontos = [t(x) for x in p.pontos]
         q.raio = p.raio * f
         if q.tipo == "Arco":
             q.inicio = (p.inicio + ang) % (2 * math.pi)
         prims.append(q)
-    for fe in detalhe.ferros:          # P.3d1: o ferro inserido aparece pelo eixo (o desenho completo é a P.3d2)
-        prims.append(Primitiva("Polilinha", [t(x) for x in fe.pontos], fechada=bool(fe.fechada)))
     anots = []
     quartos = round(math.degrees(ang) / 90.0)
     reto = abs(math.degrees(ang) - 90.0 * quartos) < 1e-6

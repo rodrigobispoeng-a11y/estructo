@@ -120,3 +120,134 @@ def de_dict(dados, caminho: str = "ferro") -> Ferro:
         f.faixa = [tuple(f.faixa[0]) if isinstance(f.faixa[0], list) else f.faixa[0],
                    tuple(f.faixa[1]) if isinstance(f.faixa[1], list) else f.faixa[1], f.faixa[2]]
     return f
+
+
+# --- representação (P.3d2) -------------------------------------------------------------------------------------------
+RAIO_MARCADOR_MM = 0.75          # marcador da ponta da faixa, mm de papel (PADRAO-DESENHO-ARMACAO 5: marcador pequeno)
+AFASTAMENTO_TEXTO_MM = 1.0       # do traço até a base do texto, mm de papel
+FONTE_FERRO = "Romans"           # textos de ferro em Romans (pedido de 12/11/2026, ROADMAP P.3)
+
+
+@dataclass
+class Representacao:
+    eixo: list                   # dt.Primitiva: retas e arcos do eixo, com as dobras no raio do pino
+    faixa: list                  # dt.Primitiva: linha da faixa e os marcadores das pontas
+    textos: list                 # elementos.DesenhoPlanta "Texto": texto da faixa e chamada; o ponto é o meio da base
+    #                              do texto (âncora centro-baixo), não o canto como no Texto solto
+
+
+def eixo_desenhado(f: Ferro) -> list:
+    """O eixo com as dobras: cada vértice de deflexão θ vira o arco de raio r (`barra.raio_eixo`) tangente aos dois
+    trechos, a r·tan(θ/2) do vértice. Arco sempre anti-horário (inicio, varredura > 0), como a `Primitiva`."""
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    b = barra_de(f)
+    pts = list(b.pontos)
+    n = len(pts)
+    r = br.raio_eixo(b)
+    # recuo de cada vértice e arco
+    recuo = [0.0] * n
+    arcos = {}
+    vertices = range(n) if b.fechada else range(1, n - 1)
+    for k in vertices:
+        a, p, c = pts[k - 1], pts[k], pts[(k + 1) % n]
+        u = _unit(a, p)
+        v = _unit(p, c)
+        cruz = u[0] * v[1] - u[1] * v[0]
+        th = abs(math.atan2(cruz, u[0] * v[0] + u[1] * v[1]))
+        if th < 1e-9:
+            continue
+        t = r * math.tan(th / 2.0)
+        recuo[k] = t
+        t1 = (p[0] - u[0] * t, p[1] - u[1] * t)
+        t2 = (p[0] + v[0] * t, p[1] + v[1] * t)
+        lado = 1.0 if cruz > 0 else -1.0                      # esquerda (anti-horário) ou direita
+        centro = (t1[0] - u[1] * r * lado, t1[1] + u[0] * r * lado)
+        ini = t1 if cruz > 0 else t2
+        inicio = math.atan2(ini[1] - centro[1], ini[0] - centro[0]) % (2 * math.pi)
+        arcos[k] = Primitiva("Arco", [centro], raio=r, inicio=inicio, varredura=th)
+    saida = []
+    trechos = range(n) if b.fechada else range(n - 1)
+    for k in trechos:
+        j = (k + 1) % n
+        p, q = pts[k], pts[j]
+        u = _unit(p, q)
+        a = (p[0] + u[0] * recuo[k], p[1] + u[1] * recuo[k])
+        z = (q[0] - u[0] * recuo[j], q[1] - u[1] * recuo[j])
+        if (z[0] - a[0]) * u[0] + (z[1] - a[1]) * u[1] > 1e-12:   # trecho curto para as dobras: sem reta
+            saida.append(Primitiva("Linha", [a, z]))
+        if j in arcos and (b.fechada or j < n - 1):
+            saida.append(arcos[j])
+    return saida
+
+
+def _unit(a, b):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    m = math.hypot(dx, dy)
+    return (dx / m, dy / m)
+
+
+def _altura(chave: str) -> float:
+    from estructo.desenho import estilos_armacao as ea
+    return ea.padrao().estilo(chave).altura_mm
+
+
+def _angulo_legivel(u) -> float:
+    """Ângulo do texto ao longo de u, virado para ser lido de baixo ou da direita (−90° < a ≤ 90°)."""
+    a = math.atan2(u[1], u[0])
+    if a <= -math.pi / 2 + 1e-9 or a > math.pi / 2 + 1e-9:
+        a += math.pi
+    return (a + math.pi) % (2 * math.pi) - math.pi
+
+
+def _texto(texto, ponto, angulo, altura):
+    from estructo.modelo.elementos import DesenhoPlanta
+    return DesenhoPlanta(tipo="Texto", pontos=[ponto], texto=texto, altura_texto=altura, angulo=angulo,
+                         fonte=FONTE_FERRO)
+
+
+def texto_chamada(f: Ferro, convencao: str = "externas") -> str:
+    """Chamada do padrão 4.2: "[qtd] N<marca> ø <bitola> C=<cm>"; a quantidade só aparece sem faixa e maior que 1 (com
+    faixa ela está no texto da faixa). Comprimento na convenção da D-139, em cm inteiros."""
+    from estructo.desenho.ferros import texto_bitola
+    c = math.floor(br.comprimento(barra_de(f), convencao) * 100 + 0.5)    # meio centímetro sobe
+    qtd = f"{f.quantidade} " if f.faixa is None and f.quantidade > 1 else ""
+    return f"{qtd}N{f.marca} ø {texto_bitola(f.bitola)} C={c:d}"
+
+
+def representacao(f: Ferro, escala: float) -> Representacao:
+    """O que se desenha do ferro na escala 1:`escala`: eixo com as dobras, a faixa (linha, marcadores e o texto
+    "n N ø C/s" ao longo dela) e a chamada no meio do trecho reto mais longo, acima dele. Textos em mm de papel."""
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    mm = escala / 1000.0
+    eixo = eixo_desenhado(f)
+    faixa, textos = [], []
+    fx = faixa_de(f)
+    if fx is not None:
+        faixa.append(Primitiva("Linha", [fx.inicio, fx.fim]))
+        for p in (fx.inicio, fx.fim):
+            faixa.append(Primitiva("Círculo", [p], raio=RAIO_MARCADOR_MM * mm))
+        u = _unit(fx.inicio, fx.fim) if fx.comprimento > 1e-9 else (1.0, 0.0)
+        ang = _angulo_legivel(u)
+        nrm = (-math.sin(ang), math.cos(ang))
+        meio = ((fx.inicio[0] + fx.fim[0]) / 2 + nrm[0] * AFASTAMENTO_TEXTO_MM * mm,
+                (fx.inicio[1] + fx.fim[1]) / 2 + nrm[1] * AFASTAMENTO_TEXTO_MM * mm)
+        textos.append(_texto(ds.texto_faixa(fx, f.marca, f.bitola), meio, ang, _altura("texto.faixa")))
+    retas = [p for p in eixo if p.tipo == "Linha"]
+    if retas:
+        # a chamada fica no meio do trecho reto mais longo, do lado de fora do ferro: o lado oposto ao centro dos
+        # vértices (ganchos, dobras, interior do estribo); na barra reta, acima
+        maior = max(retas, key=lambda p: math.dist(*p.pontos))
+        a, b = maior.pontos
+        ang = _angulo_legivel(_unit(a, b))
+        nrm = (-math.sin(ang), math.cos(ang))
+        meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        cx = sum(p[0] for p in f.pontos) / len(f.pontos)
+        cy = sum(p[1] for p in f.pontos) / len(f.pontos)
+        altura = _altura("texto.corrente")
+        if (meio[0] - cx) * nrm[0] + (meio[1] - cy) * nrm[1] >= -1e-9:
+            d = AFASTAMENTO_TEXTO_MM * mm
+        else:                                   # do outro lado: a base do texto desce a altura dele
+            d = -(AFASTAMENTO_TEXTO_MM + altura) * mm
+        ponto = (meio[0] + nrm[0] * d, meio[1] + nrm[1] * d)
+        textos.append(_texto(texto_chamada(f), ponto, ang, altura))
+    return Representacao(eixo, faixa, textos)

@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — S.2b2b-1: v_ref do pilar como referência do z local
+
+- `portico.py`: o pilar grava v_ref = (−sen a, cos a, 0), a direção de h (z local), e o elo vertical (0, 1, 0); antes
+  gravavam a direção de b (y local). `vista.eixos_locais` passa a ter uma regra só (z = v_ref ortogonalizado, y = z × x),
+  como o ADR-0009, seção D. Os eixos locais do pilar não mudam (b em y, h em z); só a forma de gravar.
+- MODELO-ANALITICO 2.3 e D-92 atualizados; testes do v_ref do pilar (`test_portico_espacial`, `test_vista_analitica`)
+  trocados para a convenção aprovada. Os testes do solver com pilar (balanço nas duas direções e girado) passam sem
+  mudança, o que confere que vista e solver continuam de acordo.
+
 ## 12/11/2026 — S.2b2a: elo rígido e diafragma no solver
 
 - `nucleo.Ligacao(mestre, escravo, gl)`: os GL escolhidos do escravo seguem o corpo rígido do mestre

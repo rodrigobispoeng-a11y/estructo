@@ -708,7 +708,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   depois do solver (G04): nenhuma tela mostra esforço sem cálculo validado.
 - Estado: **decidida** em 12/11/2026 11h42 (ADR-0009 aprovado, seção D): v_ref sempre como referência do z local; o
   gerador do pilar e do elo vertical passa a gravar (−sen a, cos a, 0) no S.2. A conferência com a convenção do TQS
-  fica para a primeira comparação.
+  fica para a primeira comparação. Aplicado em 12/11/2026 (S.2b2b-1): `portico.py` grava a direção de h no pilar e
+  (0, 1, 0) no elo vertical; `vista.eixos_locais` usa uma regra só.
 
 ## D-91 — Malha da laje sobre a face do pilar e tocos G12 (hipóteses adotadas, 12/11/2026, K.3d1)
 

@@ -44,10 +44,10 @@ def test_eixos_locais_da_viga_em_rampa():
 
 
 def test_eixos_locais_do_pilar_girado():
-    """Pilar de (0,0,0) a (0,0,3), girado 30°: o gerador grava v_ref = (cos 30°, sen 30°, 0) = direção de b = y
-    local (seção 2.3); z = x × y = (0,0,1) × (c, s, 0) = (−s, c, 0)."""
+    """Pilar de (0,0,0) a (0,0,3), girado 30°: o gerador grava v_ref = (−sen 30°, cos 30°, 0) = direção de h = z
+    local (ADR-0009, seção D); y = z × x = (−s, c, 0) × (0, 0, 1) = (c, s, 0), a direção de b."""
     c, s = math.cos(math.radians(30)), math.sin(math.radians(30))
-    b = _barra("P", "A", "B", (c, s, 0.0), motivo="lance_pilar")
+    b = _barra("P", "A", "B", (-s, c, 0.0), motivo="lance_pilar")
     x, y, z = vista.eixos_locais(b, (0, 0, 0), (0, 0, 3))
     assert x == (0.0, 0.0, 1.0)
     assert y == pytest.approx((c, s, 0.0)) and z == pytest.approx((-s, c, 0.0))

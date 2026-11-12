@@ -251,6 +251,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
 
+## 12/11/2026 — U.7a Método geral: barra biapoiada em flexão reta
+- `estructo/pilares/metodo_geral.py` (15.8.3.2): barra de comprimento ℓe discretizada, M(x) = M1(x) + N·(y + y0) na
+  posição deformada, y'' = −1/r(M) com curvatura linear por elemento, Newton nos deslocamentos com a tangente da
+  lei, continuação em carga e estabilidade pelo sinal do determinante da tangente; `carga_limite` por bisseção.
+  Leis: `LeiElastica` (oráculos) e `LeiSecao` (seção armada, diagrama de 2ª ordem, N/γf3 e M/γf3, D-223),
+  interpolada até o pico de momento dos dois lados. Imperfeição senoidal ea = θ1·ℓ/2 (11.3.3.4.2) opcional.
+- Testes (`tests/test_pilar_metodo_geral.py`, 4): secante da viga-coluna com momentos iguais e desiguais
+  (Timoshenko e Gere), Euler e amplificação N·a/(1 − N/Ncr), convergência O(h²) (razão ≈ 4) e Richardson, recusas.
+- Comparação com o U.6c (20 × 50, Nd = 220 kN, ℓe = 12 m, M constante 40 kN·m): método geral 45,45 kN·m (n = 32),
+  acoplado 44,32, curvatura aproximada 71,7. M2 do geral (5,45) é ~26% maior que o do acoplado (4,32): com M1
+  constante a curvatura é quase uniforme no lance (1,12·10⁻³ no extremo, 1,43·10⁻³ no meio), e a flecha fica perto
+  de κ·ℓ²/8, não do κ·ℓ²/10 da deformada senoidal do pilar-padrão (a diferença 10/π² explica só 1,3%). O
+  pilar-padrão subestima o efeito com momento uniforme; dado para a D-230. Tempo: lei da seção ~1,7 s, barra ~5 ms.
+- A discretização converge pelo lado contra a segurança (Ncr discreto = Ncr·(1 + θ²/12), θ = πh/ℓ): padrão de
+  32 elementos (erro elástico ~0,08%); verificação automática de convergência fica para o U.7c.
+- Pendências: U.7b fluência (D-229), U.7c vínculos, molas, oblíqua vetorial e comprimento de arco, U.7d ensaios.
+
 ## 12/11/2026 — U.6d Pilar-padrão em flexão composta oblíqua
 - `estructo/pilares/obliqua.py` (15.8.3.3.5): `segunda_ordem_obliqua` aplica o pilar-padrão escolhido (curvatura,
   κ iterativo, κ direto ou acoplado a N-M-1/r) em cada direção, com a esbeltez dela, e monta as três seções de

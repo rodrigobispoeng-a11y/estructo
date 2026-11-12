@@ -659,6 +659,12 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
   testes; 17.2.5 só como comparação)
 - [ ] U.7 Método geral: barra NLFG própria, imperfeição ou M1d,mín, fluência (15.8.4), vínculos e molas, comprimento de
   arco e carga-limite, convergência por refinamento; Euler, viga-coluna elástica e ensaios publicados (D-221, D-223, D-229)
+  - [x] U.7a Barra biapoiada em flexão reta: M-1/r elástica ou da seção (15.3.1), imperfeição senoidal, Newton,
+    estabilidade pelo determinante, carga-limite, convergência O(h²) e Richardson; viga-coluna e Euler (Timoshenko e
+    Gere) (`estructo/pilares/metodo_geral.py`; 4 testes)
+  - [ ] U.7b Fluência (15.8.4): ecc com φ e a parcela quase permanente (D-229), e a alternativa do diagrama alongado
+  - [ ] U.7c Vínculos e molas nos extremos, lance em balanço, flexão oblíqua vetorial, comprimento de arco
+  - [ ] U.7d Ensaios publicados (carga de ruptura medida) contra o método geral, com a bibliografia aprovada (D-235)
 - [ ] U.8 Quadro comparativo dos métodos e convergência, tolerâncias aprovadas antes (D-230)
 - [ ] U.9 Contrato `EsforcoPilar` e `PilarEntrada` (D-234): digitado, importado do TQS (G04T), do Estructo (G04/G06/G09);
   efeitos já cobertos; seções de verificação (D-226); saída para blocos e sapatas (Fase Q): `ArranquePilar` com a

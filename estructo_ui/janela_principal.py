@@ -42,6 +42,7 @@ from estructo_ui.busca import Resultado, buscar
 from estructo_ui.comandos import ATALHOS_DAS_VISTAS, RegistroComandos
 from estructo_ui.desfazer import AlterarValor, Avisar, ComandoDominio, TrocarEstado
 from estructo_ui.janelas import elementos as jel
+from estructo_ui import volumetria as vol_ui
 from estructo_ui.inspector import Inspector
 from estructo_ui.navegador import (
     ANOTACOES, COMPATIBILIZACAO, LISTA_EMISSAO, PASTAS_DE_REVISAO, PASTAS_DO_EDIFICIO, PASTAS_DO_PAVIMENTO, Alvo, EditorEmConstrucao, PainelItens,
@@ -125,6 +126,7 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                                    "depois a posição da cota"),
                      "cota_raio": ("Cota de raio", "clique o centro e um ponto da circunferência"),
                      "cota_diametro": ("Cota de diâmetro", "clique o centro e um ponto da circunferência")}
+ANOTACOES_DESENHO.update(vol_ui.DICAS)          # N.2: sólidos de volumetria
 
 
 class MarcaNivelLaje:
@@ -1029,6 +1031,12 @@ class JanelaPrincipal(QMainWindow):
                                        self.projeto.obra.nome or "(obra sem nome)")
         elif self._tipo_da_selecao(itens) in ("pilar", "viga"):
             self._mostrar_elementos([i.data() for i in itens])
+        elif self._tipo_da_selecao(itens) == "objeto_volumetria":       # N.2
+            objetos = [o for o in (self._elemento_fora_da_arvore(i.data()[-1]) for i in itens) if o is not None]
+            if objetos:
+                self.inspector.mostrar(vol_ui.descricao_para(objetos),
+                                       [vol_ui.AtributosVolumetria(o, self._pavimento_do_objeto(o)) for o in objetos],
+                                       objetos[0].nome)
         elif len(itens) == 1 and isinstance(itens[0].data(), tuple) and itens[0].data()[0] == "grupo":
             self.inspector.limpar(itens[0].text(), "Os elementos e suas propriedades entram com o "
                                   "editor (G05A).")
@@ -1068,7 +1076,8 @@ class JanelaPrincipal(QMainWindow):
         return janela
 
     def _sincronizar_selecao_3d(self, itens) -> None:
-        ids = {d[-1] for d in (i.data() for i in itens) if isinstance(d, tuple) and d and d[0] in ("pilar", "viga")}
+        ids = {d[-1] for d in (i.data() for i in itens)
+               if isinstance(d, tuple) and d and d[0] in ("pilar", "viga", "objeto_volumetria")}
         self._selecao_3d = frozenset(ids) | self._fora_da_arvore
         for vista in self._vistas_3d():
             if vista.cena.edificio is not None:
@@ -1530,7 +1539,7 @@ class JanelaPrincipal(QMainWindow):
             return corte
         for e in self.projeto.edificios if self.projeto else ():
             for pav in e.pavimentos:
-                for lista in (pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga):
+                for lista in (pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria):
                     obj = next((o for o in lista if o.id == ident), None)
                     if obj is not None:
                         return obj
@@ -1619,7 +1628,12 @@ class JanelaPrincipal(QMainWindow):
                                    [jel.AtributosDesenho(o, self._pavimento_do_objeto(o)) for o in objetos],
                                    objetos[0].nome)
             return
-        from estructo.modelo import FuroViga
+        from estructo.modelo import FuroViga, ObjetoVolumetria
+        if objetos and all(isinstance(o, ObjetoVolumetria) for o in objetos):     # N.2
+            self.inspector.mostrar(vol_ui.descricao_para(objetos),
+                                   [vol_ui.AtributosVolumetria(o, self._pavimento_do_objeto(o)) for o in objetos],
+                                   objetos[0].nome)
+            return
         for classe, descricao, atributos in ((Laje, jel.DESCRICAO_LAJE, jel.AtributosLaje),
                                              (Abertura, jel.DESCRICAO_ABERTURA, jel.AtributosAbertura),
                                              (FuroViga, jel.DESCRICAO_FURO_VIGA, jel.AtributosFuroViga)):
@@ -1637,7 +1651,7 @@ class JanelaPrincipal(QMainWindow):
         for e in self.projeto.edificios if self.projeto else ():
             for pav in e.pavimentos:
                 if any(x is objeto for x in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
-                                             *pav.furos_viga)):
+                                             *pav.furos_viga, *pav.volumetria)):
                     return pav
         return None
 
@@ -3323,7 +3337,7 @@ class JanelaPrincipal(QMainWindow):
             return False
         planta.iniciar_anotacao(anotacao)
         self._ultimo_comando = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
-                 "ajustar_face": "vigas.ajustar_face", "viga_viga": "vigas.viga_viga"}.get(anotacao,
+                 "ajustar_face": "vigas.ajustar_face", "viga_viga": "vigas.viga_viga", **vol_ui.COMANDOS}.get(anotacao,
                                                                                          f"desenho.{anotacao}")
         nome, dica = ANOTACOES_DESENHO[anotacao]
         self.statusBar().showMessage(f"{nome}: {dica}", 6000)
@@ -3373,6 +3387,13 @@ class JanelaPrincipal(QMainWindow):
             return self.adicionar_marca_nivel(planta, tuple(pontos[0]))
         if tipo == "FuroViga" and e is not None:                 # J.3b
             return self.criar_furo_viga(planta, tuple(pontos[0]))
+        if tipo == "Volumetria" and e is not None:               # N.2: sólido de volumetria pelo comando de domínio
+            try:
+                dif = vol_ui.criar_pela_planta(e, pav_id, estilo, pontos)
+            except ComandoRecusado as recusa:
+                self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+                return False
+            return dif is not None and self._executar_dominio(dif)
         if tipo == "DividirViga" and e is not None:              # J.15i
             return self.dividir_viga_no_ponto(planta, tuple(pontos[0]))
         if tipo == "VigaViga" and e is not None:                 # J.15o
@@ -3723,7 +3744,7 @@ class JanelaPrincipal(QMainWindow):
         """Dicas das formas e anotações da aba Desenho: as frases que a barra de estado já usava."""
         extras = {f"desenho.{k}": d for k, (_n, d) in FORMAS_DESENHO.items()}
         ids = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
-                 "ajustar_face": "vigas.ajustar_face", "viga_viga": "vigas.viga_viga"}
+                 "ajustar_face": "vigas.ajustar_face", "viga_viga": "vigas.viga_viga", **vol_ui.COMANDOS}
         extras.update({ids.get(k, f"desenho.{k}"): d for k, (_n, d) in ANOTACOES_DESENHO.items()})
         return {k: d[0].upper() + d[1:] + ("" if d.endswith((".", ")")) else ".") for k, d in extras.items()}
 
@@ -3993,6 +4014,9 @@ class JanelaPrincipal(QMainWindow):
 
     def _aplicar_propriedades(self, alteracoes: dict) -> None:
         objetos = self.inspector.objetos
+        if objetos and all(getattr(o, "dominio", False) for o in objetos):
+            self._aplicar_pelo_dominio(objetos, alteracoes)
+            return
         if "ocorrencia" in alteracoes or any(getattr(o, "na_ocorrencia", lambda: False)() for o in objetos):
             self._aplicar_na_ocorrencia(objetos, dict(alteracoes))
             return
@@ -4027,6 +4051,27 @@ class JanelaPrincipal(QMainWindow):
         pilha.endMacro()
         if self.projeto is not None:
             self.projeto.registrar_alteracao()
+
+    def _aplicar_pelo_dominio(self, objetos, alteracoes: dict) -> None:
+        """N.2: o painel dos objetos de volumetria altera pelo comando de domínio `alterar_volumetria` (diferença,
+        validação e desfazer do H.2; o caminho do MCP, PLANEJAMENTO 10.1), uma ação só no Ctrl+Z."""
+        from estructo.modelo.volumetria import alterar_volumetria
+        difs = []
+        for o in objetos:
+            e = next((x for x in self.projeto.edificios if any(o.obj in p.volumetria for p in x.pavimentos)), None)
+            try:
+                campos = o.campos_do_dominio(alteracoes)
+                if e is not None and campos:
+                    difs.append(alterar_volumetria(e, o.obj.id, **campos))
+            except (ValueError, ComandoRecusado) as recusa:
+                self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+                return
+        if not difs:
+            return
+        self.pilha_desfazer.beginMacro("Alterar volumetria")
+        for dif in difs:
+            self._executar_dominio(dif)
+        self.pilha_desfazer.endMacro()
 
     def _aplicar_na_ocorrencia(self, objetos, alteracoes: dict) -> None:
         """J.9: "Editar em" troca a ocorrência do painel (estado da tela, fora do Ctrl+Z); com uma ocorrência escolhida,
@@ -4225,6 +4270,12 @@ class JanelaPrincipal(QMainWindow):
                             filho = QStandardItem(icone("pranchas"), folha.titulo or "(sem título)")
                             filho.setData(("folha", e.id, pav.id, folha.id))
                             item_g.appendRow(filho)
+                    if chave == "volumetria":      # N.2: sólidos de volumetria da planta
+                        for obj in pav.volumetria:
+                            filho = QStandardItem(icone(vol_ui.ICONES.get(obj.tipo, "vol_caixa")),
+                                                  obj.nome or "(sem nome)")
+                            filho.setData(("objeto_volumetria", e.id, pav.id, obj.id))
+                            item_g.appendRow(filho)
                     if chave == "vigas":           # vigas da planta (D.2K)
                         for viga in pav.vigas:
                             filho = QStandardItem(icone("viga"), viga.nome or "(sem nome)")
@@ -4260,6 +4311,7 @@ class JanelaPrincipal(QMainWindow):
             chave.append((e.id, e.nome, tuple((p.id, p.nome) for p in e.pilares),
                           tuple((pav.id, pav.nome, pav.repeticoes, pav.cota,
                                  tuple((v.id, v.nome) for v in pav.vigas),
+                                 tuple((o.id, o.nome, o.tipo) for o in pav.volumetria),   # N.2
                                  tuple((f.id, f.titulo, f.formato, f.status, f.rotulo_revisao)
                                        for f in da_planta(e.folhas, pav.id))) for pav in e.pavimentos),
                           tuple((a.aberta, bool(a.disciplina)) for a in e.anotacoes),
@@ -5076,7 +5128,8 @@ class JanelaPrincipal(QMainWindow):
             r.definir_acao(f"desenho.{forma}", lambda f=forma: self.iniciar_forma(f))
         for anotacao in ANOTACOES_DESENHO:
             if anotacao not in ("nivel_laje", "furo_viga", "dividir_viga", "ajustar_face", "viga_viga",
-                                "detalhes_tipicos"):        # J.20: o detalhe abre a biblioteca antes do clique                    # esses são das abas Lajes e Vigas
+                                "detalhes_tipicos",         # J.20: o detalhe abre a biblioteca antes do clique
+                                *vol_ui.COMANDOS):                       # esses são das abas Lajes e Vigas
                 r.definir_acao(f"desenho.{anotacao}", lambda a=anotacao: self.iniciar_anotacao(a))
         r.definir_acao("desenho.cota_parametrica", self.alternar_cota_parametrica)   # 11/11/2026
         r.definir_acao("vigas.inverter", self.inverter_vigas)                      # J.15h
@@ -5095,6 +5148,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("vigas.dividir", lambda: self.iniciar_anotacao("dividir_viga"))   # J.15i
         r.definir_acao("vigas.ajustar_face", lambda: self.iniciar_anotacao("ajustar_face"))   # J.15k
         r.definir_acao("vigas.viga_viga", lambda: self.iniciar_anotacao("viga_viga"))         # J.15o
+        for anotacao, ident in vol_ui.COMANDOS.items():                                  # N.2: volumetria
+            r.definir_acao(ident, lambda a=anotacao: self.iniciar_anotacao(a))
         r.definir_acao("editar.colar", self.colar)
         r.definir_acao("ver.vista3d_janela", self.abrir_vista3d_em_janela)            # pedido de 11/11/2026 18h37
         r.definir_acao("modelagem.copiar_planta", self.copiar_planta)                  # pedido de 11/11/2026 19h14

@@ -43,7 +43,8 @@ from estructo_ui.tema import CORES, TIPOGRAFIA
 COMANDOS_DESENHO = ("linha", "polilinha", "retangulo", "poligono", "circulo", "arco", "elipse")
 # Enter ou botão direito concluem e voltam ao Selecionar (pedidos de 11/11/2026: o Selecionar é a base); o pilar,
 # lançado a cada clique, termina assim
-COMANDOS_QUE_CONCLUEM = ("viga", "bordo", "abertura", "linha", "polilinha", "pilar", "cota_continua", "hachura")
+COMANDOS_QUE_CONCLUEM = ("viga", "bordo", "abertura", "linha", "polilinha", "pilar", "cota_continua", "hachura",
+                         "vol_extrusao")
 # J.3h: comandos que gravam desenho (texto e símbolos) na planta → (tipo do DesenhoPlanta, estilo, cliques)
 COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "planta", 1),
                      "nivel_vista": ("Nível", "vista", 1), "inclinacao": ("Inclinação", "planta", 2),
@@ -65,7 +66,12 @@ COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "plant
                      "cota_raio": ("Cota de raio", "", 2), "cota_diametro": ("Cota de diâmetro", "", 2),
                      "cota_continua": ("Cota linear", "", 3),   # a contínua segue da última até o Enter
                      # pedido de 11/11/2026 19h27: vértices até o Enter (dois cliques e Enter: retângulo)
-                     "hachura": ("Hachura", "", 10 ** 6)}
+                     "hachura": ("Hachura", "", 10 ** 6),
+                     # N.2: sólidos de volumetria (o estilo é o tipo do sólido); a extrusão pede vértices até o Enter
+                     "vol_caixa": ("Volumetria", "Caixa", 2), "vol_cilindro": ("Volumetria", "Cilindro", 2),
+                     "vol_cone": ("Volumetria", "Cone", 2), "vol_extrusao": ("Volumetria", "Extrusão", 10 ** 6),
+                     "vol_revolucao": ("Volumetria", "Revolução", 1)}
+COMANDOS_VOLUMETRIA = tuple(k for k, v in COMANDOS_ANOTACAO.items() if v[0] == "Volumetria")
 COMANDOS_COTA = tuple(k for k in COMANDOS_ANOTACAO if k.startswith("cota_"))
 COMANDOS_COM_PARTE = ("viga_viga", "ajustar_face", "dividir_viga")   # J.15l3: o brilho mostra a parte escolhida
 # J.3h: medidas dos símbolos em mm de papel (seguem a escala do desenho, como os títulos)
@@ -1132,6 +1138,7 @@ class VistaPlanta(QWidget):
         existentes = ({f.elemento_id for f in self.figuras if f.camada == "ativo" and self.visivel_no_modelo(f.tipo)}
                       | self.ids_dos_cortes()
                       | {d.id for d in self._desenhos_do_pavimento()}
+                      | {o.id for o in self._volumetria_do_pavimento()}
                       | {x.id for x in (self.edificio.eixos if self.edificio is not None else ())})
         self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
         self.referencias = self._referencias_com_linhas()
@@ -1153,6 +1160,7 @@ class VistaPlanta(QWidget):
         self._desenhar_cortes(fonte)
         self._desenhar_desenhos()
         self._desenhar_furos_viga()
+        self._desenhar_volumetria()
         if self.visivel_no_modelo("Eixo"):
             self._desenhar_eixos()
         self._desenhar_linhas_temporarias()
@@ -4539,6 +4547,37 @@ class VistaPlanta(QWidget):
             self.cena.addItem(raiz)
             self.itens_desenho[furo.id] = itens
 
+    def _volumetria_do_pavimento(self) -> list:
+        if self.edificio is None or not self.pavimento_ativo:
+            return []
+        pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
+        return list(getattr(pav, "volumetria", ())) if pav is not None else []
+
+    def _desenhar_volumetria(self) -> None:
+        """N.2 (PLANEJAMENTO 15.4): a projeção dos sólidos de volumetria, tracejada, na parte Volumetria › Projeção do
+        esquema (liga e desliga nos Parâmetros de visualização; de fábrica, fora das fôrmas). Vai em `itens_desenho`:
+        o clique e a caixa escolhem, a seleção pinta, Mover/Copiar/Rodar/Espelhar/Escalar levam a silhueta na prévia."""
+        if not self.parte_visivel("Volumetria", "projecao"):
+            return
+        from estructo.geometria.volumetria import projecao_planta
+        for obj in self._volumetria_do_pavimento():
+            try:
+                aneis = projecao_planta(obj)
+            except (TypeError, ValueError, IndexError):
+                continue                                  # sólido inválido (a consistência acusa): fica sem desenho
+            caminho = QPainterPath()
+            for anel in aneis:
+                caminho.addPolygon(QPolygonF([QPointF(*q) for q in anel]))
+                caminho.closeSubpath()
+            raiz = QGraphicsPathItem(caminho)
+            raiz.setData(4, obj.id)
+            raiz.setData(1, "volumetria")
+            raiz.setData(6, self.cor_parte("Volumetria", "projecao"))
+            raiz.setZValue(Z_ROTULO)
+            raiz.setPen(self.caneta_parte("Volumetria", "projecao"))
+            self.cena.addItem(raiz)
+            self.itens_desenho[obj.id] = [raiz]
+
     def texto_escala_titulo(self) -> str:
         """Segunda linha do título da planta: a escala da vista (muda com ela)."""
         return f"ESCALA 1/{int(round(self.denominador()))}"
@@ -4963,10 +5002,28 @@ class VistaPlanta(QWidget):
         desenhando (não fecha polígono)."""
         if self.comando == "hachura":
             return self.concluir_hachura()
+        if self.comando == "vol_extrusao":
+            return self.concluir_extrusao()
         if self.comando == "abertura" and 0 < len(self.pontos_viga) < 3:
             return False
         self.concluir_viga()
         self.ativar_selecionar()
+        return True
+
+    def concluir_extrusao(self) -> bool:
+        """N.2, Enter na extrusão de volumetria: três vértices ou mais fecham o contorno; dois são os cantos opostos de
+        um retângulo, como na hachura."""
+        pontos = [tuple(q) for q in self.cliques_forma]
+        if len(pontos) == 2:
+            (x0, y0), (x1, y1) = pontos
+            pontos = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        from estructo.modelo.volumetria import campos_dos_pontos
+        if campos_dos_pontos("Extrusão", pontos) is None:
+            self.cursorMudou.emit("Extrusão: clique os vértices de um contorno simples (dois cantos opostos e Enter "
+                                  "fazem um retângulo)")
+            return False
+        self.cliques_forma, self.base = [], None
+        self.desenhoPedido.emit("Volumetria", "Extrusão", pontos)
         return True
 
     def concluir_hachura(self) -> bool:
@@ -5078,6 +5135,19 @@ class VistaPlanta(QWidget):
                 caminho.lineTo(x + r, y)
                 caminho.moveTo(x, y - r)
                 caminho.lineTo(x, y + r)
+        elif self.comando in COMANDOS_VOLUMETRIA and self.ponto_cursor is not None:   # N.2: a silhueta do sólido
+            from estructo.geometria.volumetria import projecao_planta
+            from estructo.modelo.volumetria import objeto_dos_pontos
+            pts = [tuple(q) for q in self.cliques_forma] + [tuple(self.ponto_cursor)]
+            obj = objeto_dos_pontos(COMANDOS_ANOTACAO[self.comando][1], pts)
+            if obj is not None:
+                for anel in projecao_planta(obj):
+                    caminho.addPolygon(QPolygonF([QPointF(*q) for q in anel]))
+                    caminho.closeSubpath()
+            elif len(pts) > 1:                          # extrusão com menos de três vértices: a linha até o cursor
+                caminho.moveTo(*pts[0])
+                for q in pts[1:]:
+                    caminho.lineTo(*q)
         elif self.comando == "apoio":                  # J.2c: círculo de 2 mm de papel em cada encontro sem pilar
             r = pl.altura_no_modelo(2.0, self.escala_vista)
             for ponto, *_ in self.encontros():
@@ -5209,6 +5279,9 @@ class VistaPlanta(QWidget):
             return ("Viga", tuple(tuple(p) for p in self.pontos_viga) + (tuple(self.ponto_cursor),))
         if self.comando == "laje" and self.vazio_escolhido is not None:
             return ("Laje", tuple(tuple(p) for p in self.vazio_escolhido))
+        if self.comando in COMANDOS_VOLUMETRIA and self.ponto_cursor is not None:      # N.2
+            return ("Volumetria:" + COMANDOS_ANOTACAO[self.comando][1],
+                    tuple(tuple(p) for p in self.cliques_forma) + (tuple(self.ponto_cursor),))
         return None
 
     def _avisar_previa(self) -> None:

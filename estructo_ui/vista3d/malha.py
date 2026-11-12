@@ -48,7 +48,12 @@ def _aneis(prisma) -> list[list[tuple[float, float]]]:
 @lru_cache(maxsize=20000)
 def _peca(p) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Pontos, triângulos e arestas de um prisma, com índices locais (a partir de 0). Guardada por prisma: refazer
-    um lote com um elemento mudado só triangula esse (latência do G05A, J.7). Os arrays não são alterados depois."""
+    um lote com um elemento mudado só triangula esse (latência do G05A, J.7). Os arrays não são alterados depois.
+    Sólido de volumetria (N.2): a malha pronta e as arestas vivas que vêm com ele."""
+    if getattr(p, "vertices", ()):
+        return (np.asarray(p.vertices, dtype=np.float64).reshape(-1, 3),
+                np.asarray(p.triangulos, dtype=np.int64).reshape(-1, 3),
+                np.asarray(p.arestas, dtype=np.int64).reshape(-1, 2))
     aneis = _aneis(p)
     planta, tampa = triangular(aneis[0], aneis[1:])
     n = len(planta)

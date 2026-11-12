@@ -1,0 +1,182 @@
+"""Objetos de volumetria na interface (N.2 e N.3, PLANEJAMENTO 15.4).
+
+Tudo o que a janela principal precisa para os sólidos de volumetria fica aqui, para a janela só ligar as pontas:
+- os comandos do ribbon (BIM › Volumetria) e a dica de cada um na barra de comando;
+- a criação pelos pontos clicados na planta (`criar_pela_planta`), sempre pelo comando de domínio
+  `criar_volumetria` (diferença, desfazer e o caminho do MCP, PLANEJAMENTO 10.1);
+- o painel Propriedades (`DESCRICAO_VOLUMETRIA` e `AtributosVolumetria`), que também altera pelo comando de domínio
+  `alterar_volumetria` (`diferenca_das_alteracoes`).
+Medidas no painel: cm para as dimensões (como as seções), m para a cota da base, graus para os ângulos.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any
+
+from estructo.modelo import volumetria as vol
+from estructo.propriedades import CALCULADO, ESCOLHA, NUMERO, TEXTO, DescricaoObjeto, Propriedade
+
+# comando da planta → id do comando no registro (ribbon, busca, repetir com Enter)
+COMANDOS = {"vol_caixa": "volumetria.caixa", "vol_cilindro": "volumetria.cilindro", "vol_cone": "volumetria.cone",
+            "vol_extrusao": "volumetria.extrusao", "vol_revolucao": "volumetria.revolucao"}
+DICAS = {
+    "vol_caixa": ("Caixa de volumetria", "clique dois cantos opostos da base (altura de 1 m; muda no painel)"),
+    "vol_cilindro": ("Cilindro de volumetria", "clique o centro e um ponto da borda da base"),
+    "vol_cone": ("Cone de volumetria", "clique o centro e um ponto da borda da base (o topo em ponta; o raio do topo "
+                                       "muda no painel)"),
+    "vol_extrusao": ("Extrusão de volumetria", "clique os vértices do contorno e Enter (dois cantos opostos e Enter: "
+                                              "retângulo)"),
+    "vol_revolucao": ("Revolução de volumetria", "clique o ponto do eixo de giro (o perfil muda no painel)"),
+}
+
+
+def _opcoes(valores) -> tuple[tuple[str, Any], ...]:
+    return tuple((v, v) for v in valores)
+
+
+def _texto_dos_pares(pares, escala: float = 100.0) -> str:
+    """[(0, 0), (0.5, 0)] → "0;0 | 50;0" (cm)."""
+    fmt = lambda v: f"{round(v * escala, 4):.12g}".replace(".", ",")   # noqa: E731  (sem perder casas ao regravar)
+    return " | ".join(f"{fmt(a)};{fmt(b)}" for a, b in pares)
+
+
+def pares_do_texto(texto: str, escala: float = 100.0) -> list[tuple[float, float]]:
+    """Inverso de `_texto_dos_pares`: "0;0 | 50;0" (cm) → [(0.0, 0.0), (0.5, 0.0)] (m). ValueError se mal escrito."""
+    saida = []
+    for parte in str(texto).split("|"):
+        parte = parte.strip()
+        if not parte:
+            continue
+        a, b = parte.split(";")
+        saida.append((float(a.strip().replace(",", ".")) / escala, float(b.strip().replace(",", ".")) / escala))
+    return saida
+
+
+_NOMES_GEOMETRIA = {"largura": "Largura (x local)", "profundidade": "Profundidade (y local)", "altura": "Altura",
+                    "raio": "Raio (da base, no cone)", "raio_topo": "Raio do topo (cone; 0 = ponta)"}
+
+DESCRICAO_VOLUMETRIA = DescricaoObjeto("Volumetria", "vol_caixa", (
+    Propriedade("nome", "Nome", "Identificação", TEXTO),
+    Propriedade("tipo", "Sólido", "Identificação", CALCULADO, calcular=lambda o: o.get("tipo")),
+    Propriedade("tamanho", "Tamanho", "Identificação", CALCULADO, calcular=lambda o: o.get("tamanho")),
+    Propriedade("volume", "Volume (não estrutural)", "Identificação", CALCULADO, calcular=lambda o: o.get("volume")),
+    *(Propriedade(c, r, "Geometria", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                  minimo_inclusivo=c == "raio_topo", casas=1) for c, r in _NOMES_GEOMETRIA.items()),
+    Propriedade("contorno_texto", "Contorno (x;y em cm, | entre vértices)", "Geometria", TEXTO, obrigatorio=False),
+    Propriedade("perfil_texto", "Perfil (r;z em cm, | entre vértices)", "Geometria", TEXTO, obrigatorio=False),
+    Propriedade("angulo_revolucao_graus", "Ângulo de revolução (°)", "Geometria", NUMERO, grandeza="adimensional",
+                minimo=0.0, maximo=360.0, minimo_inclusivo=False, casas=1),
+    Propriedade("x", "Inserção x", "Posição", NUMERO, grandeza="comprimento", casas=3),
+    Propriedade("y", "Inserção y", "Posição", NUMERO, grandeza="comprimento", casas=3),
+    Propriedade("cota_base", "Base acima do piso da planta", "Posição", NUMERO, grandeza="comprimento", casas=3),
+    Propriedade("angulo_graus", "Ângulo (°)", "Posição", NUMERO, grandeza="adimensional", casas=2),
+    Propriedade("material", "Material de aparência", "Aparência", ESCOLHA, opcoes=_opcoes(vol.MATERIAIS_APARENCIA)),
+    Propriedade("cor", "Cor (#RRGGBB; vazio = a do material)", "Aparência", TEXTO, obrigatorio=False),
+    Propriedade("opacidade", "Opacidade (0 a 1)", "Aparência", NUMERO, grandeza="adimensional", minimo=0.0,
+                maximo=1.0, casas=2),
+    Propriedade("classe_ifc", "Classe IFC", "IFC", ESCOLHA, opcoes=_opcoes(vol.CLASSES_IFC_VOLUMETRIA)),
+    Propriedade("atributos_texto", "Atributos (nome=valor, | entre eles)", "IFC", TEXTO, obrigatorio=False),
+))
+
+# campos que cada sólido mostra (os outros saem do painel)
+CAMPOS_DO_TIPO = {
+    "Caixa": {"largura", "profundidade", "altura"},
+    "Cilindro": {"raio", "altura"},
+    "Cone": {"raio", "raio_topo", "altura"},
+    "Extrusão": {"altura", "contorno_texto"},
+    "Revolução": {"perfil_texto", "angulo_revolucao_graus"},
+}
+_GEOMETRIA = set(_NOMES_GEOMETRIA) | {"contorno_texto", "perfil_texto", "angulo_revolucao_graus"}
+
+
+def descricao_para(objetos) -> DescricaoObjeto:
+    """A descrição só com os campos de geometria dos tipos escolhidos (todos do mesmo tipo: os dele)."""
+    tipos = {o.tipo for o in objetos}
+    mostrar = set.intersection(*(CAMPOS_DO_TIPO.get(t, set()) for t in tipos)) if tipos else set()
+    props = tuple(p for p in DESCRICAO_VOLUMETRIA.propriedades if p.chave not in _GEOMETRIA or p.chave in mostrar)
+    return DescricaoObjeto(DESCRICAO_VOLUMETRIA.tipo, ICONES.get(next(iter(tipos)) if len(tipos) == 1 else "",
+                                                                "vol_caixa"), props)
+
+
+ICONES = {"Caixa": "vol_caixa", "Cilindro": "vol_cilindro", "Cone": "vol_cone", "Extrusão": "vol_extrusao",
+          "Revolução": "vol_revolucao"}
+
+
+class AtributosVolumetria:
+    """Adaptador do painel: lê do objeto e converte unidades; `campos_do_dominio` traduz o que o painel mudou para os
+    campos do `ObjetoVolumetria` (a janela aplica pelo `alterar_volumetria`)."""
+    tipo_titulo = "ObjetoVolumetria"
+    dominio = True                     # a janela aplica pelo comando de domínio, não campo a campo
+
+    def __init__(self, obj: vol.ObjetoVolumetria, pavimento=None) -> None:
+        self.obj, self.pavimento = obj, pavimento
+
+    def titulos_em_uso(self) -> list[str]:
+        return [o.nome for o in self.pavimento.volumetria] if self.pavimento else [self.obj.nome]
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        o = self.obj
+        if chave == "tamanho":
+            return o.descricao()
+        if chave == "volume":
+            from estructo.geometria.volumetria import volume
+            try:
+                return f"{volume(o):.3f} m³".replace(".", ",")
+            except (TypeError, ValueError, ZeroDivisionError):
+                return "—"
+        if chave in ("x", "y"):
+            return o.origem[0 if chave == "x" else 1]
+        if chave == "angulo_graus":
+            return math.degrees(o.angulo)
+        if chave == "angulo_revolucao_graus":
+            return math.degrees(o.angulo_revolucao)
+        if chave == "contorno_texto":
+            return _texto_dos_pares(o.contorno)
+        if chave == "perfil_texto":
+            return _texto_dos_pares(o.perfil)
+        if chave == "atributos_texto":
+            return " | ".join(f"{k}={v}" for k, v in o.atributos.items())
+        return getattr(o, chave, padrao)
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def campos_do_dominio(self, alteracoes: dict[str, Any]) -> dict[str, Any]:
+        """Campos do `ObjetoVolumetria` para o `alterar_volumetria`. ValueError com o motivo se um texto não lê."""
+        o, campos = self.obj, {}
+        for chave, valor in alteracoes.items():
+            if chave in ("x", "y"):
+                x, y = campos.get("origem", o.origem)
+                campos["origem"] = (float(valor), y) if chave == "x" else (x, float(valor))
+            elif chave == "angulo_graus":
+                campos["angulo"] = math.radians(float(valor))
+            elif chave == "angulo_revolucao_graus":
+                campos["angulo_revolucao"] = math.radians(float(valor))
+            elif chave in ("contorno_texto", "perfil_texto"):
+                try:
+                    campos[chave.removesuffix("_texto")] = pares_do_texto(valor)
+                except ValueError as erro:
+                    raise ValueError(f"{chave.removesuffix('_texto')}: escreva x;y | x;y em cm") from erro
+            elif chave == "atributos_texto":
+                atributos = {}
+                for parte in str(valor).split("|"):
+                    if not parte.strip():
+                        continue
+                    if "=" not in parte:
+                        raise ValueError("atributos: escreva nome=valor | nome=valor")
+                    k, v = parte.split("=", 1)
+                    atributos[k.strip()] = v.strip()
+                campos["atributos"] = atributos
+            elif chave in ("tipo", "tamanho", "volume"):
+                continue
+            else:
+                campos[chave] = valor
+        return campos
+
+
+def criar_pela_planta(edificio, pavimento_id: str, tipo: str, pontos):
+    """A diferença do `criar_volumetria` com os campos dos pontos clicados, ou None se os pontos não bastam."""
+    campos = vol.campos_dos_pontos(tipo, pontos)
+    if campos is None:
+        return None
+    return vol.criar_volumetria(edificio, pavimento_id, tipo, **campos)

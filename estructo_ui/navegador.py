@@ -57,6 +57,7 @@ PASTAS_DO_PAVIMENTO = (
     # pedido do Eng. Rodrigo (07/11/2026), como a pasta do pavimento no TQS
     ("elementos_especiais", "Elementos especiais", "abertura"),
     ("reservatorios", "Reservatórios", "fundacoes"),
+    ("volumetria", "Volumetria", "vol_caixa"),     # N.2: sólidos sem caráter estrutural (PLANEJAMENTO 15.4)
     ("plantas", "Plantas", "planta"),
     ("listagens", "Listagens", "resultados"),
     ("desenhos", "Desenhos", "pranchas"),
@@ -84,6 +85,7 @@ ETAPA_DA_PASTA = {
     "vigas": (5, "Vigas"), "lajes": (5, "Lajes"), "escadas": (5, "Outros"),
     "contencoes": (5, "Outros"), "piscinas": (5, "Outros"),
     "elementos_especiais": (5, "Outros"), "reservatorios": (5, "Outros"),
+    "volumetria": (8, "Volumetria"),
     "plantas": (7, None), "listagens": (7, None), "desenhos": (7, None),
     "dados": (1, None), "criterios_pavimento": (1, None),
     "anotacoes": (7, "Anotar"), "compatibilizacao": (8, "Coordenação"),
@@ -177,7 +179,7 @@ def alvo_do_item(dado, rotulos: dict[str, str]) -> Alvo | None:
         return Alvo("Planta de formas", local, MODELADOR, 2, "formas")
     if chave == "espacial":
         return Alvo("Pórtico espacial", local, "Visualizador de pórtico", 4, "edificio")
-    if chave == "plantas":
+    if chave in ("plantas", "volumetria"):          # N.2: a volumetria se cria e edita na planta
         return Alvo("Planta de formas", local, MODELADOR, 2, "formas")
     if chave in ("listagens", "desenhos"):
         rotulo = ROTULO_PASTA[chave]

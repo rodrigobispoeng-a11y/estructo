@@ -130,12 +130,12 @@ class RendererVTK:
         lote.prismas[prisma.id] = prisma
         lote.sujo = True
         self.local[prisma.id] = chave
-        self._marcar_especiais(prisma.elemento_id)
+        self._marcar_especiais(prisma.elemento_id, getattr(prisma, "opacidade", 1.0) < 1.0)
 
-    def _marcar_especiais(self, elemento_id: str) -> None:
+    def _marcar_especiais(self, elemento_id: str, translucido: bool = False) -> None:
         if elemento_id in self.selecao:
             self._selecao_suja = True
-        if elemento_id in self.transparentes:
+        if elemento_id in self.transparentes or translucido:
             self._transparente_sujo = True
 
     def remover(self, prisma_id: str) -> None:
@@ -145,7 +145,7 @@ class RendererVTK:
         lote = self.lotes[chave]
         p = lote.prismas.pop(prisma_id)
         lote.sujo = True
-        self._marcar_especiais(p.elemento_id)
+        self._marcar_especiais(p.elemento_id, getattr(p, "opacidade", 1.0) < 1.0)
 
     def definir_previa(self, prismas) -> None:
         """Prévia fantasma do lançamento (J.2g): translúcida, sem escolha pelo clique; lista vazia tira a prévia."""
@@ -233,8 +233,8 @@ class RendererVTK:
     def definir_estados(self, estados: dict[str, str]) -> None:
         antes, self.estados = self.estados, dict(estados)
         for lote in self.lotes.values():
-            if (self.transparentes and antes.get(lote.chave[0], NORMAL) != self.estados.get(lote.chave[0], NORMAL)
-                    and any(p.elemento_id in self.transparentes for p in lote.prismas.values())):
+            if (antes.get(lote.chave[0], NORMAL) != self.estados.get(lote.chave[0], NORMAL)
+                    and any(self._transparente(p) for p in lote.prismas.values())):
                 lote.sujo = True                      # transparente entra ou sai do lote do pavimento
             self._aplicar_estado(lote)
         self._selecao_suja = True             # o destaque some junto com o pavimento oculto
@@ -417,7 +417,17 @@ class RendererVTK:
         """Prismas do lote que entram no desenho normal (sem os escondidos e os transparentes)."""
         normal = self.estados.get(lote.chave[0], NORMAL) == NORMAL    # esmaecido já é translúcido: fica no lote
         return [p for p in lote.prismas.values() if p.elemento_id not in self.escondidos
-                and not (normal and p.elemento_id in self.transparentes)]
+                and not (normal and self._transparente(p))]
+
+    def _transparente(self, p) -> bool:
+        """Transparente pelo usuário (I.4) ou pelo próprio material (objeto de volumetria com opacidade < 1, N.2)."""
+        return p.elemento_id in self.transparentes or getattr(p, "opacidade", 1.0) < 1.0
+
+    def _alfa(self, p) -> float:
+        if p.elemento_id in self.opacidades:
+            return self.opacidades[p.elemento_id]
+        proprio = getattr(p, "opacidade", 1.0)
+        return proprio if proprio < 1.0 and p.elemento_id not in self.transparentes else OPACIDADE_TRANSPARENTE
 
     def _montar(self, lote: Lote, cor, largura: float = LARGURA_ARESTA, cor_aresta=COR_ARESTA,
                 prismas: list | None = None) -> None:
@@ -441,14 +451,17 @@ class RendererVTK:
         ms.ScalarVisibilityOff()
         ms.SetRelativeCoincidentTopologyPolygonOffsetParameters(*DESLOCAMENTO_FACES)
         transparente = lote is self.lote_transparente
-        if lote is not self.lote_selecao and (transparente or any(p.elemento_id in self.cores for p in prismas)):
+        if lote is not self.lote_selecao and (transparente or any(p.elemento_id in self.cores
+                                                                  or hasattr(p, "cor") for p in prismas)):
             # cor por triângulo (VIS-05): a do elemento, ou a do lote (no transparente, a do tipo de cada um); no
             # transparente vai também a opacidade de cada elemento, no canal alfa (VIS-07)
+            # objeto de volumetria (N.2): a cor do material de aparência quando o usuário não pintou o elemento
             tabela = np.array([self.cor_transparente if transparente and self.cor_transparente is not None
-                               else self.cores.get(p.elemento_id, self.estilo.cor(p.tipo) if transparente else cor)
+                               else self.cores.get(p.elemento_id, getattr(p, "cor", None)
+                                                   or (self.estilo.cor(p.tipo) if transparente else cor))
                                for p in prismas], dtype=np.float64)
             if transparente:
-                alfa = [self.opacidades.get(p.elemento_id, OPACIDADE_TRANSPARENTE) for p in prismas]
+                alfa = [self._alfa(p) for p in prismas]
                 tabela = np.column_stack([tabela, alfa])
             rgb = numpy_to_vtk(np.ascontiguousarray(np.round(tabela[m.elemento] * 255).astype(np.uint8)), deep=True)
             rgb.SetName("cor")
@@ -502,7 +515,7 @@ class RendererVTK:
         """Elementos transparentes dos pavimentos normais, num lote só (no esmaecido ficam no lote do pavimento)."""
         tr = self.lote_transparente
         tr.prismas = {p.id: p for lote in self.lotes.values() for p in lote.prismas.values()
-                      if p.elemento_id in self.transparentes and p.elemento_id not in self.escondidos
+                      if self._transparente(p) and p.elemento_id not in self.escondidos
                       and self.estados.get(p.pavimento_id, NORMAL) == NORMAL}
         self._montar(tr, COR_PADRAO, prismas=list(tr.prismas.values()))
         if tr.solido is not None:

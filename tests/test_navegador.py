@@ -56,7 +56,7 @@ def test_arvore_no_modelo_do_tqs(janela):
     # decisão 4a; Contenções e Piscinas pedidas em 07/11/2026; Anotações e Compatibilização no D.2O.1
     assert [p.text() for p in janela.pavimentos_do_edificio(torre)] == ["Tipo (×8)", "Térreo"]
     # a planta de formas é o próprio pavimento; demais pastas pedidas em 07/11/2026, como no TQS
-    assert _filhos(_tipo(janela)) == ["Vigas", "Lajes", "Escadas", "Elementos especiais", "Reservatórios",
+    assert _filhos(_tipo(janela)) == ["Vigas", "Lajes", "Escadas", "Elementos especiais", "Reservatórios", "Volumetria",
                                       "Plantas", "Listagens", "Desenhos", "Dados", "Critérios"]
 
 

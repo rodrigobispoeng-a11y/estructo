@@ -21,7 +21,7 @@ ABAS_POR_ETAPA = {
     "Dimensionamento": ["Vigas", "Pilares", "Lajes", "Fundações", "Outros", "Protensão"],
     "Armaduras": ["Editor", "Colisões", "Revisão"],
     "Documentação": ["Vistas", "Folhas", "Anotar", "Tabelas", "Emitir"],
-    "BIM": ["IFC", "Coordenação", "TQS"],
+    "BIM": ["IFC", "Coordenação", "TQS", "Volumetria"],   # N.2 (12/11/2026)
     # ADR-0003 rev. 3: etapas 9 e 10 sempre visíveis (TIP-02, TIP-03; decisão do Eng. Rodrigo em 07/11/2026)
     "Geotecnia": ["Sondagens", "Contenções"],
     "Protensão": ["Vigas protendidas"],

@@ -563,6 +563,7 @@ comparação e convergência, pilar-parede em três níveis, superfície e curva
 Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de apostila só como comparação (D-235).
 - [ ] U.0 [validação] Aceite da proposta, do ADR-0011 e das D-220 a D-234 (método de projeto, alcance do método geral,
   pilar-parede, gráficos)
+  (12/11/2026 09h11: D-220, D-221, D-225 e D-233 respondidas; faltam o aceite da proposta e do ADR-0011 e a D-231)
 - [ ] U.1 Referências: critérios de pilares do TQS V22 como lista de conferência (prints das telas), imagem Eberick e
   pranchas de pilares do escritório (D-231), lista de oráculos pela hierarquia da D-235 (livros consolidados e ensaios
   publicados com autor, edição e página, aprovada pelo Eng. Rodrigo) e casos de comparação informativa (Kimura), sem copiar arquivos

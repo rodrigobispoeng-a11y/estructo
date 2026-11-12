@@ -6,6 +6,11 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — U.0 Respostas do Eng. Rodrigo às dúvidas de pilares
+- 09h11 (Cuiabá): D-220 aceita, com o método de projeto configurável nos critérios de pilares de forma clara (proposta,
+  4.2); D-221, D-225 e D-233 (pyqtgraph) aceitas. Antes, 09h04: exemplos resolvidos de apostila não são oráculo (D-235, #265).
+- Faltam o aceite da proposta e do ADR-0011 e a D-231 (imagem Eberick e pranchas). U.0 continua aberto.
+
 ## 12/11/2026 — S.2b2a: elo rígido e diafragma no solver
 
 - `nucleo.Ligacao(mestre, escravo, gl)`: os GL escolhidos do escravo seguem o corpo rígido do mestre

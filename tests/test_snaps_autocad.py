@@ -26,8 +26,10 @@ def test_centro_pelo_centro_e_pela_curva():
     refs = sn.referencias(circulos=[c])
     assert _so("Centro", (1.1, 0.95), refs).ponto == pytest.approx((1.0, 1.0))
     # sobre a curva a 45° (1 + 2·cos 45°; 1 + 2·sen 45°) = (2,41421; 2,41421): o centro dela
-    s = sn.resolver((2.42, 2.40), refs, R)
+    s = _so("Centro", (2.42, 2.40), refs)
     assert s.tipo == "Centro" and s.ponto == pytest.approx((1.0, 1.0))
+    # com todos os modos ligados, o Mais próximo (sobre a mesma curva) vem antes do centro pela curva
+    assert sn.resolver((2.42, 2.40), refs, R).tipo == "Mais próximo"
 
 
 def test_quadrante_so_no_trecho_do_arco():
@@ -53,8 +55,47 @@ def test_centro_geometrico_do_l():
     assert sn.centroide(anel) == pytest.approx((5 / 6, 5 / 6))
     refs = sn.referencias(poligonos=[anel])
     assert _so("Centro geométrico", (0.9, 0.8), refs).ponto == pytest.approx((5 / 6, 5 / 6))
-    s = _so("Centro geométrico", (1.5, 0.02), refs)                        # sobre o contorno: o centroide
+    assert _so("Centro geométrico", (1.5, 0.02), refs) is None             # contorno estrutural: só perto do centroide
+    desenho = sn.referencias(desenhados=[anel])
+    s = _so("Centro geométrico", (1.5, 0.02), desenho)                     # forma desenhada: sobre o contorno também
     assert s.ponto == pytest.approx((5 / 6, 5 / 6))
+
+
+def test_centro_geometrico_nao_rouba_o_lancamento_perto_da_laje():
+    # revisor J.19: laje 6×5 como contorno estrutural; base (−2; 5), cursor (3,03; 4,98) perto da borda de cima:
+    # o Ortogonal segue guiando para (3,03; 5), sem saltar para o centroide (3; 2,5)
+    laje = [(0, 0), (6, 0), (6, 5), (0, 5)]
+    refs = sn.referencias(poligonos=[laje])
+    s = sn.resolver((3.03, 4.98), refs, R, base=(-2.0, 5.0), ativos={"Centro geométrico", "Ortogonal", "No eixo"})
+    assert s.tipo == "Ortogonal" and s.ponto == pytest.approx((3.03, 5.0))
+    # forma desenhada com o Ortogonal guiando: o Ortogonal também vence
+    refs2 = sn.referencias(desenhados=[laje])
+    s = sn.resolver((3.03, 4.98), refs2, R, base=(-2.0, 5.0), ativos={"Centro geométrico", "Ortogonal"})
+    assert s.tipo == "Ortogonal"
+
+
+def test_tangente_com_o_centro_ligado():
+    # revisor J.19: com as capturas de fábrica (Centro ligado), o cursor sobre a curva perto da tangência dá a Tangente,
+    # não o centro. Mesmo oráculo de test_tangente_pelo_ponto_base: tangência em (1,8; 2,4)
+    refs = sn.referencias(circulos=[((0.0, 0.0), 3.0, 0.0, 2 * math.pi)])
+    s = sn.resolver((1.85, 2.35), refs, R, base=(5.0, 0.0), ativos={"Centro", "Tangente", "Extremidade"})
+    assert s.tipo == "Tangente" and s.ponto == pytest.approx((1.8, 2.4))
+    s = sn.resolver((-2.1, 2.1), refs, R, base=(5.0, 0.0), ativos={"Centro", "Tangente"})   # longe da tangência
+    assert s.tipo == "Centro" and s.ponto == pytest.approx((0.0, 0.0))
+
+
+def test_ponto_medio_do_arco():
+    # arco de raio 1 e centro na origem, de 0° a 180°: o meio é (0; 1)
+    refs = sn.referencias(circulos=[((0.0, 0.0), 1.0, 0.0, math.pi)], medios_extra=[(0.0, 1.0)])
+    assert _so("Ponto médio", (0.05, 1.03), refs).ponto == pytest.approx((0.0, 1.0))
+
+
+def test_linha_adquirida_apagada_sai():
+    # revisor J.19: a linha adquirida que já não existe (apagada, outro pavimento) não guia mais a Extensão
+    seg = ((0.0, 0.0), (2.0, 0.0))
+    adq = sn.adquirir((1.0, 0.05), sn.referencias(segmentos=[seg]), R)
+    outra = sn.referencias(segmentos=[((10.0, 10.0), (12.0, 10.0))])
+    assert sn.adquirir((50.0, 50.0), outra, R, adq) == ()
 
 
 def test_no_e_insercao():
@@ -82,7 +123,7 @@ def test_paralelo_pela_base():
     refs = sn.referencias(segmentos=[seg])
     s = _so("Paralelo", (6.0, 1.03), refs, base=(5.0, 0.0), adquiridas=(seg,))
     assert s.tipo == "Paralelo" and s.ponto == pytest.approx((6.015, 1.015))
-    assert _so("Paralelo", (6.0, 1.5), refs, base=(5.0, 0.0), adquiridas=(seg,)) is None   # 26,6° fora da tolerância
+    assert _so("Paralelo", (6.0, 1.5), refs, base=(5.0, 0.0), adquiridas=(seg,)) is None   # 11,3° fora da tolerância
 
 
 def test_intersecao_aparente_das_retas_prolongadas():

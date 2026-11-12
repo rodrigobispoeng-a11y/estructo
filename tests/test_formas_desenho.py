@@ -97,6 +97,10 @@ def test_formas_na_planta_sao_temporarias_e_dao_snap(qtbot):
     assert planta.previa.isVisible()                                     # prévia até o cursor
     planta.ponto_escolhido((4.0, 3.0))
     assert len(planta.linhas_temporarias) == 4 and (3.0, 2.5) in _notaveis(planta.referencias)
+    from estructo.geometria import snaps as sn
+    # revisor J.19: com as capturas de fábrica, o centro do retângulo acode (Centro geométrico vem ligado)
+    s = sn.resolver((3.02, 2.48), planta.referencias, 0.2, ativos=planta.snaps_ativos())
+    assert s.tipo == "Centro geométrico" and s.ponto == pytest.approx((3.0, 2.5))
     assert planta.comando is None and planta.cliques_forma == []   # concluído: volta ao Selecionar (11/11/2026)
     # Círculo: centro e raio; quadrante no snap
     janela.registro.executar("desenho.circulo")
@@ -124,6 +128,8 @@ def test_formas_na_planta_sao_temporarias_e_dao_snap(qtbot):
     for p in ((1.0, 20.0), (0.0, 21.0), (-1.0, 20.0)):
         planta.ponto_escolhido(p)
     assert (0.0, 20.0) in _notaveis(planta.referencias)                       # centro do arco
+    s = sn.resolver((0.02, 21.03), planta.referencias, 0.2, ativos={"Ponto médio"})   # o meio do arco (0; 21)
+    assert s.tipo == "Ponto médio" and s.ponto == pytest.approx((0.0, 21.0))
     janela.registro.executar("desenho.elipse")
     for p in ((30.0, 0.0), (32.0, 0.0), (31.0, 1.0)):
         planta.ponto_escolhido(p)

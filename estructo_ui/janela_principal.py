@@ -76,7 +76,8 @@ ICONES_CAPTURA = {"Extremidade": "snap_extremo", "Ponto médio": "snap_medio", "
 NOMES_CAPTURA = {t: ("Ortogonal (F8)" if t == "Ortogonal" else t) for t in ICONES_CAPTURA}
 CAPTURAS_NA_BARRA = ("Extremidade", "Ponto médio", "Interseção", "Perpendicular", "Mais próximo", "No eixo",
                      "Ortogonal")
-CAPTURAS_PADRAO = ("Extremidade", "Inserção", "Centro", "Quadrante", "Nó", "Interseção", "No eixo")
+CAPTURAS_PADRAO = ("Extremidade", "Inserção", "Centro", "Centro geométrico", "Quadrante", "Nó", "Interseção",
+                   "No eixo")
 LINHAS_DICA = 3                     # altura da dica na barra de comando (pedido de 11/11/2026)
 # J.3g: formas temporárias da aba Desenho (comando da planta → nome na barra de estado)
 FORMAS_DESENHO = {"polilinha": ("Polilinha", "clique os vértices; clicar no primeiro fecha (Esc encerra)"),
@@ -1096,7 +1097,10 @@ class JanelaPrincipal(QMainWindow):
         finally:
             self._aplicando_capturas = False
         if raio_px is not None:
-            self.configuracoes.setValue("capturas/raio_px", int(raio_px))
+            try:
+                self.configuracoes.setValue("capturas/raio_px", int(raio_px))
+            except Exception:                            # noqa: BLE001 — sem configurações: só nesta sessão
+                pass
         self._capturas_mudaram()
 
     def abrir_janela_capturas(self, janela) -> bool:

@@ -10,13 +10,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 - `estructo/geometria/snaps.py`: Extremidade, Ponto médio, Centro, Centro geométrico, Nó, Quadrante, Interseção,
   Extensão, Inserção, Perpendicular, Tangente, Mais próximo, Interseção aparente e Paralelo, mais No eixo e Ortogonal.
-  Os de ponto disputam pela distância ao cursor; Centro e Centro geométrico também acodem sobre a curva ou o contorno;
+  Os de ponto disputam pela distância ao cursor; Centro e Centro geométrico também acodem sobre a curva ou o contorno
+  desenhado, depois dos modos de reta (Tangente, Mais próximo) e nunca com o Ortogonal guiando;
   Extensão, Paralelo e Interseção aparente usam as linhas adquiridas (as últimas tocadas pelo cursor).
 - Referências novas da planta: círculos e arcos das formas (Centro, Quadrante, Tangente), contornos fechados (Centro
   geométrico), ponto de inserção do pilar e dos textos (Inserção), pontos das cotas e marcas de nível (Nó), hachuras.
 - Barra de estado: botões de Extremidade, Ponto médio, Interseção, Perpendicular, Mais próximo, No eixo e Ortogonal; a
   lista ao lado tem todos e "Configurar capturas…" (caixa com os modos, Ligar todos, Limpar e o raio em pixels). O
   estado fica gravado no programa.
+- Revisão (1ª rodada reprovada): a Tangente era tomada pelo Centro sobre a curva; o Centro geométrico saltava para o
+  centroide da laje no lançamento; o meio do arco tinha sumido; linhas adquiridas apagadas continuavam guiando. Tudo
+  corrigido com testes (`test_tangente_com_o_centro_ligado`, `test_centro_geometrico_nao_rouba_o_lancamento_perto_da_laje`,
+  `test_ponto_medio_do_arco`, `test_linha_adquirida_apagada_sai`); Centro geométrico passa a vir ligado de fábrica.
 - Correção: trechos vizinhos do traçado de um círculo não dão mais "interseção" nas pontas comuns.
 - Testes: `tests/test_snaps_autocad.py` (oráculos manuais), `tests/test_capturas_j19.py`; ajustados os que usavam o
   nome antigo "Ponto" (continua aceito como apelido). Capturas: `J19-caixa-modos-de-captura.png`,

@@ -84,7 +84,7 @@ FOLGA_NOTA_MM = 1.5
 TEXTO_NOTA = "#1E2633"                         # texto da nota: escuro sobre o fundo claro, em vista clara ou escura
 # os mesmos marcados nas Capturas da barra de estado (J.19: o antigo "Ponto" virou Extremidade, Inserção, Centro,
 # Quadrante e Nó)
-SNAPS_PADRAO = ("Extremidade", "Inserção", "Centro", "Quadrante", "Nó", "Interseção", "No eixo")
+SNAPS_PADRAO = ("Extremidade", "Inserção", "Centro", "Centro geométrico", "Quadrante", "Nó", "Interseção", "No eixo")
 RAIO_CLIQUE_PX = 5
 RAIO_SNAP_PX = 10
 RAIO_IMA_PX = 14                               # px: captura magnética da viga no pilar (PLA-46)
@@ -4616,7 +4616,7 @@ class VistaPlanta(QWidget):
         """J.19: Nó nos pontos de definição das cotas e nas marcas de nível; Inserção no ponto dos textos, notas,
         títulos e símbolos; as hachuras dão os lados e o centro geométrico."""
         from estructo.desenho.cotas import TIPOS_COTA
-        nos, insercoes, segmentos, poligonos = [], [], [], []
+        nos, insercoes, segmentos, desenhados = [], [], [], []
         for d in self._desenhos_do_pavimento() if self.edificio is not None else ():
             pts = [tuple(q) for q in d.pontos or ()]
             if not pts:
@@ -4624,13 +4624,13 @@ class VistaPlanta(QWidget):
             if d.tipo in TIPOS_COTA:
                 nos += pts
             elif d.tipo == "Hachura":
-                poligonos.append(pts)
+                desenhados.append(pts)
                 segmentos += list(zip(pts, pts[1:] + pts[:1]))
             elif d.tipo == "Nível":
                 nos.append(pts[0])
             else:
                 insercoes.append(pts[0])
-        return sn.referencias(segmentos=segmentos, poligonos=poligonos, insercoes=insercoes, nos=nos)
+        return sn.referencias(segmentos=segmentos, desenhados=desenhados, insercoes=insercoes, nos=nos)
 
     def _desenhar_linhas_temporarias(self) -> None:
         if not self.linhas_temporarias and not self.curvas_temporarias:
@@ -4660,13 +4660,14 @@ class VistaPlanta(QWidget):
             self.curvas_temporarias.extend(forma.segmentos())
             if not forma.fechada:
                 self.pontos_temporarios.extend((forma.pontos[0], forma.pontos[-1]))
-            if forma.circulo is not None:
-                extra = sn.referencias(circulos=[forma.circulo])
+            if forma.circulo is not None:          # o arco também dá o ponto médio (o meio dele)
+                extra = sn.referencias(circulos=[forma.circulo],
+                                       medios_extra=forma.notaveis[1:2] if forma.tipo == "Arco" else ())
             else:
                 extra = sn.referencias(centros=forma.notaveis[:1], quadrantes=forma.notaveis[1:])
         else:
             self.linhas_temporarias.extend(forma.segmentos())
-            extra = sn.referencias(poligonos=[forma.pontos] if forma.fechada else [])
+            extra = sn.referencias(desenhados=[forma.pontos] if forma.fechada else [])
         self.formas_temporarias = sn.somar(self.formas_temporarias, extra)
         self.referencias = self._referencias_com_linhas()
         self.redesenhar_linhas()

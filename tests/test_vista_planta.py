@@ -167,7 +167,7 @@ def test_snaps_e_medir_com_distancia_digitada(planta, qtbot):
     v.mover_cursor(QPointF(_pixel(v, 4.5, 5.0).x() + 3, _pixel(v, 4.5, 5.0).y() - 2))
     # J.19: o ponto de inserção do pilar é a captura Inserção (antes, "Ponto")
     # (é também vértice do eixo da viga: na mesma distância, a Extremidade vem antes)
-    assert v.ultimo_snap.tipo in ("Extremidade", "Inserção") and v.ultimo_snap.ponto == pytest.approx((4.5, 5.0))
+    assert v.ultimo_snap.tipo == "Extremidade" and v.ultimo_snap.ponto == pytest.approx((4.5, 5.0))
     assert v.marcador.isVisible() and v.ultimo_snap.tipo in v.texto_cursor
     v.definir_snaps(set())
     v.mover_cursor(QPointF(_pixel(v, 4.5, 5.0).x() + 3, _pixel(v, 4.5, 5.0).y() - 2))
@@ -287,7 +287,8 @@ def test_planta_no_modelador_segue_selecao_diferenca_e_pavimento(qtbot):
     assert nova.id in planta.itens
     # Capturas da barra de estado ↔ snaps da planta; coordenadas na barra de estado
     # J.19: o antigo "Ponto" é Extremidade, Inserção, Centro, Quadrante e Nó; "No eixo" nasce marcado (10/11/2026)
-    assert planta.snaps_ativos() == {"Extremidade", "Inserção", "Centro", "Quadrante", "Nó", "Interseção", "No eixo"}
+    assert planta.snaps_ativos() == {"Extremidade", "Inserção", "Centro", "Centro geométrico", "Quadrante", "Nó",
+                                     "Interseção", "No eixo"}
     janela.capturas["Perpendicular"].setChecked(True)
     assert "Perpendicular" in planta.snaps_ativos()
     planta.alternar_ortogonal()                          # F8
@@ -301,7 +302,7 @@ def test_planta_no_modelador_segue_selecao_diferenca_e_pavimento(qtbot):
     planta2 = editor.plantas["Planta"]
     assert planta2 is not planta and planta2.selecao == janela._selecao_3d
     assert planta2.snaps_ativos() == {"Interseção", "Perpendicular", "No eixo", "Ortogonal", "Inserção", "Centro",
-                                      "Quadrante", "Nó"}
+                                      "Centro geométrico", "Quadrante", "Nó"}
     # modelo de vista sem hachuras → a planta refeita nasce com a hachura desligada
     import copy
     modelos = copy.deepcopy(editor.modelos)

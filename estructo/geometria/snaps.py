@@ -13,9 +13,10 @@ calcula a partir do raio em pixels e do zoom):
 J.19 (pedido de 11/11/2026 19h22): os modos de captura do AutoCAD (osnap): Extremidade, Ponto médio, Centro, Centro
 geométrico, Nó, Quadrante, Interseção, Extensão, Inserção, Perpendicular, Tangente, Mais próximo, Interseção aparente e
 Paralelo, mais No eixo e Ortogonal. Os de ponto (o ponto notável a até um raio do cursor) disputam pela distância, com
-a ordem de TIPOS_SNAP no empate; Centro e Centro geométrico também acodem com o cursor sobre a curva ou o contorno
-(como no AutoCAD); depois vêm Perpendicular e Tangente (pedem o ponto base), Extensão e Paralelo (pelas linhas
-adquiridas: as que o cursor tocou por último), No eixo, Mais próximo e, por fim, o Ortogonal. Fórmulas de geometria analítica: interseção paramétrica de segmentos e projeção ortogonal
+a ordem de SNAPS_DE_PONTO no empate; depois vêm Perpendicular e Tangente (pedem o ponto base), Extensão e Paralelo
+(pelas linhas adquiridas: as que o cursor tocou por último), No eixo e Mais próximo; Centro e Centro geométrico também
+acodem com o cursor sobre a curva ou o contorno desenhado (como no AutoCAD), se nada antes achou alvo e o Ortogonal não
+está guiando; por fim, o Ortogonal. Fórmulas de geometria analítica: interseção paramétrica de segmentos e projeção ortogonal
 (O'Rourke, Computational Geometry in C, 2ª ed., seções 1.5 e 7.2).
 """
 from __future__ import annotations
@@ -64,14 +65,19 @@ class Referencias:
     eixos: tuple[Segmento, ...] = ()        # trechos dos eixos das vigas (snap No eixo)
     circulos: tuple[Circulo, ...] = ()      # J.19: Centro, Quadrante, Tangente, Mais próximo
     curvas: tuple[Segmento, ...] = ()       # J.19: trechos das curvas (Interseção e Mais próximo, sem ponto médio)
-    poligonos: tuple[tuple[Ponto, ...], ...] = ()   # J.19: contornos fechados (Centro geométrico)
+    poligonos: tuple[tuple[Ponto, ...], ...] = ()   # J.19: contornos fechados (Centro geométrico, perto do centroide)
     insercoes: tuple[Ponto, ...] = ()       # J.19: ponto de inserção do pilar, do texto e do símbolo
     nos: tuple[Ponto, ...] = ()             # J.19: pontos de definição das cotas e marcas de nível
     centros: tuple[Ponto, ...] = ()         # J.19: centros avulsos (elipse)
     quadrantes: tuple[Ponto, ...] = ()      # J.19: quadrantes avulsos (vértices da elipse)
+    desenhados: tuple[tuple[Ponto, ...], ...] = ()  # J.19: formas desenhadas e hachuras: o centroide acode também
+    #                                                 com o cursor sobre o contorno (os elementos estruturais, não)
+    medios_extra: tuple[Ponto, ...] = ()    # J.19: ponto médio das curvas (o meio do arco)
     _matriz: np.ndarray = field(default=None, repr=False, compare=False)
     _medios: tuple = field(default=None, repr=False, compare=False)
     _centroides: tuple = field(default=None, repr=False, compare=False)
+    _desenhados_c: tuple = field(default=None, repr=False, compare=False)
+    _conjunto: frozenset = field(default=None, repr=False, compare=False)
 
     def matriz(self) -> np.ndarray:
         if self._matriz is None:
@@ -86,9 +92,21 @@ class Referencias:
 
     def centroides(self) -> tuple[Ponto, ...]:
         if self._centroides is None:
-            object.__setattr__(self, "_centroides", tuple(c for c in (centroide(p) for p in self.poligonos)
+            object.__setattr__(self, "_centroides", tuple(c for c in (centroide(p) for p in
+                                                                      (*self.poligonos, *self.desenhados))
                                                           if c is not None))
         return self._centroides
+
+    def desenhados_com_centroide(self) -> tuple[tuple[tuple[Ponto, ...], Ponto], ...]:
+        if self._desenhados_c is None:
+            object.__setattr__(self, "_desenhados_c", tuple((a, c) for a in self.desenhados
+                                                            if (c := centroide(a)) is not None))
+        return self._desenhados_c
+
+    def conjunto_de_segmentos(self) -> frozenset:
+        if self._conjunto is None:
+            object.__setattr__(self, "_conjunto", frozenset(self.segmentos))
+        return self._conjunto
 
 
 def normalizar_ativos(ativos: Iterable[str] | None) -> set[str]:
@@ -195,6 +213,8 @@ def adquirir(cursor, refs: Referencias, raio: float, adquiridas: Sequence[Segmen
     """J.19: as linhas que o cursor tocou por último (a aquisição do AutoCAD, que marca a linha ao passar por ela):
     servem à Extensão, ao Paralelo e à Interseção aparente. A tocada agora vai para o fim; as mais antigas saem."""
     cursor = _p(cursor)
+    existentes = refs.conjunto_de_segmentos()
+    adquiridas = [s for s in adquiridas if s in existentes]     # a linha apagada (ou do outro pavimento) sai
     tocadas = [(_p(a), _p(b)) for a, b in refs.segmentos if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
     if not tocadas:
         return tuple(adquiridas)
@@ -344,7 +364,7 @@ def _candidatos_de_ponto(cursor: Ponto, refs: Referencias, raio: float, ativos: 
         if d[k] <= raio:
             saida.append((float(d[k]), ordem["Extremidade"], Snap("Extremidade", _p(m[k]))))
     if "Ponto médio" in ativos:
-        juntar("Ponto médio", refs.medios())
+        juntar("Ponto médio", (*refs.medios(), *refs.medios_extra))
     perto: list[Segmento] = []
     n_retos = 0
     if {"Interseção", "Interseção aparente"} & ativos:
@@ -360,22 +380,14 @@ def _candidatos_de_ponto(cursor: Ponto, refs: Referencias, raio: float, ativos: 
                               if not _mesma_curva(i, j) and (c := intersecao(*perto[i], *perto[j])) is not None))
     if "Centro" in ativos:
         juntar("Centro", [c[0] for c in refs.circulos] + list(refs.centros))
-        for c in refs.circulos:                       # sobre a curva: o centro dela (como no AutoCAD)
-            g = distancia_ao_circulo(cursor, c)
-            if g <= raio:
-                saida.append((g + raio, ordem["Centro"], Snap("Centro", _p(c[0]))))
     if "Quadrante" in ativos:
         juntar("Quadrante", [q for c in refs.circulos for q in quadrantes_do_circulo(c)] + list(refs.quadrantes))
     if "Nó" in ativos:
         juntar("Nó", refs.nos)
     if "Inserção" in ativos:
         juntar("Inserção", refs.insercoes)
-    if "Centro geométrico" in ativos and refs.poligonos:
+    if "Centro geométrico" in ativos and (refs.poligonos or refs.desenhados):
         juntar("Centro geométrico", refs.centroides())
-        for anel, c in zip((a for a in refs.poligonos if centroide(a) is not None), refs.centroides()):
-            g = min(_distancia_segmento(cursor, anel[i], anel[(i + 1) % len(anel)]) for i in range(len(anel)))
-            if g <= raio:                             # sobre o contorno: o centro geométrico dele
-                saida.append((g + raio, ordem["Centro geométrico"], Snap("Centro geométrico", c)))
     if "Interseção aparente" in ativos:
         linhas = list(dict.fromkeys([*perto[:n_retos], *((_p(a), _p(b)) for a, b in adquiridas)]))
         juntar("Interseção aparente", (c for i in range(len(linhas)) for j in range(i + 1, len(linhas))
@@ -449,6 +461,20 @@ def resolver(cursor, refs: Referencias, raio: float, base=None, ativos: Iterable
         q = _mais_proximo(cursor, (projecao_no_segmento(cursor, _p(a), _p(b)) for a, b in refs.segmentos), raio)
         if q is not None:
             return Snap(SOBRE_A_LINHA, q)
+    # sobre a curva ou o contorno desenhado (como o AutoCAD): o centro dela; só quando o Ortogonal não está guiando e
+    # nenhum modo de reta achou alvo (a tangente e o ponto mais próximo ficam sobre a mesma curva)
+    if not (base is not None and "Ortogonal" in ativos):
+        sobre: list[tuple[float, Snap]] = []
+        if "Centro" in ativos:
+            sobre += [(g, Snap("Centro", _p(c[0]))) for c in refs.circulos
+                      if (g := distancia_ao_circulo(cursor, c)) <= raio]
+        if "Centro geométrico" in ativos:
+            for anel, c in refs.desenhados_com_centroide():
+                g = min(_distancia_segmento(cursor, anel[i], anel[(i + 1) % len(anel)]) for i in range(len(anel)))
+                if g <= raio:
+                    sobre.append((g, Snap("Centro geométrico", c)))
+        if sobre:
+            return min(sobre, key=lambda x: x[0])[1]
     if base is not None and "Ortogonal" in ativos:
         return Snap("Ortogonal", ortogonal(base, cursor, angulo_orto))
     return None
@@ -489,7 +515,8 @@ def referencias(pontos: Sequence[Ponto] = (), segmentos: Sequence[Segmento] = ()
                 eixos: Sequence[Segmento] = (), *, circulos: Sequence[Circulo] = (), curvas: Sequence[Segmento] = (),
                 poligonos: Sequence[Sequence[Ponto]] = (), insercoes: Sequence[Ponto] = (),
                 nos: Sequence[Ponto] = (), centros: Sequence[Ponto] = (),
-                quadrantes: Sequence[Ponto] = ()) -> Referencias:
+                quadrantes: Sequence[Ponto] = (), desenhados: Sequence[Sequence[Ponto]] = (),
+                medios_extra: Sequence[Ponto] = ()) -> Referencias:
     """Referências sem pontos repetidos (vértices comuns a dois elementos)."""
     return Referencias(_sem_repetidos(pontos), tuple((_p(a), _p(b)) for a, b in segmentos),
                        tuple((_p(a), _p(b)) for a, b in eixos),
@@ -497,7 +524,9 @@ def referencias(pontos: Sequence[Ponto] = (), segmentos: Sequence[Segmento] = ()
                        tuple((_p(a), _p(b)) for a, b in curvas),
                        tuple(tuple(_p(q) for q in anel) for anel in poligonos if len(anel) >= 3),
                        _sem_repetidos(insercoes), _sem_repetidos(nos), _sem_repetidos(centros),
-                       _sem_repetidos(quadrantes))
+                       _sem_repetidos(quadrantes),
+                       tuple(tuple(_p(q) for q in anel) for anel in desenhados if len(anel) >= 3),
+                       _sem_repetidos(medios_extra))
 
 
 def somar(a: Referencias, b: Referencias) -> Referencias:
@@ -506,4 +535,6 @@ def somar(a: Referencias, b: Referencias) -> Referencias:
                        list(a.eixos) + list(b.eixos), circulos=list(a.circulos) + list(b.circulos),
                        curvas=list(a.curvas) + list(b.curvas), poligonos=list(a.poligonos) + list(b.poligonos),
                        insercoes=list(a.insercoes) + list(b.insercoes), nos=list(a.nos) + list(b.nos),
-                       centros=list(a.centros) + list(b.centros), quadrantes=list(a.quadrantes) + list(b.quadrantes))
+                       centros=list(a.centros) + list(b.centros), quadrantes=list(a.quadrantes) + list(b.quadrantes),
+                       desenhados=list(a.desenhados) + list(b.desenhados),
+                       medios_extra=list(a.medios_extra) + list(b.medios_extra))

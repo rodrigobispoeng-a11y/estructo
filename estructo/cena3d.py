@@ -115,6 +115,7 @@ class Camera:
 MODOS = {"isolado": "Pavimento isolado", "vizinhos": "Vizinhos esmaecidos", "edificio": "Edifício inteiro"}
 NORMAL, ESMAECIDO, OCULTO = "normal", "esmaecido", "oculto"
 OPACIDADE_TRANSPARENTE = 0.35        # padrão do botão Transparência (I.4)
+SOLIDO_NORMAL, SOLIDO_TRANSPARENTE, SOLIDO_DESLIGADO = "normal", "transparente", "desligado"   # K.5
 
 # Vistas padrão: direção do alvo para a câmera, vetor "cima" e se a projeção é ortogonal
 VISTAS_PADRAO: dict[str, tuple[Vetor, Vetor, bool]] = {
@@ -213,6 +214,8 @@ class Cena3D:
         self.camera = Camera()
         self.modo = "edificio"
         self.pavimento_ativo: str | None = None
+        self.solido = SOLIDO_NORMAL                         # K.5: sólido sob a vista analítica
+        self.opacidade_solido = OPACIDADE_TRANSPARENTE
 
     # --- conteúdo ------------------------------------------------------------------------
     def carregar(self, edificio) -> None:
@@ -262,7 +265,8 @@ class Cena3D:
         isolamento_saiu = self.isolados is not None and not self.isolados & self.por_elemento.keys()
         if isolamento_saiu:
             self.isolados = None                 # o último isolado foi apagado: a vista não fica vazia
-        if isolamento_saiu or self.ocultos or self.isolados is not None or self.transparentes:
+        if (isolamento_saiu or self.ocultos or self.isolados is not None or self.transparentes
+                or self.solido != SOLIDO_NORMAL):     # K.5: elemento novo também sai desligado ou transparente
             self._avisar_visibilidade()     # elemento que voltou pelo desfazer volta oculto ou transparente
         return afetados
 
@@ -338,8 +342,14 @@ class Cena3D:
 
     def _avisar_visibilidade(self) -> None:
         transparentes = frozenset(i for i in self.transparentes if i in self.por_elemento)
-        self.renderer.definir_visibilidade(self.escondidos(), transparentes,
-                                           {i: self.opacidade(i) for i in transparentes})
+        opacidades = {i: self.opacidade(i) for i in transparentes}
+        escondidos_render = self.escondidos()
+        if self.solido == SOLIDO_DESLIGADO:              # K.5: a vista analítica desliga o sólido físico
+            escondidos_render = frozenset(self.por_elemento)
+        elif self.solido == SOLIDO_TRANSPARENTE:
+            transparentes = frozenset(self.por_elemento) - escondidos_render
+            opacidades = {i: self.opacidade_solido for i in transparentes}
+        self.renderer.definir_visibilidade(escondidos_render, transparentes, opacidades)
         escondidos = self.escondidos()
         if self.selecao & escondidos:                    # o que sai do desenho sai da seleção
             self.selecionar(self.selecao - escondidos)
@@ -383,6 +393,18 @@ class Cena3D:
         # todas as cores vão ao renderer, inclusive de elemento apagado: se ele voltar pelo desfazer, volta pintado
         self.renderer.definir_cores(dict(novas))
         return self.cores
+
+    def definir_solido(self, modo: str, opacidade: float | None = None) -> None:
+        """K.5: sólido físico sob a vista analítica: normal, transparente (com a opacidade) ou desligado. Não mexe no
+        ocultar, isolar e transparência da vista (voltam como estavam no normal)."""
+        if modo not in (SOLIDO_NORMAL, SOLIDO_TRANSPARENTE, SOLIDO_DESLIGADO):
+            raise ValueError(f"sólido desconhecido: {modo}")
+        if opacidade is not None:
+            if not OPACIDADE_MINIMA <= opacidade <= 1.0:
+                raise ValueError(f"opacidade de {OPACIDADE_MINIMA:g} a 1")
+            self.opacidade_solido = float(opacidade)
+        self.solido = modo
+        self._avisar_visibilidade()
 
     def opacidade(self, elemento_id: str) -> float:
         """Opacidade do elemento transparente (1 = opaco); sem valor próprio, a padrão da transparência."""

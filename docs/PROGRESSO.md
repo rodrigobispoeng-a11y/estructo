@@ -17,6 +17,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   nível 0 com o patamar L9 no nível 1: agora o L9 fica sem apoio e a validação recusa. O primeiro passa a conferir a
   recusa e depois muda o nível sem o patamar; o segundo tira o patamar. Os oráculos de cota não mudaram.
 
+## 12/11/2026 — U.0 aceito
+VALIDADO por Eng. Rodrigo em 12/11/2026 (09h35, Cuiabá): "aceito o ADR". ADR-0011 aprovado; U.0 marcado [x]. Próximo: U.1.
+
 ## 12/11/2026 — P.4d Propostas de resolução das colisões
 
 - `estructo/colisao/propostas.py` traz uma proposta por situação (PLANEJAMENTO 12.4). Cada uma tem nome de comando

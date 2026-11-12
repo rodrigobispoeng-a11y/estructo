@@ -6,6 +6,26 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.9a1, nível auxiliar da planta (domínio, arquivo, 3D e telas)
+
+- `estructo/modelo/__init__.py`: `NivelAuxiliar` (número, desnível em m positivo para baixo, nome),
+  `Pavimento.niveis_auxiliares`, `desnivel_do_nivel` e a validação (número inteiro ≥ 1 e único, desnível finito e não
+  nulo; laje e viga, inclusive nas exceções por ocorrência, só apontam nível que existe).
+- `elementos.py`: `nivel_auxiliar` na viga e na laje (0 = nível da planta). Arquivo pelo `arquivo_provisorio`.
+- `geometria/solidos.py`: topo da viga e da laje desce o desnível do nível (cota − desnível − DFS ou rebaixo).
+- Telas: propriedade "Nível" da viga e da laje (planta ou nível auxiliar 1 a 9); coluna "Níveis aux." na aba
+  Pavimentos dos Dados do edifício ("1 = 1,40; 2 = 0,70"). Correção junto: aplicar os Dados do edifício apagava os
+  furos em viga e a volumetria das plantas.
+- Testes: `tests/test_nivel_auxiliar_k9a.py`, oráculos à mão (viga 20 × 35 no nível de 1,40 m na cota 3,00: topo 1,60 e
+  fundo 1,25; com DFS 0,10: 1,50 e 1,15; laje h 12: 1,60 e 1,48; viga do nível 0 sem mudança). Captura
+  `docs/capturas/K9a-niveis-auxiliares.png`.
+- Planta (`estructo/planta.py`): marca de nível e desnível da laje e da viga somam o desnível do nível auxiliar (o
+  patamar mostra 1,60 e não a cota da planta). Validação limita o número do nível a 1 a 9, como o painel.
+- Revisor: aprovado. Ficam para o K.9a2: pórtico e grelha ainda põem os elementos do nível auxiliar na cota da planta
+  (sem aviso); a consistência C-02/C-04 não olha a altura (já valia com o DFS). Lista fina: captura do painel com a
+  propriedade "Nível".
+- Pórtico, grelha e importação do PAX ficam no K.9a2 e no K.9a3.
+
 ## 12/11/2026 — S.1 aceito: ADR-0009 aprovado
 
 - O Eng. Rodrigo aprovou o ADR-0009 "como proposto" em 12/11/2026 11h42 (cartão de decisão), com a regra do v_ref

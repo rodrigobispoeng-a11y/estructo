@@ -112,6 +112,17 @@ class CortePlanta:
 
 
 @dataclass
+class NivelAuxiliar:
+    """K.9a (D-112): nível auxiliar da planta, como o PAX do TQS (patamar de escada e a viga que o apoia a meia
+    altura). `desnivel` em m, positivo para baixo do nível da planta, na convenção do DFS da viga e do rebaixo da laje.
+    Laje e viga apontam o nível pelo `numero` (`nivel_auxiliar`; 0 = no nível da planta)."""
+    numero: int = 1
+    desnivel: float = 1.0
+    nome: str = ""
+    id: str = field(default_factory=novo_id)
+
+
+@dataclass
 class Pavimento:
     nome: str = ""
     cota: float = 0.0          # m, cota estrutural do piso
@@ -130,6 +141,18 @@ class Pavimento:
     desenhos: list[DesenhoPlanta] = field(default_factory=list)   # textos, níveis, inclinações e notas (J.3h)
     furos_viga: list[FuroViga] = field(default_factory=list)   # furos hospedados nas vigas desta planta (J.3b)
     volumetria: list[ObjetoVolumetria] = field(default_factory=list)   # sólidos sem caráter estrutural (N.1)
+    niveis_auxiliares: list[NivelAuxiliar] = field(default_factory=list)   # K.9a: níveis a meia altura (PAX, D-112)
+
+
+def desnivel_do_nivel(pavimento: Pavimento, numero: Any) -> float:
+    """K.9a: desnível (m, positivo para baixo) do nível auxiliar `numero` da planta; 0 no nível da planta (numero 0)
+    e também quando o nível não existe (a validação acusa)."""
+    if not numero:
+        return 0.0
+    for n in pavimento.niveis_auxiliares:
+        if n.numero == numero:
+            return float(n.desnivel)
+    return 0.0
 
 
 @dataclass
@@ -494,6 +517,48 @@ def _problemas_de_cortes(cortes, base: str, onde: str, tipos, outros_titulos=fro
     return p
 
 
+def _problemas_dos_niveis_auxiliares(pav: Pavimento, b: str) -> list[Problema]:
+    """K.9a: número inteiro ≥ 1 e único na planta; desnível finito e diferente de zero (zero é a própria planta)."""
+    p: list[Problema] = []
+    vistos: set[int] = set()
+    for j, n in enumerate(pav.niveis_auxiliares):
+        bn = f"{b}.niveis_auxiliares[{j}]"
+        if not isinstance(n, NivelAuxiliar):
+            p.append(Problema(ERRO, bn, f"{pav.nome}: nível auxiliar inválido."))
+            continue
+        if not isinstance(n.numero, int) or isinstance(n.numero, bool) or not 1 <= n.numero <= 9:
+            p.append(Problema(ERRO, f"{bn}.numero", f"{pav.nome}: número do nível auxiliar deve ser inteiro de 1 a 9."))
+        elif n.numero in vistos:
+            p.append(Problema(ERRO, f"{bn}.numero", f"{pav.nome}: nível auxiliar {n.numero} repetido."))
+        else:
+            vistos.add(n.numero)
+        if not _finito(n.desnivel) or abs(n.desnivel) <= 1e-9:
+            p.append(Problema(ERRO, f"{bn}.desnivel",
+                              f"{pav.nome}: desnível do nível auxiliar {n.numero} deve ser diferente de zero."))
+    return p
+
+
+def _problemas_das_referencias_de_nivel(pav: Pavimento, b: str) -> list[Problema]:
+    """K.9a: laje e viga (e as exceções por ocorrência delas) só apontam nível auxiliar que existe na planta."""
+    p: list[Problema] = []
+    existentes = {n.numero for n in pav.niveis_auxiliares if isinstance(n, NivelAuxiliar)}
+    for lista, nome_lista in ((pav.vigas, "vigas"), (pav.lajes, "lajes")):
+        for j, obj in enumerate(lista):
+            valores = [getattr(obj, "nivel_auxiliar", 0)]
+            excecoes = getattr(obj, "excecoes", None)
+            if isinstance(excecoes, dict):
+                valores += [c["nivel_auxiliar"] for c in excecoes.values()
+                            if isinstance(c, dict) and "nivel_auxiliar" in c]
+            for v in valores:
+                if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+                    p.append(Problema(ERRO, f"{b}.{nome_lista}[{j}].nivel_auxiliar",
+                                      f"{obj.nome}: nível auxiliar deve ser inteiro ≥ 0 (0 = nível da planta)."))
+                elif v and v not in existentes:
+                    p.append(Problema(ERRO, f"{b}.{nome_lista}[{j}].nivel_auxiliar",
+                                      f"{obj.nome}: o nível auxiliar {v} não existe em {pav.nome}."))
+    return p
+
+
 def validar(projeto: Projeto) -> list[Problema]:
     """Problemas do projeto. ERRO deixa o projeto incompleto; AVISO só informa."""
     from estructo.modelo import consistencia_planta as cp
@@ -624,6 +689,7 @@ def _validar(projeto: Projeto) -> list[Problema]:
                 p.append(Problema(ERRO, f"{b}.tipo", f"{pav.nome}: tipo desconhecido ({pav.tipo})."))
             if not isinstance(pav.repeticoes, int) or isinstance(pav.repeticoes, bool) or pav.repeticoes < 1:
                 p.append(Problema(ERRO, f"{b}.repeticoes", f"{pav.nome}: repetições deve ser inteiro ≥ 1."))
+            p += _problemas_dos_niveis_auxiliares(pav, b)
         for k, mensagem in problemas_ordem_pavimentos(e):
             p.append(Problema(ERRO, f"{base}.pavimentos[{k}].tipo", mensagem))
         from estructo.modelo.elementos import validar_desenho
@@ -671,6 +737,7 @@ def _validar(projeto: Projeto) -> list[Problema]:
                 p.extend(validar_viga(viga, bv))
                 if viga.nome and nomes_vigas.count(viga.nome) > 1:
                     p.append(Problema(ERRO, f"{bv}.nome", f"{pav.nome}: nome de viga repetido ({viga.nome})."))
+            p += _problemas_das_referencias_de_nivel(pav, f"{base}.pavimentos[{k}]")
             nomes_lajes = [lj.nome for lj in pav.lajes]
             for j, laje in enumerate(pav.lajes):
                 bl = f"{base}.pavimentos[{k}].lajes[{j}]"

@@ -10,10 +10,10 @@ Regras de posição (as mesmas do modelo analítico aprovado, docs/analise/MODEL
   primeiro lance desce `rebaixo_base` (ou `altura_fundacao`, quando preenchida); o topo do último sobe ou desce
   `desnivel_topo` (positivo para baixo). Seção retangular b × h (b no x local), girada de `angulo` em torno do
   ponto de inserção. Canto 1 a 4: hipótese DUVIDAS D-25 (anti-horário a partir do canto de x e y locais mínimos).
-- Viga: um prisma por trecho da polilinha e por ocorrência; topo em cota − dfs, fundo em topo − h; largura b
+- Viga: um prisma por trecho da polilinha e por ocorrência; topo em cota − desnível do nível auxiliar − dfs, fundo em topo − h; largura b
   centrada no eixo ("Eixo") ou com a linha na face ("Face superior" = face à esquerda do sentido do eixo,
   "Face inferior" = à direita; hipótese D-25), mais `excentricidade` para a esquerda.
-- Laje: contorno com os furos e as aberturas hospedadas; topo em cota − rebaixo, fundo em topo − espessura.
+- Laje: contorno com os furos e as aberturas hospedadas; topo em cota − desnível do nível auxiliar − rebaixo, fundo em topo − espessura.
 
 Fórmulas: área e centroide de polígono com furos pela soma algébrica das partes (teorema de Green, O'Rourke,
 Computational Geometry in C, 2ª ed., seção 1.3); volume e centroide de prisma reto = área × altura e
@@ -325,12 +325,19 @@ def solidos_do_pilar(edificio, pilar) -> list[Prisma]:
     return saida
 
 
+def _desnivel_auxiliar(edificio, pavimento_id: str, obj) -> float:
+    """K.9a (D-112): desnível (m, positivo para baixo) do nível auxiliar do elemento; 0 no nível da planta."""
+    from estructo.modelo import desnivel_do_nivel
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    return desnivel_do_nivel(pav, getattr(obj, "nivel_auxiliar", 0)) if pav is not None else 0.0
+
+
 def solidos_da_viga(edificio, viga, pavimento_id: str) -> list[Prisma]:
     from estructo.modelo import pavimento_tipo as pt
     saida: list[Prisma] = []
     for inst in _instancias(edificio, pavimento_id):
         v = pt.ler(viga, pavimento_id, inst.indice)
-        topo = inst.cota - v.dfs
+        topo = inst.cota - _desnivel_auxiliar(edificio, pavimento_id, v) - v.dfs     # K.9a: nível auxiliar
         for k, base in enumerate(faixas_da_polilinha(v.pontos, v.b, v.alinhamento, v.excentricidade), start=1):
             saida.append(Prisma(f"{viga.id}:{pavimento_id}:{inst.indice}:{k}", viga.id, "Viga", pavimento_id,
                                 inst.indice, base, (), topo - v.h, topo))
@@ -347,7 +354,7 @@ def solidos_da_laje(edificio, laje, pavimento_id: str, aberturas: Sequence = ())
         furos = [tuple(f) for f in lj.furos]
         furos += [tuple(pt.ler(a, pavimento_id, inst.indice).contorno) for a in aberturas
                   if a.laje_id == laje.id]
-        topo = inst.cota - lj.rebaixo
+        topo = inst.cota - _desnivel_auxiliar(edificio, pavimento_id, lj) - lj.rebaixo   # K.9a: nível auxiliar
         saida.append(Prisma(f"{laje.id}:{pavimento_id}:{inst.indice}", laje.id, "Laje", pavimento_id, inst.indice,
                             _anti_horario(lj.contorno), tuple(_anti_horario(f) for f in furos if len(f) >= 3),
                             topo - lj.espessura, topo))

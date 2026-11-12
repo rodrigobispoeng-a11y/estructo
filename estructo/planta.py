@@ -213,6 +213,15 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
     return saida
 
 
+def _rebaixo_total(pavimento, r) -> float:
+    """K.9a (D-112): desnível do topo em relação à planta (m, positivo para baixo): o do nível auxiliar mais o DFS da
+    viga ou o rebaixo da laje."""
+    from estructo.modelo import desnivel_do_nivel
+    proprio = getattr(r, "dfs", None)
+    proprio = r.rebaixo if proprio is None else proprio
+    return desnivel_do_nivel(pavimento, getattr(r, "nivel_auxiliar", 0)) + proprio
+
+
 def _vetor_ou_none(d) -> Ponto | None:
     return None if d is None else (float(d[0]), float(d[1]))
 
@@ -235,10 +244,11 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
         if v.deslocamento_titulo is not None:          # título movido pelo usuário (grip): fica onde ele pôs
             posicao = (posicao[0] + v.deslocamento_titulo[0], posicao[1] + v.deslocamento_titulo[1])
         dimensao = f"{_cm(v.b)}/{_cm(v.h)}"
-        alturas[viga.id] = (-v.dfs - v.h, -v.dfs)
+        dfs = _rebaixo_total(pavimento, v)              # K.9a: viga no nível auxiliar desce o desnível dele também
+        alturas[viga.id] = (-dfs - v.h, -dfs)
         apoios[viga.id] = set(v.apoios)
         saida.append(Figura(viga.id, "Viga", viga.nome, faixas, camada=camada, eixo=pontos, titulo=viga.nome,
-                            dimensao=dimensao, desnivel=-v.dfs if abs(v.dfs) > pg.TOL else None,
+                            dimensao=dimensao, desnivel=-dfs if abs(dfs) > pg.TOL else None,
                             posicao_rotulo=posicao, angulo_rotulo=angulo, ancora_rotulo=ancora,
                             titulo_movido=v.deslocamento_titulo is not None,
                             deslocamento_dimensao=_vetor_ou_none(v.deslocamento_dimensao),
@@ -668,8 +678,9 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
         lj = pt.ler(laje, pavimento.id, 1)
         if lj.sem_contorno:                         # J.3c: só o título, sem geometria (some do desenho e do 3D)
             saida.append(Figura(laje.id, "Laje", laje.nome, (), camada=camada, titulo=laje.nome,
-                                dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - lj.rebaixo,
-                                desnivel=-lj.rebaixo if abs(lj.rebaixo) > pg.TOL else None,
+                                dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - _rebaixo_total(pavimento, lj),
+                                desnivel=-_rebaixo_total(pavimento, lj) if abs(_rebaixo_total(pavimento, lj)) > pg.TOL
+                                else None,
                                 posicao_rotulo=tuple(lj.ponto_titulo), sem_contorno=True,
                                 titulo_sobre_vazio=laje.id in sobre_vazio))
             continue
@@ -685,8 +696,9 @@ def _figuras_lajes(pavimento, camada: str) -> list[Figura]:
         marcas = None if laje.marcas_nivel is None else tuple(
             (centro[0] + m[0], centro[1] + m[1]) for m in laje.marcas_nivel)
         saida.append(Figura(laje.id, "Laje", laje.nome, (contorno,), furos, camada=camada, titulo=laje.nome,
-                            dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - lj.rebaixo,
-                            desnivel=-lj.rebaixo if abs(lj.rebaixo) > pg.TOL else None,
+                            dimensao=f"h={_cm(lj.espessura)}", nivel=pavimento.cota - _rebaixo_total(pavimento, lj),
+                            desnivel=-_rebaixo_total(pavimento, lj) if abs(_rebaixo_total(pavimento, lj)) > pg.TOL
+                            else None,
                             posicao_rotulo=posicao, titulo_movido=desl is not None, marcas_nivel=marcas,
                             deslocamento_dimensao=_vetor_ou_none(laje.deslocamento_dimensao),
                             titulo_sobre_vazio=laje.id in sobre_vazio))

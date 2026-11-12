@@ -251,6 +251,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
 
+## 12/11/2026 — U.6d Pilar-padrão em flexão composta oblíqua
+- `estructo/pilares/obliqua.py` (15.8.3.3.5): `segunda_ordem_obliqua` aplica o pilar-padrão escolhido (curvatura,
+  κ iterativo, κ direto ou acoplado a N-M-1/r) em cada direção, com a esbeltez dela, e monta as três seções de
+  verificação (topo, base e intermediária com os dois Md,tot juntos, cada um com o sinal do M1d,A da sua direção);
+  recusa seção não retangular e λ > 90 em qualquer direção. `verificar_secoes` usa a superfície exata (N constante,
+  D-224); `interacao_17_2_5` e `momentos_resistentes_eixos` ficam como comparação (D-222).
+- Hipótese conservadora (D-227): o M1d,A de cada direção vem com o mínimo, então na seção intermediária os dois
+  mínimos podem atuar juntos; a envoltória mínima elíptica é verificada à parte.
+- Testes (`tests/test_pilar_obliqua.py`, 5): curvatura à mão nas duas direções (inclusive o ramo ≥ M1d,A e os sinais
+  da seção intermediária), κ direto = iterativo, recusas, N-M-1/r com o sentido do momento (β = −π/2), 17.2.5 à mão
+  e a propriedade de convexidade: o segmento da 17.2.5 com α = 1 fica dentro da superfície exata.
+- Pendências: D-222 segue aberta para Rodrigo confirmar a superfície exata como método de projeto; o N-M-1/r por
+  direção usa a curva só na direção do eixo (vetorial fica no método geral, U.7).
+
 ## 12/11/2026 — U.6c Pilar-padrão acoplado a N-M-1/r
 - `acoplado_nm1r` em `estructo/pilares/pilar_padrao.py` (15.8.3.3.4): Md,tot = αb·M1d,A + Nd·ℓe²/10·1/r, com 1/r da
   relação momento-curvatura da seção armada (U.4) no próprio Md,tot, na formulação de segurança da 15.3.1

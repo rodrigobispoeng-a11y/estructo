@@ -219,6 +219,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   2ª ordem (λ = 48,5); a (2) dá λ1 = 60,4 e dispensa. A opção do TQS "M1d,mín altera MB" não foi implementada.
   Impacto da leitura (1): todo pilar com um extremo de momento pequeno (base quase articulada, M_B ≈ 0) recebe
   αb = 1, e o caso a) quase não se aplica.
+- U.6d (12/11): na flexão oblíqua (15.8.3.3.5) o M1d,A de cada direção já vem com o mínimo, e os dois Md,tot atuam
+  juntos na seção intermediária (mínimos simultâneos nas duas direções, conservador perante a envoltória elíptica,
+  que é verificada à parte). Hipótese a marcar no memorial.
 - Estado: Aberta (hipótese conservadora); pergunta ao Eng. Rodrigo: qual leitura do caso d) vira o padrão.
 
 ## D-226 — Seções de verificação do lance (aberta, 12/11/2026, U.9)

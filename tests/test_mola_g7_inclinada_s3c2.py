@@ -36,6 +36,7 @@ def test_g7_viga_a_5_graus_conta_a_mao():
     proj, ed, cob = _modelo()
     s = _gerar(proj, ed, cob)
     assert s.erros == [] and not any(d.codigo == "K3-G7-INCLINADA" for d in s.diagnosticos)
+    assert not any(d.codigo == "K3-G7-EXTRAPOLADA" for d in s.diagnosticos)     # 5,0°: o ângulo medido
     (v,) = [v for v in s.vinculos if v.origem[0].elemento_id == ed.pilares[0].id]
     e = ss.modulos(next(m.fck for m in s.materiais if m.id == v.mola_regra.material_id))[0]
     k = {(a, b): e * c for a, b, c in v.mola_regra.coeficientes}
@@ -58,4 +59,17 @@ def test_g7_viga_a_5_graus_resolve():
     assert ss.capacidades(g, "PP")[0] == []
     r = ss.resolver_snapshot(g, "PP")
     peso = 25 * 0.20 * 0.50 * (math.hypot(4.0, 0.35) - 0.10 / math.cos(math.atan2(0.35, 4.0)) * 2)
+    # equilíbrio, não valor de mola: o peso à mão usa o vão livre ao longo do eixo (0,10/cos φ em cada face); o gerador
+    # recorta o sólido da viga pelos pilares com o corte oblíquo nas faces, 0,06 % a mais
     assert sum(x[2] for x in r.reacoes.values()) == pytest.approx(peso, rel=1e-3)
+
+
+def test_g7_viga_a_32_graus_em_pilar_quadrado_avisa_extrapolacao():
+    """Viga a 32° em pilar 20 × 20: as cordas saem pelos lados opostos (tan 32° < 1) e a regra vale, mas o .GRE só tem
+    5°: aviso de hipótese extrapolada até o CT-D1."""
+    proj, ed, cob, _laje = _caso(plastifica=False, vigas=())
+    cob.lajes.clear()
+    cob.vigas.append(el.Viga("VD", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 2.5)]))
+    s = _gerar(proj, ed, cob)
+    assert all(v.mola_regra.coeficientes for v in s.vinculos)
+    assert any(d.codigo == "K3-G7-EXTRAPOLADA" for d in s.diagnosticos)

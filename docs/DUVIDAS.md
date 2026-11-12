@@ -600,7 +600,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   têm o giro em torno da viga dividido por cos⁴ φ e a flexão por cos³ φ, com Z igual (φ entre a viga e o lado do pilar);
   leitura adotada: dimensões do pilar / cos φ (as cordas pelo centroide). Vale só para pilar retangular e enquanto as
   cordas saem pelos lados opostos (a·tan φ ≤ lado através, nos dois sentidos); fora disso (ângulo grande, outro
-  formato) segue sem regra e o solver bloqueia (K3-G7-INCLINADA). Medido só a 5°: o CT-D1 deve ter uma viga a 30°.
+  formato) segue sem regra e o solver bloqueia (K3-G7-INCLINADA). Medido só a 5°: acima de 6° o gerador avisa
+  (K3-G7-EXTRAPOLADA); o CT-D1 deve ter uma viga a 30°.
   O G11 ligado tem fórmula medida desde o S.3c-1 (D-186). Ainda sem fórmula: P1.
   Também sem fórmula (o solver bloqueia, com aviso): pilar com seção diferente acima da planta (K3-MOLA-SECAO-VARIA)
   e pilar sem simetria na direção da viga (K3-G7-ASSIMETRICO), porque o Mod-Padrão só tem retângulos de seção

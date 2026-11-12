@@ -12,7 +12,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   da viga alinhada divididas por cos⁴ φ (giro em torno da viga) e cos³ φ (flexão), com Z igual: dimensões do pilar
   divididas por cos φ. `grelha._mola_g7_inclinada` aplica isso em pilar retangular enquanto as cordas pelo centroide
   saem pelos lados opostos; fora disso continua sem regra (K3-G7-INCLINADA). As duas molas da V5 conferem com o .GRE.
-- Testes (`test_mola_g7_inclinada_s3c2.py`, 2): viga a 5° num pilar 20 × 40 com a conta à mão nos eixos globais e a
+- Revisão aprovada; aviso K3-G7-EXTRAPOLADA acima de 6° (medido só a 5°).
+- Testes (`test_mola_g7_inclinada_s3c2.py`, 3, com o aviso a 32°): viga a 5° num pilar 20 × 40 com a conta à mão nos eixos globais e a
   razão 1/cos⁴ φ; a grelha resolve com o peso da viga nas reações. Os testes de bloqueio passaram a usar a viga a 32°
   num pilar 20 × 40 (corda saindo pelo lado vizinho, fora da regra).
 - Mod-Padrão: Tipo, Cobertura e Reserv resolvem; falta a Fundação (lance fictício de 1,0 m abaixo no .GRE).

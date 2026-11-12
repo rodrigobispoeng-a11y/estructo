@@ -47,6 +47,7 @@ from estructo.modelo.elementos import plantas_do_pilar
 # S.2b2b-4: viga a menos de ~0,006° de X ou Y (|cos·sen| ≤ 1e-4; arredondamento do desenho, como no LDF do Mod-Padrão,
 # que o TQS grava a 0° ou 90°) usa a fórmula do G7; acima disso fica sem fórmula (D-183)
 INCLINACAO_TOLERADA = 1e-4
+ANGULO_G7_MEDIDO = 5.0          # ° da V5 curva do Mod-Padrão (S.3c-2, D-183)
 
 GERADOR = "estructo.grelha 1 (K.3)"
 CORPO = "1"
@@ -189,7 +190,7 @@ class _Gerador:
         n = (-t[1], t[0])
         inclinada = _inclinacao_no_retangulo(poli, t)
         if inclinada is not None:
-            return self._mola_g7_inclinada(pilar, poli, r, t, n, inclinada, soma, abaixo, texto, lepmol, redmol)
+            return self._mola_g7_inclinada(pilar, r, t, inclinada, soma, abaixo, texto, lepmol, redmol)
         if abs(t[0] * t[1]) > INCLINACAO_TOLERADA:
             self.aviso("K3-G7-INCLINADA", f"{pilar.nome}: mola G7 de viga fora das direções X e Y sem regra "
                        "conferida (D-183); o solver bloqueia esta mola", pilar.id)
@@ -212,7 +213,7 @@ class _Gerador:
         coef = tuple((a, b, float(k)) for a, b, k in coef if abs(k) > 1e-15 or a == b)
         return ct.MolaLigacao(texto, lepmol, redmol, True, None, coef, self.material)
 
-    def _mola_g7_inclinada(self, pilar, poli, r, t, n, inclinada, soma, abaixo, texto, lepmol, redmol):
+    def _mola_g7_inclinada(self, pilar, r, t, inclinada, soma, abaixo, texto, lepmol, redmol):
         """S.3c-2 (D-183, hipótese medida na V5 curva da Cobertura do Mod-Padrão, vigas a 5° e 175° do lado maior de um
         pilar 35 × 14): o TQS toma as dimensões do pilar divididas por cos φ (φ entre a viga e o lado do pilar mais
         próximo da direção dela): d_t = a_ao_longo/cos φ, d_n = a_através/cos φ (as cordas pelo centroide enquanto a
@@ -224,6 +225,9 @@ class _Gerador:
             self.aviso("K3-G7-INCLINADA", f"{pilar.nome}: viga muito inclinada em relação ao pilar para a regra medida "
                        "(D-183); o solver bloqueia esta mola", pilar.id)
             return ct.MolaLigacao(texto, lepmol, redmol)
+        if math.degrees(math.acos(cos_phi)) > ANGULO_G7_MEDIDO + 1.0:
+            self.aviso("K3-G7-EXTRAPOLADA", f"{pilar.nome}: viga a {math.degrees(math.acos(cos_phi)):.1f}° do lado do "
+                       f"pilar; a regra da viga inclinada foi medida a {ANGULO_G7_MEDIDO:g}° (D-183, CT-D1)", pilar.id)
         d_t, d_n = a_t / cos_phi, a_n / cos_phi
         k_t = 4.0 * (d_t * d_n ** 3 / 12.0) * soma / redmol
         k_n = 4.0 * (lepmol * r.b) * d_t ** 3 / 12.0 * soma / redmol

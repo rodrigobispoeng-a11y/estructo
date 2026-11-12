@@ -151,7 +151,7 @@ class _Gerador:
         self.vinculos[ident] = ct.Vinculo(ident, no, UZ, (), "" if regra is None else "regra (rigidez no G04)",
                                           regra is not None, (origem,), regra)
 
-    def lances(self, pilar) -> tuple[float | None, float | None]:
+    def lances(self, pilar, fundacao: bool = False) -> tuple[float | None, float | None]:
         """Comprimentos do lance do pilar logo abaixo e logo acima da cota da grelha (None se não há). Seção diferente
         acima (pilar que diminui ao subir): a fórmula medida no Mod-Padrão só tem seção constante, então devolve
         (None, None) com aviso e a mola fica sem fórmula (o solver bloqueia; D-183)."""
@@ -166,15 +166,20 @@ class _Gerador:
             self.aviso("K3-MOLA-SECAO-VARIA", f"{pilar.nome}: seção diferente acima da planta; mola do pilar sem "
                        "fórmula conferida (D-183), o solver bloqueia", pilar.id)
             return None, None
-        if abaixo is None and getattr(pilar, "nasce_em", "") not in ("Viga", "Laje"):
-            # S.3c-3 (D-183, hipótese medida no .GRE da Fundação do Mod-Padrão, 12 pilares): na planta em que o pilar
-            # nasce (o primeiro lance começa nela, ou começa abaixo, no bloco ou na sapata, e a atravessa), o TQS usa um
-            # lance fictício de 1,0 m abaixo e ignora o de cima (Σ = 1/1,0; Z = E·A/1,0)
+        mais_baixa = min((i.cota for i in self.ed.instancias()), default=self.z)
+        if (fundacao and abaixo is None and abs(self.z - mais_baixa) <= pg.TOL
+                and getattr(pilar, "nasce_em", "") not in ("Viga", "Laje")):
+            # S.3c-3 (D-183, hipótese medida no .GRE da Fundação do Mod-Padrão, 12 pilares; só G7): na planta mais baixa
+            # do edifício, onde o pilar nasce (o primeiro lance começa nela, ou começa abaixo, no bloco ou na sapata, e a
+            # atravessa), o TQS grava um lance fictício de 1,0 m abaixo e ignora o de cima (Σ = 1/1,0; Z = E·A/1,0).
+            # O 1,0 m não tem critério conhecido. G11, nascimento em planta elevada e pilar sobre pilar seguem sem
+            # fórmula (bloqueiam).
             prs = solidos.solidos_do_pilar(self.ed, pilar)
             primeiro = min(prs, key=lambda pr: pr.z0) if prs else None
             if primeiro is not None and primeiro.z0 - pg.TOL <= self.z < primeiro.z1 - pg.TOL:
-                self.aviso("K3-G7-FUNDACAO", f"{pilar.nome}: nasce nesta planta; molas com o lance fictício de "
-                           f"{LANCE_FUNDACAO:g} m abaixo do .GRE do TQS (hipótese medida, D-183)", pilar.id)
+                self.aviso("K3-G7-FUNDACAO", f"{pilar.nome}: nasce na fundação; molas G7 com o lance fictício de "
+                           f"{LANCE_FUNDACAO:g} m abaixo que o TQS grava no .GRE, sem critério conhecido (hipótese "
+                           "medida, D-183)", pilar.id)
                 return LANCE_FUNDACAO, None
         return abaixo, acima
 
@@ -191,7 +196,7 @@ class _Gerador:
         K = k_t·t·tᵀ + k_n·n·nᵀ (t da viga, n perpendicular em planta)."""
         lepmol, redmol = self.p("grelha_lepmol"), self.p("grelha_redmol")
         texto = "G7: pilar fictício da largura da viga (fórmula medida no Mod-Padrão, D-183; E do material, G04)"
-        abaixo, acima = self.lances(pilar)
+        abaixo, acima = self.lances(pilar, fundacao=True)
         if not abaixo:
             self.aviso("K3-G7-SEM-LANCE", f"{pilar.nome}: sem lance abaixo da planta ou seção variando; mola G7 sem "
                        "fórmula", pilar.id)

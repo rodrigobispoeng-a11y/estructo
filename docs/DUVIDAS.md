@@ -605,7 +605,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   O G11 ligado tem fórmula medida desde o S.3c-1 (D-186). Fundação (S.3c-3, hipótese medida no .GRE da Fundação, 12
   pilares): na planta em que o pilar nasce (o primeiro lance começa nela ou a atravessa vindo do bloco), o TQS usa um
   lance fictício de 1,0 m abaixo e não soma o de cima (Σ = 1/1,0; Z = E·A/1,0); aviso K3-G7-FUNDACAO. Se o 1,0 m é
-  critério do TQS (e qual), o CT-D1 ou o Eng. Rodrigo dizem. Ainda sem fórmula: P1.
+  critério do TQS (e qual), o CT-D1 ou o Eng. Rodrigo dizem. Só na planta mais baixa do edifício e só no G7: pilar que
+  nasce em planta elevada (sobre outro pilar, desnível) e o G11 na fundação seguem sem fórmula e bloqueiam. Ainda sem
+  fórmula: P1.
   Também sem fórmula (o solver bloqueia, com aviso): pilar com seção diferente acima da planta (K3-MOLA-SECAO-VARIA)
   e pilar sem simetria na direção da viga (K3-G7-ASSIMETRICO), porque o Mod-Padrão só tem retângulos de seção
   constante. No centroide com o G11 desligado, o divisor usado é o de rotação do G11 (4); o .GRE não distingue de um 4

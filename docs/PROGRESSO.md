@@ -11,7 +11,10 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - No .GRE da Fundação (pasta privada), os 12 pilares têm Z = E·A/1,0 e giros com Σ = 1/1,0: lance fictício de 1,0 m
   abaixo, sem o de cima, embora o pilar suba 2,8 m e comece 0,45 m abaixo (no bloco). `grelha.lances` devolve esse lance
   na planta em que o pilar nasce (primeiro lance começando nela ou atravessando-a), com aviso K3-G7-FUNDACAO.
-- Teste (`test_mola_g7_fundacao_s3c3.py`): pilar 20 × 40 nascendo na Fundação, molas à mão com L = 1,0.
+- Revisão: 1ª rodada reprovou o vazamento da regra para o G11 e para pilar nascendo em planta elevada; agora só G7 e só
+  na planta mais baixa do edifício, os outros casos bloqueiam.
+- Testes (`test_mola_g7_fundacao_s3c3.py`, 4): pilar 20 × 40 nascendo na Fundação com viga em X e com viga em Y e bloco
+  0,45 m abaixo (molas à mão com L = 1,0); pilar nascendo no Tipo e G11 na Fundação continuam bloqueando.
 - Mod-Padrão: as quatro grelhas (Fundação, Tipo, Cobertura, Reserv) resolvem com os critérios padrão. Cobertura
   comparada por pilar na pasta privada (totais a 1 % no PP e 6 % acima em permanente e acidental; o P2, onde o TQS liga
   a laje ao centro do pilar por barras rígidas, fica abaixo). Fundação: as cargas ainda divergem (somatório do K.7c),

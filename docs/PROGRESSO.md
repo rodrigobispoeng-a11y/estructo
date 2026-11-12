@@ -6,6 +6,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.3f Renumerar com prévia
+- `comandos_documento.py`: `proposta_renumeracao` (ferros iguais com a mesma marca, na ordem do documento, D-144) e
+  `renumerar_ferros` (todos ou só os escolhidos, num passo de desfazer; sem ferro é recusa, já numerado é vazio).
+- `estructo_ui/janelas/renumerar_ferros.py` (novo): a prévia "N5 → N1" com a chamada de cada ferro, todos marcados.
+  Botão "Renumerar…" no editor de detalhe.
+- Testes: `test_renumerar_ferros.py` (numeração à mão com L girado e espelhado, reto do mesmo comprimento, outra
+  bitola; estribo começando em outro canto e no outro sentido; só os escolhidos; desfazer) e um em
+  `test_editor_detalhe.py`.
+- Revisão: reprovada na 1ª rodada porque a chave usava as dobras em módulo e juntava U e Z na mesma marca. Agora as
+  dobras entram com o sentido de giro, e o espelho troca todos os sinais juntos (teste U ≠ Z, U = espelhado =
+  invertido, L fechado espelhado e rodado). Medidas limpam o ruído antes de arredondar. Renumerar só parte dos
+  ferros é recusado quando a marca nova cairia em ferro diferente. Vértice sem dobra sai antes da chave.
+- Próximo: P.3g (tabela de ferros e resumo de aço ligados).
+
 ## 12/11/2026 — P.3e Transformar linha em ferro
 - `comandos_documento.linha_em_ferro`: cada linha ou polilinha selecionada vira ferro genérico com o mesmo eixo, no
   mesmo lugar da lista, com o mesmo id e nível (polilinha fechada vira estribo fechado, sem ganchos); marcas seguintes

@@ -221,3 +221,29 @@ def test_linha_em_ferro_no_editor(qtbot, tmp_path):
     assert novo.ferro is not None and novo.ferro.bitola == 12.5 and linha.id in ed.vista.itens
     ed.vista.desfazer()
     assert next(o for o in ed.vista.doc.objetos if o.id == linha.id).primitiva is not None
+
+
+def test_renumerar_ferros_no_editor(qtbot, tmp_path):
+    # P.3f: dois retos iguais desenhados com marcas 1 e 2 viram N1 e N1; a prévia lista só o que muda; Ctrl+Z volta
+    from estructo_ui.janelas.renumerar_ferros import JanelaRenumerarFerros
+    _j, ed = _editor(qtbot, tmp_path)
+    assert not ed.renumerar_ferros() and "Não há ferros" in ed.mensagem.text()
+    for y in (2.0, 3.0):
+        ed.usar("Ferro reto")
+        ed.vista.clicar_ponto((0.0, y))
+        ed.vista.clicar_ponto((1.0, y))
+    assert [o.ferro.marca for o in ed.vista.doc.objetos if o.ferro] == [1, 2]
+    vistos = {}
+
+    def perguntar(prop, desc):
+        j = JanelaRenumerarFerros(prop, desc)
+        qtbot.addWidget(j)
+        vistos["linhas"] = [j.lista.item(k).text() for k in range(j.lista.count())]
+        return j.escolhidos()
+    ed.perguntar_renumeracao = perguntar
+    assert ed.renumerar_ferros()
+    assert vistos["linhas"] == ["N2 → N1   N2 ø 10 C=100"]
+    assert [o.ferro.marca for o in ed.vista.doc.objetos if o.ferro] == [1, 1]
+    assert not ed.renumerar_ferros() and "já estão" in ed.mensagem.text()
+    ed.vista.desfazer()
+    assert [o.ferro.marca for o in ed.vista.doc.objetos if o.ferro] == [1, 2]

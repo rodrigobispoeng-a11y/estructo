@@ -11,6 +11,17 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-144 — Quando dois ferros são a mesma posição na renumeração (hipótese adotada, 12/11/2026, P.3f)
+
+- Data: 12/11/2026. Item: P.3f. Código: `comandos_documento.proposta_renumeracao`.
+- Pergunta: que critério junta ferros na mesma marca e em que ordem as marcas saem (o TQS numera por elemento, por
+  bitola, pela ordem do desenho)?
+- Adotado: mesma posição = mesmo aço, bitola, uso, fechado ou aberto, comprimento em cm (convenção da D-139) e forma
+  (trechos em cm com uma casa e dobras em graus com uma casa e com o sentido de giro, então U e Z diferem;
+  espelhado, percorrido ao contrário ou, no fechado, começando em outro vértice é o mesmo ferro). Marcas 1, 2, 3... na ordem em que cada posição aparece no documento.
+  Conferir com a numeração de uma prancha do TQS antes da P.3g.
+- Estado: aberta (hipótese adotada).
+
 ## D-143 — Linha transformada em ferro: uso e ganchos (hipótese adotada, 12/11/2026, P.3e)
 
 - Data: 12/11/2026. Item: P.3e. Código: `comandos_documento.linha_em_ferro`.

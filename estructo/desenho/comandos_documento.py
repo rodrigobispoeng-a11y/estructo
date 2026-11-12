@@ -413,6 +413,119 @@ def linha_em_ferro(doc: dd.DocumentoDesenho, ids: Iterable[str], bitola: float =
     return DiferencaDocumento(f"Linha em ferro: {len(alterados)} ferro(s)", doc.id, alterados=tuple(alterados))
 
 
+@dataclass(frozen=True)
+class Renumeracao:
+    id: str
+    atual: int
+    nova: int
+
+
+def _dobras_com_sinal(pts, fechada: bool) -> list[float]:
+    """Deflexão em cada vértice dobrado, com sinal (+ anti-horário, − horário), em graus."""
+    n = len(pts)
+    saida = []
+    for k in (range(n) if fechada else range(1, n - 1)):
+        a, p, c = pts[k - 1], pts[k], pts[(k + 1) % n]
+        u = (p[0] - a[0], p[1] - a[1])
+        v = (c[0] - p[0], c[1] - p[1])
+        saida.append(math.degrees(math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1])))
+    return saida
+
+
+def _sem_colineares(pts, fechada: bool) -> list:
+    """Tira os vértices sem dobra (a mesma barra desenhada com um ponto a mais no meio é o mesmo ferro)."""
+    mudou = True
+    while mudou and len(pts) > (3 if fechada else 2):
+        mudou = False
+        n = len(pts)
+        for k in (range(n) if fechada else range(1, n - 1)):
+            a, p, c = pts[k - 1], pts[k], pts[(k + 1) % n]
+            u = (p[0] - a[0], p[1] - a[1])
+            v = (c[0] - p[0], c[1] - p[1])
+            if abs(math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1])) < 1e-9:
+                del pts[k]
+                mudou = True
+                break
+    return pts
+
+
+def _medida(v: float) -> float:
+    return round(round(v, 6), 1)          # limpa o ruído de ponto flutuante antes de arredondar a 0,1
+
+
+def _chave_do_ferro(f) -> tuple:
+    """O que faz dois ferros serem a mesma posição (P.3f, D-144): aço, bitola, uso, fechado, comprimento em cm (D-139)
+    e a forma: trechos em cm e dobras em graus COM o sentido de giro (U e Z têm os mesmos trechos e dobras em módulo e
+    são ferros diferentes). O espelhado (todos os sinais trocados), o percorrido ao contrário (ordem invertida e sinais
+    trocados) e, no fechado, o que começa em outro vértice são o mesmo ferro: vale a menor das variantes."""
+    from estructo.desenho import barra as br
+    from estructo.desenho import ferro_desenho as fdz
+    b = fdz.barra_de(f)
+    pts = _sem_colineares(list(b.pontos), b.fechada)
+    trechos = [_medida(math.dist(p, q) * 100) for p, q in br._trechos(pts, b.fechada)]
+    dobras = [_medida(d) for d in _dobras_com_sinal(pts, b.fechada)]
+    if b.fechada:          # dobras[k] é a do vértice k, entre o trecho k−1 e o k
+        n = len(trechos)
+        rt = list(reversed(trechos))
+        rd = [-d for d in reversed(dobras[1:] + dobras[:1])]
+        bases = [(trechos[k:] + trechos[:k], dobras[k:] + dobras[:k]) for k in range(n)]
+        bases += [(rt[k:] + rt[:k], rd[k:] + rd[:k]) for k in range(n)]
+    else:
+        bases = [(trechos, dobras), (list(reversed(trechos)), [-d for d in reversed(dobras)])]
+    variantes = []
+    for t, d in bases:
+        variantes.append((tuple(t), tuple(d)))
+        variantes.append((tuple(t), tuple(-x + 0.0 for x in d)))      # espelho
+    forma = min(variantes)
+    c = math.floor(br.comprimento(b, "externas") * 100 + 0.5)
+    return (f.aco, round(f.bitola, 3), f.uso, bool(f.fechada), c, forma)
+
+
+def proposta_renumeracao(doc: dd.DocumentoDesenho) -> list[Renumeracao]:
+    """A prévia da renumeração: ferros iguais (`_chave_do_ferro`) com a mesma marca, 1, 2, 3... na ordem em que cada
+    posição aparece primeiro no documento."""
+    marcas: dict = {}
+    saida = []
+    for o in doc.objetos:
+        if o.ferro is None:
+            continue
+        chave = _chave_do_ferro(o.ferro)
+        if chave not in marcas:
+            marcas[chave] = len(marcas) + 1
+        saida.append(Renumeracao(o.id, o.ferro.marca, marcas[chave]))
+    return saida
+
+
+def renumerar_ferros(doc: dd.DocumentoDesenho, ids: Iterable[str] | None = None) -> DiferencaDocumento:
+    """Aplica a proposta (todos, ou só os `ids` escolhidos na prévia), num passo só de desfazer. Sem ferro no
+    documento é recusa; tudo já numerado dá diferença vazia."""
+    prop = proposta_renumeracao(doc)
+    if not prop:
+        raise ComandoRecusado("não há ferros para renumerar")
+    escolhidos = None if ids is None else set(ids)
+    alterados = []
+    por_id = {o.id: o for o in doc.objetos}
+    if escolhidos is not None:            # só parte: a marca de cada um não pode cair em ferro diferente
+        final = {p.id: (p.nova if p.id in escolhidos else p.atual) for p in prop}
+        novas = {p.nova for p in prop if p.id in escolhidos and p.nova != p.atual}
+        dono: dict = {}
+        for p in prop:
+            if final[p.id] not in novas:     # conflito que já existia não é desta escolha
+                continue
+            chave = _chave_do_ferro(por_id[p.id].ferro)
+            if dono.setdefault(final[p.id], chave) != chave:
+                raise ComandoRecusado(f"com essa escolha a marca N{final[p.id]} ficaria em ferros diferentes; "
+                                      "marque também os outros")
+    for p in prop:
+        if p.atual == p.nova or (escolhidos is not None and p.id not in escolhidos):
+            continue
+        obj = por_id[p.id]
+        depois = copy.deepcopy(obj)
+        depois.ferro.marca = p.nova
+        alterados.append(EntradaDocumento(p.id, antes=copy.deepcopy(obj), depois=depois))
+    return DiferencaDocumento(f"Renumerar {len(alterados)} ferro(s)", doc.id, alterados=tuple(alterados))
+
+
 def trocar_nivel(doc: dd.DocumentoDesenho, ids: Iterable[str], nivel: int) -> DiferencaDocumento:
     destino = doc.nivel(nivel)
     if destino is None or not destino.visivel or destino.travado:

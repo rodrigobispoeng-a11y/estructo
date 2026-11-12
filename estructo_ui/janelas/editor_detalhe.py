@@ -115,6 +115,7 @@ class JanelaEditorDetalhe(QDialog):
             self.grupo.addButton(b)
             self.botoes[nome] = b
         for texto, nome, acao in (("Linha em ferro", "linhaEmFerro", self.linha_em_ferro),
+                                  ("Renumerar…", "renumerarFerros", self.renumerar_ferros),
                                   ("Opções do ferro…", "opcoesFerro", self.escolher_opcoes_ferro),
                                   ("Editar ferro…", "editarFerro", self.editar_ferro)):
             b = QPushButton(texto)
@@ -163,6 +164,11 @@ class JanelaEditorDetalhe(QDialog):
         from estructo_ui.janelas.ferro import JanelaFerro
         janela = JanelaFerro(valores, edicao, self, ganchos_no_eixo=ganchos_no_eixo)
         return janela.valores() if janela.exec() == QDialog.DialogCode.Accepted else None
+
+    def perguntar_renumeracao(self, proposta, descricoes) -> list | None:
+        from estructo_ui.janelas.renumerar_ferros import JanelaRenumerarFerros
+        janela = JanelaRenumerarFerros(proposta, descricoes, self)
+        return janela.escolhidos() if janela.exec() == QDialog.DialogCode.Accepted else None
 
     def confirmar(self, texto: str) -> bool:
         return QMessageBox.question(self, "Editor de detalhe", texto) == QMessageBox.StandardButton.Yes
@@ -268,6 +274,19 @@ class JanelaEditorDetalhe(QDialog):
             return False
         self.opcoes_ferro.update(novas)
         return True
+
+    def renumerar_ferros(self) -> bool:
+        """P.3f: prévia da renumeração; os marcados mudam pelo comando (um Ctrl+Z volta)."""
+        from estructo.desenho.ferro_desenho import texto_chamada
+        prop = cd.proposta_renumeracao(self.vista.doc)
+        if not any(p.atual != p.nova for p in prop):
+            self.mensagem.setText("Os ferros já estão numerados" if prop else "Não há ferros para renumerar")
+            return False
+        descricoes = {o.id: texto_chamada(o.ferro) for o in self.vista.doc.objetos if o.ferro is not None}
+        ids = self.perguntar_renumeracao(prop, descricoes)
+        if not ids:
+            return False
+        return self.vista.comando_documento(cd.renumerar_ferros, ids)
 
     def linha_em_ferro(self) -> bool:
         """P.3e: as linhas e polilinhas selecionadas viram ferros com as opções do ferro (comando com desfazer)."""

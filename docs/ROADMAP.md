@@ -427,7 +427,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.3d3 Inserir pelo editor: reto, estribo e grampo por cliques, genérico pela polilinha; janela do ferro
     - [x] P.3d4 Grips do ferro (vértices, comprimento do trecho reto, pontas da faixa)
   - [x] P.3e Transformar linha em ferro
-  - [ ] P.3f Renumerar com prévia
+  - [x] P.3f Renumerar com prévia
   - [ ] P.3g Tabela de ferros e resumo de aço ligados e sempre atualizados; conferência contínua; textos em Romans
 - [ ] P.4 [validação] Ferros em 3D e interferências (G03A): barra 3D com diâmetro envolvente e raio de dobra, seleção
   2D e 3D ligada, colisão C1 a C5 (PLANEJAMENTO 12), nó viga–pilar, engarrafamento proposto em pilares e vigas,

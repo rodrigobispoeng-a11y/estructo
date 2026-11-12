@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.4d, pendências da revisão fechadas
+
+- `comandos._excecoes_junto`: mover, copiar, girar e espelhar agora transformam também a geometria gravada nas exceções
+  por ocorrência (contorno, pontos, furos e paredes), pela mesma função que transforma o elemento; a matriz polar
+  também (achado do revisor). Fecha a limitação antiga que o K.4d herdou, para os campos de `CAMPOS_GEOMETRIA`.
+- `comandos.estender`: recusa na hora a parede que sairia da laje (mesma regra da validação, D-111).
+- `analitico/cargas._distribuir_lineares`: laje sem barra própria entrega a parede às barras de viga quando há; o
+  aviso K4-SEM-BARRA fica só para o caso sem barra nenhuma. Regra e aviso K4-LINHA-NA-VIGA registrados na D-111.
+- Testes novos em `tests/test_cargas_k4d.py`: exceção que acompanha mover, girar, espelhar e copiar; esticar
+  recusado; recuo K4-LINHA-MOMENTO (barra única); parede da borda só com barras de viga (0,5 e 0,5 à mão).
+  `elementos.py` e `arquivo.py` não mudaram (com a frente de Análise no K.3d8).
+- Revisor: reprovou na 1ª rodada (matriz polar sem as exceções); corrigido com teste. Pendência que já existia:
+  `CAMPOS_GEOMETRIA` não tem os vetores de anotação (`deslocamento_titulo`, `deslocamento_dimensao`,
+  `marcas_nivel`), então esses campos numa exceção não giram nem espelham junto.
+
 ## 12/11/2026 — K.4d, carga linear na laje (parede sobre laje)
 
 - `estructo/modelo/elementos.py`: `CargaLinearLaje` (polilinha, natureza, valor em kN/m, descrição, origem) e a lista
@@ -27,6 +42,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   - esticar não recusa na hora a parede que sai da laje (a validação acusa depois);
   - parede na borda de laje sem barras é descartada com aviso;
   - faltam testes do recuo K4-LINHA-MOMENTO e da laje sem barras.
+  - (Fechadas na entrada acima.)
+
 ## 12/11/2026 — K.7c (parte): viga de face a face do pilar no pórtico
 
 - `portico._saida_do_poligono`: ponto do eixo sobre a face do pilar (BORDA) não conta como dentro. A viga desenhada

@@ -214,10 +214,13 @@ def _distribuir_lineares(geo, laje, ocorrencia, barras, vigas, r, s: som.Somator
             continue
         k = int(p.parte.split(":")[1])
         pontos = [tuple(map(float, q)) for q in lineares[k].pontos]
-        if not barras:
+        if not barras and not vigas:
             diag.append(ct.Diagnostico("aviso", "K4-SEM-BARRA", f"{r.nome}: sem barra no modelo; {p.total:g} kN da "
                                        f"carga linear {k + 1} ({p.caso}) ficam fora do balanço", laje.id))
             continue
+        if not barras:
+            diag.append(ct.Diagnostico("aviso", "K4-LINHA-NA-VIGA", f"{r.nome}: sem barra de laje; a carga linear "
+                                       f"{k + 1} ({p.caso}) vai inteira às barras de viga mais próximas (D-111)", laje.id))
         partes, avisos = _partes_da_linha(geo, barras, vigas, pontos, f"{r.nome}, carga linear {k + 1}", laje.id)
         diag += avisos
         origem = (ct.OrigemAnalitica(laje.id, laje.revisao, "carga", None, ocorrencia, 1, MOTIVO[p.caso]),)

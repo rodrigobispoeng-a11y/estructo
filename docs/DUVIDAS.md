@@ -1596,6 +1596,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   - um fator linear f(x, y) preserva a resultante e os momentos em torno dos dois eixos, como na D-59. Com malha
     alinhada, só o momento possível é corrigido; com fator negativo, fica só a resultante, com o aviso
     K4-LINHA-MOMENTO.
+- Laje sem barra própria na grelha (revisão de 12/11/2026): a parede vai inteira às barras de viga mais próximas,
+  com o aviso K4-LINHA-NA-VIGA, em vez de sair do balanço. Hipótese conservadora quanto ao equilíbrio (a carga não
+  some); a distribuição entre as vigas é só a que preserva resultante e momentos. Sem barra nenhuma: K4-SEM-BARRA.
 - Diferença conhecida do TQS: ele aplica a carga linear da laje como cargas concentradas nos cruzamentos com as barras
   da grelha. O contrato do snapshot só tem carga uniforme por barra; a resultante e os momentos batem, mas os esforços
   locais perto da parede podem diferir. Comparar no K.7c (parede DIP da L4 do Mod-Padrão).

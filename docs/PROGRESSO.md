@@ -6,6 +6,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.3d7a: inércia T das vigas na grelha
+
+- Critério novo `grelha_secao_t` (Modelo de grelha, padrão 1, categorias Análise e Vigas). A grelha gera o pórtico
+  com a mesa ligada e usa, em cada barra de viga, a seção T do trecho do pórtico que contém o meio da barra (mesma
+  mesa nos dois modelos, item 14.6.2.2, D-53), com a torção da alma retangular, como o .GRE do TQS. Sem laje maciça ao
+  lado, retangular. Aviso K3-PARAMETRO atualizado (falta só o G10).
+- Testes: `tests/test_grelha_secao_t.py` (4, Iy e área da T à mão para V1 e V3 do caso base). O primeiro oráculo
+  escrito à mão punha os apoios a 5 cm do centro do pilar (a = 3,90); o pilar do caso base está centrado na ponta do
+  eixo, então a = 4,00: corrigido o cálculo à mão, não o código. `test_secoes_e_divisores_de_torcao` passa a desligar
+  a T para conferir a viga retangular; contagens da central de critérios (Análise, Vigas 14).
+- Mod-Padrão: Tipo com vigas T (bf iguais ao pórtico), Cobertura retangular (nervurada, K.3d8), tempo da grelha do
+  Tipo 0,6 s. Diferenças de bf contra o .GRE anotadas na D-97 para o K.7c.
+- Revisor: APROVADO. Atendido: aviso K3-SECAO-T quando o pórtico não gera barra para a viga. Para a lista: teste de
+  viga contínua com T diferentes por vão (conferido por script), desempate do trecho para barra com o meio no pilar,
+  pórtico regenerado a cada grelha (0,6 s no Tipo), seção L com iyz ≠ 0 a tratar no solver (G04).
+- Pendente: K.3d7b (G10).
+
 ## 12/11/2026 — K.7c (parte): viga de face a face do pilar no pórtico
 
 - `portico._saida_do_poligono`: ponto do eixo sobre a face do pilar (BORDA) não conta como dentro. A viga desenhada

@@ -18,8 +18,9 @@ depois do pórtico) e do mapa de calibração (G1, G2, G4, G5, G7 a G9, G11):
 - K.3c (D-56): trecho sem laje de nenhum lado não vira barra; G11 com divisor em Z; laje rebaixada avisa (K3-REBAIXO).
 - K.3d2 (D-94): G11 desligado leva a laje ao centroide do pilar (nó comum, apoio simples), por elo rígido (G14) ou barra
   plastificada (G13).
+- K.3d7a: seção T das vigas (`grelha_secao_t`) com a mesa do pórtico (P11, item 14.6.2.2) e a torção da alma.
 Pendentes (K.3d), declarados como aviso no snapshot: G10, rebaixo fora do plano, transferência ao
-pórtico, seção T, lajes nervuradas e treliçadas. Cargas nas barras: `analitico.cargas` (K.4b2, D-59).
+pórtico, lajes nervuradas e treliçadas. Cargas nas barras: `analitico.cargas` (K.4b2, D-59).
 """
 from __future__ import annotations
 
@@ -48,7 +49,7 @@ CONJUNTO = "grelha"
 _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
               "grelha_divisor_plastificacao", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
-              "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga")
+              "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t")
 
 
 class _Gerador:
@@ -467,7 +468,9 @@ class _Gerador:
     # --- barras das vigas -------------------------------------------------------------------------------------------
     def barras_das_vigas(self) -> None:
         fj_padrao = self.p("grelha_divisor_torcao_vigas")
+        mesas = self.mesas_do_portico() if self.p("grelha_secao_t") >= 0.5 and self.pav.lajes else {}
         self.no_de_estacao: dict[tuple[str, float], str] = {}
+        avisadas: set[str] = set()
         for v, r, eixo in self.vigas:
             acum = _acumulados(eixo)
             origem_no = ct.OrigemAnalitica(v.id, v.revisao, "no", None, self.k, 1, "viga")
@@ -489,15 +492,53 @@ class _Gerador:
                     continue
                 pontos.append([s_no, no, rot])
             pontos.sort(key=lambda t: t[0])
-            secao = self.secao(r.b, r.h)
             fj = 1.0 / (r.divisor_torcao or fj_padrao)
             for (sa, na, ra), (sb, nb, rb) in zip(pontos, pontos[1:]):
                 if na == nb or sb - sa <= pg.TOL:
                     continue
+                if mesas and v.id not in mesas and v.id not in avisadas:
+                    avisadas.add(v.id)
+                    self.aviso("K3-SECAO-T", f"{v.nome}: o pórtico não gerou barra para a viga; seção retangular na "
+                               "grelha (sem a mesa colaborante)", v.id)
+                secao = self.secao_da_viga(r, mesas.get(v.id, ()), (sa + sb) / 2)
                 self.barra("grelha_viga", na, nb, secao, self.material,
                            [ct.OrigemAnalitica(v.id, v.revisao, "barra", (ct.arred(sa), ct.arred(sb)), self.k, 1,
                                                "trecho_viga")], fj,
                            lib_i=ROTULA_Y if ra else LIVRE, lib_j=ROTULA_Y if rb else LIVRE)
+
+    def mesas_do_portico(self) -> dict[str, list[tuple[float, float, ct.SecaoAnalitica]]]:
+        """K.3d7a: seções T das vigas desta ocorrência pela regra do pórtico (P11, NBR 6118, item 14.6.2.2, D-53), para
+        a mesma mesa nos dois modelos. O pórtico é gerado com a mesa ligada (o critério da grelha é `grelha_secao_t`,
+        independente do `portico_secao_t`). Viga → [(s0, s1, seção)] pelo eixo analítico, o mesmo dos dois geradores."""
+        from estructo.analitico import portico
+        from estructo.modelo import Criterio
+        criterios = [c for c in self.projeto.criterios if c.chave != "portico_secao_t"]
+        criterios.append(Criterio("portico_secao_t", 1.0, "edifício", self.ed.id))
+        snap = portico.gerar(replace(self.projeto, criterios=criterios), self.ed)
+        secoes = {x.id: x for x in snap.secoes}
+        ids = {v.id for v, _r, _e in self.vigas}
+        saida: dict[str, list] = defaultdict(list)
+        for b in snap.barras:
+            o = b.origem[0] if b.origem else None
+            if (b.tipo == "portico" and o is not None and o.motivo == "trecho_viga" and o.elemento_id in ids
+                    and o.ocorrencia == self.k and o.intervalo is not None):
+                saida[o.elemento_id].append((*o.intervalo, secoes[b.secao_id]))
+        return saida
+
+    def secao_da_viga(self, r, mesas, s) -> str:
+        """Seção da barra de viga com o meio na abscissa s: a T do trecho do pórtico que contém s (o mais próximo,
+        dentro do pilar), com a inércia à torção da alma retangular, como a barra de viga da grelha do TQS; sem mesa,
+        a retangular."""
+        if not mesas:
+            return self.secao(r.b, r.h)
+        s0, s1, t = min(mesas, key=lambda m: 0.0 if m[0] <= s <= m[1] else min(abs(s - m[0]), abs(s - m[1])))
+        if t.forma != "T":
+            return self.secao(r.b, r.h)
+        ident = ct.id_curto("S", "T_grelha", *(x for _n, x in t.dimensoes))
+        if ident not in self.secoes:
+            alma = sec.propriedades("retangular", {"b": r.b, "h": r.h})
+            self.secoes[ident] = replace(t, id=ident, j=alma.j, j_aproximado=alma.j_aproximado)
+        return ident
 
     def elos_de_encontro(self) -> None:
         for nos in self.pares_elo:
@@ -564,7 +605,8 @@ class _Gerador:
                    "seção retangular dividida por G1 (base a conferir no CT-C3); molas G7 e G11 com rigidez no G04; "
                    "plastificação G12 no trecho sobre a viga, do eixo à face (D-55, a conferir no CT-C4); laje sobre pilar "
                    "sem viga com G11 desligado: nó no centroide, elo rígido G14 ou plastificação G13 (D-94, a conferir "
-                   "no CT-C4 e no CT-C5); ainda não aplicados: engaste parcial (G10) e seção T das vigas")
+                   "no CT-C4 e no CT-C5); seção T das vigas pela mesa do pórtico (item 14.6.2.2), torção da alma; ainda não "
+                   "aplicado: engaste parcial (G10)")
         if getattr(self.ed, "juntas", None) or len(getattr(self.ed, "corpos", ()) or ()) > 1:
             self.aviso("K3-CORPOS", "corpos e juntas dentro do edifício não separam a grelha: lance cada corpo como "
                        "um edifício do projeto (D-82)")

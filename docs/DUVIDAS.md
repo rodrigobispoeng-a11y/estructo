@@ -232,6 +232,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
     lajes no lugar da barra rígida e nos pilares no meio da laje (0); Wood-Armer ligado.
   - Nervuradas (NERVURA.DAT): seção T; trecho maciço discretizado em 4 nervuras; capitel com divisor de torção 6
     (internas e de bordo) e de flexão 1,6; plastificação de extremos desligada; divisor especial 200 na treliçada.
+- K.3d7a (12/11/2026): inércia T das vigas na grelha aplicada (critério `grelha_secao_t`, padrão 1). Hipóteses: a mesa
+  é a do pórtico (P11, item 14.6.2.2, D-53), gerada com a mesa ligada mesmo que `portico_secao_t` esteja desligado;
+  a torção é a da alma retangular, como a barra de viga do .GRE do TQS (J igual ao da seção retangular, conferido nas
+  vigas 14 × 35 da FOR0003M); laje ao lado não maciça (nervurada, treliçada) ainda sem mesa (K2-MESA-TIPO, K.3d8).
+  No Tipo do Mod-Padrão, a largura colaborante confere com o .GRE em parte das vigas (bf 0,3762 e 0,2690, Iy igual)
+  e difere em outras (0,3612, 0,562, 0,984, 0,6125 contra 0,3631, 0,3481, 0,4542, 0,5682…): evidência para o K.7c,
+  sem ajuste até o caso comparativo. G10 (engaste parcial 0,9) continua pendente: falta saber em que ligação o TQS
+  aplica o fator (K.3d7b).
 - Estado: aberta; cada regra vira um subitem do K.3d com teste.
 
 ## D-96 — Leitura dos catálogos de lajes do TQS (FABNER.DAT e ENCHTRE.DAT) (hipóteses adotadas, 12/11/2026, K.3d3b)

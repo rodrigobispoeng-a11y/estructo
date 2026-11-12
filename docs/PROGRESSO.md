@@ -6,6 +6,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — Q.5d: B3 com estaca tracionada, arranque do pilar, pilar de qualquer forma e estaca inclinada
+
+- `estructo/fundacoes/blocos/bielas.py`: a seção do pilar é cortada pela linha neutra; a parte tracionada vira nós
+  de arranque com barra vertical até a cota do tirante (D-204), e a estaca tracionada ganha barra de suspensão até o
+  topo, sem bielas chegando a ela. As barras novas (`arranque`, `suspensao`) são de aço na solução elástica e no
+  mínimo aço. A tensão da biela distingue topo e base pela cota.
+- Testes (oráculos à mão): estaca tracionada e arranque em bloco de 2 estacas (suspensão = 50 kN, arranque = 933,89
+  kN), estaca inclinada 10° (tirante = 358,94 kN), pilar em L com tração (resultantes = N, My, −Mx) e o teste aleatório
+  com momento grande. O teste de momento do Q.5c passou de My = 200 para My = 100, com o oráculo refeito à mão: com
+  My = 200 a seção tinha uma faixa tracionada, que desde o Q.5d vira arranque.
+- Revisor: rodada 1 reprovou (correção de cota com pilar de N < 0, bloco todo tracionado com erro sem motivo e
+  biela chegando a nó tracionado do pilar); corrigido com pesos |N|/Σ|N|, recusa com motivo e ligação da estaca
+  órfã só a nós comprimidos, mais dois testes (dois pilares com um tracionado; bloco todo tracionado). Bielas até a
+  base dos arranques fora da faixa de ângulos ganham aviso (ancoragem no Q.5f).
+- Pendente: Q.5d2 (estaca poligonal; bloco todo tracionado; momento não absorvido com vários pilares, D-210).
+
 ## 12/11/2026 — Q.4a, Q.4b e Q.4c: combinações do bloco, leitor do TQS e envoltória das reações
 
 - `estructo/fundacoes/blocos/cargas.py`: `CasoCarga` com tipo (permanente, variável, vento, desaprumo e o misto

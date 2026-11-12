@@ -147,6 +147,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   ≥ 3φ no plano normal; e o arranque usa como comprimento disponível h − d' (da face superior até o tirante).
 - Estado: aberta.
 
+## D-236 — Altura H do θ1 nas imperfeições locais (aberta, 12/11/2026, U.7b)
+
+- Data: 12/11/2026. Item: U.7b (`estructo/pilares/fluencia.py`).
+- A expressão de θ1 da 11.3.3.4.1 usa H como altura total da edificação; a Figura 11.2 (imperfeição local) usa a
+  altura do lance Hi. Hipótese conservadora adotada: θ1 = 1/(100·√Hi) com Hi do lance, entre 1/300 e 1/200 (θ1
+  maior). A outra leitura (H do edifício) quase sempre dá 1/300.
+- Estado: Aberta (hipótese conservadora).
+
 ## D-235 — Que fontes podem ser oráculo nos testes de pilares (respondida em parte, 12/11/2026, U.1)
 
 - Data: 12/11/2026. Item: U.1 (proposta em `docs/pilares/PROPOSTA-PILARES.md`, 1.6).
@@ -200,6 +208,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - Data: 12/11/2026. Item: U.7 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: φ por critério do edifício (padrão a confirmar) e parcela quase permanente de N tirada da combinação quase permanente correspondente; sem ela, usa-se Nsg = Nd/γf (conservador) e o memorial marca a hipótese.
+- U.7b (12/11): `excentricidade_fluencia` aplica a hipótese (Nsg = Nd/1,4 e Msg = M1d/1,4) quando a combinação quase
+  permanente não é dada, e marca `hipotese_conservadora`. φ fica por conta de quem chama (critério do edifício a
+  definir). Usa 2,718 como a 15.8.4.
+- Ressalva da revisão do U.7b: a hipótese só é a favor da segurança nos casos usuais (γ = 1,4 em tudo). Pode ficar
+  abaixo do real com γg < 1,4 e pouca carga variável (Q = 0: Nd/1,4 = 0,93·G < G) e quando a excentricidade quase
+  permanente é maior que a de cálculo (momento quase todo permanente e N com grande parcela variável). Proposta:
+  exigir a combinação quase permanente sempre que ela existir no modelo; a hipótese só como último recurso.
 - Estado: Aberta (hipótese conservadora).
 
 ## D-228 — Seleção de arranjo e uniformização entre lances (aberta, 12/11/2026, U.10)

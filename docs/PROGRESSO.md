@@ -251,6 +251,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
 
+## 12/11/2026 — U.7b Fluência (15.8.4) e imperfeição local
+- `estructo/pilares/fluencia.py`: `excentricidade_fluencia` (ecc = (Msg/Nsg + ea)(2,718^(φNsg/(Ne − Nsg)) − 1),
+  Ne = 10·Eci·Ic/ℓe²; recusa Nsg ≥ Ne), com a hipótese conservadora da D-229 quando falta a combinação quase
+  permanente; `theta1_local` e `excentricidade_imperfeicao` (ea = θ1·Hi/2, θ1 entre 1/300 e 1/200, H do lance pela
+  D-236, nova). Quem chama soma Nd·ecc ao M1 e passa `fluencia_incluida=True` ao acoplado.
+- Testes (`tests/test_pilar_fluencia.py`, 3): θ1 nos limites, Ne e ecc à mão, sinal, hipótese da D-229, recusas.
+- Pendências: φ por critério do edifício (D-229); diagrama alongado no método geral (U.7b2).
+
 ## 12/11/2026 — U.7a Método geral: barra biapoiada em flexão reta
 - `estructo/pilares/metodo_geral.py` (15.8.3.2): barra de comprimento ℓe discretizada, M(x) = M1(x) + N·(y + y0) na
   posição deformada, y'' = −1/r(M) com curvatura linear por elemento, Newton nos deslocamentos com a tangente da

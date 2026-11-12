@@ -662,7 +662,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
   - [x] U.7a Barra biapoiada em flexão reta: M-1/r elástica ou da seção (15.3.1), imperfeição senoidal, Newton,
     estabilidade pelo determinante, carga-limite, convergência O(h²) e Richardson; viga-coluna e Euler (Timoshenko e
     Gere) (`estructo/pilares/metodo_geral.py`; 4 testes)
-  - [ ] U.7b Fluência (15.8.4): ecc com φ e a parcela quase permanente (D-229), e a alternativa do diagrama alongado
+  - [x] U.7b Fluência (15.8.4): ecc com φ e a parcela quase permanente (D-229), ea da 11.3.3.4.2 (D-236)
+    (`estructo/pilares/fluencia.py`; 3 testes)
+  - [ ] U.7b2 Fluência no método geral pelo diagrama tensão-deformação alongado (1 + φ·Nsg/Nd), comparado ao ecc
   - [ ] U.7c Vínculos e molas nos extremos, lance em balanço, flexão oblíqua vetorial, comprimento de arco
   - [ ] U.7d Ensaios publicados (carga de ruptura medida) contra o método geral, com a bibliografia aprovada (D-235)
 - [ ] U.8 Quadro comparativo dos métodos e convergência, tolerâncias aprovadas antes (D-230)

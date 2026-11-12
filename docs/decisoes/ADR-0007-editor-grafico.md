@@ -100,7 +100,7 @@ Hoje o núcleo de desenho (vista, snaps, seleção, comandos, anotações e plot
    - Para casos de teste com dados sintéticos, o DXF que o app gera hoje é a referência. Camadas, textos, cotas,
      posições e tabela têm de ser reproduzidos, com tolerância aprovada antes, como nos casos do TQS.
    - Ordem (decisão 5): sapata e estaca, depois muro e punção, por último viga com protensão. Pilar segue a
-     referência Eberick (decisão de 05/11/2026).
+     referência Eberick (decisão de 05/11/2026; substituída em 12/11/2026 pelas pranchas de pilares do escritório, D-231).
 7. **Ferros em 3D e interferências** (pedido de 00h19).
    - O mesmo ferro gera a barra 3D na vista VTK, com o diâmetro envolvente e o raio de dobra. A seleção fica ligada
      entre o 2D e o 3D.

@@ -184,7 +184,7 @@ significado. Na exportação "compatível TQS" os nomes de bloco podem ser mapea
 | Elemento | Escala | Vistas |
 |---|---|---|
 | Viga | 1:50 | Título; elevação com contorno, apoios (pilares cortados com nome) e barras no lugar; barras longitudinais rebatidas abaixo, uma por posição, com chamada e medidas; faixa de estribos com quantidade e espaçamento; estribo rebatido; seções transversais com barras em corte e `n øφ` por camada; detalhes (`Det. F1`) |
-| Pilar | **Referência: Eberick** (PLANEJAMENTO 13.5), não o TQS | O conteúdo e a composição do desenho de pilar seguem a referência do Eberick enviada pelo Eng. Rodrigo (reiterado em 05/11/2026). Do DXF do TQS (P_8_5) só se aproveita a linguagem gráfica comum: camadas, alturas de texto, formato da chamada de barra e os tipos de barra em corte (passa, morre, arranque, luva) como símbolos |
+| Pilar | Seção 1:25, elevação 1:50 (pranchas do escritório, D-231) | Desde 12/11/2026 o conteúdo e a composição seguem as **pranchas de pilares do escritório** (dois DXFs, pasta privada; substituem a referência Eberick). Do DXF do TQS (P_8_5) só se aproveita a linguagem gráfica comum: camadas, alturas de texto, formato da chamada de barra e os tipos de barra em corte (passa, morre, arranque, luva) como símbolos |
 | Laje | 1:50 | Título `<pavimento> - Armadura positiva/negativa`; multiplicador `1X`; planta com contorno, pilares e vigas; cada posição desenhada uma vez, com faixa entre parênteses; negativas com comprimento para cada lado do apoio |
 | Cisalhamento de laje | 1:50 | Planta com os grupos de estribos e chamadas por região |
 | Sapata | 1:25 | Título; planta com as duas malhas e chamadas; corte com contorno, barras em corte e pilar; cotas de forma |
@@ -192,10 +192,9 @@ significado. Na exportação "compatível TQS" os nomes de bloco podem ser mapea
 | Escada | 1:25 | Planta do lance com indicação de cortes e sentido; cortes com armadura inferior e superior (`(inf)`, `(sup)`), patamares |
 | Reservatório e pré-moldado | 1:50 e 1:25 | Mesma linguagem das vigas e lajes, com quantidades em produto (`3x2`) |
 
-Esses conteúdos completam os casos de aceite do PLANEJAMENTO 11.4 e 13.5. **Pilar é exceção:**
-segue a referência do Eberick em tudo o que é conteúdo e arranjo (vistas, seção, elevações
-ortogonais, formas das barras junto ao detalhe, 3D ao lado); deste documento só valem as camadas,
-textos e símbolos.
+Esses conteúdos completam os casos de aceite do PLANEJAMENTO 11.4 e 13.5. **Pilar:** desde 12/11/2026 segue
+as pranchas de pilares do escritório (D-231), que substituem a referência Eberick; a especificação de
+pilar sai no U.1.
 
 ## 7. Tabelas
 
@@ -273,5 +272,4 @@ entidade confere com a tabela.
 
 Registradas em `docs/DUVIDAS.md`: D-05 (regra do remapeamento de níveis 2xx → 1..14 e campo 3 do
 `LAYERST`), D-06 (perdas no peso do resumo de aço), D-07 (significado de `RD=` na lista desenhada),
-D-08 (no exemplo do TQS a seção do pilar sai em 1:20 e a elevação em 1:35; a escala do pilar do
-Estructo vem da referência Eberick, a confirmar com ela).
+D-08 (no exemplo do TQS a seção do pilar sai em 1:20 e a elevação em 1:35; resolvida pela D-231: 1:25 na seção e 1:50 na elevação, como nas pranchas do escritório).

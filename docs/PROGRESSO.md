@@ -25,6 +25,47 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Pendências: a escada desenha só na planta ativa (sem vizinhos); patamar como elemento e escada em L/U ficam para depois
   do K.3d.
 
+## 12/11/2026 — Q.5a e Q.5c: Blévot (B1) e treliça espacial gerada (B3), um pilar; ADR-0010 aprovado
+
+- VALIDADO por Eng. Rodrigo em 12/11/2026 09h03: "aceito o ADR" (ADR-0010 aprovado como proposto). Nota de
+  implementação no ADR: a treliça é resolvida pelo método das forças em `bielas.py`, não pelo kernel do ADR-0009.
+- `estructo/fundacoes/blocos/geometria.py`: integrais de polígono (área, momentos estáticos e de inércia), recorte por
+  semiplano, eixos principais e repartição da seção do pilar em quartos ou, em pilar-parede, em faixas (D-204).
+- `estructo/fundacoes/blocos/bielas.py`:
+  - B1 Blévot para 2, 3 e 4 estacas, com os limites de nó da 22.3.2.
+  - B3 em um pilar. A seção é dividida em sub-regiões pela σ linear, e as bielas entram na faixa 0,57 ≤ tg θ ≤ 2
+    (22.3.1). Uma estaca sem biela na faixa liga ao nó mais próximo, com aviso. Também entram as barras da região
+    nodal, os tirantes pelo contorno ou por Delaunay e o tirante superior entre pilares.
+  - Os nós das estacas ficam no eixo da estaca, na cota do tirante. O momento da mudança de cota dos cortantes volta
+    ao pilar, e assim a treliça fecha o equilíbrio de momentos.
+  - O cortante e a torção vão aos nós de modo que Σ r × f seja exato no ponto do pilar, e o equilíbrio dos nós é
+    conferido antes de resolver.
+  - Há duas soluções. A elástica é a energia complementar mínima com as bielas só comprimidas, um programa
+    quadrático no espaço nulo do equilíbrio (SLSQP). A de mínimo aço é uma programação linear (HiGHS) em que a tração
+    na região nodal entra como fendilhamento (D-213) e o tirante inferior comprimido é concreto (D-214).
+  - Recusa, com motivo: estaca tracionada, sub-região tracionada e topologia sem solução só com bielas comprimidas
+    (ficam para o Q.5d e o Q.5e).
+- `tests/test_blocos_bielas.py`, com 20 testes:
+  - geometria;
+  - Blévot de 2, 3 e 4 estacas à mão;
+  - B3 = Blévot no bloco simétrico (2 e 4 estacas);
+  - B3 com momento;
+  - 4 estacas com momento e topologia fixa, por equilíbrio dos nós à mão (geometria de Gomes 2015, só conferência);
+  - dois pilares com pilar-parede;
+  - recusas;
+  - equilíbrio aleatório nas duas soluções;
+  - cortante e torção com momento, com e sem mola transversal e com pilar excêntrico, pela soma das forças e dos
+    momentos dos nós.
+- Revisor, rodada 1: REPROVADO. O cortante e a torção não fechavam o momento dos nós, e o critério do Q.5a tinha sido
+  rebaixado. Ambos foram corrigidos: repartição pelo centro das forças, conferência do equilíbrio, recusa por resíduo
+  e o Q.5a2 com o critério original. Também entraram a lista fina, a dedução do Blévot de 3 estacas, a D-214 e a
+  elástica como programa quadrático. Rodada 2: APROVADO. Da lista fina, entraram o aviso de não convergência do SLSQP e a
+  limpeza do LP; a verificação da biela horizontal entre as estacas fica para o Q.5f.
+- Referências do Rodrigo (D-208, respondida em parte) catalogadas em `docs/blocos/REFERENCIAS-BLOCOS.md`. Os
+  arquivos ficam em `privado/REF-BLOCOS/`. Regra do Rodrigo (09h04): só bibliografia técnica robusta vira oráculo.
+- ROADMAP: novos Q.5h (CSFM) e Q.5i (stringer-panel). DUVIDAS: D-212 (cota do tirante) e D-213 (tração nodal).
+- Pendências: Q.0b (D-200 a D-214), Q.5a2, Q.3a2 com fonte robusta (CRSI 2015, Santos et al. 2019).
+
 ## 12/11/2026 — S.2b2b-1: v_ref do pilar como referência do z local
 
 - `portico.py`: o pilar grava v_ref = (−sen a, cos a, 0), a direção de h (z local), e o elo vertical (0, 1, 0); antes

@@ -123,7 +123,7 @@ esforços (pórtico próprio, TQS importado ou digitado) ─┐
         │                       │
         │                       └→ pilar-parede: lâminas, faixas, malha (U.11)
         ▼
- dimensionamento por lance e combinação (U.10)  →  detalhamento Eberick com o ferro inteligente (U.13)
+ dimensionamento por lance e combinação (U.10)  →  detalhamento pelas pranchas do escritório (U.13)
         │
         └→ visualizador: superfície 3D, curvas 2D, deformada, comparação (U.12)
 ```
@@ -337,14 +337,17 @@ verificações com item da norma e "Por quê?".
 
 ## 10. Detalhamento (U.13 e U.14)
 
-- Referência **Eberick** (PLANEJAMENTO 11.4 e 13.5), com o ferro inteligente da Fase P (barra, distribuição e
-  representação separadas, tabela e resumo ligados). Casos de aceite da 11.4: lance simples, continuidade entre
-  lances, mudança de seção com barra dobrada ou espera, emendas, estribos variáveis, seção não retangular.
+- Referência: as **pranchas de pilares do escritório** (D-231, decisão de 12/11/2026, substituem o Eberick), com o
+  ferro inteligente da Fase P (barra, distribuição e representação separadas, tabela e resumo ligados): um pilar ou
+  grupo de pilares iguais por coluna, lances empilhados do bloco ao último teto, seção 1:25 com barras, estribos e
+  grampos cotados, elevação 1:50 com barras corridas, emendas e arranque, quadro de detalhes construtivos (ganchos,
+  traspasse, variação de seção com engarrafamento ou ancoragem de cima para baixo, estribos na interseção com vigas),
+  notas, tabela de cobrimentos, tabela de ferros e resumo de aço. Casos de aceite da 11.4.
 - Longitudinais com emenda por traspasse no pavimento (9.5.2, compressão e tração), arranque na fundação ligado ao
   contrato com blocos e sapatas, mudanças de seção, último lance; estribos, grampos e estribos suplementares pela
   regra dos 20 φt; pilar-parede com a transversal da 18.5.
 - 3D com geometria realista e interferências com vigas (12, 12.3).
-- DXF fiel às pranchas do escritório, quando chegarem (D-231).
+- DXF fiel às pranchas do escritório (D-231).
 
 ---
 

@@ -69,7 +69,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Proposta: Com `pilar_parede = "Discretizado"`, o gerador troca a barra única por barras verticais por lâmina ligadas em cada nível (elos ou barras horizontais), e a geometria das lâminas é a mesma do dimensionamento (`LaminaPilar`). Até existir, decomposição linear dos esforços da barra única, marcada como aproximação.
 - Estado: Combinar com a frente Análise antes do U.11d.
 
-## D-231 — Referência de detalhamento: imagem Eberick e pranchas de pilares do escritório (em parte respondida, 12/11/2026, U.1, U.13)
+## D-231 — Referência de detalhamento: imagem Eberick e pranchas de pilares do escritório (respondida, 12/11/2026, U.1, U.13)
 
 - Data: 12/11/2026. Item: U.1, U.13 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: A imagem Eberick citada no PLANEJAMENTO (`design/referencias/eberick-detalhamento-pilar-referencia-v01.png`) não está no repositório. Pedir de novo a imagem e, se houver, DXFs ou PDFs de pranchas de pilares do escritório (bitolas preferidas, emendas por pavimento, arranques, grampos).
@@ -81,8 +81,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   variação de seção com engarrafamento ou com ancoragem de cima para baixo, estribos na interseção com vigas), notas,
   tabela de cobrimentos, tabela de ferros por elemento e resumo de aço. Linguagem gráfica do TQS (bloco `_PLWTQS`,
   camadas numeradas).
-- Estado: aberta: falta o Eng. Rodrigo dizer se os DXFs substituem a referência Eberick ou se somam a ela. A
-  especificação de desenho sai no U.1.
+- Estado: respondida em 12/11/2026 (09h21, Cuiabá): os DXFs do escritório **substituem** a referência Eberick no
+  detalhamento de pilares. PLANEJAMENTO, ROADMAP, padrão de desenho e ADR-0007 atualizados.
 
 ## D-230 — Tolerâncias de comparação entre métodos e com o TQS (aberta, 12/11/2026, U.8, U.16)
 
@@ -194,12 +194,50 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Estado: **RESPONDIDA em 12/11/2026 (08h40)**: quatro pranchas de blocos do escritório recebidas, guardadas em
   `privado/REF-BLOCOS/` (fora do repositório, obra de cliente); padrão resumido em `docs/blocos/PADRAO-DESENHO-BLOCOS.md`.
 
-## D-208 — Livros para os oráculos (aberta, 12/11/2026, Q.0)
+## D-214 — Hipóteses de barra da treliça B3 (aberta, 12/11/2026, Q.5c)
+
+- Data: 12/11/2026. Item: Q.5c.
+- Pergunta: como tratar três casos que a norma não fixa?
+  1. Tirante superior entre pilares comprimido na solução elástica.
+  2. Tirante inferior comprimido sob cargas horizontais.
+  3. Força horizontal que o estaqueamento não absorve.
+- Hipóteses adotadas:
+  1. O tirante superior comprimido entra com EA do aço da área mínima, uma rigidez baixa que pende para o lado
+     conservador, porque joga a carga para as bielas.
+  2. O tirante inferior comprimido é o concreto entre as cabeças das estacas trabalhando como biela horizontal. Ele
+     sai como aviso, sem custo de aço. A tensão nessa biela horizontal ainda não é verificada e entra no Q.5f.
+  3. A força horizontal não absorvida vai às cabeças das estacas em partes iguais, com aviso, já que a verificação de
+     travamento é a D-210.
+- Estado: aberta.
+
+## D-212 — Cota do tirante e do nó superior na treliça B3 (aberta, 12/11/2026, Q.5c)
+
+- Data: 12/11/2026. Item: Q.5c (`estructo/fundacoes/blocos/bielas.py`).
+- Pergunta: a que cota ficam o eixo do tirante (d') e os nós superiores? Blévot põe o nó superior no topo, e Gomes
+  (2015) desce 7,5 cm. O TQS não mostra o valor nas telas.
+- Hipótese adotada: d' = max(cobrimento, embutimento) + φ/2 com φ = 25 mm, porque as barras se apoiam nas cabeças das
+  estacas, como nos DXFs do escritório. O nó superior fica a β·d acima do tirante, com β = 0,85 (D-202). As duas são
+  entradas do cálculo.
+- Estado: aberta.
+
+## D-213 — Tração na região nodal sob o pilar (aberta, 12/11/2026, Q.5c)
+
+- Data: 12/11/2026. Item: Q.5c.
+- Pergunta: quando as bielas de um pilar abrem para estacas em direções diferentes, a treliça pede tração entre as
+  sub-regiões do pilar (por exemplo, 50 kN para 1400 kN em 2 estacas com pilar 40 × 40). O que fazer com essa força?
+- Hipótese adotada: é a força de fendilhamento sob o pilar. A 22.7.3 remete à 21.2, então a força sai como aviso a
+  verificar por esse item, e o "mínimo aço" a conta no volume de aço. A armadura de fretagem fica para o Q.6.
+- Estado: aberta.
+
+## D-208 — Livros para os oráculos (respondida em parte, 12/11/2026, Q.0)
 
 - Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
 - Pergunta: quais destes o Eng. Rodrigo tem (edição e página para os testes): Alonso (Exercícios de fundações), Bastos (Blocos de fundação, UNESP), Campos (Fundações), Velloso & Lopes v. 2, Fusco (Técnica de armar), Schlaich et al. (1987), fib Bulletin 61, CEB Boletim 73?
 - Proposta (hipótese conservadora até a resposta): usar os que estiverem disponíveis; sem livro, cálculo manual passo a passo no próprio teste (CLAUDE.md), marcado como tal.
-- Estado: aberta.
+- Resposta parcial (Eng. Rodrigo, 12/11/2026 09h00): enviou 12 referências, catalogadas em
+  `docs/blocos/REFERENCIAS-BLOCOS.md` (Gomes 2015, Macedo 2022, Santos et al. 2019, CRSI 2015, Bavaresco 2016, van de
+  Graaf 2006, CEB-FIP 1970, CSFM 2020, Araújo e outras). Os livros da lista acima não vieram.
+- Estado: respondida em parte; segue aberta para os livros da lista.
 
 ## D-207 — Rigidez das molas das estacas (aberta, 12/11/2026, Q.0)
 
@@ -823,7 +861,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Resolve com: o Eng. Rodrigo confere no TQS.
 - RESPONDIDA pelo Eng. Rodrigo em 08/11/2026: vale a hipótese adotada. O Estructo não reproduz o campo `RD=`; o raio de dobra vem do diâmetro mínimo do pino da NBR 6118 por bitola e por aço (PLANEJAMENTO 11.2), a implementar com teste quando a geometria da barra entrar (G03).
 
-## D-08 — Escala do desenho de pilar (aberta)
+## D-08 — Escala do desenho de pilar (resolvida em 12/11/2026 pela D-231: seção 1:25 e elevação 1:50, como nas pranchas do escritório)
 - Data: 05/11/2026. Item: padrão de desenho de armação (seção 6).
 - Pergunta: no exemplo do TQS a seção do pilar sai em 1:20 e a elevação em 1:35. O pilar do Estructo segue a referência Eberick: qual escala ela usa para seção e elevações?
 - Hipótese adotada: escala por vista, escrita junto de cada vista; padrão a definir pela referência Eberick.

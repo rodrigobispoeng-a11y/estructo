@@ -31,13 +31,13 @@ O escopo final reúne edifícios de concreto armado e protendido: pórtico espac
 - **Conceito A** como identidade comum das telas, com coerência de navegação, ferramentas, seleção e propriedades em todos os módulos.
 - Geometria física realista, sobretudo de armaduras, e interoperabilidade IFC.
 - **Trimble Connect** como referência de fluidez e qualidade do visualizador.
-- **Eberick** como referência de organização dos desenhos de pilares (imagem fornecida pelo usuário).
+- ~~**Eberick** como referência de organização dos desenhos de pilares~~ [v0.15, 12/11/2026] substituído pelas **pranchas de pilares do escritório** (dois DXFs enviados pelo Eng. Rodrigo, na pasta privada; decisão D-231).
 - **Revit** como referência da mecânica de vistas, anotações e pranchas associativas, dentro do fluxo principal do TQS, com acabamento diretamente no modelador.
 - **Editor de armaduras do TQS** como referência de propriedades, grips, formas, distribuição, posições e tabelas, vinculadas à geometria 3D.
 - Reaproveitar os componentes pertinentes dos projetos em `D:/OneDrive/PROJETOS/.PROGRAMAÇÃO`.
 - Refinar este roadmap à medida que protótipos e validações produzirem evidências.
 
-Papel de cada referência: Revit orienta a mecânica documental; Eberick, a composição dos pilares; Trimble, a navegação 3D; o TQS, o fluxo, a análise, o dimensionamento e o editor de armaduras. **Nenhuma referência substitui o TQS no aceite de análise e dimensionamento.**
+Papel de cada referência: Revit orienta a mecânica documental; as pranchas do escritório, a composição dos pilares (antes, o Eberick; D-231); Trimble, a navegação 3D; o TQS, o fluxo, a análise, o dimensionamento e o editor de armaduras. **Nenhuma referência substitui o TQS no aceite de análise e dimensionamento.**
 
 ### 1.2 Objetivos finais e como medi-los [v0.5]
 
@@ -192,7 +192,7 @@ As imagens são estudos de composição e interação, não capturas de software
 - Ações e combinações — `design/conceitos/estructo-acoes-combinacoes-conceito-a-v01.png`: origem, distribuição, direção e participação nas combinações.
 - Resultados — `design/conceitos/estructo-resultados-conceito-a-v02.png`: diagramas e deformada com caso, combinação, revisão e elementos (usa baseline JSON ilustrativo; não representa importação de formato proprietário TQS).
 - Plantas e pranchas — `design/conceitos/estructo-plantas-pranchas-conceito-a-v01.png`: acabamento e composição de folhas sem explodir os vínculos.
-- Pilar Eberick — `design/referencias/eberick-detalhamento-pilar-referencia-v01.png`.
+- Pilar: pranchas de pilares do escritório (DXFs na pasta privada `pilares-referencias/`, D-231); a imagem do Eberick deixou de ser referência em 12/11/2026.
 - Prompts das telas: `design/conceitos/prompts-analise-detalhamento-v01.json`.
 
 ---
@@ -579,7 +579,7 @@ O Editor Rápido do TQS regenera desenhos e sua documentação registra riscos d
 Anotações são preservadas por âncoras semânticas; se a barra ou face desaparecer, a referência fica órfã e pode ser reassociada, nunca recolocada no objeto mais próximo. O engenheiro compara massas, marcas, peças novas e suprimidas antes de aceitar.
 
 ### 11.4 Casos de aceite de detalhamento [v0.5, reunidos]
-Pilar (referência Eberick): lance simples, continuidade entre lances, mudança de seção com barra dobrada ou espera, emendas, distribuição variável de estribos, seção não retangular. Viga: contínua de três vãos com negativos, porta-estribos, estribos com trechos de espaçamento variável, ancoragem em apoio extremo, viga de transição. Laje: positivas e negativas com cortes, borda livre, furo ([v0.13] ampliado na 11.6: balanço, canto, lajes de vãos e espessuras diferentes, nervurada, treliçada, lisa com punção). Conferir correspondência de barras entre vistas, comprimentos, marcas, massa e ausência de sobreposição de textos em escalas diferentes.
+Pilar (pranchas do escritório, D-231): lance simples, continuidade entre lances, mudança de seção com barra dobrada ou espera, emendas, distribuição variável de estribos, seção não retangular. Viga: contínua de três vãos com negativos, porta-estribos, estribos com trechos de espaçamento variável, ancoragem em apoio extremo, viga de transição. Laje: positivas e negativas com cortes, borda livre, furo ([v0.13] ampliado na 11.6: balanço, canto, lajes de vãos e espessuras diferentes, nervurada, treliçada, lisa com punção). Conferir correspondência de barras entre vistas, comprimentos, marcas, massa e ausência de sobreposição de textos em escalas diferentes.
 
 ### 11.5 Editor gráfico e de armaduras [v0.12]
 Pedido de 12/11/2026, decidido no ADR-0007 (decisões respondidas pelo Eng. Rodrigo às 00h30; ADR aprovado à 01h00):
@@ -592,7 +592,7 @@ Pedido de 12/11/2026, decidido no ADR-0007 (decisões respondidas pelo Eng. Rodr
   atualizados; textos de ferro em Romans, como no TQS.
 - O detalhamento dos apps da família (SapataCalc, FundaCalc, MuroCalc, CalcPunc, VigaCalc com protensão) é o estilo
   que o Estructo entrega: o DXF de cada app, em casos sintéticos, é a referência de aceite da aplicação
-  correspondente; pilar segue a referência Eberick.
+  correspondente; pilar segue as pranchas de pilares do escritório (D-231, 12/11/2026).
 - Os ferros aparecem em 3D com geometria realista ao lado do 2D, com interferências (12) e engarrafamento proposto em
   pilares e vigas.
 
@@ -703,7 +703,7 @@ Resumo:
 - **Pilar-parede** em três níveis: seção inteira, lâminas e faixas da 15.9.3, modelo com malha (faixas ligadas,
   método geral do conjunto); com "Discretizado", esforços por lâmina vindos do pórtico (frente Análise).
 - **Visualização**: superfície 3D no VTK com as combinações e a seta de 1ª para 2ª ordem, curvas 2D interativas.
-- Detalhamento Eberick com a Fase P; contrato de esforços na base e de arranques com a Fase Q.
+- Detalhamento pelas pranchas de pilares do escritório (D-231) com a Fase P; contrato de esforços na base e de arranques com a Fase Q.
 - Gate próprio **G10P**, Fase U do ROADMAP. Começa com esforços digitados; esforços próprios depois do G04/G06/G09.
 
 ## 12. Colisão de armaduras [v0.5]
@@ -764,7 +764,7 @@ Gerada do modelo por pavimento, com template do escritório:
 
 ### 13.5 Pranchas de armação [v0.5]
 - **Vigas**: elevação com barras longitudinais e trechos de estribos, seções transversais, formas das barras rebatidas com marca, quantidade, bitola, comprimento; vigas contínuas quebradas entre folhas com referência.
-- **Pilares** (referência Eberick): por pilar e lance, identificação do pavimento e níveis inferior e superior; seção com barras, estribos e grampos e correspondência com as vistas; duas vistas longitudinais ortogonais com dimensões, arranques, continuidade, emendas e ancoragens pela geometria efetiva; trechos e transições de estribos; formas das barras junto ao detalhe com marca, quantidade, diâmetro, dimensões de fabricação e comprimento desenvolvido; cotas geométricas, de fabricação e pelo eixo distinguidas, com convenção e escala de cada vista. Hierarquia de linhas, textos e preenchimentos legível na impressão; cor não é a única forma de distinguir. Ajustes de apresentação não alteram a geometria de engenharia. O detalhe 2D fica na área central com o pilar armado em 3D ao lado; selecionar uma marca localiza suas ocorrências nas duas representações. As dimensões do exemplo Eberick não são critério de cálculo.
+- **Pilares** (pranchas do escritório, D-231; antes Eberick): por pilar e lance, um pilar ou grupo de pilares iguais por coluna com os lances empilhados do bloco ao último teto, seção 1:25 e elevação 1:50, quadro de detalhes construtivos e notas; identificação do pavimento e níveis inferior e superior; seção com barras, estribos e grampos e correspondência com as vistas; duas vistas longitudinais ortogonais com dimensões, arranques, continuidade, emendas e ancoragens pela geometria efetiva; trechos e transições de estribos; formas das barras junto ao detalhe com marca, quantidade, diâmetro, dimensões de fabricação e comprimento desenvolvido; cotas geométricas, de fabricação e pelo eixo distinguidas, com convenção e escala de cada vista. Hierarquia de linhas, textos e preenchimentos legível na impressão; cor não é a única forma de distinguir. Ajustes de apresentação não alteram a geometria de engenharia. O detalhe 2D fica na área central com o pilar armado em 3D ao lado; selecionar uma marca localiza suas ocorrências nas duas representações. As dimensões das pranchas de referência não são critério de cálculo.
 - **Lajes**: positivas e negativas em planta com faixas de distribuição, cortes, tabela. [v0.13] Pranchas separadas de positivo e negativo, negativos com comprimento para cada lado do apoio, telas soldadas com esquema de corte; detalhes na 11.6 e no gate G10L.
 - Padrão de desenho conforme NBR 7191 (conferir edição), formatos e margens da NBR 10068 e espessuras de linha da NBR 8403.
 - [v0.5] **Camadas e penas seguem o padrão do TQS** (decisão de 05/11/2026). Internamente, cada entidade da cena documental tem uma categoria semântica (contorno de forma, barra, cota, texto de posição...) mapeada para a camada equivalente do TQS. Na exportação DWG/DXF, uma **tabela de conversão de camadas** leva as camadas TQS às camadas finais do CAD. Essa tabela é importada do arquivo `LAYERST.DAT` do escritório, que funciona como um CTB do AutoCAD. O arquivo fica no repositório privado até se confirmar que pode ser publicado. Há um arquivo por tipo de desenho; os dois, de **formas** e de **armaduras**, foram recebidos em 05/11/2026. [D-05, 08/11/2026] O Estructo não copia o remapeamento de camadas do TQS: os elementos (planta de fôrmas e detalhes de armadura) têm níveis pré-definidos, e um **único arquivo de configuração** converte cada nível na cor ou pena impressa e na camada do DXF, na geração da planta e na emissão de PDF e DXF. O `LAYERST.DAT` serve só para montar esse arquivo.
@@ -779,7 +779,7 @@ Gerada do modelo por pavimento, com template do escritório:
 
   O importador terá teste com os dois arquivos reais: contagem de regras, destinos com vários níveis, linhas vazias (o de formas tem duas) e escolha da tabela pelo tipo de desenho.
 
-- [v0.7] **Padrão de desenho de armação**: camadas, textos, cotas, símbolos, escalas, tabelas e prancha estão especificados em `docs/desenho/PADRAO-DESENHO-ARMACAO.md`, a partir de DXFs de exemplo do TQS V22 (que ficam fora do repositório). Achados que mudam o plano: (1) o desenho de elemento usa níveis TQS 200–255, e a numeração 1–14 do `LAYERST-armaduras.DAT` é a da **prancha de plotagem**, então a conversão do escritório se aplica à folha; (2) a chamada de barra tem ordem fixa (`quantidade  N<marca>  ø <bitola>  [C/<esp>]  C=<compr>`) e texto corrente de 2,0 mm no papel; (3) tabela de ferros por elemento com resumo por aço e bitola; (4) prancha com desenhos em linhas, tabela no alto à direita e carimbo por variáveis embaixo à direita; (5) perfil de exportação "compatível TQS". **Pilar segue a referência Eberick** em conteúdo e arranjo; do TQS só a linguagem gráfica.
+- [v0.7] **Padrão de desenho de armação**: camadas, textos, cotas, símbolos, escalas, tabelas e prancha estão especificados em `docs/desenho/PADRAO-DESENHO-ARMACAO.md`, a partir de DXFs de exemplo do TQS V22 (que ficam fora do repositório). Achados que mudam o plano: (1) o desenho de elemento usa níveis TQS 200–255, e a numeração 1–14 do `LAYERST-armaduras.DAT` é a da **prancha de plotagem**, então a conversão do escritório se aplica à folha; (2) a chamada de barra tem ordem fixa (`quantidade  N<marca>  ø <bitola>  [C/<esp>]  C=<compr>`) e texto corrente de 2,0 mm no papel; (3) tabela de ferros por elemento com resumo por aço e bitola; (4) prancha com desenhos em linhas, tabela no alto à direita e carimbo por variáveis embaixo à direita; (5) perfil de exportação "compatível TQS". **Pilar segue as pranchas de pilares do escritório** (D-231, 12/11/2026; antes, a referência Eberick).
 
 ### 13.6 Pranchas e emissão
 Arrastar uma vista para a folha cria viewport vivo; o usuário ativa, cota, anota e ajusta o recorte no contexto do papel e retorna à folha. Carimbos consultam obra, número, título, revisão e escalas; folhas multiescala não mostram escala global falsa. Chamadas entre folhas, regiões dependentes e quebras têm referências atualizáveis. [v0.5] **Montagem automática** de folhas por empacotamento de vistas, respeitando margens e posições travadas; regenerar uma folha não desfaz o arranjo manual aceito.
@@ -922,7 +922,7 @@ Esta tabela substitui as fases 0–10 da v0.4 e a tabela de gates da especifica�
 | G08 | Estratégia VI | CT-07/08 e baseline TQS VI | 7 | R4 |
 | G09 | Estabilidade e P-Delta | CT-11, efeitos cobertos e convergência | 7 | R4 |
 | G10 | Dimensionamento integrado | CT-14, paridade de requisitos, "Por quê?" e memorial por elemento | 6, 8 | R4 |
-| G10A [v0.5] | Detalhamento por elemento | Casos da seção 11.4 (vigas, pilares Eberick, lajes) e CT-21/23 de colisão; no R1 com esforços importados (G04T), no R4 com esforços próprios | 6, 8 | R1/R4 |
+| G10A [v0.5] | Detalhamento por elemento | Casos da seção 11.4 (vigas, pilares pelas pranchas do escritório, lajes) e CT-21/23 de colisão; no R1 com esforços importados (G04T), no R4 com esforços próprios | 6, 8 | R1/R4 |
 | G10L [v0.13] | Lajes: dimensionamento e detalhamento | Faixas e regiões, flexão, cortante, punção e ELS com oráculo; solução de barras e plantas de positivo e negativo nos casos de laje da 11.4 e da 11.6; CT-05, CT-23 e CT-25 (lajes) comparados com o TQS; edição com faixas associadas e reconciliação | 6, 8 | R2/R4 |
 | G10B [v0.14] | Blocos sobre estacas: reações, bielas e tirantes, verificações e detalhamento | Exemplos de livro (Blévot, Schiel, bielas e tirantes gerais) com página; consistência entre métodos (R2 = R1, B3 = B1) e convergência; edifícios de teste com blocos do TQS V22 com tolerâncias aprovadas antes; DXF conferido com os do escritório | 6, 8 | R1/R4 |
 | G10P [v0.15] | Pilares: 2ª ordem local por vários métodos, pilar-parede, dimensionamento e detalhamento | Oráculos pela hierarquia da D-235 (soluções fechadas, norma à mão, livros consolidados e ensaios publicados, com página); consistência entre métodos (P3 ≈ P4 no domínio do P3) e convergência do método geral; edifícios de teste com pilares do TQS V22 com tolerâncias aprovadas antes; casos de pilar da 11.4 com a referência Eberick | 6, 8 | R1/R4 |
@@ -972,7 +972,7 @@ Aceite: nenhuma divergência geométrica conhecida entre representações; erros
 ### P1 — R1 e R2
 - Colisão básica (G03A).
 - Importação documentada do TQS (G04T), generalizando o CalcPunc e o Nokkentved.
-- Integração do motor de vigas (FNSvigas) e do detalhamento de pilares (Eberick).
+- Integração do motor de vigas (FNSvigas) e do detalhamento de pilares (pranchas do escritório, D-231).
 - Catálogo de consistência e critérios como objeto, com "Por quê?" e memorial por elemento.
 - Modelador de pavimento com 3D simultâneo, capturas e replicação.
 - Planta de formas e pranchas de armação; montagem automática de folhas.

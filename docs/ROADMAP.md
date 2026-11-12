@@ -485,8 +485,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     Detalhes típicos reabre o DXF do editor com os ferros
 - [ ] P.6 Aplicações da família e por elemento, cada uma com o DXF do app como referência (dados sintéticos,
   tolerância aprovada antes): P.6a sapata e viga alavanca (SapataCalc), P.6b estaca e bloco (FundaCalc), P.6c muro
-  de arrimo e cortina (MuroCalc), P.6d punção (CalcPunc), P.6e viga e protensão (VigaCalc), P.6f pilar (referência
-  Eberick); formulário e desenho sobre os mesmos dados, verificação quando houver esforços (G04T/G10A)
+  de arrimo e cortina (MuroCalc), P.6d punção (CalcPunc), P.6e viga e protensão (VigaCalc), P.6f pilar (pranchas de
+  pilares do escritório, D-231); formulário e desenho sobre os mesmos dados, verificação quando houver esforços (G04T/G10A)
 - [ ] P.7 Pranchas de armação com os detalhes editados (G11A, G.6)
 - A aplicação de lajes fica na Fase L (L.8), pelo tamanho da frente (pedido de 12/11/2026).
 
@@ -523,7 +523,8 @@ tirantes 3D gerados e editáveis, verificações, visualizador do bloco isolado 
 Dúvidas D-200 a D-219.
 - [x] Q.0a [validação] Ordem de entrega. VALIDADO por Eng. Rodrigo em 12/11/2026 08h38: "Bloco rígido completo
   primeiro" (o código começa pelo bloco rígido)
-- [ ] Q.0b [validação] Aprovação do ADR-0010 e respostas às D-200 a D-211 (D-209 respondida em 12/11/2026 08h40)
+- [ ] Q.0b [validação] Aprovação do ADR-0010 e respostas às D-200 a D-211 (D-209 respondida em 12/11/2026 08h40;
+  ADR-0010 APROVADO por Eng. Rodrigo em 12/11/2026 09h03; faltam as dúvidas)
 - [ ] Q.1 Referências: critérios de blocos do TQS V22 (prints das telas; os .DPS são cifrados), DXFs de blocos do
   escritório (D-209), prancha `Fun_4_4_Armacao_de_blocos.DWG` do TQS e livros com edição e página (D-208), resumidos
   como especificação de desenho e lista de oráculos, sem copiar arquivos
@@ -532,7 +533,9 @@ Dúvidas D-200 a D-219.
 - [ ] Q.2b Bloco e estacas como elementos do modelo: arquivo de projeto, comandos de domínio e critérios
 - [x] Q.3a R1 Nokkentved: método do FundaCalc `blocos/` reescrito em kN na convenção do contrato (a `Convencao` do
   TQS fica no leitor do Q.4); oráculos à mão no teste
-- [ ] Q.3a2 Oráculo de livro (edição e página) para 3 e 4 estacas no R1 e no R2, depois da D-208
+- [ ] Q.3a2 Oráculo de livro (edição e página) para 3 e 4 estacas no R1 e no R2, depois da D-208 (só bibliografia
+  técnica robusta, regra de 12/11/2026; trabalhos acadêmicos e cursos são só conferência; fontes em
+  `docs/blocos/REFERENCIAS-BLOCOS.md`)
 - [x] Q.3b R2 bloco rígido de 6 GL (Schiel): estacas inclinadas e de rigidez diferente, mola transversal na cabeça,
   carga sem rigidez declarada como não absorvida; teste R2 = R1 nas hipóteses do R1
 - [ ] Q.3b2 R2: cabeça engastada (rigidez à rotação) e estaca que não resiste à tração (iteração)
@@ -542,10 +545,16 @@ Dúvidas D-200 a D-219.
 - [ ] Q.3f Quadro comparativo de reações e convergência de malha (Richardson), com tolerâncias aprovadas antes
 - [ ] Q.4 Cargas: digitadas e importadas do TQS (leitor do `ESFORCOS-ATUANTES.TXT`), combinações ELU, características
   e de serviço à vista, peso próprio do bloco e do solo (D-205, D-206); envoltória do edifício depois do G04/G07
-- [ ] Q.5a B1 Blévot (2, 3 e 4 estacas) com oráculo de livro
+- [x] Q.5a B1 Blévot (2, 3 e 4 estacas); oráculo à mão no teste
+- [ ] Q.5a2 B1: oráculo de bibliografia técnica robusta com página (critério original do Q.5a e do G10B), depois
+  da D-208
 - [ ] Q.5b B2 CEB-70 (seções S1 e S2)
-- [ ] Q.5c B3 treliça espacial gerada, um pilar: sub-regiões, nós, bielas, tirantes, solução elástica e por mínimo
-  volume de aço; teste B3 = B1 no bloco simétrico (D-200, D-202, D-203)
+- [x] Q.5c B3 treliça espacial gerada, um pilar: sub-regiões, nós, bielas, tirantes, solução elástica e por mínimo
+  volume de aço; teste B3 = B1 no bloco simétrico (D-200, D-202, D-203); 4 estacas com momento por
+  equilíbrio dos nós à mão (geometria de Gomes 2015, que é só conferência); antecipa parte do Q.5d (dois
+  pilares com pilar-parede, tirante superior) sem cobri-lo
+- [ ] Q.5h CSFM (campos de tensão compatíveis, Kaufmann et al. 2020) como método de comparação: 2D primeiro, depois 3D
+- [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [ ] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204)
 - [ ] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio
 - [ ] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes
@@ -561,13 +570,13 @@ Dúvidas D-200 a D-219.
 
 ## Fase U — Pilares: solver, dimensionamento e detalhamento (PLANEJAMENTO 11.8, ADR-0011, gate G10P, pedido de 12/11/2026)
 Proposta em `docs/pilares/PROPOSTA-PILARES.md`. Núcleo de seção comum, 2ª ordem local por vários métodos com
-comparação e convergência, pilar-parede em três níveis, superfície e curvas de interação, detalhamento Eberick.
+comparação e convergência, pilar-parede em três níveis, superfície e curvas de interação, detalhamento pelas pranchas de pilares do escritório (D-231).
 Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de apostila só como comparação (D-235).
 - [ ] U.0 [validação] Aceite da proposta, do ADR-0011 e das D-220 a D-234 (método de projeto, alcance do método geral,
   pilar-parede, gráficos)
   (12/11/2026 09h11: D-220, D-221, D-225 e D-233 respondidas; faltam o aceite da proposta e do ADR-0011 e a D-231)
-- [ ] U.1 Referências: critérios de pilares do TQS V22 como lista de conferência (prints das telas), imagem Eberick e
-  pranchas de pilares do escritório (D-231), lista de oráculos pela hierarquia da D-235 (livros consolidados e ensaios
+- [ ] U.1 Referências: critérios de pilares do TQS V22 como lista de conferência (prints das telas), especificação de desenho a partir
+  das pranchas de pilares do escritório (D-231), lista de oráculos pela hierarquia da D-235 (livros consolidados e ensaios
   publicados com autor, edição e página, aprovada pelo Eng. Rodrigo) e casos de comparação informativa (Kimura), sem copiar arquivos
 - [ ] U.2 Núcleo da seção em `estructo/concreto/secao/`: polígonos com furos, barras, concreto C20–C90 (8.2.10.1) nos
   diagramas de ELU e de 2ª ordem, aço; integração analítica com tangente e fibras de conferência; oráculos fechados
@@ -592,7 +601,7 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
 - [ ] U.11d Pilar-parede discretizado no pórtico, combinado com a frente Análise (D-232)
 - [ ] U.12 Visualizador: superfície 3D (VTK) com combinações e setas de 2ª ordem, curvas 2D (D-233), seção com tensões,
   deformada do método geral, lâminas em cores, quadro de métodos
-- [ ] U.13 Detalhamento Eberick com o ferro inteligente da Fase P: longitudinais, emendas, arranques, mudanças de
+- [ ] U.13 Detalhamento pelas pranchas do escritório com o ferro inteligente da Fase P: longitudinais, emendas, arranques, mudanças de
   seção, estribos e grampos, 3D e DXF (casos de pilar da 11.4)
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas
 - [ ] U.15 Memorial do pilar com o método de cada número

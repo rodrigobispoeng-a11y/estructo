@@ -315,3 +315,19 @@ def test_ferramenta_de_edicao_pede_selecao_e_botao_direito_e_esc(vista, qtbot):
     vista.alternar_plotagem()                                          # nas fôrmas não se desenha
     assert vista.ferramenta is None
     assert not vista.iniciar_ferramenta("Linha")
+
+
+def test_teclas_com_comando_em_curso(vista, qtbot):
+    """Revisão da P.2a: Ctrl+C não fecha a polilinha e Delete não apaga a seleção com um comando em curso."""
+    vista.selecionar(["C"])
+    vista.iniciar_ferramenta("Mover")
+    vista.setFocus()
+    qtbot.keyClick(vista, Qt.Key.Key_Delete)
+    assert any(o.id == "C" for o in vista.doc.objetos) and vista.ferramenta is not None
+    vista.iniciar_ferramenta("Polilinha")
+    for p in [(0.0, 5.0), (1.0, 5.0), (1.0, 6.0)]:
+        vista.clicar_ponto(p)
+    qtbot.keyClick(vista, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+    assert vista.ferramenta is not None
+    qtbot.keyClick(vista, Qt.Key.Key_C)
+    assert vista.ferramenta is None and vista.doc.objetos[-1].primitiva.fechada

@@ -47,8 +47,12 @@ def test_polilinha_aberta_e_fechada():
     assert o.primitiva.fechada and f.terminou
     f = fd.nova("Polilinha")
     f.clicar(doc, [], (0, 0))
-    with pytest.raises(cd.ComandoRecusado, match="dois pontos"):
+    with pytest.raises(cd.ComandoRecusado, match="repete"):           # duplo clique no mesmo ponto
+        f.clicar(doc, [], (0, 0))
+    f.clicar(doc, [], (1, 0))
+    with pytest.raises(cd.ComandoRecusado, match="três pontos"):
         f.fechar(doc)
+    assert not f.terminou and f.pontos == [(0, 0), (1, 0)]            # recusado, o comando continua
 
 
 def test_retangulo_por_dois_cantos():

@@ -18,6 +18,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Testes: `test_ferramentas_documento.py` (oráculos à mão: raio 5 pelo 3-4-5, arcos de π e −π, quarto de arco fora da
   origem, retângulo, transformações) e dois testes da vista (Linha com snap, U, Enter e desfazer; edição pede seleção,
   botão direito, Esc e fôrmas).
+- Revisão aprovada; menores corrigidos: Ctrl+C e Ctrl+U não agem no comando, Delete não apaga com comando em curso,
+  Linha e Polilinha recusam ponto repetido (duplo clique) e a polilinha fechada pede três pontos. Fica para o manual:
+  o Rodar usa a direção absoluta (de +x), sem a opção de referência do AutoCAD.
 - P.2 dividido em P.2a–P.2d no ROADMAP. Próximo: P.2b (janela do editor de detalhe).
 
 ## 12/11/2026 — P.1e3 Desempenho do editor 2D com 16 mil traços

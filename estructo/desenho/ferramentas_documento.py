@@ -32,6 +32,7 @@ class Ferramenta:
     nome = ""
     pedidos: tuple[str, ...] = ("Primeiro ponto", "Próximo ponto")
     de_edicao = False
+    recusa_repetido = False
 
     def __init__(self, nivel: int = dd.NIVEL_PADRAO) -> None:
         self.nivel = nivel
@@ -56,7 +57,10 @@ class Ferramenta:
     def clicar(self, doc, selecionados, ponto) -> cd.DiferencaDocumento | None:
         if self.de_edicao and not selecionados:
             raise cd.ComandoRecusado("Selecione os objetos antes do comando")
-        self.pontos.append(_ponto(ponto))
+        ponto = _ponto(ponto)
+        if self.recusa_repetido and self.pontos and math.dist(self.pontos[-1], ponto) <= TOLERANCIA:
+            raise cd.ComandoRecusado("o ponto repete o anterior")      # duplo clique: sem trecho de comprimento zero
+        self.pontos.append(ponto)
         return self._depois_do_clique(doc, list(selecionados))
 
     def _depois_do_clique(self, doc, selecionados):
@@ -76,6 +80,7 @@ class Ferramenta:
 
 class _Linha(Ferramenta):
     nome = "Linha"
+    recusa_repetido = True
 
     def previa(self, cursor):
         pts = [*self.pontos, _ponto(cursor)] if self.pontos else []
@@ -91,6 +96,7 @@ class _Linha(Ferramenta):
 
 class _Polilinha(Ferramenta):
     nome = "Polilinha"
+    recusa_repetido = True
 
     def previa(self, cursor):
         if not self.pontos:
@@ -99,9 +105,10 @@ class _Polilinha(Ferramenta):
 
     def _polilinha(self, doc, fechada: bool):
         self.terminou = True
-        if len(self.pontos) < 2:
+        if len(self.pontos) < (3 if fechada else 2):
             if fechada:
-                raise cd.ComandoRecusado("a polilinha precisa de pelo menos dois pontos")
+                self.terminou = False
+                raise cd.ComandoRecusado("a polilinha fechada precisa de pelo menos três pontos")
             return None
         return cd.criar(doc, [self._novo(Primitiva("Polilinha", list(self.pontos), fechada=fechada))])
 

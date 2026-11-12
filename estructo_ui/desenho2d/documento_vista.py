@@ -548,13 +548,13 @@ class VistaDocumento(VistaDesenho2D):
             self.refazer()
         elif ctrl and evento.key() == Qt.Key.Key_P:
             self.alternar_plotagem()
-        elif evento.key() == Qt.Key.Key_Delete and self.selecionados:
+        elif evento.key() == Qt.Key.Key_Delete and self.selecionados and self.ferramenta is None:
             self.comando(cd.apagar)
         elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.ferramenta is not None:
             self.concluir_ferramenta()
-        elif evento.key() == Qt.Key.Key_U and self.ferramenta is not None:
+        elif evento.key() == Qt.Key.Key_U and self.ferramenta is not None and not ctrl:
             self.desfazer_ponto()
-        elif evento.key() == Qt.Key.Key_C and self.ferramenta is not None:
+        elif evento.key() == Qt.Key.Key_C and self.ferramenta is not None and not ctrl:
             self.fechar_ferramenta()
         elif evento.key() == Qt.Key.Key_Escape:
             if self.ferramenta is not None:

@@ -6,6 +6,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.6a2b Sapata no documento: cortes, cotas e marcas de corte
+
+- `sapata_desenho.documento` agora tem o arranjo inteiro do SapataCalc: planta com as marcas A-A e B-B; à direita o
+  CORTE B-B girado (base à direita) e os croquis das paralelas a y; embaixo o CORTE A-A e os croquis das paralelas a
+  x; tabela, resumo e notas à direita, embaixo; título em cima.
+- Cortes pelo centro do 1º pilar (vários pilares: A-A na média dos centros em y): perfil (com a plataforma na
+  trapezoidal), lastro de concreto magro hachurado (5 cm, só no desenho, nota própria), toco do pilar com linha de
+  interrupção e arranques no nível de ocultas ("PREVER ARRANQUES"), barras paralelas em U (ponta em hb − c) e
+  perpendiculares em ponto (raio max(ø/2; 0,13 t)), cadeia de alturas e h total à direita na trapezoidal.
+- Cotas da planta: totais B e L, pilares (ou plataforma) por dentro, cadeia da posição dos pilares quando não há um
+  pilar só e centrado. Valores escritos em cm.
+- Testes: 6 novos em `tests/test_aplicacao_sapata_desenho.py` (corte pelo pilar, perfis 2,00 × 0,60 e 0,60 × 3,00,
+  U de N1 1,90 × 0,50 e de N2 2,90 × 0,4875, 15 pontos de N2 a 6,875 cm, cotas 200/300/40/5/60, trapezoidal 5/25/35/60,
+  pilar fora do centro 50/40/110, arranjo sem sobreposição). Capturas `docs/capturas/P.6a2b.png` e
+  `P.6a2b-trapezoidal.png`.
+
 ## 12/11/2026 — P.6a2a Sapata no documento: planta, croquis, tabela e notas
 
 - `estructo/aplicacoes/sapata_desenho.py`: `documento(arm)` monta o documento "armadura_fundacao" no arranjo do

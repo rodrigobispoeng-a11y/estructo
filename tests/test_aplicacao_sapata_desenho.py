@@ -130,3 +130,113 @@ def test_trapezoidal_plataforma_pela_folga_e_avisos_nas_notas():
 def test_quebra_das_notas_em_60_caracteres():
     linhas = sd.quebrar("palavra " * 20, 60)
     assert all(len(l) <= 60 for l in linhas) and " ".join(linhas) == ("palavra " * 20).strip()
+
+
+# --- P.6a2b: cortes, cotas e marcas -------------------------------------------------------------------------------
+def _nivel(doc, n, tipo=None):
+    return [o.primitiva for o in doc.objetos if o.nivel == n and o.primitiva is not None
+            and (tipo is None or o.primitiva.tipo == tipo)]
+
+
+def _cotas(doc):
+    return [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Cota alinhada"]
+
+
+def test_corte_pelo_pilar():
+    d = _dados()
+    assert sd.corte_xy(d) == (0.0, 0.0)
+    assert sd.intervalo_corte(PILAR[1], "x", 0.0) == pytest.approx((-0.2, 0.2))
+    assert sd.intervalo_corte(PILAR[1], "y", 0.5) is None
+    # dois pilares: A-A na média dos centros em y, B-B no centro do primeiro em x
+    d2 = _dados(pilares=[("P1", [(-0.6, 0.1), (-0.2, 0.1), (-0.2, 0.5), (-0.6, 0.5)]),
+                         ("P2", [(0.2, -0.5), (0.6, -0.5), (0.6, -0.1), (0.2, -0.1)])])
+    assert sd.corte_xy(d2) == pytest.approx((0.0, -0.4))
+
+
+def test_perfis_dos_cortes_e_magro():
+    # A-A: 2,00 × 0,60; B-B girado: 0,60 (em x) × 3,00 (em y); magro de 5 cm sob cada um
+    doc = _doc()
+    perfis = _nivel(doc, sd.N_SECAO, "Polilinha")
+    assert len(perfis) == 2
+    tamanhos = sorted((round(max(x for x, _ in p.pontos) - min(x for x, _ in p.pontos), 6),
+                       round(max(y for _, y in p.pontos) - min(y for _, y in p.pontos), 6)) for p in perfis)
+    assert tamanhos == [(0.6, 3.0), (2.0, 0.6)]
+    magros = _nivel(doc, sd.N_MAGRO, "Polilinha")
+    assert len(magros) == 2
+    assert "Lastro de concreto magro com 5 cm sob a sapata." in _textos(doc)
+    assert not _nivel(sd.documento(sp.detalhar(_dados()), magro=0.0), sd.N_MAGRO)
+
+
+def test_barras_nos_cortes():
+    # A-A: N1 em U, reta 1,90 entre eixos das pernas, de z = c = 5 cm até a ponta hb − c = 55 cm (altura 0,50);
+    # N2 cortada: 15 pontos, centro em c + ø_x + ø/2 = 5 + 1,25 + 0,625 = 6,875 cm acima da base do perfil
+    doc = _doc()
+    us = [p for p in _nivel(doc, sd.N_BARRA, "Polilinha") if len(p.pontos) == 4]
+    larg = sorted(round(max(x for x, _ in p.pontos) - min(x for x, _ in p.pontos), 6) for p in us)
+    alt = sorted(round(max(y for _, y in p.pontos) - min(y for _, y in p.pontos), 6) for p in us)
+    # B-B girado: N2 de 2,90 ao longo de y; pernas em x da 2ª camada, de z = c + ø_x = 6,25 cm até 55: 48,75 cm
+    assert larg == [0.4875, 1.9] and alt == [0.5, 2.9]
+    pontos = _nivel(doc, sd.N_BARRA_CORTE, "Círculo")
+    assert len(pontos) == 23 + 15
+    aa = next(p for p in _nivel(doc, sd.N_SECAO, "Polilinha") if max(x for x, _ in p.pontos) - min(x for x, _ in p.pontos) > 1.9)
+    base = min(y for _, y in aa.pontos)
+    n2 = [c for c in pontos if abs(c.pontos[0][1] - base - 0.06875) < 1e-9]
+    assert len(n2) == 15 and min(c.raio for c in n2) == pytest.approx(0.013)        # 0,13 t > ø/2
+
+
+def test_cotas_marcas_e_titulos():
+    doc = _doc()
+    cotas = _cotas(doc)
+    # planta: 200 e 300 totais, pilar 40 × 40 por dentro; cortes: magro 5 e altura 60 em cada um
+    assert sorted(cotas) == sorted(["200", "300", "40", "40", "5", "60", "5", "60"])
+    textos = _textos(doc)
+    assert textos.count("A") == 2 and textos.count("B") == 2
+    assert "CORTE A-A" in textos and "CORTE B-B" in textos and textos.count("PREVER ARRANQUES") == 2
+
+
+def test_cotas_trapezoidal_e_pilar_fora_do_centro():
+    # trapezoidal 2,40 × 2,40, h 60, h0 25: perfil com a plataforma; cadeia 5, 25, 35 e h total 60 à direita
+    m = sp.Malha(12.5, 13, 0.18)
+    doc = sd.documento(sp.detalhar(_dados(B=2.4, L=2.4, h0=0.25, folga=0.05,
+                                          malhas={"inferior_x": m, "inferior_y": m})))
+    assert all(len(p.pontos) == 6 for p in _nivel(doc, sd.N_SECAO, "Polilinha"))
+    c = _cotas(doc)
+    assert c.count("25") == 2 and c.count("35") == 2 and c.count("60") == 2 and c.count("50") == 2
+    # pilar 40 × 40 deslocado 30 cm em x numa base de 2,00: cadeia 50 | 40 | 110 em cima, total afastado
+    p = ("P1", [(-0.5, -0.2), (-0.1, -0.2), (-0.1, 0.2), (-0.5, 0.2)])
+    c = _cotas(sd.documento(sp.detalhar(_dados(pilares=[p]))))
+    assert {"50", "110"} <= set(c) and c.count("40") == 3
+
+
+def test_arranjo_sem_sobreposicao():
+    # corte B-B à direita da planta e o A-A embaixo; os croquis passam dos cortes
+    doc = _doc()
+    perfis = {round(max(x for x, _ in p.pontos) - min(x for x, _ in p.pontos), 6): p
+              for p in _nivel(doc, sd.N_SECAO, "Polilinha")}
+    bb, aa = perfis[0.6], perfis[2.0]
+    assert min(x for x, _ in bb.pontos) > 1.2          # passa da faixa de N1
+    assert max(y for _, y in aa.pontos) < -1.7         # abaixo da faixa de N2
+    f1, f2 = (_ferros(doc)[m].ferro for m in (1, 2))
+    assert max(y for _, y in f1.pontos) < min(y for _, y in aa.pontos) - 0.05     # croqui de N1 abaixo do A-A (magro)
+    assert min(x for x, _ in f2.pontos) > max(x for x, _ in bb.pontos)            # croqui de N2 à direita do B-B
+    assert dd.validar(doc) == []
+
+
+def test_textos_das_cotas_nunca_de_cabeca_para_baixo(tmp_path):
+    # revisão do P.6a2b: as cotas do B-B giram junto com o corte; no DXF, o texto de toda DIMENSION fica entre −90° e
+    # 90° (o ezdxf escreve no sentido p1 → p2)
+    import ezdxf
+    from estructo.desenho import dxf_documento as dx
+    m = sp.Malha(12.5, 13, 0.18)
+    for dados in (_dados(), _dados(B=2.4, L=2.4, h0=0.25, folga=0.05, malhas={"inferior_x": m, "inferior_y": m})):
+        doc = sd.documento(sp.detalhar(dados))
+        for o in doc.objetos:
+            if o.anotacao is not None and o.anotacao.tipo == "Cota alinhada":
+                (x1, y1), (x2, y2), _ = o.anotacao.pontos
+                assert x2 > x1 - 1e-12 and (abs(x2 - x1) > 1e-12 or y2 > y1)
+        caminho = tmp_path / "s.dxf"
+        dx.exportar(doc, caminho)
+        dxf = ezdxf.readfile(caminho)
+        rot = [e.dxf.rotation % 360 for d in dxf.modelspace().query("DIMENSION")
+               for e in d.get_geometry_block() if e.dxftype() in ("MTEXT", "TEXT")]
+        assert rot and all(not (90 + 1e-6 < r < 270 - 1e-6) for r in rot)

@@ -562,6 +562,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   (4·E·I·Σ/4, em X e Y) e Z preso. Abertos, para o CT-D1: se o divisor do giro em torno da viga é o REDMOL ou um 4 fixo;
   se LEPMOL·bw se limita à largura do pilar; a viga inclinada (no Mod-Padrão, as de 5° e 175° saem 1 a 1,5 % acima da
   fórmula): sem regra, o solver bloqueia essa mola (aviso K3-G7-INCLINADA). Ainda sem fórmula: G11 ligado e P1.
+  Também sem fórmula (o solver bloqueia, com aviso): pilar com seção diferente acima da planta (K3-MOLA-SECAO-VARIA)
+  e pilar sem simetria na direção da viga (K3-G7-ASSIMETRICO), porque o Mod-Padrão só tem retângulos de seção
+  constante. No centroide com o G11 desligado, o divisor usado é o de rotação do G11 (4); o .GRE não distingue de um 4
+  fixo. O termo acoplado RX–RY desse nó (pilar em L) é extensão da fórmula, não medida.
 
 ## D-182 — Carga distribuída sobre o trecho rígido do offset (hipótese adotada, 12/11/2026, S.2a)
 

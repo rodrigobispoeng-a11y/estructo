@@ -132,3 +132,20 @@ def test_nucleo_mola_acoplada():
     det = a * b - c * c
     assert r.deslocamentos[0][3] == pytest.approx(b * m / det) and r.deslocamentos[0][4] == pytest.approx(-c * m / det)
     assert np.allclose(r.reacoes[0][3:5], (-m, 0.0))
+
+
+def test_secao_que_muda_acima_fica_sem_formula():
+    """Pilar 20 × 40 embaixo e 20 × 20 em cima: o Mod-Padrão só mediu seção constante; a mola fica sem fórmula, com
+    aviso, e o solver bloqueia (D-183)."""
+    ed = Edificio("G", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                  Pavimento("Tipo", 3.0, 2.5, "Tipo"),
+                                                  Pavimento("Cobertura", 5.5, 2.5, "Cobertura")])
+    proj = Projeto(edificios=[ed])
+    fund, tipo, _cob = ed.pavimentos
+    for i, (x, y) in enumerate(((0.0, 0.0), (4.0, 0.0)), start=1):
+        p = _pilar(ed, f"P{i}", x, y, fund, tipo)
+        p.lances[0].h = 0.40
+    tipo.vigas.append(el.Viga("V1", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 0.0)]))
+    s = grelha.gerar(proj, ed, tipo.id)
+    assert any(d.codigo == "K3-MOLA-SECAO-VARIA" for d in s.diagnosticos)
+    assert all(not v.mola_regra.coeficientes for v in s.vinculos)

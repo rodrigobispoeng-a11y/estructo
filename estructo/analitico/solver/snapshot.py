@@ -51,7 +51,8 @@ CAPACIDADES: dict[str, tuple[str, str]] = {
     "vinculo_restricoes": ("resolve", "GL globais presos"),
     "vinculo_molas": ("resolve", "molas numéricas por GL global"),
     "vinculo_molas_a_conferir": ("aviso", "molas de unidade a conferir (P18, D-18) entram como kN/m e kN·m/rad"),
-    "vinculo_mola_regra": ("bloqueia", "molas G7 e G11 (pilar fictício): falta a regra de rigidez (D-183)"),
+    "vinculo_mola_regra": ("bloqueia", "mola de pilar fictício sem fórmula conferida (G11 ligado; G7 em viga inclinada, "
+                           "pilar assimétrico, seção variando ou sem lance abaixo; D-183)"),
     "vinculo_mola_medida": ("aviso", "molas G7 e do centroide com G11 desligado pela fórmula medida no Mod-Padrão "
                             "(E do material × coeficiente; hipótese medida, D-183, a confirmar no CT-D1)"),
     "barra_mola_ligacao": ("bloqueia", "flexibilização viga–pilar P1/P2: falta a regra de rigidez (D-183)"),

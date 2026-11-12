@@ -146,13 +146,20 @@ class _Gerador:
                                           regra is not None, (origem,), regra)
 
     def lances(self, pilar) -> tuple[float | None, float | None]:
-        """Comprimentos do lance do pilar logo abaixo e logo acima da cota da grelha (None se não há)."""
+        """Comprimentos do lance do pilar logo abaixo e logo acima da cota da grelha (None se não há). Seção diferente
+        acima (pilar que diminui ao subir): a fórmula medida no Mod-Padrão só tem seção constante, então devolve
+        (None, None) com aviso e a mola fica sem fórmula (o solver bloqueia; D-183)."""
         abaixo = acima = None
+        base = topo = None
         for pr in solidos.solidos_do_pilar(self.ed, pilar):
             if abs(pr.z1 - self.z) <= pg.TOL:
-                abaixo = pr.z1 - pr.z0
+                abaixo, base = pr.z1 - pr.z0, pr.contorno
             elif abs(pr.z0 - self.z) <= pg.TOL:
-                acima = pr.z1 - pr.z0
+                acima, topo = pr.z1 - pr.z0, pr.contorno
+        if base is not None and topo is not None and not _mesmo_contorno(base, topo):
+            self.aviso("K3-MOLA-SECAO-VARIA", f"{pilar.nome}: seção diferente acima da planta; mola do pilar sem "
+                       "fórmula conferida (D-183), o solver bloqueia", pilar.id)
+            return None, None
         return abaixo, acima
 
     def mola_g7(self, pilar, poli, r, eixo, s) -> ct.MolaLigacao:
@@ -170,10 +177,11 @@ class _Gerador:
         texto = "G7: pilar fictício da largura da viga (fórmula medida no Mod-Padrão, D-183; E do material, G04)"
         abaixo, acima = self.lances(pilar)
         if not abaixo:
-            self.aviso("K3-G7-SEM-LANCE", f"{pilar.nome}: sem lance abaixo da planta; mola G7 sem fórmula", pilar.id)
+            self.aviso("K3-G7-SEM-LANCE", f"{pilar.nome}: sem lance abaixo da planta ou seção variando; mola G7 sem "
+                       "fórmula", pilar.id)
             return ct.MolaLigacao(texto, lepmol, redmol)
         soma = 1.0 / abaixo + (1.0 / acima if acima else 0.0)
-        t = _direcao_em(eixo, s)
+        t = _direcao_em(eixo, s) or (1.0, 0.0)
         if abs(t[0] * t[1]) > 1e-9:
             # no Mod-Padrão, as vigas a 5° e 175° têm molas 1 a 1,5 % acima da fórmula, sem regra achada (D-183)
             self.aviso("K3-G7-INCLINADA", f"{pilar.nome}: mola G7 de viga fora das direções X e Y sem regra "
@@ -183,6 +191,10 @@ class _Gerador:
         cx, cy = pg.centroide(poli)
         locais = [((x - cx) * t[0] + (y - cy) * t[1], (x - cx) * n[0] + (y - cy) * n[1]) for x, y in poli]
         pr = sec.propriedades_poligono(locais)
+        if pr.iyz:          # pilar sem simetria nos eixos da viga (L, U): o Mod-Padrão só tem retângulos (D-183)
+            self.aviso("K3-G7-ASSIMETRICO", f"{pilar.nome}: pilar sem eixo de simetria na direção da viga; mola G7 sem "
+                       "fórmula conferida (D-183), o solver bloqueia", pilar.id)
+            return ct.MolaLigacao(texto, lepmol, redmol)
         d = max(u for u, _w in locais) - min(u for u, _w in locais)
         k_t = 4.0 * pr.iy * soma / redmol                  # ∫w² dA: inércia em torno do eixo da viga
         k_n = 4.0 * (lepmol * r.b) * d ** 3 / 12.0 * soma / redmol
@@ -193,23 +205,23 @@ class _Gerador:
         coef = tuple((a, b, float(k)) for a, b, k in coef if abs(k) > 1e-15 or a == b)
         return ct.MolaLigacao(texto, lepmol, redmol, True, None, coef, self.material)
 
-    def mola_g11_desligado(self, pilar, poli) -> ct.MolaLigacao | None:
+    def mola_g11_desligado(self, pilar, poli) -> ct.MolaLigacao:
         """S.2b2b-4 (D-183): com o G11 desligado, o nó da laje no centroide do pilar (D-94) tem no .GRE do Mod-Padrão
         os giros do pilar inteiro, 4·E·I·Σ(1/Lᵢ)/divisor (divisor de rotação G11 = 4), em X e Y globais, e Z preso
         (hipótese medida, "E E R")."""
+        texto = "G11 desligado: giros do pilar inteiro no centroide (fórmula medida no Mod-Padrão, D-183)"
+        div = self.p("G11_divisores")[0]
         abaixo, acima = self.lances(pilar)
-        if not abaixo:
-            return None
+        if not abaixo:                    # sem fórmula: o solver bloqueia (não vira apoio simples em silêncio)
+            return ct.MolaLigacao(texto, 1.0, div)
         soma = 1.0 / abaixo + (1.0 / acima if acima else 0.0)
         cx, cy = pg.centroide(poli)
         pr = sec.propriedades_poligono([(x - cx, y - cy) for x, y in poli])
-        div = self.p("G11_divisores")[0]
         # vértices (x, y): iy = ∫y² (giro em torno de X), iz = ∫x² (em torno de Y), Iyz acoplado
         coef = (("RX", "RX", 4.0 * pr.iy * soma / div), ("RY", "RY", 4.0 * pr.iz * soma / div),
                 ("RX", "RY", -4.0 * pr.iyz * soma / div))
         coef = tuple((a, b, float(k)) for a, b, k in coef if abs(k) > 1e-15 or a == b)
-        return ct.MolaLigacao("G11 desligado: giros do pilar inteiro no centroide (fórmula medida no Mod-Padrão, "
-                              "D-183)", 1.0, div, True, None, coef, self.material)
+        return ct.MolaLigacao(texto, 1.0, div, True, None, coef, self.material)
 
     def modo_apoio(self, pilar) -> tuple[bool, bool, tuple | None]:
         """S.2b2b (print do TQS V22, Dados de pilares, aba Grelha/Pavimento; D-183): o vínculo do pilar é o modelo do
@@ -862,6 +874,10 @@ def niveis_da_planta(edificio, pavimento_id: str, ocorrencia: int = 1) -> list[i
 
 
 # --- geometria ---------------------------------------------------------------------------------------------------
+def _mesmo_contorno(a, b) -> bool:
+    return len(a) == len(b) and all(math.dist(p, q) <= 1e-6 for p, q in zip(a, b))
+
+
 def poli_do(pilares, pilar):
     return next(poli for p, poli, _c in pilares if p.id == pilar.id)
 

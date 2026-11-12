@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.3d3a, estrutura do catálogo de fôrmas de nervurada
+
+- `estructo/modelo/formas_nervura.py` (sem Qt): `FormaNervura` (bidirecional ou unidirecional, altura, intereixo e
+  vazios embaixo e em cima por direção), `validar_forma` e `secao_da_nervura` (seção T de uma nervura com a capa).
+  Sem fôrmas no catálogo: as dimensões de fabricante aguardam o Eng. Rodrigo (D-95).
+- Testes: `tests/test_formas_nervura.py` (9; oráculo da seção T por momentos na base, método diferente do código).
+- Próximo (K.3d3b, com o catálogo): campos da laje (fôrma, capa, direção), persistência, tela e a grelha das nervuras.
+
 ## 12/11/2026 — P.0, proposta do editor gráfico e de armaduras (ADR-0007)
 
 - Pedido do Eng. Rodrigo (00h04): editor gráfico como o editor de armaduras do TQS, reaproveitando as ferramentas da

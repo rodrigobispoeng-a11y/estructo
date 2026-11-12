@@ -237,6 +237,63 @@ def objeto_dos_pontos(tipo: str, pontos, nome: str = "") -> ObjetoVolumetria | N
     return ObjetoVolumetria(nome=nome or "VOL", tipo=tipo, **campos)
 
 
+# --- criação pelo 3D (N.2b, D-103) -----------------------------------------------------------
+TOL_COTA = 1e-6          # m (relativa acima de 1 m): o ponto clicado no piso conta como do pavimento desse piso;
+                         # o picking do VTK vem em float32 (erro relativo ~6e-8), a tolerância cobre com folga
+ANGULO_RASANTE_MIN = math.radians(1.0)   # raio quase paralelo ao plano: o ponto iria para o horizonte, recusa
+
+
+def pavimento_da_cota(edificio, z: float) -> tuple[str, float] | None:
+    """(id do pavimento, cota do piso da ocorrência) do ponto na cota z: a ocorrência mais alta com o piso até z
+    (pavimento-tipo: a ocorrência clicada; o sólido vale em todas, D-103). Abaixo do edifício: o mais baixo."""
+    ocorrencias = edificio.instancias()
+    if not ocorrencias or not math.isfinite(z):
+        return None
+    tol = TOL_COTA * max(1.0, abs(z))
+    abaixo = [i for i in ocorrencias if i.cota <= z + tol]
+    escolhida = max(abaixo, key=lambda i: i.cota) if abaixo else min(ocorrencias, key=lambda i: i.cota)
+    return escolhida.pavimento_id, escolhida.cota
+
+
+def ponto_no_plano_horizontal(origem, direcao, z: float) -> tuple[float, float] | None:
+    """Interseção do raio origem + t·direção (t ≥ 0: à frente da câmera) com o plano horizontal na cota z (geometria
+    analítica: t = (z − z₀)/dz). None se o plano fica atrás da origem ou se o raio é rasante (menos de 1° com o plano,
+    o ponto iria para o horizonte)."""
+    ox, oy, oz = (float(c) for c in origem)
+    dx, dy, dz = (float(c) for c in direcao)
+    norma = math.sqrt(dx * dx + dy * dy + dz * dz)
+    if norma <= 0.0 or abs(dz) / norma < math.sin(ANGULO_RASANTE_MIN):
+        return None
+    t = (z - oz) / dz
+    if t < 0.0:
+        return None
+    return ox + t * dx, oy + t * dy
+
+
+def campos_do_3d(edificio, tipo: str, pontos3d) -> tuple[str, dict[str, Any]] | None:
+    """(pavimento, campos) do sólido pelos pontos clicados no 3D (m, absolutos). O 1º ponto dá o pavimento e a cota
+    da base; os pontos valem em planta (x, y), como os da planta (`campos_dos_pontos`). None se ainda não bastam."""
+    pts = [tuple(float(c) for c in p) for p in pontos3d]
+    if not pts:
+        return None
+    achado = pavimento_da_cota(edificio, pts[0][2])
+    campos = campos_dos_pontos(tipo, [(x, y) for x, y, _ in pts])
+    if achado is None or campos is None:
+        return None
+    pav_id, cota_piso = achado
+    campos["cota_base"] = pts[0][2] - cota_piso
+    return pav_id, campos
+
+
+def criar_pelo_3d(edificio, tipo: str, pontos3d):
+    """A diferença do `criar_volumetria` pelos pontos clicados no 3D, ou None se os pontos não bastam."""
+    achado = campos_do_3d(edificio, tipo, pontos3d)
+    if achado is None:
+        return None
+    pav_id, campos = achado
+    return criar_volumetria(edificio, pav_id, tipo, **campos)
+
+
 # --- comandos de domínio (nome estável, parâmetros serializáveis) -----------------------------
 _PARES = ("origem",)
 _LISTAS_DE_PARES = ("contorno", "perfil")

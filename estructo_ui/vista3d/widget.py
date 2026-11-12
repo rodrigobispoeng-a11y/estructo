@@ -110,6 +110,8 @@ class Vista3D(QWidget):
     pedirEstilos = Signal(object)            # I.6d: abrir Estilos de visualização para esta vista (VIS-07)
     # barra flutuante (pedido de 10/11/2026 04h54): comandos de edição do modelo pedidos à janela pelo ID do ribbon
     comandoModelo = Signal(str)
+    # N.2b: sólido de volumetria pedido por cliques no 3D: tipo do sólido e os pontos (m, absolutos)
+    volumetriaPedida = Signal(str, object)
     # estilo do projeto aberto (I.6c/I.6d): a janela principal troca ao abrir projeto e ao aplicar a caixa Estilos;
     # toda vista nova e toda remontagem usam este
     estilo_projeto = EstiloVisualizacao()
@@ -229,11 +231,19 @@ class Vista3D(QWidget):
         for tecla in (Qt.Key.Key_Return, Qt.Key.Key_Enter):    # Enter conclui o plano em edição
             atalho = QShortcut(QKeySequence(tecla), self)
             atalho.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-            atalho.activated.connect(self.concluir_plano)
+            # N.2b: Enter conclui a extrusão em criação; sem ela, o plano em edição
+            atalho.activated.connect(lambda: self.concluir_volumetria() or self.concluir_plano())
+        self.modo_volumetria: str | None = None      # N.2b: tipo do sólido em criação pelo 3D
+        self._pontos_volumetria: list[tuple[float, float, float]] = []
+        self._volumetria_ativa = None                 # quem iniciou diz se o comando continua (a planta, D-103)
         self.atalho_esc_medicao = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)   # Esc conclui a medição
         self.atalho_esc_medicao.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.atalho_esc_medicao.activated.connect(lambda: self.definir_modo_medicao(None))
         self.atalho_esc_medicao.setEnabled(False)    # só com medição ativa: não disputa o Esc da janela
+        self.atalho_esc_volumetria = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)   # N.2b: Esc cancela
+        self.atalho_esc_volumetria.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.atalho_esc_volumetria.activated.connect(self.encerrar_volumetria)
+        self.atalho_esc_volumetria.setEnabled(False)
         self.caixa_corte = menu_corte.addAction("Caixa de corte")
         self.caixa_corte.setToolTip("Caixa em volta do que aparece (arraste as faces para recortar)")
         self.caixa_corte.setObjectName("vista3d_caixa_corte")
@@ -637,6 +647,8 @@ class Vista3D(QWidget):
                 estilo.OnMouseMove()
                 if self.modo_medicao is not None and estilo.GetState() == 0:     # J.21: prévia da captura
                     self.previa_de_medicao(*interator.GetEventPosition())
+                elif self.modo_volumetria is not None and estilo.GetState() == 0:   # N.2b: prévia do sólido
+                    self.previa_de_volumetria(*interator.GetEventPosition())
                 return
             x, y = interator.GetEventPosition()
             x0, y0 = interator.GetLastEventPosition()
@@ -684,6 +696,9 @@ class Vista3D(QWidget):
         from PySide6.QtWidgets import QApplication
         if self.modo_medicao is not None:              # medindo: o clique é um ponto da medição
             self._clique_de_medicao(x, y)
+            return ""
+        if self.modo_volumetria is not None and self._volumetria_continua():   # N.2b: ponto do sólido
+            self._clique_de_volumetria(x, y)
             return ""
         if self._icone_no_pixel(x, y):                  # ícone do plano concluído: escolhe o plano (Delete apaga)
             self.escolher_icone_plano(True)
@@ -892,6 +907,8 @@ class Vista3D(QWidget):
 
     # --- medição 3D (pedidos de 10/11/2026) -----------------------------------------------------
     def definir_modo_medicao(self, modo: str | None) -> None:
+        if modo is not None:
+            self.encerrar_volumetria()            # N.2b: um modo de cada vez (e um só atalho de Esc ligado)
         for m, acao in self.modos_medicao.items():
             acao.blockSignals(True)
             acao.setChecked(m == modo)
@@ -991,6 +1008,88 @@ class Vista3D(QWidget):
             self._desenhar_medicoes()
             self.desenhar()
         return previa
+
+    # --- criação de sólidos de volumetria pelo 3D (N.2b, D-103) -------------------------------------
+    def iniciar_volumetria(self, tipo: str, ativa=None) -> None:
+        """Os cliques passam a ser pontos do sólido `tipo` (Caixa, Cilindro, Cone, Extrusão, Revolução). `ativa`: diz
+        se o comando continua (o mesmo comando corre na planta; terminado lá, o 3D volta a selecionar)."""
+        from estructo.modelo.volumetria import TIPOS_VOLUMETRIA
+        if tipo not in TIPOS_VOLUMETRIA:
+            raise ValueError(tipo)
+        if self.modo_medicao is not None:
+            self.definir_modo_medicao(None)
+        self.modo_volumetria, self._volumetria_ativa, self._pontos_volumetria = tipo, ativa, []
+        self.atalho_esc_volumetria.setEnabled(True)
+        self.definir_previa([])
+
+    def encerrar_volumetria(self) -> None:
+        if self.modo_volumetria is None:
+            return
+        self.modo_volumetria, self._volumetria_ativa, self._pontos_volumetria = None, None, []
+        self.atalho_esc_volumetria.setEnabled(False)
+        self.definir_previa([])
+
+    def _volumetria_continua(self) -> bool:
+        if self._volumetria_ativa is not None and not self._volumetria_ativa():
+            self.encerrar_volumetria()
+            return False
+        return True
+
+    def ponto_de_volumetria(self, x: int, y: int, livre: bool = False):
+        """O ponto (m) que o clique em (x, y) dá: o 1º na superfície sob o cursor (vértice com o ímã, como na medição);
+        os seguintes no plano horizontal da base, o vértice capturado levado para esse plano (D-103). None no vazio."""
+        from estructo.modelo.volumetria import ponto_no_plano_horizontal
+        captura = self._captura_no_pixel(x, y, livre)
+        if not self._pontos_volumetria:
+            return None if captura is None else tuple(float(c) for c in captura[0])
+        z0 = self._pontos_volumetria[0][2]
+        if captura is not None and captura[2] == "vertice":
+            return float(captura[0][0]), float(captura[0][1]), z0
+        raio = self.renderer.raio_no_pixel(x, y)
+        xy = ponto_no_plano_horizontal(*raio, z0) if raio is not None else None
+        return None if xy is None else (xy[0], xy[1], z0)
+
+    def _clique_de_volumetria(self, x: int, y: int) -> None:
+        ponto = self.ponto_de_volumetria(x, y, self._shift_apertado())
+        if ponto is not None:
+            self.registrar_ponto_volumetria(ponto)
+
+    def registrar_ponto_volumetria(self, ponto) -> bool:
+        """Um ponto do sólido em criação; com os pontos que o tipo pede (a extrusão termina no Enter), pede o sólido
+        (`volumetriaPedida`) e encerra. Devolve se pediu."""
+        from estructo.modelo.volumetria import CLIQUES
+        if self.modo_volumetria is None:
+            return False
+        self._pontos_volumetria.append(tuple(float(c) for c in ponto))
+        if self.modo_volumetria != "Extrusão" and len(self._pontos_volumetria) >= CLIQUES[self.modo_volumetria]:
+            return self._pedir_volumetria()
+        return False
+
+    def concluir_volumetria(self) -> bool:
+        """Enter: conclui a extrusão com os vértices já clicados."""
+        if self.modo_volumetria != "Extrusão" or len(self._pontos_volumetria) < 3:
+            return False
+        return self._pedir_volumetria()
+
+    def _pedir_volumetria(self) -> bool:
+        tipo, pontos = self.modo_volumetria, list(self._pontos_volumetria)
+        self.encerrar_volumetria()
+        self.volumetriaPedida.emit(tipo, pontos)
+        return True
+
+    def previa_de_volumetria(self, x: int, y: int) -> list:
+        """A prévia do sólido com o ponto sob o cursor (a mesma geometria do modelo); devolve os prismas."""
+        from estructo.geometria.previa import solidos_da_previa_3d
+        if self.modo_volumetria is None or not self._volumetria_continua() or self.cena.edificio is None:
+            return []
+        if not self._pontos_volumetria:                  # antes do 1º ponto: nenhuma prévia sobra na vista
+            self.definir_previa([])
+            return []
+        ponto = self.ponto_de_volumetria(x, y, self._shift_apertado())
+        pontos = self._pontos_volumetria + ([ponto] if ponto is not None else [])
+        prismas = solidos_da_previa_3d(self.cena.edificio, self.modo_volumetria, pontos)
+        self.definir_previa(prismas)
+        return prismas
 
     def limpar_medicoes(self) -> None:
         self.medicoes = []

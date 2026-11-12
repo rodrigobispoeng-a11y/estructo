@@ -21,6 +21,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Revisão: 1 correção (volta do histórico quando a aplicação falha no meio, ação recusada fica na pilha, criados e
   apagados copiados na lista), com teste de cada uma.
 - Próximo: P.1d2.
+## 12/11/2026 — N.2b, criar volumetria clicando no 3D
+
+- `volumetria.pavimento_da_cota`, `ponto_no_plano_horizontal`, `campos_do_3d` e `criar_pelo_3d` (domínio, sem Qt):
+  o 1º ponto clicado dá o pavimento e a cota da base; os demais valem em planta (D-103). `previa.solidos_da_previa_3d`.
+- Vista 3D: modo de volumetria (`iniciar_volumetria`, `encerrar_volumetria`, prévia ao mover o mouse, Enter conclui a
+  extrusão, Esc cancela); `RendererVTK.raio_no_pixel`. O comando do ribbon corre na planta e no 3D ao mesmo tempo
+  (`JanelaPrincipal._iniciar_volumetria` e `_volumetria_do_3d`, pelo `criar_volumetria`).
+- Testes: `tests/test_volumetria_n2b.py` (oráculos à mão no docstring). Capturas `docs/capturas/N2b-volumetria-3d.png` (prévia) e `N2b-volumetria-3d-criado.png`
+  (picking real, Xvfb).
+- Pendências: confirmar a D-103 (sólido numa ocorrência intermediária do tipo); extrusão ao longo de caminho; N.4.
 
 ## 12/11/2026 — P.1c Capturas no núcleo 2D
 - `estructo_ui/desenho2d/captura.py`: mistura `CapturaNucleo` da vista base com o estado das capturas (modos ligados,
@@ -33,6 +43,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   compartilhada girada de 90°, leitura 3-4-5).
 - Suíte completa verde; revisão aprovada sem correções.
 - Próximo: P.1d.
+
 
 ## 12/11/2026 — P.1b Seleção no núcleo 2D
 - `estructo_ui/desenho2d/selecao.py`: funções de item (`pai_do_item`, `descendentes`, `caminho_cruza`,
@@ -57,6 +68,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Teste `tests/test_importar_ldf.py` com dois LDF inventados (8 testes, oráculos à mão).
 - Primeira geração analítica do Mod-Padrão: achados anotados no K.7c (barra curta no pórtico com viga terminando na
   face do pilar; contagens da grelha do Tipo diferentes das do TQS; escadas, patamar e parede na L4 fora).
+
 
 ## 12/11/2026 — P.1a Documento de desenho e vista base do núcleo 2D
 - A P.1 foi quebrada em P.1a a P.1e no ROADMAP (seleção, capturas, comandos e grips, anotações e plotagem), para a

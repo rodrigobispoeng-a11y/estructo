@@ -16,7 +16,9 @@ variável ("Variável"). Hipóteses em DUVIDAS D-57:
   superior, hipótese conservadora com aviso;
 - as cargas lançadas na laje valem na área do contorno desenhado (até o eixo das vigas), menos furos e aberturas;
 - K.4d: a carga linear na laje (parede) vale valor × comprimento da polilinha, numa parcela própria por linha
-  (`parte` = "linear:<n>"), para o gerador a levar às barras perto da linha e não à laje toda (D-111).
+  (`parte` = "linear:<n>"), para o gerador a levar às barras perto da linha e não à laje toda (D-111);
+- K.9b1: escada (lance) com peso próprio γ · (h / cos α + e / 2) × área em projeção e cargas na área em projeção
+  (D-115), sem recorte de encontros.
 """
 from __future__ import annotations
 
@@ -132,7 +134,31 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
         for c in _validas(r):
             s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], viga.id, r.nome, descricao_da_carga(c), c.valor,
                                       comp, c.valor * comp))
+    _escadas(pav, pavimento_id, ocorrencia, gama, s)
     return s
+
+
+def _escadas(pav, pavimento_id: str, ocorrencia: int, gama: float, s: Somatorio) -> None:
+    """K.9b1 (D-115): peso próprio do lance, γ · (h / cos α + e / 2) por m² em projeção horizontal
+    (`modelo.escadas.volume`), e as cargas lançadas na área em projeção. Sem recorte dos encontros: a escada encosta nas
+    vigas de apoio, não as atravessa."""
+    from estructo.modelo import escadas as esc
+    for escada in sorted(getattr(pav, "escadas", ()), key=lambda x: x.id):
+        r = pt.ler(escada, pavimento_id, ocorrencia)
+        try:
+            v, area = esc.volume(r), esc.area_projetada(r)
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            s.avisos.append(f"{r.nome}: escada com geometria inválida, fora do somatório")
+            continue
+        if not (math.isfinite(v) and v > 0.0 and area > 0.0):
+            s.avisos.append(f"{r.nome}: escada com geometria inválida, fora do somatório")
+            continue
+        s.parcelas.append(Parcela("PP", escada.id, r.nome, "peso próprio do lance (laje inclinada h/cos α e degraus e/2)",
+                                  gama, v, gama * v))
+        for c in _validas(r):
+            s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], escada.id, r.nome,
+                                      f"{descricao_da_carga(c)} (em projeção horizontal)", c.valor, area,
+                                      c.valor * area))
 
 
 def _vazios(r, s: Somatorio, obstaculos: list) -> tuple[float, int] | None:

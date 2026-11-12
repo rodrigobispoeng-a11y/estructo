@@ -6,6 +6,25 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.9b1, escada (lance) no domínio
+
+- `estructo/modelo/elementos.py`: `Escada` (linha de subida do pé ao topo, largura, espessura perpendicular à rampa,
+  espelho, piso, desníveis do pé e do topo, cargas em projeção horizontal) em `Pavimento.escadas`; `validar_escada`
+  (dois pontos distintos, dimensões positivas, topo acima do pé, espelhos fecham o desnível; comprimento diferente de
+  (n − 1) pisos é aviso). Arquivo, IDs, revisões e comandos (alterar, mover, girar, espelhar, estender) como os outros
+  elementos da planta.
+- `estructo/modelo/escadas.py`: espelhos, comprimento, 1/cos α, espessura média h/cos α + e/2, área em projeção,
+  volume, contorno e degraus.
+- `cargas/somatorios.py`: peso próprio do lance e cargas na área em projeção, numa parcela própria.
+- `geometria/solidos.py`: um prisma por degrau na vista 3D (tipo "Escada").
+- Testes: `tests/test_escada_k9b1.py`, oráculo à mão (lance de 1,40 m com 8 espelhos de 17,5 e 7 pisos de 28 cm,
+  1,20 × 1,96 m, laje de 10 cm: 0,483159045 m³ e 12,079 kN; conferido pela soma dos triângulos dos degraus e da laje
+  inclinada). Hipóteses na D-115.
+- Revisão: exceções por ocorrência da escada validadas, listadas e remapeadas ao duplicar o edifício; volume não
+  positivo fora do somatório; aplicar os Dados do edifício mantém as escadas.
+- Pendente: K.9b2 (carga nos apoios e importação do LANCE) e K.9b3 (ferramenta, desenho em planta, painel, árvore,
+  busca e copiar planta com escadas).
+
 ## 12/11/2026 — P.5 DXF do editor: exportar por níveis e reabrir com os ferros
 
 - `estructo/desenho/dxf_documento.py`:

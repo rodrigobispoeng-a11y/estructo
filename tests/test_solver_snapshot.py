@@ -169,7 +169,8 @@ def test_capacidades_caso_diafragma_iyz_formulacao():
     s = _com_carga_lateral(s, (1.0, 0.0, 0.0))
     b = s.barras[0]
     sec = s.secoes[0]
-    ruim = replace(s, barras=(replace(b, formulacao="timoshenko"),),
+    ruim = replace(s, barras=(replace(b, formulacao="timoshenko",           # Iyz com liberação só em y (S.2b2b-3)
+                                      liberacoes_i=(False, False, False, False, True, False)),),
                    secoes=(replace(sec, iyz=1e-4),),
                    diafragmas=(ct.DiafragmaRigido("D", s.nos[0].id, ("N-inexistente",), ("UX", "UY", "RZ"), "x", 1,
                                                   "c", ()),))

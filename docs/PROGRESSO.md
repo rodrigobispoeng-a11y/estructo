@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — S.2b2b-3: seção com produto de inércia no pórtico
+
+- `solver/snapshot.py`: barra com Iyz ≠ 0 (pilar em L, U ou poligonal assimétrico) entra no núcleo nos eixos
+  principais (θ por tan 2θ = −2Iyz/(Iy − Iz), Iy1 e Iz1 pela transformação; Gere e Goodno, 12.8 e 12.9); os esforços
+  voltam aos eixos locais da barra, que são os do resultado (`eixos`). Bloqueia (S2-SECAO-IYZ) só se a liberação não
+  for igual em y e z, ou se os modificadores de Iy e Iz diferirem (não se giram). A grelha segue com a flexão restrita.
+- Testes (`test_solver_iyz.py`, 6): círculo de Mohr; balanço com carga uniforme pela flexão assimétrica (Boresi e
+  Schmidt, cap. 7: [v, w] = qL⁴/(8ED)·[Iy, −Iyz]) com os dois sinais de Iyz; momentos da base pela estática nos eixos
+  locais; Iyz nulo igual ao anterior; liberação só em y bloqueia; pilar em L do gerador resolve.
+
 ## 12/11/2026 — S.2b2b-2: vínculo do pilar como modelo do apoio na grelha
 
 - `grelha.py`: o `Pilar.vinculo`, lido na planta de referência, escolhe o apoio do pilar na grelha (print do TQS,

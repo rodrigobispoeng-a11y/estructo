@@ -1064,7 +1064,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Versões no estilo do Revit: antes de cada gravação automática o arquivo anterior é copiado para `Obra.0001.estr`,
   `Obra.0002.estr`... na pasta `Obra_versoes`, ao lado do projeto (número sempre crescente), e só as N mais novas
   ficam (padrão 5; opções 1, 3, 5, 10, 20). A pasta própria impede a poda de apagar um arquivo do usuário com nome
-  parecido (`Obra.2025.estr`, uma cópia manual `Obra.0001.estr`), achado da revisão.
+  parecido (`Obra.2025.estr`, uma cópia manual `Obra.0001.estr`), achado da revisão. As versões são cópias de
+  segurança, não arquivos de trabalho: para voltar a uma, copie-a para fora da pasta antes de editar.
 - Padrão ligado, a cada 10 min (opções 1, 2, 5, 10, 15, 30, 60 min), em Configurações › Geral.
 - Projeto sem arquivo (nunca salvo) não é gravado sozinho: não há onde gravar sem perguntar. A recuperação de
   sessão continua cobrindo esse caso.

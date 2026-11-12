@@ -1,18 +1,33 @@
 name: testes
 
+# Roda no push ao main e nos PRs (antes rodava em todo push de qualquer ramo,
+# o que dobrava as execuções de cada PR e esgotou os minutos do Actions).
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+# Um push novo no mesmo ramo/PR cancela a execução anterior ainda em curso.
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   pytest:
-    runs-on: windows-latest
+    # Runner próprio no Predator do Eng. Rodrigo (Windows 11), decisão de 12/11/2026:
+    # a cota de minutos do GitHub esgotou com o volume das frentes.
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 30
     env:
       QT_QPA_PLATFORM: offscreen
+    # cmd em vez de PowerShell: no Predator a política de execução bloqueia scripts .ps1
+    # (o actions/setup-python falhou por isso). Usa o Python 3.13 já instalado na máquina.
+    defaults:
+      run:
+        shell: cmd
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - run: python -m pip install -r requirements-dev.txt
-      - run: python -m pytest
+      - run: py -3.13 -m venv .venv-ci
+      - run: .venv-ci\Scripts\python -m pip install -r requirements-dev.txt
+      - run: .venv-ci\Scripts\python -m pytest -q

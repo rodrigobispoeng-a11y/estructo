@@ -503,6 +503,42 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
 - [ ] L.10 Demais tipos: lisa e cogumelo, nervurada e treliçada (catálogo D-95); protendida fica no G13
 - [ ] L.11 [validação] Aceite do G10L: CT-05, CT-23 e CT-25 contra o TQS, com tolerâncias aprovadas antes
 
+## Fase Q — Blocos sobre estacas (PLANEJAMENTO 11.7, ADR-0010, gate G10B, pedido de 12/11/2026)
+Proposta em `docs/blocos/PROPOSTA-BLOCOS.md`. Reações por vários métodos com comparação e convergência, bielas e
+tirantes 3D gerados e editáveis, verificações, visualizador do bloco isolado em 2D e 3D, detalhamento em DXF.
+Dúvidas D-200 a D-219.
+- [ ] Q.0 [validação] Aceite da proposta, do ADR-0010 e das D-200 a D-211 (ordem de entrega e método de projeto)
+- [ ] Q.1 Referências: critérios de blocos do TQS V22 (prints das telas; os .DPS são cifrados), DXFs de blocos do
+  escritório (D-209), prancha `Fun_4_4_Armacao_de_blocos.DWG` do TQS e livros com edição e página (D-208), resumidos
+  como especificação de desenho e lista de oráculos, sem copiar arquivos
+- [ ] Q.2 Domínio e contrato em `estructo/fundacoes/blocos/` (bloco, estacas, pilares, casos, critérios; kN e m),
+  arquivo de projeto e comandos de domínio
+- [ ] Q.3a R1 Nokkentved: porta do FundaCalc `blocos/` em kN com a `Convencao`, oráculo de livro para 3 e 4 estacas
+- [ ] Q.3b R2 bloco rígido de 6 GL (Schiel): estacas inclinadas e de rigidez diferente, cabeça articulada ou
+  engastada, estaca sem tração; teste R2 = R1 nas hipóteses do R1
+- [ ] Q.3c R3 grelha sobre molas no kernel do ADR-0009; molas das estacas (D-207)
+- [ ] Q.3d R4 placa sobre molas (porta do ACM do SapataCalc; MITC4 depois)
+- [ ] Q.3e R5 sólido 3D elástico próprio (patch test, cubo, viga) e estacas como barras ou molas
+- [ ] Q.3f Quadro comparativo de reações e convergência de malha (Richardson), com tolerâncias aprovadas antes
+- [ ] Q.4 Cargas: digitadas e importadas do TQS (leitor do `ESFORCOS-ATUANTES.TXT`), combinações ELU, características
+  e de serviço à vista, peso próprio do bloco e do solo (D-205, D-206); envoltória do edifício depois do G04/G07
+- [ ] Q.5a B1 Blévot (2, 3 e 4 estacas) com oráculo de livro
+- [ ] Q.5b B2 CEB-70 (seções S1 e S2)
+- [ ] Q.5c B3 treliça espacial gerada, um pilar: sub-regiões, nós, bielas, tirantes, solução elástica e por mínimo
+  volume de aço; teste B3 = B1 no bloco simétrico (D-200, D-202, D-203)
+- [ ] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204)
+- [ ] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio
+- [ ] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes
+- [ ] Q.5g B4 integração de tensões do sólido e B5 otimização topológica, para comparar e visualizar
+- [ ] Q.6 Verificações complementares: geotécnicas G1 a G4 (D-201), arranque do pilar, fendilhamento, distribuição,
+  suspensão, laterais e superior, estaca tracionada, geometria mínima, travamento (D-210), fissuração
+- [ ] Q.7 Bloco flexível: classificação (D-211), flexão por faixas, cortante e punção (motor do CalcPunc)
+- [ ] Q.8 Visualizador do bloco isolado: planta e cortes 2D, 3D com bielas e tirantes em cores, painéis de
+  carregamentos, comparação e verificações
+- [ ] Q.9 Solução de barras e DXF fiel aos do escritório, com as peças da Fase P (depois da P.3g e da P.5)
+- [ ] Q.10 Memorial do bloco com o método de cada número
+- [ ] Q.11 [validação] Aceite do G10B: livros e edifícios de teste com blocos do TQS V22, tolerâncias aprovadas antes
+
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.
 - [ ] F.1 [validação] O Eng. Rodrigo confere a especificação e responde DUVIDAS D-05 a D-08 (D-05, D-06 e D-07 respondidas em 08/11/2026; perdas no peso, `RD=`, escala do pilar pela referência Eberick)

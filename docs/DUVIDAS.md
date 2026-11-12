@@ -5,12 +5,96 @@ pergunta, hipótese conservadora adotada (e onde ela está marcada no código), 
 respondida em <data>).
 
 Numeração por frente (12/11/2026): Análise D-90 a D-99 e, depois, D-180 a D-199; Volumetria D-100 a D-129; Fase J,
-desenho, editor e lajes D-130 a D-159; Fase M (controle por IA via MCP) D-160 a D-179. Por isso os números não são
+desenho, editor e lajes D-130 a D-159; Fase M (controle por IA via MCP) D-160 a D-179; Fase Q (blocos sobre estacas) D-200 a D-219. Por isso os números não são
 contínuos.
 
 Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso à V25 do TQS (P13).
 
 ---
+
+## D-211 — Rígido ou flexível em bloco com vários pilares ou geometria qualquer (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: a 22.7.1 manda usar o critério das sapatas (22.6.1, h ≥ (a − ap)/3), que supõe um pilar centrado. Com vários pilares, pilar excêntrico ou estacas em posição qualquer, o que é "a" e "ap"?
+- Proposta (hipótese conservadora até a resposta): classificar por estaca: a distância c do eixo da estaca à face do pilar mais próximo, com rígido se h ≥ 2c/3 em todas; e, por direção, a leitura literal (a − ap)/3. Vale a mais conservadora (a mesma regra que o MuroCalc adotou na D-199 dele). Bloco com uma estaca "flexível" é tratado como flexível.
+- Estado: aberta.
+
+## D-210 — Travamento dos blocos de 1 e 2 estacas (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: o momento que o estaqueamento não absorve (FundaCalc: aviso e momento para as vigas de travamento) é dimensionado aqui ou na frente de vigas?
+- Proposta (hipótese conservadora até a resposta): o bloco calcula e entrega o momento e a força por direção como carga das vigas de travamento ou de equilíbrio; a viga é dimensionada pela frente de vigas. Bloco sem travamento lançado no modelo é erro, não aviso.
+- Estado: aberta.
+
+## D-209 — DXFs de blocos do escritório (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: o Eng. Rodrigo vai fornecer DXFs de blocos para serem seguidos fielmente. Quais tipos (2, 3, 4, n estacas, vários pilares, divisa) e onde ficam?
+- Proposta (hipótese conservadora até a resposta): até chegarem, o Q.9 não começa; o padrão provisório é o do SapataCalc (`armacao.py`) e a prancha de exemplo do TQS. Sugestão de pasta: `Estructo_v0.1\REF-BLOCOS` (fora do repositório, como os DXFs do TQS).
+- Estado: aberta.
+
+## D-208 — Livros para os oráculos (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: quais destes o Eng. Rodrigo tem (edição e página para os testes): Alonso (Exercícios de fundações), Bastos (Blocos de fundação, UNESP), Campos (Fundações), Velloso & Lopes v. 2, Fusco (Técnica de armar), Schlaich et al. (1987), fib Bulletin 61, CEB Boletim 73?
+- Proposta (hipótese conservadora até a resposta): usar os que estiverem disponíveis; sem livro, cálculo manual passo a passo no próprio teste (CLAUDE.md), marcado como tal.
+- Estado: aberta.
+
+## D-207 — Rigidez das molas das estacas (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: no R2 a R5, de onde vem a rigidez axial e a transversal da estaca: EA/L, curva de Aoki & Lopes com o SPT do furo, ou a regra do TQS (diâmetro, comprimento e SPT dos critérios)?
+- Proposta (hipótese conservadora até a resposta): R2 com estacas iguais usa só rigidez relativa (o resultado não depende do valor); com estacas diferentes, EA/L com o comprimento real e ponta engastada, que dá a maior diferença de rigidez (mais desfavorável para a estaca mais rígida). Aoki & Lopes e a regra do TQS entram como critério depois do Q.1.
+- Estado: aberta.
+
+## D-206 — Peso próprio do bloco e do solo sobre ele (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: entram em todas as verificações? Com que coeficiente quando são favoráveis (tração na estaca, tombamento)?
+- Proposta (hipótese conservadora até a resposta): casos próprios de carga; desfavoráveis com γ do caso permanente; favoráveis com γ = 1,0 no ELU e sem o solo sobre o bloco na verificação de tração da estaca.
+- Estado: aberta.
+
+## D-205 — Combinações para a verificação geotécnica (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: a carga admissível da estaca (NBR 6122) é verificada com que combinações: a soma direta do FundaCalc (caso 1 + cada caso), as características da NBR 6122 ou as de serviço da NBR 8681?
+- Proposta (hipótese conservadora até a resposta): combinações características (ações permanentes + principal variável + demais com ψ0), que contêm a soma direta do FundaCalc como caso particular; o FundaCalc fica como conferência.
+- Estado: aberta.
+
+## D-204 — Repartição da carga do pilar em sub-regiões (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: o TQS reparte o pilar em quartos. Para pilar de qualquer forma, pilar parede ou com seção parcialmente tracionada, como repartir?
+- Proposta (hipótese conservadora até a resposta): tensão linear da seção (N, Mx, My) integrada em quartos pelos eixos principais; pilar com lado maior que 5 vezes o menor é discretizado em trechos de comprimento ≤ 2,5 vezes a espessura; a parte tracionada vira força de arranque levada a tirante superior e vertical.
+- Estado: aberta.
+
+## D-203 — Área da biela junto à estaca (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: a tensão na biela junto à estaca usa a área da estaca (Blévot) ou a área ampliada pela inclinação (Fusco e outros)?
+- Proposta (hipótese conservadora até a resposta): área da estaca (menor área, maior tensão); a ampliada aparece como comparação.
+- Estado: aberta.
+
+## D-202 — Posição dos nós e braço de alavanca (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: nó superior no topo do bloco (Blévot) ou abaixo dele, e braço z = d (Blévot) ou 0,85·d (Montoya; o MuroCalc usa 0,85·d)?
+- Proposta (hipótese conservadora até a resposta): nó superior no topo e o menor braço entre os dois (0,85·d), que dá o maior tirante; o outro valor no quadro de comparação.
+- Estado: aberta.
+
+## D-201 — Majoração da carga admissível com vento (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: o FundaCalc usa 1,15 sobre a admissível nas combinações com vento ("15 % da NBR 6122"). Em que item da NBR 6122:2022 isso está e em que condições vale?
+- Proposta (hipótese conservadora até a resposta): fator 1,0 (sem majoração) até o item ser conferido no texto da norma.
+- Estado: aberta.
+
+## D-200 — Faixa de ângulos das bielas (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: a 22.3.1 aceita tangente da inclinação entre 0,57 e 2 (cerca de 29,7° a 63,4° da horizontal); Blévot ensaiou 45° a 55°; o TQS usa "ângulo máximo de inclinação da biela" de 34° por padrão. O 34° é medido da vertical (equivale a 56° da horizontal) ou da horizontal? Qual faixa o escritório usa?
+- Proposta (hipótese conservadora até a resposta): ligar o nó do pilar a uma estaca só quando a biela respeita a 22.3.1; aviso fora de 45° a 55° no método de Blévot; o 34° do TQS vira critério de paridade depois da resposta.
+- Estado: aberta.
 
 ## D-144 — Quando dois ferros são a mesma posição na renumeração (hipótese adotada, 12/11/2026, P.3f)
 

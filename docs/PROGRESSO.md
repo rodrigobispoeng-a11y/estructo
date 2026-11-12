@@ -18,6 +18,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   VE1 em 1,425, grelha do nível 1 só com a VE1 e PP de 4,90 kN (0,20 × 0,35 × 2,80 × 25).
 - Pendente (K.9a3): escolher a grelha do nível auxiliar na vista analítica e a importação do PAX do LDF.
 
+## 12/11/2026 — Q.0 Blocos sobre estacas: análise do que existe e proposta (frente nova)
+- Pedido do Eng. Rodrigo (08h26): solver de blocos de coroamento rígidos e flexíveis, vários pilares de qualquer forma,
+  vários métodos comparados, bielas e tirantes, visualizador 2D e 3D e DXF fiel ao escritório.
+- Inventário: FundaCalc `blocos/` (Nokkentved 2.0.0, só reações de bloco rígido com estacas verticais), repositório
+  Nokkentved (versão antiga, não é fonte), SapataCalc (padrão de desenho `armacao.py`/`cad.py` e placa sobre molas
+  `plate.py`), MuroCalc `bloco_estacas.py` (Blévot por metro), CalcPunc (punção), FundaCalc `analise.py` (molas);
+  NBR 6118:2023, 22.3 e 22.7 (itens resumidos); ajuda do TQS V22 sobre os modelos simplificado, grelha e bielas e
+  tirantes, e os edifícios de teste com blocos da instalação.
+- Novos: `docs/blocos/PROPOSTA-BLOCOS.md`, ADR-0010 (Proposto), PLANEJAMENTO 11.7 e gate G10B (v0.14), ROADMAP
+  Fase Q, D-200 a D-211.
+- Sem código e sem testes nesta iteração (só documentação).
+
+AGUARDA VALIDAÇÃO: aceite da proposta de blocos (ordem de entrega, método de projeto, ADR-0010) e respostas às
+D-200 a D-211.
 ## 12/11/2026 — S.2b1: o modelo analítico no solver
 
 - `estructo/analitico/solver/snapshot.py`: `resolver_snapshot(snap, caso)` monta o `nucleo.Problema` a partir do

@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.19b, Copiar planta sem pilares e filtro Só cargas (pedido de 20h52)
+
+- `copiar_planta` não tem mais o grupo Pilares: nenhum pilar muda (antes, o que morria na planta passava a morrer na
+  de cima). A cota amarrada a pilar segue amarrada só se o pilar já chega à planta de cima. A nota da janela explica.
+- Botão "Só cargas" (ícone `filtro_cargas.svg`) ao lado dos outros filtros rápidos. Hoje as cargas são propriedades da
+  laje e da viga, não objetos próprios da planta: o filtro passa a valer quando a carga lançada virar objeto.
+- Testes: `tests/test_pedidos_11_11_1914.py` (copiar sem pilares; botões de filtro com Cargas).
+
 ## 11/11/2026 — J.19, modos de captura do AutoCAD (pedido de 19h22)
 
 - `estructo/geometria/snaps.py`: Extremidade, Ponto médio, Centro, Centro geométrico, Nó, Quadrante, Interseção,

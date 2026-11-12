@@ -94,7 +94,7 @@ def test_copiar_planta_com_excecao_de_repeticao_leva_a_definicao_base():
     ed, hist, tipo, cob, v1, *_ = _montar_relacoes()
     hist.executar(pt.alterar_ocorrencia(ed, v1.id, tipo.id, 2, h=0.6))
     assert v1.excecoes
-    hist.executar(cm.copiar_planta(ed, tipo.id, ["Pilares", "Vigas"]))
+    hist.executar(cm.copiar_planta(ed, tipo.id, ["Vigas"]))
     copia = next(v for v in cob.vigas if v.nome == "V1")
     assert copia.excecoes == {} and copia.h == v1.h
 
@@ -128,20 +128,27 @@ def test_copiar_cota_solta_no_ponto_atual_quando_o_medido_nao_vai():
     assert c9.ancoras == ["", ""] and c9.pontos[0] == pytest.approx(tuple(mc[kc]))
 
 
-def test_copiar_planta_pilar_continua_na_de_cima_e_ultima_recusa():
+def test_copiar_planta_nao_vale_para_pilares_e_ultima_recusa():
+    # pedido de 11/11/2026 20h52: o Copiar planta não vale para pilares; nenhum pilar muda, nem o que morre na planta
+    import copy
     ed = edificio_exemplo()
     ordem = sorted(ed.pavimentos, key=lambda p: p.cota)
     ultimo = ordem[-1]
     with pytest.raises(cm.ComandoRecusado):
         cm.copiar_planta(ed, ultimo.id, ["Vigas"])
+    assert "Pilares" not in cm.GRUPOS_COPIAR_PLANTA
+    assert all("Pilar" not in tipos for tipos in cm.GRUPOS_COPIAR_PLANTA.values())
+    with pytest.raises(cm.ComandoRecusado):                 # o nome antigo não copia nada
+        cm.copiar_planta(ed, ordem[0].id, ["Pilares"])
     pilar = next(p for p in ed.pilares if p.morre_pavimento_id and p.morre_pavimento_id != ultimo.id)
     planta = next(p for p in ordem if p.id == pilar.morre_pavimento_id)
-    acima = cm.pavimento_acima(ed, planta.id)
-    dif = cm.copiar_planta(ed, planta.id, ["Pilares"])
+    antes = copy.deepcopy(ed.pilares)
+    for v in list(cm.pavimento_acima(ed, planta.id).vigas):     # sem colisão com as de cima
+        cm.pavimento_acima(ed, planta.id).vigas.remove(v)
+    dif = cm.copiar_planta(ed, planta.id, list(cm.GRUPOS_COPIAR_PLANTA))
+    assert not dif.alterados and all(e.tipo != "Pilar" for e in dif.criados)
     cm.aplicar(ed, dif)
-    assert pilar.morre_pavimento_id == acima.id
-    assert pilar.lances[-1].pavimento_id == acima.id and (pilar.lances[-1].b, pilar.lances[-1].h) == (
-        pilar.lances[-2].b, pilar.lances[-2].h)
+    assert ed.pilares == antes
 
 
 def test_botao_copiar_planta_com_a_janela(qtbot, monkeypatch):
@@ -266,7 +273,8 @@ def test_botoes_de_filtro_rapido_ligam_e_desligam(qtbot):
     from estructo_ui.janela_principal import TIPOS_SELECIONAVEIS
     janela, planta, ed, tipo = _janela(qtbot)
     for chave, nome in (("editar.filtro_pilares", "Pilares"), ("editar.filtro_vigas", "Vigas"),
-                        ("editar.filtro_lajes", "Lajes"), ("editar.filtro_fundacoes", "Fundações")):
+                        ("editar.filtro_lajes", "Lajes"), ("editar.filtro_fundacoes", "Fundações"),
+                        ("editar.filtro_cargas", "Cargas")):
         botao = janela.ribbon.botoes[chave]
         janela.registro.executar(chave)
         assert janela.filtro_selecao == {nome} and botao.isCheckable() and botao.isChecked()

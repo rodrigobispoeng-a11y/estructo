@@ -12,7 +12,9 @@ variável ("Variável"). Hipóteses em DUVIDAS D-57:
   sustenta a planta); o lance acima da planta mais alta pesa nela;
 - laje nervurada ou treliçada: peso próprio de maciça com a espessura total (γ·h), limite superior, até os campos de
   nervura (K.3d); hipótese conservadora, com aviso;
-- as cargas lançadas na laje valem na área do contorno desenhado (até o eixo das vigas), menos furos e aberturas.
+- as cargas lançadas na laje valem na área do contorno desenhado (até o eixo das vigas), menos furos e aberturas;
+- K.4d: a carga linear na laje (parede) vale valor × comprimento da polilinha, numa parcela própria por linha
+  (`parte` = "linear:<n>"), para o gerador a levar às barras perto da linha e não à laje toda (D-111).
 """
 from __future__ import annotations
 
@@ -37,6 +39,7 @@ class Parcela:
     intensidade: float      # kN/m² (laje) ou kN/m (viga)
     medida: float           # m² ou m
     total: float            # kN
+    parte: str = ""         # K.4d: "linear:<n>" na carga linear n (0, 1, ...) da laje; vazio no resto
 
 
 @dataclass
@@ -88,7 +91,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
         r = pt.ler(laje, pavimento_id, ocorrencia)
         area = area_da_laje(r, aberturas.get(laje.id, []))
         if area <= 0.0:
-            if r.cargas:
+            if r.cargas or getattr(r, "cargas_lineares", None):
                 s.avisos.append(f"{r.nome}: laje sem contorno; as cargas dela ficam fora do somatório")
             continue
         v = volumes["Laje"].get(laje.id, 0.0)
@@ -102,6 +105,11 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
         for c in _validas(r):
             s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], laje.id, r.nome, descricao_da_carga(c), c.valor,
                                       area, c.valor * area))
+        for k, c in enumerate(_lineares_validas(r)):
+            comp = pg.comprimento([tuple(q) for q in c.pontos])
+            s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], laje.id, r.nome,
+                                      f"carga linear: {descricao_da_carga(c)}", c.valor, comp, c.valor * comp,
+                                      f"linear:{k}"))
     for viga in sorted(pav.vigas, key=lambda x: x.id):
         r = pt.ler(viga, pavimento_id, ocorrencia)
         comp = comprimento_da_viga(r)
@@ -161,6 +169,17 @@ def _validas(elemento) -> list:
                 and not isinstance(c.valor, bool) and math.isfinite(c.valor)):
             raise ValueError(f"{elemento.nome}: carga inválida ({c!r}); corrija antes do somatório")
     return list(elemento.cargas)
+
+
+def _lineares_validas(laje) -> list:
+    """K.4d: as cargas lineares da laje; recusa (ValueError) carga inválida, como `_validas`."""
+    lista = getattr(laje, "cargas_lineares", []) or []
+    for c in lista:
+        if not (isinstance(c, el.CargaLinearLaje) and c.natureza in CASO_DA_NATUREZA
+                and isinstance(c.valor, (int, float)) and not isinstance(c.valor, bool) and math.isfinite(c.valor)
+                and len(c.pontos) >= 2):
+            raise ValueError(f"{laje.nome}: carga linear inválida ({c!r}); corrija antes do somatório")
+    return list(lista)
 
 
 def descricao_da_carga(c) -> str:

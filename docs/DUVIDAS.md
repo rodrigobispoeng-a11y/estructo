@@ -1587,6 +1587,61 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   recusada ao gravar. Quatro exemplos de fábrica: mesa, reservatório cilíndrico com tampa cônica, pilar metálico I com
   placa de base e guarda-corpo.
 
+## D-114 — Escada antes do solver: na grelha ou só como carga nos apoios? (12/11/2026, K.9b)
+
+- Data: 12/11/2026. Item: K.9b (proposto). Origem: lances do Tipo do Mod-Padrão, que o TQS processa na grelha (GRE).
+- Pergunta ao Eng. Rodrigo: enquanto a grelha não tiver barras fora do plano (K.3d) e não houver solver (G04), o lance
+  entra na grelha como barras inclinadas ou só como reação nas vigas e no patamar de apoio?
+- Recomendação: só como carga nos apoios, com aviso, até o K.3d; depois, barras inclinadas como no TQS. Afeta a
+  comparação do K.7c (contagem de barras e somatórios do Tipo).
+- Estado: aberta, aguarda o Eng. Rodrigo.
+
+## D-113 — Escada: elemento próprio ou laje inclinada? (12/11/2026, K.9b)
+
+- Data: 12/11/2026. Item: K.9b (proposto). PLANEJAMENTO 11.6: escadas usam o motor de laje.
+- Pergunta ao Eng. Rodrigo: a escada é um elemento próprio (lance: planta, cota inicial e final, degraus, espessura,
+  cargas) ou uma laje com inclinação e atributo de degraus?
+- Recomendação: elemento próprio que usa o motor de laje no cálculo; a tela, o 3D, o somatório (peso próprio do lance
+  inclinado mais degraus) e o detalhamento (G10A) ficam específicos, e a importação do LANCE do TQS é direta.
+- Estado: aberta, aguarda o Eng. Rodrigo.
+
+## D-112 — Nível auxiliar da planta: como no TQS ou desnível por elemento? (12/11/2026, K.9a)
+
+- Data: 12/11/2026. Item: K.9a (proposto). PLANEJAMENTO ENT-03 (níveis intermediários). Origem: patamar e viga de
+  apoio dele a meia altura no Tipo do Mod-Padrão (PAX do TQS), hoje descartados na importação (D-98).
+- Pergunta ao Eng. Rodrigo: o pavimento ganha níveis auxiliares (número e cota relativa) e a laje ou viga aponta o
+  nível, como o PAX do TQS, ou basta o desnível por elemento que já existe (rebaixo da laje, DFS da viga)?
+- Recomendação: níveis auxiliares como no TQS. Só com o desnível, o pórtico liga a viga ao nó do pilar no nível do
+  pavimento por um trecho rígido do tamanho do desnível (errado); com o nível, o pilar ganha nó na cota certa e a
+  importação fica direta.
+- Estado: aberta, aguarda o Eng. Rodrigo.
+
+## D-111 — Carga linear na laje (hipóteses adotadas, 12/11/2026, K.4d)
+
+- Data: 12/11/2026. Item: K.4d (PLANEJAMENTO 4.4, CAR-02; parede sobre laje).
+- A carga linear pertence à laje (lista `cargas_lineares`), com a polilinha em coordenadas da planta. Ela anda,
+  gira e espelha com a laje, e não passa para outra laje pelo "copiar propriedades".
+- Validação (conservadora): a polilinha fica inteira dentro do contorno ou na borda e fora dos furos. Parede que sai
+  da laje é erro, porque a parte de fora não teria onde apoiar no modelo da laje.
+- Somatório: total = valor × comprimento da polilinha, numa parcela própria por linha.
+- Entrega à grelha (Modelo IV), feita para o balanço do somatório, não para a forma do diagrama:
+  - a linha é cortada em pedaços de até 5 cm;
+  - o peso de cada pedaço vai às barras da laje a menos de um passo de malha R (comprimento mediano das barras da
+    laje), com peso (1 − d/R);
+  - o pedaço que fica sobre uma viga (dentro da meia largura dela) vai às barras da viga, porque é ela que apoia a
+    parede;
+  - um fator linear f(x, y) preserva a resultante e os momentos em torno dos dois eixos, como na D-59. Com malha
+    alinhada, só o momento possível é corrigido; com fator negativo, fica só a resultante, com o aviso
+    K4-LINHA-MOMENTO.
+- Laje sem barra própria na grelha (revisão de 12/11/2026): a parede vai inteira às barras de viga mais próximas,
+  com o aviso K4-LINHA-NA-VIGA, em vez de sair do balanço. Hipótese conservadora quanto ao equilíbrio (a carga não
+  some); a distribuição entre as vigas é só a que preserva resultante e momentos. Sem barra nenhuma: K4-SEM-BARRA.
+- Diferença conhecida do TQS: ele aplica a carga linear da laje como cargas concentradas nos cruzamentos com as barras
+  da grelha. O contrato do snapshot só tem carga uniforme por barra; a resultante e os momentos batem, mas os esforços
+  locais perto da parede podem diferir. Comparar no K.7c (parede DIP da L4 do Mod-Padrão).
+- Resolve com: a comparação do K.7c. Se a diferença local pesar, a carga concentrada entra no contrato do snapshot
+  (frente de Análise).
+
 ## D-110 — Editor dos paramétricos e grupo (hipóteses adotadas, 12/11/2026, N.4c3)
 
 - O editor trabalha na biblioteca do escritório. Editar um exemplo de fábrica cria um objeto novo no escritório (os

@@ -282,6 +282,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] K.4b Peso próprio contado uma vez só onde laje, viga e pilar se sobrepõem (decisão de 10/11/2026, D-57) e peso dos lances de pilar no somatório por pavimento, D-58
 - [x] K.4b2 Cargas nos geradores: peso próprio e cargas lançadas nas barras do pórtico e da grelha, conversão para a grelha preservando resultante e momento, balanço contra o somatório do K.4a/K.4b
 - [x] K.4c Cargas na tela: lançamento na laje e na viga (barra de opções e biblioteca), somatórios por caso e por pavimento, marcados "não comparado com o TQS" até o K.7
+- [x] K.4d Carga linear na laje (parede sobre laje; CAR-02, MOD-14): polilinha em planta com natureza e valor em kN/m,
+  validação (dentro da laje ou na borda, fora dos furos), gravação, exceção por ocorrência, transformações; somatório
+  (valor × comprimento) e entrega à grelha perto da linha preservando resultante e momentos, a parede sobre a viga indo
+  à viga; tabela de paredes na janela de cargas da laje; D-111 (12/11/2026; a importação do DIP na laje pelo LDF fica
+  com a frente de Análise, K.7)
 - [x] K.2d Pendências do gerador do pórtico, parte 1: canto em L oblíquo desenhado até a face (tolerância b/(2·sen α)) e diafragma por restrição mestre–escravo (Q3 (a), alternativa declarada, critério), D-61
 - [x] K.2e1 Pilar circular (pedido de 11/11/2026 22h07, "continue no K.2e"): diâmetro = b do lance; contorno em
   planta por polígono de 48 lados com a área do círculo (D-81); seção analítica exata (A, I = π·d⁴/64, J = π·d⁴/32);
@@ -330,6 +335,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] K.7b Montar o Mod-Padrão no Estructo a partir dos LDF (`tools/importar_ldf.py`; o .estr fica na pasta privada)
 - [ ] K.7c Comparar a grelha e os somatórios do Mod-Padrão com as listagens FOR000nM do TQS. Achados do K.7b para conferir: K2-BARRA-CURTA nas vigas que terminam na face do pilar corrigido em 12/11/2026 (eixo sobre a face não conta como dentro do pilar); trecho rígido nulo em 24 ligações (pilares de 14 cm: 0,3·h passa da face, aviso legítimo); contagem de nós e barras da grelha do Tipo diferente da FOR0003M; somatórios: Cobertura e Caixa d'água perto de 1:1 em permanente e acidental, Fundação e Tipo com 2 a 3 vezes no TQS (pergunta aberta ao Eng. Rodrigo sobre o conteúdo dessas grelhas); diferenças esperadas no Tipo: escadas L8001/L8002, patamar L9 e viga VE1 (PAX) e a carga de parede DIP na L4, que ficaram fora; a nervurada da Cobertura ainda sem malha (K.3d8)
 - [ ] K.7 Comparar a geometria analítica e os somatórios com o TQS (VAL-01 e VAL-02) nos CT-C, quando o E.9b tiver as listagens
+- [ ] K.9a (proposto, aguarda D-112) Nível auxiliar da planta, como o PAX do TQS: níveis por pavimento (número e cota relativa), laje e viga apontam o nível; arquivo, validação, planta e 3D; pórtico com nó no pilar na cota do nível; grelha por nível; importação do LDF deixa de descartar o PAX. Mexe em elementos.py, arquivo.py, portico.py, grelha.py e importar_ldf.py: depois do K.3d8
+- [ ] K.9b (proposto, aguarda D-113 e D-114; depois do K.9a) Escada (lance) como elemento: planta, cota inicial e final, degraus, espessura e cargas; 3D; somatório com peso próprio do lance inclinado e dos degraus (oráculo à mão); carga nos apoios; na grelha como barras inclinadas depois do "fora do plano" do K.3d; detalhamento no G10A
 - [ ] K.8 [validação] Aceite parcial do G05 (gerador e ações; vento fica para depois do G04). Exceção à regra de gate completo, a decidir pelo Eng. Rodrigo (G00-ACEITE seção 4)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)

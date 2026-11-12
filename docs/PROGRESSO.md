@@ -22,6 +22,51 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   viga contínua com T diferentes por vão (conferido por script), desempate do trecho para barra com o meio no pilar,
   pórtico regenerado a cada grelha (0,6 s no Tipo), seção L com iyz ≠ 0 a tratar no solver (G04).
 - Pendente: K.3d7b (G10).
+## 12/11/2026 — Plano do nível auxiliar e das escadas (K.9a, K.9b propostos)
+
+- ROADMAP: K.9a (nível auxiliar da planta) e K.9b (escada) entram como itens propostos, sem implementação; os arquivos
+  são da frente de Análise até o K.3d8.
+- DUVIDAS: D-112 (nível auxiliar como no TQS ou desnível por elemento), D-113 (escada como elemento próprio) e D-114
+  (escada na grelha antes do solver), com a recomendação de cada uma.
+- AGUARDA VALIDAÇÃO: o Eng. Rodrigo responde D-112 a D-114.
+
+## 12/11/2026 — K.4d, pendências da revisão fechadas
+
+- `comandos._excecoes_junto`: mover, copiar, girar e espelhar agora transformam também a geometria gravada nas exceções
+  por ocorrência (contorno, pontos, furos e paredes), pela mesma função que transforma o elemento; a matriz polar
+  também (achado do revisor). Fecha a limitação antiga que o K.4d herdou, para os campos de `CAMPOS_GEOMETRIA`.
+- `comandos.estender`: recusa na hora a parede que sairia da laje (mesma regra da validação, D-111).
+- `analitico/cargas._distribuir_lineares`: laje sem barra própria entrega a parede às barras de viga quando há; o
+  aviso K4-SEM-BARRA fica só para o caso sem barra nenhuma. Regra e aviso K4-LINHA-NA-VIGA registrados na D-111.
+- Testes novos em `tests/test_cargas_k4d.py`: exceção que acompanha mover, girar, espelhar e copiar; esticar
+  recusado; recuo K4-LINHA-MOMENTO (barra única); parede da borda só com barras de viga (0,5 e 0,5 à mão).
+  `elementos.py` e `arquivo.py` não mudaram (com a frente de Análise no K.3d8).
+- Revisor: reprovou na 1ª rodada (matriz polar sem as exceções); corrigido com teste. Pendência que já existia:
+  `CAMPOS_GEOMETRIA` não tem os vetores de anotação (`deslocamento_titulo`, `deslocamento_dimensao`,
+  `marcas_nivel`), então esses campos numa exceção não giram nem espelham junto.
+
+## 12/11/2026 — K.4d, carga linear na laje (parede sobre laje)
+
+- `estructo/modelo/elementos.py`: `CargaLinearLaje` (polilinha, natureza, valor em kN/m, descrição, origem) e a lista
+  `Laje.cargas_lineares`, com leitura do arquivo (também nas exceções) e validação (dentro da laje ou na borda, fora
+  dos furos). `pavimento_tipo` lê a exceção por ocorrência. `comandos`: mover, esticar, espelhar, girar e a
+  transformação global levam a parede; "copiar propriedades" não a leva.
+- `estructo/cargas/somatorios.py`: parcela por linha (`parte` = "linear:<n>"), valor × comprimento.
+- `estructo/analitico/cargas.py`: entrega à grelha perto da linha, com a parede sobre a viga indo à viga e o fator
+  linear da D-59 preservando resultante e momentos. `grelha.py` e `portico.py` não mudaram.
+- Tela: tabela "Cargas lineares sobre a laje" na janela de cargas da laje (pontos em "x; y | x; y"), gravada pelo
+  comando `alterar` (Ctrl+Z desfaz). O somatório mostra a parcela em kN/m × m.
+- Testes: `tests/test_cargas_k4d.py`, com oráculos à mão. Parede reta de 6 kN com M_x = 7,5 e M_y = 6,0; parede em L
+  de 12 kN com M_x = 9,375 e M_y = 26,625; parede na borda que vai à V1. Também cobrem validação, arquivo com exceção
+  por ocorrência, transformações e tela. Captura `docs/capturas/K4d-paredes.png`.
+- Hipóteses em D-111. A importação do DIP na laje pelo LDF fica com a frente de Análise (K.7).
+- Revisor: aprovado. Pendências menores, em lista:
+  - mover, girar e espelhar não transformam a geometria das exceções por ocorrência, limitação que já existia e agora
+    alcança a parede;
+  - esticar não recusa na hora a parede que sai da laje (a validação acusa depois);
+  - parede na borda de laje sem barras é descartada com aviso;
+  - faltam testes do recuo K4-LINHA-MOMENTO e da laje sem barras.
+  - (Fechadas na entrada acima.)
 
 ## 12/11/2026 — K.7c (parte): viga de face a face do pilar no pórtico
 

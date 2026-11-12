@@ -19,6 +19,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Teste em `test_vista_documento.py` (cota de 1 m mostra "100" sem cadeado; clique no texto seleciona).
 - Revisão aprovada sem correções.
 - Próximo: P.1e2.
+## 12/11/2026 — N.4b, biblioteca de objetos paramétricos
+
+- `estructo/modelo/biblioteca_parametrica.py`: arquivo `*.estructo-parametricos.json` (abrir, gravar atômico, erros
+  com o caminho), `adicionar` com nome único, `remover`, `procurar`, `da_categoria`, `importar` e quatro `exemplos`.
+- Testes: `tests/test_biblioteca_parametrica.py` (volumes dos exemplos calculados à mão no docstring).
+- Pendência: biblioteca dentro do arquivo do projeto (pergunta na D-105); tela no N.4c, depois do P.1.
 
 ## 12/11/2026 — P.1d3 Vista do documento de desenho
 - `estructo_ui/desenho2d/documento_vista.py`: `VistaDocumento(VistaDesenho2D)` abre um `DocumentoDesenho` com o
@@ -50,6 +56,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   brilho e volta, snaps da linha temporária e do círculo, limpeza no Enquadrar).
 - Revisão aprovada sem correções.
 - Próximo: P.1d3.
+
 ## 12/11/2026 — N.4a, objetos paramétricos de volumetria (domínio)
 
 - `estructo/modelo/parametricos.py`: `DefinicaoParametrica`, `Parametro`, `ParteParametrica`; `avaliar` (expressões

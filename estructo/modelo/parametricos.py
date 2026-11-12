@@ -293,7 +293,9 @@ def de_json(dados: dict[str, Any]) -> DefinicaoParametrica:
             if "dimensoes" in bruto:
                 bruto["dimensoes"] = {str(k): str(v) for k, v in bruto["dimensoes"].items()}
             partes.append(ParteParametrica(**bruto))
-        return DefinicaoParametrica(nome=str(dados["nome"]), descricao=str(dados.get("descricao", "")),
+        if not isinstance(dados["nome"], str):
+            raise ValueError("o nome do objeto deve ser texto")
+        return DefinicaoParametrica(nome=dados["nome"], descricao=str(dados.get("descricao", "")),
                                     parametros=[Parametro(**p) for p in dados.get("parametros", [])], partes=partes)
     except (KeyError, TypeError, AttributeError) as erro:
         raise ValueError(f"definição paramétrica mal formada: {erro}") from erro

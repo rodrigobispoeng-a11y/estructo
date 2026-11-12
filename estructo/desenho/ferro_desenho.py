@@ -1,7 +1,8 @@
 """O ferro como objeto do desenho (P.3d1): o dado que o documento do editor e o detalhe típico guardam. Sem Qt.
 
 Um `Ferro` é o eixo da barra (poligonal em m do objeto, como as primitivas), a bitola, o aço, o uso, o pino, a marca
-(N<marca>), a quantidade e, opcional, a faixa de distribuição ([início, fim, espaçamento], `distribuicao.Faixa`):
+(N<marca>), a quantidade e, opcional, a faixa de distribuição ([início, fim, espaçamento] ou, com a quantidade dada
+pela aplicação, [início, fim, espaçamento, n], D-153; `distribuicao.Faixa`):
 com faixa, a quantidade sai dela. `tipo` diz de que gerador o ferro veio ("reto", "estribo", "grampo") ou "generico";
 os ganchos já estão no eixo (`tipos_ferro`). A geometria, o comprimento e a massa vêm da `barra.Barra` (P.3a).
 """
@@ -26,7 +27,7 @@ class Ferro:
     pino: float | None = None                       # mm; None = o mínimo da norma
     marca: int = 1
     quantidade: int = 1                             # sem faixa
-    faixa: list | None = None                       # [(x0, y0), (x1, y1), espaçamento m]
+    faixa: list | None = None                       # [(x0, y0), (x1, y1), espaçamento m(, quantidade)]
     tipo: str = "generico"
     # P.3d3: os ganchos estão no eixo com a ponta mínima e o raio da bitola da criação; com eles, trocar bitola, aço,
     # pino ou uso deixaria o gancho fora da norma (9.4.2.3, 9.4.6.1): `editar_ferro` recusa e pede desenhar de novo
@@ -54,10 +55,11 @@ def barra_de(f: Ferro) -> br.Barra:
 def faixa_de(f: Ferro) -> ds.Faixa | None:
     if f.faixa is None:
         return None
-    if not (isinstance(f.faixa, (list, tuple)) and len(f.faixa) == 3):
-        raise ValueError("faixa deve ser [início, fim, espaçamento]")
-    p0, p1, s = f.faixa
-    return ds.Faixa(inicio=tuple(p0), fim=tuple(p1), espacamento=s)
+    if not (isinstance(f.faixa, (list, tuple)) and len(f.faixa) in (3, 4)):
+        raise ValueError("faixa deve ser [início, fim, espaçamento] ou [início, fim, espaçamento, quantidade]")
+    p0, p1, s = f.faixa[:3]
+    q = f.faixa[3] if len(f.faixa) == 4 else None
+    return ds.Faixa(inicio=tuple(p0), fim=tuple(p1), espacamento=s, quantidade_fixa=q)
 
 
 def validar_ferro(f: Ferro) -> list[str]:
@@ -166,7 +168,7 @@ def transformar(f: Ferro, func) -> None:
     o pino e o espaçamento ficam."""
     f.pontos = [tuple(func(tuple(p))) for p in f.pontos]
     if f.faixa is not None:
-        f.faixa = [tuple(func(tuple(f.faixa[0]))), tuple(func(tuple(f.faixa[1]))), f.faixa[2]]
+        f.faixa = [tuple(func(tuple(f.faixa[0]))), tuple(func(tuple(f.faixa[1]))), *f.faixa[2:]]
 
 
 def _ponto_ok(p) -> bool:
@@ -195,9 +197,9 @@ def de_dict(dados, caminho: str = "ferro") -> Ferro:
     f = Ferro(**dados)
     if isinstance(f.pontos, list):
         f.pontos = [tuple(p) if isinstance(p, list) else p for p in f.pontos]
-    if isinstance(f.faixa, list) and len(f.faixa) == 3:
+    if isinstance(f.faixa, list) and len(f.faixa) in (3, 4):
         f.faixa = [tuple(f.faixa[0]) if isinstance(f.faixa[0], list) else f.faixa[0],
-                   tuple(f.faixa[1]) if isinstance(f.faixa[1], list) else f.faixa[1], f.faixa[2]]
+                   tuple(f.faixa[1]) if isinstance(f.faixa[1], list) else f.faixa[1], *f.faixa[2:]]
     return f
 
 

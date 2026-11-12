@@ -12,6 +12,22 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-153 — Como a aplicação de sapata põe a posição no documento (hipótese adotada, 12/11/2026, P.6a2a)
+
+- Data: 12/11/2026. Item: P.6a2a. Código: `estructo/aplicacoes/sapata_desenho.py`, `distribuicao.Faixa.quantidade_fixa`.
+- Pergunta: no SapataCalc a posição aparece duas vezes (a barra representativa na planta com a linha de distribuição
+  e o croqui em U com as medidas). No editor do Estructo, qual dessas é o ferro que conta na tabela?
+- Hipótese adotada: um `Ferro` por posição. O eixo é o croqui em U, pelas medidas externas (a convenção "externas"
+  da D-139 dá no U a mesma soma de trechos do SapataCalc), e a faixa é a linha de distribuição da planta, com a
+  quantidade e o espaçamento escrito do dimensionamento (`[início, fim, s, n]`). A barra na planta, a linha até a
+  faixa, o ponto e as medidas dos trechos são desenho refeito pela aplicação e não contam na tabela. A faixa com
+  quantidade fixa vale para qualquer ferro: editar o espaçamento no editor volta à conta teto(L/s) + 1; editar só
+  marca, bitola ou aço mantém n. Arrastar a ponta da faixa pelo grip mantém n e o espaçamento escrito (o comprimento
+  é desenho; quem refaz a sapata é a aplicação, P.6a3).
+- Lado conservador: a quantidade da tabela é sempre a do dimensionamento, nunca uma recontagem pelo desenho.
+- Formato dos textos (ponto decimal e ø nos ferros, cabeçalho de 1 linha) pelo padrão do Estructo até a D-149.
+- Estado: aberta (aguarda o aceite junto com a D-149).
+
 ## D-152 — Vibrador e prioridade de camadas no nó viga–pilar (hipótese adotada, 12/11/2026, P.4c)
 
 - Data: 12/11/2026. Item: P.4c. Código: `estructo/colisao/ocorrencias.py` (`VIBRADOR`, `concretagem`,

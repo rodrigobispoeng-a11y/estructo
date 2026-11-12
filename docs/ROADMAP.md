@@ -506,10 +506,22 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   tolerância aprovada antes): P.6a sapata e viga alavanca (SapataCalc), P.6b estaca e bloco (FundaCalc), P.6c muro
   de arrimo e cortina (MuroCalc), P.6d punção (CalcPunc), P.6e viga e protensão (VigaCalc), P.6f pilar (pranchas de
   pilares do escritório, D-231); formulário e desenho sobre os mesmos dados, verificação quando houver esforços (G04T/G10A)
+<<<<<<< HEAD
 - [ ] P.6g (pedido de 12/11/2026 09h42) Aplicação Escadas: menu próprio de detalhamento e ajuste da armadura das
   escadas do modelo, aberto pela escada escolhida (tipo, degraus de concreto e camadas do K.9b4/K.9b5); armação proposta
   por tipo (lisa, plissada, espinha de peixe, em balanço), corte longitudinal, planta e tabela; ajustes manuais com
   reconciliação quando o modelo muda (como a L.8); verificação só com esforços validados (G04, K.9d)
+=======
+  - [x] P.6a1 Sapata: dados da forma e arranjo das malhas; posições com as regras do SapataCalc (trechos para cima
+    em cm, 2ª camada com perna menor de um ø, folga das dobras, espaçamento para baixo em 0,5 cm, avisos)
+  - [x] P.6a2a Sapata no documento: planta com a barra representativa e a faixa, croquis como ferros (um por
+    posição, faixa com a quantidade da aplicação), tabela e resumo sem perdas, notas e título (D-153)
+  - [x] P.6a2b Cortes A-A e B-B (barras em U e em ponto, toco do pilar, magro), cotas da planta e dos cortes, marcas
+    de corte; croquis no arranjo final (B-B à direita, A-A embaixo)
+  - [ ] P.6a3 Formulário da sapata no editor, que refaz o documento a cada mudança, com desfazer
+  - [ ] P.6a4 Faixas sob pilares, sapata associada, plataforma da trapezoidal, estribos e viga alavanca
+  - [ ] P.6a5 [validação] Caso comparativo com o DXF do SapataCalc nas tolerâncias aceitas (D-149)
+>>>>>>> origin/main
 - [ ] P.7 Pranchas de armação com os detalhes editados (G11A, G.6)
 - A aplicação de lajes fica na Fase L (L.8), pelo tamanho da frente (pedido de 12/11/2026).
 

@@ -11,6 +11,19 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-140 — Ganchos dos tipos paramétricos do ferro (hipótese adotada, 12/11/2026, P.3b)
+
+- Data: 12/11/2026. Item: P.3b. Código: `estructo/desenho/tipos_ferro.py`.
+- Pergunta: (1) as pontas retas mínimas dos ganchos (barras: 2ø, 4ø, 8ø; estribos: 5ø e 5 cm, 10ø e 7 cm) conferem
+  com os itens 9.4.2.3 e 9.4.6.1 do texto em vigor? (2) Onde ficam os ganchos do estribo e do grampo no desenho?
+- Adotado: os valores acima; o gancho de 90° no estribo não é recusado (a norma restringe o ângulo reto conforme o
+  tipo de barra; conferir no texto e virar aviso de `verificar` se for o caso). Estribo: os dois ganchos no canto de
+  cima à esquerda, para dentro (o costume do TQS a conferir nos DXFs de exemplo); grampo: ganchos para o mesmo lado.
+  A ponta é a mínima da norma; ponta maior fica para a janela do ferro (P.3d). No desenho 2D do estribo, os ganchos
+  de 180° se cruzam, os de 90° ficam sobre os lados e os de 135° na mesma diagonal (comprimento certo); a
+  representação se resolve na P.3d. Fecho num vértice côncavo pode cruzar outro lado: levar ao `verificar` na P.3d.
+- Estado: aberta (hipótese adotada).
+
 ## D-139 — Pino de dobra e convenção de comprimento do ferro (hipótese adotada, 12/11/2026, P.3a)
 
 - Data: 12/11/2026. Item: P.3a. Código: `estructo/desenho/barra.py`.

@@ -6,6 +6,19 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.3b Tipos paramétricos do ferro
+- `estructo/desenho/tipos_ferro.py` (novo, sem Qt): `reto` e `generico` (ganchos de 90°, 135° e 180° nas pontas da
+  barra aberta, para um lado), `estribo_generico` (polígono do eixo em qualquer sentido, fecho num vértice escolhido,
+  ganchos para dentro), `estribo_retangular` (medidas externas, sobre o genérico, fecho no canto de cima à esquerda)
+  e `grampo` (regras de estribo), todos gerando a `Barra` da P.3a; `ponta_minima` pelos itens 9.4.2.3 e 9.4.6.1
+  (D-140).
+- Testes: `test_tipos_ferro.py` com oráculos montados por partes (retos entre tangências, arcos e pontas), sem usar
+  a fórmula por vértice do `barra.comprimento` (inclui estribo triangular e barra genérica com gancho).
+- Revisão: reprovada na 1ª rodada por faltar o estribo genérico com ganchos e ganchos no genérico; feito, e
+  corrigidos `lado` booleano e bitola inválida em `ponta_minima`. Para a lista (D-140): no estribo, os ganchos de
+  180° se cruzam e os de 90° ficam sobre os lados no desenho 2D; afastar na representação da P.3d.
+- Próximo: P.3c (faixas de distribuição).
+
 ## 12/11/2026 — P.3a Geometria da barra (ferro inteligente)
 - P.3 quebrado em P.3a–P.3g no ROADMAP.
 - `estructo/desenho/barra.py` (novo, sem Qt): `Barra` (eixo em poligonal aberta ou fechada, bitola nominal, aço,

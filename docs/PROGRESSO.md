@@ -47,6 +47,68 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   para baixo em 0,5 cm, avisos (superior em trapezoidal, perna curta para o gancho a 90°, barra > 12 m).
 - `tests/test_aplicacao_sapata.py` (12 testes): o caso B 2,00 × L 3,00 × h 0,60, c 5 cm, ø12,5 das contas manuais do
   SapataCalc (N1 23 × 290 cm C/13; N2 15 × 388 cm, perna 49), trapezoidal com h0, gancho, 12 m, massa 120,3 kg.
+## 12/11/2026 — S.3a: carga concentrada na barra
+
+- Contrato (esquema 3): `CargaConcentrada` (caso, barra, posição a partir do início do trecho deformável, força e
+  momento globais) e `AnalysisSnapshot.cargas_concentradas`. Núcleo: `Elemento.pontuais`, forças nodais equivalentes
+  por N(a)ᵀ (lineares no axial e na torção, Hermite na flexão), exatas no elemento de Euler-Bernoulli. Adaptador:
+  leva as do caso; carga fora do trecho, em barra inexistente ou em elo bloqueia (S2-CARGA).
+- Testes (`test_solver_concentrada.py`, 7, e 1 no `test_solver_snapshot.py`): biapoiada com força vertical e
+  horizontal (Pb/L, θ = Pab(L + b)/6EIL), momento concentrado (±M0/L, θ = M0(L² − 3b²)/6EIL), balanço com momento,
+  axial e torção, biengastada (Pab²/L²), barra inclinada com offsets igual à barra dividida no ponto, balanço com
+  carga concentrada pelo contrato (Pa²(3L − a)/6EI).
+- Próximo: S.3b, transferência das reações das lajes na grelha às vigas do pórtico (ANA-02).
+## 12/11/2026 — K.9a3b: C-03 (laje sem apoio) separado por nível auxiliar
+
+- `consistencia_planta.lajes_sem_apoio`: a laje só se apoia em viga do mesmo nível auxiliar e em pilar que passa pela
+  cota do nível (`_secoes_no_nivel`), como o C-02, o C-04 e o C-06. Plantas sem nível auxiliar não mudam. Fecha a
+  pendência do K.9a3.
+- Testes: dois em `tests/test_nivel_auxiliar_k9a3.py` (viga de outro nível não apoia; pilar que passa pela cota apoia).
+  Mod-Padrão (privado) continua sem C-03.
+- Dois testes do K.9a (`test_nivel_por_comando_e_desfazer` e `test_nivel_na_excecao_da_ocorrencia`) levavam a VE1 ao
+  nível 0 com o patamar L9 no nível 1: agora o L9 fica sem apoio e a validação recusa. O primeiro passa a conferir a
+  recusa e depois muda o nível sem o patamar; o segundo tira o patamar. Os oráculos de cota não mudaram.
+
+## 12/11/2026 — S.2c: CT-03 e CT-04 no solver, com PyNite como segundo cálculo
+
+- `tests/test_solver_ct03_ct04.py` (10 testes), geometria e cargas do roteiro (ROTEIROS-E8, seção 3): pilares 20 × 60,
+  vigas 20 × 50, C30 granito, 2 tf/m e 1 tf (CT-03), 2 tf com e sem excentricidade de 15 % (CT-04).
+- Oráculos à mão: pórtico plano biengastado (Kleinlogel, carga uniforme na viga e horizontal no nível da viga, sem
+  encurtamento: área grande no teste), equilíbrio global do espacial, diafragma de 4 pilares em balanço com a rigidez
+  montada à mão (k = 3EI/h³, torção GJ/h, mola em série na base: 1/k = 1/k_pilar + 1/k_mola).
+- Segundo cálculo: PyNiteFEA 3.2.1 (MIT, só desenvolvimento, `requirements-dev.txt`, LICENCAS.md) no plano com
+  encurtamento, no espacial e no espacial com viga articulada e pilar em mola: deslocamentos e reações de todos os nós
+  iguais a 1e-7. O PyNite usa Y vertical: o modelo vai girado (x, y, z) → (Z, X, Y) e com Iy e Iz trocados, convenção
+  conferida num balanço (`test_convencao_do_pynite`). O PyNite não tem diafragma, então o CT-04 foi conferido em três
+  partes: diafragma com 4 pilares sem vigas (conta à mão, com mola em série), viga articulada e pilar em mola sem
+  diafragma (PyNite), e o modelo inteiro do roteiro só por cinemática de corpo rígido, força na mola e equilíbrio.
+  Excentricidade de 15 % lida como 15 % da dimensão perpendicular à força (4 m); o roteiro não diz a base. No CT-03
+  plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
+- As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
+
+## 12/11/2026 — U.1 (parcial) e U.2 núcleo da seção de concreto
+- U.1: `docs/desenho/PILARES-REFERENCIA.md` com a especificação das pranchas de pilares do escritório (D-231), sem
+  copiar arquivos nem dados de obra; bibliografia de oráculos proposta na proposta 1.7, aguarda aprovação (D-235).
+  U.1 fica aberto até essa aprovação e os prints dos critérios de pilares do TQS.
+- U.2: pacote `estructo/concreto/secao/` (sem Qt): `materiais.py` (εc2, εcu, n e ηc da 8.2.10.1 da 2023, perfil 2014
+  sem ηc; diagrama de ELU 0,85·ηc·fcd e de 2ª ordem 1,10× pela hipótese da D-223; aço bilinear 8.3.6),
+  `geometria.py` (contornos anti-horários, furos horários, retângulo, círculo de mesma área, momentos de área por
+  Green, ponto dentro), `integracao.py` (plano ε = ε0 + φx·y + φy·x; Green com arestas cortadas em 0 e εc2 e
+  Gauss-Legendre de 8 ou 16 pontos; tangente 3×3; barras pontuais descontando o concreto; fibras de conferência).
+- Testes (`tests/test_secao_concreto.py`, 30): parâmetros C30/C70/C90 à mão, bloco parábola-retângulo 17/21 e 99/238
+  (exato a 1e-12), n fracionário contra `scipy.integrate.quad`, L e caixão contra fibras, convergência das fibras,
+  furo = diferença de seções, invariância por rotação, tangente contra diferença finita, círculo, só aço.
+- Convenção interna do núcleo escrita no `__init__` (compressão positiva; conversão na borda no U.9, D-234).
+- Revisão (revisor independente): APROVADO, sem erro de cálculo. Corrigido na mesma rodada: bitola da `Barra` em mm
+  com a conversão única `mm_para_m`/`m_para_mm` em `estructo/unidades.py` (ADR-0001) e teste dimensional; teste da
+  tangente com zona plastificada e barra escoada; tolerância contra fibras apertada (1e-5); convergência monotônica
+  das fibras; erro real da tangente com n fracionário declarado no docstring; leitura conservadora da D-223
+  (pico 1,10·0,85·ηc·fcd) escrita no código e na D-223. Suíte: 30 testes do item; suíte completa 2743 passou.
+- Pendências: tangente com n fracionário poderia usar Gauss-Jacobi (só velocidade do Newton); diagrama retangular
+  simplificado (λ, αc) da proposta 3.1 para comparação fica para o U.3.
+
+## 12/11/2026 — U.0 aceito
+VALIDADO por Eng. Rodrigo em 12/11/2026 (09h35, Cuiabá): "aceito o ADR". ADR-0011 aprovado; U.0 marcado [x]. Próximo: U.1.
 
 ## 12/11/2026 — P.4d Propostas de resolução das colisões
 

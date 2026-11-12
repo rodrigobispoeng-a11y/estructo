@@ -22,6 +22,20 @@ mas o oráculo do teste é sempre o cálculo manual passo a passo no próprio te
 | CEB-FIP. *Recomendações especiais para lajes de fundação* (Bulletin 73, 1970), tradução de T. A. Macedo. | Seção de referência S1, cortante e punção. | Origem e oráculo do B2 e do bloco flexível (D-211). Antes do uso, a tradução é conferida contra o original. |
 | KAUFMANN, W. et al. *Compatible Stress Field Design of Structural Concrete*. ETH Zurich e IDEA StatiCa, 2020 (Bloco 1, caps. 1–3, tradução). | CSFM e otimização de armadura por programação linear. As validações estão nos caps. 4–6, que ainda não vieram. | Origem do Q.5h. As equações vêm da obra original. |
 
+## Referência de paridade (TQS)
+
+- TQS Docs, "Blocos sobre Estacas" (docs.tqs.com.br, id 3870, lido em 12/11/2026). As fórmulas estão em imagem, e o
+  texto dá o seguinte:
+  - métodos por número de estacas: Blévot e Fusco para 1 estaca; Blévot, Fusco A, Fusco B e bielas e tirantes pelos
+    Comentários do Ibracon para 2 a 7; os mesmos mais o CEB-FIP para 7 a 24;
+  - critério de ângulo: θ > 45° no Blévot e θ > 34° no Fusco A e B e no modelo de bielas e tirantes;
+  - seção do pilar: quadrado equivalente, retangular ou nenhuma;
+  - altura útil no CEB-FIP: d = a − b − c − 1,25 cm (altura do bloco, entrada da estaca, cobrimento);
+  - esforços: envoltória ELU2 de fundações.
+- Livros que o TQS cita e que são bibliografia robusta (pedidos ao Eng. Rodrigo):
+  - FUSCO, P. B. *Técnica de armar as estruturas de concreto*. 1994, pp. 344–346;
+  - IBRACON. *ABNT NBR 6118:2014: comentários e exemplos de aplicação*. 2015.
+
 ## Só conferência (não é oráculo)
 
 | Obra | Uso |

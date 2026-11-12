@@ -219,12 +219,19 @@ def vigas_soltas(edificio, pav) -> list[str]:
 
 
 def lajes_sem_apoio(edificio, pav) -> list[str]:
-    vigas = {v.id for v in pav.vigas}
-    secoes = list(_secoes(edificio, pav).values())
+    """C-03. K.9a (D-112): a laje só se apoia em viga do mesmo nível auxiliar e em pilar que passa pela cota dele (como
+    o C-02, o C-04 e o C-06); laje e vigas todas no nível 0 ficam como antes."""
+    por_nivel: dict[int, tuple[list, set, list]] = {}
     saida = []
     for lj in pav.lajes:
         if len(lj.contorno) < 3 or pg.problemas_poligono([tuple(p) for p in lj.contorno]):
             continue
+        n = _nivel(lj)
+        if n not in por_nivel:
+            mesmas = [v for v in pav.vigas if _nivel(v) == n]
+            secoes_n = _secoes(edificio, pav) if n == 0 else _secoes_no_nivel(edificio, pav, n)
+            por_nivel[n] = (mesmas, {v.id for v in mesmas}, list(secoes_n.values()))
+        vigas_n, vigas, secoes = por_nivel[n]
         if set(lj.vigas_contorno) & vigas:
             continue
         contorno = [tuple(map(float, p)) for p in lj.contorno]
@@ -233,7 +240,7 @@ def lajes_sem_apoio(edificio, pav) -> list[str]:
         lados = [(contorno[k], contorno[(k + 1) % len(contorno)]) for k in range(len(contorno))]
         # viga sobre um lado: eixo no lado ou paralelo a ele a até b/2 (laje desenhada pela face, revisão m2)
         if any(sobreposicao_colinear(a, b, c, d, v.b / 2 + TOL_CONTATO) > TOL_CONTATO
-               for v in pav.vigas for c, d in _trechos(v) for a, b in lados if math.dist(a, b) > pg.TOL):
+               for v in vigas_n for c, d in _trechos(v) for a, b in lados if math.dist(a, b) > pg.TOL):
             continue
         saida.append(lj.id)
     return saida

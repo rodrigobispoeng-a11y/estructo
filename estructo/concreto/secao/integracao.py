@@ -1,0 +1,151 @@
+"""Esforços resistentes de um plano de deformação: integração analítica pelo teorema de Green e fibras. Sem Qt.
+
+ADR-0011 B1. Para um plano ε(x, y) = ε0 + φx·y + φy·x, gira-se o sistema para u na direção do gradiente
+(ε = ε0 + g·u) e v perpendicular. Para cada anel do contorno,
+    ∫∫ G(u)·v^q dA = −∮ G(u)·v^(q+1)/(q+1) du      (Green, anel anti-horário; furos horários somam com sinal),
+e em cada aresta v é linear em u. A aresta é cortada nas deformações em que a expressão da tensão muda
+(0 e εc2) e cada trecho é integrado por Gauss-Legendre. Com n inteiro (concreto até C50) o integrando é polinômio
+e o resultado é exato; com n fracionário (C55 a C90) usam-se 16 pontos: N e M ficam com erro da ordem de 1e-6
+relativo (teste contra integral numérica independente), mas a tangente, cujo integrando (1 − ε/εc2)^(n−1) tem
+derivada infinita em εc2, pode errar até ~2e-4 relativo; isso só afeta a velocidade do Newton, não o equilíbrio. As barras entram como pontos.
+Conferência: `esforcos_por_fibras` (malha de quadrados), que tem de convergir para o mesmo valor.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from estructo.concreto.secao.geometria import SecaoConcreto
+
+_GL = {k: np.polynomial.legendre.leggauss(k) for k in (8, 16)}
+
+
+@dataclass(frozen=True)
+class PlanoDeformacao:
+    """ε(x, y) = e0 + phi_x·y + phi_y·x; compressão positiva. phi_x produz Mx; phi_y produz My (1/m)."""
+    e0: float
+    phi_x: float = 0.0
+    phi_y: float = 0.0
+
+    def em(self, x, y):
+        return self.e0 + self.phi_x * np.asarray(y, dtype=float) + self.phi_y * np.asarray(x, dtype=float)
+
+
+@dataclass(frozen=True)
+class Esforcos:
+    """N (kN, compressão positiva), Mx = ∫σ·y dA, My = ∫σ·x dA (kN·m) e a tangente 3×3 em (ε0, φx, φy)."""
+    n: float
+    mx: float
+    my: float
+    tangente: np.ndarray
+
+
+def _integrais_concreto(secao: SecaoConcreto, plano: PlanoDeformacao, funcao, quebras) -> np.ndarray:
+    """Devolve I[a, b] = ∫∫ f(ε)·x^a·y^b dA para a + b ≤ 2 (matriz 3×3 com a, b em 0..2)."""
+    gx, gy = plano.phi_y, plano.phi_x          # gradiente de ε em (x, y)
+    g = float(np.hypot(gx, gy))
+    I = np.zeros((3, 3))
+    pts = secao.extremos()
+    escala = float(np.ptp(pts[:, 0]) + np.ptp(pts[:, 1])) or 1.0
+    if g * escala < 1e-13:                     # deformação uniforme
+        A, Sx, Sy, Ixx, Iyy, Ixy = secao.momentos_de_area()
+        s = float(funcao(np.array([plano.e0]))[0])
+        I[0, 0], I[1, 0], I[0, 1], I[2, 0], I[0, 2], I[1, 1] = A, Sy, Sx, Iyy, Ixx, Ixy
+        return s * I
+    c, s_ = gx / g, gy / g                     # u = c·x + s·y ; v = −s·x + c·y
+    uq = [(q - plano.e0) / g for q in quebras]
+    nos, pesos = _GL[8] if bool(getattr(funcao, "n_inteiro", True)) else _GL[16]
+    J = np.zeros((3, 3))                       # J[p, q] = ∫∫ f·u^p·v^q dA
+    for anel in secao.contornos + secao.furos:
+        x0, y0 = anel[:, 0], anel[:, 1]
+        u0, v0 = c * x0 + s_ * y0, -s_ * x0 + c * y0
+        u1, v1 = np.roll(u0, -1), np.roll(v0, -1)
+        for ua, va, ub, vb in zip(u0, v0, u1, v1):
+            if abs(ub - ua) < 1e-15:
+                continue
+            lo, hi = min(ua, ub), max(ua, ub)
+            cortes = [lo] + [q for q in uq if lo < q < hi] + [hi]
+            if ub < ua:
+                cortes = cortes[::-1]
+            for a, b in zip(cortes[:-1], cortes[1:]):
+                u = 0.5 * (b - a) * nos + 0.5 * (a + b)
+                w = 0.5 * (b - a) * pesos
+                v = va + (vb - va) * (u - ua) / (ub - ua)
+                f = funcao(plano.e0 + g * u)
+                for p in range(3):
+                    for q in range(3 - p):
+                        J[p, q] -= float(np.sum(w * f * u ** p * v ** (q + 1))) / (q + 1)
+    # x = c·u − s·v ; y = s·u + c·v
+    I[0, 0] = J[0, 0]
+    I[1, 0] = c * J[1, 0] - s_ * J[0, 1]
+    I[0, 1] = s_ * J[1, 0] + c * J[0, 1]
+    I[2, 0] = c * c * J[2, 0] - 2 * c * s_ * J[1, 1] + s_ * s_ * J[0, 2]
+    I[0, 2] = s_ * s_ * J[2, 0] + 2 * c * s_ * J[1, 1] + c * c * J[0, 2]
+    I[1, 1] = c * s_ * J[2, 0] + (c * c - s_ * s_) * J[1, 1] - c * s_ * J[0, 2]
+    return I
+
+
+class _Funcao:
+    def __init__(self, f, n_inteiro: bool):
+        self.f, self.n_inteiro = f, n_inteiro
+
+    def __call__(self, e):
+        return self.f(e)
+
+
+def _montar(i_sig: np.ndarray, i_tan: np.ndarray) -> tuple[float, float, float, np.ndarray]:
+    n, mx, my = i_sig[0, 0], i_sig[0, 1], i_sig[1, 0]
+    # base [1, y, x]
+    K = np.array([[i_tan[0, 0], i_tan[0, 1], i_tan[1, 0]],
+                  [i_tan[0, 1], i_tan[0, 2], i_tan[1, 1]],
+                  [i_tan[1, 0], i_tan[1, 1], i_tan[2, 0]]])
+    return n, mx, my, K
+
+
+def _barras(secao: SecaoConcreto, plano: PlanoDeformacao) -> tuple[float, float, float, np.ndarray]:
+    n = mx = my = 0.0
+    K = np.zeros((3, 3))
+    for b in secao.barras:
+        e = float(plano.em(b.x, b.y))
+        sig = float(b.aco.tensao(e))
+        et = float(b.aco.tangente(e))
+        if secao.descontar_concreto_nas_barras:
+            sig -= float(secao.concreto.tensao(e))
+            et -= float(secao.concreto.tangente(e))
+        f = sig * b.area
+        n, mx, my = n + f, mx + f * b.y, my + f * b.x
+        z = np.array([1.0, b.y, b.x])
+        K += et * b.area * np.outer(z, z)
+    return n, mx, my, K
+
+
+def esforcos(secao: SecaoConcreto, plano: PlanoDeformacao) -> Esforcos:
+    """Esforços resistentes integrados de forma analítica (Green) mais as barras."""
+    conc = secao.concreto
+    inteiro = float(conc.n).is_integer()
+    i_sig = _integrais_concreto(secao, plano, _Funcao(conc.tensao, inteiro), conc.quebras())
+    i_tan = _integrais_concreto(secao, plano, _Funcao(conc.tangente, inteiro), conc.quebras())
+    n, mx, my, K = _montar(i_sig, i_tan)
+    nb, mxb, myb, Kb = _barras(secao, plano)
+    return Esforcos(n + nb, mx + mxb, my + myb, K + Kb)
+
+
+def esforcos_por_fibras(secao: SecaoConcreto, plano: PlanoDeformacao, lado: float = 0.005) -> Esforcos:
+    """Conferência por fibras quadradas de lado `lado` (m), centro dentro do concreto."""
+    pts = secao.extremos()
+    x0, y0 = pts.min(axis=0)
+    x1, y1 = pts.max(axis=0)
+    xs = np.arange(x0 + lado / 2, x1, lado)
+    ys = np.arange(y0 + lado / 2, y1, lado)
+    X, Y = np.meshgrid(xs, ys)
+    dentro = secao.contem(X, Y)
+    x, y = X[dentro], Y[dentro]
+    e = plano.em(x, y)
+    da = lado * lado
+    sig = secao.concreto.tensao(e) * da
+    et = secao.concreto.tangente(e) * da
+    z = np.vstack([np.ones_like(x), y, x])
+    K = (z * et) @ z.T
+    nb, mxb, myb, Kb = _barras(secao, plano)
+    return Esforcos(float(sig.sum()) + nb, float((sig * y).sum()) + mxb, float((sig * x).sum()) + myb, K + Kb)

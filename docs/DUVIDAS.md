@@ -209,6 +209,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - Data: 12/11/2026. Item: U.4, U.7 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: 15.3.1: 1,10 fcd no diagrama da 2ª ordem e esforços divididos por γf3 = 1,1 na análise, multiplicados no fim; ELU da seção com 0,85 fcd. Conferir com o TQS (critério "Ponderador aprox. de projeto").
+- Leitura adotada no código (U.2, hipótese conservadora): pico da parábola de 2ª ordem = 1,10·0,85·ηc·fcd
+  (0,935 fcd até C40), não 1,10 fcd literal; dá rigidez menor e 2ª ordem maior. Decidir junto com a D-223.
 - Estado: Aberta.
 
 ## D-222 — Flexão oblíqua no lance esbelto (aberta, 12/11/2026, U.6d)
@@ -372,6 +374,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
 - Pergunta: a 22.3.1 aceita tangente da inclinação entre 0,57 e 2 (cerca de 29,7° a 63,4° da horizontal); Blévot ensaiou 45° a 55°; o TQS usa "ângulo máximo de inclinação da biela" de 34° por padrão. O 34° é medido da vertical (equivale a 56° da horizontal) ou da horizontal? Qual faixa o escritório usa?
 - Proposta (hipótese conservadora até a resposta): ligar o nó do pilar a uma estaca só quando a biela respeita a 22.3.1; aviso fora de 45° a 55° no método de Blévot; o 34° do TQS vira critério de paridade depois da resposta.
+- Achado (12/11/2026): a documentação do TQS (id 3870) usa θ > 45° no Blévot e θ > 34° no Fusco A e B e no modelo de
+  bielas e tirantes do Ibracon. Os 34° são desses métodos.
 - Estado: aberta.
 
 ## D-144 — Quando dois ferros são a mesma posição na renumeração (hipótese adotada, 12/11/2026, P.3f)
@@ -448,6 +452,15 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Também: o snapshot leva só o fck do material; o agregado (αE) e o módulo dado pelo usuário ficam fora. O adaptador
   recebe o agregado como argumento, com o padrão do modelo (granito ou gnaisse, αE = 1,0); levar o agregado e o
   módulo do usuário ao contrato no S.2b2.
+- Resposta parcial do Eng. Rodrigo (12/11/2026 09h31, print da janela "Dados de pilares", aba Grelha/Pavimento do TQS
+  V22): o apoio do pilar na grelha tem cinco modelos (conforme critérios, articulado contínuo, articulado independente,
+  elástico contínuo, elástico independente). No elástico, as molas são dadas na própria janela: rotação em X e em Y
+  (tf·m/rad) e translação em Z (tf/m), com gap + e − (m), e valem para todas as plantas com a mesma seção ou só na
+  planta atual. "Vamos confirmar depois com testes" (CT-C1).
+- Consequências, a tratar no S.2b2b: (1) as molas do pilar (`Pilar.mola_rotacao`, `mola_translacao`, folgas) são do
+  apoio na grelha, por planta; hoje o gerador do pórtico as usa na base do pilar (hipótese da tabela 6.1, D-51) e o
+  da grelha não as lê. Converter tf·m/rad e tf/m para kN pelo fator da D-17. (2) A fórmula do "conforme critérios"
+  (pilar fictício do G7 e G11) continua aberta: o solver segue bloqueando esse caso.
 
 ## D-182 — Carga distribuída sobre o trecho rígido do offset (hipótese adotada, 12/11/2026, S.2a)
 

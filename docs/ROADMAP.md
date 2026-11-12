@@ -481,7 +481,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     concreto (D-151)
   - [x] P.4c C4 concretagem (vão para o vibrador na camada de cima das vigas) e nó viga–pilar (negativos cruzando
     sobre o pilar, descida de cada viga e perda em d, prioridade proposta) (D-152)
-  - [ ] P.4d Menu de avisos de colisão com proposta de resolução por situação, aplicada como comando com desfazer
+  - [x] P.4d Proposta de resolução por situação (deslocar, recuar, encurtar, descer negativos), aplicada como comando
+    com desfazer e nova verificação; sessão do menu de avisos com filtro, recusar e lote explícito (a tela vai com a
+    vista 3D no P.4e)
   - [ ] P.4e Barras na vista 3D VTK com seleção ligada ao 2D e "ir para colisão"
   - [ ] P.4f Engarrafamento proposto nas emendas e na mudança de seção de pilares e nas emendas e nós de vigas
   - [ ] P.4g [validação] CT-20 e CT-22 com colisões plantadas e versão limpa: AGUARDA VALIDAÇÃO do G03A

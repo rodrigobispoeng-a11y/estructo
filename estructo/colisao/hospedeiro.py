@@ -225,22 +225,31 @@ class Face:
                     saida.append((self.para_3d(pa), self.para_3d(pb)))
         return saida
 
-    def distancia(self, a, b, borda=None) -> float:
-        """Distância exata do segmento a–b à região externa R da face (ver o cabeçalho)."""
+    def mais_proximo(self, a, b, borda=None) -> tuple:
+        """(distância, ponto de R, ponto do segmento) do segmento a–b à região externa R da face (ver o cabeçalho).
+        Sem R: (inf, None, None)."""
         n = self.normal
-        melhor = math.inf
+        melhor = (math.inf, None, None)
         for p in (a, b):
             if self.em_r(self.para_2d(p)):
-                melhor = min(melhor, abs(_dot(_sub(p, self.origem), n)))
+                h = _dot(_sub(p, self.origem), n)
+                if abs(h) < melhor[0]:
+                    melhor = (abs(h), tuple(p[k] - h * n[k] for k in range(3)), p)
         da, db = _dot(_sub(a, self.origem), n), _dot(_sub(b, self.origem), n)
         if da * db < 0:                                  # atravessa o plano
             t = da / (da - db)
             x = tuple(a[k] + t * (b[k] - a[k]) for k in range(3))
             if self.em_r(self.para_2d(x)):
-                return 0.0
+                return (0.0, x, x)
         for p, q in (borda if borda is not None else self.borda()):
-            melhor = min(melhor, dist.segmentos(a, b, p, q)[0])
+            d, cs, ce = dist.segmentos(a, b, p, q)
+            if d < melhor[0]:
+                melhor = (d, ce, cs)
         return melhor
+
+    def distancia(self, a, b, borda=None) -> float:
+        """Distância exata do segmento a–b à região externa R da face."""
+        return self.mais_proximo(a, b, borda)[0]
 
 
 def _cruza(a, b, c, d):

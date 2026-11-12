@@ -26,6 +26,34 @@ class Ocorrencia:
     distancia: float           # m, entre eixos
     limite: float              # m, soma dos raios usada
     mensagem: str
+    mover: str | None = None   # barra que a proposta desloca (P.4d)
+    direcao: tuple | None = None   # sentido unitário que afasta a barra `mover` do problema
+
+
+def _sentido(de, para, eixo_barra=None) -> tuple:
+    """Unitário de `de` para `para`; se coincidem, um perpendicular ao eixo da barra (ou z)."""
+    v = tuple(para[k] - de[k] for k in range(3))
+    n = math.sqrt(sum(x * x for x in v))
+    if n > 1e-12:
+        return tuple(x / n for x in v)
+    e = eixo_barra or (1.0, 0.0, 0.0)
+    ref = (0.0, 0.0, 1.0) if abs(e[2]) < 0.9 else (1.0, 0.0, 0.0)
+    c = (e[1] * ref[2] - e[2] * ref[1], e[2] * ref[0] - e[0] * ref[2], e[0] * ref[1] - e[1] * ref[0])
+    n = math.sqrt(sum(x * x for x in c))
+    return tuple(x / n for x in c)
+
+
+def _quem_move(a, b, p, q, ca, cb):
+    """(id, sentido): move a barra de bitola menor (empate: a de id maior), para longe da outra."""
+    if a.bitola < b.bitola or (a.bitola == b.bitola and a.id > b.id):
+        return a.id, _sentido(q, p, _eixo(ca))
+    return b.id, _sentido(p, q, _eixo(cb))
+
+
+def _eixo(c):
+    v = tuple(c.b[k] - c.a[k] for k in range(3))
+    n = math.sqrt(sum(x * x for x in v))
+    return tuple(x / n for x in v) if n > 1e-12 else None
 
 
 def _contato_esperado(a: b3.Barra3D, b: b3.Barra3D, contatos: set) -> bool:
@@ -65,10 +93,11 @@ def interpenetracoes(barras, contatos=(), erro_corda: float = b3.ERRO_CORDA) -> 
             lim_barras = (a.diametro(not nominal) + b.diametro(not nominal)) / 2000.0
             d_eixo = d - (limite - lim_barras)          # folga efetiva: a corda desconta a flecha (conservador)
             meio = tuple((p[k] + q[k]) / 2.0 for k in range(3))
+            mover, sentido = _quem_move(a, b, p, q, ci, cj)
             pior[chave] = (folga, Ocorrencia(
                 "C1", "grave", chave, meio, d_eixo, lim_barras,
                 f"Interpenetração entre {chave[0]} e {chave[1]}: eixos a {d_eixo * 1000:.1f} mm, mínimo "
-                f"{lim_barras * 1000:.1f} mm ({'nominal' if nominal else 'envolvente'})."))
+                f"{lim_barras * 1000:.1f} mm ({'nominal' if nominal else 'envolvente'}).", mover, sentido))
     return [o for _, o in sorted(pior.values(), key=lambda x: (x[0], x[1].ids))]
 
 
@@ -100,7 +129,7 @@ def fora_do_concreto(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> 
                     pior = (ext, tuple(c.a[k] + m * (c.b[k] - c.a[k]) for k in range(3)))
         if pior:
             saida.append(Ocorrencia("C5", "grave", (b.id,), pior[1], pior[0], 0.0,
-                                    f"{b.id}: {pior[0] * 100:.1f} cm de barra fora do concreto."))
+                                    f"{b.id}: {pior[0] * 100:.1f} cm de barra fora do concreto.", b.id))
     return saida
 
 
@@ -133,23 +162,26 @@ def cobrimentos(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[
                     for f, borda, cx in todas:
                         if any(cx[k] > hi[k] or cx[k + 3] < lo[k] for k in range(3)):
                             continue
-                        cob = f.distancia(a, z, borda) - c.raio
+                        d, pf, ps = f.mais_proximo(a, z, borda)
+                        if pf is None:
+                            continue
+                        cob = d - c.raio
                         if h.id not in menor or cob < menor[h.id][0]:
-                            menor[h.id] = (cob, a, z)
+                            sentido = _sentido(pf, ps) if d > 1e-9 else tuple(-x for x in f.normal)
+                            menor[h.id] = (cob, ps, sentido)
         for h in hospedeiros:
             if h.id not in menor:
                 continue
-            cob, a, z = menor[h.id]
+            cob, ponto, sentido = menor[h.id]
             if cob < h.cobrimento - TOL:
                 sev, valor, nota = "grave", cob, "."
             elif cob - extra < h.cobrimento - TOL:
                 sev, valor, nota = "leve", cob - extra, " (com o diâmetro envolvente)."
             else:
                 continue
-            meio = tuple((a[k] + z[k]) / 2 for k in range(3))
-            saida.append(Ocorrencia("C3", sev, (b.id, h.id), meio, valor, h.cobrimento,
+            saida.append(Ocorrencia("C3", sev, (b.id, h.id), ponto, valor, h.cobrimento,
                                     f"{b.id} em {h.id}: cobrimento {valor * 1000:.1f} mm < "
-                                    f"{h.cobrimento * 1000:.0f} mm{nota}"))
+                                    f"{h.cobrimento * 1000:.0f} mm{nota}", b.id, sentido))
     return saida
 
 
@@ -197,10 +229,11 @@ def espacamentos(barras, contatos=(), dmax_mm: float = DMAX_PADRAO, erro_corda: 
         chave = tuple(sorted((a.id, b.id)))
         if chave not in pior or livre < pior[chave].distancia:
             meio = tuple((p[k] + q[k]) / 2 for k in range(3))
+            mover, sentido = _quem_move(a, b, p, q, ci, cj)
             pior[chave] = Ocorrencia(
                 "C2", "media", chave, meio, livre, minimo,
                 f"Espaço livre entre {chave[0]} e {chave[1]}: {livre * 1000:.1f} mm < {minimo * 1000:.1f} mm "
-                f"({'vertical' if eh_vertical else 'horizontal'}).")
+                f"({'vertical' if eh_vertical else 'horizontal'}).", mover, sentido)
     return sorted(pior.values(), key=lambda o: (o.distancia - o.limite, o.ids))
 
 

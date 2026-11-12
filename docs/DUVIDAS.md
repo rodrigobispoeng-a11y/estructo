@@ -12,6 +12,28 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-147 — Tabela de ferros no detalhe típico da biblioteca (hipótese adotada, 12/11/2026, P.3g2)
+
+- Data: 12/11/2026. Item: P.3g2. Código: `documento.para_detalhe`, `relacao_ferros.TabelaFerros`.
+- Pergunta: a tabela de ferros e o resumo de aço postos no documento vão junto quando o desenho é gravado como detalhe
+  típico da biblioteca? E quando o detalhe é inserido numa folha, cada detalhe traz a sua tabela ou a folha tem uma só?
+- Adotado: a tabela e o resumo são da folha, não do detalhe: `para_detalhe` grava primitivas, anotações e ferros e
+  deixa as tabelas de fora; a tabela que junta os ferros dos detalhes inseridos entra com a prancha (P.6, PLANEJAMENTO
+  13.6). A tabela conta os ferros de todos os níveis, também os escondidos (ela é da folha). Conferir com o costume
+  do escritório (pranchas da D-132).
+- Estado: aberta (hipótese adotada).
+
+## D-146 — Marca com ferros diferentes na tabela de ferros (hipótese adotada, 12/11/2026, P.3g1)
+
+- Data: 12/11/2026. Item: P.3g1. Código: `estructo/desenho/relacao_ferros.py`.
+- Pergunta: quando ferros diferentes (critério da D-144) levam a mesma marca, o que a tabela de ferros e o resumo de aço
+  mostram até o usuário renumerar? E como o TQS se comporta nesse caso?
+- Adotado (conservador): o resumo de aço soma ferro a ferro, cada um no seu aço e na sua bitola, então o peso é
+  sempre o do desenho; a linha da tabela é a do ferro de maior massa por barra, com a quantidade da marca toda; a
+  conferência avisa MARCA-DIVERGENTE com os objetos apontados. A chamada usa o espaçamento nominal da faixa (o que o
+  texto da faixa escreve) só quando todos os ferros da marca têm o mesmo; senão, aviso ESPACAMENTO-DIVERGENTE.
+- Estado: aberta (hipótese adotada).
+
 ## D-211 — Rígido ou flexível em bloco com vários pilares ou geometria qualquer (aberta, 12/11/2026, Q.0)
 
 - Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).

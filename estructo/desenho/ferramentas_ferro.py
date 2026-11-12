@@ -216,5 +216,28 @@ class _Faixa(_Edicao):
         return cd.editar_ferro(doc, ferros[0].id, faixa=[a, b, self.espacamento])
 
 
-FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa)}
+class _TabelaFerros(Ferramenta):
+    """P.3g2: um clique põe a tabela com o canto de cima à esquerda no ponto; o conteúdo sai dos ferros."""
+    nome = "Tabela de ferros"
+    tipo_tabela = "ferros"
+    pedidos = ("Canto de cima à esquerda da tabela",)
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, elemento: str = "", **_outras) -> None:
+        super().__init__(nivel)
+        self.elemento = elemento
+
+    def _depois_do_clique(self, doc, selecionados):
+        from estructo.desenho.relacao_ferros import TabelaFerros
+        t = TabelaFerros(tipo=self.tipo_tabela, origem=self.pontos[-1], elemento=self.elemento)
+        return self._criar(doc, dd.ObjetoDesenho(self.nivel, tabela=t))
+
+
+class _ResumoAco(_TabelaFerros):
+    nome = "Resumo de aço"
+    tipo_tabela = "resumo"
+    pedidos = ("Canto de cima à esquerda do resumo",)
+
+
+FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _TabelaFerros,
+                                         _ResumoAco)}
 FERRAMENTAS.update(FERRAMENTAS_FERRO)

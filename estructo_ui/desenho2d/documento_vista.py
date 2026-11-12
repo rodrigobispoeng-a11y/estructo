@@ -79,6 +79,9 @@ def referencias_dos_objetos(objetos) -> sn.Referencias:
             if o.anotacao.pontos:
                 insercoes.append(tuple(o.anotacao.pontos[0]))
             continue
+        if o.tabela is not None:                  # P.3g2: a tabela dá snap no ponto de inserção
+            insercoes.append(tuple(o.tabela.origem))
+            continue
         p = dd.geometria(o)                       # o ferro dá snap pelo eixo (P.3d1)
         if p.tipo in ("Linha", "Polilinha"):
             pts = [tuple(q) for q in p.pontos]
@@ -164,7 +167,15 @@ class VistaDocumento(VistaDesenho2D):
         self.redesenhar()
 
     def _caixa_total(self):
-        return dd.caixa(self.doc) or (0.0, 0.0, 10.0, 10.0)
+        """O que Enquadrar mostra: os objetos visíveis, com a tabela de ferros no tamanho de agora (P.3g2)."""
+        from estructo.desenho.relacao_ferros import caixa_do_objeto
+        caixas = [c for c in (dd.caixa(self.doc),) if c is not None]
+        caixas += [caixa_do_objeto(o.tabela, self.doc, self.escala_vista) for o in self.doc.visiveis()
+                   if o.tabela is not None]
+        if not caixas:
+            return (0.0, 0.0, 10.0, 10.0)
+        return (min(c[0] for c in caixas), min(c[1] for c in caixas), max(c[2] for c in caixas),
+                max(c[3] for c in caixas))
 
     def _referencias_com_linhas(self):
         return self.referencias_temporarias(referencias_do_documento(self.doc))
@@ -192,7 +203,9 @@ class VistaDocumento(VistaDesenho2D):
             caneta = self.caneta_do_nivel(o.nivel, QColor(COR_TRAVADO))
         else:
             caneta = self.caneta_do_nivel(o.nivel)
-        if o.ferro is not None:
+        if o.tabela is not None:
+            item = self._item_da_tabela(o.tabela, QColor(caneta.color()))
+        elif o.ferro is not None:
             item = self._item_do_ferro(o.ferro, QColor(caneta.color()))
         elif o.primitiva is not None:
             item = QGraphicsPathItem(caminho_da_primitiva(o.primitiva))
@@ -212,25 +225,17 @@ class VistaDocumento(VistaDesenho2D):
             self.indice.inserir(o.id, c)
         return item
 
-    def _item_do_ferro(self, ferro, cor: QColor) -> QGraphicsPathItem:
-        """P.3d2: o ferro desenhado (`ferro_desenho.representacao`): eixo com as dobras no raio do pino, faixa com os
-        marcadores e os textos em Romans, centrados no ponto, como filhos do traço (a seleção pega o conjunto)."""
+    def _textos_centrados(self, textos, pai, cor: QColor) -> None:
+        """Textos em Romans com a âncora centro-baixo (ferro, tabela), filhos do traço: a seleção pega o conjunto."""
         from PySide6.QtGui import QFont, QTransform
         from PySide6.QtWidgets import QGraphicsSimpleTextItem
-        from estructo.desenho.ferro_desenho import representacao
         from estructo.modelo.elementos import fonte_na_tela
-        rep = representacao(ferro, self.escala_vista)
-        caminho = QPainterPath()
-        for p in (*rep.eixo, *rep.faixa):
-            caminho_da_primitiva(p, caminho)
-        item = QGraphicsPathItem(caminho)
-        self.cena.addItem(item)
-        for t in rep.textos:
+        for t in textos:
             familia, negrito = fonte_na_tela(t.fonte)
             fonte = QFont(familia)
             fonte.setPointSizeF(10.0)
             fonte.setBold(negrito)
-            txt = QGraphicsSimpleTextItem(t.texto, item)
+            txt = QGraphicsSimpleTextItem(t.texto, pai)
             txt.setFont(fonte)
             txt.setBrush(cor)
             r = txt.boundingRect()
@@ -238,6 +243,30 @@ class VistaDocumento(VistaDesenho2D):
             self._anotacao(txt, t.altura_texto, fonte)
             txt.setPos(*t.pontos[0])
             txt.setData(1, DADO_OBJETO)
+
+    def _item_da_tabela(self, tabela, cor: QColor) -> QGraphicsPathItem:
+        """P.3g2: a tabela de ferros ou o resumo de aço com os ferros do documento de agora (`relacao_ferros`)."""
+        from estructo.desenho.relacao_ferros import desenho_do_objeto
+        rep = desenho_do_objeto(tabela, self.doc, self.escala_vista)
+        caminho = QPainterPath()
+        for p in rep.linhas:
+            caminho_da_primitiva(p, caminho)
+        item = QGraphicsPathItem(caminho)
+        self.cena.addItem(item)
+        self._textos_centrados(rep.textos, item, cor)
+        return item
+
+    def _item_do_ferro(self, ferro, cor: QColor) -> QGraphicsPathItem:
+        """P.3d2: o ferro desenhado (`ferro_desenho.representacao`): eixo com as dobras no raio do pino, faixa com os
+        marcadores e os textos em Romans, centrados no ponto, como filhos do traço (a seleção pega o conjunto)."""
+        from estructo.desenho.ferro_desenho import representacao
+        rep = representacao(ferro, self.escala_vista)
+        caminho = QPainterPath()
+        for p in (*rep.eixo, *rep.faixa):
+            caminho_da_primitiva(p, caminho)
+        item = QGraphicsPathItem(caminho)
+        self.cena.addItem(item)
+        self._textos_centrados(rep.textos, item, cor)
         return item
 
     def _niveis(self) -> tuple[set, set, set]:
@@ -316,6 +345,11 @@ class VistaDocumento(VistaDesenho2D):
         ids = set(ids)
         if not ids:
             return
+        # P.3g2: a tabela de ferros e o resumo saem dos ferros: quando a edição toca um ferro (criado, alterado ou
+        # apagado; `_objetos` ainda é o mapa de antes), as tabelas vêm junto
+        agora = {o.id: o for o in self.doc.objetos}
+        if any(getattr(m.get(k), "ferro", None) is not None for k in ids for m in (agora, self._objetos)):
+            ids |= {o.id for o in self.doc.objetos if o.tabela is not None}
         if not self._ordenar_tocados(ids):
             self.redesenhar()
             return
@@ -368,6 +402,8 @@ class VistaDocumento(VistaDesenho2D):
         if o.ferro is not None:                  # P.3d4: vértices do eixo e pontas da faixa
             from estructo.desenho.ferro_desenho import pontos_do_grip
             return o.id, [tuple(q) for q in pontos_do_grip(o.ferro)]
+        if o.tabela is not None:                 # P.3g2: a origem
+            return o.id, [tuple(o.tabela.origem)]
         return o.id, [tuple(q) for q in (o.primitiva or o.anotacao).pontos]
 
     def _mostrar_grips_vertice(self) -> None:

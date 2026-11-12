@@ -251,6 +251,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
 
+## 12/11/2026 — U.6a e U.6b Pilar-padrão com curvatura aproximada e com κ aproximado
+- `estructo/pilares/pilar_padrao.py`: curvatura aproximada (15.8.3.3.2, 1/r = 0,005/[h(ν + 0,5)] ≤ 0,005/h,
+  Md,tot = αb·M1d,A + Nd·ℓe²/10·1/r ≥ M1d,A); κ aproximado (15.8.3.3.3) iterativo (dimensionamento, MRd,tot =
+  MSd,tot, com histórico) e direto (raiz da equação do 2º grau para o retângulo). Cada método recusa, com a razão,
+  λ > 90, seção ou armadura variável, armadura não simétrica e, no κ, seção não retangular (D-220).
+- Revisão (1ª rodada) REPROVOU o κ iterativo: a iteração simples M → κ → M oscilava ou acusava instabilidade falsa
+  para λ acima de ~65 (424 de 4224 casos). Agora o ponto fixo é achado com segurança (F(M) = M(x − L) − αb·M1d,A·x,
+  bisseção com secante); a varredura da revisão passa inteira. Também: Nd ≤ 0 recusado; λ do direto conferido com
+  ℓe·√12/h; αb·M1d,A = 0 não majora.
+- Testes (`tests/test_pilar_padrao.py`, 10): contas por extenso (ν, 1/r com e sem o limite, M2, Md,tot, mínimo;
+  coeficientes e raiz do 2º grau; iterativo = direto, inclusive λ de 66 a 87; ponto fixo satisfaz as duas
+  equações da norma; recusas).
+- Pendências: o κ em verificação (MRd,tot com a armadura conhecida) entra junto com o dimensionamento (U.10);
+  `iteracoes` conta passos do solver, não voltas do processo da norma (a tela não deve chamá-las assim); fcd em
+  kPa no pacote de pilares, como no núcleo de seção (anotar no ADR-0001).
+
 ## 12/11/2026 — U.5 Esbeltez, dispensa e momentos mínimos
 - Pacote novo `estructo/pilares/` (sem Qt). `esbeltez.py`: ℓe (15.6, balanço 2ℓ), i, λ, αb nos casos a) a d) da
   15.8.2, λ1 com 35 ≤ λ1 ≤ 90, M1d,mín e envoltória elíptica (11.3.3.4.3), γn1 (15.8.1), λ ≤ 200 salvo

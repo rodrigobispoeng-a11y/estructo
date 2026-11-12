@@ -6,6 +6,19 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.3d6a: comprimento máximo das barras da grelha
+
+- Critério `grelha_barra_maxima` (1 m, CRITGRE; 0 desliga). Barra de viga ou de laje mais longa que o máximo vira
+  n = teto(L / máximo) partes iguais; cada parte de viga leva o seu trecho do eixo físico (as cargas vão por ele) e só
+  as pontas originais levam rótula. Regra conferida no FOR0003M.GRE (2,15 m em três partes de 0,717).
+- Testes: `tests/test_grelha_barra_maxima.py` (4, oráculos à mão); `test_viga_inclinada_recebe_as_barras_de_laje`
+  desliga o critério para manter o oráculo do K.3 (a V4 de 1,41 m seria dividida); contagens da central de critérios.
+- Mod-Padrão: Fundação de 25 para 73 barras, Tipo 1384, Cobertura e Reserv iguais; nenhuma barra acima de 1 m.
+- K.3d8c2 (linhas do capitel): o .GRE dá e/2 e largura do capitel / intervalos em x, mas não explica a direção y;
+  registrado no D-99, sem implementar.
+- Revisor: rodada 1 REPROVADO (faltava teste da divisão das barras de laje; corrigido com três testes: laje, tocos do
+  G12 e viga inclinada; "5 cm ao contorno" voltou ao K.3d6b); rodada 2 APROVADO.
+
 ## 12/11/2026 — K.3d8c1: capitéis da nervurada
 
 - `NervuraLaje.capiteis` (validação e arquivo), importação do CAPITEL do LDF, critérios

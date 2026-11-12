@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — J.24 e J.25, barra do 3D e botões que se abrem ao passar o mouse
+
+- J.24: `Vista3D` ganha o trecho de funções rápidas na barra flutuante (`botoes_rapidos`, `expandir_barra`,
+  temporizadores de abrir e recolher); botões de projeção e de distância acompanham o menu. Ícones novos
+  `vista_topo`, `vista_frente`, `vista_iso` e `limpar_medicoes`.
+- J.25: `estructo_ui/expandir_ao_passar.py` (`ligar`, `ligado`): abre a lista do botão após a pausa do mouse e fecha
+  ao afastá-lo; ligado na seta de Cota linear e nos grupos recolhidos do ribbon, nos grupos da barra do 3D e em
+  Corte/Exibir da planta (D-88).
+- Testes: `tests/test_barra_flutuante_expandida.py` e `tests/test_expandir_ao_passar.py`. Capturas
+  `docs/capturas/J24-barra-3d-recolhida.png`, `J24-barra-3d-expandida.png` e `J25-cota-ao-passar.png`.
+
 ## 12/11/2026 — J.23, salvamento automático incremental
 
 - `estructo_ui/versoes.py`: `guardar_versao` copia o arquivo para `Obra_versoes/Obra.NNNN.estr` e apaga as versões

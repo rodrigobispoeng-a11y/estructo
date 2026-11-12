@@ -683,6 +683,8 @@ class VistaPlanta(QWidget):
             self.acoes_corte[tipo] = acao
         self.botao_corte.setMenu(menu_corte)
         self.botao_corte.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        from estructo_ui import expandir_ao_passar
+        expandir_ao_passar.ligar(self.botao_corte)      # J.25: a lista abre ao parar o mouse no botão
         self.barra.addWidget(self.botao_corte)
         # forma da abertura e do fechamento de bordo (pedido de 10/11/2026 00h14): retângulo por dois cantos, círculo
         # por centro e raio, ou polígono por cliques
@@ -766,6 +768,7 @@ class VistaPlanta(QWidget):
                                          "grupos Modelo, Fôrmas, Verificação, Predefinido 1 e Predefinido 2")
         self.botao_parametros.triggered.connect(lambda: self.parametrosPedidos.emit())
         self.botao_exibir.setMenu(menu_exibir)
+        expandir_ao_passar.ligar(self.botao_exibir)
         self.rodape.addWidget(self.botao_exibir)
         enquadrar = QToolButton()
         enquadrar.setText("Enquadrar")

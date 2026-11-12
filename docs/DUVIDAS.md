@@ -1997,6 +1997,30 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   inclinado mais degraus) e o detalhamento (G10A) ficam específicos, e a importação do LANCE do TQS é direta.
 - Estado: respondida em 12/11/2026 pelo Eng. Rodrigo: elemento próprio (lance), com o motor de laje no cálculo.
 
+## D-115 — Escada (lance): geometria e peso próprio (hipóteses adotadas, 12/11/2026, K.9b1)
+
+- Data: 12/11/2026. Item: K.9b1. Decorre da D-113 (escada como elemento próprio) e da D-114 (só carga nos apoios até o
+  K.3d).
+- Entrada: linha de subida em planta (do pé ao topo, no meio da largura), largura, espessura da laje (perpendicular à
+  rampa), espelho, piso e os desníveis do pé e do topo em relação à cota da planta (positivos para baixo, como o DFS).
+- Número de espelhos n = desnível / espelho, que tem de fechar a 5 mm (erro se não fecha). O lance tem n − 1 pisos em
+  planta, porque o último espelho sobe para o piso de chegada; linha de subida diferente de (n − 1) pisos a mais de
+  1 cm é só aviso (piso de chegada maior, por exemplo).
+- Peso próprio por m² em projeção horizontal: γ · (h / cos α + e / 2), com tg α = espelho / piso (laje inclinada mais
+  o triângulo médio dos degraus; Araújo, Curso de Concreto Armado, v. 4, escadas). Volume = esse valor × comprimento da
+  linha de subida × largura. As pontas da laje (corte vertical ou perpendicular) ficam fora, diferença de ordem h².
+  Sem recorte de encontros: a escada encosta nas vigas de apoio, não as atravessa.
+- Cargas lançadas (revestimento, uso) valem na área em projeção horizontal.
+- 3D: um prisma reto por degrau, só para a vista (topo do degrau e fundo da laje no começo dele); o somatório não usa
+  o volume dos prismas.
+- Exceção por ocorrência vale como nos outros elementos (a escada da ocorrência é validada inteira); volume não
+  positivo fica fora do somatório, com aviso.
+- A lista `escadas` (vazia) passa a fazer parte da assinatura das fôrmas da planta, como os furos em viga: um registro
+  de processamento gravado antes do K.9b1 mostraria as plantas como alteradas (hoje nenhum é gravado antes do G05).
+- Referência do peso próprio: ARAÚJO, J. M. Curso de Concreto Armado, v. 4, cap. de escadas (carga por m² em projeção
+  horizontal); o oráculo do teste é o cálculo à mão, conferido pela soma dos degraus e da laje inclinada.
+- A conferir com o TQS no K.7 (somatório do Mod-Padrão com as escadas L8001 e L8002).
+
 ## D-112 — Nível auxiliar da planta: como no TQS ou desnível por elemento? (12/11/2026, K.9a)
 
 - Data: 12/11/2026. Item: K.9a (proposto). PLANEJAMENTO ENT-03 (níveis intermediários). Origem: patamar e viga de

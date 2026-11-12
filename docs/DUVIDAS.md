@@ -11,6 +11,20 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-141 — Quantidade na faixa, ferro corrido e ferro variável (hipótese adotada, 12/11/2026, P.3c)
+
+- Data: 12/11/2026. Item: P.3c. Código: `estructo/desenho/distribuicao.py`.
+- Pergunta: (1) numa faixa de comprimento L com espaçamento s, quantas barras: teto(L/s)+1 (espaçamento real ≤ s),
+  arredondamento ao inteiro mais próximo, ou a regra do TQS? A faixa é medida de eixo a eixo das barras das pontas?
+  (2) No corrido, onde ficam as emendas (a última peça curta, ou peças iguais) e qual a barra comercial?
+  (3) No ferro variável, a tabela mostra cada comprimento ou o médio?
+- Adotado: n = teto(L/s)+1, de eixo a eixo, com o texto no espaçamento nominal (a favor da segurança: nunca afasta
+  mais que s); corrido com peças de 12 m e a última com o resto mais a emenda (emenda dada, o traspasse vem do
+  dimensionamento); variável com variação linear entre o primeiro e o último, total e médio disponíveis. Conferir
+  com uma faixa, um corrido e um variável dos DXFs do TQS antes da P.3g. O corrido pode deixar a última peça muito
+  curta (12,0001 m dá peça de 0,5001 m): regra de peça mínima ou de distribuir as emendas a decidir.
+- Estado: aberta (hipótese adotada).
+
 ## D-140 — Ganchos dos tipos paramétricos do ferro (hipótese adotada, 12/11/2026, P.3b)
 
 - Data: 12/11/2026. Item: P.3b. Código: `estructo/desenho/tipos_ferro.py`.

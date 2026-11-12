@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.3c Faixas de distribuição, corrido e variável
+- `estructo/desenho/distribuicao.py` (novo, sem Qt): `quantidade` (teto(L/s)+1), `Faixa` (comprimento, quantidade,
+  espaçamento real, posições das barras, inclinada ou não), `texto_faixa` ("10 N5 ø 5 C/18"), `abscissas_variaveis`
+  (trechos de espaçamento diferente, barra da divisa uma vez), `corrido` (peças comerciais de 12 m com emenda dada) e
+  `variavel` (comprimentos em linha, total e médio). D-141 aberta (regras a conferir com o TQS).
+- Testes: `test_distribuicao.py` com oráculos à mão (viga com estribos c/10–c/20–c/10, corrido de 30 m, variável de
+  5 barras de 2 a 3 m).
+- Revisão aprovada; corrigidos: espaçamento com meia unidade no texto ("C/12.5") e variável de uma barra com
+  comprimentos diferentes recusado. Para a lista: última peça curta do corrido (D-141).
+- A faixa liga-se ao ferro desenhado na P.3d. Próximo: P.3d (inserir e editar o ferro no editor).
+
 ## 12/11/2026 — P.3b Tipos paramétricos do ferro
 - `estructo/desenho/tipos_ferro.py` (novo, sem Qt): `reto` e `generico` (ganchos de 90°, 135° e 180° nas pontas da
   barra aberta, para um lado), `estribo_generico` (polígono do eixo em qualquer sentido, fecho num vértice escolhido,

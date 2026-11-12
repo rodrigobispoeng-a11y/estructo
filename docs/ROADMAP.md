@@ -418,7 +418,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.3a Geometria da barra: pino mínimo (NBR 6118 9.4.2.3 e 9.4.6.1), raio no eixo, comprimento por convenção
     (eixo, medidas externas, simples), massa (NBR 7480) e conferência de pino e trechos curtos (D-139)
   - [x] P.3b Tipos paramétricos: reto, genérico, estribo retangular e genérico, grampo, ganchos nas pontas (D-140)
-  - [ ] P.3c Faixas de distribuição associadas (quantidade pelo espaçamento), corrido e variável
+  - [x] P.3c Faixas de distribuição associadas (quantidade pelo espaçamento), corrido e variável (D-141); a ligação
+    da faixa ao ferro desenhado vem com a P.3d
   - [ ] P.3d Inserir e editar o ferro no editor (janela e grips), com comando de domínio e desfazer
   - [ ] P.3e Transformar linha em ferro
   - [ ] P.3f Renumerar com prévia

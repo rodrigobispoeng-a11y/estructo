@@ -8,6 +8,23 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-94 — Laje sobre pilar sem viga com o G11 desligado; G13 e G14 (hipótese adotada, 12/11/2026, K.3d2)
+
+- Data: 12/11/2026. Item: K.3d2. Código: `estructo/analitico/grelha.py` (`dentro_do_pilar`), critérios
+  `grelha_apoio_laje_pilar_independente` (G11), `grelha_plastifica_lajes_pilar` (G13) e `grelha_barras_rigidas_pilar`
+  (G14), padrão 1 nos três (TQS V22).
+- Pergunta: o mapa de calibração dá os padrões, mas não diz o que a grelha do TQS monta com o G11 desligado, nem como
+  G13 e G14 se combinam no mesmo trecho.
+- Hipótese adotada (a conferir no CT-C4 e no CT-C5): com o G11 desligado, a barra de laje que chega à face do pilar
+  continua até um nó comum no centroide do pilar, apoio simples em Z, sem mola (o mesmo nó do G7 desligado das vigas).
+  O trecho da face ao centroide é elo rígido quando o G14 está ligado; sem o G14, é barra de laje com a flexão
+  dividida por `grelha_divisor_plastificacao` (G13 ligado) ou integral (G13 desligado). Com o G11 ligado (padrão) nada
+  muda: cada barra tem a sua mola na face e G13/G14 não entram.
+- Também a conferir: com o G7 ligado e o G11 desligado no mesmo pilar, ficam dois nós no centroide sem ligação entre si
+  (o da mola G7 da viga e o apoio simples da laje). Sem o G14, a barra dentro do pilar é barra de laje com largura e
+  recebe carga sobre a área do pilar (a resultante se mantém pela correção da D-59, como nos tocos G12).
+- Estado: aberta até o caso comparativo.
+
 ## D-93 — Importar pasta de detalhes e áreas cheias do DXF (hipóteses adotadas, 12/11/2026, J.20d)
 
 - Importar pasta: cada DXF vira um detalhe com o nome do arquivo; a subpasta de 1º nível dá a categoria (sem o prefixo

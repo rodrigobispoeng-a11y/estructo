@@ -28,7 +28,9 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "portico_diafragma_mestre_escravo",   # K.2d
                                           "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
                                           "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol",  # K.3
-                                          "grelha_plastifica_lajes_vigas", "grelha_divisor_plastificacao"]   # K.3b
+                                          "grelha_plastifica_lajes_vigas", "grelha_divisor_plastificacao",   # K.3b
+                                          "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
+                                          "grelha_barras_rigidas_pilar"]   # K.3d2
     assert cr.da_categoria("Plotagem") == []
     with pytest.raises(ValueError):
         cr.da_categoria("Escadas inexistentes")

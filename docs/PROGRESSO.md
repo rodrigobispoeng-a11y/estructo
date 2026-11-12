@@ -6,6 +6,34 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — S.2a: núcleo do solver linear
+
+- `estructo/analitico/solver/nucleo.py` (sem Qt; numpy e scipy): elemento de pórtico espacial de 12 GL (MGZ, cap. 4),
+  eixos pela regra do ADR-0009 (v_ref = referência do z local), offsets rígidos (u_ponta = u_nó + θ × o), liberações
+  por condensação estática com recuperação dos GL liberados, carga distribuída uniforme global pelas forças de
+  engastamento perfeito, apoios, molas por GL, GL inativos (grelha), Cholesky em banda após RCM e SuperLU,
+  `Mecanismo` para sistema singular (diagonal nula, Cholesky que falha ou resíduo alto).
+- Testes: `tests/test_solver_nucleo.py` (10, oráculos à mão): balanço (axial, dois planos, torção), carga distribuída,
+  biengastada, engastada-apoiada por liberação (com a rotação liberada), offset na ponta, carga excêntrica por offset
+  (torção), elemento girado (CT-02), mola e GL inativos, mecanismo, banda × SuperLU com equilíbrio global.
+- Ainda não lê o `AnalysisSnapshot` (S.2b): materiais, modificadores, molas G7/G11, diafragma e a troca do v_ref do
+  pilar no gerador.
+- Revisor, rodada 1: REPROVADO (mecanismo escondido: barras colineares giradas com RY e RZ liberados no nó do meio
+  passavam no Cholesky por arredondamento). Corrigido: pivô do fator contra a diagonal original (Cholesky em banda
+  e U da SuperLU); abaixo de `PIVO_RELATIVO` = 1e-10 é mecanismo (hipótese do S.2a; conferido sem falso positivo num
+  pórtico de 1.859 nós com um em cada sete elementos 10⁶ vezes mais rígido). Também: `metodo` inválido, carga em GL
+  inativo e mola em GL preso viram erro (ADR-0009, seção C); limite da banda por memória (2 GB) no lugar de 6000 GL;
+  testes da liberação em RZ e na ponta i, da carga distribuída com offset e do mecanismo girado (14 no total).
+- Revisor, rodada 2: REPROVADO (pivô da SuperLU comparado com a diagonal de outro GL: a coluna k do fator é a
+  original argsort(perm_c)[k], e a `splu` trocava linhas). Corrigido: `splu` com pivô na diagonal e modo simétrico,
+  comparação com `diag[argsort(perm_c)]`, teste `test_pivos_da_superlu_na_coluna_certa` (U_kk ≤ a_kk num pórtico de
+  permutação não trivial); método inválido validado no início de `resolver`. Limite registrado: contraste de rigidez
+  acima de cerca de 10⁸ entre barras do mesmo nó dá falso mecanismo (10⁸ passa, 10⁹ não); conferir com o elo rígido
+  do S.2b. `MEMORIA_BANDA` (2 GB) conta só a matriz em banda; o pico da fatoração é cerca do dobro.
+- Revisor, rodada 3: APROVADO. Lista para depois: sinais dos momentos (hoje com abs) e reações no teste da grelha.
+- Hipótese registrada (D-182): a carga distribuída da barra vale só no trecho deformável (o contrato K.4b2 já a
+  define assim); a parte sobre o trecho rígido do offset não entra.
+
 ## 12/11/2026 — S.1 aceito: ADR-0009 aprovado
 
 - O Eng. Rodrigo aprovou o ADR-0009 "como proposto" em 12/11/2026 11h42 (cartão de decisão), com a regra do v_ref

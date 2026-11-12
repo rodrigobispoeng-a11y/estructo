@@ -348,8 +348,12 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 
 - [x] S.1 [validação] ADR-0009 backend do solver (aprovado pelo Eng. Rodrigo em 12/11/2026 11h42: elemento e montagem próprios, scipy BSD
   para a solução, PyNite MIT só nos testes; protótipo em `tools/ensaio_solver`; D-181)
-- [ ] S.2 Kernel de produção em `estructo/analitico/solver/` (elemento, offsets, liberações, molas, capacidades) com
-  os CT-01 a CT-04, depois do aceite do S.1
+- [x] S.2a Núcleo do solver em `estructo/analitico/solver/` (elemento de 12 GL, regra do v_ref do ADR-0009, offsets
+  rígidos, liberações por condensação, carga distribuída, apoios, molas por GL, GL inativos, Cholesky em banda com
+  RCM e SuperLU, mecanismo como erro) com os casos de barra do CT-01 e CT-02
+- [ ] S.2b Leitura do `AnalysisSnapshot` (materiais pela NBR 6118 8.2.8, modificadores, molas G7/G11, diafragma,
+  tabela de capacidades que bloqueia o que falta) e troca do v_ref do pilar no gerador (`portico.py`, quando liberado)
+- [ ] S.2c CT-03 e CT-04 (pórticos, diafragma, liberações, apoio elástico) e PyNite (MIT) como segundo cálculo
 - [ ] S.3 Grelha resolvida e transferência das reações ao pórtico (ANA-02); primeira comparação com o TQS (K.7c)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)

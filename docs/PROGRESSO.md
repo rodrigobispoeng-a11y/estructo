@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.3d2, laje sobre pilar: G11 desligado, G13 e G14
+
+- `grelha.py`: com `grelha_apoio_laje_pilar_independente` = 0, a laje que chega à face do pilar sem viga vai ao nó do
+  centroide (apoio simples) por elo rígido (G14) ou barra plastificada (G13, divisor de plastificação). Três critérios
+  novos no catálogo (Modelo de grelha; Central: Análise e Lajes). Hipótese em DUVIDAS D-94.
+- Testes: `tests/test_grelha_pilar_na_laje.py` (7, oráculos à mão); listas do catálogo nos testes da Central (+3).
+- Pendências do K.3d: G10, nervuradas e treliçadas (decisão de 12/11: catálogo de formas, como o TQS), rebaixo fora do
+  plano, folga de 2 cm como critério, transferência grelha → pórtico (G04).
 ## 12/11/2026 — K.5c, volumetria no pórtico e nomes nas barras
 
 - Pedidos do Eng. Rodrigo de 12/11/2026 00h07 e 00h08. Na janela do modelo analítico, o pórtico abre com o sólido

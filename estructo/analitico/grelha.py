@@ -16,7 +16,9 @@ depois do pórtico) e do mapa de calibração (G1, G2, G4, G5, G7 a G9, G11):
 - G12 (D-55): a barra de laje que chega a uma viga ganha nó na face; o trecho da face ao eixo tem as inércias à flexão
   divididas por `grelha_divisor_plastificacao` (motivo "malha_x_plastificada");
 - K.3c (D-56): trecho sem laje de nenhum lado não vira barra; G11 com divisor em Z; laje rebaixada avisa (K3-REBAIXO).
-Pendentes (K.3d), declarados como aviso no snapshot: G10, G13, G14, rebaixo fora do plano, folga de 2 cm, transferência ao
+- K.3d2 (D-94): G11 desligado leva a laje ao centroide do pilar (nó comum, apoio simples), por elo rígido (G14) ou barra
+  plastificada (G13).
+Pendentes (K.3d), declarados como aviso no snapshot: G10, rebaixo fora do plano, folga de 2 cm, transferência ao
 pórtico, seção T, lajes nervuradas e treliçadas. Cargas nas barras: `analitico.cargas` (K.4b2, D-59).
 """
 from __future__ import annotations
@@ -46,7 +48,8 @@ FOLGA = 0.02            # m: além da meia largura da viga, a ponta da barra de 
 CONJUNTO = "grelha"
 _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
-              "grelha_divisor_plastificacao")
+              "grelha_divisor_plastificacao", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
+              "grelha_barras_rigidas_pilar")
 
 
 class _Gerador:
@@ -68,6 +71,7 @@ class _Gerador:
         self.par["planta"] = ct.Parametro("planta", (pavimento_id, ocorrencia), "grelha da ocorrência")
         self.e = self.p("grelha_espacamento_macica")
         self.independente = self.p("grelha_apoio_elastico_independente") >= 0.5
+        self.g11 = self.p("grelha_apoio_laje_pilar_independente") >= 0.5
         self.nos: dict[str, dict] = {}
         self.barras: list[ct.BarraAnalitica] = []
         self.secoes: dict[str, ct.SecaoAnalitica] = {}
@@ -331,6 +335,34 @@ class _Gerador:
                                             f"malha_{direcao}_plastificada")
                 self.barra("grelha_laje", no_ext, no_face, self.secao(largura, r.espessura), self.material, [origem], fj,
                            largura=largura, fi=fi)
+        for apoio, no_face, largura in ((apoio_a, nos[0], larguras[0]), (apoio_b, nos[-1], larguras[-1])):
+            if apoio == "pilar" and not self.g11:
+                self.dentro_do_pilar(laje, r, no_face, direcao, largura, fj)
+
+    def dentro_do_pilar(self, laje, r, no_face, direcao, largura, fj) -> None:
+        """K.3d2 (D-94), G11 desligado: a barra de laje que chega à face do pilar continua até um nó comum no centroide,
+        apoio simples em Z (como o G7 desligado das vigas). O trecho da face ao centroide é elo rígido (G14) ou, sem
+        ele, barra de laje com a flexão dividida pelo divisor de plastificação (G13) ou integral."""
+        pilar, c = self._face_pilar[no_face]
+        origem_apoio = ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, self.k, 1, "apoio_laje_grelha")
+        centro = self.no(c[0], c[1], origem_apoio, apoio=f"pilar|{pilar.id}")
+        if ct.id_curto("V", centro) not in self.vinculos:       # o G7 desligado das vigas pode já ter posto o apoio
+            self.vinculo(centro, origem_apoio, None)
+        if (no_face, centro) in self._trechos_no_pilar:          # duas linhas no mesmo ponto (canto): um trecho só
+            return
+        self._trechos_no_pilar.add((no_face, centro))
+        if self.p("grelha_barras_rigidas_pilar") >= 0.5:
+            origem = (ct.OrigemAnalitica(laje.id, laje.revisao, "trecho_rigido", None, self.k, 1,
+                                         f"malha_{direcao}_pilar"),)
+            ident = ct.id_curto("B", "elo_rigido", no_face, centro)
+            self.barras.append(ct.BarraAnalitica(ident, "elo_rigido", no_face, centro, (0.0, 0.0, 1.0), "", "",
+                                                 self.p("P17_formulacao"), LIVRE, LIVRE, None, None, None, None,
+                                                 (), "", origem))
+            return
+        fi = 1.0 / self.p("grelha_divisor_plastificacao") if self.p("grelha_plastifica_lajes_pilar") >= 0.5 else 1.0
+        origem = ct.OrigemAnalitica(laje.id, laje.revisao, "barra", None, self.k, 1, f"malha_{direcao}_pilar")
+        self.barra("grelha_laje", no_face, centro, self.secao(largura, r.espessura), self.material, [origem], fj,
+                   largura=largura, fi=fi)
 
     def ponta(self, laje, p0, d, t, sentido, origem_no):
         """Ponta da linha de laje: prolonga até o eixo da viga (nó da viga), apoia no pilar (G11) ou fica livre.
@@ -359,15 +391,20 @@ class _Gerador:
             self.estacoes[v.id].append((s, "laje", False))
             zona = self.zona(v.id, s)
             return corte, (zona if zona is not None else self.no(x, y, origem_no)), "viga"
-        no = self.apoio_no_pilar(laje, q)
+        no = self.apoio_no_pilar(laje, q, origem_no)
         if no is not None:
             return t, no, "pilar"
         return t, self.no(q[0], q[1], origem_no), "livre"
 
-    def apoio_no_pilar(self, laje, q) -> str | None:
-        """Nó de apoio G11 da laje no ponto q da face (ou do contorno) de um pilar; None se q não está num pilar."""
-        for pilar, poli, _c in self.pilares:
+    def apoio_no_pilar(self, laje, q, origem_no) -> str | None:
+        """Nó de apoio G11 da laje no ponto q da face (ou do contorno) de um pilar; None se q não está num pilar. Com o
+        G11 desligado (D-94), o nó comum da laje na face, que `dentro_do_pilar` liga ao centroide."""
+        for pilar, poli, c in self.pilares:
             if _distancia_poligono(q, poli) <= 1e-6:
+                if not self.g11:
+                    no = self.no(q[0], q[1], origem_no)
+                    self._face_pilar[no] = (pilar, c)
+                    return no
                 origem = ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, self.k, 1, "apoio_laje_grelha")
                 no = self.no(q[0], q[1], origem, apoio=f"{laje.id}|{pilar.id}|{ct.arred(q[0])}|{ct.arred(q[1])}")
                 self._apoios_g11[(laje.id, ct.arred(q[0]), ct.arred(q[1]))] = no
@@ -512,6 +549,8 @@ class _Gerador:
         self.encontros()
         self.nascimentos_nas_vigas()
         self._apoios_g11: dict = {}
+        self._face_pilar: dict = {}
+        self._trechos_no_pilar: set = set()
         self.lajes()
         self.unir_nos_nos_apoios_g11()
         self.barras_das_vigas()
@@ -524,9 +563,9 @@ class _Gerador:
                            "recebe carga dela)", pilar.id)
         self.aviso("K3-PARAMETRO", "origem e ângulo da malha (G5) no padrão (0, 0, 0); torção das barras de laje pela "
                    "seção retangular dividida por G1 (base a conferir no CT-C3); molas G7 e G11 com rigidez no G04; "
-                   "plastificação G12 no trecho sobre a viga, do eixo à face (D-55, a conferir no CT-C4); ainda não "
-                   "aplicados: engaste parcial (G10), plastificação no pilar (G13), barras rígidas no pilar (G14) e "
-                   "seção T das vigas")
+                   "plastificação G12 no trecho sobre a viga, do eixo à face (D-55, a conferir no CT-C4); laje sobre pilar "
+                   "sem viga com G11 desligado: nó no centroide, elo rígido G14 ou plastificação G13 (D-94, a conferir "
+                   "no CT-C4 e no CT-C5); ainda não aplicados: engaste parcial (G10) e seção T das vigas")
         if getattr(self.ed, "juntas", None) or len(getattr(self.ed, "corpos", ()) or ()) > 1:
             self.aviso("K3-CORPOS", "corpos e juntas dentro do edifício não separam a grelha: lance cada corpo como "
                        "um edifício do projeto (D-82)")

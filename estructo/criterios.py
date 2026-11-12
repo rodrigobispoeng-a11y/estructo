@@ -141,6 +141,20 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 40.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (TQS: divisor 40 de GREPLA, G12)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # K.3d2 (D-94): laje sobre pilar sem viga (G11, G13 e G14 do mapa de calibração, padrões do TQS V22)
+    DefinicaoCriterio("grelha_apoio_laje_pilar_independente",
+                      "Grelha: cada barra de laje que chega ao pilar apoia numa mola própria (1 sim; 0 nó comum no "
+                      "centroide do pilar)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (TQS: GRE_IEILJP = 1, G11)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_plastifica_lajes_pilar",
+                      "Grelha: plastificar as barras de laje dentro do pilar sem barras rígidas (1 = sim)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (TQS: LAJEPLAN.DAT, pilar no meio da laje, G13)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_barras_rigidas_pilar", "Grelha: barras rígidas da laje dentro do pilar (1 = cria)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (TQS: LAJEPLAN.DAT, G14)", ("escritório", "edifício", "pavimento"), _GRELHA),
 )
 POR_CHAVE = {d.chave: d for d in CATALOGO}
 
@@ -176,6 +190,9 @@ _ELEMENTOS = {
     "grelha_lepmol": ("Análise",),
     "grelha_plastifica_lajes_vigas": ("Análise", "Lajes"),
     "grelha_divisor_plastificacao": ("Análise", "Lajes"),
+    "grelha_apoio_laje_pilar_independente": ("Análise", "Lajes"),
+    "grelha_plastifica_lajes_pilar": ("Análise", "Lajes"),
+    "grelha_barras_rigidas_pilar": ("Análise", "Lajes"),
     "formas_viga_viga_distancia_maxima": ("Formas", "Vigas"),   # J.15o
 }
 CATALOGO = tuple(DefinicaoCriterio(**{**d.__dict__, "elementos": _ELEMENTOS.get(d.chave, ("Gerais",))})

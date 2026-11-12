@@ -32,8 +32,8 @@ e 3D. Nenhum app da família dimensiona pilar (só a seção circular de estaca 
 
 ### C. Método geral
 1. **Elemento de barra próprio, não linear físico (seção do B1) e geométrico (corrotacional 3D), com Newton-Raphson e
-   comprimento de arco (escolhida)**: numpy e scipy; validado por Euler, pilar-padrão senoidal e os exemplos de método
-   geral do Kimura. Mesmas regras de convergência do PLANEJAMENTO 6.6.
+   comprimento de arco (escolhida)**: numpy e scipy; validado por Euler, viga-coluna elástica, pilar-padrão senoidal e ensaios
+   publicados (exemplos de apostila só como comparação, D-235). Mesmas regras de convergência do PLANEJAMENTO 6.6.
 2. Elemento de forças (force-based) com integração ao longo da barra: menos elementos por lance, mas mais complexo de
    validar; reavaliar se o tempo do U.7 passar da meta.
 3. OpenSees: licença própria com restrições; só referência de literatura, como no ADR-0009.
@@ -62,7 +62,8 @@ e 3D. Nenhum app da família dimensiona pilar (só a seção circular de estaca 
 - Inventário na seção 1 da proposta: FundaCalc `armadura.py`, SapataCalc (arranque), Nokkentved (`Convencao`),
   modelo `Pilar` do Estructo, perfil de pilares do TQS V22 (`SUPORTE\NORMAS`), NBR 6118:2023 com a Emenda 1:2026
   (15.8.1 λ ≤ 200, Figura 15.3, 15.7.3, 17.2.4.1).
-- Kimura (2021): 28 exemplos resolvidos, inclusive modelo com malha de pilar-parede; base dos oráculos.
+- Kimura (2021): 28 exemplos resolvidos, inclusive modelo com malha de pilar-parede; comparação informativa, não
+  oráculo (D-235).
 - Kernel linear (ADR-0009) no `main`; VTK no `main`.
 
 ## Restrições

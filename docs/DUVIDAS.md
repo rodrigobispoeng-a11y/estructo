@@ -1059,6 +1059,18 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   segundo ponto, o começo do traço sob o texto; a chamada sai da borda do círculo até ele, e o traço vai para o lado
   em que o texto foi. Largar o texto sobre o símbolo tira a chamada.
 
+## D-87 — Salvamento automático incremental (hipóteses adotadas, 12/11/2026 00h10, J.23)
+
+- Versões no estilo do Revit: antes de cada gravação automática o arquivo anterior é copiado para `Obra.0001.estr`,
+  `Obra.0002.estr`... na mesma pasta (número sempre crescente) e só as N mais novas ficam (padrão 5; opções 1, 3, 5,
+  10, 20).
+- Padrão ligado, a cada 10 min (opções 1, 2, 5, 10, 15, 30, 60 min), em Configurações › Geral.
+- Projeto sem arquivo (nunca salvo) não é gravado sozinho: não há onde gravar sem perguntar. A recuperação de
+  sessão continua cobrindo esse caso.
+- Não grava no meio de um comando (lançamento em curso); tenta de novo no próximo intervalo. Sem alterações, não grava.
+- Ao fechar o modelador com alterações: caixa com Salvar, Fechar sem salvar e Cancelar (o pedido citou salvar ou
+  cancelar; o "Fechar sem salvar" é hipótese, para não obrigar a gravar um teste).
+
 ## D-86 — Primeiro número dos títulos e renumerar a seleção (hipóteses adotadas, 11/11/2026 23h20, J.26)
 
 - Pedido (22h42): o padrão de títulos ganha o "Primeiro nº" (1 a 99999; padrão 1). Renumerar e o próximo título

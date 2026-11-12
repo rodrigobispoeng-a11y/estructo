@@ -296,7 +296,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   perpendicular à outra face nas três direções ortogonais ou ponto qualquer
 - [x] J.22 Desfazer por pavimento (pedido de 11/11/2026 22h31): nas abas de modelagem, Desfazer só desfaz as ações feitas
   no pavimento ativo; ao voltar a outro pavimento, Desfazer retoma a pilha daquele pavimento
-- [ ] J.23 Salvamento automático incremental (pedido de 11/11/2026 22h32): salvar sozinho a cada intervalo definido nas
+- [x] J.23 Salvamento automático incremental (pedido de 11/11/2026 22h32): salvar sozinho a cada intervalo definido nas
   configurações gerais do programa; ao sair do modelador com alterações, caixa pedindo para salvar ou cancelar (22h33)
 - [ ] J.24 Mais funções na barra flutuante do 3D (pedido de 11/11/2026 22h35): as mais usadas (enquadrar, isolar, ocultar,
   mostrar tudo, transparência, vistas superior e isométrica, estilo de visualização); a barra se expande ao passar o

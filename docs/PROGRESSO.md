@@ -6,6 +6,31 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.5 DXF do editor: exportar por níveis e reabrir com os ferros
+
+- `estructo/desenho/dxf_documento.py`:
+  - `exportar(doc, caminho, unidade="cm", tabelas=None)`: uma camada por nível (tabela de conversão do tipo ou
+    `N007-Ferros`, cor = número), primitivas, ferros pela representação da P.3d2 e tabelas da P.3g2 com textos no
+    estilo Romans (romans.shx, âncora no meio da base), Texto e Nota (TEXT), cotas linear e alinhada (DIMENSION),
+    Hachura (HATCH); as outras anotações como POINT. Cada entidade leva o id em XDATA "ESTRUCTO"; o JSON de cada
+    objeto vai num XRECORD do dicionário "ESTRUCTO_OBJETOS" e o cabeçalho (tipo, nome, escala, níveis, unidade,
+    ordem) num XRECORD do dicionário raiz.
+  - `abrir(origem)`: o que tem XDATA volta igual (`para_dict` idêntico no teste de ida e volta); o resto entra pelo
+    importador da J.20b nas coordenadas do arquivo (`importar(..., entidades=, no_canto=False)`), num nível por
+    camada (o de mesmo nome ou um novo). DXF de fora inteiro abre como desenho simples. D-148.
+- Telas: botão "Exportar DXF…" no editor de detalhe; "Importar DXF…" da janela Detalhes típicos reabre o DXF do
+  editor com os ferros e a escala dele (id novo).
+- Testes: `tests/test_dxf_documento.py` (17) e um no editor (exportar e reabrir na biblioteca). Captura:
+  `docs/capturas/P5-exportar-dxf.png`.
+- Revisão aprovada; o primeiro menor foi tratado logo: o JSON dos objetos saiu do XDATA (limite de cerca de 16 KB por
+  entidade no AutoCAD) para um XRECORD por id no dicionário "ESTRUCTO_OBJETOS"; a entidade leva só o id e o cabeçalho
+  traz a ordem. Com isso, apagar no CAD o desenho de um objeto não o perde, e registro ausente ou ilegível entra no
+  relatório. Nomes da tabela de conversão passam pelo filtro de caracteres.
+- Lista: reabrir não conhece a tabela de conversão (desenho de CAD numa camada convertida cria nível novo); Texto e
+  Nota sem o estilo da fonte deles; Nota de várias linhas vira uma linha (MTEXT resolveria).
+- Pendente para conferir no Windows: abrir o DXF no AutoCAD/TQS com romans.shx e ver as cotas (dimstyle padrão).
+- Próximo: P.4 [validação] (3D e colisões) ou P.6, conforme a ordem combinada.
+
 ## 12/11/2026 — Q.1 (primeira leitura), Q.2a, Q.3a e Q.3b: contrato do bloco e reações do bloco rígido
 - Q.0: o Eng. Rodrigo escolheu "Bloco rígido completo primeiro" (08h38). ADR-0010 segue Proposto; D-200 a D-211 abertas,
   menos a D-209: quatro pranchas de blocos do escritório recebidas (08h40), guardadas em `privado/REF-BLOCOS/` (obra

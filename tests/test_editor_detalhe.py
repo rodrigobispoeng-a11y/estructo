@@ -283,3 +283,23 @@ def test_conferencia_continua_lista_e_seleciona(qtbot, tmp_path):
     assert "1" in ed.titulo_conferencia.text()
     ed.vista.desfazer()                                  # some o segundo ferro: some o aviso
     assert ed.conferencia.count() == 0
+
+
+def test_exportar_dxf_e_reabrir_na_biblioteca_com_os_ferros(qtbot, tmp_path):
+    # P.5: o editor grava o DXF; a janela Detalhes típicos reabre esse DXF com os ferros (não como desenho simples)
+    j, ed = _editor(qtbot, tmp_path)
+    assert ed.usar("Ferro reto")
+    ed.vista.clicar_ponto((10.0, 0.0))
+    ed.vista.clicar_ponto((11.0, 0.0))
+    destino = tmp_path / "gancho.dxf"
+    ed.perguntar_destino_dxf = lambda: str(destino)
+    assert ed.exportar_dxf() and destino.exists() and "Gravados" in ed.mensagem.text()
+    antes = len(j.biblioteca.detalhes)
+    j.perguntar_arquivo_dxf = lambda: str(destino)
+    j.perguntar_texto = lambda titulo, atual="": "Gancho reaberto"
+    j.nome.setText("Gancho reaberto")
+    assert j.importar_dxf()
+    assert len(j.biblioteca.detalhes) == antes + 1
+    novo = next(d for d in j.biblioteca.detalhes if d.nome == "Gancho reaberto")
+    assert len(novo.ferros) == 1 and novo.ferros[0].pontos == [(10.0, 0.0), (11.0, 0.0)]
+    assert novo.escala == ed.vista.doc.escala

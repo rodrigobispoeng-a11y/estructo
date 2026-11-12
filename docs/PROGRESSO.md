@@ -6,6 +6,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.1d2 Grips e linhas temporárias no núcleo 2D
+- `estructo_ui/desenho2d/grips.py`: `GRIP_PX`, a folga do clique (GRIP_PX/2 + 2 px), `criar_grips`, `no_grip_item`,
+  `indice_do_grip` (sobrepostos: o mais perto no modelo), `grip_sob_cursor` e `brilhar_grip` (pedido de 11/11/2026
+  19h34). A planta continua dona dos grips de título, dimensão, corte e vértice e do que cada um move.
+- `estructo_ui/desenho2d/temporarias.py`: estado das linhas e formas temporárias, `referencias_temporarias`,
+  desenho, `adicionar_forma_temporaria` e `limpar_linhas_temporarias` com ganchos (a planta larga a linha escolhida e
+  o grip pendente e redesenha os grips de vértice). A vista base passa a limpar as temporárias no zoom e no Enquadrar
+  sem depender da aplicação; a cor "marcador" entrou na paleta de apoio do núcleo (a mesma da planta).
+- P.1d2 sem mudança de comportamento na planta; a vista do documento ficou para a P.1d3.
+- Teste `test_nucleo_grips_temporarias.py` (oráculos à mão: folga de 6,5 px, grips a 2 px na tela a 100 px/m,
+  brilho e volta, snaps da linha temporária e do círculo, limpeza no Enquadrar).
+- Revisão aprovada sem correções.
+- Próximo: P.1d3.
+
 ## 12/11/2026 — P.1d1 Comandos do documento de desenho
 - `estructo/desenho/comandos_documento.py` (sem Qt): planejadores criar, apagar, mover, copiar, espelhar (com ou sem
   apagar os originais), rodar, escalar, estender (stretch pela caixa), mover vértice e trocar de nível. Cada um

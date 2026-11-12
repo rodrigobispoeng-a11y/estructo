@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, 
 
 from estructo import planta as pl
 from estructo_ui.desenho2d import captura as cap
+from estructo_ui.desenho2d import grips as gr
 from estructo_ui.desenho2d import selecao as sel
 from estructo_ui.desenho2d.vista import ESCALA_MAX, ESCALA_MIN, CanvasDesenho2D, VistaDesenho2D  # noqa: F401
 from estructo import unidades as un
@@ -101,7 +102,7 @@ RAIO_SNAP_PX = cap.RAIO_SNAP_PX
 RAIO_IMA_PX = 14                               # px: captura magnética da viga no pilar (PLA-46)
 RAIO_CANTO_PX = 8                              # px: o botão direito a até isso de um canto do pilar oferece o Ponto fixo
 TIPOS_COM_GRIP = ("Pilar", "Viga", "Laje")     # PLA-37: títulos que se movem pelo grip (fundações quando existirem)
-GRIP_PX = 9                                    # lado do grip do título da viga (px de tela)
+GRIP_PX = gr.GRIP_PX                           # lado do grip do título da viga (px de tela)
 MARCADOR_CONSISTENCIA_PX = 18                  # J.6: diâmetro do marcador da consistência (px de tela)
 MARGEM_CENA = 1.0e5          # m em volta do desenho: no zoom mínimo a cena ainda é maior que qualquer monitor
 Z = {"Laje": 0, "Abertura": 1, "Bordo": 1.5, "Viga": 2, "Pilar": 3}
@@ -496,6 +497,7 @@ class _Canvas(CanvasDesenho2D):
 class VistaPlanta(VistaDesenho2D):
     # estilos do desenho da planta do projeto aberto (a janela principal atualiza, como o Vista3D.estilo_projeto)
     estilo_projeto: EstiloPlanta = EstiloPlanta()
+    z_temporarias = Z_MARCADOR - 1           # linhas temporárias logo abaixo dos marcadores (núcleo, P.1d2)
     """Planta de lançamento de um pavimento, com os vizinhos esmaecidos."""
     elementoClicado = Signal(str, bool)       # ID do elemento ("" = vazio) e se foi Ctrl + clique
     cursorMudou = Signal(str)                 # coordenadas, snap e distância, para a barra de estado
@@ -797,12 +799,9 @@ class VistaPlanta(VistaDesenho2D):
         self.referencia: tuple[float, float] | None = None
         # pedido de 09/11/2026 22h35/22h36: linhas de construção do comando Linha (L); somem no zoom ou quando outro
         # comando termina; não vão para o modelo, mas dão snap enquanto aparecem
-        self.linhas_temporarias: list[tuple[tuple[float, float], tuple[float, float]]] = []
-        self.curvas_temporarias: list[tuple[tuple[float, float], tuple[float, float]]] = []   # J.3g: sem snap nas pontas
-        # J.3g (aba Desenho): pontos notáveis das formas temporárias (centro, quadrantes) para os snaps, os cliques da
-        # forma em andamento e o número de lados do polígono
-        self.pontos_temporarios: list[tuple[float, float]] = []
-        self.formas_temporarias = sn.Referencias()          # J.19: círculos, centros, quadrantes e polígonos das formas
+        # J.3g (aba Desenho): pontos notáveis das formas temporárias (centro, quadrantes) para os snaps (no núcleo,
+        # P.1d2), os cliques da forma em andamento e o número de lados do polígono
+        self._iniciar_temporarias()
         self.cliques_forma: list[tuple[float, float]] = []
         self.lados_poligono = 6
         self.previa_texto.setZValue(Z_MARCADOR)
@@ -2198,43 +2197,22 @@ class VistaPlanta(VistaDesenho2D):
         return ident, [tuple(p) for p in contorno_do_pilar(pilar, lance)]
 
     def _mostrar_grips_vertice(self) -> None:
-        for g in self.grips_vertice:
-            if g.scene() is not None:
-                self.cena.removeItem(g)
+        gr.remover_itens(self.cena, self.grips_vertice)
         self.grips_vertice = []
         alvo = self.vertices_do_grip()
         if alvo is None:
             return
-        caneta = QPen(QColor(CORES.selecao_vista), 1.2)
-        caneta.setCosmetic(True)
-        lado = GRIP_PX - 2                                # menor que o grip do título, para não confundir
-        for k, (x, y) in enumerate(alvo[1]):
-            g = QGraphicsRectItem(-lado / 2, -lado / 2, lado, lado)
-            g.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
-            g.setZValue(Z_MARCADOR)
-            g.setData(1, "grip")
-            g.setData(2, k)
-            g.setPen(caneta)
-            g.setBrush(QColor(CORES.selecao_vista))
-            g.setPos(x, y)
-            self.cena.addItem(g)
-            self.grips_vertice.append(g)
+        self.grips_vertice = self.criar_grips(alvo[1], CORES.selecao_vista, z=Z_MARCADOR)
 
     def pegar_vertice(self, pos) -> bool:
         """Clique num grip de vértice: começa a arrastar o vértice (com os snaps)."""
         alvo = self.vertices_do_grip()
         if alvo is None:
             return False
-        folga = GRIP_PX / 2 + 2
-        perto = []                     # grips vizinhos podem se sobrepor na tela: vale o mais perto no modelo
-        m = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
-        for g in self.grips_vertice:
-            p = self.canvas.mapFromScene(g.pos())
-            if abs(pos.x() - p.x()) <= folga and abs(pos.y() - p.y()) <= folga:
-                perto.append((math.hypot(m[0] - g.pos().x(), m[1] - g.pos().y()), int(g.data(2))))
-        if not perto:
+        k = self.indice_do_grip(pos, self.grips_vertice)   # sobrepostos na tela: vale o mais perto no modelo
+        if k is None:
             return False
-        self._arrasto_vertice = (alvo[0], min(perto)[1], alvo[1])
+        self._arrasto_vertice = (alvo[0], k, alvo[1])
         return True
 
     def arrastar_vertice(self, pos) -> None:
@@ -2384,8 +2362,6 @@ class VistaPlanta(VistaDesenho2D):
             return
         self._aplicar_grip(ident, k, vertices, ponto)
 
-    _grip_brilhando = None
-
     def _grips_visiveis(self) -> list:
         grips = [*getattr(self, "grips_vertice", ()), *getattr(self, "grips_corte", ())]
         grips += [g for g in (getattr(self, "grip", None), getattr(self, "grip_dim", None)) if g is not None]
@@ -2394,26 +2370,7 @@ class VistaPlanta(VistaDesenho2D):
     def _brilho_dos_grips(self, pos) -> None:
         """Pedido de 11/11/2026 19h34: no elemento selecionado, o grip sob o mouse brilha (maior e claro): é o que o
         clique vai pegar."""
-        alvo = None
-        if self.comando is None:
-            folga, melhor = GRIP_PX / 2 + 2, math.inf
-            for g in self._grips_visiveis():
-                p = self.canvas.mapFromScene(g.scenePos())
-                d = max(abs(pos.x() - p.x()), abs(pos.y() - p.y()))
-                if d <= folga and d < melhor:
-                    alvo, melhor = g, d
-        anterior = self._grip_brilhando
-        if anterior is alvo:
-            return
-        import shiboken6
-        if anterior is not None and shiboken6.isValid(anterior) and anterior.scene() is not None:
-            anterior.setScale(1.0)
-            anterior.setBrush(anterior.data(9) if anterior.data(9) is not None else anterior.brush())
-        self._grip_brilhando = alvo
-        if alvo is not None:
-            alvo.setData(9, alvo.brush())
-            alvo.setScale(1.5)
-            alvo.setBrush(QColor("#FFFFFF"))
+        self.brilhar_grip(self.grip_sob_cursor(pos, self._grips_visiveis()) if self.comando is None else None)
 
     def largar_grip_pendente(self) -> None:
         """Larga o grip do clique-clique (e a prévia dele)."""
@@ -2492,11 +2449,7 @@ class VistaPlanta(VistaDesenho2D):
         return dim.mapToScene(QPointF(r.left() - r.height() / 2, r.center().y()))   # à esquerda, sem cobrir o texto
 
     def _no_grip(self, grip, pos) -> bool:
-        if not grip.isVisible():
-            return False
-        p = self.canvas.mapFromScene(grip.pos())
-        folga = GRIP_PX / 2 + 2
-        return abs(pos.x() - p.x()) <= folga and abs(pos.y() - p.y()) <= folga
+        return self.no_grip_item(grip, pos)
 
     def no_grip(self, pos) -> bool:
         return self._no_grip(self.grip, pos)
@@ -4446,12 +4399,7 @@ class VistaPlanta(VistaDesenho2D):
         if eixos:
             base = sn.somar(base, sn.referencias([p for seg in eixos for p in seg], eixos))
         base = sn.somar(base, self._referencias_dos_desenhos())
-        if not self.linhas_temporarias and not self.pontos_temporarios and not self.curvas_temporarias:
-            return base
-        pontos = [p for seg in self.linhas_temporarias for p in seg] + list(self.pontos_temporarios)
-        return sn.somar(sn.somar(base, sn.referencias(pontos, list(self.linhas_temporarias),
-                                                      curvas=list(self.curvas_temporarias))),
-                        self.formas_temporarias)
+        return self.referencias_temporarias(base)
 
     def _referencias_dos_desenhos(self):
         """J.19: Nó nos pontos de definição das cotas e nas marcas de nível; Inserção no ponto dos textos, notas,
@@ -4473,46 +4421,6 @@ class VistaPlanta(VistaDesenho2D):
                 insercoes.append(pts[0])
         return sn.referencias(segmentos=segmentos, desenhados=desenhados, insercoes=insercoes, nos=nos)
 
-    def _desenhar_linhas_temporarias(self) -> None:
-        if not self.linhas_temporarias and not self.curvas_temporarias:
-            return
-        caminho = QPainterPath()
-        for a, b in self.linhas_temporarias + self.curvas_temporarias:
-            caminho.moveTo(*a)
-            caminho.lineTo(*b)
-        item = QGraphicsPathItem(caminho)
-        caneta = QPen(QColor(self.cores["marcador"]), 1.0)
-        caneta.setCosmetic(True)
-        item.setPen(caneta)
-        item.setZValue(Z_MARCADOR - 1)
-        item.setData(1, "linha_temporaria")
-        self.cena.addItem(item)
-
-    def redesenhar_linhas(self) -> None:
-        for item in [i for i in self.cena.items() if i.data(1) == "linha_temporaria"]:
-            self.cena.removeItem(item)
-        self._desenhar_linhas_temporarias()
-
-    def adicionar_forma_temporaria(self, forma: fm.Forma) -> None:
-        """J.3g: a forma vira linhas de construção (somem como a Linha) e os pontos notáveis entram nos snaps."""
-        # J.19: o círculo e o arco dão Centro, Quadrante, Tangente e Mais próximo; a elipse, o centro e os vértices
-        # (como quadrantes); retângulo e polígono, o centro geométrico
-        if forma.tipo in ("Círculo", "Arco", "Elipse"):  # revisor m3: só os pontos notáveis (e as pontas do arco)
-            self.curvas_temporarias.extend(forma.segmentos())
-            if not forma.fechada:
-                self.pontos_temporarios.extend((forma.pontos[0], forma.pontos[-1]))
-            if forma.circulo is not None:          # o arco também dá o ponto médio (o meio dele)
-                extra = sn.referencias(circulos=[forma.circulo],
-                                       medios_extra=forma.notaveis[1:2] if forma.tipo == "Arco" else ())
-            else:
-                extra = sn.referencias(centros=forma.notaveis[:1], quadrantes=forma.notaveis[1:])
-        else:
-            self.linhas_temporarias.extend(forma.segmentos())
-            extra = sn.referencias(desenhados=[forma.pontos] if forma.fechada else [])
-        self.formas_temporarias = sn.somar(self.formas_temporarias, extra)
-        self.referencias = self._referencias_com_linhas()
-        self.redesenhar_linhas()
-
     def iniciar_anotacao(self, comando: str) -> None:
         """J.3h: Texto, Nível (planta ou vista), Inclinação (dois pontos) ou Nota; cada clique pede um desenho."""
         if comando not in COMANDOS_ANOTACAO:
@@ -4525,17 +4433,13 @@ class VistaPlanta(VistaDesenho2D):
             raise ValueError(comando)
         self._iniciar_comando_de_ponto(comando)
 
-    def limpar_linhas_temporarias(self) -> None:
-        if self.linhas_temporarias or self.pontos_temporarios or self.curvas_temporarias:
-            self.linhas_temporarias, self.pontos_temporarios, self.curvas_temporarias = [], [], []
-            self.formas_temporarias = sn.Referencias()
-            self.linha_escolhida = None
-            self.largar_grip_pendente()
-            for item in [i for i in self.cena.items() if i.data(1) == "linha_temporaria"]:
-                self.cena.removeItem(item)
-            if getattr(self, "grips_vertice", None):
-                self._mostrar_grips_vertice()
-            self.referencias = self._referencias_com_linhas()
+    def _ao_limpar_temporarias(self) -> None:
+        self.linha_escolhida = None
+        self.largar_grip_pendente()
+
+    def _limpar_temporarias_depois(self) -> None:
+        if getattr(self, "grips_vertice", None):
+            self._mostrar_grips_vertice()
 
     def iniciar_linha(self) -> None:
         """Linha (L): cliques encadeados desenham linhas de construção (snaps, ortogonal, M/A/F, distância digitada)."""

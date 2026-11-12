@@ -104,7 +104,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   C-03 e a grelha do nível acusa depois); captura da lista de modelos com a grelha do nível fica para o próximo lote.
 
 ## 12/11/2026 — U.0 Pilares: análise do que existe e proposta (frente nova)
-- Pedido do Eng. Rodrigo (09h35): solver de pilares pelos métodos clássicos (curvatura e κ aproximados, N-M-1/r,
+- Pedido do Eng. Rodrigo (08h35): solver de pilares pelos métodos clássicos (curvatura e κ aproximados, N-M-1/r,
   método geral), esforços do pórtico, 2ª ordem, efeitos locais e localizados, dimensionamento, detalhamento,
   ferramentas de lâminas de pilar-parede e curvas e superfícies de interação em 2D e 3D.
 - Inventário: nenhum app da família dimensiona pilar; FundaCalc `armadura.py` (seção circular de estaca até C50) vira

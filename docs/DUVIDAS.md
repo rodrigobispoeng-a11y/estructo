@@ -41,6 +41,16 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   como desenho simples. Unidade padrão cm.
 - Estado: aberta (hipótese adotada).
 
+## D-235 — Que fontes podem ser oráculo nos testes de pilares (respondida em parte, 12/11/2026, U.1)
+
+- Data: 12/11/2026. Item: U.1 (proposta em `docs/pilares/PROPOSTA-PILARES.md`, 1.6).
+- Orientação do Eng. Rodrigo (12/11/2026, 09h04, na frente de blocos, aplicada aqui): exemplos resolvidos não são
+  oráculo, porque podem conter erro, a menos que venham de bibliografia técnica robusta.
+- Adotado: oráculo só por solução analítica fechada, norma aplicada à mão no teste, livro consolidado aprovado e ensaio
+  publicado; a apostila de Kimura e as aulas ficam como comparação informativa (divergência vira investigação).
+- Falta: o Eng. Rodrigo aprovar a lista de livros e ensaios que o U.1 vai propor.
+- Estado: aberta (lista de bibliografia).
+
 ## D-234 — Formato do contrato de esforços e arranques com blocos e sapatas (aberta, 12/11/2026, U.9)
 
 - Data: 12/11/2026. Item: U.9 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).

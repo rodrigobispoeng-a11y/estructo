@@ -685,13 +685,13 @@ Resumo:
 - Gate próprio **G10B**, Fase Q do ROADMAP. Usa a Fase P para o desenho; não trava nem é travada pelo G10A.
 
 ### 11.8 Pilares: solver, dimensionamento e detalhamento [v0.15]
-Pedido do Eng. Rodrigo em 12/11/2026 (09h35): resolver pilares pela curvatura aproximada, pela rigidez κ aproximada,
+Pedido do Eng. Rodrigo em 12/11/2026 (08h35): resolver pilares pela curvatura aproximada, pela rigidez κ aproximada,
 pelo pilar-padrão acoplado a N-M-1/r e pelo método geral; tratar os esforços do pórtico, a segunda ordem e os efeitos
 locais e localizados; dimensionar e detalhar; ferramentas de análise local das lâminas de pilares-parede na edição de
 armadura; pilares-parede discretizáveis no modelador; curvas e superfície de interação em 2D e 3D. **[proposta]** até
 o aceite do U.0.
 
-Proposta completa em `docs/pilares/PROPOSTA-PILARES.md`; arquitetura no ADR-0011 (Proposto); dúvidas D-220 a D-234.
+Proposta completa em `docs/pilares/PROPOSTA-PILARES.md`; arquitetura no ADR-0011 (Proposto); dúvidas D-220 a D-235.
 Resumo:
 
 - **Núcleo de seção comum** (`estructo/concreto/secao/`): polígonos com furos e barras, concreto até C90, integração
@@ -925,7 +925,7 @@ Esta tabela substitui as fases 0–10 da v0.4 e a tabela de gates da especifica�
 | G10A [v0.5] | Detalhamento por elemento | Casos da seção 11.4 (vigas, pilares Eberick, lajes) e CT-21/23 de colisão; no R1 com esforços importados (G04T), no R4 com esforços próprios | 6, 8 | R1/R4 |
 | G10L [v0.13] | Lajes: dimensionamento e detalhamento | Faixas e regiões, flexão, cortante, punção e ELS com oráculo; solução de barras e plantas de positivo e negativo nos casos de laje da 11.4 e da 11.6; CT-05, CT-23 e CT-25 (lajes) comparados com o TQS; edição com faixas associadas e reconciliação | 6, 8 | R2/R4 |
 | G10B [v0.14] | Blocos sobre estacas: reações, bielas e tirantes, verificações e detalhamento | Exemplos de livro (Blévot, Schiel, bielas e tirantes gerais) com página; consistência entre métodos (R2 = R1, B3 = B1) e convergência; edifícios de teste com blocos do TQS V22 com tolerâncias aprovadas antes; DXF conferido com os do escritório | 6, 8 | R1/R4 |
-| G10P [v0.15] | Pilares: 2ª ordem local por vários métodos, pilar-parede, dimensionamento e detalhamento | Exemplos de Kimura (2021) e dos Comentários da NB-1 com número e página; consistência entre métodos (P3 ≈ P4 no domínio do P3) e convergência do método geral; edifícios de teste com pilares do TQS V22 com tolerâncias aprovadas antes; casos de pilar da 11.4 com a referência Eberick | 6, 8 | R1/R4 |
+| G10P [v0.15] | Pilares: 2ª ordem local por vários métodos, pilar-parede, dimensionamento e detalhamento | Oráculos pela hierarquia da D-235 (soluções fechadas, norma à mão, livros consolidados e ensaios publicados, com página); consistência entre métodos (P3 ≈ P4 no domínio do P3) e convergência do método geral; edifícios de teste com pilares do TQS V22 com tolerâncias aprovadas antes; casos de pilar da 11.4 com a referência Eberick | 6, 8 | R1/R4 |
 | G11 | Edição inteligente | Reconciliação B/U/N, estados de aprovação, CT-18 | 10 (parte) | R4 |
 | G11A [v0.5] | Pranchas de produção | Planta de formas (13.4), pranchas de armação (13.5), montagem automática, emissão com pacote, métrica de eficiência (13.7) | 10 | R2/R4 |
 | G12 | Construção incremental | CT-12, ativação e idade; depois CT-13 | — | R5 |

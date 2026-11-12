@@ -64,7 +64,7 @@ def test_primeiro_numero_grava_e_volta(tmp_path):
     next(p for p in proj.padroes_titulo if p.tipo == "Viga").inicio = 301
     caminho = tmp_path / ("t" + arquivo.EXTENSAO)
     arquivo.salvar(proj, caminho)
-    lido = arquivo.abrir(caminho) if hasattr(arquivo, "abrir") else arquivo.ler(caminho)
+    lido = arquivo.abrir(caminho)
     assert next(p for p in lido.padroes_titulo if p.tipo == "Viga").inicio == 301
 
 

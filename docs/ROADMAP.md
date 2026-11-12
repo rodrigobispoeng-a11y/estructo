@@ -346,13 +346,15 @@ dimensionamento e dos quantitativos estruturais.
 - [x] N.2c Extrusão ao longo de caminho (varredura, PLANEJAMENTO 15.4): seção (u, v) andando por uma polilinha em
   planta, juntas em meia-esquadria, volume exato, malha, projeção, transformações, arquivo e painel; D-106 (12/11/2026:
   domínio e painel; o comando de clique do caminho na planta e no 3D vem com o N.4c, depois do P.1)
-- [ ] N.4 Objetos paramétricos: composição de partes com parâmetros (seção, extrusão, chanfro), transformação e replicação; biblioteca do projeto e do escritório; inserção por ponto (dividido em N.4a a N.4c abaixo; fecha com eles)
+- [ ] N.4 Objetos paramétricos: composição de partes com parâmetros (seção, extrusão, chanfro), transformação e replicação; biblioteca do projeto e do escritório; inserção por ponto (dividido em N.4a a N.4d abaixo; fecha com eles)
 - [x] N.4a Domínio dos objetos paramétricos: definição com parâmetros e partes (caixa, cilindro, cone, revolução, seção
   retangular com chanfro, I, T e L extrudada na vertical), expressões seguras, replicação em até duas direções, inserção
   pelo comando `inserir_parametrico` (um desfazer, sólidos ligados por `grupo`), JSON; D-104
 - [x] N.4b Biblioteca de objetos paramétricos do projeto (no arquivo) e do escritório (pasta configurável), com
   importar e exportar JSON e alguns objetos de exemplo (12/11/2026: arquivo da biblioteca, edição, importação e quatro
   exemplos; a biblioteca guardada dentro do projeto aguarda a D-105)
+- [x] N.4d Varredura como parte dos objetos paramétricos: caminho em expressões, seção padrão (retangular, I, T, L) ou
+  livre (u; v); JSON e biblioteca aceitam arquivos de antes; D-107 (12/11/2026)
 - [ ] N.4c Tela dos paramétricos: editor da definição, escolha na biblioteca e inserção por ponto na planta e no 3D com
   prévia; mover, girar e apagar o grupo junto (depois do P.1, que mexe na planta)
 - [ ] N.5 Operações booleanas (união, diferença, interseção), depois do ADR do kernel geométrico (G03)

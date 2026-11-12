@@ -1484,6 +1484,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   recusada ao gravar. Quatro exemplos de fábrica: mesa, reservatório cilíndrico com tampa cônica, pilar metálico I com
   placa de base e guarda-corpo.
 
+## D-107 — Varredura nos objetos paramétricos (hipóteses adotadas, 12/11/2026, N.4d)
+
+- Parte de forma "Varredura": o caminho é uma lista de pares de expressões (x; y, locais da parte). A seção vem da
+  seção padrão (retangular com chanfro, I, T, L) com a largura em u, centrada no caminho, e a altura em v, a partir de
+  0 (a base do perfil fica na cota da parte); ou, com o perfil preenchido, dos pares u; v escritos, sem deslocar.
+- O campo `caminho` só vale na varredura (outra forma com caminho é recusada, para não esconder erro de digitação).
+  Arquivo de biblioteca de antes, sem o campo, abre igual.
+
 ## D-106 — Extrusão ao longo de caminho (hipóteses adotadas, 12/11/2026, N.2c)
 
 - Tipo "Varredura": o caminho é uma polilinha aberta em planta (horizontal), no sistema local do objeto; a seção é um

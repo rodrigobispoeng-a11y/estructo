@@ -554,7 +554,8 @@ def sincronizar_lances(edificio, pilar: Pilar) -> None:
     anterior = pilar.lances[0] if pilar.lances else LancePilar("")
     for p in plantas:
         lc = existentes.get(p.id) or LancePilar(p.id, anterior.b, anterior.h,
-                                                 list(anterior.poligono) if anterior.poligono else None)
+                                                 list(anterior.poligono) if anterior.poligono else None,
+                                                 list(anterior.abas) if anterior.abas else None)
         novos.append(lc)
         anterior = lc
     pilar.lances = novos
@@ -1191,7 +1192,7 @@ class ElementoFisico:
     geometria: tuple                                 # pilar: ((x, y),); viga: eixo; abertura: contorno;
     #                                                 laje: (contorno, (furo, ...), rebaixo)
     material: tuple[float | None, ...]               # fck (MPa) efetivo por planta; abertura: (None,)
-    secao: tuple                                     # pilar: ((b, h, polígono), ...) por planta; viga: (b, h); laje: (espessura,)
+    secao: tuple                                     # pilar: ((b, h, polígono, abas), ...) por planta; viga: (b, h); laje: (espessura,)
     relacoes: tuple[tuple[str, str], ...]            # (papel, id)
     objeto: Any = field(compare=False, repr=False, default=None)
 
@@ -1206,7 +1207,7 @@ def elementos_fisicos(edificio) -> list[ElementoFisico]:
                      for i in plantas)
         relacoes = (("nasce_em", pilar.nasce_pavimento_id), ("morre_em", pilar.morre_pavimento_id))
         saida.append(ElementoFisico(pilar.id, pilar.revisao, "Pilar", pilar.nome, plantas, ((pilar.x, pilar.y),),
-                                    fcks, tuple((lc.b, lc.h, tuple(lc.poligono or ())) for lc in pilar.lances),
+                                    fcks, tuple((lc.b, lc.h, tuple(lc.poligono or ()), tuple(lc.abas or ())) for lc in pilar.lances),
                                     relacoes, pilar))
     for pav in edificio.pavimentos:
         fck = edificio.fck_do_pavimento(pav)

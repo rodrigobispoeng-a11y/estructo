@@ -196,11 +196,12 @@ def aplicar_propriedades(edificio, origem_id: str, destinos: Iterable[str]) -> D
         for nome in campos:
             setattr(depois, nome, copy.deepcopy(getattr(origem, nome)))
         if tipo == "Pilar":                    # seção das plantas que os dois têm
-            secoes = {lc.pavimento_id: (lc.b, lc.h, lc.poligono) for lc in origem.lances}
+            secoes = {lc.pavimento_id: (lc.b, lc.h, lc.poligono, lc.abas) for lc in origem.lances}
             for lc in depois.lances:
-                if lc.pavimento_id in secoes:          # o polígono (relativo a x;y) vai junto (D-42)
-                    lc.b, lc.h, pol = secoes[lc.pavimento_id]
+                if lc.pavimento_id in secoes:          # o polígono (relativo a x;y) vai junto (D-42); as abas do L/U também
+                    lc.b, lc.h, pol, abas = secoes[lc.pavimento_id]
                     lc.poligono = list(pol) if pol else None
+                    lc.abas = list(abas) if abas else None
         if depois != obj:
             entradas.append(Entrada(ident, t, pav_id, antes=copy.deepcopy(obj), depois=depois))
     return Diferenca(f"Aplicar propriedades de {origem.nome}", edificio.id, alterados=tuple(entradas))
@@ -321,10 +322,11 @@ def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = 
         if pg.problemas_poligono(cantos) or abs(pg.area_assinada(cantos)) <= pg.TOL:
             raise ComandoRecusado("a seção ficaria com lados cruzados ou sem área")
         novo = [(x - obj.x, y - obj.y) for x, y in cantos]
-        igual = (lance.b, lance.h, lance.poligono)
+        igual = (lance.b, lance.h, lance.poligono, lance.abas)
         for lc in depois.lances:
-            if (lc.b, lc.h, lc.poligono) == igual:
+            if (lc.b, lc.h, lc.poligono, lc.abas) == igual:
                 lc.poligono = list(novo)
+                lc.abas = None                         # L/U que vira poligonal deixa de ter abas
         depois.forma = "Poligonal"
     elif tipo == "DesenhoPlanta" and obj.tipo.startswith("Cota "):
         _mover_ponto_da_cota(edificio, pav_id, obj, depois, indice, (px, py))
@@ -1097,6 +1099,10 @@ _CANTO_ESPELHADO = {"Centro": "Centro", "Canto 1": "Canto 4", "Canto 4": "Canto 
                     "Canto 3": "Canto 2"}
 
 
+_CANTO_U_GIRADO = {"Centro": "Centro", "Canto 1": "Canto 3", "Canto 3": "Canto 1", "Canto 2": "Canto 4",
+                   "Canto 4": "Canto 2"}
+
+
 def _refletor(a, b):
     """Reflexão pela reta a→b (Ref = R(2θ)·diag(1, −1)): devolve (ponto, vetor, θ)."""
     ax, ay = float(a[0]), float(a[1])
@@ -1126,6 +1132,18 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         for lc in obj.lances:
             if lc.poligono:
                 lc.poligono = [vetor(v) for v in lc.poligono]
+        if obj.forma == "Em L" and any(lc.abas for lc in obj.lances):
+            # K.2e3: o L espelhado em v (u, v) → (u, −v) tem as abas no canto refletido do mesmo jeito que a inserção
+            obj.canto_abas = _CANTO_ESPELHADO.get(obj.canto_abas, obj.canto_abas)
+        elif obj.forma == "Em U" and any(lc.abas for lc in obj.lances):
+            # K.2e3: a alma do U fica no v local mínimo; espelhado em v ela iria para cima. Com o eixo local girado de π
+            # (q → −q) o mesmo contorno é o U espelhado em u: alma embaixo e as abas da esquerda e da direita trocadas.
+            # Na caixa, o canto (fx, fy) do sistema espelhado vira (−fx, −fy) no girado: Canto 1 ↔ 3, Canto 2 ↔ 4.
+            obj.angulo = (obj.angulo + math.pi) % (2 * math.pi)
+            obj.insercao = _CANTO_U_GIRADO.get(obj.insercao, obj.insercao)
+            for lc in obj.lances:
+                if lc.abas and len(lc.abas) == 3:
+                    lc.abas = [lc.abas[0], lc.abas[2], lc.abas[1]]
     elif isinstance(obj, el.Viga):
         obj.pontos = [ponto(p) for p in reversed(obj.pontos)]
         # a ordem inversa troca as pontas: o engaste segue a ponta física (revisor M1); também nas exceções (H.3)

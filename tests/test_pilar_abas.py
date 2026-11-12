@@ -117,3 +117,87 @@ def test_abas_gravam_e_voltam(tmp_path):
     lido = abrir(salvar(proj, tmp_path / "u.estr"))
     q = lido.edificios[0].pilares[0]
     assert q.forma == "Em U" and q.lances[0].abas == [(0.8, 0.2), (0.5, 0.2), (0.4, 0.15)]
+
+
+# --- revisão K.2e3 (rodada 1) ----------------------------------------------------------------------------------------
+
+def _normalizado(pts):
+    return [c for q in sorted((round(x, 7) + 0.0, round(y, 7) + 0.0) for x, y in pts) for c in q]
+
+
+def test_l_canto_2_e_canto_4():
+    """Canto 2 espelha o Canto 1 em x → centroide (0,08; −0,08); Canto 4 espelha em y → (−0,08; 0,08)."""
+    _proj, _ed_, p = _ed("Em L", [(0.6, 0.2), (0.6, 0.2)], "Canto 2")
+    assert _cent(p) == pytest.approx((0.08, -0.08), abs=1e-12)
+    p.canto_abas = "Canto 4"
+    assert _cent(p) == pytest.approx((-0.08, 0.08), abs=1e-12)
+
+
+def test_u_centroide():
+    """U do oráculo do topo: alma 0,16 em (0,40; 0,10); aba esquerda 0,20 × 0,30 = 0,06 em (0,10; 0,35); aba direita
+    0,15 × 0,20 = 0,03 em (0,725; 0,30). x = (0,064 + 0,006 + 0,02175)/0,25 = 0,367; y = (0,016 + 0,021 + 0,009)/0,25
+    = 0,184, no canto da caixa 0,80 × 0,50; com a caixa centrada: (−0,033; −0,066)."""
+    _proj, _ed_, p = _ed("Em U", [(0.8, 0.2), (0.5, 0.2), (0.4, 0.15)])
+    assert _cent(p) == pytest.approx((-0.033, -0.066), abs=1e-12)
+
+
+def test_planta_nova_herda_as_abas():
+    """Revisor (1): ao estender o morre, o lance novo copia as abas do vizinho e o pórtico continua aceitando."""
+    from estructo.analitico import portico
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Tipo", 3.0, 3.0, "Tipo"),
+                         Pavimento("Cobertura", 6.0, 3.0, "Cobertura")])
+    fund, tipo, _cob = ed.pavimentos
+    p = _pilar(ed, "P1", 0.0, 0.0, 0.2, 0.2, fund, fund, forma="Em L")
+    el.definir_abas(p, p.lances[0], [(0.6, 0.2), (0.6, 0.2)])
+    p.morre_pavimento_id = tipo.id
+    el.sincronizar_lances(ed, p)
+    assert [lc.abas for lc in p.lances] == [[(0.6, 0.2), (0.6, 0.2)]] * 2
+    assert p.lances[1].abas is not p.lances[0].abas
+    assert not any(d.codigo == "K2-SECAO" for d in portico.gerar(proj, ed).erros)
+
+
+@pytest.mark.parametrize("forma, abas, canto, insercao", [
+    ("Em L", [(0.6, 0.2), (0.4, 0.15)], "Canto 2", "Canto 1"),
+    ("Em L", [(0.8, 0.2), (0.4, 0.15)], "Canto 3", "Centro"),
+    ("Em U", [(0.8, 0.2), (0.5, 0.2), (0.4, 0.15)], "Canto 1", "Canto 1"),
+    ("Em U", [(0.8, 0.2), (0.5, 0.2), (0.4, 0.15)], "Canto 1", "Canto 3"),
+])
+@pytest.mark.parametrize("eixo", [((0.0, 0.0), (1.0, 0.0)), ((2.0, 0.0), (2.0, 1.0)), ((0.0, 0.0), (1.0, 2.0))])
+def test_espelhar_l_e_u(forma, abas, canto, insercao, eixo):
+    """Revisor (2). Oráculo: o contorno do pilar espelhado é a reflexão, ponto a ponto, do contorno original pela reta
+    (fórmula da reflexão por uma reta, independente do comando)."""
+    import math
+    from estructo.modelo import comandos as cm
+    _proj, ed, p = _ed(forma, abas, canto)
+    p.x, p.y, p.angulo, p.insercao = 0.7, 0.3, 0.4, insercao
+    (ax, ay), (bx, by) = eixo
+    th = math.atan2(by - ay, bx - ax)
+    c2, s2 = math.cos(2 * th), math.sin(2 * th)
+
+    def refletir(q):
+        u, v = q[0] - ax, q[1] - ay
+        return (ax + c2 * u + s2 * v, ay + s2 * u - c2 * v)
+    esperado = _normalizado(refletir(q) for q in contorno_do_pilar(p, p.lances[0]))
+    cm.aplicar(ed, cm.espelhar(ed, [p.id], eixo[0], eixo[1], apagar_originais=True))
+    novo = next(x for x in ed.pilares if x.id == p.id)
+    assert _normalizado(contorno_do_pilar(novo, novo.lances[0])) == pytest.approx(esperado, abs=1e-9)
+
+
+def test_pincel_leva_as_abas():
+    """Revisor (3): pincel de um L para um retangular leva a forma e as abas."""
+    from estructo.modelo import comandos as cm
+    _proj, ed, p = _ed("Em L", [(0.6, 0.2), (0.6, 0.2)])
+    fund = ed.pavimentos[0]
+    alvo = _pilar(ed, "P2", 3.0, 0.0, 0.2, 0.4, fund, fund)
+    cm.aplicar(ed, cm.aplicar_propriedades(ed, p.id, [alvo.id]))
+    alvo = next(x for x in ed.pilares if x.id == alvo.id)
+    assert alvo.forma == "Em L" and alvo.lances[0].abas == [(0.6, 0.2), (0.6, 0.2)]
+
+
+def test_assinatura_percebe_a_espessura_da_aba():
+    """Revisor (4): mudar a espessura de uma aba sem mudar a caixa muda a seção do elemento físico."""
+    _proj, ed, p = _ed("Em L", [(0.6, 0.2), (0.6, 0.2)])
+    antes = next(e for e in el.elementos_fisicos(ed) if e.id == p.id).secao
+    el.definir_abas(p, p.lances[0], [(0.6, 0.2), (0.6, 0.25)])
+    assert (p.lances[0].b, p.lances[0].h) == pytest.approx((0.6, 0.6))
+    assert next(e for e in el.elementos_fisicos(ed) if e.id == p.id).secao != antes

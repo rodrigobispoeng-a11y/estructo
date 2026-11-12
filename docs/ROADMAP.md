@@ -314,7 +314,12 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] K.3d2 Laje sobre pilar sem viga com o G11 desligado: nó no centroide, barras rígidas (G14) ou plastificação (G13) dentro do pilar (D-94)
 - [x] K.3d4 Folga entre a ponta da laje e a face da viga como critério (`grelha_folga_laje_viga`, padrão 2 cm), na grelha e na vizinha da mesa T do pórtico
 - [x] K.3d3a Estrutura do catálogo de fôrmas de laje nervurada e treliçada e seção T da nervura, sem fôrmas de fabricante até o Eng. Rodrigo mandar a lista (D-95)
-- [ ] K.3d Demais pendências da grelha (declaradas como aviso no snapshot): engaste parcial das vigas (G10), lajes nervuradas e treliçadas (geometria por catálogo de formas, como o TQS: decisão do Eng. Rodrigo em 12/11/2026), laje com rebaixo fora do plano, transferência grelha → pórtico (ANA-02, com as cargas do K.4; depende das reações da grelha, logo do solver G04)
+- [x] K.3d3b Leitura dos catálogos de lajes do TQS da instalação do usuário (FABNER.DAT e ENCHTRE.DAT), com conferência da inércia (D-96)
+- [ ] K.3d5 Revisar G13 com G14 (os dois ligados no padrão do TQS; divisor próprio do G13), conferindo num .GRE de laje lisa com pilar no meio (D-97)
+- [ ] K.3d6 Regras de discretização do TQS (D-97): barra de laje mínima 30 cm e máxima 1 m, 5 cm ao contorno, barra de laje em apoio elástico até 1,5 × espessura, fechamento de bordo livre articulado, precisão de nós 2 mm
+- [ ] K.3d7 Engaste parcial de vigas 0,9 (G10) e inércia T das vigas na grelha (CRITGRE, D-97)
+- [ ] K.3d8 Grelha das nervuradas com as regras do NERVURA.DAT (seção T, trecho maciço em 4 nervuras, capitel com divisores 6 e 1,6, divisor 200 da treliçada) e os catálogos do K.3d3b (D-97)
+- [ ] K.3d Demais pendências da grelha (declaradas como aviso no snapshot): lajes nervuradas e treliçadas (geometria por catálogo de formas, como o TQS: decisão do Eng. Rodrigo em 12/11/2026), laje com rebaixo fora do plano, transferência grelha → pórtico (ANA-02, com as cargas do K.4; depende das reações da grelha, logo do solver G04)
 - [x] K.5 Vista analítica no 3D: sólido desligado, barras, nós, vínculos, eixos locais e cargas, com o aviso "não comparado com o TQS" até o K.7; janela própria com a grelha de cada planta como no TQS e os controles sem resultado (pedidos de 11/11/2026 23h36 e 23h38; D-92)
 - [x] K.5c Pórtico com a volumetria transparente por padrão (cinza escuro, 85 %) e nomes dos elementos nas barras, com controle por tipo (pedidos de 12/11/2026 00h07 e 00h08)
 - [ ] K.5b Esforços na vista analítica (pedido de 11/11/2026 23h38, depois do solver G04): diagramas e escala de cores por direção (Fx, Fy, Fz, Mx, My, Mz), isocurvas, discretização, gradiente com mínimo e máximo, valores na barra, deformada

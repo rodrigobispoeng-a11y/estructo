@@ -35,6 +35,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Só documentação; nenhum código mudou.
 - AGUARDA VALIDAÇÃO: aceite do plano da 11.6 e respostas às D-130 a D-133 (L.0) pelo Eng. Rodrigo.
 
+## 12/11/2026 — K.3d3b, leitura dos catálogos de lajes do TQS
+
+- `estructo/tqs/catalogo_lajes.py`: `ler_formas` (FABNER.DAT → fôrmas com capa, peso do enchimento, inércia e volume
+  do catálogo), `inercia_difere` (aviso acima de 1 %) e `ler_enchimentos` (ENCHTRE.DAT, com a largura da nervura e o
+  intereixo pela base da vigota). Arquivos do TQS só na pasta privada; nos testes, textos sintéticos (D-96).
+- Conferido nos arquivos do Eng. Rodrigo: 342 fôrmas e 190 enchimentos lidos; 57 fôrmas com inércia > 1 % da calculada.
+- Testes: `tests/test_catalogo_lajes_tqs.py` (5; oráculos à mão e das telas do TQS; linhas inventadas no formato,
+  nenhum registro do catálogo do TQS: correção da revisão). Fator tf→kN de `estructo.unidades.KN_POR_TF`.
+- Critérios da grelha do TQS (CRITGRE, LAJEPLAN, NERVURA) mapeados na D-97; nota na D-94 (G13 com G14 em revisão);
+  novos subitens K.3d5 a K.3d8 no ROADMAP. Edifício de referência proposto pelo Eng. Rodrigo: Mod-Padrão do TQS.
 
 ## 12/11/2026 — K.3d3a, estrutura do catálogo de fôrmas de nervurada
 

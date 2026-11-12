@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.6a1 Sapata: posições com as regras do SapataCalc
+
+- O Eng. Rodrigo escolheu o P.6a no cartão (12/11 13h22). P.6a quebrado em P.6a1–P.6a5; o P.6a5 (caso comparativo)
+  espera a D-149.
+- `estructo/aplicacoes/sapata.py`: `SapataDados` (forma, cobrimento, aço, arranjo de cada malha) e `detalhar`, com
+  as regras do app reescritas (REFERENCIA-SAPATACALC seção 4): U de medidas externas, trechos para cima em cm, 2ª
+  camada com perna menor de um ø, folga das dobras na 1ª barra com espaçamento redistribuído, espaçamento escrito
+  para baixo em 0,5 cm, avisos (superior em trapezoidal, perna curta para o gancho a 90°, barra > 12 m).
+- `tests/test_aplicacao_sapata.py` (12 testes): o caso B 2,00 × L 3,00 × h 0,60, c 5 cm, ø12,5 das contas manuais do
+  SapataCalc (N1 23 × 290 cm C/13; N2 15 × 388 cm, perna 49), trapezoidal com h0, gancho, 12 m, massa 120,3 kg.
+
 ## 12/11/2026 — P.4d Propostas de resolução das colisões
 
 - `estructo/colisao/propostas.py` traz uma proposta por situação (PLANEJAMENTO 12.4). Cada uma tem nome de comando

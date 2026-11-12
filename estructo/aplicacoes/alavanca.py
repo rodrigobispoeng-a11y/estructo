@@ -296,3 +296,48 @@ def detalhar(d: AlavancaDados) -> tuple[list, list]:
     avisos += [f"{p.nome}: C = {p.comprimento} cm passa da barra comercial de 12 m; emendas por traspasse não "
               "detalhadas." for p in out if p.comprimento > BARRA_COMERCIAL + 1e-6]
     return out, avisos
+
+
+# P.6a4d2b: gravação no documento (aplicação "alavanca"), como `sapata.para_dict`
+CAMPOS_DADOS = ("nome", "f", "z", "B1", "A1", "h1", "h0", "bw", "hv", "cobrimento", "aco", "fck", "phi_l", "n_topo",
+                "n_fundo", "costura", "phi_costura", "phi_t")
+
+
+def para_dict(d: AlavancaDados) -> dict:
+    erros = validar(d)
+    if erros:
+        raise ValueError("; ".join(erros))
+
+    def arranjo(a):
+        return None if a is None else [a.phi, a.n] + ([] if a.s is None else [a.s])
+    return {**{c: getattr(d, c) for c in CAMPOS_DADOS},
+            "p1": [d.p1.id, d.p1.bx, d.p1.by], "p2": [d.p2.id, d.p2.bx, d.p2.by],
+            "estribos_sapata": [d.estribos_sapata.s, d.estribos_sapata.ramos],
+            "estribos_vao": [d.estribos_vao.s, d.estribos_vao.ramos],
+            **{k: arranjo(getattr(d, k)) for k in ("pele", "principal", "distribuicao") if getattr(d, k) is not None}}
+
+
+def de_dict(dados: dict) -> AlavancaDados:
+    if not isinstance(dados, dict):
+        raise ValueError("dados da viga alavanca: esperado objeto")
+    extras = {"p1", "p2", "estribos_sapata", "estribos_vao", "pele", "principal", "distribuicao"}
+    desconhecidos = set(dados) - set(CAMPOS_DADOS) - extras
+    if desconhecidos:
+        raise ValueError(f"dados da viga alavanca: campos desconhecidos {sorted(desconhecidos)}")
+    try:
+        p1, p2 = (Pilar(str(v[0]), v[1], v[2]) for v in (dados["p1"], dados["p2"]))
+        est = {k: EstribosTrecho(dados[k][0], dados[k][1]) for k in ("estribos_sapata", "estribos_vao")}
+        arr = {}
+        for k in ("pele", "principal", "distribuicao"):
+            v = dados.get(k)
+            if v is not None:
+                if not isinstance(v, list) or len(v) not in (2, 3):
+                    raise ValueError(f"{k}: esperado [ø, n] ou [ø, n, s]")
+                arr[k] = ArranjoBarras(v[0], v[1], v[2] if len(v) == 3 else None)
+    except (KeyError, TypeError, ValueError, IndexError) as erro:
+        raise ValueError(f"dados da viga alavanca: pilares, estribos ou barras inválidos ({erro})") from erro
+    d = AlavancaDados(**{c: dados[c] for c in CAMPOS_DADOS if c in dados}, p1=p1, p2=p2, **est, **arr)
+    erros = validar(d)
+    if erros:
+        raise ValueError("; ".join(erros))
+    return d

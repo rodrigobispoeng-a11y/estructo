@@ -358,7 +358,7 @@ def _cotas_planta(f: _Folha, d: sp.SapataDados) -> None:
         f.cota(ponto(-meia), ponto(meia), lado, 2.5 * t + extra, 2 * meia)
 
 
-def _marcas_corte(f: _Folha, d: sp.SapataDados, caixa: tuple) -> None:
+def _marcas_corte(f: _Folha, d: sp.SapataDados, caixa: tuple, letras: tuple = ("A", "B")) -> None:
     """Fora da planta: A-A ao longo de x (visto de baixo) e B-B ao longo de y (visto da direita), com o traço, o
     traço do sentido de vista e a letra."""
     t = f.t
@@ -369,11 +369,11 @@ def _marcas_corte(f: _Folha, d: sp.SapataDados, caixa: tuple) -> None:
     for xa, xb, xe in ((x0 - L, x0, x0 - L), (x1, x1 + L, x1 + L)):
         f.prim(N_CORTE, "Linha", [(xa, yc), (xb, yc)])
         f.prim(N_CORTE, "Linha", [(xe, yc), (xe, yc - k)])
-        f.texto(N_CORTE, "A", (xe, yc - k - 1.0 * t), altura_mm=TITULO_MM)
+        f.texto(N_CORTE, letras[0], (xe, yc - k - 1.0 * t), altura_mm=TITULO_MM)
     for ya, yb, ye in ((y0 - L, y0, y0 - L), (y1, y1 + L, y1 + L)):
         f.prim(N_CORTE, "Linha", [(xc, ya), (xc, yb)])
         f.prim(N_CORTE, "Linha", [(xc, ye), (xc + k, ye)])
-        f.texto(N_CORTE, "B", (xc + k + 1.0 * t, ye), altura_mm=TITULO_MM)
+        f.texto(N_CORTE, letras[1], (xc + k + 1.0 * t, ye), altura_mm=TITULO_MM)
 
 
 def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
@@ -483,11 +483,13 @@ def _titulo_corte(f: _Folha, objetos: list, nome: str) -> None:
     f.texto(N_CORTE, nome, ((x0 + x1) / 2, y0 - 2.5 * f.t), altura_mm=TITULO_MM)   # abaixo do texto das cotas
 
 
-def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = MAGRO_PADRAO) -> dd.DocumentoDesenho:
+def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = MAGRO_PADRAO,
+              letras: tuple = ("A", "B")) -> dd.DocumentoDesenho:
     """Documento "armadura_fundacao" da sapata no arranjo do SapataCalc (REFERENCIA-SAPATACALC 3): título e escala em
     cima; planta com as marcas dos cortes; à direita, o CORTE B-B girado e os croquis das paralelas a y (girados,
     superior antes da inferior); abaixo da planta, o CORTE A-A e os croquis das paralelas a x; tabela de ferros,
-    resumo de aço sem perdas e notas à direita, embaixo. `magro`: lastro de concreto magro (m), só no desenho."""
+    resumo de aço sem perdas e notas à direita, embaixo. `magro`: lastro de concreto magro (m), só no desenho.
+    `letras`: as dos cortes (P.6a4d2b: a sapata do P2 na prancha da viga alavanca usa C e D)."""
     d = arm.dados
     escala_pedida = escala
     escala = escala or escala_padrao(d)
@@ -497,7 +499,7 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
     vao = VAO * t
     faixas = _planta(f, arm)
     _cotas_planta(f, d)
-    _marcas_corte(f, d, f.caixa())
+    _marcas_corte(f, d, f.caixa(), letras)
     planta = f.caixa()
 
     # CORTE B-B girado à direita da planta; u = y fica alinhado com a planta
@@ -505,7 +507,7 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
     _girar_90(bb)
     cx = f.caixa(bb)
     _transladar(bb, planta[2] + vao - cx[0], 0.0)
-    _titulo_corte(f, bb, "CORTE B-B")
+    _titulo_corte(f, bb, f"CORTE {letras[1]}-{letras[1]}")
     direita = f.caixa()[2]
     for pos in _por_direcao(arm, "y"):
         n0 = len(f.objetos)
@@ -521,7 +523,7 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
     aa = _corte(f, arm, "x", magro)
     cx = f.caixa(aa)
     _transladar(aa, 0.0, planta[1] - vao - cx[3])
-    _titulo_corte(f, aa, "CORTE A-A")
+    _titulo_corte(f, aa, f"CORTE {letras[0]}-{letras[0]}")
     baixo = f.caixa(f.objetos[n_baixo:])[1]
     for pos in _por_direcao(arm, "x"):
         n0 = len(f.objetos)

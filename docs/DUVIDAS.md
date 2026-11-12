@@ -12,6 +12,19 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-156 — Viga alavanca no editor: um documento, uma escala e a numeração da sapata do P2 (hipótese adotada, 12/11/2026, P.6a4d2b)
+
+- Data: 12/11/2026. Item: P.6a4d2b. Código: `estructo/aplicacoes/alavanca_desenho.py`.
+- Pergunta: o SapataCalc gera a viga alavanca em desenhos separados, cada um na sua escala (planta 1:50, corte
+  longitudinal e sapata de divisa 1:25, corte A-A 1:20), e reinicia a numeração em N1 no grupo da sapata do P2. O
+  documento do editor tem uma escala só e a tabela sai das marcas do documento. Como fica?
+- Hipótese adotada: um documento só, 1:25 por padrão (1:50 como opção); as posições da sapata do P2 continuam a
+  numeração da viga (N9, N10...), para a tabela consolidada ter uma marca por posição, e os cortes dela passam a C-C e
+  D-D (revisão: nenhum título de corte repetido na prancha); a sapata do P2 tem de ter o P2 da viga no centro. Cada posição é um `Ferro`
+  (D-153); estribo e grampo seguem a D-155 (comprimento do editor na tabela).
+- Lado conservador: nenhum efeito na quantidade de aço; só arranjo e numeração.
+- Estado: aberta (decidir junto com a D-149, formato da prancha da família).
+
 ## D-155 — Comprimento do estribo na tabela: convenção do editor ou a do SapataCalc (hipótese adotada, 12/11/2026, P.6a4d1)
 
 - Data: 12/11/2026. Item: P.6a4d1. Código: `estructo/aplicacoes/sapata.py` (`PosicaoEstribo.comprimento`) e

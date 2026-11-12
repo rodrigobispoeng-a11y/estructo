@@ -1,0 +1,642 @@
+"""P.6a4d2b: documento de desenho da viga alavanca com a sapata de divisa, no arranjo do SapataCalc
+(`sapcalc/desenho_alavanca`, repositório da família, só leitura: o arranjo foi reescrito sobre o documento do editor,
+como em `sapata_desenho`). Sem Qt.
+
+Blocos, de cima para baixo: planta de forma (divisa hachurada, sapatas, pilares, viga, cotas e as faixas da armadura
+da sapata de divisa) com o CORTE B-B da sapata de divisa à direita (pelo P1, perfil, viga em seção, barras) e os croquis
+da principal e da distribuição embaixo dele; o corte longitudinal da viga (barras, estribos, cotas das zonas de
+estribos e das marcas dos cortes) com os croquis das barras longitudinais alinhados com a viga; à direita, o CORTE
+A-A da viga além da sapata com os croquis do estribo e do grampo; embaixo, a sapata do P2 (`sapata_desenho`), quando
+dada; tabela de ferros e resumo de aço consolidados e notas.
+
+Hipótese D-156 (como a aplicação põe a viga alavanca no editor):
+- um documento só, numa escala só (1:25 por padrão; o SapataCalc desenha a planta a 1:50, a viga e a sapata a 1:25 e o
+  corte A-A a 1:20, cada um num desenho próprio);
+- as posições da sapata do P2 continuam a numeração da viga (N9, N10...), para a tabela consolidada ter uma marca por
+  posição no documento (o SapataCalc reinicia em N1 no grupo S2), e os cortes dela são o C-C e o D-D (os da viga são
+  A-A e B-B); o pilar da sapata do P2 tem de ser o P2 da viga (nome e lados), ou o documento é recusado;
+- cada posição é um `Ferro` (D-153): longitudinais com a quantidade, principal e distribuição da sapata de divisa com
+  a faixa na planta, estribo e grampo com a quantidade; o resto é desenho da aplicação, refeito a cada mudança.
+Coordenadas em m: x ao longo da viga a partir da divisa, y transversal com a viga no eixo.
+"""
+from __future__ import annotations
+
+import copy
+import math
+
+from estructo.aplicacoes import alavanca as av
+from estructo.aplicacoes import sapata as sp
+from estructo.aplicacoes import sapata_desenho as sd
+from estructo.aplicacoes.sapata_desenho import (LARGURA_LETRA, N_BARRA, N_BARRA_CORTE, N_BARRA_SUP, N_CORTE, N_COTA,
+                                                N_FERRO, N_FORMA, N_MAGRO, N_NOTAS, N_PILAR, N_SECAO, N_TABELA,
+                                                N_TITULO, NIVEIS, TEXTO_MM, TITULO_MM, VAO, quebrar)
+from estructo.desenho import documento as dd
+from estructo.desenho import relacao_ferros as rf
+from estructo.desenho import tipos_ferro as tf
+from estructo.desenho.ferro_desenho import Ferro
+from estructo.modelo.elementos import DesenhoPlanta
+
+ESCALA_PADRAO = 25
+ESCALAS_ACEITAS = (None, 25, 50)
+MAGRO_PADRAO = sd.MAGRO_PADRAO
+MAGRO_MAX = sd.MAGRO_MAX
+
+
+# ---------------------------------------------------------------- utilitários
+
+
+def _ret(f, nivel, x0, y0, x1, y1, hachura=False):
+    pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    f.prim(nivel, "Polilinha", pts, fechada=True)
+    if hachura:
+        f.objetos.append(dd.ObjetoDesenho(nivel=nivel, anotacao=DesenhoPlanta(
+            tipo="Hachura", pontos=pts, padrao_hachura="Diagonal")))
+
+
+def _cota(f, p1, p2, lado, afastamento, texto):
+    """Cota alinhada com texto livre (zonas de estribos, "z = 400")."""
+    meio = ((p1[0] + p2[0]) / 2 + lado[0] * afastamento, (p1[1] + p2[1]) / 2 + lado[1] * afastamento)
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_COTA, anotacao=DesenhoPlanta(
+        tipo="Cota alinhada", pontos=sd._cota_legivel([tuple(p1), tuple(p2), meio]), texto=texto,
+        altura_texto=TEXTO_MM)))
+
+
+def _largura(f, texto, altura_mm=TEXTO_MM) -> float:
+    return len(texto) * LARGURA_LETRA * altura_mm * f.mm
+
+
+def _chamada(f, ponto, alvo, texto):
+    """Ponto cheio na barra, linha até `alvo` e o texto sobre um traço, para o lado do alvo (SapataCalc _chamada)."""
+    t = f.t
+    w = _largura(f, texto)
+    dx = 1.0 if alvo[0] >= ponto[0] else -1.0
+    f.prim(N_COTA, "Círculo", [ponto], raio=0.15 * t)
+    f.prim(N_COTA, "Polilinha", [ponto, alvo, (alvo[0] + dx * w, alvo[1])])
+    f.texto(N_FERRO, texto, (alvo[0] + dx * w / 2, alvo[1] + 0.3 * t + TEXTO_MM * f.mm / 2))
+
+
+def _toco(f, u0, u1, base, altura, nome):
+    """Toco de pilar com a linha de interrupção e o nome (SapataCalc _toco)."""
+    t, topo, m = f.t, base + altura, u1 - u0
+    f.prim(N_PILAR, "Linha", [(u0, base), (u0, topo)])
+    f.prim(N_PILAR, "Linha", [(u1, base), (u1, topo)])
+    f.prim(N_PILAR, "Polilinha", [(u0 - 0.15 * m, topo), (u0 + 0.4 * m, topo), (u0 + 0.47 * m, topo + 0.6 * t),
+                                  (u0 + 0.53 * m, topo - 0.6 * t), (u0 + 0.6 * m, topo), (u1 + 0.15 * m, topo)])
+    if nome:
+        f.texto(N_PILAR, nome, (u1 + 0.4 * t, base + 0.55 * altura), alinhar="esquerda")
+
+
+def _magro(f, u0, u1, e):
+    if e > 1e-9:
+        _ret(f, N_MAGRO, u0, -e, u1, 0.0, hachura=True)
+
+
+def _marca_corte(f, x, y0, y1, letra):
+    t, L = f.t, 1.6 * f.t
+    for ya, yb in ((y1, y1 + L), (y0 - L, y0)):
+        f.prim(N_CORTE, "Linha", [(x, ya), (x, yb)])
+        ye = yb if yb > y1 else ya
+        f.prim(N_CORTE, "Linha", [(x, ye), (x + 0.8 * t, ye)])
+        f.texto(N_CORTE, letra, (x + 1.6 * t, ye), altura_mm=TITULO_MM)
+
+
+def _titulo_bloco(f, objetos, nome):
+    x0, y0, x1, _ = f.caixa(objetos)
+    f.texto(N_CORTE, nome, ((x0 + x1) / 2, y0 - 2.5 * f.t), altura_mm=TITULO_MM)
+
+
+def _novos(f, n0):
+    return f.objetos[n0:]
+
+
+def _por_em(f, n0, x, y_topo, alinhar="esquerda"):
+    """Leva os objetos criados desde n0 para ficarem com o topo em y_topo e a borda esquerda (ou o centro) em x."""
+    novos = f.objetos[n0:]
+    cx = f.caixa(novos)
+    dx = x - (cx[0] if alinhar == "esquerda" else (cx[0] + cx[2]) / 2)
+    sd._mover_croqui(novos, dx, y_topo - cx[3])
+
+
+# ---------------------------------------------------------------- croquis (ferros)
+
+
+def _ferro(f, p: av.PosicaoAlavanca, aco, pontos, faixa=None, **kw):
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+        pontos=pontos, bitola=p.phi, aco=aco, marca=int(p.nome[1:]), faixa=faixa,
+        quantidade=1 if faixa is not None else p.quantidade, **kw)))
+
+
+def _croqui_barra(f, p: av.PosicaoAlavanca, aco, faixa=None):
+    """Barra reta, em U (pernas para cima) ou em U invertido (topo: pernas para baixo), a reta começando em x = 0, com
+    as medidas dos trechos (externas, como `sapata_desenho._u_local`)."""
+    t, r = f.t, p.phi / 2000
+    if len(p.segmentos) == 1:
+        R = p.segmentos[0] / 100
+        _ferro(f, p, aco, [(0.0, 0.0), (R, 0.0)], faixa, tipo="reto")
+        f.texto(N_FERRO, str(p.segmentos[0]), (R / 2, -1.0 * t))
+        return
+    a, w, b = p.segmentos
+    A, R, B = a / 100, w / 100, b / 100
+    s = -1.0 if p.tipo == "topo" else 1.0
+    _ferro(f, p, aco, [(r, s * A), (r, s * r), (R - r, s * r), (R - r, s * B)], faixa)
+    f.texto(N_FERRO, str(w), (R / 2, s * 1.2 * t))
+    f.texto(N_FERRO, str(a), (-0.9 * t, s * A / 2))
+    f.texto(N_FERRO, str(b), (R + 0.9 * t, s * B / 2))
+
+
+def _croqui_estribo(f, p: av.PosicaoAlavanca, aco):
+    """Estribo b × h externos com os ganchos a 135° (`tipos_ferro`, como `sapata_desenho._croqui_estribo`) ou o grampo
+    em pé com os ganchos para a esquerda."""
+    t = f.t
+    if p.tipo == "estribo":
+        b, h = p.segmentos
+        barra = tf.estribo_retangular(b / 100, h / 100, p.phi, aco, 135)
+        pontos, kw = list(barra.pontos), dict(fechada=barra.fechada, tipo="estribo")
+        f.texto(N_FERRO, str(h), (-1.0 * t - _largura(f, str(h)) / 2, h / 200))
+        f.texto(N_FERRO, str(b), (b / 200, h / 100 + 1.2 * t))
+        y_gancho = -2.6 * t
+        xc = b / 200
+    else:
+        h = p.segmentos[0]
+        barra = tf.grampo(h / 100, p.phi, aco, 135)
+        pontos = [(-y, x) for x, y in barra.pontos]          # em pé, ganchos para a esquerda
+        kw = dict(tipo="grampo")
+        f.texto(N_FERRO, str(h), (1.0 * t + _largura(f, str(h)) / 2, h / 200))
+        y_gancho, xc = -2.6 * t, 0.0
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+        pontos=pontos, bitola=p.phi, aco=aco, uso="estribo", pino=barra.pino, marca=int(p.nome[1:]),
+        quantidade=p.quantidade, ganchos_no_eixo=True, pontas_gancho=[1, 1], **kw)))
+    f.texto(N_FERRO, f"ganchos 135° de {p.gancho} cm", (xc, y_gancho))
+
+
+# ---------------------------------------------------------------- níveis das barras na viga
+
+
+def niveis(d: av.AlavancaDados, por_tipo: dict) -> dict:
+    """m (z do fundo da viga): topo e fundo numa camada, com as posições u das barras (do eixo); pele e costura nas
+    faces (SapataCalc _niveis: pele igualmente espaçada entre as barras longitudinais, costura nos meios dos vãos da
+    pele, de cima para baixo)."""
+    c, pl, pt, hv, bw = d.cobrimento, d.phi_l / 1000, d.phi_t / 1000, d.hv, d.bw
+    larg = bw - 2 * (c + pt) - pl
+
+    def camada(n, z):
+        return [(z, [-larg / 2 + j * larg / (n - 1) for j in range(n)] if n > 1 else [0.0])] if n else []
+    base = c + pt + pl
+    altura = hv - 2 * base
+    pele = []
+    if "pele" in por_tipo:
+        n = por_tipo["pele"].quantidade // 2
+        pele = [base + (k + 1) * altura / (n + 1) for k in range(n)]
+    cost = []
+    if "costura" in por_tipo:
+        nf = por_tipo["costura"].quantidade // 2
+        meios = sorted((base + (k + 0.5) * altura / (len(pele) + 1) for k in range(len(pele) + 1)), reverse=True)
+        if pele and nf <= len(meios):
+            passo = len(meios) / nf
+            cost = sorted(meios[int(i * passo)] for i in range(nf))
+        else:
+            cost = [base + (k + 1) * altura / (nf + 1) for k in range(nf)]
+    fi = d.phi_costura if "costura" in por_tipo else (por_tipo["pele"].phi if "pele" in por_tipo else 0.0)
+    return dict(topo=camada(d.n_topo, hv - c - pt - pl / 2), fundo=camada(d.n_fundo, c + pt + pl / 2), pele=pele,
+                costura=cost, u_face=bw / 2 - c - pt - fi / 2000)
+
+
+def _secao_viga(f, d, por_tipo, nv, ramos, costura):
+    """Seção bw × hv (u = 0 no eixo, z do fundo): estribo com os ganchos, grampos, barras e pele (e costura)."""
+    t, c, b2, hv = f.t, d.cobrimento, d.bw / 2, d.hv
+    pe = por_tipo.get("estribo")
+    if pe:
+        o = c + pe.phi / 2000
+        f.prim(N_BARRA, "Polilinha", [(-b2 + o, o), (b2 - o, o), (b2 - o, hv - o), (-b2 + o, hv - o)], fechada=True)
+        k = min(pe.gancho / 100, 0.4 * d.bw) / math.sqrt(2)
+        f.prim(N_BARRA, "Linha", [(-b2 + o, hv - o), (-b2 + o + k, hv - o - k)])
+        f.prim(N_BARRA, "Linha", [(-b2 + o + 0.25 * k, hv - o), (-b2 + o + 1.25 * k, hv - o - k)])
+        larg = d.bw - 2 * o
+        for j in range(1, ramos - 1):
+            u = -larg / 2 + j * larg / (ramos - 1)
+            f.prim(N_BARRA, "Linha", [(u, o), (u, hv - o)])
+    for chave in ("topo", "fundo"):
+        p = por_tipo.get(chave)
+        if p:
+            for z, us in nv[chave]:
+                for u in us:
+                    f.prim(N_BARRA_CORTE, "Círculo", [(u, z)], raio=max(p.phi / 2000, 0.13 * t))
+    for chave in (("pele", "costura") if costura else ("pele",)):
+        p = por_tipo.get(chave)
+        if p:
+            for z in nv[chave]:
+                for s in (-1, 1):
+                    f.prim(N_BARRA_CORTE, "Círculo", [(s * nv["u_face"], z)], raio=max(p.phi / 2000, 0.1 * t))
+
+
+# ---------------------------------------------------------------- blocos
+
+
+def _planta(f, d: av.AlavancaDados, d2: sp.SapataDados | None, por_tipo: dict, aco: str) -> dict:
+    """Planta de forma e as faixas da sapata de divisa; devolve {nome da posição: faixa}."""
+    t, c = f.t, d.cobrimento
+    a1 = d.A1 / 2
+    ym = max(a1, d2.L / 2 if d2 else 0.0)
+    _ret(f, N_FORMA, 0.0, -a1, d.B1, a1)
+    if d2 is not None:
+        _ret(f, N_FORMA, d.x_p2 - d2.B / 2, -d2.L / 2, d.x_p2 + d2.B / 2, d2.L / 2)
+    for y in (-d.bw / 2, d.bw / 2):
+        f.prim(N_FORMA, "Linha", [(0.0, y), (d.xend, y)])
+    f.prim(N_FORMA, "Linha", [(d.xend, -d.bw / 2), (d.xend, d.bw / 2)])
+    _ret(f, N_PILAR, d.f, -d.p1.by / 2, d.f + d.p1.bx, d.p1.by / 2, hachura=True)
+    _ret(f, N_PILAR, d.x_p2 - d.p2.bx / 2, -d.p2.by / 2, d.x_p2 + d.p2.bx / 2, d.p2.by / 2, hachura=True)
+    # divisa hachurada do lado de fora
+    y0, y1, a = -ym - 3 * t, ym + 3 * t, 0.8 * t
+    f.prim(N_FORMA, "Linha", [(0.0, y0), (0.0, y1)])
+    y = y0
+    while y + a <= y1 + 1e-9:
+        f.prim(N_FORMA, "Linha", [(0.0, y + a), (-a, y)])
+        y += a
+    f.texto(N_FORMA, "DIVISA", (-a - 0.8 * t, ym - 2 * t), angulo=math.pi / 2)
+    # nomes
+    f.texto(N_PILAR, d.p1.id, (d.f + d.p1.bx + 0.4 * t, max(d.p1.by, d.bw) / 2 + 0.9 * t), alinhar="esquerda")
+    f.texto(N_PILAR, d.p2.id, (d.x_p2 + d.p2.bx / 2 + 0.4 * t, max(d.p2.by, d.bw) / 2 + 0.9 * t), alinhar="esquerda")
+    ys1 = -(a1 + d.bw / 2) / 2
+    f.texto(N_FORMA, "S1", (d.B1 / 2, ys1 + 0.8 * t), altura_mm=TITULO_MM)
+    hs = f"h={sd.texto_cm(d.h1)}" + (f"/{sd.texto_cm(d.h0)}" if d.inclinada else "")
+    f.texto(N_FORMA, hs, (d.B1 / 2, ys1 - 0.8 * t))
+    if d2 is not None:
+        f.texto(N_FORMA, d2.nome, (d.x_p2, -(d2.L / 2 + d.bw / 2) / 2), altura_mm=TITULO_MM)
+    fim_vao = d.x_p2 - d2.B / 2 if d2 is not None else d.x_p2 - d.p2.bx / 2
+    f.texto(N_FORMA, f"{d.nome} {sd.texto_cm(d.bw)}×{sd.texto_cm(d.hv)}", ((d.B1 + fim_vao) / 2,
+                                                                            d.bw / 2 + 1.0 * t))
+    # cotas: em cima a posição do P1, B1, o vão e z; à esquerda A1 (além da divisa); bw no vão
+    topo = (0.0, 1.0)
+    af = (ym - a1) + 2.5 * t
+    xs = [0.0] + ([d.f] if d.f > 1e-6 else []) + [d.f + d.p1.bx]
+    for u, v in zip(xs, xs[1:]):
+        f.cota((u, a1), (v, a1), topo, af, v - u)
+    pts = [0.0, d.B1, fim_vao] + ([d.x_p2 + d2.B / 2] if d2 is not None else [d.xend])
+    for u, v in zip(pts, pts[1:]):
+        f.cota((u, a1), (v, a1), topo, af + 2.4 * t, v - u)
+    _cota(f, (d.x_p1, a1), (d.x_p2, a1), topo, af + 4.8 * t, f"z = {sd.texto_cm(d.z)}")
+    f.cota((0.0, -a1), (0.0, a1), (-1.0, 0.0), 4.5 * t, d.A1)
+    xb = d.B1 + 0.25 * (fim_vao - d.B1)
+    f.cota((xb, -d.bw / 2), (xb, d.bw / 2), (-1.0, 0.0), 0.0, d.bw)
+    # armadura da sapata de divisa: barra representativa, linha até a faixa e a faixa (SapataCalc, sapata_desenho)
+    faixas = {}
+    pp = por_tipo.get("principal")
+    if pp:
+        xs = [x / 100 for x in pp.coordenadas]
+        ocupa = (d.f - 0.01, d.f + d.p1.bx + 0.01)
+        livres = [x for x in xs if not ocupa[0] < x < ocupa[1]] or xs
+        xr = min(livres, key=lambda x: abs(x - 0.75 * d.B1))
+        meia = pp.segmentos[1] / 200
+        f.prim(N_BARRA, "Linha", [(xr, -meia), (xr, meia)])
+        ye = -a1 - 2.0 * t
+        f.prim(N_COTA, "Linha", [(xr, -meia), (xr, ye - 0.4 * t)])
+        f.prim(N_COTA, "Círculo", [(xr, ye)], raio=0.15 * t)
+        faixas[pp.nome] = [(xs[0], ye), (xs[-1], ye), pp.espacamento / 100, pp.quantidade]
+    pdist = por_tipo.get("distribuicao")
+    if pdist:
+        ys = [y / 100 for y in pdist.coordenadas]
+        livres = [y for y in ys if abs(y) > d.bw / 2 + 0.01] or ys
+        yr = min(livres, key=lambda y: abs(y + 0.5 * a1))
+        x0, x1 = c, c + pdist.segmentos[0] / 100
+        f.prim(N_BARRA, "Linha", [(x0, yr), (x1, yr)])
+        xe = -3.5 * t
+        f.prim(N_COTA, "Linha", [(x0, yr), (xe - 0.4 * t, yr)])
+        f.prim(N_COTA, "Círculo", [(xe, yr)], raio=0.15 * t)
+        faixas[pdist.nome] = [(xe, ys[0]), (xe, ys[-1]), pdist.espacamento / 100, pdist.quantidade]
+    return faixas
+
+
+def _corte_b(f, d: av.AlavancaDados, por_tipo: dict, nv: dict, magro: float) -> None:
+    """CORTE B-B da sapata de divisa pelo P1 (u = y, z do fundo), como o SapataCalc desenho_sapata1."""
+    t, c = f.t, d.cobrimento
+    a2, b2, hb, h1, hv = d.A1 / 2, d.bw / 2, (d.h0 if d.inclinada else d.h1), d.h1, d.hv
+    perfil = [(-a2, 0.0), (a2, 0.0), (a2, hb), (b2, h1), (b2, hv), (-b2, hv), (-b2, h1), (-a2, hb)]
+    f.prim(N_SECAO, "Polilinha", perfil, fechada=True)
+    if hv > h1 + 1e-6:
+        f.prim(N_SECAO, "Linha", [(-b2, h1), (b2, h1)])
+    _magro(f, -a2, a2, magro)
+    _toco(f, -d.p1.by / 2, d.p1.by / 2, hv, max(0.6 * hv, 6 * t), d.p1.id)
+    pp, pdist = por_tipo.get("principal"), por_tipo.get("distribuicao")
+    zd = c
+    if pp:
+        z0 = c + pp.phi / 2000
+        # pernas na altura da borda (inclinada: h0 − 2c), como o croqui
+        f.prim(N_BARRA, "Polilinha", [(-a2 + c, c + pp.segmentos[0] / 100), (-a2 + c, z0), (a2 - c, z0),
+                                      (a2 - c, c + pp.segmentos[2] / 100)])
+        zd = c + pp.phi / 1000
+    if pdist:
+        zc = zd + pdist.phi / 2000
+        for u in pdist.coordenadas:
+            f.prim(N_BARRA_CORTE, "Círculo", [(u / 100, zc)], raio=max(pdist.phi / 2000, 0.13 * t))
+    _secao_viga(f, d, por_tipo, nv, d.estribos_sapata.ramos, True)
+    f.cota((-a2, 0.0), (a2, 0.0), (0.0, -1.0), magro + 4.5 * t, d.A1)
+    for u, v in zip([-a2, -b2, b2], [-b2, b2, a2]):
+        f.cota((u, 0.0), (v, 0.0), (0.0, -1.0), magro + 2.0 * t, v - u)
+    zs = ([-magro] if magro > 1e-9 else []) + [0.0, hb]
+    for u, v in zip(zs, zs[1:]):
+        f.cota((-a2, u), (-a2, v), (-1.0, 0.0), 2.5 * t, v - u)
+    f.cota((a2, 0.0), (a2, h1), (1.0, 0.0), 2.5 * t, h1)
+    if hv > h1 + 1e-6:
+        f.cota((a2, 0.0), (a2, hv), (1.0, 0.0), 5.0 * t, hv)
+
+
+def _corte_longitudinal(f, d, d2, por_tipo, nv, magro) -> dict:
+    """Viga de 0 a xend com o fundo na base das sapatas (SapataCalc desenho_viga). Devolve o x das marcas."""
+    t, c, hv, xend = f.t, d.cobrimento, d.hv, d.xend
+    x2a = d.x_p2 - d2.B / 2 if d2 is not None else None
+    x2b = d.x_p2 + d2.B / 2 if d2 is not None else xend
+    h2 = d2.h if d2 is not None else 0.0
+    if d2 is not None and x2b > xend + 1e-6:
+        contorno = [(0.0, 0.0), (x2b, 0.0), (x2b, h2), (xend, h2), (xend, hv), (0.0, hv)]
+    else:
+        contorno = [(0.0, 0.0), (xend, 0.0), (xend, hv), (0.0, hv)]
+    f.prim(N_SECAO, "Polilinha", contorno, fechada=True)
+    f.prim(N_BARRA_SUP, "Linha", [(d.B1, 0.0), (d.B1, min(d.h1, hv))])        # face da sapata 1, oculta
+    if x2a is not None:
+        f.prim(N_BARRA_SUP, "Linha", [(x2a, 0.0), (x2a, min(h2, hv))])
+    _magro(f, 0.0, max(x2b, xend), magro)
+    toco = max(0.5 * hv, 6 * t)
+    _toco(f, d.f, d.f + d.p1.bx, hv, toco, d.p1.id)
+    _toco(f, d.x_p2 - d.p2.bx / 2, d.x_p2 + d.p2.bx / 2, hv, toco, d.p2.id)
+    p = por_tipo.get("topo")
+    if p and nv["topo"]:
+        z = nv["topo"][0][0]
+        f.prim(N_BARRA_SUP, "Polilinha", [(c, hv - c - p.segmentos[0] / 100), (c, z), (xend - c, z),
+                                          (xend - c, hv - c - p.segmentos[2] / 100)])
+    p = por_tipo.get("fundo")
+    if p and nv["fundo"]:
+        z, o = nv["fundo"][0][0], 0.4 * t
+        f.prim(N_BARRA, "Polilinha", [(c + o, c + p.segmentos[0] / 100), (c + o, z), (xend - c - o, z),
+                                      (xend - c - o, c + p.segmentos[2] / 100)])
+    if "pele" in por_tipo:
+        for z in nv["pele"]:
+            f.prim(N_BARRA, "Linha", [(c, z), (xend - c, z)])
+    pc = por_tipo.get("costura")
+    if pc:
+        for z in nv["costura"]:
+            f.prim(N_BARRA, "Linha", [(c, z), (c + pc.segmentos[0] / 100, z)])
+    pe = por_tipo["estribo"]
+    for x in pe.coordenadas:
+        f.prim(N_BARRA, "Linha", [(x / 100, c), (x / 100, hv - c)])
+    # marcas N das longitudinais entre dois estribos do trecho além da sapata
+    xs = sorted(x / 100 for x in pe.coordenadas)
+    fim = x2a if x2a is not None else d.x_p2 - d.p2.bx / 2
+    meios = [(a + b) / 2 for a, b in zip(xs, xs[1:]) if a >= d.B1 - 1e-6 and b <= fim + 1e-6] or [(d.B1 + fim) / 2]
+    k = len(meios) // 2
+    for tipo, z, dz in (("topo", (nv["topo"] or [(0, 0)])[0][0], -1.0), ("fundo", (nv["fundo"] or [(0, 0)])[0][0], 1.0),
+                        ("pele", nv["pele"][len(nv["pele"]) // 2] if nv["pele"] else 0.0, 1.0)):
+        if tipo in por_tipo and (nv.get(tipo) if tipo != "pele" else nv["pele"]):
+            f.texto(N_FERRO, por_tipo[tipo].nome, (meios[k], z + dz * 0.9 * t))
+    if pc and nv["costura"]:
+        f.texto(N_FERRO, pc.nome, ((d.f + d.p1.bx + d.B1) / 2, nv["costura"][0] + 0.9 * t))
+    xa = meios[max(k - 1, 0)] if len(meios) > 1 else meios[0]
+    _marca_corte(f, xa, -magro, hv, "A")
+    _marca_corte(f, d.x_p1, -magro, hv + toco + 0.8 * t, "B")
+    # cotas: z em cima; embaixo as zonas de estribos, depois B1/vão e o total; alturas à direita
+    _cota(f, (d.x_p1, hv + toco), (d.x_p2, hv + toco), (0.0, 1.0), 4.5 * t, f"z = {sd.texto_cm(d.z)}")
+    af = magro + 4.0 * t
+    for n, s, x0, x1 in pe.zonas:
+        x0, x1 = x0 / 100, x1 / 100
+        if x1 - x0 < 1e-6:
+            x0, x1 = x0 - s / 200, x0 + s / 200
+        _cota(f, (x0, 0.0), (x1, 0.0), (0.0, -1.0), af, f"{n} {pe.nome} C/{int(math.floor(s + 1e-6))}")
+    af += 2.6 * t
+    pts = [0.0, d.B1, xend] + ([x2b] if x2b > xend + 1e-6 else [])
+    for u, v in zip(pts, pts[1:]):
+        f.cota((u, 0.0), (v, 0.0), (0.0, -1.0), af, v - u)
+    xr = max(x2b, xend)
+    if d2 is not None:
+        f.cota((xr, 0.0), (xr, h2), (1.0, 0.0), 2.0 * t, h2)
+    f.cota((xend, 0.0), (xend, hv), (1.0, 0.0), (xr - xend) + 4.5 * t, hv)
+    if magro > 1e-9:
+        f.cota((xr, -magro), (xr, 0.0), (1.0, 0.0), 2.0 * t, magro)
+    return {"A": xa, "B": d.x_p1}
+
+
+def _corte_a(f, d, por_tipo, nv):
+    """CORTE A-A da viga além da sapata (u = 0 no eixo), com as chamadas à direita (SapataCalc desenho_secao)."""
+    t, b2, hv = f.t, d.bw / 2, d.hv
+    _ret(f, N_SECAO, -b2, 0.0, b2, hv)
+    ramos = d.estribos_vao.ramos
+    _secao_viga(f, d, por_tipo, nv, ramos, False)
+    xt = b2 + 2.5 * t
+    cham = []
+    p = por_tipo.get("topo")
+    if p and nv["topo"]:
+        z, us = nv["topo"][0]
+        cham.append((us[-1], z, hv + 1.0 * t, f"{p.quantidade} {p.nome} φ {sp.br_num(p.phi, 1)}"))
+    pe = por_tipo["estribo"]
+    o = d.cobrimento + pe.phi / 2000
+    txt = f"{pe.nome} φ {sp.br_num(pe.phi, 1)} C/{int(math.floor(d.estribos_vao.s * 100 + 1e-6))}"
+    if ramos > 2 and "grampo" in por_tipo:
+        txt += f" + {ramos - 2} {por_tipo['grampo'].nome}"
+    cham.append((b2 - o, 0.62 * hv, 0.62 * hv, txt))
+    p = por_tipo.get("pele")
+    if p and nv["pele"]:
+        z = nv["pele"][len(nv["pele"]) // 2 - 1] if len(nv["pele"]) > 1 else nv["pele"][0]
+        cham.append((nv["u_face"], z, z - 0.5 * t, f"{p.quantidade // 2} {p.nome} φ {sp.br_num(p.phi, 1)} por face"))
+    p = por_tipo.get("fundo")
+    if p and nv["fundo"]:
+        z, us = nv["fundo"][0]
+        cham.append((us[-1], z, -1.0 * t, f"{p.quantidade} {p.nome} φ {sp.br_num(p.phi, 1)}"))
+    cham.sort(key=lambda q: -q[2])
+    ult = None
+    for x, z, zt, s in cham:
+        if ult is not None and zt > ult - 2.2 * t:
+            zt = ult - 2.2 * t
+        _chamada(f, (x, z), (xt, zt), s)
+        ult = zt
+    f.cota((-b2, 0.0), (b2, 0.0), (0.0, -1.0), 3.0 * t, d.bw)
+    f.cota((-b2, 0.0), (-b2, hv), (-1.0, 0.0), 2.0 * t, hv)
+
+
+# ---------------------------------------------------------------- documento
+
+
+def _sapata2(d2: sp.SapataDados, primeira: int) -> sp.ArmacaoSapata:
+    """A sapata do P2 detalhada, com as posições a partir de N`primeira` (D-156)."""
+    arm = sp.detalhar(d2)
+    for p in list(arm.posicoes) + list(arm.estribos):
+        p.nome = f"N{int(p.nome[1:]) + primeira - 1}"
+    return arm
+
+
+def _pilar_da_sapata2(d: av.AlavancaDados, d2: sp.SapataDados) -> str | None:
+    """Revisão do P.6a4d2b: o P2 é um só na prancha; a sapata do P2 tem de ter um pilar só, com o nome e os lados do
+    P2 da viga (bx na direção da viga, x da sapata), no centro da sapata."""
+    if len(d2.pilares) != 1:
+        return f"a sapata {d2.nome} tem de ter um pilar só, o {d.p2.id}"
+    nome, contorno = d2.pilares[0]
+    xs, ys = zip(*contorno)
+    if nome != d.p2.id or abs(max(xs) - min(xs) - d.p2.bx) > 1e-6 or abs(max(ys) - min(ys) - d.p2.by) > 1e-6:
+        return (f"o pilar da sapata {d2.nome} ({nome}, {sd.texto_cm(max(xs) - min(xs))} × "
+                f"{sd.texto_cm(max(ys) - min(ys))}) não é o {d.p2.id} da viga ({sd.texto_cm(d.p2.bx)} × "
+                f"{sd.texto_cm(d.p2.by)})")
+    if abs(max(xs) + min(xs)) > 1e-6 or abs(max(ys) + min(ys)) > 1e-6:
+        # a planta e o corte longitudinal põem a sapata do P2 centrada no P2 (SapataCalc): pilar excêntrico recusado
+        return f"o {d.p2.id} tem de ficar no centro da sapata {d2.nome} (a viga alavanca supõe a sapata centrada)"
+    return None
+
+
+def notas(d: av.AlavancaDados, avisos: list, magro: float) -> list[str]:
+    lin = [f"Cobrimento c = {sp.br_num(d.cobrimento * 100, 1)} cm. Medidas em cm.",
+           f"Aço CA-{d.aco.rstrip('AB')}" + (f"; concreto fck = {sp.br_num(d.fck, 0)} MPa." if d.fck else "."),
+           f"Viga com o fundo na base da sapata de divisa e altura constante hv = {sd.texto_cm(d.hv)} cm.",
+           "Estribos: ganchos a 135° com ponta reta 5φt ≥ 5 cm (NBR 6118:2023, 9.4.6.1).",
+           f"Arranques dos pilares {d.p1.id} e {d.p2.id} não detalhados."]
+    if magro > 1e-9:
+        lin.append(f"Lastro de concreto magro com {sp.br_num(magro * 100, 1)} cm.")
+    return lin + list(avisos)
+
+
+def documento(d: av.AlavancaDados, d2: sp.SapataDados | None = None, escala: int | None = None,
+              magro: float = MAGRO_PADRAO) -> dd.DocumentoDesenho:
+    """Documento "armadura_fundacao" da viga alavanca com a sapata de divisa e, com `d2`, a sapata do P2."""
+    posicoes, avisos = av.detalhar(d)
+    if d2 is not None and d.x_p2 - d2.B / 2 <= d.B1 + 1e-9:
+        raise ValueError(f"a sapata {d2.nome} invade a sapata de divisa (x = {sd.texto_cm(d.x_p2 - d2.B / 2)} cm)")
+    if d2 is not None:
+        erro = _pilar_da_sapata2(d, d2)
+        if erro:
+            raise ValueError(erro)
+    escala_pedida = escala
+    escala = escala or ESCALA_PADRAO
+    magro = max(0.0, float(magro or 0.0))
+    por_tipo = {p.tipo: p for p in posicoes}
+    nv = niveis(d, por_tipo)
+    f = sd._Folha(escala)
+    t, vao = f.t, VAO * f.t
+
+    faixas = _planta(f, d, d2, por_tipo, d.aco)
+    planta = f.caixa()
+
+    # CORTE B-B à direita da planta e, abaixo dele, os croquis da sapata de divisa
+    n0 = len(f.objetos)
+    _corte_b(f, d, por_tipo, nv, magro)
+    _por_em(f, n0, planta[2] + vao, planta[3])
+    _titulo_bloco(f, _novos(f, n0), "CORTE B-B")
+    xb = (f.caixa(_novos(f, n0))[0] + f.caixa(_novos(f, n0))[2]) / 2
+    for tipo in ("principal", "distribuicao"):
+        p = por_tipo.get(tipo)
+        if p:
+            fundo = f.caixa(_novos(f, n0))[1]
+            n1 = len(f.objetos)
+            _croqui_barra(f, p, d.aco, faixas[p.nome])
+            _por_em(f, n1, xb, fundo - vao, "centro")
+    linha1 = f.caixa()
+
+    # corte longitudinal abaixo e croquis das longitudinais alinhados com a viga (x = c)
+    n_long = len(f.objetos)
+    _corte_longitudinal(f, d, d2, por_tipo, nv, magro)
+    cx = f.caixa(_novos(f, n_long))
+    sd._transladar(_novos(f, n_long), 0.0, linha1[1] - vao - cx[3])
+    _titulo_bloco(f, _novos(f, n_long), "CORTE LONGITUDINAL")
+    for tipo in ("topo", "fundo", "pele", "costura"):
+        p = por_tipo.get(tipo)
+        if p:
+            fundo = f.caixa(_novos(f, n_long))[1]
+            n1 = len(f.objetos)
+            _croqui_barra(f, p, d.aco)
+            novos = _novos(f, n1)
+            cx = f.caixa(novos)
+            ferro_x0 = min(x for o in novos if o.ferro for x, _ in o.ferro.pontos)
+            sd._mover_croqui(novos, d.cobrimento - ferro_x0, fundo - vao - cx[3])
+    longo = f.caixa(_novos(f, n_long))
+
+    # CORTE A-A à direita do longitudinal, com os croquis do estribo e do grampo
+    n_a = len(f.objetos)
+    _corte_a(f, d, por_tipo, nv)
+    _por_em(f, n_a, longo[2] + vao, longo[3])
+    _titulo_bloco(f, _novos(f, n_a), "CORTE A-A")
+    xe = f.caixa(_novos(f, n_a))[2] + vao
+    topo_a = f.caixa(_novos(f, n_a))[3]
+    for tipo in ("estribo", "grampo"):
+        p = por_tipo.get(tipo)
+        if p:
+            n1 = len(f.objetos)
+            _croqui_estribo(f, p, d.aco)
+            _por_em(f, n1, xe, topo_a)
+            xe = f.caixa(_novos(f, n1))[2] + vao
+    baixo = f.caixa()[1]
+
+    # sapata do P2 embaixo, sem as tabelas e as notas dela (a tabela é a consolidada)
+    if d2 is not None:
+        arm2 = _sapata2(d2, len(posicoes) + 1)
+        avisos = avisos + [f"{d2.nome}: {a}" for a in arm2.avisos]
+        doc2 = sd.documento(arm2, escala, magro, letras=("C", "D"))
+        objs = [o for o in doc2.objetos if o.nivel not in (N_TABELA, N_NOTAS)]
+        cx = f.caixa(objs)
+        sd._mover_croqui(objs, planta[0] - cx[0], baixo - 2 * vao - cx[3])
+        f.objetos.extend(objs)
+
+    # tabela e resumo consolidados à direita, abaixo da linha da planta; notas embaixo
+    xt = f.caixa()[2] + vao
+    yt = linha1[1] - vao
+    tabela = rf.TabelaFerros(tipo="ferros", origem=(xt, yt), elemento=d.nome, perdas=0.0)
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_TABELA, tabela=tabela))
+    doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=d.nome, escala=escala,
+                              niveis=[dd.NivelDesenho(n, nome) for n, nome in NIVEIS], objetos=f.objetos)
+    cx = rf.caixa_do_objeto(tabela, doc, escala)
+    resumo = rf.TabelaFerros(tipo="resumo", origem=(xt, cx[1] - 2.5 * t), elemento=d.nome, perdas=0.0)
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_TABELA, tabela=resumo))
+    yn = rf.caixa_do_objeto(resumo, doc, escala)[1] - 2.0 * t
+    for i, linha in enumerate(["NOTAS:"] + [l for n in notas(d, avisos, magro) for l in quebrar(n)]):
+        f.texto(N_NOTAS, linha, (xt, yn - i * 1.6 * t), alinhar="esquerda")
+
+    y1 = f.caixa()[3]
+    f.texto(N_TITULO, f"{d.p1.id}/{d.p2.id} (ESCALA 1:{escala})", (planta[0], y1 + 1.5 * t),
+            alinhar="esquerda")
+    f.texto(N_TITULO, f"VIGA ALAVANCA {d.nome.upper()} + SAPATA DE DIVISA", (planta[0], y1 + 3.3 * t),
+            altura_mm=TITULO_MM, alinhar="esquerda")
+    doc.aplicacao = {"tipo": "alavanca", "dados": av.para_dict(d), "sapata2": sp.para_dict(d2) if d2 else None,
+                     "magro": magro, "escala": escala_pedida, "objetos": [o.id for o in doc.objetos]}
+    return doc
+
+
+def validar_aplicacao(app: dict) -> list[str]:
+    """Erros dos dados gravados num documento de viga alavanca (como `sapata_desenho.validar_aplicacao`)."""
+    if not isinstance(app, dict) or app.get("tipo") != "alavanca":
+        return ["o desenho não é de viga alavanca"]
+    erros = []
+    try:
+        av.de_dict(app.get("dados"))
+    except (ValueError, TypeError) as erro:
+        erros.append(f"dados da viga alavanca: {erro}")
+    if app.get("sapata2") is not None:
+        try:
+            sp.de_dict(app["sapata2"])
+        except (ValueError, TypeError) as erro:
+            erros.append(f"dados da sapata do P2: {erro}")
+    magro = app.get("magro", MAGRO_PADRAO)
+    if not (isinstance(magro, (int, float)) and not isinstance(magro, bool) and math.isfinite(magro)
+            and 0 <= magro <= MAGRO_MAX):
+        erros.append(f"lastro de concreto magro deve ser número de 0 a {MAGRO_MAX * 100:g} cm")
+    if app.get("escala") not in ESCALAS_ACEITAS:
+        erros.append("escala da viga alavanca deve ser automática, 1:25 ou 1:50")
+    return erros
+
+
+def novo(d: av.AlavancaDados, d2: sp.SapataDados | None = None, escala: int | None = None,
+         magro: float = MAGRO_PADRAO) -> dd.DocumentoDesenho:
+    return documento(d, d2, escala, magro)
+
+
+def refazer(doc: dd.DocumentoDesenho, d: av.AlavancaDados, d2: sp.SapataDados | None = None,
+            escala: int | None = None, magro: float = MAGRO_PADRAO):
+    """Comando com desfazer (como `sapata_desenho.refazer`): troca os objetos gerados pelos dos dados novos; o que foi
+    desenhado à mão fica."""
+    from estructo.desenho import comandos_documento as cd
+    try:
+        novo_doc = novo(d, d2, escala, magro)
+    except ValueError as erro:
+        raise cd.ComandoRecusado(str(erro)) from erro
+    gerados = set(doc.aplicacao.get("objetos", [])) if doc.aplicacao.get("tipo") == "alavanca" else set()
+    apagados = tuple(cd.EntradaDocumento(o.id, k, o) for k, o in enumerate(doc.objetos) if o.id in gerados)
+    restam = len(doc.objetos) - len(apagados)
+    criados = tuple(cd.EntradaDocumento(o.id, restam + i, o) for i, o in enumerate(novo_doc.objetos))
+    numeros = {n.numero for n in doc.niveis}
+    niveis_ = copy.deepcopy(doc.niveis) + [n for n in novo_doc.niveis if n.numero not in numeros]
+    props = (("niveis", copy.deepcopy(doc.niveis), niveis_), ("escala", doc.escala, novo_doc.escala),
+             ("aplicacao", copy.deepcopy(doc.aplicacao), novo_doc.aplicacao))
+    return cd.DiferencaDocumento(f"Viga alavanca {d.nome}", doc.id, criados=criados, apagados=apagados,
+                                 propriedades=props)

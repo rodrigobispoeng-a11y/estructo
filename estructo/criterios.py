@@ -155,6 +155,12 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("grelha_barras_rigidas_pilar", "Grelha: barras rígidas da laje dentro do pilar (1 = cria)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (TQS: LAJEPLAN.DAT, G14)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # K.3d4: a folga fixa de 2 cm (D-56/K.3) vira critério; vale também para a vizinha da mesa da seção T no pórtico
+    DefinicaoCriterio("grelha_folga_laje_viga",
+                      "Grelha: folga além da meia largura da viga em que a ponta da barra de laje ainda liga nela",
+                      "Modelo de grelha", 0.02, 0.0, 0.20, "comprimento",
+                      "critério de modelo (hipótese do K.3, a conferir no CT-C4)", ("escritório", "edifício", "pavimento"),
+                      _GRELHA),
 )
 POR_CHAVE = {d.chave: d for d in CATALOGO}
 
@@ -193,6 +199,7 @@ _ELEMENTOS = {
     "grelha_apoio_laje_pilar_independente": ("Análise", "Lajes"),
     "grelha_plastifica_lajes_pilar": ("Análise", "Lajes"),
     "grelha_barras_rigidas_pilar": ("Análise", "Lajes"),
+    "grelha_folga_laje_viga": ("Análise", "Lajes"),
     "formas_viga_viga_distancia_maxima": ("Formas", "Vigas"),   # J.15o
 }
 CATALOGO = tuple(DefinicaoCriterio(**{**d.__dict__, "elementos": _ELEMENTOS.get(d.chave, ("Gerais",))})

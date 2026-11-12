@@ -18,7 +18,7 @@ depois do pórtico) e do mapa de calibração (G1, G2, G4, G5, G7 a G9, G11):
 - K.3c (D-56): trecho sem laje de nenhum lado não vira barra; G11 com divisor em Z; laje rebaixada avisa (K3-REBAIXO).
 - K.3d2 (D-94): G11 desligado leva a laje ao centroide do pilar (nó comum, apoio simples), por elo rígido (G14) ou barra
   plastificada (G13).
-Pendentes (K.3d), declarados como aviso no snapshot: G10, rebaixo fora do plano, folga de 2 cm, transferência ao
+Pendentes (K.3d), declarados como aviso no snapshot: G10, rebaixo fora do plano, transferência ao
 pórtico, seção T, lajes nervuradas e treliçadas. Cargas nas barras: `analitico.cargas` (K.4b2, D-59).
 """
 from __future__ import annotations
@@ -44,12 +44,11 @@ GL_GRELHA = (False, False, True, True, True, False)
 LIVRE = (False,) * 6
 UZ = (False, False, True, False, False, False)
 SENO_MINIMO = math.sin(math.radians(10))   # abaixo de 10° entre a linha da malha e a viga, não prolonga
-FOLGA = 0.02            # m: além da meia largura da viga, a ponta da barra de laje ainda liga nela (contorno_lajes)
 CONJUNTO = "grelha"
 _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
               "grelha_divisor_plastificacao", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
-              "grelha_barras_rigidas_pilar")
+              "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga")
 
 
 class _Gerador:
@@ -370,7 +369,7 @@ class _Gerador:
         q = (p0[0] + t * d[0], p0[1] + t * d[1])
         melhor = None
         for v, r, eixo in self.vigas:
-            alcance = r.b / 2 + FOLGA
+            alcance = r.b / 2 + self.p("grelha_folga_laje_viga")
             for a, b in zip(eixo, eixo[1:]):
                 L = math.dist(a, b)
                 if L <= pg.TOL or pg.distancia_ponto_segmento(q, a, b) > alcance + pg.TOL:

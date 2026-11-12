@@ -360,8 +360,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] S.2b1 Leitura do `AnalysisSnapshot` em `solver/snapshot.py` (Ecs e Gc pela NBR 6118 8.2.8 e 8.2.9,
   modificadores do conjunto do caso, eixos locais pela vista, offsets, liberações, vínculos e molas numéricas, GL
   inativos, cargas do caso; flexão restrita da viga T na grelha; tabela de capacidades que bloqueia o resto; D-183)
-- [ ] S.2b2 Elo rígido (ADR-0009 D), molas G7, G11 e P1 (espera D-183), diafragma mestre–escravo, seção com Iyz no pórtico (eixos principais)
-  e troca do v_ref do pilar no gerador (`portico.py`, depois do K.9a)
+- [x] S.2b2a Elo rígido e diafragma como ligações mestre–escravo no núcleo (eliminação u = T·u_r, sem penalidade) e no
+  adaptador (corpo rígido dos elos com raiz no nó apoiado; mestre do diafragma só com UX, UY e RZ)
+- [ ] S.2b2b Molas G7, G11 e P1 (espera D-183), seção com Iyz no pórtico (eixos principais; viga T de borda) e troca do
+  v_ref do pilar no gerador (`portico.py`, depois do K.9a)
 - [ ] S.2c CT-03 e CT-04 (pórticos, diafragma, liberações, apoio elástico) e PyNite (MIT) como segundo cálculo
 - [ ] S.3 Grelha resolvida e transferência das reações ao pórtico (ANA-02); primeira comparação com o TQS (K.7c)
 

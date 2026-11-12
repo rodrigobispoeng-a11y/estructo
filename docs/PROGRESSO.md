@@ -6,6 +6,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — S.2b2a: elo rígido e diafragma no solver
+
+- `nucleo.Ligacao(mestre, escravo, gl)`: os GL escolhidos do escravo seguem o corpo rígido do mestre
+  (u_e = u_m + θ_m × d, só com os GL do mestre da mesma lista). Eliminação por transformação (u = T·u_r,
+  K_r = Tᵀ·K·T, F_r = Tᵀ·F; MGZ cap. 9, Cook et al. 9.2), sem barra de penalidade; cadeias resolvidas por substituição;
+  GL escravo de duas ligações, ciclo e apoio em GL escravo dão ValueError. Reações pelo sistema reduzido.
+- Adaptador: os elos ligados formam um corpo rígido com raiz no nó apoiado (dois apoiados: S2-ELO-APOIO); diafragma com
+  o mestre só em UX, UY e RZ; escravo do diafragma que segue um elo sai do diafragma quando a raiz do elo está nele
+  (senão S2-ELO-DIAFRAGMA). Elo com liberação, offset ou carga continua bloqueado. O elo não tem esforço no resultado.
+- Testes: `tests/test_solver_ligacoes.py` (7: braço rígido na ponta do balanço, PL³/3EI + PaL²/2EI; diafragma em
+  translação e giro de dois pilares, Mz = 2k(d/2)²θ + 2(GJ/h)θ; o diafragma não vincula UZ; cadeia; inválidos) e no
+  `test_solver_snapshot.py` o pilar de canto que muda de seção (δ + θ·3 no topo) e o pórtico com diafragma (escravos no
+  corpo rígido do mestre, equilíbrio).
+- Pendências: S.2b2b (D-183, Iyz no pórtico, v_ref no `portico.py` depois do K.9a).
 ## 12/11/2026 — P.6a preparo: padrão de detalhamento do SapataCalc levantado
 
 - `docs/desenho/REFERENCIA-SAPATACALC.md`: camadas, escala (1:25 até 2 m, senão 1:50), texto de 2 mm no papel, arranjo

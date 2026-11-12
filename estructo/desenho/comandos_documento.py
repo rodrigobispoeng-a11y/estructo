@@ -167,8 +167,18 @@ def _reflexao(a, b):
     return (lambda q: (ax + c2 * (q[0] - ax) + s2 * (q[1] - ay), ay + s2 * (q[0] - ax) - c2 * (q[1] - ay))), th
 
 
-def _transformar(obj: dd.ObjetoDesenho, primitiva, anotacao) -> None:
-    if obj.primitiva is not None:
+def _transformar(obj: dd.ObjetoDesenho, primitiva, anotacao, ponto=None) -> None:
+    """Aplica a transformação ao conteúdo do objeto. O ferro (P.3d1) anda ponto a ponto por `ponto(q) → q` (eixo e
+    pontas da faixa) e é recusado se deixar de ser uma barra válida."""
+    if obj.ferro is not None:
+        if ponto is None:
+            raise ComandoRecusado("esta ação não vale para ferros")
+        from estructo.desenho import ferro_desenho as fd
+        fd.transformar(obj.ferro, lambda q: tuple(_limpo(c) for c in ponto(q)))
+        erros = fd.validar_ferro(obj.ferro)
+        if erros:
+            raise ComandoRecusado("; ".join(erros))
+    elif obj.primitiva is not None:
         primitiva(obj.primitiva)
     else:
         anotacao(obj.anotacao)
@@ -203,7 +213,8 @@ def mover(doc: dd.DocumentoDesenho, ids: Iterable[str], dx: float, dy: float) ->
     from estructo.modelo.comandos import _transladar
     dx, dy = float(dx), float(dy)
     return _alterar(doc, "Mover", _escolhidos(doc, ids), lambda o: _transformar(
-        o, lambda p: _no_ponto(p, lambda q: (q[0] + dx, q[1] + dy)), lambda a: _transladar(a, dx, dy)))
+        o, lambda p: _no_ponto(p, lambda q: (q[0] + dx, q[1] + dy)), lambda a: _transladar(a, dx, dy),
+        lambda q: (q[0] + dx, q[1] + dy)))
 
 
 def copiar(doc: dd.DocumentoDesenho, ids: Iterable[str], dx: float, dy: float,
@@ -217,7 +228,9 @@ def copiar(doc: dd.DocumentoDesenho, ids: Iterable[str], dx: float, dy: float,
         _sem_ancoras(obj)
         novo = copy.deepcopy(obj)
         novo.id = dd._novo_id()
-        if novo.anotacao is not None:
+        if novo.ferro is not None:
+            _transformar(novo, None, None, lambda q: (q[0] + float(dx), q[1] + float(dy)))
+        elif novo.anotacao is not None:
             novo.anotacao.id = dd._novo_id()
             _transladar(novo.anotacao, float(dx), float(dy))
         else:
@@ -237,7 +250,7 @@ def rodar(doc: dd.DocumentoDesenho, ids: Iterable[str], centro, angulo: float) -
         if p.tipo == "Arco":
             p.inicio = _ang(p.inicio + angulo)
     return _alterar(doc, "Rodar", _escolhidos(doc, ids),
-                    lambda o: _transformar(o, prim, lambda a: _girar_objeto(a, centro, angulo)))
+                    lambda o: _transformar(o, prim, lambda a: _girar_objeto(a, centro, angulo), giro))
 
 
 def _espelhar_prim(p: Primitiva, a, b) -> None:
@@ -256,7 +269,7 @@ def espelhar(doc: dd.DocumentoDesenho, ids: Iterable[str], a, b,
         raise ComandoRecusado("o eixo de simetria precisa de dois pontos diferentes")
 
     def transformar(o: dd.ObjetoDesenho) -> None:
-        _transformar(o, lambda p: _espelhar_prim(p, a, b), lambda an: _espelhar_objeto(an, a, b))
+        _transformar(o, lambda p: _espelhar_prim(p, a, b), lambda an: _espelhar_objeto(an, a, b), _reflexao(a, b)[0])
     if apagar_originais:
         return _alterar(doc, "Espelhar", _escolhidos(doc, ids), transformar)
     dif = copiar(doc, ids, 0.0, 0.0, "Espelhar")
@@ -279,7 +292,8 @@ def escalar(doc: dd.DocumentoDesenho, ids: Iterable[str], centro, fator: float) 
         _no_ponto(p, lambda q: (cx + f * (q[0] - cx), cy + f * (q[1] - cy)))
         p.raio = p.raio * f
     return _alterar(doc, "Escalar", _escolhidos(doc, ids),
-                    lambda o: _transformar(o, prim, lambda a: _escalar_desenho(None, "", a, (cx, cy), f)))
+                    lambda o: _transformar(o, prim, lambda a: _escalar_desenho(None, "", a, (cx, cy), f),
+                                           lambda q: (cx + f * (q[0] - cx), cy + f * (q[1] - cy))))
 
 
 def estender(doc: dd.DocumentoDesenho, ids: Iterable[str], caixa, dx: float, dy: float) -> DiferencaDocumento:
@@ -299,25 +313,57 @@ def estender(doc: dd.DocumentoDesenho, ids: Iterable[str], caixa, dx: float, dy:
 
     def anot(a) -> None:
         a.pontos = [anda(q) for q in a.pontos]
-    return _alterar(doc, "Estender", _escolhidos(doc, ids), lambda o: _transformar(o, prim, anot))
+    return _alterar(doc, "Estender", _escolhidos(doc, ids), lambda o: _transformar(o, prim, anot, anda))
 
 
 def mover_vertice(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto) -> DiferencaDocumento:
     """Grip de vértice: o ponto `indice` do objeto vai para `ponto`. No círculo e no arco o único ponto é o centro."""
     (_, obj), = _escolhidos(doc, [ident])
     _sem_ancoras(obj)
-    pontos = obj.primitiva.pontos if obj.primitiva is not None else obj.anotacao.pontos
-    if not (isinstance(indice, int) and 0 <= indice < len(pontos)):
+    pontos = (obj.primitiva or obj.ferro or obj.anotacao).pontos
+    if not (isinstance(indice, int) and not isinstance(indice, bool) and 0 <= indice < len(pontos)):
         raise ComandoRecusado(f"o objeto não tem o vértice {indice}")
     depois = copy.deepcopy(obj)
-    alvo = depois.primitiva if depois.primitiva is not None else depois.anotacao
+    alvo = depois.primitiva or depois.ferro or depois.anotacao
+    alvo.pontos = list(alvo.pontos)
     alvo.pontos[indice] = (float(ponto[0]), float(ponto[1]))
+    if depois.ferro is not None:
+        from estructo.desenho.ferro_desenho import validar_ferro
+        erros = validar_ferro(depois.ferro)
+        if erros:
+            raise ComandoRecusado("; ".join(erros))
     if depois.primitiva is not None and depois.primitiva.tipo in ("Linha", "Polilinha") and any(
             math.dist(a, b) <= 1e-9 for a, b in zip(alvo.pontos, alvo.pontos[1:])):
         raise ComandoRecusado("um trecho ficaria sem comprimento")
     if depois == obj:
         return DiferencaDocumento("Mover vértice", doc.id)
     return DiferencaDocumento("Mover vértice", doc.id,
+                              alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),))
+
+
+def editar_ferro(doc: dd.DocumentoDesenho, ident: str, **campos) -> DiferencaDocumento:
+    """Troca propriedades de um ferro (bitola, aço, marca, quantidade, faixa, pino, uso, pontos...). Recusa campo que
+    o ferro não tem e ferro que deixaria de ser válido. Sem mudança, diferença vazia."""
+    from estructo.desenho import ferro_desenho as fd
+    (_, obj), = _escolhidos(doc, [ident])
+    if obj.ferro is None:
+        raise ComandoRecusado("o objeto não é um ferro")
+    estranhos = set(campos) - set(fd.CAMPOS)
+    if estranhos:
+        raise ComandoRecusado(f"o ferro não tem {', '.join(sorted(estranhos))}")
+    depois = copy.deepcopy(obj)
+    for k, v in campos.items():
+        setattr(depois.ferro, k, copy.deepcopy(v))
+    try:
+        depois.ferro.pontos = [tuple(p) for p in depois.ferro.pontos]
+    except TypeError:
+        raise ComandoRecusado("pontos do ferro devem ser uma lista de (x, y)") from None
+    erros = fd.validar_ferro(depois.ferro)
+    if erros:
+        raise ComandoRecusado("; ".join(erros))
+    if depois == obj:
+        return DiferencaDocumento("Editar ferro", doc.id)
+    return DiferencaDocumento(f"Editar ferro N{depois.ferro.marca}", doc.id,
                               alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),))
 
 

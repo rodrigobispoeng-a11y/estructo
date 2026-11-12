@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.3d1 Ferro como objeto do documento e do detalhe típico
+- P.3d quebrado em P.3d1–P.3d4 no ROADMAP.
+- `estructo/desenho/ferro_desenho.py` (novo, sem Qt): `Ferro` (eixo, bitola, aço, uso, fechada, pino, marca,
+  quantidade, faixa opcional, tipo), `validar_ferro` (pela `Barra` e pela `Faixa`), `quantidade_total`,
+  `transformar`, `caixa` e `de_dict` estrito.
+- `documento.py`: `ObjetoDesenho.ferro` (um só conteúdo por objeto), `geometria(o)` (o eixo como polilinha),
+  validação, gravação, caixa e ida e volta do detalhe típico. `detalhes_tipicos.py`: campo `ferros` (D-142),
+  validação, leitura, caixa e o eixo no detalhe inserido. `comandos_documento.py`: mover, copiar, rodar, espelhar,
+  escalar, estender e vértice levam o eixo e a faixa e recusam ferro inválido; `editar_ferro` novo.
+- `documento_vista.py`: o ferro aparece pelo eixo, com snap nos vértices e grips (o desenho completo é a P.3d2).
+- Testes: `test_ferro_documento.py` (coordenadas à mão em cada transformação, faixa junto, recusas, desfazer,
+  biblioteca com níveis) e um teste da vista em `test_vista_documento.py`.
+- Revisão aprovada; corrigidos: `editar_ferro` com pontos não iteráveis recusa limpo, caixa do detalhe com a faixa,
+  caixa do ferro tolera ponto inválido. Para a lista: `separar_folha` ignora ferros (a folha vem só do DXF).
+
 ## 12/11/2026 — P.3c Faixas de distribuição, corrido e variável
 - `estructo/desenho/distribuicao.py` (novo, sem Qt): `quantidade` (teto(L/s)+1), `Faixa` (comprimento, quantidade,
   espaçamento real, posições das barras, inclinada ou não), `texto_faixa` ("10 N5 ø 5 C/18"), `abscissas_variaveis`

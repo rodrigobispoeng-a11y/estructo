@@ -79,7 +79,7 @@ def referencias_dos_objetos(objetos) -> sn.Referencias:
             if o.anotacao.pontos:
                 insercoes.append(tuple(o.anotacao.pontos[0]))
             continue
-        p = o.primitiva
+        p = dd.geometria(o)                       # o ferro dá snap pelo eixo (P.3d1)
         if p.tipo in ("Linha", "Polilinha"):
             pts = [tuple(q) for q in p.pontos]
             pontos += pts
@@ -192,8 +192,8 @@ class VistaDocumento(VistaDesenho2D):
             caneta = self.caneta_do_nivel(o.nivel, QColor(COR_TRAVADO))
         else:
             caneta = self.caneta_do_nivel(o.nivel)
-        if o.primitiva is not None:
-            item = QGraphicsPathItem(caminho_da_primitiva(o.primitiva))
+        if o.primitiva is not None or o.ferro is not None:
+            item = QGraphicsPathItem(caminho_da_primitiva(dd.geometria(o)))
             self.cena.addItem(item)
         else:                                    # P.1e1: o mesmo desenho das anotações da planta (núcleo)
             _dono, partes = self.desenhar_anotacao(o.anotacao, QColor(caneta.color()))
@@ -335,7 +335,7 @@ class VistaDocumento(VistaDesenho2D):
         o = next((x for x in self.doc.objetos if x.id == self.selecionados[0]), None)
         if o is None:
             return None
-        return o.id, [tuple(q) for q in (o.primitiva.pontos if o.primitiva is not None else o.anotacao.pontos)]
+        return o.id, [tuple(q) for q in (o.primitiva or o.ferro or o.anotacao).pontos]
 
     def _mostrar_grips_vertice(self) -> None:
         gr.remover_itens(self.cena, self.grips_vertice)

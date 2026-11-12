@@ -11,6 +11,18 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-142 — O ferro no documento e na biblioteca (hipótese adotada, 12/11/2026, P.3d1)
+
+- Data: 12/11/2026. Item: P.3d1. Código: `estructo/desenho/ferro_desenho.py`, `documento.py`, `detalhes_tipicos.py`.
+- Pergunta: (1) o detalhe típico com ferros guarda o ferro inteligente ou só o desenho? (2) No detalhe inserido na
+  planta, o ferro entra nas tabelas de aço do projeto? (3) Escalar muda a bitola ou o espaçamento?
+- Adotado: o detalhe guarda o ferro inteiro (campo `ferros`, depois das anotações no `nivel_objetos`; detalhes
+  antigos leem sem ferros). Inserido na planta, aparece pelo eixo e ainda não entra em tabela nenhuma (a tabela
+  ligada é a P.3g, que decide o que conta). Escalar muda só a geometria: bitola, pino e espaçamento ficam (a
+  quantidade da faixa se recalcula). Qualquer ação que deixe o ferro inválido (volta de 180°, trecho sem
+  comprimento) é recusada.
+- Estado: aberta (hipótese adotada).
+
 ## D-141 — Quantidade na faixa, ferro corrido e ferro variável (hipótese adotada, 12/11/2026, P.3c)
 
 - Data: 12/11/2026. Item: P.3c. Código: `estructo/desenho/distribuicao.py`.

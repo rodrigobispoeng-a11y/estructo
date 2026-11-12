@@ -331,3 +331,22 @@ def test_teclas_com_comando_em_curso(vista, qtbot):
     assert vista.ferramenta is not None
     qtbot.keyClick(vista, Qt.Key.Key_C)
     assert vista.ferramenta is None and vista.doc.objetos[-1].primitiva.fechada
+
+
+def test_ferro_aparece_pelo_eixo_com_snap_grips_e_mover(qtbot):
+    # P.3d1: o ferro em L (0,0)-(1,0)-(1,0,5) é desenhado pelo eixo, dá snap nos vértices, mostra os três grips e
+    # anda pelo comando com desfazer
+    from estructo.desenho.ferro_desenho import Ferro
+    doc = dd.DocumentoDesenho(objetos=[dd.ObjetoDesenho(ferro=Ferro(pontos=[(0.0, 0.0), (1.0, 0.0), (1.0, 0.5)],
+                                                                    bitola=10.0), id="F")])
+    v = dv.VistaDocumento(doc)
+    qtbot.addWidget(v)
+    assert "F" in v.itens
+    ref = dv.referencias_do_documento(doc)
+    assert (1.0, 0.0) in [tuple(p) for p in ref.pontos]
+    v.selecionar(["F"])
+    assert v.vertices_do_grip() == ("F", [(0.0, 0.0), (1.0, 0.0), (1.0, 0.5)])
+    v.comando_documento(cd.mover, ["F"], 1.0, 0.0)
+    assert doc.objetos[0].ferro.pontos[0] == (1.0, 0.0)
+    v.desfazer()
+    assert doc.objetos[0].ferro.pontos[0] == (0.0, 0.0)

@@ -317,7 +317,14 @@ def representacao(f: Ferro, escala: float) -> Representacao:
     if retas:
         # a chamada fica no meio do trecho reto mais longo, do lado de fora do ferro: o lado oposto ao centro dos
         # vértices (ganchos, dobras, interior do estribo); na barra reta, acima
-        maior = max(retas, key=lambda p: math.dist(*p.pontos))
+        # trechos que diferem menos de um ø empatam (medidos entre os vértices do ferro, sem o desconto das dobras; no
+        # U de reta igual à perna a chamada ficava na perna, P.6a4c): entre os empatados, o mais perto do meio do ferro
+        if len(retas) == len(f.pontos) - 1:
+            comp = [math.dist(a, b) for a, b in zip(f.pontos, f.pontos[1:])]
+        else:
+            comp = [math.dist(*p.pontos) for p in retas]
+        empate = [k for k, c in enumerate(comp) if c >= max(comp) - f.bitola / 1000 - 1e-12]
+        maior = retas[min(empate, key=lambda k: abs(k - (len(retas) - 1) / 2))]
         a, b = maior.pontos
         ang = _angulo_legivel(_unit(a, b))
         nrm = (-math.sin(ang), math.cos(ang))

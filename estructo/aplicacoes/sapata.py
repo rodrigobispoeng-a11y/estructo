@@ -74,6 +74,17 @@ class Malha:
     phi: float                     # mm
     n: int
     s: float                       # m, espaçamento do dimensionamento
+    # P.6a4c (SapataCalc): na associada o dimensionamento pode dar as posições das barras (m, no eixo de distribuição,
+    # origem no centro; a malha mínima só fora das faixas sob os pilares) ou o trecho de distribuição e o vão da barra
+    # (m; a malha no topo plano da plataforma da trapezoidal). Sem eles, a malha cobre a base inteira.
+    coordenadas: tuple | None = None
+    trecho: tuple | None = None
+    vao: tuple | None = None
+
+
+def _numeros(v) -> bool:
+    return isinstance(v, (tuple, list)) and all(isinstance(x, (int, float)) and not isinstance(x, bool)
+                                                and math.isfinite(x) for x in v)
 
 
 @dataclass(frozen=True)
@@ -173,6 +184,42 @@ def validar(d: SapataDados) -> list[str]:
             erros.append(f"{chave}: bitola, quantidade e espaçamento devem ser positivos")
         elif d.aco in BITOLAS and not any(abs(m.phi - b) < 1e-9 for b in BITOLAS[d.aco]):
             erros.append(f"{chave}: ø{br_num(m.phi, 1)} não é bitola nominal do {d.aco} (NBR 7480)")
+        else:
+            erros += _erros_trechos(d, chave, m)
+    return erros
+
+
+def _erros_trechos(d: SapataDados, chave: str, m: Malha) -> list:
+    """Posições dadas, trecho de distribuição e vão da barra (P.6a4c) dentro da base."""
+    erros = []
+    eixo = chave.split("_")[1]
+    meia_d = (d.L if eixo == "x" else d.B) / 2               # barras paralelas a x: distribuídas em y
+    meia_b = (d.B if eixo == "x" else d.L) / 2
+    if m.coordenadas is not None:
+        if not (_numeros(m.coordenadas) and len(m.coordenadas) == m.n):
+            erros.append(f"{chave}: posições das barras devem ser {m.n} números")
+        elif any(abs(c) > meia_d - d.cobrimento - m.phi / 2000 + 1e-9 for c in m.coordenadas):
+            erros.append(f"{chave}: posições das barras passam do cobrimento da base")
+    for nome, faixa, meia in (("trecho", m.trecho, meia_d), ("vão", m.vao, meia_b)):
+        if faixa is not None and not (_numeros(faixa) and len(faixa) == 2 and faixa[0] < faixa[1]
+                                      and -meia - 1e-9 <= faixa[0] and faixa[1] <= meia + 1e-9):
+            erros.append(f"{chave}: {nome} deve ser (início, fim) crescente dentro da base")
+    if not erros and m.coordenadas is None:
+        # as n barras a s cabem no vão de distribuição (base inteira ou trecho), com a face da última barra no
+        # cobrimento: as mesmas coordenadas do detalhamento (revisão do P.6a4c; o furo vinha do P.6a1)
+        cob = d.cobrimento * 100
+        if m.trecho is not None:
+            t0, t1 = (v * 100 for v in m.trecho)
+            coords = [u + (t0 + t1) / 2 for u in _coords_malha(t1 - t0, cob, m.phi, m.n, m.s * 100)]
+        else:
+            t0, t1 = -meia_d * 100, meia_d * 100
+            # sem a folga das dobras: ela só tira milímetros do espaçamento no desenho (DET-3), não acomoda barra a
+            # mais; com ela a conta redistribuiria e o rótulo C/s mentiria (revisão do P.6a4c, 2ª rodada)
+            coords = _coords_malha(t1 - t0, cob, m.phi, m.n, m.s * 100)
+        if coords[-1] + m.phi / 20 > t1 - cob + 1e-6 or coords[0] - m.phi / 20 < t0 + cob - 1e-6:
+            onde = "no trecho" if m.trecho is not None else "na base"
+            erros.append(f"{chave}: {m.n} barras a {br_num(m.s * 100, 1)} cm não cabem {onde} "
+                         "(face da última barra além do cobrimento)")
     return erros
 
 
@@ -191,6 +238,7 @@ class Posicao:
     coordenadas: list              # cm, eixo de cada barra no eixo de distribuição (origem no centro)
     origem: str
     pilar: str | None = None       # P.6a4a: faixa transversal sob este pilar
+    centro: float = 0.0            # cm, P.6a4c: meio da barra ao longo dela (barra só no vão da plataforma)
 
     @property
     def segmentos(self) -> list:
@@ -272,17 +320,29 @@ def detalhar(d: SapataDados) -> ArmacaoSapata:
         if m is None:
             continue
         face, eixo = chave.split("_")
-        if face == "superior" and trap:
+        if face == "superior" and trap and m.trecho is None:
             avisos.append(f"{NOME_MALHA[chave]}: armadura superior em sapata trapezoidal não detalhada (faces "
                           "inclinadas); detalhe à parte.")
             continue
         span_d = L if eixo == "x" else B
         vao = B if eixo == "x" else L
-        coords = _coords_malha(span_d, cob, m.phi, m.n, m.s * 100, _folga_dobra(d.malhas, chave, d.aco))
+        origem, centro, altura = NOME_MALHA[chave], 0.0, hb
+        if m.trecho is not None:                       # topo plano da plataforma (SapataCalc "trecho")
+            t0, t1 = (v * 100 for v in m.trecho)
+            coords = [u + (t0 + t1) / 2 for u in _coords_malha(t1 - t0, cob, m.phi, m.n, m.s * 100)]
+            origem += ", no topo plano da plataforma"
+        elif m.coordenadas is not None:                # associada: só fora das faixas (SapataCalc E10)
+            coords = [v * 100 for v in m.coordenadas]
+            origem += ", mínima fora das faixas sob os pilares"
+        else:
+            coords = _coords_malha(span_d, cob, m.phi, m.n, m.s * 100, _folga_dobra(d.malhas, chave, d.aco))
+        if m.vao is not None:                          # barras só no comprimento da plataforma, perna pela altura h
+            v0, v1 = (v * 100 for v in m.vao)
+            vao, centro, altura = v1 - v0, (v0 + v1) / 2, d.h * 100
         pos = Posicao(nome=f"N{len(posicoes) + 1}", chave=chave, face=face, direcao=eixo, phi=float(m.phi),
                       quantidade=m.n, espacamento=m.s * 100, reta=arred(vao - 2 * cob),
-                      perna=arred(hb - 2 * cob - desconto.get(chave, 0.0)), coordenadas=coords,
-                      origem=NOME_MALHA[chave])
+                      perna=arred(altura - 2 * cob - desconto.get(chave, 0.0)), coordenadas=coords,
+                      origem=origem, centro=centro)
         posicoes.append(pos)
         if pos.comprimento > BARRA_COMERCIAL + 1e-6:
             avisos.append(f"{pos.nome}: C = {pos.comprimento} cm passa da barra comercial de 12 m; emendas por "
@@ -324,9 +384,27 @@ def para_dict(d: SapataDados) -> dict:
     if erros:
         raise ValueError("; ".join(erros))
     return {**{c: getattr(d, c) for c in CAMPOS_DADOS},
-            "malhas": {k: [m.phi, m.n, m.s] for k, m in d.malhas.items()},
+            "malhas": {k: [m.phi, m.n, m.s] + _extras_malha(m) for k, m in d.malhas.items()},
             "pilares": [[nome, [list(p) for p in contorno]] for nome, contorno in d.pilares],
             "faixas": {pid: [f.eixo, f.phi, f.n, f.s] for pid, f in d.faixas.items()}}
+
+
+def _extras_malha(m: Malha) -> list:
+    extras = {nome: list(v) for nome, v in (("coordenadas", m.coordenadas), ("trecho", m.trecho), ("vao", m.vao))
+              if v is not None}
+    return [extras] if extras else []
+
+
+def _malha_de_lista(v) -> Malha:
+    """[ø, n, s] ou [ø, n, s, {coordenadas, trecho, vao}] (P.6a4c)."""
+    if not isinstance(v, list) or len(v) not in (3, 4):
+        raise ValueError("malha: esperado [ø, n, s] ou [ø, n, s, {...}]")
+    extras = v[3] if len(v) == 4 else {}
+    if not isinstance(extras, dict) or set(extras) - {"coordenadas", "trecho", "vao"}:
+        raise ValueError("malha: extras desconhecidos")
+    if not all(isinstance(x, list) for x in extras.values()):
+        raise ValueError("malha: posições, trecho e vão em lista")
+    return Malha(float(v[0]), v[1], float(v[2]), **{k: tuple(x) for k, x in extras.items()})
 
 
 def de_dict(dados: dict) -> SapataDados:
@@ -339,7 +417,7 @@ def de_dict(dados: dict) -> SapataDados:
         if dados.get(campo) is not None and not isinstance(dados[campo], tipo):
             raise ValueError(f"dados da sapata: {campo} em formato inválido")
     try:
-        malhas = {k: Malha(float(v[0]), v[1], float(v[2])) for k, v in (dados.get("malhas") or {}).items()}
+        malhas = {k: _malha_de_lista(v) for k, v in (dados.get("malhas") or {}).items()}
         pilares = [(str(nome), [tuple(p) for p in contorno]) for nome, contorno in (dados.get("pilares") or [])]
         faixas = {str(pid): FaixaPilar(str(v[0]), float(v[1]), v[2], float(v[3]))
                   for pid, v in (dados.get("faixas") or {}).items()}

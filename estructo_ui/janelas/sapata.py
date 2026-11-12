@@ -366,10 +366,23 @@ class JanelaSapata(QDialog):
             self._preencher()
         return feito
 
+    def _malha(self, chave: str, phi: float, n: int, s: float) -> sp.Malha:
+        """A malha dos campos com o que só o arquivo traz (P.6a4c): trecho e vão da plataforma ficam; as posições dadas
+        ficam enquanto a quantidade for a mesma (mudou n, a malha volta a cobrir a base)."""
+        app = self.vista.doc.aplicacao
+        try:
+            antes = sp.de_dict(app["dados"]).malhas.get(chave) if app.get("tipo") == "sapata" else None
+        except ValueError:
+            antes = None
+        if antes is None:
+            return sp.Malha(phi, n, s)
+        return sp.Malha(phi, n, s, coordenadas=antes.coordenadas if antes.n == n else None, trecho=antes.trecho,
+                        vao=antes.vao)
+
     def dados(self) -> sp.SapataDados:
         """Os dados dos campos (m); a validação é a de `sapata.validar`."""
         trap = self.trapezoidal.isChecked()
-        malhas = {chave: sp.Malha(bit.currentData(), n.value(), s.value() / 100)
+        malhas = {chave: self._malha(chave, bit.currentData(), n.value(), s.value() / 100)
                   for chave, (usar, bit, n, s) in self.malhas.items() if usar.isChecked()}
         return sp.SapataDados(nome=self.nome.text().strip() or "S1", B=self.B.value() / 100, L=self.L.value() / 100,
                               h=self.h.value() / 100, h0=self.h0.value() / 100 if trap else None,

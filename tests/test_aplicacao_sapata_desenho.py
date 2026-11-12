@@ -271,7 +271,9 @@ def test_refazer_troca_so_o_que_a_aplicacao_gerou_e_desfaz():
     assert any(o.id == "MEU" for o in doc.objetos) and doc.aplicacao["dados"]["B"] == 2.4
     assert len(doc.objetos) == len(doc.aplicacao["objetos"]) + 1
     # menor que 2 m de lado: a escala vai a 1:25
-    assert h.executar(sd.refazer(doc, _dados(B=1.6, L=1.8))) and doc.escala == 25
+    # base menor com o arranjo que cabe nela (o de 2,00 × 3,00 não cabe mais, revisão do P.6a4c)
+    menor = {"inferior_x": sp.Malha(12.5, 13, (1.80 - 0.1125) / 12), "inferior_y": sp.Malha(12.5, 12, (1.60 - 0.1125) / 11)}
+    assert h.executar(sd.refazer(doc, _dados(B=1.6, L=1.8, malhas=menor))) and doc.escala == 25
     h.desfazer()
     h.desfazer()
     (p1, _) = rf.posicoes(doc, "S1")
@@ -297,3 +299,26 @@ def test_faixas_no_desenho():
     # B-B por x = 0 corta as faixas em ponto: 5 + 5 pontos de ø16, mais os 30 de N1
     pontos = _nivel(doc, sd.N_BARRA_CORTE, "Círculo")
     assert len(pontos) == 30 + 15 + 10
+
+
+def test_malha_da_plataforma_no_desenho():
+    # P.6a4c: a barra do topo plano vai de centro − reta/2 a centro + reta/2: 0,10 ± 0,35 → −0,25 a 0,45 (m)
+    p1 = ("P1", [(-0.2, -1.4), (0.2, -1.4), (0.2, -1.0), (-0.2, -1.0)])
+    d = sp.SapataDados(nome="S1", B=2.0, L=4.0, h=0.6, h0=0.25, folga=0.1, cobrimento=0.05, aco="50A", pilares=[p1],
+                       malhas={"inferior_x": sp.Malha(12.5, 30, 0.13),
+                               "superior_x": sp.Malha(10.0, 20, 0.15, trecho=(-1.40, 1.60), vao=(-0.30, 0.50))})
+    doc = sd.documento(sp.detalhar(d))
+    linhas = [o.primitiva.pontos for o in doc.objetos
+              if o.primitiva is not None and o.nivel == sd.N_BARRA_SUP and o.primitiva.tipo == "Linha"]
+    assert any(abs(a[0] + 0.25) < 1e-9 and abs(b[0] - 0.45) < 1e-9 and abs(a[1] - b[1]) < 1e-9 for a, b in linhas)
+
+
+def test_chamada_do_u_de_reta_igual_a_perna_fica_na_reta():
+    # revisão visual do P.6a4c: no U da plataforma (reta 50, pernas 50) o eixo da perna (50 − ø/2) ficava maior que o
+    # da reta (50 − ø) e a chamada ia em pé na perna. Diferença menor que um ø é empate: vale o trecho do meio.
+    pos = sp.Posicao(nome="N5", chave="superior_x", face="superior", direcao="x", phi=10.0, quantidade=20,
+                     espacamento=15.0, reta=50, perna=50, coordenadas=[0.0], origem="")
+    from estructo.desenho.ferro_desenho import Ferro
+    f = Ferro(pontos=sd._u_local(pos), bitola=10.0, aco="50A", marca=5, tipo="generico")
+    chamada = [t for t in fdz.representacao(f, 50).textos if "C=150" in t.texto][0]
+    assert chamada.angulo == pytest.approx(0.0)

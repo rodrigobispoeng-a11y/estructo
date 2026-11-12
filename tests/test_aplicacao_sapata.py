@@ -151,7 +151,7 @@ def test_faixas_validadas_e_gravadas():
     # 7 barras ø16 a 0,10 sob y = −1,20: 1,20 + 0,30 + 0,008 = 1,508 ≤ 1,52 → aceita.
     # 7 barras a 0,105: eixo em 1,20 + 0,315 = 1,515 (cabe pelo eixo), face em 1,523 > 1,52 → recusa
     p1 = ("P1", [(-0.2, -1.4), (0.2, -1.4), (0.2, -1.0), (-0.2, -1.0)])
-    base = dict(L=3.14, pilares=[p1])
+    base = dict(L=3.14, pilares=[p1], malhas={"inferior_x": sp.Malha(12.5, 23, 0.13)})
     assert sp.validar(_associada(**base, faixas={"P1": sp.FaixaPilar("x", 16.0, 7, 0.10)})) == []
     assert any("cobrimento" in e for e in sp.validar(_associada(**base, faixas={"P1": sp.FaixaPilar(
         "x", 16.0, 7, 0.105)})))
@@ -168,3 +168,72 @@ def test_nomes_de_pilar_repetidos_recusados():
         dados[campo] = ruim
         with pytest.raises(ValueError):
             sp.de_dict(dados)
+
+
+# --- P.6a4c: malha só fora das faixas e malha no topo plano da plataforma (SapataCalc, E10 e "trecho"/"vao") ----------
+def test_malha_com_posicoes_dadas_fora_das_faixas():
+    # o dimensionamento da associada dá a malha inferior em x só fora das faixas: as barras ficam onde ele mandou.
+    # reta B − 2c = 190, perna 60 − 10 = 50 (1ª camada), C = 290; 4 barras nas posições dadas (cm)
+    m = sp.Malha(12.5, 4, 0.40, coordenadas=(-0.60, -0.20, 0.20, 0.60))
+    arm = sp.detalhar(_associada(malhas={"inferior_x": m}))
+    n1 = arm.posicoes[0]
+    assert (n1.chave, n1.quantidade, n1.segmentos, n1.coordenadas) == ("inferior_x", 4, [50, 190, 50],
+                                                                        pytest.approx([-60, -20, 20, 60]))
+    assert "fora das faixas" in n1.origem and n1.centro == 0
+    # posições: tantas quanto n, números, face da barra dentro do cobrimento: L/2 − c − ø/2 = 2,00 − 0,05 − 0,00625
+    assert any("posições" in e for e in sp.validar(_associada(malhas={"inferior_x": sp.Malha(12.5, 3, 0.4,
+                                                                                            coordenadas=(0.1, 0.2))})))
+    for ruim in ((-1.944, 0.0), (0.0, "x"), (0.0, float("nan"))):
+        assert any("posições" in e for e in sp.validar(_associada(malhas={"inferior_x": sp.Malha(
+            12.5, 2, 0.4, coordenadas=ruim)}))), ruim
+    assert sp.validar(_associada(malhas={"inferior_x": sp.Malha(12.5, 2, 0.4, coordenadas=(-1.943, 1.943))})) == []
+
+
+def test_malha_no_topo_plano_da_plataforma():
+    # trapezoidal associada (h0 = 0,25): a malha superior em x só no topo plano da plataforma, sem o aviso.
+    # trecho de distribuição y ∈ [−1,40; 1,60] (centro 0,10, vão 300): 1ª barra a −150 + 5 + 0,5 = −144,5 do centro,
+    # isto é, −134,5; s = 15 → última −134,5 + 19 × 15 = 150,5.
+    # vão da barra x ∈ [−0,30; 0,50]: reta 80 − 10 = 70, centro 10 cm, perna pela altura cheia 60 − 10 = 50; C = 170
+    m = sp.Malha(10.0, 20, 0.15, trecho=(-1.40, 1.60), vao=(-0.30, 0.50))
+    arm = sp.detalhar(_associada(h0=0.25, folga=0.1, malhas={"inferior_x": sp.Malha(12.5, 30, 0.13),
+                                                             "superior_x": m}, faixas={}))
+    sup = next(p for p in arm.posicoes if p.chave == "superior_x")
+    assert sup.coordenadas[0] == pytest.approx(-134.5) and sup.coordenadas[-1] == pytest.approx(150.5)
+    assert (sup.reta, sup.perna, sup.comprimento, sup.centro) == (70, 50, 170, pytest.approx(10.0))
+    assert "plataforma" in sup.origem
+    assert not any("superior" in a and "trapezoidal" in a for a in arm.avisos)
+    # trecho e vão dentro da base, em ordem
+    for kw in (dict(trecho=(0.5, 0.4)), dict(trecho=(-2.1, 0.0)), dict(vao=(-1.2, 0.0)), dict(vao=(0.3, "x"))):
+        erros = sp.validar(_associada(malhas={"superior_x": sp.Malha(10.0, 5, 0.15, **kw)}))
+        assert any("trecho" in e or "vão" in e for e in erros), kw
+
+
+def test_malha_com_trecho_e_posicoes_gravada():
+    d = _associada(malhas={"inferior_x": sp.Malha(12.5, 2, 0.4, coordenadas=(-0.6, 0.6)),
+                           "superior_x": sp.Malha(10.0, 5, 0.15, trecho=(-0.5, 0.5), vao=(-0.3, 0.3)),
+                           "inferior_y": sp.Malha(12.5, 15, 0.13)})
+    assert sp.de_dict(sp.para_dict(d)) == d
+    dados = sp.para_dict(d)
+    assert dados["malhas"]["inferior_y"] == [12.5, 15, 0.13]                  # malha comum: o formato de antes
+    dados["malhas"]["inferior_x"][3] = {"posicoes": [1]}
+    with pytest.raises(ValueError):
+        sp.de_dict(dados)
+
+
+def test_barras_que_nao_cabem_no_trecho_ou_na_base_recusadas():
+    # revisão do P.6a4c: n barras a s têm de caber. Trecho de 100 cm, ø10, c = 5: 1ª barra a 5 + 0,5 do início,
+    # última a 5,5 + (n − 1) × 15; face ≤ 100 − 5 → (n − 1) × 15 ≤ 100 − 11 = 89 → n ≤ 6 (6 cabe, 7 não)
+    assert sp.validar(_associada(malhas={"superior_x": sp.Malha(10.0, 6, 0.15, trecho=(-0.5, 0.5))})) == []
+    assert any("não cabem no trecho" in e for e in sp.validar(_associada(
+        malhas={"superior_x": sp.Malha(10.0, 7, 0.15, trecho=(-0.5, 0.5))})))
+    # base inteira sem a outra malha (sem folga das dobras): L = 4,00, ø12,5, s = 13: (n − 1) × 13 ≤ 400 − 11,25
+    # = 388,75 → n ≤ 30 (30 cabe, 31 não)
+    assert sp.validar(_associada(malhas={"inferior_x": sp.Malha(12.5, 30, 0.13)})) == []
+    assert any("não cabem na base" in e for e in sp.validar(_associada(malhas={"inferior_x": sp.Malha(12.5, 31, 0.13)})))
+    # com a malha em y as pernas dela pedem folga e o desenho aperta o espaçamento alguns milímetros, mas a conta é a
+    # mesma do arranjo: 30 a 13 cabem, 31 e 60 não (60 a "C/13" seriam desenhadas a 6,4 cm)
+    y = sp.Malha(12.5, 15, 0.13)
+    assert sp.validar(_associada(malhas={"inferior_x": sp.Malha(12.5, 30, 0.13), "inferior_y": y})) == []
+    for n in (31, 60):
+        assert any("não cabem na base" in e for e in sp.validar(_associada(
+            malhas={"inferior_x": sp.Malha(12.5, n, 0.13), "inferior_y": y}))), n

@@ -221,14 +221,14 @@ def _planta(f: _Folha, arm: sp.ArmacaoSapata) -> dict:
     for pos in arm.posicoes:
         i = representativa(pos, d)
         dd_ = pos.coordenadas[i] / 100
-        meia_reta = pos.reta / 200
+        meia_reta, cb = pos.reta / 200, pos.centro / 100
         nivel = N_BARRA_SUP if pos.face == "superior" else N_BARRA
-        f.prim(nivel, "Linha", [_ponto(pos, -meia_reta, dd_), _ponto(pos, meia_reta, dd_)])
+        f.prim(nivel, "Linha", [_ponto(pos, cb - meia_reta, dd_), _ponto(pos, cb + meia_reta, dd_)])
         sg = 1.0 if pos.direcao == "x" else -1.0            # paralelas a x: à direita; paralelas a y: embaixo
         meia = bx if pos.direcao == "x" else ly
         e = sg * (meia + (2.0 + 2.8 * pilha[pos.direcao]) * t)
         pilha[pos.direcao] += 1
-        f.prim(N_COTA, "Linha", [_ponto(pos, sg * meia_reta, dd_), _ponto(pos, e + sg * 0.4 * t, dd_)])
+        f.prim(N_COTA, "Linha", [_ponto(pos, cb + sg * meia_reta, dd_), _ponto(pos, e + sg * 0.4 * t, dd_)])
         f.prim(N_COTA, "Círculo", [_ponto(pos, e, dd_)], raio=0.15 * t)
         c0, c1 = min(pos.coordenadas) / 100, max(pos.coordenadas) / 100
         faixas[pos.nome] = [_ponto(pos, e, c0), _ponto(pos, e, c1), _espacamento_escrito(pos), pos.quantidade]
@@ -404,8 +404,10 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
             if pos.pilar is not None and not (min(pos.coordenadas) / 100 - 1e-9 <= (xc if eixo == "y" else yc)
                                               <= max(pos.coordenadas) / 100 + 1e-9):
                 continue
-            a, b = -pos.reta / 200, pos.reta / 200
-            ponta = hb - c if pos.face == "inferior" else h - c - pos.perna / 100
+            a, b = (pos.centro - pos.reta / 2) / 100, (pos.centro + pos.reta / 2) / 100
+            m = d.malhas.get(pos.chave)
+            topo = h if m is not None and m.vao is not None else hb        # barra da plataforma: perna pela altura h
+            ponta = topo - c if pos.face == "inferior" else h - c - pos.perna / 100
             f.prim(N_BARRA if pos.face == "inferior" else N_BARRA_SUP, "Polilinha",
                    [(a, ponta), (a, z), (b, z), (b, ponta)])
         else:

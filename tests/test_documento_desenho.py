@@ -101,3 +101,18 @@ def test_caixa_com_circulo_e_arcos():
     doc.niveis[0].visivel = False
     assert dd.caixa(doc) is None
     assert dd.caixa(doc, so_visiveis=False) == pytest.approx((0.0, -0.5, 2.5, 1.0))
+
+
+def test_validar_so_os_objetos_pedidos_e_caixa_por_objeto():
+    """P.1e3: o histórico confere só os objetos tocados; as regras do documento inteiro valem sempre."""
+    doc = _doc(objetos=[dd.ObjetoDesenho(1, dt.Primitiva("Linha", [(0, 0), (1, 1)]), id="bom"),
+                        dd.ObjetoDesenho(7, dt.Primitiva("Linha", [(0, 0), (1, 1)]), id="ruim")])
+    assert any("ruim" in e for e in dd.validar(doc))
+    assert dd.validar(doc, objetos=["bom"]) == []
+    assert any("ruim" in e for e in dd.validar(doc, objetos=["ruim"]))
+    doc.objetos.append(dd.ObjetoDesenho(1, dt.Primitiva("Linha", [(0, 0), (1, 0)]), id="bom"))
+    assert any("repetido" in e for e in dd.validar(doc, objetos=[]))
+    # caixa de um objeto: círculo de centro (1, 2) e raio 0,5 → (0,5; 1,5; 1,5; 2,5)
+    o = dd.ObjetoDesenho(1, dt.Primitiva("Círculo", [(1, 2)], raio=0.5))
+    assert dd.caixa_objeto(o) == pytest.approx((0.5, 1.5, 1.5, 2.5))
+    assert dd.caixa_objeto(dd.ObjetoDesenho(1, anotacao=DesenhoPlanta(pontos=[(3, 4)], texto="x"))) == (3, 4, 3, 4)

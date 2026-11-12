@@ -120,3 +120,31 @@ def test_no_eixo_com_ortogonal_nao_entorta_a_viga():
     refs = sn.referencias([], [], [((-5.0, 0.0), (5.0, 0.0))])
     s = sn.resolver((1.04, -0.03), refs, 0.10, base=(1.0, -3.0), ativos=("No eixo", "Ortogonal"))
     assert s.tipo == "No eixo" and s.ponto == (pytest.approx(1.0), pytest.approx(0.0))
+
+
+def test_intersecao_com_muitos_segmentos_da_o_mesmo_resultado_do_laco_completo():
+    """P.1e3: a busca da Interseção para assim que nenhum par pode bater o melhor candidato. Oráculo: força bruta, o
+    laço completo de pares com a mesma `intersecao` e a regra do `resolver` (menor distância; empate pela ordem dos
+    pares), em segmentos aleatórios, paralelos, com pontas comuns e com dois cruzamentos à mesma distância."""
+    import random
+    rnd = random.Random(11)
+    segs = [((rnd.uniform(0, 2), rnd.uniform(0, 2)), (rnd.uniform(0, 2), rnd.uniform(0, 2))) for _ in range(80)]
+    segs += [((0.1 * k, 0.0), (0.1 * k + 0.3, 0.2)) for k in range(20)]                 # paralelos
+    segs += [((1.0, 1.0), (1.0 + math.cos(a), 1.0 + math.sin(a))) for a in (0.1, 0.9, 2.0, 3.3)]   # pontas comuns
+    # empate: a reta y = 5 corta x = 6 e x = 4 à mesma distância de (5, 5); vence o primeiro par do laço, a reta com
+    # x = 6 (listada antes), em (6, 5)
+    segs += [((3.0, 5.0), (7.0, 5.0)), ((6.0, 4.0), (6.0, 6.0)), ((4.0, 4.0), (4.0, 6.0))]
+
+    def forca_bruta(cursor, raio):
+        cands = [(math.hypot(p[0] - cursor[0], p[1] - cursor[1]), p) for i in range(len(segs))
+                 for j in range(i + 1, len(segs)) if (p := sn.intersecao(*segs[i], *segs[j])) is not None]
+        cands = [c for c in cands if c[0] <= raio]
+        return min(cands, key=lambda c: round(c[0], 12))[1] if cands else None
+
+    refs = sn.Referencias(segmentos=tuple(segs))
+    for cursor, raio in [((1.0, 1.0), 3.0), ((0.7, 0.4), 3.0), ((1.3, 1.6), 0.5), ((0.25, 0.1), 3.0),
+                         ((5.0, 5.0), 1.5), ((1.9, 0.3), 0.05)]:
+        achado = sn.resolver(cursor, refs, raio, ativos={"Interseção"})
+        esperado = forca_bruta(cursor, raio)
+        assert (achado.ponto if achado else None) == esperado, cursor
+    assert sn.resolver((5.0, 5.0), refs, 1.5, ativos={"Interseção"}).ponto == (6.0, 5.0)

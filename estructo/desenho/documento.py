@@ -107,7 +107,10 @@ def _inteiro(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
 
 
-def validar(doc: DocumentoDesenho) -> list[str]:
+def validar(doc: DocumentoDesenho, objetos=None) -> list[str]:
+    """Erros do documento. Com `objetos` (IDs), as regras de cada objeto só se conferem nesses (os outros já estavam
+    válidos: é o caminho do histórico depois de cada ação, P.1e3); as regras do documento inteiro (níveis, IDs
+    repetidos) valem sempre."""
     from estructo.modelo.elementos import DesenhoPlanta, validar_desenho
     erros = []
     if doc.tipo not in TIPOS_DOCUMENTO:
@@ -134,7 +137,9 @@ def validar(doc: DocumentoDesenho) -> list[str]:
     if len(set(ids)) != len(ids):
         erros.append("identificador de objeto repetido")
     validos = set(numeros)
-    for o in doc.objetos:
+    pedidos = None if objetos is None else set(objetos)
+    conferir = doc.objetos if pedidos is None else [o for o in doc.objetos if o.id in pedidos]
+    for o in conferir:
         if o.nivel not in validos:
             erros.append(f"objeto {o.id}: nível {o.nivel} não existe")
         if (o.primitiva is None) == (o.anotacao is None):
@@ -229,16 +234,15 @@ def para_detalhe(doc: DocumentoDesenho, categoria: str, descricao: str = "") -> 
 
 
 # --- caixa ---------------------------------------------------------------------------------------------------------
-def caixa(doc: DocumentoDesenho, so_visiveis: bool = True) -> tuple[float, float, float, float] | None:
-    """Caixa (xmin, ymin, xmax, ymax) em m: pontos das primitivas e anotações; círculo inteiro; arco pelos pontos do
-    arco de verdade (extremos e os quadrantes que a varredura cruza)."""
+def caixa_objeto(o: ObjetoDesenho) -> tuple[float, float, float, float] | None:
+    """Caixa (xmin, ymin, xmax, ymax) em m de um objeto: pontos das primitivas e anotações; círculo inteiro; arco pelos
+    pontos do arco de verdade (extremos e os quadrantes que a varredura cruza)."""
     xs, ys = [], []
-    for o in (doc.visiveis() if so_visiveis else doc.objetos):
-        if o.anotacao is not None:
-            for x, y in o.anotacao.pontos:
-                xs.append(x)
-                ys.append(y)
-            continue
+    if o.anotacao is not None:
+        for x, y in o.anotacao.pontos:
+            xs.append(x)
+            ys.append(y)
+    else:
         p = o.primitiva
         if p.tipo == "Círculo":
             (cx, cy), r = p.pontos[0], p.raio
@@ -260,3 +264,12 @@ def caixa(doc: DocumentoDesenho, so_visiveis: bool = True) -> tuple[float, float
                 xs.append(x)
                 ys.append(y)
     return (min(xs), min(ys), max(xs), max(ys)) if xs else None
+
+
+def caixa(doc: DocumentoDesenho, so_visiveis: bool = True) -> tuple[float, float, float, float] | None:
+    """Caixa (xmin, ymin, xmax, ymax) em m dos objetos (visíveis, por padrão): a união das caixas de cada um."""
+    caixas = [c for c in map(caixa_objeto, doc.visiveis() if so_visiveis else doc.objetos) if c is not None]
+    if not caixas:
+        return None
+    return (min(c[0] for c in caixas), min(c[1] for c in caixas), max(c[2] for c in caixas),
+            max(c[3] for c in caixas))

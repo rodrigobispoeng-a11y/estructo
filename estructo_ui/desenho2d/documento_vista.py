@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QGraphicsPathItem, QGraphicsScene, QVBoxLayout
 
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import documento as dd
+from estructo.desenho.indice_espacial import IndiceEspacial
 from estructo.geometria import snaps as sn
 from estructo_ui.desenho2d import grips as gr
 from estructo_ui.desenho2d import selecao as sel
@@ -54,8 +55,13 @@ def caminho_da_primitiva(p, caminho: QPainterPath | None = None) -> QPainterPath
 def referencias_do_documento(doc: dd.DocumentoDesenho) -> sn.Referencias:
     """Snaps do desenho visível: pontas e vértices, lados (meio, interseção, perpendicular), círculos e arcos (centro,
     quadrante, tangente) com as pontas do arco, e o ponto de inserção das anotações."""
+    return referencias_dos_objetos(doc.visiveis())
+
+
+def referencias_dos_objetos(objetos) -> sn.Referencias:
+    """As referências de snap só desses objetos (os perto do cursor, pelo índice espacial, P.1e3)."""
     pontos, segmentos, circulos, insercoes = [], [], [], []
-    for o in doc.visiveis():
+    for o in objetos:
         if o.anotacao is not None:
             if o.anotacao.pontos:
                 insercoes.append(tuple(o.anotacao.pontos[0]))
@@ -74,6 +80,10 @@ def referencias_do_documento(doc: dd.DocumentoDesenho) -> sn.Referencias:
             circulos.append(((cx, cy), r, p.inicio, p.varredura))
             pontos += [(cx + r * math.cos(a), cy + r * math.sin(a)) for a in (p.inicio, p.inicio + p.varredura)]
     return sn.referencias(pontos, segmentos, circulos=circulos, insercoes=insercoes)
+
+
+def _ids_da_diferenca(dif: cd.DiferencaDocumento) -> set:
+    return {e.id for e in (*dif.criados, *dif.alterados, *dif.apagados)}
 
 
 class _CanvasDocumento(CanvasDesenho2D):
@@ -117,7 +127,9 @@ class VistaDocumento(VistaDesenho2D):
         self.selecionados: list[str] = []
         self.grips_vertice: list = []
         self._arrasto_vertice: tuple[str, int, QPointF] | None = None   # objeto, vértice e pixel do pressionar
-        self.referencias = sn.Referencias()
+        self._refs = None
+        self.indice = IndiceEspacial()          # P.1e3: objetos visíveis por região, para o snap perto do cursor
+        self._visiveis: dict[str, dd.ObjetoDesenho] = {}
         self.snaps_ligados: set[str] = set(SNAPS_PADRAO)
         self.abrir(doc if doc is not None else dd.DocumentoDesenho())
 
@@ -136,43 +148,89 @@ class VistaDocumento(VistaDesenho2D):
     def _referencias_com_linhas(self):
         return self.referencias_temporarias(referencias_do_documento(self.doc))
 
+    # --- referências de snap: refeitas só quando o cursor precisa delas (P.1e3) --------------------------------------
+    @property
+    def referencias(self):
+        if getattr(self, "_refs", None) is None:
+            self._refs = self._referencias_com_linhas()
+        return self._refs
+
+    @referencias.setter
+    def referencias(self, valor) -> None:
+        self._refs = valor
+
+    # --- desenho ----------------------------------------------------------------------------------------------------
+    def _desenhar_objeto(self, o, k: int, travados: set, livres: set):
+        """O item de um objeto visível; `k` é a posição entre os visíveis (a ordem de desenho)."""
+        selecionado = o.id in self.selecionados
+        # P.1e2: a cor e a pena do nível (na tela, a cor ACI; nas fôrmas, a pena impressa); a seleção e o nível
+        # travado só na tela
+        if selecionado:
+            caneta = self.caneta_do_nivel(o.nivel, QColor(COR_SELECAO), 2.0)
+        elif o.nivel in travados and not self.modo_plotagem:
+            caneta = self.caneta_do_nivel(o.nivel, QColor(COR_TRAVADO))
+        else:
+            caneta = self.caneta_do_nivel(o.nivel)
+        if o.primitiva is not None:
+            item = QGraphicsPathItem(caminho_da_primitiva(o.primitiva))
+            self.cena.addItem(item)
+        else:                                    # P.1e1: o mesmo desenho das anotações da planta (núcleo)
+            _dono, partes = self.desenhar_anotacao(o.anotacao, QColor(caneta.color()))
+            item = partes[0]                     # a raiz; textos e símbolos são filhos dela
+        item.setPen(caneta)
+        item.setZValue((Z_SELECAO if selecionado else Z_OBJETO) + k * 1e-6)   # a ordem do documento
+        item.setData(1, DADO_OBJETO)
+        if o.id in livres:
+            item.setData(0, o.id)                # só o editável escolhe na seleção
+        self.itens[o.id] = item
+        self._visiveis[o.id] = o
+        c = dd.caixa_objeto(o)
+        if c is not None:
+            self.indice.inserir(o.id, c)
+        return item
+
+    def _remover_item(self, ident: str) -> None:
+        self.indice.remover(ident)
+        self._visiveis.pop(ident, None)
+        item = self.itens.pop(ident, None)
+        if item is not None and item.scene() is not None:
+            self.cena.removeItem(item)
+
+    def _depois_de_desenhar(self, antes: list) -> None:
+        self._mostrar_grips_vertice()
+        self._refs = None
+        self.redesenhar_linhas()
+        if self.selecionados != antes:
+            self.selecaoMudou.emit(list(self.selecionados))
+
     def redesenhar(self) -> None:
-        for item in self.itens.values():
-            if item.scene() is not None:
-                self.cena.removeItem(item)
-        self.itens = {}
+        """Refaz o desenho inteiro (abrir, escala, fôrmas). As edições refazem só os objetos tocados (`_atualizar`)."""
+        for ident in list(self.itens):
+            self._remover_item(ident)
         travados = {n.numero for n in self.doc.niveis if n.travado}
         livres = {o.id for o in self.doc.editaveis()}
         antes = list(self.selecionados)
         self.selecionados = [k for k in self.selecionados if k in livres]   # apagado, desfeito ou travado sai
         for k, o in enumerate(self.doc.visiveis()):
-            selecionado = o.id in self.selecionados
-            # P.1e2: a cor e a pena do nível (na tela, a cor ACI; nas fôrmas, a pena impressa); a seleção e o nível
-            # travado só na tela
-            if selecionado:
-                caneta = self.caneta_do_nivel(o.nivel, QColor(COR_SELECAO), 2.0)
-            elif o.nivel in travados and not self.modo_plotagem:
-                caneta = self.caneta_do_nivel(o.nivel, QColor(COR_TRAVADO))
-            else:
-                caneta = self.caneta_do_nivel(o.nivel)
-            cor = caneta.color().name()
-            if o.primitiva is not None:
-                item = QGraphicsPathItem(caminho_da_primitiva(o.primitiva))
-                self.cena.addItem(item)
-            else:                                # P.1e1: o mesmo desenho das anotações da planta (núcleo)
-                _dono, partes = self.desenhar_anotacao(o.anotacao, QColor(cor))
-                item = partes[0]                 # a raiz; textos e símbolos são filhos dela
-            item.setPen(caneta)
-            item.setZValue((Z_SELECAO if selecionado else Z_OBJETO) + k * 1e-6)   # a ordem do documento
-            item.setData(1, DADO_OBJETO)
-            if o.id in livres:
-                item.setData(0, o.id)            # só o editável escolhe na seleção
-            self.itens[o.id] = item
-        self._mostrar_grips_vertice()
-        self.referencias = self._referencias_com_linhas()
-        self.redesenhar_linhas()
-        if self.selecionados != antes:
-            self.selecaoMudou.emit(list(self.selecionados))
+            self._desenhar_objeto(o, k, travados, livres)
+        self._depois_de_desenhar(antes)
+
+    def _atualizar(self, ids) -> None:
+        """P.1e3: refaz só os itens dos objetos `ids` (criados, alterados, apagados ou com a seleção trocada), para a
+        edição não depender do tamanho do desenho (condição de revisão do ADR-0007: até 100 ms com 16 mil traços)."""
+        ids = set(ids)
+        if not ids:
+            return
+        travados = {n.numero for n in self.doc.niveis if n.travado}
+        livres = {o.id for o in self.doc.editaveis()}
+        antes = list(self.selecionados)
+        self.selecionados = [k for k in self.selecionados if k in livres]
+        for ident in ids:
+            self._remover_item(ident)
+        for k, o in enumerate(self.doc.visiveis()):
+            if o.id in ids:
+                self._desenhar_objeto(o, k, travados, livres)
+        self._depois_de_desenhar(antes)
 
     # --- seleção --------------------------------------------------------------------------------------------------
     @staticmethod
@@ -188,12 +246,15 @@ class VistaDocumento(VistaDesenho2D):
         """Troca a seleção; com `somar` (Shift), o objeto já selecionado sai e o novo entra (alterna)."""
         livres = {o.id for o in self.doc.editaveis()}
         novos = [k for k in ids if k in livres]
+        antes = list(self.selecionados)
         if somar:
             fica = [k for k in self.selecionados if k not in novos]
             self.selecionados = fica + [k for k in novos if k not in self.selecionados]
         else:
             self.selecionados = list(dict.fromkeys(novos))
-        self.redesenhar()
+        self._atualizar(set(antes) ^ set(self.selecionados))
+        if not set(antes) ^ set(self.selecionados):
+            self._mostrar_grips_vertice()
         self.selecaoMudou.emit(list(self.selecionados))
 
     def objeto_no_pixel(self, pos) -> str:
@@ -225,10 +286,12 @@ class VistaDocumento(VistaDesenho2D):
             self.comandoRecusado.emit(str(erro))
             return False
         if feito:
+            tocados = _ids_da_diferenca(dif)
             criados = [e.id for e in dif.criados]
             if criados:
+                tocados |= set(self.selecionados)
                 self.selecionados = criados
-            self.redesenhar()
+            self._atualizar(tocados)
             self.documentoMudou.emit()
         return feito
 
@@ -255,7 +318,7 @@ class VistaDocumento(VistaDesenho2D):
             return False
         if dif is None:
             return False
-        self.redesenhar()
+        self._atualizar(_ids_da_diferenca(dif))
         self.documentoMudou.emit()
         return True
 
@@ -286,10 +349,16 @@ class VistaDocumento(VistaDesenho2D):
         if self._arrasto_vertice is None:
             self.brilhar_grip(self.grip_sob_cursor(pos, self.grips_vertice))
 
+    def referencias_perto(self, cursor):
+        """Referências dos objetos cuja caixa fica a até o raio de snap do cursor, mais as temporárias (P.1e3)."""
+        r = self.raio_snap_px / self._escala
+        perto = self.indice.consultar((cursor[0] - r, cursor[1] - r, cursor[0] + r, cursor[1] + r))
+        return self.referencias_temporarias(referencias_dos_objetos(self._visiveis[k] for k in perto))
+
     def ponto_do_cursor(self, pos):
-        """Ponto (m) do cursor com os snaps do documento e das temporárias."""
+        """Ponto (m) do cursor com os snaps do documento perto dele e das temporárias."""
         cursor = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
-        return self.capturar(cursor, self.referencias)
+        return self.capturar(cursor, self.referencias_perto(cursor))
 
     def soltar_esquerdo(self, pos) -> None:
         if self._arrasto_vertice is None:

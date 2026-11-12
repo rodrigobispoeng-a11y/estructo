@@ -197,3 +197,29 @@ def test_pena_do_nivel_na_tela_e_nas_formas(qtbot):
     assert v.selecionados == []                              # fôrmas sem seleção nem edição
     qtbot.keyClick(v, Qt.Key.Key_P, Qt.KeyboardModifier.ControlModifier)
     assert not v.modo_plotagem and v.itens["L"].pen().isCosmetic()
+
+
+def test_edicao_refaz_so_os_itens_tocados(vista):
+    """P.1e3: mover, desfazer e trocar a seleção recriam só os itens dos objetos envolvidos; o índice acompanha."""
+    vista.selecionar(["P"])
+    outros = {k: vista.itens[k] for k in ("C", "A", "T")}
+    antigo_p = vista.itens["P"]
+    vista.comando(cd.mover, 10.0, 0.0)
+    assert all(vista.itens[k] is item for k, item in outros.items())
+    assert vista.itens["P"] is not antigo_p
+    assert "P" in vista.indice.consultar((11.9, -0.1, 12.1, 0.1)) and "P" not in vista.indice.consultar((1.9, -0.1, 2.1, 0.1))
+    vista.desfazer()
+    assert all(vista.itens[k] is item for k, item in outros.items())
+    assert "P" in vista.indice.consultar((1.9, -0.1, 2.1, 0.1))
+    item_c = vista.itens["C"]
+    vista.selecionar(["A"])                                  # P sai, A entra: C fica como estava
+    assert vista.itens["C"] is item_c
+    assert len(vista.indice) == len(vista.itens) == 5        # os visíveis, o travado inclusive (o escondido não)
+
+
+def test_snap_ve_o_objeto_movido_depois_da_edicao(vista):
+    """As referências se refazem sob demanda depois de cada edição: o snap acha a ponta nova, não a antiga."""
+    vista.selecionar(["P"])
+    vista.comando(cd.mover, 0.0, -1.0)                       # a ponta (2, 1) vai para (2, 0)
+    p = vista.ponto_do_cursor(_pixel(vista, 2.02, 0.02))
+    assert p[0] == pytest.approx((2.0, 0.0)) and p[1].tipo == "Extremidade"

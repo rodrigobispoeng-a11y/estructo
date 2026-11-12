@@ -334,7 +334,9 @@ class HistoricoDocumento:
         objetos = list(self.doc.objetos)
         try:
             aplicar(self.doc, dif)
-            erros = dd.validar(self.doc)
+            # só os objetos que a ação criou ou alterou (os outros não mudaram); o documento inteiro se confere ao
+            # gravar (`para_dict`). P.1e3: com 16 mil traços a validação completa levava ~40 ms por edição
+            erros = dd.validar(self.doc, objetos=[e.id for e in (*dif.criados, *dif.alterados)])
             if erros:
                 raise ComandoRecusado("; ".join(erros))
         except BaseException:

@@ -365,8 +365,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   adaptador (corpo rígido dos elos com raiz no nó apoiado; mestre do diafragma só com UX, UY e RZ)
 - [x] S.2b2b-1 v_ref do pilar e do elo vertical no gerador como referência do z local (ADR-0009, seção D; D-92), uma
   regra só em `vista.eixos_locais`
-- [ ] S.2b2b Molas G7, G11 e P1 (espera D-183) e seção com Iyz no pórtico (eixos principais; viga T de borda)
-- [ ] S.2c CT-03 e CT-04 (pórticos, diafragma, liberações, apoio elástico) e PyNite (MIT) como segundo cálculo
+- [ ] S.2b2b Molas do pilar na grelha (elástico contínuo e independente, rotação X/Y e translação Z por planta, print do
+  TQS em D-183), molas G7, G11 e P1 do "conforme critérios" (espera D-183) e seção com Iyz no pórtico
+- [x] S.2c CT-03 e CT-04 (pórticos, diafragma, liberações, apoio elástico) e PyNite (MIT) como segundo cálculo
 - [ ] S.3 Grelha resolvida e transferência das reações ao pórtico (ANA-02); primeira comparação com o TQS (K.7c)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
@@ -593,9 +594,9 @@ Dúvidas D-200 a D-219.
 Proposta em `docs/pilares/PROPOSTA-PILARES.md`. Núcleo de seção comum, 2ª ordem local por vários métodos com
 comparação e convergência, pilar-parede em três níveis, superfície e curvas de interação, detalhamento pelas pranchas de pilares do escritório (D-231).
 Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de apostila só como comparação (D-235).
-- [ ] U.0 [validação] Aceite da proposta, do ADR-0011 e das D-220 a D-234 (método de projeto, alcance do método geral,
+- [x] U.0 [validação] Aceite da proposta, do ADR-0011 e das D-220 a D-234 (método de projeto, alcance do método geral,
   pilar-parede, gráficos)
-  (12/11/2026 09h11: D-220, D-221, D-225 e D-233 respondidas; faltam o aceite da proposta e do ADR-0011 e a D-231)
+  VALIDADO por Eng. Rodrigo em 12/11/2026: D-220, D-221, D-225, D-233 (09h11), D-231 (09h21, pranchas do escritório), ADR-0011 aceito (09h35)
 - [ ] U.1 Referências: critérios de pilares do TQS V22 como lista de conferência (prints das telas), especificação de desenho a partir
   das pranchas de pilares do escritório (D-231), lista de oráculos pela hierarquia da D-235 (livros consolidados e ensaios
   publicados com autor, edição e página, aprovada pelo Eng. Rodrigo) e casos de comparação informativa (Kimura), sem copiar arquivos

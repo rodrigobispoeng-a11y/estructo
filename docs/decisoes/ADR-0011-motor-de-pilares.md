@@ -1,5 +1,5 @@
 # ADR-0011 — Motor de pilares (seção, 2ª ordem local por vários métodos, pilar-parede e gráficos)
-Estado: Proposto | Data: 12/11/2026 | Gate: G10P (Fase U). PLANEJAMENTO 11.8; proposta completa em
+Estado: Aprovado por Eng. Rodrigo em 12/11/2026 (09h35, Cuiabá) | Proposto em: 12/11/2026 | Gate: G10P (Fase U). PLANEJAMENTO 11.8; proposta completa em
 `docs/pilares/PROPOSTA-PILARES.md`.
 
 ## Problema

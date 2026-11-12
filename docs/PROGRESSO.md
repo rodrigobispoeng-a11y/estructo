@@ -6,6 +6,47 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.6a2b Sapata no documento: cortes, cotas e marcas de corte
+
+- `sapata_desenho.documento` agora tem o arranjo inteiro do SapataCalc: planta com as marcas A-A e B-B; à direita o
+  CORTE B-B girado (base à direita) e os croquis das paralelas a y; embaixo o CORTE A-A e os croquis das paralelas a
+  x; tabela, resumo e notas à direita, embaixo; título em cima.
+- Cortes pelo centro do 1º pilar (vários pilares: A-A na média dos centros em y): perfil (com a plataforma na
+  trapezoidal), lastro de concreto magro hachurado (5 cm, só no desenho, nota própria), toco do pilar com linha de
+  interrupção e arranques no nível de ocultas ("PREVER ARRANQUES"), barras paralelas em U (ponta em hb − c) e
+  perpendiculares em ponto (raio max(ø/2; 0,13 t)), cadeia de alturas e h total à direita na trapezoidal.
+- Cotas da planta: totais B e L, pilares (ou plataforma) por dentro, cadeia da posição dos pilares quando não há um
+  pilar só e centrado. Valores escritos em cm.
+- Testes: 6 novos em `tests/test_aplicacao_sapata_desenho.py` (corte pelo pilar, perfis 2,00 × 0,60 e 0,60 × 3,00,
+  U de N1 1,90 × 0,50 e de N2 2,90 × 0,4875, 15 pontos de N2 a 6,875 cm, cotas 200/300/40/5/60, trapezoidal 5/25/35/60,
+  pilar fora do centro 50/40/110, arranjo sem sobreposição). Capturas `docs/capturas/P.6a2b.png` e
+  `P.6a2b-trapezoidal.png`.
+
+## 12/11/2026 — P.6a2a Sapata no documento: planta, croquis, tabela e notas
+
+- `estructo/aplicacoes/sapata_desenho.py`: `documento(arm)` monta o documento "armadura_fundacao" no arranjo do
+  SapataCalc (REFERENCIA-SAPATACALC 3 a 7): planta com forma (plataforma e arestas na trapezoidal), pilares
+  hachurados, a barra representativa de cada posição (a do meio balanço, fora dos pilares; superior no nível de
+  ocultas) com a linha até a faixa e o ponto; croquis das paralelas a y girados à direita e das paralelas a x embaixo,
+  com as medidas dos trechos; tabela de ferros e resumo de aço sem perdas; notas em linhas de 60 caracteres; título
+  e escala (1:25 até 2,00 m de lado, 1:50 acima). Níveis pelas categorias do PADRAO-DESENHO-ARMACAO 3.2.
+- Hipótese D-153: um ferro por posição, com o U do croqui e a faixa da planta; `Faixa.quantidade_fixa` (faixa
+  `[início, fim, s, n]`) guarda a quantidade do dimensionamento. `SapataDados.folga` para a plataforma da trapezoidal.
+- Testes: `tests/test_aplicacao_sapata_desenho.py` (8), `tests/test_ferro_faixa_fixa.py` (2) e um em
+  `test_distribuicao.py`. Oráculos: C = 290 e 388 saindo dos ferros, faixas em x = 1,20 e y = −1,70, barra
+  representativa em −76,36 cm, resumo 124,9 m de ø12,5 sem perdas. Captura em `docs/capturas/P.6a2a.png`.
+- Pendente: P.6a2b (cortes, cotas, marcas de corte, magro).
+
+## 12/11/2026 — P.6a1 Sapata: posições com as regras do SapataCalc
+
+- O Eng. Rodrigo escolheu o P.6a no cartão (12/11 13h22). P.6a quebrado em P.6a1–P.6a5; o P.6a5 (caso comparativo)
+  espera a D-149.
+- `estructo/aplicacoes/sapata.py`: `SapataDados` (forma, cobrimento, aço, arranjo de cada malha) e `detalhar`, com
+  as regras do app reescritas (REFERENCIA-SAPATACALC seção 4): U de medidas externas, trechos para cima em cm, 2ª
+  camada com perna menor de um ø, folga das dobras na 1ª barra com espaçamento redistribuído, espaçamento escrito
+  para baixo em 0,5 cm, avisos (superior em trapezoidal, perna curta para o gancho a 90°, barra > 12 m).
+- `tests/test_aplicacao_sapata.py` (12 testes): o caso B 2,00 × L 3,00 × h 0,60, c 5 cm, ø12,5 das contas manuais do
+  SapataCalc (N1 23 × 290 cm C/13; N2 15 × 388 cm, perna 49), trapezoidal com h0, gancho, 12 m, massa 120,3 kg.
 ## 12/11/2026 — S.3a: carga concentrada na barra
 
 - Contrato (esquema 3): `CargaConcentrada` (caso, barra, posição a partir do início do trecho deformável, força e

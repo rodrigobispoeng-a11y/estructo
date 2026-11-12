@@ -601,7 +601,10 @@ Dúvidas D-200 a D-219.
   seção do pilar (quadrado equivalente, retangular, nenhuma); oráculo só com o livro (D-208)
 - [ ] Q.5h CSFM (campos de tensão compatíveis, Kaufmann et al. 2020) como método de comparação: 2D primeiro, depois 3D
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
-- [ ] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204)
+- [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);
+  estaca tracionada com suspensão e parte tracionada do pilar com arranque (oráculos à mão no teste)
+- [ ] Q.5d2 Estaca de seção poligonal (contrato), bloco todo tracionado (arranque direto às estacas) e treliça com momento não absorvido em bloco de vários pilares
+  (hoje recusado; depende do travamento, D-210)
 - [ ] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio
 - [ ] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes
 - [ ] Q.5g B4 integração de tensões do sólido e B5 otimização topológica, para comparar e visualizar

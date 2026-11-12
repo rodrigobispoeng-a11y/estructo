@@ -664,10 +664,24 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
 - [x] U.6a Curvatura aproximada (norma aplicada à mão no teste) (`estructo/pilares/pilar_padrao.py`)
 - [x] U.6b κ aproximado iterativo e direto (norma aplicada à mão; direto = iterativo convergido) (mesmo módulo; 10 testes
   com o U.6a)
-- [ ] U.6c Pilar-padrão acoplado a N-M-1/r (oráculo do U.4; consistência com o U.7)
-- [ ] U.6d Flexão oblíqua: 15.8.3.3.5 e 17.2.5 contra a superfície exata (D-222)
+- [x] U.6c Pilar-padrão acoplado a N-M-1/r (oráculo do U.4; consistência com o U.7) (`acoplado_nm1r`; 3 testes;
+  a consistência com o método geral fica no U.7)
+- [x] U.6d Flexão oblíqua: 15.8.3.3.5 e 17.2.5 contra a superfície exata (D-222) (`estructo/pilares/obliqua.py`; 5
+  testes; 17.2.5 só como comparação)
 - [ ] U.7 Método geral: barra NLFG própria, imperfeição ou M1d,mín, fluência (15.8.4), vínculos e molas, comprimento de
   arco e carga-limite, convergência por refinamento; Euler, viga-coluna elástica e ensaios publicados (D-221, D-223, D-229)
+  - [x] U.7a Barra biapoiada em flexão reta: M-1/r elástica ou da seção (15.3.1), imperfeição senoidal, Newton,
+    estabilidade pelo determinante, carga-limite, convergência O(h²) e Richardson; viga-coluna e Euler (Timoshenko e
+    Gere) (`estructo/pilares/metodo_geral.py`; 4 testes)
+  - [x] U.7b Fluência (15.8.4): ecc com φ e a parcela quase permanente (D-229), ea da 11.3.3.4.2 (D-236)
+    (`estructo/pilares/fluencia.py`; 3 testes)
+  - [x] U.7b2 Fluência no método geral pelo diagrama tensão-deformação alongado (1 + φef), comparado ao ecc
+    (`Concreto.fluencia`, `LeiSecao(fluencia_ef=...)`; 1 teste)
+  - [x] U.7c1 Vínculos e molas de rotação nos extremos e lance em balanço (Timoshenko e Gere: balanço com P e Q,
+    Euler do balanço, engaste-engaste, engaste-articulação e molas iguais) (2 testes)
+  - [ ] U.7c2 Flexão oblíqua vetorial no método geral (curvatura em duas direções com a seção do U.4)
+  - [ ] U.7c3 Comprimento de arco para seguir o ramo descendente depois da carga-limite
+  - [ ] U.7d Ensaios publicados (carga de ruptura medida) contra o método geral, com a bibliografia aprovada (D-235)
 - [ ] U.8 Quadro comparativo dos métodos e convergência, tolerâncias aprovadas antes (D-230)
 - [ ] U.9 Contrato `EsforcoPilar` e `PilarEntrada` (D-234): digitado, importado do TQS (G04T), do Estructo (G04/G06/G09);
   efeitos já cobertos; seções de verificação (D-226); saída para blocos e sapatas (Fase Q): `ArranquePilar` com a

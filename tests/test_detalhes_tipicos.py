@@ -165,3 +165,60 @@ def test_detalhe_na_planta_grava_valida_e_gira_com_o_comando(tmp_path):
     from estructo.modelo.elementos import validar_desenho
     assert validar_desenho(ruim, "d")
     assert validar_desenho(DesenhoPlanta(tipo="Texto", texto="a", pontos=[(0.0, 0.0)], conteudo={"a": 1}), "d")
+
+
+def _edificio_com_inseridos():
+    """Dois pavimentos: o Gancho inserido duas vezes no Tipo (uma girada) e uma na Cobertura; outro detalhe no Tipo."""
+    from estructo.modelo import Edificio, Pavimento
+    from estructo.modelo import comandos as cm
+    e = Edificio("Torre", "Residencial", pavimentos=[Pavimento("Tipo", 3.0, 3.0, "Tipo"),
+                                                     Pavimento("Cobertura", 6.0, 3.0, "Cobertura")])
+    gancho = _detalhe()
+    outro = dt.DetalheTipico(nome="Outro", primitivas=[dt.Primitiva("Linha", [(0, 0), (1, 1)])])
+    tipo, cob = e.pavimentos
+    for d, pav in [(dt.desenho_de_insercao(gancho, (1.0, 2.0)), tipo),
+                   (dt.desenho_de_insercao(gancho, (5.0, 2.0), math.pi / 2), tipo),
+                   (dt.desenho_de_insercao(gancho, (0.0, 0.0)), cob),
+                   (dt.desenho_de_insercao(outro, (9.0, 9.0)), tipo)]:
+        cm.aplicar(e, cm.criar(e, d, pav.id))
+    return e, gancho
+
+
+def test_redefinir_detalhes_inseridos_troca_o_conteudo_e_mantem_a_posicao():
+    """P.2c: o conteúdo novo (linha de 2 m em vez de 1 m, nome novo) entra nos três inseridos do Gancho; ponto e
+    ângulo de cada um ficam; o Outro não muda; um Ctrl+Z volta tudo."""
+    from estructo.modelo import comandos as cm
+    e, gancho = _edificio_com_inseridos()
+    inseridos = cm.detalhes_inseridos(e, gancho.id)
+    assert [(pav, d.pontos[0]) for pav, d in inseridos] == [
+        (e.pavimentos[0].id, (1.0, 2.0)), (e.pavimentos[0].id, (5.0, 2.0)), (e.pavimentos[1].id, (0.0, 0.0))]
+    novo = dt.de_dict(dt.para_dict(gancho))
+    novo.nome = "Gancho revisado"
+    novo.primitivas[0].pontos = [(0.0, 0.0), (2.0, 0.0)]
+    from estructo.modelo import Obra, Projeto
+    h = cm.Historico(Projeto(obra=Obra("O", autores=["A"]), edificios=[e]))
+    h.executar(cm.redefinir_detalhes(e, novo))
+    for _pav, d in cm.detalhes_inseridos(e, gancho.id):
+        assert dt.de_dict(d.conteudo).primitivas[0].pontos == [(0.0, 0.0), (2.0, 0.0)]
+        assert d.nome == d.texto == "Gancho revisado"
+    assert e.pavimentos[0].desenhos[1].angulo == pytest.approx(math.pi / 2)
+    assert dt.de_dict(e.pavimentos[0].desenhos[2].conteudo).nome == "Outro"      # o terceiro do Tipo
+    h.desfazer()
+    assert all(dt.de_dict(d.conteudo).primitivas[0].pontos == [(0.0, 0.0), (1.0, 0.0)]
+               for _p, d in cm.detalhes_inseridos(e, gancho.id))
+
+
+def test_redefinir_so_os_escolhidos_e_recusas():
+    from estructo.modelo import comandos as cm
+    e, gancho = _edificio_com_inseridos()
+    novo = dt.de_dict(dt.para_dict(gancho))
+    novo.primitivas[0].pontos = [(0.0, 0.0), (3.0, 0.0)]
+    escolhido = cm.detalhes_inseridos(e, gancho.id)[2][1].id                  # só o da Cobertura
+    dif = cm.redefinir_detalhes(e, novo, ids=[escolhido])
+    assert [x.id for x in dif.alterados] == [escolhido]
+    assert cm.diferenca_do_inserido(cm.detalhes_inseridos(e, gancho.id)[0][1], novo)      # conteúdo diferente
+    assert not cm.diferenca_do_inserido(cm.detalhes_inseridos(e, gancho.id)[0][1], gancho)
+    with pytest.raises(cm.ComandoRecusado, match="nenhum"):
+        cm.redefinir_detalhes(e, dt.DetalheTipico(nome="Solto", primitivas=novo.primitivas))
+    with pytest.raises(cm.ComandoRecusado, match="nada muda"):
+        cm.redefinir_detalhes(e, gancho)

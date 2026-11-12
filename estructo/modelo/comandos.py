@@ -1274,6 +1274,46 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
         obj.marcas_nivel = [vetor(m) for m in obj.marcas_nivel]
 
 
+# --- P.2c: redefinir os detalhes típicos já inseridos ---------------------------------------------------------------
+def detalhes_inseridos(edificio, detalhe_id: str) -> list[tuple[str, el.DesenhoPlanta]]:
+    """(pavimento_id, desenho) de cada "Detalhe" inserido a partir do detalhe da biblioteca com esse id, na ordem dos
+    pavimentos e dos desenhos."""
+    saida = []
+    for pav in edificio.pavimentos:
+        for d in pav.desenhos:
+            if d.tipo == "Detalhe" and isinstance(d.conteudo, dict) and d.conteudo.get("id") == detalhe_id:
+                saida.append((pav.id, d))
+    return saida
+
+
+def diferenca_do_inserido(desenho: el.DesenhoPlanta, detalhe) -> bool:
+    """True quando o conteúdo do inserido não é o do detalhe (a prévia mostra só esses como "muda")."""
+    from estructo.desenho import detalhes_tipicos as dt
+    return desenho.conteudo != dt.para_dict(detalhe) or desenho.nome != detalhe.nome
+
+
+def redefinir_detalhes(edificio, detalhe, ids: Iterable[str] | None = None) -> Diferenca:
+    """P.2c (opcional para o usuário, com prévia): o conteúdo novo do detalhe entra nos inseridos (todos ou os `ids`);
+    ponto de inserção, ângulo e o resto de cada um ficam como estão. Um Ctrl+Z volta todos."""
+    from estructo.desenho import detalhes_tipicos as dt
+    pedidos = None if ids is None else set(ids)
+    alvos = [(p, d) for p, d in detalhes_inseridos(edificio, detalhe.id) if pedidos is None or d.id in pedidos]
+    if not alvos:
+        raise ComandoRecusado(f"nenhum {detalhe.nome} inserido para redefinir")
+    conteudo = dt.para_dict(detalhe)
+    alterados = []
+    for pav_id, d in alvos:
+        if not diferenca_do_inserido(d, detalhe):
+            continue
+        depois = copy.deepcopy(d)
+        depois.conteudo = copy.deepcopy(conteudo)
+        depois.nome = depois.texto = detalhe.nome
+        alterados.append(Entrada(d.id, "DesenhoPlanta", pav_id, antes=copy.deepcopy(d), depois=depois))
+    if not alterados:
+        raise ComandoRecusado(f"nada muda: os inseridos já têm o conteúdo de {detalhe.nome}")
+    return Diferenca(f"Redefinir {len(alterados)} {detalhe.nome}", edificio.id, alterados=tuple(alterados))
+
+
 def _juntar(descricao: str, edificio, difs: Iterable[Diferenca]) -> Diferenca:
     """Várias cópias numa diferença só (um Ctrl+Z). Os índices de inserção seguem o tamanho das listas."""
     criados, tamanhos = [], {}

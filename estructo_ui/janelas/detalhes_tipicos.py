@@ -34,9 +34,10 @@ def _linha_da_cota(a) -> list:
 class JanelaDetalhesTipicos(QDialog):
     """`criar_da_selecao(nome, categoria, escala)` devolve o detalhe montado com o que está selecionado na planta (ou
     uma mensagem de erro); None deixa o botão desligado. `pode_inserir` liga o botão Inserir (planta no modo
-    fôrmas)."""
+    fôrmas). `redefinir(detalhe)`, depois de salvar no editor, oferece trocar o conteúdo dos já inseridos (P.2c)."""
 
-    def __init__(self, caminho: str | Path, criar_da_selecao=None, pode_inserir: bool = True, parent=None) -> None:
+    def __init__(self, caminho: str | Path, criar_da_selecao=None, pode_inserir: bool = True, parent=None,
+                 redefinir=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Detalhes típicos")
         self.setObjectName("janelaDetalhesTipicos")
@@ -44,6 +45,7 @@ class JanelaDetalhesTipicos(QDialog):
         self.caminho = Path(caminho)
         self.biblioteca = dt.abrir(self.caminho)
         self.criar_da_selecao = criar_da_selecao
+        self.redefinir = redefinir           # P.2c: redefinir(detalhe) → mensagem (ou None) sobre os já inseridos
         self.escolhido: dt.DetalheTipico | None = None
         coluna = QVBoxLayout(self)
         linha = QHBoxLayout()
@@ -414,7 +416,12 @@ class JanelaDetalhesTipicos(QDialog):
         editor.exec()
         if editor.salvo is None:
             return False
-        self.mensagem.setText(f"{editor.salvo.nome} editado")
+        texto = f"{editor.salvo.nome} editado"
+        if self.redefinir is not None:          # P.2c: os já inseridos no projeto, se o usuário quiser
+            aviso = self.redefinir(editor.salvo)
+            if aviso:
+                texto += f". {aviso}"
+        self.mensagem.setText(texto)
         self._listar_detalhes(editor.salvo.id)
         return True
 

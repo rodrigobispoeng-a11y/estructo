@@ -93,3 +93,51 @@ def test_niveis_no_editor_com_desfazer_e_gravados(qtbot, tmp_path):
     assert ed.salvar()
     ed.vista.desfazer()                                              # o nome também se desfaz (fica alterado)
     assert ed.vista.doc.nome == "Gancho" and ed.nome.text() == "Gancho" and ed.alterado
+
+
+def test_redefinir_os_inseridos_depois_de_salvar(qtbot, tmp_path, monkeypatch):
+    """P.2c: salvo o detalhe, a janela principal oferece levar o conteúdo novo aos inseridos; só os marcados mudam e
+    o Ctrl+Z da janela volta."""
+    import math
+    from estructo.desenho import detalhes_tipicos as dt_
+    from estructo.modelo import comandos as cm
+    from tests.test_cortes_edicao import _janela
+    janela, planta, ed_mod, tipo = _janela(qtbot)
+    gancho = dt_.abrir(_biblioteca(tmp_path)).detalhes[0]
+    for p in [(10.0, 5.0), (20.0, 5.0)]:
+        cm.aplicar(ed_mod, cm.criar(ed_mod, dt_.desenho_de_insercao(gancho, p, math.pi / 4), tipo.id))
+    novo = dt_.de_dict(dt_.para_dict(gancho))
+    novo.primitivas[0].pontos = [(0.0, 0.0), (2.0, 0.0)]
+    assert janela.redefinir_detalhes_inseridos(gancho) is None          # nada muda: nem pergunta
+    vistos = []
+
+    def perguntar(detalhe, inseridos):
+        vistos.extend(inseridos)
+        return [inseridos[1][1].id]                                      # só o segundo
+    monkeypatch.setattr(janela, "perguntar_redefinicao", perguntar)
+    assert janela.redefinir_detalhes_inseridos(novo) == "1 inserido(s) redefinido(s)"
+    assert [n for n, _d in vistos] == [f"{ed_mod.nome} › Tipo"] * 2
+    a, b = [d for _p, d in cm.detalhes_inseridos(ed_mod, gancho.id)]
+    assert dt_.de_dict(a.conteudo).primitivas[0].pontos == [(0.0, 0.0), (1.0, 0.0)]
+    assert dt_.de_dict(b.conteudo).primitivas[0].pontos == [(0.0, 0.0), (2.0, 0.0)]
+    assert b.angulo == math.pi / 4 and b.pontos[0] == (20.0, 5.0)
+    janela.pilha_desfazer.undo()
+    b = cm.detalhes_inseridos(ed_mod, gancho.id)[1][1]
+    assert dt_.de_dict(b.conteudo).primitivas[0].pontos == [(0.0, 0.0), (1.0, 0.0)]
+    monkeypatch.setattr(janela, "perguntar_redefinicao", lambda d, i: None)
+    assert janela.redefinir_detalhes_inseridos(novo) == "Os inseridos ficaram como estavam"
+
+
+def test_janela_de_redefinir_marca_so_os_que_mudam(qtbot, tmp_path):
+    import math
+    from estructo.desenho import detalhes_tipicos as dt_
+    from estructo_ui.janelas.redefinir_detalhes import JanelaRedefinirDetalhes
+    gancho = dt_.abrir(_biblioteca(tmp_path)).detalhes[0]
+    novo = dt_.de_dict(dt_.para_dict(gancho))
+    novo.nome = "Gancho 2"
+    igual = dt_.desenho_de_insercao(novo, (0.0, 0.0))
+    velho = dt_.desenho_de_insercao(gancho, (1.0, 2.0), math.pi)
+    j = JanelaRedefinirDetalhes(novo, [("Tipo", velho), ("Cobertura", igual)])
+    qtbot.addWidget(j)
+    assert j.escolhidos() == [velho.id]
+    assert "muda" in j.lista.item(0).text() and "já igual" in j.lista.item(1).text()

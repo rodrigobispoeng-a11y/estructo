@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.2c Redefinir os detalhes já inseridos
+- `estructo/modelo/comandos.py`: `detalhes_inseridos` (os "Detalhe" do projeto vindos de um detalhe da biblioteca,
+  pelo id do conteúdo), `diferenca_do_inserido` e `redefinir_detalhes` (conteúdo e nome novos nos inseridos, todos ou
+  os escolhidos; ponto e ângulo ficam; um Ctrl+Z volta todos; recusa quando não há inserido ou nada muda).
+- `estructo_ui/janelas/redefinir_detalhes.py` (novo): a lista dos inseridos por pavimento com "muda" ou "já igual";
+  os que mudam vêm marcados. Depois de salvar no editor, a janela Detalhes típicos chama
+  `JanelaPrincipal.redefinir_detalhes_inseridos`, que só pergunta quando algum muda e executa pelo desfazer da janela.
+- Testes: dois em `test_detalhes_tipicos.py` (três inseridos em dois pavimentos, um de outro detalhe; escolhidos,
+  recusas, desfazer) e dois em `test_editor_detalhe.py` (janela principal com o Ctrl+Z; marcação da janela).
+
 ## 12/11/2026 — P.2b2 Níveis e nome do desenho por comando
 - `comandos_documento`: a diferença ganha `propriedades` (campo do documento, antes, depois) para "niveis" e "nome";
   novos `criar_nivel` (sem número, o maior mais 1), `renomear_nivel`, `definir_nivel` (visível, travado),

@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, 
                                QLabel, QLineEdit, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
 from estructo import planta as pl
+from estructo_ui.desenho2d import captura as cap
 from estructo_ui.desenho2d import selecao as sel
 from estructo_ui.desenho2d.vista import ESCALA_MAX, ESCALA_MIN, CanvasDesenho2D, VistaDesenho2D  # noqa: F401
 from estructo import unidades as un
@@ -96,7 +97,7 @@ TEXTO_NOTA = "#1E2633"                         # texto da nota: escuro sobre o f
 # Quadrante e Nó)
 SNAPS_PADRAO = ("Extremidade", "Inserção", "Centro", "Centro geométrico", "Quadrante", "Nó", "Interseção", "No eixo")
 RAIO_CLIQUE_PX = sel.RAIO_CLIQUE_PX
-RAIO_SNAP_PX = 10
+RAIO_SNAP_PX = cap.RAIO_SNAP_PX
 RAIO_IMA_PX = 14                               # px: captura magnética da viga no pilar (PLA-46)
 RAIO_CANTO_PX = 8                              # px: o botão direito a até isso de um canto do pilar oferece o Ponto fixo
 TIPOS_COM_GRIP = ("Pilar", "Viga", "Laje")     # PLA-37: títulos que se movem pelo grip (fundações quando existirem)
@@ -2636,23 +2637,6 @@ class VistaPlanta(VistaDesenho2D):
         self._atualizar_selecionar()
         self.cursorMudou.emit("Origem compartilhada: clique o ponto conhecido (ex.: o cruzamento dos eixos A e 1)")
 
-    def _entrada_no_modelo(self, entrada, base):
-        """J.19c (revisor): com a barra na compartilhada, o valor digitado está no sistema da arquitetura. As
-        coordenadas absolutas (#x;y, e x;y sem ponto base) passam pela `interna`; os deslocamentos (@dx;dy, x;y a partir
-        da base) giram de −θ; o ângulo polar perde θ. A distância pura não muda."""
-        if not self.coordenadas_compartilhadas or self.referencial.identidade:
-            return entrada
-        tipo, valor = entrada
-        r = self.referencial
-        if tipo == "absoluto" or (tipo == "coordenada" and base is None):
-            return tipo, r.interna(valor)
-        if tipo in ("relativo", "coordenada"):
-            c, s_ = math.cos(r.rotacao), math.sin(r.rotacao)
-            return tipo, (c * valor[0] + s_ * valor[1], -s_ * valor[0] + c * valor[1])
-        if tipo == "polar":
-            return tipo, (valor[0], valor[1] - r.rotacao)
-        return entrada
-
     def passa_no_filtro(self, ident: str) -> bool:
         if self.filtro_tipos is None:
             return True
@@ -2675,9 +2659,6 @@ class VistaPlanta(VistaDesenho2D):
         return self.ident_no_pixel(pos, ident, RAIO_CLIQUE_PX)
 
     # --- cursor, snaps e cliques -----------------------------------------------------------------
-    def snaps_ativos(self) -> set[str]:
-        return set(self.snaps_ligados)
-
     def definir_snaps(self, ligados) -> None:
         self.snaps_ligados = {t for t in sn.normalizar_ativos(ligados) if t in sn.TIPOS_SNAP}
         self.linhas_adquiridas = ()
@@ -2717,10 +2698,6 @@ class VistaPlanta(VistaDesenho2D):
     def _angulo_digitado(self, valor: float) -> None:
         self.angulo_local = float(valor)
 
-    def angulo_ortogonal(self) -> float:
-        """Ângulo (rad) do eixo x da cruz do ortogonal: o do sistema local, ou 0 (0° e 90°, o padrão)."""
-        return math.radians(self.angulo_local) if self.sistema_local else 0.0
-
     def resolver_ponto(self, pos) -> tuple[tuple[float, float], sn.Snap | None]:
         cursor = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
         if self.comando in ("viga_viga", "ajustar_face"):   # J.15l3: escolhem a parte pelo cursor, sem snap
@@ -2740,15 +2717,7 @@ class VistaPlanta(VistaDesenho2D):
         refs, ativos = self._referencias_do_cursor(), self.snaps_ativos()
         if self.na_posicao_da_cota():                   # J.15g3: alinhar pela cota vizinha ou por qualquer linha
             refs, ativos = self._referencias_com_cotas(refs), ativos | {sn.SOBRE_A_LINHA}
-        raio = self.raio_snap_px / self._escala
-        if {"Extensão", "Paralelo", "Interseção aparente"} & ativos:   # J.19: a linha tocada fica adquirida
-            self.linhas_adquiridas = sn.adquirir(cursor, refs, raio, self.linhas_adquiridas)
-        snap = sn.resolver(cursor, refs, raio, self.ponto_de_referencia(), ativos, self.angulo_ortogonal(),
-                           self.linhas_adquiridas)
-        return (snap.ponto if snap else cursor), snap
-
-    linhas_adquiridas: tuple = ()
-    raio_snap_px: int = RAIO_SNAP_PX               # J.19: a caixa de configuração das capturas o muda
+        return self.capturar(cursor, refs, self.ponto_de_referencia(), ativos)    # núcleo (P.1c)
 
     _cache_andamento: tuple = (None, None)
     _cache_cotas: tuple = (None, None)
@@ -3123,15 +3092,6 @@ class VistaPlanta(VistaDesenho2D):
         unidade = un.unidade_de_apresentacao("comprimento")
         return f"{'+' if nivel >= -5e-4 else ''}{self._formatar(nivel)} {unidade}".replace("+-", "-")
 
-    def _formatar(self, valor: float) -> str:
-        unidade = un.unidade_de_apresentacao("comprimento")
-        return un.formatar_numero(un.de_interna(valor, "comprimento", unidade), un.casas_de_apresentacao("comprimento", 2))
-
-    def _formatar_coordenada(self, valor: float) -> str:
-        """Coordenadas e distâncias do modelador (pedido de 10/11/2026 00h15: em cm por padrão)."""
-        unidade = un.unidade_de_apresentacao("coordenada")
-        return un.formatar_numero(un.de_interna(valor, "coordenada", unidade), un.casas_de_apresentacao("coordenada", 1))
-
     def _atualizar_marcador(self) -> None:
         unidade = un.unidade_de_apresentacao("coordenada")
         self._desenhar_previa()
@@ -3191,13 +3151,6 @@ class VistaPlanta(VistaDesenho2D):
         if grip is not None:                            # 11/11/2026 19h34: o grip anda com o ortogonal a partir dele
             return tuple(grip[2][grip[1]])
         return None
-
-    @staticmethod
-    def leitura_relativa(ref, ponto) -> tuple[float, float, float, float]:
-        """(DIST, DX, DY, ANG em graus de 0 a 360, anti-horário a partir de +x) do ponto de referência ao ponto."""
-        dx, dy = ponto[0] - ref[0], ponto[1] - ref[1]
-        ang = math.degrees(math.atan2(dy, dx)) % 360.0 if math.hypot(dx, dy) > 1e-12 else 0.0
-        return math.hypot(dx, dy), dx, dy, ang
 
     def _mostrar_leitura(self, ref) -> None:
         if ref is None or self.ponto_cursor is None or self.comando is None:
@@ -3539,12 +3492,7 @@ class VistaPlanta(VistaDesenho2D):
                 return True
             self.cursorMudou.emit("Escalar: o fator deve ser positivo (pelo menos 0,001) e diferente de 1")
             return False
-        if tipo == "distancia":
-            entrada = (tipo, m(valor))
-        elif tipo in ("relativo", "absoluto", "coordenada"):
-            entrada = (tipo, (m(valor[0]), m(valor[1])))
-        else:
-            entrada = (tipo, (m(valor[0]), valor[1]))
+        entrada = self.entrada_em_metros(entrada)
         if (self.comando == "elipse" and len(self.cliques_forma) == 2 and tipo == "distancia"
                 and self.referencia is None and entrada[1] > 0):
             # J.3g (revisor m1): na elipse, a distância digitada depois do eixo é o outro semi-eixo
@@ -3556,7 +3504,7 @@ class VistaPlanta(VistaDesenho2D):
             return True
         try:
             base = self.ponto_de_referencia()
-            ponto = sn.ponto_digitado(self._entrada_no_modelo(entrada, base), base, self.ponto_cursor)
+            ponto = self.ponto_da_entrada(entrada, base, self.ponto_cursor)
         except ValueError:
             return False
         self.ponto_cursor, self.ultimo_snap = ponto, None
@@ -3569,13 +3517,10 @@ class VistaPlanta(VistaDesenho2D):
         entrada = sn.ler_entrada(texto)
         if entrada is None or entrada[0] == "distancia":
             return None
-        unidade = un.unidade_de_apresentacao("coordenada")
-        m = lambda v: un.para_interna(v, "coordenada", unidade)   # noqa: E731
-        tipo, valor = entrada
-        entrada = (tipo, (m(valor[0]), m(valor[1]) if tipo != "polar" else valor[1]))
+        entrada = self.entrada_em_metros(entrada)
         try:
             base = self.ponto_de_referencia()
-            return sn.ponto_digitado(self._entrada_no_modelo(entrada, base), base, self.ponto_cursor)
+            return self.ponto_da_entrada(entrada, base, self.ponto_cursor)
         except ValueError:
             return None
 
@@ -3599,17 +3544,10 @@ class VistaPlanta(VistaDesenho2D):
             self.previa.setPath(QPainterPath())
             self.textoMultiplicado.emit(ident, float(valor))
             return True
-        unidade = un.unidade_de_apresentacao("coordenada")
-        m = lambda v: un.para_interna(v, "coordenada", unidade)   # noqa: E731
-        if tipo == "distancia":
-            entrada = (tipo, m(valor))
-        elif tipo in ("relativo", "absoluto", "coordenada"):
-            entrada = (tipo, (m(valor[0]), m(valor[1])))
-        else:
-            entrada = (tipo, (m(valor[0]), valor[1]))
+        entrada = self.entrada_em_metros(entrada)
         try:
             base = tuple(self.referencia) if self.referencia is not None else tuple(vertices[k])
-            ponto = sn.ponto_digitado(self._entrada_no_modelo(entrada, base), base, self.ponto_cursor)
+            ponto = self.ponto_da_entrada(entrada, base, self.ponto_cursor)
         except ValueError:
             return False
         self.concluir_grip_pendente(ponto)

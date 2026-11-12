@@ -496,6 +496,28 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   representação se resolve na P.3d. Fecho num vértice côncavo pode cruzar outro lado: levar ao `verificar` na P.3d.
 - Estado: aberta (hipótese adotada).
 
+## D-185 — Vínculo do pilar: apoio na grelha, base do pórtico e elástico independente (aberta, 12/11/2026, S.2b2b)
+
+- Pelo print do TQS V22 (D-183), os cinco modelos do vínculo do pilar estão na aba Grelha/Pavimento: são o apoio do
+  pilar na grelha da planta. O S.2b2b passou a ler o `Pilar.vinculo` na grelha: "Conforme critérios" segue G7/G11;
+  "Articulado contínuo" é um nó no centroide só com UZ (vigas e lajes); "Articulado independente", um apoio só UZ por
+  viga e a laje na face; "Elástico contínuo", o nó do centroide com as molas do pilar (UZ = translação, RX e RY =
+  rotação, em kN/m e kN·m/rad; a tela converte de tf pela D-17). Folga (gap) bloqueia (não linear, G09).
+- Pergunta 1 ao Eng. Rodrigo: no "Elástico independente", a mola digitada vale inteira em cada viga (e em cada barra
+  de laje na face), ou se reparte entre elas? Hipótese até a resposta: nenhuma; a grelha bloqueia
+  (K3-ELASTICO-INDEPENDENTE).
+- Pergunta 2: a base do pilar no pórtico espacial. Hoje o gerador do pórtico também lê o `Pilar.vinculo` na base
+  (hipótese da D-51): articulado prende só translações, elástico usa as mesmas molas. Se no TQS a base do pórtico vem
+  de outro lugar (critérios do pórtico, fundação), o pórtico deve parar de ler o vínculo da grelha. Até a resposta o
+  pórtico não muda (o comportamento já testado fica).
+- Hipóteses marcadas (aviso K3-APOIO-INDEPENDENTE): no articulado independente, cada barra de laje que chega à face do
+  pilar ganha um apoio próprio só em Z (o print só dá o nome do modo). O vínculo é lido na planta de referência da
+  grelha (a ocorrência de baixo, quando o pilar chega de baixo); conferir com o "valer para todas as plantas / só na
+  planta atual" do TQS.
+- O modelo do Estructo tem uma mola de rotação só (`Pilar.mola_rotacao`), aplicada igual em RX e RY globais; o print
+  do TQS mostra rotação em X e em Y. Se os dois valores puderem diferir, falta um campo e o eixo (local do pilar ou
+  global) vira pergunta.
+
 ## D-184 — Carga de outro elemento na barra de viga da grelha, na transferência ao pórtico (hipótese adotada, 12/11/2026, S.3b)
 
 - A K.4d põe a parede que corre sobre a viga (e o S.3b trata do mesmo jeito a escada e qualquer carga de outro elemento

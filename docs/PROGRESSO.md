@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — S.2b2b-2: vínculo do pilar como modelo do apoio na grelha
+
+- `grelha.py`: o `Pilar.vinculo`, lido na planta de referência, escolhe o apoio do pilar na grelha (print do TQS,
+  aba Grelha/Pavimento): "Conforme critérios" segue G7/G11; articulado contínuo (nó no centroide, só UZ),
+  articulado independente (um apoio só UZ por viga, laje na face), elástico contínuo (centroide com as molas do pilar
+  em UZ, RX e RY). Elástico independente (D-185) e folga (não linear) bloqueiam com erro.
+- Com o pilar fora do "conforme critérios", a grelha resolve mesmo com G7/G11 ligados nos critérios.
+- Testes (`test_grelha_apoio_pilar_s2b2b.py`, 6): equilíbrio pela conta à mão (26,22 + 30,50 kN), lei da mola
+  R = −k·u em UZ, RX e RY, limite mola rígida = articulado, articulado contínuo = critérios desligados, bloqueios.
+- Pendências (D-185): repartição da mola no elástico independente e se a base do pórtico deve deixar de ler o vínculo.
+
+
 ## 12/11/2026 — P.6a4a e P.6a4b Sapata associada: faixas sob os pilares e formulário com vários pilares
 
 - P.6a4a: `sapata.FaixaPilar(eixo, ø, n, s)` e `SapataDados.faixas` por pilar. Cada faixa vira uma posição depois

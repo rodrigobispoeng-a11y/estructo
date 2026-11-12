@@ -368,8 +368,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   adaptador (corpo rígido dos elos com raiz no nó apoiado; mestre do diafragma só com UX, UY e RZ)
 - [x] S.2b2b-1 v_ref do pilar e do elo vertical no gerador como referência do z local (ADR-0009, seção D; D-92), uma
   regra só em `vista.eixos_locais`
-- [ ] S.2b2b Molas do pilar na grelha (elástico contínuo e independente, rotação X/Y e translação Z por planta, print do
-  TQS em D-183), molas G7, G11 e P1 do "conforme critérios" (espera D-183) e seção com Iyz no pórtico
+- [x] S.2b2b-2 Vínculo do pilar como modelo do apoio na grelha (articulado contínuo e independente, elástico contínuo
+  com as molas do pilar; elástico independente e folga bloqueiam; D-185)
+- [ ] S.2b2b Molas G7, G11 e P1 do "conforme critérios" (espera D-183), elástico independente e base do pórtico (espera
+  D-185) e seção com Iyz no pórtico
 - [x] S.2c CT-03 e CT-04 (pórticos, diafragma, liberações, apoio elástico) e PyNite (MIT) como segundo cálculo
 - [x] S.3a Carga concentrada na barra: `CargaConcentrada` no contrato (esquema 3) e forças nodais equivalentes no núcleo
   (funções de forma exatas), base da transferência

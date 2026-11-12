@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.3g3 Conferência contínua no editor
+
+- `estructo_ui/janelas/editor_detalhe.py`: lista "Conferência" ao lado do desenho com os avisos de
+  `relacao_ferros.conferir` (P.3g1), refeita a cada mudança do documento (também no desfazer); clicar num aviso
+  seleciona os objetos apontados; o título mostra quantos avisos há.
+- Teste: `test_conferencia_continua_lista_e_seleciona` (dois ferros iguais com marcas seguidas dão MESMA-FORMA; o
+  desfazer apaga o aviso). Captura: `docs/capturas/P3g3-conferencia-ferros.png`.
+- Fecha o P.3g. Pendências para a lista: marca visual na linha da tabela com MARCA-DIVERGENTE; medir a edição com 500
+  ferros e uma tabela; textos do ferro no detalhe inserido na planta e âncora centro-baixo no DXF (P.5); posição da
+  chamada editável.
+
 ## 12/11/2026 — P.3g2 Tabela de ferros e resumo de aço no documento
 
 - `relacao_ferros.TabelaFerros` (tipo ferros ou resumo, origem = canto de cima à esquerda, elemento, perdas),

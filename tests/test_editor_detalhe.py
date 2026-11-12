@@ -261,3 +261,25 @@ def test_tabela_e_resumo_pelos_botoes_do_editor(qtbot, tmp_path):
     ed.vista.clicar_ponto((8.0, 0.0))
     assert ed.vista.doc.objetos[-1].tabela.tipo == "resumo"
     assert o.id in ed.vista.itens
+
+
+def test_conferencia_continua_lista_e_seleciona(qtbot, tmp_path):
+    # P.3g3: a lista de avisos se refaz a cada mudança; clicar num aviso seleciona os ferros apontados
+    j, ed = _editor(qtbot, tmp_path)
+    assert ed.conferencia.count() == 0
+    assert ed.usar("Ferro reto")
+    ed.vista.clicar_ponto((10.0, 0.0))
+    ed.vista.clicar_ponto((11.0, 0.0))
+    assert ed.usar("Ferro reto")
+    ed.vista.clicar_ponto((10.0, 1.0))
+    ed.vista.clicar_ponto((11.0, 1.0))                   # mesmo ferro com a marca seguinte: aviso MESMA-FORMA
+    ids = [o.id for o in ed.vista.doc.objetos if o.ferro is not None]
+    assert ed.conferencia.count() == 1
+    item = ed.conferencia.item(0)
+    assert "Renumerar" in item.text()
+    ed.vista.selecionar([])
+    ed.conferencia.itemClicked.emit(item)
+    assert sorted(ed.vista.selecionados) == sorted(ids)
+    assert "1" in ed.titulo_conferencia.text()
+    ed.vista.desfazer()                                  # some o segundo ferro: some o aviso
+    assert ed.conferencia.count() == 0

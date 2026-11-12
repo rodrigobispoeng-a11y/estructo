@@ -1420,6 +1420,21 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   do material e transparência própria quando a opacidade é menor que 1.
 
 
+## D-103 — Criar volumetria clicando no 3D (hipóteses adotadas, 12/11/2026, N.2b)
+
+- O mesmo comando do ribbon (BIM › Volumetria) corre ao mesmo tempo na planta e nas vistas 3D abertas; o primeiro que
+  concluir cria o sólido e os dois voltam ao Selecionar. Esc no 3D cancela só no 3D; Esc na planta encerra nos dois.
+  Sem modelador aberto, o comando corre só no 3D.
+- O 1º clique precisa cair numa face (com o ímã de vértice da medição, J.21; Shift tira o ímã). A cota desse ponto é a
+  base do sólido. Os cliques seguintes valem só em planta: o raio de visão corta o plano horizontal da base; um vértice
+  capturado é levado na vertical para esse plano. Assim a caixa nunca sai torta.
+- Pavimento: a ocorrência mais alta com o piso até a cota clicada (tolerância de 1 µm); abaixo do edifício, o pavimento
+  mais baixo (base negativa). A cota da base é a cota clicada menos o piso dessa ocorrência. Clique numa ocorrência do
+  pavimento-tipo cria o sólido no tipo, que aparece em todas as ocorrências (como os elementos do tipo).
+- Hipótese a confirmar com o Eng. Rodrigo: se o sólido feito numa ocorrência intermediária do tipo deveria ficar só
+  nela. Hoje o domínio não guarda exceção por ocorrência para a volumetria.
+
+
 ## D-84 — Medir no 3D com captura (hipóteses adotadas, 11/11/2026 22h45, J.21)
 
 - Pedido (22h28): priorizar medidas ortogonais. Regra adotada para a distância:

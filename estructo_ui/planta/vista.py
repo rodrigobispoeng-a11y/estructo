@@ -35,6 +35,7 @@ from estructo.geometria.poligonos import ponto_no_poligono as pg_ponto_no_poligo
 from estructo.geometria.solidos import contorno_do_pilar, retangulo_pilar
 from estructo.estilo_planta import EstiloPlanta
 from estructo.modelo.elementos import ALTURA_ESCALA_MM, ALTURA_TITULO_MM, DESENHOS_COM_GRIP
+from estructo.modelo.elementos import fonte_na_tela
 from estructo_ui.tema import CORES, TIPOGRAFIA
 
 # J.3g: comandos de desenho temporário (aba Desenho); entre eles as linhas de construção continuam
@@ -3983,8 +3984,9 @@ class VistaPlanta(QWidget):
         conteudo = g.texto if not d.texto else d.texto.replace("<>", g.texto)
         if perdida and not conteudo.endswith("?"):      # além da cor: tracejada e com "?" (revisor J.12)
             conteudo += " ?"
-        fonte.setFamily(est.cota_fonte)
-        fonte.setBold(bool(est.cota_negrito))
+        familia, negrito_da_fonte = fonte_na_tela(est.cota_fonte)
+        fonte.setFamily(familia)
+        fonte.setBold(bool(est.cota_negrito) or negrito_da_fonte)
         fonte.setItalic(bool(est.cota_italico))
         linhas = conteudo.split("\n")
         altura = self._mm_vista(est.cota_texto_mm)
@@ -4113,10 +4115,11 @@ class VistaPlanta(QWidget):
         for d in desenhos:
             if not d.pontos:
                 continue
-            fonte = QFont(getattr(d, "fonte", "Arial") or "Arial")   # estilo Standard (pedido de 23h08)
+            familia, negrito_da_fonte = fonte_na_tela(getattr(d, "fonte", "Arial"))   # 20h19: SHX → TrueType
+            fonte = QFont(familia)                                   # estilo Standard (pedido de 23h08)
             fonte.setStyleHint(QFont.StyleHint.SansSerif)
             fonte.setPointSizeF(10.0)
-            fonte.setBold(bool(getattr(d, "negrito", False)))        # pedido de 10/11/2026 04h59
+            fonte.setBold(bool(getattr(d, "negrito", False)) or negrito_da_fonte)   # pedido de 10/11/2026 04h59
             fonte.setItalic(bool(getattr(d, "italico", False)))
             raiz = QGraphicsPathItem()
             raiz.setData(4, d.id)                                    # o clique escolhe o desenho (_ident_do_item)

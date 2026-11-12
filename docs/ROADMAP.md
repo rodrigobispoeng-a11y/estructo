@@ -346,7 +346,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] K.9a3 Importação do PAX do LDF (desnível do nível pelas cotas dos lances que chegam ao patamar, ou informado) e marca do nível na planta
 - [ ] K.9b (D-113 e D-114 respondidas; depois do K.9a) Escada (lance) como elemento próprio: planta, cota inicial e final, degraus, espessura e cargas; 3D; somatório com peso próprio do lance inclinado e dos degraus (oráculo à mão); carga nos apoios, com aviso (D-114); na grelha como barras inclinadas depois do "fora do plano" do K.3d; detalhamento no G10A (dividido em K.9b1 a K.9b3; fecha com eles)
   - [x] K.9b1 Domínio: `Escada` (linha de subida, largura, espessura, espelho, piso, desníveis do pé e do topo, cargas) em `Pavimento.escadas`; arquivo, validação (espelhos fecham o desnível), comandos, sólidos 3D por degrau e somatório (peso próprio do lance inclinado e dos degraus, cargas em projeção horizontal) com oráculo à mão
-  - [ ] K.9b2 Carga nos apoios (D-114): reações do lance biapoiado às vigas ou lajes do pé e do topo, no pórtico e na grelha, com aviso; importação do LANCE do LDF
+  - [x] K.9b2 Carga nos apoios (D-114): reações do lance biapoiado às vigas ou lajes do pé e do topo, no pórtico e na grelha, com aviso; importação do LANCE do LDF
   - [ ] K.9b3 Tela: ferramenta Escada na planta (dois cliques), desenho em planta (degraus, seta de subida), propriedades no painel e captura
 - [ ] K.8 [validação] Aceite parcial do G05 (gerador e ações; vento fica para depois do G04). Exceção à regra de gate completo, a decidir pelo Eng. Rodrigo (G00-ACEITE seção 4)
 

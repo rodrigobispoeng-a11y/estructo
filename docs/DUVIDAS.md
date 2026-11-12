@@ -2006,6 +2006,22 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   comparação do K.7c (contagem de barras e somatórios do Tipo).
 - Estado: respondida em 12/11/2026 pelo Eng. Rodrigo: só como carga nos apoios por ora, com aviso; barras
   inclinadas na grelha depois do K.3d.
+- Como ficou no K.9b2 (hipóteses): o lance é lido como biapoiado em projeção horizontal com carga uniforme; metade do
+  total de cada caso (peso próprio e cargas lançadas) em cada ponta, como carga linear na largura do lance. Cada ponta
+  vai à grelha cuja cota é a dela (planta ou nível auxiliar de qualquer planta e ocorrência; no Mod-Padrão o pé do
+  lance de baixo cai na planta de baixo) e se reparte como a carga linear na laje (D-111): sobre viga, às barras dela.
+  Ponta sem grelha na cota: aviso K9-ESCADA-SEM-APOIO, a metade fica fora. No pórtico a escada chega pela
+  transferência da grelha (K.3d), como as lajes. O balanço da grelha de uma planta com escada difere do somatório
+  dela pelas metades que vão a outras grelhas.
+- Ponta que não fica sobre viga (meia largura + 1 cm) nem dentro de laje da grelha: vai às barras mais próximas
+  (resultante e momentos preservados, D-111) com o aviso K9-ESCADA-LONGE. Duas grelhas na mesma cota: fica a de menor
+  diferença de cota e, no empate, a de menor ID de planta, ocorrência e nível (ordem determinística, sem sentido físico).
+- A conferir no K.7 com o TQS: se a carga ADI do LANCE vale em projeção horizontal (hipótese adotada) ou na área
+  inclinada, e se a espessura do LANCE em DIMENSOES é perpendicular à rampa (adotado) ou vertical. A largura pelo lado
+  do pé supõe contorno retangular.
+- Importação (K.9b2): o `LANCE` com quatro cantos com DFS vira `Escada` (pé no lado de maior DFS, topo no de menor,
+  largura pelo lado do pé, espelho e piso pelo `LANCE`); o `INC` não é lido. No Mod-Padrão, L8001 vai do patamar (1,40)
+  ao Tipo e L8002 do piso de baixo (2,80) ao patamar, 8 × 17,5 cm e 7 × 25 cm, largura 1,005 m.
 
 ## D-113 — Escada: elemento próprio ou laje inclinada? (12/11/2026, K.9b)
 

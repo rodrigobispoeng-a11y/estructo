@@ -13,7 +13,8 @@ edifício do TQS). Regras (D-98):
 - Viga: o eixo pelos nós do LDF; o Estructo tem uma seção por viga, então a viga com seção variável é dividida onde
   a seção muda (V2, V2-2, ...), com aviso. `AV<n>` (apoia na viga V<n>) vira apoio declarado (`Viga.apoios`).
 - Laje: contorno pelos nós (eixos das vigas), espessura, DFS como rebaixo; nervurada como "Nervurada" com a
-  espessura total (a fôrma do catálogo entra no K.3d8). Escadas (`LANCE`/`INC`) ficam fora, com aviso. PAX n (n > 0): viga e laje no nível auxiliar n (K.9a3, D-112).
+  espessura total (a fôrma do catálogo entra no K.3d8). Escada (`LANCE`) vira `Escada` pelos DFS dos quatro cantos
+  (K.9b2); sem eles, fica fora com aviso. PAX n (n > 0): viga e laje no nível auxiliar n (K.9a3, D-112).
 - Cargas: caso 3 do LDF = permanentes, caso 4 = variáveis (como os comentários do próprio LDF); o caso 1 (total) só
   é conferido contra a soma dos casos 2 (cargas explícitas do peso próprio), 3 e 4. Carga linear em laje (`DIP` na laje, parede sobre laje) vira `Laje.cargas_lineares` (K.4d), reta entre os dois nós.
 """
@@ -219,12 +220,44 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                             nova.apoios.append(alvo.id)
 
 
+def _escada(laje, planta: PlantaLDF):
+    """K.9b2 (D-115): o lance pelo contorno de quatro vértices com DFS (desnível de cada canto, cm no LDF): o pé é o lado
+    dos dois cantos mais baixos (maior DFS) e o topo o dos dois mais altos; a linha de subida vai do meio de um ao meio
+    do outro, a largura é o lado do pé. Espelho e piso pelos números do `LANCE` (`LajeLDF.degraus`); espessura da laje.
+    O `INC` não é lido. Devolve a `Escada` ou o motivo de não importar."""
+    from estructo.modelo.elementos import Escada
+    vs = laje.vertices
+    if laje.degraus is None:
+        return "sem espelho e piso no LANCE"
+    if len(vs) != 4 or any(v.dfs is None or v.no not in planta.nos for v in vs):
+        return "contorno sem quatro vértices com DFS"
+    dfs = sorted({round(v.dfs, 6) for v in vs})
+    if len(dfs) != 2:
+        return "os cantos não estão em dois níveis"
+    baixo = [k for k, v in enumerate(vs) if round(v.dfs, 6) == dfs[1]]
+    if len(baixo) != 2 or (baixo[1] - baixo[0]) % 4 not in (1, 3):
+        return "o pé não é um lado do contorno"
+    pe = [planta.nos[vs[k].no] for k in baixo]
+    topo = [planta.nos[v.no] for k, v in enumerate(vs) if k not in baixo]
+    meio = (lambda a, b: ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))
+    piso, espelho, _n = laje.degraus
+    return Escada(laje.nome, pontos=[meio(*pe), meio(*topo)], largura=math.dist(*pe), espessura=laje.espessura,
+                  espelho=espelho, piso=piso, desnivel_inicio=dfs[1], desnivel_fim=dfs[0])
+
+
 def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
     planta = pt.planta
     usados: set[int] = set()
     for laje in planta.lajes:
         if laje.escada:
-            avisos.append(f"{pt.nome} {laje.nome}: escada (LANCE/INC) não importada")
+            escada = _escada(laje, planta)
+            if isinstance(escada, str):
+                avisos.append(f"{pt.nome} {laje.nome}: escada (LANCE/INC) não importada: {escada}")
+                continue
+            for caso, natureza in ((CASO_PERMANENTE, "Permanente"), (CASO_VARIAVEL, "Variável")):
+                for c in _cargas(planta, laje.nome, caso, "ADI"):
+                    escada.cargas.append(CargaAplicada(natureza, c.valor, f"LDF caso {caso}"))
+            pav.escadas.append(escada)
             continue
         nivel = _pax(laje.extras)
         if nivel < 0:

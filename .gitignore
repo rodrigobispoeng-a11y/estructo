@@ -6,3 +6,6 @@ baselines/
 privado/
 *.tqs
 LAYERST*.DAT
+
+# Pasta de fontes do usuário (SHX da Autodesk, GOST sem licença de distribuição): nunca entra no repositório (D-80)
+docs/Fontes/

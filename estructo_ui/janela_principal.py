@@ -431,6 +431,7 @@ class JanelaPrincipal(QMainWindow):
         self.pilha_desfazer.indexChanged.connect(self._apos_alteracao)
         self.pilha_desfazer.cleanChanged.connect(self._ao_mudar_limpo)
         self.pilha_configuracoes.indexChanged.connect(self._apos_alteracao)
+        self.pilha_configuracoes.indexChanged.connect(lambda *_: self._referencial_nas_plantas())   # J.19c
         self.pilha_configuracoes.indexChanged.connect(self._recarregar_3d)
         self.pilha_configuracoes.cleanChanged.connect(self._ao_mudar_limpo)
 
@@ -628,6 +629,16 @@ class JanelaPrincipal(QMainWindow):
         self.coordenadas = QLabel("X = —   Y = —   Z = —")
         self.coordenadas.setObjectName("coordenadas")
         barra.addPermanentWidget(self.coordenadas)
+        # J.19c: a barra de estado mostra a coordenada interna ou a compartilhada (a da arquitetura)
+        self.botao_compartilhada = QToolButton()
+        self.botao_compartilhada.setObjectName("botaoCoordenadaCompartilhada")
+        self.botao_compartilhada.setText("Compartilhada")
+        self.botao_compartilhada.setCheckable(True)
+        self.botao_compartilhada.setAutoRaise(True)
+        self.botao_compartilhada.setToolTip("Mostrar (e ler no #x;y) a coordenada no sistema compartilhado, o da "
+                                            "arquitetura; desligado: a coordenada do modelo")
+        self.botao_compartilhada.toggled.connect(lambda *_: self._referencial_nas_plantas())
+        barra.addPermanentWidget(self.botao_compartilhada)
         self.unidades = QLabel("Unidades: tf · m · cm")
         self.unidades.setObjectName("unidades")
         barra.addPermanentWidget(self.unidades)
@@ -1115,6 +1126,70 @@ class JanelaPrincipal(QMainWindow):
         if self.abrir_janela_capturas(janela):
             self.definir_capturas(janela.ligadas(), janela.raio_px())
 
+    # --- J.19c: Transformação global (origem compartilhada) -----------------------------------------
+    def referencial(self):
+        from estructo.geometria.coordenadas import Referencial, do_projeto
+        return do_projeto(self.projeto) if self.projeto is not None else Referencial()
+
+    def _referencial_na_planta(self, planta) -> None:
+        novo = (self.referencial(), hasattr(self, "botao_compartilhada") and self.botao_compartilhada.isChecked())
+        if (getattr(planta, "referencial", None), getattr(planta, "coordenadas_compartilhadas", None)) == novo:
+            return          # nada mudou: qualquer alteração das configurações chega aqui, até no meio de um rebuild
+        planta.referencial, planta.coordenadas_compartilhadas = novo
+        if getattr(planta, "ponto_cursor", None) is not None:
+            planta._atualizar_marcador()
+
+    def _referencial_nas_plantas(self) -> None:
+        for planta in self._plantas():
+            self._referencial_na_planta(planta)
+
+    def abrir_janela_transformacao(self, janela) -> int:
+        """Gancho dos testes: mostra a caixa e devolve o resultado (0 cancelar, 1 OK, 2 ponto conhecido)."""
+        return int(janela.exec())
+
+    def transformacao_global(self) -> bool:
+        """J.19c (pedido de 11/11/2026 20h52): origem compartilhada do projeto, para o IFC e o DXF caírem na origem
+        da arquitetura. "Ponto conhecido…" pede o clique na planta e depois as coordenadas dele."""
+        from estructo_ui.janelas.transformacao_global import PEDIR_PONTO, JanelaTransformacaoGlobal
+        if self.projeto is None:
+            return False
+        janela = JanelaTransformacaoGlobal(self.referencial(), None, self)
+        resultado = self.abrir_janela_transformacao(janela)
+        if resultado == PEDIR_PONTO:
+            planta = self._planta_de_trabalho()
+            if planta is None:
+                self.statusBar().showMessage("Abra o modelador na planta para clicar o ponto conhecido", 5000)
+                return False
+            planta.iniciar_ponto_da_origem()
+            return True
+        if resultado:
+            return self.definir_origem_compartilhada(janela.referencial())
+        return False
+
+    def _origem_pelo_ponto(self, ponto) -> bool:
+        from estructo_ui.janelas.transformacao_global import JanelaTransformacaoGlobal
+        janela = JanelaTransformacaoGlobal(self.referencial(), ponto, self)
+        if self.abrir_janela_transformacao(janela) == 1:
+            return self.definir_origem_compartilhada(janela.referencial())
+        return False
+
+    def definir_origem_compartilhada(self, ref) -> bool:
+        """Grava X, Y e rotação no projeto (Ctrl+Z das configurações, como os Dados do projeto)."""
+        import math
+        if self.projeto is None or not all(math.isfinite(v) for v in (ref.x0, ref.y0, ref.rotacao)):
+            return False
+        pilha = self.pilha_configuracoes
+        pilha.beginMacro("Transformação global")
+        pilha.push(Avisar(ao_desfazer=self._referencial_nas_plantas))
+        for nome, valor in (("origem_x", ref.x0), ("origem_y", ref.y0), ("rotacao_origem", ref.rotacao)):
+            pilha.push(AlterarValor(f"Alterar {nome}", f"projeto:{nome}", lambda n=nome: getattr(self.projeto, n),
+                                    lambda v, n=nome: setattr(self.projeto, n, v), float(valor)))
+        pilha.push(Avisar(ao_refazer=self._referencial_nas_plantas))
+        pilha.endMacro()
+        self.projeto.registrar_alteracao()
+        self.statusBar().showMessage("Origem compartilhada gravada", 4000)
+        return True
+
     def _snaps_nas_plantas(self) -> None:
         for planta in self._plantas():
             planta.raio_snap_px = self.raio_de_captura()
@@ -1129,6 +1204,8 @@ class JanelaPrincipal(QMainWindow):
             planta.definir_estado_plotagem(self.estado_plotagem)
         QTimer.singleShot(0, self._atualizar_marcadores)   # J.6: o 3D do mesmo arranjo nasce logo depois da planta
         planta.raio_snap_px = self.raio_de_captura()
+        self._referencial_na_planta(planta)                 # J.19c
+        planta.origemEscolhida.connect(lambda x, y: self._origem_pelo_ponto((x, y)))
         planta.definir_snaps(self._snaps_das_capturas())
         planta.cursorMudou.connect(lambda texto: self.coordenadas.setText(texto or "X = —   Y = —   Z = —"))
         planta.snapsMudaram.connect(lambda ligados: self.capturas["Ortogonal"].setChecked("Ortogonal" in ligados))
@@ -4700,6 +4777,7 @@ class JanelaPrincipal(QMainWindow):
             r.definir_acao(chave, lambda t=tipo: self.alternar_filtro_rapido(t))
         self._marcar_filtros_rapidos()
         r.definir_acao("modelo.capturas", lambda: self._mostrar_menu(self.menu_capturas, "modelo.capturas"))
+        r.definir_acao("modelo.transformacao_global", self.transformacao_global)   # J.19c
         r.definir_acao("modelagem.consistencia", self.consistencia_da_planta)
         # J.6 (5.1, MOD-04): marcadores clicáveis das ocorrências da consistência, ligados por padrão
         r.definir_acao("modelagem.marcadores", lambda: self.mostrar_marcadores(not self.marcadores_visiveis))

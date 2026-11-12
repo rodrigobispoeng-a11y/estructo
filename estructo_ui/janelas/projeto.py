@@ -29,8 +29,10 @@ DESCRICAO_PROJETO = DescricaoObjeto("Projeto", "edificio", (
                 opcoes=tuple((n, n) for n in PERFIS_NORMA)),
     Propriedade("norte", "Norte (a partir de Y, horário)", "Referencial", NUMERO, grandeza="angulo",
                 minimo=-6.2832, maximo=6.2832, casas=1),
-    Propriedade("origem_x", "Origem X (na obra)", "Referencial", NUMERO, grandeza="comprimento", casas=3),
-    Propriedade("origem_y", "Origem Y (na obra)", "Referencial", NUMERO, grandeza="comprimento", casas=3),
+    Propriedade("origem_x", "Origem compartilhada X", "Referencial", NUMERO, grandeza="comprimento", casas=3),
+    Propriedade("origem_y", "Origem compartilhada Y", "Referencial", NUMERO, grandeza="comprimento", casas=3),
+    Propriedade("rotacao_origem", "Rotação do X interno (anti-horário)", "Referencial", NUMERO, grandeza="angulo",
+                minimo=-6.2832, maximo=6.2832, casas=3),
     Propriedade("cota_referencia", "Cota do nível 0,00", "Referencial", NUMERO, grandeza="comprimento", casas=3),
     Propriedade("referencial_altimetrico", "Referencial altimétrico", "Referencial", TEXTO, obrigatorio=False),
 ))
@@ -38,7 +40,7 @@ DESCRICAO_PROJETO = DescricaoObjeto("Projeto", "edificio", (
 MAPA_PROJETO = {
     "obra": "obra.nome", "cliente": "obra.cliente", "autores": "obra.autores", "cidade": "obra.cidade",
     "uf": "obra.uf", "endereco": "obra.endereco", "perfil_unidades": "perfil_unidades", "norma": "norma",
-    "norte": "norte", "origem_x": "origem_x", "origem_y": "origem_y", "cota_referencia": "cota_referencia",
+    "norte": "norte", "origem_x": "origem_x", "origem_y": "origem_y", "rotacao_origem": "rotacao_origem", "cota_referencia": "cota_referencia",
     "referencial_altimetrico": "referencial_altimetrico",
 }
 

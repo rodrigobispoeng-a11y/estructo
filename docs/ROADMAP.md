@@ -255,9 +255,12 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
     com a caixa de configuração
   - [x] J.19b Pedidos de 11/11/2026 20h52: Copiar planta sem pilares (o pilar continua pelo nasce/morre); botão de
     acesso rápido "Só cargas" no grupo Elementos
-  - [ ] J.19c Transformação global (pedido de 11/11/2026 20h52): origem interna e origem compartilhada (X, Y,
-    rotação) para importar e exportar IFC/DXF na coordenada da arquitetura; nível pelo absoluto do editor do edifício.
-    Aguarda a escolha da estratégia pelo Eng. Rodrigo
+  - [x] J.19c Transformação global (pedido de 11/11/2026 20h52, decisão das 20h58): coordenada interna e origem
+    compartilhada (X, Y e rotação no Projeto); janela com X/Y/rotação, Zerar e "Ponto conhecido…" (clique na planta e
+    coordenadas na arquitetura); barra de estado na coordenada interna ou na compartilhada (#x;y também). Nível pelo
+    absoluto do editor do edifício. A importação/exportação IFC e DXF (N.6, G.13) usará `coordenadas.Referencial` (D-79)
+  - [ ] J.19d Mover/girar o modelo inteiro (todos os pavimentos, pilares, eixos e anotações) por comando de domínio
+    com desfazer, para trazer um modelo lançado fora do lugar até a referência (complemento do J.19c)
   - [ ] J.20 Detalhes típicos (pedido de 11/11/2026 20h22): botão no modo plotagem para inserir detalhes típicos de
     uma biblioteca em categorias próprias; detalhes criados com as ferramentas do Estructo (cotas, textos e títulos
     acompanham a escala) e cadastro pela importação de DXF

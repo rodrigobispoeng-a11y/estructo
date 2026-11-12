@@ -36,6 +36,7 @@ from estructo.geometria.solidos import contorno_do_pilar, retangulo_pilar
 from estructo.estilo_planta import EstiloPlanta
 from estructo.modelo.elementos import ALTURA_ESCALA_MM, ALTURA_TITULO_MM, DESENHOS_COM_GRIP
 from estructo.modelo.elementos import fonte_na_tela
+from estructo.geometria.coordenadas import Referencial
 from estructo_ui.tema import CORES, TIPOGRAFIA
 
 # J.3g: comandos de desenho temporário (aba Desenho); entre eles as linhas de construção continuam
@@ -555,6 +556,7 @@ class VistaPlanta(QWidget):
     verticeMovido = Signal(str, int, object)  # grip no vértice (09/11/2026): ID do pilar/viga, índice e ponto novo (m)
     rotuloMovido = Signal(str, object)        # grip do título: ID da viga e o deslocamento novo (m) ou None (automático)
     pontoClicado = Signal(float, float)       # ponto (m) depois dos snaps, para os comandos de lançamento (J.2)
+    origemEscolhida = Signal(float, float)    # J.19c: o ponto conhecido (interno) da Transformação global
     elementoLancado = Signal(str, object)     # J.2: "Pilar" com [ponto] ou "Viga" com os pontos do eixo (m)
     teclaLancamento = Signal(str)             # J.2: F2 (ponto de inserção ou alinhamento) e F4 (gira o pilar 90°)
     encontroClicado = Signal(object, str, str)   # J.2c: (ponto, id_a, id_b) do encontro de vigas escolhido
@@ -2816,6 +2818,33 @@ class VistaPlanta(QWidget):
         return None
 
     filtro_tipos: frozenset | None = None   # tipos do modelo que o filtro de seleção deixa escolher (None: todos)
+    referencial: Referencial = Referencial()   # J.19c: origem compartilhada do projeto
+    coordenadas_compartilhadas: bool = False   # J.19c: a barra de estado mostra (e #x;y lê) a compartilhada
+
+    def iniciar_ponto_da_origem(self) -> None:
+        """J.19c: Transformação global › Ponto conhecido: o próximo clique (com as capturas) é o ponto cujas
+        coordenadas no sistema compartilhado o usuário vai digitar."""
+        self.ativar_selecionar()
+        self.comando = "origem"
+        self._atualizar_selecionar()
+        self.cursorMudou.emit("Origem compartilhada: clique o ponto conhecido (ex.: o cruzamento dos eixos A e 1)")
+
+    def _entrada_no_modelo(self, entrada, base):
+        """J.19c (revisor): com a barra na compartilhada, o valor digitado está no sistema da arquitetura. As
+        coordenadas absolutas (#x;y, e x;y sem ponto base) passam pela `interna`; os deslocamentos (@dx;dy, x;y a partir
+        da base) giram de −θ; o ângulo polar perde θ. A distância pura não muda."""
+        if not self.coordenadas_compartilhadas or self.referencial.identidade:
+            return entrada
+        tipo, valor = entrada
+        r = self.referencial
+        if tipo == "absoluto" or (tipo == "coordenada" and base is None):
+            return tipo, r.interna(valor)
+        if tipo in ("relativo", "coordenada"):
+            c, s_ = math.cos(r.rotacao), math.sin(r.rotacao)
+            return tipo, (c * valor[0] + s_ * valor[1], -s_ * valor[0] + c * valor[1])
+        if tipo == "polar":
+            return tipo, (valor[0], valor[1] - r.rotacao)
+        return entrada
 
     def passa_no_filtro(self, ident: str) -> bool:
         if self.filtro_tipos is None:
@@ -3333,7 +3362,11 @@ class VistaPlanta(QWidget):
             self.elastico.setVisible(False)
             return
         x, y = self.ponto_cursor
+        if self.coordenadas_compartilhadas:              # J.19c: a coordenada no sistema compartilhado
+            x, y = self.referencial.compartilhada((x, y))
         texto = f"X = {self._formatar_coordenada(x)}   Y = {self._formatar_coordenada(y)} {unidade}"
+        if self.coordenadas_compartilhadas:
+            texto += " (compartilhada)"
         if self.ultimo_snap is not None:
             texto += f"   • {self.ultimo_snap.tipo}"
         ref = self.ponto_de_referencia()
@@ -3489,6 +3522,10 @@ class VistaPlanta(QWidget):
             self.auxiliar, self.pontos_auxiliares = None, []
             ponto = ((a[0] + ponto[0]) / 2, (a[1] + ponto[1]) / 2)
         self.referencia = None                          # a referência vale para um ponto só
+        if self.comando == "origem":                    # J.19c: o ponto conhecido; o comando termina aqui
+            self.ativar_selecionar()
+            self.origemEscolhida.emit(float(ponto[0]), float(ponto[1]))
+            return
         self.pontoClicado.emit(*ponto)
         if self.comando == "apoio":
             encontro = self.encontro_em(ponto)
@@ -3739,7 +3776,8 @@ class VistaPlanta(QWidget):
             self.ponto_escolhido(ponto)
             return True
         try:
-            ponto = sn.ponto_digitado(entrada, self.ponto_de_referencia(), self.ponto_cursor)
+            base = self.ponto_de_referencia()
+            ponto = sn.ponto_digitado(self._entrada_no_modelo(entrada, base), base, self.ponto_cursor)
         except ValueError:
             return False
         self.ponto_cursor, self.ultimo_snap = ponto, None
@@ -3757,7 +3795,8 @@ class VistaPlanta(QWidget):
         tipo, valor = entrada
         entrada = (tipo, (m(valor[0]), m(valor[1]) if tipo != "polar" else valor[1]))
         try:
-            return sn.ponto_digitado(entrada, self.ponto_de_referencia(), self.ponto_cursor)
+            base = self.ponto_de_referencia()
+            return sn.ponto_digitado(self._entrada_no_modelo(entrada, base), base, self.ponto_cursor)
         except ValueError:
             return None
 
@@ -3791,7 +3830,7 @@ class VistaPlanta(QWidget):
             entrada = (tipo, (m(valor[0]), valor[1]))
         try:
             base = tuple(self.referencia) if self.referencia is not None else tuple(vertices[k])
-            ponto = sn.ponto_digitado(entrada, base, self.ponto_cursor)
+            ponto = sn.ponto_digitado(self._entrada_no_modelo(entrada, base), base, self.ponto_cursor)
         except ValueError:
             return False
         self.concluir_grip_pendente(ponto)

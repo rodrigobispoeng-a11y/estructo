@@ -13,6 +13,9 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | PySide6-Essentials (e shiboken6) | 6.12.0 | LGPL-3.0 (também GPL-2/3 ou comercial) | Sim (LGPL, ligação dinâmica) | Em uso | Interface (ADR-0002) |
 | pytest | 9.2.0 | MIT | Sim | Em uso (só desenvolvimento) | Testes |
 | pytest-qt | 4.5.0 | MIT | Sim | Em uso (só desenvolvimento) | Testes de tela |
+| PyNiteFEA | 3.2.1 | MIT | Sim | Em uso (só desenvolvimento) | Segundo cálculo do solver nos testes CT-03/CT-04 (ADR-0009) |
+| matplotlib | 3.11.2 | Licença da Matplotlib (estilo PSF, permissiva); traz FreeType (FTL ou GPL-2, usada pela FTL) | Sim (só desenvolvimento, dependência do PyNite) | Em uso (só desenvolvimento) | Nenhum uso direto |
+| prettytable | 3.18.0 | BSD-3-Clause | Sim | Em uso (só desenvolvimento, dependência do PyNite) | Nenhum uso direto |
 | numpy | 2.5.3 | BSD-3-Clause | Sim | `requirements.txt` (malhas do renderer, ADR-0005) | Cálculo, malhas do ensaio |
 | scipy | 1.18.1 | BSD-3-Clause; a wheel `win_amd64` traz OpenBLAS (BSD-3), LAPACK (BSD-3-Open-MPI) e o runtime do GCC (GPL-3 com a GCC Runtime Library Exception 3.1); a de Linux traz ainda libquadmath (LGPL-2.1, ligação dinâmica) | Sim | `requirements.txt` (ADR-0009 aprovado em 12/11/2026) | Solver linear (G04): Cholesky em banda, SuperLU |
 | ezdxf (com pyparsing, fonttools, typing_extensions) | 1.4.5 | MIT (pyparsing MIT, fonttools MIT, typing_extensions PSF) | Sim | `requirements.txt` (J.20b, 12/11/2026) | Importação de DXF dos detalhes típicos; depois DXF de saída |

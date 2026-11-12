@@ -11,7 +11,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
-## D-133 — Flecha das lajes: método (aberta, 12/11/2026, L.6)
+## D-133 — Flecha das lajes: método (decidida, 12/11/2026, L.6)
 
 - Data: 12/11/2026. Item: L.6 (PLANEJAMENTO 11.6).
 - Pergunta: como calcular a flecha com fissuração. O TQS usa a grelha não linear; a alternativa simples é a rigidez
@@ -19,7 +19,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   coeficiente da norma.
 - Proposta: começar com a rigidez equivalente por faixa sobre a grelha linear e marcar o resultado como simplificado;
   a grelha não linear entra depois do G04, como capacidade própria, e só ela se compara com a do TQS.
-- Estado: aberta.
+- Estado: decidida em 12/11/2026 (00h51): o Eng. Rodrigo aceitou a proposta.
 
 ## D-132 — Padrão de armação de lajes do escritório (aberta, 12/11/2026, L.1)
 
@@ -31,22 +31,22 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Hipótese até a resposta: seguir os DXFs de lajes do TQS (`PADRAO-DESENHO-ARMACAO.md`, seção 6).
 - Estado: aberta.
 
-## D-131 — Fonte dos esforços das lajes (aberta, 12/11/2026, L.3)
+## D-131 — Fonte dos esforços das lajes (decidida, 12/11/2026, L.3)
 
 - Data: 12/11/2026. Item: L.3.
 - Proposta: grelha do pavimento (K.3) como padrão, como no TQS; tabelas de lajes isoladas (Czerny, Bares) só como
   oráculo e pré-dimensionamento; antes do solver próprio, esforços importados da listagem da grelha do TQS (o CalcPunc
   já lê a `GREANA01.LST`), marcados como importados.
-- Estado: aberta.
+- Estado: decidida em 12/11/2026 (00h51): o Eng. Rodrigo aceitou a proposta.
 
-## D-130 — Ordem dos tipos e versão do detalhamento de lajes (aberta, 12/11/2026, L.0)
+## D-130 — Ordem dos tipos e versão do detalhamento de lajes (decidida, 12/11/2026, L.0)
 
 - Data: 12/11/2026. Item: L.0 (PLANEJAMENTO 11.6, gate G10L).
 - Proposta: maciça primeiro, no R2, com esforços importados do TQS (precisa do modelador de pavimento, G05A, e das peças
   da Fase P); depois lisa e cogumelo, nervurada e treliçada, no R4 com esforços próprios; protendida no G13 (R5).
 - Alternativa: deixar todas as lajes para depois do solver próprio (R4). O desenho e a edição atrasariam e a frente
   maior ficaria concentrada no fim.
-- Estado: aberta.
+- Estado: decidida em 12/11/2026 (00h51): o Eng. Rodrigo aceitou a proposta.
 
 ## D-97 — Critérios da grelha do TQS V22 (CRITGRE, LAJEPLAN, NERVURA) e o que muda no gerador (12/11/2026)
 

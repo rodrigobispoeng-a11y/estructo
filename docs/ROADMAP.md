@@ -372,8 +372,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
 ## Fase L — Lajes: dimensionamento e detalhamento (PLANEJAMENTO 11.6, gate G10L, pedido de 12/11/2026)
 Frente própria, a maior do detalhamento. Usa as peças da Fase P (núcleo 2D, ferro inteligente, faixas, 3D e DXF).
 Esforços importados do TQS antes do solver próprio (G04T); próprios depois do G07. Começa pela laje maciça.
-- [ ] L.0 [validação] Aceite do plano da 11.6 e respostas às dúvidas D-130 (ordem e versão), D-131 (fonte dos esforços),
-  D-132 (padrão de armação de lajes do escritório) e D-133 (flechas)
+- [x] L.0 [validação] Aceite do plano da 11.6 e respostas às dúvidas D-130 (ordem e versão), D-131 (fonte dos esforços),
+  D-132 (padrão de armação de lajes do escritório) e D-133 (flechas). VALIDADO por Eng. Rodrigo em 12/11/2026 (00h51): plano e propostas das D-130, D-131 e D-133 aceitos; D-132 aguarda as pranchas do escritório
 - [ ] L.1 Referência das lajes: critérios de lajes do TQS V22, DXFs de lajes do `REF-TQS\DXF EXEMPLOS` e pranchas do
   escritório resumidos em `docs/desenho/` (especificação, sem copiar arquivos); casos CT-25 descritos
 - [ ] L.2 Domínio de regiões e faixas (sem esforços): direção principal, regiões de positivo, faixas de negativo por

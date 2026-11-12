@@ -1,7 +1,8 @@
 """M.2b (ADR-0008, 2 e 3): a borda Qt do servidor MCP.
 
-- `Despachante`: passa uma função do thread do servidor para o thread da interface (sinal com
-  `BlockingQueuedConnection`) e espera o resultado; o modelo e o `Historico` continuam num thread só.
+- `Despachante`: passa uma função do thread do servidor para o thread da interface (sinal enfileirado e
+  `threading.Event`, com espera máxima e cancelamento) e espera o resultado; o modelo e o `Historico` continuam num
+  thread só.
 - `SessaoIA`: liga e desliga o servidor HTTP local (127.0.0.1, token), guarda a `Sessao` do domínio com o executor da
   janela (`executar_dominio_ia`, pelo `QUndoStack`, Ctrl+Z desfaz a ação da IA) e avisa a tela (`mudou`).
 - `PainelPropostasIA`: nível da sessão (escolha do engenheiro), lista das propostas, Aceitar e Recusar.
@@ -11,7 +12,7 @@ from __future__ import annotations
 
 import threading
 
-from PySide6.QtCore import QObject, Qt, QThread, Signal, Slot
+from PySide6.QtCore import QObject, Qt, Signal, Slot
 from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton,
                                QRadioButton, QToolButton, QVBoxLayout, QWidget)
 
@@ -33,7 +34,10 @@ class Despachante(QObject):
     def __init__(self, parent=None, espera: float = 60.0) -> None:
         super().__init__(parent)
         self.espera = espera
+        self._dono = threading.get_ident()      # criado no thread da interface
         self.fechado = False          # servidor desligando: pedidos pendentes não rodam mais
+        self._caixas: dict[int, dict] = {}
+        self._trava = threading.Lock()
         self._pedido.connect(self._rodar, Qt.ConnectionType.QueuedConnection)
 
     @Slot(object)
@@ -52,12 +56,33 @@ class Despachante(QObject):
             caixa["pronto"].set()
 
     def __call__(self, funcao):
-        if QThread.currentThread() is self.thread() or threading.get_ident() == threading.main_thread().ident:
+        if threading.get_ident() == self._dono:      # já no thread da interface (identidade do Python, não do Qt)
             return funcao()
         if self.fechado:
             raise ComandoRecusado("o servidor MCP está desligando; nada foi feito")
         caixa = {"funcao": funcao, "pronto": threading.Event(), "trava": threading.Lock(), "cancelado": False,
                  "rodando": False}
+        with self._trava:
+            self._caixas[id(caixa)] = caixa
+        try:
+            return self._esperar(caixa)
+        finally:
+            with self._trava:
+                self._caixas.pop(id(caixa), None)
+
+    def fechar(self) -> None:
+        """Antes de parar o servidor: o que ainda não começou é cancelado na hora (o thread do servidor sai da espera
+        e a interface não fica esperando por ele)."""
+        self.fechado = True
+        with self._trava:
+            caixas = list(self._caixas.values())
+        for caixa in caixas:
+            with caixa["trava"]:
+                if not caixa["rodando"]:
+                    caixa["cancelado"] = True
+                    caixa["pronto"].set()
+
+    def _esperar(self, caixa):
         self._pedido.emit(caixa)
         if not caixa["pronto"].wait(self.espera):
             with caixa["trava"]:
@@ -101,11 +126,15 @@ class SessaoIA(QObject):
         if self.sessao is None or self.sessao.projeto is not projeto:
             self.sessao = Sessao(projeto, nivel=self.nivel, historico=self.janela.historico, cliente=CLIENTE_HTTP,
                                  executor=self._executor, desfazer_da_ia=False)
+        self.sessao.historico = self.janela.historico      # a janela pode recriar o histórico do mesmo projeto
         return self.sessao
 
     def _no_projeto(self, funcao):
         """Executada no thread da interface pelo despachante: confere o projeto e avisa a tela."""
         def rodar():
+            from PySide6.QtWidgets import QApplication
+            if QApplication.activeModalWidget() is not None:
+                raise ComandoRecusado("há uma janela de diálogo aberta no Estructo; tente depois de fechá-la")
             self._sessao_do_projeto()
             try:
                 return funcao()
@@ -129,7 +158,7 @@ class SessaoIA(QObject):
         return self.http.url
 
     def desligar(self) -> None:
-        self.despachar.fechado = True     # antes de esperar o thread: pedido pendente não roda e não trava
+        self.despachar.fechar()           # antes de esperar o thread: pedido pendente não roda e não trava
         if self.http is not None:
             self.http.parar()
         self.http = None

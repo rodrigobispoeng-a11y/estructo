@@ -20,6 +20,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   e 56 ms por proposta, dentro dos 100 ms do ADR; medir de novo no Predator.
 - Testes: `tests/test_mcp_m2b.py` (5), com o cliente MCP num thread por HTTP: proposta, aceite no painel e Ctrl+Z,
   recusa, Execução direta, nível Leitura, token errado, arquivo de conexão. Captura `docs/capturas/M2b-propostas-ia.png`.
+- Revisor: reprovado na 1.ª rodada (desligar com pedido na fila travava a tela 10 s). Corrigido: o despachante cancela
+  na hora o que ainda não começou; pedido com diálogo modal aberto é recusado; o arquivo de conexão só é apagado por
+  quem o gravou; troca de projeto descarta as propostas. Testes novos para isso e para Host/Origin de fora (421/403).
 - Pendências: M.2b2 (prévia fantasma e realce; Arquivo › Opções › IA) e M.2c.
 
 ## 12/11/2026 — M.2a, servidor MCP sem tela (ADR-0008)

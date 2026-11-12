@@ -5087,6 +5087,9 @@ class JanelaPrincipal(QMainWindow):
         self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
         self.projeto, self.caminho_projeto = projeto, caminho
         self.historico = Historico(projeto) if projeto is not None else None   # comandos de domínio (H.2)
+        if getattr(self, "sessao_ia", None) is not None:     # M.2b: propostas eram do projeto anterior
+            self.sessao_ia.sessao = None
+            self.sessao_ia.mudou.emit()
         if shiboken6.isValid(self.vista_principal):
             self.vista_principal.definir_modelo(None)    # I.3: limpar as pilhas não remonta o edifício anterior
         self._limpar_pilhas()

@@ -12,36 +12,36 @@ import stat
 import threading
 
 import pytest
-from PySide6.QtCore import QThread
 
 from tests.test_cortes_edicao import _janela
 
 CAIXA = {"largura": 2.0, "profundidade": 1.0, "altura": 1.0}
 
 
-def _em_thread(qtbot, url, token, chamadas):
-    """Chama as ferramentas num thread de fundo (o laço de eventos do Qt segue rodando no principal)."""
+async def _chamar(url, token, chamadas):
     from mcp.client import Client
     from mcp.client.streamable_http import streamable_http_client
     from mcp.shared._httpx_utils import create_mcp_http_client
-    saida = {}
+    cliente = create_mcp_http_client(headers={"Authorization": f"Bearer {token}"})
+    async with Client(streamable_http_client(url, http_client=cliente)) as c:
+        res = []
+        for nome, args in chamadas:
+            r = await c.call_tool(nome, args)
+            texto = r.content[0].text if r.content else ""
+            try:
+                res.append((json.loads(texto), r.is_error))
+            except json.JSONDecodeError:
+                res.append((texto, r.is_error))
+        return res
 
-    async def principal():
-        cliente = create_mcp_http_client(headers={"Authorization": f"Bearer {token}"})
-        async with Client(streamable_http_client(url, http_client=cliente)) as c:
-            res = []
-            for nome, args in chamadas:
-                r = await c.call_tool(nome, args)
-                texto = r.content[0].text if r.content else ""
-                try:
-                    res.append((json.loads(texto), r.is_error))
-                except json.JSONDecodeError:
-                    res.append((texto, r.is_error))
-            return res
+
+def _em_thread(qtbot, url, token, chamadas):
+    """Chama as ferramentas num thread de fundo (o laço de eventos do Qt segue rodando no principal)."""
+    saida = {}
 
     def rodar():
         try:
-            saida["r"] = asyncio.run(principal())
+            saida["r"] = asyncio.run(_chamar(url, token, chamadas))
         except BaseException as erro:  # noqa: BLE001
             saida["erro"] = erro
 
@@ -79,7 +79,6 @@ def test_despachante_roda_no_thread_da_interface(qtbot):
     qtbot.waitUntil(lambda: "rodou" in visto, timeout=20000)
     t.join()
     assert visto["rodou"] == threading.main_thread().ident != visto["pediu"]
-    assert d.thread() is QThread.currentThread() or d.thread() == QThread.currentThread()
     with pytest.raises(ValueError):
         d(lambda: (_ for _ in ()).throw(ValueError("x")))
     # interface ocupada: o pedido é cancelado antes de rodar e volta como recusa
@@ -158,3 +157,77 @@ def test_desligado_por_padrao_e_arquivo_de_conexao(qtbot, tmp_path):
         assert stat.S_IMODE(arq.stat().st_mode) == 0o600
     janela.sessao_ia.desligar()
     assert not arq.exists() and janela.botao_ia.text() == "IA: desligada"
+
+
+def test_desligar_com_pedido_pendente_nao_trava(qtbot, ligado):
+    """O pedido da IA está na fila do Qt e a interface desliga o servidor sem processar eventos: o pedido é cancelado,
+    o modelo não muda, o cliente recebe a recusa e o desligar não espera o tempo do join (10 s)."""
+    import time
+    janela, _ed, tipo, url = ligado
+    janela.sessao_ia.trocar_nivel("Execução")
+    token = janela.sessao_ia.http.token
+    saida = {}
+
+    def cliente():
+        try:
+            saida["r"] = asyncio.run(_chamar(url, token, [_criar(tipo)]))
+        except BaseException as erro:  # noqa: BLE001
+            saida["erro"] = erro
+
+    t = threading.Thread(target=cliente, daemon=True)
+    t.start()
+    limite = time.monotonic() + 10
+    while not janela.sessao_ia.despachar._caixas and time.monotonic() < limite:
+        time.sleep(0.01)                            # sem processar eventos: o pedido fica na fila
+    assert janela.sessao_ia.despachar._caixas
+    t0 = time.monotonic()
+    janela.sessao_ia.desligar()
+    assert time.monotonic() - t0 < 3.0
+    qtbot.wait(50)
+    t.join(10)
+    assert tipo.volumetria == []
+    if "r" in saida:
+        (msg, erro), = saida["r"]
+        assert erro and "nada foi feito" in msg
+
+
+def test_troca_de_projeto_descarta_propostas(qtbot, ligado):
+    from estructo.modelo import Obra, Projeto
+    janela, _ed, tipo, url = ligado
+    _em_thread(qtbot, url, janela.sessao_ia.http.token, [_criar(tipo)])
+    assert len(janela.sessao_ia.propostas()) == 1
+    janela.definir_projeto(Projeto(obra=Obra("Y", autores=["A"])))
+    assert janela.sessao_ia.propostas() == [] and janela.botao_ia.text() == "IA: Proposta"
+
+
+def test_host_e_origin_de_fora_recusados(ligado):
+    import http.client
+    import urllib.parse
+    janela, _ed, _tipo, url = ligado
+    u = urllib.parse.urlparse(url)
+    token = janela.sessao_ia.http.token
+    corpo = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"})
+
+    def post(cabecalhos):
+        c = http.client.HTTPConnection(u.hostname, u.port, timeout=10)
+        c.request("POST", u.path, corpo, {"Content-Type": "application/json",
+                                          "Accept": "application/json, text/event-stream", **cabecalhos})
+        return c.getresponse().status
+
+    assert post({"Authorization": "Bearer x"}) == 401
+    assert post({"Authorization": f"Bearer {token}", "Host": "evil.com"}) == 421
+    assert post({"Authorization": f"Bearer {token}", "Origin": "http://evil.com"}) == 403
+
+
+def test_dialogo_modal_aberto_recusa(qtbot, ligado):
+    from PySide6.QtWidgets import QDialog
+    janela, _ed, tipo, url = ligado
+    dialogo = QDialog(janela)
+    dialogo.setModal(True)
+    dialogo.show()
+    qtbot.waitUntil(lambda: dialogo.isVisible())
+    try:
+        (msg, erro), = _em_thread(qtbot, url, janela.sessao_ia.http.token, [_criar(tipo)])
+    finally:
+        dialogo.close()
+    assert erro and "diálogo" in msg and janela.sessao_ia.propostas() == []

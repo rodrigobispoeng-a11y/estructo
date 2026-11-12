@@ -109,12 +109,20 @@ class ServidorHTTPLocal:
         pasta.mkdir(parents=True, exist_ok=True)
         destino = pasta / NOME_ARQUIVO_CONEXAO
         fd = os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        if hasattr(os, "fchmod"):                    # arquivo que já existia mantém a permissão antiga sem isto
+            os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump({"url": self.url, "token": self.token, "pid": os.getpid()}, f)
         self._arquivo = destino
         return destino
 
     def apagar_conexao(self) -> None:
+        """Apaga o arquivo só se ainda for desta instância (outro Estructo aberto pode ter gravado o dele por cima)."""
         if self._arquivo is not None:
-            self._arquivo.unlink(missing_ok=True)
+            try:
+                dados = json.loads(self._arquivo.read_text(encoding="utf-8"))
+                if dados.get("token") == self.token:
+                    self._arquivo.unlink(missing_ok=True)
+            except (OSError, ValueError):
+                pass
             self._arquivo = None

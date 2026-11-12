@@ -111,15 +111,21 @@ def criar_servidor(sessao: Sessao, permitir_salvar_como: bool = False, despachar
                           annotations=_anotacoes(entrada))
 
     async def nivel_da_sessao() -> dict:
-        return await _no_dono(despachar, lambda: {"nivel": sessao.nivel, "cliente": sessao.cliente,
-                                                  "revisao": sessao.projeto.revisao})
+        try:
+            return await _no_dono(despachar, lambda: {"nivel": sessao.nivel, "cliente": sessao.cliente,
+                                                      "revisao": sessao.projeto.revisao})
+        except ComandoRecusado as recusa:
+            raise ToolError(str(recusa)) from recusa
 
     servidor.add_tool(nivel_da_sessao, name="nivel_da_sessao",
                       description="Nível de permissão da sessão (Leitura, Proposta ou Execução) e revisão do projeto.",
                       annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False))
 
     async def listar_propostas() -> dict:
-        return {"itens": await _no_dono(despachar, sessao.listar_propostas)}
+        try:
+            return {"itens": await _no_dono(despachar, lambda: sessao.listar_propostas())}
+        except ComandoRecusado as recusa:
+            raise ToolError(str(recusa)) from recusa
 
     servidor.add_tool(listar_propostas, name="listar_propostas",
                       description="Propostas da IA que aguardam o aceite do engenheiro.",
@@ -127,7 +133,7 @@ def criar_servidor(sessao: Sessao, permitir_salvar_como: bool = False, despachar
 
     async def desfazer() -> dict:
         try:
-            return await _no_dono(despachar, sessao.desfazer)
+            return await _no_dono(despachar, lambda: sessao.desfazer())
         except ComandoRecusado as recusa:
             raise ToolError(str(recusa)) from recusa
 

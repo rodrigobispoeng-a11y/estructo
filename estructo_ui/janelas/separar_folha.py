@@ -3,7 +3,7 @@
 (duplo clique no nome) e desmarcar os que não entram. Só os marcados vão para a biblioteca."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QLocale, Qt
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGraphicsScene, QGraphicsView,
                                QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QVBoxLayout)
@@ -28,6 +28,7 @@ class JanelaSepararFolha(QDialog):
         self.folga.setDecimals(2)
         self.folga.setSingleStep(0.1)
         self.folga.setSuffix(" m")
+        self.folga.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))   # vírgula decimal
         self.folga.setValue(sf.FOLGA_PADRAO)
         self.folga.setToolTip("Distância (m do objeto) que separa dois detalhes da folha; menor que ela, ficam juntos")
         self.folga.valueChanged.connect(lambda _v: self.separar())
@@ -68,7 +69,8 @@ class JanelaSepararFolha(QDialog):
             self.lista.addItem(item)
         self.lista.blockSignals(False)
         self.lista.setCurrentRow(0 if self.grupos else -1)
-        self.resumo.setText(f"{len(self.grupos)} detalhe(s) na folha com a folga de {self.folga.value():.2f} m")
+        folga = f"{self.folga.value():.2f}".replace(".", ",")
+        self.resumo.setText(f"{len(self.grupos)} detalhe(s) na folha com a folga de {folga} m")
         self._mostrar()
 
     def _mostrar(self) -> None:

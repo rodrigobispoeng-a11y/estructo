@@ -15,6 +15,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   A prévia da biblioteca virou a função `desenhar_previa`, usada pelas duas janelas.
 - Testes: `test_separar_folha.py` (três grupos com oráculo de posição e nome, folga menor e maior, níveis; tela com
   um DXF em cm, folga, renomear, nome repetido e desmarcar). Captura: `docs/capturas/P2d-separar-folha.png`.
+- Revisão aprovada; corrigido: folga com vírgula decimal. Para a lista: o nome trocado na janela se perde quando a
+  folga muda; a caixa de texto é só o ponto de inserção (D-138); testes dos caminhos de falha da gravação.
 - P.2 concluído (P.2a–P.2d). Próximo: P.3 (ferro inteligente).
 
 ## 12/11/2026 — P.2c Redefinir os detalhes já inseridos

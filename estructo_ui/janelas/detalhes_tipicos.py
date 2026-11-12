@@ -4,6 +4,7 @@ inserir na planta. Cada mudança grava a biblioteca na hora (estructo.desenho.de
 from __future__ import annotations
 
 import math
+from collections import Counter
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -114,6 +115,12 @@ class JanelaDetalhesTipicos(QDialog):
         self.botao_importar = QPushButton("Importar DXF…")
         self.botao_importar.setObjectName("importarDxfDetalhe")
         self.botao_importar.clicked.connect(self.importar_dxf)
+        self.botao_pasta = QPushButton("Importar pasta…")
+        self.botao_pasta.setObjectName("importarPastaDetalhes")
+        self.botao_pasta.setToolTip("Cada DXF da pasta vira um detalhe; cada subpasta, uma categoria. Usa a escala e a "
+                                    "unidade escolhidas abaixo; arquivos repetidos ficam de fora")
+        self.botao_pasta.clicked.connect(self.importar_pasta)
+        self.ultimo_relatorio: list = []
         self.botao_selecao = QPushButton("Criar da seleção na planta")
         self.botao_selecao.setObjectName("detalheDaSelecao")
         self.botao_selecao.setToolTip("Textos, cotas, hachuras e notas selecionados e as linhas e formas de "
@@ -133,7 +140,7 @@ class JanelaDetalhesTipicos(QDialog):
         self.botao_inserir.clicked.connect(self.inserir)
         fechar = QPushButton("Fechar")
         fechar.clicked.connect(self.reject)
-        for b in (self.botao_importar, self.botao_selecao, self.botao_apagar):
+        for b in (self.botao_importar, self.botao_pasta, self.botao_selecao, self.botao_apagar):
             rodape.addWidget(b)
         rodape.addStretch(1)
         rodape.addWidget(self.botao_inserir)
@@ -153,6 +160,10 @@ class JanelaDetalhesTipicos(QDialog):
         caminho, _ = QFileDialog.getOpenFileName(self, "Importar detalhe de DXF", str(self.caminho.parent),
                                                  "Desenho DXF (*.dxf)")
         return caminho or None
+
+    def perguntar_pasta(self) -> str | None:
+        pasta = QFileDialog.getExistingDirectory(self, "Importar pasta de detalhes (DXF)", str(self.caminho.parent))
+        return pasta or None
 
     def confirmar(self, texto: str) -> bool:
         return QMessageBox.question(self, "Detalhes típicos", texto) == QMessageBox.StandardButton.Yes
@@ -341,6 +352,34 @@ class JanelaDetalhesTipicos(QDialog):
             self.mensagem.setText(f"DXF ilegível: {erro}")
             return False
         return self._cadastrar(detalhe, rel.resumo())
+
+    def importar_pasta(self) -> bool:
+        """J.20d: cadastra de uma vez uma pasta de DXFs (uma categoria por subpasta)."""
+        from estructo.desenho import importar_dxf_detalhe as imp
+        pasta = self.perguntar_pasta()
+        if not pasta:
+            return False
+        antes = list(self.biblioteca.detalhes), list(self.biblioteca.categorias)
+        linhas = imp.importar_pasta(pasta, self.biblioteca, self.escala.value(), self.unidade.currentData())
+        self.ultimo_relatorio = linhas
+        if not any(l.situacao == "importado" for l in linhas):
+            self.mensagem.setText("Nenhum DXF novo na pasta" if not linhas else
+                                  "Nada importado: " + "; ".join(f"{l.arquivo} ({l.situacao})" for l in linhas[:3]))
+            return False
+        if not self._gravar():
+            self.biblioteca.detalhes[:], self.biblioteca.categorias[:] = antes
+            return False
+        conta = Counter(l.situacao for l in linhas)
+        partes = [f"{conta['importado']} importados"] + [f"{conta[s]} {s}" for s in ("repetido", "já existe", "erro")
+                                                          if conta[s]]
+        fora = [f"{l.arquivo} ({l.situacao})" for l in linhas if l.situacao != "importado"]
+        texto = "Pasta: " + ", ".join(partes)
+        if fora:                                         # revisão do J.20d: dizer quais ficaram de fora
+            texto += ". Fora: " + "; ".join(fora[:5]) + (f" e mais {len(fora) - 5}" if len(fora) > 5 else "")
+        self.mensagem.setText(texto)
+        self.mensagem.setWordWrap(True)
+        self._listar_categorias()
+        return True
 
     def da_selecao(self) -> bool:
         cat = self.categoria_atual()

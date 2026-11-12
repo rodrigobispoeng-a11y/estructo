@@ -266,6 +266,8 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
   - [x] J.20 Detalhes típicos (pedido de 11/11/2026 20h22): botão no modo plotagem para inserir detalhes típicos de
     uma biblioteca em categorias próprias; detalhes criados com as ferramentas do Estructo (cotas, textos e títulos
     acompanham a escala) e cadastro pela importação de DXF
+  - [x] J.20d Importar uma pasta inteira de DXFs (categoria por subpasta, repetidos de fora), áreas cheias (SOLID)
+    e símbolos Ø, ° e ± nos textos, para a biblioteca de detalhes do escritório (pedido de 12/11/2026, D-93).
 
 ## Fase K — G05: modelo analítico, pórtico espacial e grelhas (sem esforços)
 Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G04) e da comparação com o TQS.

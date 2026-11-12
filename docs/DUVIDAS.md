@@ -8,6 +8,19 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-93 — Importar pasta de detalhes e áreas cheias do DXF (hipóteses adotadas, 12/11/2026, J.20d)
+
+- Importar pasta: cada DXF vira um detalhe com o nome do arquivo; a subpasta de 1º nível dá a categoria (sem o prefixo
+  DETALHES-/DET- nem número no fim, em caixa de frase); escala e unidade são as escolhidas na janela, iguais para
+  todos (corrigir detalhe a detalhe depois). Arquivo idêntico byte a byte a outro já lido fica de fora como repetido;
+  nome que já existe na categoria não é sobrescrito; DXF ilegível vira linha de erro e a leitura segue. DWG não é lido.
+- SOLID e TRACE entram como hachura sólida do contorno (cantos na ordem do AutoCAD, 3º e 4º trocados); área cheia sem
+  área (cantos alinhados) fica de fora e aparece no relatório, como a HATCH sem área.
+- Códigos de texto do CAD: %%c, %%d e %%p viram Ø, ° e ± (pelo texto puro do ezdxf).
+- Biblioteca do escritório (WSE_DET-TÍPICOS_V0): fica fora do repositório (material do escritório). Os DXFs do TQS não
+  têm $INSUNITS; foram lidos em cm e a 1:50 (as folhas inteiras da biblioteca medem A0 e A1 a 1:50 em cm). A escala de
+  confirmada pelo Eng. Rodrigo em 12/11/2026 00h (a maioria ou todos os detalhes estão em cm, configurados para 1:50 no TQS); os
+  textos de cerca de 1 mm (ARM-ARRIMO, ARM-PUNCAO) são do próprio desenho.
 ## D-92 — Vista analítica: eixos locais do pilar e o que ela mostra (hipóteses adotadas, 12/11/2026, K.5)
 
 - Data: 12/11/2026. Item: K.5. Código: `estructo/analitico/vista.py`, `estructo_ui/vista3d/analitico.py`.

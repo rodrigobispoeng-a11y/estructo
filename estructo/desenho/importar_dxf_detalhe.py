@@ -7,11 +7,17 @@ usuário, padrão cm, como os desenhos do TQS). O detalhe guarda metros do objet
 - altura de texto: h_mm de papel = h × u × 1000 / escala (texto de 5 cm num detalhe a 1:20 sai com 2,5 mm).
 
 Entram: LINE, LWPOLYLINE e POLYLINE (com os arcos dos bulges), CIRCLE, ARC, ELLIPSE e SPLINE (aproximadas por
-polilinha), TEXT e MTEXT, DIMENSION linear e alinhada, HATCH (contornos poligonais) e INSERT (bloco explodido). O resto
-é contado no relatório e fica de fora (hipótese D-89)."""
+polilinha), TEXT e MTEXT, DIMENSION linear e alinhada, HATCH (contornos poligonais), SOLID e TRACE (hachura sólida, J.20d) e INSERT
+(bloco explodido). Os códigos de texto do CAD (%%c, %%d, %%p) viram Ø, ° e ±. O resto é contado no relatório e fica de
+fora (hipótese D-89).
+
+J.20d: `importar_pasta` cadastra de uma vez uma pasta de DXFs (uma categoria por subpasta), como a biblioteca de
+detalhes do escritório, e devolve uma linha de relatório por arquivo."""
 from __future__ import annotations
 
 import math
+import hashlib
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -100,6 +106,11 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
             return False
         return True
 
+    def tem_area(pts) -> bool:
+        """Mesma regra do modelo para a hachura (elementos.validar_desenho), já em metros: 2·área > 1e-12 m²."""
+        dobro = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1]))
+        return abs(dobro) * u * u > 1e-12
+
     def wcs(e, p):
         q = e.ocs().to_wcs(p)
         return (float(q[0]), float(q[1]))
@@ -155,7 +166,7 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
             pts = [(p.x, p.y) for p in e.flattening(TOLERANCIA_CURVA_M / u)]     # o ezdxf já devolve no global
             poli(pts, bool(getattr(e, "closed", False)))
         elif t in ("TEXT", "MTEXT"):
-            texto = e.plain_text() if t == "MTEXT" else e.dxf.text
+            texto = e.plain_text()                       # TEXT: %%c, %%d e %%p viram Ø, ° e ± (J.20d)
             if not texto.strip():
                 continue
             altura = float(e.dxf.char_height if t == "MTEXT" else e.dxf.height)
@@ -205,7 +216,7 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
             if not no_plano(e):
                 continue
             solida = bool(e.dxf.solid_fill)
-            entrou = False
+            entrou = sem_area = False
             for caminho in e.paths:
                 vertices = None
                 if hasattr(caminho, "vertices"):         # polilinha: (x, y, bulge); com bulge é curva, fica de fora
@@ -213,7 +224,9 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
                         vertices = list(caminho.vertices)
                 elif caminho.edges and all(type(a).__name__ == "LineEdge" for a in caminho.edges):
                     vertices = [(a.start[0], a.start[1]) for a in caminho.edges]   # arestas retas
-                if vertices and len(vertices) >= 3:
+                if vertices and len(vertices) >= 3 and not tem_area([(v[0], v[1]) for v in vertices]):
+                    sem_area = True
+                elif vertices and len(vertices) >= 3:
                     brutos.append(("anot", DesenhoPlanta(tipo="Hachura",
                                                          pontos=[wcs(e, (v[0], v[1], 0.0)) for v in vertices],
                                                          padrao_hachura="Sólida" if solida else "Diagonal",
@@ -222,7 +235,23 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
             if entrou:
                 rel.importados["hachura"] += 1
             else:
-                rel.ignorados["HATCH (contorno curvo)"] += 1
+                rel.ignorados["HATCH (sem área)" if sem_area else "HATCH (contorno curvo)"] += 1
+        elif t in ("SOLID", "TRACE"):                    # J.20d: área cheia de 3 ou 4 cantos
+            if not no_plano(e):
+                continue
+            pts = []
+            for v in e.wcs_vertices(close=False):        # já na ordem do contorno (o DXF troca o 3º e o 4º canto)
+                q = (float(v[0]), float(v[1]))
+                if not pts or math.dist(q, pts[-1]) > 1e-12:
+                    pts.append(q)
+            if len(pts) > 1 and math.dist(pts[0], pts[-1]) <= 1e-12:
+                pts.pop()
+            if len(pts) >= 3 and tem_area(pts):
+                brutos.append(("anot", DesenhoPlanta(tipo="Hachura", pontos=pts, padrao_hachura="Sólida",
+                                                     opacidade=1.0)))
+                rel.importados["sólido"] += 1
+            else:
+                rel.ignorados[f"{t} (sem área)"] += 1
         else:
             rel.ignorados[t] += 1
     # canto de baixo à esquerda da geometria (as cotas e textos podem ficar fora, como no CAD); sem geometria, o das
@@ -258,3 +287,63 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
     if erros:
         raise ValueError("; ".join(erros))
     return detalhe, rel
+
+
+# --- J.20d: pasta inteira ----------------------------------------------------------------------------------------------
+
+@dataclass
+class LinhaRelatorio:
+    arquivo: str            # caminho relativo à pasta, com /
+    categoria: str
+    nome: str
+    situacao: str           # importado, repetido, já existe ou erro
+    resumo: str
+
+
+def categoria_da_pasta(nome: str) -> str:
+    """Nome da subpasta → categoria: sem o prefixo DETALHES-/DETALHE-/DET- nem número no fim, em caixa de frase
+    (DETALHES-LAJES → Lajes, DET-PISO_2 → Piso)."""
+    n = re.sub(r"^(detalhes?|det)[-_ ]+", "", nome.strip(), flags=re.IGNORECASE)
+    n = re.sub(r"[-_ ]*\d+$", "", n)
+    n = re.sub(r"[-_]+", " ", n).strip() or nome.strip()
+    return n[:1].upper() + n[1:].lower()
+
+
+def importar_pasta(pasta, biblioteca: dt.BibliotecaDetalhes, escala: int = dt.ESCALA_PADRAO,
+                   unidade: str | None = None, categorias: dict[str, str] | None = None) -> list[LinhaRelatorio]:
+    """Cadastra na `biblioteca` cada DXF de `pasta` (e subpastas). Categoria: a da subpasta de 1º nível
+    (`categorias` manda; senão `categoria_da_pasta`); arquivo solto na raiz vai para a categoria da própria pasta.
+    Nome do detalhe: o do arquivo sem extensão. Arquivo idêntico byte a byte a outro já lido nesta chamada fica de
+    fora (repetido); nome que já existe na categoria também; DXF ilegível vira linha de erro e a leitura segue."""
+    raiz = Path(pasta)
+    categorias = categorias or {}
+    vistos: dict[str, str] = {}
+    linhas: list[LinhaRelatorio] = []
+    arquivos = sorted((f for f in raiz.rglob("*") if f.is_file() and f.suffix.lower() == ".dxf"),
+                      key=lambda f: f.relative_to(raiz).as_posix())
+    for f in arquivos:
+        rel_txt = f.relative_to(raiz).as_posix()
+        partes = f.relative_to(raiz).parts
+        pasta_cat = partes[0] if len(partes) > 1 else raiz.name
+        cat = categorias.get(pasta_cat) or categoria_da_pasta(pasta_cat)
+        nome = f.stem
+        try:
+            resumo_hash = hashlib.sha256(f.read_bytes()).hexdigest()
+        except OSError as erro:
+            linhas.append(LinhaRelatorio(rel_txt, cat, nome, "erro", str(erro)))
+            continue
+        if resumo_hash in vistos:
+            linhas.append(LinhaRelatorio(rel_txt, cat, nome, "repetido", f"igual a {vistos[resumo_hash]}"))
+            continue
+        vistos[resumo_hash] = rel_txt
+        if any(d.nome.lower() == nome.lower() and d.categoria == cat for d in biblioteca.detalhes):
+            linhas.append(LinhaRelatorio(rel_txt, cat, nome, "já existe", f"{nome} já está em {cat}"))
+            continue
+        try:
+            detalhe, rel = importar(f, nome, cat, escala, unidade)
+            dt.adicionar(biblioteca, detalhe)
+        except Exception as erro:                        # DXF corrompido: o ezdxf tem exceções próprias
+            linhas.append(LinhaRelatorio(rel_txt, cat, nome, "erro", str(erro) or type(erro).__name__))
+            continue
+        linhas.append(LinhaRelatorio(rel_txt, cat, nome, "importado", rel.resumo()))
+    return linhas

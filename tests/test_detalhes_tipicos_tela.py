@@ -78,6 +78,28 @@ def test_importar_dxf_cadastra_na_categoria(qtbot, tmp_path, monkeypatch):
     assert j.detalhe_atual().nome == "Estribo"
 
 
+def test_importar_pasta_cadastra_por_subpasta_e_resume(qtbot, tmp_path, monkeypatch):
+    """J.20d: Importar pasta… lê cada subpasta como categoria e grava a biblioteca de uma vez."""
+    from estructo_ui.janelas.detalhes_tipicos import JanelaDetalhesTipicos
+    raiz = tmp_path / "escritorio"
+    for pasta, nome in (("DETALHES-MURO", "ARRIMO.DXF"), ("DETALHES-VIGAS", "FURO.DXF")):
+        doc = ezdxf.new()
+        doc.modelspace().add_line((0, 0), (100 if pasta.endswith("MURO") else 50, 0))
+        (raiz / pasta).mkdir(parents=True)
+        doc.saveas(raiz / pasta / nome)
+    caminho = _biblioteca(tmp_path)
+    j = JanelaDetalhesTipicos(caminho)
+    qtbot.addWidget(j)
+    monkeypatch.setattr(j, "perguntar_pasta", lambda: str(raiz))
+    j.escala.setValue(50)
+    assert j.importar_pasta()
+    lida = dt.abrir(caminho)
+    assert {(d.categoria, d.nome, d.escala) for d in lida.detalhes} >= {("Muro", "ARRIMO", 50), ("Vigas", "FURO", 50)}
+    assert "Muro" in [j.categorias.item(k).text() for k in range(j.categorias.count())]
+    assert "2 importados" in j.mensagem.text()
+    assert [l.situacao for l in j.ultimo_relatorio] == ["importado", "importado"]
+
+
 def test_botao_so_no_modo_formas_insere_e_desenha_na_escala(qtbot, tmp_path, monkeypatch):
     janela, planta, ed, tipo = _janela(qtbot)
     monkeypatch.setattr(janela, "caminho_detalhes_tipicos", lambda: _biblioteca(tmp_path))

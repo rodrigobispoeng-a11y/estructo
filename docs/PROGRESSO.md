@@ -15,6 +15,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   Renomear, Apagar e Levar ao nível; o nome entra pelo histórico ao sair do campo (o desfazer volta o nome).
 - Testes: três em `test_comandos_documento.py` (criar e desfazer, recusas, nome e volta quando falha) e um em
   `test_editor_detalhe.py` (níveis pela tela, gravação na biblioteca e nome desfeito).
+- Revisão aprovada; menores corrigidos: diferença só de propriedades iguais conta como vazia (não empilha) e
+  `criar_nivel` recusa booleano como número.
 
 ## 12/11/2026 — P.2b Editor de detalhe típico
 - `estructo_ui/janelas/editor_detalhe.py` (novo): `JanelaEditorDetalhe` abre o detalhe no `VistaDocumento` com a barra

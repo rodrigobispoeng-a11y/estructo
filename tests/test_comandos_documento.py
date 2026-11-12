@@ -333,6 +333,9 @@ def test_criar_renomear_e_definir_nivel_com_desfazer():
         (1, "Geral", True, False), (4, "Cotas", True, False)]
     h.refazer()
     assert doc.nivel(5).nome == "Ferros"
+    assert not h.executar(cd.definir_nivel(doc, 4, visivel=True))         # já visível: nada entra na pilha
+    with pytest.raises(cd.ComandoRecusado, match="1 a 255"):
+        cd.criar_nivel(doc, "Booleano", numero=True)
 
 
 def test_niveis_recusados():

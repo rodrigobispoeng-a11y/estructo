@@ -63,7 +63,9 @@ class DiferencaDocumento:
 
     @property
     def vazia(self) -> bool:
-        return not (self.criados or self.alterados or self.apagados or self.propriedades)
+        # propriedade com antes igual ao depois (definir o que já estava) não conta como mudança
+        return not (self.criados or self.alterados or self.apagados
+                    or any(antes != depois for _c, antes, depois in self.propriedades))
 
     def inversa(self) -> DiferencaDocumento:
         return DiferencaDocumento(f"Desfazer {self.descricao}".strip(), self.documento_id, criados=self.apagados,
@@ -355,7 +357,7 @@ def criar_nivel(doc: dd.DocumentoDesenho, nome: str, numero: int | None = None) 
     nome = _nome_ok(nome)
     if numero is None:
         numero = max((n.numero for n in doc.niveis), default=0) + 1
-    if not (isinstance(numero, int) and dd.NIVEL_MIN <= numero <= dd.NIVEL_MAX):
+    if not (isinstance(numero, int) and not isinstance(numero, bool) and dd.NIVEL_MIN <= numero <= dd.NIVEL_MAX):
         raise ComandoRecusado(f"o número do nível vai de {dd.NIVEL_MIN} a {dd.NIVEL_MAX} ({numero})")
     if doc.nivel(numero) is not None:
         raise ComandoRecusado(f"o nível {numero} já existe")

@@ -5,7 +5,7 @@ pergunta, hipótese conservadora adotada (e onde ela está marcada no código), 
 respondida em <data>).
 
 Numeração por frente (12/11/2026): Análise D-90 a D-99 e, depois, D-180 a D-199; Volumetria D-100 a D-129; Fase J,
-desenho, editor e lajes D-130 a D-159; Fase M (controle por IA via MCP) D-160 a D-179; Fase Q (blocos sobre estacas) D-200 a D-219; Fase U (pilares) D-220 a D-239. Por isso os números não são
+desenho, editor e lajes D-130 a D-159; Fase M (controle por IA via MCP) D-160 a D-179; Fase Q (blocos sobre estacas) D-200 a D-215 e D-240 a D-259 (D-216 a D-219 cedidas ao Q.2b da Fase M); Fase U (pilares) D-220 a D-239. Por isso os números não são
 contínuos.
 
 Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso à V25 do TQS (P13).
@@ -121,6 +121,19 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   o objeto volta como foi gravado e a mudança feita no CAD nas entidades dele se perde; desenho novo feito no CAD entra
   como desenho simples. Unidade padrão cm.
 - Estado: aberta (hipótese adotada).
+
+## D-240 — Classe do nó da estaca com dois tirantes (aberta, 12/11/2026, Q.5f)
+
+- Data: 12/11/2026. Item: Q.5f. Código: `estructo/fundacoes/blocos/nos.py`.
+- Pergunta: no bloco de 4 ou mais estacas, o nó sobre a estaca recebe dois tirantes (os lados) e as bielas. A 22.3.2
+  da NBR 6118:2023 dá fcd2 para nós CTT e fcd3 para nós CCT; parte da literatura trata esse nó como CCT (um só sistema
+  de tirantes ancorado). Qual classe usar?
+- Hipótese adotada (conservadora): classe pela contagem de barras de aço tracionadas ancoradas no nó (nenhuma CCC, uma
+  CCT, duas ou mais CTT), então o nó da estaca com dois tirantes é CTT (fcd2 = 0,60·αv2·fcd). O aviso da verificação
+  cita esta dúvida.
+- Junto: o α da ancoragem do tirante (9.4.2.5) fica em 1,0 até o detalhamento (Q.9) confirmar gancho com cobrimento
+  ≥ 3φ no plano normal; e o arranque usa como comprimento disponível h − d' (da face superior até o tirante).
+- Estado: aberta.
 
 ## D-235 — Que fontes podem ser oráculo nos testes de pilares (respondida em parte, 12/11/2026, U.1)
 

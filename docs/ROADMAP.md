@@ -608,7 +608,8 @@ Dúvidas D-200 a D-219.
 - [ ] Q.5d2 Estaca de seção poligonal (contrato), bloco todo tracionado (arranque direto às estacas) e treliça com momento não absorvido em bloco de vários pilares
   (hoje recusado; depende do travamento, D-210)
 - [ ] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio
-- [ ] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes
+- [x] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes, arranques e suspensões (D-240);
+  aba "Nós e ancoragem" no visualizador
 - [ ] Q.5g B4 integração de tensões do sólido e B5 otimização topológica, para comparar e visualizar
 - [ ] Q.6 Verificações complementares: geotécnicas G1 a G4 (D-201), arranque do pilar, fendilhamento, distribuição,
   suspensão, laterais e superior, estaca tracionada, geometria mínima, travamento (D-210), fissuração

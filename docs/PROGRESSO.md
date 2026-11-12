@@ -6,6 +6,25 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — Q.5f: nós (CCC, CCT, CTT) e ancoragem
+
+- `estructo/concreto/ancoragem.py`: fctd, fbd, ℓb e ℓb,nec (NBR 6118:2023, 8.2.5, 9.3.2.1, 9.4.2.4, 9.4.2.5; η1 da
+  tabela 8.2 da 2023, CA-60 com 1,00). Serve a toda a família (vigas, pilares, sapatas).
+- `estructo/fundacoes/blocos/nos.py`: classe de cada nó pela contagem de tirantes (D-240), tensão do nó (contato e
+  bielas) contra fcd1/fcd2/fcd3 (22.3.2) e ancoragem dos tirantes a partir da face interna da estaca (22.7.4.1.1),
+  do arranque do pilar e da suspensão da estaca tracionada. A checagem fixa de fcd1/fcd3 que estava em
+  `bielas.resolver` saiu: a verificação pela classe do nó é esta.
+- Visualizador: aba "Nós e ancoragem" e os avisos dela; captura `docs/capturas/Q.5f-nos-e-ancoragem.png`.
+- Testes (oráculos à mão): `test_ancoragem.py` (fck 25, φ 20: ℓb = 753,4 mm, ℓb,nec = 452,0 com As,calc/As,ef = 0,6),
+  `test_blocos_nos.py` (bloco de Blévot de 4 estacas: nó do pilar CCC com σ = 23 062 kPa e taxa 1,688; nó da estaca
+  CTT com taxa 0,7613; ancoragem 0,7534/0,65; arranque e suspensão do bloco de 2 estacas).
+- Ângulos: a faixa 0,57 ≤ tg θ ≤ 2 (22.3.1) continua verificada na montagem da treliça (avisos) e a de 45° a 55° no B1;
+  o Q.5f não trouxe código novo para isso. B1 usa fcd3 junto à estaca e B3 usa fcd2 no nó com dois tirantes (D-240):
+  na comparação de métodos, os limites diferem.
+- Revisor: APROVADO; da lista fina entraram o aviso das barras sem ancoragem verificada (superior e entre arranques,
+  Q.6), o tratamento da direção sem face, mm → m por `unidades`, o arredondamento do oráculo (267,0) e a tela que não
+  cai com erro da verificação. Ficam: constantes γc/γs numa fonte única e docstring do B1.
+
 ## 12/11/2026 — Q.8a: visualizador do bloco isolado (primeira versão)
 
 - `estructo/fundacoes/blocos/vista.py` (sem Qt): cena do bloco para a tela (sólidos, barras da treliça com força,

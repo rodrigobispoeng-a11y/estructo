@@ -19,8 +19,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   par pode bater o melhor candidato (o cruzamento fica a pelo menos a distância do segmento mais longe do par); o
   resultado e o desempate são os do laço completo (teste com força bruta). A planta usa a mesma função.
 - `tools/medir_editor_2d.py`: 16 mil linhas em X (dois traços cruzados por célula de 10 cm), mede cada edição já
-  com o primeiro snap depois dela. Resultado na nuvem (Linux, offscreen, máximo de 5 repetições): selecionar 50 ms,
-  mover 82 ms, desfazer 48 ms, refazer 61 ms; abrir ~390 ms. Falta medir no notebook do Eng. Rodrigo (Windows).
+  com o primeiro snap depois dela. Resultado na nuvem (Linux, offscreen, máximo de 5 repetições, depois da revisão):
+  selecionar 36 ms, mover 63 ms, desfazer 36 ms, refazer 50 ms; abrir ~340 ms. Falta medir no notebook do
+  Eng. Rodrigo (Windows).
+- Revisão (1ª rodada reprovada): o centro de um arco curto ficava fora da caixa do índice e saía do snap; agora o arco
+  entra com a caixa que inclui o centro (`caixa_do_snap`), com teste contra as referências completas. Menores
+  corrigidos: a ordem de desenho (z) segue a do documento (`_ordem`, com vão entre vizinhos e renumeração quando não
+  cabe mais), a seleção e o redesenho conferem o nível pelo mapa ID → objeto, sem percorrer o documento, e as linhas
+  temporárias saem por uma lista própria, sem varrer a cena.
 - Testes: `test_indice_espacial.py` (força bruta), validação parcial e caixa por objeto, itens não tocados ficam os
   mesmos depois de mover, desfazer e selecionar, snap vê o objeto movido, Interseção igual à força bruta.
 - Próximo: P.2 (editor de detalhes típicos).

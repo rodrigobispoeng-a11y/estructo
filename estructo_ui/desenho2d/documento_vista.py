@@ -27,6 +27,7 @@ from estructo_ui.desenho2d.vista import CanvasDesenho2D, VistaDesenho2D
 COR_TRAVADO = "#9AA3AB"
 COR_SELECAO = "#2F80ED"
 Z_OBJETO, Z_SELECAO, Z_GRIP = 0.0, 5.0, 10.0
+FOLGA_ORDEM = 1e-6     # menor vão de ordem para mais um objeto no meio (z = base + ordem × 1e-6 segue distinto)
 DADO_OBJETO = "objeto"
 # os modos ligados de início: os da planta (SNAPS_PADRAO) sem o "No eixo", que é do eixo das vigas
 SNAPS_PADRAO = ("Extremidade", "Inserção", "Centro", "Centro geométrico", "Quadrante", "Nó", "Interseção")
@@ -50,6 +51,16 @@ def caminho_da_primitiva(p, caminho: QPainterPath | None = None) -> QPainterPath
         caminho.arcTo(QRectF(cx - p.raio, cy - p.raio, 2 * p.raio, 2 * p.raio),
                       -math.degrees(p.inicio), -math.degrees(p.varredura))
     return caminho
+
+
+def caixa_do_snap(o) -> tuple[float, float, float, float] | None:
+    """A caixa com que o objeto entra no índice do snap: a do desenho e, no arco, também o centro (o snap Centro o
+    oferece, e o centro de um arco curto fica fora da caixa dos pontos do arco; revisão da P.1e3)."""
+    c = dd.caixa_objeto(o)
+    if c is None or o.primitiva is None or o.primitiva.tipo != "Arco":
+        return c
+    cx, cy = o.primitiva.pontos[0]
+    return min(c[0], cx), min(c[1], cy), max(c[2], cx), max(c[3], cy)
 
 
 def referencias_do_documento(doc: dd.DocumentoDesenho) -> sn.Referencias:
@@ -160,8 +171,8 @@ class VistaDocumento(VistaDesenho2D):
         self._refs = valor
 
     # --- desenho ----------------------------------------------------------------------------------------------------
-    def _desenhar_objeto(self, o, k: int, travados: set, livres: set):
-        """O item de um objeto visível; `k` é a posição entre os visíveis (a ordem de desenho)."""
+    def _desenhar_objeto(self, o, k: float, travados: set, livres: set):
+        """O item de um objeto visível; `k` é a sua ordem de desenho (`_ordem`, crescente na ordem do documento)."""
         selecionado = o.id in self.selecionados
         # P.1e2: a cor e a pena do nível (na tela, a cor ACI; nas fôrmas, a pena impressa); a seleção e o nível
         # travado só na tela
@@ -180,14 +191,57 @@ class VistaDocumento(VistaDesenho2D):
         item.setPen(caneta)
         item.setZValue((Z_SELECAO if selecionado else Z_OBJETO) + k * 1e-6)   # a ordem do documento
         item.setData(1, DADO_OBJETO)
-        if o.id in livres:
+        if o.nivel in livres:
             item.setData(0, o.id)                # só o editável escolhe na seleção
         self.itens[o.id] = item
         self._visiveis[o.id] = o
-        c = dd.caixa_objeto(o)
+        c = caixa_do_snap(o)
         if c is not None:
             self.indice.inserir(o.id, c)
         return item
+
+    def _niveis(self) -> tuple[set, set, set]:
+        """(visíveis, travados, livres): números dos níveis; livre = visível e não travado (a seleção pega)."""
+        vis = {n.numero for n in self.doc.niveis if n.visivel}
+        trav = {n.numero for n in self.doc.niveis if n.travado}
+        return vis, trav, vis - trav
+
+    def _livre(self, ident: str, livres: set) -> bool:
+        o = self._objetos.get(ident)
+        return o is not None and o.nivel in livres
+
+    def _renumerar(self) -> None:
+        """Ordem de desenho = posição no documento; `_objetos` = ID → objeto."""
+        self._objetos = {o.id: o for o in self.doc.objetos}
+        self._ordem = {o.id: float(k) for k, o in enumerate(self.doc.objetos)}
+
+    def _ordenar_tocados(self, ids: set) -> bool:
+        """P.1e3: dá a ordem de desenho aos objetos tocados sem mexer na dos outros: entre a do vizinho de antes e a do
+        de depois no documento (criado, desfeito no meio da lista). False quando não cabe mais um número entre os dois
+        (muitas inserções no mesmo lugar): aí a vista renumera tudo."""
+        self._objetos = {o.id: o for o in self.doc.objetos}
+        for ident in list(self._ordem):
+            if ident not in self._objetos:
+                del self._ordem[ident]
+        objs = self.doc.objetos
+        depois_de: list = [None] * len(objs)      # a ordem do próximo não tocado, de trás para a frente
+        seguinte = None
+        for p in range(len(objs) - 1, -1, -1):
+            depois_de[p] = seguinte
+            if objs[p].id not in ids and objs[p].id in self._ordem:
+                seguinte = self._ordem[objs[p].id]
+        for p, o in enumerate(objs):
+            if o.id not in ids:
+                continue
+            antes = self._ordem.get(objs[p - 1].id, -1.0) if p > 0 else -1.0
+            depois, atual = depois_de[p], self._ordem.get(o.id)
+            if atual is not None and antes < atual and (depois is None or atual < depois):
+                continue
+            if depois is not None and depois - antes < FOLGA_ORDEM:
+                return False
+            novo = antes + 1.0 if depois is None else (antes + depois) / 2
+            self._ordem[o.id] = novo
+        return True
 
     def _remover_item(self, ident: str) -> None:
         self.indice.remover(ident)
@@ -207,12 +261,13 @@ class VistaDocumento(VistaDesenho2D):
         """Refaz o desenho inteiro (abrir, escala, fôrmas). As edições refazem só os objetos tocados (`_atualizar`)."""
         for ident in list(self.itens):
             self._remover_item(ident)
-        travados = {n.numero for n in self.doc.niveis if n.travado}
-        livres = {o.id for o in self.doc.editaveis()}
+        self._renumerar()
+        visiveis, travados, livres = self._niveis()
         antes = list(self.selecionados)
-        self.selecionados = [k for k in self.selecionados if k in livres]   # apagado, desfeito ou travado sai
-        for k, o in enumerate(self.doc.visiveis()):
-            self._desenhar_objeto(o, k, travados, livres)
+        self.selecionados = [k for k in self.selecionados if self._livre(k, livres)]   # apagado, desfeito, travado
+        for o in self.doc.objetos:
+            if o.nivel in visiveis:
+                self._desenhar_objeto(o, self._ordem[o.id], travados, livres)
         self._depois_de_desenhar(antes)
 
     def _atualizar(self, ids) -> None:
@@ -221,15 +276,17 @@ class VistaDocumento(VistaDesenho2D):
         ids = set(ids)
         if not ids:
             return
-        travados = {n.numero for n in self.doc.niveis if n.travado}
-        livres = {o.id for o in self.doc.editaveis()}
+        if not self._ordenar_tocados(ids):
+            self.redesenhar()
+            return
+        visiveis, travados, livres = self._niveis()
         antes = list(self.selecionados)
-        self.selecionados = [k for k in self.selecionados if k in livres]
+        self.selecionados = [k for k in self.selecionados if self._livre(k, livres)]
         for ident in ids:
             self._remover_item(ident)
-        for k, o in enumerate(self.doc.visiveis()):
-            if o.id in ids:
-                self._desenhar_objeto(o, k, travados, livres)
+            o = self._objetos.get(ident)
+            if o is not None and o.nivel in visiveis:
+                self._desenhar_objeto(o, self._ordem[ident], travados, livres)
         self._depois_de_desenhar(antes)
 
     # --- seleção --------------------------------------------------------------------------------------------------
@@ -244,8 +301,8 @@ class VistaDocumento(VistaDesenho2D):
 
     def selecionar(self, ids, somar: bool = False) -> None:
         """Troca a seleção; com `somar` (Shift), o objeto já selecionado sai e o novo entra (alterna)."""
-        livres = {o.id for o in self.doc.editaveis()}
-        novos = [k for k in ids if k in livres]
+        livres = self._niveis()[2]
+        novos = [k for k in ids if self._livre(k, livres)]
         antes = list(self.selecionados)
         if somar:
             fica = [k for k in self.selecionados if k not in novos]

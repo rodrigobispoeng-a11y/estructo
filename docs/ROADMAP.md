@@ -253,6 +253,11 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
   - [x] J.19 Snaps no padrão AutoCAD (pedido de 11/11/2026 19h22): Extremidade, Meio, Centro, Centro geométrico, Nó,
     Quadrante, Interseção, Extensão, Inserção, Perpendicular, Tangente, Mais próximo, Interseção aparente, Paralelo,
     com a caixa de configuração
+  - [x] J.19b Pedidos de 11/11/2026 20h52: Copiar planta sem pilares (o pilar continua pelo nasce/morre); botão de
+    acesso rápido "Só cargas" no grupo Elementos
+  - [ ] J.19c Transformação global (pedido de 11/11/2026 20h52): origem interna e origem compartilhada (X, Y,
+    rotação) para importar e exportar IFC/DXF na coordenada da arquitetura; nível pelo absoluto do editor do edifício.
+    Aguarda a escolha da estratégia pelo Eng. Rodrigo
   - [ ] J.20 Detalhes típicos (pedido de 11/11/2026 20h22): botão no modo plotagem para inserir detalhes típicos de
     uma biblioteca em categorias próprias; detalhes criados com as ferramentas do Estructo (cotas, textos e títulos
     acompanham a escala) e cadastro pela importação de DXF

@@ -173,7 +173,7 @@ TIPOS_SELECIONAVEIS = ("Pilares", "Vigas", "Lajes", "Fundações", "Cargas", "Co
 # tipos do modelo de cada grupo do filtro (pedido de 11/11/2026 19h16: o filtro vale também na caixa de seleção)
 # Pedido de 11/11/2026 19h49: botões de acesso rápido do grupo Elementos ("Só pilares" etc.)
 FILTROS_RAPIDOS = {"editar.filtro_pilares": "Pilares", "editar.filtro_vigas": "Vigas", "editar.filtro_lajes": "Lajes",
-                   "editar.filtro_fundacoes": "Fundações"}
+                   "editar.filtro_fundacoes": "Fundações", "editar.filtro_cargas": "Cargas"}   # Só cargas: 20h52
 TIPOS_DO_FILTRO = {"Pilares": ("Pilar",), "Vigas": ("Viga",), "Lajes": ("Laje",),
                    "Fundações": ("Sapata", "Bloco", "Estaca", "Fundação"), "Cargas": ("Carga",),
                    "Cotas e textos": ("DesenhoPlanta",)}

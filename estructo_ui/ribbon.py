@@ -211,7 +211,10 @@ ETAPAS: tuple[Etapa, ...] = (
                                       _p("editar.filtro_lajes", "Só lajes", "filtro_lajes",
                                          palavras=("filtro", "selecionar lajes")),
                                       _p("editar.filtro_fundacoes", "Só fundações", "filtro_fundacoes",
-                                         palavras=("filtro", "selecionar fundações", "sapatas", "blocos")))),
+                                         palavras=("filtro", "selecionar fundações", "sapatas", "blocos")),
+                                      # pedido de 11/11/2026 20h52
+                                      _p("editar.filtro_cargas", "Só cargas", "filtro_cargas",
+                                         palavras=("filtro", "selecionar cargas")))),
             GrupoRibbon("Configurações", (_g("modelo.parametros_visualizacao", "Parâmetros de visualização", "parametros_visualizacao",
                                              palavras=("eixos na plotagem", "auxiliares", "grupo padrão")),)),
             GrupoRibbon("Consistência", (_g("modelagem.consistencia", "Consistência da planta", "consistencia_planta",

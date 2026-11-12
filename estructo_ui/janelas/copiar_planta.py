@@ -34,8 +34,8 @@ class JanelaCopiarPlanta(QDialog):
             atalhos.addWidget(b)
         atalhos.addStretch(1)
         coluna.addLayout(atalhos)
-        nota = QLabel("Pilares: os que terminam nesta planta passam a continuar na de cima, com a mesma seção. "
-                      "Furo de viga só vai junto com a viga.")
+        nota = QLabel("Os pilares não são copiados: eles continuam pelas plantas em que nascem e morrem (Dados do "
+                      "pilar). Furo de viga só vai junto com a viga.")
         nota.setWordWrap(True)
         nota.setStyleSheet(f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)

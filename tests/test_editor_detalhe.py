@@ -207,3 +207,17 @@ def test_janela_do_ferro_valores(qtbot):
     um = JanelaFerro({"marca": 1}, edicao=True, ganchos_no_eixo=True)
     qtbot.addWidget(um)
     assert um.marca.text() == "1" and not um.bitola.isEnabled() and not um.aco.isEnabled()
+
+
+def test_linha_em_ferro_no_editor(qtbot, tmp_path):
+    # P.3e: a linha do detalhe "Gancho" vira ferro ø12,5 (opções do ferro), aparece desenhada e o Ctrl+Z volta
+    _j, ed = _editor(qtbot, tmp_path)
+    linha = next(o for o in ed.vista.doc.objetos if o.primitiva is not None and o.primitiva.tipo == "Linha")
+    assert not ed.linha_em_ferro() and "selecionado" in ed.mensagem.text()
+    ed.opcoes_ferro["bitola"] = 12.5
+    ed.vista.selecionar([linha.id])
+    assert ed.linha_em_ferro()
+    novo = next(o for o in ed.vista.doc.objetos if o.id == linha.id)
+    assert novo.ferro is not None and novo.ferro.bitola == 12.5 and linha.id in ed.vista.itens
+    ed.vista.desfazer()
+    assert next(o for o in ed.vista.doc.objetos if o.id == linha.id).primitiva is not None

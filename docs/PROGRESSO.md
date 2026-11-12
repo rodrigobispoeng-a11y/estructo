@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.3e Transformar linha em ferro
+- `comandos_documento.linha_em_ferro`: cada linha ou polilinha selecionada vira ferro genérico com o mesmo eixo, no
+  mesmo lugar da lista, com o mesmo id e nível (polilinha fechada vira estribo fechado, sem ganchos); marcas seguintes
+  à maior do documento; recusa círculo, arco, anotação, ferro e eixo que não seja barra; um Ctrl+Z volta tudo.
+- Editor de detalhe: botão "Linha em ferro" (usa as opções do ferro na seleção).
+- Testes: `test_linha_em_ferro.py` (id, nível, marcas 4 e 5, comprimento do L e do estribo fechado com os oráculos
+  da P.3a, desfazer, recusas) e um em `test_editor_detalhe.py`.
+- O uso sai da forma: polilinha fechada vira estribo, o resto longitudinal (o comando aceita outro), sem ganchos
+  (D-143). Revisão aprovada; para a lista: aviso "estribo sem ganchos" na P.3g e opção de ganchos na conversão.
+  Próximo: P.3f (renumerar com prévia).
+
 ## 12/11/2026 — P.3d4 Grips do ferro
 - `ferro_desenho.py`: campo `pontas_gancho` ([início, fim]: vértices de gancho em cada ponta, 1 para 90° e 135°, 2
   para 180°), `grupo_do_vertice` (o canto e o gancho andam juntos; no estribo, os dois ganchos do mesmo canto),

@@ -11,6 +11,17 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-143 — Linha transformada em ferro: uso e ganchos (hipótese adotada, 12/11/2026, P.3e)
+
+- Data: 12/11/2026. Item: P.3e. Código: `comandos_documento.linha_em_ferro`.
+- Pergunta: a polilinha fechada transformada é estribo completo (com os ganchos do item 9.4.6.1) ou só o contorno?
+  A linha aberta transformada pode ganhar ganchos?
+- Adotado: fechada vira estribo sem ganchos (o desenho que o usuário fez, sem acrescentar pontas), aberta vira
+  longitudinal sem ganchos; o comprimento e a massa não contam pontas que não estão desenhadas. A conferência
+  contínua (P.3g) avisa "estribo sem ganchos"; uma opção de ganchos na conversão (pelo `estribo_generico` e pelo
+  `generico` da P.3b) fica para depois.
+- Estado: aberta (hipótese adotada).
+
 ## D-142 — O ferro no documento e na biblioteca (hipótese adotada, 12/11/2026, P.3d1)
 
 - Data: 12/11/2026. Item: P.3d1. Código: `estructo/desenho/ferro_desenho.py`, `documento.py`, `detalhes_tipicos.py`.

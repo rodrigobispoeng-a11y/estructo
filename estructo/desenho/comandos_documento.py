@@ -386,6 +386,33 @@ def editar_ferro(doc: dd.DocumentoDesenho, ident: str, **campos) -> DiferencaDoc
                               alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),))
 
 
+def linha_em_ferro(doc: dd.DocumentoDesenho, ids: Iterable[str], bitola: float = 10.0, aco: str = "50A",
+                   uso: str | None = None, quantidade: int = 1, pino: float | None = None) -> DiferencaDocumento:
+    """P.3e: cada linha ou polilinha selecionada vira um ferro genérico com o mesmo eixo, no mesmo lugar da lista, com
+    o mesmo id e nível (a polilinha fechada vira ferro fechado, sem ganchos). Marcas seguintes à maior do documento,
+    na ordem do documento. `uso` None: a polilinha fechada é estribo e o resto longitudinal. Recusa círculo, arco,
+    anotação, ferro e eixo que não seja barra."""
+    from estructo.desenho import ferro_desenho as fdz
+    esc = _escolhidos(doc, ids)
+    marca = max((o.ferro.marca for o in doc.objetos if o.ferro is not None), default=0)
+    alterados = []
+    for _, obj in esc:
+        p = obj.primitiva
+        if p is None or p.tipo not in ("Linha", "Polilinha"):
+            raise ComandoRecusado("só linha e polilinha viram ferro")
+        marca += 1
+        fechada = bool(p.fechada and p.tipo == "Polilinha")
+        ferro = fdz.Ferro(pontos=[tuple(q) for q in p.pontos], bitola=bitola, aco=aco,
+                          uso=uso or ("estribo" if fechada else "longitudinal"), fechada=fechada, pino=pino, marca=marca,
+                          quantidade=quantidade)
+        erros = fdz.validar_ferro(ferro)
+        if erros:
+            raise ComandoRecusado("; ".join(erros))
+        depois = dd.ObjetoDesenho(obj.nivel, ferro=ferro, id=obj.id)
+        alterados.append(EntradaDocumento(obj.id, antes=copy.deepcopy(obj), depois=depois))
+    return DiferencaDocumento(f"Linha em ferro: {len(alterados)} ferro(s)", doc.id, alterados=tuple(alterados))
+
+
 def trocar_nivel(doc: dd.DocumentoDesenho, ids: Iterable[str], nivel: int) -> DiferencaDocumento:
     destino = doc.nivel(nivel)
     if destino is None or not destino.visivel or destino.travado:

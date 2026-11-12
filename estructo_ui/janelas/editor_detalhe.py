@@ -114,7 +114,8 @@ class JanelaEditorDetalhe(QDialog):
             barra_ferro.addWidget(b)
             self.grupo.addButton(b)
             self.botoes[nome] = b
-        for texto, nome, acao in (("Opções do ferro…", "opcoesFerro", self.escolher_opcoes_ferro),
+        for texto, nome, acao in (("Linha em ferro", "linhaEmFerro", self.linha_em_ferro),
+                                  ("Opções do ferro…", "opcoesFerro", self.escolher_opcoes_ferro),
                                   ("Editar ferro…", "editarFerro", self.editar_ferro)):
             b = QPushButton(texto)
             b.setObjectName(nome)
@@ -267,6 +268,12 @@ class JanelaEditorDetalhe(QDialog):
             return False
         self.opcoes_ferro.update(novas)
         return True
+
+    def linha_em_ferro(self) -> bool:
+        """P.3e: as linhas e polilinhas selecionadas viram ferros com as opções do ferro (comando com desfazer)."""
+        o = self.opcoes_ferro
+        return self.vista.comando(cd.linha_em_ferro, bitola=o["bitola"], aco=o["aco"], quantidade=o["quantidade"],
+                                  pino=o["pino"])
 
     def editar_ferro(self) -> bool:
         """O ferro selecionado (um só) na janela do ferro; as mudanças vão pelo comando `editar_ferro` (desfazer)."""

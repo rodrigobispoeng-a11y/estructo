@@ -1013,8 +1013,8 @@ class Vista3D(QWidget):
     def iniciar_volumetria(self, tipo: str, ativa=None) -> None:
         """Os cliques passam a ser pontos do sólido `tipo` (Caixa, Cilindro, Cone, Extrusão, Revolução). `ativa`: diz
         se o comando continua (o mesmo comando corre na planta; terminado lá, o 3D volta a selecionar)."""
-        from estructo.modelo.volumetria import TIPOS_VOLUMETRIA
-        if tipo not in TIPOS_VOLUMETRIA:
+        from estructo.modelo.volumetria import CLIQUES
+        if tipo not in CLIQUES:                          # os sólidos e o objeto paramétrico (N.4c2)
             raise ValueError(tipo)
         if self.modo_medicao is not None:
             self.definir_modo_medicao(None)
@@ -1083,7 +1083,9 @@ class Vista3D(QWidget):
         from estructo.geometria.previa import solidos_da_previa_3d
         if self.modo_volumetria is None or not self._volumetria_continua() or self.cena.edificio is None:
             return []
-        if not self._pontos_volumetria:                  # antes do 1º ponto: nenhuma prévia sobra na vista
+        from estructo.modelo.volumetria import PARAMETRICO
+        if not self._pontos_volumetria and self.modo_volumetria != PARAMETRICO:   # antes do 1º ponto: nenhuma prévia
+            # sobra na vista (o paramétrico, N.4c2, já aparece no cursor)
             self.definir_previa([])
             return []
         ponto = self.ponto_de_volumetria(x, y, self._shift_apertado())

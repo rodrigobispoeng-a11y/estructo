@@ -3347,6 +3347,8 @@ class JanelaPrincipal(QMainWindow):
 
     def _iniciar_volumetria(self, comando: str) -> bool:
         """N.2/N.2b: o sólido se cria na planta ou no 3D; o que concluir primeiro encerra o comando nos dois."""
+        if not vol_ui.preparar(self, comando):                   # N.4c2: o paramétrico escolhe na biblioteca antes
+            return False
         planta = self._planta_de_trabalho()
         vistas = [v for v in self._vistas_3d() if v.cena.edificio is not None]
         if planta is None and not vistas:

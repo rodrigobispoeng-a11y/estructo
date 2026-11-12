@@ -1526,6 +1526,15 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   recusada ao gravar. Quatro exemplos de fábrica: mesa, reservatório cilíndrico com tampa cônica, pilar metálico I com
   placa de base e guarda-corpo.
 
+## D-109 — Inserir objeto paramétrico (hipóteses adotadas, 12/11/2026, N.4c2)
+
+- A janela mostra os exemplos de fábrica e a biblioteca do escritório, que fica em
+  `objetos-parametricos.estructo-parametricos.json` na pasta das bibliotecas (Preferências; sem pasta, na de
+  recuperação), como os detalhes típicos. "Importar…" junta outra biblioteca à do escritório e grava na hora.
+- Valores e ângulo se escolhem antes do clique; o clique (planta ou 3D) dá o ponto de inserção. No 3D, a cota do ponto
+  clicado vira a base, no pavimento achado como na D-103.
+- A biblioteca dentro do arquivo do projeto continua a pergunta da D-105.
+
 ## D-108 — Varredura por cliques (hipóteses adotadas, 12/11/2026, N.4c1)
 
 - Os pontos clicados são o caminho (dois ou mais, até o Enter), com a origem no primeiro, como a extrusão. A seção nasce

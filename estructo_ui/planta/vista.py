@@ -76,7 +76,8 @@ COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "plant
                      "vol_caixa": ("Volumetria", "Caixa", 2), "vol_cilindro": ("Volumetria", "Cilindro", 2),
                      "vol_cone": ("Volumetria", "Cone", 2), "vol_extrusao": ("Volumetria", "Extrusão", 10 ** 6),
                      "vol_revolucao": ("Volumetria", "Revolução", 1),
-                     "vol_varredura": ("Volumetria", "Varredura", 10 ** 6)}    # N.4c1: o caminho até o Enter
+                     "vol_varredura": ("Volumetria", "Varredura", 10 ** 6),    # N.4c1: o caminho até o Enter
+                     "vol_parametrico": ("Volumetria", "Paramétrico", 1)}      # N.4c2: o objeto da biblioteca
 COMANDOS_VOLUMETRIA = tuple(k for k, v in COMANDOS_ANOTACAO.items() if v[0] == "Volumetria")
 COMANDOS_COTA = tuple(k for k in COMANDOS_ANOTACAO if k.startswith("cota_"))
 COMANDOS_COM_PARTE = ("viga_viga", "ajustar_face", "dividir_viga")   # J.15l3: o brilho mostra a parte escolhida
@@ -4146,14 +4147,14 @@ class VistaPlanta(VistaDesenho2D):
                 caminho.lineTo(x, y + r)
         elif self.comando in COMANDOS_VOLUMETRIA and self.ponto_cursor is not None:   # N.2: a silhueta do sólido
             from estructo.geometria.volumetria import projecao_planta
-            from estructo.modelo.volumetria import objeto_dos_pontos
+            from estructo.modelo.volumetria import objetos_dos_pontos
             pts = [tuple(q) for q in self.cliques_forma] + [tuple(self.ponto_cursor)]
-            obj = objeto_dos_pontos(COMANDOS_ANOTACAO[self.comando][1], pts)
-            if obj is not None:
+            objetos = objetos_dos_pontos(COMANDOS_ANOTACAO[self.comando][1], pts)     # N.4c2: o paramétrico tem vários
+            for obj in objetos:
                 for anel in projecao_planta(obj):
                     caminho.addPolygon(QPolygonF([QPointF(*q) for q in anel]))
                     caminho.closeSubpath()
-            elif len(pts) > 1:                          # extrusão com menos de três vértices: a linha até o cursor
+            if not objetos and len(pts) > 1:            # extrusão com menos de três vértices: a linha até o cursor
                 caminho.moveTo(*pts[0])
                 for q in pts[1:]:
                     caminho.lineTo(*q)

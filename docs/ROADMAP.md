@@ -359,8 +359,9 @@ dimensionamento e dos quantitativos estruturais.
   prévia; mover, girar e apagar o grupo junto (depois do P.1, que mexe na planta; fecha com o N.4c1 a N.4c3)
 - [x] N.4c1 Extrusão ao longo de caminho por cliques na planta e no 3D (pontos do caminho e Enter, seção padrão
   20 × 20 cm que muda no painel), botão Caminho na aba Volumetria; D-108 (12/11/2026)
-- [ ] N.4c2 Inserir objeto paramétrico: escolher na biblioteca (exemplos e arquivo do escritório), valores dos
-  parâmetros, ponto e ângulo na planta e no 3D com prévia, pelo `inserir_parametrico`
+- [x] N.4c2 Inserir objeto paramétrico: escolher na biblioteca (exemplos e arquivo do escritório), valores dos
+  parâmetros, ponto e ângulo na planta e no 3D com prévia, pelo `inserir_parametrico` (12/11/2026: botão Paramétrico
+  na aba Volumetria, janela com importar; D-109)
 - [ ] N.4c3 Editor da definição (parâmetros e partes) e o grupo junto: selecionar, mover, girar e apagar
 - [ ] N.5 Operações booleanas (união, diferença, interseção), depois do ADR do kernel geométrico (G03)
 - [ ] N.6 Exportação IFC dos objetos de volumetria (classe, andar, Pset de atributos, geometria exata), depois do ADR do perfil IFC (G03); validação com IfcOpenShell e visualizador independente

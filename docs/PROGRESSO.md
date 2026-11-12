@@ -12,7 +12,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   de cima). A cota amarrada a pilar segue amarrada só se o pilar já chega à planta de cima. A nota da janela explica.
 - Botão "Só cargas" (ícone `filtro_cargas.svg`) ao lado dos outros filtros rápidos. Hoje as cargas são propriedades da
   laje e da viga, não objetos próprios da planta: o filtro passa a valer quando a carga lançada virar objeto.
-- Testes: `tests/test_pedidos_11_11_1914.py` (copiar sem pilares; botões de filtro com Cargas).
+- Leitura do pedido e filtro sem efeito por enquanto: D-77 (substitui a parte de pilares da D-74 e da entrada J.18).
+- Testes: `tests/test_pedidos_11_11_1914.py` (copiar sem pilares; botões de filtro com Cargas). Capturas:
+  `J19b-filtro-so-cargas.png`, `J19b-copiar-planta-sem-pilares.png`.
 
 ## 11/11/2026 — J.19, modos de captura do AutoCAD (pedido de 19h22)
 

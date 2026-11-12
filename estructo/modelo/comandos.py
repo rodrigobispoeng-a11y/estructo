@@ -1535,8 +1535,7 @@ def _restaurar(edificio, instantaneo) -> None:
 
 
 # --- Copiar planta (pedido de 11/11/2026 19h14) -------------------------------------------------------------------------
-# Grupos que a janela oferece → tipos do modelo. Os pilares são do edifício (um lance por planta): "copiar" o pilar
-# para a planta de cima é fazê-lo continuar nela, com a mesma seção.
+# Grupos que a janela oferece → tipos do modelo.
 # pedido de 11/11/2026 20h52: o Copiar planta não vale para pilares (o pilar continua pelo nasce/morre do editor)
 GRUPOS_COPIAR_PLANTA = {"Vigas": ("Viga",), "Lajes": ("Laje",),
                         "Aberturas e shafts": ("Abertura",), "Bordos": ("FechamentoBordo",),

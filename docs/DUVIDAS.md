@@ -1059,6 +1059,15 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   segundo ponto, o começo do traço sob o texto; a chamada sai da borda do círculo até ele, e o traço vai para o lado
   em que o texto foi. Largar o texto sobre o símbolo tira a chamada.
 
+## D-77 — Copiar planta sem pilares (hipótese adotada, 11/11/2026 20h52)
+
+- Pedido: "o copiar planta não vale para pilares". Leitura adotada: os pilares saem do Copiar planta (substitui a parte
+  de pilares da D-74). O pilar continua pelas plantas em que nasce e morre, no editor. Outra leitura possível: a cópia
+  de pilares não estava funcionando (antes só mudava o pilar que morria na planta). A confirmar com o Eng. Rodrigo; a
+  remoção se desfaz com facilidade.
+- Filtro rápido "Só cargas": hoje a carga é propriedade da laje e da viga, não objeto da planta; o botão fica pronto e
+  passa a valer quando a carga lançada virar objeto selecionável.
+
 ## D-76 — Modos de captura no padrão do AutoCAD (hipóteses adotadas, 11/11/2026 19h22)
 
 - Aquisição: o AutoCAD adquire a linha quando o cursor para sobre ela; aqui a linha fica adquirida assim que o cursor a
@@ -1090,7 +1099,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 ## D-74 — Pedidos de 11/11/2026, 19h14–19h49 (hipóteses adotadas)
 
 - Copiar planta: "imediatamente acima" é a planta de cota maior mais próxima. Os pilares são do edifício, então
-  copiar pilares quer dizer continuar na planta de cima os que morrem na atual, com a seção do último lance. Furo de
+  copiar pilares quer dizer continuar na planta de cima os que morrem na atual, com a seção do último lance
+  (SUBSTITUÍDO pela D-77: o Copiar planta não tem mais pilares). Furo de
   viga só vai junto com a viga dele. Nome repetido na planta de cima ganha um apóstrofo. Elemento que cairia sobre
   outro já existente é recusado pela consistência (a cópia inteira não entra), sem substituir nada em cima.
   Exceções de repetição (pavimento-tipo) não vão junto: a cópia leva a definição base do elemento. Cota amarrada a

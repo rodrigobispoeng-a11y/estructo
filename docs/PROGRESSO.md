@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — N.4c2, inserir objeto paramétrico
+
+- `estructo_ui/volumetria_parametricos.py`: janela com os exemplos e a biblioteca do escritório, parâmetros com
+  limites, ângulo, volume e "Importar…". Botão Paramétrico (aba Volumetria, grupo Objetos) e ícone.
+- `estructo/modelo/parametricos.py`: `Insercao` escolhida para o clique, prévia (`objetos_da_insercao`) e
+  `inserir_no_ponto`; `volumetria.objetos_dos_pontos` e `objetos_do_3d` servem a prévia de vários sólidos.
+- Planta e 3D: o comando `vol_parametrico` insere no clique (um desfazer), com prévia no cursor.
+- Testes: `tests/test_volumetria_n4c2.py` (mesa e guarda-corpo à mão). Captura `docs/capturas/N4c2-parametrico.png`.
+- Hipóteses em D-109. Falta o N.4c3 (editor da definição e o grupo junto).
+
 ## 12/11/2026 — P.3a Geometria da barra (ferro inteligente)
 - P.3 quebrado em P.3a–P.3g no ROADMAP.
 - `estructo/desenho/barra.py` (novo, sem Qt): `Barra` (eixo em poligonal aberta ou fechada, bitola nominal, aço,
@@ -89,6 +99,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   Linha e Polilinha recusam ponto repetido (duplo clique) e a polilinha fechada pede três pontos. Fica para o manual:
   o Rodar usa a direção absoluta (de +x), sem a opção de referência do AutoCAD.
 - P.2 dividido em P.2a–P.2d no ROADMAP. Próximo: P.2b (janela do editor de detalhe).
+
 
 ## 12/11/2026 — N.4c1, varredura por cliques na planta e no 3D
 

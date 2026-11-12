@@ -12,7 +12,7 @@ Passos (numeração das equações do artigo):
   fctm28 = 1,40·(fck/10)^(2/3) MPa (20); βcc(t) = exp{s·[1 − (28/t)^(1/2)]} (21), s = 0,25 (cimento normal);
   Nr = ho·βcc(tr)·fctm28 (23); As,min = Nr/fyd;
   ρse = φ·R·εcn / (3,6·wk) (CEB/90), εcn = α·ΔT, α = 1e-5/°C, R = 0,5; he = min(2,5·(c + φ/2), ho); As = ρse·he;
-  As,face = max(As, As,min), por metro de face.
+  As,face = max(As, As,min, 2 cm²/m), por metro de face.
 Validade: o artigo testou He < 1,5 m (fora disso, aviso).
 """
 from __future__ import annotations
@@ -54,8 +54,8 @@ def beta_cc(t: float, s: float = S_CIMENTO) -> float:
 def calcular(area: float, H: float, fck: float, consumo_cimento: float, fyd: float, phi_mm: float = 10.0,
              cobrimento: float = 0.05, wk_mm: float = 0.2, delta: float = DELTA, s: float = S_CIMENTO,
              R: float = R_RESTRICAO) -> ArmaduraPele:
-    if area <= 0 or H <= 0 or fyd <= 0 or wk_mm <= 0:
-        raise ValueError("área, altura, fyd e wk precisam ser positivos")
+    if min(area, H, fyd, wk_mm, fck, consumo_cimento, phi_mm) <= 0:
+        raise ValueError("área, altura, fyd, wk, fck, consumo de cimento e φ precisam ser positivos")
     L = math.sqrt(4.0 * area / math.pi)
     He = L * H / ((1.0 + delta) * L + 2.0 * delta * H)
     Mc = consumo_cimento
@@ -78,5 +78,5 @@ def calcular(area: float, H: float, fck: float, consumo_cimento: float, fyd: flo
     rho = phi_mm * R * ALFA_TERMICO * dT / (3.6 * wk_mm)
     he = min(2.5 * (cobrimento + 0.5 * phi_mm / 1000.0), ho)
     as_f = rho * he
-    return ArmaduraPele(L, He, dT, dT_cr, True, ho, tr, fctm_tr, Nr, as_min, rho, he, as_f, max(as_f, as_min),
+    return ArmaduraPele(L, He, dT, dT_cr, True, ho, tr, fctm_tr, Nr, as_min, rho, he, as_f, max(as_f, as_min, AS_CONSTRUTIVA),
                         tuple(avisos))

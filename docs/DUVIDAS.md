@@ -203,6 +203,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - Data: 12/11/2026. Item: U.3 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Raio no plano Mx-My com N constante (uso corrente); os raios a partir da origem e do ponto de 1ª ordem mostrados como informação.
+- U.3: as três definições estão em `estructo/concreto/secao/elu.py` (`aproveitamento_n_constante`, padrão de
+  projeto, e `aproveitamento_radial` com origem ou ponto de 1ª ordem). Momentos em relação à origem das coordenadas
+  da seção (o eixo do pilar); num N em que nem M = 0 resiste (seção assimétrica, numa faixa que pode ser larga,
+  inclusive com tração moderada) o aproveitamento com N constante é infinito, e a tela deve avisar; o radial não
+  tem essa limitação (pertinência medida a partir do centro da curva Mx-My).
+- Hipótese conservadora do U.3: com armadura assimétrica, N(t) no pivô C tem pico antes da compressão uniforme
+  (cerca de 1 % acima no caso conferido); o N máximo adotado é o da compressão uniforme εc2. Perto do N máximo o
+  efeito no aproveitamento radial pode passar de 10 % (conservador; caso da revisão: 0,628 contra 0,566).
 - Estado: Aberta.
 
 ## D-223 — Diagrama tensão-deformação e γf3 na 2ª ordem (aberta, 12/11/2026, U.4, U.7)

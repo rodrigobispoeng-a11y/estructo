@@ -381,7 +381,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   uma rodada do TQS com o apoio no pilar articulado
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
-- [ ] M.1 [validação] ADR do servidor MCP: SDK e licença, transporte local, níveis de permissão (Leitura, Proposta, Execução), mapeamento dos comandos de domínio e rastro na auditoria
+- [x] M.1 [validação] ADR do servidor MCP: SDK e licença, transporte local, níveis de permissão (Leitura, Proposta, Execução), mapeamento dos comandos de domínio e rastro na auditoria. VALIDADO por Eng. Rodrigo em 12/11/2026: "aprovo o ADR 008" (ADR-0008 aceito; D-160 a D-163 pelas hipóteses do ADR)
   (12/11/2026: ADR-0008 proposto, D-160 a D-163; AGUARDA VALIDAÇÃO do Eng. Rodrigo)
 - [ ] M.2 Servidor MCP de leitura e modelagem, sobre os comandos de domínio (depois do M.1)
 
@@ -574,7 +574,10 @@ Dúvidas D-200 a D-219.
   como especificação de desenho e lista de oráculos, sem copiar arquivos
 - [x] Q.2a Contrato de cálculo em `estructo/fundacoes/blocos/contrato.py` (bloco, estacas, pilares, esforços,
   carregamento, peso próprio; kN e m; convenção igual à da frente de pilares)
-- [ ] Q.2b Bloco e estacas como elementos do modelo: arquivo de projeto, comandos de domínio e critérios
+- [x] Q.2b1 Bloco e estacas como elementos do modelo: arquivo de projeto, comandos de domínio, validação, ligação com os
+  pilares, conversão para o `contrato.Bloco` e 3D (D-216)
+- [ ] Q.2b2 Tela: lançar o bloco na planta de fundação sob um ou vários pilares (arranjos de 1 a n estacas), desenho em
+  planta, painel pelo domínio e captura
 - [x] Q.3a R1 Nokkentved: método do FundaCalc `blocos/` reescrito em kN na convenção do contrato (a `Convencao` do
   TQS fica no leitor do Q.4); oráculos à mão no teste
 - [ ] Q.3a2 Oráculo de livro (edição e página) para 3 e 4 estacas no R1 e no R2, depois da D-208 (só bibliografia

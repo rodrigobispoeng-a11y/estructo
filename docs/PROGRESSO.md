@@ -6,6 +6,28 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — M.1 aceito
+
+- VALIDADO por Eng. Rodrigo em 12/11/2026: "aprovo o ADR 008". ADR-0008 passa a Aceito; as D-160 a D-163 ficam
+  respondidas pelas hipóteses do ADR (registro no arquivo do projeto, ações fora do domínio fora do MCP, proposta
+  obsoleta recusada, unidades fixas do perfil TQS). Próximo da Fase M: M.2.
+
+## 12/11/2026 — Q.2b1, bloco sobre estacas no modelo
+
+- `elementos.BlocoEstacas` na planta (`Pavimento.blocos`): origem, ângulo, contorno local, altura, desnível do topo,
+  embutimento, estacas do contrato (`contrato.Estaca`, sem cópia de campos), ids dos pilares e materiais (vazio = os do
+  edifício). Arquivo, ids no projeto, revisões, template, cópia de edifício e as listas da janela principal.
+- `modelo/blocos.py`: planta ↔ local, contorno e estacas na planta, `pilares_no_bloco`, `para_contrato` e
+  `validar_bloco` (geometria, estacas, materiais, pilares existentes que nascem na planta e dentro do bloco; pilar em
+  dois blocos e nome repetido na planta).
+- Comandos: criar, mover, girar, espelhar (local espelhado em v, azimute −β), apagar; apagar um pilar do bloco recusa ou,
+  propagando, tira o pilar do bloco. 3D: prisma do bloco e estacas verticais.
+- Testes: `tests/test_bloco_q2b1.py` (caso à mão no cabeçalho). Hipóteses na D-216.
+- Revisão: copiar e espelhar com cópia levavam a ligação com o pilar do original (erro "pilar já ligado a outro bloco");
+  agora a cópia só leva os pilares copiados junto, com os ids novos (testes acrescentados).
+- Pendências: Q.2b2 (tela, lançamento sob pilares, "selecionar semelhantes", captura); estaca inclinada no 3D; cor
+  própria do bloco e da estaca no estilo 3D (hoje a da viga).
+
 ## 12/11/2026 — Q.5f: nós (CCC, CCT, CTT) e ancoragem
 
 - `estructo/concreto/ancoragem.py`: fctd, fbd, ℓb e ℓb,nec (NBR 6118:2023, 8.2.5, 9.3.2.1, 9.4.2.4, 9.4.2.5; η1 da

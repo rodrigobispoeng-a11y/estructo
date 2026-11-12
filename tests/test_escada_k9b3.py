@@ -34,7 +34,9 @@ def test_dois_cliques_fecham_o_desnivel_da_planta_de_baixo():
     e1 = el.Escada("E1", **campos)
     assert esc.numero_de_espelhos(e1) == 17
     tipo.escadas.append(e1)
-    assert not [p for p in validar(proj) if p.severidade in (ERRO, AVISO) and "escadas" in p.caminho]
+    # só o aviso de conforto (Blondel, decisão de 12/11/2026): 2 × 17,65 + 30 = 65,3 cm, acima de 65
+    assert [p.mensagem for p in validar(proj) if p.severidade in (ERRO, AVISO) and "escadas" in p.caminho] == [
+        "E1: conforto (Blondel) 2e + p = 65.3 cm, fora de 63 a 65 cm."]
     with pytest.raises(ValueError):
         esc.parametros_por_dois_pontos(ed, tipo.id, (1.0, 1.0), (1.0, 1.0))
 

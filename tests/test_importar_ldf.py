@@ -363,7 +363,9 @@ def test_lance_vira_escada():
     assert (esc.desnivel_inicio, esc.desnivel_fim) == pytest.approx((1.40, 0.0))
     assert [(c.natureza, round(c.valor, 6)) for c in esc.cargas] == [("Permanente", 0.980665)]
     assert not any("LE: escada" in a for a in avisos)
-    assert not [p for p in validar(Projeto(obra=Obra("Teste"), edificios=[e])) if "escadas" in p.caminho]
+    # só o aviso de conforto (Blondel, decisão de 12/11/2026): 2 × 17,5 + 25 = 60 cm, abaixo de 63
+    assert [p.mensagem for p in validar(Projeto(obra=Obra("Teste"), edificios=[e])) if "escadas" in p.caminho] == [
+        "LE: conforto (Blondel) 2e + p = 60.0 cm, fora de 63 a 65 cm."]
 
 
 def test_lance_sem_dfs_fica_fora():

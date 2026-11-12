@@ -682,6 +682,11 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
   Rodrigo 12/11: os arranques vêm do dimensionamento do pilar). Combinado com blocos (Q.5d3): id igual ao do
   `PilarNoBloco`, barras no sistema global, força por barra por combinação de ELU com o mesmo nome da combinação
   (tração negativa), cota da base do pilar; lb,nec fica com os blocos (9.4) até a Fase U calcular ancoragem
+  - [x] U.9a `EsforcoPilar`, `LancePilar`, `PilarEntrada` e `ArranquePilar` com a convenção dos blocos e a passagem
+    para o núcleo (teste de sinal); força em cada barra no plano de equilíbrio do ELU (`estructo/pilares/contrato.py`;
+    3 testes)
+  - [ ] U.9b Esforços importados do TQS (G04T) e do Estructo (G04/G06/G09), com a conversão do ADR-0009 na borda
+  - [ ] U.9c Seções de verificação do lance e combinação que governa (D-226)
 - [ ] U.10 Dimensionamento: catálogo de arranjos, busca do arranjo de menor peso, seleção no lance (D-228), taxas,
   18.4, cortante e torção, dimensões mínimas e γn, "Por quê?"
 - [ ] U.11a Pilar-parede: lâminas automáticas e editáveis (`LaminaPilar`), dispensa da 15.9.2

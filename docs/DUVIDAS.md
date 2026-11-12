@@ -169,6 +169,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - Data: 12/11/2026. Item: U.9 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: N > 0 compressão no motor de pilares (como o TQS); N, Vx, Vy, Mx, My, T simultâneos por combinação nos eixos globais e nos principais, kN e kN·m, regra da mão direita; conversão da convenção do solver (ADR-0009) só na borda, com teste de sinal. Para a Fase Q: esforços na base do primeiro lance (ELU, característicos e frequentes) e arranque com barras, gancho, tração ou compressão na combinação crítica e As,calc/As,ef (9.4.2.5).
+- U.9a (12/11): convenção implementada igual à do contrato dos blocos: N > 0 compressão; Mx, My, T vetores pela
+  regra da mão direita nos eixos globais (My > 0 comprime +x, Mx > 0 comprime −y); passagem ao núcleo da seção
+  girada: Mx_núcleo = −(c·Mx + s·My), My_núcleo = −s·Mx + c·My. Arranque: força no aço por barra e combinação de
+  ELU, tração negativa. Falta o Eng. Rodrigo conferir a convenção de sinais.
 - Estado: Combinar com a frente de blocos; o Eng. Rodrigo só confere a convenção de sinais.
 
 ## D-233 — Biblioteca dos gráficos 2D (respondida, 12/11/2026, U.12)

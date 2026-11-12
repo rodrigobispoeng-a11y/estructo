@@ -381,9 +381,18 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   uma rodada do TQS com o apoio no pilar articulado
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
-- [ ] M.1 [validação] ADR do servidor MCP: SDK e licença, transporte local, níveis de permissão (Leitura, Proposta, Execução), mapeamento dos comandos de domínio e rastro na auditoria
+- [x] M.1 [validação] ADR do servidor MCP: SDK e licença, transporte local, níveis de permissão (Leitura, Proposta, Execução), mapeamento dos comandos de domínio e rastro na auditoria. VALIDADO por Eng. Rodrigo em 12/11/2026: "aprovo o ADR 008" (ADR-0008 aceito; D-160 a D-163 pelas hipóteses do ADR)
   (12/11/2026: ADR-0008 proposto, D-160 a D-163; AGUARDA VALIDAÇÃO do Eng. Rodrigo)
 - [ ] M.2 Servidor MCP de leitura e modelagem, sobre os comandos de domínio (depois do M.1)
+  - [x] M.2a Sem tela: catálogo de comandos (`estructo/aplicacao/catalogo.py`, unidades da borda m, cm, graus, tf),
+    sessão com os três níveis, propostas, proposta obsoleta e registro da IA no projeto (`estructo/mcp/sessao.py`),
+    servidor por stdio (`python -m estructo.mcp`), `mcp` 2.3.0 registrado; testes com cliente em memória e stdio
+  - [ ] M.2b Borda Qt: HTTP em 127.0.0.1 com token, passagem para o thread da interface, `ComandoDominio` no
+    `QUndoStack` (com a origem "IA: <cliente>"), conferência em cópia medida contra os 100 ms, barra de estado com o nível, painel de propostas com aceitar e recusar, prévia fantasma e realce;
+    Arquivo › Opções › IA (MCP); capturas
+  - [ ] M.2c Catálogo maior: envelopes `criar_pilar`, `criar_viga`, `criar_laje`, `criar_eixo`, espelhar, matriz,
+    dividir e unir vigas, os `COMANDOS` de volumetria e paramétricos; recursos `estructo://projeto/...`;
+    pedido composto (uma ação só); `capturar_vista`; ponte `estructo-mcp-ponte`
 
 ## Fase N — Objetos de volumetria (PLANEJAMENTO 15.4, pedido de 10/11/2026)
 Sólidos 3D sem caráter estrutural, só de volumetria, para o IFC e a compatibilização. Fora da análise, das cargas, do
@@ -577,7 +586,10 @@ Dúvidas D-200 a D-219.
   como especificação de desenho e lista de oráculos, sem copiar arquivos
 - [x] Q.2a Contrato de cálculo em `estructo/fundacoes/blocos/contrato.py` (bloco, estacas, pilares, esforços,
   carregamento, peso próprio; kN e m; convenção igual à da frente de pilares)
-- [ ] Q.2b Bloco e estacas como elementos do modelo: arquivo de projeto, comandos de domínio e critérios
+- [x] Q.2b1 Bloco e estacas como elementos do modelo: arquivo de projeto, comandos de domínio, validação, ligação com os
+  pilares, conversão para o `contrato.Bloco` e 3D (D-216)
+- [ ] Q.2b2 Tela: lançar o bloco na planta de fundação sob um ou vários pilares (arranjos de 1 a n estacas), desenho em
+  planta, painel pelo domínio e captura
 - [x] Q.3a R1 Nokkentved: método do FundaCalc `blocos/` reescrito em kN na convenção do contrato (a `Convencao` do
   TQS fica no leitor do Q.4); oráculos à mão no teste
 - [ ] Q.3a2 Oráculo de livro (edição e página) para 3 e 4 estacas no R1 e no R2, depois da D-208 (só bibliografia
@@ -653,12 +665,27 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
   (`momento_curvatura.py`; 9 testes; pico da curva de 2ª ordem pela hipótese da D-223)
 - [x] U.5 Lance isolado: le, λ, αb, λ1, M1d,mín e envoltória mínima, λ ≤ 200 (Emenda 1); norma aplicada à mão no teste
   (`estructo/pilares/esbeltez.py`; 9 testes; leitura do caso d) do αb e opção do TQS esperam a D-227)
-- [ ] U.6a Curvatura aproximada (norma aplicada à mão no teste)
-- [ ] U.6b κ aproximado iterativo e direto (norma aplicada à mão; direto = iterativo convergido)
-- [ ] U.6c Pilar-padrão acoplado a N-M-1/r (oráculo do U.4; consistência com o U.7)
-- [ ] U.6d Flexão oblíqua: 15.8.3.3.5 e 17.2.5 contra a superfície exata (D-222)
+- [x] U.6a Curvatura aproximada (norma aplicada à mão no teste) (`estructo/pilares/pilar_padrao.py`)
+- [x] U.6b κ aproximado iterativo e direto (norma aplicada à mão; direto = iterativo convergido) (mesmo módulo; 10 testes
+  com o U.6a)
+- [x] U.6c Pilar-padrão acoplado a N-M-1/r (oráculo do U.4; consistência com o U.7) (`acoplado_nm1r`; 3 testes;
+  a consistência com o método geral fica no U.7)
+- [x] U.6d Flexão oblíqua: 15.8.3.3.5 e 17.2.5 contra a superfície exata (D-222) (`estructo/pilares/obliqua.py`; 5
+  testes; 17.2.5 só como comparação)
 - [ ] U.7 Método geral: barra NLFG própria, imperfeição ou M1d,mín, fluência (15.8.4), vínculos e molas, comprimento de
   arco e carga-limite, convergência por refinamento; Euler, viga-coluna elástica e ensaios publicados (D-221, D-223, D-229)
+  - [x] U.7a Barra biapoiada em flexão reta: M-1/r elástica ou da seção (15.3.1), imperfeição senoidal, Newton,
+    estabilidade pelo determinante, carga-limite, convergência O(h²) e Richardson; viga-coluna e Euler (Timoshenko e
+    Gere) (`estructo/pilares/metodo_geral.py`; 4 testes)
+  - [x] U.7b Fluência (15.8.4): ecc com φ e a parcela quase permanente (D-229), ea da 11.3.3.4.2 (D-236)
+    (`estructo/pilares/fluencia.py`; 3 testes)
+  - [x] U.7b2 Fluência no método geral pelo diagrama tensão-deformação alongado (1 + φef), comparado ao ecc
+    (`Concreto.fluencia`, `LeiSecao(fluencia_ef=...)`; 1 teste)
+  - [x] U.7c1 Vínculos e molas de rotação nos extremos e lance em balanço (Timoshenko e Gere: balanço com P e Q,
+    Euler do balanço, engaste-engaste, engaste-articulação e molas iguais) (2 testes)
+  - [ ] U.7c2 Flexão oblíqua vetorial no método geral (curvatura em duas direções com a seção do U.4)
+  - [ ] U.7c3 Comprimento de arco para seguir o ramo descendente depois da carga-limite
+  - [ ] U.7d Ensaios publicados (carga de ruptura medida) contra o método geral, com a bibliografia aprovada (D-235)
 - [ ] U.8 Quadro comparativo dos métodos e convergência, tolerâncias aprovadas antes (D-230)
 - [ ] U.9 Contrato `EsforcoPilar` e `PilarEntrada` (D-234): digitado, importado do TQS (G04T), do Estructo (G04/G06/G09);
   efeitos já cobertos; seções de verificação (D-226); saída para blocos e sapatas (Fase Q): `ArranquePilar` com a

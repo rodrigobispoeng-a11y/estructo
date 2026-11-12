@@ -19,7 +19,7 @@ from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranch
 from estructo.modelo.registro_processamento import RegistroProcessamento, validar_registro
 from estructo.modelo.vento import Vento, validar_vento
 from estructo.modelo.volumetria import ObjetoVolumetria   # noqa: F401 (reexportado)
-from estructo.modelo.elementos import Abertura, DesenhoPlanta, Eixo, Escada, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
+from estructo.modelo.elementos import Abertura, BlocoEstacas, DesenhoPlanta, Eixo, Escada, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.titulos import PadraoTitulo, padroes_iniciais
 from estructo.vistas import ModeloVista, modelos_iniciais, validar_modelos
 from estructo.estilo3d import EstiloVisualizacao
@@ -143,6 +143,7 @@ class Pavimento:
     volumetria: list[ObjetoVolumetria] = field(default_factory=list)   # sólidos sem caráter estrutural (N.1)
     niveis_auxiliares: list[NivelAuxiliar] = field(default_factory=list)   # K.9a: níveis a meia altura (PAX, D-112)
     escadas: list[Escada] = field(default_factory=list)   # K.9b: lances de escada desta planta (D-113)
+    blocos: list[BlocoEstacas] = field(default_factory=list)   # Q.2b: blocos sobre estacas desta planta (ADR-0010)
 
 
 def desnivel_do_nivel(pavimento: Pavimento, numero: Any) -> float:
@@ -465,6 +466,9 @@ class Projeto:
     estilo_planta: EstiloPlanta = field(default_factory=EstiloPlanta)
     revisao: int = 0
     id: str = field(default_factory=novo_id)
+    # M.2 (ADR-0008, 6; D-160): registro dos pedidos da IA pelo MCP, só acrescentado; cada linha é um dicionário JSON
+    # (data, cliente, nível, ferramenta, parâmetros, resultado, ids, revisão), para a trilha de auditoria (7.5)
+    registro_ia: list[dict] = field(default_factory=list)
 
     def registrar_alteracao(self) -> int:
         self.revisao += 1
@@ -482,7 +486,7 @@ class Projeto:
             ids.extend(x.id for x in e.eixos if isinstance(x.id, str))
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
-                                         *p.volumetria, *p.escadas)
+                                         *p.volumetria, *p.escadas, *p.blocos)
                            if isinstance(x.id, str))
         for lista in (self.materiais, self.secoes, self.criterios, self.regioes):
             ids.extend(x.id for x in lista)
@@ -758,6 +762,19 @@ def _validar(projeto: Projeto) -> list[Problema]:
                 p.extend(validar_escada(escada, be))
                 if escada.nome and nomes_escadas.count(escada.nome) > 1:
                     p.append(Problema(ERRO, f"{be}.nome", f"{pav.nome}: nome de escada repetido ({escada.nome})."))
+            from estructo.modelo.blocos import validar_bloco
+            nomes_blocos = [x.nome for x in pav.blocos]
+            pilares_em_blocos: list[str] = []
+            for j, bloco in enumerate(pav.blocos):               # Q.2b
+                bb = f"{base}.pavimentos[{k}].blocos[{j}]"
+                p.extend(validar_bloco(bloco, bb, e, pav))
+                if bloco.nome and nomes_blocos.count(bloco.nome) > 1:
+                    p.append(Problema(ERRO, f"{bb}.nome", f"{pav.nome}: nome de bloco repetido ({bloco.nome})."))
+                if isinstance(bloco.pilares, list):
+                    repetidos = [i for i in dict.fromkeys(bloco.pilares) if i in pilares_em_blocos]
+                    if repetidos:
+                        p.append(Problema(ERRO, f"{bb}.pilares", f"{bloco.nome}: pilar já ligado a outro bloco."))
+                    pilares_em_blocos += [i for i in dict.fromkeys(bloco.pilares) if isinstance(i, str)]
             from estructo.modelo.elementos import validar_furo_viga
             vigas_da_planta = {v.id: v for v in pav.vigas}
             nomes_furos = [f.nome for f in pav.furos_viga]

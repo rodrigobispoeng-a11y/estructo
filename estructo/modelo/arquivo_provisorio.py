@@ -19,7 +19,7 @@ from estructo.modelo.emissao import Folha
 from estructo.modelo.pranchas import CriteriosPranchas
 from estructo.modelo.registro_processamento import RegistroProcessamento
 from estructo.modelo.vento import Vento
-from estructo.modelo.elementos import construir_desenho, construir_eixo, construir_escada
+from estructo.modelo.elementos import construir_bloco, construir_desenho, construir_eixo, construir_escada
 from estructo.modelo.elementos import construir_abertura, construir_bordo, construir_furo_viga, construir_laje, construir_pilar, construir_viga
 from estructo.modelo.titulos import PadraoTitulo
 from estructo.modelo.volumetria import construir_volumetria
@@ -74,6 +74,8 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
                            for j, o in enumerate(pavimento.get("volumetria", []))],
             "escadas": [construir_escada(x, construtor(f"escadas[{j}]"))
                         for j, x in enumerate(pavimento.get("escadas", []))],
+            "blocos": [construir_bloco(x, construtor(f"blocos[{j}]"))
+                       for j, x in enumerate(pavimento.get("blocos", []))],
             "cortes": [_construir(CortePlanta, _corte_do_arquivo(c), f"{caminho}.cortes[{j}]")
                        for j, c in enumerate(pavimento.get("cortes", []))],
             "niveis_auxiliares": [_construir(NivelAuxiliar, n, f"{caminho}.niveis_auxiliares[{j}]")
@@ -96,6 +98,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
     bruto = dict(dados.get("projeto") or {})
     if bruto.get("norma") in NOMES_ANTIGOS_NORMA:   # projeto salvo antes do D.0
         bruto["norma"] = NOMES_ANTIGOS_NORMA[bruto["norma"]]
+    if "registro_ia" in bruto and not (isinstance(bruto["registro_ia"], list)       # M.2: linhas do registro da IA
+                                      and all(isinstance(x, dict) for x in bruto["registro_ia"])):
+        raise ArquivoInvalido("registro_ia: esperada lista de registros")
     if "funcionalidades" in bruto and not (isinstance(bruto["funcionalidades"], list)
                                           and all(isinstance(f, str) for f in bruto["funcionalidades"])):
         raise ArquivoInvalido("funcionalidades: esperada lista de textos")

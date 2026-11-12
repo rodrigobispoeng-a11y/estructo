@@ -33,7 +33,8 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "Eixo": "eixos",               # J.3i: eixos de locação (do edifício, como o pilar)
           "FuroViga": "furos_viga",      # J.3b: furos hospedados nas vigas
           "ObjetoVolumetria": "volumetria",   # N.1: sólidos de volumetria (sem caráter estrutural)
-          "Escada": "escadas"}           # K.9b: lances de escada
+          "Escada": "escadas",           # K.9b: lances de escada
+          "BlocoEstacas": "blocos"}      # Q.2b: blocos sobre estacas
 DO_EDIFICIO = ("Pilar", "Eixo")      # tipos guardados no edifício, não no pavimento
 
 
@@ -178,6 +179,7 @@ FORA_DA_COPIA = {
     "Laje": {"contorno", "furos", "vigas_contorno", "ponto_titulo", "marcas_nivel",
              "cargas_lineares"},             # K.4d: a parede tem lugar na planta, não passa para outra laje
     "Escada": {"pontos"},
+    "BlocoEstacas": {"origem", "angulo", "pilares"},   # Q.2b: posição e pilares são do lugar, não passam adiante
 }
 
 
@@ -408,7 +410,7 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo, el.Escada)):
         obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
-    elif isinstance(obj, ObjetoVolumetria):              # N.3: o contorno e o perfil são locais, só a origem anda
+    elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas)):   # N.3, Q.2b: geometria local, só a origem anda
         obj.origem = (obj.origem[0] + dx, obj.origem[1] + dy)
 
 
@@ -647,6 +649,9 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
             novo.vigas_contorno = [mapa.get(i, i) for i in novo.vigas_contorno]
         elif isinstance(novo, el.Abertura):
             novo.laje_id = mapa.get(novo.laje_id, novo.laje_id)
+        elif isinstance(novo, el.BlocoEstacas):
+            # Q.2b1 (revisão): um pilar só nasce num bloco; a cópia leva só os pilares copiados junto, com os ids novos
+            novo.pilares = [mapa[i] for i in novo.pilares if i in mapa]
         elif isinstance(novo, el.DesenhoPlanta) and any(novo.ancoras):
             # cota paramétrica (revisor J.12): amarrada a um elemento copiado junto, passa para a cópia dele; a um
             # que fica, solta-se no ponto em que ele está (a cópia não mede o original)
@@ -1185,6 +1190,14 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada)):     # K.9b1: a escada mantém pé → topo
         obj.pontos = [ponto(p) for p in obj.pontos]
+    elif isinstance(obj, el.BlocoEstacas):
+        # Q.2b: Ref·R(α) = R(2θ − α)·diag(1, −1): a origem refletida, o ângulo 2θ − α e o local espelhado em v
+        # (contorno e cabeças das estacas v → −v, na ordem inversa para o contorno seguir anti-horário; azimute β → −β)
+        import dataclasses
+        obj.origem = ponto(obj.origem)
+        obj.angulo = (2 * th - obj.angulo) % (2 * math.pi)
+        obj.contorno = [(u, -v) for u, v in reversed(obj.contorno)]
+        obj.estacas = [dataclasses.replace(e, y=-e.y, azimute=(-e.azimute) % 360.0) for e in obj.estacas]
     elif isinstance(obj, ObjetoVolumetria):
         # N.3: Ref·R(α) = R(2θ − α)·diag(1, −1). Caixa, cilindro e cone são simétricos em y local (o diag some);
         # a extrusão leva o diag no contorno local; a revolução troca o arco [0, Θ] por [−Θ, 0], que é o mesmo arco
@@ -1277,7 +1290,7 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
         obj.contorno = [ponto(p) for p in obj.contorno]
     elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada)):     # K.9b1: a escada mantém pé → topo
         obj.pontos = [ponto(p) for p in obj.pontos]
-    elif isinstance(obj, ObjetoVolumetria):              # N.3: a origem gira e o sistema local soma φ
+    elif isinstance(obj, (ObjetoVolumetria, el.BlocoEstacas)):   # N.3, Q.2b: a origem gira e o sistema local soma φ
         obj.origem = ponto(obj.origem)
         if girar_secao:
             obj.angulo = (obj.angulo + angulo) % (2 * math.pi)
@@ -1611,6 +1624,8 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
             depois.apoios = [i for i in depois.apoios if i not in conjunto]
         elif isinstance(depois, el.Laje):
             depois.vigas_contorno = [i for i in depois.vigas_contorno if i not in conjunto]
+        elif isinstance(depois, el.BlocoEstacas):         # Q.2b: o pilar apagado sai do bloco
+            depois.pilares = [i for i in depois.pilares if i not in conjunto]
         alterados.append(Entrada(dep.id, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
     return Diferenca(f"Apagar {len(apagados)} elemento(s)", edificio.id, alterados=tuple(alterados), apagados=tuple(apagados))
 
@@ -1671,6 +1686,11 @@ class Historico:
         self._simulando = False
         self._mudancas = 0                    # J.22: toda mudança do modelo (executar, desfazer, refazer)
         self._desfeito_em: dict[int, int] = {}   # id(dif) → `_mudancas` quando foi desfeita
+        self._origens: dict[int, str] = {}       # M.2 (ADR-0008, 6): id(dif) → "usuario" ou "IA: <cliente>"
+
+    def origem(self, dif: Diferenca) -> str:
+        """M.2: quem pediu a ação ("usuario" quando não foi informado)."""
+        return self._origens.get(id(dif), "usuario")
 
     def _edificio(self, dif: Diferenca):
         e = next((x for x in self.projeto.edificios if x.id == dif.edificio_id), None)
@@ -1678,7 +1698,7 @@ class Historico:
             raise ComandoRecusado(f"edifício {dif.edificio_id or 'vazio'} não existe")
         return e
 
-    def executar(self, dif: Diferenca, chave=None) -> Diferenca:
+    def executar(self, dif: Diferenca, chave=None, origem: str = "usuario") -> Diferenca:
         """Atômico: qualquer falha (recusa da validação, diferença obsoleta, dado que quebra a
         validação) devolve o edifício exatamente como estava, com os mesmos objetos, e sobe como
         `ComandoRecusado`. Limitação conhecida: a recusa compara a contagem das mensagens de erro;
@@ -1709,6 +1729,7 @@ class Historico:
         if chave is None:
             for d in self.refazer_pilha:
                 self._estados.pop(id(d), None)
+                self._origens.pop(id(d), None)
             self.refazer_pilha.clear()
             self.chaves_refazer.clear()
         else:                                           # J.22: a ação nova descarta o refazer da mesma chave
@@ -1716,11 +1737,13 @@ class Historico:
             for k, d in enumerate(self.refazer_pilha):
                 if k not in manter:
                     self._estados.pop(id(d), None)
+                    self._origens.pop(id(d), None)
             self.refazer_pilha = [self.refazer_pilha[k] for k in manter]
             self.chaves_refazer = [self.chaves_refazer[k] for k in manter]
         from estructo.modelo.revisoes import marcar_revisao
         marcar_revisao(edificio, dif, self.projeto.registrar_alteracao())   # H.4
         self._estados[id(dif)] = (estado_antes, {i: _estado(edificio, i) for i in _ids_da(dif)})
+        self._origens[id(dif)] = origem
         self._invalidar(dif)
         return dif
 
@@ -1822,7 +1845,7 @@ def _containers(edificio) -> list[list]:
     listas = [edificio.pilares, edificio.eixos]
     for pav in edificio.pavimentos:
         listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
-                   pav.escadas]
+                   pav.escadas, pav.blocos]
     return listas
 
 

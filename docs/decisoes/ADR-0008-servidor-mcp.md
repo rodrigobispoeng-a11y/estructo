@@ -1,5 +1,5 @@
 # ADR-0008 — Servidor MCP para controle por IA
-Estado: Proposto | Data: 12/11/2026 | Gate: G05A (servidor de leitura e modelagem). PLANEJAMENTO 10.1, D-08.
+Estado: Aceito (Eng. Rodrigo, 12/11/2026, "aprovo o ADR 008"; hipóteses das D-160 a D-163 adotadas como escritas) | Data: 12/11/2026 | Gate: G05A (servidor de leitura e modelagem). PLANEJAMENTO 10.1, D-08.
 Item M.1 do ROADMAP.
 
 ## Problema

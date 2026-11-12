@@ -50,7 +50,11 @@ TIPOS_LAJE = ("Maciça", "Nervurada", "Treliçada")
 # espessura constante (espelhos e pisos); espinha de peixe: viga central inclinada e degraus em balanço dos dois lados;
 # em balanço: viga lateral inclinada e degraus em balanço de um lado.
 TIPOS_ESCADA = ("Lisa", "Plissada", "Espinha de peixe", "Balanço")
-LADOS_VIGA_ESCADA = ("Esquerdo", "Direito")     # lado da viga do balanço, olhando do pé para o topo
+LADOS_VIGA_ESCADA = ("Esquerdo", "Direito")
+# Conforto do degrau pela fórmula de Blondel, 2e + p (decisão do Eng. Rodrigo em 12/11/2026 14h59), sobre o degrau
+# acabado; faixa padrão a da NBR 9050 (rotas acessíveis, escadas), de 0,63 a 0,65 m, até a resposta sobre a faixa (D-116)
+BLONDEL_MIN, BLONDEL_MAX = 0.63, 0.65   # m
+ESPESSURA_MINIMA_PLISSADA = 0.12   # m, decisão do Eng. Rodrigo em 12/11/2026 14h58 (D-116)     # lado da viga do balanço, olhando do pé para o topo
 TIPOS_ELEMENTO = ("Pilar", "Viga", "Laje", "Abertura")
 NATUREZAS_CARGA = ("Permanente", "Variável")
 
@@ -290,6 +294,32 @@ class Escada:
     viga_b: float = 0.20
     viga_h: float = 0.40
     lado_viga: str = "Esquerdo"
+    revisao: int = 0
+    excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
+
+
+@dataclass
+class BlocoEstacas:
+    """Q.2b (ADR-0010, contrato do Q.2a): bloco de coroamento sobre estacas como elemento da planta (normalmente a
+    Fundação). Sistema local do bloco: origem em `origem` (m, planta), eixo x local girado de `angulo` (rad,
+    anti-horário), z para cima com z = 0 no FUNDO do bloco, como em `fundacoes.blocos.contrato`. `contorno` é o polígono
+    do bloco em coordenadas locais (m). As estacas são as do contrato (`contrato.Estaca`, cabeça em x, y locais; α e β
+    em graus, β a partir do x local), guardadas sem cópia de campos. O topo do bloco fica na cota da planta menos
+    `desnivel_topo` (positivo para baixo, convenção do DFS). `pilares` são os ids dos pilares que nascem no bloco.
+    fck, fyk e cobrimento None = os do edifício (fck das fundações, CA-50 e cobrimento em contato com o solo)."""
+    nome: str = "B1"
+    id: str = field(default_factory=_novo_id)
+    origem: tuple[float, float] = (0.0, 0.0)          # m, planta
+    angulo: float = 0.0                                # rad
+    contorno: list[tuple[float, float]] = field(default_factory=list)   # m, local
+    altura: float = 0.60                               # m
+    desnivel_topo: float = 0.0                         # m, positivo para baixo da cota da planta
+    embutimento: float = 0.0                           # m, cabeça das estacas acima do fundo do bloco (contrato)
+    estacas: list = field(default_factory=list)        # contrato.Estaca, posições locais
+    pilares: list[str] = field(default_factory=list)   # ids dos pilares que nascem no bloco
+    fck: float | None = None                           # MPa; None = fck das fundações do edifício
+    fyk: float | None = None                           # MPa; None = 500 (CA-50)
+    cobrimento: float | None = None                    # m; None = o do edifício (em contato com o solo)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -740,7 +770,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         eixo.id = _novo_id()
     for pav in edificio.pavimentos:
         for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
-                         *getattr(pav, "furos_viga", ()), *getattr(pav, "volumetria", ()), *getattr(pav, "escadas", ())):
+                         *getattr(pav, "furos_viga", ()), *getattr(pav, "volumetria", ()), *getattr(pav, "escadas", ()),
+                         *getattr(pav, "blocos", ())):
             antigo, elemento.id = elemento.id, _novo_id()
             mapa[antigo] = elemento.id
     def _chave(chave: str) -> str:
@@ -748,7 +779,7 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         return f"{mapa_pavimentos.get(pav_id, '')}#{n}"
     for elemento in (*edificio.pilares, *(x for pv in edificio.pavimentos
                                           for x in (*pv.vigas, *pv.lajes, *pv.aberturas, *pv.bordos,
-                                                    *getattr(pv, "escadas", ())))):
+                                                    *getattr(pv, "escadas", ()), *getattr(pv, "blocos", ())))):
         if isinstance(elemento.excecoes, dict):      # H.3: a chave leva o id da planta
             elemento.excecoes = {_chave(k): v for k, v in elemento.excecoes.items()}
     for pav in edificio.pavimentos:
@@ -760,6 +791,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
             abertura.laje_id = mapa.get(abertura.laje_id, "")
         for furo in getattr(pav, "furos_viga", ()):  # J.3b
             furo.viga_id = mapa.get(furo.viga_id, "")
+        for bloco in getattr(pav, "blocos", ()):     # Q.2b
+            bloco.pilares = [mapa.get(i, "") for i in bloco.pilares]
 
 
 # --- leitura de arquivo ------------------------------------------------------------------------
@@ -857,6 +890,19 @@ def construir_abertura(dados: dict[str, Any], construir) -> Abertura:
 
 def construir_escada(dados: dict[str, Any], construir) -> Escada:
     return construir(Escada, _cargas_do_arquivo(_geometria_do_arquivo(dados), construir), "escada")
+
+
+def construir_bloco(dados: dict[str, Any], construir) -> BlocoEstacas:
+    """Q.2b: as estacas do JSON viram `contrato.Estaca` (construtor estrito) e os pares viram tuplas."""
+    from estructo.fundacoes.blocos.contrato import Estaca
+    bruto = _geometria_do_arquivo(dados)
+    if isinstance(bruto, dict):
+        if isinstance(bruto.get("origem"), list) and len(bruto["origem"]) == 2:
+            bruto["origem"] = tuple(bruto["origem"])
+        if isinstance(bruto.get("estacas"), list):
+            bruto["estacas"] = [construir(Estaca, x, f"estacas[{i}]") if isinstance(x, dict) else x
+                                for i, x in enumerate(bruto["estacas"])]
+    return construir(BlocoEstacas, bruto, "bloco")
 
 
 def construir_bordo(dados: dict[str, Any], construir) -> FechamentoBordo:
@@ -1316,7 +1362,8 @@ def validar_relacoes(edificio, base: str) -> list:
     # ID repetido é acusado no projeto inteiro (Projeto.todos_os_ids); aqui, só o ID vazio
     pares = [(pl.id, f"{base}.pilares[{k}]") for k, pl in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
-        for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga", "volumetria", "escadas"):
+        for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga", "volumetria", "escadas",
+                           "blocos"):
             pares += [(x.id, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for ident, caminho in pares:
         if not isinstance(ident, str) or not ident:
@@ -1324,7 +1371,8 @@ def validar_relacoes(edificio, base: str) -> list:
     # revisão: inteiro ≥ 0 (H.1)
     elementos = [(x, f"{base}.pilares[{k}]") for k, x in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
-        for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga", "volumetria", "escadas"):
+        for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga", "volumetria", "escadas",
+                           "blocos"):
             elementos += [(x, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for x, caminho in elementos:
         if not isinstance(x.revisao, int) or isinstance(x.revisao, bool) or x.revisao < 0:
@@ -1474,6 +1522,14 @@ def elementos_fisicos(edificio) -> list[ElementoFisico]:
         for bordo in pav.bordos:                      # J.2f: sem seção nem material; só a linha
             saida.append(ElementoFisico(bordo.id, bordo.revisao, "FechamentoBordo", bordo.nome, (pav.id,),
                                         tuple(bordo.pontos), (None,), (), (), bordo))
+        for bloco in getattr(pav, "blocos", ()):       # Q.2b: o bloco aponta os pilares que nascem nele
+            fck_b = bloco.fck if bloco.fck is not None else edificio.fck_fundacoes
+            pilares_b = bloco.pilares if isinstance(bloco.pilares, list) else []
+            saida.append(ElementoFisico(bloco.id, bloco.revisao, "BlocoEstacas", bloco.nome, (pav.id,),
+                                        (bloco.origem, bloco.angulo, tuple(
+                                            tuple(q) if isinstance(q, (list, tuple)) else q
+                                            for q in (bloco.contorno if isinstance(bloco.contorno, list) else ()))),
+                                        (fck_b,), (bloco.altura,), tuple(("pilar", i) for i in pilares_b), bloco))
     return saida
 
 
@@ -1512,6 +1568,9 @@ def validar_escada(e: Escada, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.tipo", f"{nome}: tipo de escada desconhecido ({e.tipo})."))
     elif e.tipo in ("Espinha de peixe", "Balanço") and not (_positivo(e.viga_b) and _positivo(e.viga_h)):
         p.append(Problema(ERRO, f"{base}.viga_b", f"{nome}: a viga da escada precisa de b e h positivos."))
+    elif e.tipo == "Plissada" and _positivo(e.espessura) and e.espessura < ESPESSURA_MINIMA_PLISSADA - 1e-9:
+        p.append(Problema(ERRO, f"{base}.espessura", f"{nome}: a escada plissada precisa de pelo menos "
+                                                      f"{ESPESSURA_MINIMA_PLISSADA * 100:g} cm de espessura."))
     elif e.tipo == "Balanço" and e.lado_viga not in LADOS_VIGA_ESCADA:
         p.append(Problema(ERRO, f"{base}.lado_viga", f"{nome}: lado da viga deve ser Esquerdo ou Direito."))
     elif not all(_finito(getattr(e, c, 0.0)) and getattr(e, c, 0.0) >= 0
@@ -1530,5 +1589,10 @@ def validar_escada(e: Escada, base: str) -> list:
             p.append(Problema(AVISO, f"{base}.pontos", f"{nome}: linha de subida de {escadas.comprimento(e):.3f} m, "
                                                         f"diferente de {n - 1} pisos de {e.piso * 100:g} cm "
                                                         f"({(n - 1) * e.piso:.3f} m)."))
+    if not any(x.severidade == ERRO for x in p) and _positivo(e.espelho) and _positivo(e.piso):
+        blondel = 2 * e.espelho + e.piso
+        if not BLONDEL_MIN - 1e-6 <= blondel <= BLONDEL_MAX + 1e-6:
+            p.append(Problema(AVISO, f"{base}.piso", f"{nome}: conforto (Blondel) 2e + p = {blondel * 100:.1f} cm, fora "
+                                                      f"de {BLONDEL_MIN * 100:g} a {BLONDEL_MAX * 100:g} cm."))
     p.extend(problemas_das_cargas(e, base, nome))
     return p

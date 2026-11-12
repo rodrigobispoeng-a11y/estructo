@@ -54,17 +54,27 @@ class Concreto:
     hipótese adotada é σpico = 1,10·0,85·ηc·fcd (D-223, aberta; leitura usual do pilar-padrão com N-M-1/r).
     HIPÓTESE CONSERVADORA: a leitura literal "pico = 1,10·fcd" daria seção mais rígida e 2ª ordem menor; a
     adotada dá menor rigidez e efeitos de 2ª ordem maiores. Pode mudar quando a D-223 for decidida.
+
+    Fluência no método geral (U.7b2, alternativa ao ecc da 15.8.4; D-229): `fluencia` = φef alonga o diagrama de 2ª
+    ordem inteiro na direção das deformações, σ(ε) = σ0(ε/(1 + φef)) com εc2 e εcu multiplicados por (1 + φef)
+    (procedimento da literatura, p. ex. EN 1992-1-1, 5.8.6(4); não é dispositivo da NBR 6118). Só com o diagrama de
+    2ª ordem.
     """
     fck: float                    # MPa
     gama_c: float = 1.4
     norma: str = PERFIL_2023
     diagrama: str = DIAGRAMA_ELU
+    fluencia: float = 0.0         # φef: só no diagrama de 2ª ordem, alonga as deformações por (1 + φef) (U.7b2)
 
     def __post_init__(self) -> None:
         if not 20.0 <= self.fck <= 90.0:
             raise ValueError(f"fck fora das classes C20 a C90 da NBR 6118 (8.2.1): {self.fck} MPa")
         if self.diagrama not in (DIAGRAMA_ELU, DIAGRAMA_SEGUNDA_ORDEM):
             raise ValueError(f"diagrama desconhecido: {self.diagrama}")
+        if self.fluencia < 0.0:
+            raise ValueError("φef não pode ser negativo")
+        if self.fluencia > 0.0 and self.diagrama != DIAGRAMA_SEGUNDA_ORDEM:
+            raise ValueError("o diagrama alongado pela fluência só vale na análise de 2ª ordem")
 
     @property
     def fcd(self) -> float:
@@ -73,11 +83,11 @@ class Concreto:
 
     @property
     def eps_c2(self) -> float:
-        return eps_c2(self.fck)
+        return eps_c2(self.fck) * (1.0 + self.fluencia)
 
     @property
     def eps_cu(self) -> float:
-        return eps_cu(self.fck)
+        return eps_cu(self.fck) * (1.0 + self.fluencia)
 
     @property
     def n(self) -> float:

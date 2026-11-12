@@ -18,7 +18,8 @@ from estructo.propriedades import CALCULADO, ESCOLHA, NUMERO, TEXTO, DescricaoOb
 
 # comando da planta → id do comando no registro (ribbon, busca, repetir com Enter)
 COMANDOS = {"vol_caixa": "volumetria.caixa", "vol_cilindro": "volumetria.cilindro", "vol_cone": "volumetria.cone",
-            "vol_extrusao": "volumetria.extrusao", "vol_revolucao": "volumetria.revolucao"}
+            "vol_extrusao": "volumetria.extrusao", "vol_revolucao": "volumetria.revolucao",
+            "vol_varredura": "volumetria.varredura"}
 DICAS = {
     "vol_caixa": ("Caixa de volumetria", "clique dois cantos opostos da base, na planta ou no 3D (altura de 1 m; muda no painel)"),
     "vol_cilindro": ("Cilindro de volumetria", "clique o centro e um ponto da borda da base, na planta ou no 3D"),
@@ -27,6 +28,8 @@ DICAS = {
     "vol_extrusao": ("Extrusão de volumetria", "clique os vértices do contorno e Enter, na planta ou no 3D "
                                               "(dois cantos opostos e Enter: retângulo)"),
     "vol_revolucao": ("Revolução de volumetria", "clique o ponto do eixo de giro, na planta ou no 3D (o perfil muda no painel)"),
+    "vol_varredura": ("Extrusão ao longo de caminho", "clique os pontos do caminho e Enter, na planta ou no 3D (seção "
+                                                      "de 20 × 20 cm; muda no painel)"),
 }
 
 
@@ -106,7 +109,7 @@ def descricao_para(objetos) -> DescricaoObjeto:
 
 
 ICONES = {"Caixa": "vol_caixa", "Cilindro": "vol_cilindro", "Cone": "vol_cone", "Extrusão": "vol_extrusao",
-          "Revolução": "vol_revolucao", "Varredura": "vol_extrusao"}   # N.2c: sem comando de clique até o P.1
+          "Revolução": "vol_revolucao", "Varredura": "vol_varredura"}
 
 
 class AtributosVolumetria:
@@ -181,7 +184,7 @@ class AtributosVolumetria:
         return campos
 
 
-TIPO_DO_COMANDO = {comando: tipo for tipo, comando in ICONES.items() if tipo != "Varredura"}   # "vol_caixa" → "Caixa"
+TIPO_DO_COMANDO = {comando: tipo for tipo, comando in ICONES.items()}     # "vol_caixa" → "Caixa"
 
 
 def iniciar_no_3d(vistas, comando: str, ativa, ao_pedir) -> int:

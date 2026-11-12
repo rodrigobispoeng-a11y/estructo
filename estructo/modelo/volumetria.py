@@ -258,13 +258,16 @@ def validar_volumetria(obj: ObjetoVolumetria, base: str) -> list:
 # --- criação pelos pontos clicados na planta (N.2) ----------------------------------------------
 ALTURA_PADRAO = 1.0           # m: altura do sólido criado pela planta (hipótese D-102; muda no painel)
 PERFIL_PADRAO = [(0.0, 0.0), (0.5, 0.0), (0.5, 1.0), (0.0, 1.0)]   # revolução: o cilindro Ø100 × 100 (D-102)
-CLIQUES = {"Caixa": 2, "Cilindro": 2, "Cone": 2, "Extrusão": 3, "Revolução": 1}   # mínimo de pontos
+SECAO_PADRAO = [(-0.1, 0.0), (0.1, 0.0), (0.1, 0.2), (-0.1, 0.2)]   # varredura: 20 × 20 cm centrada (D-108)
+CLIQUES = {"Caixa": 2, "Cilindro": 2, "Cone": 2, "Extrusão": 3, "Revolução": 1, "Varredura": 2}   # mínimo de pontos
+ATE_O_ENTER = ("Extrusão", "Varredura")    # tipos que pedem pontos até o Enter (os outros fecham no último clique)
 
 
 def campos_dos_pontos(tipo: str, pontos) -> dict[str, Any] | None:
     """Campos do sólido a partir dos pontos clicados (m, planta); None se ainda não dá um sólido.
     Caixa: dois cantos opostos (lados nos eixos x e y). Cilindro e cone: o centro e um ponto da borda da base.
-    Extrusão: os vértices do contorno (a origem fica no primeiro). Revolução: o ponto do eixo e o perfil padrão."""
+    Extrusão: os vértices do contorno (a origem fica no primeiro). Revolução: o ponto do eixo e o perfil padrão.
+    Varredura (N.4c1): os pontos do caminho (a origem fica no primeiro) e a seção padrão."""
     pts = [(float(p[0]), float(p[1])) for p in pontos]
     if tipo not in CLIQUES or len(pts) < CLIQUES[tipo]:
         return None
@@ -285,6 +288,12 @@ def campos_dos_pontos(tipo: str, pontos) -> dict[str, Any] | None:
         if pg.problemas_poligono(contorno):
             return None
         return {"origem": pts[0], "contorno": contorno, "altura": ALTURA_PADRAO}
+    if tipo == "Varredura":
+        ox, oy = pts[0]
+        caminho = [(x - ox, y - oy) for x, y in pts]
+        if problemas_varredura(caminho, SECAO_PADRAO):
+            return None
+        return {"origem": pts[0], "caminho": caminho, "secao": list(SECAO_PADRAO)}
     return {"origem": pts[0], "perfil": list(PERFIL_PADRAO)}
 
 

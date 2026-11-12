@@ -1786,6 +1786,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   Mod-Padrão não traz o desnível do PAX (o TQS o guarda nos dados do edifício); o pórtico do TQS tem nós na meia
   altura do Tipo, o que bate com o desnível igual ao dos lances que chegam ao patamar (K.9a3). Até nove níveis por
   planta no painel (número 1 a 9).
+- K.9a2 (hipóteses): no pórtico, o lance do pilar ganha nó na cota do nível só se uma viga daquele nível chega a ele
+  (mesma regra de estação no pilar das vigas da planta); os outros lances seguem com uma barra. Vigas de níveis
+  diferentes não se encontram (sem elo), e a mesa colaborante só vem das lajes do mesmo nível. O patamar e a viga do
+  nível ficam fora do diafragma da planta. A grelha é uma por nível (a do nível 0 deixa de fora os elementos dos
+  níveis auxiliares; a de cada nível tem só os dele, na cota do nível), cada uma com as suas cargas. A ligação entre a
+  grelha do nível e a da planta vem com a transferência ao pórtico (K.3d), como a das plantas entre si.
 
 ## D-111 — Carga linear na laje (hipóteses adotadas, 12/11/2026, K.4d)
 

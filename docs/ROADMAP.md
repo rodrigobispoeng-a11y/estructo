@@ -666,7 +666,10 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
     (`estructo/pilares/fluencia.py`; 3 testes)
   - [x] U.7b2 Fluência no método geral pelo diagrama tensão-deformação alongado (1 + φef), comparado ao ecc
     (`Concreto.fluencia`, `LeiSecao(fluencia_ef=...)`; 1 teste)
-  - [ ] U.7c Vínculos e molas nos extremos, lance em balanço, flexão oblíqua vetorial, comprimento de arco
+  - [x] U.7c1 Vínculos e molas de rotação nos extremos e lance em balanço (Timoshenko e Gere: balanço com P e Q,
+    Euler do balanço, engaste-engaste, engaste-articulação e molas iguais) (2 testes)
+  - [ ] U.7c2 Flexão oblíqua vetorial no método geral (curvatura em duas direções com a seção do U.4)
+  - [ ] U.7c3 Comprimento de arco para seguir o ramo descendente depois da carga-limite
   - [ ] U.7d Ensaios publicados (carga de ruptura medida) contra o método geral, com a bibliografia aprovada (D-235)
 - [ ] U.8 Quadro comparativo dos métodos e convergência, tolerâncias aprovadas antes (D-230)
 - [ ] U.9 Contrato `EsforcoPilar` e `PilarEntrada` (D-234): digitado, importado do TQS (G04T), do Estructo (G04/G06/G09);

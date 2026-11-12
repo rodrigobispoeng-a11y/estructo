@@ -246,6 +246,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - Data: 12/11/2026. Item: U.9 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Topo, base e a seção intermediária com αb M1d,A + M2 (15.8.3.3); com carga no lance ou momento externo, também a seção do máximo de 1ª ordem; cada uma com a combinação que governa.
+- U.7c1 (12/11): no método geral com molas de rotação, a 2ª ordem pode reduzir o momento nos extremos abaixo do M1
+  do pórtico (giro adicional restringido; 8,44 contra 10 no teste). Proposta conservadora: verificar as seções de
+  extremidade com o maior entre |M| do método geral e |M1|.
 - Estado: Aberta.
 
 ## D-225 — Método de projeto do pilar-parede (respondida, 12/11/2026, U.11c)

@@ -89,3 +89,80 @@ def test_secao_armada_contra_o_pilar_padrao_acoplado():
     # momentos de sinais opostos (curvatura dupla) usam o outro lado da curva
     r = analisar_barra(lei, n=220.0, comprimento=12.0, m_base=40.0, m_topo=-40.0, n_elementos=16)
     assert r.momento[0] == pytest.approx(40.0) and r.momento[-1] == pytest.approx(-40.0)
+
+
+# --- U.7c1: balanço e molas de rotação ------------------------------------------------------------------------------
+
+def test_balanco_formula_fechada_e_euler():
+    # Timoshenko e Gere, cap. 1: balanço com P axial e Q lateral no topo, k = √(P/EI):
+    # δ = Q·(tg kℓ − kℓ)/(k·P) e M na base = Q·tg(kℓ)/k; Ncr = π²EI/(4ℓ²)
+    from estructo.pilares.metodo_geral import APOIO_BALANCO
+    lb = 3.0
+    ncr = math.pi ** 2 * EI / (4 * lb * lb)
+    p, q = 0.5 * ncr, 2.0
+    k = math.sqrt(p / EI)
+    m_base = q * math.tan(k * lb) / k                       # 10,901
+    delta = q * (math.tan(k * lb) - k * lb) / (k * p)       # 0,035753
+    erros = []
+    for ne in (16, 32, 64):
+        r = analisar_barra(LeiElastica(EI), n=p, comprimento=lb, m_base=q * lb, m_topo=0.0, n_elementos=ne,
+                           apoio=APOIO_BALANCO)
+        assert r.momento[0] == r.m_max
+        erros.append(m_base - r.m_max)
+        assert r.y[-1] == pytest.approx(delta, rel=2e-3)
+    assert erros[-1] / m_base < 1e-4 and 3.5 < erros[0] / erros[1] < 4.5
+    lim = carga_limite(LeiElastica(EI), n=p, comprimento=lb, m_base=0.0, m_topo=0.0, imperfeicao=0.01,
+                       apoio=APOIO_BALANCO, n_elementos=64)
+    assert lim.fator * p == pytest.approx(ncr, rel=1e-3)
+    with pytest.raises(ValueError, match="biapoiada"):
+        analisar_barra(LeiElastica(EI), n=p, comprimento=lb, m_base=1.0, m_topo=0.0, apoio=APOIO_BALANCO,
+                       mola_base=1.0)
+
+
+def test_molas_de_rotacao_carga_critica():
+    # Barra contraventada (sem deslocamento lateral nos extremos), Timoshenko e Gere, cap. 2:
+    # engaste-engaste: Ncr = 4π²EI/ℓ²; engaste-articulação: Ncr = u²EI/ℓ² com tg u = u (u = 4,4934);
+    # molas iguais k nos dois extremos, modo simétrico: EI·(2u/ℓ)·cos u + k·sen u = 0, u = βℓ/2 em (π/2, π)
+    from scipy.optimize import brentq
+    lm = 3.0
+    u_ea = brentq(lambda u: math.tan(u) - u, 4.4, 4.5)
+    assert u_ea == pytest.approx(4.4934, abs=1e-4)
+    km = 2000.0
+    u_m = brentq(lambda u: EI * (2 * u / lm) * math.cos(u) + km * math.sin(u), math.pi / 2 + 1e-9, math.pi - 1e-9)
+    casos = [(math.inf, math.inf, 4 * math.pi ** 2 * EI / lm ** 2),
+             (math.inf, 0.0, u_ea ** 2 * EI / lm ** 2),
+             (km, km, EI * (2 * u_m / lm) ** 2),
+             (0.0, 0.0, math.pi ** 2 * EI / lm ** 2)]
+    for kb, kt, ncr in casos:
+        lim = carga_limite(LeiElastica(EI), n=100.0, comprimento=lm, m_base=0.0, m_topo=0.0, imperfeicao=0.001,
+                           mola_base=kb, mola_topo=kt, n_elementos=64)
+        assert lim.fator * 100.0 == pytest.approx(ncr, rel=2e-3)
+    # momento uniforme de 1ª ordem M0 (do pórtico, já com a restrição): a mola restringe só o giro de 2ª ordem.
+    # Oráculo fechado (viga-coluna elástica): w = y − yI, yI = a·x(ℓ − x), a = M0/(2EI), satisfaz
+    # w'' + k²w = −k²·yI − R/EI com w(0) = w(ℓ) = 0 e w'(0) = −R/kθ (simetria: R igual nos dois extremos).
+    # w = −c·cos kx + B·sen kx − a·x(ℓ − x) + c; c = −B/tg u (u = kℓ/2); R = EI(−k²c − 2a);
+    # B·(k + EI·k²/(kθ·tg u)) = a·ℓ + 2a·EI/kθ (kθ → ∞: B = aℓ/k). M(0) = M0 + R; M(ℓ/2) = M0 + N·(yI + w) + R.
+    n, m0 = 200.0, 10.0
+    k = math.sqrt(n / EI)
+    u = k * lm / 2
+    a = m0 / (2 * EI)
+    for kt in (math.inf, 500.0):
+        flex = 0.0 if math.isinf(kt) else EI / kt
+        bb = (a * lm + 2 * a * flex) / (k + flex * k * k / math.tan(u))
+        c = -bb / math.tan(u)
+        r_ = EI * (-k * k * c - 2 * a)
+        w_meio = -c * math.cos(u) + bb * math.sin(u) - a * (lm / 2) ** 2 + c
+        m_ext = m0 + r_
+        m_meio = m0 + n * (a * (lm / 2) ** 2 + w_meio) + r_
+        res = analisar_barra(LeiElastica(EI), n=n, comprimento=lm, m_base=m0, m_topo=m0, mola_base=kt,
+                             mola_topo=kt, n_elementos=64)
+        assert res.momento[0] == pytest.approx(m_ext, rel=2e-4)
+        assert res.momento[-1] == pytest.approx(m_ext, rel=2e-4)
+        assert res.momento[32] == pytest.approx(m_meio, rel=2e-4)
+        assert res.m_max > m0                                 # a 2ª ordem aumenta o máximo
+    # carga nula: o M1 fica preservado com qualquer mola (R = 0)
+    res = analisar_barra(LeiElastica(EI), n=1e-9, comprimento=lm, m_base=10.0, m_topo=-4.0, mola_base=math.inf,
+                         mola_topo=300.0)
+    assert res.momento[0] == pytest.approx(10.0, abs=1e-6) and res.momento[-1] == pytest.approx(-4.0, abs=1e-6)
+    with pytest.raises(ValueError, match="negativa"):
+        analisar_barra(LeiElastica(EI), n=10.0, comprimento=lm, m_base=1.0, m_topo=1.0, mola_base=-1.0)

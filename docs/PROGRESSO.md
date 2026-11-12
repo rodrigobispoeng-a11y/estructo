@@ -251,6 +251,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
 
+## 12/11/2026 — U.7c1 Método geral: molas de rotação e balanço
+- `estructo/pilares/metodo_geral.py`: `apoio="balanco"` (engaste na base, topo livre, y'' = +1/r com a 1ª linha
+  exata do elemento engastado, braço N·(δ − y), desaprumo θ1·x) e `mola_base`/`mola_topo` na barra contraventada
+  (momento de engastamento como incógnita, compatibilidade (θ − θI) + R/k = 0 com os giros exatos da curvatura
+  linear; k = math.inf é engaste). O M1 dado é o do pórtico, já com a restrição: a mola restringe só o giro de 2ª
+  ordem (θI = giro da biapoiada sob k(f·M1)), e na carga nula o M1 fica preservado.
+- Revisão (1ª rodada) REPROVOU: a 1ª versão aplicava θ + R/k = 0 ao giro total, e as molas absorviam o M1 (com
+  engastes e momento uniforme o resultado era M = 0, contra a segurança). Corrigido com o giro de 2ª ordem. A referência de estabilidade passou a ser o sinal do determinante da tangente na carga
+  nula (com engaste a matriz geométrica sozinha é singular).
+- Testes (2 novos em `tests/test_pilar_metodo_geral.py`): balanço com P e Q (δ e M da base fechados, convergência
+  O(h²)), Euler do balanço π²EI/(4ℓ²), engaste-engaste 4π²EI/ℓ², engaste-articulação (tg u = u), molas iguais
+  (equação característica do modo simétrico resolvida no teste), articulado; viga-coluna com M1 uniforme e
+  engastes ou molas finitas contra a solução fechada (M no extremo e no meio); M1 preservado na carga nula.
+- Pendências: U.7c2 oblíqua vetorial, U.7c3 comprimento de arco; mola de translação (pórtico deslocável) fica com
+  os esforços do pórtico (U.9).
+
 ## 12/11/2026 — U.7b2 Fluência no método geral pelo diagrama alongado
 - `Concreto.fluencia` (φef, só no diagrama de 2ª ordem): εc2 e εcu multiplicados por (1 + φef), σ(ε) = σ0(ε/(1 +
   φef)). Procedimento da literatura (EN 1992-1-1, 5.8.6(4)), não da NBR 6118: alternativa ao ecc da 15.8.4 (D-229).

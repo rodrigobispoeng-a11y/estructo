@@ -23,6 +23,7 @@ from PySide6.QtWidgets import QGraphicsItem, QGraphicsView, QWidget
 
 from estructo import planta as pl
 from estructo.modelo.elementos import FONTE_PADRAO
+from estructo_ui.desenho2d.selecao import SelecaoNucleo
 
 ESCALA_MIN, ESCALA_MAX = 0.5, 20000.0      # px por metro
 ESCALA_INICIAL = 40.0                       # px por metro até o primeiro Enquadrar
@@ -95,8 +96,9 @@ class CanvasDesenho2D(QGraphicsView):
         self.dona.desenhar_grade(painter, retangulo)
 
 
-class VistaDesenho2D(QWidget):
-    """Zoom, arrasto, Enquadrar, escala 1:N, fator das anotações e grade. Sem documento: a aplicação desenha."""
+class VistaDesenho2D(SelecaoNucleo, QWidget):
+    """Zoom, arrasto, Enquadrar, escala 1:N, fator das anotações, grade e seleção (`SelecaoNucleo`). Sem documento: a
+    aplicação desenha."""
     _escala = ESCALA_INICIAL                   # px por metro
     escala_vista = pl.ESCALA_VISTA_PADRAO      # N de 1:N (hipótese D-32)
     grade_ligada = True

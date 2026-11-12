@@ -358,7 +358,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     escala, níveis com visibilidade e trava, objetos com primitiva ou anotação, gravação estrita, detalhe típico de ida
     e volta; D-134) e vista base do núcleo (`estructo_ui/desenho2d`: zoom no cursor, arrasto, Enquadrar, escala 1:N,
     fator das anotações, grade e eixos da origem), de que a planta passa a herdar
-  - [ ] P.1b Seleção no núcleo: clique com raio, caixa de janela e de cruzamento, filtro e brilho
+  - [x] P.1b Seleção no núcleo (`estructo_ui/desenho2d/selecao.py`): clique com raio, caixa de janela e de cruzamento
+    (traço aberto conta como traço), pintura da caixa e do brilho; a planta escolhe o que cada item seleciona e mantém
+    o filtro por tipo e as regras do brilho dos elementos
   - [ ] P.1c Capturas no núcleo: snaps, ortogonal, sistema local e entrada digitada (distância, x;y, #x;y, r<ângulo)
   - [ ] P.1d Comandos genéricos no núcleo (linha, mover, copiar, espelhar, rodar, escalar, estender), grips e linhas
     temporárias, com o desfazer sobre o documento

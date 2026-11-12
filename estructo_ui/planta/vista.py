@@ -21,12 +21,13 @@ import dataclasses
 import json
 import math
 
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QPolygonF, QFont, QFontMetricsF, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem, QGraphicsPolygonItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsTextItem,
                                QLabel, QLineEdit, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
 from estructo import planta as pl
+from estructo_ui.desenho2d import selecao as sel
 from estructo_ui.desenho2d.vista import ESCALA_MAX, ESCALA_MIN, CanvasDesenho2D, VistaDesenho2D  # noqa: F401
 from estructo import unidades as un
 from estructo.geometria import formas as fm
@@ -94,7 +95,7 @@ TEXTO_NOTA = "#1E2633"                         # texto da nota: escuro sobre o f
 # os mesmos marcados nas Capturas da barra de estado (J.19: o antigo "Ponto" virou Extremidade, Inserção, Centro,
 # Quadrante e Nó)
 SNAPS_PADRAO = ("Extremidade", "Inserção", "Centro", "Centro geométrico", "Quadrante", "Nó", "Interseção", "No eixo")
-RAIO_CLIQUE_PX = 5
+RAIO_CLIQUE_PX = sel.RAIO_CLIQUE_PX
 RAIO_SNAP_PX = 10
 RAIO_IMA_PX = 14                               # px: captura magnética da viga no pilar (PLA-46)
 RAIO_CANTO_PX = 8                              # px: o botão direito a até isso de um canto do pilar oferece o Ponto fixo
@@ -305,38 +306,8 @@ ITENS_DO_CORTE = ("corte", "interrupcao", "escopo_corte", "linha_corte", "titulo
                   "seta_corte")
 
 
-def _pai_do_item(item):
-    """O item pai, ou None. Não chama parentItem() num item de topo: no PySide 6.12 essa chamada passa a posse do item
-    de topo para o Python, e o item some da cena quando o objeto Python é coletado (o eixo da viga sumia depois do
-    brilho de seleção passar por ele, pedido de 11/11/2026 08h59)."""
-    return None if item.topLevelItem() is item else item.parentItem()
-
-
-def _caminho_cruza(caminho: QPainterPath, retangulo: QRectF) -> bool:
-    """O traço (aberto ou fechado) toca o retângulo: um ponto dentro ou um segmento cruzando um lado. O intersects do
-    Qt fecha os caminhos abertos (uma linha inclinada pegaria a caixa no triângulo que ela não desenha)."""
-    from estructo.geometria import poligonos as pg
-    if retangulo.contains(caminho.boundingRect()):
-        return True
-    cantos = [(retangulo.left(), retangulo.top()), (retangulo.right(), retangulo.top()),
-              (retangulo.right(), retangulo.bottom()), (retangulo.left(), retangulo.bottom())]
-    lados = list(zip(cantos, cantos[1:] + cantos[:1]))
-    for poligono in caminho.toSubpathPolygons():
-        pts = [(q.x(), q.y()) for q in poligono]
-        if any(retangulo.contains(QPointF(*q)) for q in pts):
-            return True
-        for a, b in zip(pts, pts[1:]):
-            if any(pg.segmentos_se_tocam(a, b, c, d) for c, d in lados):
-                return True
-    return False
-
-
-def _descendentes(item) -> list:
-    """Todos os itens abaixo de `item` (filhos, netos...)."""
-    saida = []
-    for filho in item.childItems():
-        saida += [filho, *_descendentes(filho)]
-    return saida
+# P.1b: as funções de item da seleção estão no núcleo (estructo_ui.desenho2d.selecao)
+_pai_do_item, _caminho_cruza, _descendentes = sel.pai_do_item, sel.caminho_cruza, sel.descendentes
 
 
 def _ident_do_item(item) -> str:
@@ -2697,29 +2668,11 @@ class VistaPlanta(VistaDesenho2D):
         """ID do elemento do pavimento ativo no pixel (o de cima, o mesmo que o brilho mostra); senão o mais perto num
         raio de 5 px. Sem prioridade por tipo (D-65, Eng. Rodrigo em 11/11/2026 19h03: "a seleção se dará pelo brilho
         de seleção ou pelo clique sobre ou próximo do elemento")."""
-        px, py = round(pos.x()), round(pos.y())
         # pedido de 11/11/2026 19h16: com o filtro de seleção, só os tipos dele se escolhem (clique, brilho, caixa)
-        no_pixel = [i for i in self.canvas.items(px, py) if _ident_do_item(i)
-                    and self.passa_no_filtro(_ident_do_item(i))]   # de cima para baixo
-        if no_pixel:
-            return _ident_do_item(no_pixel[0])
-        r = RAIO_CLIQUE_PX
-        ponto = self._modelo_no_pixel(px, py)
-        candidatos = [i for i in self.canvas.items(QRect(px - r, py - r, 2 * r + 1, 2 * r + 1)) if _ident_do_item(i)
-                      and self.passa_no_filtro(_ident_do_item(i))]
-        if not candidatos:
-            return ""
-
-        def distancia(item) -> float:
-            caminho = item.sceneTransform().map(item.shape())   # só os anéis (o X não conta como borda)
-            melhor = math.inf
-            for k in range(caminho.elementCount()):
-                e = caminho.elementAt(k)
-                if k + 1 < caminho.elementCount() and caminho.elementAt(k + 1).isLineTo():
-                    f = caminho.elementAt(k + 1)
-                    melhor = min(melhor, sn._distancia_segmento(ponto, (e.x, e.y), (f.x, f.y)))
-            return melhor
-        return _ident_do_item(min(candidatos, key=lambda i: (round(distancia(i), 9), -i.zValue())))
+        def ident(item) -> str:
+            i = _ident_do_item(item)
+            return i if i and self.passa_no_filtro(i) else ""
+        return self.ident_no_pixel(pos, ident, RAIO_CLIQUE_PX)
 
     # --- cursor, snaps e cliques -----------------------------------------------------------------
     def snaps_ativos(self) -> set[str]:
@@ -2929,13 +2882,7 @@ class VistaPlanta(VistaDesenho2D):
                 return
             cor = QColor("#FFFFFF" if self.fundo_e_escuro() else CORES.petroleo)
             cor.setAlpha(ALFA_BRILHO_TITULO)
-            caneta = QPen(cor, 1.0, Qt.PenStyle.DotLine)
-            caneta.setCosmetic(True)
-            self.brilho.setPen(caneta)
-            self.brilho.setBrush(QBrush(Qt.BrushStyle.NoBrush))
-            self.brilho.setPath(caminho)
-            self.brilho.setZValue(Z_ROTULO + 0.1)
-            self.brilho.setVisible(True)
+            self.brilho_pontilhado(self.brilho, caminho, Z_ROTULO + 0.1, cor)
             self.brilho_id = "titulo:" + ident
             return
         ident = self.elemento_em(pos)
@@ -2991,11 +2938,7 @@ class VistaPlanta(VistaDesenho2D):
         19h17 e 19h29: só no pilar)."""
         cor = QColor(COR_BRILHO_PILAR if ciano else "#FFFFFF" if self.fundo_e_escuro() else CORES.petroleo)
         cor.setAlpha(ALFA_BRILHO_PILAR if ciano else ALFA_BRILHO)
-        self.brilho.setPen(QPen(Qt.PenStyle.NoPen))
-        self.brilho.setBrush(QBrush(cor))
-        self.brilho.setPath(caminho)
-        self.brilho.setZValue(z)
-        self.brilho.setVisible(True)
+        self.brilho_cheio(self.brilho, caminho, z, cor)
         self.brilho_id = ident
 
     def _titulo_no_pixel(self, pos):
@@ -5119,11 +5062,7 @@ class VistaPlanta(VistaDesenho2D):
 
     # --- caixa de seleção (pedido de 09/11/2026) -------------------------------------------------
     def _retangulo_da_caixa(self, pos) -> tuple[QRectF, bool]:
-        """Retângulo (cena) entre o pixel inicial e o atual, e se é "janela" (arrasto para a direita)."""
-        inicio = self._caixa[0]
-        a = self.canvas.mapToScene(round(inicio.x()), round(inicio.y()))
-        b = self.canvas.mapToScene(round(pos.x()), round(pos.y()))
-        return QRectF(a, b).normalized(), pos.x() >= inicio.x()
+        return self.retangulo_da_caixa(self._caixa[0], pos)
 
     def arrastar_caixa(self, pos) -> None:
         if self._caixa is None:
@@ -5137,15 +5076,7 @@ class VistaPlanta(VistaDesenho2D):
             self.mover_cursor(pos)
             return
         retangulo, janela = self._retangulo_da_caixa(pos)
-        cor = QColor(CORES.selecao_vista)
-        caneta = QPen(cor, 1.0, Qt.PenStyle.SolidLine if janela else Qt.PenStyle.DashLine)
-        caneta.setCosmetic(True)
-        fundo = QColor(cor)
-        fundo.setAlpha(30)
-        self.caixa_selecao.setPen(caneta)
-        self.caixa_selecao.setBrush(fundo)
-        self.caixa_selecao.setRect(retangulo)
-        self.caixa_selecao.setVisible(True)
+        self.pintar_caixa(self.caixa_selecao, retangulo, janela, CORES.selecao_vista)
 
     _arrastando_selecao = False
 
@@ -5222,26 +5153,6 @@ class VistaPlanta(VistaDesenho2D):
         for ident, itens in getattr(self, "itens_desenho", {}).items():
             if ident in saida:
                 continue
-            partes = [i for i in itens if i.isVisible() and i.scene() is self.cena]
-            partes += [f for i in partes for f in _descendentes(i) if f.isVisible()]
-            formas = []
-            for i in partes:
-                if isinstance(i, QGraphicsSimpleTextItem):
-                    caminho = QPainterPath()
-                    caminho.addPolygon(i.mapToScene(i.boundingRect()))
-                    caminho.closeSubpath()
-                    formas.append(caminho)
-                elif isinstance(i, QGraphicsPathItem) and not i.path().isEmpty():
-                    formas.append(i.mapToScene(i.path()))
-            if not formas:
-                continue
-            if janela:
-                caixa = QRectF()
-                for f in formas:
-                    caixa = caixa.united(f.boundingRect())
-                pega = retangulo.contains(caixa)
-            else:
-                pega = any(_caminho_cruza(f, retangulo) for f in formas)
-            if pega:
+            if sel.pega_na_caixa(sel.formas_dos_itens(itens, self.cena), retangulo, janela):
                 saida.append(ident)
         return saida

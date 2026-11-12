@@ -546,3 +546,95 @@ def test_pilar_poligonal_apoia_a_grelha():
     assert s.erros == []
     assert len(s.vinculos) == 8
     assert sum(1 for v in s.vinculos if v.origem[0].elemento_id == p1.id) == 2
+
+
+def test_toco_g12_em_viga_inclinada():
+    """K.3d1: o toco G12 em viga inclinada vai da face ao eixo ao longo da linha da malha, com comprimento
+    (b/2)/sen θ. Laje trapézio (0,0)-(4,0)-(6,5;2,5)-(0,2,5); V4 de (4,0) a (6,5;2,5), a 45°, b = 0,20. Cálculo à mão:
+    linha y = c corta o eixo da V4 em x = 4 + c; a face fica 0,10/sen 45° = 0,141421356 antes, em x = 4 + c − 0,1414.
+    As linhas y = 1 e y = 2 (malha de 1 m) dão os dois tocos horizontais na V4; ponto final no eixo."""
+    ed = Edificio("Grelha", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                       Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    proj = Projeto(edificios=[ed])
+    fund, cob = ed.pavimentos
+    proj.criterios.append(Criterio("grelha_espacamento_macica", 1.0, "edifício", ed.id))
+    cantos = [(0.0, 0.0), (4.0, 0.0), (6.5, 2.5), (0.0, 2.5)]
+    for i, (x, y) in enumerate(cantos, start=1):
+        _pilar(ed, f"P{i}", x, y, fund, fund)
+    for i, (a, b) in enumerate(zip(cantos, cantos[1:] + cantos[:1]), start=1):
+        cob.vigas.append(el.Viga(f"V{i}", b=0.20, h=0.50, pontos=[a, b]))
+    cob.lajes.append(el.Laje("L1", contorno=cantos, espessura=0.12))
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    v2 = next(v for v in cob.vigas if v.nome == "V2")
+    na_v2 = set()
+    for b in _de_tipo(s, "grelha_laje"):
+        if not b.origem[0].motivo.endswith("_plastificada"):
+            continue
+        (xa, ya), (xb, yb) = sorted(_pontos(s, b))
+        if abs(ya - yb) < 1e-9 and xb > 4.0 + ya - 1e-9:          # horizontal, terminando no eixo da V2
+            na_v2.add((round(ya, 6), round(xa, 6), round(xb, 6)))       # _pontos arredonda a 1e-6
+    meia = 0.10 / math.sin(math.radians(45.0))
+    assert na_v2 == {(c, round(4.0 + c - meia, 6), round(4.0 + c, 6)) for c in (1.0, 2.0)}
+    # os dois nós do eixo são da V2 (a inclinada, de (4,0) a (6,5;2,5))
+    assert {b.origem[0].elemento_id for b in _de_tipo(s, "grelha_viga")
+            if any(abs(s.no(n).y - 1.0) < 1e-9 and abs(s.no(n).x - 5.0) < 1e-9 for n in (b.no_i, b.no_j))} == {v2.id}
+
+
+def test_toco_g12_termina_no_no_da_mola_g7():
+    """K.3d1: a linha da malha que chega à viga dentro de um pilar termina no nó da mola G7 daquela viga; o toco vai
+    da face da viga a esse nó. Caso base (malha de 1 m) com um P5 de 20 × 20 no meio da V4, em (4; 1), com a face na
+    face da viga (x = 3,9): a linha y = 1 corta a V4 em (4; 1), dentro do P5. Oráculo: o toco de (3,9; 1) a (4; 1)
+    termina no nó com vínculo G7 da V4 no P5 (apoio_viga_grelha, mola de regra, UZ preso). Com o pilar mais largo que
+    a viga a linha para antes, na face do pilar (apoio G11), e não há toco."""
+    proj, ed, cob, _laje = _caso()
+    fund = ed.pavimentos[0]
+    p5 = _pilar(ed, "P5", 4.0, 1.0, fund, fund)
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    v4 = next(v for v in cob.vigas if v.nome == "V4")
+    (toco,) = [b for b in _de_tipo(s, "grelha_laje") if b.origem[0].motivo.endswith("_plastificada")
+               and tuple(sorted(_pontos(s, b))) == ((3.9, 1.0), (4.0, 1.0))]
+    no_eixo = next(n for n in (toco.no_i, toco.no_j) if abs(s.no(n).x - 4.0) < 1e-9)
+    (v,) = [v for v in s.vinculos if v.no == no_eixo]
+    assert v.origem[0].elemento_id == p5.id and v.origem[0].motivo == "apoio_viga_grelha"
+    assert v.mola_regra is not None and v.restricoes == (False, False, True, False, False, False)
+    assert {b.origem[0].elemento_id for b in _de_tipo(s, "grelha_viga") if no_eixo in (b.no_i, b.no_j)} == {v4.id}
+    for lc in p5.lances:
+        lc.b, lc.h = 0.30, 0.30
+    s = _gerar(proj, ed, cob)
+    assert not [b for b in _de_tipo(s, "grelha_laje") if b.origem[0].motivo.endswith("_plastificada")
+                and abs(_pontos(s, b)[0][1] - 1.0) < 1e-9 and _pontos(s, b)[0][0] > 3.0]
+    assert [v.origem[0].motivo for v in s.vinculos if abs(s.no(v.no).x - 3.85) < 1e-9] == ["apoio_laje_grelha"]
+
+
+def test_malha_na_face_de_pilar_com_viga_nao_cria_g11():
+    """Revisão do K.3d1: P5 de 20 × 20 em (4; 0,9) sobre a V4, com a face no alinhamento da face da viga (x = 3,9), e
+    malha de 0,3 m (linhas x = 3,9 e y = 0,9). O cruzamento (3,9; 0,9) é o nó da face do toco G12 da linha y = 0,9 e
+    também nó da linha x = 3,9: um nó só, comum, sem G11 (o pilar já tem a mola G7 da V4)."""
+    proj, ed, cob, _laje = _caso(espacamento=0.3)
+    fund = ed.pavimentos[0]
+    p5 = _pilar(ed, "P5", 4.0, 0.9, fund, fund)
+    s = _gerar(proj, ed, cob)
+    assert s.erros == [] and not [d for d in s.diagnosticos if d.codigo.startswith("K6-")]
+    assert not [v for v in s.vinculos if v.origem[0].elemento_id == p5.id and v.origem[0].motivo == "apoio_laje_grelha"]
+    nos = [n for n in s.nos if abs(n.x - 3.9) < 1e-9 and abs(n.y - 0.9) < 1e-9]
+    assert len(nos) == 1
+
+
+def test_canto_de_pilar_sem_linha_chegando_nao_ganha_g11():
+    """Revisão do K.3d1: laje lisa 2 × 2 (sem vigas) com pilar de 1 × 1 no centro (faces em 0,5 e 1,5) e malha de
+    0,5: as linhas x = 0,5 e y = 0,5 só passam junto do canto (0,5; 0,5); nenhuma chega à face ali, então o canto não é
+    apoio. Oráculo à mão: apoios G11 só onde uma linha chega à face, e não nos 4 cantos."""
+    ed = Edificio("Grelha", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                       Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    proj = Projeto(edificios=[ed])
+    fund, cob = ed.pavimentos
+    proj.criterios.append(Criterio("grelha_espacamento_macica", 0.5, "edifício", ed.id))
+    _pilar(ed, "P1", 1.0, 1.0, fund, fund, b=1.0, h=1.0)
+    cob.lajes.append(el.Laje("L1", contorno=[(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)], espessura=0.12))
+    s = _gerar(proj, ed, cob)
+    g11 = sorted((round(s.no(v.no).x, 6), round(s.no(v.no).y, 6)) for v in s.vinculos
+                 if v.origem[0].motivo == "apoio_laje_grelha")
+    cantos = {(0.5, 0.5), (0.5, 1.5), (1.5, 0.5), (1.5, 1.5)}
+    assert g11 and not cantos & set(g11)

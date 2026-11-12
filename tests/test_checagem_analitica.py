@@ -237,11 +237,11 @@ def test_mestre_com_barra_vinculo_ou_escravo():
     assert _codigos(d) == ["K6-DIAFRAGMA-MESTRE"]
 
 
-def test_grelha_com_malha_sobre_a_face_do_pilar_avisa_no_sobreposto():
-    """Achado real (revisão do K.6): P2 de 100 × 100 em (4, 0) e malha de 35 cm. A linha da malha em x = 3,5 corre
-    sobre a face do pilar; a barra em X que chega à face termina no nó de apoio G11 (3,5; 0,35), e a barra em Y que
-    passa ali tem nó próprio no mesmo ponto, sem ligação com o apoio. O aviso é esperado e fica até a pendência
-    "malha sobre a face do pilar" do K.3d (D-90). O gerador da grelha continua sem erro."""
+def test_grelha_com_malha_sobre_a_face_do_pilar_usa_o_apoio_g11():
+    """Achado do K.6, corrigido no K.3d1 (D-91): P2 de 100 × 100 em (4, 0), faces em x = 3,5 e y = 0,5; malha de
+    35 cm. A linha x = 3,5 corre sobre a face do pilar de y = 0,1 (face da V1) a 0,5; a linha y = 0,35 chega à face
+    em (3,5; 0,35). Oráculo à mão: um só nó em (3,5; 0,35), com o vínculo G11 do P2, onde chegam a barra em X (que
+    termina na face) e as duas barras em Y (que passam por ele): 3 barras. Antes eram dois nós soltos entre si."""
     from tests.test_cargas_k4b2 import _caso, _grelha, _pilares
     proj, ed, tipo, _laje = _caso()
     _pilares(ed)
@@ -249,15 +249,13 @@ def test_grelha_com_malha_sobre_a_face_do_pilar_avisa_no_sobreposto():
     for lc in p2.lances:
         lc.b, lc.h = 1.0, 1.0
     g = _grelha(proj, ed, tipo)
-    k6 = [d for d in g.diagnosticos if d.codigo.startswith("K6-")]
-    assert [(d.gravidade, d.codigo) for d in k6] == [("aviso", "K6-NOS-SOBREPOSTOS")]
-    assert not g.erros
-    a, b = k6[0].mensagem.split()[1], k6[0].mensagem.split()[3]
-    assert {(round(g.no(n).x, 9), round(g.no(n).y, 9)) for n in (a, b)} == {(3.5, 0.35)}
-    # e o mesmo modelo com o pilar de 20 × 20 (face fora das linhas da malha) não avisa
-    proj, ed, tipo, _laje = _caso()
-    _pilares(ed)
-    assert not [d for d in _grelha(proj, ed, tipo).diagnosticos if d.codigo.startswith("K6-")]
+    assert not [d for d in g.diagnosticos if d.codigo.startswith("K6-")] and not g.erros
+    nos = [n for n in g.nos if abs(n.x - 3.5) < 1e-9 and abs(n.y - 0.35) < 1e-9]
+    assert len(nos) == 1
+    (vinc,) = [v for v in g.vinculos if v.no == nos[0].id]
+    assert vinc.origem[0].elemento_id == p2.id and vinc.origem[0].motivo == "apoio_laje_grelha"
+    chegam = sorted(b.origem[0].motivo for b in g.barras if nos[0].id in (b.no_i, b.no_j))
+    assert chegam == ["malha_x", "malha_y", "malha_y"]
 
 
 def test_edificio_exemplo_sem_achado_k6():

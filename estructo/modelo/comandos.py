@@ -32,7 +32,8 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "DesenhoPlanta": "desenhos",   # J.3h: textos e símbolos da planta
           "Eixo": "eixos",               # J.3i: eixos de locação (do edifício, como o pilar)
           "FuroViga": "furos_viga",      # J.3b: furos hospedados nas vigas
-          "ObjetoVolumetria": "volumetria"}   # N.1: sólidos de volumetria (sem caráter estrutural)
+          "ObjetoVolumetria": "volumetria",   # N.1: sólidos de volumetria (sem caráter estrutural)
+          "Escada": "escadas"}           # K.9b: lances de escada
 DO_EDIFICIO = ("Pilar", "Eixo")      # tipos guardados no edifício, não no pavimento
 
 
@@ -176,6 +177,7 @@ FORA_DA_COPIA = {
     "Viga": {"pontos", "apoios", "alinhamento", "excentricidade"},
     "Laje": {"contorno", "furos", "vigas_contorno", "ponto_titulo", "marcas_nivel",
              "cargas_lineares"},             # K.4d: a parede tem lugar na planta, não passa para outra laje
+    "Escada": {"pontos"},
 }
 
 
@@ -404,7 +406,7 @@ def _transladar(obj: Any, dx: float, dy: float) -> None:
             obj.ponto_titulo = (obj.ponto_titulo[0] + dx, obj.ponto_titulo[1] + dy)
     elif isinstance(obj, el.Abertura):
         obj.contorno = [(x + dx, y + dy) for x, y in obj.contorno]
-    elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo)):
+    elif isinstance(obj, (el.FechamentoBordo, el.DesenhoPlanta, el.Eixo, el.Escada)):
         obj.pontos = [(x + dx, y + dy) for x, y in obj.pontos]
     elif isinstance(obj, ObjetoVolumetria):              # N.3: o contorno e o perfil são locais, só a origem anda
         obj.origem = (obj.origem[0] + dx, obj.origem[1] + dy)
@@ -582,7 +584,7 @@ def estender(edificio, ids: Iterable[str], caixa, dx: float, dy: float, paviment
             secao = list(contorno_do_pilar(obj, lance)) if lance is not None else [(obj.x, obj.y)]
             if secao in secoes:
                 _transladar(depois, dx, dy)
-        elif isinstance(obj, (el.Viga, el.FechamentoBordo, el.Eixo, el.DesenhoPlanta)):
+        elif isinstance(obj, (el.Viga, el.FechamentoBordo, el.Eixo, el.DesenhoPlanta, el.Escada)):
             depois.pontos = esticar(obj.pontos, isinstance(obj, (el.Viga, el.FechamentoBordo)))
             if isinstance(obj, (el.Viga, el.FechamentoBordo)) and any(
                     math.dist(a, b) <= pg.TOL for a, b in zip(depois.pontos, depois.pontos[1:])):
@@ -1181,7 +1183,7 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
             obj.ponto_titulo = ponto(obj.ponto_titulo)
     elif isinstance(obj, (el.Abertura,)):
         obj.contorno = [ponto(p) for p in obj.contorno]
-    elif isinstance(obj, (el.FechamentoBordo, el.Eixo)):
+    elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada)):     # K.9b1: a escada mantém pé → topo
         obj.pontos = [ponto(p) for p in obj.pontos]
     elif isinstance(obj, ObjetoVolumetria):
         # N.3: Ref·R(α) = R(2θ − α)·diag(1, −1). Caixa, cilindro e cone são simétricos em y local (o diag some);
@@ -1273,7 +1275,7 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
             obj.ponto_titulo = ponto(obj.ponto_titulo)
     elif isinstance(obj, el.Abertura):
         obj.contorno = [ponto(p) for p in obj.contorno]
-    elif isinstance(obj, (el.FechamentoBordo, el.Eixo)):
+    elif isinstance(obj, (el.FechamentoBordo, el.Eixo, el.Escada)):     # K.9b1: a escada mantém pé → topo
         obj.pontos = [ponto(p) for p in obj.pontos]
     elif isinstance(obj, ObjetoVolumetria):              # N.3: a origem gira e o sistema local soma φ
         obj.origem = ponto(obj.origem)
@@ -1819,7 +1821,8 @@ class Historico:
 def _containers(edificio) -> list[list]:
     listas = [edificio.pilares, edificio.eixos]
     for pav in edificio.pavimentos:
-        listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria]
+        listas += [pav.vigas, pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
+                   pav.escadas]
     return listas
 
 

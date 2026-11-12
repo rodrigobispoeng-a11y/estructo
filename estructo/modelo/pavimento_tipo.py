@@ -122,7 +122,8 @@ def elementos_da_ocorrencia(edificio, pavimento_id: str, indice: int) -> list:
 def listar_excecoes(edificio) -> list[Excecao]:
     nomes = {p.id: p.nome for p in edificio.pavimentos}
     saida = []
-    todos = (*edificio.pilares, *(x for pv in edificio.pavimentos for x in (*pv.vigas, *pv.lajes, *pv.aberturas, *pv.bordos)))
+    todos = (*edificio.pilares, *(x for pv in edificio.pavimentos
+                                  for x in (*pv.vigas, *pv.lajes, *pv.aberturas, *pv.bordos, *getattr(pv, "escadas", ()))))
     for x in todos:
         for k, valores in (x.excecoes.items() if isinstance(x.excecoes, dict) else ()):
             lida = ler_chave(k)
@@ -247,7 +248,8 @@ def validar_excecoes(edificio, base: str) -> list:
     ocorrencias: set[tuple[str, int]] = set()
     grupos = [("pilares", None, edificio.pilares)]
     grupos += [(f"pavimentos[{k}].{nome}", pv, getattr(pv, nome))
-               for k, pv in enumerate(edificio.pavimentos) for nome in ("vigas", "lajes", "aberturas", "bordos")]
+               for k, pv in enumerate(edificio.pavimentos) for nome in ("vigas", "lajes", "aberturas", "bordos", "escadas")
+               if hasattr(pv, nome)]
     for caminho_lista, pav_dono, lista in grupos:
         for j, x in enumerate(lista):
             b = f"{base}.{caminho_lista}[{j}].excecoes"
@@ -281,6 +283,8 @@ def validar_excecoes(edificio, base: str) -> list:
                     erros = el.validar_laje(r, b)
                 elif isinstance(r, el.Abertura):
                     erros = el.validar_abertura(r, b)
+                elif isinstance(r, el.Escada):                 # K.9b1: a escada da ocorrência também fecha os espelhos
+                    erros = el.validar_escada(r, b)
                 else:
                     erros = el.validar_pilar(edificio, r, b)
                 p.extend(Problema(e.severidade, e.caminho, f"{pav.nome}, ocorrência {n}: {e.mensagem}")

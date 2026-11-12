@@ -257,6 +257,28 @@ class Laje:
 
 
 @dataclass
+class Escada:
+    """K.9b (D-113, D-115): lance de escada como elemento próprio da planta. `pontos` é a linha de subida em planta, do pé
+    ao topo do lance, no meio da largura (m). As cotas do pé e do topo são desníveis em relação à cota da planta,
+    positivos para baixo (convenção do DFS da viga): o pé fica em cota − `desnivel_inicio` e o topo em
+    cota − `desnivel_fim`. Os degraus vêm do espelho e do piso; a laje do lance tem `espessura` medida na perpendicular
+    à rampa. Cargas por área em projeção horizontal (kN/m²). Até o K.3d a escada não entra no modelo de barras: o peso
+    e as cargas vão aos apoios (D-114, K.9b2)."""
+    nome: str = "E1"
+    id: str = field(default_factory=_novo_id)
+    pontos: list[tuple[float, float]] = field(default_factory=list)       # m, do pé ao topo
+    largura: float = 1.20              # m
+    espessura: float = 0.10            # m, perpendicular à rampa
+    espelho: float = 0.175             # m
+    piso: float = 0.28                 # m
+    desnivel_inicio: float = 0.0       # m, do pé, positivo para baixo da cota da planta
+    desnivel_fim: float = 0.0          # m, do topo, positivo para baixo da cota da planta
+    cargas: list[CargaAplicada] = field(default_factory=list)       # kN/m² em projeção horizontal (além do PP)
+    revisao: int = 0
+    excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
+
+
+@dataclass
 class FechamentoBordo:
     """Fechamento de bordo (J.2f, PLA-27): linha que fecha o contorno da laje onde não há viga (borda livre).
     Entra no arranjo dos painéis como o eixo de uma viga, mas não é barra nem tem seção."""
@@ -702,13 +724,15 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         eixo.id = _novo_id()
     for pav in edificio.pavimentos:
         for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
-                         *getattr(pav, "furos_viga", ()), *getattr(pav, "volumetria", ())):
+                         *getattr(pav, "furos_viga", ()), *getattr(pav, "volumetria", ()), *getattr(pav, "escadas", ())):
             antigo, elemento.id = elemento.id, _novo_id()
             mapa[antigo] = elemento.id
     def _chave(chave: str) -> str:
         pav_id, _, n = chave.partition("#")
         return f"{mapa_pavimentos.get(pav_id, '')}#{n}"
-    for elemento in (*edificio.pilares, *(x for pv in edificio.pavimentos for x in (*pv.vigas, *pv.lajes, *pv.aberturas, *pv.bordos))):
+    for elemento in (*edificio.pilares, *(x for pv in edificio.pavimentos
+                                          for x in (*pv.vigas, *pv.lajes, *pv.aberturas, *pv.bordos,
+                                                    *getattr(pv, "escadas", ())))):
         if isinstance(elemento.excecoes, dict):      # H.3: a chave leva o id da planta
             elemento.excecoes = {_chave(k): v for k, v in elemento.excecoes.items()}
     for pav in edificio.pavimentos:
@@ -813,6 +837,10 @@ def construir_furo_viga(dados: dict[str, Any], construir) -> FuroViga:
 
 def construir_abertura(dados: dict[str, Any], construir) -> Abertura:
     return construir(Abertura, _geometria_do_arquivo(dados), "abertura")
+
+
+def construir_escada(dados: dict[str, Any], construir) -> Escada:
+    return construir(Escada, _cargas_do_arquivo(_geometria_do_arquivo(dados), construir), "escada")
 
 
 def construir_bordo(dados: dict[str, Any], construir) -> FechamentoBordo:
@@ -1272,7 +1300,7 @@ def validar_relacoes(edificio, base: str) -> list:
     # ID repetido é acusado no projeto inteiro (Projeto.todos_os_ids); aqui, só o ID vazio
     pares = [(pl.id, f"{base}.pilares[{k}]") for k, pl in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
-        for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga", "volumetria"):
+        for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga", "volumetria", "escadas"):
             pares += [(x.id, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for ident, caminho in pares:
         if not isinstance(ident, str) or not ident:
@@ -1280,7 +1308,7 @@ def validar_relacoes(edificio, base: str) -> list:
     # revisão: inteiro ≥ 0 (H.1)
     elementos = [(x, f"{base}.pilares[{k}]") for k, x in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
-        for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga", "volumetria"):
+        for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga", "volumetria", "escadas"):
             elementos += [(x, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for x, caminho in elementos:
         if not isinstance(x.revisao, int) or isinstance(x.revisao, bool) or x.revisao < 0:
@@ -1442,3 +1470,37 @@ def dependentes(edificio, ident: str) -> list[ElementoFisico]:
     O H.2 usa para recusar ou propagar a remoção."""
     return [e for e in elementos_fisicos(edificio) if any(alvo == ident for papel, alvo in e.relacoes
                                                           if papel not in ("nasce_em", "morre_em"))]
+
+
+def validar_escada(e: Escada, base: str) -> list:
+    """K.9b1 (D-115): linha de subida com dois pontos distintos; largura, espessura, espelho e piso finitos e positivos;
+    o topo acima do pé; os espelhos fecham o desnível (n = desnível / espelho inteiro, a 5 mm); o comprimento da linha
+    diferente de (n − 1) pisos é só aviso (o último espelho sobe para o piso de chegada)."""
+    from estructo.modelo import AVISO, ERRO, Problema
+    from estructo.modelo import escadas
+    p: list = []
+    nome = e.nome or "Escada"
+    pts = e.pontos if isinstance(e.pontos, list) else []
+    if len(pts) != 2 or not all(isinstance(q, (tuple, list)) and len(q) == 2 and all(_finito(c) for c in q)
+                                for q in pts) or math.dist(pts[0], pts[1]) <= 1e-6:
+        p.append(Problema(ERRO, f"{base}.pontos", f"{nome}: a linha de subida precisa de dois pontos distintos."))
+    for campo, rotulo in (("largura", "largura"), ("espessura", "espessura"), ("espelho", "espelho"), ("piso", "piso")):
+        if not _positivo(getattr(e, campo)):
+            p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: {rotulo} deve ser número positivo."))
+    if not (_finito(e.desnivel_inicio) and _finito(e.desnivel_fim)):
+        p.append(Problema(ERRO, f"{base}.desnivel_inicio", f"{nome}: desníveis do pé e do topo inválidos."))
+    elif e.desnivel_inicio - e.desnivel_fim <= 1e-6:
+        p.append(Problema(ERRO, f"{base}.desnivel_fim", f"{nome}: o topo tem de ficar acima do pé (desnível do pé "
+                                                         "maior que o do topo)."))
+    elif _positivo(e.espelho):
+        n = escadas.numero_de_espelhos(e)
+        subida = e.desnivel_inicio - e.desnivel_fim
+        if n < 1 or abs(n * e.espelho - subida) > escadas.TOL_DESNIVEL:
+            p.append(Problema(ERRO, f"{base}.espelho", f"{nome}: espelhos de {e.espelho * 100:g} cm não fecham o desnível "
+                                                        f"de {subida:.3f} m ({subida / e.espelho:.2f} espelhos)."))
+        elif not p and _positivo(e.piso) and n > 1 and abs(escadas.comprimento(e) - (n - 1) * e.piso) > escadas.TOL_PISO:
+            p.append(Problema(AVISO, f"{base}.pontos", f"{nome}: linha de subida de {escadas.comprimento(e):.3f} m, "
+                                                        f"diferente de {n - 1} pisos de {e.piso * 100:g} cm "
+                                                        f"({(n - 1) * e.piso:.3f} m)."))
+    p.extend(problemas_das_cargas(e, base, nome))
+    return p

@@ -1179,6 +1179,9 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
             obj.angulo = (2 * th - obj.angulo) % (2 * math.pi)
         if obj.tipo == "Extrusão":
             obj.contorno = [(x + 0.0, -y + 0.0) for x, y in obj.contorno]
+        if obj.tipo == "Varredura":                      # N.2c: o caminho leva o diag; a esquerda vira direita (u → −u)
+            obj.caminho = [(x + 0.0, -y + 0.0) for x, y in obj.caminho]
+            obj.secao = [(-u + 0.0, v) for u, v in obj.secao]
     elif isinstance(obj, el.DesenhoPlanta):              # J.3h: o texto continua legível (não espelha as letras)
         obj.pontos = [ponto(p) for p in obj.pontos]
         if obj.tipo == "Cota linear":                    # a reflexão leva a direção 0° para 2θ
@@ -1437,6 +1440,9 @@ def _escalar_volumetria(obj: ObjetoVolumetria, centro, fator: float) -> None:
     obj.contorno = [(x * fator, y * fator) for x, y in obj.contorno]
     z0 = min((z for _, z in obj.perfil), default=0.0)
     obj.perfil = [(r * fator, z0 + (z - z0) * fator) for r, z in obj.perfil]
+    obj.caminho = [(x * fator, y * fator) for x, y in obj.caminho]            # N.2c: a varredura, como a revolução,
+    v0 = min((v for _, v in obj.secao), default=0.0)                          # escala o v em volta do mais baixo
+    obj.secao = [(u * fator, v0 + (v - v0) * fator) for u, v in obj.secao]
 
 
 def escalar(edificio, ids: Iterable[str], centro, fator: float) -> Diferenca:

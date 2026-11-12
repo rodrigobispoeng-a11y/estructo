@@ -1484,6 +1484,21 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   recusada ao gravar. Quatro exemplos de fábrica: mesa, reservatório cilíndrico com tampa cônica, pilar metálico I com
   placa de base e guarda-corpo.
 
+## D-106 — Extrusão ao longo de caminho (hipóteses adotadas, 12/11/2026, N.2c)
+
+- Tipo "Varredura": o caminho é uma polilinha aberta em planta (horizontal), no sistema local do objeto; a seção é um
+  polígono no plano (u, v), com u à esquerda do sentido do caminho e v para cima a partir da cota da base. Caminho
+  inclinado, curvo (arco) ou fechado fica para depois, se o Eng. Rodrigo pedir.
+- Juntas em meia-esquadria (o corte no plano da bissetriz da dobra), como os perfis soldados e os rodapés; pontas
+  retas (perpendiculares ao trecho). Dobra acima de 179° é recusada (a esquadria iria ao infinito), e também a seção
+  larga demais para um trecho curto (as juntas se cruzariam) ou que faz a faixa de um trecho entrar na de outro
+  (silhueta em planta que se cruza; regra conservadora, pela faixa inteira de u). Perto de 179° a ponta da esquadria
+  fica longa (0,4 m do lado de fora a 178° vai a ~23 m); fica assim, sem limite proporcional, até o Eng. Rodrigo dizer.
+- Espelhar troca o lado da seção (u → −u), para o sólido ser o espelho do original; escalar multiplica o caminho e a
+  seção e mantém o ponto mais baixo da seção na mesma cota (como a revolução, D-101).
+- Ainda sem comando de clique: o caminho se cria pelo comando de domínio (MCP) e se edita no painel; o clique na
+  planta e no 3D entra junto com a tela dos paramétricos (N.4c), depois do P.1, que mexe na planta.
+
 ## D-84 — Medir no 3D com captura (hipóteses adotadas, 11/11/2026 22h45, J.21)
 
 - Pedido (22h28): priorizar medidas ortogonais. Regra adotada para a distância:

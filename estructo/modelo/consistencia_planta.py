@@ -94,12 +94,18 @@ def sobreposicao_colinear(a, b, c, d, tol: float = TOL_CONTATO) -> float:
     return max(0.0, min(comp, max(tc, td)) - max(0.0, min(tc, td)))
 
 
+def _nivel(v) -> int:
+    """Nível auxiliar da viga (K.9a, D-112); vigas em níveis diferentes não se encontram na planta (C-02, C-04, C-06)."""
+    n = getattr(v, "nivel_auxiliar", 0)
+    return n if isinstance(n, int) else 0
+
+
 def vigas_sobrepostas(pav) -> list[tuple[str, str]]:
-    vigas = [(v.id, _trechos(v)) for v in pav.vigas]
+    vigas = [(v.id, _trechos(v), _nivel(v)) for v in pav.vigas]
     pares = []
     for i in range(len(vigas)):
         for j in range(i + 1, len(vigas)):
-            if any(sobreposicao_colinear(a, b, c, d) > TOL_CONTATO
+            if vigas[i][2] == vigas[j][2] and any(sobreposicao_colinear(a, b, c, d) > TOL_CONTATO
                    for a, b in vigas[i][1] for c, d in vigas[j][1]):
                 pares.append((vigas[i][0], vigas[j][0]))
     return pares
@@ -166,19 +172,38 @@ def ponta_na_face(viga, fim: int, secao, linha=None) -> tuple[float, float] | No
     return (sum(q[0] for q in perto) / len(perto), sum(q[1] for q in perto) / len(perto))
 
 
+def _secoes_no_nivel(edificio, pav, nivel: int) -> dict[str, tuple]:
+    """Seções dos pilares que passam pelo nível auxiliar `nivel` da planta (K.9a3, D-112): as do lance que contém a cota
+    do nível (cota da 1ª ocorrência da planta menos o desnível, positivo para baixo), na mesma regra do pórtico (K.9a2):
+    percorre as ocorrências (`edificio.instancias()`, a repetição k do tipo vai de c + (k − 1)·h a c + k·h) e usa as
+    seções da planta daquela ocorrência. Nível na cota de uma planta ou fora de todos os lances: nenhuma seção."""
+    from estructo.modelo import desnivel_do_nivel
+    z = pav.cota - desnivel_do_nivel(pav, nivel)
+    por_id = {p.id: p for p in edificio.pavimentos}
+    for inst in edificio.instancias():
+        if inst.cota + TOL_CONTATO < z < inst.cota + inst.altura - TOL_CONTATO and inst.pavimento_id in por_id:
+            return _secoes(edificio, por_id[inst.pavimento_id])
+    return {}
+
+
 def vigas_soltas(edificio, pav) -> list[str]:
     """C-04. Apoio: (1) uma ponta a até b/2 do eixo de outra viga (viga secundária); (2) o eixo, em qualquer
     trecho, passa por um pilar (vale o pilar no meio, com balanço nas duas pontas, revisão M1 de 10/11/2026);
     (3) o eixo cruza ou toca o eixo de outra viga (grelha). Limitação (D-48): o apoio não é seguido até um pilar;
-    duas vigas que só se apoiam uma na outra passam."""
-    secoes = list(_secoes(edificio, pav).values())
+    duas vigas que só se apoiam uma na outra passam. K.9a3: a viga de um nível auxiliar só se apoia em viga do mesmo
+    nível e nos pilares que passam pela cota do nível (`_secoes_no_nivel`)."""
+    secoes_do_nivel = {0: list(_secoes(edificio, pav).values())}
     trechos_de = {v.id: _trechos(v) for v in pav.vigas}
     soltas = []
     for v in pav.vigas:
         trechos = trechos_de[v.id]
         if not trechos:
             continue
-        outras = [(o, c, d) for o in pav.vigas if o.id != v.id for c, d in trechos_de[o.id]]
+        if _nivel(v) not in secoes_do_nivel:
+            secoes_do_nivel[_nivel(v)] = list(_secoes_no_nivel(edificio, pav, _nivel(v)).values())
+        secoes = secoes_do_nivel[_nivel(v)]
+        outras = [(o, c, d) for o in pav.vigas if o.id != v.id and _nivel(o) == _nivel(v)
+                  for c, d in trechos_de[o.id]]
         pontas = (trechos[0][0], trechos[-1][1])
         if any(pg.distancia_ponto_segmento(p, c, d) <= o.b / 2 + TOL_CONTATO for p in pontas for o, c, d in outras):
             continue
@@ -271,10 +296,12 @@ def pilares_sem_apoio(edificio, pav) -> list[str]:
 def nos_quase_coincidentes(pav) -> list[tuple[str, str, tuple[float, float]]]:
     """C-06. Pares de vigas com um vértice de uma a mais de 1 mm e até 2 cm de um vértice da outra (o nó que
     quase coincide); devolve (viga a, viga b, ponto médio do par mais próximo)."""
-    vertices = [(v.id, [tuple(map(float, q)) for q in v.pontos]) for v in pav.vigas]
+    vertices = [(v.id, [tuple(map(float, q)) for q in v.pontos], _nivel(v)) for v in pav.vigas]
     saida = []
     for i in range(len(vertices)):
         for j in range(i + 1, len(vertices)):
+            if vertices[i][2] != vertices[j][2]:
+                continue
             pares = [(math.dist(p, q), p, q) for p in vertices[i][1] for q in vertices[j][1]]
             perto = [x for x in pares if TOL_CONTATO < x[0] <= TOL_QUASE]
             if perto and not any(x[0] <= TOL_CONTATO for x in pares):

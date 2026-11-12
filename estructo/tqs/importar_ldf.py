@@ -13,7 +13,7 @@ edifício do TQS). Regras (D-98):
 - Viga: o eixo pelos nós do LDF; o Estructo tem uma seção por viga, então a viga com seção variável é dividida onde
   a seção muda (V2, V2-2, ...), com aviso. `AV<n>` (apoia na viga V<n>) vira apoio declarado (`Viga.apoios`).
 - Laje: contorno pelos nós (eixos das vigas), espessura, DFS como rebaixo; nervurada como "Nervurada" com a
-  espessura total (a fôrma do catálogo entra no K.3d8). Escadas (`LANCE`/`INC`) ficam fora, com aviso.
+  espessura total (a fôrma do catálogo entra no K.3d8). Escadas (`LANCE`/`INC`) ficam fora, com aviso. PAX n (n > 0): viga e laje no nível auxiliar n (K.9a3, D-112).
 - Cargas: caso 3 do LDF = permanentes, caso 4 = variáveis (como os comentários do próprio LDF); o caso 1 (total) só
   é conferido contra a soma dos casos 2 (cargas explícitas do peso próprio), 3 e 4. Carga linear em laje (`DIP` na laje, parede sobre laje) vira `Laje.cargas_lineares` (K.4d), reta entre os dois nós.
 """
@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from estructo.modelo import Edificio, Pavimento
 from estructo.geometria import poligonos as pg
@@ -49,6 +49,9 @@ class PlantaTQS:
     altura: float            # m, até a planta de cima
     planta: PlantaLDF
     repeticoes: int = 1
+    # K.9a3 (D-112): desnível (m, positivo para baixo) de cada nível auxiliar (PAX n). O LDF não traz: o TQS o guarda
+    # nos dados do edifício. Sem o valor, hipótese: meia altura da planta de baixo (patamar no meio da escada), com aviso
+    niveis_auxiliares: dict[int, float] = field(default_factory=dict)
 
 
 def _centro(pts):
@@ -146,8 +149,9 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
     planta = pt.planta
     pedacos, faixas = {}, {}
     for v in list(planta.vigas):
-        if _pax(v.extras):
-            avisos.append(f"{pt.nome} {v.nome}: viga em nível auxiliar (PAX, patamar de escada) não importada")
+        nivel = _pax(v.extras)
+        if nivel < 0:
+            avisos.append(f"{pt.nome} {v.nome}: viga com PAX {nivel} não importada (sentido desconhecido, D-98)")
             continue
         nos_v = list(v.nos)
         while len(nos_v) > 2 and math.dist(planta.nos[nos_v[-1].no], planta.nos[nos_v[-2].no]) < TRECHO_MINIMO:
@@ -175,7 +179,7 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
             nos = nos_v[trechos[0]:trechos[-1] + 2]
             b, h = secoes[trechos[0]]
             nova = Viga(v.nome if g == 0 else f"{v.nome}-{g + 1}", b=b, h=h,
-                        pontos=[planta.nos[a.no] for a in nos])
+                        pontos=[planta.nos[a.no] for a in nos], nivel_auxiliar=nivel)
             pedacos[v.nome].append((nova, [a.no for a in nos]))
             faixas[v.nome].append((nova, (base + trechos[0], base + trechos[-1] + 1)))
             pav.vigas.append(nova)
@@ -204,6 +208,9 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         for a in v.nos:
             if a.tipo == "AV" and a.ref not in pedacos:
                 avisos.append(f"{pt.nome} {v.nome}: apoio na {a.ref}, que não foi importada; fica pela geometria")
+            elif a.tipo == "AV" and _pax(v.extras) != _pax(next(x for x in planta.vigas if x.nome == a.ref).extras):
+                avisos.append(f"{pt.nome} {v.nome}: apoio na {a.ref}, que está em outro nível (PAX); fica pela "
+                              "geometria")
             elif a.tipo == "AV":
                 for nova, nos in pedacos[v.nome]:
                     if a.no in nos:
@@ -219,11 +226,13 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         if laje.escada:
             avisos.append(f"{pt.nome} {laje.nome}: escada (LANCE/INC) não importada")
             continue
-        if _pax(laje.extras):
-            avisos.append(f"{pt.nome} {laje.nome}: laje em nível auxiliar (PAX, patamar de escada) não importada")
+        nivel = _pax(laje.extras)
+        if nivel < 0:
+            avisos.append(f"{pt.nome} {laje.nome}: laje com PAX {nivel} não importada (sentido desconhecido, D-98)")
             continue
         nova = Laje(laje.nome, tipo="Nervurada" if laje.nervura else "Maciça",
-                    contorno=planta.contorno_laje(laje), espessura=laje.espessura, rebaixo=laje.dfs)
+                    contorno=planta.contorno_laje(laje), espessura=laje.espessura, rebaixo=laje.dfs,
+                    nivel_auxiliar=nivel)
         if laje.nervura:
             nova.nervura = _nervura(laje, nova.contorno, planta, usados)
         for caso, natureza in ((CASO_PERMANENTE, "Permanente"), (CASO_VARIAVEL, "Variável")):
@@ -292,6 +301,37 @@ def _conferir_total(pt: PlantaTQS, avisos: list[str]) -> None:
                           f"({total:.3f} ≠ {parcelas:.3f} {unidade})")
 
 
+def _niveis_auxiliares(pav: Pavimento, pt: PlantaTQS, baixo: PlantaTQS | None, avisos: list[str]) -> None:
+    """K.9a3 (D-112): um `NivelAuxiliar` por PAX usado nas vigas e lajes importadas da planta, com o desnível dado;
+    sem ele, a altura dos lances de escada da planta (um só nível e lances iguais) ou a meia altura da planta de baixo
+    (hipóteses, com aviso)."""
+    from estructo.modelo import NivelAuxiliar
+    usados = sorted({x.nivel_auxiliar for x in (*pav.vigas, *pav.lajes) if x.nivel_auxiliar > 0})
+    lances = [lj for lj in pt.planta.lajes if lj.degraus]
+    alturas = {round(lj.degraus[1] * lj.degraus[2], 4) for lj in lances}
+    for n in usados:
+        desnivel = pt.niveis_auxiliares.get(n)
+        if desnivel is None and len(usados) == 1 and len(alturas) == 1:
+            # hipótese (D-112): o patamar fica a um lance de escada abaixo da planta (lances iguais na planta)
+            desnivel = alturas.pop()
+            _piso, espelho, k = lances[0].degraus
+            nomes = ", ".join(lj.nome for lj in lances)
+            avisos.append(f"{pt.nome}: desnível do nível auxiliar {n} (PAX {n}) pelos degraus dos lances {nomes}: "
+                          f"{k} × {round(espelho * 100, 2):g} cm = {desnivel:.3f} m (hipótese, confira nos dados do edifício "
+                          "do TQS)")
+        if desnivel is None and baixo is not None:
+            desnivel = baixo.altura / 2
+            avisos.append(f"{pt.nome}: desnível do nível auxiliar {n} (PAX {n}) não informado; adotada a meia altura "
+                          f"da planta de baixo, {desnivel:.3f} m (hipótese, confira nos dados do edifício do TQS)")
+        if desnivel is None:
+            avisos.append(f"{pt.nome}: PAX {n} sem desnível e sem planta abaixo; elementos voltam ao nível da planta")
+            for x in (*pav.vigas, *pav.lajes):
+                if x.nivel_auxiliar == n:
+                    x.nivel_auxiliar = 0
+            continue
+        pav.niveis_auxiliares.append(NivelAuxiliar(n, float(desnivel), f"PAX {n}"))
+
+
 def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Edificio, list[str]]:
     """Edifício com as plantas dadas (de baixo para cima) e os avisos da importação."""
     plantas = sorted(plantas, key=lambda p: p.cota)
@@ -301,11 +341,12 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
     for baixo, cima in zip(plantas, plantas[1:]):
         if abs(baixo.cota + baixo.altura * max(baixo.repeticoes, 1) - cima.cota) > TOL:
             avisos.append(f"{baixo.nome}: cota + altura × repetições não chega à cota de {cima.nome}")
-    for pt in plantas:
+    for k, pt in enumerate(plantas):
         avisos += [f"{pt.nome}: {a}" for a in pt.planta.avisos]
         pav = next(p for p in e.pavimentos if p.nome == pt.nome)
         _vigas(pav, pt, avisos)
         _lajes(pav, pt, avisos)
+        _niveis_auxiliares(pav, pt, plantas[k - 1] if k > 0 else None, avisos)
         _conferir_total(pt, avisos)
     _pilares(e, plantas, avisos)
     return e, avisos

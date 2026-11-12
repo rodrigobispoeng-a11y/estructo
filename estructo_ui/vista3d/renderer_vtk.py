@@ -108,6 +108,7 @@ class RendererVTK:
         self.transparentes: frozenset[str] = frozenset()
         self.cores: dict[str, tuple] = {}
         self.opacidades: dict[str, float] = {}
+        self.cor_transparente: tuple | None = None     # K.5c: cor única dos transparentes (volumetria do pórtico)
         self.estilo = EstiloVisualizacao()
         self.lotes_corte: list[Lote] = []        # I.6c: seção cortada, um lote por plano do corte
         self._corte_sujo = False
@@ -443,7 +444,8 @@ class RendererVTK:
         if lote is not self.lote_selecao and (transparente or any(p.elemento_id in self.cores for p in prismas)):
             # cor por triângulo (VIS-05): a do elemento, ou a do lote (no transparente, a do tipo de cada um); no
             # transparente vai também a opacidade de cada elemento, no canal alfa (VIS-07)
-            tabela = np.array([self.cores.get(p.elemento_id, self.estilo.cor(p.tipo) if transparente else cor)
+            tabela = np.array([self.cor_transparente if transparente and self.cor_transparente is not None
+                               else self.cores.get(p.elemento_id, self.estilo.cor(p.tipo) if transparente else cor)
                                for p in prismas], dtype=np.float64)
             if transparente:
                 alfa = [self.opacidades.get(p.elemento_id, OPACIDADE_TRANSPARENTE) for p in prismas]

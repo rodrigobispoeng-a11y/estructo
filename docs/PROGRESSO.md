@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.5c, volumetria no pórtico e nomes nas barras
+
+- Pedidos do Eng. Rodrigo de 12/11/2026 00h07 e 00h08. Na janela do modelo analítico, o pórtico abre com o sólido
+  transparente por padrão (85 %, cinza escuro numa cor só: `RendererVTK.cor_transparente`); a grelha continua com o
+  sólido desligado. Caixa "Nomes nas barras" (Pilares e Vigas ligados, Lajes desligado): nome do elemento físico sobre
+  as barras, um por elemento e nível (pilar: um por lance), no tamanho do texto, sem os elementos ocultos; o VTK tira
+  os nomes sobrepostos (`vtkLabelPlacementMapper`). Agrupamento sem Qt em `analitico.vista.rotulos`.
+- Testes: `test_vista_analitica.py` (rótulos, oráculo à mão) e `test_modelo_analitico_janela.py` (+3).
+- Capturas: `docs/capturas/K5c-portico-volumetria.png` e `K5c-grelha-nomes.png` (Xvfb).
 ## 12/11/2026 — J.20d, importar pasta de detalhes e áreas cheias do DXF
 
 - Pedido do Eng. Rodrigo: montar uma biblioteca semi configurada com os detalhes do escritório (WSE_DET-TÍPICOS_V0,

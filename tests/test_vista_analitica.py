@@ -195,3 +195,22 @@ def test_elemento_criado_com_o_solido_desligado_tambem_sai_do_desenho():
     cm.aplicar(e, dif)
     cena.aplicar(dif)
     assert v2.id in r.transparentes and not r.escondidos
+
+
+def test_rotulos_um_por_elemento_e_nivel():
+    """K.5c: nomes dos elementos nas barras. Oráculo à mão: P1 com dois lances (0–3 e 3–6) dá 2 rótulos, no meio de
+    cada lance; V1 de (0,0,3) a (4,0,3) em duas barras (0–2 e 2–4): meios (1,0,3) e (3,0,3), meio médio (2,0,3), os
+    dois à mesma distância, vence o menor, (1,0,3); a laje L1 com 3 barras dá 1 rótulo; o elo e o elemento oculto, nada."""
+    from estructo.analitico.vista import CenaAnalitica, Traco, rotulos
+    tr = (Traco((0, 0, 0), (0, 0, 3), "pilar", "b1", "p1"), Traco((0, 0, 3), (0, 0, 6), "pilar", "b2", "p1"),
+          Traco((0, 0, 3), (2, 0, 3), "viga", "b3", "v1"), Traco((2, 0, 3), (4, 0, 3), "viga", "b4", "v1"),
+          Traco((0, 1, 3), (1, 1, 3), "laje", "b5", "l1"), Traco((1, 1, 3), (2, 1, 3), "laje", "b6", "l1"),
+          Traco((2, 1, 3), (3, 1, 3), "laje", "b7", "l1"), Traco((4, 0, 3), (4, 0, 3.2), "elo", "b8", "v1"),
+          Traco((5, 0, 0), (5, 0, 3), "pilar", "b9", "p2"))
+    nomes = {"p1": "P1", "v1": "V1", "l1": "L1", "p2": "P2"}
+    r = rotulos(CenaAnalitica(tracos=tr), nomes, ocultos={"p2"})
+    assert [(x.texto, x.p) for x in r if x.tipo == "pilar"] == [("P1", (0, 0, 1.5)), ("P1", (0, 0, 4.5))]
+    assert [(x.texto, x.p) for x in r if x.tipo == "viga"] == [("V1", (1, 0, 3))]
+    assert [(x.texto, x.p) for x in r if x.tipo == "laje"] == [("L1", (1.5, 1, 3))]
+    assert len(r) == 4
+    assert [x.texto for x in rotulos(CenaAnalitica(tracos=tr), nomes, tipos=("viga",))] == ["V1"]

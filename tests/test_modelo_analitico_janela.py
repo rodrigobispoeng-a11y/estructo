@@ -132,3 +132,47 @@ def test_ocultar_elemento_tira_tambem_eixos_e_setas(qtbot):
     se = sum(1 for s in j.vista.cena_analitica.setas if s.barra_id in barras)
     assert tri and se
     assert n("eixos") == eixos - tri and n("cargas") == setas - se
+
+
+def test_portico_abre_com_volumetria_cinza_transparente(qtbot):
+    """K.5c (pedido de 12/11/2026 00h07): no pórtico o sólido vem transparente por padrão, 85 % (opacidade 0,15), numa
+    cor só, cinza escuro; na grelha continua desligado."""
+    from estructo_ui.vista3d.analitico import COR_VOLUMETRIA
+    _p, _e, j = _janela(qtbot)
+    assert j.solido.currentData() == "transparente" and j.transparencia.value() == 85
+    assert j.vista.cena.opacidade_solido == pytest.approx(0.15)
+    todos = frozenset(j.vista.cena.por_elemento)
+    assert j.vista.renderer.transparentes == todos
+    assert j.vista.renderer.cor_transparente == COR_VOLUMETRIA and max(COR_VOLUMETRIA) < 0.35
+    j.modelo.setCurrentIndex(j.modelo.findText("Grelha • Tipo"))
+    assert j.solido.currentData() == "desligado" and j.vista.renderer.escondidos == todos
+
+
+def test_nomes_dos_elementos_nas_barras(qtbot):
+    """K.5c (pedido de 12/11/2026 00h08): pilares e vigas com nome por padrão (no pórtico, um por lance); lajes ligam no controle; o tamanho segue
+    o do texto; elemento oculto perde o nome."""
+    _p, ed, j = _janela(qtbot, "Tipo")
+    a = j.vista._atores_analiticos
+    assert "nomes_viga" in a and "nomes_laje" not in a      # na grelha o pilar não é barra: sem nome de pilar
+    assert "nomes_pilar" not in a
+    n_vigas = sum(1 for p in ed.pavimentos if p.nome == "Tipo" for v in p.vigas)
+    assert a["nomes_viga"][0].n_rotulos == n_vigas
+    j.nomes["laje"].setChecked(True)
+    assert "nomes_laje" in j.vista._atores_analiticos
+    j.texto.setValue(20)
+    hier = j.vista._atores_analiticos["nomes_viga"][0].GetMapper().GetInputAlgorithm()
+    assert hier.GetTextProperty().GetFontSize() == 20
+    viga = next(t for t in j.vista.cena_analitica.tracos if t.tipo == "viga")
+    j._barra_clicada(viga.elemento_id, viga.barra_id)
+    j.ocultar_selecionado()
+    assert j.vista._atores_analiticos["nomes_viga"][0].n_rotulos == n_vigas - 1
+    j.nomes["viga"].setChecked(False)
+    assert "nomes_viga" not in j.vista._atores_analiticos
+
+
+def test_nomes_dos_pilares_no_portico(qtbot):
+    """No pórtico, o pilar ganha um nome por lance: tantos rótulos quanto lances desenhados (barras verticais agrupadas
+    pela cota de baixo, oráculo pela contagem de grupos distintos dos traços)."""
+    _p, _e, j = _janela(qtbot)
+    grupos = {(t.elemento_id, round(min(t.a[2], t.b[2]), 3)) for t in j.vista.cena_analitica.tracos if t.tipo == "pilar"}
+    assert j.vista._atores_analiticos["nomes_pilar"][0].n_rotulos == len(grupos) > 0

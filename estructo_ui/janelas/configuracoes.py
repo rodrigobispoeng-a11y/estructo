@@ -11,7 +11,10 @@ from PySide6.QtWidgets import (
 from estructo.unidades import GRANDEZAS, PERFIS, unidade_de_apresentacao
 from estructo_ui.comandos import RegistroComandos
 from estructo_ui.entrada import BarraAplicarCancelar
-from estructo_ui.preferencias import IDIOMAS, INTERVALOS_RECUPERACAO, TEMAS, Preferencias, pasta_recuperacao_padrao
+from estructo_ui.preferencias import (
+    IDIOMAS, INTERVALOS_RECUPERACAO, INTERVALOS_SALVAMENTO, TEMAS, VERSOES_SALVAMENTO, Preferencias,
+    pasta_recuperacao_padrao,
+)
 from estructo_ui.tema import CORES
 
 ROTULOS_GRANDEZA = {
@@ -75,6 +78,32 @@ class JanelaConfiguracoes(QDialog):
         nota.setWordWrap(True)
         nota.setStyleSheet(f"color:{CORES.texto_secundario};")
         f.addRow(nota)
+        # J.23 (pedido de 11/11/2026 22h32): salvamento automático incremental
+        self.salvamento = QCheckBox("Salvar o projeto automaticamente, guardando versões numeradas")
+        self.salvamento.setObjectName("salvamentoAutomatico")
+        self.salvamento.setChecked(preferencias.salvamento_automatico)
+        self.intervalo_salvamento = QComboBox()
+        self.intervalo_salvamento.setObjectName("intervaloSalvamento")
+        for minutos in INTERVALOS_SALVAMENTO:
+            self.intervalo_salvamento.addItem(f"a cada {minutos} min", minutos)
+        self.intervalo_salvamento.setCurrentIndex(
+            max(self.intervalo_salvamento.findData(preferencias.intervalo_salvamento), 0))
+        self.versoes = QComboBox()
+        self.versoes.setObjectName("versoesSalvamento")
+        for n in VERSOES_SALVAMENTO:
+            self.versoes.addItem(f"{n} versão" if n == 1 else f"{n} versões", n)
+        self.versoes.setCurrentIndex(max(self.versoes.findData(preferencias.versoes_salvamento), 0))
+        f.addRow(self.salvamento)
+        f.addRow("Salvamento automático", self.intervalo_salvamento)
+        f.addRow("Guardar as últimas", self.versoes)
+        nota_salv = QLabel("Só com o projeto já salvo uma vez (com arquivo). Antes de gravar, o arquivo anterior vira "
+                           "Obra.0001.estr, Obra.0002.estr… na mesma pasta; as versões mais velhas saem.")
+        nota_salv.setWordWrap(True)
+        nota_salv.setStyleSheet(f"color:{CORES.texto_secundario};")
+        f.addRow(nota_salv)
+        for w in (self.intervalo_salvamento, self.versoes):
+            self.salvamento.toggled.connect(w.setEnabled)
+            w.setEnabled(preferencias.salvamento_automatico)
         self.abas.addTab(geral, "Geral")
 
         # Pastas e recuperação
@@ -127,9 +156,12 @@ class JanelaConfiguracoes(QDialog):
 
         self.perfil.currentIndexChanged.connect(lambda *_: self._mostrar_unidades())
         self._mostrar_unidades()
-        for sinal in (self.perfil.activated, self.intervalo.activated):
+        for sinal in (self.perfil.activated, self.intervalo.activated, self.intervalo_salvamento.activated,
+                      self.versoes.activated):
             sinal.connect(lambda *_: self._atualizar())
         self.recuperacao.toggled.connect(lambda *_: self._atualizar())
+        self.salvamento.toggled.connect(lambda *_: self._atualizar())
+        self.vista_escura.toggled.connect(lambda *_: self._atualizar())
         for campo in (self.pasta_projetos, self.pasta_bibliotecas, self.pasta_recuperacao):
             campo.textChanged.connect(lambda *_: self._atualizar())
         self.tabela_atalhos.itemChanged.connect(lambda *_: self._atualizar())
@@ -168,7 +200,9 @@ class JanelaConfiguracoes(QDialog):
         return Preferencias(self.perfil.currentData(), self.idioma.currentData(), self.tema.currentData(),
                             self.pasta_projetos.text().strip(), self.pasta_bibliotecas.text().strip(),
                             self.recuperacao.isChecked(), int(self.intervalo.currentData()),
-                            self.pasta_recuperacao.text().strip(), self.vista_escura.isChecked())
+                            self.pasta_recuperacao.text().strip(), self.vista_escura.isChecked(),
+                            self.salvamento.isChecked(), int(self.intervalo_salvamento.currentData()),
+                            int(self.versoes.currentData()))
 
     def atalhos(self) -> dict[str, str]:
         return {c.id: _normalizar(self.tabela_atalhos.item(r, 2).text()) for r, c in enumerate(self.comandos)}

@@ -16,6 +16,8 @@ from estructo.unidades import PERFIS
 IDIOMAS = (("Português (Brasil)", "pt-BR"),)
 TEMAS = (("Claro", "claro"),)               # escuro entra quando houver tokens validados
 INTERVALOS_RECUPERACAO = (1, 2, 5, 10, 15, 30)   # minutos
+INTERVALOS_SALVAMENTO = (1, 2, 5, 10, 15, 30, 60)   # minutos (J.23)
+VERSOES_SALVAMENTO = (1, 3, 5, 10, 20)               # versões numeradas guardadas ao lado do projeto (J.23)
 
 
 def pasta_recuperacao_padrao() -> str:
@@ -34,6 +36,10 @@ class Preferencias:
     intervalo_recuperacao: int = 5          # minutos
     pasta_recuperacao: str = ""             # vazio = pasta padrão do usuário
     vista_escura: bool = False              # fundo escuro nas vistas, como CAD/TQS (estudo 07/11/2026)
+    # J.23 (pedido de 11/11/2026 22h32): salvamento automático incremental do projeto, com versões numeradas
+    salvamento_automatico: bool = True
+    intervalo_salvamento: int = 10          # minutos
+    versoes_salvamento: int = 5
 
     def pasta_recuperacao_efetiva(self) -> str:
         return self.pasta_recuperacao or pasta_recuperacao_padrao()
@@ -48,6 +54,10 @@ def _valido(nome: str, valor) -> bool:
         return valor in {v for _, v in TEMAS}
     if nome == "intervalo_recuperacao":
         return valor in INTERVALOS_RECUPERACAO
+    if nome == "intervalo_salvamento":
+        return valor in INTERVALOS_SALVAMENTO
+    if nome == "versoes_salvamento":
+        return valor in VERSOES_SALVAMENTO
     return True
 
 

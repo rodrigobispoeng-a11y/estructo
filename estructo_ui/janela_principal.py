@@ -325,6 +325,9 @@ class JanelaPrincipal(QMainWindow):
         self.temporizador_recuperacao = QTimer(self)
         self.temporizador_recuperacao.setObjectName("temporizadorRecuperacao")
         self.temporizador_recuperacao.timeout.connect(self.salvar_recuperacao)
+        self.temporizador_salvamento = QTimer(self)          # J.23: salvamento automático incremental
+        self.temporizador_salvamento.setObjectName("temporizadorSalvamento")
+        self.temporizador_salvamento.timeout.connect(self.salvar_automatico)
         # Ctrl+Z/Ctrl+Y só no contexto do modelador (pedido de 09/11/2026, MOD-21): a pilha do
         # modelo guarda as ações sobre os elementos. Seções, materiais, critérios, dados do
         # edifício e as demais janelas de configuração aplicam pela pilha de configurações, que
@@ -4324,10 +4327,38 @@ class JanelaPrincipal(QMainWindow):
     def fechar_editor(self, indice: int) -> None:
         if indice > 0:
             editor = self.abas_centrais.widget(indice)
+            if isinstance(editor, EditorEmConstrucao) and not self._pode_sair_do_modelador():
+                return
             self.abas_centrais.removeTab(indice)
             if isinstance(editor, EditorEmConstrucao):
                 editor.fechar_vistas3d()
             editor.deleteLater()
+
+    def _pode_sair_do_modelador(self) -> bool:
+        """J.23 (pedido de 11/11/2026 22h33): sair do modelador com alterações pergunta se salva. Salvar grava (pede o
+        arquivo se for o primeiro); Fechar sem salvar só fecha (as alterações continuam no projeto aberto); Cancelar
+        fica no modelador."""
+        if not self.ha_alteracoes():
+            return True
+        resposta = self._perguntar_sair_do_modelador()
+        if resposta == "salvar":
+            return self.salvar_projeto()
+        return resposta == "fechar"
+
+    def _perguntar_sair_do_modelador(self) -> str:
+        """"salvar", "fechar" (sem salvar) ou "cancelar"."""
+        caixa = QMessageBox(QMessageBox.Icon.Question, "Sair do modelador",
+                            f"Salvar as alterações em '{self.nome_do_projeto()}' antes de sair do modelador?",
+                            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Cancel, self)
+        caixa.setObjectName("caixaSairModelador")
+        sem_salvar = caixa.addButton("Fechar sem salvar", QMessageBox.ButtonRole.DestructiveRole)
+        caixa.setDefaultButton(QMessageBox.StandardButton.Save)
+        caixa.exec()
+        if caixa.clickedButton() is sem_salvar:
+            return "fechar"
+        if caixa.standardButton(caixa.clickedButton()) == QMessageBox.StandardButton.Save:
+            return "salvar"
+        return "cancelar"
 
     def no_editor(self) -> bool:
         return self.abas_centrais.currentIndex() > 0
@@ -4562,6 +4593,28 @@ class JanelaPrincipal(QMainWindow):
         self.temporizador_recuperacao.stop()
         if self.preferencias.recuperacao:
             self.temporizador_recuperacao.start(self.preferencias.intervalo_recuperacao * 60_000)
+        self.temporizador_salvamento.stop()
+        if self.preferencias.salvamento_automatico:
+            self.temporizador_salvamento.start(self.preferencias.intervalo_salvamento * 60_000)
+
+    def salvar_automatico(self) -> Path | None:
+        """J.23 (pedido de 11/11/2026 22h32): grava o projeto alterado no próprio arquivo, guardando antes o arquivo
+        anterior como versão numerada (Obra.0001.estr…). Projeto sem arquivo fica com a cópia de recuperação; com um
+        comando em curso (lançando, movendo), espera o próximo intervalo. Devolve a versão guardada, se houve."""
+        from estructo_ui import versoes as ver
+        if (self.projeto is None or self.caminho_projeto is None or not self.ha_alteracoes()
+                or not self.preferencias.salvamento_automatico or self.barra_opcoes.comando):
+            return None
+        try:
+            versao = ver.guardar_versao(self.caminho_projeto, self.preferencias.versoes_salvamento)
+        except OSError as erro:
+            self.statusBar().showMessage(f"Salvamento automático: a versão anterior não foi guardada ({erro})", 8000)
+            return None
+        if not self.salvar_projeto():
+            return None
+        self.statusBar().showMessage(f"Salvo automaticamente: {self.caminho_projeto}"
+                                     + (f" (anterior em {Path(versao).name})" if versao else ""), 5000)
+        return versao
 
     def caminho_recuperacao(self) -> Path:
         nome = (self.projeto.obra.nome if self.projeto else "") or "sem-nome"

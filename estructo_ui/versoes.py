@@ -1,0 +1,42 @@
+"""Salvamento automático incremental (J.23, pedido do Eng. Rodrigo, 11/11/2026 22h32). Sem Qt.
+
+Antes de cada gravação automática, o arquivo do projeto como está em disco vira uma versão numerada ao lado dele, no
+estilo das cópias do Revit: `Obra.estr` → `Obra.0001.estr`, `Obra.0002.estr`… (o número só cresce). Ficam as
+`quantas` mais novas; as mais velhas saem (hipótese D-87)."""
+from __future__ import annotations
+
+import re
+import shutil
+from pathlib import Path
+
+
+def _padrao(caminho: Path) -> re.Pattern:
+    return re.compile(re.escape(caminho.stem) + r"\.(\d{4,})" + re.escape(caminho.suffix) + r"$")
+
+
+def versoes(caminho: str | Path) -> list[tuple[int, Path]]:
+    """As versões numeradas do arquivo, da mais velha para a mais nova."""
+    caminho = Path(caminho)
+    padrao = _padrao(caminho)
+    achadas = []
+    if caminho.parent.is_dir():
+        for p in caminho.parent.iterdir():
+            m = padrao.match(p.name)
+            if m and p.is_file():
+                achadas.append((int(m.group(1)), p))
+    return sorted(achadas)
+
+
+def guardar_versao(caminho: str | Path, quantas: int) -> Path | None:
+    """Copia o arquivo atual para a próxima versão numerada e apaga as que passam de `quantas`. None se o arquivo
+    ainda não existe (primeira gravação) ou se `quantas` < 1."""
+    caminho = Path(caminho)
+    if quantas < 1 or not caminho.is_file():
+        return None
+    existentes = versoes(caminho)
+    proximo = (existentes[-1][0] + 1) if existentes else 1
+    destino = caminho.with_name(f"{caminho.stem}.{proximo:04d}{caminho.suffix}")
+    shutil.copy2(caminho, destino)
+    for _, velha in versoes(caminho)[:-quantas]:
+        velha.unlink(missing_ok=True)
+    return destino

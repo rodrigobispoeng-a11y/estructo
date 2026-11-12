@@ -6,6 +6,19 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.6, checagem do modelo analítico sem solver
+
+- `estructo/analitico/checagem.py`: `checar(snapshot)` e `anexar(snapshot, omitir)`. Referências quebradas, nó solto,
+  barra curta ou com offsets cruzados, barra sem ligação, grupo sem apoio, grupos desconexos, nós sobrepostos sem
+  ligação, nó rotulado em todas as barras (mecanismo), vínculo duplo, vazio, redundante ou em GL inativo, diafragma
+  contraditório (escravo preso, dois mestres, corpos diferentes, mestre com barra ou vínculo). Cada achado aponta para
+  o elemento físico de origem.
+- Pórtico e grelha chamam a checagem no fim (`anexar`, sem repetir nó solto e grupo sem apoio, que já davam).
+- Testes: `tests/test_checagem_analitica.py` (snapshots montados à mão, topologia contada no teste; integração com o
+  edifício-exemplo, sem achado K6). Hipóteses em DUVIDAS D-90.
+- Revisão independente: reprovada na 1ª rodada (diafragma contava como apoio; mestre e material sem teste; falso
+  positivo na grelha). Corrigido; o caso da malha sobre a face do pilar é achado real do gerador e foi para o K.3d.
+  Aprovada na 2ª rodada.
 ## 12/11/2026 — J.24 e J.25, barra do 3D e botões que se abrem ao passar o mouse
 
 - J.24: `Vista3D` ganha o trecho de funções rápidas na barra flutuante (`botoes_rapidos`, `expandir_barra`,

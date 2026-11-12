@@ -25,6 +25,7 @@ import math
 from collections import defaultdict
 
 from estructo import criterios as cr
+from estructo.analitico import checagem
 from estructo.analitico import contrato as ct
 from estructo.analitico.portico import (ROTULA_Y, _abscissa, _acumulados, _eixo_analitico, _encontros_de_vigas,
                                         _ponto_em)
@@ -500,7 +501,8 @@ class _Gerador:
             tuple(sorted(self.vinculos.values(), key=lambda x: x.id)),
             (ct.ConjuntoRigidez(CONJUNTO, "rigidez integral; torção dividida por G1 (lajes) e G2 (vigas)"),),
             tuple(sorted(set(self.diag), key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem))))
-        return ct.com_hash(snap)
+        # K.6: checagem sem solver; nó solto e grupo sem apoio o gerador já deu com os nomes dos elementos
+        return checagem.anexar(ct.com_hash(snap), omitir=("K6-NO-SOLTO", "K6-SEM-APOIO"))
 
 
 def gerar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> ct.AnalysisSnapshot:

@@ -1,0 +1,375 @@
+"""Comandos genéricos sobre o documento de desenho (P.1d, ADR-0007). Sem Qt.
+
+Mesmo desenho dos comandos do modelo (`estructo.modelo.comandos`, PLANEJAMENTO 10.1): cada comando é um planejador que
+não mexe no documento e devolve uma `DiferencaDocumento` (criados, alterados, apagados), que `aplicar` executa e
+`reverter` desfaz. O `HistoricoDocumento` guarda as pilhas de desfazer e refazer e recusa o que deixaria o documento
+inválido (`documento.validar`), voltando ao estado anterior.
+
+Só objetos editáveis (nível visível e não travado) entram nos comandos; os outros recusam o comando inteiro, para o
+usuário não mexer sem ver no que está escondido ou travado.
+
+Transformações das primitivas (pontos em m):
+- mover: p' = p + d;
+- rodar de φ em volta de c: p' = c + R(φ)(p − c); o arco soma φ ao início;
+- espelhar pela reta a→b de ângulo θ: p' = Ref(p); o ângulo α de um ponto do arco vai para 2θ − α, então o arco
+  [ini, ini + s] vira [2θ − ini − s, 2θ − ini], que se guarda com o mesmo sentido (varredura s, início 2θ − ini − s);
+- escalar de f em volta de c: p' = c + f(p − c) e raio' = f·raio (homotetia);
+- estender (stretch, como o da planta): os vértices dentro da caixa andam d; círculo e arco andam inteiros quando o
+  centro está na caixa.
+
+As anotações (`DesenhoPlanta`) usam as mesmas transformações do modelo (`_transladar`, `_girar_objeto`,
+`_espelhar_objeto`, `_escalar_desenho`), para o texto ficar legível no espelho (D-46) e a cota linear trocar de
+orientação como na planta. Cota amarrada a elemento (âncora) não existe num documento solto: é recusada (D-135).
+"""
+from __future__ import annotations
+
+import copy
+import math
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from typing import Any
+
+from estructo.desenho import documento as dd
+from estructo.desenho.detalhes_tipicos import Primitiva
+
+DOIS_PI = 2 * math.pi
+FATOR_ESCALA_MINIMO = 1e-3      # o mesmo piso do Escalar da planta (estructo.modelo.comandos)
+
+
+class ComandoRecusado(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class EntradaDocumento:
+    """Um objeto na diferença. Em criados e apagados, `objeto` é o próprio objeto e `indice` a posição na lista; em
+    alterados, `antes` e `depois` são cópias independentes."""
+    id: str
+    indice: int = -1
+    objeto: Any = field(default=None, compare=False, repr=False)
+    antes: Any = field(default=None, compare=False, repr=False)
+    depois: Any = field(default=None, compare=False, repr=False)
+
+
+@dataclass(frozen=True)
+class DiferencaDocumento:
+    descricao: str = ""
+    documento_id: str = ""
+    criados: tuple[EntradaDocumento, ...] = ()
+    alterados: tuple[EntradaDocumento, ...] = ()
+    apagados: tuple[EntradaDocumento, ...] = ()
+
+    @property
+    def vazia(self) -> bool:
+        return not (self.criados or self.alterados or self.apagados)
+
+    def inversa(self) -> DiferencaDocumento:
+        return DiferencaDocumento(f"Desfazer {self.descricao}".strip(), self.documento_id, criados=self.apagados,
+                                  alterados=tuple(EntradaDocumento(e.id, antes=e.depois, depois=e.antes)
+                                                  for e in self.alterados),
+                                  apagados=self.criados)
+
+
+# --- aplicar ----------------------------------------------------------------------------------------------------------
+def _indice(doc: dd.DocumentoDesenho, ident: str) -> int:
+    k = next((k for k, o in enumerate(doc.objetos) if o.id == ident), None)
+    if k is None:
+        raise ComandoRecusado(f"objeto {ident} não existe no desenho")
+    return k
+
+
+def aplicar(doc: dd.DocumentoDesenho, dif: DiferencaDocumento) -> None:
+    """Apaga (do maior índice para o menor), altera e cria (do menor para o maior): os índices guardados valem na ida
+    e na volta. O objeto alterado é trocado pela cópia `depois` (a lista nunca guarda a cópia da diferença)."""
+    if dif.documento_id and dif.documento_id != doc.id:
+        raise ComandoRecusado("a ação é de outro desenho")
+    for e in sorted(dif.apagados, key=lambda x: x.indice, reverse=True):
+        del doc.objetos[_indice(doc, e.id)]
+    for e in dif.alterados:
+        doc.objetos[_indice(doc, e.id)] = copy.deepcopy(e.depois)
+    for e in sorted(dif.criados, key=lambda x: x.indice):
+        k = e.indice if 0 <= e.indice <= len(doc.objetos) else len(doc.objetos)
+        doc.objetos.insert(k, copy.deepcopy(e.objeto))      # a lista nunca guarda o objeto da diferença
+
+
+def reverter(doc: dd.DocumentoDesenho, dif: DiferencaDocumento) -> None:
+    aplicar(doc, dif.inversa())
+
+
+# --- seleção ----------------------------------------------------------------------------------------------------------
+def _escolhidos(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> list[tuple[int, dd.ObjetoDesenho]]:
+    """(índice, objeto) dos IDs, sem repetir, na ordem do documento. Recusa ID inexistente, seleção vazia e objeto em
+    nível escondido ou travado."""
+    pedidos = list(dict.fromkeys(ids))
+    if not pedidos:
+        raise ComandoRecusado("nada selecionado")
+    livres = {o.id for o in doc.editaveis()}
+    for ident in pedidos:
+        _indice(doc, ident)
+        if ident not in livres:
+            raise ComandoRecusado(f"objeto {ident} está num nível escondido ou travado")
+    sel = set(pedidos)
+    return [(k, o) for k, o in enumerate(doc.objetos) if o.id in sel]
+
+
+def _sem_ancoras(obj: dd.ObjetoDesenho) -> None:
+    if obj.anotacao is not None and any(getattr(obj.anotacao, "ancoras", ())):
+        raise ComandoRecusado("cota amarrada a elemento não existe num desenho solto (D-135)")
+
+
+def _alterar(doc, descricao: str, escolhidos, transformar) -> DiferencaDocumento:
+    alterados = []
+    for _, obj in escolhidos:
+        _sem_ancoras(obj)
+        depois = copy.deepcopy(obj)
+        transformar(depois)
+        if depois != obj:
+            alterados.append(EntradaDocumento(obj.id, antes=copy.deepcopy(obj), depois=depois))
+    return DiferencaDocumento(f"{descricao} {len(alterados)} objeto(s)", doc.id, alterados=tuple(alterados))
+
+
+# --- transformações das primitivas ---------------------------------------------------------------------------------
+def _ang(a: float) -> float:
+    a = a % DOIS_PI
+    return 0.0 if abs(a) < 1e-12 or abs(a - DOIS_PI) < 1e-12 else a
+
+
+def _limpo(v: float) -> float:
+    return 0.0 if abs(v) < 1e-12 else v + 0.0
+
+
+def _no_ponto(p: Primitiva, f) -> None:
+    p.pontos = [tuple(_limpo(c) for c in f(q)) for q in p.pontos]
+
+
+def _rotacao(centro, angulo: float):
+    cx, cy = float(centro[0]), float(centro[1])
+    c, s = math.cos(angulo), math.sin(angulo)
+    return lambda q: (cx + c * (q[0] - cx) - s * (q[1] - cy), cy + s * (q[0] - cx) + c * (q[1] - cy))
+
+
+def _reflexao(a, b):
+    ax, ay = float(a[0]), float(a[1])
+    th = math.atan2(b[1] - ay, b[0] - ax)
+    c2, s2 = math.cos(2 * th), math.sin(2 * th)
+    return (lambda q: (ax + c2 * (q[0] - ax) + s2 * (q[1] - ay), ay + s2 * (q[0] - ax) - c2 * (q[1] - ay))), th
+
+
+def _transformar(obj: dd.ObjetoDesenho, primitiva, anotacao) -> None:
+    if obj.primitiva is not None:
+        primitiva(obj.primitiva)
+    else:
+        anotacao(obj.anotacao)
+
+
+# --- planejadores ---------------------------------------------------------------------------------------------------
+def criar(doc: dd.DocumentoDesenho, objetos: Iterable[dd.ObjetoDesenho]) -> DiferencaDocumento:
+    """Objetos novos no fim da lista (por cima no desenho), no nível de cada um. O nível tem de existir e estar livre."""
+    objetos = list(objetos)
+    if not objetos:
+        raise ComandoRecusado("nada para criar")
+    livres = {n.numero for n in doc.niveis if n.visivel and not n.travado}
+    usados = {o.id for o in doc.objetos}
+    for o in objetos:
+        if o.nivel not in livres:
+            raise ComandoRecusado(f"o nível {o.nivel} não existe, está escondido ou travado")
+        if o.id in usados:
+            raise ComandoRecusado(f"identificador repetido ({o.id})")
+        usados.add(o.id)
+    n = len(doc.objetos)
+    return DiferencaDocumento(f"Criar {len(objetos)} objeto(s)", doc.id,
+                              criados=tuple(EntradaDocumento(o.id, n + i, o) for i, o in enumerate(objetos)))
+
+
+def apagar(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> DiferencaDocumento:
+    esc = _escolhidos(doc, ids)
+    return DiferencaDocumento(f"Apagar {len(esc)} objeto(s)", doc.id,
+                              apagados=tuple(EntradaDocumento(o.id, k, o) for k, o in esc))
+
+
+def mover(doc: dd.DocumentoDesenho, ids: Iterable[str], dx: float, dy: float) -> DiferencaDocumento:
+    from estructo.modelo.comandos import _transladar
+    dx, dy = float(dx), float(dy)
+    return _alterar(doc, "Mover", _escolhidos(doc, ids), lambda o: _transformar(
+        o, lambda p: _no_ponto(p, lambda q: (q[0] + dx, q[1] + dy)), lambda a: _transladar(a, dx, dy)))
+
+
+def copiar(doc: dd.DocumentoDesenho, ids: Iterable[str], dx: float, dy: float,
+           descricao: str = "Copiar") -> DiferencaDocumento:
+    """Cópias deslocadas de (dx, dy), com IDs novos (o do objeto e o da anotação), no fim da lista e no nível do
+    original."""
+    from estructo.modelo.comandos import _transladar
+    esc = _escolhidos(doc, ids)
+    criados = []
+    for i, (_, obj) in enumerate(esc):
+        _sem_ancoras(obj)
+        novo = copy.deepcopy(obj)
+        novo.id = dd._novo_id()
+        if novo.anotacao is not None:
+            novo.anotacao.id = dd._novo_id()
+            _transladar(novo.anotacao, float(dx), float(dy))
+        else:
+            _no_ponto(novo.primitiva, lambda q: (q[0] + float(dx), q[1] + float(dy)))
+        criados.append(EntradaDocumento(novo.id, len(doc.objetos) + i, novo))
+    return DiferencaDocumento(f"{descricao} {len(criados)} objeto(s)", doc.id, criados=tuple(criados))
+
+
+def rodar(doc: dd.DocumentoDesenho, ids: Iterable[str], centro, angulo: float) -> DiferencaDocumento:
+    """Rodar de `angulo` (rad, anti-horário) em volta do centro."""
+    from estructo.modelo.comandos import _girar_objeto
+    angulo = float(angulo)
+    giro = _rotacao(centro, angulo)
+
+    def prim(p: Primitiva) -> None:
+        _no_ponto(p, giro)
+        if p.tipo == "Arco":
+            p.inicio = _ang(p.inicio + angulo)
+    return _alterar(doc, "Rodar", _escolhidos(doc, ids),
+                    lambda o: _transformar(o, prim, lambda a: _girar_objeto(a, centro, angulo)))
+
+
+def _espelhar_prim(p: Primitiva, a, b) -> None:
+    ref, th = _reflexao(a, b)
+    _no_ponto(p, ref)
+    if p.tipo == "Arco":
+        p.inicio = _ang(2 * th - p.inicio - p.varredura)
+
+
+def espelhar(doc: dd.DocumentoDesenho, ids: Iterable[str], a, b,
+             apagar_originais: bool = False) -> DiferencaDocumento:
+    """Espelhar pela reta a→b. Sem apagar os originais: cópias espelhadas (IDs novos); apagando: os próprios objetos
+    vão para o outro lado."""
+    from estructo.modelo.comandos import _espelhar_objeto
+    if math.dist(a, b) <= 1e-9:
+        raise ComandoRecusado("o eixo de simetria precisa de dois pontos diferentes")
+
+    def transformar(o: dd.ObjetoDesenho) -> None:
+        _transformar(o, lambda p: _espelhar_prim(p, a, b), lambda an: _espelhar_objeto(an, a, b))
+    if apagar_originais:
+        return _alterar(doc, "Espelhar", _escolhidos(doc, ids), transformar)
+    dif = copiar(doc, ids, 0.0, 0.0, "Espelhar")
+    for e in dif.criados:
+        transformar(e.objeto)
+    return dif
+
+
+def escalar(doc: dd.DocumentoDesenho, ids: Iterable[str], centro, fator: float) -> DiferencaDocumento:
+    """Homotetia de razão `fator` em volta do centro. Anotações como o Escalar da planta (J.13): textos e símbolos
+    mudam de altura junto; a cota mede a geometria nova."""
+    from estructo.modelo.comandos import _escalar_desenho
+    if not (isinstance(fator, (int, float)) and not isinstance(fator, bool) and math.isfinite(fator)
+            and fator >= FATOR_ESCALA_MINIMO):
+        raise ComandoRecusado(f"o fator de escala deve ser positivo (pelo menos {FATOR_ESCALA_MINIMO:g})")
+    f = float(fator)
+    cx, cy = float(centro[0]), float(centro[1])
+
+    def prim(p: Primitiva) -> None:
+        _no_ponto(p, lambda q: (cx + f * (q[0] - cx), cy + f * (q[1] - cy)))
+        p.raio = p.raio * f
+    return _alterar(doc, "Escalar", _escolhidos(doc, ids),
+                    lambda o: _transformar(o, prim, lambda a: _escalar_desenho(None, "", a, (cx, cy), f)))
+
+
+def estender(doc: dd.DocumentoDesenho, ids: Iterable[str], caixa, dx: float, dy: float) -> DiferencaDocumento:
+    """Estender (stretch): nos objetos da seleção, os vértices dentro da caixa (xmin, ymin, xmax, ymax) andam (dx, dy);
+    círculo e arco andam inteiros se o centro está na caixa. Recusa linha que ficaria sem comprimento."""
+    x0, x1 = sorted((float(caixa[0]), float(caixa[2])))
+    y0, y1 = sorted((float(caixa[1]), float(caixa[3])))
+    dx, dy = float(dx), float(dy)
+
+    def anda(q):
+        return (q[0] + dx, q[1] + dy) if x0 - 1e-9 <= q[0] <= x1 + 1e-9 and y0 - 1e-9 <= q[1] <= y1 + 1e-9 else q
+
+    def prim(p: Primitiva) -> None:
+        _no_ponto(p, anda)
+        if p.tipo in ("Linha", "Polilinha") and any(math.dist(a, b) <= 1e-9 for a, b in zip(p.pontos, p.pontos[1:])):
+            raise ComandoRecusado(f"{p.tipo}: um trecho ficaria sem comprimento")
+
+    def anot(a) -> None:
+        a.pontos = [anda(q) for q in a.pontos]
+    return _alterar(doc, "Estender", _escolhidos(doc, ids), lambda o: _transformar(o, prim, anot))
+
+
+def mover_vertice(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto) -> DiferencaDocumento:
+    """Grip de vértice: o ponto `indice` do objeto vai para `ponto`. No círculo e no arco o único ponto é o centro."""
+    (_, obj), = _escolhidos(doc, [ident])
+    _sem_ancoras(obj)
+    pontos = obj.primitiva.pontos if obj.primitiva is not None else obj.anotacao.pontos
+    if not (isinstance(indice, int) and 0 <= indice < len(pontos)):
+        raise ComandoRecusado(f"o objeto não tem o vértice {indice}")
+    depois = copy.deepcopy(obj)
+    alvo = depois.primitiva if depois.primitiva is not None else depois.anotacao
+    alvo.pontos[indice] = (float(ponto[0]), float(ponto[1]))
+    if depois.primitiva is not None and depois.primitiva.tipo in ("Linha", "Polilinha") and any(
+            math.dist(a, b) <= 1e-9 for a, b in zip(alvo.pontos, alvo.pontos[1:])):
+        raise ComandoRecusado("um trecho ficaria sem comprimento")
+    if depois == obj:
+        return DiferencaDocumento("Mover vértice", doc.id)
+    return DiferencaDocumento("Mover vértice", doc.id,
+                              alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),))
+
+
+def trocar_nivel(doc: dd.DocumentoDesenho, ids: Iterable[str], nivel: int) -> DiferencaDocumento:
+    destino = doc.nivel(nivel)
+    if destino is None or not destino.visivel or destino.travado:
+        raise ComandoRecusado(f"o nível {nivel} não existe, está escondido ou travado")
+
+    def trocar(o: dd.ObjetoDesenho) -> None:
+        o.nivel = nivel
+    return _alterar(doc, f"Levar ao nível {nivel}:", _escolhidos(doc, ids), trocar)
+
+
+# --- histórico ------------------------------------------------------------------------------------------------------
+class HistoricoDocumento:
+    """Executa diferenças no documento com validação e volta, e guarda as pilhas de desfazer e refazer (Ctrl+Z e
+    Ctrl+Y do editor). Um histórico por documento."""
+
+    def __init__(self, doc: dd.DocumentoDesenho) -> None:
+        self.doc = doc
+        self.desfazer_pilha: list[DiferencaDocumento] = []
+        self.refazer_pilha: list[DiferencaDocumento] = []
+
+    def _aplicar_validando(self, dif: DiferencaDocumento) -> None:
+        """Aplica; se a aplicação falha no meio ou o documento fica inválido, volta à lista de antes."""
+        objetos = list(self.doc.objetos)
+        try:
+            aplicar(self.doc, dif)
+            erros = dd.validar(self.doc)
+            if erros:
+                raise ComandoRecusado("; ".join(erros))
+        except BaseException:
+            self.doc.objetos[:] = objetos
+            raise
+
+    def executar(self, dif: DiferencaDocumento) -> bool:
+        """Aplica e empilha; diferença vazia não entra na pilha (devolve False). Limpa o refazer."""
+        if dif.vazia:
+            return False
+        self._aplicar_validando(dif)
+        self.desfazer_pilha.append(dif)
+        self.refazer_pilha.clear()
+        return True
+
+    @property
+    def pode_desfazer(self) -> bool:
+        return bool(self.desfazer_pilha)
+
+    @property
+    def pode_refazer(self) -> bool:
+        return bool(self.refazer_pilha)
+
+    def desfazer(self) -> DiferencaDocumento | None:
+        if not self.desfazer_pilha:
+            return None
+        dif = self.desfazer_pilha[-1]
+        self._aplicar_validando(dif.inversa())          # recusado: a ação fica na pilha
+        self.refazer_pilha.append(self.desfazer_pilha.pop())
+        return dif
+
+    def refazer(self) -> DiferencaDocumento | None:
+        if not self.refazer_pilha:
+            return None
+        dif = self.refazer_pilha[-1]
+        self._aplicar_validando(dif)
+        self.desfazer_pilha.append(self.refazer_pilha.pop())
+        return dif

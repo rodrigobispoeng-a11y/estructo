@@ -6,6 +6,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.1d1 Comandos do documento de desenho
+- `estructo/desenho/comandos_documento.py` (sem Qt): planejadores criar, apagar, mover, copiar, espelhar (com ou sem
+  apagar os originais), rodar, escalar, estender (stretch pela caixa), mover vértice e trocar de nível. Cada um
+  devolve uma `DiferencaDocumento` (criados, alterados, apagados) que `aplicar` executa e `reverter` desfaz;
+  `HistoricoDocumento` valida o documento depois de cada ação e volta se ficar inválido.
+- Primitivas: translação, rotação R(φ) (o arco soma φ ao início), reflexão (o arco [i, i+s] vira [2θ−i−s, 2θ−i],
+  mesmo sentido) e homotetia (raio vezes f). Anotações usam as transformações da planta (texto legível no espelho,
+  D-46; cota linear troca a orientação; Escalar muda a altura do texto).
+- Objeto em nível escondido ou travado recusa o comando inteiro. Cota com âncora é recusada (hipótese D-135).
+- P.1d quebrado em P.1d1 (este) e P.1d2 (grips e linhas temporárias no núcleo da vista, ligando a vista ao histórico).
+- Teste `test_comandos_documento.py` (oráculos à mão: rotação de 90° e de 180°, espelho em x = 0 e em y = x com o
+  arco de 0° a 30° indo a 60° a 90°, homotetia de razão 2, stretch de um vértice, ida, desfazer e refazer).
+- Revisão: 1 correção (volta do histórico quando a aplicação falha no meio, ação recusada fica na pilha, criados e
+  apagados copiados na lista), com teste de cada uma.
+- Próximo: P.1d2.
+
 ## 12/11/2026 — P.1c Capturas no núcleo 2D
 - `estructo_ui/desenho2d/captura.py`: mistura `CapturaNucleo` da vista base com o estado das capturas (modos ligados,
   raio, linhas adquiridas, sistema local, coordenada compartilhada) e `capturar`, `angulo_ortogonal`,

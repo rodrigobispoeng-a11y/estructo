@@ -659,7 +659,7 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         eixo.id = _novo_id()
     for pav in edificio.pavimentos:
         for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
-                         *getattr(pav, "furos_viga", ())):
+                         *getattr(pav, "furos_viga", ()), *getattr(pav, "volumetria", ())):
             antigo, elemento.id = elemento.id, _novo_id()
             mapa[antigo] = elemento.id
     def _chave(chave: str) -> str:
@@ -1084,7 +1084,7 @@ def validar_relacoes(edificio, base: str) -> list:
     # ID repetido é acusado no projeto inteiro (Projeto.todos_os_ids); aqui, só o ID vazio
     pares = [(pl.id, f"{base}.pilares[{k}]") for k, pl in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
-        for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga"):
+        for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga", "volumetria"):
             pares += [(x.id, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for ident, caminho in pares:
         if not isinstance(ident, str) or not ident:
@@ -1092,7 +1092,7 @@ def validar_relacoes(edificio, base: str) -> list:
     # revisão: inteiro ≥ 0 (H.1)
     elementos = [(x, f"{base}.pilares[{k}]") for k, x in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
-        for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga"):
+        for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga", "volumetria"):
             elementos += [(x, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for x, caminho in elementos:
         if not isinstance(x.revisao, int) or isinstance(x.revisao, bool) or x.revisao < 0:

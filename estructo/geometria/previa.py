@@ -23,6 +23,11 @@ def solidos_da_previa(edificio, pavimento_id: str, tipo: str, pontos, opcoes: di
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
     if pav is None or not pontos:
         return []
+    if tipo.startswith("Volumetria:"):               # N.2: "Volumetria:<tipo do sólido>"
+        from estructo.geometria.volumetria import solidos_da_volumetria
+        from estructo.modelo.volumetria import objeto_dos_pontos
+        obj = objeto_dos_pontos(tipo.split(":", 1)[1], pontos)
+        return _marcar(solidos_da_volumetria(edificio, obj, pavimento_id)) if obj is not None else []
     if tipo == "Pilar":
         b, h = opcoes.get("b"), opcoes.get("h")
         if not b or not h:

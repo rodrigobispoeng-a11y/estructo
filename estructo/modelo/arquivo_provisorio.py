@@ -22,6 +22,7 @@ from estructo.modelo.vento import Vento
 from estructo.modelo.elementos import construir_desenho, construir_eixo
 from estructo.modelo.elementos import construir_abertura, construir_bordo, construir_furo_viga, construir_laje, construir_pilar, construir_viga
 from estructo.modelo.titulos import PadraoTitulo
+from estructo.modelo.volumetria import construir_volumetria
 from estructo.vistas import ModeloVista
 from estructo.estilo3d import construir_estilo
 from estructo.estilo_planta import construir_estilo_planta
@@ -69,6 +70,8 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
                          for j, d in enumerate(pavimento.get("desenhos", []))],
             "furos_viga": [construir_furo_viga(f, construtor(f"furos_viga[{j}]"))
                            for j, f in enumerate(pavimento.get("furos_viga", []))],
+            "volumetria": [construir_volumetria(o, construtor(f"volumetria[{j}]"))
+                           for j, o in enumerate(pavimento.get("volumetria", []))],
             "cortes": [_construir(CortePlanta, _corte_do_arquivo(c), f"{caminho}.cortes[{j}]")
                        for j, c in enumerate(pavimento.get("cortes", []))]}
 

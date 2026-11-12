@@ -16,6 +16,7 @@ from typing import Iterable, Protocol
 from estructo.estilo3d import OPACIDADE_MINIMA, EstiloVisualizacao
 from estructo.geometria.encontros import recortar_encontros, vizinhos
 from estructo.geometria.solidos import Prisma, solidos_do_edificio, solidos_do_elemento
+from estructo.geometria.volumetria import solidos_volumetria_do_edificio, solidos_volumetria_do_elemento
 
 Vetor = tuple[float, float, float]
 Cor = tuple[float, float, float]          # r, g, b de 0 a 1
@@ -230,7 +231,7 @@ class Cena3D:
                 self.cores = {}
                 self.renderer.definir_cores({})
         self.edificio = edificio
-        self.por_elemento = solidos_do_edificio(edificio)
+        self.por_elemento = solidos_do_edificio(edificio) | solidos_volumetria_do_edificio(edificio)   # N.2
         self._atualizar_exibidos()
         self._limpar_selecao_inexistente()
         self.renderer.definir_estados(self.estados_pavimentos())
@@ -255,7 +256,8 @@ class Cena3D:
             self.por_elemento.pop(ident, None)
             # refeito pelo estado atual do edifício: serve igual para executar, desfazer e refazer (no desfazer de
             # uma criação o elemento já não existe e sai; no de uma remoção, volta)
-            novos = solidos_do_elemento(self.edificio, ident)
+            novos = (solidos_do_elemento(self.edificio, ident)
+                     or solidos_volumetria_do_elemento(self.edificio, ident))     # N.2: objeto de volumetria
             if novos:
                 self.por_elemento[ident] = novos
         novos_prismas = [p for ident in afetados for p in self.por_elemento.get(ident, [])]

@@ -1,0 +1,307 @@
+"""Objetos de volumetria (N.1, PLANEJAMENTO 15.4, pedido de 10/11/2026 15h06). Sem Qt e sem cálculo estrutural.
+
+Sólidos 3D **sem caráter estrutural**, só de volumetria, para o IFC e a compatibilização. Um tipo próprio do modelo,
+separado de pilar, viga e laje: não entra na análise, nas cargas, no dimensionamento, nos quantitativos estruturais
+nem na consistência estrutural; não apoia e não é apoiado. Fica na planta (o andar do IFC), como as vigas.
+
+Convenções (hipóteses DUVIDAS D-100, até a conferência com o EAG do TQS):
+- `origem` (m, planta) é o ponto de inserção: o centro da base na caixa, no cilindro e no cone; a origem do sistema
+  local do contorno na extrusão; o ponto do eixo vertical de giro na revolução.
+- `angulo` (rad, anti-horário) gira o sistema local em volta do eixo vertical que passa na origem.
+- `cota_base` (m) é medida a partir do piso estrutural da planta (cota do pavimento); positiva para cima.
+- Caixa: `largura` no x local, `profundidade` no y local, `altura` em z.
+- Cilindro: `raio` e `altura`. Cone: `raio` (base), `raio_topo` (0 = cone com ponta; maior que zero = tronco) e
+  `altura`.
+- Extrusão: `contorno` em coordenadas locais (m), extrudado na vertical por `altura`.
+- Revolução: `perfil` em pares (r, z) no plano vertical local x–z (r ≥ 0 é a distância ao eixo, z acima da base),
+  girado de 0 até `angulo_revolucao` (rad, anti-horário, a partir do x local) em volta do eixo vertical.
+- Pavimento-tipo: o objeto repete em cada ocorrência da planta, como os elementos dela.
+
+Classe IFC (PLANEJAMENTO 15.4, D-09 do PLANEJAMENTO em proposta): `IfcBuildingElementProxy` por padrão, com escolha
+entre as classes não estruturais; nunca uma classe estrutural.
+
+Comandos de domínio com nome estável e parâmetros serializáveis (PLANEJAMENTO 10.1): `criar_volumetria`,
+`alterar_volumetria` e `apagar_volumetria` montam a `Diferenca`; quem aplica é o `Historico`, como em todo comando.
+"""
+from __future__ import annotations
+
+import math
+import uuid
+from dataclasses import dataclass, field, fields
+from typing import Any
+
+from estructo.geometria import poligonos as pg
+
+
+def _novo_id() -> str:
+    return str(uuid.uuid4())
+
+
+TIPOS_VOLUMETRIA = ("Caixa", "Cilindro", "Cone", "Extrusão", "Revolução")
+
+# Material de aparência → cor padrão (#RRGGBB). Só aparência: nenhum peso, nenhuma propriedade mecânica.
+MATERIAIS_APARENCIA = {
+    "Genérico": "#B8B8B8", "Concreto": "#A9A9A4", "Alvenaria": "#C1765B", "Vidro": "#9FD3E6", "Metal": "#8C96A0",
+    "Madeira": "#B08455", "Solo": "#8B6B47", "Água": "#5DA9E9", "Vegetação": "#6FA86A",
+}
+
+# Classes IFC4 não estruturais aceitas (D-100); a lista definitiva sai do ADR do perfil IFC (G03).
+CLASSE_IFC_PADRAO = "IfcBuildingElementProxy"
+CLASSES_IFC_VOLUMETRIA = (CLASSE_IFC_PADRAO, "IfcFurnishingElement", "IfcCovering", "IfcRailing",
+                          "IfcDistributionElement", "IfcGeographicElement", "IfcTransportElement")
+# Classes que fingiriam elemento estrutural: recusadas com mensagem própria (15.4: "nada sai como IfcBeam...").
+CLASSES_IFC_ESTRUTURAIS = ("IfcBeam", "IfcColumn", "IfcSlab", "IfcWall", "IfcWallStandardCase", "IfcFooting",
+                           "IfcPile", "IfcMember", "IfcPlate", "IfcRamp", "IfcRoof", "IfcStair")
+
+PREFIXO_NOME = "VOL"
+ANGULO_COMPLETO = 2 * math.pi
+
+
+@dataclass
+class ObjetoVolumetria:
+    """Sólido de volumetria (N.1). Medidas em m e rad (ADR-0001)."""
+    nome: str = "VOL1"
+    id: str = field(default_factory=_novo_id)
+    tipo: str = TIPOS_VOLUMETRIA[0]
+    origem: tuple[float, float] = (0.0, 0.0)
+    cota_base: float = 0.0
+    angulo: float = 0.0
+    largura: float = 1.0                  # Caixa
+    profundidade: float = 1.0             # Caixa
+    altura: float = 1.0                   # Caixa, Cilindro, Cone, Extrusão
+    raio: float = 0.5                     # Cilindro; Cone: raio da base
+    raio_topo: float = 0.0                # Cone
+    contorno: list[tuple[float, float]] = field(default_factory=list)   # Extrusão, local
+    perfil: list[tuple[float, float]] = field(default_factory=list)     # Revolução, (r, z)
+    angulo_revolucao: float = ANGULO_COMPLETO                           # Revolução
+    material: str = "Genérico"
+    cor: str = ""                         # "" = a cor do material
+    opacidade: float = 1.0                # 0 transparente a 1 opaco
+    classe_ifc: str = CLASSE_IFC_PADRAO
+    atributos: dict[str, str] = field(default_factory=dict)   # vão para um Pset próprio no IFC (N.6)
+    revisao: int = 0
+
+    def cor_efetiva(self) -> str:
+        return self.cor or MATERIAIS_APARENCIA.get(self.material, MATERIAIS_APARENCIA["Genérico"])
+
+    def descricao(self) -> str:
+        """Texto curto do tamanho, em cm, para a árvore e o painel: "Caixa 120×80×300"."""
+        cm = lambda v: f"{v * 100:.1f}".rstrip("0").rstrip(".").replace(".", ",")   # noqa: E731
+        if self.tipo == "Caixa":
+            return f"Caixa {cm(self.largura)}×{cm(self.profundidade)}×{cm(self.altura)}"
+        if self.tipo == "Cilindro":
+            return f"Cilindro Ø{cm(2 * self.raio)}×{cm(self.altura)}"
+        if self.tipo == "Cone":
+            return f"Cone Ø{cm(2 * self.raio)}/Ø{cm(2 * self.raio_topo)}×{cm(self.altura)}"
+        if self.tipo == "Extrusão":
+            return f"Extrusão {len(self.contorno)} vértices×{cm(self.altura)}"
+        return f"Revolução {math.degrees(self.angulo_revolucao):.0f}°"
+
+
+# --- leitura do arquivo -----------------------------------------------------------------------
+def construir_volumetria(dados: dict[str, Any], construir) -> ObjetoVolumetria:
+    """`construir(classe, dados, caminho)` é o construtor estrito do formato. Pares do JSON (listas) viram tuplas."""
+    if not isinstance(dados, dict):
+        return construir(ObjetoVolumetria, dados, "volumetria")
+    bruto = dict(dados)
+    if isinstance(bruto.get("origem"), list) and len(bruto["origem"]) == 2:
+        bruto["origem"] = tuple(bruto["origem"])
+    for campo in ("contorno", "perfil"):
+        if isinstance(bruto.get(campo), list):
+            try:
+                bruto[campo] = pg.normalizar(bruto[campo])
+            except (TypeError, ValueError, IndexError):
+                pass                                # a validação acusa
+    return construir(ObjetoVolumetria, bruto, "volumetria")
+
+
+# --- validação --------------------------------------------------------------------------------
+def _finito(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def _positivo(x: Any) -> bool:
+    return _finito(x) and x > 0
+
+
+def _cor_valida(c: Any) -> bool:
+    return isinstance(c, str) and len(c) == 7 and c[0] == "#" and all(x in "0123456789abcdefABCDEF" for x in c[1:])
+
+
+def _pares(pontos: Any) -> bool:
+    return isinstance(pontos, list) and all(isinstance(q, tuple) and len(q) == 2 and all(_finito(c) for c in q)
+                                            for q in pontos)
+
+
+CAMPOS_POR_TIPO = {
+    "Caixa": ("largura", "profundidade", "altura"),
+    "Cilindro": ("raio", "altura"),
+    "Cone": ("raio", "altura"),
+    "Extrusão": ("altura",),
+    "Revolução": (),
+}
+
+
+def problemas_volumetria(obj: ObjetoVolumetria) -> list[tuple[str, str]]:
+    """(campo, mensagem) de cada problema; vazio = válido."""
+    p: list[tuple[str, str]] = []
+    if not isinstance(obj.nome, str) or not obj.nome.strip():
+        p.append(("nome", "o nome não pode ficar vazio."))
+    if obj.tipo not in TIPOS_VOLUMETRIA:
+        return p + [("tipo", f"tipo de sólido desconhecido ({obj.tipo}).")]
+    if not (isinstance(obj.origem, tuple) and len(obj.origem) == 2 and all(_finito(c) for c in obj.origem)):
+        p.append(("origem", "ponto de inserção inválido."))
+    for campo in ("cota_base", "angulo"):
+        if not _finito(getattr(obj, campo)):
+            p.append((campo, f"{campo} deve ser número."))
+    for campo in CAMPOS_POR_TIPO[obj.tipo]:
+        if not _positivo(getattr(obj, campo)):
+            p.append((campo, f"{campo} deve ser positivo."))
+    if obj.tipo == "Cone" and not (_finito(obj.raio_topo) and obj.raio_topo >= 0):
+        p.append(("raio_topo", "o raio do topo não pode ser negativo."))
+    if obj.tipo == "Extrusão":
+        if not _pares(obj.contorno) or len(obj.contorno) < 3:
+            p.append(("contorno", "o contorno precisa de três vértices ou mais."))
+        else:
+            p.extend(("contorno", f"contorno: {m}") for m in pg.problemas_poligono(obj.contorno))
+    if obj.tipo == "Revolução":
+        if not _pares(obj.perfil) or len(obj.perfil) < 3:
+            p.append(("perfil", "o perfil precisa de três vértices ou mais."))
+        elif any(r < -pg.TOL for r, _ in obj.perfil):
+            p.append(("perfil", "o perfil não pode passar para o outro lado do eixo (r negativo)."))
+        else:
+            p.extend(("perfil", f"perfil: {m}") for m in pg.problemas_poligono(obj.perfil))
+        if not (_finito(obj.angulo_revolucao) and 0 < obj.angulo_revolucao <= ANGULO_COMPLETO + 1e-12):
+            p.append(("angulo_revolucao", "o ângulo de revolução deve ficar entre 0 e 360°."))
+    if obj.material not in MATERIAIS_APARENCIA:
+        p.append(("material", f"material de aparência desconhecido ({obj.material})."))
+    if not (obj.cor == "" or _cor_valida(obj.cor)):
+        p.append(("cor", "a cor deve ser #RRGGBB ou vazia (cor do material)."))
+    if not (_finito(obj.opacidade) and 0.0 <= obj.opacidade <= 1.0):
+        p.append(("opacidade", "a opacidade deve ficar entre 0 e 1."))
+    if obj.classe_ifc in CLASSES_IFC_ESTRUTURAIS:
+        p.append(("classe_ifc", f"{obj.classe_ifc} é classe estrutural; o objeto de volumetria não finge elemento "
+                                "estrutural (escolha uma classe não estrutural)."))
+    elif obj.classe_ifc not in CLASSES_IFC_VOLUMETRIA:
+        p.append(("classe_ifc", f"classe IFC fora da lista aceita ({obj.classe_ifc})."))
+    if not (isinstance(obj.atributos, dict) and all(isinstance(k, str) and k.strip() and isinstance(v, str)
+                                                    for k, v in obj.atributos.items())):
+        p.append(("atributos", "atributos: nome preenchido e valor em texto."))
+    return p
+
+
+def validar_volumetria(obj: ObjetoVolumetria, base: str) -> list:
+    from estructo.modelo import ERRO, Problema
+    rotulo = obj.nome if isinstance(obj.nome, str) and obj.nome else "objeto de volumetria"
+    return [Problema(ERRO, f"{base}.{campo}", f"{rotulo}: {msg}") for campo, msg in problemas_volumetria(obj)]
+
+
+# --- criação pelos pontos clicados na planta (N.2) ----------------------------------------------
+ALTURA_PADRAO = 1.0           # m: altura do sólido criado pela planta (hipótese D-102; muda no painel)
+PERFIL_PADRAO = [(0.0, 0.0), (0.5, 0.0), (0.5, 1.0), (0.0, 1.0)]   # revolução: o cilindro Ø100 × 100 (D-102)
+CLIQUES = {"Caixa": 2, "Cilindro": 2, "Cone": 2, "Extrusão": 3, "Revolução": 1}   # mínimo de pontos
+
+
+def campos_dos_pontos(tipo: str, pontos) -> dict[str, Any] | None:
+    """Campos do sólido a partir dos pontos clicados (m, planta); None se ainda não dá um sólido.
+    Caixa: dois cantos opostos (lados nos eixos x e y). Cilindro e cone: o centro e um ponto da borda da base.
+    Extrusão: os vértices do contorno (a origem fica no primeiro). Revolução: o ponto do eixo e o perfil padrão."""
+    pts = [(float(p[0]), float(p[1])) for p in pontos]
+    if tipo not in CLIQUES or len(pts) < CLIQUES[tipo]:
+        return None
+    if tipo == "Caixa":
+        (x0, y0), (x1, y1) = pts[:2]
+        if abs(x1 - x0) <= pg.TOL or abs(y1 - y0) <= pg.TOL:
+            return None
+        return {"origem": ((x0 + x1) / 2, (y0 + y1) / 2), "largura": abs(x1 - x0), "profundidade": abs(y1 - y0),
+                "altura": ALTURA_PADRAO}
+    if tipo in ("Cilindro", "Cone"):
+        r = math.dist(pts[0], pts[1])
+        if r <= pg.TOL:
+            return None
+        return {"origem": pts[0], "raio": r, "altura": ALTURA_PADRAO}
+    if tipo == "Extrusão":
+        ox, oy = pts[0]
+        contorno = [(x - ox, y - oy) for x, y in pts]
+        if pg.problemas_poligono(contorno):
+            return None
+        return {"origem": pts[0], "contorno": contorno, "altura": ALTURA_PADRAO}
+    return {"origem": pts[0], "perfil": list(PERFIL_PADRAO)}
+
+
+def objeto_dos_pontos(tipo: str, pontos, nome: str = "") -> ObjetoVolumetria | None:
+    """O sólido provisório (prévia) ou o que o clique cria; None se os pontos ainda não bastam."""
+    campos = campos_dos_pontos(tipo, pontos)
+    if campos is None:
+        return None
+    return ObjetoVolumetria(nome=nome or "VOL", tipo=tipo, **campos)
+
+
+# --- comandos de domínio (nome estável, parâmetros serializáveis) -----------------------------
+_PARES = ("origem",)
+_LISTAS_DE_PARES = ("contorno", "perfil")
+
+
+def _de_json(campos: dict[str, Any]) -> dict[str, Any]:
+    """Listas do JSON viram tuplas nos campos de ponto (o caminho da IA, PLANEJAMENTO 10.1)."""
+    saida = dict(campos)
+    for c in _PARES:
+        if isinstance(saida.get(c), list):
+            saida[c] = tuple(saida[c])
+    for c in _LISTAS_DE_PARES:
+        if isinstance(saida.get(c), list):
+            saida[c] = [tuple(q) for q in saida[c]]
+    if isinstance(saida.get("atributos"), dict):
+        saida["atributos"] = dict(saida["atributos"])
+    return saida
+
+
+def proximo_nome(pavimento) -> str:
+    usados = {o.nome for o in pavimento.volumetria}
+    k = 1
+    while f"{PREFIXO_NOME}{k}" in usados:
+        k += 1
+    return f"{PREFIXO_NOME}{k}"
+
+
+def criar_volumetria(edificio, pavimento_id: str, tipo: str, **campos: Any):
+    """Comando `criar_volumetria`: novo sólido na planta. `campos` são os do `ObjetoVolumetria` (JSON aceito). Sem
+    nome, recebe o próximo VOLn livre da planta."""
+    from estructo.modelo.comandos import ComandoRecusado, criar
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    if pav is None:
+        raise ComandoRecusado(f"planta {pavimento_id or 'vazia'} não existe")
+    conhecidos = {f.name for f in fields(ObjetoVolumetria)} - {"id", "revisao", "tipo"}
+    desconhecidos = set(campos) - conhecidos
+    if desconhecidos:
+        raise ComandoRecusado(f"campos desconhecidos {sorted(desconhecidos)}")
+    campos = _de_json(campos)
+    campos.setdefault("nome", proximo_nome(pav))
+    obj = ObjetoVolumetria(tipo=tipo, **campos)
+    problemas = problemas_volumetria(obj)
+    if problemas:
+        raise ComandoRecusado("; ".join(m for _, m in problemas))
+    return criar(edificio, obj, pavimento_id)
+
+
+def alterar_volumetria(edificio, ident: str, **campos: Any):
+    """Comando `alterar_volumetria`: muda campos do sólido pelo ID."""
+    from estructo.modelo.comandos import ComandoRecusado, alterar, localizar
+    tipo = localizar(edificio, ident)[0]
+    if tipo != "ObjetoVolumetria":
+        raise ComandoRecusado(f"{ident} não é objeto de volumetria")
+    return alterar(edificio, ident, **_de_json(campos))
+
+
+def apagar_volumetria(edificio, ids):
+    """Comando `apagar_volumetria`: apaga os sólidos (nada depende deles)."""
+    from estructo.modelo.comandos import ComandoRecusado, apagar, localizar
+    ids = [ids] if isinstance(ids, str) else list(ids)
+    for ident in ids:
+        if localizar(edificio, ident)[0] != "ObjetoVolumetria":
+            raise ComandoRecusado(f"{ident} não é objeto de volumetria")
+    return apagar(edificio, ids)
+
+
+COMANDOS = {"criar_volumetria": criar_volumetria, "alterar_volumetria": alterar_volumetria,
+            "apagar_volumetria": apagar_volumetria}

@@ -62,7 +62,9 @@ FORA_DA_ASSINATURA = {"anotacoes", "folhas", "processamento", "cortes", "desenho
 # Campos de desenho guardados nos elementos (posição de título movida no grip, J.1g): também ficam fora das
 # assinaturas do modelo (D-16) e do hash das revisões; as duas usam este mesmo conjunto.
 CAMPOS_DE_DESENHO = {"deslocamento_titulo", "deslocamento_dimensao", "marcas_nivel", "cortes", "desenhos",
-                     "chamada"}   # chamada: a linha até o título do furo em viga (J.3b)    # cortes (J.1c); desenhos: textos e símbolos (J.3h)
+                     "chamada",
+                     "volumetria"}   # volumetria (N.1, PLANEJAMENTO 15.4): sólidos sem caráter estrutural, fora do cálculo
+# chamada: a linha até o título do furo em viga (J.3b)    # cortes (J.1c); desenhos: textos e símbolos (J.3h)
 
 
 def sem_desenho(dados: dict) -> dict:

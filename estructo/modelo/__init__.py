@@ -18,6 +18,7 @@ from estructo.modelo.emissao import Folha, validar_folha
 from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranchas
 from estructo.modelo.registro_processamento import RegistroProcessamento, validar_registro
 from estructo.modelo.vento import Vento, validar_vento
+from estructo.modelo.volumetria import ObjetoVolumetria   # noqa: F401 (reexportado)
 from estructo.modelo.elementos import Abertura, DesenhoPlanta, Eixo, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.titulos import PadraoTitulo, padroes_iniciais
 from estructo.vistas import ModeloVista, modelos_iniciais, validar_modelos
@@ -128,6 +129,7 @@ class Pavimento:
     cortes: list[CortePlanta] = field(default_factory=list)   # cortes rebatidos desenhados nesta planta (J.1c)
     desenhos: list[DesenhoPlanta] = field(default_factory=list)   # textos, níveis, inclinações e notas (J.3h)
     furos_viga: list[FuroViga] = field(default_factory=list)   # furos hospedados nas vigas desta planta (J.3b)
+    volumetria: list[ObjetoVolumetria] = field(default_factory=list)   # sólidos sem caráter estrutural (N.1)
 
 
 @dataclass
@@ -455,7 +457,8 @@ class Projeto:
             ids.extend(pl.id for pl in e.pilares if isinstance(pl.id, str))
             ids.extend(x.id for x in e.eixos if isinstance(x.id, str))
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
-                ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga)
+                ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
+                                         *p.volumetria)
                            if isinstance(x.id, str))
         for lista in (self.materiais, self.secoes, self.criterios, self.regioes):
             ids.extend(x.id for x in lista)
@@ -690,6 +693,13 @@ def _validar(projeto: Projeto) -> list[Problema]:
                     p.append(Problema(ERRO, f"{bf}.nome", f"{pav.nome}: nome de furo repetido ({furo.nome})."))
             for j, desenho in enumerate(pav.desenhos):          # J.3h: nome repetido pode (é desenho)
                 p.extend(validar_desenho(desenho, f"{base}.pavimentos[{k}].desenhos[{j}]"))
+            from estructo.modelo.volumetria import validar_volumetria
+            nomes_vol = [o.nome for o in pav.volumetria]
+            for j, obj in enumerate(pav.volumetria):            # N.1: fora da consistência estrutural
+                bo = f"{base}.pavimentos[{k}].volumetria[{j}]"
+                p.extend(validar_volumetria(obj, bo))
+                if obj.nome and nomes_vol.count(obj.nome) > 1:
+                    p.append(Problema(ERRO, f"{bo}.nome", f"{pav.nome}: nome de objeto de volumetria repetido ({obj.nome})."))
         p.extend(validar_relacoes(e, base))
         from estructo.modelo.elementos import validar_eixos
         p.extend(validar_eixos(e, base))

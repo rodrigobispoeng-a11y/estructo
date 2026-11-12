@@ -12,8 +12,9 @@ from estructo.modelo import Criterio
 from test_grelha_pavimento import _caso, _gerar
 
 
-def _grelha(vinculo, mt=None, mr=None, desligar_criterios=False, so_p1=False, **folgas):
-    proj, ed, cob, _laje = _caso(plastifica=False)
+def _grelha(vinculo, mt=None, mr=None, desligar_criterios=False, so_p1=False, vigas=("V1", "V2", "V3", "V4"),
+            **folgas):
+    proj, ed, cob, _laje = _caso(plastifica=False, vigas=vigas)
     for p in ed.pilares[:1] if so_p1 else ed.pilares:
         p.vinculo, p.mola_translacao, p.mola_rotacao = vinculo, mt, mr
         for k, v in folgas.items():
@@ -90,3 +91,23 @@ def test_um_pilar_articulado_os_outros_conforme_criterios():
     assert len(p1) == 1
     with pytest.raises(ss.Bloqueado):
         ss.resolver_snapshot(g, "PP")
+
+
+def test_laje_lisa_nos_modos_novos():
+    """Sem vigas, a laje chega aos pilares. Peso = 25 × 0,12 × (4,00 × 2,50 − 4 × 0,10 × 0,10) = 29,88 kN (o quarto de
+    cada pilar de canto dentro do contorno sai). Articulado independente: um apoio só UZ por linha da malha que chega à
+    face (2 por pilar de canto), hipótese D-185. Elástico contínuo: as linhas vão ao centroide (elo G14) com as molas."""
+    peso = 25 * 0.12 * (4.0 * 2.5 - 4 * 0.10 * 0.10)
+    g = _grelha("Articulado independente", vigas=())
+    assert g.erros == [] and len(g.vinculos) == 8
+    assert any(d.codigo == "K3-APOIO-INDEPENDENTE" for d in g.diagnosticos)
+    assert all(v.restricoes == (False, False, True, False, False, False) and v.mola_regra is None for v in g.vinculos)
+    r = ss.resolver_snapshot(g, "PP")
+    assert sum(v[2] for v in r.reacoes.values()) == pytest.approx(peso, rel=1e-9)
+    kt, kr = 2.0e4, 5.0e3
+    g = _grelha("Elástico contínuo", kt, kr, vigas=())
+    assert g.erros == [] and len(g.vinculos) == 4
+    assert all(dict(v.molas) == {"RX": kr, "RY": kr, "UZ": kt} for v in g.vinculos)
+    r = ss.resolver_snapshot(g, "PP")
+    assert sum(v[2] for v in r.reacoes.values()) == pytest.approx(peso, rel=1e-9)
+    assert all(reac[2] == pytest.approx(-kt * r.deslocamentos[no][2], rel=1e-9) for no, reac in r.reacoes.items())

@@ -187,6 +187,9 @@ class _Gerador:
                           "11)", pilar.id)
                 continue
             poli = list(contorno_do_pilar(p, lance))
+            if p.vinculo == "Articulado independente":
+                self.aviso("K3-APOIO-INDEPENDENTE", f"{pilar.nome}: articulado independente com a laje apoiada só em Z "
+                           "na face do pilar (hipótese, D-185)", pilar.id)
             if p.vinculo == "Elástico independente":
                 self.erro("K3-ELASTICO-INDEPENDENTE", f"{pilar.nome}: apoio elástico independente sem regra de "
                           "repartição da mola entre as vigas e as barras de laje (D-185)", pilar.id)

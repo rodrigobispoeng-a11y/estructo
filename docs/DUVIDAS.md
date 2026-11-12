@@ -481,6 +481,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   (hipótese da D-51): articulado prende só translações, elástico usa as mesmas molas. Se no TQS a base do pórtico vem
   de outro lugar (critérios do pórtico, fundação), o pórtico deve parar de ler o vínculo da grelha. Até a resposta o
   pórtico não muda (o comportamento já testado fica).
+- Hipóteses marcadas (aviso K3-APOIO-INDEPENDENTE): no articulado independente, cada barra de laje que chega à face do
+  pilar ganha um apoio próprio só em Z (o print só dá o nome do modo). O vínculo é lido na planta de referência da
+  grelha (a ocorrência de baixo, quando o pilar chega de baixo); conferir com o "valer para todas as plantas / só na
+  planta atual" do TQS.
+- O modelo do Estructo tem uma mola de rotação só (`Pilar.mola_rotacao`), aplicada igual em RX e RY globais; o print
+  do TQS mostra rotação em X e em Y. Se os dois valores puderem diferir, falta um campo e o eixo (local do pilar ou
+  global) vira pergunta.
 
 ## D-184 — Carga de outro elemento na barra de viga da grelha, na transferência ao pórtico (hipótese adotada, 12/11/2026, S.3b)
 

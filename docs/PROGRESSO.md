@@ -6,6 +6,36 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.6a4d2c Viga alavanca: janela e ribbon
+
+- `estructo_ui/janelas/alavanca.py`: `JanelaAlavanca`, como a da sapata: geometria (cm), pilares P1 e P2, aço, fck,
+  escala (1:25 ou 1:50), arranjo da viga (ø, barras do topo e do fundo, pele, costura, estribos dos dois trechos com
+  os ramos), da sapata de divisa (principal e distribuição) e a sapata do P2 opcional (B, L, h, malhas; o pilar dela é
+  sempre o P2 da viga, centrado). Cada campo refaz pelo `alavanca_desenho.refazer`, com desfazer; dado inválido não
+  muda o desenho. Abrir, salvar, exportar DXF. Ribbon: Armaduras › Editor › Aplicações › Viga alavanca, com a dica.
+- Testes: 6 em `tests/test_janela_alavanca.py`. Captura `docs/capturas/P.6a4d2c-janela-alavanca.png`.
+- Pendente: P.6a5 [validação] (aguarda a D-149, a D-155 e a D-156).
+
+## 12/11/2026 — P.6a4d2b Viga alavanca: documento de desenho
+
+- `estructo/aplicacoes/alavanca_desenho.py`: documento "armadura_fundacao" no arranjo do SapataCalc
+  `desenho_alavanca`: planta de forma (divisa hachurada, sapatas, pilares, viga, cotas, as faixas da principal e da
+  distribuição da sapata de divisa) com o CORTE B-B (pelo P1) à direita e os croquis da sapata de divisa embaixo dele;
+  corte longitudinal (barras, estribos, zonas de estribos cotadas, marcas A e B, z) com os croquis das longitudinais
+  alinhados em x = c; CORTE A-A com as chamadas e os croquis do estribo e do grampo (`tipos_ferro`); a sapata do P2
+  (`sapata_desenho`) embaixo, sem as tabelas dela; tabela e resumo consolidados e notas. `alavanca.para_dict/de_dict`,
+  `validar_aplicacao`, `novo` e `refazer` (comando com desfazer, como a sapata).
+- D-156 (hipótese): um documento numa escala (1:25), sapata do P2 numerada depois da viga.
+- Testes: 12 em `tests/test_aplicacao_alavanca_desenho.py` (tabela 560/458/420/189/280/130 e S2 190/188 à mão,
+  faixas, níveis das barras, corte longitudinal, arranjo sem sobreposição, notas, cortes únicos, pilar da S2, S2 que
+  invade a S1, gravação e
+  refazer/desfazer, cotas legíveis). Captura `docs/capturas/P.6a4d2b-viga-alavanca.png`.
+- Revisão (1ª rodada, reprovada): a sapata do P2 repetia os títulos CORTE A-A e B-B e as marcas da viga; agora os
+  cortes dela são C-C e D-D (`sapata_desenho.documento(letras=...)`). O pilar da sapata do P2 diferente do P2 da viga
+  (nome ou lados) é recusado. Testes novos para os dois. 2ª rodada: o P2 fora do centro da S2 também é recusado
+  (a planta e o corte longitudinal desenham a S2 centrada no P2, como o SapataCalc).
+- Pendente: P.6a4d2c (janela e ribbon).
+
 ## 12/11/2026 — P.6a4d2a Viga alavanca: posições
 
 - `estructo/aplicacoes/alavanca.py`: `AlavancaDados` (geometria da sapata de divisa com viga alavanca, como o

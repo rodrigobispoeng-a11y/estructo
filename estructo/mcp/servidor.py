@@ -138,8 +138,21 @@ def criar_servidor(sessao: Sessao, permitir_salvar_como: bool = False) -> MCPSer
                 raise ToolError("salvar_como: o arquivo já existe; gravar por cima pede o engenheiro")
             if not destino.parent.is_dir():
                 raise ToolError("salvar_como: a pasta não existe")
-            sessao._registrar("salvar_como", {"caminho": str(destino)}, "gravado")
-            arquivo.salvar(sessao.projeto, destino)
+            try:
+                with open(destino, "x"):            # reserva o nome: falha se outro processo criou no meio-tempo
+                    pass
+            except FileExistsError as erro:
+                raise ToolError("salvar_como: o arquivo já existe; gravar por cima pede o engenheiro") from erro
+            except OSError as erro:
+                raise ToolError(f"salvar_como: não gravou ({erro})") from erro
+            n = len(sessao.projeto.registro_ia)
+            sessao._registrar("salvar_como", {"caminho": str(destino)}, "gravado")   # a cópia já leva a linha
+            try:
+                arquivo.salvar(sessao.projeto, destino)
+            except (OSError, ValueError) as erro:
+                del sessao.projeto.registro_ia[n:]
+                destino.unlink(missing_ok=True)
+                raise ToolError(f"salvar_como: não gravou ({erro})") from erro
             return {"resultado": "gravado", "caminho": str(destino), "revisao": sessao.projeto.revisao}
 
         servidor.add_tool(salvar_como, name="salvar_como",

@@ -23,9 +23,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   só sem tela, `salvar_como` (arquivo novo, nível Execução; o arquivo aberto nunca é gravado por cima).
 - Dependência nova: `mcp` 2.3.0 (MIT) e as dependências dele, todas permissivas (LICENCAS.md; NOTICE das Apache-2.0
   no instalador).
-- Testes: `tests/test_mcp_m2a.py` (17): esquema e unidades, recusa por nível, Proposta sem mexer no modelo, aceite,
-  desfazer, obsoleta, recusa do planejador e do `Historico` sem mudar nada, giro de 90° e 30° em graus (oráculo à mão),
-  registro no arquivo, `salvar_como`, ida e volta por stdio.
+- Chave do desfazer por pavimento no formato da tela, (edifício, pavimento): a do parâmetro `pavimento_id` ou o
+  pavimento comum dos elementos; diferença vazia volta "sem mudança". Sem tela o nível padrão é Leitura (não há quem
+  aceite proposta).
+- Testes: `tests/test_mcp_m2a.py` (28): para cada ferramenta de modelagem, recusa no nível Leitura, Proposta sem mexer
+  no modelo, aceite com rótulo, origem e chave, desfazer e proposta obsoleta; esquema e unidades; recusa do planejador e
+  do `Historico` sem mudar nada; graus na borda (90°, 45° = π/4, 270° = 3π/2, pilar a 30°, oráculos à mão); registro no
+  arquivo; `salvar_como`; ida e volta por stdio. Revisor: reprovado na 1.ª rodada por faltar teste por ferramenta
+  (ADR-0008, 7), corrigido.
 - Pendências: M.2b (borda Qt, painel de propostas, capturas) e M.2c (catálogo maior). O ROADMAP divide o M.2 nesses três.
 
 ## 12/11/2026 — Escada: respostas do Eng. Rodrigo às dúvidas da D-116 (14h58–15h01)

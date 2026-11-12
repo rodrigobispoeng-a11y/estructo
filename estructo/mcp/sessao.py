@@ -32,9 +32,9 @@ NIVEIS = (NIVEL_LEITURA, NIVEL_PROPOSTA, NIVEL_EXECUCAO)
 PREFIXO_IA = "IA: "
 
 # resultados gravados no registro da IA (seção 6)
-PROPOSTA, ACEITA, RECUSADA_USUARIO, RECUSADA_VALIDACAO, EXECUTADA, OBSOLETA, NEGADA_NIVEL = (
+PROPOSTA, ACEITA, RECUSADA_USUARIO, RECUSADA_VALIDACAO, EXECUTADA, OBSOLETA, NEGADA_NIVEL, SEM_MUDANCA = (
     "proposta", "aceita", "recusada pelo usuário", "recusada pela validação", "executada", "obsoleta",
-    "negada pelo nível")
+    "negada pelo nível", "sem mudança")
 
 
 class PermissaoNegada(ComandoRecusado):
@@ -53,6 +53,22 @@ class Proposta:
     def resumo(self) -> dict:
         return {"proposta": self.id, "ferramenta": self.ferramenta, "descricao": self.diferenca.descricao,
                 "ids": self.diferenca.ids(), "revisao": self.revisao}
+
+
+def chave_da_acao(edificio, entrada, params: dict):
+    """Chave do desfazer por pavimento (J.22) no formato da tela, (edifício, pavimento): o pavimento do parâmetro
+    declarado no catálogo; senão o pavimento comum dos elementos (`ids` ou `id`). Elementos de pavimentos diferentes,
+    ou do edifício (pilares), vão sem chave, como ação do edifício."""
+    from estructo.modelo.comandos import localizar
+    if entrada.chave_pavimento:
+        pav = params.get(entrada.chave_pavimento)
+        return (edificio.id, pav) if pav else None
+    ids = params.get("ids", params.get("id"))
+    ids = [ids] if isinstance(ids, str) else list(ids or [])
+    pavs = {localizar(edificio, i)[1] for i in ids}
+    if len(pavs) != 1 or None in pavs:
+        return None
+    return (edificio.id, pavs.pop())
 
 
 def _com_rotulo(dif: Diferenca) -> Diferenca:
@@ -128,12 +144,16 @@ class Sessao:
             raise PermissaoNegada(f"{nome}: ação que não se desfaz pede confirmação do engenheiro")
         edificio_id = params.pop("edificio_id", "")
         params_log = {**params, **({"edificio_id": edificio_id} if edificio_id else {})}
-        chave = params.get(entrada.chave_pavimento) if entrada.chave_pavimento else None
         try:                                        # o planejador também valida (ex.: largura negativa)
-            dif = _com_rotulo(entrada.funcao(edificio_do_projeto(self.projeto, edificio_id), **params))
+            edificio = edificio_do_projeto(self.projeto, edificio_id)
+            chave = chave_da_acao(edificio, entrada, params)
+            dif = _com_rotulo(entrada.funcao(edificio, **params))
         except ComandoRecusado as recusa:
             self._registrar(nome, params_log, RECUSADA_VALIDACAO, motivo=str(recusa))
             return {"resultado": RECUSADA_VALIDACAO, "motivo": str(recusa)}
+        if dif.vazia:
+            self._registrar(nome, params_log, SEM_MUDANCA)
+            return {"resultado": SEM_MUDANCA, "revisao": self.projeto.revisao}
         if self.nivel == NIVEL_PROPOSTA:
             motivo = conferir(self.projeto, dif)
             if motivo:

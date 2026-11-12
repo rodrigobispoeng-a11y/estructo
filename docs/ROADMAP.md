@@ -388,7 +388,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     sessão com os três níveis, propostas, proposta obsoleta e registro da IA no projeto (`estructo/mcp/sessao.py`),
     servidor por stdio (`python -m estructo.mcp`), `mcp` 2.3.0 registrado; testes com cliente em memória e stdio
   - [ ] M.2b Borda Qt: HTTP em 127.0.0.1 com token, passagem para o thread da interface, `ComandoDominio` no
-    `QUndoStack`, barra de estado com o nível, painel de propostas com aceitar e recusar, prévia fantasma e realce;
+    `QUndoStack` (com a origem "IA: <cliente>"), conferência em cópia medida contra os 100 ms, barra de estado com o nível, painel de propostas com aceitar e recusar, prévia fantasma e realce;
     Arquivo › Opções › IA (MCP); capturas
   - [ ] M.2c Catálogo maior: envelopes `criar_pilar`, `criar_viga`, `criar_laje`, `criar_eixo`, espelhar, matriz,
     dividir e unir vigas, os `COMANDOS` de volumetria e paramétricos; recursos `estructo://projeto/...`;

@@ -138,7 +138,7 @@ def test_proposta_nao_muda_o_modelo_e_aceite_executa_com_rotulo(ctx):
     assert len(tipo.volumetria) == 1 and tipo.volumetria[0].angulo == pytest.approx(math.pi / 6)
     h = sessao.historico
     assert h.desfazer_pilha[-1] is dif and dif.descricao == "IA: Criar VOL1"
-    assert h.origem(dif) == "IA: Claude" and h.chaves_desfazer[-1] == tipo.id     # chave = pavimento (J.22)
+    assert h.origem(dif) == "IA: Claude" and h.chaves_desfazer[-1] == (_e.id, tipo.id)   # chave da tela (J.22)
     assert [x["resultado"] for x in proj.registro_ia] == [ss.PROPOSTA, ss.ACEITA]
     assert proj.registro_ia[0]["parametros"]["campos"]["angulo"] == 30.0          # registro na unidade da borda
     h.desfazer()
@@ -228,7 +228,7 @@ def test_executor_da_tela_recebe_chave_e_origem(ctx):
                        executor=lambda dif, chave, origem: recebidos.append((dif.descricao, chave, origem))
                        or h.executar(dif, chave, origem=origem))
     _rodar(criar_servidor(sessao), _criar(tipo))
-    assert recebidos == [("IA: Criar VOL1", tipo.id, "IA: X")]
+    assert recebidos == [("IA: Criar VOL1", (_e.id, tipo.id), "IA: X")]
 
 
 # --- registro da IA no arquivo ------------------------------------------------------------------------------------
@@ -283,3 +283,98 @@ def test_ida_e_volta_por_stdio(ctx, tmp_path):
     assert [v.nome for v in _pav(nova.edificios[0], "Tipo").volumetria] == ["VOL1"]
     assert [x["resultado"] for x in nova.registro_ia] == [ss.EXECUTADA, "gravado"]
     assert arquivo.abrir(origem).registro_ia == []                             # o aberto não é gravado
+
+
+# --- cada ferramenta de modelagem (ADR-0008, 7) --------------------------------------------------------------------
+def _parametros(nome, e, tipo, vol):
+    """Um pedido válido de cada ferramenta de Modelagem, sobre o sólido `vol` da planta Tipo."""
+    return {"mover": {"ids": [vol.id], "dx": 1.0, "dy": 0.5},
+            "copiar": {"ids": [vol.id], "dx": 3.0, "dy": 0.0},
+            "girar": {"ids": [vol.id], "cx": 0.0, "cy": 0.0, "angulo": 45.0},
+            "apagar": {"ids": [vol.id]},
+            "criar_volumetria": {"pavimento_id": tipo.id, "tipo": "Caixa", "campos": dict(CAIXA)},
+            "alterar_volumetria": {"id": vol.id, "campos": {"angulo": 45.0}},
+            "apagar_volumetria": {"ids": [vol.id]}}[nome]
+
+
+MODELAGEM = sorted(n for n, x in cat.CATALOGO.items() if x.nivel == cat.MODELAGEM)
+
+
+def test_todas_as_ferramentas_de_modelagem_tem_caso():
+    assert set(MODELAGEM) == {"mover", "copiar", "girar", "apagar", "criar_volumetria", "alterar_volumetria",
+                              "apagar_volumetria"}
+
+
+@pytest.fixture
+def com_solido(ctx):
+    proj, e, tipo = ctx
+    h = cmd.Historico(proj)
+    from estructo.modelo import volumetria as vol
+    h.executar(vol.criar_volumetria(e, tipo.id, "Caixa", origem=(1.0, 0.0), **CAIXA))     # ação do usuário
+    return proj, e, tipo, tipo.volumetria[0], h
+
+
+def _retrato(proj, tipo):
+    return json.dumps(cat.listar_elementos(proj, tipo.id), sort_keys=True)
+
+
+@pytest.mark.parametrize("nome", MODELAGEM)
+def test_ferramenta_niveis_proposta_aceite_desfazer(com_solido, nome):
+    proj, e, tipo, vol, h = com_solido
+    params = _parametros(nome, e, tipo, vol)
+    antes, rev = _retrato(proj, tipo), proj.revisao
+    # Leitura: recusa e não mexe
+    (msg, erro), = _rodar(criar_servidor(ss.Sessao(proj, nivel=ss.NIVEL_LEITURA, historico=h)), (nome, params))
+    assert erro and "nível Leitura" in msg and _retrato(proj, tipo) == antes
+    # Proposta: nada muda até o aceite
+    sessao = ss.Sessao(proj, historico=h, cliente="Claude")
+    (r, erro), = _rodar(criar_servidor(sessao), (nome, params))
+    assert not erro and r["resultado"] == ss.PROPOSTA and _retrato(proj, tipo) == antes and proj.revisao == rev
+    dif = sessao.aceitar(r["proposta"])
+    assert _retrato(proj, tipo) != antes and proj.revisao == rev + 1
+    assert dif.descricao.startswith("IA: ") and h.origem(dif) == "IA: Claude" and h.desfazer_pilha[-1] is dif
+    assert h.chaves_desfazer[-1] == (e.id, tipo.id)                  # tudo na planta Tipo
+    h.desfazer()
+    assert _retrato(proj, tipo) == antes
+    # obsoleta: o engenheiro refaz e a proposta nova planejada antes perde a vez
+    (r, _), = _rodar(criar_servidor(sessao), (nome, params))
+    h.refazer()
+    with pytest.raises(cmd.ComandoRecusado, match="obsoleta"):
+        sessao.aceitar(r["proposta"])
+
+
+def test_alterar_volumetria_em_graus(com_solido):
+    """45° na borda = π/4 rad no núcleo; o ângulo de revolução também (270° = 3π/2)."""
+    proj, e, tipo, vol, h = com_solido
+    sessao = ss.Sessao(proj, nivel=ss.NIVEL_EXECUCAO, historico=h)
+    _rodar(criar_servidor(sessao), ("alterar_volumetria", {"id": vol.id, "campos": {"angulo": 45.0}}),
+           ("criar_volumetria", {"pavimento_id": tipo.id, "tipo": "Revolução",
+                                 "campos": {"perfil": [[1.0, 0.0], [2.0, 0.0], [2.0, 1.0], [1.0, 1.0]],
+                                            "angulo_revolucao": 270.0}}))
+    assert tipo.volumetria[0].angulo == pytest.approx(math.pi / 4)
+    assert tipo.volumetria[1].angulo_revolucao == pytest.approx(3 * math.pi / 2)
+    (lido, _), = _rodar(criar_servidor(sessao), ("ler_elemento", {"id": vol.id}))
+    assert lido["angulo"] == pytest.approx(45.0)
+
+
+def test_leituras_restantes(ctx):
+    """listar_edificios e consistencia; ângulo do pilar em graus na leitura (30° girado à mão)."""
+    proj, e, _tipo = ctx
+    p1 = next(p for p in e.pilares if p.nome == "P1")
+    p1.angulo = math.pi / 6
+    (eds, err1), (cons, err2), (pil, err3) = _rodar(criar_servidor(ss.Sessao(proj, nivel=ss.NIVEL_LEITURA)),
+                                                    ("listar_edificios", {}), ("consistencia", {}),
+                                                    ("ler_elemento", {"id": p1.id}))
+    assert not (err1 or err2 or err3)
+    assert eds["itens"] == [{"id": e.id, "nome": e.nome, "pavimentos": len(e.pavimentos)}]
+    from estructo.modelo import validar
+    assert len(cons["itens"]) == len(validar(proj))
+    assert pil["angulo"] == pytest.approx(30.0) and pil["tipo"] == "Pilar"
+
+
+def test_diferenca_vazia_sem_mudanca(ctx):
+    proj, _e, _tipo = ctx
+    sessao = ss.Sessao(proj, nivel=ss.NIVEL_EXECUCAO)
+    (r, erro), = _rodar(criar_servidor(sessao), ("girar", {"ids": [], "cx": 0.0, "cy": 0.0, "angulo": 10.0}))
+    assert not erro and r["resultado"] == ss.SEM_MUDANCA and proj.revisao == 0
+    assert proj.registro_ia[-1]["resultado"] == ss.SEM_MUDANCA and sessao.historico.desfazer_pilha == []

@@ -466,6 +466,9 @@ class Projeto:
     estilo_planta: EstiloPlanta = field(default_factory=EstiloPlanta)
     revisao: int = 0
     id: str = field(default_factory=novo_id)
+    # M.2 (ADR-0008, 6; D-160): registro dos pedidos da IA pelo MCP, só acrescentado; cada linha é um dicionário JSON
+    # (data, cliente, nível, ferramenta, parâmetros, resultado, ids, revisão), para a trilha de auditoria (7.5)
+    registro_ia: list[dict] = field(default_factory=list)
 
     def registrar_alteracao(self) -> int:
         self.revisao += 1

@@ -384,6 +384,15 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] M.1 [validação] ADR do servidor MCP: SDK e licença, transporte local, níveis de permissão (Leitura, Proposta, Execução), mapeamento dos comandos de domínio e rastro na auditoria. VALIDADO por Eng. Rodrigo em 12/11/2026: "aprovo o ADR 008" (ADR-0008 aceito; D-160 a D-163 pelas hipóteses do ADR)
   (12/11/2026: ADR-0008 proposto, D-160 a D-163; AGUARDA VALIDAÇÃO do Eng. Rodrigo)
 - [ ] M.2 Servidor MCP de leitura e modelagem, sobre os comandos de domínio (depois do M.1)
+  - [x] M.2a Sem tela: catálogo de comandos (`estructo/aplicacao/catalogo.py`, unidades da borda m, cm, graus, tf),
+    sessão com os três níveis, propostas, proposta obsoleta e registro da IA no projeto (`estructo/mcp/sessao.py`),
+    servidor por stdio (`python -m estructo.mcp`), `mcp` 2.3.0 registrado; testes com cliente em memória e stdio
+  - [ ] M.2b Borda Qt: HTTP em 127.0.0.1 com token, passagem para o thread da interface, `ComandoDominio` no
+    `QUndoStack` (com a origem "IA: <cliente>"), conferência em cópia medida contra os 100 ms, barra de estado com o nível, painel de propostas com aceitar e recusar, prévia fantasma e realce;
+    Arquivo › Opções › IA (MCP); capturas
+  - [ ] M.2c Catálogo maior: envelopes `criar_pilar`, `criar_viga`, `criar_laje`, `criar_eixo`, espelhar, matriz,
+    dividir e unir vigas, os `COMANDOS` de volumetria e paramétricos; recursos `estructo://projeto/...`;
+    pedido composto (uma ação só); `capturar_vista`; ponte `estructo-mcp-ponte`
 
 ## Fase N — Objetos de volumetria (PLANEJAMENTO 15.4, pedido de 10/11/2026)
 Sólidos 3D sem caráter estrutural, só de volumetria, para o IFC e a compatibilização. Fora da análise, das cargas, do

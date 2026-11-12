@@ -43,14 +43,33 @@ def test_contorno_do_pilar_circular():
 
 
 def test_insercao_no_canto_encosta_o_circulo_nas_retas_do_canto():
-    """Inserção no canto: o centro fica a d/2 do ponto em x e em y, como o quadrado d × d circunscrito."""
+    """Inserção no Canto 1 (x e y locais mínimos), ângulo 0: o centro fica a d/2 do ponto em x e em y, à mão
+    (1,0 + 0,2; 2,0 + 0,2) = (1,2; 2,2)."""
     _proj, ed, p = _ed_circular()
-    centro = el.INSERCOES_PILAR[1]
-    p.insercao = centro
-    from estructo.geometria.solidos import retangulo_pilar
-    quadrado = retangulo_pilar(p.x, p.y, D, D, 0.0, centro)
-    esperado = pg.centroide(list(quadrado))
-    assert pg.centroide(list(contorno_do_pilar(p, p.lances[0]))) == pytest.approx(esperado, abs=1e-12)
+    p.insercao = "Canto 1"
+    assert pg.centroide(list(contorno_do_pilar(p, p.lances[0]))) == pytest.approx((1.2, 2.2), abs=1e-12)
+
+
+def test_ponto_fixo_do_circular_usa_o_diametro():
+    """Ponto fixo do Canto 1 para o Canto 3 (oposto): o ponto anda (d; d) = (0,4; 0,4), não (b; h) = (0,4; 0,9), e o
+    círculo não sai do lugar."""
+    from estructo.modelo import comandos as cm
+    _proj, ed, p = _ed_circular()
+    p.insercao = "Canto 1"
+    antes = pg.centroide(list(contorno_do_pilar(p, p.lances[0])))
+    dif = cm.fixar_canto_pilar(ed, p.id, "Canto 3", ed.pavimentos[0].id)
+    depois = dif.alterados[0].depois
+    assert (depois.x, depois.y) == pytest.approx((1.4, 2.4), abs=1e-12)
+    assert pg.centroide(list(contorno_do_pilar(depois, depois.lances[0]))) == pytest.approx(antes, abs=1e-12)
+
+
+def test_grelha_aceita_o_pilar_circular():
+    from estructo.analitico import grelha
+    proj, ed, p = _ed_circular()
+    cob = ed.pavimentos[1]
+    cob.vigas.append(el.Viga("V1", b=0.15, h=0.50, pontos=[(1.0, 2.0), (6.0, 2.0)]))
+    s = grelha.gerar(proj, ed, cob.id)
+    assert "K3-SECAO" not in {d.codigo for d in s.diagnosticos}
 
 
 def test_portico_usa_a_secao_circular_exata():

@@ -22,11 +22,12 @@ import json
 import math
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QPolygonF, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QTransform
+from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QPolygonF, QFont, QFontMetricsF, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem, QGraphicsPolygonItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsTextItem,
-                               QGraphicsView, QLabel, QLineEdit, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget)
+                               QLabel, QLineEdit, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
 from estructo import planta as pl
+from estructo_ui.desenho2d.vista import ESCALA_MAX, ESCALA_MIN, CanvasDesenho2D, VistaDesenho2D  # noqa: F401
 from estructo import unidades as un
 from estructo.geometria import formas as fm
 from estructo.geometria import snaps as sn
@@ -101,7 +102,6 @@ TIPOS_COM_GRIP = ("Pilar", "Viga", "Laje")     # PLA-37: títulos que se movem p
 GRIP_PX = 9                                    # lado do grip do título da viga (px de tela)
 MARCADOR_CONSISTENCIA_PX = 18                  # J.6: diâmetro do marcador da consistência (px de tela)
 MARGEM_CENA = 1.0e5          # m em volta do desenho: no zoom mínimo a cena ainda é maior que qualquer monitor
-ESCALA_MIN, ESCALA_MAX = 0.5, 20000.0      # px por metro
 Z = {"Laje": 0, "Abertura": 1, "Bordo": 1.5, "Viga": 2, "Pilar": 3}
 Z_VIZINHO, Z_ROTULO, Z_MARCADOR = -10, 5, 10
 # padrão da hachura do esquema → padrão do Qt (espaçamento em pixels de tela, como a hachura clara)
@@ -422,36 +422,21 @@ def caminho_da_cota(g, simbolo: str, tam: float) -> tuple[QPainterPath, QPainter
     return tracos, cheios
 
 
-class _Canvas(QGraphicsView):
+class _Canvas(CanvasDesenho2D):
+    """O canvas do núcleo (zoom na roda, arrasto no meio, fundo e grade) com os cliques e teclas da planta."""
+
     def __init__(self, dona: "VistaPlanta") -> None:
         super().__init__(dona)
-        self.dona = dona
         self.setObjectName("plantaCanvas")
-        self.setRenderHint(QPainter.RenderHint.Antialiasing)
-        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.NoAnchor)
-        self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
-        self.setMouseTracking(True)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self._arrasto = None
 
     def leaveEvent(self, evento) -> None:  # noqa: N802
         self.dona.cursor_na_planta = False         # Mover pelo ribbon ou pelo 3D: prende pelo centro da seleção
         self.dona.apagar_brilho()                  # J.15l: o mouse saiu, o brilho some
         super().leaveEvent(evento)
 
-    def wheelEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
-        passos = evento.angleDelta().y() / 120.0
-        if passos:
-            self.dona.zoom_em(evento.position(), 1.2 ** passos)
-        evento.accept()
-
     def mousePressEvent(self, evento) -> None:  # noqa: N802
         if evento.button() == Qt.MouseButton.MiddleButton:
-            self._arrasto = evento.position()
-            self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
+            self.comecar_arrasto(evento.position())
         elif evento.button() == Qt.MouseButton.LeftButton:
             # Ctrl ou Shift somam à seleção (Shift: pedido de 11/11/2026 18h38, viga entre dois pilares)
             mods = evento.modifiers()
@@ -471,9 +456,7 @@ class _Canvas(QGraphicsView):
         elif self.dona._caixa is not None:
             self.dona.arrastar_caixa(evento.position())
         elif self._arrasto is not None:
-            delta = evento.position() - self._arrasto
-            self._arrasto = evento.position()
-            self.dona.arrastar(delta.x(), delta.y())
+            self.continuar_arrasto(evento.position())
         else:
             self.dona.mover_cursor(evento.position())
         evento.accept()
@@ -486,8 +469,7 @@ class _Canvas(QGraphicsView):
             self.dona.soltar_caixa(evento.position())
             self.dona.soltar_arrasto_da_selecao(evento.position())
         if evento.button() == Qt.MouseButton.MiddleButton:
-            self._arrasto = None
-            self.viewport().unsetCursor()
+            self.terminar_arrasto()
         evento.accept()
 
     def mouseDoubleClickEvent(self, evento) -> None:  # noqa: N802
@@ -538,12 +520,8 @@ class _Canvas(QGraphicsView):
         else:
             super().keyPressEvent(evento)
 
-    def drawBackground(self, painter: QPainter, retangulo: QRectF) -> None:  # noqa: N802
-        painter.fillRect(retangulo, self.dona.fundo_pintado())
-        self.dona.desenhar_grade(painter, retangulo)
 
-
-class VistaPlanta(QWidget):
+class VistaPlanta(VistaDesenho2D):
     # estilos do desenho da planta do projeto aberto (a janela principal atualiza, como o Vista3D.estilo_projeto)
     estilo_projeto: EstiloPlanta = EstiloPlanta()
     """Planta de lançamento de um pavimento, com os vizinhos esmaecidos."""
@@ -1979,13 +1957,7 @@ class VistaPlanta(QWidget):
                 item.setBrush(QBrush(fundo))
         self._penas_nos_itens()
 
-    def resizeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
-        super().resizeEvent(evento)
-        if self._enquadrar_pendente:
-            self.enquadrar()
-            self._enquadrar_pendente = True
-
-    # --- grade e eixos ---------------------------------------------------------------------------
+    # --- hachuras ------------------------------------------------------------------------------------
     def definir_hachuras(self, ligadas: bool) -> None:
         if ligadas == self.hachuras_ligadas:
             return
@@ -1996,130 +1968,7 @@ class VistaPlanta(QWidget):
         self.redesenhar()
         self._estilo_selecao()
 
-    def _definir_grade(self, ligada: bool) -> None:
-        self.grade_ligada = ligada
-        self.canvas.viewport().update()
-
-    def passo_da_grade(self) -> float:
-        return pl.passo_grade(1.0 / self._escala)
-
-    def desenhar_grade(self, painter: QPainter, retangulo: QRectF) -> None:
-        cores = self.cores
-        if self.modo_plotagem:                  # papel: sem grade e sem os eixos da origem
-            return
-        if self.grade_ligada:
-            passo = self.passo_da_grade()
-            forte = passo * 5
-            x0, x1 = retangulo.left(), retangulo.right()
-            y0, y1 = retangulo.top(), retangulo.bottom()
-            for cor, p in ((cores["grade"], passo), (cores["grade_forte"], forte)):
-                caneta = QPen(QColor(cor), 0)
-                painter.setPen(caneta)
-                i0, i1 = math.floor(x0 / p), math.ceil(x1 / p)
-                j0, j1 = math.floor(y0 / p), math.ceil(y1 / p)
-                if (i1 - i0) + (j1 - j0) > 2000:
-                    continue
-                for i in range(i0, i1 + 1):
-                    painter.drawLine(QPointF(i * p, y0), QPointF(i * p, y1))
-                for j in range(j0, j1 + 1):
-                    painter.drawLine(QPointF(x0, j * p), QPointF(x1, j * p))
-        # eixos da origem: x em vermelho, y em verde (como no CAD)
-        for cor, a, b in ((cores["x"], QPointF(retangulo.left(), 0.0), QPointF(retangulo.right(), 0.0)),
-                          (cores["y"], QPointF(0.0, retangulo.top()), QPointF(0.0, retangulo.bottom()))):
-            caneta = QPen(QColor(cor), 1.2)
-            caneta.setCosmetic(True)
-            painter.setPen(caneta)
-            painter.drawLine(a, b)
-
-    # --- zoom, arrasto e enquadrar ---------------------------------------------------------------
-    def escala(self) -> float:
-        """Pixels por metro."""
-        return self._escala
-
-    def _mover_centro(self, cx: float, cy: float) -> None:
-        self.canvas.centerOn(cx, cy)
-
-    def _centro(self) -> tuple[float, float]:
-        c = self.canvas.mapToScene(self.canvas.viewport().rect().center())
-        return c.x(), c.y()
-
-    def zoom_em(self, pos, fator: float) -> None:
-        """Zoom com o ponto do modelo sob `pos` (pixels do viewport) parado. As linhas temporárias somem."""
-        self._enquadrar_pendente = False
-        self.limpar_linhas_temporarias()
-        nova = min(max(self._escala * fator, ESCALA_MIN), ESCALA_MAX)
-        if nova == self._escala:
-            return
-        px, py = float(pos.x()), float(pos.y())
-        antes = self._modelo_no_pixel(px, py)
-        cx, cy = self._centro()
-        f = self._escala / nova
-        # o centro novo mantém `antes` no mesmo pixel: c' = p + (c − p)·(escala antiga / nova)
-        self._escala = nova
-        self.canvas.setTransform(self.canvas.transform().fromScale(nova, -nova))
-        self._mover_centro(antes[0] + (cx - antes[0]) * f, antes[1] + (cy - antes[1]) * f)
-        self.canvas.viewport().update()
-
-    # --- escala 1:N ------------------------------------------------------------------------------
-    def denominador(self) -> float:
-        """N da escala da vista 1:N."""
-        return self.escala_vista
-
-    def definir_escala(self, denominador: float) -> None:
-        """Escala da vista 1:N: refaz as anotações no tamanho do papel × N; o zoom e a geometria não mudam."""
-        if not denominador > 0:
-            return
-        self.escala_vista = float(denominador)
-        self._mostrar_escala()
-        self.redesenhar()
-
-    def fator_anotacao(self) -> float:
-        """Metros do modelo por unidade local das anotações. As anotações são montadas em "pixels de texto" da fonte
-        base; a altura das maiúsculas dessa fonte (como a altura de texto do CAD) vale ALTURA_TEXTO_MM no papel, então no modelo vale ALTURA_TEXTO_MM·N/1000 m. Títulos e níveis usam fontes
-        proporcionais (ALTURAS_TEXTO_MM)."""
-        return pl.altura_no_modelo(pl.ALTURA_TEXTO_MM, self.escala_vista) / QFontMetricsF(self._fonte_base()).capHeight()
-
-    def _fonte_base(self) -> QFont:
-        fonte = QFont(FONTE_PADRAO)                    # pedido de 11/11/2026 21h22: GOST é a fonte padrão do desenho
-        fonte.setPointSizeF(7.5)
-        return fonte
-
-    def _anotacao(self, item: QGraphicsItem, altura_mm: float | None = None, fonte: QFont | None = None) -> float:
-        """Anotação em tamanho de papel: unidades locais × fator, com o y de volta para baixo (texto legível). Com
-        `altura_mm` e `fonte`, o fator faz as maiúsculas dessa fonte medirem exatamente essa altura no papel (o tamanho
-        em pontos das fontes arredonda as métricas). Devolve o fator."""
-        if altura_mm is None:
-            k = self.fator_anotacao()
-        else:
-            k = pl.altura_no_modelo(altura_mm, self.escala_vista) / QFontMetricsF(fonte).capHeight()
-        item.setTransform(item.transform() * QTransform.fromScale(k, -k))
-        return k
-
-    def _escala_digitada(self) -> None:
-        n = pl.ler_escala(self.combo_escala.currentText())
-        if n is None:
-            self._mostrar_escala()               # texto inválido: volta a mostrar a escala atual
-        else:
-            self.definir_escala(n)
-
-    def _mostrar_escala(self) -> None:
-        self.combo_escala.blockSignals(True)
-        self.combo_escala.setCurrentIndex(-1)
-        self.combo_escala.setEditText(pl.texto_da_escala(self.denominador()))
-        self.combo_escala.blockSignals(False)
-
-    def _modelo_no_pixel(self, px: float, py: float) -> tuple[float, float]:
-        """Ponto do modelo num pixel do viewport, sem arredondar o pixel (o mapToScene do Qt pede inteiros)."""
-        centro_px = QPointF(self.canvas.viewport().rect().center())
-        cx, cy = self._centro()
-        return cx + (px - centro_px.x()) / self._escala, cy - (py - centro_px.y()) / self._escala
-
-    def arrastar(self, dx: float, dy: float) -> None:
-        self._enquadrar_pendente = False
-        cx, cy = self._centro()
-        self._mover_centro(cx - dx / self._escala, cy + dy / self._escala)
-        self.canvas.viewport().update()
-
+    # --- Enquadrar: o que entra na caixa (zoom, arrasto, escala 1:N e grade estão no núcleo, estructo_ui.desenho2d) --
     def _caixa_total(self) -> tuple[float, float, float, float]:
         """Caixa das figuras da planta mais a dos cortes desenhados fora dela (pavimento inteiro, abaixo)."""
         caixa = pl.caixa(self.figuras) or (0.0, 0.0, 10.0, 10.0)
@@ -2128,33 +1977,6 @@ class VistaPlanta(QWidget):
             return caixa
         return (min(caixa[0], fora.left()), min(caixa[1], fora.top()),
                 max(caixa[2], fora.right()), max(caixa[3], fora.bottom()))
-
-    def estado_da_vista(self) -> tuple[float, tuple[float, float]]:
-        """Zoom e centro (para a planta refeita na troca de arranjo continuar onde estava)."""
-        c = self.canvas.mapToScene(self.canvas.viewport().rect().center())
-        return self._escala, (c.x(), c.y())
-
-    def restaurar_vista(self, estado) -> None:
-        escala, (cx, cy) = estado
-        self._escala = min(max(escala, ESCALA_MIN), ESCALA_MAX)
-        self.canvas.setTransform(self.canvas.transform().fromScale(self._escala, -self._escala))
-        self._mover_centro(cx, cy)
-        self._enquadrar_pendente = False
-        self.canvas.viewport().update()
-
-    def enquadrar(self, margem: float = 0.08) -> None:
-        self.limpar_linhas_temporarias()             # zoom (enquadrar também): as linhas de construção somem
-        caixa = self._caixa_total()
-        largura = max(caixa[2] - caixa[0], 1.0)
-        altura = max(caixa[3] - caixa[1], 1.0)
-        vp = self.canvas.viewport().rect()
-        escala = min(vp.width() / largura, vp.height() / altura) * (1 - 2 * margem)
-        self._escala = min(max(escala, ESCALA_MIN), ESCALA_MAX)
-        self.canvas.setTransform(self.canvas.transform().fromScale(self._escala, -self._escala))
-        self._mover_centro((caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2)
-        self.canvas.viewport().update()
-        if self.isVisible():
-            self._enquadrar_pendente = False
 
     # --- seleção ---------------------------------------------------------------------------------
     def selecionar(self, ids) -> frozenset[str]:

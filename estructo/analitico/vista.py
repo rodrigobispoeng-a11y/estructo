@@ -251,12 +251,22 @@ def rotulos(cena: CenaAnalitica, nomes: dict[str, str], tipos=("pilar", "viga", 
 
 def modelos_do_edificio(edificio) -> list[tuple[str, str]]:
     """Os modelos que a vista oferece, como (rótulo, chave): o pórtico espacial (chave "") e a grelha de cada planta
-    com vigas ou lajes (chave = id do pavimento), em ordem de cota."""
+    com vigas ou lajes (chave = id do pavimento), em ordem de cota. K.9a3: a grelha de cada nível auxiliar usado na
+    planta vem logo depois, com a chave "<id do pavimento>#<nível>"."""
+    from estructo.analitico import grelha
     modelos = [("Pórtico espacial", "")]
     for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
         if pav.vigas or pav.lajes:
             modelos.append((f"Grelha • {pav.nome}", pav.id))
+            for n in grelha.niveis_da_planta(edificio, pav.id)[1:]:
+                modelos.append((f"Grelha • {pav.nome} • nível auxiliar {n}", f"{pav.id}#{n}"))
     return modelos
+
+
+def chave_da_grelha(chave: str) -> tuple[str, int]:
+    """K.9a3: (id do pavimento, nível) da chave da vista ("<id>" ou "<id>#<nível>")."""
+    pav_id, _, nivel = chave.partition("#")
+    return pav_id, int(nivel) if nivel else 0
 
 
 def gerar_modelo(projeto, edificio, chave: str) -> ct.AnalysisSnapshot:
@@ -265,4 +275,5 @@ def gerar_modelo(projeto, edificio, chave: str) -> ct.AnalysisSnapshot:
     from estructo.analitico import cargas, grelha, portico
     if not chave:
         return cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
-    return cargas.carregar_grelha(projeto, edificio, grelha.gerar(projeto, edificio, chave), chave)
+    pav_id, nivel = chave_da_grelha(chave)
+    return cargas.carregar_grelha(projeto, edificio, grelha.gerar(projeto, edificio, pav_id, nivel=nivel), pav_id)

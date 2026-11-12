@@ -7,6 +7,9 @@ Uso:
 Cada planta: caminho do LDF; nome; tipo do pavimento (um de TIPOS_PAVIMENTO); cota (m); altura até a planta de
 cima (m); repetições (opcional, 1). As cotas não estão no LDF: vêm da tela de dados do edifício do TQS. O arquivo
 gerado vem de modelo do TQS e não entra no repositório.
+
+Níveis auxiliares (PAX, K.9a3): `--pax "Tipo:1=1.40"` dá o desnível (m, para baixo) do PAX 1 da planta Tipo; sem ele,
+a importação adota a meia altura da planta de baixo e avisa.
 """
 from __future__ import annotations
 
@@ -29,14 +32,31 @@ def _planta(texto: str) -> PlantaTQS:
                      int(partes[5]) if len(partes) == 6 else 1)
 
 
+def _pax(texto: str) -> tuple[str, int, float]:
+    """'Planta:n=desnível' → (planta, n, desnível em m)."""
+    try:
+        nome, resto = texto.rsplit(":", 1)
+        n, desnivel = resto.split("=")
+        return nome, int(n), float(desnivel.replace(",", "."))
+    except ValueError:
+        raise SystemExit(f"--pax inválido: {texto!r} (Planta:n=desnível)") from None
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("saida")
     ap.add_argument("plantas", nargs="+")
     ap.add_argument("--nome", default="Importado do TQS")
     ap.add_argument("--fck", type=float, required=True)
+    ap.add_argument("--pax", action="append", default=[], help='desnível de nível auxiliar: "Planta:n=desnível_m"')
     a = ap.parse_args(argv)
-    edificio, avisos = edificio_de_ldf(a.nome, [_planta(t) for t in a.plantas], a.fck)
+    plantas = [_planta(t) for t in a.plantas]
+    for nome, n, desnivel in (_pax(t) for t in a.pax):
+        planta = next((p for p in plantas if p.nome == nome), None)
+        if planta is None:
+            raise SystemExit(f"--pax: planta {nome!r} não está entre as plantas")
+        planta.niveis_auxiliares[n] = desnivel
+    edificio, avisos = edificio_de_ldf(a.nome, plantas, a.fck)
     destino = Path(a.saida)
     if destino.exists():
         destino.unlink()

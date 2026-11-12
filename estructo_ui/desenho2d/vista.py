@@ -25,6 +25,7 @@ from estructo import planta as pl
 from estructo.modelo.elementos import FONTE_PADRAO
 from estructo_ui.desenho2d.anotacoes import AnotacoesNucleo
 from estructo_ui.desenho2d.captura import CapturaNucleo
+from estructo_ui.desenho2d.estilos import EstilosNucleo
 from estructo_ui.desenho2d.grips import GripsNucleo
 from estructo_ui.desenho2d.selecao import SelecaoNucleo
 from estructo_ui.desenho2d.temporarias import TemporariasNucleo
@@ -100,10 +101,11 @@ class CanvasDesenho2D(QGraphicsView):
         self.dona.desenhar_grade(painter, retangulo)
 
 
-class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucleo, AnotacoesNucleo, QWidget):
+class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucleo, AnotacoesNucleo,
+                     EstilosNucleo, QWidget):
     """Zoom, arrasto, Enquadrar, escala 1:N, fator das anotações, grade, seleção (`SelecaoNucleo`), capturas
-    (`CapturaNucleo`), grips (`GripsNucleo`), linhas temporárias (`TemporariasNucleo`) e anotações
-    (`AnotacoesNucleo`). Sem documento: a aplicação desenha."""
+    (`CapturaNucleo`), grips (`GripsNucleo`), linhas temporárias (`TemporariasNucleo`), anotações
+    (`AnotacoesNucleo`) e estilos e penas (`EstilosNucleo`). Sem documento: a aplicação desenha."""
     _escala = ESCALA_INICIAL                   # px por metro
     escala_vista = pl.ESCALA_VISTA_PADRAO      # N de 1:N (hipótese D-32)
     grade_ligada = True
@@ -117,10 +119,6 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
         self._iniciar_temporarias()            # zoom e Enquadrar apagam as linhas temporárias (P.1d2)
 
     # --- ganchos da aplicação --------------------------------------------------------------------------------------
-    @property
-    def modo_plotagem(self) -> bool:
-        return False
-
     @property
     def cores(self) -> dict:
         return dict(CORES_APOIO[self.fundo_escuro])

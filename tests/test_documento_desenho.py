@@ -21,26 +21,28 @@ def test_tipo_escolhe_a_tabela_de_camadas():
 
 def test_niveis_visiveis_e_travados():
     linha = dt.Primitiva("Linha", [(0, 0), (1, 0)])
-    doc = _doc(niveis=[dd.NivelDesenho(0, "Contorno"), dd.NivelDesenho(1, "Cotas", visivel=False),
+    doc = _doc(niveis=[dd.NivelDesenho(9, "Contorno"), dd.NivelDesenho(1, "Cotas", visivel=False),
                        dd.NivelDesenho(2, "Eixos", travado=True)],
-               objetos=[dd.ObjetoDesenho(0, linha), dd.ObjetoDesenho(1, linha), dd.ObjetoDesenho(2, linha)])
+               objetos=[dd.ObjetoDesenho(9, linha), dd.ObjetoDesenho(1, linha), dd.ObjetoDesenho(2, linha)])
     assert dd.validar(doc) == []
-    assert [o.nivel for o in doc.visiveis()] == [0, 2]
-    assert [o.nivel for o in doc.editaveis()] == [0]
+    assert [o.nivel for o in doc.visiveis()] == [9, 2]
+    assert [o.nivel for o in doc.editaveis()] == [9]
 
 
 @pytest.mark.parametrize("mexer, trecho", [
     (lambda d: setattr(d, "escala", 0), "escala"),
     (lambda d: setattr(d, "nome", 12), "são texto"),
-    (lambda d: d.objetos.append(dd.ObjetoDesenho(0, dt.Primitiva("Linha", [(0, 0), (1, 1)]), id=3)), "deve ser texto"),
+    (lambda d: d.objetos.append(dd.ObjetoDesenho(1, dt.Primitiva("Linha", [(0, 0), (1, 1)]), id=3)), "deve ser texto"),
     (lambda d: setattr(d, "escala", 20.0), "escala"),
-    (lambda d: d.niveis.append(dd.NivelDesenho(0, "De novo")), "repetido"),
+    (lambda d: d.niveis.append(dd.NivelDesenho(1, "De novo")), "repetido"),
     (lambda d: setattr(d, "niveis", []), "ao menos um nível"),
+    (lambda d: d.niveis.append(dd.NivelDesenho(0, "Zero")), "de 1 a 255"),      # D-136: o nível vai à pena ACI
+    (lambda d: d.niveis.append(dd.NivelDesenho(256, "Fora")), "de 1 a 255"),
     (lambda d: d.objetos.append(dd.ObjetoDesenho(7, dt.Primitiva("Linha", [(0, 0), (1, 1)]))), "não existe"),
-    (lambda d: d.objetos.append(dd.ObjetoDesenho(0)), "nem nenhuma"),
-    (lambda d: d.objetos.append(dd.ObjetoDesenho(0, dt.Primitiva("Linha", [(0, 0), (1, 1)]),
+    (lambda d: d.objetos.append(dd.ObjetoDesenho(1)), "nem nenhuma"),
+    (lambda d: d.objetos.append(dd.ObjetoDesenho(1, dt.Primitiva("Linha", [(0, 0), (1, 1)]),
                                                  DesenhoPlanta(pontos=[(0, 0)], texto="x"))), "não as duas"),
-    (lambda d: d.objetos.append(dd.ObjetoDesenho(0, dt.Primitiva("Círculo", [(0, 0)], raio=-1))), "raio"),
+    (lambda d: d.objetos.append(dd.ObjetoDesenho(1, dt.Primitiva("Círculo", [(0, 0)], raio=-1))), "raio"),
 ])
 def test_validacao_aponta_o_problema(mexer, trecho):
     doc = _doc()
@@ -51,8 +53,8 @@ def test_validacao_aponta_o_problema(mexer, trecho):
 
 def test_ida_e_volta_pelo_dicionario_e_leitura_estrita():
     doc = _doc(tipo="armadura_pilar", escala=25,
-               niveis=[dd.NivelDesenho(0, "Contorno"), dd.NivelDesenho(3, "Textos", travado=True)],
-               objetos=[dd.ObjetoDesenho(0, dt.Primitiva("Polilinha", [(0, 0), (0.2, 0), (0.2, 0.6)], fechada=False)),
+               niveis=[dd.NivelDesenho(9, "Contorno"), dd.NivelDesenho(3, "Textos", travado=True)],
+               objetos=[dd.ObjetoDesenho(9, dt.Primitiva("Polilinha", [(0, 0), (0.2, 0), (0.2, 0.6)], fechada=False)),
                         dd.ObjetoDesenho(3, anotacao=DesenhoPlanta(pontos=[(0.1, 0.3)], texto="P1 20x60"))])
     dados = dd.para_dict(doc)
     volta = dd.de_dict(dados)
@@ -63,7 +65,7 @@ def test_ida_e_volta_pelo_dicionario_e_leitura_estrita():
     with pytest.raises(dd.DocumentoInvalido, match="não é um documento"):
         dd.de_dict({**dados, "formato": "outro"})
     ruim = dd.para_dict(doc)
-    ruim["objetos"][0]["nivel"] = 9
+    ruim["objetos"][0]["nivel"] = 8
     with pytest.raises(dd.DocumentoInvalido, match="não existe"):
         dd.de_dict(ruim)
 
@@ -87,14 +89,14 @@ def test_caixa_com_circulo_e_arcos():
     """Oráculo: círculo de centro (2, 0) e raio 0,5 → x de 1,5 a 2,5. Arco de raio 1 em (0, 0) de 3π/4 a 5π/4 passa
     por π: x mínimo −1, x máximo cos 3π/4 = −√2/2, y de −√2/2 a +√2/2. Arco de 0 a π/2: (0, 0) a (1, 1)."""
     r2 = math.sqrt(2) / 2
-    doc = _doc(objetos=[dd.ObjetoDesenho(0, dt.Primitiva("Arco", [(0, 0)], raio=1.0, inicio=3 * math.pi / 4,
+    doc = _doc(objetos=[dd.ObjetoDesenho(1, dt.Primitiva("Arco", [(0, 0)], raio=1.0, inicio=3 * math.pi / 4,
                                                          varredura=math.pi / 2))])
     assert dd.caixa(doc) == pytest.approx((-1.0, -r2, -r2, r2))
     doc.objetos[0].primitiva.varredura = -math.pi / 2            # sentido horário: de π/4 a 3π/4, passa por π/2
     assert dd.caixa(doc) == pytest.approx((-r2, r2, r2, 1.0))
-    doc = _doc(objetos=[dd.ObjetoDesenho(0, dt.Primitiva("Arco", [(0, 0)], raio=1.0, inicio=0.0,
+    doc = _doc(objetos=[dd.ObjetoDesenho(1, dt.Primitiva("Arco", [(0, 0)], raio=1.0, inicio=0.0,
                                                          varredura=math.pi / 2)),
-                        dd.ObjetoDesenho(0, dt.Primitiva("Círculo", [(2, 0)], raio=0.5))])
+                        dd.ObjetoDesenho(1, dt.Primitiva("Círculo", [(2, 0)], raio=0.5))])
     assert dd.caixa(doc) == pytest.approx((0.0, -0.5, 2.5, 1.0))
     doc.niveis[0].visivel = False
     assert dd.caixa(doc) is None

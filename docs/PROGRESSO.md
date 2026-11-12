@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.1e2 Estilos e penas no núcleo 2D
+- `estructo_ui/desenho2d/estilos.py`: `EstilosNucleo` com o esquema de plotagem e os três estados (modelador,
+  verificação e fôrmas), os parâmetros de visualização, `parte`, `cor_parte`, `fundo_parte`, `caneta_parte`,
+  `pincel_do_desnivel`, `_cor_do_nivel` e `definir_estado_plotagem`, que saíram da planta sem mudança. Ganchos:
+  `_sobreposicao_esquema` (a planta devolve o esquema do edifício) e `_antes_de_plotar` (a planta larga o comando).
+  Nova `caneta_do_nivel`: cor do nível; na tela 1 px cosmético, nas fôrmas a espessura impressa na escala.
+- A vista do documento desenha cada objeto com a pena do seu nível; Ctrl+P alterna fôrmas (fundo branco, pena
+  impressa, sem seleção nem edição) e modelador.
+- Níveis do documento passam a ir de 1 a 255, padrão 1 (D-136), para todo nível ter cor e pena; os testes do
+  documento trocaram o nível 0 por outro número livre (só rótulos, nenhum oráculo mudou).
+- Teste em `test_vista_documento.py` (nível 1: vermelho ACI na tela; 0,50 mm × 50 / 1000 = 0,025 m nas fôrmas) e
+  casos 0 e 256 na validação do documento.
+- Revisão aprovada; um menor corrigido (Ctrl+P com seleção avisa a seleção vazia).
+- Próximo: P.1e3 (medida de desempenho).
+
 ## 12/11/2026 — P.1e1 Anotações no núcleo 2D
 - `estructo_ui/desenho2d/anotacoes.py`: `AnotacoesNucleo` com `desenhar_anotacao` (o corpo do laço de
   `_desenhar_desenhos` da planta, sem mudança), as cotas (`geometria_da_cota`, `_desenhar_cota`, cadeado), os

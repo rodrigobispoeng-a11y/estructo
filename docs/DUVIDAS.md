@@ -11,6 +11,16 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-136 — Números de nível do documento de desenho (decisão técnica, 12/11/2026, P.1e2)
+
+- Data: 12/11/2026. Item: P.1e2. Código: `estructo/desenho/documento.py` (`NIVEL_PADRAO`, `NIVEL_MIN`, `NIVEL_MAX`).
+- Pergunta: o nível do documento começava em 0 (P.1a), mas o esquema de plotagem só tem penas e cores de 1 a 255,
+  como o índice ACI dos CADs (0 é "ByBlock"). Qual faixa vale?
+- Adotado: de 1 a 255, padrão 1, para que todo nível do documento tenha cor de tela e pena impressa pelo mesmo
+  arquivo de conversão da planta. Nenhum documento tinha sido gravado ainda (a gravação entra na P.2). Revisar se o
+  Eng. Rodrigo quiser outra numeração por tipo de documento.
+- Estado: aberta (hipótese adotada).
+
 ## D-135 — Cota amarrada num documento de desenho solto (hipótese adotada, 12/11/2026, P.1d1)
 
 - Data: 12/11/2026. Item: P.1d1. Código: `estructo/desenho/comandos_documento.py` (`_sem_ancoras`).

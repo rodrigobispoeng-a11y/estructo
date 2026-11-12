@@ -14,8 +14,8 @@ Leva as parcelas do somatório (K.4a/K.4b, `cargas.somatorios`) às barras do sn
   pórtico, e a carga dele vai às barras vizinhas: resultante exata, momento aproximado);
 - pilar (pórtico): γ × volume de cada lance (o sólido inteiro, como no somatório) nas barras do lance, na proporção da
   altura;
-- lajes no pórtico: chegam pela transferência da grelha (ANA-02, K.3d); até lá o pórtico só leva vigas e pilares, com
-  aviso;
+- lajes no pórtico: chegam pela transferência da grelha (ANA-02, `transferencia`, S.3b); sem ela o pórtico só leva
+  vigas e pilares, com aviso;
 - K.4d, carga linear na laje (parede; hipóteses em D-111): a linha é cortada em pedaços de até `PASSO_LINHA`; o peso de
   cada pedaço vai às barras da própria laje e às barras de viga da planta (parede na borda fica sobre a viga) cujo
   trecho fica a menos de R do meio do pedaço, com peso
@@ -79,9 +79,10 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
     for viga in sorted((x for x in pav.vigas if do_nivel(x)), key=lambda x: x.id):
         barras = [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == viga.id]
         cargas += _distribuir(geo, viga, ocorrencia, _partes_por_intervalo(barras), totais, viga.nome, diag)
+    concentradas: list[ct.CargaConcentrada] = []
     cargas += _cargas_das_escadas(projeto, edificio, snap, geo, (pavimento_id, ocorrencia, nivel), vigas_da_grelha,
-                                  diag)
-    return _com_cargas(snap, cargas, diag, "grelha")
+                                  diag, concentradas)
+    return _com_cargas(snap, cargas, diag, "grelha", concentradas)
 
 
 def _sobre_laje(edificio, grelha, ponto) -> bool:
@@ -96,7 +97,8 @@ def _sobre_laje(edificio, grelha, ponto) -> bool:
     return False
 
 
-def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag) -> list[ct.CargaBarra]:
+def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag,
+                        concentradas: list | None = None) -> list[ct.CargaBarra]:
     """K.9b2 (D-114): a metade de cada caso da escada em cada ponta, como carga linear na largura do lance, na grelha da
     cota da ponta (de qualquer planta). A ponta de uma escada desta planta sem grelha na cota fica fora, com aviso."""
     from estructo.analitico import escadas as ae
@@ -134,6 +136,30 @@ def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag) -> li
                                        "preservados, D-111)", p.escada_id))
         diag.append(ct.Diagnostico("aviso", "K9-ESCADA-APOIO", f"{p.nome}: metade do peso e das cargas do lance no "
                                    f"{p.ponta}, sem a escada no modelo de barras (D-114, até o K.3d)", p.escada_id))
+        if p.braco_torcao and partes and concentradas is not None:
+            # K.9b5 (D-116, resposta de 12/11/2026 09h41): a viga do balanço leva a carga excêntrica; na ponta, a metade
+            # da carga Q/2 a um braço t da viga dá o momento (Q/2)·t em torno da linha de subida (r × F, com r da viga
+            # ao meio da largura e F para baixo: t·(Q/2)·u, u do pé para o topo, t > 0 com a viga à esquerda)
+            (ux, uy), t = p.direcao, p.braco_torcao
+            barra_id = max(partes, key=lambda x: x[1])[0]
+            a, c, comp = geo.trecho(barra_id)
+            meio = ((p.pontos[0][0] + p.pontos[1][0]) / 2, (p.pontos[0][1] + p.pontos[1][1]) / 2)
+            dx, dy = c[0] - a[0], c[1] - a[1]
+            posicao = min(max(((meio[0] - a[0]) * dx + (meio[1] - a[1]) * dy) / comp, 0.0), comp) if comp else 0.0
+            textos = []
+            for caso in som.CASOS:
+                metade = somas[chave].get((p.escada_id, caso), 0.0) / 2
+                if metade == 0.0:
+                    continue
+                m = metade * t
+                textos.append(f"{caso} {abs(m):.3f} kN·m")
+                origem = (ct.OrigemAnalitica(p.escada_id, p.revisao, "carga", None, p.ocorrencia, 1, MOTIVO[caso]),)
+                concentradas.append(ct.CargaConcentrada(
+                    ct.id_curto("M", caso, barra_id, p.escada_id, p.ponta, p.ocorrencia), caso, barra_id, posicao,
+                    (0.0, 0.0, 0.0), (m * ux, m * uy, 0.0), origem))
+            diag.append(ct.Diagnostico("aviso", "K9-ESCADA-TORCAO", f"{p.nome}: viga do balanço com torção; momento "
+                                       f"no {p.ponta} (metade da carga × braço de {abs(t):.3f} m): "
+                                       f"{'; '.join(textos)}, aplicado na barra mais carregada", p.escada_id))
         for caso in som.CASOS:
             total = somas[chave].get((p.escada_id, caso), 0.0) / 2
             if total == 0.0:
@@ -174,7 +200,7 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
                                   diag)
     if any(p.lajes or getattr(p, "escadas", None) for p in edificio.pavimentos):
         diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes e das escadas chegam ao pórtico "
-                                   "pela transferência da grelha (ANA-02, K.3d); ainda não aplicadas no pórtico"))
+                                   "pela transferência da grelha (ANA-02, S.3b); ainda não aplicadas neste pórtico"))
     return _com_cargas(snap, cargas, diag, "ELU_vertical")
 
 
@@ -422,7 +448,7 @@ def _distribuir(geo, elemento, ocorrencia, partes, totais, nome, diag) -> list[c
     return saida
 
 
-def _com_cargas(snap, cargas, diag, conjunto) -> ct.AnalysisSnapshot:
+def _com_cargas(snap, cargas, diag, conjunto, concentradas=()) -> ct.AnalysisSnapshot:
     casos = tuple(ct.CasoAnalise(c, conjunto, "do somatório por pavimento (K.4a/K.4b)") for c in som.CASOS)
     juntas: dict[str, list] = defaultdict(list)
     for c in cargas:                                    # mesma barra, caso e elemento: uma carga só
@@ -430,5 +456,7 @@ def _com_cargas(snap, cargas, diag, conjunto) -> ct.AnalysisSnapshot:
     unicas = [replace(v[0], q=(0.0, 0.0, sum(x.q[2] for x in v))) for v in juntas.values()]
     diagnosticos = tuple(sorted(set(snap.diagnosticos) | set(diag),
                                 key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem)))
+    extra = {"cargas_concentradas": tuple(snap.cargas_concentradas) + tuple(sorted(concentradas, key=lambda c: c.id))} \
+        if concentradas else {}
     return ct.com_hash(replace(snap, casos=casos, cargas=tuple(sorted(unicas, key=lambda c: c.id)),
-                               diagnosticos=diagnosticos))
+                               diagnosticos=diagnosticos, **extra))

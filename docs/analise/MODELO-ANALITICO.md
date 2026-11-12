@@ -283,6 +283,10 @@ ocorrência ganha grelha própria, pela regra do `pavimento_tipo.elementos_da_oc
   nas barras de viga do pórtico, no ponto exato, sem levar junto a rigidez da laje e sem somar o peso
   duas vezes. Cada carga transferida guarda a barra de origem na grelha. O balanço (soma das reações da
   grelha = soma das cargas recebidas pelo pórtico) é teste obrigatório do gerador.
+  Implementado no S.3b (`analitico.transferencia`): carga concentrada (S.3a) na viga do pórtico, no ponto do trecho
+  deformável mais próximo do nó da grelha, com o momento de transporte (X − Q) × F; apoio da laje no pilar vai à
+  ponta do lance do pilar; carga de parede ou escada na barra de viga da grelha, pela resultante no meio dela (D-184).
+  O balanço confere força e momento por planta e caso.
 
 ## 8. Origem: do analítico ao físico
 

@@ -205,6 +205,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - Data: 12/11/2026. Item: U.3 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Raio no plano Mx-My com N constante (uso corrente); os raios a partir da origem e do ponto de 1ª ordem mostrados como informação.
+- U.3: as três definições estão em `estructo/concreto/secao/elu.py` (`aproveitamento_n_constante`, padrão de
+  projeto, e `aproveitamento_radial` com origem ou ponto de 1ª ordem). Momentos em relação à origem das coordenadas
+  da seção (o eixo do pilar); num N em que nem M = 0 resiste (seção assimétrica, numa faixa que pode ser larga,
+  inclusive com tração moderada) o aproveitamento com N constante é infinito, e a tela deve avisar; o radial não
+  tem essa limitação (pertinência medida a partir do centro da curva Mx-My).
+- Hipótese conservadora do U.3: com armadura assimétrica, N(t) no pivô C tem pico antes da compressão uniforme
+  (cerca de 1 % acima no caso conferido); o N máximo adotado é o da compressão uniforme εc2. Perto do N máximo o
+  efeito no aproveitamento radial pode passar de 10 % (conservador; caso da revisão: 0,628 contra 0,566).
 - Estado: Aberta.
 
 ## D-223 — Diagrama tensão-deformação e γf3 na 2ª ordem (aberta, 12/11/2026, U.4, U.7)
@@ -276,6 +284,26 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Proposta (hipótese conservadora até a resposta): até chegarem, o Q.9 não começa; o padrão provisório é o do SapataCalc (`armacao.py`) e a prancha de exemplo do TQS. Sugestão de pasta: `Estructo_v0.1\REF-BLOCOS` (fora do repositório, como os DXFs do TQS).
 - Estado: **RESPONDIDA em 12/11/2026 (08h40)**: quatro pranchas de blocos do escritório recebidas, guardadas em
   `privado/REF-BLOCOS/` (fora do repositório, obra de cliente); padrão resumido em `docs/blocos/PADRAO-DESENHO-BLOCOS.md`.
+
+## D-215 — Combinações do bloco: desaprumo, caso misto do TQS e sinal de Mz (aberta, 12/11/2026, Q.4)
+
+- Data: 12/11/2026. Itens: Q.4a e Q.4b.
+- Perguntas:
+  1. Com que γ e ψ o desaprumo entra nas combinações do bloco?
+  2. Como combinar o "Caso 1" do TQS, que já soma permanentes e acidentais?
+  3. Qual é o sinal do Mz exportado pelo TQS?
+- Hipóteses adotadas:
+  1. O desaprumo tem γ e ψ do vento. As três alternativas do 11.3.3.4.1 da NBR 6118:2023 são geradas: só vento, só
+     desaprumo e os dois somados como uma ação variável, pareados pela direção (todos os pares se a direção não vier).
+     Pela nota do item, o desaprumo fica fora das combinações de serviço. O critério de 30% do item não é aplicado
+     para descartar alternativas; gerar as três é o lado conservador. Fica para a resposta: o desaprumo não principal
+     entra com ψ0 = 0,6, como o vento; se for tratado como ação permanente indireta (11.3.3), o lado seguro seria ψ = 1.
+     Também falta conferir, com um arquivo real, se o TQS mede o ângulo do vento e o do desaprumo do mesmo jeito.
+  2. O Caso 1 recebe γg = 1,4 sem ψ, o que é conservador para compressão. A combinação favorável (permanentes com
+     γ = 1,0) não é gerada quando há caso misto, nem para o peso próprio, e um aviso pede G e Q separados para verificar a tração nas estacas.
+  3. O Mz entra com o mesmo sinal (regra da mão direita), como entrada da `Convencao`, até ser conferido com um
+     arquivo do TQS.
+- Estado: aberta.
 
 ## D-214 — Hipóteses de barra da treliça B3 (aberta, 12/11/2026, Q.5c)
 
@@ -440,6 +468,20 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   de 180° se cruzam, os de 90° ficam sobre os lados e os de 135° na mesma diagonal (comprimento certo); a
   representação se resolve na P.3d. Fecho num vértice côncavo pode cruzar outro lado: levar ao `verificar` na P.3d.
 - Estado: aberta (hipótese adotada).
+
+## D-184 — Carga de outro elemento na barra de viga da grelha, na transferência ao pórtico (hipótese adotada, 12/11/2026, S.3b)
+
+- A K.4d põe a parede que corre sobre a viga (e o S.3b trata do mesmo jeito a escada e qualquer carga de outro elemento
+  aplicada na barra de viga da grelha) como carga uniforme na barra de viga da grelha. Na transferência, essa carga
+  não passa por barra de laje: vai ao pórtico pela resultante, no meio do trecho deformável da barra da grelha, como
+  carga concentrada na barra da mesma viga.
+- Resultante e momento total ficam exatos (o balanço confere); a distribuição dentro da barra da grelha vira um ponto.
+  Com barras de grelha de no máximo `grelha_barra_maxima` (1 m pela D-18), o erro no momento da viga é pequeno, mas não
+  é nulo: hipótese marcada no aviso S3-TRANSFERIDA do pórtico.
+- Alternativa para depois, se o CT-C mostrar diferença: levar ao pórtico a carga uniforme no intervalo (o contrato só
+  tem uniforme na barra inteira; precisaria de carga parcial).
+- Pergunta ao Eng. Rodrigo (não urgente): como o TQS leva ao pórtico a parede lançada sobre a viga (carga linear na
+  viga do pórtico, ou pela grelha)?
 
 ## D-183 — Rigidez das molas de apoio G7, G11 e P1 e agregado do concreto no solver (aberta, 12/11/2026, S.2b1)
 
@@ -2183,8 +2225,22 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   - as camadas não viram carga sozinhas: o revestimento continua como carga lançada da escada (sem γ inventado).
 - Resposta do Eng. Rodrigo em 12/11/2026 09h41 (cartão de decisão): na escada em balanço, até o K.3d a viga lateral
   recebe a carga linear dos degraus e o momento torçor distribuído (carga × braço até o centro do balanço), com aviso.
+- Hipóteses adotadas (K.9b5, tipo da escada):
+  - Lisa: volume = (h/cos α + e/2)·L·b, como na D-115. Plissada: placa dobrada de espessura h constante, volume =
+    h·(e + p)/p·L·b (comprimento da dobra por piso em projeção = e + p).
+  - Espinha de peixe e balanço: placa dos degraus de espessura h sobre a viga, volume = h·L·b + b_v·h_v·L/cos α (viga
+    inclinada de b_v × h_v, h_v perpendicular à rampa); a placa não desconta o cruzamento com a viga (a favor da carga).
+  - Espinha de peixe: viga no eixo da escada. Balanço: viga encostada do lado escolhido, fora da largura dos degraus
+    (a largura informada é a do balanço). Os apoios das pontas recebem a carga só na faixa da viga.
+  - Balanço: além da carga linear, momento torçor Q/2 · t em cada ponta (Q = carga do lance, t = distância do centro
+    da largura ao eixo da viga), aplicado como momento concentrado na barra de apoio mais carregada, com o aviso
+    K9-ESCADA-TORCAO. É a leitura conservadora da resposta de 09h41 até o K.3d trazer a escada no modelo.
+  - 3D: os degraus da plissada são dobras (placa e espelho); a viga da espinha e do balanço é desenhada em degraus
+    seguindo a rampa, só para a vista; o somatório usa as fórmulas acima, não os prismas.
 - Pergunta aberta: limites de conforto do degrau (2e + p e faixas de espelho e piso) e a edição da norma de referência;
   até a resposta, nenhum aviso de conforto é emitido (não inventar).
+- Pergunta aberta: na espinha de peixe e no balanço os degraus contam só como placa de espessura h; se o degrau for
+  maciço, o peso próprio fica menor que o real (contra a segurança). Confirmar a forma usual no escritório.
 - Pergunta aberta: espessura mínima da plissada e se a longarina da espinha de peixe entra como viga no pórtico.
 
 ## D-115 — Escada (lance): geometria e peso próprio (hipóteses adotadas, 12/11/2026, K.9b1)

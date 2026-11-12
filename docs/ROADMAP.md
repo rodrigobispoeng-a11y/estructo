@@ -664,7 +664,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
     Gere) (`estructo/pilares/metodo_geral.py`; 4 testes)
   - [x] U.7b Fluência (15.8.4): ecc com φ e a parcela quase permanente (D-229), ea da 11.3.3.4.2 (D-236)
     (`estructo/pilares/fluencia.py`; 3 testes)
-  - [ ] U.7b2 Fluência no método geral pelo diagrama tensão-deformação alongado (1 + φ·Nsg/Nd), comparado ao ecc
+  - [x] U.7b2 Fluência no método geral pelo diagrama tensão-deformação alongado (1 + φef), comparado ao ecc
+    (`Concreto.fluencia`, `LeiSecao(fluencia_ef=...)`; 1 teste)
   - [ ] U.7c Vínculos e molas nos extremos, lance em balanço, flexão oblíqua vetorial, comprimento de arco
   - [ ] U.7d Ensaios publicados (carga de ruptura medida) contra o método geral, com a bibliografia aprovada (D-235)
 - [ ] U.8 Quadro comparativo dos métodos e convergência, tolerâncias aprovadas antes (D-230)

@@ -40,14 +40,18 @@ class LeiElastica:
 class LeiSecao:
     """Relação M-1/r da seção armada em N = n (kN) no plano do momento de direção β (rad, de +My para +Mx), dos
     dois lados (β e β + π), interpolada linearmente entre pontos da curva do U.4 até o pico de momento. Formulação de
-    segurança da 15.3.1: curva no diagrama de 2ª ordem com N/γf3 e curvatura do momento M/γf3."""
+    segurança da 15.3.1: curva no diagrama de 2ª ordem com N/γf3 e curvatura do momento M/γf3. `fluencia_ef` = φef
+    alonga o diagrama do concreto (U.7b2, alternativa da literatura ao ecc da 15.8.4; D-229); com ele, não somar
+    também o ecc. A fluência que o concreto da seção já trouxer é substituída por `fluencia_ef`."""
 
-    def __init__(self, secao, n: float, beta: float, gama_f3: float = 1.1, n_pontos: int = 120):
+    def __init__(self, secao, n: float, beta: float, gama_f3: float = 1.1, n_pontos: int = 120,
+                 fluencia_ef: float = 0.0):
         from estructo.concreto.secao.materiais import DIAGRAMA_SEGUNDA_ORDEM
         from estructo.concreto.secao.momento_curvatura import SemEquilibrio, curva_momento_curvatura
 
-        seg = replace(secao, concreto=replace(secao.concreto, diagrama=DIAGRAMA_SEGUNDA_ORDEM))
+        seg = replace(secao, concreto=replace(secao.concreto, diagrama=DIAGRAMA_SEGUNDA_ORDEM, fluencia=fluencia_ef))
         self.gama_f3 = gama_f3
+        self.fluencia_ef = fluencia_ef
         self.n = n
         lados = []
         for b in (beta, beta + math.pi):

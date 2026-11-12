@@ -63,3 +63,35 @@ def test_hipotese_conservadora_da_d229_e_recusas():
         excentricidade_fluencia(phi=2.0, eci=ECI, ic=IC, le=LE, ea=0.0075)
     with pytest.raises(ValueError):
         excentricidade_fluencia(phi=-1.0, eci=ECI, ic=IC, le=LE, ea=0.0075, nsg=500.0, msg=10.0)
+
+
+def test_diagrama_alongado_pela_fluencia():
+    # U.7b2. Oráculo por semelhança: sem barras, σf(ε) = σ0(ε/(1 + φef)); o plano (f·ε0, f·k) com f = 1 + φef dá as
+    # mesmas tensões que (ε0, k) no diagrama original, logo o mesmo N e M: Mf(f·k) = M0(k) com o mesmo N.
+    from dataclasses import replace
+
+    from estructo.concreto.secao import Barra, Concreto, SecaoConcreto
+    from estructo.concreto.secao.materiais import DIAGRAMA_ELU, DIAGRAMA_SEGUNDA_ORDEM
+    from estructo.concreto.secao.momento_curvatura import ponto_com_curvatura
+    from estructo.pilares.metodo_geral import LeiSecao, analisar_barra
+
+    c0 = Concreto(30, diagrama=DIAGRAMA_SEGUNDA_ORDEM)
+    cf = replace(c0, fluencia=1.5)
+    assert cf.eps_c2 == pytest.approx(2.5 * c0.eps_c2) and cf.eps_cu == pytest.approx(2.5 * c0.eps_cu)
+    s0 = SecaoConcreto.retangular(c0, 0.20, 0.50)
+    sf = SecaoConcreto.retangular(cf, 0.20, 0.50)
+    for k in (0.002, 0.005):
+        p0 = ponto_com_curvatura(s0, 800.0, math.pi / 2, k)
+        pf = ponto_com_curvatura(sf, 800.0, math.pi / 2, 2.5 * k)
+        assert pf.momento == pytest.approx(p0.momento, rel=1e-8)
+        assert pf.plano.e0 == pytest.approx(2.5 * p0.plano.e0, rel=1e-8)
+    with pytest.raises(ValueError, match="2ª ordem"):
+        Concreto(30, diagrama=DIAGRAMA_ELU, fluencia=1.0)
+    with pytest.raises(ValueError):
+        Concreto(30, diagrama=DIAGRAMA_SEGUNDA_ORDEM, fluencia=-0.1)
+    # no método geral, o diagrama alongado aumenta o momento de 2ª ordem
+    s = SecaoConcreto.retangular(Concreto(30), 0.20, 0.50,
+                                 [Barra(x, y, 16.0) for x in (-0.06, 0.06) for y in (-0.21, 0.21)])
+    m = [analisar_barra(LeiSecao(s, 220.0, math.pi / 2, fluencia_ef=f), n=220.0, comprimento=12.0, m_base=40.0,
+                        m_topo=40.0).m_max for f in (0.0, 0.5)]
+    assert m[1] > m[0]

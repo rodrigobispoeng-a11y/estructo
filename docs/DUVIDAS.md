@@ -215,6 +215,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   abaixo do real com γg < 1,4 e pouca carga variável (Q = 0: Nd/1,4 = 0,93·G < G) e quando a excentricidade quase
   permanente é maior que a de cálculo (momento quase todo permanente e N com grande parcela variável). Proposta:
   exigir a combinação quase permanente sempre que ela existir no modelo; a hipótese só como último recurso.
+- U.7b2 (12/11): alternativa da literatura (EN 1992-1-1, 5.8.6(4)) no método geral: diagrama do concreto alongado
+  por (1 + φef). Na EN, φef = φ·M0Eqp/M0Ed; com a hipótese acima, φef = φ/1,4. Fica a critério do Eng. Rodrigo
+  adotá-la como opção de projeto; o padrão continua o ecc da 15.8.4.
 - Estado: Aberta (hipótese conservadora).
 
 ## D-228 — Seleção de arranjo e uniformização entre lances (aberta, 12/11/2026, U.10)

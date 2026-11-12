@@ -251,6 +251,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
 
+## 12/11/2026 — U.7b2 Fluência no método geral pelo diagrama alongado
+- `Concreto.fluencia` (φef, só no diagrama de 2ª ordem): εc2 e εcu multiplicados por (1 + φef), σ(ε) = σ0(ε/(1 +
+  φef)). Procedimento da literatura (EN 1992-1-1, 5.8.6(4)), não da NBR 6118: alternativa ao ecc da 15.8.4 (D-229).
+  `LeiSecao(fluencia_ef=...)` passa ao método geral; com ele não se soma o ecc.
+- Teste (em `tests/test_pilar_fluencia.py`): semelhança exata em seção sem barras, Mf(f·k) = M0(k) e ε0 escalado;
+  recusas (ELU com fluência, φef negativo); o diagrama alongado aumenta o M do método geral.
+- Comparação (20 × 50, Nd = 220 kN, ℓe = 12 m, M1 = 40 constante, φ = 2, hipótese da D-229): método geral sem
+  fluência 45,45 kN·m; com ecc da 15.8.4 (ecc = 13,9 mm) 49,42; com o diagrama alongado φef = φ/1,4 49,52, e φef = φ
+  50,74. Tolerâncias só com a D-230.
+
 ## 12/11/2026 — U.7b Fluência (15.8.4) e imperfeição local
 - `estructo/pilares/fluencia.py`: `excentricidade_fluencia` (ecc = (Msg/Nsg + ea)(2,718^(φNsg/(Ne − Nsg)) − 1),
   Ne = 10·Eci·Ic/ℓe²; recusa Nsg ≥ Ne), com a hipótese conservadora da D-229 quando falta a combinação quase

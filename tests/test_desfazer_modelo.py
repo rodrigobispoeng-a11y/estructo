@@ -146,3 +146,52 @@ def test_reduzir_as_repeticoes_recomeca_o_historico(janela):
     _replicar(janela, e, 10)
     _replicar(janela, e, 4)
     assert not janela.pilha_desfazer.canUndo() and janela.ha_alteracoes()
+
+
+def _ir(janela, pav):
+    """Troca o pavimento de trabalho como o usuário: pelo seletor da barra superior."""
+    combo = janela.barra_topo.pavimento
+    combo.setCurrentIndex(combo.findData(pav.id))
+    assert janela.pavimento_atual == pav.id
+
+
+def test_j22_desfazer_so_no_pavimento_ativo(janela):
+    """J.22 (pedido de 11/11/2026 22h31): na Cobertura (aqui o Térreo) cria uma viga; no Tipo, um pilar e outra viga.
+    Ctrl+Z no Tipo desfaz a viga e o pilar dele; a viga do Térreo fica até voltar ao Térreo."""
+    e = janela.projeto.edificios[0]
+    terreo, tipo = e.pavimentos
+    _ir(janela, terreo)
+    v_terreo = janela.inserir_viga()
+    _ir(janela, tipo)
+    janela.inserir_pilar()
+    janela.inserir_viga()
+    assert janela.ha_alteracoes() and janela.pilha_desfazer.count() == 2
+    janela.registro.executar("editar.desfazer")
+    assert tipo.vigas == [] and len(e.pilares) == 1 and terreo.vigas == [v_terreo]
+    janela.registro.executar("editar.desfazer")
+    assert e.pilares == [] and terreo.vigas == [v_terreo]
+    assert not janela.desfazer_modelo()                              # nada mais no Tipo
+    _ir(janela, terreo)
+    assert janela.barra_topo.botoes["editar.desfazer"].isEnabled()
+    janela.registro.executar("editar.desfazer")
+    assert terreo.vigas == []
+    janela.registro.executar("editar.refazer")
+    assert terreo.vigas == [v_terreo]
+
+
+def test_j22_recusa_fora_de_ordem_avisa_na_barra(janela):
+    """O pilar criado no Tipo é alterado depois no Térreo: no Tipo, desfazer o pilar recusa e a barra diz onde."""
+    from estructo.modelo import comandos as cm
+    e = janela.projeto.edificios[0]
+    terreo, tipo = e.pavimentos
+    _ir(janela, tipo)
+    p = janela.inserir_pilar()
+    _ir(janela, terreo)
+    assert janela._executar_dominio(cm.alterar(e, p.id, nome="P99"))
+    _ir(janela, tipo)
+    assert not janela.desfazer_modelo()
+    assert len(e.pilares) == 1 and "desfaça lá primeiro" in janela.statusBar().currentMessage()
+    _ir(janela, terreo)
+    assert janela.desfazer_modelo() and e.pilares[0].nome != "P99"
+    _ir(janela, tipo)
+    assert janela.desfazer_modelo() and e.pilares == []

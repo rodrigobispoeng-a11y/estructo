@@ -5,7 +5,8 @@ Regra pedida:
   para baixo, cada linha da esquerda para a direita);
 - vigas: primeiro as horizontais, de cima para baixo e da esquerda para a direita; depois as verticais, da
   esquerda para a direita e de baixo para cima;
-- nunca dois elementos com o mesmo número: os números saem de 1 a N, um por elemento.
+- nunca dois elementos com o mesmo número: os números saem do primeiro número do padrão em diante (1 a N, ou 101 a
+  100 + N, J.26), um por elemento.
 
 Posição de cada elemento = CG em planta: pilar, o centro da seção do primeiro lance (o título do pilar é o mesmo
 em todas as plantas, então o pilar tem um número só); laje, o centroide do contorno (O'Rourke, Computational
@@ -114,14 +115,14 @@ def renumerar(edificio, tipo: str, pavimento_id: str = "", padroes: Iterable[Pad
         escolhidos = set(somente)
         ordem = [i for i in ordem if i in escolhidos]
         ocupados = {e.nome for e in elementos if e.id not in escolhidos}
-        numeros, n = [], 0
+        numeros, n = [], padrao.inicio - 1
         while len(numeros) < len(ordem):
             n += 1
             if padrao.titulo(n) not in ocupados:
                 numeros.append(n)
     entradas = []
     for k, ident in enumerate(ordem):
-        n = numeros[k] if numeros is not None else k + 1
+        n = numeros[k] if numeros is not None else padrao.inicio + k      # J.26: a partir do primeiro número
         novo = padrao.titulo(n)
         if por_id[ident].nome != novo:
             entradas.extend(cm.alterar(edificio, ident, nome=novo).alterados)

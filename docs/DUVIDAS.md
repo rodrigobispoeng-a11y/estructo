@@ -1059,6 +1059,48 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   segundo ponto, o começo do traço sob o texto; a chamada sai da borda do círculo até ele, e o traço vai para o lado
   em que o texto foi. Largar o texto sobre o símbolo tira a chamada.
 
+## D-87 — Salvamento automático incremental (hipóteses adotadas, 12/11/2026 00h10, J.23)
+
+- Versões no estilo do Revit: antes de cada gravação automática o arquivo anterior é copiado para `Obra.0001.estr`,
+  `Obra.0002.estr`... na pasta `Obra_versoes`, ao lado do projeto (número sempre crescente), e só as N mais novas
+  ficam (padrão 5; opções 1, 3, 5, 10, 20). A pasta própria impede a poda de apagar um arquivo do usuário com nome
+  parecido (`Obra.2025.estr`, uma cópia manual `Obra.0001.estr`), achado da revisão. As versões são cópias de
+  segurança, não arquivos de trabalho: para voltar a uma, copie-a para fora da pasta antes de editar.
+- Padrão ligado, a cada 10 min (opções 1, 2, 5, 10, 15, 30, 60 min), em Configurações › Geral.
+- Projeto sem arquivo (nunca salvo) não é gravado sozinho: não há onde gravar sem perguntar. A recuperação de
+  sessão continua cobrindo esse caso.
+- Não grava no meio de um comando (lançamento do ribbon ou comando da planta, como cota e medir); tenta de novo no
+  próximo intervalo. Sem alterações, não grava. Erro de gravação vai à barra de estado, sem caixa a cada intervalo.
+- Ao fechar o modelador com alterações: caixa com Salvar, Fechar sem salvar e Cancelar (o pedido citou salvar ou
+  cancelar; o "Fechar sem salvar" é hipótese, para não obrigar a gravar um teste).
+
+## D-86 — Primeiro número dos títulos e renumerar a seleção (hipóteses adotadas, 11/11/2026 23h20, J.26)
+
+- Pedido (22h42): o padrão de títulos ganha o "Primeiro nº" (1 a 99999; padrão 1). Renumerar e o próximo título
+  seguem a partir dele (101 → V101, V102…; PC526 → PC526, PC527…). Títulos abaixo do início não contam como ocupados no
+  próximo título.
+- Pedido (22h46): Renumerar (pilares, vigas ou lajes) com elementos daquele tipo selecionados mexe só neles (o menor
+  número livre a partir do início, sem repetir os de fora); sem seleção daquele tipo, renumera todos (edifício para
+  pilares, pavimento para vigas e lajes). Leitura adotada: a seleção de outro tipo não impede renumerar o tipo pedido.
+- A numeração por pavimento (V101 no 1º, V201 no 2º) fica pelo próprio padrão: o usuário troca o primeiro número antes
+  de renumerar cada pavimento. Um primeiro número automático por pavimento fica para depois, se pedido.
+
+## D-85 — Desfazer por pavimento (hipóteses adotadas, 11/11/2026 23h00, J.22)
+
+- Pedido (22h31): Desfazer só desfaz as ações feitas no pavimento ativo. Cada ação do modelo entra na pilha do
+  pavimento de trabalho em que foi feita (edifício + pavimento); trocar o pavimento troca a pilha e os botões.
+- Ações sem pavimento próprio (corte do edifício, propriedades de um pilar que atravessa várias plantas) ficam com o
+  pavimento que estava ativo quando foram feitas.
+- Fora de ordem (outro pavimento fez ações depois), a ação só é desfeita (ou refeita) se os elementos dela estão
+  exatamente como ela os deixou e se voltar não cria erro novo na validação; senão, recusa e a barra de status diz
+  por quê ("desfaça lá primeiro"). Hipótese conservadora: nunca restaura um estado velho por cima de uma mudança feita
+  em outro pavimento (ex.: pilar comum às plantas alterado no Tipo e depois na Cobertura).
+- Ação nova num pavimento descarta só o refazer daquele pavimento. Por isso o refazer, depois de qualquer ação nova
+  (em qualquer pavimento), também passa pela conferência de estado e pela validação.
+- Ação feita sem pavimento de trabalho (nenhuma planta no seletor) fica numa pilha do edifício, que só volta com o
+  seletor vazio; caso raro, registrado.
+- As configurações (seções, materiais, critérios, dados do edifício) continuam fora do Desfazer (MOD-21).
+
 ## D-84 — Medir no 3D com captura (hipóteses adotadas, 11/11/2026 22h45, J.21)
 
 - Pedido (22h28): priorizar medidas ortogonais. Regra adotada para a distância:

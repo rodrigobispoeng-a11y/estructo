@@ -6,6 +6,36 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — J.23, salvamento automático incremental
+
+- `estructo_ui/versoes.py`: `guardar_versao` copia o arquivo para `Obra_versoes/Obra.NNNN.estr` e apaga as versões
+  além das N mais novas (só dentro dessa pasta, para não alcançar arquivo do usuário). Preferências `salvamento_automatico`, `intervalo_salvamento`, `versoes_salvamento` na aba Geral das
+  Configurações. Temporizador na janela chama `salvar_automatico()` (pula sem arquivo, sem alterações, desligado ou
+  com comando em curso). Fechar o modelador com alterações pergunta Salvar / Fechar sem salvar / Cancelar (D-87).
+- Testes: `tests/test_salvamento_automatico.py` (inclui arquivos do usuário com nome parecido, comando da planta e erro
+  de gravação sem caixa). Captura `docs/capturas/J23-salvamento-automatico.png`.
+- De passagem: em Configurações, marcar "Fundo escuro nas vistas" agora atualiza o aviso de alteração.
+
+## 11/11/2026 — J.26, primeiro número dos títulos e renumerar a seleção
+
+- `PadraoTitulo.inicio` (validação 1 a 99999); `proximo_titulo` e `numeracao.renumerar` começam nele; janela de
+  padrões com a coluna "Primeiro nº" e o exemplo a partir dele; Renumerar do menu usa só os selecionados do tipo
+  quando há seleção (D-86).
+- Testes: `tests/test_numeracao_inicio.py` (próximo título, renumerar a partir de 526 e de 101 com seleção, validação,
+  janela, gravação e o botão com e sem seleção). Captura `docs/capturas/J26-primeiro-numero.png`.
+
+## 11/11/2026 — J.22, desfazer por pavimento
+
+- `Historico` com chave por ação (o pavimento): `desfazer(chave)`/`refazer(chave)` pegam a última ação da chave;
+  fora de ordem, conferem o estado dos elementos (cópia antes/depois de cada ação, sem a revisão) e a validação, com
+  rollback; `motivo_para_nao_mover` simula sem mudar nada (D-85).
+- Janela: `QUndoGroup` com uma pilha por (edifício, pavimento); `pilha_desfazer` é a do pavimento de trabalho;
+  Desfazer/Refazer confere antes e avisa na barra se recusar; salvar, limpar e "alterado" olham todas as pilhas.
+- Testes: `tests/test_desfazer_por_pavimento.py` (a sequência do pedido, refazer por pavimento, recusa por elemento
+  alterado depois e por erro novo) e dois testes de tela em `tests/test_desfazer_modelo.py`. O teste dos tipos de
+  corte (`test_vista_planta`) passou a desfazer o corte do edifício no pavimento em que foi feito (regra nova).
+- Pedidos anotados: J.26 (primeiro número nos títulos; renumerar só a seleção).
+
 ## 11/11/2026 — J.21, medir no 3D com captura
 
 - `medicao3d.segundo_ponto_distancia` (vértice → vértice livre; vértice → face, pé da perpendicular; face → face, ao

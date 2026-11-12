@@ -1495,16 +1495,42 @@ def _erros(projeto) -> Counter:
     return contagem
 
 
+def _estado(edificio, ident: str):
+    """J.22: o estado de um elemento para conferir se uma ação ainda vale fora de ordem: None se não existe; senão uma
+    cópia dos campos sem a revisão (contagem, não conteúdo)."""
+    try:
+        obj = localizar(edificio, ident)[3]
+    except ComandoRecusado:
+        return None
+    return {f.name: copy.deepcopy(getattr(obj, f.name)) for f in fields(obj) if f.name != "revisao"}
+
+
+def _ids_da(dif: Diferenca) -> list[str]:
+    return [e.id for e in (*dif.criados, *dif.alterados, *dif.apagados)]
+
+
 class Historico:
     """Executa diferenças com validação e rollback e guarda as pilhas de desfazer e refazer.
     Um histórico por projeto; o edifício de cada diferença é achado pelo ID na hora de aplicar
-    (a janela do edifício pode trocar o objeto inteiro sem quebrar o desfazer)."""
+    (a janela do edifício pode trocar o objeto inteiro sem quebrar o desfazer).
+
+    J.22 (pedido de 11/11/2026 22h31): cada ação guarda uma chave (o pavimento em que foi feita) e desfazer/refazer
+    podem pedir a última ação de uma chave, mesmo que outras chaves tenham ações depois dela. Fora de ordem, a ação só
+    volta se os elementos dela estão exatamente como ela os deixou (ninguém mexeu neles depois) e se voltar não cria
+    erro novo na validação (ex.: pilar que uma viga de outro pavimento usa como apoio); senão, recusa com o motivo
+    (hipótese conservadora, D-85). Sem chave, tudo como antes: a última ação, em ordem."""
 
     def __init__(self, projeto) -> None:
         self.projeto = projeto
         self.desfazer_pilha: list[Diferenca] = []
         self.refazer_pilha: list[Diferenca] = []
+        self.chaves_desfazer: list = []        # J.22: chave de cada ação, paralela às pilhas
+        self.chaves_refazer: list = []
+        self._estados: dict[int, tuple[dict, dict]] = {}   # id(dif) → (estado antes, estado depois) por elemento
         self.invalidacoes: list = []          # H.4b: uma por comando confirmado, desfeito ou refeito
+        self._simulando = False
+        self._mudancas = 0                    # J.22: toda mudança do modelo (executar, desfazer, refazer)
+        self._desfeito_em: dict[int, int] = {}   # id(dif) → `_mudancas` quando foi desfeita
 
     def _edificio(self, dif: Diferenca):
         e = next((x for x in self.projeto.edificios if x.id == dif.edificio_id), None)
@@ -1512,7 +1538,7 @@ class Historico:
             raise ComandoRecusado(f"edifício {dif.edificio_id or 'vazio'} não existe")
         return e
 
-    def executar(self, dif: Diferenca) -> Diferenca:
+    def executar(self, dif: Diferenca, chave=None) -> Diferenca:
         """Atômico: qualquer falha (recusa da validação, diferença obsoleta, dado que quebra a
         validação) devolve o edifício exatamente como estava, com os mesmos objetos, e sobe como
         `ComandoRecusado`. Limitação conhecida: a recusa compara a contagem das mensagens de erro;
@@ -1523,6 +1549,7 @@ class Historico:
         for e in (*dif.alterados, *dif.apagados):      # diferença obsoleta: recusa antes de mexer
             localizar(edificio, e.id)
         instantaneo = _instantaneo(edificio)
+        estado_antes = {i: _estado(edificio, i) for i in _ids_da(dif)}
         try:
             antes = _erros(self.projeto)
             aplicar(edificio, dif)
@@ -1537,13 +1564,29 @@ class Historico:
             _restaurar(edificio, instantaneo)
             raise ComandoRecusado("; ".join(novos), novos)
         self.desfazer_pilha.append(dif)
-        self.refazer_pilha.clear()
+        self.chaves_desfazer.append(chave)
+        self._mudancas += 1
+        if chave is None:
+            for d in self.refazer_pilha:
+                self._estados.pop(id(d), None)
+            self.refazer_pilha.clear()
+            self.chaves_refazer.clear()
+        else:                                           # J.22: a ação nova descarta o refazer da mesma chave
+            manter = [k for k, c in enumerate(self.chaves_refazer) if c != chave]
+            for k, d in enumerate(self.refazer_pilha):
+                if k not in manter:
+                    self._estados.pop(id(d), None)
+            self.refazer_pilha = [self.refazer_pilha[k] for k in manter]
+            self.chaves_refazer = [self.chaves_refazer[k] for k in manter]
         from estructo.modelo.revisoes import marcar_revisao
         marcar_revisao(edificio, dif, self.projeto.registrar_alteracao())   # H.4
+        self._estados[id(dif)] = (estado_antes, {i: _estado(edificio, i) for i in _ids_da(dif)})
         self._invalidar(dif)
         return dif
 
     def _invalidar(self, dif: Diferenca) -> None:
+        if self._simulando:
+            return
         from estructo.modelo.invalidacao import invalidar
         self.invalidacoes.append(invalidar(self.projeto, dif))
 
@@ -1555,27 +1598,84 @@ class Historico:
     def pode_refazer(self) -> bool:
         return bool(self.refazer_pilha)
 
-    def desfazer(self) -> Diferenca:
-        if not self.desfazer_pilha:
-            raise ComandoRecusado("nada para desfazer")
-        edificio = self._edificio(self.desfazer_pilha[-1])    # antes do pop: falha não perde a diferença
-        dif = self.desfazer_pilha.pop()
-        reverter(edificio, dif)
-        self.refazer_pilha.append(dif)
-        self.projeto.registrar_alteracao()
-        self._invalidar(dif)
-        return dif.inversa()
+    @staticmethod
+    def _indice(chaves: list, chave) -> int:
+        if chave is None:
+            return len(chaves) - 1
+        return next((k for k in range(len(chaves) - 1, -1, -1) if chaves[k] == chave), -1)
 
-    def refazer(self) -> Diferenca:
-        if not self.refazer_pilha:
-            raise ComandoRecusado("nada para refazer")
-        edificio = self._edificio(self.refazer_pilha[-1])
-        dif = self.refazer_pilha.pop()
-        aplicar(edificio, dif)
-        self.desfazer_pilha.append(dif)
-        self.projeto.registrar_alteracao()
+    def _mover(self, origem: list, chaves_origem: list, destino: list, chaves_destino: list, chave,
+               desfazendo: bool) -> Diferenca:
+        """Tira a última ação da chave de uma pilha, aplica (ou reverte) e põe na outra, com as conferências do J.22."""
+        k = self._indice(chaves_origem, chave)
+        if k < 0:
+            raise ComandoRecusado("nada para desfazer" if desfazendo else "nada para refazer")
+        dif = origem[k]
+        edificio = self._edificio(dif)      # antes do pop: falha não perde a diferença
+        # Desfazer: o topo da pilha é sempre a última ação aplicada. Refazer: o topo só é "em ordem" se o modelo não
+        # mudou (executar, desfazer ou refazer, em qualquer pavimento) desde que ele foi desfeito (revisão do J.22)
+        fora_de_ordem = k != len(origem) - 1 or (
+            not desfazendo and self._mudancas != self._desfeito_em.get(id(dif), -1))
+        if fora_de_ordem:
+            antes_dif, depois_dif = self._estados.get(id(dif), ({}, {}))
+            esperado = depois_dif if desfazendo else antes_dif
+            if any(_estado(edificio, i) != v for i, v in esperado.items()):
+                raise ComandoRecusado(f"“{dif.descricao}” mexe em elementos alterados depois em outro pavimento; "
+                                      "desfaça lá primeiro")
+            instantaneo = _instantaneo(edificio)
+            erros_antes = _erros(self.projeto)
+            try:
+                reverter(edificio, dif) if desfazendo else aplicar(edificio, dif)
+                erros_depois = _erros(self.projeto)
+            except Exception as erro:  # noqa: BLE001 (rollback de qualquer falha)
+                _restaurar(edificio, instantaneo)
+                raise ComandoRecusado(f"“{dif.descricao}” não volta ({type(erro).__name__}: {erro})") from erro
+            novos = sorted(erros_depois.mensagens[x] for x in (erros_depois - erros_antes).elements())
+            if novos:
+                _restaurar(edificio, instantaneo)
+                raise ComandoRecusado(f"“{dif.descricao}” não volta sem erro: " + "; ".join(novos), novos)
+        else:
+            reverter(edificio, dif) if desfazendo else aplicar(edificio, dif)
+        del origem[k]
+        self._mudancas += 1                 # refazer em ordem só se nada mudou desde que a ação foi desfeita
+        if desfazendo:
+            self._desfeito_em[id(dif)] = self._mudancas
+        c = chaves_origem.pop(k)
+        destino.append(dif)
+        chaves_destino.append(c)
+        if not self._simulando:
+            self.projeto.registrar_alteracao()
         self._invalidar(dif)
-        return dif
+        return dif.inversa() if desfazendo else dif
+
+    def desfazer(self, chave=None) -> Diferenca:
+        return self._mover(self.desfazer_pilha, self.chaves_desfazer, self.refazer_pilha, self.chaves_refazer,
+                           chave, True)
+
+    def refazer(self, chave=None) -> Diferenca:
+        return self._mover(self.refazer_pilha, self.chaves_refazer, self.desfazer_pilha, self.chaves_desfazer,
+                           chave, False)
+
+    def motivo_para_nao_mover(self, chave, quantos: int = 1, desfazendo: bool = True) -> str:
+        """J.22: por que desfazer (ou refazer) as `quantos` últimas ações da chave seria recusado ("" se pode), sem
+        mudar nada: simula e volta o modelo e as pilhas como estavam."""
+        pilhas = (list(self.desfazer_pilha), list(self.chaves_desfazer), list(self.refazer_pilha),
+                  list(self.chaves_refazer))
+        desfeito_em, mudancas = dict(self._desfeito_em), self._mudancas
+        instantaneos = [(e, _instantaneo(e)) for e in self.projeto.edificios]
+        self._simulando = True
+        try:
+            for _ in range(quantos):
+                self.desfazer(chave) if desfazendo else self.refazer(chave)
+            return ""
+        except ComandoRecusado as recusa:
+            return str(recusa)
+        finally:
+            self._simulando = False
+            for e, inst in instantaneos:
+                _restaurar(e, inst)
+            self.desfazer_pilha, self.chaves_desfazer, self.refazer_pilha, self.chaves_refazer = pilhas
+            self._desfeito_em, self._mudancas = desfeito_em, mudancas
 
 
 def _containers(edificio) -> list[list]:

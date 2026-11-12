@@ -84,10 +84,11 @@ class ComandoDominio(QUndoCommand):
     `ComandoRecusado` sobe e nada entra na pilha). O primeiro `redo` do push não refaz nada;
     os seguintes e os `undo` andam junto com as pilhas do `Historico`."""
 
-    def __init__(self, historico, diferenca, ao_aplicar=None) -> None:
+    def __init__(self, historico, diferenca, ao_aplicar=None, chave=None) -> None:
         super().__init__(diferenca.descricao)
         self.historico = historico
-        self.diferenca = historico.executar(diferenca)
+        self.chave = chave                  # J.22: o pavimento em que a ação foi feita (a pilha dele)
+        self.diferenca = historico.executar(diferenca, chave)
         self._primeiro = True
         self.ao_aplicar = ao_aplicar        # I.3: as vistas 3D recebem a diferença (executar, desfazer, refazer)
         self._avisar()
@@ -100,12 +101,19 @@ class ComandoDominio(QUndoCommand):
         if self._primeiro:
             self._primeiro = False
             return
-        self.historico.refazer()
+        self.historico.refazer(self.chave)
         self._avisar()
 
     def undo(self) -> None:
-        self.historico.desfazer()
+        self.historico.desfazer(self.chave)
         self._avisar()
+
+
+def comandos_de_dominio(comando) -> int:
+    """J.22: quantos `ComandoDominio` há no comando (ou na macro, com os filhos)."""
+    if isinstance(comando, ComandoDominio):
+        return 1
+    return sum(comandos_de_dominio(comando.child(k)) for k in range(comando.childCount()))
 
 
 class Avisar(QUndoCommand):

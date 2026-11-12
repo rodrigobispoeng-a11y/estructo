@@ -1,6 +1,6 @@
 """M.2b (ADR-0008, 2 e 3): a borda Qt do servidor MCP.
 
-- `Despachante`: passa uma função do thread do servidor para o thread da interface (sinal enfileirado e
+- `Despachante`: passa uma função do thread do servidor para o thread da interface (fila atendida por um `QTimer` e
   `threading.Event`, com espera máxima e cancelamento) e espera o resultado; o modelo e o `Historico` continuam num
   thread só.
 - `SessaoIA`: liga e desliga o servidor HTTP local (127.0.0.1, token), guarda a `Sessao` do domínio com o executor da
@@ -10,9 +10,10 @@
 """
 from __future__ import annotations
 
+import queue
 import threading
 
-from PySide6.QtCore import QObject, Qt, Signal, Slot
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton,
                                QRadioButton, QToolButton, QVBoxLayout, QWidget)
 
@@ -25,11 +26,13 @@ CLIENTE_HTTP = "cliente MCP local"
 class Despachante(QObject):
     """`despachante(funcao)`: roda no thread deste objeto (o da interface) e devolve o resultado ou relança o erro.
 
-    Do thread do servidor, o pedido vai por sinal enfileirado e o servidor espera até `espera` segundos; se a
+    Do thread do servidor, o pedido entra numa fila (`queue.Queue`) que um `QTimer` do thread da interface esvazia a
+    cada `INTERVALO_MS` enquanto o servidor está ligado (`iniciar`/`fechar`), sem sinal emitido de um thread que o Qt
+    não conhece; o servidor espera até `espera` segundos; se a
     interface não responder nesse tempo (ex.: ela está desligando o servidor e esperando o thread dele), o pedido é
     cancelado antes de rodar e volta como recusa, sem mexer no modelo e sem travar os dois threads."""
 
-    _pedido = Signal(object)
+    INTERVALO_MS = 5
 
     def __init__(self, parent=None, espera: float = 60.0) -> None:
         super().__init__(parent)
@@ -38,9 +41,24 @@ class Despachante(QObject):
         self.fechado = False          # servidor desligando: pedidos pendentes não rodam mais
         self._caixas: dict[int, dict] = {}
         self._trava = threading.Lock()
-        self._pedido.connect(self._rodar, Qt.ConnectionType.QueuedConnection)
+        self._fila: queue.Queue = queue.Queue()
+        self._relogio = QTimer(self)
+        self._relogio.setInterval(self.INTERVALO_MS)
+        self._relogio.timeout.connect(self._esvaziar)
 
-    @Slot(object)
+    def iniciar(self) -> None:
+        """Servidor ligando: a interface passa a atender a fila."""
+        self.fechado = False
+        self._relogio.start()
+
+    def _esvaziar(self) -> None:
+        while True:
+            try:
+                caixa = self._fila.get_nowait()
+            except queue.Empty:
+                return
+            self._rodar(caixa)
+
     def _rodar(self, caixa) -> None:
         with caixa["trava"]:
             if caixa["cancelado"] or self.fechado:
@@ -74,6 +92,7 @@ class Despachante(QObject):
         """Antes de parar o servidor: o que ainda não começou é cancelado na hora (o thread do servidor sai da espera
         e a interface não fica esperando por ele)."""
         self.fechado = True
+        self._relogio.stop()
         with self._trava:
             caixas = list(self._caixas.values())
         for caixa in caixas:
@@ -83,7 +102,7 @@ class Despachante(QObject):
                     caixa["pronto"].set()
 
     def _esperar(self, caixa):
-        self._pedido.emit(caixa)
+        self._fila.put(caixa)
         if not caixa["pronto"].wait(self.espera):
             with caixa["trava"]:
                 if not caixa["rodando"]:
@@ -148,7 +167,7 @@ class SessaoIA(QObject):
         if self.ligada:
             return self.http.url
         self._sessao_do_projeto()
-        self.despachar.fechado = False
+        self.despachar.iniciar()
         procuracao = _SessaoAtual(self)
         self.http = ServidorHTTPLocal(criar_servidor(procuracao, despachar=self._no_projeto))
         self.http.iniciar()

@@ -68,6 +68,7 @@ def ligado(qtbot):
 def test_despachante_roda_no_thread_da_interface(qtbot):
     from estructo_ui.mcp_sessao import Despachante
     d = Despachante()
+    d.iniciar()
     visto = {}
 
     def worker():
@@ -84,6 +85,7 @@ def test_despachante_roda_no_thread_da_interface(qtbot):
     # interface ocupada: o pedido é cancelado antes de rodar e volta como recusa
     from estructo.modelo.comandos import ComandoRecusado
     lento = Despachante(espera=0.05)
+    lento.iniciar()
     rodou, recusa = [], {}
 
     def pedir():

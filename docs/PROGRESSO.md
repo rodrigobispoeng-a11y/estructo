@@ -23,6 +23,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Revisor: reprovado na 1.ª rodada (desligar com pedido na fila travava a tela 10 s). Corrigido: o despachante cancela
   na hora o que ainda não começou; pedido com diálogo modal aberto é recusado; o arquivo de conexão só é apagado por
   quem o gravou; troca de projeto descarta as propostas. Testes novos para isso e para Host/Origin de fora (421/403).
+- A passagem ao thread da interface passou de sinal enfileirado para uma fila atendida por um `QTimer` (5 ms) enquanto
+  o servidor está ligado: o teste do despachante falhava de vez em quando na suíte paralela (o pedido emitido de um
+  thread de fora não chegava). Depois disso, três suítes completas seguidas verdes.
 - Pendências: M.2b2 (prévia fantasma e realce; Arquivo › Opções › IA) e M.2c.
 
 ## 12/11/2026 — M.2a, servidor MCP sem tela (ADR-0008)

@@ -77,8 +77,12 @@ def _entidades(espaco):
 
 
 def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
-             unidade: str | None = None) -> tuple[dt.DetalheTipico, Relatorio]:
-    """`origem`: caminho do DXF ou documento do ezdxf. `unidade` manda sobre a do arquivo; sem nenhuma das duas, cm."""
+             unidade: str | None = None, entidades=None,
+             no_canto: bool = True) -> tuple[dt.DetalheTipico, Relatorio]:
+    """`origem`: caminho do DXF ou documento do ezdxf. `unidade` manda sobre a do arquivo; sem nenhuma das duas, cm.
+    P.5b (reabrir o DXF do editor): `entidades` troca o espaço do modelo por essas (uma camada, por exemplo) e
+    `no_canto=False` mantém as coordenadas do arquivo (só convertidas para m), sem levar o canto para a origem; sem
+    nada para importar, devolve o detalhe vazio em vez de recusar."""
     import ezdxf
     from estructo.modelo.elementos import DesenhoPlanta
     doc = origem if hasattr(origem, "modelspace") else ezdxf.readfile(str(Path(origem)))
@@ -130,7 +134,7 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
         brutos.append(("prim", dt.Primitiva("Arco", [c], raio=r, inicio=inicio, varredura=varr)))
         rel.importados["arco"] += 1
 
-    for e in _entidades(doc.modelspace()):
+    for e in _entidades(doc.modelspace() if entidades is None else list(entidades)):
         t = e.dxftype()
         if t == "LINE":
             a, b = e.dxf.start, e.dxf.end
@@ -267,9 +271,9 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
             for x, y in obj.pontos:
                 xs.append(x)
                 ys.append(y)
-    if not xs:
+    if not xs and no_canto:
         raise ValueError("o DXF não tem nada que entre num detalhe (" + rel.resumo() + ")")
-    x0, y0 = min(xs), min(ys)
+    x0, y0 = (min(xs), min(ys)) if no_canto else (0.0, 0.0)
 
     def m(p):
         return ((p[0] - x0) * u, (p[1] - y0) * u)
@@ -283,6 +287,8 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
             anots.append(obj)
     detalhe = dt.DetalheTipico(nome=nome, categoria=categoria, escala=escala, primitivas=prims, anotacoes=anots,
                                descricao=f"Importado do DXF ({rel.unidade})")
+    if not no_canto and not (prims or anots):
+        return detalhe, rel                              # P.5b: camada sem nada que entre; o relatório conta o resto
     erros = dt.validar_detalhe(detalhe)
     if erros:
         raise ValueError("; ".join(erros))

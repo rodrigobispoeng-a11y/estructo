@@ -473,8 +473,12 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
 - [ ] P.4 [validação] Ferros em 3D e interferências (G03A): barra 3D com diâmetro envolvente e raio de dobra, seleção
   2D e 3D ligada, colisão C1 a C5 (PLANEJAMENTO 12), nó viga–pilar, engarrafamento proposto em pilares e vigas,
   resolução assistida; CT-20 a CT-23 com colisões plantadas e versão limpa
-- [ ] P.5 DXF: exportação por níveis (F.5) com a identidade do ferro em XDATA e reabertura com os ferros; DXF de fora
+- [x] P.5 DXF: exportação por níveis (F.5) com a identidade do ferro em XDATA e reabertura com os ferros; DXF de fora
   como desenho simples
+  - [x] P.5a Exportar o documento por níveis (camada pela tabela de conversão ou N<nível>, cor = número), em cm, textos
+    do ferro em Romans, identidade de cada objeto em XDATA e cabeçalho em XRECORD; botão no editor (D-148)
+  - [x] P.5b Reabrir: objetos do Estructo pelo XDATA, o resto como desenho simples num nível por camada; a janela
+    Detalhes típicos reabre o DXF do editor com os ferros
 - [ ] P.6 Aplicações da família e por elemento, cada uma com o DXF do app como referência (dados sintéticos,
   tolerância aprovada antes): P.6a sapata e viga alavanca (SapataCalc), P.6b estaca e bloco (FundaCalc), P.6c muro
   de arrimo e cortina (MuroCalc), P.6d punção (CalcPunc), P.6e viga e protensão (VigaCalc), P.6f pilar (referência

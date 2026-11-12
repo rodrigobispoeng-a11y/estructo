@@ -1461,6 +1461,19 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Nomes: cada sólido recebe o próximo VOLn livre da planta (o nome da parte não vira nome do sólido, para não repetir
   nome na planta).
 
+
+## D-105 — Biblioteca de objetos paramétricos (hipóteses adotadas, 12/11/2026, N.4b)
+
+- Formato próprio `*.estructo-parametricos.json` (categorias e itens com a definição do N.4a), gravação atômica, no
+  molde da biblioteca de detalhes típicos (J.20). Fica na pasta de bibliotecas das Preferências.
+- O projeto não depende da biblioteca para abrir: inserir cria sólidos comuns (N.4a). Por isso, nesta etapa, a
+  "biblioteca do projeto" é um arquivo de biblioteca como o do escritório, escolhido pelo usuário.
+- Pergunta ao Eng. Rodrigo: quer também uma biblioteca guardada dentro do arquivo do projeto (viaja junto com o .estr)?
+  Exige um comando de domínio no nível do projeto (hoje os comandos são por edifício) e fica para depois da resposta.
+- Nome repetido ao adicionar ou importar ganha sufixo " (2)", " (3)"…; definição que não monta com os valores padrão é
+  recusada ao gravar. Quatro exemplos de fábrica: mesa, reservatório cilíndrico com tampa cônica, pilar metálico I com
+  placa de base e guarda-corpo.
+
 ## D-84 — Medir no 3D com captura (hipóteses adotadas, 11/11/2026 22h45, J.21)
 
 - Pedido (22h28): priorizar medidas ortogonais. Regra adotada para a distância:

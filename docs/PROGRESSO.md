@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.3d1, malha sobre a face do pilar e testes dos tocos G12
+
+- `grelha.apoio_no_pilar` e `unir_nos_nos_apoios_g11`: o cruzamento da malha sobre a face do pilar, onde outra linha
+  chega à face, usa o nó do apoio G11 (corrige o achado K6-NOS-SOBREPOSTOS do K.6). Canto de pilar e toco G12 de
+  pilar com viga não mudam. D-91.
+- Testes: `test_checagem_analitica.py::test_grelha_com_malha_sobre_a_face_do_pilar_usa_o_apoio_g11` (nó único,
+  3 barras, vínculo do P2), `test_grelha_pavimento.py::test_toco_g12_em_viga_inclinada` ((b/2)/sen 45°) e
+  `::test_toco_g12_termina_no_no_da_mola_g7`, `::test_malha_na_face_de_pilar_com_viga_nao_cria_g11` e
+  `::test_canto_de_pilar_sem_linha_chegando_nao_ganha_g11`. Oráculos à mão.
+- Revisão independente: reprovada na 1ª rodada (o cruzamento virava G11 em qualquer ponto da face, até em pilar com
+  viga e nos cantos); trocado pela união só onde já há apoio G11.
+
 ## 12/11/2026 — K.6, checagem do modelo analítico sem solver
 
 - `estructo/analitico/checagem.py`: `checar(snapshot)` e `anexar(snapshot, omitir)`. Referências quebradas, nó solto,

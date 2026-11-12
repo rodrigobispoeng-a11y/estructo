@@ -8,6 +8,20 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-91 — Malha da laje sobre a face do pilar e tocos G12 (hipóteses adotadas, 12/11/2026, K.3d1)
+
+- Data: 12/11/2026. Item: K.3d1. Código: `grelha.apoio_no_pilar` e `linha_de_laje`.
+- Linha da malha que corre sobre a face de um pilar dentro da laje: quando outra linha da mesma laje chega à face
+  naquele ponto (apoio G11), o nó comum da laje ali passa a ser o próprio nó do apoio (`unir_nos_nos_apoios_g11`).
+  Antes ficavam dois nós no mesmo ponto sem ligação (achado do K.6). Só esse caso: o canto do pilar por onde as
+  linhas só passam (nenhuma chega à face) não vira apoio, e o nó da face no toco G12 de pilar com viga continua nó
+  comum (a ponta já apoia na viga, mola G7). A barra que muda de nó ganha o ID refeito pelos nós novos.
+- Viga inclinada: o toco G12 vai da face ao eixo ao longo da linha da malha, com comprimento (b/2)/sen θ (fixado em
+  teste com a viga a 45°).
+- Linha que chega à viga dentro de um pilar: o toco termina no nó G7 da viga naquele pilar. Se o pilar é mais largo
+  que a viga, a linha para antes, na face do pilar (apoio G11), sem toco. A conferir no CT-C4 se o TQS faz o mesmo.
+- Estado: aberta para conferência no CT-C4.
+
 ## D-90 — Checagem do modelo analítico sem solver (hipóteses adotadas, 12/11/2026, K.6)
 
 - Data: 12/11/2026. Item: K.6. Código: `estructo/analitico/checagem.py`.
@@ -23,7 +37,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   porque na grelha com G7 cada viga tem nó e vínculo próprios no pilar (D-52). Achado da revisão: quando uma linha
   da malha corre sobre a face de um pilar dentro da laje, a barra que chega à face termina no nó de apoio G11 e a
   barra que passa ao longo da face tem nó próprio no mesmo ponto, sem ligação; o aviso aparece e fica até a pendência
-  "malha sobre a face do pilar" do K.3d.
+  "malha sobre a face do pilar" do K.3d (corrigido no K.3d1, D-91).
 - Apoio só pelas barras: o diafragma liga os grupos (não são desconexos), mas não leva apoio, porque prende só o
   plano (UX, UY, RZ), não o UZ nem a flexão vertical. Grupo ligado ao resto só pelo diafragma e sem vínculo é erro.
 - O elo rígido pode ter comprimento nulo (só une os nós); barra deformável com trecho entre offsets ≤ 1e-6 m ou com

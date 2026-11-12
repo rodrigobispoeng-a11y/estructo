@@ -307,8 +307,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   renumeração e o próximo título seguem a sequência a partir do primeiro número definido; com elementos selecionados,
   Renumerar mexe só neles, senão no pavimento ou no modelo (22h46)
 - [ ] K.2e4 Mecanismo por rótulas (seção 10, com o solver, G04)
-- [ ] K.3d Demais pendências da grelha (declaradas como aviso no snapshot): engaste parcial das vigas (G10), plastificação no pilar dentro da laje (G13) junto com as barras rígidas dentro do pilar (G14), lajes nervuradas e treliçadas (faltam os campos de nervura na laje), laje com rebaixo fora do plano, folga fixa de 2 cm entre a laje e a face da viga, testes do toco G12 em viga inclinada e no nó da mola G7, malha sobre a face do pilar dentro da laje (nó da
-  barra que passa ao longo da face sem ligação com o apoio G11, aviso K6-NOS-SOBREPOSTOS, D-90), transferência grelha → pórtico (ANA-02, com as cargas do K.4)
+- [x] K.3d1 Malha da laje sobre a face do pilar dentro da laje (o cruzamento usa o nó do apoio G11; achado do K.6) e
+  testes do toco G12 em viga inclinada e no nó da mola G7 (D-91)
+- [ ] K.3d Demais pendências da grelha (declaradas como aviso no snapshot): engaste parcial das vigas (G10), plastificação no pilar dentro da laje (G13) junto com as barras rígidas dentro do pilar (G14), lajes nervuradas e treliçadas (faltam os campos de nervura na laje), laje com rebaixo fora do plano, folga fixa de 2 cm entre a laje e a face da viga, transferência grelha → pórtico (ANA-02, com as cargas do K.4; depende das reações da grelha, logo do solver G04)
 - [ ] K.5 Vista analítica no 3D: sólido desligado, barras, nós, vínculos, eixos locais e cargas, com o aviso "não comparado com o TQS" até o K.7
 - [x] K.6 Checagem sem solver: nós soltos, barras sem ligação, grupos desconexos, vínculos redundantes; também
   referências quebradas, barra curta, nós sobrepostos, nó rotulado em todas as barras e diafragma contraditório (D-90)

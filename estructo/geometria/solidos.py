@@ -458,6 +458,39 @@ def solidos_do_bloco(edificio, bloco, pavimento_id: str) -> list[Prisma]:
     return saida
 
 
+COMPRIMENTO_ESTACA_VISTA = 1.0     # m: estaca sem comprimento informado aparece com este toco, só na vista
+
+
+def solidos_do_bloco(edificio, bloco, pavimento_id: str) -> list[Prisma]:
+    """Q.2b: o bloco (prisma do contorno, do topo na cota da planta − desnível até o fundo, altura h) e as estacas
+    verticais (cilindro de mesma área, D-81, da cabeça no fundo + embutimento para baixo, pelo comprimento ou por um
+    toco de 1 m só para a vista). Estaca inclinada ainda não é desenhada (prisma reto só vertical)."""
+    from estructo.modelo import blocos as bl
+    from estructo.modelo import pavimento_tipo as pt
+    saida: list[Prisma] = []
+    for inst in _instancias(edificio, pavimento_id):
+        r = pt.ler(bloco, pavimento_id, inst.indice)
+        try:
+            topo = bl.cota_do_topo(r, inst.cota)
+            fundo = topo - float(r.altura)
+            contorno = _anti_horario(bl.contorno_na_planta(r))
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        base = f"{bloco.id}:{pavimento_id}:{inst.indice}"
+        saida.append(Prisma(base, bloco.id, "Bloco", pavimento_id, inst.indice, contorno, (), fundo, topo))
+        for estaca, (x, y) in bl.estacas_na_planta(r):
+            try:
+                if float(estaca.inclinacao) != 0.0 or not float(estaca.diametro) > 0:
+                    continue
+                cabeca = fundo + float(r.embutimento)
+                comp = float(estaca.comprimento) if estaca.comprimento else COMPRIMENTO_ESTACA_VISTA
+            except (TypeError, ValueError):
+                continue
+            saida.append(Prisma(f"{base}:{estaca.id}", bloco.id, "Estaca", pavimento_id, inst.indice,
+                                circulo_pilar(x, y, float(estaca.diametro)), (), cabeca - comp, cabeca))
+    return saida
+
+
 def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
     """Prismas de um elemento pelo ID (abertura: os da laje que a hospeda)."""
     for pilar in edificio.pilares:

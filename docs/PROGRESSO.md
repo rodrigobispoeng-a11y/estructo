@@ -19,6 +19,31 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Testes: `tests/test_detalhes_tipicos.py`, `tests/test_importar_dxf_detalhe.py`, `tests/test_detalhes_tipicos_tela.py`.
   Capturas `docs/capturas/J20-detalhe-na-planta.png` e `J20-biblioteca.png`.
 
+## 12/11/2026 — K.3d1, malha sobre a face do pilar e testes dos tocos G12
+
+- `grelha.apoio_no_pilar` e `unir_nos_nos_apoios_g11`: o cruzamento da malha sobre a face do pilar, onde outra linha
+  chega à face, usa o nó do apoio G11 (corrige o achado K6-NOS-SOBREPOSTOS do K.6). Canto de pilar e toco G12 de
+  pilar com viga não mudam. D-91.
+- Testes: `test_checagem_analitica.py::test_grelha_com_malha_sobre_a_face_do_pilar_usa_o_apoio_g11` (nó único,
+  3 barras, vínculo do P2), `test_grelha_pavimento.py::test_toco_g12_em_viga_inclinada` ((b/2)/sen 45°) e
+  `::test_toco_g12_termina_no_no_da_mola_g7`, `::test_malha_na_face_de_pilar_com_viga_nao_cria_g11` e
+  `::test_canto_de_pilar_sem_linha_chegando_nao_ganha_g11`. Oráculos à mão.
+- Revisão independente: reprovada na 1ª rodada (o cruzamento virava G11 em qualquer ponto da face, até em pilar com
+  viga e nos cantos); trocado pela união só onde já há apoio G11.
+
+## 12/11/2026 — K.6, checagem do modelo analítico sem solver
+
+- `estructo/analitico/checagem.py`: `checar(snapshot)` e `anexar(snapshot, omitir)`. Referências quebradas, nó solto,
+  barra curta ou com offsets cruzados, barra sem ligação, grupo sem apoio, grupos desconexos, nós sobrepostos sem
+  ligação, nó rotulado em todas as barras (mecanismo), vínculo duplo, vazio, redundante ou em GL inativo, diafragma
+  contraditório (escravo preso, dois mestres, corpos diferentes, mestre com barra ou vínculo). Cada achado aponta para
+  o elemento físico de origem.
+- Pórtico e grelha chamam a checagem no fim (`anexar`, sem repetir nó solto e grupo sem apoio, que já davam).
+- Testes: `tests/test_checagem_analitica.py` (snapshots montados à mão, topologia contada no teste; integração com o
+  edifício-exemplo, sem achado K6). Hipóteses em DUVIDAS D-90.
+- Revisão independente: reprovada na 1ª rodada (diafragma contava como apoio; mestre e material sem teste; falso
+  positivo na grelha). Corrigido; o caso da malha sobre a face do pilar é achado real do gerador e foi para o K.3d.
+  Aprovada na 2ª rodada.
 ## 12/11/2026 — J.24 e J.25, barra do 3D e botões que se abrem ao passar o mouse
 
 - J.24: `Vista3D` ganha o trecho de funções rápidas na barra flutuante (`botoes_rapidos`, `expandir_barra`,

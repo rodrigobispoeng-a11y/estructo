@@ -12,6 +12,17 @@ from dataclasses import dataclass
 G_PADRAO = 9.80665          # m/s²
 KN_POR_TF = G_PADRAO        # 1 tf = 1000 kg × 9,80665 m/s² = 9,80665 kN
 KN_POR_KGF = G_PADRAO / 1000
+MM_POR_M = 1000.0           # ADR-0001: armadura em mm, estrutura em m
+
+
+def mm_para_m(valor_mm: float) -> float:
+    """Conversão única mm → m entre armadura e estrutura (ADR-0001)."""
+    return valor_mm / MM_POR_M
+
+
+def m_para_mm(valor_m: float) -> float:
+    """Conversão única m → mm entre estrutura e armadura (ADR-0001)."""
+    return valor_m * MM_POR_M
 
 
 @dataclass(frozen=True)

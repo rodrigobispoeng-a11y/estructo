@@ -20,6 +20,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   `test_solver_snapshot.py` o pilar de canto que muda de seção (δ + θ·3 no topo) e o pórtico com diafragma (escravos no
   corpo rígido do mestre, equilíbrio).
 - Pendências: S.2b2b (D-183, Iyz no pórtico, v_ref no `portico.py` depois do K.9a).
+## 12/11/2026 — P.6a preparo: padrão de detalhamento do SapataCalc levantado
+
+- `docs/desenho/REFERENCIA-SAPATACALC.md`: camadas, escala (1:25 até 2 m, senão 1:50), texto de 2 mm no papel, arranjo
+  da folha (planta, cortes A-A e B-B, croquis, estribos, tabela, notas), chamadas, arredondamentos, tabela de aço com
+  grupo por sapata e resumo sem perdas; diferenças para o Estructo e proposta de formato e tolerâncias do P.6a.
+- Serve também à frente de blocos (Fase Q), que pediu o levantamento.
+- D-149 aberta.
+- AGUARDA VALIDAÇÃO: formato da aplicação de sapata e tolerâncias da comparação com o DXF do SapataCalc (seções 9 e 10).
 ## 12/11/2026 — K.9b1, escada (lance) no domínio
 
 - `estructo/modelo/elementos.py`: `Escada` (linha de subida do pé ao topo, largura, espessura perpendicular à rampa,

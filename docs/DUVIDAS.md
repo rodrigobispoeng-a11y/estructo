@@ -1579,6 +1579,35 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   recusada ao gravar. Quatro exemplos de fábrica: mesa, reservatório cilíndrico com tampa cônica, pilar metálico I com
   placa de base e guarda-corpo.
 
+## D-114 — Escada antes do solver: na grelha ou só como carga nos apoios? (12/11/2026, K.9b)
+
+- Data: 12/11/2026. Item: K.9b (proposto). Origem: lances do Tipo do Mod-Padrão, que o TQS processa na grelha (GRE).
+- Pergunta ao Eng. Rodrigo: enquanto a grelha não tiver barras fora do plano (K.3d) e não houver solver (G04), o lance
+  entra na grelha como barras inclinadas ou só como reação nas vigas e no patamar de apoio?
+- Recomendação: só como carga nos apoios, com aviso, até o K.3d; depois, barras inclinadas como no TQS. Afeta a
+  comparação do K.7c (contagem de barras e somatórios do Tipo).
+- Estado: aberta, aguarda o Eng. Rodrigo.
+
+## D-113 — Escada: elemento próprio ou laje inclinada? (12/11/2026, K.9b)
+
+- Data: 12/11/2026. Item: K.9b (proposto). PLANEJAMENTO 11.6: escadas usam o motor de laje.
+- Pergunta ao Eng. Rodrigo: a escada é um elemento próprio (lance: planta, cota inicial e final, degraus, espessura,
+  cargas) ou uma laje com inclinação e atributo de degraus?
+- Recomendação: elemento próprio que usa o motor de laje no cálculo; a tela, o 3D, o somatório (peso próprio do lance
+  inclinado mais degraus) e o detalhamento (G10A) ficam específicos, e a importação do LANCE do TQS é direta.
+- Estado: aberta, aguarda o Eng. Rodrigo.
+
+## D-112 — Nível auxiliar da planta: como no TQS ou desnível por elemento? (12/11/2026, K.9a)
+
+- Data: 12/11/2026. Item: K.9a (proposto). PLANEJAMENTO ENT-03 (níveis intermediários). Origem: patamar e viga de
+  apoio dele a meia altura no Tipo do Mod-Padrão (PAX do TQS), hoje descartados na importação (D-98).
+- Pergunta ao Eng. Rodrigo: o pavimento ganha níveis auxiliares (número e cota relativa) e a laje ou viga aponta o
+  nível, como o PAX do TQS, ou basta o desnível por elemento que já existe (rebaixo da laje, DFS da viga)?
+- Recomendação: níveis auxiliares como no TQS. Só com o desnível, o pórtico liga a viga ao nó do pilar no nível do
+  pavimento por um trecho rígido do tamanho do desnível (errado); com o nível, o pilar ganha nó na cota certa e a
+  importação fica direta.
+- Estado: aberta, aguarda o Eng. Rodrigo.
+
 ## D-111 — Carga linear na laje (hipóteses adotadas, 12/11/2026, K.4d)
 
 - Data: 12/11/2026. Item: K.4d (PLANEJAMENTO 4.4, CAR-02; parede sobre laje).

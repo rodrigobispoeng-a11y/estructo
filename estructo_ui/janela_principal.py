@@ -4823,6 +4823,20 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage(f"Cargas de {elemento.nome}: {len(cargas)} lançada(s)", 4000)
         return ok
 
+    def abrir_modelo_analitico(self):
+        """K.5: o modelo analítico (pórtico e grelhas) em janela própria, com o sólido desligado."""
+        from estructo_ui.vista3d.analitico import JanelaModeloAnalitico
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        pav = self.pavimento_atual if any(p.id == self.pavimento_atual for p in e.pavimentos) else None
+        janela = JanelaModeloAnalitico(self.projeto, e, pav)
+        janela.fechada.connect(lambda j: self.janelas_3d.remove(j) if j in self.janelas_3d else None)
+        self.janelas_3d.append(janela)
+        janela.show()
+        return janela
+
     def mostrar_somatorio_cargas(self) -> None:
         from estructo_ui.janelas.somatorio_cargas import JanelaSomatorioCargas
         e = self._edificio_de_trabalho()
@@ -5000,6 +5014,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("lajes.carregamentos", self.editar_cargas_do_elemento)
         r.definir_acao("modelagem.carga_distribuida", self.editar_cargas_do_elemento)
         r.definir_acao("cargas.ler", self.mostrar_somatorio_cargas)
+        r.definir_acao("analise.modelo_analitico", self.abrir_modelo_analitico)
         r.definir_acao("projeto.biblioteca_salvar", self.salvar_biblioteca)
         r.definir_acao("projeto.biblioteca_aplicar", self.aplicar_biblioteca)
         r.definir_acao("projeto.durabilidade", self.editar_durabilidade)

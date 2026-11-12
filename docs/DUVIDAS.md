@@ -8,7 +8,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
-## D-92 — Importar pasta de detalhes e áreas cheias do DXF (hipóteses adotadas, 12/11/2026, J.20d)
+## D-93 — Importar pasta de detalhes e áreas cheias do DXF (hipóteses adotadas, 12/11/2026, J.20d)
 
 - Importar pasta: cada DXF vira um detalhe com o nome do arquivo; a subpasta de 1º nível dá a categoria (sem o prefixo
   DETALHES-/DET- nem número no fim, em caixa de frase); escala e unidade são as escolhidas na janela, iguais para
@@ -21,6 +21,20 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   têm $INSUNITS; foram lidos em cm e a 1:50 (as folhas inteiras da biblioteca medem A0 e A1 a 1:50 em cm). A escala de
   confirmada pelo Eng. Rodrigo em 12/11/2026 00h (a maioria ou todos os detalhes estão em cm, configurados para 1:50 no TQS); os
   textos de cerca de 1 mm (ARM-ARRIMO, ARM-PUNCAO) são do próprio desenho.
+## D-92 — Vista analítica: eixos locais do pilar e o que ela mostra (hipóteses adotadas, 12/11/2026, K.5)
+
+- Data: 12/11/2026. Item: K.5. Código: `estructo/analitico/vista.py`, `estructo_ui/vista3d/analitico.py`.
+- **Achado para o G04**: a seção 2.3 do MODELO-ANALITICO diz que o `v_ref` define o plano x–z local. As vigas e as
+  barras da grelha gravam v_ref = Z (z local), como diz o texto; o gerador do pilar grava a direção em que se mede `b`
+  (y local, a mesma da 2.3 para o pilar). Para a vista, o v_ref do pilar e do elo vertical é lido como y local
+  (z = x × y) e o das demais barras como referência do z local (y = z × x). Antes do solver, o contrato precisa de uma
+  regra só (ou um campo que diga qual eixo o v_ref dá). Fica para o Eng. Rodrigo confirmar no ADR do solver.
+- A grelha mostrada é a da 1ª ocorrência de cada planta (as repetições sem exceção compartilham a grelha, seção 7).
+- Setas: uma por barra carregada, no meio do trecho deformável, com a ponta na barra e comprimento proporcional a |q|
+  (a maior do caso mede 0,6 m vezes o tamanho dos símbolos). Sem valores numéricos nas setas até o K.7.
+- Esforços, diagramas, escala de cores por direção (Fx, Fy, Fz, Mx, My, Mz), isocurvas e discretização ficam no K.5b,
+  depois do solver (G04): nenhuma tela mostra esforço sem cálculo validado.
+- Estado: aberta (eixos locais do pilar para o ADR do solver).
 
 ## D-91 — Malha da laje sobre a face do pilar e tocos G12 (hipóteses adotadas, 12/11/2026, K.3d1)
 

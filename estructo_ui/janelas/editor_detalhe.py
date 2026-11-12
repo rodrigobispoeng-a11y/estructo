@@ -19,7 +19,8 @@ from estructo_ui.desenho2d.documento_vista import VistaDocumento
 
 BOTOES_DESENHO = ("Linha", "Polilinha", "Retângulo", "Círculo", "Arco", "Texto")
 BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
-BOTOES_FERRO = ("Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa")      # P.3d3
+BOTOES_FERRO = ("Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
+                "Tabela de ferros", "Resumo de aço")                                # P.3g2
 OPCOES_FERRO = ("bitola", "aco", "marca", "quantidade", "gancho_inicio", "gancho_fim", "lado", "gancho", "espacamento",
                 "pino")
 

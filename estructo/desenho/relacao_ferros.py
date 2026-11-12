@@ -26,9 +26,9 @@ from estructo.desenho import ferro_desenho as fdz
 from estructo.desenho import ferros as fe
 
 CABECALHO_TABELA = ("AÇO", "POS", "BIT (mm)", "QUANT", "C. UNIT (cm)", "C. TOTAL (cm)")
-LARGURAS_TABELA_MM = (14.0, 12.0, 18.0, 16.0, 28.0, 30.0)
+LARGURAS_TABELA_MM = (16.0, 12.0, 22.0, 18.0, 32.0, 34.0)
 CABECALHO_RESUMO = ("AÇO", "BIT (mm)", "COMPR (m)", "PESO (kgf)")
-LARGURAS_RESUMO_MM = (14.0, 18.0, 22.0, 24.0)
+LARGURAS_RESUMO_MM = (16.0, 22.0, 26.0, 28.0)
 ALTURA_LINHA_MM = 5.0             # linha do corpo: texto de 2,0 mm com folga
 ALTURA_CABECALHO_MM = 6.0         # cabeçalho: texto de 2,5 mm com folga
 FOLGA_BASE_MM = 1.5               # da linha de baixo da célula até a base do texto
@@ -207,3 +207,66 @@ def desenho_resumo(r: fe.Resumo, origem, escala: float) -> DesenhoTabela:
         y -= ALTURA_LINHA_MM * mm
         rep.textos.append(_texto(texto, (meio, y + FOLGA_BASE_MM * mm), 0.0, h))
     return rep
+
+
+# --- a tabela como objeto do documento (P.3g2) ----------------------------------------------------------------------
+TIPOS_TABELA = ("ferros", "resumo")
+
+
+@dataclass
+class TabelaFerros:
+    """A tabela de ferros ("ferros") ou o resumo de aço ("resumo") no documento. Só guarda onde ela fica (o canto de
+    cima à esquerda, m), o nome do elemento e as perdas do resumo; o conteúdo sai dos ferros do documento a cada
+    desenho (`desenho_do_objeto`), então acompanha qualquer mudança neles."""
+    tipo: str = "ferros"
+    origem: tuple = (0.0, 0.0)
+    elemento: str = ""
+    perdas: float = fe.PERDAS_PADRAO
+
+
+def _numero(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def validar_tabela(t) -> list[str]:
+    if not isinstance(t, TabelaFerros):
+        return ["tabela inválida"]
+    erros = []
+    if t.tipo not in TIPOS_TABELA:
+        erros.append(f"tipo de tabela desconhecido ({t.tipo}); ferros ou resumo")
+    if not (isinstance(t.origem, (tuple, list)) and len(t.origem) == 2 and all(_numero(c) for c in t.origem)):
+        erros.append("origem da tabela deve ser um ponto (x, y)")
+    if not isinstance(t.elemento, str):
+        erros.append("elemento da tabela deve ser texto")
+    if not (_numero(t.perdas) and 0.0 <= t.perdas < 1.0):
+        erros.append("perdas da tabela devem ser fração entre 0 e 1")
+    return erros
+
+
+def tabela_de_dict(dados, caminho: str = "tabela") -> TabelaFerros:
+    if not isinstance(dados, dict):
+        raise ValueError(f"{caminho}: esperado objeto")
+    desconhecidos = set(dados) - {"tipo", "origem", "elemento", "perdas"}
+    if desconhecidos:
+        raise ValueError(f"{caminho}: campos desconhecidos {sorted(desconhecidos)}")
+    t = TabelaFerros(**dados)
+    if isinstance(t.origem, list):
+        t.origem = tuple(t.origem)
+    return t
+
+
+def desenho_do_objeto(t: TabelaFerros, doc, escala: float) -> DesenhoTabela:
+    """O desenho da tabela com os ferros do documento de agora."""
+    if t.tipo == "resumo":
+        return desenho_resumo(resumo(doc, t.elemento, t.perdas), tuple(t.origem), escala)
+    return desenho_tabela(tabela(doc, t.elemento), tuple(t.origem), escala)
+
+
+def caixa_do_objeto(t: TabelaFerros, doc, escala: float) -> tuple[float, float, float, float]:
+    """A caixa (xmin, ymin, xmax, ymax) em m da tabela desenhada agora: a grade e, no resumo, as linhas de baixo (uma
+    altura de linha por texto, centradas na largura da grade)."""
+    rep = desenho_do_objeto(t, doc, escala)
+    xs = [p[0] for l in rep.linhas for p in l.pontos]
+    ys = [p[1] for l in rep.linhas for p in l.pontos] + [x.pontos[0][1] - FOLGA_BASE_MM * escala / 1000.0
+                                                          for x in rep.textos]
+    return (min(xs), min(ys), max(xs), max(ys))

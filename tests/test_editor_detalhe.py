@@ -247,3 +247,17 @@ def test_renumerar_ferros_no_editor(qtbot, tmp_path):
     assert not ed.renumerar_ferros() and "já estão" in ed.mensagem.text()
     ed.vista.desfazer()
     assert [o.ferro.marca for o in ed.vista.doc.objetos if o.ferro] == [1, 2]
+
+
+def test_tabela_e_resumo_pelos_botoes_do_editor(qtbot, tmp_path):
+    # P.3g2: os botões põem a tabela de ferros e o resumo de aço num clique; o editor volta ao Selecionar
+    j, ed = _editor(qtbot, tmp_path)
+    assert "Tabela de ferros" in ed.botoes and "Resumo de aço" in ed.botoes
+    assert ed.usar("Tabela de ferros")
+    ed.vista.clicar_ponto((8.0, 2.0))
+    o = ed.vista.doc.objetos[-1]
+    assert o.tabela is not None and o.tabela.tipo == "ferros" and tuple(o.tabela.origem) == (8.0, 2.0)
+    assert ed.usar("Resumo de aço")
+    ed.vista.clicar_ponto((8.0, 0.0))
+    assert ed.vista.doc.objetos[-1].tabela.tipo == "resumo"
+    assert o.id in ed.vista.itens

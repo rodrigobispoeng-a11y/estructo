@@ -6,6 +6,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.3g2 Tabela de ferros e resumo de aço no documento
+
+- `relacao_ferros.TabelaFerros` (tipo ferros ou resumo, origem = canto de cima à esquerda, elemento, perdas),
+  `validar_tabela`, `tabela_de_dict`, `desenho_do_objeto` e `caixa_do_objeto`: o objeto só guarda onde fica; o conteúdo
+  sai dos ferros do documento a cada desenho, então a tabela acompanha qualquer mudança (editar, desfazer, apagar).
+- `documento.py`: campo `ObjetoDesenho.tabela` (um só entre primitiva, anotação, ferro e tabela), gravação e leitura,
+  caixa no ponto de inserção; `para_detalhe` deixa as tabelas de fora (D-147).
+- `comandos_documento.py`: mover, copiar, rodar, espelhar, escalar e estender levam só a origem (a tabela fica de pé e
+  no tamanho do texto); grip único na origem.
+- Ferramentas "Tabela de ferros" e "Resumo de aço" (um clique), botões na linha Ferros do editor; a vista desenha a
+  tabela com os textos em Romans e a refaz em toda edição; Enquadrar inclui o tamanho de agora da tabela; snap no ponto
+  de inserção. Colunas alargadas para caber o cabeçalho.
+- Revisão aprovada na 1ª rodada. Da lista: a vista só refaz as tabelas quando a edição toca um ferro; o snap da tabela
+  é só o ponto de inserção (a caixa no índice é a origem); falta medir o tempo por edição com 500 ferros e uma tabela.
+- Testes: `tests/test_tabela_no_documento.py` (14), mais vista e editor. Captura: `docs/capturas/P3g2-tabela-de-ferros.png`.
+- Próximo: P.3g3 (conferência contínua no editor).
+
 ## 12/11/2026 — P.3g1 Tabela, resumo e conferência pelos ferros do documento
 
 - `estructo/desenho/relacao_ferros.py`: `posicoes(doc, elemento)` (uma `ferros.Posicao` por marca, quantidade somada,

@@ -12,6 +12,17 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-147 — Tabela de ferros no detalhe típico da biblioteca (hipótese adotada, 12/11/2026, P.3g2)
+
+- Data: 12/11/2026. Item: P.3g2. Código: `documento.para_detalhe`, `relacao_ferros.TabelaFerros`.
+- Pergunta: a tabela de ferros e o resumo de aço postos no documento vão junto quando o desenho é gravado como detalhe
+  típico da biblioteca? E quando o detalhe é inserido numa folha, cada detalhe traz a sua tabela ou a folha tem uma só?
+- Adotado: a tabela e o resumo são da folha, não do detalhe: `para_detalhe` grava primitivas, anotações e ferros e
+  deixa as tabelas de fora; a tabela que junta os ferros dos detalhes inseridos entra com a prancha (P.6, PLANEJAMENTO
+  13.6). A tabela conta os ferros de todos os níveis, também os escondidos (ela é da folha). Conferir com o costume
+  do escritório (pranchas da D-132).
+- Estado: aberta (hipótese adotada).
+
 ## D-146 — Marca com ferros diferentes na tabela de ferros (hipótese adotada, 12/11/2026, P.3g1)
 
 - Data: 12/11/2026. Item: P.3g1. Código: `estructo/desenho/relacao_ferros.py`.

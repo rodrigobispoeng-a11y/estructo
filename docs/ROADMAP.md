@@ -649,8 +649,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
   (`momento_curvatura.py`; 9 testes; pico da curva de 2ª ordem pela hipótese da D-223)
 - [x] U.5 Lance isolado: le, λ, αb, λ1, M1d,mín e envoltória mínima, λ ≤ 200 (Emenda 1); norma aplicada à mão no teste
   (`estructo/pilares/esbeltez.py`; 9 testes; leitura do caso d) do αb e opção do TQS esperam a D-227)
-- [ ] U.6a Curvatura aproximada (norma aplicada à mão no teste)
-- [ ] U.6b κ aproximado iterativo e direto (norma aplicada à mão; direto = iterativo convergido)
+- [x] U.6a Curvatura aproximada (norma aplicada à mão no teste) (`estructo/pilares/pilar_padrao.py`)
+- [x] U.6b κ aproximado iterativo e direto (norma aplicada à mão; direto = iterativo convergido) (mesmo módulo; 10 testes
+  com o U.6a)
 - [ ] U.6c Pilar-padrão acoplado a N-M-1/r (oráculo do U.4; consistência com o U.7)
 - [ ] U.6d Flexão oblíqua: 15.8.3.3.5 e 17.2.5 contra a superfície exata (D-222)
 - [ ] U.7 Método geral: barra NLFG própria, imperfeição ou M1d,mín, fluência (15.8.4), vínculos e molas, comprimento de

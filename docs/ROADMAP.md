@@ -360,8 +360,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] S.2b1 Leitura do `AnalysisSnapshot` em `solver/snapshot.py` (Ecs e Gc pela NBR 6118 8.2.8 e 8.2.9,
   modificadores do conjunto do caso, eixos locais pela vista, offsets, liberações, vínculos e molas numéricas, GL
   inativos, cargas do caso; flexão restrita da viga T na grelha; tabela de capacidades que bloqueia o resto; D-183)
-- [ ] S.2b2 Elo rígido (ADR-0009 D), molas G7, G11 e P1 (espera D-183), diafragma mestre–escravo, seção com Iyz no pórtico (eixos principais)
-  e troca do v_ref do pilar no gerador (`portico.py`, depois do K.9a)
+- [x] S.2b2a Elo rígido e diafragma como ligações mestre–escravo no núcleo (eliminação u = T·u_r, sem penalidade) e no
+  adaptador (corpo rígido dos elos com raiz no nó apoiado; mestre do diafragma só com UX, UY e RZ)
+- [ ] S.2b2b Molas G7, G11 e P1 (espera D-183), seção com Iyz no pórtico (eixos principais; viga T de borda) e troca do
+  v_ref do pilar no gerador (`portico.py`, depois do K.9a)
 - [ ] S.2c CT-03 e CT-04 (pórticos, diafragma, liberações, apoio elástico) e PyNite (MIT) como segundo cálculo
 - [ ] S.3 Grelha resolvida e transferência das reações ao pórtico (ANA-02); primeira comparação com o TQS (K.7c)
 
@@ -558,32 +560,33 @@ Dúvidas D-200 a D-219.
 ## Fase U — Pilares: solver, dimensionamento e detalhamento (PLANEJAMENTO 11.8, ADR-0011, gate G10P, pedido de 12/11/2026)
 Proposta em `docs/pilares/PROPOSTA-PILARES.md`. Núcleo de seção comum, 2ª ordem local por vários métodos com
 comparação e convergência, pilar-parede em três níveis, superfície e curvas de interação, detalhamento Eberick.
-Começa com esforços digitados. Dúvidas D-220 a D-239.
+Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de apostila só como comparação (D-235).
 - [ ] U.0 [validação] Aceite da proposta, do ADR-0011 e das D-220 a D-234 (método de projeto, alcance do método geral,
   pilar-parede, gráficos)
+  (12/11/2026 09h11: D-220, D-221, D-225 e D-233 respondidas; faltam o aceite da proposta e do ADR-0011 e a D-231)
 - [ ] U.1 Referências: critérios de pilares do TQS V22 como lista de conferência (prints das telas), imagem Eberick e
-  pranchas de pilares do escritório (D-231), lista de oráculos de Kimura (2021) e dos Comentários da NB-1 com número e
-  página, sem copiar arquivos
+  pranchas de pilares do escritório (D-231), lista de oráculos pela hierarquia da D-235 (livros consolidados e ensaios
+  publicados com autor, edição e página, aprovada pelo Eng. Rodrigo) e casos de comparação informativa (Kimura), sem copiar arquivos
 - [ ] U.2 Núcleo da seção em `estructo/concreto/secao/`: polígonos com furos, barras, concreto C20–C90 (8.2.10.1) nos
   diagramas de ELU e de 2ª ordem, aço; integração analítica com tangente e fibras de conferência; oráculos fechados
 - [ ] U.3 Equilíbrio e ELU da seção: plano de deformação para (N, Mx, My), domínios, superfície de interação, curvas
-  Mx-My e N-M, aproveitamento (D-224); Kimura Ex. 1 e 2, seção circular contra o FundaCalc
-- [ ] U.4 N-M-1/r em qualquer direção, EIsec e κ pela 15.3.1; Kimura Ex. 10 a 13
-- [ ] U.5 Lance isolado: le, λ, αb, λ1, M1d,mín e envoltória mínima, λ ≤ 200 (Emenda 1); Kimura Ex. 5 e 21 a 24
-- [ ] U.6a Curvatura aproximada (Kimura Ex. 6)
-- [ ] U.6b κ aproximado iterativo e direto (Kimura Ex. 8 e 9)
-- [ ] U.6c Pilar-padrão acoplado a N-M-1/r (Kimura Ex. 11 e 12)
-- [ ] U.6d Flexão oblíqua: 15.8.3.3.5 e 17.2.5 contra a superfície exata (Kimura Ex. 20, D-222)
+  Mx-My e N-M, aproveitamento (D-224); oráculos fechados; Kimura e FundaCalc só como comparação
+- [ ] U.4 N-M-1/r em qualquer direção, EIsec e κ pela 15.3.1; oráculo fechado (trecho elástico e pontos de domínio à mão)
+- [ ] U.5 Lance isolado: le, λ, αb, λ1, M1d,mín e envoltória mínima, λ ≤ 200 (Emenda 1); norma aplicada à mão no teste
+- [ ] U.6a Curvatura aproximada (norma aplicada à mão no teste)
+- [ ] U.6b κ aproximado iterativo e direto (norma aplicada à mão; direto = iterativo convergido)
+- [ ] U.6c Pilar-padrão acoplado a N-M-1/r (oráculo do U.4; consistência com o U.7)
+- [ ] U.6d Flexão oblíqua: 15.8.3.3.5 e 17.2.5 contra a superfície exata (D-222)
 - [ ] U.7 Método geral: barra NLFG própria, imperfeição ou M1d,mín, fluência (15.8.4), vínculos e molas, comprimento de
-  arco e carga-limite, convergência por refinamento; Euler e Kimura Ex. 14 a 16 (D-221, D-223, D-229)
+  arco e carga-limite, convergência por refinamento; Euler, viga-coluna elástica e ensaios publicados (D-221, D-223, D-229)
 - [ ] U.8 Quadro comparativo dos métodos e convergência, tolerâncias aprovadas antes (D-230)
 - [ ] U.9 Contrato `EsforcoPilar` e `PilarEntrada` (D-234): digitado, importado do TQS (G04T), do Estructo (G04/G06/G09);
   efeitos já cobertos; seções de verificação (D-226); saída para blocos e sapatas (Fase Q)
 - [ ] U.10 Dimensionamento: catálogo de arranjos, busca do arranjo de menor peso, seleção no lance (D-228), taxas,
   18.4, cortante e torção, dimensões mínimas e γn, "Por quê?"
 - [ ] U.11a Pilar-parede: lâminas automáticas e editáveis (`LaminaPilar`), dispensa da 15.9.2
-- [ ] U.11b Faixas da 15.9.3 (Kimura Ex. 25 e 26)
-- [ ] U.11c Modelo com malha (Kimura Ex. 27 e 28) e esforços transversais da 18.5 (D-225)
+- [ ] U.11b Faixas da 15.9.3 (norma aplicada à mão no teste)
+- [ ] U.11c Modelo com malha (consistência com faixas desacopladas e com a casca elástica) e esforços transversais da 18.5 (D-225)
 - [ ] U.11d Pilar-parede discretizado no pórtico, combinado com a frente Análise (D-232)
 - [ ] U.12 Visualizador: superfície 3D (VTK) com combinações e setas de 2ª ordem, curvas 2D (D-233), seção com tensões,
   deformada do método geral, lâminas em cores, quadro de métodos

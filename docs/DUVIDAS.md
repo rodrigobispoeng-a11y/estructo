@@ -12,6 +12,21 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-149 — Formato e tolerâncias da aplicação de sapata (aberta, aguarda validação, 12/11/2026, P.6a)
+
+- Data: 12/11/2026. Item: P.6a. Documento: `docs/desenho/REFERENCIA-SAPATACALC.md`.
+- Pergunta: o P.6a reproduz o padrão do SapataCalc, que difere do Estructo em símbolo (φ × ø), separador decimal
+  (vírgula × ponto), fonte (Arial × Romans), comprimento da barra (soma dos trechos × externas com correção de dobra),
+  perdas (0 × 7,5 %), nome do CA-60 (60B × 60A) e cabeçalho da tabela. Qual formato vale, e com que tolerâncias se
+  compara o DXF do Estructo com o do app?
+- Hipótese proposta (seções 9 e 10 do documento): conteúdo e números iguais aos do app (convenção `simples`, trechos
+  para cima em cm, espaçamento para baixo em 0,5 cm, perdas 0 % na aplicação de sapata), formato do Estructo com a
+  opção «formato da família»; quantidades, comprimentos e pesos exatos, geometria ±0,1 cm, arranjo da folha não
+  comparado.
+- Estado: aberta. AGUARDA VALIDAÇÃO do Eng. Rodrigo antes do primeiro caso comparativo.
+
+---
+
 ## D-148 — Camadas, anotações e edição no CAD do DXF do editor (hipótese adotada, 12/11/2026, P.5)
 
 - Data: 12/11/2026. Item: P.5. Código: `estructo/desenho/dxf_documento.py`.
@@ -26,17 +41,27 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   como desenho simples. Unidade padrão cm.
 - Estado: aberta (hipótese adotada).
 
+## D-235 — Que fontes podem ser oráculo nos testes de pilares (respondida em parte, 12/11/2026, U.1)
+
+- Data: 12/11/2026. Item: U.1 (proposta em `docs/pilares/PROPOSTA-PILARES.md`, 1.6).
+- Orientação do Eng. Rodrigo (12/11/2026, 09h04, na frente de blocos, aplicada aqui): exemplos resolvidos não são
+  oráculo, porque podem conter erro, a menos que venham de bibliografia técnica robusta.
+- Adotado: oráculo só por solução analítica fechada, norma aplicada à mão no teste, livro consolidado aprovado e ensaio
+  publicado; a apostila de Kimura e as aulas ficam como comparação informativa (divergência vira investigação).
+- Falta: o Eng. Rodrigo aprovar a lista de livros e ensaios que o U.1 vai propor.
+- Estado: aberta (lista de bibliografia).
+
 ## D-234 — Formato do contrato de esforços e arranques com blocos e sapatas (aberta, 12/11/2026, U.9)
 
 - Data: 12/11/2026. Item: U.9 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: N > 0 compressão no motor de pilares (como o TQS); N, Vx, Vy, Mx, My, T simultâneos por combinação nos eixos globais e nos principais, kN e kN·m, regra da mão direita; conversão da convenção do solver (ADR-0009) só na borda, com teste de sinal. Para a Fase Q: esforços na base do primeiro lance (ELU, característicos e frequentes) e arranque com barras, gancho, tração ou compressão na combinação crítica e As,calc/As,ef (9.4.2.5).
 - Estado: Combinar com a frente de blocos; o Eng. Rodrigo só confere a convenção de sinais.
 
-## D-233 — Biblioteca dos gráficos 2D (aberta, 12/11/2026, U.12)
+## D-233 — Biblioteca dos gráficos 2D (respondida, 12/11/2026, U.12)
 
 - Data: 12/11/2026. Item: U.12 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: pyqtgraph (MIT) para as curvas interativas, com exportação SVG para o memorial; alternativa sem dependência nova: desenho próprio sobre o núcleo 2D da Fase P. QtCharts fora (GPL ou licença comercial do Qt).
-- Estado: Aberta. A 3D fica no VTK, já aprovado.
+- Estado: Respondida em 12/11/2026 (09h11): ok para pyqtgraph (MIT), a registrar no requirements e em LICENCAS quando entrar (U.12).
 
 ## D-232 — Pilar-parede discretizado no pórtico (aberta, 12/11/2026, U.11d)
 
@@ -80,11 +105,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Proposta: Topo, base e a seção intermediária com αb M1d,A + M2 (15.8.3.3); com carga no lance ou momento externo, também a seção do máximo de 1ª ordem; cada uma com a combinação que governa.
 - Estado: Aberta.
 
-## D-225 — Método de projeto do pilar-parede (aberta, 12/11/2026, U.11c)
+## D-225 — Método de projeto do pilar-parede (respondida, 12/11/2026, U.11c)
 
 - Data: 12/11/2026. Item: U.11c (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Faixas da 15.9.3 como padrão normativo; modelo com malha (método geral do conjunto) como opção de projeto por pilar, porque corrige as faixas independentes; os dois no quadro.
-- Estado: Aberta: decisão do Eng. Rodrigo.
+- Estado: Respondida em 12/11/2026 (09h11): aceita (faixas da 15.9.3 como padrão; modelo com malha como opção de projeto).
 
 ## D-224 — Definição do aproveitamento da seção (aberta, 12/11/2026, U.3)
 
@@ -104,17 +129,17 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Proposta: Método de projeto: verificação da seção pela superfície exata; 2ª ordem por direção (15.8.3.3.5) nos métodos aproximados e vetorial no N-M-1/r e no método geral; a fórmula da 17.2.5 só como comparação.
 - Estado: Aberta.
 
-## D-221 — Alcance do método geral (aberta, 12/11/2026, U.7)
+## D-221 — Alcance do método geral (respondida, 12/11/2026, U.7)
 
 - Data: 12/11/2026. Item: U.7 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Obrigatório para λ > 140; opcional por pilar ou por edifício abaixo disso; em todos os pilares só se o tempo medido no U.7 couber na meta (lance usual < 0,5 s).
-- Estado: Aberta: decisão do Eng. Rodrigo.
+- Estado: Respondida em 12/11/2026 (09h11): aceita (obrigatório para λ > 140; opcional por pilar ou edifício abaixo).
 
-## D-220 — Método de projeto padrão e ordem de entrega (aberta, 12/11/2026, U.0)
+## D-220 — Método de projeto padrão e ordem de entrega (respondida, 12/11/2026, U.0)
 
 - Data: 12/11/2026. Item: U.0 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: λ ≤ 90 seção retangular: κ aproximado (iterativo); λ ≤ 90 outras seções e 90 < λ ≤ 140: N-M-1/r; λ > 140: método geral; os outros no quadro como comparação. Ordem: seção, lance isolado com esforços digitados, comparação, dimensionamento, pilar-parede, visualizador, detalhamento.
-- Estado: Aberta: decisão do Eng. Rodrigo (qual método o escritório usa hoje no TQS).
+- Estado: Respondida em 12/11/2026 (09h11, Cuiabá): hipótese aceita, com o método de projeto **configurável nos critérios de pilares, de forma clara** (um critério por faixa de esbeltez e forma de seção, com o padrão acima e o domínio de cada método à vista).
 
 ## D-147 — Tabela de ferros no detalhe típico da biblioteca (hipótese adotada, 12/11/2026, P.3g2)
 

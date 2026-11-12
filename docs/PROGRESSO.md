@@ -20,6 +20,33 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   grelha; nada muda sem escada) e dois em `tests/test_importar_ldf.py`. Hipóteses na D-114.
 - Pendente: K.9b3 (tela).
 
+## 12/11/2026 — U.0 Respostas do Eng. Rodrigo às dúvidas de pilares
+- 09h11 (Cuiabá): D-220 aceita, com o método de projeto configurável nos critérios de pilares de forma clara (proposta,
+  4.2); D-221, D-225 e D-233 (pyqtgraph) aceitas. Antes, 09h04: exemplos resolvidos de apostila não são oráculo (D-235, #265).
+- Faltam o aceite da proposta e do ADR-0011 e a D-231 (imagem Eberick e pranchas). U.0 continua aberto.
+
+## 12/11/2026 — S.2b2a: elo rígido e diafragma no solver
+
+- `nucleo.Ligacao(mestre, escravo, gl)`: os GL escolhidos do escravo seguem o corpo rígido do mestre
+  (u_e = u_m + θ_m × d, só com os GL do mestre da mesma lista). Eliminação por transformação (u = T·u_r,
+  K_r = Tᵀ·K·T, F_r = Tᵀ·F; MGZ cap. 9, Cook et al. 9.2), sem barra de penalidade; cadeias resolvidas por substituição;
+  GL escravo de duas ligações, ciclo e apoio em GL escravo dão ValueError. Reações pelo sistema reduzido.
+- Adaptador: os elos ligados formam um corpo rígido com raiz no nó apoiado (dois apoiados: S2-ELO-APOIO); diafragma com
+  o mestre só em UX, UY e RZ; escravo do diafragma que segue um elo sai do diafragma quando a raiz do elo está nele
+  (senão S2-ELO-DIAFRAGMA). Elo com liberação, offset ou carga continua bloqueado. O elo não tem esforço no resultado.
+- Testes: `tests/test_solver_ligacoes.py` (7: braço rígido na ponta do balanço, PL³/3EI + PaL²/2EI; diafragma em
+  translação e giro de dois pilares, Mz = 2k(d/2)²θ + 2(GJ/h)θ; o diafragma não vincula UZ; cadeia; inválidos) e no
+  `test_solver_snapshot.py` o pilar de canto que muda de seção (δ + θ·3 no topo) e o pórtico com diafragma (escravos no
+  corpo rígido do mestre, equilíbrio).
+- Pendências: S.2b2b (D-183, Iyz no pórtico, v_ref no `portico.py` depois do K.9a).
+## 12/11/2026 — P.6a preparo: padrão de detalhamento do SapataCalc levantado
+
+- `docs/desenho/REFERENCIA-SAPATACALC.md`: camadas, escala (1:25 até 2 m, senão 1:50), texto de 2 mm no papel, arranjo
+  da folha (planta, cortes A-A e B-B, croquis, estribos, tabela, notas), chamadas, arredondamentos, tabela de aço com
+  grupo por sapata e resumo sem perdas; diferenças para o Estructo e proposta de formato e tolerâncias do P.6a.
+- Serve também à frente de blocos (Fase Q), que pediu o levantamento.
+- D-149 aberta.
+- AGUARDA VALIDAÇÃO: formato da aplicação de sapata e tolerâncias da comparação com o DXF do SapataCalc (seções 9 e 10).
 ## 12/11/2026 — K.9b1, escada (lance) no domínio
 
 - `estructo/modelo/elementos.py`: `Escada` (linha de subida do pé ao topo, largura, espessura perpendicular à rampa,
@@ -110,7 +137,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   C-03 e a grelha do nível acusa depois); captura da lista de modelos com a grelha do nível fica para o próximo lote.
 
 ## 12/11/2026 — U.0 Pilares: análise do que existe e proposta (frente nova)
-- Pedido do Eng. Rodrigo (09h35): solver de pilares pelos métodos clássicos (curvatura e κ aproximados, N-M-1/r,
+- Pedido do Eng. Rodrigo (08h35): solver de pilares pelos métodos clássicos (curvatura e κ aproximados, N-M-1/r,
   método geral), esforços do pórtico, 2ª ordem, efeitos locais e localizados, dimensionamento, detalhamento,
   ferramentas de lâminas de pilar-parede e curvas e superfícies de interação em 2D e 3D.
 - Inventário: nenhum app da família dimensiona pilar; FundaCalc `armadura.py` (seção circular de estaca até C50) vira

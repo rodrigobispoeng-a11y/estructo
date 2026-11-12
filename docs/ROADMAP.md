@@ -346,7 +346,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 
 ## Fase S — G04: kernel linear de barras espaciais (PLANEJAMENTO, tabela de gates)
 
-- [ ] S.1 [validação] ADR-0009 backend do solver (proposto em 12/11/2026: elemento e montagem próprios, scipy BSD
+- [x] S.1 [validação] ADR-0009 backend do solver (aprovado pelo Eng. Rodrigo em 12/11/2026 11h42: elemento e montagem próprios, scipy BSD
   para a solução, PyNite MIT só nos testes; protótipo em `tools/ensaio_solver`; D-181)
 - [ ] S.2 Kernel de produção em `estructo/analitico/solver/` (elemento, offsets, liberações, molas, capacidades) com
   os CT-01 a CT-04, depois do aceite do S.1

@@ -1,5 +1,5 @@
 # ADR-0009 — Backend do solver linear de barras espaciais
-Estado: Proposto | Data: 12/11/2026 | Gate: G04 (kernel linear de barras espaciais). PLANEJAMENTO: tabela de gates (G04, "ADR do
+Estado: Aprovado pelo Eng. Rodrigo em 12/11/2026 11h42 ("Aprovar como proposto", com a seção D) | Data: 12/11/2026 | Gate: G04 (kernel linear de barras espaciais). PLANEJAMENTO: tabela de gates (G04, "ADR do
 solver") e decisões de arquitetura pendentes (backend de solver); casos CT-01 a CT-04.
 
 ## Problema

@@ -6,6 +6,25 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.9b3, ferramenta Escada na planta (fecha a K.9b)
+
+- Lajes › Criar › Escada: dois cliques (pé e topo da linha de subida, no meio da largura); o segundo lança e volta ao
+  Selecionar; U desfaz o pé; prévia com o retângulo do lance. O topo fica no nível da planta e o pé na planta de baixo
+  (planta que se repete: a altura dela); n = desnível / 17,5 cm arredondado, espelho = desnível / n (fecha exato) e piso
+  = comprimento / (n − 1) (`modelo/escadas.parametros_por_dois_pontos`). Criação pelo comando de domínio `criar`.
+- Planta: figura "Escada" com contorno, divisas dos degraus e seta de subida (`escadas.linhas_da_planta`), título ao
+  lado da seta; parte "Escada" no esquema de plotagem (contorno, degraus e seta) e item Escadas nos parâmetros de
+  visualização (aba Lajes).
+- Painel: nome, largura, espessura, espelho, piso, desníveis do pé e do topo, número de espelhos e linha de subida;
+  alterações pelo comando `alterar` (validação e Ctrl+Z do H.2, caminho do MCP). Seleção, apagar, selecionar
+  semelhantes e Copiar planta (grupo Escadas) incluem a escada.
+- Testes: `tests/test_escada_k9b3.py` (oráculos à mão no cabeçalho: 17 espelhos de 3/17 m e pisos de 0,30; Tipo
+  repetido com 16 de 0,18; divisas e seta do lance do K.9b2; figura; Copiar planta; tela por cliques, arquivo, Delete
+  e Ctrl+Z; painel pelo domínio, com a recusa do espelho que não fecha). Suíte: 2644 passam.
+- Capturas: `docs/capturas/K9b3-escada.png` e `K9b3-escada-painel.png`.
+- Pendências: a escada desenha só na planta ativa (sem vizinhos); patamar como elemento e escada em L/U ficam para depois
+  do K.3d.
+
 ## 12/11/2026 — S.2b2b-1: v_ref do pilar como referência do z local
 
 - `portico.py`: o pilar grava v_ref = (−sen a, cos a, 0), a direção de h (z local), e o elo vertical (0, 1, 0); antes

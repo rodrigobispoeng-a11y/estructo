@@ -301,6 +301,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [ ] J.24 Mais funções na barra flutuante do 3D (pedido de 11/11/2026 22h35): as mais usadas (enquadrar, isolar, ocultar,
   mostrar tudo, transparência, vistas superior e isométrica, estilo de visualização); a barra se expande ao passar o
   mouse e recolhe sozinha ao afastá-lo (22h36)
+- [ ] J.25 Botões com opções extras (seta, como Cota linear no ribbon) expandem ao passar o mouse e recolhem ao afastá-lo
+  (pedido de 11/11/2026 22h37)
 - [ ] K.2e4 Mecanismo por rótulas (seção 10, com o solver, G04)
 - [ ] K.3d Demais pendências da grelha (declaradas como aviso no snapshot): engaste parcial das vigas (G10), plastificação no pilar dentro da laje (G13) junto com as barras rígidas dentro do pilar (G14), lajes nervuradas e treliçadas (faltam os campos de nervura na laje), laje com rebaixo fora do plano, folga fixa de 2 cm entre a laje e a face da viga, testes do toco G12 em viga inclinada e no nó da mola G7, transferência grelha → pórtico (ANA-02, com as cargas do K.4)
 - [ ] K.5 Vista analítica no 3D: sólido desligado, barras, nós, vínculos, eixos locais e cargas, com o aviso "não comparado com o TQS" até o K.7

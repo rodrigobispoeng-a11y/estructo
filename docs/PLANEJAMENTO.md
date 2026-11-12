@@ -1,6 +1,6 @@
 # ESTRUCTO — Planejamento integrado
 
-**Versão 0.13 • 12/11/2026 • Documento único e evolutivo**
+**Versão 0.15 • 12/11/2026 • Documento único e evolutivo**
 
 Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; os pedidos de 07/11/2026 sobre modelador, vistas, documentação e emissão, com **[v0.8]**; a meta de equivalência ao TQS Pleno, com **[v0.9]**; o preparo para controle por IA via MCP, com **[v0.10]**; os objetos de volumetria (sólidos 3D sem caráter estrutural), com **[v0.11]**; o editor gráfico e de armaduras (ADR-0007), com **[v0.12]**; o dimensionamento e o detalhamento de lajes como frente própria, com **[v0.13]**; os blocos sobre estacas como frente própria, com **[v0.14]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
 
@@ -684,6 +684,28 @@ Resumo:
   com item, combinação crítica e "Por quê?".
 - Gate próprio **G10B**, Fase Q do ROADMAP. Usa a Fase P para o desenho; não trava nem é travada pelo G10A.
 
+### 11.8 Pilares: solver, dimensionamento e detalhamento [v0.15]
+Pedido do Eng. Rodrigo em 12/11/2026 (09h35): resolver pilares pela curvatura aproximada, pela rigidez κ aproximada,
+pelo pilar-padrão acoplado a N-M-1/r e pelo método geral; tratar os esforços do pórtico, a segunda ordem e os efeitos
+locais e localizados; dimensionar e detalhar; ferramentas de análise local das lâminas de pilares-parede na edição de
+armadura; pilares-parede discretizáveis no modelador; curvas e superfície de interação em 2D e 3D. **[proposta]** até
+o aceite do U.0.
+
+Proposta completa em `docs/pilares/PROPOSTA-PILARES.md`; arquitetura no ADR-0011 (Proposto); dúvidas D-220 a D-234.
+Resumo:
+
+- **Núcleo de seção comum** (`estructo/concreto/secao/`): polígonos com furos e barras, concreto até C90, integração
+  analítica exata com tangente e fibras como conferência; equilíbrio, ELU pelos domínios, superfície (N, Mx, My),
+  curvas Mx-My e N-M, N-M-1/r com EIsec e κ. Serve também a estacas, arranques de blocos e vigas.
+- **Lance isolado** com sete caminhos sobre a mesma entrada: dispensa (λ1), curvatura aproximada, κ iterativo e direto,
+  N-M-1/r, método geral (barra própria NLFG, comprimento de arco, carga-limite, convergência por refinamento) e a
+  fórmula de interação da 17.2.5; método de projeto por critério e quadro comparativo.
+- **Pilar-parede** em três níveis: seção inteira, lâminas e faixas da 15.9.3, modelo com malha (faixas ligadas,
+  método geral do conjunto); com "Discretizado", esforços por lâmina vindos do pórtico (frente Análise).
+- **Visualização**: superfície 3D no VTK com as combinações e a seta de 1ª para 2ª ordem, curvas 2D interativas.
+- Detalhamento Eberick com a Fase P; contrato de esforços na base e de arranques com a Fase Q.
+- Gate próprio **G10P**, Fase U do ROADMAP. Começa com esforços digitados; esforços próprios depois do G04/G06/G09.
+
 ## 12. Colisão de armaduras [v0.5]
 
 Objetivo O5. Gate G03A (básico) e G10A (em elementos dimensionados).
@@ -903,6 +925,7 @@ Esta tabela substitui as fases 0–10 da v0.4 e a tabela de gates da especifica�
 | G10A [v0.5] | Detalhamento por elemento | Casos da seção 11.4 (vigas, pilares Eberick, lajes) e CT-21/23 de colisão; no R1 com esforços importados (G04T), no R4 com esforços próprios | 6, 8 | R1/R4 |
 | G10L [v0.13] | Lajes: dimensionamento e detalhamento | Faixas e regiões, flexão, cortante, punção e ELS com oráculo; solução de barras e plantas de positivo e negativo nos casos de laje da 11.4 e da 11.6; CT-05, CT-23 e CT-25 (lajes) comparados com o TQS; edição com faixas associadas e reconciliação | 6, 8 | R2/R4 |
 | G10B [v0.14] | Blocos sobre estacas: reações, bielas e tirantes, verificações e detalhamento | Exemplos de livro (Blévot, Schiel, bielas e tirantes gerais) com página; consistência entre métodos (R2 = R1, B3 = B1) e convergência; edifícios de teste com blocos do TQS V22 com tolerâncias aprovadas antes; DXF conferido com os do escritório | 6, 8 | R1/R4 |
+| G10P [v0.15] | Pilares: 2ª ordem local por vários métodos, pilar-parede, dimensionamento e detalhamento | Exemplos de Kimura (2021) e dos Comentários da NB-1 com número e página; consistência entre métodos (P3 ≈ P4 no domínio do P3) e convergência do método geral; edifícios de teste com pilares do TQS V22 com tolerâncias aprovadas antes; casos de pilar da 11.4 com a referência Eberick | 6, 8 | R1/R4 |
 | G11 | Edição inteligente | Reconciliação B/U/N, estados de aprovação, CT-18 | 10 (parte) | R4 |
 | G11A [v0.5] | Pranchas de produção | Planta de formas (13.4), pranchas de armação (13.5), montagem automática, emissão com pacote, métrica de eficiência (13.7) | 10 | R2/R4 |
 | G12 | Construção incremental | CT-12, ativação e idade; depois CT-13 | — | R5 |
@@ -1162,5 +1185,6 @@ Fontes consultadas em 04/11/2026; regras e limites normativos dependem dos texto
 | 0.12 | 12/11/2026 | Editor gráfico e de armaduras (11.5, ADR-0007 proposto, ROADMAP fase P) |
 | 0.13 | 12/11/2026 | Dimensionamento e detalhamento de lajes como frente própria (11.6, gate G10L, CT-25, risco R12, ROADMAP fase L, D-130 a D-133) |
 | 0.14 | 12/11/2026 | Blocos sobre estacas como frente própria (11.7, gate G10B, ADR-0010 proposto, ROADMAP fase Q, D-200 a D-211) |
+| 0.15 | 12/11/2026 | Motor de pilares como frente própria (11.8, gate G10P, ADR-0011 proposto, ROADMAP fase U, D-220 a D-234) |
 
 Atualizar este arquivo quando houver decisão de produto, resultado de benchmark, conclusão de gate ou mudança de escopo. Registrar realizado e planejado separadamente; decisões detalhadas vão para o registro D-xx/ADR, não para este texto.

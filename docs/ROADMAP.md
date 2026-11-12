@@ -542,6 +542,44 @@ Dúvidas D-200 a D-219.
 - [ ] Q.10 Memorial do bloco com o método de cada número
 - [ ] Q.11 [validação] Aceite do G10B: livros e edifícios de teste com blocos do TQS V22, tolerâncias aprovadas antes
 
+## Fase U — Pilares: solver, dimensionamento e detalhamento (PLANEJAMENTO 11.8, ADR-0011, gate G10P, pedido de 12/11/2026)
+Proposta em `docs/pilares/PROPOSTA-PILARES.md`. Núcleo de seção comum, 2ª ordem local por vários métodos com
+comparação e convergência, pilar-parede em três níveis, superfície e curvas de interação, detalhamento Eberick.
+Começa com esforços digitados. Dúvidas D-220 a D-239.
+- [ ] U.0 [validação] Aceite da proposta, do ADR-0011 e das D-220 a D-234 (método de projeto, alcance do método geral,
+  pilar-parede, gráficos)
+- [ ] U.1 Referências: critérios de pilares do TQS V22 como lista de conferência (prints das telas), imagem Eberick e
+  pranchas de pilares do escritório (D-231), lista de oráculos de Kimura (2021) e dos Comentários da NB-1 com número e
+  página, sem copiar arquivos
+- [ ] U.2 Núcleo da seção em `estructo/concreto/secao/`: polígonos com furos, barras, concreto C20–C90 (8.2.10.1) nos
+  diagramas de ELU e de 2ª ordem, aço; integração analítica com tangente e fibras de conferência; oráculos fechados
+- [ ] U.3 Equilíbrio e ELU da seção: plano de deformação para (N, Mx, My), domínios, superfície de interação, curvas
+  Mx-My e N-M, aproveitamento (D-224); Kimura Ex. 1 e 2, seção circular contra o FundaCalc
+- [ ] U.4 N-M-1/r em qualquer direção, EIsec e κ pela 15.3.1; Kimura Ex. 10 a 13
+- [ ] U.5 Lance isolado: le, λ, αb, λ1, M1d,mín e envoltória mínima, λ ≤ 200 (Emenda 1); Kimura Ex. 5 e 21 a 24
+- [ ] U.6a Curvatura aproximada (Kimura Ex. 6)
+- [ ] U.6b κ aproximado iterativo e direto (Kimura Ex. 8 e 9)
+- [ ] U.6c Pilar-padrão acoplado a N-M-1/r (Kimura Ex. 11 e 12)
+- [ ] U.6d Flexão oblíqua: 15.8.3.3.5 e 17.2.5 contra a superfície exata (Kimura Ex. 20, D-222)
+- [ ] U.7 Método geral: barra NLFG própria, imperfeição ou M1d,mín, fluência (15.8.4), vínculos e molas, comprimento de
+  arco e carga-limite, convergência por refinamento; Euler e Kimura Ex. 14 a 16 (D-221, D-223, D-229)
+- [ ] U.8 Quadro comparativo dos métodos e convergência, tolerâncias aprovadas antes (D-230)
+- [ ] U.9 Contrato `EsforcoPilar` e `PilarEntrada` (D-234): digitado, importado do TQS (G04T), do Estructo (G04/G06/G09);
+  efeitos já cobertos; seções de verificação (D-226); saída para blocos e sapatas (Fase Q)
+- [ ] U.10 Dimensionamento: catálogo de arranjos, busca do arranjo de menor peso, seleção no lance (D-228), taxas,
+  18.4, cortante e torção, dimensões mínimas e γn, "Por quê?"
+- [ ] U.11a Pilar-parede: lâminas automáticas e editáveis (`LaminaPilar`), dispensa da 15.9.2
+- [ ] U.11b Faixas da 15.9.3 (Kimura Ex. 25 e 26)
+- [ ] U.11c Modelo com malha (Kimura Ex. 27 e 28) e esforços transversais da 18.5 (D-225)
+- [ ] U.11d Pilar-parede discretizado no pórtico, combinado com a frente Análise (D-232)
+- [ ] U.12 Visualizador: superfície 3D (VTK) com combinações e setas de 2ª ordem, curvas 2D (D-233), seção com tensões,
+  deformada do método geral, lâminas em cores, quadro de métodos
+- [ ] U.13 Detalhamento Eberick com o ferro inteligente da Fase P: longitudinais, emendas, arranques, mudanças de
+  seção, estribos e grampos, 3D e DXF (casos de pilar da 11.4)
+- [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas
+- [ ] U.15 Memorial do pilar com o método de cada número
+- [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes
+
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.
 - [ ] F.1 [validação] O Eng. Rodrigo confere a especificação e responde DUVIDAS D-05 a D-08 (D-05, D-06 e D-07 respondidas em 08/11/2026; perdas no peso, `RD=`, escala do pilar pela referência Eberick)

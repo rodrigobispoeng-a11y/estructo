@@ -65,8 +65,9 @@ def test_um_ferro_por_posicao_e_tabela_consolidada():
     assert rf.conferir(doc) == []
     # a principal e a distribuição com a faixa na planta; as longitudinais com a quantidade
     assert fs[7].faixa is not None and fs[8].faixa is not None and fs[1].faixa is None and fs[1].quantidade == 4
-    textos = [t.texto for m in (7, 8) for t in fdz.representacao(fs[m], doc.escala).textos]
-    assert {"9 N7 ø 12.5 C/15", "17 N8 ø 8 C/15", "N7 ø 12.5 C=280", "N8 ø 8 C=130"} <= set(textos)
+    textos = [t.texto for m in (1, 7, 8) for t in fdz.representacao(fs[m], doc.escala, "familia").textos]
+    assert doc.aplicacao["formato"] == "familia"
+    assert {"9 N7 C/15", "17 N8 C/15", "9 N7 ø 12,5 C/15 C=280", "17 N8 ø 8 C/15 C=130", "4 N1 ø 16 C=560"} <= set(textos)
 
 
 def test_sem_sapata_do_p2_e_marcas_seguidas():
@@ -145,7 +146,7 @@ def test_titulo_notas_e_avisos():
     textos = _textos(doc)
     assert "VIGA ALAVANCA VA1 + SAPATA DE DIVISA" in textos and "NOTAS:" in textos
     assert any("sem barras do topo nem do fundo" in s for s in textos)
-    assert "SAPATA S2" in textos
+    assert "S2" in textos
     # uma tabela e um resumo só (os da S2 saem)
     assert len([o for o in doc.objetos if o.tabela is not None]) == 2
 

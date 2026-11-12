@@ -572,12 +572,14 @@ def documento(d: av.AlavancaDados, d2: sp.SapataDados | None = None, escala: int
     # tabela e resumo consolidados à direita, abaixo da linha da planta; notas embaixo
     xt = f.caixa()[2] + vao
     yt = linha1[1] - vao
-    tabela = rf.TabelaFerros(tipo="ferros", origem=(xt, yt), elemento=d.nome, perdas=0.0)
+    tabela = rf.TabelaFerros(tipo="ferros", origem=(xt, yt), elemento=d.nome, perdas=0.0,
+                            formato=sd.FORMATO)
     f.objetos.append(dd.ObjetoDesenho(nivel=N_TABELA, tabela=tabela))
     doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=d.nome, escala=escala,
                               niveis=[dd.NivelDesenho(n, nome) for n, nome in NIVEIS], objetos=f.objetos)
     cx = rf.caixa_do_objeto(tabela, doc, escala)
-    resumo = rf.TabelaFerros(tipo="resumo", origem=(xt, cx[1] - 2.5 * t), elemento=d.nome, perdas=0.0)
+    resumo = rf.TabelaFerros(tipo="resumo", origem=(xt, cx[1] - 2.5 * t), elemento=d.nome, perdas=0.0,
+                            formato=sd.FORMATO)
     f.objetos.append(dd.ObjetoDesenho(nivel=N_TABELA, tabela=resumo))
     yn = rf.caixa_do_objeto(resumo, doc, escala)[1] - 2.0 * t
     for i, linha in enumerate(["NOTAS:"] + [l for n in notas(d, avisos, magro) for l in quebrar(n)]):
@@ -589,7 +591,7 @@ def documento(d: av.AlavancaDados, d2: sp.SapataDados | None = None, escala: int
     f.texto(N_TITULO, f"VIGA ALAVANCA {d.nome.upper()} + SAPATA DE DIVISA", (planta[0], y1 + 3.3 * t),
             altura_mm=TITULO_MM, alinhar="esquerda")
     doc.aplicacao = {"tipo": "alavanca", "dados": av.para_dict(d), "sapata2": sp.para_dict(d2) if d2 else None,
-                     "magro": magro, "escala": escala_pedida, "objetos": [o.id for o in doc.objetos]}
+                     "magro": magro, "escala": escala_pedida, "formato": sd.FORMATO, "objetos": [o.id for o in doc.objetos]}
     return doc
 
 

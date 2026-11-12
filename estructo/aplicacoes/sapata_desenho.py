@@ -50,6 +50,12 @@ ESCALA_25_ATE = 2.0               # m: maior lado até 2,00 m em 1:25, acima em 
 T_MM = 2.0                        # unidade do arranjo, mm de papel
 TEXTO_MM = 2.0                    # corpo (PADRAO-DESENHO-ARMACAO 4.1)
 TITULO_MM = 2.5
+# formato da família (DXF de referência do SapataCalc, 12/11/2026, D-149): nome da sapata 4,8 mm, títulos dos cortes
+# 2,8 mm, letras das marcas 2,4 mm (24, 14 e 12 em 1:50)
+NOME_MM = 4.8
+TITULO_CORTE_MM = 2.8
+LETRA_CORTE_MM = 2.4
+FORMATO = "familia"
 LARGURA_LETRA = 0.8               # largura média da letra Romans / altura, só para centrar e afastar textos
 VAO = 4.0                         # t, entre blocos do arranjo
 NOTA_MAX = 60                     # caracteres por linha das notas
@@ -222,11 +228,20 @@ def _planta(f: _Folha, arm: sp.ArmacaoSapata) -> dict:
         e = sg * (meia + (2.0 + 2.8 * pilha[pos.direcao]) * t)
         pilha[pos.direcao] += 1
         f.prim(N_COTA, "Linha", [_ponto(pos, cb + sg * meia_reta, dd_), _ponto(pos, e + sg * 0.4 * t, dd_)])
-        f.prim(N_COTA, "Círculo", [_ponto(pos, e, dd_)], raio=0.15 * t)
+        _ponto_cheio(f, _ponto(pos, e, dd_), 0.15 * t)
         c0, c1 = min(pos.coordenadas) / 100, max(pos.coordenadas) / 100
         faixas[pos.nome] = [_ponto(pos, e, c0), _ponto(pos, e, c1), _espacamento_escrito(pos), pos.quantidade]
     _estribos_planta(f, arm)
     return faixas
+
+
+def _ponto_cheio(f: _Folha, centro: tuple, raio: float) -> None:
+    """Ponto cheio da chamada (SapataCalc `Circulo(..., cheio=True)`): o círculo e a hachura sólida dele."""
+    f.prim(N_COTA, "Círculo", [centro], raio=raio)
+    pts = [(centro[0] + raio * math.cos(2 * math.pi * k / 16), centro[1] + raio * math.sin(2 * math.pi * k / 16))
+           for k in range(16)]
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_COTA, anotacao=DesenhoPlanta(
+        tipo="Hachura", pontos=pts, padrao_hachura="Sólida")))
 
 
 def _estribos_planta(f: _Folha, arm: sp.ArmacaoSapata) -> None:
@@ -286,7 +301,7 @@ def _croqui_estribo(f: _Folha, est: sp.PosicaoEstribo, aco: str) -> None:
     # a chamada do editor fica em pé, do lado de fora do lado maior (à direita): as medidas vão à esquerda e acima
     # e abaixo do comprimento dela, para não se cruzarem
     ferro = f.objetos[-1].ferro
-    meia = len(fdz.texto_chamada(ferro)) * LARGURA_LETRA * TEXTO_MM * f.mm / 2
+    meia = len(fdz.texto_chamada(ferro, formato=FORMATO)) * LARGURA_LETRA * TEXTO_MM * f.mm / 2
     alturas = f"{min(est.alturas)} a {est.h}" if est.variavel else str(est.h)
     f.texto(N_FERRO, alturas, (-1.0 * t - len(alturas) * LARGURA_LETRA * TEXTO_MM * f.mm / 2, H / 2))
     f.texto(N_FERRO, str(est.b), (B / 2, max(H + 1.2 * t, H / 2 + meia + 1.0 * t)))
@@ -369,11 +384,11 @@ def _marcas_corte(f: _Folha, d: sp.SapataDados, caixa: tuple, letras: tuple = ("
     for xa, xb, xe in ((x0 - L, x0, x0 - L), (x1, x1 + L, x1 + L)):
         f.prim(N_CORTE, "Linha", [(xa, yc), (xb, yc)])
         f.prim(N_CORTE, "Linha", [(xe, yc), (xe, yc - k)])
-        f.texto(N_CORTE, letras[0], (xe, yc - k - 1.0 * t), altura_mm=TITULO_MM)
+        f.texto(N_CORTE, letras[0], (xe, yc - k - 1.0 * t), altura_mm=LETRA_CORTE_MM)
     for ya, yb, ye in ((y0 - L, y0, y0 - L), (y1, y1 + L, y1 + L)):
         f.prim(N_CORTE, "Linha", [(xc, ya), (xc, yb)])
         f.prim(N_CORTE, "Linha", [(xc, ye), (xc + k, ye)])
-        f.texto(N_CORTE, letras[1], (xc + k + 1.0 * t, ye), altura_mm=TITULO_MM)
+        f.texto(N_CORTE, letras[1], (xc + k + 0.3 * t, ye), altura_mm=LETRA_CORTE_MM, alinhar="esquerda")
 
 
 def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
@@ -471,7 +486,7 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
 def notas(arm: sp.ArmacaoSapata, magro: float = MAGRO_PADRAO) -> list[str]:
     d = arm.dados
     lin = [f"Cobrimento c = {sp.br_num(d.cobrimento * 100, 1)} cm. Medidas em cm.",
-           f"Aço CA-{d.aco.rstrip('AB')}" + (f"; concreto fck = {sp.br_num(d.fck, 0)} MPa." if d.fck else ".")]
+           f"Aço CA {d.aco.rstrip('AB')}" + (f"; concreto fck = {sp.br_num(d.fck, 0)} MPa." if d.fck else ".")]
     if magro > 1e-9:
         lin.append(f"Lastro de concreto magro com {sp.br_num(magro * 100, 1)} cm sob a sapata.")
     lin.append("Arranques dos pilares não detalhados.")
@@ -480,7 +495,7 @@ def notas(arm: sp.ArmacaoSapata, magro: float = MAGRO_PADRAO) -> list[str]:
 
 def _titulo_corte(f: _Folha, objetos: list, nome: str) -> None:
     x0, y0, x1, _ = f.caixa(objetos)
-    f.texto(N_CORTE, nome, ((x0 + x1) / 2, y0 - 2.5 * f.t), altura_mm=TITULO_MM)   # abaixo do texto das cotas
+    f.texto(N_CORTE, nome, ((x0 + x1) / 2, y0 - 2.5 * f.t), altura_mm=TITULO_CORTE_MM)   # abaixo do texto das cotas
 
 
 def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = MAGRO_PADRAO,
@@ -547,12 +562,13 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
     # tabela e resumo à direita do corte A-A e dos croquis de baixo, abaixo da linha da planta; notas embaixo
     xt = max(planta[2], f.caixa(f.objetos[n_baixo:])[2]) + vao
     yt = linha1[1] - vao
-    tabela = rf.TabelaFerros(tipo="ferros", origem=(xt, yt), elemento=d.nome, perdas=0.0)
+    tabela = rf.TabelaFerros(tipo="ferros", origem=(xt, yt), elemento=d.nome, perdas=0.0, formato=FORMATO)
     f.objetos.append(dd.ObjetoDesenho(nivel=N_TABELA, tabela=tabela))
     doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=d.nome, escala=escala,
                               niveis=[dd.NivelDesenho(n, nome) for n, nome in NIVEIS], objetos=f.objetos)
     cx = rf.caixa_do_objeto(tabela, doc, escala)
-    resumo = rf.TabelaFerros(tipo="resumo", origem=(xt, cx[1] - 2.5 * t), elemento=d.nome, perdas=0.0)
+    resumo = rf.TabelaFerros(tipo="resumo", origem=(xt, cx[1] - 2.5 * t), elemento=d.nome, perdas=0.0,
+                             formato=FORMATO)
     f.objetos.append(dd.ObjetoDesenho(nivel=N_TABELA, tabela=resumo))
     yn = rf.caixa_do_objeto(resumo, doc, escala)[1] - 2.0 * t
     linhas = ["NOTAS:"] + [l for n in notas(arm, magro) for l in quebrar(n)]
@@ -562,10 +578,10 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
     # título em cima, à esquerda da planta
     y1 = f.caixa()[3]
     f.texto(N_TITULO, f"(ESCALA 1:{escala})", (planta[0], y1 + 1.5 * t), alinhar="esquerda")
-    f.texto(N_TITULO, f"SAPATA {d.nome.upper()}", (planta[0], y1 + 3.3 * t), altura_mm=TITULO_MM,
+    f.texto(N_TITULO, d.nome, (planta[0], y1 + 3.3 * t + (NOME_MM - TEXTO_MM) * f.mm / 2), altura_mm=NOME_MM,
             alinhar="esquerda")
     doc.aplicacao = {"tipo": "sapata", "dados": sp.para_dict(d), "magro": magro, "escala": escala_pedida,
-                     "objetos": [o.id for o in doc.objetos]}
+                     "formato": FORMATO, "objetos": [o.id for o in doc.objetos]}
     return doc
 
 

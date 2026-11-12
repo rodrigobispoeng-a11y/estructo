@@ -206,6 +206,7 @@ def de_dict(dados, caminho: str = "ferro") -> Ferro:
 # --- representação (P.3d2) -------------------------------------------------------------------------------------------
 RAIO_MARCADOR_MM = 0.75          # marcador da ponta da faixa, mm de papel (PADRAO-DESENHO-ARMACAO 5: marcador pequeno)
 AFASTAMENTO_TEXTO_MM = 1.0       # do traço até a base do texto, mm de papel
+SETA_FAMILIA_MM = 1.2            # seta aberta da faixa no formato da família (0,6 t, SapataCalc cad.seta)
 FONTE_FERRO = "Romans"           # textos de ferro em Romans (pedido de 12/11/2026, ROADMAP P.3)
 
 
@@ -286,16 +287,37 @@ def _texto(texto, ponto, angulo, altura):
                          fonte=FONTE_FERRO)
 
 
-def texto_chamada(f: Ferro, convencao: str = "externas") -> str:
+# Formato da família (SapataCalc e os apps da família, pedido do Eng. Rodrigo em 12/11/2026 16h45, D-149): vírgula
+# decimal, faixa curta "31 N1 C/9,5" do lado de fora com setas e traços nas pontas, chamada completa
+# "31 N1 ø 12,5 C/9,5 C=276". O documento escolhe pelo `aplicacao["formato"]` ("familia"); vazio é o do Estructo.
+FORMATO_FAMILIA = "familia"
+
+
+def numero_familia(v: float) -> str:
+    """Até uma casa, vírgula decimal, sem zeros à direita: 12,5; 9,5; 10."""
+    return f"{round(float(v), 1):g}".replace(".", ",")
+
+
+def texto_faixa_familia(f: Ferro) -> str:
+    fx = faixa_de(f)
+    return f"{fx.quantidade} N{f.marca} C/{numero_familia(fx.espacamento * 100)}"
+
+
+def texto_chamada(f: Ferro, convencao: str = "externas", formato: str = "") -> str:
     """Chamada do padrão 4.2: "[qtd] N<marca> ø <bitola> C=<cm>"; a quantidade só aparece sem faixa e maior que 1 (com
-    faixa ela está no texto da faixa). Comprimento na convenção da D-139, em cm inteiros."""
+    faixa ela está no texto da faixa). Comprimento na convenção da D-139, em cm inteiros. No formato da família, a
+    chamada completa "qtd N<marca> ø <bitola> [C/<s>] C=<cm>", com vírgula."""
     from estructo.desenho.ferros import texto_bitola
     c = math.floor(br.comprimento(barra_de(f), convencao) * 100 + 0.5)    # meio centímetro sobe
+    if formato == FORMATO_FAMILIA:
+        fx = faixa_de(f)
+        s = f" C/{numero_familia(fx.espacamento * 100)}" if fx is not None else ""
+        return f"{quantidade_total(f)} N{f.marca} ø {numero_familia(f.bitola)}{s} C={c:d}"
     qtd = f"{f.quantidade} " if f.faixa is None and f.quantidade > 1 else ""
     return f"{qtd}N{f.marca} ø {texto_bitola(f.bitola)} C={c:d}"
 
 
-def representacao(f: Ferro, escala: float) -> Representacao:
+def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
     """O que se desenha do ferro na escala 1:`escala`: eixo com as dobras, a faixa (linha, marcadores e o texto
     "n N ø C/s" ao longo dela) e a chamada no meio do trecho reto mais longo, acima dele. Textos em mm de papel."""
     from estructo.desenho.detalhes_tipicos import Primitiva
@@ -303,16 +325,33 @@ def representacao(f: Ferro, escala: float) -> Representacao:
     eixo = eixo_desenhado(f)
     faixa, textos = [], []
     fx = faixa_de(f)
+    familia = formato == FORMATO_FAMILIA
     if fx is not None:
         faixa.append(Primitiva("Linha", [fx.inicio, fx.fim]))
-        for p in (fx.inicio, fx.fim):
-            faixa.append(Primitiva("Círculo", [p], raio=RAIO_MARCADOR_MM * mm))
         u = _unit(fx.inicio, fx.fim) if fx.comprimento > 1e-9 else (1.0, 0.0)
         ang = _angulo_legivel(u)
         nrm = (-math.sin(ang), math.cos(ang))
-        meio = ((fx.inicio[0] + fx.fim[0]) / 2 + nrm[0] * AFASTAMENTO_TEXTO_MM * mm,
-                (fx.inicio[1] + fx.fim[1]) / 2 + nrm[1] * AFASTAMENTO_TEXTO_MM * mm)
-        textos.append(_texto(ds.texto_faixa(fx, f.marca, f.bitola), meio, ang, _altura("texto.faixa")))
+        if familia:
+            # SapataCalc `armacao._distribuicao` e `cad.seta`: seta aberta (0,6 t, ±155°) e traço de 1,2 t para o lado
+            # do desenho e 0,4 t para o do texto em cada ponta; o texto do lado de fora, com o topo a 0,5 t (t = 2 mm)
+            for p, sg in ((fx.fim, 1.0), (fx.inicio, -1.0)):
+                ux, uy = u[0] * sg, u[1] * sg
+                for a in (math.radians(155.0), math.radians(-155.0)):
+                    vx, vy = ux * math.cos(a) - uy * math.sin(a), ux * math.sin(a) + uy * math.cos(a)
+                    faixa.append(Primitiva("Linha", [p, (p[0] + SETA_FAMILIA_MM * mm * vx,
+                                                         p[1] + SETA_FAMILIA_MM * mm * vy)]))
+                faixa.append(Primitiva("Linha", [(p[0] + nrm[0] * 2.4 * mm, p[1] + nrm[1] * 2.4 * mm),
+                                                 (p[0] - nrm[0] * 0.8 * mm, p[1] - nrm[1] * 0.8 * mm)]))
+            altura = _altura("texto.faixa")
+            d = -(AFASTAMENTO_TEXTO_MM + altura) * mm
+            meio = ((fx.inicio[0] + fx.fim[0]) / 2 + nrm[0] * d, (fx.inicio[1] + fx.fim[1]) / 2 + nrm[1] * d)
+            textos.append(_texto(texto_faixa_familia(f), meio, ang, altura))
+        else:
+            for p in (fx.inicio, fx.fim):
+                faixa.append(Primitiva("Círculo", [p], raio=RAIO_MARCADOR_MM * mm))
+            meio = ((fx.inicio[0] + fx.fim[0]) / 2 + nrm[0] * AFASTAMENTO_TEXTO_MM * mm,
+                    (fx.inicio[1] + fx.fim[1]) / 2 + nrm[1] * AFASTAMENTO_TEXTO_MM * mm)
+            textos.append(_texto(ds.texto_faixa(fx, f.marca, f.bitola), meio, ang, _altura("texto.faixa")))
     retas = [p for p in eixo if p.tipo == "Linha"]
     if retas:
         # a chamada fica no meio do trecho reto mais longo, do lado de fora do ferro: o lado oposto ao centro dos
@@ -337,5 +376,5 @@ def representacao(f: Ferro, escala: float) -> Representacao:
         else:                                   # do outro lado: a base do texto desce a altura dele
             d = -(AFASTAMENTO_TEXTO_MM + altura) * mm
         ponto = (meio[0] + nrm[0] * d, meio[1] + nrm[1] * d)
-        textos.append(_texto(texto_chamada(f), ponto, ang, altura))
+        textos.append(_texto(texto_chamada(f, formato=formato), ponto, ang, altura))
     return Representacao(eixo, faixa, textos)

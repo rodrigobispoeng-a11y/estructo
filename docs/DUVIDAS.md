@@ -142,6 +142,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   opção «formato da família»; quantidades, comprimentos e pesos exatos, geometria ±0,1 cm, arranjo da folha não
   comparado.
 - Estado: aberta. AGUARDA VALIDAÇÃO do Eng. Rodrigo antes do primeiro caso comparativo.
+- 12/11/2026: o Eng. Rodrigo pediu o detalhe da sapata igual ao DXF do SapataCalc (`armadura-S1.dxf`): o
+  «formato da família» passou a ser o da aplicação de sapata e de viga alavanca. Seguem abertas as tolerâncias da
+  comparação e as diferenças da D-157.
 
 ---
 
@@ -2642,3 +2645,15 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   Carregar um template nos Dados do edifício troca esquema, DWG e estilos pelos do template. O Ctrl+Z do modelo volta
   os desenhos; o do estilo fica na pilha das configurações. Pendentes: escolher o estilo de um desenho já existente
   pelo painel e a cor por desenho no painel.
+
+---
+
+## D-157 — Diferenças que ficam no detalhe da sapata em relação ao SapataCalc (aberta, 12/11/2026, P.6a)
+
+- Data: 12/11/2026. Item: P.6a (formato da família). Referência: `armadura-S1.dxf` enviado pelo Eng. Rodrigo.
+- Pergunta: (1) a fonte dos textos deve ser a Arial do app ou a Romans/OpenGost do Estructo? (2) a nota «Envoltória
+  das combinações de cálculo: C2.» entra quando houver o dimensionamento da sapata no Estructo?
+- Hipótese: fonte do Estructo (padrão dos outros desenhos, #195); a nota só quando o Estructo calcular a sapata, sem
+  inventar a combinação.
+- Estado: aberta.
+

@@ -135,7 +135,7 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
             prim(o.primitiva)
         elif o.ferro is not None:
             from estructo.desenho.ferro_desenho import representacao
-            rep = representacao(o.ferro, doc.escala)
+            rep = representacao(o.ferro, doc.escala, (doc.aplicacao or {}).get("formato", ""))
             for p in (*rep.eixo, *rep.faixa):
                 prim(p)
             for t in rep.textos:

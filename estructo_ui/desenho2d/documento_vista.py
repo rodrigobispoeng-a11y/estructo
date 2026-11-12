@@ -260,7 +260,7 @@ class VistaDocumento(VistaDesenho2D):
         """P.3d2: o ferro desenhado (`ferro_desenho.representacao`): eixo com as dobras no raio do pino, faixa com os
         marcadores e os textos em Romans, centrados no ponto, como filhos do traço (a seleção pega o conjunto)."""
         from estructo.desenho.ferro_desenho import representacao
-        rep = representacao(ferro, self.escala_vista)
+        rep = representacao(ferro, self.escala_vista, (self.doc.aplicacao or {}).get("formato", ""))
         caminho = QPainterPath()
         for p in (*rep.eixo, *rep.faixa):
             caminho_da_primitiva(p, caminho)

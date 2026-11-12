@@ -72,7 +72,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   representação se resolve na P.3d. Fecho num vértice côncavo pode cruzar outro lado: levar ao `verificar` na P.3d.
 - Estado: aberta (hipótese adotada).
 
-## D-139 — Pino de dobra e convenção de comprimento do ferro (hipótese adotada, 12/11/2026, P.3a)
+## D-139 — Pino de dobra e convenção de comprimento do ferro (respondida, 12/11/2026, P.3a)
 
 - Data: 12/11/2026. Item: P.3a. Código: `estructo/desenho/barra.py`.
 - Pergunta: (1) os múltiplos de ø do pino mínimo (ganchos 9.4.2.3, estribos 9.4.6.1 da NBR 6118:2023) vieram da
@@ -83,7 +83,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   dobradas e cavaletes têm exigência própria. Padrão do comprimento: soma das medidas externas (ø·tan(θ/2) por dobra sobre o eixo), com
   "eixo" e "simples" disponíveis por parâmetro. Conferir os múltiplos no texto da norma da pasta privada e a convenção
   numa tabela de ferros de DXF do TQS antes da P.3g (tabela ligada).
-- Estado: aberta (hipótese adotada).
+- Estado: RESPONDIDA em 12/11/2026 (Eng. Rodrigo: "D-139: ok"). Ficam valendo os múltiplos das Tabelas 9.1 e 9.2
+  acima e o comprimento pela soma das medidas externas como padrão da tabela de ferros.
 
 ## D-138 — Como separar uma folha em detalhes e nomeá-los (hipótese adotada, 12/11/2026, P.2d)
 

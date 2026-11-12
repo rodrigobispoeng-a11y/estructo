@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — S.3a: carga concentrada na barra
+
+- Contrato (esquema 3): `CargaConcentrada` (caso, barra, posição a partir do início do trecho deformável, força e
+  momento globais) e `AnalysisSnapshot.cargas_concentradas`. Núcleo: `Elemento.pontuais`, forças nodais equivalentes
+  por N(a)ᵀ (lineares no axial e na torção, Hermite na flexão), exatas no elemento de Euler-Bernoulli. Adaptador:
+  leva as do caso; carga fora do trecho, em barra inexistente ou em elo bloqueia (S2-CARGA).
+- Testes (`test_solver_concentrada.py`, 7, e 1 no `test_solver_snapshot.py`): biapoiada com força vertical e
+  horizontal (Pb/L, θ = Pab(L + b)/6EIL), momento concentrado (±M0/L, θ = M0(L² − 3b²)/6EIL), balanço com momento,
+  axial e torção, biengastada (Pab²/L²), barra inclinada com offsets igual à barra dividida no ponto, balanço com
+  carga concentrada pelo contrato (Pa²(3L − a)/6EI).
+- Próximo: S.3b, transferência das reações das lajes na grelha às vigas do pórtico (ANA-02).
+
 ## 12/11/2026 — S.2c: CT-03 e CT-04 no solver, com PyNite como segundo cálculo
 
 - `tests/test_solver_ct03_ct04.py` (10 testes), geometria e cargas do roteiro (ROTEIROS-E8, seção 3): pilares 20 × 60,

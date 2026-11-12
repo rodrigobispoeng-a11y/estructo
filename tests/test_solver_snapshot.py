@@ -355,3 +355,19 @@ def test_avisos_do_gerador_seguem_no_resultado():
     s = _com_carga_lateral(_pilar_isolado(), (1.0, 0.0, 0.0))
     s = replace(s, diagnosticos=s.diagnosticos + (ct.Diagnostico("aviso", "K2-TESTE", "aviso do gerador"),))
     assert "K2-TESTE" in {a.codigo for a in ss.resolver_snapshot(s, "Lateral").avisos}
+
+
+def test_carga_concentrada_do_contrato():
+    """Pilar em balanço (L = 3, I = 0,60·0,20³/12 em X) com força concentrada P = 5 em X a a = 2 do pé:
+    δ_topo = P·a²·(3L − a)/(6EI) (Gere & Goodno, tabela G-1, balanço com carga concentrada)."""
+    s = _pilar_isolado()
+    b = s.barras[0]
+    s = replace(s, casos=(ct.CasoAnalise("Lateral", "ELS", "teste"),),
+                cargas_concentradas=(ct.CargaConcentrada("P1", "Lateral", b.id, 2.0, (5.0, 0.0, 0.0), (0.0, 0.0, 0.0),
+                                                         ()),))
+    r = ss.resolver_snapshot(s, "Lateral")
+    topo = next(n.id for n in s.nos if abs(n.z - 3.0) < 1e-9)
+    ei = E_C30 * 0.60 * 0.20 ** 3 / 12
+    assert r.deslocamentos[topo][0] == pytest.approx(5.0 * 4.0 * (9.0 - 2.0) / (6 * ei), rel=1e-9)
+    fora = replace(s, cargas_concentradas=(replace(s.cargas_concentradas[0], posicao=3.5),))
+    assert {d.codigo for d in ss.capacidades(fora, "Lateral")[0]} == {"S2-CARGA"}

@@ -6,6 +6,11 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — D-240 respondida
+
+- VALIDADO por Eng. Rodrigo em 12/11/2026: "d-240: mantenha a atual". O nó da estaca com dois ou mais tirantes segue
+  como CTT (fcd2); o aviso do `nos.py` passa a citar critério do projeto em vez de hipótese.
+
 ## 12/11/2026 — Q.6a: armaduras complementares e pressão de contato sob o pilar
 
 - `estructo/fundacoes/blocos/complementares.py`: malha de distribuição de 20 % das trações em cada direção

@@ -134,7 +134,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   como desenho simples. Unidade padrão cm.
 - Estado: aberta (hipótese adotada).
 
-## D-240 — Classe do nó da estaca com dois tirantes (aberta, 12/11/2026, Q.5f)
+## D-240 — Classe do nó da estaca com dois tirantes (respondida, 12/11/2026, Q.5f)
 
 - Data: 12/11/2026. Item: Q.5f. Código: `estructo/fundacoes/blocos/nos.py`.
 - Pergunta: no bloco de 4 ou mais estacas, o nó sobre a estaca recebe dois tirantes (os lados) e as bielas. A 22.3.2
@@ -145,7 +145,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   cita esta dúvida.
 - Junto: o α da ancoragem do tirante (9.4.2.5) fica em 1,0 até o detalhamento (Q.9) confirmar gancho com cobrimento
   ≥ 3φ no plano normal; e o arranque usa como comprimento disponível h − d' (da face superior até o tirante).
-- Estado: aberta.
+- Estado: RESPONDIDA por Eng. Rodrigo em 12/11/2026: manter a hipótese atual (nó da estaca com dois ou mais tirantes
+  como CTT, fcd2). O α = 1,0 e o arranque com h − d' seguem como hipóteses até o Q.9.
 
 ## D-241 — Armaduras complementares e pressão de contato no bloco rígido (aberta, 12/11/2026, Q.6a)
 

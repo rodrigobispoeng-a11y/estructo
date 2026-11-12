@@ -576,8 +576,12 @@ Dúvidas D-200 a D-219.
 - [ ] Q.3d R4 placa sobre molas (porta do ACM do SapataCalc; MITC4 depois)
 - [ ] Q.3e R5 sólido 3D elástico próprio (patch test, cubo, viga) e estacas como barras ou molas
 - [ ] Q.3f Quadro comparativo de reações e convergência de malha (Richardson), com tolerâncias aprovadas antes
-- [ ] Q.4 Cargas: digitadas e importadas do TQS (leitor do `ESFORCOS-ATUANTES.TXT`), combinações ELU, características
-  e de serviço à vista, peso próprio do bloco e do solo (D-205, D-206); envoltória do edifício depois do G04/G07
+- [x] Q.4a Casos de carga e combinações à vista (ELU, característica, frequente, quase permanente), com as parcelas,
+  peso próprio do bloco desfavorável e favorável (D-205, D-206, D-215)
+- [x] Q.4b Leitor dos esforços de fundação do TQS (`ESFORCOS-ATUANTES.TXT`/`PORLID.TXT`) com a `Convencao`, tf → kN
+- [x] Q.4c Envoltória das reações por estaca, com a combinação que governa, e a verificação geotécnica G1 (D-201)
+- [ ] Q.4d Peso do solo sobre o bloco e cargas do processamento do Estructo (envoltória do edifício, depois do
+  G04/G07, com o Q.2b e a frente de pilares)
 - [x] Q.5a B1 Blévot (2, 3 e 4 estacas); oráculo à mão no teste
 - [ ] Q.5a2 B1: oráculo de bibliografia técnica robusta com página (critério original do Q.5a e do G10B), depois
   da D-208

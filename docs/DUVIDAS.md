@@ -929,6 +929,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Estado: aberta. Atualização em 12/11/2026 (D-97): a opção G11 = 0 do TQS é "laje apoia no CG do pilar"
   (confirma a hipótese); G13 e G14 vêm os dois ligados no TQS, então o G13 como alternativa ao G14 e a frase "com G11 ligado, G13/G14
   não entram" ficam em revisão no K.3d5.
+- S.2b2b-4 (12/11/2026): o .GRE do Mod-Padrão mostra o nó do centroide com os giros do pilar inteiro (mola) e Z preso;
+  o apoio deixou de ser só simples em Z (D-183).
 
 ## D-93 — Importar pasta de detalhes e áreas cheias do DXF (hipóteses adotadas, 12/11/2026, J.20d)
 

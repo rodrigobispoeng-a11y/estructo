@@ -160,6 +160,10 @@ class JanelaEditorDetalhe(QDialog):
         self.mensagem.setWordWrap(True)
         coluna.addWidget(self.mensagem)
         rodape = QHBoxLayout()
+        exportar = QPushButton("Exportar DXF…")             # P.5a
+        exportar.setObjectName("exportarDxf")
+        exportar.clicked.connect(self.exportar_dxf)
+        rodape.addWidget(exportar)
         rodape.addStretch(1)
         self.botao_salvar = QPushButton("Salvar na biblioteca")
         self.botao_salvar.setObjectName("salvarDetalhe")
@@ -347,6 +351,27 @@ class JanelaEditorDetalhe(QDialog):
         if f.faixa is not None:
             campos["faixa"] = [f.faixa[0], f.faixa[1], novos["espacamento"]]
         return self.vista.comando_documento(cd.editar_ferro, sel[0].id, **campos)
+
+    def perguntar_destino_dxf(self) -> str | None:
+        from PySide6.QtWidgets import QFileDialog
+        sugestao = str(self.caminho.parent / f"{self.vista.doc.nome or 'detalhe'}.dxf")
+        caminho, _ = QFileDialog.getSaveFileName(self, "Exportar DXF", sugestao, "Desenho DXF (*.dxf)")
+        return caminho or None
+
+    def exportar_dxf(self) -> bool:
+        """P.5a: o documento em DXF por níveis (cm), com a identidade de cada objeto para reabrir com os ferros."""
+        from estructo.desenho import dxf_documento as dx
+        self.vista.ativar_selecionar()
+        caminho = self.perguntar_destino_dxf()
+        if not caminho:
+            return False
+        try:
+            _dxf, rel = dx.exportar(self.vista.doc, caminho)
+        except (OSError, ValueError) as erro:
+            self.mensagem.setText(f"Não foi possível exportar: {erro}")
+            return False
+        self.mensagem.setText(f"DXF gravado em {caminho}. {rel.resumo()}")
+        return True
 
     def salvar(self) -> bool:
         """Grava o detalhe editado no lugar do original (mesmo id e categoria); a biblioteca vai para o disco na hora.

@@ -364,7 +364,17 @@ class JanelaDetalhesTipicos(QDialog):
         if nome is None:
             return False
         try:
-            detalhe, rel = imp.importar(caminho, nome, cat, self.escala.value(), self.unidade.currentData())
+            import ezdxf
+            from estructo.desenho import documento as dd
+            from estructo.desenho import dxf_documento as dx
+            arquivo = ezdxf.readfile(caminho)
+            if dx.do_estructo(arquivo):
+                # P.5b: DXF gravado pelo editor: volta com os ferros e a escala dele (id novo: pode ser cópia)
+                doc, rel = dx.abrir(arquivo, nome=nome)
+                doc.id = dd._novo_id()
+                detalhe = dd.para_detalhe(doc, cat, "Reaberto do DXF do Estructo")
+            else:
+                detalhe, rel = imp.importar(arquivo, nome, cat, self.escala.value(), self.unidade.currentData())
         except (OSError, ValueError, IOError) as erro:
             self.mensagem.setText(f"Não foi possível importar: {erro}")
             return False

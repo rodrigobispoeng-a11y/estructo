@@ -46,9 +46,16 @@ def test_formas_pena_impressa_sem_eixo_e_sem_edicao(qtbot):
     assert not caneta.isCosmetic() and caneta.widthF() == pytest.approx(largura)
     assert caneta.color() == QColor("#000000")
     assert caneta.dashPattern() == pytest.approx([3.0 / 0.35, 1.5 / 0.35], rel=1e-6)
+    # pedido de 11/11/2026 19h20: nas fôrmas a anotação se edita; a modelagem, não
     n = len(tipo.desenhos)
-    assert not janela._executar_dominio(cm.criar(ed, DesenhoPlanta("Texto", "T1", pontos=[(1.0, 1.0)]), tipo.id))
-    assert len(tipo.desenhos) == n and "não edita" in janela.statusBar().currentMessage()
+    assert janela._executar_dominio(cm.criar(ed, DesenhoPlanta("Texto", "T1", pontos=[(1.0, 1.0)]), tipo.id))
+    assert len(tipo.desenhos) == n + 1
+    v1 = _v1(tipo)
+    assert janela._executar_dominio(cm.alterar(ed, v1.id, deslocamento_titulo=(0.5, 0.5)))   # posição do título
+    nv = len(tipo.vigas)
+    assert not janela._executar_dominio(cm.mover(ed, [v1.id], 0.0, 1.0))
+    assert len(tipo.vigas) == nv and _v1(tipo).pontos[0][1] == 0.0
+    assert "não edita" in janela.statusBar().currentMessage()
     janela.registro.executar("ver.plotagem")
     assert not planta.modo_plotagem and _eixos(planta)
 

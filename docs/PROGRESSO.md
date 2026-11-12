@@ -6,6 +6,31 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.18, pedidos de 19h14–19h49
+
+- Copiar planta (aba Modelo › Planta): a janela escolhe os grupos (pilares, vigas, lajes, aberturas e shafts, bordos,
+  furos em vigas, textos/cotas/desenhos) e copia da planta atual para a imediatamente acima (pela cota), nas mesmas
+  coordenadas, num Ctrl+Z (`comandos.copiar_planta`, `pavimento_acima`). Pilar que morre na planta atual passa a
+  morrer na de cima, com a mesma seção. Apoios, contornos, laje da abertura e viga do furo apontam para as cópias.
+  Cópia que repete o que já existe em cima é recusada pela consistência (C-02) e nada muda.
+- Filtro de seleção: vale na caixa (janela e cruzamento), no clique e no brilho; o grupo "Fundações" cobre sapata,
+  bloco e estaca; sem filtro, eixos e furos continuam selecionáveis.
+- Brilho de seleção: ciano (#00E5FF) só no pilar; os demais como estavam. Aberturas, shafts e furos de viga brilham.
+- Modo fôrmas: textos, cotas, títulos, símbolos, legendas e eixos de locação se editam sem restrição; só a modelagem
+  continua restrita ao modelador e à verificação (`comandos.so_anotacao`).
+- Barra flutuante do 3D: só Vista, Visibilidade, Corte, Medir e Enquadrar (os comandos do modelo saíram).
+- Hachura de desenho (aba Desenho › Chamadas, só no modo fôrmas): dois cantos e Enter fazem um retângulo, três vértices
+  ou mais um polígono fechado; a janela escolhe o padrão (oito), a cor e a transparência. A hachura sai na cor
+  escolhida também na plotagem.
+- Pedido de 19h49: botões Só pilares, Só vigas, Só lajes e Só fundações no grupo Elementos (aba Modelo); de novo no
+  mesmo botão volta a selecionar todos.
+- Testes: `tests/test_pedidos_11_11_1914.py`, `test_esquema_vista.py`, `test_barra_flutuante_3d.py`.
+- Revisão (1ª rodada): a cópia com exceção de repetição era recusada (agora leva a definição base); cota amarrada a
+  elemento que fica, ou a pilar que não sobe, saía com pontos velhos ou âncora perdida (agora solta no ponto atual);
+  título da laje sem contorno saiu da lista de anotação; o filtro das fôrmas confere depois do ajuste das lajes.
+  Testes novos com as relações de verdade (apoios, contorno, abertura, furo, cota, apóstrofo no nome).
+- Hipóteses: DUVIDAS D-74. Snaps no padrão AutoCAD ficam no J.19.
+
 ## 11/11/2026 — J.17, respostas às pendências e pedidos de 19h00–19h38
 
 - Pilar que continua: a borda é traçada de novo por cima da hachura inclinada (a hachura não passa sobre a linha).

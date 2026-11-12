@@ -327,17 +327,9 @@ class Vista3D(QWidget):
             self.interator.Initialize()
 
     # --- barra flutuante (pedido do Eng. Rodrigo, 10/11/2026 04h54; grupos em 11/11/2026) ---------------------------
-    # Botões só com ícone, embaixo e no meio da área de desenho. As edições do modelo (desfazer, refazer, apagar, mover,
-    # copiar, espelhar; a janela executa pelo ID do ribbon, sobre a seleção) ficam soltas. Os controles da vista e da
-    # visualização (pedido de 11/11/2026: todos na barra flutuante, um botão por grupo que abre a lista das opções)
-    # ficam em Vista, Visibilidade, Corte e Medir, mais o Enquadrar; a barra de cima sai. Os itens das listas são as
-    # mesmas ações (o estado marcado é um só).
-    COMANDOS_MODELO = (("editar.desfazer", "desfazer", "Desfazer (Ctrl+Z)"),
-                       ("editar.refazer", "refazer", "Refazer (Ctrl+Y)"),
-                       ("editar.apagar", "apagar", "Apagar os elementos selecionados (Delete)"),
-                       ("editar.mover", "mover", "Mover a seleção: ponto base e destino na planta"),
-                       ("editar.copiar", "copiar", "Copiar a seleção: ponto base e destino na planta"),
-                       ("editar.espelhar", "espelhar", "Espelhar a seleção: dois pontos do eixo na planta"))
+    # Botões só com ícone, embaixo e no meio da área de desenho (pedido de 11/11/2026 19h20: só ferramentas da vista
+    # 3D; as edições do modelo saíram da barra). Os controles da vista ficam em Vista, Visibilidade, Corte e Medir, mais
+    # o Enquadrar; os itens das listas são as mesmas ações (o estado marcado é um só).
     GRUPOS_VISTA = (("vista", "vistas", "Vista: modo de exibição, modelo de vista, projeção, enquadrar e janela própria"),
                     ("visibilidade", "visibilidade", "Visibilidade: ocultar, isolar, mostrar tudo, transparência, cor "
                                                      "e estilos de visualização"),
@@ -430,11 +422,8 @@ class Vista3D(QWidget):
             s.setObjectName("separadorFlutuante3d")
             linha.addWidget(s)
 
-        for ident, nome_icone, dica in self.COMANDOS_MODELO:
-            botao(ident, nome_icone, dica).clicked.connect(lambda _c=False, i=ident: self.comandoModelo.emit(i))
-            if ident == "editar.refazer":
-                separador()
-        separador()
+        # pedido de 11/11/2026 19h20: a barra flutuante só tem ferramentas da vista 3D (desfazer, apagar, mover, copiar
+        # e espelhar ficam no ribbon e nos atalhos, que valem com o 3D em foco)
         menu_vis = self.visibilidade.menu()
         menu_vis.addSeparator()
         estilos = menu_vis.addAction("Estilos de visualização…", lambda: self.pedirEstilos.emit(self))

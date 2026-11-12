@@ -22,6 +22,38 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   base dos arranques fora da faixa de ângulos ganham aviso (ancoragem no Q.5f).
 - Pendente: Q.5d2 (estaca poligonal; bloco todo tracionado; momento não absorvido com vários pilares, D-210).
 
+## 12/11/2026 — S.3b: transferência das lajes da grelha ao pórtico (ANA-02)
+
+- `estructo/analitico/transferencia.py`: `transferir(portico, grelhas)` resolve cada grelha (todos os casos) e soma,
+  em cada nó, a força e o momento que as barras de laje aplicam nele. Nó no apoio do pilar (direto ou pelo elo G14)
+  vai à ponta do lance do pilar no pórtico, na cota da grelha; nó de viga vai à barra da mesma viga e ocorrência cujo
+  intervalo contém a abscissa, no ponto do trecho deformável mais próximo, com o momento de transporte (X − Q) × F.
+  Carga de outro elemento na barra de viga da grelha (parede da K.4d, escada): resultante no meio da barra (D-184).
+  O peso das vigas não passa (o pórtico já tem). Ponto sem destino no pórtico vira erro S3-SEM-DESTINO e o solver
+  bloqueia; grelha bloqueada (G7/G11, D-183) propaga o `Bloqueado`.
+- `transferir_edificio(projeto, edificio, portico)`: gera e carrega a grelha de toda ocorrência e nível auxiliar com
+  laje ou escada, transfere e troca o aviso K4-LAJES-PORTICO pelo S3-TRANSFERIDA.
+- Balanço por planta e caso: (F, ΣF·y, ΣF·x) da laje na grelha e o recebido pelo pórtico.
+- Testes (`test_transferencia_s3b.py`, 7), oráculos à mão: peso da laje no vão livre 25 × 0,12 × 3,80 × 2,30 =
+  26,22 kN no centro, chegando inteiro e no lugar (momentos) e somado às reações do pórtico (68,72 kN com vigas e
+  pilares); carga por área 2 × 10 = 20 kN; paredes no meio da laje e sobre o eixo da V1 (12 + 8 kN, momentos pela
+  posição); laje lisa direto aos pilares (29,88 kN); viga ausente bloqueia; grelha com G7 bloqueia.
+- Pendências: S.3c, comparação com o TQS (K.7c), espera D-183 ou uma rodada do TQS com o apoio articulado.
+
+
+## 12/11/2026 — K.9b5, tipo da escada: lisa, plissada, espinha de peixe e balanço (pedido de 09h38)
+
+- `Escada` ganha `tipo` (Lisa, Plissada, Espinha de peixe, Balanço), `viga_b`, `viga_h` e `lado_viga`; validação de tipo,
+  viga e lado. `escadas.volume` por tipo, `volume_da_viga` e `faixa_da_viga` (D-116).
+- Cargas na grelha: espinha e balanço carregam as pontas só na faixa da viga; o balanço soma um momento torçor concentrado
+  Q/2 · t na barra mais carregada de cada ponta, por caso, com o aviso K9-ESCADA-TORCAO (resposta de 09h41).
+- Planta: linhas da viga (e das pontas no balanço). 3D: plissada dobrada, viga em degraus na espinha e no balanço.
+- Painel: Modelo com explicação dos quatro tipos, viga b × h e lado da viga.
+- Testes: `tests/test_escada_k9b5.py` (volumes, pontas e momentos à mão no teste). Capturas
+  `docs/capturas/K9b5-escada-tipos.png` e `docs/capturas/K9b5-escada-3d.png`.
+- Pendências: o desenho esquemático de cada tipo no painel ficou como texto explicativo (figura no K.9b6, novo no ROADMAP);
+  espessura mínima da plissada, longarina no pórtico e conforto do degrau aguardam o Eng. Rodrigo (D-116).
+
 ## 12/11/2026 — Q.4a, Q.4b e Q.4c: combinações do bloco, leitor do TQS e envoltória das reações
 
 - `estructo/fundacoes/blocos/cargas.py`: `CasoCarga` com tipo (permanente, variável, vento, desaprumo e o misto
@@ -107,6 +139,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   axial e torção, biengastada (Pab²/L²), barra inclinada com offsets igual à barra dividida no ponto, balanço com
   carga concentrada pelo contrato (Pa²(3L − a)/6EI).
 - Próximo: S.3b, transferência das reações das lajes na grelha às vigas do pórtico (ANA-02).
+
 ## 12/11/2026 — K.9a3b: C-03 (laje sem apoio) separado por nível auxiliar
 
 - `consistencia_planta.lajes_sem_apoio`: a laje só se apoia em viga do mesmo nível auxiliar e em pilar que passa pela
@@ -134,6 +167,33 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   Excentricidade de 15 % lida como 15 % da dimensão perpendicular à força (4 m); o roteiro não diz a base. No CT-03
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
+
+## 12/11/2026 — U.3 ELU e equilíbrio da seção
+- `estructo/concreto/secao/elu.py`: planos de ruína pelos pivôs A, B e C (17.2.2, εc2 e εcu da 8.2.10.1, 10‰ no aço)
+  num parâmetro contínuo t ∈ [0, 3] por direção θ; domínios 1, 2, 3, 4, 4a e 5; superfície de interação (malha
+  θ × t); curva Mx-My num N (busca de t por troca de sinal e Brent); curva N-M numa direção de momento (busca de θ
+  com teste de que a curva envolve M = 0); aproveitamento com N constante e radial (origem ou ponto de 1ª ordem,
+  D-224).
+- `estructo/concreto/secao/equilibrio.py`: plano de deformação para (N, Mx, My) por Newton com a tangente analítica
+  e busca linear sobre o resíduo adimensional.
+- Revisão (1ª rodada) REPROVOU dois pontos, corrigidos: (E1) o aproveitamento radial usava o de N constante como
+  teste de pertinência e errava em seção assimétrica; agora a pertinência é a razão ao contorno vista do centro
+  da curva Mx-My (`dentro_da_superficie`); (E2) o equilíbrio não convergia em flexo-tração com aço escoado
+  (tangente singular); agora tem regularização mínima, continuação em carga e região de confiança partindo de
+  planos de ruína escalados (50 de 50 casos da revisão convergem). 2ª rodada: APROVADO (radial conferido
+  contra o casco convexo de uma nuvem de planos de ruína, mesma 4ª casa longe do N máximo).
+- Testes (`tests/test_secao_elu.py`, 22): limites de N à mão; tração pura no domínio 1; flexão composta reta nos domínios 2, 3 e 4 contra
+  equilíbrio escalar com o bloco parábola-retângulo fechado (∫f du e ∫f·u du); pivôs contínuos e domínios por x/d
+  à mão; simetria Mx ↔ My no quadrado; consistência das curvas e da superfície; definições exatas do
+  aproveitamento; radial em seção assimétrica; equilíbrio de ida e volta, perto da superfície, em flexo-tração e
+  fora da capacidade.
+- Captura de resultado (regra de 12/11): superfície e curvas de uma seção L em
+  `/mnt/project-files/estructo/pilares/capturas/U3-superficie-e-curvas.png` (gráfico provisório em matplotlib, fora
+  do repositório; a tela definitiva é o U.12).
+- Pendências: desempenho (uma curva N-M de 40 pontos leva ~30 s; vetorizar e reaproveitar a varredura antes do
+  U.12); comparação informativa com o Kimura e com o FundaCalc; diagrama retangular simplificado; oráculos à mão
+  dos domínios 4a e 5 e de concreto acima de C50 no ELU; aviso quando as barras têm aços diferentes (fronteira
+  3/4 usa o menor εyd).
 
 ## 12/11/2026 — U.1 (parcial) e U.2 núcleo da seção de concreto
 - U.1: `docs/desenho/PILARES-REFERENCIA.md` com a especificação das pranchas de pilares do escritório (D-231), sem

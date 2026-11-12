@@ -336,12 +336,23 @@ AJUDA_DESNIVEL_ESCADA = ("Desnível em relação à cota da planta, <b>positivo 
                          "tem 0; o pé na planta de baixo tem a altura do lance de baixo.")
 AJUDA_CAMADA_ESCADA = ("Regularização e revestimento (contrapiso, piso). O espelho e o piso do painel são os do degrau "
                        "<b>acabado</b>; o primeiro e o último espelho de concreto saem das camadas.")
+AJUDA_TIPO_ESCADA = ("<b>Lisa</b>: laje inclinada com os degraus por cima. <b>Plissada</b>: laje dobrada de espessura "
+                     "constante. <b>Espinha de peixe</b>: viga central inclinada com os degraus em balanço dos dois "
+                     "lados. <b>Balanço</b>: viga lateral inclinada com os degraus em balanço de um lado (a torção da "
+                     "viga chega às pontas).")
 DESCRICAO_ESCADA = DescricaoObjeto("Escada", "escada", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
+    Propriedade("tipo", "Modelo", "Identificação", ESCOLHA, opcoes=_opcoes(el.TIPOS_ESCADA), ajuda=AJUDA_TIPO_ESCADA),
     Propriedade("largura", "Largura", "Lance", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
                 casas=1),
-    Propriedade("espessura", "Espessura da laje (h)", "Lance", NUMERO, grandeza="dimensao_secao", minimo=0.0,
-                minimo_inclusivo=False, casas=1),
+    Propriedade("espessura", "Espessura da laje ou placa (h)", "Lance", NUMERO, grandeza="dimensao_secao",
+                minimo=0.0, minimo_inclusivo=False, casas=1),
+    Propriedade("viga_b", "Viga da escada: b", "Lance", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                minimo_inclusivo=False, casas=1, ajuda="Só na espinha de peixe e no balanço."),
+    Propriedade("viga_h", "Viga da escada: h", "Lance", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                minimo_inclusivo=False, casas=1, ajuda="Só na espinha de peixe e no balanço (perpendicular à rampa)."),
+    Propriedade("lado_viga", "Lado da viga (balanço)", "Lance", ESCOLHA, opcoes=_opcoes(el.LADOS_VIGA_ESCADA),
+                ajuda="Olhando do pé para o topo."),
     Propriedade("espelho", "Espelho", "Degraus", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                 minimo_inclusivo=False, casas=2),
     Propriedade("piso", "Piso", "Degraus", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,

@@ -217,6 +217,12 @@ Notas de engenharia:
 - **Convergência do método geral**: n = 4, 8, 16, 32 elementos e extrapolação de Richardson; tolerâncias normalizadas
   (força e momento com escala, PLANEJAMENTO 6.6); não converge → bloqueia o dimensionamento daquela combinação.
 
+**Método de projeto nos critérios de pilares (D-220, respondida em 12/11/2026)**: um grupo próprio na Central de
+critérios, com uma linha por situação (λ ≤ 90 retangular, λ ≤ 90 outras seções, 90 < λ ≤ 140, λ > 140) e, em cada
+uma, a lista só dos métodos válidos para ela, o padrão (κ iterativo; N-M-1/r; N-M-1/r; método geral) e o item da
+norma que define o domínio; sobrescrita por edifício e por pilar como nos outros critérios (7.2), com o método usado
+sempre escrito no resultado.
+
 ### 4.3 Quadro comparativo
 
 Para cada lance, seção e combinação: Md,tot e aproveitamento por P1, P2a, P2b, P3, P4 e P5, a razão entre cada um e

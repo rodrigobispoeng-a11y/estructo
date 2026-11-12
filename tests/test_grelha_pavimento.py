@@ -119,8 +119,10 @@ def test_larguras_tributarias_ate_o_bordo():
 def test_secoes_e_divisores_de_torcao():
     """Barra de laje x = 2 (largura 1,0, espessura 0,12): A = 0,12 m²; inércia à flexão b·h³/12 = 1,0 × 0,001728 / 12
     = 1,44e-4 m⁴ (em torno do y local, horizontal). Torção dividida por G1 = 6 (fJ = 1/6); vigas por G2 = 100. A barra
-    é a do meio da linha (y de 1 a 2), longe das vigas: sem a plastificação do G12."""
+    é a do meio da linha (y de 1 a 2), longe das vigas: sem a plastificação do G12. Viga retangular com a seção T
+    desligada (a T tem teste próprio, test_grelha_secao_t)."""
     proj, ed, cob, _laje = _caso()
+    proj.criterios.append(Criterio("grelha_secao_t", 0.0, "edifício", ed.id))
     s = _gerar(proj, ed, cob)
     secoes = {x.id: x for x in s.secoes}
     b = next(b for b in _de_tipo(s, "grelha_laje") if _pontos(s, b)[0] == (2.0, 1.0) and _direcao(s, b) == "y")

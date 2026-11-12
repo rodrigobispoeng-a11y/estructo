@@ -369,7 +369,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Proposta (hipótese conservadora até a resposta): combinações características (ações permanentes + principal variável + demais com ψ0), que contêm a soma direta do FundaCalc como caso particular; o FundaCalc fica como conferência.
 - Estado: aberta.
 
-## D-204 — Repartição da carga do pilar em sub-regiões (aberta, 12/11/2026, Q.0)
+## D-204 — Repartição da carga do pilar em sub-regiões (respondida em 12/11/2026, Q.0)
 
 - Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
 - Pergunta: o TQS reparte o pilar em quartos. Para pilar de qualquer forma, pilar parede ou com seção parcialmente tracionada, como repartir?
@@ -379,7 +379,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   arranque ancorados até a cota do tirante. A tensão linear supõe a seção não fissurada; com a seção fissurada a
   tração seria menor e mais concentrada no aço. Fica para a resposta se o arranque deve vir do dimensionamento do
   pilar (frente de pilares) em vez da tensão linear.
-- Estado: aberta.
+- RESPONDIDA por Eng. Rodrigo em 12/11/2026 10h23 (Cuiabá): os arranques vêm do dimensionamento do pilar. A força
+  de arranque e a posição das barras tracionadas passam a vir da frente de pilares (Q.5d3); até lá a tensão linear da
+  seção não fissurada fica como hipótese provisória, marcada nos avisos.
+- Estado: respondida (implementação no Q.5d3).
 
 ## D-203 — Área da biela junto à estaca (aberta, 12/11/2026, Q.0)
 

@@ -295,7 +295,8 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
     if susp:
         avisos.append("estaca tracionada: suspensão por barra vertical até o topo do bloco (Q.5d)")
     if arr:
-        avisos.append("pilar com parte da seção tracionada: arranque ancorado até a cota do tirante (D-204, Q.5d)")
+        avisos.append("pilar com parte da seção tracionada: arranque ancorado até a cota do tirante; força pela tensão "
+                      "linear da seção não fissurada, PROVISÓRIA até vir do dimensionamento do pilar (D-204, Q.5d3)")
     comprimidas = [j for j in range(n_sup, n_base) if nos[j].forca[2] > 1e-9]
     if not comprimidas:
         raise ForaDoDominio("nenhuma estaca comprimida: o bloco todo tracionado (arranque direto às estacas, sem "

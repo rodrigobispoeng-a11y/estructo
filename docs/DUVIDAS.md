@@ -2145,6 +2145,25 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   inclinado mais degraus) e o detalhamento (G10A) ficam específicos, e a importação do LANCE do TQS é direta.
 - Estado: respondida em 12/11/2026 pelo Eng. Rodrigo: elemento próprio (lance), com o motor de laje no cálculo.
 
+## D-116 — Escada: degraus acabados, camadas e tipo estrutural (12/11/2026, K.9b4 e K.9b5)
+
+- Data: 12/11/2026. Itens: K.9b4 e K.9b5. Pedidos do Eng. Rodrigo de 12/11/2026 (09h37 e 09h38, Cuiabá): ajustar a altura
+  do espelho, a largura do piso e o primeiro e o último degrau descontando as camadas de regularização; escolher o modelo
+  da escada (lisa, plissada, espinha de peixe, em balanço).
+- Hipóteses adotadas (K.9b4):
+  - as cotas da planta e os desníveis do pé e do topo continuam estruturais (osso), como o resto do modelo;
+  - o espelho e o piso informados são os do degrau acabado, iguais em todo o lance; camadas (espessura): sobre os
+    degraus (c_d), no piso de partida (c_pé) e no de chegada (c_topo), padrão 0;
+  - desnível acabado = desnível estrutural + c_topo − c_pé = n × espelho (fecha a 5 mm, como na D-115);
+  - espelhos de concreto: primeiro = espelho + c_pé − c_d; do meio = espelho; último = espelho + c_d − c_topo (conta à
+    mão: piso acabado de partida S0 + c_pé, degrau acabado k em S0 + c_pé + k·e, concreto em − c_d);
+  - a camada entra como carga de revestimento em projeção (γ da camada informado), não no peso próprio.
+- Resposta do Eng. Rodrigo em 12/11/2026 09h41 (cartão de decisão): na escada em balanço, até o K.3d a viga lateral
+  recebe a carga linear dos degraus e o momento torçor distribuído (carga × braço até o centro do balanço), com aviso.
+- Pergunta aberta: limites de conforto do degrau (2e + p e faixas de espelho e piso) e a edição da norma de referência;
+  até a resposta, nenhum aviso de conforto é emitido (não inventar).
+- Pergunta aberta: espessura mínima da plissada e se a longarina da espinha de peixe entra como viga no pórtico.
+
 ## D-115 — Escada (lance): geometria e peso próprio (hipóteses adotadas, 12/11/2026, K.9b1)
 
 - Data: 12/11/2026. Item: K.9b1. Decorre da D-113 (escada como elemento próprio) e da D-114 (só carga nos apoios até o

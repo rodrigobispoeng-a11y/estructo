@@ -6,6 +6,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — S.3c-1: mola G11 ligado pela fórmula medida no Mod-Padrão
+
+- Nos .GRE da Cobertura e do Tipo (pasta privada), o apoio G11 é uma barra RIGID da face a um nó dentro do pilar, com
+  a mola de um pilar fictício da largura da barra de laje; cinco apoios diferentes batem a quatro algarismos com a
+  fórmula da D-186 (Σ = 2/L do lance de baixo; divisores G11 de 4 na rotação e 4 em Z).
+- `grelha.molas_g11`: depois de montada a malha, cada apoio G11 recebe os coeficientes, com o braço rígido da face ao
+  meio levado ao nó da face (termos UZ–RX e UZ–RY acoplados); a linha que atravessa o pilar vira uma mola só e um elo
+  rígido entre as faces, como o nó único do .GRE. Barra fora de X e Y, pilar sem lance abaixo, seção que varia ou nó sem
+  uma barra entrando: sem fórmula, aviso, o solver bloqueia.
+- Testes (`test_mola_g11_s3c.py`, 3): canto de laje lisa com a conta à mão (matriz 3 × 3 com o braço), linha que
+  atravessa o pilar interno (2 apoios, 2 elos, largura 0,175 à mão), laje lisa com critérios padrão resolvendo com
+  equilíbrio (29,88 kN). Testes que esperavam 4 apoios no pilar interno passaram a 2 com elo (o que o .GRE mostra), e os
+  de bloqueio passaram a usar a viga inclinada (a laje lisa resolve agora).
+- Mod-Padrão: Tipo e Reserv resolvem; bloqueiam ainda a V5 curva da Cobertura (2 molas G7) e a Fundação (24 molas G7 sem
+  lance abaixo; o .GRE usa um lance fictício de 1,0 m, regra a confirmar). Reserv comparado por pilar com o .Lst na pasta
+  privada (S3c-reserv.md): a divisão entre os pilares bate; o total do TQS é 1,9 % maior em permanente e acidental.
+
 ## 12/11/2026 — S.2b2b-4: molas G7 pela fórmula medida no Mod-Padrão
 
 - Conferi nos .GRE do Mod-Padrão (pasta privada) a fórmula levantada pela thread dos roteiros CT-D: 35×14 e 40×19,

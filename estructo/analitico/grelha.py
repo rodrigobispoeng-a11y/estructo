@@ -639,6 +639,7 @@ class _Gerador:
                 origem = ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, self.k, 1, "apoio_laje_grelha")
                 no = self.no(q[0], q[1], origem, apoio=f"{laje.id}|{pilar.id}|{ct.arred(q[0])}|{ct.arred(q[1])}")
                 self._apoios_g11[(laje.id, ct.arred(q[0]), ct.arred(q[1]))] = no
+                self._g11_pilar[no] = (pilar, poli)
                 if self.leitura.get(pilar.id, pilar).vinculo != "Conforme critérios":
                     self.vinculo(no, origem, None)          # articulado independente: só UZ
                     return no
@@ -678,6 +679,92 @@ class _Gerador:
         self.barras = novas
         for comum in troca:
             del self.nos[comum]
+
+    def molas_g11(self) -> None:
+        """S.3c-1 (D-186): molas do apoio G11 (laje no pilar, apoio independente por barra) como o TQS V22 as grava no
+        .GRE do Mod-Padrão (Cobertura e Tipo; hipótese medida, o CT-D1 confirma). A barra de laje para na face; um
+        trecho rígido leva da face a um nó a d/2 dentro do pilar (d = corda do pilar na direção da barra); ali, a mola
+        de um pilar fictício de largura b (a largura tributária da barra) e comprimento d, com o lance de cima tomado
+        igual ao de baixo (Σ = 2/L; na Cobertura, com lance de cima de 2,3 m, o .GRE usa 2/2,8):
+        - giro em torno do eixo da barra: 4·E·(d·b³/12)·Σ/div_rot; flexão: 4·E·(b·d³/12)·Σ/div_rot;
+        - Z: E·b·d/L/div_z (divisores G11, 4 e 4).
+        A mola vai ao nó da face com o braço rígido r (face → meio) levado para ela, K_face = Tᵀ·K_meio·T, com
+        w_meio = w_face + θx·r_y − θy·r_x (corpo rígido, Beer e Johnston). A linha que atravessa o pilar (as duas
+        faces na mesma reta) tem um nó só no .GRE: aqui, um elo rígido entre as faces e uma mola só, na face de menor
+        coordenada, com b = média das duas larguras (no .GRE as duas eram iguais). Sem lance abaixo, seção que varia,
+        barra fora de X e Y ou nó sem uma barra chegando: a mola fica sem fórmula (aviso; o solver bloqueia)."""
+        chegada = {}
+        for no, (pilar, poli) in sorted(self._g11_pilar.items()):
+            v = self.vinculos.get(ct.id_curto("V", no))
+            if v is None or v.mola_regra is None or v.mola_regra.coeficientes:
+                continue
+            a = self.nos[no]["xyz"][:2]
+            achadas = []
+            for b in self.barras:
+                if b.tipo != "grelha_laje" or no not in (b.no_i, b.no_j):
+                    continue
+                o = self.nos[b.no_j if b.no_i == no else b.no_i]["xyz"][:2]
+                L = math.dist(a, o)
+                if L <= pg.TOL:
+                    continue
+                t = ((a[0] - o[0]) / L, (a[1] - o[1]) / L)
+                if pg.ponto_no_poligono((a[0] + 1e-4 * t[0], a[1] + 1e-4 * t[1]), poli) == pg.DENTRO:
+                    achadas.append((t, b.largura_tributaria or 0.0))
+            if len(achadas) != 1:
+                self.aviso("K3-G11-SEM-REGRA", f"{pilar.nome}: apoio G11 sem uma barra de laje entrando no pilar; "
+                           "mola sem fórmula conferida (D-186), o solver bloqueia", pilar.id)
+                continue
+            t, largura = achadas[0]
+            trechos = _dentro(a, t, poli, borda=False)
+            corda = next((t1 for t0, t1 in trechos if abs(t0) <= 1e-6), 0.0)
+            if corda <= pg.TOL:
+                continue
+            chegada[no] = (pilar, poli, a, t, largura, corda)
+        feitos = set()
+        for no, (pilar, poli, a, t, largura, corda) in sorted(chegada.items(), key=lambda x: (x[1][2], x[0])):
+            if no in feitos:
+                continue
+            feitos.add(no)
+            fim = (a[0] + corda * t[0], a[1] + corda * t[1])
+            par = next((n for n, c in sorted(chegada.items()) if n not in feitos and c[0].id == pilar.id
+                        and math.dist(c[2], fim) <= 1e-6 and c[3][0] * t[0] + c[3][1] * t[1] < -1 + 1e-9), None)
+            if par is not None:
+                feitos.add(par)
+                largura = (largura + chegada[par][4]) / 2
+                del self.vinculos[ct.id_curto("V", par)]
+                origem = (ct.OrigemAnalitica(pilar.id, pilar.revisao, "trecho_rigido", None, self.k, 1,
+                                             "apoio_laje_grelha"),)
+                self.barras.append(ct.BarraAnalitica(ct.id_curto("B", "elo_rigido", no, par), "elo_rigido", no, par,
+                                                     (0.0, 0.0, 1.0), "", "", self.p("P17_formulacao"), LIVRE, LIVRE,
+                                                     None, None, None, None, (), "", origem))
+            v = self.vinculos[ct.id_curto("V", no)]
+            coef = self._coef_g11(pilar, t, largura, corda)
+            if coef:
+                self.vinculos[v.id] = replace(v, restricoes=(False,) * 6,
+                                              mola_regra=replace(v.mola_regra, coeficientes=coef,
+                                                                 material_id=self.material))
+
+    def _coef_g11(self, pilar, t, largura, d) -> tuple:
+        if abs(t[0] * t[1]) > INCLINACAO_TOLERADA:
+            self.aviso("K3-G11-INCLINADA", f"{pilar.nome}: barra de laje fora das direções X e Y no apoio G11; mola "
+                       "sem regra conferida (D-186), o solver bloqueia", pilar.id)
+            return ()
+        abaixo, _acima = self.lances(pilar)
+        if not abaixo:
+            self.aviso("K3-G11-SEM-LANCE", f"{pilar.nome}: sem lance abaixo da planta ou seção variando; mola G11 sem "
+                       "fórmula (D-186)", pilar.id)
+            return ()
+        g_rot, g_z = self.p("G11_divisores")
+        soma = 2.0 / abaixo
+        k_t = 4.0 * (d * largura ** 3 / 12.0) * soma / g_rot
+        k_n = 4.0 * (largura * d ** 3 / 12.0) * soma / g_rot
+        k_z = largura * d / abaixo / g_z
+        c, s_ = t
+        rx, ry = d / 2 * c, d / 2 * s_                        # braço da face ao nó do meio
+        coef = (("UZ", "UZ", k_z), ("RX", "RX", k_t * c * c + k_n * s_ * s_ + k_z * ry * ry),
+                ("RY", "RY", k_t * s_ * s_ + k_n * c * c + k_z * rx * rx),
+                ("RX", "RY", (k_t - k_n) * c * s_ - k_z * rx * ry), ("UZ", "RX", k_z * ry), ("UZ", "RY", -k_z * rx))
+        return tuple((a, b, float(k)) for a, b, k in coef if abs(k) > 1e-15 or a == b)
 
     def zona(self, viga_id, s):
         for s0, s1, _s, no in self.zonas.get(viga_id, []):
@@ -827,10 +914,12 @@ class _Gerador:
         self.encontros()
         self.nascimentos_nas_vigas()
         self._apoios_g11: dict = {}
+        self._g11_pilar: dict = {}
         self._face_pilar: dict = {}
         self._trechos_no_pilar: set = set()
         self.lajes()
         self.unir_nos_nos_apoios_g11()
+        self.molas_g11()
         self.barras_das_vigas()
         self.elos_de_encontro()
         self.conferir_conectividade()

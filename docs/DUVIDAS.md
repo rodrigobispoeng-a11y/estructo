@@ -509,6 +509,26 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   representação se resolve na P.3d. Fecho num vértice côncavo pode cruzar outro lado: levar ao `verificar` na P.3d.
 - Estado: aberta (hipótese adotada).
 
+## D-186 — Mola G11 ligado (apoio independente da barra de laje no pilar) pela fórmula medida (hipótese medida, 12/11/2026, S.3c-1)
+
+- Fonte: os .GRE do Mod-Padrão na pasta privada (Cobertura e Tipo). Com o G11 ligado, a barra de laje para na face do
+  pilar; uma barra RIGID vai da face a um nó dentro do pilar; o nó tem uma mola de "pilar fictício" de largura b igual à
+  largura da barra de laje e comprimento d igual a duas vezes a distância da face ao nó. Cinco apoios diferentes (35×14 e
+  40×19, barras em X e em Y, b de 0,055 a 0,35 m), três números cada, batem a quatro algarismos com:
+  - giro em torno do eixo da barra: 4·E·(d·b³/12)·Σ/4; flexão da barra: 4·E·(b·d³/12)·Σ/4; Z: E·b·d/L/4;
+  - Σ = 2/L, L = lance de baixo: na Cobertura, onde o pilar tem lance de cima de 2,3 m e o de baixo de 2,8 m, o .GRE usa
+    2/2,8 (e o G7 do mesmo pilar usa 1/2,8 + 1/2,3). Leitura adotada: o TQS toma o lance de cima igual ao de baixo.
+  - A linha de laje que atravessa o pilar (as duas faces na mesma reta) tem no .GRE um nó só, ligado às duas faces.
+- Implementado (`grelha.molas_g11`): a mola vai ao nó da face, com o braço rígido até o meio levado para ela
+  (K_face = Tᵀ·K_meio·T); na linha que atravessa, um elo rígido entre as faces e uma mola só, com b = média das duas
+  larguras (no .GRE eram iguais).
+- Não explicado (fica como hipótese): onde o TQS põe o nó. Em três tipos de apoio o nó está no meio do pilar (d = corda
+  inteira, a regra adotada); em dois, mais perto da face (d = 0,375 num pilar de 0,40; d = 0,15 num de 0,35, junto de uma
+  viga que chega ao pilar). Também sem medida: barra fora de X e Y (bloqueia, K3-G11-INCLINADA), pilar sem lance abaixo
+  (bloqueia, K3-G11-SEM-LANCE; na Fundação o .GRE do G7 usa um lance fictício de 1,0 m abaixo, regra ainda não
+  implementada), topo do pilar (sem lance de cima: a leitura "lance de cima = de baixo" não foi conferida ali).
+- O CT-D1 (roteiro da thread dos testes no TQS) confirma.
+
 ## D-185 — Vínculo do pilar: apoio na grelha, base do pórtico e elástico independente (aberta, 12/11/2026, S.2b2b)
 
 - Pelo print do TQS V22 (D-183), os cinco modelos do vínculo do pilar estão na aba Grelha/Pavimento: são o apoio do

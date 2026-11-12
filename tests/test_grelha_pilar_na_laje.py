@@ -31,13 +31,15 @@ def _sem_achado(s):
 
 
 def test_padrao_g11_continua_com_apoio_por_barra():
-    """Padrão do TQS V22 (G11 = 1): 4 apoios G11 no P5, nenhum nó no centroide, nenhuma barra dentro do pilar."""
+    """Padrão do TQS V22 (G11 = 1): nenhum nó no centroide; S.3c-1 (D-186, .GRE do TQS): cada linha que atravessa o
+    P5 tem um apoio G11 só e um elo rígido entre as duas faces (valores em test_mola_g11_s3c): 2 apoios, 2 elos."""
     proj, ed, cob, _l, p5 = _p5()
     s = _gerar(proj, ed, cob)
     _sem_achado(s)
     do_p5 = [v for v in s.vinculos if v.origem[0].elemento_id == p5.id]
-    assert len(do_p5) == 4 and all("G11" in v.mola_regra.regra for v in do_p5)
+    assert len(do_p5) == 2 and all("G11" in v.mola_regra.regra and v.mola_regra.coeficientes for v in do_p5)
     assert _no_em(s, 1.2, 1.2) == []
+    assert len([b for b in s.barras if b.tipo == "elo_rigido"]) == 2
 
 
 def test_g11_desligado_com_barras_rigidas_g14():

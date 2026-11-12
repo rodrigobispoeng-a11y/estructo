@@ -30,3 +30,5 @@ Aprovado em 12/11/2026 (S.1): ADR-0009 backend do solver linear de barras espaci
 Decisões previstas no PLANEJAMENTO: unidades canônicas e toolkit de interface (Fase A.3),
 formato de projeto (G01), renderer 3D (G02), motor vetorial 2D, kernel geométrico, biblioteca DWG
 e perfil IFC (G03), backend de solver (G04).
+
+Proposto em 12/11/2026: ADR-0010 motor de blocos sobre estacas (Fase Q).

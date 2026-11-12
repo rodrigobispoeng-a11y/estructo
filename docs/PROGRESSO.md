@@ -50,6 +50,35 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   linear da NBR 7480, totais do resumo com perdas).
 - Próximo: P.3g2.
 
+## 12/11/2026 — Q.0 Blocos sobre estacas: análise do que existe e proposta (frente nova)
+- Pedido do Eng. Rodrigo (08h26): solver de blocos de coroamento rígidos e flexíveis, vários pilares de qualquer forma,
+  vários métodos comparados, bielas e tirantes, visualizador 2D e 3D e DXF fiel ao escritório.
+- Inventário: FundaCalc `blocos/` (Nokkentved 2.0.0, só reações de bloco rígido com estacas verticais), repositório
+  Nokkentved (versão antiga, não é fonte), SapataCalc (padrão de desenho `armacao.py`/`cad.py` e placa sobre molas
+  `plate.py`), MuroCalc `bloco_estacas.py` (Blévot por metro), CalcPunc (punção), FundaCalc `analise.py` (molas);
+  NBR 6118:2023, 22.3 e 22.7 (itens resumidos); ajuda do TQS V22 sobre os modelos simplificado, grelha e bielas e
+  tirantes, e os edifícios de teste com blocos da instalação.
+- Novos: `docs/blocos/PROPOSTA-BLOCOS.md`, ADR-0010 (Proposto), PLANEJAMENTO 11.7 e gate G10B (v0.14), ROADMAP
+  Fase Q, D-200 a D-211.
+- Sem código e sem testes nesta iteração (só documentação).
+
+AGUARDA VALIDAÇÃO: aceite da proposta de blocos (ordem de entrega, método de projeto, ADR-0010) e respostas às
+D-200 a D-211.
+## 12/11/2026 — S.2b1: o modelo analítico no solver
+
+- `estructo/analitico/solver/snapshot.py`: `resolver_snapshot(snap, caso)` monta o `nucleo.Problema` a partir do
+  `AnalysisSnapshot` (Ecs = αi·Eci, NBR 6118 8.2.8; Gc = Ecs/2,4, 8.2.9; modificadores do conjunto do caso; z local de
+  `vista.eixos_locais`, então a troca do v_ref do pilar no gerador fica isolada; offsets rígidos; liberações; vínculos;
+  molas numéricas; GL inativos; cargas do caso) e devolve deslocamentos, reações e esforços pelos IDs do snapshot.
+- Tabela `CAPACIDADES`: bloqueiam com diagnóstico o elo rígido (S2-ELO; pilar que muda de seção, encontro de vigas), as molas G7, G11 e P1 (regra de rigidez desconhecida, D-183), o
+  diafragma, a formulação de Timoshenko (D-181), offset não rígido e seção com Iyz no pórtico; molas P18 de unidade a
+  conferir entram com aviso. Viga T de borda na grelha: com UX, UY e RZ inativos, flexão restrita, só Iy entra.
+- Testes (`tests/test_solver_snapshot.py`, 13): viga biapoiada na grelha (5qL⁴/384EI, qL²/8, qL/2), pilar em balanço
+  nas duas direções e girado 90° (qL⁴/8EI: confere os eixos locais do pilar), fA = 3 do ELU vertical no encurtamento,
+  molas da base, equilíbrio da grelha com laje (reações = balanço das cargas), bloqueios e mecanismo.
+- Pendências: S.2b2 (elo rígido, D-183, diafragma, Iyz no pórtico, v_ref no `portico.py` depois do K.9a). Achado: a viga reta
+  isolada na grelha é mecanismo em RX (nada impede o giro em torno do eixo); na grelha real as transversais impedem.
+
 ## 12/11/2026 — P.3f Renumerar com prévia
 - `comandos_documento.py`: `proposta_renumeracao` (ferros iguais com a mesma marca, na ordem do documento, D-144) e
   `renumerar_ferros` (todos ou só os escolhidos, num passo de desfazer; sem ferro é recusa, já numerado é vazio).

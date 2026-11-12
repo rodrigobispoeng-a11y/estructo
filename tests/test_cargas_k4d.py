@@ -240,3 +240,99 @@ def test_espelhar_pela_reta_x_igual_a_2_leva_a_parede():
     ids = [laje.id] + [v.id for v in tipo.vigas]
     cmd.Historico(proj).executar(cmd.espelhar(ed, ids, (2.0, 0.0), (2.0, 1.0), apagar_originais=True))
     assert _plano(laje.cargas_lineares[0].pontos) == pytest.approx([3.0, 0.5, 3.0, 2.0], abs=1e-12)
+
+
+# --- pendências da revisão do K.4d -----------------------------------------------------------------------------------
+def test_parede_da_excecao_anda_gira_e_espelha_com_a_laje():
+    """A parede gravada só na exceção da 2ª ocorrência acompanha mover (2; 3), girar 90° em volta da origem e espelhar
+    pela reta x = 2: (1,0; 0,5) → (3,0; 3,5); (x; y) → (−y; x); (x; y) → (4 − x; y). Desfazer volta ao original."""
+    proj, ed, tipo, laje = _caso(repeticoes=3)
+    h = cmd.Historico(proj)
+    h.executar(pt.alterar_ocorrencia(ed, laje.id, tipo.id, 2,
+                                     cargas_lineares=[el.CargaLinearLaje(RETA, "Permanente", 4.0)]))
+    ids = [laje.id] + [v.id for v in tipo.vigas]
+
+    def da_excecao():
+        return _plano(pt.ler(laje, tipo.id, 2).cargas_lineares[0].pontos)
+
+    h.executar(cmd.mover(ed, ids, 2.0, 3.0))
+    assert da_excecao() == pytest.approx([3.0, 3.5, 3.0, 5.0])
+    h.desfazer()
+    assert da_excecao() == pytest.approx(_plano(RETA))
+    h.executar(cmd.girar(ed, ids, (0.0, 0.0), math.pi / 2))
+    assert da_excecao() == pytest.approx([-0.5, 1.0, -2.0, 1.0], abs=1e-12)
+    h.desfazer()
+    h.executar(cmd.espelhar(ed, ids, (2.0, 0.0), (2.0, 1.0), apagar_originais=True))
+    assert da_excecao() == pytest.approx([3.0, 0.5, 3.0, 2.0], abs=1e-12)
+    assert som.somar(proj, ed, tipo.id, 2).total("Permanente") == pytest.approx(6.0, rel=1e-12)
+    assert not _erros(proj)
+
+
+def test_copiar_leva_a_parede_da_excecao_transladada():
+    proj, ed, tipo, laje = _caso(repeticoes=3)
+    h = cmd.Historico(proj)
+    h.executar(pt.alterar_ocorrencia(ed, laje.id, tipo.id, 2,
+                                     cargas_lineares=[el.CargaLinearLaje(RETA, "Permanente", 4.0)]))
+    dif = cmd.copiar(ed, [laje.id], 10.0, 0.0)
+    nova = next(e.objeto for e in dif.criados if isinstance(e.objeto, el.Laje))
+    assert _plano(pt.ler(nova, tipo.id, 2).cargas_lineares[0].pontos) == pytest.approx([11.0, 0.5, 11.0, 2.0])
+    assert _plano(laje.excecoes[next(iter(laje.excecoes))]["cargas_lineares"][0].pontos) == pytest.approx(_plano(RETA))
+
+
+def test_estender_recusa_parede_que_sai_da_laje():
+    """Caixa só em volta da ponta (1,0; 2,0) da parede e arrasto de 1,0 m em y: a ponta iria a (1,0; 3,0), fora da laje
+    (y vai até 2,5); o contorno não muda porque nenhum canto está na caixa."""
+    proj, ed, tipo, laje = _caso()
+    laje.cargas_lineares = [el.CargaLinearLaje(RETA, "Permanente", 4.0)]
+    with pytest.raises(cmd.ComandoRecusado, match="carga linear 1 ficaria fora da laje"):
+        cmd.estender(ed, [laje.id], (0.9, 1.9, 1.1, 2.1), 0.0, 1.0, tipo.id)
+    dif = cmd.estender(ed, [laje.id], (0.9, 1.9, 1.1, 2.1), 0.0, 0.3, tipo.id)    # (1,0; 2,3): ainda na laje
+    assert _plano(dif.alterados[0].depois.cargas_lineares[0].pontos) == pytest.approx([1.0, 0.5, 1.0, 2.3])
+
+
+class _Barra:
+    def __init__(self, ident):
+        self.id = ident
+
+
+class _Geo:
+    """Geometria mínima de barras no plano z = 0 (só o que `_partes_da_linha` lê)."""
+
+    def __init__(self, trechos):
+        self._t = {b: ((a[0], a[1], 0.0), (c[0], c[1], 0.0)) for b, (a, c) in trechos.items()}
+
+    def trecho(self, bid):
+        a, c = self._t[bid]
+        return a, c, math.dist(a, c)
+
+
+def test_linha_numa_barra_so_preserva_a_resultante_e_avisa():
+    """Uma barra só, de (0; 0) a (1; 0), e a parede de (0; 1) a (1; 1): a carga toda vai à barra (fração 1) e o momento
+    em y não tem como ser preservado (centroide da linha em y = 1, barra em y = 0) → K4-LINHA-MOMENTO."""
+    geo = _Geo({"B1": ((0.0, 0.0), (1.0, 0.0))})
+    partes, avisos = cg._partes_da_linha(geo, [_Barra("B1")], {}, [(0.0, 1.0), (1.0, 1.0)], "L1", "l1")
+    assert partes == [("B1", pytest.approx(1.0))]
+    assert [a.codigo for a in avisos] == ["K4-LINHA-MOMENTO"]
+
+
+def test_laje_sem_barra_entrega_a_parede_da_borda_as_vigas():
+    """Sem barra de laje, a parede sobre a viga y = 0 (de (0,5; 0) a (3,5; 0)) vai às barras da viga, que são duas, de
+    (0; 0) a (2; 0) e de (2; 0) a (4; 0), meia largura 0,10. Centroide da linha em x = 2,0: as frações preservam a
+    resultante (soma 1) e o momento (Σ f·x_meio = 2,0, com x_meio = 1 e 3) → 0,5 e 0,5."""
+    geo = _Geo({"V1a": ((0.0, 0.0), (2.0, 0.0)), "V1b": ((2.0, 0.0), (4.0, 0.0))})
+    partes, avisos = cg._partes_da_linha(geo, [], {"V1a": 0.1, "V1b": 0.1}, [(0.5, 0.0), (3.5, 0.0)], "L1", "l1")
+    assert partes == [("V1a", pytest.approx(0.5)), ("V1b", pytest.approx(0.5))]
+    assert not avisos
+
+
+def test_matriz_polar_gira_a_parede_da_excecao():
+    """Matriz polar de 2 itens, 90° em volta da origem: na cópia, a parede da 2ª ocorrência vai de (1,0; 0,5)–(1,0; 2,0)
+    a (−0,5; 1,0)–(−2,0; 1,0), dentro da laje girada (x de −2,5 a 0, y de 0 a 4)."""
+    proj, ed, tipo, laje = _caso(repeticoes=3)
+    h = cmd.Historico(proj)
+    h.executar(pt.alterar_ocorrencia(ed, laje.id, tipo.id, 2,
+                                     cargas_lineares=[el.CargaLinearLaje(RETA, "Permanente", 4.0)]))
+    dif = cmd.matriz_polar(ed, [laje.id], (0.0, 0.0), 2, math.pi / 2)
+    nova = next(e.objeto for e in dif.criados if isinstance(e.objeto, el.Laje))
+    assert _plano(pt.ler(nova, tipo.id, 2).cargas_lineares[0].pontos) == pytest.approx([-0.5, 1.0, -2.0, 1.0],
+                                                                                          abs=1e-12)

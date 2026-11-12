@@ -519,6 +519,7 @@ def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
             _transladar_linha_da_cota(depois, dx, dy)
         else:
             _transladar(depois, dx, dy)
+            _excecoes_junto(depois, lambda o: _transladar(o, dx, dy))
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
     return Diferenca(f"Mover {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
 
@@ -599,6 +600,11 @@ def estender(edificio, ids: Iterable[str], caixa, dx: float, dy: float, paviment
                         carga.pontos = esticar(carga.pontos)
                 if any(pg.problemas_poligono(a) or abs(pg.area_assinada(a)) <= pg.TOL for a in aneis if len(a) >= 3):
                     raise ComandoRecusado(f"{obj.nome}: o contorno ficaria com lados cruzados ou sem área")
+                if isinstance(obj, el.Laje) and len(depois.contorno) >= 3:   # K.4d (D-111): parede fora da laje é erro
+                    for k, carga in enumerate(depois.cargas_lineares):
+                        if len(carga.pontos) >= 2 and not el._linha_sobre_a_laje(carga.pontos, depois.contorno,
+                                                                                  depois.furos):
+                            raise ComandoRecusado(f"{obj.nome}: a carga linear {k + 1} ficaria fora da laje")
         else:
             continue
         if depois != obj:
@@ -632,6 +638,7 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
         if isinstance(novo, el.DesenhoPlanta) and any(novo.ancoras):
             novo.pontos = _pontos_atuais_da_cota(edificio, pav_id, novo)
         _transladar(novo, dx, dy)
+        _excecoes_junto(novo, lambda o: _transladar(o, dx, dy))
         if isinstance(novo, el.Viga):
             novo.apoios = [mapa.get(i, i) for i in novo.apoios]
         elif isinstance(novo, el.Laje):
@@ -1218,6 +1225,7 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
         dif = copiar(edificio, ids, 0.0, 0.0, nomear)
         for e in dif.criados:
             _espelhar_objeto(e.objeto, a, b)
+            _excecoes_junto(e.objeto, lambda o: _espelhar_objeto(o, a, b))
         return _reancorar(edificio, ids, Diferenca(f"Espelhar {len(dif.criados)} elemento(s)", edificio.id,
                                                    criados=dif.criados), refletir)
     alterados = []
@@ -1228,6 +1236,7 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
         if isinstance(depois, el.DesenhoPlanta) and any(depois.ancoras):
             depois.pontos = _pontos_atuais_da_cota(edificio, pav_id, depois)
         _espelhar_objeto(depois, a, b)
+        _excecoes_junto(depois, lambda o: _espelhar_objeto(o, a, b))
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
     return _reancorar(edificio, soltas, Diferenca(f"Espelhar {len(alterados)} elemento(s)", edificio.id,
                                                   alterados=tuple(alterados)), refletir)
@@ -1381,6 +1390,7 @@ def matriz_polar(edificio, ids: Iterable[str], centro, n_itens: int, angulo_entr
         dif = copiar(edificio, ids, 0.0, 0.0, nomes.nomear)
         for e in dif.criados:
             _girar_objeto(e.objeto, centro, k * angulo_entre, girar_elementos)
+            _excecoes_junto(e.objeto, lambda o: _girar_objeto(o, centro, k * angulo_entre, girar_elementos))
         difs.append(dif)
         nomes.registrar(dif)
     return _juntar(f"Matriz polar de {len(ids)} elemento(s): {len(difs)} cópia(s)", edificio, difs)
@@ -1397,6 +1407,7 @@ def girar(edificio, ids: Iterable[str], centro, angulo: float, apagar_originais:
         dif = copiar(edificio, ids, 0.0, 0.0, nomear)
         for e in dif.criados:
             _girar_objeto(e.objeto, centro, angulo)
+            _excecoes_junto(e.objeto, lambda o: _girar_objeto(o, centro, angulo))
         return _reancorar(edificio, ids, Diferenca(f"Girar {len(dif.criados)} elemento(s)", edificio.id,
                                                    criados=dif.criados), rodar)
     alterados = []
@@ -1407,6 +1418,7 @@ def girar(edificio, ids: Iterable[str], centro, angulo: float, apagar_originais:
         if isinstance(depois, el.DesenhoPlanta) and any(depois.ancoras):
             depois.pontos = _pontos_atuais_da_cota(edificio, pav_id, depois)
         _girar_objeto(depois, centro, angulo)
+        _excecoes_junto(depois, lambda o: _girar_objeto(o, centro, angulo))
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
     return _reancorar(edificio, soltas, Diferenca(f"Girar {len(alterados)} elemento(s)", edificio.id,
                                                   alterados=tuple(alterados)), rodar)
@@ -1439,6 +1451,27 @@ def _transformar_excecoes(antes, depois, centro, angulo: float, dx: float, dy: f
         _transladar(tmp, dx, dy)
         novas[k] = {**copy.deepcopy(campos), **{n: copy.deepcopy(getattr(tmp, n)) for n in geo}}
     depois.excecoes = novas
+
+
+def _excecoes_junto(obj, transformar: Callable[[Any], None]) -> None:
+    """K.4d (pendência da revisão): as exceções por ocorrência que guardam geometria (pontos da viga, contorno da laje,
+    paredes sobre a laje) sofrem a mesma transformação do elemento em mover, copiar, girar e espelhar. `obj` ainda
+    tem as exceções de antes; `transformar` age num objeto inteiro no lugar."""
+    if not getattr(obj, "excecoes", None) or not isinstance(obj.excecoes, dict):
+        return
+    novas = {}
+    for k, campos in obj.excecoes.items():
+        geo = {n: v for n, v in campos.items() if n in CAMPOS_GEOMETRIA} if isinstance(campos, dict) else {}
+        if not geo:
+            novas[k] = campos
+            continue
+        tmp = copy.deepcopy(obj)
+        tmp.excecoes = {}
+        for n, v in geo.items():
+            setattr(tmp, n, copy.deepcopy(v))
+        transformar(tmp)
+        novas[k] = {**campos, **{n: copy.deepcopy(getattr(tmp, n)) for n in geo}}
+    obj.excecoes = novas
 
 
 def transformar_edificio(edificio, dx: float, dy: float, angulo: float = 0.0, centro=(0.0, 0.0)) -> Diferenca:

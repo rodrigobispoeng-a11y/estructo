@@ -546,12 +546,36 @@ def test_pilar_poligonal_girado_igual_ao_retangular_girado():
     assert b.v_ref == pytest.approx((c, s_, 0.0), abs=1e-9)
 
 
-def test_pilar_poligonal_com_lado_inclinado_e_erro():
-    """Trapézio: sem regra de J (só polígono ortogonal, MODELO-ANALITICO 4.2) até a integração numérica do G04."""
+def test_pilar_poligonal_com_lado_inclinado():
+    """K.2e5a (D-180): o trapézio, antes erro K2-SECAO, passa com J por integração numérica. Triângulo equilátero de
+    lado 0,5 (ângulo 0): A = √3/4·0,25 = 0,10825; Iy = Iz = √3·a⁴/96; J = √3·a⁴/80 (Timoshenko & Goodier, 3.ª ed.,
+    cap. 10), 0,5 % (tolerância do método). Retângulo 0,40 × 0,20 girado 30° com o pilar a 0°: lados inclinados nos
+    eixos locais, J numérico contra o do retângulo (T&G seção 109, k1 = 0,229 para a/b = 2)."""
     proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     fund = ed.pavimentos[0]
     _pilar_poligonal(ed, "P1", 0.0, 0.0, [(0.0, 0.0), (0.6, 0.0), (0.4, 0.3), (0.0, 0.3)], fund, fund)
-    assert "K2-SECAO" in {d.codigo for d in portico.gerar(proj, ed).erros}
+    assert "K2-SECAO" not in {d.codigo for d in portico.gerar(proj, ed).erros}
+    ed.pilares.clear()
+    a, h = 0.5, 0.5 * math.sqrt(3) / 2
+    p = _pilar_poligonal(ed, "P1", 0.0, 0.0, [(0.0, 0.0), (a, 0.0), (a / 2, h)], fund, fund)
+    s = portico.gerar(proj, ed)
+    assert s.erros == []
+    (b,) = s.barras_de(p.id)
+    sec = next(x for x in s.secoes if x.id == b.secao_id)
+    assert sec.fonte == "integracao_numerica" and not sec.j_aproximado
+    assert sec.area == pytest.approx(math.sqrt(3) / 4 * a * a, rel=1e-12)
+    assert (sec.iy, sec.iz) == pytest.approx((math.sqrt(3) * a ** 4 / 96,) * 2, rel=1e-9)
+    assert sec.j == pytest.approx(math.sqrt(3) * a ** 4 / 80, rel=5e-3)
+    ed.pilares.clear()
+    ang = math.radians(30)
+    c, s_ = math.cos(ang), math.sin(ang)
+    vert = [(u * c - w * s_, u * s_ + w * c) for u, w in ((-0.2, -0.1), (0.2, -0.1), (0.2, 0.1), (-0.2, 0.1))]
+    p = _pilar_poligonal(ed, "P1", 0.0, 0.0, vert, fund, fund)
+    s = portico.gerar(proj, ed)
+    (b,) = s.barras_de(p.id)
+    sec = next(x for x in s.secoes if x.id == b.secao_id)
+    assert sec.fonte == "integracao_numerica"
+    assert sec.j == pytest.approx(0.229 * 0.4 * 0.2 ** 3, rel=5e-3)
 
 
 def test_pilar_em_l_sem_poligono_continua_erro():

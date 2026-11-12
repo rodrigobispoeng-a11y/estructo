@@ -268,7 +268,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   1. O desaprumo tem γ e ψ do vento. As três alternativas do 11.3.3.4.1 da NBR 6118:2023 são geradas: só vento, só
      desaprumo e os dois somados como uma ação variável, pareados pela direção (todos os pares se a direção não vier).
      Pela nota do item, o desaprumo fica fora das combinações de serviço. O critério de 30% do item não é aplicado
-     para descartar alternativas; gerar as três é o lado conservador.
+     para descartar alternativas; gerar as três é o lado conservador. Fica para a resposta: o desaprumo não principal
+     entra com ψ0 = 0,6, como o vento; se for tratado como ação permanente indireta (11.3.3), o lado seguro seria ψ = 1.
+     Também falta conferir, com um arquivo real, se o TQS mede o ângulo do vento e o do desaprumo do mesmo jeito.
   2. O Caso 1 recebe γg = 1,4 sem ψ, o que é conservador para compressão. A combinação favorável (permanentes com
      γ = 1,0) não é gerada quando há caso misto, nem para o peso próprio, e um aviso pede G e Q separados para verificar a tração nas estacas.
   3. O Mz entra com o mesmo sinal (regra da mão direita), como entrada da `Convencao`, até ser conferido com um

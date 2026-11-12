@@ -24,7 +24,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   `test_blocos_envoltoria.py` (2). Nenhum arquivo do TQS no repositório: o texto dos testes é sintético.
 - Revisor: rodada 1 reprovou (faltava a combinação de G favorável com Q, a soma vento + desaprumo e a exclusão do
   desaprumo no serviço); corrigido. Para a lista fina: a envoltória mistura finalidades (quem chama filtra), e se o
-  fator da D-201 vale também para tração fica na própria D-201.
+  fator da D-201 vale também para tração fica na própria D-201. Rodada 2: APROVADO; sem variáveis, o ELU repete G com 1,0 como
+  "permanentes favoráveis" (inofensivo, para limpar).
 - D-215 aberta. Q.4d pendente (peso do solo; cargas do processamento do Estructo).
 
 ## 12/11/2026 — S.2c: CT-03 e CT-04 no solver, com PyNite como segundo cálculo

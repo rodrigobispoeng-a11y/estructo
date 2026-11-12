@@ -688,10 +688,10 @@ Resumo:
 Pedido do Eng. Rodrigo em 12/11/2026 (08h35): resolver pilares pela curvatura aproximada, pela rigidez κ aproximada,
 pelo pilar-padrão acoplado a N-M-1/r e pelo método geral; tratar os esforços do pórtico, a segunda ordem e os efeitos
 locais e localizados; dimensionar e detalhar; ferramentas de análise local das lâminas de pilares-parede na edição de
-armadura; pilares-parede discretizáveis no modelador; curvas e superfície de interação em 2D e 3D. **[proposta]** até
-o aceite do U.0.
+armadura; pilares-parede discretizáveis no modelador; curvas e superfície de interação em 2D e 3D. U.0 aceito pelo
+Eng. Rodrigo em 12/11/2026 (ADR-0011 aprovado).
 
-Proposta completa em `docs/pilares/PROPOSTA-PILARES.md`; arquitetura no ADR-0011 (Proposto); dúvidas D-220 a D-235.
+Proposta completa em `docs/pilares/PROPOSTA-PILARES.md`; arquitetura no ADR-0011 (Aprovado em 12/11/2026); dúvidas D-220 a D-235.
 Resumo:
 
 - **Núcleo de seção comum** (`estructo/concreto/secao/`): polígonos com furos e barras, concreto até C90, integração

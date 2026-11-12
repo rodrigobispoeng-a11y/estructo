@@ -1068,7 +1068,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Botões com lista (seta de Cota linear no ribbon, grupos recolhidos do ribbon, grupos da barra do 3D, Corte e Exibir
   da planta): a lista abre depois de o mouse parar 350 ms no botão, embaixo dele, e fecha quando o mouse fica 450 ms
   fora do botão e da lista (e dos submenus). Passar por cima sem parar não abre. Os tempos são hipótese; ajustáveis
-  se o Eng. Rodrigo achar lento ou rápido. Ainda sem opção para desligar nas Configurações.
+  se o Eng. Rodrigo achar lento ou rápido. Ainda sem opção para desligar nas Configurações. Enquanto uma lista aberta
+  pelo mouse está à vista, ela recebe o teclado (como qualquer menu do Qt); conferir no Windows se isso atrapalha
+  quem digita comandos com o mouse parado no ribbon, e se um clique na parte principal de Cota linear com a lista
+  aberta aciona o comando de primeira.
 
 ## D-87 — Salvamento automático incremental (hipóteses adotadas, 12/11/2026 00h10, J.23)
 

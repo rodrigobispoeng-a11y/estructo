@@ -112,3 +112,13 @@ def test_menu_de_medir_e_botao_rapido_concordam(vista, qtbot):
     assert vista.botoes_rapidos["distancia"].isChecked()
     vista.definir_modo_medicao(None)
     assert not vista.botoes_rapidos["distancia"].isChecked()
+
+
+def test_redimensionar_expandida_nao_move_os_grupos_do_meio(vista, qtbot):
+    _entrar(vista, qtbot)
+    vista.resize(1100, 600)
+    qtbot.wait(20)
+    b = vista.botoes_flutuantes
+    esquerda = b["vista"].mapTo(vista, b["vista"].rect().topLeft()).x()
+    direita = b["enquadrar"].mapTo(vista, b["enquadrar"].rect().topRight()).x()
+    assert abs((esquerda + direita) / 2 - 550) <= 12            # os grupos continuam no meio da vista

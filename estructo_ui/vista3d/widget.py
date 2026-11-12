@@ -529,8 +529,11 @@ class Vista3D(QWidget):
             self._posicionar_barra_flutuante()
 
     def _recolher_se_fora(self) -> None:
+        from PySide6.QtGui import QCursor
         from PySide6.QtWidgets import QApplication
-        if QApplication.activePopupWidget() is not None:       # lista de um grupo aberta: espera ela fechar
+        barra = self.barra_flutuante
+        sob_o_mouse = barra.rect().contains(barra.mapFromGlobal(QCursor.pos()))
+        if QApplication.activePopupWidget() is not None or sob_o_mouse:   # lista aberta ou mouse de volta: espera
             self._tempo_recolher.start()
             return
         self.expandir_barra(False)
@@ -564,7 +567,10 @@ class Vista3D(QWidget):
             return
         barra.adjustSize()
         topo = self.barra.geometry().bottom() + 1 if self.barra.isVisible() else 0
-        x = max(0, (self.width() - barra.width()) // 2)
+        largura = barra.width()
+        if self.barra_expandida():          # J.24: centra pela barra recolhida, para os grupos não andarem
+            largura -= self.extras_flutuantes.sizeHint().width() + barra.layout().spacing()
+        x = max(0, min((self.width() - largura) // 2, self.width() - barra.width()))
         y = max(topo, self.height() - barra.height() - self.MARGEM_BARRA_FLUTUANTE)
         barra.move(x, y)
         barra.raise_()

@@ -330,9 +330,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 ## Fase N — Objetos de volumetria (PLANEJAMENTO 15.4, pedido de 10/11/2026)
 Sólidos 3D sem caráter estrutural, só de volumetria, para o IFC e a compatibilização. Fora da análise, das cargas, do
 dimensionamento e dos quantitativos estruturais.
-- [ ] N.1 Domínio: `ObjetoVolumetria` (caixa, cilindro, cone, extrusão de contorno, revolução), com pavimento, cota de base, material de aparência, classe IFC e atributos; comandos de domínio criar, alterar e apagar com nome estável; arquivo de projeto; teste de volume e caixa envolvente com oráculo à mão
-- [ ] N.2 Interface: grupo Volumetria na aba Modelo (ou BIM), criação pela planta e pelo 3D com prévia, árvore, painel Propriedades, 3D e projeção tracejada na planta (Estilos da planta); captura
-- [ ] N.3 Transformar: mover, copiar, espelhar, girar e escalar sólidos de volumetria, com prévia, capturas e desfazer
+- [x] N.1 Domínio: `ObjetoVolumetria` (caixa, cilindro, cone, extrusão de contorno, revolução), com pavimento, cota de base, material de aparência, classe IFC e atributos; comandos de domínio criar, alterar e apagar com nome estável; arquivo de projeto; teste de volume e caixa envolvente com oráculo à mão
+- [x] N.2 Interface: grupo Volumetria na aba Modelo (ou BIM), criação pela planta e pelo 3D com prévia, árvore, painel Propriedades, 3D e projeção tracejada na planta (Estilos da planta); captura
+  (12/11/2026: feito pela planta, com prévia na planta e no 3D. Pendente: criação por clique no 3D, N.2b)
+- [ ] N.2b Criação dos sólidos de volumetria por clique no 3D (ponto na face com captura), com prévia no 3D
+- [x] N.3 Transformar: mover, copiar, espelhar, girar e escalar sólidos de volumetria, com prévia, capturas e desfazer
 - [ ] N.4 Objetos paramétricos: composição de partes com parâmetros (seção, extrusão, chanfro), transformação e replicação; biblioteca do projeto e do escritório; inserção por ponto
 - [ ] N.5 Operações booleanas (união, diferença, interseção), depois do ADR do kernel geométrico (G03)
 - [ ] N.6 Exportação IFC dos objetos de volumetria (classe, andar, Pset de atributos, geometria exata), depois do ADR do perfil IFC (G03); validação com IfcOpenShell e visualizador independente

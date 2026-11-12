@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.1b Seleção no núcleo 2D
+- `estructo_ui/desenho2d/selecao.py`: funções de item (`pai_do_item`, `descendentes`, `caminho_cruza`,
+  `formas_dos_itens`, `pega_na_caixa`, `distancia_ao_traco`) e a mistura `SelecaoNucleo` da vista base
+  (`ident_no_pixel` com o raio do clique, `retangulo_da_caixa`, `pintar_caixa`, `brilho_cheio`, `brilho_pontilhado`).
+- A planta passa a usar o núcleo no clique (`elemento_em`), na caixa (`elementos_na_caixa`, `arrastar_caixa`) e no
+  brilho; o filtro por tipo, o que cada item escolhe (`_ident_do_item`) e as regras do brilho continuam na planta. Os
+  nomes antigos (`_caminho_cruza`, `_descendentes`, `_pai_do_item`, `RAIO_CLIQUE_PX`) seguem valendo.
+- Teste `test_nucleo_selecao.py` (aplicação mínima, oráculos à mão: V aberto que o Qt fecharia, janela e cruzamento,
+  raio de 5 px, distância 3-4-5 à ponta, direção da caixa, pinturas).
+- Suíte completa verde; revisão aprovada sem correções.
+- Próximo: P.1c.
+
 ## 12/11/2026 — K.7b, Mod-Padrão do TQS montado no Estructo
 
 - `estructo/tqs/importar_ldf.py` (`edificio_de_ldf`): pavimentos pelas cotas dadas, pilares com lances (seção da

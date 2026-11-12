@@ -27,6 +27,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   2. com alturas iguais, desce a que precisa descer menos;
   3. com as duas iguais, fica por cima a de negativo mais grosso.
   O TQS usa critério próprio do edifício. Quando houver os esforços (G04T), a regra pode passar a olhar o momento.
+- Limitações registradas na revisão:
+  - O nó só olha vigas que se cruzam a mais de cerca de 45°.
+  - Barra sem `elemento` fica fora do nó. Ela ainda aparece no C1.
+  - Viga sem hospedeiro de mesmo id tem altura 0, e a prioridade passa a depender só da descida.
+  - O C4 não conta a abertura entre a barra da ponta e o estribo ou a fôrma.
 - Estado: aberta.
 
 ---

@@ -43,6 +43,29 @@ def test_c4_so_olha_a_camada_de_cima():
     assert oc.concretagem(barras, [VIGA]) == []
 
 
+def test_c4_barra_corrida_por_dois_vaos():
+    # revisão do P.4c: viga em dois hospedeiros (x 0–2 e 2,3–4,3) com pilar no meio (x 2–2,3); 3 ø16 corridos
+    # com vãos livres de 36,6 mm: avisa nos dois vãos (uma ocorrência por hospedeiro)
+    v1a = hp.Prisma("V1a", contorno=((0, 0), (0.2, 0), (0.2, 0.5), (0, 0.5)), comprimento=2.0,
+                    eixo_u=(0, 1, 0), eixo_v=(0, 0, 1))
+    v1b = hp.Prisma("V1b", contorno=((0, 0), (0.2, 0), (0.2, 0.5), (0, 0.5)), comprimento=2.0, origem=(2.3, 0, 0),
+                    eixo_u=(0, 1, 0), eixo_v=(0, 0, 1))
+    pil = hp.Prisma("P", contorno=((2.0, -0.05), (2.3, -0.05), (2.3, 0.25), (2.0, 0.25)), comprimento=3.5,
+                    origem=(0, 0, -3.0))
+    barras = [_reta(f"S{i}", (0.1, y, 0.45), (4.2, y, 0.45), 16.0, "V1") for i, y in enumerate((0.045, 0.10, 0.155))]
+    oco = oc.concretagem(barras, [v1a, pil, v1b])
+    assert sorted(o.ids[0] for o in oco) == ["V1a", "V1b"]
+    assert all(o.distancia == pytest.approx(0.0366) for o in oco)
+
+
+def test_c4_nao_mistura_negativos_de_apoios_diferentes():
+    # revisão do P.4c: A0 e A1 (4,5 e 15,5 cm) no apoio da esquerda, B0 (10 cm) no da direita: em nenhuma seção há
+    # vão menor que 91,6 mm
+    barras = [_reta("A0", (0.1, 0.045, 0.45), (1.0, 0.045, 0.45), 16.0), _reta("A1", (0.1, 0.155, 0.45),
+              (1.0, 0.155, 0.45), 16.0), _reta("B0", (3.0, 0.10, 0.45), (3.9, 0.10, 0.45), 16.0)]
+    assert oc.concretagem(barras, [VIGA]) == []
+
+
 # --- nó viga–pilar ------------------------------------------------------------------------------------------------
 PILAR = hp.Prisma("P1", contorno=((0, 0), (0.3, 0), (0.3, 0.3), (0, 0.3)), comprimento=3.5, origem=(0, 0, -3.0))
 VX = hp.Prisma("VX", contorno=((0.05, 0), (0.25, 0), (0.25, 0.5), (0.05, 0.5)), comprimento=2.3,

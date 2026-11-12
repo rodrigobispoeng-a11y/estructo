@@ -236,44 +236,63 @@ def _horizontal(h: hp.Prisma) -> bool:
 
 
 def concretagem(barras, hospedeiros, vibrador: float = VIBRADOR) -> list[Ocorrencia]:
-    """C4 (média): na camada de cima das longitudinais de um hospedeiro horizontal (viga), nenhum vão livre entre
-    barras vizinhas, pelo diâmetro envolvente, deixa passar a agulha do vibrador. Só a camada de cima: o concreto e o
-    vibrador entram por cima (PLANEJAMENTO 12.2, C4). Pilares e lajes ficam para depois (D-152)."""
+    """C4 (média): numa seção de um hospedeiro horizontal (viga), nenhum vão livre entre barras vizinhas da camada de
+    cima, pelo diâmetro envolvente, deixa passar a agulha do vibrador. Só a camada de cima: o concreto e o vibrador
+    entram por cima (PLANEJAMENTO 12.2, C4). Varre o comprimento do hospedeiro por faixas em que o conjunto de barras
+    não muda (trechos de cada barra dentro do hospedeiro), então barra corrida por vários vãos conta em cada um e
+    negativos de apoios diferentes não se misturam. Não conta a abertura entre a barra da ponta e o estribo ou a
+    fôrma. Pilares e lajes ficam para depois (D-152). Uma ocorrência por hospedeiro, na pior faixa."""
     saida = []
+    cos1 = math.cos(math.radians(1.0))
     for h in hospedeiros:
         if not _horizontal(h):
             continue
         ih, iv = _eixos_secao(h)
         w = h.base[2]
-        pontos = []
-        for b in barras:
-            r = _maior_reto(b)
-            if b.papel != "longitudinal" or r is None:
-                continue
-            d = hp._unit(hp._sub(r.fim, r.inicio))
-            meio = tuple((r.inicio[k] + r.fim[k]) / 2 for k in range(3))
-            if abs(hp._dot(d, w)) < math.cos(math.radians(1.0)) or not h.contem(meio):
-                continue
-            q = h.local(meio)
-            pontos.append((q[ih], q[iv], b))
-        if len(pontos) < 2:
-            continue
         sinal = 1.0 if hp._dot(h.base[iv], VERTICAL) > 0 else -1.0
-        topo = max(sinal * p[1] for p in pontos)
-        tol = max(p[2].bitola for p in pontos) / 1000.0 / 2.0
-        camada = sorted((p for p in pontos if sinal * p[1] >= topo - tol), key=lambda p: p[0])
-        if len(camada) < 2:
+        pecas = []                                  # (w0, w1, horizontal, vertical, barra)
+        for b in barras:
+            if b.papel != "longitudinal":
+                continue
+            for r in b3.curva(b):
+                if not isinstance(r, b3.Reto) or r.comprimento < 1e-9:
+                    continue
+                if abs(hp._dot(hp._unit(hp._sub(r.fim, r.inicio)), w)) < cos1:
+                    continue
+                for t0, t1 in h.intervalos_dentro(r.inicio, r.fim):
+                    qa = h.local(tuple(r.inicio[k] + t0 * (r.fim[k] - r.inicio[k]) for k in range(3)))
+                    qb = h.local(tuple(r.inicio[k] + t1 * (r.fim[k] - r.inicio[k]) for k in range(3)))
+                    if abs(qb[2] - qa[2]) > 1e-6:
+                        pecas.append((min(qa[2], qb[2]), max(qa[2], qb[2]), (qa[ih] + qb[ih]) / 2,
+                                      sinal * (qa[iv] + qb[iv]) / 2, b))
+        if len(pecas) < 2:
             continue
-        vaos = [(q[0] - p[0]) - (p[2].diametro(True) + q[2].diametro(True)) / 2000.0
-                for p, q in zip(camada, camada[1:])]
-        maior = max(vaos)
-        if maior < vibrador - TOL:
-            ids = tuple(sorted(p[2].id for p in camada))
-            meio = h.global_((sum(p[0] for p in camada) / len(camada) if ih == 0 else camada[0][1],
-                              camada[0][1] if ih == 0 else sum(p[0] for p in camada) / len(camada),
-                              h.comprimento / 2))
+        cortes = sorted({p[0] for p in pecas} | {p[1] for p in pecas})
+        pior = None
+        for w0, w1 in zip(cortes, cortes[1:]):
+            if w1 - w0 < 1e-6:
+                continue
+            wm = (w0 + w1) / 2
+            ativas = [p for p in pecas if p[0] <= wm <= p[1]]
+            if len(ativas) < 2:
+                continue
+            topo = max(p[3] for p in ativas)
+            tol = max(p[4].bitola for p in ativas) / 2000.0
+            camada = sorted((p for p in ativas if p[3] >= topo - tol), key=lambda p: p[2])
+            if len(camada) < 2:
+                continue
+            maior = max((q[2] - p[2]) - (p[4].diametro(True) + q[4].diametro(True)) / 2000.0
+                        for p, q in zip(camada, camada[1:]))
+            if maior < vibrador - TOL and (pior is None or maior < pior[0]):
+                pior = (maior, camada, wm)
+        if pior:
+            maior, camada, wm = pior
+            ids = tuple(sorted({p[4].id for p in camada}))
+            loc = [0.0, 0.0, wm]
+            loc[ih] = sum(p[2] for p in camada) / len(camada)
+            loc[iv] = sinal * camada[0][3]
             saida.append(Ocorrencia(
-                "C4", "media", (h.id,) + ids, meio, maior, vibrador,
+                "C4", "media", (h.id,) + ids, h.global_(tuple(loc)), maior, vibrador,
                 f"{h.id}: a camada de cima ({len(camada)} barras) não deixa vão para o vibrador: maior vão livre "
                 f"{maior * 1000:.1f} mm < {vibrador * 1000:.0f} mm."))
     return saida

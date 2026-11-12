@@ -8,8 +8,8 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
-from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMessageBox,
-                               QPushButton, QVBoxLayout)
+from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+                               QMessageBox, QPushButton, QToolButton, QVBoxLayout)
 
 from estructo.desenho import detalhes_tipicos as dt
 from estructo.desenho import documento as dd
@@ -49,16 +49,26 @@ class JanelaEditorDetalhe(QDialog):
         coluna.addLayout(topo)
 
         barra = QHBoxLayout()
-        self.botoes: dict[str, QPushButton] = {}
-        sel = QPushButton("Selecionar")
+        self.botoes: dict[str, QToolButton] = {}
+        self.grupo = QButtonGroup(self)
+        self.grupo.setExclusive(True)
+        sel = QToolButton()                        # QToolButton: o tema marca o comando em curso (:checked)
+        sel.setText("Selecionar")
         sel.setObjectName("ferramentaSelecionar")
+        sel.setCheckable(True)
+        sel.setChecked(True)
         sel.clicked.connect(lambda: self.vista.ativar_selecionar())
         barra.addWidget(sel)
+        self.grupo.addButton(sel)
+        self.botao_selecionar = sel
         for nome in (*BOTOES_DESENHO, *BOTOES_EDICAO):
-            b = QPushButton(nome)
+            b = QToolButton()
+            b.setText(nome)
             b.setObjectName(f"ferramenta{nome}")
+            b.setCheckable(True)                   # o botão do comando em curso fica marcado
             b.clicked.connect(lambda _c=False, n=nome: self.usar(n))
             barra.addWidget(b)
+            self.grupo.addButton(b)
             self.botoes[nome] = b
         barra.addStretch(1)
         for texto, nome, acao in (("Desfazer", "desfazerDetalhe", lambda: self.vista.desfazer()),
@@ -117,6 +127,7 @@ class JanelaEditorDetalhe(QDialog):
 
     def _mostrar_pedido(self, texto: str) -> None:
         nome = self.vista.ferramenta.nome if self.vista.ferramenta is not None else ""
+        (self.botoes.get(nome) or self.botao_selecionar).setChecked(True)
         self.pedido.setText(f"{nome}: {texto}" if texto else "Selecionar")
         if texto:
             self.mensagem.clear()
@@ -143,12 +154,16 @@ class JanelaEditorDetalhe(QDialog):
         if nome == "Texto":
             texto = self.perguntar_texto("Texto")
             if texto is None:
+                self.botao_selecionar.setChecked(True)
                 return False
             opcoes["texto"] = texto
         if nome not in fd.FERRAMENTAS:
             return False
         self.vista.setFocus()
-        return self.vista.iniciar_ferramenta(nome, **opcoes)
+        if not self.vista.iniciar_ferramenta(nome, **opcoes):
+            self.botao_selecionar.setChecked(True)
+            return False
+        return True
 
     def salvar(self) -> bool:
         """Grava o detalhe editado no lugar do original (mesmo id e categoria); a biblioteca vai para o disco na hora.

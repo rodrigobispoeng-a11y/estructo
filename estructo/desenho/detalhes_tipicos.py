@@ -147,6 +147,8 @@ def _erros_dos_niveis(d: DetalheTipico) -> list[str]:
     if len(set(numeros)) != len(numeros):
         erros.append("número de nível repetido")
     validos = set(numeros) if d.niveis else {1}
+    if d.niveis and not d.nivel_objetos and 1 not in validos:
+        erros.append("sem o nível de cada objeto, tudo vai para o nível 1, que precisa existir")
     if d.nivel_objetos:
         if len(d.nivel_objetos) != len(d.primitivas) + len(d.anotacoes):
             erros.append("os níveis dos objetos precisam de um nível por objeto")

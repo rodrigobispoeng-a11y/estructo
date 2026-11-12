@@ -16,6 +16,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Testes: `test_documento_desenho.py` (níveis vão e voltam, validação, `substituir`) e `test_editor_detalhe.py`
   (desenhar círculo e texto, salvar e reabrir do disco; recusa sem seleção, fechar pergunta, nome vazio recusado;
   janela da biblioteca mostra o salvo). Captura: `docs/capturas/P2b-editor-detalhe.png`.
+- Revisão aprovada; menores corrigidos: o botão do comando em curso fica marcado (QToolButton com o tema), detalhe
+  com níveis sem o nível 1 e sem o nível de cada objeto é recusado, captura refeita com o tema. Registrados na D-137:
+  o nome muda fora do histórico e a ordem primitivas/anotações não se mantém na biblioteca.
 - Pendente: P.2b2 (criar e renomear níveis no editor com desfazer).
 
 ## 12/11/2026 — P.2a Ferramentas de desenho e edição do documento

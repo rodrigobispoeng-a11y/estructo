@@ -140,6 +140,8 @@ def test_niveis_do_detalhe_vao_para_a_biblioteca_e_voltam():
     assert any("nível 3" in e for e in dt.validar_detalhe(detalhe))
     detalhe.nivel_objetos, detalhe.niveis = [7, 1, 1], [[1, "Geral"], [1, "De novo"]]
     assert any("repetido" in e for e in dt.validar_detalhe(detalhe))
+    detalhe.nivel_objetos, detalhe.niveis = [], [[2, "X"]]                # editado à mão: tudo iria ao nível 1
+    assert any("nível 1" in e for e in dt.validar_detalhe(detalhe))
 
 
 def test_substituir_detalhe_na_biblioteca():

@@ -21,10 +21,11 @@ def test_editar_desenhar_e_salvar_na_biblioteca(qtbot, tmp_path):
     j, ed = _editor(qtbot, tmp_path)
     assert ed.vista.doc.nome == "Gancho" and len(ed.vista.doc.objetos) == 4 and not ed.alterado
     assert ed.usar("Círculo")
-    assert ed.pedido.text() == "Círculo: Centro"
+    assert ed.pedido.text() == "Círculo: Centro" and ed.botoes["Círculo"].isChecked()
     ed.vista.clicar_ponto((2.0, 0.0))
     ed.vista.clicar_ponto((2.1, 0.0))
     assert ed.pedido.text() == "Selecionar" and ed.alterado and ed.windowTitle().endswith("*")
+    assert ed.botao_selecionar.isChecked() and not ed.botoes["Círculo"].isChecked()
     ed.perguntar_texto = lambda titulo: "FURO Ø10"
     assert ed.usar("Texto")
     ed.vista.clicar_ponto((2.0, 0.3))
@@ -39,7 +40,7 @@ def test_editar_desenhar_e_salvar_na_biblioteca(qtbot, tmp_path):
 
 def test_recusa_avisa_e_fechar_pergunta_com_mudanca(qtbot, tmp_path):
     j, ed = _editor(qtbot, tmp_path)
-    assert not ed.usar("Mover") and "Selecione" in ed.mensagem.text()
+    assert not ed.usar("Mover") and "Selecione" in ed.mensagem.text() and ed.botao_selecionar.isChecked()
     ed.vista.selecionar([ed.vista.doc.objetos[0].id])
     ed.vista.setFocus()
     ed.vista.comando(cd.apagar)

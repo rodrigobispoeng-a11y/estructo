@@ -325,6 +325,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [ ] K.5b Esforços na vista analítica (pedido de 11/11/2026 23h38, depois do solver G04): diagramas e escala de cores por direção (Fx, Fy, Fz, Mx, My, Mz), isocurvas, discretização, gradiente com mínimo e máximo, valores na barra, deformada
 - [x] K.6 Checagem sem solver: nós soltos, barras sem ligação, grupos desconexos, vínculos redundantes; também
   referências quebradas, barra curta, nós sobrepostos, nó rotulado em todas as barras e diafragma contraditório (D-90)
+- [x] K.7a Leitor do LDF do TQS (planta de fôrmas: nós, vigas, pilares, lajes, nervuras, capitéis e cargas) para montar o Mod-Padrão, edifício de validação pedido pelo Eng. Rodrigo em 12/11/2026 (D-98)
+- [ ] K.7b Montar o Mod-Padrão no Estructo a partir dos LDF (depende das cotas dos pisos, pedidas ao Eng. Rodrigo)
+- [ ] K.7c Comparar a grelha e os somatórios do Mod-Padrão com as listagens FOR000nM do TQS
 - [ ] K.7 Comparar a geometria analítica e os somatórios com o TQS (VAL-01 e VAL-02) nos CT-C, quando o E.9b tiver as listagens
 - [ ] K.8 [validação] Aceite parcial do G05 (gerador e ações; vento fica para depois do G04). Exceção à regra de gate completo, a decidir pelo Eng. Rodrigo (G00-ACEITE seção 4)
 

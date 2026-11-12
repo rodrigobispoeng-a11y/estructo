@@ -148,6 +148,7 @@ def test_mover_copiar_rodar_espelhar_escalar_pela_selecao():
 
 def test_nomes_e_ferramenta_desconhecida():
     assert set(fd.FERRAMENTAS) == {"Linha", "Polilinha", "Retângulo", "Círculo", "Arco", "Texto", "Mover", "Copiar",
-                                   "Rodar", "Espelhar", "Escalar"}
+                                   "Rodar", "Espelhar", "Escalar",
+                                   "Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa"}   # P.3d3
     with pytest.raises(KeyError):
         fd.nova("Elipse")

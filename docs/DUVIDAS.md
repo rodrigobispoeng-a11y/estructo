@@ -12,6 +12,67 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-144 — Quando dois ferros são a mesma posição na renumeração (hipótese adotada, 12/11/2026, P.3f)
+
+- Data: 12/11/2026. Item: P.3f. Código: `comandos_documento.proposta_renumeracao`.
+- Pergunta: que critério junta ferros na mesma marca e em que ordem as marcas saem (o TQS numera por elemento, por
+  bitola, pela ordem do desenho)?
+- Adotado: mesma posição = mesmo aço, bitola, uso, fechado ou aberto, comprimento em cm (convenção da D-139) e forma
+  (trechos em cm com uma casa e dobras em graus com uma casa e com o sentido de giro, então U e Z diferem;
+  espelhado, percorrido ao contrário ou, no fechado, começando em outro vértice é o mesmo ferro). Marcas 1, 2, 3... na ordem em que cada posição aparece no documento.
+  Conferir com a numeração de uma prancha do TQS antes da P.3g.
+- Estado: aberta (hipótese adotada).
+
+## D-143 — Linha transformada em ferro: uso e ganchos (hipótese adotada, 12/11/2026, P.3e)
+
+- Data: 12/11/2026. Item: P.3e. Código: `comandos_documento.linha_em_ferro`.
+- Pergunta: a polilinha fechada transformada é estribo completo (com os ganchos do item 9.4.6.1) ou só o contorno?
+  A linha aberta transformada pode ganhar ganchos?
+- Adotado: fechada vira estribo sem ganchos (o desenho que o usuário fez, sem acrescentar pontas), aberta vira
+  longitudinal sem ganchos; o comprimento e a massa não contam pontas que não estão desenhadas. A conferência
+  contínua (P.3g) avisa "estribo sem ganchos"; uma opção de ganchos na conversão (pelo `estribo_generico` e pelo
+  `generico` da P.3b) fica para depois.
+- Estado: aberta (hipótese adotada).
+
+## D-142 — O ferro no documento e na biblioteca (hipótese adotada, 12/11/2026, P.3d1)
+
+- Data: 12/11/2026. Item: P.3d1. Código: `estructo/desenho/ferro_desenho.py`, `documento.py`, `detalhes_tipicos.py`.
+- Pergunta: (1) o detalhe típico com ferros guarda o ferro inteligente ou só o desenho? (2) No detalhe inserido na
+  planta, o ferro entra nas tabelas de aço do projeto? (3) Escalar muda a bitola ou o espaçamento?
+- Adotado: o detalhe guarda o ferro inteiro (campo `ferros`, depois das anotações no `nivel_objetos`; detalhes
+  antigos leem sem ferros). Inserido na planta, aparece pelo eixo e ainda não entra em tabela nenhuma (a tabela
+  ligada é a P.3g, que decide o que conta). Escalar muda só a geometria: bitola, pino e espaçamento ficam (a
+  quantidade da faixa se recalcula). Qualquer ação que deixe o ferro inválido (volta de 180°, trecho sem
+  comprimento) é recusada.
+- Estado: aberta (hipótese adotada).
+
+## D-141 — Quantidade na faixa, ferro corrido e ferro variável (hipótese adotada, 12/11/2026, P.3c)
+
+- Data: 12/11/2026. Item: P.3c. Código: `estructo/desenho/distribuicao.py`.
+- Pergunta: (1) numa faixa de comprimento L com espaçamento s, quantas barras: teto(L/s)+1 (espaçamento real ≤ s),
+  arredondamento ao inteiro mais próximo, ou a regra do TQS? A faixa é medida de eixo a eixo das barras das pontas?
+  (2) No corrido, onde ficam as emendas (a última peça curta, ou peças iguais) e qual a barra comercial?
+  (3) No ferro variável, a tabela mostra cada comprimento ou o médio?
+- Adotado: n = teto(L/s)+1, de eixo a eixo, com o texto no espaçamento nominal (a favor da segurança: nunca afasta
+  mais que s); corrido com peças de 12 m e a última com o resto mais a emenda (emenda dada, o traspasse vem do
+  dimensionamento); variável com variação linear entre o primeiro e o último, total e médio disponíveis. Conferir
+  com uma faixa, um corrido e um variável dos DXFs do TQS antes da P.3g. O corrido pode deixar a última peça muito
+  curta (12,0001 m dá peça de 0,5001 m): regra de peça mínima ou de distribuir as emendas a decidir.
+- Estado: aberta (hipótese adotada).
+
+## D-145 — Ganchos dos tipos paramétricos do ferro (hipótese adotada, 12/11/2026, P.3b)
+
+- Data: 12/11/2026. Item: P.3b. Código: `estructo/desenho/tipos_ferro.py`.
+- Pergunta: (1) as pontas retas mínimas dos ganchos (barras: 2ø, 4ø, 8ø; estribos: 5ø e 5 cm, 10ø e 7 cm) conferem
+  com os itens 9.4.2.3 e 9.4.6.1 do texto em vigor? (2) Onde ficam os ganchos do estribo e do grampo no desenho?
+- Adotado: os valores acima; o gancho de 90° no estribo não é recusado (a norma restringe o ângulo reto conforme o
+  tipo de barra; conferir no texto e virar aviso de `verificar` se for o caso). Estribo: os dois ganchos no canto de
+  cima à esquerda, para dentro (o costume do TQS a conferir nos DXFs de exemplo); grampo: ganchos para o mesmo lado.
+  A ponta é a mínima da norma; ponta maior fica para a janela do ferro (P.3d). No desenho 2D do estribo, os ganchos
+  de 180° se cruzam, os de 90° ficam sobre os lados e os de 135° na mesma diagonal (comprimento certo); a
+  representação se resolve na P.3d. Fecho num vértice côncavo pode cruzar outro lado: levar ao `verificar` na P.3d.
+- Estado: aberta (hipótese adotada).
+
 ## D-182 — Carga distribuída sobre o trecho rígido do offset (hipótese adotada, 12/11/2026, S.2a)
 
 - O contrato (`CargaBarra`, K.4b2) põe a carga distribuída só no trecho deformável, entre os offsets; o solver segue
@@ -98,7 +159,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Resolve com: critérios de armação de lajes do TQS V22 e geometria dos DXFs `L_3_14` e `L_3_15`, lidos no computador
   do Eng. Rodrigo; pranchas do escritório (D-132).
 
-## D-139 — Pino de dobra e convenção de comprimento do ferro (hipótese adotada, 12/11/2026, P.3a)
+## D-139 — Pino de dobra e convenção de comprimento do ferro (respondida, 12/11/2026, P.3a)
 
 - Data: 12/11/2026. Item: P.3a. Código: `estructo/desenho/barra.py`.
 - Pergunta: (1) os múltiplos de ø do pino mínimo (ganchos 9.4.2.3, estribos 9.4.6.1 da NBR 6118:2023) vieram da
@@ -109,7 +170,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   dobradas e cavaletes têm exigência própria. Padrão do comprimento: soma das medidas externas (ø·tan(θ/2) por dobra sobre o eixo), com
   "eixo" e "simples" disponíveis por parâmetro. Conferir os múltiplos no texto da norma da pasta privada e a convenção
   numa tabela de ferros de DXF do TQS antes da P.3g (tabela ligada).
-- Estado: aberta (hipótese adotada).
+- Estado: RESPONDIDA em 12/11/2026 (Eng. Rodrigo: "D-139: ok"). Ficam valendo os múltiplos das Tabelas 9.1 e 9.2
+  acima e o comprimento pela soma das medidas externas como padrão da tabela de ferros.
 
 ## D-138 — Como separar uma folha em detalhes e nomeá-los (hipótese adotada, 12/11/2026, P.2d)
 

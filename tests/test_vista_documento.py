@@ -331,3 +331,51 @@ def test_teclas_com_comando_em_curso(vista, qtbot):
     assert vista.ferramenta is not None
     qtbot.keyClick(vista, Qt.Key.Key_C)
     assert vista.ferramenta is None and vista.doc.objetos[-1].primitiva.fechada
+
+
+def test_ferro_aparece_pelo_eixo_com_snap_grips_e_mover(qtbot):
+    # P.3d1: o ferro em L (0,0)-(1,0)-(1,0,5) é desenhado pelo eixo, dá snap nos vértices, mostra os três grips e
+    # anda pelo comando com desfazer
+    from estructo.desenho.ferro_desenho import Ferro
+    doc = dd.DocumentoDesenho(objetos=[dd.ObjetoDesenho(ferro=Ferro(pontos=[(0.0, 0.0), (1.0, 0.0), (1.0, 0.5)],
+                                                                    bitola=10.0), id="F")])
+    v = dv.VistaDocumento(doc)
+    qtbot.addWidget(v)
+    assert "F" in v.itens
+    ref = dv.referencias_do_documento(doc)
+    assert (1.0, 0.0) in [tuple(p) for p in ref.pontos]
+    v.selecionar(["F"])
+    assert v.vertices_do_grip() == ("F", [(0.0, 0.0), (1.0, 0.0), (1.0, 0.5)])
+    v.comando_documento(cd.mover, ["F"], 1.0, 0.0)
+    assert doc.objetos[0].ferro.pontos[0] == (1.0, 0.0)
+    v.desfazer()
+    assert doc.objetos[0].ferro.pontos[0] == (0.0, 0.0)
+
+
+def test_ferro_desenhado_com_dobra_faixa_e_textos(qtbot):
+    # P.3d2: o item do ferro tem o traço do eixo com o arco e a faixa, e os dois textos (faixa e chamada) como filhos
+    from PySide6.QtWidgets import QGraphicsSimpleTextItem
+    from estructo.desenho.ferro_desenho import Ferro
+    f = Ferro(pontos=[(0, 0), (0.2, 0), (0.2, 0.5), (0, 0.5)], bitola=5.0, aco="60A", uso="estribo", fechada=True,
+              marca=3, faixa=[(1.0, 0.0), (1.0, 1.44), 0.18])
+    doc = dd.DocumentoDesenho(escala=50, objetos=[dd.ObjetoDesenho(ferro=f, id="E")])
+    v = dv.VistaDocumento(doc)
+    qtbot.addWidget(v)
+    item = v.itens["E"]
+    textos = sorted(c.text() for c in item.childItems() if isinstance(c, QGraphicsSimpleTextItem))
+    assert textos == ["9 N3 ø 5 C/18", "N3 ø 5 C=142"]
+    r = item.path().boundingRect()            # do estribo (0..0,2) até a faixa com o marcador (1 + 0,0375)
+    assert r.left() == pytest.approx(0.0, abs=1e-9) and r.right() == pytest.approx(1.0375, abs=1e-6)
+
+
+def test_grips_do_ferro_incluem_a_faixa(qtbot):
+    # P.3d4: o estribo com faixa mostra um grip por vértice do eixo e dois nas pontas da faixa
+    from estructo.desenho.ferro_desenho import Ferro
+    f = Ferro(pontos=[(0, 0), (0.2, 0), (0.2, 0.5), (0, 0.5)], bitola=5.0, aco="60A", uso="estribo", fechada=True,
+              faixa=[(1.0, 0.0), (1.0, 1.44), 0.18])
+    doc = dd.DocumentoDesenho(objetos=[dd.ObjetoDesenho(ferro=f, id="E")])
+    v = dv.VistaDocumento(doc)
+    qtbot.addWidget(v)
+    v.selecionar(["E"])
+    assert v.vertices_do_grip()[1][-2:] == [(1.0, 0.0), (1.0, 1.44)]
+    assert len(v.grips_vertice) == 6

@@ -167,8 +167,18 @@ def _reflexao(a, b):
     return (lambda q: (ax + c2 * (q[0] - ax) + s2 * (q[1] - ay), ay + s2 * (q[0] - ax) - c2 * (q[1] - ay))), th
 
 
-def _transformar(obj: dd.ObjetoDesenho, primitiva, anotacao) -> None:
-    if obj.primitiva is not None:
+def _transformar(obj: dd.ObjetoDesenho, primitiva, anotacao, ponto=None) -> None:
+    """Aplica a transformação ao conteúdo do objeto. O ferro (P.3d1) anda ponto a ponto por `ponto(q) → q` (eixo e
+    pontas da faixa) e é recusado se deixar de ser uma barra válida."""
+    if obj.ferro is not None:
+        if ponto is None:
+            raise ComandoRecusado("esta ação não vale para ferros")
+        from estructo.desenho import ferro_desenho as fd
+        fd.transformar(obj.ferro, lambda q: tuple(_limpo(c) for c in ponto(q)))
+        erros = fd.validar_ferro(obj.ferro)
+        if erros:
+            raise ComandoRecusado("; ".join(erros))
+    elif obj.primitiva is not None:
         primitiva(obj.primitiva)
     else:
         anotacao(obj.anotacao)
@@ -203,7 +213,8 @@ def mover(doc: dd.DocumentoDesenho, ids: Iterable[str], dx: float, dy: float) ->
     from estructo.modelo.comandos import _transladar
     dx, dy = float(dx), float(dy)
     return _alterar(doc, "Mover", _escolhidos(doc, ids), lambda o: _transformar(
-        o, lambda p: _no_ponto(p, lambda q: (q[0] + dx, q[1] + dy)), lambda a: _transladar(a, dx, dy)))
+        o, lambda p: _no_ponto(p, lambda q: (q[0] + dx, q[1] + dy)), lambda a: _transladar(a, dx, dy),
+        lambda q: (q[0] + dx, q[1] + dy)))
 
 
 def copiar(doc: dd.DocumentoDesenho, ids: Iterable[str], dx: float, dy: float,
@@ -217,7 +228,9 @@ def copiar(doc: dd.DocumentoDesenho, ids: Iterable[str], dx: float, dy: float,
         _sem_ancoras(obj)
         novo = copy.deepcopy(obj)
         novo.id = dd._novo_id()
-        if novo.anotacao is not None:
+        if novo.ferro is not None:
+            _transformar(novo, None, None, lambda q: (q[0] + float(dx), q[1] + float(dy)))
+        elif novo.anotacao is not None:
             novo.anotacao.id = dd._novo_id()
             _transladar(novo.anotacao, float(dx), float(dy))
         else:
@@ -237,7 +250,7 @@ def rodar(doc: dd.DocumentoDesenho, ids: Iterable[str], centro, angulo: float) -
         if p.tipo == "Arco":
             p.inicio = _ang(p.inicio + angulo)
     return _alterar(doc, "Rodar", _escolhidos(doc, ids),
-                    lambda o: _transformar(o, prim, lambda a: _girar_objeto(a, centro, angulo)))
+                    lambda o: _transformar(o, prim, lambda a: _girar_objeto(a, centro, angulo), giro))
 
 
 def _espelhar_prim(p: Primitiva, a, b) -> None:
@@ -256,7 +269,7 @@ def espelhar(doc: dd.DocumentoDesenho, ids: Iterable[str], a, b,
         raise ComandoRecusado("o eixo de simetria precisa de dois pontos diferentes")
 
     def transformar(o: dd.ObjetoDesenho) -> None:
-        _transformar(o, lambda p: _espelhar_prim(p, a, b), lambda an: _espelhar_objeto(an, a, b))
+        _transformar(o, lambda p: _espelhar_prim(p, a, b), lambda an: _espelhar_objeto(an, a, b), _reflexao(a, b)[0])
     if apagar_originais:
         return _alterar(doc, "Espelhar", _escolhidos(doc, ids), transformar)
     dif = copiar(doc, ids, 0.0, 0.0, "Espelhar")
@@ -279,7 +292,8 @@ def escalar(doc: dd.DocumentoDesenho, ids: Iterable[str], centro, fator: float) 
         _no_ponto(p, lambda q: (cx + f * (q[0] - cx), cy + f * (q[1] - cy)))
         p.raio = p.raio * f
     return _alterar(doc, "Escalar", _escolhidos(doc, ids),
-                    lambda o: _transformar(o, prim, lambda a: _escalar_desenho(None, "", a, (cx, cy), f)))
+                    lambda o: _transformar(o, prim, lambda a: _escalar_desenho(None, "", a, (cx, cy), f),
+                                           lambda q: (cx + f * (q[0] - cx), cy + f * (q[1] - cy))))
 
 
 def estender(doc: dd.DocumentoDesenho, ids: Iterable[str], caixa, dx: float, dy: float) -> DiferencaDocumento:
@@ -299,18 +313,33 @@ def estender(doc: dd.DocumentoDesenho, ids: Iterable[str], caixa, dx: float, dy:
 
     def anot(a) -> None:
         a.pontos = [anda(q) for q in a.pontos]
-    return _alterar(doc, "Estender", _escolhidos(doc, ids), lambda o: _transformar(o, prim, anot))
+    return _alterar(doc, "Estender", _escolhidos(doc, ids), lambda o: _transformar(o, prim, anot, anda))
 
 
 def mover_vertice(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto) -> DiferencaDocumento:
     """Grip de vértice: o ponto `indice` do objeto vai para `ponto`. No círculo e no arco o único ponto é o centro."""
     (_, obj), = _escolhidos(doc, [ident])
     _sem_ancoras(obj)
-    pontos = obj.primitiva.pontos if obj.primitiva is not None else obj.anotacao.pontos
-    if not (isinstance(indice, int) and 0 <= indice < len(pontos)):
+    if obj.ferro is not None:                  # P.3d4: grips do ferro (gancho inteiro, pontas da faixa)
+        from estructo.desenho import ferro_desenho as fdz
+        if not (isinstance(indice, int) and not isinstance(indice, bool)
+                and 0 <= indice < len(fdz.pontos_do_grip(obj.ferro))):
+            raise ComandoRecusado(f"o objeto não tem o vértice {indice}")
+        depois = copy.deepcopy(obj)
+        fdz.mover_grip(depois.ferro, indice, ponto)
+        erros = fdz.validar_ferro(depois.ferro)
+        if erros:
+            raise ComandoRecusado("; ".join(erros))
+        if depois == obj:
+            return DiferencaDocumento("Mover vértice", doc.id)
+        return DiferencaDocumento("Mover vértice", doc.id,
+                                  alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),))
+    pontos = (obj.primitiva or obj.anotacao).pontos
+    if not (isinstance(indice, int) and not isinstance(indice, bool) and 0 <= indice < len(pontos)):
         raise ComandoRecusado(f"o objeto não tem o vértice {indice}")
     depois = copy.deepcopy(obj)
-    alvo = depois.primitiva if depois.primitiva is not None else depois.anotacao
+    alvo = depois.primitiva or depois.anotacao
+    alvo.pontos = list(alvo.pontos)
     alvo.pontos[indice] = (float(ponto[0]), float(ponto[1]))
     if depois.primitiva is not None and depois.primitiva.tipo in ("Linha", "Polilinha") and any(
             math.dist(a, b) <= 1e-9 for a, b in zip(alvo.pontos, alvo.pontos[1:])):
@@ -319,6 +348,182 @@ def mover_vertice(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto) -> D
         return DiferencaDocumento("Mover vértice", doc.id)
     return DiferencaDocumento("Mover vértice", doc.id,
                               alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),))
+
+
+def editar_ferro(doc: dd.DocumentoDesenho, ident: str, **campos) -> DiferencaDocumento:
+    """Troca propriedades de um ferro (bitola, aço, marca, quantidade, faixa, pino, uso, pontos...). Recusa campo que
+    o ferro não tem e ferro que deixaria de ser válido. Sem mudança, diferença vazia."""
+    from estructo.desenho import ferro_desenho as fd
+    (_, obj), = _escolhidos(doc, [ident])
+    if obj.ferro is None:
+        raise ComandoRecusado("o objeto não é um ferro")
+    estranhos = set(campos) - set(fd.CAMPOS)
+    if estranhos:
+        raise ComandoRecusado(f"o ferro não tem {', '.join(sorted(estranhos))}")
+    for k in ("ganchos_no_eixo", "pontas_gancho"):
+        if k in campos and campos[k] != getattr(obj.ferro, k):
+            raise ComandoRecusado(f"{k} é definido pela ferramenta que desenhou o ferro")
+    if obj.ferro.ganchos_no_eixo and any(k in campos and campos[k] != getattr(obj.ferro, k)
+                                         for k in ("pontos", "fechada")):
+        raise ComandoRecusado(f"N{obj.ferro.marca}: o eixo com ganchos muda pelos grips (o gancho anda inteiro)")
+    trocados = [k for k in fd.CAMPOS_DOS_GANCHOS if k in campos and campos[k] != getattr(obj.ferro, k)]
+    if obj.ferro.ganchos_no_eixo and trocados:
+        raise ComandoRecusado(f"N{obj.ferro.marca}: os ganchos foram desenhados para a bitola, o aço e o pino atuais; "
+                              f"para trocar {', '.join(trocados)}, apague e desenhe o ferro de novo")
+    depois = copy.deepcopy(obj)
+    for k, v in campos.items():
+        setattr(depois.ferro, k, copy.deepcopy(v))
+    try:
+        depois.ferro.pontos = [tuple(p) for p in depois.ferro.pontos]
+    except TypeError:
+        raise ComandoRecusado("pontos do ferro devem ser uma lista de (x, y)") from None
+    erros = fd.validar_ferro(depois.ferro)
+    if erros:
+        raise ComandoRecusado("; ".join(erros))
+    if depois == obj:
+        return DiferencaDocumento("Editar ferro", doc.id)
+    return DiferencaDocumento(f"Editar ferro N{depois.ferro.marca}", doc.id,
+                              alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),))
+
+
+def linha_em_ferro(doc: dd.DocumentoDesenho, ids: Iterable[str], bitola: float = 10.0, aco: str = "50A",
+                   uso: str | None = None, quantidade: int = 1, pino: float | None = None) -> DiferencaDocumento:
+    """P.3e: cada linha ou polilinha selecionada vira um ferro genérico com o mesmo eixo, no mesmo lugar da lista, com
+    o mesmo id e nível (a polilinha fechada vira ferro fechado, sem ganchos). Marcas seguintes à maior do documento,
+    na ordem do documento. `uso` None: a polilinha fechada é estribo e o resto longitudinal. Recusa círculo, arco,
+    anotação, ferro e eixo que não seja barra."""
+    from estructo.desenho import ferro_desenho as fdz
+    esc = _escolhidos(doc, ids)
+    marca = max((o.ferro.marca for o in doc.objetos if o.ferro is not None), default=0)
+    alterados = []
+    for _, obj in esc:
+        p = obj.primitiva
+        if p is None or p.tipo not in ("Linha", "Polilinha"):
+            raise ComandoRecusado("só linha e polilinha viram ferro")
+        marca += 1
+        fechada = bool(p.fechada and p.tipo == "Polilinha")
+        ferro = fdz.Ferro(pontos=[tuple(q) for q in p.pontos], bitola=bitola, aco=aco,
+                          uso=uso or ("estribo" if fechada else "longitudinal"), fechada=fechada, pino=pino, marca=marca,
+                          quantidade=quantidade)
+        erros = fdz.validar_ferro(ferro)
+        if erros:
+            raise ComandoRecusado("; ".join(erros))
+        depois = dd.ObjetoDesenho(obj.nivel, ferro=ferro, id=obj.id)
+        alterados.append(EntradaDocumento(obj.id, antes=copy.deepcopy(obj), depois=depois))
+    return DiferencaDocumento(f"Linha em ferro: {len(alterados)} ferro(s)", doc.id, alterados=tuple(alterados))
+
+
+@dataclass(frozen=True)
+class Renumeracao:
+    id: str
+    atual: int
+    nova: int
+
+
+def _dobras_com_sinal(pts, fechada: bool) -> list[float]:
+    """Deflexão em cada vértice dobrado, com sinal (+ anti-horário, − horário), em graus."""
+    n = len(pts)
+    saida = []
+    for k in (range(n) if fechada else range(1, n - 1)):
+        a, p, c = pts[k - 1], pts[k], pts[(k + 1) % n]
+        u = (p[0] - a[0], p[1] - a[1])
+        v = (c[0] - p[0], c[1] - p[1])
+        saida.append(math.degrees(math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1])))
+    return saida
+
+
+def _sem_colineares(pts, fechada: bool) -> list:
+    """Tira os vértices sem dobra (a mesma barra desenhada com um ponto a mais no meio é o mesmo ferro)."""
+    mudou = True
+    while mudou and len(pts) > (3 if fechada else 2):
+        mudou = False
+        n = len(pts)
+        for k in (range(n) if fechada else range(1, n - 1)):
+            a, p, c = pts[k - 1], pts[k], pts[(k + 1) % n]
+            u = (p[0] - a[0], p[1] - a[1])
+            v = (c[0] - p[0], c[1] - p[1])
+            if abs(math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1])) < 1e-9:
+                del pts[k]
+                mudou = True
+                break
+    return pts
+
+
+def _medida(v: float) -> float:
+    return round(round(v, 6), 1)          # limpa o ruído de ponto flutuante antes de arredondar a 0,1
+
+
+def _chave_do_ferro(f) -> tuple:
+    """O que faz dois ferros serem a mesma posição (P.3f, D-144): aço, bitola, uso, fechado, comprimento em cm (D-139)
+    e a forma: trechos em cm e dobras em graus COM o sentido de giro (U e Z têm os mesmos trechos e dobras em módulo e
+    são ferros diferentes). O espelhado (todos os sinais trocados), o percorrido ao contrário (ordem invertida e sinais
+    trocados) e, no fechado, o que começa em outro vértice são o mesmo ferro: vale a menor das variantes."""
+    from estructo.desenho import barra as br
+    from estructo.desenho import ferro_desenho as fdz
+    b = fdz.barra_de(f)
+    pts = _sem_colineares(list(b.pontos), b.fechada)
+    trechos = [_medida(math.dist(p, q) * 100) for p, q in br._trechos(pts, b.fechada)]
+    dobras = [_medida(d) for d in _dobras_com_sinal(pts, b.fechada)]
+    if b.fechada:          # dobras[k] é a do vértice k, entre o trecho k−1 e o k
+        n = len(trechos)
+        rt = list(reversed(trechos))
+        rd = [-d for d in reversed(dobras[1:] + dobras[:1])]
+        bases = [(trechos[k:] + trechos[:k], dobras[k:] + dobras[:k]) for k in range(n)]
+        bases += [(rt[k:] + rt[:k], rd[k:] + rd[:k]) for k in range(n)]
+    else:
+        bases = [(trechos, dobras), (list(reversed(trechos)), [-d for d in reversed(dobras)])]
+    variantes = []
+    for t, d in bases:
+        variantes.append((tuple(t), tuple(d)))
+        variantes.append((tuple(t), tuple(-x + 0.0 for x in d)))      # espelho
+    forma = min(variantes)
+    c = math.floor(br.comprimento(b, "externas") * 100 + 0.5)
+    return (f.aco, round(f.bitola, 3), f.uso, bool(f.fechada), c, forma)
+
+
+def proposta_renumeracao(doc: dd.DocumentoDesenho) -> list[Renumeracao]:
+    """A prévia da renumeração: ferros iguais (`_chave_do_ferro`) com a mesma marca, 1, 2, 3... na ordem em que cada
+    posição aparece primeiro no documento."""
+    marcas: dict = {}
+    saida = []
+    for o in doc.objetos:
+        if o.ferro is None:
+            continue
+        chave = _chave_do_ferro(o.ferro)
+        if chave not in marcas:
+            marcas[chave] = len(marcas) + 1
+        saida.append(Renumeracao(o.id, o.ferro.marca, marcas[chave]))
+    return saida
+
+
+def renumerar_ferros(doc: dd.DocumentoDesenho, ids: Iterable[str] | None = None) -> DiferencaDocumento:
+    """Aplica a proposta (todos, ou só os `ids` escolhidos na prévia), num passo só de desfazer. Sem ferro no
+    documento é recusa; tudo já numerado dá diferença vazia."""
+    prop = proposta_renumeracao(doc)
+    if not prop:
+        raise ComandoRecusado("não há ferros para renumerar")
+    escolhidos = None if ids is None else set(ids)
+    alterados = []
+    por_id = {o.id: o for o in doc.objetos}
+    if escolhidos is not None:            # só parte: a marca de cada um não pode cair em ferro diferente
+        final = {p.id: (p.nova if p.id in escolhidos else p.atual) for p in prop}
+        novas = {p.nova for p in prop if p.id in escolhidos and p.nova != p.atual}
+        dono: dict = {}
+        for p in prop:
+            if final[p.id] not in novas:     # conflito que já existia não é desta escolha
+                continue
+            chave = _chave_do_ferro(por_id[p.id].ferro)
+            if dono.setdefault(final[p.id], chave) != chave:
+                raise ComandoRecusado(f"com essa escolha a marca N{final[p.id]} ficaria em ferros diferentes; "
+                                      "marque também os outros")
+    for p in prop:
+        if p.atual == p.nova or (escolhidos is not None and p.id not in escolhidos):
+            continue
+        obj = por_id[p.id]
+        depois = copy.deepcopy(obj)
+        depois.ferro.marca = p.nova
+        alterados.append(EntradaDocumento(p.id, antes=copy.deepcopy(obj), depois=depois))
+    return DiferencaDocumento(f"Renumerar {len(alterados)} ferro(s)", doc.id, alterados=tuple(alterados))
 
 
 def trocar_nivel(doc: dd.DocumentoDesenho, ids: Iterable[str], nivel: int) -> DiferencaDocumento:

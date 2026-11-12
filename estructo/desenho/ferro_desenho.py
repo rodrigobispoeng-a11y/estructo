@@ -1,0 +1,332 @@
+"""O ferro como objeto do desenho (P.3d1): o dado que o documento do editor e o detalhe típico guardam. Sem Qt.
+
+Um `Ferro` é o eixo da barra (poligonal em m do objeto, como as primitivas), a bitola, o aço, o uso, o pino, a marca
+(N<marca>), a quantidade e, opcional, a faixa de distribuição ([início, fim, espaçamento], `distribuicao.Faixa`):
+com faixa, a quantidade sai dela. `tipo` diz de que gerador o ferro veio ("reto", "estribo", "grampo") ou "generico";
+os ganchos já estão no eixo (`tipos_ferro`). A geometria, o comprimento e a massa vêm da `barra.Barra` (P.3a).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field, fields
+
+from estructo.desenho import barra as br
+from estructo.desenho import distribuicao as ds
+
+TIPOS = ("generico", "reto", "estribo", "grampo")
+
+
+@dataclass
+class Ferro:
+    pontos: list = field(default_factory=list)      # eixo, m
+    bitola: float = 10.0                            # mm
+    aco: str = "50A"
+    uso: str = "longitudinal"
+    fechada: bool = False
+    pino: float | None = None                       # mm; None = o mínimo da norma
+    marca: int = 1
+    quantidade: int = 1                             # sem faixa
+    faixa: list | None = None                       # [(x0, y0), (x1, y1), espaçamento m]
+    tipo: str = "generico"
+    # P.3d3: os ganchos estão no eixo com a ponta mínima e o raio da bitola da criação; com eles, trocar bitola, aço,
+    # pino ou uso deixaria o gancho fora da norma (9.4.2.3, 9.4.6.1): `editar_ferro` recusa e pede desenhar de novo
+    ganchos_no_eixo: bool = False
+    # P.3d4: quantos vértices do eixo são do gancho em cada ponta, sem contar o canto onde ele nasce (90° e 135°: 1;
+    # 180°: 2). O grip de um deles, ou do canto, leva o gancho inteiro junto (a ponta mínima não muda)
+    pontas_gancho: list = field(default_factory=lambda: [0, 0])
+
+
+CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
+
+
+CAMPOS = tuple(f.name for f in fields(Ferro))
+
+
+def _inteiro_positivo(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 1
+
+
+def barra_de(f: Ferro) -> br.Barra:
+    return br.Barra(pontos=tuple(tuple(p) for p in f.pontos), bitola=f.bitola, aco=f.aco, uso=f.uso,
+                    fechada=f.fechada, pino=f.pino)
+
+
+def faixa_de(f: Ferro) -> ds.Faixa | None:
+    if f.faixa is None:
+        return None
+    if not (isinstance(f.faixa, (list, tuple)) and len(f.faixa) == 3):
+        raise ValueError("faixa deve ser [início, fim, espaçamento]")
+    p0, p1, s = f.faixa
+    return ds.Faixa(inicio=tuple(p0), fim=tuple(p1), espacamento=s)
+
+
+def validar_ferro(f: Ferro) -> list[str]:
+    erros = []
+    if not isinstance(f, Ferro):
+        return ["ferro inválido"]
+    try:
+        barra_de(f)
+    except (ValueError, TypeError) as e:
+        erros.append(f"ferro N{f.marca}: {e}")
+    if not _inteiro_positivo(f.marca):
+        erros.append("marca do ferro deve ser inteiro positivo")
+    if not _inteiro_positivo(f.quantidade):
+        erros.append("quantidade do ferro deve ser inteiro positivo")
+    if f.tipo not in TIPOS:
+        erros.append(f"tipo de ferro desconhecido ({f.tipo})")
+    if not isinstance(f.ganchos_no_eixo, bool):
+        erros.append("ganchos_no_eixo deve ser sim ou não")
+    pg = f.pontas_gancho
+    if not (isinstance(pg, (list, tuple)) and len(pg) == 2 and all(isinstance(k, int) and not isinstance(k, bool)
+                                                                  and 0 <= k <= 2 for k in pg)):
+        erros.append("pontas_gancho deve ser [início, fim] com 0, 1 ou 2")
+    elif isinstance(f.pontos, (list, tuple)) and sum(pg) and (sum(pg) + 2 > len(f.pontos) or f.fechada):
+        erros.append("pontas_gancho maior que o eixo (ou num ferro fechado)")
+    try:
+        faixa_de(f)
+    except (ValueError, TypeError) as e:
+        erros.append(f"ferro N{f.marca}: faixa: {e}")
+    return erros
+
+
+def quantidade_total(f: Ferro) -> int:
+    fx = faixa_de(f)
+    return fx.quantidade if fx is not None else f.quantidade
+
+
+def grupo_do_vertice(f: Ferro, indice: int) -> list[int]:
+    """Os vértices que andam juntos no grip `indice`: o gancho inteiro com o canto dele (e, quando os dois cantos são o
+    mesmo ponto, como no fecho do estribo, os dois ganchos); fora dos ganchos, o próprio vértice."""
+    n = len(f.pontos)
+    ini, fim = f.pontas_gancho
+    g_ini = list(range(0, ini + 1)) if ini else []
+    g_fim = list(range(n - 1 - fim, n)) if fim else []
+    if indice in g_ini or indice in g_fim:
+        grupo = g_ini if indice in g_ini else g_fim
+        if g_ini and g_fim and math.dist(f.pontos[g_ini[-1]], f.pontos[g_fim[0]]) < 1e-9:
+            grupo = g_ini + g_fim
+        return grupo
+    return [indice]
+
+
+def mover_grip(f: Ferro, indice: int, ponto) -> None:
+    """Grip do ferro: índices 0..n−1 são os vértices do eixo (o gancho anda inteiro, `grupo_do_vertice`); n e n+1 são
+    as pontas da faixa."""
+    n = len(f.pontos)
+    p = (float(ponto[0]), float(ponto[1]))
+    if f.faixa is not None and indice in (n, n + 1):
+        faixa = list(f.faixa)
+        faixa[indice - n] = p
+        f.faixa = faixa
+        return
+    if not 0 <= indice < n:
+        raise ValueError(f"o ferro não tem o vértice {indice}")
+    dx, dy = p[0] - f.pontos[indice][0], p[1] - f.pontos[indice][1]
+    antes = list(f.pontos)
+    pts = list(f.pontos)
+    for k in grupo_do_vertice(f, indice):
+        pts[k] = (pts[k][0] + dx, pts[k][1] + dy)
+    # o gancho acompanha o trecho em que nasce: se esse trecho girou, o gancho gira em volta do canto pelo mesmo
+    # ângulo, e a dobra (90°, 135°, 180°) e a ponta reta mínima ficam como foram desenhadas (revisão da P.3d4)
+    ini, fim = f.pontas_gancho
+    if fim:
+        c = n - 1 - fim
+        _girar_gancho(pts, antes, c, c - 1, range(c + 1, n))
+    if ini:
+        c = ini
+        _girar_gancho(pts, antes, c, c + 1, range(0, c))
+    f.pontos = pts
+
+
+def _girar_gancho(pts, antes, canto: int, vizinho: int, gancho) -> None:
+    a0 = math.atan2(antes[canto][1] - antes[vizinho][1], antes[canto][0] - antes[vizinho][0])
+    a1 = math.atan2(pts[canto][1] - pts[vizinho][1], pts[canto][0] - pts[vizinho][0])
+    d = a1 - a0
+    if abs(math.remainder(d, 2 * math.pi)) < 1e-12:
+        return
+    c, s = math.cos(d), math.sin(d)
+    cx, cy = pts[canto]
+    for k in gancho:
+        x, y = pts[k][0] - cx, pts[k][1] - cy
+        pts[k] = (cx + c * x - s * y, cy + s * x + c * y)
+
+
+def pontos_do_grip(f: Ferro) -> list:
+    """Os grips do ferro: os vértices do eixo e as pontas da faixa."""
+    return pontos_de(f)
+
+
+def pontos_de(f: Ferro) -> list:
+    """Todos os pontos que andam numa transformação: o eixo e as pontas da faixa."""
+    return list(f.pontos) + ([tuple(f.faixa[0]), tuple(f.faixa[1])] if f.faixa is not None else [])
+
+
+def transformar(f: Ferro, func) -> None:
+    """Aplica `func(ponto) → ponto` ao eixo e às pontas da faixa (mover, rodar, espelhar, escalar, estender). A bitola,
+    o pino e o espaçamento ficam."""
+    f.pontos = [tuple(func(tuple(p))) for p in f.pontos]
+    if f.faixa is not None:
+        f.faixa = [tuple(func(tuple(f.faixa[0]))), tuple(func(tuple(f.faixa[1]))), f.faixa[2]]
+
+
+def _ponto_ok(p) -> bool:
+    return (isinstance(p, (list, tuple)) and len(p) == 2
+            and all(isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in p))
+
+
+def caixa(f: Ferro) -> tuple[float, float, float, float] | None:
+    """Caixa do eixo e das pontas da faixa; pontos inválidos ficam de fora (o índice pode chamar antes da validação)."""
+    try:
+        pts = [p for p in pontos_de(f) if _ponto_ok(p)]
+    except TypeError:
+        return None
+    if not pts:
+        return None
+    return (min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts))
+
+
+def de_dict(dados, caminho: str = "ferro") -> Ferro:
+    """Leitura estrita (campo desconhecido é erro); pontos de lista viram tupla."""
+    if not isinstance(dados, dict):
+        raise ValueError(f"{caminho}: esperado objeto")
+    desconhecidos = set(dados) - set(CAMPOS)
+    if desconhecidos:
+        raise ValueError(f"{caminho}: campos desconhecidos {sorted(desconhecidos)}")
+    f = Ferro(**dados)
+    if isinstance(f.pontos, list):
+        f.pontos = [tuple(p) if isinstance(p, list) else p for p in f.pontos]
+    if isinstance(f.faixa, list) and len(f.faixa) == 3:
+        f.faixa = [tuple(f.faixa[0]) if isinstance(f.faixa[0], list) else f.faixa[0],
+                   tuple(f.faixa[1]) if isinstance(f.faixa[1], list) else f.faixa[1], f.faixa[2]]
+    return f
+
+
+# --- representação (P.3d2) -------------------------------------------------------------------------------------------
+RAIO_MARCADOR_MM = 0.75          # marcador da ponta da faixa, mm de papel (PADRAO-DESENHO-ARMACAO 5: marcador pequeno)
+AFASTAMENTO_TEXTO_MM = 1.0       # do traço até a base do texto, mm de papel
+FONTE_FERRO = "Romans"           # textos de ferro em Romans (pedido de 12/11/2026, ROADMAP P.3)
+
+
+@dataclass
+class Representacao:
+    eixo: list                   # dt.Primitiva: retas e arcos do eixo, com as dobras no raio do pino
+    faixa: list                  # dt.Primitiva: linha da faixa e os marcadores das pontas
+    textos: list                 # elementos.DesenhoPlanta "Texto": texto da faixa e chamada; o ponto é o meio da base
+    #                              do texto (âncora centro-baixo), não o canto como no Texto solto
+
+
+def eixo_desenhado(f: Ferro) -> list:
+    """O eixo com as dobras: cada vértice de deflexão θ vira o arco de raio r (`barra.raio_eixo`) tangente aos dois
+    trechos, a r·tan(θ/2) do vértice. Arco sempre anti-horário (inicio, varredura > 0), como a `Primitiva`."""
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    b = barra_de(f)
+    pts = list(b.pontos)
+    n = len(pts)
+    r = br.raio_eixo(b)
+    # recuo de cada vértice e arco
+    recuo = [0.0] * n
+    arcos = {}
+    vertices = range(n) if b.fechada else range(1, n - 1)
+    for k in vertices:
+        a, p, c = pts[k - 1], pts[k], pts[(k + 1) % n]
+        u = _unit(a, p)
+        v = _unit(p, c)
+        cruz = u[0] * v[1] - u[1] * v[0]
+        th = abs(math.atan2(cruz, u[0] * v[0] + u[1] * v[1]))
+        if th < 1e-9:
+            continue
+        t = r * math.tan(th / 2.0)
+        recuo[k] = t
+        t1 = (p[0] - u[0] * t, p[1] - u[1] * t)
+        t2 = (p[0] + v[0] * t, p[1] + v[1] * t)
+        lado = 1.0 if cruz > 0 else -1.0                      # esquerda (anti-horário) ou direita
+        centro = (t1[0] - u[1] * r * lado, t1[1] + u[0] * r * lado)
+        ini = t1 if cruz > 0 else t2
+        inicio = math.atan2(ini[1] - centro[1], ini[0] - centro[0]) % (2 * math.pi)
+        arcos[k] = Primitiva("Arco", [centro], raio=r, inicio=inicio, varredura=th)
+    saida = []
+    trechos = range(n) if b.fechada else range(n - 1)
+    for k in trechos:
+        j = (k + 1) % n
+        p, q = pts[k], pts[j]
+        u = _unit(p, q)
+        a = (p[0] + u[0] * recuo[k], p[1] + u[1] * recuo[k])
+        z = (q[0] - u[0] * recuo[j], q[1] - u[1] * recuo[j])
+        if (z[0] - a[0]) * u[0] + (z[1] - a[1]) * u[1] > 1e-12:   # trecho curto para as dobras: sem reta
+            saida.append(Primitiva("Linha", [a, z]))
+        if j in arcos and (b.fechada or j < n - 1):
+            saida.append(arcos[j])
+    return saida
+
+
+def _unit(a, b):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    m = math.hypot(dx, dy)
+    return (dx / m, dy / m)
+
+
+def _altura(chave: str) -> float:
+    from estructo.desenho import estilos_armacao as ea
+    return ea.padrao().estilo(chave).altura_mm
+
+
+def _angulo_legivel(u) -> float:
+    """Ângulo do texto ao longo de u, virado para ser lido de baixo ou da direita (−90° < a ≤ 90°)."""
+    a = math.atan2(u[1], u[0])
+    if a <= -math.pi / 2 + 1e-9 or a > math.pi / 2 + 1e-9:
+        a += math.pi
+    return (a + math.pi) % (2 * math.pi) - math.pi
+
+
+def _texto(texto, ponto, angulo, altura):
+    from estructo.modelo.elementos import DesenhoPlanta
+    return DesenhoPlanta(tipo="Texto", pontos=[ponto], texto=texto, altura_texto=altura, angulo=angulo,
+                         fonte=FONTE_FERRO)
+
+
+def texto_chamada(f: Ferro, convencao: str = "externas") -> str:
+    """Chamada do padrão 4.2: "[qtd] N<marca> ø <bitola> C=<cm>"; a quantidade só aparece sem faixa e maior que 1 (com
+    faixa ela está no texto da faixa). Comprimento na convenção da D-139, em cm inteiros."""
+    from estructo.desenho.ferros import texto_bitola
+    c = math.floor(br.comprimento(barra_de(f), convencao) * 100 + 0.5)    # meio centímetro sobe
+    qtd = f"{f.quantidade} " if f.faixa is None and f.quantidade > 1 else ""
+    return f"{qtd}N{f.marca} ø {texto_bitola(f.bitola)} C={c:d}"
+
+
+def representacao(f: Ferro, escala: float) -> Representacao:
+    """O que se desenha do ferro na escala 1:`escala`: eixo com as dobras, a faixa (linha, marcadores e o texto
+    "n N ø C/s" ao longo dela) e a chamada no meio do trecho reto mais longo, acima dele. Textos em mm de papel."""
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    mm = escala / 1000.0
+    eixo = eixo_desenhado(f)
+    faixa, textos = [], []
+    fx = faixa_de(f)
+    if fx is not None:
+        faixa.append(Primitiva("Linha", [fx.inicio, fx.fim]))
+        for p in (fx.inicio, fx.fim):
+            faixa.append(Primitiva("Círculo", [p], raio=RAIO_MARCADOR_MM * mm))
+        u = _unit(fx.inicio, fx.fim) if fx.comprimento > 1e-9 else (1.0, 0.0)
+        ang = _angulo_legivel(u)
+        nrm = (-math.sin(ang), math.cos(ang))
+        meio = ((fx.inicio[0] + fx.fim[0]) / 2 + nrm[0] * AFASTAMENTO_TEXTO_MM * mm,
+                (fx.inicio[1] + fx.fim[1]) / 2 + nrm[1] * AFASTAMENTO_TEXTO_MM * mm)
+        textos.append(_texto(ds.texto_faixa(fx, f.marca, f.bitola), meio, ang, _altura("texto.faixa")))
+    retas = [p for p in eixo if p.tipo == "Linha"]
+    if retas:
+        # a chamada fica no meio do trecho reto mais longo, do lado de fora do ferro: o lado oposto ao centro dos
+        # vértices (ganchos, dobras, interior do estribo); na barra reta, acima
+        maior = max(retas, key=lambda p: math.dist(*p.pontos))
+        a, b = maior.pontos
+        ang = _angulo_legivel(_unit(a, b))
+        nrm = (-math.sin(ang), math.cos(ang))
+        meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        cx = sum(p[0] for p in f.pontos) / len(f.pontos)
+        cy = sum(p[1] for p in f.pontos) / len(f.pontos)
+        altura = _altura("texto.corrente")
+        if (meio[0] - cx) * nrm[0] + (meio[1] - cy) * nrm[1] >= -1e-9:
+            d = AFASTAMENTO_TEXTO_MM * mm
+        else:                                   # do outro lado: a base do texto desce a altura dele
+            d = -(AFASTAMENTO_TEXTO_MM + altura) * mm
+        ponto = (meio[0] + nrm[0] * d, meio[1] + nrm[1] * d)
+        textos.append(_texto(texto_chamada(f), ponto, ang, altura))
+    return Representacao(eixo, faixa, textos)

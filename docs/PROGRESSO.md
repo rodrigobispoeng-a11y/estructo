@@ -6,6 +6,126 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.3f Renumerar com prévia
+- `comandos_documento.py`: `proposta_renumeracao` (ferros iguais com a mesma marca, na ordem do documento, D-144) e
+  `renumerar_ferros` (todos ou só os escolhidos, num passo de desfazer; sem ferro é recusa, já numerado é vazio).
+- `estructo_ui/janelas/renumerar_ferros.py` (novo): a prévia "N5 → N1" com a chamada de cada ferro, todos marcados.
+  Botão "Renumerar…" no editor de detalhe.
+- Testes: `test_renumerar_ferros.py` (numeração à mão com L girado e espelhado, reto do mesmo comprimento, outra
+  bitola; estribo começando em outro canto e no outro sentido; só os escolhidos; desfazer) e um em
+  `test_editor_detalhe.py`.
+- Revisão: reprovada na 1ª rodada porque a chave usava as dobras em módulo e juntava U e Z na mesma marca. Agora as
+  dobras entram com o sentido de giro, e o espelho troca todos os sinais juntos (teste U ≠ Z, U = espelhado =
+  invertido, L fechado espelhado e rodado). Medidas limpam o ruído antes de arredondar. Renumerar só parte dos
+  ferros é recusado quando a marca nova cairia em ferro diferente. Vértice sem dobra sai antes da chave.
+- Próximo: P.3g (tabela de ferros e resumo de aço ligados).
+
+## 12/11/2026 — P.3e Transformar linha em ferro
+- `comandos_documento.linha_em_ferro`: cada linha ou polilinha selecionada vira ferro genérico com o mesmo eixo, no
+  mesmo lugar da lista, com o mesmo id e nível (polilinha fechada vira estribo fechado, sem ganchos); marcas seguintes
+  à maior do documento; recusa círculo, arco, anotação, ferro e eixo que não seja barra; um Ctrl+Z volta tudo.
+- Editor de detalhe: botão "Linha em ferro" (usa as opções do ferro na seleção).
+- Testes: `test_linha_em_ferro.py` (id, nível, marcas 4 e 5, comprimento do L e do estribo fechado com os oráculos
+  da P.3a, desfazer, recusas) e um em `test_editor_detalhe.py`.
+- O uso sai da forma: polilinha fechada vira estribo, o resto longitudinal (o comando aceita outro), sem ganchos
+  (D-143). Revisão aprovada; para a lista: aviso "estribo sem ganchos" na P.3g e opção de ganchos na conversão.
+  Próximo: P.3f (renumerar com prévia).
+
+## 12/11/2026 — P.3d4 Grips do ferro
+- `ferro_desenho.py`: campo `pontas_gancho` ([início, fim]: vértices de gancho em cada ponta, 1 para 90° e 135°, 2
+  para 180°), `grupo_do_vertice` (o canto e o gancho andam juntos; no estribo, os dois ganchos do mesmo canto),
+  `mover_grip` (vértices do eixo e as duas pontas da faixa) e `pontos_do_grip`. As ferramentas da P.3d3 preenchem as
+  pontas. `comandos_documento.mover_vertice` usa esses grips no ferro e valida; `editar_ferro` não muda o eixo de um
+  ferro com ganchos nem `pontas_gancho` (o eixo muda pelos grips, com o gancho inteiro e a ponta mínima intacta).
+- `documento_vista.py`: o ferro mostra um grip por vértice e um em cada ponta da faixa. O trecho reto muda de
+  comprimento pelo grip do canto (o gancho vai junto).
+- Testes: `test_grips_ferro.py` (canto com gancho de 90°, ponta do gancho, gancho de 180°, os dois ganchos do
+  estribo, pontas da faixa com a quantidade nova, recusas) e um em `test_vista_documento.py`.
+- Revisão: reprovada na 1ª rodada porque o grip do vértice vizinho ao canto girava o trecho e deixava o gancho com
+  outra dobra e ponta abaixo da mínima (sonda: 0,0615 m contra 8ø = 0,08 m). Agora o gancho gira em volta do canto
+  junto com o trecho em que nasce (`_girar_gancho`), e a dobra e a ponta ficam as desenhadas; os testes repetem a
+  sonda (reto com gancho de 90°, grips 0 e 1, e o canto do estribo vizinho ao fecho). Duas expectativas do teste
+  antigo (só translação do gancho) mudaram com a regra.
+- P.3d concluído. Para a lista: a prévia do arrasto mostra só o vértice puxado (o gancho aparece no lugar ao soltar);
+  posição da chamada editável; gancho girado que cruza o ferro ou sai do estribo (conferência contínua, P.3g).
+  Próximo: P.3e (transformar linha em ferro).
+
+## 12/11/2026 — P.3d3 Inserir e editar ferros no editor
+- `estructo/desenho/ferramentas_ferro.py` (novo, sem Qt): ferramentas "Ferro reto" (início e fim, ganchos para um
+  lado), "Estribo" (dois cantos das medidas externas), "Grampo" (duas faces externas), "Ferro genérico" (vértices,
+  Enter conclui, C fecha) e "Faixa" (no ferro selecionado, pelo `editar_ferro`); marca automática (a maior do
+  documento mais 1); recusa devolve o último ponto. Entram no registro de `ferramentas_documento`.
+- `estructo_ui/janelas/ferro.py` (novo): janela do ferro (aço, bitola nominal do aço, marca, quantidade, espaçamento
+  em cm com vírgula, pino, ganchos e lado). No editor de detalhe: linha "Ferros" com as cinco ferramentas, "Opções do
+  ferro…" (valem até fechar) e "Editar ferro…" (bitola, aço, marca, quantidade, pino e espaçamento da faixa, com
+  desfazer). O C fecha também o ferro genérico.
+- Testes: `test_ferramentas_ferro.py` (coordenadas à mão do reto vertical com ganchos, estribo nos dois sentidos de
+  canto, grampo, genérico, marca seguinte, recusas, faixa) e três em `test_editor_detalhe.py` (caminho na tela até
+  gravar os ferros na biblioteca; janela do ferro). O teste do registro de ferramentas ganhou os cinco nomes.
+  Captura: `docs/capturas/P3d3-ferros-no-editor.png`.
+- Revisão: reprovada na 1ª rodada porque trocar a bitola de um ferro com ganchos deixava a ponta fora do mínimo da
+  norma sem aviso. Agora o `Ferro` marca `ganchos_no_eixo` (reto ou genérico com gancho, estribo, grampo) e o
+  `editar_ferro` recusa trocar bitola, aço, pino ou uso nele ("apague e desenhe de novo"); a janela desabilita esses
+  campos. Corrigido também o "automática" no lugar da marca 1 na edição. Para a lista: estribo só alinhado aos
+  eixos; opções do ferro valem até fechar o editor; regenerar os ganchos com a bitola nova (guardar os parâmetros do
+  gerador) fica para depois.
+
+## 12/11/2026 — P.3d2 Desenho do ferro
+- `ferro_desenho.py`: `eixo_desenhado` (cada dobra vira o arco de raio no eixo tangente aos dois trechos, como na
+  P.3a), `texto_chamada` ("[qtd] N<marca> ø <bitola> C=<cm>", comprimento pela convenção da D-139) e `representacao`
+  (eixo, faixa com linha e marcadores de 0,75 mm de papel, texto da faixa em 1,7 mm e chamada em 2,0 mm, os dois em
+  Romans, ao longo do traço e virados para leitura, a 1 mm acima dele).
+- `documento_vista.py`: o ferro é desenhado pela representação, com os textos centrados no ponto como filhos do
+  traço. `detalhes_tipicos.expandir`: o ferro inserido na planta aparece com as dobras e a faixa (sem os textos).
+- Testes: `test_ferro_representacao.py` (arco da dobra à esquerda e à direita com centro e ângulos à mão, estribo
+  fechado com o comprimento da P.3a, trecho sem dobra, faixa e textos, chamada com quantidade), o detalhe inserido
+  em `test_ferro_documento.py` e o item da vista em `test_vista_documento.py`. Captura:
+  `docs/capturas/P3d2-ferro-desenhado.png` (barra com ganchos, estribo com faixa e grampo).
+- Revisão aprovada; corrigidos: a chamada vai para o lado de fora do ferro (oposto ao centro dos vértices; a
+  expectativa do teste da barra em L mudou com a regra, não com o código), trecho curto para as dobras não desenha
+  reta invertida, comprimento com meio centímetro arredonda para cima. Para a lista: textos do ferro no detalhe
+  inserido (P.3g); a âncora centro-baixo dos textos do ferro precisa de tratamento na exportação DXF (F.5); posição
+  da chamada editável (P.3d4).
+
+## 12/11/2026 — P.3d1 Ferro como objeto do documento e do detalhe típico
+- P.3d quebrado em P.3d1–P.3d4 no ROADMAP.
+- `estructo/desenho/ferro_desenho.py` (novo, sem Qt): `Ferro` (eixo, bitola, aço, uso, fechada, pino, marca,
+  quantidade, faixa opcional, tipo), `validar_ferro` (pela `Barra` e pela `Faixa`), `quantidade_total`,
+  `transformar`, `caixa` e `de_dict` estrito.
+- `documento.py`: `ObjetoDesenho.ferro` (um só conteúdo por objeto), `geometria(o)` (o eixo como polilinha),
+  validação, gravação, caixa e ida e volta do detalhe típico. `detalhes_tipicos.py`: campo `ferros` (D-142),
+  validação, leitura, caixa e o eixo no detalhe inserido. `comandos_documento.py`: mover, copiar, rodar, espelhar,
+  escalar, estender e vértice levam o eixo e a faixa e recusam ferro inválido; `editar_ferro` novo.
+- `documento_vista.py`: o ferro aparece pelo eixo, com snap nos vértices e grips (o desenho completo é a P.3d2).
+- Testes: `test_ferro_documento.py` (coordenadas à mão em cada transformação, faixa junto, recusas, desfazer,
+  biblioteca com níveis) e um teste da vista em `test_vista_documento.py`.
+- Revisão aprovada; corrigidos: `editar_ferro` com pontos não iteráveis recusa limpo, caixa do detalhe com a faixa,
+  caixa do ferro tolera ponto inválido. Para a lista: `separar_folha` ignora ferros (a folha vem só do DXF).
+
+## 12/11/2026 — P.3c Faixas de distribuição, corrido e variável
+- `estructo/desenho/distribuicao.py` (novo, sem Qt): `quantidade` (teto(L/s)+1), `Faixa` (comprimento, quantidade,
+  espaçamento real, posições das barras, inclinada ou não), `texto_faixa` ("10 N5 ø 5 C/18"), `abscissas_variaveis`
+  (trechos de espaçamento diferente, barra da divisa uma vez), `corrido` (peças comerciais de 12 m com emenda dada) e
+  `variavel` (comprimentos em linha, total e médio). D-141 aberta (regras a conferir com o TQS).
+- Testes: `test_distribuicao.py` com oráculos à mão (viga com estribos c/10–c/20–c/10, corrido de 30 m, variável de
+  5 barras de 2 a 3 m).
+- Revisão aprovada; corrigidos: espaçamento com meia unidade no texto ("C/12.5") e variável de uma barra com
+  comprimentos diferentes recusado. Para a lista: última peça curta do corrido (D-141).
+- A faixa liga-se ao ferro desenhado na P.3d. Próximo: P.3d (inserir e editar o ferro no editor).
+
+## 12/11/2026 — P.3b Tipos paramétricos do ferro
+- `estructo/desenho/tipos_ferro.py` (novo, sem Qt): `reto` e `generico` (ganchos de 90°, 135° e 180° nas pontas da
+  barra aberta, para um lado), `estribo_generico` (polígono do eixo em qualquer sentido, fecho num vértice escolhido,
+  ganchos para dentro), `estribo_retangular` (medidas externas, sobre o genérico, fecho no canto de cima à esquerda)
+  e `grampo` (regras de estribo), todos gerando a `Barra` da P.3a; `ponta_minima` pelos itens 9.4.2.3 e 9.4.6.1
+  (D-145).
+- Testes: `test_tipos_ferro.py` com oráculos montados por partes (retos entre tangências, arcos e pontas), sem usar
+  a fórmula por vértice do `barra.comprimento` (inclui estribo triangular e barra genérica com gancho).
+- Revisão: reprovada na 1ª rodada por faltar o estribo genérico com ganchos e ganchos no genérico; feito, e
+  corrigidos `lado` booleano e bitola inválida em `ponta_minima`. Para a lista (D-145): no estribo, os ganchos de
+  180° se cruzam e os de 90° ficam sobre os lados no desenho 2D; afastar na representação da P.3d.
+- Próximo: P.3c (faixas de distribuição).
+
 ## 12/11/2026 — K.9a1, nível auxiliar da planta (domínio, arquivo, 3D e telas)
 
 - `estructo/modelo/__init__.py`: `NivelAuxiliar` (número, desnível em m positivo para baixo, nome),

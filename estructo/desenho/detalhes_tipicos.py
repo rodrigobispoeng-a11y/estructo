@@ -67,6 +67,8 @@ class DetalheTipico:
     # tudo no nível 1 "Geral" (os detalhes gravados antes da P.2b)
     niveis: list = field(default_factory=list)
     nivel_objetos: list = field(default_factory=list)
+    # P.3d1: ferros (ferro_desenho.Ferro, pontos locais em m); no nivel_objetos vêm depois das anotações
+    ferros: list = field(default_factory=list)
 
 
 @dataclass
@@ -116,8 +118,14 @@ def validar_detalhe(d: DetalheTipico) -> list[str]:
         erros.append(f"{d.nome}: categoria vazia")
     if not isinstance(d.escala, int) or isinstance(d.escala, bool) or not 1 <= d.escala <= 1000:
         erros.append(f"{d.nome}: escala de 1:1 a 1:1000")
-    if not d.primitivas and not d.anotacoes:
+    if not d.primitivas and not d.anotacoes and not d.ferros:
         erros.append(f"{d.nome}: detalhe vazio")
+    if not isinstance(d.ferros, list):
+        erros.append(f"{d.nome}: ferros deve ser lista")
+    else:
+        from estructo.desenho.ferro_desenho import validar_ferro
+        for f in d.ferros:
+            erros.extend(f"{d.nome}: {m}" for m in validar_ferro(f))
     for p in d.primitivas:
         erros.extend(f"{d.nome}: {m}" for m in validar_primitiva(p))
     erros.extend(f"{d.nome}: {m}" for m in _erros_dos_niveis(d))
@@ -150,7 +158,8 @@ def _erros_dos_niveis(d: DetalheTipico) -> list[str]:
     if d.niveis and not d.nivel_objetos and 1 not in validos:
         erros.append("sem o nível de cada objeto, tudo vai para o nível 1, que precisa existir")
     if d.nivel_objetos:
-        if len(d.nivel_objetos) != len(d.primitivas) + len(d.anotacoes):
+        if len(d.nivel_objetos) != len(d.primitivas) + len(d.anotacoes) + len(d.ferros if isinstance(d.ferros, list)
+                                                                                  else ()):
             erros.append("os níveis dos objetos precisam de um nível por objeto")
         for v in d.nivel_objetos:
             if not _inteiro(v) or v not in validos:
@@ -194,8 +203,15 @@ def de_dict(dados: dict[str, Any], caminho: str = "detalhe") -> DetalheTipico:
         an = _construir(DesenhoPlanta, a, f"{caminho}.anotacoes[{k}]")
         an.pontos = _pontos(an.pontos, f"{caminho}.anotacoes[{k}].pontos")
         anots.append(an)
+    from estructo.desenho.ferro_desenho import de_dict as ferro_de_dict
+    ferros = []
+    for k, f in enumerate(dados.pop("ferros", []) or []):
+        try:
+            ferros.append(ferro_de_dict(f, f"{caminho}.ferros[{k}]"))
+        except (ValueError, TypeError) as erro:
+            raise ArquivoInvalido(str(erro)) from erro
     d = _construir(DetalheTipico, dados, caminho)
-    d.primitivas, d.anotacoes = prims, anots
+    d.primitivas, d.anotacoes, d.ferros = prims, anots, ferros
     if isinstance(d.niveis, list):
         d.niveis = [list(n) if isinstance(n, (list, tuple)) else n for n in d.niveis]
     erros = validar_detalhe(d)
@@ -330,6 +346,12 @@ def caixa(detalhe: DetalheTipico) -> tuple[float, float, float, float] | None:
         for x, y in a.pontos:
             xs.append(x)
             ys.append(y)
+    from estructo.desenho.ferro_desenho import caixa as caixa_ferro
+    for f in detalhe.ferros:             # eixo e pontas da faixa, como no documento
+        c = caixa_ferro(f)
+        if c is not None:
+            xs += [c[0], c[2]]
+            ys += [c[1], c[3]]
     return (min(xs), min(ys), max(xs), max(ys)) if xs else None
 
 
@@ -395,7 +417,13 @@ def expandir(desenho, escala_planta: float) -> tuple[list[Primitiva], list[tuple
     ang = desenho.angulo
     t = _transformar(desenho.pontos[0], ang, f)
     prims = []
-    for p in detalhe.primitivas:
+    # P.3d2: o ferro inserido aparece com as dobras e a faixa (os textos do ferro ficam para a tabela ligada, P.3g)
+    from estructo.desenho.ferro_desenho import representacao
+    dos_ferros = []
+    for fe in detalhe.ferros:
+        rep = representacao(fe, detalhe.escala)
+        dos_ferros += [*rep.eixo, *rep.faixa]
+    for p in (*detalhe.primitivas, *dos_ferros):
         q = copy.deepcopy(p)
         q.pontos = [t(x) for x in p.pontos]
         q.raio = p.raio * f

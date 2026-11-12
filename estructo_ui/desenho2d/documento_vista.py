@@ -79,7 +79,7 @@ def referencias_dos_objetos(objetos) -> sn.Referencias:
             if o.anotacao.pontos:
                 insercoes.append(tuple(o.anotacao.pontos[0]))
             continue
-        p = o.primitiva
+        p = dd.geometria(o)                       # o ferro dá snap pelo eixo (P.3d1)
         if p.tipo in ("Linha", "Polilinha"):
             pts = [tuple(q) for q in p.pontos]
             pontos += pts
@@ -192,7 +192,9 @@ class VistaDocumento(VistaDesenho2D):
             caneta = self.caneta_do_nivel(o.nivel, QColor(COR_TRAVADO))
         else:
             caneta = self.caneta_do_nivel(o.nivel)
-        if o.primitiva is not None:
+        if o.ferro is not None:
+            item = self._item_do_ferro(o.ferro, QColor(caneta.color()))
+        elif o.primitiva is not None:
             item = QGraphicsPathItem(caminho_da_primitiva(o.primitiva))
             self.cena.addItem(item)
         else:                                    # P.1e1: o mesmo desenho das anotações da planta (núcleo)
@@ -208,6 +210,34 @@ class VistaDocumento(VistaDesenho2D):
         c = caixa_do_snap(o)
         if c is not None:
             self.indice.inserir(o.id, c)
+        return item
+
+    def _item_do_ferro(self, ferro, cor: QColor) -> QGraphicsPathItem:
+        """P.3d2: o ferro desenhado (`ferro_desenho.representacao`): eixo com as dobras no raio do pino, faixa com os
+        marcadores e os textos em Romans, centrados no ponto, como filhos do traço (a seleção pega o conjunto)."""
+        from PySide6.QtGui import QFont, QTransform
+        from PySide6.QtWidgets import QGraphicsSimpleTextItem
+        from estructo.desenho.ferro_desenho import representacao
+        from estructo.modelo.elementos import fonte_na_tela
+        rep = representacao(ferro, self.escala_vista)
+        caminho = QPainterPath()
+        for p in (*rep.eixo, *rep.faixa):
+            caminho_da_primitiva(p, caminho)
+        item = QGraphicsPathItem(caminho)
+        self.cena.addItem(item)
+        for t in rep.textos:
+            familia, negrito = fonte_na_tela(t.fonte)
+            fonte = QFont(familia)
+            fonte.setPointSizeF(10.0)
+            fonte.setBold(negrito)
+            txt = QGraphicsSimpleTextItem(t.texto, item)
+            txt.setFont(fonte)
+            txt.setBrush(cor)
+            r = txt.boundingRect()
+            txt.setTransform(QTransform().rotate(-math.degrees(t.angulo)).translate(-r.width() / 2, -r.height()))
+            self._anotacao(txt, t.altura_texto, fonte)
+            txt.setPos(*t.pontos[0])
+            txt.setData(1, DADO_OBJETO)
         return item
 
     def _niveis(self) -> tuple[set, set, set]:
@@ -335,7 +365,10 @@ class VistaDocumento(VistaDesenho2D):
         o = next((x for x in self.doc.objetos if x.id == self.selecionados[0]), None)
         if o is None:
             return None
-        return o.id, [tuple(q) for q in (o.primitiva.pontos if o.primitiva is not None else o.anotacao.pontos)]
+        if o.ferro is not None:                  # P.3d4: vértices do eixo e pontas da faixa
+            from estructo.desenho.ferro_desenho import pontos_do_grip
+            return o.id, [tuple(q) for q in pontos_do_grip(o.ferro)]
+        return o.id, [tuple(q) for q in (o.primitiva or o.anotacao).pontos]
 
     def _mostrar_grips_vertice(self) -> None:
         gr.remover_itens(self.cena, self.grips_vertice)
@@ -495,8 +528,8 @@ class VistaDocumento(VistaDesenho2D):
             self._passo(lambda f: f.concluir(self.doc))
 
     def fechar_ferramenta(self) -> None:
-        """C: fecha a polilinha."""
-        if isinstance(self.ferramenta, fd.FERRAMENTAS["Polilinha"]):
+        """C: fecha a polilinha (e o ferro genérico, P.3d3)."""
+        if isinstance(self.ferramenta, (fd.FERRAMENTAS["Polilinha"], fd.FERRAMENTAS["Ferro genérico"])):
             self._passo(lambda f: f.fechar(self.doc))
 
     def desfazer_ponto(self) -> None:

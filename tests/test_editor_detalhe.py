@@ -148,3 +148,102 @@ def test_janela_de_redefinir_marca_so_os_que_mudam(qtbot, tmp_path):
     assert j.escolhidos() == [velho.id]
     assert "muda" in j.lista.item(0).text() and "já igual" in j.lista.item(1).text()
     assert j.lista.item(0).text().startswith(velho.nome)
+
+
+def test_ferros_no_editor_opcoes_faixa_editar_e_salvar(qtbot, tmp_path):
+    # P.3d3: opções do ferro (CA-60 ø5), estribo por dois cantos, faixa nele, edição pela janela do ferro (marca 7,
+    # c/20) com desfazer, ferro genérico fechado pelo C, e a biblioteca grava os ferros
+    j, ed = _editor(qtbot, tmp_path)
+    ed.perguntar_ferro = lambda valores, edicao=False, ganchos_no_eixo=False: {**valores, "aco": "60A", "bitola": 5.0,
+                                                                               "gancho": 135}
+    assert ed.escolher_opcoes_ferro() and ed.opcoes_ferro["bitola"] == 5.0
+    assert ed.usar("Estribo") and ed.botoes["Estribo"].isChecked()
+    ed.vista.clicar_ponto((3.0, 0.0))
+    ed.vista.clicar_ponto((3.2, 0.5))
+    estribo = ed.vista.doc.objetos[-1]
+    assert estribo.ferro is not None and estribo.ferro.uso == "estribo" and estribo.ferro.marca == 1
+    ed.vista.selecionar([estribo.id])
+    assert ed.usar("Faixa")
+    ed.vista.clicar_ponto((4.0, 0.0))
+    ed.vista.clicar_ponto((4.0, 1.44))
+    assert ed.vista.doc.objetos[-1].ferro.faixa[2] == 0.15
+    ed.vista.selecionar([estribo.id])
+    ed.perguntar_ferro = lambda valores, edicao=False, ganchos_no_eixo=False: {**valores, "marca": 7,
+                                                                               "espacamento": 0.20}
+    assert ed.editar_ferro()
+    f = next(o for o in ed.vista.doc.objetos if o.id == estribo.id).ferro
+    assert (f.marca, f.faixa[2]) == (7, 0.20)
+    ed.vista.desfazer()
+    assert next(o for o in ed.vista.doc.objetos if o.id == estribo.id).ferro.marca == 1
+    assert ed.usar("Ferro genérico")
+    for p in [(6.0, 0.0), (6.5, 0.0), (6.5, 0.5)]:
+        ed.vista.clicar_ponto(p)
+    ed.vista.fechar_ferramenta()
+    generico = ed.vista.doc.objetos[-1].ferro
+    assert generico.fechada and generico.marca == 2
+    assert ed.salvar()
+    d = next(x for x in dt.abrir(j.caminho).detalhes if x.id == j.detalhe_atual().id)
+    assert [f.tipo for f in d.ferros] == ["estribo", "generico"]
+
+
+def test_editar_ferro_pede_um_ferro(qtbot, tmp_path):
+    _j, ed = _editor(qtbot, tmp_path)
+    assert not ed.editar_ferro() and "ferro" in ed.mensagem.text()
+
+
+def test_janela_do_ferro_valores(qtbot):
+    from estructo_ui.janelas.ferro import JanelaFerro
+    j = JanelaFerro({"aco": "60A", "bitola": 5.0, "gancho_fim": 90, "espacamento": 0.125, "pino": None})
+    qtbot.addWidget(j)
+    v = j.valores()
+    assert (v["aco"], v["bitola"], v["gancho_fim"], v["gancho_inicio"], v["marca"], v["pino"]) == \
+        ("60A", 5.0, 90, None, None, None)
+    assert v["espacamento"] == 0.125
+    j.aco.setCurrentIndex(j.aco.findData("50A"))          # o 5,0 não é bitola do CA-50: cai numa nominal dele
+    assert j.valores()["bitola"] in (6.3, 8.0, 10.0)
+    e = JanelaFerro({"aco": "50A", "bitola": 12.5, "marca": 3}, edicao=True)
+    qtbot.addWidget(e)
+    assert "gancho_fim" not in e.valores() and e.valores()["marca"] == 3
+    um = JanelaFerro({"marca": 1}, edicao=True, ganchos_no_eixo=True)
+    qtbot.addWidget(um)
+    assert um.marca.text() == "1" and not um.bitola.isEnabled() and not um.aco.isEnabled()
+
+
+def test_linha_em_ferro_no_editor(qtbot, tmp_path):
+    # P.3e: a linha do detalhe "Gancho" vira ferro ø12,5 (opções do ferro), aparece desenhada e o Ctrl+Z volta
+    _j, ed = _editor(qtbot, tmp_path)
+    linha = next(o for o in ed.vista.doc.objetos if o.primitiva is not None and o.primitiva.tipo == "Linha")
+    assert not ed.linha_em_ferro() and "selecionado" in ed.mensagem.text()
+    ed.opcoes_ferro["bitola"] = 12.5
+    ed.vista.selecionar([linha.id])
+    assert ed.linha_em_ferro()
+    novo = next(o for o in ed.vista.doc.objetos if o.id == linha.id)
+    assert novo.ferro is not None and novo.ferro.bitola == 12.5 and linha.id in ed.vista.itens
+    ed.vista.desfazer()
+    assert next(o for o in ed.vista.doc.objetos if o.id == linha.id).primitiva is not None
+
+
+def test_renumerar_ferros_no_editor(qtbot, tmp_path):
+    # P.3f: dois retos iguais desenhados com marcas 1 e 2 viram N1 e N1; a prévia lista só o que muda; Ctrl+Z volta
+    from estructo_ui.janelas.renumerar_ferros import JanelaRenumerarFerros
+    _j, ed = _editor(qtbot, tmp_path)
+    assert not ed.renumerar_ferros() and "Não há ferros" in ed.mensagem.text()
+    for y in (2.0, 3.0):
+        ed.usar("Ferro reto")
+        ed.vista.clicar_ponto((0.0, y))
+        ed.vista.clicar_ponto((1.0, y))
+    assert [o.ferro.marca for o in ed.vista.doc.objetos if o.ferro] == [1, 2]
+    vistos = {}
+
+    def perguntar(prop, desc):
+        j = JanelaRenumerarFerros(prop, desc)
+        qtbot.addWidget(j)
+        vistos["linhas"] = [j.lista.item(k).text() for k in range(j.lista.count())]
+        return j.escolhidos()
+    ed.perguntar_renumeracao = perguntar
+    assert ed.renumerar_ferros()
+    assert vistos["linhas"] == ["N2 → N1   N2 ø 10 C=100"]
+    assert [o.ferro.marca for o in ed.vista.doc.objetos if o.ferro] == [1, 1]
+    assert not ed.renumerar_ferros() and "já estão" in ed.mensagem.text()
+    ed.vista.desfazer()
+    assert [o.ferro.marca for o in ed.vista.doc.objetos if o.ferro] == [1, 2]

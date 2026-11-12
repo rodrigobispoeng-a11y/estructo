@@ -10,7 +10,7 @@ típico, armaduras por elemento, punção e prancha. Este módulo é o dado comu
 - `niveis`: números de nível com nome, visibilidade e trava. O nível é o que o arquivo único de conversão (F.5) leva
   à cor ou pena impressa e à camada do DXF;
 - `objetos`: cada um num nível, com uma primitiva (linha, polilinha, círculo, arco, as mesmas do detalhe típico) ou
-  uma anotação (`DesenhoPlanta`: texto, cota, hachura, nota...). Os ferros entram como objeto próprio na P.3.
+  uma anotação (`DesenhoPlanta`: texto, cota, hachura, nota...) ou um ferro (`ferro_desenho.Ferro`, P.3d1).
 
 Os dados do Estructo são a fonte e o DXF é saída (decisão 2): o documento não guarda nada do CAD que não se refaça.
 A planta de fôrmas continua montada pelo modelo (`estructo.planta`); o documento dela só carrega tipo, escala e níveis
@@ -67,11 +67,23 @@ class NivelDesenho:
 
 @dataclass
 class ObjetoDesenho:
-    """Um objeto do desenho: `primitiva` (dt.Primitiva) ou `anotacao` (elementos.DesenhoPlanta), nunca os dois."""
+    """Um objeto do desenho: `primitiva` (dt.Primitiva), `anotacao` (elementos.DesenhoPlanta) ou `ferro`
+    (ferro_desenho.Ferro), um só."""
     nivel: int = NIVEL_PADRAO
     primitiva: Any = None
     anotacao: Any = None
     id: str = field(default_factory=_novo_id)
+    ferro: Any = None
+
+
+def geometria(o: ObjetoDesenho):
+    """A primitiva que desenha o objeto: a própria, ou o eixo do ferro como polilinha (as curvas das dobras ficam para
+    o desenho do ferro, P.3d2). None para anotação."""
+    if o.primitiva is not None:
+        return o.primitiva
+    if o.ferro is not None:
+        return dt.Primitiva("Polilinha", [tuple(p) for p in o.ferro.pontos], fechada=bool(o.ferro.fechada))
+    return None
 
 
 @dataclass
@@ -142,8 +154,11 @@ def validar(doc: DocumentoDesenho, objetos=None) -> list[str]:
     for o in conferir:
         if o.nivel not in validos:
             erros.append(f"objeto {o.id}: nível {o.nivel} não existe")
-        if (o.primitiva is None) == (o.anotacao is None):
-            erros.append(f"objeto {o.id}: uma primitiva ou uma anotação, não as duas nem nenhuma")
+        if sum(x is not None for x in (o.primitiva, o.anotacao, o.ferro)) != 1:
+            erros.append(f"objeto {o.id}: uma primitiva, uma anotação ou um ferro, um só (não as duas nem nenhuma)")
+        elif o.ferro is not None:
+            from estructo.desenho.ferro_desenho import validar_ferro
+            erros.extend(f"objeto {o.id}: {m}" for m in validar_ferro(o.ferro))
         elif o.primitiva is not None:
             if not isinstance(o.primitiva, dt.Primitiva):
                 erros.append(f"objeto {o.id}: primitiva inválida")
@@ -200,6 +215,12 @@ def de_dict(dados: dict[str, Any]) -> DocumentoDesenho:
         if obj.anotacao is not None:
             obj.anotacao = _construir(DesenhoPlanta, obj.anotacao, f"objetos[{k}].anotacao")
             obj.anotacao.pontos = _pontos(obj.anotacao.pontos, f"objetos[{k}].anotacao.pontos")
+        if obj.ferro is not None:
+            from estructo.desenho.ferro_desenho import de_dict as ferro_de_dict
+            try:
+                obj.ferro = ferro_de_dict(obj.ferro, f"objetos[{k}].ferro")
+            except (ValueError, TypeError) as erro:
+                raise DocumentoInvalido(str(erro)) from erro
         objetos.append(obj)
     doc = _construir(DocumentoDesenho, dados, "documento")
     doc.niveis, doc.objetos = niveis, objetos
@@ -213,26 +234,29 @@ def de_dict(dados: dict[str, Any]) -> DocumentoDesenho:
 def de_detalhe(detalhe: dt.DetalheTipico) -> DocumentoDesenho:
     """O detalhe da biblioteca como documento: mesma escala, conteúdo e níveis (sem níveis gravados, tudo no nível
     padrão, D-137)."""
-    conteudo = [*((p, None) for p in detalhe.primitivas), *((None, a) for a in detalhe.anotacoes)]
+    conteudo = [*((p, None, None) for p in detalhe.primitivas), *((None, a, None) for a in detalhe.anotacoes),
+                *((None, None, f) for f in detalhe.ferros)]
     niveis_obj = detalhe.nivel_objetos or [NIVEL_PADRAO] * len(conteudo)
-    objetos = [ObjetoDesenho(n, copy.deepcopy(p), copy.deepcopy(a)) for (p, a), n in zip(conteudo, niveis_obj)]
+    objetos = [ObjetoDesenho(n, copy.deepcopy(p), copy.deepcopy(a), ferro=copy.deepcopy(f))
+               for (p, a, f), n in zip(conteudo, niveis_obj)]
     niveis = [NivelDesenho(int(n), str(nome)) for n, nome in detalhe.niveis] or [NivelDesenho()]
     return DocumentoDesenho(tipo="detalhe_tipico", nome=detalhe.nome, escala=detalhe.escala, niveis=niveis,
                             objetos=objetos, id=detalhe.id)
 
 
 def para_detalhe(doc: DocumentoDesenho, categoria: str, descricao: str = "") -> dt.DetalheTipico:
-    """De volta para a biblioteca (primitivas e anotações na ordem do documento). Só o detalhe típico."""
+    """De volta para a biblioteca (primitivas, anotações e ferros na ordem do documento). Só o detalhe típico."""
     if doc.tipo != "detalhe_tipico":
         raise DocumentoInvalido(f"{TIPOS_DOCUMENTO.get(doc.tipo, (None, doc.tipo))[1]} não vai para a biblioteca")
     detalhe = dt.DetalheTipico(nome=doc.nome, categoria=categoria, escala=doc.escala, descricao=descricao,
                                primitivas=[copy.deepcopy(o.primitiva) for o in doc.objetos if o.primitiva is not None],
                                anotacoes=[copy.deepcopy(o.anotacao) for o in doc.objetos if o.anotacao is not None],
-                               id=doc.id)
+                               id=doc.id, ferros=[copy.deepcopy(o.ferro) for o in doc.objetos if o.ferro is not None])
     # P.2b (D-137): os níveis vão junto; só o nível 1 "Geral" com tudo nele grava listas vazias (formato antigo)
     niveis = [[n.numero, n.nome] for n in doc.niveis]
     por_objeto = ([o.nivel for o in doc.objetos if o.primitiva is not None]
-                  + [o.nivel for o in doc.objetos if o.anotacao is not None])
+                  + [o.nivel for o in doc.objetos if o.anotacao is not None]
+                  + [o.nivel for o in doc.objetos if o.ferro is not None])
     if niveis != [[NIVEL_PADRAO, NivelDesenho().nome]] or any(v != NIVEL_PADRAO for v in por_objeto):
         detalhe.niveis, detalhe.nivel_objetos = niveis, por_objeto
     erros = dt.validar_detalhe(detalhe)
@@ -246,6 +270,9 @@ def caixa_objeto(o: ObjetoDesenho) -> tuple[float, float, float, float] | None:
     """Caixa (xmin, ymin, xmax, ymax) em m de um objeto: pontos das primitivas e anotações; círculo inteiro; arco pelos
     pontos do arco de verdade (extremos e os quadrantes que a varredura cruza)."""
     xs, ys = [], []
+    if o.ferro is not None:
+        from estructo.desenho.ferro_desenho import caixa as caixa_ferro
+        return caixa_ferro(o.ferro)
     if o.anotacao is not None:
         for x, y in o.anotacao.pontos:
             xs.append(x)

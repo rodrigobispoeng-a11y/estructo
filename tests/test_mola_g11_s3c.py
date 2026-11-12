@@ -4,7 +4,8 @@ batem a 4 algarismos; hipótese medida, D-186; o CT-D1 confirma).
 
 O que o .GRE mostra: a barra de laje para na face do pilar; uma barra RIGID leva da face a um nó dentro do pilar, a
 d/2 da face (d = corda do pilar na direção da barra); o nó tem a mola de um "pilar fictício" de largura b (a largura
-da barra de laje) e comprimento d, com o lance acima tomado igual ao de baixo (Σ = 2/L):
+da barra de laje) e comprimento d, com o lance acima tomado igual ao de baixo quando o pilar continua (Σ = 2/L) e
+só o de baixo no topo do pilar (Σ = 1/L; seis apoios de topo na Cobertura do Mod-Padrão):
 - giro em torno do eixo da barra: 4·E·(d·b³/12)·Σ/divisor de rotação G11 (4);
 - giro de flexão da barra: 4·E·(b·d³/12)·Σ/4;
 - translação em Z: E·b·d/L/divisor em Z G11 (4).
@@ -21,7 +22,9 @@ import math
 import numpy as np
 import pytest
 
-from estructo.analitico import cargas
+from estructo.analitico import cargas, grelha
+from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
+from estructo.modelo import elementos as el
 from estructo.analitico.solver import snapshot as ss
 from test_grelha_pavimento import _caso, _gerar, _no_em, _pilar
 
@@ -41,9 +44,9 @@ def _matriz(s, v):
     return k
 
 
-def _esperada(b, d, L, t, r):
+def _esperada(b, d, L, t, r, continua=False):
     """Mola do nó do meio nos eixos da barra (t ao longo dela, n perpendicular), levada aos eixos globais e à face."""
-    soma = 2.0 / L
+    soma = (2.0 if continua else 1.0) / L
     k_t = 4 * ECS * (d * b ** 3 / 12) * soma / 4
     k_n = 4 * ECS * (b * d ** 3 / 12) * soma / 4
     k_z = ECS * b * d / L / 4
@@ -73,12 +76,13 @@ def test_g11_canto_de_laje_lisa_conta_a_mao():
     assert (v.mola_regra.redmol, v.mola_regra.redmol_z) == (4.0, 4.0)
     esperado = _esperada(0.25, 0.20, 3.0, (0.0, -1.0), (0.0, -0.1))
     assert np.allclose(_matriz(s, v), esperado, rtol=1e-9, atol=1e-6)
-    # números à mão: k_z = E·0,25·0,20/3/4; flexão (em torno de X) = 2·E·0,25·0,2³/12/3 + k_z·0,1²; UZ–RX = k_z·(−0,1)
+    # números à mão (topo do pilar, Σ = 1/3): k_z = E·0,25·0,20/3/4; flexão (em torno de X) = E·0,25·0,2³/12/3 +
+    # k_z·0,1²; UZ–RX = k_z·(−0,1); giro em torno da barra (Y) = E·0,20·0,25³/12/3
     k_z = ECS * 0.05 / 12
     assert _matriz(s, v)[0, 0] == pytest.approx(k_z, rel=1e-9)
-    assert _matriz(s, v)[1, 1] == pytest.approx(2 * ECS * 0.25 * 0.008 / 12 / 3 + k_z * 0.01, rel=1e-9)
+    assert _matriz(s, v)[1, 1] == pytest.approx(ECS * 0.25 * 0.008 / 12 / 3 + k_z * 0.01, rel=1e-9)
     assert _matriz(s, v)[0, 1] == pytest.approx(-0.1 * k_z, rel=1e-9)
-    assert _matriz(s, v)[2, 2] == pytest.approx(2 * ECS * 0.20 * 0.25 ** 3 / 12 / 3, rel=1e-9)
+    assert _matriz(s, v)[2, 2] == pytest.approx(ECS * 0.20 * 0.25 ** 3 / 12 / 3, rel=1e-9)
 
 
 def test_g11_linha_que_atravessa_o_pilar_tem_um_apoio_so():
@@ -115,3 +119,25 @@ def test_laje_lisa_com_g11_resolve_com_equilibrio():
     assert erros == []
     r = ss.resolver_snapshot(g, "PP")
     assert sum(v[2] for v in r.reacoes.values()) == pytest.approx(25 * 0.12 * (10.0 - 0.04), rel=1e-9)
+
+
+def test_g11_pilar_que_continua_toma_o_lance_de_cima_igual_ao_de_baixo():
+    """Pilares 20 × 20 da Fundação (0) até o Tipo (3,0 a 5,5): na grelha do Tipo, lance de baixo 3,00 m e de cima 2,50 m.
+    Como no .GRE (Cobertura do Mod-Padrão, lances de 2,8 e 2,3): Σ = 2/3,00, não 1/3,00 + 1/2,50. Laje lisa 4,00 × 2,50,
+    malha de 0,50 m: a linha x = 0 chega à face do P1 em (0; 0,1), b = 0,25, d = 0,20."""
+    ed = Edificio("G", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                  Pavimento("Tipo", 3.0, 2.5, "Tipo"),
+                                                  Pavimento("Cobertura", 5.5, 2.5, "Cobertura")])
+    proj = Projeto(edificios=[ed])
+    fund, tipo, _cob = ed.pavimentos
+    proj.criterios.append(Criterio("grelha_espacamento_macica", 0.5, "edifício", ed.id))
+    proj.criterios.append(Criterio("grelha_plastifica_lajes_vigas", 0.0, "edifício", ed.id))
+    for i, (x, y) in enumerate(((0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)), start=1):
+        _pilar(ed, f"P{i}", x, y, fund, tipo)
+    tipo.lajes.append(el.Laje("L1", contorno=[(0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)], espessura=0.12))
+    s = grelha.gerar(proj, ed, tipo.id)
+    assert s.erros == []
+    v = _vinculo_em(s, 0.0, 0.1)
+    esperado = _esperada(0.25, 0.20, 3.0, (0.0, -1.0), (0.0, -0.1), continua=True)
+    assert np.allclose(_matriz(s, v), esperado, rtol=1e-9, atol=1e-6)
+    assert _matriz(s, v)[2, 2] == pytest.approx(2 * ECS * 0.20 * 0.25 ** 3 / 12 / 3, rel=1e-9)

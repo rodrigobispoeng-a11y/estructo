@@ -685,7 +685,8 @@ class _Gerador:
         .GRE do Mod-Padrão (Cobertura e Tipo; hipótese medida, o CT-D1 confirma). A barra de laje para na face; um
         trecho rígido leva da face a um nó a d/2 dentro do pilar (d = corda do pilar na direção da barra); ali, a mola
         de um pilar fictício de largura b (a largura tributária da barra) e comprimento d, com o lance de cima tomado
-        igual ao de baixo (Σ = 2/L; na Cobertura, com lance de cima de 2,3 m, o .GRE usa 2/2,8):
+        igual ao de baixo quando o pilar continua (Σ = 2/L; na Cobertura, com lance de cima de 2,3 m, o .GRE usa 2/2,8)
+        e só o de baixo no topo do pilar (Σ = 1/L, seis apoios de topo na Cobertura):
         - giro em torno do eixo da barra: 4·E·(d·b³/12)·Σ/div_rot; flexão: 4·E·(b·d³/12)·Σ/div_rot;
         - Z: E·b·d/L/div_z (divisores G11, 4 e 4).
         A mola vai ao nó da face com o braço rígido r (face → meio) levado para ela, K_face = Tᵀ·K_meio·T, com
@@ -718,6 +719,8 @@ class _Gerador:
             trechos = _dentro(a, t, poli, borda=False)
             corda = next((t1 for t0, t1 in trechos if abs(t0) <= 1e-6), 0.0)
             if corda <= pg.TOL:
+                self.aviso("K3-G11-SEM-REGRA", f"{pilar.nome}: apoio G11 sem corda do pilar na direção da barra; mola "
+                           "sem fórmula conferida (D-186), o solver bloqueia", pilar.id)
                 continue
             chegada[no] = (pilar, poli, a, t, largura, corda)
         feitos = set()
@@ -727,7 +730,7 @@ class _Gerador:
             feitos.add(no)
             fim = (a[0] + corda * t[0], a[1] + corda * t[1])
             par = next((n for n, c in sorted(chegada.items()) if n not in feitos and c[0].id == pilar.id
-                        and math.dist(c[2], fim) <= 1e-6 and c[3][0] * t[0] + c[3][1] * t[1] < -1 + 1e-9), None)
+                        and math.dist(c[2], fim) <= 1e-4 and c[3][0] * t[0] + c[3][1] * t[1] < -1 + 1e-9), None)
             if par is not None:
                 feitos.add(par)
                 largura = (largura + chegada[par][4]) / 2
@@ -749,13 +752,13 @@ class _Gerador:
             self.aviso("K3-G11-INCLINADA", f"{pilar.nome}: barra de laje fora das direções X e Y no apoio G11; mola "
                        "sem regra conferida (D-186), o solver bloqueia", pilar.id)
             return ()
-        abaixo, _acima = self.lances(pilar)
+        abaixo, acima = self.lances(pilar)
         if not abaixo:
             self.aviso("K3-G11-SEM-LANCE", f"{pilar.nome}: sem lance abaixo da planta ou seção variando; mola G11 sem "
                        "fórmula (D-186)", pilar.id)
             return ()
         g_rot, g_z = self.p("G11_divisores")
-        soma = 2.0 / abaixo
+        soma = (2.0 if acima else 1.0) / abaixo         # lance de cima tomado igual ao de baixo, quando existe
         k_t = 4.0 * (d * largura ** 3 / 12.0) * soma / g_rot
         k_n = 4.0 * (largura * d ** 3 / 12.0) * soma / g_rot
         k_z = largura * d / abaixo / g_z

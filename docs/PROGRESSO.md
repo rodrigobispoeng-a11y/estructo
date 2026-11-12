@@ -22,6 +22,142 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   Excentricidade de 15 % lida como 15 % da dimensão perpendicular à força (4 m); o roteiro não diz a base. No CT-03
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
+## 12/11/2026 — U.0 aceito
+VALIDADO por Eng. Rodrigo em 12/11/2026 (09h35, Cuiabá): "aceito o ADR". ADR-0011 aprovado; U.0 marcado [x]. Próximo: U.1.
+
+## 12/11/2026 — P.4d Propostas de resolução das colisões
+
+- `estructo/colisao/propostas.py` traz uma proposta por situação (PLANEJAMENTO 12.4). Cada uma tem nome de comando
+  estável e é uma diferença barra antes → depois, com desfazer:
+  - C1 e C2: desloca a barra de bitola menor do que falta;
+  - C3: recua a barra para dentro;
+  - C5: encurta a ponta até o cobrimento, pelo envolvente;
+  - C4: não tem proposta automática;
+  - nó viga–pilar: desce os negativos da viga que passa por baixo, com a perda em d.
+- Os deslocamentos são arredondados para cima ao milímetro.
+- `SessaoColisao` é o menu de avisos. O nó substitui os C1 dos seus cruzamentos, e a sessão filtra por classe e por
+  elemento. Recusar tira o item da lista. Aceitar só vale para a lista explícita de índices e ignora a proposta cuja
+  barra outra já mudou. Depois de aceitar, a sessão verifica de novo.
+- As ocorrências passaram a dizer qual barra mover e em que sentido. `Face.mais_proximo` dá o ponto da face.
+- Revisão:
+  - a proposta só vale se a barra nova formar curva (senão vira «nenhuma»);
+  - o aceitar é atômico;
+  - o nó só esconde os C1 dentro do pilar e não esconde quando está recusado;
+  - o C3 e o C5 da mesma barra aparecem os dois.
+- `tests/test_colisao_propostas.py` tem 9 testes com oráculos à mão: recuo de 5 mm, deslocamento de 2 mm (1,35 → 2),
+  afastamento de 3 mm (2,8 → 3), corte de 131 mm, descida de 13 mm e desfazer.
+- A tela do menu vai junto com a vista 3D (P.4e). A frente troca agora para o P.6a, escolha do Eng. Rodrigo no cartão
+  (12/11 13h22). P.4e–P.4g ficam para a volta.
+
+## 12/11/2026 — P.4c C4 concretagem e nó viga–pilar
+
+- `ocorrencias.concretagem`: C4 (média) quando a camada de cima das longitudinais de uma viga não deixa nenhum vão
+  livre, pelo envolvente, para a agulha do vibrador (45 mm, D-152).
+- `ocorrencias.nos_viga_pilar`: reconhece negativos de duas vigas que se cruzam em planta dentro de um pilar e se
+  interpenetram. Para cada viga, calcula quanto ela desce se passar por baixo (vale para todos os cruzamentos do nó) e
+  quanto isso tira da altura útil d. Propõe a prioridade (D-152) e mostra a alternativa.
+- `Barra3D.elemento`: diz a que viga ou pilar a barra pertence.
+- Revisão: o C4 varre o comprimento por faixas (barra corrida por vários vãos, negativos de apoios diferentes).
+- `tests/test_colisao_no_concretagem.py` (9 testes, oráculos à mão): 36,6 mm < 45 mm; descida de 12,9375 mm; desnível
+  parcial de 7,9375 e 17,9375 mm; viga mais alta por cima.
+- Lista: o custo do C3 cresce com o número de faces, e um pavimento inteiro vai pedir BVH nas faces (revisão do P.4b).
+
+## 12/11/2026 — P.4b Hospedeiro e classes C2, C3 e C5
+
+- `estructo/colisao/hospedeiro.py`: o hospedeiro é um prisma de contorno qualquer, com coordenadas locais.
+  - Os trechos de barra dentro dele são exatos, inclusive em contorno não convexo.
+  - As faces externas descontam os furos dos vizinhos convexos (Sutherland–Hodgman).
+  - A distância exata de segmento a uma face com furos é o mínimo entre a distância às arestas da borda e a distância
+    ao plano nas pontas que projetam na região externa.
+- `ocorrencias.py`:
+  - C5: barra fora da união dos hospedeiros.
+  - C3: cobrimento à face externa; nominal é grave, só com o envolvente é leve.
+  - C2: espaço livre entre longitudinais paralelas com sobreposição, pela NBR 6118:2023 18.3.2.2 e 18.4.2.2 (conferido
+    no texto da 2023 na pasta privada; 20 mm, ø, 1,2·dmax na horizontal e 0,5·dmax na vertical).
+  - `verificar` junta as classes.
+- Revisão: o C3 passou a medir até a borda da união (faces de todos os hospedeiros), caso da capa sobre laje.
+- `tests/test_colisao_hospedeiro.py` (15 testes, oráculos à mão), com viga 20 × 50 chegando a pilar 40 × 40:
+  - a face interna não cobra cobrimento;
+  - a barra do pilar abaixo da viga tem cobrimento de 1,5 cm;
+  - a face com furo dá √(0,2² + 0,1²);
+  - mostra C2 horizontal e vertical e as exceções de emenda e estribo.
+- D-151 aberta: dmax 19 mm e vizinho não convexo sem furo.
+
+## 12/11/2026 — P.4a Núcleo da colisão de armaduras
+
+- Pacote novo `estructo/colisao/` (sem Qt):
+  - `barra3d.py`: a barra no espaço com a curva exata. Cada canto vira um arco de raio no eixo (pino da NBR 6118 pelo
+    `barra.py`), e o comprimento desenvolvido sai dos retos e arcos. A colisão usa cápsulas: o arco vira cordas com
+    flecha ≤ 0,5 mm e a flecha soma no raio. Há dois diâmetros (nominal e envolvente, D-150), e `de_ferro` põe no
+    espaço o ferro do documento 2D.
+  - `distancia.py`: distância exata entre segmentos (Ericson 2005, 5.1.9).
+  - `indice.py`: BVH de caixas.
+  - `ocorrencias.py`: interpenetração C1, uma por par de barras. As exceções vêm pelo papel: estribo × longitudinal
+    e emenda ou feixe declarados só contam com os diâmetros nominais.
+- Revisão aprovada; fator envolvente passou para 1,15 (D-150). `tests/test_colisao_nucleo.py` (17 testes, oráculos à mão): distâncias, barra em L (1,487124 m), estribo fechado,
+  5 cordas no arco de 90° com r = 30 mm, C1 em barras cruzadas e no arco da dobra, exceções, BVH contra força bruta.
+- A P.4 foi quebrada em P.4a–P.4g. A P.4g para em AGUARDA VALIDAÇÃO (G03A). A frente segue pela P.4 por orientação do
+  coordenador, enquanto o cartão P.6a / P.4 / L e a D-149 esperam o Eng. Rodrigo.
+
+## 12/11/2026 — K.9b3, ferramenta Escada na planta (fecha a K.9b)
+
+- Lajes › Criar › Escada: dois cliques (pé e topo da linha de subida, no meio da largura); o segundo lança e volta ao
+  Selecionar; U desfaz o pé; prévia com o retângulo do lance. O topo fica no nível da planta e o pé na planta de baixo
+  (planta que se repete: a altura dela); n = desnível / 17,5 cm arredondado, espelho = desnível / n (fecha exato) e piso
+  = comprimento / (n − 1) (`modelo/escadas.parametros_por_dois_pontos`). Criação pelo comando de domínio `criar`.
+- Planta: figura "Escada" com contorno, divisas dos degraus e seta de subida (`escadas.linhas_da_planta`), título ao
+  lado da seta; parte "Escada" no esquema de plotagem (contorno, degraus e seta) e item Escadas nos parâmetros de
+  visualização (aba Lajes).
+- Painel: nome, largura, espessura, espelho, piso, desníveis do pé e do topo, número de espelhos e linha de subida;
+  alterações pelo comando `alterar` (validação e Ctrl+Z do H.2, caminho do MCP). Seleção, apagar, selecionar
+  semelhantes e Copiar planta (grupo Escadas) incluem a escada.
+- Testes: `tests/test_escada_k9b3.py` (oráculos à mão no cabeçalho: 17 espelhos de 3/17 m e pisos de 0,30; Tipo
+  repetido com 16 de 0,18; divisas e seta do lance do K.9b2; figura; Copiar planta; tela por cliques, arquivo, Delete
+  e Ctrl+Z; painel pelo domínio, com a recusa do espelho que não fecha). Suíte: 2644 passam.
+- Capturas: `docs/capturas/K9b3-escada.png` e `K9b3-escada-painel.png`.
+- Pendências: a escada desenha só na planta ativa (sem vizinhos); patamar como elemento e escada em L/U ficam para depois
+  do K.3d.
+
+## 12/11/2026 — Q.5a e Q.5c: Blévot (B1) e treliça espacial gerada (B3), um pilar; ADR-0010 aprovado
+
+- VALIDADO por Eng. Rodrigo em 12/11/2026 09h03: "aceito o ADR" (ADR-0010 aprovado como proposto). Nota de
+  implementação no ADR: a treliça é resolvida pelo método das forças em `bielas.py`, não pelo kernel do ADR-0009.
+- `estructo/fundacoes/blocos/geometria.py`: integrais de polígono (área, momentos estáticos e de inércia), recorte por
+  semiplano, eixos principais e repartição da seção do pilar em quartos ou, em pilar-parede, em faixas (D-204).
+- `estructo/fundacoes/blocos/bielas.py`:
+  - B1 Blévot para 2, 3 e 4 estacas, com os limites de nó da 22.3.2.
+  - B3 em um pilar. A seção é dividida em sub-regiões pela σ linear, e as bielas entram na faixa 0,57 ≤ tg θ ≤ 2
+    (22.3.1). Uma estaca sem biela na faixa liga ao nó mais próximo, com aviso. Também entram as barras da região
+    nodal, os tirantes pelo contorno ou por Delaunay e o tirante superior entre pilares.
+  - Os nós das estacas ficam no eixo da estaca, na cota do tirante. O momento da mudança de cota dos cortantes volta
+    ao pilar, e assim a treliça fecha o equilíbrio de momentos.
+  - O cortante e a torção vão aos nós de modo que Σ r × f seja exato no ponto do pilar, e o equilíbrio dos nós é
+    conferido antes de resolver.
+  - Há duas soluções. A elástica é a energia complementar mínima com as bielas só comprimidas, um programa
+    quadrático no espaço nulo do equilíbrio (SLSQP). A de mínimo aço é uma programação linear (HiGHS) em que a tração
+    na região nodal entra como fendilhamento (D-213) e o tirante inferior comprimido é concreto (D-214).
+  - Recusa, com motivo: estaca tracionada, sub-região tracionada e topologia sem solução só com bielas comprimidas
+    (ficam para o Q.5d e o Q.5e).
+- `tests/test_blocos_bielas.py`, com 20 testes:
+  - geometria;
+  - Blévot de 2, 3 e 4 estacas à mão;
+  - B3 = Blévot no bloco simétrico (2 e 4 estacas);
+  - B3 com momento;
+  - 4 estacas com momento e topologia fixa, por equilíbrio dos nós à mão (geometria de Gomes 2015, só conferência);
+  - dois pilares com pilar-parede;
+  - recusas;
+  - equilíbrio aleatório nas duas soluções;
+  - cortante e torção com momento, com e sem mola transversal e com pilar excêntrico, pela soma das forças e dos
+    momentos dos nós.
+- Revisor, rodada 1: REPROVADO. O cortante e a torção não fechavam o momento dos nós, e o critério do Q.5a tinha sido
+  rebaixado. Ambos foram corrigidos: repartição pelo centro das forças, conferência do equilíbrio, recusa por resíduo
+  e o Q.5a2 com o critério original. Também entraram a lista fina, a dedução do Blévot de 3 estacas, a D-214 e a
+  elástica como programa quadrático. Rodada 2: APROVADO. Da lista fina, entraram o aviso de não convergência do SLSQP e a
+  limpeza do LP; a verificação da biela horizontal entre as estacas fica para o Q.5f.
+- Referências do Rodrigo (D-208, respondida em parte) catalogadas em `docs/blocos/REFERENCIAS-BLOCOS.md`. Os
+  arquivos ficam em `privado/REF-BLOCOS/`. Regra do Rodrigo (09h04): só bibliografia técnica robusta vira oráculo.
+- ROADMAP: novos Q.5h (CSFM) e Q.5i (stringer-panel). DUVIDAS: D-212 (cota do tirante) e D-213 (tração nodal).
+- Pendências: Q.0b (D-200 a D-214), Q.5a2, Q.3a2 com fonte robusta (CRSI 2015, Santos et al. 2019).
 
 ## 12/11/2026 — S.2b2b-1: v_ref do pilar como referência do z local
 

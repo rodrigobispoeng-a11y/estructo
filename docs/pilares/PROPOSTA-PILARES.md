@@ -1,7 +1,7 @@
 # Proposta — solver, dimensionamento e detalhamento de pilares
 
-Versão 1 • 12/11/2026 • Fase U do ROADMAP, gate G10P, ADR-0011 (Proposto), dúvidas D-220 a D-235.
-**[proposta]** até o aceite do U.0 pelo Eng. Rodrigo.
+Versão 1 • 12/11/2026 • Fase U do ROADMAP, gate G10P, ADR-0011 (Aprovado), dúvidas D-220 a D-235.
+Aceita pelo Eng. Rodrigo em 12/11/2026 (U.0; ADR-0011 aprovado às 09h35, Cuiabá).
 
 Pedido do Eng. Rodrigo (12/11/2026, 08h35 em Cuiabá): resolver pilares pelos métodos clássicos (curvatura
 aproximada, rigidez κ aproximada, diagrama N-M-1/r e método geral); tratar os esforços do pórtico, a segunda ordem e

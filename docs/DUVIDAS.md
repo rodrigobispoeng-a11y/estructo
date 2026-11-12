@@ -12,6 +12,69 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-152 — Vibrador e prioridade de camadas no nó viga–pilar (hipótese adotada, 12/11/2026, P.4c)
+
+- Data: 12/11/2026. Item: P.4c. Código: `estructo/colisao/ocorrencias.py` (`VIBRADOR`, `concretagem`,
+  `nos_viga_pilar`).
+- Pergunta 1: qual diâmetro de agulha do vibrador o escritório adota no critério do C4? O PLANEJAMENTO 12.2 deixa
+  configurável, com a NBR 14931 como referência, e o 18.3.2.2 da NBR 6118 pede espaço para o vibrador quando ele
+  passa pela armadura.
+- Hipótese adotada: 45 mm, a agulha comum de obra, o lado que avisa mais. O C4 só olha a camada de cima das
+  vigas, porque o concreto entra por cima. Pilares e lajes ficam para depois.
+- Pergunta 2: no nó viga–pilar, qual viga passa por cima?
+- Proposta padrão, sempre mostrada com a alternativa e com a perda em d:
+  1. fica por cima a viga mais alta;
+  2. com alturas iguais, desce a que precisa descer menos;
+  3. com as duas iguais, fica por cima a de negativo mais grosso.
+  O TQS usa critério próprio do edifício. Quando houver os esforços (G04T), a regra pode passar a olhar o momento.
+- Limitações registradas na revisão:
+  - O nó só olha vigas que se cruzam a mais de cerca de 45°.
+  - Barra sem `elemento` fica fora do nó. Ela ainda aparece no C1.
+  - Viga sem hospedeiro de mesmo id tem altura 0, e a prioridade passa a depender só da descida.
+  - O C4 não conta a abertura entre a barra da ponta e o estribo ou a fôrma.
+  - No menu (P.4d), o C1 é um por par de barras, no pior ponto. Se esse ponto está dentro do pilar de um nó, o C1 fica
+    atrás do nó, e uma segunda interpenetração do mesmo par fora do pilar só aparece depois de resolvido o nó.
+- Estado: aberta.
+
+---
+
+## D-151 — Agregado graúdo e alcance do hospedeiro na colisão (hipótese adotada, 12/11/2026, P.4b)
+
+- Data: 12/11/2026. Item: P.4b. Código: `estructo/colisao/ocorrencias.py` (`DMAX_PADRAO`) e `hospedeiro.py`.
+- Pergunta 1: o espaçamento mínimo livre (NBR 6118:2023 18.3.2.2 e 18.4.2.2, conferido no texto da 2023, sem mudança
+  na Emenda 1:2026) depende da dimensão máxima do agregado graúdo. Os critérios do edifício ainda não guardam esse dado.
+  Qual é o valor padrão do escritório?
+- Hipótese: 19 mm (brita 1), passada como argumento até entrar nos critérios. Com brita 2 (25 mm), o mínimo horizontal
+  passa de 22,8 mm para 30 mm.
+- Pergunta 2: o concreto é a união dos hospedeiros (prismas). A face de um hospedeiro só é externa onde não está dentro
+  de outro, e isso hoje só vale para vizinho convexo.
+- Hipótese conservadora: um vizinho não convexo (pilar em L ou U) não abre furo. A face conta inteira e o C3 pode acusar
+  a mais, nunca a menos.
+- Limitações registradas na revisão (ficam para o P.4c, ou para quando houver o dado):
+  - no C2, o feixe declarado só é excluído como par em contato; contra outra barra, a regra pede o diâmetro do feixe,
+    ø·√n;
+  - a vertical do C2 é a global (z), e uma viga inclinada deveria usar o eixo do hospedeiro;
+  - o C2 não olha trechos em arco.
+- Estado: aberta.
+
+---
+
+## D-150 — Diâmetro envolvente das barras para a colisão (hipótese adotada, 12/11/2026, P.4a)
+
+- Data: 12/11/2026. Item: P.4a. Código: `estructo/colisao/barra3d.py` (`FATOR_ENVOLVENTE`, `diametro_envolvente`).
+- Pergunta: o PLANEJAMENTO 11.1 pede um diâmetro envolvente por bitola (nervuras incluídas), "de tabela da NBR 7480 ou
+  do fabricante". Qual tabela usar? A NBR 7480 fixa massa e tolerâncias das barras, mas não dá um diâmetro
+  envolvente pronto.
+- Hipótese adotada, a confirmar: envolvente = 1,15 × nominal (ø10 → 11,5 mm). Nervuras de 0,05ø a 0,07ø dão de 1,10ø
+  a 1,14ø, e o 1,15 cobre essa faixa (revisão do P.4a). É configurável por bitola (tabela no critério) e por barra.
+  Só a tabela do fabricante confirma que nenhuma nervura real passa do valor.
+- Também adotado: a cadeia de cordas de cada dobra tem flecha máxima de 0,5 mm, e o raio da cápsula soma a flecha. A
+  distância informada desconta a flecha (lado conservador). Efeito colateral: perto do limite pode sair um C1 de até a soma das flechas
+  (≤ 1 mm) sem interpenetração real. Refinar a corda nesses casos fica para o P.4b.
+- Estado: aberta. Se o escritório tiver a tabela de um fabricante (Gerdau, ArcelorMittal), ela entra no lugar do fator.
+
+---
+
 ## D-149 — Formato e tolerâncias da aplicação de sapata (aberta, aguarda validação, 12/11/2026, P.6a)
 
 - Data: 12/11/2026. Item: P.6a. Documento: `docs/desenho/REFERENCIA-SAPATACALC.md`.
@@ -194,12 +257,50 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Estado: **RESPONDIDA em 12/11/2026 (08h40)**: quatro pranchas de blocos do escritório recebidas, guardadas em
   `privado/REF-BLOCOS/` (fora do repositório, obra de cliente); padrão resumido em `docs/blocos/PADRAO-DESENHO-BLOCOS.md`.
 
-## D-208 — Livros para os oráculos (aberta, 12/11/2026, Q.0)
+## D-214 — Hipóteses de barra da treliça B3 (aberta, 12/11/2026, Q.5c)
+
+- Data: 12/11/2026. Item: Q.5c.
+- Pergunta: como tratar três casos que a norma não fixa?
+  1. Tirante superior entre pilares comprimido na solução elástica.
+  2. Tirante inferior comprimido sob cargas horizontais.
+  3. Força horizontal que o estaqueamento não absorve.
+- Hipóteses adotadas:
+  1. O tirante superior comprimido entra com EA do aço da área mínima, uma rigidez baixa que pende para o lado
+     conservador, porque joga a carga para as bielas.
+  2. O tirante inferior comprimido é o concreto entre as cabeças das estacas trabalhando como biela horizontal. Ele
+     sai como aviso, sem custo de aço. A tensão nessa biela horizontal ainda não é verificada e entra no Q.5f.
+  3. A força horizontal não absorvida vai às cabeças das estacas em partes iguais, com aviso, já que a verificação de
+     travamento é a D-210.
+- Estado: aberta.
+
+## D-212 — Cota do tirante e do nó superior na treliça B3 (aberta, 12/11/2026, Q.5c)
+
+- Data: 12/11/2026. Item: Q.5c (`estructo/fundacoes/blocos/bielas.py`).
+- Pergunta: a que cota ficam o eixo do tirante (d') e os nós superiores? Blévot põe o nó superior no topo, e Gomes
+  (2015) desce 7,5 cm. O TQS não mostra o valor nas telas.
+- Hipótese adotada: d' = max(cobrimento, embutimento) + φ/2 com φ = 25 mm, porque as barras se apoiam nas cabeças das
+  estacas, como nos DXFs do escritório. O nó superior fica a β·d acima do tirante, com β = 0,85 (D-202). As duas são
+  entradas do cálculo.
+- Estado: aberta.
+
+## D-213 — Tração na região nodal sob o pilar (aberta, 12/11/2026, Q.5c)
+
+- Data: 12/11/2026. Item: Q.5c.
+- Pergunta: quando as bielas de um pilar abrem para estacas em direções diferentes, a treliça pede tração entre as
+  sub-regiões do pilar (por exemplo, 50 kN para 1400 kN em 2 estacas com pilar 40 × 40). O que fazer com essa força?
+- Hipótese adotada: é a força de fendilhamento sob o pilar. A 22.7.3 remete à 21.2, então a força sai como aviso a
+  verificar por esse item, e o "mínimo aço" a conta no volume de aço. A armadura de fretagem fica para o Q.6.
+- Estado: aberta.
+
+## D-208 — Livros para os oráculos (respondida em parte, 12/11/2026, Q.0)
 
 - Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
 - Pergunta: quais destes o Eng. Rodrigo tem (edição e página para os testes): Alonso (Exercícios de fundações), Bastos (Blocos de fundação, UNESP), Campos (Fundações), Velloso & Lopes v. 2, Fusco (Técnica de armar), Schlaich et al. (1987), fib Bulletin 61, CEB Boletim 73?
 - Proposta (hipótese conservadora até a resposta): usar os que estiverem disponíveis; sem livro, cálculo manual passo a passo no próprio teste (CLAUDE.md), marcado como tal.
-- Estado: aberta.
+- Resposta parcial (Eng. Rodrigo, 12/11/2026 09h00): enviou 12 referências, catalogadas em
+  `docs/blocos/REFERENCIAS-BLOCOS.md` (Gomes 2015, Macedo 2022, Santos et al. 2019, CRSI 2015, Bavaresco 2016, van de
+  Graaf 2006, CEB-FIP 1970, CSFM 2020, Araújo e outras). Os livros da lista acima não vieram.
+- Estado: respondida em parte; segue aberta para os livros da lista.
 
 ## D-207 — Rigidez das molas das estacas (aberta, 12/11/2026, Q.0)
 
@@ -255,6 +356,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
 - Pergunta: a 22.3.1 aceita tangente da inclinação entre 0,57 e 2 (cerca de 29,7° a 63,4° da horizontal); Blévot ensaiou 45° a 55°; o TQS usa "ângulo máximo de inclinação da biela" de 34° por padrão. O 34° é medido da vertical (equivale a 56° da horizontal) ou da horizontal? Qual faixa o escritório usa?
 - Proposta (hipótese conservadora até a resposta): ligar o nó do pilar a uma estaca só quando a biela respeita a 22.3.1; aviso fora de 45° a 55° no método de Blévot; o 34° do TQS vira critério de paridade depois da resposta.
+- Achado (12/11/2026): a documentação do TQS (id 3870) usa θ > 45° no Blévot e θ > 34° no Fusco A e B e no modelo de
+  bielas e tirantes do Ibracon. Os 34° são desses métodos.
 - Estado: aberta.
 
 ## D-144 — Quando dois ferros são a mesma posição na renumeração (hipótese adotada, 12/11/2026, P.3f)

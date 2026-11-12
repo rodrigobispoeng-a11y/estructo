@@ -154,7 +154,7 @@ PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT
                                                                       "Cota de arco", "Cota de raio",
                                                                       "Cota de diâmetro")}}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
-REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar",
+REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "modelagem.abertura", "vigas.apoios", "editar.mover", "editar.copiar",
                         "editar.espelhar", "editar.rodar", "editar.escalar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
                         *(f"desenho.{c}" for c in ANOTACOES_DESENHO)})
 from estructo_ui.tema import CORES
@@ -1539,7 +1539,8 @@ class JanelaPrincipal(QMainWindow):
             return corte
         for e in self.projeto.edificios if self.projeto else ():
             for pav in e.pavimentos:
-                for lista in (pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria):
+                for lista in (pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
+                              pav.escadas):
                     obj = next((o for o in lista if o.id == ident), None)
                     if obj is not None:
                         return obj
@@ -1628,7 +1629,12 @@ class JanelaPrincipal(QMainWindow):
                                    [jel.AtributosDesenho(o, self._pavimento_do_objeto(o)) for o in objetos],
                                    objetos[0].nome)
             return
-        from estructo.modelo import FuroViga, ObjetoVolumetria
+        from estructo.modelo import Escada, FuroViga, ObjetoVolumetria
+        if objetos and all(isinstance(o, Escada) for o in objetos):               # K.9b3
+            self.inspector.mostrar(jel.DESCRICAO_ESCADA,
+                                   [jel.AtributosEscada(o, self._pavimento_do_objeto(o)) for o in objetos],
+                                   objetos[0].nome)
+            return
         if objetos and all(isinstance(o, ObjetoVolumetria) for o in objetos):     # N.2
             self.inspector.mostrar(vol_ui.descricao_para(objetos),
                                    [vol_ui.AtributosVolumetria(o, self._pavimento_do_objeto(o)) for o in objetos],
@@ -1651,7 +1657,7 @@ class JanelaPrincipal(QMainWindow):
         for e in self.projeto.edificios if self.projeto else ():
             for pav in e.pavimentos:
                 if any(x is objeto for x in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
-                                             *pav.furos_viga, *pav.volumetria)):
+                                             *pav.furos_viga, *pav.volumetria, *pav.escadas)):
                     return pav
         return None
 
@@ -2045,6 +2051,9 @@ class JanelaPrincipal(QMainWindow):
         if tipo == "Abertura":
             self._lancar_abertura(pontos)
             return
+        if tipo == "Escada":
+            self._lancar_escada(pontos)
+            return
         op = self._opcoes_do_lancamento()
         if not op:
             return
@@ -2095,6 +2104,42 @@ class JanelaPrincipal(QMainWindow):
         self._ultimo_comando = "lajes.bordo"
         self.statusBar().showMessage("Fechamento de bordo: escolha a forma na barra da planta (poligonal: clique os pontos e Enter conclui; "
                                      "retangular: dois cantos; circular: centro e raio)", 6000)
+        return True
+
+    def iniciar_escada(self) -> bool:
+        """K.9b3: lance de escada por dois cliques na planta (pé e topo da linha de subida); o topo fica no nível da
+        planta e o pé na planta de baixo, com os degraus ajustados para fechar o desnível (o painel corrige)."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            self.statusBar().showMessage("Abra o modelador na planta para lançar a escada", 4000)
+            return False
+        planta.iniciar_lancamento("Escada")
+        self._ultimo_comando = "lajes.escada"
+        self.statusBar().showMessage("Escada: clique o pé e depois o topo da linha de subida (no meio da largura); "
+                                     "U desfaz o pé, Esc sai", 6000)
+        return True
+
+    def _lancar_escada(self, pontos) -> bool:
+        from estructo.modelo import escadas as esc
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta else None
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e else None
+        if pav is None or len(pontos) != 2:
+            return False
+        try:
+            campos = esc.parametros_por_dois_pontos(e, pav.id, pontos[0], pontos[1])
+        except ValueError as erro:
+            self.statusBar().showMessage(f"Escada: {erro}", 5000)
+            return False
+        nome = proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [], "Escada"),
+                              [x.nome for x in pav.escadas])
+        escada = el.Escada(nome=nome, **campos)
+        if not self._executar_dominio(criar(e, escada, pav.id)):
+            return False
+        n = esc.numero_de_espelhos(escada)
+        self.statusBar().showMessage(f"{nome} lançada: {n} espelhos de {escada.espelho * 100:.1f} cm e pisos de "
+                                     f"{escada.piso * 100:.1f} cm; ajuste no painel".replace(".", ","), 6000)
         return True
 
     def iniciar_abertura(self) -> bool:
@@ -2965,7 +3010,7 @@ class JanelaPrincipal(QMainWindow):
                 continue
         alvos.discard(None)
         candidatos = [*e.pilares, *pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
-                      *pav.furos_viga, *e.eixos]
+                      *pav.furos_viga, *pav.escadas, *e.eixos]
         achados = frozenset(o.id for o in candidatos if chave(o) in alvos)
         self._selecionar_do_3d(achados)
         self.statusBar().showMessage(f"Selecionar semelhantes: {len(achados)} elemento(s)", 5000)
@@ -4126,14 +4171,18 @@ class JanelaPrincipal(QMainWindow):
     def _aplicar_pelo_dominio(self, objetos, alteracoes: dict) -> None:
         """N.2: o painel dos objetos de volumetria altera pelo comando de domínio `alterar_volumetria` (diferença,
         validação e desfazer do H.2; o caminho do MCP, PLANEJAMENTO 10.1), uma ação só no Ctrl+Z."""
-        from estructo.modelo.volumetria import alterar_volumetria
+        from estructo.modelo.comandos import alterar
+        from estructo.modelo.volumetria import ObjetoVolumetria, alterar_volumetria
         difs = []
         for o in objetos:
-            e = next((x for x in self.projeto.edificios if any(o.obj in p.volumetria for p in x.pavimentos)), None)
+            volumetria = isinstance(o.obj, ObjetoVolumetria)
+            e = next((x for x in self.projeto.edificios if any(
+                any(y is o.obj for y in (p.volumetria if volumetria else p.escadas)) for p in x.pavimentos)), None)
             try:
                 campos = o.campos_do_dominio(alteracoes)
-                if e is not None and campos:
-                    difs.append(alterar_volumetria(e, o.obj.id, **campos))
+                if e is not None and campos:          # K.9b3: a escada pelo `alterar` (validação e desfazer do H.2)
+                    difs.append(alterar_volumetria(e, o.obj.id, **campos) if volumetria
+                                else alterar(e, o.obj.id, **campos))
             except (ValueError, ComandoRecusado) as recusa:
                 self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
                 return
@@ -5191,6 +5240,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("ferramentas.medir", self.medir_distancia)
         r.definir_acao("ferramentas.estilos_planta", self.editar_estilos_planta)   # 10/11/2026 05h11
         r.definir_acao("lajes.bordo", self.iniciar_bordo)
+        r.definir_acao("lajes.escada", self.iniciar_escada)
         r.definir_acao("modelagem.abertura", self.iniciar_abertura)
         r.definir_acao("editar.copiar", self.copiar_selecao)
         r.definir_acao("editar.espelhar", self.espelhar_selecao)

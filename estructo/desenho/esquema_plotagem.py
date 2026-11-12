@@ -54,6 +54,7 @@ PARTES: dict[str, dict[str, str]] = {
              "desnivel_negativo": "hachura", "desnivel_positivo": "hachura"},
     "Abertura": {"contorno": "linha", "diagonais": "linha"},
     "Bordo": {"linha": "linha"},
+    "Escada": {"contorno": "linha", "degraus": "linha"},       # K.9b3: lance de escada (degraus e seta de subida)
     "Furo de viga": {"quadro": "linha", "titulo": "texto"},
     "Volumetria": {"projecao": "linha"},          # N.2: projeção tracejada dos sólidos de volumetria
     "Vizinho": {"linha": "linha"},
@@ -75,7 +76,7 @@ NOMES_PARTES = {"contorno": "Contorno", "preenchimento": "Preenchimento", "hachu
                 "quadro": "Quadro", "bolha": "Bolha", "texto": "Texto", "simbolo": "Símbolo", "caixa": "Caixa",
                 "seta": "Seta", "forma": "Forma", "centro": "Ponto do centro (CG)",
                 "desnivel_negativo": "Desnível − (rebaixo)", "desnivel_positivo": "Desnível +",
-                "projecao": "Projeção"}
+                "projecao": "Projeção", "degraus": "Degraus e seta"}
 
 
 class EsquemaInvalido(ValueError):

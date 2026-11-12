@@ -45,7 +45,7 @@ SITUACOES_PILAR = ("passa", "nasce", "morre")
 @dataclass(frozen=True)
 class Figura:
     elemento_id: str
-    tipo: str                               # "Pilar", "Viga", "Laje", "Abertura", "Bordo"
+    tipo: str                               # "Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada"
     nome: str
     contornos: tuple[tuple[Ponto, ...], ...]   # anti-horários; viga = o desenho com o acabamento dos encontros
     furos: tuple[tuple[Ponto, ...], ...] = ()
@@ -72,7 +72,8 @@ class Figura:
     ponto_fixo: Ponto | None = None         # pilar com canto de inserção (PLA-42): o canto que fica parado
     eixo_centroide: tuple[Ponto, ...] = ()  # viga: polilinha no centroide da seção, para o desenho (J.15a); vazio = eixo
     arestas: tuple[tuple[Ponto, Ponto], ...] | None = None   # viga: linhas desenhadas (sem as do encontro com outra
-    #                                                          viga de mesmo fundo, PLA-49); None = o contorno todo
+    #                                                          viga de mesmo fundo, PLA-49); None = o contorno todo;
+    #                                                          escada (K.9b3): degraus e seta, além do contorno
 
     @property
     def rotulo(self) -> str:
@@ -729,6 +730,31 @@ def _figuras_bordos(pavimento, camada: str) -> list[Figura]:
     return saida
 
 
+def _figuras_escadas(pavimento, camada: str) -> list[Figura]:
+    """K.9b3: lance de escada em planta: o contorno (largura × linha de subida), as divisas dos degraus e a seta de
+    subida (pé → topo); o título fica ao lado da seta. Lance com geometria inválida não desenha (a validação acusa)."""
+    from estructo.modelo import escadas as esc
+    from estructo.modelo import pavimento_tipo as pt
+    saida = []
+    for escada in getattr(pavimento, "escadas", []):
+        e = pt.ler(escada, pavimento.id, 1)
+        try:
+            contorno = _anti_horario(tuple((float(x), float(y)) for x, y in esc.contorno(e)))
+            linhas = tuple((tuple(a), tuple(b)) for a, b in esc.linhas_da_planta(e))
+            (x0, y0), (x1, y1) = e.pontos
+            ux, uy = esc.direcao(e)
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        if pg.area(contorno) <= pg.TOL_AREA:
+            continue
+        lado = float(e.largura) / 4                     # o título a um quarto da largura, fora da seta
+        posicao = ((x0 + x1) / 2 - uy * lado, (y0 + y1) / 2 + ux * lado)
+        saida.append(Figura(escada.id, "Escada", escada.nome, (contorno,), camada=camada,
+                            eixo=((float(x0), float(y0)), (float(x1), float(y1))), titulo=escada.nome,
+                            posicao_rotulo=posicao, arestas=linhas))
+    return saida
+
+
 def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADRAO) -> list[Figura]:
     """Figuras da planta do pavimento: as do ativo e as dos vizinhos esmaecidos. Ordem de desenho: vizinhos,
     lajes, aberturas, vigas, pilares."""
@@ -738,7 +764,8 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     saida: list[Figura] = []
     for camada, viz in vizinhos_do_pavimento(edificio, pavimento_id, vizinhos):
         saida += _figuras_lajes(viz, camada) + _figuras_vigas(viz, camada)
-    saida += _figuras_lajes(pavimento, "ativo") + _figuras_bordos(pavimento, "ativo")
+    saida += _figuras_lajes(pavimento, "ativo") + _figuras_bordos(pavimento, "ativo") + _figuras_escadas(pavimento,
+                                                                                                         "ativo")
     pilares = _figuras_pilares(edificio, pavimento)
     # só o pilar que chega ao nível (passa ou morre) cruza a viga; o que nasce começa em cima dela (como no 3D)
     vigas = _figuras_vigas(pavimento, "ativo", [f.contornos[0] for f in pilares

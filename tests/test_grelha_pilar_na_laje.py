@@ -31,18 +31,21 @@ def _sem_achado(s):
 
 
 def test_padrao_g11_continua_com_apoio_por_barra():
-    """Padrão do TQS V22 (G11 = 1): 4 apoios G11 no P5, nenhum nó no centroide, nenhuma barra dentro do pilar."""
+    """Padrão do TQS V22 (G11 = 1): nenhum nó no centroide; S.3c-1 (D-186, .GRE do TQS): cada linha que atravessa o
+    P5 tem um apoio G11 só e um elo rígido entre as duas faces (valores em test_mola_g11_s3c): 2 apoios, 2 elos."""
     proj, ed, cob, _l, p5 = _p5()
     s = _gerar(proj, ed, cob)
     _sem_achado(s)
     do_p5 = [v for v in s.vinculos if v.origem[0].elemento_id == p5.id]
-    assert len(do_p5) == 4 and all("G11" in v.mola_regra.regra for v in do_p5)
+    assert len(do_p5) == 2 and all("G11" in v.mola_regra.regra and v.mola_regra.coeficientes for v in do_p5)
     assert _no_em(s, 1.2, 1.2) == []
+    assert len([b for b in s.barras if b.tipo == "elo_rigido"]) == 2
 
 
 def test_g11_desligado_com_barras_rigidas_g14():
     """G11 = 0, G14 = 1 (padrão): as 4 barras da laje terminam num nó comum de cada face (sem vínculo); de cada face
-    ao centroide (1,2; 1,2), um elo rígido de 0,10 m; um só apoio, no centroide, simples em Z (sem mola)."""
+    ao centroide (1,2; 1,2), um elo rígido de 0,10 m; um só apoio, no centroide, preso em Z e com os giros do pilar
+    inteiro (S.2b2b-4, "E E R" do .GRE do TQS; valores em test_mola_g7_s2b2b4)."""
     proj, ed, cob, laje, p5 = _p5(("grelha_apoio_laje_pilar_independente", 0.0))
     s = _gerar(proj, ed, cob)
     _sem_achado(s)
@@ -50,7 +53,8 @@ def test_g11_desligado_com_barras_rigidas_g14():
     do_p5 = [v for v in s.vinculos if v.origem[0].elemento_id == p5.id]
     assert len(do_p5) == 1
     (v,) = do_p5
-    assert v.no == centro.id and v.mola_regra is None and v.origem[0].motivo == "apoio_laje_grelha"
+    assert v.no == centro.id and v.origem[0].motivo == "apoio_laje_grelha"
+    assert {(a, b) for a, b, _k in v.mola_regra.coeficientes} == {("RX", "RX"), ("RY", "RY")}
     assert v.restricoes == (False, False, True, False, False, False)
     faces = []
     for x, y in FACES:
@@ -116,7 +120,7 @@ def test_laje_lisa_g11_desligado_um_apoio_por_pilar():
     proj.criterios.append(Criterio("grelha_apoio_laje_pilar_independente", 0.0, "edifício", ed.id))
     s = _gerar(proj, ed, cob)
     _sem_achado(s)
-    assert len(s.vinculos) == 4 and all(v.mola_regra is None for v in s.vinculos)
+    assert len(s.vinculos) == 4 and all(v.mola_regra.coeficientes for v in s.vinculos)   # giros do pilar (S.2b2b-4)
     assert {(round(s.no(v.no).x, 6), round(s.no(v.no).y, 6)) for v in s.vinculos} == \
         {(0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)}
     assert len(_de_tipo(s, "elo_rigido")) == 8

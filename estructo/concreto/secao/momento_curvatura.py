@@ -178,7 +178,7 @@ def rigidez_secante(secao: SecaoConcreto, n_rd: float, beta: float, gama_f3: flo
 
     `secao` pode vir com qualquer diagrama: as duas curvas são montadas com cópias da seção nos diagramas de ELU
     e de 2ª ordem."""
-    elu = replace(secao, concreto=replace(secao.concreto, diagrama=DIAGRAMA_ELU))
+    elu = replace(secao, concreto=replace(secao.concreto, diagrama=DIAGRAMA_ELU, fluencia=0.0))
     seg = replace(secao, concreto=replace(secao.concreto, diagrama=DIAGRAMA_SEGUNDA_ORDEM))
     r = momento_resistente(elu, n_rd, beta)
     m_rd = r.mx * math.sin(beta) + r.my * math.cos(beta)

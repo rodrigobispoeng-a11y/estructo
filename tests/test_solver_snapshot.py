@@ -152,9 +152,13 @@ def test_grelha_com_laje_equilibrio():
 
 
 def test_capacidades_bloqueiam_molas_g7():
-    """Padrão da grelha: G7 ligado, mola de pilar fictício sem regra de rigidez (D-183): sem resultado."""
-    proj, ed, cob, laje = _caso(vigas=("V1",), plastifica=False)
-    cob.lajes.remove(laje)
+    """Mola sem fórmula medida (viga a 32° num pilar 20 × 40 no G7, D-183; o G7 e o G11 retos têm fórmula desde o S.2b2b-4 e o
+    S.3c-1): sem resultado."""
+    proj, ed, cob, laje = _caso(vigas=(), plastifica=False)
+    cob.lajes.clear()
+    cob.vigas.append(el.Viga("VD", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 2.5)]))
+    for lc in ed.pilares[0].lances:         # 20 × 40: a 32° a corda sai pelo lado vizinho, fora da regra medida
+        lc.b, lc.h = 0.20, 0.40
     s = _gerar(proj, ed, cob)
     s = replace(s, casos=(ct.CasoAnalise("PP", "grelha"),))
     with pytest.raises(ss.Bloqueado) as erro:
@@ -169,7 +173,8 @@ def test_capacidades_caso_diafragma_iyz_formulacao():
     s = _com_carga_lateral(s, (1.0, 0.0, 0.0))
     b = s.barras[0]
     sec = s.secoes[0]
-    ruim = replace(s, barras=(replace(b, formulacao="timoshenko"),),
+    ruim = replace(s, barras=(replace(b, formulacao="timoshenko",           # Iyz com liberação só em y (S.2b2b-3)
+                                      liberacoes_i=(False, False, False, False, True, False)),),
                    secoes=(replace(sec, iyz=1e-4),),
                    diafragmas=(ct.DiafragmaRigido("D", s.nos[0].id, ("N-inexistente",), ("UX", "UY", "RZ"), "x", 1,
                                                   "c", ()),))

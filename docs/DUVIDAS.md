@@ -163,6 +163,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   bloco e bloco não convexo ficam sem aumento; (5) a sobreposição das Ac1 de pilares vizinhos não é considerada.
 - Estado: aberta.
 
+## D-236 — Altura H do θ1 nas imperfeições locais (aberta, 12/11/2026, U.7b)
+
+- Data: 12/11/2026. Item: U.7b (`estructo/pilares/fluencia.py`).
+- A expressão de θ1 da 11.3.3.4.1 usa H como altura total da edificação; a Figura 11.2 (imperfeição local) usa a
+  altura do lance Hi. Hipótese conservadora adotada: θ1 = 1/(100·√Hi) com Hi do lance, entre 1/300 e 1/200 (θ1
+  maior). A outra leitura (H do edifício) quase sempre dá 1/300.
+- Estado: Aberta (hipótese conservadora).
+
 ## D-235 — Que fontes podem ser oráculo nos testes de pilares (respondida em parte, 12/11/2026, U.1)
 
 - Data: 12/11/2026. Item: U.1 (proposta em `docs/pilares/PROPOSTA-PILARES.md`, 1.6).
@@ -216,6 +224,16 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - Data: 12/11/2026. Item: U.7 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: φ por critério do edifício (padrão a confirmar) e parcela quase permanente de N tirada da combinação quase permanente correspondente; sem ela, usa-se Nsg = Nd/γf (conservador) e o memorial marca a hipótese.
+- U.7b (12/11): `excentricidade_fluencia` aplica a hipótese (Nsg = Nd/1,4 e Msg = M1d/1,4) quando a combinação quase
+  permanente não é dada, e marca `hipotese_conservadora`. φ fica por conta de quem chama (critério do edifício a
+  definir). Usa 2,718 como a 15.8.4.
+- Ressalva da revisão do U.7b: a hipótese só é a favor da segurança nos casos usuais (γ = 1,4 em tudo). Pode ficar
+  abaixo do real com γg < 1,4 e pouca carga variável (Q = 0: Nd/1,4 = 0,93·G < G) e quando a excentricidade quase
+  permanente é maior que a de cálculo (momento quase todo permanente e N com grande parcela variável). Proposta:
+  exigir a combinação quase permanente sempre que ela existir no modelo; a hipótese só como último recurso.
+- U.7b2 (12/11): alternativa da literatura (EN 1992-1-1, 5.8.6(4)) no método geral: diagrama do concreto alongado
+  por (1 + φef). Na EN, φef = φ·M0Eqp/M0Ed; com a hipótese acima, φef = φ/1,4. Fica a critério do Eng. Rodrigo
+  adotá-la como opção de projeto; o padrão continua o ecc da 15.8.4.
 - Estado: Aberta (hipótese conservadora).
 
 ## D-228 — Seleção de arranjo e uniformização entre lances (aberta, 12/11/2026, U.10)
@@ -235,12 +253,18 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   2ª ordem (λ = 48,5); a (2) dá λ1 = 60,4 e dispensa. A opção do TQS "M1d,mín altera MB" não foi implementada.
   Impacto da leitura (1): todo pilar com um extremo de momento pequeno (base quase articulada, M_B ≈ 0) recebe
   αb = 1, e o caso a) quase não se aplica.
+- U.6d (12/11): na flexão oblíqua (15.8.3.3.5) o M1d,A de cada direção já vem com o mínimo, e os dois Md,tot atuam
+  juntos na seção intermediária (mínimos simultâneos nas duas direções, conservador perante a envoltória elíptica,
+  que é verificada à parte). Hipótese a marcar no memorial.
 - Estado: Aberta (hipótese conservadora); pergunta ao Eng. Rodrigo: qual leitura do caso d) vira o padrão.
 
 ## D-226 — Seções de verificação do lance (aberta, 12/11/2026, U.9)
 
 - Data: 12/11/2026. Item: U.9 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Topo, base e a seção intermediária com αb M1d,A + M2 (15.8.3.3); com carga no lance ou momento externo, também a seção do máximo de 1ª ordem; cada uma com a combinação que governa.
+- U.7c1 (12/11): no método geral com molas de rotação, a 2ª ordem pode reduzir o momento nos extremos abaixo do M1
+  do pórtico (giro adicional restringido; 8,44 contra 10 no teste). Proposta conservadora: verificar as seções de
+  extremidade com o maior entre |M| do método geral e |M1|.
 - Estado: Aberta.
 
 ## D-225 — Método de projeto do pilar-parede (respondida, 12/11/2026, U.11c)
@@ -543,6 +567,29 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   representação se resolve na P.3d. Fecho num vértice côncavo pode cruzar outro lado: levar ao `verificar` na P.3d.
 - Estado: aberta (hipótese adotada).
 
+## D-186 — Mola G11 ligado (apoio independente da barra de laje no pilar) pela fórmula medida (hipótese medida, 12/11/2026, S.3c-1)
+
+- Fonte: os .GRE do Mod-Padrão na pasta privada (Cobertura e Tipo). Com o G11 ligado, a barra de laje para na face do
+  pilar; uma barra RIGID vai da face a um nó dentro do pilar; o nó tem uma mola de "pilar fictício" de largura b igual à
+  largura da barra de laje e comprimento d igual a duas vezes a distância da face ao nó. Cinco apoios diferentes (35×14 e
+  40×19, barras em X e em Y, b de 0,055 a 0,35 m), três números cada, batem a quatro algarismos com:
+  - giro em torno do eixo da barra: 4·E·(d·b³/12)·Σ/4; flexão da barra: 4·E·(b·d³/12)·Σ/4; Z: E·b·d/L/4;
+  - Σ = 2/L quando o pilar continua acima, L = lance de baixo: na Cobertura, onde o pilar tem lance de cima de 2,3 m e o
+    de baixo de 2,8 m, o .GRE usa 2/2,8 (e o G7 do mesmo pilar usa 1/2,8 + 1/2,3); leitura adotada: o TQS toma o lance de
+    cima igual ao de baixo. No topo do pilar (seis apoios G11 na Cobertura, pilares que param ali), Σ = 1/L.
+  - Leitura das colunas da RESTRICOES: como no G7, o ângulo do nó (0, 90, 180 ou 270 nos apoios G11) gira os eixos
+    locais; a coluna 1 é o giro em torno do eixo da barra de laje (d·b³) e a 2, a flexão dela (b·d³).
+  - A linha de laje que atravessa o pilar (as duas faces na mesma reta) tem no .GRE um nó só, ligado às duas faces.
+- Implementado (`grelha.molas_g11`): a mola vai ao nó da face, com o braço rígido até o meio levado para ela
+  (K_face = Tᵀ·K_meio·T); na linha que atravessa, um elo rígido entre as faces e uma mola só, com b = média das duas
+  larguras (no .GRE eram iguais).
+- Não explicado (fica como hipótese): onde o TQS põe o nó. Em três tipos de apoio o nó está no meio do pilar (d = corda
+  inteira, a regra adotada); em dois, mais perto da face (d = 0,375 num pilar de 0,40; d = 0,15 num de 0,35, junto de uma
+  viga que chega ao pilar); com a corda inteira, a flexão sai até 21 % mais rígida que no .GRE nesses casos. Também sem
+  medida: barra fora de X e Y (bloqueia, K3-G11-INCLINADA) e pilar sem lance abaixo (bloqueia, K3-G11-SEM-LANCE; na
+  Fundação o .GRE do G7 usa um lance fictício de 1,0 m abaixo, regra ainda não implementada).
+- O CT-D1 (roteiro da thread dos testes no TQS) confirma.
+
 ## D-185 — Vínculo do pilar: apoio na grelha, base do pórtico e elástico independente (aberta, 12/11/2026, S.2b2b)
 
 - Pelo print do TQS V22 (D-183), os cinco modelos do vínculo do pilar estão na aba Grelha/Pavimento: são o apoio do
@@ -601,6 +648,28 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   apoio na grelha, por planta; hoje o gerador do pórtico as usa na base do pilar (hipótese da tabela 6.1, D-51) e o
   da grelha não as lê. Converter tf·m/rad e tf/m para kN pelo fator da D-17. (2) A fórmula do "conforme critérios"
   (pilar fictício do G7 e G11) continua aberta: o solver segue bloqueando esse caso.
+- S.2b2b-4 (12/11/2026, hipótese medida): a fórmula do G7 foi deduzida dos .GRE do Mod-Padrão (na pasta privada; a
+  thread dos roteiros CT-D a levantou e esta frente a conferiu nos arquivos) e entrou no gerador da grelha:
+  flexão da viga 4·E·(LEPMOL·bw)·d³/12·Σ(1/Lᵢ)/REDMOL (d = dimensão do pilar na direção da viga); giro em torno do eixo
+  da viga 4·E·I·Σ(1/Lᵢ)/REDMOL (I do pilar inteiro; com REDMOL = 4 igual a E·I·Σ); Z = E·A/L do lance de baixo;
+  Σ(1/Lᵢ) com o lance de baixo e o de cima. Com o G11 desligado, o nó da laje no centroide tem os giros do pilar inteiro
+  (4·E·I·Σ/4, em X e Y) e Z preso. Abertos, para o CT-D1: se o divisor do giro em torno da viga é o REDMOL ou um 4 fixo;
+  se LEPMOL·bw se limita à largura do pilar. Viga inclinada (S.3c-2, hipótese medida): no Mod-Padrão as de 5° e 175°
+  têm o giro em torno da viga dividido por cos⁴ φ e a flexão por cos³ φ, com Z igual (φ entre a viga e o lado do pilar);
+  leitura adotada: dimensões do pilar / cos φ (as cordas pelo centroide). Vale só para pilar retangular e enquanto as
+  cordas saem pelos lados opostos (a·tan φ ≤ lado através, nos dois sentidos); fora disso (ângulo grande, outro
+  formato) segue sem regra e o solver bloqueia (K3-G7-INCLINADA). Medido só a 5°: acima de 6° o gerador avisa
+  (K3-G7-EXTRAPOLADA); o CT-D1 deve ter uma viga a 30°.
+  O G11 ligado tem fórmula medida desde o S.3c-1 (D-186). Fundação (S.3c-3, hipótese medida no .GRE da Fundação, 12
+  pilares): na planta em que o pilar nasce (o primeiro lance começa nela ou a atravessa vindo do bloco), o TQS usa um
+  lance fictício de 1,0 m abaixo e não soma o de cima (Σ = 1/1,0; Z = E·A/1,0); aviso K3-G7-FUNDACAO. Se o 1,0 m é
+  critério do TQS (e qual), o CT-D1 ou o Eng. Rodrigo dizem. Só na planta mais baixa do edifício e só no G7: pilar que
+  nasce em planta elevada (sobre outro pilar, desnível) e o G11 na fundação seguem sem fórmula e bloqueiam. Ainda sem
+  fórmula: P1.
+  Também sem fórmula (o solver bloqueia, com aviso): pilar com seção diferente acima da planta (K3-MOLA-SECAO-VARIA)
+  e pilar sem simetria na direção da viga (K3-G7-ASSIMETRICO), porque o Mod-Padrão só tem retângulos de seção
+  constante. No centroide com o G11 desligado, o divisor usado é o de rotação do G11 (4); o .GRE não distingue de um 4
+  fixo. O termo acoplado RX–RY desse nó (pilar em L) é extensão da fórmula, não medida.
 
 ## D-182 — Carga distribuída sobre o trecho rígido do offset (hipótese adotada, 12/11/2026, S.2a)
 
@@ -972,6 +1041,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Estado: aberta. Atualização em 12/11/2026 (D-97): a opção G11 = 0 do TQS é "laje apoia no CG do pilar"
   (confirma a hipótese); G13 e G14 vêm os dois ligados no TQS, então o G13 como alternativa ao G14 e a frase "com G11 ligado, G13/G14
   não entram" ficam em revisão no K.3d5.
+- S.2b2b-4 (12/11/2026): o .GRE do Mod-Padrão mostra o nó do centroide com os giros do pilar inteiro (mola) e Z preso;
+  o apoio deixou de ser só simples em Z (D-183).
 
 ## D-93 — Importar pasta de detalhes e áreas cheias do DXF (hipóteses adotadas, 12/11/2026, J.20d)
 
@@ -2337,11 +2408,15 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
     K9-ESCADA-TORCAO. É a leitura conservadora da resposta de 09h41 até o K.3d trazer a escada no modelo.
   - 3D: os degraus da plissada são dobras (placa e espelho); a viga da espinha e do balanço é desenhada em degraus
     seguindo a rampa, só para a vista; o somatório usa as fórmulas acima, não os prismas.
-- Pergunta aberta: limites de conforto do degrau (2e + p e faixas de espelho e piso) e a edição da norma de referência;
-  até a resposta, nenhum aviso de conforto é emitido (não inventar).
-- Pergunta aberta: na espinha de peixe e no balanço os degraus contam só como placa de espessura h; se o degrau for
-  maciço, o peso próprio fica menor que o real (contra a segurança). Confirmar a forma usual no escritório.
-- Pergunta aberta: espessura mínima da plissada e se a longarina da espinha de peixe entra como viga no pórtico.
+- Respondida pelo Eng. Rodrigo em 12/11/2026 14h59 e 15h01 (Cuiabá): conforto pela fórmula de Blondel, 2e + p, no degrau
+  acabado, como aviso, na faixa de 63 a 65 cm (a da NBR 9050). Faixas próprias de espelho e piso não foram pedidas.
+- Respondida pelo Eng. Rodrigo em 12/11/2026 14h58 (Cuiabá): na espinha de peixe os degraus entram como maciço.
+  Adotado: cada degrau é um bloco cheio de espelho × piso × largura sobre a viga (volume e × L × b mais a viga); a
+  espessura h não entra. No balanço os degraus seguem como placa de espessura h (confirmado em 12/11/2026 15h41).
+- Respondida pelo Eng. Rodrigo em 12/11/2026 14h58 (Cuiabá): espessura mínima da plissada de 12 cm (erro abaixo disso).
+- Respondida pelo Eng. Rodrigo em 12/11/2026 15h41 (Cuiabá): a viga central da espinha de peixe não entra no pórtico;
+  a escada só passa as reações aos apoios, como as demais (D-114). No balanço o degrau continua como placa de
+  espessura h. Sem mudança de código: é o que o modelo já faz. D-116 fechada.
 
 ## D-115 — Escada (lance): geometria e peso próprio (hipóteses adotadas, 12/11/2026, K.9b1)
 

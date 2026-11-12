@@ -21,6 +21,7 @@ Sem Qt. Um caso de carga do snapshot por chamada; o conjunto de rigidez é o do 
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from estructo.analitico import contrato as ct
@@ -43,12 +44,17 @@ CAPACIDADES: dict[str, tuple[str, str]] = {
     "secao_principal": ("resolve", "Iyz nulo nos eixos locais"),
     "secao_iyz_grelha": ("resolve", "Iyz de barra de grelha com UX, UY e RZ inativos nas duas pontas: flexão restrita, "
                          "só Iy entra"),
-    "secao_iyz": ("bloqueia", "seção com produto de inércia nos eixos locais (pilar poligonal assimétrico): falta girar "
-                  "os eixos para os principais"),
+    "secao_iyz": ("resolve", "seção com produto de inércia nos eixos locais (pilar poligonal assimétrico): o núcleo "
+                  "usa os eixos principais e os esforços voltam aos eixos locais da barra"),
+    "secao_iyz_assimetrica": ("bloqueia", "seção com Iyz e liberação só em y ou só em z, ou modificadores de inércia "
+                              "diferentes em y e z (não se giram para os eixos principais), ou viga T de borda (D-53)"),
     "vinculo_restricoes": ("resolve", "GL globais presos"),
     "vinculo_molas": ("resolve", "molas numéricas por GL global"),
     "vinculo_molas_a_conferir": ("aviso", "molas de unidade a conferir (P18, D-18) entram como kN/m e kN·m/rad"),
-    "vinculo_mola_regra": ("bloqueia", "molas G7 e G11 (pilar fictício): falta a regra de rigidez (D-183)"),
+    "vinculo_mola_regra": ("bloqueia", "mola de pilar fictício sem fórmula conferida (G11 ligado; G7 em viga inclinada, "
+                           "pilar assimétrico, seção variando ou sem lance abaixo; D-183)"),
+    "vinculo_mola_medida": ("aviso", "molas G7 e do centroide com G11 desligado pela fórmula medida no Mod-Padrão "
+                            "(E do material × coeficiente; hipótese medida, D-183, a confirmar no CT-D1)"),
     "barra_mola_ligacao": ("bloqueia", "flexibilização viga–pilar P1/P2: falta a regra de rigidez (D-183)"),
     "diafragma": ("resolve", "mestre–escravo em UX, UY e RZ (MODELO-ANALITICO 6.2, Q3 (a))"),
     "elo_rigido": ("resolve", "corpo rígido nos 6 GL (mudança de seção do pilar, encontro de vigas, laje até o pilar)"),
@@ -150,10 +156,19 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
         s = secoes.get(b.secao_id)
         if s is None:
             erros.append(_erro("S2-SECAO", f"barra {b.id}: seção {b.secao_id!r} ausente", elemento()))
-        elif abs(s.iyz) > IYZ_RELATIVO * max(abs(s.iy), abs(s.iz)) and not _flexao_restrita(b, nos):
-            erros.append(_erro("S2-SECAO-IYZ", f"barra {b.id}: {CAPACIDADES['secao_iyz'][1]}", elemento()))
+        elif _com_iyz(s) and not _flexao_restrita(b, nos) and (s.forma == "T" or not _giravel(b, conjunto)):
+            # viga T de borda (D-53): girar faria a carga vertical dar flecha lateral, o que o TQS não mostra; bloqueia
+            # até o CT-C conferir
+            erros.append(_erro("S2-SECAO-IYZ", f"barra {b.id}: {CAPACIDADES['secao_iyz_assimetrica'][1]}", elemento()))
     for v in snap.vinculos:
-        if v.mola_regra is not None:
+        if v.mola_regra is not None and v.mola_regra.coeficientes:
+            if v.mola_regra.material_id not in materiais:
+                erros.append(_erro("S2-MATERIAL", f"vínculo {v.id}: material {v.mola_regra.material_id!r} da mola "
+                                   "ausente"))
+            avisos.append(ct.Diagnostico("aviso", "S2-MOLA-MEDIDA", f"vínculo {v.id}: "
+                                         f"{CAPACIDADES['vinculo_mola_medida'][1]}",
+                                         v.origem[0].elemento_id if v.origem else ""))
+        elif v.mola_regra is not None:
             erros.append(_erro("S2-MOLA-REGRA", f"vínculo {v.id}: {CAPACIDADES['vinculo_mola_regra'][1]}",
                                v.origem[0].elemento_id if v.origem else ""))
         elif v.molas and v.a_conferir:
@@ -248,6 +263,27 @@ def _ligacoes(snap: ct.AnalysisSnapshot) -> tuple[list[tuple[str, str, tuple[boo
     return lig, ativos
 
 
+def _com_iyz(s: ct.SecaoAnalitica) -> bool:
+    return abs(s.iyz) > IYZ_RELATIVO * max(abs(s.iy), abs(s.iz))
+
+
+def _giravel(b: ct.BarraAnalitica, conjunto: str) -> bool:
+    """Liberações iguais em y e z nas duas pontas e o mesmo modificador em Iy e Iz: girar os eixos não muda nada disso."""
+    mods = dict(b.modificadores).get(conjunto)
+    simetricas = all(lib[1] == lib[2] and lib[4] == lib[5] for lib in (b.liberacoes_i, b.liberacoes_j))
+    return simetricas and (mods is None or mods[1] == mods[2])
+
+
+def principais(iy: float, iz: float, iyz: float) -> tuple[float, float, float]:
+    """(θ, Iy1, Iz1): eixos principais girados de θ em torno do x local, do y para o z (y1 = y cos θ + z sen θ,
+    z1 = −y sen θ + z cos θ), com Iy = ∫z² dA, Iz = ∫y² dA, Iyz = ∫yz dA. tan 2θ = −2 Iyz / (Iy − Iz) e
+    Iy1 = (Iy + Iz)/2 + (Iy − Iz)/2 · cos 2θ − Iyz · sen 2θ, Iz1 = Iy + Iz − Iy1 (Gere e Goodno, *Mecânica dos
+    Materiais*, 7.ª ed., seções 12.8 e 12.9, transformação e eixos principais dos momentos de inércia)."""
+    teta = 0.5 * math.atan2(-2.0 * iyz, iy - iz)
+    iy1 = (iy + iz) / 2 + (iy - iz) / 2 * math.cos(2 * teta) - iyz * math.sin(2 * teta)
+    return teta, iy1, iy + iz - iy1
+
+
 def _flexao_restrita(b: ct.BarraAnalitica, nos: dict[str, ct.NoAnalitico]) -> bool:
     """Barra horizontal de grelha (z local vertical) com UX, UY e RZ inativos nas duas pontas: o deslocamento lateral
     e o giro em torno do z local estão impedidos, então a flexão é restrita ao plano vertical e a rigidez é a de Iy em
@@ -258,6 +294,18 @@ def _flexao_restrita(b: ct.BarraAnalitica, nos: dict[str, ct.NoAnalitico]) -> bo
         return False
     _x, _y, z = vista.eixos_locais(b, (ni.x, ni.y, ni.z), (nj.x, nj.y, nj.z))
     return abs(abs(z[2]) - 1.0) < 1e-9
+
+
+def _aos_locais(esforcos: tuple[float, ...], giro) -> tuple[float, ...]:
+    """Esforços nos eixos principais (x, y1, z1) → eixos locais da barra (x, y, z): y = c·y1 − s·z1, z = s·y1 + c·z1."""
+    if giro is None:
+        return tuple(esforcos)
+    c, s = giro
+    saida = list(esforcos)
+    for k in range(0, 12, 3):
+        a, b = esforcos[k + 1], esforcos[k + 2]
+        saida[k + 1], saida[k + 2] = c * a - s * b, s * a + c * b
+    return tuple(saida)
 
 
 def modulos(fck: float, agregado: str = m6118.AGREGADO_PADRAO) -> tuple[float, float]:
@@ -289,7 +337,8 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
     for c in snap.cargas_concentradas:
         if c.caso == caso:
             pontuais.setdefault(c.barra_id, []).append((c.posicao, tuple(c.forca), tuple(c.momento)))
-    elementos, eixos = [], {}
+    elementos, eixos, girados = [], {}, {}
+    nos_por_id = {n.id: n for n in snap.nos}
     barras = [b for b in snap.barras if b.tipo != "elo_rigido"]      # o elo vira ligação, não elemento
     for b in barras:
         oi = offsets[b.offset_i] if b.offset_i else (0.0, 0.0, 0.0)
@@ -304,18 +353,35 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         s = secoes[b.secao_id]
         fa, fiy, fiz, fj = dict(b.modificadores)[conjunto]
         e, g = mods[b.material_id]
-        elementos.append(nu.Elemento(indice[b.no_i], indice[b.no_j], e, g, s.area * fa, s.iy * fiy, s.iz * fiz,
-                                     s.j * fj, v_ref=z, lib_i=tuple(b.liberacoes_i), lib_j=tuple(b.liberacoes_j),
+        iy, iz, v_ref = s.iy * fiy, s.iz * fiz, z
+        if _com_iyz(s) and not _flexao_restrita(b, nos_por_id):   # eixos principais (S.2b2b-3); fiy = fiz aqui
+            teta, iy, iz = principais(iy, iz, s.iyz * fiy)
+            c_, s_ = math.cos(teta), math.sin(teta)
+            v_ref = tuple(-s_ * y[k] + c_ * z[k] for k in range(3))
+            girados[b.id] = (c_, s_)
+        elementos.append(nu.Elemento(indice[b.no_i], indice[b.no_j], e, g, s.area * fa, iy, iz,
+                                     s.j * fj, v_ref=v_ref, lib_i=tuple(b.liberacoes_i), lib_j=tuple(b.liberacoes_j),
                                      offset_i=tuple(oi), offset_j=tuple(oj), q=tuple(q.get(b.id, (0.0, 0.0, 0.0))),
                                      pontuais=tuple(pontuais.get(b.id, ()))))
-    restricoes, molas = {}, {}
+    restricoes, molas, acopladas = {}, {}, {}
     for v in snap.vinculos:
         k = indice[v.no]
         restricoes[k] = tuple(bool(r) for r in v.restricoes)
-        if v.molas:
-            ks = [0.0] * 6
-            for gl, valor in v.molas:
-                ks[ct.GLS.index(gl)] += float(valor)
+        ks = [0.0] * 6
+        for gl, valor in v.molas:
+            ks[ct.GLS.index(gl)] += float(valor)
+        if v.mola_regra is not None and v.mola_regra.coeficientes:     # D-183: k = E × coeficiente
+            e_mola = mods[v.mola_regra.material_id][0]
+            termos = []
+            for a, b, coef in v.mola_regra.coeficientes:
+                ia, ib = ct.GLS.index(a), ct.GLS.index(b)
+                if ia == ib:
+                    ks[ia] += e_mola * coef
+                else:
+                    termos.append((ia, ib, e_mola * coef))
+            if termos:
+                acopladas[k] = tuple(termos)
+        if any(ks):
             molas[k] = tuple(ks)
     ativos = {indice[n.id]: tuple(n.gl_ativos) for n in snap.nos if not all(n.gl_ativos)}
     pares, mestres = _ligacoes(snap)
@@ -323,11 +389,11 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         base = ativos.get(indice[m], ct.TODOS_GL)
         ativos[indice[m]] = tuple(a and g for a, g in zip(base, gl))
     ligacoes = [nu.Ligacao(indice[m], indice[e], gl) for m, e, gl in pares]
-    r = nu.resolver(nu.Problema(pontos, elementos, restricoes, {}, molas, ativos, ligacoes), metodo)
+    r = nu.resolver(nu.Problema(pontos, elementos, restricoes, {}, molas, ativos, ligacoes, acopladas), metodo)
     vinculados = {v.no for v in snap.vinculos}
     return ResultadoSnapshot(
         snap.hash, caso, conjunto, r.metodo, mods,
         {n.id: r.deslocamentos[k] for k, n in enumerate(snap.nos)},
         {n.id: r.reacoes[k] for k, n in enumerate(snap.nos) if n.id in vinculados},
-        {b.id: r.esforcos[k] for k, b in enumerate(barras)},
+        {b.id: _aos_locais(r.esforcos[k], girados.get(b.id)) for k, b in enumerate(barras)},
         eixos, tuple(avisos))

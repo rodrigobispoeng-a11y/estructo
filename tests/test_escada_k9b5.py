@@ -3,8 +3,10 @@
 Volumes à mão no lance do K.9b1 (L = 1,96, b = 1,20, h = 0,10, e = 0,175, p = 0,28, 1/cos α = 1,179247642):
 - Plissada: dobra h × (e + p) = 0,1 × 0,455 = 0,0455 m² por degrau; 7 degraus × 0,0455 × 1,20 = 0,3822 m³ (igual a
   h (e + p)/p × L × b = 0,1625 × 2,352).
-- Espinha de peixe e balanço, viga 20 × 40: placas 0,1 × 1,96 × 1,20 = 0,2352; viga 0,2 × 0,4 × 1,96 × 1,179247642 =
-  0,1568 × 1,179247642 = 0,184906030; soma 0,420106030 m³.
+- Viga 20 × 40 (espinha e balanço): 0,2 × 0,4 × 1,96 × 1,179247642 = 0,1568 × 1,179247642 = 0,184906030 m³.
+- Balanço: placas 0,1 × 1,96 × 1,20 = 0,2352; soma 0,420106030 m³.
+- Espinha de peixe, degraus maciços (decisão do Eng. Rodrigo em 12/11/2026 14h58): 7 blocos de 0,175 × 0,28 × 1,20 =
+  0,0588 m³ = 0,4116 m³ (= e × L × b); soma 0,596506030 m³.
 Cargas no caso do K.9b2 (E1 de (0; 1,50) a (4; 1,50), u = (1; 0), largura 1,20, 1/cos α = 1,045843708), balanço com a
 viga 20 × 40 à esquerda (faixa de y = 2,10 a 2,30; braço do meio da largura ao eixo da viga t = 0,70):
 - PP: placas 0,1 × 4 × 1,2 = 0,48; viga 0,2 × 0,4 × 4 × 1,045843708 = 0,334669987; 0,814669987 m³ × 25 = 20,36674968 kN;
@@ -18,6 +20,7 @@ from estructo.analitico import escadas as ae
 from estructo.analitico import grelha
 from estructo.geometria import solidos
 from estructo.modelo import ERRO, validar
+from estructo.modelo import elementos as el
 from estructo.modelo import escadas as esc
 
 from test_escada_k9b1 import _com_escada
@@ -26,12 +29,15 @@ from test_escada_k9b2 import _da_escada
 
 
 @pytest.mark.parametrize("tipo, volume", [("Lisa", 0.483159045), ("Plissada", 0.3822),
-                                          ("Espinha de peixe", 0.420106030), ("Balanço", 0.420106030)])
+                                          ("Espinha de peixe", 0.596506030), ("Balanço", 0.420106030)])
 def test_volume_por_tipo(tipo, volume):
     proj, _ed, _tipo, e1 = _com_escada()
     e1.tipo = tipo
     assert esc.volume(e1) == pytest.approx(volume, rel=1e-8)
-    assert not [p for p in validar(proj) if p.severidade == ERRO and "escadas" in p.caminho]
+    # o lance de 10 cm fica abaixo do mínimo da plissada (12 cm, decisão de 12/11/2026 14h58): o volume é só geometria
+    erros = [p for p in validar(proj) if p.severidade == ERRO and "escadas" in p.caminho]
+    assert [p.mensagem for p in erros] == (["E1: a escada plissada precisa de pelo menos 12 cm de espessura."]
+                                           if tipo == "Plissada" else [])
 
 
 def test_validacao_do_tipo():
@@ -76,3 +82,34 @@ def test_lisa_sem_momento_e_solidos_por_tipo():
         n[t] = len(solidos.solidos_da_escada(ed, e1, tipo.id))
     assert n == {"Lisa": 7, "Plissada": 14, "Espinha de peixe": 14, "Balanço": 14}
     assert len(esc.linhas_da_planta(e1)) == 6 + 3 + 4          # degraus, seta, faces e pontas da viga do balanço
+
+
+@pytest.mark.parametrize("h, erro", [(0.10, True), (0.119, True), (0.12, False), (0.15, False)])
+def test_espessura_minima_da_plissada(h, erro):
+    """Decisão do Eng. Rodrigo em 12/11/2026 14h58: plissada com pelo menos 12 cm; a lisa de 10 cm continua válida."""
+    e = el.Escada("E1", pontos=[(0.0, 0.0), (1.96, 0.0)], espessura=h, espelho=0.175, piso=0.28, desnivel_inicio=1.40,
+                  tipo="Plissada")
+    msgs = [p.mensagem for p in el.validar_escada(e, "e") if p.severidade == ERRO]
+    assert any("pelo menos 12 cm" in m for m in msgs) is erro
+    e.tipo = "Lisa"
+    assert not any("pelo menos 12 cm" in p.mensagem for p in el.validar_escada(e, "e"))
+
+
+def test_espinha_de_peixe_degrau_macico_no_3d():
+    """Cada degrau é um bloco cheio de altura e (0,175) e a viga fica logo abaixo dele."""
+    proj, ed, tipo, e1 = _com_escada()
+    e1.tipo = "Espinha de peixe"
+    prismas = {p.id.split(":")[-1]: p for p in solidos.solidos_do_elemento(ed, e1.id)}
+    assert prismas["0"].altura == pytest.approx(0.175)
+    assert prismas["0v"].z1 == pytest.approx(prismas["0"].z0)
+
+
+@pytest.mark.parametrize("espelho, piso, aviso", [(0.175, 0.28, False),   # 63,0 cm
+                                                  (0.175, 0.30, False),   # 65,0 cm
+                                                  (0.18, 0.30, True),     # 66,0 cm
+                                                  (0.17, 0.28, True)])    # 62,0 cm
+def test_conforto_blondel(espelho, piso, aviso):
+    """Decisão do Eng. Rodrigo (12/11/2026 14h59 e cartão de 15h01): 2e + p entre 63 e 65 cm (NBR 9050), só aviso."""
+    e = el.Escada("E1", pontos=[(0.0, 0.0), (1.0, 0.0)], espelho=espelho, piso=piso, desnivel_inicio=espelho * 8)
+    avisos = [p.mensagem for p in el.validar_escada(e, "e") if p.severidade == "aviso" and "Blondel" in p.mensagem]
+    assert bool(avisos) is aviso

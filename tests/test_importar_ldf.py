@@ -44,7 +44,7 @@ TOPO = """GEOMETRIA
   PB 2 MOR
   LT1 GRE AREA 1.0 1 PA 5 6 4 ANG 0.000
   LT2 GRE AREA 1.0 5 2 PB 3 6 ANG 0.000
-  LT3 GRE LANCE 1.0 2.0 3 AREA 1.0 1 5 8 ANG 0.000
+  LT3 GRE LANCE 28.0 18.75 8 AREA 1.0 1 5 8 ANG 0.000
   LT4 GRE AREA 1.0 1 5 8 ANG 0.000
 CAPITEL  400.0,300.0; 500.0,300.0; 500.0,400.0; 400.0,300.0;  NVD 207
 VNERV 375.0, 200.0 ANG 0.0 ESX 60.0 ESY 60.0 NVD 208
@@ -151,8 +151,9 @@ def test_carga_parcial_e_apoio_declarado(importado):
 def test_lajes_cargas_e_descartes(importado):
     e, avisos = importado
     topo = _pav(e, "Topo")
-    assert [la.nome for la in topo.lajes] == ["LT1", "LT2"]      # escada (LT3) e patamar PAX (LT4) fora
-    lt1, lt2 = topo.lajes
+    # escada (LT3) fora; patamar PAX 1 (LT4) no nível auxiliar 1 desde o K.9a3 (D-112)
+    assert [(la.nome, la.nivel_auxiliar) for la in topo.lajes] == [("LT1", 0), ("LT2", 0), ("LT4", 1)]
+    lt1, lt2, _lt4 = topo.lajes
     assert (lt1.tipo, lt1.espessura, lt1.rebaixo) == ("Maciça", pytest.approx(0.11), pytest.approx(0.02))
     assert lt1.contorno == [(0.0, 0.0), (2.5, 0.0), (2.5, 4.0), (0.0, 4.0)]
     assert [(c.natureza, c.valor) for c in lt1.cargas] == [("Permanente", pytest.approx(0.10 * FATOR)),
@@ -171,8 +172,8 @@ def test_lajes_cargas_e_descartes(importado):
     assert n.capiteis == [[pytest.approx((4.0, 3.0)), pytest.approx((5.0, 3.0)), pytest.approx((5.0, 4.0))]]
     assert lt1.nervura is None
     assert any("vazio de nervura" in a and "(1, 2)" in a for a in avisos)
-    assert any("LT3: escada" in a for a in avisos) and any("LT4: laje em nível auxiliar" in a for a in avisos)
-    assert any("VT4: viga em nível auxiliar" in a for a in avisos)
+    assert any("LT3: escada" in a for a in avisos) and not any("LT4" in a for a in avisos)
+    assert not any("VT4" in a for a in avisos)                    # importada no nível 1 (K.9a3)
     # DIP na laje (parede sobre a laje, K.4d): carga linear pelos nós 5 (2,50; 0) e 6 (2,50; 4,00), 0,70 tf/m do caso 3
     assert [(c.pontos, c.natureza) for c in lt2.cargas_lineares] == [([(2.5, 0.0), (2.5, 4.0)], "Permanente")]
     assert lt2.cargas_lineares[0].valor == pytest.approx(0.70 * FATOR)
@@ -191,7 +192,43 @@ def test_edificio_valido(importado):
     e, _ = importado
     erros = [p for p in validar(Projeto(obra=Obra("Teste"), edificios=[e])) if p.severidade == "erro"]
     assert erros == []
-    assert sum(len(p.vigas) for p in e.pavimentos) == 1 + 4
+    assert sum(len(p.vigas) for p in e.pavimentos) == 1 + 5          # VT4 (PAX 1) entra no nível auxiliar (K.9a3)
+
+
+def test_pax_vira_nivel_auxiliar(importado):
+    """K.9a3 (D-112): sem o desnível dado, a altura do lance de escada da planta, LT3 com `LANCE 28.0 18.75 8`
+    (piso 28 cm, espelho 18,75 cm, 8 espelhos): 8 × 0,1875 = 1,50 m, com aviso."""
+    e, avisos = importado
+    topo = _pav(e, "Topo")
+    assert [(n.numero, n.desnivel) for n in topo.niveis_auxiliares] == [(1, pytest.approx(1.50))]
+    assert {v.nome: v.nivel_auxiliar for v in topo.vigas}["VT4"] == 1
+    assert any("Topo: desnível do nível auxiliar 1 (PAX 1) pelos degraus dos lances LT3: 8 × 18.75 cm = 1.500 m" in a
+               for a in avisos)
+
+
+def test_pax_sem_lance_usa_meia_altura():
+    """Sem lance de escada na planta: a meia altura da planta de baixo (Base, altura 3,00 → 1,50), com aviso."""
+    sem_lance = "\n".join(x for x in TOPO.splitlines() if not x.strip().startswith("LT3"))
+    plantas = [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(sem_lance, FATOR)),
+               PlantaTQS("Base", "Fundação", 0.0, 3.0, ler_ldf(BASE, FATOR))]
+    e, avisos = edificio_de_ldf("Teste", plantas, 25.0)
+    assert [(n.numero, n.desnivel) for n in _pav(e, "Topo").niveis_auxiliares] == [(1, pytest.approx(1.50))]
+    assert any("Topo: desnível do nível auxiliar 1 (PAX 1) não informado; adotada a meia altura" in a for a in avisos)
+
+
+def test_degraus_do_lance():
+    from estructo.tqs.ldf import ler_ldf as ler
+    lt3 = next(lj for lj in ler(TOPO, FATOR).lajes if lj.nome == "LT3")
+    assert lt3.degraus == (pytest.approx(0.28), pytest.approx(0.1875), 8)
+    assert next(lj for lj in ler(TOPO, FATOR).lajes if lj.nome == "LT1").degraus is None
+
+
+def test_pax_com_desnivel_informado():
+    plantas = [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(TOPO, FATOR), niveis_auxiliares={1: 1.25}),
+               PlantaTQS("Base", "Fundação", 0.0, 3.0, ler_ldf(BASE, FATOR))]
+    e, avisos = edificio_de_ldf("Teste", plantas, 25.0)
+    assert [(n.numero, n.desnivel) for n in _pav(e, "Topo").niveis_auxiliares] == [(1, 1.25)]
+    assert not any("não informado" in a for a in avisos)
 
 
 def _ldf(pilares: str, dims: str, vigas: str = "", vdims: str = "", cargas: str = "") -> str:
@@ -271,7 +308,7 @@ def test_dip_que_cobre_um_pedaco_e_primeiro_trecho_curto():
 
 
 def test_avisos_de_cota_apoio_descartado_e_bloco():
-    """Base 0 + 3 × 1 ≠ 4 (cota do Topo); VA apoia na VP, que é PAX (descartada); seção sobre o bloco 30 × 30
+    """Base 0 + 3 × 1 ≠ 4 (cota do Topo); VA apoia na VP, que é PAX 1 (outro nível desde o K.9a3); seção sobre o bloco 30 × 30
     diferente da do primeiro lance 20 × 20; NAS sem apoio na planta de cima (PN)."""
     base = _ldf("  PB 1 NAS AP9\n  P9 'B' 1 FUNDACAO\n", "  PB R 30.0/30.0 BASE 15.0,15.0 HFUN 50.0\n"
                 "  P9 R 80.0/80.0 BASE 40.0,40.0\n")
@@ -283,7 +320,7 @@ def test_avisos_de_cota_apoio_descartado_e_bloco():
                PlantaTQS("Alto", "Outro", 7.0, 3.0, ler_ldf(alto, FATOR))]
     _, avisos = edificio_de_ldf("T", plantas, 25.0)
     assert any("Base: cota + altura" in a for a in avisos)
-    assert any("VA: apoio na VP, que não foi importada" in a for a in avisos)
+    assert any("VA: apoio na VP, que está em outro nível" in a for a in avisos)
     assert any("PB: seção sobre o bloco" in a for a in avisos)
     assert any("PN: nasce em Topo sem apoio" in a for a in avisos)
 

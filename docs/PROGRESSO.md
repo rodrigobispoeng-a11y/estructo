@@ -6,6 +6,29 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.9a3, importação do PAX e consistência por nível (fecha o K.9a)
+
+- `estructo/tqs/importar_ldf.py`: viga e laje com PAX n > 0 entram no nível auxiliar n (antes eram descartadas, D-98);
+  PAX negativo (lance de escada) segue fora, com aviso, até o K.9b. Desnível do nível: o informado; sem ele, a altura
+  dos lances de escada da planta (um só nível e lances iguais: espelhos × altura do espelho, `LajeLDF.degraus`); sem
+  lance, a meia altura da planta de baixo. As duas últimas são hipóteses, com aviso (D-112). Apoio AV em viga de
+  outro nível: aviso, o apoio fica pela geometria.
+- `tools/importar_ldf.py`: `--pax "Tipo:1=1.40"`.
+- `analitico/vista.py` e a vista analítica: a lista de modelos ganha "Grelha • planta • nível auxiliar n".
+- `modelo/consistencia_planta.py`: vigas de níveis diferentes não se encontram. C-02 (mesmo alinhamento) e C-06 (nó
+  quase coincidente) só comparam vigas do mesmo nível; no C-04 (viga solta) a viga do nível só se apoia em viga do
+  mesmo nível e nos pilares cujo lance contém a cota do nível (mesma regra do pórtico do K.9a2).
+  O lance é procurado pelas ocorrências (repetições do tipo), como no pórtico (revisão de 12/11/2026).
+- Mod-Padrão (privado, fora do repositório): com Fundação, Tipo × 2, Cobertura e Reserv., o PAX 1 do Tipo sai com
+  8 × 17,5 cm = 1,40 m (bate com os nós do pórtico do TQS em 1,40 e 4,20), patamar L9 e VE1 no nível 1, projeto sem
+  erro na validação. As escadas L8001 e L8002 seguem fora (K.9b).
+- Testes: `tests/test_nivel_auxiliar_k9a3.py` (C-02, C-04 e C-06 por nível, apoio da VE1 nos pilares que passam pela
+  cota) e `tests/test_importar_ldf.py` (PAX pelo lance, pela meia altura e informado; leitura dos degraus).
+- Limitação conhecida, de antes do K.9a: o C-04 da planta mais alta não vê os pilares que morrem nela (o lance do
+  Estructo sai da planta para cima); no Mod-Padrão sem a Reserv. a V6 da Cobertura acusa C-04. Não muda com o K.9a3.
+- Pendente: o C-03 (laje sem apoio) ainda não filtra por nível (laje do nível apoiada só em viga do nível 0 passa no
+  C-03 e a grelha do nível acusa depois); captura da lista de modelos com a grelha do nível fica para o próximo lote.
+
 ## 12/11/2026 — U.0 Pilares: análise do que existe e proposta (frente nova)
 - Pedido do Eng. Rodrigo (09h35): solver de pilares pelos métodos clássicos (curvatura e κ aproximados, N-M-1/r,
   método geral), esforços do pórtico, 2ª ordem, efeitos locais e localizados, dimensionamento, detalhamento,
@@ -31,7 +54,7 @@ geral), D-225 (pilar-parede), D-231 (imagem Eberick e pranchas) e D-233 (gráfic
   níveis auxiliares. `analitico/cargas.carregar_grelha` só põe as cargas do nível da grelha (parâmetro do snapshot).
 - Testes: `tests/test_nivel_auxiliar_k9a2.py`, à mão: lances de P1 e P3 partidos em 1,60 (P2 e P4 inteiros), nós da
   VE1 em 1,425, grelha do nível 1 só com a VE1 e PP de 4,90 kN (0,20 × 0,35 × 2,80 × 25).
-- Pendente (K.9a3): escolher a grelha do nível auxiliar na vista analítica e a importação do PAX do LDF.
+- Pendente (K.9a3, feito): escolher a grelha do nível auxiliar na vista analítica e a importação do PAX do LDF.
 
 ## 12/11/2026 — P.3g3 Conferência contínua no editor
 

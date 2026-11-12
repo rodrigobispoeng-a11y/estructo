@@ -1987,6 +1987,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   nível ficam fora do diafragma da planta. A grelha é uma por nível (a do nível 0 deixa de fora os elementos dos
   níveis auxiliares; a de cada nível tem só os dele, na cota do nível), cada uma com as suas cargas. A ligação entre a
   grelha do nível e a da planta vem com a transferência ao pórtico (K.3d), como a das plantas entre si.
+- K.9a3 (hipóteses): o LDF não traz o desnível do PAX. Sem ele informado (`--pax`), a importação usa a altura dos
+  lances de escada da planta, lida dos três números depois de `LANCE` como piso, espelho e número de espelhos (no
+  Mod-Padrão, 8 × 17,5 cm = 1,40 m, igual aos nós do pórtico do TQS), quando a planta tem um só nível e lances
+  iguais; senão, a meia altura da planta de baixo. Sempre com aviso para conferir nos dados do edifício do TQS. Na
+  consistência da planta, vigas de níveis diferentes não se encontram (C-02, C-04, C-06), e a viga do nível se apoia
+  nos pilares cujo lance contém a cota do nível.
 
 ## D-111 — Carga linear na laje (hipóteses adotadas, 12/11/2026, K.4d)
 

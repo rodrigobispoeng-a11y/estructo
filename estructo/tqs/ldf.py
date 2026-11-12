@@ -118,6 +118,20 @@ class LajeLDF:
     def escada(self) -> bool:
         return "LANCE" in self.opcoes or "INC" in self.opcoes
 
+    @property
+    def degraus(self) -> tuple[float, float, int] | None:
+        """Lance de escada: (piso m, espelho m, número de espelhos) dos três números depois de `LANCE` (no Mod-Padrão,
+        `LANCE 25.00 17.50 8`, cm). Leitura por hipótese (K.9a3, D-112): 8 × 17,5 cm = 1,40 m bate com os nós do
+        pórtico do TQS no patamar; None se os números faltam."""
+        if "LANCE" not in self.opcoes:
+            return None
+        k = self.opcoes.index("LANCE")
+        try:
+            piso, espelho, n = self.opcoes[k + 1:k + 4]
+            return float(piso) * CM, float(espelho) * CM, int(n)
+        except ValueError:
+            return None
+
 
 @dataclass(frozen=True)
 class CargaLDF:

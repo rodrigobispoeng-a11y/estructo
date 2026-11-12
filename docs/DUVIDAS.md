@@ -4,12 +4,31 @@ Normas ambíguas, dados faltando e bloqueios. Formato de cada entrada: data, ite
 pergunta, hipótese conservadora adotada (e onde ela está marcada no código), estado (aberta /
 respondida em <data>).
 
-Numeração por frente (12/11/2026): Análise D-90 a D-99, Volumetria D-100 a D-129, Fase J, desenho, editor e lajes
-D-130 a D-159, Fase M (controle por IA via MCP) D-160 a D-179. Por isso os números não são contínuos.
+Numeração por frente (12/11/2026): Análise D-90 a D-99 e, depois, D-180 a D-199; Volumetria D-100 a D-129; Fase J,
+desenho, editor e lajes D-130 a D-159; Fase M (controle por IA via MCP) D-160 a D-179. Por isso os números não são
+contínuos.
 
 Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso à V25 do TQS (P13).
 
 ---
+
+## D-180 — Constante de torção de pilar poligonal com lado inclinado (hipótese adotada, 12/11/2026, K.2e5a)
+
+- Antes: erro K2-SECAO ("sem regra de torção até a integração numérica"). Agora J sai da função de tensão de Prandtl
+  (−∇²φ = 2 na seção, φ = 0 no contorno, J = 2∫φ dA; Timoshenko & Goodier, 3.ª ed., cap. 10) por elementos
+  triangulares lineares na própria seção (triangulação do polígono refinada pelos pontos médios, ao menos 4 mil
+  triângulos, extrapolação de Richardson entre as duas últimas malhas), resolvido por gradientes conjugados em numpy.
+  Não é o solver do G04 nem pede o ADR dele: é propriedade de seção, como a área. Seção marcada com fonte
+  "integracao_numerica" (MODELO-ANALITICO 4.2).
+- Conferido contra o livro: quadrado (k1 = 0,1406), retângulo 2:1 girado (0,229), triângulo equilátero (√3·a⁴/80),
+  com erro abaixo de 0,1 % nesses casos convexos; em polígono côncavo (L, U girados) o canto reentrante baixa a
+  convergência e o erro fica em cerca de 0,2 a 0,3 % (revisor, contra malha de 256 mil triângulos); tolerância
+  declarada nos testes 0,5 %. Polígono com lados cruzados é recusado (SecaoInvalida, K2-SECAO no pórtico).
+- Antecipação consciente: o ROADMAP amarrava a integração numérica ao G04; ela entra antes porque não é solver.
+- O polígono ortogonal (L, U, poligonal com lados nos eixos) continua pela soma dos retângulos, aproximação da
+  especificação. Trocar esses pelo numérico muda o J dos pilares L e U já aprovados: fica para decisão (proposta:
+  trocar no caso comparativo do pórtico com o TQS, que diz qual dos dois o TQS usa).
+- Pilar Perfil (K.2e5b) continua erro: falta o catálogo de perfis (fonte, nomes e dimensões), que não se inventa.
 
 ## D-160 — Onde guardar o registro de ações da IA (aberta, 12/11/2026, M.1)
 - Item: M.1 (ADR-0008, seção 6).

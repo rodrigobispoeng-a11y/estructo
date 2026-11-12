@@ -188,20 +188,159 @@ def retangulos_ortogonais(vertices: list[tuple[float, float]], direcao: str) -> 
     return saida
 
 
-def propriedades_poligono(vertices: list[tuple[float, float]]) -> Propriedades | None:
+def propriedades_poligono(vertices: list[tuple[float, float]]) -> Propriedades:
     """Seção poligonal (pilar poligonal, K.2c), vértices (y, z) em eixos locais. Área, centroide e inércias exatas pelo
     polígono (Green). J pela regra da especificação (MODELO-ANALITICO 4.2): soma dos retângulos, cada um com o
     coeficiente de Saint-Venant da sua relação de lados (`j_retangulo`); o polígono tem de ser ortogonal, decomposto em
-    faixas nas duas direções, e vale o menor dos dois J. Polígono com lado inclinado: None (sem regra até a integração
-    numérica do G04)."""
+    faixas nas duas direções, e vale o menor dos dois J. Polígono com lado inclinado: J por integração numérica
+    (`j_integracao_numerica`, K.2e5a, D-180), não aproximado."""
     if len(vertices) < 3:
         raise SecaoInvalida("polígono com menos de 3 vértices")
     a, yc, zc, iy, iz, iyz = _poligono([tuple(map(float, v)) for v in vertices])
     if a <= 1e-12:
         raise SecaoInvalida("polígono sem área")
     decomposicoes = [retangulos_ortogonais(vertices, d) for d in ("y", "z")]
-    if decomposicoes[0] is None:
-        return None
+    if decomposicoes[0] is None:                 # K.2e5a: lado inclinado, J por integração numérica (D-180)
+        j = j_integracao_numerica(vertices)
+        return Propriedades(a, yc, zc, iy, iz, 0.0 if abs(iyz) <= 1e-12 * (iy + iz) else iyz, j, False)
     j = min(sum(j_retangulo(l1, l2) for l1, l2 in r) for r in decomposicoes)
     unico = len(decomposicoes[0]) == 1
     return Propriedades(a, yc, zc, iy, iz, 0.0 if abs(iyz) <= 1e-12 * (iy + iz) else iyz, j, not unico)
+
+
+# --- K.2e5a: torção de seção poligonal qualquer por integração numérica ------------------------------------------------
+def _triangular(v: list[tuple[float, float]]) -> list[tuple[int, int, int]]:
+    """Triangulação de polígono simples por remoção de orelhas (vértices em sentido anti-horário)."""
+    idx = list(range(len(v)))
+    tri = []
+
+    def cruz(a, b, c):
+        return (v[b][0] - v[a][0]) * (v[c][1] - v[a][1]) - (v[b][1] - v[a][1]) * (v[c][0] - v[a][0])
+
+    def dentro(p, a, b, c):
+        return cruz(a, b, p) >= -1e-15 and cruz(b, c, p) >= -1e-15 and cruz(c, a, p) >= -1e-15
+
+    guarda = 0
+    while len(idx) > 3:
+        n = len(idx)
+        for k in range(n):
+            a, b, c = idx[k - 1], idx[k], idx[(k + 1) % n]
+            if cruz(a, b, c) <= 1e-15:
+                continue                                    # vértice reflexo ou alinhado
+            if any(dentro(p, a, b, c) for p in idx if p not in (a, b, c)):
+                continue
+            tri.append((a, b, c))
+            idx.pop(k)
+            break
+        else:
+            guarda += 1
+            if guarda > 1:
+                raise SecaoInvalida("polígono não simples: triangulação impossível")
+            idx = [i for k, i in enumerate(idx) if abs(cruz(idx[k - 1], i, idx[(k + 1) % len(idx)])) > 1e-15]
+    tri.append(tuple(idx))
+    return tri
+
+
+def _refinar(nos: list[tuple[float, float]], tri: list[tuple[int, int, int]]):
+    """Cada triângulo em quatro, pelos pontos médios dos lados (a malha segue o contorno exato)."""
+    meio: dict[tuple[int, int], int] = {}
+
+    def m(a, b):
+        chave = (a, b) if a < b else (b, a)
+        if chave not in meio:
+            nos.append(((nos[a][0] + nos[b][0]) / 2, (nos[a][1] + nos[b][1]) / 2))
+            meio[chave] = len(nos) - 1
+        return meio[chave]
+
+    novos = []
+    for a, b, c in tri:
+        ab, bc, ca = m(a, b), m(b, c), m(c, a)
+        novos += [(a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca)]
+    return nos, novos
+
+
+def _j_malha(nos, tri) -> float:
+    """J = 2·∫φ dA, com −∇²φ = 2 na seção e φ = 0 no contorno (função de tensão de Prandtl; Timoshenko & Goodier,
+    Theory of Elasticity, 3.ª ed., cap. 10), por elementos triangulares lineares e gradientes conjugados."""
+    import numpy as np
+    xy = np.asarray(nos)
+    t = np.asarray(tri)
+    x, y = xy[t, 0], xy[t, 1]
+    b = np.stack([y[:, 1] - y[:, 2], y[:, 2] - y[:, 0], y[:, 0] - y[:, 1]], axis=1)
+    c = np.stack([x[:, 2] - x[:, 1], x[:, 0] - x[:, 2], x[:, 1] - x[:, 0]], axis=1)
+    area = 0.5 * (b[:, 0] * c[:, 1] - b[:, 1] * c[:, 0])
+    k = (b[:, :, None] * b[:, None, :] + c[:, :, None] * c[:, None, :]) / (4.0 * area[:, None, None])
+    linhas = np.repeat(t, 3, axis=1).ravel()
+    colunas = np.tile(t, (1, 3)).ravel()
+    valores = k.ravel()
+    n = len(nos)
+    f = np.bincount(t.ravel(), weights=np.repeat(2.0 * area / 3.0, 3), minlength=n)
+    arestas: dict[tuple[int, int], int] = {}
+    for a_, b_, c_ in tri:
+        for p, q in ((a_, b_), (b_, c_), (c_, a_)):
+            chave = (p, q) if p < q else (q, p)
+            arestas[chave] = arestas.get(chave, 0) + 1
+    livre = np.ones(n, dtype=bool)
+    for (p, q), cont in arestas.items():
+        if cont == 1:
+            livre[p] = livre[q] = False                     # nó do contorno: φ = 0
+    mascara = livre[linhas] & livre[colunas]
+    linhas, colunas, valores = linhas[mascara], colunas[mascara], valores[mascara]
+    diag = np.bincount(linhas[linhas == colunas], weights=valores[linhas == colunas], minlength=n)
+
+    def mult(u):
+        return np.bincount(linhas, weights=valores * u[colunas], minlength=n)
+
+    phi = np.zeros(n)
+    r = np.where(livre, f, 0.0)
+    m_inv = np.where(livre & (diag > 0), 1.0 / np.where(diag > 0, diag, 1.0), 0.0)
+    z = m_inv * r
+    p = z.copy()
+    rz = r @ z
+    alvo = 1e-24 * max(f @ f, 1e-300)
+    for _ in range(10 * n):
+        if r @ r <= alvo:
+            break
+        ap = mult(p)
+        pap = p @ ap
+        if not pap > 0.0:                                   # matriz não positiva: polígono inválido
+            break
+        alfa = rz / pap
+        phi += alfa * p
+        r -= alfa * ap
+        z = m_inv * r
+        rz_novo = r @ z
+        p = z + (rz_novo / rz) * p
+        rz = rz_novo
+    j = float(f @ phi)
+    if not math.isfinite(j) or r @ r > 1e-12 * max(f @ f, 1e-300) or j <= 0.0:
+        raise SecaoInvalida("torção numérica sem convergência (polígono com lados cruzados?)")
+    return j                                   # f = ∫2·N dA, logo f·φ = 2·∫φ dA
+
+
+def j_integracao_numerica(vertices: list[tuple[float, float]], triangulos: int = 4000) -> float:
+    """Constante de torção de Saint-Venant de um polígono simples qualquer (K.2e5a, MODELO-ANALITICO 4.2, fonte
+    "integracao_numerica"). Malha: triangulação do polígono refinada até ter ao menos `triangulos` triângulos;
+    extrapolação de Richardson entre
+    os dois últimos níveis (o erro de J dos elementos lineares cai com h², Strang & Fix, An Analysis of the Finite
+    Element Method, cap. 3): J ≈ (4·J_fino − J_grosso) / 3. Em polígono côncavo o canto reentrante baixa a convergência
+    (≈ h^(4/3)) e o erro sobe para cerca de 0,3 % (D-180). Polígono com lados cruzados: SecaoInvalida."""
+    v = [tuple(map(float, q)) for q in vertices]
+    if len(v) > 1 and math.dist(v[0], v[-1]) < 1e-12:
+        v = v[:-1]
+    if len(v) < 3:
+        raise SecaoInvalida("polígono com menos de 3 vértices")
+    if _poligono(v)[0] <= 1e-12:
+        raise SecaoInvalida("polígono sem área")
+    soma = sum(v[i][0] * v[(i + 1) % len(v)][1] - v[(i + 1) % len(v)][0] * v[i][1] for i in range(len(v)))
+    if soma < 0:
+        v = v[::-1]
+    escala = max(max(abs(q[0]), abs(q[1])) for q in v)
+    cx, cy = sum(q[0] for q in v) / len(v), sum(q[1] for q in v) / len(v)
+    nos = [((q[0] - cx) / escala, (q[1] - cy) / escala) for q in v]      # adimensional: J escala com L⁴
+    tri = _triangular(nos)
+    while 4 * len(tri) < triangulos or len(tri) < 64:
+        nos, tri = _refinar(nos, tri)
+    grosso = _j_malha(list(nos), tri)
+    nos, tri = _refinar(nos, tri)
+    return (4.0 * _j_malha(nos, tri) - grosso) / 3.0 * escala ** 4

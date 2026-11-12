@@ -297,7 +297,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] K.2e3 Pilar Em L e Em U pelas abas (decisão do Eng. Rodrigo, 11/11/2026 22h25, "abas independentes"): cada aba
   com comprimento e espessura, canto do L; contorno, seção (pelo polígono, J pela soma dos retângulos), título L60/40 e
   U80/50, painel (D-83)
-- [ ] K.2e5 Pilar Perfil (catálogo de perfis) e poligonal com lado inclinado (integração numérica, G04; hoje K2-SECAO)
+- [x] K.2e5a Pilar poligonal com lado inclinado: J por integração numérica (Prandtl, elementos finitos na seção), fonte "integracao_numerica" (D-180)
+- [ ] K.2e5b Pilar Perfil pelo catálogo de perfis (falta o catálogo: fonte, nomes e dimensões; D-180)
 - [x] J.21 Medir no 3D com captura (pedido de 11/11/2026 22h28): snaps de vértice, face e perpendicular, priorizando
   medidas ortogonais; clique em vértice → outro vértice, perpendicular a uma face ou ponto qualquer; clique em face →
   perpendicular à outra face nas três direções ortogonais ou ponto qualquer

@@ -6,6 +6,19 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.2e5a: pilar poligonal com lado inclinado
+
+- `secoes.j_integracao_numerica`: J de polígono simples qualquer pela função de tensão de Prandtl, elementos
+  triangulares lineares (triangulação por orelhas, refino pelos pontos médios, Richardson), gradientes conjugados em
+  numpy (sem dependência nova). `propriedades_poligono` usa o numérico só com lado inclinado; o pórtico marca a seção
+  com fonte "integracao_numerica" e o K2-SECAO deixa de valer para o poligonal.
+- Testes: `tests/test_torcao_numerica.py` (6, oráculos de Timoshenko & Goodier) e
+  `test_pilar_poligonal_com_lado_inclinado` no lugar do teste que esperava o erro (comportamento mudou).
+- DUVIDAS: faixa nova da Análise D-180 a D-199 (pelo coordenador); D-180. Pendente K.2e5b (Perfil, sem catálogo).
+- Antecipação consciente: o ROADMAP ligava a integração numérica ao G04; é propriedade de seção, não solver.
+- Revisor: APROVADO. Da lista dele entraram: recusa de lados cruzados (SecaoInvalida), teste côncavo de
+  invariância, nota do erro em côncavo (~0,3 %) no D-180 e a mensagem do K2-SECAO atualizada.
+
 ## 12/11/2026 — K.3d6a: comprimento máximo das barras da grelha
 
 - Critério `grelha_barra_maxima` (1 m, CRITGRE; 0 desliga). Barra de viga ou de laje mais longa que o máximo vira

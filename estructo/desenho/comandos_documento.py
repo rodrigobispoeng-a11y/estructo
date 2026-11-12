@@ -169,7 +169,13 @@ def _reflexao(a, b):
 
 def _transformar(obj: dd.ObjetoDesenho, primitiva, anotacao, ponto=None) -> None:
     """Aplica a transformação ao conteúdo do objeto. O ferro (P.3d1) anda ponto a ponto por `ponto(q) → q` (eixo e
-    pontas da faixa) e é recusado se deixar de ser uma barra válida."""
+    pontas da faixa) e é recusado se deixar de ser uma barra válida. A tabela de ferros (P.3g2) leva só a origem: girar,
+    espelhar ou escalar mudam onde ela fica, e ela continua de pé e no tamanho do texto."""
+    if obj.tabela is not None:
+        if ponto is None:
+            raise ComandoRecusado("esta ação não vale para a tabela de ferros")
+        obj.tabela.origem = tuple(_limpo(c) for c in ponto(obj.tabela.origem))
+        return
     if obj.ferro is not None:
         if ponto is None:
             raise ComandoRecusado("esta ação não vale para ferros")
@@ -228,7 +234,7 @@ def copiar(doc: dd.DocumentoDesenho, ids: Iterable[str], dx: float, dy: float,
         _sem_ancoras(obj)
         novo = copy.deepcopy(obj)
         novo.id = dd._novo_id()
-        if novo.ferro is not None:
+        if novo.ferro is not None or novo.tabela is not None:
             _transformar(novo, None, None, lambda q: (q[0] + float(dx), q[1] + float(dy)))
         elif novo.anotacao is not None:
             novo.anotacao.id = dd._novo_id()
@@ -320,6 +326,15 @@ def mover_vertice(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto) -> D
     """Grip de vértice: o ponto `indice` do objeto vai para `ponto`. No círculo e no arco o único ponto é o centro."""
     (_, obj), = _escolhidos(doc, [ident])
     _sem_ancoras(obj)
+    if obj.tabela is not None:                 # P.3g2: um grip só, a origem
+        if indice != 0 or isinstance(indice, bool):
+            raise ComandoRecusado(f"o objeto não tem o vértice {indice}")
+        depois = copy.deepcopy(obj)
+        depois.tabela.origem = (float(ponto[0]), float(ponto[1]))
+        if depois == obj:
+            return DiferencaDocumento("Mover vértice", doc.id)
+        return DiferencaDocumento("Mover vértice", doc.id,
+                                  alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),))
     if obj.ferro is not None:                  # P.3d4: grips do ferro (gancho inteiro, pontas da faixa)
         from estructo.desenho import ferro_desenho as fdz
         if not (isinstance(indice, int) and not isinstance(indice, bool)

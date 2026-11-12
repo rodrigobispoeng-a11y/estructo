@@ -67,13 +67,14 @@ class NivelDesenho:
 
 @dataclass
 class ObjetoDesenho:
-    """Um objeto do desenho: `primitiva` (dt.Primitiva), `anotacao` (elementos.DesenhoPlanta) ou `ferro`
-    (ferro_desenho.Ferro), um só."""
+    """Um objeto do desenho: `primitiva` (dt.Primitiva), `anotacao` (elementos.DesenhoPlanta), `ferro`
+    (ferro_desenho.Ferro) ou `tabela` (relacao_ferros.TabelaFerros, P.3g2), um só."""
     nivel: int = NIVEL_PADRAO
     primitiva: Any = None
     anotacao: Any = None
     id: str = field(default_factory=_novo_id)
     ferro: Any = None
+    tabela: Any = None             # relacao_ferros.TabelaFerros (P.3g2)
 
 
 def geometria(o: ObjetoDesenho):
@@ -154,8 +155,12 @@ def validar(doc: DocumentoDesenho, objetos=None) -> list[str]:
     for o in conferir:
         if o.nivel not in validos:
             erros.append(f"objeto {o.id}: nível {o.nivel} não existe")
-        if sum(x is not None for x in (o.primitiva, o.anotacao, o.ferro)) != 1:
-            erros.append(f"objeto {o.id}: uma primitiva, uma anotação ou um ferro, um só (não as duas nem nenhuma)")
+        if sum(x is not None for x in (o.primitiva, o.anotacao, o.ferro, o.tabela)) != 1:
+            erros.append(f"objeto {o.id}: uma primitiva, uma anotação, um ferro ou uma tabela, um só "
+                         "(não as duas nem nenhuma)")
+        elif o.tabela is not None:
+            from estructo.desenho.relacao_ferros import validar_tabela
+            erros.extend(f"objeto {o.id}: {m}" for m in validar_tabela(o.tabela))
         elif o.ferro is not None:
             from estructo.desenho.ferro_desenho import validar_ferro
             erros.extend(f"objeto {o.id}: {m}" for m in validar_ferro(o.ferro))
@@ -221,6 +226,12 @@ def de_dict(dados: dict[str, Any]) -> DocumentoDesenho:
                 obj.ferro = ferro_de_dict(obj.ferro, f"objetos[{k}].ferro")
             except (ValueError, TypeError) as erro:
                 raise DocumentoInvalido(str(erro)) from erro
+        if obj.tabela is not None:
+            from estructo.desenho.relacao_ferros import tabela_de_dict
+            try:
+                obj.tabela = tabela_de_dict(obj.tabela, f"objetos[{k}].tabela")
+            except (ValueError, TypeError) as erro:
+                raise DocumentoInvalido(str(erro)) from erro
         objetos.append(obj)
     doc = _construir(DocumentoDesenho, dados, "documento")
     doc.niveis, doc.objetos = niveis, objetos
@@ -245,7 +256,8 @@ def de_detalhe(detalhe: dt.DetalheTipico) -> DocumentoDesenho:
 
 
 def para_detalhe(doc: DocumentoDesenho, categoria: str, descricao: str = "") -> dt.DetalheTipico:
-    """De volta para a biblioteca (primitivas, anotações e ferros na ordem do documento). Só o detalhe típico."""
+    """De volta para a biblioteca (primitivas, anotações e ferros na ordem do documento). Só o detalhe típico. A tabela
+    de ferros e o resumo de aço (P.3g2) são da folha e não vão para a biblioteca (D-147)."""
     if doc.tipo != "detalhe_tipico":
         raise DocumentoInvalido(f"{TIPOS_DOCUMENTO.get(doc.tipo, (None, doc.tipo))[1]} não vai para a biblioteca")
     detalhe = dt.DetalheTipico(nome=doc.nome, categoria=categoria, escala=doc.escala, descricao=descricao,
@@ -270,6 +282,9 @@ def caixa_objeto(o: ObjetoDesenho) -> tuple[float, float, float, float] | None:
     """Caixa (xmin, ymin, xmax, ymax) em m de um objeto: pontos das primitivas e anotações; círculo inteiro; arco pelos
     pontos do arco de verdade (extremos e os quadrantes que a varredura cruza)."""
     xs, ys = [], []
+    if o.tabela is not None:               # P.3g2: o tamanho depende dos ferros; a caixa é o ponto de inserção
+        x, y = o.tabela.origem
+        return (x, y, x, y)
     if o.ferro is not None:
         from estructo.desenho.ferro_desenho import caixa as caixa_ferro
         return caixa_ferro(o.ferro)

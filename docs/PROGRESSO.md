@@ -6,6 +6,50 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.3g3 Conferência contínua no editor
+
+- `estructo_ui/janelas/editor_detalhe.py`: lista "Conferência" ao lado do desenho com os avisos de
+  `relacao_ferros.conferir` (P.3g1), refeita a cada mudança do documento (também no desfazer); clicar num aviso
+  seleciona os objetos apontados; o título mostra quantos avisos há.
+- Teste: `test_conferencia_continua_lista_e_seleciona` (dois ferros iguais com marcas seguidas dão MESMA-FORMA; o
+  desfazer apaga o aviso). Captura: `docs/capturas/P3g3-conferencia-ferros.png`.
+- Fecha o P.3g. Pendências para a lista: marca visual na linha da tabela com MARCA-DIVERGENTE; medir a edição com 500
+  ferros e uma tabela; textos do ferro no detalhe inserido na planta e âncora centro-baixo no DXF (P.5); posição da
+  chamada editável.
+
+## 12/11/2026 — P.3g2 Tabela de ferros e resumo de aço no documento
+
+- `relacao_ferros.TabelaFerros` (tipo ferros ou resumo, origem = canto de cima à esquerda, elemento, perdas),
+  `validar_tabela`, `tabela_de_dict`, `desenho_do_objeto` e `caixa_do_objeto`: o objeto só guarda onde fica; o conteúdo
+  sai dos ferros do documento a cada desenho, então a tabela acompanha qualquer mudança (editar, desfazer, apagar).
+- `documento.py`: campo `ObjetoDesenho.tabela` (um só entre primitiva, anotação, ferro e tabela), gravação e leitura,
+  caixa no ponto de inserção; `para_detalhe` deixa as tabelas de fora (D-147).
+- `comandos_documento.py`: mover, copiar, rodar, espelhar, escalar e estender levam só a origem (a tabela fica de pé e
+  no tamanho do texto); grip único na origem.
+- Ferramentas "Tabela de ferros" e "Resumo de aço" (um clique), botões na linha Ferros do editor; a vista desenha a
+  tabela com os textos em Romans e a refaz em toda edição; Enquadrar inclui o tamanho de agora da tabela; snap no ponto
+  de inserção. Colunas alargadas para caber o cabeçalho.
+- Revisão aprovada na 1ª rodada. Da lista: a vista só refaz as tabelas quando a edição toca um ferro; o snap da tabela
+  é só o ponto de inserção (a caixa no índice é a origem); falta medir o tempo por edição com 500 ferros e uma tabela.
+- Testes: `tests/test_tabela_no_documento.py` (14), mais vista e editor. Captura: `docs/capturas/P3g2-tabela-de-ferros.png`.
+- Próximo: P.3g3 (conferência contínua no editor).
+
+## 12/11/2026 — P.3g1 Tabela, resumo e conferência pelos ferros do documento
+
+- `estructo/desenho/relacao_ferros.py`: `posicoes(doc, elemento)` (uma `ferros.Posicao` por marca, quantidade somada,
+  faixa pela `distribuicao`, comprimento pelas externas em cm, D-139), `tabela`, `resumo` (módulo `ferros` da F.3, perdas
+  de 7,5 % da D-06), `conferir` (MARCA-DIVERGENTE, MESMA-FORMA, ESTRIBO-SEM-GANCHOS, BARRA, INVALIDO, cada aviso com os
+  objetos; ESPACAMENTO-DIVERGENTE), `desenho_tabela` e `desenho_resumo` (grade e textos em Romans, cabeçalho 2,5 mm e corpo 2,0 mm do catálogo
+  de armação, âncora centro-baixo como os textos do ferro).
+- Nada é guardado: tudo sai dos ferros a cada pedido, então a tabela acompanha o desenho (a ligação no documento é a
+  P.3g2). D-146 (marca com ferros diferentes) aberta com hipótese conservadora.
+- Revisão: reprovado na 1ª rodada (marca com bitolas diferentes pesava tudo na bitola do ferro mais comprido e
+  subestimava o resumo: 37 kg contra 58 kg). Corrigido: resumo ferro a ferro, linha da tabela pelo ferro de maior
+  massa; espaçamento nominal da faixa; aviso de espaçamentos diferentes.
+- Teste: `tests/test_relacao_ferros.py` (13), oráculos à mão (faixa de 10 estribos, 122 cm pelas externas, massa
+  linear da NBR 7480, totais do resumo com perdas).
+- Próximo: P.3g2.
+
 ## 12/11/2026 — Q.0 Blocos sobre estacas: análise do que existe e proposta (frente nova)
 - Pedido do Eng. Rodrigo (08h26): solver de blocos de coroamento rígidos e flexíveis, vários pilares de qualquer forma,
   vários métodos comparados, bielas e tirantes, visualizador 2D e 3D e DXF fiel ao escritório.

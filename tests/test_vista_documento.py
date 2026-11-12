@@ -379,3 +379,27 @@ def test_grips_do_ferro_incluem_a_faixa(qtbot):
     v.selecionar(["E"])
     assert v.vertices_do_grip()[1][-2:] == [(1.0, 0.0), (1.0, 1.44)]
     assert len(v.grips_vertice) == 6
+
+
+def test_tabela_de_ferros_acompanha_o_ferro(qtbot):
+    # P.3g2: a tabela é desenhada com os ferros de agora; editar o ferro refaz a tabela sem tocar nela
+    from PySide6.QtWidgets import QGraphicsSimpleTextItem
+    from estructo.desenho.ferro_desenho import Ferro
+    from estructo.desenho.relacao_ferros import CABECALHO_TABELA, TabelaFerros
+    f = Ferro(pontos=[(0.0, 0.0), (2.0, 0.0)], bitola=10.0, marca=1, quantidade=3, tipo="reto")
+    doc = dd.DocumentoDesenho(escala=50, objetos=[dd.ObjetoDesenho(ferro=f, id="F"),
+                                                  dd.ObjetoDesenho(tabela=TabelaFerros(origem=(3.0, 2.0)), id="T")])
+    v = dv.VistaDocumento(doc)
+    qtbot.addWidget(v)
+
+    def corpo():
+        filhos = [c for c in v.itens["T"].childItems() if isinstance(c, QGraphicsSimpleTextItem)]
+        return [c.text() for c in filhos][len(CABECALHO_TABELA):]
+    assert corpo() == ["50A", "1", "10", "3", "200", "600"]
+    v.comando_documento(cd.editar_ferro, "F", quantidade=5)
+    assert corpo() == ["50A", "1", "10", "5", "200", "1000"]
+    v.desfazer()
+    assert corpo() == ["50A", "1", "10", "3", "200", "600"]
+    v.selecionar(["T"])
+    assert v.vertices_do_grip() == ("T", [(3.0, 2.0)])
+    assert (3.0, 2.0) in [tuple(p) for p in dv.referencias_do_documento(doc).insercoes]

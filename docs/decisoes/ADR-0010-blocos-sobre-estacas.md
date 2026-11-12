@@ -1,6 +1,10 @@
 # ADR-0010 — Motor de blocos sobre estacas (reações, bielas e tirantes, elementos finitos próprios)
-Estado: Proposto | Data: 12/11/2026 | Gate: G10B (Fase Q). PLANEJAMENTO 11.7; proposta completa em
+Estado: Aprovado (Eng. Rodrigo, 12/11/2026 09h03: "aceito o ADR") | Data: 12/11/2026 | Gate: G10B (Fase Q). PLANEJAMENTO 11.7; proposta completa em
 `docs/blocos/PROPOSTA-BLOCOS.md`.
+
+Nota de implementação (12/11/2026, Q.5c): a treliça B3 é resolvida pelo método das forças em `bielas.py` (barras
+articuladas, 3 GL por nó, energia complementar mínima no espaço nulo do equilíbrio) e não pelo kernel do ADR-0009, que
+tem 6 GL por nó e pediria travar as rotações. As barras são as mesmas, e o resultado também. O R3 continua no kernel.
 
 ## Problema
 O Eng. Rodrigo pediu (12/11/2026) um solver de blocos de coroamento rígidos e flexíveis, com vários pilares de

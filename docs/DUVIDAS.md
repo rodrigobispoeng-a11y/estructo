@@ -397,8 +397,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   (a maior do caso mede 0,6 m vezes o tamanho dos símbolos). Sem valores numéricos nas setas até o K.7.
 - Esforços, diagramas, escala de cores por direção (Fx, Fy, Fz, Mx, My, Mz), isocurvas e discretização ficam no K.5b,
   depois do solver (G04): nenhuma tela mostra esforço sem cálculo validado.
-- Estado: aberta. Proposta no ADR-0009 (seção D, 12/11/2026): v_ref sempre como referência do z local; o gerador do
-  pilar passa a gravar (−sen a, cos a, 0). Aguarda o Eng. Rodrigo.
+- Estado: **decidida** em 12/11/2026 11h42 (ADR-0009 aprovado, seção D): v_ref sempre como referência do z local; o
+  gerador do pilar e do elo vertical passa a gravar (−sen a, cos a, 0) no S.2. A conferência com a convenção do TQS
+  fica para a primeira comparação.
 
 ## D-91 — Malha da laje sobre a face do pilar e tocos G12 (hipóteses adotadas, 12/11/2026, K.3d1)
 

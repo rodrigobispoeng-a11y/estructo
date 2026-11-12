@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — S.1 aceito: ADR-0009 aprovado
+
+- O Eng. Rodrigo aprovou o ADR-0009 "como proposto" em 12/11/2026 11h42 (cartão de decisão), com a regra do v_ref
+  (D-92 decidida). scipy 1.18.1 (BSD) entra no `requirements.txt` e no LICENCAS.md. D-181 (cortante) segue aberta.
+- Próximo: S.2 (kernel de produção). A troca do v_ref no gerador do pilar (`portico.py`) espera a liberação do
+  coordenador (K.9a/K.9b mexem no arquivo).
+
 ## 12/11/2026 — S.1: ADR-0009 backend do solver (proposto)
 
 - `docs/decisoes/ADR-0009-solver.md`: elemento, montagem, liberações, offsets e molas em código próprio; scipy (BSD)

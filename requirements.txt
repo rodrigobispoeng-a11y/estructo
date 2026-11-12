@@ -7,3 +7,5 @@ vtk==9.5.2
 pyclipper==1.3.0.post6
 # Detalhes típicos importados de DXF (J.20b); MIT
 ezdxf==1.4.5
+# Solver linear de barras espaciais (ADR-0009, aprovado em 12/11/2026); BSD-3
+scipy==1.18.1

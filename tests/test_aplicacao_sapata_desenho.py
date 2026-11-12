@@ -410,3 +410,27 @@ def test_formato_da_tabela_validado_e_gravado():
     assert any("formato da tabela" in e for e in dd.validar(doc))
     with pytest.raises(ValueError):
         dd.de_dict(dd.para_dict(doc))
+
+
+def test_pilar_cinza_magro_em_linhas_e_ferro_azul_na_impressao():
+    # pedidos do Eng. Rodrigo (12/11/2026), conferidos no DXF de referência do SapataCalc
+    doc = sd.documento(sp.detalhar(_ref_s1()))
+    hach = [o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Hachura"]
+    pilar = [a for a in hach if a.cor == "#808080"]
+    assert len(pilar) == 1 and pilar[0].padrao_hachura == "Sólida"
+    assert not [o for o in doc.objetos if o.nivel == sd.N_MAGRO and o.anotacao is not None]   # sem hachura de tela
+    # magro: no DXF, 84 linhas a 45° na camada SAP-MAGRO (34 no corte A-A, 2,00 m; 50 no B-B, 3,00 m), a cada 6 cm
+    # em 1:50 (1,2 mm de papel); a primeira do A-A vai de (-99, -427,5) a (-94, -422,5) cm, 5 cm de lastro
+    linhas = [o.primitiva.pontos for o in doc.objetos
+              if o.nivel == sd.N_MAGRO and o.primitiva is not None and o.primitiva.tipo == "Linha"]
+    assert len(linhas) == 84
+    for (xa, ya), (xb, yb) in linhas:
+        # a 45° (o B-B é girado 90° na folha) e no máximo a altura do lastro em cada direção
+        assert abs(xb - xa) == pytest.approx(abs(yb - ya)) and 0 < abs(yb - ya) <= 0.05 + 1e-9
+    # impressão: as camadas das barras saem em azul (SAP-ARMADURA, cor 5 no DXF de referência)
+    from estructo.desenho import esquema_plotagem as ep
+    e = ep.padrao()
+    for n in (sd.N_BARRA, sd.N_BARRA_SUP, sd.N_FERRO):
+        assert e.conversao[n].cor == "#0000FF"
+    # S8 de referência (12/11/2026): barras cortadas, faixa e textos dos ferros em preto
+    assert e.conversao[sd.N_BARRA_CORTE].cor == e.conversao[sd.N_COTA].cor == "#000000"

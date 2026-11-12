@@ -171,6 +171,8 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
                 novas.append(dim.dimension)
             elif a.tipo == "Hachura" and len(a.pontos) >= 3:
                 h = msp.add_hatch(color=256, dxfattribs=atrib)
+                if a.cor:                        # cor própria da hachura (#RRGGBB); vazia = a da camada
+                    h.rgb = tuple(int(a.cor[i:i + 2], 16) for i in (1, 3, 5))
                 h.paths.add_polyline_path([pt(q) for q in a.pontos], is_closed=True)
                 novas.append(h)
             else:

@@ -49,8 +49,7 @@ def _ret(f, nivel, x0, y0, x1, y1, hachura=False):
     pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
     f.prim(nivel, "Polilinha", pts, fechada=True)
     if hachura:
-        f.objetos.append(dd.ObjetoDesenho(nivel=nivel, anotacao=DesenhoPlanta(
-            tipo="Hachura", pontos=pts, padrao_hachura="Diagonal")))
+        sd.hachura_pilar(f, pts)
 
 
 def _cota(f, p1, p2, lado, afastamento, texto):
@@ -72,7 +71,7 @@ def _chamada(f, ponto, alvo, texto):
     dx = 1.0 if alvo[0] >= ponto[0] else -1.0
     f.prim(N_COTA, "Círculo", [ponto], raio=0.15 * t)
     f.prim(N_COTA, "Polilinha", [ponto, alvo, (alvo[0] + dx * w, alvo[1])])
-    f.texto(N_FERRO, texto, (alvo[0] + dx * w / 2, alvo[1] + 0.3 * t + TEXTO_MM * f.mm / 2))
+    f.texto(N_COTA, texto, (alvo[0] + dx * w / 2, alvo[1] + 0.3 * t + TEXTO_MM * f.mm / 2))
 
 
 def _toco(f, u0, u1, base, altura, nome):
@@ -88,7 +87,8 @@ def _toco(f, u0, u1, base, altura, nome):
 
 def _magro(f, u0, u1, e):
     if e > 1e-9:
-        _ret(f, N_MAGRO, u0, -e, u1, 0.0, hachura=True)
+        _ret(f, N_MAGRO, u0, -e, u1, 0.0)
+        sd.hachura_magro(f, u0, -e, u1, 0.0)
 
 
 def _marca_corte(f, x, y0, y1, letra):
@@ -133,15 +133,15 @@ def _croqui_barra(f, p: av.PosicaoAlavanca, aco, faixa=None):
     if len(p.segmentos) == 1:
         R = p.segmentos[0] / 100
         _ferro(f, p, aco, [(0.0, 0.0), (R, 0.0)], faixa, tipo="reto")
-        f.texto(N_FERRO, str(p.segmentos[0]), (R / 2, -1.0 * t))
+        f.texto(N_COTA, str(p.segmentos[0]), (R / 2, -1.0 * t))
         return
     a, w, b = p.segmentos
     A, R, B = a / 100, w / 100, b / 100
     s = -1.0 if p.tipo == "topo" else 1.0
     _ferro(f, p, aco, [(r, s * A), (r, s * r), (R - r, s * r), (R - r, s * B)], faixa)
-    f.texto(N_FERRO, str(w), (R / 2, s * 1.2 * t))
-    f.texto(N_FERRO, str(a), (-0.9 * t, s * A / 2))
-    f.texto(N_FERRO, str(b), (R + 0.9 * t, s * B / 2))
+    f.texto(N_COTA, str(w), (R / 2, s * 1.2 * t))
+    f.texto(N_COTA, str(a), (-0.9 * t, s * A / 2))
+    f.texto(N_COTA, str(b), (R + 0.9 * t, s * B / 2))
 
 
 def _croqui_estribo(f, p: av.PosicaoAlavanca, aco):
@@ -152,8 +152,8 @@ def _croqui_estribo(f, p: av.PosicaoAlavanca, aco):
         b, h = p.segmentos
         barra = tf.estribo_retangular(b / 100, h / 100, p.phi, aco, 135)
         pontos, kw = list(barra.pontos), dict(fechada=barra.fechada, tipo="estribo")
-        f.texto(N_FERRO, str(h), (-1.0 * t - _largura(f, str(h)) / 2, h / 200))
-        f.texto(N_FERRO, str(b), (b / 200, h / 100 + 1.2 * t))
+        f.texto(N_COTA, str(h), (-1.0 * t - _largura(f, str(h)) / 2, h / 200))
+        f.texto(N_COTA, str(b), (b / 200, h / 100 + 1.2 * t))
         y_gancho = -2.6 * t
         xc = b / 200
     else:
@@ -161,12 +161,12 @@ def _croqui_estribo(f, p: av.PosicaoAlavanca, aco):
         barra = tf.grampo(h / 100, p.phi, aco, 135)
         pontos = [(-y, x) for x, y in barra.pontos]          # em pé, ganchos para a esquerda
         kw = dict(tipo="grampo")
-        f.texto(N_FERRO, str(h), (1.0 * t + _largura(f, str(h)) / 2, h / 200))
+        f.texto(N_COTA, str(h), (1.0 * t + _largura(f, str(h)) / 2, h / 200))
         y_gancho, xc = -2.6 * t, 0.0
     f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
         pontos=pontos, bitola=p.phi, aco=aco, uso="estribo", pino=barra.pino, marca=int(p.nome[1:]),
         quantidade=p.quantidade, ganchos_no_eixo=True, pontas_gancho=[1, 1], **kw)))
-    f.texto(N_FERRO, f"ganchos 135° de {p.gancho} cm", (xc, y_gancho))
+    f.texto(N_COTA, f"ganchos 135° de {p.gancho} cm", (xc, y_gancho))
 
 
 # ---------------------------------------------------------------- níveis das barras na viga
@@ -386,9 +386,9 @@ def _corte_longitudinal(f, d, d2, por_tipo, nv, magro) -> dict:
     for tipo, z, dz in (("topo", (nv["topo"] or [(0, 0)])[0][0], -1.0), ("fundo", (nv["fundo"] or [(0, 0)])[0][0], 1.0),
                         ("pele", nv["pele"][len(nv["pele"]) // 2] if nv["pele"] else 0.0, 1.0)):
         if tipo in por_tipo and (nv.get(tipo) if tipo != "pele" else nv["pele"]):
-            f.texto(N_FERRO, por_tipo[tipo].nome, (meios[k], z + dz * 0.9 * t))
+            f.texto(N_COTA, por_tipo[tipo].nome, (meios[k], z + dz * 0.9 * t))
     if pc and nv["costura"]:
-        f.texto(N_FERRO, pc.nome, ((d.f + d.p1.bx + d.B1) / 2, nv["costura"][0] + 0.9 * t))
+        f.texto(N_COTA, pc.nome, ((d.f + d.p1.bx + d.B1) / 2, nv["costura"][0] + 0.9 * t))
     xa = meios[max(k - 1, 0)] if len(meios) > 1 else meios[0]
     _marca_corte(f, xa, -magro, hv, "A")
     _marca_corte(f, d.x_p1, -magro, hv + toco + 0.8 * t, "B")

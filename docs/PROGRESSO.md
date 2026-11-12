@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — Q.6b: armadura de pele (laterais e topo) por Araújo (2012)
+
+- Pedido do Eng. Rodrigo em 12/11/2026: "armadura lateral siga o artigo do José Milton de Araújo" (PDF enviado na
+  thread, fica fora do repositório).
+- `estructo/fundacoes/blocos/pele.py`: procedimento da seção 7 do artigo (largura e espessura equivalentes, ΔT e ΔTcr,
+  malha de 2 cm²/m sem risco; com risco, As,min = ho·fctm(tr)/fyd e As de abertura de fissuras pelo CEB/90, adotando o
+  maior). `complementares.calcular` devolve `pele` para todo bloco; consumo de cimento 400 kg/m³ e wk 0,2 mm como
+  hipóteses (D-241).
+- Testes: `tests/test_blocos_pele.py` (contas à mão dos exemplos 1 e 2, com os valores arredondados do artigo como
+  conferência) e o caso no `test_blocos_complementares.py`.
+- Pendências: consumo de cimento e wk nos critérios do edifício; mostrar no visualizador (Q.8b) e detalhar no DXF (Q.9).
+
 ## 12/11/2026 — D-240 respondida
 
 - VALIDADO por Eng. Rodrigo em 12/11/2026: "d-240: mantenha a atual". O nó da estaca com dois ou mais tirantes segue

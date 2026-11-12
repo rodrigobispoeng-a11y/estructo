@@ -161,7 +161,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   hipótese deixa de ser conservadora); (4) Ac1 é o pilar ampliado em torno do próprio centroide até tocar o contorno do
   bloco (homotética, Ac1/Ac0 = k²); retângulo em qualquer orientação com lados em proporção maior que 2, pilar fora do
   bloco e bloco não convexo ficam sem aumento; (5) a sobreposição das Ac1 de pilares vizinhos não é considerada.
-- Estado: aberta.
+- Resposta parcial do Eng. Rodrigo em 12/11/2026 ("armadura lateral siga o artigo do José Milton de Araújo"):
+  item (2) segue ARAÚJO, J. M. Armaduras de pele para blocos de concreto armado. Engenharia Estudo e Pesquisa, v. 12,
+  n. 2, p. 28-38, 2012 (seção 7), aplicado às faces laterais e ao topo de todo bloco (`pele.py`). Hipóteses do
+  procedimento: consumo de cimento padrão 400 kg/m³ (limite superior da faixa do artigo, maior ΔT) e wk = 0,2 mm, até
+  virem dos critérios do edifício; φ 10 mm. O exemplo 2 do artigo escreve c = 10 cm mas calcula com 5,0 cm; o código
+  usa o cobrimento do bloco.
+- Estado: aberta nos itens (1), (3), (4) e (5).
 
 ## D-236 — Altura H do θ1 nas imperfeições locais (aberta, 12/11/2026, U.7b)
 

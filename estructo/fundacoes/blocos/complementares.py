@@ -13,7 +13,10 @@
   proporção maior que 2, pilar fora do bloco e bloco não convexo ficam sem o aumento (√ = 1); a sobreposição das Ac1 de
   pilares vizinhos não é considerada.
 - Lateral e superior (22.7.4.1.5): obrigatórias com duas ou mais estacas numa única linha (estacas colineares).
-  A quantidade não é fixada pela norma (D-241).
+  A quantidade não é fixada pela norma; por decisão do Eng. Rodrigo (D-241) segue Araújo (2012), em `pele.py`, que
+  vale para as faces laterais e o topo de todo bloco (fissuração térmica de hidratação). Consumo de cimento padrão de
+  400 kg/m³ (limite superior da faixa do artigo, maior ΔT) e wk = 0,2 mm, hipóteses conservadoras até virem dos
+  critérios do edifício.
 """
 from __future__ import annotations
 
@@ -24,12 +27,16 @@ import numpy as np
 
 from estructo.fundacoes.blocos.bielas import GAMA_C, GAMA_S, ResultadoBT, _sigma_linear
 from estructo.fundacoes.blocos.contrato import Bloco, Carregamento, area_centroide
+from estructo.fundacoes.blocos import pele as pl
 from estructo.fundacoes.blocos.nos import distancia_ate_face
 from estructo.geometria.poligonos import FORA, ponto_no_poligono
 
 FRACAO_DISTRIBUICAO = 0.20          # 22.7.4.1.2
 LIMITE_DISTRIBUICAO = 0.25          # 22.7.4.1.3
 ESPACAMENTO_SOBRE_H = 3.0           # 22.7.4.1.3
+CONSUMO_CIMENTO = 400.0             # kg/m³, hipótese conservadora (D-241)
+WK_PELE = 0.2                       # mm, hipótese conservadora (D-241)
+PHI_PELE = 10.0                     # mm
 
 
 @dataclass(frozen=True)
@@ -52,6 +59,7 @@ class Complementares:
     suspensao_exigida: bool
     lateral_superior_exigida: bool
     contato: tuple[ContatoPilar, ...]
+    pele: pl.ArmaduraPele            # armadura das faces laterais e do topo, por metro de face (Araújo, 2012)
     avisos: tuple[str, ...]
 
 
@@ -156,7 +164,8 @@ def contato(bloco: Bloco, carga: Carregamento) -> tuple[ContatoPilar, ...]:
 
 
 def calcular(res: ResultadoBT, bloco: Bloco, fracao_distribuicao: float = FRACAO_DISTRIBUICAO,
-             carga: Carregamento | None = None) -> Complementares:
+             carga: Carregamento | None = None, consumo_cimento: float = CONSUMO_CIMENTO,
+             phi_pele: float = PHI_PELE, wk_pele: float = WK_PELE) -> Complementares:
     if fracao_distribuicao < FRACAO_DISTRIBUICAO:
         raise ValueError("a armadura de distribuição é de no mínimo 20 % das trações (22.7.4.1.2)")
     m = res.modelo
@@ -181,12 +190,15 @@ def calcular(res: ResultadoBT, bloco: Bloco, fracao_distribuicao: float = FRACAO
                                      if fracao_distribuicao > LIMITE_DISTRIBUICAO else []))
                       + "; a parcela de carga não é fixada pela norma (D-241)")
     if linha:
-        avisos.append("estacas numa única linha: armaduras laterais e superior obrigatórias (22.7.4.1.5); quantidade "
-                      "a definir (D-241)")
+        avisos.append("estacas numa única linha: armaduras laterais e superior obrigatórias (22.7.4.1.5), com a "
+                      "armadura de pele de Araújo (2012) como quantidade (D-241)")
+    pel = pl.calcular(area_centroide(bloco.contorno)[0], bloco.altura, bloco.fck, consumo_cimento, fyd, phi_pele,
+                      bloco.cobrimento, wk_pele)
+    avisos.extend(pel.avisos)
     cont = contato(bloco, carga) if carga is not None else ()
     for c in cont:
         avisos.extend(c.avisos)
         if c.taxa > 1.0 + 1e-9:
             avisos.append(f"pilar {c.pilar}: pressão de contato {c.sigma_max:.0f} kPa > {c.limite:.0f} kPa (21.2.1)")
     return Complementares(tx, ty, fracao_distribuicao * tx / fyd, fracao_distribuicao * ty / fyd, esp, susp, linha,
-                          cont, tuple(avisos))
+                          cont, pel, tuple(avisos))

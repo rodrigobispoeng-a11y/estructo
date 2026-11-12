@@ -101,3 +101,17 @@ def test_contato_casos_sem_aumento():
     assert c.sigma_max == pytest.approx(31250) and any("parcialmente tracionada" in a for a in c.avisos)
     assert not ac.convexo(em_l) and ac.convexo(contorno)
     assert ac.lados_retangulo([(0, 0), (1, 1), (0, 2), (-1, 1)]) == pytest.approx((2 ** 0.5, 2 ** 0.5))
+
+
+def test_pele_no_bloco():
+    """Bloco 2,5 × 2,5 × 1,1 com os padrões (Mc 400, φ 10, wk 0,2, c 0,05): L = √(4·6,25/π) = 2,82095;
+    He = 2,82095·1,1/(1,365·2,82095 + 0,73·1,1) = 3,10305/4,65360 = 0,666806; ΔT = 40,76·0,666806 −
+    5,76·0,444630 = 27,1790 − 2,56107 = 24,618 °C > ΔTcr = 18,666 → risco; o valor por face vem de `pele.calcular`
+    (testado à parte em test_blocos_pele.py)."""
+    a = 0.75
+    est = tuple(Estaca(f"E{i}", x, y, 0.4) for i, (x, y) in enumerate(((-a, -a), (a, -a), (a, a), (-a, a)), 1))
+    b = Bloco("B", ((-1.25, -1.25), (1.25, -1.25), (1.25, 1.25), (-1.25, 1.25)), 1.1, est,
+              (PilarNoBloco("P1", 0, 0, retangulo(0.4, 0.4)),), embutimento=0.05)
+    c = ac.calcular(bt.calcular(b, carga(2000), beta=1.0, d_linha=0.1, tg_min=1.0), b)
+    assert c.pele.He == pytest.approx(0.666806, rel=1e-5) and c.pele.dT == pytest.approx(24.618, abs=2e-3)
+    assert c.pele.risco and c.pele.as_face >= c.pele.as_min > 0

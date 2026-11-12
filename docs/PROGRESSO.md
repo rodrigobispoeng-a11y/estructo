@@ -6,6 +6,19 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.9b5, tipo da escada: lisa, plissada, espinha de peixe e balanço (pedido de 09h38)
+
+- `Escada` ganha `tipo` (Lisa, Plissada, Espinha de peixe, Balanço), `viga_b`, `viga_h` e `lado_viga`; validação de tipo,
+  viga e lado. `escadas.volume` por tipo, `volume_da_viga` e `faixa_da_viga` (D-116).
+- Cargas na grelha: espinha e balanço carregam as pontas só na faixa da viga; o balanço soma um momento torçor concentrado
+  Q/2 · t na barra mais carregada de cada ponta, por caso, com o aviso K9-ESCADA-TORCAO (resposta de 09h41).
+- Planta: linhas da viga (e das pontas no balanço). 3D: plissada dobrada, viga em degraus na espinha e no balanço.
+- Painel: Modelo com explicação dos quatro tipos, viga b × h e lado da viga.
+- Testes: `tests/test_escada_k9b5.py` (volumes, pontas e momentos à mão no teste). Capturas
+  `docs/capturas/K9b5-escada-tipos.png` e `docs/capturas/K9b5-escada-3d.png`.
+- Pendências: o desenho esquemático de cada tipo no painel ficou como texto explicativo (figura no K.9b6, novo no ROADMAP);
+  espessura mínima da plissada, longarina no pórtico e conforto do degrau aguardam o Eng. Rodrigo (D-116).
+
 ## 12/11/2026 — Q.4a, Q.4b e Q.4c: combinações do bloco, leitor do TQS e envoltória das reações
 
 - `estructo/fundacoes/blocos/cargas.py`: `CasoCarga` com tipo (permanente, variável, vento, desaprumo e o misto

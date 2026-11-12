@@ -361,9 +361,31 @@ def solidos_da_laje(edificio, laje, pavimento_id: str, aberturas: Sequence = ())
     return saida
 
 
+def _faixa_no_degrau(contorno, t0: float, t1: float, largura: float):
+    """Retângulo do degrau (pé−n, topo−n, topo+n, pé+n, do `escadas.degraus`) restrito à faixa transversal [t0, t1] (m,
+    medidos à esquerda da linha de subida, de −largura/2 a +largura/2; fora dela também vale, para a viga do balanço)."""
+    a0, b0, b1, a1 = contorno                      # a: começo do degrau; b: fim; 0: lado direito (−n); 1: esquerdo (+n)
+    def ponto(p, q, t):
+        f = (t + largura / 2) / largura
+        return (p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f)
+    return [ponto(a0, a1, t0), ponto(b0, b1, t0), ponto(b0, b1, t1), ponto(a0, a1, t1)]
+
+
+def _faixa_longitudinal(contorno, f0: float, f1: float):
+    """Parte do degrau entre as frações f0 e f1 do piso (0 no começo, 1 no fim), na largura toda."""
+    a0, b0, b1, a1 = contorno
+    def em(p, q, f):
+        return (p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f)
+    return [em(a0, b0, f0), em(a0, b0, f1), em(a1, b1, f1), em(a1, b1, f0)]
+
+
 def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
-    """K.9b1: um prisma reto por degrau, só para a vista (o somatório usa `modelo.escadas.volume`). Degrau k: topo no
-    pé + (k + 1)·espelho; fundo na face inferior da laje no começo do degrau, pé + k·espelho − h/cos α."""
+    """K.9b1/K.9b5: prismas retos por degrau, só para a vista (o somatório usa `modelo.escadas.volume`). Topo do degrau k
+    de concreto em t_k = pé + (k + 1)·espelho (K.9b4: deslocado de c_pé − c_d). Por tipo (D-116):
+    - lisa: do fundo da laje no começo do degrau, pé + k·e − h/cos α, a t_k;
+    - plissada: o piso (placa de h sob t_k) e o espelho (faixa de h no começo do degrau, de pé + k·e − h a t_k);
+    - espinha de peixe e balanço: a placa do degrau (h sob t_k) e, na faixa da viga, um trecho em degrau da viga
+      inclinada (de t_k − h − e − h_v/cos α a t_k − h)."""
     from estructo.modelo import escadas as esc
     from estructo.modelo import pavimento_tipo as pt
     saida: list[Prisma] = []
@@ -372,13 +394,30 @@ def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
         try:
             # K.9b4: os degraus de concreto ficam deslocados das camadas (c_pé − c_d)
             pe = inst.cota - float(r.desnivel_inicio) + esc.deslocamento_do_concreto(r)
-            e, h = float(r.espelho), float(r.espessura) * esc.um_sobre_cos(r)
+            e, h = float(r.espelho), float(r.espessura)
+            tipo, largura = esc.tipo(r), float(r.largura)
+            h_lisa = h * esc.um_sobre_cos(r)
+            faixa = esc.faixa_da_viga(r)
+            hv = float(r.viga_h) * esc.um_sobre_cos(r) if faixa else 0.0
+            frac = min(h / float(esc.comprimento(r)) * (esc.numero_de_espelhos(r) - 1), 1.0)
             degraus = esc.degraus(r)
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
             continue
+        base = f"{escada.id}:{pavimento_id}:{inst.indice}"
+
+        def prisma(sufixo, contorno, z0, z1):
+            saida.append(Prisma(f"{base}:{sufixo}", escada.id, "Escada", pavimento_id, inst.indice,
+                                _anti_horario(contorno), (), z0, z1))
         for contorno, k in degraus:
-            saida.append(Prisma(f"{escada.id}:{pavimento_id}:{inst.indice}:{k}", escada.id, "Escada", pavimento_id,
-                                inst.indice, _anti_horario(contorno), (), pe + k * e - h, pe + (k + 1) * e))
+            topo = pe + (k + 1) * e
+            if tipo == "Lisa":
+                prisma(k, contorno, pe + k * e - h_lisa, topo)
+            elif tipo == "Plissada":
+                prisma(k, contorno, topo - h, topo)
+                prisma(f"{k}e", _faixa_longitudinal(contorno, 0.0, frac), pe + k * e - h, topo)
+            else:
+                prisma(k, contorno, topo - h, topo)
+                prisma(f"{k}v", _faixa_no_degrau(contorno, faixa[0], faixa[1], largura), topo - h - e - hv, topo - h)
     return saida
 
 

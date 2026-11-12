@@ -2201,8 +2201,22 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   - as camadas não viram carga sozinhas: o revestimento continua como carga lançada da escada (sem γ inventado).
 - Resposta do Eng. Rodrigo em 12/11/2026 09h41 (cartão de decisão): na escada em balanço, até o K.3d a viga lateral
   recebe a carga linear dos degraus e o momento torçor distribuído (carga × braço até o centro do balanço), com aviso.
+- Hipóteses adotadas (K.9b5, tipo da escada):
+  - Lisa: volume = (h/cos α + e/2)·L·b, como na D-115. Plissada: placa dobrada de espessura h constante, volume =
+    h·(e + p)/p·L·b (comprimento da dobra por piso em projeção = e + p).
+  - Espinha de peixe e balanço: placa dos degraus de espessura h sobre a viga, volume = h·L·b + b_v·h_v·L/cos α (viga
+    inclinada de b_v × h_v, h_v perpendicular à rampa); a placa não desconta o cruzamento com a viga (a favor da carga).
+  - Espinha de peixe: viga no eixo da escada. Balanço: viga encostada do lado escolhido, fora da largura dos degraus
+    (a largura informada é a do balanço). Os apoios das pontas recebem a carga só na faixa da viga.
+  - Balanço: além da carga linear, momento torçor Q/2 · t em cada ponta (Q = carga do lance, t = distância do centro
+    da largura ao eixo da viga), aplicado como momento concentrado na barra de apoio mais carregada, com o aviso
+    K9-ESCADA-TORCAO. É a leitura conservadora da resposta de 09h41 até o K.3d trazer a escada no modelo.
+  - 3D: os degraus da plissada são dobras (placa e espelho); a viga da espinha e do balanço é desenhada em degraus
+    seguindo a rampa, só para a vista; o somatório usa as fórmulas acima, não os prismas.
 - Pergunta aberta: limites de conforto do degrau (2e + p e faixas de espelho e piso) e a edição da norma de referência;
   até a resposta, nenhum aviso de conforto é emitido (não inventar).
+- Pergunta aberta: na espinha de peixe e no balanço os degraus contam só como placa de espessura h; se o degrau for
+  maciço, o peso próprio fica menor que o real (contra a segurança). Confirmar a forma usual no escritório.
 - Pergunta aberta: espessura mínima da plissada e se a longarina da espinha de peixe entra como viga no pórtico.
 
 ## D-115 — Escada (lance): geometria e peso próprio (hipóteses adotadas, 12/11/2026, K.9b1)

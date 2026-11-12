@@ -16,8 +16,11 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Segundo cálculo: PyNiteFEA 3.2.1 (MIT, só desenvolvimento, `requirements-dev.txt`, LICENCAS.md) no plano com
   encurtamento, no espacial e no espacial com viga articulada e pilar em mola: deslocamentos e reações de todos os nós
   iguais a 1e-7. O PyNite usa Y vertical: o modelo vai girado (x, y, z) → (Z, X, Y) e com Iy e Iz trocados, convenção
-  conferida num balanço (`test_convencao_do_pynite`). O PyNite não tem diafragma: o CT-04 com diafragma fica só com a
-  conta à mão.
+  conferida num balanço (`test_convencao_do_pynite`). O PyNite não tem diafragma, então o CT-04 foi conferido em três
+  partes: diafragma com 4 pilares sem vigas (conta à mão, com mola em série), viga articulada e pilar em mola sem
+  diafragma (PyNite), e o modelo inteiro do roteiro só por cinemática de corpo rígido, força na mola e equilíbrio.
+  Excentricidade de 15 % lida como 15 % da dimensão perpendicular à força (4 m); o roteiro não diz a base. No CT-03
+  plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
 
 ## 12/11/2026 — S.2b2b-1: v_ref do pilar como referência do z local

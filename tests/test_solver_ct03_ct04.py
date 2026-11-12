@@ -6,8 +6,9 @@ Geometria e cargas do roteiro: pilares 20 × 60 cm com 3,00 m, engastados; vigas
 Ecs = 0,875 · 5600 · √30 = 26 838,4 MPa (NBR 6118:2023 8.2.8), Gc = Ecs/2,4 (8.2.9); 2,0 tf/m nas vigas e 1,0 tf
 horizontal (CT-03); 2,0 tf no centro do diafragma, com e sem excentricidade de 15 % (CT-04). 1 tf = 9,80665 kN (D-17).
 
-Eixos do PyNite (conferidos no `test_convencao_do_pynite` com o balanço clássico δ = PL³/3EI): Y global vertical;
-barra vertical flete em X com Iz e em Z com Iy; barra horizontal flete na vertical com Iz. O modelo vai ao PyNite
+Eixos do PyNite: Y global vertical; barra vertical flete em X com Iz e em Z com Iy (conferido no
+`test_convencao_do_pynite` com o balanço clássico δ = PL³/3EI); barra horizontal flete na vertical com Iz (conferido
+indiretamente: com as inércias destrocadas a comparação a 1e-7 falha). O modelo vai ao PyNite
 girado, (x, y, z) do Estructo → (Z, X, Y) do PyNite (rotação, não reflexão: os sinais se mantêm), e as inércias vão
 trocadas: (Iy, Iz) do PyNite = (Iz, Iy) do Estructo.
 """
@@ -134,8 +135,9 @@ def _portico_plano(area_grande=False, **cargas):
 def test_ct03_portico_plano_carga_na_viga():
     """Pórtico biengastado, q = 2 tf/m no vão L = 6 entre eixos, h = 3. Pilar com I1 = 0,20·0,60³/12 = 3,6e-3 no plano
     do pórtico (o lado de 60 na direção da viga), viga com I2 = 0,20·0,50³/12 = 2,0833e-3; k = (I2/I1)·(h/L) = 0,2894.
-    Método dos deslocamentos sem encurtamento (Kleinlogel, *Rigid Frame Formulas*, pórtico biengastado com carga
-    uniforme na viga): M_base = qL²/(12(k + 2)), M_nó = qL²/(6(k + 2)), H = qL²/(4h(k + 2)), V = qL/2."""
+    Fórmulas do pórtico biengastado com carga uniforme na viga (A. Kleinlogel, *Rigid Frame Formulas*, tradução da
+    12.ª ed. alemã, Ungar, 1952), conferidas pelo método da inclinação-deflexão sem encurtamento (giros θB = −θC por
+    simetria, sem deslocamento lateral; limites k → 0: M_nó = qL²/12 e k → ∞: M_nó → 0): M_base = qL²/(12(k + 2)), M_nó = qL²/(6(k + 2)), H = qL²/(4h(k + 2)), V = qL/2."""
     q, L = 2.0 * TF, 6.0
     k = (VIGA[1] / PILAR[2]) * (H / L)
     r = nu.resolver(_portico_plano(area_grande=True, q=q))
@@ -152,7 +154,8 @@ def test_ct03_portico_plano_carga_na_viga():
 
 
 def test_ct03_portico_plano_horizontal():
-    """1 tf em X no topo do pilar da esquerda. Kleinlogel, pórtico biengastado, carga horizontal no nível da viga:
+    """1 tf em X no topo do pilar da esquerda. Kleinlogel (idem), carga horizontal no nível da viga, conferida pela
+    inclinação-deflexão (limites k → 0: M_base = Ph/2; k → ∞: M_base = Ph/4):
     M_base = (Ph/2)·(3k + 1)/(6k + 1) nas duas bases, cortante P/2 em cada pilar e V = (Ph − 2·M_base)/L."""
     P, L = 1.0 * TF, 6.0
     k = (VIGA[1] / PILAR[2]) * (H / L)
@@ -210,6 +213,32 @@ def test_ct04_viga_articulada_e_pilar_em_mola():
     assert r.esforcos[4][11] == pytest.approx(0.0, abs=1e-9)
     assert r.reacoes[2][0] == pytest.approx(-5000.0 * r.deslocamentos[2][0], rel=1e-12)
     _comparar(p, r)
+
+
+def test_ct04_modelo_do_roteiro():
+    """O modelo do roteiro inteiro: o espacial do CT-03 com o pavimento como diafragma (mestre no centro, (3; 2; 3)),
+    a viga de (0; 0) a (6; 0) articulada na ponta j e o pilar de (6; 4) com a base em mola de 5 000 kN/m em X; 2 tf em
+    X no centro, com e sem excentricidade de 15 % de 4 m (a dimensão perpendicular à força; leitura do roteiro, que não
+    diz a base). Sem oráculo fechado: os nós do pavimento seguem o corpo rígido do mestre, a mola faz −k·u e a soma das
+    reações em X equilibra a carga."""
+    lib = {0: {"lib_j": (False, False, False, False, True, True)}}
+    plano = (True, True, False, False, False, True)
+    for e in (0.0, 0.15):
+        base = _portico_espacial(q=0.0, lib=lib, restricoes={2: (False, True, True, True, True, True)},
+                                 molas={2: (5000.0, 0.0, 0.0, 0.0, 0.0, 0.0)})
+        F = 2.0 * TF
+        p = nu.Problema(base.nos + [(3.0, 2.0, H)], base.elementos, base.restricoes,
+                        {8: (F, 0.0, 0.0, 0.0, 0.0, -F * e * 4.0)}, base.molas, {8: plano},
+                        [nu.Ligacao(8, 4 + k, plano) for k in range(4)])
+        r = nu.resolver(p)
+        U, V, theta = r.deslocamentos[8][0], r.deslocamentos[8][1], r.deslocamentos[8][5]
+        for k in range(4):
+            x, y = p.nos[4 + k][0] - 3.0, p.nos[4 + k][1] - 2.0
+            assert r.deslocamentos[4 + k][0] == pytest.approx(U - theta * y, rel=1e-9, abs=1e-15)
+            assert r.deslocamentos[4 + k][1] == pytest.approx(V + theta * x, rel=1e-9, abs=1e-15)
+        assert sum(rr[0] for rr in r.reacoes) == pytest.approx(-F, rel=1e-9)
+        assert r.reacoes[2][0] == pytest.approx(-5000.0 * r.deslocamentos[2][0], rel=1e-12)
+        assert r.esforcos[4][10] == pytest.approx(0.0, abs=1e-9)
 
 
 def _diafragma(excentricidade=0.0, mola=None):

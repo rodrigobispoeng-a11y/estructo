@@ -9,3 +9,5 @@ pyclipper==1.3.0.post6
 ezdxf==1.4.5
 # Solver linear de barras espaciais (ADR-0009, aprovado em 12/11/2026); BSD-3
 scipy==1.18.1
+# Servidor MCP para controle por IA (ADR-0008, aceito em 12/11/2026); MIT, dependências permissivas (LICENCAS.md)
+mcp==2.3.0

@@ -1,0 +1,380 @@
+"""M.2a (ADR-0008): servidor MCP sem tela sobre o catálogo de comandos.
+
+Cliente MCP em memória do SDK e uma ida e volta por stdio. Oráculos à mão:
+- unidades da borda (D-163): girar 90° (anti-horário) em volta de (0; 0) leva a origem (1; 0) do sólido a (0; 1) e
+  soma π/2 ao ângulo; `angulo = 30` (graus) na borda vira π/6 rad no núcleo; a viga V1 de 0,14 × 0,40 m sai como
+  14 × 40 cm na leitura;
+- caixa 2 × 1 × 1 m: um sólido a mais na planta Tipo depois do aceite, nenhum antes.
+"""
+import asyncio
+import json
+import math
+import sys
+
+import pytest
+from mcp import StdioServerParameters
+from mcp.client import Client
+
+from estructo.aplicacao import catalogo as cat
+from estructo.mcp import sessao as ss
+from estructo.mcp.servidor import assinatura, criar_servidor
+from estructo.modelo import Obra, Projeto, adicionar_edificio, arquivo
+from estructo.modelo import comandos as cmd
+from tests.test_elementos_fisicos import _modelo, _pav
+
+CAIXA = {"largura": 2.0, "profundidade": 1.0, "altura": 1.0}
+
+
+@pytest.fixture
+def ctx():
+    proj = Projeto(obra=Obra("Obra", autores=["A"]))
+    e = adicionar_edificio(proj, _modelo())
+    return proj, e, _pav(e, "Tipo")
+
+
+def _rodar(servidor, *chamadas):
+    """Chama as ferramentas em ordem pelo cliente em memória; devolve [(json ou texto, is_error)]."""
+    async def principal():
+        saida = []
+        async with Client(servidor) as c:
+            for nome, args in chamadas:
+                r = await c.call_tool(nome, args)
+                texto = r.content[0].text if r.content else ""
+                try:
+                    saida.append((json.loads(texto), r.is_error))
+                except json.JSONDecodeError:
+                    saida.append((texto, r.is_error))
+        return saida
+    return asyncio.run(principal())
+
+
+def _esquemas(servidor):
+    async def principal():
+        async with Client(servidor) as c:
+            return {t.name: t for t in (await c.list_tools()).tools}
+    return asyncio.run(principal())
+
+
+def _criar(tipo, **campos):
+    return ("criar_volumetria", {"pavimento_id": tipo.id, "tipo": "Caixa", "campos": {**CAIXA, **campos}})
+
+
+# --- catálogo e esquema -------------------------------------------------------------------------------------------
+def test_catalogo_nomes_niveis_e_assinatura():
+    assert set(cat.CATALOGO) >= {"listar_edificios", "listar_pavimentos", "listar_elementos", "ler_elemento",
+                                 "consistencia", "mover", "copiar", "girar", "apagar", "criar_volumetria",
+                                 "alterar_volumetria", "apagar_volumetria"}
+    for nome, e in cat.CATALOGO.items():
+        assert e.nome == nome and e.nivel in (cat.LEITURA, cat.MODELAGEM) and e.descricao
+        params = assinatura(e).parameters
+        assert "projeto" not in params and "edificio" not in params
+        if e.nivel == cat.MODELAGEM:
+            assert "edificio_id" in params
+    with pytest.raises(ValueError, match="repetido"):
+        cat.registrar("mover", cat.MODELAGEM, "x")(lambda edificio: None)
+
+
+def test_esquema_com_unidades_e_anotacoes(ctx):
+    proj, _e, _tipo = ctx
+    t = _esquemas(criar_servidor(ss.Sessao(proj)))
+    mover = t["mover"].input_schema
+    assert mover["required"] == ["ids", "dx", "dy"]
+    assert mover["properties"]["dx"]["description"] == "unidade: m"
+    assert t["girar"].input_schema["properties"]["angulo"]["description"] == "unidade: graus"
+    assert "angulo em graus" in t["criar_volumetria"].input_schema["properties"]["campos"]["description"]
+    assert t["listar_pavimentos"].annotations.read_only_hint is True
+    assert t["apagar"].annotations.read_only_hint is False and "salvar_como" not in t
+
+
+def test_recurso_do_catalogo(ctx):
+    proj, _e, _tipo = ctx
+
+    async def principal():
+        async with Client(criar_servidor(ss.Sessao(proj))) as c:
+            return await c.read_resource("estructo://catalogo")
+    dados = json.loads(asyncio.run(principal()).contents[0].text)
+    assert {"nome": "mover", "nivel": "Modelagem", "descricao": cat.CATALOGO["mover"].descricao,
+            "unidades": {"dx": "m", "dy": "m"}, "desfaz": True} in dados
+
+
+# --- leitura e unidades da borda ----------------------------------------------------------------------------------
+def test_leitura_em_unidades_da_borda(ctx):
+    proj, e, tipo = ctx
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    (pavs, err1), (viga, err2), (elems, err3) = _rodar(
+        criar_servidor(ss.Sessao(proj, nivel=ss.NIVEL_LEITURA)),
+        ("listar_pavimentos", {}), ("ler_elemento", {"id": v1.id}),
+        ("listar_elementos", {"pavimento_id": tipo.id}))
+    assert not (err1 or err2 or err3)
+    assert [p["nome"] for p in pavs["itens"]] == [p.nome for p in sorted(e.pavimentos, key=lambda p: p.cota)]
+    assert (viga["b"], viga["h"], viga["pontos"]) == (pytest.approx(14.0), pytest.approx(40.0), [[0.0, 0.0], [6.0, 0.0]])
+    assert {x["nome"] for x in elems["itens"]} >= {"P1", "P2", "V1", "V2", "L1", "A1"}
+
+
+def test_planta_inexistente_volta_como_erro_da_ferramenta(ctx):
+    proj, _e, _tipo = ctx
+    (msg, erro), = _rodar(criar_servidor(ss.Sessao(proj)), ("listar_elementos", {"pavimento_id": "nada"}))
+    assert erro and "planta nada não existe" in msg
+
+
+# --- níveis -------------------------------------------------------------------------------------------------------
+def test_nivel_leitura_recusa_modelagem(ctx):
+    proj, _e, tipo = ctx
+    sessao = ss.Sessao(proj, nivel=ss.NIVEL_LEITURA, cliente="teste")
+    (msg, erro), = _rodar(criar_servidor(sessao), _criar(tipo))
+    assert erro and "nível Leitura" in msg
+    assert tipo.volumetria == [] and proj.revisao == 0
+    assert proj.registro_ia[-1]["resultado"] == ss.NEGADA_NIVEL and proj.registro_ia[-1]["cliente"] == "teste"
+
+
+def test_proposta_nao_muda_o_modelo_e_aceite_executa_com_rotulo(ctx):
+    proj, _e, tipo = ctx
+    sessao = ss.Sessao(proj, cliente="Claude")
+    (r, erro), (lista, _) = _rodar(criar_servidor(sessao), _criar(tipo, angulo=30.0), ("listar_propostas", {}))
+    assert not erro and r["resultado"] == ss.PROPOSTA and r["descricao"] == "IA: Criar VOL1"
+    assert tipo.volumetria == [] and proj.revisao == 0                     # nada aplicado
+    assert [p["proposta"] for p in lista["itens"]] == [r["proposta"]]
+    dif = sessao.aceitar(r["proposta"])
+    assert len(tipo.volumetria) == 1 and tipo.volumetria[0].angulo == pytest.approx(math.pi / 6)
+    h = sessao.historico
+    assert h.desfazer_pilha[-1] is dif and dif.descricao == "IA: Criar VOL1"
+    assert h.origem(dif) == "IA: Claude" and h.chaves_desfazer[-1] == (_e.id, tipo.id)   # chave da tela (J.22)
+    assert [x["resultado"] for x in proj.registro_ia] == [ss.PROPOSTA, ss.ACEITA]
+    assert proj.registro_ia[0]["parametros"]["campos"]["angulo"] == 30.0          # registro na unidade da borda
+    h.desfazer()
+    assert tipo.volumetria == [] and sessao.propostas == {}
+
+
+def test_recusa_do_engenheiro(ctx):
+    proj, _e, tipo = ctx
+    sessao = ss.Sessao(proj)
+    (r, _), = _rodar(criar_servidor(sessao), _criar(tipo))
+    sessao.recusar(r["proposta"])
+    assert tipo.volumetria == [] and sessao.propostas == {}
+    assert proj.registro_ia[-1]["resultado"] == ss.RECUSADA_USUARIO
+    with pytest.raises(cmd.ComandoRecusado, match="não existe"):
+        sessao.aceitar(r["proposta"])
+
+
+def test_proposta_obsoleta(ctx):
+    """D-162: o engenheiro mexeu no modelo depois do pedido; o aceite é recusado e nada da proposta entra."""
+    proj, e, tipo = ctx
+    sessao = ss.Sessao(proj)
+    (r, _), = _rodar(criar_servidor(sessao), _criar(tipo))
+    p1 = next(p for p in e.pilares if p.nome == "P1")
+    sessao.historico.executar(cmd.alterar(e, p1.id, nome="P1A"))           # ação do usuário
+    with pytest.raises(cmd.ComandoRecusado, match="obsoleta"):
+        sessao.aceitar(r["proposta"])
+    assert tipo.volumetria == [] and sessao.propostas == {}
+    assert proj.registro_ia[-1]["resultado"] == ss.OBSOLETA
+
+
+def test_recusa_da_validacao_sem_mudar_nada(ctx):
+    proj, _e, tipo = ctx
+    for nivel in (ss.NIVEL_PROPOSTA, ss.NIVEL_EXECUCAO):
+        sessao = ss.Sessao(proj, nivel=nivel)
+        (r, erro), = _rodar(criar_servidor(sessao), _criar(tipo, largura=-1.0))
+        assert not erro and r == {"resultado": ss.RECUSADA_VALIDACAO, "motivo": "largura deve ser positivo."}
+        assert tipo.volumetria == [] and sessao.propostas == {} and proj.revisao == 0
+        assert proj.registro_ia[-1]["resultado"] == ss.RECUSADA_VALIDACAO
+
+
+def test_recusa_do_historico_na_conferencia_e_na_execucao(ctx):
+    """O planejador aceita mover a abertura A1 20 m, mas a validação do projeto recusa (a abertura sai da laje, como
+    em test_comandos_dominio): na Proposta a conferência numa cópia já recusa; na Execução o `Historico` reverte."""
+    proj, _e, tipo = ctx
+    a1 = tipo.aberturas[0]
+    antes = list(a1.contorno)
+    for nivel in (ss.NIVEL_PROPOSTA, ss.NIVEL_EXECUCAO):
+        sessao = ss.Sessao(proj, nivel=nivel)
+        (r, erro), = _rodar(criar_servidor(sessao), ("mover", {"ids": [a1.id], "dx": 20.0, "dy": 0.0}))
+        assert not erro and r["resultado"] == ss.RECUSADA_VALIDACAO and "A1" in r["motivo"]
+        assert tipo.aberturas[0].contorno == antes and sessao.propostas == {} and proj.revisao == 0
+    (r, erro), = _rodar(criar_servidor(ss.Sessao(proj)), ("mover", {"ids": [a1.id], "dx": 0.1, "dy": 0.0}))
+    assert r["resultado"] == ss.PROPOSTA and tipo.aberturas[0].contorno == antes     # a cópia não vaza
+
+
+def test_execucao_desfazer_da_ia_e_girar_em_graus(ctx):
+    proj, _e, tipo = ctx
+    sessao = ss.Sessao(proj, nivel=ss.NIVEL_EXECUCAO, cliente="Claude")
+    (r, erro), = _rodar(criar_servidor(sessao), _criar(tipo, origem=[1.0, 0.0]))
+    assert not erro and r["resultado"] == ss.EXECUTADA and len(tipo.volumetria) == 1
+    vid = tipo.volumetria[0].id
+    (g, erro), = _rodar(criar_servidor(sessao), ("girar", {"ids": [vid], "cx": 0.0, "cy": 0.0, "angulo": 90.0}))
+    assert not erro and g["resultado"] == ss.EXECUTADA
+    obj = tipo.volumetria[0]
+    assert obj.origem == pytest.approx((0.0, 1.0), abs=1e-12) and obj.angulo == pytest.approx(math.pi / 2)
+    (d, erro), = _rodar(criar_servidor(sessao), ("desfazer", {}))
+    assert not erro and d["resultado"] == "desfeita"
+    assert tipo.volumetria[0].origem == pytest.approx((1.0, 0.0))
+    # ação do engenheiro no topo: a IA não desfaz
+    sessao.historico.executar(cmd.alterar(_e, vid, nome="VOLX"))
+    (msg, erro), = _rodar(criar_servidor(sessao), ("desfazer", {}))
+    assert erro and "engenheiro" in msg and tipo.volumetria[0].nome == "VOLX"
+
+
+def test_desfazer_so_em_execucao(ctx):
+    proj, _e, _tipo = ctx
+    (msg, erro), = _rodar(criar_servidor(ss.Sessao(proj)), ("desfazer", {}))
+    assert erro and "Execução" in msg
+
+
+def test_executor_da_tela_recebe_chave_e_origem(ctx):
+    """M.2b troca o executor pelo QUndoStack; aqui um executor de teste confere o que chega."""
+    proj, _e, tipo = ctx
+    recebidos = []
+    h = cmd.Historico(proj)
+    sessao = ss.Sessao(proj, nivel=ss.NIVEL_EXECUCAO, historico=h, cliente="X",
+                       executor=lambda dif, chave, origem: recebidos.append((dif.descricao, chave, origem))
+                       or h.executar(dif, chave, origem=origem))
+    _rodar(criar_servidor(sessao), _criar(tipo))
+    assert recebidos == [("IA: Criar VOL1", (_e.id, tipo.id), "IA: X")]
+
+
+# --- registro da IA no arquivo ------------------------------------------------------------------------------------
+def test_registro_da_ia_vai_no_arquivo(ctx, tmp_path):
+    proj, _e, tipo = ctx
+    sessao = ss.Sessao(proj, nivel=ss.NIVEL_EXECUCAO, cliente="Claude",
+                       relogio=lambda: __import__("datetime").datetime(2026, 11, 12, 15, 30))
+    _rodar(criar_servidor(sessao), _criar(tipo))
+    caminho = arquivo.salvar(proj, tmp_path / "p.estr")
+    linha = arquivo.abrir(caminho).registro_ia[0]
+    assert linha == {"data": "2026-11-12T15:30:00", "cliente": "Claude", "nivel": "Execução",
+                     "ferramenta": "criar_volumetria",
+                     "parametros": {"pavimento_id": tipo.id, "tipo": "Caixa", "campos": CAIXA},
+                     "resultado": ss.EXECUTADA, "ids": proj.registro_ia[0]["ids"], "revisao": 1}
+
+
+def test_salvar_como_nunca_sobrescreve(ctx, tmp_path):
+    proj, _e, _tipo = ctx
+    existente = tmp_path / "a.estr"
+    existente.write_bytes(b"x")
+    srv = criar_servidor(ss.Sessao(proj, nivel=ss.NIVEL_EXECUCAO), permitir_salvar_como=True)
+    r = _rodar(srv, ("salvar_como", {"caminho": str(existente)}), ("salvar_como", {"caminho": str(tmp_path / "b.txt")}),
+               ("salvar_como", {"caminho": str(tmp_path / "c.estr")}))
+    assert r[0][1] and "já existe" in r[0][0] and existente.read_bytes() == b"x"
+    assert r[1][1] and ".estr" in r[1][0]
+    assert not r[2][1] and arquivo.abrir(tmp_path / "c.estr").id == proj.id
+    (msg, erro), = _rodar(criar_servidor(ss.Sessao(proj), permitir_salvar_como=True),
+                          ("salvar_como", {"caminho": str(tmp_path / "d.estr")}))
+    assert erro and "Execução" in msg and not (tmp_path / "d.estr").exists()
+
+
+# --- ida e volta por stdio ----------------------------------------------------------------------------------------
+def test_ida_e_volta_por_stdio(ctx, tmp_path):
+    proj, _e, tipo = ctx
+    origem = arquivo.salvar(proj, tmp_path / "obra.estr")
+    copia = tmp_path / "obra-ia.estr"
+    params = StdioServerParameters(command=sys.executable,
+                                   args=["-m", "estructo.mcp", "--projeto", str(origem), "--nivel", "Execução",
+                                         "--cliente", "stdio"],
+                                   cwd=str(__import__("pathlib").Path(__file__).resolve().parents[1]))
+
+    async def principal():
+        async with Client(params) as c:
+            pavs = await c.call_tool("listar_pavimentos", {})
+            cria = await c.call_tool(*_criar(tipo))
+            grava = await c.call_tool("salvar_como", {"caminho": str(copia)})
+            return pavs, cria, grava
+    pavs, cria, grava = asyncio.run(principal())
+    assert not (pavs.is_error or cria.is_error or grava.is_error)
+    assert len(json.loads(pavs.content[0].text)["itens"]) == len(proj.edificios[0].pavimentos)
+    nova = arquivo.abrir(copia)
+    assert [v.nome for v in _pav(nova.edificios[0], "Tipo").volumetria] == ["VOL1"]
+    assert [x["resultado"] for x in nova.registro_ia] == [ss.EXECUTADA, "gravado"]
+    assert arquivo.abrir(origem).registro_ia == []                             # o aberto não é gravado
+
+
+# --- cada ferramenta de modelagem (ADR-0008, 7) --------------------------------------------------------------------
+def _parametros(nome, e, tipo, vol):
+    """Um pedido válido de cada ferramenta de Modelagem, sobre o sólido `vol` da planta Tipo."""
+    return {"mover": {"ids": [vol.id], "dx": 1.0, "dy": 0.5},
+            "copiar": {"ids": [vol.id], "dx": 3.0, "dy": 0.0},
+            "girar": {"ids": [vol.id], "cx": 0.0, "cy": 0.0, "angulo": 45.0},
+            "apagar": {"ids": [vol.id]},
+            "criar_volumetria": {"pavimento_id": tipo.id, "tipo": "Caixa", "campos": dict(CAIXA)},
+            "alterar_volumetria": {"id": vol.id, "campos": {"angulo": 45.0}},
+            "apagar_volumetria": {"ids": [vol.id]}}[nome]
+
+
+MODELAGEM = sorted(n for n, x in cat.CATALOGO.items() if x.nivel == cat.MODELAGEM)
+
+
+def test_todas_as_ferramentas_de_modelagem_tem_caso():
+    assert set(MODELAGEM) == {"mover", "copiar", "girar", "apagar", "criar_volumetria", "alterar_volumetria",
+                              "apagar_volumetria"}
+
+
+@pytest.fixture
+def com_solido(ctx):
+    proj, e, tipo = ctx
+    h = cmd.Historico(proj)
+    from estructo.modelo import volumetria as vol
+    h.executar(vol.criar_volumetria(e, tipo.id, "Caixa", origem=(1.0, 0.0), **CAIXA))     # ação do usuário
+    return proj, e, tipo, tipo.volumetria[0], h
+
+
+def _retrato(proj, tipo):
+    return json.dumps(cat.listar_elementos(proj, tipo.id), sort_keys=True)
+
+
+@pytest.mark.parametrize("nome", MODELAGEM)
+def test_ferramenta_niveis_proposta_aceite_desfazer(com_solido, nome):
+    proj, e, tipo, vol, h = com_solido
+    params = _parametros(nome, e, tipo, vol)
+    antes, rev = _retrato(proj, tipo), proj.revisao
+    # Leitura: recusa e não mexe
+    (msg, erro), = _rodar(criar_servidor(ss.Sessao(proj, nivel=ss.NIVEL_LEITURA, historico=h)), (nome, params))
+    assert erro and "nível Leitura" in msg and _retrato(proj, tipo) == antes
+    # Proposta: nada muda até o aceite
+    sessao = ss.Sessao(proj, historico=h, cliente="Claude")
+    (r, erro), = _rodar(criar_servidor(sessao), (nome, params))
+    assert not erro and r["resultado"] == ss.PROPOSTA and _retrato(proj, tipo) == antes and proj.revisao == rev
+    dif = sessao.aceitar(r["proposta"])
+    assert _retrato(proj, tipo) != antes and proj.revisao == rev + 1
+    assert dif.descricao.startswith("IA: ") and h.origem(dif) == "IA: Claude" and h.desfazer_pilha[-1] is dif
+    assert h.chaves_desfazer[-1] == (e.id, tipo.id)                  # tudo na planta Tipo
+    h.desfazer()
+    assert _retrato(proj, tipo) == antes
+    # obsoleta: o engenheiro refaz e a proposta nova planejada antes perde a vez
+    (r, _), = _rodar(criar_servidor(sessao), (nome, params))
+    h.refazer()
+    with pytest.raises(cmd.ComandoRecusado, match="obsoleta"):
+        sessao.aceitar(r["proposta"])
+
+
+def test_alterar_volumetria_em_graus(com_solido):
+    """45° na borda = π/4 rad no núcleo; o ângulo de revolução também (270° = 3π/2)."""
+    proj, e, tipo, vol, h = com_solido
+    sessao = ss.Sessao(proj, nivel=ss.NIVEL_EXECUCAO, historico=h)
+    _rodar(criar_servidor(sessao), ("alterar_volumetria", {"id": vol.id, "campos": {"angulo": 45.0}}),
+           ("criar_volumetria", {"pavimento_id": tipo.id, "tipo": "Revolução",
+                                 "campos": {"perfil": [[1.0, 0.0], [2.0, 0.0], [2.0, 1.0], [1.0, 1.0]],
+                                            "angulo_revolucao": 270.0}}))
+    assert tipo.volumetria[0].angulo == pytest.approx(math.pi / 4)
+    assert tipo.volumetria[1].angulo_revolucao == pytest.approx(3 * math.pi / 2)
+    (lido, _), = _rodar(criar_servidor(sessao), ("ler_elemento", {"id": vol.id}))
+    assert lido["angulo"] == pytest.approx(45.0)
+
+
+def test_leituras_restantes(ctx):
+    """listar_edificios e consistencia; ângulo do pilar em graus na leitura (30° girado à mão)."""
+    proj, e, _tipo = ctx
+    p1 = next(p for p in e.pilares if p.nome == "P1")
+    p1.angulo = math.pi / 6
+    (eds, err1), (cons, err2), (pil, err3) = _rodar(criar_servidor(ss.Sessao(proj, nivel=ss.NIVEL_LEITURA)),
+                                                    ("listar_edificios", {}), ("consistencia", {}),
+                                                    ("ler_elemento", {"id": p1.id}))
+    assert not (err1 or err2 or err3)
+    assert eds["itens"] == [{"id": e.id, "nome": e.nome, "pavimentos": len(e.pavimentos)}]
+    from estructo.modelo import validar
+    assert len(cons["itens"]) == len(validar(proj))
+    assert pil["angulo"] == pytest.approx(30.0) and pil["tipo"] == "Pilar"
+
+
+def test_diferenca_vazia_sem_mudanca(ctx):
+    proj, _e, _tipo = ctx
+    sessao = ss.Sessao(proj, nivel=ss.NIVEL_EXECUCAO)
+    (r, erro), = _rodar(criar_servidor(sessao), ("girar", {"ids": [], "cx": 0.0, "cy": 0.0, "angulo": 10.0}))
+    assert not erro and r["resultado"] == ss.SEM_MUDANCA and proj.revisao == 0
+    assert proj.registro_ia[-1]["resultado"] == ss.SEM_MUDANCA and sessao.historico.desfazer_pilha == []

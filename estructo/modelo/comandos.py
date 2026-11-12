@@ -1686,6 +1686,11 @@ class Historico:
         self._simulando = False
         self._mudancas = 0                    # J.22: toda mudança do modelo (executar, desfazer, refazer)
         self._desfeito_em: dict[int, int] = {}   # id(dif) → `_mudancas` quando foi desfeita
+        self._origens: dict[int, str] = {}       # M.2 (ADR-0008, 6): id(dif) → "usuario" ou "IA: <cliente>"
+
+    def origem(self, dif: Diferenca) -> str:
+        """M.2: quem pediu a ação ("usuario" quando não foi informado)."""
+        return self._origens.get(id(dif), "usuario")
 
     def _edificio(self, dif: Diferenca):
         e = next((x for x in self.projeto.edificios if x.id == dif.edificio_id), None)
@@ -1693,7 +1698,7 @@ class Historico:
             raise ComandoRecusado(f"edifício {dif.edificio_id or 'vazio'} não existe")
         return e
 
-    def executar(self, dif: Diferenca, chave=None) -> Diferenca:
+    def executar(self, dif: Diferenca, chave=None, origem: str = "usuario") -> Diferenca:
         """Atômico: qualquer falha (recusa da validação, diferença obsoleta, dado que quebra a
         validação) devolve o edifício exatamente como estava, com os mesmos objetos, e sobe como
         `ComandoRecusado`. Limitação conhecida: a recusa compara a contagem das mensagens de erro;
@@ -1724,6 +1729,7 @@ class Historico:
         if chave is None:
             for d in self.refazer_pilha:
                 self._estados.pop(id(d), None)
+                self._origens.pop(id(d), None)
             self.refazer_pilha.clear()
             self.chaves_refazer.clear()
         else:                                           # J.22: a ação nova descarta o refazer da mesma chave
@@ -1731,11 +1737,13 @@ class Historico:
             for k, d in enumerate(self.refazer_pilha):
                 if k not in manter:
                     self._estados.pop(id(d), None)
+                    self._origens.pop(id(d), None)
             self.refazer_pilha = [self.refazer_pilha[k] for k in manter]
             self.chaves_refazer = [self.chaves_refazer[k] for k in manter]
         from estructo.modelo.revisoes import marcar_revisao
         marcar_revisao(edificio, dif, self.projeto.registrar_alteracao())   # H.4
         self._estados[id(dif)] = (estado_antes, {i: _estado(edificio, i) for i in _ids_da(dif)})
+        self._origens[id(dif)] = origem
         self._invalidar(dif)
         return dif
 

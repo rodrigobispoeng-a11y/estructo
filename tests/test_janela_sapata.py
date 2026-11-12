@@ -29,7 +29,7 @@ def test_dado_invalido_nao_muda_o_desenho(qtbot):
     j = JanelaSapata()
     qtbot.addWidget(j)
     antes = list(j.vista.doc.aplicacao["objetos"])
-    j.bx.setValue(300.0)                                  # pilar de 3 m numa base de 2 m
+    j.linhas_pilar[0]["bx"].setValue(300.0)                                # pilar de 3 m numa base de 2 m
     assert "ultrapassa" in j.mensagem.text() and j.vista.doc.aplicacao["objetos"] == antes
 
 
@@ -84,7 +84,8 @@ def test_abrir_arquivo_com_dados_invalidos_nao_muda_nada(qtbot, tmp_path):
     antes, caminho_antes = j.vista.doc, j.caminho
     for mudar in (lambda a: a["dados"].update(B=0.3), lambda a: a.update(magro="x"), lambda a: a.update(escala=33),
                   lambda a: a["dados"].update(fck="x"), lambda a: a["dados"].update(fck=True),
-                  lambda a: a["dados"].update(nome=5), lambda a: a.update(magro=5.0)):
+                  lambda a: a["dados"].update(nome=5), lambda a: a.update(magro=5.0),
+                  lambda a: a["dados"].update(faixas=["x"]), lambda a: a["dados"].update(malhas=["x"])):
         dados = dd.para_dict(doc)
         mudar(dados["aplicacao"])
         arq = tmp_path / ("ruim" + dd.EXTENSAO_DOCUMENTO)
@@ -105,3 +106,50 @@ def test_h0_e_folga_so_na_trapezoidal(qtbot):
     assert j.h0.isEnabled() and j.folga.isEnabled()
     j.trapezoidal.setChecked(False)
     assert not j.h0.isEnabled()
+
+
+# --- P.6a4b: grade de pilares com a faixa sob cada um (sapata associada) ------------------------------------------
+def test_novo_pilar_faixa_e_apagar(qtbot):
+    j = JanelaSapata()
+    qtbot.addWidget(j)
+    j.L.setValue(400.0)
+    p1 = j.linhas_pilar[0]
+    p1["y"].setValue(-120.0)
+    assert j.novo_pilar() and len(j.linhas_pilar) == 2
+    p2 = j.linhas_pilar[1]
+    assert p2["nome"].text() == "P2"
+    p2["y"].setValue(120.0)
+    assert [n for n, _c in sd_dados(j).pilares] == ["P1", "P2"]
+    # faixa ∥ x sob P1, ø16, 5 barras a 10 cm: reta B − 2c = 190; perna ⌈60 − 10 − ø_x⌉ (2ª camada) = 49 → C = 288
+    p1["eixo"].setCurrentIndex(p1["eixo"].findData("x"))
+    j._bitolas(p1["phi"], 16.0)
+    p1["phi"].currentIndexChanged.emit(p1["phi"].currentIndex())
+    pos = {p.marca: p for p in rf.posicoes(j.vista.doc, "S1")}
+    assert 3 in pos and pos[3].comprimento_cm == 288 and pos[3].quantidade == 5
+    antes = list(j.vista.doc.aplicacao["objetos"])
+    p2["nome"].setText("P1")                                   # nome repetido: recusado, o desenho não muda
+    p2["nome"].editingFinished.emit()
+    assert "repetido" in j.mensagem.text() and j.vista.doc.aplicacao["objetos"] == antes
+    p2["nome"].setText("P2")
+    assert j.apagar_pilar(p2) and len(j.linhas_pilar) == 1
+    assert [n for n, _c in sd_dados(j).pilares] == ["P1"] and 3 in {p.marca for p in rf.posicoes(j.vista.doc, "S1")}
+
+
+def sd_dados(j):
+    from estructo.aplicacoes import sapata as sp
+    return sp.de_dict(j.vista.doc.aplicacao["dados"])
+
+
+def test_contorno_poligonal_fica_enquanto_a_caixa_nao_muda(qtbot):
+    from estructo.aplicacoes import sapata_desenho as sd
+    from estructo_ui.janelas.sapata import dados_iniciais
+    import dataclasses
+    l_ = [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.0), (0.0, 0.2), (-0.2, 0.2)]      # pentágono, caixa 40 × 40 no centro
+    doc = sd.novo(dataclasses.replace(dados_iniciais(), pilares=[("P1", l_)]))
+    j = JanelaSapata(doc)
+    qtbot.addWidget(j)
+    assert j.linhas_pilar[0]["bx"].value() == pytest.approx(40.0)
+    j.h.setValue(70.0)                                         # outro campo: o contorno continua o pentágono
+    assert len(sd_dados(j).pilares[0][1]) == 5
+    j.linhas_pilar[0]["bx"].setValue(50.0)                     # mudou a caixa: vira o retângulo dos campos
+    assert len(sd_dados(j).pilares[0][1]) == 4

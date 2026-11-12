@@ -1,5 +1,5 @@
-"""P.6a3b: janela da aplicação de sapata. O formulário à esquerda (forma, pilar, cobrimento, aço e o arranjo das
-malhas) e o documento de desenho à direita; cada campo mudado refaz o documento pelo comando `sapata_desenho.refazer`
+"""P.6a3b: janela da aplicação de sapata. O formulário à esquerda (forma, pilares e faixas sob
+eles (P.6a4b), cobrimento, aço e o arranjo das malhas) e o documento de desenho à direita; cada campo mudado refaz o documento pelo comando `sapata_desenho.refazer`
 (com desfazer e refazer), sem botão "Aplicar". Dado inválido não muda o desenho e a mensagem diz o porquê. O que foi
 desenhado à mão no documento fica a cada refazer (D-153). Sem cálculo aqui: tudo vem de `estructo.aplicacoes`."""
 from __future__ import annotations
@@ -19,6 +19,9 @@ from estructo_ui.desenho2d.documento_vista import VistaDocumento
 
 LOCAL_BR = QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil)
 ESCALAS = (("Automática", None), ("1:20", 20), ("1:25", 25), ("1:50", 50))
+
+
+COLUNAS_PILAR = ("nome", "bx", "by", "x", "y", "eixo", "phi", "n", "s", "apagar")
 
 
 def dados_iniciais() -> sp.SapataDados:
@@ -48,6 +51,7 @@ class JanelaSapata(QDialog):
         self.resize(1280, 800)
         self.caminho = Path(caminho) if caminho else None
         self._carregando = False
+        self._aplicando = False
         doc = doc if doc is not None else sd.novo(dados_iniciais())
         self.vista = VistaDocumento(doc)
         self.vista.setObjectName("vistaSapata")
@@ -80,20 +84,17 @@ class JanelaSapata(QDialog):
         f.addRow("Lastro de concreto magro", self.magro)
         col.addWidget(forma)
 
-        pilar = QGroupBox("Pilar (retangular)")
-        p = QFormLayout(pilar)
-        self.pilar_nome = QLineEdit()
-        self.pilar_nome.setObjectName("nomePilar")
-        self.bx = _spin("pilarBx", 5.0, 1000.0)
-        self.by = _spin("pilarBy", 5.0, 1000.0)
-        self.ex = _spin("pilarEx", -1000.0, 1000.0)
-        self.ey = _spin("pilarEy", -1000.0, 1000.0)
-        p.addRow("Nome", self.pilar_nome)
-        p.addRow("Lado em x", self.bx)
-        p.addRow("Lado em y", self.by)
-        p.addRow("Centro em x", self.ex)
-        p.addRow("Centro em y", self.ey)
-        col.addWidget(pilar)
+        # P.6a4b: vários pilares, cada um com a faixa transversal opcional (sapata associada)
+        pilares = QGroupBox("Pilares e faixas sob os pilares")
+        self.grade_pilares = QGridLayout(pilares)
+        for k, t in enumerate(("Pilar", "bx", "by", "x", "y", "Faixa ∥", "ø", "Barras", "s", "")):
+            self.grade_pilares.addWidget(QLabel(t), 0, k)
+        self.linhas_pilar: list[dict] = []
+        self.novo_pilar_botao = QPushButton("Novo pilar")
+        self.novo_pilar_botao.setObjectName("novoPilar")
+        self.novo_pilar_botao.clicked.connect(self.novo_pilar)
+        col.addWidget(pilares)
+        col.addWidget(self.novo_pilar_botao)
 
         mat = QGroupBox("Materiais e desenho")
         m = QFormLayout(mat)
@@ -141,7 +142,8 @@ class JanelaSapata(QDialog):
         rolagem = QScrollArea()
         rolagem.setWidgetResizable(True)
         rolagem.setWidget(painel)
-        rolagem.setMinimumWidth(380)
+        # a grade de pilares inteira sem rolagem lateral (P.6a4b)
+        rolagem.setMinimumWidth(730)
 
         divisor = QSplitter()
         divisor.addWidget(rolagem)
@@ -174,11 +176,9 @@ class JanelaSapata(QDialog):
 
     # --- formulário ↔ dados -----------------------------------------------------------------------------------------
     def _ligar(self) -> None:
-        for w in (self.B, self.L, self.h, self.h0, self.folga, self.cobrimento, self.magro, self.bx, self.by, self.ex,
-                  self.ey, self.fck):
+        for w in (self.B, self.L, self.h, self.h0, self.folga, self.cobrimento, self.magro, self.fck):
             w.valueChanged.connect(self.aplicar)
-        for w in (self.nome, self.pilar_nome):
-            w.editingFinished.connect(self.aplicar)
+        self.nome.editingFinished.connect(self.aplicar)
         self.trapezoidal.toggled.connect(self._habilitar_trapezoidal)
         self.trapezoidal.toggled.connect(self.aplicar)
         self.aco.currentIndexChanged.connect(self._ao_trocar_aco)
@@ -194,11 +194,16 @@ class JanelaSapata(QDialog):
         self.folga.setEnabled(ligado)
 
     def _bitolas(self, combo: QComboBox, atual: float) -> None:
-        combo.clear()
-        for b in BITOLAS[self.aco.currentData()]:
-            combo.addItem(f"{b:g}".replace(".", ","), b)
-        k = combo.findData(atual)
-        combo.setCurrentIndex(k if k >= 0 else 0)
+        """Refaz a lista de bitolas do aço sem disparar o campo (quem chama aplica depois)."""
+        bloqueado = combo.blockSignals(True)
+        try:
+            combo.clear()
+            for b in BITOLAS[self.aco.currentData()]:
+                combo.addItem(f"{b:g}".replace(".", ","), b)
+            k = combo.findData(atual)
+            combo.setCurrentIndex(k if k >= 0 else 0)
+        finally:
+            combo.blockSignals(bloqueado)
 
     def _ao_trocar_aco(self) -> None:
         if self._carregando:
@@ -206,6 +211,8 @@ class JanelaSapata(QDialog):
         self._carregando = True
         for _u, bit, _n, _s in self.malhas.values():
             self._bitolas(bit, bit.currentData())
+        for linha in self.linhas_pilar:
+            self._bitolas(linha["phi"], linha["phi"].currentData())
         self._carregando = False
         self.aplicar()
 
@@ -228,14 +235,7 @@ class JanelaSapata(QDialog):
             self.aco.setCurrentIndex(max(self.aco.findData(d.aco), 0))
             self.fck.setValue(d.fck or 0.0)
             self.escala.setCurrentIndex(max(self.escala.findData(app.get("escala")), 0))
-            if d.pilares:
-                nome, contorno = d.pilares[0]
-                xs, ys = zip(*contorno)
-                self.pilar_nome.setText(nome)
-                self.bx.setValue((max(xs) - min(xs)) * 100)
-                self.by.setValue((max(ys) - min(ys)) * 100)
-                self.ex.setValue((max(xs) + min(xs)) / 2 * 100)
-                self.ey.setValue((max(ys) + min(ys)) / 2 * 100)
+            self._preencher_pilares(d)
             for chave, (usar, bit, n, s) in self.malhas.items():
                 malha = d.malhas.get(chave)
                 usar.setChecked(malha is not None)
@@ -246,11 +246,128 @@ class JanelaSapata(QDialog):
         finally:
             self._carregando = False
 
+    # --- pilares ----------------------------------------------------------------------------------------------------
+    def _linha_pilar(self) -> dict:
+        """Os campos de um pilar na grade: nome, lados e centro (cm) e a faixa (eixo, ø, barras, s)."""
+        k = len(self.linhas_pilar) + 1
+        nome = QLineEdit()
+        nome.setObjectName(f"nomePilar{k}")
+        campos = {"nome": nome}
+        for chave, (a, b) in (("bx", (5.0, 1000.0)), ("by", (5.0, 1000.0)), ("x", (-1000.0, 1000.0)),
+                              ("y", (-1000.0, 1000.0))):
+            campos[chave] = _spin(f"pilar{chave}{k}", a, b, "")
+        eixo = QComboBox()
+        eixo.setObjectName(f"faixaEixo{k}")
+        for rotulo, v in (("sem", None), ("x", "x"), ("y", "y")):
+            eixo.addItem(rotulo, v)
+        phi = QComboBox()
+        phi.setObjectName(f"faixaBitola{k}")
+        self._bitolas(phi, 12.5)
+        n = QSpinBox()
+        n.setObjectName(f"faixaBarras{k}")
+        n.setRange(1, 999)
+        n.setKeyboardTracking(False)
+        sp_ = _spin(f"faixaEspacamento{k}", 2.0, 100.0, "", 3)
+        apagar = QPushButton("×")
+        apagar.setObjectName(f"apagarPilar{k}")
+        apagar.setToolTip("Apagar o pilar")
+        apagar.setMaximumWidth(32)
+        campos.update(eixo=eixo, phi=phi, n=n, s=sp_, apagar=apagar, contorno=None)
+        linha = len(self.linhas_pilar) + 1
+        for c, chave in enumerate(COLUNAS_PILAR):
+            self.grade_pilares.addWidget(campos[chave], linha, c)
+        nome.editingFinished.connect(self.aplicar)
+        for chave in ("bx", "by", "x", "y", "s"):
+            campos[chave].valueChanged.connect(self.aplicar)
+        n.valueChanged.connect(self.aplicar)
+        eixo.currentIndexChanged.connect(self.aplicar)
+        phi.currentIndexChanged.connect(self.aplicar)
+        apagar.clicked.connect(lambda _c=False, l=campos: self.apagar_pilar(l))
+        self.linhas_pilar.append(campos)
+        return campos
+
+    def _remover_linha(self, linha: dict) -> None:
+        """Tira a linha da grade; as de baixo sobem uma casa."""
+        k = self.linhas_pilar.index(linha)
+        for chave in COLUNAS_PILAR:
+            self.grade_pilares.removeWidget(linha[chave])
+            linha[chave].deleteLater()
+        self.linhas_pilar.pop(k)
+        for i, l in enumerate(self.linhas_pilar[k:], start=k + 1):
+            for c, chave in enumerate(COLUNAS_PILAR):
+                self.grade_pilares.removeWidget(l[chave])
+                self.grade_pilares.addWidget(l[chave], i, c)
+
+    def _preencher_pilares(self, d: sp.SapataDados) -> None:
+        """A grade com os pilares de `d`: reaproveita as linhas que existem (o campo em edição não some), cria ou
+        tira só as que sobram ou faltam no fim."""
+        while len(self.linhas_pilar) > len(d.pilares):
+            self._remover_linha(self.linhas_pilar[-1])
+        while len(self.linhas_pilar) < len(d.pilares):
+            self._linha_pilar()
+        for l, (nome, contorno) in zip(self.linhas_pilar, d.pilares):
+            xs, ys = zip(*contorno)
+            l["nome"].setText(nome)
+            l["bx"].setValue((max(xs) - min(xs)) * 100)
+            l["by"].setValue((max(ys) - min(ys)) * 100)
+            l["x"].setValue((max(xs) + min(xs)) / 2 * 100)
+            l["y"].setValue((max(ys) + min(ys)) / 2 * 100)
+            l["contorno"] = [tuple(p) for p in contorno]
+            fx = d.faixas.get(nome)
+            l["eixo"].setCurrentIndex(max(l["eixo"].findData(fx.eixo if fx else None), 0))
+            self._bitolas(l["phi"], fx.phi if fx else 12.5)
+            l["n"].setValue(fx.n if fx else 5)
+            l["s"].setValue((fx.s if fx else 0.10) * 100)
+
+    def _pilares(self) -> list:
+        """(nome, contorno, faixa ou None) de cada linha. O contorno gravado (pilar não retangular) fica enquanto os
+        lados e o centro dos campos forem os da caixa dele; mudou um deles, vira o retângulo dos campos."""
+        saida = []
+        for k, l in enumerate(self.linhas_pilar, start=1):
+            bx, by, cx, cy = (l[c].value() / 100 for c in ("bx", "by", "x", "y"))
+            ret = [(cx - bx / 2, cy - by / 2), (cx + bx / 2, cy - by / 2), (cx + bx / 2, cy + by / 2),
+                   (cx - bx / 2, cy + by / 2)]
+            contorno = l["contorno"]
+            if contorno:
+                xs, ys = zip(*contorno)
+                caixa = ((max(xs) - min(xs)), (max(ys) - min(ys)), (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2)
+                if not all(abs(a - b) < 5e-5 for a, b in zip(caixa, (bx, by, cx, cy))):
+                    contorno = None
+            eixo = l["eixo"].currentData()
+            faixa = sp.FaixaPilar(eixo, l["phi"].currentData(), l["n"].value(), l["s"].value() / 100) if eixo else None
+            saida.append((l["nome"].text().strip() or f"P{k}", contorno or ret, faixa))
+        return saida
+
+    def novo_pilar(self) -> bool:
+        """Um pilar 40 × 40 no centro, com o próximo nome livre (o usuário o leva ao lugar)."""
+        usados = {l["nome"].text().strip() for l in self.linhas_pilar}
+        k = next(i for i in range(1, 1000) if f"P{i}" not in usados)
+        self._carregando = True
+        l = self._linha_pilar()
+        l["nome"].setText(f"P{k}")
+        l["bx"].setValue(40.0)
+        l["by"].setValue(40.0)
+        l["n"].setValue(5)
+        l["s"].setValue(10.0)
+        self._carregando = False
+        return self.aplicar()
+
+    def _guardar_contornos(self, d: sp.SapataDados) -> None:
+        for l, (_nome, contorno) in zip(self.linhas_pilar, d.pilares):
+            l["contorno"] = [tuple(p) for p in contorno]
+
+    def apagar_pilar(self, linha: dict) -> bool:
+        """Tira o pilar (e a faixa dele) e refaz; recusado pela validação, a grade fica como estava."""
+        if linha not in self.linhas_pilar:
+            return False
+        self._remover_linha(linha)
+        feito = self.aplicar()
+        if not feito:
+            self._preencher()
+        return feito
+
     def dados(self) -> sp.SapataDados:
         """Os dados dos campos (m); a validação é a de `sapata.validar`."""
-        bx, by, ex, ey = self.bx.value() / 100, self.by.value() / 100, self.ex.value() / 100, self.ey.value() / 100
-        contorno = [(ex - bx / 2, ey - by / 2), (ex + bx / 2, ey - by / 2), (ex + bx / 2, ey + by / 2),
-                    (ex - bx / 2, ey + by / 2)]
         trap = self.trapezoidal.isChecked()
         malhas = {chave: sp.Malha(bit.currentData(), n.value(), s.value() / 100)
                   for chave, (usar, bit, n, s) in self.malhas.items() if usar.isChecked()}
@@ -258,7 +375,8 @@ class JanelaSapata(QDialog):
                               h=self.h.value() / 100, h0=self.h0.value() / 100 if trap else None,
                               cobrimento=self.cobrimento.value() / 100, aco=self.aco.currentData(),
                               fck=self.fck.value() or None, malhas=malhas,
-                              pilares=[(self.pilar_nome.text().strip() or "P1", contorno)],
+                              pilares=[(nome, contorno) for nome, contorno, _f in self._pilares()],
+                              faixas={nome: f for nome, _c, f in self._pilares() if f is not None},
                               folga=self.folga.value() / 100 if trap else None)
 
     def aplicar(self, *_args) -> bool:
@@ -275,8 +393,14 @@ class JanelaSapata(QDialog):
         if (app.get("tipo") == "sapata" and app.get("dados") == sp.para_dict(d) and app.get("escala") == escala
                 and abs(app.get("magro", -1) - magro) < 1e-9):
             return False
-        feito = self.vista.comando_documento(sd.refazer, d, escala, magro)
+        self._aplicando = True
+        try:
+            feito = self.vista.comando_documento(sd.refazer, d, escala, magro)
+        finally:
+            self._aplicando = False
         if feito:
+            self._guardar_contornos(d)
+            self._mostrar_avisos(d)
             self.mensagem.setText(f"Sapata {d.nome} refeita")
         return feito
 
@@ -288,8 +412,9 @@ class JanelaSapata(QDialog):
             self.avisos.addItem(str(erro))
 
     def _ao_mudar_documento(self) -> None:
-        """Desfazer e refazer trazem os dados de antes: os campos acompanham."""
-        if self._carregando:
+        """Desfazer e refazer trazem os dados de antes: os campos acompanham (o comando dos próprios campos não refaz a
+        grade, para não tirar o campo em edição)."""
+        if self._carregando or self._aplicando:
             return
         self._preencher()
 

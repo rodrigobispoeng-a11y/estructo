@@ -35,7 +35,7 @@ from estructo.geometria.poligonos import ponto_no_poligono as pg_ponto_no_poligo
 from estructo.geometria.solidos import contorno_do_pilar, retangulo_pilar
 from estructo.estilo_planta import EstiloPlanta
 from estructo.modelo.elementos import ALTURA_ESCALA_MM, ALTURA_TITULO_MM, DESENHOS_COM_GRIP
-from estructo.modelo.elementos import fonte_na_tela
+from estructo.modelo.elementos import FONTE_PADRAO, fonte_na_tela
 from estructo.geometria.coordenadas import Referencial
 from estructo_ui.tema import CORES, TIPOGRAFIA
 
@@ -578,6 +578,8 @@ class VistaPlanta(QWidget):
     def __init__(self, parent: QWidget | None = None, fundo_escuro: bool = False) -> None:
         super().__init__(parent)
         self.setObjectName("vistaPlanta")
+        from estructo_ui.tema.qt import registrar_fontes
+        registrar_fontes()                              # OpenGost (pedido de 11/11/2026 21h22), uma vez por sessão
         self.fundo_escuro = fundo_escuro
         self.edificio = None
         self.contornos_furo_viga: dict[str, list] = {}    # furo de viga → quadro (brilho, 19h30)
@@ -2066,7 +2068,7 @@ class VistaPlanta(QWidget):
         return pl.altura_no_modelo(pl.ALTURA_TEXTO_MM, self.escala_vista) / QFontMetricsF(self._fonte_base()).capHeight()
 
     def _fonte_base(self) -> QFont:
-        fonte = QFont()
+        fonte = QFont(FONTE_PADRAO)                    # pedido de 11/11/2026 21h22: GOST é a fonte padrão do desenho
         fonte.setPointSizeF(7.5)
         return fonte
 
@@ -4206,7 +4208,7 @@ class VistaPlanta(QWidget):
         for d in desenhos:
             if not d.pontos:
                 continue
-            familia, negrito_da_fonte = fonte_na_tela(getattr(d, "fonte", "Arial"))   # 20h19: SHX → TrueType
+            familia, negrito_da_fonte = fonte_na_tela(getattr(d, "fonte", FONTE_PADRAO))   # 20h19: SHX → TrueType
             fonte = QFont(familia)                                   # estilo Standard (pedido de 23h08)
             fonte.setStyleHint(QFont.StyleHint.SansSerif)
             fonte.setPointSizeF(10.0)
@@ -4429,7 +4431,7 @@ class VistaPlanta(QWidget):
         cor = QColor(self.cor_parte("Furo de viga", "quadro"))           # J.14b: partes do esquema
         cor_titulo = self.cor_parte("Furo de viga", "titulo")
         titulo_visivel = self.parte_visivel("Furo de viga", "titulo")
-        fonte = QFont("Arial")
+        fonte = QFont(FONTE_PADRAO)
         fonte.setStyleHint(QFont.StyleHint.SansSerif)
         fonte.setPointSizeF(10.0)
         metricas = QFontMetricsF(fonte)
@@ -4595,7 +4597,7 @@ class VistaPlanta(QWidget):
         estilo = self.estilo_projeto                                 # Estilos da planta (10/11/2026 05h11)
         nome_cor = estilo.eixo_cor or self.cor_parte("Eixo", "linha")      # J.14b: parte do esquema
         cor = QColor(nome_cor)
-        fonte = QFont("Arial")
+        fonte = QFont(FONTE_PADRAO)
         fonte.setStyleHint(QFont.StyleHint.SansSerif)
         fonte.setPointSizeF(10.0)
         r = mm(estilo.eixo_raio_bolha_mm)

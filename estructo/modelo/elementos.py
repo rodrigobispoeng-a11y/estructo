@@ -294,10 +294,26 @@ PADROES_HACHURA = ("Sólida", "Diagonal", "Diagonal invertida", "Cruzada", "Cruz
 # Pedido de 11/11/2026 20h19: fontes de CAD (SHX) usuais nos desenhos de fôrmas. O nome fica gravado no desenho e vai
 # para o estilo de texto na exportação (arquivo SHX); na tela, enquanto não houver o traçado das SHX, desenha-se com a
 # família TrueType parecida (DUVIDAS D-75, hipótese).
+# Pedido de 11/11/2026 21h23: só as SHX mais usadas em desenho técnico (as do AutoCAD e as ISO 3098, isocp/isoct); a
+# TechnicBold é o arquivo techbold.shx da família Technic.
 FONTES_CAD = {"Romans": ("romans.shx", "Arial", False), "Simplex": ("simplex.shx", "Arial", False),
+              "Romand": ("romand.shx", "Arial", True), "Romanc": ("romanc.shx", "Times New Roman", False),
+              "Romant": ("romant.shx", "Times New Roman", True), "Txt": ("txt.shx", "Arial", False),
+              "Monotxt": ("monotxt.shx", "Courier New", False), "Isocp": ("isocp.shx", "OpenGost Type A TT", False),
+              "Isoct": ("isoct.shx", "OpenGost Type A TT", False), "Complex": ("complex.shx", "Times New Roman", False),
+              "Italic": ("italic.shx", "Times New Roman", False),
               "Romans_IV25": ("romans_iv25.shx", "Arial Narrow", False), "Technic": ("technic.shx", "Arial", False),
-              "TechnicBold": ("technicbold.shx", "Arial", True)}
-FONTES_DESENHO = ("Arial", "Arial Narrow", "Calibri", "Courier New", "Times New Roman", "Verdana", *FONTES_CAD)
+              "TechnicBold": ("techbold.shx", "Arial", True)}
+# Pedido de 11/11/2026 21h22: as fontes GOST são o padrão dos desenhos. As OpenGost Type A e B (SIL OFL 1.1) vão com o
+# programa (estructo_ui/tema/fontes); a GOST 2.304 e a GOST type A (sem licença de distribuição) valem quando estão na
+# pasta de fontes do usuário ou instaladas no Windows; sem elas, o Qt usa a fonte vizinha (D-80).
+# A padrão é a Type A: é a única das duas que traz os acentos do português (a Type B, a GOST 2.304 não têm Ç, Ã, Ô...;
+# o Qt trocaria a fonte só nessas letras).
+FONTES_GOST = ("OpenGost Type A TT", "OpenGost Type B TT", "GOST 2.304", "GOST type A")
+FONTE_PADRAO = "OpenGost Type A TT"
+FONTE_PADRAO_COTA = "Romans"         # pedido de 11/11/2026 21h31: as cotas saem em Romans
+FONTES_DESENHO = (*FONTES_GOST, "Arial", "Arial Narrow", "Calibri", "Courier New", "Times New Roman", "Verdana",
+                  *FONTES_CAD)
 
 
 def fonte_na_tela(nome: str) -> tuple[str, bool]:
@@ -305,7 +321,9 @@ def fonte_na_tela(nome: str) -> tuple[str, bool]:
     if nome in FONTES_CAD:
         _arquivo, familia, negrito = FONTES_CAD[nome]
         return familia, negrito
-    return nome or "Arial", False
+    return nome or FONTE_PADRAO, False
+
+
 ESTILOS_BORDA = ("Contínua", "Tracejada", "Pontilhada", "Traço-ponto", "Sem borda")
 TERMINACOES_CHAMADA = ("Seta cheia", "Seta vazada", "Círculo", "Ponto")
 FORMAS_TAG = ("Círculo", "Slot", "Retangular")
@@ -343,7 +361,7 @@ class DesenhoPlanta:
     largura: float = 50.0        # mm de papel, Nota: largura da caixa (o texto quebra nela)
     # pedido de 10/11/2026 04h59: margem entre o texto e a caixa da nota, estilo da letra e da borda
     margem: float = 1.5          # mm de papel, Nota e Tag: do texto até a borda
-    fonte: str = "Arial"         # FONTES_DESENHO
+    fonte: str = FONTE_PADRAO    # FONTES_DESENHO (GOST de fábrica, pedido de 11/11/2026 21h22)
     negrito: bool = False
     italico: bool = False
     borda: str = "Contínua"      # ESTILOS_BORDA (Nota e Tag)

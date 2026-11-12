@@ -30,5 +30,7 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | CalculiX | — | GPL-2.0 (os cabeçalhos citam só a versão 2; conferir) | Só como programa separado, a confirmar | Candidata com ressalva | Solver (G04) |
 | Code_Aster | — | GPL-3.0 | Só como programa separado, a confirmar | Candidata com ressalva | Solver (G04) |
 | OpenSees | — | Licença própria da UC Berkeley | Só como referência | Não usar como dependência | Comparação |
+| Fontes OpenGost Type A TT e Type B TT | 0.3 (arquivos do usuário, 11/11/2026) | SIL Open Font License 1.1 | Sim (a OFL deixa distribuir com programa comercial; a fonte não pode ser vendida sozinha) | `estructo_ui/tema/fontes/` com o `OFL.txt` | Fonte padrão dos textos (J.18d) |
+| Fontes GOST 2.304 e GOST type A | — | "All rights reserved" (sem licença de distribuição) | **Não vão com o programa** | Só lidas da pasta de fontes do usuário ou da instalação do Windows (D-80) | Opção de fonte |
 
 Pendências: a licença de cada candidata é conferida de novo na versão escolhida pelo ADR do gate.

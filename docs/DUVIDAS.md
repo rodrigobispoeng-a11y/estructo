@@ -154,10 +154,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   (2) a 22.7.4.1.5 torna obrigatórias as armaduras laterais e superior com estacas numa única linha, sem fixar a
   quantidade; (3) a 21.2.1 pede reduzir a resistência com carga não uniforme, sem fixar quanto; (4) Ac1 com pilar
   excêntrico ou de forma qualquer.
-- Hipóteses adotadas (conservadoras): (1) e (2) só se aponta a exigência, sem quantidade, até o Eng. Rodrigo definir o
+- Hipóteses adotadas: (1) e (2) só se aponta a exigência, sem quantidade, até o Eng. Rodrigo definir o
   critério do escritório; (3) a tensão comparada é a máxima da flexão composta elástica da seção do pilar;
-  (4) Ac1 é o pilar ampliado em torno do próprio centroide até tocar o contorno do bloco (homotética, Ac1/Ac0 = k²);
-  retângulo com lados em proporção maior que 2 fica sem aumento.
+  com aviso quando a seção fica parcialmente tracionada (aí a σ da seção não fissurada pode ficar abaixo da real, e a
+  hipótese deixa de ser conservadora); (4) Ac1 é o pilar ampliado em torno do próprio centroide até tocar o contorno do
+  bloco (homotética, Ac1/Ac0 = k²); retângulo em qualquer orientação com lados em proporção maior que 2, pilar fora do
+  bloco e bloco não convexo ficam sem aumento; (5) a sobreposição das Ac1 de pilares vizinhos não é considerada.
 - Estado: aberta.
 
 ## D-235 — Que fontes podem ser oráculo nos testes de pilares (respondida em parte, 12/11/2026, U.1)

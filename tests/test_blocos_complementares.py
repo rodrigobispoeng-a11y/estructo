@@ -77,3 +77,27 @@ def test_contato_pilar():
     c = contato(0, retangulo(0.2, 0.6))
     assert c.fator == pytest.approx(1.0) and c.sigma_max == pytest.approx(2000 / 0.12)
     assert c.taxa < 1.0
+
+
+def test_contato_casos_sem_aumento():
+    """Pilar 0,2 × 0,6 girado 30°: continua retângulo de lados 0,2 e 0,6 (proporção 3 > 2) → fator 1, como sem giro.
+    Pilar 0,4 × 0,4 em x = 2,0, fora do bloco de ±1,25: Ac1 não existe → fator 1 e aviso. Bloco em L (não convexo):
+    fator 1 e aviso. Pilar 0,4 × 0,4 centrado com My = 200 (e = 0,1 > 0,4/6): seção parcialmente tracionada → aviso;
+    σmax = 12 500 + 200/(0,4³/6) = 31 250 kPa."""
+    contorno = ((-1.25, -1.25), (1.25, -1.25), (1.25, 1.25), (-1.25, 1.25))
+    est = tuple(Estaca(f"E{i}", x, y, 0.4) for i, (x, y) in enumerate(((-.75, -.75), (.75, -.75), (.75, .75), (-.75, .75))))
+
+    def contato(pilar, cont=contorno, **esf):
+        b = Bloco("B", cont, 1.1, est, (pilar,))
+        return ac.contato(b, Carregamento("C", {"P1": Esforcos(N=2000, **esf)}, com_peso_proprio=False))[0]
+    c = contato(PilarNoBloco("P1", 0, 0, retangulo(0.2, 0.6), rotacao=30.0))
+    assert c.fator == pytest.approx(1.0) and c.sigma_max == pytest.approx(2000 / 0.12)
+    c = contato(PilarNoBloco("P1", 2.0, 0, retangulo(0.4, 0.4)))
+    assert c.fator == pytest.approx(1.0) and any("fora do contorno" in a for a in c.avisos)
+    em_l = ((-1.25, -1.25), (1.25, -1.25), (1.25, 0.0), (0.0, 0.0), (0.0, 1.25), (-1.25, 1.25))
+    c = contato(PilarNoBloco("P1", -0.6, -0.6, retangulo(0.4, 0.4)), cont=em_l)
+    assert c.fator == pytest.approx(1.0) and any("não convexo" in a for a in c.avisos)
+    c = contato(PilarNoBloco("P1", 0, 0, retangulo(0.4, 0.4)), My=200)
+    assert c.sigma_max == pytest.approx(31250) and any("parcialmente tracionada" in a for a in c.avisos)
+    assert not ac.convexo(em_l) and ac.convexo(contorno)
+    assert ac.lados_retangulo([(0, 0), (1, 1), (0, 2), (-1, 1)]) == pytest.approx((2 ** 0.5, 2 ** 0.5))

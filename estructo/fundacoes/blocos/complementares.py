@@ -8,8 +8,10 @@
   aqui só se aponta a exigência (D-241).
 - Pressão de contato sob o pilar (21.2.1, pedida pela 22.7.3): σ máxima da flexão composta elástica da seção ≤
   fcd·√(Ac1/Ac0) ≤ 3,3·fcd. Ac1 é o pilar ampliado em torno do próprio centroide até tocar o contorno do bloco
-  (fator k, Ac1/Ac0 = k²). Hipóteses conservadoras (D-241): a tensão não uniforme entra pela σ máxima (a norma pede
-  reduzir o valor nesse caso); seção retangular com lados em proporção maior que 2 fica sem o aumento (√ = 1).
+  (fator k, Ac1/Ac0 = k²). Hipóteses (D-241): a tensão não uniforme entra pela σ máxima (a norma pede reduzir o valor
+  nesse caso), com aviso quando a seção fica parcialmente tracionada; retângulo (em qualquer orientação) com lados em
+  proporção maior que 2, pilar fora do bloco e bloco não convexo ficam sem o aumento (√ = 1); a sobreposição das Ac1 de
+  pilares vizinhos não é considerada.
 - Lateral e superior (22.7.4.1.5): obrigatórias com duas ou mais estacas numa única linha (estacas colineares).
   A quantidade não é fixada pela norma (D-241).
 """
@@ -23,6 +25,7 @@ import numpy as np
 from estructo.fundacoes.blocos.bielas import GAMA_C, GAMA_S, ResultadoBT, _sigma_linear
 from estructo.fundacoes.blocos.contrato import Bloco, Carregamento, area_centroide
 from estructo.fundacoes.blocos.nos import distancia_ate_face
+from estructo.geometria.poligonos import FORA, ponto_no_poligono
 
 FRACAO_DISTRIBUICAO = 0.20          # 22.7.4.1.2
 LIMITE_DISTRIBUICAO = 0.25          # 22.7.4.1.3
@@ -36,6 +39,7 @@ class ContatoPilar:
     fator: float                     # √(Ac1/Ac0), limitado a 3,3
     limite: float                    # kPa, fcd·fator
     taxa: float
+    avisos: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -88,25 +92,66 @@ def _centroide(poli):
     return sx, sy, a
 
 
+def convexo(poli) -> bool:
+    sinais = set()
+    n = len(poli)
+    for k in range(n):
+        (ax, ay), (bx, by), (cx, cy) = poli[k], poli[(k + 1) % n], poli[(k + 2) % n]
+        z = (bx - ax) * (cy - by) - (by - ay) * (cx - bx)
+        if abs(z) > 1e-12:
+            sinais.add(z > 0)
+    return len(sinais) <= 1
+
+
+def lados_retangulo(poli) -> tuple[float, float] | None:
+    """Lados (menor, maior) se o polígono é um retângulo em qualquer orientação, senão None."""
+    if len(poli) != 4:
+        return None
+    v = [(poli[(k + 1) % 4][0] - poli[k][0], poli[(k + 1) % 4][1] - poli[k][1]) for k in range(4)]
+    n = [math.hypot(*e) for e in v]
+    if min(n) < 1e-12:
+        return None
+    for k in range(4):
+        a, b = v[k], v[(k + 1) % 4]
+        if abs(a[0] * b[0] + a[1] * b[1]) > 1e-9 * n[k] * n[(k + 1) % 4]:
+            return None
+    return tuple(sorted((n[0], n[1])))
+
+
 def contato(bloco: Bloco, carga: Carregamento) -> tuple[ContatoPilar, ...]:
     """21.2.1 para cada pilar, com γ do carregamento já aplicado (combinação ELU)."""
     fcd = bloco.fck / GAMA_C * 1000.0
     pilares = {p.id: p for p in bloco.pilares}
+    bloco_convexo = convexo(bloco.contorno)
     saida = []
     for pid, e in carga.esforcos.items():
+        if pid not in pilares:
+            raise ValueError(f"pilar {pid} do carregamento {carga.nome} não está no bloco {bloco.id}")
         p = pilares[pid]
         poli = [(x - p.x, y - p.y) for x, y in p.contorno()]
         c0, c1, c2, *_ = _sigma_linear(poli, e.N, e.Mx, e.My)
-        smax = max(c0 + c1 * x + c2 * y for x, y in poli)
+        sig = [c0 + c1 * x + c2 * y for x, y in poli]
+        smax = max(sig)
         glob = [(p.x + x, p.y + y) for x, y in poli]
-        k = fator_ampliacao(bloco.contorno, glob)
-        xs, ys = [x for x, _ in poli], [y for _, y in poli]
-        lados = sorted((max(xs) - min(xs), max(ys) - min(ys)))
-        retangulo = len(poli) == 4 and abs(lados[0] * lados[1] - abs(area_centroide(poli)[0])) < 1e-9
-        if retangulo and lados[1] > 2.0 * lados[0]:
+        avisos = []
+        cx, cy, _ = _centroide(glob)
+        if any(ponto_no_poligono(q, bloco.contorno) == FORA for q in glob + [(cx, cy)]):
             k = 1.0
+            avisos.append(f"pilar {pid}: seção fora do contorno do bloco, pressão de contato sem aumento (21.2.1)")
+        elif not bloco_convexo:
+            k = 1.0
+            avisos.append(f"pilar {pid}: bloco não convexo, pressão de contato sem aumento (hipótese conservadora, "
+                          "D-241)")
+        else:
+            k = fator_ampliacao(bloco.contorno, glob)
+        lados = lados_retangulo(poli)
+        if lados is not None and lados[1] > 2.0 * lados[0]:
+            k = 1.0
+        if min(sig) < -1e-9:
+            avisos.append(f"pilar {pid}: seção parcialmente tracionada; σ máxima da seção não fissurada pode ficar "
+                          "abaixo da real (D-241)")
         fator = min(max(k, 1.0), 3.3)
-        saida.append(ContatoPilar(pid, smax, fator, fcd * fator, smax / (fcd * fator)))
+        saida.append(ContatoPilar(pid, smax, fator, fcd * fator, smax / (fcd * fator), tuple(avisos)))
     return tuple(saida)
 
 
@@ -130,14 +175,17 @@ def calcular(res: ResultadoBT, bloco: Bloco, fracao_distribuicao: float = FRACAO
     avisos = []
     if susp:
         avisos.append("armadura de suspensão exigida (22.7.4.1.3): "
-                      + (f"espaçamento entre estacas {esp:.2f} m > 3h = {3 * bloco.altura:.2f} m"
-                         if esp > ESPACAMENTO_SOBRE_H * bloco.altura else "distribuição acima de 25 %")
+                      + "; ".join(([f"espaçamento entre estacas {esp:.2f} m > 3h = {3 * bloco.altura:.2f} m"]
+                                   if esp > ESPACAMENTO_SOBRE_H * bloco.altura else [])
+                                  + (["distribuição acima de 25 %"]
+                                     if fracao_distribuicao > LIMITE_DISTRIBUICAO else []))
                       + "; a parcela de carga não é fixada pela norma (D-241)")
     if linha:
         avisos.append("estacas numa única linha: armaduras laterais e superior obrigatórias (22.7.4.1.5); quantidade "
                       "a definir (D-241)")
     cont = contato(bloco, carga) if carga is not None else ()
     for c in cont:
+        avisos.extend(c.avisos)
         if c.taxa > 1.0 + 1e-9:
             avisos.append(f"pilar {c.pilar}: pressão de contato {c.sigma_max:.0f} kPa > {c.limite:.0f} kPa (21.2.1)")
     return Complementares(tx, ty, fracao_distribuicao * tx / fyd, fracao_distribuicao * ty / fyd, esp, susp, linha,

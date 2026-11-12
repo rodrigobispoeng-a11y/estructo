@@ -348,6 +348,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] K.9b1 Domínio: `Escada` (linha de subida, largura, espessura, espelho, piso, desníveis do pé e do topo, cargas) em `Pavimento.escadas`; arquivo, validação (espelhos fecham o desnível), comandos, sólidos 3D por degrau e somatório (peso próprio do lance inclinado e dos degraus, cargas em projeção horizontal) com oráculo à mão
   - [x] K.9b2 Carga nos apoios (D-114): reações do lance biapoiado às vigas ou lajes do pé e do topo, no pórtico e na grelha, com aviso; importação do LANCE do LDF
   - [x] K.9b3 Tela: ferramenta Escada na planta (dois cliques), desenho em planta (degraus, seta de subida), propriedades no painel e captura
+- [x] K.9b4 (pedido de 12/11/2026 09h37, D-116) Degraus acabados: espelho e piso do degrau acabado, camadas sobre os degraus, no piso de partida e no de chegada; primeiro e último espelho de concreto ajustados pelas camadas; painel, planta, 3D e somatório revistos (oráculo à mão); captura
+- [ ] K.9b5 (pedido de 12/11/2026 09h38, D-116) Tipo da escada: lisa, plissada, espinha de peixe e em balanço, com desenho esquemático no painel; 3D e peso próprio de cada tipo (oráculo à mão); cargas nos apoios: lisa e plissada nas pontas, espinha de peixe pelas pontas da longarina, em balanço como carga linear e torção na viga lateral (resposta de 12/11/2026 09h41), com aviso; captura
 - [ ] K.9d (pedido de 12/11/2026 09h26; depois do G04 e do "fora do plano" do K.3d) Escadas especiais por MEF: lance em balanço com viga central, escada em L/U com patamar e helicoidal, modeladas em cascas (degraus como sólidos ou nervuras), com deslocamentos e esforços de casca (N11, M11...) na vista analítica: escala por faixas, valor no cursor, eixos locais, deformada com ampliação e marcadores com rótulo (a apresentação junta-se ao K.5b). Nenhum resultado na tela antes do oráculo independente (escada helicoidal com solução analítica de livro, balanço e L conferidos à mão). Referência visual (imagens de terceiros, fora do repositório) em `estructo/privado/REF-ESCADAS` da pasta do projeto
 - [ ] K.8 [validação] Aceite parcial do G05 (gerador e ações; vento fica para depois do G04). Exceção à regra de gate completo, a decidir pelo Eng. Rodrigo (G00-ACEITE seção 4)
 
@@ -368,7 +370,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [ ] S.2b2b Molas do pilar na grelha (elástico contínuo e independente, rotação X/Y e translação Z por planta, print do
   TQS em D-183), molas G7, G11 e P1 do "conforme critérios" (espera D-183) e seção com Iyz no pórtico
 - [x] S.2c CT-03 e CT-04 (pórticos, diafragma, liberações, apoio elástico) e PyNite (MIT) como segundo cálculo
-- [ ] S.3 Grelha resolvida e transferência das reações ao pórtico (ANA-02); primeira comparação com o TQS (K.7c)
+- [x] S.3a Carga concentrada na barra: `CargaConcentrada` no contrato (esquema 3) e forças nodais equivalentes no núcleo
+  (funções de forma exatas), base da transferência
+- [ ] S.3b Grelha resolvida e transferência das reações ao pórtico (ANA-02); primeira comparação com o TQS (K.7c)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
 - [ ] M.1 [validação] ADR do servidor MCP: SDK e licença, transporte local, níveis de permissão (Leitura, Proposta, Execução), mapeamento dos comandos de domínio e rastro na auditoria
@@ -502,6 +506,19 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   tolerância aprovada antes): P.6a sapata e viga alavanca (SapataCalc), P.6b estaca e bloco (FundaCalc), P.6c muro
   de arrimo e cortina (MuroCalc), P.6d punção (CalcPunc), P.6e viga e protensão (VigaCalc), P.6f pilar (pranchas de
   pilares do escritório, D-231); formulário e desenho sobre os mesmos dados, verificação quando houver esforços (G04T/G10A)
+  - [x] P.6a1 Sapata: dados da forma e arranjo das malhas; posições com as regras do SapataCalc (trechos para cima
+    em cm, 2ª camada com perna menor de um ø, folga das dobras, espaçamento para baixo em 0,5 cm, avisos)
+  - [x] P.6a2a Sapata no documento: planta com a barra representativa e a faixa, croquis como ferros (um por
+    posição, faixa com a quantidade da aplicação), tabela e resumo sem perdas, notas e título (D-153)
+  - [x] P.6a2b Cortes A-A e B-B (barras em U e em ponto, toco do pilar, magro), cotas da planta e dos cortes, marcas
+    de corte; croquis no arranjo final (B-B à direita, A-A embaixo)
+  - [ ] P.6a3 Formulário da sapata no editor, que refaz o documento a cada mudança, com desfazer
+  - [ ] P.6a4 Faixas sob pilares, sapata associada, plataforma da trapezoidal, estribos e viga alavanca
+  - [ ] P.6a5 [validação] Caso comparativo com o DXF do SapataCalc nas tolerâncias aceitas (D-149)
+- [ ] P.6g (pedido de 12/11/2026 09h42) Aplicação Escadas: menu próprio de detalhamento e ajuste da armadura das
+  escadas do modelo, aberto pela escada escolhida (tipo, degraus de concreto e camadas do K.9b4/K.9b5); armação proposta
+  por tipo (lisa, plissada, espinha de peixe, em balanço), corte longitudinal, planta e tabela; ajustes manuais com
+  reconciliação quando o modelo muda (como a L.8); verificação só com esforços validados (G04, K.9d)
 - [ ] P.7 Pranchas de armação com os detalhes editados (G11A, G.6)
 - A aplicação de lajes fica na Fase L (L.8), pelo tamanho da frente (pedido de 12/11/2026).
 
@@ -597,11 +614,12 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
 - [x] U.0 [validação] Aceite da proposta, do ADR-0011 e das D-220 a D-234 (método de projeto, alcance do método geral,
   pilar-parede, gráficos)
   VALIDADO por Eng. Rodrigo em 12/11/2026: D-220, D-221, D-225, D-233 (09h11), D-231 (09h21, pranchas do escritório), ADR-0011 aceito (09h35)
-- [ ] U.1 Referências: critérios de pilares do TQS V22 como lista de conferência (prints das telas), especificação de desenho a partir
-  das pranchas de pilares do escritório (D-231), lista de oráculos pela hierarquia da D-235 (livros consolidados e ensaios
-  publicados com autor, edição e página, aprovada pelo Eng. Rodrigo) e casos de comparação informativa (Kimura), sem copiar arquivos
-- [ ] U.2 Núcleo da seção em `estructo/concreto/secao/`: polígonos com furos, barras, concreto C20–C90 (8.2.10.1) nos
-  diagramas de ELU e de 2ª ordem, aço; integração analítica com tangente e fibras de conferência; oráculos fechados
+- [ ] U.1 Referências: especificação de desenho das pranchas do escritório em `docs/desenho/PILARES-REFERENCIA.md`
+  (feita em 12/11/2026); bibliografia de oráculos proposta na proposta 1.7 (aguarda aprovação, D-235); critérios de
+  pilares do TQS V22 (prints das telas, a pedir quando o U.10 chegar)
+- [x] U.2 Núcleo da seção em `estructo/concreto/secao/`: polígonos com furos, barras, concreto C20–C90 (8.2.10.1, com
+  ηc da 2023) nos diagramas de ELU e de 2ª ordem (D-223), aço bilinear; integração analítica por Green com tangente e
+  fibras de conferência; 27 testes com oráculos fechados (bloco 17/21 e 99/238, quad do scipy para n fracionário)
 - [ ] U.3 Equilíbrio e ELU da seção: plano de deformação para (N, Mx, My), domínios, superfície de interação, curvas
   Mx-My e N-M, aproveitamento (D-224); oráculos fechados; Kimura e FundaCalc só como comparação
 - [ ] U.4 N-M-1/r em qualquer direção, EIsec e κ pela 15.3.1; oráculo fechado (trecho elástico e pontos de domínio à mão)

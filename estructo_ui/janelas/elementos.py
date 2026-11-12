@@ -334,6 +334,8 @@ DESCRICAO_ABERTURA = DescricaoObjeto("Abertura", "abertura_laje", (
 # relação à cota da planta, positivos para baixo (como o DFS). Os campos calculados mostram o que a validação confere.
 AJUDA_DESNIVEL_ESCADA = ("Desnível em relação à cota da planta, <b>positivo para baixo</b>. O topo no nível da planta "
                          "tem 0; o pé na planta de baixo tem a altura do lance de baixo.")
+AJUDA_CAMADA_ESCADA = ("Regularização e revestimento (contrapiso, piso). O espelho e o piso do painel são os do degrau "
+                       "<b>acabado</b>; o primeiro e o último espelho de concreto saem das camadas.")
 DESCRICAO_ESCADA = DescricaoObjeto("Escada", "escada", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
     Propriedade("largura", "Largura", "Lance", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
@@ -350,6 +352,17 @@ DESCRICAO_ESCADA = DescricaoObjeto("Escada", "escada", (
     Propriedade("desnivel_fim", "Desnível do topo", "Níveis", NUMERO, grandeza="dimensao_secao", casas=1,
                 ajuda=AJUDA_DESNIVEL_ESCADA),
     Propriedade("comprimento", "Linha de subida", "Níveis", CALCULADO, calcular=lambda o: o.get("comprimento")),
+    # K.9b4 (D-116): espelho e piso acabados; camadas e os espelhos de concreto que saem delas
+    Propriedade("camada_degraus", "Camada sobre os degraus", "Camadas", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                casas=1, ajuda=AJUDA_CAMADA_ESCADA),
+    Propriedade("camada_pe", "Camada no piso de partida", "Camadas", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                casas=1, ajuda=AJUDA_CAMADA_ESCADA),
+    Propriedade("camada_topo", "Camada no piso de chegada", "Camadas", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                casas=1, ajuda=AJUDA_CAMADA_ESCADA),
+    Propriedade("primeiro_concreto", "1.º espelho de concreto", "Camadas", CALCULADO,
+                calcular=lambda o: o.get("primeiro_concreto")),
+    Propriedade("ultimo_concreto", "Último espelho de concreto", "Camadas", CALCULADO,
+                calcular=lambda o: o.get("ultimo_concreto")),
 ))
 
 
@@ -374,13 +387,21 @@ class AtributosEscada:
                 return "—"
         if chave == "comprimento":
             return f"{esc.comprimento(self.obj):.2f} m".replace(".", ",")
+        if chave in ("primeiro_concreto", "ultimo_concreto"):
+            try:
+                lista = esc.espelhos_de_concreto(self.obj)
+            except (TypeError, ValueError, ZeroDivisionError):
+                return "—"
+            valor = (lista[0] if chave == "primeiro_concreto" else lista[-1]) if lista else None
+            return "—" if valor is None else f"{valor * 100:.1f} cm".replace(".", ",")
         return getattr(self.obj, chave, padrao)
 
     def __getitem__(self, chave: str) -> Any:
         return self.get(chave)
 
     def campos_do_dominio(self, alteracoes: dict[str, Any]) -> dict[str, Any]:
-        return {k: v for k, v in alteracoes.items() if k not in ("espelhos", "comprimento")}
+        return {k: v for k, v in alteracoes.items() if k not in ("espelhos", "comprimento", "primeiro_concreto",
+                                                                  "ultimo_concreto")}
 
 
 # J.3b: furo em viga no painel (medidas em cm, como a seção; a posição ao longo da viga em m)

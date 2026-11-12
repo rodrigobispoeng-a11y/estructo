@@ -9,7 +9,7 @@ Sem Qt. Um caso de carga do snapshot por chamada; o conjunto de rigidez é o do 
 - Eixos locais: o z local de cada barra sai de `vista.eixos_locais` (v_ref = referência do z local em todas as barras,
   ADR-0009, seção D; no pilar, a direção de h; D-92) e vai ao núcleo como v_ref; vista e solver usam a mesma conta.
 - Offsets rígidos pelo vetor global; liberações locais; vínculos (restrições e molas numéricas, kN/m e kN·m/rad);
-  graus de liberdade inativos (grelha: só UZ, RX e RY); cargas uniformes do caso no trecho deformável.
+  graus de liberdade inativos (grelha: só UZ, RX e RY); cargas uniformes e concentradas do caso no trecho deformável.
 - S.2b2: elo rígido e diafragma como ligações mestre–escravo do núcleo (`nucleo.Ligacao`). Os elos ligados entre si
   formam um corpo rígido com uma raiz (o nó com vínculo; senão o nó escravo de diafragma; senão o menor ID) e os
   outros nós seguem a raiz nos 6 GL. Diafragma: os escravos seguem o mestre em UX, UY e RZ; o mestre, sem rigidez
@@ -57,6 +57,7 @@ CAPACIDADES: dict[str, tuple[str, str]] = {
     "elo_conflito": ("bloqueia", "elo rígido com dois nós apoiados, ou ligando nós de diafragmas diferentes"),
     "gl_inativos": ("resolve", "grelha: UZ, RX e RY"),
     "carga_barra": ("resolve", "uniforme global no trecho deformável"),
+    "carga_concentrada": ("resolve", "força e momento globais num ponto do trecho deformável (S.3a)"),
 }
 
 
@@ -106,6 +107,16 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
     for c in snap.cargas:
         if c.caso == caso and c.barra_id not in barras:
             erros.append(_erro("S2-CARGA", f"carga {c.id} em barra inexistente ({c.barra_id})"))
+    por_id = {b.id: b for b in snap.barras}
+    for c in snap.cargas_concentradas:
+        if c.caso != caso:
+            continue
+        b = por_id.get(c.barra_id)
+        if b is None or b.tipo == "elo_rigido":
+            erros.append(_erro("S2-CARGA", f"carga concentrada {c.id} em barra inexistente ou em elo rígido "
+                               f"({c.barra_id})"))
+        elif not 0.0 <= c.posicao <= _comprimento(snap, b, offsets) + 1e-9:
+            erros.append(_erro("S2-CARGA", f"carga concentrada {c.id} fora do trecho deformável da barra {b.id}"))
     vistos: set[str] = set()
     for v in snap.vinculos:
         if v.no in vistos or v.no not in nos:
@@ -154,6 +165,16 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
     except _Conflito as c:
         erros.append(_erro(c.codigo, str(c)))
     return erros, avisos
+
+
+def _comprimento(snap: ct.AnalysisSnapshot, b: ct.BarraAnalitica, offsets: dict[str, ct.Offset]) -> float:
+    """Comprimento do trecho deformável (entre os offsets)."""
+    pontas = []
+    for no, off in ((b.no_i, b.offset_i), (b.no_j, b.offset_j)):
+        n = snap.no(no)
+        o = offsets[off].vetor if off in offsets else (0.0, 0.0, 0.0)
+        pontas.append((n.x + o[0], n.y + o[1], n.z + o[2]))
+    return sum((pontas[1][k] - pontas[0][k]) ** 2 for k in range(3)) ** 0.5
 
 
 class _Conflito(Exception):
@@ -264,6 +285,10 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
             acc = q.setdefault(c.barra_id, [0.0, 0.0, 0.0])
             for k in range(3):
                 acc[k] += c.q[k]
+    pontuais: dict[str, list] = {}
+    for c in snap.cargas_concentradas:
+        if c.caso == caso:
+            pontuais.setdefault(c.barra_id, []).append((c.posicao, tuple(c.forca), tuple(c.momento)))
     elementos, eixos = [], {}
     barras = [b for b in snap.barras if b.tipo != "elo_rigido"]      # o elo vira ligação, não elemento
     for b in barras:
@@ -281,7 +306,8 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         e, g = mods[b.material_id]
         elementos.append(nu.Elemento(indice[b.no_i], indice[b.no_j], e, g, s.area * fa, s.iy * fiy, s.iz * fiz,
                                      s.j * fj, v_ref=z, lib_i=tuple(b.liberacoes_i), lib_j=tuple(b.liberacoes_j),
-                                     offset_i=tuple(oi), offset_j=tuple(oj), q=tuple(q.get(b.id, (0.0, 0.0, 0.0)))))
+                                     offset_i=tuple(oi), offset_j=tuple(oj), q=tuple(q.get(b.id, (0.0, 0.0, 0.0))),
+                                     pontuais=tuple(pontuais.get(b.id, ()))))
     restricoes, molas = {}, {}
     for v in snap.vinculos:
         k = indice[v.no]

@@ -28,6 +28,80 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   "permanentes favoráveis" (inofensivo, para limpar).
 - D-215 aberta. Q.4d pendente (peso do solo; cargas do processamento do Estructo).
 
+## 12/11/2026 — K.9b4, degraus acabados e camadas da escada (pedido de 09h37)
+
+- `Escada` ganha `camada_degraus`, `camada_pe` e `camada_topo` (m, padrão 0); o espelho e o piso passam a ser os do degrau
+  acabado. `escadas.subida_acabada`, `espelhos_de_concreto` (1.º = e + c_pé − c_d; meio = e; último = e + c_d − c_topo) e
+  `deslocamento_do_concreto`; n e o fechamento a 5 mm pelo desnível acabado. Sem camadas, nada muda.
+- Validação: camada negativa e primeiro ou último espelho de concreto sem altura são erros. O 3D sobe ou desce os degraus
+  de c_pé − c_d; o peso próprio não muda (perfil deslocado, D-116).
+- Painel: grupo Camadas com as três espessuras e o 1.º e o último espelho de concreto calculados.
+- Testes: `tests/test_escada_k9b4.py` (casos A, B e C à mão no cabeçalho). Captura `docs/capturas/K9b4-escada-camadas.png`.
+- Pendências: limites de conforto do degrau aguardam o Eng. Rodrigo (D-116); a captura do 3D de perto fica para a K.9b5.
+
+## 12/11/2026 — P.6a2b Sapata no documento: cortes, cotas e marcas de corte
+
+- `sapata_desenho.documento` agora tem o arranjo inteiro do SapataCalc: planta com as marcas A-A e B-B; à direita o
+  CORTE B-B girado (base à direita) e os croquis das paralelas a y; embaixo o CORTE A-A e os croquis das paralelas a
+  x; tabela, resumo e notas à direita, embaixo; título em cima.
+- Cortes pelo centro do 1º pilar (vários pilares: A-A na média dos centros em y): perfil (com a plataforma na
+  trapezoidal), lastro de concreto magro hachurado (5 cm, só no desenho, nota própria), toco do pilar com linha de
+  interrupção e arranques no nível de ocultas ("PREVER ARRANQUES"), barras paralelas em U (ponta em hb − c) e
+  perpendiculares em ponto (raio max(ø/2; 0,13 t)), cadeia de alturas e h total à direita na trapezoidal.
+- Cotas da planta: totais B e L, pilares (ou plataforma) por dentro, cadeia da posição dos pilares quando não há um
+  pilar só e centrado. Valores escritos em cm.
+- Testes: 6 novos em `tests/test_aplicacao_sapata_desenho.py` (corte pelo pilar, perfis 2,00 × 0,60 e 0,60 × 3,00,
+  U de N1 1,90 × 0,50 e de N2 2,90 × 0,4875, 15 pontos de N2 a 6,875 cm, cotas 200/300/40/5/60, trapezoidal 5/25/35/60,
+  pilar fora do centro 50/40/110, arranjo sem sobreposição). Capturas `docs/capturas/P.6a2b.png` e
+  `P.6a2b-trapezoidal.png`.
+
+## 12/11/2026 — P.6a2a Sapata no documento: planta, croquis, tabela e notas
+
+- `estructo/aplicacoes/sapata_desenho.py`: `documento(arm)` monta o documento "armadura_fundacao" no arranjo do
+  SapataCalc (REFERENCIA-SAPATACALC 3 a 7): planta com forma (plataforma e arestas na trapezoidal), pilares
+  hachurados, a barra representativa de cada posição (a do meio balanço, fora dos pilares; superior no nível de
+  ocultas) com a linha até a faixa e o ponto; croquis das paralelas a y girados à direita e das paralelas a x embaixo,
+  com as medidas dos trechos; tabela de ferros e resumo de aço sem perdas; notas em linhas de 60 caracteres; título
+  e escala (1:25 até 2,00 m de lado, 1:50 acima). Níveis pelas categorias do PADRAO-DESENHO-ARMACAO 3.2.
+- Hipótese D-153: um ferro por posição, com o U do croqui e a faixa da planta; `Faixa.quantidade_fixa` (faixa
+  `[início, fim, s, n]`) guarda a quantidade do dimensionamento. `SapataDados.folga` para a plataforma da trapezoidal.
+- Testes: `tests/test_aplicacao_sapata_desenho.py` (8), `tests/test_ferro_faixa_fixa.py` (2) e um em
+  `test_distribuicao.py`. Oráculos: C = 290 e 388 saindo dos ferros, faixas em x = 1,20 e y = −1,70, barra
+  representativa em −76,36 cm, resumo 124,9 m de ø12,5 sem perdas. Captura em `docs/capturas/P.6a2a.png`.
+- Pendente: P.6a2b (cortes, cotas, marcas de corte, magro).
+
+## 12/11/2026 — P.6a1 Sapata: posições com as regras do SapataCalc
+
+- O Eng. Rodrigo escolheu o P.6a no cartão (12/11 13h22). P.6a quebrado em P.6a1–P.6a5; o P.6a5 (caso comparativo)
+  espera a D-149.
+- `estructo/aplicacoes/sapata.py`: `SapataDados` (forma, cobrimento, aço, arranjo de cada malha) e `detalhar`, com
+  as regras do app reescritas (REFERENCIA-SAPATACALC seção 4): U de medidas externas, trechos para cima em cm, 2ª
+  camada com perna menor de um ø, folga das dobras na 1ª barra com espaçamento redistribuído, espaçamento escrito
+  para baixo em 0,5 cm, avisos (superior em trapezoidal, perna curta para o gancho a 90°, barra > 12 m).
+- `tests/test_aplicacao_sapata.py` (12 testes): o caso B 2,00 × L 3,00 × h 0,60, c 5 cm, ø12,5 das contas manuais do
+  SapataCalc (N1 23 × 290 cm C/13; N2 15 × 388 cm, perna 49), trapezoidal com h0, gancho, 12 m, massa 120,3 kg.
+## 12/11/2026 — S.3a: carga concentrada na barra
+
+- Contrato (esquema 3): `CargaConcentrada` (caso, barra, posição a partir do início do trecho deformável, força e
+  momento globais) e `AnalysisSnapshot.cargas_concentradas`. Núcleo: `Elemento.pontuais`, forças nodais equivalentes
+  por N(a)ᵀ (lineares no axial e na torção, Hermite na flexão), exatas no elemento de Euler-Bernoulli. Adaptador:
+  leva as do caso; carga fora do trecho, em barra inexistente ou em elo bloqueia (S2-CARGA).
+- Testes (`test_solver_concentrada.py`, 7, e 1 no `test_solver_snapshot.py`): biapoiada com força vertical e
+  horizontal (Pb/L, θ = Pab(L + b)/6EIL), momento concentrado (±M0/L, θ = M0(L² − 3b²)/6EIL), balanço com momento,
+  axial e torção, biengastada (Pab²/L²), barra inclinada com offsets igual à barra dividida no ponto, balanço com
+  carga concentrada pelo contrato (Pa²(3L − a)/6EI).
+- Próximo: S.3b, transferência das reações das lajes na grelha às vigas do pórtico (ANA-02).
+## 12/11/2026 — K.9a3b: C-03 (laje sem apoio) separado por nível auxiliar
+
+- `consistencia_planta.lajes_sem_apoio`: a laje só se apoia em viga do mesmo nível auxiliar e em pilar que passa pela
+  cota do nível (`_secoes_no_nivel`), como o C-02, o C-04 e o C-06. Plantas sem nível auxiliar não mudam. Fecha a
+  pendência do K.9a3.
+- Testes: dois em `tests/test_nivel_auxiliar_k9a3.py` (viga de outro nível não apoia; pilar que passa pela cota apoia).
+  Mod-Padrão (privado) continua sem C-03.
+- Dois testes do K.9a (`test_nivel_por_comando_e_desfazer` e `test_nivel_na_excecao_da_ocorrencia`) levavam a VE1 ao
+  nível 0 com o patamar L9 no nível 1: agora o L9 fica sem apoio e a validação recusa. O primeiro passa a conferir a
+  recusa e depois muda o nível sem o patamar; o segundo tira o patamar. Os oráculos de cota não mudaram.
+
 ## 12/11/2026 — S.2c: CT-03 e CT-04 no solver, com PyNite como segundo cálculo
 
 - `tests/test_solver_ct03_ct04.py` (10 testes), geometria e cargas do roteiro (ROTEIROS-E8, seção 3): pilares 20 × 60,
@@ -44,6 +118,28 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   Excentricidade de 15 % lida como 15 % da dimensão perpendicular à força (4 m); o roteiro não diz a base. No CT-03
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
+
+## 12/11/2026 — U.1 (parcial) e U.2 núcleo da seção de concreto
+- U.1: `docs/desenho/PILARES-REFERENCIA.md` com a especificação das pranchas de pilares do escritório (D-231), sem
+  copiar arquivos nem dados de obra; bibliografia de oráculos proposta na proposta 1.7, aguarda aprovação (D-235).
+  U.1 fica aberto até essa aprovação e os prints dos critérios de pilares do TQS.
+- U.2: pacote `estructo/concreto/secao/` (sem Qt): `materiais.py` (εc2, εcu, n e ηc da 8.2.10.1 da 2023, perfil 2014
+  sem ηc; diagrama de ELU 0,85·ηc·fcd e de 2ª ordem 1,10× pela hipótese da D-223; aço bilinear 8.3.6),
+  `geometria.py` (contornos anti-horários, furos horários, retângulo, círculo de mesma área, momentos de área por
+  Green, ponto dentro), `integracao.py` (plano ε = ε0 + φx·y + φy·x; Green com arestas cortadas em 0 e εc2 e
+  Gauss-Legendre de 8 ou 16 pontos; tangente 3×3; barras pontuais descontando o concreto; fibras de conferência).
+- Testes (`tests/test_secao_concreto.py`, 30): parâmetros C30/C70/C90 à mão, bloco parábola-retângulo 17/21 e 99/238
+  (exato a 1e-12), n fracionário contra `scipy.integrate.quad`, L e caixão contra fibras, convergência das fibras,
+  furo = diferença de seções, invariância por rotação, tangente contra diferença finita, círculo, só aço.
+- Convenção interna do núcleo escrita no `__init__` (compressão positiva; conversão na borda no U.9, D-234).
+- Revisão (revisor independente): APROVADO, sem erro de cálculo. Corrigido na mesma rodada: bitola da `Barra` em mm
+  com a conversão única `mm_para_m`/`m_para_mm` em `estructo/unidades.py` (ADR-0001) e teste dimensional; teste da
+  tangente com zona plastificada e barra escoada; tolerância contra fibras apertada (1e-5); convergência monotônica
+  das fibras; erro real da tangente com n fracionário declarado no docstring; leitura conservadora da D-223
+  (pico 1,10·0,85·ηc·fcd) escrita no código e na D-223. Suíte: 30 testes do item; suíte completa 2743 passou.
+- Pendências: tangente com n fracionário poderia usar Gauss-Jacobi (só velocidade do Newton); diagrama retangular
+  simplificado (λ, αc) da proposta 3.1 para comparação fica para o U.3.
+
 ## 12/11/2026 — U.0 aceito
 VALIDADO por Eng. Rodrigo em 12/11/2026 (09h35, Cuiabá): "aceito o ADR". ADR-0011 aprovado; U.0 marcado [x]. Próximo: U.1.
 

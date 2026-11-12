@@ -303,3 +303,26 @@ def test_exportar_dxf_e_reabrir_na_biblioteca_com_os_ferros(qtbot, tmp_path):
     novo = next(d for d in j.biblioteca.detalhes if d.nome == "Gancho reaberto")
     assert len(novo.ferros) == 1 and novo.ferros[0].pontos == [(10.0, 0.0), (11.0, 0.0)]
     assert novo.escala == ed.vista.doc.escala
+
+
+def test_editar_ferro_mantem_a_quantidade_fixa_da_faixa(qtbot, tmp_path):
+    # revisão do P.6a2a (D-153): faixa de 2,9 m com 25 barras escritas C/12 (a conta daria teto(2,9/0,12) + 1 = 26).
+    # Trocar só a marca mantém as 25; trocar o espaçamento volta à conta: teto(2,9/0,15) + 1 = 21
+    from estructo.desenho import comandos_documento as cd
+    from estructo.desenho import ferro_desenho as fdz
+    j, ed = _editor(qtbot, tmp_path)
+    assert ed.usar("Ferro reto")
+    ed.vista.clicar_ponto((10.0, 0.0))
+    ed.vista.clicar_ponto((12.0, 0.0))
+    (o,) = [x for x in ed.vista.doc.objetos if x.ferro is not None]
+    assert ed.vista.comando_documento(cd.editar_ferro, o.id, faixa=[(13.0, -1.45), (13.0, 1.45), 0.12, 25])
+    ed.vista.selecionar([o.id])
+    ed.perguntar_ferro = lambda valores, edicao=False, ganchos_no_eixo=False: {**valores, "marca": 4}
+    assert ed.editar_ferro()
+    f = next(x for x in ed.vista.doc.objetos if x.id == o.id).ferro
+    assert (f.marca, fdz.quantidade_total(f)) == (4, 25)
+    ed.vista.selecionar([o.id])
+    ed.perguntar_ferro = lambda valores, edicao=False, ganchos_no_eixo=False: {**valores, "espacamento": 0.15}
+    assert ed.editar_ferro()
+    f = next(x for x in ed.vista.doc.objetos if x.id == o.id).ferro
+    assert fdz.quantidade_total(f) == 21

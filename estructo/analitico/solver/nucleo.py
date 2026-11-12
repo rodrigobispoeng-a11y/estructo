@@ -9,6 +9,10 @@
 - Liberações (GL locais das pontas) por condensação estática da matriz do elemento (MGZ, cap. 7).
 - Carga distribuída uniforme no trecho deformável, vetor global em kN/m (contrato.CargaBarra), pelas forças de
   engastamento perfeito: Pq·L/2 nas forças e q·L²/12 nos momentos (tabela clássica de engastamento perfeito).
+- Carga concentrada (S.3a: força e momento, vetores globais, a uma distância a do início do trecho deformável): forças
+  nodais equivalentes pelo trabalho virtual com as funções de forma do elemento (lineares no axial e na torção,
+  cúbicas de Hermite na flexão), exatas para o elemento de Euler-Bernoulli (MGZ, 2.ª ed., cap. 4; Przemieniecki,
+  *Theory of Matrix Structural Analysis*, 1968, 11.2).
 - Ligações rígidas mestre–escravo (S.2b2: elo rígido e diafragma, MODELO-ANALITICO 5 e 6.2): os GL escolhidos do
   escravo seguem o corpo rígido do mestre, u_e = u_m + θ_m × d (d = x_e − x_m), só com os GL do mestre da mesma lista
   (no diafragma, UX, UY e RZ: não vincula a flexão vertical). Eliminação por transformação, u = T·u_r, K_r = Tᵀ·K·T,
@@ -54,6 +58,8 @@ class Elemento:
     offset_i: tuple[float, float, float] = (0.0, 0.0, 0.0)   # m, global
     offset_j: tuple[float, float, float] = (0.0, 0.0, 0.0)
     q: tuple[float, float, float] = (0.0, 0.0, 0.0)          # kN/m, global, no trecho deformável
+    # cargas concentradas: (a em m a partir do início do trecho deformável, força global kN, momento global kN·m)
+    pontuais: tuple[tuple[float, tuple[float, float, float], tuple[float, float, float]], ...] = ()
 
 
 @dataclass
@@ -117,6 +123,27 @@ def _engastamento(qx, qy, qz, L) -> np.ndarray:
                      qx * L / 2, qy * L / 2, qz * L / 2, 0.0, qz * L ** 2 / 12, -qy * L ** 2 / 12])
 
 
+def _concentrada(a: float, f, m, L: float) -> np.ndarray:
+    """Forças nodais equivalentes de força f = (fx, fy, fz) e momento m = (mx, my, mz) locais no ponto a: N(a)ᵀ·carga.
+    Flexão em z com θy = −dw/dx e em y com θz = dv/dx (a convenção da rigidez local e de `_engastamento`)."""
+    if not -1e-9 <= a <= L + 1e-9:
+        raise ValueError(f"carga concentrada fora do trecho deformável (a = {a:g}, L = {L:g})")
+    x = min(max(a, 0.0), L) / L
+    h = (1 - 3 * x ** 2 + 2 * x ** 3, L * (x - 2 * x ** 2 + x ** 3), 3 * x ** 2 - 2 * x ** 3, L * (-x ** 2 + x ** 3))
+    d = ((-6 * x + 6 * x ** 2) / L, 1 - 4 * x + 3 * x ** 2, (6 * x - 6 * x ** 2) / L, -2 * x + 3 * x ** 2)   # dH/dx
+    fx, fy, fz = f
+    mx, my, mz = m
+    v = np.zeros(12)
+    v[0], v[6] = fx * (1 - x), fx * x
+    v[3], v[9] = mx * (1 - x), mx * x
+    # flexão no plano x–y (v, θz): força fy e momento mz (trabalho mz·dv/dx)
+    v[1], v[5], v[7], v[11] = (fy * h[k] + mz * d[k] for k in range(4))
+    # flexão no plano x–z (w, −θy): força fz e momento my (trabalho my·θy = −my·dw/dx)
+    v[2], v[8] = fz * h[0] - my * d[0], fz * h[2] - my * d[2]
+    v[4], v[10] = -(fz * h[1] - my * d[1]), -(fz * h[3] - my * d[3])
+    return v
+
+
 def _antissimetrica(o) -> np.ndarray:
     ox, oy, oz = o
     return np.array([[0.0, -oz, oy], [oz, 0.0, -ox], [-oy, ox, 0.0]])
@@ -141,6 +168,8 @@ class _Dados:
         self.rot = np.kron(np.eye(4), r)
         k = rigidez_local(el, self.L)
         f = _engastamento(*(r @ np.asarray(el.q, float)), self.L)
+        for a_p, f_p, m_p in el.pontuais:
+            f = f + _concentrada(a_p, r @ np.asarray(f_p, float), r @ np.asarray(m_p, float), self.L)
         lib = np.array(list(el.lib_i) + list(el.lib_j), dtype=bool)
         self.c, self.m = np.flatnonzero(lib), np.flatnonzero(~lib)
         self.k, self.f = k, f

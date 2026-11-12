@@ -29,6 +29,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Pendente: o C-03 (laje sem apoio) ainda não filtra por nível (laje do nível apoiada só em viga do nível 0 passa no
   C-03 e a grelha do nível acusa depois); captura da lista de modelos com a grelha do nível fica para o próximo lote.
 
+## 12/11/2026 — U.0 Pilares: análise do que existe e proposta (frente nova)
+- Pedido do Eng. Rodrigo (09h35): solver de pilares pelos métodos clássicos (curvatura e κ aproximados, N-M-1/r,
+  método geral), esforços do pórtico, 2ª ordem, efeitos locais e localizados, dimensionamento, detalhamento,
+  ferramentas de lâminas de pilar-parede e curvas e superfícies de interação em 2D e 3D.
+- Inventário: nenhum app da família dimensiona pilar; FundaCalc `armadura.py` (seção circular de estaca até C50) vira
+  conferência do núcleo novo; SapataCalc (arranque), Nokkentved (`Convencao`); modelo `Pilar` do Estructo (opção
+  "Discretizado" ainda sem gerador); perfil de pilares do TQS V22 (lista de conferência); NBR 6118:2023 com a Emenda 1
+  (15.8.1 λ ≤ 200, Figura 15.3, 15.7.3, 17.2.4.1); apostila de Kimura (2021) e aulas de Portela enviadas pelo
+  Eng. Rodrigo, na pasta privada (fora do repositório), como fonte de oráculos.
+- Novos: `docs/pilares/PROPOSTA-PILARES.md`, ADR-0011 (Proposto), PLANEJAMENTO 11.8 e gate G10P (v0.15), ROADMAP
+  Fase U, D-220 a D-234.
+- Sem código e sem testes nesta iteração (só documentação).
+
+AGUARDA VALIDAÇÃO: aceite da proposta e do ADR-0011; respostas às D-220 (método de projeto), D-221 (alcance do método
+geral), D-225 (pilar-parede), D-231 (imagem Eberick e pranchas) e D-233 (gráficos 2D).
 ## 12/11/2026 — K.9a2, pórtico e grelha no nível auxiliar
 
 - `analitico/portico.py`: as vigas de cada nível auxiliar são geradas à parte, na cota do nível (nós no meio da alma em

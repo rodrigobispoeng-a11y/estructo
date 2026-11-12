@@ -97,7 +97,8 @@ class JanelaConfiguracoes(QDialog):
         f.addRow("Salvamento automático", self.intervalo_salvamento)
         f.addRow("Guardar as últimas", self.versoes)
         nota_salv = QLabel("Só com o projeto já salvo uma vez (com arquivo). Antes de gravar, o arquivo anterior vira "
-                           "Obra.0001.estr, Obra.0002.estr… na mesma pasta; as versões mais velhas saem.")
+                           "Obra.0001.estr, Obra.0002.estr… na pasta Obra_versoes, ao lado do projeto; as versões mais velhas "
+                           "saem.")
         nota_salv.setWordWrap(True)
         nota_salv.setStyleSheet(f"color:{CORES.texto_secundario};")
         f.addRow(nota_salv)

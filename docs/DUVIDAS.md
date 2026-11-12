@@ -1062,12 +1062,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 ## D-87 — Salvamento automático incremental (hipóteses adotadas, 12/11/2026 00h10, J.23)
 
 - Versões no estilo do Revit: antes de cada gravação automática o arquivo anterior é copiado para `Obra.0001.estr`,
-  `Obra.0002.estr`... na mesma pasta (número sempre crescente) e só as N mais novas ficam (padrão 5; opções 1, 3, 5,
-  10, 20).
+  `Obra.0002.estr`... na pasta `Obra_versoes`, ao lado do projeto (número sempre crescente), e só as N mais novas
+  ficam (padrão 5; opções 1, 3, 5, 10, 20). A pasta própria impede a poda de apagar um arquivo do usuário com nome
+  parecido (`Obra.2025.estr`, uma cópia manual `Obra.0001.estr`), achado da revisão.
 - Padrão ligado, a cada 10 min (opções 1, 2, 5, 10, 15, 30, 60 min), em Configurações › Geral.
 - Projeto sem arquivo (nunca salvo) não é gravado sozinho: não há onde gravar sem perguntar. A recuperação de
   sessão continua cobrindo esse caso.
-- Não grava no meio de um comando (lançamento em curso); tenta de novo no próximo intervalo. Sem alterações, não grava.
+- Não grava no meio de um comando (lançamento do ribbon ou comando da planta, como cota e medir); tenta de novo no
+  próximo intervalo. Sem alterações, não grava. Erro de gravação vai à barra de estado, sem caixa a cada intervalo.
 - Ao fechar o modelador com alterações: caixa com Salvar, Fechar sem salvar e Cancelar (o pedido citou salvar ou
   cancelar; o "Fechar sem salvar" é hipótese, para não obrigar a gravar um teste).
 

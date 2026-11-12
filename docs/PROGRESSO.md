@@ -8,11 +8,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ## 12/11/2026 — J.23, salvamento automático incremental
 
-- `estructo_ui/versoes.py`: `guardar_versao` copia o arquivo para `Obra.NNNN.estr` e apaga as versões além das N mais
-  novas. Preferências `salvamento_automatico`, `intervalo_salvamento`, `versoes_salvamento` na aba Geral das
+- `estructo_ui/versoes.py`: `guardar_versao` copia o arquivo para `Obra_versoes/Obra.NNNN.estr` e apaga as versões
+  além das N mais novas (só dentro dessa pasta, para não alcançar arquivo do usuário). Preferências `salvamento_automatico`, `intervalo_salvamento`, `versoes_salvamento` na aba Geral das
   Configurações. Temporizador na janela chama `salvar_automatico()` (pula sem arquivo, sem alterações, desligado ou
   com comando em curso). Fechar o modelador com alterações pergunta Salvar / Fechar sem salvar / Cancelar (D-87).
-- Testes: `tests/test_salvamento_automatico.py`. Captura `docs/capturas/J23-salvamento-automatico.png`.
+- Testes: `tests/test_salvamento_automatico.py` (inclui arquivos do usuário com nome parecido, comando da planta e erro
+  de gravação sem caixa). Captura `docs/capturas/J23-salvamento-automatico.png`.
+- De passagem: em Configurações, marcar "Fundo escuro nas vistas" agora atualiza o aviso de alteração.
 
 ## 11/11/2026 — J.26, primeiro número dos títulos e renumerar a seleção
 

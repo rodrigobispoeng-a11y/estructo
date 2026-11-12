@@ -16,11 +16,35 @@ def test_versoes_numeradas_crescem_e_guardam_as_ultimas(tmp_path):
         assert ver.guardar_versao(obra, 3).name == f"Obra.{k:04d}.estr"
     nomes = [p.name for _, p in ver.versoes(obra)]
     assert nomes == ["Obra.0003.estr", "Obra.0004.estr", "Obra.0005.estr"]
-    assert (tmp_path / "Obra.0005.estr").read_text() == "conteudo 5"
+    pasta = tmp_path / "Obra_versoes"
+    assert sorted(p.name for p in pasta.iterdir()) == nomes        # numa pasta só delas
+    assert (pasta / "Obra.0005.estr").read_text() == "conteudo 5"
     (tmp_path / "Outra.0009.estr").write_text("x")                # versão de outro projeto não conta
     obra.write_text("conteudo 6")
     assert ver.guardar_versao(obra, 3).name == "Obra.0006.estr"
     assert (tmp_path / "Outra.0009.estr").exists()
+
+
+def test_poda_nao_apaga_arquivos_do_usuario_com_nome_parecido(tmp_path):
+    """Revisão do J.23: um projeto `Obra.2025.estr` ou uma cópia manual `Obra.0001.estr` na mesma pasta não são versões
+    e continuam lá depois de muitas gravações, mesmo guardando só a última."""
+    obra = tmp_path / "Obra.estr"
+    alheios = {"Obra.2025.estr": "outro projeto", "Obra.0001.estr": "copia manual"}
+    for nome, texto in alheios.items():
+        (tmp_path / nome).write_text(texto)
+    for k in range(1, 5):
+        obra.write_text(f"conteudo {k}")
+        assert ver.guardar_versao(obra, 1).name == f"Obra.{k:04d}.estr"
+    for nome, texto in alheios.items():
+        assert (tmp_path / nome).read_text() == texto
+    assert [p.name for _, p in ver.versoes(obra)] == ["Obra.0004.estr"]
+
+
+def test_projeto_com_ponto_no_nome(tmp_path):
+    obra = tmp_path / "Obra.0003.estr"
+    obra.write_text("a")
+    destino = ver.guardar_versao(obra, 2)
+    assert destino == tmp_path / "Obra.0003_versoes" / "Obra.0003.0001.estr" and obra.read_text() == "a"
 
 
 def test_preferencias_do_salvamento_gravam_e_recusam_valor_fora(tmp_path):
@@ -81,6 +105,27 @@ def test_salvar_automatico_grava_e_guarda_a_versao_anterior(janela):
     janela.barra_opcoes.comando = "modelagem.viga"                   # comando em curso: espera
     janela.inserir_pilar()
     assert janela.salvar_automatico() is None and janela.ha_alteracoes()
+    janela.barra_opcoes.comando = None
+    from types import SimpleNamespace
+    planta = SimpleNamespace(comando="medir")                        # comando da própria planta (cota, medir)
+    janela._plantas = lambda: [planta]
+    assert janela.salvar_automatico() is None and janela.ha_alteracoes()
+    del janela._plantas                                              # sem comando: grava
+    assert janela.salvar_automatico() is not None
+
+
+def test_erro_no_salvamento_automatico_nao_abre_caixa(janela, monkeypatch):
+    from estructo.modelo import arquivo
+    from PySide6.QtWidgets import QMessageBox
+    caixas = []
+    monkeypatch.setattr(QMessageBox, "critical", lambda *a, **k: caixas.append(a))
+    def falha(*_a, **_k):
+        raise OSError("disco cheio")
+    monkeypatch.setattr(arquivo, "salvar", falha)
+    janela.inserir_pilar()
+    assert janela.salvar_automatico() is None
+    assert caixas == [] and "disco cheio" in janela.statusBar().currentMessage()
+    assert janela.ha_alteracoes()
 
 
 def test_temporizador_segue_as_configuracoes(janela):

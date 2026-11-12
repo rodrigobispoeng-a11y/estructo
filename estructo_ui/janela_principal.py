@@ -4603,14 +4603,15 @@ class JanelaPrincipal(QMainWindow):
         comando em curso (lançando, movendo), espera o próximo intervalo. Devolve a versão guardada, se houve."""
         from estructo_ui import versoes as ver
         if (self.projeto is None or self.caminho_projeto is None or not self.ha_alteracoes()
-                or not self.preferencias.salvamento_automatico or self.barra_opcoes.comando):
+                or not self.preferencias.salvamento_automatico or self.barra_opcoes.comando
+                or any(p.comando is not None for p in self._plantas())):
             return None
         try:
             versao = ver.guardar_versao(self.caminho_projeto, self.preferencias.versoes_salvamento)
         except OSError as erro:
             self.statusBar().showMessage(f"Salvamento automático: a versão anterior não foi guardada ({erro})", 8000)
             return None
-        if not self.salvar_projeto():
+        if not self.salvar_projeto(silencioso=True):      # erro vai à barra de estado, sem caixa a cada intervalo
             return None
         self.statusBar().showMessage(f"Salvo automaticamente: {self.caminho_projeto}"
                                      + (f" (anterior em {Path(versao).name})" if versao else ""), 5000)
@@ -4667,7 +4668,10 @@ class JanelaPrincipal(QMainWindow):
         try:
             biblioteca.salvar(biblioteca.do_projeto(self.projeto, nome), caminho)
         except (OSError, ValueError) as erro:
-            QMessageBox.critical(self, "Não foi possível salvar", f"{caminho}\n\n{erro}")
+            if silencioso:                     # J.23: o salvamento automático não abre caixa no meio do trabalho
+                self.statusBar().showMessage(f"Salvamento automático falhou: {caminho} ({erro})", 10000)
+            else:
+                QMessageBox.critical(self, "Não foi possível salvar", f"{caminho}\n\n{erro}")
             return False
         self.statusBar().showMessage(f"Biblioteca salva: {caminho}", 5000)
         return True
@@ -4846,7 +4850,7 @@ class JanelaPrincipal(QMainWindow):
         self.selecionar_na_arvore(("edificio", recente.edificio_id))
         return True
 
-    def salvar_projeto(self, como: bool = False) -> bool:
+    def salvar_projeto(self, como: bool = False, silencioso: bool = False) -> bool:
         if self.projeto is None:
             self.statusBar().showMessage("Nenhum projeto aberto para salvar", 4000)
             return False
@@ -4863,7 +4867,10 @@ class JanelaPrincipal(QMainWindow):
         try:
             arquivo_projeto.salvar(self.projeto, caminho)
         except (OSError, ValueError) as erro:
-            QMessageBox.critical(self, "Não foi possível salvar", f"{caminho}\n\n{erro}")
+            if silencioso:                     # J.23: o salvamento automático não abre caixa no meio do trabalho
+                self.statusBar().showMessage(f"Salvamento automático falhou: {caminho} ({erro})", 10000)
+            else:
+                QMessageBox.critical(self, "Não foi possível salvar", f"{caminho}\n\n{erro}")
             return False
         self._apagar_recuperacao()   # a cópia de recuperação perde a razão de existir
         self.caminho_projeto = caminho

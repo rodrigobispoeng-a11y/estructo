@@ -18,6 +18,11 @@ from estructo_ui.tema.qt import aplicar_tema  # noqa: E402
 
 
 def criar(nome: str):
+    if nome == "bloco":                         # Q.8a: visualizador do bloco isolado com o exemplo de 4 estacas
+        from estructo_ui.blocos.visualizador import exemplo
+        tela = exemplo()
+        tela.resize(1500, 900)
+        return tela
     if nome == "amostra":
         from estructo_ui.amostra_tema import AmostraTema
         return AmostraTema()
@@ -990,6 +995,13 @@ def main() -> None:
         imagem = app.primaryScreen().grabWindow(tela.winId())
     else:
         imagem = tela.grab()
+        # Q.8a: vista 3D do bloco desenhada fora da tela pelo VTK, colada na posição dela
+        from estructo_ui.blocos.vista3d_bloco import Vista3DBloco
+        from PySide6.QtGui import QPainter as _Pintor
+        for v3 in tela.findChildren(Vista3DBloco):
+            pintor = _Pintor(imagem)
+            pintor.drawImage(v3.mapTo(tela, v3.rect().topLeft()), v3.imagem(v3.width(), v3.height()))
+            pintor.end()
     popup = getattr(tela, "_popup_para_captura", None)
     if popup is not None and (popup.isVisible() or getattr(tela, "_ancora_popup", None) is not None):
         # janela flutuante (lista da busca): desenhada por cima, na posição em que aparece

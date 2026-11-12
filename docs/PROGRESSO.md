@@ -25,6 +25,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   `faixas`, `malhas` ou `pilares` no formato errado quebrava a abertura (agora recusado com mensagem); a conferência do
   cobrimento passou a usar a face da barra (eixo + ø/2).
 - Pendente: P.6a4c (malha só fora das faixas, se pedido) e P.6a4d (estribos e viga alavanca); D-154 aberta.
+## 12/11/2026 — Q.8a: visualizador do bloco isolado (primeira versão)
+
+- `estructo/fundacoes/blocos/vista.py` (sem Qt): cena do bloco para a tela (sólidos, barras da treliça com força,
+  setas de cargas e reações, cores e espessuras, resumo das barras com As).
+- `estructo_ui/blocos/`: `vista3d_bloco.py` (VTK, órbita e zoom na tela; fora da tela devolve o quadro como imagem),
+  `planta_bloco.py` (QPainter) e `visualizador.py` (combinação, método de reações R1/R2, solução elástica ou mínimo
+  aço, camadas, tabelas de reações com envoltória e geotecnia, de barras e de avisos; faixa "não comparado com o TQS").
+  Nenhum cálculo na tela: tudo vem de `cargas`, `envoltoria`, `reacoes` e `bielas`.
+- `tools/capturar.py bloco`: a vista 3D desenhada fora da tela é colada na captura. Captura em
+  `docs/capturas/Q.8a-visualizador-bloco.png` (exemplo de 4 estacas, ELU5 com vento 0° principal; dados de exemplo).
+- Testes: `test_blocos_vista.py` (cena com reações do Nokkentved à mão, R = 300 ± 30, e a tela mostrando os mesmos
+  números; reação com peso próprio marcada "c/ PP").
+- Revisor: APROVADO; da lista fina entraram o "c/ PP" nos rótulos, a legenda pelas cores do domínio e a recusa do
+  método de reações tratada na tela; o resto foi para o Q.8b.
+- D-204 respondida pelo Eng. Rodrigo (arranques pelo dimensionamento do pilar): item Q.5d3, contrato combinado com a
+  frente de pilares (U.9, `ArranquePilar`); a tensão linear fica marcada como provisória nos avisos.
+
 
 ## 12/11/2026 — P.6a3 Formulário da sapata
 
@@ -201,6 +218,24 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   Excentricidade de 15 % lida como 15 % da dimensão perpendicular à força (4 m); o roteiro não diz a base. No CT-03
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
+
+## 12/11/2026 — U.4 Relação momento-curvatura e rigidez secante
+- `estructo/concreto/secao/momento_curvatura.py`: ponto com curvatura dada para N e direção de momento β (Newton em
+  ε0 e na direção α do vetor curvatura, que só coincide com β em seção simétrica); curva M × 1/r até a curvatura
+  última (εcu no concreto ou −10‰ no aço); rigidez secante pela 15.3.1 e Figura 15.1: curva de 2ª ordem com
+  N = NRd/γf3, ponto B em M = MRd/γf3 (MRd do ELU em NRd), (EI)sec = (MRd/γf3)/(1/r)B e κsec = (EI)sec/(Ac·h²·fcd).
+- Revisão: a 1ª rodada REPROVOU (a curvatura última ignorava o pivô C e passava do ELU no domínio 5, até 3,6×);
+  corrigido em `_excesso` (εc2 a (1 − εc2/εcu)·h da borda, na direção do gradiente) e testado; 2ª rodada APROVADO.
+- Testes (`tests/test_momento_curvatura.py`, 9): parábola integrada à mão no retângulo todo comprimido; pontos da
+  curva e curvatura última nos pivôs A, B e C (domínio 5 com N e M integrados por quad em y) contra equilíbrio escalar com o bloco parábola-retângulo fechado; EIsec e κ com MRd e o
+  ponto B achados só pela conta à mão; simetria no quadrado e flexão oblíqua em L (momento na direção pedida).
+- Captura de resultado: `/mnt/project-files/estructo/pilares/capturas/U4-momento-curvatura.png` (provisória,
+  matplotlib fora do repositório).
+- Pendências: seção assimétrica com momento já em curvatura nula (N fora do centroide) não satisfaz a direção do
+  momento para curvaturas pequenas (a curva para no primeiro ponto sem equilíbrio); o pico 1,10 fcd literal da
+  Figura 15.1 contra o 1,10·0,85·ηc·fcd adotado segue na D-223; comparação informativa com o Kimura (Ex. 10 a 13);
+  em 1/r = 0 não há solução para N entre N(εc2 uniforme) e o pico real (aço CA-50 com εyd > εc2); κ em flexão
+  oblíqua usa h projetado na direção β (ambíguo em seção assimétrica, registrar com a D-222).
 
 ## 12/11/2026 — U.3 ELU e equilíbrio da seção
 - `estructo/concreto/secao/elu.py`: planos de ruína pelos pivôs A, B e C (17.2.2, εc2 e εcu da 8.2.10.1, 10‰ no aço)

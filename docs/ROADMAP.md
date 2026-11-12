@@ -522,7 +522,8 @@ tirantes 3D gerados e editáveis, verificações, visualizador do bloco isolado 
 Dúvidas D-200 a D-219.
 - [x] Q.0a [validação] Ordem de entrega. VALIDADO por Eng. Rodrigo em 12/11/2026 08h38: "Bloco rígido completo
   primeiro" (o código começa pelo bloco rígido)
-- [ ] Q.0b [validação] Aprovação do ADR-0010 e respostas às D-200 a D-211 (D-209 respondida em 12/11/2026 08h40)
+- [ ] Q.0b [validação] Aprovação do ADR-0010 e respostas às D-200 a D-211 (D-209 respondida em 12/11/2026 08h40;
+  ADR-0010 APROVADO por Eng. Rodrigo em 12/11/2026 09h03; faltam as dúvidas)
 - [ ] Q.1 Referências: critérios de blocos do TQS V22 (prints das telas; os .DPS são cifrados), DXFs de blocos do
   escritório (D-209), prancha `Fun_4_4_Armacao_de_blocos.DWG` do TQS e livros com edição e página (D-208), resumidos
   como especificação de desenho e lista de oráculos, sem copiar arquivos
@@ -531,7 +532,9 @@ Dúvidas D-200 a D-219.
 - [ ] Q.2b Bloco e estacas como elementos do modelo: arquivo de projeto, comandos de domínio e critérios
 - [x] Q.3a R1 Nokkentved: método do FundaCalc `blocos/` reescrito em kN na convenção do contrato (a `Convencao` do
   TQS fica no leitor do Q.4); oráculos à mão no teste
-- [ ] Q.3a2 Oráculo de livro (edição e página) para 3 e 4 estacas no R1 e no R2, depois da D-208
+- [ ] Q.3a2 Oráculo de livro (edição e página) para 3 e 4 estacas no R1 e no R2, depois da D-208 (só bibliografia
+  técnica robusta, regra de 12/11/2026; trabalhos acadêmicos e cursos são só conferência; fontes em
+  `docs/blocos/REFERENCIAS-BLOCOS.md`)
 - [x] Q.3b R2 bloco rígido de 6 GL (Schiel): estacas inclinadas e de rigidez diferente, mola transversal na cabeça,
   carga sem rigidez declarada como não absorvida; teste R2 = R1 nas hipóteses do R1
 - [ ] Q.3b2 R2: cabeça engastada (rigidez à rotação) e estaca que não resiste à tração (iteração)
@@ -541,10 +544,16 @@ Dúvidas D-200 a D-219.
 - [ ] Q.3f Quadro comparativo de reações e convergência de malha (Richardson), com tolerâncias aprovadas antes
 - [ ] Q.4 Cargas: digitadas e importadas do TQS (leitor do `ESFORCOS-ATUANTES.TXT`), combinações ELU, características
   e de serviço à vista, peso próprio do bloco e do solo (D-205, D-206); envoltória do edifício depois do G04/G07
-- [ ] Q.5a B1 Blévot (2, 3 e 4 estacas) com oráculo de livro
+- [x] Q.5a B1 Blévot (2, 3 e 4 estacas); oráculo à mão no teste
+- [ ] Q.5a2 B1: oráculo de bibliografia técnica robusta com página (critério original do Q.5a e do G10B), depois
+  da D-208
 - [ ] Q.5b B2 CEB-70 (seções S1 e S2)
-- [ ] Q.5c B3 treliça espacial gerada, um pilar: sub-regiões, nós, bielas, tirantes, solução elástica e por mínimo
-  volume de aço; teste B3 = B1 no bloco simétrico (D-200, D-202, D-203)
+- [x] Q.5c B3 treliça espacial gerada, um pilar: sub-regiões, nós, bielas, tirantes, solução elástica e por mínimo
+  volume de aço; teste B3 = B1 no bloco simétrico (D-200, D-202, D-203); 4 estacas com momento por
+  equilíbrio dos nós à mão (geometria de Gomes 2015, que é só conferência); antecipa parte do Q.5d (dois
+  pilares com pilar-parede, tirante superior) sem cobri-lo
+- [ ] Q.5h CSFM (campos de tensão compatíveis, Kaufmann et al. 2020) como método de comparação: 2D primeiro, depois 3D
+- [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [ ] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204)
 - [ ] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio
 - [ ] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes

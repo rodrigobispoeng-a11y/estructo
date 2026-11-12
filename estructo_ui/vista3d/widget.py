@@ -580,6 +580,8 @@ class Vista3D(QWidget):
         self._posicionar_barra_flutuante()
 
     # --- interação -----------------------------------------------------------------------------
+    rotacao_livre = False                   # K.5: trackball livre em vez da órbita com Z vertical
+
     def _configurar_interacao(self) -> None:
         from vtkmodules.vtkInteractionStyle import vtkInteractorStyleTrackballCamera
         from vtkmodules.vtkInteractionWidgets import vtkCameraOrientationWidget
@@ -629,8 +631,9 @@ class Vista3D(QWidget):
                 self._camera_mudou()
 
         def mover(_obj, _evento):
-            # VIS-08: a rotação é a órbita com Z vertical, não o trackball livre (que inclina o prédio)
-            if estilo.GetState() != 1:              # VTKIS_ROTATE
+            # VIS-08: a rotação é a órbita com Z vertical, não o trackball livre (que inclina o prédio); a vista
+            # analítica (K.5) pode ligar a rotação livre, como no TQS
+            if estilo.GetState() != 1 or self.rotacao_livre:              # VTKIS_ROTATE
                 estilo.OnMouseMove()
                 if self.modo_medicao is not None and estilo.GetState() == 0:     # J.21: prévia da captura
                     self.previa_de_medicao(*interator.GetEventPosition())

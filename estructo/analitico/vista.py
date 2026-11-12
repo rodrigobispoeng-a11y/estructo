@@ -1,0 +1,239 @@
+"""K.5: vista analítica para o 3D (dado puro, sem Qt e sem VTK). docs/analise/MODELO-ANALITICO.md, seções 2.3 (eixos
+locais), 5 (offsets), 6 (vínculos e diafragma) e 7 (grelha); PLANEJAMENTO: "a visualização analítica desliga o sólido
+físico e mostra malha, eixos, vínculos e carregamentos".
+
+Do `AnalysisSnapshot` (pórtico ou grelha de cada pavimento) sai a lista do que desenhar: traços das barras (pelo trecho
+deformável, entre os offsets), trechos rígidos, nós, símbolos de vínculo, triedros dos eixos locais, setas das cargas e
+as ligações do diafragma. A tela (estructo_ui/vista3d) só pinta. Nada aqui é resultado: a geometria ainda não foi
+comparada com o TQS (K.7), e a vista mostra o aviso.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+from estructo.analitico import contrato as ct
+
+AVISO = "Modelo analítico: geometria não comparada com o TQS (K.7)"
+Vetor = tuple[float, float, float]
+COS_VERTICAL = math.cos(1e-6)          # "quase vertical": ângulo entre x local e Z ≤ 1·10⁻⁶ rad (seção 2.3)
+
+
+@dataclass(frozen=True)
+class Traco:
+    a: Vetor
+    b: Vetor
+    tipo: str                 # "pilar" | "viga" | "laje" | "rigido" | "elo"
+    barra_id: str
+    elemento_id: str
+
+
+@dataclass(frozen=True)
+class Marca:
+    p: Vetor
+    no_id: str
+    mestre: bool = False
+
+
+@dataclass(frozen=True)
+class Apoio:
+    p: Vetor
+    tipo: str                 # "engaste" | "articulado" | "mola" | "apoio_z" | "outro"
+    no_id: str
+    elemento_id: str
+
+
+@dataclass(frozen=True)
+class Triedro:
+    origem: Vetor
+    x: Vetor
+    y: Vetor
+    z: Vetor
+    barra_id: str
+
+
+@dataclass(frozen=True)
+class Seta:
+    cauda: Vetor
+    ponta: Vetor              # a ponta toca a barra (como no TQS)
+    caso: str
+    q: float                  # kN/m, módulo
+    barra_id: str
+
+
+@dataclass(frozen=True)
+class CenaAnalitica:
+    tracos: tuple[Traco, ...] = ()
+    marcas: tuple[Marca, ...] = ()
+    apoios: tuple[Apoio, ...] = ()
+    triedros: tuple[Triedro, ...] = ()
+    setas: tuple[Seta, ...] = ()
+    diafragma: tuple[tuple[Vetor, Vetor], ...] = ()
+    casos: tuple[str, ...] = ()
+    aviso: str = AVISO
+    contagem: dict = field(default_factory=dict)
+
+
+# --- vetores -----------------------------------------------------------------------------------------------------
+def _sub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _soma(a, b):
+    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+
+
+def _esc(a, k):
+    return (a[0] * k, a[1] * k, a[2] * k)
+
+
+def _dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _vet(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _unit(a):
+    n = math.sqrt(_dot(a, a))
+    return (0.0, 0.0, 0.0) if n == 0 else _esc(a, 1.0 / n)
+
+
+def _limpo(a):
+    return tuple(0.0 if abs(c) < 1e-12 else c for c in a)
+
+
+# --- geometria da barra --------------------------------------------------------------------------------------------
+def extremos(snap: ct.AnalysisSnapshot, barra: ct.BarraAnalitica) -> tuple[Vetor, Vetor]:
+    """Pontas do trecho deformável: nó + vetor do offset (seção 5)."""
+    ni, nj = snap.no(barra.no_i), snap.no(barra.no_j)
+    oi, oj = snap.offset(barra.offset_i), snap.offset(barra.offset_j)
+    a = (ni.x, ni.y, ni.z) if oi is None else _soma((ni.x, ni.y, ni.z), oi.vetor)
+    b = (nj.x, nj.y, nj.z) if oj is None else _soma((nj.x, nj.y, nj.z), oj.vetor)
+    return a, b
+
+
+def _de_pilar(barra: ct.BarraAnalitica) -> bool:
+    return any(o.motivo == "lance_pilar" for o in barra.origem)
+
+
+def eixos_locais(barra: ct.BarraAnalitica, a: Vetor, b: Vetor) -> tuple[Vetor, Vetor, Vetor]:
+    """Eixos locais (seção 2.3): x de i para j pelo trecho deformável. Viga e grelha: o v_ref dá o z local (projetado
+    no plano normal a x), y = z × x. Pilar e elo vertical: o v_ref do gerador é a direção de b, y local (z = x × y).
+    A seção 2.3 diz que o v_ref define o plano x–z; o gerador do pilar grava a direção de b (D-92, a unificar antes do
+    solver, G04); a vista segue o que o gerador quis dizer em cada caso."""
+    x = _unit(_sub(b, a))
+    if x == (0.0, 0.0, 0.0):
+        return x, x, x
+    v = barra.v_ref
+    vertical = abs(x[2]) >= COS_VERTICAL
+    if _de_pilar(barra) or (barra.tipo == "elo_rigido" and vertical):
+        y = _unit(_sub(v, _esc(x, _dot(v, x))))              # Gram–Schmidt
+        z = _vet(x, y)
+    else:
+        z = _unit(_sub(v, _esc(x, _dot(v, x))))
+        y = _vet(z, x)
+    return _limpo(x), _limpo(y), _limpo(z)
+
+
+def tipo_do_traco(barra: ct.BarraAnalitica) -> str:
+    if barra.tipo == "elo_rigido":
+        return "elo"
+    if barra.tipo == "grelha_laje":
+        return "laje"
+    if barra.tipo == "grelha_viga":
+        return "viga"
+    return "pilar" if _de_pilar(barra) else "viga"
+
+
+def tipo_do_apoio(v: ct.Vinculo) -> str:
+    """Símbolo do vínculo: engaste (6 GL presos), articulado (3 translações presas, giros livres), mola (há mola ou
+    regra de mola: G7, G11, P18), apoio_z (só UZ preso, sem mola), outro."""
+    if v.molas or v.mola_regra is not None:
+        return "mola"
+    r = v.restricoes
+    if all(r):
+        return "engaste"
+    if r[:3] == (True, True, True) and not any(r[3:]):
+        return "articulado"
+    if r == (False, False, True, False, False, False):
+        return "apoio_z"
+    return "outro"
+
+
+# --- montagem ------------------------------------------------------------------------------------------------------
+def montar(snapshots, *, caso: str | None = None, eixos: bool = True, comprimento_seta: float = 0.6,
+           tamanho_triedro: float = 0.3) -> CenaAnalitica:
+    """Cena analítica de um ou mais snapshots (o pórtico e as grelhas). Setas só do `caso` pedido (None = nenhum):
+    uma por barra carregada, no meio do trecho deformável, com a ponta na barra, no sentido de q e com comprimento
+    proporcional a |q| (a maior carga do caso mede `comprimento_seta`). Triedro no meio de cada barra deformável,
+    com lado = min(tamanho_triedro, L/4)."""
+    tracos, marcas, apoios, triedros, setas, diafragma = [], [], [], [], [], []
+    casos = set()
+    cargas_do_caso = []
+    for s in snapshots:
+        nos = {n.id: n for n in s.nos}
+        mestres = {d.mestre for d in s.diafragmas}
+        for n in s.nos:
+            marcas.append(Marca((n.x, n.y, n.z), n.id, n.id in mestres))
+        pontas = {}
+        for b in s.barras:
+            a, c = extremos(s, b)
+            pontas[b.id] = (a, c)
+            elem = b.origem[0].elemento_id if b.origem else ""
+            tracos.append(Traco(a, c, tipo_do_traco(b), b.id, elem))
+            for no_id, off_id, p in ((b.no_i, b.offset_i, a), (b.no_j, b.offset_j, c)):
+                if off_id is not None:
+                    n = nos[no_id]
+                    tracos.append(Traco((n.x, n.y, n.z), p, "rigido", b.id, elem))
+            if eixos and b.tipo != "elo_rigido":
+                L = math.dist(a, c)
+                if L > 0:
+                    x, y, z = eixos_locais(b, a, c)
+                    t = min(tamanho_triedro, L / 4)
+                    m = _esc(_soma(a, c), 0.5)
+                    triedros.append(Triedro(m, _esc(x, t), _esc(y, t), _esc(z, t), b.id))
+        for v in s.vinculos:
+            n = nos[v.no]
+            apoios.append(Apoio((n.x, n.y, n.z), tipo_do_apoio(v), v.no, v.origem[0].elemento_id if v.origem else ""))
+        for d in s.diafragmas:
+            m = nos[d.mestre]
+            for e in d.escravos:
+                n = nos[e]
+                diafragma.append(((m.x, m.y, m.z), (n.x, n.y, n.z)))
+        for carga in s.cargas:
+            casos.add(carga.caso)
+            if carga.caso == caso and carga.barra_id in pontas:
+                cargas_do_caso.append((carga, pontas[carga.barra_id]))
+    qmax = max((math.sqrt(_dot(c.q, c.q)) for c, _p in cargas_do_caso), default=0.0)
+    for carga, (a, c) in cargas_do_caso:
+        q = math.sqrt(_dot(carga.q, carga.q))
+        if q == 0 or qmax == 0:
+            continue
+        ponta = _esc(_soma(a, c), 0.5)
+        cauda = _sub(ponta, _esc(_unit(carga.q), comprimento_seta * q / qmax))
+        setas.append(Seta(cauda, ponta, carga.caso, q, carga.barra_id))
+    contagem = {"nós": len(marcas), "barras": sum(1 for t in tracos if t.tipo != "rigido"),
+                "vínculos": len(apoios), "cargas": len(setas)}
+    return CenaAnalitica(tuple(tracos), tuple(marcas), tuple(apoios), tuple(triedros), tuple(setas), tuple(diafragma),
+                         tuple(sorted(casos)), AVISO, contagem)
+
+
+def modelos_do_edificio(edificio) -> list[tuple[str, str]]:
+    """Os modelos que a vista oferece, como (rótulo, chave): o pórtico espacial (chave "") e a grelha de cada planta
+    com vigas ou lajes (chave = id do pavimento), em ordem de cota."""
+    modelos = [("Pórtico espacial", "")]
+    for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
+        if pav.vigas or pav.lajes:
+            modelos.append((f"Grelha • {pav.nome}", pav.id))
+    return modelos
+
+
+def gerar_modelo(projeto, edificio, chave: str) -> ct.AnalysisSnapshot:
+    """O snapshot com as cargas (K.4b2): pórtico (chave "") ou a grelha da planta na 1ª ocorrência (as repetições do
+    tipo sem exceção compartilham a grelha, seção 7)."""
+    from estructo.analitico import cargas, grelha, portico
+    if not chave:
+        return cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
+    return cargas.carregar_grelha(projeto, edificio, grelha.gerar(projeto, edificio, chave), chave)

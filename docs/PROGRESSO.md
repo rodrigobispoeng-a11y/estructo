@@ -6,6 +6,24 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.5, vista analítica no 3D
+
+- `estructo/analitico/vista.py` (sem Qt): `montar(snapshots, caso)` dá traços das barras por tipo (pelo trecho
+  deformável), trechos rígidos, nós, vínculos (engaste, articulado, mola, apoio em Z), triedros dos eixos locais, setas
+  das cargas e ligações do diafragma; `modelos_do_edificio` e `gerar_modelo` (pórtico e grelha de cada planta, com as
+  cargas do K.4b2).
+- `estructo_ui/vista3d/analitico.py`: janela "Modelo analítico" (comando da aba Análise), como o visualizador de
+  grelhas do TQS (pedido de 11/11/2026 23h36): escolha do modelo, objetos, camadas, caso de carga, tamanho dos
+  símbolos e do texto, sólido desligado/transparente/normal com transparência, fundo escuro, rotação livre, ocultar e
+  mostrar elementos pelo clique na barra, diagnósticos do gerador e do K.6, aviso "não comparado com o TQS" e aviso
+  de modelo velho com botão Atualizar.
+- `Cena3D.definir_solido` e `Vista3D.rotacao_livre`. Uma linha em `janela_principal.py` liga o comando.
+- Testes: `tests/test_vista_analitica.py` (eixos locais, offsets e setas à mão) e
+  `tests/test_modelo_analitico_janela.py`. Capturas `docs/capturas/K5-grelha-do-pavimento.png` e
+  `K5-portico-espacial.png` (Xvfb). Hipóteses e achado do v_ref do pilar em DUVIDAS D-92.
+- Pedido de 11/11/2026 23h38: os controles de esforço (cores por direção, isocurvas, discretização) foram para o K.5b.
+- Revisão independente: reprovada na 1ª rodada (elemento criado com o sólido desligado aparecia opaco; ocultar não
+  tirava eixos e setas); corrigido com testes.
 ## 12/11/2026 — J.20, detalhes típicos
 
 - `estructo/desenho/detalhes_tipicos.py`: detalhe (geometria e anotações), biblioteca em categorias (arquivo JSON

@@ -196,7 +196,7 @@ class _Gerador:
         xa, xb = self.xyz(a), self.xyz(b)
         d = (xb[0] - xa[0], xb[1] - xa[1], xb[2] - xa[2])
         vertical = math.hypot(d[0], d[1]) <= pg.TOL
-        v_ref = (1.0, 0.0, 0.0) if vertical else (0.0, 0.0, 1.0)
+        v_ref = (0.0, 1.0, 0.0) if vertical else (0.0, 0.0, 1.0)     # z local (ADR-0009, seção D)
         ni, nj = (a, b) if (xa < xb) else (b, a)
         self.barra("elo_rigido", ni, nj, v_ref, "", "", [ct.OrigemAnalitica(o[0], o[1], "trecho_rigido", None, o[2], 1,
                                                                              motivo) for o in sorted(origens)])
@@ -270,7 +270,7 @@ class _Gerador:
                               "sem área)", pilar.id)
                     break
                 ang = p.angulo
-                v_ref = (math.cos(ang), math.sin(ang), 0.0)
+                v_ref = (-math.sin(ang), math.cos(ang), 0.0)   # z local = direção de h (ADR-0009, seção D)
                 f = self.p_pav("inercia_pilares", pav)
                 mods = (("ELS", (1.0, 1.0, 1.0, 1.0)), ("ELU_horizontal", (1.0, f, f, 1.0)),
                         ("ELU_vertical", (self.p("portico_mulaxi"), f, f, 1.0)))

@@ -69,11 +69,20 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Proposta: Com `pilar_parede = "Discretizado"`, o gerador troca a barra única por barras verticais por lâmina ligadas em cada nível (elos ou barras horizontais), e a geometria das lâminas é a mesma do dimensionamento (`LaminaPilar`). Até existir, decomposição linear dos esforços da barra única, marcada como aproximação.
 - Estado: Combinar com a frente Análise antes do U.11d.
 
-## D-231 — Referência de detalhamento: imagem Eberick e pranchas de pilares do escritório (aberta, 12/11/2026, U.1, U.13)
+## D-231 — Referência de detalhamento: imagem Eberick e pranchas de pilares do escritório (em parte respondida, 12/11/2026, U.1, U.13)
 
 - Data: 12/11/2026. Item: U.1, U.13 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: A imagem Eberick citada no PLANEJAMENTO (`design/referencias/eberick-detalhamento-pilar-referencia-v01.png`) não está no repositório. Pedir de novo a imagem e, se houver, DXFs ou PDFs de pranchas de pilares do escritório (bitolas preferidas, emendas por pavimento, arranques, grampos).
-- Estado: Aberta.
+- Recebido em 12/11/2026 (09h12, Cuiabá): dois DXFs de pranchas de pilares do escritório ("PILARES 2" e "PILARES 3"),
+  na pasta privada `pilares-referencias/` (fora do repositório). Conteúdo: um pilar (ou grupo de pilares iguais, "P112=P116")
+  por coluna, com todos os lances empilhados do bloco ao último teto; em cada lance, seção 1:25 com barras, estribos e
+  grampos cotados, chamadas `n N# ø C=` e estribo `N# ø C/esp C=`, nível e pé-direito; elevação 1:50 com as barras
+  corridas, emendas e arranque no bloco; quadro de detalhes construtivos (ganchos, disposição das barras no traspasse,
+  variação de seção com engarrafamento ou com ancoragem de cima para baixo, estribos na interseção com vigas), notas,
+  tabela de cobrimentos, tabela de ferros por elemento e resumo de aço. Linguagem gráfica do TQS (bloco `_PLWTQS`,
+  camadas numeradas).
+- Estado: aberta: falta o Eng. Rodrigo dizer se os DXFs substituem a referência Eberick ou se somam a ela. A
+  especificação de desenho sai no U.1.
 
 ## D-230 — Tolerâncias de comparação entre métodos e com o TQS (aberta, 12/11/2026, U.8, U.16)
 

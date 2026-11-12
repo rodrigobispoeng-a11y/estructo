@@ -130,9 +130,9 @@ def _aneis(figura: pl.Figura, com_abaixo: bool = False) -> QPainterPath:
 FOLGA_TITULO_VIGA = 1.0   # unidades de anotação entre a face da viga e a linha de base do título
 FATOR_BRILHO_PILAR = 0.6   # J.15l: o retângulo do brilho do pilar, em relação ao pilar
 ALFA_BRILHO = 90           # J.15l: transparência do brilho (0–255)
-ALFA_BRILHO_TITULO = 150
+ALFA_BRILHO_TITULO = 150  # pedido de 11/11/2026 18h27: o pontilhado em volta do título, discreto
 COR_BRILHO_PILAR = "#00E5FF"     # pedido de 11/11/2026 19h17 (19h29: só no pilar): brilho ciano
-ALFA_BRILHO_PILAR = 150   # pedido de 11/11/2026 18h27: o pontilhado em volta do título, discreto
+ALFA_BRILHO_PILAR = 150   # transparência do brilho ciano do pilar (0–255)
 RAIO_APOIO = 3.5          # J.15b: raio do símbolo de apoio, em unidades de anotação (era 6)
 CHAVES_DO_ESQUEMA = {"vizinho": ("Vizinho", "linha"), "eixo": ("Viga", "eixo"), "texto": ("Texto", "texto"),
                      "titulo": ("Pilar", "titulo"), "nivel": ("Nível", "simbolo"), "apoio": ("Viga", "apoio"),

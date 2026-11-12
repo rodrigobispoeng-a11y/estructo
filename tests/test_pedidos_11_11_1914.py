@@ -32,7 +32,99 @@ def test_copiar_planta_para_a_de_cima_nas_mesmas_coordenadas():
     ids_copias = {v.id for v in copias}
     for laje in acima.lajes[nl:]:
         assert all(i in ids_copias or i not in {v.id for v in tipo.vigas} for i in laje.vigas_contorno)
-    cm.desfazer(ed, dif) if hasattr(cm, "desfazer") else None
+
+
+def _montar_relacoes():
+    """Tipo com relações de verdade (o exemplo não as tem): apoios da V1 nos pilares de y = 0, contorno da laje, abertura
+    na laje, furo na V1 e uma cota amarrada a uma face da V1 e a um pilar; a Cobertura vazia para receber a cópia."""
+    from estructo.desenho.cotas import mapa_de_ancoras
+    from estructo.modelo import Abertura, DesenhoPlanta, FuroViga, Obra, Projeto
+    ed = edificio_exemplo()
+    hist = cm.Historico(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    tipo, cob = _pav(ed, "Tipo"), _pav(ed, "Cobertura")
+    for lista in ("vigas", "lajes", "aberturas", "furos_viga", "desenhos", "bordos"):
+        getattr(cob, lista).clear()
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
+    pilares_y0 = [p.id for p in ed.pilares if abs(p.y) < 1e-9]
+    v1.apoios = list(pilares_y0)
+    vertical = next(v for v in tipo.vigas if abs(v.pontos[0][0] - v.pontos[1][0]) < 1e-9)
+    laje = tipo.lajes[0]
+    laje.vigas_contorno = [v1.id, vertical.id]
+    cx = sum(q[0] for q in laje.contorno) / len(laje.contorno)
+    cy = sum(q[1] for q in laje.contorno) / len(laje.contorno)
+    tipo.aberturas.append(Abertura("A9", laje_id=laje.id, contorno=[(cx - .2, cy - .2), (cx + .2, cy - .2),
+                                                                     (cx + .2, cy + .2), (cx - .2, cy + .2)]))
+    tipo.furos_viga.append(FuroViga("F1", viga_id=v1.id, posicao=3.0, largura=0.15))
+    m = mapa_de_ancoras(ed, tipo)
+    kv = next(k for k in m if k.startswith(v1.id) and "f" in k.split("|")[1])
+    kp = next(k for k in m if k.split("|")[0] in pilares_y0)
+    tipo.desenhos.append(DesenhoPlanta("Cota linear", "CT1", pontos=[m[kv], m[kp], (m[kv][0], -1.0)],
+                                       ancoras=[kv, kp]))
+    return ed, hist, tipo, cob, v1, laje, kv, kp
+
+
+def test_copiar_planta_leva_as_relacoes_para_as_copias():
+    # Oráculo (manual): cada relação entre elementos copiados aponta para a cópia; o pilar (do edifício) que sobe com a
+    # cópia continua sendo o mesmo; o nome repetido na planta de cima ganha um apóstrofo.
+    from estructo.desenho.cotas import mapa_de_ancoras
+    from estructo.modelo import Viga
+    ed, hist, tipo, cob, v1, laje, kv, kp = _montar_relacoes()
+    cob.vigas.append(Viga("V1", pontos=[(30.0, 30.0), (34.0, 30.0)]))     # longe de tudo, só para o nome repetir
+    hist.executar(cm.copiar_planta(ed, tipo.id, list(cm.GRUPOS_COPIAR_PLANTA)))
+    copia_v1 = next(v for v in cob.vigas if v.nome == "V1'")
+    assert copia_v1.pontos == v1.pontos and copia_v1.id != v1.id
+    assert copia_v1.apoios == v1.apoios                                  # pilares: os mesmos
+    copia_laje = next(x for x in cob.lajes if x.nome == laje.nome)
+    ids_cob = {v.id for v in cob.vigas}
+    assert len(copia_laje.vigas_contorno) == 2 and set(copia_laje.vigas_contorno) <= ids_cob
+    assert copia_v1.id in copia_laje.vigas_contorno
+    assert cob.aberturas[0].laje_id == copia_laje.id
+    assert cob.furos_viga[0].viga_id == copia_v1.id
+    cota = next(d for d in cob.desenhos if d.nome == "CT1")
+    assert cota.ancoras[0].split("|")[0] == copia_v1.id and cota.ancoras[1] == kp
+    mc = mapa_de_ancoras(ed, cob)
+    assert all(a in mc for a in cota.ancoras)
+    hist.desfazer()
+    assert len(cob.vigas) == 1 and not cob.lajes and not cob.furos_viga
+
+
+def test_copiar_planta_com_excecao_de_repeticao_leva_a_definicao_base():
+    # Revisão do J.18: a exceção da 2ª repetição do Tipo é da planta de origem; a cópia leva a viga base, sem ela.
+    from estructo.modelo import pavimento_tipo as pt
+    ed, hist, tipo, cob, v1, *_ = _montar_relacoes()
+    hist.executar(pt.alterar_ocorrencia(ed, v1.id, tipo.id, 2, h=0.6))
+    assert v1.excecoes
+    hist.executar(cm.copiar_planta(ed, tipo.id, ["Pilares", "Vigas"]))
+    copia = next(v for v in cob.vigas if v.nome == "V1")
+    assert copia.excecoes == {} and copia.h == v1.h
+
+
+def test_copiar_cota_solta_no_ponto_atual_quando_o_medido_nao_vai():
+    # Revisão do J.18: cota amarrada à V1 (que fica) sai solta onde a V1 está agora (não nos pontos gravados antes de
+    # a V1 andar); amarrada a pilar que não chega à planta de cima, também se solta.
+    from estructo.desenho.cotas import mapa_de_ancoras, pontos_da_cota
+    from estructo.modelo import DesenhoPlanta
+    ed, hist, tipo, cob, v1, laje, kv, kp = _montar_relacoes()
+    original = tipo.desenhos[-1]
+    hist.executar(cm.mover(ed, [v1.id], 0.0, 0.5))
+    atuais = pontos_da_cota(original, mapa_de_ancoras(ed, tipo))[0]
+    hist.executar(cm.copiar_planta(ed, tipo.id, ["Textos, cotas e desenhos"]))
+    copia = next(d for d in cob.desenhos if d.nome == "CT1")
+    assert copia.ancoras[0] == ""
+    assert copia.pontos[0] == pytest.approx(tuple(atuais[0]))
+    assert copia.pontos[0][1] == pytest.approx(v1.pontos[0][1] + (atuais[0][1] - v1.pontos[0][1]))
+    # Cobertura → Reservatório: o pilar do canto não sobe
+    reserv = cm.pavimento_acima(ed, cob.id)
+    mc = mapa_de_ancoras(ed, cob)
+    p0 = next(p for p in ed.pilares if abs(p.x) < 1e-9 and abs(p.y) < 1e-9)
+    assert reserv.id not in [q.id for q in __import__("estructo.modelo.elementos", fromlist=["x"]).plantas_do_pilar(
+        ed, p0)]
+    kc = next(k for k in mc if k.startswith(p0.id))
+    hist.executar(cm.criar(ed, DesenhoPlanta("Cota linear", "CT9", pontos=[mc[kc], (5.0, 0.0), (0.0, -1.0)],
+                                             ancoras=[kc, ""]), cob.id))
+    hist.executar(cm.copiar_planta(ed, cob.id, ["Textos, cotas e desenhos"]))
+    c9 = next(d for d in reserv.desenhos if d.nome == "CT9")
+    assert c9.ancoras == ["", ""] and c9.pontos[0] == pytest.approx(tuple(mc[kc]))
 
 
 def test_copiar_planta_pilar_continua_na_de_cima_e_ultima_recusa():
@@ -184,3 +276,22 @@ def test_botoes_de_filtro_rapido_ligam_e_desligam(qtbot):
     janela.registro.executar("editar.filtro_pilares")
     janela.definir_filtro_selecao(("Pilares", "Vigas"))       # pelo menu: o botão desmarca
     assert not janela.ribbon.botoes["editar.filtro_pilares"].isChecked()
+
+
+def test_so_anotacao_titulo_da_laje_e_marcas_de_nivel():
+    # Revisão do J.18: mexer no título da laje com contorno e nas marcas de nível é anotação; o ponto da laje sem
+    # contorno é o que a faz existir (C-08), então é modelagem.
+    import copy
+    from estructo.modelo import Laje
+    com = Laje("L1", contorno=[(0, 0), (4, 0), (4, 4), (0, 4)], ponto_titulo=(2.0, 2.0))
+    sem = Laje("L2", ponto_titulo=(2.0, 2.0))
+
+    def dif(laje, **campos):
+        depois = copy.deepcopy(laje)
+        for k, v in campos.items():
+            setattr(depois, k, v)
+        return cm.Diferenca("x", "e", alterados=(cm.Entrada(laje.id, "Laje", "p", antes=laje, depois=depois),))
+    assert cm.so_anotacao(dif(com, ponto_titulo=(1.0, 1.0)))
+    assert cm.so_anotacao(dif(com, marcas_nivel=[(1.0, 1.0)]))
+    assert not cm.so_anotacao(dif(sem, ponto_titulo=(1.0, 1.0)))
+    assert not cm.so_anotacao(dif(com, contorno=[(0, 0), (5, 0), (5, 4), (0, 4)]))

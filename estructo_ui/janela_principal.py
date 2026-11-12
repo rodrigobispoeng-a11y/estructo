@@ -2115,12 +2115,12 @@ class JanelaPrincipal(QMainWindow):
     def _executar_dominio(self, diferenca) -> bool:
         """Comando de domínio (H.2) no desfazer: valida e, se recusar, nada muda e a barra avisa."""
         from estructo.modelo.contorno_lajes import ajustar_lajes
-        if self._sem_edicao_nas_formas(diferenca):
-            return False
         edificio = next((e for e in self.projeto.edificios if e.id == diferenca.edificio_id), None) \
             if self.projeto is not None else None
         if edificio is not None:                      # J.3c: lajes que o comando abre ou fecha, na mesma ação
             diferenca = ajustar_lajes(edificio, diferenca)
+        if self._sem_edicao_nas_formas(diferenca):    # depois do ajuste: o que ele acrescenta também conta
+            return False
         try:
             self.pilha_desfazer.push(ComandoDominio(self.historico, diferenca, self._propagar_diferenca))
         except ComandoRecusado as recusa:

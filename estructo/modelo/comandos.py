@@ -438,7 +438,8 @@ def elos_da_cadeia_travada(edificio, pav_id: str, cota) -> list:
 # Pedido de 11/11/2026 19h20: no modo fôrmas (Ctrl+P), a edição de anotação é livre; só a modelagem fica restrita.
 TIPOS_ANOTACAO = frozenset({"DesenhoPlanta", "Eixo"})      # textos, cotas, linhas, símbolos, legendas; eixos de locação
 CAMPOS_ANOTACAO = frozenset({"deslocamento_titulo", "deslocamento_dimensao", "titulo_invertido", "ponto_titulo",
-                             "deslocamento_texto", "angulo_texto"})   # títulos dos elementos e texto do furo
+                             "deslocamento_texto", "angulo_texto",    # títulos dos elementos e texto do furo
+                             "marcas_nivel"})                         # marcas de nível da laje
 
 
 def so_anotacao(diferenca: Diferenca) -> bool:
@@ -456,6 +457,8 @@ def so_anotacao(diferenca: Diferenca) -> bool:
         mudou = {f.name for f in dataclasses.fields(e.antes) if getattr(e.antes, f.name) != getattr(e.depois, f.name)}
         if not mudou <= CAMPOS_ANOTACAO:
             return False
+        if "ponto_titulo" in mudou and len(getattr(e.antes, "contorno", ()) or ()) < 3:
+            return False                                # laje sem contorno: o ponto é o que a faz existir (C-08)
     return True
 
 
@@ -1579,6 +1582,10 @@ def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str]) -> Diferen
     mapa = {o.id: el._novo_id() for _t, o in objetos}
     usados = {t: [x.nome for x in getattr(destino, LISTAS[t])] for t in ordem}
     tamanhos = {t: len(getattr(destino, LISTAS[t])) for t in ordem}
+    # pilares que existem na planta de cima depois da cópia (a cota amarrada a eles continua amarrada)
+    estendidos = {e.id for e in alterados}
+    pilares_no_destino = {p.id for p in edificio.pilares
+                          if p.id in estendidos or destino.id in [q.id for q in el.plantas_do_pilar(edificio, p)]}
     for tipo, obj in objetos:
         if tipo == "FuroViga" and obj.viga_id not in mapa:
             continue
@@ -1586,6 +1593,11 @@ def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str]) -> Diferen
         novo.id = mapa[obj.id]
         if hasattr(novo, "revisao"):
             novo.revisao = 0
+        if hasattr(novo, "excecoes"):
+            # revisão do J.18 (D-74): as exceções de repetição são da planta de origem; a cópia leva a definição base
+            novo.excecoes = {}
+        if isinstance(novo, el.DesenhoPlanta) and any(novo.ancoras):
+            novo.pontos = [tuple(q) for q in _pontos_atuais_da_cota(edificio, origem.id, novo)]
         if isinstance(novo, el.Viga):
             novo.apoios = [mapa.get(i, i) for i in novo.apoios]
         elif isinstance(novo, el.Laje):
@@ -1595,8 +1607,9 @@ def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str]) -> Diferen
         elif isinstance(novo, el.FuroViga):
             novo.viga_id = mapa[obj.viga_id]
         elif isinstance(novo, el.DesenhoPlanta) and any(novo.ancoras):
-            pilares = {p.id for p in edificio.pilares}
-            novo.ancoras = [a if a and a.split("|", 1)[0] in pilares else _ancora_copiada(a, mapa)
+            # amarrada a pilar que chega à planta de cima: continua; a elemento copiado junto: passa à cópia; ao que
+            # fica (ou ao pilar que não sobe): solta-se no ponto em que ele está
+            novo.ancoras = [a if a and a.split("|", 1)[0] in pilares_no_destino else _ancora_copiada(a, mapa)
                             for a in novo.ancoras]
         if getattr(novo, "nome", ""):
             while novo.nome in usados[tipo]:

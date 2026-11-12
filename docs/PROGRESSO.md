@@ -25,6 +25,10 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Pedido de 19h49: botões Só pilares, Só vigas, Só lajes e Só fundações no grupo Elementos (aba Modelo); de novo no
   mesmo botão volta a selecionar todos.
 - Testes: `tests/test_pedidos_11_11_1914.py`, `test_esquema_vista.py`, `test_barra_flutuante_3d.py`.
+- Revisão (1ª rodada): a cópia com exceção de repetição era recusada (agora leva a definição base); cota amarrada a
+  elemento que fica, ou a pilar que não sobe, saía com pontos velhos ou âncora perdida (agora solta no ponto atual);
+  título da laje sem contorno saiu da lista de anotação; o filtro das fôrmas confere depois do ajuste das lajes.
+  Testes novos com as relações de verdade (apoios, contorno, abertura, furo, cota, apóstrofo no nome).
 - Hipóteses: DUVIDAS D-74. Snaps no padrão AutoCAD ficam no J.19.
 
 ## 11/11/2026 — J.17, respostas às pendências e pedidos de 19h00–19h38

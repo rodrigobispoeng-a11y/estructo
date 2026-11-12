@@ -1065,10 +1065,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   copiar pilares quer dizer continuar na planta de cima os que morrem na atual, com a seção do último lance. Furo de
   viga só vai junto com a viga dele. Nome repetido na planta de cima ganha um apóstrofo. Elemento que cairia sobre
   outro já existente é recusado pela consistência (a cópia inteira não entra), sem substituir nada em cima.
+  Exceções de repetição (pavimento-tipo) não vão junto: a cópia leva a definição base do elemento. Cota amarrada a
+  elemento que não vai junto, ou a pilar que não chega à planta de cima, sai solta no ponto em que o elemento está.
 - Filtro de seleção: Pilares = pilar; Vigas = viga; Lajes = laje; Fundações = sapata, bloco e estaca; Cargas = cargas;
-  Cotas e textos = desenhos da planta. Com algum filtro ligado, aberturas, bordos, eixos e furos ficam fora.
+  Cotas e textos = desenhos da planta. Sapatas, blocos e estacas ainda não são lançados na planta: "Só fundações"
+  não pega nada até a fase das fundações (a dica do botão avisa). Com algum filtro ligado, aberturas, bordos, eixos e furos ficam fora.
 - Anotação nas fôrmas: conta como anotação o desenho da planta (texto, cota, linha, símbolo, hachura, legenda), o
-  eixo de locação e, nos elementos, só a posição do título e do texto do furo. Qualquer outra alteração é modelagem.
+  eixo de locação, as marcas de nível da laje e, nos elementos, só a posição do título e do texto do furo (na laje
+  sem contorno o ponto do título é o que a faz existir, então é modelagem). Qualquer outra alteração é modelagem.
 - Hachura: oito padrões (sólida, diagonal, diagonal invertida, cruzada, cruzada diagonal, horizontal, vertical,
   pontilhada), cor e transparência de 0 a 1; fica sob vigas, pilares e textos e não vira preto na plotagem.
 - Filtros rápidos: o botão liga "só aquele tipo"; clicado de novo, volta a todos os tipos.

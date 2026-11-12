@@ -12,14 +12,16 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QPainterPath
+from PySide6.QtGui import QColor, QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsPathItem, QGraphicsScene, QVBoxLayout
 
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import documento as dd
+from estructo.desenho import ferramentas_documento as fd
 from estructo.desenho.indice_espacial import IndiceEspacial
 from estructo.geometria import snaps as sn
 from estructo_ui.desenho2d import grips as gr
+from estructo_ui.desenho2d.grips import remover_itens
 from estructo_ui.desenho2d import selecao as sel
 from estructo_ui.desenho2d.selecao import ARRASTO_MINIMO_PX
 from estructo_ui.desenho2d.vista import CanvasDesenho2D, VistaDesenho2D
@@ -101,6 +103,10 @@ class _CanvasDocumento(CanvasDesenho2D):
     """Botão esquerdo: grip de vértice (arrasta com snap e solta com o comando) ou seleção (Shift soma)."""
 
     def mousePressEvent(self, evento) -> None:  # noqa: N802
+        if evento.button() == Qt.MouseButton.RightButton and self.dona.ferramenta is not None:
+            self.dona.concluir_ferramenta()      # botão direito conclui o comando (regra de 11/11/2026)
+            evento.accept()
+            return
         if evento.button() == Qt.MouseButton.LeftButton:
             self.dona.clique_esquerdo(evento.position(), bool(evento.modifiers() & Qt.KeyboardModifier.ShiftModifier))
             evento.accept()
@@ -126,6 +132,7 @@ class VistaDocumento(VistaDesenho2D):
     documentoMudou = Signal()            # um comando, desfazer ou refazer mudou o documento
     selecaoMudou = Signal(list)
     comandoRecusado = Signal(str)
+    pedidoMudou = Signal(str)            # P.2a: a dica da barra de comando ("" = Selecionar)
 
     def __init__(self, doc: dd.DocumentoDesenho | None = None, parent=None) -> None:
         super().__init__(parent)
@@ -142,6 +149,9 @@ class VistaDocumento(VistaDesenho2D):
         self.indice = IndiceEspacial()          # P.1e3: objetos visíveis por região, para o snap perto do cursor
         self._visiveis: dict[str, dd.ObjetoDesenho] = {}
         self.snaps_ligados: set[str] = set(SNAPS_PADRAO)
+        self.nivel_atual = dd.NIVEL_PADRAO               # P.2a: o nível corrente das ferramentas
+        self.ferramenta: fd.Ferramenta | None = None     # P.2a: o comando de desenho ou edição em andamento
+        self._itens_previa: list = []
         self.abrir(doc if doc is not None else dd.DocumentoDesenho())
 
     # --- documento ------------------------------------------------------------------------------------------------
@@ -382,6 +392,7 @@ class VistaDocumento(VistaDesenho2D):
     # --- mouse ----------------------------------------------------------------------------------------------------
     def _antes_de_plotar(self) -> None:
         self._arrasto_vertice = None
+        self.ativar_selecionar()                # nas fôrmas não se desenha
         if self.selecionados:                   # as fôrmas são a folha impressa: sem seleção nem edição
             self.selecionados = []
             self.selecaoMudou.emit([])
@@ -390,8 +401,100 @@ class VistaDocumento(VistaDesenho2D):
         """Ctrl+P: fôrmas (a folha como sai impressa) e de volta ao modelador."""
         self.definir_estado_plotagem("modelador" if self.modo_plotagem else "formas")
 
+    # --- ferramentas (P.2a) ---------------------------------------------------------------------------------------
+    def iniciar_ferramenta(self, nome: str, **opcoes) -> bool:
+        """Liga um comando de `ferramentas_documento` (Linha, Polilinha, Mover...); recusado, avisa e fica no
+        Selecionar. Mover, Copiar e as outras de edição pedem a seleção antes."""
+        self.ativar_selecionar()
+        if self.modo_plotagem:
+            return False
+        opcoes.setdefault("nivel", self.nivel_corrente())
+        try:
+            ferramenta = fd.nova(nome, **opcoes)
+            if ferramenta.de_edicao and not self.selecionados:
+                raise cd.ComandoRecusado("Selecione os objetos antes do comando")
+        except cd.ComandoRecusado as erro:
+            self.comandoRecusado.emit(str(erro))
+            return False
+        self.ferramenta = ferramenta
+        self.pedidoMudou.emit(ferramenta.pedido)
+        return True
+
+    def nivel_corrente(self) -> int:
+        """O nível em que as ferramentas desenham: `nivel_atual`, se estiver visível e destravado; senão, o primeiro
+        nível livre do documento (o comando recusa se não houver nenhum)."""
+        livres = [n.numero for n in self.doc.niveis if n.visivel and not n.travado]
+        if self.nivel_atual in livres or not livres:
+            return self.nivel_atual
+        return livres[0]
+
+    def ativar_selecionar(self) -> None:
+        """Esc e todo comando concluído: volta ao Selecionar (regra de 11/11/2026)."""
+        self._limpar_previa()
+        if self.ferramenta is not None:
+            self.ferramenta = None
+            self.pedidoMudou.emit("")
+
+    def _limpar_previa(self) -> None:
+        remover_itens(self.cena, self._itens_previa)
+        self._itens_previa = []
+
+    def _mostrar_previa(self, cursor) -> None:
+        self._limpar_previa()
+        if self.ferramenta is None:
+            return
+        caneta = QPen(QColor(self.cores["marcador"]), 1.0, Qt.PenStyle.DashLine)
+        caneta.setCosmetic(True)
+        for p in self.ferramenta.previa(cursor):
+            item = QGraphicsPathItem(caminho_da_primitiva(p))
+            item.setPen(caneta)
+            item.setZValue(Z_GRIP - 1)
+            self.cena.addItem(item)
+            self._itens_previa.append(item)
+
+    def _passo(self, acao) -> None:
+        """Roda um passo da ferramenta (clique, Enter, fechar), executa a diferença e volta ao Selecionar no fim."""
+        f = self.ferramenta
+        try:
+            dif = acao(f)
+        except cd.ComandoRecusado as erro:
+            self.comandoRecusado.emit(str(erro))
+            dif = None
+        if dif is not None:
+            self.executar(dif)
+        if f.terminou:
+            self.ativar_selecionar()
+        else:
+            self.pedidoMudou.emit(f.pedido)
+
+    def clicar_ponto(self, ponto) -> None:
+        """Um ponto (m, já com snap) para a ferramenta ativa."""
+        if self.ferramenta is not None:
+            self._passo(lambda f: f.clicar(self.doc, self.selecionados, ponto))
+            self._mostrar_previa(ponto)
+
+    def concluir_ferramenta(self) -> None:
+        """Enter ou botão direito: conclui o comando (Linha e Polilinha criam o que juntaram)."""
+        if self.ferramenta is not None:
+            self._passo(lambda f: f.concluir(self.doc))
+
+    def fechar_ferramenta(self) -> None:
+        """C: fecha a polilinha."""
+        if isinstance(self.ferramenta, fd.FERRAMENTAS["Polilinha"]):
+            self._passo(lambda f: f.fechar(self.doc))
+
+    def desfazer_ponto(self) -> None:
+        """U: tira o último ponto do comando."""
+        if self.ferramenta is not None:
+            self.ferramenta.desfazer_ponto()
+            self.pedidoMudou.emit(self.ferramenta.pedido)
+
     def clique_esquerdo(self, pos, somar: bool = False) -> None:
         if self.modo_plotagem:
+            return
+        if self.ferramenta is not None:
+            ponto, _snap = self.ponto_do_cursor(pos)
+            self.clicar_ponto(ponto)
             return
         alvo = self.vertices_do_grip()
         if alvo is not None:
@@ -403,6 +506,10 @@ class VistaDocumento(VistaDesenho2D):
         self.selecionar([ident] if ident else [], somar=somar)
 
     def mover_cursor(self, pos) -> None:
+        if self.ferramenta is not None:
+            ponto, _snap = self.ponto_do_cursor(pos)
+            self._mostrar_previa(ponto)
+            return
         if self._arrasto_vertice is None:
             self.brilhar_grip(self.grip_sob_cursor(pos, self.grips_vertice))
 
@@ -415,7 +522,8 @@ class VistaDocumento(VistaDesenho2D):
     def ponto_do_cursor(self, pos):
         """Ponto (m) do cursor com os snaps do documento perto dele e das temporárias."""
         cursor = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
-        return self.capturar(cursor, self.referencias_perto(cursor))
+        base = self.ferramenta.pontos[-1] if self.ferramenta is not None and self.ferramenta.pontos else None
+        return self.capturar(cursor, self.referencias_perto(cursor), base)   # base: Ortogonal e Perpendicular
 
     def soltar_esquerdo(self, pos) -> None:
         if self._arrasto_vertice is None:
@@ -442,7 +550,16 @@ class VistaDocumento(VistaDesenho2D):
             self.alternar_plotagem()
         elif evento.key() == Qt.Key.Key_Delete and self.selecionados:
             self.comando(cd.apagar)
+        elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.ferramenta is not None:
+            self.concluir_ferramenta()
+        elif evento.key() == Qt.Key.Key_U and self.ferramenta is not None:
+            self.desfazer_ponto()
+        elif evento.key() == Qt.Key.Key_C and self.ferramenta is not None:
+            self.fechar_ferramenta()
         elif evento.key() == Qt.Key.Key_Escape:
-            self.selecionar([])
+            if self.ferramenta is not None:
+                self.ativar_selecionar()
+            else:
+                self.selecionar([])
         else:
             super().keyPressEvent(evento)

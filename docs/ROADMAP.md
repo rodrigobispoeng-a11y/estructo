@@ -396,6 +396,13 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.1e3 Medida de desempenho com 16 mil traços (até 100 ms por edição; condição de revisão do ADR-0007)
 - [ ] P.2 Editor de detalhes típicos: abrir um detalhe da biblioteca no editor, editar com as ferramentas da planta,
   salvar e redefinir os já inseridos (opcional, com prévia); separar uma folha inteira em vários detalhes
+  - [x] P.2a Ferramentas de desenho e edição do documento (`estructo/desenho/ferramentas_documento.py`, sem Qt): Linha,
+    Polilinha (C fecha), Retângulo, Círculo, Arco por 3 pontos, Texto, Mover, Copiar, Rodar, Espelhar e Escalar por
+    cliques com snap; prévia elástica, U tira o ponto, Enter ou botão direito concluem, Esc cancela, volta ao Selecionar
+  - [ ] P.2b Janela do editor de detalhe: abre um detalhe da biblioteca no documento, barra de ferramentas, níveis e
+    nível corrente, barra de comando com a dica; salvar de volta na biblioteca (com desfazer até salvar)
+  - [ ] P.2c Redefinir os detalhes já inseridos no projeto pelo comando de domínio (opcional, com prévia e desfazer)
+  - [ ] P.2d Separar uma folha DXF inteira em vários detalhes (agrupamento por proximidade, com prévia e nomes)
 - [ ] P.3 Ferro inteligente (domínio com oráculo de comprimento e massa pela NBR 7480/6118): tipos reto, genérico,
   estribo retangular e genérico, grampo, corrido e variável; inserir, transformar linha em ferro, editar (janela e
   grips), faixas de distribuição associadas, renumerar com prévia, tabela de ferros e resumo de aço ligados e sempre

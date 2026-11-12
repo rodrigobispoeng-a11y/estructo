@@ -6,6 +6,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.2a Ferramentas de desenho e edição do documento
+- `estructo/desenho/ferramentas_documento.py` (novo, sem Qt): cada ferramenta recebe os cliques (já com snap) e devolve
+  a diferença de `comandos_documento` a executar. Linha e Polilinha criam tudo no Enter (um passo de desfazer); C
+  fecha a polilinha; Retângulo por dois cantos; Círculo por centro e ponto; Arco por três pontos (circuncentro, sentido
+  pelo produto vetorial); Texto num clique; Mover, Copiar, Rodar (centro e direção nova), Espelhar (eixo por dois
+  pontos, cópia) e Escalar (centro, referência e ponto novo) sobre a seleção.
+- `VistaDocumento`: `iniciar_ferramenta`, prévia tracejada, clique com snap (o último ponto vira base do Ortogonal e
+  da Perpendicular), Enter e botão direito concluem, U tira o ponto, Esc cancela, Ctrl+P sai do comando; sinal
+  `pedidoMudou` com a dica da barra de comando; `nivel_corrente` (o nível corrente, ou o primeiro livre).
+- Testes: `test_ferramentas_documento.py` (oráculos à mão: raio 5 pelo 3-4-5, arcos de π e −π, quarto de arco fora da
+  origem, retângulo, transformações) e dois testes da vista (Linha com snap, U, Enter e desfazer; edição pede seleção,
+  botão direito, Esc e fôrmas).
+- P.2 dividido em P.2a–P.2d no ROADMAP. Próximo: P.2b (janela do editor de detalhe).
+
 ## 12/11/2026 — P.1e3 Desempenho do editor 2D com 16 mil traços
 - Condição de revisão do ADR-0007: até 100 ms por edição com 16 mil traços. Medida inicial: ~400 ms (cada edição
   refazia a cena, validava o documento inteiro e refazia as referências de snap de todos os objetos).

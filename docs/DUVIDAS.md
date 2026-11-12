@@ -57,6 +57,30 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   maior ficaria concentrada no fim.
 - Estado: decidida em 12/11/2026 (00h51): o Eng. Rodrigo aceitou a proposta.
 
+## D-98 — Leitura do LDF do TQS (planta de fôrmas) (hipóteses adotadas, 12/11/2026, K.7a)
+
+- LDF dos quatro pavimentos do Mod-Padrão enviados pelo Eng. Rodrigo em 12/11/2026 (só na pasta privada). O formato
+  foi lido nos próprios arquivos, sem o manual da linguagem LDF à mão; `estructo/tqs/ldf.py` descreve o que lê.
+- Conferido nos arquivos reais (fora do repositório):
+  - BASE do pilar retangular = posição do nó medida do canto inferior esquerdo da seção, b ao longo de x: todos os
+    nós de viga com apoio `P` e todos os vértices de laje `P` caem dentro da seção assim calculada (dois nós de viga
+    curva da Cobertura ficam 2 mm fora);
+  - nervurada: intereixo = DN + (LN + LS)/2 = 65 cm, o mesmo passo dos vazios `VNERV`; espessura = CAPA + HN = 25 cm;
+  - AREA da laje = área entre as faces das vigas, não a do polígono pelos eixos (L3 do Tipo: 281 × 301 cm conferem).
+  - Conferência com os DXF de fôrmas FOR0002 a FOR0005 (pedido do Eng. Rodrigo em 12/11/2026 01h01): os cantos de
+    todos os pilares saem a menos de 0,5 cm do desenho; toda face de trecho de viga tem linha no DXF (as quatro
+    sem linha são trechos de 7 cm dentro do pilar); nomes, títulos (VE1, VE2, E1, E2), seções das vigas e dos pilares
+    e espessuras das lajes iguais. O ANG 90 anti-horário dos blocos retangulares confere com o desenho.
+  - Exceção: os blocos poligonais P8007 e P8009 da Fundação têm no LDF um polígono `G` girado em relação ao que o
+    DXF desenha (que coincide com o dos parâmetros `FUNDACAO`, ângulo 270). Blocos ficam fora do modelo analítico
+    no K.7b (o pilar nasce apoiado); a geometria do bloco virá da fundação, não do `G` do LDF.
+- Hipóteses ainda sem conferência:
+  - ANG do pilar anti-horário em graus (no Mod-Padrão só os blocos de fundação são girados);
+  - `INC` da escada com 7 números (guardados sem uso); `LANCE` e `INC` marcam a laje como escada;
+  - `GRE` na laje = processada pela grelha (a laje da Reserv não tem);
+  - `RV<n>`/`AV<n>` no eixo da viga = recebe/apoia na viga V<n>; `NAS AP<x>` = nasce sobre <x>.
+- Estado: aberta até a conferência do Eng. Rodrigo ou do manual do TQS.
+
 ## D-97 — Critérios da grelha do TQS V22 (CRITGRE, LAJEPLAN, NERVURA) e o que muda no gerador (12/11/2026)
 
 - Arquivos de critério enviados pelo Eng. Rodrigo em 12/11/2026 (só na pasta privada). Mapeamento para o Estructo:

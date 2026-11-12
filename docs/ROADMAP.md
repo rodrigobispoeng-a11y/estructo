@@ -348,6 +348,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] K.9b1 Domínio: `Escada` (linha de subida, largura, espessura, espelho, piso, desníveis do pé e do topo, cargas) em `Pavimento.escadas`; arquivo, validação (espelhos fecham o desnível), comandos, sólidos 3D por degrau e somatório (peso próprio do lance inclinado e dos degraus, cargas em projeção horizontal) com oráculo à mão
   - [x] K.9b2 Carga nos apoios (D-114): reações do lance biapoiado às vigas ou lajes do pé e do topo, no pórtico e na grelha, com aviso; importação do LANCE do LDF
   - [x] K.9b3 Tela: ferramenta Escada na planta (dois cliques), desenho em planta (degraus, seta de subida), propriedades no painel e captura
+- [x] K.9b4 (pedido de 12/11/2026 09h37, D-116) Degraus acabados: espelho e piso do degrau acabado, camadas sobre os degraus, no piso de partida e no de chegada; primeiro e último espelho de concreto ajustados pelas camadas; painel, planta, 3D e somatório revistos (oráculo à mão); captura
+- [ ] K.9b5 (pedido de 12/11/2026 09h38, D-116) Tipo da escada: lisa, plissada, espinha de peixe e em balanço, com desenho esquemático no painel; 3D e peso próprio de cada tipo (oráculo à mão); cargas nos apoios: lisa e plissada nas pontas, espinha de peixe pelas pontas da longarina, em balanço como carga linear e torção na viga lateral (resposta de 12/11/2026 09h41), com aviso; captura
 - [ ] K.9d (pedido de 12/11/2026 09h26; depois do G04 e do "fora do plano" do K.3d) Escadas especiais por MEF: lance em balanço com viga central, escada em L/U com patamar e helicoidal, modeladas em cascas (degraus como sólidos ou nervuras), com deslocamentos e esforços de casca (N11, M11...) na vista analítica: escala por faixas, valor no cursor, eixos locais, deformada com ampliação e marcadores com rótulo (a apresentação junta-se ao K.5b). Nenhum resultado na tela antes do oráculo independente (escada helicoidal com solução analítica de livro, balanço e L conferidos à mão). Referência visual (imagens de terceiros, fora do repositório) em `estructo/privado/REF-ESCADAS` da pasta do projeto
 - [ ] K.8 [validação] Aceite parcial do G05 (gerador e ações; vento fica para depois do G04). Exceção à regra de gate completo, a decidir pelo Eng. Rodrigo (G00-ACEITE seção 4)
 
@@ -513,6 +515,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [ ] P.6a3 Formulário da sapata no editor, que refaz o documento a cada mudança, com desfazer
   - [ ] P.6a4 Faixas sob pilares, sapata associada, plataforma da trapezoidal, estribos e viga alavanca
   - [ ] P.6a5 [validação] Caso comparativo com o DXF do SapataCalc nas tolerâncias aceitas (D-149)
+- [ ] P.6g (pedido de 12/11/2026 09h42) Aplicação Escadas: menu próprio de detalhamento e ajuste da armadura das
+  escadas do modelo, aberto pela escada escolhida (tipo, degraus de concreto e camadas do K.9b4/K.9b5); armação proposta
+  por tipo (lisa, plissada, espinha de peixe, em balanço), corte longitudinal, planta e tabela; ajustes manuais com
+  reconciliação quando o modelo muda (como a L.8); verificação só com esforços validados (G04, K.9d)
 - [ ] P.7 Pranchas de armação com os detalhes editados (G11A, G.6)
 - A aplicação de lajes fica na Fase L (L.8), pelo tamanho da frente (pedido de 12/11/2026).
 

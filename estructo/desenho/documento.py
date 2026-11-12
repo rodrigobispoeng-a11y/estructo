@@ -211,12 +211,14 @@ def de_dict(dados: dict[str, Any]) -> DocumentoDesenho:
 
 # --- detalhe típico ↔ documento -------------------------------------------------------------------------------------
 def de_detalhe(detalhe: dt.DetalheTipico) -> DocumentoDesenho:
-    """O detalhe da biblioteca como documento: mesma escala e conteúdo, tudo no nível padrão (o arquivo da biblioteca
-    não tem níveis; a P.2 os acrescenta)."""
-    objetos = [ObjetoDesenho(primitiva=copy.deepcopy(p)) for p in detalhe.primitivas]
-    objetos += [ObjetoDesenho(anotacao=copy.deepcopy(a)) for a in detalhe.anotacoes]
-    return DocumentoDesenho(tipo="detalhe_tipico", nome=detalhe.nome, escala=detalhe.escala, objetos=objetos,
-                            id=detalhe.id)
+    """O detalhe da biblioteca como documento: mesma escala, conteúdo e níveis (sem níveis gravados, tudo no nível
+    padrão, D-137)."""
+    conteudo = [*((p, None) for p in detalhe.primitivas), *((None, a) for a in detalhe.anotacoes)]
+    niveis_obj = detalhe.nivel_objetos or [NIVEL_PADRAO] * len(conteudo)
+    objetos = [ObjetoDesenho(n, copy.deepcopy(p), copy.deepcopy(a)) for (p, a), n in zip(conteudo, niveis_obj)]
+    niveis = [NivelDesenho(int(n), str(nome)) for n, nome in detalhe.niveis] or [NivelDesenho()]
+    return DocumentoDesenho(tipo="detalhe_tipico", nome=detalhe.nome, escala=detalhe.escala, niveis=niveis,
+                            objetos=objetos, id=detalhe.id)
 
 
 def para_detalhe(doc: DocumentoDesenho, categoria: str, descricao: str = "") -> dt.DetalheTipico:
@@ -227,6 +229,12 @@ def para_detalhe(doc: DocumentoDesenho, categoria: str, descricao: str = "") -> 
                                primitivas=[copy.deepcopy(o.primitiva) for o in doc.objetos if o.primitiva is not None],
                                anotacoes=[copy.deepcopy(o.anotacao) for o in doc.objetos if o.anotacao is not None],
                                id=doc.id)
+    # P.2b (D-137): os níveis vão junto; só o nível 1 "Geral" com tudo nele grava listas vazias (formato antigo)
+    niveis = [[n.numero, n.nome] for n in doc.niveis]
+    por_objeto = ([o.nivel for o in doc.objetos if o.primitiva is not None]
+                  + [o.nivel for o in doc.objetos if o.anotacao is not None])
+    if niveis != [[NIVEL_PADRAO, NivelDesenho().nome]] or any(v != NIVEL_PADRAO for v in por_objeto):
+        detalhe.niveis, detalhe.nivel_objetos = niveis, por_objeto
     erros = dt.validar_detalhe(detalhe)
     if erros:
         raise DocumentoInvalido("; ".join(erros))

@@ -127,6 +127,11 @@ class JanelaDetalhesTipicos(QDialog):
                                       "construção visíveis viram um detalhe na escala escolhida")
         self.botao_selecao.setEnabled(criar_da_selecao is not None)
         self.botao_selecao.clicked.connect(self.da_selecao)
+        self.botao_editar = QPushButton("Editar…")
+        self.botao_editar.setObjectName("editarDetalhe")
+        self.botao_editar.setToolTip("Abre o detalhe no editor (ferramentas de desenho, níveis, desfazer) e grava de "
+                                     "volta na biblioteca")
+        self.botao_editar.clicked.connect(self.editar)
         self.botao_apagar = QPushButton("Apagar detalhe")
         self.botao_apagar.setObjectName("apagarDetalhe")
         self.botao_apagar.clicked.connect(self.apagar_detalhe)
@@ -140,7 +145,7 @@ class JanelaDetalhesTipicos(QDialog):
         self.botao_inserir.clicked.connect(self.inserir)
         fechar = QPushButton("Fechar")
         fechar.clicked.connect(self.reject)
-        for b in (self.botao_importar, self.botao_pasta, self.botao_selecao, self.botao_apagar):
+        for b in (self.botao_importar, self.botao_pasta, self.botao_selecao, self.botao_editar, self.botao_apagar):
             rodape.addWidget(b)
         rodape.addStretch(1)
         rodape.addWidget(self.botao_inserir)
@@ -222,6 +227,7 @@ class JanelaDetalhesTipicos(QDialog):
         self.cena.clear()
         d = self.detalhe_atual()
         self.botao_apagar.setEnabled(d is not None)
+        self.botao_editar.setEnabled(d is not None)
         self.botao_inserir.setEnabled(d is not None and self.pode_inserir)
         if d is None:
             self.info.setText("Nenhum detalhe nesta categoria. Importe um DXF ou crie da seleção na planta.")
@@ -393,6 +399,24 @@ class JanelaDetalhesTipicos(QDialog):
             self.mensagem.setText(resultado)
             return False
         return self._cadastrar(resultado, f"{nome} criado com o que estava na planta")
+
+    def abrir_editor(self, detalhe: dt.DetalheTipico):
+        """Gancho dos testes: a janela do editor (P.2b)."""
+        from estructo_ui.janelas.editor_detalhe import JanelaEditorDetalhe
+        return JanelaEditorDetalhe(self.biblioteca, self.caminho, detalhe, self)
+
+    def editar(self) -> bool:
+        """P.2b: edita o detalhe escolhido; o que foi salvo aparece na lista e na prévia."""
+        d = self.detalhe_atual()
+        if d is None:
+            return False
+        editor = self.abrir_editor(d)
+        editor.exec()
+        if editor.salvo is None:
+            return False
+        self.mensagem.setText(f"{editor.salvo.nome} editado")
+        self._listar_detalhes(editor.salvo.id)
+        return True
 
     def apagar_detalhe(self) -> bool:
         d = self.detalhe_atual()

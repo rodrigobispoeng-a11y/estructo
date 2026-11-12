@@ -116,3 +116,41 @@ def test_validar_so_os_objetos_pedidos_e_caixa_por_objeto():
     o = dd.ObjetoDesenho(1, dt.Primitiva("Círculo", [(1, 2)], raio=0.5))
     assert dd.caixa_objeto(o) == pytest.approx((0.5, 1.5, 1.5, 2.5))
     assert dd.caixa_objeto(dd.ObjetoDesenho(1, anotacao=DesenhoPlanta(pontos=[(3, 4)], texto="x"))) == (3, 4, 3, 4)
+
+
+def test_niveis_do_detalhe_vao_para_a_biblioteca_e_voltam():
+    """P.2b (D-137): o detalhe guarda os níveis e o nível de cada objeto (primitivas, depois anotações, na ordem do
+    documento); o detalhe só com o nível 1 "Geral" grava listas vazias, como os da biblioteca antiga."""
+    doc = _doc(niveis=[dd.NivelDesenho(1, "Geral"), dd.NivelDesenho(7, "Ferros", travado=True)],
+               objetos=[dd.ObjetoDesenho(7, dt.Primitiva("Linha", [(0, 0), (1, 0)])),
+                        dd.ObjetoDesenho(1, anotacao=DesenhoPlanta(pontos=[(0, 1)], texto="N1")),
+                        dd.ObjetoDesenho(1, dt.Primitiva("Círculo", [(2, 0)], raio=0.1))])
+    detalhe = dd.para_detalhe(doc, "Vigas")
+    assert detalhe.niveis == [[1, "Geral"], [7, "Ferros"]] and detalhe.nivel_objetos == [7, 1, 1]
+    assert dt.validar_detalhe(detalhe) == []
+    volta = dd.de_detalhe(dt.de_dict(dt.para_dict(detalhe)))
+    assert [(n.numero, n.nome) for n in volta.niveis] == [(1, "Geral"), (7, "Ferros")]
+    assert [(o.nivel, o.primitiva.tipo if o.primitiva else "anotação") for o in volta.objetos] == [
+        (7, "Linha"), (1, "Círculo"), (1, "anotação")]
+    simples = dd.para_detalhe(_doc(objetos=[dd.ObjetoDesenho(1, dt.Primitiva("Linha", [(0, 0), (1, 0)]))]), "Vigas")
+    assert (simples.niveis, simples.nivel_objetos) == ([], [])
+    detalhe.nivel_objetos = [7, 1]
+    assert any("um nível por objeto" in e for e in dt.validar_detalhe(detalhe))
+    detalhe.nivel_objetos = [7, 3, 1]
+    assert any("nível 3" in e for e in dt.validar_detalhe(detalhe))
+    detalhe.nivel_objetos, detalhe.niveis = [7, 1, 1], [[1, "Geral"], [1, "De novo"]]
+    assert any("repetido" in e for e in dt.validar_detalhe(detalhe))
+
+
+def test_substituir_detalhe_na_biblioteca():
+    bib = dt.BibliotecaDetalhes()
+    a = dt.adicionar(bib, dt.DetalheTipico(nome="A", categoria="Vigas", primitivas=[dt.Primitiva("Linha", [(0, 0), (1, 0)])]))
+    dt.adicionar(bib, dt.DetalheTipico(nome="B", categoria="Vigas", primitivas=[dt.Primitiva("Linha", [(0, 0), (1, 0)])]))
+    novo = dt.DetalheTipico(nome="A revisado", categoria="Vigas", primitivas=[dt.Primitiva("Linha", [(0, 0), (2, 0)])],
+                            id=a.id)
+    dt.substituir(bib, novo)
+    assert [d.nome for d in bib.detalhes] == ["A revisado", "B"] and bib.detalhes[0] is novo
+    with pytest.raises(ValueError, match="já existe B"):
+        dt.substituir(bib, dt.DetalheTipico(nome="b", categoria="Vigas", primitivas=novo.primitivas, id=a.id))
+    with pytest.raises(ValueError, match="não está na biblioteca"):
+        dt.substituir(bib, dt.DetalheTipico(nome="C", categoria="Vigas", primitivas=novo.primitivas))

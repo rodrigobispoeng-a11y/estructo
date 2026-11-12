@@ -1,0 +1,182 @@
+"""Editor de detalhe típico (P.2b, ADR-0007): abre um detalhe da biblioteca no documento de desenho, edita com as
+ferramentas do núcleo 2D (Linha, Polilinha, Mover...) e grava de volta na biblioteca no mesmo lugar.
+
+O desfazer vale até fechar a janela (o histórico é o do documento); Salvar grava a biblioteca na hora, como as outras
+mudanças da janela Detalhes típicos. Os níveis do detalhe vão junto (D-137)."""
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+
+from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMessageBox,
+                               QPushButton, QVBoxLayout)
+
+from estructo.desenho import detalhes_tipicos as dt
+from estructo.desenho import documento as dd
+from estructo.desenho import ferramentas_documento as fd
+from estructo_ui.desenho2d.documento_vista import VistaDocumento
+
+BOTOES_DESENHO = ("Linha", "Polilinha", "Retângulo", "Círculo", "Arco", "Texto")
+BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
+
+
+class JanelaEditorDetalhe(QDialog):
+    def __init__(self, biblioteca: dt.BibliotecaDetalhes, caminho: str | Path, detalhe: dt.DetalheTipico,
+                 parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("editorDetalhe")
+        self.resize(1100, 720)
+        self.biblioteca = biblioteca
+        self.caminho = Path(caminho)
+        self.original = detalhe
+        self.alterado = False
+        self.salvo: dt.DetalheTipico | None = None
+        coluna = QVBoxLayout(self)
+
+        topo = QHBoxLayout()
+        topo.addWidget(QLabel("Nome"))
+        self.nome = QLineEdit(detalhe.nome)
+        self.nome.setObjectName("nomeDetalheEditado")
+        self.nome.textEdited.connect(lambda _t: self._marcar())
+        topo.addWidget(self.nome, 1)
+        topo.addWidget(QLabel(f"{detalhe.categoria}, escala 1:{detalhe.escala}"))
+        topo.addWidget(QLabel("Nível"))
+        self.nivel = QComboBox()
+        self.nivel.setObjectName("nivelCorrente")
+        self.nivel.setToolTip("Nível em que as ferramentas desenham")
+        self.nivel.currentIndexChanged.connect(self._trocar_nivel)
+        topo.addWidget(self.nivel)
+        coluna.addLayout(topo)
+
+        barra = QHBoxLayout()
+        self.botoes: dict[str, QPushButton] = {}
+        sel = QPushButton("Selecionar")
+        sel.setObjectName("ferramentaSelecionar")
+        sel.clicked.connect(lambda: self.vista.ativar_selecionar())
+        barra.addWidget(sel)
+        for nome in (*BOTOES_DESENHO, *BOTOES_EDICAO):
+            b = QPushButton(nome)
+            b.setObjectName(f"ferramenta{nome}")
+            b.clicked.connect(lambda _c=False, n=nome: self.usar(n))
+            barra.addWidget(b)
+            self.botoes[nome] = b
+        barra.addStretch(1)
+        for texto, nome, acao in (("Desfazer", "desfazerDetalhe", lambda: self.vista.desfazer()),
+                                  ("Refazer", "refazerDetalhe", lambda: self.vista.refazer()),
+                                  ("Enquadrar", "enquadrarDetalhe", lambda: self.vista.enquadrar())):
+            b = QPushButton(texto)
+            b.setObjectName(nome)
+            b.clicked.connect(acao)
+            barra.addWidget(b)
+        coluna.addLayout(barra)
+
+        self.vista = VistaDocumento(dd.de_detalhe(detalhe))
+        self.vista.setObjectName("vistaEditorDetalhe")
+        self.vista.documentoMudou.connect(self._marcar)
+        self.vista.pedidoMudou.connect(self._mostrar_pedido)
+        self.vista.comandoRecusado.connect(lambda m: self.mensagem.setText(m))
+        coluna.addWidget(self.vista, 1)
+
+        self.pedido = QLabel("Selecionar")
+        self.pedido.setObjectName("pedidoComando")
+        coluna.addWidget(self.pedido)
+        self.mensagem = QLabel("")
+        self.mensagem.setObjectName("mensagemEditorDetalhe")
+        self.mensagem.setWordWrap(True)
+        coluna.addWidget(self.mensagem)
+        rodape = QHBoxLayout()
+        rodape.addStretch(1)
+        self.botao_salvar = QPushButton("Salvar na biblioteca")
+        self.botao_salvar.setObjectName("salvarDetalhe")
+        self.botao_salvar.clicked.connect(self.salvar)
+        fechar = QPushButton("Fechar")
+        fechar.clicked.connect(self.reject)
+        rodape.addWidget(self.botao_salvar)
+        rodape.addWidget(fechar)
+        coluna.addLayout(rodape)
+        self._listar_niveis()
+        self._titulo()
+        self.vista.enquadrar()
+
+    # --- ganchos dos testes --------------------------------------------------------------------------------------
+    def perguntar_texto(self, titulo: str) -> str | None:
+        texto, ok = QInputDialog.getText(self, titulo, "Texto:")
+        return texto if ok and texto.strip() else None
+
+    def confirmar(self, texto: str) -> bool:
+        return QMessageBox.question(self, "Editor de detalhe", texto) == QMessageBox.StandardButton.Yes
+
+    # --- estado ----------------------------------------------------------------------------------------------------
+    def _titulo(self) -> None:
+        self.setWindowTitle(f"Editor de detalhe — {self.nome.text() or self.original.nome}"
+                            + (" *" if self.alterado else ""))
+
+    def _marcar(self) -> None:
+        self.alterado = True
+        self._titulo()
+
+    def _mostrar_pedido(self, texto: str) -> None:
+        nome = self.vista.ferramenta.nome if self.vista.ferramenta is not None else ""
+        self.pedido.setText(f"{nome}: {texto}" if texto else "Selecionar")
+        if texto:
+            self.mensagem.clear()
+
+    def _listar_niveis(self) -> None:
+        self.nivel.blockSignals(True)
+        self.nivel.clear()
+        for n in self.vista.doc.niveis:
+            marcas = ("" if n.visivel else " (escondido)") + (" (travado)" if n.travado else "")
+            self.nivel.addItem(f"{n.numero} — {n.nome}{marcas}", n.numero)
+        k = self.nivel.findData(self.vista.nivel_corrente())
+        self.nivel.setCurrentIndex(max(k, 0))
+        self.vista.nivel_atual = self.nivel.currentData()
+        self.nivel.blockSignals(False)
+
+    def _trocar_nivel(self, _k: int) -> None:
+        if self.nivel.currentData() is not None:
+            self.vista.nivel_atual = self.nivel.currentData()
+
+    # --- ações -----------------------------------------------------------------------------------------------------
+    def usar(self, nome: str) -> bool:
+        """Liga a ferramenta (o Texto pergunta o texto antes do ponto)."""
+        opcoes = {}
+        if nome == "Texto":
+            texto = self.perguntar_texto("Texto")
+            if texto is None:
+                return False
+            opcoes["texto"] = texto
+        if nome not in fd.FERRAMENTAS:
+            return False
+        self.vista.setFocus()
+        return self.vista.iniciar_ferramenta(nome, **opcoes)
+
+    def salvar(self) -> bool:
+        """Grava o detalhe editado no lugar do original (mesmo id e categoria); a biblioteca vai para o disco na hora.
+        Falhou a gravação: a biblioteca volta como estava."""
+        self.vista.ativar_selecionar()
+        doc = self.vista.doc
+        doc.nome = self.nome.text().strip()
+        try:
+            novo = dd.para_detalhe(doc, self.original.categoria, self.original.descricao)
+        except dd.DocumentoInvalido as erro:
+            self.mensagem.setText(f"Não foi possível salvar: {erro}")
+            return False
+        antes = list(self.biblioteca.detalhes), list(self.biblioteca.categorias)
+        try:
+            dt.substituir(self.biblioteca, novo)
+            dt.gravar(self.biblioteca, self.caminho)
+        except (OSError, ValueError) as erro:
+            self.biblioteca.detalhes[:], self.biblioteca.categorias[:] = antes
+            self.mensagem.setText(f"Não foi possível salvar: {erro}")
+            return False
+        self.salvo = copy.deepcopy(novo)
+        self.alterado = False
+        self._titulo()
+        self.mensagem.setText(f"{novo.nome} gravado na biblioteca")
+        return True
+
+    def reject(self) -> None:  # noqa: D401
+        """Fechar: com mudança não salva, pergunta antes de descartar."""
+        if self.alterado and not self.confirmar("Descartar as mudanças não salvas do detalhe?"):
+            return
+        super().reject()

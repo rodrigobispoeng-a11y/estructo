@@ -11,6 +11,20 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-137 — Níveis do detalhe típico na biblioteca (decisão técnica, 12/11/2026, P.2b)
+
+- Data: 12/11/2026. Item: P.2b. Código: `estructo/desenho/detalhes_tipicos.py` (`DetalheTipico.niveis`,
+  `nivel_objetos`, `_erros_dos_niveis`) e `estructo/desenho/documento.py` (`de_detalhe`, `para_detalhe`).
+- Pergunta: o arquivo da biblioteca (J.20) não tinha níveis, mas a pena impressa sai do nível do objeto (P.1e2). Como
+  guardar os níveis de um detalhe editado sem quebrar as bibliotecas já gravadas?
+- Adotado: dois campos opcionais no detalhe, a lista de níveis [número, nome] e o nível de cada objeto (primitivas,
+  depois anotações). Vazios = tudo no nível 1 "Geral", que é como os detalhes antigos abrem. Visível e travado não vão
+  para a biblioteca (são estado do editor). Na inserção na planta o nível ainda não muda a pena: o detalhe inserido
+  continua com a camada da planta. Revisar quando a inserção usar as penas do detalhe.
+- Pendente: criar, renomear e apagar níveis no editor, por comando de domínio com desfazer (o histórico do documento
+  só cobre objetos); por ora o editor usa os níveis que o detalhe já tem.
+- Estado: aberta (hipótese adotada).
+
 ## D-136 — Números de nível do documento de desenho (decisão técnica, 12/11/2026, P.1e2)
 
 - Data: 12/11/2026. Item: P.1e2. Código: `estructo/desenho/documento.py` (`NIVEL_PADRAO`, `NIVEL_MIN`, `NIVEL_MAX`).

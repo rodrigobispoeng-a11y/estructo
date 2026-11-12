@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.2b Editor de detalhe típico
+- `estructo_ui/janelas/editor_detalhe.py` (novo): `JanelaEditorDetalhe` abre o detalhe no `VistaDocumento` com a barra
+  de ferramentas da P.2a, o nível corrente, a barra de comando com a dica, Desfazer, Refazer e Enquadrar; Salvar grava
+  no lugar do original (mesmo id e categoria) e a biblioteca vai para o disco na hora (falhou, volta como estava);
+  Fechar com mudança não salva pergunta antes de descartar. Botão "Editar…" na janela Detalhes típicos.
+- Domínio: `dt.substituir` (grava a edição pelo id, recusa nome repetido na categoria); níveis do detalhe na
+  biblioteca, opcionais (D-137): `de_detalhe` e `para_detalhe` levam os níveis e o nível de cada objeto.
+- Testes: `test_documento_desenho.py` (níveis vão e voltam, validação, `substituir`) e `test_editor_detalhe.py`
+  (desenhar círculo e texto, salvar e reabrir do disco; recusa sem seleção, fechar pergunta, nome vazio recusado;
+  janela da biblioteca mostra o salvo). Captura: `docs/capturas/P2b-editor-detalhe.png`.
+- Pendente: P.2b2 (criar e renomear níveis no editor com desfazer).
+
 ## 12/11/2026 — P.2a Ferramentas de desenho e edição do documento
 - `estructo/desenho/ferramentas_documento.py` (novo, sem Qt): cada ferramenta recebe os cliques (já com snap) e devolve
   a diferença de `comandos_documento` a executar. Linha e Polilinha criam tudo no Enter (um passo de desfazer); C

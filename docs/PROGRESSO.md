@@ -31,6 +31,78 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Pendente para conferir no Windows: abrir o DXF no AutoCAD/TQS com romans.shx e ver as cotas (dimstyle padrão).
 - Próximo: P.4 [validação] (3D e colisões) ou P.6, conforme a ordem combinada.
 
+## 12/11/2026 — Q.1 (primeira leitura), Q.2a, Q.3a e Q.3b: contrato do bloco e reações do bloco rígido
+- Q.0: o Eng. Rodrigo escolheu "Bloco rígido completo primeiro" (08h38). ADR-0010 segue Proposto; D-200 a D-211 abertas,
+  menos a D-209: quatro pranchas de blocos do escritório recebidas (08h40), guardadas em `privado/REF-BLOCOS/` (obra
+  de cliente, fora do repositório) e resumidas em `docs/blocos/PADRAO-DESENHO-BLOCOS.md`.
+- `estructo/fundacoes/blocos/contrato.py` (novo): `Bloco`, `Estaca` (inclinação, azimute, rigidez axial e transversal,
+  admissíveis), `PilarNoBloco` (polígono e rotação), `Esforcos` (N > 0 compressão, momentos pela mão direita nos eixos
+  globais, igual à frente de pilares), `Carregamento`, peso próprio a 25 kN/m³ (NBR 6120, tabela 1).
+- `estructo/fundacoes/blocos/reacoes.py` (novo): redução das ações ao centroide das cabeças; R1 Nokkentved (forma
+  geral, 1 e 2 estacas, estacas alinhadas, recusa estaca inclinada e estacas diferentes); R2 bloco rígido de 6 GL
+  (Schiel generalizado) com estacas inclinadas, rigidez própria e mola transversal; o que o estaqueamento não absorve
+  sai como força e momento não absorvidos, com aviso (D-210).
+- Testes: `test_blocos_reacoes.py` (22): oráculos à mão (quatro e três estacas, pilar excêntrico, eixos não
+  principais, duas estacas, cavalete isostático com estaca inclinada, rigidezes diferentes, mola transversal), R2 = R1
+  em 25 estaqueamentos aleatórios e equilíbrio do corpo rígido com estacas inclinadas quaisquer.
+- Revisão: reprovada na 1ª rodada. Bloqueante de cálculo: sem rigidez axial informada o R2 usava a área (m²) contra a
+  mola transversal (kN/m), proporção sem sentido; agora mola transversal exige rigidez axial em todas as estacas (teste
+  novo de recusa e oráculo à mão com estaca inclinada e mola transversal acopladas). Também: Q.0 dividido em Q.0a
+  (ordem, validado) e Q.0b (ADR-0010 e dúvidas, aberto); livro do Q.3a passou ao Q.3a2 aberto; o padrão de desenho
+  ficou sem nenhum valor das pranchas da obra. Lista fina feita: estacas alinhadas em linha oblíqua, tolerância no
+  formato das parcelas, R2 = R1 também no momento não absorvido.
+- Pendências: Q.3b2 (cabeça engastada, estaca sem tração); Q.3a2 (livro, D-208); peso próprio sem descontar o volume
+  das estacas embutidas e sem o solo sobre o bloco (D-206); Q.1 completo (critérios do TQS por prints, livros).
+## 12/11/2026 — K.9a3, importação do PAX e consistência por nível (fecha o K.9a)
+
+- `estructo/tqs/importar_ldf.py`: viga e laje com PAX n > 0 entram no nível auxiliar n (antes eram descartadas, D-98);
+  PAX negativo (lance de escada) segue fora, com aviso, até o K.9b. Desnível do nível: o informado; sem ele, a altura
+  dos lances de escada da planta (um só nível e lances iguais: espelhos × altura do espelho, `LajeLDF.degraus`); sem
+  lance, a meia altura da planta de baixo. As duas últimas são hipóteses, com aviso (D-112). Apoio AV em viga de
+  outro nível: aviso, o apoio fica pela geometria.
+- `tools/importar_ldf.py`: `--pax "Tipo:1=1.40"`.
+- `analitico/vista.py` e a vista analítica: a lista de modelos ganha "Grelha • planta • nível auxiliar n".
+- `modelo/consistencia_planta.py`: vigas de níveis diferentes não se encontram. C-02 (mesmo alinhamento) e C-06 (nó
+  quase coincidente) só comparam vigas do mesmo nível; no C-04 (viga solta) a viga do nível só se apoia em viga do
+  mesmo nível e nos pilares cujo lance contém a cota do nível (mesma regra do pórtico do K.9a2).
+  O lance é procurado pelas ocorrências (repetições do tipo), como no pórtico (revisão de 12/11/2026).
+- Mod-Padrão (privado, fora do repositório): com Fundação, Tipo × 2, Cobertura e Reserv., o PAX 1 do Tipo sai com
+  8 × 17,5 cm = 1,40 m (bate com os nós do pórtico do TQS em 1,40 e 4,20), patamar L9 e VE1 no nível 1, projeto sem
+  erro na validação. As escadas L8001 e L8002 seguem fora (K.9b).
+- Testes: `tests/test_nivel_auxiliar_k9a3.py` (C-02, C-04 e C-06 por nível, apoio da VE1 nos pilares que passam pela
+  cota) e `tests/test_importar_ldf.py` (PAX pelo lance, pela meia altura e informado; leitura dos degraus).
+- Limitação conhecida, de antes do K.9a: o C-04 da planta mais alta não vê os pilares que morrem nela (o lance do
+  Estructo sai da planta para cima); no Mod-Padrão sem a Reserv. a V6 da Cobertura acusa C-04. Não muda com o K.9a3.
+- Pendente: o C-03 (laje sem apoio) ainda não filtra por nível (laje do nível apoiada só em viga do nível 0 passa no
+  C-03 e a grelha do nível acusa depois); captura da lista de modelos com a grelha do nível fica para o próximo lote.
+
+## 12/11/2026 — U.0 Pilares: análise do que existe e proposta (frente nova)
+- Pedido do Eng. Rodrigo (09h35): solver de pilares pelos métodos clássicos (curvatura e κ aproximados, N-M-1/r,
+  método geral), esforços do pórtico, 2ª ordem, efeitos locais e localizados, dimensionamento, detalhamento,
+  ferramentas de lâminas de pilar-parede e curvas e superfícies de interação em 2D e 3D.
+- Inventário: nenhum app da família dimensiona pilar; FundaCalc `armadura.py` (seção circular de estaca até C50) vira
+  conferência do núcleo novo; SapataCalc (arranque), Nokkentved (`Convencao`); modelo `Pilar` do Estructo (opção
+  "Discretizado" ainda sem gerador); perfil de pilares do TQS V22 (lista de conferência); NBR 6118:2023 com a Emenda 1
+  (15.8.1 λ ≤ 200, Figura 15.3, 15.7.3, 17.2.4.1); apostila de Kimura (2021) e aulas de Portela enviadas pelo
+  Eng. Rodrigo, na pasta privada (fora do repositório), como fonte de oráculos.
+- Novos: `docs/pilares/PROPOSTA-PILARES.md`, ADR-0011 (Proposto), PLANEJAMENTO 11.8 e gate G10P (v0.15), ROADMAP
+  Fase U, D-220 a D-234.
+- Sem código e sem testes nesta iteração (só documentação).
+
+AGUARDA VALIDAÇÃO: aceite da proposta e do ADR-0011; respostas às D-220 (método de projeto), D-221 (alcance do método
+geral), D-225 (pilar-parede), D-231 (imagem Eberick e pranchas) e D-233 (gráficos 2D).
+## 12/11/2026 — K.9a2, pórtico e grelha no nível auxiliar
+
+- `analitico/portico.py`: as vigas de cada nível auxiliar são geradas à parte, na cota do nível (nós no meio da alma em
+  cota − desnível − DFS − h/2); o lance do pilar a que uma delas chega ganha nó na cota do nível (duas barras). Mesa
+  colaborante só com lajes do mesmo nível; patamar e viga do nível fora do diafragma. Nada muda nos elementos do
+  nível 0 (testes do pórtico, da grelha e das cargas sem alteração).
+- `analitico/grelha.py`: `gerar(..., nivel=n)` e `niveis_da_planta`; a grelha do nível 0 deixa de fora os elementos dos
+  níveis auxiliares. `analitico/cargas.carregar_grelha` só põe as cargas do nível da grelha (parâmetro do snapshot).
+- Testes: `tests/test_nivel_auxiliar_k9a2.py`, à mão: lances de P1 e P3 partidos em 1,60 (P2 e P4 inteiros), nós da
+  VE1 em 1,425, grelha do nível 1 só com a VE1 e PP de 4,90 kN (0,20 × 0,35 × 2,80 × 25).
+- Pendente (K.9a3, feito): escolher a grelha do nível auxiliar na vista analítica e a importação do PAX do LDF.
+
 ## 12/11/2026 — P.3g3 Conferência contínua no editor
 
 - `estructo_ui/janelas/editor_detalhe.py`: lista "Conferência" ao lado do desenho com os avisos de

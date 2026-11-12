@@ -58,14 +58,16 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
 
 
 class _Gerador:
-    def __init__(self, projeto, edificio, pavimento_id: str, ocorrencia: int) -> None:
+    def __init__(self, projeto, edificio, pavimento_id: str, ocorrencia: int, nivel: int = 0) -> None:
+        from estructo.modelo import desnivel_do_nivel
         self.projeto, self.ed = projeto, edificio
         self.pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+        self.nivel = nivel                    # K.9a2 (D-112): 0 = a planta; n = só os elementos do nível auxiliar n
         insts = edificio.instancias()
         idx = next(i for i, x in enumerate(insts) if x.pavimento_id == pavimento_id and x.indice == ocorrencia)
         self.inst, self.abaixo = insts[idx], (insts[idx - 1] if idx > 0 else None)
         self.k = ocorrencia
-        self.z = self.inst.cota
+        self.z = self.inst.cota - desnivel_do_nivel(self.pav, nivel)
         self.par: dict[str, ct.Parametro] = {}
         for chave in _CRITERIOS:
             v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id, pavimento=pavimento_id)
@@ -74,6 +76,8 @@ class _Gerador:
         self.par["G11_divisores"] = ct.Parametro("G11_divisores", (4.0, 4.0), "padrão do TQS V22 (rotação, Z), a conferir no CT-C4")
         self.par["P17_formulacao"] = ct.Parametro("P17_formulacao", "euler_bernoulli", "padrão (como o TQS)")
         self.par["planta"] = ct.Parametro("planta", (pavimento_id, ocorrencia), "grelha da ocorrência")
+        if nivel:
+            self.par["nivel_auxiliar"] = ct.Parametro("nivel_auxiliar", nivel, "grelha do nível auxiliar (K.9a2, D-112)")
         self.e = self.p("grelha_espacamento_macica")
         self.independente = self.p("grelha_apoio_elastico_independente") >= 0.5
         self.g11 = self.p("grelha_apoio_laje_pilar_independente") >= 0.5
@@ -136,7 +140,12 @@ class _Gerador:
             plantas = [p.id for p in plantas_do_pilar(self.ed, pilar)]
             if not plantas:
                 continue
-            if self.abaixo is not None and self.abaixo.pavimento_id in plantas:
+            if self.nivel:                    # K.9a2: apoia o nível só o lance que passa pela cota dele (como o pórtico)
+                ref = next(((i.pavimento_id, i.indice) for i in self.ed.instancias() if i.pavimento_id in plantas
+                            and i.cota + pg.TOL < self.z < i.cota + i.altura - pg.TOL), None)
+                if ref is None:
+                    continue
+            elif self.abaixo is not None and self.abaixo.pavimento_id in plantas:
                 ref = (self.abaixo.pavimento_id, self.abaixo.indice)      # chega de baixo: apoia a planta
             elif plantas[0] == self.pav.id and pilar.nasce_em not in ("Viga", "Laje"):
                 ref = (self.pav.id, self.k)                                  # base na planta (fundação, bloco...)
@@ -166,6 +175,8 @@ class _Gerador:
     def ler_vigas(self) -> None:
         for v in sorted(self.pav.vigas, key=lambda x: x.id):
             r = pt.ler(v, self.pav.id, self.k)
+            if getattr(r, "nivel_auxiliar", 0) != self.nivel:
+                continue                                  # K.9a2: cada nível auxiliar tem a sua grelha
             if len(r.pontos) < 2 or pg.comprimento(r.pontos) <= pg.TOL:
                 self.aviso("K3-SEM-ORIGEM", f"{v.nome}: viga sem eixo, fora da grelha", v.id)
                 continue
@@ -258,6 +269,8 @@ class _Gerador:
                 aberturas[ra.laje_id].append([tuple(map(float, q)) for q in ra.contorno])
         for laje in sorted(self.pav.lajes, key=lambda x: x.id):
             r = pt.ler(laje, self.pav.id, self.k)
+            if getattr(r, "nivel_auxiliar", 0) != self.nivel:
+                continue                                  # K.9a2: cada nível auxiliar tem a sua grelha
             if len(r.contorno) < 3:
                 self.aviso("K3-SEM-ORIGEM", f"{laje.nome}: laje sem contorno, fora da grelha", laje.id)
                 continue
@@ -694,7 +707,8 @@ class _Gerador:
         self.elos_de_encontro()
         self.conferir_conectividade()
         ligados = {o.elemento_id for v in self.vinculos.values() for o in v.origem}
-        for pilar, _poli, _c in self.pilares if (self.pav.vigas or self.pav.lajes) else ():
+        # no nível auxiliar, o pilar que só atravessa o nível (sem viga nem laje dele) não é aviso
+        for pilar, _poli, _c in self.pilares if (self.pav.vigas or self.pav.lajes) and not self.nivel else ():
             if pilar.id not in ligados:
                 self.aviso("K3-PILAR-SEM-BARRA", f"{pilar.nome}: nenhuma viga nem laje desta planta chega a ele (não "
                            "recebe carga dela)", pilar.id)
@@ -722,9 +736,18 @@ class _Gerador:
         return checagem.anexar(ct.com_hash(snap), omitir=("K6-NO-SOLTO", "K6-SEM-APOIO"))
 
 
-def gerar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> ct.AnalysisSnapshot:
-    """Grelha da ocorrência da planta (Modelo IV; as cargas entram com `cargas.carregar_grelha`, K.4b2). Erro nos diagnósticos bloqueia o solver."""
-    return _Gerador(projeto, edificio, pavimento_id, ocorrencia).gerar()
+def gerar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, nivel: int = 0) -> ct.AnalysisSnapshot:
+    """Grelha da ocorrência da planta (Modelo IV; as cargas entram com `cargas.carregar_grelha`, K.4b2). Erro nos diagnósticos bloqueia o solver.
+    K.9a2 (D-112): `nivel` > 0 dá a grelha só dos elementos do nível auxiliar, na cota dele; a do nível 0 deixa esses
+    elementos de fora (sem mudar o resto)."""
+    return _Gerador(projeto, edificio, pavimento_id, ocorrencia, nivel).gerar()
+
+
+def niveis_da_planta(edificio, pavimento_id: str, ocorrencia: int = 1) -> list[int]:
+    """K.9a2: níveis com grelha nesta ocorrência: 0 e os auxiliares que têm viga ou laje (pela leitura da ocorrência)."""
+    pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+    usados = {getattr(pt.ler(x, pavimento_id, ocorrencia), "nivel_auxiliar", 0) for x in (*pav.vigas, *pav.lajes)}
+    return sorted({0} | {n for n in usados if isinstance(n, int) and n > 0})
 
 
 # --- geometria ---------------------------------------------------------------------------------------------------

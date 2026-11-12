@@ -16,6 +16,7 @@ K.3; as cargas, o K.4). Regras aplicadas, cada uma da especificação aprovada e
 - K.2c: pilar poligonal (contorno do lance, propriedades nos eixos locais, J aproximado); canto em L de vigas
   desenhado face a face, sem pilar, ligado por elo rígido.
 - K.2d (D-61): canto em L oblíquo (tolerância b/(2·sen α)) e diafragma por nó mestre e escravos (critério, Q3 (a)).
+K.9a2 (D-112): vigas de um nível auxiliar (PAX) na cota dele, com nó próprio só nos pilares a que elas chegam.
 Corpos: um edifício por corpo (D-82, K.2e2). Pilar Em L e Em U pelas abas (K.2e3, D-83). Pendentes (K.2e): pilar Perfil sem polígono e
 mecanismo por rótulas (com o solver). Lado inclinado: J por integração numérica (K.2e5a, D-180).
 """
@@ -86,6 +87,8 @@ class _Gerador:
         self.pavs = {p.id: p for p in edificio.pavimentos}
         # (pav_id, ocorrência) → [(pilar, id do nó, polígono, centroide)] dos pilares que têm nó nesse nível
         self.pilares_no_nivel: dict[tuple[str, int], list] = defaultdict(list)
+        # K.9a2 (D-112): (planta, ocorrência, nível) → pilares com nó na cota do nível auxiliar
+        self.pilares_no_auxiliar: dict[tuple[str, int, int], list] = defaultdict(list)
         self.base_pilar: dict[str, str] = {}
         self.pilares_por_id = {p.id: p for p in edificio.pilares}
 
@@ -199,8 +202,27 @@ class _Gerador:
                                                                              motivo) for o in sorted(origens)])
 
     # --- pilares -----------------------------------------------------------------------------------------------
+    def niveis_auxiliares(self) -> list[tuple[float, str, int, int, list]]:
+        """K.9a2 (D-112): (cota, planta, ocorrência, nível, [(viga resolvida, eixo analítico)]) de cada nível auxiliar
+        com viga nesta ocorrência."""
+        from estructo.modelo import desnivel_do_nivel
+        saida = []
+        pavs = {p.id: p for p in self.ed.pavimentos}
+        for inst in self.instancias:
+            pav = pavs[inst.pavimento_id]
+            por_nivel = defaultdict(list)
+            for v in pav.vigas:
+                r = pt.ler(v, pav.id, inst.indice)
+                n = _nivel(r)
+                if n > 0 and len(r.pontos) >= 2 and pg.comprimento(r.pontos) > pg.TOL:
+                    por_nivel[n].append((r, _eixo_analitico(r.pontos, r.b, r.alinhamento, r.excentricidade)))
+            for n in sorted(por_nivel):
+                saida.append((inst.cota - desnivel_do_nivel(pav, n), pav.id, inst.indice, n, por_nivel[n]))
+        return saida
+
     def pilares(self) -> None:
         ordem = {(i.pavimento_id, i.indice): k for k, i in enumerate(self.instancias)}
+        auxiliares = sorted(self.niveis_auxiliares(), key=lambda a: a[:4])
         for pilar in sorted(self.ed.pilares, key=lambda x: x.id):
             com_abas = pilar.forma in ("Em L", "Em U") and all(lc.abas for lc in pilar.lances)      # K.2e3
             if pilar.forma not in ("Retangular", "Circular") and not com_abas \
@@ -271,7 +293,19 @@ class _Gerador:
                     self.elo(anterior_topo, no_nivel, [(pilar.id, pilar.revisao, inst.indice)], "mudanca_secao")
                 self.pilares_no_nivel[(pav.id, inst.indice)].append((pilar, no_nivel, poligono))
                 topo = self.no(cx, cy, z1, pav.id, inst.indice, origem_no)
-                barra_pilar(no_nivel, topo, ajuste_base, comprimento)
+                # K.9a2: nível auxiliar dentro do lance (patamar a meia altura) parte o lance com nó próprio, ao qual as
+                # vigas daquele nível ligam; sem nível auxiliar, o lance continua uma barra só
+                de, s_de = no_nivel, ajuste_base
+                for z_aux, pav_aux, k_aux, n_aux, vigas_aux in auxiliares:
+                    # só o pilar em que alguma viga do nível chega (como o TQS: nó próprio só onde a viga apoia)
+                    if z0 + pg.TOL < z_aux < z1 - pg.TOL and any(
+                            self.estacoes_nos_pilares(eixo, r, [(pilar, "", poligono)]) for r, eixo in vigas_aux):
+                        meio = self.no(cx, cy, z_aux, pav.id, inst.indice, origem_no)
+                        s_meio = z_aux - (z0 - ajuste_base)
+                        barra_pilar(de, meio, s_de, s_meio)
+                        de, s_de = meio, s_meio
+                        self.pilares_no_auxiliar[(pav_aux, k_aux, n_aux)].append((pilar, meio, poligono))
+                barra_pilar(de, topo, s_de, comprimento)
                 anterior_topo = topo
                 if ultimo:
                     seguinte = ordem[(pav.id, inst.indice)] + 1
@@ -311,10 +345,17 @@ class _Gerador:
             fck = self.ed.fck_do_pavimento(pav)
             for inst in self.ed.instancias_de(pav.id):
                 vigas = [(v, pt.ler(v, pav.id, inst.indice)) for v in sorted(pav.vigas, key=lambda x: x.id)]
-                self.vigas_do_nivel(pav, inst, vigas, self.material(fck))
+                niveis = sorted({n for _v, r in vigas for n in [getattr(r, "nivel_auxiliar", 0)]
+                                 if isinstance(n, int) and not isinstance(n, bool) and n > 0} | {0})
+                for n in niveis:                    # K.9a2: cada nível auxiliar à parte, na cota dele (D-112)
+                    self.vigas_do_nivel(pav, inst, [(v, r) for v, r in vigas if _nivel(r) == n], self.material(fck), n)
 
-    def vigas_do_nivel(self, pav, inst, vigas, mat) -> None:
-        pilares = self.pilares_no_nivel.get((pav.id, inst.indice), [])
+    def vigas_do_nivel(self, pav, inst, vigas, mat, nivel: int = 0) -> None:
+        from estructo.modelo import desnivel_do_nivel
+        self._nivel = nivel
+        self._cota = inst.cota - desnivel_do_nivel(pav, nivel)
+        pilares = (self.pilares_no_auxiliar.get((pav.id, inst.indice, nivel), []) if nivel
+                   else self.pilares_no_nivel.get((pav.id, inst.indice), []))
         eixos = {}
         for v, r in vigas:
             if len(r.pontos) < 2 or pg.comprimento(r.pontos) <= pg.TOL:
@@ -406,7 +447,7 @@ class _Gerador:
                 fundidas[-1] = e
                 continue
             fundidas.append(e)
-        z = inst.cota - r.dfs - r.h / 2              # nós da viga no meio da alma; cada barra no centroide da sua seção
+        z = self._cota - r.dfs - r.h / 2             # nós da viga no meio da alma; cada barra no centroide da sua seção
         origem_no = ct.OrigemAnalitica(v.id, v.revisao, "no", None, inst.indice, 1, "viga")
         nos = []
         for e in fundidas:
@@ -430,7 +471,7 @@ class _Gerador:
                 continue
             ini, fim = sa, sb
             secao, zc, com_laje = self.secao_da_barra(pav, v, r, eixo, sa, sb, fundidas, k)
-            z_barra = inst.cota - r.dfs - zc
+            z_barra = self._cota - r.dfs - zc
             fator = self.p("portico_diafragma_fator_iz")              # P16, Q3 (b); 1 desliga
             mestre = self.p("portico_diafragma_mestre_escravo") >= 0.5   # Q3 (a) no lugar do P16 (D-61)
             fiz = fator if com_laje and fator > 1.0 and not mestre else None
@@ -473,8 +514,8 @@ class _Gerador:
         saida = []
         for laje in sorted(pav.lajes, key=lambda x: x.id):
             r = pt.ler(laje, pav.id, inst.indice)
-            if len(r.contorno) < 3:
-                continue
+            if len(r.contorno) < 3 or getattr(r, "nivel_auxiliar", 0) != getattr(self, "_nivel", 0):
+                continue                                  # K.9a2: mesa só das lajes do mesmo nível da viga
             vazios = [[tuple(map(float, q)) for q in f] for f in r.furos if len(f) >= 3] + aberturas[laje.id]
             saida.append((laje, r, [tuple(map(float, q)) for q in r.contorno], vazios))
         return saida
@@ -643,8 +684,8 @@ class _Gerador:
             area = sx = sy = 0.0
             for laje in pav.lajes:
                 r = pt.ler(laje, pav.id, inst.indice)
-                if len(r.contorno) < 3:
-                    continue
+                if len(r.contorno) < 3 or getattr(r, "nivel_auxiliar", 0):
+                    continue                              # K.9a2: o patamar no nível auxiliar não é o piso
                 for poli, sinal in [(r.contorno, 1.0)] + [(f, -1.0) for f in r.furos if len(f) >= 3]:
                     a = abs(pg.area_assinada(poli))
                     if a <= pg.TOL_AREA:                # contorno degenerado (pontos alinhados): sem área
@@ -653,7 +694,7 @@ class _Gerador:
                     area, sx, sy = area + sinal * a, sx + sinal * a * cx, sy + sinal * a * cy
             if area <= pg.TOL:
                 continue
-            vigas = {v.id for v in pav.vigas}
+            vigas = {v.id for v in pav.vigas if not getattr(pt.ler(v, pav.id, inst.indice), "nivel_auxiliar", 0)}
             escravos = {n for b in self.barras if b.tipo == "portico" and b.origem
                         and b.origem[0].elemento_id in vigas and b.origem[0].ocorrencia == inst.indice
                         for n in (b.no_i, b.no_j)}
@@ -782,6 +823,12 @@ def gerar(projeto, edificio) -> ct.AnalysisSnapshot:
 
 
 # --- geometria do eixo -------------------------------------------------------------------------------------------
+def _nivel(r) -> int:
+    """K.9a2: nível auxiliar do elemento resolvido; valor inválido conta como a planta (a validação acusa)."""
+    n = getattr(r, "nivel_auxiliar", 0)
+    return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 0
+
+
 def _chave_origem(o: ct.OrigemAnalitica):
     return (o.elemento_id, o.papel, o.intervalo or (), o.ocorrencia, o.motivo)
 

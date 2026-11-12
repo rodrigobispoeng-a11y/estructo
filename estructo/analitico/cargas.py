@@ -43,9 +43,14 @@ PASSO_LINHA = 0.05           # m, pedaço máximo da carga linear na laje (K.4d)
 
 def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str,
                     ocorrencia: int = 1) -> ct.AnalysisSnapshot:
-    """A grelha da ocorrência com as cargas das lajes e das vigas dela."""
+    """A grelha da ocorrência com as cargas das lajes e das vigas dela. K.9a2: a grelha de um nível auxiliar (parâmetro
+    `nivel_auxiliar` do snapshot) recebe só as cargas dos elementos daquele nível; a do nível 0, só as dos outros."""
     s = som.somar(projeto, edificio, pavimento_id, ocorrencia)
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+    nivel = next((p.valor for p in snap.parametros if p.chave == "nivel_auxiliar"), 0)
+
+    def do_nivel(x) -> bool:
+        return getattr(pt.ler(x, pavimento_id, ocorrencia), "nivel_auxiliar", 0) == nivel
     totais = _totais(s)
     cargas, diag = [], []
     geo = _Geometria(snap)
@@ -58,7 +63,7 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
     largura = {v.id: float(pt.ler(v, pavimento_id, ocorrencia).b) for v in pav.vigas}
     vigas_da_grelha = {b.id: largura.get(b.origem[0].elemento_id, 0.0) / 2 for b in snap.barras
                        if b.tipo == "grelha_viga"}
-    for laje in sorted(pav.lajes, key=lambda x: x.id):
+    for laje in sorted((x for x in pav.lajes if do_nivel(x)), key=lambda x: x.id):
         r = pt.ler(laje, pavimento_id, ocorrencia)
         if not any(e == laje.id for e, _c in totais) and not getattr(r, "cargas_lineares", None):
             continue
@@ -69,7 +74,7 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         diag += avisos
         cargas += _distribuir(geo, laje, ocorrencia, partes, totais, r.nome, diag)
         cargas += _distribuir_lineares(geo, laje, ocorrencia, barras, vigas_da_grelha, r, s, diag)
-    for viga in sorted(pav.vigas, key=lambda x: x.id):
+    for viga in sorted((x for x in pav.vigas if do_nivel(x)), key=lambda x: x.id):
         barras = [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == viga.id]
         cargas += _distribuir(geo, viga, ocorrencia, _partes_por_intervalo(barras), totais, viga.nome, diag)
     return _com_cargas(snap, cargas, diag, "grelha")

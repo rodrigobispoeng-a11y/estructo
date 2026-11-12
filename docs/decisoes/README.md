@@ -32,3 +32,5 @@ formato de projeto (G01), renderer 3D (G02), motor vetorial 2D, kernel geométri
 e perfil IFC (G03), backend de solver (G04).
 
 Proposto em 12/11/2026: ADR-0010 motor de blocos sobre estacas (Fase Q).
+
+Proposto em 12/11/2026 (U.0): ADR-0011 motor de pilares (Fase U, G10P).

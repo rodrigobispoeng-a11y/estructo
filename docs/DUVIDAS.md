@@ -275,6 +275,24 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Estado: **RESPONDIDA em 12/11/2026 (08h40)**: quatro pranchas de blocos do escritório recebidas, guardadas em
   `privado/REF-BLOCOS/` (fora do repositório, obra de cliente); padrão resumido em `docs/blocos/PADRAO-DESENHO-BLOCOS.md`.
 
+## D-216 — Bloco no modelo: ponto do pilar, materiais padrão e o que fica fora (hipóteses adotadas, 12/11/2026, Q.2b1)
+
+- Data: 12/11/2026. Item: Q.2b1. Combinado com a frente de blocos: o elemento do modelo converte para o
+  `contrato.Bloco` sem duplicar campos (as estacas do modelo são as próprias `contrato.Estaca`).
+- Hipóteses adotadas:
+  - o bloco é da planta (normalmente a Fundação), com origem, ângulo e contorno locais (o sistema do contrato); o topo
+    fica na cota da planta menos o desnível do topo (positivo para baixo, como o DFS);
+  - pilar no bloco: o ponto onde chegam os esforços é o centroide da seção do pilar na planta do bloco; o polígono vai
+    já girado (rotação 0), para valer em qualquer forma de pilar. Se o pórtico (U.9) entregar os esforços em outro
+    ponto (o de inserção, por exemplo), a conversão translada os momentos; a combinar com a frente de pilares;
+  - fck vazio = fck das fundações do edifício; fyk vazio = 500 MPa (CA-50); cobrimento vazio = o do usuário no
+    edifício para "em contato com o solo" ou o nominal da NBR 6118, tabela 7.2, nessa linha, pela CAA e pela edição;
+  - o peso próprio do bloco não entra no somatório da planta: vai pelo `Carregamento` do contrato (D-206);
+  - 3D: estaca vertical como cilindro de mesma área (D-81), com o comprimento informado ou um toco de 1 m só para a
+    vista; estaca inclinada ainda não é desenhada.
+- Pergunta aberta: o pilar que nasce no bloco deve ter "Nasce em" = "Pilar, bloco, sapata ou tubulão" obrigatório
+  (hoje não há aviso) e a ligação deve ser automática ao lançar o bloco sob o pilar (Q.2b2)?
+
 ## D-215 — Combinações do bloco: desaprumo, caso misto do TQS e sinal de Mz (aberta, 12/11/2026, Q.4)
 
 - Data: 12/11/2026. Itens: Q.4a e Q.4b.

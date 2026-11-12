@@ -6,6 +6,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — Q.2b1, bloco sobre estacas no modelo
+
+- `elementos.BlocoEstacas` na planta (`Pavimento.blocos`): origem, ângulo, contorno local, altura, desnível do topo,
+  embutimento, estacas do contrato (`contrato.Estaca`, sem cópia de campos), ids dos pilares e materiais (vazio = os do
+  edifício). Arquivo, ids no projeto, revisões, template, cópia de edifício e as listas da janela principal.
+- `modelo/blocos.py`: planta ↔ local, contorno e estacas na planta, `pilares_no_bloco`, `para_contrato` e
+  `validar_bloco` (geometria, estacas, materiais, pilares existentes que nascem na planta e dentro do bloco; pilar em
+  dois blocos e nome repetido na planta).
+- Comandos: criar, mover, girar, espelhar (local espelhado em v, azimute −β), apagar; apagar um pilar do bloco recusa ou,
+  propagando, tira o pilar do bloco. 3D: prisma do bloco e estacas verticais.
+- Testes: `tests/test_bloco_q2b1.py` (caso à mão no cabeçalho). Hipóteses na D-216.
+- Revisão: copiar e espelhar com cópia levavam a ligação com o pilar do original (erro "pilar já ligado a outro bloco");
+  agora a cópia só leva os pilares copiados junto, com os ids novos (testes acrescentados).
+- Pendências: Q.2b2 (tela, lançamento sob pilares, "selecionar semelhantes", captura); estaca inclinada no 3D; cor
+  própria do bloco e da estaca no estilo 3D (hoje a da viga).
+
 ## 12/11/2026 — K.9b5, tipo da escada: lisa, plissada, espinha de peixe e balanço (pedido de 09h38)
 
 - `Escada` ganha `tipo` (Lisa, Plissada, Espinha de peixe, Balanço), `viga_b`, `viga_h` e `lado_viga`; validação de tipo,

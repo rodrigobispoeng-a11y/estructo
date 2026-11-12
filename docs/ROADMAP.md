@@ -703,7 +703,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
   deformada do método geral, lâminas em cores, quadro de métodos
   - [x] U.12a Superfície 3D com as combinações e as setas da 2ª ordem, curvas Mx-My e N-M (pyqtgraph), tabela com o
     aproveitamento (captura em docs/capturas/U.12a-interacao-pilar.png)
-  - [ ] U.12b Seção com o plano de deformação e as tensões, deformada do método geral
+  - [x] U.12b Seção com o plano de deformação e as tensões, deformada do método geral (capturas U.12b-secao-elu.png e
+    U.12b-metodo-geral.png)
   - [ ] U.12c Lâminas em cores (depois do U.11a) e quadro de métodos
 - [ ] U.13 Detalhamento pelas pranchas do escritório com o ferro inteligente da Fase P: longitudinais, emendas, arranques, mudanças de
   seção, estribos e grampos, 3D e DXF (casos de pilar da 11.4)

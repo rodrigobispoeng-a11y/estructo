@@ -6,6 +6,27 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — U.12b: seção no ELU com tensões e deformada do método geral
+
+- `estructo/pilares/vista.py`: `cena_secao(secao, plano)` (tensão do concreto numa grade, barras com ε e σs, trechos
+  da linha neutra pela interseção da reta ε = 0 com os anéis, εc,máx e εs,mín), `plano_elu` (equilíbrio do ELU com
+  Md,tot; None fora da superfície) e `DeformadaLance` (resultado do método geral com o M1 de base e topo).
+- `estructo_ui/pilares/secao_tensoes.py`: seção em cor pela tensão, contorno, barras (petróleo comprimidas, vermelho
+  tracionadas), σs das barras extremas fora da seção, linha neutra tracejada e painel com o plano e os valores;
+  deformada de 2ª ordem (sem a imperfeição) e momentos de 1ª ordem e total ao longo da altura.
+- Visualizador com abas Combinações, Seção no ELU e Método geral. O exemplo da captura passou a calcular a 2ª ordem em
+  My pelo método geral (U.7a, ea = θ1·H/2 da 11.3.3.4.2, ℓe = 4,20 m); a 1ª ordem continua ilustrativa e a faixa diz.
+- Testes: plano dado à mão (linha neutra em y = −0,05, topo a 4‰ no patamar, barra escoada e barra a −252 MPa;
+  reta oblíqua x + y = −0,05 com os cortes nas arestas), plano do ELU em compressão centrada e recusa fora da
+  superfície; a tela mostra o plano do domínio e o momento total do resultado em tf·m.
+- Capturas: `docs/capturas/U.12b-secao-elu.png` (ELU2, linha neutra cortando o canto) e
+  `docs/capturas/U.12b-metodo-geral.png` (ELU4: 14,9 mm e My,tot = 10,06 tf·m).
+- Revisão (APROVADO, itens finos): linha neutra robusta quando a reta só toca um vértice (ponto médio de cada par
+  testado no concreto, teste no L); seção desenhada no diagrama do ELU (`secao_elu`); σc,máx exato na fibra de εc,máx;
+  sinal de My no exemplo; oráculo de valor para o plano do ELU em compressão centrada.
+- Pendências: U.12c (lâminas, quadro de métodos); afastamento dos rótulos sobrepostos no 3D (não feito no U.12b);
+  σs das barras intermediárias só pela cor (dica ao passar o mouse, depois); `plano_elu` usa `_excesso` privado.
+
 ## 12/11/2026 — U.12a: superfície e curvas de interação do pilar
 
 - `estructo/pilares/vista.py` (sem Qt): `cena_interacao` (malha N-Mx-My do U.2, limites de N e pontos com o

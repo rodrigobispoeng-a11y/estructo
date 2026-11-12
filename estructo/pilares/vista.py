@@ -126,3 +126,102 @@ def corte_n_m(malha: np.ndarray, beta: float) -> tuple[np.ndarray, np.ndarray]:
     p = p[sel]
     p = np.vstack([p, p[:1]])
     return p[:, 0], p[:, 1]
+
+
+# --- U.12b: seção com o plano de deformação e as tensões ----------------------------------------------------------
+@dataclass(frozen=True)
+class BarraNaSecao:
+    x: float
+    y: float
+    bitola_mm: float
+    eps: float                       # deformação (compressão +)
+    sigma: float                     # kPa, tensão no aço (compressão +)
+
+
+@dataclass(frozen=True)
+class CenaSecao:
+    contornos: tuple                 # anéis externos e furos (arrays n×2)
+    plano: object                    # PlanoDeformacao
+    linha_neutra: tuple              # segmentos ((x0, y0), (x1, y1)) dentro da seção com ε = 0
+    xs: np.ndarray                   # grade do concreto
+    ys: np.ndarray
+    sigma_c: np.ndarray              # kPa, (len(ys), len(xs)); NaN fora do concreto
+    barras: tuple[BarraNaSecao, ...]
+    eps_c_max: float                 # maior encurtamento no concreto (vértices)
+    eps_s_min: float                 # maior alongamento nas barras (negativo)
+    sigma_c_max: float               # kPa, tensão do concreto na fibra de εc,máx (exata, não a da grade)
+
+
+def _linha_neutra(secao, plano) -> tuple:
+    """Trechos da reta ε = 0 dentro da seção: interseções com as arestas de todos os anéis, ordenadas ao longo da
+    reta; fica cada par consecutivo cujo ponto médio está no concreto (robusto quando a reta só toca um vértice)."""
+    aneis = secao._aneis()
+    a, b, c = plano.phi_y, plano.phi_x, plano.e0          # a·x + b·y + c = 0
+    if math.hypot(a, b) < 1e-15:
+        return ()
+    d = np.array([-b, a]) / math.hypot(a, b)               # direção da reta
+    pts = []
+    for anel in aneis:
+        for p, q in zip(anel, np.roll(anel, -1, axis=0)):
+            fp, fq = a * p[0] + b * p[1] + c, a * q[0] + b * q[1] + c
+            if fp == 0.0:
+                pts.append(tuple(p))
+            elif fp * fq < 0.0:
+                s = fp / (fp - fq)
+                pts.append(tuple(p + s * (q - p)))
+    pts = sorted(set((round(x, 12), round(y, 12)) for x, y in pts), key=lambda t: t[0] * d[0] + t[1] * d[1])
+    return tuple((pts[k], pts[k + 1]) for k in range(len(pts) - 1)
+                 if bool(secao.contem((pts[k][0] + pts[k + 1][0]) / 2, (pts[k][1] + pts[k + 1][1]) / 2)))
+
+
+def cena_secao(secao, plano, n_grade: int = 120) -> CenaSecao:
+    """Tensões do concreto numa grade e nas barras para o `plano` dado, com o diagrama do concreto da própria
+    `secao` (para o plano de `plano_elu`, passar a seção no diagrama do ELU: `secao_elu`)."""
+    ext = secao.extremos()
+    (x0, y0), (x1, y1) = ext.min(axis=0), ext.max(axis=0)
+    passo = max(x1 - x0, y1 - y0) / n_grade
+    xs = np.arange(x0 + passo / 2, x1, passo)
+    ys = np.arange(y0 + passo / 2, y1, passo)
+    gx, gy = np.meshgrid(xs, ys)
+    sig = np.where(secao.contem(gx, gy), secao.concreto.tensao(plano.em(gx, gy)), np.nan)
+    barras = tuple(BarraNaSecao(b.x, b.y, b.bitola_mm, float(plano.em(b.x, b.y)),
+                                float(b.aco.tensao(plano.em(b.x, b.y)))) for b in secao.barras)
+    eps_v = plano.em(ext[:, 0], ext[:, 1])
+    return CenaSecao(tuple(secao._aneis()), plano, _linha_neutra(secao, plano), xs, ys, sig, barras,
+                     float(np.max(eps_v)), min((b.eps for b in barras), default=0.0),
+                     float(secao.concreto.tensao(float(np.max(eps_v)))))
+
+
+def secao_elu(secao):
+    """A seção com o concreto no diagrama do ELU (17.2.2), sem fluência."""
+    from dataclasses import replace
+
+    from estructo.concreto.secao.materiais import DIAGRAMA_ELU
+    return replace(secao, concreto=replace(secao.concreto, diagrama=DIAGRAMA_ELU, fluencia=0.0))
+
+
+def plano_elu(secao, n: float, mx: float, my: float):
+    """Plano de deformação de equilíbrio no ELU (diagrama 17.2.2) para (N, Mx, My) do núcleo; None se não há
+    equilíbrio dentro dos limites de deformação (ponto fora da superfície)."""
+    from estructo.concreto.secao.equilibrio import equilibrio
+    from estructo.concreto.secao.momento_curvatura import _excesso
+
+    elu = secao_elu(secao)
+    r = equilibrio(elu, n, mx, my)
+    if not r.convergiu or _excesso(elu, r.plano) > 1e-9:
+        return None
+    return r.plano
+
+
+@dataclass(frozen=True)
+class DeformadaLance:
+    """Resultado do método geral num lance para o desenho: deformada e momentos ao longo da altura (U.12b)."""
+    nome: str                        # combinação
+    direcao: str                     # "Mx" ou "My" (momento do núcleo analisado)
+    resultado: object                # metodo_geral.ResultadoBarra
+    m1_base: float                   # kN·m, 1ª ordem nas extremidades (sem a imperfeição)
+    m1_topo: float
+
+    def m1(self) -> np.ndarray:
+        x = np.asarray(self.resultado.x)
+        return self.m1_base + (self.m1_topo - self.m1_base) * x / x[-1]

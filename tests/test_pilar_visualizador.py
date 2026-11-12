@@ -48,3 +48,29 @@ def test_tela_mostra_o_dominio():
     v.camadas["malha"].setChecked(False)
     v.camadas["setas"].setChecked(False)
     assert v.vista3d.ren.GetViewProps().GetNumberOfItems() < n_todos
+
+
+def test_abas_da_secao_e_do_metodo_geral():
+    """U.12b: a aba da seção mostra o plano de equilíbrio do ELU do domínio com Md,tot; a do método geral, a
+    deformada e os momentos do resultado dado (M1 linear entre base e topo)."""
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from estructo.pilares.metodo_geral import LeiElastica, analisar_barra
+    from estructo_ui.pilares.visualizador import VisualizadorInteracao
+    r = analisar_barra(LeiElastica(5000.0), n=300.0, comprimento=4.0, m_base=20.0, m_topo=10.0)
+    d = vp.DeformadaLance("C1", "My", r, 20.0, 10.0)
+    assert d.m1()[0] == pytest.approx(20.0) and d.m1()[-1] == pytest.approx(10.0)
+    comb = [("C1", 800.0, 20.0, 10.0, 34.0, 15.0), ("C2", 2500.0, 0.0, 0.0, 0.0, 0.0)]
+    v = VisualizadorInteracao(secao(), comb, "P1", deformadas={"C1": d})
+    app.processEvents()
+    cs = v.cena_secao(0)
+    ref = vp.plano_elu(secao(), 800.0, 34.0, 15.0)
+    assert (cs.plano.e0, cs.plano.phi_x, cs.plano.phi_y) == pytest.approx((ref.e0, ref.phi_x, ref.phi_y))
+    assert "ELU" in v.secao_elu.info.text() and v.secao_elu.grafico.imagem is not None
+    curvas = [i for i in v.deformada.momento.getPlotItem().listDataItems()]
+    assert len(curvas) == 2
+    assert np.allclose(curvas[1].getData()[0], r.momento / 9.80665)       # total, em tf·m
+    v.combinacao.setCurrentIndex(1)                                     # fora da superfície: sem plano e sem deformada
+    app.processEvents()
+    assert v.cena_secao(1) is None and v.secao_elu.info.text() == ""
+    assert v.deformada.momento.getPlotItem().listDataItems() == []

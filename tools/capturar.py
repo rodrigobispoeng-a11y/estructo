@@ -22,6 +22,12 @@ def criar(nome: str):
         from estructo_ui.pilares.visualizador import exemplo as exemplo_pilar
         tela = exemplo_pilar()
         tela.resize(1500, 900)
+        aba = os.environ.get("ESTRUCTO_ABA_PILAR")       # U.12b: "1" seção no ELU, "2" método geral
+        if aba:
+            tela.abas.setCurrentIndex(int(aba))
+        comb = os.environ.get("ESTRUCTO_COMB_PILAR")     # índice da combinação mostrada
+        if comb:
+            tela.combinacao.setCurrentIndex(int(comb))
         return tela
     if nome == "bloco":                         # Q.8a: visualizador do bloco isolado com o exemplo de 4 estacas
         from estructo_ui.blocos.visualizador import exemplo

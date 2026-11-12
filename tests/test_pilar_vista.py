@@ -148,3 +148,46 @@ def test_beta_do_ponto():
     assert beta_do_ponto(0.0, 0.0, -3.0, 4.0) == pytest.approx(math.atan2(-3.0, 4.0))
     assert beta_do_ponto(0.0, 0.0) == pytest.approx(math.pi / 2)
     assert beta_do_ponto(0.0, 95.0) == 0.0
+
+
+def test_secao_com_plano_dado_a_mao():
+    """Plano ε = 0,001 + 0,02·y (compressão +) na 30×30: linha neutra em y = −0,05 de lado a lado; topo a 4‰
+    (patamar 0,85·fcd); barra de cima a 3,2‰ (escoada, fyd); barra de baixo a −1,2‰ (−252 MPa)."""
+    from estructo.concreto.secao.integracao import PlanoDeformacao
+    from estructo.pilares.vista import cena_secao
+    c = cena_secao(secao(), PlanoDeformacao(0.001, 0.02, 0.0), n_grade=60)
+    ((xa, ya), (xb, yb)), = c.linha_neutra
+    assert sorted([xa, xb]) == pytest.approx([-0.15, 0.15]) and ya == pytest.approx(-0.05) == yb
+    assert c.eps_c_max == pytest.approx(0.004)
+    assert np.nanmax(c.sigma_c) == pytest.approx(0.85 * FCD)
+    assert np.nanmin(c.sigma_c) == 0.0 and np.isnan(c.sigma_c).sum() == 0     # grade só dentro do retângulo
+    cima = [b for b in c.barras if b.y > 0]
+    baixo = [b for b in c.barras if b.y < 0]
+    assert all(b.sigma == pytest.approx(FYD) for b in cima)
+    assert all(b.eps == pytest.approx(-0.0012) and b.sigma == pytest.approx(-252e3) for b in baixo)
+    assert c.eps_s_min == pytest.approx(-0.0012)
+
+
+def test_secao_linha_neutra_obliqua_e_plano_elu():
+    """ε = 0,0005 + 0,01·y + 0,01·x: reta x + y = −0,05, que corta x = −0,15 em y = 0,10 e y = −0,15 em x = 0,10."""
+    from estructo.concreto.secao.integracao import PlanoDeformacao
+    from estructo.pilares.vista import cena_secao, plano_elu
+    c = cena_secao(secao(), PlanoDeformacao(0.0005, 0.01, 0.01), n_grade=20)
+    ((p, q),) = c.linha_neutra
+    assert [v for pt in sorted([p, q]) for v in pt] == pytest.approx([-0.15, 0.10, 0.10, -0.15])
+    # plano do ELU em compressão centrada: uniforme (sem curvatura) e com a N dada
+    pl = plano_elu(secao(), 1500.0, 0.0, 0.0)
+    e0 = brentq(lambda e: (B * H - 4 * AS1) * sig_c(e) + 4 * AS1 * sig_s(e) - 1500.0, 0.0, 2e-3, xtol=1e-16)
+    assert abs(pl.phi_x) < 1e-9 and abs(pl.phi_y) < 1e-9 and pl.e0 == pytest.approx(e0, rel=1e-7)
+    assert plano_elu(secao(), 300.0, 0.0, 300.0) is None              # fora da superfície
+
+
+def test_linha_neutra_tocando_vertice_do_l():
+    """L (0,0)-(1,0)-(1;0,3)-(0,3;0,3)-(0,3;1)-(0;1): a reta x + y = 0,6 só toca o vértice reentrante (0,3; 0,3) e
+    a parte dentro do concreto vai de (0,6; 0) a (0; 0,6), em dois trechos que se encontram no vértice."""
+    from estructo.concreto.secao.integracao import PlanoDeformacao
+    from estructo.pilares.vista import cena_secao
+    l_ = SecaoConcreto(Concreto(30), [[(0, 0), (1, 0), (1, 0.3), (0.3, 0.3), (0.3, 1), (0, 1)]])
+    c = cena_secao(l_, PlanoDeformacao(-0.006, 0.01, 0.01), n_grade=10)
+    comprimento = sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in c.linha_neutra)
+    assert comprimento == pytest.approx(0.6 * math.sqrt(2))

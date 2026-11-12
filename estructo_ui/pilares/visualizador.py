@@ -14,11 +14,12 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QSplitter, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget)
+    QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from estructo.pilares import vista as vp
 from estructo.unidades import KN_POR_TF
 from estructo_ui.pilares.curvas import nova_mx_my, nova_n_m
+from estructo_ui.pilares.secao_tensoes import DeformadaGrafico, SecaoTensoes
 from estructo_ui.pilares.superficie3d import Vista3DInteracao
 from estructo_ui.tema import CORES
 
@@ -36,13 +37,15 @@ def _fmt(v: float, casas: int = 2) -> str:
 
 class VisualizadorInteracao(QWidget):
     def __init__(self, secao, solicitacoes, titulo: str = "Pilar", unidade: str = "tf", parent=None,
-                 aviso_exemplo: str = "") -> None:
+                 aviso_exemplo: str = "", deformadas: dict | None = None) -> None:
         """`solicitacoes` = [(nome, N, Mx1, My1, Mx, My), ...] em kN e kN·m no sistema do núcleo."""
         super().__init__(parent)
         self.setWindowTitle(f"{titulo} — interação N-Mx-My")
         self.secao = secao
         self.cena = vp.cena_interacao(secao, solicitacoes, n_theta=64, n_t=51)
         self._curvas: dict[int, tuple] = {}
+        self._secoes: dict[int, object] = {}
+        self.deformadas = dict(deformadas or {})        # nome da combinação → vista.DeformadaLance
 
         lateral = QWidget()
         lateral.setFixedWidth(300)
@@ -113,10 +116,16 @@ class VisualizadorInteracao(QWidget):
         self.tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.tabela.horizontalHeader().setStretchLastSection(True)
 
+        self.secao_elu = SecaoTensoes()
+        self.deformada = DeformadaGrafico()
+        self.abas = QTabWidget()
+        self.abas.addTab(self.tabela, "Combinações")
+        self.abas.addTab(self.secao_elu, "Seção no ELU")
+        self.abas.addTab(self.deformada, "Método geral")
         centro = QSplitter(Qt.Orientation.Vertical)
         centro.addWidget(topo)
-        centro.addWidget(self.tabela)
-        centro.setSizes([620, 200])
+        centro.addWidget(self.abas)
+        centro.setSizes([500, 400])
         linha = QHBoxLayout(self)
         linha.setContentsMargins(0, 0, 0, 0)
         linha.addWidget(lateral)
@@ -174,6 +183,17 @@ class VisualizadorInteracao(QWidget):
             self.situacao.setText("N fora dos limites resistentes da seção: FORA da superfície.")
         self.situacao.setStyleSheet(f"color:{CORES.verde_ok if p.ok else CORES.vermelho}; font-weight:600;")
         self._preencher_tabela(f, un_f, un_m)
+        self.secao_elu.mostrar(self.cena_secao(k), f"Seção no ELU de {p.nome}: N = {_fmt(p.n * f, 1)} {un_f}, "
+                               f"Mx,tot = {_fmt(p.mx * f)} e My,tot = {_fmt(p.my * f)} {un_m}")
+        self.deformada.mostrar(self.deformadas.get(p.nome), f, un_m)
+
+    def cena_secao(self, k: int):
+        """Tensões na seção no plano de equilíbrio do ELU com Md,tot (None fora da superfície); por combinação."""
+        if k not in self._secoes:
+            p = self.cena.pontos[k]
+            plano = vp.plano_elu(self.secao, p.n, p.mx, p.my) if p.ok else None
+            self._secoes[k] = vp.cena_secao(vp.secao_elu(self.secao), plano) if plano is not None else None
+        return self._secoes[k]
 
     def _preencher_tabela(self, f: float, un_f: str, un_m: str) -> None:
         t = self.tabela
@@ -200,15 +220,28 @@ class VisualizadorInteracao(QWidget):
 
 
 def exemplo() -> VisualizadorInteracao:
-    """Pilar 25 × 60 cm, C30, 10φ16 (dados de exemplo, não de projeto), com quatro combinações de ELU: os momentos de
-    1ª ordem e os totais com a 2ª ordem são valores ilustrativos, não saídas do cálculo."""
+    """Pilar 25 × 60 cm, C30, 10φ16, lance de 4,20 m (dados de exemplo, não de projeto), com quatro combinações de ELU.
+    Os esforços de 1ª ordem são ilustrativos; a 2ª ordem em My (direção de 25 cm) sai do método geral (U.7a, barra
+    biapoiada com a falta de retilineidade ea = θ1·H/2 da 11.3.3.4.2 e M1 de base e topo dados); Mx fica só com a
+    1ª ordem."""
     from estructo.concreto.secao import Barra, Concreto, SecaoConcreto
+    from estructo.pilares.fluencia import excentricidade_imperfeicao
+    from estructo.pilares.metodo_geral import LeiSecao, analisar_barra
     xs, ys = (-0.085, 0.085), (-0.255, -0.085, 0.085, 0.255)
     barras = [Barra(x, y, 16.0) for x in xs for y in ys] + [Barra(0.0, -0.255, 16.0), Barra(0.0, 0.255, 16.0)]
     s = SecaoConcreto.retangular(Concreto(30), 0.25, 0.60, barras)
     t = KN_POR_TF
-    comb = [("ELU1", 180 * t, 6.0 * t, 1.5 * t, 6.0 * t, 4.9 * t),
-            ("ELU2", 150 * t, 14.0 * t, 1.2 * t, 14.0 * t, 3.6 * t),
-            ("ELU3", 120 * t, -9.0 * t, 3.0 * t, -9.0 * t, 6.4 * t),
-            ("ELU4", 210 * t, 3.0 * t, 5.5 * t, 3.0 * t, 11.5 * t)]
-    return VisualizadorInteracao(s, comb, "P12 (exemplo)", aviso_exemplo="DADOS DE EXEMPLO: os momentos de 1ª e 2ª ordem são ilustrativos, não saídas do cálculo.")
+    ell = 4.2
+    # (nome, N, Mx1, My1 na base, My1 no topo), em tf e tf·m
+    dados = [("ELU1", 180, 6.0, 1.5, -1.0), ("ELU2", 150, 14.0, 1.2, 0.6), ("ELU3", 120, -9.0, 3.0, 2.0),
+             ("ELU4", 210, 3.0, 5.5, 4.0)]
+    comb, deformadas = [], {}
+    for nome, n, mx1, myb, myt in dados:
+        r = analisar_barra(LeiSecao(s, n * t, 0.0), n=n * t, comprimento=ell, m_base=myb * t, m_topo=myt * t,
+                           imperfeicao=excentricidade_imperfeicao(ell))
+        my1 = max(abs(myb), abs(myt)) * t
+        my1_sinal = (myb if abs(myb) >= abs(myt) else myt) * t
+        comb.append((nome, n * t, mx1 * t, my1_sinal, mx1 * t, r.m_max if abs(r.m_max) >= my1 else my1_sinal))
+        deformadas[nome] = vp.DeformadaLance(nome, "My", r, myb * t, myt * t)
+    return VisualizadorInteracao(s, comb, "P12 (exemplo)", deformadas=deformadas, aviso_exemplo=(
+        "DADOS DE EXEMPLO: 1ª ordem ilustrativa; 2ª ordem em My pelo método geral (ℓe = 4,20 m), Mx só de 1ª ordem."))

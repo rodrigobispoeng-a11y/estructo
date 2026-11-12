@@ -448,7 +448,6 @@ def resolver(modelo: ModeloBT, bloco: Bloco, solucao: str = "elástica", iteraco
     if residuo > 1e-6 * (1.0 + float(np.linalg.norm(f))):
         raise ForaDoDominio(f"treliça sem equilíbrio (resíduo {residuo:.3g} kN): a topologia é um mecanismo para "
                             "estas cargas; editar a treliça (Q.5e)")
-    lim = limites_nos(bloco.fck)
     saida = []
     for k, b in enumerate(barras):
         theta = s_top = s_base = None
@@ -470,13 +469,7 @@ def resolver(modelo: ModeloBT, bloco: Bloco, solucao: str = "elástica", iteraco
             avisos.append(f"tirante {modelo.nos[b.i].id}–{modelo.nos[b.j].id} comprimido ({t[k]:.1f} kN): o concreto entre "
                           "as estacas trabalha como biela horizontal (D-214)")
         saida.append(BarraResultado(b, float(t[k]), L[k], theta, as_nec, s_top, s_base))
-    for r in saida:
-        if r.sigma_topo is not None and r.sigma_topo > lim["CCC"] * (1 + 1e-9):
-            avisos.append(f"biela {modelo.nos[r.barra.i].id}–{modelo.nos[r.barra.j].id}: σ junto ao pilar "
-                          f"{r.sigma_topo:.0f} kPa > fcd1 = {lim['CCC']:.0f} kPa (22.3.2)")
-        if r.sigma_base is not None and r.sigma_base > lim["CCT"] * (1 + 1e-9):
-            avisos.append(f"biela {modelo.nos[r.barra.i].id}–{modelo.nos[r.barra.j].id}: σ junto à estaca "
-                          f"{r.sigma_base:.0f} kPa > fcd3 = {lim['CCT']:.0f} kPa (22.3.2)")
+    # a verificação das tensões contra fcd1/fcd2/fcd3 pela classe de cada nó é a do Q.5f (`nos.verificar`)
     return ResultadoBT(modelo, solucao, tuple(saida), residuo, tuple(avisos))
 
 

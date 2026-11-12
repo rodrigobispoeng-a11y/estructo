@@ -1,0 +1,126 @@
+"""Lance isolado: comprimento equivalente, esbeltez, dispensa da 2ª ordem local e momentos mínimos (U.5).
+
+NBR 6118:2023 com a Emenda 1:2026: 15.6 (ℓe), 15.8.1 (λ ≤ 200 e γn1), 15.8.2 (λ1 e αb), 15.8.3 (fluência
+para λ > 90 e método geral para λ > 140) e 11.3.3.4.3 (M1d,mín e envoltória mínima de 1ª ordem).
+
+Direção: tudo é por direção de flexão. Para o momento Mx (vetor ao longo de x, compressão do lado +y, mesma
+convenção do núcleo de seção), a altura h é a dimensão da seção ao longo de y e o raio de giração vem de Ixx.
+Unidades: kN, m, kN·m, kPa.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+LAMBDA_MAX = 200.0              # 15.8.1 (Emenda 1:2026)
+LAMBDA_FLUENCIA = 90.0          # 15.8.3.1: fluência obrigatória acima
+LAMBDA_METODO_GERAL = 140.0     # 15.8.3.2: método geral obrigatório acima; γn1 acima (15.8.1)
+
+
+def comprimento_equivalente(l0: float, h: float, l_eixos: float, balanco: bool = False) -> float:
+    """ℓe (15.6): menor entre ℓ0 + h e ℓ; pilar engastado na base e livre no topo: 2ℓ (15.8.2), com ℓ do eixo
+    do elemento da base até o topo livre do pilar."""
+    if balanco:
+        return 2.0 * l_eixos
+    return min(l0 + h, l_eixos)
+
+
+def raio_de_giracao(inercia: float, area: float) -> float:
+    """i = √(I/A), com I em relação ao eixo centroidal da flexão considerada."""
+    return math.sqrt(inercia / area)
+
+
+def momento_minimo(nd: float, h: float) -> float:
+    """M1d,mín = Nd·(0,015 + 0,03·h), h em m (11.3.3.4.3)."""
+    return abs(nd) * (0.015 + 0.03 * h)
+
+
+def envoltoria_minima(m_xx: float, m_yy: float, n_pontos: int = 72) -> list[tuple[float, float]]:
+    """Envoltória mínima elíptica de 1ª ordem da seção retangular (11.3.3.4.3, Figura 11.3):
+    (Mx/M1d,mín,xx)² + (My/M1d,mín,yy)² = 1. Devolve pontos (Mx, My)."""
+    return [(m_xx * math.cos(t), m_yy * math.sin(t))
+            for t in (2.0 * math.pi * k / n_pontos for k in range(n_pontos))]
+
+
+CASO_D_QUALQUER_EXTREMO = "qualquer_extremo"   # padrão: hipótese mais conservadora (D-227)
+CASO_D_MAIOR_EXTREMO = "maior_extremo"         # leitura usual da literatura: só M_A abaixo do mínimo
+
+
+def alfa_b(m_a: float, m_b: float, *, cargas_transversais: bool = False, balanco: bool = False,
+           m_minimo: float = 0.0, caso_d: str = CASO_D_QUALQUER_EXTREMO) -> float:
+    """αb da 15.8.2.
+
+    `m_a` e `m_b` são os momentos de 1ª ordem nos extremos, com sinal no sentido do diagrama: mesmo sinal quando
+    tracionam a mesma face (atenção: na convenção de extremidade de barra do solver a curvatura simples dá sinais
+    opostos; a borda converte). M_A é o de maior valor absoluto (a função ordena). Casos b), c) e d) dão 1,0.
+    Caso d), momentos menores que o mínimo da 11.3.3.4.3: a norma não diz se basta um extremo; o padrão é a
+    leitura mais conservadora (qualquer extremo abaixo do mínimo dá αb = 1, que dá o menor λ1) e a leitura da
+    literatura (só o maior extremo) fica como opção, até a resposta da D-227.
+    """
+    if caso_d not in (CASO_D_QUALQUER_EXTREMO, CASO_D_MAIOR_EXTREMO):
+        raise ValueError(f"caso_d desconhecido: {caso_d}")
+    if cargas_transversais or balanco:
+        return 1.0
+    if abs(m_b) > abs(m_a):
+        m_a, m_b = m_b, m_a
+    abaixo = abs(m_b) < m_minimo if caso_d == CASO_D_QUALQUER_EXTREMO else abs(m_a) < m_minimo
+    if abaixo or m_a == 0.0:
+        return 1.0
+    razao = m_b / m_a                            # positivo se tracionam a mesma face
+    return min(1.0, max(0.4, 0.60 + 0.40 * razao))
+
+
+def lambda_1(e1_sobre_h: float, ab: float) -> float:
+    """λ1 = (25 + 12,5·e1/h)/αb, com 35 ≤ λ1 ≤ 90 (15.8.2)."""
+    return min(90.0, max(35.0, (25.0 + 12.5 * abs(e1_sobre_h)) / ab))
+
+
+def gama_n1(lam: float) -> float:
+    """Majorador adicional dos efeitos locais de 2ª ordem para λ > 140 (15.8.1): 1 + (λ − 140)/140 ≥ 1."""
+    return max(1.0, 1.0 + (lam - LAMBDA_METODO_GERAL) / LAMBDA_METODO_GERAL)
+
+
+@dataclass(frozen=True)
+class EsbeltezDirecao:
+    le: float
+    i: float
+    lam: float
+    alfa_b: float
+    e1_sobre_h: float
+    lambda_1: float
+    m1d_min: float
+    m1d_a: float               # maior momento de 1ª ordem nos extremos, em valor absoluto, já com o mínimo
+    dispensa: bool             # λ < λ1: 2ª ordem local desprezada (15.8.2)
+    gama_n1: float
+    exige_fluencia: bool       # λ > 90 (15.8.3.1)
+    exige_metodo_geral: bool   # λ > 140 (15.8.3.2)
+    esbeltez_admissivel: bool  # λ ≤ 200 ou Nd < 0,10·fcd·Ac (15.8.1, Emenda 1:2026)
+
+
+def analisar_direcao(*, nd: float, m_topo: float, m_base: float, h: float, inercia: float, area: float,
+                     le: float, fcd: float, cargas_transversais: bool = False, balanco: bool = False,
+                     caso_d: str = CASO_D_QUALQUER_EXTREMO) -> EsbeltezDirecao:
+    """Esbeltez e dispensa numa direção. `m_topo` e `m_base` de 1ª ordem, sinal no sentido do diagrama (mesmo
+    sinal = mesma face tracionada); `nd` positivo na compressão; `fcd` em kPa.
+
+    e1 = M1d,A/Nd com o momento de 1ª ordem real do extremo de maior momento (15.8.2): usar o mínimo em e1
+    aumentaria λ1 (menos conservador). Caso d) do αb conforme `caso_d` (ver `alfa_b`, D-227). A dispensa exige
+    λ < λ1 (estrito, 15.8.2). Só para compressão (Nd > 0).
+    `m1d_a` do resultado já é o maior entre o real e o mínimo, para o cálculo de 2ª ordem."""
+    if nd <= 0.0:
+        raise ValueError("a análise de esbeltez é para Nd de compressão (Nd > 0)")
+    i = raio_de_giracao(inercia, area)
+    lam = le / i
+    m_min = momento_minimo(nd, h)
+    m_a = max(abs(m_topo), abs(m_base))
+    ab = alfa_b(m_topo, m_base, cargas_transversais=cargas_transversais, balanco=balanco, m_minimo=m_min,
+                caso_d=caso_d)
+    m_a_ef = max(m_a, m_min)
+    e1_h = (m_a / nd) / h
+    l1 = lambda_1(e1_h, ab)
+    pouco_comprimido = abs(nd) < 0.10 * fcd * area
+    return EsbeltezDirecao(
+        le=le, i=i, lam=lam, alfa_b=ab, e1_sobre_h=e1_h, lambda_1=l1, m1d_min=m_min, m1d_a=m_a_ef,
+        dispensa=lam < l1, gama_n1=gama_n1(lam), exige_fluencia=lam > LAMBDA_FLUENCIA,
+        exige_metodo_geral=lam > LAMBDA_METODO_GERAL,
+        esbeltez_admissivel=lam <= LAMBDA_MAX or pouco_comprimido)

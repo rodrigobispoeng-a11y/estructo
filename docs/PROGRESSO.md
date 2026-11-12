@@ -35,6 +35,37 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   faz igual); o trecho é conferido contra a base, não contra a plataforma (confia no dimensionamento).
 - Pendente: P.6a4d (estribos e viga alavanca); posições e trecho ainda sem campo próprio na janela (vêm do
   arquivo, isto é, do dimensionamento da sapata quando ele entrar no Estructo).
+## 12/11/2026 — Q.5f: nós (CCC, CCT, CTT) e ancoragem
+
+- `estructo/concreto/ancoragem.py`: fctd, fbd, ℓb e ℓb,nec (NBR 6118:2023, 8.2.5, 9.3.2.1, 9.4.2.4, 9.4.2.5; η1 da
+  tabela 8.2 da 2023, CA-60 com 1,00). Serve a toda a família (vigas, pilares, sapatas).
+- `estructo/fundacoes/blocos/nos.py`: classe de cada nó pela contagem de tirantes (D-240), tensão do nó (contato e
+  bielas) contra fcd1/fcd2/fcd3 (22.3.2) e ancoragem dos tirantes a partir da face interna da estaca (22.7.4.1.1),
+  do arranque do pilar e da suspensão da estaca tracionada. A checagem fixa de fcd1/fcd3 que estava em
+  `bielas.resolver` saiu: a verificação pela classe do nó é esta.
+- Visualizador: aba "Nós e ancoragem" e os avisos dela; captura `docs/capturas/Q.5f-nos-e-ancoragem.png`.
+- Testes (oráculos à mão): `test_ancoragem.py` (fck 25, φ 20: ℓb = 753,4 mm, ℓb,nec = 452,0 com As,calc/As,ef = 0,6),
+  `test_blocos_nos.py` (bloco de Blévot de 4 estacas: nó do pilar CCC com σ = 23 062 kPa e taxa 1,688; nó da estaca
+  CTT com taxa 0,7613; ancoragem 0,7534/0,65; arranque e suspensão do bloco de 2 estacas).
+- Ângulos: a faixa 0,57 ≤ tg θ ≤ 2 (22.3.1) continua verificada na montagem da treliça (avisos) e a de 45° a 55° no B1;
+  o Q.5f não trouxe código novo para isso. B1 usa fcd3 junto à estaca e B3 usa fcd2 no nó com dois tirantes (D-240):
+  na comparação de métodos, os limites diferem.
+- Revisor: APROVADO; da lista fina entraram o aviso das barras sem ancoragem verificada (superior e entre arranques,
+  Q.6), o tratamento da direção sem face, mm → m por `unidades`, o arredondamento do oráculo (267,0) e a tela que não
+  cai com erro da verificação. Ficam: constantes γc/γs numa fonte única e docstring do B1.
+
+
+## 12/11/2026 — S.2b2b-2: vínculo do pilar como modelo do apoio na grelha
+
+- `grelha.py`: o `Pilar.vinculo`, lido na planta de referência, escolhe o apoio do pilar na grelha (print do TQS,
+  aba Grelha/Pavimento): "Conforme critérios" segue G7/G11; articulado contínuo (nó no centroide, só UZ),
+  articulado independente (um apoio só UZ por viga, laje na face), elástico contínuo (centroide com as molas do pilar
+  em UZ, RX e RY). Elástico independente (D-185) e folga (não linear) bloqueiam com erro.
+- Com o pilar fora do "conforme critérios", a grelha resolve mesmo com G7/G11 ligados nos critérios.
+- Testes (`test_grelha_apoio_pilar_s2b2b.py`, 6): equilíbrio pela conta à mão (26,22 + 30,50 kN), lei da mola
+  R = −k·u em UZ, RX e RY, limite mola rígida = articulado, articulado contínuo = critérios desligados, bloqueios.
+- Pendências (D-185): repartição da mola no elástico independente e se a base do pórtico deve deixar de ler o vínculo.
+
 
 ## 12/11/2026 — P.6a4a e P.6a4b Sapata associada: faixas sob os pilares e formulário com vários pilares
 
@@ -248,6 +279,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   Excentricidade de 15 % lida como 15 % da dimensão perpendicular à força (4 m); o roteiro não diz a base. No CT-03
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
+
+## 12/11/2026 — U.5 Esbeltez, dispensa e momentos mínimos
+- Pacote novo `estructo/pilares/` (sem Qt). `esbeltez.py`: ℓe (15.6, balanço 2ℓ), i, λ, αb nos casos a) a d) da
+  15.8.2, λ1 com 35 ≤ λ1 ≤ 90, M1d,mín e envoltória elíptica (11.3.3.4.3), γn1 (15.8.1), λ ≤ 200 salvo
+  Nd < 0,10·fcd·Ac (Emenda 1:2026), avisos de fluência (λ > 90) e método geral (λ > 140); `analisar_direcao` junta
+  tudo por direção de flexão.
+- Revisão (1ª rodada) REPROVOU dois pontos, corrigidos: a dispensa usava λ ≤ λ1 (a 15.8.2 pede λ < λ1); e o caso d)
+  do αb usava a leitura da literatura chamando-a de conservadora. Agora o padrão é a leitura mais conservadora
+  (qualquer extremo abaixo do mínimo dá αb = 1) e a da literatura é opção; as duas estão na D-227.
+- Hipóteses: e1 do λ1 com o momento real (o mínimo aumentaria λ1, menos conservador); caso d) acima (D-227). A opção do TQS "M1d,mín altera MB" não foi
+  implementada: espera a resposta da D-227 para não inventar o comportamento.
+- Testes (`tests/test_pilar_esbeltez.py`, 9), todos com a norma aplicada à mão e as contas por extenso.
+- Pendências: a envoltória mínima elíptica no caso oblíquo entra na verificação das seções (U.9); a convenção de
+  sinal dos momentos (sentido do diagrama) é convertida na borda com o solver, com teste, no U.9.
+- Pergunta ao Eng. Rodrigo pela D-227 (não para a fila: o código segue a hipótese mais conservadora, como manda o
+  CLAUDE.md): qual leitura do caso d) do αb vira o padrão.
 
 ## 12/11/2026 — U.4 Relação momento-curvatura e rigidez secante
 - `estructo/concreto/secao/momento_curvatura.py`: ponto com curvatura dada para N e direção de momento β (Newton em

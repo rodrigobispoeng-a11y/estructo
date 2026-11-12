@@ -6,6 +6,80 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.4d Propostas de resolução das colisões
+
+- `estructo/colisao/propostas.py` traz uma proposta por situação (PLANEJAMENTO 12.4). Cada uma tem nome de comando
+  estável e é uma diferença barra antes → depois, com desfazer:
+  - C1 e C2: desloca a barra de bitola menor do que falta;
+  - C3: recua a barra para dentro;
+  - C5: encurta a ponta até o cobrimento, pelo envolvente;
+  - C4: não tem proposta automática;
+  - nó viga–pilar: desce os negativos da viga que passa por baixo, com a perda em d.
+- Os deslocamentos são arredondados para cima ao milímetro.
+- `SessaoColisao` é o menu de avisos. O nó substitui os C1 dos seus cruzamentos, e a sessão filtra por classe e por
+  elemento. Recusar tira o item da lista. Aceitar só vale para a lista explícita de índices e ignora a proposta cuja
+  barra outra já mudou. Depois de aceitar, a sessão verifica de novo.
+- As ocorrências passaram a dizer qual barra mover e em que sentido. `Face.mais_proximo` dá o ponto da face.
+- Revisão:
+  - a proposta só vale se a barra nova formar curva (senão vira «nenhuma»);
+  - o aceitar é atômico;
+  - o nó só esconde os C1 dentro do pilar e não esconde quando está recusado;
+  - o C3 e o C5 da mesma barra aparecem os dois.
+- `tests/test_colisao_propostas.py` tem 9 testes com oráculos à mão: recuo de 5 mm, deslocamento de 2 mm (1,35 → 2),
+  afastamento de 3 mm (2,8 → 3), corte de 131 mm, descida de 13 mm e desfazer.
+- A tela do menu vai junto com a vista 3D (P.4e). A frente troca agora para o P.6a, escolha do Eng. Rodrigo no cartão
+  (12/11 13h22). P.4e–P.4g ficam para a volta.
+
+## 12/11/2026 — P.4c C4 concretagem e nó viga–pilar
+
+- `ocorrencias.concretagem`: C4 (média) quando a camada de cima das longitudinais de uma viga não deixa nenhum vão
+  livre, pelo envolvente, para a agulha do vibrador (45 mm, D-152).
+- `ocorrencias.nos_viga_pilar`: reconhece negativos de duas vigas que se cruzam em planta dentro de um pilar e se
+  interpenetram. Para cada viga, calcula quanto ela desce se passar por baixo (vale para todos os cruzamentos do nó) e
+  quanto isso tira da altura útil d. Propõe a prioridade (D-152) e mostra a alternativa.
+- `Barra3D.elemento`: diz a que viga ou pilar a barra pertence.
+- Revisão: o C4 varre o comprimento por faixas (barra corrida por vários vãos, negativos de apoios diferentes).
+- `tests/test_colisao_no_concretagem.py` (9 testes, oráculos à mão): 36,6 mm < 45 mm; descida de 12,9375 mm; desnível
+  parcial de 7,9375 e 17,9375 mm; viga mais alta por cima.
+- Lista: o custo do C3 cresce com o número de faces, e um pavimento inteiro vai pedir BVH nas faces (revisão do P.4b).
+
+## 12/11/2026 — P.4b Hospedeiro e classes C2, C3 e C5
+
+- `estructo/colisao/hospedeiro.py`: o hospedeiro é um prisma de contorno qualquer, com coordenadas locais.
+  - Os trechos de barra dentro dele são exatos, inclusive em contorno não convexo.
+  - As faces externas descontam os furos dos vizinhos convexos (Sutherland–Hodgman).
+  - A distância exata de segmento a uma face com furos é o mínimo entre a distância às arestas da borda e a distância
+    ao plano nas pontas que projetam na região externa.
+- `ocorrencias.py`:
+  - C5: barra fora da união dos hospedeiros.
+  - C3: cobrimento à face externa; nominal é grave, só com o envolvente é leve.
+  - C2: espaço livre entre longitudinais paralelas com sobreposição, pela NBR 6118:2023 18.3.2.2 e 18.4.2.2 (conferido
+    no texto da 2023 na pasta privada; 20 mm, ø, 1,2·dmax na horizontal e 0,5·dmax na vertical).
+  - `verificar` junta as classes.
+- Revisão: o C3 passou a medir até a borda da união (faces de todos os hospedeiros), caso da capa sobre laje.
+- `tests/test_colisao_hospedeiro.py` (15 testes, oráculos à mão), com viga 20 × 50 chegando a pilar 40 × 40:
+  - a face interna não cobra cobrimento;
+  - a barra do pilar abaixo da viga tem cobrimento de 1,5 cm;
+  - a face com furo dá √(0,2² + 0,1²);
+  - mostra C2 horizontal e vertical e as exceções de emenda e estribo.
+- D-151 aberta: dmax 19 mm e vizinho não convexo sem furo.
+
+## 12/11/2026 — P.4a Núcleo da colisão de armaduras
+
+- Pacote novo `estructo/colisao/` (sem Qt):
+  - `barra3d.py`: a barra no espaço com a curva exata. Cada canto vira um arco de raio no eixo (pino da NBR 6118 pelo
+    `barra.py`), e o comprimento desenvolvido sai dos retos e arcos. A colisão usa cápsulas: o arco vira cordas com
+    flecha ≤ 0,5 mm e a flecha soma no raio. Há dois diâmetros (nominal e envolvente, D-150), e `de_ferro` põe no
+    espaço o ferro do documento 2D.
+  - `distancia.py`: distância exata entre segmentos (Ericson 2005, 5.1.9).
+  - `indice.py`: BVH de caixas.
+  - `ocorrencias.py`: interpenetração C1, uma por par de barras. As exceções vêm pelo papel: estribo × longitudinal
+    e emenda ou feixe declarados só contam com os diâmetros nominais.
+- Revisão aprovada; fator envolvente passou para 1,15 (D-150). `tests/test_colisao_nucleo.py` (17 testes, oráculos à mão): distâncias, barra em L (1,487124 m), estribo fechado,
+  5 cordas no arco de 90° com r = 30 mm, C1 em barras cruzadas e no arco da dobra, exceções, BVH contra força bruta.
+- A P.4 foi quebrada em P.4a–P.4g. A P.4g para em AGUARDA VALIDAÇÃO (G03A). A frente segue pela P.4 por orientação do
+  coordenador, enquanto o cartão P.6a / P.4 / L e a D-149 esperam o Eng. Rodrigo.
+
 ## 12/11/2026 — K.9b3, ferramenta Escada na planta (fecha a K.9b)
 
 - Lajes › Criar › Escada: dois cliques (pé e topo da linha de subida, no meio da largura); o segundo lança e volta ao

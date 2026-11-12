@@ -477,6 +477,20 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
 - [ ] P.4 [validação] Ferros em 3D e interferências (G03A): barra 3D com diâmetro envolvente e raio de dobra, seleção
   2D e 3D ligada, colisão C1 a C5 (PLANEJAMENTO 12), nó viga–pilar, engarrafamento proposto em pilares e vigas,
   resolução assistida; CT-20 a CT-23 com colisões plantadas e versão limpa
+  - [x] P.4a Núcleo: barra 3D com a curva exata (retos e arcos de raio no eixo), cápsulas com flecha de corda
+    declarada, distância exata entre segmentos, índice espacial (BVH) e interpenetração C1 com o diâmetro
+    envolvente e as exceções pelo papel (estribo × longitudinal, emenda e feixe declarados) (D-150)
+  - [x] P.4b Hospedeiro (prisma de contorno qualquer; faces externas com os furos dos vizinhos) e classes C2
+    espaçamento (NBR 6118 18.3.2.2 e 18.4.2.2), C3 cobrimento (nominal grave, envolvente alerta) e C5 fora do
+    concreto (D-151)
+  - [x] P.4c C4 concretagem (vão para o vibrador na camada de cima das vigas) e nó viga–pilar (negativos cruzando
+    sobre o pilar, descida de cada viga e perda em d, prioridade proposta) (D-152)
+  - [x] P.4d Proposta de resolução por situação (deslocar, recuar, encurtar, descer negativos), aplicada como comando
+    com desfazer e nova verificação; sessão do menu de avisos com filtro, recusar e lote explícito (a tela vai com a
+    vista 3D no P.4e)
+  - [ ] P.4e Barras na vista 3D VTK com seleção ligada ao 2D e "ir para colisão"
+  - [ ] P.4f Engarrafamento proposto nas emendas e na mudança de seção de pilares e nas emendas e nós de vigas
+  - [ ] P.4g [validação] CT-20 e CT-22 com colisões plantadas e versão limpa: AGUARDA VALIDAÇÃO do G03A
 - [x] P.5 DXF: exportação por níveis (F.5) com a identidade do ferro em XDATA e reabertura com os ferros; DXF de fora
   como desenho simples
   - [x] P.5a Exportar o documento por níveis (camada pela tabela de conversão ou N<nível>, cor = número), em cm, textos

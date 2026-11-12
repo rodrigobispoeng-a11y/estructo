@@ -70,9 +70,17 @@ def test_cargas_ficam_nas_vigas_do_portico_com_a_origem_na_laje():
     assert novas and all(c.barra_id in vigas for c in novas)   # com vigas, nada vai direto ao pilar
     assert all(c.origem[0].elemento_id == laje.id and c.origem[0].motivo == tr.MOTIVO for c in novas)
     assert all(c.forca[0] == 0.0 and c.forca[1] == 0.0 and c.forca[2] < 0.0 for c in novas)
-    # cada carga cai num nó da malha (x ou y inteiro ao longo da viga) e dentro do trecho deformável
+    # cada carga cai, em planta, sobre um nó de viga da grelha: as linhas da malha cortam as vigas em x = 1, 2, 3
+    # (V1, V2) e y = 1, 2 (V3, V4); o pórtico tem a viga de eixo a eixo de pilar, sem offset em planta
+    nos_malha = {(1.0, 0.0), (2.0, 0.0), (3.0, 0.0), (1.0, 2.5), (2.0, 2.5), (3.0, 2.5), (0.0, 1.0), (0.0, 2.0),
+                 (4.0, 1.0), (4.0, 2.0)}
+    pontos = set()
     for c in novas:
-        assert c.posicao == pytest.approx(round(c.posicao), abs=1e-9)
+        b = vigas[c.barra_id]
+        ni, nj = t.portico.no(b.no_i), t.portico.no(b.no_j)
+        comp = ((nj.x - ni.x) ** 2 + (nj.y - ni.y) ** 2) ** 0.5
+        pontos.add((round(ni.x + (nj.x - ni.x) * c.posicao / comp, 9), round(ni.y + (nj.y - ni.y) * c.posicao / comp, 9)))
+    assert pontos == nos_malha
     # o pórtico novo não perdeu nada e tem hash próprio
     assert t.portico.hash != p.hash and len(t.portico.barras) == len(p.barras)
     assert any(x.chave == "grelhas_transferidas" for x in t.portico.parametros)
@@ -145,3 +153,11 @@ def test_grelha_bloqueada_propaga():
     p = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
     with pytest.raises(ss.Bloqueado):
         tr.transferir(p, [g])
+
+
+def test_mesma_grelha_nao_se_transfere_duas_vezes():
+    _proj, _ed, _cob, g, p = _modelo()
+    uma = tr.transferir(p, [g])
+    duas = tr.transferir(uma.portico, [g])
+    assert any(d.codigo == "S3-REPETIDA" and d.gravidade == "erro" for d in duas.diagnosticos)
+    assert duas.portico.cargas_concentradas == uma.portico.cargas_concentradas

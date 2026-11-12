@@ -10,9 +10,10 @@ da laje e sem repetir o peso das vigas (que o pórtico já recebe pelo `cargas.c
 - nó de barra de viga da grelha (ou ligado a uma por elo rígido): carga na barra da mesma viga e ocorrência no pórtico
   cujo intervalo contém a abscissa do nó, no ponto do trecho deformável mais próximo dele;
 - carga de outro elemento (laje, parede da K.4d, escada) aplicada na barra de viga da grelha: a resultante, no meio
-  da barra da grelha (hipótese D-184, conservadora só no sentido de preservar resultante e momento; as barras da
-  grelha têm no máximo `grelha_barra_maxima`);
-- nó só de laje: a soma tem de ser nula (equilíbrio do nó); o que sobra vira aviso.
+  da barra da grelha (aproximação D-184: resultante e momento exatos, distribuição dentro da barra perdida; as barras
+  da grelha têm no máximo `grelha_barra_maxima`);
+- nó só de laje: a soma tem de ser nula (equilíbrio do nó); o que sobra é erro (a carga não pode sumir).
+A mesma grelha (pelo hash) não se transfere duas vezes ao mesmo pórtico: erro S3-REPETIDA.
 
 Mudar o ponto de aplicação de X para Q acrescenta o momento de transporte ΔM = (X − Q) × F (estática do corpo rígido;
 Beer e Johnston, *Mecânica Vetorial para Engenheiros: Estática*, 9.ª ed., seção 3.16, sistema força-binário). Assim a
@@ -169,15 +170,22 @@ def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.A
     diag: list[ct.Diagnostico] = []
     balanco = {}
     rastros = []
+    ja = {r[3] for r in _parametro(portico, "grelhas_transferidas", ())}
     for g in grelhas:
         pav, k = _parametro(g, "planta")
         nivel = _parametro(g, "nivel_auxiliar", 0)
+        if g.hash in ja:
+            diag.append(ct.Diagnostico("erro", "S3-REPETIDA", f"grelha {pav} ({k}, nível {nivel}) já transferida a este "
+                                       "pórtico: as cargas dela não se somam de novo"))
+            continue
+        ja.add(g.hash)
         rastros.append((pav, k, nivel, g.hash))
         _transferir_grelha(g, pav, k, nivel, pt, casos_portico, novas, diag, balanco, agregado, metodo)
     diagnosticos = tuple(sorted(set(portico.diagnosticos) | set(diag),
                                 key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem)))
+    anteriores = tuple(_parametro(portico, "grelhas_transferidas", ()))
     parametros = tuple(p for p in portico.parametros if p.chave != "grelhas_transferidas") + (
-        ct.Parametro("grelhas_transferidas", tuple(sorted(rastros)),
+        ct.Parametro("grelhas_transferidas", tuple(sorted((*anteriores, *rastros))),
                      "S.3b: grelhas (pavimento, ocorrência, nível auxiliar, hash) transferidas ao pórtico (ANA-02)"),)
     concentradas = tuple(sorted((*portico.cargas_concentradas, *novas), key=lambda c: c.id))
     novo = ct.com_hash(replace(portico, cargas_concentradas=concentradas, diagnosticos=diagnosticos,
@@ -313,7 +321,7 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
                 continue
             alvo = destino(no_id)
             if alvo is None:
-                diag.append(ct.Diagnostico("aviso", "S3-RESIDUO", f"nó {no_id} só de laje com resultante "
+                diag.append(ct.Diagnostico("erro", "S3-RESIDUO", f"nó {no_id} só de laje com resultante "
                                            f"{f[2]:.3g} kN no caso {caso}: não transferida"))
                 continue
             origem = tuple(ct.OrigemAnalitica(e, rev, "carga", None, k, 1, MOTIVO)

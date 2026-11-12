@@ -5071,11 +5071,12 @@ class VistaPlanta(QWidget):
     _arrastando_selecao = False
 
     def _no_corpo_do_elemento(self, pos) -> bool:
-        """O arrasto (19h08) parte do corpo do elemento: sobre o rótulo (nome e seção do pilar, título da viga) o botão
-        pressionado abre a caixa de seleção, como antes."""
+        """O arrasto (19h08) parte do corpo do elemento, com o botão pressionado sobre ele: perto (no raio do clique) ou
+        sobre o rótulo (nome e seção do pilar, título da viga), o botão pressionado abre a caixa de seleção, como
+        antes."""
         px, py = round(pos.x()), round(pos.y())
         no_pixel = [i for i in self.canvas.items(px, py) if _ident_do_item(i)]
-        return not (no_pixel and isinstance(no_pixel[0], (QGraphicsSimpleTextItem, QGraphicsTextItem)))
+        return bool(no_pixel) and not isinstance(no_pixel[0], (QGraphicsSimpleTextItem, QGraphicsTextItem))
 
     def _comecar_arrasto_da_selecao(self, inicio) -> bool:
         """Regra de 11/11/2026 19h08: o elemento selecionado se arrasta com o botão esquerdo pressionado sobre ele. É o

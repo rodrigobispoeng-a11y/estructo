@@ -16,7 +16,6 @@ from estructo.analitico import contrato as ct
 
 AVISO = "Modelo analítico: geometria não comparada com o TQS (K.7)"
 Vetor = tuple[float, float, float]
-COS_VERTICAL = math.cos(1e-6)          # "quase vertical": ângulo entre x local e Z ≤ 1·10⁻⁶ rad (seção 2.3)
 
 
 @dataclass(frozen=True)
@@ -119,21 +118,15 @@ def _de_pilar(barra: ct.BarraAnalitica) -> bool:
 
 
 def eixos_locais(barra: ct.BarraAnalitica, a: Vetor, b: Vetor) -> tuple[Vetor, Vetor, Vetor]:
-    """Eixos locais (seção 2.3): x de i para j pelo trecho deformável. Viga e grelha: o v_ref dá o z local (projetado
-    no plano normal a x), y = z × x. Pilar e elo vertical: o v_ref do gerador é a direção de b, y local (z = x × y).
-    A seção 2.3 diz que o v_ref define o plano x–z; o gerador do pilar grava a direção de b (D-92, a unificar antes do
-    solver, G04); a vista segue o que o gerador quis dizer em cada caso."""
+    """Eixos locais (seção 2.3; ADR-0009, seção D): x de i para j pelo trecho deformável; em todas as barras o v_ref
+    dá o z local (projetado no plano normal a x, Gram–Schmidt) e y = z × x. No pilar o gerador grava a direção de h,
+    então y local fica na direção de b (D-92)."""
     x = _unit(_sub(b, a))
     if x == (0.0, 0.0, 0.0):
         return x, x, x
     v = barra.v_ref
-    vertical = abs(x[2]) >= COS_VERTICAL
-    if _de_pilar(barra) or (barra.tipo == "elo_rigido" and vertical):
-        y = _unit(_sub(v, _esc(x, _dot(v, x))))              # Gram–Schmidt
-        z = _vet(x, y)
-    else:
-        z = _unit(_sub(v, _esc(x, _dot(v, x))))
-        y = _vet(z, x)
+    z = _unit(_sub(v, _esc(x, _dot(v, x))))                  # Gram–Schmidt
+    y = _vet(z, x)
     return _limpo(x), _limpo(y), _limpo(z)
 
 

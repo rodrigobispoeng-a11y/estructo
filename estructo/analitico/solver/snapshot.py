@@ -6,9 +6,8 @@ Sem Qt. Um caso de carga do snapshot por chamada; o conjunto de rigidez é o do 
   Gc = Ecs / 2,4 (NBR 6118:2023 8.2.9). O snapshot só leva o fck: o agregado é argumento, com o padrão do modelo
   (granito ou gnaisse, αE = 1,0), hipótese registrada em DUVIDAS D-183.
 - Modificadores do conjunto do caso: A·fA, Iy·fIy, Iz·fIz, J·fJ (contrato, `BarraAnalitica.modificadores`).
-- Eixos locais: o z local de cada barra sai de `vista.eixos_locais`, que lê o v_ref como o gerador o gravou (no pilar
-  e no elo vertical, a direção de b = y local; D-92). O núcleo recebe esse z como v_ref (ADR-0009, seção D), então a
-  troca do v_ref no gerador do pilar (portico.py) não muda o resultado: muda só a vista e este adaptador juntos.
+- Eixos locais: o z local de cada barra sai de `vista.eixos_locais` (v_ref = referência do z local em todas as barras,
+  ADR-0009, seção D; no pilar, a direção de h; D-92) e vai ao núcleo como v_ref; vista e solver usam a mesma conta.
 - Offsets rígidos pelo vetor global; liberações locais; vínculos (restrições e molas numéricas, kN/m e kN·m/rad);
   graus de liberdade inativos (grelha: só UZ, RX e RY); cargas uniformes do caso no trecho deformável.
 - S.2b2: elo rígido e diafragma como ligações mestre–escravo do núcleo (`nucleo.Ligacao`). Os elos ligados entre si

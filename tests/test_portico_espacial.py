@@ -97,7 +97,7 @@ def test_secoes_eixos_locais_e_modificadores():
     sp, sv = secoes[bp.secao_id], secoes[bv.secao_id]
     assert (sp.area, sp.iy, sp.iz) == pytest.approx((0.08, 0.40 * 0.2 ** 3 / 12, 0.20 * 0.4 ** 3 / 12))
     assert (sv.area, sv.iy, sv.iz) == pytest.approx((0.075, 0.15 * 0.5 ** 3 / 12, 0.50 * 0.15 ** 3 / 12))
-    assert bp.v_ref == pytest.approx((1.0, 0.0, 0.0))         # y local do pilar na direção de b
+    assert bp.v_ref == pytest.approx((0.0, 1.0, 0.0))         # z local do pilar na direção de h (ADR-0009, D)
     assert bv.v_ref == pytest.approx((0.0, 0.0, 1.0))         # z local da viga para cima
     assert dict(bp.modificadores) == {"ELU_vertical": (3.0, 0.8, 0.8, 1.0), "ELU_horizontal": (1.0, 0.8, 0.8, 1.0),
                                       "ELS": (1.0, 1.0, 1.0, 1.0)}
@@ -530,7 +530,7 @@ def test_pilar_em_l_poligonal():
 
 def test_pilar_poligonal_girado_igual_ao_retangular_girado():
     """Retângulo 0,40 × 0,20 desenhado como polígono girado 30° e pilar com ângulo 30°: nos eixos locais é o mesmo
-    retângulo: Iy = 2,6667e-4, Iz = 1,0667e-3, Iyz = 0, ângulo principal 0, v_ref = (cos 30°, sen 30°, 0)."""
+    retângulo: Iy = 2,6667e-4, Iz = 1,0667e-3, Iyz = 0, ângulo principal 0, v_ref = (−sen 30°, cos 30°, 0) (z local)."""
     proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     fund = ed.pavimentos[0]
     a = math.radians(30)
@@ -543,7 +543,7 @@ def test_pilar_poligonal_girado_igual_ao_retangular_girado():
     sec = next(x for x in s.secoes if x.id == b.secao_id)
     assert (sec.iy, sec.iz) == pytest.approx((0.4 * 0.2 ** 3 / 12, 0.2 * 0.4 ** 3 / 12), rel=1e-9)
     assert sec.iyz == 0.0 and sec.angulo_principal == 0.0
-    assert b.v_ref == pytest.approx((c, s_, 0.0), abs=1e-9)
+    assert b.v_ref == pytest.approx((-s_, c, 0.0), abs=1e-9)
 
 
 def test_pilar_poligonal_com_lado_inclinado():

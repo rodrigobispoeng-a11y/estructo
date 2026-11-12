@@ -107,8 +107,17 @@ def fora_do_concreto(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> 
 def cobrimentos(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[Ocorrencia]:
     """C3: cobrimento (face externa do concreto à superfície da barra) abaixo do nominal do hospedeiro.
     Com o diâmetro nominal: grave. Só com o envolvente: leve (alerta, PLANEJAMENTO 12.2). Uma por barra e hospedeiro,
-    no menor cobrimento. O raio da corda de uma dobra soma a flecha (conservador)."""
-    fcs = {h.id: [(f, f.borda()) for f in hp.faces(h, hospedeiros)] for h in hospedeiros}
+    no menor cobrimento. O raio da corda de uma dobra soma a flecha (conservador). A distância é à borda da união
+    dos hospedeiros (faces de todos, sem os furos), não só às faces do hospedeiro onde o trecho está."""
+    # a superfície externa é a borda da união: as faces de TODOS os hospedeiros, cada uma sem os furos dos vizinhos
+    todas = []
+    for h in hospedeiros:
+        for f in hp.faces(h, hospedeiros):
+            borda = f.borda()
+            pts = [f.para_3d(q) for q in f.poligono]
+            todas.append((f, borda, tuple(min(p[k] for p in pts) for k in range(3))
+                          + tuple(max(p[k] for p in pts) for k in range(3))))
+    alcance = max((h.cobrimento for h in hospedeiros), default=0.0)
     saida = []
     for b in barras:
         extra = (b.diametro(True) - b.bitola) / 2000.0
@@ -118,7 +127,12 @@ def cobrimentos(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[
                 for t0, t1 in h.intervalos_dentro(c.a, c.b):
                     a = tuple(c.a[k] + t0 * (c.b[k] - c.a[k]) for k in range(3))
                     z = tuple(c.a[k] + t1 * (c.b[k] - c.a[k]) for k in range(3))
-                    for f, borda in fcs[h.id]:
+                    perto = c.raio + extra + alcance + 1e-6  # só as faces que podem dar aviso (nominal ou envolvente)
+                    lo = tuple(min(a[k], z[k]) - perto for k in range(3))
+                    hi = tuple(max(a[k], z[k]) + perto for k in range(3))
+                    for f, borda, cx in todas:
+                        if any(cx[k] > hi[k] or cx[k + 3] < lo[k] for k in range(3)):
+                            continue
                         cob = f.distancia(a, z, borda) - c.raio
                         if h.id not in menor or cob < menor[h.id][0]:
                             menor[h.id] = (cob, a, z)

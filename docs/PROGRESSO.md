@@ -19,7 +19,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   - C2: espaço livre entre longitudinais paralelas com sobreposição, pela NBR 6118:2023 18.3.2.2 e 18.4.2.2 (conferido
     no texto da 2023 na pasta privada; 20 mm, ø, 1,2·dmax na horizontal e 0,5·dmax na vertical).
   - `verificar` junta as classes.
-- `tests/test_colisao_hospedeiro.py` (14 testes, oráculos à mão), com viga 20 × 50 chegando a pilar 40 × 40:
+- Revisão: o C3 passou a medir até a borda da união (faces de todos os hospedeiros), caso da capa sobre laje.
+- `tests/test_colisao_hospedeiro.py` (15 testes, oráculos à mão), com viga 20 × 50 chegando a pilar 40 × 40:
   - a face interna não cobra cobrimento;
   - a barra do pilar abaixo da viga tem cobrimento de 1,5 cm;
   - a face com furo dá √(0,2² + 0,1²);

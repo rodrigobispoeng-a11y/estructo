@@ -129,3 +129,13 @@ def test_c2_ignora_estribo_emenda_e_barras_sem_sobreposicao():
     assert oc.espacamentos([a, longe]) == []
     est = _reta("E", (1.0, 0.0, 0.0), (1.0, 0.2, 0.0), bitola=5.0, papel="estribo")
     assert oc.espacamentos([a, est]) == []
+
+
+def test_c3_mede_ate_a_face_de_outro_hospedeiro_colado():
+    # revisão do P.4b: laje 2 × 2 m, 10 cm (z 0 a 0,10), com capa de 2 cm por cima (z 0,10 a 0,12). Barra ø10 com o
+    # eixo em z = 0,095: o topo da laje é interno; a face externa é o topo da capa. 0,12 − 0,095 − 0,005 = 20 mm
+    laje = hp.Prisma("L", contorno=((0, 0), (2, 0), (2, 2), (0, 2)), comprimento=0.10)
+    capa = hp.Prisma("C", contorno=((0, 0), (2, 0), (2, 2), (0, 2)), comprimento=0.02, origem=(0, 0, 0.10))
+    b = _reta("N", (0.1, 1.0, 0.095), (1.9, 1.0, 0.095))
+    (o,) = oc.cobrimentos([b], [laje, capa])
+    assert (o.severidade, o.ids) == ("grave", ("N", "L")) and o.distancia == pytest.approx(0.020)

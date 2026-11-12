@@ -24,6 +24,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   de outro, e isso hoje só vale para vizinho convexo.
 - Hipótese conservadora: um vizinho não convexo (pilar em L ou U) não abre furo. A face conta inteira e o C3 pode acusar
   a mais, nunca a menos.
+- Limitações registradas na revisão (ficam para o P.4c, ou para quando houver o dado):
+  - no C2, o feixe declarado só é excluído como par em contato; contra outra barra, a regra pede o diâmetro do feixe,
+    ø·√n;
+  - a vertical do C2 é a global (z), e uma viga inclinada deveria usar o eixo do hospedeiro;
+  - o C2 não olha trechos em arco.
 - Estado: aberta.
 
 ---

@@ -17,8 +17,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   canvas do núcleo; 20 métodos saíram da planta sem mudar o código deles.
 - Testes: `test_documento_desenho.py` (oráculos à mão: caixa do arco, validação, ida e volta) e
   `test_nucleo_desenho2d.py` (aplicação mínima sem a planta: Enquadrar, zoom com o ponto parado, y para cima,
-  arrasto, estado da vista, 1:N só nas anotações, botão do meio; a planta é aplicação do núcleo). Suíte completa: ver
-  abaixo.
+  arrasto, estado da vista, 1:N só nas anotações, botão do meio; a planta é aplicação do núcleo). Suíte completa verde;
+  revisão aprovada, com a grade no papel testada e a validação do nome e dos identificadores.
 - Próximo: P.1b.
 
 ## 12/11/2026 — P.0 validado

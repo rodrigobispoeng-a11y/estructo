@@ -366,14 +366,18 @@ class JanelaSapata(QDialog):
             self._preencher()
         return feito
 
+    def _gravado(self) -> sp.SapataDados | None:
+        """Os dados gravados no documento (o que só o arquivo traz: posições e trecho das malhas, estribos)."""
+        app = self.vista.doc.aplicacao
+        try:
+            return sp.de_dict(app["dados"]) if app.get("tipo") == "sapata" else None
+        except (ValueError, KeyError):
+            return None
+
     def _malha(self, chave: str, phi: float, n: int, s: float) -> sp.Malha:
         """A malha dos campos com o que só o arquivo traz (P.6a4c): trecho e vão da plataforma ficam; as posições dadas
         ficam enquanto a quantidade for a mesma (mudou n, a malha volta a cobrir a base)."""
-        app = self.vista.doc.aplicacao
-        try:
-            antes = sp.de_dict(app["dados"]).malhas.get(chave) if app.get("tipo") == "sapata" else None
-        except ValueError:
-            antes = None
+        antes = self._gravado().malhas.get(chave) if self._gravado() else None
         if antes is None:
             return sp.Malha(phi, n, s)
         return sp.Malha(phi, n, s, coordenadas=antes.coordenadas if antes.n == n else None, trecho=antes.trecho,
@@ -390,7 +394,8 @@ class JanelaSapata(QDialog):
                               fck=self.fck.value() or None, malhas=malhas,
                               pilares=[(nome, contorno) for nome, contorno, _f in self._pilares()],
                               faixas={nome: f for nome, _c, f in self._pilares() if f is not None},
-                              folga=self.folga.value() / 100 if trap else None)
+                              folga=self.folga.value() / 100 if trap else None,
+                              estribos=self._gravado().estribos if self._gravado() else None)
 
     def aplicar(self, *_args) -> bool:
         """Refaz o documento com os dados dos campos (comando com desfazer). Igual ao que já está: nada muda."""

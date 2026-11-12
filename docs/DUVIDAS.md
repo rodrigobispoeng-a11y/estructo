@@ -12,6 +12,18 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-155 — Comprimento do estribo na tabela: convenção do editor ou a do SapataCalc (hipótese adotada, 12/11/2026, P.6a4d1)
+
+- Data: 12/11/2026. Item: P.6a4d1. Código: `estructo/aplicacoes/sapata.py` (`PosicaoEstribo.comprimento`) e
+  `sapata_desenho._croqui_estribo` (o `Ferro` do estribo, gerado por `tipos_ferro.estribo_retangular`).
+- Pergunta: o SapataCalc mede o estribo fechado como 2(b + h) + 2 ganchos, cada gancho com a ponta de max(5ø; 5 cm)
+  mais o arco da dobra no eixo (ø8, 16 × 50: C = 150 cm). O editor do Estructo mede o mesmo estribo pela convenção
+  "externas" da D-139, com os ganchos desenhados no eixo (C = 153 cm). Qual vale na tabela da prancha?
+- Hipótese adotada: a tabela sai do `Ferro` do desenho (convenção do editor, 153 cm); a posição do domínio guarda a
+  conta do SapataCalc (150 cm) para a memória e para a comparação do P.6a5.
+- Lado conservador: a tabela fica com o comprimento maior (mais aço pedido).
+- Estado: aberta (decidir junto com a D-149, formato e tolerâncias da comparação com o SapataCalc).
+
 ## D-154 — Centro da faixa sob pilar não retangular (hipótese adotada, 12/11/2026, P.6a4a)
 
 - Data: 12/11/2026. Item: P.6a4a. Código: `estructo/aplicacoes/sapata.py` (`centro_pilar`, `_faixas`), marcado

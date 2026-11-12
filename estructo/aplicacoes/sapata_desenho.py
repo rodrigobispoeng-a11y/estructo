@@ -32,6 +32,7 @@ from estructo.aplicacoes import sapata as sp
 from estructo.desenho import documento as dd
 from estructo.desenho import relacao_ferros as rf
 from estructo.desenho.detalhes_tipicos import Primitiva
+from estructo.desenho import ferro_desenho as fdz
 from estructo.desenho.ferro_desenho import FONTE_FERRO, Ferro
 from estructo.modelo.elementos import DesenhoPlanta
 
@@ -183,16 +184,8 @@ def representativa(pos: sp.Posicao, d: sp.SapataDados) -> int:
 
 
 def plataforma(d: sp.SapataDados) -> tuple:
-    """(x0, x1, y0, y1) m: a base na retangular; na trapezoidal, a caixa dos pilares mais a folga, limitada à base."""
-    bx, ly = d.B / 2, d.L / 2
-    if d.h0 is None:
-        return (-bx, bx, -ly, ly)
-    if not d.pilares or d.folga is None:
-        raise ValueError("sapata trapezoidal: informe os pilares e a folga da plataforma")
-    pts = [q for _, c in d.pilares for q in c]
-    g = d.folga
-    return (max(min(q[0] for q in pts) - g, -bx), min(max(q[0] for q in pts) + g, bx),
-            max(min(q[1] for q in pts) - g, -ly), min(max(q[1] for q in pts) + g, ly))
+    """(x0, x1, y0, y1) m: `sapata.plataforma`."""
+    return sp.plataforma(d)
 
 
 def _espacamento_escrito(pos: sp.Posicao) -> float:
@@ -232,7 +225,24 @@ def _planta(f: _Folha, arm: sp.ArmacaoSapata) -> dict:
         f.prim(N_COTA, "Círculo", [_ponto(pos, e, dd_)], raio=0.15 * t)
         c0, c1 = min(pos.coordenadas) / 100, max(pos.coordenadas) / 100
         faixas[pos.nome] = [_ponto(pos, e, c0), _ponto(pos, e, c1), _espacamento_escrito(pos), pos.quantidade]
+    _estribos_planta(f, arm)
     return faixas
+
+
+def _estribos_planta(f: _Folha, arm: sp.ArmacaoSapata) -> None:
+    """P.6a4d1 (SapataCalc _estribos_planta): cada estribo como o traço entre os dois ramos, com um ponto em cada ramo,
+    e a chamada curta "3 N5" junto ao estribo mais afastado do centro, no quadrante +x +y quando houver."""
+    t = f.t
+    for est in arm.estribos:
+        r = max(est.phi / 2000, 0.1 * t)
+        tracos = [tuple(v / 100 for v in q) for q in est.tracos]
+        for x0, y0, x1, y1 in tracos:
+            f.prim(N_BARRA, "Linha", [(x0, y0), (x1, y1)])
+            f.prim(N_BARRA_CORTE, "Círculo", [(x0, y0)], raio=r)
+            f.prim(N_BARRA_CORTE, "Círculo", [(x1, y1)], raio=r)
+        x0, y0, x1, y1 = max(tracos, key=lambda q: sum(q))
+        f.texto(N_FERRO, f"{est.quantidade} {est.nome}", (max(x0, x1) + 0.4 * t, max(y0, y1) + 0.3 * t),
+                alinhar="esquerda")
 
 
 def _u_local(pos: sp.Posicao) -> list:
@@ -260,6 +270,27 @@ def _croqui(f: _Folha, pos: sp.Posicao, aco: str, faixa: list, origem: tuple, gi
     f.texto(N_FERRO, str(pos.reta), g(R / 2, s * 1.2 * t), angulo=ang)
     for u in (-0.9 * t, R + 0.9 * t):
         f.texto(N_FERRO, str(pos.perna), g(u, s * P / 2), angulo=ang)
+
+
+def _croqui_estribo(f: _Folha, est: sp.PosicaoEstribo, aco: str) -> None:
+    """O estribo fechado b × h (medidas externas, a maior altura) com os ganchos a 135° (`tipos_ferro`, como a
+    ferramenta Estribo do editor), b em cima, h à direita (faixa de alturas na trapezoidal) e os ganchos embaixo."""
+    from estructo.desenho import tipos_ferro as tf
+    t = f.t
+    B, H = est.b / 100, est.h / 100
+    barra = tf.estribo_retangular(B, H, est.phi, aco, 135)
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+        pontos=list(barra.pontos), bitola=est.phi, aco=aco, uso="estribo", fechada=barra.fechada, pino=barra.pino,
+        marca=int(est.nome[1:]), quantidade=est.quantidade, tipo="estribo", ganchos_no_eixo=True,
+        pontas_gancho=[1, 1])))
+    # a chamada do editor fica em pé, do lado de fora do lado maior (à direita): as medidas vão à esquerda e acima
+    # e abaixo do comprimento dela, para não se cruzarem
+    ferro = f.objetos[-1].ferro
+    meia = len(fdz.texto_chamada(ferro)) * LARGURA_LETRA * TEXTO_MM * f.mm / 2
+    alturas = f"{min(est.alturas)} a {est.h}" if est.variavel else str(est.h)
+    f.texto(N_FERRO, alturas, (-1.0 * t - len(alturas) * LARGURA_LETRA * TEXTO_MM * f.mm / 2, H / 2))
+    f.texto(N_FERRO, str(est.b), (B / 2, max(H + 1.2 * t, H / 2 + meia + 1.0 * t)))
+    f.texto(N_FERRO, f"ganchos 135° de {est.gancho} cm", (B / 2, min(-2.6 * t, H / 2 - meia - 1.2 * t)))
 
 
 def _por_direcao(arm: sp.ArmacaoSapata, direcao: str) -> list:
@@ -417,6 +448,18 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
                 if -S / 2 < u / 100 < S / 2:
                     f.prim(N_BARRA_CORTE, "Círculo", [(u / 100, zc)], raio=r)
 
+    # estribos (SapataCalc): no plano do corte (os dois ramos a menos de 2 cm dele), o estribo inteiro; atravessados
+    # pelo corte, um ramo vertical
+    for est in arm.estribos:
+        for (x0, y0, x1, y1), hh in zip(est.tracos, est.alturas):
+            pa, pb, ua, ub = ((y0, y1, x0, x1) if eixo == "x" else (x0, x1, y0, y1))
+            pa, pb, ua, ub, hh = pa / 100, pb / 100, ua / 100, ub / 100, hh / 100
+            if abs(pa - v) < 0.02 and abs(pb - v) < 0.02 and abs(ub - ua) > 0.01:
+                a, b = min(ua, ub) - est.phi / 2000, max(ua, ub) + est.phi / 2000
+                f.prim(N_BARRA, "Polilinha", [(a, c), (b, c), (b, c + hh), (a, c + hh)], fechada=True)
+            elif min(pa, pb) - 1e-6 <= v <= max(pa, pb) + 1e-6 and abs(ub - ua) <= 0.01:
+                f.prim(N_BARRA, "Linha", [(ua, c), (ua, c + hh)])
+
     zs = ([-magro] if magro > 1e-9 else []) + [0.0, hb] + ([h] if d.h0 is not None else [])
     for a, b in zip(zs, zs[1:]):
         f.cota((-S / 2, a), (-S / 2, b), (-1.0, 0.0), 2.5 * t, b - a)
@@ -487,6 +530,17 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
         cx = f.caixa(novos)
         _mover_croqui(novos, -(cx[0] + cx[2]) / 2, baixo - vao - cx[3])
         baixo = f.caixa(f.objetos[n_baixo:])[1]
+
+    # croquis dos estribos lado a lado, abaixo (SapataCalc)
+    xe = f.caixa(f.objetos[n_baixo:])[0]
+    for est in arm.estribos:
+        n0 = len(f.objetos)
+        _croqui_estribo(f, est, d.aco)
+        novos = f.objetos[n0:]
+        cx = f.caixa(novos)
+        _mover_croqui(novos, xe - cx[0], baixo - vao - cx[3])
+        xe = f.caixa(novos)[2] + vao
+    baixo = f.caixa(f.objetos[n_baixo:])[1]
 
     # tabela e resumo à direita do corte A-A e dos croquis de baixo, abaixo da linha da planta; notas embaixo
     xt = max(planta[2], f.caixa(f.objetos[n_baixo:])[2]) + vao

@@ -6,6 +6,29 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.6a4d1 Estribos da sapata
+
+- `sapata.Estribos(ø, s, pares)`: a malha única de estribos (punção e cortante juntos) com os pares de ramos dados
+  pelo dimensionamento, como o SapataCalc (`design.malha_transversal`, `armacao._estribos`). Uma `PosicaoEstribo`
+  depois das de flexão: b = s + ø; h = altura − 2c no ponto (na trapezoidal a menor dos dois ramos, de 5 em 5 cm para
+  baixo, com `sapata.espessura`); gancho a 135° (ponta max(5ø; 5 cm) + arco no eixo com o pino da Tabela 9.2,
+  `gancho_estribo_cm`); C = 2(b + h) + 2 ganchos (médio na altura variável); massa estribo a estribo. Validação:
+  bitola nominal com pino, ramos a s em x ou em y, face no cobrimento, sem ramo repetido. Gravação em
+  `"estribos": [ø, s, [[x0, y0, x1, y1], ...]]`. `plataforma` passou para o domínio.
+- Desenho: na planta, o traço de cada estribo com os pontos dos ramos e a chamada curta junto ao mais afastado; nos
+  cortes, o estribo no plano inteiro e o ramo do que é atravessado; croqui do estribo (o `Ferro` com os ganchos da
+  ferramenta Estribo) com b, h (faixa na trapezoidal) e os ganchos. Janela: mantém os estribos do arquivo.
+- D-155 (hipótese): a tabela usa o comprimento do editor (153 cm no exemplo) e o domínio o do SapataCalc (150 cm).
+- Testes: 3 em `test_aplicacao_sapata.py` (b 16, h 50, gancho 9 = 5 + 0,375π × 3,2, C 150; trapezoidal: alturas
+  35 e 40, C médio 125; validação e gravação), 1 em `test_aplicacao_sapata_desenho.py` (traços, retângulos 0,158 ×
+  0,50 nos dois cortes, ramo atravessado, ferro e tabela) e 1 em `test_janela_sapata.py`.
+- Captura: `docs/capturas/P.6a4d1-sapata-estribos.png`.
+- Revisão (1ª rodada, reprovada): perto da borda da trapezoidal a altura do estribo, de 5 em 5 cm para baixo, caía a
+  zero e passava na validação (o desenho quebrava). Agora é recusada com a mensagem do estribo; teste com h0 = 0,12.
+  Anotado: o SapataCalc aceita estribo de 5 cm que não passa das camadas inferiores (não conferido aqui também).
+  Aprovada na 2ª rodada.
+- Pendente: P.6a4d2 (viga alavanca).
+
 ## 12/11/2026 — P.6a4c Malha fora das faixas e malha no topo plano da plataforma
 
 - `sapata.Malha` ganha `coordenadas` (posições dadas pelo dimensionamento, m: a malha mínima da associada só fora

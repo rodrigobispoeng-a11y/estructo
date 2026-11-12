@@ -173,3 +173,16 @@ def test_malha_do_dimensionamento_mantida_pelos_campos(qtbot):
     n.setValue(5)
     m = sd_dados(j).malhas
     assert m["inferior_x"].coordenadas is None and m["superior_x"].trecho == (-0.5, 0.5)
+
+
+def test_estribos_do_arquivo_mantidos_pelos_campos(qtbot):
+    # P.6a4d1: os estribos vêm do dimensionamento (arquivo); mudar um campo refaz a sapata com eles
+    import dataclasses
+    from estructo.aplicacoes import sapata as sp
+    from estructo.aplicacoes import sapata_desenho as sd
+    from estructo_ui.janelas.sapata import dados_iniciais
+    e = sp.Estribos(8.0, 0.15, ((0.30, 0.0, 0.45, 0.0),))
+    j = JanelaSapata(sd.novo(dataclasses.replace(dados_iniciais(), estribos=e)))
+    qtbot.addWidget(j)
+    j.h.setValue(70.0)
+    assert sd_dados(j).estribos == e and 3 in {p.marca for p in rf.posicoes(j.vista.doc, "S1")}

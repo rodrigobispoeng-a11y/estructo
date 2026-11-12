@@ -322,3 +322,21 @@ def test_chamada_do_u_de_reta_igual_a_perna_fica_na_reta():
     f = Ferro(pontos=sd._u_local(pos), bitola=10.0, aco="50A", marca=5, tipo="generico")
     chamada = [t for t in fdz.representacao(f, 50).textos if "C=150" in t.texto][0]
     assert chamada.angulo == pytest.approx(0.0)
+
+
+def test_estribos_no_desenho():
+    # P.6a4d1: pares no plano dos cortes (A-A em y = 0, B-B em x = 0, pilar centrado) e um atravessando o A-A
+    e = sp.Estribos(8.0, 0.15, ((0.30, 0.0, 0.45, 0.0), (0.0, 0.30, 0.0, 0.45), (-0.45, -0.10, -0.45, 0.05)))
+    doc = sd.documento(sp.detalhar(_dados(estribos=e)))
+    planta = [p for p in _nivel(doc, sd.N_BARRA, "Linha") if abs(math.dist(*p.pontos) - 0.15) < 1e-9]
+    assert len(planta) == 3 and len(_nivel(doc, sd.N_BARRA_CORTE, "Círculo")) >= 6
+    # no plano: retângulo b × h externos = (0,15 + 0,008) × 0,50 nos dois cortes; atravessado: ramo de 0,50
+    rets = [p for p in _nivel(doc, sd.N_BARRA, "Polilinha") if p.fechada and len(p.pontos) == 4]
+    lados = sorted(sorted(round(math.dist(p.pontos[k], p.pontos[k + 1]), 6) for k in (0, 1)) for p in rets)
+    assert lados == [[0.158, 0.5], [0.158, 0.5]]
+    assert len([p for p in _nivel(doc, sd.N_BARRA, "Linha") if abs(math.dist(*p.pontos) - 0.5) < 1e-9]) == 1
+    (fe,) = [o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "estribo"]
+    assert (fe.marca, fe.quantidade, fe.bitola, fe.uso) == (3, 3, 8.0, "estribo")
+    linhas = {p.marca: p for p in rf.posicoes(doc, "S1")}
+    assert linhas[3].quantidade == 3 and linhas[3].bitola_mm == 8.0
+    assert any("3 N3" == o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto")

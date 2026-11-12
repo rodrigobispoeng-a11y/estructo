@@ -237,3 +237,71 @@ def test_barras_que_nao_cabem_no_trecho_ou_na_base_recusadas():
     for n in (31, 60):
         assert any("não cabem na base" in e for e in sp.validar(_associada(
             malhas={"inferior_x": sp.Malha(12.5, n, 0.13), "inferior_y": y}))), n
+
+
+# --- P.6a4d1: estribos da sapata (malha única de punção e cortante, pares de ramos dados pelo dimensionamento) -------
+def _com_estribos(**kw):
+    e = sp.Estribos(8.0, 0.15, ((-0.50, 0.60, -0.35, 0.60), (-0.20, 0.60, -0.05, 0.60), (0.50, -0.60, 0.50, -0.45)))
+    return _dados(estribos=e, **kw)
+
+
+def test_estribos_medidas_gancho_e_comprimento():
+    # ø8 CA-50, grade s = 15 cm (SapataCalc armacao._estribos e rules.gancho_estribo):
+    # b = arred((0,15 + 0,008) × 100) = arred(15,8) = 16; h = 60 − 2 × 5 = 50
+    # gancho a 135°: ponta max(5ø; 5 cm) = 5 cm + arco (135/360)·π·(D + ø), D = 3ø = 24 mm (NBR 6118 9.4.6.1, Tab. 9.2):
+    # 0,375 × π × 3,2 = 3,770 cm → 8,770 → 9 cm; C = 2 × (16 + 50) + 2 × 9 = 150 cm
+    arm = sp.detalhar(_com_estribos())
+    assert [p.nome for p in arm.posicoes] == ["N1", "N2"]
+    (e,) = arm.estribos
+    assert (e.nome, e.quantidade, e.b, e.h, e.gancho, e.comprimento) == ("N3", 3, 16, 50, 9, 150)
+    assert sp.gancho_estribo_cm(8.0, "50A") == pytest.approx(5 + 0.375 * math.pi * 3.2)
+    assert e.rotulo == "3 N3 φ 8 C=150"
+    # massa: 3 × 1,50 m × 7850 × π × 0,008²/4 = 3 × 1,5 × 0,39458 = 1,7756 kg, somada à das posições de flexão
+    ml8 = 7850 * math.pi * 0.008 ** 2 / 4
+    assert e.massa == pytest.approx(3 * 1.5 * ml8)
+    assert arm.massa == pytest.approx(sum(p.massa for p in arm.posicoes) + 3 * 1.5 * ml8)
+
+
+def test_estribos_de_altura_variavel_na_trapezoidal():
+    # B = L = 2,40, h = 0,60, h0 = 0,25, pilar 40 × 40 no centro, folga 0,10: plataforma ±0,30.
+    # espessura = h0 + (h − h0)·min(fx, fy), f = (meia − |u|)/(meia − plataforma) fora da plataforma, 1 dentro.
+    # par (0,45; 0)–(0,60; 0): em x = 0,60, f = 0,60/0,90 → 0,25 + 0,35 × 0,6667 = 0,48333; − 2c = 0,38333;
+    #   de 5 em 5 cm para baixo: 0,35. par (0; 0,45)–(0,15; 0,45): f = 0,75/0,90 → 0,54167 − 0,10 → 0,40.
+    # C de cada: 2(16 + 35) + 18 = 120 e 2(16 + 40) + 18 = 130; C médio 125, h = 40 (a maior)
+    e = sp.Estribos(8.0, 0.15, ((0.45, 0.0, 0.60, 0.0), (0.0, 0.45, 0.15, 0.45)))
+    m = sp.Malha(12.5, 12, 0.2)
+    p1 = ("P1", [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)])
+    arm = sp.detalhar(_dados(B=2.4, L=2.4, h0=0.25, folga=0.10, malhas={"inferior_x": m, "inferior_y": m},
+                             estribos=e, pilares=[p1]))
+    (est,) = arm.estribos
+    assert est.alturas == [35, 40] and est.h == 40 and est.comprimento == pytest.approx(125.0)
+    assert sp.espessura(arm.dados, 0.6, 0.0) == pytest.approx(0.25 + 0.35 * 0.6 / 0.9)
+    assert sp.espessura(arm.dados, 0.1, -0.2) == pytest.approx(0.60)
+
+
+def test_estribos_validados_e_gravados():
+    assert sp.validar(_com_estribos()) == []
+    ruins = [((-0.5, 0.6, -0.30, 0.6),),                 # ramos a 20 cm numa grade de 15
+             ((-0.5, 0.6, -0.35, 0.65),),                # inclinado
+             ((-0.5, 0.6, -0.35, 0.6), (-0.35, 0.6, -0.20, 0.6)),   # ramo repetido (estribos sobrepostos)
+             ((0.90, 0.0, 1.05, 0.0),),                  # fora da base
+             ((0.80, 0.0, 0.95, 0.0),),                  # face do ramo além do cobrimento: 0,95 + 0,004 > 0,95
+             (("x", 0.0, 0.1, 0.0),)]
+    for pares in ruins:
+        assert any("estribo" in e for e in sp.validar(_dados(estribos=sp.Estribos(8.0, 0.15, pares)))), pares
+    assert any("nominal" in e for e in sp.validar(_dados(estribos=sp.Estribos(9.0, 0.15, ((0, 0, 0.15, 0),)))))
+    assert sp.validar(_dados(estribos=sp.Estribos(8.0, 0.15, ((0.79, 0.0, 0.94, 0.0),)))) == []
+    # trapezoidal 2,40 × 2,40, h0 = 0,12, plataforma ±0,30: em x = 1,146 a espessura é 0,12 + 0,48 × 0,054/0,90 =
+    # 0,1488; − 2c = 0,0488 → de 5 em 5 cm: 0 → recusa. Em x = 0,95: 0,12 + 0,48 × 0,25/0,9 = 0,2533 − 0,10 → 0,15
+    p1 = ("P1", [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)])
+    m = sp.Malha(12.5, 12, 0.2)
+    trap = dict(B=2.4, L=2.4, h0=0.12, folga=0.10, pilares=[p1], malhas={"inferior_x": m, "inferior_y": m})
+    erros = sp.validar(_dados(estribos=sp.Estribos(8.0, 0.15, ((0.996, 0.0, 1.146, 0.0),)), **trap))
+    assert any("altura nula" in e for e in erros)
+    assert sp.altura_estribo(_dados(**trap), (0.80, 0.0, 0.95, 0.0)) == 15
+    d = _com_estribos()
+    assert sp.de_dict(sp.para_dict(d)) == d
+    dados = sp.para_dict(d)
+    dados["estribos"] = [8.0, 0.15]
+    with pytest.raises(ValueError):
+        sp.de_dict(dados)

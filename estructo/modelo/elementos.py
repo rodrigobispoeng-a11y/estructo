@@ -291,7 +291,21 @@ PONTOS_DO_DESENHO = {"Texto": 1, "Nível": 1, "Inclinação": 2, "Nota": 1, "Tí
                      "Cota de raio": 2, "Cota de diâmetro": 2, "Hachura": 3}
 PADROES_HACHURA = ("Sólida", "Diagonal", "Diagonal invertida", "Cruzada", "Cruzada diagonal", "Horizontal", "Vertical",
                    "Pontilhada")
-FONTES_DESENHO = ("Arial", "Arial Narrow", "Calibri", "Courier New", "Times New Roman", "Verdana")
+# Pedido de 11/11/2026 20h19: fontes de CAD (SHX) usuais nos desenhos de fôrmas. O nome fica gravado no desenho e vai
+# para o estilo de texto na exportação (arquivo SHX); na tela, enquanto não houver o traçado das SHX, desenha-se com a
+# família TrueType parecida (DUVIDAS D-75, hipótese).
+FONTES_CAD = {"Romans": ("romans.shx", "Arial", False), "Simplex": ("simplex.shx", "Arial", False),
+              "Romans_IV25": ("romans_iv25.shx", "Arial Narrow", False), "Technic": ("technic.shx", "Arial", False),
+              "TechnicBold": ("technicbold.shx", "Arial", True)}
+FONTES_DESENHO = ("Arial", "Arial Narrow", "Calibri", "Courier New", "Times New Roman", "Verdana", *FONTES_CAD)
+
+
+def fonte_na_tela(nome: str) -> tuple[str, bool]:
+    """Família TrueType que desenha a fonte na tela e se ela já é negrito (TechnicBold); as TrueType são elas mesmas."""
+    if nome in FONTES_CAD:
+        _arquivo, familia, negrito = FONTES_CAD[nome]
+        return familia, negrito
+    return nome or "Arial", False
 ESTILOS_BORDA = ("Contínua", "Tracejada", "Pontilhada", "Traço-ponto", "Sem borda")
 TERMINACOES_CHAMADA = ("Seta cheia", "Seta vazada", "Círculo", "Ponto")
 FORMAS_TAG = ("Círculo", "Slot", "Retangular")

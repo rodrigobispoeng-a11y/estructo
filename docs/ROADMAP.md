@@ -248,9 +248,14 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
     em aberturas, shafts e furos de viga; anotação livre no modo fôrmas (só a modelagem é restrita); barra flutuante do
     3D só com ferramentas da vista; hachura de desenho (retângulo ou polígono, padrão, cor e transparência, só nas
     fôrmas); botões de filtro rápido (só pilares, vigas, lajes, fundações)
+  - [x] J.18b Fontes de CAD (pedido de 11/11/2026 20h19): Romans, Simplex, Romans_IV25, Technic e TechnicBold nos
+    textos, nas cotas e nos estilos de anotação (D-75)
   - [ ] J.19 Snaps no padrão AutoCAD (pedido de 11/11/2026 19h22): Extremidade, Meio, Centro, Centro geométrico, Nó,
     Quadrante, Interseção, Extensão, Inserção, Perpendicular, Tangente, Mais próximo, Interseção aparente, Paralelo,
     com a caixa de configuração
+  - [ ] J.20 Detalhes típicos (pedido de 11/11/2026 20h22): botão no modo plotagem para inserir detalhes típicos de
+    uma biblioteca em categorias próprias; detalhes criados com as ferramentas do Estructo (cotas, textos e títulos
+    acompanham a escala) e cadastro pela importação de DXF
 
 ## Fase K — G05: modelo analítico, pórtico espacial e grelhas (sem esforços)
 Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G04) e da comparação com o TQS.

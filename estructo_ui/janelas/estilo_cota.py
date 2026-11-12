@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 
 from estructo.desenho import cotas as ct
 from estructo.estilo_planta import FAIXAS, FAIXAS_INTEIRAS, EstiloPlanta
-from estructo.modelo.elementos import FONTES_DESENHO
+from estructo.modelo.elementos import FONTES_DESENHO, fonte_na_tela
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
 
@@ -79,9 +79,10 @@ class AmostraCota(QWidget):
         cor = QColor(est.cota_cor or "#E3E9E7")
         cor_texto = QColor(est.cota_cor_texto or "#E3E9E7")
         par = ct.ParametrosCota.do_estilo(est)
-        fonte = QFont(est.cota_fonte)
+        familia, negrito_da_fonte = fonte_na_tela(est.cota_fonte)
+        fonte = QFont(familia)
         fonte.setPointSizeF(10.0)
-        fonte.setBold(est.cota_negrito)
+        fonte.setBold(est.cota_negrito or negrito_da_fonte)
         fonte.setItalic(est.cota_italico)
         escala_texto = mm(est.cota_texto_mm) / QFontMetricsF(fonte).capHeight()
         for tipo, pontos, orientacao in self.cotas():

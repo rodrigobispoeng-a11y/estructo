@@ -1059,6 +1059,17 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   segundo ponto, o começo do traço sob o texto; a chamada sai da borda do círculo até ele, e o traço vai para o lado
   em que o texto foi. Largar o texto sobre o símbolo tira a chamada.
 
+## D-75 — Fontes de CAD nos desenhos (hipótese adotada, 11/11/2026 20h19)
+
+- As fontes Romans, Simplex, Romans_IV25, Technic e TechnicBold são fontes de traço (SHX) do AutoCAD e do TQS; não
+  são TrueType e o Qt não as desenha. Na tela, cada uma usa uma TrueType parecida: Arial (Romans, Simplex, Technic),
+  Arial Narrow (Romans_IV25, mais estreita) e Arial em negrito (TechnicBold). O nome escolhido fica gravado e será o
+  arquivo SHX do estilo de texto na exportação (romans.shx, simplex.shx, romans_iv25.shx, technic.shx,
+  technicbold.shx). Conferir com o Eng. Rodrigo o nome do arquivo da Romans_IV25 no TQS e se as SHX do escritório
+  devem ser traçadas na tela (exige ler o arquivo SHX, que é formato do AutoCAD).
+- A Arial Narrow vem com o Office, não com o Windows; sem ela, o Qt usa a fonte vizinha e a Romans_IV25 sai mais
+  larga na tela (só na tela). A TechnicBold é sempre negrito (a caixa Negrito não a afina).
+
 ## D-74 — Pedidos de 11/11/2026, 19h14–19h49 (hipóteses adotadas)
 
 - Copiar planta: "imediatamente acima" é a planta de cota maior mais próxima. Os pilares são do edifício, então

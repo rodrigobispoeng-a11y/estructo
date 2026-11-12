@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.2d Separar uma folha DXF em vários detalhes
+- `estructo/desenho/separar_folha.py` (novo, sem Qt): `separar(folha, folga)` agrupa os objetos pela proximidade das
+  caixas (varredura em x e união e busca), põe a origem de cada grupo no canto de baixo à esquerda e dá o nome pelo
+  texto mais alto (D-138); níveis vão junto.
+- `estructo_ui/janelas/separar_folha.py` (novo): grupos com prévia, folga ajustável, renomear e desmarcar. Botão
+  "Separar folha DXF…" na janela Detalhes típicos: nome repetido ganha " (2)"; grava uma vez, com volta se falhar.
+  A prévia da biblioteca virou a função `desenhar_previa`, usada pelas duas janelas.
+- Testes: `test_separar_folha.py` (três grupos com oráculo de posição e nome, folga menor e maior, níveis; tela com
+  um DXF em cm, folga, renomear, nome repetido e desmarcar). Captura: `docs/capturas/P2d-separar-folha.png`.
+- P.2 concluído (P.2a–P.2d). Próximo: P.3 (ferro inteligente).
+
 ## 12/11/2026 — P.2c Redefinir os detalhes já inseridos
 - `estructo/modelo/comandos.py`: `detalhes_inseridos` (os "Detalhe" do projeto vindos de um detalhe da biblioteca,
   pelo id do conteúdo), `diferenca_do_inserido` e `redefinir_detalhes` (conteúdo e nome novos nos inseridos, todos ou

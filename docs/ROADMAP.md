@@ -394,7 +394,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       estados, cor ACI na tela e pena impressa nas fôrmas; a planta herda e a vista do documento desenha cada objeto
       com a pena do nível (Ctrl+P); níveis do documento de 1 a 255 (D-136)
     - [x] P.1e3 Medida de desempenho com 16 mil traços (até 100 ms por edição; condição de revisão do ADR-0007)
-- [ ] P.2 Editor de detalhes típicos: abrir um detalhe da biblioteca no editor, editar com as ferramentas da planta,
+- [x] P.2 Editor de detalhes típicos: abrir um detalhe da biblioteca no editor, editar com as ferramentas da planta,
   salvar e redefinir os já inseridos (opcional, com prévia); separar uma folha inteira em vários detalhes
   - [x] P.2a Ferramentas de desenho e edição do documento (`estructo/desenho/ferramentas_documento.py`, sem Qt): Linha,
     Polilinha (C fecha), Retângulo, Círculo, Arco por 3 pontos, Texto, Mover, Copiar, Rodar, Espelhar e Escalar por
@@ -403,7 +403,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     nível corrente, barra de comando com a dica; salvar de volta na biblioteca (com desfazer até salvar)
   - [x] P.2b2 Criar, renomear e apagar níveis no editor por comando de domínio com desfazer (D-137)
   - [x] P.2c Redefinir os detalhes já inseridos no projeto pelo comando de domínio (opcional, com prévia e desfazer)
-  - [ ] P.2d Separar uma folha DXF inteira em vários detalhes (agrupamento por proximidade, com prévia e nomes)
+  - [x] P.2d Separar uma folha DXF inteira em vários detalhes (agrupamento por proximidade, com prévia e nomes)
 - [ ] P.3 Ferro inteligente (domínio com oráculo de comprimento e massa pela NBR 7480/6118): tipos reto, genérico,
   estribo retangular e genérico, grampo, corrido e variável; inserir, transformar linha em ferro, editar (janela e
   grips), faixas de distribuição associadas, renumerar com prévia, tabela de ferros e resumo de aço ligados e sempre

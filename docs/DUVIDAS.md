@@ -11,6 +11,18 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-138 — Como separar uma folha em detalhes e nomeá-los (hipótese adotada, 12/11/2026, P.2d)
+
+- Data: 12/11/2026. Item: P.2d. Código: `estructo/desenho/separar_folha.py`.
+- Pergunta: numa folha DXF com vários detalhes lado a lado, o que define onde um detalhe termina e qual é o nome de
+  cada um?
+- Adotado: dois objetos ficam juntos quando as caixas deles, aumentadas de metade da folga para cada lado, se tocam
+  (folga padrão 0,5 m do objeto, que a janela deixa trocar e mostra a prévia de novo). Nome: o texto de maior altura
+  do grupo (o título, no costume do escritório); sem texto, "<folha> – k". A ordem é a de leitura (de cima para baixo,
+  da esquerda para a direita). O usuário confere, renomeia e desmarca antes de cadastrar. Revisar com as folhas reais
+  do escritório (molduras e carimbos juntam tudo num grupo: apagar a moldura antes, ou um filtro por camada depois).
+- Estado: aberta (hipótese adotada).
+
 ## D-137 — Níveis do detalhe típico na biblioteca (decisão técnica, 12/11/2026, P.2b)
 
 - Data: 12/11/2026. Item: P.2b. Código: `estructo/desenho/detalhes_tipicos.py` (`DetalheTipico.niveis`,

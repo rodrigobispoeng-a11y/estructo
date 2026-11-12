@@ -6,6 +6,26 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.6a4a e P.6a4b Sapata associada: faixas sob os pilares e formulário com vários pilares
+
+- P.6a4a: `sapata.FaixaPilar(eixo, ø, n, s)` e `SapataDados.faixas` por pilar. Cada faixa vira uma posição depois
+  das malhas inferiores (N3, N4… na ordem dos pilares), barras paralelas ao eixo escolhido, centradas no pilar
+  (centro da caixa, D-154), perna da 2ª camada sobre a malha inferior; validação (pilar existe, eixo, bitola
+  nominal, barras dentro do cobrimento, números), gravação no arquivo. Desenho: representativa na barra da ponta,
+  cota da malha com a faixa, corte só mostra a faixa que ele cruza.
+- P.6a4b: a janela da sapata troca o pilar único por uma grade "Pilares e faixas sob os pilares" (nome, bx, by, x,
+  y, faixa ∥ sem/x/y, ø, barras, s, apagar) e o botão "Novo pilar". O pilar não retangular aberto do arquivo fica
+  com o contorno enquanto a caixa dos campos não mudar. O comando dos próprios campos não refaz a grade (o campo em
+  edição não some); desfazer e refazer sim. A lista de bitolas é refeita sem disparar o campo.
+- Testes: 2 em `test_aplicacao_sapata.py` (N3 sob P1: [49, 190, 49], C = 288, coordenadas −140 a −100, rótulo
+  "5 N3 φ 16 C/10 C=288"; validações), 1 em `test_aplicacao_sapata_desenho.py` (tabela 5 × 288, pontos 30 + 15 +
+  10) e 2 em `test_janela_sapata.py` (novo pilar, faixa e apagar; contorno poligonal).
+- Capturas: `docs/capturas/P.6a4-janela-sapata-associada.png` e `docs/capturas/P.6a4-sapata-associada-desenho.png`.
+- Revisão (1ª rodada, reprovada): nomes de pilar repetidos davam a faixa sob os dois (agora recusados); arquivo com
+  `faixas`, `malhas` ou `pilares` no formato errado quebrava a abertura (agora recusado com mensagem); a conferência do
+  cobrimento passou a usar a face da barra (eixo + ø/2).
+- Pendente: P.6a4c (malha só fora das faixas, se pedido) e P.6a4d (estribos e viga alavanca); D-154 aberta.
+
 ## 12/11/2026 — P.6a3 Formulário da sapata
 
 - P.6a3a: `DocumentoDesenho.aplicacao` guarda os dados da aplicação (JSON) e os IDs dos objetos que ela gerou;

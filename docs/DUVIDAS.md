@@ -12,6 +12,20 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-148 — Camadas, anotações e edição no CAD do DXF do editor (hipótese adotada, 12/11/2026, P.5)
+
+- Data: 12/11/2026. Item: P.5. Código: `estructo/desenho/dxf_documento.py`.
+- Pergunta: (1) sem o arquivo único de conversão da F.5, que nome de camada cada nível recebe? (2) Como gravar as
+  anotações que o DXF não tem pronto (nível, inclinação, título, nuvem, chamada, tag, cotas angular, de arco, de raio e
+  de diâmetro)? (3) Ao reabrir, uma entidade do Estructo mexida no CAD vale como no CAD ou como no Estructo?
+- Adotado: (1) a tabela de conversão do tipo do documento quando dada (`camadas.converter`), senão
+  `N<número em 3 dígitos>-<nome do nível>`, cor ACI = número do nível (D-136); (2) essas anotações vão como POINT no
+  ponto de inserção com o objeto em XDATA (voltam inteiras ao reabrir) e o relatório as conta; desenhá-las no DXF vem
+  com o perfil "compatível TQS" (PADRAO-DESENHO-ARMACAO 9); (3) os dados do Estructo são a fonte (ADR-0007, decisão 2):
+  o objeto volta como foi gravado e a mudança feita no CAD nas entidades dele se perde; desenho novo feito no CAD entra
+  como desenho simples. Unidade padrão cm.
+- Estado: aberta (hipótese adotada).
+
 ## D-234 — Formato do contrato de esforços e arranques com blocos e sapatas (aberta, 12/11/2026, U.9)
 
 - Data: 12/11/2026. Item: U.9 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
@@ -101,6 +115,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Data: 12/11/2026. Item: U.0 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: λ ≤ 90 seção retangular: κ aproximado (iterativo); λ ≤ 90 outras seções e 90 < λ ≤ 140: N-M-1/r; λ > 140: método geral; os outros no quadro como comparação. Ordem: seção, lance isolado com esforços digitados, comparação, dimensionamento, pilar-parede, visualizador, detalhamento.
 - Estado: Aberta: decisão do Eng. Rodrigo (qual método o escritório usa hoje no TQS).
+
 ## D-147 — Tabela de ferros no detalhe típico da biblioteca (hipótese adotada, 12/11/2026, P.3g2)
 
 - Data: 12/11/2026. Item: P.3g2. Código: `documento.para_detalhe`, `relacao_ferros.TabelaFerros`.

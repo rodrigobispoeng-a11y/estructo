@@ -1,0 +1,318 @@
+"""DXF do documento de desenho (P.5, ADR-0007: os dados do Estructo são a fonte e o DXF é saída). Sem Qt; ezdxf (MIT).
+
+Exportação por níveis: cada nível do documento vira uma camada do DXF com a cor do número dele (ACI 1 a 255, D-136).
+O nome da camada sai da tabela de conversão do tipo do documento (`camadas.converter`, PLANEJAMENTO 13.5) quando ela
+é dada; sem tabela, `N<número com 3 dígitos>-<nome do nível>` (hipótese D-148, até o arquivo único da F.5).
+
+Unidade do arquivo: cm por padrão, como os desenhos de elemento do TQS (PADRAO-DESENHO-ARMACAO 9), ou mm ou m;
+`$INSUNITS` diz qual. Textos em altura de papel × escala (2,0 mm a 1:50 = 10 cm). Os textos do ferro e das tabelas
+usam o estilo "Romans" (romans.shx), com a âncora no meio da base, como na tela.
+
+Identidade: cada entidade gravada leva em XDATA (aplicação "ESTRUCTO") só o id do objeto do documento. O objeto
+inteiro vai em JSON num XRECORD por id do dicionário "ESTRUCTO_OBJETOS" (pedaços de até 250 caracteres; o XRECORD não
+tem o limite de cerca de 16 KB do XDATA por entidade, revisão da P.5), e o cabeçalho do documento (tipo, nome,
+escala, níveis, id, ordem dos objetos) num XRECORD "ESTRUCTO" do dicionário raiz. É o que a reabertura usa para refazer
+ferros, tabelas e anotações sem perda (P.5b); a geometria do DXF é o desenho para o CAD.
+
+O que entra no desenho do DXF: primitivas (LINE, LWPOLYLINE, CIRCLE, ARC); ferros pela representação da P.3d2 (eixo
+com as dobras, faixa, marcadores e textos); tabela de ferros e resumo de aço (P.3g2); anotações Texto e Nota (TEXT),
+Cota linear e Cota alinhada (DIMENSION) e Hachura (HATCH). As outras anotações (nível, inclinação, título, nuvem,
+chamada, tag, cotas angular, de arco, de raio e de diâmetro) vão como um POINT no ponto de inserção, com o objeto em
+XDATA, e ficam contadas no relatório (hipótese D-148).
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+from collections import Counter
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from estructo.desenho import documento as dd
+
+APLICACAO = "ESTRUCTO"
+DICIONARIO_OBJETOS = "ESTRUCTO_OBJETOS"
+ESTILO_ROMANS = "Romans"
+FONTE_ROMANS = "romans.shx"
+METROS_POR_UNIDADE = {"mm": 0.001, "cm": 0.01, "m": 1.0}
+INSUNITS = {"mm": 4, "cm": 5, "m": 6}
+PEDACO = 250                                   # caracteres por grupo 1000 do XDATA (o limite do DXF é 255)
+_NAO_NOME = re.compile(r"[^A-Za-z0-9_\-$]+")
+
+
+@dataclass
+class RelatorioExportacao:
+    entidades: Counter = field(default_factory=Counter)
+    so_ponto: Counter = field(default_factory=Counter)       # anotações gravadas só como POINT
+
+    def resumo(self) -> str:
+        texto = "Gravados: " + ", ".join(f"{n} {t}" for t, n in sorted(self.entidades.items()))
+        if self.so_ponto:
+            texto += ". Só com o ponto: " + ", ".join(f"{n} {t}" for t, n in sorted(self.so_ponto.items()))
+        return texto + "."
+
+
+def nome_da_camada(doc: dd.DocumentoDesenho, numero: int, tabelas=None) -> str:
+    """A camada do nível: pela tabela de conversão do tipo do documento, ou `N007-Ferros` (D-148)."""
+    if tabelas:
+        from estructo.desenho.camadas import converter
+        nome = converter(tabelas, doc.tabela_camadas, numero)
+        if nome:
+            return _NAO_NOME.sub("_", nome.strip()) or f"N{numero:03d}"
+    nivel = doc.nivel(numero)
+    sufixo = _NAO_NOME.sub("_", nivel.nome.strip()).strip("_") if nivel else ""
+    return f"N{numero:03d}" + (f"-{sufixo}" if sufixo else "")
+
+
+def _pedacos(texto: str) -> list[str]:
+    return [texto[k:k + PEDACO] for k in range(0, len(texto), PEDACO)] or [""]
+
+
+def _json_objeto(o: dd.ObjetoDesenho) -> str:
+    return json.dumps(asdict(o), ensure_ascii=False, separators=(",", ":"))
+
+
+def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabelas=None):
+    """Grava o documento em DXF (R2018). Devolve (documento do ezdxf, relatório); com `caminho`, salva nele."""
+    import ezdxf
+    from ezdxf.enums import TextEntityAlignment
+    if unidade not in METROS_POR_UNIDADE:
+        raise ValueError("unidade deve ser mm, cm ou m")
+    erros = dd.validar(doc)
+    if erros:
+        raise dd.DocumentoInvalido("; ".join(erros))
+    k = 1.0 / METROS_POR_UNIDADE[unidade]                     # unidades do DXF por metro
+    papel = doc.escala / 1000.0 * k                           # unidades do DXF por mm de papel
+    dxf = ezdxf.new("R2018", setup=True)
+    dxf.header["$INSUNITS"] = INSUNITS[unidade]
+    dxf.appids.add(APLICACAO)
+    if ESTILO_ROMANS not in dxf.styles:
+        dxf.styles.add(ESTILO_ROMANS, font=FONTE_ROMANS)
+    camadas = {}
+    for n in doc.niveis:
+        nome = nome_da_camada(doc, n.numero, tabelas)
+        if nome not in dxf.layers:
+            dxf.layers.add(nome, color=n.numero)
+        camadas[n.numero] = nome
+    cabecalho = {"tipo": doc.tipo, "nome": doc.nome, "escala": doc.escala, "id": doc.id, "unidade": unidade,
+                 "niveis": [asdict(n) for n in doc.niveis], "formato": dd.FORMATO, "versao_formato": dd.VERSAO_FORMATO,
+                 "ordem": [o.id for o in doc.objetos]}
+    xr = dxf.rootdict.add_xrecord(APLICACAO)
+    xr.reset([(1, p) for p in _pedacos(json.dumps(cabecalho, ensure_ascii=False, separators=(",", ":")))])
+    guardados = dxf.rootdict.add_new_dict(DICIONARIO_OBJETOS)
+    for o in doc.objetos:
+        guardados.add_xrecord(o.id).reset([(1, p) for p in _pedacos(_json_objeto(o))])
+    msp = dxf.modelspace()
+    rel = RelatorioExportacao()
+
+    def pt(p):
+        return (float(p[0]) * k, float(p[1]) * k)
+
+    for o in doc.objetos:
+        atrib = {"layer": camadas[o.nivel]}
+        novas = []
+
+        def prim(p):
+            if p.tipo == "Linha":
+                novas.append(msp.add_line(pt(p.pontos[0]), pt(p.pontos[1]), dxfattribs=atrib))
+            elif p.tipo == "Polilinha":
+                novas.append(msp.add_lwpolyline([pt(q) for q in p.pontos], close=bool(p.fechada), dxfattribs=atrib))
+            elif p.tipo == "Círculo":
+                novas.append(msp.add_circle(pt(p.pontos[0]), p.raio * k, dxfattribs=atrib))
+            elif p.tipo == "Arco":
+                a0 = math.degrees(p.inicio)
+                novas.append(msp.add_arc(pt(p.pontos[0]), p.raio * k, a0, a0 + math.degrees(p.varredura),
+                                         dxfattribs=atrib))
+
+        def texto_centrado(t):
+            e = msp.add_text(t.texto, height=t.altura_texto * papel,
+                             dxfattribs={**atrib, "style": ESTILO_ROMANS, "rotation": math.degrees(t.angulo)})
+            e.set_placement(pt(t.pontos[0]), align=TextEntityAlignment.CENTER)
+            novas.append(e)
+
+        if o.primitiva is not None:
+            prim(o.primitiva)
+        elif o.ferro is not None:
+            from estructo.desenho.ferro_desenho import representacao
+            rep = representacao(o.ferro, doc.escala)
+            for p in (*rep.eixo, *rep.faixa):
+                prim(p)
+            for t in rep.textos:
+                texto_centrado(t)
+        elif o.tabela is not None:
+            from estructo.desenho.relacao_ferros import desenho_do_objeto
+            rep = desenho_do_objeto(o.tabela, doc, doc.escala)
+            for p in rep.linhas:
+                prim(p)
+            for t in rep.textos:
+                texto_centrado(t)
+        else:
+            a = o.anotacao
+            if a.tipo in ("Texto", "Nota"):
+                e = msp.add_text(a.texto.replace("\n", " "), height=a.altura_texto * papel,
+                                 dxfattribs={**atrib, "rotation": math.degrees(a.angulo)})
+                e.set_placement(pt(a.pontos[0]), align=TextEntityAlignment.LEFT)
+                novas.append(e)
+            elif a.tipo in ("Cota linear", "Cota alinhada") and len(a.pontos) == 3:
+                p1, p2, pos = (pt(q) for q in a.pontos)
+                sobre = {"dimtxt": a.altura_texto * papel, "dimasz": a.altura_texto * papel,
+                         "dimexo": papel, "dimexe": papel}
+                txt = a.texto or "<>"
+                if a.tipo == "Cota alinhada":
+                    dist = _distancia_assinada(p1, p2, pos)
+                    dim = msp.add_aligned_dim(p1=p1, p2=p2, distance=dist, text=txt, dxfattribs=atrib,
+                                              override=sobre)
+                else:
+                    orient = a.orientacao or _orientacao(a.pontos)
+                    dim = msp.add_linear_dim(base=pos, p1=p1, p2=p2, angle=0 if orient == "horizontal" else 90,
+                                             text=txt, dxfattribs=atrib, override=sobre)
+                dim.render()
+                novas.append(dim.dimension)
+            elif a.tipo == "Hachura" and len(a.pontos) >= 3:
+                h = msp.add_hatch(color=256, dxfattribs=atrib)
+                h.paths.add_polyline_path([pt(q) for q in a.pontos], is_closed=True)
+                novas.append(h)
+            else:
+                novas.append(msp.add_point(pt(a.pontos[0]) if a.pontos else (0.0, 0.0), dxfattribs=atrib))
+                rel.so_ponto[a.tipo] += 1
+        for e in novas:
+            e.set_xdata(APLICACAO, [(1000, "id"), (1000, o.id)])
+            rel.entidades[e.dxftype()] += 1
+    if caminho is not None:
+        dxf.saveas(str(Path(caminho)))
+    return dxf, rel
+
+
+def _orientacao(pontos) -> str:
+    """A da cota linear sem orientação gravada: a mesma regra da tela (`cotas.orientacao_linear`)."""
+    from estructo.desenho.cotas import orientacao_linear
+    return orientacao_linear(*(tuple(q) for q in pontos))
+
+
+def _distancia_assinada(p1, p2, pos) -> float:
+    dx, dy = p2[0] - p1[0], p2[1] - p1[1]
+    m = math.hypot(dx, dy) or 1.0
+    # o ezdxf põe a linha de cota à esquerda de p1→p2 com distância positiva
+    return ((pos[0] - p1[0]) * -dy + (pos[1] - p1[1]) * dx) / m
+
+
+# --- reabertura (P.5b) ----------------------------------------------------------------------------------------------
+@dataclass
+class RelatorioAbertura:
+    do_estructo: Counter = field(default_factory=Counter)      # objetos refeitos pelo XDATA, por espécie
+    de_fora: Counter = field(default_factory=Counter)          # entidades sem XDATA, importadas como desenho simples
+    ignorados: Counter = field(default_factory=Counter)
+    camadas_novas: list = field(default_factory=list)          # camadas sem nível no documento: níveis criados
+
+    def resumo(self) -> str:
+        partes = [f"{n} {t}" for t, n in sorted(self.do_estructo.items())]
+        texto = "Do Estructo: " + (", ".join(partes) if partes else "nada")
+        if self.de_fora:
+            texto += ". Desenho simples: " + ", ".join(f"{n} {t}" for t, n in sorted(self.de_fora.items()))
+        if self.ignorados:
+            texto += ". Fora: " + ", ".join(f"{n} {t}" for t, n in sorted(self.ignorados.items()))
+        return texto + "."
+
+
+def do_estructo(dxf) -> bool:
+    """O DXF foi gravado pelo editor do Estructo (tem o cabeçalho no dicionário raiz)."""
+    return APLICACAO in dxf.rootdict
+
+
+def _ler_xdata(e) -> list[str] | None:
+    try:
+        if not e.has_xdata(APLICACAO):
+            return None
+        return [str(v) for _, v in e.get_xdata(APLICACAO)]
+    except Exception:                                   # XDATA de outra forma: trata como entidade de fora
+        return None
+
+
+def abrir(origem, nome: str = "", escala: int | None = None) -> tuple[dd.DocumentoDesenho, RelatorioAbertura]:
+    """Reabre um DXF como documento. O que o Estructo gravou volta como era, pelo dicionário "ESTRUCTO_OBJETOS": ferros,
+    tabelas, anotações e primitivas, nos níveis e na ordem do documento; o JSON é a fonte, então uma entidade do
+    Estructo mexida ou apagada no CAD volta como estava no Estructo (D-148). O que não tem XDATA (desenho feito no CAD, ou um DXF de
+    fora inteiro) entra como desenho simples pelo importador da J.20b, nas coordenadas do arquivo, num nível por
+    camada: o nível da camada com o mesmo nome, ou um nível novo com o nome da camada."""
+    import ezdxf
+    from estructo.desenho import importar_dxf_detalhe as imp
+    dxf = origem if hasattr(origem, "modelspace") else ezdxf.readfile(str(Path(origem)))
+    rel = RelatorioAbertura()
+    cab = None
+    if APLICACAO in dxf.rootdict:
+        try:
+            cab = json.loads("".join(str(v) for _, v in dxf.rootdict[APLICACAO].tags))
+        except (ValueError, TypeError, AttributeError):
+            cab = None
+    unidade = (cab or {}).get("unidade") or imp.unidade_do_arquivo(dxf) or "cm"
+    if unidade not in METROS_POR_UNIDADE:
+        raise ValueError(f"unidade desconhecida: {unidade}")
+    base = {"formato": dd.FORMATO, "versao_formato": dd.VERSAO_FORMATO, "tipo": "detalhe_tipico",
+            "nome": nome, "escala": escala or 50, "niveis": [asdict(dd.NivelDesenho())], "objetos": []}
+    if cab:
+        base.update({k: cab[k] for k in ("tipo", "nome", "escala", "id", "niveis") if k in cab})
+        if nome:
+            base["nome"] = nome
+    # objetos do Estructo, do dicionário, na ordem do documento; a entidade com o id em XDATA é desenho deles
+    pedacos: dict[str, list] = {}
+    if cab and DICIONARIO_OBJETOS in dxf.rootdict:
+        guardados = dxf.rootdict[DICIONARIO_OBJETOS]
+        for ident in cab.get("ordem", []):
+            if ident in guardados:
+                pedacos[ident] = [str(v) for _, v in guardados[ident].tags]
+            else:
+                rel.ignorados["objeto do Estructo sem registro"] += 1
+    de_fora = []
+    for e in dxf.modelspace():
+        x = _ler_xdata(e)
+        if x and len(x) >= 2 and x[0] == "id":
+            if x[1] not in pedacos:
+                rel.ignorados["entidade do Estructo sem objeto"] += 1
+            continue
+        de_fora.append(e)
+    objetos = []
+    for ident, partes in pedacos.items():
+        try:
+            dados = json.loads("".join(partes))
+        except ValueError:
+            rel.ignorados["objeto do Estructo ilegível"] += 1
+            continue
+        objetos.append(dados)
+        especie = next((c for c in ("ferro", "tabela", "anotacao", "primitiva") if dados.get(c) is not None), "?")
+        rel.do_estructo[especie] += 1
+    base["objetos"] = objetos
+    try:
+        doc = dd.de_dict(base)
+    except dd.DocumentoInvalido as erro:
+        raise ValueError(f"o DXF tem objetos do Estructo inválidos: {erro}") from None
+    # desenho simples: uma importação por camada, sem levar o canto para a origem
+    por_camada: dict[str, list] = {}
+    for e in de_fora:
+        por_camada.setdefault(e.dxf.get("layer", "0"), []).append(e)
+    nomes = {nome_da_camada(doc, n.numero): n.numero for n in doc.niveis}
+    nomes.update({n.nome: n.numero for n in doc.niveis})
+    for camada, ents in por_camada.items():
+        det, r = imp.importar(dxf, nome=doc.nome or "DXF", categoria="Gerais", escala=doc.escala,
+                              unidade=unidade, entidades=ents, no_canto=False)
+        for t, n in r.importados.items():
+            rel.de_fora[t] += n
+        for t, n in r.ignorados.items():
+            rel.ignorados[t] += n
+        if not (det.primitivas or det.anotacoes):
+            continue
+        numero = nomes.get(camada)
+        if numero is None:
+            livres = [k for k in range(1, 256) if doc.nivel(k) is None]
+            if not livres:
+                raise ValueError("o DXF tem camadas demais para os 255 níveis do documento")
+            numero = livres[0]
+            doc.niveis.append(dd.NivelDesenho(numero, camada))
+            nomes[camada] = numero
+            rel.camadas_novas.append(camada)
+        doc.objetos += [dd.ObjetoDesenho(numero, primitiva=p) for p in det.primitivas]
+        doc.objetos += [dd.ObjetoDesenho(numero, anotacao=a) for a in det.anotacoes]
+    erros = dd.validar(doc)
+    if erros:
+        raise ValueError("; ".join(erros))
+    return doc, rel

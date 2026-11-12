@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.6a3 Formulário da sapata
+
+- P.6a3a: `DocumentoDesenho.aplicacao` guarda os dados da aplicação (JSON) e os IDs dos objetos que ela gerou;
+  `sapata.para_dict`/`de_dict` (com validação do pilar dentro da base); `sapata_desenho.novo` e `refazer`, comando
+  com desfazer que troca só os objetos gerados (o desenhado à mão fica) e muda escala, níveis e dados juntos
+  (`CAMPOS_DOCUMENTO` ganhou escala e aplicação); `documento.gravar`/`ler` (arquivo `.estructo-desenho.json`).
+- P.6a3b: `estructo_ui/janelas/sapata.py` (`JanelaSapata`): formulário (forma, trapezoidal com folga, cobrimento,
+  magro, pilar retangular, aço, fck, escala, as quatro malhas) que refaz o desenho a cada campo, sem botão Aplicar;
+  dado inválido não muda o desenho; desfazer e refazer trazem os campos junto; avisos do detalhamento; salvar,
+  abrir e exportar DXF. Entrada no ribbon: etapa Armaduras › Editor › Aplicações › Sapata.
+- Testes: 2 em `test_aplicacao_sapata_desenho.py` (B 2,00 → 2,40: C de N1 290 → 330, desfazer volta, traço do
+  usuário fica, escala 1:25 abaixo de 2 m) e 5 em `tests/test_janela_sapata.py`. Captura
+  `docs/capturas/P.6a3b-janela-sapata.png`.
+- Pendente: vários pilares e pilar não retangular no formulário (P.6a4).
+
 ## 12/11/2026 — P.6a2b Sapata no documento: cortes, cotas e marcas de corte
 
 - `sapata_desenho.documento` agora tem o arranjo inteiro do SapataCalc: planta com as marcas A-A e B-B; à direita o

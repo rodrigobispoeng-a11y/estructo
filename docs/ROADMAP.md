@@ -510,7 +510,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     posição, faixa com a quantidade da aplicação), tabela e resumo sem perdas, notas e título (D-153)
   - [x] P.6a2b Cortes A-A e B-B (barras em U e em ponto, toco do pilar, magro), cotas da planta e dos cortes, marcas
     de corte; croquis no arranjo final (B-B à direita, A-A embaixo)
-  - [ ] P.6a3 Formulário da sapata no editor, que refaz o documento a cada mudança, com desfazer
+  - [x] P.6a3a Dados da aplicação no documento (`DocumentoDesenho.aplicacao`) e comando `sapata_desenho.refazer`
+    (troca só os objetos gerados, escala e níveis junto, com desfazer)
+  - [x] P.6a3b Janela da sapata: formulário que refaz o documento a cada campo, desfazer/refazer, salvar e abrir,
+    exportar DXF; Armaduras › Editor › Sapata
   - [ ] P.6a4 Faixas sob pilares, sapata associada, plataforma da trapezoidal, estribos e viga alavanca
   - [ ] P.6a5 [validação] Caso comparativo com o DXF do SapataCalc nas tolerâncias aceitas (D-149)
 - [ ] P.7 Pranchas de armação com os detalhes editados (G11A, G.6)

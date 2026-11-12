@@ -349,7 +349,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] K.9b2 Carga nos apoios (D-114): reações do lance biapoiado às vigas ou lajes do pé e do topo, no pórtico e na grelha, com aviso; importação do LANCE do LDF
   - [x] K.9b3 Tela: ferramenta Escada na planta (dois cliques), desenho em planta (degraus, seta de subida), propriedades no painel e captura
 - [x] K.9b4 (pedido de 12/11/2026 09h37, D-116) Degraus acabados: espelho e piso do degrau acabado, camadas sobre os degraus, no piso de partida e no de chegada; primeiro e último espelho de concreto ajustados pelas camadas; painel, planta, 3D e somatório revistos (oráculo à mão); captura
-- [ ] K.9b5 (pedido de 12/11/2026 09h38, D-116) Tipo da escada: lisa, plissada, espinha de peixe e em balanço, com desenho esquemático no painel; 3D e peso próprio de cada tipo (oráculo à mão); cargas nos apoios: lisa e plissada nas pontas, espinha de peixe pelas pontas da longarina, em balanço como carga linear e torção na viga lateral (resposta de 12/11/2026 09h41), com aviso; captura
+- [x] K.9b5 (pedido de 12/11/2026 09h38, D-116) Tipo da escada: lisa, plissada, espinha de peixe e em balanço, com explicação de cada tipo no painel (o desenho esquemático passou para o K.9b6); 3D e peso próprio de cada tipo (oráculo à mão); cargas nos apoios: lisa e plissada nas pontas, espinha de peixe pelas pontas da longarina, em balanço como carga linear e torção na viga lateral (resposta de 12/11/2026 09h41), com aviso; captura
+- [ ] K.9b6 (resto do pedido de 12/11/2026 09h38) Desenho esquemático de cada tipo de escada no painel (corte da lisa, plissada, espinha de peixe e balanço), e campos da viga só ativos na espinha e no balanço; captura
 - [ ] K.9d (pedido de 12/11/2026 09h26; depois do G04 e do "fora do plano" do K.3d) Escadas especiais por MEF: lance em balanço com viga central, escada em L/U com patamar e helicoidal, modeladas em cascas (degraus como sólidos ou nervuras), com deslocamentos e esforços de casca (N11, M11...) na vista analítica: escala por faixas, valor no cursor, eixos locais, deformada com ampliação e marcadores com rótulo (a apresentação junta-se ao K.5b). Nenhum resultado na tela antes do oráculo independente (escada helicoidal com solução analítica de livro, balanço e L conferidos à mão). Referência visual (imagens de terceiros, fora do repositório) em `estructo/privado/REF-ESCADAS` da pasta do projeto
 - [ ] K.8 [validação] Aceite parcial do G05 (gerador e ações; vento fica para depois do G04). Exceção à regra de gate completo, a decidir pelo Eng. Rodrigo (G00-ACEITE seção 4)
 
@@ -622,9 +623,10 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
   pilares do TQS V22 (prints das telas, a pedir quando o U.10 chegar)
 - [x] U.2 Núcleo da seção em `estructo/concreto/secao/`: polígonos com furos, barras, concreto C20–C90 (8.2.10.1, com
   ηc da 2023) nos diagramas de ELU e de 2ª ordem (D-223), aço bilinear; integração analítica por Green com tangente e
-  fibras de conferência; 27 testes com oráculos fechados (bloco 17/21 e 99/238, quad do scipy para n fracionário)
-- [ ] U.3 Equilíbrio e ELU da seção: plano de deformação para (N, Mx, My), domínios, superfície de interação, curvas
+  fibras de conferência; 30 testes com oráculos fechados (bloco 17/21 e 99/238, quad do scipy para n fracionário)
+- [x] U.3 Equilíbrio e ELU da seção: plano de deformação para (N, Mx, My), domínios, superfície de interação, curvas
   Mx-My e N-M, aproveitamento (D-224); oráculos fechados; Kimura e FundaCalc só como comparação
+  (`elu.py`, `equilibrio.py`; 22 testes; comparação com Kimura e FundaCalc e desempenho ficam para o U.12)
 - [ ] U.4 N-M-1/r em qualquer direção, EIsec e κ pela 15.3.1; oráculo fechado (trecho elástico e pontos de domínio à mão)
 - [ ] U.5 Lance isolado: le, λ, αb, λ1, M1d,mín e envoltória mínima, λ ≤ 200 (Emenda 1); norma aplicada à mão no teste
 - [ ] U.6a Curvatura aproximada (norma aplicada à mão no teste)

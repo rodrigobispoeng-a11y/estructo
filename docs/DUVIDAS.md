@@ -203,6 +203,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - Data: 12/11/2026. Item: U.3 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Raio no plano Mx-My com N constante (uso corrente); os raios a partir da origem e do ponto de 1ª ordem mostrados como informação.
+- U.3: as três definições estão em `estructo/concreto/secao/elu.py` (`aproveitamento_n_constante`, padrão de
+  projeto, e `aproveitamento_radial` com origem ou ponto de 1ª ordem). Momentos em relação à origem das coordenadas
+  da seção (o eixo do pilar); num N em que nem M = 0 resiste (seção assimétrica, numa faixa que pode ser larga,
+  inclusive com tração moderada) o aproveitamento com N constante é infinito, e a tela deve avisar; o radial não
+  tem essa limitação (pertinência medida a partir do centro da curva Mx-My).
+- Hipótese conservadora do U.3: com armadura assimétrica, N(t) no pivô C tem pico antes da compressão uniforme
+  (cerca de 1 % acima no caso conferido); o N máximo adotado é o da compressão uniforme εc2. Perto do N máximo o
+  efeito no aproveitamento radial pode passar de 10 % (conservador; caso da revisão: 0,628 contra 0,566).
 - Estado: Aberta.
 
 ## D-223 — Diagrama tensão-deformação e γf3 na 2ª ordem (aberta, 12/11/2026, U.4, U.7)
@@ -2215,8 +2223,22 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   - as camadas não viram carga sozinhas: o revestimento continua como carga lançada da escada (sem γ inventado).
 - Resposta do Eng. Rodrigo em 12/11/2026 09h41 (cartão de decisão): na escada em balanço, até o K.3d a viga lateral
   recebe a carga linear dos degraus e o momento torçor distribuído (carga × braço até o centro do balanço), com aviso.
+- Hipóteses adotadas (K.9b5, tipo da escada):
+  - Lisa: volume = (h/cos α + e/2)·L·b, como na D-115. Plissada: placa dobrada de espessura h constante, volume =
+    h·(e + p)/p·L·b (comprimento da dobra por piso em projeção = e + p).
+  - Espinha de peixe e balanço: placa dos degraus de espessura h sobre a viga, volume = h·L·b + b_v·h_v·L/cos α (viga
+    inclinada de b_v × h_v, h_v perpendicular à rampa); a placa não desconta o cruzamento com a viga (a favor da carga).
+  - Espinha de peixe: viga no eixo da escada. Balanço: viga encostada do lado escolhido, fora da largura dos degraus
+    (a largura informada é a do balanço). Os apoios das pontas recebem a carga só na faixa da viga.
+  - Balanço: além da carga linear, momento torçor Q/2 · t em cada ponta (Q = carga do lance, t = distância do centro
+    da largura ao eixo da viga), aplicado como momento concentrado na barra de apoio mais carregada, com o aviso
+    K9-ESCADA-TORCAO. É a leitura conservadora da resposta de 09h41 até o K.3d trazer a escada no modelo.
+  - 3D: os degraus da plissada são dobras (placa e espelho); a viga da espinha e do balanço é desenhada em degraus
+    seguindo a rampa, só para a vista; o somatório usa as fórmulas acima, não os prismas.
 - Pergunta aberta: limites de conforto do degrau (2e + p e faixas de espelho e piso) e a edição da norma de referência;
   até a resposta, nenhum aviso de conforto é emitido (não inventar).
+- Pergunta aberta: na espinha de peixe e no balanço os degraus contam só como placa de espessura h; se o degrau for
+  maciço, o peso próprio fica menor que o real (contra a segurança). Confirmar a forma usual no escritório.
 - Pergunta aberta: espessura mínima da plissada e se a longarina da espinha de peixe entra como viga no pórtico.
 
 ## D-115 — Escada (lance): geometria e peso próprio (hipóteses adotadas, 12/11/2026, K.9b1)

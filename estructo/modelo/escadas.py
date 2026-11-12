@@ -76,8 +76,40 @@ def area_projetada(e) -> float:
     return comprimento(e) * float(e.largura)
 
 
+def tipo(e) -> str:
+    return getattr(e, "tipo", "Lisa") or "Lisa"
+
+
+def volume_da_viga(e) -> float:
+    """m³ (K.9b5): viga inclinada da espinha de peixe e do balanço, b × h (h na perpendicular à rampa) × L / cos α."""
+    if tipo(e) not in ("Espinha de peixe", "Balanço"):
+        return 0.0
+    return float(e.viga_b) * float(e.viga_h) * comprimento(e) * um_sobre_cos(e)
+
+
 def volume(e) -> float:
+    """m³ por tipo (K.9b5, D-116; as pontas ficam fora, como na D-115):
+    - lisa: (h / cos α + e / 2) × L × b (D-115);
+    - plissada: dobra de espessura h seguindo espelho e piso: h × (e + p) por degrau, h × (e + p) / p × L × b em
+      projeção (os cantos convexo e côncavo de cada degrau se compensam);
+    - espinha de peixe e balanço: placas dos degraus h × L × b mais a viga inclinada (`volume_da_viga`)."""
+    t = tipo(e)
+    if t == "Plissada":
+        return float(e.espessura) * (float(e.espelho) + float(e.piso)) / float(e.piso) * area_projetada(e)
+    if t in ("Espinha de peixe", "Balanço"):
+        return float(e.espessura) * area_projetada(e) + volume_da_viga(e)
     return espessura_media(e) * area_projetada(e)
+
+
+def faixa_da_viga(e) -> tuple[float, float] | None:
+    """K.9b5: posição transversal da viga (m, de −largura/2 a +largura/2 à esquerda da subida): (início, fim). Espinha:
+    centrada; balanço: por fora do lado escolhido (os degraus em balanço a partir da face dela)."""
+    t, meia = tipo(e), float(e.largura) / 2
+    if t == "Espinha de peixe":
+        return -float(e.viga_b) / 2, float(e.viga_b) / 2
+    if t == "Balanço":
+        return (meia, meia + float(e.viga_b)) if e.lado_viga == "Esquerdo" else (-meia - float(e.viga_b), -meia)
+    return None
 
 
 def contorno(e) -> list[tuple[float, float]]:
@@ -154,6 +186,14 @@ def linhas_da_planta(e, tamanho_seta: float | None = None) -> list[tuple[tuple[f
             cx, cy = x0 + ux * passo * k, y0 + uy * passo * k
             saida.append(((cx - nx, cy - ny), (cx + nx, cy + ny)))
     saida.append(((x0, y0), (x1, y1)))
+    faixa = faixa_da_viga(e)                         # K.9b5: as faces da viga da espinha de peixe e do balanço
+    if faixa is not None:
+        for t in faixa:
+            ox, oy = -uy * t, ux * t
+            saida.append(((x0 + ox, y0 + oy), (x1 + ox, y1 + oy)))
+        if tipo(e) == "Balanço":                     # a viga fica por fora do lance: fecha as pontas dela
+            for px, py in ((x0, y0), (x1, y1)):
+                saida.append(((px - uy * faixa[0], py + ux * faixa[0]), (px - uy * faixa[1], py + ux * faixa[1])))
     perna = tamanho_seta if tamanho_seta is not None else min(e.largura / 4, comp / 4)
     for s in (1, -1):
         c, si = math.cos(math.radians(30)), math.sin(math.radians(30)) * s

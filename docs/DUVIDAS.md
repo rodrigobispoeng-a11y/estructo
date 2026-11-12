@@ -1059,6 +1059,16 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   segundo ponto, o começo do traço sob o texto; a chamada sai da borda do círculo até ele, e o traço vai para o lado
   em que o texto foi. Largar o texto sobre o símbolo tira a chamada.
 
+## D-82 — Juntas de dilatação: um edifício por corpo (DECIDIDA, 11/11/2026 22h12, K.2e2)
+
+- Decisão do Eng. Rodrigo no cartão: cada corpo separado por junta é lançado como um edifício do projeto. Não há
+  objeto de junta nem atribuição de elemento a corpo; cada edifício gera o seu pórtico e as suas grelhas, sem nó comum.
+- Os campos `Edificio.corpos` e `Edificio.juntas` continuam no arquivo (compatibilidade); com mais de um corpo ou com
+  junta, os geradores dão o aviso K2-CORPOS/K3-CORPOS apontando para esta regra. A tabela de corpos e juntas sai da
+  aba Modelo dos Dados do edifício, salvo nos arquivos que já a usavam.
+- Pendente para o G05/G08: somatórios, vento e estabilidade por corpo passam a ser por edifício; a abertura da junta
+  (distância entre os edifícios) fica para a verificação de interferência quando houver.
+
 ## D-81 — Pilar circular (hipóteses adotadas, 11/11/2026 22h20, K.2e1)
 
 - O diâmetro é o b do lance; o h fica guardado e não vale (o painel mostra "Dimensão b (Ø no circular)"). O centro é o

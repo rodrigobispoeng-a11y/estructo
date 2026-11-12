@@ -352,13 +352,13 @@ mecanismo (6.6).
 | Precisa | Existe (G01) | Falta, e onde entra |
 |---|---|---|
 | Posição, seção, inserção e ângulo do pilar retangular por lance | `Pilar` e `LancePilar` (H.1) | — |
-| Seção do pilar em L, U, circular, poligonal ou perfil | Só `Pilar.forma`; `LancePilar` tem só `b` e `h` | **Campo novo**: contorno (ou dimensões das abas) por lance, para A, I, Iyz, J e centroide. Até lá o gerador recusa essas formas com erro |
+| Seção do pilar em L, U, poligonal ou perfil (o circular entrou no K.2e1, D-81) | Só `Pilar.forma`; `LancePilar` tem só `b` e `h` | **Campo novo**: contorno (ou dimensões das abas) por lance, para A, I, Iyz, J e centroide. Até lá o gerador recusa essas formas com erro |
 | Eixo e apoios da viga, DFS, alinhamento, excentricidade | `Viga.pontos`, `apoios`, `dfs`, `alinhamento`, `excentricidade` | — |
 | Contorno, furos, espessura e rebaixo da laje; aberturas | `Laje`, `Abertura` (H.1) | Contorno da laje no pavimento-tipo com exceção: já resolvido por ocorrência (H.3) |
 | Vínculo e molas da base | `Pilar.vinculo`, `mola_rotacao`, `mola_translacao` | Critério de edifício P18 |
 | Divisores e redutores | `Viga.divisor_torcao`, `divisor_flexao`; critérios `inercia_*` | P6/P9/G1–G3 como critérios de edifício (G05) |
 | Ligação viga–pilar | `Viga.engaste_inicio/fim`, `apoia_pilar_pelas_faces` | P1–P4, P12, T1, T2 como critérios (G05) |
-| Juntas e corpos | `Edificio.juntas` | Atribuição de cada elemento a um corpo (G05) |
+| Juntas e corpos | Um edifício por corpo (D-82, 11/11/2026) | — (cada edifício gera o seu modelo) |
 | Revisão e hash de origem | `revisoes.congelar` (H.4) | — |
 | Materiais (E, G, ν) por fck | fck por elemento, planta e edifício | Regra do módulo de elasticidade pela NBR 6118, item 8.2.8, com teste (G04) |
 | Malha da grelha | critério `grelha_espacamento_macica` | Origem e ângulo (G5) |

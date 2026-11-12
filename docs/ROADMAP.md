@@ -284,7 +284,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] K.2e1 Pilar circular (pedido de 11/11/2026 22h07, "continue no K.2e"): diâmetro = b do lance; contorno em
   planta por polígono de 48 lados com a área do círculo (D-81); seção analítica exata (A, I = π·d⁴/64, J = π·d⁴/32);
   título "Ø40"; painel com a Forma Circular saindo do poligonal
-- [ ] K.2e2 Corpos separados pelas juntas (falta a atribuição de cada elemento a um corpo, MODELO-ANALITICO 11)
+- [x] K.2e2 Corpos separados pelas juntas: decisão do Eng. Rodrigo (11/11/2026 22h12) "um edifício por corpo"; cada
+  edifício gera o seu pórtico e as suas grelhas; corpos e juntas dentro do edifício só avisam; a tabela sai dos Dados
+  do edifício (fica nos arquivos que já a usavam) (D-82)
 - [ ] K.2e3 Pilar Em L, Em U e Perfil sem polígono (faltam as dimensões das abas no lance) e poligonal com lado
   inclinado (integração numérica, G04; hoje erro K2-SECAO)
 - [ ] K.2e4 Mecanismo por rótulas (seção 10, com o solver, G04)

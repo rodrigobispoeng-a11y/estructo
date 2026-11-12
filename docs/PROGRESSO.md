@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — K.2e2, um edifício por corpo
+
+- Decisão do Eng. Rodrigo (22h12): juntas de dilatação = um edifício por corpo (D-82). Os geradores já geram por
+  edifício; o aviso K2-CORPOS/K3-CORPOS passa a dizer a regra quando o edifício tem corpos ou juntas.
+- Dados do edifício: a tabela de corpos e juntas só aparece nos arquivos que já a usavam; nota na aba Modelo.
+- K.2e1 (revisor, rodada 1): a grelha aceita o pilar circular (não dava mais K3-SECAO falso), o ponto fixo e a tabela
+  de elementos usam o diâmetro; teste da inserção no canto com oráculo à mão.
+- Testes: `tests/test_corpos_por_edificio.py` e os novos de `tests/test_pilar_circular.py`.
+
 ## 11/11/2026 — K.2e1, pilar circular
 
 - O K.2e foi dividido: K.2e1 pilar circular (este), K.2e2 corpos pelas juntas, K.2e3 pilar Em L, Em U e Perfil (e o

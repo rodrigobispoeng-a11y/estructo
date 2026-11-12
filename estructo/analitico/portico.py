@@ -16,7 +16,7 @@ K.3; as cargas, o K.4). Regras aplicadas, cada uma da especificação aprovada e
 - K.2c: pilar poligonal (contorno do lance, propriedades nos eixos locais, J aproximado); canto em L de vigas
   desenhado face a face, sem pilar, ligado por elo rígido.
 - K.2d (D-61): canto em L oblíquo (tolerância b/(2·sen α)) e diafragma por nó mestre e escravos (critério, Q3 (a)).
-Pendentes (K.2e): corpos e juntas (aviso no snapshot), pilar Em L/Em U/Perfil sem polígono e polígono com
+Corpos: um edifício por corpo (D-82, K.2e2). Pendentes (K.2e): pilar Em L/Em U/Perfil sem polígono e polígono com
 lado inclinado (erro K2-SECAO), mecanismo por rótulas (com o solver).
 """
 from __future__ import annotations
@@ -745,8 +745,10 @@ class _Gerador:
         self.aviso("K2-PARAMETRO", "molas padrão da base (P18) com unidade a conferir no CT-C5 (D-18); diafragma (P16) "
                    "lido como multiplicador da inércia lateral das vigas com laje ao lado (a conferir, D-18); vão da "
                    "mesa colaborante (P11) aproximado pela barra (D-53)")
-        if getattr(self.ed, "juntas", None):
-            self.aviso("K2-CORPOS", "juntas de dilatação ainda não separam corpos no pórtico (um corpo só)")
+        if getattr(self.ed, "juntas", None) or len(getattr(self.ed, "corpos", ()) or ()) > 1:
+            # D-82 (Eng. Rodrigo, 11/11/2026 22h12): cada corpo é um edifício do projeto, com o seu pórtico
+            self.aviso("K2-CORPOS", "corpos e juntas dentro do edifício não separam o pórtico: lance cada corpo como "
+                       "um edifício do projeto (D-82)")
         hash_origem = revisoes.calcular_hash(self.projeto, self.ed)
         nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], ct.TODOS_GL, CORPO, d["planta_id"], d["ocorrencia"],
                                            tuple(sorted(d["origem"], key=_chave_origem)))

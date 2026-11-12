@@ -435,8 +435,6 @@ class JanelaPrincipal(QMainWindow):
         self.inspector.barra.aplicar.connect(self._devolver_propriedades)     # 18h43: o OK devolve à lateral
         self.inspector.barra.cancelar.connect(self._devolver_propriedades)
         self.inspector.acaoCampo.connect(self._acao_campo)
-        self.grupo_desfazer.indexChanged.connect(self._apos_alteracao)
-        self.grupo_desfazer.cleanChanged.connect(self._ao_mudar_limpo)
         self.pilha_configuracoes.indexChanged.connect(self._apos_alteracao)
         self.pilha_configuracoes.indexChanged.connect(lambda *_: self._referencial_nas_plantas())   # J.19c
         self.pilha_configuracoes.indexChanged.connect(self._recarregar_3d)
@@ -2208,6 +2206,10 @@ class JanelaPrincipal(QMainWindow):
         if pilha is None:
             # sem undoLimit: a pilha descartaria comandos que o Historico guarda e os dois sairiam de sincronia
             pilha = QUndoStack(self)
+            # cada pilha avisa as próprias mudanças; o grupo não, porque trocar a pilha ativa (trocar de pavimento)
+            # emitiria indexChanged e refaria tabelas e ocorrências sem nada ter mudado no modelo
+            pilha.indexChanged.connect(self._apos_alteracao)
+            pilha.cleanChanged.connect(self._ao_mudar_limpo)
             self._pilhas_modelo[chave] = pilha
             self.grupo_desfazer.addStack(pilha)
         if self.grupo_desfazer.activeStack() is not pilha:

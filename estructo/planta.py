@@ -919,7 +919,8 @@ def referencias_de_snap(figuras: Iterable[Figura]) -> snaps.Referencias:
         for anel in f.contornos + f.furos + ((f.contorno_abaixo,) if f.contorno_abaixo else ()):
             pontos += anel
             segmentos += list(zip(anel, anel[1:] + anel[:1]))
-        poligonos += [anel for anel in f.contornos if len(anel) >= 3]     # J.19: Centro geométrico
+        if f.tipo != "Viga":        # J.19: Centro geométrico (o da viga cai fora dela e tiraria a ponta do eixo)
+            poligonos += [anel for anel in f.contornos if len(anel) >= 3]
         if f.tipo == "Pilar":
             insercoes += f.eixo                   # J.19: o ponto de inserção do pilar é a captura Inserção
             continue

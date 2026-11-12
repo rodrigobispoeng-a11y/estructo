@@ -87,3 +87,19 @@ def test_marcadores_de_cada_modo():
     # cada modo tem o símbolo próprio (No eixo e Mais próximo dividem a ampulheta, como nos CADs)
     distintos = {repr([(c.elementAt(k).x, c.elementAt(k).y) for k in range(c.elementCount())]) for c in formas.values()}
     assert len(distintos) == len(formas) - 1
+
+
+def test_centro_geometrico_de_fabrica_nao_tira_a_ponta_do_eixo_da_viga(qtbot):
+    """Revisor J.19, 2ª rodada: viga em U do Tipo com eixo (4,5; 10,5)–(4,5; 12)–(9,5; 12)–(9,5; 10,5); o centroide do
+    contorno dela fica a ~24 cm do eixo, dentro da laje. Com as capturas de fábrica e o cursor sobre o eixo em (7; 12),
+    a captura tem de ser o próprio eixo (No eixo em (7; 12)), em qualquer zoom."""
+    from PySide6.QtCore import QPointF
+    from tests.test_cortes_edicao import _janela, _pixel
+    janela, planta, ed, tipo = _janela(qtbot)
+    assert "Centro geométrico" in planta.snaps_ativos()
+    planta.enquadrar()
+    for alvo in (35.0, 60.0):                                   # px/m: raio de 0,29 m e de 0,17 m
+        planta.zoom_em(_pixel(planta, 7.0, 12.0), alvo / planta._escala)
+        planta.mover_cursor(QPointF(_pixel(planta, 7.0, 12.0)))
+        s = planta.ultimo_snap
+        assert s is not None and s.tipo == "No eixo" and s.ponto == pytest.approx((7.0, 12.0), abs=1e-6)

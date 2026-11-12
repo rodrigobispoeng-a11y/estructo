@@ -1066,7 +1066,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Interseção aparente (no AutoCAD, para objetos em planos diferentes do 3D): na planta 2D, o cruzamento das retas
   prolongadas de duas linhas que não se cruzam de verdade.
 - Nó: os pontos de definição das cotas e as marcas de nível. Inserção: o ponto do pilar e o ponto dos textos, notas,
-  títulos e símbolos. Centro geométrico: contornos de pilar, viga, laje, abertura, hachura, retângulo e polígono; com
+  títulos e símbolos. Centro geométrico: contornos de pilar, laje, abertura, hachura, retângulo e polígono (a viga não: o centroide
+  da viga dobrada cai fora dela, perto do eixo, e tiraria do eixo a ponta da viga lançada); com
   o cursor perto do centroide em todos, e com o cursor sobre o contorno só nas formas desenhadas e hachuras (nos
   elementos estruturais isso roubaria o lançamento perto das bordas). Centro e Centro geométrico pela curva ou pelo
   contorno ficam depois da Tangente e do Mais próximo, e não acodem com o Ortogonal guiando.

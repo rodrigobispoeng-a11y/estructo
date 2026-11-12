@@ -3,8 +3,7 @@
 Desenha as primitivas dos níveis visíveis (o nível travado aparece esmaecido e não se seleciona), seleciona pelo
 clique e pela caixa do núcleo, dá snaps nas pontas, nos meios, nos lados e nos círculos e arcos, mostra os grips de
 vértice do objeto selecionado sozinho e executa os comandos da P.1d1 pelo histórico do documento (desfazer e refazer
-voltam o desenho). As anotações aparecem como prévia simples (texto e contorno) até a P.1e trazer o desenho completo
-delas para o núcleo.
+voltam o desenho). As anotações usam o desenho do núcleo (`AnotacoesNucleo`, P.1e1), o mesmo da planta.
 
 Toda mudança passa por um comando (PLANEJAMENTO 10.1): a vista nunca mexe no documento direto.
 """
@@ -20,6 +19,7 @@ from estructo.desenho import comandos_documento as cd
 from estructo.desenho import documento as dd
 from estructo.geometria import snaps as sn
 from estructo_ui.desenho2d import grips as gr
+from estructo_ui.desenho2d import selecao as sel
 from estructo_ui.desenho2d.selecao import ARRASTO_MINIMO_PX
 from estructo_ui.desenho2d.vista import CanvasDesenho2D, VistaDesenho2D
 
@@ -49,26 +49,6 @@ def caminho_da_primitiva(p, caminho: QPainterPath | None = None) -> QPainterPath
         caminho.moveTo(cx + p.raio * math.cos(p.inicio), cy + p.raio * math.sin(p.inicio))
         caminho.arcTo(QRectF(cx - p.raio, cy - p.raio, 2 * p.raio, 2 * p.raio),
                       -math.degrees(p.inicio), -math.degrees(p.varredura))
-    return caminho
-
-
-def _caminho_da_anotacao(a) -> QPainterPath:
-    """Prévia simples da anotação (P.1e traz o desenho completo): o contorno pelos pontos; ponto único, uma cruz de
-    1 cm do modelo no ponto de inserção."""
-    caminho = QPainterPath()
-    pts = list(a.pontos or ())
-    if len(pts) == 1:
-        x, y = pts[0]
-        caminho.moveTo(x - 0.01, y)
-        caminho.lineTo(x + 0.01, y)
-        caminho.moveTo(x, y - 0.01)
-        caminho.lineTo(x, y + 0.01)
-    elif pts:
-        caminho.moveTo(*pts[0])
-        for q in pts[1:]:
-            caminho.lineTo(*q)
-        if a.tipo == "Hachura":
-            caminho.closeSubpath()
     return caminho
 
 
@@ -122,6 +102,7 @@ class _CanvasDocumento(CanvasDesenho2D):
 class VistaDocumento(VistaDesenho2D):
     """Vista de um `DocumentoDesenho` com o histórico dele."""
 
+    mostrar_cadeado = False              # sem cota paramétrica no documento solto (D-135)
     documentoMudou = Signal()            # um comando, desfazer ou refazer mudou o documento
     selecaoMudou = Signal(list)
     comandoRecusado = Signal(str)
@@ -166,20 +147,22 @@ class VistaDocumento(VistaDesenho2D):
         antes = list(self.selecionados)
         self.selecionados = [k for k in self.selecionados if k in livres]   # apagado, desfeito ou travado sai
         for k, o in enumerate(self.doc.visiveis()):
-            caminho = (caminho_da_primitiva(o.primitiva) if o.primitiva is not None
-                       else _caminho_da_anotacao(o.anotacao))
-            item = QGraphicsPathItem(caminho)
             selecionado = o.id in self.selecionados
             cor = COR_SELECAO if selecionado else (COR_TRAVADO if o.nivel in travados else
                                                    COR_TRACO[self.fundo_escuro])
             caneta = QPen(QColor(cor), 2.0 if selecionado else 1.0)
             caneta.setCosmetic(True)
+            if o.primitiva is not None:
+                item = QGraphicsPathItem(caminho_da_primitiva(o.primitiva))
+                self.cena.addItem(item)
+            else:                                # P.1e1: o mesmo desenho das anotações da planta (núcleo)
+                _dono, partes = self.desenhar_anotacao(o.anotacao, QColor(cor))
+                item = partes[0]                 # a raiz; textos e símbolos são filhos dela
             item.setPen(caneta)
             item.setZValue((Z_SELECAO if selecionado else Z_OBJETO) + k * 1e-6)   # a ordem do documento
             item.setData(1, DADO_OBJETO)
             if o.id in livres:
                 item.setData(0, o.id)            # só o editável escolhe na seleção
-            self.cena.addItem(item)
             self.itens[o.id] = item
         self._mostrar_grips_vertice()
         self.referencias = self._referencias_com_linhas()
@@ -190,7 +173,12 @@ class VistaDocumento(VistaDesenho2D):
     # --- seleção --------------------------------------------------------------------------------------------------
     @staticmethod
     def _ident(item) -> str:
-        return item.data(0) or ""
+        """O ID do objeto do item; o texto ou o símbolo de uma anotação leva ao da raiz dela."""
+        while item is not None:
+            if item.data(0):
+                return item.data(0)
+            item = sel.pai_do_item(item)
+        return ""
 
     def selecionar(self, ids, somar: bool = False) -> None:
         """Troca a seleção; com `somar` (Shift), o objeto já selecionado sai e o novo entra (alterna)."""

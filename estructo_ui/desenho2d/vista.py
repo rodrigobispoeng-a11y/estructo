@@ -23,6 +23,7 @@ from PySide6.QtWidgets import QGraphicsItem, QGraphicsView, QWidget
 
 from estructo import planta as pl
 from estructo.modelo.elementos import FONTE_PADRAO
+from estructo_ui.desenho2d.anotacoes import AnotacoesNucleo
 from estructo_ui.desenho2d.captura import CapturaNucleo
 from estructo_ui.desenho2d.grips import GripsNucleo
 from estructo_ui.desenho2d.selecao import SelecaoNucleo
@@ -99,10 +100,10 @@ class CanvasDesenho2D(QGraphicsView):
         self.dona.desenhar_grade(painter, retangulo)
 
 
-class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucleo, QWidget):
+class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucleo, AnotacoesNucleo, QWidget):
     """Zoom, arrasto, Enquadrar, escala 1:N, fator das anotações, grade, seleção (`SelecaoNucleo`), capturas
-    (`CapturaNucleo`), grips (`GripsNucleo`) e linhas temporárias (`TemporariasNucleo`). Sem documento: a aplicação
-    desenha."""
+    (`CapturaNucleo`), grips (`GripsNucleo`), linhas temporárias (`TemporariasNucleo`) e anotações
+    (`AnotacoesNucleo`). Sem documento: a aplicação desenha."""
     _escala = ESCALA_INICIAL                   # px por metro
     escala_vista = pl.ESCALA_VISTA_PADRAO      # N de 1:N (hipótese D-32)
     grade_ligada = True

@@ -633,7 +633,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
 - [x] U.3 Equilíbrio e ELU da seção: plano de deformação para (N, Mx, My), domínios, superfície de interação, curvas
   Mx-My e N-M, aproveitamento (D-224); oráculos fechados; Kimura e FundaCalc só como comparação
   (`elu.py`, `equilibrio.py`; 22 testes; comparação com Kimura e FundaCalc e desempenho ficam para o U.12)
-- [ ] U.4 N-M-1/r em qualquer direção, EIsec e κ pela 15.3.1; oráculo fechado (trecho elástico e pontos de domínio à mão)
+- [x] U.4 N-M-1/r em qualquer direção, EIsec e κ pela 15.3.1; oráculo fechado (trecho elástico e pontos de domínio à mão)
+  (`momento_curvatura.py`; 9 testes; pico da curva de 2ª ordem pela hipótese da D-223)
 - [ ] U.5 Lance isolado: le, λ, αb, λ1, M1d,mín e envoltória mínima, λ ≤ 200 (Emenda 1); norma aplicada à mão no teste
 - [ ] U.6a Curvatura aproximada (norma aplicada à mão no teste)
 - [ ] U.6b κ aproximado iterativo e direto (norma aplicada à mão; direto = iterativo convergido)
@@ -643,7 +644,11 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
   arco e carga-limite, convergência por refinamento; Euler, viga-coluna elástica e ensaios publicados (D-221, D-223, D-229)
 - [ ] U.8 Quadro comparativo dos métodos e convergência, tolerâncias aprovadas antes (D-230)
 - [ ] U.9 Contrato `EsforcoPilar` e `PilarEntrada` (D-234): digitado, importado do TQS (G04T), do Estructo (G04/G06/G09);
-  efeitos já cobertos; seções de verificação (D-226); saída para blocos e sapatas (Fase Q)
+  efeitos já cobertos; seções de verificação (D-226); saída para blocos e sapatas (Fase Q): `ArranquePilar` com a
+  armadura dimensionada da base, os esforços por combinação, o plano de deformação e a força em cada barra (D-204,
+  Rodrigo 12/11: os arranques vêm do dimensionamento do pilar). Combinado com blocos (Q.5d3): id igual ao do
+  `PilarNoBloco`, barras no sistema global, força por barra por combinação de ELU com o mesmo nome da combinação
+  (tração negativa), cota da base do pilar; lb,nec fica com os blocos (9.4) até a Fase U calcular ancoragem
 - [ ] U.10 Dimensionamento: catálogo de arranjos, busca do arranjo de menor peso, seleção no lance (D-228), taxas,
   18.4, cortante e torção, dimensões mínimas e γn, "Por quê?"
 - [ ] U.11a Pilar-parede: lâminas automáticas e editáveis (`LaminaPilar`), dispensa da 15.9.2

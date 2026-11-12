@@ -152,6 +152,8 @@ def test_grelha_bloqueada_propaga():
     proj, ed, cob, laje = _caso(plastifica=False, vigas=())
     cob.lajes.clear()
     cob.vigas.append(el.Viga("VD", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 2.5)]))
+    for lc in ed.pilares[0].lances:         # 20 × 40: a 32° a corda sai pelo lado vizinho, fora da regra medida
+        lc.b, lc.h = 0.20, 0.40
     g = cargas.carregar_grelha(proj, ed, _gerar(proj, ed, cob), cob.id)
     p = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
     with pytest.raises(ss.Bloqueado):

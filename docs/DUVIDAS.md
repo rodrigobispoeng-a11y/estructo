@@ -596,8 +596,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   da viga 4·E·I·Σ(1/Lᵢ)/REDMOL (I do pilar inteiro; com REDMOL = 4 igual a E·I·Σ); Z = E·A/L do lance de baixo;
   Σ(1/Lᵢ) com o lance de baixo e o de cima. Com o G11 desligado, o nó da laje no centroide tem os giros do pilar inteiro
   (4·E·I·Σ/4, em X e Y) e Z preso. Abertos, para o CT-D1: se o divisor do giro em torno da viga é o REDMOL ou um 4 fixo;
-  se LEPMOL·bw se limita à largura do pilar; a viga inclinada (no Mod-Padrão, as de 5° e 175° saem 1 a 1,5 % acima da
-  fórmula): sem regra, o solver bloqueia essa mola (aviso K3-G7-INCLINADA). Ainda sem fórmula: G11 ligado e P1.
+  se LEPMOL·bw se limita à largura do pilar. Viga inclinada (S.3c-2, hipótese medida): no Mod-Padrão as de 5° e 175°
+  têm o giro em torno da viga dividido por cos⁴ φ e a flexão por cos³ φ, com Z igual (φ entre a viga e o lado do pilar);
+  leitura adotada: dimensões do pilar / cos φ (as cordas pelo centroide). Vale só para pilar retangular e enquanto as
+  cordas saem pelos lados opostos (a·tan φ ≤ lado através, nos dois sentidos); fora disso (ângulo grande, outro
+  formato) segue sem regra e o solver bloqueia (K3-G7-INCLINADA). Medido só a 5°: o CT-D1 deve ter uma viga a 30°.
+  O G11 ligado tem fórmula medida desde o S.3c-1 (D-186). Ainda sem fórmula: P1.
   Também sem fórmula (o solver bloqueia, com aviso): pilar com seção diferente acima da planta (K3-MOLA-SECAO-VARIA)
   e pilar sem simetria na direção da viga (K3-G7-ASSIMETRICO), porque o Mod-Padrão só tem retângulos de seção
   constante. No centroide com o G11 desligado, o divisor usado é o de rotação do G11 (4); o .GRE não distingue de um 4

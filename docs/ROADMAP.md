@@ -374,8 +374,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   em y ou z, ou modificadores diferentes, bloqueiam)
 - [x] S.2b2b-4 Molas G7 e do centroide com G11 desligado pela fórmula medida no Mod-Padrão (hipótese medida, D-183);
   mola acoplada no núcleo
-- [ ] S.2b2b Mola P1 (espera D-183 e o CT-D1), G7 e G11 em barra inclinada, elástico independente e base do
-  pórtico (espera D-185)
+- [ ] S.2b2b Mola P1 (espera D-183 e o CT-D1), G11 em barra inclinada, G7 inclinada fora da regra medida, elástico
+  independente e base do pórtico (espera D-185)
 - [x] S.2c CT-03 e CT-04 (pórticos, diafragma, liberações, apoio elástico) e PyNite (MIT) como segundo cálculo
 - [x] S.3a Carga concentrada na barra: `CargaConcentrada` no contrato (esquema 3) e forças nodais equivalentes no núcleo
   (funções de forma exatas), base da transferência
@@ -383,7 +383,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   concentradas nas vigas e nos pilares do pórtico, com balanço de força e momento (D-184)
 - [x] S.3c-1 Mola G11 ligado pela fórmula medida no Mod-Padrão (hipótese medida, D-186): Tipo e Reserv resolvem;
   reações do Reserv por pilar comparadas com o .Lst (pasta privada)
-- [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam a V5 curva da Cobertura, a
+- [x] S.3c-2 Mola G7 de viga inclinada em pilar retangular pela regra medida na V5 curva (D-183): Cobertura resolve
+- [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam a
   Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)

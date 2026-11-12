@@ -186,12 +186,14 @@ class _Gerador:
             return ct.MolaLigacao(texto, lepmol, redmol)
         soma = 1.0 / abaixo + (1.0 / acima if acima else 0.0)
         t = _direcao_em(eixo, s) or (1.0, 0.0)
+        n = (-t[1], t[0])
+        inclinada = _inclinacao_no_retangulo(poli, t)
+        if inclinada is not None:
+            return self._mola_g7_inclinada(pilar, poli, r, t, n, inclinada, soma, abaixo, texto, lepmol, redmol)
         if abs(t[0] * t[1]) > INCLINACAO_TOLERADA:
-            # no Mod-Padrão, as vigas a 5° e 175° têm molas 1 a 1,5 % acima da fórmula, sem regra achada (D-183)
             self.aviso("K3-G7-INCLINADA", f"{pilar.nome}: mola G7 de viga fora das direções X e Y sem regra "
                        "conferida (D-183); o solver bloqueia esta mola", pilar.id)
             return ct.MolaLigacao(texto, lepmol, redmol)
-        n = (-t[1], t[0])
         cx, cy = pg.centroide(poli)
         locais = [((x - cx) * t[0] + (y - cy) * t[1], (x - cx) * n[0] + (y - cy) * n[1]) for x, y in poli]
         pr = sec.propriedades_poligono(locais)
@@ -209,6 +211,29 @@ class _Gerador:
                 ("RX", "RY", (k_t - k_n) * c * s_), ("UZ", "UZ", k_z))
         coef = tuple((a, b, float(k)) for a, b, k in coef if abs(k) > 1e-15 or a == b)
         return ct.MolaLigacao(texto, lepmol, redmol, True, None, coef, self.material)
+
+    def _mola_g7_inclinada(self, pilar, poli, r, t, n, inclinada, soma, abaixo, texto, lepmol, redmol):
+        """S.3c-2 (D-183, hipótese medida na V5 curva da Cobertura do Mod-Padrão, vigas a 5° e 175° do lado maior de um
+        pilar 35 × 14): o TQS toma as dimensões do pilar divididas por cos φ (φ entre a viga e o lado do pilar mais
+        próximo da direção dela): d_t = a_ao_longo/cos φ, d_n = a_através/cos φ (as cordas pelo centroide enquanto a
+        reta sai pelos lados opostos). Giro em torno da viga 4·E·(d_t·d_n³/12)·Σ/REDMOL (∝ 1/cos⁴ φ no .GRE), flexão
+        4·E·(LEPMOL·bw)·d_t³/12·Σ/REDMOL (∝ 1/cos³ φ), Z = E·A/L sem mudança. Só pilar retangular e φ em que as cordas
+        saem pelos lados opostos (fora disso não há medida: aviso K3-G7-INCLINADA, o solver bloqueia)."""
+        cos_phi, a_t, a_n = inclinada
+        if a_t * math.tan(math.acos(cos_phi)) > a_n + 1e-12 or a_n * math.tan(math.acos(cos_phi)) > a_t + 1e-12:
+            self.aviso("K3-G7-INCLINADA", f"{pilar.nome}: viga muito inclinada em relação ao pilar para a regra medida "
+                       "(D-183); o solver bloqueia esta mola", pilar.id)
+            return ct.MolaLigacao(texto, lepmol, redmol)
+        d_t, d_n = a_t / cos_phi, a_n / cos_phi
+        k_t = 4.0 * (d_t * d_n ** 3 / 12.0) * soma / redmol
+        k_n = 4.0 * (lepmol * r.b) * d_t ** 3 / 12.0 * soma / redmol
+        k_z = a_t * a_n / abaixo
+        c, s_ = t
+        coef = (("RX", "RX", k_t * c * c + k_n * s_ * s_), ("RY", "RY", k_t * s_ * s_ + k_n * c * c),
+                ("RX", "RY", (k_t - k_n) * c * s_), ("UZ", "UZ", k_z))
+        coef = tuple((a, b, float(k)) for a, b, k in coef if abs(k) > 1e-15 or a == b)
+        return ct.MolaLigacao(texto + "; viga inclinada: dimensões do pilar / cos φ", lepmol, redmol, True, None, coef,
+                              self.material)
 
     def mola_g11_desligado(self, pilar, poli) -> ct.MolaLigacao:
         """S.2b2b-4 (D-183): com o G11 desligado, o nó da laje no centroide do pilar (D-94) tem no .GRE do Mod-Padrão
@@ -977,6 +1002,30 @@ def _mesmo_contorno(a, b) -> bool:
 
 def poli_do(pilares, pilar):
     return next(poli for p, poli, _c in pilares if p.id == pilar.id)
+
+
+def _inclinacao_no_retangulo(poli, t) -> tuple[float, float, float] | None:
+    """Pilar retangular (4 vértices, ângulos retos) com a viga fora dos lados dele (|sen φ·cos φ| > tolerância):
+    (cos φ, lado ao longo da viga, lado através), φ ângulo entre a viga e o lado mais próximo. None se o pilar não é
+    retângulo ou se a viga está alinhada com um lado."""
+    if len(poli) != 4:
+        return None
+    lados = [(poli[(i + 1) % 4][0] - poli[i][0], poli[(i + 1) % 4][1] - poli[i][1]) for i in range(4)]
+    comp = [math.hypot(*v) for v in lados]
+    if min(comp) <= pg.TOL:
+        return None
+    for i in range(4):
+        a, b = lados[i], lados[(i + 1) % 4]
+        if abs(a[0] * b[0] + a[1] * b[1]) > 1e-9 * comp[i] * comp[(i + 1) % 4]:
+            return None
+    u = (lados[0][0] / comp[0], lados[0][1] / comp[0])
+    cu = abs(u[0] * t[0] + u[1] * t[1])               # |cos| entre a viga e o lado 0
+    su = abs(u[0] * t[1] - u[1] * t[0])
+    if cu * su <= INCLINACAO_TOLERADA:
+        return None
+    if cu >= su:                                      # o lado 0 é o mais próximo da direção da viga
+        return cu, comp[0], comp[1]
+    return su, comp[1], comp[0]
 
 
 def _direcao_em(eixo, s) -> tuple[float, float]:

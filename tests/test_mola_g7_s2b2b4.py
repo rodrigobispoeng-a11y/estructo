@@ -116,11 +116,14 @@ def test_viga_inclinada_bloqueia():
     proj, ed, cob, _laje = _caso(plastifica=False, vigas=())
     cob.lajes.clear()
     cob.vigas.append(el.Viga("VD", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 2.5)]))
+    for lc in ed.pilares[0].lances:         # 20 × 40: a 32° a corda sai pelo lado vizinho, fora da regra medida
+        lc.b, lc.h = 0.20, 0.40
     s = _gerar(proj, ed, cob)
     assert any(d.codigo == "K3-G7-INCLINADA" for d in s.diagnosticos)
     g = cargas.carregar_grelha(proj, ed, s, cob.id)
     assert any(d.codigo == "S2-MOLA-REGRA" for d in ss.capacidades(g, "PP")[0])
-    assert all(not v.mola_regra.coeficientes for v in s.vinculos)
+    p1 = ed.pilares[0].id                  # no P3 (20 × 20) a corda sai pelos lados opostos: tem a regra (S.3c-2)
+    assert all(not v.mola_regra.coeficientes for v in s.vinculos if v.origem[0].elemento_id == p1)
 
 
 def test_nucleo_mola_acoplada():

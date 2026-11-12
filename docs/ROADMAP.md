@@ -598,8 +598,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
 - [ ] U.1 Referências: especificação de desenho das pranchas do escritório em `docs/desenho/PILARES-REFERENCIA.md`
   (feita em 12/11/2026); bibliografia de oráculos proposta na proposta 1.7 (aguarda aprovação, D-235); critérios de
   pilares do TQS V22 (prints das telas, a pedir quando o U.10 chegar)
-- [ ] U.2 Núcleo da seção em `estructo/concreto/secao/`: polígonos com furos, barras, concreto C20–C90 (8.2.10.1) nos
-  diagramas de ELU e de 2ª ordem, aço; integração analítica com tangente e fibras de conferência; oráculos fechados
+- [x] U.2 Núcleo da seção em `estructo/concreto/secao/`: polígonos com furos, barras, concreto C20–C90 (8.2.10.1, com
+  ηc da 2023) nos diagramas de ELU e de 2ª ordem (D-223), aço bilinear; integração analítica por Green com tangente e
+  fibras de conferência; 27 testes com oráculos fechados (bloco 17/21 e 99/238, quad do scipy para n fracionário)
 - [ ] U.3 Equilíbrio e ELU da seção: plano de deformação para (N, Mx, My), domínios, superfície de interação, curvas
   Mx-My e N-M, aproveitamento (D-224); oráculos fechados; Kimura e FundaCalc só como comparação
 - [ ] U.4 N-M-1/r em qualquer direção, EIsec e κ pela 15.3.1; oráculo fechado (trecho elástico e pontos de domínio à mão)

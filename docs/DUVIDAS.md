@@ -193,6 +193,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - Data: 12/11/2026. Item: U.4, U.7 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: 15.3.1: 1,10 fcd no diagrama da 2ª ordem e esforços divididos por γf3 = 1,1 na análise, multiplicados no fim; ELU da seção com 0,85 fcd. Conferir com o TQS (critério "Ponderador aprox. de projeto").
+- Leitura adotada no código (U.2, hipótese conservadora): pico da parábola de 2ª ordem = 1,10·0,85·ηc·fcd
+  (0,935 fcd até C40), não 1,10 fcd literal; dá rigidez menor e 2ª ordem maior. Decidir junto com a D-223.
 - Estado: Aberta.
 
 ## D-222 — Flexão oblíqua no lance esbelto (aberta, 12/11/2026, U.6d)

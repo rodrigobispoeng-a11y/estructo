@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.1c Capturas no núcleo 2D
+- `estructo_ui/desenho2d/captura.py`: mistura `CapturaNucleo` da vista base com o estado das capturas (modos ligados,
+  raio, linhas adquiridas, sistema local, coordenada compartilhada) e `capturar`, `angulo_ortogonal`,
+  `entrada_em_metros`, `ponto_da_entrada`, `leitura_relativa` e os formatadores. As regras geométricas continuam em
+  `estructo.geometria.snaps`.
+- A planta passa a usar o núcleo no `_resolver_sem_restricao`, no `digitar`, no `ponto_do_texto` e no grip digitado;
+  a captura magnética da viga, as cotas vizinhas e a poligonal em andamento continuam nela.
+- Teste `test_nucleo_captura.py` (oráculos à mão: raio de 10 px a 100 px/m, ortogonal a 0° e a 45°, cm → m,
+  compartilhada girada de 90°, leitura 3-4-5).
+- Suíte completa verde; revisão aprovada sem correções.
+- Próximo: P.1d.
+
 ## 12/11/2026 — P.1b Seleção no núcleo 2D
 - `estructo_ui/desenho2d/selecao.py`: funções de item (`pai_do_item`, `descendentes`, `caminho_cruza`,
   `formas_dos_itens`, `pega_na_caixa`, `distancia_ao_traco`) e a mistura `SelecaoNucleo` da vista base

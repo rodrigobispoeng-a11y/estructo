@@ -361,7 +361,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.1b Seleção no núcleo (`estructo_ui/desenho2d/selecao.py`): clique com raio, caixa de janela e de cruzamento
     (traço aberto conta como traço), pintura da caixa e do brilho; a planta escolhe o que cada item seleciona e mantém
     o filtro por tipo e as regras do brilho dos elementos
-  - [ ] P.1c Capturas no núcleo: snaps, ortogonal, sistema local e entrada digitada (distância, x;y, #x;y, r<ângulo)
+  - [x] P.1c Capturas no núcleo (`estructo_ui/desenho2d/captura.py`): snaps com linhas adquiridas, ortogonal, sistema
+    local, entrada digitada (distância, x;y, #x;y, r<ângulo) na unidade da tela e com a coordenada compartilhada,
+    leitura DIST/DX/DY/ANG; as referências e os casos de cada comando ficam na planta
   - [ ] P.1d Comandos genéricos no núcleo (linha, mover, copiar, espelhar, rodar, escalar, estender), grips e linhas
     temporárias, com o desfazer sobre o documento
   - [ ] P.1e Anotações, cotas, hachuras, estilos e plotagem (penas) no núcleo; a planta como aplicação; medida de

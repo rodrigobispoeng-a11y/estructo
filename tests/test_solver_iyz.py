@@ -93,3 +93,19 @@ def test_pilar_em_l_do_gerador_resolve():
     assert r.reacoes[base][0] == pytest.approx(-6.0, rel=1e-9)
     topo = next(n.id for n in s.nos if abs(n.z - 3.0) < 1e-9)
     assert r.deslocamentos[topo][0] > 0 and abs(r.deslocamentos[topo][1]) > 1e-9   # flete também para fora do plano
+
+
+def test_viga_t_de_borda_continua_bloqueando():
+    s = _com_iyz(_com_carga_lateral(_pilar_isolado(), (2.0, 0.0, 0.0)))
+    s = replace(s, secoes=(replace(s.secoes[0], forma="T"),))
+    with pytest.raises(ss.Bloqueado, match="S2-SECAO-IYZ"):
+        ss.resolver_snapshot(s, "Lateral")
+
+
+def test_modificadores_diferentes_bloqueiam():
+    s = _com_iyz(_com_carga_lateral(_pilar_isolado(), (2.0, 0.0, 0.0)))
+    b = s.barras[0]
+    mods = tuple((c, (m[0], m[1], m[2] * 0.5, m[3])) for c, m in b.modificadores)
+    s = replace(s, barras=(replace(b, modificadores=mods),))
+    with pytest.raises(ss.Bloqueado, match="S2-SECAO-IYZ"):
+        ss.resolver_snapshot(s, "Lateral")

@@ -47,7 +47,7 @@ CAPACIDADES: dict[str, tuple[str, str]] = {
     "secao_iyz": ("resolve", "seção com produto de inércia nos eixos locais (pilar poligonal assimétrico): o núcleo "
                   "usa os eixos principais e os esforços voltam aos eixos locais da barra"),
     "secao_iyz_assimetrica": ("bloqueia", "seção com Iyz e liberação só em y ou só em z, ou modificadores de inércia "
-                              "diferentes em y e z: a liberação e o modificador não se giram para os eixos principais"),
+                              "diferentes em y e z (não se giram para os eixos principais), ou viga T de borda (D-53)"),
     "vinculo_restricoes": ("resolve", "GL globais presos"),
     "vinculo_molas": ("resolve", "molas numéricas por GL global"),
     "vinculo_molas_a_conferir": ("aviso", "molas de unidade a conferir (P18, D-18) entram como kN/m e kN·m/rad"),
@@ -155,7 +155,9 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
         s = secoes.get(b.secao_id)
         if s is None:
             erros.append(_erro("S2-SECAO", f"barra {b.id}: seção {b.secao_id!r} ausente", elemento()))
-        elif _com_iyz(s) and not _flexao_restrita(b, nos) and not _giravel(b, conjunto):
+        elif _com_iyz(s) and not _flexao_restrita(b, nos) and (s.forma == "T" or not _giravel(b, conjunto)):
+            # viga T de borda (D-53): girar faria a carga vertical dar flecha lateral, o que o TQS não mostra; bloqueia
+            # até o CT-C conferir
             erros.append(_erro("S2-SECAO-IYZ", f"barra {b.id}: {CAPACIDADES['secao_iyz_assimetrica'][1]}", elemento()))
     for v in snap.vinculos:
         if v.mola_regra is not None and v.mola_regra.coeficientes:

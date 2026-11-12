@@ -30,6 +30,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Testes (`test_solver_iyz.py`, 6): círculo de Mohr; balanço com carga uniforme pela flexão assimétrica (Boresi e
   Schmidt, cap. 7: [v, w] = qL⁴/(8ED)·[Iy, −Iyz]) com os dois sinais de Iyz; momentos da base pela estática nos eixos
   locais; Iyz nulo igual ao anterior; liberação só em y bloqueia; pilar em L do gerador resolve.
+- Revisão: a viga T de borda (Iyz ≠ 0, D-53) segue bloqueando, porque girá-la daria flecha lateral sob carga vertical,
+  que o TQS não mostra; conferir no CT-C. Testes de bloqueio por modificadores diferentes e por viga T.
 
 ## 12/11/2026 — S.2b2b-2: vínculo do pilar como modelo do apoio na grelha
 

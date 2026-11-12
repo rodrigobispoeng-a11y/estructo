@@ -1675,7 +1675,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   entra na grelha como barras inclinadas ou só como reação nas vigas e no patamar de apoio?
 - Recomendação: só como carga nos apoios, com aviso, até o K.3d; depois, barras inclinadas como no TQS. Afeta a
   comparação do K.7c (contagem de barras e somatórios do Tipo).
-- Estado: aberta, aguarda o Eng. Rodrigo.
+- Estado: respondida em 12/11/2026 pelo Eng. Rodrigo: só como carga nos apoios por ora, com aviso; barras
+  inclinadas na grelha depois do K.3d.
 
 ## D-113 — Escada: elemento próprio ou laje inclinada? (12/11/2026, K.9b)
 
@@ -1684,7 +1685,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   cargas) ou uma laje com inclinação e atributo de degraus?
 - Recomendação: elemento próprio que usa o motor de laje no cálculo; a tela, o 3D, o somatório (peso próprio do lance
   inclinado mais degraus) e o detalhamento (G10A) ficam específicos, e a importação do LANCE do TQS é direta.
-- Estado: aberta, aguarda o Eng. Rodrigo.
+- Estado: respondida em 12/11/2026 pelo Eng. Rodrigo: elemento próprio (lance), com o motor de laje no cálculo.
 
 ## D-112 — Nível auxiliar da planta: como no TQS ou desnível por elemento? (12/11/2026, K.9a)
 
@@ -1695,7 +1696,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Recomendação: níveis auxiliares como no TQS. Só com o desnível, o pórtico liga a viga ao nó do pilar no nível do
   pavimento por um trecho rígido do tamanho do desnível (errado); com o nível, o pilar ganha nó na cota certa e a
   importação fica direta.
-- Estado: aberta, aguarda o Eng. Rodrigo.
+- Estado: respondida em 12/11/2026 pelo Eng. Rodrigo: níveis auxiliares como no TQS.
 
 ## D-111 — Carga linear na laje (hipóteses adotadas, 12/11/2026, K.4d)
 

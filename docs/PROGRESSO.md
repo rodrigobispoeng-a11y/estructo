@@ -133,6 +133,9 @@ a grelha do TQS consideram a deformação por cortante?).
 - DUVIDAS: D-112 (nível auxiliar como no TQS ou desnível por elemento), D-113 (escada como elemento próprio) e D-114
   (escada na grelha antes do solver), com a recomendação de cada uma.
 - AGUARDA VALIDAÇÃO: o Eng. Rodrigo responde D-112 a D-114.
+- VALIDADO por Eng. Rodrigo em 12/11/2026: D-112 níveis auxiliares como no TQS; D-113 escada como elemento próprio
+  (lance); D-114 escada só como carga nos apoios até o K.3d. K.9a e K.9b começam depois do K.3d8 (arquivos da frente
+  de Análise).
 
 ## 12/11/2026 — K.4d, pendências da revisão fechadas
 

@@ -1286,15 +1286,26 @@ def detalhes_inseridos(edificio, detalhe_id: str) -> list[tuple[str, el.DesenhoP
     return saida
 
 
-def diferenca_do_inserido(desenho: el.DesenhoPlanta, detalhe) -> bool:
-    """True quando o conteúdo do inserido não é o do detalhe (a prévia mostra só esses como "muda")."""
+def _conteudo_normalizado(conteudo) -> dict | None:
+    """O conteúdo como `para_dict` o escreve: depois de salvar e abrir o projeto, os pontos voltam como listas (revisão
+    da P.2c); lido pelo `de_dict` e escrito de novo, os dois lados se comparam igual."""
     from estructo.desenho import detalhes_tipicos as dt
-    return desenho.conteudo != dt.para_dict(detalhe) or desenho.nome != detalhe.nome
+    try:
+        return dt.para_dict(dt.de_dict(conteudo) if isinstance(conteudo, dict) else conteudo)
+    except (dt.ArquivoInvalido, TypeError, ValueError):
+        return None
+
+
+def diferenca_do_inserido(desenho: el.DesenhoPlanta, detalhe) -> bool:
+    """True quando o conteúdo ou o texto do inserido não são os do detalhe (a prévia mostra só esses como "muda"). O
+    nome do inserido (DT1, DT2… da inserção) é dele e não entra na comparação."""
+    return _conteudo_normalizado(desenho.conteudo) != _conteudo_normalizado(detalhe) or desenho.texto != detalhe.nome
 
 
 def redefinir_detalhes(edificio, detalhe, ids: Iterable[str] | None = None) -> Diferenca:
-    """P.2c (opcional para o usuário, com prévia): o conteúdo novo do detalhe entra nos inseridos (todos ou os `ids`);
-    ponto de inserção, ângulo e o resto de cada um ficam como estão. Um Ctrl+Z volta todos."""
+    """P.2c (opcional para o usuário, com prévia): o conteúdo novo do detalhe e o texto (nome do detalhe) entram nos
+    inseridos (todos ou os `ids`); nome do inserido, ponto de inserção, ângulo e o resto ficam. Um Ctrl+Z volta
+    todos."""
     from estructo.desenho import detalhes_tipicos as dt
     pedidos = None if ids is None else set(ids)
     alvos = [(p, d) for p, d in detalhes_inseridos(edificio, detalhe.id) if pedidos is None or d.id in pedidos]
@@ -1307,7 +1318,7 @@ def redefinir_detalhes(edificio, detalhe, ids: Iterable[str] | None = None) -> D
             continue
         depois = copy.deepcopy(d)
         depois.conteudo = copy.deepcopy(conteudo)
-        depois.nome = depois.texto = detalhe.nome
+        depois.texto = detalhe.nome                     # o nome do inserido (DTn) fica
         alterados.append(Entrada(d.id, "DesenhoPlanta", pav_id, antes=copy.deepcopy(d), depois=depois))
     if not alterados:
         raise ComandoRecusado(f"nada muda: os inseridos já têm o conteúdo de {detalhe.nome}")

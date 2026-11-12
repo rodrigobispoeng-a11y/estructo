@@ -2,6 +2,8 @@
 tests/test_ferramentas_documento.py e tests/test_documento_desenho.py; aqui, o caminho na tela."""
 from __future__ import annotations
 
+import json
+
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import detalhes_tipicos as dt
 from tests.test_detalhes_tipicos_tela import _biblioteca
@@ -104,8 +106,11 @@ def test_redefinir_os_inseridos_depois_de_salvar(qtbot, tmp_path, monkeypatch):
     from tests.test_cortes_edicao import _janela
     janela, planta, ed_mod, tipo = _janela(qtbot)
     gancho = dt_.abrir(_biblioteca(tmp_path)).detalhes[0]
-    for p in [(10.0, 5.0), (20.0, 5.0)]:
-        cm.aplicar(ed_mod, cm.criar(ed_mod, dt_.desenho_de_insercao(gancho, p, math.pi / 4), tipo.id))
+    janela._detalhe_a_inserir = gancho
+    for p in [(10.0, 5.0), (20.0, 5.0)]:                                 # pela inserção da tela: nomes DTn
+        assert janela._inserir_detalhe(planta, p)
+    for _p, d in cm.detalhes_inseridos(ed_mod, gancho.id):
+        d.angulo = math.pi / 4
     novo = dt_.de_dict(dt_.para_dict(gancho))
     novo.primitivas[0].pontos = [(0.0, 0.0), (2.0, 0.0)]
     assert janela.redefinir_detalhes_inseridos(gancho) is None          # nada muda: nem pergunta
@@ -120,7 +125,7 @@ def test_redefinir_os_inseridos_depois_de_salvar(qtbot, tmp_path, monkeypatch):
     a, b = [d for _p, d in cm.detalhes_inseridos(ed_mod, gancho.id)]
     assert dt_.de_dict(a.conteudo).primitivas[0].pontos == [(0.0, 0.0), (1.0, 0.0)]
     assert dt_.de_dict(b.conteudo).primitivas[0].pontos == [(0.0, 0.0), (2.0, 0.0)]
-    assert b.angulo == math.pi / 4 and b.pontos[0] == (20.0, 5.0)
+    assert b.angulo == math.pi / 4 and b.pontos[0] == (20.0, 5.0) and b.nome.startswith("DT") and a.nome != b.nome
     janela.pilha_desfazer.undo()
     b = cm.detalhes_inseridos(ed_mod, gancho.id)[1][1]
     assert dt_.de_dict(b.conteudo).primitivas[0].pontos == [(0.0, 0.0), (1.0, 0.0)]
@@ -136,8 +141,10 @@ def test_janela_de_redefinir_marca_so_os_que_mudam(qtbot, tmp_path):
     novo = dt_.de_dict(dt_.para_dict(gancho))
     novo.nome = "Gancho 2"
     igual = dt_.desenho_de_insercao(novo, (0.0, 0.0))
+    igual.conteudo = json.loads(json.dumps(igual.conteudo))              # pontos em listas, como lido do arquivo
     velho = dt_.desenho_de_insercao(gancho, (1.0, 2.0), math.pi)
     j = JanelaRedefinirDetalhes(novo, [("Tipo", velho), ("Cobertura", igual)])
     qtbot.addWidget(j)
     assert j.escolhidos() == [velho.id]
     assert "muda" in j.lista.item(0).text() and "já igual" in j.lista.item(1).text()
+    assert j.lista.item(0).text().startswith(velho.nome)

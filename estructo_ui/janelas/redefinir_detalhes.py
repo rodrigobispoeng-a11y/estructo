@@ -28,7 +28,8 @@ class JanelaRedefinirDetalhes(QDialog):
         for nome_pav, d in inseridos:
             muda = cm.diferenca_do_inserido(d, detalhe)
             x, y = d.pontos[0]
-            item = QListWidgetItem(f"{nome_pav} — em ({x:.2f}; {y:.2f}) m — {'muda' if muda else 'já igual'}")
+            estado = "muda" if muda else "já igual"
+            item = QListWidgetItem(f"{d.nome} em {nome_pav} — ({x:.2f}; {y:.2f}) m — {estado}")
             item.setData(Qt.ItemDataRole.UserRole, d.id)
             if muda:
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)

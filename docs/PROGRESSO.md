@@ -15,6 +15,10 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   `JanelaPrincipal.redefinir_detalhes_inseridos`, que só pergunta quando algum muda e executa pelo desfazer da janela.
 - Testes: dois em `test_detalhes_tipicos.py` (três inseridos em dois pavimentos, um de outro detalhe; escolhidos,
   recusas, desfazer) e dois em `test_editor_detalhe.py` (janela principal com o Ctrl+Z; marcação da janela).
+- Revisão (1ª rodada reprovada): o nome do inserido (DT1, DT2… da inserção) era trocado pelo do detalhe e entrava na
+  comparação, e depois de salvar e abrir o projeto o conteúdo (pontos em listas) nunca batia. Agora a comparação lê e
+  escreve o conteúdo dos dois lados (`_conteudo_normalizado`) e olha o texto, e o nome do inserido fica. Testes novos:
+  salvar e abrir sem mudança (recusa "nada muda") e inserção pela tela com nomes DTn; a lista mostra o DTn.
 
 ## 12/11/2026 — P.2b2 Níveis e nome do desenho por comando
 - `comandos_documento`: a diferença ganha `propriedades` (campo do documento, antes, depois) para "niveis" e "nome";

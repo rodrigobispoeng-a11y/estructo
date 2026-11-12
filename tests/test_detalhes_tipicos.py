@@ -176,10 +176,11 @@ def _edificio_com_inseridos():
     gancho = _detalhe()
     outro = dt.DetalheTipico(nome="Outro", primitivas=[dt.Primitiva("Linha", [(0, 0), (1, 1)])])
     tipo, cob = e.pavimentos
-    for d, pav in [(dt.desenho_de_insercao(gancho, (1.0, 2.0)), tipo),
-                   (dt.desenho_de_insercao(gancho, (5.0, 2.0), math.pi / 2), tipo),
-                   (dt.desenho_de_insercao(gancho, (0.0, 0.0)), cob),
-                   (dt.desenho_de_insercao(outro, (9.0, 9.0)), tipo)]:
+    for k, (d, pav) in enumerate([(dt.desenho_de_insercao(gancho, (1.0, 2.0)), tipo),
+                                  (dt.desenho_de_insercao(gancho, (5.0, 2.0), math.pi / 2), tipo),
+                                  (dt.desenho_de_insercao(gancho, (0.0, 0.0)), cob),
+                                  (dt.desenho_de_insercao(outro, (9.0, 9.0)), tipo)]):
+        d.nome = f"DT{k + 1}"                       # como a inserção pela tela (`_inserir_detalhe`) nomeia
         cm.aplicar(e, cm.criar(e, d, pav.id))
     return e, gancho
 
@@ -200,7 +201,7 @@ def test_redefinir_detalhes_inseridos_troca_o_conteudo_e_mantem_a_posicao():
     h.executar(cm.redefinir_detalhes(e, novo))
     for _pav, d in cm.detalhes_inseridos(e, gancho.id):
         assert dt.de_dict(d.conteudo).primitivas[0].pontos == [(0.0, 0.0), (2.0, 0.0)]
-        assert d.nome == d.texto == "Gancho revisado"
+        assert d.texto == "Gancho revisado" and d.nome.startswith("DT")      # o nome do inserido fica
     assert e.pavimentos[0].desenhos[1].angulo == pytest.approx(math.pi / 2)
     assert dt.de_dict(e.pavimentos[0].desenhos[2].conteudo).nome == "Outro"      # o terceiro do Tipo
     h.desfazer()
@@ -222,3 +223,21 @@ def test_redefinir_so_os_escolhidos_e_recusas():
         cm.redefinir_detalhes(e, dt.DetalheTipico(nome="Solto", primitivas=novo.primitivas))
     with pytest.raises(cm.ComandoRecusado, match="nada muda"):
         cm.redefinir_detalhes(e, gancho)
+
+
+def test_inserido_igual_depois_de_salvar_e_abrir_o_projeto(tmp_path):
+    """Revisão da P.2c: depois de salvar e abrir, os pontos do conteúdo voltam como listas; o inserido continua igual
+    ao detalhe (nada muda, o comando recusa) e só a mudança real conta."""
+    from estructo.modelo import Obra, Projeto, arquivo
+    from estructo.modelo import comandos as cm
+    e, gancho = _edificio_com_inseridos()
+    caminho = tmp_path / ("o" + arquivo.EXTENSAO)
+    arquivo.salvar(Projeto(obra=Obra("O", autores=["A"]), edificios=[e]), caminho)
+    lido = arquivo.abrir(caminho).edificios[0]
+    inseridos = cm.detalhes_inseridos(lido, gancho.id)
+    assert len(inseridos) == 3 and not any(cm.diferenca_do_inserido(d, gancho) for _p, d in inseridos)
+    with pytest.raises(cm.ComandoRecusado, match="nada muda"):
+        cm.redefinir_detalhes(lido, gancho)
+    renomeado = dt.de_dict(dt.para_dict(gancho))
+    renomeado.nome = "Gancho B"                     # só o nome do detalhe: muda o texto dos inseridos
+    assert all(cm.diferenca_do_inserido(d, renomeado) for _p, d in inseridos)

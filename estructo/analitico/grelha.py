@@ -23,8 +23,10 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
+from dataclasses import replace
 
 from estructo import criterios as cr
+from estructo.analitico import checagem
 from estructo.analitico import contrato as ct
 from estructo.analitico.portico import (ROTULA_Y, _abscissa, _acumulados, _eixo_analitico, _encontros_de_vigas,
                                         _ponto_em)
@@ -357,17 +359,54 @@ class _Gerador:
             self.estacoes[v.id].append((s, "laje", False))
             zona = self.zona(v.id, s)
             return corte, (zona if zona is not None else self.no(x, y, origem_no)), "viga"
+        no = self.apoio_no_pilar(laje, q)
+        if no is not None:
+            return t, no, "pilar"
+        return t, self.no(q[0], q[1], origem_no), "livre"
+
+    def apoio_no_pilar(self, laje, q) -> str | None:
+        """Nó de apoio G11 da laje no ponto q da face (ou do contorno) de um pilar; None se q não está num pilar."""
         for pilar, poli, _c in self.pilares:
             if _distancia_poligono(q, poli) <= 1e-6:
                 origem = ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, self.k, 1, "apoio_laje_grelha")
                 no = self.no(q[0], q[1], origem, apoio=f"{laje.id}|{pilar.id}|{ct.arred(q[0])}|{ct.arred(q[1])}")
+                self._apoios_g11[(laje.id, ct.arred(q[0]), ct.arred(q[1]))] = no
                 g_rot, g_z = self.p("G11_divisores")
                 self.vinculo(no, origem, ct.MolaLigacao(
                     f"G11: apoio elástico independente da barra de laje no pilar (divisores {g_rot:g} na rotação e "
                     f"{g_z:g} em Z; rigidez com o material, G04, que troca a restrição em Z pela mola)", 1.0, g_rot,
                     redmol_z=g_z))
-                return t, no, "pilar"
-        return t, self.no(q[0], q[1], origem_no), "livre"
+                return no
+        return None
+
+    def unir_nos_nos_apoios_g11(self) -> None:
+        """K.3d1 (D-91; achado do K.6): a linha da malha que corre sobre a face de um pilar cruza, no ponto em que outra
+        linha da mesma laje chega à face, o nó de apoio G11 dessa outra. O nó comum da laje ali passa a ser o próprio
+        nó de apoio (as barras que passavam por ele vão para o apoio). Só esse caso: cruzamento sem linha chegando à
+        face (canto do pilar) e nó de viga ou de toco G12 não mudam."""
+        troca = {}
+        for (laje_id, x, y), apoio in sorted(self._apoios_g11.items()):
+            comum = ct.id_curto("N", x, y, ct.arred(self.z), CORPO, "")
+            d = self.nos.get(comum)
+            if d is None or not d["origem"] or any(o.elemento_id != laje_id or o.motivo != "laje" for o in d["origem"]):
+                continue
+            troca[comum] = apoio
+            for o in d["origem"]:
+                if o not in self.nos[apoio]["origem"]:
+                    self.nos[apoio]["origem"].append(o)
+        if not troca:
+            return
+        novas = []
+        for b in self.barras:
+            if b.no_i not in troca and b.no_j not in troca:
+                novas.append(b)
+                continue
+            ni, nj = troca.get(b.no_i, b.no_i), troca.get(b.no_j, b.no_j)
+            ident = ct.id_curto("B", b.tipo, [(o.elemento_id, o.ocorrencia, o.motivo) for o in b.origem], ni, nj)
+            novas.append(replace(b, id=ident, no_i=ni, no_j=nj))
+        self.barras = novas
+        for comum in troca:
+            del self.nos[comum]
 
     def zona(self, viga_id, s):
         for s0, s1, _s, no in self.zonas.get(viga_id, []):
@@ -472,7 +511,9 @@ class _Gerador:
         self.zonas_nos_pilares()
         self.encontros()
         self.nascimentos_nas_vigas()
+        self._apoios_g11: dict = {}
         self.lajes()
+        self.unir_nos_nos_apoios_g11()
         self.barras_das_vigas()
         self.elos_de_encontro()
         self.conferir_conectividade()
@@ -500,7 +541,8 @@ class _Gerador:
             tuple(sorted(self.vinculos.values(), key=lambda x: x.id)),
             (ct.ConjuntoRigidez(CONJUNTO, "rigidez integral; torção dividida por G1 (lajes) e G2 (vigas)"),),
             tuple(sorted(set(self.diag), key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem))))
-        return ct.com_hash(snap)
+        # K.6: checagem sem solver; nó solto e grupo sem apoio o gerador já deu com os nomes dos elementos
+        return checagem.anexar(ct.com_hash(snap), omitir=("K6-NO-SOLTO", "K6-SEM-APOIO"))
 
 
 def gerar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> ct.AnalysisSnapshot:

@@ -361,6 +361,25 @@ def solidos_da_laje(edificio, laje, pavimento_id: str, aberturas: Sequence = ())
     return saida
 
 
+def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
+    """K.9b1: um prisma reto por degrau, só para a vista (o somatório usa `modelo.escadas.volume`). Degrau k: topo no
+    pé + (k + 1)·espelho; fundo na face inferior da laje no começo do degrau, pé + k·espelho − h/cos α."""
+    from estructo.modelo import escadas as esc
+    from estructo.modelo import pavimento_tipo as pt
+    saida: list[Prisma] = []
+    for inst in _instancias(edificio, pavimento_id):
+        r = pt.ler(escada, pavimento_id, inst.indice)
+        try:
+            pe, e, h = inst.cota - float(r.desnivel_inicio), float(r.espelho), float(r.espessura) * esc.um_sobre_cos(r)
+            degraus = esc.degraus(r)
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        for contorno, k in degraus:
+            saida.append(Prisma(f"{escada.id}:{pavimento_id}:{inst.indice}:{k}", escada.id, "Escada", pavimento_id,
+                                inst.indice, _anti_horario(contorno), (), pe + k * e - h, pe + (k + 1) * e))
+    return saida
+
+
 def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
     """Prismas de um elemento pelo ID (abertura: os da laje que a hospeda)."""
     for pilar in edificio.pilares:
@@ -373,6 +392,9 @@ def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
         for lj in pav.lajes:
             if lj.id == ident:
                 return solidos_da_laje(edificio, lj, pav.id, pav.aberturas)
+        for e in getattr(pav, "escadas", ()):
+            if e.id == ident:
+                return solidos_da_escada(edificio, e, pav.id)
     return []
 
 
@@ -386,4 +408,6 @@ def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
             saida[v.id] = solidos_da_viga(edificio, v, pav.id)
         for lj in pav.lajes:
             saida[lj.id] = solidos_da_laje(edificio, lj, pav.id, pav.aberturas)
+        for e in getattr(pav, "escadas", ()):            # K.9b1
+            saida[e.id] = solidos_da_escada(edificio, e, pav.id)
     return saida

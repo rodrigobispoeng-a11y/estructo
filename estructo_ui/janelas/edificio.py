@@ -844,7 +844,8 @@ class JanelaEdificio(QDialog):
             origem = originais.get(pav.id)
             # desenhos (J.3h) e cortes (J.1c) da planta também seguem do original (revisor M1 da J.3h); furos em
             # viga (J.3b) e volumetria (N.1) também, que antes de 12/11/2026 (K.9a) se perdiam ao aplicar
-            for lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "cortes", "furos_viga", "volumetria"):
+            for lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "cortes", "furos_viga", "volumetria",
+                          "escadas"):         # K.9b1
                 setattr(pav, lista, copy.deepcopy(getattr(origem, lista)) if origem else [])
             pav.niveis_auxiliares = niveis_do_texto(texto_niveis.get(pav.id) or "",
                                                     origem.niveis_auxiliares if origem else ())

@@ -120,3 +120,35 @@ def test_refazer_depois_de_acao_em_outro_pavimento_recusa(ctx):
     h.desfazer(cob.id)                           # tirando o da Cobertura, o refazer do Tipo volta a valer
     h.refazer(tipo.id)
     assert (p1.x, p1.y) == pytest.approx((0.1, 0.0))
+
+
+def test_refazer_depois_de_refazer_fora_de_ordem_recusa(ctx):
+    """Revisão do J.22 (rodada 2): Cobertura move P1 +0,50 em y e desfaz; Tipo move P1 +0,10 em x e desfaz; refazer na
+    Cobertura (fora de ordem, vale: P1 em (0; 0,50)); refazer no Tipo apagaria o y da Cobertura: recusa."""
+    _, e, h = ctx
+    tipo, cob = _pav(e, "Tipo"), _pav(e, "Cobertura")
+    p1 = next(p for p in e.pilares if p.nome == "P1")
+    h.executar(cmd.alterar(e, p1.id, y=p1.y + 0.50), chave=cob.id)
+    h.desfazer(cob.id)
+    h.executar(cmd.alterar(e, p1.id, x=p1.x + 0.10), chave=tipo.id)
+    h.desfazer(tipo.id)
+    h.refazer(cob.id)
+    assert (p1.x, p1.y) == pytest.approx((0.0, 0.5))
+    assert h.motivo_para_nao_mover(tipo.id, desfazendo=False) != ""
+    with pytest.raises(cmd.ComandoRecusado):
+        h.refazer(tipo.id)
+    assert (p1.x, p1.y) == pytest.approx((0.0, 0.5))
+
+
+def test_refazer_em_sequencia_no_mesmo_pavimento(ctx):
+    """Desfazer duas e refazer duas no mesmo pavimento continua valendo (a segunda passa pela conferência)."""
+    _, e, h = ctx
+    tipo = _pav(e, "Tipo")
+    p1 = next(p for p in e.pilares if p.nome == "P1")
+    h.executar(cmd.alterar(e, p1.id, x=p1.x + 0.10), chave=tipo.id)
+    h.executar(cmd.alterar(e, p1.id, y=p1.y + 0.20), chave=tipo.id)
+    h.desfazer(tipo.id)
+    h.desfazer(tipo.id)
+    h.refazer(tipo.id)
+    h.refazer(tipo.id)
+    assert (p1.x, p1.y) == pytest.approx((0.1, 0.2))

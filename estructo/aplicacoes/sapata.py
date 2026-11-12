@@ -16,7 +16,8 @@ Regras, em cm (as medidas da peça):
 - espaçamento escrito: o do dimensionamento, para baixo em 0,5 cm;
 - avisos: malha superior em trapezoidal (faces inclinadas, detalhar à parte); perna menor que a do gancho a 90°
   (NBR 6118:2023 9.4.2.3: 8ø + D/2 + ø); barra maior que a comercial de 12 m.
-Faixas sob pilares, sapata associada, plataforma e estribos ficam para os itens seguintes do P.6a.
+P.6a4a: faixas transversais sob os pilares (`SapataDados.faixas`), depois das malhas inferiores. Malha da associada
+só fora das faixas, estribos e viga alavanca ficam para os itens seguintes do P.6a.
 """
 from __future__ import annotations
 
@@ -75,6 +76,22 @@ class Malha:
     s: float                       # m, espaçamento do dimensionamento
 
 
+@dataclass(frozen=True)
+class FaixaPilar:
+    """P.6a4a: faixa transversal sob um pilar (sapata associada, SapataCalc): barras paralelas a `eixo`, centradas no
+    pilar na direção de distribuição."""
+    eixo: str                      # x | y: eixo a que as barras são paralelas
+    phi: float                     # mm
+    n: int
+    s: float                       # m
+
+
+def centro_pilar(contorno) -> tuple:
+    """Centro da caixa do contorno (m); no retângulo é o centro dele. Hipótese D-154 para o pilar não retangular."""
+    xs, ys = zip(*contorno)
+    return ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+
+
 @dataclass
 class SapataDados:
     nome: str = "S1"
@@ -90,6 +107,7 @@ class SapataDados:
     # m, trapezoidal: a plataforma é a caixa dos pilares mais a folga, limitada à base (como o SapataCalc, que pede a
     # folga sem valor padrão; o desenho recusa a trapezoidal com pilares e sem folga)
     folga: float | None = None
+    faixas: dict = field(default_factory=dict)     # P.6a4a: {id do pilar: FaixaPilar}
 
 
 def validar(d: SapataDados) -> list[str]:
@@ -124,6 +142,28 @@ def validar(d: SapataDados) -> list[str]:
             erros.append(f"pilar {k + 1}: nome e contorno de 3 pontos ou mais")
         elif any(abs(x) > d.B / 2 + 1e-9 or abs(y) > d.L / 2 + 1e-9 for x, y in contorno):
             erros.append(f"pilar {nome}: contorno ultrapassa a sapata")
+    nomes = [p[0].strip() for p in d.pilares if isinstance(p, (tuple, list)) and p and isinstance(p[0], str)]
+    for nome in sorted({n for n in nomes if nomes.count(n) > 1}):
+        erros.append(f"pilar {nome}: nome repetido (a faixa e o rótulo são por nome)")
+    ids = {p[0] for p in d.pilares if isinstance(p, (tuple, list)) and p}
+    for pid, fx in (d.faixas.items() if isinstance(d.faixas, dict) else []):
+        if pid not in ids:
+            erros.append(f"faixa sob {pid}: pilar não existe")
+        elif not (isinstance(fx, FaixaPilar) and fx.eixo in ("x", "y") and isinstance(fx.n, int)
+                  and not isinstance(fx.n, bool) and fx.n >= 1
+                  and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0
+                          for v in (fx.phi, fx.s))):
+            erros.append(f"faixa sob {pid}: eixo x ou y, bitola, quantidade e espaçamento positivos")
+        elif d.aco in BITOLAS and not any(abs(fx.phi - b) < 1e-9 for b in BITOLAS[d.aco]):
+            erros.append(f"faixa sob {pid}: ø{br_num(fx.phi, 1)} não é bitola nominal do {d.aco} (NBR 7480)")
+        elif not erros:
+            contorno = next(c for n, c in d.pilares if n == pid)
+            c = centro_pilar(contorno)[0 if fx.eixo == "y" else 1]
+            meia = (d.B if fx.eixo == "y" else d.L) / 2 - d.cobrimento
+            if abs(c) + (fx.n - 1) * fx.s / 2 > meia - fx.phi / 2000 + 1e-9:     # face da barra, não o eixo
+                erros.append(f"faixa sob {pid}: as barras passam do cobrimento da base")
+    if not isinstance(d.faixas, dict):
+        erros.append("faixas devem ser um dicionário por pilar")
     if d.aco not in br.PINO_GANCHO:
         erros.append("aço deve ser 50A ou 60A")
     for chave, m in d.malhas.items():
@@ -150,6 +190,7 @@ class Posicao:
     perna: int                     # cm, externo
     coordenadas: list              # cm, eixo de cada barra no eixo de distribuição (origem no centro)
     origem: str
+    pilar: str | None = None       # P.6a4a: faixa transversal sob este pilar
 
     @property
     def segmentos(self) -> list:
@@ -213,7 +254,7 @@ def detalhar(d: SapataDados) -> ArmacaoSapata:
     trap = d.h0 is not None
     hb = (d.h0 if trap else d.h) * 100
     avisos = []
-    for phi in sorted({m.phi for m in d.malhas.values()}):
+    for phi in sorted({m.phi for m in d.malhas.values()} | {f.phi for f in d.faixas.values()}):
         pmin = perna_minima_gancho(phi, d.aco)
         if pmin is None:
             avisos.append(f"ø{br_num(phi, 1)}: pino fora da Tabela 9.1 para o aço {d.aco}; gancho não conferido.")
@@ -225,6 +266,8 @@ def detalhar(d: SapataDados) -> ArmacaoSapata:
     desconto = {"inferior_y": phi_cm.get("inferior_x", 0.0), "superior_y": phi_cm.get("superior_x", 0.0)}
     posicoes = []
     for chave in ORDEM_MALHAS:
+        if chave == "superior_x":
+            _faixas(d, posicoes, avisos, cob, hb, phi_cm.get("inferior_x", 0.0))
         m = d.malhas.get(chave)
         if m is None:
             continue
@@ -247,6 +290,31 @@ def detalhar(d: SapataDados) -> ArmacaoSapata:
     return ArmacaoSapata(d, posicoes, avisos)
 
 
+def _aviso_12m(pos: Posicao, avisos: list) -> None:
+    if pos.comprimento > BARRA_COMERCIAL + 1e-6:
+        avisos.append(f"{pos.nome}: C = {pos.comprimento} cm passa da barra comercial de 12 m; emendas por "
+                      "traspasse não detalhadas.")
+
+
+def _faixas(d: SapataDados, posicoes: list, avisos: list, cob: float, hb: float, phi_x: float) -> None:
+    """Faixas transversais sob os pilares, na ordem dos pilares, depois das malhas inferiores (SapataCalc): barras
+    inferiores centradas no pilar, perna menor de um ø da malha inferior em x (2ª camada), reta pelo vão inteiro."""
+    for pid, _contorno in d.pilares:
+        fx = d.faixas.get(pid)
+        if fx is None:
+            continue
+        centro = centro_pilar(_contorno)[0 if fx.eixo == "y" else 1] * 100
+        s = fx.s * 100
+        coords = [centro + (i - (fx.n - 1) / 2) * s for i in range(fx.n)]
+        vao = (d.B if fx.eixo == "x" else d.L) * 100
+        pos = Posicao(nome=f"N{len(posicoes) + 1}", chave=f"faixa_{pid}", face="inferior", direcao=fx.eixo,
+                      phi=float(fx.phi), quantidade=fx.n, espacamento=s, reta=arred(vao - 2 * cob),
+                      perna=arred(hb - 2 * cob - phi_x), coordenadas=coords,
+                      origem=f"Faixa transversal sob {pid}, barras paralelas a {fx.eixo}", pilar=pid)
+        posicoes.append(pos)
+        _aviso_12m(pos, avisos)
+
+
 # --- gravação (P.6a3a): os dados no documento, em JSON ------------------------------------------------------------
 CAMPOS_DADOS = ("nome", "B", "L", "h", "h0", "cobrimento", "aco", "fck", "folga")
 
@@ -257,21 +325,28 @@ def para_dict(d: SapataDados) -> dict:
         raise ValueError("; ".join(erros))
     return {**{c: getattr(d, c) for c in CAMPOS_DADOS},
             "malhas": {k: [m.phi, m.n, m.s] for k, m in d.malhas.items()},
-            "pilares": [[nome, [list(p) for p in contorno]] for nome, contorno in d.pilares]}
+            "pilares": [[nome, [list(p) for p in contorno]] for nome, contorno in d.pilares],
+            "faixas": {pid: [f.eixo, f.phi, f.n, f.s] for pid, f in d.faixas.items()}}
 
 
 def de_dict(dados: dict) -> SapataDados:
     if not isinstance(dados, dict):
         raise ValueError("dados da sapata: esperado objeto")
-    desconhecidos = set(dados) - set(CAMPOS_DADOS) - {"malhas", "pilares"}
+    desconhecidos = set(dados) - set(CAMPOS_DADOS) - {"malhas", "pilares", "faixas"}
     if desconhecidos:
         raise ValueError(f"dados da sapata: campos desconhecidos {sorted(desconhecidos)}")
+    for campo, tipo in (("malhas", dict), ("faixas", dict), ("pilares", list)):
+        if dados.get(campo) is not None and not isinstance(dados[campo], tipo):
+            raise ValueError(f"dados da sapata: {campo} em formato inválido")
     try:
         malhas = {k: Malha(float(v[0]), v[1], float(v[2])) for k, v in (dados.get("malhas") or {}).items()}
         pilares = [(str(nome), [tuple(p) for p in contorno]) for nome, contorno in (dados.get("pilares") or [])]
+        faixas = {str(pid): FaixaPilar(str(v[0]), float(v[1]), v[2], float(v[3]))
+                  for pid, v in (dados.get("faixas") or {}).items()}
     except (TypeError, ValueError, IndexError) as erro:
         raise ValueError(f"dados da sapata: malhas ou pilares inválidos ({erro})") from erro
-    d = SapataDados(**{c: dados[c] for c in CAMPOS_DADOS if c in dados}, malhas=malhas, pilares=pilares)
+    d = SapataDados(**{c: dados[c] for c in CAMPOS_DADOS if c in dados}, malhas=malhas, pilares=pilares,
+                    faixas=faixas)
     erros = validar(d)
     if erros:
         raise ValueError("; ".join(erros))

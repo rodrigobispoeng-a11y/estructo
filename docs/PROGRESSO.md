@@ -25,6 +25,38 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   Q.6), o tratamento da direção sem face, mm → m por `unidades`, o arredondamento do oráculo (267,0) e a tela que não
   cai com erro da verificação. Ficam: constantes γc/γs numa fonte única e docstring do B1.
 
+
+## 12/11/2026 — S.2b2b-2: vínculo do pilar como modelo do apoio na grelha
+
+- `grelha.py`: o `Pilar.vinculo`, lido na planta de referência, escolhe o apoio do pilar na grelha (print do TQS,
+  aba Grelha/Pavimento): "Conforme critérios" segue G7/G11; articulado contínuo (nó no centroide, só UZ),
+  articulado independente (um apoio só UZ por viga, laje na face), elástico contínuo (centroide com as molas do pilar
+  em UZ, RX e RY). Elástico independente (D-185) e folga (não linear) bloqueiam com erro.
+- Com o pilar fora do "conforme critérios", a grelha resolve mesmo com G7/G11 ligados nos critérios.
+- Testes (`test_grelha_apoio_pilar_s2b2b.py`, 6): equilíbrio pela conta à mão (26,22 + 30,50 kN), lei da mola
+  R = −k·u em UZ, RX e RY, limite mola rígida = articulado, articulado contínuo = critérios desligados, bloqueios.
+- Pendências (D-185): repartição da mola no elástico independente e se a base do pórtico deve deixar de ler o vínculo.
+
+
+## 12/11/2026 — P.6a4a e P.6a4b Sapata associada: faixas sob os pilares e formulário com vários pilares
+
+- P.6a4a: `sapata.FaixaPilar(eixo, ø, n, s)` e `SapataDados.faixas` por pilar. Cada faixa vira uma posição depois
+  das malhas inferiores (N3, N4… na ordem dos pilares), barras paralelas ao eixo escolhido, centradas no pilar
+  (centro da caixa, D-154), perna da 2ª camada sobre a malha inferior; validação (pilar existe, eixo, bitola
+  nominal, barras dentro do cobrimento, números), gravação no arquivo. Desenho: representativa na barra da ponta,
+  cota da malha com a faixa, corte só mostra a faixa que ele cruza.
+- P.6a4b: a janela da sapata troca o pilar único por uma grade "Pilares e faixas sob os pilares" (nome, bx, by, x,
+  y, faixa ∥ sem/x/y, ø, barras, s, apagar) e o botão "Novo pilar". O pilar não retangular aberto do arquivo fica
+  com o contorno enquanto a caixa dos campos não mudar. O comando dos próprios campos não refaz a grade (o campo em
+  edição não some); desfazer e refazer sim. A lista de bitolas é refeita sem disparar o campo.
+- Testes: 2 em `test_aplicacao_sapata.py` (N3 sob P1: [49, 190, 49], C = 288, coordenadas −140 a −100, rótulo
+  "5 N3 φ 16 C/10 C=288"; validações), 1 em `test_aplicacao_sapata_desenho.py` (tabela 5 × 288, pontos 30 + 15 +
+  10) e 2 em `test_janela_sapata.py` (novo pilar, faixa e apagar; contorno poligonal).
+- Capturas: `docs/capturas/P.6a4-janela-sapata-associada.png` e `docs/capturas/P.6a4-sapata-associada-desenho.png`.
+- Revisão (1ª rodada, reprovada): nomes de pilar repetidos davam a faixa sob os dois (agora recusados); arquivo com
+  `faixas`, `malhas` ou `pilares` no formato errado quebrava a abertura (agora recusado com mensagem); a conferência do
+  cobrimento passou a usar a face da barra (eixo + ø/2).
+- Pendente: P.6a4c (malha só fora das faixas, se pedido) e P.6a4d (estribos e viga alavanca); D-154 aberta.
 ## 12/11/2026 — Q.8a: visualizador do bloco isolado (primeira versão)
 
 - `estructo/fundacoes/blocos/vista.py` (sem Qt): cena do bloco para a tela (sólidos, barras da treliça com força,
@@ -218,6 +250,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   Excentricidade de 15 % lida como 15 % da dimensão perpendicular à força (4 m); o roteiro não diz a base. No CT-03
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
+
+## 12/11/2026 — U.5 Esbeltez, dispensa e momentos mínimos
+- Pacote novo `estructo/pilares/` (sem Qt). `esbeltez.py`: ℓe (15.6, balanço 2ℓ), i, λ, αb nos casos a) a d) da
+  15.8.2, λ1 com 35 ≤ λ1 ≤ 90, M1d,mín e envoltória elíptica (11.3.3.4.3), γn1 (15.8.1), λ ≤ 200 salvo
+  Nd < 0,10·fcd·Ac (Emenda 1:2026), avisos de fluência (λ > 90) e método geral (λ > 140); `analisar_direcao` junta
+  tudo por direção de flexão.
+- Revisão (1ª rodada) REPROVOU dois pontos, corrigidos: a dispensa usava λ ≤ λ1 (a 15.8.2 pede λ < λ1); e o caso d)
+  do αb usava a leitura da literatura chamando-a de conservadora. Agora o padrão é a leitura mais conservadora
+  (qualquer extremo abaixo do mínimo dá αb = 1) e a da literatura é opção; as duas estão na D-227.
+- Hipóteses: e1 do λ1 com o momento real (o mínimo aumentaria λ1, menos conservador); caso d) acima (D-227). A opção do TQS "M1d,mín altera MB" não foi
+  implementada: espera a resposta da D-227 para não inventar o comportamento.
+- Testes (`tests/test_pilar_esbeltez.py`, 9), todos com a norma aplicada à mão e as contas por extenso.
+- Pendências: a envoltória mínima elíptica no caso oblíquo entra na verificação das seções (U.9); a convenção de
+  sinal dos momentos (sentido do diagrama) é convertida na borda com o solver, com teste, no U.9.
+- Pergunta ao Eng. Rodrigo pela D-227 (não para a fila: o código segue a hipótese mais conservadora, como manda o
+  CLAUDE.md): qual leitura do caso d) do αb vira o padrão.
 
 ## 12/11/2026 — U.4 Relação momento-curvatura e rigidez secante
 - `estructo/concreto/secao/momento_curvatura.py`: ponto com curvatura dada para N e direção de momento β (Newton em

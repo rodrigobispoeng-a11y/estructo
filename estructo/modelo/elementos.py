@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from estructo.geometria import poligonos as pg
+from estructo.modelo.formas_nervura import FormaNervura, validar_forma
 
 
 def _novo_id() -> str:
@@ -194,6 +195,29 @@ class Viga:
 
 
 @dataclass
+class VazioLaje:
+    """K.3d8a: um vazio da nervurada: centro (m, planta, o do pedaço que fica) e larguras médias nos eixos da fôrma (m;
+    0 = a da fôrma, vazio inteiro). O vazio cortado (junto de viga, como o `VNERV` de 29 cm do TQS) tem largura menor:
+    corte vertical, `formas_nervura.larguras_cortadas`."""
+    centro: tuple[float, float] = (0.0, 0.0)
+    medida_x: float = 0.0
+    medida_y: float = 0.0
+
+
+@dataclass
+class NervuraLaje:
+    """K.3d8a (D-99): geometria da laje nervurada, como no TQS: fôrma do catálogo (K.3d3a), capa, ângulo da fôrma
+    (graus, do x da planta ao x da fôrma, anti-horário), peso do material de enchimento dentro dos vazios (kN/m³; 0 =
+    cubeta, vazio sem material) e os vazios (`VazioLaje`, inteiros ou cortados). Onde não há vazio a laje é maciça
+    (região junto de vigas e pilares). A espessura da laje é capa + altura da fôrma."""
+    forma: FormaNervura = field(default_factory=FormaNervura)
+    capa: float = 0.05
+    angulo: float = 0.0
+    peso_enchimento: float = 0.0
+    vazios: list[VazioLaje] = field(default_factory=list)
+
+
+@dataclass
 class Laje:
     """Laje do pavimento (H.1): contorno poligonal em planta, furos (anéis internos), espessura e
     rebaixo. O rebaixo segue a convenção do DFS da viga: positivo para baixo do nível da planta."""
@@ -206,6 +230,7 @@ class Laje:
     rebaixo: float = 0.0               # m, positivo para baixo
     cargas: list[CargaAplicada] = field(default_factory=list)       # K.4a: por área, kN/m² (além do peso próprio)
     cargas_lineares: list[CargaLinearLaje] = field(default_factory=list)   # K.4d: paredes sobre a laje, kN/m
+    nervura: NervuraLaje | None = None      # K.3d8a: fôrma, capa e vazios da nervurada (None: sem geometria de nervura)
     vigas_contorno: list[str] = field(default_factory=list)                # IDs das vigas da planta
     # m, deslocamento do título em relação ao centroide (grip, PLA-37); None = automática
     deslocamento_titulo: tuple[float, float] | None = None
@@ -767,6 +792,8 @@ def construir_laje(dados: dict[str, Any], construir) -> Laje:
             bruto[campo] = tuple(bruto[campo])
     if isinstance(bruto, dict) and isinstance(bruto.get("marcas_nivel"), list):
         bruto["marcas_nivel"] = _pontos_do_arquivo(bruto["marcas_nivel"])
+    if isinstance(bruto, dict) and isinstance(bruto.get("nervura"), dict):        # K.3d8a
+        bruto["nervura"] = nervura_do_dicionario(bruto["nervura"], construir)
     return construir(Laje, _cargas_lineares_do_arquivo(_cargas_do_arquivo(bruto, construir), construir), "laje")
 
 
@@ -1076,6 +1103,72 @@ def _linha_sobre_a_laje(pontos, contorno, furos, divisoes: int = 32) -> bool:
     return True
 
 
+def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
+    """K.3d8a: fôrma válida, capa positiva, espessura = capa + altura da fôrma, vazios com coordenadas válidas e só em
+    laje nervurada ou treliçada."""
+    from estructo.modelo import ERRO, Problema
+    n = laje.nervura
+    if n is None:
+        return []
+    caminho = f"{base}.nervura"
+    if not isinstance(n, NervuraLaje) or not isinstance(n.forma, FormaNervura):
+        return [Problema(ERRO, caminho, f"{nome}: nervura inválida.")]
+    p = []
+    if laje.tipo == "Maciça":
+        p.append(Problema(ERRO, caminho, f"{nome}: laje maciça com fôrma de nervura."))
+    p.extend(Problema(ERRO, f"{caminho}.forma", f"{nome}: {m}.") for m in validar_forma(n.forma))
+    if not _positivo(n.capa):
+        p.append(Problema(ERRO, f"{caminho}.capa", f"{nome}: a capa deve ter espessura maior que zero."))
+    elif _finito(laje.espessura) and _positivo(n.forma.altura) and abs(n.capa + n.forma.altura - laje.espessura) > 1e-6:
+        p.append(Problema(ERRO, f"{base}.espessura", f"{nome}: espessura ({laje.espessura * 100:g} cm) diferente de capa "
+                          f"+ altura da fôrma ({(n.capa + n.forma.altura) * 100:g} cm)."))
+    if not (_finito(n.angulo) and _finito(n.peso_enchimento) and n.peso_enchimento >= 0):
+        p.append(Problema(ERRO, caminho, f"{nome}: ângulo ou peso do enchimento inválido."))
+    if not isinstance(n.vazios, list) or not all(_vazio_valido(v, n.forma) for v in n.vazios):
+        p.append(Problema(ERRO, f"{caminho}.vazios", f"{nome}: vazios inválidos (centro ou largura fora da fôrma)."))
+    return p
+
+
+def _vazio_valido(v: Any, forma: FormaNervura) -> bool:
+    if not isinstance(v, VazioLaje) or not _pontos_validos([v.centro]):
+        return False
+    for m, inf, sup in ((v.medida_x, forma.vazio_inferior_x, forma.vazio_superior_x),
+                        (v.medida_y, forma.vazio_inferior_y, forma.vazio_superior_y)):
+        # cortado: as larguras que ficam (inf/2 + d, sup/2 + d) precisam ser positivas, m > |inf − sup|/4
+        if not _finito(m) or m < 0 or m > (inf + sup) / 2 + 1e-9 or (m > 0 and m <= abs(inf - sup) / 4):
+            return False
+    return True
+
+
+def nervura_do_dicionario(dados: dict, construir=None) -> Any:
+    """K.3d8a: `NervuraLaje` do JSON (no elemento e na exceção H.3 por ocorrência): fôrma e vazios em tuplas. Campo
+    desconhecido: `construir` acusa (arquivo); sem ele fica o dicionário, que a validação acusa."""
+    n = dict(dados)
+    if isinstance(n.get("forma"), dict):
+        if construir is not None:
+            n["forma"] = construir(FormaNervura, n["forma"], "laje.nervura.forma")
+        elif set(n["forma"]) <= set(FormaNervura.__dataclass_fields__):
+            n["forma"] = FormaNervura(**n["forma"])
+    if isinstance(n.get("vazios"), list):
+        lista = []
+        for i, v in enumerate(n["vazios"]):
+            if isinstance(v, dict):
+                v = dict(v)
+                if isinstance(v.get("centro"), list) and len(v["centro"]) == 2:
+                    v["centro"] = tuple(v["centro"])
+                if construir is not None:
+                    v = construir(VazioLaje, v, f"laje.nervura.vazios[{i}]")
+                elif set(v) <= set(VazioLaje.__dataclass_fields__):
+                    v = VazioLaje(**v)
+            lista.append(v)
+        n["vazios"] = lista
+    if construir is not None:
+        return construir(NervuraLaje, n, "laje.nervura")
+    if set(n) <= set(NervuraLaje.__dataclass_fields__):
+        return NervuraLaje(**n)
+    return dados
+
+
 def validar_laje(laje: Laje, base: str) -> list:
     from estructo.modelo import AVISO, ERRO, Problema
     p: list = []
@@ -1091,6 +1184,7 @@ def validar_laje(laje: Laje, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.rebaixo", f"{nome}: valor numérico inválido."))
     p.extend(problemas_das_cargas(laje, base, nome))
     p.extend(problemas_das_cargas_lineares(laje, base, nome))
+    p.extend(problemas_da_nervura(laje, base, nome))
     if laje.ponto_titulo is not None and not _pontos_validos([laje.ponto_titulo]):
         p.append(Problema(ERRO, f"{base}.ponto_titulo", f"{nome}: posição do título inválida."))
         return p

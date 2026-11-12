@@ -6,6 +6,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — M.2b1, servidor MCP na janela do Estructo (ADR-0008)
+
+- `estructo/mcp/http_local.py`: o servidor MCP por HTTP só em 127.0.0.1, porta livre na hora, token aleatório por
+  sessão (`Authorization: Bearer`, 401 sem ele), proteção de Host e Origin do SDK; porta e token num arquivo da pasta do
+  usuário (0600), apagado quando o servidor para.
+- `estructo_ui/mcp_sessao.py`: o despachante passa cada pedido para o thread da interface e espera; a diferença da IA
+  entra pelo `ComandoDominio` na pilha do pavimento dela, com a origem "IA: <cliente>" (Ctrl+Z desfaz); o desfazer
+  pela própria IA fica desligado com tela. Barra de estado "IA: desligada" ou "IA: <nível> · n propostas", com menu
+  Ligar/Desligar; painel Propostas da IA com o nível (escolha do engenheiro), aceitar e recusar. Desligado por padrão;
+  para com a janela. A sessão segue o projeto aberto (trocar de projeto descarta as propostas do anterior).
+- Latência medida aqui (contêiner Linux, 20 chamadas por HTTP com a passagem ao thread da interface): 48 ms por leitura
+  e 56 ms por proposta, dentro dos 100 ms do ADR; medir de novo no Predator.
+- Testes: `tests/test_mcp_m2b.py` (5), com o cliente MCP num thread por HTTP: proposta, aceite no painel e Ctrl+Z,
+  recusa, Execução direta, nível Leitura, token errado, arquivo de conexão. Captura `docs/capturas/M2b-propostas-ia.png`.
+- Pendências: M.2b2 (prévia fantasma e realce; Arquivo › Opções › IA) e M.2c.
+
 ## 12/11/2026 — M.2a, servidor MCP sem tela (ADR-0008)
 
 - `estructo/aplicacao/catalogo.py`: catálogo de comandos (nome estável, função, nível Leitura ou Modelagem, unidades da

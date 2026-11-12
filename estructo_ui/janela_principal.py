@@ -50,6 +50,7 @@ from estructo_ui.navegador import (
 )
 from estructo.modelo import biblioteca
 from estructo.modelo.comandos import ComandoRecusado, Historico, criar
+from estructo.modelo.comandos import so_anotacao as so_anotacao_dif
 from estructo import planta as pl
 from estructo.modelo import elementos as el
 from estructo_ui.janelas.biblioteca import JanelaAplicarBiblioteca, SubstituirPorBiblioteca
@@ -701,6 +702,12 @@ class JanelaPrincipal(QMainWindow):
         self.botao_grade.setChecked(True)
         self.botao_grade.toggled.connect(self._grade_nas_plantas)
         barra.addPermanentWidget(self.botao_grade)
+        # M.2b (ADR-0008, 3): sessão de IA por MCP, desligada por padrão; indicação na barra de estado
+        from estructo_ui.mcp_sessao import BotaoIA, SessaoIA
+        self.sessao_ia = SessaoIA(self)
+        self.dock_ia = None
+        self.botao_ia = BotaoIA(self.sessao_ia, self.abrir_propostas_ia)
+        barra.addPermanentWidget(self.botao_ia)
         barra.addPermanentWidget(self.botao_ocorrencias)   # no canto direito, como os avisos do Revit
         self._estado_de_editor = [self.barra_comando, self.coordenadas, rotulo_capturas, self.botao_lista_capturas,
                                   self.botao_grade, *self.botoes_captura.values()]
@@ -800,10 +807,21 @@ class JanelaPrincipal(QMainWindow):
         self._aplicar_perfil_de_area()
         self.statusBar().showMessage("Layout padrão restaurado", 4000)
 
+    def abrir_propostas_ia(self) -> None:
+        """M.2b: painel Propostas da IA (nível da sessão, aceitar e recusar), à direita."""
+        from estructo_ui.mcp_sessao import PainelPropostasIA
+        if self.dock_ia is None:
+            self.painel_ia = PainelPropostasIA(self.sessao_ia)
+            self.dock_ia = self._dock("Propostas da IA", "dockPropostasIA", self.painel_ia,
+                                      Qt.DockWidgetArea.RightDockWidgetArea)
+        self.dock_ia.show()
+        self.dock_ia.raise_()
+
     def closeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
         if not self.pode_descartar_alteracoes():
             evento.ignore()
             return
+        self.sessao_ia.desligar()        # M.2b: o servidor MCP para com a janela e o arquivo de conexão some
         if self._antes_da_area_maxima is not None:
             self.area_maxima()   # D.2R: sai do F11 antes de gravar o layout, senão os painéis somem na volta
         self._devolver_propriedades()   # J.16: o painel flutuante volta à lateral antes de gravar o layout
@@ -2265,7 +2283,13 @@ class JanelaPrincipal(QMainWindow):
     @property
     def pilha_desfazer(self) -> QUndoStack:
         """A pilha do modelo do pavimento de trabalho (criada na primeira vez), ativa no grupo."""
-        chave = self._chave_desfazer()
+        pilha = self.pilha_da_chave(self._chave_desfazer())
+        if self.grupo_desfazer.activeStack() is not pilha:
+            self.grupo_desfazer.setActiveStack(pilha)
+        return pilha
+
+    def pilha_da_chave(self, chave) -> QUndoStack:
+        """A pilha do modelo de uma chave (edifício, pavimento), criada na primeira vez, sem trocar a ativa."""
         pilha = self._pilhas_modelo.get(chave)
         if pilha is None:
             # sem undoLimit: a pilha descartaria comandos que o Historico guarda e os dois sairiam de sincronia
@@ -2276,8 +2300,6 @@ class JanelaPrincipal(QMainWindow):
             pilha.cleanChanged.connect(self._ao_mudar_limpo)
             self._pilhas_modelo[chave] = pilha
             self.grupo_desfazer.addStack(pilha)
-        if self.grupo_desfazer.activeStack() is not pilha:
-            self.grupo_desfazer.setActiveStack(pilha)
         return pilha
 
     def _ativar_pilha_do_pavimento(self) -> None:
@@ -2440,6 +2462,22 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             return False
         return True
+
+    def executar_dominio_ia(self, diferenca, chave, origem: str) -> None:
+        """M.2b (ADR-0008, 4): a diferença pedida pela IA entra como qualquer ação do usuário, pelo `ComandoDominio`
+        na pilha do pavimento dela (Ctrl+Z desfaz). Recusa sobe como `ComandoRecusado` e nada muda."""
+        from estructo.modelo.contorno_lajes import ajustar_lajes
+        if self.projeto is None or self.historico is None:
+            raise ComandoRecusado("nenhum projeto aberto")
+        edificio = next((e for e in self.projeto.edificios if e.id == diferenca.edificio_id), None)
+        if edificio is not None:
+            diferenca = ajustar_lajes(edificio, diferenca)
+        if self.plotagem_ligada and not so_anotacao_dif(diferenca):
+            raise ComandoRecusado("Fôrmas (Ctrl+P) não edita a modelagem")
+        chave = chave if chave is not None else self._chave_desfazer()
+        self.pilha_da_chave(chave).push(ComandoDominio(self.historico, diferenca, self._propagar_diferenca, chave,
+                                                       origem=origem))
+        self.statusBar().showMessage(diferenca.descricao, 4000)
 
     def _propagar_diferenca(self, diferenca) -> None:
         """I.3: a diferença do domínio (executar, desfazer, refazer) vai para todas as vistas 3D abertas."""

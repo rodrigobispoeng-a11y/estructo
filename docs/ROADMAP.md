@@ -387,9 +387,12 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] M.2a Sem tela: catálogo de comandos (`estructo/aplicacao/catalogo.py`, unidades da borda m, cm, graus, tf),
     sessão com os três níveis, propostas, proposta obsoleta e registro da IA no projeto (`estructo/mcp/sessao.py`),
     servidor por stdio (`python -m estructo.mcp`), `mcp` 2.3.0 registrado; testes com cliente em memória e stdio
-  - [ ] M.2b Borda Qt: HTTP em 127.0.0.1 com token, passagem para o thread da interface, `ComandoDominio` no
-    `QUndoStack` (com a origem "IA: <cliente>"), conferência em cópia medida contra os 100 ms, barra de estado com o nível, painel de propostas com aceitar e recusar, prévia fantasma e realce;
-    Arquivo › Opções › IA (MCP); capturas
+  - [ ] M.2b Borda Qt
+    - [x] M.2b1 HTTP em 127.0.0.1 com token e arquivo de conexão do usuário, passagem para o thread da interface,
+      `ComandoDominio` no `QUndoStack` do pavimento com a origem "IA: <cliente>" (Ctrl+Z desfaz), barra de estado com o
+      nível e as propostas, painel Propostas da IA com o nível, aceitar e recusar; captura
+    - [ ] M.2b2 Prévia fantasma da proposta selecionada na planta e no 3D, realce do que a IA criou ou mudou até a
+      próxima ação do usuário; ligar e desligar também em Arquivo › Opções › IA (MCP), lembrando a escolha
   - [ ] M.2c Catálogo maior: envelopes `criar_pilar`, `criar_viga`, `criar_laje`, `criar_eixo`, espelhar, matriz,
     dividir e unir vigas, os `COMANDOS` de volumetria e paramétricos; recursos `estructo://projeto/...`;
     pedido composto (uma ação só); `capturar_vista`; ponte `estructo-mcp-ponte`

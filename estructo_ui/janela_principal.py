@@ -3328,6 +3328,8 @@ class JanelaPrincipal(QMainWindow):
 
     def iniciar_anotacao(self, anotacao: str) -> bool:
         """J.3h: Texto, Nível (planta ou vista), Inclinação e Nota gravados na planta (decisão de 09/11/2026 22h39)."""
+        if anotacao in vol_ui.COMANDOS:                          # N.2b: a volumetria também se cria no 3D
+            return self._iniciar_volumetria(anotacao)
         planta = self._planta_de_trabalho()
         if planta is None:
             self.statusBar().showMessage("Abra o modelador na planta para desenhar", 4000)
@@ -3342,6 +3344,38 @@ class JanelaPrincipal(QMainWindow):
         nome, dica = ANOTACOES_DESENHO[anotacao]
         self.statusBar().showMessage(f"{nome}: {dica}", 6000)
         return True
+
+    def _iniciar_volumetria(self, comando: str) -> bool:
+        """N.2/N.2b: o sólido se cria na planta ou no 3D; o que concluir primeiro encerra o comando nos dois."""
+        planta = self._planta_de_trabalho()
+        vistas = [v for v in self._vistas_3d() if v.cena.edificio is not None]
+        if planta is None and not vistas:
+            self.statusBar().showMessage("Abra o modelador ou a vista 3D para criar o sólido", 4000)
+            return False
+        if planta is not None:
+            planta.iniciar_anotacao(comando)
+        ativa = (lambda p=planta, c=comando: p.comando == c) if planta is not None else None
+        vol_ui.iniciar_no_3d(vistas, comando, ativa, self._volumetria_do_3d)
+        self._ultimo_comando = vol_ui.COMANDOS[comando]
+        nome, dica = ANOTACOES_DESENHO[comando]
+        self.statusBar().showMessage(f"{nome}: {dica}", 6000)
+        return True
+
+    def _volumetria_do_3d(self, vista, tipo: str, pontos) -> bool:
+        """N.2b: cliques no 3D pediram o sólido: cria pelo comando de domínio e volta ao Selecionar."""
+        from estructo.modelo import volumetria as vol
+        try:
+            dif = vol.criar_pelo_3d(vista.cena.edificio, tipo, pontos)
+        except ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            dif = None
+        feito = dif is not None and self._executar_dominio(dif)
+        for v in self._vistas_3d():
+            v.encerrar_volumetria()
+        planta = self._planta_de_trabalho()
+        if planta is not None and planta.comando in vol_ui.COMANDOS:
+            planta.ativar_selecionar()
+        return feito
 
     def abrir_malha_eixos(self, origem) -> dict | None:
         """Gancho para os testes: a janela da malha; cancelada: None."""

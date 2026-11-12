@@ -15,6 +15,17 @@ def _marcar(prismas):
     return [replace(p, id=PREFIXO + p.id, elemento_id=PREFIXO + p.elemento_id) for p in prismas]
 
 
+def solidos_da_previa_3d(edificio, tipo: str, pontos3d) -> list:
+    """N.2b: prévia do sólido de volumetria pelos pontos clicados no 3D mais o cursor (m, absolutos)."""
+    from estructo.geometria.volumetria import solidos_da_volumetria
+    from estructo.modelo.volumetria import ObjetoVolumetria, campos_do_3d
+    achado = campos_do_3d(edificio, tipo, pontos3d)
+    if achado is None:
+        return []
+    pav_id, campos = achado
+    return _marcar(solidos_da_volumetria(edificio, ObjetoVolumetria(nome="VOL", tipo=tipo, **campos), pav_id))
+
+
 def solidos_da_previa(edificio, pavimento_id: str, tipo: str, pontos, opcoes: dict) -> list:
     """Prismas do elemento que o lançamento vai criar. `tipo`: "Pilar" (pontos = [ponto de inserção]), "Viga"
     (vértices já clicados mais o cursor) ou "Laje" (contorno do vazio). `opcoes`: as da barra de opções (b, h,

@@ -269,6 +269,21 @@ class RendererVTK:
         vertices = [tuple(pts.GetPoint(i)) for i in range(pts.GetNumberOfPoints())]
         return tuple(picker.GetPickPosition()), tuple(picker.GetPickNormal()), vertices
 
+    def raio_no_pixel(self, x: int, y: int):
+        """N.2b: (origem, direção) do raio de visão pelo pixel (do plano próximo ao distante da câmera)."""
+        if self.janela is None:
+            return None
+        pontos = []
+        for profundidade in (0.0, 1.0):
+            self.ren.SetDisplayPoint(float(x), float(y), profundidade)
+            self.ren.DisplayToWorld()
+            wx, wy, wz, w = self.ren.GetWorldPoint()
+            if not w:
+                return None
+            pontos.append((wx / w, wy / w, wz / w))
+        (ax, ay, az), (bx, by, bz) = pontos
+        return (ax, ay, az), (bx - ax, by - ay, bz - az)
+
     def ponto_na_tela(self, p) -> tuple[float, float]:
         self.ren.SetWorldPoint(*p, 1.0)
         self.ren.WorldToDisplay()

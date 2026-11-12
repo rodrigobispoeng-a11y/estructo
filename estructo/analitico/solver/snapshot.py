@@ -12,10 +12,11 @@ Sem Qt. Um caso de carga do snapshot por chamada; o conjunto de rigidez é o do 
 - Offsets rígidos pelo vetor global; liberações locais; vínculos (restrições e molas numéricas, kN/m e kN·m/rad);
   graus de liberdade inativos (grelha: só UZ, RX e RY); cargas uniformes do caso no trecho deformável.
 - S.2b2: elo rígido e diafragma como ligações mestre–escravo do núcleo (`nucleo.Ligacao`). Os elos ligados entre si
-  formam um corpo rígido com uma raiz (o nó com vínculo, se houver; senão o menor ID) e os outros nós seguem a raiz
-  nos 6 GL. Diafragma: os escravos seguem o mestre em UX, UY e RZ; o mestre, sem rigidez própria, fica só com esses
-  GL ativos. Escravo do diafragma que é nó não raiz de um elo sai do diafragma se a raiz do elo está no mesmo
-  diafragma (a ligação já vem pelo elo); se não está, bloqueia (dois mestres para o mesmo nó).
+  formam um corpo rígido com uma raiz (o nó com vínculo; senão o nó escravo de diafragma; senão o menor ID) e os
+  outros nós seguem a raiz nos 6 GL. Diafragma: os escravos seguem o mestre em UX, UY e RZ; o mestre, sem rigidez
+  própria e sem barra, fica só com esses GL ativos. Escravo do diafragma que é nó não raiz de um elo sai do diafragma
+  (a raiz, no mesmo diafragma, já leva o corpo rígido). Bloqueiam: elo com dois nós apoiados, elo com nós em
+  diafragmas diferentes ou com apoio e diafragma, nó escravo de dois diafragmas, mestre com barra, vínculo ou elo.
 - Tabela de capacidades (`CAPACIDADES`): o que o núcleo ainda não resolve bloqueia com diagnóstico, nunca é ignorado
   em silêncio (ADR-0009, seção C).
 """
@@ -183,14 +184,36 @@ def _ligacoes(snap: ct.AnalysisSnapshot) -> tuple[list[tuple[str, str, tuple[boo
     for n in pai:
         grupos.setdefault(raiz(n), []).append(n)
     apoiados = {v.no for v in snap.vinculos}
+    diafragma_de: dict[str, str] = {}
+    mestres: set[str] = set()
+    for d in snap.diafragmas:
+        if d.mestre not in nos or any(e not in nos for e in d.escravos):
+            raise _Conflito("S2-DIAFRAGMA", f"diafragma {d.id} com nó inexistente")
+        if d.mestre in mestres:
+            raise _Conflito("S2-DIAFRAGMA", f"nó {d.mestre} mestre de dois diafragmas")
+        mestres.add(d.mestre)
+        for e in d.escravos:
+            if e in diafragma_de:
+                raise _Conflito("S2-DIAFRAGMA", f"nó {e} escravo de dois diafragmas")
+            diafragma_de[e] = d.id
+    nas_barras = {n for b in snap.barras for n in (b.no_i, b.no_j)}
+    for m in sorted(mestres):
+        if m in nas_barras or m in apoiados or m in diafragma_de:
+            raise _Conflito("S2-DIAFRAGMA", f"mestre {m} com barra, vínculo ou escravo de outro diafragma (o mestre "
+                            "não tem rigidez própria)")
     lig: list[tuple[str, str, tuple[bool, ...]]] = []
     raiz_de: dict[str, str] = {}
     for membros in grupos.values():
         com_apoio = sorted(m for m in membros if m in apoiados)
+        diafs = {diafragma_de[m] for m in membros if m in diafragma_de}
         if len(com_apoio) > 1:
             raise _Conflito("S2-ELO-APOIO", f"elo rígido entre nós apoiados ({', '.join(com_apoio)}): "
                             f"{CAPACIDADES['elo_conflito'][1]}")
-        r = com_apoio[0] if com_apoio else min(membros)
+        if len(diafs) > 1 or (diafs and com_apoio):
+            raise _Conflito("S2-ELO-DIAFRAGMA", f"elo rígido de {min(membros)} com nós em diafragmas diferentes ou "
+                            f"com apoio e diafragma: {CAPACIDADES['elo_conflito'][1]}")
+        no_diafragma = sorted(m for m in membros if m in diafragma_de)
+        r = com_apoio[0] if com_apoio else (no_diafragma[0] if no_diafragma else min(membros))
         for m in sorted(membros):
             raiz_de[m] = r
             if m != r:
@@ -198,17 +221,10 @@ def _ligacoes(snap: ct.AnalysisSnapshot) -> tuple[list[tuple[str, str, tuple[boo
     ativos: dict[str, tuple[bool, ...]] = {}
     for d in snap.diafragmas:
         gl = tuple(g in d.gl for g in ct.GLS)
-        if d.mestre not in nos or any(e not in nos for e in d.escravos):
-            raise _Conflito("S2-DIAFRAGMA", f"diafragma {d.id} com nó inexistente")
         ativos[d.mestre] = gl
-        escravos = set(d.escravos)
-        for e in sorted(escravos):
-            r = raiz_de.get(e, e)
-            if r == e:
+        for e in sorted(d.escravos):
+            if raiz_de.get(e, e) == e:            # o não raiz de um elo já segue a raiz, que está neste diafragma
                 lig.append((d.mestre, e, gl))
-            elif r not in escravos:
-                raise _Conflito("S2-ELO-DIAFRAGMA", f"nó {e} segue o elo de {r}, fora do diafragma {d.id}: "
-                                f"{CAPACIDADES['elo_conflito'][1]}")
     return lig, ativos
 
 

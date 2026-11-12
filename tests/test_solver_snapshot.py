@@ -268,6 +268,79 @@ def test_diafragma_do_portico():
         assert ue[5] == pytest.approx(tz, rel=1e-9, abs=1e-15)
 
 
+def _portico_canto_com_diafragma():
+    """Pórtico de 2 pavimentos, 4 pilares, vigas e laje, diafragma por nó mestre; P1 de canto muda de seção na cota 3
+    (elo rígido horizontal com uma só ponta no diafragma do Tipo)."""
+    from estructo.geometria import solidos
+    ed = Edificio("P", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                  Pavimento("Tipo", 3.0, 3.0, "Tipo"),
+                                                  Pavimento("Cobertura", 6.0, 3.0, "Cobertura")])
+    proj = Projeto(edificios=[ed])
+    fund, tipo, cob = ed.pavimentos
+    for i, (x, y) in enumerate(((0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)), start=1):
+        p = el.Pilar(f"P{i}", x=x, y=y, nasce_pavimento_id=fund.id, morre_pavimento_id=tipo.id,
+                     vinculo="Elástico contínuo")
+        el.sincronizar_lances(ed, p)
+        p.lances[0].b, p.lances[0].h = 0.20, 0.60
+        p.lances[1].b, p.lances[1].h = 0.20, (0.40 if i == 1 else 0.60)
+        if i == 1:
+            p.insercao = list(solidos._CANTOS)[1]
+        ed.pilares.append(p)
+    eixos = {"V1": [(0.0, 0.0), (4.0, 0.0)], "V2": [(0.0, 2.5), (4.0, 2.5)],
+             "V3": [(0.0, 0.0), (0.0, 2.5)], "V4": [(4.0, 0.0), (4.0, 2.5)]}
+    for pav in (tipo, cob):
+        for nome, e in eixos.items():
+            pav.vigas.append(el.Viga(nome, b=0.20, h=0.50, pontos=e))
+        pav.lajes.append(el.Laje("L1", tipo="Maciça", contorno=[(0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)],
+                                 espessura=0.12))
+    proj.criterios.append(Criterio("portico_diafragma_mestre_escravo", 1.0, "edifício", ed.id))
+    for chave in ("portico_flexibilizar_ligacoes", "portico_secao_t"):
+        proj.criterios.append(Criterio(chave, 0.0, "edifício", ed.id))
+    s = portico.gerar(proj, ed)
+    pilar = next(b for b in s.barras if any(o.motivo == "lance_pilar" for o in b.origem))
+    return replace(s, casos=(ct.CasoAnalise("Lateral", "ELS", "teste"),),
+                   cargas=(ct.CargaBarra("Q1", "Lateral", pilar.id, (2.0, 0.0, 0.0), ()),))
+
+
+def test_raiz_do_elo_nao_depende_do_hash():
+    """O mesmo modelo com a outra ponta do elo no diafragma (o que outra ordem dos IDs daria) resolve igual: a raiz é
+    o nó do diafragma, não o menor ID. A ponta fora do diafragma segue a raiz como corpo rígido."""
+    s = _portico_canto_com_diafragma()
+    elo = next(b for b in s.barras if b.tipo == "elo_rigido")
+    a, b = elo.no_i, elo.no_j
+    d0 = next(d for d in s.diafragmas if a in d.escravos or b in d.escravos)
+    dentro, fora = (a, b) if a in d0.escravos else (b, a)
+    trocado = replace(d0, escravos=tuple(sorted((set(d0.escravos) - {dentro}) | {fora})))
+    s2 = replace(s, diafragmas=tuple(trocado if d is d0 else d for d in s.diafragmas))
+    for snap in (s, s2):
+        r = ss.resolver_snapshot(snap, "Lateral")
+        assert sum(v[0] for v in r.reacoes.values()) == pytest.approx(-6.0, rel=1e-9)
+    # as duas pontas no mesmo diafragma: a não raiz sai dele, sem conflito
+    ambos = replace(d0, escravos=tuple(sorted(set(d0.escravos) | {a, b})))
+    s3 = replace(s, diafragmas=tuple(ambos if d is d0 else d for d in s.diafragmas))
+    assert ss.capacidades(s3, "Lateral")[0] == []
+
+
+def test_conflitos_de_elo_e_diafragma():
+    s = _portico_canto_com_diafragma()
+    elo = next(b for b in s.barras if b.tipo == "elo_rigido")
+    d0 = next(d for d in s.diafragmas if elo.no_i in d.escravos or elo.no_j in d.escravos)
+    # as pontas do elo em diafragmas diferentes
+    outro = next(d for d in s.diafragmas if d is not d0)
+    fora = elo.no_j if elo.no_i in d0.escravos else elo.no_i
+    s2 = replace(s, diafragmas=tuple(replace(d, escravos=d.escravos + (fora,)) if d is outro else d
+                                     for d in s.diafragmas))
+    assert {e.codigo for e in ss.capacidades(s2, "Lateral")[0]} == {"S2-ELO-DIAFRAGMA"}
+    # elo entre dois nós apoiados
+    v = s.vinculos[0]
+    s3 = replace(s, diafragmas=(), vinculos=(replace(v, id="Va", no=elo.no_i), replace(v, id="Vb", no=elo.no_j)))
+    assert {e.codigo for e in ss.capacidades(s3, "Lateral")[0]} == {"S2-ELO-APOIO"}
+    # mestre com barra
+    b0 = next(b for b in s.barras if b.tipo == "portico")
+    s4 = replace(s, diafragmas=(replace(d0, mestre=b0.no_i),) + tuple(d for d in s.diafragmas if d is not d0))
+    assert "S2-DIAFRAGMA" in {e.codigo for e in ss.capacidades(s4, "Lateral")[0]}
+
+
 def test_contrato_inconsistente_nao_passa_calado():
     s = _com_carga_lateral(_pilar_isolado(), (1.0, 0.0, 0.0))
     v = s.vinculos[0]

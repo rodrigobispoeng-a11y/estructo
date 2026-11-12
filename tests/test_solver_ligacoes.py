@@ -98,3 +98,27 @@ def test_ligacoes_invalidas(ligacoes, apoio, mensagem):
                     ligacoes=ligacoes)
     with pytest.raises(ValueError, match=mensagem):
         nu.resolver(p)
+
+
+GRELHA = (False, False, True, True, True, False)
+
+
+def test_gl_preso_e_inativo_sem_reacao():
+    """Contrato do Problema (S.2a): GL inativo fica preso, sem reação, mesmo com apoio declarado nele. Barra inclinada
+    de (0; 0; 0) a (4; 0; 1) com GL de grelha nos dois nós, apoio nos 6 GL em 0 e Fz = −10 em 1: só UZ, RX e RY
+    reagem (Fz = 10)."""
+    p = nu.Problema([(0.0, 0.0, 0.0), (4.0, 0.0, 1.0)], [_el(0, 1)], {0: PRESO}, {1: (0, 0, -10.0, 0, 0, 0)},
+                    gl_ativos={0: GRELHA, 1: GRELHA})
+    r = nu.resolver(p)
+    assert r.reacoes[0][2] == pytest.approx(10.0, rel=1e-12)
+    assert (r.reacoes[0][0], r.reacoes[0][1], r.reacoes[0][5]) == (0.0, 0.0, 0.0)
+
+
+@pytest.mark.parametrize("ativos", [{0: GRELHA}, {1: GRELHA}])
+def test_ligacao_entre_gl_ativo_e_inativo(ativos):
+    """Mestre com UX inativo e escravo com UX ativo (ou o contrário): a restrição ou a carga sumiria; ValueError."""
+    p = nu.Problema([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (5.0, 0.0, 0.0)], [_el(1, 2)], {2: PRESO},
+                    {0: (5.0, 0, 0, 0, 0, 0)} if 0 not in ativos else {}, gl_ativos=ativos,
+                    ligacoes=[nu.Ligacao(1, 0)])
+    with pytest.raises(ValueError, match="ativo e inativo"):
+        nu.resolver(p)

@@ -218,8 +218,8 @@ def resolver(p: Problema, metodo: str = "auto") -> Resultado:
         ur[livre], usado = _resolver_sistema(kl, Fr[livre], metodo)
     u = T @ ur
     reacoes = np.zeros(6 * n)
-    apoio = ind[preso[ind]]
-    reacoes[apoio] = (Kr @ ur - Fr)[preso[ind]]
+    no_apoio = preso[ind] & ~inativo[ind]          # GL inativo fica preso, sem reação (contrato do Problema)
+    reacoes[ind[no_apoio]] = (Kr @ ur - Fr)[no_apoio]
     com_mola = (mola != 0.0) & ~preso & ~inativo
     reacoes[com_mola] = -(mola * u)[com_mola]     # molas: a força que a mola faz é −k·u
     esforcos, locais = [], []
@@ -242,11 +242,15 @@ def _transformacao(p: Problema, n: int, inativo: np.ndarray):
         usa = np.asarray(lg.gl, dtype=bool)
         for k in np.flatnonzero(usa):
             s = 6 * lg.escravo + k
+            termos = [(6 * lg.mestre + j, c[k, j]) for j in np.flatnonzero(usa) if c[k, j] != 0.0]
+            # GL ativo ligado a GL inativo: a restrição ou a carga sumiria em silêncio (ADR-0009, seção C)
+            if any(inativo[m] != inativo[s] for m, _c in termos):
+                raise ValueError("ligação rígida entre grau de liberdade ativo e inativo")
             if inativo[s]:
                 continue
             if s in expr:
                 raise ValueError("grau de liberdade escravo de duas ligações rígidas")
-            expr[s] = [(6 * lg.mestre + j, c[k, j]) for j in np.flatnonzero(usa) if c[k, j] != 0.0]
+            expr[s] = termos
     resolvido: dict[int, dict[int, float]] = {}
 
     def resolver_gl(s: int, caminho: frozenset) -> dict[int, float]:

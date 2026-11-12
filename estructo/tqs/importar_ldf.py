@@ -269,7 +269,14 @@ def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje
             dx, dy = dy, dx
         mx, my = (0.0 if abs(d - m) <= 1e-3 else d for d, m in zip((dx, dy), medias))   # inteiro: 0
         vazios.append(VazioLaje(tuple(v.centro), mx, my))
-    return NervuraLaje(forma, n.capa, angulo, n.enchimento * KN_POR_TF, vazios)
+    capiteis = []
+    for poli in planta.capiteis:
+        pts = [tuple(q) for q in poli]
+        if len(pts) > 3 and math.dist(pts[0], pts[-1]) < 1e-6:
+            pts = pts[:-1]                               # o LDF fecha o polígono repetindo o primeiro ponto
+        if len(pts) >= 3 and pg.ponto_no_poligono(pg.centroide(pts), contorno) != pg.FORA:
+            capiteis.append(pts)
+    return NervuraLaje(forma, n.capa, angulo, n.enchimento * KN_POR_TF, vazios, capiteis)
 
 
 def _conferir_total(pt: PlantaTQS, avisos: list[str]) -> None:

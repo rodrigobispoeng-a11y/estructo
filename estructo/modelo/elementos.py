@@ -215,6 +215,9 @@ class NervuraLaje:
     angulo: float = 0.0
     peso_enchimento: float = 0.0
     vazios: list[VazioLaje] = field(default_factory=list)
+    # K.3d8c: capitéis (regiões maciças junto dos pilares, o CAPITEL do TQS), polígonos em m; na grelha, as barras
+    # dentro deles têm a flexão e a torção divididas pelos critérios do capitel
+    capiteis: list[list[tuple[float, float]]] = field(default_factory=list)
 
 
 @dataclass
@@ -1124,6 +1127,8 @@ def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
                           f"+ altura da fôrma ({(n.capa + n.forma.altura) * 100:g} cm)."))
     if not (_finito(n.angulo) and _finito(n.peso_enchimento) and n.peso_enchimento >= 0):
         p.append(Problema(ERRO, caminho, f"{nome}: ângulo ou peso do enchimento inválido."))
+    if not isinstance(n.capiteis, list) or any(not _pontos_validos(c) or pg.problemas_poligono(c) for c in n.capiteis):
+        p.append(Problema(ERRO, f"{caminho}.capiteis", f"{nome}: capitel com polígono inválido."))
     if not isinstance(n.vazios, list) or not all(_vazio_valido(v, n.forma) for v in n.vazios):
         p.append(Problema(ERRO, f"{caminho}.vazios", f"{nome}: vazios inválidos (centro ou largura fora da fôrma)."))
     return p
@@ -1149,6 +1154,8 @@ def nervura_do_dicionario(dados: dict, construir=None) -> Any:
             n["forma"] = construir(FormaNervura, n["forma"], "laje.nervura.forma")
         elif set(n["forma"]) <= set(FormaNervura.__dataclass_fields__):
             n["forma"] = FormaNervura(**n["forma"])
+    if isinstance(n.get("capiteis"), list):
+        n["capiteis"] = [_pontos_do_arquivo(c) for c in n["capiteis"]]
     if isinstance(n.get("vazios"), list):
         lista = []
         for i, v in enumerate(n["vazios"]):

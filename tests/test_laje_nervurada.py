@@ -145,3 +145,13 @@ def test_vazio_cortado_em_forma_retangular():
     f = FormaNervura("R", "Teste", "bidirecional", 0.21, 0.65, 0.60, 0.56, 0.80, 0.75, 0.71)
     assert volume_do_vazio(f) == pytest.approx(0.088942, rel=1e-12)
     assert volume_do_vazio(f, 0.365, 0.0) == pytest.approx(0.044471, rel=1e-12)
+
+
+def test_capitel_valida_e_passa_pelo_arquivo(tmp_path):
+    proj, ed, tipo, laje = _caso()
+    laje.nervura.capiteis = [[(0.0, 0.0), (0.5, 0.0), (0.5, 0.5), (0.0, 0.5)]]
+    assert not [x for x in el.validar_laje(laje, "laje") if x.severidade == ERRO]
+    lido = arquivo.abrir(arquivo.salvar(proj, tmp_path / "c.estr")).edificios[0].pavimentos[1].lajes[0]
+    assert lido.nervura.capiteis == [[(0.0, 0.0), (0.5, 0.0), (0.5, 0.5), (0.0, 0.5)]]
+    laje.nervura.capiteis = [[(0.0, 0.0), (0.5, 0.0)]]
+    assert any("capitel" in x.mensagem for x in el.validar_laje(laje, "laje") if x.severidade == ERRO)

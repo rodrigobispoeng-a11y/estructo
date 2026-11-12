@@ -53,7 +53,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
               "grelha_divisor_plastificacao", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
               "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t",
-              "grelha_divisor_torcao_nervuras")
+              "grelha_divisor_torcao_nervuras", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao")
 
 
 class _Gerador:
@@ -333,12 +333,12 @@ class _Gerador:
             m = (p0[0] + tm * d[0], p0[1] + tm * d[1])
             largura = self.largura(m, d, regiao, direcao, paralelas, c)
             larguras.append(largura)
-            secao, fj_barra = self.secao_da_laje(r, m, direcao, largura, fj)
-            secoes.append((secao, fj_barra))
+            secao, fj_barra, fi_barra = self.secao_da_laje(r, m, direcao, largura, fj)
+            secoes.append((secao, fj_barra, fi_barra))
             origem = ct.OrigemAnalitica(laje.id, laje.revisao, "barra", None, self.k, 1, f"malha_{direcao}")
-            self.barra("grelha_laje", a, b, secao, self.material, [origem], fj_barra, largura=largura)
+            self.barra("grelha_laje", a, b, secao, self.material, [origem], fj_barra, largura=largura, fi=fi_barra)
         fi = 1.0 / self.p("grelha_divisor_plastificacao")
-        for toco, (ext, no_ext), (face, no_face), largura, (secao, fj_barra) in (
+        for toco, (ext, no_ext), (face, no_face), largura, (secao, fj_barra, _fi) in (
                 (toco_a, (ta, na), (params[0], nos[0]), larguras[0], secoes[0]),
                 (toco_b, (tb, nb), (params[-1], nos[-1]), larguras[-1], secoes[-1])):
             if toco:
@@ -386,23 +386,30 @@ class _Gerador:
         cx, cy = map(float, cheio.centro)
         origem = {"y": cx + intereixo["y"] / 2, "x": cy + intereixo["x"] / 2}
         secoes = {d: fn.secao_da_nervura(f, forma_da[d], n.capa) for d in ("y", "x")}
-        return {"intereixo": intereixo, "origem": origem, "bases": bases, "secoes": secoes, "capa": n.capa}
+        capiteis = [[tuple(map(float, q)) for q in c] for c in n.capiteis if len(c) >= 3]
+        return {"intereixo": intereixo, "origem": origem, "bases": bases, "secoes": secoes, "capa": n.capa,
+                "capiteis": capiteis}
 
-    def secao_da_laje(self, r, m, direcao, largura, fj) -> tuple[str, float]:
-        """Seção e fator de torção da barra de laje com o meio em m: na nervurada, a T da nervura (escalada pela largura
-        tributária / intereixo) quando há vazio logo ao lado da nervura, com o divisor de torção das nervuras; senão
-        (maciça, ou trecho maciço da nervurada), o retângulo largura × espessura com G1."""
+    def secao_da_laje(self, r, m, direcao, largura, fj) -> tuple[str, float, float]:
+        """Seção, fator de torção e fator de flexão da barra de laje com o meio em m: na nervurada, a T da nervura
+        (escalada pela largura tributária / intereixo) quando há vazio logo ao lado da nervura, com o divisor de torção
+        das nervuras; no capitel (meio dentro ou na borda dele, K.3d8c), o retângulo com a flexão e a torção divididas
+        pelos critérios do capitel; senão (maciça, ou trecho maciço da nervurada), o retângulo largura × espessura com
+        G1."""
         nv = self._nerv
         if nv is None:
-            return self.secao(largura, r.espessura), fj
+            return self.secao(largura, r.espessura), fj, 1.0
+        if any(pg.ponto_no_poligono(m, c) != pg.FORA for c in nv["capiteis"]):
+            return (self.secao(largura, r.espessura), 1.0 / self.p("grelha_capitel_divisor_torcao"),
+                    1.0 / self.p("grelha_capitel_divisor_flexao"))
         s = nv["secoes"][direcao]
         folga = s.bw_inferior / 2 + 0.005                 # logo depois da face da nervura, embaixo
         perp = (1.0, 0.0) if direcao == "y" else (0.0, 1.0)
         nervura = any(x0 < px < x1 and y0 < py < y1 for x0, x1, y0, y1 in nv["bases"]
                       for px, py in ((m[0] + k * folga * perp[0], m[1] + k * folga * perp[1]) for k in (-1, 1)))
         if not nervura:
-            return self.secao(largura, r.espessura), fj
-        return self.secao_nervura(s, largura), 1.0 / self.p("grelha_divisor_torcao_nervuras")
+            return self.secao(largura, r.espessura), fj, 1.0
+        return self.secao_nervura(s, largura), 1.0 / self.p("grelha_divisor_torcao_nervuras"), 1.0
 
     def secao_nervura(self, s, largura) -> str:
         """Seção T da nervura (`formas_nervura.secao_da_nervura`: trapézio mais a capa do intereixo) para a largura

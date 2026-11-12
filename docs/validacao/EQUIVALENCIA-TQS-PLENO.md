@@ -107,9 +107,10 @@ Legenda da coluna Situação:
 | Lajes e vigas protendidas | Opcional | Funcionalidade opcional (`protensao`) | G13 | planejado (motor do FNSvigas) |
 | Máximo de lajes por pavimento | 1000 | ≥ 1000 | G02/G05A | novo: medir |
 | Detalhamento de armaduras com alternância | ✓ | ✓ | G10A | planejado |
-| Lajes planas sem vigas (cogumelo) | ✓ | ✓ (punção: motor do CalcPunc) | G07/G10 | planejado |
+| Lajes planas sem vigas (cogumelo) | ✓ | ✓ (punção: motor do CalcPunc) | G07/G10L | planejado |
+| Lajes maciças: esforços por faixa, dimensionamento e detalhamento de positivos e negativos | ✓ | ✓ (PLANEJAMENTO 11.6) | G10L | planejado (fase L) |
 | Só edição de desenho de lajes protendidas | Opcional | (dentro da funcionalidade de protensão) | G13 | planejado |
-| Lajes treliçadas: dimensionamento e desenho | ✓ | ✓ (`TIPOS_LAJE` já tem "Treliçada") | G10A | modelo |
+| Lajes treliçadas: dimensionamento e desenho | ✓ | ✓ (`TIPOS_LAJE` já tem "Treliçada") | G10L | modelo |
 | Laje em flexão composta | ✓ | ✓ | G10 | planejado |
 
 ## 3. Elementos especiais, desenho e compatibilidade

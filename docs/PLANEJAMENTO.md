@@ -1,8 +1,8 @@
 # ESTRUCTO — Planejamento integrado
 
-**Versão 0.11 • 10/11/2026 • Documento único e evolutivo**
+**Versão 0.13 • 12/11/2026 • Documento único e evolutivo**
 
-Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; os pedidos de 07/11/2026 sobre modelador, vistas, documentação e emissão, com **[v0.8]**; a meta de equivalência ao TQS Pleno, com **[v0.9]**; o preparo para controle por IA via MCP, com **[v0.10]**; os objetos de volumetria (sólidos 3D sem caráter estrutural), com **[v0.11]**; o editor gráfico e de armaduras (ADR-0007), com **[v0.12]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
+Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; os pedidos de 07/11/2026 sobre modelador, vistas, documentação e emissão, com **[v0.8]**; a meta de equivalência ao TQS Pleno, com **[v0.9]**; o preparo para controle por IA via MCP, com **[v0.10]**; os objetos de volumetria (sólidos 3D sem caráter estrutural), com **[v0.11]**; o editor gráfico e de armaduras (ADR-0007), com **[v0.12]**; o dimensionamento e o detalhamento de lajes como frente própria, com **[v0.13]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
 
 Este documento planeja o trabalho. Não registra como implementados recursos futuros, não certifica motores existentes, não executa validação normativa e não demonstra equivalência ao TQS. Ainda não houve execução de solver, comparação numérica com o TQS nem benchmark do visualizador.
 
@@ -99,9 +99,9 @@ O roadmap técnico (seção 16) leva muito tempo até o primeiro dimensionamento
 |---|---|---|
 | R0 Fundação | Ligação viga–pilar armada, editável em 2D/3D, com prancha mínima e IFC | G00, G01, G02, G03 |
 | R1 Detalhamento com esforços importados | Importar geometria e esforços do TQS (formatos textuais documentados), detalhar vigas e pilares com barras reais, ver em 3D, detectar colisões e emitir pranchas de armação | G03A, G04T, G10A (vigas e pilares) |
-| R2 Modelador de pavimento | Lançamento por pavimento com 3D simultâneo, plantas de formas associativas, IFC do pavimento | G05A, G11A (formas) |
+| R2 Modelador de pavimento | Lançamento por pavimento com 3D simultâneo, plantas de formas associativas, IFC do pavimento; [v0.13, proposta D-130] lajes maciças detalhadas com esforços importados do TQS | G05A, G11A (formas), G10L (maciças, esforços importados) |
 | R3 Análise própria linear | Pórtico espacial, ações, combinações e Modelo IV validados contra o TQS | G04, G05, G06, G07 |
-| R4 Edifício completo | Modelo VI, estabilidade e segunda ordem, dimensionamento integrado, reconciliação e produção | G08, G09, G10, G11, G11A |
+| R4 Edifício completo | Modelo VI, estabilidade e segunda ordem, dimensionamento integrado, reconciliação e produção; lajes com esforços próprios e os demais tipos | G08, G09, G10, G10L, G11, G11A |
 | R5 Capacidades avançadas | Construção incremental, reologia, protensão, dinâmica e liberação geral | G12, G13, G14, G15 |
 
 O R1 usa o que a família já faz hoje com o TQS: leitura da listagem GREANA, dos esforços exportados e da planta de formas em DXF (CalcPunc, Nokkentved), e escrita para o editor de armação do TQS por Python (CalcPunc/PavPlus). [v0.5] A leitura por arquivos texto e DXF funciona em todas as versões. A integração por Python só existe na **V25**: na V22 e na V23 o R1 trabalha apenas por arquivos, e a volta de armaduras para o TQS fica restrita à V25. Isso também fornece a infraestrutura para extrair baselines na validação (seção 19).
@@ -362,7 +362,7 @@ A consulta de esforços retorna N, Vy, Vz, T, My, Mz com estação, eixo, combin
 |---|---|---|
 | DIM-01 | Vigas | Flexão, cortante/torção, serviço, ancoragem, emendas e proposta de barras |
 | DIM-02 | Pilares | N/My/Mz simultâneos, esbeltez, segunda ordem local, interação e arranjo |
-| DIM-03 | Lajes | Faixas/regiões, momentos, cortantes, punção, flechas e malhas |
+| DIM-03 | Lajes | Faixas/regiões, momentos, cortantes, punção, flechas e malhas; [v0.13] frente própria com gate G10L (11.6) |
 | DIM-04 | Fundações | Reações simultâneas, solo, contato, grupo e verificações estruturais |
 | DIM-05 | Paredes/núcleos | Integração dos campos, regiões críticas e verificações específicas |
 | DIM-06 | Protensão | Traçado, etapas, perdas, hiperestáticos, estados e armaduras complementares |
@@ -579,7 +579,7 @@ O Editor Rápido do TQS regenera desenhos e sua documentação registra riscos d
 Anotações são preservadas por âncoras semânticas; se a barra ou face desaparecer, a referência fica órfã e pode ser reassociada, nunca recolocada no objeto mais próximo. O engenheiro compara massas, marcas, peças novas e suprimidas antes de aceitar.
 
 ### 11.4 Casos de aceite de detalhamento [v0.5, reunidos]
-Pilar (referência Eberick): lance simples, continuidade entre lances, mudança de seção com barra dobrada ou espera, emendas, distribuição variável de estribos, seção não retangular. Viga: contínua de três vãos com negativos, porta-estribos, estribos com trechos de espaçamento variável, ancoragem em apoio extremo, viga de transição. Laje: positivas e negativas com cortes, borda livre, furo. Conferir correspondência de barras entre vistas, comprimentos, marcas, massa e ausência de sobreposição de textos em escalas diferentes.
+Pilar (referência Eberick): lance simples, continuidade entre lances, mudança de seção com barra dobrada ou espera, emendas, distribuição variável de estribos, seção não retangular. Viga: contínua de três vãos com negativos, porta-estribos, estribos com trechos de espaçamento variável, ancoragem em apoio extremo, viga de transição. Laje: positivas e negativas com cortes, borda livre, furo ([v0.13] ampliado na 11.6: balanço, canto, lajes de vãos e espessuras diferentes, nervurada, treliçada, lisa com punção). Conferir correspondência de barras entre vistas, comprimentos, marcas, massa e ausência de sobreposição de textos em escalas diferentes.
 
 ### 11.5 Editor gráfico e de armaduras [v0.12]
 Pedido de 12/11/2026, decidido no ADR-0007 (decisões respondidas pelo Eng. Rodrigo às 00h30):
@@ -597,6 +597,68 @@ Pedido de 12/11/2026, decidido no ADR-0007 (decisões respondidas pelo Eng. Rodr
   pilares e vigas.
 
 Fases e itens: ROADMAP, Fase P.
+
+### 11.6 Dimensionamento e detalhamento de lajes [v0.13]
+Pedido do Eng. Rodrigo em 12/11/2026 (00h38): o detalhamento de lajes exige, por si só, muito esforço, e o plano tem
+de tratá-lo assim. Até a v0.12 ele aparecia só como uma linha no DIM-03, um caso na 11.4 e um item da 13.5.
+
+**Por que é uma frente própria.** Nenhum app da família detalha lajes (o CalcPunc trata a punção e lê as negativas
+do PavPlus do TQS, mas não gera positivos e negativos). A referência é só o TQS e o padrão do escritório. E a laje
+junta, num só elemento, problemas que nas vigas e nos pilares ficam separados:
+
+1. **Esforços em superfície, não em barra.** Os momentos da grelha (ou da malha) têm de ser integrados em faixas e
+   regiões, com a regra de suavização dos picos junto aos pilares e da largura de cada faixa (6.3). Os momentos
+   volventes (torção da placa) entram no dimensionamento por critério declarado.
+2. **Região e direção.** Cada laje tem direção principal, regiões de positivo e faixas de negativo sobre cada apoio,
+   que dependem do contorno, das vigas, dos furos, das bordas livres e das lajes vizinhas (continuidade, desnível,
+   espessuras diferentes, rebaixo).
+3. **Dimensionamento.** Flexão por faixa nas duas direções com a altura útil de cada camada, armaduras mínimas e
+   máximas, bitola e espaçamento máximos, cortante sem armadura transversal e, quando faltar, armadura de
+   cisalhamento; punção nas lajes lisas (motor do CalcPunc), com a armadura contra colapso progressivo; flecha
+   imediata e diferida com fissuração, e abertura de fissuras. Itens da NBR 6118 a conferir na edição vigente:
+   seção 19 (lajes e punção), seção 20 (detalhamento de lajes), 13.2.4 (espessuras mínimas), 13.3 e 17.3 (ELS).
+4. **Solução de barras.** É a parte que mais pesa. Positivos em malha nas duas direções, negativos sobre os apoios
+   com comprimento por lado, alternância, ancoragem nos apoios extremos, bordas livres (grampos em U), reforço em
+   furos, armadura de canto, balanços, ligação com lajes rebaixadas, padronização de bitolas e espaçamentos,
+   barras corridas ou emendadas pelo comprimento comercial, e telas soldadas como alternativa. Tudo isso por laje e
+   por pavimento, com centenas de posições por planta (limite do TQS Pleno: 1000 lajes por pavimento, 1.3).
+5. **Desenho.** Plantas de armação positiva e negativa separadas, cada posição desenhada uma vez com a faixa de
+   distribuição entre parênteses, negativos com o comprimento de cada lado do apoio, cortes, tabela de ferros e
+   resumo, e o esquema de corte das telas (`docs/desenho/PADRAO-DESENHO-ARMACAO.md`, seções 6 e 7.5).
+6. **Edição e reconciliação.** O editor de lajes é uma aplicação do editor gráfico (11.5) com faixas associadas: mudar
+   a faixa recalcula a quantidade, e um novo cálculo reconcilia com o que o usuário editou (11.3). O caso típico de
+   perda no TQS é justamente redesenhar as lajes depois de editar.
+7. **3D e interferências.** Os negativos das lajes cruzam as armaduras das vigas e dos pilares (CT-23, 12.3): alturas
+   úteis por camada, cobrimento e engarrafamento sobre os apoios.
+
+**Tipos de laje, em ordem de entrada [proposta, D-130].** Maciça primeiro (escopo da primeira versão útil, P7); depois
+lisa e cogumelo (punção do CalcPunc), nervurada e treliçada (geometria pelo catálogo de fôrmas, D-95, com a nervura
+como viga T e a capa como laje), e por último a protendida (G13, motor do FNSvigas). Escadas e reservatórios usam o
+mesmo motor de laje, com o seu desenho.
+
+**Fonte dos esforços [proposta, D-130 e D-131].** A grelha do pavimento (K.3, Modelo IV) é o padrão, como no TQS.
+Tabelas de lajes isoladas (Czerny, Bares) servem só de oráculo nos testes e de pré-dimensionamento, nunca de
+resultado. Antes do solver próprio (G04, G07), os esforços podem vir do TQS pela listagem da grelha que o CalcPunc já
+lê (G04T), identificados como importados. Assim o desenho e a edição das lajes podem andar antes da análise própria.
+
+**Como a frente se divide.** Fase L do ROADMAP, com o gate G10L (16):
+
+- L.0 aceite deste plano e das dúvidas D-130 a D-133;
+- L.1 referência: critérios de lajes do TQS V22 (`docs/inventario/TQSW.md`), DXFs de lajes do `REF-TQS\DXF EXEMPLOS`
+  e pranchas de lajes do escritório (D-132), resumidos como especificação, sem copiar arquivos;
+- L.2 domínio de regiões, direções e faixas de armadura, sem esforços;
+- L.3 esforços por faixa (importados no R1/R2, próprios depois do G07);
+- L.4 a L.6 dimensionamento: flexão, cortante e punção, ELS;
+- L.7 solução de barras, a parte maior, quebrada em subitens por situação;
+- L.8 aplicação Lajes no editor (Fase P), com faixas associadas e reconciliação;
+- L.9 3D e interferências com vigas e pilares;
+- L.10 demais tipos (lisa, nervurada, treliçada; protendida no G13);
+- L.11 aceite contra o TQS com tolerâncias aprovadas antes.
+
+**Esforço.** É a maior frente de detalhamento do plano, maior que vigas ou pilares. Ela tem gate próprio para não
+travar o G10A (vigas e pilares) nem ser travada por ele. As peças comuns vêm da Fase P: núcleo 2D, ferro inteligente,
+faixas, tabela, 3D e DXF. Por isso a P.1 a P.5 continuam antes da L.7 e da L.8.
+
 
 ## 12. Colisão de armaduras [v0.5]
 
@@ -657,7 +719,7 @@ Gerada do modelo por pavimento, com template do escritório:
 ### 13.5 Pranchas de armação [v0.5]
 - **Vigas**: elevação com barras longitudinais e trechos de estribos, seções transversais, formas das barras rebatidas com marca, quantidade, bitola, comprimento; vigas contínuas quebradas entre folhas com referência.
 - **Pilares** (referência Eberick): por pilar e lance, identificação do pavimento e níveis inferior e superior; seção com barras, estribos e grampos e correspondência com as vistas; duas vistas longitudinais ortogonais com dimensões, arranques, continuidade, emendas e ancoragens pela geometria efetiva; trechos e transições de estribos; formas das barras junto ao detalhe com marca, quantidade, diâmetro, dimensões de fabricação e comprimento desenvolvido; cotas geométricas, de fabricação e pelo eixo distinguidas, com convenção e escala de cada vista. Hierarquia de linhas, textos e preenchimentos legível na impressão; cor não é a única forma de distinguir. Ajustes de apresentação não alteram a geometria de engenharia. O detalhe 2D fica na área central com o pilar armado em 3D ao lado; selecionar uma marca localiza suas ocorrências nas duas representações. As dimensões do exemplo Eberick não são critério de cálculo.
-- **Lajes**: positivas e negativas em planta com faixas de distribuição, cortes, tabela.
+- **Lajes**: positivas e negativas em planta com faixas de distribuição, cortes, tabela. [v0.13] Pranchas separadas de positivo e negativo, negativos com comprimento para cada lado do apoio, telas soldadas com esquema de corte; detalhes na 11.6 e no gate G10L.
 - Padrão de desenho conforme NBR 7191 (conferir edição), formatos e margens da NBR 10068 e espessuras de linha da NBR 8403.
 - [v0.5] **Camadas e penas seguem o padrão do TQS** (decisão de 05/11/2026). Internamente, cada entidade da cena documental tem uma categoria semântica (contorno de forma, barra, cota, texto de posição...) mapeada para a camada equivalente do TQS. Na exportação DWG/DXF, uma **tabela de conversão de camadas** leva as camadas TQS às camadas finais do CAD. Essa tabela é importada do arquivo `LAYERST.DAT` do escritório, que funciona como um CTB do AutoCAD. O arquivo fica no repositório privado até se confirmar que pode ser publicado. Há um arquivo por tipo de desenho; os dois, de **formas** e de **armaduras**, foram recebidos em 05/11/2026. [D-05, 08/11/2026] O Estructo não copia o remapeamento de camadas do TQS: os elementos (planta de fôrmas e detalhes de armadura) têm níveis pré-definidos, e um **único arquivo de configuração** converte cada nível na cor ou pena impressa e na camada do DXF, na geração da planta e na emissão de PDF e DXF. O `LAYERST.DAT` serve só para montar esse arquivo.
 
@@ -815,6 +877,7 @@ Esta tabela substitui as fases 0–10 da v0.4 e a tabela de gates da especifica�
 | G09 | Estabilidade e P-Delta | CT-11, efeitos cobertos e convergência | 7 | R4 |
 | G10 | Dimensionamento integrado | CT-14, paridade de requisitos, "Por quê?" e memorial por elemento | 6, 8 | R4 |
 | G10A [v0.5] | Detalhamento por elemento | Casos da seção 11.4 (vigas, pilares Eberick, lajes) e CT-21/23 de colisão; no R1 com esforços importados (G04T), no R4 com esforços próprios | 6, 8 | R1/R4 |
+| G10L [v0.13] | Lajes: dimensionamento e detalhamento | Faixas e regiões, flexão, cortante, punção e ELS com oráculo; solução de barras e plantas de positivo e negativo nos casos de laje da 11.4 e da 11.6; CT-05, CT-23 e CT-25 (lajes) comparados com o TQS; edição com faixas associadas e reconciliação | 6, 8 | R2/R4 |
 | G11 | Edição inteligente | Reconciliação B/U/N, estados de aprovação, CT-18 | 10 (parte) | R4 |
 | G11A [v0.5] | Pranchas de produção | Planta de formas (13.4), pranchas de armação (13.5), montagem automática, emissão com pacote, métrica de eficiência (13.7) | 10 | R2/R4 |
 | G12 | Construção incremental | CT-12, ativação e idade; depois CT-13 | — | R5 |
@@ -823,7 +886,7 @@ Esta tabela substitui as fases 0–10 da v0.4 e a tabela de gates da especifica�
 | G14V [v0.5] | Visualizador em escala | Edifício real e federação no hardware de referência; comparação com Trimble quando possível | 2, 10 | R4 |
 | G15 | Edifícios canônicos e liberação | CT-17, cobertura declarada, catálogo de consistência completo, instalador, pacote reproduzível | 10 | R5 |
 
-Dependências: G00 e G01 antes de tudo. G02 e G03 comprovam experiência e associação documental em paralelo com a definição dos contratos. G03A depende de G03. G04T depende de G01 e reaproveita o CalcPunc/Nokkentved. G05A depende de G02 e G03. G04–G09 constroem a análise própria; o modelo analítico é especificado desde G01 mesmo que o solver venha depois. Dimensionadores legados podem ser adaptados e testados isoladamente antes de G10, mas só recebem esforços globais próprios depois dos gates de análise correspondentes; no R1 recebem esforços importados, identificados como tal. A sequência construtiva elástica precede reologia e não linearidade. Shells têm gate próprio. Auditoria, IFC e desempenho continuam em todos os gates.
+Dependências: G00 e G01 antes de tudo. G02 e G03 comprovam experiência e associação documental em paralelo com a definição dos contratos. G03A depende de G03. [v0.13] G10L depende da Fase P (núcleo 2D, ferro inteligente, faixas e DXF), do G05A (lajes, vigas e apoios do pavimento) e, para os esforços, do G04T (importados, R2) ou do G07 (próprios, R4). G04T depende de G01 e reaproveita o CalcPunc/Nokkentved. G05A depende de G02 e G03. G04–G09 constroem a análise própria; o modelo analítico é especificado desde G01 mesmo que o solver venha depois. Dimensionadores legados podem ser adaptados e testados isoladamente antes de G10, mas só recebem esforços globais próprios depois dos gates de análise correspondentes; no R1 recebem esforços importados, identificados como tal. A sequência construtiva elástica precede reologia e não linearidade. Shells têm gate próprio. Auditoria, IFC e desempenho continuam em todos os gates.
 
 Não há prazo fechado. Estimar esforço depois do G00 e do G02, com capacidade de desenvolvimento definida (pergunta P2), registrando risco e paralelismo possível. O primeiro marco não equivale à cobertura dos programas de referência.
 
@@ -865,6 +928,8 @@ Aceite: nenhuma divergência geométrica conhecida entre representações; erros
 - Catálogo de consistência e critérios como objeto, com "Por quê?" e memorial por elemento.
 - Modelador de pavimento com 3D simultâneo, capturas e replicação.
 - Planta de formas e pranchas de armação; montagem automática de folhas.
+- [v0.13] Lajes maciças: faixas, dimensionamento e detalhamento com esforços importados do TQS (11.6, G10L), se a
+  D-130 for aceita.
 - Federação IFC, medições e vistas salvas.
 - [v0.10] Servidor MCP de leitura e modelagem (10.1), depois do G05A e do ADR.
 - [v0.11] Objetos de volumetria (15.4): sólidos, transformações e objetos paramétricos; booleanas depois do kernel
@@ -874,6 +939,7 @@ Aceite: nenhuma divergência geométrica conhecida entre representações; erros
 - Solver linear com diagnóstico; gerador analítico; vento, combinações e envoltórias.
 - IV e VI com relatórios de paridade; gama-z e P-Delta com métodos separados.
 - Dimensionamento integrado, editor de barras e reconciliação.
+- [v0.13] Lajes com esforços próprios; lisas, nervuradas e treliçadas (11.6, G10L).
 - Visualizador em escala.
 
 ### P2 — R5
@@ -945,6 +1011,7 @@ Baselines são imutáveis (entrada e saídas TQS, configuração, extração, en
 | CT-19 [v0.5] | Pavimento tipo replicado e editado | Sincronia planta/3D/árvore, latência |
 | CT-20 a CT-23 [v0.5] | Colisões (seção 12.6) | Detecção com oráculo, sem falso positivo |
 | CT-24 [v0.5] | Planta de formas e prancha de armação de pavimento real | Cotas, etiquetas, sem sobreposição, tabela de aço confere com o modelo |
+| CT-25 [v0.13] | Lajes de um pavimento: maciças contínuas, balanço, borda livre, furo, rebaixo e espessuras diferentes; depois lisa com punção, nervurada e treliçada | Momentos por faixa, As por faixa, posições, comprimentos e massa por bitola contra o TQS |
 
 Além disso: testes analíticos, patch tests de superfícies, equilíbrio e invariância, para não atribuir ao programa de referência um erro de unidades ou transformação. Casos de falha obrigatórios: mecanismo, não convergência, referência órfã, combinação excluída, operação cancelada.
 
@@ -966,6 +1033,7 @@ Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isol
 | R10 Código aberto expondo segredos dos apps da família | Abrir os motores foi autorizado (P12). Antes de copiar cada módulo, varrer o código atrás de chaves, URLs privadas, dados de clientes e do controle de acesso do site |
 | R7 Deriva documental | Este documento único; decisões em registro D-xx/ADR; histórico curto |
 | R8 Agentes alterando oráculos ou acumulando dívida sem revisão | Regras invioláveis e pontos de validação da seção 2.1; revisão por lote; integração contínua |
+| R12 [v0.13] Detalhamento de lajes subestimado (sem motor na família, muitas situações e centenas de posições por planta) | Frente própria com gate G10L (11.6); peças comuns na Fase P; solução de barras quebrada por situação; casos CT-25 contra o TQS |
 | R9 Execução manual dos casos no TQS como gargalo | Casos preparados em lotes pelos agentes; extratores automáticos das listagens |
 | Fluidez com muitas armaduras | Benchmark do visualizador e estratégias |
 | Diferenças entre versões dos motores | Inventário e casos de referência |
@@ -1066,6 +1134,8 @@ Fontes consultadas em 04/11/2026; regras e limites normativos dependem dos texto
 | 0.8 | 07/11/2026 | Pedidos do Eng. Rodrigo sobre modelador, vistas, documentação e emissão (`docs/interface/PEDIDOS-07-11-2026.md`): dados de pilar e viga no inspector, abas de lançamento, plano de cobertura e catálogo de reservatórios (4.4), janelas divididas (5.1), memorial editável (7.4), anotações e compatibilização (7.5), regras de processamento global e por pavimento (8.3), fluxo de emissão com lista, revisões e distribuição automática (13.6), 3D em janela própria (14.1), sobreposição BIM (15.2), etapas Geotecnia e Protensão (3.4), menu Ferramentas e tema escuro (3.2); ROADMAP D.2I a D.2P e fase G |
 | 0.9 | 09/11/2026 | Meta de equivalência ao TQS Pleno em limitações e recursos (1.3), com a tabela de comparação em `docs/validacao/EQUIVALENCIA-TQS-PLENO.md`; princípios de engenharia passam a 1.4 |
 | 0.11 | 10/11/2026 | Objetos de volumetria, sólidos 3D sem caráter estrutural para o IFC e a compatibilização (15.4, D-09 em proposta, backlog P1, ROADMAP fase N), na referência da Modelagem 3D do EAG e do Editor de objetos paramétricos do TQS |
+| 0.12 | 12/11/2026 | Editor gráfico e de armaduras (11.5, ADR-0007 proposto, ROADMAP fase P) |
+| 0.13 | 12/11/2026 | Dimensionamento e detalhamento de lajes como frente própria (11.6, gate G10L, CT-25, risco R12, ROADMAP fase L, D-130 a D-133) |
 | 0.10 | 10/11/2026 | Preparo para controle por IA via MCP (10.1, D-08, backlog P1): um caminho só pelos comandos, domínio sem interface, comandos descritos, mesmo crivo de consistência, rastro no desfazer e na auditoria, níveis de permissão, servidor local |
 
 Atualizar este arquivo quando houver decisão de produto, resultado de benchmark, conclusão de gate ou mudança de escopo. Registrar realizado e planejado separadamente; decisões detalhadas vão para o registro D-xx/ADR, não para este texto.

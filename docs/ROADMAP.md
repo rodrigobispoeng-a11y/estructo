@@ -261,6 +261,8 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
     absoluto do editor do edifício. A importação/exportação IFC e DXF (N.6, G.13) usará `coordenadas.Referencial` (D-79)
   - [x] J.19d Mover/girar o modelo inteiro (todos os pavimentos, pilares, eixos e anotações) por comando de domínio
     com desfazer, para trazer um modelo lançado fora do lugar até a referência (complemento do J.19c)
+  - [x] J.18d Fontes padrão (pedidos de 11/11/2026 21h22 e 21h31): OpenGost Type A nos textos (vai com o programa,
+    SIL OFL), Romans nas cotas, SHX de desenho técnico na lista; GOST 2.304 só pela pasta do usuário (D-80)
   - [ ] J.20 Detalhes típicos (pedido de 11/11/2026 20h22): botão no modo plotagem para inserir detalhes típicos de
     uma biblioteca em categorias próprias; detalhes criados com as ferramentas do Estructo (cotas, textos e títulos
     acompanham a escala) e cadastro pela importação de DXF

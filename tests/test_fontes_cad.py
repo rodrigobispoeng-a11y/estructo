@@ -10,11 +10,21 @@ NOVAS = ("Romans", "Simplex", "Romans_IV25", "Technic", "TechnicBold")
 
 
 def test_as_cinco_fontes_entram_na_lista_e_validam():
-    assert all(f in FONTES_DESENHO for f in NOVAS) and set(NOVAS) == set(FONTES_CAD)
+    assert all(f in FONTES_DESENHO for f in NOVAS) and set(NOVAS) <= set(FONTES_CAD)
     for f in NOVAS:
         assert not validar_desenho(DesenhoPlanta("Texto", "T1", pontos=[(0.0, 0.0)], texto="A", fonte=f), "d")
+    # pedido de 11/11/2026 21h23: a TechnicBold é o arquivo techbold.shx da família Technic
     assert {FONTES_CAD[f][0] for f in NOVAS} == {"romans.shx", "simplex.shx", "romans_iv25.shx", "technic.shx",
-                                                  "technicbold.shx"}
+                                                  "techbold.shx"}
+
+
+def test_shx_mais_usadas_em_desenho_tecnico():
+    """Pedido de 11/11/2026 21h23: as SHX do AutoCAD e as ISO 3098 que ficaram na pasta de fontes."""
+    arquivos = {a for a, _f, _n in FONTES_CAD.values()}
+    for a in ("txt.shx", "monotxt.shx", "romand.shx", "romanc.shx", "romant.shx", "isocp.shx", "isoct.shx",
+              "complex.shx", "italic.shx"):
+        assert a in arquivos
+    assert fonte_na_tela("") == ("OpenGost Type A TT", False)          # sem nome: a padrão GOST
 
 
 def test_fonte_na_tela():

@@ -108,3 +108,31 @@ def icone_claro(nome: str, cor: str = "#FFFFFF") -> QIcon:
     pintor.end()
     imagem.setDevicePixelRatio(2.0)
     return QIcon(imagem)
+
+
+# --- fontes de desenho (pedido de 11/11/2026 21h22: as GOST como padrão) --------------------------------------------
+_FONTES_REGISTRADAS: dict[str, list[str]] = {}
+
+
+def registrar_fontes(pasta_do_usuario: str = "") -> list[str]:
+    """Registra no Qt as fontes de desenho que vão com o Estructo (OpenGost Type A e B, SIL OFL 1.1, em
+    tema/fontes/) e as TrueType/OpenType da pasta de fontes do usuário (Configurações), sem instalar nada no Windows.
+    Pode ser chamada de novo: cada arquivo entra uma vez. Devolve as famílias registradas."""
+    from pathlib import Path
+    from PySide6.QtGui import QFontDatabase
+    pastas = [Path(__file__).parent / "fontes"]
+    if pasta_do_usuario:
+        pastas.append(Path(pasta_do_usuario))
+    familias: list[str] = []
+    for pasta in pastas:
+        if not pasta.is_dir():
+            continue
+        for arquivo in sorted(pasta.iterdir()):
+            if arquivo.suffix.lower() not in (".ttf", ".otf"):
+                continue
+            chave = str(arquivo.resolve())
+            if chave not in _FONTES_REGISTRADAS:
+                ident = QFontDatabase.addApplicationFont(chave)
+                _FONTES_REGISTRADAS[chave] = list(QFontDatabase.applicationFontFamilies(ident)) if ident >= 0 else []
+            familias += _FONTES_REGISTRADAS[chave]
+    return list(dict.fromkeys(familias))

@@ -53,7 +53,7 @@ class EstiloAnotacao:
     nome: str = NOME_PADRAO
     tipo: str = "Chamada"
     altura_texto: float = 2.5        # mm de papel
-    fonte: str = "Arial"
+    fonte: str = el.FONTE_PADRAO      # GOST de fábrica (pedido de 11/11/2026 21h22)
     negrito: bool = False
     italico: bool = False
     cor: str = ""                    # "#RRGGBB"; vazio = a cor da layer

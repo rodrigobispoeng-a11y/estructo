@@ -319,6 +319,9 @@ class JanelaPrincipal(QMainWindow):
             botao_par.setCheckable(True)
             botao_par.setChecked(self.cota_parametrica)
         self.preferencias = pref.ler(self.configuracoes)
+        from estructo_ui.tema.qt import registrar_fontes
+        # pedido de 11/11/2026 21h22: as GOST que vão com o programa e as TrueType da pasta de fontes do usuário
+        registrar_fontes(getattr(self.preferencias, "pasta_fontes_shx", ""))
         self.temporizador_recuperacao = QTimer(self)
         self.temporizador_recuperacao.setObjectName("temporizadorRecuperacao")
         self.temporizador_recuperacao.timeout.connect(self.salvar_recuperacao)

@@ -6,6 +6,19 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.18d, fontes GOST e Romans como padrão
+
+- `estructo_ui/tema/fontes/`: OpenGost Type A TT e Type B TT (SIL OFL 1.1) com o `OFL.txt`; `tema.qt.registrar_fontes`
+  as registra no Qt na abertura (e as TrueType da pasta de fontes do usuário), sem instalar nada no Windows.
+- `elementos.FONTE_PADRAO = "OpenGost Type A TT"` (a que tem os acentos do português) nos textos, estilos de anotação,
+  títulos de elementos, furos e eixos; `FONTE_PADRAO_COTA = "Romans"` no estilo de cota. As GOST abrem a lista de
+  fontes; as SHX de uso corrente em desenho técnico (txt, monotxt, romand, romanc, romant, isocp, isoct, complex,
+  italic) entram ao lado das que já havia; TechnicBold → `techbold.shx`.
+- Pasta docs\Fontes do Eng. Rodrigo limpa a pedido (21h23): 4405 SHX para a Lixeira, ficaram 18 SHX e as TrueType.
+- Testes: `tests/test_fontes_gost.py` (arquivos e licença, padrões, registro no Qt, acentos pela tabela de caracteres
+  do arquivo) e `tests/test_fontes_cad.py` (lista de SHX, nome do arquivo da TechnicBold).
+- Licenças: LICENCAS.md com as OpenGost (distribuídas) e as GOST sem licença (não distribuídas). D-80.
+
 ## 11/11/2026 — J.19d, mover/girar o modelo inteiro
 
 - Comando de domínio `transformar_edificio(edificio, dx, dy, angulo, centro)`: pilares, eixos e todos os elementos e

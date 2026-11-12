@@ -34,7 +34,7 @@ class EstiloPlanta:
     # cotas (pedidos de 11/11/2026 00h28 a 00h32; modelo: estilo de cota dos CADs). Texto e símbolos em mm de papel:
     # seguem a escala da vista. Valores iniciais: os usuais em plantas de fôrma (texto 2 mm, tick 1,5 mm, cm inteiro)
     cota_texto_mm: float = 2.0           # altura das maiúsculas
-    cota_fonte: str = "Arial"            # elementos.FONTES_DESENHO
+    cota_fonte: str = "Romans"   # elementos.FONTES_DESENHO; Romans de fábrica (pedido de 11/11/2026 21h31)
     cota_negrito: bool = False
     cota_italico: bool = False
     cota_cor_texto: str = ""             # "#RRGGBB"; vazio = cor de texto do tema

@@ -1059,6 +1059,20 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   segundo ponto, o começo do traço sob o texto; a chamada sai da borda do círculo até ele, e o traço vai para o lado
   em que o texto foi. Largar o texto sobre o símbolo tira a chamada.
 
+## D-80 — Fontes GOST e Romans como padrão (hipóteses adotadas, 11/11/2026 21h40)
+
+- Pedidos de 21h22 (GOST como padrão) e 21h31 (Romans para as cotas). A padrão dos textos é a OpenGost Type A TT:
+  das GOST com licença de distribuição (SIL OFL 1.1), é a única que tem os acentos do português; a Type B e a
+  GOST 2.304 não têm Ç, Ã, Ô etc. e o Qt trocaria a fonte só nessas letras.
+- As duas OpenGost vão com o programa, com o `OFL.txt` ao lado, e são registradas só no Qt (nada é instalado no
+  Windows). A GOST 2.304 e a GOST type A (ASCON) dizem "All rights reserved": não vão no repositório nem no instalador;
+  valem quando estão na pasta de fontes do usuário (Configurações) ou instaladas no Windows.
+- Cotas em Romans: na tela, até a liberação do traço das SHX (D-78), a Romans aparece na TrueType parecida (D-75).
+- Pasta de fontes do Eng. Rodrigo (docs\Fontes, fora do repositório): ficaram as SHX de uso corrente em desenho
+  técnico (txt, monotxt, simplex, romans, romand, romanc, romant, complex, italic, isocp/isocp2/isocp3,
+  isoct/isoct2/isoct3, technic, techbold e ltypeshp, que é das linhas) e as TrueType GOST; as outras 4405 SHX foram para
+  a Lixeira do Windows (pedido de 21h23). A TechnicBold passou a apontar para `techbold.shx`, o nome do arquivo.
+
 ## D-79 — Origem compartilhada (hipóteses adotadas, 11/11/2026 21h20)
 
 - Decisão do Eng. Rodrigo (20h58): coordenada interna + origem compartilhada. Os campos origem X/Y do Projeto (antes

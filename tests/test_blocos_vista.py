@@ -72,3 +72,15 @@ def test_reacao_com_peso_proprio():
     cena = vb.montar(b, c, None, nokkentved(b, c))
     r = {s.rotulo.split(":")[0]: (s.v[2], s.rotulo) for s in cena.setas if s.tipo == "reacao"}
     assert r["E1"][0] == pytest.approx(300 + 156.25 / 4) and r["E1"][1].endswith("(c/ PP)")
+
+
+def test_tela_mostra_nos_e_ancoragem():
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from estructo_ui.blocos.visualizador import exemplo
+    v = exemplo()
+    app.processEvents()
+    assert v.verificacao is not None
+    n = sum(1 for x in v.verificacao.nos if x.sigma is not None) + len(v.verificacao.ancoragens)
+    assert v.tab_nos.rowCount() == n and n > 0
+    assert {v.tab_nos.item(k, 5).text() for k in range(n)} <= {"OK", "NÃO ATENDE"}

@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 from estructo.fundacoes.blocos import bielas as bt
 from estructo.fundacoes.blocos import cargas as cg
 from estructo.fundacoes.blocos import envoltoria as ev
+from estructo.fundacoes.blocos import nos as vn
 from estructo.fundacoes.blocos import vista as vb
 from estructo.fundacoes.blocos.contrato import Bloco
 from estructo.fundacoes.blocos.reacoes import ForaDoDominio, nokkentved, rigido_6gl
@@ -112,9 +113,19 @@ class VisualizadorBloco(QWidget):
             t.setAlternatingRowColors(True)
             t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
             t.horizontalHeader().setStretchLastSection(True)
+        self.tab_nos = QTableWidget(0, 6)
+        self.tab_nos.setHorizontalHeaderLabels(["Nó / barra", "Classe ou φ", "Solicitação", "Limite",
+                                                "Taxa", "Situação"])
+        t = self.tab_nos
+        t.verticalHeader().setVisible(False)
+        t.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        t.setAlternatingRowColors(True)
+        t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        t.horizontalHeader().setStretchLastSection(True)
         self.lista_avisos = QListWidget()
         self.abas.addTab(self.tab_reacoes, "Reações e envoltória")
         self.abas.addTab(self.tab_barras, "Bielas e tirantes")
+        self.abas.addTab(self.tab_nos, "Nós e ancoragem")
         self.abas.addTab(self.lista_avisos, "Avisos")
 
         centro = QSplitter(Qt.Orientation.Vertical)
@@ -160,10 +171,16 @@ class VisualizadorBloco(QWidget):
         reac = self.envoltoria.por_combinacao[c.nome]
         so_pilares = replace(c.carregamento, com_peso_proprio=False)
         self.resultado = None
+        self.verificacao = None
         try:
             r_bt = metodo(self.bloco, so_pilares)
             self.resultado = bt.resolver(bt.montar(self.bloco, so_pilares, r_bt), self.bloco, self.solucao.currentData())
             avisos += list(self.resultado.avisos)
+            try:
+                self.verificacao = vn.verificar(self.resultado, self.bloco)
+                avisos += list(self.verificacao.avisos)
+            except (ValueError, ForaDoDominio) as erro:          # a tela não cai: o motivo vai aos avisos
+                avisos.append(f"Nós e ancoragem: {erro}")
         except ForaDoDominio as erro:
             avisos.append(f"Bielas e tirantes: {erro}")
         avisos += [a for a in self.envoltoria.avisos if a.startswith(c.nome + ":")]
@@ -176,9 +193,10 @@ class VisualizadorBloco(QWidget):
         self._camadas_mudaram()
         self._preencher_reacoes(reac)
         self._preencher_barras()
+        self._preencher_nos()
         self.lista_avisos.clear()
         self.lista_avisos.addItems(avisos or ["Sem avisos."])
-        self.abas.setTabText(2, f"Avisos ({len(avisos)})")
+        self.abas.setTabText(self.abas.indexOf(self.lista_avisos), f"Avisos ({len(avisos)})")
 
     def _camadas_mudaram(self) -> None:
         ligadas = {k for k, cb in self.camadas.items() if cb.isChecked()}
@@ -202,6 +220,17 @@ class VisualizadorBloco(QWidget):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 t.setItem(k, j, item)
 
+    def _preencher_nos(self) -> None:
+        t = self.tab_nos
+        linhas = _linhas_nos(self.verificacao) if self.verificacao is not None else []
+        t.setRowCount(len(linhas))
+        for k, linha in enumerate(linhas):
+            for j, v in enumerate(linha):
+                item = QTableWidgetItem(v)
+                if j in (2, 3, 4):
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                t.setItem(k, j, item)
+
     def _preencher_barras(self) -> None:
         t = self.tab_barras
         linhas = vb.resumo_barras(self.resultado) if self.resultado is not None else []
@@ -212,6 +241,23 @@ class VisualizadorBloco(QWidget):
                 if j >= 2:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 t.setItem(k, j, item)
+
+
+def _situacao(atende: bool) -> str:
+    return "OK" if atende else "NÃO ATENDE"
+
+
+def _linhas_nos(v: vn.ResultadoNos) -> list[tuple[str, ...]]:
+    linhas = []
+    for n in v.nos:
+        if n.sigma is None:
+            continue
+        linhas.append((f"Nó {n.id}", n.classe, f"σ = {_fmt(n.sigma / 1000, 2)} MPa", f"{_fmt(n.limite / 1000, 2)} MPa",
+                       _fmt(n.taxa, 3), _situacao(n.atende)))
+    for c in v.ancoragens:
+        linhas.append((f"{c.barra} em {c.no}", f"φ {c.phi_mm:.0f}", f"ℓb,nec = {_fmt(c.lb_nec, 3)} m",
+                       f"disp. {_fmt(c.lb_disp, 3)} m", _fmt(c.taxa, 3), _situacao(c.atende)))
+    return linhas
 
 
 def exemplo() -> VisualizadorBloco:

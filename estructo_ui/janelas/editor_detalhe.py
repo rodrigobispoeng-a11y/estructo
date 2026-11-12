@@ -19,6 +19,9 @@ from estructo_ui.desenho2d.documento_vista import VistaDocumento
 
 BOTOES_DESENHO = ("Linha", "Polilinha", "Retângulo", "Círculo", "Arco", "Texto")
 BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
+BOTOES_FERRO = ("Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa")      # P.3d3
+OPCOES_FERRO = ("bitola", "aco", "marca", "quantidade", "gancho_inicio", "gancho_fim", "lado", "gancho", "espacamento",
+                "pino")
 
 
 class JanelaEditorDetalhe(QDialog):
@@ -97,6 +100,28 @@ class JanelaEditorDetalhe(QDialog):
             b.clicked.connect(acao)
             barra.addWidget(b)
         coluna.addLayout(barra)
+        # P.3d3: ferros (as ferramentas usam as opções da janela do ferro)
+        self.opcoes_ferro = {"bitola": 10.0, "aco": "50A", "marca": None, "quantidade": 1, "gancho_inicio": None,
+                             "gancho_fim": None, "lado": 1, "gancho": 135, "espacamento": 0.15, "pino": None}
+        barra_ferro = QHBoxLayout()
+        barra_ferro.addWidget(QLabel("Ferros"))
+        for nome in BOTOES_FERRO:
+            b = QToolButton()
+            b.setText(nome)
+            b.setObjectName("ferramenta" + nome.replace(" ", "").replace("é", "e"))
+            b.setCheckable(True)
+            b.clicked.connect(lambda _c=False, n=nome: self.usar(n))
+            barra_ferro.addWidget(b)
+            self.grupo.addButton(b)
+            self.botoes[nome] = b
+        for texto, nome, acao in (("Opções do ferro…", "opcoesFerro", self.escolher_opcoes_ferro),
+                                  ("Editar ferro…", "editarFerro", self.editar_ferro)):
+            b = QPushButton(texto)
+            b.setObjectName(nome)
+            b.clicked.connect(acao)
+            barra_ferro.addWidget(b)
+        barra_ferro.addStretch(1)
+        coluna.addLayout(barra_ferro)
 
         self.vista = VistaDocumento(dd.de_detalhe(detalhe))
         self.vista.setObjectName("vistaEditorDetalhe")
@@ -132,6 +157,11 @@ class JanelaEditorDetalhe(QDialog):
     def perguntar_texto(self, titulo: str, atual: str = "") -> str | None:
         texto, ok = QInputDialog.getText(self, titulo, "Texto:", text=atual)
         return texto if ok and texto.strip() else None
+
+    def perguntar_ferro(self, valores: dict, edicao: bool = False, ganchos_no_eixo: bool = False) -> dict | None:
+        from estructo_ui.janelas.ferro import JanelaFerro
+        janela = JanelaFerro(valores, edicao, self, ganchos_no_eixo=ganchos_no_eixo)
+        return janela.valores() if janela.exec() == QDialog.DialogCode.Accepted else None
 
     def confirmar(self, texto: str) -> bool:
         return QMessageBox.question(self, "Editor de detalhe", texto) == QMessageBox.StandardButton.Yes
@@ -220,6 +250,8 @@ class JanelaEditorDetalhe(QDialog):
                 self.botao_selecionar.setChecked(True)
                 return False
             opcoes["texto"] = texto
+        if nome in BOTOES_FERRO:
+            opcoes.update({k: v for k, v in self.opcoes_ferro.items() if k in OPCOES_FERRO})
         if nome not in fd.FERRAMENTAS:
             return False
         self.vista.setFocus()
@@ -227,6 +259,32 @@ class JanelaEditorDetalhe(QDialog):
             self.botao_selecionar.setChecked(True)
             return False
         return True
+
+    def escolher_opcoes_ferro(self) -> bool:
+        """Opções com que as ferramentas do ferro criam (valem até fechar a janela)."""
+        novas = self.perguntar_ferro(dict(self.opcoes_ferro))
+        if novas is None:
+            return False
+        self.opcoes_ferro.update(novas)
+        return True
+
+    def editar_ferro(self) -> bool:
+        """O ferro selecionado (um só) na janela do ferro; as mudanças vão pelo comando `editar_ferro` (desfazer)."""
+        sel = [o for o in self.vista.doc.objetos if o.id in set(self.vista.selecionados) and o.ferro is not None]
+        if len(self.vista.selecionados) != 1 or len(sel) != 1:
+            self.mensagem.setText("Selecione um ferro só para editar")
+            return False
+        f = sel[0].ferro
+        valores = {"bitola": f.bitola, "aco": f.aco, "marca": f.marca, "quantidade": f.quantidade, "pino": f.pino,
+                   "espacamento": f.faixa[2] if f.faixa is not None else 0.15}
+        novos = self.perguntar_ferro(valores, edicao=True, ganchos_no_eixo=f.ganchos_no_eixo)
+        if novos is None:
+            return False
+        campos = {k: novos[k] for k in ("bitola", "aco", "quantidade", "pino")}
+        campos["marca"] = novos["marca"] or f.marca
+        if f.faixa is not None:
+            campos["faixa"] = [f.faixa[0], f.faixa[1], novos["espacamento"]]
+        return self.vista.comando_documento(cd.editar_ferro, sel[0].id, **campos)
 
     def salvar(self) -> bool:
         """Grava o detalhe editado no lugar do original (mesmo id e categoria); a biblioteca vai para o disco na hora.

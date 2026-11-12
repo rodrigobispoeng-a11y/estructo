@@ -525,8 +525,8 @@ class VistaDocumento(VistaDesenho2D):
             self._passo(lambda f: f.concluir(self.doc))
 
     def fechar_ferramenta(self) -> None:
-        """C: fecha a polilinha."""
-        if isinstance(self.ferramenta, fd.FERRAMENTAS["Polilinha"]):
+        """C: fecha a polilinha (e o ferro genérico, P.3d3)."""
+        if isinstance(self.ferramenta, (fd.FERRAMENTAS["Polilinha"], fd.FERRAMENTAS["Ferro genérico"])):
             self._passo(lambda f: f.fechar(self.doc))
 
     def desfazer_ponto(self) -> None:

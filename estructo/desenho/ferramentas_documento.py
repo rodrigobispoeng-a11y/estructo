@@ -297,3 +297,7 @@ FERRAMENTAS = {c.nome: c for c in (_Linha, _Polilinha, _Retangulo, _Circulo, _Ar
 def nova(nome: str, **opcoes) -> Ferramenta:
     """A ferramenta pelo nome estável (o mesmo dos comandos da planta). Opções: `nivel`; Texto: `texto`."""
     return FERRAMENTAS[nome](**opcoes)
+
+
+# P.3d3: as ferramentas do ferro entram no mesmo registro (nomes estáveis); o módulo se registra ao carregar
+import estructo.desenho.ferramentas_ferro  # noqa: E402,F401

@@ -351,6 +351,12 @@ def editar_ferro(doc: dd.DocumentoDesenho, ident: str, **campos) -> DiferencaDoc
     estranhos = set(campos) - set(fd.CAMPOS)
     if estranhos:
         raise ComandoRecusado(f"o ferro não tem {', '.join(sorted(estranhos))}")
+    if "ganchos_no_eixo" in campos and campos["ganchos_no_eixo"] != obj.ferro.ganchos_no_eixo:
+        raise ComandoRecusado("ganchos_no_eixo é definido pela ferramenta que desenhou o ferro")
+    trocados = [k for k in fd.CAMPOS_DOS_GANCHOS if k in campos and campos[k] != getattr(obj.ferro, k)]
+    if obj.ferro.ganchos_no_eixo and trocados:
+        raise ComandoRecusado(f"N{obj.ferro.marca}: os ganchos foram desenhados para a bitola, o aço e o pino atuais; "
+                              f"para trocar {', '.join(trocados)}, apague e desenhe o ferro de novo")
     depois = copy.deepcopy(obj)
     for k, v in campos.items():
         setattr(depois.ferro, k, copy.deepcopy(v))

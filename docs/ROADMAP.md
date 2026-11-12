@@ -424,7 +424,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.3d1 Ferro como objeto do documento e do detalhe típico: dado, validação, gravação, caixa, transformações
       e `editar_ferro` pelos comandos com desfazer; aparece pelo eixo na vista e no detalhe inserido (D-142)
     - [x] P.3d2 Desenho do ferro: dobras com o raio, ganchos, faixa com marcadores e o texto da faixa, chamada
-    - [ ] P.3d3 Inserir pelo editor: reto, estribo e grampo por cliques, genérico pela polilinha; janela do ferro
+    - [x] P.3d3 Inserir pelo editor: reto, estribo e grampo por cliques, genérico pela polilinha; janela do ferro
     - [ ] P.3d4 Grips do ferro (vértices, comprimento do trecho reto, pontas da faixa)
   - [ ] P.3e Transformar linha em ferro
   - [ ] P.3f Renumerar com prévia

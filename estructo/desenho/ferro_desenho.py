@@ -28,6 +28,12 @@ class Ferro:
     quantidade: int = 1                             # sem faixa
     faixa: list | None = None                       # [(x0, y0), (x1, y1), espaçamento m]
     tipo: str = "generico"
+    # P.3d3: os ganchos estão no eixo com a ponta mínima e o raio da bitola da criação; com eles, trocar bitola, aço,
+    # pino ou uso deixaria o gancho fora da norma (9.4.2.3, 9.4.6.1): `editar_ferro` recusa e pede desenhar de novo
+    ganchos_no_eixo: bool = False
+
+
+CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
 
 
 CAMPOS = tuple(f.name for f in fields(Ferro))
@@ -65,6 +71,8 @@ def validar_ferro(f: Ferro) -> list[str]:
         erros.append("quantidade do ferro deve ser inteiro positivo")
     if f.tipo not in TIPOS:
         erros.append(f"tipo de ferro desconhecido ({f.tipo})")
+    if not isinstance(f.ganchos_no_eixo, bool):
+        erros.append("ganchos_no_eixo deve ser sim ou não")
     try:
         faixa_de(f)
     except (ValueError, TypeError) as e:

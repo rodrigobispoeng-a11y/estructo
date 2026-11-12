@@ -6,6 +6,26 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.3d3 Inserir e editar ferros no editor
+- `estructo/desenho/ferramentas_ferro.py` (novo, sem Qt): ferramentas "Ferro reto" (início e fim, ganchos para um
+  lado), "Estribo" (dois cantos das medidas externas), "Grampo" (duas faces externas), "Ferro genérico" (vértices,
+  Enter conclui, C fecha) e "Faixa" (no ferro selecionado, pelo `editar_ferro`); marca automática (a maior do
+  documento mais 1); recusa devolve o último ponto. Entram no registro de `ferramentas_documento`.
+- `estructo_ui/janelas/ferro.py` (novo): janela do ferro (aço, bitola nominal do aço, marca, quantidade, espaçamento
+  em cm com vírgula, pino, ganchos e lado). No editor de detalhe: linha "Ferros" com as cinco ferramentas, "Opções do
+  ferro…" (valem até fechar) e "Editar ferro…" (bitola, aço, marca, quantidade, pino e espaçamento da faixa, com
+  desfazer). O C fecha também o ferro genérico.
+- Testes: `test_ferramentas_ferro.py` (coordenadas à mão do reto vertical com ganchos, estribo nos dois sentidos de
+  canto, grampo, genérico, marca seguinte, recusas, faixa) e três em `test_editor_detalhe.py` (caminho na tela até
+  gravar os ferros na biblioteca; janela do ferro). O teste do registro de ferramentas ganhou os cinco nomes.
+  Captura: `docs/capturas/P3d3-ferros-no-editor.png`.
+- Revisão: reprovada na 1ª rodada porque trocar a bitola de um ferro com ganchos deixava a ponta fora do mínimo da
+  norma sem aviso. Agora o `Ferro` marca `ganchos_no_eixo` (reto ou genérico com gancho, estribo, grampo) e o
+  `editar_ferro` recusa trocar bitola, aço, pino ou uso nele ("apague e desenhe de novo"); a janela desabilita esses
+  campos. Corrigido também o "automática" no lugar da marca 1 na edição. Para a lista: estribo só alinhado aos
+  eixos; opções do ferro valem até fechar o editor; regenerar os ganchos com a bitola nova (guardar os parâmetros do
+  gerador) fica para depois.
+
 ## 12/11/2026 — P.3d2 Desenho do ferro
 - `ferro_desenho.py`: `eixo_desenhado` (cada dobra vira o arco de raio no eixo tangente aos dois trechos, como na
   P.3a), `texto_chamada` ("[qtd] N<marca> ø <bitola> C=<cm>", comprimento pela convenção da D-139) e `representacao`

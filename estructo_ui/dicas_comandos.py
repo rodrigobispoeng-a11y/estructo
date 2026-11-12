@@ -12,6 +12,9 @@ DICAS = {
                                 "viga fica amarrada a ele e acompanha o elemento quando ele muda de seção ou é movido.",
     "desenho.estilo_cota": "Abre o estilo de cota do projeto: tamanho, fonte e cor do texto, símbolo da ponta, unidade "
                            "e precisão. Os tamanhos são em mm de papel e seguem a escala da vista.",
+    "desenho.detalhes_tipicos": "Abre a biblioteca de detalhes típicos do escritório, em categorias suas: escolha o "
+                                "detalhe e clique o ponto de inserção. Só no modo fôrmas (Ctrl+P). Cadastre importando "
+                                "um DXF ou com o que desenhou na planta (linhas, formas, textos e cotas selecionados).",
     "desenho.estilos_anotacao": "Abre os estilos da tag, do texto com chamada, da nota e do título da planta: altura, "
                                 "fonte e cor do texto e o que é de cada um. O estilo em uso vale para os desenhos "
                                 "novos; mudar um estilo muda os desenhos dele. Os estilos ficam no edifício (e no "

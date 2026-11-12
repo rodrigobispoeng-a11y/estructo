@@ -291,11 +291,12 @@ def validar_eixos(edificio, base: str) -> list:
 TIPOS_DESENHO = ("Texto", "Nível", "Inclinação", "Nota", "Título", "Nuvem", "Chamada", "Tag",
                  # cotas (pedidos de 11/11/2026): estructo.desenho.cotas
                  "Cota linear", "Cota alinhada", "Cota angular", "Cota de arco", "Cota de raio", "Cota de diâmetro",
-                 "Hachura")      # pedido de 11/11/2026 19h27: polígono fechado ou retângulo, padrão, cor e transparência
+                 "Hachura",      # pedido de 11/11/2026 19h27: polígono fechado ou retângulo, padrão, cor e transparência
+                 "Detalhe")      # J.20 (pedido de 11/11/2026 20h22): detalhe típico inserido (estructo.desenho.detalhes_tipicos)
 ESTILOS_NIVEL = ("planta", "vista")
 PONTOS_DO_DESENHO = {"Texto": 1, "Nível": 1, "Inclinação": 2, "Nota": 1, "Título": 1, "Nuvem": 2, "Chamada": 2,
                      "Tag": 2, "Cota linear": 3, "Cota alinhada": 3, "Cota angular": 4, "Cota de arco": 4,
-                     "Cota de raio": 2, "Cota de diâmetro": 2, "Hachura": 3}
+                     "Cota de raio": 2, "Cota de diâmetro": 2, "Hachura": 3, "Detalhe": 1}
 PADROES_HACHURA = ("Sólida", "Diagonal", "Diagonal invertida", "Cruzada", "Cruzada diagonal", "Horizontal", "Vertical",
                    "Pontilhada")
 # Pedido de 11/11/2026 20h19: fontes de CAD (SHX) usuais nos desenhos de fôrmas. O nome fica gravado no desenho e vai
@@ -385,6 +386,9 @@ class DesenhoPlanta:
     cor: str = ""
     estilo_anotacao: str = ""
     padrao_hachura: str = "Diagonal"    # Hachura: PADROES_HACHURA (cor em `cor`, transparência em `opacidade`)
+    # J.20: Detalhe, a cópia do detalhe típico (detalhes_tipicos.para_dict): geometria e anotações locais; o ponto é o
+    # de inserção e `angulo` a rotação
+    conteudo: dict = field(default_factory=dict)
     revisao: int = 0
 
 
@@ -809,6 +813,14 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
     if not (isinstance(d.ancoras, list) and all(isinstance(a, str) for a in d.ancoras)
             and len(d.ancoras) <= len(d.pontos if isinstance(d.pontos, list) else [])):
         p.append(Problema(ERRO, f"{base}.ancoras", f"{rotulo}: âncoras inválidas."))
+    if d.tipo == "Detalhe":                              # J.20: o conteúdo é um detalhe típico válido
+        from estructo.desenho import detalhes_tipicos as dt
+        try:
+            dt.de_dict(d.conteudo, "conteudo")
+        except (dt.ArquivoInvalido, TypeError) as erro:
+            p.append(Problema(ERRO, f"{base}.conteudo", f"{rotulo}: detalhe inválido ({erro})."))
+    elif d.conteudo:
+        p.append(Problema(ERRO, f"{base}.conteudo", f"{rotulo}: só o detalhe típico tem conteúdo."))
     return p
 
 

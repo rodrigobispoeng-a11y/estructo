@@ -359,6 +359,10 @@ ETAPAS: tuple[Etapa, ...] = (
                                      _p("desenho.estilos_anotacao", "Estilos de anotação", "estilos_anotacao",
                                         palavras=("EA", "text style", "estilo de texto", "padrão", "tag", "nota",
                                                   "chamada", "título")))),
+            # J.20 (pedido de 11/11/2026 20h22): biblioteca de detalhes típicos, inseridos no modo fôrmas (Ctrl+P)
+            GrupoRibbon("Detalhes", (_g("desenho.detalhes_tipicos", "Detalhes típicos", "detalhe_tipico",
+                                        palavras=("DT", "detalhe típico", "biblioteca", "bloco", "DXF", "gancho",
+                                                  "categorias")),)),
             # J.3i (pedido de 22h42): eixos de locação do edifício
             GrupoRibbon("Eixos", (_p("desenho.malha_eixos", "Malha de eixos", "eixos",
                                      palavras=("ME", "grade", "grid", "locação", "espaçamentos")),

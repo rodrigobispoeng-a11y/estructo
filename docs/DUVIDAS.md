@@ -1059,6 +1059,25 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   segundo ponto, o começo do traço sob o texto; a chamada sai da borda do círculo até ele, e o traço vai para o lado
   em que o texto foi. Largar o texto sobre o símbolo tira a chamada.
 
+## D-89 — Detalhes típicos (hipóteses adotadas, 12/11/2026 01h10, J.20)
+
+- O detalhe inserido é um bloco: um desenho "Detalhe" com o ponto de inserção, o ângulo e uma cópia do conteúdo. O
+  projeto abre igual sem a biblioteca; mudar o detalhe na biblioteca não muda os já inseridos (como bloco de CAD
+  sem redefinir). Espelhar o detalhe leva o ponto e o ângulo, sem espelhar o desenho (como o texto, D-46).
+- Conteúdo: geometria (linhas, polilinhas, círculos e arcos) em metros do objeto, desenhada na escala do detalhe
+  (padrão 1:20), e anotações em mm de papel. Na planta a 1:N a geometria cresce N/escala; textos e cotas acompanham a
+  escala da vista; a cota mostra a medida do objeto detalhado.
+- Só no modo fôrmas (Ctrl+P), como a hachura; Ferramentas › Blocos de detalhes abre a mesma biblioteca para cadastrar
+  fora da planta. A biblioteca é `detalhes-tipicos.estructo-detalhes.json` na pasta das bibliotecas (Configurações) ou,
+  sem ela, na pasta de recuperação. Categorias próprias; só se apaga categoria vazia.
+- Importar DXF: unidade do arquivo ($INSUNITS mm, cm ou m) ou a escolhida (sem nenhuma, cm); origem no canto de baixo à
+  esquerda da geometria; texto de altura h vira h·u·1000/escala mm de papel. Entram LINE, LWPOLYLINE/POLYLINE (bulges
+  viram arcos), CIRCLE, ARC, ELLIPSE e SPLINE (polilinha com erro de 2 mm), TEXT, MTEXT, DIMENSION linear (girada vira
+  alinhada) e alinhada, HATCH de contorno poligonal e INSERT explodido; o resto fica de fora e aparece no relatório.
+- Criar da seleção: as linhas e formas de construção à vista (curvas já em segmentos) e as anotações selecionadas, com
+  a base no canto de baixo à esquerda; cotas paramétricas viram soltas. A prévia da janela é simplificada (traços,
+  textos, linhas das cotas e contorno das hachuras).
+
 ## D-88 — Barras e botões que se abrem ao passar o mouse (hipóteses adotadas, 12/11/2026 00h20, J.24 e J.25)
 
 - Barra flutuante do 3D: os grupos (Vista, Visibilidade, Corte, Medir, Enquadrar) ficam sempre; ao parar o mouse

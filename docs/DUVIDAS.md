@@ -11,6 +11,16 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-135 — Cota amarrada num documento de desenho solto (hipótese adotada, 12/11/2026, P.1d1)
+
+- Data: 12/11/2026. Item: P.1d1. Código: `estructo/desenho/comandos_documento.py` (`_sem_ancoras`).
+- Pergunta: num documento de desenho (detalhe típico, armadura por elemento), uma cota pode ficar amarrada a um
+  vértice de elemento do modelo, como a cota paramétrica da planta?
+- Hipótese adotada (conservadora): não. O documento solto não tem os elementos do edifício para resolver a âncora;
+  os comandos recusam cota com âncora em vez de mover só a parte solta. Revisar na P.3, quando os ferros e as
+  seções existirem como objetos do documento e puderem ser alvo de âncora.
+- Estado: aberta.
+
 ## D-134 — Tabela de camadas do detalhe típico (hipótese adotada, 12/11/2026, P.1a)
 
 - Data: 12/11/2026. Item: P.1a. Código: `estructo/desenho/documento.py` (`TIPOS_DOCUMENTO`).

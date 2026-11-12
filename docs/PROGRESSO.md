@@ -6,6 +6,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.0 validado
+- VALIDADO por Eng. Rodrigo em 12/11/2026 (01h00): ADR-0007 (editor gráfico e de armaduras) aprovado. Próximo: P.1.
+
 ## 12/11/2026 — L.0 validado
 - VALIDADO por Eng. Rodrigo em 12/11/2026 (00h51, "aceito"): plano da 11.6 (gate G10L, Fase L, CT-25) e propostas
   das D-130 (maciça no R2 com esforços importados; demais tipos no R4; protendida no G13), D-131 (grelha; Czerny e

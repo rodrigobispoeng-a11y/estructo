@@ -347,7 +347,7 @@ dimensionamento e dos quantitativos estruturais.
 ## Fase P — Editor gráfico e de armaduras (ADR-0007, PLANEJAMENTO 11.5, pedido de 12/11/2026)
 Um núcleo 2D com aplicações, ferro inteligente como dado do modelo, 3D com interferências e o estilo de detalhamento
 dos apps da família como referência de aceite. Só DXF até o ADR da biblioteca DWG (G03). Textos de ferro em Romans.
-- [ ] P.0 [validação] Aceite do ADR-0007 pelo Eng. Rodrigo (decisões 1 a 5 respondidas em 12/11/2026 00h30)
+- [x] P.0 [validação] Aceite do ADR-0007 pelo Eng. Rodrigo (decisões 1 a 5 respondidas em 12/11/2026 00h30). VALIDADO por Eng. Rodrigo em 12/11/2026 (01h00)
 - [ ] P.1 Núcleo 2D separado da planta: documento de desenho (tipo, escala, níveis, objetos), vista, snaps, seleção,
   comandos genéricos, grips, desfazer, estilos e modo de plotagem num pacote próprio; a planta de fôrmas passa a ser a
   primeira aplicação, sem mudar comportamento (suíte da Fase J verde)

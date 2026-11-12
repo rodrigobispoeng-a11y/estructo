@@ -2,7 +2,7 @@
 
 **Versão 0.11 • 10/11/2026 • Documento único e evolutivo**
 
-Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; os pedidos de 07/11/2026 sobre modelador, vistas, documentação e emissão, com **[v0.8]**; a meta de equivalência ao TQS Pleno, com **[v0.9]**; o preparo para controle por IA via MCP, com **[v0.10]**; os objetos de volumetria (sólidos 3D sem caráter estrutural), com **[v0.11]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
+Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; os pedidos de 07/11/2026 sobre modelador, vistas, documentação e emissão, com **[v0.8]**; a meta de equivalência ao TQS Pleno, com **[v0.9]**; o preparo para controle por IA via MCP, com **[v0.10]**; os objetos de volumetria (sólidos 3D sem caráter estrutural), com **[v0.11]**; o editor gráfico e de armaduras (ADR-0007), com **[v0.12]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
 
 Este documento planeja o trabalho. Não registra como implementados recursos futuros, não certifica motores existentes, não executa validação normativa e não demonstra equivalência ao TQS. Ainda não houve execução de solver, comparação numérica com o TQS nem benchmark do visualizador.
 
@@ -580,6 +580,23 @@ Anotações são preservadas por âncoras semânticas; se a barra ou face desapa
 
 ### 11.4 Casos de aceite de detalhamento [v0.5, reunidos]
 Pilar (referência Eberick): lance simples, continuidade entre lances, mudança de seção com barra dobrada ou espera, emendas, distribuição variável de estribos, seção não retangular. Viga: contínua de três vãos com negativos, porta-estribos, estribos com trechos de espaçamento variável, ancoragem em apoio extremo, viga de transição. Laje: positivas e negativas com cortes, borda livre, furo. Conferir correspondência de barras entre vistas, comprimentos, marcas, massa e ausência de sobreposição de textos em escalas diferentes.
+
+### 11.5 Editor gráfico e de armaduras [v0.12]
+Pedido de 12/11/2026, decidido no ADR-0007 (decisões respondidas pelo Eng. Rodrigo às 00h30):
+
+- Editor único: núcleo 2D comum (o da planta, separado em pacote próprio) e uma aplicação por tipo de documento
+  (planta de fôrmas, detalhe típico, armaduras por elemento, prancha), como o EAG do TQS.
+- Os dados do Estructo são a fonte; DXF é saída, com a identidade do ferro para reabrir; DXF de fora entra como
+  desenho simples e vira ferro por "Transformar em ferro". DWG direto só depois do ADR da biblioteca DWG (G03).
+- Ferro inteligente com barra, distribuição e representação separadas (11.1 a 11.3); tabela e resumo ligados e sempre
+  atualizados; textos de ferro em Romans, como no TQS.
+- O detalhamento dos apps da família (SapataCalc, FundaCalc, MuroCalc, CalcPunc, VigaCalc com protensão) é o estilo
+  que o Estructo entrega: o DXF de cada app, em casos sintéticos, é a referência de aceite da aplicação
+  correspondente; pilar segue a referência Eberick.
+- Os ferros aparecem em 3D com geometria realista ao lado do 2D, com interferências (12) e engarrafamento proposto em
+  pilares e vigas.
+
+Fases e itens: ROADMAP, Fase P.
 
 ## 12. Colisão de armaduras [v0.5]
 

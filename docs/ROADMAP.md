@@ -336,6 +336,30 @@ dimensionamento e dos quantitativos estruturais.
 - [ ] N.5 Operações booleanas (união, diferença, interseção), depois do ADR do kernel geométrico (G03)
 - [ ] N.6 Exportação IFC dos objetos de volumetria (classe, andar, Pset de atributos, geometria exata), depois do ADR do perfil IFC (G03); validação com IfcOpenShell e visualizador independente
 
+## Fase P — Editor gráfico e de armaduras (ADR-0007, PLANEJAMENTO 11.5, pedido de 12/11/2026)
+Um núcleo 2D com aplicações, ferro inteligente como dado do modelo, 3D com interferências e o estilo de detalhamento
+dos apps da família como referência de aceite. Só DXF até o ADR da biblioteca DWG (G03). Textos de ferro em Romans.
+- [ ] P.0 [validação] Aceite do ADR-0007 pelo Eng. Rodrigo (decisões 1 a 5 respondidas em 12/11/2026 00h30)
+- [ ] P.1 Núcleo 2D separado da planta: documento de desenho (tipo, escala, níveis, objetos), vista, snaps, seleção,
+  comandos genéricos, grips, desfazer, estilos e modo de plotagem num pacote próprio; a planta de fôrmas passa a ser a
+  primeira aplicação, sem mudar comportamento (suíte da Fase J verde)
+- [ ] P.2 Editor de detalhes típicos: abrir um detalhe da biblioteca no editor, editar com as ferramentas da planta,
+  salvar e redefinir os já inseridos (opcional, com prévia); separar uma folha inteira em vários detalhes
+- [ ] P.3 Ferro inteligente (domínio com oráculo de comprimento e massa pela NBR 7480/6118): tipos reto, genérico,
+  estribo retangular e genérico, grampo, corrido e variável; inserir, transformar linha em ferro, editar (janela e
+  grips), faixas de distribuição associadas, renumerar com prévia, tabela de ferros e resumo de aço ligados e sempre
+  atualizados, conferência contínua; textos de ferro em Romans
+- [ ] P.4 [validação] Ferros em 3D e interferências (G03A): barra 3D com diâmetro envolvente e raio de dobra, seleção
+  2D e 3D ligada, colisão C1 a C5 (PLANEJAMENTO 12), nó viga–pilar, engarrafamento proposto em pilares e vigas,
+  resolução assistida; CT-20 a CT-23 com colisões plantadas e versão limpa
+- [ ] P.5 DXF: exportação por níveis (F.5) com a identidade do ferro em XDATA e reabertura com os ferros; DXF de fora
+  como desenho simples
+- [ ] P.6 Aplicações da família e por elemento, cada uma com o DXF do app como referência (dados sintéticos,
+  tolerância aprovada antes): P.6a sapata e viga alavanca (SapataCalc), P.6b estaca e bloco (FundaCalc), P.6c muro
+  de arrimo e cortina (MuroCalc), P.6d punção (CalcPunc), P.6e viga e protensão (VigaCalc), P.6f pilar (referência
+  Eberick); formulário e desenho sobre os mesmos dados, verificação quando houver esforços (G04T/G10A)
+- [ ] P.7 Pranchas de armação com os detalhes editados (G11A, G.6)
+
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.
 - [ ] F.1 [validação] O Eng. Rodrigo confere a especificação e responde DUVIDAS D-05 a D-08 (D-05, D-06 e D-07 respondidas em 08/11/2026; perdas no peso, `RD=`, escala do pilar pela referência Eberick)

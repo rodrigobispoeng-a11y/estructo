@@ -20,6 +20,9 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   de cima, LEPMOL e REDMOL dos critérios, grelha padrão resolvendo com equilíbrio e R = −k·u, centroide com G11
   desligado, viga inclinada bloqueia, mola acoplada no núcleo (θ = K⁻¹·M). Testes de geometria da grelha que diziam
   "UZ preso" e "centroide sem mola" passaram a dizer o que o .GRE do TQS mostra (sem mudar oráculo de cálculo).
+- Mod-Padrão: as vigas importadas do LDF têm desvio de ~1e-6 rad (arredondamento), que o TQS grava a 0° ou 90°; a
+  fórmula vale até |cos·sen| ≤ 1e-4 (INCLINACAO_TOLERADA). Com isso, no Mod-Padrão só bloqueiam a V5 curva da
+  Cobertura, o G11 ligado e a Fundação (pilar sem lance abaixo).
 
 ## 12/11/2026 — S.2b2b-3: seção com produto de inércia no pórtico
 

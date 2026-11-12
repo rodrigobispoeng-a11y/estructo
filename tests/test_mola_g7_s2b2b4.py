@@ -35,7 +35,7 @@ def _vinculo(s, x, y, viga_x):
         if math.hypot(n.x - x, n.y - y) < 0.3:
             barras = [b for b in s.barras if b.tipo == "grelha_viga" and v.no in (b.no_i, b.no_j)]
             a, c = s.no(barras[0].no_i), s.no(barras[0].no_j)
-            if (abs(c.y - a.y) < 1e-9) == viga_x:
+            if (abs(c.y - a.y) < 1e-5) == viga_x:
                 return v
     raise AssertionError("vínculo não achado")
 
@@ -149,3 +149,15 @@ def test_secao_que_muda_acima_fica_sem_formula():
     s = grelha.gerar(proj, ed, tipo.id)
     assert any(d.codigo == "K3-MOLA-SECAO-VARIA" for d in s.diagnosticos)
     assert all(not v.mola_regra.coeficientes for v in s.vinculos)
+
+
+def test_viga_quase_alinhada_usa_a_formula():
+    """Arredondamento do desenho (1 µm em 4 m, como no LDF importado): a viga conta como em X e a mola sai igual à da
+    viga alinhada, a menos do termo acoplado desprezível."""
+    proj, ed, cob, _laje = _caso(plastifica=False)
+    v1 = next(v for v in cob.vigas if v.nome == "V1")
+    v1.pontos = [(0.0, 0.0), (4.0, 1e-6)]
+    s = _gerar(proj, ed, cob)
+    assert not any(d.codigo == "K3-G7-INCLINADA" for d in s.diagnosticos)
+    k = _molas(s, _vinculo(s, 0.0, 0.0, True))
+    assert k[("RY", "RY")] == pytest.approx(4 * ECS * 0.20 * 0.20 ** 3 / 12 / 3.0 / 4, rel=1e-6)

@@ -44,6 +44,10 @@ from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.elementos import plantas_do_pilar
 
+# S.2b2b-4: viga a menos de ~0,006° de X ou Y (|cos·sen| ≤ 1e-4; arredondamento do desenho, como no LDF do Mod-Padrão,
+# que o TQS grava a 0° ou 90°) usa a fórmula do G7; acima disso fica sem fórmula (D-183)
+INCLINACAO_TOLERADA = 1e-4
+
 GERADOR = "estructo.grelha 1 (K.3)"
 CORPO = "1"
 GL_GRELHA = (False, False, True, True, True, False)
@@ -182,7 +186,7 @@ class _Gerador:
             return ct.MolaLigacao(texto, lepmol, redmol)
         soma = 1.0 / abaixo + (1.0 / acima if acima else 0.0)
         t = _direcao_em(eixo, s) or (1.0, 0.0)
-        if abs(t[0] * t[1]) > 1e-9:
+        if abs(t[0] * t[1]) > INCLINACAO_TOLERADA:
             # no Mod-Padrão, as vigas a 5° e 175° têm molas 1 a 1,5 % acima da fórmula, sem regra achada (D-183)
             self.aviso("K3-G7-INCLINADA", f"{pilar.nome}: mola G7 de viga fora das direções X e Y sem regra "
                        "conferida (D-183); o solver bloqueia esta mola", pilar.id)
@@ -191,7 +195,8 @@ class _Gerador:
         cx, cy = pg.centroide(poli)
         locais = [((x - cx) * t[0] + (y - cy) * t[1], (x - cx) * n[0] + (y - cy) * n[1]) for x, y in poli]
         pr = sec.propriedades_poligono(locais)
-        if pr.iyz:          # pilar sem simetria nos eixos da viga (L, U): o Mod-Padrão só tem retângulos (D-183)
+        if abs(pr.iyz) > 1e-3 * max(pr.iy, pr.iz):    # pilar sem simetria nos eixos da viga (L, U): o Mod-Padrão só tem
+            # retângulos (D-183); o resíduo do giro tolerado (INCLINACAO_TOLERADA) fica abaixo do limite
             self.aviso("K3-G7-ASSIMETRICO", f"{pilar.nome}: pilar sem eixo de simetria na direção da viga; mola G7 sem "
                        "fórmula conferida (D-183), o solver bloqueia", pilar.id)
             return ct.MolaLigacao(texto, lepmol, redmol)

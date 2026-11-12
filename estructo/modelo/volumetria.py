@@ -79,6 +79,8 @@ class ObjetoVolumetria:
     opacidade: float = 1.0                # 0 transparente a 1 opaco
     classe_ifc: str = CLASSE_IFC_PADRAO
     atributos: dict[str, str] = field(default_factory=dict)   # vão para um Pset próprio no IFC (N.6)
+    grupo: str = ""                       # N.4a: sólidos inseridos juntos por um objeto paramétrico
+    objeto_parametrico: str = ""          # N.4a: nome da definição que o criou ("" = sólido avulso)
     revisao: int = 0
 
     def cor_efetiva(self) -> str:
@@ -147,6 +149,9 @@ def problemas_volumetria(obj: ObjetoVolumetria) -> list[tuple[str, str]]:
     p: list[tuple[str, str]] = []
     if not isinstance(obj.nome, str) or not obj.nome.strip():
         p.append(("nome", "o nome não pode ficar vazio."))
+    for campo in ("grupo", "objeto_parametrico"):                 # N.4a
+        if not isinstance(getattr(obj, campo), str):
+            p.append((campo, f"{campo} deve ser texto."))
     if obj.tipo not in TIPOS_VOLUMETRIA:
         return p + [("tipo", f"tipo de sólido desconhecido ({obj.tipo}).")]
     if not (isinstance(obj.origem, tuple) and len(obj.origem) == 2 and all(_finito(c) for c in obj.origem)):

@@ -1445,6 +1445,22 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   nela. Hoje o domínio não guarda exceção por ocorrência para a volumetria.
 
 
+
+## D-104 — Objetos paramétricos de volumetria (hipóteses adotadas, 12/11/2026, N.4a)
+
+- O objeto paramétrico é uma definição (nome, parâmetros com padrão e limites, partes); inserir cria sólidos de
+  volumetria comuns, ligados por `grupo` e com o nome da definição em `objeto_parametrico`. Depois de inserido, cada
+  sólido se edita como avulso; mudar os parâmetros de um grupo já inserido (reinserir) fica para o N.4c.
+- Partes: caixa, cilindro, cone, revolução e seção extrudada na vertical (retangular com chanfro de catetos iguais, I,
+  T com a mesa em cima, L com abas de mesma espessura), com o ponto de inserção da seção no centro da caixa
+  envolvente. Extrusão na horizontal ou ao longo de caminho espera o item próprio (sólido ainda só vertical).
+- Expressões: números, parâmetros, + − × ÷ ** %, parênteses, min, max, abs, sqrt, sin, cos, tan, radians, degrees e
+  pi; vírgula ou ponto decimal ("1,5"), ponto e vírgula entre argumentos ("max(a; 2,5)"), como nas planilhas em
+  português; até 300 caracteres. Nada mais é avaliado (sem eval). Ângulo da parte em graus; ângulo de inserção em rad, como o resto do domínio.
+- Replicação: até duas direções lineares (n e passo em x, y, z locais), no máximo 500 sólidos por inserção.
+- Nomes: cada sólido recebe o próximo VOLn livre da planta (o nome da parte não vira nome do sólido, para não repetir
+  nome na planta).
+
 ## D-84 — Medir no 3D com captura (hipóteses adotadas, 11/11/2026 22h45, J.21)
 
 - Pedido (22h28): priorizar medidas ortogonais. Regra adotada para a distância:

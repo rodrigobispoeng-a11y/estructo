@@ -187,10 +187,12 @@ def test_desligar_com_pedido_pendente_nao_trava(qtbot, ligado):
     assert time.monotonic() - t0 < 3.0
     qtbot.wait(50)
     t.join(10)
-    assert tipo.volumetria == []
-    if "r" in saida:
+    assert not t.is_alive() and tipo.volumetria == []
+    if "r" in saida:                                 # a resposta chegou antes de a conexão fechar: é a recusa
         (msg, erro), = saida["r"]
         assert erro and "nada foi feito" in msg
+    else:                                            # senão o cliente perdeu a conexão com o servidor parando
+        assert "erro" in saida
 
 
 def test_troca_de_projeto_descarta_propostas(qtbot, ligado):

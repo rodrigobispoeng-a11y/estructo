@@ -76,11 +76,11 @@ class Despachante(QObject):
     def __call__(self, funcao):
         if threading.get_ident() == self._dono:      # já no thread da interface (identidade do Python, não do Qt)
             return funcao()
-        if self.fechado:
-            raise ComandoRecusado("o servidor MCP está desligando; nada foi feito")
         caixa = {"funcao": funcao, "pronto": threading.Event(), "trava": threading.Lock(), "cancelado": False,
                  "rodando": False}
-        with self._trava:
+        with self._trava:                            # conferir e registrar juntos: `fechar` não passa no meio
+            if self.fechado:
+                raise ComandoRecusado("o servidor MCP está desligando; nada foi feito")
             self._caixas[id(caixa)] = caixa
         try:
             return self._esperar(caixa)
@@ -91,10 +91,10 @@ class Despachante(QObject):
     def fechar(self) -> None:
         """Antes de parar o servidor: o que ainda não começou é cancelado na hora (o thread do servidor sai da espera
         e a interface não fica esperando por ele)."""
-        self.fechado = True
-        self._relogio.stop()
         with self._trava:
+            self.fechado = True
             caixas = list(self._caixas.values())
+        self._relogio.stop()
         for caixa in caixas:
             with caixa["trava"]:
                 if not caixa["rodando"]:
@@ -170,7 +170,12 @@ class SessaoIA(QObject):
         self.despachar.iniciar()
         procuracao = _SessaoAtual(self)
         self.http = ServidorHTTPLocal(criar_servidor(procuracao, despachar=self._no_projeto))
-        self.http.iniciar()
+        try:
+            self.http.iniciar()
+        except BaseException:
+            self.despachar.fechar()
+            self.http = None
+            raise
         if gravar_conexao:
             self.http.gravar_conexao()
         self.mudou.emit()

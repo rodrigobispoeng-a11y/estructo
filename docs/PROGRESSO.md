@@ -11,7 +11,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Romans, Simplex, Romans_IV25, Technic e TechnicBold entram na lista de fontes (textos, notas, títulos, cotas,
   estilos de anotação e Propriedades). O nome fica gravado no desenho; o arquivo SHX de cada uma (`FONTES_CAD`) vai
   para o estilo de texto quando houver a exportação DXF/DWG. Na tela, a família TrueType parecida (D-75).
-- Testes: `tests/test_fontes_cad.py`.
+- Testes: `tests/test_fontes_cad.py`. Capturas: `J18b-fontes-cad-na-planta.png`, `J18b-caixa-do-texto.png`.
 - Pedido de 20h22 (detalhes típicos) registrado no ROADMAP como J.20.
 
 ## 11/11/2026 — J.18, pedidos de 19h14–19h49

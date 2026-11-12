@@ -1067,6 +1067,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   arquivo SHX do estilo de texto na exportação (romans.shx, simplex.shx, romans_iv25.shx, technic.shx,
   technicbold.shx). Conferir com o Eng. Rodrigo o nome do arquivo da Romans_IV25 no TQS e se as SHX do escritório
   devem ser traçadas na tela (exige ler o arquivo SHX, que é formato do AutoCAD).
+- A Arial Narrow vem com o Office, não com o Windows; sem ela, o Qt usa a fonte vizinha e a Romans_IV25 sai mais
+  larga na tela (só na tela). A TechnicBold é sempre negrito (a caixa Negrito não a afina).
 
 ## D-74 — Pedidos de 11/11/2026, 19h14–19h49 (hipóteses adotadas)
 

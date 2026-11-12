@@ -574,7 +574,7 @@ def test_medicao_3d_distancia_perpendicular_ponto_angulo_inclinacao(vista):
     assert vista.modo_medicao == "Distância"
     assert vista.registrar_ponto_medicao((1.0, 2.0, 0.0)) is None
     m = vista.registrar_ponto_medicao((7.0, 9.0, 3.24), (0.0, 0.0, 1.0))
-    assert m.perpendicular and m.pontos[1] == pytest.approx((1.0, 2.0, 3.24)) and m.texto() == "324,0 cm ⟂"
+    assert m.perpendicular and m.pontos[1] == pytest.approx((1.0, 2.0, 3.24)) and m.texto() == "324,0 cm (perp.)"
     vista.registrar_ponto_medicao((0.0, 0.0, 0.0))
     m = vista.registrar_ponto_medicao((3.0, 4.0, 0.0), (0.0, 0.0, 1.0), vertice=True)
     assert not m.perpendicular and m.texto() == "500,0 cm"
@@ -595,6 +595,50 @@ def test_medicao_3d_distancia_perpendicular_ponto_angulo_inclinacao(vista):
     assert not vista.atalho_esc_medicao.isEnabled()
     vista.limpar_medicoes()
     assert vista.medicoes == []
+
+
+def test_medicao_3d_captura_j21(vista, monkeypatch):
+    """J.21 (pedido de 11/11/2026 22h28). O pixel (x; y) cai na face cujo triângulo tem os vértices dados; a tela é a
+    projeção (x; y; z) → (100·x; 100·y). Oráculos à mão:
+    - vértice (0; 0; 0) até a face z = 3 (normal −Z, clicada longe do vértice): pé da perpendicular (0; 0; 3), 300 cm (perp.);
+    - face de cima (1; 1; 0, normal +Z) até a face z = 2,5 levemente inclinada (normal (0; 0,1; −1)) clicada em
+      (2; 2; 2,5): ao longo do Z, t = (0·1 + 0,1·1 − 1·2,5)/(−1) = 2,4 → (1; 1; 2,4), 240 cm (eixo Z);
+    - com Shift: o próprio ponto clicado."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+    vista.carregar(_edificio())
+    faces = {}
+    monkeypatch.setattr(vista.renderer, "ponto_na_superficie", lambda x, y: faces.get((x, y)))
+    monkeypatch.setattr(vista.renderer, "ponto_na_tela", lambda p: (100 * p[0], 100 * p[1]))
+    tri_baixo = [(0.0, 0.0, 0.0), (5.0, 0.0, 0.0), (0.0, 5.0, 0.0)]
+    faces[(3, 2)] = ((0.03, 0.02, 0.0), (0.0, 0.0, 1.0), tri_baixo)         # a 3,6 px do vértice (0; 0; 0)
+    faces[(100, 100)] = ((1.0, 1.0, 0.0), (0.0, 0.0, 1.0), tri_baixo)       # meio da face de baixo
+    faces[(300, 300)] = ((3.0, 3.0, 3.0), (0.0, 0.0, -1.0), [(0.0, 0.0, 3.0), (9.0, 0.0, 3.0), (0.0, 9.0, 3.0)])
+    faces[(200, 200)] = ((2.0, 2.0, 2.5), (0.0, 0.1, -1.0), [(0.0, 0.0, 2.3), (9.0, 0.0, 2.3), (0.0, 9.0, 3.2)])
+    vista.modos_medicao["Distância"].setChecked(True)
+    vista.clicar(3, 2)                                                    # captura o vértice
+    assert vista._pontos_medicao == [(0.0, 0.0, 0.0)] and vista._tipo_primeiro_ponto == "vertice"
+    assert vista.previa_de_medicao(300, 300) == ((0.0, 0.0, 3.0), "perpendicular")
+    vista.clicar(300, 300)
+    m = vista.medicoes[-1]
+    assert m.pontos[1] == pytest.approx((0.0, 0.0, 3.0)) and m.texto() == "300,0 cm (perp.)"
+    vista.clicar(100, 100)                                                # face de baixo
+    assert vista._tipo_primeiro_ponto == "face"
+    ponto, como = vista.previa_de_medicao(200, 200)
+    assert ponto == pytest.approx((1.0, 1.0, 2.4)) and como == "ortogonal Z"
+    vista.clicar(200, 200)
+    assert vista.medicoes[-1].texto() == "240,0 cm (eixo Z)"
+    vista.clicar(100, 100)
+    monkeypatch.setattr(QApplication, "keyboardModifiers", staticmethod(lambda: Qt.KeyboardModifier.ShiftModifier))
+    assert vista.previa_de_medicao(200, 200) == ((2.0, 2.0, 2.5), "livre")
+    vista.clicar(200, 200)
+    assert vista.medicoes[-1].pontos[1] == pytest.approx((2.0, 2.0, 2.5)) and not vista.medicoes[-1].perpendicular
+    vista.clicar(3, 2)                                                    # com Shift, sem o ímã do vértice
+    assert vista._pontos_medicao == [(0.03, 0.02, 0.0)]
+    vista.limpar_medicoes()
+    assert vista.previa_de_medicao(7, 7) is None                          # vazio: sem prévia
+    vista.definir_modo_medicao(None)
+    assert vista.previa_de_medicao(100, 100) is None and vista._previa_medicao is None
 
 
 def test_vista_escondida_nao_refaz_lotes_e_desenha_ao_aparecer(qtbot):

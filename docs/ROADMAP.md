@@ -291,7 +291,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   com comprimento e espessura, canto do L; contorno, seção (pelo polígono, J pela soma dos retângulos), título L60/40 e
   U80/50, painel (D-83)
 - [ ] K.2e5 Pilar Perfil (catálogo de perfis) e poligonal com lado inclinado (integração numérica, G04; hoje K2-SECAO)
-- [ ] J.21 Medir no 3D com captura (pedido de 11/11/2026 22h28): snaps de vértice, face e perpendicular, priorizando
+- [x] J.21 Medir no 3D com captura (pedido de 11/11/2026 22h28): snaps de vértice, face e perpendicular, priorizando
   medidas ortogonais; clique em vértice → outro vértice, perpendicular a uma face ou ponto qualquer; clique em face →
   perpendicular à outra face nas três direções ortogonais ou ponto qualquer
 - [ ] J.22 Desfazer por pavimento (pedido de 11/11/2026 22h31): nas abas de modelagem, Desfazer só desfaz as ações feitas

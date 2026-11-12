@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.21, medir no 3D com captura
+
+- `medicao3d.segundo_ponto_distancia` (vértice → vértice livre; vértice → face, pé da perpendicular; face → face, ao
+  longo do eixo global da normal da outra face; Shift livre), `eixo_da_normal` (até 30°, D-84) e `ao_longo_do_eixo`.
+- Vista 3D: `_captura_no_pixel`, prévia da captura ao mover o mouse medindo (marca, linha e valor), rótulos com
+  `vtkTextActor` em coordenada de mundo (não somem atrás de laje ou pilar), texto "(perp.)" e "(eixo Z)".
+- Testes: `tests/test_medicao3d.py` (oráculos à mão) e `test_vista3d_widget.py::test_medicao_3d_captura_j21`.
+  Captura `docs/capturas/J21-medir-3d-captura.png` (picking real, Xvfb): 1740 cm ao longo do Z de laje a laje e a
+  prévia de face a face ao longo do Y.
+- Pedidos novos anotados no ROADMAP: J.22 a J.25.
+
 ## 11/11/2026 — K.2e3, pilar Em L e Em U pelas abas
 
 - `LancePilar.abas` e `Pilar.canto_abas`; `definir_abas`, `abas_padrao`, `problemas_abas` (validação); `alterar_secao`

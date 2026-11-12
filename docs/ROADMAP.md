@@ -446,6 +446,9 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
   D-132 (padrão de armação de lajes do escritório) e D-133 (flechas). VALIDADO por Eng. Rodrigo em 12/11/2026 (00h51): plano e propostas das D-130, D-131 e D-133 aceitos; D-132 aguarda as pranchas do escritório
 - [ ] L.1 Referência das lajes: critérios de lajes do TQS V22, DXFs de lajes do `REF-TQS\DXF EXEMPLOS` e pranchas do
   escritório resumidos em `docs/desenho/` (especificação, sem copiar arquivos); casos CT-25 descritos
+  (12/11/2026: versão 1 em `docs/desenho/LAJES-REFERENCIA.md` com o que já estava extraído, CT-25a a i propostos e
+  D-140; faltam os critérios de armação de lajes e a geometria dos DXFs, no computador do Eng. Rodrigo, e as pranchas
+  do escritório, D-132)
 - [ ] L.2 Domínio de regiões e faixas (sem esforços): direção principal, regiões de positivo, faixas de negativo por
   apoio, continuidade com as vizinhas, bordas livres, furos, rebaixo e espessuras diferentes; comandos com desfazer
 - [ ] L.3 Esforços por faixa: integração dos momentos da grelha em faixas, com regra de suavização declarada;

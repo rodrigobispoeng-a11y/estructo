@@ -46,6 +46,24 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   muda quando o engenheiro troca o perfil. Conversão para o núcleo só na borda, com teste dimensional.
 - Resolve com: validação do ADR-0008.
 
+## D-140 — Regras da solução de barras de lajes que o TQS aplica (aberta, 12/11/2026, L.1)
+
+- Data: 12/11/2026. Item: L.1 (`docs/desenho/LAJES-REFERENCIA.md`, seções 2, 3 e 9).
+- Falta dado: o inventário dos DXFs de exemplo mostra o resultado, mas não a regra. Três pontos ficam em aberto:
+  - como o TQS conta as barras numa faixa (19 C/20 em 380 cm; a primeira barra conta? há desconto nas bordas?);
+  - qual o comprimento do negativo para cada lado do apoio (fração do vão ou diagrama decalado com ancoragem);
+  - o tamanho das dobras nas pontas (4 e 5 cm observados; altura menos cobrimentos?).
+- Hipótese até a resposta (conservadora, para a L.7):
+  - quantidade por faixa = largura da faixa/espaçamento, arredondado para cima (reproduz 19 e 12 do exemplo);
+  - negativo pelo diagrama de momentos decalado mais a ancoragem da NBR 6118, nunca menor que a fração de vão que os
+    critérios do TQS indicarem;
+  - dobra = h − cobrimento superior − cobrimento inferior.
+- Leitura do desenho: o TQS desenha uma barra por faixa, e a mesma posição se repete em várias faixas (a soma vai
+  para a tabela). A frase "cada posição desenhada uma vez" do `PADRAO-DESENHO-ARMACAO.md` (seção 6) e do PLANEJAMENTO
+  11.6 (item 5) vale como "uma vez por faixa"; nenhum critério aprovado muda.
+- Resolve com: critérios de armação de lajes do TQS V22 e geometria dos DXFs `L_3_14` e `L_3_15`, lidos no computador
+  do Eng. Rodrigo; pranchas do escritório (D-132).
+
 ## D-139 — Pino de dobra e convenção de comprimento do ferro (hipótese adotada, 12/11/2026, P.3a)
 
 - Data: 12/11/2026. Item: P.3a. Código: `estructo/desenho/barra.py`.

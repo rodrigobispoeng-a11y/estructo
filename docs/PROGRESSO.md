@@ -6,6 +6,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — L.1, referência das lajes (versão 1, parcial)
+
+- `docs/desenho/LAJES-REFERENCIA.md`: especificação das lajes a partir do que já estava extraído (inventário dos DXFs
+  de exemplo do TQS e cópia privada do `SUPORTE\LAJES` e `NORMAS` do TQS V22). Ela cobre:
+  - plantas de positivo e negativo (composição, chamada, barras observadas, faixa entre parênteses);
+  - cisalhamento de nervurada, telas soldadas e treliçadas;
+  - critérios padrão da grelha de lajes (malha de 35 cm, Wood-Armer, plastificação) e o grupo Lajes do perfil
+    normativo (de 2014 para 2023 mudam só punção e ancoragem);
+  - itens da NBR 6118 por etapa, só o número;
+  - casos CT-25a a i propostos.
+- D-140: regras da solução de barras (contagem na faixa, comprimento do negativo, dobras), com hipótese conservadora.
+- Revisor: reprovou a primeira versão porque dizia uma barra por posição; o TQS desenha uma barra por faixa (N1 em 2
+  faixas, N3 em 3). Corrigido, com a leitura registrada na D-140, e as sugestões menores aplicadas.
+- O L.1 continua `[ ]`. O computador do Eng. Rodrigo estava desligado, e faltam três coisas: os critérios de armação
+  de lajes do TQS V22, a geometria dos DXFs `L_3_14` e `L_3_15`, e as pranchas do escritório (D-132). Sem código,
+  sem teste.
+
 ## 12/11/2026 — M.1, ADR do servidor MCP (controle por IA)
 
 - `docs/decisoes/ADR-0008-servidor-mcp.md` (Proposto). Ele propõe:

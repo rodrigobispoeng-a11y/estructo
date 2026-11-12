@@ -147,6 +147,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   ≥ 3φ no plano normal; e o arranque usa como comprimento disponível h − d' (da face superior até o tirante).
 - Estado: aberta.
 
+## D-237 — Critério de "barra em cada vértice" (aberta, 12/11/2026, U.10a)
+
+- Data: 12/11/2026. Item: U.10a (`estructo/pilares/verificacao.py`).
+- A 18.4.2.2 pede barra em cada vértice da seção poligonal sem dizer a que distância. Critério de projeto adotado:
+  há barra no vértice quando o eixo de alguma barra fica a até 1,25·√2·(c + φt + φl/2) do vértice (barra encostada
+  no canto do estribo, com folga de 25%). Pode ser trocado por um parâmetro dos critérios do edifício.
+- Estado: Aberta.
+
 ## D-236 — Altura H do θ1 nas imperfeições locais (aberta, 12/11/2026, U.7b)
 
 - Data: 12/11/2026. Item: U.7b (`estructo/pilares/fluencia.py`).

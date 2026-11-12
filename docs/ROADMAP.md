@@ -689,6 +689,12 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
   - [ ] U.9c Seções de verificação do lance e combinação que governa (D-226)
 - [ ] U.10 Dimensionamento: catálogo de arranjos, busca do arranjo de menor peso, seleção no lance (D-228), taxas,
   18.4, cortante e torção, dimensões mínimas e γn, "Por quê?"
+  - [x] U.10a Verificação de um arranjo dado: As,mín e As,máx com emenda (17.3.5.3), bitolas e espaçamentos e barra
+    em cada vértice (18.4.2), aproveitamento na superfície por combinação, com o "por quê" (`verificacao.py`; 3 testes;
+    seção convexa e cheia; L, U e vazadas no U.10b)
+  - [ ] U.10b Catálogo de arranjos e busca do menor peso, seleção no lance (D-228)
+  - [ ] U.10c Cortante e torção (17.4, 17.5), estribos e grampos (18.4.3, 18.2.4)
+  - [ ] U.10d Dimensões mínimas e γn (13.2.3), λ ≤ 200
 - [ ] U.11a Pilar-parede: lâminas automáticas e editáveis (`LaminaPilar`), dispensa da 15.9.2
 - [ ] U.11b Faixas da 15.9.3 (norma aplicada à mão no teste)
 - [ ] U.11c Modelo com malha (consistência com faixas desacopladas e com a casca elástica) e esforços transversais da 18.5 (D-225)

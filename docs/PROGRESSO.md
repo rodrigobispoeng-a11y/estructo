@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — Plano do nível auxiliar e das escadas (K.9a, K.9b propostos)
+
+- ROADMAP: K.9a (nível auxiliar da planta) e K.9b (escada) entram como itens propostos, sem implementação; os arquivos
+  são da frente de Análise até o K.3d8.
+- DUVIDAS: D-112 (nível auxiliar como no TQS ou desnível por elemento), D-113 (escada como elemento próprio) e D-114
+  (escada na grelha antes do solver), com a recomendação de cada uma.
+- AGUARDA VALIDAÇÃO: o Eng. Rodrigo responde D-112 a D-114.
+
 ## 12/11/2026 — K.4d, pendências da revisão fechadas
 
 - `comandos._excecoes_junto`: mover, copiar, girar e espelhar agora transformam também a geometria gravada nas exceções

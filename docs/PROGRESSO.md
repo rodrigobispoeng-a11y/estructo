@@ -6,6 +6,26 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — N.1 a N.3, sólidos de volumetria
+
+- N.1 domínio: `estructo/modelo/volumetria.py` (`ObjetoVolumetria`: caixa, cilindro, cone/tronco, extrusão de contorno,
+  revolução de perfil com ângulo parcial; material de aparência, cor, opacidade, classe IFC não estrutural, atributos)
+  e os comandos `criar_volumetria`, `alterar_volumetria`, `apagar_volumetria` (diferença, desfazer, nome estável para o
+  MCP). `Pavimento.volumetria`, arquivo provisório e SQLite, template limpa. Fica fora da assinatura das fôrmas e do
+  hash das revisões (não é estrutural). `estructo/geometria/volumetria.py`: volume exato (Pappus-Guldin, tronco de
+  cone, área de Gauss), caixa envolvente exata, projeção em planta e malha fechada (conferida pelo teorema da
+  divergência). Convenções em D-100.
+- N.3: mover, copiar, girar, espelhar e escalar (homotetia, base mantida) pelos comandos existentes (D-101).
+- N.2 interface: aba BIM › Volumetria (grupo Sólidos, cinco ícones próprios), criação pela planta com prévia na planta
+  e no 3D, projeção tracejada na planta (parte "Volumetria" do esquema de plotagem e dos Estilos da planta), grupo
+  Volumetria na árvore do pavimento, painel Propriedades só com os campos do sólido (aplica pelo `alterar_volumetria`
+  numa ação), 3D com a cor do material e opacidade própria, um sólido por ocorrência do pavimento-tipo; os sólidos não
+  entram nos encontros estruturais. Escolhas de tela em D-102.
+- Testes: `tests/test_volumetria_n1.py`, `test_volumetria_n2.py`, `test_volumetria_n3.py` (oráculos à mão no
+  docstring de cada um). Captura `docs/capturas/N2-volumetria.png`.
+- Pendências: criação por clique no 3D (N.2b); extrusão ao longo de caminho; N.4 a N.6 (paramétricos, booleanas e IFC
+  dependem do ADR do kernel e do perfil IFC, G03).
+
 ## 12/11/2026 — L.0 Detalhamento de lajes como frente própria [validação]
 - Pedido do Eng. Rodrigo (12/11/2026 00h38): atualizar o planejamento considerando que o detalhamento de lajes, por si
   só, vai exigir muito esforço.
@@ -23,6 +43,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   Sem fôrmas no catálogo: as dimensões de fabricante aguardam o Eng. Rodrigo (D-95).
 - Testes: `tests/test_formas_nervura.py` (9; oráculo da seção T por momentos na base, método diferente do código).
 - Próximo (K.3d3b, com o catálogo): campos da laje (fôrma, capa, direção), persistência, tela e a grelha das nervuras.
+
 
 ## 12/11/2026 — P.0, proposta do editor gráfico e de armaduras (ADR-0007)
 
@@ -53,6 +74,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Testes: `tests/test_grelha_pilar_na_laje.py` (7, oráculos à mão); listas do catálogo nos testes da Central (+3).
 - Pendências do K.3d: G10, nervuradas e treliçadas (decisão de 12/11: catálogo de formas, como o TQS), rebaixo fora do
   plano, folga de 2 cm como critério, transferência grelha → pórtico (G04).
+
 ## 12/11/2026 — K.5c, volumetria no pórtico e nomes nas barras
 
 - Pedidos do Eng. Rodrigo de 12/11/2026 00h07 e 00h08. Na janela do modelo analítico, o pórtico abre com o sólido
@@ -170,6 +192,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   alterado depois e por erro novo) e dois testes de tela em `tests/test_desfazer_modelo.py`. O teste dos tipos de
   corte (`test_vista_planta`) passou a desfazer o corte do edifício no pavimento em que foi feito (regra nova).
 - Pedidos anotados: J.26 (primeiro número nos títulos; renumerar só a seleção).
+
 
 ## 11/11/2026 — J.21, medir no 3D com captura
 

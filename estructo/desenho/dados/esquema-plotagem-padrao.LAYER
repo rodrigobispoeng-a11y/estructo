@@ -729,6 +729,34 @@
     }
    }
   },
+  "Volumetria": {
+   "projecao": {
+    "modelador": {
+     "visivel": true,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Tracejada",
+     "espessura_px": 1
+    },
+    "verificacao": {
+     "visivel": true,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Tracejada",
+     "espessura_px": 1
+    },
+    "formas": {
+     "visivel": false,
+     "nivel": 8,
+     "hachura_nivel": 0,
+     "hachura_transparencia": 0,
+     "estilo_linha": "Tracejada",
+     "espessura_px": 1
+    }
+   }
+  },
   "Vizinho": {
    "linha": {
     "modelador": {

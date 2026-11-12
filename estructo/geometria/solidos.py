@@ -81,6 +81,28 @@ class Prisma:
         return min(xs), min(ys), self.z0, max(xs), max(ys), self.z1
 
 
+@dataclass(frozen=True)
+class SolidoMalha(Prisma):
+    """Sólido dado pela malha fechada (objetos de volumetria, N.2): `contorno` é a silhueta em planta (caixa e
+    enquadrar), z0 e z1 as cotas extremas; a vista 3D desenha `vertices`, `triangulos` e `arestas`. Volume exato
+    guardado (o da primitiva, não o da malha)."""
+    vertices: tuple = ()
+    triangulos: tuple = ()
+    arestas: tuple = ()
+    cor: tuple = (0.72, 0.72, 0.72)       # r, g, b de 0 a 1 (material de aparência)
+    opacidade: float = 1.0
+    volume_exato: float = 0.0
+
+    @property
+    def volume(self) -> float:
+        return self.volume_exato
+
+    @property
+    def centroide(self) -> tuple[float, float, float]:
+        x0, y0, z0, x1, y1, z1 = self.caixa
+        return (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2
+
+
 def _anti_horario(poligono: Sequence[Ponto]) -> tuple[Ponto, ...]:
     pts = tuple((float(x), float(y)) for x, y in poligono)
     return pts if pg.area_assinada(pts) >= 0 else pts[::-1]

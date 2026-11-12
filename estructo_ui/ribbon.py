@@ -482,6 +482,19 @@ ETAPAS: tuple[Etapa, ...] = (
                                                                   palavras=("conflitos", "coordenação")))),)),
         AbaRibbon("TQS", (GrupoRibbon("TQS", (_g("bim.importar_tqs", "Importar do TQS", "importar_tqs",
                                               palavras=("G04T", "baseline")),)),)),
+        # N.2 (PLANEJAMENTO 15.4, pedido de 10/11/2026): sólidos sem caráter estrutural, só para o IFC e a
+        # compatibilização; criados na planta; Mover, Copiar, Rodar, Espelhar e Escalar são os da aba Modelo
+        AbaRibbon("Volumetria", (
+            GrupoRibbon("Sólidos", (_g("volumetria.caixa", "Caixa", "vol_caixa",
+                                       palavras=("volumetria", "sólido", "bloco", "paralelepípedo")),
+                                    _g("volumetria.cilindro", "Cilindro", "vol_cilindro",
+                                       palavras=("volumetria", "sólido", "tubo", "reservatório")),
+                                    _g("volumetria.cone", "Cone", "vol_cone",
+                                       palavras=("volumetria", "sólido", "tronco de cone", "funil")))),
+            GrupoRibbon("Perfis", (_g("volumetria.extrusao", "Extrusão", "vol_extrusao",
+                                      palavras=("volumetria", "sólido", "prisma", "contorno")),
+                                   _g("volumetria.revolucao", "Revolução", "vol_revolucao",
+                                      palavras=("volumetria", "sólido", "perfil", "girar perfil")))))),
     )),
     # Etapas 9 e 10 (TIP-02, TIP-03; decisão do Eng. Rodrigo em 07/11/2026: sempre visíveis, ADR-0003 rev. 3).
     # Casca: os comandos avisam "em construção" até os motores do G13 (MuroCalc, FNSvigas/VigaCalc).

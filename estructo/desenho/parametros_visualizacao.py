@@ -53,6 +53,7 @@ ABAS: dict[str, tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...]] = {
         ("outros.chamadas", "Textos com chamada", (("Chamada", "linha"), ("Chamada", "texto"))),
         ("outros.tags", "Tags", (("Tag", "forma"), ("Tag", "texto"))),
         ("outros.vizinhos", "Pisos vizinhos (abaixo e acima)", (("Vizinho", "linha"),)),
+        ("outros.volumetria", "Volumetria (projeção)", (("Volumetria", "projecao"),)),   # N.2
     ),
 }
 ITENS = {chave: (rotulo, partes) for aba in ABAS.values() for chave, rotulo, partes in aba}

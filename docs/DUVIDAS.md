@@ -1275,6 +1275,59 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   seletor vazio; caso raro, registrado.
 - As configurações (seções, materiais, critérios, dados do edifício) continuam fora do Desfazer (MOD-21).
 
+## D-100 — Objetos de volumetria no domínio (hipóteses adotadas, 12/11/2026, N.1)
+
+- Pedido de 10/11/2026 15h06 (PLANEJAMENTO 15.4); a referência é a Modelagem 3D do EAG do TQS, ainda sem
+  conferência. Sólidos: caixa, cilindro, cone (tronco quando o raio do topo é maior que zero), extrusão de contorno e
+  revolução de perfil. A extrusão ao longo de um caminho fica para depois.
+- Convenções: o ponto de inserção é o centro da base na caixa, no cilindro e no cone, a origem do contorno local na
+  extrusão e o ponto do eixo de giro na revolução. O ângulo gira o sistema local em volta da vertical que passa nele.
+  A cota da base é medida a partir do piso estrutural da planta (cota do pavimento), positiva para cima. O perfil da
+  revolução é (r, z) com r ≥ 0, girado de 0 até o ângulo de revolução a partir do x local.
+- Pavimento-tipo: o sólido se repete em cada ocorrência da planta, como os elementos dela (no 3D, um sólido por
+  ocorrência). No IFC (N.6) o andar de referência é a própria planta.
+- Classe IFC: `IfcBuildingElementProxy` de fábrica (D-09 do PLANEJAMENTO, em proposta). Classes aceitas até o ADR do
+  perfil IFC: `IfcBuildingElementProxy`, `IfcFurnishingElement`, `IfcCovering`, `IfcRailing`,
+  `IfcDistributionElement`, `IfcGeographicElement`, `IfcTransportElement`. As estruturais (`IfcBeam`, `IfcColumn`,
+  `IfcSlab`, `IfcWall`, `IfcFooting`, `IfcPile`, `IfcMember`, `IfcPlate`, `IfcRamp`, `IfcRoof`, `IfcStair`) são
+  recusadas com o motivo.
+- Material de aparência: lista fechada (Genérico, Concreto, Alvenaria, Vidro, Metal, Madeira, Solo, Água, Vegetação),
+  cada um com uma cor; a cor própria (#RRGGBB) troca a do material. Opacidade de 0 a 1. Sem peso e sem propriedade
+  mecânica.
+- Fora do cálculo: a lista `volumetria` da planta fica fora da assinatura das fôrmas (D-16) e do hash das revisões
+  (H.4); o sólido não entra nos prismas estruturais, nos encontros, no modelo analítico nem nos quantitativos.
+  Criar ou alterar um sólido marca as folhas da planta como desatualizadas (a planta mostra a projeção), como um
+  texto da planta, mas não obriga o processamento global.
+- Nome: VOL1, VOL2... por planta; nome repetido na mesma planta é erro.
+
+## D-101 — Transformar sólidos de volumetria (hipóteses adotadas, 12/11/2026, N.3)
+
+- Mover, Copiar, Rodar, Espelhar e Escalar são os da aba Modelo, os mesmos dos elementos estruturais.
+- Escalar: homotetia em volta do ponto base, em planta e na altura; a base continua na mesma cota (a cota da base não
+  muda; na revolução, o z do perfil escala em volta do seu ponto mais baixo). O Escalar segue recusando pilar, viga
+  e laje (J.13); o sólido de volumetria é a exceção, porque não é
+  estrutural.
+- Espelhar: a caixa, o cilindro e o cone são simétricos no y local, então só a inserção e o ângulo mudam; a extrusão
+  espelha o contorno local; a revolução troca o arco de 0 a Θ pelo arco que começa em 2θ − α − Θ (o mesmo sólido,
+  sem espelhar o perfil).
+
+## D-102 — Volumetria na tela (hipóteses adotadas, 12/11/2026, N.2)
+
+- Lugar no ribbon: etapa BIM, aba Volumetria (grupo Sólidos). A aba Modelo já está cheia; o PLANEJAMENTO deixava
+  "Modelo (ou BIM)".
+- Criação pela planta: caixa por dois cantos opostos (lados nos eixos x e y; o ângulo muda no painel), cilindro e
+  cone pelo centro e um ponto da borda, extrusão pelos vértices e Enter (dois cantos e Enter dão um retângulo),
+  revolução pelo ponto do eixo com o perfil padrão (cilindro Ø100 × 100 cm). Altura padrão de 1 m; tudo muda no
+  painel. A criação pelo 3D (clicar numa face) fica para um pedido próprio; a prévia aparece na planta e no 3D.
+- Projeção na planta: tracejada, na parte Volumetria › Projeção do esquema de plotagem (nível 8 na tela); ligada no
+  modelador e na verificação e desligada nas fôrmas de fábrica (não é elemento estrutural). Liga e desliga em
+  Parâmetros de visualização › Outros › Volumetria (projeção).
+- Painel: dimensões em cm, inserção e cota da base em m, ângulos em graus; contorno e perfil como texto "x;y | x;y"
+  em cm; atributos como "nome=valor | nome=valor". O painel altera pelo comando de domínio `alterar_volumetria`.
+- 3D: malha com 48 lados no círculo (só desenho; volume e caixa são exatos), arestas só nas dobras de mais de 30°, cor
+  do material e transparência própria quando a opacidade é menor que 1.
+
+
 ## D-84 — Medir no 3D com captura (hipóteses adotadas, 11/11/2026 22h45, J.21)
 
 - Pedido (22h28): priorizar medidas ortogonais. Regra adotada para a distância:

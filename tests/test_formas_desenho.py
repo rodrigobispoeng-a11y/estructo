@@ -78,6 +78,14 @@ def test_aba_desenho_tem_as_formas_e_a_linha(qtbot):
     assert "desenho.linha" not in [i.id for i in eixos.itens]          # a Linha saiu do grupo Eixos
 
 
+def _notaveis(refs):
+    """J.19: pontos de captura de todos os modos de ponto (extremidades, centros, quadrantes, centros geométricos)."""
+    from estructo.geometria import snaps as sn
+    return {tuple(round(v, 9) for v in q) for q in (*refs.pontos, *refs.centros, *refs.quadrantes, *refs.centroides(),
+                                                    *(c[0] for c in refs.circulos),
+                                                    *(q for c in refs.circulos for q in sn.quadrantes_do_circulo(c)))}
+
+
 def test_formas_na_planta_sao_temporarias_e_dao_snap(qtbot):
     from tests.test_cortes_edicao import _janela, _pixel
     janela, planta, ed, tipo = _janela(qtbot)
@@ -88,21 +96,21 @@ def test_formas_na_planta_sao_temporarias_e_dao_snap(qtbot):
     planta._desenhar_previa()
     assert planta.previa.isVisible()                                     # prévia até o cursor
     planta.ponto_escolhido((4.0, 3.0))
-    assert len(planta.linhas_temporarias) == 4 and (3.0, 2.5) in planta.referencias.pontos
+    assert len(planta.linhas_temporarias) == 4 and (3.0, 2.5) in _notaveis(planta.referencias)
     assert planta.comando is None and planta.cliques_forma == []   # concluído: volta ao Selecionar (11/11/2026)
     # Círculo: centro e raio; quadrante no snap
     janela.registro.executar("desenho.circulo")
     planta.ponto_escolhido((10.0, 10.0))
     planta.ponto_escolhido((11.0, 10.0))
-    assert (10.0, 11.0) in planta.referencias.pontos
+    assert (10.0, 11.0) in _notaveis(planta.referencias)
     assert len(planta.linhas_temporarias) == 4 and len(planta.curvas_temporarias) == 72   # trocar de forma não apaga
-    assert (math.cos(math.radians(5)) + 10.0, math.sin(math.radians(5)) + 10.0) not in planta.referencias.pontos
+    assert (math.cos(math.radians(5)) + 10.0, math.sin(math.radians(5)) + 10.0) not in _notaveis(planta.referencias)
     # revisor m4: distância digitada a partir do centro é o raio
     janela.registro.executar("desenho.circulo")
     planta.ponto_escolhido((10.0, 0.0))
     planta.ponto_cursor = (10.0, 5.0)
     assert planta.digitar("200")                                          # cm na tela (10/11/2026): raio 2 m
-    assert (10.0, 2.0) in planta.referencias.pontos and (12.0, 0.0) in planta.referencias.pontos
+    assert (10.0, 2.0) in _notaveis(planta.referencias) and (12.0, 0.0) in _notaveis(planta.referencias)
     # Polígono: o número de lados vem da pergunta; cancelar não inicia
     janela.perguntar_lados = lambda atual: None
     assert janela.registro.executar("desenho.poligono") is False or planta.comando != "poligono"
@@ -115,18 +123,18 @@ def test_formas_na_planta_sao_temporarias_e_dao_snap(qtbot):
     janela.registro.executar("desenho.arco")
     for p in ((1.0, 20.0), (0.0, 21.0), (-1.0, 20.0)):
         planta.ponto_escolhido(p)
-    assert (0.0, 20.0) in planta.referencias.pontos                       # centro do arco
+    assert (0.0, 20.0) in _notaveis(planta.referencias)                       # centro do arco
     janela.registro.executar("desenho.elipse")
     for p in ((30.0, 0.0), (32.0, 0.0), (31.0, 1.0)):
         planta.ponto_escolhido(p)
-    assert (30.0, 1.0) in planta.referencias.pontos                       # ponta do outro semi-eixo
+    assert (30.0, 1.0) in _notaveis(planta.referencias)                       # ponta do outro semi-eixo
     # revisor m1: a distância digitada depois do eixo é o semi-eixo b, qualquer que seja o cursor
     janela.registro.executar("desenho.elipse")
     planta.ponto_escolhido((30.0, 10.0))
     planta.ponto_escolhido((32.0, 10.0))
     planta.ponto_cursor = (35.0, 13.0)
     assert planta.digitar("150")                                         # cm (10/11/2026)
-    assert (30.0, 11.5) in planta.referencias.pontos
+    assert (30.0, 11.5) in _notaveis(planta.referencias)
     # revisor m2: arco alinhado não desenha e avisa
     avisos = []
     planta.cursorMudou.connect(avisos.append)
@@ -147,7 +155,7 @@ def test_formas_na_planta_sao_temporarias_e_dao_snap(qtbot):
     assert planta.cliques_forma == [] and planta.linhas_temporarias
     planta.zoom_em(_pixel(planta, 0.0, 0.0), 1.2)
     assert planta.linhas_temporarias == [] and planta.pontos_temporarios == [] and planta.curvas_temporarias == []
-    assert (10.0, 11.0) not in planta.referencias.pontos
+    assert (10.0, 11.0) not in _notaveis(planta.referencias)
     # revisor M1: trocar de pavimento apaga as formas, os pontos de snap e a forma em andamento
     janela.registro.executar("desenho.circulo")
     planta.ponto_escolhido((50.0, 50.0))
@@ -156,6 +164,6 @@ def test_formas_na_planta_sao_temporarias_e_dao_snap(qtbot):
     outro = next(p.id for p in ed.pavimentos if p.id != planta.pavimento_ativo)
     planta.definir_pavimento(outro)
     assert planta.pontos_temporarios == [] and planta.cliques_forma == [] and planta.curvas_temporarias == []
-    assert (50.0, 51.0) not in planta.referencias.pontos
+    assert (50.0, 51.0) not in _notaveis(planta.referencias)
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()

@@ -21,6 +21,7 @@ class Forma:
     pontos: tuple[Ponto, ...]
     fechada: bool = False
     notaveis: tuple[Ponto, ...] = field(default_factory=tuple)
+    circulo: tuple[Ponto, float, float, float] | None = None   # J.19: (centro, raio, ângulo inicial, varredura) em rad
 
     def segmentos(self) -> list[tuple[Ponto, Ponto]]:
         pts = list(self.pontos) + ([self.pontos[0]] if self.fechada and len(self.pontos) > 2 else [])
@@ -68,7 +69,7 @@ def circulo(centro: Ponto, ponto: Ponto) -> Forma | None:
     n = round(360.0 / PASSO_GRAUS)
     pts = tuple(_p(centro[0] + r * math.cos(2 * math.pi * k / n), centro[1] + r * math.sin(2 * math.pi * k / n))
                 for k in range(n))
-    return Forma("Círculo", pts, True, (_p(*centro),) + _quadrantes(centro, r))
+    return Forma("Círculo", pts, True, (_p(*centro),) + _quadrantes(centro, r), (_p(*centro), r, 0.0, 2 * math.pi))
 
 
 def centro_por_tres_pontos(p1: Ponto, p2: Ponto, p3: Ponto) -> Ponto | None:
@@ -99,7 +100,7 @@ def arco(p1: Ponto, p2: Ponto, p3: Ponto) -> Forma | None:
            for k in range(n + 1)]
     pts[0], pts[-1] = p1, p3                                  # extremidades exatas (snap)
     meio = (c[0] + r * math.cos(ang[0] + varredura / 2), c[1] + r * math.sin(ang[0] + varredura / 2))
-    return Forma("Arco", tuple(_p(*q) for q in pts), False, (_p(*c), _p(*meio)))
+    return Forma("Arco", tuple(_p(*q) for q in pts), False, (_p(*c), _p(*meio)), (_p(*c), r, ang[0], varredura))
 
 
 def elipse(centro: Ponto, fim_eixo: Ponto, semi_eixo_2: float) -> Forma | None:

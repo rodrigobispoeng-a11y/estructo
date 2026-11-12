@@ -165,12 +165,14 @@ def test_snaps_e_medir_com_distancia_digitada(planta, qtbot):
     # zoom de enquadrar caem a poucos pixels; aqui o cursor fica claramente sobre o ponto de inserção
     v.zoom_em(_pixel(v, 4.5, 5.0), 200.0 / v._escala)
     v.mover_cursor(QPointF(_pixel(v, 4.5, 5.0).x() + 3, _pixel(v, 4.5, 5.0).y() - 2))
-    assert v.ultimo_snap.tipo == "Ponto" and v.ultimo_snap.ponto == pytest.approx((4.5, 5.0))
-    assert v.marcador.isVisible() and "Ponto" in v.texto_cursor
+    # J.19: o ponto de inserção do pilar é a captura Inserção (antes, "Ponto")
+    # (é também vértice do eixo da viga: na mesma distância, a Extremidade vem antes)
+    assert v.ultimo_snap.tipo in ("Extremidade", "Inserção") and v.ultimo_snap.ponto == pytest.approx((4.5, 5.0))
+    assert v.marcador.isVisible() and v.ultimo_snap.tipo in v.texto_cursor
     v.definir_snaps(set())
     v.mover_cursor(QPointF(_pixel(v, 4.5, 5.0).x() + 3, _pixel(v, 4.5, 5.0).y() - 2))
     assert v.ultimo_snap is None
-    v.definir_snaps({"Ponto", "Interseção", "Perpendicular"})
+    v.definir_snaps({"Ponto", "Interseção", "Perpendicular"})      # o nome antigo ainda vale (J.19)
     # Medir: clique em (0; 0) com snap, cursor para +x, 3 digitado
     v.botao_medir.setChecked(True)
     pontos = []
@@ -284,22 +286,22 @@ def test_planta_no_modelador_segue_selecao_diferenca_e_pavimento(qtbot):
     janela.pilha_desfazer.redo()
     assert nova.id in planta.itens
     # Capturas da barra de estado ↔ snaps da planta; coordenadas na barra de estado
-    assert planta.snaps_ativos() == {"Ponto", "Interseção", "No eixo"}   # "No eixo" nasce marcado (10/11/2026)
-    janela.capturas["Perpend."].setChecked(True)
+    # J.19: o antigo "Ponto" é Extremidade, Inserção, Centro, Quadrante e Nó; "No eixo" nasce marcado (10/11/2026)
+    assert planta.snaps_ativos() == {"Extremidade", "Inserção", "Centro", "Quadrante", "Nó", "Interseção", "No eixo"}
+    janela.capturas["Perpendicular"].setChecked(True)
     assert "Perpendicular" in planta.snaps_ativos()
     planta.alternar_ortogonal()                          # F8
-    assert janela.capturas["Ortog."].isChecked() and "Ortogonal" in planta.snaps_ativos()
-    janela.capturas["Ponto"].setChecked(False)
-    assert "Ponto" in planta.snaps_ativos()               # "Extrem." continua ligando o snap de ponto
-    janela.capturas["Extrem."].setChecked(False)
-    assert "Ponto" not in planta.snaps_ativos()
+    assert janela.capturas["Ortogonal"].isChecked() and "Ortogonal" in planta.snaps_ativos()
+    janela.capturas["Extremidade"].setChecked(False)
+    assert "Extremidade" not in planta.snaps_ativos()
     planta.mover_cursor(QPointF(_pixel(planta, 2.0, 3.0)))
     assert janela.coordenadas.text().startswith("X = ")
     # trocar o arranjo refaz a planta e mantém a seleção
     janela.definir_arranjo("Planta e elevação")
     planta2 = editor.plantas["Planta"]
     assert planta2 is not planta and planta2.selecao == janela._selecao_3d
-    assert planta2.snaps_ativos() == {"Interseção", "Perpendicular", "No eixo", "Ortogonal"}
+    assert planta2.snaps_ativos() == {"Interseção", "Perpendicular", "No eixo", "Ortogonal", "Inserção", "Centro",
+                                      "Quadrante", "Nó"}
     # modelo de vista sem hachuras → a planta refeita nasce com a hachura desligada
     import copy
     modelos = copy.deepcopy(editor.modelos)

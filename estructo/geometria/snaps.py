@@ -10,8 +10,12 @@ calcula a partir do raio em pixels e do zoom):
 - Ortogonal: o cursor anda só nas duas direções da cruz (eixos x e y, ou girados) a partir do ponto base;
 - Distância digitada: comprimento, deslocamento relativo (@dx;dy), ponto absoluto (x;y) ou polar (r<ângulo em graus).
 
-Ordem de prioridade quando mais de um se aplica: ponto, interseção, perpendicular, no eixo, ortogonal (a do AutoCAD com o
-modo ortogonal ligado). Fórmulas de geometria analítica: interseção paramétrica de segmentos e projeção ortogonal
+J.19 (pedido de 11/11/2026 19h22): os modos de captura do AutoCAD (osnap): Extremidade, Ponto médio, Centro, Centro
+geométrico, Nó, Quadrante, Interseção, Extensão, Inserção, Perpendicular, Tangente, Mais próximo, Interseção aparente e
+Paralelo, mais No eixo e Ortogonal. Os de ponto (o ponto notável a até um raio do cursor) disputam pela distância, com
+a ordem de TIPOS_SNAP no empate; Centro e Centro geométrico também acodem com o cursor sobre a curva ou o contorno
+(como no AutoCAD); depois vêm Perpendicular e Tangente (pedem o ponto base), Extensão e Paralelo (pelas linhas
+adquiridas: as que o cursor tocou por último), No eixo, Mais próximo e, por fim, o Ortogonal. Fórmulas de geometria analítica: interseção paramétrica de segmentos e projeção ortogonal
 (O'Rourke, Computational Geometry in C, 2ª ed., seções 1.5 e 7.2).
 """
 from __future__ import annotations
@@ -26,7 +30,16 @@ import numpy as np
 Ponto = tuple[float, float]
 Segmento = tuple[Ponto, Ponto]
 
-TIPOS_SNAP = ("Ponto", "Interseção", "Perpendicular", "No eixo", "Ortogonal")
+TIPOS_SNAP = ("Extremidade", "Ponto médio", "Centro", "Centro geométrico", "Nó", "Quadrante", "Interseção", "Extensão",
+              "Inserção", "Perpendicular", "Tangente", "Mais próximo", "Interseção aparente", "Paralelo", "No eixo",
+              "Ortogonal")
+# os de ponto, na ordem de desempate (a distância ao cursor decide primeiro)
+SNAPS_DE_PONTO = ("Extremidade", "Interseção", "Ponto médio", "Centro", "Quadrante", "Nó", "Inserção",
+                  "Centro geométrico", "Interseção aparente")
+# J.19: nomes antigos (arquivos de configuração e testes de antes): "Ponto" ligava vértices, inserção e centros
+APELIDOS_SNAP = {"Ponto": ("Extremidade", "Inserção", "Centro", "Quadrante", "Nó")}
+MAX_ADQUIRIDAS = 4         # linhas adquiridas para Extensão, Paralelo e Interseção aparente (como o AutoCAD: poucas)
+TOLERANCIA_PARALELO = math.radians(4.0)   # o cursor a até 4° da direção da linha adquirida
 # J.15g3 (pedido de 11/11/2026 01h58): ponto mais perto do cursor sobre qualquer segmento das referências; a planta o
 # liga só na posição final da cota (o clique define o alinhamento da linha de cota)
 SOBRE_A_LINHA = "Sobre a linha"
@@ -39,18 +52,155 @@ class Snap:
     ponto: Ponto
 
 
+# Círculo ou arco: (centro, raio, ângulo inicial, varredura) em rad; varredura 2π = círculo, negativa = horário
+Circulo = tuple[Ponto, float, float, float]
+
+
 @dataclass(frozen=True)
 class Referencias:
     """O que a planta oferece aos snaps: pontos notáveis e segmentos."""
-    pontos: tuple[Ponto, ...] = ()
-    segmentos: tuple[Segmento, ...] = ()
+    pontos: tuple[Ponto, ...] = ()          # vértices e pontas (Extremidade)
+    segmentos: tuple[Segmento, ...] = ()    # lados e linhas (Ponto médio, Interseção, Perpendicular, Mais próximo...)
     eixos: tuple[Segmento, ...] = ()        # trechos dos eixos das vigas (snap No eixo)
+    circulos: tuple[Circulo, ...] = ()      # J.19: Centro, Quadrante, Tangente, Mais próximo
+    curvas: tuple[Segmento, ...] = ()       # J.19: trechos das curvas (Interseção e Mais próximo, sem ponto médio)
+    poligonos: tuple[tuple[Ponto, ...], ...] = ()   # J.19: contornos fechados (Centro geométrico)
+    insercoes: tuple[Ponto, ...] = ()       # J.19: ponto de inserção do pilar, do texto e do símbolo
+    nos: tuple[Ponto, ...] = ()             # J.19: pontos de definição das cotas e marcas de nível
+    centros: tuple[Ponto, ...] = ()         # J.19: centros avulsos (elipse)
+    quadrantes: tuple[Ponto, ...] = ()      # J.19: quadrantes avulsos (vértices da elipse)
     _matriz: np.ndarray = field(default=None, repr=False, compare=False)
+    _medios: tuple = field(default=None, repr=False, compare=False)
+    _centroides: tuple = field(default=None, repr=False, compare=False)
 
     def matriz(self) -> np.ndarray:
         if self._matriz is None:
             object.__setattr__(self, "_matriz", np.asarray(self.pontos, dtype=float).reshape(-1, 2))
         return self._matriz
+
+    def medios(self) -> tuple[Ponto, ...]:
+        if self._medios is None:
+            object.__setattr__(self, "_medios", tuple(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                                                      for a, b in self.segmentos))
+        return self._medios
+
+    def centroides(self) -> tuple[Ponto, ...]:
+        if self._centroides is None:
+            object.__setattr__(self, "_centroides", tuple(c for c in (centroide(p) for p in self.poligonos)
+                                                          if c is not None))
+        return self._centroides
+
+
+def normalizar_ativos(ativos: Iterable[str] | None) -> set[str]:
+    """Os tipos ligados, com os nomes antigos trocados pelos de hoje (APELIDOS_SNAP)."""
+    if ativos is None:
+        return set(TIPOS_SNAP)
+    saida: set[str] = set()
+    for t in ativos:
+        saida |= set(APELIDOS_SNAP.get(t, (t,)))
+    return saida
+
+
+def centroide(anel: Sequence[Ponto]) -> Ponto | None:
+    """Centro geométrico (centroide da área) do polígono fechado: fórmula do polígono simples (shoelace; O'Rourke,
+    Computational Geometry in C, 2ª ed., seção 1.3); sem área: None."""
+    n = len(anel)
+    if n < 3:
+        return None
+    a = cx = cy = 0.0
+    for i in range(n):
+        x0, y0 = anel[i]
+        x1, y1 = anel[(i + 1) % n]
+        c = x0 * y1 - x1 * y0
+        a += c
+        cx += (x0 + x1) * c
+        cy += (y0 + y1) * c
+    if abs(a) <= EPS:
+        return None
+    return cx / (3 * a), cy / (3 * a)
+
+
+def _no_arco(ang: float, a0: float, varredura: float) -> bool:
+    """O ângulo `ang` está no arco que parte de a0 e varre `varredura` (rad)?"""
+    if abs(varredura) >= 2 * math.pi - 1e-12:
+        return True
+    if varredura >= 0:
+        return (ang - a0) % (2 * math.pi) <= varredura + 1e-12
+    return (a0 - ang) % (2 * math.pi) <= -varredura + 1e-12
+
+
+def quadrantes_do_circulo(c: Circulo) -> list[Ponto]:
+    """Pontos a 0°, 90°, 180° e 270° do centro que estão na curva."""
+    (cx, cy), r, a0, v = c
+    return [(cx + r * math.cos(k * math.pi / 2), cy + r * math.sin(k * math.pi / 2)) for k in range(4)
+            if _no_arco(k * math.pi / 2, a0, v)]
+
+
+def distancia_ao_circulo(p: Ponto, c: Circulo) -> float:
+    (cx, cy), r, a0, v = c
+    ang = math.atan2(p[1] - cy, p[0] - cx)
+    if _no_arco(ang, a0, v):
+        return abs(math.hypot(p[0] - cx, p[1] - cy) - r)
+    pontas = [(cx + r * math.cos(a0), cy + r * math.sin(a0)), (cx + r * math.cos(a0 + v), cy + r * math.sin(a0 + v))]
+    return min(math.dist(p, q) for q in pontas)
+
+
+def mais_proximo_no_circulo(p: Ponto, c: Circulo) -> Ponto:
+    (cx, cy), r, a0, v = c
+    ang = math.atan2(p[1] - cy, p[0] - cx)
+    if _no_arco(ang, a0, v) and math.hypot(p[0] - cx, p[1] - cy) > EPS:
+        return cx + r * math.cos(ang), cy + r * math.sin(ang)
+    pontas = [(cx + r * math.cos(a0), cy + r * math.sin(a0)), (cx + r * math.cos(a0 + v), cy + r * math.sin(a0 + v))]
+    return min(pontas, key=lambda q: math.dist(p, q))
+
+
+def tangentes(base: Ponto, c: Circulo) -> list[Ponto]:
+    """Pontos de tangência das retas por `base` à circunferência (base fora dela): o ângulo α = acos(r/d) a partir da
+    direção centro→base (geometria elementar: o raio é perpendicular à tangente). Só os que estão no arco."""
+    (cx, cy), r, a0, v = c
+    d = math.hypot(base[0] - cx, base[1] - cy)
+    if d <= r + 1e-12:
+        return []
+    beta = math.atan2(base[1] - cy, base[0] - cx)
+    alfa = math.acos(r / d)
+    return [(cx + r * math.cos(beta + s * alfa), cy + r * math.sin(beta + s * alfa)) for s in (1, -1)
+            if _no_arco(beta + s * alfa, a0, v)]
+
+
+def intersecao_das_retas(a, b, c, d) -> Ponto | None:
+    """Cruzamento das retas por a–b e por c–d (prolongadas); paralelas → None."""
+    a, b, c, d = _p(a), _p(b), _p(c), _p(d)
+    r = (b[0] - a[0], b[1] - a[1])
+    s = (d[0] - c[0], d[1] - c[1])
+    den = r[0] * s[1] - r[1] * s[0]
+    escala = math.hypot(*r) * math.hypot(*s)
+    if escala <= EPS or abs(den) <= 1e-9 * escala:
+        return None
+    t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den
+    return a[0] + t * r[0], a[1] + t * r[1]
+
+
+def projecao_na_reta(p: Ponto, a: Ponto, b: Ponto) -> tuple[Ponto, float] | None:
+    """Pé da perpendicular de p na reta a–b (prolongada) e o parâmetro t (0 em a, 1 em b)."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    n2 = dx * dx + dy * dy
+    if n2 <= EPS:
+        return None
+    t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / n2
+    return (a[0] + t * dx, a[1] + t * dy), t
+
+
+def adquirir(cursor, refs: Referencias, raio: float, adquiridas: Sequence[Segmento] = (),
+             maximo: int = MAX_ADQUIRIDAS) -> tuple[Segmento, ...]:
+    """J.19: as linhas que o cursor tocou por último (a aquisição do AutoCAD, que marca a linha ao passar por ela):
+    servem à Extensão, ao Paralelo e à Interseção aparente. A tocada agora vai para o fim; as mais antigas saem."""
+    cursor = _p(cursor)
+    tocadas = [(_p(a), _p(b)) for a, b in refs.segmentos if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
+    if not tocadas:
+        return tuple(adquiridas)
+    tocada = min(tocadas, key=lambda s: _distancia_segmento(cursor, *s))
+    lista = [s for s in adquiridas if s != tocada] + [tocada]
+    return tuple(lista[-maximo:])
 
 
 def _p(a) -> Ponto:
@@ -175,30 +325,110 @@ def _mais_proximo(cursor: Ponto, pontos: Iterable[Ponto], raio: float) -> Ponto 
     return melhor
 
 
-def resolver(cursor, refs: Referencias, raio: float, base=None, ativos: Iterable[str] | None = None,
-             angulo_orto: float = 0.0) -> Snap | None:
-    """Snap do cursor (None = ponto livre). `ativos` = tipos ligados (todos, se None)."""
-    cursor = _p(cursor)
-    ativos = set(TIPOS_SNAP if ativos is None else ativos)
-    if "Ponto" in ativos and refs.pontos:
+def _candidatos_de_ponto(cursor: Ponto, refs: Referencias, raio: float, ativos: set[str],
+                         adquiridas: Sequence[Segmento]) -> list[tuple[float, int, Snap]]:
+    """(distância ao cursor, ordem, snap) de cada ponto notável a até `raio` do cursor."""
+    saida: list[tuple[float, int, Snap]] = []
+    ordem = {t: k for k, t in enumerate(SNAPS_DE_PONTO)}
+
+    def juntar(tipo: str, pontos: Iterable[Ponto], gatilho=None) -> None:
+        for q in pontos:
+            d = math.hypot(q[0] - cursor[0], q[1] - cursor[1]) if gatilho is None else gatilho
+            if d <= raio:
+                saida.append((d, ordem[tipo], Snap(tipo, _p(q))))
+
+    if "Extremidade" in ativos and refs.pontos:
         m = refs.matriz()
         d = np.hypot(m[:, 0] - cursor[0], m[:, 1] - cursor[1])
         k = int(np.argmin(d))
         if d[k] <= raio:
-            return Snap("Ponto", _p(m[k]))
+            saida.append((float(d[k]), ordem["Extremidade"], Snap("Extremidade", _p(m[k]))))
+    if "Ponto médio" in ativos:
+        juntar("Ponto médio", refs.medios())
     perto: list[Segmento] = []
-    if {"Interseção", "Perpendicular"} & ativos:
+    n_retos = 0
+    if {"Interseção", "Interseção aparente"} & ativos:
         perto = [(_p(a), _p(b)) for a, b in refs.segmentos if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
+        n_retos = len(perto)
+        perto += [(_p(a), _p(b)) for a, b in refs.curvas if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
+
+    def _mesma_curva(i: int, j: int) -> bool:
+        # trechos vizinhos da mesma curva se tocam na ponta comum: isso não é interseção
+        return i >= n_retos and j >= n_retos and bool({perto[i][0], perto[i][1]} & {perto[j][0], perto[j][1]})
     if "Interseção" in ativos and len(perto) > 1:
-        cruzamentos = (intersecao(*perto[i], *perto[j]) for i in range(len(perto)) for j in range(i + 1, len(perto)))
-        q = _mais_proximo(cursor, (c for c in cruzamentos if c is not None), raio)
-        if q is not None:
-            return Snap("Interseção", q)
+        juntar("Interseção", (c for i in range(len(perto)) for j in range(i + 1, len(perto))
+                              if not _mesma_curva(i, j) and (c := intersecao(*perto[i], *perto[j])) is not None))
+    if "Centro" in ativos:
+        juntar("Centro", [c[0] for c in refs.circulos] + list(refs.centros))
+        for c in refs.circulos:                       # sobre a curva: o centro dela (como no AutoCAD)
+            g = distancia_ao_circulo(cursor, c)
+            if g <= raio:
+                saida.append((g + raio, ordem["Centro"], Snap("Centro", _p(c[0]))))
+    if "Quadrante" in ativos:
+        juntar("Quadrante", [q for c in refs.circulos for q in quadrantes_do_circulo(c)] + list(refs.quadrantes))
+    if "Nó" in ativos:
+        juntar("Nó", refs.nos)
+    if "Inserção" in ativos:
+        juntar("Inserção", refs.insercoes)
+    if "Centro geométrico" in ativos and refs.poligonos:
+        juntar("Centro geométrico", refs.centroides())
+        for anel, c in zip((a for a in refs.poligonos if centroide(a) is not None), refs.centroides()):
+            g = min(_distancia_segmento(cursor, anel[i], anel[(i + 1) % len(anel)]) for i in range(len(anel)))
+            if g <= raio:                             # sobre o contorno: o centro geométrico dele
+                saida.append((g + raio, ordem["Centro geométrico"], Snap("Centro geométrico", c)))
+    if "Interseção aparente" in ativos:
+        linhas = list(dict.fromkeys([*perto[:n_retos], *((_p(a), _p(b)) for a, b in adquiridas)]))
+        juntar("Interseção aparente", (c for i in range(len(linhas)) for j in range(i + 1, len(linhas))
+                                       if (c := intersecao_das_retas(*linhas[i], *linhas[j])) is not None
+                                       and intersecao(*linhas[i], *linhas[j]) is None))
+    return saida
+
+
+def resolver(cursor, refs: Referencias, raio: float, base=None, ativos: Iterable[str] | None = None,
+             angulo_orto: float = 0.0, adquiridas: Sequence[Segmento] = ()) -> Snap | None:
+    """Snap do cursor (None = ponto livre). `ativos` = tipos ligados (todos, se None); `adquiridas` = linhas tocadas
+    por último (`adquirir`), para Extensão, Paralelo e Interseção aparente."""
+    cursor = _p(cursor)
+    ativos = normalizar_ativos(ativos)
+    candidatos = _candidatos_de_ponto(cursor, refs, raio, ativos, adquiridas)
+    if candidatos:
+        return min(candidatos, key=lambda c: (round(c[0], 12), c[1]))[2]
+    perto: list[Segmento] = []
+    if "Perpendicular" in ativos and base is not None:
+        perto = [(_p(a), _p(b)) for a, b in refs.segmentos if _distancia_segmento(cursor, _p(a), _p(b)) <= raio]
     if base is not None and "Perpendicular" in ativos and perto:
         pes = (pe_perpendicular(base, a, b) for a, b in perto)
         q = _mais_proximo(cursor, (p for p in pes if p is not None), raio)
         if q is not None:
             return Snap("Perpendicular", q)
+    if base is not None and "Tangente" in ativos and refs.circulos:
+        q = _mais_proximo(cursor, (t for c in refs.circulos for t in tangentes(_p(base), c)), raio)
+        if q is not None:
+            return Snap("Tangente", q)
+    if "Extensão" in ativos and adquiridas:
+        # prolongamento da linha adquirida além das pontas: o pé do cursor na reta, fora do trecho
+        alvos = []
+        for a, b in adquiridas:
+            pr = projecao_na_reta(cursor, _p(a), _p(b))
+            if pr is not None and not -1e-9 <= pr[1] <= 1 + 1e-9:
+                alvos.append(pr[0])
+        q = _mais_proximo(cursor, alvos, raio)
+        if q is not None:
+            return Snap("Extensão", q)
+    if base is not None and "Paralelo" in ativos and adquiridas:
+        bx, by = _p(base)
+        dx, dy = cursor[0] - bx, cursor[1] - by
+        if math.hypot(dx, dy) > EPS:
+            for a, b in reversed(tuple(adquiridas)):
+                ux, uy = b[0] - a[0], b[1] - a[1]
+                n = math.hypot(ux, uy)
+                if n <= EPS:
+                    continue
+                ux, uy = ux / n, uy / n
+                ao_longo = dx * ux + dy * uy
+                angulo = math.atan2(abs(dx * uy - dy * ux), abs(ao_longo))
+                if angulo <= TOLERANCIA_PARALELO:
+                    return Snap("Paralelo", (bx + ao_longo * ux, by + ao_longo * uy))
     if "No eixo" in ativos and refs.eixos:
         if base is not None and "Ortogonal" in ativos:
             # com o Ortogonal ligado, o ponto no eixo é onde o raio ortogonal o cruza (a direção não entorta)
@@ -209,6 +439,12 @@ def resolver(cursor, refs: Referencias, raio: float, base=None, ativos: Iterable
             q = _mais_proximo(cursor, (projecao_no_segmento(cursor, _p(a), _p(b)) for a, b in refs.eixos), raio)
         if q is not None:
             return Snap("No eixo", q)
+    if "Mais próximo" in ativos:
+        alvos = [projecao_no_segmento(cursor, _p(a), _p(b)) for a, b in (*refs.segmentos, *refs.curvas)]
+        alvos += [mais_proximo_no_circulo(cursor, c) for c in refs.circulos]
+        q = _mais_proximo(cursor, alvos, raio)
+        if q is not None:
+            return Snap("Mais próximo", q)
     if SOBRE_A_LINHA in ativos and refs.segmentos:
         q = _mais_proximo(cursor, (projecao_no_segmento(cursor, _p(a), _p(b)) for a, b in refs.segmentos), raio)
         if q is not None:
@@ -242,11 +478,32 @@ def projecao_no_segmento(p: Ponto, a: Ponto, b: Ponto) -> Ponto:
     return (a[0] + t * dx, a[1] + t * dy)
 
 
-def referencias(pontos: Sequence[Ponto] = (), segmentos: Sequence[Segmento] = (),
-                eixos: Sequence[Segmento] = ()) -> Referencias:
-    """Referências sem pontos repetidos (vértices comuns a dois elementos)."""
+def _sem_repetidos(pontos: Iterable[Ponto]) -> tuple[Ponto, ...]:
     vistos: dict[tuple[float, float], Ponto] = {}
     for p in pontos:
         vistos.setdefault((round(p[0], 9), round(p[1], 9)), _p(p))
-    return Referencias(tuple(vistos.values()), tuple((_p(a), _p(b)) for a, b in segmentos),
-                       tuple((_p(a), _p(b)) for a, b in eixos))
+    return tuple(vistos.values())
+
+
+def referencias(pontos: Sequence[Ponto] = (), segmentos: Sequence[Segmento] = (),
+                eixos: Sequence[Segmento] = (), *, circulos: Sequence[Circulo] = (), curvas: Sequence[Segmento] = (),
+                poligonos: Sequence[Sequence[Ponto]] = (), insercoes: Sequence[Ponto] = (),
+                nos: Sequence[Ponto] = (), centros: Sequence[Ponto] = (),
+                quadrantes: Sequence[Ponto] = ()) -> Referencias:
+    """Referências sem pontos repetidos (vértices comuns a dois elementos)."""
+    return Referencias(_sem_repetidos(pontos), tuple((_p(a), _p(b)) for a, b in segmentos),
+                       tuple((_p(a), _p(b)) for a, b in eixos),
+                       tuple((_p(c), float(r), float(a0), float(v)) for c, r, a0, v in circulos),
+                       tuple((_p(a), _p(b)) for a, b in curvas),
+                       tuple(tuple(_p(q) for q in anel) for anel in poligonos if len(anel) >= 3),
+                       _sem_repetidos(insercoes), _sem_repetidos(nos), _sem_repetidos(centros),
+                       _sem_repetidos(quadrantes))
+
+
+def somar(a: Referencias, b: Referencias) -> Referencias:
+    """As duas referências juntas (J.19: as da planta e as das linhas de construção, das anotações...)."""
+    return referencias(list(a.pontos) + list(b.pontos), list(a.segmentos) + list(b.segmentos),
+                       list(a.eixos) + list(b.eixos), circulos=list(a.circulos) + list(b.circulos),
+                       curvas=list(a.curvas) + list(b.curvas), poligonos=list(a.poligonos) + list(b.poligonos),
+                       insercoes=list(a.insercoes) + list(b.insercoes), nos=list(a.nos) + list(b.nos),
+                       centros=list(a.centros) + list(b.centros), quadrantes=list(a.quadrantes) + list(b.quadrantes))

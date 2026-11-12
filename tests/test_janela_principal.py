@@ -75,12 +75,17 @@ def test_comando_ainda_nao_implementado_avisa(janela, qtbot):
 
 def test_barra_de_estado(janela):
     assert janela.unidades.text().startswith("Unidades: tf")
-    assert set(janela.capturas) == {"Ponto", "Extrem.", "Interseção", "Perpend.", "No eixo", "Ortog."}
+    # J.19: os modos do AutoCAD, mais No eixo e Ortogonal; os mais usados com botão na barra
+    assert tuple(janela.capturas) == ("Extremidade", "Ponto médio", "Centro", "Centro geométrico", "Nó", "Quadrante",
+                                      "Interseção", "Extensão", "Inserção", "Perpendicular", "Tangente",
+                                      "Mais próximo", "Interseção aparente", "Paralelo", "No eixo", "Ortogonal")
+    assert set(janela.botoes_captura) == {"Extremidade", "Ponto médio", "Interseção", "Perpendicular", "Mais próximo",
+                                          "No eixo", "Ortogonal"}
     # Início: barra de navegação; linha de comando, XYZ e capturas só no editor (estudo de 07/11/2026)
     assert not janela.linha_comando.isVisible() and janela.estado_navegacao.isVisible()
     from estructo_ui.navegador import Alvo
     janela.definir_projeto(__import__("estructo.modelo", fromlist=["Projeto"]).Projeto())
     janela.abrir_editor(Alvo("Planta de formas", "Torre › Tipo", "Modelador estrutural", 2, "formas"))
     assert janela.linha_comando.isVisible() and janela.coordenadas.isVisible()
-    assert all(c.isVisible() for c in janela.capturas.values())
+    assert all(c.isVisible() for c in janela.botoes_captura.values())
     assert not janela.estado_navegacao.isVisible()

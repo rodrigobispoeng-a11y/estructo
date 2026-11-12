@@ -1,0 +1,273 @@
+"""S.2a: núcleo do solver linear de barras espaciais pela rigidez direta (ADR-0009). Sem Qt; numpy e scipy (BSD).
+
+- Elemento de pórtico espacial de Euler-Bernoulli com 12 GL, sem deformação por cortante (D-181): matriz de rigidez de
+  McGuire, Gallagher & Ziemian, *Matrix Structural Analysis*, 2.ª ed., cap. 4.
+- Eixos locais (ADR-0009, seção D): x de i para j no trecho deformável; z = v_ref projetado no plano normal a x
+  (Gram–Schmidt); y = z × x. Iy em torno do y local, Iz em torno do z local (`geometria.secoes`).
+- Offsets rígidos (MODELO-ANALITICO 5): o trecho deformável vai de (nó i + offset i) a (nó j + offset j); cinemática de
+  corpo rígido u_ponta = u_nó + θ × o.
+- Liberações (GL locais das pontas) por condensação estática da matriz do elemento (MGZ, cap. 7).
+- Carga distribuída uniforme no trecho deformável, vetor global em kN/m (contrato.CargaBarra), pelas forças de
+  engastamento perfeito: Pq·L/2 nas forças e q·L²/12 nos momentos (tabela clássica de engastamento perfeito).
+- Solução (ADR-0009): Cholesky em banda (LAPACK pbtrf) após Cuthill-McKee reverso; SuperLU como alternativa. Matriz
+  singular ou não positiva: `Mecanismo` (sem resultado, PLANEJAMENTO: zero resultado com mecanismo).
+Unidades do ADR-0001: kN, m, rad.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+import scipy.linalg as sla
+import scipy.sparse as sp
+import scipy.sparse.linalg as spl
+from scipy.sparse.csgraph import reverse_cuthill_mckee
+
+SEM = (False,) * 6
+METODOS = ("auto", "banda", "superlu")
+MEMORIA_BANDA = 2.0e9        # bytes; acima disso o "auto" usa a SuperLU (hardware de referência de 16 GB, ADR-0009)
+PIVO_RELATIVO = 1e-10        # pivô / diagonal original abaixo disso: GL sem rigidez própria (mecanismo)
+
+
+class Mecanismo(Exception):
+    """Sistema singular: estrutura hipostática ou parte solta."""
+
+
+@dataclass
+class Elemento:
+    i: int                                     # nó i (índice)
+    j: int                                     # nó j
+    e: float                                   # kN/m²
+    g: float                                   # kN/m²
+    a: float                                   # m²
+    iy: float                                  # m⁴, em torno do y local
+    iz: float                                  # m⁴, em torno do z local
+    jt: float                                  # m⁴, torção
+    v_ref: tuple[float, float, float] = (0.0, 0.0, 1.0)
+    lib_i: tuple[bool, ...] = SEM              # GL locais liberados na ponta i
+    lib_j: tuple[bool, ...] = SEM
+    offset_i: tuple[float, float, float] = (0.0, 0.0, 0.0)   # m, global
+    offset_j: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    q: tuple[float, float, float] = (0.0, 0.0, 0.0)          # kN/m, global, no trecho deformável
+
+
+@dataclass
+class Problema:
+    nos: list[tuple[float, float, float]]
+    elementos: list[Elemento]
+    restricoes: dict[int, tuple[bool, ...]] = field(default_factory=dict)   # GL globais presos
+    cargas: dict[int, tuple[float, ...]] = field(default_factory=dict)      # (Fx, Fy, Fz, Mx, My, Mz)
+    molas: dict[int, tuple[float, ...]] = field(default_factory=dict)       # rigidez por GL global
+    gl_ativos: dict[int, tuple[bool, ...]] = field(default_factory=dict)    # GL inativos ficam presos, sem reação
+
+
+@dataclass
+class Resultado:
+    deslocamentos: list[tuple[float, ...]]     # por nó, 6 GL globais
+    reacoes: list[tuple[float, ...]]           # por nó: apoios e molas (força que o apoio faz na estrutura)
+    esforcos: list[tuple[float, ...]]          # por elemento: forças nas pontas do trecho deformável, eixos locais
+    deslocamentos_locais: list[tuple[float, ...]]   # por elemento: 12 GL locais das pontas, com os liberados
+    metodo: str
+
+
+def rigidez_local(el: Elemento, L: float) -> np.ndarray:
+    """MGZ, 2.ª ed., cap. 4: barra de pórtico espacial sem cortante. Ordem: (ux, uy, uz, rx, ry, rz) em i e em j."""
+    k = np.zeros((12, 12))
+    for p, q, s in ((0, 6, el.e * el.a / L), (3, 9, el.g * el.jt / L)):
+        k[p, p] = k[q, q] = s
+        k[p, q] = k[q, p] = -s
+    for idx, ei, sinal in (((1, 5, 7, 11), el.e * el.iz, 1.0), ((2, 4, 8, 10), el.e * el.iy, -1.0)):
+        a, b = 12 * ei / L ** 3, 6 * ei / L ** 2 * sinal
+        c = np.array([[a, b, -a, b], [b, 4 * ei / L, -b, 2 * ei / L], [-a, -b, a, -b], [b, 2 * ei / L, -b, 4 * ei / L]])
+        k[np.ix_(idx, idx)] = c
+    return k
+
+
+def eixos(xi, xj, v_ref) -> np.ndarray:
+    """Linhas: x, y, z locais (ADR-0009, seção D)."""
+    x = np.asarray(xj, float) - np.asarray(xi, float)
+    comp = np.linalg.norm(x)
+    if comp <= 1e-12:
+        raise ValueError("barra de comprimento nulo")
+    x /= comp
+    v = np.asarray(v_ref, float)
+    z = v - (v @ x) * x
+    if np.linalg.norm(z) <= 1e-9 * max(np.linalg.norm(v), 1e-300):
+        raise ValueError("v_ref paralelo ao eixo da barra")
+    z /= np.linalg.norm(z)
+    return np.vstack([x, np.cross(z, x), z])
+
+
+def _engastamento(qx, qy, qz, L) -> np.ndarray:
+    """Forças nodais equivalentes da carga uniforme local (o negativo das forças de engastamento perfeito)."""
+    return np.array([qx * L / 2, qy * L / 2, qz * L / 2, 0.0, -qz * L ** 2 / 12, qy * L ** 2 / 12,
+                     qx * L / 2, qy * L / 2, qz * L / 2, 0.0, qz * L ** 2 / 12, -qy * L ** 2 / 12])
+
+
+def _antissimetrica(o) -> np.ndarray:
+    ox, oy, oz = o
+    return np.array([[0.0, -oz, oy], [oz, 0.0, -ox], [-oy, ox, 0.0]])
+
+
+def _offset(oi, oj) -> np.ndarray:
+    """Pontas do trecho deformável a partir dos nós (global): u_p = u_n + θ × o = u_n − S(o)·θ."""
+    t = np.eye(12)
+    t[0:3, 3:6] = -_antissimetrica(oi)
+    t[6:9, 9:12] = -_antissimetrica(oj)
+    return t
+
+
+class _Dados:
+    """Matrizes de um elemento: k condensada, carga equivalente condensada e o que recupera os GL liberados."""
+
+    def __init__(self, el: Elemento, nos) -> None:
+        a = np.asarray(nos[el.i], float) + np.asarray(el.offset_i, float)
+        b = np.asarray(nos[el.j], float) + np.asarray(el.offset_j, float)
+        self.L = float(np.linalg.norm(b - a))
+        r = eixos(a, b, el.v_ref)
+        self.rot = np.kron(np.eye(4), r)
+        k = rigidez_local(el, self.L)
+        f = _engastamento(*(r @ np.asarray(el.q, float)), self.L)
+        lib = np.array(list(el.lib_i) + list(el.lib_j), dtype=bool)
+        self.c, self.m = np.flatnonzero(lib), np.flatnonzero(~lib)
+        self.k, self.f = k, f
+        if len(self.c):
+            kcc = k[np.ix_(self.c, self.c)]
+            try:
+                self.kcc_inv = np.linalg.inv(kcc)
+            except np.linalg.LinAlgError as erro:
+                raise Mecanismo("liberações que deixam a barra solta") from erro
+            kc = np.zeros((12, 12))
+            fc = np.zeros(12)
+            kmc = k[np.ix_(self.m, self.c)]
+            kc[np.ix_(self.m, self.m)] = k[np.ix_(self.m, self.m)] - kmc @ self.kcc_inv @ kmc.T
+            fc[self.m] = f[self.m] - kmc @ self.kcc_inv @ f[self.c]
+            self.kc, self.fc = kc, fc
+        else:
+            self.kc, self.fc = k, f
+        self.t = self.rot @ _offset(el.offset_i, el.offset_j)       # nós (global) → pontas (local)
+        self.gl = [6 * el.i + n for n in range(6)] + [6 * el.j + n for n in range(6)]
+
+    def locais(self, u_nos: np.ndarray) -> np.ndarray:
+        """Deslocamentos locais das pontas, com os GL liberados recuperados da condensação."""
+        u = self.t @ u_nos
+        if len(self.c):
+            kcm = self.k[np.ix_(self.c, self.m)]
+            u[self.c] = self.kcc_inv @ (self.f[self.c] - kcm @ u[self.m])
+        return u
+
+
+def resolver(p: Problema, metodo: str = "auto") -> Resultado:
+    if metodo not in METODOS:
+        raise ValueError(f"método de solução desconhecido: {metodo!r} (use {', '.join(METODOS)})")
+    n = len(p.nos)
+    dados = [_Dados(el, p.nos) for el in p.elementos]
+    linhas, colunas, valores = [], [], []
+    F = np.zeros(6 * n)
+    for d in dados:
+        kg = d.t.T @ d.kc @ d.t
+        linhas.append(np.repeat(d.gl, 12))
+        colunas.append(np.tile(d.gl, 12))
+        valores.append(kg.ravel())
+        np.add.at(F, d.gl, d.t.T @ d.fc)
+    mola = np.zeros(6 * n)
+    for no, ks in p.molas.items():
+        mola[6 * no:6 * no + 6] += ks
+    idx = np.arange(6 * n)
+    linhas.append(idx)
+    colunas.append(idx)
+    valores.append(mola)
+    K = sp.coo_matrix((np.concatenate(valores), (np.concatenate(linhas), np.concatenate(colunas))),
+                      shape=(6 * n, 6 * n)).tocsr()
+    for no, f in p.cargas.items():
+        F[6 * no:6 * no + 6] += f
+    preso = np.zeros(6 * n, dtype=bool)
+    for no, r in p.restricoes.items():
+        preso[6 * no:6 * no + 6] |= np.asarray(r, dtype=bool)
+    inativo = np.zeros(6 * n, dtype=bool)
+    for no, ativos in p.gl_ativos.items():
+        inativo[6 * no:6 * no + 6] = ~np.asarray(ativos, dtype=bool)
+    livre = ~(preso | inativo)
+    # ADR-0009, seção C: nada do problema é ignorado em silêncio
+    if np.any(inativo & (F != 0.0)):
+        raise ValueError("carga ou carga distribuída em grau de liberdade inativo")
+    if np.any((preso | inativo) & (mola != 0.0)):
+        raise ValueError("mola em grau de liberdade preso ou inativo")
+    u = np.zeros(6 * n)
+    usado = metodo
+    if livre.any():
+        kl = K[livre][:, livre].tocsr()
+        u[livre], usado = _resolver_sistema(kl, F[livre], metodo)
+    reacoes = K @ u - F
+    reacoes[livre | inativo] = 0.0
+    reacoes[livre] += -(mola * u)[livre]          # molas: a força que a mola faz é −k·u
+    reacoes[~livre & ~preso] = 0.0
+    esforcos, locais = [], []
+    for d in dados:
+        ul = d.locais(u[d.gl])
+        locais.append(tuple(ul))
+        esforcos.append(tuple(d.k @ ul - d.f))
+    return Resultado([tuple(u[6 * k:6 * k + 6]) for k in range(n)], [tuple(reacoes[6 * k:6 * k + 6]) for k in range(n)],
+                     esforcos, locais, usado)
+
+
+def _resolver_sistema(kl, f, metodo: str):
+    if not np.all(np.isfinite(kl.data)):
+        raise Mecanismo("rigidez não finita")
+    diag = kl.diagonal()
+    if np.any(diag <= 0.0):
+        raise Mecanismo("grau de liberdade sem rigidez (estrutura hipostática ou parte solta)")
+    if metodo in ("auto", "banda"):
+        perm = reverse_cuthill_mckee(kl, symmetric_mode=True)
+        kp = kl[perm][:, perm].tocoo()
+        meia_banda = int(np.max(np.abs(kp.row - kp.col))) if kp.nnz else 0
+        if metodo == "banda" or kl.shape[0] * (meia_banda + 1) * 8 <= MEMORIA_BANDA:
+            sup = kp.row <= kp.col
+            ab = np.zeros((meia_banda + 1, kl.shape[0]))
+            ab[meia_banda + kp.row[sup] - kp.col[sup], kp.col[sup]] = kp.data[sup]
+            try:
+                fator = sla.cholesky_banded(ab, lower=False, check_finite=False)
+            except sla.LinAlgError as erro:
+                raise Mecanismo("matriz de rigidez não positiva definida (mecanismo)") from erro
+            _conferir_pivos(fator[meia_banda] ** 2, diag[perm])
+            x = sla.cho_solve_banded((fator, False), f[perm], check_finite=False)
+            saida = np.empty_like(x)
+            saida[perm] = x
+            _conferir(kl, saida, f)
+            return saida, "banda"
+    lu = _lu_simetrica(kl)
+    _conferir_pivos(lu.U.diagonal(), diag[np.argsort(lu.perm_c)])
+    x = lu.solve(f)
+    _conferir(kl, x, f)
+    return x, "superlu"
+
+
+def _lu_simetrica(kl):
+    """SuperLU com pivô na diagonal (matriz simétrica positiva definida: sem troca de linhas), para que U_kk seja o
+    pivô simétrico da coluna original argsort(perm_c)[k] (Pr·A·Pc = L·U, documentação da scipy)."""
+    try:
+        return spl.splu(kl.tocsc(), permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0,
+                        options={"SymmetricMode": True})
+    except RuntimeError as erro:
+        raise Mecanismo("matriz de rigidez singular (mecanismo)") from erro
+
+
+def _conferir_pivos(pivo, diag_original) -> None:
+    """Mecanismo escondido por arredondamento: a rotação dos eixos mistura GL e a diagonal sai positiva mesmo com K
+    singular. O pivô do fator (o quadrado do pivô de Cholesky; o pivô de U na LU) dividido pela diagonal original da
+    mesma linha mede quanto da rigidez daquele GL sobra depois de tirar a dos outros; abaixo de PIVO_RELATIVO o GL não
+    tem rigidez própria (hipótese do S.2a, registrada no PROGRESSO). Limite: a razão legítima cai na proporção do
+    contraste de rigidez entre barras ligadas ao mesmo nó; acima de cerca de 10⁸ de contraste dá falso mecanismo
+    (o offset é cinemático e não usa barra de penalidade; conferir de novo com o elo rígido do S.2b)."""
+    razao = np.abs(pivo) / np.abs(diag_original)
+    if np.any(~np.isfinite(razao)) or np.min(razao) < PIVO_RELATIVO:
+        raise Mecanismo("pivô quase nulo na fatoração: grau de liberdade sem rigidez (mecanismo)")
+
+
+def _conferir(kl, x, f) -> None:
+    """Resíduo relativo: solução sem sentido vira mecanismo, nunca resultado."""
+    if not np.all(np.isfinite(x)):
+        raise Mecanismo("solução não finita (mecanismo)")
+    escala = max(np.linalg.norm(f), 1e-300)
+    if np.linalg.norm(kl @ x - f) > 1e-6 * escala:
+        raise Mecanismo("resíduo alto: sistema quase singular (mecanismo)")

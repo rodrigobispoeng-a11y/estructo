@@ -340,7 +340,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] K.7b Montar o Mod-Padrão no Estructo a partir dos LDF (`tools/importar_ldf.py`; o .estr fica na pasta privada)
 - [ ] K.7c Comparar a grelha e os somatórios do Mod-Padrão com as listagens FOR000nM do TQS. Achados do K.7b para conferir: K2-BARRA-CURTA nas vigas que terminam na face do pilar corrigido em 12/11/2026 (eixo sobre a face não conta como dentro do pilar); trecho rígido nulo em 24 ligações (pilares de 14 cm: 0,3·h passa da face, aviso legítimo); contagem de nós e barras da grelha do Tipo diferente da FOR0003M; somatórios: Cobertura e Caixa d'água perto de 1:1 em permanente e acidental, Fundação e Tipo com 2 a 3 vezes no TQS (pergunta aberta ao Eng. Rodrigo sobre o conteúdo dessas grelhas); diferenças esperadas no Tipo: escadas L8001/L8002, patamar L9 e viga VE1 (PAX), que ficaram fora (a parede DIP da L4 entra desde 12/11/2026 como carga linear do K.4d); a nervurada da Cobertura ainda sem malha (K.3d8)
 - [ ] K.7 Comparar a geometria analítica e os somatórios com o TQS (VAL-01 e VAL-02) nos CT-C, quando o E.9b tiver as listagens
-- [ ] K.9a (D-112 respondida: como no TQS) Nível auxiliar da planta, como o PAX do TQS: níveis por pavimento (número e cota relativa), laje e viga apontam o nível; arquivo, validação, planta e 3D; pórtico com nó no pilar na cota do nível; grelha por nível; importação do LDF deixa de descartar o PAX. Mexe em elementos.py, arquivo.py, portico.py, grelha.py e importar_ldf.py: depois do K.3d8
+- [ ] K.9a (D-112 respondida: como no TQS) Nível auxiliar da planta, como o PAX do TQS: níveis por pavimento (número e cota relativa), laje e viga apontam o nível; arquivo, validação, planta e 3D; pórtico com nó no pilar na cota do nível; grelha por nível; importação do LDF deixa de descartar o PAX. Mexe em elementos.py, arquivo.py, portico.py, grelha.py e importar_ldf.py: depois do K.3d8 (dividido em K.9a1 a K.9a3; fecha com eles)
+  - [x] K.9a1 Domínio: `NivelAuxiliar` (número, desnível positivo para baixo) em `Pavimento.niveis_auxiliares`, `nivel_auxiliar` na laje e na viga (também por ocorrência), arquivo, validação, sólidos 3D na cota do nível, propriedade "Nível" no painel e coluna na aba Pavimentos dos Dados do edifício
+  - [ ] K.9a2 Pórtico com nó no pilar na cota do nível e grelha por nível auxiliar (sem mudar os elementos do nível 0)
+  - [ ] K.9a3 Importação do PAX do LDF (desnível do nível pelas cotas dos lances que chegam ao patamar, ou informado) e marca do nível na planta
 - [ ] K.9b (D-113 e D-114 respondidas; depois do K.9a) Escada (lance) como elemento próprio: planta, cota inicial e final, degraus, espessura e cargas; 3D; somatório com peso próprio do lance inclinado e dos degraus (oráculo à mão); carga nos apoios, com aviso (D-114); na grelha como barras inclinadas depois do "fora do plano" do K.3d; detalhamento no G10A
 - [ ] K.8 [validação] Aceite parcial do G05 (gerador e ações; vento fica para depois do G04). Exceção à regra de gate completo, a decidir pelo Eng. Rodrigo (G00-ACEITE seção 4)
 
@@ -348,8 +351,12 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 
 - [x] S.1 [validação] ADR-0009 backend do solver (aprovado pelo Eng. Rodrigo em 12/11/2026 11h42: elemento e montagem próprios, scipy BSD
   para a solução, PyNite MIT só nos testes; protótipo em `tools/ensaio_solver`; D-181)
-- [ ] S.2 Kernel de produção em `estructo/analitico/solver/` (elemento, offsets, liberações, molas, capacidades) com
-  os CT-01 a CT-04, depois do aceite do S.1
+- [x] S.2a Núcleo do solver em `estructo/analitico/solver/` (elemento de 12 GL, regra do v_ref do ADR-0009, offsets
+  rígidos, liberações por condensação, carga distribuída, apoios, molas por GL, GL inativos, Cholesky em banda com
+  RCM e SuperLU, mecanismo como erro) com os casos de barra do CT-01 e CT-02
+- [ ] S.2b Leitura do `AnalysisSnapshot` (materiais pela NBR 6118 8.2.8, modificadores, molas G7/G11, diafragma,
+  tabela de capacidades que bloqueia o que falta) e troca do v_ref do pilar no gerador (`portico.py`, quando liberado)
+- [ ] S.2c CT-03 e CT-04 (pórticos, diafragma, liberações, apoio elástico) e PyNite (MIT) como segundo cálculo
 - [ ] S.3 Grelha resolvida e transferência das reações ao pórtico (ANA-02); primeira comparação com o TQS (K.7c)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)

@@ -45,6 +45,38 @@ FCK_DO_EDIFICIO = "Do edifício"
 OPCOES_FCK_PLANTA = (FCK_DO_EDIFICIO, *(f"C{f:g}" for f in CLASSES_FCK))
 
 
+def niveis_para_texto(niveis) -> str:
+    """K.9a: níveis auxiliares da planta no texto da tabela, "n = desnível (m)" separados por ";" (desnível positivo
+    para baixo, como o DFS). Ex.: "1 = 1,40"."""
+    return "; ".join(f"{n.numero} = {formatar_numero(n.desnivel, 3)}" for n in niveis)
+
+
+def niveis_do_texto(texto, anteriores=()) -> list:
+    """Inverso de `niveis_para_texto`. Mantém nome e id do nível de mesmo número; o que não se lê vira nível com
+    número 0 ou desnível NaN, que a validação acusa (nada some calado)."""
+    from estructo.modelo import NivelAuxiliar
+    por_numero = {n.numero: n for n in anteriores}
+    saida = []
+    for parte in str(texto or "").split(";"):
+        if not parte.strip():
+            continue
+        numero_txt, _, desnivel_txt = parte.partition("=")
+        try:
+            numero = int(numero_txt.strip())
+        except ValueError:
+            numero = 0
+        try:
+            desnivel = float(desnivel_txt.strip().replace(",", "."))
+        except ValueError:
+            desnivel = float("nan")
+        antigo = por_numero.get(numero)
+        nivel = NivelAuxiliar(numero, desnivel, antigo.nome if antigo else "")
+        if antigo:
+            nivel.id = antigo.id
+        saida.append(nivel)
+    return saida
+
+
 def _fck_para_texto(valor) -> str:
     return f"C{valor:g}" if isinstance(valor, (int, float)) and not isinstance(valor, bool) else FCK_DO_EDIFICIO
 
@@ -68,6 +100,8 @@ COLUNAS_PAVIMENTOS = [
     # "Do edifício" = o da aba Materiais
     Coluna("fck", "fck vigas\ne lajes", opcoes=OPCOES_FCK_PLANTA),
     Coluna("fck_pilares", "fck\npilares", opcoes=OPCOES_FCK_PLANTA),
+    # K.9a (D-112): níveis auxiliares (PAX do TQS), "n = desnível em m" (positivo para baixo), separados por ";"
+    Coluna("niveis_auxiliares", "Níveis aux.\n(n = desnível, m)"),
 ]
 COLUNAS_CORPOS = [Coluna("nome", "Corpo", obrigatorio=True)]
 # VEN-02 (pedido de 09/11/2026): casos de vento como a tabela do TQS; Ca vazio = não informado (cálculo no G05)
@@ -743,7 +777,8 @@ class JanelaEdificio(QDialog):
             return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v
         return {"nome": p.nome, "tipo": p.tipo, "cota": real(p.cota), "altura": real(p.altura),
                 "repeticoes": float(p.repeticoes), "fck": _fck_para_texto(p.fck),
-                "fck_pilares": _fck_para_texto(p.fck_pilares), "id": p.id}
+                "fck_pilares": _fck_para_texto(p.fck_pilares),
+                "niveis_auxiliares": niveis_para_texto(p.niveis_auxiliares), "id": p.id}
 
     def edificio(self) -> Edificio:
         """Edifício montado com o conteúdo atual da janela (mesmos IDs do original)."""
@@ -804,11 +839,15 @@ class JanelaEdificio(QDialog):
                                             else getattr(self.original, campo)))
         # elementos não se editam aqui: seguem do original, pelos ids das plantas (D.2K, H.1)
         originais = {p.id: p for p in self.original.pavimentos}
+        texto_niveis = {linha.get("id"): linha.get("niveis_auxiliares") for linha in self.tabela.modelo.linhas}
         for pav in e.pavimentos:
             origem = originais.get(pav.id)
-            # desenhos (J.3h) e cortes (J.1c) da planta também seguem do original (revisor M1 da J.3h)
-            for lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "cortes"):
+            # desenhos (J.3h) e cortes (J.1c) da planta também seguem do original (revisor M1 da J.3h); furos em
+            # viga (J.3b) e volumetria (N.1) também, que antes de 12/11/2026 (K.9a) se perdiam ao aplicar
+            for lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "cortes", "furos_viga", "volumetria"):
                 setattr(pav, lista, copy.deepcopy(getattr(origem, lista)) if origem else [])
+            pav.niveis_auxiliares = niveis_do_texto(texto_niveis.get(pav.id) or "",
+                                                    origem.niveis_auxiliares if origem else ())
         e.pilares = copy.deepcopy(self.original.pilares)
         from estructo.modelo.elementos import sincronizar_lances
         for pilar in e.pilares:

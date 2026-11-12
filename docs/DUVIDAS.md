@@ -73,6 +73,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   representação se resolve na P.3d. Fecho num vértice côncavo pode cruzar outro lado: levar ao `verificar` na P.3d.
 - Estado: aberta (hipótese adotada).
 
+## D-182 — Carga distribuída sobre o trecho rígido do offset (hipótese adotada, 12/11/2026, S.2a)
+
+- O contrato (`CargaBarra`, K.4b2) põe a carga distribuída só no trecho deformável, entre os offsets; o solver segue
+  isso. A carga que cairia sobre o trecho rígido (dentro do pilar, por exemplo) não entra na barra. Hoje o gerador
+  de cargas reparte o total da viga pelos trechos deformáveis, então o total não se perde; a dúvida é só onde ele
+  é aplicado. Conferir na primeira comparação com o TQS se ele carrega o trecho rígido.
+
 ## D-181 — Deformação por cortante no elemento de barra do pórtico (aberta, 12/11/2026, S.1)
 
 - O protótipo do ADR-0009 usa Euler-Bernoulli (sem deformação por cortante). Em vigas altas e pilares-parede a
@@ -1760,6 +1767,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   pavimento por um trecho rígido do tamanho do desnível (errado); com o nível, o pilar ganha nó na cota certa e a
   importação fica direta.
 - Estado: respondida em 12/11/2026 pelo Eng. Rodrigo: níveis auxiliares como no TQS.
+- Como ficou no K.9a1 (hipóteses): o desnível do nível é por planta (vale para todas as ocorrências), positivo para
+  baixo como o DFS; a cota do elemento soma os dois (topo da viga = cota − desnível do nível − DFS). O LDF do
+  Mod-Padrão não traz o desnível do PAX (o TQS o guarda nos dados do edifício); o pórtico do TQS tem nós na meia
+  altura do Tipo, o que bate com o desnível igual ao dos lances que chegam ao patamar (K.9a3). Até nove níveis por
+  planta no painel (número 1 a 9).
 
 ## D-111 — Carga linear na laje (hipóteses adotadas, 12/11/2026, K.4d)
 

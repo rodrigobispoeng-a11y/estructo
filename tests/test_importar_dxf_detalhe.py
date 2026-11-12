@@ -90,3 +90,43 @@ def test_arquivo_sem_nada_util_e_recusado(tmp_path):
     doc.saveas(caminho)
     with pytest.raises(ValueError, match="nada"):
         imp.importar(caminho, "V", "Gerais")
+
+
+def test_entidades_espelhadas_com_extrusao_menos_z_entram_no_lugar():
+    """Revisão do J.20: o MIRROR do AutoCAD grava extrusão (0, 0, −1); no OCS dessa extrusão x_global = −x. Oráculo à
+    mão: círculo com centro OCS (−5; 2) está em (5; 2); arco OCS de centro (−5; 0), raio 1, de 0° a 90° tem as pontas
+    globais (4; 0) e (5; 1): no global corre de 90° a 180° (anti-horário a partir de (5; 1))."""
+    doc = ezdxf.new()
+    doc.header["$INSUNITS"] = 6
+    msp = doc.modelspace()
+    msp.add_line((0, 0), (10, 0))
+    msp.add_circle((-5, 2), 1, dxfattribs={"extrusion": (0, 0, -1)})
+    msp.add_arc((-5, 0), 1, 0, 90, dxfattribs={"extrusion": (0, 0, -1)})
+    msp.add_lwpolyline([(-1, 0), (-2, 0), (-2, 1)], dxfattribs={"extrusion": (0, 0, -1)})
+    msp.add_text("A", height=0.1, dxfattribs={"insert": (-3, 0.5), "extrusion": (0, 0, -1)})
+    msp.add_circle((0, 0), 1, dxfattribs={"extrusion": (1, 0, 0)})          # fora do plano
+    det, rel = imp.importar(doc, "M", "Gerais")
+    circ = next(p for p in det.primitivas if p.tipo == "Círculo")
+    assert circ.pontos[0] == pytest.approx((5.0, 2.0))                      # canto (0; 0) pela linha
+    arco = next(p for p in det.primitivas if p.tipo == "Arco")
+    assert arco.pontos[0] == pytest.approx((5.0, 0.0))
+    assert arco.inicio == pytest.approx(math.pi / 2) and arco.varredura == pytest.approx(math.pi / 2)
+    poli = next(p for p in det.primitivas if p.tipo == "Polilinha")
+    assert poli.pontos[0] == pytest.approx((1.0, 0.0)) and poli.pontos[2] == pytest.approx((2.0, 1.0))
+    texto = det.anotacoes[0]
+    assert texto.pontos[0] == pytest.approx((3.0, 0.5)) and texto.angulo == pytest.approx(math.pi)
+    assert rel.ignorados["CIRCLE (fora do plano)"] == 1
+
+
+def test_hachura_de_arestas_retas_entra():
+    doc = ezdxf.new()
+    doc.header["$INSUNITS"] = 6
+    msp = doc.modelspace()
+    msp.add_line((0, 0), (1, 0))
+    h = msp.add_hatch()
+    caminho = h.paths.add_edge_path()
+    for a, b in (((0, 0), (1, 0)), ((1, 0), (1, 1)), ((1, 1), (0, 0))):
+        caminho.add_line(a, b)
+    det, rel = imp.importar(doc, "H", "Gerais")
+    hach = next(a for a in det.anotacoes if a.tipo == "Hachura")
+    assert hach.pontos == [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)]

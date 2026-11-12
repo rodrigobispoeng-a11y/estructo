@@ -90,12 +90,33 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
             brutos.append(("prim", dt.Primitiva("Polilinha", pts, fechada=fechada)))
             rel.importados["polilinha"] += 1
 
+    def no_plano(e) -> bool:
+        """Revisão do J.20: CIRCLE, ARC, LWPOLYLINE, TEXT e HATCH guardam as coordenadas no sistema da entidade (OCS).
+        O MIRROR do AutoCAD grava extrusão (0, 0, −1): x trocado de sinal e arcos no sentido contrário. Extrusão ±Z
+        entra convertida para o sistema global; inclinada (fora do plano do desenho) fica de fora."""
+        z = e.dxf.get("extrusion", (0.0, 0.0, 1.0))
+        if abs(abs(float(z[2])) - 1.0) > 1e-9:
+            rel.ignorados[f"{e.dxftype()} (fora do plano)"] += 1
+            return False
+        return True
+
+    def wcs(e, p):
+        q = e.ocs().to_wcs(p)
+        return (float(q[0]), float(q[1]))
+
     def arco(e):
-        c = e.dxf.center
-        ini, fim = e.dxf.start_angle % 360.0, e.dxf.end_angle % 360.0
-        varr = (fim - ini) % 360.0 or 360.0
-        brutos.append(("prim", dt.Primitiva("Arco", [(c.x, c.y)], raio=float(e.dxf.radius),
-                                            inicio=math.radians(ini), varredura=math.radians(varr))))
+        if not no_plano(e):
+            return
+        c_ocs, r = e.dxf.center, float(e.dxf.radius)
+        ini, fim = math.radians(e.dxf.start_angle), math.radians(e.dxf.end_angle)
+        varr = (fim - ini) % (2 * math.pi) or 2 * math.pi
+        c = wcs(e, c_ocs)
+        # as pontas no sistema global; com extrusão −Z o arco corre ao contrário: começa na ponta final
+        p_ini = wcs(e, (c_ocs[0] + r * math.cos(ini), c_ocs[1] + r * math.sin(ini), c_ocs[2]))
+        p_fim = wcs(e, (c_ocs[0] + r * math.cos(fim), c_ocs[1] + r * math.sin(fim), c_ocs[2]))
+        comeco = p_ini if float(e.dxf.get("extrusion", (0, 0, 1))[2]) > 0 else p_fim
+        inicio = math.atan2(comeco[1] - c[1], comeco[0] - c[0]) % (2 * math.pi)
+        brutos.append(("prim", dt.Primitiva("Arco", [c], raio=r, inicio=inicio, varredura=varr)))
         rel.importados["arco"] += 1
 
     for e in _entidades(doc.modelspace()):
@@ -108,13 +129,14 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
             if t == "POLYLINE" and not e.is_2d_polyline:
                 rel.ignorados[t] += 1
                 continue
+            if not no_plano(e):
+                continue
             tem_bulge = (any(abs(b) > 1e-12 for *_x, b in e.get_points("xyseb")) if t == "LWPOLYLINE"
                          else any(abs(v.dxf.bulge) > 1e-12 for v in e.vertices))
             if not tem_bulge:
-                pts = ([(x, y) for x, y, *_r in e.get_points("xy")] if t == "LWPOLYLINE"
-                       else [(v.dxf.location.x, v.dxf.location.y) for v in e.vertices])
-                poli(pts, bool(e.closed if t == "LWPOLYLINE" else e.is_closed))
-            else:                                        # com arcos: explode em linhas e arcos
+                pts = list(e.vertices_in_wcs()) if t == "LWPOLYLINE" else list(e.points_in_wcs())
+                poli([(p[0], p[1]) for p in pts], bool(e.closed if t == "LWPOLYLINE" else e.is_closed))
+            else:                                        # com arcos: explode em linhas e arcos (com a extrusão dela)
                 for sub in e.virtual_entities():
                     if sub.dxftype() == "LINE":
                         a, b = sub.dxf.start, sub.dxf.end
@@ -123,22 +145,31 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
                     elif sub.dxftype() == "ARC":
                         arco(sub)
         elif t == "CIRCLE":
-            c = e.dxf.center
-            brutos.append(("prim", dt.Primitiva("Círculo", [(c.x, c.y)], raio=float(e.dxf.radius))))
+            if not no_plano(e):
+                continue
+            brutos.append(("prim", dt.Primitiva("Círculo", [wcs(e, e.dxf.center)], raio=float(e.dxf.radius))))
             rel.importados["círculo"] += 1
         elif t == "ARC":
             arco(e)
         elif t in ("ELLIPSE", "SPLINE"):
-            pts = [(p.x, p.y) for p in e.flattening(TOLERANCIA_CURVA_M / u)]
+            pts = [(p.x, p.y) for p in e.flattening(TOLERANCIA_CURVA_M / u)]     # o ezdxf já devolve no global
             poli(pts, bool(getattr(e, "closed", False)))
         elif t in ("TEXT", "MTEXT"):
             texto = e.plain_text() if t == "MTEXT" else e.dxf.text
             if not texto.strip():
                 continue
-            p = e.dxf.insert
             altura = float(e.dxf.char_height if t == "MTEXT" else e.dxf.height)
-            ang = math.radians(float(e.dxf.get("rotation", 0.0) or 0.0))
-            brutos.append(("anot", DesenhoPlanta(tipo="Texto", texto=texto, pontos=[(p.x, p.y)],
+            if t == "MTEXT":                             # MTEXT já está no sistema global
+                p = e.dxf.insert
+                ponto, ang = (p.x, p.y), math.radians(float(e.get_rotation()))
+            else:
+                if not no_plano(e):
+                    continue
+                rot = math.radians(float(e.dxf.get("rotation", 0.0) or 0.0))
+                ponto = wcs(e, e.dxf.insert)
+                d = e.ocs().to_wcs((math.cos(rot), math.sin(rot), 0.0)) - e.ocs().to_wcs((0.0, 0.0, 0.0))
+                ang = math.atan2(d[1], d[0]) % (2 * math.pi)
+            brutos.append(("anot", DesenhoPlanta(tipo="Texto", texto=texto, pontos=[ponto],
                                                  altura_texto=max(0.1, altura * mm_papel), angulo=ang)))
             rel.importados["texto"] += 1
         elif t == "DIMENSION":
@@ -171,12 +202,20 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
                                                  (pos.x, pos.y)], texto=texto)))
             rel.importados["cota"] += 1
         elif t == "HATCH":
+            if not no_plano(e):
+                continue
             solida = bool(e.dxf.solid_fill)
             entrou = False
             for caminho in e.paths:
-                vertices = getattr(caminho, "vertices", None)
-                if vertices and len(vertices) >= 3 and not any(abs(v[2]) > 1e-12 for v in vertices if len(v) > 2):
-                    brutos.append(("anot", DesenhoPlanta(tipo="Hachura", pontos=[(v[0], v[1]) for v in vertices],
+                vertices = None
+                if hasattr(caminho, "vertices"):         # polilinha: (x, y, bulge); com bulge é curva, fica de fora
+                    if not any(len(v) > 2 and abs(v[2]) > 1e-12 for v in caminho.vertices):
+                        vertices = list(caminho.vertices)
+                elif caminho.edges and all(type(a).__name__ == "LineEdge" for a in caminho.edges):
+                    vertices = [(a.start[0], a.start[1]) for a in caminho.edges]   # arestas retas
+                if vertices and len(vertices) >= 3:
+                    brutos.append(("anot", DesenhoPlanta(tipo="Hachura",
+                                                         pontos=[wcs(e, (v[0], v[1], 0.0)) for v in vertices],
                                                          padrao_hachura="Sólida" if solida else "Diagonal",
                                                          opacidade=1.0 if solida else 0.45)))
                     entrou = True

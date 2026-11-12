@@ -94,6 +94,8 @@ def test_validacao_recusa_o_que_nao_e_detalhe():
     assert dt.validar_primitiva(dt.Primitiva("Círculo", [(0, 0)], raio=0.0))
     assert dt.validar_primitiva(dt.Primitiva("Arco", [(0, 0)], raio=1.0, varredura=0.0))
     assert dt.validar_primitiva(dt.Primitiva("Spline", [(0, 0)]))
+    assert dt.validar_primitiva(dt.Primitiva("Polilinha", [(0, 0), (1, 0)], fechada="sim"))
+    assert dt.validar_primitiva(dt.Primitiva("Linha", [(0, 0), (1, 0)], raio="x"))
     dentro = DesenhoPlanta(tipo="Detalhe", pontos=[(0.0, 0.0)], conteudo=dt.para_dict(_detalhe()))
     assert dt.validar_detalhe(dt.DetalheTipico(nome="D", anotacoes=[dentro]))     # detalhe dentro de detalhe não
     assert dt.validar_detalhe(_detalhe()) == []
@@ -131,6 +133,15 @@ def test_arquivo_estranho_e_recusado(tmp_path):
     texto = caminho.read_text().replace('"fechada": true', '"fechada": true, "inventado": 1')
     caminho.write_text(texto)
     with pytest.raises(dt.ArquivoInvalido):
+        dt.abrir(caminho)
+    import json
+    dados = {"formato": dt.FORMATO, "versao_formato": 1, "categorias": [], "detalhes": {}, "extra": 1}
+    caminho.write_text(json.dumps(dados))
+    with pytest.raises(dt.ArquivoInvalido, match="desconhecidos"):
+        dt.abrir(caminho)
+    del dados["extra"]
+    caminho.write_text(json.dumps(dados))
+    with pytest.raises(dt.ArquivoInvalido, match="detalhes"):
         dt.abrir(caminho)
 
 

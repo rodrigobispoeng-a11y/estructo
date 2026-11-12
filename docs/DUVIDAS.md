@@ -1063,7 +1063,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - O detalhe inserido é um bloco: um desenho "Detalhe" com o ponto de inserção, o ângulo e uma cópia do conteúdo. O
   projeto abre igual sem a biblioteca; mudar o detalhe na biblioteca não muda os já inseridos (como bloco de CAD
-  sem redefinir). Espelhar o detalhe leva o ponto e o ângulo, sem espelhar o desenho (como o texto, D-46).
+  sem redefinir). Espelhar o detalhe leva o ponto e o ângulo, sem espelhar o desenho (como o texto, D-46); Escalar só
+  move o ponto (o tamanho do detalhe segue a escala da planta). Dentro do detalhe, só Texto e Nota giram com ele;
+  título, tag, nível e chamada ficam na horizontal, como na planta. Ainda sem grip no ponto de inserção (Mover serve).
 - Conteúdo: geometria (linhas, polilinhas, círculos e arcos) em metros do objeto, desenhada na escala do detalhe
   (padrão 1:20), e anotações em mm de papel. Na planta a 1:N a geometria cresce N/escala; textos e cotas acompanham a
   escala da vista; a cota mostra a medida do objeto detalhado.
@@ -1073,7 +1075,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Importar DXF: unidade do arquivo ($INSUNITS mm, cm ou m) ou a escolhida (sem nenhuma, cm); origem no canto de baixo à
   esquerda da geometria; texto de altura h vira h·u·1000/escala mm de papel. Entram LINE, LWPOLYLINE/POLYLINE (bulges
   viram arcos), CIRCLE, ARC, ELLIPSE e SPLINE (polilinha com erro de 2 mm), TEXT, MTEXT, DIMENSION linear (girada vira
-  alinhada) e alinhada, HATCH de contorno poligonal e INSERT explodido; o resto fica de fora e aparece no relatório.
+  alinhada) e alinhada, HATCH de contorno poligonal (polilinha ou arestas retas) e INSERT explodido; o resto fica de
+  fora e aparece no relatório. Entidades com extrusão −Z (as do MIRROR do AutoCAD) entram convertidas para o sistema
+  global; extrusão inclinada fica de fora. TEXT e MTEXT entram pelo ponto de inserção, sem o alinhamento (texto
+  centralizado fica deslocado meia largura; corrigir na planta).
 - Criar da seleção: as linhas e formas de construção à vista (curvas já em segmentos) e as anotações selecionadas, com
   a base no canto de baixo à esquerda; cotas paramétricas viram soltas. A prévia da janela é simplificada (traços,
   textos, linhas das cotas e contorno das hachuras).

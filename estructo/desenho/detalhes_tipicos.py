@@ -52,7 +52,6 @@ class Primitiva:
     raio: float = 0.0
     inicio: float = 0.0
     varredura: float = 0.0
-    cor: str = ""                 # vazia: a cor da layer de detalhes
 
 
 @dataclass
@@ -88,6 +87,10 @@ def _ponto_ok(p) -> bool:
 def validar_primitiva(p: Primitiva) -> list[str]:
     if p.tipo not in TIPOS_PRIMITIVA:
         return [f"tipo de primitiva desconhecido ({p.tipo})"]
+    if not isinstance(p.fechada, bool):
+        return [f"{p.tipo}: fechada deve ser sim ou não"]
+    if not all(_finito(v) for v in (p.raio, p.inicio, p.varredura)):
+        return [f"{p.tipo}: raio e ângulos devem ser números"]
     if not isinstance(p.pontos, list) or not all(_ponto_ok(q) for q in p.pontos):
         return [f"{p.tipo}: pontos inválidos"]
     minimo = {"Linha": 2, "Polilinha": 2, "Círculo": 1, "Arco": 1}[p.tipo]
@@ -198,6 +201,11 @@ def abrir(caminho: str | Path) -> BibliotecaDetalhes:
         raise ArquivoInvalido(f"{caminho.name}: não é uma biblioteca de detalhes típicos do Estructo")
     if dados.get("versao_formato") != VERSAO_FORMATO:
         raise ArquivoInvalido(f"{caminho.name}: versão {dados.get('versao_formato')} não suportada")
+    desconhecidos = set(dados) - {"formato", "versao_formato", "categorias", "detalhes"}
+    if desconhecidos:
+        raise ArquivoInvalido(f"{caminho.name}: campos desconhecidos {sorted(desconhecidos)}")
+    if not isinstance(dados.get("detalhes", []), list):
+        raise ArquivoInvalido(f"{caminho.name}: detalhes inválidos")
     categorias = dados.get("categorias", [])
     if not isinstance(categorias, list) or not all(isinstance(c, str) and c.strip() for c in categorias):
         raise ArquivoInvalido(f"{caminho.name}: categorias inválidas")

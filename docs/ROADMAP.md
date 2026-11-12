@@ -408,6 +408,14 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   estribo retangular e genérico, grampo, corrido e variável; inserir, transformar linha em ferro, editar (janela e
   grips), faixas de distribuição associadas, renumerar com prévia, tabela de ferros e resumo de aço ligados e sempre
   atualizados, conferência contínua; textos de ferro em Romans
+  - [x] P.3a Geometria da barra: pino mínimo (NBR 6118 9.4.2.3 e 9.4.6.1), raio no eixo, comprimento por convenção
+    (eixo, medidas externas, simples), massa (NBR 7480) e conferência de pino e trechos curtos (D-139)
+  - [ ] P.3b Tipos paramétricos: reto, genérico, estribo retangular e genérico, grampo, ganchos nas pontas
+  - [ ] P.3c Faixas de distribuição associadas (quantidade pelo espaçamento), corrido e variável
+  - [ ] P.3d Inserir e editar o ferro no editor (janela e grips), com comando de domínio e desfazer
+  - [ ] P.3e Transformar linha em ferro
+  - [ ] P.3f Renumerar com prévia
+  - [ ] P.3g Tabela de ferros e resumo de aço ligados e sempre atualizados; conferência contínua; textos em Romans
 - [ ] P.4 [validação] Ferros em 3D e interferências (G03A): barra 3D com diâmetro envolvente e raio de dobra, seleção
   2D e 3D ligada, colisão C1 a C5 (PLANEJAMENTO 12), nó viga–pilar, engarrafamento proposto em pilares e vigas,
   resolução assistida; CT-20 a CT-23 com colisões plantadas e versão limpa

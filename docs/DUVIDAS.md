@@ -11,6 +11,19 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-139 — Pino de dobra e convenção de comprimento do ferro (hipótese adotada, 12/11/2026, P.3a)
+
+- Data: 12/11/2026. Item: P.3a. Código: `estructo/desenho/barra.py`.
+- Pergunta: (1) os múltiplos de ø do pino mínimo (ganchos 9.4.2.3, estribos 9.4.6.1 da NBR 6118:2023) vieram da
+  tabela do SapataCalc; conferem com o texto da norma em vigor? (2) Qual comprimento vai para a tabela de ferros: a
+  soma das medidas externas (como o TQS escreve nas cotas do ferro), o eixo com as curvas, ou a poligonal simples?
+- Adotado: Tabelas 9.1 e 9.2, com o SapataCalc como conferência cruzada (CA-50: ganchos 5ø/8ø, estribos 3ø/5ø/8ø; CA-60: 6ø e 3ø, sem valor para ø maior,
+  o que vira aviso). Toda dobra de barra longitudinal usa o pino de gancho da Tabela 9.1; conferir se barras
+  dobradas e cavaletes têm exigência própria. Padrão do comprimento: soma das medidas externas (ø·tan(θ/2) por dobra sobre o eixo), com
+  "eixo" e "simples" disponíveis por parâmetro. Conferir os múltiplos no texto da norma da pasta privada e a convenção
+  numa tabela de ferros de DXF do TQS antes da P.3g (tabela ligada).
+- Estado: aberta (hipótese adotada).
+
 ## D-138 — Como separar uma folha em detalhes e nomeá-los (hipótese adotada, 12/11/2026, P.2d)
 
 - Data: 12/11/2026. Item: P.2d. Código: `estructo/desenho/separar_folha.py`.

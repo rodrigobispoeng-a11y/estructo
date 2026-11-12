@@ -6,6 +6,19 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.3a Geometria da barra (ferro inteligente)
+- P.3 quebrado em P.3a–P.3g no ROADMAP.
+- `estructo/desenho/barra.py` (novo, sem Qt): `Barra` (eixo em poligonal aberta ou fechada, bitola nominal, aço,
+  uso, pino opcional), `pino_minimo` (NBR 6118:2023 9.4.2.3 e 9.4.6.1, múltiplos do SapataCalc), `raio_eixo`
+  (D/2 + ø/2), `comprimento` nas convenções eixo, externas e simples, `massa` (NBR 7480) e `verificar` (pino abaixo
+  do mínimo ou fora da tabela, trecho reto curto para as tangentes das dobras). D-139 aberta (conferir múltiplos e
+  convenção da tabela de ferros).
+- Testes: `test_barra.py` com oráculos à mão (barra em L ø10, estribo 20×50 ø5 CA-60, dobra de 45° ø12,5, pinos).
+- Revisão: reprovada na 1ª rodada por erro de transcrição meu (gancho do CA-60 em 5ø; o SapataCalc e a Tabela 9.1
+  dão 6ø); corrigidos a tabela e o oráculo transcrito errado (40 → 48 mm para ø8). Ponto não numérico agora dá
+  ValueError. Para a lista: o pino abaixo do mínimo é aviso de `verificar`, a mostrar na conferência da P.3g.
+- Próximo: P.3b (tipos paramétricos).
+
 ## 12/11/2026 — P.2d Separar uma folha DXF em vários detalhes
 - `estructo/desenho/separar_folha.py` (novo, sem Qt): `separar(folha, folga)` agrupa os objetos pela proximidade das
   caixas (varredura em x e união e busca), põe a origem de cada grupo no canto de baixo à esquerda e dá o nome pelo

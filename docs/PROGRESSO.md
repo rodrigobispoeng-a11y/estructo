@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.26, primeiro número dos títulos e renumerar a seleção
+
+- `PadraoTitulo.inicio` (validação 1 a 99999); `proximo_titulo` e `numeracao.renumerar` começam nele; janela de
+  padrões com a coluna "Primeiro nº" e o exemplo a partir dele; Renumerar do menu usa só os selecionados do tipo
+  quando há seleção (D-86).
+- Testes: `tests/test_numeracao_inicio.py` (próximo título, renumerar a partir de 526 e de 101 com seleção, validação,
+  janela, gravação e o botão com e sem seleção). Captura `docs/capturas/J26-primeiro-numero.png`.
+
 ## 11/11/2026 — J.22, desfazer por pavimento
 
 - `Historico` com chave por ação (o pavimento): `desfazer(chave)`/`refazer(chave)` pegam a última ação da chave;

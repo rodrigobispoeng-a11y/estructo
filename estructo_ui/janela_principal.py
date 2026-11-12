@@ -2610,7 +2610,8 @@ class JanelaPrincipal(QMainWindow):
         menu.addSeparator()
         menu.addAction("Só os selecionados pelo CG", self.renumerar_selecionados).setObjectName("renumerarSelecionados")
         menu.setToolTip("Esquerda para a direita, de cima para baixo; vigas: horizontais e depois verticais "
-                        "(da esquerda para a direita, de baixo para cima). Números únicos.")
+                        "(da esquerda para a direita, de baixo para cima). Números únicos, a partir do primeiro número "
+                        "do padrão de títulos. Com elementos selecionados, só eles são renumerados.")
         return menu
 
     def renumerar_selecionados(self) -> bool:
@@ -2653,15 +2654,18 @@ class JanelaPrincipal(QMainWindow):
         return True
 
     def renumerar(self, tipo: str) -> bool:
-        """Renumera pelo CG (ação do modelo, Ctrl+Z desfaz): pilares no edifício, vigas e lajes no pavimento atual."""
+        """Renumera pelo CG (ação do modelo, Ctrl+Z desfaz): pilares no edifício, vigas e lajes no pavimento atual.
+        J.26 (pedido de 11/11/2026 22h46): com elementos desse tipo selecionados, só eles são renumerados."""
         from estructo.modelo import comandos as cm
         from estructo.modelo import numeracao as nu
         e = self._edificio_de_trabalho()
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro", 4000)
             return False
+        selecionados = [i for i in self._ids_do_modelo() if self._tipo_do_id(e, i) == tipo]
         try:
-            dif = nu.renumerar(e, tipo, self.pavimento_atual or "", self.projeto.padroes_titulo)
+            dif = nu.renumerar(e, tipo, self.pavimento_atual or "", self.projeto.padroes_titulo,
+                               somente=selecionados or None)
         except cm.ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             return False

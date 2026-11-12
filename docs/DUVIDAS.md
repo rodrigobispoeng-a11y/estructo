@@ -1059,6 +1059,17 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   segundo ponto, o começo do traço sob o texto; a chamada sai da borda do círculo até ele, e o traço vai para o lado
   em que o texto foi. Largar o texto sobre o símbolo tira a chamada.
 
+## D-86 — Primeiro número dos títulos e renumerar a seleção (hipóteses adotadas, 11/11/2026 23h20, J.26)
+
+- Pedido (22h42): o padrão de títulos ganha o "Primeiro nº" (1 a 99999; padrão 1). Renumerar e o próximo título
+  seguem a partir dele (101 → V101, V102…; PC526 → PC526, PC527…). Títulos abaixo do início não contam como ocupados no
+  próximo título.
+- Pedido (22h46): Renumerar (pilares, vigas ou lajes) com elementos daquele tipo selecionados mexe só neles (o menor
+  número livre a partir do início, sem repetir os de fora); sem seleção daquele tipo, renumera todos (edifício para
+  pilares, pavimento para vigas e lajes). Leitura adotada: a seleção de outro tipo não impede renumerar o tipo pedido.
+- A numeração por pavimento (V101 no 1º, V201 no 2º) fica pelo próprio padrão: o usuário troca o primeiro número antes
+  de renumerar cada pavimento. Um primeiro número automático por pavimento fica para depois, se pedido.
+
 ## D-85 — Desfazer por pavimento (hipóteses adotadas, 11/11/2026 23h00, J.22)
 
 - Pedido (22h31): Desfazer só desfaz as ações feitas no pavimento ativo. Cada ação do modelo entra na pilha do

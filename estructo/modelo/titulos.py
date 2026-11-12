@@ -1,8 +1,8 @@
 """Títulos dos elementos (pedido do Eng. Rodrigo, 07/11/2026): padrão de prefixo, sufixo e nota por
 tipo de elemento, e o próximo título livre. Sem Qt.
 
-O título é prefixo + número (com um mínimo de dígitos) + sufixo (P1, P01, V12A, L3-T). O "próximo título disponível" é o menor
-número que ainda não está em uso no escopo do elemento: pilares e fundações por edifício, vigas e
+O título é prefixo + número (com um mínimo de dígitos) + sufixo (P1, P01, V12A, L3-T). A numeração começa no primeiro
+número do padrão (1, 101, 526…; J.26). O "próximo título disponível" é o menor número, a partir dele, que ainda não está em uso no escopo do elemento: pilares e fundações por edifício, vigas e
 lajes por planta (como a numeração do TQS). A nota é um texto que acompanha o título na planta de
 fôrmas, no detalhamento ou nos dois (o desenho entra no G05A/G11A; aqui fica o dado).
 """
@@ -24,6 +24,7 @@ class PadraoTitulo:
     nota: str = ""
     nota_em: str = LOCAIS_NOTA[2]
     digitos: int = 1                  # mínimo de algarismos do número (2 → P01), como no TQS V25
+    inicio: int = 1                   # J.26 (pedido de 11/11/2026 22h42): primeiro número (V101, V201, PC526…)
 
     def titulo(self, numero: int) -> str:
         return f"{self.prefixo}{numero:0{self.digitos}d}{self.sufixo}"
@@ -51,6 +52,8 @@ class PadraoTitulo:
             erros.append(f"{self.tipo}: prefixo e sufixo sem espaços.")
         if not isinstance(self.digitos, int) or not 1 <= self.digitos <= 4:
             erros.append(f"{self.tipo}: número de dígitos entre 1 e 4.")
+        if not isinstance(self.inicio, int) or isinstance(self.inicio, bool) or not 1 <= self.inicio <= 99999:
+            erros.append(f"{self.tipo}: o primeiro número vai de 1 a 99999.")
         if self.nota_em not in LOCAIS_NOTA:
             erros.append(f"{self.tipo}: local da nota '{self.nota_em}' desconhecido.")
         return erros
@@ -65,12 +68,12 @@ def padrao_do_tipo(padroes: list[PadraoTitulo], tipo: str) -> PadraoTitulo:
 
 
 def proximo_titulo(padrao: PadraoTitulo, usados: list[str], ignorar: str | None = None) -> str:
-    """Menor número livre (preenche lacunas: com P1, P2 e P4 em uso, devolve P3). `ignorar` é o
-    título do próprio elemento, que não conta como em uso."""
+    """Menor número livre a partir do primeiro número do padrão (preenche lacunas: com P1, P2 e P4 em uso, devolve P3;
+    com início 101 e V101 em uso, V102). `ignorar` é o título do próprio elemento, que não conta como em uso."""
     # compara pelo número, não pelo texto: P1 e P01 são o mesmo título quando o mínimo de dígitos muda
     proprio = padrao.numero(ignorar) if ignorar else None
     ocupados = {n for n in (padrao.numero(t) for t in usados if t) if n is not None} - {proprio}
-    n = 1
+    n = padrao.inicio
     while n in ocupados:
         n += 1
     return padrao.titulo(n)

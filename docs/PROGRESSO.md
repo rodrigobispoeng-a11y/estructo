@@ -273,6 +273,28 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
 
+## 12/11/2026 — U.7c2 Método geral em flexão oblíqua
+- `estructo/pilares/metodo_geral_obliquo.py`: barra biapoiada com deslocamentos nas duas direções (v para Mx, w para
+  My), Mx = M1x + N·(v + v0) e My = M1y + N·(w + w0), curvaturas (φx, φy) da seção pelo equilíbrio do plano de
+  deformação em cada nó (U.3, com partida no plano anterior), flexibilidade 2×2 a N constante tirada da tangente,
+  Newton e estabilidade pelo determinante como no plano. `LeiSecao2D` (diagrama de 2ª ordem, γf3, fluência opcional)
+  recusa o ponto além dos limites de deformação da 17.2.2; `LeiElastica2D` para os oráculos.
+- Testes (`tests/test_pilar_metodo_geral_obliquo.py`, 3): secante por direção com EIx ≠ EIy; seção quadrada a 45°
+  igual ao problema plano em β = π/4 (outro caminho de código), Mx = My por simetria; só Mx na retangular igual ao
+  plano (com a curva do U.4 em 480 pontos: a lei plana com 120 pontos superestima 1,4·10⁻⁴ por interpolação, a favor
+  da segurança).
+- Revisão (1ª rodada) APROVOU com pontos finos, atendidos: tangente singular na carga nula recusada; flexibilidade
+  que não é positiva definida (ramo descendente) tratada como ponto sem equilíbrio; tempo dos testes (4,5 min) caiu
+  para ~17 s: com partida no plano vizinho a `LeiSecao2D` usa só o Newton do U.3 e trata a falha como ponto sem
+  equilíbrio (a busca linear reduz o passo; perto da ruína vira recusa, a favor da segurança), em vez da continuação
+  e da região de confiança a cada tentativa; os testes de seção usam 8 elementos.
+- 2ª rodada APROVOU; atendido também: o passo de carga se divide (até 1/16) antes de recusar, porque a falha pode
+  ser só de convergência do Newton com partida quente; a recusa avisa que inclui falta de convergência. Na lista:
+  expor no U.3 uma função pública de equilíbrio com partida quente (hoje usa `_newton`); caso lento com 32 elementos
+  e 10 passos com seção armada.
+- Tempo: ~1 s com 8 elementos e ~3 s com 16. Pendências: molas, balanço e carga-limite na barra oblíqua; desempenho
+  para aplicar a todos os pilares (D-221).
+
 ## 12/11/2026 — U.7c1 Método geral: molas de rotação e balanço
 - `estructo/pilares/metodo_geral.py`: `apoio="balanco"` (engaste na base, topo livre, y'' = +1/r com a 1ª linha
   exata do elemento engastado, braço N·(δ − y), desaprumo θ1·x) e `mola_base`/`mola_topo` na barra contraventada

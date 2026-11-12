@@ -1132,9 +1132,10 @@ class JanelaPrincipal(QMainWindow):
         return do_projeto(self.projeto) if self.projeto is not None else Referencial()
 
     def _referencial_na_planta(self, planta) -> None:
-        planta.referencial = self.referencial()
-        planta.coordenadas_compartilhadas = (hasattr(self, "botao_compartilhada")
-                                             and self.botao_compartilhada.isChecked())
+        novo = (self.referencial(), hasattr(self, "botao_compartilhada") and self.botao_compartilhada.isChecked())
+        if (getattr(planta, "referencial", None), getattr(planta, "coordenadas_compartilhadas", None)) == novo:
+            return          # nada mudou: qualquer alteração das configurações chega aqui, até no meio de um rebuild
+        planta.referencial, planta.coordenadas_compartilhadas = novo
         if getattr(planta, "ponto_cursor", None) is not None:
             planta._atualizar_marcador()
 

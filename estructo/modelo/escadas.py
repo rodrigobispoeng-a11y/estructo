@@ -92,11 +92,15 @@ def volume(e) -> float:
     - lisa: (h / cos α + e / 2) × L × b (D-115);
     - plissada: dobra de espessura h seguindo espelho e piso: h × (e + p) por degrau, h × (e + p) / p × L × b em
       projeção (os cantos convexo e côncavo de cada degrau se compensam);
-    - espinha de peixe e balanço: placas dos degraus h × L × b mais a viga inclinada (`volume_da_viga`)."""
+    - espinha de peixe: degraus maciços (decisão do Eng. Rodrigo em 12/11/2026 14h58), cada um um bloco cheio de
+      espelho × piso × largura sobre a viga: e × L × b, mais a viga inclinada (`volume_da_viga`); a espessura h não entra;
+    - balanço: placas dos degraus h × L × b mais a viga inclinada."""
     t = tipo(e)
     if t == "Plissada":
         return float(e.espessura) * (float(e.espelho) + float(e.piso)) / float(e.piso) * area_projetada(e)
-    if t in ("Espinha de peixe", "Balanço"):
+    if t == "Espinha de peixe":
+        return float(e.espelho) * area_projetada(e) + volume_da_viga(e)
+    if t == "Balanço":
         return float(e.espessura) * area_projetada(e) + volume_da_viga(e)
     return espessura_media(e) * area_projetada(e)
 

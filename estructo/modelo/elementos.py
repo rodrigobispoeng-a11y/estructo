@@ -50,7 +50,11 @@ TIPOS_LAJE = ("Maciça", "Nervurada", "Treliçada")
 # espessura constante (espelhos e pisos); espinha de peixe: viga central inclinada e degraus em balanço dos dois lados;
 # em balanço: viga lateral inclinada e degraus em balanço de um lado.
 TIPOS_ESCADA = ("Lisa", "Plissada", "Espinha de peixe", "Balanço")
-LADOS_VIGA_ESCADA = ("Esquerdo", "Direito")     # lado da viga do balanço, olhando do pé para o topo
+LADOS_VIGA_ESCADA = ("Esquerdo", "Direito")
+# Conforto do degrau pela fórmula de Blondel, 2e + p (decisão do Eng. Rodrigo em 12/11/2026 14h59), sobre o degrau
+# acabado; faixa padrão a da NBR 9050 (rotas acessíveis, escadas), de 0,63 a 0,65 m, até a resposta sobre a faixa (D-116)
+BLONDEL_MIN, BLONDEL_MAX = 0.63, 0.65   # m
+ESPESSURA_MINIMA_PLISSADA = 0.12   # m, decisão do Eng. Rodrigo em 12/11/2026 14h58 (D-116)     # lado da viga do balanço, olhando do pé para o topo
 TIPOS_ELEMENTO = ("Pilar", "Viga", "Laje", "Abertura")
 NATUREZAS_CARGA = ("Permanente", "Variável")
 
@@ -1564,6 +1568,9 @@ def validar_escada(e: Escada, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.tipo", f"{nome}: tipo de escada desconhecido ({e.tipo})."))
     elif e.tipo in ("Espinha de peixe", "Balanço") and not (_positivo(e.viga_b) and _positivo(e.viga_h)):
         p.append(Problema(ERRO, f"{base}.viga_b", f"{nome}: a viga da escada precisa de b e h positivos."))
+    elif e.tipo == "Plissada" and _positivo(e.espessura) and e.espessura < ESPESSURA_MINIMA_PLISSADA - 1e-9:
+        p.append(Problema(ERRO, f"{base}.espessura", f"{nome}: a escada plissada precisa de pelo menos "
+                                                      f"{ESPESSURA_MINIMA_PLISSADA * 100:g} cm de espessura."))
     elif e.tipo == "Balanço" and e.lado_viga not in LADOS_VIGA_ESCADA:
         p.append(Problema(ERRO, f"{base}.lado_viga", f"{nome}: lado da viga deve ser Esquerdo ou Direito."))
     elif not all(_finito(getattr(e, c, 0.0)) and getattr(e, c, 0.0) >= 0
@@ -1582,5 +1589,10 @@ def validar_escada(e: Escada, base: str) -> list:
             p.append(Problema(AVISO, f"{base}.pontos", f"{nome}: linha de subida de {escadas.comprimento(e):.3f} m, "
                                                         f"diferente de {n - 1} pisos de {e.piso * 100:g} cm "
                                                         f"({(n - 1) * e.piso:.3f} m)."))
+    if not any(x.severidade == ERRO for x in p) and _positivo(e.espelho) and _positivo(e.piso):
+        blondel = 2 * e.espelho + e.piso
+        if not BLONDEL_MIN - 1e-6 <= blondel <= BLONDEL_MAX + 1e-6:
+            p.append(Problema(AVISO, f"{base}.piso", f"{nome}: conforto (Blondel) 2e + p = {blondel * 100:.1f} cm, fora "
+                                                      f"de {BLONDEL_MIN * 100:g} a {BLONDEL_MAX * 100:g} cm."))
     p.extend(problemas_das_cargas(e, base, nome))
     return p

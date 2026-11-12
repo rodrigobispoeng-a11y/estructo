@@ -51,6 +51,44 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Pendências: U.12b (seção com tensões, deformada do método geral), U.12c (lâminas, quadro de métodos); rótulos das
   combinações se sobrepõem no 3D quando os pontos ficam próximos (afastamento automático no U.12b).
 
+## 12/11/2026 — M.2a, servidor MCP sem tela (ADR-0008)
+
+- `estructo/aplicacao/catalogo.py`: catálogo de comandos (nome estável, função, nível Leitura ou Modelagem, unidades da
+  borda, se desfaz, chave do pavimento). Leitura: `listar_edificios`, `listar_pavimentos`, `listar_elementos`,
+  `ler_elemento`, `consistencia`. Modelagem (planejadores): `mover`, `copiar`, `girar`, `apagar`, `criar_volumetria`,
+  `alterar_volumetria`, `apagar_volumetria`. Unidades fixas do perfil TQS (D-163): m, cm, graus; conversão só ali.
+- `estructo/mcp/sessao.py`: níveis Leitura, Proposta (padrão) e Execução; a proposta é conferida numa cópia do projeto
+  (mesmo crivo do `Historico`) e fica à espera do aceite do engenheiro; proposta obsoleta recusada (D-162); rótulo
+  "IA: <descrição>" e origem "IA: <cliente>" no `Historico` (`Historico.origem`); desfazer da IA só da própria ação.
+- `Projeto.registro_ia` (D-160): uma linha por pedido de modelagem, aceite ou recusa (data, cliente, nível,
+  ferramenta, parâmetros na unidade da borda, resultado, ids, revisão), gravada no arquivo do projeto. Consultas não
+  geram linha.
+- `estructo/mcp/servidor.py` e `python -m estructo.mcp --projeto x.estr --nivel ...`: uma ferramenta por comando, esquema
+  com a unidade de cada parâmetro, recurso `estructo://catalogo`, `listar_propostas`, `nivel_da_sessao`, `desfazer` e,
+  só sem tela, `salvar_como` (arquivo novo, nível Execução; o arquivo aberto nunca é gravado por cima).
+- Dependência nova: `mcp` 2.3.0 (MIT) e as dependências dele, todas permissivas (LICENCAS.md; NOTICE das Apache-2.0
+  no instalador).
+- Chave do desfazer por pavimento no formato da tela, (edifício, pavimento): a do parâmetro `pavimento_id` ou o
+  pavimento comum dos elementos; diferença vazia volta "sem mudança". Sem tela o nível padrão é Leitura (não há quem
+  aceite proposta).
+- Testes: `tests/test_mcp_m2a.py` (28): para cada ferramenta de modelagem, recusa no nível Leitura, Proposta sem mexer
+  no modelo, aceite com rótulo, origem e chave, desfazer e proposta obsoleta; esquema e unidades; recusa do planejador e
+  do `Historico` sem mudar nada; graus na borda (90°, 45° = π/4, 270° = 3π/2, pilar a 30°, oráculos à mão); registro no
+  arquivo; `salvar_como`; ida e volta por stdio. Revisor: reprovado na 1.ª rodada por faltar teste por ferramenta
+  (ADR-0008, 7), corrigido.
+- Pendências: M.2b (borda Qt, painel de propostas, capturas) e M.2c (catálogo maior). O ROADMAP divide o M.2 nesses três.
+
+## 12/11/2026 — Escada: respostas do Eng. Rodrigo às dúvidas da D-116 (14h58–15h01)
+
+- Plissada com espessura mínima de 12 cm (erro abaixo disso, `ESPESSURA_MINIMA_PLISSADA`).
+- Espinha de peixe com degraus maciços: cada degrau é um bloco cheio de espelho × piso × largura sobre a viga (volume
+  e × L × b mais a viga; 3D com o bloco e a viga logo abaixo). O balanço continua com a placa de espessura h.
+- Conforto pela fórmula de Blondel, 2e + p no degrau acabado, aviso fora de 63 a 65 cm (NBR 9050, cartão de 15h01).
+- Testes: `tests/test_escada_k9b5.py` (volume maciço à mão, 12 cm, Blondel); dois testes antigos passam a esperar o aviso
+  de Blondel nos seus casos (65,3 e 60,0 cm), sem mudar oráculo. Captura `docs/capturas/K9b5b-plissada-e-espinha-3d.png`.
+- Pendências: faixa de Blondel por projeto. Respondido às 15h41: a viga da espinha de peixe fica fora do pórtico e o
+  degrau do balanço segue como placa (D-116 fechada, sem mudança de código).
+
 ## 12/11/2026 — M.1 aceito
 
 - VALIDADO por Eng. Rodrigo em 12/11/2026: "aprovo o ADR 008". ADR-0008 passa a Aceito; as D-160 a D-163 ficam

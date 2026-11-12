@@ -11,3 +11,5 @@ ezdxf==1.4.5
 scipy==1.18.1
 # Curvas 2D de interação do pilar (U.12a, D-233); MIT
 pyqtgraph==0.13.7
+# Servidor MCP para controle por IA (ADR-0008, aceito em 12/11/2026); MIT, dependências permissivas (LICENCAS.md)
+mcp==2.3.0

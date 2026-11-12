@@ -2357,11 +2357,15 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
     K9-ESCADA-TORCAO. É a leitura conservadora da resposta de 09h41 até o K.3d trazer a escada no modelo.
   - 3D: os degraus da plissada são dobras (placa e espelho); a viga da espinha e do balanço é desenhada em degraus
     seguindo a rampa, só para a vista; o somatório usa as fórmulas acima, não os prismas.
-- Pergunta aberta: limites de conforto do degrau (2e + p e faixas de espelho e piso) e a edição da norma de referência;
-  até a resposta, nenhum aviso de conforto é emitido (não inventar).
-- Pergunta aberta: na espinha de peixe e no balanço os degraus contam só como placa de espessura h; se o degrau for
-  maciço, o peso próprio fica menor que o real (contra a segurança). Confirmar a forma usual no escritório.
-- Pergunta aberta: espessura mínima da plissada e se a longarina da espinha de peixe entra como viga no pórtico.
+- Respondida pelo Eng. Rodrigo em 12/11/2026 14h59 e 15h01 (Cuiabá): conforto pela fórmula de Blondel, 2e + p, no degrau
+  acabado, como aviso, na faixa de 63 a 65 cm (a da NBR 9050). Faixas próprias de espelho e piso não foram pedidas.
+- Respondida pelo Eng. Rodrigo em 12/11/2026 14h58 (Cuiabá): na espinha de peixe os degraus entram como maciço.
+  Adotado: cada degrau é um bloco cheio de espelho × piso × largura sobre a viga (volume e × L × b mais a viga); a
+  espessura h não entra. No balanço os degraus seguem como placa de espessura h (confirmado em 12/11/2026 15h41).
+- Respondida pelo Eng. Rodrigo em 12/11/2026 14h58 (Cuiabá): espessura mínima da plissada de 12 cm (erro abaixo disso).
+- Respondida pelo Eng. Rodrigo em 12/11/2026 15h41 (Cuiabá): a viga central da espinha de peixe não entra no pórtico;
+  a escada só passa as reações aos apoios, como as demais (D-114). No balanço o degrau continua como placa de
+  espessura h. Sem mudança de código: é o que o modelo já faz. D-116 fechada.
 
 ## D-115 — Escada (lance): geometria e peso próprio (hipóteses adotadas, 12/11/2026, K.9b1)
 

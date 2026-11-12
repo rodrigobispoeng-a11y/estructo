@@ -1,0 +1,152 @@
+"""P.1d3: vista do documento de desenho sobre o núcleo 2D. Oráculos à mão em cada teste."""
+import math
+
+import pytest
+from PySide6.QtCore import QPointF, Qt
+
+from estructo.desenho import comandos_documento as cd
+from estructo.desenho import documento as dd
+from estructo.desenho.detalhes_tipicos import Primitiva
+from estructo.modelo.elementos import DesenhoPlanta
+from estructo_ui.desenho2d import documento_vista as dv
+
+R = math.radians
+
+
+def _doc():
+    doc = dd.DocumentoDesenho(niveis=[dd.NivelDesenho(0, "Geral"), dd.NivelDesenho(1, "Escondido", visivel=False),
+                                      dd.NivelDesenho(2, "Travado", travado=True)])
+    doc.objetos = [
+        dd.ObjetoDesenho(0, Primitiva("Polilinha", [(0.0, 0.0), (2.0, 0.0), (2.0, 1.0)]), id="P"),
+        dd.ObjetoDesenho(0, Primitiva("Círculo", [(4.0, 0.5)], raio=0.5), id="C"),
+        dd.ObjetoDesenho(0, Primitiva("Arco", [(0.0, 3.0)], raio=1.0, inicio=0.0, varredura=R(90)), id="A"),
+        dd.ObjetoDesenho(0, anotacao=DesenhoPlanta(pontos=[(1.0, 2.0)], texto="N1"), id="T"),
+        dd.ObjetoDesenho(1, Primitiva("Linha", [(0.0, -2.0), (1.0, -2.0)]), id="ESC"),
+        dd.ObjetoDesenho(2, Primitiva("Linha", [(3.0, -2.0), (4.0, -2.0)]), id="TRV"),
+    ]
+    return doc
+
+
+@pytest.fixture
+def vista(qtbot):
+    v = dv.VistaDocumento(_doc())
+    qtbot.addWidget(v)
+    v.resize(800, 600)
+    v.show()
+    qtbot.waitExposed(v)
+    v._aplicar_escala(100.0)              # 100 px por metro
+    v._mover_centro(2.0, 1.0)
+    return v
+
+
+def _pixel(v, x, y) -> QPointF:
+    return QPointF(v.canvas.mapFromScene(QPointF(x, y)))
+
+
+def test_desenha_so_os_niveis_visiveis_e_o_travado_nao_seleciona(vista):
+    assert set(vista.itens) == {"P", "C", "A", "T", "TRV"}           # ESC está num nível escondido
+    assert vista.itens["TRV"].data(0) is None and vista.itens["P"].data(0) == "P"
+    assert vista.itens["TRV"].pen().color().name().upper() == dv.COR_TRAVADO.upper()
+    vista.selecionar(["TRV", "C"])
+    assert vista.selecionados == ["C"]
+
+
+def test_caminho_do_arco_e_do_circulo():
+    # arco de raio 1 em volta da origem, de 0° a 90°: de (1, 0) a (0, 1), caixa de (0, 0) a (1, 1)
+    r = dv.caminho_da_primitiva(Primitiva("Arco", [(0.0, 0.0)], raio=1.0, inicio=0.0, varredura=R(90))).boundingRect()
+    assert (r.left(), r.top(), r.right(), r.bottom()) == pytest.approx((0.0, 0.0, 1.0, 1.0), abs=1e-6)
+    c = dv.caminho_da_primitiva(Primitiva("Círculo", [(4.0, 0.5)], raio=0.5)).boundingRect()
+    assert (c.left(), c.top(), c.width()) == pytest.approx((3.5, 0.0, 1.0))
+
+
+def test_referencias_do_documento():
+    refs = dv.referencias_do_documento(_doc())
+    # pontas da polilinha e do arco (1, 3) e (0, 4); nada do nível escondido
+    assert set(refs.pontos) >= {(0.0, 0.0), (2.0, 0.0), (2.0, 1.0), (1.0, 3.0)}
+    assert any(math.isclose(x, 0.0, abs_tol=1e-12) and math.isclose(y, 4.0) for x, y in refs.pontos)
+    assert (0.0, -2.0) not in refs.pontos
+    assert ((0.0, 0.0), (2.0, 0.0)) in refs.segmentos
+    assert ((4.0, 0.5), 0.5, 0.0, 2 * math.pi) in refs.circulos
+    assert (1.0, 2.0) in refs.insercoes
+
+
+def test_clique_seleciona_e_shift_soma(vista, qtbot):
+    qtbot.mouseClick(vista.canvas.viewport(), Qt.MouseButton.LeftButton, pos=_pixel(vista, 1.0, 0.0).toPoint())
+    assert vista.selecionados == ["P"]
+    assert len(vista.grips_vertice) == 3                       # um por vértice da polilinha
+    qtbot.mouseClick(vista.canvas.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier,
+                     _pixel(vista, 4.5, 0.5).toPoint())        # (4,5; 0,5) fica no traço do círculo
+    assert vista.selecionados == ["P", "C"] and vista.grips_vertice == []
+    qtbot.mouseClick(vista.canvas.viewport(), Qt.MouseButton.LeftButton, pos=_pixel(vista, 3.0, 2.5).toPoint())
+    assert vista.selecionados == []
+
+
+def test_grip_de_vertice_vai_ao_centro_do_circulo_com_snap_e_desfaz(vista, qtbot):
+    vista.selecionar(["P"])
+    alvo = _pixel(vista, 4.0, 0.5) + QPointF(3, 3)            # 3 px do centro do círculo: o snap Centro pega
+    qtbot.mousePress(vista.canvas.viewport(), Qt.MouseButton.LeftButton, pos=_pixel(vista, 2.0, 1.0).toPoint())
+    qtbot.mouseRelease(vista.canvas.viewport(), Qt.MouseButton.LeftButton, pos=alvo.toPoint())
+    p = next(o for o in vista.doc.objetos if o.id == "P").primitiva
+    assert p.pontos[2] == pytest.approx((4.0, 0.5))
+    vista.desfazer()
+    assert next(o for o in vista.doc.objetos if o.id == "P").primitiva.pontos[2] == (2.0, 1.0)
+
+
+def test_comando_desfazer_refazer_e_aviso(vista, qtbot):
+    mudancas = []
+    vista.documentoMudou.connect(lambda: mudancas.append(1))
+    vista.selecionar(["C"])
+    assert vista.comando(cd.mover, 1.0, 0.0)
+    assert next(o for o in vista.doc.objetos if o.id == "C").primitiva.pontos[0] == (5.0, 0.5)
+    vista.setFocus()
+    qtbot.keyClick(vista, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert next(o for o in vista.doc.objetos if o.id == "C").primitiva.pontos[0] == (4.0, 0.5)
+    qtbot.keyClick(vista, Qt.Key.Key_Y, Qt.KeyboardModifier.ControlModifier)
+    assert next(o for o in vista.doc.objetos if o.id == "C").primitiva.pontos[0] == (5.0, 0.5)
+    assert len(mudancas) == 3
+    avisos = []
+    vista.comandoRecusado.connect(avisos.append)
+    assert not vista.comando(cd.escalar, (0, 0), 0)
+    assert avisos and "fator" in avisos[0]
+
+
+def test_copia_fica_selecionada_e_delete_apaga(vista, qtbot):
+    vista.selecionar(["C"])
+    vista.comando(cd.copiar, 0.0, 2.0)
+    nova = vista.selecionados[0]
+    assert nova != "C" and nova in vista.itens
+    vista.setFocus()
+    qtbot.keyClick(vista, Qt.Key.Key_Delete)
+    assert nova not in {o.id for o in vista.doc.objetos} and vista.selecionados == []
+    vista.desfazer()
+    assert nova in {o.id for o in vista.doc.objetos}
+
+
+def test_enquadrar_mostra_o_documento(vista):
+    vista.enquadrar()
+    # caixa dos níveis visíveis (o travado entra, o escondido não): x de 0 (polilinha) a 4,5 (círculo), y de −2 (linha
+    # travada) a 4 (ponta do arco em (0, 4)); o centro (2,25; 1) fica no meio da tela
+    meio = vista.canvas.viewport().rect().center()
+    assert _pixel(vista, 2.25, 1.0).x() == pytest.approx(meio.x(), abs=1.5)
+    assert _pixel(vista, 2.25, 1.0).y() == pytest.approx(meio.y(), abs=1.5)
+
+
+def test_clique_no_grip_sem_arrastar_nao_muda_nada(vista, qtbot):
+    # 4 px à direita do vértice (2, 1), sem snap ligado: soltar no mesmo pixel não pode levar o vértice para lá
+    vista.snaps_ligados = set()
+    vista.selecionar(["P"])
+    perto = (_pixel(vista, 2.0, 1.0) + QPointF(4, 0)).toPoint()
+    qtbot.mousePress(vista.canvas.viewport(), Qt.MouseButton.LeftButton, pos=perto)
+    qtbot.mouseRelease(vista.canvas.viewport(), Qt.MouseButton.LeftButton, pos=perto)
+    assert next(o for o in vista.doc.objetos if o.id == "P").primitiva.pontos[2] == (2.0, 1.0)
+    assert not vista.historico.pode_desfazer
+
+
+def test_shift_alterna_e_apagar_avisa_a_selecao_nova(vista):
+    vista.selecionar(["P", "C"])
+    vista.selecionar(["C"], somar=True)
+    assert vista.selecionados == ["P"]
+    avisos = []
+    vista.selecaoMudou.connect(avisos.append)
+    vista.comando(cd.apagar)
+    assert vista.selecionados == [] and avisos[-1] == []

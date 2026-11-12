@@ -6,6 +6,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.1d3 Vista do documento de desenho
+- `estructo_ui/desenho2d/documento_vista.py`: `VistaDocumento(VistaDesenho2D)` abre um `DocumentoDesenho` com o
+  histórico dele, desenha as primitivas dos níveis visíveis (o travado esmaecido e fora da seleção), seleciona pelo
+  clique (Shift soma; Esc limpa), mostra os grips de vértice do objeto selecionado sozinho e move o vértice com snap
+  pelo comando `mover_vertice`; Ctrl+Z, Ctrl+Y e Delete pelo histórico; `comando(planejar, ...)` roda qualquer
+  comando da P.1d1 sobre a seleção e avisa a recusa (`comandoRecusado`).
+- Snaps do documento (`referencias_do_documento`): pontas e vértices, lados, círculos e arcos (com as pontas do
+  arco) e o ponto de inserção das anotações; os modos ligados de início são os da planta sem o "No eixo".
+- `caminho_da_primitiva` no núcleo (o mesmo traço do detalhe inserido na planta). As anotações aparecem em prévia
+  simples (contorno ou cruz no ponto de inserção) até a P.1e.
+- Teste `test_vista_documento.py` (oráculos à mão: caixa do arco de 0° a 90°, pontas do arco, nível escondido fora
+  e travado sem seleção, grip levado ao centro do círculo pelo snap, desfazer e refazer pelo teclado, Enquadrar no
+  centro (2,25; 1) da caixa visível).
+- Revisão: 1 correção (clique no grip sem arrastar 3 px não muda a geometria) e dois menores (Shift alterna o objeto
+  na seleção; a seleção que perde um objeto apagado ou desfeito avisa pelo sinal), com testes.
+- P.1d concluído. Próximo: P.1e.
+
 ## 12/11/2026 — P.1d2 Grips e linhas temporárias no núcleo 2D
 - `estructo_ui/desenho2d/grips.py`: `GRIP_PX`, a folga do clique (GRIP_PX/2 + 2 px), `criar_grips`, `no_grip_item`,
   `indice_do_grip` (sobrepostos: o mais perto no modelo), `grip_sob_cursor` e `brilhar_grip` (pedido de 11/11/2026

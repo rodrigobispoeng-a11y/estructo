@@ -1,0 +1,316 @@
+"""Vista do documento de desenho (P.1d3, ADR-0007): a aplicação mínima do núcleo 2D sobre um `DocumentoDesenho`.
+
+Desenha as primitivas dos níveis visíveis (o nível travado aparece esmaecido e não se seleciona), seleciona pelo
+clique e pela caixa do núcleo, dá snaps nas pontas, nos meios, nos lados e nos círculos e arcos, mostra os grips de
+vértice do objeto selecionado sozinho e executa os comandos da P.1d1 pelo histórico do documento (desfazer e refazer
+voltam o desenho). As anotações aparecem como prévia simples (texto e contorno) até a P.1e trazer o desenho completo
+delas para o núcleo.
+
+Toda mudança passa por um comando (PLANEJAMENTO 10.1): a vista nunca mexe no documento direto.
+"""
+from __future__ import annotations
+
+import math
+
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QPainterPath, QPen
+from PySide6.QtWidgets import QGraphicsPathItem, QGraphicsScene, QVBoxLayout
+
+from estructo.desenho import comandos_documento as cd
+from estructo.desenho import documento as dd
+from estructo.geometria import snaps as sn
+from estructo_ui.desenho2d import grips as gr
+from estructo_ui.desenho2d.selecao import ARRASTO_MINIMO_PX
+from estructo_ui.desenho2d.vista import CanvasDesenho2D, VistaDesenho2D
+
+COR_TRACO = {False: "#1E2633", True: "#D8DEE4"}
+COR_TRAVADO = "#9AA3AB"
+COR_SELECAO = "#2F80ED"
+Z_OBJETO, Z_SELECAO, Z_GRIP = 0.0, 5.0, 10.0
+DADO_OBJETO = "objeto"
+# os modos ligados de início: os da planta (SNAPS_PADRAO) sem o "No eixo", que é do eixo das vigas
+SNAPS_PADRAO = ("Extremidade", "Inserção", "Centro", "Centro geométrico", "Quadrante", "Nó", "Interseção")
+
+
+def caminho_da_primitiva(p, caminho: QPainterPath | None = None) -> QPainterPath:
+    """O traço da primitiva em m do modelo. Arco: no Qt o y da cena cresce para baixo e a vista o inverte, então o
+    anti-horário do modelo entra com os ângulos trocados de sinal (como o detalhe inserido na planta)."""
+    caminho = QPainterPath() if caminho is None else caminho
+    if p.tipo in ("Linha", "Polilinha"):
+        caminho.moveTo(*p.pontos[0])
+        for q in p.pontos[1:]:
+            caminho.lineTo(*q)
+        if p.fechada:
+            caminho.closeSubpath()
+    elif p.tipo == "Círculo":
+        caminho.addEllipse(QPointF(*p.pontos[0]), p.raio, p.raio)
+    else:
+        cx, cy = p.pontos[0]
+        caminho.moveTo(cx + p.raio * math.cos(p.inicio), cy + p.raio * math.sin(p.inicio))
+        caminho.arcTo(QRectF(cx - p.raio, cy - p.raio, 2 * p.raio, 2 * p.raio),
+                      -math.degrees(p.inicio), -math.degrees(p.varredura))
+    return caminho
+
+
+def _caminho_da_anotacao(a) -> QPainterPath:
+    """Prévia simples da anotação (P.1e traz o desenho completo): o contorno pelos pontos; ponto único, uma cruz de
+    1 cm do modelo no ponto de inserção."""
+    caminho = QPainterPath()
+    pts = list(a.pontos or ())
+    if len(pts) == 1:
+        x, y = pts[0]
+        caminho.moveTo(x - 0.01, y)
+        caminho.lineTo(x + 0.01, y)
+        caminho.moveTo(x, y - 0.01)
+        caminho.lineTo(x, y + 0.01)
+    elif pts:
+        caminho.moveTo(*pts[0])
+        for q in pts[1:]:
+            caminho.lineTo(*q)
+        if a.tipo == "Hachura":
+            caminho.closeSubpath()
+    return caminho
+
+
+def referencias_do_documento(doc: dd.DocumentoDesenho) -> sn.Referencias:
+    """Snaps do desenho visível: pontas e vértices, lados (meio, interseção, perpendicular), círculos e arcos (centro,
+    quadrante, tangente) com as pontas do arco, e o ponto de inserção das anotações."""
+    pontos, segmentos, circulos, insercoes = [], [], [], []
+    for o in doc.visiveis():
+        if o.anotacao is not None:
+            if o.anotacao.pontos:
+                insercoes.append(tuple(o.anotacao.pontos[0]))
+            continue
+        p = o.primitiva
+        if p.tipo in ("Linha", "Polilinha"):
+            pts = [tuple(q) for q in p.pontos]
+            pontos += pts
+            segmentos += list(zip(pts, pts[1:]))
+            if p.fechada and len(pts) >= 3:
+                segmentos.append((pts[-1], pts[0]))
+        elif p.tipo == "Círculo":
+            circulos.append((tuple(p.pontos[0]), p.raio, 0.0, 2 * math.pi))
+        else:
+            (cx, cy), r = p.pontos[0], p.raio
+            circulos.append(((cx, cy), r, p.inicio, p.varredura))
+            pontos += [(cx + r * math.cos(a), cy + r * math.sin(a)) for a in (p.inicio, p.inicio + p.varredura)]
+    return sn.referencias(pontos, segmentos, circulos=circulos, insercoes=insercoes)
+
+
+class _CanvasDocumento(CanvasDesenho2D):
+    """Botão esquerdo: grip de vértice (arrasta com snap e solta com o comando) ou seleção (Shift soma)."""
+
+    def mousePressEvent(self, evento) -> None:  # noqa: N802
+        if evento.button() == Qt.MouseButton.LeftButton:
+            self.dona.clique_esquerdo(evento.position(), bool(evento.modifiers() & Qt.KeyboardModifier.ShiftModifier))
+            evento.accept()
+            return
+        super().mousePressEvent(evento)
+
+    def mouseMoveEvent(self, evento) -> None:  # noqa: N802
+        self.dona.mover_cursor(evento.position())
+        super().mouseMoveEvent(evento)
+
+    def mouseReleaseEvent(self, evento) -> None:  # noqa: N802
+        if evento.button() == Qt.MouseButton.LeftButton:
+            self.dona.soltar_esquerdo(evento.position())
+            evento.accept()
+            return
+        super().mouseReleaseEvent(evento)
+
+
+class VistaDocumento(VistaDesenho2D):
+    """Vista de um `DocumentoDesenho` com o histórico dele."""
+
+    documentoMudou = Signal()            # um comando, desfazer ou refazer mudou o documento
+    selecaoMudou = Signal(list)
+    comandoRecusado = Signal(str)
+
+    def __init__(self, doc: dd.DocumentoDesenho | None = None, parent=None) -> None:
+        super().__init__(parent)
+        self.cena = QGraphicsScene(self)
+        self.cena.setSceneRect(-1e5, -1e5, 2e5, 2e5)
+        self.canvas = _CanvasDocumento(self)
+        self.canvas.setScene(self.cena)
+        QVBoxLayout(self).addWidget(self.canvas)
+        self.itens: dict[str, QGraphicsPathItem] = {}
+        self.selecionados: list[str] = []
+        self.grips_vertice: list = []
+        self._arrasto_vertice: tuple[str, int, QPointF] | None = None   # objeto, vértice e pixel do pressionar
+        self.referencias = sn.Referencias()
+        self.snaps_ligados: set[str] = set(SNAPS_PADRAO)
+        self.abrir(doc if doc is not None else dd.DocumentoDesenho())
+
+    # --- documento ------------------------------------------------------------------------------------------------
+    def abrir(self, doc: dd.DocumentoDesenho) -> None:
+        self.doc = doc
+        self.historico = cd.HistoricoDocumento(doc)
+        self.selecionados = []
+        self.escala_vista = float(doc.escala)
+        self.limpar_linhas_temporarias()
+        self.redesenhar()
+
+    def _caixa_total(self):
+        return dd.caixa(self.doc) or (0.0, 0.0, 10.0, 10.0)
+
+    def _referencias_com_linhas(self):
+        return self.referencias_temporarias(referencias_do_documento(self.doc))
+
+    def redesenhar(self) -> None:
+        for item in self.itens.values():
+            if item.scene() is not None:
+                self.cena.removeItem(item)
+        self.itens = {}
+        travados = {n.numero for n in self.doc.niveis if n.travado}
+        livres = {o.id for o in self.doc.editaveis()}
+        antes = list(self.selecionados)
+        self.selecionados = [k for k in self.selecionados if k in livres]   # apagado, desfeito ou travado sai
+        for k, o in enumerate(self.doc.visiveis()):
+            caminho = (caminho_da_primitiva(o.primitiva) if o.primitiva is not None
+                       else _caminho_da_anotacao(o.anotacao))
+            item = QGraphicsPathItem(caminho)
+            selecionado = o.id in self.selecionados
+            cor = COR_SELECAO if selecionado else (COR_TRAVADO if o.nivel in travados else
+                                                   COR_TRACO[self.fundo_escuro])
+            caneta = QPen(QColor(cor), 2.0 if selecionado else 1.0)
+            caneta.setCosmetic(True)
+            item.setPen(caneta)
+            item.setZValue((Z_SELECAO if selecionado else Z_OBJETO) + k * 1e-6)   # a ordem do documento
+            item.setData(1, DADO_OBJETO)
+            if o.id in livres:
+                item.setData(0, o.id)            # só o editável escolhe na seleção
+            self.cena.addItem(item)
+            self.itens[o.id] = item
+        self._mostrar_grips_vertice()
+        self.referencias = self._referencias_com_linhas()
+        self.redesenhar_linhas()
+        if self.selecionados != antes:
+            self.selecaoMudou.emit(list(self.selecionados))
+
+    # --- seleção --------------------------------------------------------------------------------------------------
+    @staticmethod
+    def _ident(item) -> str:
+        return item.data(0) or ""
+
+    def selecionar(self, ids, somar: bool = False) -> None:
+        """Troca a seleção; com `somar` (Shift), o objeto já selecionado sai e o novo entra (alterna)."""
+        livres = {o.id for o in self.doc.editaveis()}
+        novos = [k for k in ids if k in livres]
+        if somar:
+            fica = [k for k in self.selecionados if k not in novos]
+            self.selecionados = fica + [k for k in novos if k not in self.selecionados]
+        else:
+            self.selecionados = list(dict.fromkeys(novos))
+        self.redesenhar()
+        self.selecaoMudou.emit(list(self.selecionados))
+
+    def objeto_no_pixel(self, pos) -> str:
+        return self.ident_no_pixel(pos, self._ident)
+
+    # --- grips de vértice -----------------------------------------------------------------------------------------
+    def vertices_do_grip(self) -> tuple[str, list] | None:
+        """O objeto selecionado sozinho e os pontos dele (círculo e arco: o centro)."""
+        if len(self.selecionados) != 1:
+            return None
+        o = next((x for x in self.doc.objetos if x.id == self.selecionados[0]), None)
+        if o is None:
+            return None
+        return o.id, [tuple(q) for q in (o.primitiva.pontos if o.primitiva is not None else o.anotacao.pontos)]
+
+    def _mostrar_grips_vertice(self) -> None:
+        gr.remover_itens(self.cena, self.grips_vertice)
+        self.grips_vertice = []
+        alvo = self.vertices_do_grip()
+        if alvo is not None:
+            self.grips_vertice = self.criar_grips(alvo[1], COR_SELECAO, z=Z_GRIP)
+
+    # --- comandos -------------------------------------------------------------------------------------------------
+    def executar(self, dif: cd.DiferencaDocumento) -> bool:
+        """Executa pelo histórico; recusado, avisa e não muda nada."""
+        try:
+            feito = self.historico.executar(dif)
+        except cd.ComandoRecusado as erro:
+            self.comandoRecusado.emit(str(erro))
+            return False
+        if feito:
+            criados = [e.id for e in dif.criados]
+            if criados:
+                self.selecionados = criados
+            self.redesenhar()
+            self.documentoMudou.emit()
+        return feito
+
+    def comando(self, planejar, *args, **kwargs) -> bool:
+        """Planeja um comando de `comandos_documento` sobre a seleção (`planejar(doc, ids, *args)`) e executa."""
+        try:
+            dif = planejar(self.doc, list(self.selecionados), *args, **kwargs)
+        except cd.ComandoRecusado as erro:
+            self.comandoRecusado.emit(str(erro))
+            return False
+        return self.executar(dif)
+
+    def desfazer(self) -> bool:
+        return self._voltar(self.historico.desfazer)
+
+    def refazer(self) -> bool:
+        return self._voltar(self.historico.refazer)
+
+    def _voltar(self, acao) -> bool:
+        try:
+            dif = acao()
+        except cd.ComandoRecusado as erro:
+            self.comandoRecusado.emit(str(erro))
+            return False
+        if dif is None:
+            return False
+        self.redesenhar()
+        self.documentoMudou.emit()
+        return True
+
+    # --- mouse ----------------------------------------------------------------------------------------------------
+    def clique_esquerdo(self, pos, somar: bool = False) -> None:
+        alvo = self.vertices_do_grip()
+        if alvo is not None:
+            k = self.indice_do_grip(pos, self.grips_vertice)
+            if k is not None:
+                self._arrasto_vertice = (alvo[0], k, QPointF(pos))
+                return
+        ident = self.objeto_no_pixel(pos)
+        self.selecionar([ident] if ident else [], somar=somar)
+
+    def mover_cursor(self, pos) -> None:
+        if self._arrasto_vertice is None:
+            self.brilhar_grip(self.grip_sob_cursor(pos, self.grips_vertice))
+
+    def ponto_do_cursor(self, pos):
+        """Ponto (m) do cursor com os snaps do documento e das temporárias."""
+        cursor = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
+        return self.capturar(cursor, self.referencias)
+
+    def soltar_esquerdo(self, pos) -> None:
+        if self._arrasto_vertice is None:
+            return
+        ident, k, inicio = self._arrasto_vertice
+        self._arrasto_vertice = None
+        if abs(pos.x() - inicio.x()) + abs(pos.y() - inicio.y()) < ARRASTO_MINIMO_PX:
+            return                              # clique sem arrasto no grip não muda a geometria
+        ponto, _snap = self.ponto_do_cursor(pos)
+        try:
+            dif = cd.mover_vertice(self.doc, ident, k, ponto)
+        except cd.ComandoRecusado as erro:
+            self.comandoRecusado.emit(str(erro))
+            return
+        self.executar(dif)
+
+    def keyPressEvent(self, evento) -> None:  # noqa: N802
+        ctrl = bool(evento.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        if ctrl and evento.key() == Qt.Key.Key_Z:
+            self.desfazer()
+        elif ctrl and evento.key() == Qt.Key.Key_Y:
+            self.refazer()
+        elif evento.key() == Qt.Key.Key_Delete and self.selecionados:
+            self.comando(cd.apagar)
+        elif evento.key() == Qt.Key.Key_Escape:
+            self.selecionar([])
+        else:
+            super().keyPressEvent(evento)

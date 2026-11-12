@@ -15,6 +15,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   a captura magnética da viga, as cotas vizinhas e a poligonal em andamento continuam nela.
 - Teste `test_nucleo_captura.py` (oráculos à mão: raio de 10 px a 100 px/m, ortogonal a 0° e a 45°, cm → m,
   compartilhada girada de 90°, leitura 3-4-5).
+- Suíte completa verde; revisão aprovada sem correções.
 - Próximo: P.1d.
 
 ## 12/11/2026 — P.1b Seleção no núcleo 2D

@@ -1,0 +1,231 @@
+"""Q.8a: vista 3D do bloco isolado (VTK). Pinta a `estructo.fundacoes.blocos.vista.CenaBloco`: bloco transparente,
+pilares e estacas em cinza, barras da treliça como tubos (vermelho comprimido, azul tracionado, espessura ∝ |F|),
+setas das cargas e reações e rótulos de força. Na tela usa o interator do VTK (órbita com o botão esquerdo, zoom na
+roda); sem OpenGL na tela (testes, capturas) desenha fora da tela, e `imagem()` devolve o quadro como QImage.
+"""
+from __future__ import annotations
+
+import math
+
+import vtkmodules.vtkRenderingOpenGL2  # noqa: F401  (fábrica do OpenGL antes de criar janelas)
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QGuiApplication, QImage
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+
+from estructo.fundacoes.blocos import vista as vb
+
+COR_BLOCO = (0.72, 0.74, 0.76)
+COR_PILAR = (0.55, 0.56, 0.58)
+COR_ESTACA = (0.62, 0.60, 0.55)
+COR_CARGA = (0.93, 0.62, 0.20)
+COR_REACAO = (0.20, 0.62, 0.40)
+
+
+def _tela_tem_opengl() -> bool:
+    return QGuiApplication.platformName() not in ("offscreen", "minimal", "")
+
+
+class Vista3DBloco(QWidget):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        from vtkmodules.vtkRenderingCore import vtkRenderer
+        coluna = QVBoxLayout(self)
+        coluna.setContentsMargins(0, 0, 0, 0)
+        self.na_tela = _tela_tem_opengl()
+        if self.na_tela:
+            import vtkmodules.qt
+            vtkmodules.qt.PyQtImpl = "PySide6"
+            from vtkmodules.qt.QVTKRenderWindowInteractor import QVTKRenderWindowInteractor
+            from vtkmodules.vtkInteractionStyle import vtkInteractorStyleTrackballCamera
+            self.interator = QVTKRenderWindowInteractor(self)
+            self.janela = self.interator.GetRenderWindow()
+            self.janela.SetMultiSamples(8)
+            self.interator.SetInteractorStyle(vtkInteractorStyleTrackballCamera())
+            coluna.addWidget(self.interator, 1)
+        else:
+            from vtkmodules.vtkRenderingCore import vtkRenderWindow
+            self.interator = None
+            self.janela = vtkRenderWindow()
+            self.janela.SetOffScreenRendering(1)
+            self.janela.SetSize(800, 600)
+            aviso = QLabel("Vista 3D sem OpenGL nesta tela (desenho fora da tela)")
+            aviso.setObjectName("avisoSemOpenGL")
+            aviso.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            coluna.addWidget(aviso, 1)
+        self.ren = vtkRenderer()
+        self.ren.SetBackground(0.97, 0.97, 0.96)
+        self.ren.SetBackground2(0.86, 0.88, 0.90)
+        self.ren.GradientBackgroundOn()
+        self.janela.AddRenderer(self.ren)
+        self.cena: vb.CenaBloco | None = None
+        self.camadas = {"bielas", "tirantes", "nodal", "rotulos", "setas"}
+        self.transparencia = 0.82
+        self._primeira = True
+
+    # ------------------------------------------------------------------ montagem dos atores
+    def mostrar(self, cena: vb.CenaBloco | None) -> None:
+        self.cena = cena
+        self.redesenhar()
+
+    def redesenhar(self) -> None:
+        self.ren.RemoveAllViewProps()
+        if self.cena is not None:
+            for a in self._atores(self.cena):
+                self.ren.AddViewProp(a)
+            if self._primeira:
+                self.vista_iso()
+                self._primeira = False
+        self.desenhar()
+
+    def _atores(self, cena: vb.CenaBloco) -> list:
+        from vtkmodules.vtkCommonCore import vtkPoints
+        from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+        from vtkmodules.vtkFiltersCore import vtkTubeFilter
+        from vtkmodules.vtkFiltersModeling import vtkLinearExtrusionFilter
+        from vtkmodules.vtkFiltersSources import vtkArrowSource, vtkLineSource
+        from vtkmodules.vtkCommonTransforms import vtkTransform
+        from vtkmodules.vtkFiltersGeneral import vtkTransformPolyDataFilter
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkBillboardTextActor3D, vtkPolyDataMapper
+
+        def ator(fonte_ou_poly, cor, opacidade=1.0):
+            m = vtkPolyDataMapper()
+            if isinstance(fonte_ou_poly, vtkPolyData):
+                m.SetInputData(fonte_ou_poly)
+            else:
+                m.SetInputConnection(fonte_ou_poly.GetOutputPort())
+            a = vtkActor()
+            a.SetMapper(m)
+            a.GetProperty().SetColor(*cor)
+            a.GetProperty().SetOpacity(opacidade)
+            return a
+
+        def prisma(contorno, z0, z1):
+            pts, poly_c = vtkPoints(), vtkCellArray()
+            poly_c.InsertNextCell(len(contorno))
+            for x, y in contorno:
+                poly_c.InsertCellPoint(pts.InsertNextPoint(x, y, z0))
+            p = vtkPolyData()
+            p.SetPoints(pts)
+            p.SetPolys(poly_c)
+            ext = vtkLinearExtrusionFilter()
+            ext.SetInputData(p)
+            ext.SetExtrusionTypeToNormalExtrusion()
+            ext.SetVector(0, 0, 1)
+            ext.SetScaleFactor(z1 - z0)
+            ext.CappingOn()
+            return ext
+
+        def tubo(a, b, raio, lados=16):
+            ln = vtkLineSource()
+            ln.SetPoint1(*a)
+            ln.SetPoint2(*b)
+            t = vtkTubeFilter()
+            t.SetInputConnection(ln.GetOutputPort())
+            t.SetRadius(raio)
+            t.SetNumberOfSides(lados)
+            t.CappingOn()
+            return t
+
+        def seta(p, v, comprimento):
+            n = math.sqrt(sum(c * c for c in v))
+            if n < 1e-9:
+                return None
+            u = [c / n for c in v]
+            inicio = [p[k] - u[k] * comprimento for k in range(3)]
+            fonte = vtkArrowSource()
+            fonte.SetTipLength(0.25)
+            fonte.SetShaftRadius(0.04)
+            fonte.SetTipRadius(0.10)
+            # a seta do VTK vai de (0,0,0) a (1,0,0): girar +x para u e escalar
+            tr = vtkTransform()
+            tr.Translate(*inicio)
+            eixo = (0.0, -u[2], u[1])                   # x × u
+            s = math.sqrt(eixo[1] ** 2 + eixo[2] ** 2)
+            ang = math.degrees(math.atan2(s, u[0]))
+            if s > 1e-9:
+                tr.RotateWXYZ(ang, 0.0, eixo[1] / s, eixo[2] / s)
+            elif u[0] < 0:
+                tr.RotateWXYZ(180.0, 0, 0, 1)
+            tr.Scale(comprimento, comprimento, comprimento)
+            f = vtkTransformPolyDataFilter()
+            f.SetTransform(tr)
+            f.SetInputConnection(fonte.GetOutputPort())
+            return f
+
+        def texto(p, s, cor=(0.15, 0.15, 0.15), tamanho=13):
+            t = vtkBillboardTextActor3D()
+            t.SetInput(s)
+            t.SetPosition(*p)
+            tp = t.GetTextProperty()
+            tp.SetFontSize(tamanho)
+            tp.SetColor(*cor)
+            tp.SetBackgroundColor(1, 1, 1)
+            tp.SetBackgroundOpacity(0.75)
+            tp.SetJustificationToCentered()
+            return t
+
+        xs = [x for p in cena.prismas for x, _ in p.contorno]
+        ys = [y for p in cena.prismas for _, y in p.contorno]
+        dim = max(max(xs) - min(xs), max(ys) - min(ys), 1.0)
+        saida = []
+        for p in cena.prismas:
+            if p.tipo == "bloco":
+                saida.append(ator(prisma(p.contorno, p.z0, p.z1), COR_BLOCO, 1.0 - self.transparencia))
+            else:
+                saida.append(ator(prisma(p.contorno, p.z0, p.z1), COR_PILAR, 0.55))
+        for c in cena.cilindros:
+            saida.append(ator(tubo(c.a, c.b, c.raio, 32), COR_ESTACA, 0.45))
+        r_max = 0.018 * dim
+        tipos = {"biela": "bielas", "tirante": "tirantes", "superior": "tirantes", "arranque": "tirantes",
+                 "suspensao": "tirantes", "nodal": "nodal"}
+        for b in cena.barras:
+            if tipos.get(b.tipo, "bielas") not in self.camadas or abs(b.forca) < 1e-6:
+                continue
+            raio = r_max * vb.espessura(b.forca, cena.fmax)
+            saida.append(ator(tubo(b.a, b.b, raio), vb.cor_forca(b.forca, cena.fmax)))
+            # rótulo nos tirantes (todos) e nas bielas mais carregadas, para não encobrir o desenho
+            limite = 0.05 if b.tipo != "biela" else 0.6
+            if "rotulos" in self.camadas and abs(b.forca) >= limite * cena.fmax and b.tipo != "nodal":
+                meio = tuple((b.a[k] + b.b[k]) / 2 for k in range(3))
+                saida.append(texto(meio, f"{b.forca:.0f}", vb.cor_forca(b.forca, cena.fmax)))
+        if "setas" in self.camadas:
+            for s in cena.setas:
+                f = seta(s.p, s.v, 0.22 * dim)
+                if f is not None:
+                    saida.append(ator(f, COR_CARGA if s.tipo == "carga" else COR_REACAO))
+                if "rotulos" in self.camadas:
+                    n = math.sqrt(sum(c * c for c in s.v)) or 1.0
+                    base = tuple(s.p[k] - s.v[k] / n * 0.26 * dim for k in range(3))
+                    saida.append(texto(base, s.rotulo, (0.25, 0.25, 0.25), 12))
+        return saida
+
+    # ------------------------------------------------------------------ câmera e quadro
+    def vista_iso(self) -> None:
+        cam = self.ren.GetActiveCamera()
+        self.ren.ResetCamera()
+        foco = cam.GetFocalPoint()
+        d = cam.GetDistance()
+        cam.SetViewUp(0, 0, 1)
+        cam.SetPosition(foco[0] + 0.62 * d, foco[1] - 0.95 * d, foco[2] + 0.55 * d)
+        self.ren.ResetCamera()
+        cam.Zoom(1.15)
+
+    def desenhar(self) -> None:
+        self.janela.Render()
+
+    def imagem(self, largura: int, altura: int) -> QImage:
+        """O quadro do VTK como QImage (capturas, sem OpenGL na tela)."""
+        from vtkmodules.util.numpy_support import vtk_to_numpy
+        from vtkmodules.vtkRenderingCore import vtkWindowToImageFilter
+        self.janela.SetSize(largura, altura)
+        self.janela.Render()
+        f = vtkWindowToImageFilter()
+        f.SetInput(self.janela)
+        f.ReadFrontBufferOff()
+        f.Update()
+        img = f.GetOutput()
+        w, h, _ = img.GetDimensions()
+        arr = vtk_to_numpy(img.GetPointData().GetScalars()).reshape(h, w, -1)[::-1].copy()
+        q = QImage(arr.data, w, h, w * arr.shape[2],
+                   QImage.Format.Format_RGB888 if arr.shape[2] == 3 else QImage.Format.Format_RGBA8888)
+        return q.copy()

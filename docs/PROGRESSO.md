@@ -17,6 +17,54 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   R = −k·u em UZ, RX e RY, limite mola rígida = articulado, articulado contínuo = critérios desligados, bloqueios.
 - Pendências (D-185): repartição da mola no elástico independente e se a base do pórtico deve deixar de ler o vínculo.
 
+## 12/11/2026 — Q.8a: visualizador do bloco isolado (primeira versão)
+
+- `estructo/fundacoes/blocos/vista.py` (sem Qt): cena do bloco para a tela (sólidos, barras da treliça com força,
+  setas de cargas e reações, cores e espessuras, resumo das barras com As).
+- `estructo_ui/blocos/`: `vista3d_bloco.py` (VTK, órbita e zoom na tela; fora da tela devolve o quadro como imagem),
+  `planta_bloco.py` (QPainter) e `visualizador.py` (combinação, método de reações R1/R2, solução elástica ou mínimo
+  aço, camadas, tabelas de reações com envoltória e geotecnia, de barras e de avisos; faixa "não comparado com o TQS").
+  Nenhum cálculo na tela: tudo vem de `cargas`, `envoltoria`, `reacoes` e `bielas`.
+- `tools/capturar.py bloco`: a vista 3D desenhada fora da tela é colada na captura. Captura em
+  `docs/capturas/Q.8a-visualizador-bloco.png` (exemplo de 4 estacas, ELU5 com vento 0° principal; dados de exemplo).
+- Testes: `test_blocos_vista.py` (cena com reações do Nokkentved à mão, R = 300 ± 30, e a tela mostrando os mesmos
+  números; reação com peso próprio marcada "c/ PP").
+- Revisor: APROVADO; da lista fina entraram o "c/ PP" nos rótulos, a legenda pelas cores do domínio e a recusa do
+  método de reações tratada na tela; o resto foi para o Q.8b.
+- D-204 respondida pelo Eng. Rodrigo (arranques pelo dimensionamento do pilar): item Q.5d3, contrato combinado com a
+  frente de pilares (U.9, `ArranquePilar`); a tensão linear fica marcada como provisória nos avisos.
+
+
+## 12/11/2026 — P.6a3 Formulário da sapata
+
+- P.6a3a: `DocumentoDesenho.aplicacao` guarda os dados da aplicação (JSON) e os IDs dos objetos que ela gerou;
+  `sapata.para_dict`/`de_dict` (com validação do pilar dentro da base); `sapata_desenho.novo` e `refazer`, comando
+  com desfazer que troca só os objetos gerados (o desenhado à mão fica) e muda escala, níveis e dados juntos
+  (`CAMPOS_DOCUMENTO` ganhou escala e aplicação); `documento.gravar`/`ler` (arquivo `.estructo-desenho.json`).
+- P.6a3b: `estructo_ui/janelas/sapata.py` (`JanelaSapata`): formulário (forma, trapezoidal com folga, cobrimento,
+  magro, pilar retangular, aço, fck, escala, as quatro malhas) que refaz o desenho a cada campo, sem botão Aplicar;
+  dado inválido não muda o desenho; desfazer e refazer trazem os campos junto; avisos do detalhamento; salvar,
+  abrir e exportar DXF. Entrada no ribbon: etapa Armaduras › Editor › Aplicações › Sapata.
+- Testes: 2 em `test_aplicacao_sapata_desenho.py` (B 2,00 → 2,40: C de N1 290 → 330, desfazer volta, traço do
+  usuário fica, escala 1:25 abaixo de 2 m) e 5 em `tests/test_janela_sapata.py`. Captura
+  `docs/capturas/P.6a3b-janela-sapata.png`.
+- Pendente: vários pilares e pilar não retangular no formulário (P.6a4).
+## 12/11/2026 — Q.5d: B3 com estaca tracionada, arranque do pilar, pilar de qualquer forma e estaca inclinada
+
+- `estructo/fundacoes/blocos/bielas.py`: a seção do pilar é cortada pela linha neutra; a parte tracionada vira nós
+  de arranque com barra vertical até a cota do tirante (D-204), e a estaca tracionada ganha barra de suspensão até o
+  topo, sem bielas chegando a ela. As barras novas (`arranque`, `suspensao`) são de aço na solução elástica e no
+  mínimo aço. A tensão da biela distingue topo e base pela cota.
+- Testes (oráculos à mão): estaca tracionada e arranque em bloco de 2 estacas (suspensão = 50 kN, arranque = 933,89
+  kN), estaca inclinada 10° (tirante = 358,94 kN), pilar em L com tração (resultantes = N, My, −Mx) e o teste aleatório
+  com momento grande. O teste de momento do Q.5c passou de My = 200 para My = 100, com o oráculo refeito à mão: com
+  My = 200 a seção tinha uma faixa tracionada, que desde o Q.5d vira arranque.
+- Revisor: rodada 1 reprovou (correção de cota com pilar de N < 0, bloco todo tracionado com erro sem motivo e
+  biela chegando a nó tracionado do pilar); corrigido com pesos |N|/Σ|N|, recusa com motivo e ligação da estaca
+  órfã só a nós comprimidos, mais dois testes (dois pilares com um tracionado; bloco todo tracionado). Bielas até a
+  base dos arranques fora da faixa de ângulos ganham aviso (ancoragem no Q.5f).
+- Pendente: Q.5d2 (estaca poligonal; bloco todo tracionado; momento não absorvido com vários pilares, D-210).
+
 ## 12/11/2026 — S.3b: transferência das lajes da grelha ao pórtico (ANA-02)
 
 - `estructo/analitico/transferencia.py`: `transferir(portico, grelhas)` resolve cada grelha (todos os casos) e soma,
@@ -162,6 +210,24 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   Excentricidade de 15 % lida como 15 % da dimensão perpendicular à força (4 m); o roteiro não diz a base. No CT-03
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
+
+## 12/11/2026 — U.4 Relação momento-curvatura e rigidez secante
+- `estructo/concreto/secao/momento_curvatura.py`: ponto com curvatura dada para N e direção de momento β (Newton em
+  ε0 e na direção α do vetor curvatura, que só coincide com β em seção simétrica); curva M × 1/r até a curvatura
+  última (εcu no concreto ou −10‰ no aço); rigidez secante pela 15.3.1 e Figura 15.1: curva de 2ª ordem com
+  N = NRd/γf3, ponto B em M = MRd/γf3 (MRd do ELU em NRd), (EI)sec = (MRd/γf3)/(1/r)B e κsec = (EI)sec/(Ac·h²·fcd).
+- Revisão: a 1ª rodada REPROVOU (a curvatura última ignorava o pivô C e passava do ELU no domínio 5, até 3,6×);
+  corrigido em `_excesso` (εc2 a (1 − εc2/εcu)·h da borda, na direção do gradiente) e testado; 2ª rodada APROVADO.
+- Testes (`tests/test_momento_curvatura.py`, 9): parábola integrada à mão no retângulo todo comprimido; pontos da
+  curva e curvatura última nos pivôs A, B e C (domínio 5 com N e M integrados por quad em y) contra equilíbrio escalar com o bloco parábola-retângulo fechado; EIsec e κ com MRd e o
+  ponto B achados só pela conta à mão; simetria no quadrado e flexão oblíqua em L (momento na direção pedida).
+- Captura de resultado: `/mnt/project-files/estructo/pilares/capturas/U4-momento-curvatura.png` (provisória,
+  matplotlib fora do repositório).
+- Pendências: seção assimétrica com momento já em curvatura nula (N fora do centroide) não satisfaz a direção do
+  momento para curvaturas pequenas (a curva para no primeiro ponto sem equilíbrio); o pico 1,10 fcd literal da
+  Figura 15.1 contra o 1,10·0,85·ηc·fcd adotado segue na D-223; comparação informativa com o Kimura (Ex. 10 a 13);
+  em 1/r = 0 não há solução para N entre N(εc2 uniforme) e o pico real (aço CA-50 com εyd > εc2); κ em flexão
+  oblíqua usa h projetado na direção β (ambíguo em seção assimétrica, registrar com a D-222).
 
 ## 12/11/2026 — U.3 ELU e equilíbrio da seção
 - `estructo/concreto/secao/elu.py`: planos de ruína pelos pivôs A, B e C (17.2.2, εc2 e εcu da 8.2.10.1, 10‰ no aço)

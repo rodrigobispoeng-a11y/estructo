@@ -24,6 +24,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   quantidade fixa vale para qualquer ferro: editar o espaçamento no editor volta à conta teto(L/s) + 1; editar só
   marca, bitola ou aço mantém n. Arrastar a ponta da faixa pelo grip mantém n e o espaçamento escrito (o comprimento
   é desenho; quem refaz a sapata é a aplicação, P.6a3).
+- Refazer a sapata pelo formulário (P.6a3) troca os objetos gerados pela aplicação: uma mudança feita à mão num
+  deles (mover um texto, editar o ferro) se perde; o que foi desenhado à mão no documento fica.
 - Lado conservador: a quantidade da tabela é sempre a do dimensionamento, nunca uma recontagem pelo desenho.
 - Formato dos textos (ponto decimal e ø nos ferros, cabeçalho de 1 linha) pelo padrão do Estructo até a D-149.
 - Estado: aberta (aguarda o aceite junto com a D-149).
@@ -369,12 +371,20 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Proposta (hipótese conservadora até a resposta): combinações características (ações permanentes + principal variável + demais com ψ0), que contêm a soma direta do FundaCalc como caso particular; o FundaCalc fica como conferência.
 - Estado: aberta.
 
-## D-204 — Repartição da carga do pilar em sub-regiões (aberta, 12/11/2026, Q.0)
+## D-204 — Repartição da carga do pilar em sub-regiões (respondida em 12/11/2026, Q.0)
 
 - Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
 - Pergunta: o TQS reparte o pilar em quartos. Para pilar de qualquer forma, pilar parede ou com seção parcialmente tracionada, como repartir?
 - Proposta (hipótese conservadora até a resposta): tensão linear da seção (N, Mx, My) integrada em quartos pelos eixos principais; pilar com lado maior que 5 vezes o menor é discretizado em trechos de comprimento ≤ 2,5 vezes a espessura; a parte tracionada vira força de arranque levada a tirante superior e vertical.
-- Estado: aberta.
+- Implementado no Q.5d (12/11/2026): a seção é cortada pela linha neutra da tensão linear; a parte comprimida e a
+  tracionada são divididas cada uma pelos eixos principais (ou em faixas, se alongadas), e a tracionada vira nós de
+  arranque ancorados até a cota do tirante. A tensão linear supõe a seção não fissurada; com a seção fissurada a
+  tração seria menor e mais concentrada no aço. Fica para a resposta se o arranque deve vir do dimensionamento do
+  pilar (frente de pilares) em vez da tensão linear.
+- RESPONDIDA por Eng. Rodrigo em 12/11/2026 10h23 (Cuiabá): os arranques vêm do dimensionamento do pilar. A força
+  de arranque e a posição das barras tracionadas passam a vir da frente de pilares (Q.5d3); até lá a tensão linear da
+  seção não fissurada fica como hipótese provisória, marcada nos avisos.
+- Estado: respondida (implementação no Q.5d3).
 
 ## D-203 — Área da biela junto à estaca (aberta, 12/11/2026, Q.0)
 

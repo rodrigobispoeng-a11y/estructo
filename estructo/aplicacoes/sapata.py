@@ -94,9 +94,14 @@ class SapataDados:
 
 def validar(d: SapataDados) -> list[str]:
     erros = []
+    if not (isinstance(d.nome, str) and d.nome.strip()):
+        erros.append("nome da sapata deve ser texto não vazio")
+    if d.fck is not None and not (isinstance(d.fck, (int, float)) and not isinstance(d.fck, bool)
+                                  and math.isfinite(d.fck) and d.fck > 0):
+        erros.append("fck deve ser número positivo (MPa) ou não informado")
     for nome in ("B", "L", "h", "cobrimento"):
         v = getattr(d, nome)
-        if not (isinstance(v, (int, float)) and math.isfinite(v) and v > 0):
+        if not (isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0):
             erros.append(f"{nome} deve ser positivo")
     if erros:
         return erros
@@ -107,6 +112,18 @@ def validar(d: SapataDados) -> list[str]:
         erros.append("cobrimento deve ser menor que a metade da altura na borda")
     if d.folga is not None and not (isinstance(d.folga, (int, float)) and math.isfinite(d.folga) and d.folga >= 0):
         erros.append("folga da plataforma deve ser zero ou positiva")
+    for k, pil in enumerate(d.pilares):
+        try:
+            nome, contorno = pil
+            ok = (isinstance(nome, str) and nome.strip() and len(contorno) >= 3
+                  and all(len(p) == 2 and all(isinstance(c, (int, float)) and math.isfinite(c) for c in p)
+                          for p in contorno))
+        except (TypeError, ValueError):
+            ok = False
+        if not ok:
+            erros.append(f"pilar {k + 1}: nome e contorno de 3 pontos ou mais")
+        elif any(abs(x) > d.B / 2 + 1e-9 or abs(y) > d.L / 2 + 1e-9 for x, y in contorno):
+            erros.append(f"pilar {nome}: contorno ultrapassa a sapata")
     if d.aco not in br.PINO_GANCHO:
         erros.append("aço deve ser 50A ou 60A")
     for chave, m in d.malhas.items():
@@ -228,3 +245,34 @@ def detalhar(d: SapataDados) -> ArmacaoSapata:
             avisos.append(f"{pos.nome}: C = {pos.comprimento} cm passa da barra comercial de 12 m; emendas por "
                           "traspasse não detalhadas.")
     return ArmacaoSapata(d, posicoes, avisos)
+
+
+# --- gravação (P.6a3a): os dados no documento, em JSON ------------------------------------------------------------
+CAMPOS_DADOS = ("nome", "B", "L", "h", "h0", "cobrimento", "aco", "fck", "folga")
+
+
+def para_dict(d: SapataDados) -> dict:
+    erros = validar(d)
+    if erros:
+        raise ValueError("; ".join(erros))
+    return {**{c: getattr(d, c) for c in CAMPOS_DADOS},
+            "malhas": {k: [m.phi, m.n, m.s] for k, m in d.malhas.items()},
+            "pilares": [[nome, [list(p) for p in contorno]] for nome, contorno in d.pilares]}
+
+
+def de_dict(dados: dict) -> SapataDados:
+    if not isinstance(dados, dict):
+        raise ValueError("dados da sapata: esperado objeto")
+    desconhecidos = set(dados) - set(CAMPOS_DADOS) - {"malhas", "pilares"}
+    if desconhecidos:
+        raise ValueError(f"dados da sapata: campos desconhecidos {sorted(desconhecidos)}")
+    try:
+        malhas = {k: Malha(float(v[0]), v[1], float(v[2])) for k, v in (dados.get("malhas") or {}).items()}
+        pilares = [(str(nome), [tuple(p) for p in contorno]) for nome, contorno in (dados.get("pilares") or [])]
+    except (TypeError, ValueError, IndexError) as erro:
+        raise ValueError(f"dados da sapata: malhas ou pilares inválidos ({erro})") from erro
+    d = SapataDados(**{c: dados[c] for c in CAMPOS_DADOS if c in dados}, malhas=malhas, pilares=pilares)
+    erros = validar(d)
+    if erros:
+        raise ValueError("; ".join(erros))
+    return d

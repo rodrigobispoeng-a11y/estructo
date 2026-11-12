@@ -27,7 +27,7 @@ class Estaca:
     id: str
     x: float                                  # m, cabeça
     y: float
-    diametro: float                           # m (seção circular; seção poligonal entra no Q.5d)
+    diametro: float                           # m (seção circular; seção poligonal entra no Q.5d2)
     inclinacao: float = 0.0                   # graus em relação à vertical (α)
     azimute: float = 0.0                      # graus em planta a partir de +x (β), só com α ≠ 0
     comprimento: float | None = None          # m, para a rigidez axial (D-207)

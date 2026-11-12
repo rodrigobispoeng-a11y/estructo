@@ -5,11 +5,46 @@ pergunta, hipótese conservadora adotada (e onde ela está marcada no código), 
 respondida em <data>).
 
 Numeração por frente (12/11/2026): Análise D-90 a D-99, Volumetria D-100 a D-129, Fase J, desenho, editor e lajes
-D-130 em diante. Por isso os números não são contínuos.
+D-130 a D-159, Fase M (controle por IA via MCP) D-160 a D-179. Por isso os números não são contínuos.
 
 Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso à V25 do TQS (P13).
 
 ---
+
+## D-160 — Onde guardar o registro de ações da IA (aberta, 12/11/2026, M.1)
+- Item: M.1 (ADR-0008, seção 6).
+- Pergunta: o registro de cada pedido da IA (cliente, nível, ferramenta, parâmetros, resultado, IDs, revisão) vai
+  dentro do arquivo do projeto, junto com o modelo, ou num arquivo à parte ao lado dele?
+- Hipótese adotada (conservadora): dentro do arquivo do projeto, só acrescentando linhas, para acompanhar o modelo até
+  a trilha de auditoria da emissão (PLANEJAMENTO 7.5). O custo é o arquivo crescer com o uso.
+- Resolve com: decisão do Eng. Rodrigo na validação do ADR-0008.
+
+## D-161 — Ações que hoje não passam por comando de domínio (aberta, 12/11/2026, M.1)
+- Item: M.1. Pavimentos, critérios, materiais, seções, unidades, estilos e outras configurações mudam por
+  `QUndoCommand` da interface (`SubstituirEdificio`, `SubstituirCriterios`, `SubstituirMateriais`... em
+  `estructo_ui/janelas/`, e `AlterarValor`/`TrocarEstado` na janela principal). Têm desfazer, mas não passam pelo
+  domínio nem pela validação do `Historico`. Lista completa no ADR-0008 (Evidências).
+- Pergunta: essas ações entram na superfície MCP já no M.2, ou só depois de virarem comandos de domínio?
+- Hipótese adotada (conservadora): ficam fora do MCP até virarem comando de domínio, cada uma por item próprio no
+  ROADMAP (princípio 1 do PLANEJAMENTO 10.1: um caminho só).
+- Resolve com: validação do ADR-0008.
+
+## D-162 — Proposta da IA quando o modelo mudou antes do aceite (aberta, 12/11/2026, M.1)
+- Item: M.1 (ADR-0008, seção 4).
+- Pergunta: se o engenheiro mexe no modelo enquanto uma proposta da IA espera o aceite, a proposta é recusada como
+  obsoleta ou é replanejada sozinha sobre o modelo novo?
+- Hipótese adotada (conservadora): recusada como obsoleta pela revisão do projeto; a IA planeja de novo e o engenheiro
+  vê a nova prévia.
+- Resolve com: validação do ADR-0008.
+
+## D-163 — Unidades na borda MCP (aberta, 12/11/2026, M.1)
+- Item: M.1 (ADR-0008, seção 5).
+- Pergunta: a tela segue um perfil de apresentação configurável por projeto (ADR-0001). A borda MCP segue esse perfil
+  em cada chamada, ou usa unidades fixas declaradas em cada parâmetro, independentes do perfil?
+- Hipótese adotada: unidades fixas, as do perfil padrão "TQS" do ADR-0001 (comprimentos em m, seções em cm, armadura
+  em mm, forças em tf, ângulos em graus), declaradas no esquema de cada ferramenta. Assim o esquema que a IA leu não
+  muda quando o engenheiro troca o perfil. Conversão para o núcleo só na borda, com teste dimensional.
+- Resolve com: validação do ADR-0008.
 
 ## D-139 — Pino de dobra e convenção de comprimento do ferro (hipótese adotada, 12/11/2026, P.3a)
 

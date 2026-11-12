@@ -333,6 +333,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
 - [ ] M.1 [validação] ADR do servidor MCP: SDK e licença, transporte local, níveis de permissão (Leitura, Proposta, Execução), mapeamento dos comandos de domínio e rastro na auditoria
+  (12/11/2026: ADR-0008 proposto, D-160 a D-163; AGUARDA VALIDAÇÃO do Eng. Rodrigo)
 - [ ] M.2 Servidor MCP de leitura e modelagem, sobre os comandos de domínio (depois do M.1)
 
 ## Fase N — Objetos de volumetria (PLANEJAMENTO 15.4, pedido de 10/11/2026)

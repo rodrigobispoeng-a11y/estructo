@@ -619,7 +619,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   trocar no caso comparativo do pórtico com o TQS, que diz qual dos dois o TQS usa).
 - Pilar Perfil (K.2e5b) continua erro: falta o catálogo de perfis (fonte, nomes e dimensões), que não se inventa.
 
-## D-160 — Onde guardar o registro de ações da IA (aberta, 12/11/2026, M.1)
+## D-160 — Onde guardar o registro de ações da IA (respondida, 12/11/2026, M.1)
+- RESPONDIDA pelo aceite do ADR-0008 pelo Eng. Rodrigo em 12/11/2026 ("aprovo o ADR 008"): vale a hipótese (registro dentro do arquivo do projeto, só acrescentando linhas).
 - Item: M.1 (ADR-0008, seção 6).
 - Pergunta: o registro de cada pedido da IA (cliente, nível, ferramenta, parâmetros, resultado, IDs, revisão) vai
   dentro do arquivo do projeto, junto com o modelo, ou num arquivo à parte ao lado dele?
@@ -627,7 +628,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   a trilha de auditoria da emissão (PLANEJAMENTO 7.5). O custo é o arquivo crescer com o uso.
 - Resolve com: decisão do Eng. Rodrigo na validação do ADR-0008.
 
-## D-161 — Ações que hoje não passam por comando de domínio (aberta, 12/11/2026, M.1)
+## D-161 — Ações que hoje não passam por comando de domínio (respondida, 12/11/2026, M.1)
+- RESPONDIDA pelo aceite do ADR-0008 pelo Eng. Rodrigo em 12/11/2026 ("aprovo o ADR 008"): vale a hipótese (fora do MCP até virarem comando de domínio).
 - Item: M.1. Pavimentos, critérios, materiais, seções, unidades, estilos e outras configurações mudam por
   `QUndoCommand` da interface (`SubstituirEdificio`, `SubstituirCriterios`, `SubstituirMateriais`... em
   `estructo_ui/janelas/`, e `AlterarValor`/`TrocarEstado` na janela principal). Têm desfazer, mas não passam pelo
@@ -637,7 +639,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   ROADMAP (princípio 1 do PLANEJAMENTO 10.1: um caminho só).
 - Resolve com: validação do ADR-0008.
 
-## D-162 — Proposta da IA quando o modelo mudou antes do aceite (aberta, 12/11/2026, M.1)
+## D-162 — Proposta da IA quando o modelo mudou antes do aceite (respondida, 12/11/2026, M.1)
+- RESPONDIDA pelo aceite do ADR-0008 pelo Eng. Rodrigo em 12/11/2026 ("aprovo o ADR 008"): vale a hipótese (proposta recusada como obsoleta; a IA planeja de novo).
 - Item: M.1 (ADR-0008, seção 4).
 - Pergunta: se o engenheiro mexe no modelo enquanto uma proposta da IA espera o aceite, a proposta é recusada como
   obsoleta ou é replanejada sozinha sobre o modelo novo?
@@ -645,7 +648,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   vê a nova prévia.
 - Resolve com: validação do ADR-0008.
 
-## D-163 — Unidades na borda MCP (aberta, 12/11/2026, M.1)
+## D-163 — Unidades na borda MCP (respondida, 12/11/2026, M.1)
+- RESPONDIDA pelo aceite do ADR-0008 pelo Eng. Rodrigo em 12/11/2026 ("aprovo o ADR 008"): vale a hipótese (unidades fixas do perfil TQS do ADR-0001, declaradas no esquema).
 - Item: M.1 (ADR-0008, seção 5).
 - Pergunta: a tela segue um perfil de apresentação configurável por projeto (ADR-0001). A borda MCP segue esse perfil
   em cada chamada, ou usa unidades fixas declaradas em cada parâmetro, independentes do perfil?

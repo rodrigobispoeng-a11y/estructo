@@ -6,6 +6,12 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — M.1 aceito
+
+- VALIDADO por Eng. Rodrigo em 12/11/2026: "aprovo o ADR 008". ADR-0008 passa a Aceito; as D-160 a D-163 ficam
+  respondidas pelas hipóteses do ADR (registro no arquivo do projeto, ações fora do domínio fora do MCP, proposta
+  obsoleta recusada, unidades fixas do perfil TQS). Próximo da Fase M: M.2.
+
 ## 12/11/2026 — Q.2b1, bloco sobre estacas no modelo
 
 - `elementos.BlocoEstacas` na planta (`Pavimento.blocos`): origem, ângulo, contorno local, altura, desnível do topo,

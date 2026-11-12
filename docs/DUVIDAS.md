@@ -207,7 +207,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   NERV do LDF, as medidas X (DNX = ESX) são ao longo de x, então vão para os campos `_y` da fôrma; os eixos da fôrma
   são os da laje (ANG), e o VNERV girado de 90° em relação a ela troca ESX e ESY. No Mod-Padrão a fôrma é quadrada e
   nada muda nos números.
-- Estado: aberta até o caso comparativo da grelha nervurada (K.3d8c, K.7c).
+- K.3d8c1 (capitéis): `NervuraLaje.capiteis` (polígonos; o CAPITEL do LDF, sem o ponto repetido que o fecha, vai para
+  a nervurada que contém o centroide). Barra de laje com o meio dentro ou na borda do capitel: retângulo, flexão / 1,6
+  e torção / 6 (critérios `grelha_capitel_divisor_flexao` e `_torcao`, padrões do NERVURA.DAT, que tem o mesmo 6 para
+  barras internas e de bordo). No .GRE do Mod-Padrão as seções do capitel trazem I = retângulo / 1,6 e o 6 na coluna
+  da torção, conferido. Diferença que fica: o TQS põe linhas a meio intereixo dentro do capitel (156 barras de
+  capitel contra 28 aqui); a regra "trecho maciço em 4 nervuras" ainda não foi entendida (K.3d8c2).
+- Estado: aberta até o caso comparativo da grelha nervurada (K.3d8c2, K.7c).
 
 ## D-98 — Leitura do LDF do TQS (planta de fôrmas) (hipóteses adotadas, 12/11/2026, K.7a)
 

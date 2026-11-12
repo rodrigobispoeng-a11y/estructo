@@ -173,6 +173,16 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 100.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (padrão observado na grelha de nervurada do TQS V22, D-99)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # K.3d8c: capitéis da nervurada (TQS: NERVURA.DAT, divisor de flexão das barras do capitel 1,6 e de torção das
+    # barras internas e de bordo 6; D-97)
+    DefinicaoCriterio("grelha_capitel_divisor_flexao", "Grelha: divisor da inércia à flexão das barras do capitel",
+                      "Modelo de grelha", 1.6, 1.0, 100.0, "adimensional",
+                      "critério de modelo (TQS: NERVURA.DAT, divisor de flexão das barras do capitel)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_capitel_divisor_torcao", "Grelha: divisor da inércia à torção das barras do capitel",
+                      "Modelo de grelha", 6.0, 1.0, 1000.0, "adimensional",
+                      "critério de modelo (TQS: NERVURA.DAT, divisor de torção das barras internas e de bordo do "
+                      "capitel)", ("escritório", "edifício", "pavimento"), _GRELHA),
 )
 POR_CHAVE = {d.chave: d for d in CATALOGO}
 
@@ -212,6 +222,8 @@ _ELEMENTOS = {
     "grelha_plastifica_lajes_pilar": ("Análise", "Lajes"),
     "grelha_secao_t": ("Análise", "Vigas"),
     "grelha_divisor_torcao_nervuras": ("Análise", "Lajes"),
+    "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),
+    "grelha_capitel_divisor_torcao": ("Análise", "Lajes"),
     "grelha_barras_rigidas_pilar": ("Análise", "Lajes"),
     "grelha_folga_laje_viga": ("Análise", "Lajes"),
     "formas_viga_viga_distancia_maxima": ("Formas", "Vigas"),   # J.15o

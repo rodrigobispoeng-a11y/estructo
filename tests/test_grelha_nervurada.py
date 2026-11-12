@@ -148,3 +148,22 @@ def test_so_vazios_cortados_e_erro():
     proj, ed, cob, laje = _caso(vazios=())
     laje.nervura.vazios = [el.VazioLaje((0.975, 0.975), 0.29, 0.0)]
     assert "K3-TIPO-LAJE" in {d.codigo for d in _gerar(proj, ed, cob).erros}
+
+
+def test_capitel_divide_flexao_e_torcao():
+    """K.3d8c: capitel (região maciça desenhada junto do pilar, o CAPITEL do LDF) de (0; 0) a (0,70; 0,70). A barra
+    na linha x = 0,65 da face da V1 (y = 0,10) a y = 0,65 tem o meio (0,65; 0,375) dentro do capitel: retângulo com a
+    flexão dividida por 1,6 e a torção por 6 (padrões do NERVURA.DAT). A de y = 0,65 a 1,30, fora dele, é nervura."""
+    proj, ed, cob, laje = _caso()
+    laje.nervura.capiteis = [[(0.0, 0.0), (0.7, 0.0), (0.7, 0.7), (0.0, 0.7)]]
+    s = _gerar(proj, ed, cob)
+    assert s.erros == []
+    cap = _barra(s, 0.65, 0.1, 0.65)
+    assert dict(cap.modificadores)["grelha"] == pytest.approx((1.0, 1 / 1.6, 1 / 1.6, 1 / 6))
+    assert next(x for x in s.secoes if x.id == cap.secao_id).forma == "Retangular"
+    fora = _barra(s, 0.65, 0.65, 1.3)
+    assert next(x for x in s.secoes if x.id == fora.secao_id).forma == "T_nervura"
+    proj.criterios += [Criterio("grelha_capitel_divisor_flexao", 2.0, "edifício", ed.id),
+                       Criterio("grelha_capitel_divisor_torcao", 4.0, "edifício", ed.id)]
+    s = _gerar(proj, ed, cob)
+    assert dict(_barra(s, 0.65, 0.1, 0.65).modificadores)["grelha"] == pytest.approx((1.0, 0.5, 0.5, 0.25))

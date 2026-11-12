@@ -6,6 +6,19 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.3d8c1: capitéis da nervurada
+
+- `NervuraLaje.capiteis` (validação e arquivo), importação do CAPITEL do LDF, critérios
+  `grelha_capitel_divisor_flexao` (1,6) e `grelha_capitel_divisor_torcao` (6) do NERVURA.DAT; na grelha, barra com o
+  meio no capitel fica retangular com os dois divisores (`secao_da_laje` devolve também o fator de flexão).
+- Testes: `test_capitel_divide_flexao_e_torcao` (grelha), `test_capitel_valida_e_passa_pelo_arquivo`, CAPITEL no LDF
+  inventado do importador; contagens da central de critérios.
+- Mod-Padrão: L1 e L4 da Cobertura com um capitel cada; 28 barras de capitel (o TQS tem 156, com linhas a meio
+  intereixo dentro do capitel: K.3d8c2).
+- Revisor, rodada 1: APROVADO. Lista fina para o K.3d8c2: barra dentro do pilar com G11 desligado usa a torção G1 e
+  não o 6 do capitel; capitel que cruza o contorno entre duas lajes só divide na laje do centroide; falta teste de toco
+  plastificado (G12) com o meio no capitel.
+
 ## 12/11/2026 — K.3d8b: grelha da nervurada pelas nervuras
 
 - `grelha.nervuras`, `secao_da_laje` e `secao_nervura`: linhas da malha nas nervuras (intereixo da fôrma, a partir

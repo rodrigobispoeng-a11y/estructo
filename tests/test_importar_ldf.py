@@ -157,7 +157,10 @@ def test_lajes_cargas_e_descartes(importado):
     assert (lt2.tipo, lt2.espessura) == ("Nervurada", pytest.approx(0.25))
     assert any("LT3: escada" in a for a in avisos) and any("LT4: laje em nível auxiliar" in a for a in avisos)
     assert any("VT4: viga em nível auxiliar" in a for a in avisos)
-    assert any("LT2: carga linear na laje" in a for a in avisos)
+    # DIP na laje (parede sobre a laje, K.4d): carga linear pelos nós 5 (2,50; 0) e 6 (2,50; 4,00), 0,70 tf/m do caso 3
+    assert [(c.pontos, c.natureza) for c in lt2.cargas_lineares] == [([(2.5, 0.0), (2.5, 4.0)], "Permanente")]
+    assert lt2.cargas_lineares[0].valor == pytest.approx(0.70 * FATOR)
+    assert not any("LT2: carga linear na laje" in a for a in avisos)
 
 
 def test_confere_caso_total(importado):

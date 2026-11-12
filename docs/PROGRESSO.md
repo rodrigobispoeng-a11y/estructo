@@ -6,6 +6,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.4a Núcleo da colisão de armaduras
+
+- Pacote novo `estructo/colisao/` (sem Qt):
+  - `barra3d.py`: a barra no espaço com a curva exata. Cada canto vira um arco de raio no eixo (pino da NBR 6118 pelo
+    `barra.py`), e o comprimento desenvolvido sai dos retos e arcos. A colisão usa cápsulas: o arco vira cordas com
+    flecha ≤ 0,5 mm e a flecha soma no raio. Há dois diâmetros (nominal e envolvente, D-150), e `de_ferro` põe no
+    espaço o ferro do documento 2D.
+  - `distancia.py`: distância exata entre segmentos (Ericson 2005, 5.1.9).
+  - `indice.py`: BVH de caixas.
+  - `ocorrencias.py`: interpenetração C1, uma por par de barras. As exceções vêm pelo papel: estribo × longitudinal
+    e emenda ou feixe declarados só contam com os diâmetros nominais.
+- `tests/test_colisao_nucleo.py` (16 testes, oráculos à mão): distâncias, barra em L (1,487124 m), estribo fechado,
+  5 cordas no arco de 90° com r = 30 mm, C1 em barras cruzadas e no arco da dobra, exceções, BVH contra força bruta.
+- A P.4 foi quebrada em P.4a–P.4g. A P.4g para em AGUARDA VALIDAÇÃO (G03A). A frente segue pela P.4 por orientação do
+  coordenador, enquanto o cartão P.6a / P.4 / L e a D-149 esperam o Eng. Rodrigo.
+
 ## 12/11/2026 — P.6a preparo: padrão de detalhamento do SapataCalc levantado
 
 - `docs/desenho/REFERENCIA-SAPATACALC.md`: camadas, escala (1:25 até 2 m, senão 1:50), texto de 2 mm no papel, arranjo

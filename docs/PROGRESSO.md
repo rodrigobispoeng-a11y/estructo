@@ -6,6 +6,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — S.2c: CT-03 e CT-04 no solver, com PyNite como segundo cálculo
+
+- `tests/test_solver_ct03_ct04.py` (10 testes), geometria e cargas do roteiro (ROTEIROS-E8, seção 3): pilares 20 × 60,
+  vigas 20 × 50, C30 granito, 2 tf/m e 1 tf (CT-03), 2 tf com e sem excentricidade de 15 % (CT-04).
+- Oráculos à mão: pórtico plano biengastado (Kleinlogel, carga uniforme na viga e horizontal no nível da viga, sem
+  encurtamento: área grande no teste), equilíbrio global do espacial, diafragma de 4 pilares em balanço com a rigidez
+  montada à mão (k = 3EI/h³, torção GJ/h, mola em série na base: 1/k = 1/k_pilar + 1/k_mola).
+- Segundo cálculo: PyNiteFEA 3.2.1 (MIT, só desenvolvimento, `requirements-dev.txt`, LICENCAS.md) no plano com
+  encurtamento, no espacial e no espacial com viga articulada e pilar em mola: deslocamentos e reações de todos os nós
+  iguais a 1e-7. O PyNite usa Y vertical: o modelo vai girado (x, y, z) → (Z, X, Y) e com Iy e Iz trocados, convenção
+  conferida num balanço (`test_convencao_do_pynite`). O PyNite não tem diafragma, então o CT-04 foi conferido em três
+  partes: diafragma com 4 pilares sem vigas (conta à mão, com mola em série), viga articulada e pilar em mola sem
+  diafragma (PyNite), e o modelo inteiro do roteiro só por cinemática de corpo rígido, força na mola e equilíbrio.
+  Excentricidade de 15 % lida como 15 % da dimensão perpendicular à força (4 m); o roteiro não diz a base. No CT-03
+  plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
+- As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
 ## 12/11/2026 — U.0 aceito
 VALIDADO por Eng. Rodrigo em 12/11/2026 (09h35, Cuiabá): "aceito o ADR". ADR-0011 aprovado; U.0 marcado [x]. Próximo: U.1.
 

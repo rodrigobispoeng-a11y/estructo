@@ -1,3 +1,7 @@
 -r requirements.txt
 pytest==9.2.0
 pytest-qt==4.5.0
+# Só nos testes: segundo cálculo do solver (ADR-0009); não vai na distribuição. Traz matplotlib e prettytable.
+PyNiteFEA==3.2.1
+matplotlib==3.11.2
+prettytable==3.18.0

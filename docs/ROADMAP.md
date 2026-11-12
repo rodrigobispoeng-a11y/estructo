@@ -370,7 +370,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [ ] S.2b2b Molas do pilar na grelha (elástico contínuo e independente, rotação X/Y e translação Z por planta, print do
   TQS em D-183), molas G7, G11 e P1 do "conforme critérios" (espera D-183) e seção com Iyz no pórtico
 - [x] S.2c CT-03 e CT-04 (pórticos, diafragma, liberações, apoio elástico) e PyNite (MIT) como segundo cálculo
-- [ ] S.3 Grelha resolvida e transferência das reações ao pórtico (ANA-02); primeira comparação com o TQS (K.7c)
+- [x] S.3a Carga concentrada na barra: `CargaConcentrada` no contrato (esquema 3) e forças nodais equivalentes no núcleo
+  (funções de forma exatas), base da transferência
+- [ ] S.3b Grelha resolvida e transferência das reações ao pórtico (ANA-02); primeira comparação com o TQS (K.7c)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
 - [ ] M.1 [validação] ADR do servidor MCP: SDK e licença, transporte local, níveis de permissão (Leitura, Proposta, Execução), mapeamento dos comandos de domínio e rastro na auditoria
@@ -599,11 +601,12 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
 - [x] U.0 [validação] Aceite da proposta, do ADR-0011 e das D-220 a D-234 (método de projeto, alcance do método geral,
   pilar-parede, gráficos)
   VALIDADO por Eng. Rodrigo em 12/11/2026: D-220, D-221, D-225, D-233 (09h11), D-231 (09h21, pranchas do escritório), ADR-0011 aceito (09h35)
-- [ ] U.1 Referências: critérios de pilares do TQS V22 como lista de conferência (prints das telas), especificação de desenho a partir
-  das pranchas de pilares do escritório (D-231), lista de oráculos pela hierarquia da D-235 (livros consolidados e ensaios
-  publicados com autor, edição e página, aprovada pelo Eng. Rodrigo) e casos de comparação informativa (Kimura), sem copiar arquivos
-- [ ] U.2 Núcleo da seção em `estructo/concreto/secao/`: polígonos com furos, barras, concreto C20–C90 (8.2.10.1) nos
-  diagramas de ELU e de 2ª ordem, aço; integração analítica com tangente e fibras de conferência; oráculos fechados
+- [ ] U.1 Referências: especificação de desenho das pranchas do escritório em `docs/desenho/PILARES-REFERENCIA.md`
+  (feita em 12/11/2026); bibliografia de oráculos proposta na proposta 1.7 (aguarda aprovação, D-235); critérios de
+  pilares do TQS V22 (prints das telas, a pedir quando o U.10 chegar)
+- [x] U.2 Núcleo da seção em `estructo/concreto/secao/`: polígonos com furos, barras, concreto C20–C90 (8.2.10.1, com
+  ηc da 2023) nos diagramas de ELU e de 2ª ordem (D-223), aço bilinear; integração analítica por Green com tangente e
+  fibras de conferência; 27 testes com oráculos fechados (bloco 17/21 e 99/238, quad do scipy para n fracionário)
 - [ ] U.3 Equilíbrio e ELU da seção: plano de deformação para (N, Mx, My), domínios, superfície de interação, curvas
   Mx-My e N-M, aproveitamento (D-224); oráculos fechados; Kimura e FundaCalc só como comparação
 - [ ] U.4 N-M-1/r em qualquer direção, EIsec e κ pela 15.3.1; oráculo fechado (trecho elástico e pontos de domínio à mão)

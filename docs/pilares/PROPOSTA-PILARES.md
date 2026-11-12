@@ -112,6 +112,22 @@ Tudo isso é material de terceiros: fica fora do repositório.
 5. **Comparação informativa, sem poder de reprovar**: apostila de Kimura, aulas, TQS (este tem protocolo próprio, seção
    19 do PLANEJAMENTO) e consistência entre os métodos do próprio Estructo.
 
+### 1.7 Bibliografia proposta para oráculo (D-235, aguarda aprovação)
+
+Só entra em teste como oráculo depois do aceite do Eng. Rodrigo; cada caso com edição e página no próprio teste.
+
+| Fonte | Para quê |
+|---|---|
+| Timoshenko e Gere, *Theory of Elastic Stability*, 2ª ed. | Euler, viga-coluna elástica, amplificação de momentos (P4 elástico) |
+| Fusco, P. B., *Estruturas de Concreto: Solicitações Normais*, LTC | Domínios, flexão composta e oblíqua, 2ª ordem (U.3 a U.6) |
+| Fusco, P. B., *Técnica de Armar as Estruturas de Concreto*, Pini | Detalhamento de pilares (U.13) |
+| Carvalho e Pinheiro, *Cálculo e Detalhamento de Estruturas Usuais de Concreto Armado*, vol. 2, Pini | Pilar-padrão, exemplos com a NBR 6118 (U.6) |
+| IBRACON, *Comentários Técnicos e Exemplos de Aplicação da NB-1* | Exemplos dos autores da norma (U.5, U.6, U.11) |
+| Ábacos de flexão composta oblíqua (Venturini; Pinheiro, EESC-USP; Montoya) | Superfície e curvas (U.3) |
+| França, R. L. S., tese de doutorado (EPUSP, 1991) e dissertação (1984) | N-M-1/r, flexão oblíqua, 2ª ordem (U.4, U.7) |
+| MacGregor e Wight, *Reinforced Concrete: Mechanics and Design* | Esbeltez, pilares-parede (U.7, U.11) |
+| Ensaios publicados de pilares esbeltos (Kim e Yang, 1995; Claeson e Gylltoft, 1998; outros a listar com os dados) | Carga de ruptura medida contra o método geral (U.7) |
+
 ---
 
 ## 2. Arquitetura em camadas

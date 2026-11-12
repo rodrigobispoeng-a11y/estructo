@@ -17,6 +17,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Testes: `tests/test_escada_k9b4.py` (casos A, B e C à mão no cabeçalho). Captura `docs/capturas/K9b4-escada-camadas.png`.
 - Pendências: limites de conforto do degrau aguardam o Eng. Rodrigo (D-116); a captura do 3D de perto fica para a K.9b5.
 
+## 12/11/2026 — S.3a: carga concentrada na barra
+
+- Contrato (esquema 3): `CargaConcentrada` (caso, barra, posição a partir do início do trecho deformável, força e
+  momento globais) e `AnalysisSnapshot.cargas_concentradas`. Núcleo: `Elemento.pontuais`, forças nodais equivalentes
+  por N(a)ᵀ (lineares no axial e na torção, Hermite na flexão), exatas no elemento de Euler-Bernoulli. Adaptador:
+  leva as do caso; carga fora do trecho, em barra inexistente ou em elo bloqueia (S2-CARGA).
+- Testes (`test_solver_concentrada.py`, 7, e 1 no `test_solver_snapshot.py`): biapoiada com força vertical e
+  horizontal (Pb/L, θ = Pab(L + b)/6EIL), momento concentrado (±M0/L, θ = M0(L² − 3b²)/6EIL), balanço com momento,
+  axial e torção, biengastada (Pab²/L²), barra inclinada com offsets igual à barra dividida no ponto, balanço com
+  carga concentrada pelo contrato (Pa²(3L − a)/6EI).
+- Próximo: S.3b, transferência das reações das lajes na grelha às vigas do pórtico (ANA-02).
 ## 12/11/2026 — K.9a3b: C-03 (laje sem apoio) separado por nível auxiliar
 
 - `consistencia_planta.lajes_sem_apoio`: a laje só se apoia em viga do mesmo nível auxiliar e em pilar que passa pela
@@ -44,6 +55,28 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   Excentricidade de 15 % lida como 15 % da dimensão perpendicular à força (4 m); o roteiro não diz a base. No CT-03
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
+
+## 12/11/2026 — U.1 (parcial) e U.2 núcleo da seção de concreto
+- U.1: `docs/desenho/PILARES-REFERENCIA.md` com a especificação das pranchas de pilares do escritório (D-231), sem
+  copiar arquivos nem dados de obra; bibliografia de oráculos proposta na proposta 1.7, aguarda aprovação (D-235).
+  U.1 fica aberto até essa aprovação e os prints dos critérios de pilares do TQS.
+- U.2: pacote `estructo/concreto/secao/` (sem Qt): `materiais.py` (εc2, εcu, n e ηc da 8.2.10.1 da 2023, perfil 2014
+  sem ηc; diagrama de ELU 0,85·ηc·fcd e de 2ª ordem 1,10× pela hipótese da D-223; aço bilinear 8.3.6),
+  `geometria.py` (contornos anti-horários, furos horários, retângulo, círculo de mesma área, momentos de área por
+  Green, ponto dentro), `integracao.py` (plano ε = ε0 + φx·y + φy·x; Green com arestas cortadas em 0 e εc2 e
+  Gauss-Legendre de 8 ou 16 pontos; tangente 3×3; barras pontuais descontando o concreto; fibras de conferência).
+- Testes (`tests/test_secao_concreto.py`, 30): parâmetros C30/C70/C90 à mão, bloco parábola-retângulo 17/21 e 99/238
+  (exato a 1e-12), n fracionário contra `scipy.integrate.quad`, L e caixão contra fibras, convergência das fibras,
+  furo = diferença de seções, invariância por rotação, tangente contra diferença finita, círculo, só aço.
+- Convenção interna do núcleo escrita no `__init__` (compressão positiva; conversão na borda no U.9, D-234).
+- Revisão (revisor independente): APROVADO, sem erro de cálculo. Corrigido na mesma rodada: bitola da `Barra` em mm
+  com a conversão única `mm_para_m`/`m_para_mm` em `estructo/unidades.py` (ADR-0001) e teste dimensional; teste da
+  tangente com zona plastificada e barra escoada; tolerância contra fibras apertada (1e-5); convergência monotônica
+  das fibras; erro real da tangente com n fracionário declarado no docstring; leitura conservadora da D-223
+  (pico 1,10·0,85·ηc·fcd) escrita no código e na D-223. Suíte: 30 testes do item; suíte completa 2743 passou.
+- Pendências: tangente com n fracionário poderia usar Gauss-Jacobi (só velocidade do Newton); diagrama retangular
+  simplificado (λ, αc) da proposta 3.1 para comparação fica para o U.3.
+
 ## 12/11/2026 — U.0 aceito
 VALIDADO por Eng. Rodrigo em 12/11/2026 (09h35, Cuiabá): "aceito o ADR". ADR-0011 aprovado; U.0 marcado [x]. Próximo: U.1.
 

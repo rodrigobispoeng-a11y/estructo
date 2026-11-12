@@ -11,7 +11,7 @@ import json
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
-VERSAO_ESQUEMA = 2       # 2: casos e cargas nas barras (K.4b2), diafragma mestre–escravo (K.2d)
+VERSAO_ESQUEMA = 3       # 2: casos e cargas nas barras (K.4b2), diafragma (K.2d); 3: cargas concentradas (S.3a)
 GLS = ("UX", "UY", "UZ", "RX", "RY", "RZ")
 TODOS_GL = (True,) * 6
 CASAS = 9                 # arredondamento no JSON canônico e nos IDs (nm em m)
@@ -172,6 +172,19 @@ class CargaBarra:
 
 
 @dataclass(frozen=True)
+class CargaConcentrada:
+    """Força e momento concentrados na barra, vetores globais (kN, kN·m), à distância `posicao` (m) do início do trecho
+    deformável, medida ao longo dele (S.3a; a transferência da grelha ao pórtico, ANA-02, entra por aqui)."""
+    id: str
+    caso: str
+    barra_id: str
+    posicao: float
+    forca: tuple[float, float, float]
+    momento: tuple[float, float, float]
+    origem: tuple[OrigemAnalitica, ...]
+
+
+@dataclass(frozen=True)
 class Parametro:
     chave: str
     valor: Any
@@ -205,6 +218,7 @@ class AnalysisSnapshot:
     casos: tuple[CasoAnalise, ...] = ()
     cargas: tuple[CargaBarra, ...] = ()
     diafragmas: tuple[DiafragmaRigido, ...] = ()
+    cargas_concentradas: tuple[CargaConcentrada, ...] = ()
     hash: str = field(default="")
 
     @property

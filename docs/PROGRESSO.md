@@ -6,6 +6,25 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — S.1: ADR-0009 backend do solver (proposto)
+
+- `docs/decisoes/ADR-0009-solver.md`: elemento, montagem, liberações, offsets e molas em código próprio; scipy (BSD)
+  para a solução (Cholesky em banda com RCM, SuperLU como alternativa); PyNite (MIT) só como segundo cálculo nos
+  testes; OpenSeesPy (não comercial sem contrato) e anaStruct (GPL) rejeitados. Licenças conferidas nas wheels.
+- Protótipo `tools/ensaio_solver/kernel.py` (numpy, fora do app) e `tests/test_ensaio_solver.py` (5, fórmulas
+  clássicas calculadas à mão: balanço, viga com a seção do contrato, balanço girado, biengastada, equilíbrio de pórtico
+  espacial). Medição de desempenho até 115 mil GL
+  no ADR (scipy instalado só no rascunho, não no projeto).
+- ROADMAP: Fase S (S.1 a S.3). DUVIDAS: D-181 (cortante no elemento).
+
+- Revisor, rodada 1: REPROVADO (o protótipo lia o v_ref como y local e trocava as inércias da viga do contrato; a D-92
+  pedia a regra única no ADR). Corrigido: ADR com a seção D (v_ref = referência do z local em todas as barras), protótipo
+  e testes nessa convenção, teste com a seção de `geometria.secoes`. Rodada 2: APROVADO.
+
+AGUARDA VALIDAÇÃO: aprovar o ADR-0009 (backend do solver: código próprio + scipy BSD; PyNite MIT só nos testes),
+decidir a D-92 (v_ref sempre como referência do z local; muda só o gerador do pilar) e responder a D-181 (o pórtico e
+a grelha do TQS consideram a deformação por cortante?).
+
 ## 12/11/2026 — K.2e5a: pilar poligonal com lado inclinado
 
 - `secoes.j_integracao_numerica`: J de polígono simples qualquer pela função de tensão de Prandtl, elementos

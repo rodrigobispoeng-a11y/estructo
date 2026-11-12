@@ -47,6 +47,7 @@ from estructo.modelo.elementos import plantas_do_pilar
 # S.2b2b-4: viga a menos de ~0,006° de X ou Y (|cos·sen| ≤ 1e-4; arredondamento do desenho, como no LDF do Mod-Padrão,
 # que o TQS grava a 0° ou 90°) usa a fórmula do G7; acima disso fica sem fórmula (D-183)
 INCLINACAO_TOLERADA = 1e-4
+LANCE_FUNDACAO = 1.0            # m, pilar fictício abaixo da planta em que o pilar nasce (S.3c-3, D-183)
 ANGULO_G7_MEDIDO = 5.0          # ° da V5 curva do Mod-Padrão (S.3c-2, D-183)
 
 GERADOR = "estructo.grelha 1 (K.3)"
@@ -165,6 +166,16 @@ class _Gerador:
             self.aviso("K3-MOLA-SECAO-VARIA", f"{pilar.nome}: seção diferente acima da planta; mola do pilar sem "
                        "fórmula conferida (D-183), o solver bloqueia", pilar.id)
             return None, None
+        if abaixo is None and getattr(pilar, "nasce_em", "") not in ("Viga", "Laje"):
+            # S.3c-3 (D-183, hipótese medida no .GRE da Fundação do Mod-Padrão, 12 pilares): na planta em que o pilar
+            # nasce (o primeiro lance começa nela, ou começa abaixo, no bloco ou na sapata, e a atravessa), o TQS usa um
+            # lance fictício de 1,0 m abaixo e ignora o de cima (Σ = 1/1,0; Z = E·A/1,0)
+            prs = solidos.solidos_do_pilar(self.ed, pilar)
+            primeiro = min(prs, key=lambda pr: pr.z0) if prs else None
+            if primeiro is not None and primeiro.z0 - pg.TOL <= self.z < primeiro.z1 - pg.TOL:
+                self.aviso("K3-G7-FUNDACAO", f"{pilar.nome}: nasce nesta planta; molas com o lance fictício de "
+                           f"{LANCE_FUNDACAO:g} m abaixo do .GRE do TQS (hipótese medida, D-183)", pilar.id)
+                return LANCE_FUNDACAO, None
         return abaixo, acima
 
     def mola_g7(self, pilar, poli, r, eixo, s) -> ct.MolaLigacao:

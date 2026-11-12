@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — S.3c-3: molas G7 na fundação
+
+- No .GRE da Fundação (pasta privada), os 12 pilares têm Z = E·A/1,0 e giros com Σ = 1/1,0: lance fictício de 1,0 m
+  abaixo, sem o de cima, embora o pilar suba 2,8 m e comece 0,45 m abaixo (no bloco). `grelha.lances` devolve esse lance
+  na planta em que o pilar nasce (primeiro lance começando nela ou atravessando-a), com aviso K3-G7-FUNDACAO.
+- Teste (`test_mola_g7_fundacao_s3c3.py`): pilar 20 × 40 nascendo na Fundação, molas à mão com L = 1,0.
+- Mod-Padrão: as quatro grelhas (Fundação, Tipo, Cobertura, Reserv) resolvem com os critérios padrão. Cobertura
+  comparada por pilar na pasta privada (totais a 1 % no PP e 6 % acima em permanente e acidental; o P2, onde o TQS liga
+  a laje ao centro do pilar por barras rígidas, fica abaixo). Fundação: as cargas ainda divergem (somatório do K.7c),
+  sem comparação por pilar.
+
 ## 12/11/2026 — S.3c-2: mola G7 de viga inclinada (V5 curva da Cobertura)
 
 - No .GRE da Cobertura (pasta privada), as molas das pontas da V5 a 5° e 175° do lado maior de um pilar 35 × 14 são as

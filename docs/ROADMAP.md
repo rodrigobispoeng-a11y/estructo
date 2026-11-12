@@ -384,8 +384,9 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] S.3c-1 Mola G11 ligado pela fórmula medida no Mod-Padrão (hipótese medida, D-186): Tipo e Reserv resolvem;
   reações do Reserv por pilar comparadas com o .Lst (pasta privada)
 - [x] S.3c-2 Mola G7 de viga inclinada em pilar retangular pela regra medida na V5 curva (D-183): Cobertura resolve
-- [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam a
-  Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
+- [x] S.3c-3 Molas G7 na planta em que o pilar nasce (lance fictício de 1,0 m do .GRE da Fundação, D-183): as quatro
+  grelhas do Mod-Padrão resolvem
+- [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
 - [ ] M.1 [validação] ADR do servidor MCP: SDK e licença, transporte local, níveis de permissão (Leitura, Proposta, Execução), mapeamento dos comandos de domínio e rastro na auditoria

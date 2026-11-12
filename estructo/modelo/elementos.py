@@ -274,6 +274,11 @@ class Escada:
     desnivel_inicio: float = 0.0       # m, do pé, positivo para baixo da cota da planta
     desnivel_fim: float = 0.0          # m, do topo, positivo para baixo da cota da planta
     cargas: list[CargaAplicada] = field(default_factory=list)       # kN/m² em projeção horizontal (além do PP)
+    # K.9b4 (D-116): espelho e piso são os do degrau acabado; camadas (m) sobre os degraus, no piso de partida e no de
+    # chegada. Os desníveis continuam estruturais; o primeiro e o último espelho de concreto saem das camadas.
+    camada_degraus: float = 0.0
+    camada_pe: float = 0.0
+    camada_topo: float = 0.0
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -1492,12 +1497,18 @@ def validar_escada(e: Escada, base: str) -> list:
     elif e.desnivel_inicio - e.desnivel_fim <= 1e-6:
         p.append(Problema(ERRO, f"{base}.desnivel_fim", f"{nome}: o topo tem de ficar acima do pé (desnível do pé "
                                                          "maior que o do topo)."))
+    elif not all(_finito(getattr(e, c, 0.0)) and getattr(e, c, 0.0) >= 0
+                 for c in ("camada_degraus", "camada_pe", "camada_topo")):
+        p.append(Problema(ERRO, f"{base}.camada_degraus", f"{nome}: as camadas devem ser números de 0 para cima."))
     elif _positivo(e.espelho):
         n = escadas.numero_de_espelhos(e)
-        subida = e.desnivel_inicio - e.desnivel_fim
+        subida = escadas.subida_acabada(e)
         if n < 1 or abs(n * e.espelho - subida) > escadas.TOL_DESNIVEL:
             p.append(Problema(ERRO, f"{base}.espelho", f"{nome}: espelhos de {e.espelho * 100:g} cm não fecham o desnível "
-                                                        f"de {subida:.3f} m ({subida / e.espelho:.2f} espelhos)."))
+                                                        f"acabado de {subida:.3f} m ({subida / e.espelho:.2f} espelhos)."))
+        elif n >= 2 and min(escadas.espelhos_de_concreto(e)) <= 1e-6:
+            p.append(Problema(ERRO, f"{base}.camada_degraus", f"{nome}: com essas camadas o primeiro ou o último espelho "
+                                                               "de concreto fica sem altura."))
         elif not p and _positivo(e.piso) and n > 1 and abs(escadas.comprimento(e) - (n - 1) * e.piso) > escadas.TOL_PISO:
             p.append(Problema(AVISO, f"{base}.pontos", f"{nome}: linha de subida de {escadas.comprimento(e):.3f} m, "
                                                         f"diferente de {n - 1} pisos de {e.piso * 100:g} cm "

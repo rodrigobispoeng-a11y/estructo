@@ -45,6 +45,7 @@ class Barra3D:
     papel: str = "longitudinal"          # longitudinal | estribo (exceções de contato, PLANEJAMENTO 12.2)
     envolvente: float | None = None      # mm; None = diametro_envolvente(bitola)
     marca: int | None = None
+    elemento: str | None = None          # viga, pilar ou laje a que a barra pertence (id do hospedeiro, se houver)
 
     def diametro(self, envolvente: bool = True) -> float:
         """mm: o envolvente (choque físico) ou o nominal (regras normativas)."""
@@ -185,10 +186,11 @@ def capsulas(b: Barra3D, erro_corda: float = ERRO_CORDA, envolvente: bool = True
     return saida
 
 
-def de_ferro(f, id: str, origem, eixo_u, eixo_v, papel: str | None = None, envolvente: float | None = None) -> Barra3D:
+def de_ferro(f, id: str, origem, eixo_u, eixo_v, papel: str | None = None, envolvente: float | None = None,
+             elemento: str | None = None) -> Barra3D:
     """O ferro do documento 2D posto no espaço: (u, v) → origem + u·eixo_u + v·eixo_v (eixos unitários)."""
     o, eu, ev = _ponto3(origem), _unit(_ponto3(eixo_u)), _unit(_ponto3(eixo_v))
     pts = tuple(tuple(o[k] + float(p[0]) * eu[k] + float(p[1]) * ev[k] for k in range(3)) for p in f.pontos)
     return Barra3D(id=id, pontos=pts, bitola=float(f.bitola), aco=f.aco, uso=f.uso, fechada=bool(f.fechada),
                    pino=f.pino, papel=papel or ("estribo" if f.uso == "estribo" else "longitudinal"),
-                   envolvente=envolvente, marca=f.marca)
+                   envolvente=envolvente, marca=f.marca, elemento=elemento)

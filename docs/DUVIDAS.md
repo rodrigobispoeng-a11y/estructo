@@ -12,6 +12,25 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-152 — Vibrador e prioridade de camadas no nó viga–pilar (hipótese adotada, 12/11/2026, P.4c)
+
+- Data: 12/11/2026. Item: P.4c. Código: `estructo/colisao/ocorrencias.py` (`VIBRADOR`, `concretagem`,
+  `nos_viga_pilar`).
+- Pergunta 1: qual diâmetro de agulha do vibrador o escritório adota no critério do C4? O PLANEJAMENTO 12.2 deixa
+  configurável, com a NBR 14931 como referência, e o 18.3.2.2 da NBR 6118 pede espaço para o vibrador quando ele
+  passa pela armadura.
+- Hipótese adotada: 45 mm, a agulha comum de obra, o lado que avisa mais. O C4 só olha a camada de cima das
+  vigas, porque o concreto entra por cima. Pilares e lajes ficam para depois.
+- Pergunta 2: no nó viga–pilar, qual viga passa por cima?
+- Proposta padrão, sempre mostrada com a alternativa e com a perda em d:
+  1. fica por cima a viga mais alta;
+  2. com alturas iguais, desce a que precisa descer menos;
+  3. com as duas iguais, fica por cima a de negativo mais grosso.
+  O TQS usa critério próprio do edifício. Quando houver os esforços (G04T), a regra pode passar a olhar o momento.
+- Estado: aberta.
+
+---
+
 ## D-151 — Agregado graúdo e alcance do hospedeiro na colisão (hipótese adotada, 12/11/2026, P.4b)
 
 - Data: 12/11/2026. Item: P.4b. Código: `estructo/colisao/ocorrencias.py` (`DMAX_PADRAO`) e `hospedeiro.py`.

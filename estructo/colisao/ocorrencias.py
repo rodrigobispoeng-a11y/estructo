@@ -206,9 +206,166 @@ def espacamentos(barras, contatos=(), dmax_mm: float = DMAX_PADRAO, erro_corda: 
 
 def verificar(barras, hospedeiros=(), contatos=(), dmax_mm: float = DMAX_PADRAO,
               erro_corda: float = b3.ERRO_CORDA) -> list[Ocorrencia]:
-    """Todas as classes prontas (C1, C2, C3, C5), graves primeiro."""
+    """Todas as classes (C1 a C5), graves primeiro. Os nós viga–pilar saem de `nos_viga_pilar`."""
     oc = interpenetracoes(barras, contatos, erro_corda) + espacamentos(barras, contatos, dmax_mm, erro_corda)
     if hospedeiros:
         oc += fora_do_concreto(barras, hospedeiros, erro_corda) + cobrimentos(barras, hospedeiros, erro_corda)
+        oc += concretagem(barras, hospedeiros)
     ordem = {"grave": 0, "media": 1, "leve": 2}
     return sorted(oc, key=lambda o: (ordem[o.severidade], o.classe, o.ids))
+
+
+# --- P.4c: C4 concretagem e nó viga–pilar ---------------------------------------------------------------------------
+VIBRADOR = 0.045               # m, diâmetro da agulha do vibrador (D-152, critério configurável; NBR 14931 de referência)
+VERTICAL = (0.0, 0.0, 1.0)
+
+
+def _maior_reto(b: b3.Barra3D):
+    retos = [t for t in b3.curva(b) if isinstance(t, b3.Reto)]
+    return max(retos, key=lambda t: t.comprimento) if retos else None
+
+
+def _eixos_secao(h: hp.Prisma):
+    """(índice do eixo horizontal, índice do eixo vertical) da seção (u = 0, v = 1) de um hospedeiro horizontal."""
+    u, v, _ = h.base
+    return (0, 1) if abs(hp._dot(v, VERTICAL)) >= abs(hp._dot(u, VERTICAL)) else (1, 0)
+
+
+def _horizontal(h: hp.Prisma) -> bool:
+    return abs(hp._dot(h.base[2], VERTICAL)) < 0.1
+
+
+def concretagem(barras, hospedeiros, vibrador: float = VIBRADOR) -> list[Ocorrencia]:
+    """C4 (média): na camada de cima das longitudinais de um hospedeiro horizontal (viga), nenhum vão livre entre
+    barras vizinhas, pelo diâmetro envolvente, deixa passar a agulha do vibrador. Só a camada de cima: o concreto e o
+    vibrador entram por cima (PLANEJAMENTO 12.2, C4). Pilares e lajes ficam para depois (D-152)."""
+    saida = []
+    for h in hospedeiros:
+        if not _horizontal(h):
+            continue
+        ih, iv = _eixos_secao(h)
+        w = h.base[2]
+        pontos = []
+        for b in barras:
+            r = _maior_reto(b)
+            if b.papel != "longitudinal" or r is None:
+                continue
+            d = hp._unit(hp._sub(r.fim, r.inicio))
+            meio = tuple((r.inicio[k] + r.fim[k]) / 2 for k in range(3))
+            if abs(hp._dot(d, w)) < math.cos(math.radians(1.0)) or not h.contem(meio):
+                continue
+            q = h.local(meio)
+            pontos.append((q[ih], q[iv], b))
+        if len(pontos) < 2:
+            continue
+        sinal = 1.0 if hp._dot(h.base[iv], VERTICAL) > 0 else -1.0
+        topo = max(sinal * p[1] for p in pontos)
+        tol = max(p[2].bitola for p in pontos) / 1000.0 / 2.0
+        camada = sorted((p for p in pontos if sinal * p[1] >= topo - tol), key=lambda p: p[0])
+        if len(camada) < 2:
+            continue
+        vaos = [(q[0] - p[0]) - (p[2].diametro(True) + q[2].diametro(True)) / 2000.0
+                for p, q in zip(camada, camada[1:])]
+        maior = max(vaos)
+        if maior < vibrador - TOL:
+            ids = tuple(sorted(p[2].id for p in camada))
+            meio = h.global_((sum(p[0] for p in camada) / len(camada) if ih == 0 else camada[0][1],
+                              camada[0][1] if ih == 0 else sum(p[0] for p in camada) / len(camada),
+                              h.comprimento / 2))
+            saida.append(Ocorrencia(
+                "C4", "media", (h.id,) + ids, meio, maior, vibrador,
+                f"{h.id}: a camada de cima ({len(camada)} barras) não deixa vão para o vibrador: maior vão livre "
+                f"{maior * 1000:.1f} mm < {vibrador * 1000:.0f} mm."))
+    return saida
+
+
+@dataclass(frozen=True)
+class NoVigaPilar:
+    """Negativos de duas vigas cruzando sobre um pilar (PLANEJAMENTO 12.3) e a proposta de prioridade de camadas."""
+    pilar: str
+    elementos: tuple                  # as duas vigas
+    cruzamentos: tuple                # ((id da barra de uma, id da barra da outra), ...)
+    ponto: tuple
+    descida: dict                     # viga → quanto desce (m) se passar por baixo; é a perda em d dos negativos
+    por_cima: str
+    por_baixo: str
+    mensagem: str
+
+
+def _br(v: float, casas: int = 1) -> str:
+    return f"{v:.{casas}f}".replace(".", ",")
+
+
+def _altura(h) -> float:
+    if h is None:
+        return 0.0
+    _, iv = _eixos_secao(h)
+    vals = [p[iv] for p in h.contorno]
+    return max(vals) - min(vals)
+
+
+def nos_viga_pilar(barras, hospedeiros) -> list[NoVigaPilar]:
+    """Nós com negativos de duas vigas que se cruzam em planta dentro de um pilar e se interpenetram (C1 pelo
+    envolvente). Para cada viga: quanto ela desce se passar por baixo (o bastante para todos os cruzamentos do nó).
+    Proposta (D-152, hipótese): fica por cima a viga mais alta; com alturas iguais, desce a que perde menos d; com
+    descidas iguais, fica por cima a de negativo mais grosso. O efeito em d volta ao dimensionamento como
+    "necessita verificação", nunca é absorvido em silêncio (12.3)."""
+    hosp = {h.id: h for h in hospedeiros}
+    pilares = [h for h in hospedeiros if abs(hp._dot(h.base[2], VERTICAL)) > 0.9]
+    retos = []
+    for b in barras:
+        r = _maior_reto(b)
+        if b.elemento is None or b.papel != "longitudinal" or r is None:
+            continue
+        d = hp._unit(hp._sub(r.fim, r.inicio))
+        if abs(hp._dot(d, VERTICAL)) < 0.05:
+            retos.append((b, r, d))
+    grupos: dict = {}
+    for i, (a, ra, da) in enumerate(retos):
+        for b, rb, db in retos[i + 1:]:
+            if a.elemento == b.elemento or abs(hp._dot(da, db)) > 0.7:
+                continue
+            t = hp._cruza(ra.inicio[:2], ra.fim[:2], rb.inicio[:2], rb.fim[:2])
+            if t is None:
+                continue
+            x = tuple(ra.inicio[k] + t * (ra.fim[k] - ra.inicio[k]) for k in range(3))
+            # cota do eixo de b no cruzamento em planta
+            lb = math.hypot(rb.fim[0] - rb.inicio[0], rb.fim[1] - rb.inicio[1])
+            sb = math.hypot(x[0] - rb.inicio[0], x[1] - rb.inicio[1]) / lb
+            zb = rb.inicio[2] + sb * (rb.fim[2] - rb.inicio[2])
+            ponto = (x[0], x[1], (x[2] + zb) / 2)
+            pil = next((p for p in pilares if p.contem(ponto)), None)
+            if pil is None:
+                continue
+            lim = (a.diametro(True) + b.diametro(True)) / 2000.0
+            if a.elemento > b.elemento:
+                a, b, za, zb2 = b, a, zb, x[2]
+            else:
+                za, zb2 = x[2], zb
+            chave = (pil.id, a.elemento, b.elemento)
+            g = grupos.setdefault(chave, {"pares": [], "pontos": [], "desce": {a.elemento: 0.0, b.elemento: 0.0},
+                                          "colide": False, "bit": {a.elemento: 0.0, b.elemento: 0.0}})
+            g["pares"].append((a.id, b.id))
+            g["pontos"].append(ponto)
+            g["desce"][a.elemento] = max(g["desce"][a.elemento], lim - (zb2 - za))
+            g["desce"][b.elemento] = max(g["desce"][b.elemento], lim - (za - zb2))
+            g["bit"][a.elemento] = max(g["bit"][a.elemento], a.bitola)
+            g["bit"][b.elemento] = max(g["bit"][b.elemento], b.bitola)
+            g["colide"] = g["colide"] or abs(za - zb2) < lim - TOL
+    saida = []
+    for (pil, ea, eb), g in sorted(grupos.items()):
+        if not g["colide"]:
+            continue
+        desce = {e: max(0.0, v) for e, v in g["desce"].items()}
+
+        def chave(e):          # menor chave = fica por cima
+            return (-round(_altura(hosp.get(e)), 9), -round(desce[e], 12), -g["bit"][e], e)
+        cima, baixo = sorted((ea, eb), key=chave)
+        n = len(g["pontos"])
+        ponto = tuple(sum(p[k] for p in g["pontos"]) / n for k in range(3))
+        saida.append(NoVigaPilar(
+            pil, (ea, eb), tuple(g["pares"]), ponto, desce, cima, baixo,
+            f"Nó {pil}: negativos de {ea} e {eb} se cruzam. Proposta: {cima} por cima; {baixo} desce "
+            f"{_br(desce[baixo] * 1000)} mm e perde o mesmo na altura útil d dos negativos (necessita verificação). "
+            f"Alternativa: {baixo} por cima e {cima} desce {_br(desce[cima] * 1000)} mm."))
+    return saida

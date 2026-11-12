@@ -479,7 +479,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.4b Hospedeiro (prisma de contorno qualquer; faces externas com os furos dos vizinhos) e classes C2
     espaçamento (NBR 6118 18.3.2.2 e 18.4.2.2), C3 cobrimento (nominal grave, envolvente alerta) e C5 fora do
     concreto (D-151)
-  - [ ] P.4c C4 concretagem e nó viga–pilar com prioridade de camadas e efeito em d
+  - [x] P.4c C4 concretagem (vão para o vibrador na camada de cima das vigas) e nó viga–pilar (negativos cruzando
+    sobre o pilar, descida de cada viga e perda em d, prioridade proposta) (D-152)
   - [ ] P.4d Menu de avisos de colisão com proposta de resolução por situação, aplicada como comando com desfazer
   - [ ] P.4e Barras na vista 3D VTK com seleção ligada ao 2D e "ir para colisão"
   - [ ] P.4f Engarrafamento proposto nas emendas e na mudança de seção de pilares e nas emendas e nós de vigas

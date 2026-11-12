@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.4c C4 concretagem e nó viga–pilar
+
+- `ocorrencias.concretagem`: C4 (média) quando a camada de cima das longitudinais de uma viga não deixa nenhum vão
+  livre, pelo envolvente, para a agulha do vibrador (45 mm, D-152).
+- `ocorrencias.nos_viga_pilar`: reconhece negativos de duas vigas que se cruzam em planta dentro de um pilar e se
+  interpenetram. Para cada viga, calcula quanto ela desce se passar por baixo (vale para todos os cruzamentos do nó) e
+  quanto isso tira da altura útil d. Propõe a prioridade (D-152) e mostra a alternativa.
+- `Barra3D.elemento`: diz a que viga ou pilar a barra pertence.
+- `tests/test_colisao_no_concretagem.py` (7 testes, oráculos à mão): 36,6 mm < 45 mm; descida de 12,9375 mm; desnível
+  parcial de 7,9375 e 17,9375 mm; viga mais alta por cima.
+- Lista: o custo do C3 cresce com o número de faces, e um pavimento inteiro vai pedir BVH nas faces (revisão do P.4b).
+
 ## 12/11/2026 — P.4b Hospedeiro e classes C2, C3 e C5
 
 - `estructo/colisao/hospedeiro.py`: o hospedeiro é um prisma de contorno qualquer, com coordenadas locais.

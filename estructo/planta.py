@@ -911,17 +911,24 @@ def referencias_de_snap(figuras: Iterable[Figura]) -> snaps.Referencias:
     pontos: list[Ponto] = []
     segmentos: list[tuple[Ponto, Ponto]] = []
     eixos: list[tuple[Ponto, Ponto]] = []
+    poligonos: list[tuple[Ponto, ...]] = []
+    insercoes: list[Ponto] = []
     for f in figuras:
         if f.camada != "ativo":
             continue
         for anel in f.contornos + f.furos + ((f.contorno_abaixo,) if f.contorno_abaixo else ()):
             pontos += anel
             segmentos += list(zip(anel, anel[1:] + anel[:1]))
+        if f.tipo != "Viga":        # J.19: Centro geométrico (o da viga cai fora dela e tiraria a ponta do eixo)
+            poligonos += [anel for anel in f.contornos if len(anel) >= 3]
+        if f.tipo == "Pilar":
+            insercoes += f.eixo                   # J.19: o ponto de inserção do pilar é a captura Inserção
+            continue
         pontos += f.eixo
         segmentos += list(zip(f.eixo, f.eixo[1:]))
         if f.tipo == "Viga":
             eixos += list(zip(f.eixo, f.eixo[1:]))
-    return snaps.referencias(pontos, segmentos, eixos)
+    return snaps.referencias(pontos, segmentos, eixos, poligonos=poligonos, insercoes=insercoes)
 
 
 def caixa(figuras: Sequence[Figura]) -> tuple[float, float, float, float] | None:

@@ -81,9 +81,9 @@ def test_ligar_desligar_referencias_e_capturas(janela):
     janela.definir_filtro_selecao(("Vigas",))
     janela.definir_projeto(_projeto())                        # projeto novo volta ao estado padrão
     assert janela.referencias_visiveis is True and janela.filtro_selecao == set(TIPOS_SELECIONAVEIS)
-    acao = janela.menu_capturas.actions()[3]                  # Perpend.
+    acao = janela.menu_capturas.actions()[9]                  # Perpendicular (J.19: os modos do AutoCAD)
     acao.setChecked(True)
-    assert janela.capturas["Perpend."].isChecked()
+    assert janela.capturas["Perpendicular"].isChecked()
 
 
 def test_consistencia_separa_impedimentos_de_observacoes():

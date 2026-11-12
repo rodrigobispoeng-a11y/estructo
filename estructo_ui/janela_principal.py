@@ -19,7 +19,7 @@ from datetime import date
 from pathlib import Path
 
 from PySide6.QtCore import QModelIndex, QSettings, QSize, Qt, QTimer
-from PySide6.QtGui import QActionGroup, QKeySequence, QPainter, QShortcut, QStandardItem, QStandardItemModel, QUndoStack
+from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QPainter, QShortcut, QStandardItem, QStandardItemModel, QUndoStack
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QHeaderView, QLabel, QSizePolicy, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
     QFileDialog, QInputDialog, QMessageBox,
@@ -65,11 +65,19 @@ from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, AssistenteNovoProjeto, atributos_do_projeto
 from estructo_ui.ribbon import ABAS, COMANDO_MODIFICAR, CONTEXTO_DO_COMANDO, ETAPAS, Ribbon, etapa
 
-# capturas da barra de estado (pedido de 11/11/2026): ícone e nome completo de cada modo
-ICONES_CAPTURA = {"Ponto": "snap_ponto", "Extrem.": "snap_extremo", "Interseção": "snap_intersecao",
-                  "Perpend.": "snap_perpendicular", "Ortog.": "ortogonal", "No eixo": "snap_eixo"}
-NOMES_CAPTURA = {"Ponto": "Ponto", "Extrem.": "Extremidade", "Interseção": "Interseção", "Perpend.": "Perpendicular",
-                 "Ortog.": "Ortogonal (F8)", "No eixo": "No eixo"}
+# capturas (pedido de 11/11/2026; J.19, pedido de 19h22: os modos do AutoCAD): ícone de cada modo, os que têm botão na
+# barra de estado (os demais ficam na lista e na caixa de configuração) e os ligados de fábrica
+ICONES_CAPTURA = {"Extremidade": "snap_extremo", "Ponto médio": "snap_medio", "Centro": "snap_centro",
+                  "Centro geométrico": "snap_centro_geometrico", "Nó": "snap_no", "Quadrante": "snap_quadrante",
+                  "Interseção": "snap_intersecao", "Extensão": "snap_extensao", "Inserção": "snap_insercao",
+                  "Perpendicular": "snap_perpendicular", "Tangente": "snap_tangente", "Mais próximo": "snap_proximo",
+                  "Interseção aparente": "snap_intersecao_aparente", "Paralelo": "snap_paralelo",
+                  "No eixo": "snap_eixo", "Ortogonal": "ortogonal"}
+NOMES_CAPTURA = {t: ("Ortogonal (F8)" if t == "Ortogonal" else t) for t in ICONES_CAPTURA}
+CAPTURAS_NA_BARRA = ("Extremidade", "Ponto médio", "Interseção", "Perpendicular", "Mais próximo", "No eixo",
+                     "Ortogonal")
+CAPTURAS_PADRAO = ("Extremidade", "Inserção", "Centro", "Centro geométrico", "Quadrante", "Nó", "Interseção",
+                   "No eixo")
 LINHAS_DICA = 3                     # altura da dica na barra de comando (pedido de 11/11/2026)
 # J.3g: formas temporárias da aba Desenho (comando da planta → nome na barra de estado)
 FORMAS_DESENHO = {"polilinha": ("Polilinha", "clique os vértices; clicar no primeiro fecha (Esc encerra)"),
@@ -643,14 +651,22 @@ class JanelaPrincipal(QMainWindow):
         self._atualizar_botao_ocorrencias()
         # pedido de 11/11/2026: botões pequenos com ícone (ícones próprios) no lugar das caixas de marcar; a lista
         # suspensa ao lado tem os mesmos modos com ícone e nome; a grade das plantas também ganhou botão
-        self.capturas: dict[str, QToolButton] = {}
-        for nome, marcado in (("Ponto", True), ("Extrem.", True), ("Interseção", True),
-                              ("Perpend.", False), ("Ortog.", False), ("No eixo", True)):
-            caixa = self._botao_de_estado(ICONES_CAPTURA[nome], f"{NOMES_CAPTURA[nome]} (captura)")
-            caixa.setObjectName(f"captura_{ICONES_CAPTURA[nome]}")
-            caixa.setChecked(marcado)
-            barra.addPermanentWidget(caixa)
-            self.capturas[nome] = caixa
+        # J.19: cada modo é uma ação marcável (o estado é um só para o botão, a lista e a caixa de configuração)
+        self.capturas: dict[str, QAction] = {}
+        self.botoes_captura: dict[str, QToolButton] = {}
+        ligadas = self._capturas_gravadas()
+        for nome in ICONES_CAPTURA:
+            acao = QAction(icone(ICONES_CAPTURA[nome]), NOMES_CAPTURA[nome], self)
+            acao.setCheckable(True)
+            acao.setChecked(nome in ligadas)
+            acao.setToolTip(f"{NOMES_CAPTURA[nome]} (captura)")
+            self.capturas[nome] = acao
+            if nome in CAPTURAS_NA_BARRA:
+                caixa = self._botao_de_estado(ICONES_CAPTURA[nome], f"{NOMES_CAPTURA[nome]} (captura)")
+                caixa.setDefaultAction(acao)
+                caixa.setObjectName(f"captura_{ICONES_CAPTURA[nome]}")
+                barra.addPermanentWidget(caixa)
+                self.botoes_captura[nome] = caixa
         self.botao_lista_capturas = QToolButton()
         self.botao_lista_capturas.setObjectName("listaCapturas")
         self.botao_lista_capturas.setArrowType(Qt.ArrowType.UpArrow)
@@ -665,17 +681,16 @@ class JanelaPrincipal(QMainWindow):
         barra.addPermanentWidget(self.botao_grade)
         barra.addPermanentWidget(self.botao_ocorrencias)   # no canto direito, como os avisos do Revit
         self._estado_de_editor = [self.barra_comando, self.coordenadas, rotulo_capturas, self.botao_lista_capturas,
-                                  self.botao_grade, *self.capturas.values()]
+                                  self.botao_grade, *self.botoes_captura.values()]
         self._montar_filtro_selecao()
         self.menu_capturas = QMenu("Modos de captura", self)
         self.menu_capturas.setObjectName("menuCapturas")
-        for nome, caixa in self.capturas.items():   # o menu e as caixas da barra de estado são o mesmo estado
-            acao = self.menu_capturas.addAction(icone(ICONES_CAPTURA[nome]), NOMES_CAPTURA[nome])
-            acao.setCheckable(True)
-            acao.setChecked(caixa.isChecked())
-            acao.toggled.connect(caixa.setChecked)
-            caixa.toggled.connect(acao.setChecked)
-            caixa.toggled.connect(lambda _c: self._snaps_nas_plantas())
+        for nome, acao in self.capturas.items():    # o menu e os botões da barra de estado são as mesmas ações
+            self.menu_capturas.addAction(acao)
+            acao.toggled.connect(lambda _c: self._capturas_mudaram())
+        self.menu_capturas.addSeparator()
+        self.menu_capturas.addAction("Configurar capturas…", self.configurar_capturas).setObjectName(
+            "configurarCapturas")
         self.botao_lista_capturas.setMenu(self.menu_capturas)
 
     @staticmethod
@@ -1042,15 +1057,67 @@ class JanelaPrincipal(QMainWindow):
             planta.selecionar(self._selecao_3d)
         self.tabelas.selecionar(self._selecao_3d)
 
-    # Capturas da barra de estado → snaps da planta (J.1); "Ponto" e "Extrem." ligam o mesmo snap de ponto
-    _CAPTURA_SNAP = {"Ponto": "Ponto", "Extrem.": "Ponto", "Interseção": "Interseção", "Perpend.": "Perpendicular",
-                     "Ortog.": "Ortogonal", "No eixo": "No eixo"}
-
+    # Capturas da barra de estado → snaps da planta (J.1; J.19: o nome da captura é o tipo do snap)
     def _snaps_das_capturas(self) -> set[str]:
-        return {self._CAPTURA_SNAP[n] for n, c in self.capturas.items() if c.isChecked()}
+        return {n for n, c in self.capturas.items() if c.isChecked()}
+
+    def _capturas_gravadas(self) -> set[str]:
+        """J.19: os modos ligados da última sessão (gravados no programa); de fábrica, CAPTURAS_PADRAO."""
+        from estructo.geometria.snaps import normalizar_ativos
+        try:
+            valor = self.configuracoes.value("capturas/ligadas", None)
+        except Exception:                                # noqa: BLE001 — sem configurações: o padrão
+            valor = None
+        if valor is None:
+            return set(CAPTURAS_PADRAO)
+        lista = [valor] if isinstance(valor, str) else list(valor)
+        return {t for t in normalizar_ativos(x for x in lista if x) if t in ICONES_CAPTURA}
+
+    def raio_de_captura(self) -> int:
+        try:
+            return max(3, min(30, int(self.configuracoes.value("capturas/raio_px", 10))))
+        except (TypeError, ValueError):
+            return 10
+
+    def _capturas_mudaram(self) -> None:
+        if getattr(self, "_aplicando_capturas", False):
+            return
+        try:
+            self.configuracoes.setValue("capturas/ligadas", sorted(self._snaps_das_capturas()) or [""])
+        except Exception:                                # noqa: BLE001
+            pass
+        self._snaps_nas_plantas()
+
+    def definir_capturas(self, ligadas, raio_px: int | None = None) -> None:
+        """Liga só os modos dados (a caixa de configuração, Ligar todos e Limpar) e, se vier, o raio em pixels."""
+        self._aplicando_capturas = True
+        try:
+            for nome, acao in self.capturas.items():
+                acao.setChecked(nome in ligadas)
+        finally:
+            self._aplicando_capturas = False
+        if raio_px is not None:
+            try:
+                self.configuracoes.setValue("capturas/raio_px", int(raio_px))
+            except Exception:                            # noqa: BLE001 — sem configurações: só nesta sessão
+                pass
+        self._capturas_mudaram()
+
+    def abrir_janela_capturas(self, janela) -> bool:
+        """Gancho dos testes: mostra a caixa de configuração e diz se foi confirmada."""
+        return bool(janela.exec())
+
+    def configurar_capturas(self) -> None:
+        """J.19: caixa de configuração dos modos de captura (como a do AutoCAD): os modos com ícone, Ligar todos,
+        Limpar e o raio de captura."""
+        from estructo_ui.janelas.capturas import JanelaCapturas
+        janela = JanelaCapturas(ICONES_CAPTURA, self._snaps_das_capturas(), self.raio_de_captura(), self)
+        if self.abrir_janela_capturas(janela):
+            self.definir_capturas(janela.ligadas(), janela.raio_px())
 
     def _snaps_nas_plantas(self) -> None:
         for planta in self._plantas():
+            planta.raio_snap_px = self.raio_de_captura()
             planta.definir_snaps(self._snaps_das_capturas())
 
     def _ligar_planta(self, planta) -> None:
@@ -1061,9 +1128,10 @@ class JanelaPrincipal(QMainWindow):
         if getattr(self, "estado_plotagem", "modelador") != "modelador":   # planta nova segue o Ctrl+P / Ctrl+Shift+V
             planta.definir_estado_plotagem(self.estado_plotagem)
         QTimer.singleShot(0, self._atualizar_marcadores)   # J.6: o 3D do mesmo arranjo nasce logo depois da planta
+        planta.raio_snap_px = self.raio_de_captura()
         planta.definir_snaps(self._snaps_das_capturas())
         planta.cursorMudou.connect(lambda texto: self.coordenadas.setText(texto or "X = —   Y = —   Z = —"))
-        planta.snapsMudaram.connect(lambda ligados: self.capturas["Ortog."].setChecked("Ortogonal" in ligados))
+        planta.snapsMudaram.connect(lambda ligados: self.capturas["Ortogonal"].setChecked("Ortogonal" in ligados))
         planta.rotuloMovido.connect(lambda ident, desl, p=planta: self._mover_titulo(p, ident, desl))
         planta.apagarPedido.connect(self.apagar_selecao)
         planta.menuPedido.connect(lambda gpos, ident, canto, p=planta: self.menu_da_planta(p, ident, canto).popup(gpos))

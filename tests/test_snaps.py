@@ -72,7 +72,7 @@ REFS = sn.Referencias(pontos=((0, 0), (4, 0), (4, 4), (0, 4)),
 def test_resolver_prioridades():
     # perto do vértice (4; 0): o ponto vence
     s = sn.resolver((3.9, 0.05), REFS, 0.2)
-    assert s.tipo == "Ponto" and s.ponto == pytest.approx((4.0, 0.0))
+    assert s.tipo == "Extremidade" and s.ponto == pytest.approx((4.0, 0.0))     # J.19: o antigo "Ponto"
     # perto do cruzamento das diagonais: interseção (2; 2)
     s = sn.resolver((2.1, 1.95), REFS, 0.2)
     assert s.tipo == "Interseção" and s.ponto == pytest.approx((2.0, 2.0))
@@ -85,7 +85,7 @@ def test_resolver_prioridades():
     # sem base, longe de tudo: livre
     assert sn.resolver((3.0, 2.6), REFS, 0.1) is None
     # snaps desligados não pegam: o vértice (0; 4) é ponta de um só segmento, então sem o snap de ponto nada pega
-    assert sn.resolver((0.05, 3.9), REFS, 0.2).tipo == "Ponto"
+    assert sn.resolver((0.05, 3.9), REFS, 0.2).tipo == "Extremidade"
     assert sn.resolver((0.05, 3.9), REFS, 0.2, ativos={"Interseção"}) is None
     # (4; 0) é também o cruzamento da diagonal com a aresta de baixo: só com interseção ligada, a interseção pega
     assert sn.resolver((3.9, 0.05), REFS, 0.2, ativos={"Interseção"}).ponto == pytest.approx((4.0, 0.0))

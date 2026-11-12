@@ -82,7 +82,9 @@ LINHAS_EIXO_MM = {"Traço-ponto": [6.0, 1.5, 0.5, 1.5], "Tracejada": [4.0, 2.0],
 PADROES_BORDA = {"Tracejada": [8.0, 4.0], "Pontilhada": [1.0, 3.0], "Traço-ponto": [12.0, 3.0, 1.0, 3.0]}
 FOLGA_NOTA_MM = 1.5
 TEXTO_NOTA = "#1E2633"                         # texto da nota: escuro sobre o fundo claro, em vista clara ou escura
-SNAPS_PADRAO = ("Ponto", "Interseção", "No eixo")     # os mesmos marcados nas Capturas da barra de estado
+# os mesmos marcados nas Capturas da barra de estado (J.19: o antigo "Ponto" virou Extremidade, Inserção, Centro,
+# Quadrante e Nó)
+SNAPS_PADRAO = ("Extremidade", "Inserção", "Centro", "Centro geométrico", "Quadrante", "Nó", "Interseção", "No eixo")
 RAIO_CLIQUE_PX = 5
 RAIO_SNAP_PX = 10
 RAIO_IMA_PX = 14                               # px: captura magnética da viga no pilar (PLA-46)
@@ -186,9 +188,51 @@ def _marcador(tipo: str) -> QPainterPath:
     """Símbolo do snap em pixels (o item ignora a escala da vista)."""
     c = QPainterPath()
     r = 6
-    if tipo in ("Ponto", "Vértice do pilar"):
+    # J.19: os símbolos dos modos de captura do AutoCAD
+    if tipo in ("Ponto", "Extremidade", "Vértice do pilar"):
         c.addRect(QRectF(-r, -r, 2 * r, 2 * r))
-    elif tipo == "Meio da face":                       # triângulo, como o ponto médio dos CADs
+    elif tipo in ("Centro", "Tangente"):              # círculo; a tangente com o traço por cima
+        c.addEllipse(QPointF(0, 0), r, r)
+        if tipo == "Tangente":
+            c.moveTo(-r, -r)
+            c.lineTo(r, -r)
+    elif tipo == "Centro geométrico":                 # círculo com a cruz
+        c.addEllipse(QPointF(0, 0), r, r)
+        c.moveTo(-r, 0)
+        c.lineTo(r, 0)
+        c.moveTo(0, -r)
+        c.lineTo(0, r)
+    elif tipo == "Nó":                                # círculo com o X
+        c.addEllipse(QPointF(0, 0), r, r)
+        k = r * 0.7
+        c.moveTo(-k, -k)
+        c.lineTo(k, k)
+        c.moveTo(-k, k)
+        c.lineTo(k, -k)
+    elif tipo == "Quadrante":                         # losango
+        c.moveTo(0, -r)
+        c.lineTo(r, 0)
+        c.lineTo(0, r)
+        c.lineTo(-r, 0)
+        c.closeSubpath()
+    elif tipo == "Inserção":                          # dois quadrados encaixados
+        c.addRect(QRectF(-r, -r, r * 1.2, r * 1.2))
+        c.addRect(QRectF(-r * 0.2, -r * 0.2, r * 1.2, r * 1.2))
+    elif tipo == "Interseção aparente":               # quadrado com o X
+        c.addRect(QRectF(-r, -r, 2 * r, 2 * r))
+        c.moveTo(-r, -r)
+        c.lineTo(r, r)
+        c.moveTo(-r, r)
+        c.lineTo(r, -r)
+    elif tipo == "Extensão":                          # três pontinhos
+        for x in (-r, 0, r):
+            c.addEllipse(QPointF(x, 0), 1.2, 1.2)
+    elif tipo == "Paralelo":                          # //
+        c.moveTo(-r, r)
+        c.lineTo(0, -r)
+        c.moveTo(0, r)
+        c.lineTo(r, -r)
+    elif tipo in ("Meio da face", "Ponto médio"):     # triângulo, como o ponto médio dos CADs
         c.moveTo(0, -r)
         c.lineTo(r, r)
         c.lineTo(-r, r)
@@ -198,7 +242,7 @@ def _marcador(tipo: str) -> QPainterPath:
         c.lineTo(r, r)
         c.moveTo(-r, r)
         c.lineTo(r, -r)
-    elif tipo in ("No eixo", "Sobre a linha"):        # ampulheta, como o "mais próximo" dos CADs
+    elif tipo in ("No eixo", "Sobre a linha", "Mais próximo"):   # ampulheta, como o "mais próximo" dos CADs
         c.moveTo(-r, -r)
         c.lineTo(r, -r)
         c.lineTo(-r, r)
@@ -794,6 +838,7 @@ class VistaPlanta(QWidget):
         # J.3g (aba Desenho): pontos notáveis das formas temporárias (centro, quadrantes) para os snaps, os cliques da
         # forma em andamento e o número de lados do polígono
         self.pontos_temporarios: list[tuple[float, float]] = []
+        self.formas_temporarias = sn.Referencias()          # J.19: círculos, centros, quadrantes e polígonos das formas
         self.cliques_forma: list[tuple[float, float]] = []
         self.lados_poligono = 6
         self.previa_texto.setZValue(Z_MARCADOR)
@@ -2816,7 +2861,8 @@ class VistaPlanta(QWidget):
         return set(self.snaps_ligados)
 
     def definir_snaps(self, ligados) -> None:
-        self.snaps_ligados = {t for t in ligados if t in sn.TIPOS_SNAP}
+        self.snaps_ligados = {t for t in sn.normalizar_ativos(ligados) if t in sn.TIPOS_SNAP}
+        self.linhas_adquiridas = ()
         self._mostrar_ortogonal()
 
     def alternar_ortogonal(self) -> None:
@@ -2876,9 +2922,15 @@ class VistaPlanta(QWidget):
         refs, ativos = self._referencias_do_cursor(), self.snaps_ativos()
         if self.na_posicao_da_cota():                   # J.15g3: alinhar pela cota vizinha ou por qualquer linha
             refs, ativos = self._referencias_com_cotas(refs), ativos | {sn.SOBRE_A_LINHA}
-        snap = sn.resolver(cursor, refs, RAIO_SNAP_PX / self._escala, self.ponto_de_referencia(), ativos,
-                           self.angulo_ortogonal())
+        raio = self.raio_snap_px / self._escala
+        if {"Extensão", "Paralelo", "Interseção aparente"} & ativos:   # J.19: a linha tocada fica adquirida
+            self.linhas_adquiridas = sn.adquirir(cursor, refs, raio, self.linhas_adquiridas)
+        snap = sn.resolver(cursor, refs, raio, self.ponto_de_referencia(), ativos, self.angulo_ortogonal(),
+                           self.linhas_adquiridas)
         return (snap.ponto if snap else cursor), snap
+
+    linhas_adquiridas: tuple = ()
+    raio_snap_px: int = RAIO_SNAP_PX               # J.19: a caixa de configuração das capturas o muda
 
     _cache_andamento: tuple = (None, None)
     _cache_cotas: tuple = (None, None)
@@ -2906,7 +2958,7 @@ class VistaPlanta(QWidget):
                     g = self.geometria_da_cota(d.tipo, ct.pontos_da_cota(d, mapa)[0], d.orientacao)
                     if g is not None and g.linhas:
                         linhas.append(g.linhas[0])
-            self._cache_cotas = (chave, sn.referencias(refs.pontos, list(refs.segmentos) + linhas, refs.eixos))
+            self._cache_cotas = (chave, sn.somar(refs, sn.referencias(segmentos=linhas)))
         return self._cache_cotas[1]
 
     def pontos_em_andamento(self) -> list[tuple[float, float]]:
@@ -2928,7 +2980,7 @@ class VistaPlanta(QWidget):
                 or self._cache_andamento[0][1] != chave[1]:
             ref = self.referencias
             segs = [(andamento[i], andamento[i + 1]) for i in range(len(andamento) - 1)]
-            self._cache_andamento = (chave, sn.referencias(list(ref.pontos) + andamento, list(ref.segmentos) + segs, ref.eixos))
+            self._cache_andamento = (chave, sn.somar(ref, sn.referencias(andamento, segs)))
         return self._cache_andamento[1]
 
     def fechar_poligonal(self) -> bool:
@@ -4551,13 +4603,34 @@ class VistaPlanta(QWidget):
         base = pl.referencias_de_snap([f for f in self.figuras if self.visivel_no_modelo(f.tipo)])  # ocultos: sem snap
         eixos = self._segmentos_dos_eixos() if self.visivel_no_modelo("Eixo") else []           # J.3i: os eixos dão snap (pontas e cruzamentos)
         if eixos:
-            base = sn.referencias(list(base.pontos) + [p for seg in eixos for p in seg],
-                                  list(base.segmentos) + eixos, base.eixos)
+            base = sn.somar(base, sn.referencias([p for seg in eixos for p in seg], eixos))
+        base = sn.somar(base, self._referencias_dos_desenhos())
         if not self.linhas_temporarias and not self.pontos_temporarios and not self.curvas_temporarias:
             return base
-        pontos = list(base.pontos) + [p for seg in self.linhas_temporarias for p in seg] + list(self.pontos_temporarios)
-        return sn.referencias(pontos, list(base.segmentos) + list(self.linhas_temporarias)
-                              + list(self.curvas_temporarias), base.eixos)
+        pontos = [p for seg in self.linhas_temporarias for p in seg] + list(self.pontos_temporarios)
+        return sn.somar(sn.somar(base, sn.referencias(pontos, list(self.linhas_temporarias),
+                                                      curvas=list(self.curvas_temporarias))),
+                        self.formas_temporarias)
+
+    def _referencias_dos_desenhos(self):
+        """J.19: Nó nos pontos de definição das cotas e nas marcas de nível; Inserção no ponto dos textos, notas,
+        títulos e símbolos; as hachuras dão os lados e o centro geométrico."""
+        from estructo.desenho.cotas import TIPOS_COTA
+        nos, insercoes, segmentos, desenhados = [], [], [], []
+        for d in self._desenhos_do_pavimento() if self.edificio is not None else ():
+            pts = [tuple(q) for q in d.pontos or ()]
+            if not pts:
+                continue
+            if d.tipo in TIPOS_COTA:
+                nos += pts
+            elif d.tipo == "Hachura":
+                desenhados.append(pts)
+                segmentos += list(zip(pts, pts[1:] + pts[:1]))
+            elif d.tipo == "Nível":
+                nos.append(pts[0])
+            else:
+                insercoes.append(pts[0])
+        return sn.referencias(segmentos=segmentos, desenhados=desenhados, insercoes=insercoes, nos=nos)
 
     def _desenhar_linhas_temporarias(self) -> None:
         if not self.linhas_temporarias and not self.curvas_temporarias:
@@ -4581,13 +4654,21 @@ class VistaPlanta(QWidget):
 
     def adicionar_forma_temporaria(self, forma: fm.Forma) -> None:
         """J.3g: a forma vira linhas de construção (somem como a Linha) e os pontos notáveis entram nos snaps."""
+        # J.19: o círculo e o arco dão Centro, Quadrante, Tangente e Mais próximo; a elipse, o centro e os vértices
+        # (como quadrantes); retângulo e polígono, o centro geométrico
         if forma.tipo in ("Círculo", "Arco", "Elipse"):  # revisor m3: só os pontos notáveis (e as pontas do arco)
             self.curvas_temporarias.extend(forma.segmentos())
             if not forma.fechada:
                 self.pontos_temporarios.extend((forma.pontos[0], forma.pontos[-1]))
+            if forma.circulo is not None:          # o arco também dá o ponto médio (o meio dele)
+                extra = sn.referencias(circulos=[forma.circulo],
+                                       medios_extra=forma.notaveis[1:2] if forma.tipo == "Arco" else ())
+            else:
+                extra = sn.referencias(centros=forma.notaveis[:1], quadrantes=forma.notaveis[1:])
         else:
             self.linhas_temporarias.extend(forma.segmentos())
-        self.pontos_temporarios.extend(forma.notaveis)
+            extra = sn.referencias(desenhados=[forma.pontos] if forma.fechada else [])
+        self.formas_temporarias = sn.somar(self.formas_temporarias, extra)
         self.referencias = self._referencias_com_linhas()
         self.redesenhar_linhas()
 
@@ -4606,6 +4687,7 @@ class VistaPlanta(QWidget):
     def limpar_linhas_temporarias(self) -> None:
         if self.linhas_temporarias or self.pontos_temporarios or self.curvas_temporarias:
             self.linhas_temporarias, self.pontos_temporarios, self.curvas_temporarias = [], [], []
+            self.formas_temporarias = sn.Referencias()
             self.linha_escolhida = None
             self.largar_grip_pendente()
             for item in [i for i in self.cena.items() if i.data(1) == "linha_temporaria"]:

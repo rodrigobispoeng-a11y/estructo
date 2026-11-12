@@ -125,7 +125,7 @@ def test_referencias_de_snap_so_do_ativo(ed):
     assert ((0.0, 0.0), (14.0, 0.0)) in refs.segmentos     # eixo da V1
     assert len(refs.pontos) == len(set(refs.pontos))
     s = snaps.resolver((4.52, 0.03), refs, 0.05)
-    assert s.tipo == "Ponto" and s.ponto == pytest.approx((4.5, 0.0))
+    assert s.tipo == "Extremidade" and s.ponto == pytest.approx((4.5, 0.0))      # J.19: o antigo "Ponto"
     so_vizinhos = [f for f in figs if f.camada != "ativo"]
     assert pl.referencias_de_snap(so_vizinhos).pontos == ()
 

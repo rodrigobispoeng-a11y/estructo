@@ -1059,6 +1059,23 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   segundo ponto, o começo do traço sob o texto; a chamada sai da borda do círculo até ele, e o traço vai para o lado
   em que o texto foi. Largar o texto sobre o símbolo tira a chamada.
 
+## D-76 — Modos de captura no padrão do AutoCAD (hipóteses adotadas, 11/11/2026 19h22)
+
+- Aquisição: o AutoCAD adquire a linha quando o cursor para sobre ela; aqui a linha fica adquirida assim que o cursor a
+  toca (as quatro últimas), para Extensão, Paralelo e Interseção aparente.
+- Interseção aparente (no AutoCAD, para objetos em planos diferentes do 3D): na planta 2D, o cruzamento das retas
+  prolongadas de duas linhas que não se cruzam de verdade.
+- Nó: os pontos de definição das cotas e as marcas de nível. Inserção: o ponto do pilar e o ponto dos textos, notas,
+  títulos e símbolos. Centro geométrico: contornos de pilar, laje, abertura, hachura, retângulo e polígono (a viga não: o centroide
+  da viga dobrada cai fora dela, perto do eixo, e tiraria do eixo a ponta da viga lançada); com
+  o cursor perto do centroide em todos, e com o cursor sobre o contorno só nas formas desenhadas e hachuras (nos
+  elementos estruturais isso roubaria o lançamento perto das bordas). Centro e Centro geométrico pela curva ou pelo
+  contorno ficam depois da Tangente e do Mais próximo, e não acodem com o Ortogonal guiando.
+- Disputa: entre os de ponto vence o mais perto do cursor; no empate, a ordem Extremidade, Interseção, Ponto médio,
+  Centro, Quadrante, Nó, Inserção, Centro geométrico, Interseção aparente.
+- Ligados de fábrica: os que o antigo "Ponto" cobria (Extremidade, Inserção, Centro, Quadrante, Nó), Centro
+  geométrico (o centro do retângulo e do polígono, que antes vinha no "Ponto"), Interseção e No eixo. Raio de captura de 3 a 30 px (10 px de fábrica).
+
 ## D-75 — Fontes de CAD nos desenhos (hipótese adotada, 11/11/2026 20h19)
 
 - As fontes Romans, Simplex, Romans_IV25, Technic e TechnicBold são fontes de traço (SHX) do AutoCAD e do TQS; não

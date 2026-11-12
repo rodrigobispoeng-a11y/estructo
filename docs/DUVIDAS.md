@@ -5,12 +5,207 @@ pergunta, hipótese conservadora adotada (e onde ela está marcada no código), 
 respondida em <data>).
 
 Numeração por frente (12/11/2026): Análise D-90 a D-99 e, depois, D-180 a D-199; Volumetria D-100 a D-129; Fase J,
-desenho, editor e lajes D-130 a D-159; Fase M (controle por IA via MCP) D-160 a D-179. Por isso os números não são
+desenho, editor e lajes D-130 a D-159; Fase M (controle por IA via MCP) D-160 a D-179; Fase Q (blocos sobre estacas) D-200 a D-219; Fase U (pilares) D-220 a D-239. Por isso os números não são
 contínuos.
 
 Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso à V25 do TQS (P13).
 
 ---
+
+## D-234 — Formato do contrato de esforços e arranques com blocos e sapatas (aberta, 12/11/2026, U.9)
+
+- Data: 12/11/2026. Item: U.9 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
+- Proposta: N > 0 compressão no motor de pilares (como o TQS); N, Vx, Vy, Mx, My, T simultâneos por combinação nos eixos globais e nos principais, kN e kN·m, regra da mão direita; conversão da convenção do solver (ADR-0009) só na borda, com teste de sinal. Para a Fase Q: esforços na base do primeiro lance (ELU, característicos e frequentes) e arranque com barras, gancho, tração ou compressão na combinação crítica e As,calc/As,ef (9.4.2.5).
+- Estado: Combinar com a frente de blocos; o Eng. Rodrigo só confere a convenção de sinais.
+
+## D-233 — Biblioteca dos gráficos 2D (aberta, 12/11/2026, U.12)
+
+- Data: 12/11/2026. Item: U.12 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
+- Proposta: pyqtgraph (MIT) para as curvas interativas, com exportação SVG para o memorial; alternativa sem dependência nova: desenho próprio sobre o núcleo 2D da Fase P. QtCharts fora (GPL ou licença comercial do Qt).
+- Estado: Aberta. A 3D fica no VTK, já aprovado.
+
+## D-232 — Pilar-parede discretizado no pórtico (aberta, 12/11/2026, U.11d)
+
+- Data: 12/11/2026. Item: U.11d (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
+- Proposta: Com `pilar_parede = "Discretizado"`, o gerador troca a barra única por barras verticais por lâmina ligadas em cada nível (elos ou barras horizontais), e a geometria das lâminas é a mesma do dimensionamento (`LaminaPilar`). Até existir, decomposição linear dos esforços da barra única, marcada como aproximação.
+- Estado: Combinar com a frente Análise antes do U.11d.
+
+## D-231 — Referência de detalhamento: imagem Eberick e pranchas de pilares do escritório (aberta, 12/11/2026, U.1, U.13)
+
+- Data: 12/11/2026. Item: U.1, U.13 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
+- Proposta: A imagem Eberick citada no PLANEJAMENTO (`design/referencias/eberick-detalhamento-pilar-referencia-v01.png`) não está no repositório. Pedir de novo a imagem e, se houver, DXFs ou PDFs de pranchas de pilares do escritório (bitolas preferidas, emendas por pavimento, arranques, grampos).
+- Estado: Aberta.
+
+## D-230 — Tolerâncias de comparação entre métodos e com o TQS (aberta, 12/11/2026, U.8, U.16)
+
+- Data: 12/11/2026. Item: U.8, U.16 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
+- Proposta: Propor no U.8, antes do primeiro quadro: P3 contra P4 dentro do domínio do P3 e P1/P2 contra P3, em Md,tot e aproveitamento; TQS pelo protocolo da seção 19.
+- Estado: Aberta; aprovação antes de comparar.
+
+## D-229 — Fluência no pilar (15.8.4) (aberta, 12/11/2026, U.7)
+
+- Data: 12/11/2026. Item: U.7 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
+- Proposta: φ por critério do edifício (padrão a confirmar) e parcela quase permanente de N tirada da combinação quase permanente correspondente; sem ela, usa-se Nsg = Nd/γf (conservador) e o memorial marca a hipótese.
+- Estado: Aberta (hipótese conservadora).
+
+## D-228 — Seleção de arranjo e uniformização entre lances (aberta, 12/11/2026, U.10)
+
+- Data: 12/11/2026. Item: U.10 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
+- Proposta: Menor peso de aço que passa em todas as combinações, com bitolas da lista do escritório; uniformizar com os lances vizinhos quando a diferença de área for pequena (limite e número de bitolas a mais como critérios, como no TQS).
+- Estado: Aberta.
+
+## D-227 — "M1d,mín altera MB" e envoltória mínima com 2ª ordem (aberta, 12/11/2026, U.5)
+
+- Data: 12/11/2026. Item: U.5 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
+- Proposta: Pela 11.3.3.4.3, comparar o momento de 1ª ordem com o mínimo por direção e, na seção retangular, usar a envoltória elíptica; na leitura conservadora, quando o mínimo governa, αb = 1. O critério do TQS que altera MB fica como opção de paridade.
+- Estado: Aberta (hipótese conservadora).
+
+## D-226 — Seções de verificação do lance (aberta, 12/11/2026, U.9)
+
+- Data: 12/11/2026. Item: U.9 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
+- Proposta: Topo, base e a seção intermediária com αb M1d,A + M2 (15.8.3.3); com carga no lance ou momento externo, também a seção do máximo de 1ª ordem; cada uma com a combinação que governa.
+- Estado: Aberta.
+
+## D-225 — Método de projeto do pilar-parede (aberta, 12/11/2026, U.11c)
+
+- Data: 12/11/2026. Item: U.11c (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
+- Proposta: Faixas da 15.9.3 como padrão normativo; modelo com malha (método geral do conjunto) como opção de projeto por pilar, porque corrige as faixas independentes; os dois no quadro.
+- Estado: Aberta: decisão do Eng. Rodrigo.
+
+## D-224 — Definição do aproveitamento da seção (aberta, 12/11/2026, U.3)
+
+- Data: 12/11/2026. Item: U.3 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
+- Proposta: Raio no plano Mx-My com N constante (uso corrente); os raios a partir da origem e do ponto de 1ª ordem mostrados como informação.
+- Estado: Aberta.
+
+## D-223 — Diagrama tensão-deformação e γf3 na 2ª ordem (aberta, 12/11/2026, U.4, U.7)
+
+- Data: 12/11/2026. Item: U.4, U.7 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
+- Proposta: 15.3.1: 1,10 fcd no diagrama da 2ª ordem e esforços divididos por γf3 = 1,1 na análise, multiplicados no fim; ELU da seção com 0,85 fcd. Conferir com o TQS (critério "Ponderador aprox. de projeto").
+- Estado: Aberta.
+
+## D-222 — Flexão oblíqua no lance esbelto (aberta, 12/11/2026, U.6d)
+
+- Data: 12/11/2026. Item: U.6d (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
+- Proposta: Método de projeto: verificação da seção pela superfície exata; 2ª ordem por direção (15.8.3.3.5) nos métodos aproximados e vetorial no N-M-1/r e no método geral; a fórmula da 17.2.5 só como comparação.
+- Estado: Aberta.
+
+## D-221 — Alcance do método geral (aberta, 12/11/2026, U.7)
+
+- Data: 12/11/2026. Item: U.7 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
+- Proposta: Obrigatório para λ > 140; opcional por pilar ou por edifício abaixo disso; em todos os pilares só se o tempo medido no U.7 couber na meta (lance usual < 0,5 s).
+- Estado: Aberta: decisão do Eng. Rodrigo.
+
+## D-220 — Método de projeto padrão e ordem de entrega (aberta, 12/11/2026, U.0)
+
+- Data: 12/11/2026. Item: U.0 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
+- Proposta: λ ≤ 90 seção retangular: κ aproximado (iterativo); λ ≤ 90 outras seções e 90 < λ ≤ 140: N-M-1/r; λ > 140: método geral; os outros no quadro como comparação. Ordem: seção, lance isolado com esforços digitados, comparação, dimensionamento, pilar-parede, visualizador, detalhamento.
+- Estado: Aberta: decisão do Eng. Rodrigo (qual método o escritório usa hoje no TQS).
+## D-147 — Tabela de ferros no detalhe típico da biblioteca (hipótese adotada, 12/11/2026, P.3g2)
+
+- Data: 12/11/2026. Item: P.3g2. Código: `documento.para_detalhe`, `relacao_ferros.TabelaFerros`.
+- Pergunta: a tabela de ferros e o resumo de aço postos no documento vão junto quando o desenho é gravado como detalhe
+  típico da biblioteca? E quando o detalhe é inserido numa folha, cada detalhe traz a sua tabela ou a folha tem uma só?
+- Adotado: a tabela e o resumo são da folha, não do detalhe: `para_detalhe` grava primitivas, anotações e ferros e
+  deixa as tabelas de fora; a tabela que junta os ferros dos detalhes inseridos entra com a prancha (P.6, PLANEJAMENTO
+  13.6). A tabela conta os ferros de todos os níveis, também os escondidos (ela é da folha). Conferir com o costume
+  do escritório (pranchas da D-132).
+- Estado: aberta (hipótese adotada).
+
+## D-146 — Marca com ferros diferentes na tabela de ferros (hipótese adotada, 12/11/2026, P.3g1)
+
+- Data: 12/11/2026. Item: P.3g1. Código: `estructo/desenho/relacao_ferros.py`.
+- Pergunta: quando ferros diferentes (critério da D-144) levam a mesma marca, o que a tabela de ferros e o resumo de aço
+  mostram até o usuário renumerar? E como o TQS se comporta nesse caso?
+- Adotado (conservador): o resumo de aço soma ferro a ferro, cada um no seu aço e na sua bitola, então o peso é
+  sempre o do desenho; a linha da tabela é a do ferro de maior massa por barra, com a quantidade da marca toda; a
+  conferência avisa MARCA-DIVERGENTE com os objetos apontados. A chamada usa o espaçamento nominal da faixa (o que o
+  texto da faixa escreve) só quando todos os ferros da marca têm o mesmo; senão, aviso ESPACAMENTO-DIVERGENTE.
+- Estado: aberta (hipótese adotada).
+
+## D-211 — Rígido ou flexível em bloco com vários pilares ou geometria qualquer (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: a 22.7.1 manda usar o critério das sapatas (22.6.1, h ≥ (a − ap)/3), que supõe um pilar centrado. Com vários pilares, pilar excêntrico ou estacas em posição qualquer, o que é "a" e "ap"?
+- Proposta (hipótese conservadora até a resposta): classificar por estaca: a distância c do eixo da estaca à face do pilar mais próximo, com rígido se h ≥ 2c/3 em todas; e, por direção, a leitura literal (a − ap)/3. Vale a mais conservadora (a mesma regra que o MuroCalc adotou na D-199 dele). Bloco com uma estaca "flexível" é tratado como flexível.
+- Estado: aberta.
+
+## D-210 — Travamento dos blocos de 1 e 2 estacas (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: o momento que o estaqueamento não absorve (FundaCalc: aviso e momento para as vigas de travamento) é dimensionado aqui ou na frente de vigas?
+- Proposta (hipótese conservadora até a resposta): o bloco calcula e entrega o momento e a força por direção como carga das vigas de travamento ou de equilíbrio; a viga é dimensionada pela frente de vigas. Bloco sem travamento lançado no modelo é erro, não aviso.
+- Estado: aberta.
+
+## D-209 — DXFs de blocos do escritório (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: o Eng. Rodrigo vai fornecer DXFs de blocos para serem seguidos fielmente. Quais tipos (2, 3, 4, n estacas, vários pilares, divisa) e onde ficam?
+- Proposta (hipótese conservadora até a resposta): até chegarem, o Q.9 não começa; o padrão provisório é o do SapataCalc (`armacao.py`) e a prancha de exemplo do TQS. Sugestão de pasta: `Estructo_v0.1\REF-BLOCOS` (fora do repositório, como os DXFs do TQS).
+- Estado: aberta.
+
+## D-208 — Livros para os oráculos (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: quais destes o Eng. Rodrigo tem (edição e página para os testes): Alonso (Exercícios de fundações), Bastos (Blocos de fundação, UNESP), Campos (Fundações), Velloso & Lopes v. 2, Fusco (Técnica de armar), Schlaich et al. (1987), fib Bulletin 61, CEB Boletim 73?
+- Proposta (hipótese conservadora até a resposta): usar os que estiverem disponíveis; sem livro, cálculo manual passo a passo no próprio teste (CLAUDE.md), marcado como tal.
+- Estado: aberta.
+
+## D-207 — Rigidez das molas das estacas (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: no R2 a R5, de onde vem a rigidez axial e a transversal da estaca: EA/L, curva de Aoki & Lopes com o SPT do furo, ou a regra do TQS (diâmetro, comprimento e SPT dos critérios)?
+- Proposta (hipótese conservadora até a resposta): R2 com estacas iguais usa só rigidez relativa (o resultado não depende do valor); com estacas diferentes, EA/L com o comprimento real e ponta engastada, que dá a maior diferença de rigidez (mais desfavorável para a estaca mais rígida). Aoki & Lopes e a regra do TQS entram como critério depois do Q.1.
+- Estado: aberta.
+
+## D-206 — Peso próprio do bloco e do solo sobre ele (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: entram em todas as verificações? Com que coeficiente quando são favoráveis (tração na estaca, tombamento)?
+- Proposta (hipótese conservadora até a resposta): casos próprios de carga; desfavoráveis com γ do caso permanente; favoráveis com γ = 1,0 no ELU e sem o solo sobre o bloco na verificação de tração da estaca.
+- Estado: aberta.
+
+## D-205 — Combinações para a verificação geotécnica (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: a carga admissível da estaca (NBR 6122) é verificada com que combinações: a soma direta do FundaCalc (caso 1 + cada caso), as características da NBR 6122 ou as de serviço da NBR 8681?
+- Proposta (hipótese conservadora até a resposta): combinações características (ações permanentes + principal variável + demais com ψ0), que contêm a soma direta do FundaCalc como caso particular; o FundaCalc fica como conferência.
+- Estado: aberta.
+
+## D-204 — Repartição da carga do pilar em sub-regiões (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: o TQS reparte o pilar em quartos. Para pilar de qualquer forma, pilar parede ou com seção parcialmente tracionada, como repartir?
+- Proposta (hipótese conservadora até a resposta): tensão linear da seção (N, Mx, My) integrada em quartos pelos eixos principais; pilar com lado maior que 5 vezes o menor é discretizado em trechos de comprimento ≤ 2,5 vezes a espessura; a parte tracionada vira força de arranque levada a tirante superior e vertical.
+- Estado: aberta.
+
+## D-203 — Área da biela junto à estaca (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: a tensão na biela junto à estaca usa a área da estaca (Blévot) ou a área ampliada pela inclinação (Fusco e outros)?
+- Proposta (hipótese conservadora até a resposta): área da estaca (menor área, maior tensão); a ampliada aparece como comparação.
+- Estado: aberta.
+
+## D-202 — Posição dos nós e braço de alavanca (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: nó superior no topo do bloco (Blévot) ou abaixo dele, e braço z = d (Blévot) ou 0,85·d (Montoya; o MuroCalc usa 0,85·d)?
+- Proposta (hipótese conservadora até a resposta): nó superior no topo e o menor braço entre os dois (0,85·d), que dá o maior tirante; o outro valor no quadro de comparação.
+- Estado: aberta.
+
+## D-201 — Majoração da carga admissível com vento (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: o FundaCalc usa 1,15 sobre a admissível nas combinações com vento ("15 % da NBR 6122"). Em que item da NBR 6122:2022 isso está e em que condições vale?
+- Proposta (hipótese conservadora até a resposta): fator 1,0 (sem majoração) até o item ser conferido no texto da norma.
+- Estado: aberta.
+
+## D-200 — Faixa de ângulos das bielas (aberta, 12/11/2026, Q.0)
+
+- Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
+- Pergunta: a 22.3.1 aceita tangente da inclinação entre 0,57 e 2 (cerca de 29,7° a 63,4° da horizontal); Blévot ensaiou 45° a 55°; o TQS usa "ângulo máximo de inclinação da biela" de 34° por padrão. O 34° é medido da vertical (equivale a 56° da horizontal) ou da horizontal? Qual faixa o escritório usa?
+- Proposta (hipótese conservadora até a resposta): ligar o nó do pilar a uma estaca só quando a biela respeita a 22.3.1; aviso fora de 45° a 55° no método de Blévot; o 34° do TQS vira critério de paridade depois da resposta.
+- Estado: aberta.
 
 ## D-144 — Quando dois ferros são a mesma posição na renumeração (hipótese adotada, 12/11/2026, P.3f)
 
@@ -1786,6 +1981,18 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   Mod-Padrão não traz o desnível do PAX (o TQS o guarda nos dados do edifício); o pórtico do TQS tem nós na meia
   altura do Tipo, o que bate com o desnível igual ao dos lances que chegam ao patamar (K.9a3). Até nove níveis por
   planta no painel (número 1 a 9).
+- K.9a2 (hipóteses): no pórtico, o lance do pilar ganha nó na cota do nível só se uma viga daquele nível chega a ele
+  (mesma regra de estação no pilar das vigas da planta); os outros lances seguem com uma barra. Vigas de níveis
+  diferentes não se encontram (sem elo), e a mesa colaborante só vem das lajes do mesmo nível. O patamar e a viga do
+  nível ficam fora do diafragma da planta. A grelha é uma por nível (a do nível 0 deixa de fora os elementos dos
+  níveis auxiliares; a de cada nível tem só os dele, na cota do nível), cada uma com as suas cargas. A ligação entre a
+  grelha do nível e a da planta vem com a transferência ao pórtico (K.3d), como a das plantas entre si.
+- K.9a3 (hipóteses): o LDF não traz o desnível do PAX. Sem ele informado (`--pax`), a importação usa a altura dos
+  lances de escada da planta, lida dos três números depois de `LANCE` como piso, espelho e número de espelhos (no
+  Mod-Padrão, 8 × 17,5 cm = 1,40 m, igual aos nós do pórtico do TQS), quando a planta tem um só nível e lances
+  iguais; senão, a meia altura da planta de baixo. Sempre com aviso para conferir nos dados do edifício do TQS. Na
+  consistência da planta, vigas de níveis diferentes não se encontram (C-02, C-04, C-06), e a viga do nível se apoia
+  nos pilares cujo lance contém a cota do nível.
 
 ## D-111 — Carga linear na laje (hipóteses adotadas, 12/11/2026, K.4d)
 

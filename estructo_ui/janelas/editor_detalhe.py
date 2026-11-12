@@ -8,8 +8,10 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QHBoxLayout, QInputDialog, QLabel,
-                               QLineEdit, QMessageBox, QPushButton, QToolButton, QVBoxLayout)
+                               QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QToolButton,
+                               QVBoxLayout)
 
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import detalhes_tipicos as dt
@@ -19,7 +21,8 @@ from estructo_ui.desenho2d.documento_vista import VistaDocumento
 
 BOTOES_DESENHO = ("Linha", "Polilinha", "Retângulo", "Círculo", "Arco", "Texto")
 BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
-BOTOES_FERRO = ("Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa")      # P.3d3
+BOTOES_FERRO = ("Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
+                "Tabela de ferros", "Resumo de aço")                                # P.3g2
 OPCOES_FERRO = ("bitola", "aco", "marca", "quantidade", "gancho_inicio", "gancho_fim", "lado", "gancho", "espacamento",
                 "pino")
 
@@ -132,7 +135,22 @@ class JanelaEditorDetalhe(QDialog):
         self.vista.documentoMudou.connect(lambda: self.nome.setText(self.vista.doc.nome))   # desfazer volta o nome
         self.vista.pedidoMudou.connect(self._mostrar_pedido)
         self.vista.comandoRecusado.connect(lambda m: self.mensagem.setText(m))
-        coluna.addWidget(self.vista, 1)
+        # P.3g3: conferência contínua dos ferros ao lado do desenho, refeita a cada mudança do documento
+        meio = QHBoxLayout()
+        meio.addWidget(self.vista, 1)
+        lateral = QVBoxLayout()
+        self.titulo_conferencia = QLabel("Conferência")
+        self.titulo_conferencia.setObjectName("tituloConferencia")
+        lateral.addWidget(self.titulo_conferencia)
+        self.conferencia = QListWidget()
+        self.conferencia.setObjectName("conferenciaFerros")
+        self.conferencia.setWordWrap(True)
+        self.conferencia.setMaximumWidth(280)
+        self.conferencia.itemClicked.connect(self._selecionar_aviso)
+        lateral.addWidget(self.conferencia, 1)
+        meio.addLayout(lateral)
+        coluna.addLayout(meio, 1)
+        self.vista.documentoMudou.connect(self._conferir)
 
         self.pedido = QLabel("Selecionar")
         self.pedido.setObjectName("pedidoComando")
@@ -152,8 +170,26 @@ class JanelaEditorDetalhe(QDialog):
         rodape.addWidget(fechar)
         coluna.addLayout(rodape)
         self._listar_niveis()
+        self._conferir()
         self._titulo()
         self.vista.enquadrar()
+
+    # --- conferência (P.3g3) --------------------------------------------------------------------------------------
+    def _conferir(self) -> None:
+        """Refaz a lista de avisos dos ferros (`relacao_ferros.conferir`); cada item guarda os objetos apontados."""
+        from estructo.desenho.relacao_ferros import conferir
+        avisos = conferir(self.vista.doc)
+        self.conferencia.clear()
+        for a in avisos:
+            item = QListWidgetItem(a.mensagem)
+            item.setData(Qt.ItemDataRole.UserRole, list(a.ids))
+            item.setToolTip(a.codigo)
+            self.conferencia.addItem(item)
+        self.titulo_conferencia.setText(f"Conferência ({len(avisos)})" if avisos else "Conferência: sem avisos")
+
+    def _selecionar_aviso(self, item: QListWidgetItem) -> None:
+        ids = [k for k in item.data(Qt.ItemDataRole.UserRole) or [] if any(o.id == k for o in self.vista.doc.objetos)]
+        self.vista.selecionar(ids)
 
     # --- ganchos dos testes --------------------------------------------------------------------------------------
     def perguntar_texto(self, titulo: str, atual: str = "") -> str | None:

@@ -21,6 +21,114 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   corpo rígido do mestre, equilíbrio).
 - Pendências: S.2b2b (D-183, Iyz no pórtico, v_ref no `portico.py` depois do K.9a).
 
+## 12/11/2026 — K.9a3, importação do PAX e consistência por nível (fecha o K.9a)
+
+- `estructo/tqs/importar_ldf.py`: viga e laje com PAX n > 0 entram no nível auxiliar n (antes eram descartadas, D-98);
+  PAX negativo (lance de escada) segue fora, com aviso, até o K.9b. Desnível do nível: o informado; sem ele, a altura
+  dos lances de escada da planta (um só nível e lances iguais: espelhos × altura do espelho, `LajeLDF.degraus`); sem
+  lance, a meia altura da planta de baixo. As duas últimas são hipóteses, com aviso (D-112). Apoio AV em viga de
+  outro nível: aviso, o apoio fica pela geometria.
+- `tools/importar_ldf.py`: `--pax "Tipo:1=1.40"`.
+- `analitico/vista.py` e a vista analítica: a lista de modelos ganha "Grelha • planta • nível auxiliar n".
+- `modelo/consistencia_planta.py`: vigas de níveis diferentes não se encontram. C-02 (mesmo alinhamento) e C-06 (nó
+  quase coincidente) só comparam vigas do mesmo nível; no C-04 (viga solta) a viga do nível só se apoia em viga do
+  mesmo nível e nos pilares cujo lance contém a cota do nível (mesma regra do pórtico do K.9a2).
+  O lance é procurado pelas ocorrências (repetições do tipo), como no pórtico (revisão de 12/11/2026).
+- Mod-Padrão (privado, fora do repositório): com Fundação, Tipo × 2, Cobertura e Reserv., o PAX 1 do Tipo sai com
+  8 × 17,5 cm = 1,40 m (bate com os nós do pórtico do TQS em 1,40 e 4,20), patamar L9 e VE1 no nível 1, projeto sem
+  erro na validação. As escadas L8001 e L8002 seguem fora (K.9b).
+- Testes: `tests/test_nivel_auxiliar_k9a3.py` (C-02, C-04 e C-06 por nível, apoio da VE1 nos pilares que passam pela
+  cota) e `tests/test_importar_ldf.py` (PAX pelo lance, pela meia altura e informado; leitura dos degraus).
+- Limitação conhecida, de antes do K.9a: o C-04 da planta mais alta não vê os pilares que morrem nela (o lance do
+  Estructo sai da planta para cima); no Mod-Padrão sem a Reserv. a V6 da Cobertura acusa C-04. Não muda com o K.9a3.
+- Pendente: o C-03 (laje sem apoio) ainda não filtra por nível (laje do nível apoiada só em viga do nível 0 passa no
+  C-03 e a grelha do nível acusa depois); captura da lista de modelos com a grelha do nível fica para o próximo lote.
+
+## 12/11/2026 — U.0 Pilares: análise do que existe e proposta (frente nova)
+- Pedido do Eng. Rodrigo (09h35): solver de pilares pelos métodos clássicos (curvatura e κ aproximados, N-M-1/r,
+  método geral), esforços do pórtico, 2ª ordem, efeitos locais e localizados, dimensionamento, detalhamento,
+  ferramentas de lâminas de pilar-parede e curvas e superfícies de interação em 2D e 3D.
+- Inventário: nenhum app da família dimensiona pilar; FundaCalc `armadura.py` (seção circular de estaca até C50) vira
+  conferência do núcleo novo; SapataCalc (arranque), Nokkentved (`Convencao`); modelo `Pilar` do Estructo (opção
+  "Discretizado" ainda sem gerador); perfil de pilares do TQS V22 (lista de conferência); NBR 6118:2023 com a Emenda 1
+  (15.8.1 λ ≤ 200, Figura 15.3, 15.7.3, 17.2.4.1); apostila de Kimura (2021) e aulas de Portela enviadas pelo
+  Eng. Rodrigo, na pasta privada (fora do repositório), como fonte de oráculos.
+- Novos: `docs/pilares/PROPOSTA-PILARES.md`, ADR-0011 (Proposto), PLANEJAMENTO 11.8 e gate G10P (v0.15), ROADMAP
+  Fase U, D-220 a D-234.
+- Sem código e sem testes nesta iteração (só documentação).
+
+AGUARDA VALIDAÇÃO: aceite da proposta e do ADR-0011; respostas às D-220 (método de projeto), D-221 (alcance do método
+geral), D-225 (pilar-parede), D-231 (imagem Eberick e pranchas) e D-233 (gráficos 2D).
+## 12/11/2026 — K.9a2, pórtico e grelha no nível auxiliar
+
+- `analitico/portico.py`: as vigas de cada nível auxiliar são geradas à parte, na cota do nível (nós no meio da alma em
+  cota − desnível − DFS − h/2); o lance do pilar a que uma delas chega ganha nó na cota do nível (duas barras). Mesa
+  colaborante só com lajes do mesmo nível; patamar e viga do nível fora do diafragma. Nada muda nos elementos do
+  nível 0 (testes do pórtico, da grelha e das cargas sem alteração).
+- `analitico/grelha.py`: `gerar(..., nivel=n)` e `niveis_da_planta`; a grelha do nível 0 deixa de fora os elementos dos
+  níveis auxiliares. `analitico/cargas.carregar_grelha` só põe as cargas do nível da grelha (parâmetro do snapshot).
+- Testes: `tests/test_nivel_auxiliar_k9a2.py`, à mão: lances de P1 e P3 partidos em 1,60 (P2 e P4 inteiros), nós da
+  VE1 em 1,425, grelha do nível 1 só com a VE1 e PP de 4,90 kN (0,20 × 0,35 × 2,80 × 25).
+- Pendente (K.9a3, feito): escolher a grelha do nível auxiliar na vista analítica e a importação do PAX do LDF.
+
+## 12/11/2026 — P.3g3 Conferência contínua no editor
+
+- `estructo_ui/janelas/editor_detalhe.py`: lista "Conferência" ao lado do desenho com os avisos de
+  `relacao_ferros.conferir` (P.3g1), refeita a cada mudança do documento (também no desfazer); clicar num aviso
+  seleciona os objetos apontados; o título mostra quantos avisos há.
+- Teste: `test_conferencia_continua_lista_e_seleciona` (dois ferros iguais com marcas seguidas dão MESMA-FORMA; o
+  desfazer apaga o aviso). Captura: `docs/capturas/P3g3-conferencia-ferros.png`.
+- Fecha o P.3g. Pendências para a lista: marca visual na linha da tabela com MARCA-DIVERGENTE; medir a edição com 500
+  ferros e uma tabela; textos do ferro no detalhe inserido na planta e âncora centro-baixo no DXF (P.5); posição da
+  chamada editável.
+
+## 12/11/2026 — P.3g2 Tabela de ferros e resumo de aço no documento
+
+- `relacao_ferros.TabelaFerros` (tipo ferros ou resumo, origem = canto de cima à esquerda, elemento, perdas),
+  `validar_tabela`, `tabela_de_dict`, `desenho_do_objeto` e `caixa_do_objeto`: o objeto só guarda onde fica; o conteúdo
+  sai dos ferros do documento a cada desenho, então a tabela acompanha qualquer mudança (editar, desfazer, apagar).
+- `documento.py`: campo `ObjetoDesenho.tabela` (um só entre primitiva, anotação, ferro e tabela), gravação e leitura,
+  caixa no ponto de inserção; `para_detalhe` deixa as tabelas de fora (D-147).
+- `comandos_documento.py`: mover, copiar, rodar, espelhar, escalar e estender levam só a origem (a tabela fica de pé e
+  no tamanho do texto); grip único na origem.
+- Ferramentas "Tabela de ferros" e "Resumo de aço" (um clique), botões na linha Ferros do editor; a vista desenha a
+  tabela com os textos em Romans e a refaz em toda edição; Enquadrar inclui o tamanho de agora da tabela; snap no ponto
+  de inserção. Colunas alargadas para caber o cabeçalho.
+- Revisão aprovada na 1ª rodada. Da lista: a vista só refaz as tabelas quando a edição toca um ferro; o snap da tabela
+  é só o ponto de inserção (a caixa no índice é a origem); falta medir o tempo por edição com 500 ferros e uma tabela.
+- Testes: `tests/test_tabela_no_documento.py` (14), mais vista e editor. Captura: `docs/capturas/P3g2-tabela-de-ferros.png`.
+- Próximo: P.3g3 (conferência contínua no editor).
+
+## 12/11/2026 — P.3g1 Tabela, resumo e conferência pelos ferros do documento
+
+- `estructo/desenho/relacao_ferros.py`: `posicoes(doc, elemento)` (uma `ferros.Posicao` por marca, quantidade somada,
+  faixa pela `distribuicao`, comprimento pelas externas em cm, D-139), `tabela`, `resumo` (módulo `ferros` da F.3, perdas
+  de 7,5 % da D-06), `conferir` (MARCA-DIVERGENTE, MESMA-FORMA, ESTRIBO-SEM-GANCHOS, BARRA, INVALIDO, cada aviso com os
+  objetos; ESPACAMENTO-DIVERGENTE), `desenho_tabela` e `desenho_resumo` (grade e textos em Romans, cabeçalho 2,5 mm e corpo 2,0 mm do catálogo
+  de armação, âncora centro-baixo como os textos do ferro).
+- Nada é guardado: tudo sai dos ferros a cada pedido, então a tabela acompanha o desenho (a ligação no documento é a
+  P.3g2). D-146 (marca com ferros diferentes) aberta com hipótese conservadora.
+- Revisão: reprovado na 1ª rodada (marca com bitolas diferentes pesava tudo na bitola do ferro mais comprido e
+  subestimava o resumo: 37 kg contra 58 kg). Corrigido: resumo ferro a ferro, linha da tabela pelo ferro de maior
+  massa; espaçamento nominal da faixa; aviso de espaçamentos diferentes.
+- Teste: `tests/test_relacao_ferros.py` (13), oráculos à mão (faixa de 10 estribos, 122 cm pelas externas, massa
+  linear da NBR 7480, totais do resumo com perdas).
+- Próximo: P.3g2.
+
+## 12/11/2026 — Q.0 Blocos sobre estacas: análise do que existe e proposta (frente nova)
+- Pedido do Eng. Rodrigo (08h26): solver de blocos de coroamento rígidos e flexíveis, vários pilares de qualquer forma,
+  vários métodos comparados, bielas e tirantes, visualizador 2D e 3D e DXF fiel ao escritório.
+- Inventário: FundaCalc `blocos/` (Nokkentved 2.0.0, só reações de bloco rígido com estacas verticais), repositório
+  Nokkentved (versão antiga, não é fonte), SapataCalc (padrão de desenho `armacao.py`/`cad.py` e placa sobre molas
+  `plate.py`), MuroCalc `bloco_estacas.py` (Blévot por metro), CalcPunc (punção), FundaCalc `analise.py` (molas);
+  NBR 6118:2023, 22.3 e 22.7 (itens resumidos); ajuda do TQS V22 sobre os modelos simplificado, grelha e bielas e
+  tirantes, e os edifícios de teste com blocos da instalação.
+- Novos: `docs/blocos/PROPOSTA-BLOCOS.md`, ADR-0010 (Proposto), PLANEJAMENTO 11.7 e gate G10B (v0.14), ROADMAP
+  Fase Q, D-200 a D-211.
+- Sem código e sem testes nesta iteração (só documentação).
+
+AGUARDA VALIDAÇÃO: aceite da proposta de blocos (ordem de entrega, método de projeto, ADR-0010) e respostas às
+D-200 a D-211.
 ## 12/11/2026 — S.2b1: o modelo analítico no solver
 
 - `estructo/analitico/solver/snapshot.py`: `resolver_snapshot(snap, caso)` monta o `nucleo.Problema` a partir do

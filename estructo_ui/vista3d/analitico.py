@@ -484,7 +484,7 @@ class JanelaModeloAnalitico(QWidget):
             item.setToolTip(d.mensagem)
             self.diagnosticos.addItem(item)
         self.vista.nomes_elementos = self._nomes()
-        pav = chave or None
+        pav = va.chave_da_grelha(chave)[0] if chave else None
         self.vista.cena.definir_modo("isolado" if pav else "edificio", pav)
         # K.5c: sólido padrão de cada modelo (pórtico com a volumetria transparente, grelha sem); a transparência fica
         self.solido.blockSignals(True)

@@ -360,6 +360,31 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   de arrimo e cortina (MuroCalc), P.6d punção (CalcPunc), P.6e viga e protensão (VigaCalc), P.6f pilar (referência
   Eberick); formulário e desenho sobre os mesmos dados, verificação quando houver esforços (G04T/G10A)
 - [ ] P.7 Pranchas de armação com os detalhes editados (G11A, G.6)
+- A aplicação de lajes fica na Fase L (L.8), pelo tamanho da frente (pedido de 12/11/2026).
+
+## Fase L — Lajes: dimensionamento e detalhamento (PLANEJAMENTO 11.6, gate G10L, pedido de 12/11/2026)
+Frente própria, a maior do detalhamento. Usa as peças da Fase P (núcleo 2D, ferro inteligente, faixas, 3D e DXF).
+Esforços importados do TQS antes do solver próprio (G04T); próprios depois do G07. Começa pela laje maciça.
+- [ ] L.0 [validação] Aceite do plano da 11.6 e respostas às dúvidas D-130 (ordem e versão), D-131 (fonte dos esforços),
+  D-132 (padrão de armação de lajes do escritório) e D-133 (flechas)
+- [ ] L.1 Referência das lajes: critérios de lajes do TQS V22, DXFs de lajes do `REF-TQS\DXF EXEMPLOS` e pranchas do
+  escritório resumidos em `docs/desenho/` (especificação, sem copiar arquivos); casos CT-25 descritos
+- [ ] L.2 Domínio de regiões e faixas (sem esforços): direção principal, regiões de positivo, faixas de negativo por
+  apoio, continuidade com as vizinhas, bordas livres, furos, rebaixo e espessuras diferentes; comandos com desfazer
+- [ ] L.3 Esforços por faixa: integração dos momentos da grelha em faixas, com regra de suavização declarada;
+  importados do TQS (listagem da grelha, G04T) e, depois do G07, próprios; oráculo com laje retangular isolada
+- [ ] L.4 Flexão por faixa nas duas direções: altura útil por camada, armaduras mínimas e máximas, bitola e
+  espaçamento máximos, com oráculo manual
+- [ ] L.5 Cortante sem armadura transversal e armadura de cisalhamento; punção (motor do CalcPunc) e colapso progressivo
+- [ ] L.6 ELS: flecha imediata e diferida com fissuração (D-133) e abertura de fissuras
+- [ ] L.7 Solução de barras, por situação: L.7a positivos em malha; L.7b negativos sobre apoios com comprimento por
+  lado e alternância; L.7c bordas livres, furos e cantos; L.7d balanços e lajes rebaixadas; L.7e padronização de
+  bitolas e espaçamentos e emendas pelo comprimento comercial; L.7f telas soldadas
+- [ ] L.8 Aplicação Lajes no editor gráfico: plantas de positivo e negativo, faixas associadas, chamadas e tabela em
+  Romans, edição com reconciliação B/U/N
+- [ ] L.9 Lajes em 3D e interferências com vigas e pilares (CT-23)
+- [ ] L.10 Demais tipos: lisa e cogumelo, nervurada e treliçada (catálogo D-95); protendida fica no G13
+- [ ] L.11 [validação] Aceite do G10L: CT-05, CT-23 e CT-25 contra o TQS, com tolerâncias aprovadas antes
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.

@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — L.0 Detalhamento de lajes como frente própria [validação]
+- Pedido do Eng. Rodrigo (12/11/2026 00h38): atualizar o planejamento considerando que o detalhamento de lajes, por si
+  só, vai exigir muito esforço.
+- PLANEJAMENTO v0.13: seção 11.6 (por que é frente própria, tipos em ordem, fonte dos esforços, divisão e esforço),
+  gate G10L, caso CT-25, risco R12, DIM-03, 11.4, 13.5, versões R2/R4, backlog e histórico (com a linha da v0.12 que
+  faltava). ROADMAP: Fase L (L.0 a L.11) e nota na Fase P. DUVIDAS D-130 a D-133. EQUIVALENCIA: linhas de lajes no G10L.
+- Só documentação; nenhum código mudou.
+- AGUARDA VALIDAÇÃO: aceite do plano da 11.6 e respostas às D-130 a D-133 (L.0) pelo Eng. Rodrigo.
+
+
 ## 12/11/2026 — K.3d3a, estrutura do catálogo de fôrmas de nervurada
 
 - `estructo/modelo/formas_nervura.py` (sem Qt): `FormaNervura` (bidirecional ou unidirecional, altura, intereixo e

@@ -4,9 +4,49 @@ Normas ambíguas, dados faltando e bloqueios. Formato de cada entrada: data, ite
 pergunta, hipótese conservadora adotada (e onde ela está marcada no código), estado (aberta /
 respondida em <data>).
 
+Numeração por frente (12/11/2026): Análise D-90 a D-99, Volumetria D-100 a D-129, Fase J, desenho, editor e lajes
+D-130 em diante. Por isso os números não são contínuos.
+
 Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso à V25 do TQS (P13).
 
 ---
+
+## D-133 — Flecha das lajes: método (aberta, 12/11/2026, L.6)
+
+- Data: 12/11/2026. Item: L.6 (PLANEJAMENTO 11.6).
+- Pergunta: como calcular a flecha com fissuração. O TQS usa a grelha não linear; a alternativa simples é a rigidez
+  equivalente por faixa (NBR 6118, ELS de deformação, item a conferir na edição vigente) com a flecha diferida pelo
+  coeficiente da norma.
+- Proposta: começar com a rigidez equivalente por faixa sobre a grelha linear e marcar o resultado como simplificado;
+  a grelha não linear entra depois do G04, como capacidade própria, e só ela se compara com a do TQS.
+- Estado: aberta.
+
+## D-132 — Padrão de armação de lajes do escritório (aberta, 12/11/2026, L.1)
+
+- Data: 12/11/2026. Item: L.1.
+- Falta dado: nenhum app da família detalha lajes. Pedido ao Eng. Rodrigo: duas ou três pranchas de lajes do
+  escritório (positivo e negativo; DXF ou PDF, ficam fora do repositório) e as preferências: bitolas usadas,
+  espaçamentos (múltiplos de quanto), negativo reto ou com dobra, positivo com ou sem gancho na borda, uso de telas
+  soldadas, comprimento comercial das barras.
+- Hipótese até a resposta: seguir os DXFs de lajes do TQS (`PADRAO-DESENHO-ARMACAO.md`, seção 6).
+- Estado: aberta.
+
+## D-131 — Fonte dos esforços das lajes (aberta, 12/11/2026, L.3)
+
+- Data: 12/11/2026. Item: L.3.
+- Proposta: grelha do pavimento (K.3) como padrão, como no TQS; tabelas de lajes isoladas (Czerny, Bares) só como
+  oráculo e pré-dimensionamento; antes do solver próprio, esforços importados da listagem da grelha do TQS (o CalcPunc
+  já lê a `GREANA01.LST`), marcados como importados.
+- Estado: aberta.
+
+## D-130 — Ordem dos tipos e versão do detalhamento de lajes (aberta, 12/11/2026, L.0)
+
+- Data: 12/11/2026. Item: L.0 (PLANEJAMENTO 11.6, gate G10L).
+- Proposta: maciça primeiro, no R2, com esforços importados do TQS (precisa do modelador de pavimento, G05A, e das peças
+  da Fase P); depois lisa e cogumelo, nervurada e treliçada, no R4 com esforços próprios; protendida no G13 (R5).
+- Alternativa: deixar todas as lajes para depois do solver próprio (R4). O desenho e a edição atrasariam e a frente
+  maior ficaria concentrada no fim.
+- Estado: aberta.
 
 ## D-95 — Catálogo de fôrmas de laje nervurada e treliçada (aberta, 12/11/2026, K.3d3a)
 

@@ -366,3 +366,16 @@ def test_ferro_desenhado_com_dobra_faixa_e_textos(qtbot):
     assert textos == ["9 N3 ø 5 C/18", "N3 ø 5 C=142"]
     r = item.path().boundingRect()            # do estribo (0..0,2) até a faixa com o marcador (1 + 0,0375)
     assert r.left() == pytest.approx(0.0, abs=1e-9) and r.right() == pytest.approx(1.0375, abs=1e-6)
+
+
+def test_grips_do_ferro_incluem_a_faixa(qtbot):
+    # P.3d4: o estribo com faixa mostra um grip por vértice do eixo e dois nas pontas da faixa
+    from estructo.desenho.ferro_desenho import Ferro
+    f = Ferro(pontos=[(0, 0), (0.2, 0), (0.2, 0.5), (0, 0.5)], bitola=5.0, aco="60A", uso="estribo", fechada=True,
+              faixa=[(1.0, 0.0), (1.0, 1.44), 0.18])
+    doc = dd.DocumentoDesenho(objetos=[dd.ObjetoDesenho(ferro=f, id="E")])
+    v = dv.VistaDocumento(doc)
+    qtbot.addWidget(v)
+    v.selecionar(["E"])
+    assert v.vertices_do_grip()[1][-2:] == [(1.0, 0.0), (1.0, 1.44)]
+    assert len(v.grips_vertice) == 6

@@ -55,7 +55,14 @@ class _FerroBase(Ferramenta):
         return fdz.Ferro(pontos=list(barra.pontos), bitola=barra.bitola, aco=barra.aco, uso=barra.uso,
                          fechada=barra.fechada, pino=barra.pino, quantidade=self.quantidade,
                          marca=self.marca if self.marca is not None else proxima_marca(doc), tipo=self.tipo,
-                         ganchos_no_eixo=self._com_ganchos())
+                         ganchos_no_eixo=self._com_ganchos(), pontas_gancho=self._pontas())
+
+    @staticmethod
+    def _vertices(gancho) -> int:
+        return 0 if gancho is None else (2 if gancho == 180 else 1)
+
+    def _pontas(self) -> list:
+        return [self._vertices(self.gancho_inicio), self._vertices(self.gancho_fim)]
 
     def _gerar(self, doc, gerar) -> cd.DiferencaDocumento:
         try:
@@ -97,6 +104,9 @@ class _Estribo(_FerroBase):
 
     def _com_ganchos(self) -> bool:
         return True
+
+    def _pontas(self) -> list:
+        return [self._vertices(self.gancho)] * 2
     tipo = "estribo"
     uso_padrao = "estribo"
     pedidos = ("Primeiro canto (face externa)", "Canto oposto")
@@ -128,6 +138,9 @@ class _Grampo(_FerroBase):
 
     def _com_ganchos(self) -> bool:
         return True
+
+    def _pontas(self) -> list:
+        return [self._vertices(self.gancho)] * 2
     tipo = "grampo"
     uso_padrao = "estribo"
     pedidos = ("Primeira face externa", "Segunda face externa")
@@ -163,6 +176,9 @@ class _FerroGenerico(_FerroBase):
 
     def _com_ganchos(self) -> bool:
         return not self._fechado and super()._com_ganchos()
+
+    def _pontas(self) -> list:
+        return [0, 0] if self._fechado else super()._pontas()
 
     _fechado = False
 

@@ -31,6 +31,9 @@ class Ferro:
     # P.3d3: os ganchos estão no eixo com a ponta mínima e o raio da bitola da criação; com eles, trocar bitola, aço,
     # pino ou uso deixaria o gancho fora da norma (9.4.2.3, 9.4.6.1): `editar_ferro` recusa e pede desenhar de novo
     ganchos_no_eixo: bool = False
+    # P.3d4: quantos vértices do eixo são do gancho em cada ponta, sem contar o canto onde ele nasce (90° e 135°: 1;
+    # 180°: 2). O grip de um deles, ou do canto, leva o gancho inteiro junto (a ponta mínima não muda)
+    pontas_gancho: list = field(default_factory=lambda: [0, 0])
 
 
 CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
@@ -73,6 +76,12 @@ def validar_ferro(f: Ferro) -> list[str]:
         erros.append(f"tipo de ferro desconhecido ({f.tipo})")
     if not isinstance(f.ganchos_no_eixo, bool):
         erros.append("ganchos_no_eixo deve ser sim ou não")
+    pg = f.pontas_gancho
+    if not (isinstance(pg, (list, tuple)) and len(pg) == 2 and all(isinstance(k, int) and not isinstance(k, bool)
+                                                                  and 0 <= k <= 2 for k in pg)):
+        erros.append("pontas_gancho deve ser [início, fim] com 0, 1 ou 2")
+    elif isinstance(f.pontos, (list, tuple)) and sum(pg) and (sum(pg) + 2 > len(f.pontos) or f.fechada):
+        erros.append("pontas_gancho maior que o eixo (ou num ferro fechado)")
     try:
         faixa_de(f)
     except (ValueError, TypeError) as e:
@@ -83,6 +92,68 @@ def validar_ferro(f: Ferro) -> list[str]:
 def quantidade_total(f: Ferro) -> int:
     fx = faixa_de(f)
     return fx.quantidade if fx is not None else f.quantidade
+
+
+def grupo_do_vertice(f: Ferro, indice: int) -> list[int]:
+    """Os vértices que andam juntos no grip `indice`: o gancho inteiro com o canto dele (e, quando os dois cantos são o
+    mesmo ponto, como no fecho do estribo, os dois ganchos); fora dos ganchos, o próprio vértice."""
+    n = len(f.pontos)
+    ini, fim = f.pontas_gancho
+    g_ini = list(range(0, ini + 1)) if ini else []
+    g_fim = list(range(n - 1 - fim, n)) if fim else []
+    if indice in g_ini or indice in g_fim:
+        grupo = g_ini if indice in g_ini else g_fim
+        if g_ini and g_fim and math.dist(f.pontos[g_ini[-1]], f.pontos[g_fim[0]]) < 1e-9:
+            grupo = g_ini + g_fim
+        return grupo
+    return [indice]
+
+
+def mover_grip(f: Ferro, indice: int, ponto) -> None:
+    """Grip do ferro: índices 0..n−1 são os vértices do eixo (o gancho anda inteiro, `grupo_do_vertice`); n e n+1 são
+    as pontas da faixa."""
+    n = len(f.pontos)
+    p = (float(ponto[0]), float(ponto[1]))
+    if f.faixa is not None and indice in (n, n + 1):
+        faixa = list(f.faixa)
+        faixa[indice - n] = p
+        f.faixa = faixa
+        return
+    if not 0 <= indice < n:
+        raise ValueError(f"o ferro não tem o vértice {indice}")
+    dx, dy = p[0] - f.pontos[indice][0], p[1] - f.pontos[indice][1]
+    antes = list(f.pontos)
+    pts = list(f.pontos)
+    for k in grupo_do_vertice(f, indice):
+        pts[k] = (pts[k][0] + dx, pts[k][1] + dy)
+    # o gancho acompanha o trecho em que nasce: se esse trecho girou, o gancho gira em volta do canto pelo mesmo
+    # ângulo, e a dobra (90°, 135°, 180°) e a ponta reta mínima ficam como foram desenhadas (revisão da P.3d4)
+    ini, fim = f.pontas_gancho
+    if fim:
+        c = n - 1 - fim
+        _girar_gancho(pts, antes, c, c - 1, range(c + 1, n))
+    if ini:
+        c = ini
+        _girar_gancho(pts, antes, c, c + 1, range(0, c))
+    f.pontos = pts
+
+
+def _girar_gancho(pts, antes, canto: int, vizinho: int, gancho) -> None:
+    a0 = math.atan2(antes[canto][1] - antes[vizinho][1], antes[canto][0] - antes[vizinho][0])
+    a1 = math.atan2(pts[canto][1] - pts[vizinho][1], pts[canto][0] - pts[vizinho][0])
+    d = a1 - a0
+    if abs(math.remainder(d, 2 * math.pi)) < 1e-12:
+        return
+    c, s = math.cos(d), math.sin(d)
+    cx, cy = pts[canto]
+    for k in gancho:
+        x, y = pts[k][0] - cx, pts[k][1] - cy
+        pts[k] = (cx + c * x - s * y, cy + s * x + c * y)
+
+
+def pontos_do_grip(f: Ferro) -> list:
+    """Os grips do ferro: os vértices do eixo e as pontas da faixa."""
+    return pontos_de(f)
 
 
 def pontos_de(f: Ferro) -> list:

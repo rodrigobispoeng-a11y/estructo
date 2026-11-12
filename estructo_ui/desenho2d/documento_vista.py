@@ -365,7 +365,10 @@ class VistaDocumento(VistaDesenho2D):
         o = next((x for x in self.doc.objetos if x.id == self.selecionados[0]), None)
         if o is None:
             return None
-        return o.id, [tuple(q) for q in (o.primitiva or o.ferro or o.anotacao).pontos]
+        if o.ferro is not None:                  # P.3d4: vértices do eixo e pontas da faixa
+            from estructo.desenho.ferro_desenho import pontos_do_grip
+            return o.id, [tuple(q) for q in pontos_do_grip(o.ferro)]
+        return o.id, [tuple(q) for q in (o.primitiva or o.anotacao).pontos]
 
     def _mostrar_grips_vertice(self) -> None:
         gr.remover_itens(self.cena, self.grips_vertice)

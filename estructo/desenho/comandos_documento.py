@@ -320,18 +320,27 @@ def mover_vertice(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto) -> D
     """Grip de vértice: o ponto `indice` do objeto vai para `ponto`. No círculo e no arco o único ponto é o centro."""
     (_, obj), = _escolhidos(doc, [ident])
     _sem_ancoras(obj)
-    pontos = (obj.primitiva or obj.ferro or obj.anotacao).pontos
+    if obj.ferro is not None:                  # P.3d4: grips do ferro (gancho inteiro, pontas da faixa)
+        from estructo.desenho import ferro_desenho as fdz
+        if not (isinstance(indice, int) and not isinstance(indice, bool)
+                and 0 <= indice < len(fdz.pontos_do_grip(obj.ferro))):
+            raise ComandoRecusado(f"o objeto não tem o vértice {indice}")
+        depois = copy.deepcopy(obj)
+        fdz.mover_grip(depois.ferro, indice, ponto)
+        erros = fdz.validar_ferro(depois.ferro)
+        if erros:
+            raise ComandoRecusado("; ".join(erros))
+        if depois == obj:
+            return DiferencaDocumento("Mover vértice", doc.id)
+        return DiferencaDocumento("Mover vértice", doc.id,
+                                  alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),))
+    pontos = (obj.primitiva or obj.anotacao).pontos
     if not (isinstance(indice, int) and not isinstance(indice, bool) and 0 <= indice < len(pontos)):
         raise ComandoRecusado(f"o objeto não tem o vértice {indice}")
     depois = copy.deepcopy(obj)
-    alvo = depois.primitiva or depois.ferro or depois.anotacao
+    alvo = depois.primitiva or depois.anotacao
     alvo.pontos = list(alvo.pontos)
     alvo.pontos[indice] = (float(ponto[0]), float(ponto[1]))
-    if depois.ferro is not None:
-        from estructo.desenho.ferro_desenho import validar_ferro
-        erros = validar_ferro(depois.ferro)
-        if erros:
-            raise ComandoRecusado("; ".join(erros))
     if depois.primitiva is not None and depois.primitiva.tipo in ("Linha", "Polilinha") and any(
             math.dist(a, b) <= 1e-9 for a, b in zip(alvo.pontos, alvo.pontos[1:])):
         raise ComandoRecusado("um trecho ficaria sem comprimento")
@@ -351,8 +360,12 @@ def editar_ferro(doc: dd.DocumentoDesenho, ident: str, **campos) -> DiferencaDoc
     estranhos = set(campos) - set(fd.CAMPOS)
     if estranhos:
         raise ComandoRecusado(f"o ferro não tem {', '.join(sorted(estranhos))}")
-    if "ganchos_no_eixo" in campos and campos["ganchos_no_eixo"] != obj.ferro.ganchos_no_eixo:
-        raise ComandoRecusado("ganchos_no_eixo é definido pela ferramenta que desenhou o ferro")
+    for k in ("ganchos_no_eixo", "pontas_gancho"):
+        if k in campos and campos[k] != getattr(obj.ferro, k):
+            raise ComandoRecusado(f"{k} é definido pela ferramenta que desenhou o ferro")
+    if obj.ferro.ganchos_no_eixo and any(k in campos and campos[k] != getattr(obj.ferro, k)
+                                         for k in ("pontos", "fechada")):
+        raise ComandoRecusado(f"N{obj.ferro.marca}: o eixo com ganchos muda pelos grips (o gancho anda inteiro)")
     trocados = [k for k in fd.CAMPOS_DOS_GANCHOS if k in campos and campos[k] != getattr(obj.ferro, k)]
     if obj.ferro.ganchos_no_eixo and trocados:
         raise ComandoRecusado(f"N{obj.ferro.marca}: os ganchos foram desenhados para a bitola, o aço e o pino atuais; "

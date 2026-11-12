@@ -6,6 +6,25 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.3d4 Grips do ferro
+- `ferro_desenho.py`: campo `pontas_gancho` ([início, fim]: vértices de gancho em cada ponta, 1 para 90° e 135°, 2
+  para 180°), `grupo_do_vertice` (o canto e o gancho andam juntos; no estribo, os dois ganchos do mesmo canto),
+  `mover_grip` (vértices do eixo e as duas pontas da faixa) e `pontos_do_grip`. As ferramentas da P.3d3 preenchem as
+  pontas. `comandos_documento.mover_vertice` usa esses grips no ferro e valida; `editar_ferro` não muda o eixo de um
+  ferro com ganchos nem `pontas_gancho` (o eixo muda pelos grips, com o gancho inteiro e a ponta mínima intacta).
+- `documento_vista.py`: o ferro mostra um grip por vértice e um em cada ponta da faixa. O trecho reto muda de
+  comprimento pelo grip do canto (o gancho vai junto).
+- Testes: `test_grips_ferro.py` (canto com gancho de 90°, ponta do gancho, gancho de 180°, os dois ganchos do
+  estribo, pontas da faixa com a quantidade nova, recusas) e um em `test_vista_documento.py`.
+- Revisão: reprovada na 1ª rodada porque o grip do vértice vizinho ao canto girava o trecho e deixava o gancho com
+  outra dobra e ponta abaixo da mínima (sonda: 0,0615 m contra 8ø = 0,08 m). Agora o gancho gira em volta do canto
+  junto com o trecho em que nasce (`_girar_gancho`), e a dobra e a ponta ficam as desenhadas; os testes repetem a
+  sonda (reto com gancho de 90°, grips 0 e 1, e o canto do estribo vizinho ao fecho). Duas expectativas do teste
+  antigo (só translação do gancho) mudaram com a regra.
+- P.3d concluído. Para a lista: a prévia do arrasto mostra só o vértice puxado (o gancho aparece no lugar ao soltar);
+  posição da chamada editável; gancho girado que cruza o ferro ou sai do estribo (conferência contínua, P.3g).
+  Próximo: P.3e (transformar linha em ferro).
+
 ## 12/11/2026 — P.3d3 Inserir e editar ferros no editor
 - `estructo/desenho/ferramentas_ferro.py` (novo, sem Qt): ferramentas "Ferro reto" (início e fim, ganchos para um
   lado), "Estribo" (dois cantos das medidas externas), "Grampo" (duas faces externas), "Ferro genérico" (vértices,

@@ -349,3 +349,45 @@ def inserir_parametrico(edificio, pavimento_id: str, definicao: dict[str, Any], 
 
 
 COMANDOS = {"inserir_parametrico": inserir_parametrico}
+
+
+# --- inserção por clique (N.4c2) ------------------------------------------------------------------
+@dataclass
+class Insercao:
+    """O objeto escolhido na biblioteca para o próximo clique: a definição (JSON de `para_json`), os valores dos
+    parâmetros e o ângulo (rad). Fica guardado enquanto o comando corre (a tela escolhe, o clique insere)."""
+    definicao: dict[str, Any]
+    valores: dict[str, float] = field(default_factory=dict)
+    angulo: float = 0.0
+
+
+_insercao: Insercao | None = None
+
+
+def definir_insercao(insercao: Insercao | None) -> None:
+    global _insercao
+    _insercao = insercao
+
+
+def insercao_ativa() -> Insercao | None:
+    return _insercao
+
+
+def objetos_da_insercao(ponto, cota_base: float = 0.0) -> list[ObjetoVolumetria]:
+    """Os sólidos da inserção ativa no ponto (prévia); vazio sem inserção ou se a definição não monta."""
+    if _insercao is None:
+        return []
+    try:
+        d = de_json(_insercao.definicao)
+        return instanciar(d, _insercao.valores, (float(ponto[0]), float(ponto[1])), _insercao.angulo, cota_base)
+    except (ValueError, TypeError, IndexError, AttributeError):
+        return []
+
+
+def inserir_no_ponto(edificio, pavimento_id: str, ponto, cota_base: float = 0.0):
+    """A diferença do `inserir_parametrico` com a inserção ativa no ponto; None sem inserção."""
+    if _insercao is None:
+        return None
+    return inserir_parametrico(edificio, pavimento_id, _insercao.definicao, ponto, _insercao.angulo, cota_base,
+                               _insercao.valores)
+

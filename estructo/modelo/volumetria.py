@@ -261,6 +261,8 @@ PERFIL_PADRAO = [(0.0, 0.0), (0.5, 0.0), (0.5, 1.0), (0.0, 1.0)]   # revolução
 SECAO_PADRAO = [(-0.1, 0.0), (0.1, 0.0), (0.1, 0.2), (-0.1, 0.2)]   # varredura: 20 × 20 cm centrada (D-108)
 CLIQUES = {"Caixa": 2, "Cilindro": 2, "Cone": 2, "Extrusão": 3, "Revolução": 1, "Varredura": 2}   # mínimo de pontos
 ATE_O_ENTER = ("Extrusão", "Varredura")    # tipos que pedem pontos até o Enter (os outros fecham no último clique)
+PARAMETRICO = "Paramétrico"                # N.4c2: o clique insere o objeto escolhido na biblioteca (vários sólidos)
+CLIQUES[PARAMETRICO] = 1
 
 
 def campos_dos_pontos(tipo: str, pontos) -> dict[str, Any] | None:
@@ -269,7 +271,7 @@ def campos_dos_pontos(tipo: str, pontos) -> dict[str, Any] | None:
     Extrusão: os vértices do contorno (a origem fica no primeiro). Revolução: o ponto do eixo e o perfil padrão.
     Varredura (N.4c1): os pontos do caminho (a origem fica no primeiro) e a seção padrão."""
     pts = [(float(p[0]), float(p[1])) for p in pontos]
-    if tipo not in CLIQUES or len(pts) < CLIQUES[tipo]:
+    if tipo not in CLIQUES or tipo == PARAMETRICO or len(pts) < CLIQUES[tipo]:
         return None
     if tipo == "Caixa":
         (x0, y0), (x1, y1) = pts[:2]
@@ -295,6 +297,16 @@ def campos_dos_pontos(tipo: str, pontos) -> dict[str, Any] | None:
             return None
         return {"origem": pts[0], "caminho": caminho, "secao": list(SECAO_PADRAO)}
     return {"origem": pts[0], "perfil": list(PERFIL_PADRAO)}
+
+
+def objetos_dos_pontos(tipo: str, pontos) -> list[ObjetoVolumetria]:
+    """Os sólidos que o clique cria (prévia): o do tipo, ou os do objeto paramétrico escolhido (N.4c2) no último
+    ponto."""
+    if tipo == PARAMETRICO:
+        from estructo.modelo import parametricos as pm
+        return pm.objetos_da_insercao(pontos[-1]) if pontos else []
+    obj = objeto_dos_pontos(tipo, pontos)
+    return [obj] if obj is not None else []
 
 
 def objeto_dos_pontos(tipo: str, pontos, nome: str = "") -> ObjetoVolumetria | None:
@@ -353,8 +365,30 @@ def campos_do_3d(edificio, tipo: str, pontos3d) -> tuple[str, dict[str, Any]] | 
     return pav_id, campos
 
 
+def objetos_do_3d(edificio, tipo: str, pontos3d) -> tuple[str, list[ObjetoVolumetria]] | None:
+    """(pavimento, sólidos) da prévia no 3D; o paramétrico (N.4c2) fica no último ponto, com a base na cota dele."""
+    pts = [tuple(float(c) for c in p) for p in pontos3d]
+    if tipo == PARAMETRICO:
+        achado = pavimento_da_cota(edificio, pts[-1][2]) if pts else None
+        if achado is None:
+            return None
+        from estructo.modelo import parametricos as pm
+        return achado[0], pm.objetos_da_insercao(pts[-1][:2], pts[-1][2] - achado[1])
+    achado = campos_do_3d(edificio, tipo, pts)
+    if achado is None:
+        return None
+    return achado[0], [ObjetoVolumetria(nome="VOL", tipo=tipo, **achado[1])]
+
+
 def criar_pelo_3d(edificio, tipo: str, pontos3d):
     """A diferença do `criar_volumetria` pelos pontos clicados no 3D, ou None se os pontos não bastam."""
+    if tipo == PARAMETRICO:                       # N.4c2: o objeto da biblioteca no ponto clicado
+        pts = [tuple(float(c) for c in p) for p in pontos3d]
+        achado = pavimento_da_cota(edificio, pts[-1][2]) if pts else None
+        if achado is None:
+            return None
+        from estructo.modelo import parametricos as pm
+        return pm.inserir_no_ponto(edificio, achado[0], pts[-1][:2], pts[-1][2] - achado[1])
     achado = campos_do_3d(edificio, tipo, pontos3d)
     if achado is None:
         return None
@@ -428,5 +462,31 @@ def apagar_volumetria(edificio, ids):
     return apagar(edificio, ids)
 
 
+def ids_do_grupo(edificio, ids) -> frozenset[str]:
+    """N.4c3: os ids com os sólidos dos mesmos grupos (objeto paramétrico inserido junto); o resto fica como veio."""
+    ids = frozenset(ids)
+    grupos = {o.grupo for p in edificio.pavimentos for o in p.volumetria if o.id in ids and o.grupo}
+    return ids | {o.id for p in edificio.pavimentos for o in p.volumetria if o.grupo in grupos}
+
+
+def desagrupar_volumetria(edificio, ids):
+    """Comando `desagrupar_volumetria` (N.4c3): os sólidos dos grupos tocados por `ids` deixam de andar juntos (o
+    grupo fica vazio; o nome da definição em `objeto_parametrico` fica como registro)."""
+    import copy
+
+    from estructo.modelo.comandos import ComandoRecusado, Diferenca, Entrada
+    todos = ids_do_grupo(edificio, [ids] if isinstance(ids, str) else ids)
+    alterados = []
+    for pav in edificio.pavimentos:
+        for o in pav.volumetria:
+            if o.id in todos and o.grupo:
+                depois = copy.deepcopy(o)
+                depois.grupo = ""
+                alterados.append(Entrada(o.id, "ObjetoVolumetria", pav.id, antes=copy.deepcopy(o), depois=depois))
+    if not alterados:
+        raise ComandoRecusado("nenhum sólido agrupado na seleção")
+    return Diferenca(f"Desagrupar {len(alterados)} sólidos", edificio.id, alterados=tuple(alterados))
+
+
 COMANDOS = {"criar_volumetria": criar_volumetria, "alterar_volumetria": alterar_volumetria,
-            "apagar_volumetria": apagar_volumetria}
+            "apagar_volumetria": apagar_volumetria, "desagrupar_volumetria": desagrupar_volumetria}

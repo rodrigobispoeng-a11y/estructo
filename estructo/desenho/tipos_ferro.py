@@ -5,7 +5,7 @@ Ganchos como poligonal do eixo: a curva fica nos vértices (o `barra.comprimento
 no eixo). Dobra de 90° e de 135° (o "45° interno"): um vértice na ponta da barra e o trecho final com a tangente da
 dobra mais a ponta reta. Semicircular: dois vértices de 90° separados por 2r, e o trecho final com r mais a ponta.
 Ponta reta mínima (NBR 6118:2023): ganchos das barras, item 9.4.2.3: semicircular 2ø, 45° interno 4ø, ângulo reto
-8ø; ganchos de estribos, item 9.4.6.1: semicircular ou 45° interno 5ø e 5 cm, ângulo reto 10ø e 7 cm (D-140).
+8ø; ganchos de estribos, item 9.4.6.1: semicircular ou 45° interno 5ø e 5 cm, ângulo reto 10ø e 7 cm (D-145).
 """
 from __future__ import annotations
 

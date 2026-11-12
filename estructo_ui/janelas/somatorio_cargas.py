@@ -171,12 +171,14 @@ class JanelaSomatorioCargas(QDialog):
         self.avisos.setText("Avisos: " + " • ".join(avisos) if avisos else "")
 
     def _intensidade(self, p) -> tuple[str, str]:
-        """Peso próprio: γ e o volume; carga de laje: kN/m² e a área; de viga: kN/m e o comprimento (no perfil)."""
+        """Peso próprio: γ e o volume; carga de laje: kN/m² e a área; de viga ou linear na laje (K.4d): kN/m e o
+        comprimento (no perfil)."""
         if p.caso == "PP":
             u = unidade_de_apresentacao("peso_especifico", self.perfil)
             return (f"{formatar_numero(de_interna(p.intensidade, 'peso_especifico', u), 2)} {u}",
                     f"{formatar_numero(p.medida, 4)} m³")
         laje = any(p.elemento_id == x.id for pav in self.edificio.pavimentos for x in pav.lajes)
+        laje = laje and not getattr(p, "parte", "")       # K.4d: carga linear na laje é kN/m × m
         grandeza, medida = ("pressao", "m²") if laje else ("forca_por_comprimento", "m")
         u = unidade_de_apresentacao(grandeza, self.perfil)
         return (f"{formatar_numero(de_interna(p.intensidade, grandeza, u), 3)} {u}",

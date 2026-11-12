@@ -16,8 +16,8 @@ K.3; as cargas, o K.4). Regras aplicadas, cada uma da especificação aprovada e
 - K.2c: pilar poligonal (contorno do lance, propriedades nos eixos locais, J aproximado); canto em L de vigas
   desenhado face a face, sem pilar, ligado por elo rígido.
 - K.2d (D-61): canto em L oblíquo (tolerância b/(2·sen α)) e diafragma por nó mestre e escravos (critério, Q3 (a)).
-Corpos: um edifício por corpo (D-82, K.2e2). Pilar Em L e Em U pelas abas (K.2e3, D-83). Pendentes (K.2e): pilar Perfil sem polígono e polígono com
-lado inclinado (erro K2-SECAO), mecanismo por rótulas (com o solver).
+Corpos: um edifício por corpo (D-82, K.2e2). Pilar Em L e Em U pelas abas (K.2e3, D-83). Pendentes (K.2e): pilar Perfil sem polígono e
+mecanismo por rótulas (com o solver). Lado inclinado: J por integração numérica (K.2e5a, D-180).
 """
 from __future__ import annotations
 
@@ -140,24 +140,28 @@ class _Gerador:
     def secao_poligonal(self, poligono, angulo) -> str:
         """Pilar poligonal (K.2c): propriedades nos eixos locais do pilar (y local = (cos a, sin a), z local
         perpendicular em planta), com o Iyz e o ângulo do eixo principal mais próximo do y local (|θ| ≤ 45°, positivo
-        do y para o z local); J pela soma dos retângulos (MODELO-ANALITICO 4.2). Lado inclinado nos eixos locais: None."""
+        do y para o z local); J pela soma dos retângulos (MODELO-ANALITICO 4.2); com lado inclinado nos eixos locais,
+        J por integração numérica (K.2e5a, D-180)."""
         c, s_ = math.cos(angulo), math.sin(angulo)
         cx, cy = pg.centroide(list(poligono))
         locais = [((x - cx) * c + (y - cy) * s_, (y - cy) * c - (x - cx) * s_) for x, y in poligono]
-        pr = sec.propriedades_poligono(locais)
-        if pr is None:
-            return None
         dims = tuple((f"v{i}_{eixo}", ct.arred(c_)) for i, (u, w) in enumerate(locais) for eixo, c_ in (("y", u), ("z", w)))
         ident = ct.id_curto("S", "poligonal", dims)
-        if ident not in self.secoes:
+        if ident not in self.secoes:             # a seção se repete por lance: o J numérico sai uma vez só
+            try:
+                pr = sec.propriedades_poligono(locais)
+            except sec.SecaoInvalida:
+                return None
             if pr.iyz == 0.0:
                 ang = 0.0
             elif abs(pr.iy - pr.iz) <= 1e-12 * (pr.iy + pr.iz):
                 ang = math.copysign(math.pi / 4, -pr.iyz)
             else:                         # tan 2θ = −2·Iyz/(Iy − Iz) (Gere & Goodno, eixos principais de áreas planas)
                 ang = 0.5 * math.atan(-2.0 * pr.iyz / (pr.iy - pr.iz))
+            ortogonal = sec.retangulos_ortogonais(locais, "y") is not None
             self.secoes[ident] = ct.SecaoAnalitica(ident, "Poligonal", pr.area, pr.iy, pr.iz, pr.iyz, ang, pr.j,
-                                                   pr.j_aproximado, dims)
+                                                   pr.j_aproximado, dims,
+                                                   "formula_fechada" if ortogonal else "integracao_numerica")
         return ident
 
     def material(self, fck) -> str:
@@ -240,8 +244,8 @@ class _Gerador:
                 else:
                     secao = self.secao_retangular(lance.b, lance.h)
                 if secao is None:
-                    self.erro("K2-SECAO", f"{pilar.nome}: polígono com lado inclinado nos eixos do pilar; sem regra de "
-                              "torção até a integração numérica (G04, MODELO-ANALITICO 4.2)", pilar.id)
+                    self.erro("K2-SECAO", f"{pilar.nome}: contorno do pilar inválido para a seção (lados cruzados ou "
+                              "sem área)", pilar.id)
                     break
                 ang = p.angulo
                 v_ref = (math.cos(ang), math.sin(ang), 0.0)
@@ -862,8 +866,9 @@ def _distancia_poligono(p, poli) -> float:
 
 
 def _saida_do_poligono(eixo, poli, s, sentido) -> float:
-    """Abscissa em que o eixo, andando de s no sentido dado, sai do polígono (a face do pilar). Fora dele: s."""
-    if pg.ponto_no_poligono(_ponto_em(eixo, s), poli) == pg.FORA:
+    """Abscissa em que o eixo, andando de s no sentido dado, sai do polígono (a face do pilar). Fora dele ou sobre a
+    face (viga desenhada até a face do pilar): s."""
+    if pg.ponto_no_poligono(_ponto_em(eixo, s), poli) != pg.DENTRO:
         return s
     acum = _acumulados(eixo)
     cortes = []

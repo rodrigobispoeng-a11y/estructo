@@ -14,7 +14,7 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | pytest | 9.2.0 | MIT | Sim | Em uso (só desenvolvimento) | Testes |
 | pytest-qt | 4.5.0 | MIT | Sim | Em uso (só desenvolvimento) | Testes de tela |
 | numpy | 2.5.3 | BSD-3-Clause | Sim | `requirements.txt` (malhas do renderer, ADR-0005) | Cálculo, malhas do ensaio |
-| scipy | — | BSD-3-Clause | Sim | Candidata | Cálculo, solver esparso |
+| scipy | 1.18.1 | BSD-3-Clause; a wheel `win_amd64` traz OpenBLAS (BSD-3), LAPACK (BSD-3-Open-MPI) e o runtime do GCC (GPL-3 com a GCC Runtime Library Exception 3.1); a de Linux traz ainda libquadmath (LGPL-2.1, ligação dinâmica) | Sim | `requirements.txt` (ADR-0009 aprovado em 12/11/2026) | Solver linear (G04): Cholesky em banda, SuperLU |
 | ezdxf (com pyparsing, fonttools, typing_extensions) | 1.4.5 | MIT (pyparsing MIT, fonttools MIT, typing_extensions PSF) | Sim | `requirements.txt` (J.20b, 12/11/2026) | Importação de DXF dos detalhes típicos; depois DXF de saída |
 | ifcopenshell | — | LGPL-3.0 | Sim (LGPL, ligação dinâmica) | Candidata | IFC (G03) |
 | reportlab | — | BSD | Sim | Candidata | PDF |

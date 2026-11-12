@@ -4,8 +4,9 @@ Normas ambíguas, dados faltando e bloqueios. Formato de cada entrada: data, ite
 pergunta, hipótese conservadora adotada (e onde ela está marcada no código), estado (aberta /
 respondida em <data>).
 
-Numeração por frente (12/11/2026): Análise D-90 a D-99, Volumetria D-100 a D-129, Fase J, desenho, editor e lajes
-D-130 em diante. Por isso os números não são contínuos.
+Numeração por frente (12/11/2026): Análise D-90 a D-99 e, depois, D-180 a D-199; Volumetria D-100 a D-129; Fase J,
+desenho, editor e lajes D-130 a D-159; Fase M (controle por IA via MCP) D-160 a D-179. Por isso os números não são
+contínuos.
 
 Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso à V25 do TQS (P13).
 
@@ -59,7 +60,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   curta (12,0001 m dá peça de 0,5001 m): regra de peça mínima ou de distribuir as emendas a decidir.
 - Estado: aberta (hipótese adotada).
 
-## D-140 — Ganchos dos tipos paramétricos do ferro (hipótese adotada, 12/11/2026, P.3b)
+## D-145 — Ganchos dos tipos paramétricos do ferro (hipótese adotada, 12/11/2026, P.3b)
 
 - Data: 12/11/2026. Item: P.3b. Código: `estructo/desenho/tipos_ferro.py`.
 - Pergunta: (1) as pontas retas mínimas dos ganchos (barras: 2ø, 4ø, 8ø; estribos: 5ø e 5 cm, 10ø e 7 cm) conferem
@@ -71,6 +72,85 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   de 180° se cruzam, os de 90° ficam sobre os lados e os de 135° na mesma diagonal (comprimento certo); a
   representação se resolve na P.3d. Fecho num vértice côncavo pode cruzar outro lado: levar ao `verificar` na P.3d.
 - Estado: aberta (hipótese adotada).
+
+## D-181 — Deformação por cortante no elemento de barra do pórtico (aberta, 12/11/2026, S.1)
+
+- O protótipo do ADR-0009 usa Euler-Bernoulli (sem deformação por cortante). Em vigas altas e pilares-parede a
+  cortante muda a rigidez; não se sabe se o pórtico e a grelha do TQS a consideram (o significado das colunas 2 e 3
+  das SECOES do .GRE, zeradas no Mod-Padrão, não está decifrado).
+- Hipótese até a resposta: sem cortante (como o protótipo), declarada nas capacidades do backend. Pergunta ao Eng.
+  Rodrigo junto do aceite do ADR-0009; conferir na primeira comparação com o TQS.
+
+## D-180 — Constante de torção de pilar poligonal com lado inclinado (hipótese adotada, 12/11/2026, K.2e5a)
+
+- Antes: erro K2-SECAO ("sem regra de torção até a integração numérica"). Agora J sai da função de tensão de Prandtl
+  (−∇²φ = 2 na seção, φ = 0 no contorno, J = 2∫φ dA; Timoshenko & Goodier, 3.ª ed., cap. 10) por elementos
+  triangulares lineares na própria seção (triangulação do polígono refinada pelos pontos médios, ao menos 4 mil
+  triângulos, extrapolação de Richardson entre as duas últimas malhas), resolvido por gradientes conjugados em numpy.
+  Não é o solver do G04 nem pede o ADR dele: é propriedade de seção, como a área. Seção marcada com fonte
+  "integracao_numerica" (MODELO-ANALITICO 4.2).
+- Conferido contra o livro: quadrado (k1 = 0,1406), retângulo 2:1 girado (0,229), triângulo equilátero (√3·a⁴/80),
+  com erro abaixo de 0,1 % nesses casos convexos; em polígono côncavo (L, U girados) o canto reentrante baixa a
+  convergência e o erro fica em cerca de 0,2 a 0,3 % (revisor, contra malha de 256 mil triângulos); tolerância
+  declarada nos testes 0,5 %. Polígono com lados cruzados é recusado (SecaoInvalida, K2-SECAO no pórtico).
+- Antecipação consciente: o ROADMAP amarrava a integração numérica ao G04; ela entra antes porque não é solver.
+- O polígono ortogonal (L, U, poligonal com lados nos eixos) continua pela soma dos retângulos, aproximação da
+  especificação. Trocar esses pelo numérico muda o J dos pilares L e U já aprovados: fica para decisão (proposta:
+  trocar no caso comparativo do pórtico com o TQS, que diz qual dos dois o TQS usa).
+- Pilar Perfil (K.2e5b) continua erro: falta o catálogo de perfis (fonte, nomes e dimensões), que não se inventa.
+
+## D-160 — Onde guardar o registro de ações da IA (aberta, 12/11/2026, M.1)
+- Item: M.1 (ADR-0008, seção 6).
+- Pergunta: o registro de cada pedido da IA (cliente, nível, ferramenta, parâmetros, resultado, IDs, revisão) vai
+  dentro do arquivo do projeto, junto com o modelo, ou num arquivo à parte ao lado dele?
+- Hipótese adotada (conservadora): dentro do arquivo do projeto, só acrescentando linhas, para acompanhar o modelo até
+  a trilha de auditoria da emissão (PLANEJAMENTO 7.5). O custo é o arquivo crescer com o uso.
+- Resolve com: decisão do Eng. Rodrigo na validação do ADR-0008.
+
+## D-161 — Ações que hoje não passam por comando de domínio (aberta, 12/11/2026, M.1)
+- Item: M.1. Pavimentos, critérios, materiais, seções, unidades, estilos e outras configurações mudam por
+  `QUndoCommand` da interface (`SubstituirEdificio`, `SubstituirCriterios`, `SubstituirMateriais`... em
+  `estructo_ui/janelas/`, e `AlterarValor`/`TrocarEstado` na janela principal). Têm desfazer, mas não passam pelo
+  domínio nem pela validação do `Historico`. Lista completa no ADR-0008 (Evidências).
+- Pergunta: essas ações entram na superfície MCP já no M.2, ou só depois de virarem comandos de domínio?
+- Hipótese adotada (conservadora): ficam fora do MCP até virarem comando de domínio, cada uma por item próprio no
+  ROADMAP (princípio 1 do PLANEJAMENTO 10.1: um caminho só).
+- Resolve com: validação do ADR-0008.
+
+## D-162 — Proposta da IA quando o modelo mudou antes do aceite (aberta, 12/11/2026, M.1)
+- Item: M.1 (ADR-0008, seção 4).
+- Pergunta: se o engenheiro mexe no modelo enquanto uma proposta da IA espera o aceite, a proposta é recusada como
+  obsoleta ou é replanejada sozinha sobre o modelo novo?
+- Hipótese adotada (conservadora): recusada como obsoleta pela revisão do projeto; a IA planeja de novo e o engenheiro
+  vê a nova prévia.
+- Resolve com: validação do ADR-0008.
+
+## D-163 — Unidades na borda MCP (aberta, 12/11/2026, M.1)
+- Item: M.1 (ADR-0008, seção 5).
+- Pergunta: a tela segue um perfil de apresentação configurável por projeto (ADR-0001). A borda MCP segue esse perfil
+  em cada chamada, ou usa unidades fixas declaradas em cada parâmetro, independentes do perfil?
+- Hipótese adotada: unidades fixas, as do perfil padrão "TQS" do ADR-0001 (comprimentos em m, seções em cm, armadura
+  em mm, forças em tf, ângulos em graus), declaradas no esquema de cada ferramenta. Assim o esquema que a IA leu não
+  muda quando o engenheiro troca o perfil. Conversão para o núcleo só na borda, com teste dimensional.
+- Resolve com: validação do ADR-0008.
+
+## D-140 — Regras da solução de barras de lajes que o TQS aplica (aberta, 12/11/2026, L.1)
+
+- Data: 12/11/2026. Item: L.1 (`docs/desenho/LAJES-REFERENCIA.md`, seções 2, 3 e 9).
+- Falta dado: o inventário dos DXFs de exemplo mostra o resultado, mas não a regra. Três pontos ficam em aberto:
+  - como o TQS conta as barras numa faixa (19 C/20 em 380 cm; a primeira barra conta? há desconto nas bordas?);
+  - qual o comprimento do negativo para cada lado do apoio (fração do vão ou diagrama decalado com ancoragem);
+  - o tamanho das dobras nas pontas (4 e 5 cm observados; altura menos cobrimentos?).
+- Hipótese até a resposta (conservadora, para a L.7):
+  - quantidade por faixa = largura da faixa/espaçamento, arredondado para cima (reproduz 19 e 12 do exemplo);
+  - negativo pelo diagrama de momentos decalado mais a ancoragem da NBR 6118, nunca menor que a fração de vão que os
+    critérios do TQS indicarem;
+  - dobra = h − cobrimento superior − cobrimento inferior.
+- Leitura do desenho: o TQS desenha uma barra por faixa, e a mesma posição se repete em várias faixas (a soma vai
+  para a tabela). A frase "cada posição desenhada uma vez" do `PADRAO-DESENHO-ARMACAO.md` (seção 6) e do PLANEJAMENTO
+  11.6 (item 5) vale como "uma vez por faixa"; nenhum critério aprovado muda.
+- Resolve com: critérios de armação de lajes do TQS V22 e geometria dos DXFs `L_3_14` e `L_3_15`, lidos no computador
+  do Eng. Rodrigo; pranchas do escritório (D-132).
 
 ## D-139 — Pino de dobra e convenção de comprimento do ferro (respondida, 12/11/2026, P.3a)
 
@@ -181,6 +261,55 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   maior ficaria concentrada no fim.
 - Estado: decidida em 12/11/2026 (00h51): o Eng. Rodrigo aceitou a proposta.
 
+## D-99 — Geometria da laje nervurada e peso próprio pelos vazios (hipóteses adotadas, 12/11/2026, K.3d8a)
+
+- `Laje.nervura` (`NervuraLaje`): fôrma do catálogo (K.3d3a), capa, ângulo, peso do enchimento (kN/m³) e os vazios
+  (`VazioLaje`: centro e larguras médias nos eixos da fôrma; 0 = inteiro). O vazio cortado junto da viga (o TQS grava
+  `VNERV` com 29 cm) é cortado por um plano vertical: o lado que fica mantém a inclinação
+  (`formas_nervura.larguras_cortadas`). Onde não há vazio a laje é maciça (como no TQS, que lista cada vazio no LDF com `VNERV`). Espessura =
+  capa + altura da fôrma (erro de validação se não bater).
+- Peso próprio: volume de maciça depois do recorte dos encontros menos os vazios com centro dentro do contorno; vazio
+  pela fórmula do prismatoide (bases retangulares embaixo e em cima). Hipótese: o vazio não invade a faixa de viga
+  nem de pilar: o vazio cuja base invade a planta de uma viga ou de um pilar não é descontado (o recorte já tirou esse
+  volume; descontar de novo seria contra a segurança), com aviso; vazio com centro fora do contorno avisa e não
+  desconta. Fôrma unidirecional e laje treliçada continuam com o peso de maciça (conservador, aviso) até o K.3d8b.
+- A fôrma pode variar por ocorrência (exceção H.3), lida do arquivo como `NervuraLaje`.
+- Importação do LDF: NERV dá, por direção, nervura embaixo (LN), vazio médio (DN) e nervura em cima (LS); intereixo
+  = DN + (LN + LS)/2, vazio embaixo = intereixo − LN, em cima = intereixo − LS. ENCH lido como tf/m³ (convertido
+  com 9,80665), sem caso com enchimento para conferir; no Mod-Padrão ENCH = 0. Cada `VNERV` vai para a nervurada
+  que contém o centro (fora de nervurada, aviso); os eixos da fôrma são os do primeiro `VNERV` da laje, e o vazio
+  girado de 90° em relação a eles troca ESX e ESY.
+- Evidência (Mod-Padrão, só na pasta privada): 129 vazios na Cobertura, 19 cortados; peso próprio de 46,79 para
+  25,44 tf; sem os pilares, 20,86 tf contra 20,72 do TQS (+0,7 %; 2 vazios de canto encostam num elemento inclinado e
+  não foram descontados). A grelha do TQS parece não levar o peso dos pilares; conferir no K.7c.
+- K.3d8b (grelha): linhas nas nervuras, a meio intereixo do centro do primeiro vazio inteiro e a cada intereixo (no
+  Mod-Padrão as linhas caem nas mesmas abscissas das nervuras do .GRE do TQS). Barra com vazio logo ao lado da face
+  da nervura é nervura: T de `secao_da_nervura` × largura tributária / intereixo (a inércia por nervura confere com a
+  do .GRE, 1,80e-4 m⁴); torção pela soma dos retângulos, dividida pelo critério `grelha_divisor_torcao_nervuras`
+  (padrão 100, o valor que o .GRE traz nas seções das nervuras; o NERVURA.DAT não tem esse critério). As outras são
+  trecho maciço: retângulo largura × espessura, G1. Fôrma só a 0° ou 90° da planta (a malha é ortogonal).
+  Ainda não: trecho maciço em 4 nervuras e capitéis (o .GRE tem barras de capitel com divisores 1,6 e 6), treliçada
+  e unidirecional (K.3d8c). Cobertura do Mod-Padrão: 591 barras contra 704 do .GRE; PP da grelha 20,86 tf.
+- Convenção única das direções (corrigida na revisão do K.3d8b): na `FormaNervura`, `intereixo_x` e `vazio_*_x` são
+  das nervuras que correm em x, medidos em y; então a extensão do vazio ao longo de x vem de `vazio_*_y`
+  (`formas_nervura.extensoes_do_vazio`). `VazioLaje.medida_x` é a largura ao longo de x (como o ESX do VNERV). No
+  NERV do LDF, as medidas X (DNX = ESX) são ao longo de x, então vão para os campos `_y` da fôrma; os eixos da fôrma
+  são os da laje (ANG), e o VNERV girado de 90° em relação a ela troca ESX e ESY. No Mod-Padrão a fôrma é quadrada e
+  nada muda nos números.
+- K.3d8c1 (capitéis): `NervuraLaje.capiteis` (polígonos; o CAPITEL do LDF, sem o ponto repetido que o fecha, vai para
+  a nervurada que contém o centroide). Barra de laje com o meio dentro ou na borda do capitel: retângulo, flexão / 1,6
+  e torção / 6 (critérios `grelha_capitel_divisor_flexao` e `_torcao`, padrões do NERVURA.DAT, que tem o mesmo 6 para
+  barras internas e de bordo). No .GRE do Mod-Padrão as seções do capitel trazem I = retângulo / 1,6 e o 6 na coluna
+  da torção, conferido. Diferença que fica: o TQS põe linhas a meio intereixo dentro do capitel (156 barras de
+  capitel contra 28 aqui); a regra "trecho maciço em 4 nervuras" ainda não foi entendida (K.3d8c2).
+- K.3d8c2, leitura do FOR0004M.GRE (capitel de baixo da L1 da Cobertura, 12/11/2026): na direção x as linhas do
+  capitel ficam a cada e/2 (0,325) e a largura das barras é a do capitel dividida pelo número de intervalos (2,02 / 6 =
+  0,3367; metade nas linhas de borda). Na direção y as linhas são 0,1782, 0,3564, 0,5364, 0,8614 e 1,1864: a meio
+  intereixo só depois da primeira nervura, e entre a viga e ela três intervalos quase iguais (0,1782; 0,1782; 0,18);
+  as larguras 0,2691 e 0,1345 não saem da mesma conta. Sem uma regra que explique as duas direções, o K.3d8c2 não
+  implementa as linhas do capitel (não inventar); falta outro .GRE com capitel ou a documentação do TQS.
+- Estado: aberta até o caso comparativo da grelha nervurada (K.3d8c2, K.7c).
+
 ## D-98 — Leitura do LDF do TQS (planta de fôrmas) (hipóteses adotadas, 12/11/2026, K.7a)
 
 - LDF dos quatro pavimentos do Mod-Padrão enviados pelo Eng. Rodrigo em 12/11/2026 (só na pasta privada). O formato
@@ -239,8 +368,20 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
     comprimento da barra de laje em apoio elástico independente 1,5 × espessura; fechamento de bordo livre articulado
     com largura relativa 0,05; precisão para igualar nós 2 mm e interseção próxima da ponta 5 cm; engaste parcial de
     lajes no lugar da barra rígida e nos pilares no meio da laje (0); Wood-Armer ligado.
+  - K.3d6a (12/11/2026): o máximo de 1 m vira `grelha_barra_maxima`; a barra mais longa é dividida em n = teto(L/1)
+    partes iguais, como no FOR0003M.GRE (trecho de 2,15 m em três de 0,717). Os .GRE com laje do Mod-Padrão não têm
+    barra acima de 1 m; os FOR000n.GRE sem laje têm vigas de até 4,1 m, que são de outro modelo (só vigas) e não
+    contrariam a regra. O mínimo de 30 cm não é corte de barra (o FOR0003M.GRE tem 109 barras menores): fica aberto.
   - Nervuradas (NERVURA.DAT): seção T; trecho maciço discretizado em 4 nervuras; capitel com divisor de torção 6
     (internas e de bordo) e de flexão 1,6; plastificação de extremos desligada; divisor especial 200 na treliçada.
+- K.3d7a (12/11/2026): inércia T das vigas na grelha aplicada (critério `grelha_secao_t`, padrão 1). Hipóteses: a mesa
+  é a do pórtico (P11, item 14.6.2.2, D-53), gerada com a mesa ligada mesmo que `portico_secao_t` esteja desligado;
+  a torção é a da alma retangular, como a barra de viga do .GRE do TQS (J igual ao da seção retangular, conferido nas
+  vigas 14 × 35 da FOR0003M); laje ao lado não maciça (nervurada, treliçada) ainda sem mesa (K2-MESA-TIPO, K.3d8).
+  No Tipo do Mod-Padrão, a largura colaborante confere com o .GRE em parte das vigas (bf 0,3762 e 0,2690, Iy igual)
+  e difere em outras (0,3612, 0,562, 0,984, 0,6125 contra 0,3631, 0,3481, 0,4542, 0,5682…): evidência para o K.7c,
+  sem ajuste até o caso comparativo. G10 (engaste parcial 0,9) continua pendente: falta saber em que ligação o TQS
+  aplica o fator (K.3d7b).
 - Estado: aberta; cada regra vira um subitem do K.3d com teste.
 
 ## D-96 — Leitura dos catálogos de lajes do TQS (FABNER.DAT e ENCHTRE.DAT) (hipóteses adotadas, 12/11/2026, K.3d3b)
@@ -318,7 +459,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   (a maior do caso mede 0,6 m vezes o tamanho dos símbolos). Sem valores numéricos nas setas até o K.7.
 - Esforços, diagramas, escala de cores por direção (Fx, Fy, Fz, Mx, My, Mz), isocurvas e discretização ficam no K.5b,
   depois do solver (G04): nenhuma tela mostra esforço sem cálculo validado.
-- Estado: aberta (eixos locais do pilar para o ADR do solver).
+- Estado: **decidida** em 12/11/2026 11h42 (ADR-0009 aprovado, seção D): v_ref sempre como referência do z local; o
+  gerador do pilar e do elo vertical passa a gravar (−sen a, cos a, 0) no S.2. A conferência com a convenção do TQS
+  fica para a primeira comparação.
 
 ## D-91 — Malha da laje sobre a face do pilar e tocos G12 (hipóteses adotadas, 12/11/2026, K.3d1)
 
@@ -1587,6 +1730,81 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Nome repetido ao adicionar ou importar ganha sufixo " (2)", " (3)"…; definição que não monta com os valores padrão é
   recusada ao gravar. Quatro exemplos de fábrica: mesa, reservatório cilíndrico com tampa cônica, pilar metálico I com
   placa de base e guarda-corpo.
+
+## D-114 — Escada antes do solver: na grelha ou só como carga nos apoios? (12/11/2026, K.9b)
+
+- Data: 12/11/2026. Item: K.9b (proposto). Origem: lances do Tipo do Mod-Padrão, que o TQS processa na grelha (GRE).
+- Pergunta ao Eng. Rodrigo: enquanto a grelha não tiver barras fora do plano (K.3d) e não houver solver (G04), o lance
+  entra na grelha como barras inclinadas ou só como reação nas vigas e no patamar de apoio?
+- Recomendação: só como carga nos apoios, com aviso, até o K.3d; depois, barras inclinadas como no TQS. Afeta a
+  comparação do K.7c (contagem de barras e somatórios do Tipo).
+- Estado: respondida em 12/11/2026 pelo Eng. Rodrigo: só como carga nos apoios por ora, com aviso; barras
+  inclinadas na grelha depois do K.3d.
+
+## D-113 — Escada: elemento próprio ou laje inclinada? (12/11/2026, K.9b)
+
+- Data: 12/11/2026. Item: K.9b (proposto). PLANEJAMENTO 11.6: escadas usam o motor de laje.
+- Pergunta ao Eng. Rodrigo: a escada é um elemento próprio (lance: planta, cota inicial e final, degraus, espessura,
+  cargas) ou uma laje com inclinação e atributo de degraus?
+- Recomendação: elemento próprio que usa o motor de laje no cálculo; a tela, o 3D, o somatório (peso próprio do lance
+  inclinado mais degraus) e o detalhamento (G10A) ficam específicos, e a importação do LANCE do TQS é direta.
+- Estado: respondida em 12/11/2026 pelo Eng. Rodrigo: elemento próprio (lance), com o motor de laje no cálculo.
+
+## D-112 — Nível auxiliar da planta: como no TQS ou desnível por elemento? (12/11/2026, K.9a)
+
+- Data: 12/11/2026. Item: K.9a (proposto). PLANEJAMENTO ENT-03 (níveis intermediários). Origem: patamar e viga de
+  apoio dele a meia altura no Tipo do Mod-Padrão (PAX do TQS), hoje descartados na importação (D-98).
+- Pergunta ao Eng. Rodrigo: o pavimento ganha níveis auxiliares (número e cota relativa) e a laje ou viga aponta o
+  nível, como o PAX do TQS, ou basta o desnível por elemento que já existe (rebaixo da laje, DFS da viga)?
+- Recomendação: níveis auxiliares como no TQS. Só com o desnível, o pórtico liga a viga ao nó do pilar no nível do
+  pavimento por um trecho rígido do tamanho do desnível (errado); com o nível, o pilar ganha nó na cota certa e a
+  importação fica direta.
+- Estado: respondida em 12/11/2026 pelo Eng. Rodrigo: níveis auxiliares como no TQS.
+
+## D-111 — Carga linear na laje (hipóteses adotadas, 12/11/2026, K.4d)
+
+- Data: 12/11/2026. Item: K.4d (PLANEJAMENTO 4.4, CAR-02; parede sobre laje).
+- A carga linear pertence à laje (lista `cargas_lineares`), com a polilinha em coordenadas da planta. Ela anda,
+  gira e espelha com a laje, e não passa para outra laje pelo "copiar propriedades".
+- Validação (conservadora): a polilinha fica inteira dentro do contorno ou na borda e fora dos furos. Parede que sai
+  da laje é erro, porque a parte de fora não teria onde apoiar no modelo da laje.
+- Somatório: total = valor × comprimento da polilinha, numa parcela própria por linha.
+- Entrega à grelha (Modelo IV), feita para o balanço do somatório, não para a forma do diagrama:
+  - a linha é cortada em pedaços de até 5 cm;
+  - o peso de cada pedaço vai às barras da laje a menos de um passo de malha R (comprimento mediano das barras da
+    laje), com peso (1 − d/R);
+  - o pedaço que fica sobre uma viga (dentro da meia largura dela) vai às barras da viga, porque é ela que apoia a
+    parede;
+  - um fator linear f(x, y) preserva a resultante e os momentos em torno dos dois eixos, como na D-59. Com malha
+    alinhada, só o momento possível é corrigido; com fator negativo, fica só a resultante, com o aviso
+    K4-LINHA-MOMENTO.
+- Laje sem barra própria na grelha (revisão de 12/11/2026): a parede vai inteira às barras de viga mais próximas,
+  com o aviso K4-LINHA-NA-VIGA, em vez de sair do balanço. Hipótese conservadora quanto ao equilíbrio (a carga não
+  some); a distribuição entre as vigas é só a que preserva resultante e momentos. Sem barra nenhuma: K4-SEM-BARRA.
+- Diferença conhecida do TQS: ele aplica a carga linear da laje como cargas concentradas nos cruzamentos com as barras
+  da grelha. O contrato do snapshot só tem carga uniforme por barra; a resultante e os momentos batem, mas os esforços
+  locais perto da parede podem diferir. Comparar no K.7c (parede DIP da L4 do Mod-Padrão).
+- Resolve com: a comparação do K.7c. Se a diferença local pesar, a carga concentrada entra no contrato do snapshot
+  (frente de Análise).
+
+## D-110 — Editor dos paramétricos e grupo (hipóteses adotadas, 12/11/2026, N.4c3)
+
+- O editor trabalha na biblioteca do escritório. Editar um exemplo de fábrica cria um objeto novo no escritório (os
+  exemplos não mudam). Cada parte é uma linha de texto: dimensões `chave = expressão | …`, pontos `x; y | …`,
+  posição `dx; dy; dz`, replicação `n; px; py; pz`; o `;` dentro de parênteses é da função.
+- O grupo não se seleciona sozinho no clique (o sólido avulso continua editável); "Selecionar grupo" leva a seleção
+  ao grupo inteiro, e aí Mover, Girar, Copiar e Apagar da aba Modelo agem em todos. "Desagrupar" esvazia o grupo e
+  mantém o nome da definição como registro. A cópia de um grupo forma um grupo novo, como nos eixos.
+- Mudar a definição na biblioteca não muda os objetos já inseridos (são sólidos comuns, D-104).
+
+## D-109 — Inserir objeto paramétrico (hipóteses adotadas, 12/11/2026, N.4c2)
+
+- A janela mostra os exemplos de fábrica e a biblioteca do escritório, que fica em
+  `objetos-parametricos.estructo-parametricos.json` na pasta das bibliotecas (Preferências; sem pasta, na de
+  recuperação), como os detalhes típicos. "Importar…" junta outra biblioteca à do escritório e grava na hora.
+- Valores e ângulo se escolhem antes do clique; o clique (planta ou 3D) dá o ponto de inserção. No 3D, a cota do ponto
+  clicado vira a base, no pavimento achado como na D-103.
+- A biblioteca dentro do arquivo do projeto continua a pergunta da D-105.
 
 ## D-108 — Varredura por cliques (hipóteses adotadas, 12/11/2026, N.4c1)
 

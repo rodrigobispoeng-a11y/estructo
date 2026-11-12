@@ -19,7 +19,7 @@ from estructo.propriedades import CALCULADO, ESCOLHA, NUMERO, TEXTO, DescricaoOb
 # comando da planta → id do comando no registro (ribbon, busca, repetir com Enter)
 COMANDOS = {"vol_caixa": "volumetria.caixa", "vol_cilindro": "volumetria.cilindro", "vol_cone": "volumetria.cone",
             "vol_extrusao": "volumetria.extrusao", "vol_revolucao": "volumetria.revolucao",
-            "vol_varredura": "volumetria.varredura"}
+            "vol_varredura": "volumetria.varredura", "vol_parametrico": "volumetria.parametrico"}
 DICAS = {
     "vol_caixa": ("Caixa de volumetria", "clique dois cantos opostos da base, na planta ou no 3D (altura de 1 m; muda no painel)"),
     "vol_cilindro": ("Cilindro de volumetria", "clique o centro e um ponto da borda da base, na planta ou no 3D"),
@@ -30,6 +30,8 @@ DICAS = {
     "vol_revolucao": ("Revolução de volumetria", "clique o ponto do eixo de giro, na planta ou no 3D (o perfil muda no painel)"),
     "vol_varredura": ("Extrusão ao longo de caminho", "clique os pontos do caminho e Enter, na planta ou no 3D (seção "
                                                       "de 20 × 20 cm; muda no painel)"),
+    "vol_parametrico": ("Objeto paramétrico", "clique o ponto de inserção, na planta ou no 3D (o objeto, os valores e o "
+                                              "ângulo vêm da biblioteca)"),
 }
 
 
@@ -109,7 +111,7 @@ def descricao_para(objetos) -> DescricaoObjeto:
 
 
 ICONES = {"Caixa": "vol_caixa", "Cilindro": "vol_cilindro", "Cone": "vol_cone", "Extrusão": "vol_extrusao",
-          "Revolução": "vol_revolucao", "Varredura": "vol_varredura"}
+          "Revolução": "vol_revolucao", "Varredura": "vol_varredura", vol.PARAMETRICO: "vol_parametrico"}
 
 
 class AtributosVolumetria:
@@ -202,9 +204,57 @@ def iniciar_no_3d(vistas, comando: str, ativa, ao_pedir) -> int:
     return n
 
 
+def preparar(janela, comando: str) -> bool:
+    """N.4c2: antes do clique, o objeto paramétrico se escolhe na biblioteca (os outros sólidos não pedem nada).
+    Devolve se o comando segue."""
+    if comando != "vol_parametrico":
+        return True
+    if janela._planta_de_trabalho() is None and not any(v.cena.edificio is not None for v in janela._vistas_3d()):
+        return True                               # sem onde clicar: a janela principal avisa, sem abrir a biblioteca
+    from estructo.modelo import parametricos as pm
+    from estructo_ui import volumetria_parametricos as vp
+    escolha = vp.perguntar_parametrico(janela)
+    pm.definir_insercao(escolha)
+    return escolha is not None
+
+
 def criar_pela_planta(edificio, pavimento_id: str, tipo: str, pontos):
     """A diferença do `criar_volumetria` com os campos dos pontos clicados, ou None se os pontos não bastam."""
+    if tipo == vol.PARAMETRICO:                   # N.4c2: o objeto escolhido na biblioteca, no ponto clicado
+        from estructo.modelo import parametricos as pm
+        return pm.inserir_no_ponto(edificio, pavimento_id, tuple(pontos[-1]))
     campos = vol.campos_dos_pontos(tipo, pontos)
     if campos is None:
         return None
     return vol.criar_volumetria(edificio, pavimento_id, tipo, **campos)
+
+
+# --- grupo do objeto paramétrico (N.4c3) -------------------------------------------------------------
+def selecionar_grupo(janela) -> bool:
+    """Volumetria › Selecionar grupo: a seleção leva junto os sólidos inseridos com ela (Mover, Girar, Copiar e
+    Apagar da aba Modelo agem no grupo inteiro)."""
+    e = janela._edificio_de_trabalho()
+    if e is None or not janela._selecao_3d:
+        janela.statusBar().showMessage("Selecione um sólido do objeto paramétrico", 4000)
+        return False
+    todos = vol.ids_do_grupo(e, janela._selecao_3d)
+    janela._selecionar_do_3d(todos)
+    return True
+
+
+def desagrupar(janela) -> bool:
+    """Volumetria › Desagrupar: os sólidos do grupo passam a ser avulsos, pelo comando de domínio."""
+    from estructo.modelo.comandos import ComandoRecusado
+    e = janela._edificio_de_trabalho()
+    if e is None:
+        return False
+    try:
+        dif = vol.desagrupar_volumetria(e, janela._selecao_3d)
+    except ComandoRecusado as recusa:
+        janela.statusBar().showMessage(f"Desagrupar: {recusa}", 5000)
+        return False
+    return janela._executar_dominio(dif)
+
+
+ACOES = {"volumetria.selecionar_grupo": selecionar_grupo, "volumetria.desagrupar": desagrupar}
+

@@ -3347,6 +3347,8 @@ class JanelaPrincipal(QMainWindow):
 
     def _iniciar_volumetria(self, comando: str) -> bool:
         """N.2/N.2b: o sólido se cria na planta ou no 3D; o que concluir primeiro encerra o comando nos dois."""
+        if not vol_ui.preparar(self, comando):                   # N.4c2: o paramétrico escolhe na biblioteca antes
+            return False
         planta = self._planta_de_trabalho()
         vistas = [v for v in self._vistas_3d() if v.cena.edificio is not None]
         if planta is None and not vistas:
@@ -4936,12 +4938,18 @@ class JanelaPrincipal(QMainWindow):
                                       pref.ler_biblioteca_cargas(self.configuracoes), self)
         if not janela.exec():
             return False
-        cargas = janela.cargas()
-        if cargas == list(elemento.cargas):
+        cargas, campos = janela.cargas(), {}
+        if cargas != list(elemento.cargas):
+            campos["cargas"] = cargas
+        if tipo == "Laje" and janela.cargas_lineares() != list(elemento.cargas_lineares):   # K.4d: paredes
+            campos["cargas_lineares"] = janela.cargas_lineares()
+        if not campos:
             return True
-        ok = self._executar_dominio(cm.alterar(e, elemento.id, cargas=cargas))
+        ok = self._executar_dominio(cm.alterar(e, elemento.id, **campos))
         if ok:
-            self.statusBar().showMessage(f"Cargas de {elemento.nome}: {len(cargas)} lançada(s)", 4000)
+            paredes = len(elemento.cargas_lineares) if tipo == "Laje" else 0
+            self.statusBar().showMessage(f"Cargas de {elemento.nome}: {len(cargas)} lançada(s)"
+                                         + (f", {paredes} parede(s)" if paredes else ""), 4000)
         return ok
 
     def abrir_modelo_analitico(self):
@@ -5219,6 +5227,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("vigas.viga_viga", lambda: self.iniciar_anotacao("viga_viga"))         # J.15o
         for anotacao, ident in vol_ui.COMANDOS.items():                                  # N.2: volumetria
             r.definir_acao(ident, lambda a=anotacao: self.iniciar_anotacao(a))
+        for ident, acao in vol_ui.ACOES.items():                                         # N.4c3: grupo
+            r.definir_acao(ident, lambda a=acao: a(self))
         r.definir_acao("editar.colar", self.colar)
         r.definir_acao("ver.vista3d_janela", self.abrir_vista3d_em_janela)            # pedido de 11/11/2026 18h37
         r.definir_acao("modelagem.copiar_planta", self.copiar_planta)                  # pedido de 11/11/2026 19h14

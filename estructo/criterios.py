@@ -161,6 +161,34 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 0.02, 0.0, 0.20, "comprimento",
                       "critério de modelo (hipótese do K.3, a conferir no CT-C4)", ("escritório", "edifício", "pavimento"),
                       _GRELHA),
+    # K.3d7a: inércia T das vigas na grelha (TQS: a seção da barra de viga do .GRE tem a inércia da seção T e a torção
+    # da alma); mesa pela regra do pórtico, item 14.6.2.2 (D-53), com o critério próprio da grelha
+    DefinicaoCriterio("grelha_secao_t", "Grelha: mesa colaborante das lajes na inércia das vigas (1 sim, 0 não)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (TQS: inércia T das vigas na grelha); largura pelo item 14.6.2.2",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    # K.3d8b: torção das barras de nervura (o .GRE de nervurada do TQS traz 100 nas seções T das nervuras; o NERVURA.DAT
+    # não tem o critério; D-99)
+    DefinicaoCriterio("grelha_divisor_torcao_nervuras", "Grelha: divisor da inércia à torção das barras de nervura",
+                      "Modelo de grelha", 100.0, 1.0, 1000.0, "adimensional",
+                      "critério de modelo (padrão observado na grelha de nervurada do TQS V22, D-99)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    # K.3d8c: capitéis da nervurada (TQS: NERVURA.DAT, divisor de flexão das barras do capitel 1,6 e de torção das
+    # barras internas e de bordo 6; D-97)
+    DefinicaoCriterio("grelha_capitel_divisor_flexao", "Grelha: divisor da inércia à flexão das barras do capitel",
+                      "Modelo de grelha", 1.6, 1.0, 100.0, "adimensional",
+                      "critério de modelo (TQS: NERVURA.DAT, divisor de flexão das barras do capitel)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_capitel_divisor_torcao", "Grelha: divisor da inércia à torção das barras do capitel",
+                      "Modelo de grelha", 6.0, 1.0, 1000.0, "adimensional",
+                      "critério de modelo (TQS: NERVURA.DAT, divisor de torção das barras internas e de bordo do "
+                      "capitel)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # K.3d6a: comprimento máximo das barras da grelha (TQS: CRITGRE, 1 m para vigas e lajes; D-97); a barra mais longa
+    # é dividida em partes iguais (FOR0003M.GRE do Mod-Padrão); 0 desliga
+    DefinicaoCriterio("grelha_barra_maxima", "Grelha: comprimento máximo das barras de viga e de laje (0 = sem limite)",
+                      "Modelo de grelha", 1.0, 0.0, 10.0, "comprimento",
+                      "critério de modelo (TQS: CRITGRE, comprimento máximo de barra 1 m, D-97)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
 )
 POR_CHAVE = {d.chave: d for d in CATALOGO}
 
@@ -198,6 +226,11 @@ _ELEMENTOS = {
     "grelha_divisor_plastificacao": ("Análise", "Lajes"),
     "grelha_apoio_laje_pilar_independente": ("Análise", "Lajes"),
     "grelha_plastifica_lajes_pilar": ("Análise", "Lajes"),
+    "grelha_secao_t": ("Análise", "Vigas"),
+    "grelha_divisor_torcao_nervuras": ("Análise", "Lajes"),
+    "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),
+    "grelha_capitel_divisor_torcao": ("Análise", "Lajes"),
+    "grelha_barra_maxima": ("Análise", "Vigas", "Lajes"),
     "grelha_barras_rigidas_pilar": ("Análise", "Lajes"),
     "grelha_folga_laje_viga": ("Análise", "Lajes"),
     "formas_viga_viga_distancia_maxima": ("Formas", "Vigas"),   # J.15o

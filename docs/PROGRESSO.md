@@ -118,13 +118,255 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   barra aberta, para um lado), `estribo_generico` (polígono do eixo em qualquer sentido, fecho num vértice escolhido,
   ganchos para dentro), `estribo_retangular` (medidas externas, sobre o genérico, fecho no canto de cima à esquerda)
   e `grampo` (regras de estribo), todos gerando a `Barra` da P.3a; `ponta_minima` pelos itens 9.4.2.3 e 9.4.6.1
-  (D-140).
+  (D-145).
 - Testes: `test_tipos_ferro.py` com oráculos montados por partes (retos entre tangências, arcos e pontas), sem usar
   a fórmula por vértice do `barra.comprimento` (inclui estribo triangular e barra genérica com gancho).
 - Revisão: reprovada na 1ª rodada por faltar o estribo genérico com ganchos e ganchos no genérico; feito, e
-  corrigidos `lado` booleano e bitola inválida em `ponta_minima`. Para a lista (D-140): no estribo, os ganchos de
+  corrigidos `lado` booleano e bitola inválida em `ponta_minima`. Para a lista (D-145): no estribo, os ganchos de
   180° se cruzam e os de 90° ficam sobre os lados no desenho 2D; afastar na representação da P.3d.
 - Próximo: P.3c (faixas de distribuição).
+## 12/11/2026 — S.1 aceito: ADR-0009 aprovado
+
+- O Eng. Rodrigo aprovou o ADR-0009 "como proposto" em 12/11/2026 11h42 (cartão de decisão), com a regra do v_ref
+  (D-92 decidida). scipy 1.18.1 (BSD) entra no `requirements.txt` e no LICENCAS.md. D-181 (cortante) segue aberta.
+- Próximo: S.2 (kernel de produção). A troca do v_ref no gerador do pilar (`portico.py`) espera a liberação do
+  coordenador (K.9a/K.9b mexem no arquivo).
+
+## 12/11/2026 — S.1: ADR-0009 backend do solver (proposto)
+
+- `docs/decisoes/ADR-0009-solver.md`: elemento, montagem, liberações, offsets e molas em código próprio; scipy (BSD)
+  para a solução (Cholesky em banda com RCM, SuperLU como alternativa); PyNite (MIT) só como segundo cálculo nos
+  testes; OpenSeesPy (não comercial sem contrato) e anaStruct (GPL) rejeitados. Licenças conferidas nas wheels.
+- Protótipo `tools/ensaio_solver/kernel.py` (numpy, fora do app) e `tests/test_ensaio_solver.py` (5, fórmulas
+  clássicas calculadas à mão: balanço, viga com a seção do contrato, balanço girado, biengastada, equilíbrio de pórtico
+  espacial). Medição de desempenho até 115 mil GL
+  no ADR (scipy instalado só no rascunho, não no projeto).
+- ROADMAP: Fase S (S.1 a S.3). DUVIDAS: D-181 (cortante no elemento).
+
+- Revisor, rodada 1: REPROVADO (o protótipo lia o v_ref como y local e trocava as inércias da viga do contrato; a D-92
+  pedia a regra única no ADR). Corrigido: ADR com a seção D (v_ref = referência do z local em todas as barras), protótipo
+  e testes nessa convenção, teste com a seção de `geometria.secoes`. Rodada 2: APROVADO.
+
+AGUARDA VALIDAÇÃO: aprovar o ADR-0009 (backend do solver: código próprio + scipy BSD; PyNite MIT só nos testes),
+decidir a D-92 (v_ref sempre como referência do z local; muda só o gerador do pilar) e responder a D-181 (o pórtico e
+a grelha do TQS consideram a deformação por cortante?).
+
+## 12/11/2026 — K.2e5a: pilar poligonal com lado inclinado
+
+- `secoes.j_integracao_numerica`: J de polígono simples qualquer pela função de tensão de Prandtl, elementos
+  triangulares lineares (triangulação por orelhas, refino pelos pontos médios, Richardson), gradientes conjugados em
+  numpy (sem dependência nova). `propriedades_poligono` usa o numérico só com lado inclinado; o pórtico marca a seção
+  com fonte "integracao_numerica" e o K2-SECAO deixa de valer para o poligonal.
+- Testes: `tests/test_torcao_numerica.py` (6, oráculos de Timoshenko & Goodier) e
+  `test_pilar_poligonal_com_lado_inclinado` no lugar do teste que esperava o erro (comportamento mudou).
+- DUVIDAS: faixa nova da Análise D-180 a D-199 (pelo coordenador); D-180. Pendente K.2e5b (Perfil, sem catálogo).
+- Antecipação consciente: o ROADMAP ligava a integração numérica ao G04; é propriedade de seção, não solver.
+- Revisor: APROVADO. Da lista dele entraram: recusa de lados cruzados (SecaoInvalida), teste côncavo de
+  invariância, nota do erro em côncavo (~0,3 %) no D-180 e a mensagem do K2-SECAO atualizada.
+
+## 12/11/2026 — K.3d6a: comprimento máximo das barras da grelha
+
+- Critério `grelha_barra_maxima` (1 m, CRITGRE; 0 desliga). Barra de viga ou de laje mais longa que o máximo vira
+  n = teto(L / máximo) partes iguais; cada parte de viga leva o seu trecho do eixo físico (as cargas vão por ele) e só
+  as pontas originais levam rótula. Regra conferida no FOR0003M.GRE (2,15 m em três partes de 0,717).
+- Testes: `tests/test_grelha_barra_maxima.py` (4, oráculos à mão); `test_viga_inclinada_recebe_as_barras_de_laje`
+  desliga o critério para manter o oráculo do K.3 (a V4 de 1,41 m seria dividida); contagens da central de critérios.
+- Mod-Padrão: Fundação de 25 para 73 barras, Tipo 1384, Cobertura e Reserv iguais; nenhuma barra acima de 1 m.
+- K.3d8c2 (linhas do capitel): o .GRE dá e/2 e largura do capitel / intervalos em x, mas não explica a direção y;
+  registrado no D-99, sem implementar.
+- Revisor: rodada 1 REPROVADO (faltava teste da divisão das barras de laje; corrigido com três testes: laje, tocos do
+  G12 e viga inclinada; "5 cm ao contorno" voltou ao K.3d6b); rodada 2 APROVADO.
+
+## 12/11/2026 — K.3d8c1: capitéis da nervurada
+
+- `NervuraLaje.capiteis` (validação e arquivo), importação do CAPITEL do LDF, critérios
+  `grelha_capitel_divisor_flexao` (1,6) e `grelha_capitel_divisor_torcao` (6) do NERVURA.DAT; na grelha, barra com o
+  meio no capitel fica retangular com os dois divisores (`secao_da_laje` devolve também o fator de flexão).
+- Testes: `test_capitel_divide_flexao_e_torcao` (grelha), `test_capitel_valida_e_passa_pelo_arquivo`, CAPITEL no LDF
+  inventado do importador; contagens da central de critérios.
+- Mod-Padrão: L1 e L4 da Cobertura com um capitel cada; 28 barras de capitel (o TQS tem 156, com linhas a meio
+  intereixo dentro do capitel: K.3d8c2).
+- Revisor, rodada 1: APROVADO. Lista fina para o K.3d8c2: barra dentro do pilar com G11 desligado usa a torção G1 e
+  não o 6 do capitel; capitel que cruza o contorno entre duas lajes só divide na laje do centroide; falta teste de toco
+  plastificado (G12) com o meio no capitel.
+
+## 12/11/2026 — K.3d8b: grelha da nervurada pelas nervuras
+
+- `grelha.nervuras`, `secao_da_laje` e `secao_nervura`: linhas da malha nas nervuras (intereixo da fôrma, a partir
+  dos vazios), T da nervura nas barras com vazio ao lado, retângulo no trecho maciço. Erro K3-TIPO-LAJE fica para
+  treliçada, fôrma unidirecional, nervurada sem vazios e fôrma girada fora dos eixos.
+- Critério novo `grelha_divisor_torcao_nervuras` (100, padrão observado no .GRE do TQS).
+- Testes: `tests/test_grelha_nervurada.py` (5; T da nervura à mão, retângulo do maciço, linhas, fôrma a 90°, erros);
+  contagens da central de critérios.
+- Mod-Padrão: a grelha da Cobertura sai sem erro (591 barras; .GRE 704), linhas nas mesmas abscissas do TQS, PP 20,86
+  tf. Próximo: K.3d8c (maciço em 4 nervuras, capitéis, treliçada).
+- Revisor, rodada 1: REPROVADO (direções da fôrma misturadas: as bases dos vazios usavam `vazio_*_x` como extensão em
+  x; só aparecia em fôrma retangular). Corrigido com uma convenção única (`extensoes_do_vazio`, D-99) na grelha, no
+  somatório, na validação e no importador do LDF; testes novos com fôrma retangular a 0° e a 90° e vazio cortado em
+  fôrma retangular. Também: nervurada só com vazios cortados é erro (sem vazio inteiro para alinhar a malha).
+- Revisor, rodada 2: APROVADO. Mod-Padrão regenerado com o ângulo da laje como eixo da fôrma: PP da Cobertura sem os
+  pilares continua 20,86 tf. Para a lista: linha de pilar que caia dentro de um vazio; folga de 5 mm da sonda junto de
+  vazio cortado.
+
+## 12/11/2026 — K.3d8a: laje nervurada com fôrma e vazios
+
+- `elementos.NervuraLaje`, `VazioLaje` e `Laje.nervura` (fôrma, capa, ângulo, enchimento, vazios inteiros ou cortados),
+  validação (`problemas_da_nervura`) e leitura do arquivo, também na exceção por ocorrência.
+  `formas_nervura.volume_do_vazio` (prismatoide) e `larguras_cortadas`.
+- `somatorios`: nervurada com vazios pesa o volume de maciça menos os vazios; enchimento em parcela própria; vazio que
+  invade viga ou pilar não desconta (aviso). Sem vazios, o peso de maciça de antes, com um aviso só.
+- `importar_ldf`: NERV vira a fôrma e os `VNERV` vão para a nervurada que os contém (aviso para os de fora).
+- Testes: `tests/test_laje_nervurada.py` (9: volume do vazio inteiro e cortado e peso à mão, exceção pelo arquivo,
+  vazio sobre viga) e `test_lajes_cargas_e_descartes` (fôrma da LT2 à mão, vazio fora de nervurada).
+- Revisor, rodada 1: REPROVADO (exceção H.3 com nervura voltava do arquivo como dicionário); corrigido, com teste. Na
+  mesma rodada: vazio em treliçada não desconta, vazio sobre viga/pilar não desconta duas vezes. Ao conferir no
+  Mod-Padrão apareceram os 19 vazios cortados (29 cm) do LDF: entrou o `VazioLaje` com a largura de cada vazio.
+- Mod-Padrão regenerado: Cobertura com 129 vazios, PP sem os pilares 20,86 tf contra 20,72 do TQS (D-99).
+- Revisor, rodada 2: APROVADO. Atendido: limite inferior da largura do vazio cortado na validação. Para a lista: base do
+  vazio cortado centrada na largura média (desloca uns 5 mm, a favor da segurança no teste de invasão); eixos da fôrma
+  pelo primeiro VNERV, conferir contra o ângulo da laje quando LNX ≠ LNY.
+- Interface para lançar a fôrma e os vazios fica para a frente J (a laje importada já traz tudo). Próximo: K.3d8b.
+
+## 12/11/2026 — K.7c (parte): parede sobre laje do LDF como carga linear (K.4d)
+
+- `importar_ldf._lajes`: o `DIP` na laje vira `Laje.cargas_lineares` (reta entre os dois nós do LDF, natureza pelo
+  caso 3 ou 4, kN/m); nó não definido fica de fora com aviso. Teste em `test_lajes_cargas_e_descartes` (LT2, nós 5 e 6,
+  0,70 tf/m × 9,80665).
+- Mod-Padrão regenerado: o aviso da L4 saiu (8 avisos esperados); a parede de 0,85 tf/m × 2,00 m entra no permanente
+  da grelha do Tipo (49,44 → 51,14 tf, +1,70 tf, balanço da grelha). A diferença de cerca de 3 vezes contra o TQS no
+  Tipo continua com a pergunta aberta ao Eng. Rodrigo.
+
+## 12/11/2026 — K.3d7a: inércia T das vigas na grelha
+
+- Critério novo `grelha_secao_t` (Modelo de grelha, padrão 1, categorias Análise e Vigas). A grelha gera o pórtico
+  com a mesa ligada e usa, em cada barra de viga, a seção T do trecho do pórtico que contém o meio da barra (mesma
+  mesa nos dois modelos, item 14.6.2.2, D-53), com a torção da alma retangular, como o .GRE do TQS. Sem laje maciça ao
+  lado, retangular. Aviso K3-PARAMETRO atualizado (falta só o G10).
+- Testes: `tests/test_grelha_secao_t.py` (4, Iy e área da T à mão para V1 e V3 do caso base). O primeiro oráculo
+  escrito à mão punha os apoios a 5 cm do centro do pilar (a = 3,90); o pilar do caso base está centrado na ponta do
+  eixo, então a = 4,00: corrigido o cálculo à mão, não o código. `test_secoes_e_divisores_de_torcao` passa a desligar
+  a T para conferir a viga retangular; contagens da central de critérios (Análise, Vigas 14).
+- Mod-Padrão: Tipo com vigas T (bf iguais ao pórtico), Cobertura retangular (nervurada, K.3d8), tempo da grelha do
+  Tipo 0,6 s. Diferenças de bf contra o .GRE anotadas na D-97 para o K.7c.
+- Revisor: APROVADO. Atendido: aviso K3-SECAO-T quando o pórtico não gera barra para a viga. Para a lista: teste de
+  viga contínua com T diferentes por vão (conferido por script), desempate do trecho para barra com o meio no pilar,
+  pórtico regenerado a cada grelha (0,6 s no Tipo), seção L com iyz ≠ 0 a tratar no solver (G04).
+- Pendente: K.3d7b (G10).
+## 12/11/2026 — Plano do nível auxiliar e das escadas (K.9a, K.9b propostos)
+
+- ROADMAP: K.9a (nível auxiliar da planta) e K.9b (escada) entram como itens propostos, sem implementação; os arquivos
+  são da frente de Análise até o K.3d8.
+- DUVIDAS: D-112 (nível auxiliar como no TQS ou desnível por elemento), D-113 (escada como elemento próprio) e D-114
+  (escada na grelha antes do solver), com a recomendação de cada uma.
+- AGUARDA VALIDAÇÃO: o Eng. Rodrigo responde D-112 a D-114.
+- VALIDADO por Eng. Rodrigo em 12/11/2026: D-112 níveis auxiliares como no TQS; D-113 escada como elemento próprio
+  (lance); D-114 escada só como carga nos apoios até o K.3d. K.9a e K.9b começam depois do K.3d8 (arquivos da frente
+  de Análise).
+
+## 12/11/2026 — K.4d, pendências da revisão fechadas
+
+- `comandos._excecoes_junto`: mover, copiar, girar e espelhar agora transformam também a geometria gravada nas exceções
+  por ocorrência (contorno, pontos, furos e paredes), pela mesma função que transforma o elemento; a matriz polar
+  também (achado do revisor). Fecha a limitação antiga que o K.4d herdou, para os campos de `CAMPOS_GEOMETRIA`.
+- `comandos.estender`: recusa na hora a parede que sairia da laje (mesma regra da validação, D-111).
+- `analitico/cargas._distribuir_lineares`: laje sem barra própria entrega a parede às barras de viga quando há; o
+  aviso K4-SEM-BARRA fica só para o caso sem barra nenhuma. Regra e aviso K4-LINHA-NA-VIGA registrados na D-111.
+- Testes novos em `tests/test_cargas_k4d.py`: exceção que acompanha mover, girar, espelhar e copiar; esticar
+  recusado; recuo K4-LINHA-MOMENTO (barra única); parede da borda só com barras de viga (0,5 e 0,5 à mão).
+  `elementos.py` e `arquivo.py` não mudaram (com a frente de Análise no K.3d8).
+- Revisor: reprovou na 1ª rodada (matriz polar sem as exceções); corrigido com teste. Pendência que já existia:
+  `CAMPOS_GEOMETRIA` não tem os vetores de anotação (`deslocamento_titulo`, `deslocamento_dimensao`,
+  `marcas_nivel`), então esses campos numa exceção não giram nem espelham junto.
+
+## 12/11/2026 — K.4d, carga linear na laje (parede sobre laje)
+
+- `estructo/modelo/elementos.py`: `CargaLinearLaje` (polilinha, natureza, valor em kN/m, descrição, origem) e a lista
+  `Laje.cargas_lineares`, com leitura do arquivo (também nas exceções) e validação (dentro da laje ou na borda, fora
+  dos furos). `pavimento_tipo` lê a exceção por ocorrência. `comandos`: mover, esticar, espelhar, girar e a
+  transformação global levam a parede; "copiar propriedades" não a leva.
+- `estructo/cargas/somatorios.py`: parcela por linha (`parte` = "linear:<n>"), valor × comprimento.
+- `estructo/analitico/cargas.py`: entrega à grelha perto da linha, com a parede sobre a viga indo à viga e o fator
+  linear da D-59 preservando resultante e momentos. `grelha.py` e `portico.py` não mudaram.
+- Tela: tabela "Cargas lineares sobre a laje" na janela de cargas da laje (pontos em "x; y | x; y"), gravada pelo
+  comando `alterar` (Ctrl+Z desfaz). O somatório mostra a parcela em kN/m × m.
+- Testes: `tests/test_cargas_k4d.py`, com oráculos à mão. Parede reta de 6 kN com M_x = 7,5 e M_y = 6,0; parede em L
+  de 12 kN com M_x = 9,375 e M_y = 26,625; parede na borda que vai à V1. Também cobrem validação, arquivo com exceção
+  por ocorrência, transformações e tela. Captura `docs/capturas/K4d-paredes.png`.
+- Hipóteses em D-111. A importação do DIP na laje pelo LDF fica com a frente de Análise (K.7).
+- Revisor: aprovado. Pendências menores, em lista:
+  - mover, girar e espelhar não transformam a geometria das exceções por ocorrência, limitação que já existia e agora
+    alcança a parede;
+  - esticar não recusa na hora a parede que sai da laje (a validação acusa depois);
+  - parede na borda de laje sem barras é descartada com aviso;
+  - faltam testes do recuo K4-LINHA-MOMENTO e da laje sem barras.
+  - (Fechadas na entrada acima.)
+
+## 12/11/2026 — K.7c (parte): viga de face a face do pilar no pórtico
+
+- `portico._saida_do_poligono`: ponto do eixo sobre a face do pilar (BORDA) não conta como dentro. A viga desenhada
+  até a face (V5 do Tipo e V6 da Cobertura do Mod-Padrão) perdia a barra (K2-BARRA-CURTA): sem saída adiante, a face
+  ia para o fim do eixo. Teste `test_viga_desenhada_de_face_a_face_do_pilar` (offset ±0,20 e vão livre 4,60 à mão).
+- Somatórios do Mod-Padrão por pavimento comparados com as listagens (só na pasta privada): Cobertura e Caixa d'água
+  perto de 1:1 em permanente e acidental; Fundação e Tipo de 2 a 3 vezes no TQS, pergunta aberta ao Eng. Rodrigo.
+
+## 12/11/2026 — L.1, referência das lajes (versão 1, parcial)
+
+- `docs/desenho/LAJES-REFERENCIA.md`: especificação das lajes a partir do que já estava extraído (inventário dos DXFs
+  de exemplo do TQS e cópia privada do `SUPORTE\LAJES` e `NORMAS` do TQS V22). Ela cobre:
+  - plantas de positivo e negativo (composição, chamada, barras observadas, faixa entre parênteses);
+  - cisalhamento de nervurada, telas soldadas e treliçadas;
+  - critérios padrão da grelha de lajes (malha de 35 cm, Wood-Armer, plastificação) e o grupo Lajes do perfil
+    normativo (de 2014 para 2023 mudam só punção e ancoragem);
+  - itens da NBR 6118 por etapa, só o número;
+  - casos CT-25a a i propostos.
+- D-140: regras da solução de barras (contagem na faixa, comprimento do negativo, dobras), com hipótese conservadora.
+- Revisor: reprovou a primeira versão porque dizia uma barra por posição; o TQS desenha uma barra por faixa (N1 em 2
+  faixas, N3 em 3). Corrigido, com a leitura registrada na D-140, e as sugestões menores aplicadas.
+- O L.1 continua `[ ]`. O computador do Eng. Rodrigo estava desligado, e faltam três coisas: os critérios de armação
+  de lajes do TQS V22, a geometria dos DXFs `L_3_14` e `L_3_15`, e as pranchas do escritório (D-132). Sem código,
+  sem teste.
+
+## 12/11/2026 — M.1, ADR do servidor MCP (controle por IA)
+
+- `docs/decisoes/ADR-0008-servidor-mcp.md` (Proposto). Ele propõe:
+  - o SDK oficial `mcp` 2.3.0 (MIT), com as licenças das dependências conferidas, todas permissivas;
+  - o servidor dentro do Estructo aberto, por HTTP em 127.0.0.1 com token, e stdio sem tela para lote e testes;
+  - os níveis Leitura, Proposta (padrão: a `Diferenca` planejada sem aplicar, com aceite pelo `Historico`) e
+    Execução;
+  - uma ferramenta por comando de um catálogo novo (`estructo/aplicacao/catalogo.py`);
+  - rótulo "IA:", origem no `Historico` e registro de ações.
+- Protótipo fora do repositório confirmou: proposta sem mexer no modelo, aceite e desfazer, recusa pela validação,
+  0,38 ms por chamada em memória e 3,0 ms por stdio.
+- Lacunas achadas: pavimentos, critérios, materiais e outras configurações mudam por `QUndoCommand` da interface,
+  fora do domínio (D-161). Os documentos 2D têm histórico próprio e ficam fora da v1 (D-08: depois do G11A).
+- Revisor: reprovou a primeira versão (desfazer da tela pelo `ComandoDominio`, documentos 2D, envelopes do `criar`,
+  lista de lacunas, unidades conforme o ADR-0001); tudo corrigido.
+- Dúvidas D-160 a D-163, faixa nova da Fase M (D-160 a D-179). Nenhum código nem dependência entrou: o `mcp` só entra
+  no M.2, depois do aceite.
+
+AGUARDA VALIDAÇÃO: aceite do ADR-0008 pelo Eng. Rodrigo e respostas às D-160 (registro da IA dentro do arquivo do
+projeto?), D-161 (lacunas fora do MCP até virarem comando), D-162 (proposta obsoleta recusada) e D-163 (unidades fixas
+do perfil TQS na borda MCP).
+
+## 12/11/2026 — N.4c3, editor dos paramétricos e grupo
+
+- `estructo_ui/volumetria_editor.py`: editor da definição (nome, categoria, descrição, parâmetros, partes em texto),
+  com o volume ao vivo e Gravar só se monta. Janela dos paramétricos com Novo, Editar e Apagar (escritório).
+- `estructo/modelo/volumetria.py`: `ids_do_grupo` e o comando `desagrupar_volumetria`; `comandos.copiar` dá grupo
+  novo às cópias. Aba Volumetria: Selecionar grupo e Desagrupar.
+- Testes: `tests/test_volumetria_n4c3.py` (prateleira 0,3 e 0,6 m³ à mão). Captura `docs/capturas/N4c3-editor.png`.
+- Hipóteses em D-110. Do N.4 falta só a biblioteca dentro do projeto (D-105, pergunta ao Eng. Rodrigo); N.5 e N.6
+  esperam o G03.
+
+## 12/11/2026 — N.4c2, inserir objeto paramétrico
+
+- `estructo_ui/volumetria_parametricos.py`: janela com os exemplos e a biblioteca do escritório, parâmetros com
+  limites, ângulo, volume e "Importar…". Botão Paramétrico (aba Volumetria, grupo Objetos) e ícone.
+- `estructo/modelo/parametricos.py`: `Insercao` escolhida para o clique, prévia (`objetos_da_insercao`) e
+  `inserir_no_ponto`; `volumetria.objetos_dos_pontos` e `objetos_do_3d` servem a prévia de vários sólidos.
+- Planta e 3D: o comando `vol_parametrico` insere no clique (um desfazer), com prévia no cursor.
+- Testes: `tests/test_volumetria_n4c2.py` (mesa e guarda-corpo à mão). Captura `docs/capturas/N4c2-parametrico.png`.
+- Hipóteses em D-109. Falta o N.4c3 (editor da definição e o grupo junto).
 
 ## 12/11/2026 — P.3a Geometria da barra (ferro inteligente)
 - P.3 quebrado em P.3a–P.3g no ROADMAP.
@@ -209,6 +451,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   Linha e Polilinha recusam ponto repetido (duplo clique) e a polilinha fechada pede três pontos. Fica para o manual:
   o Rodar usa a direção absoluta (de +x), sem a opção de referência do AutoCAD.
 - P.2 dividido em P.2a–P.2d no ROADMAP. Próximo: P.2b (janela do editor de detalhe).
+
 
 ## 12/11/2026 — N.4c1, varredura por cliques na planta e no 3D
 

@@ -18,12 +18,12 @@ def _marcar(prismas):
 def solidos_da_previa_3d(edificio, tipo: str, pontos3d) -> list:
     """N.2b: prévia do sólido de volumetria pelos pontos clicados no 3D mais o cursor (m, absolutos)."""
     from estructo.geometria.volumetria import solidos_da_volumetria
-    from estructo.modelo.volumetria import ObjetoVolumetria, campos_do_3d
-    achado = campos_do_3d(edificio, tipo, pontos3d)
+    from estructo.modelo.volumetria import objetos_do_3d
+    achado = objetos_do_3d(edificio, tipo, pontos3d)
     if achado is None:
         return []
-    pav_id, campos = achado
-    return _marcar(solidos_da_volumetria(edificio, ObjetoVolumetria(nome="VOL", tipo=tipo, **campos), pav_id))
+    pav_id, objetos = achado
+    return _marcar([s for obj in objetos for s in solidos_da_volumetria(edificio, obj, pav_id)])
 
 
 def solidos_da_previa(edificio, pavimento_id: str, tipo: str, pontos, opcoes: dict) -> list:
@@ -36,9 +36,9 @@ def solidos_da_previa(edificio, pavimento_id: str, tipo: str, pontos, opcoes: di
         return []
     if tipo.startswith("Volumetria:"):               # N.2: "Volumetria:<tipo do sólido>"
         from estructo.geometria.volumetria import solidos_da_volumetria
-        from estructo.modelo.volumetria import objeto_dos_pontos
-        obj = objeto_dos_pontos(tipo.split(":", 1)[1], pontos)
-        return _marcar(solidos_da_volumetria(edificio, obj, pavimento_id)) if obj is not None else []
+        from estructo.modelo.volumetria import objetos_dos_pontos
+        objetos = objetos_dos_pontos(tipo.split(":", 1)[1], pontos)       # N.4c2: o paramétrico tem vários
+        return _marcar([s for obj in objetos for s in solidos_da_volumetria(edificio, obj, pavimento_id)])
     if tipo == "Pilar":
         b, h = opcoes.get("b"), opcoes.get("h")
         if not b or not h:

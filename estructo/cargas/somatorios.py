@@ -10,9 +10,13 @@ variável ("Variável"). Hipóteses em DUVIDAS D-57:
   e fica fora do recorte (a laje e as vigas vizinhas não perdem volume para ela);
 - o lance de pilar pesa na planta de cota mais próxima do topo dele, entre as que ficam acima da base (o lance que
   sustenta a planta); o lance acima da planta mais alta pesa nela;
-- laje nervurada ou treliçada: peso próprio de maciça com a espessura total (γ·h), limite superior, até os campos de
-  nervura (K.3d); hipótese conservadora, com aviso;
-- as cargas lançadas na laje valem na área do contorno desenhado (até o eixo das vigas), menos furos e aberturas.
+- laje nervurada (K.3d8a, D-99): volume de maciça menos os vazios da fôrma com centro dentro do contorno (fórmula do
+  prismatoide, `formas_nervura.volume_do_vazio`); enchimento dos vazios em parcela própria do peso próprio. Sem a
+  geometria dos vazios (ou treliçada, ou fôrma unidirecional): peso de maciça com a espessura total (γ·h), limite
+  superior, hipótese conservadora com aviso;
+- as cargas lançadas na laje valem na área do contorno desenhado (até o eixo das vigas), menos furos e aberturas;
+- K.4d: a carga linear na laje (parede) vale valor × comprimento da polilinha, numa parcela própria por linha
+  (`parte` = "linear:<n>"), para o gerador a levar às barras perto da linha e não à laje toda (D-111).
 """
 from __future__ import annotations
 
@@ -37,6 +41,7 @@ class Parcela:
     intensidade: float      # kN/m² (laje) ou kN/m (viga)
     medida: float           # m² ou m
     total: float            # kN
+    parte: str = ""         # K.4d: "linear:<n>" na carga linear n (0, 1, ...) da laje; vazio no resto
 
 
 @dataclass
@@ -88,20 +93,33 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
         r = pt.ler(laje, pavimento_id, ocorrencia)
         area = area_da_laje(r, aberturas.get(laje.id, []))
         if area <= 0.0:
-            if r.cargas:
+            if r.cargas or getattr(r, "cargas_lineares", None):
                 s.avisos.append(f"{r.nome}: laje sem contorno; as cargas dela ficam fora do somatório")
             continue
         v = volumes["Laje"].get(laje.id, 0.0)
         descricao = "peso próprio (volume sem os encontros)"
-        if r.tipo != "Maciça":
+        vazios = _vazios(r, s, list(volumes["Obstaculos"].values())) if r.tipo == "Nervurada" else None
+        if vazios is not None:
+            v_vazio, n = vazios
+            v -= v_vazio
+            descricao = f"peso próprio (volume sem os encontros, menos {n} vazios da fôrma)"
+            if r.nervura.peso_enchimento > 0 and v_vazio > 0:
+                s.parcelas.append(Parcela("PP", laje.id, r.nome, "peso próprio do enchimento dos vazios",
+                                          r.nervura.peso_enchimento, v_vazio, r.nervura.peso_enchimento * v_vazio))
+        elif r.tipo != "Maciça":
             descricao = "peso próprio como maciça (hipótese conservadora, D-57)"
             s.avisos.append(f"{r.nome}: laje {r.tipo.lower()} com peso próprio de maciça de {r.espessura * 100:g} cm "
-                            "(hipótese conservadora até os campos de nervura)")
+                            "(hipótese conservadora: sem a fôrma e os vazios da nervura)")
         if v > 0.0:
             s.parcelas.append(Parcela("PP", laje.id, r.nome, descricao, gama, v, gama * v))
         for c in _validas(r):
             s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], laje.id, r.nome, descricao_da_carga(c), c.valor,
                                       area, c.valor * area))
+        for k, c in enumerate(_lineares_validas(r)):
+            comp = pg.comprimento([tuple(q) for q in c.pontos])
+            s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], laje.id, r.nome,
+                                      f"carga linear: {descricao_da_carga(c)}", c.valor, comp, c.valor * comp,
+                                      f"linear:{k}"))
     for viga in sorted(pav.vigas, key=lambda x: x.id):
         r = pt.ler(viga, pavimento_id, ocorrencia)
         comp = comprimento_da_viga(r)
@@ -115,6 +133,42 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
             s.parcelas.append(Parcela(CASO_DA_NATUREZA[c.natureza], viga.id, r.nome, descricao_da_carga(c), c.valor,
                                       comp, c.valor * comp))
     return s
+
+
+def _vazios(r, s: Somatorio, obstaculos: list) -> tuple[float, int] | None:
+    """K.3d8a: volume dos vazios da nervurada com centro dentro do contorno (fora dos furos) e quantos são; None sem a
+    geometria (cai na hipótese de maciça). O vazio cuja base (a maior, embaixo, girada pelo ângulo da fôrma) invade a
+    planta de uma viga ou de um pilar não é descontado (o recorte dos encontros já tirou esse volume da laje; descontar
+    de novo seria contra a segurança), com aviso."""
+    from estructo.modelo.formas_nervura import volume_do_vazio
+    n = getattr(r, "nervura", None)
+    if n is None or not n.vazios:
+        return None
+    if volume_do_vazio(n.forma) is None:
+        return None
+    contorno = [tuple(q) for q in r.contorno]
+    dentro = [c for c in n.vazios if pg.ponto_no_poligono(tuple(c.centro), contorno) == pg.DENTRO
+              and all(pg.ponto_no_poligono(tuple(c.centro), [tuple(q) for q in f]) == pg.FORA
+                      for f in r.furos if len(f) >= 3)]
+    if len(dentro) < len(n.vazios):
+        s.avisos.append(f"{r.nome}: {len(n.vazios) - len(dentro)} vazio(s) com o centro fora do contorno da laje; não "
+                        "descontados")
+    livres = [c for c in dentro if not any(pg.se_sobrepoem(_base_do_vazio(n, c), o) for o in obstaculos)]
+    if len(livres) < len(dentro):
+        s.avisos.append(f"{r.nome}: {len(dentro) - len(livres)} vazio(s) sobre viga ou pilar; não descontados")
+    return sum(volume_do_vazio(n.forma, c.medida_x, c.medida_y) for c in livres), len(livres)
+
+
+def _base_do_vazio(n, vazio) -> list[tuple[float, float]]:
+    """Base inferior do vazio (a maior; vazio cortado com a largura que fica), girada pelo ângulo da fôrma, 1 mm menor
+    de cada lado para o vazio encostado na face da viga não contar como invasão."""
+    ca, sa = math.cos(math.radians(n.angulo)), math.sin(math.radians(n.angulo))
+    f = n.forma
+    from estructo.modelo.formas_nervura import extensoes_do_vazio
+    larguras = [e[0] for e in extensoes_do_vazio(f, vazio.medida_x, vazio.medida_y)]
+    hx, hy = larguras[0] / 2 - 1e-3, larguras[1] / 2 - 1e-3
+    centro = vazio.centro
+    return [(centro[0] + u * ca - v * sa, centro[1] + u * sa + v * ca) for u, v in ((-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy))]
 
 
 def _volumes_recortados(edificio, pav, ocorrencia: int) -> dict[str, dict[str, float]]:
@@ -144,7 +198,8 @@ def _volumes_recortados(edificio, pav, ocorrencia: int) -> dict[str, dict[str, f
             elif p.z0 <= inst.cota + enc.TOL_Z and p.z1 > z_baixo:
                 prismas.append(p)          # só recorta (cruza a faixa de cotas dos elementos da planta)
     recortados = enc.recortar_encontros(prismas)
-    saida: dict[str, dict[str, float]] = {"Pilar": {}, "Viga": {}, "Laje": {}}
+    saida: dict[str, dict] = {"Pilar": {}, "Viga": {}, "Laje": {},
+                              "Obstaculos": {p.id: p.contorno for p in prismas if p.tipo in ("Viga", "Pilar")}}
     for p in chegam:
         saida["Pilar"][p.elemento_id] = saida["Pilar"].get(p.elemento_id, 0.0) + p.volume
     tipos = {p.elemento_id: p.tipo for p in prismas}
@@ -161,6 +216,17 @@ def _validas(elemento) -> list:
                 and not isinstance(c.valor, bool) and math.isfinite(c.valor)):
             raise ValueError(f"{elemento.nome}: carga inválida ({c!r}); corrija antes do somatório")
     return list(elemento.cargas)
+
+
+def _lineares_validas(laje) -> list:
+    """K.4d: as cargas lineares da laje; recusa (ValueError) carga inválida, como `_validas`."""
+    lista = getattr(laje, "cargas_lineares", []) or []
+    for c in lista:
+        if not (isinstance(c, el.CargaLinearLaje) and c.natureza in CASO_DA_NATUREZA
+                and isinstance(c.valor, (int, float)) and not isinstance(c.valor, bool) and math.isfinite(c.valor)
+                and len(c.pontos) >= 2):
+            raise ValueError(f"{laje.nome}: carga linear inválida ({c!r}); corrija antes do somatório")
+    return list(lista)
 
 
 def descricao_da_carga(c) -> str:

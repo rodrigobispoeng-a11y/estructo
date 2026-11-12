@@ -175,7 +175,8 @@ def test_comando_recusa_dado_invalido(ctx):
     pilar = e.pilares[0]
     with pytest.raises(cmd.ComandoRecusado, match="não é objeto de volumetria"):
         vol.apagar_volumetria(e, pilar.id)
-    assert set(vol.COMANDOS) == {"criar_volumetria", "alterar_volumetria", "apagar_volumetria"}
+    assert set(vol.COMANDOS) == {"criar_volumetria", "alterar_volumetria", "apagar_volumetria",
+                                 "desagrupar_volumetria"}                    # N.4c3
 
 
 def test_nome_repetido_na_planta_e_erro(ctx):

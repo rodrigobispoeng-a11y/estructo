@@ -282,6 +282,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] K.4b Peso próprio contado uma vez só onde laje, viga e pilar se sobrepõem (decisão de 10/11/2026, D-57) e peso dos lances de pilar no somatório por pavimento, D-58
 - [x] K.4b2 Cargas nos geradores: peso próprio e cargas lançadas nas barras do pórtico e da grelha, conversão para a grelha preservando resultante e momento, balanço contra o somatório do K.4a/K.4b
 - [x] K.4c Cargas na tela: lançamento na laje e na viga (barra de opções e biblioteca), somatórios por caso e por pavimento, marcados "não comparado com o TQS" até o K.7
+- [x] K.4d Carga linear na laje (parede sobre laje; CAR-02, MOD-14): polilinha em planta com natureza e valor em kN/m,
+  validação (dentro da laje ou na borda, fora dos furos), gravação, exceção por ocorrência, transformações; somatório
+  (valor × comprimento) e entrega à grelha perto da linha preservando resultante e momentos, a parede sobre a viga indo
+  à viga; tabela de paredes na janela de cargas da laje; D-111 (12/11/2026; a importação do DIP na laje pelo LDF fica
+  com a frente de Análise, K.7)
 - [x] K.2d Pendências do gerador do pórtico, parte 1: canto em L oblíquo desenhado até a face (tolerância b/(2·sen α)) e diafragma por restrição mestre–escravo (Q3 (a), alternativa declarada, critério), D-61
 - [x] K.2e1 Pilar circular (pedido de 11/11/2026 22h07, "continue no K.2e"): diâmetro = b do lance; contorno em
   planta por polígono de 48 lados com a área do círculo (D-81); seção analítica exata (A, I = π·d⁴/64, J = π·d⁴/32);
@@ -292,7 +297,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] K.2e3 Pilar Em L e Em U pelas abas (decisão do Eng. Rodrigo, 11/11/2026 22h25, "abas independentes"): cada aba
   com comprimento e espessura, canto do L; contorno, seção (pelo polígono, J pela soma dos retângulos), título L60/40 e
   U80/50, painel (D-83)
-- [ ] K.2e5 Pilar Perfil (catálogo de perfis) e poligonal com lado inclinado (integração numérica, G04; hoje K2-SECAO)
+- [x] K.2e5a Pilar poligonal com lado inclinado: J por integração numérica (Prandtl, elementos finitos na seção), fonte "integracao_numerica" (D-180)
+- [ ] K.2e5b Pilar Perfil pelo catálogo de perfis (falta o catálogo: fonte, nomes e dimensões; D-180)
 - [x] J.21 Medir no 3D com captura (pedido de 11/11/2026 22h28): snaps de vértice, face e perpendicular, priorizando
   medidas ortogonais; clique em vértice → outro vértice, perpendicular a uma face ou ponto qualquer; clique em face →
   perpendicular à outra face nas três direções ortogonais ou ponto qualquer
@@ -316,9 +322,14 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] K.3d3a Estrutura do catálogo de fôrmas de laje nervurada e treliçada e seção T da nervura, sem fôrmas de fabricante até o Eng. Rodrigo mandar a lista (D-95)
 - [x] K.3d3b Leitura dos catálogos de lajes do TQS da instalação do usuário (FABNER.DAT e ENCHTRE.DAT), com conferência da inércia (D-96)
 - [ ] K.3d5 Revisar G13 com G14 (os dois ligados no padrão do TQS; divisor próprio do G13), conferindo num .GRE de laje lisa com pilar no meio (D-97)
-- [ ] K.3d6 Regras de discretização do TQS (D-97): barra de laje mínima 30 cm e máxima 1 m, 5 cm ao contorno, barra de laje em apoio elástico até 1,5 × espessura, fechamento de bordo livre articulado, precisão de nós 2 mm
-- [ ] K.3d7 Engaste parcial de vigas 0,9 (G10) e inércia T das vigas na grelha (CRITGRE, D-97)
-- [ ] K.3d8 Grelha das nervuradas com as regras do NERVURA.DAT (seção T, trecho maciço em 4 nervuras, capitel com divisores 6 e 1,6, divisor 200 da treliçada) e os catálogos do K.3d3b (D-97)
+- [x] K.3d6a Comprimento máximo das barras da grelha (critério `grelha_barra_maxima`, 1 m do CRITGRE): barra mais longa dividida em partes iguais, vigas e lajes (D-97)
+- [ ] K.3d6b Demais regras de discretização do TQS (D-97): barra de laje mínima 30 cm (no .GRE não é corte de barra), 5 cm ao contorno, barra de laje em apoio elástico até 1,5 × espessura, fechamento de bordo livre articulado, precisão de nós 2 mm
+- [x] K.3d7a Inércia T das vigas na grelha (critério `grelha_secao_t`, mesa do pórtico, torção da alma; CRITGRE, D-97)
+- [ ] K.3d7b Engaste parcial de vigas 0,9 (G10, CRITGRE, D-97): falta saber em que ligação o TQS aplica o fator
+- [x] K.3d8a Laje nervurada com fôrma, capa e vazios (`Laje.nervura`), peso próprio pelos vazios, importação do NERV e VNERV do LDF (D-99)
+- [x] K.3d8b Grelha das nervuradas pelas nervuras: linhas no meio das nervuras a cada intereixo, seção T da nervura (escalada pela largura tributária, divisor de torção das nervuras 100) onde há vazio ao lado, retângulo no trecho maciço (D-99)
+- [x] K.3d8c1 Capitéis da nervurada (`NervuraLaje.capiteis`, CAPITEL do LDF): barras com o meio no capitel com a flexão dividida por 1,6 e a torção por 6 (critérios, NERVURA.DAT; D-99)
+- [ ] K.3d8c2 Nervuradas, o resto do NERVURA.DAT: trecho maciço discretizado em 4 nervuras (no .GRE do Mod-Padrão o capitel tem linhas a meio intereixo), treliçada (divisor 200) e fôrma unidirecional (D-97, D-99)
 - [ ] K.3d Demais pendências da grelha (declaradas como aviso no snapshot): lajes nervuradas e treliçadas (geometria por catálogo de formas, como o TQS: decisão do Eng. Rodrigo em 12/11/2026), laje com rebaixo fora do plano, transferência grelha → pórtico (ANA-02, com as cargas do K.4; depende das reações da grelha, logo do solver G04)
 - [x] K.5 Vista analítica no 3D: sólido desligado, barras, nós, vínculos, eixos locais e cargas, com o aviso "não comparado com o TQS" até o K.7; janela própria com a grelha de cada planta como no TQS e os controles sem resultado (pedidos de 11/11/2026 23h36 e 23h38; D-92)
 - [x] K.5c Pórtico com a volumetria transparente por padrão (cinza escuro, 85 %) e nomes dos elementos nas barras, com controle por tipo (pedidos de 12/11/2026 00h07 e 00h08)
@@ -327,12 +338,23 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   referências quebradas, barra curta, nós sobrepostos, nó rotulado em todas as barras e diafragma contraditório (D-90)
 - [x] K.7a Leitor do LDF do TQS (planta de fôrmas: nós, vigas, pilares, lajes, nervuras, capitéis e cargas) para montar o Mod-Padrão, edifício de validação pedido pelo Eng. Rodrigo em 12/11/2026 (D-98)
 - [x] K.7b Montar o Mod-Padrão no Estructo a partir dos LDF (`tools/importar_ldf.py`; o .estr fica na pasta privada)
-- [ ] K.7c Comparar a grelha e os somatórios do Mod-Padrão com as listagens FOR000nM do TQS. Achados do K.7b para conferir: o pórtico acusa K2-BARRA-CURTA nas vigas que terminam na face do pilar (V5 do Tipo, V6 da Cobertura) e trecho rígido nulo em 24 ligações; contagem de nós e barras da grelha do Tipo diferente da FOR0003M; diferenças esperadas nos somatórios do Tipo: escadas L8001/L8002, patamar L9 e viga VE1 (PAX) e a carga de parede DIP na L4, que ficaram fora; a nervurada da Cobertura ainda sem malha (K.3d8)
+- [ ] K.7c Comparar a grelha e os somatórios do Mod-Padrão com as listagens FOR000nM do TQS. Achados do K.7b para conferir: K2-BARRA-CURTA nas vigas que terminam na face do pilar corrigido em 12/11/2026 (eixo sobre a face não conta como dentro do pilar); trecho rígido nulo em 24 ligações (pilares de 14 cm: 0,3·h passa da face, aviso legítimo); contagem de nós e barras da grelha do Tipo diferente da FOR0003M; somatórios: Cobertura e Caixa d'água perto de 1:1 em permanente e acidental, Fundação e Tipo com 2 a 3 vezes no TQS (pergunta aberta ao Eng. Rodrigo sobre o conteúdo dessas grelhas); diferenças esperadas no Tipo: escadas L8001/L8002, patamar L9 e viga VE1 (PAX), que ficaram fora (a parede DIP da L4 entra desde 12/11/2026 como carga linear do K.4d); a nervurada da Cobertura ainda sem malha (K.3d8)
 - [ ] K.7 Comparar a geometria analítica e os somatórios com o TQS (VAL-01 e VAL-02) nos CT-C, quando o E.9b tiver as listagens
+- [ ] K.9a (D-112 respondida: como no TQS) Nível auxiliar da planta, como o PAX do TQS: níveis por pavimento (número e cota relativa), laje e viga apontam o nível; arquivo, validação, planta e 3D; pórtico com nó no pilar na cota do nível; grelha por nível; importação do LDF deixa de descartar o PAX. Mexe em elementos.py, arquivo.py, portico.py, grelha.py e importar_ldf.py: depois do K.3d8
+- [ ] K.9b (D-113 e D-114 respondidas; depois do K.9a) Escada (lance) como elemento próprio: planta, cota inicial e final, degraus, espessura e cargas; 3D; somatório com peso próprio do lance inclinado e dos degraus (oráculo à mão); carga nos apoios, com aviso (D-114); na grelha como barras inclinadas depois do "fora do plano" do K.3d; detalhamento no G10A
 - [ ] K.8 [validação] Aceite parcial do G05 (gerador e ações; vento fica para depois do G04). Exceção à regra de gate completo, a decidir pelo Eng. Rodrigo (G00-ACEITE seção 4)
+
+## Fase S — G04: kernel linear de barras espaciais (PLANEJAMENTO, tabela de gates)
+
+- [x] S.1 [validação] ADR-0009 backend do solver (aprovado pelo Eng. Rodrigo em 12/11/2026 11h42: elemento e montagem próprios, scipy BSD
+  para a solução, PyNite MIT só nos testes; protótipo em `tools/ensaio_solver`; D-181)
+- [ ] S.2 Kernel de produção em `estructo/analitico/solver/` (elemento, offsets, liberações, molas, capacidades) com
+  os CT-01 a CT-04, depois do aceite do S.1
+- [ ] S.3 Grelha resolvida e transferência das reações ao pórtico (ANA-02); primeira comparação com o TQS (K.7c)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
 - [ ] M.1 [validação] ADR do servidor MCP: SDK e licença, transporte local, níveis de permissão (Leitura, Proposta, Execução), mapeamento dos comandos de domínio e rastro na auditoria
+  (12/11/2026: ADR-0008 proposto, D-160 a D-163; AGUARDA VALIDAÇÃO do Eng. Rodrigo)
 - [ ] M.2 Servidor MCP de leitura e modelagem, sobre os comandos de domínio (depois do M.1)
 
 ## Fase N — Objetos de volumetria (PLANEJAMENTO 15.4, pedido de 10/11/2026)
@@ -346,7 +368,7 @@ dimensionamento e dos quantitativos estruturais.
 - [x] N.2c Extrusão ao longo de caminho (varredura, PLANEJAMENTO 15.4): seção (u, v) andando por uma polilinha em
   planta, juntas em meia-esquadria, volume exato, malha, projeção, transformações, arquivo e painel; D-106 (12/11/2026:
   domínio e painel; o comando de clique do caminho na planta e no 3D vem com o N.4c, depois do P.1)
-- [ ] N.4 Objetos paramétricos: composição de partes com parâmetros (seção, extrusão, chanfro), transformação e replicação; biblioteca do projeto e do escritório; inserção por ponto (dividido em N.4a a N.4d abaixo, com o N.4c em N.4c1 a N.4c3; fecha com eles)
+- [ ] N.4 Objetos paramétricos: composição de partes com parâmetros (seção, extrusão, chanfro), transformação e replicação; biblioteca do projeto e do escritório; inserção por ponto (dividido em N.4a a N.4d abaixo, com o N.4c em N.4c1 a N.4c3; fecha com eles; falta só a biblioteca dentro do projeto, que espera a resposta da D-105)
 - [x] N.4a Domínio dos objetos paramétricos: definição com parâmetros e partes (caixa, cilindro, cone, revolução, seção
   retangular com chanfro, I, T e L extrudada na vertical), expressões seguras, replicação em até duas direções, inserção
   pelo comando `inserir_parametrico` (um desfazer, sólidos ligados por `grupo`), JSON; D-104
@@ -355,13 +377,16 @@ dimensionamento e dos quantitativos estruturais.
   exemplos; a biblioteca guardada dentro do projeto aguarda a D-105)
 - [x] N.4d Varredura como parte dos objetos paramétricos: caminho em expressões, seção padrão (retangular, I, T, L) ou
   livre (u; v); JSON e biblioteca aceitam arquivos de antes; D-107 (12/11/2026)
-- [ ] N.4c Tela dos paramétricos: editor da definição, escolha na biblioteca e inserção por ponto na planta e no 3D com
+- [x] N.4c Tela dos paramétricos: editor da definição, escolha na biblioteca e inserção por ponto na planta e no 3D com
   prévia; mover, girar e apagar o grupo junto (depois do P.1, que mexe na planta; fecha com o N.4c1 a N.4c3)
 - [x] N.4c1 Extrusão ao longo de caminho por cliques na planta e no 3D (pontos do caminho e Enter, seção padrão
   20 × 20 cm que muda no painel), botão Caminho na aba Volumetria; D-108 (12/11/2026)
-- [ ] N.4c2 Inserir objeto paramétrico: escolher na biblioteca (exemplos e arquivo do escritório), valores dos
-  parâmetros, ponto e ângulo na planta e no 3D com prévia, pelo `inserir_parametrico`
-- [ ] N.4c3 Editor da definição (parâmetros e partes) e o grupo junto: selecionar, mover, girar e apagar
+- [x] N.4c2 Inserir objeto paramétrico: escolher na biblioteca (exemplos e arquivo do escritório), valores dos
+  parâmetros, ponto e ângulo na planta e no 3D com prévia, pelo `inserir_parametrico` (12/11/2026: botão Paramétrico
+  na aba Volumetria, janela com importar; D-109)
+- [x] N.4c3 Editor da definição (parâmetros e partes) e o grupo junto: selecionar, mover, girar e apagar
+  (12/11/2026: editor na janela dos paramétricos com Novo, Editar e Apagar; Selecionar grupo e Desagrupar na aba
+  Volumetria, e a cópia do grupo vira grupo novo; D-110)
 - [ ] N.5 Operações booleanas (união, diferença, interseção), depois do ADR do kernel geométrico (G03)
 - [ ] N.6 Exportação IFC dos objetos de volumetria (classe, andar, Pset de atributos, geometria exata), depois do ADR do perfil IFC (G03); validação com IfcOpenShell e visualizador independente
 
@@ -417,7 +442,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   atualizados, conferência contínua; textos de ferro em Romans
   - [x] P.3a Geometria da barra: pino mínimo (NBR 6118 9.4.2.3 e 9.4.6.1), raio no eixo, comprimento por convenção
     (eixo, medidas externas, simples), massa (NBR 7480) e conferência de pino e trechos curtos (D-139)
-  - [x] P.3b Tipos paramétricos: reto, genérico, estribo retangular e genérico, grampo, ganchos nas pontas (D-140)
+  - [x] P.3b Tipos paramétricos: reto, genérico, estribo retangular e genérico, grampo, ganchos nas pontas (D-145)
   - [x] P.3c Faixas de distribuição associadas (quantidade pelo espaçamento), corrido e variável (D-141); a ligação
     da faixa ao ferro desenhado vem com a P.3d
   - [x] P.3d Inserir e editar o ferro no editor (janela e grips), com comando de domínio e desfazer
@@ -448,6 +473,9 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
   D-132 (padrão de armação de lajes do escritório) e D-133 (flechas). VALIDADO por Eng. Rodrigo em 12/11/2026 (00h51): plano e propostas das D-130, D-131 e D-133 aceitos; D-132 aguarda as pranchas do escritório
 - [ ] L.1 Referência das lajes: critérios de lajes do TQS V22, DXFs de lajes do `REF-TQS\DXF EXEMPLOS` e pranchas do
   escritório resumidos em `docs/desenho/` (especificação, sem copiar arquivos); casos CT-25 descritos
+  (12/11/2026: versão 1 em `docs/desenho/LAJES-REFERENCIA.md` com o que já estava extraído, CT-25a a i propostos e
+  D-140; faltam os critérios de armação de lajes e a geometria dos DXFs, no computador do Eng. Rodrigo, e as pranchas
+  do escritório, D-132)
 - [ ] L.2 Domínio de regiões e faixas (sem esforços): direção principal, regiões de positivo, faixas de negativo por
   apoio, continuidade com as vizinhas, bordas livres, furos, rebaixo e espessuras diferentes; comandos com desfazer
 - [ ] L.3 Esforços por faixa: integração dos momentos da grelha em faixas, com regra de suavização declarada;

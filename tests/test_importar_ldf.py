@@ -46,6 +46,9 @@ TOPO = """GEOMETRIA
   LT2 GRE AREA 1.0 5 2 PB 3 6 ANG 0.000
   LT3 GRE LANCE 1.0 2.0 3 AREA 1.0 1 5 8 ANG 0.000
   LT4 GRE AREA 1.0 1 5 8 ANG 0.000
+CAPITEL  400.0,300.0; 500.0,300.0; 500.0,400.0; 400.0,300.0;  NVD 207
+VNERV 375.0, 200.0 ANG 0.0 ESX 60.0 ESY 60.0 NVD 208
+VNERV 100.0, 200.0 ANG 0.0 ESX 60.0 ESY 60.0 NVD 208
 FIM
 DIMENSOES
   VT1 S1 15.0/50.0 S2 12.0/30.0 TOR 100.00
@@ -155,9 +158,25 @@ def test_lajes_cargas_e_descartes(importado):
     assert [(c.natureza, c.valor) for c in lt1.cargas] == [("Permanente", pytest.approx(0.10 * FATOR)),
                                                            ("Variável", pytest.approx(0.30 * FATOR))]
     assert (lt2.tipo, lt2.espessura) == ("Nervurada", pytest.approx(0.25))
+    # K.3d8a: LNX 6, DNX 60, LSX 10 → intereixo 60 + (6 + 10)/2 = 68 cm; vazio embaixo 68 − 6 = 62, em cima 68 − 10 = 58;
+    # capa 5, HN 20. O vazio em (3,75; 2,00) fica na LT2; o de (1,00; 2,00) cai na LT1, maciça: aviso
+    n = lt2.nervura
+    assert (n.capa, n.forma.altura, n.forma.tipo) == (pytest.approx(0.05), pytest.approx(0.20), "bidirecional")
+    assert (n.forma.intereixo_x, n.forma.vazio_inferior_x, n.forma.vazio_superior_x) == pytest.approx((0.68, 0.62, 0.58))
+    assert (n.forma.intereixo_y, n.forma.vazio_inferior_y, n.forma.vazio_superior_y) == pytest.approx((0.68, 0.62, 0.58))
+    (v,) = n.vazios                                   # ESX 60 = vazio médio da fôrma (62 + 58)/2: inteiro
+    assert v.centro == pytest.approx((3.75, 2.0)) and (v.medida_x, v.medida_y) == (0.0, 0.0)
+    assert n.peso_enchimento == 0.0
+    # CAPITEL em cm, fechado no LDF (último ponto = primeiro): vai para a LT2 sem o ponto repetido, em m
+    assert n.capiteis == [[pytest.approx((4.0, 3.0)), pytest.approx((5.0, 3.0)), pytest.approx((5.0, 4.0))]]
+    assert lt1.nervura is None
+    assert any("vazio de nervura" in a and "(1, 2)" in a for a in avisos)
     assert any("LT3: escada" in a for a in avisos) and any("LT4: laje em nível auxiliar" in a for a in avisos)
     assert any("VT4: viga em nível auxiliar" in a for a in avisos)
-    assert any("LT2: carga linear na laje" in a for a in avisos)
+    # DIP na laje (parede sobre a laje, K.4d): carga linear pelos nós 5 (2,50; 0) e 6 (2,50; 4,00), 0,70 tf/m do caso 3
+    assert [(c.pontos, c.natureza) for c in lt2.cargas_lineares] == [([(2.5, 0.0), (2.5, 4.0)], "Permanente")]
+    assert lt2.cargas_lineares[0].valor == pytest.approx(0.70 * FATOR)
+    assert not any("LT2: carga linear na laje" in a for a in avisos)
 
 
 def test_confere_caso_total(importado):

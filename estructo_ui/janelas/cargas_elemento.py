@@ -4,6 +4,9 @@
 Uma linha por carga: natureza (permanente ou variável), valor na unidade do perfil, descrição. A carga escolhida na
 biblioteca NBR 6120 (D.2C) entra com a origem gravada e fica travada (valor e natureza são os da tabela); para outro
 valor, remova e digite.
+
+K.4d: na laje, uma segunda tabela traz as cargas lineares sobre ela (paredes): natureza, valor em kN/m (na unidade do
+perfil), a polilinha em planta em metros ("x; y | x; y | ...", coordenadas da planta) e a descrição.
 """
 from __future__ import annotations
 
@@ -20,6 +23,7 @@ from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
 
 COLUNAS = ("Natureza", "Valor", "Unidade", "Descrição")
+COLUNAS_LINEARES = ("Natureza", "Valor", "Unidade", "Pontos (m): x; y | x; y", "Descrição")
 GRANDEZA = {"Laje": "pressao", "Viga": "forca_por_comprimento"}
 AVISO_TQS = "Não comparado com o TQS: os somatórios se conferem no K.7."
 
@@ -68,6 +72,9 @@ class JanelaCargasElemento(QDialog):
             aviso.setObjectName("avisoExcecao")
             aviso.setWordWrap(True)
             coluna.addWidget(aviso)
+        self.tabela_lineares = None
+        if tipo == "Laje":
+            self._montar_lineares(coluna, elemento)
         self.nota = QLabel(AVISO_TQS)
         self.nota.setObjectName("avisoTqs")
         self.nota.setStyleSheet(f"color:{CORES.texto_secundario};")
@@ -83,7 +90,100 @@ class JanelaCargasElemento(QDialog):
         self.barra.cancelar.connect(self.reject)
         for c in elemento.cargas:
             self._linha(c)
+        for c in getattr(elemento, "cargas_lineares", []) if tipo == "Laje" else ():
+            self._linha_linear(c)
         self._conferir()
+
+    # --- cargas lineares na laje (K.4d) --------------------------------------------------------------
+    def _montar_lineares(self, coluna, elemento) -> None:
+        self.unidade_linear = unidade_de_apresentacao("forca_por_comprimento", self.perfil)
+        self._exibidos_lineares: list[tuple[str, float, str, list]] = []
+        self._origens_lineares: list[dict | None] = []
+        titulo = QLabel("Cargas lineares sobre a laje (paredes): a polilinha fica dentro da laje ou na borda; na borda, "
+                        "sobre a viga, a carga vai à viga no modelo.")
+        titulo.setWordWrap(True)
+        coluna.addWidget(titulo)
+        self.tabela_lineares = QTableWidget(0, len(COLUNAS_LINEARES))
+        self.tabela_lineares.setObjectName("tabelaCargasLineares")
+        self.tabela_lineares.setHorizontalHeaderLabels(COLUNAS_LINEARES)
+        self.tabela_lineares.verticalHeader().hide()
+        self.tabela_lineares.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.tabela_lineares.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        coluna.addWidget(self.tabela_lineares, 1)
+        botoes = QHBoxLayout()
+        self.botao_adicionar_linear = QPushButton("Adicionar parede")
+        self.botao_remover_linear = QPushButton("Remover parede")
+        for b in (self.botao_adicionar_linear, self.botao_remover_linear):
+            botoes.addWidget(b)
+        botoes.addStretch(1)
+        coluna.addLayout(botoes)
+        self.botao_adicionar_linear.clicked.connect(lambda: self.adicionar_linear())
+        self.botao_remover_linear.clicked.connect(self.remover_linear)
+        self.tabela_lineares.itemChanged.connect(lambda *_: self._conferir())
+        todas = getattr(elemento, "excecoes", None)
+        if any(isinstance(c, dict) and "cargas_lineares" in c for c in (todas.values() if isinstance(todas, dict)
+                                                                        else ())):
+            aviso = QLabel("Há ocorrências desta planta com paredes próprias (exceção); elas não mudam aqui.")
+            aviso.setObjectName("avisoExcecaoLinear")
+            coluna.addWidget(aviso)
+
+    def _linha_linear(self, carga: el.CargaLinearLaje) -> None:
+        t = self.tabela_lineares
+        r = t.rowCount()
+        t.blockSignals(True)
+        t.insertRow(r)
+        natureza = QComboBox()
+        natureza.addItems(el.NATUREZAS_CARGA)
+        natureza.setCurrentText(carga.natureza)
+        natureza.currentTextChanged.connect(lambda *_: self._conferir())
+        t.setCellWidget(r, 0, natureza)
+        valor = QTableWidgetItem(formatar_numero(de_interna(carga.valor, "forca_por_comprimento",
+                                                            self.unidade_linear), 3))
+        valor.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        unidade = QTableWidgetItem(self.unidade_linear)
+        unidade.setFlags(unidade.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        pontos = QTableWidgetItem(texto_dos_pontos(carga.pontos))
+        descricao = QTableWidgetItem(carga.descricao)
+        for k, item in ((1, valor), (2, unidade), (3, pontos), (4, descricao)):
+            t.setItem(r, k, item)
+        self._exibidos_lineares.append((valor.text(), carga.valor, pontos.text(), list(carga.pontos)))
+        self._origens_lineares.append(carga.origem)
+        t.blockSignals(False)
+
+    def adicionar_linear(self, natureza: str = "Permanente", valor: float = 0.0, pontos=None,
+                         descricao: str = "parede") -> None:
+        self._linha_linear(el.CargaLinearLaje(list(pontos or []), natureza, valor, descricao))
+        self.tabela_lineares.selectRow(self.tabela_lineares.rowCount() - 1)
+        self._conferir()
+
+    def remover_linear(self) -> None:
+        t = self.tabela_lineares
+        for r in sorted({i.row() for i in t.selectionModel().selectedRows()}, reverse=True):
+            t.removeRow(r)
+            del self._exibidos_lineares[r]
+            del self._origens_lineares[r]
+        self._conferir()
+
+    def cargas_lineares(self) -> list[el.CargaLinearLaje]:
+        """As paredes na unidade interna (kN/m, m); ValueError com a linha se o valor ou os pontos não se leem."""
+        if self.tabela_lineares is None:
+            return []
+        t = self.tabela_lineares
+        saida = []
+        for r in range(t.rowCount()):
+            mostrado, exato, pontos_mostrados, pontos_exatos = self._exibidos_lineares[r]
+            texto, texto_pontos = t.item(r, 1).text(), t.item(r, 3).text()
+            try:
+                valor = exato if texto == mostrado else para_interna(ler_numero(texto), "forca_por_comprimento",
+                                                                     self.unidade_linear)
+                pontos = pontos_exatos if texto_pontos == pontos_mostrados else pontos_do_texto(texto_pontos)
+            except ValueError as erro:
+                raise ValueError(f"parede {r + 1}: {erro}") from None
+            if len(pontos) < 2:
+                raise ValueError(f"parede {r + 1}: a polilinha precisa de pelo menos 2 pontos")
+            saida.append(el.CargaLinearLaje(pontos, t.cellWidget(r, 0).currentText(), valor,
+                                            t.item(r, 4).text().strip(), self._origens_lineares[r]))
+        return saida
 
     # --- linhas ------------------------------------------------------------------------------------
     def _linha(self, carga: el.CargaAplicada) -> None:
@@ -170,7 +270,7 @@ class JanelaCargasElemento(QDialog):
 
     def _conferir(self) -> None:
         try:
-            cargas = self.cargas()
+            cargas = self.cargas() + self.cargas_lineares()
         except ValueError as erro:
             self.barra.botao_aplicar.setEnabled(False)
             self.barra.motivo.setText(f"Valor inválido na {erro}")
@@ -183,6 +283,23 @@ class JanelaCargasElemento(QDialog):
     def _aceitar(self) -> None:
         try:
             self.cargas()
+            self.cargas_lineares()
         except ValueError:
             return
         self.accept()
+
+
+def texto_dos_pontos(pontos) -> str:
+    """K.4d: "x; y | x; y" em metros, com vírgula decimal (como os campos da tela)."""
+    return " | ".join(f"{formatar_numero(x, 3)}; {formatar_numero(y, 3)}" for x, y in pontos)
+
+
+def pontos_do_texto(texto: str) -> list[tuple[float, float]]:
+    """Inverso de `texto_dos_pontos`; ValueError se um par não tem dois números."""
+    saida = []
+    for par in (p for p in texto.split("|") if p.strip()):
+        partes = [q for q in par.split(";")]
+        if len(partes) != 2:
+            raise ValueError(f"ponto \"{par.strip()}\" precisa de x; y")
+        saida.append((ler_numero(partes[0].strip()), ler_numero(partes[1].strip())))
+    return saida

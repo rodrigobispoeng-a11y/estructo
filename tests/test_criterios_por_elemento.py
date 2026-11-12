@@ -30,7 +30,11 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol",  # K.3
                                           "grelha_plastifica_lajes_vigas", "grelha_divisor_plastificacao",   # K.3b
                                           "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
-                                          "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga"]   # K.3d2, K.3d4
+                                          "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga",   # K.3d2, K.3d4
+                                          "grelha_secao_t",   # K.3d7a
+                                          "grelha_divisor_torcao_nervuras",   # K.3d8b
+                                          "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao",   # K.3d8c
+                                          "grelha_barra_maxima"]   # K.3d6a
     assert cr.da_categoria("Plotagem") == []
     with pytest.raises(ValueError):
         cr.da_categoria("Escadas inexistentes")
@@ -66,7 +70,7 @@ def _projeto_dois_edificios():
 def test_arvore_separa_por_elemento(qtbot):
     j = _janela(qtbot, _projeto_dois_edificios())
     textos = [j.itens_categoria[c].text(0) for c in cr.CATEGORIAS]
-    assert textos[2] == "Vigas (13)" and textos[3] == "Pilares (6)"   # K.2, K.2b, K.3 e J.15o (viga × viga)
+    assert textos[2] == "Vigas (15)" and textos[3] == "Pilares (6)"   # K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a
     assert "Plotagem (vazio)" in textos
     j.mostrar_categoria("Pilares")
     assert j.visiveis() == ["gama_c", "gama_s", "inercia_pilares", "portico_flexibilizar_ligacoes", "portico_mulaxi",

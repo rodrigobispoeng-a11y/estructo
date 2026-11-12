@@ -41,17 +41,27 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   como desenho simples. Unidade padrão cm.
 - Estado: aberta (hipótese adotada).
 
+## D-235 — Que fontes podem ser oráculo nos testes de pilares (respondida em parte, 12/11/2026, U.1)
+
+- Data: 12/11/2026. Item: U.1 (proposta em `docs/pilares/PROPOSTA-PILARES.md`, 1.6).
+- Orientação do Eng. Rodrigo (12/11/2026, 09h04, na frente de blocos, aplicada aqui): exemplos resolvidos não são
+  oráculo, porque podem conter erro, a menos que venham de bibliografia técnica robusta.
+- Adotado: oráculo só por solução analítica fechada, norma aplicada à mão no teste, livro consolidado aprovado e ensaio
+  publicado; a apostila de Kimura e as aulas ficam como comparação informativa (divergência vira investigação).
+- Falta: o Eng. Rodrigo aprovar a lista de livros e ensaios que o U.1 vai propor.
+- Estado: aberta (lista de bibliografia).
+
 ## D-234 — Formato do contrato de esforços e arranques com blocos e sapatas (aberta, 12/11/2026, U.9)
 
 - Data: 12/11/2026. Item: U.9 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: N > 0 compressão no motor de pilares (como o TQS); N, Vx, Vy, Mx, My, T simultâneos por combinação nos eixos globais e nos principais, kN e kN·m, regra da mão direita; conversão da convenção do solver (ADR-0009) só na borda, com teste de sinal. Para a Fase Q: esforços na base do primeiro lance (ELU, característicos e frequentes) e arranque com barras, gancho, tração ou compressão na combinação crítica e As,calc/As,ef (9.4.2.5).
 - Estado: Combinar com a frente de blocos; o Eng. Rodrigo só confere a convenção de sinais.
 
-## D-233 — Biblioteca dos gráficos 2D (aberta, 12/11/2026, U.12)
+## D-233 — Biblioteca dos gráficos 2D (respondida, 12/11/2026, U.12)
 
 - Data: 12/11/2026. Item: U.12 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: pyqtgraph (MIT) para as curvas interativas, com exportação SVG para o memorial; alternativa sem dependência nova: desenho próprio sobre o núcleo 2D da Fase P. QtCharts fora (GPL ou licença comercial do Qt).
-- Estado: Aberta. A 3D fica no VTK, já aprovado.
+- Estado: Respondida em 12/11/2026 (09h11): ok para pyqtgraph (MIT), a registrar no requirements e em LICENCAS quando entrar (U.12).
 
 ## D-232 — Pilar-parede discretizado no pórtico (aberta, 12/11/2026, U.11d)
 
@@ -59,11 +69,20 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Proposta: Com `pilar_parede = "Discretizado"`, o gerador troca a barra única por barras verticais por lâmina ligadas em cada nível (elos ou barras horizontais), e a geometria das lâminas é a mesma do dimensionamento (`LaminaPilar`). Até existir, decomposição linear dos esforços da barra única, marcada como aproximação.
 - Estado: Combinar com a frente Análise antes do U.11d.
 
-## D-231 — Referência de detalhamento: imagem Eberick e pranchas de pilares do escritório (aberta, 12/11/2026, U.1, U.13)
+## D-231 — Referência de detalhamento: imagem Eberick e pranchas de pilares do escritório (em parte respondida, 12/11/2026, U.1, U.13)
 
 - Data: 12/11/2026. Item: U.1, U.13 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: A imagem Eberick citada no PLANEJAMENTO (`design/referencias/eberick-detalhamento-pilar-referencia-v01.png`) não está no repositório. Pedir de novo a imagem e, se houver, DXFs ou PDFs de pranchas de pilares do escritório (bitolas preferidas, emendas por pavimento, arranques, grampos).
-- Estado: Aberta.
+- Recebido em 12/11/2026 (09h12, Cuiabá): dois DXFs de pranchas de pilares do escritório ("PILARES 2" e "PILARES 3"),
+  na pasta privada `pilares-referencias/` (fora do repositório). Conteúdo: um pilar (ou grupo de pilares iguais, "P112=P116")
+  por coluna, com todos os lances empilhados do bloco ao último teto; em cada lance, seção 1:25 com barras, estribos e
+  grampos cotados, chamadas `n N# ø C=` e estribo `N# ø C/esp C=`, nível e pé-direito; elevação 1:50 com as barras
+  corridas, emendas e arranque no bloco; quadro de detalhes construtivos (ganchos, disposição das barras no traspasse,
+  variação de seção com engarrafamento ou com ancoragem de cima para baixo, estribos na interseção com vigas), notas,
+  tabela de cobrimentos, tabela de ferros por elemento e resumo de aço. Linguagem gráfica do TQS (bloco `_PLWTQS`,
+  camadas numeradas).
+- Estado: aberta: falta o Eng. Rodrigo dizer se os DXFs substituem a referência Eberick ou se somam a ela. A
+  especificação de desenho sai no U.1.
 
 ## D-230 — Tolerâncias de comparação entre métodos e com o TQS (aberta, 12/11/2026, U.8, U.16)
 
@@ -95,11 +114,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Proposta: Topo, base e a seção intermediária com αb M1d,A + M2 (15.8.3.3); com carga no lance ou momento externo, também a seção do máximo de 1ª ordem; cada uma com a combinação que governa.
 - Estado: Aberta.
 
-## D-225 — Método de projeto do pilar-parede (aberta, 12/11/2026, U.11c)
+## D-225 — Método de projeto do pilar-parede (respondida, 12/11/2026, U.11c)
 
 - Data: 12/11/2026. Item: U.11c (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Faixas da 15.9.3 como padrão normativo; modelo com malha (método geral do conjunto) como opção de projeto por pilar, porque corrige as faixas independentes; os dois no quadro.
-- Estado: Aberta: decisão do Eng. Rodrigo.
+- Estado: Respondida em 12/11/2026 (09h11): aceita (faixas da 15.9.3 como padrão; modelo com malha como opção de projeto).
 
 ## D-224 — Definição do aproveitamento da seção (aberta, 12/11/2026, U.3)
 
@@ -119,17 +138,17 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Proposta: Método de projeto: verificação da seção pela superfície exata; 2ª ordem por direção (15.8.3.3.5) nos métodos aproximados e vetorial no N-M-1/r e no método geral; a fórmula da 17.2.5 só como comparação.
 - Estado: Aberta.
 
-## D-221 — Alcance do método geral (aberta, 12/11/2026, U.7)
+## D-221 — Alcance do método geral (respondida, 12/11/2026, U.7)
 
 - Data: 12/11/2026. Item: U.7 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Obrigatório para λ > 140; opcional por pilar ou por edifício abaixo disso; em todos os pilares só se o tempo medido no U.7 couber na meta (lance usual < 0,5 s).
-- Estado: Aberta: decisão do Eng. Rodrigo.
+- Estado: Respondida em 12/11/2026 (09h11): aceita (obrigatório para λ > 140; opcional por pilar ou edifício abaixo).
 
-## D-220 — Método de projeto padrão e ordem de entrega (aberta, 12/11/2026, U.0)
+## D-220 — Método de projeto padrão e ordem de entrega (respondida, 12/11/2026, U.0)
 
 - Data: 12/11/2026. Item: U.0 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: λ ≤ 90 seção retangular: κ aproximado (iterativo); λ ≤ 90 outras seções e 90 < λ ≤ 140: N-M-1/r; λ > 140: método geral; os outros no quadro como comparação. Ordem: seção, lance isolado com esforços digitados, comparação, dimensionamento, pilar-parede, visualizador, detalhamento.
-- Estado: Aberta: decisão do Eng. Rodrigo (qual método o escritório usa hoje no TQS).
+- Estado: Respondida em 12/11/2026 (09h11, Cuiabá): hipótese aceita, com o método de projeto **configurável nos critérios de pilares, de forma clara** (um critério por faixa de esbeltez e forma de seção, com o padrão acima e o domínio de cada método à vista).
 
 ## D-147 — Tabela de ferros no detalhe típico da biblioteca (hipótese adotada, 12/11/2026, P.3g2)
 
@@ -1988,6 +2007,22 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   comparação do K.7c (contagem de barras e somatórios do Tipo).
 - Estado: respondida em 12/11/2026 pelo Eng. Rodrigo: só como carga nos apoios por ora, com aviso; barras
   inclinadas na grelha depois do K.3d.
+- Como ficou no K.9b2 (hipóteses): o lance é lido como biapoiado em projeção horizontal com carga uniforme; metade do
+  total de cada caso (peso próprio e cargas lançadas) em cada ponta, como carga linear na largura do lance. Cada ponta
+  vai à grelha cuja cota é a dela (planta ou nível auxiliar de qualquer planta e ocorrência; no Mod-Padrão o pé do
+  lance de baixo cai na planta de baixo) e se reparte como a carga linear na laje (D-111): sobre viga, às barras dela.
+  Ponta sem grelha na cota: aviso K9-ESCADA-SEM-APOIO, a metade fica fora. No pórtico a escada chega pela
+  transferência da grelha (K.3d), como as lajes. O balanço da grelha de uma planta com escada difere do somatório
+  dela pelas metades que vão a outras grelhas.
+- Ponta que não fica sobre viga (meia largura + 1 cm) nem dentro de laje da grelha: vai às barras mais próximas
+  (resultante e momentos preservados, D-111) com o aviso K9-ESCADA-LONGE. Duas grelhas na mesma cota: fica a de menor
+  diferença de cota e, no empate, a de menor ID de planta, ocorrência e nível (ordem determinística, sem sentido físico).
+- A conferir no K.7 com o TQS: se a carga ADI do LANCE vale em projeção horizontal (hipótese adotada) ou na área
+  inclinada, e se a espessura do LANCE em DIMENSOES é perpendicular à rampa (adotado) ou vertical. A largura pelo lado
+  do pé supõe contorno retangular.
+- Importação (K.9b2): o `LANCE` com quatro cantos com DFS vira `Escada` (pé no lado de maior DFS, topo no de menor,
+  largura pelo lado do pé, espelho e piso pelo `LANCE`); o `INC` não é lido. No Mod-Padrão, L8001 vai do patamar (1,40)
+  ao Tipo e L8002 do piso de baixo (2,80) ao patamar, 8 × 17,5 cm e 7 × 25 cm, largura 1,005 m.
 
 ## D-113 — Escada: elemento próprio ou laje inclinada? (12/11/2026, K.9b)
 

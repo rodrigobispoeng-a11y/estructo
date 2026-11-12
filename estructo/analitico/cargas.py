@@ -22,7 +22,9 @@ Leva as parcelas do somatório (K.4a/K.4b, `cargas.somatorios`) às barras do sn
   (1 − d/R), R = comprimento mediano das barras da laje (o passo da malha); sem barra nesse raio, vai à mais próxima.
   Como na carga por área, um fator linear f(x, y) = a + b·x + c·y corrige os pesos para que a resultante e os momentos
   em torno dos dois eixos sejam os da carga uniforme na linha, exatamente; com malha degenerada ou fator negativo,
-  fica só a resultante, com aviso.
+  fica só a resultante, com aviso;
+- K.9b2, escada (D-114): metade do total de cada caso em cada ponta do lance, como carga linear na largura dele, na
+  grelha da cota da ponta (`analitico.escadas`), repartida como a carga linear na laje.
 """
 from __future__ import annotations
 
@@ -77,7 +79,71 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
     for viga in sorted((x for x in pav.vigas if do_nivel(x)), key=lambda x: x.id):
         barras = [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == viga.id]
         cargas += _distribuir(geo, viga, ocorrencia, _partes_por_intervalo(barras), totais, viga.nome, diag)
+    cargas += _cargas_das_escadas(projeto, edificio, snap, geo, (pavimento_id, ocorrencia, nivel), vigas_da_grelha,
+                                  diag)
     return _com_cargas(snap, cargas, diag, "grelha")
+
+
+def _sobre_laje(edificio, grelha, ponto) -> bool:
+    """O ponto fica numa laje da grelha (planta, ocorrência, nível)."""
+    pav_id, k, nivel = grelha
+    pav = next(p for p in edificio.pavimentos if p.id == pav_id)
+    for laje in pav.lajes:
+        r = pt.ler(laje, pav_id, k)
+        if getattr(r, "nivel_auxiliar", 0) == nivel and len(r.contorno) >= 3 and \
+                pg.ponto_no_poligono(ponto, [tuple(map(float, q)) for q in r.contorno]) != pg.FORA:
+            return True
+    return False
+
+
+def _cargas_das_escadas(projeto, edificio, snap, geo, grelha, vigas, diag) -> list[ct.CargaBarra]:
+    """K.9b2 (D-114): a metade de cada caso da escada em cada ponta, como carga linear na largura do lance, na grelha da
+    cota da ponta (de qualquer planta). A ponta de uma escada desta planta sem grelha na cota fica fora, com aviso."""
+    from estructo.analitico import escadas as ae
+    saida: list[ct.CargaBarra] = []
+    pontas = ae.pontas(edificio)
+    if not pontas:
+        return saida
+    barras = [b for b in snap.barras if b.tipo == "grelha_laje"]
+    somas: dict[tuple[str, int], dict] = {}
+    for p in pontas:
+        da_planta = (p.pavimento_id, p.ocorrencia, 0) == grelha
+        if p.grelha is None:
+            if da_planta:
+                diag.append(ct.Diagnostico("aviso", "K9-ESCADA-SEM-APOIO", f"{p.nome}: nenhuma planta nem nível "
+                                           f"auxiliar na cota {p.z:.3f} m do {p.ponta}; a metade do lance que iria a "
+                                           "ele fica fora do modelo", p.escada_id))
+            continue
+        if p.grelha != grelha:
+            continue
+        chave = (p.pavimento_id, p.ocorrencia)
+        if chave not in somas:
+            somas[chave] = _totais(som.somar(projeto, edificio, *chave))
+        if not barras and not vigas:
+            diag.append(ct.Diagnostico("aviso", "K4-SEM-BARRA", f"{p.nome}: sem barra no modelo no {p.ponta}; a metade "
+                                       "do lance fica fora do balanço", p.escada_id))
+            continue
+        partes, avisos = _partes_da_linha(geo, barras, vigas, list(p.pontos), f"{p.nome}, {p.ponta}", p.escada_id)
+        diag += avisos
+        meio = ((p.pontos[0][0] + p.pontos[1][0]) / 2, (p.pontos[0][1] + p.pontos[1][1]) / 2)
+        sobre_viga = any(pg.distancia_ponto_segmento(meio, a[:2], c[:2]) <= vigas[bid] + 0.01
+                         for bid in vigas for a, c, _l in (geo.trecho(bid),))
+        if not sobre_viga and not _sobre_laje(edificio, grelha, meio):
+            diag.append(ct.Diagnostico("aviso", "K9-ESCADA-LONGE", f"{p.nome}: o {p.ponta} não fica sobre viga nem laje "
+                                       "desta grelha; a metade vai às barras mais próximas (resultante e momentos "
+                                       "preservados, D-111)", p.escada_id))
+        diag.append(ct.Diagnostico("aviso", "K9-ESCADA-APOIO", f"{p.nome}: metade do peso e das cargas do lance no "
+                                   f"{p.ponta}, sem a escada no modelo de barras (D-114, até o K.3d)", p.escada_id))
+        for caso in som.CASOS:
+            total = somas[chave].get((p.escada_id, caso), 0.0) / 2
+            if total == 0.0:
+                continue
+            origem = (ct.OrigemAnalitica(p.escada_id, p.revisao, "carga", None, p.ocorrencia, 1, MOTIVO[caso]),)
+            for barra_id, fracao in partes:
+                _a, _b, comp = geo.trecho(barra_id)
+                saida.append(ct.CargaBarra(ct.id_curto("C", caso, barra_id, p.escada_id, p.ponta, p.ocorrencia), caso,
+                                           barra_id, (0.0, 0.0, -total * fracao / comp), origem))
+    return saida
 
 
 def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.AnalysisSnapshot:
@@ -106,9 +172,9 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
             totais = {(pilar.id, "PP"): gama * prisma.volume}
             cargas += _distribuir(geo, pilar, prisma.ocorrencia, _partes_por_intervalo(barras), totais, pilar.nome,
                                   diag)
-    if any(p.lajes for p in edificio.pavimentos):
-        diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes chegam ao pórtico pela "
-                                   "transferência da grelha (ANA-02, K.3d); ainda não aplicadas no pórtico"))
+    if any(p.lajes or getattr(p, "escadas", None) for p in edificio.pavimentos):
+        diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes e das escadas chegam ao pórtico "
+                                   "pela transferência da grelha (ANA-02, K.3d); ainda não aplicadas no pórtico"))
     return _com_cargas(snap, cargas, diag, "ELU_vertical")
 
 

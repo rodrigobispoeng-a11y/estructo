@@ -1,9 +1,9 @@
 # Proposta — solver, dimensionamento e detalhamento de pilares
 
-Versão 1 • 12/11/2026 • Fase U do ROADMAP, gate G10P, ADR-0011 (Proposto), dúvidas D-220 a D-234.
+Versão 1 • 12/11/2026 • Fase U do ROADMAP, gate G10P, ADR-0011 (Proposto), dúvidas D-220 a D-235.
 **[proposta]** até o aceite do U.0 pelo Eng. Rodrigo.
 
-Pedido do Eng. Rodrigo (12/11/2026, 09h35 em Cuiabá): resolver pilares pelos métodos clássicos (curvatura
+Pedido do Eng. Rodrigo (12/11/2026, 08h35 em Cuiabá): resolver pilares pelos métodos clássicos (curvatura
 aproximada, rigidez κ aproximada, diagrama N-M-1/r e método geral); tratar os esforços do pórtico, a segunda ordem e
 os efeitos locais e localizados; dimensionar e detalhar a armadura; na edição de armadura, ter ferramentas para a
 análise local das lâminas de pilares-parede; pilares-parede podem ser discretizados no modelador; ver as curvas e a
@@ -91,12 +91,26 @@ Os números acima são do texto da norma na pasta privada; o código cita o item
   N-M-1/r e EIsec (Ex. 10 a 13), método geral (Ex. 14 a 16), exemplos dos *Comentários Técnicos da NB-1* do
   IBRACON (Ex. 17, 24, 25), flexão composta oblíqua pelos quatro métodos (Ex. 20), envoltória mínima (Ex. 21 a 24),
   pilar-parede por faixas (Ex. 25 e 26) e **modelo com malha** de pilar em U (Ex. 27 e 28), além de estaca de seção
-  variável com pórtico NLFG e pilares com sóculo. É a principal fonte de oráculos da Fase U.
+  variável com pórtico NLFG e pilares com sóculo. **Não é oráculo** (orientação do Eng. Rodrigo em 12/11/2026, 09h04:
+  exemplo resolvido pode conter erro, e a própria apostila avisa isso): serve de **comparação informativa** e de roteiro;
+  divergência vira investigação registrada, nunca falha de teste nem ajuste do código.
 - Portela, E., aulas 1 (detalhamento, aspectos gerais) e 2 (cálculo pelo pilar-padrão): roteiro e quadro de
   aplicabilidade dos métodos; base do "Por quê?" e do roteiro do memorial.
 
-Tudo isso é material de terceiros: fica fora do repositório. Os testes citam autor, ano e número do exemplo e
-reescrevem os dados; a página entra no U.1.
+Tudo isso é material de terceiros: fica fora do repositório.
+
+### 1.6 Hierarquia dos oráculos (D-235)
+
+1. **Solução analítica fechada escrita no teste**: seção só de concreto ou só de aço, retângulo num domínio com a
+   integral à mão, Euler e coluna senoidal elástica, viga-coluna elástica com momento nas pontas (fórmula da
+   amplificação), equilíbrio e simetria.
+2. **Norma aplicada à mão no teste**: as expressões fechadas da 15.8.2, 15.8.3.3.2, 15.8.3.3.3, 11.3.3.4.3 e 15.9.3,
+   passo a passo, com os números escritos.
+3. **Bibliografia técnica consolidada** com autor, edição e página (livros editados e normas comentadas; a lista sai no
+   U.1 e é aprovada pelo Eng. Rodrigo antes de virar teste).
+4. **Ensaios publicados** de pilares (carga de ruptura medida), para o método geral.
+5. **Comparação informativa, sem poder de reprovar**: apostila de Kimura, aulas, TQS (este tem protocolo próprio, seção
+   19 do PLANEJAMENTO) e consistência entre os métodos do próprio Estructo.
 
 ---
 
@@ -155,9 +169,11 @@ flexão composta usam o mesmo motor. Por isso ele fica em `estructo/concreto/sec
 
 ### 3.4 Oráculos do núcleo
 
-Ex. 1 e 2 do Kimura (diagramas de interação), ábacos de flexão composta oblíqua de livro (edição e página no U.1),
-seção circular contra o FundaCalc, casos fechados (seção só de concreto em compressão centrada; só aço em tração;
-retângulo no domínio 2 com fórmula manual no teste) e simetria (Mx ↔ My no quadrado).
+Casos fechados escritos no teste (seção só de concreto em compressão centrada; só aço em tração; retângulo em cada
+domínio com a integral à mão; parábola-retângulo de C20 a C90 contra a integral simbólica), simetria (Mx ↔ My no
+quadrado), invariância por rotação da seção e convergência das fibras para a integração analítica. Ábacos de livro
+consolidado entram se aprovados na lista do U.1. Comparação informativa: Kimura Ex. 1 e 2 e a seção circular do
+FundaCalc.
 
 ---
 
@@ -201,6 +217,12 @@ Notas de engenharia:
 - **Convergência do método geral**: n = 4, 8, 16, 32 elementos e extrapolação de Richardson; tolerâncias normalizadas
   (força e momento com escala, PLANEJAMENTO 6.6); não converge → bloqueia o dimensionamento daquela combinação.
 
+**Método de projeto nos critérios de pilares (D-220, respondida em 12/11/2026)**: um grupo próprio na Central de
+critérios, com uma linha por situação (λ ≤ 90 retangular, λ ≤ 90 outras seções, 90 < λ ≤ 140, λ > 140) e, em cada
+uma, a lista só dos métodos válidos para ela, o padrão (κ iterativo; N-M-1/r; N-M-1/r; método geral) e o item da
+norma que define o domínio; sobrescrita por edifício e por pilar como nos outros critérios (7.2), com o método usado
+sempre escrito no resultado.
+
 ### 4.3 Quadro comparativo
 
 Para cada lance, seção e combinação: Md,tot e aproveitamento por P1, P2a, P2b, P3, P4 e P5, a razão entre cada um e
@@ -209,10 +231,11 @@ do quadro de métodos dos blocos (ADR-0010 D): o resultado de comparação nunca
 
 ### 4.4 Oráculos
 
-Kimura Ex. 5 (αb e λ1), 6 (P1), 8 (P2a), 9 (P2b), 10 a 13 (N-M-1/r, P3), 14 a 16 (P4), 17 a 19 (IBRACON, várias
-distribuições de momento), 20 (oblíqua pelos quatro métodos), 21 a 24 (envoltória mínima); casos fechados no teste:
-Euler (elástico, sem NLF) para o P4 com carga-limite = π²EI/le² e pilar-padrão senoidal; consistência
-P3 ≈ P4 dentro do domínio do P3 (tolerância aprovada antes, D-230).
+Oráculos: as expressões da norma aplicadas à mão no teste (λ1 e αb, P1, P2a, P2b, momento mínimo e envoltória);
+Euler (elástico, sem NLF) para o P4 com carga-limite = π²EI/le², viga-coluna elástica com momento nas pontas e
+pilar-padrão senoidal; ensaios publicados de pilares esbeltos para o P4 (lista no U.1); livros consolidados aprovados
+no U.1. Consistência P3 ≈ P4 dentro do domínio do P3 (tolerância aprovada antes, D-230). Comparação informativa,
+sem poder de reprovar: Kimura Ex. 5 a 24 (inclusive os dos Comentários da NB-1 que a apostila reproduz).
 
 ---
 
@@ -240,7 +263,7 @@ sobre a mesma seção:
    dos trechos retangulares, editável); cada lâmina tem le pelas bordas (livre, vinculada a outra lâmina) e
    λi = 3,46 lei/hi; dispensa se λi < 35 com base e topo travados; senão, faixas ai = 3h ≤ 100 cm, esforços
    decompostos por tensão linear na seção e cada faixa tratada como pilar isolado (P1 a P4), com M1d,mín só na
-   direção menos rígida (Kimura Ex. 25 e 26).
+   direção menos rígida (roteiro de Kimura Ex. 25 e 26, só comparação).
 3. **Modelo com malha (método geral aplicado à parede)**: as faixas viram barras longitudinais ligadas por barras
    transversais (o "modelo com malha" que o Kimura descreve, Ex. 27 e 28), com a rigidez secante de cada faixa pelo
    seu N-M-1/r e solução iterativa do conjunto; dá também os esforços transversais (N, M, V) para os estribos da

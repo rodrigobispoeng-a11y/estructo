@@ -373,7 +373,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] S.2c CT-03 e CT-04 (pórticos, diafragma, liberações, apoio elástico) e PyNite (MIT) como segundo cálculo
 - [x] S.3a Carga concentrada na barra: `CargaConcentrada` no contrato (esquema 3) e forças nodais equivalentes no núcleo
   (funções de forma exatas), base da transferência
-- [ ] S.3b Grelha resolvida e transferência das reações ao pórtico (ANA-02); primeira comparação com o TQS (K.7c)
+- [x] S.3b Grelha resolvida e transferência das ações das lajes ao pórtico (ANA-02): `analitico.transferencia`, cargas
+  concentradas nas vigas e nos pilares do pórtico, com balanço de força e momento (D-184)
+- [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; depende das molas G7/G11 (D-183) ou de
+  uma rodada do TQS com o apoio no pilar articulado
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
 - [ ] M.1 [validação] ADR do servidor MCP: SDK e licença, transporte local, níveis de permissão (Leitura, Proposta, Execução), mapeamento dos comandos de domínio e rastro na auditoria

@@ -467,6 +467,20 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   representação se resolve na P.3d. Fecho num vértice côncavo pode cruzar outro lado: levar ao `verificar` na P.3d.
 - Estado: aberta (hipótese adotada).
 
+## D-184 — Carga de outro elemento na barra de viga da grelha, na transferência ao pórtico (hipótese adotada, 12/11/2026, S.3b)
+
+- A K.4d põe a parede que corre sobre a viga (e o S.3b trata do mesmo jeito a escada e qualquer carga de outro elemento
+  aplicada na barra de viga da grelha) como carga uniforme na barra de viga da grelha. Na transferência, essa carga
+  não passa por barra de laje: vai ao pórtico pela resultante, no meio do trecho deformável da barra da grelha, como
+  carga concentrada na barra da mesma viga.
+- Resultante e momento total ficam exatos (o balanço confere); a distribuição dentro da barra da grelha vira um ponto.
+  Com barras de grelha de no máximo `grelha_barra_maxima` (1 m pela D-18), o erro no momento da viga é pequeno, mas não
+  é nulo: hipótese marcada no aviso S3-TRANSFERIDA do pórtico.
+- Alternativa para depois, se o CT-C mostrar diferença: levar ao pórtico a carga uniforme no intervalo (o contrato só
+  tem uniforme na barra inteira; precisaria de carga parcial).
+- Pergunta ao Eng. Rodrigo (não urgente): como o TQS leva ao pórtico a parede lançada sobre a viga (carga linear na
+  viga do pórtico, ou pela grelha)?
+
 ## D-183 — Rigidez das molas de apoio G7, G11 e P1 e agregado do concreto no solver (aberta, 12/11/2026, S.2b1)
 
 - O snapshot guarda as molas de apoio da grelha (G7: pilar fictício da largura da viga × LEPMOL, divisor REDMOL; G11:

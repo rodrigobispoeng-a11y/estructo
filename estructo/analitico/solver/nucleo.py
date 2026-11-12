@@ -9,6 +9,11 @@
 - Liberações (GL locais das pontas) por condensação estática da matriz do elemento (MGZ, cap. 7).
 - Carga distribuída uniforme no trecho deformável, vetor global em kN/m (contrato.CargaBarra), pelas forças de
   engastamento perfeito: Pq·L/2 nas forças e q·L²/12 nos momentos (tabela clássica de engastamento perfeito).
+- Ligações rígidas mestre–escravo (S.2b2: elo rígido e diafragma, MODELO-ANALITICO 5 e 6.2): os GL escolhidos do
+  escravo seguem o corpo rígido do mestre, u_e = u_m + θ_m × d (d = x_e − x_m), só com os GL do mestre da mesma lista
+  (no diafragma, UX, UY e RZ: não vincula a flexão vertical). Eliminação por transformação, u = T·u_r, K_r = Tᵀ·K·T,
+  F_r = Tᵀ·F (McGuire, Gallagher & Ziemian, 2.ª ed., cap. 9, "constraints"; Cook et al., *Concepts and Applications of
+  Finite Element Analysis*, 4.ª ed., 9.2), sem barra de penalidade.
 - Solução (ADR-0009): Cholesky em banda (LAPACK pbtrf) após Cuthill-McKee reverso; SuperLU como alternativa. Matriz
   singular ou não positiva: `Mecanismo` (sem resultado, PLANEJAMENTO: zero resultado com mecanismo).
 Unidades do ADR-0001: kN, m, rad.
@@ -52,6 +57,13 @@ class Elemento:
 
 
 @dataclass
+class Ligacao:
+    mestre: int
+    escravo: int
+    gl: tuple[bool, ...] = (True,) * 6         # GL globais do escravo que seguem o mestre
+
+
+@dataclass
 class Problema:
     nos: list[tuple[float, float, float]]
     elementos: list[Elemento]
@@ -59,6 +71,7 @@ class Problema:
     cargas: dict[int, tuple[float, ...]] = field(default_factory=dict)      # (Fx, Fy, Fz, Mx, My, Mz)
     molas: dict[int, tuple[float, ...]] = field(default_factory=dict)       # rigidez por GL global
     gl_ativos: dict[int, tuple[bool, ...]] = field(default_factory=dict)    # GL inativos ficam presos, sem reação
+    ligacoes: list[Ligacao] = field(default_factory=list)                   # mestre–escravo (elo, diafragma)
 
 
 @dataclass
@@ -187,21 +200,28 @@ def resolver(p: Problema, metodo: str = "auto") -> Resultado:
     inativo = np.zeros(6 * n, dtype=bool)
     for no, ativos in p.gl_ativos.items():
         inativo[6 * no:6 * no + 6] = ~np.asarray(ativos, dtype=bool)
-    livre = ~(preso | inativo)
     # ADR-0009, seção C: nada do problema é ignorado em silêncio
     if np.any(inativo & (F != 0.0)):
         raise ValueError("carga ou carga distribuída em grau de liberdade inativo")
     if np.any((preso | inativo) & (mola != 0.0)):
         raise ValueError("mola em grau de liberdade preso ou inativo")
-    u = np.zeros(6 * n)
+    T, ind = _transformacao(p, n, inativo)
+    if np.any(preso[~np.isin(np.arange(6 * n), ind)]):
+        raise ValueError("apoio em grau de liberdade escravo de uma ligação rígida")
+    Kr = (T.T @ K @ T).tocsr()
+    Fr = T.T @ F
+    livre = ~(preso[ind] | inativo[ind])
+    ur = np.zeros(len(ind))
     usado = metodo
     if livre.any():
-        kl = K[livre][:, livre].tocsr()
-        u[livre], usado = _resolver_sistema(kl, F[livre], metodo)
-    reacoes = K @ u - F
-    reacoes[livre | inativo] = 0.0
-    reacoes[livre] += -(mola * u)[livre]          # molas: a força que a mola faz é −k·u
-    reacoes[~livre & ~preso] = 0.0
+        kl = Kr[livre][:, livre].tocsr()
+        ur[livre], usado = _resolver_sistema(kl, Fr[livre], metodo)
+    u = T @ ur
+    reacoes = np.zeros(6 * n)
+    apoio = ind[preso[ind]]
+    reacoes[apoio] = (Kr @ ur - Fr)[preso[ind]]
+    com_mola = (mola != 0.0) & ~preso & ~inativo
+    reacoes[com_mola] = -(mola * u)[com_mola]     # molas: a força que a mola faz é −k·u
     esforcos, locais = [], []
     for d in dados:
         ul = d.locais(u[d.gl])
@@ -209,6 +229,50 @@ def resolver(p: Problema, metodo: str = "auto") -> Resultado:
         esforcos.append(tuple(d.k @ ul - d.f))
     return Resultado([tuple(u[6 * k:6 * k + 6]) for k in range(n)], [tuple(reacoes[6 * k:6 * k + 6]) for k in range(n)],
                      esforcos, locais, usado)
+
+
+def _transformacao(p: Problema, n: int, inativo: np.ndarray):
+    """T (6n × m) e os GL independentes: cada GL escravo ativo vira combinação dos GL do mestre; mestre que é escravo
+    de outra ligação se resolve por substituição. GL escravo de duas ligações ou ciclo: ValueError."""
+    expr: dict[int, list[tuple[int, float]]] = {}
+    for lg in p.ligacoes:
+        d = np.asarray(p.nos[lg.escravo], float) - np.asarray(p.nos[lg.mestre], float)
+        c = np.eye(6)
+        c[0:3, 3:6] = -_antissimetrica(d)          # u_e = u_m + θ_m × d = u_m − S(d)·θ_m
+        usa = np.asarray(lg.gl, dtype=bool)
+        for k in np.flatnonzero(usa):
+            s = 6 * lg.escravo + k
+            if inativo[s]:
+                continue
+            if s in expr:
+                raise ValueError("grau de liberdade escravo de duas ligações rígidas")
+            expr[s] = [(6 * lg.mestre + j, c[k, j]) for j in np.flatnonzero(usa) if c[k, j] != 0.0]
+    resolvido: dict[int, dict[int, float]] = {}
+
+    def resolver_gl(s: int, caminho: frozenset) -> dict[int, float]:
+        if s not in expr:
+            return {s: 1.0}
+        if s in resolvido:
+            return resolvido[s]
+        if s in caminho:
+            raise ValueError("ligações rígidas em ciclo")
+        soma: dict[int, float] = {}
+        for j, cj in expr[s]:
+            for i, ci in resolver_gl(j, caminho | {s}).items():
+                soma[i] = soma.get(i, 0.0) + cj * ci
+        resolvido[s] = soma
+        return soma
+
+    ind = np.array([g for g in range(6 * n) if g not in expr], dtype=int)
+    coluna = {g: k for k, g in enumerate(ind)}
+    linhas, colunas, valores = list(ind), list(range(len(ind))), [1.0] * len(ind)
+    for s in expr:
+        for i, c in resolver_gl(s, frozenset()).items():
+            linhas.append(s)
+            colunas.append(coluna[i])
+            valores.append(c)
+    T = sp.coo_matrix((valores, (linhas, colunas)), shape=(6 * n, len(ind))).tocsr()
+    return T, ind
 
 
 def _resolver_sistema(kl, f, metodo: str):

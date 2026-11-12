@@ -11,6 +11,11 @@ Sem Qt. Um caso de carga do snapshot por chamada; o conjunto de rigidez é o do 
   troca do v_ref no gerador do pilar (portico.py) não muda o resultado: muda só a vista e este adaptador juntos.
 - Offsets rígidos pelo vetor global; liberações locais; vínculos (restrições e molas numéricas, kN/m e kN·m/rad);
   graus de liberdade inativos (grelha: só UZ, RX e RY); cargas uniformes do caso no trecho deformável.
+- S.2b2: elo rígido e diafragma como ligações mestre–escravo do núcleo (`nucleo.Ligacao`). Os elos ligados entre si
+  formam um corpo rígido com uma raiz (o nó com vínculo, se houver; senão o menor ID) e os outros nós seguem a raiz
+  nos 6 GL. Diafragma: os escravos seguem o mestre em UX, UY e RZ; o mestre, sem rigidez própria, fica só com esses
+  GL ativos. Escravo do diafragma que é nó não raiz de um elo sai do diafragma se a raiz do elo está no mesmo
+  diafragma (a ligação já vem pelo elo); se não está, bloqueia (dois mestres para o mesmo nó).
 - Tabela de capacidades (`CAPACIDADES`): o que o núcleo ainda não resolve bloqueia com diagnóstico, nunca é ignorado
   em silêncio (ADR-0009, seção C).
 """
@@ -45,9 +50,11 @@ CAPACIDADES: dict[str, tuple[str, str]] = {
     "vinculo_molas_a_conferir": ("aviso", "molas de unidade a conferir (P18, D-18) entram como kN/m e kN·m/rad"),
     "vinculo_mola_regra": ("bloqueia", "molas G7 e G11 (pilar fictício): falta a regra de rigidez (D-183)"),
     "barra_mola_ligacao": ("bloqueia", "flexibilização viga–pilar P1/P2: falta a regra de rigidez (D-183)"),
-    "diafragma": ("bloqueia", "diafragma rígido mestre–escravo: restrição ainda não montada no núcleo"),
-    "elo_rigido": ("bloqueia", "elo rígido (mudança de seção do pilar, encontro de vigas, laje até o pilar): restrição "
-                   "rígida ainda não montada no núcleo (ADR-0009, seção D)"),
+    "diafragma": ("resolve", "mestre–escravo em UX, UY e RZ (MODELO-ANALITICO 6.2, Q3 (a))"),
+    "elo_rigido": ("resolve", "corpo rígido nos 6 GL (mudança de seção do pilar, encontro de vigas, laje até o pilar)"),
+    "elo_com_liberacao_offset_ou_carga": ("bloqueia", "elo rígido com liberação, offset ou carga: sem regra no "
+                                          "contrato"),
+    "elo_conflito": ("bloqueia", "elo rígido com dois nós apoiados, ou ligando nós de diafragmas diferentes"),
     "gl_inativos": ("resolve", "grelha: UZ, RX e RY"),
     "carga_barra": ("resolve", "uniforme global no trecho deformável"),
 }
@@ -70,7 +77,7 @@ class ResultadoSnapshot:
     modulos: dict[str, tuple[float, float]]                  # material → (E, G) em kN/m²
     deslocamentos: dict[str, tuple[float, ...]]              # nó → (UX, UY, UZ, RX, RY, RZ) globais, m e rad
     reacoes: dict[str, tuple[float, ...]]                    # nó com vínculo → força do apoio na estrutura, kN e kN·m
-    esforcos: dict[str, tuple[float, ...]]                   # barra → 12 forças locais nas pontas do trecho deformável
+    esforcos: dict[str, tuple[float, ...]]                   # barra → 12 forças locais nas pontas (elo rígido não tem)
     eixos: dict[str, tuple[tuple[float, float, float], ...]]  # barra → (x, y, z) locais usados
     avisos: tuple[ct.Diagnostico, ...]
 
@@ -108,7 +115,10 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
         def elemento() -> str:
             return b.origem[0].elemento_id if b.origem else ""
         if b.tipo == "elo_rigido":
-            erros.append(_erro("S2-ELO", f"barra {b.id}: {CAPACIDADES['elo_rigido'][1]}", elemento()))
+            if any(b.liberacoes_i) or any(b.liberacoes_j) or b.offset_i or b.offset_j \
+                    or any(c.barra_id == b.id for c in snap.cargas):
+                erros.append(_erro("S2-ELO", f"barra {b.id}: {CAPACIDADES['elo_com_liberacao_offset_ou_carga'][1]}",
+                                   elemento()))
             continue
         if b.formulacao != "euler_bernoulli":
             erros.append(_erro("S2-FORMULACAO", f"barra {b.id}: formulação {b.formulacao!r} "
@@ -139,9 +149,67 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
             avisos.append(ct.Diagnostico("aviso", "S2-MOLA-A-CONFERIR", f"vínculo {v.id}: "
                                          f"{CAPACIDADES['vinculo_molas_a_conferir'][1]} ({v.unidade_molas})",
                                          v.origem[0].elemento_id if v.origem else ""))
-    if snap.diafragmas:
-        erros.append(_erro("S2-DIAFRAGMA", f"{len(snap.diafragmas)} diafragma(s): {CAPACIDADES['diafragma'][1]}"))
+    try:
+        _ligacoes(snap)
+    except _Conflito as c:
+        erros.append(_erro(c.codigo, str(c)))
     return erros, avisos
+
+
+class _Conflito(Exception):
+    def __init__(self, codigo: str, mensagem: str) -> None:
+        self.codigo = codigo
+        super().__init__(mensagem)
+
+
+def _ligacoes(snap: ct.AnalysisSnapshot) -> tuple[list[tuple[str, str, tuple[bool, ...]]], dict[str, tuple[bool, ...]]]:
+    """(mestre, escravo, GL) dos elos e dos diafragmas, e os GL ativos dos mestres de diafragma."""
+    nos = {n.id for n in snap.nos}
+    pai: dict[str, str] = {}
+
+    def raiz(a: str) -> str:
+        while pai.get(a, a) != a:
+            a = pai[a]
+        return a
+
+    for b in snap.barras:
+        if b.tipo == "elo_rigido":
+            for n in (b.no_i, b.no_j):
+                pai.setdefault(n, n)
+            ra, rb = raiz(b.no_i), raiz(b.no_j)
+            if ra != rb:
+                pai[max(ra, rb)] = min(ra, rb)
+    grupos: dict[str, list[str]] = {}
+    for n in pai:
+        grupos.setdefault(raiz(n), []).append(n)
+    apoiados = {v.no for v in snap.vinculos}
+    lig: list[tuple[str, str, tuple[bool, ...]]] = []
+    raiz_de: dict[str, str] = {}
+    for membros in grupos.values():
+        com_apoio = sorted(m for m in membros if m in apoiados)
+        if len(com_apoio) > 1:
+            raise _Conflito("S2-ELO-APOIO", f"elo rígido entre nós apoiados ({', '.join(com_apoio)}): "
+                            f"{CAPACIDADES['elo_conflito'][1]}")
+        r = com_apoio[0] if com_apoio else min(membros)
+        for m in sorted(membros):
+            raiz_de[m] = r
+            if m != r:
+                lig.append((r, m, ct.TODOS_GL))
+    ativos: dict[str, tuple[bool, ...]] = {}
+    for d in snap.diafragmas:
+        gl = tuple(g in d.gl for g in ct.GLS)
+        if d.mestre not in nos or any(e not in nos for e in d.escravos):
+            raise _Conflito("S2-DIAFRAGMA", f"diafragma {d.id} com nó inexistente")
+        ativos[d.mestre] = gl
+        escravos = set(d.escravos)
+        for e in sorted(escravos):
+            r = raiz_de.get(e, e)
+            if r == e:
+                lig.append((d.mestre, e, gl))
+            elif r not in escravos:
+                raise _Conflito("S2-ELO-DIAFRAGMA", f"nó {e} segue o elo de {r}, fora do diafragma {d.id}: "
+                                f"{CAPACIDADES['elo_conflito'][1]}")
+    return lig, ativos
 
 
 def _flexao_restrita(b: ct.BarraAnalitica, nos: dict[str, ct.NoAnalitico]) -> bool:
@@ -182,7 +250,8 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
             for k in range(3):
                 acc[k] += c.q[k]
     elementos, eixos = [], {}
-    for b in snap.barras:
+    barras = [b for b in snap.barras if b.tipo != "elo_rigido"]      # o elo vira ligação, não elemento
+    for b in barras:
         oi = offsets[b.offset_i] if b.offset_i else (0.0, 0.0, 0.0)
         oj = offsets[b.offset_j] if b.offset_j else (0.0, 0.0, 0.0)
         pi, pj = pontos[indice[b.no_i]], pontos[indice[b.no_j]]
@@ -208,11 +277,16 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
                 ks[ct.GLS.index(gl)] += float(valor)
             molas[k] = tuple(ks)
     ativos = {indice[n.id]: tuple(n.gl_ativos) for n in snap.nos if not all(n.gl_ativos)}
-    r = nu.resolver(nu.Problema(pontos, elementos, restricoes, {}, molas, ativos), metodo)
+    pares, mestres = _ligacoes(snap)
+    for m, gl in mestres.items():
+        base = ativos.get(indice[m], ct.TODOS_GL)
+        ativos[indice[m]] = tuple(a and g for a, g in zip(base, gl))
+    ligacoes = [nu.Ligacao(indice[m], indice[e], gl) for m, e, gl in pares]
+    r = nu.resolver(nu.Problema(pontos, elementos, restricoes, {}, molas, ativos, ligacoes), metodo)
     vinculados = {v.no for v in snap.vinculos}
     return ResultadoSnapshot(
         snap.hash, caso, conjunto, r.metodo, mods,
         {n.id: r.deslocamentos[k] for k, n in enumerate(snap.nos)},
         {n.id: r.reacoes[k] for k, n in enumerate(snap.nos) if n.id in vinculados},
-        {b.id: r.esforcos[k] for k, b in enumerate(snap.barras)},
+        {b.id: r.esforcos[k] for k, b in enumerate(barras)},
         eixos, tuple(avisos))

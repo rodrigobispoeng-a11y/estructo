@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — L.0 validado
+- VALIDADO por Eng. Rodrigo em 12/11/2026 (00h51, "aceito"): plano da 11.6 (gate G10L, Fase L, CT-25) e propostas
+  das D-130 (maciça no R2 com esforços importados; demais tipos no R4; protendida no G13), D-131 (grelha; Czerny e
+  Bares só como oráculo) e D-133 (rigidez equivalente primeiro). D-132 segue aberta, aguardando as pranchas de lajes
+  do escritório.
+- Próximo da Fase L: L.1; a L.7 e a L.8 dependem da Fase P (P.1 a P.5).
+
 ## 12/11/2026 — N.1 a N.3, sólidos de volumetria
 
 - N.1 domínio: `estructo/modelo/volumetria.py` (`ObjetoVolumetria`: caixa, cilindro, cone/tronco, extrusão de contorno,

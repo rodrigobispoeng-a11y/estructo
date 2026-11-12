@@ -99,9 +99,9 @@ O roadmap técnico (seção 16) leva muito tempo até o primeiro dimensionamento
 |---|---|---|
 | R0 Fundação | Ligação viga–pilar armada, editável em 2D/3D, com prancha mínima e IFC | G00, G01, G02, G03 |
 | R1 Detalhamento com esforços importados | Importar geometria e esforços do TQS (formatos textuais documentados), detalhar vigas e pilares com barras reais, ver em 3D, detectar colisões e emitir pranchas de armação | G03A, G04T, G10A (vigas e pilares) |
-| R2 Modelador de pavimento | Lançamento por pavimento com 3D simultâneo, plantas de formas associativas, IFC do pavimento; [v0.13, proposta D-130] lajes maciças detalhadas com esforços importados do TQS | G05A, G11A (formas), G10L (maciças, esforços importados) |
+| R2 Modelador de pavimento | Lançamento por pavimento com 3D simultâneo, plantas de formas associativas, IFC do pavimento; [v0.13, D-130] lajes maciças detalhadas com esforços importados do TQS | G05A, G11A (formas), G10L (maciças, esforços importados) |
 | R3 Análise própria linear | Pórtico espacial, ações, combinações e Modelo IV validados contra o TQS | G04, G05, G06, G07 |
-| R4 Edifício completo | Modelo VI, estabilidade e segunda ordem, dimensionamento integrado, reconciliação e produção; [v0.13, proposta D-130] lajes com esforços próprios e os demais tipos | G08, G09, G10, G10L, G11, G11A |
+| R4 Edifício completo | Modelo VI, estabilidade e segunda ordem, dimensionamento integrado, reconciliação e produção; [v0.13, D-130] lajes com esforços próprios e os demais tipos | G08, G09, G10, G10L, G11, G11A |
 | R5 Capacidades avançadas | Construção incremental, reologia, protensão, dinâmica e liberação geral | G12, G13, G14, G15 |
 
 O R1 usa o que a família já faz hoje com o TQS: leitura da listagem GREANA, dos esforços exportados e da planta de formas em DXF (CalcPunc, Nokkentved), e escrita para o editor de armação do TQS por Python (CalcPunc/PavPlus). [v0.5] A leitura por arquivos texto e DXF funciona em todas as versões. A integração por Python só existe na **V25**: na V22 e na V23 o R1 trabalha apenas por arquivos, e a volta de armaduras para o TQS fica restrita à V25. Isso também fornece a infraestrutura para extrair baselines na validação (seção 19).
@@ -602,7 +602,7 @@ Fases e itens: ROADMAP, Fase P.
 Pedido do Eng. Rodrigo em 12/11/2026 (00h38): o detalhamento de lajes exige, por si só, muito esforço, e o plano tem
 de tratá-lo assim. Até a v0.12 ele aparecia só como uma linha no DIM-03, um caso na 11.4 e um item da 13.5.
 
-O gate G10L, o caso CT-25 e a Fase L valem como proposta até o aceite da L.0.
+Plano aceito pelo Eng. Rodrigo em 12/11/2026 (00h51, L.0), com as propostas das D-130, D-131 e D-133.
 
 **Por que é uma frente própria.** Nenhum app da família detalha lajes (o CalcPunc trata a punção e lê as negativas
 do PavPlus do TQS, mas não gera positivos e negativos). A referência é só o TQS e o padrão do escritório. E a laje
@@ -633,12 +633,12 @@ junta, num só elemento, problemas que nas vigas e nos pilares ficam separados:
 7. **3D e interferências.** Os negativos das lajes cruzam as armaduras das vigas e dos pilares (CT-23, 12.3): alturas
    úteis por camada, cobrimento e engarrafamento sobre os apoios.
 
-**Tipos de laje, em ordem de entrada [proposta, D-130].** Maciça primeiro (escopo da primeira versão útil, P7); depois
+**Tipos de laje, em ordem de entrada (D-130).** Maciça primeiro (escopo da primeira versão útil, P7); depois
 lisa e cogumelo (punção do CalcPunc), nervurada e treliçada (geometria pelo catálogo de fôrmas, D-95, com a nervura
 como viga T e a capa como laje), e por último a protendida (G13, motor do FNSvigas). Escadas e reservatórios usam o
 mesmo motor de laje, com o seu desenho.
 
-**Fonte dos esforços [proposta, D-130 e D-131].** A grelha do pavimento (K.3, Modelo IV) é o padrão, como no TQS.
+**Fonte dos esforços (D-130 e D-131).** A grelha do pavimento (K.3, Modelo IV) é o padrão, como no TQS.
 Tabelas de lajes isoladas (Czerny, Bares) servem só de oráculo nos testes e de pré-dimensionamento, nunca de
 resultado. Antes do solver próprio (G04, G07), os esforços podem vir do TQS pela listagem da grelha que o CalcPunc já
 lê (G04T), identificados como importados. Assim o desenho e a edição das lajes podem andar antes da análise própria.
@@ -879,7 +879,7 @@ Esta tabela substitui as fases 0–10 da v0.4 e a tabela de gates da especifica�
 | G09 | Estabilidade e P-Delta | CT-11, efeitos cobertos e convergência | 7 | R4 |
 | G10 | Dimensionamento integrado | CT-14, paridade de requisitos, "Por quê?" e memorial por elemento | 6, 8 | R4 |
 | G10A [v0.5] | Detalhamento por elemento | Casos da seção 11.4 (vigas, pilares Eberick, lajes) e CT-21/23 de colisão; no R1 com esforços importados (G04T), no R4 com esforços próprios | 6, 8 | R1/R4 |
-| G10L [v0.13, proposta] | Lajes: dimensionamento e detalhamento | Faixas e regiões, flexão, cortante, punção e ELS com oráculo; solução de barras e plantas de positivo e negativo nos casos de laje da 11.4 e da 11.6; CT-05, CT-23 e CT-25 (lajes) comparados com o TQS; edição com faixas associadas e reconciliação | 6, 8 | R2/R4 |
+| G10L [v0.13] | Lajes: dimensionamento e detalhamento | Faixas e regiões, flexão, cortante, punção e ELS com oráculo; solução de barras e plantas de positivo e negativo nos casos de laje da 11.4 e da 11.6; CT-05, CT-23 e CT-25 (lajes) comparados com o TQS; edição com faixas associadas e reconciliação | 6, 8 | R2/R4 |
 | G11 | Edição inteligente | Reconciliação B/U/N, estados de aprovação, CT-18 | 10 (parte) | R4 |
 | G11A [v0.5] | Pranchas de produção | Planta de formas (13.4), pranchas de armação (13.5), montagem automática, emissão com pacote, métrica de eficiência (13.7) | 10 | R2/R4 |
 | G12 | Construção incremental | CT-12, ativação e idade; depois CT-13 | — | R5 |
@@ -930,8 +930,7 @@ Aceite: nenhuma divergência geométrica conhecida entre representações; erros
 - Catálogo de consistência e critérios como objeto, com "Por quê?" e memorial por elemento.
 - Modelador de pavimento com 3D simultâneo, capturas e replicação.
 - Planta de formas e pranchas de armação; montagem automática de folhas.
-- [v0.13] Lajes maciças: faixas, dimensionamento e detalhamento com esforços importados do TQS (11.6, G10L), se a
-  D-130 for aceita.
+- [v0.13] Lajes maciças: faixas, dimensionamento e detalhamento com esforços importados do TQS (11.6, G10L, D-130).
 - Federação IFC, medições e vistas salvas.
 - [v0.10] Servidor MCP de leitura e modelagem (10.1), depois do G05A e do ADR.
 - [v0.11] Objetos de volumetria (15.4): sólidos, transformações e objetos paramétricos; booleanas depois do kernel
@@ -1013,7 +1012,7 @@ Baselines são imutáveis (entrada e saídas TQS, configuração, extração, en
 | CT-19 [v0.5] | Pavimento tipo replicado e editado | Sincronia planta/3D/árvore, latência |
 | CT-20 a CT-23 [v0.5] | Colisões (seção 12.6) | Detecção com oráculo, sem falso positivo |
 | CT-24 [v0.5] | Planta de formas e prancha de armação de pavimento real | Cotas, etiquetas, sem sobreposição, tabela de aço confere com o modelo |
-| CT-25 [v0.13, proposta] | Lajes de um pavimento: maciças contínuas, balanço, borda livre, furo, rebaixo e espessuras diferentes; depois lisa com punção, nervurada e treliçada | Momentos por faixa, As por faixa, posições, comprimentos e massa por bitola contra o TQS |
+| CT-25 [v0.13] | Lajes de um pavimento: maciças contínuas, balanço, borda livre, furo, rebaixo e espessuras diferentes; depois lisa com punção, nervurada e treliçada | Momentos por faixa, As por faixa, posições, comprimentos e massa por bitola contra o TQS |
 
 Além disso: testes analíticos, patch tests de superfícies, equilíbrio e invariância, para não atribuir ao programa de referência um erro de unidades ou transformação. Casos de falha obrigatórios: mecanismo, não convergência, referência órfã, combinação excluída, operação cancelada.
 

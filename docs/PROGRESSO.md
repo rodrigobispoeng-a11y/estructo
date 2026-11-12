@@ -18,6 +18,161 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   Novas dúvidas: D-260 (E dividido por 10 nos arquivos do TQS) e D-261 (E do pórtico 1,1 vez o da grelha).
 - Sem código nem teste novo. AGUARDA VALIDAÇÃO: o Eng. Rodrigo rodar os modelos no TQS V22 e trazer as saídas.
 
+## 12/11/2026 — S.3c-3: molas G7 na fundação
+
+- No .GRE da Fundação (pasta privada), os 12 pilares têm Z = E·A/1,0 e giros com Σ = 1/1,0: lance fictício de 1,0 m
+  abaixo, sem o de cima, embora o pilar suba 2,8 m e comece 0,45 m abaixo (no bloco). `grelha.lances` devolve esse lance
+  na planta em que o pilar nasce (primeiro lance começando nela ou atravessando-a), com aviso K3-G7-FUNDACAO.
+- Revisão: 1ª rodada reprovou o vazamento da regra para o G11 e para pilar nascendo em planta elevada; agora só G7 e só
+  na planta mais baixa do edifício, os outros casos bloqueiam.
+- Testes (`test_mola_g7_fundacao_s3c3.py`, 4): pilar 20 × 40 nascendo na Fundação com viga em X e com viga em Y e bloco
+  0,45 m abaixo (molas à mão com L = 1,0); pilar nascendo no Tipo e G11 na Fundação continuam bloqueando.
+- Mod-Padrão: as quatro grelhas (Fundação, Tipo, Cobertura, Reserv) resolvem com os critérios padrão. Cobertura
+  comparada por pilar na pasta privada (totais a 1 % no PP e 6 % acima em permanente e acidental; o P2, onde o TQS liga
+  a laje ao centro do pilar por barras rígidas, fica abaixo). Fundação: as cargas ainda divergem (somatório do K.7c),
+  sem comparação por pilar.
+
+## 12/11/2026 — S.3c-2: mola G7 de viga inclinada (V5 curva da Cobertura)
+
+- No .GRE da Cobertura (pasta privada), as molas das pontas da V5 a 5° e 175° do lado maior de um pilar 35 × 14 são as
+  da viga alinhada divididas por cos⁴ φ (giro em torno da viga) e cos³ φ (flexão), com Z igual: dimensões do pilar
+  divididas por cos φ. `grelha._mola_g7_inclinada` aplica isso em pilar retangular enquanto as cordas pelo centroide
+  saem pelos lados opostos; fora disso continua sem regra (K3-G7-INCLINADA). As duas molas da V5 conferem com o .GRE.
+- Revisão aprovada; aviso K3-G7-EXTRAPOLADA acima de 6° (medido só a 5°).
+- Testes (`test_mola_g7_inclinada_s3c2.py`, 3, com o aviso a 32°): viga a 5° num pilar 20 × 40 com a conta à mão nos eixos globais e a
+  razão 1/cos⁴ φ; a grelha resolve com o peso da viga nas reações. Os testes de bloqueio passaram a usar a viga a 32°
+  num pilar 20 × 40 (corda saindo pelo lado vizinho, fora da regra).
+- Mod-Padrão: Tipo, Cobertura e Reserv resolvem; falta a Fundação (lance fictício de 1,0 m abaixo no .GRE).
+
+## 12/11/2026 — S.3c-1: mola G11 ligado pela fórmula medida no Mod-Padrão
+
+- Nos .GRE da Cobertura e do Tipo (pasta privada), o apoio G11 é uma barra RIGID da face a um nó dentro do pilar, com
+  a mola de um pilar fictício da largura da barra de laje; cinco apoios diferentes batem a quatro algarismos com a
+  fórmula da D-186 (Σ = 2/L do lance de baixo com o pilar continuando, 1/L no topo; divisores G11 de 4 na rotação e 4
+  em Z).
+- `grelha.molas_g11`: depois de montada a malha, cada apoio G11 recebe os coeficientes, com o braço rígido da face ao
+  meio levado ao nó da face (termos UZ–RX e UZ–RY acoplados); a linha que atravessa o pilar vira uma mola só e um elo
+  rígido entre as faces, como o nó único do .GRE. Barra fora de X e Y, pilar sem lance abaixo, seção que varia ou nó sem
+  uma barra entrando: sem fórmula, aviso, o solver bloqueia.
+- Testes (`test_mola_g11_s3c.py`, 4): canto de laje lisa com a conta à mão (matriz 3 × 3 com o braço, topo do pilar),
+  pilar que continua (Σ = 2/L do lance de baixo), linha que
+  atravessa o pilar interno (2 apoios, 2 elos, largura 0,175 à mão), laje lisa com critérios padrão resolvendo com
+  equilíbrio (29,88 kN). Revisão: 1ª rodada reprovou o Σ no topo do pilar (o .GRE usa 1/L ali), corrigido. Testes que esperavam 4 apoios no pilar interno passaram a 2 com elo (o que o .GRE mostra), e os
+  de bloqueio passaram a usar a viga inclinada (a laje lisa resolve agora).
+- Mod-Padrão: Tipo e Reserv resolvem; bloqueiam ainda a V5 curva da Cobertura (2 molas G7) e a Fundação (24 molas G7 sem
+  lance abaixo; o .GRE usa um lance fictício de 1,0 m, regra a confirmar). Reserv comparado por pilar com o .Lst na pasta
+  privada (S3c-reserv.md): a divisão entre os pilares bate a 0,02 tf; o total do TQS é 1,9 % maior em permanente e acidental.
+
+## 12/11/2026 — S.2b2b-4: molas G7 pela fórmula medida no Mod-Padrão
+
+- Conferi nos .GRE do Mod-Padrão (pasta privada) a fórmula levantada pela thread dos roteiros CT-D: 35×14 e 40×19,
+  com e sem lance acima, giros e Z batem com o .GRE.
+- Contrato (esquema 4): `MolaLigacao.coeficientes` (rigidez = E do material × coeficiente, por par de GL globais) e
+  `material_id`. Grelha: G7 com a fórmula (D-183), Z também como mola; nó da laje no centroide com o G11 desligado com
+  os giros do pilar inteiro. Viga fora de X e Y fica sem fórmula (aviso K3-G7-INCLINADA, o solver bloqueia).
+- Núcleo: `Problema.molas_acopladas` (termos fora da diagonal da mola do nó, simétricos), com reação −K·u.
+- Adaptador: a regra com coeficientes vira mola com o E do material e aviso S2-MOLA-MEDIDA; sem coeficientes segue
+  bloqueando (G11 ligado, P1).
+- Testes (`test_mola_g7_s2b2b4.py`, 7): molas à mão para pilar 20 × 40 nas duas direções, soma dos lances de baixo e
+  de cima, LEPMOL e REDMOL dos critérios, grelha padrão resolvendo com equilíbrio e R = −k·u, centroide com G11
+  desligado, viga inclinada bloqueia, mola acoplada no núcleo (θ = K⁻¹·M). Testes de geometria da grelha que diziam
+  "UZ preso" e "centroide sem mola" passaram a dizer o que o .GRE do TQS mostra (sem mudar oráculo de cálculo).
+- Mod-Padrão: as vigas importadas do LDF têm desvio de ~1e-6 rad (arredondamento), que o TQS grava a 0° ou 90°; a
+  fórmula vale até |cos·sen| ≤ 1e-4 (INCLINACAO_TOLERADA). Com isso, no Mod-Padrão só bloqueiam a V5 curva da
+  Cobertura, o G11 ligado e a Fundação (pilar sem lance abaixo).
+
+## 12/11/2026 — S.2b2b-3: seção com produto de inércia no pórtico
+
+- `solver/snapshot.py`: barra com Iyz ≠ 0 (pilar em L, U ou poligonal assimétrico) entra no núcleo nos eixos
+  principais (θ por tan 2θ = −2Iyz/(Iy − Iz), Iy1 e Iz1 pela transformação; Gere e Goodno, 12.8 e 12.9); os esforços
+  voltam aos eixos locais da barra, que são os do resultado (`eixos`). Bloqueia (S2-SECAO-IYZ) só se a liberação não
+  for igual em y e z, ou se os modificadores de Iy e Iz diferirem (não se giram). A grelha segue com a flexão restrita.
+- Testes (`test_solver_iyz.py`, 6): círculo de Mohr; balanço com carga uniforme pela flexão assimétrica (Boresi e
+  Schmidt, cap. 7: [v, w] = qL⁴/(8ED)·[Iy, −Iyz]) com os dois sinais de Iyz; momentos da base pela estática nos eixos
+  locais; Iyz nulo igual ao anterior; liberação só em y bloqueia; pilar em L do gerador resolve.
+- Revisão: a viga T de borda (Iyz ≠ 0, D-53) segue bloqueando, porque girá-la daria flecha lateral sob carga vertical,
+  que o TQS não mostra; conferir no CT-C. Testes de bloqueio por modificadores diferentes e por viga T.
+
+## 12/11/2026 — M.2a, servidor MCP sem tela (ADR-0008)
+
+- `estructo/aplicacao/catalogo.py`: catálogo de comandos (nome estável, função, nível Leitura ou Modelagem, unidades da
+  borda, se desfaz, chave do pavimento). Leitura: `listar_edificios`, `listar_pavimentos`, `listar_elementos`,
+  `ler_elemento`, `consistencia`. Modelagem (planejadores): `mover`, `copiar`, `girar`, `apagar`, `criar_volumetria`,
+  `alterar_volumetria`, `apagar_volumetria`. Unidades fixas do perfil TQS (D-163): m, cm, graus; conversão só ali.
+- `estructo/mcp/sessao.py`: níveis Leitura, Proposta (padrão) e Execução; a proposta é conferida numa cópia do projeto
+  (mesmo crivo do `Historico`) e fica à espera do aceite do engenheiro; proposta obsoleta recusada (D-162); rótulo
+  "IA: <descrição>" e origem "IA: <cliente>" no `Historico` (`Historico.origem`); desfazer da IA só da própria ação.
+- `Projeto.registro_ia` (D-160): uma linha por pedido de modelagem, aceite ou recusa (data, cliente, nível,
+  ferramenta, parâmetros na unidade da borda, resultado, ids, revisão), gravada no arquivo do projeto. Consultas não
+  geram linha.
+- `estructo/mcp/servidor.py` e `python -m estructo.mcp --projeto x.estr --nivel ...`: uma ferramenta por comando, esquema
+  com a unidade de cada parâmetro, recurso `estructo://catalogo`, `listar_propostas`, `nivel_da_sessao`, `desfazer` e,
+  só sem tela, `salvar_como` (arquivo novo, nível Execução; o arquivo aberto nunca é gravado por cima).
+- Dependência nova: `mcp` 2.3.0 (MIT) e as dependências dele, todas permissivas (LICENCAS.md; NOTICE das Apache-2.0
+  no instalador).
+- Chave do desfazer por pavimento no formato da tela, (edifício, pavimento): a do parâmetro `pavimento_id` ou o
+  pavimento comum dos elementos; diferença vazia volta "sem mudança". Sem tela o nível padrão é Leitura (não há quem
+  aceite proposta).
+- Testes: `tests/test_mcp_m2a.py` (28): para cada ferramenta de modelagem, recusa no nível Leitura, Proposta sem mexer
+  no modelo, aceite com rótulo, origem e chave, desfazer e proposta obsoleta; esquema e unidades; recusa do planejador e
+  do `Historico` sem mudar nada; graus na borda (90°, 45° = π/4, 270° = 3π/2, pilar a 30°, oráculos à mão); registro no
+  arquivo; `salvar_como`; ida e volta por stdio. Revisor: reprovado na 1.ª rodada por faltar teste por ferramenta
+  (ADR-0008, 7), corrigido.
+- Pendências: M.2b (borda Qt, painel de propostas, capturas) e M.2c (catálogo maior). O ROADMAP divide o M.2 nesses três.
+
+## 12/11/2026 — Escada: respostas do Eng. Rodrigo às dúvidas da D-116 (14h58–15h01)
+
+- Plissada com espessura mínima de 12 cm (erro abaixo disso, `ESPESSURA_MINIMA_PLISSADA`).
+- Espinha de peixe com degraus maciços: cada degrau é um bloco cheio de espelho × piso × largura sobre a viga (volume
+  e × L × b mais a viga; 3D com o bloco e a viga logo abaixo). O balanço continua com a placa de espessura h.
+- Conforto pela fórmula de Blondel, 2e + p no degrau acabado, aviso fora de 63 a 65 cm (NBR 9050, cartão de 15h01).
+- Testes: `tests/test_escada_k9b5.py` (volume maciço à mão, 12 cm, Blondel); dois testes antigos passam a esperar o aviso
+  de Blondel nos seus casos (65,3 e 60,0 cm), sem mudar oráculo. Captura `docs/capturas/K9b5b-plissada-e-espinha-3d.png`.
+- Pendências: faixa de Blondel por projeto. Respondido às 15h41: a viga da espinha de peixe fica fora do pórtico e o
+  degrau do balanço segue como placa (D-116 fechada, sem mudança de código).
+
+## 12/11/2026 — M.1 aceito
+
+- VALIDADO por Eng. Rodrigo em 12/11/2026: "aprovo o ADR 008". ADR-0008 passa a Aceito; as D-160 a D-163 ficam
+  respondidas pelas hipóteses do ADR (registro no arquivo do projeto, ações fora do domínio fora do MCP, proposta
+  obsoleta recusada, unidades fixas do perfil TQS). Próximo da Fase M: M.2.
+
+## 12/11/2026 — Q.2b1, bloco sobre estacas no modelo
+
+- `elementos.BlocoEstacas` na planta (`Pavimento.blocos`): origem, ângulo, contorno local, altura, desnível do topo,
+  embutimento, estacas do contrato (`contrato.Estaca`, sem cópia de campos), ids dos pilares e materiais (vazio = os do
+  edifício). Arquivo, ids no projeto, revisões, template, cópia de edifício e as listas da janela principal.
+- `modelo/blocos.py`: planta ↔ local, contorno e estacas na planta, `pilares_no_bloco`, `para_contrato` e
+  `validar_bloco` (geometria, estacas, materiais, pilares existentes que nascem na planta e dentro do bloco; pilar em
+  dois blocos e nome repetido na planta).
+- Comandos: criar, mover, girar, espelhar (local espelhado em v, azimute −β), apagar; apagar um pilar do bloco recusa ou,
+  propagando, tira o pilar do bloco. 3D: prisma do bloco e estacas verticais.
+- Testes: `tests/test_bloco_q2b1.py` (caso à mão no cabeçalho). Hipóteses na D-216.
+- Revisão: copiar e espelhar com cópia levavam a ligação com o pilar do original (erro "pilar já ligado a outro bloco");
+  agora a cópia só leva os pilares copiados junto, com os ids novos (testes acrescentados).
+- Pendências: Q.2b2 (tela, lançamento sob pilares, "selecionar semelhantes", captura); estaca inclinada no 3D; cor
+  própria do bloco e da estaca no estilo 3D (hoje a da viga).
+
+## 12/11/2026 — Q.5f: nós (CCC, CCT, CTT) e ancoragem
+
+- `estructo/concreto/ancoragem.py`: fctd, fbd, ℓb e ℓb,nec (NBR 6118:2023, 8.2.5, 9.3.2.1, 9.4.2.4, 9.4.2.5; η1 da
+  tabela 8.2 da 2023, CA-60 com 1,00). Serve a toda a família (vigas, pilares, sapatas).
+- `estructo/fundacoes/blocos/nos.py`: classe de cada nó pela contagem de tirantes (D-240), tensão do nó (contato e
+  bielas) contra fcd1/fcd2/fcd3 (22.3.2) e ancoragem dos tirantes a partir da face interna da estaca (22.7.4.1.1),
+  do arranque do pilar e da suspensão da estaca tracionada. A checagem fixa de fcd1/fcd3 que estava em
+  `bielas.resolver` saiu: a verificação pela classe do nó é esta.
+- Visualizador: aba "Nós e ancoragem" e os avisos dela; captura `docs/capturas/Q.5f-nos-e-ancoragem.png`.
+- Testes (oráculos à mão): `test_ancoragem.py` (fck 25, φ 20: ℓb = 753,4 mm, ℓb,nec = 452,0 com As,calc/As,ef = 0,6),
+  `test_blocos_nos.py` (bloco de Blévot de 4 estacas: nó do pilar CCC com σ = 23 062 kPa e taxa 1,688; nó da estaca
+  CTT com taxa 0,7613; ancoragem 0,7534/0,65; arranque e suspensão do bloco de 2 estacas).
+- Ângulos: a faixa 0,57 ≤ tg θ ≤ 2 (22.3.1) continua verificada na montagem da treliça (avisos) e a de 45° a 55° no B1;
+  o Q.5f não trouxe código novo para isso. B1 usa fcd3 junto à estaca e B3 usa fcd2 no nó com dois tirantes (D-240):
+  na comparação de métodos, os limites diferem.
+- Revisor: APROVADO; da lista fina entraram o aviso das barras sem ancoragem verificada (superior e entre arranques,
+  Q.6), o tratamento da direção sem face, mm → m por `unidades`, o arredondamento do oráculo (267,0) e a tela que não
+  cai com erro da verificação. Ficam: constantes γc/γs numa fonte única e docstring do B1.
+
+
 ## 12/11/2026 — S.2b2b-2: vínculo do pilar como modelo do apoio na grelha
 
 - `grelha.py`: o `Pilar.vinculo`, lido na planta de referência, escolhe o apoio do pilar na grelha (print do TQS,
@@ -242,6 +397,102 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   Excentricidade de 15 % lida como 15 % da dimensão perpendicular à força (4 m); o roteiro não diz a base. No CT-03
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
+
+## 12/11/2026 — U.7c1 Método geral: molas de rotação e balanço
+- `estructo/pilares/metodo_geral.py`: `apoio="balanco"` (engaste na base, topo livre, y'' = +1/r com a 1ª linha
+  exata do elemento engastado, braço N·(δ − y), desaprumo θ1·x) e `mola_base`/`mola_topo` na barra contraventada
+  (momento de engastamento como incógnita, compatibilidade (θ − θI) + R/k = 0 com os giros exatos da curvatura
+  linear; k = math.inf é engaste). O M1 dado é o do pórtico, já com a restrição: a mola restringe só o giro de 2ª
+  ordem (θI = giro da biapoiada sob k(f·M1)), e na carga nula o M1 fica preservado.
+- Revisão (1ª rodada) REPROVOU: a 1ª versão aplicava θ + R/k = 0 ao giro total, e as molas absorviam o M1 (com
+  engastes e momento uniforme o resultado era M = 0, contra a segurança). Corrigido com o giro de 2ª ordem. A referência de estabilidade passou a ser o sinal do determinante da tangente na carga
+  nula (com engaste a matriz geométrica sozinha é singular).
+- Testes (2 novos em `tests/test_pilar_metodo_geral.py`): balanço com P e Q (δ e M da base fechados, convergência
+  O(h²)), Euler do balanço π²EI/(4ℓ²), engaste-engaste 4π²EI/ℓ², engaste-articulação (tg u = u), molas iguais
+  (equação característica do modo simétrico resolvida no teste), articulado; viga-coluna com M1 uniforme e
+  engastes ou molas finitas contra a solução fechada (M no extremo e no meio); M1 preservado na carga nula.
+- Pendências: U.7c2 oblíqua vetorial, U.7c3 comprimento de arco; mola de translação (pórtico deslocável) fica com
+  os esforços do pórtico (U.9).
+
+## 12/11/2026 — U.7b2 Fluência no método geral pelo diagrama alongado
+- `Concreto.fluencia` (φef, só no diagrama de 2ª ordem): εc2 e εcu multiplicados por (1 + φef), σ(ε) = σ0(ε/(1 +
+  φef)). Procedimento da literatura (EN 1992-1-1, 5.8.6(4)), não da NBR 6118: alternativa ao ecc da 15.8.4 (D-229).
+  `LeiSecao(fluencia_ef=...)` passa ao método geral; com ele não se soma o ecc.
+- Teste (em `tests/test_pilar_fluencia.py`): semelhança exata em seção sem barras, Mf(f·k) = M0(k) e ε0 escalado;
+  recusas (ELU com fluência, φef negativo); o diagrama alongado aumenta o M do método geral.
+- Comparação (20 × 50, Nd = 220 kN, ℓe = 12 m, M1 = 40 constante, φ = 2, hipótese da D-229): método geral sem
+  fluência 45,45 kN·m; com ecc da 15.8.4 (ecc = 13,9 mm) 49,42; com o diagrama alongado φef = φ/1,4 49,52, e φef = φ
+  50,74. Tolerâncias só com a D-230.
+
+## 12/11/2026 — U.7b Fluência (15.8.4) e imperfeição local
+- `estructo/pilares/fluencia.py`: `excentricidade_fluencia` (ecc = (Msg/Nsg + ea)(2,718^(φNsg/(Ne − Nsg)) − 1),
+  Ne = 10·Eci·Ic/ℓe²; recusa Nsg ≥ Ne), com a hipótese conservadora da D-229 quando falta a combinação quase
+  permanente; `theta1_local` e `excentricidade_imperfeicao` (ea = θ1·Hi/2, θ1 entre 1/300 e 1/200, H do lance pela
+  D-236, nova). Quem chama soma Nd·ecc ao M1 e passa `fluencia_incluida=True` ao acoplado.
+- Testes (`tests/test_pilar_fluencia.py`, 3): θ1 nos limites, Ne e ecc à mão, sinal, hipótese da D-229, recusas.
+- Pendências: φ por critério do edifício (D-229); diagrama alongado no método geral (U.7b2).
+
+## 12/11/2026 — U.7a Método geral: barra biapoiada em flexão reta
+- `estructo/pilares/metodo_geral.py` (15.8.3.2): barra de comprimento ℓe discretizada, M(x) = M1(x) + N·(y + y0) na
+  posição deformada, y'' = −1/r(M) com curvatura linear por elemento, Newton nos deslocamentos com a tangente da
+  lei, continuação em carga e estabilidade pelo sinal do determinante da tangente; `carga_limite` por bisseção.
+  Leis: `LeiElastica` (oráculos) e `LeiSecao` (seção armada, diagrama de 2ª ordem, N/γf3 e M/γf3, D-223),
+  interpolada até o pico de momento dos dois lados. Imperfeição senoidal ea = θ1·ℓ/2 (11.3.3.4.2) opcional.
+- Testes (`tests/test_pilar_metodo_geral.py`, 4): secante da viga-coluna com momentos iguais e desiguais
+  (Timoshenko e Gere), Euler e amplificação N·a/(1 − N/Ncr), convergência O(h²) (razão ≈ 4) e Richardson, recusas.
+- Comparação com o U.6c (20 × 50, Nd = 220 kN, ℓe = 12 m, M constante 40 kN·m): método geral 45,45 kN·m (n = 32),
+  acoplado 44,32, curvatura aproximada 71,7. M2 do geral (5,45) é ~26% maior que o do acoplado (4,32): com M1
+  constante a curvatura é quase uniforme no lance (1,12·10⁻³ no extremo, 1,43·10⁻³ no meio), e a flecha fica perto
+  de κ·ℓ²/8, não do κ·ℓ²/10 da deformada senoidal do pilar-padrão (a diferença 10/π² explica só 1,3%). O
+  pilar-padrão subestima o efeito com momento uniforme; dado para a D-230. Tempo: lei da seção ~1,7 s, barra ~5 ms.
+- A discretização converge pelo lado contra a segurança (Ncr discreto = Ncr·(1 + θ²/12), θ = πh/ℓ): padrão de
+  32 elementos (erro elástico ~0,08%); verificação automática de convergência fica para o U.7c.
+- Pendências: U.7b fluência (D-229), U.7c vínculos, molas, oblíqua vetorial e comprimento de arco, U.7d ensaios.
+
+## 12/11/2026 — U.6d Pilar-padrão em flexão composta oblíqua
+- `estructo/pilares/obliqua.py` (15.8.3.3.5): `segunda_ordem_obliqua` aplica o pilar-padrão escolhido (curvatura,
+  κ iterativo, κ direto ou acoplado a N-M-1/r) em cada direção, com a esbeltez dela, e monta as três seções de
+  verificação (topo, base e intermediária com os dois Md,tot juntos, cada um com o sinal do M1d,A da sua direção);
+  recusa seção não retangular e λ > 90 em qualquer direção. `verificar_secoes` usa a superfície exata (N constante,
+  D-224); `interacao_17_2_5` e `momentos_resistentes_eixos` ficam como comparação (D-222).
+- Hipótese conservadora (D-227): o M1d,A de cada direção vem com o mínimo, então na seção intermediária os dois
+  mínimos podem atuar juntos; a envoltória mínima elíptica é verificada à parte.
+- Testes (`tests/test_pilar_obliqua.py`, 5): curvatura à mão nas duas direções (inclusive o ramo ≥ M1d,A e os sinais
+  da seção intermediária), κ direto = iterativo, recusas, N-M-1/r com o sentido do momento (β = −π/2), 17.2.5 à mão
+  e a propriedade de convexidade: o segmento da 17.2.5 com α = 1 fica dentro da superfície exata.
+- Pendências: D-222 segue aberta para Rodrigo confirmar a superfície exata como método de projeto; o N-M-1/r por
+  direção usa a curva só na direção do eixo (vetorial fica no método geral, U.7).
+
+## 12/11/2026 — U.6c Pilar-padrão acoplado a N-M-1/r
+- `acoplado_nm1r` em `estructo/pilares/pilar_padrao.py` (15.8.3.3.4): Md,tot = αb·M1d,A + Nd·ℓe²/10·1/r, com 1/r da
+  relação momento-curvatura da seção armada (U.4) no próprio Md,tot, na formulação de segurança da 15.3.1
+  (diagrama de 2ª ordem, N = Nd/γf3, momento Md,tot/γf3; D-223). O equilíbrio é a menor raiz (primeira posição
+  estável); sem raiz, recusa por perda de estabilidade ou ruína; λ ≤ 140; para λ > 90 exige M1d,A com a fluência
+  (`fluencia_incluida`, 15.8.4).
+- Revisão (1ª rodada) REPROVOU: calculava 90 < λ ≤ 140 sem a fluência obrigatória; corrigido com a recusa e o
+  parâmetro explícito.
+- Testes (`tests/test_pilar_padrao_acoplado.py`, 3): ponto fixo contra a conta à mão (equilíbrio escalar com o bloco
+  parábola-retângulo, curvatura e ponto fixo por bisseção escalar), recusas. No caso do teste (20 × 50, Nd = 220 kN,
+  ℓe = 12 m, M1d,A = 40) o acoplado dá 44,3 kN·m, contra 71,7 da curvatura aproximada e 70,1 do κ aproximado.
+- Pendências: fluência para λ > 90 e consistência com o método geral (U.7, D-229); verificação da seção no ELU com
+  o Md,tot a cargo de quem chama (U.9/U.10); desempenho (~2 s por chamada: inverter por interpolação); pilar-padrão
+  melhorado não implementado.
+
+## 12/11/2026 — U.6a e U.6b Pilar-padrão com curvatura aproximada e com κ aproximado
+- `estructo/pilares/pilar_padrao.py`: curvatura aproximada (15.8.3.3.2, 1/r = 0,005/[h(ν + 0,5)] ≤ 0,005/h,
+  Md,tot = αb·M1d,A + Nd·ℓe²/10·1/r ≥ M1d,A); κ aproximado (15.8.3.3.3) iterativo (dimensionamento, MRd,tot =
+  MSd,tot, com histórico) e direto (raiz da equação do 2º grau para o retângulo). Cada método recusa, com a razão,
+  λ > 90, seção ou armadura variável, armadura não simétrica e, no κ, seção não retangular (D-220).
+- Revisão (1ª rodada) REPROVOU o κ iterativo: a iteração simples M → κ → M oscilava ou acusava instabilidade falsa
+  para λ acima de ~65 (424 de 4224 casos). Agora o ponto fixo é achado com segurança (F(M) = M(x − L) − αb·M1d,A·x,
+  bisseção com secante); a varredura da revisão passa inteira. Também: Nd ≤ 0 recusado; λ do direto conferido com
+  ℓe·√12/h; αb·M1d,A = 0 não majora.
+- Testes (`tests/test_pilar_padrao.py`, 10): contas por extenso (ν, 1/r com e sem o limite, M2, Md,tot, mínimo;
+  coeficientes e raiz do 2º grau; iterativo = direto, inclusive λ de 66 a 87; ponto fixo satisfaz as duas
+  equações da norma; recusas).
+- Pendências: o κ em verificação (MRd,tot com a armadura conhecida) entra junto com o dimensionamento (U.10);
+  `iteracoes` conta passos do solver, não voltas do processo da norma (a tela não deve chamá-las assim); fcd em
+  kPa no pacote de pilares, como no núcleo de seção (anotar no ADR-0001).
 
 ## 12/11/2026 — U.5 Esbeltez, dispensa e momentos mínimos
 - Pacote novo `estructo/pilares/` (sem Qt). `esbeltez.py`: ℓe (15.6, balanço 2ℓ), i, λ, αb nos casos a) a d) da

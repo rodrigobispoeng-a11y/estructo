@@ -384,8 +384,10 @@ def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
     de concreto em t_k = pé + (k + 1)·espelho (K.9b4: deslocado de c_pé − c_d). Por tipo (D-116):
     - lisa: do fundo da laje no começo do degrau, pé + k·e − h/cos α, a t_k;
     - plissada: o piso (placa de h sob t_k) e o espelho (faixa de h no começo do degrau, de pé + k·e − h a t_k);
-    - espinha de peixe e balanço: a placa do degrau (h sob t_k) e, na faixa da viga, um trecho em degrau da viga
-      inclinada (de t_k − h − e − h_v/cos α a t_k − h)."""
+    - espinha de peixe: o degrau maciço (de t_k − e a t_k, decisão de 12/11/2026 14h58) e, na faixa da viga, um trecho
+      em degrau da viga inclinada logo abaixo (de t_k − e − h_v/cos α a t_k − e);
+    - balanço: a placa do degrau (h sob t_k) e, na faixa da viga, um trecho em degrau da viga inclinada (de
+      t_k − h − e − h_v/cos α a t_k − h)."""
     from estructo.modelo import escadas as esc
     from estructo.modelo import pavimento_tipo as pt
     saida: list[Prisma] = []
@@ -416,8 +418,76 @@ def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
                 prisma(k, contorno, topo - h, topo)
                 prisma(f"{k}e", _faixa_longitudinal(contorno, 0.0, frac), pe + k * e - h, topo)
             else:
-                prisma(k, contorno, topo - h, topo)
-                prisma(f"{k}v", _faixa_no_degrau(contorno, faixa[0], faixa[1], largura), topo - h - e - hv, topo - h)
+                placa = e if tipo == "Espinha de peixe" else h      # espinha: degrau maciço
+                prisma(k, contorno, topo - placa, topo)
+                prisma(f"{k}v", _faixa_no_degrau(contorno, faixa[0], faixa[1], largura), topo - placa - e - hv,
+                       topo - placa)
+    return saida
+
+
+COMPRIMENTO_ESTACA_VISTA = 1.0     # m: estaca sem comprimento informado aparece com este toco, só na vista
+
+
+def solidos_do_bloco(edificio, bloco, pavimento_id: str) -> list[Prisma]:
+    """Q.2b: o bloco (prisma do contorno, do topo na cota da planta − desnível até o fundo, altura h) e as estacas
+    verticais (cilindro de mesma área, D-81, da cabeça no fundo + embutimento para baixo, pelo comprimento ou por um
+    toco de 1 m só para a vista). Estaca inclinada ainda não é desenhada (prisma reto só vertical)."""
+    from estructo.modelo import blocos as bl
+    from estructo.modelo import pavimento_tipo as pt
+    saida: list[Prisma] = []
+    for inst in _instancias(edificio, pavimento_id):
+        r = pt.ler(bloco, pavimento_id, inst.indice)
+        try:
+            topo = bl.cota_do_topo(r, inst.cota)
+            fundo = topo - float(r.altura)
+            contorno = _anti_horario(bl.contorno_na_planta(r))
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        base = f"{bloco.id}:{pavimento_id}:{inst.indice}"
+        saida.append(Prisma(base, bloco.id, "Bloco", pavimento_id, inst.indice, contorno, (), fundo, topo))
+        for estaca, (x, y) in bl.estacas_na_planta(r):
+            try:
+                if float(estaca.inclinacao) != 0.0 or not float(estaca.diametro) > 0:
+                    continue
+                cabeca = fundo + float(r.embutimento)
+                comp = float(estaca.comprimento) if estaca.comprimento else COMPRIMENTO_ESTACA_VISTA
+            except (TypeError, ValueError):
+                continue
+            saida.append(Prisma(f"{base}:{estaca.id}", bloco.id, "Estaca", pavimento_id, inst.indice,
+                                circulo_pilar(x, y, float(estaca.diametro)), (), cabeca - comp, cabeca))
+    return saida
+
+
+COMPRIMENTO_ESTACA_VISTA = 1.0     # m: estaca sem comprimento informado aparece com este toco, só na vista
+
+
+def solidos_do_bloco(edificio, bloco, pavimento_id: str) -> list[Prisma]:
+    """Q.2b: o bloco (prisma do contorno, do topo na cota da planta − desnível até o fundo, altura h) e as estacas
+    verticais (cilindro de mesma área, D-81, da cabeça no fundo + embutimento para baixo, pelo comprimento ou por um
+    toco de 1 m só para a vista). Estaca inclinada ainda não é desenhada (prisma reto só vertical)."""
+    from estructo.modelo import blocos as bl
+    from estructo.modelo import pavimento_tipo as pt
+    saida: list[Prisma] = []
+    for inst in _instancias(edificio, pavimento_id):
+        r = pt.ler(bloco, pavimento_id, inst.indice)
+        try:
+            topo = bl.cota_do_topo(r, inst.cota)
+            fundo = topo - float(r.altura)
+            contorno = _anti_horario(bl.contorno_na_planta(r))
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        base = f"{bloco.id}:{pavimento_id}:{inst.indice}"
+        saida.append(Prisma(base, bloco.id, "Bloco", pavimento_id, inst.indice, contorno, (), fundo, topo))
+        for estaca, (x, y) in bl.estacas_na_planta(r):
+            try:
+                if float(estaca.inclinacao) != 0.0 or not float(estaca.diametro) > 0:
+                    continue
+                cabeca = fundo + float(r.embutimento)
+                comp = float(estaca.comprimento) if estaca.comprimento else COMPRIMENTO_ESTACA_VISTA
+            except (TypeError, ValueError):
+                continue
+            saida.append(Prisma(f"{base}:{estaca.id}", bloco.id, "Estaca", pavimento_id, inst.indice,
+                                circulo_pilar(x, y, float(estaca.diametro)), (), cabeca - comp, cabeca))
     return saida
 
 
@@ -436,6 +506,9 @@ def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
         for e in getattr(pav, "escadas", ()):
             if e.id == ident:
                 return solidos_da_escada(edificio, e, pav.id)
+        for b in getattr(pav, "blocos", ()):
+            if b.id == ident:
+                return solidos_do_bloco(edificio, b, pav.id)
     return []
 
 
@@ -451,4 +524,6 @@ def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
             saida[lj.id] = solidos_da_laje(edificio, lj, pav.id, pav.aberturas)
         for e in getattr(pav, "escadas", ()):            # K.9b1
             saida[e.id] = solidos_da_escada(edificio, e, pav.id)
+        for b in getattr(pav, "blocos", ()):             # Q.2b
+            saida[b.id] = solidos_do_bloco(edificio, b, pav.id)
     return saida

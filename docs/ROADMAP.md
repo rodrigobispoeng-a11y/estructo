@@ -370,20 +370,37 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   regra só em `vista.eixos_locais`
 - [x] S.2b2b-2 Vínculo do pilar como modelo do apoio na grelha (articulado contínuo e independente, elástico contínuo
   com as molas do pilar; elástico independente e folga bloqueiam; D-185)
-- [ ] S.2b2b Molas G7, G11 e P1 do "conforme critérios" (espera D-183), elástico independente e base do pórtico (espera
-  D-185) e seção com Iyz no pórtico
+- [x] S.2b2b-3 Seção com Iyz no pórtico: eixos principais no núcleo e esforços de volta aos eixos locais (liberação só
+  em y ou z, ou modificadores diferentes, bloqueiam)
+- [x] S.2b2b-4 Molas G7 e do centroide com G11 desligado pela fórmula medida no Mod-Padrão (hipótese medida, D-183);
+  mola acoplada no núcleo
+- [ ] S.2b2b Mola P1 (espera D-183 e o CT-D1), G11 em barra inclinada, G7 inclinada fora da regra medida, elástico
+  independente e base do pórtico (espera D-185)
 - [x] S.2c CT-03 e CT-04 (pórticos, diafragma, liberações, apoio elástico) e PyNite (MIT) como segundo cálculo
 - [x] S.3a Carga concentrada na barra: `CargaConcentrada` no contrato (esquema 3) e forças nodais equivalentes no núcleo
   (funções de forma exatas), base da transferência
 - [x] S.3b Grelha resolvida e transferência das ações das lajes ao pórtico (ANA-02): `analitico.transferencia`, cargas
   concentradas nas vigas e nos pilares do pórtico, com balanço de força e momento (D-184)
-- [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; depende das molas G7/G11 (D-183) ou de
-  uma rodada do TQS com o apoio no pilar articulado
+- [x] S.3c-1 Mola G11 ligado pela fórmula medida no Mod-Padrão (hipótese medida, D-186): Tipo e Reserv resolvem;
+  reações do Reserv por pilar comparadas com o .Lst (pasta privada)
+- [x] S.3c-2 Mola G7 de viga inclinada em pilar retangular pela regra medida na V5 curva (D-183): Cobertura resolve
+- [x] S.3c-3 Molas G7 na planta em que o pilar nasce (lance fictício de 1,0 m do .GRE da Fundação, D-183): as quatro
+  grelhas do Mod-Padrão resolvem
+- [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
-- [ ] M.1 [validação] ADR do servidor MCP: SDK e licença, transporte local, níveis de permissão (Leitura, Proposta, Execução), mapeamento dos comandos de domínio e rastro na auditoria
+- [x] M.1 [validação] ADR do servidor MCP: SDK e licença, transporte local, níveis de permissão (Leitura, Proposta, Execução), mapeamento dos comandos de domínio e rastro na auditoria. VALIDADO por Eng. Rodrigo em 12/11/2026: "aprovo o ADR 008" (ADR-0008 aceito; D-160 a D-163 pelas hipóteses do ADR)
   (12/11/2026: ADR-0008 proposto, D-160 a D-163; AGUARDA VALIDAÇÃO do Eng. Rodrigo)
 - [ ] M.2 Servidor MCP de leitura e modelagem, sobre os comandos de domínio (depois do M.1)
+  - [x] M.2a Sem tela: catálogo de comandos (`estructo/aplicacao/catalogo.py`, unidades da borda m, cm, graus, tf),
+    sessão com os três níveis, propostas, proposta obsoleta e registro da IA no projeto (`estructo/mcp/sessao.py`),
+    servidor por stdio (`python -m estructo.mcp`), `mcp` 2.3.0 registrado; testes com cliente em memória e stdio
+  - [ ] M.2b Borda Qt: HTTP em 127.0.0.1 com token, passagem para o thread da interface, `ComandoDominio` no
+    `QUndoStack` (com a origem "IA: <cliente>"), conferência em cópia medida contra os 100 ms, barra de estado com o nível, painel de propostas com aceitar e recusar, prévia fantasma e realce;
+    Arquivo › Opções › IA (MCP); capturas
+  - [ ] M.2c Catálogo maior: envelopes `criar_pilar`, `criar_viga`, `criar_laje`, `criar_eixo`, espelhar, matriz,
+    dividir e unir vigas, os `COMANDOS` de volumetria e paramétricos; recursos `estructo://projeto/...`;
+    pedido composto (uma ação só); `capturar_vista`; ponte `estructo-mcp-ponte`
 
 ## Fase N — Objetos de volumetria (PLANEJAMENTO 15.4, pedido de 10/11/2026)
 Sólidos 3D sem caráter estrutural, só de volumetria, para o IFC e a compatibilização. Fora da análise, das cargas, do
@@ -574,7 +591,10 @@ Dúvidas D-200 a D-219.
   como especificação de desenho e lista de oráculos, sem copiar arquivos
 - [x] Q.2a Contrato de cálculo em `estructo/fundacoes/blocos/contrato.py` (bloco, estacas, pilares, esforços,
   carregamento, peso próprio; kN e m; convenção igual à da frente de pilares)
-- [ ] Q.2b Bloco e estacas como elementos do modelo: arquivo de projeto, comandos de domínio e critérios
+- [x] Q.2b1 Bloco e estacas como elementos do modelo: arquivo de projeto, comandos de domínio, validação, ligação com os
+  pilares, conversão para o `contrato.Bloco` e 3D (D-216)
+- [ ] Q.2b2 Tela: lançar o bloco na planta de fundação sob um ou vários pilares (arranjos de 1 a n estacas), desenho em
+  planta, painel pelo domínio e captura
 - [x] Q.3a R1 Nokkentved: método do FundaCalc `blocos/` reescrito em kN na convenção do contrato (a `Convencao` do
   TQS fica no leitor do Q.4); oráculos à mão no teste
 - [ ] Q.3a2 Oráculo de livro (edição e página) para 3 e 4 estacas no R1 e no R2, depois da D-208 (só bibliografia
@@ -613,7 +633,8 @@ Dúvidas D-200 a D-219.
 - [ ] Q.5d2 Estaca de seção poligonal (contrato), bloco todo tracionado (arranque direto às estacas) e treliça com momento não absorvido em bloco de vários pilares
   (hoje recusado; depende do travamento, D-210)
 - [ ] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio
-- [ ] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes
+- [x] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes, arranques e suspensões (D-240);
+  aba "Nós e ancoragem" no visualizador
 - [ ] Q.5g B4 integração de tensões do sólido e B5 otimização topológica, para comparar e visualizar
 - [ ] Q.6 Verificações complementares: geotécnicas G1 a G4 (D-201), arranque do pilar, fendilhamento, distribuição,
   suspensão, laterais e superior, estaca tracionada, geometria mínima, travamento (D-210), fissuração
@@ -649,12 +670,27 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
   (`momento_curvatura.py`; 9 testes; pico da curva de 2ª ordem pela hipótese da D-223)
 - [x] U.5 Lance isolado: le, λ, αb, λ1, M1d,mín e envoltória mínima, λ ≤ 200 (Emenda 1); norma aplicada à mão no teste
   (`estructo/pilares/esbeltez.py`; 9 testes; leitura do caso d) do αb e opção do TQS esperam a D-227)
-- [ ] U.6a Curvatura aproximada (norma aplicada à mão no teste)
-- [ ] U.6b κ aproximado iterativo e direto (norma aplicada à mão; direto = iterativo convergido)
-- [ ] U.6c Pilar-padrão acoplado a N-M-1/r (oráculo do U.4; consistência com o U.7)
-- [ ] U.6d Flexão oblíqua: 15.8.3.3.5 e 17.2.5 contra a superfície exata (D-222)
+- [x] U.6a Curvatura aproximada (norma aplicada à mão no teste) (`estructo/pilares/pilar_padrao.py`)
+- [x] U.6b κ aproximado iterativo e direto (norma aplicada à mão; direto = iterativo convergido) (mesmo módulo; 10 testes
+  com o U.6a)
+- [x] U.6c Pilar-padrão acoplado a N-M-1/r (oráculo do U.4; consistência com o U.7) (`acoplado_nm1r`; 3 testes;
+  a consistência com o método geral fica no U.7)
+- [x] U.6d Flexão oblíqua: 15.8.3.3.5 e 17.2.5 contra a superfície exata (D-222) (`estructo/pilares/obliqua.py`; 5
+  testes; 17.2.5 só como comparação)
 - [ ] U.7 Método geral: barra NLFG própria, imperfeição ou M1d,mín, fluência (15.8.4), vínculos e molas, comprimento de
   arco e carga-limite, convergência por refinamento; Euler, viga-coluna elástica e ensaios publicados (D-221, D-223, D-229)
+  - [x] U.7a Barra biapoiada em flexão reta: M-1/r elástica ou da seção (15.3.1), imperfeição senoidal, Newton,
+    estabilidade pelo determinante, carga-limite, convergência O(h²) e Richardson; viga-coluna e Euler (Timoshenko e
+    Gere) (`estructo/pilares/metodo_geral.py`; 4 testes)
+  - [x] U.7b Fluência (15.8.4): ecc com φ e a parcela quase permanente (D-229), ea da 11.3.3.4.2 (D-236)
+    (`estructo/pilares/fluencia.py`; 3 testes)
+  - [x] U.7b2 Fluência no método geral pelo diagrama tensão-deformação alongado (1 + φef), comparado ao ecc
+    (`Concreto.fluencia`, `LeiSecao(fluencia_ef=...)`; 1 teste)
+  - [x] U.7c1 Vínculos e molas de rotação nos extremos e lance em balanço (Timoshenko e Gere: balanço com P e Q,
+    Euler do balanço, engaste-engaste, engaste-articulação e molas iguais) (2 testes)
+  - [ ] U.7c2 Flexão oblíqua vetorial no método geral (curvatura em duas direções com a seção do U.4)
+  - [ ] U.7c3 Comprimento de arco para seguir o ramo descendente depois da carga-limite
+  - [ ] U.7d Ensaios publicados (carga de ruptura medida) contra o método geral, com a bibliografia aprovada (D-235)
 - [ ] U.8 Quadro comparativo dos métodos e convergência, tolerâncias aprovadas antes (D-230)
 - [ ] U.9 Contrato `EsforcoPilar` e `PilarEntrada` (D-234): digitado, importado do TQS (G04T), do Estructo (G04/G06/G09);
   efeitos já cobertos; seções de verificação (D-226); saída para blocos e sapatas (Fase Q): `ArranquePilar` com a

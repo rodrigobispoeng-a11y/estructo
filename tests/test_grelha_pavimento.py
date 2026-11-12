@@ -198,14 +198,16 @@ def test_laje_lisa_nao_plastifica_no_pilar():
 
 
 def test_apoio_elastico_independente_g7():
-    """G7 (padrão): cada viga tem nó e mola próprios em cada pilar: 8 vínculos, 2 em cada canto, UZ preso, giros pela
-    mola do pilar fictício (LEPMOL 1,0 e REDMOL 4,0, rigidez com o material no G04)."""
+    """G7 (padrão): cada viga tem nó e mola próprios em cada pilar: 8 vínculos, 2 em cada canto; UZ e giros pela
+    mola do pilar fictício (LEPMOL 1,0 e REDMOL 4,0; S.2b2b-4: a translação em Z também é mola, E·A/L, como no .GRE do
+    TQS; valores conferidos em test_mola_g7_s2b2b4)."""
     proj, ed, cob, _laje = _caso()
     s = _gerar(proj, ed, cob)
     assert len(s.vinculos) == 8
     for v in s.vinculos:
-        assert v.restricoes == (False, False, True, False, False, False)
+        assert v.restricoes == (False,) * 6
         assert v.mola_regra is not None and (v.mola_regra.lepmol, v.mola_regra.redmol) == (1.0, 4.0)
+        assert {(a, b) for a, b, _k in v.mola_regra.coeficientes} >= {("RX", "RX"), ("RY", "RY"), ("UZ", "UZ")}
     cantos = {}
     for v in s.vinculos:
         n = s.no(v.no)
@@ -404,14 +406,15 @@ def test_laje_lisa_apoia_nos_pilares_g11():
 
 def test_pilar_dentro_da_laje_sem_linha_ganha_linhas_proprias():
     """Revisão do K.3: P5 20 × 20 em (1,2; 1,2), malha de 35 cm (linhas em 1,05 e 1,40, nenhuma corta o pilar). O
-    gerador põe uma linha pelo centroide em cada direção (x = 1,2 e y = 1,2), que param nas faces e apoiam nele (G11):
-    4 apoios. Largura da linha x = 1,2 longe do pilar: metade dos vãos às vizinhas, 0,15/2 + 0,20/2 = 0,175."""
+    gerador põe uma linha pelo centroide em cada direção (x = 1,2 e y = 1,2), que param nas faces e apoiam nele (G11).
+    S.3c-1 (D-186, .GRE do TQS): a linha que atravessa o pilar tem um apoio só, com elo rígido entre as faces: 2 apoios.
+    Largura da linha x = 1,2 longe do pilar: metade dos vãos às vizinhas, 0,15/2 + 0,20/2 = 0,175."""
     proj, ed, cob, _laje = _caso(espacamento=None)
     _pilar(ed, "P5", 1.2, 1.2, ed.pavimentos[0], ed.pavimentos[0])
     p5 = ed.pilares[-1]
     s = _gerar(proj, ed, cob)
     assert s.erros == []
-    assert sum(1 for v in s.vinculos if v.origem[0].elemento_id == p5.id) == 4
+    assert sum(1 for v in s.vinculos if v.origem[0].elemento_id == p5.id) == 2
     for x, y in ((1.2, 1.1), (1.2, 1.3), (1.1, 1.2), (1.3, 1.2)):
         assert len(_no_em(s, x, y)) == 1
     larg = {round(b.largura_tributaria, 9) for b in _de_tipo(s, "grelha_laje")
@@ -601,7 +604,7 @@ def test_toco_g12_termina_no_no_da_mola_g7():
     no_eixo = next(n for n in (toco.no_i, toco.no_j) if abs(s.no(n).x - 4.0) < 1e-9)
     (v,) = [v for v in s.vinculos if v.no == no_eixo]
     assert v.origem[0].elemento_id == p5.id and v.origem[0].motivo == "apoio_viga_grelha"
-    assert v.mola_regra is not None and v.restricoes == (False, False, True, False, False, False)
+    assert v.mola_regra is not None and v.restricoes == (False,) * 6        # G7: Z também é mola (S.2b2b-4)
     assert {b.origem[0].elemento_id for b in _de_tipo(s, "grelha_viga") if no_eixo in (b.no_i, b.no_j)} == {v4.id}
     for lc in p5.lances:
         lc.b, lc.h = 0.30, 0.30

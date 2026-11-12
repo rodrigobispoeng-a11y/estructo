@@ -51,6 +51,81 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Pendências: U.12b (seção com tensões, deformada do método geral), U.12c (lâminas, quadro de métodos); rótulos das
   combinações se sobrepõem no 3D quando os pontos ficam próximos (afastamento automático no U.12b).
 
+## 12/11/2026 — S.3c-3: molas G7 na fundação
+
+- No .GRE da Fundação (pasta privada), os 12 pilares têm Z = E·A/1,0 e giros com Σ = 1/1,0: lance fictício de 1,0 m
+  abaixo, sem o de cima, embora o pilar suba 2,8 m e comece 0,45 m abaixo (no bloco). `grelha.lances` devolve esse lance
+  na planta em que o pilar nasce (primeiro lance começando nela ou atravessando-a), com aviso K3-G7-FUNDACAO.
+- Revisão: 1ª rodada reprovou o vazamento da regra para o G11 e para pilar nascendo em planta elevada; agora só G7 e só
+  na planta mais baixa do edifício, os outros casos bloqueiam.
+- Testes (`test_mola_g7_fundacao_s3c3.py`, 4): pilar 20 × 40 nascendo na Fundação com viga em X e com viga em Y e bloco
+  0,45 m abaixo (molas à mão com L = 1,0); pilar nascendo no Tipo e G11 na Fundação continuam bloqueando.
+- Mod-Padrão: as quatro grelhas (Fundação, Tipo, Cobertura, Reserv) resolvem com os critérios padrão. Cobertura
+  comparada por pilar na pasta privada (totais a 1 % no PP e 6 % acima em permanente e acidental; o P2, onde o TQS liga
+  a laje ao centro do pilar por barras rígidas, fica abaixo). Fundação: as cargas ainda divergem (somatório do K.7c),
+  sem comparação por pilar.
+
+## 12/11/2026 — S.3c-2: mola G7 de viga inclinada (V5 curva da Cobertura)
+
+- No .GRE da Cobertura (pasta privada), as molas das pontas da V5 a 5° e 175° do lado maior de um pilar 35 × 14 são as
+  da viga alinhada divididas por cos⁴ φ (giro em torno da viga) e cos³ φ (flexão), com Z igual: dimensões do pilar
+  divididas por cos φ. `grelha._mola_g7_inclinada` aplica isso em pilar retangular enquanto as cordas pelo centroide
+  saem pelos lados opostos; fora disso continua sem regra (K3-G7-INCLINADA). As duas molas da V5 conferem com o .GRE.
+- Revisão aprovada; aviso K3-G7-EXTRAPOLADA acima de 6° (medido só a 5°).
+- Testes (`test_mola_g7_inclinada_s3c2.py`, 3, com o aviso a 32°): viga a 5° num pilar 20 × 40 com a conta à mão nos eixos globais e a
+  razão 1/cos⁴ φ; a grelha resolve com o peso da viga nas reações. Os testes de bloqueio passaram a usar a viga a 32°
+  num pilar 20 × 40 (corda saindo pelo lado vizinho, fora da regra).
+- Mod-Padrão: Tipo, Cobertura e Reserv resolvem; falta a Fundação (lance fictício de 1,0 m abaixo no .GRE).
+
+## 12/11/2026 — S.3c-1: mola G11 ligado pela fórmula medida no Mod-Padrão
+
+- Nos .GRE da Cobertura e do Tipo (pasta privada), o apoio G11 é uma barra RIGID da face a um nó dentro do pilar, com
+  a mola de um pilar fictício da largura da barra de laje; cinco apoios diferentes batem a quatro algarismos com a
+  fórmula da D-186 (Σ = 2/L do lance de baixo com o pilar continuando, 1/L no topo; divisores G11 de 4 na rotação e 4
+  em Z).
+- `grelha.molas_g11`: depois de montada a malha, cada apoio G11 recebe os coeficientes, com o braço rígido da face ao
+  meio levado ao nó da face (termos UZ–RX e UZ–RY acoplados); a linha que atravessa o pilar vira uma mola só e um elo
+  rígido entre as faces, como o nó único do .GRE. Barra fora de X e Y, pilar sem lance abaixo, seção que varia ou nó sem
+  uma barra entrando: sem fórmula, aviso, o solver bloqueia.
+- Testes (`test_mola_g11_s3c.py`, 4): canto de laje lisa com a conta à mão (matriz 3 × 3 com o braço, topo do pilar),
+  pilar que continua (Σ = 2/L do lance de baixo), linha que
+  atravessa o pilar interno (2 apoios, 2 elos, largura 0,175 à mão), laje lisa com critérios padrão resolvendo com
+  equilíbrio (29,88 kN). Revisão: 1ª rodada reprovou o Σ no topo do pilar (o .GRE usa 1/L ali), corrigido. Testes que esperavam 4 apoios no pilar interno passaram a 2 com elo (o que o .GRE mostra), e os
+  de bloqueio passaram a usar a viga inclinada (a laje lisa resolve agora).
+- Mod-Padrão: Tipo e Reserv resolvem; bloqueiam ainda a V5 curva da Cobertura (2 molas G7) e a Fundação (24 molas G7 sem
+  lance abaixo; o .GRE usa um lance fictício de 1,0 m, regra a confirmar). Reserv comparado por pilar com o .Lst na pasta
+  privada (S3c-reserv.md): a divisão entre os pilares bate a 0,02 tf; o total do TQS é 1,9 % maior em permanente e acidental.
+
+## 12/11/2026 — S.2b2b-4: molas G7 pela fórmula medida no Mod-Padrão
+
+- Conferi nos .GRE do Mod-Padrão (pasta privada) a fórmula levantada pela thread dos roteiros CT-D: 35×14 e 40×19,
+  com e sem lance acima, giros e Z batem com o .GRE.
+- Contrato (esquema 4): `MolaLigacao.coeficientes` (rigidez = E do material × coeficiente, por par de GL globais) e
+  `material_id`. Grelha: G7 com a fórmula (D-183), Z também como mola; nó da laje no centroide com o G11 desligado com
+  os giros do pilar inteiro. Viga fora de X e Y fica sem fórmula (aviso K3-G7-INCLINADA, o solver bloqueia).
+- Núcleo: `Problema.molas_acopladas` (termos fora da diagonal da mola do nó, simétricos), com reação −K·u.
+- Adaptador: a regra com coeficientes vira mola com o E do material e aviso S2-MOLA-MEDIDA; sem coeficientes segue
+  bloqueando (G11 ligado, P1).
+- Testes (`test_mola_g7_s2b2b4.py`, 7): molas à mão para pilar 20 × 40 nas duas direções, soma dos lances de baixo e
+  de cima, LEPMOL e REDMOL dos critérios, grelha padrão resolvendo com equilíbrio e R = −k·u, centroide com G11
+  desligado, viga inclinada bloqueia, mola acoplada no núcleo (θ = K⁻¹·M). Testes de geometria da grelha que diziam
+  "UZ preso" e "centroide sem mola" passaram a dizer o que o .GRE do TQS mostra (sem mudar oráculo de cálculo).
+- Mod-Padrão: as vigas importadas do LDF têm desvio de ~1e-6 rad (arredondamento), que o TQS grava a 0° ou 90°; a
+  fórmula vale até |cos·sen| ≤ 1e-4 (INCLINACAO_TOLERADA). Com isso, no Mod-Padrão só bloqueiam a V5 curva da
+  Cobertura, o G11 ligado e a Fundação (pilar sem lance abaixo).
+
+## 12/11/2026 — S.2b2b-3: seção com produto de inércia no pórtico
+
+- `solver/snapshot.py`: barra com Iyz ≠ 0 (pilar em L, U ou poligonal assimétrico) entra no núcleo nos eixos
+  principais (θ por tan 2θ = −2Iyz/(Iy − Iz), Iy1 e Iz1 pela transformação; Gere e Goodno, 12.8 e 12.9); os esforços
+  voltam aos eixos locais da barra, que são os do resultado (`eixos`). Bloqueia (S2-SECAO-IYZ) só se a liberação não
+  for igual em y e z, ou se os modificadores de Iy e Iz diferirem (não se giram). A grelha segue com a flexão restrita.
+- Testes (`test_solver_iyz.py`, 6): círculo de Mohr; balanço com carga uniforme pela flexão assimétrica (Boresi e
+  Schmidt, cap. 7: [v, w] = qL⁴/(8ED)·[Iy, −Iyz]) com os dois sinais de Iyz; momentos da base pela estática nos eixos
+  locais; Iyz nulo igual ao anterior; liberação só em y bloqueia; pilar em L do gerador resolve.
+- Revisão: a viga T de borda (Iyz ≠ 0, D-53) segue bloqueando, porque girá-la daria flecha lateral sob carga vertical,
+  que o TQS não mostra; conferir no CT-C. Testes de bloqueio por modificadores diferentes e por viga T.
+
 ## 12/11/2026 — M.2a, servidor MCP sem tela (ADR-0008)
 
 - `estructo/aplicacao/catalogo.py`: catálogo de comandos (nome estável, função, nível Leitura ou Modelagem, unidades da

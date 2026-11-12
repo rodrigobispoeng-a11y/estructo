@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.7c (parte): viga de face a face do pilar no pórtico
+
+- `portico._saida_do_poligono`: ponto do eixo sobre a face do pilar (BORDA) não conta como dentro. A viga desenhada
+  até a face (V5 do Tipo e V6 da Cobertura do Mod-Padrão) perdia a barra (K2-BARRA-CURTA): sem saída adiante, a face
+  ia para o fim do eixo. Teste `test_viga_desenhada_de_face_a_face_do_pilar` (offset ±0,20 e vão livre 4,60 à mão).
+- Somatórios do Mod-Padrão por pavimento comparados com as listagens (só na pasta privada): Cobertura e Caixa d'água
+  perto de 1:1 em permanente e acidental; Fundação e Tipo de 2 a 3 vezes no TQS, pergunta aberta ao Eng. Rodrigo.
+
 ## 12/11/2026 — L.1, referência das lajes (versão 1, parcial)
 
 - `docs/desenho/LAJES-REFERENCIA.md`: especificação das lajes a partir do que já estava extraído (inventário dos DXFs

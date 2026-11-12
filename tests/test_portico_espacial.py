@@ -757,3 +757,22 @@ def test_mesa_vizinha_pela_folga_laje_viga():
     s, abas = caso(0.04)
     assert abas == pytest.approx([0.0, 0.9625])
     assert {p.chave: p.valor for p in s.parametros}["grelha_folga_laje_viga"] == 0.04
+
+
+def test_viga_desenhada_de_face_a_face_do_pilar():
+    """K.7 (Mod-Padrão): a viga começa e termina exatamente na face dos pilares (eixo de x = 0,20 a 4,80; pilares
+    40 × 20 centrados em x = 0 e x = 5). Sem trecho dentro do pilar não há trecho rígido: o offset vai do nó do
+    pilar à ponta do eixo, (±0,20; 0; −0,25), e o trecho deformável é o vão livre, 4,60 m. Antes o eixo sobre a face
+    contava como "dentro" e a barra sumia (K2-BARRA-CURTA)."""
+    proj, ed, _p1, _p2, v1 = _portico_simples()
+    v1.pontos = [(0.20, 0.0), (4.80, 0.0)]
+    s = portico.gerar(proj, ed)
+    assert not [d for d in s.diagnosticos if d.codigo in ("K2-BARRA-CURTA", "K2-TRECHO-NULO")]
+    (bv,) = s.barras_de(v1.id)
+    oi, oj = s.offset(bv.offset_i), s.offset(bv.offset_j)
+    assert oi.vetor == pytest.approx((0.20, 0.0, -0.25), abs=TOL)
+    assert oj.vetor == pytest.approx((-0.20, 0.0, -0.25), abs=TOL)
+    ni, nj = s.no(bv.no_i), s.no(bv.no_j)
+    a = (ni.x + oi.vetor[0], ni.y + oi.vetor[1], ni.z + oi.vetor[2])
+    b = (nj.x + oj.vetor[0], nj.y + oj.vetor[1], nj.z + oj.vetor[2])
+    assert math.dist(a, b) == pytest.approx(4.60, abs=TOL)

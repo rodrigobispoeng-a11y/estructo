@@ -862,8 +862,9 @@ def _distancia_poligono(p, poli) -> float:
 
 
 def _saida_do_poligono(eixo, poli, s, sentido) -> float:
-    """Abscissa em que o eixo, andando de s no sentido dado, sai do polígono (a face do pilar). Fora dele: s."""
-    if pg.ponto_no_poligono(_ponto_em(eixo, s), poli) == pg.FORA:
+    """Abscissa em que o eixo, andando de s no sentido dado, sai do polígono (a face do pilar). Fora dele ou sobre a
+    face (viga desenhada até a face do pilar): s."""
+    if pg.ponto_no_poligono(_ponto_em(eixo, s), poli) != pg.DENTRO:
         return s
     acum = _acumulados(eixo)
     cortes = []

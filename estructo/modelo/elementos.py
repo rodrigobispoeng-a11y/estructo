@@ -46,6 +46,11 @@ TRANSICAO_VIGA = ("Pela geometria", "Sempre", "Nunca")
 DETALHAR_VIGA = ("Sim", "Não", "Como viga de compatibilização")
 
 TIPOS_LAJE = ("Maciça", "Nervurada", "Treliçada")
+# K.9b5 (D-116): modelo estrutural da escada. Lisa: laje inclinada com os degraus por cima; plissada: laje dobrada de
+# espessura constante (espelhos e pisos); espinha de peixe: viga central inclinada e degraus em balanço dos dois lados;
+# em balanço: viga lateral inclinada e degraus em balanço de um lado.
+TIPOS_ESCADA = ("Lisa", "Plissada", "Espinha de peixe", "Balanço")
+LADOS_VIGA_ESCADA = ("Esquerdo", "Direito")     # lado da viga do balanço, olhando do pé para o topo
 TIPOS_ELEMENTO = ("Pilar", "Viga", "Laje", "Abertura")
 NATUREZAS_CARGA = ("Permanente", "Variável")
 
@@ -279,6 +284,12 @@ class Escada:
     camada_degraus: float = 0.0
     camada_pe: float = 0.0
     camada_topo: float = 0.0
+    # K.9b5 (D-116): tipo; na espinha de peixe e no balanço, a viga inclinada (b × h, h na perpendicular à rampa) e,
+    # no balanço, o lado dela. `espessura` é a da laje (lisa), da dobra (plissada) ou da placa do degrau (as outras).
+    tipo: str = "Lisa"
+    viga_b: float = 0.20
+    viga_h: float = 0.40
+    lado_viga: str = "Esquerdo"
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -1497,6 +1508,12 @@ def validar_escada(e: Escada, base: str) -> list:
     elif e.desnivel_inicio - e.desnivel_fim <= 1e-6:
         p.append(Problema(ERRO, f"{base}.desnivel_fim", f"{nome}: o topo tem de ficar acima do pé (desnível do pé "
                                                          "maior que o do topo)."))
+    elif getattr(e, "tipo", "Lisa") not in TIPOS_ESCADA:
+        p.append(Problema(ERRO, f"{base}.tipo", f"{nome}: tipo de escada desconhecido ({e.tipo})."))
+    elif e.tipo in ("Espinha de peixe", "Balanço") and not (_positivo(e.viga_b) and _positivo(e.viga_h)):
+        p.append(Problema(ERRO, f"{base}.viga_b", f"{nome}: a viga da escada precisa de b e h positivos."))
+    elif e.tipo == "Balanço" and e.lado_viga not in LADOS_VIGA_ESCADA:
+        p.append(Problema(ERRO, f"{base}.lado_viga", f"{nome}: lado da viga deve ser Esquerdo ou Direito."))
     elif not all(_finito(getattr(e, c, 0.0)) and getattr(e, c, 0.0) >= 0
                  for c in ("camada_degraus", "camada_pe", "camada_topo")):
         p.append(Problema(ERRO, f"{base}.camada_degraus", f"{nome}: as camadas devem ser números de 0 para cima."))

@@ -385,6 +385,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       (`estructo_ui/desenho2d/documento_vista.py`; anotações em prévia simples até a P.1e)
   - [ ] P.1e Anotações, cotas, hachuras, estilos e plotagem (penas) no núcleo; a planta como aplicação; medida de
     desempenho com 16 mil traços (condição de revisão do ADR-0007: até 100 ms por edição)
+    - [x] P.1e1 Anotações no núcleo (`estructo_ui/desenho2d/anotacoes.py`): texto, nível, inclinação, nota, título,
+      hachura, nuvem, chamada, tag e cotas com o mesmo desenho da planta; a vista do documento passa a usá-lo
+    - [ ] P.1e2 Estilos e plotagem (penas por nível) no núcleo; a planta como aplicação do núcleo
+    - [ ] P.1e3 Medida de desempenho com 16 mil traços (até 100 ms por edição; condição de revisão do ADR-0007)
 - [ ] P.2 Editor de detalhes típicos: abrir um detalhe da biblioteca no editor, editar com as ferramentas da planta,
   salvar e redefinir os já inseridos (opcional, com prévia); separar uma folha inteira em vários detalhes
 - [ ] P.3 Ferro inteligente (domínio com oráculo de comprimento e massa pela NBR 7480/6118): tipos reto, genérico,

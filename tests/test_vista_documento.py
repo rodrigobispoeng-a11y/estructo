@@ -150,3 +150,23 @@ def test_shift_alterna_e_apagar_avisa_a_selecao_nova(vista):
     vista.selecaoMudou.connect(avisos.append)
     vista.comando(cd.apagar)
     assert vista.selecionados == [] and avisos[-1] == []
+
+
+def test_anotacoes_com_o_desenho_do_nucleo_e_clique_no_texto(qtbot):
+    # cota linear horizontal de (0, 0) a (1, 0): mede 1 m = "100" (cm, estilo padrão), sem cadeado no documento solto
+    doc = dd.DocumentoDesenho(escala=50, objetos=[
+        dd.ObjetoDesenho(0, anotacao=DesenhoPlanta(tipo="Cota linear", pontos=[(0.0, 0.0), (1.0, 0.0), (0.5, 0.3)],
+                                                   orientacao="horizontal"), id="K"),
+        dd.ObjetoDesenho(0, anotacao=DesenhoPlanta(pontos=[(2.0, 0.0)], texto="N1"), id="T")])
+    v = dv.VistaDocumento(doc)
+    qtbot.addWidget(v)
+    v.resize(800, 600)
+    v.show()
+    qtbot.waitExposed(v)
+    filhos = {c.data(5): c for c in v.itens["K"].childItems()}
+    assert filhos["texto_cota"].text() == "100" and "cadeado" not in filhos
+    texto = v.itens["T"].childItems()[0]
+    assert texto.text() == "N1"
+    centro = texto.mapToScene(texto.boundingRect().center())
+    v.clique_esquerdo(QPointF(v.canvas.mapFromScene(centro)))
+    assert v.selecionados == ["T"]

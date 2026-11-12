@@ -6,6 +6,19 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.1e1 Anotações no núcleo 2D
+- `estructo_ui/desenho2d/anotacoes.py`: `AnotacoesNucleo` com `desenhar_anotacao` (o corpo do laço de
+  `_desenhar_desenhos` da planta, sem mudança), as cotas (`geometria_da_cota`, `_desenhar_cota`, cadeado), os
+  símbolos (nuvem, tag, ponta da chamada, borda da nota) e as medidas em mm de papel; `caminho_da_cota` e as
+  constantes saíram da planta, que as reimporta com os mesmos nomes (a amostra do estilo de cota continua igual).
+- Ganchos com padrão neutro: `estilo_projeto`, `cor_parte`, `texto_do_nivel`, `z_anotacao`, `z_hachura` e
+  `mostrar_cadeado`. A planta mantém os dela (Z_ROTULO, hachura sob as vigas, esquema de cores, cota do pavimento).
+- A vista do documento desenha as anotações com o núcleo, sem o cadeado (não há cota paramétrica no documento
+  solto, D-135); o clique no texto seleciona a anotação (o filho leva à raiz).
+- P.1e quebrado em P.1e1 (este), P.1e2 (estilos e penas, a planta como aplicação) e P.1e3 (medida de desempenho).
+- Teste em `test_vista_documento.py` (cota de 1 m mostra "100" sem cadeado; clique no texto seleciona).
+- Revisão aprovada sem correções.
+- Próximo: P.1e2.
 ## 12/11/2026 — N.4b, biblioteca de objetos paramétricos
 
 - `estructo/modelo/biblioteca_parametrica.py`: arquivo `*.estructo-parametricos.json` (abrir, gravar atômico, erros

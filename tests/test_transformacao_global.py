@@ -95,6 +95,22 @@ def test_botao_transformacao_global_e_ponto_conhecido(qtbot, monkeypatch):
     assert planta.digitar("#100300;200400")
     assert planta.cliques_forma[0] == pytest.approx((3.0, 4.0))
     planta.cancelar()
+    # revisor J.19c: x;y sem ponto base também é absoluto, na compartilhada
+    janela.registro.executar("desenho.linha")
+    assert planta.digitar("100300;200400")
+    assert planta.cliques_forma[0] == pytest.approx((3.0, 4.0))
+    planta.cancelar()
+    # com rotação de 90°: o deslocamento @100;0 (1 m no X da arquitetura) é, no modelo, R(−90°)·(1; 0) = (0; −1);
+    # da base (3; 4) vai a (3; 3). O polar 100<0 dá o mesmo ponto.
+    janela.definir_origem_compartilhada(co.Referencial(1000.0, 2000.0, math.pi / 2))
+    for texto in ("@100;0", "100<0"):
+        janela.registro.executar("desenho.linha")
+        planta.ponto_escolhido((3.0, 4.0))
+        planta.ponto_cursor = (3.0, 4.0)
+        assert planta.digitar(texto)
+        fim = planta.linhas_temporarias[-1][1] if planta.linhas_temporarias else planta.cliques_forma[-1]
+        assert fim == pytest.approx((3.0, 3.0)), texto
+        planta.cancelar()
     janela.botao_compartilhada.setChecked(False)
     planta._atualizar_marcador()
     assert "compartilhada" not in janela.coordenadas.text()

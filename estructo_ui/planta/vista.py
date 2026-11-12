@@ -2829,6 +2829,23 @@ class VistaPlanta(QWidget):
         self._atualizar_selecionar()
         self.cursorMudou.emit("Origem compartilhada: clique o ponto conhecido (ex.: o cruzamento dos eixos A e 1)")
 
+    def _entrada_no_modelo(self, entrada, base):
+        """J.19c (revisor): com a barra na compartilhada, o valor digitado está no sistema da arquitetura. As
+        coordenadas absolutas (#x;y, e x;y sem ponto base) passam pela `interna`; os deslocamentos (@dx;dy, x;y a partir
+        da base) giram de −θ; o ângulo polar perde θ. A distância pura não muda."""
+        if not self.coordenadas_compartilhadas or self.referencial.identidade:
+            return entrada
+        tipo, valor = entrada
+        r = self.referencial
+        if tipo == "absoluto" or (tipo == "coordenada" and base is None):
+            return tipo, r.interna(valor)
+        if tipo in ("relativo", "coordenada"):
+            c, s_ = math.cos(r.rotacao), math.sin(r.rotacao)
+            return tipo, (c * valor[0] + s_ * valor[1], -s_ * valor[0] + c * valor[1])
+        if tipo == "polar":
+            return tipo, (valor[0], valor[1] - r.rotacao)
+        return entrada
+
     def passa_no_filtro(self, ident: str) -> bool:
         if self.filtro_tipos is None:
             return True
@@ -3747,8 +3764,6 @@ class VistaPlanta(QWidget):
             entrada = (tipo, m(valor))
         elif tipo in ("relativo", "absoluto", "coordenada"):
             entrada = (tipo, (m(valor[0]), m(valor[1])))
-            if tipo == "absoluto" and self.coordenadas_compartilhadas:   # J.19c: #x;y na coordenada mostrada
-                entrada = (tipo, self.referencial.interna(entrada[1]))
         else:
             entrada = (tipo, (m(valor[0]), valor[1]))
         if (self.comando == "elipse" and len(self.cliques_forma) == 2 and tipo == "distancia"
@@ -3761,7 +3776,8 @@ class VistaPlanta(QWidget):
             self.ponto_escolhido(ponto)
             return True
         try:
-            ponto = sn.ponto_digitado(entrada, self.ponto_de_referencia(), self.ponto_cursor)
+            base = self.ponto_de_referencia()
+            ponto = sn.ponto_digitado(self._entrada_no_modelo(entrada, base), base, self.ponto_cursor)
         except ValueError:
             return False
         self.ponto_cursor, self.ultimo_snap = ponto, None
@@ -3779,7 +3795,8 @@ class VistaPlanta(QWidget):
         tipo, valor = entrada
         entrada = (tipo, (m(valor[0]), m(valor[1]) if tipo != "polar" else valor[1]))
         try:
-            return sn.ponto_digitado(entrada, self.ponto_de_referencia(), self.ponto_cursor)
+            base = self.ponto_de_referencia()
+            return sn.ponto_digitado(self._entrada_no_modelo(entrada, base), base, self.ponto_cursor)
         except ValueError:
             return None
 
@@ -3809,13 +3826,11 @@ class VistaPlanta(QWidget):
             entrada = (tipo, m(valor))
         elif tipo in ("relativo", "absoluto", "coordenada"):
             entrada = (tipo, (m(valor[0]), m(valor[1])))
-            if tipo == "absoluto" and self.coordenadas_compartilhadas:   # J.19c: #x;y na coordenada mostrada
-                entrada = (tipo, self.referencial.interna(entrada[1]))
         else:
             entrada = (tipo, (m(valor[0]), valor[1]))
         try:
             base = tuple(self.referencia) if self.referencia is not None else tuple(vertices[k])
-            ponto = sn.ponto_digitado(entrada, base, self.ponto_cursor)
+            ponto = sn.ponto_digitado(self._entrada_no_modelo(entrada, base), base, self.ponto_cursor)
         except ValueError:
             return False
         self.concluir_grip_pendente(ponto)

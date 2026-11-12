@@ -1068,7 +1068,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - A arquitetura quase sempre vem alinhada (20h57): o Ponto conhecido usa um ponto e a rotação digitada; o de dois
   pontos (`por_dois_pontos`) fica no domínio para quando for pedido.
 - A alteração vai para o desfazer das configurações (como os Dados do projeto), não para o do modelo: não mexe em
-  elemento nenhum. Com a barra de estado na compartilhada, o #x;y digitado também é lido na compartilhada.
+  elemento nenhum. Com a barra de estado na compartilhada, o valor digitado também é lido nela: #x;y e x;y sem ponto
+  base pela origem; @dx;dy, x;y a partir da base e o polar giram de −θ (revisor J.19c).
+- Dois pontos com distâncias diferentes nos dois sistemas (erro de digitação ou de escala): avisar quando o
+  `por_dois_pontos` for ligado à tela.
 
 ## D-77 — Copiar planta sem pilares (hipótese adotada, 11/11/2026 20h52)
 

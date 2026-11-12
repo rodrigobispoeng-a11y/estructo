@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.7c (parte): parede sobre laje do LDF como carga linear (K.4d)
+
+- `importar_ldf._lajes`: o `DIP` na laje vira `Laje.cargas_lineares` (reta entre os dois nós do LDF, natureza pelo
+  caso 3 ou 4, kN/m); nó não definido fica de fora com aviso. Teste em `test_lajes_cargas_e_descartes` (LT2, nós 5 e 6,
+  0,70 tf/m × 9,80665).
+- Mod-Padrão regenerado: o aviso da L4 saiu (8 avisos esperados); a parede de 0,85 tf/m × 2,00 m entra no permanente
+  da grelha do Tipo (49,44 → 51,14 tf, +1,70 tf, balanço da grelha). A diferença de cerca de 3 vezes contra o TQS no
+  Tipo continua com a pergunta aberta ao Eng. Rodrigo.
+
 ## 12/11/2026 — K.3d7a: inércia T das vigas na grelha
 
 - Critério novo `grelha_secao_t` (Modelo de grelha, padrão 1, categorias Análise e Vigas). A grelha gera o pórtico

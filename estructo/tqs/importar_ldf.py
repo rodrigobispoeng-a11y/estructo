@@ -15,7 +15,7 @@ edifício do TQS). Regras (D-98):
 - Laje: contorno pelos nós (eixos das vigas), espessura, DFS como rebaixo; nervurada como "Nervurada" com a
   espessura total (a fôrma do catálogo entra no K.3d8). Escadas (`LANCE`/`INC`) ficam fora, com aviso.
 - Cargas: caso 3 do LDF = permanentes, caso 4 = variáveis (como os comentários do próprio LDF); o caso 1 (total) só
-  é conferido contra a soma dos casos 2 (cargas explícitas do peso próprio), 3 e 4. Carga linear em laje (`DIP` na laje) ainda não tem lugar no Estructo: aviso.
+  é conferido contra a soma dos casos 2 (cargas explícitas do peso próprio), 3 e 4. Carga linear em laje (`DIP` na laje, parede sobre laje) vira `Laje.cargas_lineares` (K.4d), reta entre os dois nós.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ import re
 from dataclasses import dataclass
 
 from estructo.modelo import Edificio, Pavimento
-from estructo.modelo.elementos import CargaAplicada, LancePilar, Laje, Pilar, Viga
+from estructo.modelo.elementos import CargaAplicada, CargaLinearLaje, LancePilar, Laje, Pilar, Viga
 from estructo.tqs.ldf import PilarLDF, PlantaLDF
 
 CASO_PERMANENTE, CASO_VARIAVEL, CASO_TOTAL, CASO_PESO_PROPRIO = 3, 4, 1, 2
@@ -223,8 +223,13 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         for caso, natureza in ((CASO_PERMANENTE, "Permanente"), (CASO_VARIAVEL, "Variável")):
             for c in _cargas(planta, laje.nome, caso, "ADI"):
                 nova.cargas.append(CargaAplicada(natureza, c.valor, f"LDF caso {caso}"))
-            for c in _cargas(planta, laje.nome, caso, "DIP"):
-                avisos.append(f"{pt.nome} {laje.nome}: carga linear na laje (DIP {c.nos}, caso {caso}) não importada")
+            for c in _cargas(planta, laje.nome, caso, "DIP"):      # parede sobre a laje (K.4d): reta entre os dois nós
+                if any(n not in planta.nos for n in c.nos):
+                    avisos.append(f"{pt.nome} {laje.nome}: carga linear na laje (DIP {c.nos}, caso {caso}) com nó "
+                                  "não definido; não importada")
+                    continue
+                nova.cargas_lineares.append(CargaLinearLaje([planta.nos[n] for n in c.nos], natureza, c.valor,
+                                                            f"LDF caso {caso}, nós {c.nos}"))
         pav.lajes.append(nova)
 
 

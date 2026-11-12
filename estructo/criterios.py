@@ -167,6 +167,12 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (TQS: inércia T das vigas na grelha); largura pelo item 14.6.2.2",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    # K.3d8b: torção das barras de nervura (o .GRE de nervurada do TQS traz 100 nas seções T das nervuras; o NERVURA.DAT
+    # não tem o critério; D-99)
+    DefinicaoCriterio("grelha_divisor_torcao_nervuras", "Grelha: divisor da inércia à torção das barras de nervura",
+                      "Modelo de grelha", 100.0, 1.0, 1000.0, "adimensional",
+                      "critério de modelo (padrão observado na grelha de nervurada do TQS V22, D-99)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
 )
 POR_CHAVE = {d.chave: d for d in CATALOGO}
 
@@ -205,6 +211,7 @@ _ELEMENTOS = {
     "grelha_apoio_laje_pilar_independente": ("Análise", "Lajes"),
     "grelha_plastifica_lajes_pilar": ("Análise", "Lajes"),
     "grelha_secao_t": ("Análise", "Vigas"),
+    "grelha_divisor_torcao_nervuras": ("Análise", "Lajes"),
     "grelha_barras_rigidas_pilar": ("Análise", "Lajes"),
     "grelha_folga_laje_viga": ("Análise", "Lajes"),
     "formas_viga_viga_distancia_maxima": ("Formas", "Vigas"),   # J.15o

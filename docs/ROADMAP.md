@@ -325,7 +325,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] K.3d7a Inércia T das vigas na grelha (critério `grelha_secao_t`, mesa do pórtico, torção da alma; CRITGRE, D-97)
 - [ ] K.3d7b Engaste parcial de vigas 0,9 (G10, CRITGRE, D-97): falta saber em que ligação o TQS aplica o fator
 - [x] K.3d8a Laje nervurada com fôrma, capa e vazios (`Laje.nervura`), peso próprio pelos vazios, importação do NERV e VNERV do LDF (D-99)
-- [ ] K.3d8b Grelha das nervuradas com as regras do NERVURA.DAT (seção T, trecho maciço em 4 nervuras, capitel com divisores 6 e 1,6, divisor 200 da treliçada) e os catálogos do K.3d3b (D-97)
+- [x] K.3d8b Grelha das nervuradas pelas nervuras: linhas no meio das nervuras a cada intereixo, seção T da nervura (escalada pela largura tributária, divisor de torção das nervuras 100) onde há vazio ao lado, retângulo no trecho maciço (D-99)
+- [ ] K.3d8c Nervuradas, o resto do NERVURA.DAT: trecho maciço discretizado em 4 nervuras, capitéis (CAPITEL do LDF; divisores 6 na torção e 1,6 na flexão), treliçada (divisor 200) e fôrma unidirecional (D-97, D-99)
 - [ ] K.3d Demais pendências da grelha (declaradas como aviso no snapshot): lajes nervuradas e treliçadas (geometria por catálogo de formas, como o TQS: decisão do Eng. Rodrigo em 12/11/2026), laje com rebaixo fora do plano, transferência grelha → pórtico (ANA-02, com as cargas do K.4; depende das reações da grelha, logo do solver G04)
 - [x] K.5 Vista analítica no 3D: sólido desligado, barras, nós, vínculos, eixos locais e cargas, com o aviso "não comparado com o TQS" até o K.7; janela própria com a grelha de cada planta como no TQS e os controles sem resultado (pedidos de 11/11/2026 23h36 e 23h38; D-92)
 - [x] K.5c Pórtico com a volumetria transparente por padrão (cinza escuro, 85 %) e nomes dos elementos nas barras, com controle por tipo (pedidos de 12/11/2026 00h07 e 00h08)

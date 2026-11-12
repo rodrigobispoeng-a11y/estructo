@@ -117,15 +117,14 @@ def secao_da_nervura(forma: FormaNervura, direcao: str, capa: float) -> SecaoNer
 
 
 def volume_do_vazio(forma: FormaNervura, medida_x: float = 0.0, medida_y: float = 0.0) -> float | None:
-    """K.3d8a: volume de um vazio da fôrma bidirecional (m³), sólido de bases retangulares vazio_inferior_x ×
-    vazio_inferior_y (embaixo) e vazio_superior_x × vazio_superior_y (em cima), altura da fôrma. Fórmula do
+    """K.3d8a: volume de um vazio da fôrma bidirecional (m³), sólido de bases retangulares (`extensoes_do_vazio`, embaixo
+    e em cima), altura da fôrma. Fórmula do
     prismatoide, exata para esse sólido: V = h/6 · (A_inf + 4·A_meio + A_sup), A_meio com as medidas médias. None na
     unidirecional (o vazio é uma faixa contínua, sem volume por vazio). Vazio cortado: `medida_x`/`medida_y` são as
     larguras médias que ficam (0 = vazio inteiro); ver `larguras_cortadas`. O sólido continua um prismatoide."""
     if forma.tipo != "bidirecional" or validar_forma(forma):
         return None
-    (xi, xs), (yi, ys) = (larguras_cortadas(forma.vazio_inferior_x, forma.vazio_superior_x, medida_x),
-                          larguras_cortadas(forma.vazio_inferior_y, forma.vazio_superior_y, medida_y))
+    (xi, xs), (yi, ys) = extensoes_do_vazio(forma, medida_x, medida_y)
     a_meio = (xi + xs) / 2 * (yi + ys) / 2
     return forma.altura / 6 * (xi * yi + 4 * a_meio + xs * ys)
 
@@ -140,3 +139,13 @@ def larguras_cortadas(inferior: float, superior: float, medida: float) -> tuple[
         return inferior, superior
     d = medida - media / 2
     return inferior / 2 + d, superior / 2 + d
+
+
+def extensoes_do_vazio(forma: FormaNervura, medida_x: float = 0.0, medida_y: float = 0.0) -> tuple[tuple[float, float],
+                                                                                                 tuple[float, float]]:
+    """Extensões do vazio ao longo dos eixos x e y da fôrma, ((embaixo, em cima) em x, (embaixo, em cima) em y), com o
+    corte (`larguras_cortadas`). Convenção única (D-99): `vazio_*_x` é o vazio entre as nervuras que correm em x,
+    medido em y; então a extensão em x vem de `vazio_*_y` e a em y de `vazio_*_x`. `medida_x`/`medida_y` (VazioLaje,
+    VNERV ESX/ESY) são as larguras médias que ficam ao longo de x e de y."""
+    return (larguras_cortadas(forma.vazio_inferior_y, forma.vazio_superior_y, medida_x),
+            larguras_cortadas(forma.vazio_inferior_x, forma.vazio_superior_x, medida_y))

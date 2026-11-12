@@ -19,8 +19,11 @@ depois do pórtico) e do mapa de calibração (G1, G2, G4, G5, G7 a G9, G11):
 - K.3d2 (D-94): G11 desligado leva a laje ao centroide do pilar (nó comum, apoio simples), por elo rígido (G14) ou barra
   plastificada (G13).
 - K.3d7a: seção T das vigas (`grelha_secao_t`) com a mesa do pórtico (P11, item 14.6.2.2) e a torção da alma.
+- K.3d8b (D-99): laje nervurada com fôrma bidirecional e vazios: linhas nas nervuras (a meio intereixo do centro de
+  um vazio inteiro, a cada intereixo); barra com vazio ao lado é nervura (T escalada pela largura tributária, divisor
+  de torção das nervuras), a outra é trecho maciço (retângulo, G1).
 Pendentes (K.3d), declarados como aviso no snapshot: G10, rebaixo fora do plano, transferência ao
-pórtico, lajes nervuradas e treliçadas. Cargas nas barras: `analitico.cargas` (K.4b2, D-59).
+pórtico, trecho maciço da nervurada em 4 nervuras e capitéis (NERVURA.DAT), lajes treliçadas. Cargas nas barras: `analitico.cargas` (K.4b2, D-59).
 """
 from __future__ import annotations
 
@@ -49,7 +52,8 @@ CONJUNTO = "grelha"
 _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
               "grelha_divisor_plastificacao", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
-              "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t")
+              "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t",
+              "grelha_divisor_torcao_nervuras")
 
 
 class _Gerador:
@@ -256,10 +260,11 @@ class _Gerador:
             if len(r.contorno) < 3:
                 self.aviso("K3-SEM-ORIGEM", f"{laje.nome}: laje sem contorno, fora da grelha", laje.id)
                 continue
+            self._nerv = None
             if r.tipo != "Maciça":
-                self.erro("K3-TIPO-LAJE", f"{laje.nome}: laje {r.tipo.lower()} ainda sem regra de grelha (só maciça)",
-                          laje.id)
-                continue
+                self._nerv = self.nervuras(laje, r)
+                if self._nerv is None:
+                    continue
             if abs(float(r.rebaixo)) > 1e-9:
                 self.aviso("K3-REBAIXO", f"{laje.nome}: laje rebaixada ({float(r.rebaixo) * 100:g} cm) no plano da "
                            "grelha; a excentricidade em relação às vigas fica para o K.3d", laje.id)
@@ -271,7 +276,11 @@ class _Gerador:
             fj = 1.0 / self.p("grelha_divisor_torcao_lajes")
             xs = [q[0] for q in contorno]
             ys = [q[1] for q in contorno]
-            linhas = {"y": _linhas(min(xs), max(xs), self.e), "x": _linhas(min(ys), max(ys), self.e)}
+            if self._nerv is None:
+                linhas = {"y": _linhas(min(xs), max(xs), self.e), "x": _linhas(min(ys), max(ys), self.e)}
+            else:                                        # K.3d8b: linhas nas nervuras, a cada intereixo
+                linhas = {d: _linhas_de(min(v), max(v), self._nerv["origem"][d], self._nerv["intereixo"][d])
+                          for d, v in (("y", xs), ("x", ys))}
             self.linhas_dos_pilares(contorno, linhas)
             trechos = {}
             for direcao in ("y", "x"):
@@ -318,26 +327,101 @@ class _Gerador:
         params = [t0 if toco_a else ta, *meio, t1 if toco_b else tb]
         ponto = lambda t: self.no(p0[0] + t * d[0], p0[1] + t * d[1], origem_no)   # noqa: E731
         nos = [ponto(t0) if toco_a else na, *(ponto(t) for t in meio), ponto(t1) if toco_b else nb]
-        larguras = []
+        larguras, secoes = [], []
         for (sa, a), (sb, b) in zip(zip(params, nos), zip(params[1:], nos[1:])):
             tm = (max(sa, t0) + min(sb, t1)) / 2           # meio da parte dentro da laje (fora da faixa da viga)
             m = (p0[0] + tm * d[0], p0[1] + tm * d[1])
             largura = self.largura(m, d, regiao, direcao, paralelas, c)
             larguras.append(largura)
+            secao, fj_barra = self.secao_da_laje(r, m, direcao, largura, fj)
+            secoes.append((secao, fj_barra))
             origem = ct.OrigemAnalitica(laje.id, laje.revisao, "barra", None, self.k, 1, f"malha_{direcao}")
-            self.barra("grelha_laje", a, b, self.secao(largura, r.espessura), self.material, [origem], fj,
-                       largura=largura)
+            self.barra("grelha_laje", a, b, secao, self.material, [origem], fj_barra, largura=largura)
         fi = 1.0 / self.p("grelha_divisor_plastificacao")
-        for toco, (ext, no_ext), (face, no_face), largura in ((toco_a, (ta, na), (params[0], nos[0]), larguras[0]),
-                                                              (toco_b, (tb, nb), (params[-1], nos[-1]), larguras[-1])):
+        for toco, (ext, no_ext), (face, no_face), largura, (secao, fj_barra) in (
+                (toco_a, (ta, na), (params[0], nos[0]), larguras[0], secoes[0]),
+                (toco_b, (tb, nb), (params[-1], nos[-1]), larguras[-1], secoes[-1])):
             if toco:
                 origem = ct.OrigemAnalitica(laje.id, laje.revisao, "barra", None, self.k, 1,
                                             f"malha_{direcao}_plastificada")
-                self.barra("grelha_laje", no_ext, no_face, self.secao(largura, r.espessura), self.material, [origem], fj,
+                self.barra("grelha_laje", no_ext, no_face, secao, self.material, [origem], fj_barra,
                            largura=largura, fi=fi)
         for apoio, no_face, largura in ((apoio_a, nos[0], larguras[0]), (apoio_b, nos[-1], larguras[-1])):
             if apoio == "pilar" and not self.g11:
                 self.dentro_do_pilar(laje, r, no_face, direcao, largura, fj)
+
+    # --- K.3d8b: laje nervurada -----------------------------------------------------------------------------------
+    def nervuras(self, laje, r) -> dict | None:
+        """Dados da malha da nervurada (D-99): linhas nas nervuras, a meio intereixo do centro de um vazio inteiro e a
+        cada intereixo; bases dos vazios (embaixo, a maior) em coordenadas da planta. None, com erro, quando não há
+        regra: treliçada, fôrma unidirecional, sem vazios ou fôrma girada fora dos eixos da planta (a malha do G5 é
+        ortogonal)."""
+        from estructo.modelo import formas_nervura as fn
+        n = getattr(r, "nervura", None)
+        motivo = ""
+        if r.tipo != "Nervurada":
+            motivo = f"laje {r.tipo.lower()} ainda sem regra de grelha"
+        elif n is None or not n.vazios or fn.volume_do_vazio(n.forma) is None:
+            motivo = "nervurada sem a fôrma bidirecional e os vazios"
+        elif abs(n.angulo / 90.0 - round(n.angulo / 90.0)) > 1e-6:
+            motivo = f"fôrma girada {n.angulo:g}° (a malha só segue fôrma a 0° ou 90° da planta)"
+        if motivo:
+            self.erro("K3-TIPO-LAJE", f"{laje.nome}: {motivo}", laje.id)
+            return None
+        girada = round(n.angulo / 90.0) % 2 == 1
+        f = n.forma
+        # direção da fôrma de cada linha da grelha: "y" = linha x = c, barras ao longo de y (nervura que corre em y)
+        forma_da = {"y": "x" if girada else "y", "x": "y" if girada else "x"}
+        intereixo = {d: getattr(f, f"intereixo_{forma_da[d]}") for d in ("y", "x")}
+        bases = []
+        for v in n.vazios:
+            (lx, _), (ly, _) = fn.extensoes_do_vazio(f, v.medida_x, v.medida_y)     # ao longo de x e de y da fôrma
+            gx, gy = (ly, lx) if girada else (lx, ly)
+            cx, cy = map(float, v.centro)
+            bases.append((cx - gx / 2, cx + gx / 2, cy - gy / 2, cy + gy / 2))
+        cheio = next((v for v in n.vazios if not v.medida_x and not v.medida_y), None)
+        if cheio is None:
+            self.erro("K3-TIPO-LAJE", f"{laje.nome}: nervurada sem vazio inteiro para alinhar as linhas da malha", laje.id)
+            return None
+        cx, cy = map(float, cheio.centro)
+        origem = {"y": cx + intereixo["y"] / 2, "x": cy + intereixo["x"] / 2}
+        secoes = {d: fn.secao_da_nervura(f, forma_da[d], n.capa) for d in ("y", "x")}
+        return {"intereixo": intereixo, "origem": origem, "bases": bases, "secoes": secoes, "capa": n.capa}
+
+    def secao_da_laje(self, r, m, direcao, largura, fj) -> tuple[str, float]:
+        """Seção e fator de torção da barra de laje com o meio em m: na nervurada, a T da nervura (escalada pela largura
+        tributária / intereixo) quando há vazio logo ao lado da nervura, com o divisor de torção das nervuras; senão
+        (maciça, ou trecho maciço da nervurada), o retângulo largura × espessura com G1."""
+        nv = self._nerv
+        if nv is None:
+            return self.secao(largura, r.espessura), fj
+        s = nv["secoes"][direcao]
+        folga = s.bw_inferior / 2 + 0.005                 # logo depois da face da nervura, embaixo
+        perp = (1.0, 0.0) if direcao == "y" else (0.0, 1.0)
+        nervura = any(x0 < px < x1 and y0 < py < y1 for x0, x1, y0, y1 in nv["bases"]
+                      for px, py in ((m[0] + k * folga * perp[0], m[1] + k * folga * perp[1]) for k in (-1, 1)))
+        if not nervura:
+            return self.secao(largura, r.espessura), fj
+        return self.secao_nervura(s, largura), 1.0 / self.p("grelha_divisor_torcao_nervuras")
+
+    def secao_nervura(self, s, largura) -> str:
+        """Seção T da nervura (`formas_nervura.secao_da_nervura`: trapézio mais a capa do intereixo) para a largura
+        tributária: área e inércia à flexão × largura / intereixo. Torção pela soma dos retângulos (alma de largura
+        média e capa; Roark, tabela 10.7, caso 26, como `secoes.viga_com_mesas`), aproximada; inércia lateral pelos
+        mesmos retângulos (não entra na grelha)."""
+        f = largura / s.largura_mesa
+        capa = self._nerv["capa"]
+        hn = s.altura_total - capa
+        ident = ct.id_curto("S", "T_nervura", ct.arred(largura), ct.arred(s.bw_inferior), ct.arred(s.bw_superior),
+                            ct.arred(s.altura_total), ct.arred(capa), ct.arred(s.largura_mesa))
+        if ident not in self.secoes:
+            j = (sec.j_retangulo(s.bw_medio, hn) + sec.j_retangulo(s.largura_mesa, capa)) * f
+            iz = (hn * s.bw_medio ** 3 + capa * s.largura_mesa ** 3) / 12 * f
+            dims = (("largura", largura), ("bw_inferior", s.bw_inferior), ("bw_superior", s.bw_superior),
+                    ("h", s.altura_total), ("capa", capa), ("intereixo", s.largura_mesa))
+            self.secoes[ident] = ct.SecaoAnalitica(ident, "T_nervura", s.area * f, s.inercia * f, iz, 0.0, 0.0, j, True,
+                                                   tuple((n, ct.arred(x)) for n, x in dims))
+        return ident
 
     def dentro_do_pilar(self, laje, r, no_face, direcao, largura, fj) -> None:
         """K.3d2 (D-94), G11 desligado: a barra de laje que chega à face do pilar continua até um nó comum no centroide,
@@ -633,6 +717,16 @@ def gerar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> ct.Analy
 # --- geometria ---------------------------------------------------------------------------------------------------
 def _chave_origem(o: ct.OrigemAnalitica):
     return (o.elemento_id, o.papel, o.intervalo or (), o.ocorrencia, o.motivo)
+
+
+def _linhas_de(minimo: float, maximo: float, origem: float, e: float) -> list[float]:
+    """K.3d8b: linhas origem + k·e dentro de [mínimo, máximo] (as nervuras da fôrma)."""
+    k = math.ceil((minimo - origem) / e - 1e-9)
+    saida = []
+    while origem + k * e <= maximo + 1e-9:
+        saida.append(round(origem + k * e, 9))
+        k += 1
+    return saida
 
 
 def _linhas(minimo: float, maximo: float, e: float) -> list[float]:

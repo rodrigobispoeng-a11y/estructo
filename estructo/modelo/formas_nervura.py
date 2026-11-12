@@ -1,0 +1,116 @@
+"""K.3d3a: catálogo de fôrmas de laje nervurada e treliçada. Sem Qt.
+
+Decisão do Eng. Rodrigo em 12/11/2026: a geometria das lajes nervuradas e treliçadas vem de um catálogo de fôrmas,
+como no TQS (a laje escolhe a fôrma e a capa; a nervura sai da fôrma). Este módulo guarda a estrutura da fôrma e a
+geometria da nervura; as fôrmas do catálogo (dimensões de fabricante) entram quando o Eng. Rodrigo mandar a lista,
+sem valor inventado (D-95).
+
+Fôrma (cubeta ou enchimento) por direção: intereixo das nervuras e largura do vazio embaixo (na face inferior da
+laje) e em cima (junto da capa), todos medidos na perpendicular às nervuras daquela direção. A nervura é o trapézio
+entre dois vazios: largura `intereixo − vazio_inferior` embaixo e `intereixo − vazio_superior` em cima. Unidirecional
+(treliçada, ou nervurada numa direção só): só a direção x tem nervura; a direção y fica com intereixo 0.
+
+Seção T de uma nervura (para a barra da grelha e a rigidez): trapézio da nervura mais a capa com a largura do
+intereixo. Área, centroide e inércia pela soma das partes com translação de eixos (Steiner); trapézio de bases b1 e b2
+e altura h: centroide h(b1 + 2 b2) / (3 (b1 + b2)) e inércia própria h³ (b1² + 4 b1 b2 + b2²) / (36 (b1 + b2))
+(propriedades de figuras planas, p. ex. Beer e Johnston, Mecânica Vetorial para Engenheiros: Estática, apêndice de
+momentos de inércia). Mesa colaborante igual ao intereixo: hipótese a conferir com a NBR 6118 e o TQS (D-95).
+Unidades: m.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+TIPOS = ("bidirecional", "unidirecional")
+DIRECOES = ("x", "y")
+
+
+@dataclass
+class FormaNervura:
+    nome: str = ""
+    fabricante: str = ""
+    tipo: str = TIPOS[0]
+    altura: float = 0.0                 # m, altura da fôrma (nervura abaixo da capa)
+    intereixo_x: float = 0.0            # m, entre eixos das nervuras que correm em x (medido em y)
+    vazio_inferior_x: float = 0.0       # m
+    vazio_superior_x: float = 0.0       # m
+    intereixo_y: float = 0.0            # m, entre eixos das nervuras que correm em y (medido em x); 0 = sem nervura
+    vazio_inferior_y: float = 0.0       # m
+    vazio_superior_y: float = 0.0       # m
+
+
+@dataclass(frozen=True)
+class SecaoNervura:
+    direcao: str
+    bw_inferior: float
+    bw_superior: float
+    altura_total: float
+    largura_mesa: float
+    area: float                         # m², de uma nervura com a capa do intereixo
+    centroide: float                    # m, a partir da face inferior
+    inercia: float                      # m⁴, em torno do eixo horizontal pelo centroide
+
+    @property
+    def bw_medio(self) -> float:
+        return (self.bw_inferior + self.bw_superior) / 2
+
+    @property
+    def area_por_metro(self) -> float:
+        return self.area / self.largura_mesa
+
+    @property
+    def inercia_por_metro(self) -> float:
+        return self.inercia / self.largura_mesa
+
+
+def _medidas(forma: FormaNervura, direcao: str) -> tuple[float, float, float]:
+    if direcao not in DIRECOES:
+        raise ValueError(f"direção {direcao!r}: use x ou y")
+    return (getattr(forma, f"intereixo_{direcao}"), getattr(forma, f"vazio_inferior_{direcao}"),
+            getattr(forma, f"vazio_superior_{direcao}"))
+
+
+def tem_nervura(forma: FormaNervura, direcao: str) -> bool:
+    return direcao == "x" or (forma.tipo == "bidirecional" and _medidas(forma, direcao)[0] > 0)
+
+
+def validar_forma(forma: FormaNervura) -> list[str]:
+    """Erros da fôrma (lista vazia = válida)."""
+    erros = []
+    if forma.tipo not in TIPOS:
+        erros.append(f"{forma.nome}: tipo {forma.tipo!r} (use {', '.join(TIPOS)})")
+    if not forma.altura > 0:
+        erros.append(f"{forma.nome}: altura da fôrma deve ser maior que zero")
+    for d in DIRECOES:
+        if d == "y" and forma.tipo != "bidirecional":
+            continue
+        e, a_inf, a_sup = _medidas(forma, d)
+        if not e > 0:
+            erros.append(f"{forma.nome}: intereixo em {d} deve ser maior que zero")
+            continue
+        if not (0 <= a_inf < e and 0 <= a_sup < e):
+            erros.append(f"{forma.nome}: em {d}, o vazio deve ser menor que o intereixo (nervura com largura)")
+    return erros
+
+
+def secao_da_nervura(forma: FormaNervura, direcao: str, capa: float) -> SecaoNervura | None:
+    """Seção T de uma nervura da direção (com a capa de espessura `capa`), ou None se a direção não tem nervura."""
+    if not capa > 0:
+        raise ValueError("a capa deve ter espessura maior que zero")
+    erros = validar_forma(forma)
+    if erros:
+        raise ValueError("; ".join(erros))
+    if not tem_nervura(forma, direcao):
+        return None
+    e, a_inf, a_sup = _medidas(forma, direcao)
+    b1, b2, h = e - a_inf, e - a_sup, forma.altura
+    area_t = (b1 + b2) / 2 * h
+    z_t = h * (b1 + 2 * b2) / (3 * (b1 + b2))
+    i_t = h ** 3 * (b1 * b1 + 4 * b1 * b2 + b2 * b2) / (36 * (b1 + b2))
+    area_c = e * capa
+    z_c = h + capa / 2
+    i_c = e * capa ** 3 / 12
+    area = area_t + area_c
+    zc = (area_t * z_t + area_c * z_c) / area
+    inercia = i_t + area_t * (zc - z_t) ** 2 + i_c + area_c * (z_c - zc) ** 2
+    return SecaoNervura(direcao, b1, b2, h + capa, e, area, zc, inercia)

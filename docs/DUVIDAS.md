@@ -8,6 +8,17 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-95 — Catálogo de fôrmas de laje nervurada e treliçada (aberta, 12/11/2026, K.3d3a)
+
+- Data: 12/11/2026. Item: K.3d3a. Código: `estructo/modelo/formas_nervura.py`.
+- Decisão do Eng. Rodrigo (12/11/2026): geometria por catálogo de fôrmas, como no TQS.
+- Falta dado: as fôrmas do catálogo (fabricante, modelo, altura, vazios embaixo e em cima, intereixos) e os
+  enchimentos das treliçadas. Pedidos ao Eng. Rodrigo (arquivo de catálogo do TQS da instalação dele ou lista do
+  escritório). Nenhuma dimensão de fabricante foi inventada: o catálogo começa vazio.
+- Hipóteses da geometria (a conferir com a NBR 6118 e o TQS): nervura trapezoidal entre dois vazios; mesa colaborante
+  da seção T igual ao intereixo; unidirecional só com nervura em x (a laje escolhe a direção quando o campo entrar).
+- Estado: aberta, aguardando o catálogo.
+
 ## D-94 — Laje sobre pilar sem viga com o G11 desligado; G13 e G14 (hipótese adotada, 12/11/2026, K.3d2)
 
 - Data: 12/11/2026. Item: K.3d2. Código: `estructo/analitico/grelha.py` (`dentro_do_pilar`), critérios

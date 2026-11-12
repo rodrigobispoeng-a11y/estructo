@@ -21,6 +21,28 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   corpo rígido do mestre, equilíbrio).
 - Pendências: S.2b2b (D-183, Iyz no pórtico, v_ref no `portico.py` depois do K.9a).
 
+## 12/11/2026 — Q.1 (primeira leitura), Q.2a, Q.3a e Q.3b: contrato do bloco e reações do bloco rígido
+- Q.0: o Eng. Rodrigo escolheu "Bloco rígido completo primeiro" (08h38). ADR-0010 segue Proposto; D-200 a D-211 abertas,
+  menos a D-209: quatro pranchas de blocos do escritório recebidas (08h40), guardadas em `privado/REF-BLOCOS/` (obra
+  de cliente, fora do repositório) e resumidas em `docs/blocos/PADRAO-DESENHO-BLOCOS.md`.
+- `estructo/fundacoes/blocos/contrato.py` (novo): `Bloco`, `Estaca` (inclinação, azimute, rigidez axial e transversal,
+  admissíveis), `PilarNoBloco` (polígono e rotação), `Esforcos` (N > 0 compressão, momentos pela mão direita nos eixos
+  globais, igual à frente de pilares), `Carregamento`, peso próprio a 25 kN/m³ (NBR 6120, tabela 1).
+- `estructo/fundacoes/blocos/reacoes.py` (novo): redução das ações ao centroide das cabeças; R1 Nokkentved (forma
+  geral, 1 e 2 estacas, estacas alinhadas, recusa estaca inclinada e estacas diferentes); R2 bloco rígido de 6 GL
+  (Schiel generalizado) com estacas inclinadas, rigidez própria e mola transversal; o que o estaqueamento não absorve
+  sai como força e momento não absorvidos, com aviso (D-210).
+- Testes: `test_blocos_reacoes.py` (22): oráculos à mão (quatro e três estacas, pilar excêntrico, eixos não
+  principais, duas estacas, cavalete isostático com estaca inclinada, rigidezes diferentes, mola transversal), R2 = R1
+  em 25 estaqueamentos aleatórios e equilíbrio do corpo rígido com estacas inclinadas quaisquer.
+- Revisão: reprovada na 1ª rodada. Bloqueante de cálculo: sem rigidez axial informada o R2 usava a área (m²) contra a
+  mola transversal (kN/m), proporção sem sentido; agora mola transversal exige rigidez axial em todas as estacas (teste
+  novo de recusa e oráculo à mão com estaca inclinada e mola transversal acopladas). Também: Q.0 dividido em Q.0a
+  (ordem, validado) e Q.0b (ADR-0010 e dúvidas, aberto); livro do Q.3a passou ao Q.3a2 aberto; o padrão de desenho
+  ficou sem nenhum valor das pranchas da obra. Lista fina feita: estacas alinhadas em linha oblíqua, tolerância no
+  formato das parcelas, R2 = R1 também no momento não absorvido.
+- Pendências: Q.3b2 (cabeça engastada, estaca sem tração); Q.3a2 (livro, D-208); peso próprio sem descontar o volume
+  das estacas embutidas e sem o solo sobre o bloco (D-206); Q.1 completo (critérios do TQS por prints, livros).
 ## 12/11/2026 — K.9a3, importação do PAX e consistência por nível (fecha o K.9a)
 
 - `estructo/tqs/importar_ldf.py`: viga e laje com PAX n > 0 entram no nível auxiliar n (antes eram descartadas, D-98);

@@ -199,7 +199,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - Data: 12/11/2026. Item: U.5 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Pela 11.3.3.4.3, comparar o momento de 1ª ordem com o mínimo por direção e, na seção retangular, usar a envoltória elíptica; na leitura conservadora, quando o mínimo governa, αb = 1. O critério do TQS que altera MB fica como opção de paridade.
-- Estado: Aberta (hipótese conservadora).
+- U.5 (12/11): o caso d) da 15.8.2 ("momentos menores que o mínimo") admite duas leituras. (1) Basta um extremo
+  abaixo do mínimo, inclusive M_B, para αb = 1: é a mais conservadora (menor λ1) e é o padrão do código.
+  (2) Só quando o maior extremo, M_A, fica abaixo do mínimo (leitura usual da literatura): opção `maior_extremo`.
+  Exemplo do teste: pilar 20 × 50, Nd = 1000 kN, M = 25 e −10 kN·m, mínimo 21: a leitura (1) dá λ1 = 35 e exige
+  2ª ordem (λ = 48,5); a (2) dá λ1 = 60,4 e dispensa. A opção do TQS "M1d,mín altera MB" não foi implementada.
+  Impacto da leitura (1): todo pilar com um extremo de momento pequeno (base quase articulada, M_B ≈ 0) recebe
+  αb = 1, e o caso a) quase não se aplica.
+- Estado: Aberta (hipótese conservadora); pergunta ao Eng. Rodrigo: qual leitura do caso d) vira o padrão.
 
 ## D-226 — Seções de verificação do lance (aberta, 12/11/2026, U.9)
 
@@ -506,6 +513,28 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   de 180° se cruzam, os de 90° ficam sobre os lados e os de 135° na mesma diagonal (comprimento certo); a
   representação se resolve na P.3d. Fecho num vértice côncavo pode cruzar outro lado: levar ao `verificar` na P.3d.
 - Estado: aberta (hipótese adotada).
+
+## D-185 — Vínculo do pilar: apoio na grelha, base do pórtico e elástico independente (aberta, 12/11/2026, S.2b2b)
+
+- Pelo print do TQS V22 (D-183), os cinco modelos do vínculo do pilar estão na aba Grelha/Pavimento: são o apoio do
+  pilar na grelha da planta. O S.2b2b passou a ler o `Pilar.vinculo` na grelha: "Conforme critérios" segue G7/G11;
+  "Articulado contínuo" é um nó no centroide só com UZ (vigas e lajes); "Articulado independente", um apoio só UZ por
+  viga e a laje na face; "Elástico contínuo", o nó do centroide com as molas do pilar (UZ = translação, RX e RY =
+  rotação, em kN/m e kN·m/rad; a tela converte de tf pela D-17). Folga (gap) bloqueia (não linear, G09).
+- Pergunta 1 ao Eng. Rodrigo: no "Elástico independente", a mola digitada vale inteira em cada viga (e em cada barra
+  de laje na face), ou se reparte entre elas? Hipótese até a resposta: nenhuma; a grelha bloqueia
+  (K3-ELASTICO-INDEPENDENTE).
+- Pergunta 2: a base do pilar no pórtico espacial. Hoje o gerador do pórtico também lê o `Pilar.vinculo` na base
+  (hipótese da D-51): articulado prende só translações, elástico usa as mesmas molas. Se no TQS a base do pórtico vem
+  de outro lugar (critérios do pórtico, fundação), o pórtico deve parar de ler o vínculo da grelha. Até a resposta o
+  pórtico não muda (o comportamento já testado fica).
+- Hipóteses marcadas (aviso K3-APOIO-INDEPENDENTE): no articulado independente, cada barra de laje que chega à face do
+  pilar ganha um apoio próprio só em Z (o print só dá o nome do modo). O vínculo é lido na planta de referência da
+  grelha (a ocorrência de baixo, quando o pilar chega de baixo); conferir com o "valer para todas as plantas / só na
+  planta atual" do TQS.
+- O modelo do Estructo tem uma mola de rotação só (`Pilar.mola_rotacao`), aplicada igual em RX e RY globais; o print
+  do TQS mostra rotação em X e em Y. Se os dois valores puderem diferir, falta um campo e o eixo (local do pilar ou
+  global) vira pergunta.
 
 ## D-184 — Carga de outro elemento na barra de viga da grelha, na transferência ao pórtico (hipótese adotada, 12/11/2026, S.3b)
 

@@ -73,6 +73,20 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   representação se resolve na P.3d. Fecho num vértice côncavo pode cruzar outro lado: levar ao `verificar` na P.3d.
 - Estado: aberta (hipótese adotada).
 
+## D-183 — Rigidez das molas de apoio G7, G11 e P1 e agregado do concreto no solver (aberta, 12/11/2026, S.2b1)
+
+- O snapshot guarda as molas de apoio da grelha (G7: pilar fictício da largura da viga × LEPMOL, divisor REDMOL; G11:
+  divisores 4 e 4) e a flexibilização viga–pilar do pórtico (P1/P2, LEPMOL 1,5) só como regra: pela ajuda do V22 a
+  mola vale a rigidez 4EI/L de um pilar equivalente, mas a ajuda não diz qual I (que dimensão do pilar fica na direção da viga), qual L (pé-direito
+  de cima, de baixo ou os dois lances) nem se as duas pontas do pilar contam engastadas.
+- Hipótese até a resposta: nenhuma. O solver bloqueia com S2-MOLA-REGRA ou S2-MOLA-LIGACAO (tabela de capacidades);
+  não se inventa a fórmula. Com G7 e G11 desligados (apoio simples no centroide) a grelha resolve.
+- Pergunta ao Eng. Rodrigo: a fórmula do TQS (manual da grelha, "Critérios de grelha", apoio elástico) ou um .GRE com as
+  molas escritas, para conferir no CT-C1.
+- Também: o snapshot leva só o fck do material; o agregado (αE) e o módulo dado pelo usuário ficam fora. O adaptador
+  recebe o agregado como argumento, com o padrão do modelo (granito ou gnaisse, αE = 1,0); levar o agregado e o
+  módulo do usuário ao contrato no S.2b2.
+
 ## D-182 — Carga distribuída sobre o trecho rígido do offset (hipótese adotada, 12/11/2026, S.2a)
 
 - O contrato (`CargaBarra`, K.4b2) põe a carga distribuída só no trecho deformável, entre os offsets; o solver segue

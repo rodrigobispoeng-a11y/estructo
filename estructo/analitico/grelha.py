@@ -88,6 +88,7 @@ class _Gerador:
         self.diag: list[ct.Diagnostico] = []
         self.material = f"C{edificio.fck_do_pavimento(self.pav):g}"
         self.pilares: list[tuple] = []        # (pilar, polígono, centroide) dos que apoiam a planta
+        self.leitura: dict[str, object] = {}   # pilar → leitura na planta de referência (vínculo e molas, S.2b2b)
         self.vigas: list[tuple] = []          # (viga, resolvida, eixo analítico)
         self.estacoes: dict[str, list] = defaultdict(list)   # viga → [(s, tipo, dado)]
 
@@ -129,10 +130,31 @@ class _Gerador:
             None, None, ((CONJUNTO, (1.0, fi, fi, fj)),), "", tuple(origem),
             None if largura is None else ct.arred(largura)))
 
-    def vinculo(self, no, origem, regra: ct.MolaLigacao | None) -> None:
+    def vinculo(self, no, origem, regra: ct.MolaLigacao | None, molas=None) -> None:
         ident = ct.id_curto("V", no)
+        if molas is not None:             # S.2b2b: apoio elástico do pilar, molas digitadas (Z, rotação em X e em Y)
+            mt, mr = molas
+            self.vinculos[ident] = ct.Vinculo(ident, no, (False,) * 6, (("RX", mr), ("RY", mr), ("UZ", mt)),
+                                              "kN/m e kN·m/rad", False, (origem,))
+            return
         self.vinculos[ident] = ct.Vinculo(ident, no, UZ, (), "" if regra is None else "regra (rigidez no G04)",
                                           regra is not None, (origem,), regra)
+
+    def modo_apoio(self, pilar) -> tuple[bool, bool, tuple | None]:
+        """S.2b2b (print do TQS V22, Dados de pilares, aba Grelha/Pavimento; D-183): o vínculo do pilar é o modelo do
+        apoio dele na grelha. Devolve (vigas independentes, lajes independentes, molas numéricas ou None).
+        "Conforme critérios": G7 e G11 dos critérios; "Articulado": só UZ; "Elástico": molas do pilar (translação em Z,
+        rotação em X e em Y). "Contínuo": um nó no centroide para vigas e lajes; "independente": um apoio por viga
+        (e a laje na face)."""
+        p = self.leitura.get(pilar.id, pilar)
+        modo = p.vinculo
+        if modo == "Conforme critérios":
+            return self.independente, self.g11, None
+        indep = modo.endswith("independente")
+        molas = (p.mola_translacao, p.mola_rotacao) if modo.startswith("Elástico") else None
+        if molas is not None and None in molas:
+            molas = None                  # o cadastro recusa elástico sem molas (elementos, validação); por garantia
+        return indep, indep, molas
 
     # --- elementos da ocorrência -----------------------------------------------------------------------------------
     def ler_pilares(self) -> None:
@@ -165,6 +187,13 @@ class _Gerador:
                           "11)", pilar.id)
                 continue
             poli = list(contorno_do_pilar(p, lance))
+            if p.vinculo == "Elástico independente":
+                self.erro("K3-ELASTICO-INDEPENDENTE", f"{pilar.nome}: apoio elástico independente sem regra de "
+                          "repartição da mola entre as vigas e as barras de laje (D-185)", pilar.id)
+            if p.vinculo.startswith("Elástico") and (p.folga_positiva or p.folga_negativa):
+                self.erro("K3-FOLGA", f"{pilar.nome}: apoio elástico com folga (gap) é não linear; o solver linear "
+                          "não o resolve (G09)", pilar.id)
+            self.leitura[pilar.id] = p
             self.pilares.append((pilar, poli, pg.centroide(poli)))
 
     def nascendo(self, pilar) -> None:
@@ -208,17 +237,19 @@ class _Gerador:
                     continue
                 s0, s1 = min(faixa), max(faixa)
                 origem = ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, self.k, 1, "apoio_viga_grelha")
-                if self.independente:
+                indep, _laje, molas = self.modo_apoio(pilar)
+                conforme = self.leitura.get(pilar.id, pilar).vinculo == "Conforme critérios"
+                if indep:
                     s = min(max(_abscissa(eixo, c), s0), s1)
                     x, y = _ponto_em(eixo, s)
                     no = self.no(x, y, origem, apoio=f"{v.id}|{pilar.id}")
                     regra = ct.MolaLigacao("G7: pilar fictício da largura da viga (4EI/L; rigidez com o material, G04)",
-                                           self.p("grelha_lepmol"), self.p("grelha_redmol"))
+                                           self.p("grelha_lepmol"), self.p("grelha_redmol")) if conforme else None
                 else:
                     s = min(max(_abscissa(eixo, c), s0), s1)
                     no = self.no(c[0], c[1], origem, apoio=f"pilar|{pilar.id}")
                     regra = None
-                self.vinculo(no, origem, regra)
+                self.vinculo(no, origem, regra, molas)
                 self.zonas[v.id].append((s0, s1, s, no))
                 self.estacoes[v.id].append((s, "pilar", False))     # a viga que passa pelo pilar apoia nele
 
@@ -362,7 +393,7 @@ class _Gerador:
                 self.barra("grelha_laje", no_ext, no_face, secao, self.material, [origem], fj_barra,
                            largura=largura, fi=fi)
         for apoio, no_face, largura in ((apoio_a, nos[0], larguras[0]), (apoio_b, nos[-1], larguras[-1])):
-            if apoio == "pilar" and not self.g11:
+            if apoio == "pilar" and no_face in self._face_pilar:
                 self.dentro_do_pilar(laje, r, no_face, direcao, largura, fj)
 
     # --- K.3d8b: laje nervurada -----------------------------------------------------------------------------------
@@ -453,7 +484,7 @@ class _Gerador:
         origem_apoio = ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, self.k, 1, "apoio_laje_grelha")
         centro = self.no(c[0], c[1], origem_apoio, apoio=f"pilar|{pilar.id}")
         if ct.id_curto("V", centro) not in self.vinculos:       # o G7 desligado das vigas pode já ter posto o apoio
-            self.vinculo(centro, origem_apoio, None)
+            self.vinculo(centro, origem_apoio, None, self.modo_apoio(pilar)[2])
         if (no_face, centro) in self._trechos_no_pilar:          # duas linhas no mesmo ponto (canto): um trecho só
             return
         self._trechos_no_pilar.add((no_face, centro))
@@ -507,13 +538,17 @@ class _Gerador:
         G11 desligado (D-94), o nó comum da laje na face, que `dentro_do_pilar` liga ao centroide."""
         for pilar, poli, c in self.pilares:
             if _distancia_poligono(q, poli) <= 1e-6:
-                if not self.g11:
+                _vigas, indep, _molas = self.modo_apoio(pilar)
+                if not indep:
                     no = self.no(q[0], q[1], origem_no)
                     self._face_pilar[no] = (pilar, c)
                     return no
                 origem = ct.OrigemAnalitica(pilar.id, pilar.revisao, "apoio", None, self.k, 1, "apoio_laje_grelha")
                 no = self.no(q[0], q[1], origem, apoio=f"{laje.id}|{pilar.id}|{ct.arred(q[0])}|{ct.arred(q[1])}")
                 self._apoios_g11[(laje.id, ct.arred(q[0]), ct.arred(q[1]))] = no
+                if self.leitura.get(pilar.id, pilar).vinculo != "Conforme critérios":
+                    self.vinculo(no, origem, None)          # articulado independente: só UZ
+                    return no
                 g_rot, g_z = self.p("G11_divisores")
                 self.vinculo(no, origem, ct.MolaLigacao(
                     f"G11: apoio elástico independente da barra de laje no pilar (divisores {g_rot:g} na rotação e "

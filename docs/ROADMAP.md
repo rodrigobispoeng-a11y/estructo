@@ -343,6 +343,9 @@ dimensionamento e dos quantitativos estruturais.
   (12/11/2026: feito pela planta, com prévia na planta e no 3D; a criação por clique no 3D veio no N.2b)
 - [x] N.2b Criação dos sólidos de volumetria por clique no 3D (ponto na face com captura), com prévia no 3D
 - [x] N.3 Transformar: mover, copiar, espelhar, girar e escalar sólidos de volumetria, com prévia, capturas e desfazer
+- [x] N.2c Extrusão ao longo de caminho (varredura, PLANEJAMENTO 15.4): seção (u, v) andando por uma polilinha em
+  planta, juntas em meia-esquadria, volume exato, malha, projeção, transformações, arquivo e painel; D-106 (12/11/2026:
+  domínio e painel; o comando de clique do caminho na planta e no 3D vem com o N.4c, depois do P.1)
 - [ ] N.4 Objetos paramétricos: composição de partes com parâmetros (seção, extrusão, chanfro), transformação e replicação; biblioteca do projeto e do escritório; inserção por ponto (dividido em N.4a a N.4c abaixo; fecha com eles)
 - [x] N.4a Domínio dos objetos paramétricos: definição com parâmetros e partes (caixa, cilindro, cone, revolução, seção
   retangular com chanfro, I, T e L extrudada na vertical), expressões seguras, replicação em até duas direções, inserção

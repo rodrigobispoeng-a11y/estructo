@@ -107,3 +107,64 @@ def test_nome_e_fck_validados():
     for kw, trecho in ((dict(fck="x"), "fck"), (dict(fck=True), "fck"), (dict(fck=-5.0), "fck"),
                        (dict(nome=5), "nome"), (dict(nome="  "), "nome"), (dict(B=True), "B")):
         assert any(trecho in e for e in sp.validar(_dados(**kw))), kw
+
+
+# --- P.6a4a: faixas transversais sob os pilares (sapata associada) ------------------------------------------------
+def _associada(**kw):
+    p1 = ("P1", [(-0.2, -1.4), (0.2, -1.4), (0.2, -1.0), (-0.2, -1.0)])      # centro (0; −1,20)
+    p2 = ("P2", [(-0.2, 1.0), (0.2, 1.0), (0.2, 1.4), (-0.2, 1.4)])          # centro (0; 1,20)
+    fx = sp.FaixaPilar("x", 16.0, 5, 0.10)
+    base = dict(nome="S1", B=2.0, L=4.0, h=0.60, cobrimento=0.05, aco="50A", pilares=[p1, p2],
+                malhas={"inferior_x": sp.Malha(12.5, 30, 0.13), "inferior_y": sp.Malha(12.5, 15, 0.13)},
+                faixas={"P1": fx, "P2": fx})
+    base.update(kw)
+    return sp.SapataDados(**base)
+
+
+def test_faixas_sob_pilares():
+    # depois das malhas inferiores, na ordem dos pilares: N3 sob P1 e N4 sob P2. Barras paralelas a x: reta
+    # B − 2c = 190; perna ⌈60 − 10 − 1,25⌉ = 49 (2ª camada, sobre a inferior em x); C = 288. Centradas no pilar:
+    # −120 + (i − 2) × 10 → −140 a −100 cm
+    arm = sp.detalhar(_associada())
+    n3, n4 = arm.posicoes[2:]
+    assert (n3.nome, n3.chave, n3.pilar, n4.chave) == ("N3", "faixa_P1", "P1", "faixa_P2")
+    assert (n3.segmentos, n3.comprimento) == ([49, 190, 49], 288)
+    assert n3.coordenadas == pytest.approx([-140, -130, -120, -110, -100])
+    assert n4.coordenadas == pytest.approx([100, 110, 120, 130, 140])
+    assert n3.rotulo == "5 N3 φ 16 C/10 C=288"
+    # superior depois das faixas
+    arm = sp.detalhar(_associada(malhas={"inferior_x": sp.Malha(12.5, 30, 0.13), "superior_x": sp.Malha(10, 10, 0.2)}))
+    assert [p.chave for p in arm.posicoes] == ["inferior_x", "faixa_P1", "faixa_P2", "superior_x"]
+
+
+def test_faixas_validadas_e_gravadas():
+    assert sp.validar(_associada()) == []
+    erros = sp.validar(_associada(faixas={"P9": sp.FaixaPilar("x", 16.0, 5, 0.1)}))
+    assert any("P9" in e for e in erros)
+    assert any("eixo" in e for e in sp.validar(_associada(faixas={"P1": sp.FaixaPilar("z", 16.0, 5, 0.1)})))
+    assert any("nominal" in e for e in sp.validar(_associada(faixas={"P1": sp.FaixaPilar("x", 15.0, 5, 0.1)})))
+    for ruim in (sp.FaixaPilar("x", None, 5, 0.1), sp.FaixaPilar("x", 16.0, 5, "0,1"), sp.FaixaPilar("x", True, 5, 0.1)):
+        assert any("positivos" in e for e in sp.validar(_associada(faixas={"P1": ruim}))), ruim
+    # 41 barras a 10 cm sob P1 (y = −1,20): de −3,20 a 0,80, passa de −(2,00 − 0,05)
+    assert any("cobrimento" in e for e in sp.validar(_associada(faixas={"P1": sp.FaixaPilar("x", 16.0, 41, 0.1)})))
+    # a face da barra da ponta (eixo + ø/2) não entra no cobrimento. L = 3,14: L/2 − c = 1,57 − 0,05 = 1,52.
+    # 7 barras ø16 a 0,10 sob y = −1,20: 1,20 + 0,30 + 0,008 = 1,508 ≤ 1,52 → aceita.
+    # 7 barras a 0,105: eixo em 1,20 + 0,315 = 1,515 (cabe pelo eixo), face em 1,523 > 1,52 → recusa
+    p1 = ("P1", [(-0.2, -1.4), (0.2, -1.4), (0.2, -1.0), (-0.2, -1.0)])
+    base = dict(L=3.14, pilares=[p1])
+    assert sp.validar(_associada(**base, faixas={"P1": sp.FaixaPilar("x", 16.0, 7, 0.10)})) == []
+    assert any("cobrimento" in e for e in sp.validar(_associada(**base, faixas={"P1": sp.FaixaPilar(
+        "x", 16.0, 7, 0.105)})))
+    d = _associada()
+    assert sp.de_dict(sp.para_dict(d)) == d
+
+
+def test_nomes_de_pilar_repetidos_recusados():
+    # revisão do P.6a4: a faixa é por nome; dois "P1" dariam a faixa sob os dois (quantitativo dobrado)
+    d = _associada(pilares=[_associada().pilares[0], ("P1 ", _associada().pilares[1][1])])
+    assert any("repetido" in e for e in sp.validar(d))
+    for campo, ruim in (("faixas", ["x"]), ("malhas", ["x"]), ("pilares", {"P1": 1})):
+        dados = sp.para_dict(_associada())
+        dados[campo] = ruim
+        with pytest.raises(ValueError):
+            sp.de_dict(dados)

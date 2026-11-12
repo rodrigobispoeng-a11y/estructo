@@ -219,7 +219,7 @@ def test_contrato_elemento_fisico():
     assert (p1.tipo, p1.revisao, p1.nome) == ("Pilar", 0, "P1")
     assert p1.pavimento_ids == tuple(_pav(e, n).id for n in ("Fundação", "Térreo", "Tipo"))
     assert p1.material == (40.0, 50.0, 40.0)              # fck por planta: Térreo diferenciado
-    assert p1.secao == ((0.20, 0.40, ()),) * 3          # (b, h, polígono): retangular, sem polígono
+    assert p1.secao == ((0.20, 0.40, (), ()),) * 3      # (b, h, polígono, abas): retangular, sem polígono nem abas (K.2e3)
     laje = ind[tipo.lajes[0].id]
     assert (laje.tipo, laje.secao, laje.material) == ("Laje", (0.12,), (30.0,))
     assert laje.relacoes == (("viga_contorno", tipo.vigas[0].id),)

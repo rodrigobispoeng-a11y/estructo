@@ -885,6 +885,45 @@ class JanelaPrincipal(QMainWindow):
                 grupos[nome] = dados
         return grupos
 
+    def titulos_parametros_planta(self) -> dict[str, str]:
+        """D-72 (11/11/2026 19h00): títulos que o usuário deu ao Predefinido 1 e 2, gravados no programa."""
+        if not hasattr(self, "configuracoes"):
+            return {}
+        return {n: str(t) for n in ("Predefinido 1", "Predefinido 2")
+                if (t := self.configuracoes.value(f"parametros_planta/titulo/{n}", ""))}
+
+    def gravar_titulo_parametros_planta(self, nome: str, titulo: str) -> None:
+        if not hasattr(self, "configuracoes"):
+            return
+        if titulo:
+            self.configuracoes.setValue(f"parametros_planta/titulo/{nome}", titulo)
+        else:
+            self.configuracoes.remove(f"parametros_planta/titulo/{nome}")
+
+    # Redefinir padrão do aplicativo (D-72, Eng. Rodrigo em 11/11/2026 19h00): o que não volta ao de instalação
+    CHAVES_MANTIDAS_NA_REDEFINICAO = ("templates/recentes", "recentes", "janela/")
+
+    def redefinir_padrao_do_aplicativo(self, confirmar: bool = True) -> bool:
+        """Apaga as preferências gravadas no programa (padrões do usuário: parâmetros e grupos da planta, estilos de
+        anotação, cotas, camadas, cargas, atalhos, tema, arranjo das janelas...); voltam os de instalação. Ficam os
+        arquivos recentes e a posição da janela. Os projetos não mudam."""
+        if not hasattr(self, "configuracoes"):
+            return False
+        if confirmar and QMessageBox.question(
+                self, "Redefinir padrão do aplicativo",
+                "Todas as preferências gravadas no programa voltam às de instalação (parâmetros da planta, "
+                "Predefinidos, estilos de anotação, cotas, camadas, atalhos, tema...). Os projetos não mudam.\n\n"
+                "Redefinir agora?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return False
+        for chave in self.configuracoes.allKeys():
+            if not chave.startswith(self.CHAVES_MANTIDAS_NA_REDEFINICAO):
+                self.configuracoes.remove(chave)
+        self.configuracoes.sync()
+        self.statusBar().showMessage("Padrões de instalação restaurados; algumas preferências valem ao reabrir o "
+                                     "Estructo", 8000)
+        return True
+
     def gravar_grupo_parametros_planta(self, nome: str, valores: dict) -> None:
         import json
         if hasattr(self, "configuracoes"):
@@ -903,8 +942,10 @@ class JanelaPrincipal(QMainWindow):
 
     def executar_janela_parametros_planta(self, planta):
         from estructo_ui.janelas.parametros_planta import JanelaParametrosPlanta
-        janela = JanelaParametrosPlanta(planta.parametros_efetivos(), planta.esquema(), self.grupos_parametros_planta(), self)
+        janela = JanelaParametrosPlanta(planta.parametros_efetivos(), planta.esquema(), self.grupos_parametros_planta(),
+                                        self, titulos=self.titulos_parametros_planta())
         janela.grupoGravado.connect(self.gravar_grupo_parametros_planta)
+        janela.tituloMudou.connect(self.gravar_titulo_parametros_planta)
         return janela if janela.exec() else None
 
     def _atualizar_modelos_nos_editores(self) -> None:
@@ -4140,6 +4181,7 @@ class JanelaPrincipal(QMainWindow):
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return
         janela = JanelaCriterios(self.projeto, self, assunto=assunto, chaves=tuple(chaves), so_alterados=so_alterados)
+        janela.redefinirPadraoApp.connect(lambda: self.redefinir_padrao_do_aplicativo())
         if janela.exec():
             self._configurar(SubstituirCriterios(self.projeto, janela.criterios(), janela.norma.currentText()))
 

@@ -6,6 +6,23 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.17, respostas às pendências e pedidos de 19h00–19h38
+
+- Pilar que continua: a borda é traçada de novo por cima da hachura inclinada (a hachura não passa sobre a linha).
+- Pilar que nasce: os traços dos cantos saem a 45° das faces (bissetriz externa; no canto reentrante do L, para fora).
+- J.15e: viga mais larga que o pilar (canto que passa ao lado dele) mantém a face da ponta no ponto definido.
+- D-65: sem prioridade por tipo; o clique pega o item de cima (o do brilho) ou, fora de tudo, o mais perto (5 px).
+- D-63: a cota perdida volta a ter âncora quando o ponto dela vai para um vértice novo (já funcionava; teste novo).
+- D-72: títulos editáveis do Predefinido 1 e 2 (gravados no programa); Redefinir padrão do aplicativo na Central de
+  critérios (apaga as preferências do programa, mantém recentes e janela, pede confirmação).
+- Regra de 19h08: o selecionado se arrasta com o botão esquerdo (é o Mover: um Ctrl+Z, grupos e cadeia travada).
+- Grips (19h34 e 19h38): o grip sob o mouse brilha (maior e claro); arrastar o grip respeita o ortogonal a partir dele;
+  o número digitado é o deslocamento na direção do mouse; F pede a referência, e o x;y digitado conta dela.
+- Testes: `tests/test_respostas_11_11_noite.py`, `test_planta.py` (45°), `test_pedidos_j15.py` (clique sem prioridade).
+- Capturas: `J17-pilar-nasce-45-e-borda-sobre-hachura.png`, `J17-grip-brilhando.png`.
+- Revisão: arrastar sobre um corte escolhido dava erro (corrigido, teste novo). Pendência: o brilho do grip fica nos
+  itens permanentes do grip; se ele for escondido enquanto brilha, volta brilhando até o mouse se mover.
+
 ## 11/11/2026 — J.16, pedidos de 18h25–18h45 (planta de lançamento)
 
 - Mover: o eixo tem `grupo` (cada direção da malha é um); mover um eixo leva o grupo, e a cópia forma grupo novo. Na

@@ -64,7 +64,8 @@ def linhas(edificio, pavimento_id: str, tabela: str) -> list[Linha]:
             lance = pilar.lance(pavimento_id)
             if lance is None:
                 continue
-            saida.append(Linha(pilar.id, (pilar.nome, pilar.x, pilar.y, lance.b, lance.h, pilar.forma,
+            h = lance.b if pilar.forma == "Circular" else lance.h      # K.2e1: no circular, b = h = Ø (D-81)
+            saida.append(Linha(pilar.id, (pilar.nome, pilar.x, pilar.y, lance.b, h, pilar.forma,
                                           nomes.get(pilar.nasce_pavimento_id, ""),
                                           nomes.get(pilar.morre_pavimento_id, ""),
                                           _ocorrencias_com_excecao(pilar, pavimento_id))))

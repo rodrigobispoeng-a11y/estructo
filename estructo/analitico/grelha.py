@@ -139,7 +139,7 @@ class _Gerador:
             if lance is None:
                 self.aviso("K3-SEM-ORIGEM", f"{pilar.nome}: sem lance na planta de referência, fora da grelha", pilar.id)
                 continue
-            if p.forma != "Retangular" and not lance.poligono:
+            if p.forma not in ("Retangular", "Circular") and not lance.poligono:     # K.2e1: circular tem contorno
                 self.erro("K3-SECAO", f"{pilar.nome}: seção {p.forma} ainda sem contorno no gerador (MODELO-ANALITICO "
                           "11)", pilar.id)
                 continue
@@ -485,8 +485,9 @@ class _Gerador:
                    "plastificação G12 no trecho sobre a viga, do eixo à face (D-55, a conferir no CT-C4); ainda não "
                    "aplicados: engaste parcial (G10), plastificação no pilar (G13), barras rígidas no pilar (G14) e "
                    "seção T das vigas")
-        if getattr(self.ed, "juntas", None):
-            self.aviso("K3-CORPOS", "juntas de dilatação ainda não separam corpos na grelha (um corpo só)")
+        if getattr(self.ed, "juntas", None) or len(getattr(self.ed, "corpos", ()) or ()) > 1:
+            self.aviso("K3-CORPOS", "corpos e juntas dentro do edifício não separam a grelha: lance cada corpo como "
+                       "um edifício do projeto (D-82)")
         nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], GL_GRELHA, CORPO, self.pav.id, self.k,
                                            tuple(sorted(d["origem"], key=_chave_origem)))
                             for i, d in self.nos.items()), key=lambda n: n.id))

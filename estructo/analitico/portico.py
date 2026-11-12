@@ -16,7 +16,7 @@ K.3; as cargas, o K.4). Regras aplicadas, cada uma da especificação aprovada e
 - K.2c: pilar poligonal (contorno do lance, propriedades nos eixos locais, J aproximado); canto em L de vigas
   desenhado face a face, sem pilar, ligado por elo rígido.
 - K.2d (D-61): canto em L oblíquo (tolerância b/(2·sen α)) e diafragma por nó mestre e escravos (critério, Q3 (a)).
-Pendentes (K.2e): corpos e juntas (aviso no snapshot), pilar Em L/Em U/Circular/Perfil sem polígono e polígono com
+Corpos: um edifício por corpo (D-82, K.2e2). Pendentes (K.2e): pilar Em L/Em U/Perfil sem polígono e polígono com
 lado inclinado (erro K2-SECAO), mecanismo por rótulas (com o solver).
 """
 from __future__ import annotations
@@ -127,6 +127,15 @@ class _Gerador:
                                                    pr.j_aproximado, (("b", ct.arred(b)), ("h", ct.arred(h))))
         return ident
 
+    def secao_circular(self, d) -> str:
+        """K.2e1: A = π·d²/4, I = π·d⁴/64, J = π·d⁴/32 (círculo, fórmula fechada; geometria.secoes)."""
+        ident = ct.id_curto("S", "circular", ct.arred(d))
+        if ident not in self.secoes:
+            pr = sec.propriedades("circular", {"d": d})
+            self.secoes[ident] = ct.SecaoAnalitica(ident, "Circular", pr.area, pr.iy, pr.iz, 0.0, 0.0, pr.j,
+                                                   pr.j_aproximado, (("d", ct.arred(d)),))
+        return ident
+
     def secao_poligonal(self, poligono, angulo) -> str:
         """Pilar poligonal (K.2c): propriedades nos eixos locais do pilar (y local = (cos a, sin a), z local
         perpendicular em planta), com o Iyz e o ângulo do eixo principal mais próximo do y local (|θ| ≤ 45°, positivo
@@ -188,7 +197,7 @@ class _Gerador:
     def pilares(self) -> None:
         ordem = {(i.pavimento_id, i.indice): k for k, i in enumerate(self.instancias)}
         for pilar in sorted(self.ed.pilares, key=lambda x: x.id):
-            if pilar.forma != "Retangular" and not all(lc.poligono for lc in pilar.lances):
+            if pilar.forma not in ("Retangular", "Circular") and not all(lc.poligono for lc in pilar.lances):
                 self.erro("K2-SECAO", f"{pilar.nome}: seção {pilar.forma} sem contorno no lance; desenhe o pilar como "
                           "poligonal (MODELO-ANALITICO 11)", pilar.id)
                 continue
@@ -221,8 +230,12 @@ class _Gerador:
                     z1 -= p.desnivel_topo
                 origem_no = ct.OrigemAnalitica(pilar.id, pilar.revisao, "no", None, inst.indice, 1, "pilar")
                 no_nivel = self.no(cx, cy, z0, pav.id, inst.indice, origem_no)
-                secao = self.secao_poligonal(poligono, p.angulo) if lance.poligono else \
-                    self.secao_retangular(lance.b, lance.h)
+                if lance.poligono:
+                    secao = self.secao_poligonal(poligono, p.angulo)
+                elif pilar.forma == "Circular":
+                    secao = self.secao_circular(lance.b)          # K.2e1: diâmetro = b; seção exata, não o polígono
+                else:
+                    secao = self.secao_retangular(lance.b, lance.h)
                 if secao is None:
                     self.erro("K2-SECAO", f"{pilar.nome}: polígono com lado inclinado nos eixos do pilar; sem regra de "
                               "torção até a integração numérica (G04, MODELO-ANALITICO 4.2)", pilar.id)
@@ -732,8 +745,10 @@ class _Gerador:
         self.aviso("K2-PARAMETRO", "molas padrão da base (P18) com unidade a conferir no CT-C5 (D-18); diafragma (P16) "
                    "lido como multiplicador da inércia lateral das vigas com laje ao lado (a conferir, D-18); vão da "
                    "mesa colaborante (P11) aproximado pela barra (D-53)")
-        if getattr(self.ed, "juntas", None):
-            self.aviso("K2-CORPOS", "juntas de dilatação ainda não separam corpos no pórtico (um corpo só)")
+        if getattr(self.ed, "juntas", None) or len(getattr(self.ed, "corpos", ()) or ()) > 1:
+            # D-82 (Eng. Rodrigo, 11/11/2026 22h12): cada corpo é um edifício do projeto, com o seu pórtico
+            self.aviso("K2-CORPOS", "corpos e juntas dentro do edifício não separam o pórtico: lance cada corpo como "
+                       "um edifício do projeto (D-82)")
         hash_origem = revisoes.calcular_hash(self.projeto, self.ed)
         nos = tuple(sorted((ct.NoAnalitico(i, *d["xyz"], ct.TODOS_GL, CORPO, d["planta_id"], d["ocorrencia"],
                                            tuple(sorted(d["origem"], key=_chave_origem)))

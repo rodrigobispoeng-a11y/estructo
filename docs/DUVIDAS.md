@@ -1059,6 +1059,27 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   segundo ponto, o começo do traço sob o texto; a chamada sai da borda do círculo até ele, e o traço vai para o lado
   em que o texto foi. Largar o texto sobre o símbolo tira a chamada.
 
+## D-82 — Juntas de dilatação: um edifício por corpo (DECIDIDA, 11/11/2026 22h12, K.2e2)
+
+- Decisão do Eng. Rodrigo no cartão: cada corpo separado por junta é lançado como um edifício do projeto. Não há
+  objeto de junta nem atribuição de elemento a corpo; cada edifício gera o seu pórtico e as suas grelhas, sem nó comum.
+- Os campos `Edificio.corpos` e `Edificio.juntas` continuam no arquivo (compatibilidade); com mais de um corpo ou com
+  junta, os geradores dão o aviso K2-CORPOS/K3-CORPOS apontando para esta regra. A tabela de corpos e juntas sai da
+  aba Modelo dos Dados do edifício, salvo nos arquivos que já a usavam.
+- Pendente para o G05/G08: somatórios, vento e estabilidade por corpo passam a ser por edifício; a abertura da junta
+  (distância entre os edifícios) fica para a verificação de interferência quando houver.
+
+## D-81 — Pilar circular (hipóteses adotadas, 11/11/2026 22h20, K.2e1)
+
+- O diâmetro é o b do lance; o h fica guardado e não vale (o painel mostra "Dimensão b (Ø no circular)"). O centro é o
+  do quadrado b × b pela inserção: com a inserção num canto, o círculo encosta nas duas retas do canto.
+- Em planta, no 3D, nos encontros e no peso próprio o círculo é um polígono regular de 48 lados com a mesma área do
+  círculo (raio um pouco maior que d/2, cerca de 0,14 %). Assim o volume e o peso próprio saem exatos; a diferença no
+  contorno fica abaixo de 0,3 mm num pilar de 40 cm.
+- No pórtico a seção é a do círculo, em fórmula fechada (A = π·d²/4, I = π·d⁴/64, J = π·d⁴/32), não a do polígono.
+- A confirmar: se o TQS desenha o pilar circular com outra discretização (ou como círculo no DXF); na exportação DXF o
+  pilar circular deve sair como CIRCLE (a fazer no G.13).
+
 ## D-80 — Fontes GOST e Romans como padrão (hipóteses adotadas, 11/11/2026 21h40)
 
 - Pedidos de 21h22 (GOST como padrão) e 21h31 (Romans para as cotas). A padrão dos textos é a OpenGost Type A TT:

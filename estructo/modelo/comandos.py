@@ -220,7 +220,8 @@ def fixar_canto_pilar(edificio, pilar_id: str, canto: str, pavimento_id: str) ->
     if any(lc.poligono for lc in pilar.lances):     # D-42: o polígono é relativo a x;y; mudar x;y moveria a seção
         raise ComandoRecusado(f"{pilar.nome} é poligonal: o ponto fixo vale só para a seção retangular")
     (f0x, f0y), (f1x, f1y) = _CANTOS[pilar.insercao], _CANTOS[canto]
-    u, v = (f1x - f0x) * lance.b, (f1y - f0y) * lance.h          # do ponto atual ao novo, nos eixos locais
+    h = lance.b if pilar.forma == "Circular" else lance.h         # K.2e1: o circular é o quadrado b × b (D-81)
+    u, v = (f1x - f0x) * lance.b, (f1y - f0y) * h                # do ponto atual ao novo, nos eixos locais
     c, s_ = math.cos(pilar.angulo), math.sin(pilar.angulo)
     depois = copy.deepcopy(pilar)
     depois.x, depois.y, depois.insercao = pilar.x + u * c - v * s_, pilar.y + u * s_ + v * c, canto

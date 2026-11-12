@@ -266,6 +266,16 @@ class JanelaEdificio(QDialog):
         for tabela in (self.tabela_corpos, self.tabela_juntas):
             tabela.setMaximumHeight(130)             # caixas menores (pedido de 09/11/2026)
         caixa.addWidget(grupo_cj)
+        # D-82 (Eng. Rodrigo, 11/11/2026 22h12): cada corpo separado por junta é um edifício do projeto; a tabela de
+        # corpos e juntas só aparece nos arquivos que já a usavam
+        grupo_cj.setVisible(bool(edificio.corpos or edificio.juntas))
+        self.grupo_corpos_juntas = grupo_cj
+        nota_cj = QLabel("Juntas de dilatação: lance cada corpo como um edifício do projeto; cada um gera o seu "
+                         "pórtico e as suas grelhas.")
+        nota_cj.setObjectName("notaCorposJuntas")
+        nota_cj.setWordWrap(True)
+        nota_cj.setStyleSheet(f"color:{CORES.texto_secundario};")
+        caixa.addWidget(nota_cj)
         caixa.addStretch(1)
         self.abas.addTab(aba_modelo, "Modelo")
 

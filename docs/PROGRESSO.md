@@ -6,6 +6,26 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — K.2e2, um edifício por corpo
+
+- Decisão do Eng. Rodrigo (22h12): juntas de dilatação = um edifício por corpo (D-82). Os geradores já geram por
+  edifício; o aviso K2-CORPOS/K3-CORPOS passa a dizer a regra quando o edifício tem corpos ou juntas.
+- Dados do edifício: a tabela de corpos e juntas só aparece nos arquivos que já a usavam; nota na aba Modelo.
+- K.2e1 (revisor, rodada 1): a grelha aceita o pilar circular (não dava mais K3-SECAO falso), o ponto fixo e a tabela
+  de elementos usam o diâmetro; teste da inserção no canto com oráculo à mão.
+- Testes: `tests/test_corpos_por_edificio.py` e os novos de `tests/test_pilar_circular.py`.
+
+## 11/11/2026 — K.2e1, pilar circular
+
+- O K.2e foi dividido: K.2e1 pilar circular (este), K.2e2 corpos pelas juntas, K.2e3 pilar Em L, Em U e Perfil (e o
+  poligonal com lado inclinado), K.2e4 mecanismo (com o solver).
+- `solidos.circulo_pilar` e `contorno_do_pilar`: o pilar Circular vira polígono de 48 lados com a área do círculo,
+  diâmetro = b, centro pela inserção (D-81). Planta, 3D, encontros, snaps e peso próprio usam esse contorno.
+- `portico.secao_circular`: seção exata do círculo (geometria.secoes); o K2-SECAO continua para Em L, Em U e Perfil.
+- Título "Ø40"; painel: "Dimensão b (Ø no circular)" e Forma Circular saindo do poligonal.
+- Testes: `tests/test_pilar_circular.py` (área do contorno = π·d²/4, centro pela inserção, seção A/I/J à mão, título,
+  Em L recusado, painel). Captura `docs/capturas/K2e1-pilar-circular.png`.
+
 ## 11/11/2026 — J.18d, fontes GOST e Romans como padrão
 
 - `estructo_ui/tema/fontes/`: OpenGost Type A TT e Type B TT (SIL OFL 1.1) com o `OFL.txt`; `tema.qt.registrar_fontes`

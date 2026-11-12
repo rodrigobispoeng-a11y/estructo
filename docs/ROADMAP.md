@@ -281,7 +281,15 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] K.4b2 Cargas nos geradores: peso próprio e cargas lançadas nas barras do pórtico e da grelha, conversão para a grelha preservando resultante e momento, balanço contra o somatório do K.4a/K.4b
 - [x] K.4c Cargas na tela: lançamento na laje e na viga (barra de opções e biblioteca), somatórios por caso e por pavimento, marcados "não comparado com o TQS" até o K.7
 - [x] K.2d Pendências do gerador do pórtico, parte 1: canto em L oblíquo desenhado até a face (tolerância b/(2·sen α)) e diafragma por restrição mestre–escravo (Q3 (a), alternativa declarada, critério), D-61
-- [ ] K.2e Demais pendências do gerador do pórtico (declaradas como aviso no snapshot): corpos separados pelas juntas (falta o campo de corpo nos elementos, MODELO-ANALITICO 11); pilar Em L, Em U, Circular e Perfil sem polígono (faltam as dimensões dessas formas no pilar) e pilar poligonal com lado inclinado (integração numérica, G04; hoje erro K2-SECAO); mecanismo por rótulas (seção 10, com o solver)
+- [x] K.2e1 Pilar circular (pedido de 11/11/2026 22h07, "continue no K.2e"): diâmetro = b do lance; contorno em
+  planta por polígono de 48 lados com a área do círculo (D-81); seção analítica exata (A, I = π·d⁴/64, J = π·d⁴/32);
+  título "Ø40"; painel com a Forma Circular saindo do poligonal
+- [x] K.2e2 Corpos separados pelas juntas: decisão do Eng. Rodrigo (11/11/2026 22h12) "um edifício por corpo"; cada
+  edifício gera o seu pórtico e as suas grelhas; corpos e juntas dentro do edifício só avisam; a tabela sai dos Dados
+  do edifício (fica nos arquivos que já a usavam) (D-82)
+- [ ] K.2e3 Pilar Em L, Em U e Perfil sem polígono (faltam as dimensões das abas no lance) e poligonal com lado
+  inclinado (integração numérica, G04; hoje erro K2-SECAO)
+- [ ] K.2e4 Mecanismo por rótulas (seção 10, com o solver, G04)
 - [ ] K.3d Demais pendências da grelha (declaradas como aviso no snapshot): engaste parcial das vigas (G10), plastificação no pilar dentro da laje (G13) junto com as barras rígidas dentro do pilar (G14), lajes nervuradas e treliçadas (faltam os campos de nervura na laje), laje com rebaixo fora do plano, folga fixa de 2 cm entre a laje e a face da viga, testes do toco G12 em viga inclinada e no nó da mola G7, transferência grelha → pórtico (ANA-02, com as cargas do K.4)
 - [ ] K.5 Vista analítica no 3D: sólido desligado, barras, nós, vínculos, eixos locais e cargas, com o aviso "não comparado com o TQS" até o K.7
 - [ ] K.6 Checagem sem solver: nós soltos, barras sem ligação, grupos desconexos, vínculos redundantes

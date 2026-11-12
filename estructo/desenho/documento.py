@@ -95,6 +95,9 @@ class DocumentoDesenho:
     niveis: list = field(default_factory=lambda: [NivelDesenho()])   # NivelDesenho
     objetos: list = field(default_factory=list)                     # ObjetoDesenho
     id: str = field(default_factory=_novo_id)
+    # P.6a3a: o documento feito por uma aplicação (sapata...) guarda os dados dela, em JSON, e os IDs dos objetos que
+    # ela gerou: {"tipo": "sapata", "dados": {...}, "objetos": [...]}; vazio no documento desenhado à mão
+    aplicacao: dict = field(default_factory=dict)
 
     @property
     def tabela_camadas(self) -> str:
@@ -144,6 +147,11 @@ def validar(doc: DocumentoDesenho, objetos=None) -> list[str]:
             erros.append(f"nível {n.numero}: sem nome")
         if not isinstance(n.visivel, bool) or not isinstance(n.travado, bool):
             erros.append(f"nível {n.numero}: visível e travado são sim ou não")
+    if not isinstance(doc.aplicacao, dict):
+        erros.append("aplicação do documento deve ser um dicionário")
+    elif doc.aplicacao and not (isinstance(doc.aplicacao.get("tipo"), str)
+                                and isinstance(doc.aplicacao.get("objetos", []), list)):
+        erros.append("aplicação do documento: tipo (texto) e objetos (lista de IDs)")
     ids = [o.id for o in doc.objetos]
     if not all(isinstance(k, str) and k for k in ids):
         erros.append("identificador de objeto deve ser texto")
@@ -323,3 +331,37 @@ def caixa(doc: DocumentoDesenho, so_visiveis: bool = True) -> tuple[float, float
         return None
     return (min(c[0] for c in caixas), min(c[1] for c in caixas), max(c[2] for c in caixas),
             max(c[3] for c in caixas))
+
+
+# --- arquivo (P.6a3b): o documento sozinho num JSON -----------------------------------------------------------------
+EXTENSAO_DOCUMENTO = ".estructo-desenho.json"
+
+
+def gravar(doc: DocumentoDesenho, caminho) -> None:
+    """Grava de forma atômica (arquivo temporário e troca), com a validação de `para_dict`."""
+    import json
+    import os
+    import tempfile
+    from pathlib import Path
+    conteudo = para_dict(doc)
+    caminho = Path(caminho)
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=caminho.parent, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(conteudo, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, caminho)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def ler(caminho) -> DocumentoDesenho:
+    import json
+    from pathlib import Path
+    caminho = Path(caminho)
+    try:
+        dados = json.loads(caminho.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as erro:
+        raise DocumentoInvalido(f"{caminho.name}: {erro}") from erro
+    return de_dict(dados)

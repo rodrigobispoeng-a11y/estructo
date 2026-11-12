@@ -1,6 +1,6 @@
 # ADR-0007 — Editor gráfico e de armaduras (núcleo 2D com aplicações e ferro inteligente)
-Estado: Proposto em 12/11/2026. As decisões de rumo (1 a 5 abaixo) foram respondidas pelo Eng. Rodrigo em 12/11/2026
-00h30; o texto completo aguarda o aceite dele. | Gate: G03 (motor vetorial 2D, em parte) e G10A/G11 (editor de
+Estado: Aprovado pelo Eng. Rodrigo em 12/11/2026 (01h00). As decisões de rumo (1 a 5 abaixo) foram respondidas por ele
+às 00h30. | Gate: G03 (motor vetorial 2D, em parte) e G10A/G11 (editor de
 armaduras). PLANEJAMENTO 11.5.
 
 ## Problema

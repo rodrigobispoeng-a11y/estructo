@@ -313,6 +313,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   testes do toco G12 em viga inclinada e no nó da mola G7 (D-91)
 - [ ] K.3d Demais pendências da grelha (declaradas como aviso no snapshot): engaste parcial das vigas (G10), plastificação no pilar dentro da laje (G13) junto com as barras rígidas dentro do pilar (G14), lajes nervuradas e treliçadas (faltam os campos de nervura na laje), laje com rebaixo fora do plano, folga fixa de 2 cm entre a laje e a face da viga, transferência grelha → pórtico (ANA-02, com as cargas do K.4; depende das reações da grelha, logo do solver G04)
 - [x] K.5 Vista analítica no 3D: sólido desligado, barras, nós, vínculos, eixos locais e cargas, com o aviso "não comparado com o TQS" até o K.7; janela própria com a grelha de cada planta como no TQS e os controles sem resultado (pedidos de 11/11/2026 23h36 e 23h38; D-92)
+- [x] K.5c Pórtico com a volumetria transparente por padrão (cinza escuro, 85 %) e nomes dos elementos nas barras, com controle por tipo (pedidos de 12/11/2026 00h07 e 00h08)
 - [ ] K.5b Esforços na vista analítica (pedido de 11/11/2026 23h38, depois do solver G04): diagramas e escala de cores por direção (Fx, Fy, Fz, Mx, My, Mz), isocurvas, discretização, gradiente com mínimo e máximo, valores na barra, deformada
 - [x] K.6 Checagem sem solver: nós soltos, barras sem ligação, grupos desconexos, vínculos redundantes; também
   referências quebradas, barra curta, nós sobrepostos, nó rotulado em todas as barras e diafragma contraditório (D-90)

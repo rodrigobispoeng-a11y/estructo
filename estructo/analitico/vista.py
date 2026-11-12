@@ -220,6 +220,35 @@ def montar(snapshots, *, caso: str | None = None, eixos: bool = True, compriment
                          tuple(sorted(casos)), AVISO, contagem)
 
 
+@dataclass(frozen=True)
+class Rotulo:
+    p: Vetor
+    texto: str
+    tipo: str                 # "pilar" | "viga" | "laje"
+    elemento_id: str
+
+
+def rotulos(cena: CenaAnalitica, nomes: dict[str, str], tipos=("pilar", "viga", "laje"),
+            ocultos=frozenset()) -> tuple[Rotulo, ...]:
+    """K.5c (pedido de 12/11/2026 00h08): nome do elemento físico sobre as barras dele, para identificar. Um rótulo por
+    elemento e nível: o pilar ganha um por lance (barras verticais agrupadas pela cota de baixo), a viga e a laje um
+    por cota (todas as barras da laje da grelha dão um só). O rótulo vai no meio do traço cujo meio fica mais perto do
+    meio médio do grupo, para cair sobre uma barra do elemento (e não no vazio de uma viga em L)."""
+    grupos: dict[tuple, list[Traco]] = {}
+    for t in cena.tracos:
+        if t.tipo not in tipos or t.elemento_id in ocultos or t.elemento_id not in nomes:
+            continue
+        nivel = round(min(t.a[2], t.b[2]), 3) if t.tipo == "pilar" else round((t.a[2] + t.b[2]) / 2, 3)
+        grupos.setdefault((t.tipo, t.elemento_id, nivel), []).append(t)
+    saida = []
+    for (tipo, elemento, _n), tracos in sorted(grupos.items()):
+        meios = [_esc(_soma(t.a, t.b), 0.5) for t in tracos]
+        medio = _esc(tuple(sum(m[k] for m in meios) for k in range(3)), 1.0 / len(meios))
+        p = min(meios, key=lambda m: (_dot(_sub(m, medio), _sub(m, medio)), m))
+        saida.append(Rotulo(p, nomes[elemento], tipo, elemento))
+    return tuple(saida)
+
+
 def modelos_do_edificio(edificio) -> list[tuple[str, str]]:
     """Os modelos que a vista oferece, como (rótulo, chave): o pórtico espacial (chave "") e a grelha de cada planta
     com vigas ou lajes (chave = id do pavimento), em ordem de cota."""

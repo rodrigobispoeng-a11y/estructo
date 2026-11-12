@@ -6,6 +6,8 @@ das cargas e as ligações do diafragma. Controles (pedido de 11/11/2026 23h38):
 sólido e transparência, fundo escuro, rotação livre, ocultar e mostrar elementos. Esforços em cores, diagramas,
 isocurvas e discretização ficam para depois do solver (G04): sem resultado validado, nenhum número de esforço aparece.
 Aviso permanente: "não comparado com o TQS" até o K.7.
+K.5c (pedidos de 12/11/2026 00h07 e 00h08): no pórtico a volumetria aparece por padrão em cinza escuro, 85 %
+transparente; nomes dos elementos sobre as barras, ligados por tipo (pilares, vigas, lajes) e no tamanho do texto.
 """
 from __future__ import annotations
 
@@ -36,6 +38,13 @@ CAMADAS: dict[str, tuple[str, tuple[float, float, float]]] = {
 }
 LIGADAS_PADRAO = frozenset({"laje", "viga", "pilar", "rigido", "elo", "apoios", "cargas", "diafragma"})
 SOLIDOS = (("Sólido desligado", "desligado"), ("Sólido transparente", "transparente"), ("Sólido normal", "normal"))
+# K.5c (pedido de 12/11/2026 00h07): no pórtico, a volumetria aparece por padrão, cinza escuro e 85 % transparente
+COR_VOLUMETRIA = (0.25, 0.25, 0.27)
+TRANSPARENCIA_PADRAO = 85
+SOLIDO_PADRAO = {"portico": "transparente", "grelha": "desligado"}
+# K.5c (pedido de 12/11/2026 00h08): nomes dos elementos nas barras, por tipo
+NOMES = (("pilar", "Pilares"), ("viga", "Vigas"), ("laje", "Lajes"))
+NOMES_PADRAO = frozenset({"pilar", "viga"})
 
 
 @dataclass
@@ -45,6 +54,7 @@ class OpcoesVista:
     texto: int = 12                  # tamanho do texto (pt)
     caso: str | None = None
     ocultos: set = field(default_factory=set)       # elementos físicos ocultos na vista analítica
+    nomes: set = field(default_factory=lambda: set(NOMES_PADRAO))   # tipos com o nome do elemento nas barras
 
 
 def tamanho_base(cena: va.CenaAnalitica) -> float:
@@ -56,7 +66,7 @@ def tamanho_base(cena: va.CenaAnalitica) -> float:
     return max(0.05, 0.012 * d)
 
 
-def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista) -> dict[str, list]:
+def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | None = None) -> dict[str, list]:
     """Atores VTK por camada (só as ligadas). Linhas sem iluminação; vínculos como cubos (apoio) ou esferas (mola);
     setas como linha e cone. Sem Qt: serve à captura e aos testes."""
     from vtkmodules.vtkCommonCore import vtkPoints
@@ -167,9 +177,54 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista) -> dict[str, list]:
         a.GetProperty().SetLineStipplePattern(0xF0F0) if hasattr(a.GetProperty(), "SetLineStipplePattern") else None
         a.GetProperty().SetOpacity(0.6)
         saida["diafragma"] = [a]
+    if nomes and opcoes.nomes:
+        saida.update(atores_de_nomes(va.rotulos(cena, nomes, tuple(t for t, _r in NOMES if t in opcoes.nomes),
+                                                frozenset(ocultos)), opcoes.texto))
     for lista in saida.values():
         for a in lista:
             a.PickableOff()
+    return saida
+
+
+def atores_de_nomes(rotulos, tamanho: int) -> dict[str, list]:
+    """Um ator por tipo: os nomes no ponto 3D, sempre de frente e do mesmo tamanho na tela; a colocação do VTK tira
+    os que se sobrepõem (aproximando a câmera eles voltam)."""
+    from vtkmodules.vtkCommonCore import vtkPoints, vtkStringArray
+    from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+    from vtkmodules.vtkRenderingCore import vtkActor2D
+    from vtkmodules.vtkRenderingLabel import vtkLabelPlacementMapper, vtkPointSetToLabelHierarchy
+
+    saida = {}
+    for tipo, _r in NOMES:
+        do_tipo = [r for r in rotulos if r.tipo == tipo]
+        if not do_tipo:
+            continue
+        pts, cel, txt = vtkPoints(), vtkCellArray(), vtkStringArray()
+        txt.SetName("nome")
+        for r in do_tipo:
+            cel.InsertNextCell(1)
+            cel.InsertCellPoint(pts.InsertNextPoint(*r.p))
+            txt.InsertNextValue(r.texto)
+        poly = vtkPolyData()
+        poly.SetPoints(pts)
+        poly.SetVerts(cel)
+        poly.GetPointData().AddArray(txt)
+        hier = vtkPointSetToLabelHierarchy()
+        hier.SetInputData(poly)
+        hier.SetLabelArrayName("nome")
+        tp = hier.GetTextProperty()
+        tp.SetFontSize(int(tamanho))
+        tp.SetColor(*CAMADAS[tipo][1])
+        tp.BoldOn()
+        tp.ShadowOn()
+        tp.SetJustificationToCentered()
+        tp.SetVerticalJustificationToBottom()
+        mapper = vtkLabelPlacementMapper()
+        mapper.SetInputConnection(hier.GetOutputPort())
+        a = vtkActor2D()
+        a.SetMapper(mapper)
+        a.n_rotulos = len(do_tipo)          # para os testes e a contagem
+        saida[f"nomes_{tipo}"] = [a]
     return saida
 
 
@@ -184,6 +239,8 @@ class VistaAnalitica3D(Vista3D):
         self.opcoes = OpcoesVista()
         self._atores_analiticos: dict[str, list] = {}
         self._rotulo = None
+        self.nomes_elementos: dict[str, str] = {}     # elemento físico → nome (K.5c)
+        self.renderer.cor_transparente = COR_VOLUMETRIA
 
     def aplicar(self, diferenca) -> set[str]:
         afetados = super().aplicar(diferenca)
@@ -209,7 +266,7 @@ class VistaAnalitica3D(Vista3D):
             ren.RemoveActor(self._rotulo)
             self._rotulo = None
         if self.cena_analitica is not None:
-            self._atores_analiticos = atores(self.cena_analitica, self.opcoes)
+            self._atores_analiticos = atores(self.cena_analitica, self.opcoes, self.nomes_elementos)
             for lista in self._atores_analiticos.values():
                 for a in lista:
                     ren.AddActor(a)
@@ -312,6 +369,17 @@ class JanelaModeloAnalitico(QWidget):
             self.camadas[chave] = c
         col.addWidget(caixa_cam)
 
+        caixa_nomes = QGroupBox("Nomes nas barras")
+        nl = QHBoxLayout(caixa_nomes)
+        self.nomes: dict[str, QCheckBox] = {}
+        for chave, rotulo in NOMES:
+            c = QCheckBox(rotulo)
+            c.setChecked(chave in NOMES_PADRAO)
+            c.toggled.connect(self._nomes_mudaram)
+            nl.addWidget(c)
+            self.nomes[chave] = c
+        col.addWidget(caixa_nomes)
+
         caixa_ctl = QGroupBox("Visualização")
         form = QFormLayout(caixa_ctl)
         self.caso = QComboBox()
@@ -327,7 +395,7 @@ class JanelaModeloAnalitico(QWidget):
             self.solido.addItem(rotulo, chave)
         self.solido.currentIndexChanged.connect(self._solido_mudou)
         form.addRow("Sólido", self.solido)
-        self.transparencia = self._deslizante(5, 95, 85, self._solido_mudou)
+        self.transparencia = self._deslizante(5, 95, TRANSPARENCIA_PADRAO, self._solido_mudou)
         form.addRow("Transparência", self.transparencia)
         self.fundo_escuro = QCheckBox("Fundo escuro")
         self.fundo_escuro.setChecked(fundo_escuro)
@@ -375,6 +443,7 @@ class JanelaModeloAnalitico(QWidget):
         self.layout().setContentsMargins(0, 0, 0, 0)
 
         self.vista.carregar(edificio, pavimento_id, modo="edificio")
+        self.vista.nomes_elementos = self._nomes()
         self.vista.cena.definir_solido("desligado")
         if pavimento_id:
             i = self.modelo.findData(pavimento_id)
@@ -414,8 +483,14 @@ class JanelaModeloAnalitico(QWidget):
             item = QListWidgetItem(f"[{d.gravidade}] {d.codigo} {nomes.get(d.elemento_id, '')}: {d.mensagem}")
             item.setToolTip(d.mensagem)
             self.diagnosticos.addItem(item)
+        self.vista.nomes_elementos = self._nomes()
         pav = chave or None
         self.vista.cena.definir_modo("isolado" if pav else "edificio", pav)
+        # K.5c: sólido padrão de cada modelo (pórtico com a volumetria transparente, grelha sem); a transparência fica
+        self.solido.blockSignals(True)
+        self.solido.setCurrentIndex(self.solido.findData(SOLIDO_PADRAO["grelha" if pav else "portico"]))
+        self.solido.blockSignals(False)
+        self.vista.cena.definir_solido(self.solido.currentData(), 1.0 - self.transparencia.value() / 100.0)
         self._remontar(enquadrar=True)
 
     def atualizar_modelo(self) -> None:
@@ -444,6 +519,10 @@ class JanelaModeloAnalitico(QWidget):
     # --- controles -------------------------------------------------------------------------------------------------
     def _camadas_mudaram(self) -> None:
         self.vista.opcoes.camadas = {k for k, c in self.camadas.items() if c.isChecked()}
+        self.vista.redesenhar_analitico()
+
+    def _nomes_mudaram(self) -> None:
+        self.vista.opcoes.nomes = {k for k, c in self.nomes.items() if c.isChecked()}
         self.vista.redesenhar_analitico()
 
     def _caso_mudou(self) -> None:

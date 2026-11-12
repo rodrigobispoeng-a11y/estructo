@@ -347,8 +347,9 @@ dimensionamento e dos quantitativos estruturais.
 - [x] N.4a Domínio dos objetos paramétricos: definição com parâmetros e partes (caixa, cilindro, cone, revolução, seção
   retangular com chanfro, I, T e L extrudada na vertical), expressões seguras, replicação em até duas direções, inserção
   pelo comando `inserir_parametrico` (um desfazer, sólidos ligados por `grupo`), JSON; D-104
-- [ ] N.4b Biblioteca de objetos paramétricos do projeto (no arquivo) e do escritório (pasta configurável), com
-  importar e exportar JSON e alguns objetos de exemplo
+- [x] N.4b Biblioteca de objetos paramétricos do projeto (no arquivo) e do escritório (pasta configurável), com
+  importar e exportar JSON e alguns objetos de exemplo (12/11/2026: arquivo da biblioteca, edição, importação e quatro
+  exemplos; a biblioteca guardada dentro do projeto aguarda a D-105)
 - [ ] N.4c Tela dos paramétricos: editor da definição, escolha na biblioteca e inserção por ponto na planta e no 3D com
   prévia; mover, girar e apagar o grupo junto (depois do P.1, que mexe na planta)
 - [ ] N.5 Operações booleanas (união, diferença, interseção), depois do ADR do kernel geométrico (G03)

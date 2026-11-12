@@ -1,7 +1,7 @@
 """Objetos paramétricos de volumetria (N.4a, PLANEJAMENTO 15.4).
 
 Um objeto paramétrico é uma definição (`DefinicaoParametrica`) com parâmetros nomeados e partes. Cada parte é um sólido
-de volumetria (caixa, cilindro, cone, revolução ou seção extrudada na vertical) cujas medidas, posição e ângulo são
+de volumetria (caixa, cilindro, cone, revolução, seção extrudada na vertical ou varredura ao longo de caminho, N.4d) cujas medidas, posição e ângulo são
 expressões dos parâmetros, com replicação linear em até duas direções. Inserir a definição num ponto cria os sólidos
 (`ObjetoVolumetria`) de uma vez, num só desfazer, ligados pelo mesmo `grupo` (comando `inserir_parametrico`, nome
 estável e parâmetros JSON, PLANEJAMENTO 10.1). Hipóteses em D-104.
@@ -21,13 +21,13 @@ from typing import Any
 from estructo.geometria import poligonos as pg
 from estructo.modelo.volumetria import ObjetoVolumetria, problemas_volumetria
 
-FORMAS = ("Caixa", "Cilindro", "Cone", "Revolução", "Seção")
+FORMAS = ("Caixa", "Cilindro", "Cone", "Revolução", "Seção", "Varredura")
 SECOES = ("Retangular", "I", "T", "L")
 DIMENSOES_DA_SECAO = {"Retangular": ("b", "h"), "I": ("b", "h", "tf", "tw"), "T": ("b", "h", "tf", "tw"),
                       "L": ("b", "h", "t")}
 DIMENSOES_DA_FORMA = {"Caixa": ("largura", "profundidade", "altura"), "Cilindro": ("raio", "altura"),
                       "Cone": ("raio", "raio_topo", "altura"), "Revolução": ("angulo_revolucao_graus",),
-                      "Seção": ("altura",)}
+                      "Seção": ("altura",), "Varredura": ()}
 MAXIMO_DE_PARTES = 500           # sólidos por inserção (replicação sem limite travaria a tela)
 MAXIMO_ABSOLUTO = 1e6            # |valor| de qualquer expressão (m ou graus)
 MAXIMO_CARACTERES = 300          # expressão mais longa que isso é recusada (árvore funda, memória)
@@ -158,12 +158,16 @@ class Parametro:
 class ParteParametrica:
     """Uma parte: `forma` (FORMAS), as dimensões como expressões (chaves de `DIMENSOES_DA_FORMA`, mais as da seção e
     `chanfro` quando forma = "Seção"; `perfil` da revolução como lista de pares de expressões r; z), a posição local
-    (dx, dy, dz) do ponto de inserção da parte, o ângulo em graus e a replicação (n, passo x, passo y, passo z)."""
+    (dx, dy, dz) do ponto de inserção da parte, o ângulo em graus e a replicação (n, passo x, passo y, passo z).
+    Varredura (N.4d, D-107): `caminho` em pares de expressões x; y (local) e a seção pela `secao` com as medidas dela
+    (u na largura, centrada no caminho; v na altura, a partir de 0) ou, se o `perfil` vier preenchido, pelos pares
+    u; v do perfil, como escritos."""
     nome: str
     forma: str = "Caixa"
     secao: str = "Retangular"
     dimensoes: dict[str, str] = field(default_factory=dict)
     perfil: list[tuple[str, str]] = field(default_factory=list)
+    caminho: list[tuple[str, str]] = field(default_factory=list)       # N.4d: só na varredura
     posicao: tuple[str, str, str] = ("0", "0", "0")
     angulo_graus: str = "0"
     replicar: tuple[str, str, str, str] = ("1", "0", "0", "0")
@@ -211,7 +215,9 @@ def _campos_da_parte(parte: ParteParametrica, valores: dict[str, float]) -> dict
         raise ValueError(f"forma desconhecida: {parte.forma}")
     dims = {k: avaliar(v, valores) for k, v in parte.dimensoes.items()}
     faltam = [k for k in DIMENSOES_DA_FORMA[parte.forma] if k not in dims and k != "angulo_revolucao_graus"]
-    if parte.forma == "Seção":
+    if parte.caminho and parte.forma != "Varredura":
+        raise ValueError("o caminho só vale na varredura")
+    if parte.forma == "Seção" or (parte.forma == "Varredura" and not parte.perfil):
         faltam += [k for k in DIMENSOES_DA_SECAO.get(parte.secao, ()) if k not in dims]
     if faltam:
         raise ValueError(f"faltam as medidas {', '.join(faltam)}")
@@ -226,6 +232,15 @@ def _campos_da_parte(parte: ParteParametrica, valores: dict[str, float]) -> dict
         perfil = [(avaliar(r, valores), avaliar(z, valores)) for r, z in parte.perfil]
         return {"tipo": "Revolução", "perfil": perfil,
                 "angulo_revolucao": math.radians(dims.get("angulo_revolucao_graus", 360.0))}
+    if parte.forma == "Varredura":
+        caminho = [(avaliar(x, valores), avaliar(y, valores)) for x, y in parte.caminho]
+        if parte.perfil:
+            secao = [(avaliar(u, valores), avaliar(v, valores)) for u, v in parte.perfil]
+        else:                                   # a seção padrão (centro da caixa na origem) sobe até a base em v = 0
+            pts = contorno_da_secao(parte.secao, dims)
+            v0 = min(v for _, v in pts)
+            secao = [(u, v - v0) for u, v in pts]
+        return {"tipo": "Varredura", "caminho": caminho, "secao": secao}
     return {"tipo": "Extrusão", "contorno": contorno_da_secao(parte.secao, dims), "altura": dims["altura"]}
 
 
@@ -276,6 +291,7 @@ def para_json(definicao: DefinicaoParametrica) -> dict[str, Any]:
         for chave in ("posicao", "replicar", "replicar2"):
             parte[chave] = list(parte[chave])
         parte["perfil"] = [list(par) for par in parte["perfil"]]
+        parte["caminho"] = [list(par) for par in parte["caminho"]]
     return dados
 
 
@@ -288,8 +304,13 @@ def de_json(dados: dict[str, Any]) -> DefinicaoParametrica:
             for chave in ("posicao", "replicar", "replicar2"):
                 if chave in bruto:
                     bruto[chave] = tuple(str(v) for v in bruto[chave])
-            if "perfil" in bruto:
-                bruto["perfil"] = [tuple(str(v) for v in par) for par in bruto["perfil"]]
+            for chave in ("perfil", "caminho"):
+                if chave in bruto:
+                    pares = bruto[chave]
+                    if not (isinstance(pares, list) and all(isinstance(q, (list, tuple)) and len(q) == 2
+                                                            for q in pares)):
+                        raise ValueError(f"{chave}: cada ponto precisa de dois valores (x; y)")
+                    bruto[chave] = [tuple(str(v) for v in par) for par in pares]
             if "dimensoes" in bruto:
                 bruto["dimensoes"] = {str(k): str(v) for k, v in bruto["dimensoes"].items()}
             partes.append(ParteParametrica(**bruto))

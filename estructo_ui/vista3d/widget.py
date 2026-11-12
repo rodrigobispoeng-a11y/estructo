@@ -1057,17 +1057,18 @@ class Vista3D(QWidget):
     def registrar_ponto_volumetria(self, ponto) -> bool:
         """Um ponto do sólido em criação; com os pontos que o tipo pede (a extrusão termina no Enter), pede o sólido
         (`volumetriaPedida`) e encerra. Devolve se pediu."""
-        from estructo.modelo.volumetria import CLIQUES
+        from estructo.modelo.volumetria import ATE_O_ENTER, CLIQUES
         if self.modo_volumetria is None:
             return False
         self._pontos_volumetria.append(tuple(float(c) for c in ponto))
-        if self.modo_volumetria != "Extrusão" and len(self._pontos_volumetria) >= CLIQUES[self.modo_volumetria]:
+        if self.modo_volumetria not in ATE_O_ENTER and len(self._pontos_volumetria) >= CLIQUES[self.modo_volumetria]:
             return self._pedir_volumetria()
         return False
 
     def concluir_volumetria(self) -> bool:
-        """Enter: conclui a extrusão com os vértices já clicados."""
-        if self.modo_volumetria != "Extrusão" or len(self._pontos_volumetria) < 3:
+        """Enter: conclui a extrusão (contorno) ou a varredura (caminho, N.4c1) com os pontos já clicados."""
+        from estructo.modelo.volumetria import ATE_O_ENTER, CLIQUES
+        if self.modo_volumetria not in ATE_O_ENTER or len(self._pontos_volumetria) < CLIQUES[self.modo_volumetria]:
             return False
         return self._pedir_volumetria()
 

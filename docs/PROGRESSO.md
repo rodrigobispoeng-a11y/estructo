@@ -90,6 +90,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   o Rodar usa a direção absoluta (de +x), sem a opção de referência do AutoCAD.
 - P.2 dividido em P.2a–P.2d no ROADMAP. Próximo: P.2b (janela do editor de detalhe).
 
+## 12/11/2026 — N.4c1, varredura por cliques na planta e no 3D
+
+- `estructo/modelo/volumetria.py`: `campos_dos_pontos` da varredura (caminho e seção padrão), `ATE_O_ENTER`.
+- Planta (`vol_varredura`, Enter conclui, prévia), 3D (Enter conclui), botão Caminho e ícone `vol_varredura`.
+- Testes: `tests/test_volumetria_n4c1.py` (0,28 m³ e 0,04·(2 + √13) m³ à mão). Captura `docs/capturas/N4c1-varredura.png`.
+- N.4c dividido: N.4c2 (inserir paramétrico) e N.4c3 (editor e grupo) a seguir. Hipóteses em D-108.
+
+## 12/11/2026 — N.4d, varredura nos objetos paramétricos
+
+- `estructo/modelo/parametricos.py`: forma "Varredura" com `caminho` em expressões e seção padrão ou livre (perfil u; v);
+  JSON com o campo novo (arquivos de antes abrem igual).
+- Testes: `tests/test_parametricos_varredura.py` (volumes à mão no docstring: 0,02; 0,0348; 0,171).
+- Pedido: coordenação da frente Volumetria (ordem do Eng. Rodrigo de 12/11/2026 05h29), dentro do PLANEJAMENTO 15.4.
+- Hipóteses em D-107 (a seção L fica centrada pela caixa envolvente, não pelo centroide). A tela (editor da definição e inserção) continua no N.4c, depois do P.1e3.
+
 ## 12/11/2026 — P.1e3 Desempenho do editor 2D com 16 mil traços
 - Condição de revisão do ADR-0007: até 100 ms por edição com 16 mil traços. Medida inicial: ~400 ms (cada edição
   refazia a cena, validava o documento inteiro e refazia as referências de snap de todos os objetos).
@@ -114,6 +129,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Testes: `test_indice_espacial.py` (força bruta), validação parcial e caixa por objeto, itens não tocados ficam os
   mesmos depois de mover, desfazer e selecionar, snap vê o objeto movido, Interseção igual à força bruta.
 - Próximo: P.2 (editor de detalhes típicos).
+
 ## 12/11/2026 — N.2c, extrusão ao longo de caminho (varredura)
 
 - `estructo/modelo/volumetria.py`: tipo "Varredura" com `caminho` (polilinha local) e `secao` (u, v), validação

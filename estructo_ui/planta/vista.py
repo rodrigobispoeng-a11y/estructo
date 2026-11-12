@@ -49,7 +49,7 @@ COMANDOS_DESENHO = ("linha", "polilinha", "retangulo", "poligono", "circulo", "a
 # Enter ou botão direito concluem e voltam ao Selecionar (pedidos de 11/11/2026: o Selecionar é a base); o pilar,
 # lançado a cada clique, termina assim
 COMANDOS_QUE_CONCLUEM = ("viga", "bordo", "abertura", "linha", "polilinha", "pilar", "cota_continua", "hachura",
-                         "vol_extrusao")
+                         "vol_extrusao", "vol_varredura")
 # J.3h: comandos que gravam desenho (texto e símbolos) na planta → (tipo do DesenhoPlanta, estilo, cliques)
 COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "planta", 1),
                      "nivel_vista": ("Nível", "vista", 1), "inclinacao": ("Inclinação", "planta", 2),
@@ -75,7 +75,8 @@ COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "plant
                      # N.2: sólidos de volumetria (o estilo é o tipo do sólido); a extrusão pede vértices até o Enter
                      "vol_caixa": ("Volumetria", "Caixa", 2), "vol_cilindro": ("Volumetria", "Cilindro", 2),
                      "vol_cone": ("Volumetria", "Cone", 2), "vol_extrusao": ("Volumetria", "Extrusão", 10 ** 6),
-                     "vol_revolucao": ("Volumetria", "Revolução", 1)}
+                     "vol_revolucao": ("Volumetria", "Revolução", 1),
+                     "vol_varredura": ("Volumetria", "Varredura", 10 ** 6)}    # N.4c1: o caminho até o Enter
 COMANDOS_VOLUMETRIA = tuple(k for k, v in COMANDOS_ANOTACAO.items() if v[0] == "Volumetria")
 COMANDOS_COTA = tuple(k for k in COMANDOS_ANOTACAO if k.startswith("cota_"))
 COMANDOS_COM_PARTE = ("viga_viga", "ajustar_face", "dividir_viga")   # J.15l3: o brilho mostra a parte escolhida
@@ -3998,6 +3999,8 @@ class VistaPlanta(VistaDesenho2D):
             return self.concluir_hachura()
         if self.comando == "vol_extrusao":
             return self.concluir_extrusao()
+        if self.comando == "vol_varredura":
+            return self.concluir_varredura()
         if self.comando == "abertura" and 0 < len(self.pontos_viga) < 3:
             return False
         self.concluir_viga()
@@ -4018,6 +4021,18 @@ class VistaPlanta(VistaDesenho2D):
             return False
         self.cliques_forma, self.base = [], None
         self.desenhoPedido.emit("Volumetria", "Extrusão", pontos)
+        return True
+
+    def concluir_varredura(self) -> bool:
+        """N.4c1, Enter na varredura de volumetria: os pontos clicados são o caminho (dois ou mais), com a seção
+        padrão (muda no painel)."""
+        from estructo.modelo.volumetria import campos_dos_pontos
+        pontos = [tuple(q) for q in self.cliques_forma]
+        if campos_dos_pontos("Varredura", pontos) is None:
+            self.cursorMudou.emit("Varredura: clique dois pontos ou mais do caminho, sem voltar nem cruzar, e Enter")
+            return False
+        self.cliques_forma, self.base = [], None
+        self.desenhoPedido.emit("Volumetria", "Varredura", pontos)
         return True
 
     def concluir_hachura(self) -> bool:

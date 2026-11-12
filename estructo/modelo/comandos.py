@@ -1316,6 +1316,57 @@ FATOR_ESCALA_MINIMO = 1e-3
 _COTAS_ESCALA = ("Cota linear", "Cota alinhada", "Cota angular", "Cota de arco", "Cota de raio", "Cota de diâmetro")
 
 
+CAMPOS_GEOMETRIA = ("x", "y", "angulo", "pontos", "contorno", "furos", "ponto_titulo")
+
+
+def _transformar_excecoes(antes, depois, centro, angulo: float, dx: float, dy: float) -> None:
+    """As exceções por ocorrência que guardam geometria (ex.: os pontos da viga numa repetição) andam junto."""
+    if not getattr(antes, "excecoes", None):
+        return
+    novas = {}
+    for k, campos in antes.excecoes.items():
+        geo = {n: v for n, v in campos.items() if n in CAMPOS_GEOMETRIA}
+        if not geo:
+            novas[k] = copy.deepcopy(campos)
+            continue
+        tmp = copy.deepcopy(antes)
+        for n, v in geo.items():
+            setattr(tmp, n, copy.deepcopy(v))
+        if angulo:
+            _girar_objeto(tmp, centro, angulo)
+        _transladar(tmp, dx, dy)
+        novas[k] = {**copy.deepcopy(campos), **{n: copy.deepcopy(getattr(tmp, n)) for n in geo}}
+    depois.excecoes = novas
+
+
+def transformar_edificio(edificio, dx: float, dy: float, angulo: float = 0.0, centro=(0.0, 0.0)) -> Diferenca:
+    """J.19d (complemento da Transformação global, pedido de 11/11/2026 20h52): o modelo inteiro (pilares, eixos e todos
+    os elementos e anotações de todas as plantas) gira de `angulo` (rad, anti-horário) em volta do centro e depois anda
+    (dx; dy): p' = c + R(φ)(p − c) + d. Uma ação só no desfazer. Os cortes desenhados não são elementos do modelo: a
+    tela os leva junto."""
+    for v in (dx, dy, angulo, *centro):
+        if not math.isfinite(float(v)):
+            raise ComandoRecusado("valor inválido")
+    if abs(dx) < pg.TOL and abs(dy) < pg.TOL and abs(angulo) < 1e-12:
+        raise ComandoRecusado("deslocamento e rotação nulos: nada a transformar")
+    ids = [p.id for p in edificio.pilares] + [x.id for x in edificio.eixos]
+    ids += [o.id for pav in edificio.pavimentos for t, lista in LISTAS.items() if t not in DO_EDIFICIO
+            for o in getattr(pav, lista)]
+    if not ids:
+        raise ComandoRecusado("o edifício não tem elementos")
+    if abs(angulo) >= 1e-12:
+        entradas = list(girar(edificio, ids, centro, angulo).alterados)
+    else:
+        entradas = []
+        for ident in ids:
+            tipo, pav_id, _, obj = localizar(edificio, ident)
+            entradas.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=copy.deepcopy(obj)))
+    for e in entradas:
+        _transladar(e.depois, dx, dy)
+        _transformar_excecoes(e.antes, e.depois, centro, angulo, dx, dy)
+    return Diferenca(f"Transformar o edifício ({len(entradas)} elemento(s))", edificio.id, alterados=tuple(entradas))
+
+
 def _escalar_desenho(edificio, pav_id: str, obj: el.DesenhoPlanta, centro, fator: float) -> None:
     """p' = c + f·(p − c) (homotetia de centro c e razão f). Texto, nota, título, tag e símbolos: a altura do texto, a
     largura e a margem (mm de papel) multiplicam por f, como o Scale dos CADs. Cota: a geometria escala e o valor medido

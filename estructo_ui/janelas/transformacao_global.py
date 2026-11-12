@@ -14,6 +14,7 @@ from estructo_ui.entrada import BarraAplicarCancelar, CampoNumerico
 from estructo_ui.tema import CORES
 
 PEDIR_PONTO = 2           # resultado do diálogo: o usuário quer clicar o ponto conhecido na planta
+MOVER_MODELO = 3          # J.19d: o usuário quer mover/girar o modelo inteiro
 
 
 class JanelaTransformacaoGlobal(QDialog):
@@ -55,9 +56,14 @@ class JanelaTransformacaoGlobal(QDialog):
         self.botao_zerar = QPushButton("Zerar")
         self.botao_zerar.setToolTip("Origem compartilhada igual à do modelo")
         self.botao_zerar.clicked.connect(self.zerar)
+        self.botao_mover = QPushButton("Mover/girar o modelo…")
+        self.botao_mover.setToolTip("Leva o modelo inteiro (todas as plantas) para outro lugar, por deslocamento e "
+                                    "rotação; a origem compartilhada não muda")
+        self.botao_mover.clicked.connect(lambda: self.done(MOVER_MODELO))
         if self.ponto is None:
             linha.addWidget(self.botao_ponto)
             linha.addWidget(self.botao_zerar)
+            linha.addWidget(self.botao_mover)
         linha.addStretch(1)
         coluna.addLayout(linha)
         nota = QLabel("O nível (Z) não entra aqui: é o nível absoluto de cada pavimento, no editor do edifício.")
@@ -88,3 +94,50 @@ class JanelaTransformacaoGlobal(QDialog):
         if self.ponto is None:
             return Referencial(x, y, r)
         return por_ponto(self.ponto, (x, y), r)
+
+
+class JanelaMoverModelo(QDialog):
+    """J.19d: deslocamento e rotação do modelo inteiro (gira em volta do centro e depois anda)."""
+
+    def __init__(self, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("janelaMoverModelo")
+        self.setWindowTitle("Mover/girar o modelo")
+        coluna = QVBoxLayout(self)
+        rotulo = QLabel("Todo o modelo (pilares, eixos, elementos, anotações e cortes de todas as plantas) gira em volta "
+                        "do centro e depois anda o deslocamento. Uma ação só no desfazer.")
+        rotulo.setWordWrap(True)
+        coluna.addWidget(rotulo)
+        form = QFormLayout()
+        self.dx = CampoNumerico("coordenada", 0.0, casas=1)
+        self.dy = CampoNumerico("coordenada", 0.0, casas=1)
+        self.angulo = CampoNumerico("angulo", 0.0, minimo=-6.2832, maximo=6.2832, casas=3)
+        self.cx = CampoNumerico("coordenada", 0.0, casas=1)
+        self.cy = CampoNumerico("coordenada", 0.0, casas=1)
+        form.addRow("Deslocamento X", self.dx)
+        form.addRow("Deslocamento Y", self.dy)
+        form.addRow("Rotação (anti-horário)", self.angulo)
+        form.addRow("Centro da rotação X", self.cx)
+        form.addRow("Centro da rotação Y", self.cy)
+        coluna.addLayout(form)
+        self.barra = BarraAplicarCancelar()
+        self.barra.botao_aplicar.setText("Aplicar")
+        self.barra.aplicar.connect(self.accept)
+        self.barra.cancelar.connect(self.reject)
+        coluna.addWidget(self.barra)
+        for campo in (self.dx, self.dy, self.angulo, self.cx, self.cy):
+            campo.validadeAlterada.connect(lambda *_: self._atualizar())
+            campo.valorAlterado.connect(lambda *_: self._atualizar())
+        self._atualizar()
+
+    def valores(self) -> tuple[float, float, float, tuple[float, float]] | None:
+        v = [c.valor() for c in (self.dx, self.dy, self.angulo, self.cx, self.cy)]
+        if not all(isinstance(x, float) for x in v):
+            return None
+        return v[0], v[1], v[2], (v[3], v[4])
+
+    def _atualizar(self) -> None:
+        v = self.valores()
+        ok = v is not None and (abs(v[0]) > 1e-9 or abs(v[1]) > 1e-9 or abs(v[2]) > 1e-12)
+        self.barra.botao_aplicar.setEnabled(ok)
+        self.barra.motivo.setText("" if ok else "Digite o deslocamento ou a rotação")

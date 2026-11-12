@@ -1150,11 +1150,18 @@ class JanelaPrincipal(QMainWindow):
     def transformacao_global(self) -> bool:
         """J.19c (pedido de 11/11/2026 20h52): origem compartilhada do projeto, para o IFC e o DXF caírem na origem
         da arquitetura. "Ponto conhecido…" pede o clique na planta e depois as coordenadas dele."""
-        from estructo_ui.janelas.transformacao_global import PEDIR_PONTO, JanelaTransformacaoGlobal
+        from estructo_ui.janelas.transformacao_global import (
+            MOVER_MODELO, PEDIR_PONTO, JanelaMoverModelo, JanelaTransformacaoGlobal)
         if self.projeto is None:
             return False
         janela = JanelaTransformacaoGlobal(self.referencial(), None, self)
         resultado = self.abrir_janela_transformacao(janela)
+        if resultado == MOVER_MODELO:
+            mover = JanelaMoverModelo(self)
+            if self.abrir_janela_transformacao(mover) == 1 and mover.valores() is not None:
+                dx, dy, angulo, centro = mover.valores()
+                return self.mover_modelo(dx, dy, angulo, centro)
+            return False
         if resultado == PEDIR_PONTO:
             planta = self._planta_de_trabalho()
             if planta is None:
@@ -1172,6 +1179,38 @@ class JanelaPrincipal(QMainWindow):
         if self.abrir_janela_transformacao(janela) == 1:
             return self.definir_origem_compartilhada(janela.referencial())
         return False
+
+    def mover_modelo(self, dx: float, dy: float, angulo: float = 0.0, centro=(0.0, 0.0)) -> bool:
+        """J.19d: o edifício de trabalho inteiro gira e anda (comando de domínio `transformar_edificio`); os cortes
+        desenhados vão junto, na mesma ação do Ctrl+Z."""
+        import copy
+        import math
+        from estructo.modelo import comandos as cm
+        edificio = self._edificio_de_trabalho()
+        if edificio is None:
+            return False
+        try:
+            dif = cm.transformar_edificio(edificio, dx, dy, angulo, centro)
+            cm.Historico(copy.deepcopy(self.projeto)).executar(copy.deepcopy(dif))   # recusa antes de abrir a macro
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        c, s_ = math.cos(angulo), math.sin(angulo)
+
+        def ponto(p):
+            u = (p[0] - centro[0], p[1] - centro[1])
+            return (centro[0] + c * u[0] - s_ * u[1] + dx, centro[1] + s_ * u[0] + c * u[1] + dy)
+        donos = [d for d in (edificio, *edificio.pavimentos) if getattr(d, "cortes", None)]
+        self.pilha_desfazer.beginMacro(dif.descricao)
+        ok = self._executar_dominio(dif)
+        for dono in donos if ok else ():
+            novos = [copy.deepcopy(k) for k in dono.cortes]
+            for k in novos:
+                k.a, k.b = ponto(k.a), ponto(k.b)
+            self.pilha_desfazer.push(AlterarValor(f"Cortes em {dono.nome}", f"cortes:{dono.id}",
+                                                  lambda d=dono: list(d.cortes), self._escrever_cortes(dono), novos))
+        self.pilha_desfazer.endMacro()
+        return ok
 
     def definir_origem_compartilhada(self, ref) -> bool:
         """Grava X, Y e rotação no projeto (Ctrl+Z das configurações, como os Dados do projeto)."""

@@ -348,7 +348,8 @@ class JanelaEditorDetalhe(QDialog):
             return False
         campos = {k: novos[k] for k in ("bitola", "aco", "quantidade", "pino")}
         campos["marca"] = novos["marca"] or f.marca
-        if f.faixa is not None:
+        # D-153: a faixa com quantidade fixa (4º elemento) só volta à conta teto(L/s) + 1 se o espaçamento mudar
+        if f.faixa is not None and abs(novos["espacamento"] - f.faixa[2]) > 1e-9:
             campos["faixa"] = [f.faixa[0], f.faixa[1], novos["espacamento"]]
         return self.vista.comando_documento(cd.editar_ferro, sel[0].id, **campos)
 

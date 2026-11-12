@@ -12,6 +12,22 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-153 — Como a aplicação de sapata põe a posição no documento (hipótese adotada, 12/11/2026, P.6a2a)
+
+- Data: 12/11/2026. Item: P.6a2a. Código: `estructo/aplicacoes/sapata_desenho.py`, `distribuicao.Faixa.quantidade_fixa`.
+- Pergunta: no SapataCalc a posição aparece duas vezes (a barra representativa na planta com a linha de distribuição
+  e o croqui em U com as medidas). No editor do Estructo, qual dessas é o ferro que conta na tabela?
+- Hipótese adotada: um `Ferro` por posição. O eixo é o croqui em U, pelas medidas externas (a convenção "externas"
+  da D-139 dá no U a mesma soma de trechos do SapataCalc), e a faixa é a linha de distribuição da planta, com a
+  quantidade e o espaçamento escrito do dimensionamento (`[início, fim, s, n]`). A barra na planta, a linha até a
+  faixa, o ponto e as medidas dos trechos são desenho refeito pela aplicação e não contam na tabela. A faixa com
+  quantidade fixa vale para qualquer ferro: editar o espaçamento no editor volta à conta teto(L/s) + 1; editar só
+  marca, bitola ou aço mantém n. Arrastar a ponta da faixa pelo grip mantém n e o espaçamento escrito (o comprimento
+  é desenho; quem refaz a sapata é a aplicação, P.6a3).
+- Lado conservador: a quantidade da tabela é sempre a do dimensionamento, nunca uma recontagem pelo desenho.
+- Formato dos textos (ponto decimal e ø nos ferros, cabeçalho de 1 linha) pelo padrão do Estructo até a D-149.
+- Estado: aberta (aguarda o aceite junto com a D-149).
+
 ## D-152 — Vibrador e prioridade de camadas no nó viga–pilar (hipótese adotada, 12/11/2026, P.4c)
 
 - Data: 12/11/2026. Item: P.4c. Código: `estructo/colisao/ocorrencias.py` (`VIBRADOR`, `concretagem`,
@@ -193,6 +209,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - Data: 12/11/2026. Item: U.4, U.7 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: 15.3.1: 1,10 fcd no diagrama da 2ª ordem e esforços divididos por γf3 = 1,1 na análise, multiplicados no fim; ELU da seção com 0,85 fcd. Conferir com o TQS (critério "Ponderador aprox. de projeto").
+- Leitura adotada no código (U.2, hipótese conservadora): pico da parábola de 2ª ordem = 1,10·0,85·ηc·fcd
+  (0,935 fcd até C40), não 1,10 fcd literal; dá rigidez menor e 2ª ordem maior. Decidir junto com a D-223.
 - Estado: Aberta.
 
 ## D-222 — Flexão oblíqua no lance esbelto (aberta, 12/11/2026, U.6d)
@@ -256,6 +274,26 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Proposta (hipótese conservadora até a resposta): até chegarem, o Q.9 não começa; o padrão provisório é o do SapataCalc (`armacao.py`) e a prancha de exemplo do TQS. Sugestão de pasta: `Estructo_v0.1\REF-BLOCOS` (fora do repositório, como os DXFs do TQS).
 - Estado: **RESPONDIDA em 12/11/2026 (08h40)**: quatro pranchas de blocos do escritório recebidas, guardadas em
   `privado/REF-BLOCOS/` (fora do repositório, obra de cliente); padrão resumido em `docs/blocos/PADRAO-DESENHO-BLOCOS.md`.
+
+## D-215 — Combinações do bloco: desaprumo, caso misto do TQS e sinal de Mz (aberta, 12/11/2026, Q.4)
+
+- Data: 12/11/2026. Itens: Q.4a e Q.4b.
+- Perguntas:
+  1. Com que γ e ψ o desaprumo entra nas combinações do bloco?
+  2. Como combinar o "Caso 1" do TQS, que já soma permanentes e acidentais?
+  3. Qual é o sinal do Mz exportado pelo TQS?
+- Hipóteses adotadas:
+  1. O desaprumo tem γ e ψ do vento. As três alternativas do 11.3.3.4.1 da NBR 6118:2023 são geradas: só vento, só
+     desaprumo e os dois somados como uma ação variável, pareados pela direção (todos os pares se a direção não vier).
+     Pela nota do item, o desaprumo fica fora das combinações de serviço. O critério de 30% do item não é aplicado
+     para descartar alternativas; gerar as três é o lado conservador. Fica para a resposta: o desaprumo não principal
+     entra com ψ0 = 0,6, como o vento; se for tratado como ação permanente indireta (11.3.3), o lado seguro seria ψ = 1.
+     Também falta conferir, com um arquivo real, se o TQS mede o ângulo do vento e o do desaprumo do mesmo jeito.
+  2. O Caso 1 recebe γg = 1,4 sem ψ, o que é conservador para compressão. A combinação favorável (permanentes com
+     γ = 1,0) não é gerada quando há caso misto, nem para o peso próprio, e um aviso pede G e Q separados para verificar a tração nas estacas.
+  3. O Mz entra com o mesmo sinal (regra da mão direita), como entrada da `Convencao`, até ser conferido com um
+     arquivo do TQS.
+- Estado: aberta.
 
 ## D-214 — Hipóteses de barra da treliça B3 (aberta, 12/11/2026, Q.5c)
 
@@ -2158,6 +2196,28 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Recomendação: elemento próprio que usa o motor de laje no cálculo; a tela, o 3D, o somatório (peso próprio do lance
   inclinado mais degraus) e o detalhamento (G10A) ficam específicos, e a importação do LANCE do TQS é direta.
 - Estado: respondida em 12/11/2026 pelo Eng. Rodrigo: elemento próprio (lance), com o motor de laje no cálculo.
+
+## D-116 — Escada: degraus acabados, camadas e tipo estrutural (12/11/2026, K.9b4 e K.9b5)
+
+- Data: 12/11/2026. Itens: K.9b4 e K.9b5. Pedidos do Eng. Rodrigo de 12/11/2026 (09h37 e 09h38, Cuiabá): ajustar a altura
+  do espelho, a largura do piso e o primeiro e o último degrau descontando as camadas de regularização; escolher o modelo
+  da escada (lisa, plissada, espinha de peixe, em balanço).
+- Hipóteses adotadas (K.9b4):
+  - as cotas da planta e os desníveis do pé e do topo continuam estruturais (osso), como o resto do modelo;
+  - o espelho e o piso informados são os do degrau acabado, iguais em todo o lance; camadas (espessura): sobre os
+    degraus (c_d), no piso de partida (c_pé) e no de chegada (c_topo), padrão 0;
+  - desnível acabado = desnível estrutural + c_topo − c_pé = n × espelho (fecha a 5 mm, como na D-115);
+  - espelhos de concreto: primeiro = espelho + c_pé − c_d; do meio = espelho; último = espelho + c_d − c_topo (conta à
+    mão: piso acabado de partida S0 + c_pé, degrau acabado k em S0 + c_pé + k·e, concreto em − c_d);
+  - o perfil de concreto dos degraus é o acabado descido de c_d e deslocado de c_pé − c_d em relação ao pé estrutural:
+    a espessura média em projeção (h/cos α + e/2, D-115) não muda e o peso próprio também não (as pontas ficam fora,
+    como na D-115); só o 3D sobe ou desce os degraus;
+  - as camadas não viram carga sozinhas: o revestimento continua como carga lançada da escada (sem γ inventado).
+- Resposta do Eng. Rodrigo em 12/11/2026 09h41 (cartão de decisão): na escada em balanço, até o K.3d a viga lateral
+  recebe a carga linear dos degraus e o momento torçor distribuído (carga × braço até o centro do balanço), com aviso.
+- Pergunta aberta: limites de conforto do degrau (2e + p e faixas de espelho e piso) e a edição da norma de referência;
+  até a resposta, nenhum aviso de conforto é emitido (não inventar).
+- Pergunta aberta: espessura mínima da plissada e se a longarina da espinha de peixe entra como viga no pórtico.
 
 ## D-115 — Escada (lance): geometria e peso próprio (hipóteses adotadas, 12/11/2026, K.9b1)
 

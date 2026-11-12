@@ -80,3 +80,19 @@ def test_variavel():
         ds.variavel(2.0, 3.0, 1)
     with pytest.raises(ValueError):
         ds.variavel(2.0, 3.0, 0)
+
+
+def test_faixa_com_quantidade_fixa():
+    # P.6a2 (D-153): a aplicação dá a quantidade (23 barras em 2,6 m, espaçamento escrito 13 cm): a faixa não recalcula
+    # teto(2,6/0,13) + 1 = 21; o espaçamento real é 2,6/22 = 0,11818 m
+    f = ds.Faixa((0.0, 0.0), (0.0, 2.6), 0.13, quantidade_fixa=23)
+    assert f.quantidade == 23 and f.espacamento_real == pytest.approx(2.6 / 22)
+    assert len(f.posicoes()) == 23 and f.posicoes()[-1] == pytest.approx((0.0, 2.6))
+    assert ds.texto_faixa(f, 1, 12.5) == "23 N1 ø 12.5 C/13"
+    assert ds.Faixa((0.0, 0.0), (0.0, 2.6), 0.13).quantidade == 21
+    assert ds.Faixa((1.0, 1.0), (1.0, 1.0), 0.13, quantidade_fixa=1).posicoes() == [(1.0, 1.0)]
+    for q in (0, -2, 2.0, True):
+        with pytest.raises(ValueError):
+            ds.Faixa((0.0, 0.0), (0.0, 2.6), 0.13, quantidade_fixa=q)
+    with pytest.raises(ValueError):                       # uma barra só não ocupa uma faixa com comprimento
+        ds.Faixa((0.0, 0.0), (0.0, 2.6), 0.13, quantidade_fixa=1)

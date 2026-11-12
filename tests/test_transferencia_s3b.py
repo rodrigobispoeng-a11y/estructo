@@ -79,7 +79,8 @@ def test_cargas_ficam_nas_vigas_do_portico_com_a_origem_na_laje():
         b = vigas[c.barra_id]
         ni, nj = t.portico.no(b.no_i), t.portico.no(b.no_j)
         comp = ((nj.x - ni.x) ** 2 + (nj.y - ni.y) ** 2) ** 0.5
-        pontos.add((round(ni.x + (nj.x - ni.x) * c.posicao / comp, 9), round(ni.y + (nj.y - ni.y) * c.posicao / comp, 9)))
+        t_ = c.posicao / comp
+        pontos.add((round(ni.x + (nj.x - ni.x) * t_, 9), round(ni.y + (nj.y - ni.y) * t_, 9)))
     assert pontos == nos_malha
     # o pórtico novo não perdeu nada e tem hash próprio
     assert t.portico.hash != p.hash and len(t.portico.barras) == len(p.barras)

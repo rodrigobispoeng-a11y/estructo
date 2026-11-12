@@ -175,8 +175,8 @@ def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.A
         pav, k = _parametro(g, "planta")
         nivel = _parametro(g, "nivel_auxiliar", 0)
         if g.hash in ja:
-            diag.append(ct.Diagnostico("erro", "S3-REPETIDA", f"grelha {pav} ({k}, nível {nivel}) já transferida a este "
-                                       "pórtico: as cargas dela não se somam de novo"))
+            diag.append(ct.Diagnostico("erro", "S3-REPETIDA", f"grelha {pav} ({k}, nível {nivel}) já "
+                                       "transferida a este pórtico: as cargas dela não se somam de novo"))
             continue
         ja.add(g.hash)
         rastros.append((pav, k, nivel, g.hash))

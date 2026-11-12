@@ -22,8 +22,33 @@ def subida(e) -> float:
     return float(e.desnivel_inicio) - float(e.desnivel_fim)
 
 
+def subida_acabada(e) -> float:
+    """m (K.9b4, D-116): do piso acabado de partida ao de chegada, subida + camada de chegada − camada de partida."""
+    return subida(e) + float(getattr(e, "camada_topo", 0.0)) - float(getattr(e, "camada_pe", 0.0))
+
+
 def numero_de_espelhos(e) -> int:
-    return int(round(subida(e) / float(e.espelho))) if e.espelho else 0
+    """n espelhos acabados iguais: desnível acabado / espelho (sem camadas, o desnível estrutural, D-115)."""
+    return int(round(subida_acabada(e) / float(e.espelho))) if e.espelho else 0
+
+
+def deslocamento_do_concreto(e) -> float:
+    """m (K.9b4): quanto os degraus de concreto ficam acima de "pé + k·espelho": camada de partida − camada dos
+    degraus. O perfil dos degraus é o acabado, descido da camada dos degraus."""
+    return float(getattr(e, "camada_pe", 0.0)) - float(getattr(e, "camada_degraus", 0.0))
+
+
+def espelhos_de_concreto(e) -> list[float]:
+    """m (K.9b4, D-116): os n espelhos da estrutura. Primeiro = espelho + c_pé − c_d; do meio = espelho; último =
+    espelho + c_d − c_topo (piso acabado de partida em S0 + c_pé, degrau acabado k em S0 + c_pé + k·e, concreto em
+    − c_d). A soma é a subida estrutural."""
+    n = numero_de_espelhos(e)
+    if n < 1:
+        return []
+    esp, c_d = float(e.espelho), float(getattr(e, "camada_degraus", 0.0))
+    if n == 1:
+        return [subida(e)]
+    return [esp + deslocamento_do_concreto(e)] + [esp] * (n - 2) + [esp + c_d - float(getattr(e, "camada_topo", 0.0))]
 
 
 def comprimento(e) -> float:

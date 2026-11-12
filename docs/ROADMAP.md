@@ -653,7 +653,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
 - [x] U.6a Curvatura aproximada (norma aplicada à mão no teste) (`estructo/pilares/pilar_padrao.py`)
 - [x] U.6b κ aproximado iterativo e direto (norma aplicada à mão; direto = iterativo convergido) (mesmo módulo; 10 testes
   com o U.6a)
-- [ ] U.6c Pilar-padrão acoplado a N-M-1/r (oráculo do U.4; consistência com o U.7)
+- [x] U.6c Pilar-padrão acoplado a N-M-1/r (oráculo do U.4; consistência com o U.7) (`acoplado_nm1r`; 3 testes;
+  a consistência com o método geral fica no U.7)
 - [ ] U.6d Flexão oblíqua: 15.8.3.3.5 e 17.2.5 contra a superfície exata (D-222)
 - [ ] U.7 Método geral: barra NLFG própria, imperfeição ou M1d,mín, fluência (15.8.4), vínculos e molas, comprimento de
   arco e carga-limite, convergência por refinamento; Euler, viga-coluna elástica e ensaios publicados (D-221, D-223, D-229)

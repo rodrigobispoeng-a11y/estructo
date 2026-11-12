@@ -251,6 +251,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
 
+## 12/11/2026 — U.6c Pilar-padrão acoplado a N-M-1/r
+- `acoplado_nm1r` em `estructo/pilares/pilar_padrao.py` (15.8.3.3.4): Md,tot = αb·M1d,A + Nd·ℓe²/10·1/r, com 1/r da
+  relação momento-curvatura da seção armada (U.4) no próprio Md,tot, na formulação de segurança da 15.3.1
+  (diagrama de 2ª ordem, N = Nd/γf3, momento Md,tot/γf3; D-223). O equilíbrio é a menor raiz (primeira posição
+  estável); sem raiz, recusa por perda de estabilidade ou ruína; λ ≤ 140; para λ > 90 exige M1d,A com a fluência
+  (`fluencia_incluida`, 15.8.4).
+- Revisão (1ª rodada) REPROVOU: calculava 90 < λ ≤ 140 sem a fluência obrigatória; corrigido com a recusa e o
+  parâmetro explícito.
+- Testes (`tests/test_pilar_padrao_acoplado.py`, 3): ponto fixo contra a conta à mão (equilíbrio escalar com o bloco
+  parábola-retângulo, curvatura e ponto fixo por bisseção escalar), recusas. No caso do teste (20 × 50, Nd = 220 kN,
+  ℓe = 12 m, M1d,A = 40) o acoplado dá 44,3 kN·m, contra 71,7 da curvatura aproximada e 70,1 do κ aproximado.
+- Pendências: fluência para λ > 90 e consistência com o método geral (U.7, D-229); verificação da seção no ELU com
+  o Md,tot a cargo de quem chama (U.9/U.10); desempenho (~2 s por chamada: inverter por interpolação); pilar-padrão
+  melhorado não implementado.
+
 ## 12/11/2026 — U.6a e U.6b Pilar-padrão com curvatura aproximada e com κ aproximado
 - `estructo/pilares/pilar_padrao.py`: curvatura aproximada (15.8.3.3.2, 1/r = 0,005/[h(ν + 0,5)] ≤ 0,005/h,
   Md,tot = αb·M1d,A + Nd·ℓe²/10·1/r ≥ M1d,A); κ aproximado (15.8.3.3.3) iterativo (dimensionamento, MRd,tot =

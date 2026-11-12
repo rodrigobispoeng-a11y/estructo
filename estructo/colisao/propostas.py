@@ -160,8 +160,7 @@ class SessaoColisao:
         lista = oc.verificar(self.barras, self.hospedeiros, self.contatos)
         nos = oc.nos_viga_pilar(self.barras, self.hospedeiros) if self.hospedeiros else []
         # o nó explica os C1 dos seus cruzamentos dentro do pilar: mostra o nó e esconde só esses C1 (se o nó não foi
-        # recusado). C3 de barra que já tem C5 sai: a proposta do C5 (encurtar) vem primeiro; a nova verificação
-        # mostra o que sobrar.
+        # recusado). O C3 de uma barra com C5 continua na lista (resolver o C5 primeiro é escolha do engenheiro).
         hosp = {h.id: h for h in self.hospedeiros}
         escondidos = set()
         for n in nos:
@@ -171,8 +170,7 @@ class SessaoColisao:
             for o in lista:
                 if o.classe == "C1" and tuple(o.ids) in pares and hosp[n.pilar].contem(o.ponto, folga=1e-6):
                     escondidos.add(id(o))
-        com_c5 = {o.mover for o in lista if o.classe == "C5"}
-        lista = [o for o in lista if id(o) not in escondidos and not (o.classe == "C3" and o.mover in com_c5)]
+        lista = [o for o in lista if id(o) not in escondidos]
         self.itens = [(n, propor(n, self.barras, self.hospedeiros)) for n in nos] + \
                      [(o, propor(o, self.barras, self.hospedeiros)) for o in lista]
         return self.itens

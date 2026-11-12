@@ -24,7 +24,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   - a proposta só vale se a barra nova formar curva (senão vira «nenhuma»);
   - o aceitar é atômico;
   - o nó só esconde os C1 dentro do pilar e não esconde quando está recusado;
-  - o C3 de barra com C5 espera o C5.
+  - o C3 e o C5 da mesma barra aparecem os dois.
 - `tests/test_colisao_propostas.py` tem 9 testes com oráculos à mão: recuo de 5 mm, deslocamento de 2 mm (1,35 → 2),
   afastamento de 3 mm (2,8 → 3), corte de 131 mm, descida de 13 mm e desfazer.
 - A tela do menu vai junto com a vista 3D (P.4e). A frente troca agora para o P.6a, escolha do Eng. Rodrigo no cartão

@@ -127,8 +127,11 @@ def test_encurtar_que_nao_cabe_a_dobra_vira_sem_proposta():
     s = pr.SessaoColisao([b], [VIGA])
     (item, prop) = [x for x in s.pendentes() if x[0].classe == "C5"][0]
     assert prop.codigo == "nenhuma" and "curto" in prop.descricao
-    assert not any(i.classe == "C3" for i, _ in s.pendentes())          # o C3 da mesma barra espera o C5
-    assert s.aceitar([0]) == [] and s.historico == []
+    k = next(k for k, (i, _) in enumerate(s.pendentes()) if i.classe == "C5")
+    assert s.aceitar([k]) == [] and s.historico == []
+    # recusar o C5 não esconde nada da mesma barra: o C3 (perna sem cobrimento no topo) continua
+    s.recusar(k)
+    assert any(i.classe == "C3" and i.mover == "L" for i, _ in s.pendentes())
 
 
 def test_c1_do_mesmo_par_fora_do_pilar_continua_visivel():

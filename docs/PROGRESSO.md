@@ -6,6 +6,24 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — S.3b: transferência das lajes da grelha ao pórtico (ANA-02)
+
+- `estructo/analitico/transferencia.py`: `transferir(portico, grelhas)` resolve cada grelha (todos os casos) e soma,
+  em cada nó, a força e o momento que as barras de laje aplicam nele. Nó no apoio do pilar (direto ou pelo elo G14)
+  vai à ponta do lance do pilar no pórtico, na cota da grelha; nó de viga vai à barra da mesma viga e ocorrência cujo
+  intervalo contém a abscissa, no ponto do trecho deformável mais próximo, com o momento de transporte (X − Q) × F.
+  Carga de outro elemento na barra de viga da grelha (parede da K.4d, escada): resultante no meio da barra (D-184).
+  O peso das vigas não passa (o pórtico já tem). Ponto sem destino no pórtico vira erro S3-SEM-DESTINO e o solver
+  bloqueia; grelha bloqueada (G7/G11, D-183) propaga o `Bloqueado`.
+- `transferir_edificio(projeto, edificio, portico)`: gera e carrega a grelha de toda ocorrência e nível auxiliar com
+  laje ou escada, transfere e troca o aviso K4-LAJES-PORTICO pelo S3-TRANSFERIDA.
+- Balanço por planta e caso: (F, ΣF·y, ΣF·x) da laje na grelha e o recebido pelo pórtico.
+- Testes (`test_transferencia_s3b.py`, 7), oráculos à mão: peso da laje no vão livre 25 × 0,12 × 3,80 × 2,30 =
+  26,22 kN no centro, chegando inteiro e no lugar (momentos) e somado às reações do pórtico (68,72 kN com vigas e
+  pilares); carga por área 2 × 10 = 20 kN; paredes no meio da laje e sobre o eixo da V1 (12 + 8 kN, momentos pela
+  posição); laje lisa direto aos pilares (29,88 kN); viga ausente bloqueia; grelha com G7 bloqueia.
+- Pendências: S.3c, comparação com o TQS (K.7c), espera D-183 ou uma rodada do TQS com o apoio articulado.
+
 ## 12/11/2026 — S.3a: carga concentrada na barra
 
 - Contrato (esquema 3): `CargaConcentrada` (caso, barra, posição a partir do início do trecho deformável, força e
@@ -17,6 +35,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   axial e torção, biengastada (Pab²/L²), barra inclinada com offsets igual à barra dividida no ponto, balanço com
   carga concentrada pelo contrato (Pa²(3L − a)/6EI).
 - Próximo: S.3b, transferência das reações das lajes na grelha às vigas do pórtico (ANA-02).
+
 ## 12/11/2026 — K.9a3b: C-03 (laje sem apoio) separado por nível auxiliar
 
 - `consistencia_planta.lajes_sem_apoio`: a laje só se apoia em viga do mesmo nível auxiliar e em pilar que passa pela

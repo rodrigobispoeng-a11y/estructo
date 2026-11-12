@@ -476,7 +476,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.4a Núcleo: barra 3D com a curva exata (retos e arcos de raio no eixo), cápsulas com flecha de corda
     declarada, distância exata entre segmentos, índice espacial (BVH) e interpenetração C1 com o diâmetro
     envolvente e as exceções pelo papel (estribo × longitudinal, emenda e feixe declarados) (D-150)
-  - [ ] P.4b Hospedeiro (concreto) e classes C2 espaçamento, C3 cobrimento e C5 fora do hospedeiro
+  - [x] P.4b Hospedeiro (prisma de contorno qualquer; faces externas com os furos dos vizinhos) e classes C2
+    espaçamento (NBR 6118 18.3.2.2 e 18.4.2.2), C3 cobrimento (nominal grave, envolvente alerta) e C5 fora do
+    concreto (D-151)
   - [ ] P.4c C4 concretagem e nó viga–pilar com prioridade de camadas e efeito em d
   - [ ] P.4d Menu de avisos de colisão com proposta de resolução por situação, aplicada como comando com desfazer
   - [ ] P.4e Barras na vista 3D VTK com seleção ligada ao 2D e "ir para colisão"

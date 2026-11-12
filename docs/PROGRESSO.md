@@ -6,6 +6,26 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.4b Hospedeiro e classes C2, C3 e C5
+
+- `estructo/colisao/hospedeiro.py`: o hospedeiro é um prisma de contorno qualquer, com coordenadas locais.
+  - Os trechos de barra dentro dele são exatos, inclusive em contorno não convexo.
+  - As faces externas descontam os furos dos vizinhos convexos (Sutherland–Hodgman).
+  - A distância exata de segmento a uma face com furos é o mínimo entre a distância às arestas da borda e a distância
+    ao plano nas pontas que projetam na região externa.
+- `ocorrencias.py`:
+  - C5: barra fora da união dos hospedeiros.
+  - C3: cobrimento à face externa; nominal é grave, só com o envolvente é leve.
+  - C2: espaço livre entre longitudinais paralelas com sobreposição, pela NBR 6118:2023 18.3.2.2 e 18.4.2.2 (conferido
+    no texto da 2023 na pasta privada; 20 mm, ø, 1,2·dmax na horizontal e 0,5·dmax na vertical).
+  - `verificar` junta as classes.
+- `tests/test_colisao_hospedeiro.py` (14 testes, oráculos à mão), com viga 20 × 50 chegando a pilar 40 × 40:
+  - a face interna não cobra cobrimento;
+  - a barra do pilar abaixo da viga tem cobrimento de 1,5 cm;
+  - a face com furo dá √(0,2² + 0,1²);
+  - mostra C2 horizontal e vertical e as exceções de emenda e estribo.
+- D-151 aberta: dmax 19 mm e vizinho não convexo sem furo.
+
 ## 12/11/2026 — P.4a Núcleo da colisão de armaduras
 
 - Pacote novo `estructo/colisao/` (sem Qt):

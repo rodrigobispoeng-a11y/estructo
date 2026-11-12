@@ -12,6 +12,22 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-151 — Agregado graúdo e alcance do hospedeiro na colisão (hipótese adotada, 12/11/2026, P.4b)
+
+- Data: 12/11/2026. Item: P.4b. Código: `estructo/colisao/ocorrencias.py` (`DMAX_PADRAO`) e `hospedeiro.py`.
+- Pergunta 1: o espaçamento mínimo livre (NBR 6118:2023 18.3.2.2 e 18.4.2.2, conferido no texto da 2023, sem mudança
+  na Emenda 1:2026) depende da dimensão máxima do agregado graúdo. Os critérios do edifício ainda não guardam esse dado.
+  Qual é o valor padrão do escritório?
+- Hipótese: 19 mm (brita 1), passada como argumento até entrar nos critérios. Com brita 2 (25 mm), o mínimo horizontal
+  passa de 22,8 mm para 30 mm.
+- Pergunta 2: o concreto é a união dos hospedeiros (prismas). A face de um hospedeiro só é externa onde não está dentro
+  de outro, e isso hoje só vale para vizinho convexo.
+- Hipótese conservadora: um vizinho não convexo (pilar em L ou U) não abre furo. A face conta inteira e o C3 pode acusar
+  a mais, nunca a menos.
+- Estado: aberta.
+
+---
+
 ## D-150 — Diâmetro envolvente das barras para a colisão (hipótese adotada, 12/11/2026, P.4a)
 
 - Data: 12/11/2026. Item: P.4a. Código: `estructo/colisao/barra3d.py` (`FATOR_ENVOLVENTE`, `diametro_envolvente`).

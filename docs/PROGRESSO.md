@@ -20,6 +20,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   o número digitado é o deslocamento na direção do mouse; F pede a referência, e o x;y digitado conta dela.
 - Testes: `tests/test_respostas_11_11_noite.py`, `test_planta.py` (45°), `test_pedidos_j15.py` (clique sem prioridade).
 - Capturas: `J17-pilar-nasce-45-e-borda-sobre-hachura.png`, `J17-grip-brilhando.png`.
+- Revisão: arrastar sobre um corte escolhido dava erro (corrigido, teste novo). Pendência: o brilho do grip fica nos
+  itens permanentes do grip; se ele for escondido enquanto brilha, volta brilhando até o mouse se mover.
 
 ## 11/11/2026 — J.16, pedidos de 18h25–18h45 (planta de lançamento)
 

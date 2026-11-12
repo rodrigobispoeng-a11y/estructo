@@ -701,6 +701,10 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
 - [ ] U.11d Pilar-parede discretizado no pórtico, combinado com a frente Análise (D-232)
 - [ ] U.12 Visualizador: superfície 3D (VTK) com combinações e setas de 2ª ordem, curvas 2D (D-233), seção com tensões,
   deformada do método geral, lâminas em cores, quadro de métodos
+  - [x] U.12a Superfície 3D com as combinações e as setas da 2ª ordem, curvas Mx-My e N-M (pyqtgraph), tabela com o
+    aproveitamento (captura em docs/capturas/U.12a-interacao-pilar.png)
+  - [ ] U.12b Seção com o plano de deformação e as tensões, deformada do método geral
+  - [ ] U.12c Lâminas em cores (depois do U.11a) e quadro de métodos
 - [ ] U.13 Detalhamento pelas pranchas do escritório com o ferro inteligente da Fase P: longitudinais, emendas, arranques, mudanças de
   seção, estribos e grampos, 3D e DXF (casos de pilar da 11.4)
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas

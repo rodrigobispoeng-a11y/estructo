@@ -6,6 +6,30 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — U.12a: superfície e curvas de interação do pilar
+
+- `estructo/pilares/vista.py` (sem Qt): `cena_interacao` (malha N-Mx-My do U.2, limites de N e pontos com o
+  aproveitamento a N constante, D-224), `PontoSolicitante` (1ª ordem e Md,tot), `curva_mx_my_fechada` e `corte_n_m`
+  (curva N-M no plano de β pelo corte da malha, só para desenhar).
+- `estructo_ui/pilares/`: `Vista3DInteracao` (VTK, herda a janela do visualizador de blocos; superfície colorida por N,
+  meridianos e paralelos, eixos com Nmáx, Nmín e |M|máx, pontos verdes e vermelhos com o aproveitamento, setas da
+  2ª ordem, curva Mx-My do N escolhido), `curvas.py` (pyqtgraph: Mx-My e N-M com o ponto de 1ª ordem vazado e a seta
+  até Md,tot) e `VisualizadorInteracao` (combinação, unidade tf ou kN, camadas, tabela, faixa de "não comparado com o
+  TQS"). `tools/capturar.py pilar_interacao`; captura em `docs/capturas/U.12a-interacao-pilar.png` (dados de exemplo).
+- Dependência nova: pyqtgraph 0.13.7 (MIT; D-233), em `requirements.txt` e em LICENCAS.
+- Testes: `tests/test_pilar_vista.py` (limites de N à mão; MRd da flexão simples por quadratura à mão; aproveitamento
+  0,5 na metade do resistente; corte N-M a 5 % do exato) e `tests/test_pilar_visualizador.py` (a tela mostra o domínio
+  em tf, troca de combinação e unidade, 3D desenha fora da tela, camadas).
+- Achado: a superfície do ELU não é convexa em toda parte. Na passagem do domínio 1 para o 2 da seção 30×30 com 4φ20, o MR exato em
+  N = −400 kN fica 0,31 kN·m abaixo da média de N = −500 e −300 kN. O teste do corte exigia "por dentro entre os
+  vértices" (hipótese de convexidade) e foi corrigido para exigir os vértices sobre a superfície e o polígono a 5 % do
+  exato; o texto do módulo diz que o desenho pode passar um pouco para fora entre vértices.
+- Revisão (APROVADO, com lista): texto do achado corrigido para a passagem do domínio 1 para o 2; teste do corte em β
+  oblíquo (30° e 66°) com o mesmo requisito de 5 %; β do plano N-M no domínio (`beta_do_ponto`, testado); pyqtgraph
+  importado direto no teste; vírgula decimal e cores dos tokens na tela; faixa "DADOS DE EXEMPLO" na captura.
+- Pendências: U.12b (seção com tensões, deformada do método geral), U.12c (lâminas, quadro de métodos); rótulos das
+  combinações se sobrepõem no 3D quando os pontos ficam próximos (afastamento automático no U.12b).
+
 ## 12/11/2026 — M.1 aceito
 
 - VALIDADO por Eng. Rodrigo em 12/11/2026: "aprovo o ADR 008". ADR-0008 passa a Aceito; as D-160 a D-163 ficam

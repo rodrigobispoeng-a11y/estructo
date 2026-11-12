@@ -18,6 +18,11 @@ from estructo_ui.tema.qt import aplicar_tema  # noqa: E402
 
 
 def criar(nome: str):
+    if nome == "pilar_interacao":              # U.12a: superfície e curvas de interação do pilar (dados de exemplo)
+        from estructo_ui.pilares.visualizador import exemplo as exemplo_pilar
+        tela = exemplo_pilar()
+        tela.resize(1500, 900)
+        return tela
     if nome == "bloco":                         # Q.8a: visualizador do bloco isolado com o exemplo de 4 estacas
         from estructo_ui.blocos.visualizador import exemplo
         tela = exemplo()
@@ -995,7 +1000,7 @@ def main() -> None:
         imagem = app.primaryScreen().grabWindow(tela.winId())
     else:
         imagem = tela.grab()
-        # Q.8a: vista 3D do bloco desenhada fora da tela pelo VTK, colada na posição dela
+        # Q.8a e U.12a: vistas 3D (bloco, interação do pilar) desenhadas fora da tela pelo VTK, coladas na posição
         from estructo_ui.blocos.vista3d_bloco import Vista3DBloco
         from PySide6.QtGui import QPainter as _Pintor
         for v3 in tela.findChildren(Vista3DBloco):

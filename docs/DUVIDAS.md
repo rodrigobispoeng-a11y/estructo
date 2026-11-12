@@ -187,7 +187,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - Data: 12/11/2026. Item: U.12 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: pyqtgraph (MIT) para as curvas interativas, com exportação SVG para o memorial; alternativa sem dependência nova: desenho próprio sobre o núcleo 2D da Fase P. QtCharts fora (GPL ou licença comercial do Qt).
-- Estado: Respondida em 12/11/2026 (09h11): ok para pyqtgraph (MIT), a registrar no requirements e em LICENCAS quando entrar (U.12).
+- Estado: Respondida em 12/11/2026 (09h11): ok para pyqtgraph (MIT), a registrar no requirements e em LICENCAS quando entrar (U.12). Registrado no U.12a (pyqtgraph 0.13.7).
 
 ## D-232 — Pilar-parede discretizado no pórtico (aberta, 12/11/2026, U.11d)
 

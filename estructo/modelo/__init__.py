@@ -414,8 +414,9 @@ class Projeto:
     casas_decimais: dict[str, int] = field(default_factory=dict)
     norma: str = PERFIS_NORMA[0]
     norte: float = 0.0                       # rad, ângulo do norte em relação ao eixo Y do projeto
-    origem_x: float = 0.0                    # m, coordenadas da origem local no referencial da obra
+    origem_x: float = 0.0                    # m: o 0,0 interno no sistema compartilhado (arquitetura/obra), J.19c
     origem_y: float = 0.0
+    rotacao_origem: float = 0.0              # rad, anti-horário: X interno no sistema compartilhado (J.19c)
     cota_referencia: float = 0.0             # m, cota altimétrica do nível 0,00 do projeto
     referencial_altimetrico: str = ""        # ex.: "RN da prefeitura" (texto livre)
     edificios: list[Edificio] = field(default_factory=list)
@@ -516,7 +517,7 @@ def _validar(projeto: Projeto) -> list[Problema]:
         p.extend(Problema(ERRO, "estilo_planta", f"Estilos da planta: {m}") for m in projeto.estilo_planta.validar())
     if projeto.norma not in PERFIS_NORMA:
         p.append(Problema(ERRO, "norma", f"Norma desconhecida: {projeto.norma}."))
-    for nome in ("norte", "origem_x", "origem_y", "cota_referencia"):
+    for nome in ("norte", "origem_x", "origem_y", "rotacao_origem", "cota_referencia"):
         if not _finito(getattr(projeto, nome)):
             p.append(Problema(ERRO, nome, "Valor numérico inválido."))
     tipos_titulo = [t.tipo for t in projeto.padroes_titulo]

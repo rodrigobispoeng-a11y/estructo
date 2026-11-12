@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.19c, Transformação global: origem compartilhada (pedido de 20h52, decisão de 20h58)
+
+- `estructo/geometria/coordenadas.py` (sem Qt): `Referencial` (interna ↔ compartilhada), `por_ponto`,
+  `por_dois_pontos`, `do_projeto`. Projeto ganha `rotacao_origem` (validada e gravada); origem X/Y viram a origem
+  compartilhada no painel do projeto.
+- Botão Transformação global (aba Modelo): janela com X, Y, rotação, Zerar e "Ponto conhecido…" (clique na planta com
+  as capturas e as coordenadas dele na arquitetura). Desfaz pelo Ctrl+Z das configurações.
+- Barra de estado: botão "Compartilhada" mostra a coordenada do cursor no sistema da arquitetura; o #x;y digitado é
+  lido nela.
+- Hipóteses: D-79. Testes: `tests/test_transformacao_global.py` (oráculos à mão). Capturas:
+  `J19c-transformacao-global.png`, `J19c-ponto-conhecido.png`, `J19c-barra-compartilhada.png`. Próximo: J.19d (mover/girar o modelo inteiro).
+
 ## 11/11/2026 — J.19b, Copiar planta sem pilares e filtro Só cargas (pedido de 20h52)
 
 - `copiar_planta` não tem mais o grupo Pilares: nenhum pilar muda (antes, o que morria na planta passava a morrer na

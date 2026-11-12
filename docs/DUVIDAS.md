@@ -1059,6 +1059,17 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   segundo ponto, o começo do traço sob o texto; a chamada sai da borda do círculo até ele, e o traço vai para o lado
   em que o texto foi. Largar o texto sobre o símbolo tira a chamada.
 
+## D-79 — Origem compartilhada (hipóteses adotadas, 11/11/2026 21h20)
+
+- Decisão do Eng. Rodrigo (20h58): coordenada interna + origem compartilhada. Os campos origem X/Y do Projeto (antes
+  sem uso) passam a ser a origem compartilhada; entra a rotação (rad, anti-horária, X interno medido no X
+  compartilhado; é a mesma convenção do IfcMapConversion do IFC4). O Norte continua separado (vento, insolação).
+- Nível (Z) fora da transformação: é o nível absoluto de cada pavimento (Eng. Rodrigo, 20h53).
+- A arquitetura quase sempre vem alinhada (20h57): o Ponto conhecido usa um ponto e a rotação digitada; o de dois
+  pontos (`por_dois_pontos`) fica no domínio para quando for pedido.
+- A alteração vai para o desfazer das configurações (como os Dados do projeto), não para o do modelo: não mexe em
+  elemento nenhum. Com a barra de estado na compartilhada, o #x;y digitado também é lido na compartilhada.
+
 ## D-77 — Copiar planta sem pilares (hipótese adotada, 11/11/2026 20h52)
 
 - Pedido: "o copiar planta não vale para pilares". Leitura adotada: os pilares saem do Copiar planta (substitui a parte

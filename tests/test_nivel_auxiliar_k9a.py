@@ -102,8 +102,14 @@ def test_solidos_no_nivel_auxiliar():
 
 
 def test_nivel_por_comando_e_desfazer():
-    proj, ed, tipo, ve1, _l9 = _com_patamar()
+    """Desde o K.9a3b o C-03 separa os níveis: com o patamar L9 no nível 1, levar a VE1 (o apoio dele) ao nível 0 deixa
+    o L9 sem apoio e a validação recusa. Sem o patamar, a viga muda de nível e volta pelo desfazer."""
+    proj, ed, tipo, ve1, l9 = _com_patamar()
     h = cmd.Historico(proj)
+    with pytest.raises(cmd.ComandoRecusado):
+        h.executar(cmd.alterar(ed, ve1.id, nivel_auxiliar=0))
+    assert ve1.nivel_auxiliar == 1
+    tipo.lajes.remove(l9)
     h.executar(cmd.alterar(ed, ve1.id, nivel_auxiliar=0))
     assert ve1.nivel_auxiliar == 0
     h.desfazer()
@@ -114,7 +120,8 @@ def test_nivel_por_comando_e_desfazer():
 
 
 def test_nivel_na_excecao_da_ocorrencia():
-    proj, ed, tipo, ve1, _l9 = _com_patamar(repeticoes=2)
+    proj, ed, tipo, ve1, l9 = _com_patamar(repeticoes=2)
+    tipo.lajes.remove(l9)        # o patamar sem a VE1 no nível dele seria C-03 (K.9a3b); aqui só a viga importa
     cmd.Historico(proj).executar(pt.alterar_ocorrencia(ed, ve1.id, tipo.id, 2, nivel_auxiliar=0))
     zs = {p.ocorrencia: (p.z0, p.z1) for p in solidos.solidos_da_viga(ed, ve1, tipo.id)}
     # ocorrência 1 na cota 3,00 (nível 1: topo 1,60); ocorrência 2 na cota 6,00 no nível da planta (topo 6,00)

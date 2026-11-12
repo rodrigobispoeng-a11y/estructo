@@ -114,3 +114,66 @@ def test_botao_transformacao_global_e_ponto_conhecido(qtbot, monkeypatch):
     janela.botao_compartilhada.setChecked(False)
     planta._atualizar_marcador()
     assert "compartilhada" not in janela.coordenadas.text()
+
+
+# ---- J.19d: mover/girar o modelo inteiro ----------------------------------------------------------------------------
+
+def test_transformar_edificio_desloca_e_gira_tudo():
+    from estructo.modelo import comandos as cm
+    from tools.exemplo_3d import edificio_exemplo
+    ed = edificio_exemplo()
+    pil = {p.id: (p.x, p.y, p.angulo) for p in ed.pilares}
+    vigas = {v.id: list(v.pontos) for pav in ed.pavimentos for v in pav.vigas}
+    with pytest.raises(cm.ComandoRecusado):
+        cm.transformar_edificio(ed, 0.0, 0.0, 0.0)
+    # só deslocamento (10; −5)
+    cm.aplicar(ed, cm.transformar_edificio(ed, 10.0, -5.0))
+    assert all((p.x, p.y) == pytest.approx((pil[p.id][0] + 10, pil[p.id][1] - 5)) for p in ed.pilares)
+    v = next(v for pav in ed.pavimentos for v in pav.vigas)
+    assert v.pontos == [pytest.approx((x + 10, y - 5)) for x, y in vigas[v.id]]
+    # 90° em volta de (10; −5) e de volta (−10; 5): o ponto (x; y) original vai a (−y; x) (rotação na origem);
+    # o ângulo do pilar soma 90°
+    cm.aplicar(ed, cm.transformar_edificio(ed, -10.0, 5.0, math.pi / 2, (10.0, -5.0)))
+    for p in ed.pilares:
+        x, y, a = pil[p.id]
+        assert (p.x, p.y) == pytest.approx((-y, x), abs=1e-9)
+        assert math.isclose((p.angulo - a) % (2 * math.pi), math.pi / 2, abs_tol=1e-9)
+    assert v.pontos == [pytest.approx((-y, x), abs=1e-9) for x, y in vigas[v.id]]
+
+
+def test_transformar_leva_as_excecoes_de_geometria():
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import pavimento_tipo as pt
+    from tools.exemplo_3d import edificio_exemplo
+    ed = edificio_exemplo()
+    tipo = next(p for p in ed.pavimentos if p.repeticoes > 1)
+    v = tipo.vigas[0]
+    novos = [(x, y + 0.5) for x, y in v.pontos]
+    cm.aplicar(ed, pt.alterar_ocorrencia(ed, v.id, tipo.id, 2, pontos=novos, h=0.7))
+    cm.aplicar(ed, cm.transformar_edificio(ed, 3.0, 4.0))
+    k = pt.chave(tipo.id, 2)
+    assert v.excecoes[k]["pontos"] == [pytest.approx((x + 3, y + 4)) for x, y in novos]
+    assert v.excecoes[k]["h"] == 0.7
+
+
+def test_botao_mover_modelo_com_cortes_e_desfazer(qtbot, monkeypatch):
+    from estructo.modelo import CortePlanta
+    from estructo_ui.janelas.transformacao_global import MOVER_MODELO
+    from tests.test_cortes_edicao import _janela
+    janela, planta, ed, tipo = _janela(qtbot)
+    tipo.cortes = [CortePlanta("A", (0.0, 0.0), (2.0, 0.0))]
+    p0 = (ed.pilares[0].x, ed.pilares[0].y)
+    respostas = [lambda j: MOVER_MODELO]
+
+    def mover(j):
+        j.dx.definir_valor(1.0)
+        j.dy.definir_valor(2.0)
+        return 1
+    respostas.append(mover)
+    monkeypatch.setattr(janela, "abrir_janela_transformacao", lambda j: respostas.pop(0)(j))
+    assert janela.transformacao_global()
+    assert (ed.pilares[0].x, ed.pilares[0].y) == pytest.approx((p0[0] + 1, p0[1] + 2))
+    assert tipo.cortes[0].a == pytest.approx((1.0, 2.0)) and tipo.cortes[0].b == pytest.approx((3.0, 2.0))
+    janela.pilha_desfazer.undo()                                       # uma ação só
+    assert (ed.pilares[0].x, ed.pilares[0].y) == pytest.approx(p0)
+    assert tipo.cortes[0].a == pytest.approx((0.0, 0.0))

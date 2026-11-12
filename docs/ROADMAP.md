@@ -259,7 +259,7 @@ pórtico. Ordem aprovada pelo Eng. Rodrigo em 08/11/2026 (aceite do E.10): H (G0
     compartilhada (X, Y e rotação no Projeto); janela com X/Y/rotação, Zerar e "Ponto conhecido…" (clique na planta e
     coordenadas na arquitetura); barra de estado na coordenada interna ou na compartilhada (#x;y também). Nível pelo
     absoluto do editor do edifício. A importação/exportação IFC e DXF (N.6, G.13) usará `coordenadas.Referencial` (D-79)
-  - [ ] J.19d Mover/girar o modelo inteiro (todos os pavimentos, pilares, eixos e anotações) por comando de domínio
+  - [x] J.19d Mover/girar o modelo inteiro (todos os pavimentos, pilares, eixos e anotações) por comando de domínio
     com desfazer, para trazer um modelo lançado fora do lugar até a referência (complemento do J.19c)
   - [ ] J.20 Detalhes típicos (pedido de 11/11/2026 20h22): botão no modo plotagem para inserir detalhes típicos de
     uma biblioteca em categorias próprias; detalhes criados com as ferramentas do Estructo (cotas, textos e títulos

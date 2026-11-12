@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — J.19d, mover/girar o modelo inteiro
+
+- Comando de domínio `transformar_edificio(edificio, dx, dy, angulo, centro)`: pilares, eixos e todos os elementos e
+  anotações de todas as plantas giram em volta do centro e depois andam; as exceções por ocorrência que guardam
+  geometria (pontos da viga numa repetição) vão junto. Uma ação no Ctrl+Z, com os cortes desenhados.
+- Transformação global › "Mover/girar o modelo…": deslocamento X/Y, rotação e centro. A recusa (consistência) é
+  conferida antes, numa cópia, para não deixar ação pela metade.
+- Testes em `tests/test_transformacao_global.py` (oráculo: (x; y) girado 90° vai a (−y; x)). Captura:
+  `J19d-mover-girar-modelo.png`.
+
 ## 11/11/2026 — J.19c, Transformação global: origem compartilhada (pedido de 20h52, decisão de 20h58)
 
 - `estructo/geometria/coordenadas.py` (sem Qt): `Referencial` (interna ↔ compartilhada), `por_ponto`,

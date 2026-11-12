@@ -219,6 +219,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
 
+## 12/11/2026 — U.5 Esbeltez, dispensa e momentos mínimos
+- Pacote novo `estructo/pilares/` (sem Qt). `esbeltez.py`: ℓe (15.6, balanço 2ℓ), i, λ, αb nos casos a) a d) da
+  15.8.2, λ1 com 35 ≤ λ1 ≤ 90, M1d,mín e envoltória elíptica (11.3.3.4.3), γn1 (15.8.1), λ ≤ 200 salvo
+  Nd < 0,10·fcd·Ac (Emenda 1:2026), avisos de fluência (λ > 90) e método geral (λ > 140); `analisar_direcao` junta
+  tudo por direção de flexão.
+- Revisão (1ª rodada) REPROVOU dois pontos, corrigidos: a dispensa usava λ ≤ λ1 (a 15.8.2 pede λ < λ1); e o caso d)
+  do αb usava a leitura da literatura chamando-a de conservadora. Agora o padrão é a leitura mais conservadora
+  (qualquer extremo abaixo do mínimo dá αb = 1) e a da literatura é opção; as duas estão na D-227.
+- Hipóteses: e1 do λ1 com o momento real (o mínimo aumentaria λ1, menos conservador); caso d) acima (D-227). A opção do TQS "M1d,mín altera MB" não foi
+  implementada: espera a resposta da D-227 para não inventar o comportamento.
+- Testes (`tests/test_pilar_esbeltez.py`, 9), todos com a norma aplicada à mão e as contas por extenso.
+- Pendências: a envoltória mínima elíptica no caso oblíquo entra na verificação das seções (U.9); a convenção de
+  sinal dos momentos (sentido do diagrama) é convertida na borda com o solver, com teste, no U.9.
+- Pergunta ao Eng. Rodrigo pela D-227 (não para a fila: o código segue a hipótese mais conservadora, como manda o
+  CLAUDE.md): qual leitura do caso d) do αb vira o padrão.
+
 ## 12/11/2026 — U.4 Relação momento-curvatura e rigidez secante
 - `estructo/concreto/secao/momento_curvatura.py`: ponto com curvatura dada para N e direção de momento β (Newton em
   ε0 e na direção α do vetor curvatura, que só coincide com β em seção simétrica); curva M × 1/r até a curvatura

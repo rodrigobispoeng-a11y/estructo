@@ -19,7 +19,7 @@ import math
 
 import numpy as np
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget
 
@@ -339,6 +339,8 @@ class Vista3D(QWidget):
                     ("corte", "plano_corte", "Corte: planos em Z, X, Y e livre, caixa de corte e corte da planta"),
                     ("medir", "medir", "Medir: distância, ponto único, ângulo e inclinação (Esc conclui)"))
     MARGEM_BARRA_FLUTUANTE = 14       # px da borda de baixo da área de desenho
+    ATRASO_EXPANDIR_MS = 150          # J.24: o mouse que só passa pela barra não a abre
+    ATRASO_RECOLHER_MS = 600          # J.24: tempo para voltar o mouse antes de a barra recolher
 
     def _montar_menu_vista(self) -> QMenu:
         menu = QMenu(self)
@@ -415,6 +417,8 @@ class Vista3D(QWidget):
             if menu is not None:                     # um botão por grupo: o clique abre a lista
                 b.setMenu(menu)
                 b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+                from estructo_ui import expandir_ao_passar
+                expandir_ao_passar.ligar(b)              # J.25: a lista abre ao parar o mouse no grupo
             linha.addWidget(b)
             self.botoes_flutuantes[chave] = b
             return b
@@ -438,10 +442,121 @@ class Vista3D(QWidget):
         separador()
         botao("enquadrar", "enquadrar", "Enquadrar a seleção (ou tudo, sem seleção)").clicked.connect(
             lambda: self.enquadrar(self.cena.selecao or None))
+        # J.24 (pedidos de 11/11/2026 22h35 e 22h36): as funções mais usadas ficam num trecho que aparece ao passar o
+        # mouse na barra e some sozinho ao afastá-lo; os grupos acima continuam com a lista completa
+        extras = QFrame(barra)
+        extras.setObjectName("extrasFlutuante3d")
+        linha_extras = QHBoxLayout(extras)
+        linha_extras.setContentsMargins(0, 0, 0, 0)
+        linha_extras.setSpacing(2)
+        self.botoes_rapidos: dict[str, QToolButton] = {}
+
+        def rapido(chave: str, nome_icone: str, dica: str, acao, marcavel: bool = False) -> QToolButton:
+            b = QToolButton(extras)
+            b.setObjectName(f"rapido_{chave}")
+            b.setAutoRaise(True)
+            b.setIcon(icone(nome_icone))
+            b.setToolTip(dica)
+            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+            b.setIconSize(QSize(20, 20))
+            b.setCheckable(marcavel)
+            b.clicked.connect(acao)
+            linha_extras.addWidget(b)
+            self.botoes_rapidos[chave] = b
+            return b
+
+        def separador_extras() -> None:
+            s = QFrame(extras)
+            s.setFrameShape(QFrame.Shape.VLine)
+            s.setObjectName("separadorFlutuante3d")
+            linha_extras.addWidget(s)
+
+        separador_extras()
+        rapido("topo", "vista_topo", "Vista superior (ortogonal)", lambda: self.vista_padrao("topo"))
+        rapido("frente", "vista_frente", "Vista frontal (ortogonal)", lambda: self.vista_padrao("frente"))
+        rapido("iso", "vista_iso", "Vista isométrica (perspectiva)", lambda: self.vista_padrao("iso"))
+        rapido("ortogonal", "ortogonal", "Projeção ortogonal (desmarcado: perspectiva)",
+               lambda ligado: self.ortogonal.setChecked(ligado), marcavel=True)
+        separador_extras()
+        rapido("ocultar", "ocultar", "Ocultar os selecionados nesta vista", lambda: self.ocultar_selecao())
+        rapido("isolar", "isolar", "Isolar os selecionados nesta vista", lambda: self.isolar_selecao())
+        rapido("mostrar_tudo", "mostrar_tudo", "Mostrar tudo (desfaz o ocultar e o isolar)",
+               lambda: self.mostrar_tudo())
+        rapido("transparencia", "transparencia", "Transparência dos selecionados (liga ou desliga)",
+               lambda: self.alternar_transparencia())
+        rapido("estilos", "parametros_visualizacao", "Estilos de visualização…", lambda: self.pedirEstilos.emit(self))
+        separador_extras()
+        rapido("distancia", "distancia", "Medir distância (Esc conclui)",
+               lambda ligado: self.definir_modo_medicao("Distância" if ligado else None), marcavel=True)
+        rapido("limpar_medicoes", "limpar_medicoes", "Limpar as medições", lambda: self.limpar_medicoes())
+        linha.addWidget(extras)
+        extras.setVisible(False)
+        self.extras_flutuantes = extras
+        self._sincronizar_rapidos()
+        self._tempo_expandir = QTimer(self)
+        self._tempo_expandir.setSingleShot(True)
+        self._tempo_expandir.setInterval(self.ATRASO_EXPANDIR_MS)
+        self._tempo_expandir.timeout.connect(lambda: self.expandir_barra(True))
+        self._tempo_recolher = QTimer(self)
+        self._tempo_recolher.setSingleShot(True)
+        self._tempo_recolher.setInterval(self.ATRASO_RECOLHER_MS)
+        self._tempo_recolher.timeout.connect(self._recolher_se_fora)
+        barra.installEventFilter(self)
         barra.adjustSize()
         self.barra_flutuante = barra
         self._posicionar_barra_flutuante()
         barra.raise_()
+
+    def barra_expandida(self) -> bool:
+        extras = getattr(self, "extras_flutuantes", None)
+        return extras is not None and not extras.isHidden()
+
+    def expandir_barra(self, expandir: bool) -> None:
+        """J.24: mostra (ou esconde) as funções rápidas. Ao expandir, os botões dos grupos ficam onde estavam (o que
+        está sob o mouse não foge) e a barra cresce para a direita; só recua se passar da borda da vista."""
+        if expandir == self.barra_expandida():
+            return
+        barra = self.barra_flutuante
+        x0 = barra.x()
+        self.extras_flutuantes.setVisible(expandir)
+        if expandir:
+            self._sincronizar_rapidos()
+            barra.adjustSize()
+            x = max(0, min(x0, self.width() - barra.width()))
+            barra.move(x, barra.y())
+            barra.raise_()
+        else:
+            self._posicionar_barra_flutuante()
+
+    def _recolher_se_fora(self) -> None:
+        from PySide6.QtWidgets import QApplication
+        if QApplication.activePopupWidget() is not None:       # lista de um grupo aberta: espera ela fechar
+            self._tempo_recolher.start()
+            return
+        self.expandir_barra(False)
+
+    def _sincronizar_rapidos(self) -> None:
+        rapidos = getattr(self, "botoes_rapidos", None)
+        if not rapidos:
+            return
+        for chave, marcado in (("ortogonal", self.ortogonal.isChecked()),
+                               ("distancia", getattr(self, "modo_medicao", None) == "Distância")):
+            rapidos[chave].blockSignals(True)
+            rapidos[chave].setChecked(marcado)
+            rapidos[chave].blockSignals(False)
+
+    def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 (nome do Qt)
+        if objeto is getattr(self, "barra_flutuante", None):
+            tipo = evento.type()
+            if tipo == QEvent.Type.Enter:
+                self._tempo_recolher.stop()
+                if not self.barra_expandida():
+                    self._tempo_expandir.start()
+            elif tipo == QEvent.Type.Leave:
+                self._tempo_expandir.stop()
+                if self.barra_expandida():
+                    self._tempo_recolher.start()
+        return super().eventFilter(objeto, evento)
 
     def _posicionar_barra_flutuante(self) -> None:
         barra = getattr(self, "barra_flutuante", None)
@@ -778,6 +893,7 @@ class Vista3D(QWidget):
         self.medir.setText(f"Medir: {modo.lower()}" if modo else "Medir")
         self.medir.setDown(modo is not None)
         self.atalho_esc_medicao.setEnabled(modo is not None)
+        self._sincronizar_rapidos()
         self._desenhar_medicoes()
         self.desenhar()
 
@@ -1255,6 +1371,7 @@ class Vista3D(QWidget):
 
     def _rotular_projecao(self) -> None:
         self.ortogonal.setText("Ortogonal" if self.ortogonal.isChecked() else "Perspectiva")
+        self._sincronizar_rapidos()
 
     def definir_ortogonal(self, ortogonal: bool) -> None:
         from dataclasses import replace

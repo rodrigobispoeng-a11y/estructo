@@ -298,10 +298,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   no pavimento ativo; ao voltar a outro pavimento, Desfazer retoma a pilha daquele pavimento
 - [x] J.23 Salvamento automático incremental (pedido de 11/11/2026 22h32): salvar sozinho a cada intervalo definido nas
   configurações gerais do programa; ao sair do modelador com alterações, caixa pedindo para salvar ou cancelar (22h33)
-- [ ] J.24 Mais funções na barra flutuante do 3D (pedido de 11/11/2026 22h35): as mais usadas (enquadrar, isolar, ocultar,
+- [x] J.24 Mais funções na barra flutuante do 3D (pedido de 11/11/2026 22h35): as mais usadas (enquadrar, isolar, ocultar,
   mostrar tudo, transparência, vistas superior e isométrica, estilo de visualização); a barra se expande ao passar o
   mouse e recolhe sozinha ao afastá-lo (22h36)
-- [ ] J.25 Botões com opções extras (seta, como Cota linear no ribbon) expandem ao passar o mouse e recolhem ao afastá-lo
+- [x] J.25 Botões com opções extras (seta, como Cota linear no ribbon) expandem ao passar o mouse e recolhem ao afastá-lo
   (pedido de 11/11/2026 22h37)
 - [x] J.26 Padrão de títulos com o primeiro número (pedido de 11/11/2026 22h42): V1, V101, V201…, P101, PC526; a
   renumeração e o próximo título seguem a sequência a partir do primeiro número definido; com elementos selecionados,

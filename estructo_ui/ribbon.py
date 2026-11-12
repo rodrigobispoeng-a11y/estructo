@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QSizePolicy, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
+from estructo_ui import expandir_ao_passar
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone
 
@@ -629,6 +630,7 @@ class _Grupo(QWidget):
         self.menu_recolhido = QMenu(self.recolhido_botao)
         self.menu_recolhido.aboutToShow.connect(self._montar_menu)
         self.recolhido_botao.setMenu(self.menu_recolhido)
+        expandir_ao_passar.ligar(self.recolhido_botao)  # J.25: o grupo recolhido também abre ao parar o mouse
         self.recolhido_botao.hide()
         externo.addWidget(self.recolhido_botao, 0, Qt.AlignmentFlag.AlignTop)
         self.conteudo = QWidget()
@@ -686,6 +688,7 @@ class _Grupo(QWidget):
                 acao.triggered.connect(lambda _=False, i=item.lista_de: ao_acionar(i))
                 dono.setMenu(menu)
                 dono.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+                expandir_ao_passar.ligar(dono)          # J.25: a lista abre ao parar o mouse no botão
             acao = menu.addAction(icone(item.icone), item.rotulo)
             acao.setData(item.id)
             acao.triggered.connect(lambda _=False, i=item.id: ao_acionar(i))

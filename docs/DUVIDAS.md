@@ -1059,6 +1059,17 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   segundo ponto, o começo do traço sob o texto; a chamada sai da borda do círculo até ele, e o traço vai para o lado
   em que o texto foi. Largar o texto sobre o símbolo tira a chamada.
 
+## D-88 — Barras e botões que se abrem ao passar o mouse (hipóteses adotadas, 12/11/2026 00h20, J.24 e J.25)
+
+- Barra flutuante do 3D: os grupos (Vista, Visibilidade, Corte, Medir, Enquadrar) ficam sempre; ao parar o mouse
+  150 ms sobre a barra aparecem as funções rápidas (vistas superior, frontal e isométrica, projeção ortogonal,
+  ocultar, isolar, mostrar tudo, transparência, estilos, medir distância, limpar medições), crescendo para a direita
+  sem mover os botões já sob o mouse; recolhe 600 ms depois de o mouse sair, e não recolhe com uma lista aberta.
+- Botões com lista (seta de Cota linear no ribbon, grupos recolhidos do ribbon, grupos da barra do 3D, Corte e Exibir
+  da planta): a lista abre depois de o mouse parar 350 ms no botão, embaixo dele, e fecha quando o mouse fica 450 ms
+  fora do botão e da lista (e dos submenus). Passar por cima sem parar não abre. Os tempos são hipótese; ajustáveis
+  se o Eng. Rodrigo achar lento ou rápido. Ainda sem opção para desligar nas Configurações.
+
 ## D-87 — Salvamento automático incremental (hipóteses adotadas, 12/11/2026 00h10, J.23)
 
 - Versões no estilo do Revit: antes de cada gravação automática o arquivo anterior é copiado para `Obra.0001.estr`,

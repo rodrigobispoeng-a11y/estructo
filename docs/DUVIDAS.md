@@ -11,6 +11,15 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-134 — Tabela de camadas do detalhe típico (hipótese adotada, 12/11/2026, P.1a)
+
+- Data: 12/11/2026. Item: P.1a. Código: `estructo/desenho/documento.py` (`TIPOS_DOCUMENTO`).
+- Pergunta: o documento do detalhe típico usa a tabela de conversão de fôrmas ou a de armaduras? A biblioteca do
+  escritório mistura os dois (fôrmas, juntas, armaduras de reforço).
+- Hipótese adotada: fôrmas, porque os ferros só existem como objeto na P.3 e, quando existirem, vão para os níveis
+  de armadura pelo próprio tipo do objeto. Revisar na P.3 ou se o Eng. Rodrigo preferir por categoria.
+- Estado: hipótese adotada.
+
 ## D-133 — Flecha das lajes: método (decidida, 12/11/2026, L.6)
 
 - Data: 12/11/2026. Item: L.6 (PLANEJAMENTO 11.6).

@@ -1,0 +1,261 @@
+"""Documento de desenho do editor gráfico (P.1a, ADR-0007). Sem Qt.
+
+O editor gráfico é um só, com uma aplicação por tipo de documento (decisão 1 do ADR-0007): planta de fôrmas, detalhe
+típico, armaduras por elemento, punção e prancha. Este módulo é o dado comum a todos eles:
+
+- `tipo`: escolhe a aplicação e a tabela de conversão de camadas ("formas" ou "armaduras", `estructo.desenho.camadas`;
+  a tabela nunca se aplica de forma global, PLANEJAMENTO 13.5);
+- `escala`: N de 1:N. A geometria fica em metros do objeto desenhado (ADR-0001); textos e símbolos ficam em mm de
+  papel e chegam ao modelo multiplicados por N/1000 (`estructo.planta.altura_no_modelo`);
+- `niveis`: números de nível com nome, visibilidade e trava. O nível é o que o arquivo único de conversão (F.5) leva
+  à cor ou pena impressa e à camada do DXF;
+- `objetos`: cada um num nível, com uma primitiva (linha, polilinha, círculo, arco, as mesmas do detalhe típico) ou
+  uma anotação (`DesenhoPlanta`: texto, cota, hachura, nota...). Os ferros entram como objeto próprio na P.3.
+
+Os dados do Estructo são a fonte e o DXF é saída (decisão 2): o documento não guarda nada do CAD que não se refaça.
+A planta de fôrmas continua montada pelo modelo (`estructo.planta`); o documento dela só carrega tipo, escala e níveis
+até a P.1e. O detalhe típico vira documento sem perda (`de_detalhe` e `para_detalhe`), o que a P.2 usa para editar a
+biblioteca no editor.
+
+Hipótese D-134: o detalhe típico usa a tabela de fôrmas, porque a biblioteca do escritório mistura fôrmas e
+armaduras e os ferros só existem como objeto na P.3.
+"""
+from __future__ import annotations
+
+import copy
+import math
+import uuid
+from dataclasses import asdict, dataclass, field, fields
+from typing import Any
+
+from estructo.desenho import detalhes_tipicos as dt
+
+FORMATO = "estructo-documento-desenho"
+VERSAO_FORMATO = 1
+# tipo de documento → tabela de camadas (estructo.desenho.camadas.TIPOS_DESENHO) e nome mostrado
+TIPOS_DOCUMENTO: dict[str, tuple[str, str]] = {
+    "planta_formas": ("formas", "Planta de fôrmas"),
+    "detalhe_tipico": ("formas", "Detalhe típico"),          # hipótese D-134
+    "armadura_viga": ("armaduras", "Armadura de viga"),
+    "armadura_pilar": ("armaduras", "Armadura de pilar"),
+    "armadura_laje": ("armaduras", "Armadura de laje"),
+    "armadura_fundacao": ("armaduras", "Armadura de fundação"),
+    "armadura_muro": ("armaduras", "Armadura de muro"),
+    "puncao": ("armaduras", "Punção"),
+    "prancha": ("armaduras", "Prancha"),
+}
+NIVEL_PADRAO = 0
+ESCALA_MIN, ESCALA_MAX = 1, 1000
+
+
+def _novo_id() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+class DocumentoInvalido(ValueError):
+    pass
+
+
+@dataclass
+class NivelDesenho:
+    numero: int = NIVEL_PADRAO
+    nome: str = "Geral"
+    visivel: bool = True
+    travado: bool = False          # travado: aparece mas não se seleciona nem se edita
+
+
+@dataclass
+class ObjetoDesenho:
+    """Um objeto do desenho: `primitiva` (dt.Primitiva) ou `anotacao` (elementos.DesenhoPlanta), nunca os dois."""
+    nivel: int = NIVEL_PADRAO
+    primitiva: Any = None
+    anotacao: Any = None
+    id: str = field(default_factory=_novo_id)
+
+
+@dataclass
+class DocumentoDesenho:
+    tipo: str = "detalhe_tipico"
+    nome: str = ""
+    escala: int = dt.ESCALA_PADRAO
+    niveis: list = field(default_factory=lambda: [NivelDesenho()])   # NivelDesenho
+    objetos: list = field(default_factory=list)                     # ObjetoDesenho
+    id: str = field(default_factory=_novo_id)
+
+    @property
+    def tabela_camadas(self) -> str:
+        """"formas" ou "armaduras": qual tabela de conversão de camadas vale para este desenho."""
+        return TIPOS_DOCUMENTO[self.tipo][0]
+
+    def nivel(self, numero: int) -> NivelDesenho | None:
+        return next((n for n in self.niveis if n.numero == numero), None)
+
+    def visiveis(self) -> list[ObjetoDesenho]:
+        """Os objetos dos níveis visíveis, na ordem do documento (a ordem é a de desenho)."""
+        ligados = {n.numero for n in self.niveis if n.visivel}
+        return [o for o in self.objetos if o.nivel in ligados]
+
+    def editaveis(self) -> list[ObjetoDesenho]:
+        """Os que a seleção pode pegar: nível visível e não travado."""
+        livres = {n.numero for n in self.niveis if n.visivel and not n.travado}
+        return [o for o in self.objetos if o.nivel in livres]
+
+
+# --- validação ------------------------------------------------------------------------------------------------------
+def _inteiro(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def validar(doc: DocumentoDesenho) -> list[str]:
+    from estructo.modelo.elementos import DesenhoPlanta, validar_desenho
+    erros = []
+    if doc.tipo not in TIPOS_DOCUMENTO:
+        erros.append(f"tipo de documento desconhecido ({doc.tipo})")
+    if not isinstance(doc.nome, str) or not isinstance(doc.id, str) or not doc.id:
+        erros.append("nome e identificador do documento são texto")
+    if not _inteiro(doc.escala) or not ESCALA_MIN <= doc.escala <= ESCALA_MAX:
+        erros.append(f"escala de 1:{ESCALA_MIN} a 1:{ESCALA_MAX}")
+    if not doc.niveis:
+        erros.append("o documento precisa de ao menos um nível")
+    numeros = [n.numero for n in doc.niveis]
+    if any(not _inteiro(k) or k < 0 for k in numeros):
+        erros.append("número de nível deve ser inteiro de 0 em diante")
+    if len(set(numeros)) != len(numeros):
+        erros.append("número de nível repetido")
+    for n in doc.niveis:
+        if not isinstance(n.nome, str) or not n.nome.strip():
+            erros.append(f"nível {n.numero}: sem nome")
+        if not isinstance(n.visivel, bool) or not isinstance(n.travado, bool):
+            erros.append(f"nível {n.numero}: visível e travado são sim ou não")
+    ids = [o.id for o in doc.objetos]
+    if not all(isinstance(k, str) and k for k in ids):
+        erros.append("identificador de objeto deve ser texto")
+    if len(set(ids)) != len(ids):
+        erros.append("identificador de objeto repetido")
+    validos = set(numeros)
+    for o in doc.objetos:
+        if o.nivel not in validos:
+            erros.append(f"objeto {o.id}: nível {o.nivel} não existe")
+        if (o.primitiva is None) == (o.anotacao is None):
+            erros.append(f"objeto {o.id}: uma primitiva ou uma anotação, não as duas nem nenhuma")
+        elif o.primitiva is not None:
+            if not isinstance(o.primitiva, dt.Primitiva):
+                erros.append(f"objeto {o.id}: primitiva inválida")
+            else:
+                erros.extend(f"objeto {o.id}: {m}" for m in dt.validar_primitiva(o.primitiva))
+        elif not isinstance(o.anotacao, DesenhoPlanta) or o.anotacao.tipo == "Detalhe":
+            erros.append(f"objeto {o.id}: anotação inválida")
+        else:
+            erros.extend(f"objeto {o.id}: {p.mensagem}" for p in validar_desenho(o.anotacao, "anotacao"))
+    return erros
+
+
+# --- dicionário (gravação estrita, como o arquivo do projeto) --------------------------------------------------------
+def para_dict(doc: DocumentoDesenho) -> dict[str, Any]:
+    erros = validar(doc)
+    if erros:
+        raise DocumentoInvalido("; ".join(erros))
+    dados = asdict(doc)
+    return {"formato": FORMATO, "versao_formato": VERSAO_FORMATO, **dados}
+
+
+def _construir(classe, dados, caminho: str):
+    if not isinstance(dados, dict):
+        raise DocumentoInvalido(f"{caminho}: esperado objeto")
+    desconhecidos = set(dados) - {f.name for f in fields(classe)}
+    if desconhecidos:
+        raise DocumentoInvalido(f"{caminho}: campos desconhecidos {sorted(desconhecidos)}")
+    try:
+        return classe(**dados)
+    except TypeError as erro:
+        raise DocumentoInvalido(f"{caminho}: {erro}") from erro
+
+
+def _pontos(lista, caminho: str) -> list:
+    if not isinstance(lista, list):
+        raise DocumentoInvalido(f"{caminho}: esperada lista de pontos")
+    return [tuple(p) if isinstance(p, list) else p for p in lista]
+
+
+def de_dict(dados: dict[str, Any]) -> DocumentoDesenho:
+    from estructo.modelo.elementos import DesenhoPlanta
+    if not isinstance(dados, dict) or dados.get("formato") != FORMATO:
+        raise DocumentoInvalido("não é um documento de desenho do Estructo")
+    if dados.get("versao_formato") != VERSAO_FORMATO:
+        raise DocumentoInvalido(f"versão {dados.get('versao_formato')} não suportada")
+    dados = {k: v for k, v in dados.items() if k not in ("formato", "versao_formato")}
+    niveis = [_construir(NivelDesenho, n, f"niveis[{k}]") for k, n in enumerate(dados.pop("niveis", []) or [])]
+    objetos = []
+    for k, o in enumerate(dados.pop("objetos", []) or []):
+        obj = _construir(ObjetoDesenho, o, f"objetos[{k}]")
+        if obj.primitiva is not None:
+            obj.primitiva = _construir(dt.Primitiva, obj.primitiva, f"objetos[{k}].primitiva")
+            obj.primitiva.pontos = _pontos(obj.primitiva.pontos, f"objetos[{k}].primitiva.pontos")
+        if obj.anotacao is not None:
+            obj.anotacao = _construir(DesenhoPlanta, obj.anotacao, f"objetos[{k}].anotacao")
+            obj.anotacao.pontos = _pontos(obj.anotacao.pontos, f"objetos[{k}].anotacao.pontos")
+        objetos.append(obj)
+    doc = _construir(DocumentoDesenho, dados, "documento")
+    doc.niveis, doc.objetos = niveis, objetos
+    erros = validar(doc)
+    if erros:
+        raise DocumentoInvalido("; ".join(erros))
+    return doc
+
+
+# --- detalhe típico ↔ documento -------------------------------------------------------------------------------------
+def de_detalhe(detalhe: dt.DetalheTipico) -> DocumentoDesenho:
+    """O detalhe da biblioteca como documento: mesma escala e conteúdo, tudo no nível padrão (o arquivo da biblioteca
+    não tem níveis; a P.2 os acrescenta)."""
+    objetos = [ObjetoDesenho(primitiva=copy.deepcopy(p)) for p in detalhe.primitivas]
+    objetos += [ObjetoDesenho(anotacao=copy.deepcopy(a)) for a in detalhe.anotacoes]
+    return DocumentoDesenho(tipo="detalhe_tipico", nome=detalhe.nome, escala=detalhe.escala, objetos=objetos,
+                            id=detalhe.id)
+
+
+def para_detalhe(doc: DocumentoDesenho, categoria: str, descricao: str = "") -> dt.DetalheTipico:
+    """De volta para a biblioteca (primitivas e anotações na ordem do documento). Só o detalhe típico."""
+    if doc.tipo != "detalhe_tipico":
+        raise DocumentoInvalido(f"{TIPOS_DOCUMENTO.get(doc.tipo, (None, doc.tipo))[1]} não vai para a biblioteca")
+    detalhe = dt.DetalheTipico(nome=doc.nome, categoria=categoria, escala=doc.escala, descricao=descricao,
+                               primitivas=[copy.deepcopy(o.primitiva) for o in doc.objetos if o.primitiva is not None],
+                               anotacoes=[copy.deepcopy(o.anotacao) for o in doc.objetos if o.anotacao is not None],
+                               id=doc.id)
+    erros = dt.validar_detalhe(detalhe)
+    if erros:
+        raise DocumentoInvalido("; ".join(erros))
+    return detalhe
+
+
+# --- caixa ---------------------------------------------------------------------------------------------------------
+def caixa(doc: DocumentoDesenho, so_visiveis: bool = True) -> tuple[float, float, float, float] | None:
+    """Caixa (xmin, ymin, xmax, ymax) em m: pontos das primitivas e anotações; círculo inteiro; arco pelos pontos do
+    arco de verdade (extremos e os quadrantes que a varredura cruza)."""
+    xs, ys = [], []
+    for o in (doc.visiveis() if so_visiveis else doc.objetos):
+        if o.anotacao is not None:
+            for x, y in o.anotacao.pontos:
+                xs.append(x)
+                ys.append(y)
+            continue
+        p = o.primitiva
+        if p.tipo == "Círculo":
+            (cx, cy), r = p.pontos[0], p.raio
+            xs += [cx - r, cx + r]
+            ys += [cy - r, cy + r]
+        elif p.tipo == "Arco":
+            (cx, cy), r = p.pontos[0], p.raio
+            angulos = [p.inicio, p.inicio + p.varredura]
+            a0, a1 = sorted(angulos)
+            k = math.ceil(a0 / (math.pi / 2))
+            while k * math.pi / 2 <= a1:
+                angulos.append(k * math.pi / 2)
+                k += 1
+            for a in angulos:
+                xs.append(cx + r * math.cos(a))
+                ys.append(cy + r * math.sin(a))
+        else:
+            for x, y in p.pontos:
+                xs.append(x)
+                ys.append(y)
+    return (min(xs), min(ys), max(xs), max(ys)) if xs else None

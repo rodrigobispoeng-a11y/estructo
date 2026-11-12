@@ -372,7 +372,12 @@ class JanelaDetalhesTipicos(QDialog):
         conta = Counter(l.situacao for l in linhas)
         partes = [f"{conta['importado']} importados"] + [f"{conta[s]} {s}" for s in ("repetido", "já existe", "erro")
                                                           if conta[s]]
-        self.mensagem.setText("Pasta: " + ", ".join(partes))
+        fora = [f"{l.arquivo} ({l.situacao})" for l in linhas if l.situacao != "importado"]
+        texto = "Pasta: " + ", ".join(partes)
+        if fora:                                         # revisão do J.20d: dizer quais ficaram de fora
+            texto += ". Fora: " + "; ".join(fora[:5]) + (f" e mais {len(fora) - 5}" if len(fora) > 5 else "")
+        self.mensagem.setText(texto)
+        self.mensagem.setWordWrap(True)
         self._listar_categorias()
         return True
 

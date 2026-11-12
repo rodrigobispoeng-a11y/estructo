@@ -111,12 +111,34 @@ def circulo_pilar(cx: float, cy: float, diametro: float, angulo: float = 0.0) ->
                  for k in range(n))
 
 
+def poligono_abas(forma: str, abas, canto: str = "Canto 1") -> tuple[tuple[Ponto, ...], float, float]:
+    """K.2e3 (D-83): contorno do pilar Em L ou Em U nos eixos locais, com a origem no canto 1 da caixa envolvente
+    (x e y locais mínimos), e a caixa B × H. L: as abas se encontram no canto dado (os outros cantos espelham o do
+    canto 1). U: a alma embaixo (y local mínimo), as abas subindo nas pontas."""
+    if forma == "Em L":
+        (lx, ex), (ly, ey) = abas[0], abas[1]
+        pts = [(0.0, 0.0), (lx, 0.0), (lx, ex), (ey, ex), (ey, ly), (0.0, ly)]
+        espelho_x, espelho_y = canto in ("Canto 2", "Canto 3"), canto in ("Canto 3", "Canto 4")
+        pts = [(lx - u if espelho_x else u, ly - v if espelho_y else v) for u, v in pts]
+        return _anti_horario(pts), lx, ly
+    (lx, ea), (l1, e1), (l2, e2) = abas[0], abas[1], abas[2]
+    pts = [(0.0, 0.0), (lx, 0.0), (lx, l2), (lx - e2, l2), (lx - e2, ea), (e1, ea), (e1, l1), (0.0, l1)]
+    return _anti_horario(pts), lx, max(l1, l2)
+
+
 def contorno_do_pilar(pilar, lance) -> tuple[Ponto, ...]:
     """Seção do pilar em planta no lance: o polígono do lance (pilar poligonal, vértices relativos a x; y), o círculo
     de diâmetro b (pilar circular, K.2e1; o centro é o do quadrado b × b pela inserção) ou o retângulo b × h pelo
     ângulo e pela inserção."""
     if lance.poligono:
         return tuple((pilar.x + u, pilar.y + v) for u, v in lance.poligono)
+    if getattr(lance, "abas", None) and getattr(pilar, "forma", "") in ("Em L", "Em U"):
+        locais, bx, hy = poligono_abas(pilar.forma, lance.abas, getattr(pilar, "canto_abas", "Canto 1"))
+        fx, fy = _CANTOS[pilar.insercao]
+        x0, y0 = -fx * bx - bx / 2, -fy * hy - hy / 2           # canto 1 da caixa em relação ao ponto de inserção
+        c, s = math.cos(pilar.angulo), math.sin(pilar.angulo)
+        return tuple((pilar.x + (x0 + u) * c - (y0 + v) * s, pilar.y + (x0 + u) * s + (y0 + v) * c)
+                     for u, v in locais)
     if getattr(pilar, "forma", "") == "Circular":
         quadrado = retangulo_pilar(pilar.x, pilar.y, lance.b, lance.b, pilar.angulo, pilar.insercao)
         cx, cy = sum(q[0] for q in quadrado) / 4, sum(q[1] for q in quadrado) / 4

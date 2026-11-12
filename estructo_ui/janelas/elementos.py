@@ -44,6 +44,20 @@ def descricao_pilar(edificio: Edificio) -> DescricaoObjeto:
         Propriedade("h", "Dimensão h", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                     minimo_inclusivo=False, casas=1),
         Propriedade("forma", "Forma", "Seção", ESCOLHA, opcoes=_opcoes(el.FORMAS_PILAR)),
+        # K.2e3 (D-83): abas do Em L e do Em U, cada uma com comprimento e espessura; em branco nas outras formas
+        Propriedade("aba1_c", "Aba 1 (L: em x; U: alma): comprimento", "Seção", NUMERO, grandeza="dimensao_secao",
+                    minimo=0.0, minimo_inclusivo=False, casas=1),
+        Propriedade("aba1_e", "Aba 1: espessura", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                    minimo_inclusivo=False, casas=1),
+        Propriedade("aba2_c", "Aba 2 (L: em y; U: esquerda): comprimento", "Seção", NUMERO,
+                    grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False, casas=1),
+        Propriedade("aba2_e", "Aba 2: espessura", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                    minimo_inclusivo=False, casas=1),
+        Propriedade("aba3_c", "Aba 3 (U: direita): comprimento", "Seção", NUMERO, grandeza="dimensao_secao",
+                    minimo=0.0, minimo_inclusivo=False, casas=1),
+        Propriedade("aba3_e", "Aba 3: espessura", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                    minimo_inclusivo=False, casas=1),
+        Propriedade("canto_abas", "Canto do L", "Seção", ESCOLHA, opcoes=_opcoes(el.CANTOS_ABAS)),
         Propriedade("insercao", "Ponto de inserção", "Seção", ESCOLHA, opcoes=_opcoes(el.INSERCOES_PILAR)),
         Propriedade("angulo", "Ângulo de inserção", "Seção", NUMERO, grandeza="angulo", casas=1),
         Propriedade("revestimento", "Revestimento", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1),
@@ -220,6 +234,12 @@ class AtributosPilar(_NaOcorrencia):
             return lido
         if chave == "escopo":
             return self.escopo
+        if chave[:3] == "aba" and chave[4:5] == "_":
+            lance = self._lance()
+            k, i = int(chave[3]) - 1, 0 if chave.endswith("_c") else 1
+            if lance is None or not lance.abas or k >= len(lance.abas):
+                return None                           # K.2e3: em branco fora do L e do U
+            return lance.abas[k][i]
         if chave in ("b", "h"):
             lance = self._lance()
             if lance is not None and lance.poligono:
@@ -252,6 +272,22 @@ class AtributosPilar(_NaOcorrencia):
             lance = self._lance()
             if lance is not None:
                 el.alterar_secao(self.pilar, lance.pavimento_id, escopo=self.escopo, **{chave: valor})
+        elif chave[:3] == "aba" and chave[4:5] == "_":
+            lance = self._lance()
+            k, i = int(chave[3]) - 1, 0 if chave.endswith("_c") else 1
+            if lance is not None and lance.abas and k < len(lance.abas):
+                antes = [tuple(a) for a in lance.abas]
+                alvos = [lance] if self.escopo == "atual" else [lc for lc in self.pilar.lances if lc.abas == antes]
+                for lc in alvos:
+                    novas = [list(a) for a in lc.abas]
+                    novas[k][i] = float(valor)
+                    el.definir_abas(self.pilar, lc, [tuple(a) for a in novas])
+        elif chave == "forma" and valor in el.FORMAS_COM_ABAS:
+            # K.2e3: Em L / Em U a partir da caixa b × h atual (sai do poligonal)
+            self.pilar.forma = valor
+            for lc in self.pilar.lances:
+                if not lc.abas or len(lc.abas) != el.FORMAS_COM_ABAS[valor]:
+                    el.definir_abas(self.pilar, lc, el.abas_padrao(valor, lc.b, lc.h))
         elif chave == "forma" and valor in ("Retangular", "Circular") and (self._lance() is not None
                                                                          and self._lance().poligono):
             # 10/11/2026: com b e h travados no poligonal, a Forma Retangular volta a seção ao b × h guardado (D-42);
@@ -261,6 +297,9 @@ class AtributosPilar(_NaOcorrencia):
             self.pilar.forma = valor
         else:
             setattr(self.pilar, chave, valor)
+            if chave == "forma":
+                for lc in self.pilar.lances:          # K.2e3: fora do L e do U, a caixa b × h volta a ser a seção
+                    el.definir_abas(self.pilar, lc, None)
             if chave in ("nasce_pavimento_id", "morre_pavimento_id"):
                 el.sincronizar_lances(self.edificio, self.pilar)
 

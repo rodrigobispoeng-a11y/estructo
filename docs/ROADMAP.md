@@ -287,8 +287,13 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] K.2e2 Corpos separados pelas juntas: decisão do Eng. Rodrigo (11/11/2026 22h12) "um edifício por corpo"; cada
   edifício gera o seu pórtico e as suas grelhas; corpos e juntas dentro do edifício só avisam; a tabela sai dos Dados
   do edifício (fica nos arquivos que já a usavam) (D-82)
-- [ ] K.2e3 Pilar Em L, Em U e Perfil sem polígono (faltam as dimensões das abas no lance) e poligonal com lado
-  inclinado (integração numérica, G04; hoje erro K2-SECAO)
+- [x] K.2e3 Pilar Em L e Em U pelas abas (decisão do Eng. Rodrigo, 11/11/2026 22h25, "abas independentes"): cada aba
+  com comprimento e espessura, canto do L; contorno, seção (pelo polígono, J pela soma dos retângulos), título L60/40 e
+  U80/50, painel (D-83)
+- [ ] K.2e5 Pilar Perfil (catálogo de perfis) e poligonal com lado inclinado (integração numérica, G04; hoje K2-SECAO)
+- [ ] J.21 Medir no 3D com captura (pedido de 11/11/2026 22h28): snaps de vértice, face e perpendicular, priorizando
+  medidas ortogonais; clique em vértice → outro vértice, perpendicular a uma face ou ponto qualquer; clique em face →
+  perpendicular à outra face nas três direções ortogonais ou ponto qualquer
 - [ ] K.2e4 Mecanismo por rótulas (seção 10, com o solver, G04)
 - [ ] K.3d Demais pendências da grelha (declaradas como aviso no snapshot): engaste parcial das vigas (G10), plastificação no pilar dentro da laje (G13) junto com as barras rígidas dentro do pilar (G14), lajes nervuradas e treliçadas (faltam os campos de nervura na laje), laje com rebaixo fora do plano, folga fixa de 2 cm entre a laje e a face da viga, testes do toco G12 em viga inclinada e no nó da mola G7, transferência grelha → pórtico (ANA-02, com as cargas do K.4)
 - [ ] K.5 Vista analítica no 3D: sólido desligado, barras, nós, vínculos, eixos locais e cargas, com o aviso "não comparado com o TQS" até o K.7

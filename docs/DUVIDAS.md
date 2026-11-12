@@ -1059,6 +1059,19 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   segundo ponto, o começo do traço sob o texto; a chamada sai da borda do círculo até ele, e o traço vai para o lado
   em que o texto foi. Largar o texto sobre o símbolo tira a chamada.
 
+## D-83 — Pilar Em L e Em U pelas abas (hipóteses adotadas, 11/11/2026 22h35, K.2e3)
+
+- Decisão do Eng. Rodrigo (22h25): abas independentes. Em L: aba 1 ao longo do x local e aba 2 ao longo do y local,
+  cada uma com comprimento total e espessura; "Canto do L" escolhe o canto da caixa em que elas se encontram. Em U:
+  alma ao longo do x (embaixo, no y local mínimo) e as duas abas subindo nas pontas, cada uma com o seu comprimento
+  (contando a alma) e a sua espessura. A abertura do U se gira pelo ângulo do pilar.
+- b e h passam a ser a caixa envolvente (o painel continua mostrando); digitar b ou h no L/U muda o comprimento das
+  abas (b: a do x ou a alma; h: as do y). A inserção (Centro, cantos) vale para a caixa, como no retangular.
+- Ao escolher Em L ou Em U, as abas começam pela caixa b × h atual com espessura de 20 cm (ou menos, para caber);
+  voltar a outra forma tira as abas.
+- Seção: a do contorno (K.2c), com J pela soma dos retângulos (aproximação marcada, MODELO-ANALITICO 4.2).
+- Perfil (metálico) continua com K2-SECAO até haver catálogo (K.2e5).
+
 ## D-82 — Juntas de dilatação: um edifício por corpo (DECIDIDA, 11/11/2026 22h12, K.2e2)
 
 - Decisão do Eng. Rodrigo no cartão: cada corpo separado por junta é lançado como um edifício do projeto. Não há

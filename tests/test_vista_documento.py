@@ -14,13 +14,13 @@ R = math.radians
 
 
 def _doc():
-    doc = dd.DocumentoDesenho(niveis=[dd.NivelDesenho(0, "Geral"), dd.NivelDesenho(1, "Escondido", visivel=False),
+    doc = dd.DocumentoDesenho(niveis=[dd.NivelDesenho(9, "Geral"), dd.NivelDesenho(1, "Escondido", visivel=False),
                                       dd.NivelDesenho(2, "Travado", travado=True)])
     doc.objetos = [
-        dd.ObjetoDesenho(0, Primitiva("Polilinha", [(0.0, 0.0), (2.0, 0.0), (2.0, 1.0)]), id="P"),
-        dd.ObjetoDesenho(0, Primitiva("Círculo", [(4.0, 0.5)], raio=0.5), id="C"),
-        dd.ObjetoDesenho(0, Primitiva("Arco", [(0.0, 3.0)], raio=1.0, inicio=0.0, varredura=R(90)), id="A"),
-        dd.ObjetoDesenho(0, anotacao=DesenhoPlanta(pontos=[(1.0, 2.0)], texto="N1"), id="T"),
+        dd.ObjetoDesenho(9, Primitiva("Polilinha", [(0.0, 0.0), (2.0, 0.0), (2.0, 1.0)]), id="P"),
+        dd.ObjetoDesenho(9, Primitiva("Círculo", [(4.0, 0.5)], raio=0.5), id="C"),
+        dd.ObjetoDesenho(9, Primitiva("Arco", [(0.0, 3.0)], raio=1.0, inicio=0.0, varredura=R(90)), id="A"),
+        dd.ObjetoDesenho(9, anotacao=DesenhoPlanta(pontos=[(1.0, 2.0)], texto="N1"), id="T"),
         dd.ObjetoDesenho(1, Primitiva("Linha", [(0.0, -2.0), (1.0, -2.0)]), id="ESC"),
         dd.ObjetoDesenho(2, Primitiva("Linha", [(3.0, -2.0), (4.0, -2.0)]), id="TRV"),
     ]
@@ -155,9 +155,9 @@ def test_shift_alterna_e_apagar_avisa_a_selecao_nova(vista):
 def test_anotacoes_com_o_desenho_do_nucleo_e_clique_no_texto(qtbot):
     # cota linear horizontal de (0, 0) a (1, 0): mede 1 m = "100" (cm, estilo padrão), sem cadeado no documento solto
     doc = dd.DocumentoDesenho(escala=50, objetos=[
-        dd.ObjetoDesenho(0, anotacao=DesenhoPlanta(tipo="Cota linear", pontos=[(0.0, 0.0), (1.0, 0.0), (0.5, 0.3)],
+        dd.ObjetoDesenho(1, anotacao=DesenhoPlanta(tipo="Cota linear", pontos=[(0.0, 0.0), (1.0, 0.0), (0.5, 0.3)],
                                                    orientacao="horizontal"), id="K"),
-        dd.ObjetoDesenho(0, anotacao=DesenhoPlanta(pontos=[(2.0, 0.0)], texto="N1"), id="T")])
+        dd.ObjetoDesenho(1, anotacao=DesenhoPlanta(pontos=[(2.0, 0.0)], texto="N1"), id="T")])
     v = dv.VistaDocumento(doc)
     qtbot.addWidget(v)
     v.resize(800, 600)
@@ -170,3 +170,30 @@ def test_anotacoes_com_o_desenho_do_nucleo_e_clique_no_texto(qtbot):
     centro = texto.mapToScene(texto.boundingRect().center())
     v.clique_esquerdo(QPointF(v.canvas.mapFromScene(centro)))
     assert v.selecionados == ["T"]
+
+
+def test_pena_do_nivel_na_tela_e_nas_formas(qtbot):
+    # nível 1: na tela, a cor ACI 1 (vermelho, #FF0000) em 1 px cosmético; nas fôrmas (Ctrl+P), a pena impressa do
+    # nível no esquema padrão (0,50 mm) na escala 1:50 → 0,50 × 50 / 1000 = 0,025 m do modelo, fundo branco
+    doc = dd.DocumentoDesenho(escala=50, niveis=[dd.NivelDesenho(1, "Fôrma")], objetos=[
+        dd.ObjetoDesenho(1, Primitiva("Linha", [(0.0, 0.0), (1.0, 0.0)]), id="L")])
+    v = dv.VistaDocumento(doc)
+    qtbot.addWidget(v)
+    v.show()
+    qtbot.waitExposed(v)
+    caneta = v.itens["L"].pen()
+    assert caneta.color().name().upper() == "#FF0000" and caneta.isCosmetic() and caneta.widthF() == 1.0
+    v.selecionar(["L"])
+    avisos = []
+    v.selecaoMudou.connect(avisos.append)
+    v.setFocus()
+    qtbot.keyClick(v, Qt.Key.Key_P, Qt.KeyboardModifier.ControlModifier)
+    assert v.modo_plotagem and v.selecionados == [] and v.fundo_pintado().name().upper() == "#FFFFFF"
+    assert avisos == [[]]                                    # o painel de propriedades fica sabendo
+    caneta = v.itens["L"].pen()
+    assert not caneta.isCosmetic() and caneta.widthF() == pytest.approx(0.025)
+    assert caneta.color().name() == "#000000"
+    v.clique_esquerdo(QPointF(v.canvas.mapFromScene(QPointF(0.5, 0.0))))
+    assert v.selecionados == []                              # fôrmas sem seleção nem edição
+    qtbot.keyClick(v, Qt.Key.Key_P, Qt.KeyboardModifier.ControlModifier)
+    assert not v.modo_plotagem and v.itens["L"].pen().isCosmetic()

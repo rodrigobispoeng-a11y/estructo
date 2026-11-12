@@ -5,8 +5,8 @@ do documento, o detalhe típico, as armaduras) passam a usar igual.
 A geometria das cotas continua no domínio (`estructo.desenho.cotas`); aqui fica o traço na cena. Textos e símbolos
 estão em mm de papel e chegam ao modelo pela escala da vista (`pl.altura_no_modelo`).
 
-Ganchos da aplicação (com padrão neutro): `estilo_projeto` (estilo de cota e cores), `cor_parte(objeto, parte)`,
-`texto_do_nivel(d)`, `z_anotacao` e `z_hachura`.
+Ganchos da aplicação (com padrão neutro): `estilo_projeto` (estilo de cota e cores), `texto_do_nivel(d)`,
+`z_anotacao`, `z_hachura` e `mostrar_cadeado`; as cores das partes vêm do esquema (`EstilosNucleo.cor_parte`).
 """
 from __future__ import annotations
 
@@ -93,10 +93,6 @@ class AnotacoesNucleo:
     z_anotacao = 5.0
     z_hachura = 0.5
     mostrar_cadeado = True       # J.15g1; o documento solto não tem cota paramétrica (D-135)
-
-    def cor_parte(self, objeto: str, parte: str) -> str:
-        """Cor da parte no esquema de cores da aplicação; sem esquema, a cor do traço."""
-        return "#1E2633"
 
     def texto_do_nivel(self, d) -> str:
         """O texto do nível: o digitado; sem ele, a aplicação diz a cota (a planta usa a do pavimento)."""

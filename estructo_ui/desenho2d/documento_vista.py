@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QPainterPath, QPen
+from PySide6.QtGui import QColor, QPainterPath
 from PySide6.QtWidgets import QGraphicsPathItem, QGraphicsScene, QVBoxLayout
 
 from estructo.desenho import comandos_documento as cd
@@ -23,7 +23,6 @@ from estructo_ui.desenho2d import selecao as sel
 from estructo_ui.desenho2d.selecao import ARRASTO_MINIMO_PX
 from estructo_ui.desenho2d.vista import CanvasDesenho2D, VistaDesenho2D
 
-COR_TRACO = {False: "#1E2633", True: "#D8DEE4"}
 COR_TRAVADO = "#9AA3AB"
 COR_SELECAO = "#2F80ED"
 Z_OBJETO, Z_SELECAO, Z_GRIP = 0.0, 5.0, 10.0
@@ -148,10 +147,15 @@ class VistaDocumento(VistaDesenho2D):
         self.selecionados = [k for k in self.selecionados if k in livres]   # apagado, desfeito ou travado sai
         for k, o in enumerate(self.doc.visiveis()):
             selecionado = o.id in self.selecionados
-            cor = COR_SELECAO if selecionado else (COR_TRAVADO if o.nivel in travados else
-                                                   COR_TRACO[self.fundo_escuro])
-            caneta = QPen(QColor(cor), 2.0 if selecionado else 1.0)
-            caneta.setCosmetic(True)
+            # P.1e2: a cor e a pena do nível (na tela, a cor ACI; nas fôrmas, a pena impressa); a seleção e o nível
+            # travado só na tela
+            if selecionado:
+                caneta = self.caneta_do_nivel(o.nivel, QColor(COR_SELECAO), 2.0)
+            elif o.nivel in travados and not self.modo_plotagem:
+                caneta = self.caneta_do_nivel(o.nivel, QColor(COR_TRAVADO))
+            else:
+                caneta = self.caneta_do_nivel(o.nivel)
+            cor = caneta.color().name()
             if o.primitiva is not None:
                 item = QGraphicsPathItem(caminho_da_primitiva(o.primitiva))
                 self.cena.addItem(item)
@@ -256,7 +260,19 @@ class VistaDocumento(VistaDesenho2D):
         return True
 
     # --- mouse ----------------------------------------------------------------------------------------------------
+    def _antes_de_plotar(self) -> None:
+        self._arrasto_vertice = None
+        if self.selecionados:                   # as fôrmas são a folha impressa: sem seleção nem edição
+            self.selecionados = []
+            self.selecaoMudou.emit([])
+
+    def alternar_plotagem(self) -> None:
+        """Ctrl+P: fôrmas (a folha como sai impressa) e de volta ao modelador."""
+        self.definir_estado_plotagem("modelador" if self.modo_plotagem else "formas")
+
     def clique_esquerdo(self, pos, somar: bool = False) -> None:
+        if self.modo_plotagem:
+            return
         alvo = self.vertices_do_grip()
         if alvo is not None:
             k = self.indice_do_grip(pos, self.grips_vertice)
@@ -296,6 +312,8 @@ class VistaDocumento(VistaDesenho2D):
             self.desfazer()
         elif ctrl and evento.key() == Qt.Key.Key_Y:
             self.refazer()
+        elif ctrl and evento.key() == Qt.Key.Key_P:
+            self.alternar_plotagem()
         elif evento.key() == Qt.Key.Key_Delete and self.selecionados:
             self.comando(cd.apagar)
         elif evento.key() == Qt.Key.Key_Escape:

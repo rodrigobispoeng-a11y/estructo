@@ -44,7 +44,8 @@ TIPOS_DOCUMENTO: dict[str, tuple[str, str]] = {
     "puncao": ("armaduras", "Punção"),
     "prancha": ("armaduras", "Prancha"),
 }
-NIVEL_PADRAO = 0
+NIVEL_PADRAO = 1                   # o nível vai à cor e à pena (1 a 255, como o índice ACI; D-136)
+NIVEL_MIN, NIVEL_MAX = 1, 255
 ESCALA_MIN, ESCALA_MAX = 1, 1000
 
 
@@ -118,8 +119,8 @@ def validar(doc: DocumentoDesenho) -> list[str]:
     if not doc.niveis:
         erros.append("o documento precisa de ao menos um nível")
     numeros = [n.numero for n in doc.niveis]
-    if any(not _inteiro(k) or k < 0 for k in numeros):
-        erros.append("número de nível deve ser inteiro de 0 em diante")
+    if any(not _inteiro(k) or not NIVEL_MIN <= k <= NIVEL_MAX for k in numeros):
+        erros.append(f"número de nível deve ser inteiro de {NIVEL_MIN} a {NIVEL_MAX}")
     if len(set(numeros)) != len(numeros):
         erros.append("número de nível repetido")
     for n in doc.niveis:

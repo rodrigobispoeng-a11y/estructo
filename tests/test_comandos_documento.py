@@ -20,14 +20,14 @@ def _perto(a, b, tol=1e-9):
 
 
 def _doc():
-    doc = dd.DocumentoDesenho(niveis=[dd.NivelDesenho(0, "Geral"), dd.NivelDesenho(1, "Escondido", visivel=False),
+    doc = dd.DocumentoDesenho(niveis=[dd.NivelDesenho(9, "Geral"), dd.NivelDesenho(1, "Escondido", visivel=False),
                                       dd.NivelDesenho(2, "Travado", travado=True), dd.NivelDesenho(3, "Cotas")])
     doc.objetos = [
-        dd.ObjetoDesenho(0, Primitiva("Linha", [(1.0, 0.0), (2.0, 0.0)]), id="L"),
-        dd.ObjetoDesenho(0, Primitiva("Círculo", [(1.0, 1.0)], raio=0.5), id="C"),
+        dd.ObjetoDesenho(9, Primitiva("Linha", [(1.0, 0.0), (2.0, 0.0)]), id="L"),
+        dd.ObjetoDesenho(9, Primitiva("Círculo", [(1.0, 1.0)], raio=0.5), id="C"),
         # arco de 0° a 90° de raio 1 em volta da origem: de (1, 0) a (0, 1)
-        dd.ObjetoDesenho(0, Primitiva("Arco", [(0.0, 0.0)], raio=1.0, inicio=0.0, varredura=R(90)), id="A"),
-        dd.ObjetoDesenho(0, Primitiva("Polilinha", [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)]), id="P"),
+        dd.ObjetoDesenho(9, Primitiva("Arco", [(0.0, 0.0)], raio=1.0, inicio=0.0, varredura=R(90)), id="A"),
+        dd.ObjetoDesenho(9, Primitiva("Polilinha", [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)]), id="P"),
         dd.ObjetoDesenho(3, anotacao=DesenhoPlanta(pontos=[(1.0, 0.0)], texto="N1", angulo=0.0), id="T"),
         dd.ObjetoDesenho(1, Primitiva("Linha", [(5.0, 5.0), (6.0, 5.0)]), id="ESC"),
         dd.ObjetoDesenho(2, Primitiva("Linha", [(7.0, 7.0), (8.0, 7.0)]), id="TRV"),
@@ -115,7 +115,7 @@ def test_espelhar_sem_apagar_cria_copias_com_ids_novos():
     _executar_e_voltar(doc, dif)
     assert len(doc.objetos) == n + 1
     nova = doc.objetos[-1]
-    assert nova.id not in ("L",) and nova.nivel == 0
+    assert nova.id not in ("L",) and nova.nivel == 9
     assert _perto(sum(nova.primitiva.pontos, ()), (-1.0, 0.0, -2.0, 0.0))
     assert _perto(sum(_obj(doc, "L").primitiva.pontos, ()), (1.0, 0.0, 2.0, 0.0))
 
@@ -195,13 +195,13 @@ def test_criar_apagar_e_trocar_nivel_desfazem_na_ordem():
     assert _obj(doc, "L").nivel == 3
     hist.desfazer()
     hist.desfazer()
-    assert _obj(doc, "L").nivel == 0 and all(o.id != "N" for o in doc.objetos)
+    assert _obj(doc, "L").nivel == 9 and all(o.id != "N" for o in doc.objetos)
     with pytest.raises(cd.ComandoRecusado, match="nível 2"):
         cd.trocar_nivel(doc, ["L"], 2)
-    with pytest.raises(cd.ComandoRecusado, match="nível 9"):
-        cd.criar(doc, [dd.ObjetoDesenho(9, Primitiva("Linha", [(0, 0), (0, 1)]))])
+    with pytest.raises(cd.ComandoRecusado, match="nível 8"):
+        cd.criar(doc, [dd.ObjetoDesenho(8, Primitiva("Linha", [(0, 0), (0, 1)]))])
     with pytest.raises(cd.ComandoRecusado, match="repetido"):
-        cd.criar(doc, [dd.ObjetoDesenho(0, Primitiva("Linha", [(0, 0), (0, 1)]), id="L")])
+        cd.criar(doc, [dd.ObjetoDesenho(9, Primitiva("Linha", [(0, 0), (0, 1)]), id="L")])
 
 
 @pytest.mark.parametrize("ident", ["ESC", "TRV"])
@@ -232,7 +232,7 @@ def test_historico_recusa_resultado_invalido_e_volta():
     doc = _doc()
     antes = dd.para_dict(doc)
     ruim = cd.DiferencaDocumento("x", doc.id, criados=(cd.EntradaDocumento(
-        "Z", len(doc.objetos), dd.ObjetoDesenho(0, Primitiva("Círculo", [(0, 0)], raio=-1.0), id="Z")),))
+        "Z", len(doc.objetos), dd.ObjetoDesenho(9, Primitiva("Círculo", [(0, 0)], raio=-1.0), id="Z")),))
     hist = cd.HistoricoDocumento(doc)
     with pytest.raises(cd.ComandoRecusado, match="raio"):
         hist.executar(ruim)
@@ -294,7 +294,7 @@ def test_desfazer_ou_refazer_recusado_fica_na_pilha():
 
 def test_criado_e_apagado_nao_compartilham_o_objeto_com_a_diferenca():
     doc = _doc()
-    novo = dd.ObjetoDesenho(0, Primitiva("Linha", [(0.0, 0.0), (0.0, 1.0)]), id="N")
+    novo = dd.ObjetoDesenho(9, Primitiva("Linha", [(0.0, 0.0), (0.0, 1.0)]), id="N")
     hist = cd.HistoricoDocumento(doc)
     hist.executar(cd.criar(doc, [novo]))
     assert _obj(doc, "N") is not novo

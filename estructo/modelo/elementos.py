@@ -70,10 +70,16 @@ class LancePilar:
     # pilar poligonal (pedido de 09/11/2026 22h18, grip no vértice): vértices em m relativos ao ponto de inserção
     # (x; y), nos eixos globais; None = retângulo b × h pelo ângulo e pela inserção
     poligono: list[tuple[float, float]] | None = None
+    # K.2e3 (decisão de 11/11/2026 22h25, D-83): pilar Em L e Em U pelas abas, (comprimento, espessura) em m. Em L:
+    # [aba ao longo do x local, aba ao longo do y local]; Em U: [alma ao longo do x, aba da esquerda, aba da direita]
+    # (as abas ao longo do y, com o comprimento total contando a alma). b e h viram a caixa envolvente.
+    abas: list[tuple[float, float]] | None = None
 
     def __post_init__(self) -> None:
         if self.poligono is not None:
             self.poligono = [(float(u), float(v)) for u, v in self.poligono]
+        if self.abas is not None:
+            self.abas = [(float(c), float(e)) for c, e in self.abas]
 
 
 @dataclass
@@ -84,6 +90,7 @@ class Pilar:
     y: float = 0.0
     angulo: float = 0.0                # rad
     forma: str = FORMAS_PILAR[0]
+    canto_abas: str = "Canto 1"         # K.2e3: no pilar Em L, o canto da caixa em que as duas abas se encontram
     insercao: str = INSERCOES_PILAR[0]
     revestimento: float = 0.0          # m
     nasce_em: str = APOIOS_PILAR[0]
@@ -547,10 +554,56 @@ def sincronizar_lances(edificio, pilar: Pilar) -> None:
     anterior = pilar.lances[0] if pilar.lances else LancePilar("")
     for p in plantas:
         lc = existentes.get(p.id) or LancePilar(p.id, anterior.b, anterior.h,
-                                                 list(anterior.poligono) if anterior.poligono else None)
+                                                 list(anterior.poligono) if anterior.poligono else None,
+                                                 list(anterior.abas) if anterior.abas else None)
         novos.append(lc)
         anterior = lc
     pilar.lances = novos
+
+
+CANTOS_ABAS = ("Canto 1", "Canto 2", "Canto 3", "Canto 4")
+FORMAS_COM_ABAS = {"Em L": 2, "Em U": 3}
+
+
+def abas_padrao(forma: str, b: float, h: float) -> list[tuple[float, float]]:
+    """Abas iniciais ao escolher Em L ou Em U a partir de b × h (espessura de 20 cm, menor que a outra aba)."""
+    if forma == "Em L":
+        return [(b, min(0.20, h / 2)), (h, min(0.20, b / 2))]
+    return [(b, min(0.20, h / 2)), (h, min(0.20, b / 3)), (h, min(0.20, b / 3))]
+
+
+def definir_abas(pilar: Pilar, lance: LancePilar, abas) -> None:
+    """K.2e3: grava as abas do lance (None tira) e põe em b × h a caixa envolvente; a seção deixa de ser poligonal."""
+    if abas is None:
+        lance.abas = None
+        return
+    lance.abas = [(float(c), float(e)) for c, e in abas]
+    lance.poligono = None
+    lance.b = lance.abas[0][0]
+    lance.h = lance.abas[1][0] if pilar.forma == "Em L" or len(lance.abas) < 3 else max(lance.abas[1][0],
+                                                                                         lance.abas[2][0])
+
+
+def problemas_abas(forma: str, abas) -> list[str]:
+    """Abas que não formam a seção (D-83): quantidade, valores positivos e espessuras que cabem."""
+    n = FORMAS_COM_ABAS.get(forma)
+    if n is None or abas is None:
+        return []
+    if len(abas) != n:
+        return [f"{forma} precisa de {n} abas"]
+    if not all(_finito(v) and v > 0 for par in abas for v in par):
+        return ["comprimento e espessura das abas devem ser maiores que zero"]
+    (c0, e0), (c1, e1) = abas[0], abas[1]
+    if forma == "Em L":
+        if e0 >= c1 or e1 >= c0:
+            return ["a espessura de uma aba deve ser menor que o comprimento da outra"]
+        return []
+    c2, e2 = abas[2]
+    if e0 >= min(c1, c2):
+        return ["a espessura da alma deve ser menor que o comprimento das abas"]
+    if e1 + e2 >= c0:
+        return ["a espessura das duas abas deve caber no comprimento da alma"]
+    return []
 
 
 def alterar_secao(pilar: Pilar, pavimento_id: str, b: float | None = None, h: float | None = None,
@@ -563,8 +616,18 @@ def alterar_secao(pilar: Pilar, pavimento_id: str, b: float | None = None, h: fl
     if atual is None:
         raise KeyError(f"{pilar.nome} não passa pela planta {pavimento_id}")
     alvos = [atual] if escopo == "atual" else [lc for lc in pilar.lances
-                                               if (lc.b, lc.h, lc.poligono) == (atual.b, atual.h, atual.poligono)]
+                                               if (lc.b, lc.h, lc.poligono, lc.abas)
+                                               == (atual.b, atual.h, atual.poligono, atual.abas)]
     for lc in alvos:
+        if lc.abas is not None and pilar.forma in FORMAS_COM_ABAS:
+            # K.2e3: no L e no U, b e h são os comprimentos das abas (o do x e o do y)
+            abas = list(lc.abas)
+            if b is not None:
+                abas[0] = (b, abas[0][1])
+            if h is not None:
+                abas[1:] = [(h, e) for _c, e in abas[1:]]
+            definir_abas(pilar, lc, abas)
+            continue
         if b is not None:
             lc.b = b
         if h is not None:
@@ -791,7 +854,11 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: planta em que morre não definida."))
     if pilar.nasce_pavimento_id in ids_pav and pilar.morre_pavimento_id in ids_pav and not plantas:
         p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: morre abaixo da planta em que nasce."))
+    if pilar.forma in FORMAS_COM_ABAS and pilar.canto_abas not in CANTOS_ABAS:
+        p.append(Problema(ERRO, f"{base}.canto_abas", f"{nome}: canto das abas desconhecido ({pilar.canto_abas})."))
     for k, lc in enumerate(pilar.lances):
+        p.extend(Problema(ERRO, f"{base}.lances[{k}].abas", f"{nome}: {m}.")
+                 for m in problemas_abas(pilar.forma, lc.abas))
         if lc.poligono is not None:               # pilar poligonal: polígono simples com área
             erros = pg.problemas_poligono(lc.poligono) if len(lc.poligono) >= 3 else ["menos de 3 vértices"]
             if not erros and abs(pg.area_assinada(lc.poligono)) <= pg.TOL:
@@ -1125,7 +1192,7 @@ class ElementoFisico:
     geometria: tuple                                 # pilar: ((x, y),); viga: eixo; abertura: contorno;
     #                                                 laje: (contorno, (furo, ...), rebaixo)
     material: tuple[float | None, ...]               # fck (MPa) efetivo por planta; abertura: (None,)
-    secao: tuple                                     # pilar: ((b, h, polígono), ...) por planta; viga: (b, h); laje: (espessura,)
+    secao: tuple                                     # pilar: ((b, h, polígono, abas), ...) por planta; viga: (b, h); laje: (espessura,)
     relacoes: tuple[tuple[str, str], ...]            # (papel, id)
     objeto: Any = field(compare=False, repr=False, default=None)
 
@@ -1140,7 +1207,7 @@ def elementos_fisicos(edificio) -> list[ElementoFisico]:
                      for i in plantas)
         relacoes = (("nasce_em", pilar.nasce_pavimento_id), ("morre_em", pilar.morre_pavimento_id))
         saida.append(ElementoFisico(pilar.id, pilar.revisao, "Pilar", pilar.nome, plantas, ((pilar.x, pilar.y),),
-                                    fcks, tuple((lc.b, lc.h, tuple(lc.poligono or ())) for lc in pilar.lances),
+                                    fcks, tuple((lc.b, lc.h, tuple(lc.poligono or ()), tuple(lc.abas or ())) for lc in pilar.lances),
                                     relacoes, pilar))
     for pav in edificio.pavimentos:
         fck = edificio.fck_do_pavimento(pav)

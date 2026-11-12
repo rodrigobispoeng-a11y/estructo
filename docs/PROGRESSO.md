@@ -6,6 +6,14 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — K.2e3, pilar Em L e Em U pelas abas
+
+- `LancePilar.abas` e `Pilar.canto_abas`; `definir_abas`, `abas_padrao`, `problemas_abas` (validação); `alterar_secao`
+  com b/h mexendo nos comprimentos das abas. `solidos.poligono_abas` e `contorno_do_pilar` (caixa pela inserção).
+- Pórtico e grelha aceitam o L e o U com abas; título L60/40 e U80/50; painel com as três abas e o canto do L (D-83).
+- Testes: `tests/test_pilar_abas.py` (áreas e centroides à mão, inércia do L, validação, título, painel, gravação).
+  Captura `docs/capturas/K2e3-pilares-l-e-u.png`. Novo pedido anotado: J.21 (medir no 3D com captura).
+
 ## 11/11/2026 — K.2e2, um edifício por corpo
 
 - Decisão do Eng. Rodrigo (22h12): juntas de dilatação = um edifício por corpo (D-82). Os geradores já geram por

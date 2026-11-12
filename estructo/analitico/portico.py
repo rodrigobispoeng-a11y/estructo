@@ -16,7 +16,7 @@ K.3; as cargas, o K.4). Regras aplicadas, cada uma da especificação aprovada e
 - K.2c: pilar poligonal (contorno do lance, propriedades nos eixos locais, J aproximado); canto em L de vigas
   desenhado face a face, sem pilar, ligado por elo rígido.
 - K.2d (D-61): canto em L oblíquo (tolerância b/(2·sen α)) e diafragma por nó mestre e escravos (critério, Q3 (a)).
-Corpos: um edifício por corpo (D-82, K.2e2). Pendentes (K.2e): pilar Em L/Em U/Perfil sem polígono e polígono com
+Corpos: um edifício por corpo (D-82, K.2e2). Pilar Em L e Em U pelas abas (K.2e3, D-83). Pendentes (K.2e): pilar Perfil sem polígono e polígono com
 lado inclinado (erro K2-SECAO), mecanismo por rótulas (com o solver).
 """
 from __future__ import annotations
@@ -197,7 +197,9 @@ class _Gerador:
     def pilares(self) -> None:
         ordem = {(i.pavimento_id, i.indice): k for k, i in enumerate(self.instancias)}
         for pilar in sorted(self.ed.pilares, key=lambda x: x.id):
-            if pilar.forma not in ("Retangular", "Circular") and not all(lc.poligono for lc in pilar.lances):
+            com_abas = pilar.forma in ("Em L", "Em U") and all(lc.abas for lc in pilar.lances)      # K.2e3
+            if pilar.forma not in ("Retangular", "Circular") and not com_abas \
+                    and not all(lc.poligono for lc in pilar.lances):
                 self.erro("K2-SECAO", f"{pilar.nome}: seção {pilar.forma} sem contorno no lance; desenhe o pilar como "
                           "poligonal (MODELO-ANALITICO 11)", pilar.id)
                 continue
@@ -230,8 +232,8 @@ class _Gerador:
                     z1 -= p.desnivel_topo
                 origem_no = ct.OrigemAnalitica(pilar.id, pilar.revisao, "no", None, inst.indice, 1, "pilar")
                 no_nivel = self.no(cx, cy, z0, pav.id, inst.indice, origem_no)
-                if lance.poligono:
-                    secao = self.secao_poligonal(poligono, p.angulo)
+                if lance.poligono or (lance.abas and pilar.forma in ("Em L", "Em U")):
+                    secao = self.secao_poligonal(poligono, p.angulo)        # K.2e3: o L e o U pelo contorno
                 elif pilar.forma == "Circular":
                     secao = self.secao_circular(lance.b)          # K.2e1: diâmetro = b; seção exata, não o polígono
                 else:

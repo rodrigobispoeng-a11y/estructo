@@ -1,0 +1,277 @@
+"""K.7b: edifício do Estructo a partir dos LDF (D-98). LDF inventados; oráculos à mão no próprio teste."""
+import math
+
+import pytest
+
+from estructo.modelo import Obra, Projeto, validar
+from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
+from estructo.tqs.ldf import ler_ldf
+
+FATOR = 9.80665
+
+BASE = """GEOMETRIA
+ 1 0.0, 0.0
+ 2 500.0, 0.0
+ 3 500.0, 400.0
+ 4 0.0, 400.0
+  VB1 EIXO 1PA 2PB
+  PA 1 NAS AP9001
+  P9001 'B1' 1 FUNDACAO RPA
+  PB 2 NAS
+FIM
+DIMENSOES
+  VB1 S1 15.0/40.0 TOR 100.00
+  PA R 30.000/20.000 BASE 15.000000,10.000000 HFUN 60.000
+  P9001 R 80.000/80.000 BASE 40.0,40.0
+  PB R 20.000/20.000 BASE 0.000000,0.000000
+FIM
+"""
+
+TOPO = """GEOMETRIA
+ 1 0.0, 0.0
+ 2 500.0, 0.0
+ 3 500.0, 400.0
+ 4 0.0, 400.0
+ 5 250.0, 0.0
+ 6 250.0, 400.0
+ 7 250.0, 400.3
+ 8 0.0, 200.0
+  VT1 EIXO 1PA 5RVT3 2PB
+  VT2 EIXO 4N 6RVT3 3N
+  VT3 EIXO 5AVT1 6AVT2 7N
+  VT4 EIXO 1PA 8N
+  PA 1 MOR
+  PB 2 MOR
+  LT1 GRE AREA 1.0 1 PA 5 6 4 ANG 0.000
+  LT2 GRE AREA 1.0 5 2 PB 3 6 ANG 0.000
+  LT3 GRE LANCE 1.0 2.0 3 AREA 1.0 1 5 8 ANG 0.000
+  LT4 GRE AREA 1.0 1 5 8 ANG 0.000
+FIM
+DIMENSOES
+  VT1 S1 15.0/50.0 S2 12.0/30.0 TOR 100.00
+  VT2 S1 15.0/45.0 S2 15.0/45.0 TOR 100.00
+  VT3 S1 15.0/45.0 S2 15.0/45.0 TOR 100.00
+  VT4 S1 15.0/45.0 TOR 100.00 PAX 1
+  PA R 40.000/20.000 BASE 20.000000,10.000000
+  PB R 20.000/20.000 BASE 0.000000,0.000000
+  LT1 11.000 DFS 2.000
+  LT2 NERV CAPA 5.00 HN 20.00 ENCH 0.000 LNX 6.00 DNX 60.00 LSX 10.00 -
+         LNY 6.00 DNY 60.00 LSY 10.00
+  LT3 13.000
+  LT4 13.000 PAX 1
+FIM
+CARGAS CASO 1
+   VT2     DIP 4 6   0.60
+   LT1     ADI    0.40
+   LT2     ADI    0.30
+FIM
+CARGAS CASO 3
+   VT1     DIS    0.20
+   VT2     DIP 4 6   0.50
+   LT1     ADI    0.10
+   LT2     ADI    0.10
+   LT2     DIP 5 6   0.70
+FIM
+CARGAS CASO 4
+   LT1     ADI    0.30
+   LT2     ADI    0.15
+FIM
+"""
+
+
+@pytest.fixture(scope="module")
+def importado():
+    plantas = [PlantaTQS("Topo", "Cobertura", 3.0, 2.0, ler_ldf(TOPO, FATOR)),
+               PlantaTQS("Base", "Fundação", 0.0, 3.0, ler_ldf(BASE, FATOR))]
+    return edificio_de_ldf("Teste", plantas, 25.0)
+
+
+def _pav(e, nome):
+    return next(p for p in e.pavimentos if p.nome == nome)
+
+
+def test_pavimentos_em_ordem_de_cota(importado):
+    e, _ = importado
+    assert [(p.nome, p.cota, p.altura, p.tipo) for p in e.pavimentos] == [
+        ("Base", 0.0, 3.0, "Fundação"), ("Topo", 3.0, 2.0, "Cobertura")]
+    assert e.fck == e.fck_pilares == 25.0
+
+
+def test_pilar_lance_com_a_secao_da_planta_de_cima(importado):
+    """PA: nasce na Base (NAS sobre o bloco), morre ao chegar no Topo (MOR). O único lance do Estructo é o que sai da
+    Base, e a seção dele é a do Topo (40 × 20), porque no TQS a seção da planta é a do lance que chega a ela.
+    Centro: canto = nó − BASE da Base = (0 − 0,15; 0 − 0,10); centro = canto + (0,30/2; 0,20/2) = (0; 0)."""
+    e, _ = importado
+    pa = next(p for p in e.pilares if p.nome == "PA")
+    assert (pa.x, pa.y) == pytest.approx((0.0, 0.0))
+    assert pa.nasce_pavimento_id == _pav(e, "Base").id and pa.morre_pavimento_id == _pav(e, "Base").id
+    assert [(lc.b, lc.h) for lc in pa.lances] == [pytest.approx((0.40, 0.20))]
+    assert pa.nasce_em == "Pilar, bloco, sapata ou tubulão" and pa.altura_fundacao == pytest.approx(0.60)
+    assert [p.nome for p in e.pilares] == ["PA", "PB"]          # o bloco P9001 fica fora
+    pb = next(p for p in e.pilares if p.nome == "PB")
+    assert pb.nasce_em == "Fundação ou solo"
+    assert (pb.x, pb.y) == pytest.approx((5.10, 0.10))           # canto no nó (BASE 0,0) + metade de 20 × 20
+
+
+def test_sem_aviso_quando_o_pilar_fica_no_mesmo_eixo(importado):
+    """PA na Base: canto (−0,15; −0,10), 0,30 × 0,20 → centro (0; 0). No Topo: canto = (0 − 0,20; 0 − 0,10), seção
+    0,40 × 0,20 → centro (0; 0) também: sem aviso de posição."""
+    _, avisos = importado
+    assert not any("fora do eixo" in a for a in avisos)
+
+
+def test_viga_dividida_onde_a_secao_muda(importado):
+    e, avisos = importado
+    topo = _pav(e, "Topo")
+    vt1 = [v for v in topo.vigas if v.nome.startswith("VT1")]
+    assert [(v.nome, v.b, v.h, v.pontos) for v in vt1] == [
+        ("VT1", 0.15, 0.50, [(0.0, 0.0), (2.5, 0.0)]), ("VT1-2", 0.12, 0.30, [(2.5, 0.0), (5.0, 0.0)])]
+    assert any("VT1: seção variável" in a for a in avisos)
+    # DIS (caso 3): 0,20 tf/m × 9,80665 = 1,96133 kN/m nos dois pedaços, como permanente
+    for v in vt1:
+        assert [(c.natureza, c.valor) for c in v.cargas] == [("Permanente", pytest.approx(0.20 * FATOR))]
+
+
+def test_carga_parcial_e_apoio_declarado(importado):
+    e, avisos = importado
+    topo = _pav(e, "Topo")
+    vt2 = next(v for v in topo.vigas if v.nome == "VT2")
+    # DIP 4→6 cobre só o primeiro trecho de uma viga sem divisão: não importada, com aviso
+    assert vt2.cargas == [] and any("VT2: carga DIP (4, 6) cobre só parte" in a for a in avisos)
+    vt3 = next(v for v in topo.vigas if v.nome == "VT3")
+    ids = {v.nome: v.id for v in topo.vigas}
+    assert vt3.apoios == [ids["VT1"], ids["VT2"]]               # 5AVT1 (no pedaço VT1) e 6AVT2
+    # o trecho 6→7 (3 mm) foi descartado
+    assert vt3.pontos == [(2.5, 0.0), (2.5, 4.0)] and any("VT3: último trecho" in a for a in avisos)
+
+
+def test_lajes_cargas_e_descartes(importado):
+    e, avisos = importado
+    topo = _pav(e, "Topo")
+    assert [la.nome for la in topo.lajes] == ["LT1", "LT2"]      # escada (LT3) e patamar PAX (LT4) fora
+    lt1, lt2 = topo.lajes
+    assert (lt1.tipo, lt1.espessura, lt1.rebaixo) == ("Maciça", pytest.approx(0.11), pytest.approx(0.02))
+    assert lt1.contorno == [(0.0, 0.0), (2.5, 0.0), (2.5, 4.0), (0.0, 4.0)]
+    assert [(c.natureza, c.valor) for c in lt1.cargas] == [("Permanente", pytest.approx(0.10 * FATOR)),
+                                                           ("Variável", pytest.approx(0.30 * FATOR))]
+    assert (lt2.tipo, lt2.espessura) == ("Nervurada", pytest.approx(0.25))
+    assert any("LT3: escada" in a for a in avisos) and any("LT4: laje em nível auxiliar" in a for a in avisos)
+    assert any("VT4: viga em nível auxiliar" in a for a in avisos)
+    assert any("LT2: carga linear na laje" in a for a in avisos)
+
+
+def test_confere_caso_total(importado):
+    """Caso 1 = caso 3 + caso 4: LT1 0,40 = 0,10 + 0,30 confere. Não conferem: LT2 ADI 0,30 ≠ 0,10 + 0,15; VT2 DIP
+    0,60 ≠ 0,50; VT1 DIS e LT2 DIP, que estão no caso 3 e faltam no caso 1."""
+    _, avisos = importado
+    total = sorted(a.split(":")[0] + a[a.index("("):a.index(")") + 1] for a in avisos if "caso 1" in a)
+    assert total == ["Topo LT2(ADI)", "Topo LT2(DIP)", "Topo VT1(DIS)", "Topo VT2(DIP)"]
+
+
+def test_edificio_valido(importado):
+    e, _ = importado
+    erros = [p for p in validar(Projeto(obra=Obra("Teste"), edificios=[e])) if p.severidade == "erro"]
+    assert erros == []
+    assert sum(len(p.vigas) for p in e.pavimentos) == 1 + 4
+
+
+def _ldf(pilares: str, dims: str, vigas: str = "", vdims: str = "", cargas: str = "") -> str:
+    return (" 1 0.0, 0.0\n 2 400.0, 0.0\n 3 200.0, 0.0\n 4 400.3, 0.0\n 5 -0.4, 0.0\n"
+            .join(["GEOMETRIA\n", vigas + pilares + "FIM\nDIMENSOES\n" + vdims + dims + "FIM\n" + cargas]))
+
+
+def _plantas(*textos, repeticoes=None):
+    repeticoes = repeticoes or [1] * len(textos)
+    cota, saida = 0.0, []
+    for k, (t, n) in enumerate(zip(textos, repeticoes)):
+        saida.append(PlantaTQS(f"N{k}", "Outro", cota, 3.0, ler_ldf(t, FATOR), n))
+        cota += 3.0 * n
+    return saida
+
+
+def test_pilar_girado_e_seção_por_lance():
+    """PG nasce em N0 (ANG 0, 20 × 40) e chega a N1 e N2 com ANG 90 e 20 × 50, depois 20 × 60.
+    Posição e ângulo vêm do primeiro lance (seção de N1): BASE (0,10; 0,25) no meio da seção girada 90° → centro no
+    nó (2; 0). Lances: N0 → 20 × 50 (de N1), N1 → 20 × 60 (de N2)."""
+    n0 = _ldf("  PG 3 NAS\n", "  PG R 20.0/40.0 BASE 10.0,20.0\n")
+    n1 = _ldf("  PG 3 CON\n", "  PG R 20.0/50.0 ANG 90.0 BASE 10.0,25.0\n")
+    n2 = _ldf("  PG 3 MOR\n", "  PG R 20.0/60.0 ANG 90.0 BASE 10.0,30.0\n")
+    e, avisos = edificio_de_ldf("T", _plantas(n0, n1, n2), 25.0)
+    (pg,) = e.pilares
+    assert (pg.x, pg.y) == pytest.approx((2.0, 0.0)) and pg.angulo == pytest.approx(math.pi / 2)
+    assert [(lc.b, lc.h) for lc in pg.lances] == [pytest.approx((0.20, 0.50)), pytest.approx((0.20, 0.60))]
+    assert [lc.pavimento_id for lc in pg.lances] == [p.id for p in e.pavimentos[:2]]
+    assert not any("ângulo" in a or "fora do eixo" in a for a in avisos)
+
+
+def test_avisos_de_angulo_posicao_e_planta_faltando():
+    n0 = _ldf("  PG 3 NAS\n", "  PG R 20.0/40.0 BASE 10.0,20.0\n")
+    n1 = _ldf("  PG 3 CON\n", "  PG R 20.0/40.0 BASE 10.0,20.0\n")
+    n3 = _ldf("  PG 2 MOR\n", "  PG R 20.0/40.0 ANG 90.0 BASE 10.0,20.0\n")
+    vazia = _ldf("", "")
+    e, avisos = edificio_de_ldf("T", _plantas(n0, n1, vazia, n3), 25.0)
+    (pg,) = e.pilares
+    # o lance N2 → N3 vem de N3; o N1 → N2 vem de N1, a planta mais próxima abaixo de N2, onde o pilar falta
+    assert len(pg.lances) == 3
+    assert any("falta em planta intermediária" in a for a in avisos)
+    assert any("ângulo em N3" in a for a in avisos)
+    assert any("fora do eixo" in a and "N3" in a for a in avisos)    # nó 2 em x = 4,00 contra x = 2,00
+
+
+def test_planta_repetida_avisa_quando_so_h_muda():
+    n0 = _ldf("  PG 3 NAS\n", "  PG R 20.0/40.0 BASE 10.0,20.0\n")
+    n1 = _ldf("  PG 3 CON\n", "  PG R 20.0/40.0 BASE 10.0,20.0\n")
+    n2 = _ldf("  PG 3 MOR\n", "  PG R 20.0/60.0 BASE 10.0,30.0\n")
+    e, avisos = edificio_de_ldf("T", _plantas(n0, n1, n2, repeticoes=[1, 2, 1]), 25.0)
+    assert e.pilares[0].lances[1].h == pytest.approx(0.60)
+    assert any("(repetida) diferente" in a for a in avisos)
+
+
+def test_pilar_poligonal_na_posicao_exata():
+    """Polígono em L de 6 vértices (cm) com o nó no canto: os vértices voltam exatos em coordenadas da planta."""
+    poli = "  PL G 0.0,0.0; 40.0,0.0; 40.0,20.0; 20.0,20.0; 20.0,40.0; 0.0,40.0; BASE 0.0,0.0\n"
+    e, _ = edificio_de_ldf("T", _plantas(_ldf("  PL 1 NAS\n", poli), _ldf("  PL 1 MOR\n", poli)), 25.0)
+    (pl,) = e.pilares
+    assert pl.forma == "Poligonal"
+    absolutos = [(pl.x + u, pl.y + v) for u, v in pl.lances[0].poligono]
+    esperado = [(0.0, 0.0), (0.4, 0.0), (0.4, 0.2), (0.2, 0.2), (0.2, 0.4), (0.0, 0.4)]
+    assert [c for p in absolutos for c in p] == pytest.approx([c for p in esperado for c in p])
+
+
+def test_dip_que_cobre_um_pedaco_e_primeiro_trecho_curto():
+    """VX: 5 → 1 (4 mm, descartado) → 3 → 2, seções 15/40 (trecho curto), 15/40, 12/30: pedaços VX (1→3) e
+    VX-2 (3→2). DIP 1→3 cobre o VX inteiro e só encosta no VX-2: vai só para o VX."""
+    t = _ldf("", "", "  VX EIXO 5N 1N 3N 2N\n", "  VX S1 15.0/40.0 S2 15.0/40.0 S3 12.0/30.0\n",
+             "CARGAS CASO 3\n  VX DIP 1 3 0.50\nFIM\n")
+    e, avisos = edificio_de_ldf("T", _plantas(t), 25.0)
+    vx, vx2 = e.pavimentos[0].vigas
+    assert (vx.nome, vx.pontos, vx2.nome) == ("VX", [(0.0, 0.0), (2.0, 0.0)], "VX-2")
+    assert [c.valor for c in vx.cargas] == [pytest.approx(0.50 * FATOR)] and vx2.cargas == []
+    assert any("VX: primeiro trecho" in a for a in avisos)
+    assert not any("cobre só parte" in a for a in avisos)
+
+
+def test_avisos_de_cota_apoio_descartado_e_bloco():
+    """Base 0 + 3 × 1 ≠ 4 (cota do Topo); VA apoia na VP, que é PAX (descartada); seção sobre o bloco 30 × 30
+    diferente da do primeiro lance 20 × 20; NAS sem apoio na planta de cima (PN)."""
+    base = _ldf("  PB 1 NAS AP9\n  P9 'B' 1 FUNDACAO\n", "  PB R 30.0/30.0 BASE 15.0,15.0 HFUN 50.0\n"
+                "  P9 R 80.0/80.0 BASE 40.0,40.0\n")
+    topo = _ldf("  PB 1 CON\n  PN 2 NAS\n", "  PB R 20.0/20.0 BASE 10.0,10.0\n  PN R 20.0/20.0 BASE 10.0,10.0\n",
+                "  VP EIXO 1N 3N\n  VA EIXO 3AVP 2N\n", "  VP S1 15.0/40.0 PAX 1\n  VA S1 15.0/40.0\n")
+    alto = _ldf("  PB 1 MOR\n  PN 2 MOR\n", "  PB R 20.0/20.0 BASE 10.0,10.0\n  PN R 20.0/20.0 BASE 10.0,10.0\n")
+    plantas = [PlantaTQS("Base", "Outro", 0.0, 3.0, ler_ldf(base, FATOR)),
+               PlantaTQS("Topo", "Outro", 4.0, 3.0, ler_ldf(topo, FATOR)),
+               PlantaTQS("Alto", "Outro", 7.0, 3.0, ler_ldf(alto, FATOR))]
+    _, avisos = edificio_de_ldf("T", plantas, 25.0)
+    assert any("Base: cota + altura" in a for a in avisos)
+    assert any("VA: apoio na VP, que não foi importada" in a for a in avisos)
+    assert any("PB: seção sobre o bloco" in a for a in avisos)
+    assert any("PN: nasce em Topo sem apoio" in a for a in avisos)
+
+
+def test_caso_total_inclui_o_peso_proprio_explicito():
+    """Caso 1 = 2 + 3 + 4: LQ 0,52 = 0,22 (caso 2) + 0,30 (caso 3): sem aviso."""
+    t = _ldf("", "", "", "", "CARGAS CASO 1\n  LQ ADI 0.52\nFIM\nCARGAS CASO 2\n  LQ ADI 0.22\nFIM\n"
+             "CARGAS CASO 3\n  LQ ADI 0.30\nFIM\n")
+    _, avisos = edificio_de_ldf("T", _plantas(t), 25.0)
+    assert not any("caso 1" in a for a in avisos)

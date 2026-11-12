@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.7b, Mod-Padrão do TQS montado no Estructo
+
+- `estructo/tqs/importar_ldf.py` (`edificio_de_ldf`): pavimentos pelas cotas dadas, pilares com lances (seção da
+  planta de cima, nasce/morre pelo NAS/MOR, HFUN), vigas pelo eixo do LDF (divididas onde a seção muda, apoio
+  declarado pelo AV), lajes maciças e nervuradas com rebaixo, cargas dos casos 3 (permanentes) e 4 (variáveis) e
+  conferência do caso 1. Escadas, nível auxiliar (PAX) e carga linear em laje ficam fora, com aviso (D-98).
+- `tools/importar_ldf.py`: linha de comando que grava o .estr. Mod-Padrão gravado em
+  `privado/MOD-PADRAO/Mod-Padrao.estr` (fora do repositório), sem erro na validação do projeto.
+- Teste `tests/test_importar_ldf.py` com dois LDF inventados (8 testes, oráculos à mão).
+- Primeira geração analítica do Mod-Padrão: achados anotados no K.7c (barra curta no pórtico com viga terminando na
+  face do pilar; contagens da grelha do Tipo diferentes das do TQS; escadas, patamar e parede na L4 fora).
+
 ## 12/11/2026 — P.1a Documento de desenho e vista base do núcleo 2D
 - A P.1 foi quebrada em P.1a a P.1e no ROADMAP (seleção, capturas, comandos e grips, anotações e plotagem), para a
   extração de `estructo_ui/planta/vista.py` andar sem regressão.

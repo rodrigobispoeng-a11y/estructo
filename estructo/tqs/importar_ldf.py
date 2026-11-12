@@ -1,0 +1,260 @@
+"""K.7b: edifício do Estructo a partir dos LDF das plantas do TQS (lidos por `estructo.tqs.ldf`). Sem Qt.
+
+Serve para montar o edifício de validação com a geometria exata do TQS (Mod-Padrão, pedido do Eng. Rodrigo em
+12/11/2026). As cotas e os pés-direitos não estão no LDF: vêm de quem chama (no Mod-Padrão, da tela de dados do
+edifício do TQS). Regras (D-98):
+- Pilar: no TQS a seção dada numa planta é a do lance que CHEGA a ela (a da Fundação é o trecho sobre o bloco, com
+  HFUN); no Estructo o lance de uma planta é o que SAI dela para a de cima. Logo o lance do Estructo na planta i
+  usa a seção da planta seguinte (ou, se o pilar falta nela, a da mais próxima abaixo); posição e ângulo do pilar
+  vêm da seção do primeiro lance. Planta repetida: todos os lances dela usam a seção da planta de cima (aviso se a
+  da própria planta, que vale para os lances de dentro da repetição, for outra). Nasce na planta do `NAS`; morre na planta abaixo da do `MOR`.
+  Blocos de fundação (`FUNDACAO`) ficam fora (o pilar nasce "Pilar, bloco, sapata ou tubulão" com a HFUN como
+  altura da fundação).
+- Viga: o eixo pelos nós do LDF; o Estructo tem uma seção por viga, então a viga com seção variável é dividida onde
+  a seção muda (V2, V2-2, ...), com aviso. `AV<n>` (apoia na viga V<n>) vira apoio declarado (`Viga.apoios`).
+- Laje: contorno pelos nós (eixos das vigas), espessura, DFS como rebaixo; nervurada como "Nervurada" com a
+  espessura total (a fôrma do catálogo entra no K.3d8). Escadas (`LANCE`/`INC`) ficam fora, com aviso.
+- Cargas: caso 3 do LDF = permanentes, caso 4 = variáveis (como os comentários do próprio LDF); o caso 1 (total) só
+  é conferido contra a soma dos casos 2 (cargas explícitas do peso próprio), 3 e 4. Carga linear em laje (`DIP` na laje) ainda não tem lugar no Estructo: aviso.
+"""
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass
+
+from estructo.modelo import Edificio, Pavimento
+from estructo.modelo.elementos import CargaAplicada, LancePilar, Laje, Pilar, Viga
+from estructo.tqs.ldf import PilarLDF, PlantaLDF
+
+CASO_PERMANENTE, CASO_VARIAVEL, CASO_TOTAL, CASO_PESO_PROPRIO = 3, 4, 1, 2
+TOL = 1e-3      # m
+TRECHO_MINIMO = 0.01    # m: trecho de eixo menor que isto (dentro do pilar, no fim de viga curva) é descartado
+
+
+def _pax(extras: str) -> int:
+    """PAX n: elemento num nível auxiliar da planta (patamar de escada, D-98); 0 = no nível da planta."""
+    m = re.search(r"(?<!\S)PAX\s+(-?\d+)", extras or "")
+    return int(m.group(1)) if m else 0
+
+
+@dataclass
+class PlantaTQS:
+    nome: str
+    tipo: str                # um de TIPOS_PAVIMENTO
+    cota: float              # m
+    altura: float            # m, até a planta de cima
+    planta: PlantaLDF
+    repeticoes: int = 1
+
+
+def _centro(pts):
+    return (sum(x for x, _ in pts) / len(pts), sum(y for _, y in pts) / len(pts))
+
+
+def _secao(p: PilarLDF, ponto) -> LancePilar:
+    """Seção do lance; no poligonal, os vértices relativos ao ponto de inserção do pilar (posição exata)."""
+    if p.forma == "R":
+        return LancePilar("", p.b, p.h)
+    xs = [x for x, _ in p.poligono]
+    ys = [y for _, y in p.poligono]
+    return LancePilar("", max(xs) - min(xs), max(ys) - min(ys),
+                      poligono=[(x - ponto[0], y - ponto[1]) for x, y in p.poligono])
+
+
+def _diferem(a: LancePilar, b: LancePilar) -> bool:
+    return abs(a.b - b.b) > TOL or abs(a.h - b.h) > TOL
+
+
+def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
+    nomes = []
+    for pt in plantas:
+        for p in pt.planta.pilares:
+            if not p.fundacao and p.nome not in nomes:
+                nomes.append(p.nome)
+    for nome in nomes:
+        ocorr = [(i, pt, next(p for p in pt.planta.pilares if p.nome == nome))
+                 for i, pt in enumerate(plantas) if any(p.nome == nome for p in pt.planta.pilares)]
+        i0, pt0, p0 = ocorr[0]
+        iu, ptu, pu = ocorr[-1]
+        if [i for i, _, _ in ocorr] != list(range(i0, iu + 1)):
+            avisos.append(f"{nome}: falta em planta intermediária; a seção da planta mais próxima abaixo vale nela")
+        if p0.situacao != "NAS":
+            avisos.append(f"{nome}: na primeira planta ({pt0.nome}) a situação é {p0.situacao}, não NAS")
+        elif not p0.apoio and i0 > 0:
+            avisos.append(f"{nome}: nasce em {pt0.nome} sem apoio indicado; importado como nascendo na fundação ou solo")
+        if iu == i0:
+            avisos.append(f"{nome}: só aparece em {pt0.nome}; não importado")
+            continue
+        if pu.situacao != "MOR":
+            avisos.append(f"{nome}: termina em {ptu.nome} com {pu.situacao}, não MOR")
+        por_planta = {i: (pt, p) for i, pt, p in ocorr}
+
+        def fonte(k):
+            """Planta que dá a seção do lance que chega à planta k: ela mesma ou, se o pilar falta nela, a mais
+            próxima abaixo em que ele aparece."""
+            return por_planta[max(j for j in por_planta if j <= k)]
+
+        # posição e ângulo: os da seção do primeiro lance (a da planta acima da que nasce, D-98)
+        pt1, p1 = fonte(i0 + 1)
+        cx, cy = _centro(pt1.planta.contorno_pilar(p1))
+        retangular = p1.forma == "R"
+        pil = Pilar(nome, x=cx, y=cy, angulo=math.radians(p1.angulo) if retangular else 0.0,
+                    forma="Retangular" if retangular else "Poligonal", insercao="Centro",
+                    nasce_em="Pilar, bloco, sapata ou tubulão" if p0.apoio else "Fundação ou solo",
+                    nasce_pavimento_id=_id_do_pavimento(e, pt0),
+                    morre_pavimento_id=_id_do_pavimento(e, plantas[iu - 1]),
+                    altura_fundacao=p0.altura_fundacao)
+        if p0.altura_fundacao and (_diferem(_secao(p0, (cx, cy)), _secao(p1, (cx, cy)))
+                                   or abs(p0.angulo - p1.angulo) > 1e-6):
+            avisos.append(f"{nome}: seção sobre o bloco ({pt0.nome}) diferente da do primeiro lance; o trecho da "
+                          "fundação fica com a do primeiro lance")
+        for i in range(i0, iu):
+            pt_lance, p_lance = fonte(i + 1)
+            if (p_lance.forma == "R") != retangular or (retangular and abs(p_lance.angulo - p1.angulo) > 1e-6):
+                avisos.append(f"{nome}: forma ou ângulo em {pt_lance.nome} diferente do primeiro lance; "
+                              "o Estructo tem um ângulo por pilar e fica o do primeiro")
+            if retangular:
+                c = _centro(pt_lance.planta.contorno_pilar(p_lance))
+                if math.dist(c, (cx, cy)) > TOL:
+                    avisos.append(f"{nome}: seção em {pt_lance.nome} fora do eixo do primeiro lance "
+                                  f"({math.dist(c, (cx, cy)) * 100:.1f} cm); importada no eixo do primeiro")
+            lance = _secao(p_lance, (cx, cy))
+            lance.pavimento_id = _id_do_pavimento(e, plantas[i])
+            if plantas[i].repeticoes > 1 and i in por_planta:
+                # a planta repetida tem n lances e uma seção só: o último (que chega à planta de cima) usa a da
+                # planta de cima, e os de dentro da repetição usariam a da própria planta (D-98)
+                if _diferem(_secao(por_planta[i][1], (cx, cy)), lance):
+                    avisos.append(f"{nome}: seção em {plantas[i].nome} (repetida) diferente da de {pt_lance.nome}; "
+                                  f"todos os lances da repetição ficam com a de {pt_lance.nome}")
+            pil.lances.append(lance)
+        e.pilares.append(pil)
+
+
+def _id_do_pavimento(e: Edificio, pt: PlantaTQS) -> str:
+    return next(p.id for p in e.pavimentos if p.nome == pt.nome)
+
+
+def _cargas(planta: PlantaLDF, elemento: str, caso: int, tipo: str):
+    return [c for c in planta.cargas if c.elemento == elemento and c.caso == caso and c.tipo == tipo]
+
+
+def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
+    planta = pt.planta
+    pedacos, faixas = {}, {}
+    for v in list(planta.vigas):
+        if _pax(v.extras):
+            avisos.append(f"{pt.nome} {v.nome}: viga em nível auxiliar (PAX, patamar de escada) não importada")
+            continue
+        nos_v = list(v.nos)
+        while len(nos_v) > 2 and math.dist(planta.nos[nos_v[-1].no], planta.nos[nos_v[-2].no]) < TRECHO_MINIMO:
+            nos_v.pop(-1)
+            avisos.append(f"{pt.nome} {v.nome}: último trecho com menos de 1 cm descartado")
+        while len(nos_v) > 2 and math.dist(planta.nos[nos_v[0].no], planta.nos[nos_v[1].no]) < TRECHO_MINIMO:
+            nos_v.pop(0)
+            avisos.append(f"{pt.nome} {v.nome}: primeiro trecho com menos de 1 cm descartado")
+        if len(v.secoes) != len(v.nos) - 1:
+            avisos.append(f"{pt.nome} {v.nome}: {len(v.secoes)} seções para {len(v.nos) - 1} trechos; "
+                          "a última seção vale para o resto")
+        inicio = v.nos.index(nos_v[0])
+        secoes = [v.secoes[min(inicio + k, len(v.secoes) - 1)] for k in range(len(nos_v) - 1)]
+        grupos = [[0]]
+        for k in range(1, len(secoes)):
+            if secoes[k] == secoes[k - 1]:
+                grupos[-1].append(k)
+            else:
+                grupos.append([k])
+        if len(grupos) > 1:
+            avisos.append(f"{pt.nome} {v.nome}: seção variável, dividida em {len(grupos)} vigas")
+        pedacos[v.nome], faixas[v.nome] = [], []
+        base = v.nos.index(nos_v[0])
+        for g, trechos in enumerate(grupos):
+            nos = nos_v[trechos[0]:trechos[-1] + 2]
+            b, h = secoes[trechos[0]]
+            nova = Viga(v.nome if g == 0 else f"{v.nome}-{g + 1}", b=b, h=h,
+                        pontos=[planta.nos[a.no] for a in nos])
+            pedacos[v.nome].append((nova, [a.no for a in nos]))
+            faixas[v.nome].append((nova, (base + trechos[0], base + trechos[-1] + 1)))
+            pav.vigas.append(nova)
+        for caso, natureza in ((CASO_PERMANENTE, "Permanente"), (CASO_VARIAVEL, "Variável")):
+            for c in _cargas(planta, v.nome, caso, "DIS"):
+                for nova, _ in pedacos[v.nome]:
+                    nova.cargas.append(CargaAplicada(natureza, c.valor, f"LDF caso {caso}"))
+            for c in _cargas(planta, v.nome, caso, "DIP"):
+                todos = [a.no for a in v.nos]
+                if c.nos[0] not in todos or c.nos[1] not in todos:
+                    avisos.append(f"{pt.nome} {v.nome}: carga DIP {c.nos} fora do eixo; não importada")
+                    continue
+                i, j = sorted((todos.index(c.nos[0]), todos.index(c.nos[1])))
+                for nova, (a, b) in faixas[v.nome]:
+                    ini, fim = max(i, a), min(j, b)
+                    if fim <= ini:
+                        continue                  # só encosta na ponta do pedaço
+                    if (ini, fim) == (a, b):
+                        nova.cargas.append(CargaAplicada(natureza, c.valor, f"LDF caso {caso}, nós {c.nos}"))
+                    else:
+                        avisos.append(f"{pt.nome} {v.nome}: carga DIP {c.nos} cobre só parte de {nova.nome}; "
+                                      "não importada nesse trecho")
+    for v in planta.vigas:
+        if v.nome not in pedacos:
+            continue                 # AV<n>: o pedaço que contém o nó apoia na viga V<n>
+        for a in v.nos:
+            if a.tipo == "AV" and a.ref not in pedacos:
+                avisos.append(f"{pt.nome} {v.nome}: apoio na {a.ref}, que não foi importada; fica pela geometria")
+            elif a.tipo == "AV":
+                for nova, nos in pedacos[v.nome]:
+                    if a.no in nos:
+                        alvo = next((o for o, nos_o in pedacos[a.ref] if a.no in nos_o), pedacos[a.ref][0][0])
+                        if alvo.id not in nova.apoios:
+                            nova.apoios.append(alvo.id)
+
+
+def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
+    planta = pt.planta
+    for laje in planta.lajes:
+        if laje.escada:
+            avisos.append(f"{pt.nome} {laje.nome}: escada (LANCE/INC) não importada")
+            continue
+        if _pax(laje.extras):
+            avisos.append(f"{pt.nome} {laje.nome}: laje em nível auxiliar (PAX, patamar de escada) não importada")
+            continue
+        nova = Laje(laje.nome, tipo="Nervurada" if laje.nervura else "Maciça",
+                    contorno=planta.contorno_laje(laje), espessura=laje.espessura, rebaixo=laje.dfs)
+        for caso, natureza in ((CASO_PERMANENTE, "Permanente"), (CASO_VARIAVEL, "Variável")):
+            for c in _cargas(planta, laje.nome, caso, "ADI"):
+                nova.cargas.append(CargaAplicada(natureza, c.valor, f"LDF caso {caso}"))
+            for c in _cargas(planta, laje.nome, caso, "DIP"):
+                avisos.append(f"{pt.nome} {laje.nome}: carga linear na laje (DIP {c.nos}, caso {caso}) não importada")
+        pav.lajes.append(nova)
+
+
+def _conferir_total(pt: PlantaTQS, avisos: list[str]) -> None:
+    soma = {}
+    for c in pt.planta.cargas:
+        if c.caso in (CASO_PESO_PROPRIO, CASO_PERMANENTE, CASO_VARIAVEL, CASO_TOTAL):
+            chave = (c.elemento, c.tipo, c.nos)
+            soma.setdefault(chave, [0.0, 0.0])[c.caso == CASO_TOTAL] += c.valor
+    for (elemento, tipo, nos), (parcelas, total) in soma.items():
+        if abs(parcelas - total) > 1e-6:
+            unidade = "kN/m²" if tipo == "ADI" else "kN/m"
+            avisos.append(f"{pt.nome} {elemento}: caso 1 ({tipo}) ≠ casos 2 + 3 + 4 "
+                          f"({total:.3f} ≠ {parcelas:.3f} {unidade})")
+
+
+def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Edificio, list[str]]:
+    """Edifício com as plantas dadas (de baixo para cima) e os avisos da importação."""
+    plantas = sorted(plantas, key=lambda p: p.cota)
+    e = Edificio(nome, pavimentos=[Pavimento(p.nome, p.cota, p.altura, p.tipo, repeticoes=p.repeticoes)
+                                   for p in plantas], fck=fck, fck_pilares=fck, fck_fundacoes=fck)
+    avisos: list[str] = []
+    for baixo, cima in zip(plantas, plantas[1:]):
+        if abs(baixo.cota + baixo.altura * max(baixo.repeticoes, 1) - cima.cota) > TOL:
+            avisos.append(f"{baixo.nome}: cota + altura × repetições não chega à cota de {cima.nome}")
+    for pt in plantas:
+        avisos += [f"{pt.nome}: {a}" for a in pt.planta.avisos]
+        pav = next(p for p in e.pavimentos if p.nome == pt.nome)
+        _vigas(pav, pt, avisos)
+        _lajes(pav, pt, avisos)
+        _conferir_total(pt, avisos)
+    _pilares(e, plantas, avisos)
+    return e, avisos

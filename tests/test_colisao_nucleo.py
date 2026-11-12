@@ -65,7 +65,7 @@ def test_arco_em_cordas_com_erro_declarado():
     flecha = 0.03 * (1 - math.cos(math.pi / 2 / 5 / 2))
     assert flecha <= 0.0005
     # raio da cápsula da corda = raio envolvente + flecha (conservador: a cápsula cobre o arco)
-    assert arco[0].raio == pytest.approx(0.011 / 2 + flecha)
+    assert arco[0].raio == pytest.approx(0.0115 / 2 + flecha)
     assert [c.trecho for c in caps if c.trecho != 1] == [0, 2]
 
 
@@ -79,8 +79,9 @@ def test_barra_fechada_dobra_em_todos_os_cantos():
 
 
 def test_envolvente_e_hipotese_declarada():
-    # D-150: sem tabela de fabricante, envolvente = 1,10 × nominal (hipótese conservadora, configurável)
-    assert b3.diametro_envolvente(10.0) == pytest.approx(11.0)
+    # D-150: sem tabela de fabricante, envolvente = 1,15 × nominal (hipótese a confirmar, configurável)
+    assert b3.diametro_envolvente(10.0) == pytest.approx(11.5)
+    assert b3.diametro_envolvente(10.0, {"10": 11.6}) == pytest.approx(11.6)      # chave em texto (arquivo)
     assert b3.diametro_envolvente(10.0, {10.0: 11.6}) == pytest.approx(11.6)
     assert b3.Barra3D(id="x", pontos=((0, 0, 0), (1, 0, 0)), bitola=12.5, envolvente=13.9).diametro(True) == 13.9
 
@@ -99,13 +100,13 @@ def _reta(id_, a, b, bitola=10.0, papel="longitudinal"):
 
 
 def test_c1_barras_cruzadas_com_diametro_envolvente():
-    # ø10 × ø10, envolvente 11 mm: soma dos raios 11 mm. Eixos a 10 mm → interpenetra; a 12 mm → livre
+    # ø10 × ø10, envolvente 11,5 mm: soma dos raios 11,5 mm. Eixos a 10 mm → interpenetra; a 12 mm → livre
     a = _reta("A", (0, 0, 0), (1, 0, 0))
     perto = _reta("B", (0.5, -0.5, 0.010), (0.5, 0.5, 0.010))
     longe = _reta("C", (0.7, -0.5, 0.012), (0.7, 0.5, 0.012))
     (o,) = oc.interpenetracoes([a, perto, longe])
     assert (o.classe, o.severidade, set(o.ids)) == ("C1", "grave", {"A", "B"})
-    assert o.distancia == pytest.approx(0.010) and o.limite == pytest.approx(0.011)
+    assert o.distancia == pytest.approx(0.010) and o.limite == pytest.approx(0.0115)
     assert o.ponto == pytest.approx((0.5, 0, 0.005))
 
 
@@ -113,7 +114,7 @@ def test_c1_no_arco_da_dobra():
     # barra ao longo de y passando a g da metade do arco, na direção (1, 0, −1)/√2, para fora da curva.
     # Meio do arco no eixo: centro + r·(1, 0, −1)/√2 = (0,97 + 0,021213, 0, 0,03 − 0,021213).
     # Com 5 cordas, o meio do arco é o meio da 3ª corda: a corda fica a flecha s para dentro e a cápsula tem raio
-    # envolvente/2 + s, então a folga efetiva é g. Limite = 11 mm (ø10 + ø10 envolventes).
+    # envolvente/2 + s, então a folga efetiva é g. Limite = 11,5 mm (ø10 + ø10 envolventes).
     k = 1 / math.sqrt(2)
     meio = (0.97 + 0.03 * k, 0.0, 0.03 - 0.03 * k)
 
@@ -121,7 +122,7 @@ def test_c1_no_arco_da_dobra():
         c = (meio[0] + g * k, 0.0, meio[2] - g * k)
         return _reta("Y", (c[0], -0.3, c[2]), (c[0], 0.3, c[2]))
 
-    assert oc.interpenetracoes([_l_bar(), passando(0.0115)]) == []
+    assert oc.interpenetracoes([_l_bar(), passando(0.0120)]) == []
     (o,) = oc.interpenetracoes([_l_bar(), passando(0.0105)])
     assert o.distancia == pytest.approx(0.0105, abs=1e-9)
 
@@ -161,3 +162,11 @@ def test_indice_acha_os_mesmos_pares_que_a_forca_bruta():
     candidatos = set(indice.pares_candidatos(caps))
     assert bruta <= candidatos                       # nenhum par real fica de fora
     assert len(candidatos) < len(caps) * (len(caps) - 1) // 2 / 5   # e o índice poda a maioria
+
+
+def test_indice_com_folga():
+    # dois pontos a 5 cm (raio zero): sem folga não tocam; com folga de 6 cm, sim (folga entre superfícies)
+    caps = [b3.Capsula((0, 0, 0), (0, 0, 0), 0.0, "A", 0), b3.Capsula((0.05, 0, 0), (0.05, 0, 0), 0.0, "B", 0)]
+    assert indice.pares_candidatos(caps) == []
+    assert indice.pares_candidatos(caps, folga=0.06) == [(0, 1)]
+    assert indice.pares_candidatos(caps, folga=0.04) == []

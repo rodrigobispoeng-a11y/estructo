@@ -7,7 +7,8 @@
   flecha máxima declarada (`erro_corda`); o raio da cápsula da corda soma a flecha, de modo que a cadeia cobre o arco
   (conservador: nunca esconde contato, pode antecipar um aviso em até a flecha).
 - Dois diâmetros por bitola (PLANEJAMENTO 11.1): nominal e envolvente. Sem tabela do fabricante, envolvente =
-  1,10 × nominal (D-150, hipótese conservadora; a tabela por bitola é critério configurável).
+  1,15 × nominal (D-150, hipótese a confirmar com a tabela do fabricante; nervuras de 0,05ø a 0,07ø dão cerca de
+  1,10ø a 1,14ø; a tabela por bitola é critério configurável).
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from dataclasses import dataclass
 
 from estructo.desenho import barra as br
 
-FATOR_ENVOLVENTE = 1.10            # D-150: hipótese até a tabela do fabricante / NBR 7480
+FATOR_ENVOLVENTE = 1.15            # D-150: hipótese a confirmar (cobre nervuras até 0,075ø)
 ERRO_CORDA = 0.0005                # m: flecha máxima das cordas de um arco (0,5 mm)
 PAPEIS = ("longitudinal", "estribo")
 _TOL = 1e-12

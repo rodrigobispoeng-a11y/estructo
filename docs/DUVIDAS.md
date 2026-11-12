@@ -18,10 +18,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Pergunta: o PLANEJAMENTO 11.1 pede um diâmetro envolvente por bitola (nervuras incluídas), "de tabela da NBR 7480 ou
   do fabricante". Qual tabela usar? A NBR 7480 fixa massa e tolerâncias das barras, mas não dá um diâmetro
   envolvente pronto.
-- Hipótese conservadora adotada: envolvente = 1,10 × nominal (ø10 → 11 mm). É configurável por bitola (tabela no
-  critério) e por barra. O valor é maior que o nominal, então a colisão C1 avisa mais cedo, nunca mais tarde.
+- Hipótese adotada, a confirmar: envolvente = 1,15 × nominal (ø10 → 11,5 mm). Nervuras de 0,05ø a 0,07ø dão de 1,10ø
+  a 1,14ø, e o 1,15 cobre essa faixa (revisão do P.4a). É configurável por bitola (tabela no critério) e por barra.
+  Só a tabela do fabricante confirma que nenhuma nervura real passa do valor.
 - Também adotado: a cadeia de cordas de cada dobra tem flecha máxima de 0,5 mm, e o raio da cápsula soma a flecha. A
-  distância informada desconta a flecha (lado conservador).
+  distância informada desconta a flecha (lado conservador). Efeito colateral: perto do limite pode sair um C1 de até a soma das flechas
+  (≤ 1 mm) sem interpenetração real. Refinar a corda nesses casos fica para o P.4b.
 - Estado: aberta. Se o escritório tiver a tabela de um fabricante (Gerdau, ArcelorMittal), ela entra no lugar do fator.
 
 ---

@@ -17,7 +17,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   - `indice.py`: BVH de caixas.
   - `ocorrencias.py`: interpenetração C1, uma por par de barras. As exceções vêm pelo papel: estribo × longitudinal
     e emenda ou feixe declarados só contam com os diâmetros nominais.
-- `tests/test_colisao_nucleo.py` (16 testes, oráculos à mão): distâncias, barra em L (1,487124 m), estribo fechado,
+- Revisão aprovada; fator envolvente passou para 1,15 (D-150). `tests/test_colisao_nucleo.py` (17 testes, oráculos à mão): distâncias, barra em L (1,487124 m), estribo fechado,
   5 cordas no arco de 90° com r = 30 mm, C1 em barras cruzadas e no arco da dobra, exceções, BVH contra força bruta.
 - A P.4 foi quebrada em P.4a–P.4g. A P.4g para em AGUARDA VALIDAÇÃO (G03A). A frente segue pela P.4 por orientação do
   coordenador, enquanto o cartão P.6a / P.4 / L e a D-149 esperam o Eng. Rodrigo.

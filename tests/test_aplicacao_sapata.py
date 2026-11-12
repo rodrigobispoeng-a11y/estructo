@@ -95,3 +95,7 @@ def test_dados_invalidos_recusados():
         sp.detalhar(_dados(malhas={"lateral": sp.Malha(10, 3, 0.1)}))
     with pytest.raises(ValueError):
         sp.detalhar(_dados(aco="25A"))
+    with pytest.raises(ValueError):                                             # ø11 não é nominal
+        sp.detalhar(_dados(malhas={"inferior_x": sp.Malha(11.0, 3, 0.1)}))
+    with pytest.raises(ValueError):
+        sp.detalhar(_dados(malhas={"inferior_x": sp.Malha(10.0, True, 0.1)}))

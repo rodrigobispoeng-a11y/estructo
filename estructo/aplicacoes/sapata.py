@@ -24,7 +24,7 @@ import math
 from dataclasses import dataclass, field
 
 from estructo.desenho import barra as br
-from estructo.desenho.ferros import massa_linear
+from estructo.desenho.ferros import BITOLAS, massa_linear
 
 ORDEM_MALHAS = ("inferior_x", "inferior_y", "superior_x", "superior_y")
 NOME_MALHA = {"inferior_x": "Malha inferior, barras paralelas a x",
@@ -107,8 +107,10 @@ def validar(d: SapataDados) -> list[str]:
     for chave, m in d.malhas.items():
         if chave not in ORDEM_MALHAS:
             erros.append(f"malha desconhecida: {chave}")
-        elif not (m.phi > 0 and isinstance(m.n, int) and m.n >= 1 and m.s > 0):
+        elif not (m.phi > 0 and isinstance(m.n, int) and not isinstance(m.n, bool) and m.n >= 1 and m.s > 0):
             erros.append(f"{chave}: bitola, quantidade e espaçamento devem ser positivos")
+        elif d.aco in BITOLAS and not any(abs(m.phi - b) < 1e-9 for b in BITOLAS[d.aco]):
+            erros.append(f"{chave}: ø{br_num(m.phi, 1)} não é bitola nominal do {d.aco} (NBR 7480)")
     return erros
 
 

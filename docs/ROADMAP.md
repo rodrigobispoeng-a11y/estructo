@@ -340,8 +340,8 @@ Sólidos 3D sem caráter estrutural, só de volumetria, para o IFC e a compatibi
 dimensionamento e dos quantitativos estruturais.
 - [x] N.1 Domínio: `ObjetoVolumetria` (caixa, cilindro, cone, extrusão de contorno, revolução), com pavimento, cota de base, material de aparência, classe IFC e atributos; comandos de domínio criar, alterar e apagar com nome estável; arquivo de projeto; teste de volume e caixa envolvente com oráculo à mão
 - [x] N.2 Interface: grupo Volumetria na aba Modelo (ou BIM), criação pela planta e pelo 3D com prévia, árvore, painel Propriedades, 3D e projeção tracejada na planta (Estilos da planta); captura
-  (12/11/2026: feito pela planta, com prévia na planta e no 3D. Pendente: criação por clique no 3D, N.2b)
-- [ ] N.2b Criação dos sólidos de volumetria por clique no 3D (ponto na face com captura), com prévia no 3D
+  (12/11/2026: feito pela planta, com prévia na planta e no 3D; a criação por clique no 3D veio no N.2b)
+- [x] N.2b Criação dos sólidos de volumetria por clique no 3D (ponto na face com captura), com prévia no 3D
 - [x] N.3 Transformar: mover, copiar, espelhar, girar e escalar sólidos de volumetria, com prévia, capturas e desfazer
 - [ ] N.4 Objetos paramétricos: composição de partes com parâmetros (seção, extrusão, chanfro), transformação e replicação; biblioteca do projeto e do escritório; inserção por ponto
 - [ ] N.5 Operações booleanas (união, diferença, interseção), depois do ADR do kernel geométrico (G03)

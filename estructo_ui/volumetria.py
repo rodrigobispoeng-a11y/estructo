@@ -1,4 +1,4 @@
-"""Objetos de volumetria na interface (N.2 e N.3, PLANEJAMENTO 15.4).
+"""Objetos de volumetria na interface (N.2, N.2b e N.3, PLANEJAMENTO 15.4).
 
 Tudo o que a janela principal precisa para os sólidos de volumetria fica aqui, para a janela só ligar as pontas:
 - os comandos do ribbon (BIM › Volumetria) e a dica de cada um na barra de comando;
@@ -20,13 +20,13 @@ from estructo.propriedades import CALCULADO, ESCOLHA, NUMERO, TEXTO, DescricaoOb
 COMANDOS = {"vol_caixa": "volumetria.caixa", "vol_cilindro": "volumetria.cilindro", "vol_cone": "volumetria.cone",
             "vol_extrusao": "volumetria.extrusao", "vol_revolucao": "volumetria.revolucao"}
 DICAS = {
-    "vol_caixa": ("Caixa de volumetria", "clique dois cantos opostos da base (altura de 1 m; muda no painel)"),
-    "vol_cilindro": ("Cilindro de volumetria", "clique o centro e um ponto da borda da base"),
+    "vol_caixa": ("Caixa de volumetria", "clique dois cantos opostos da base, na planta ou no 3D (altura de 1 m; muda no painel)"),
+    "vol_cilindro": ("Cilindro de volumetria", "clique o centro e um ponto da borda da base, na planta ou no 3D"),
     "vol_cone": ("Cone de volumetria", "clique o centro e um ponto da borda da base (o topo em ponta; o raio do topo "
                                        "muda no painel)"),
-    "vol_extrusao": ("Extrusão de volumetria", "clique os vértices do contorno e Enter (dois cantos opostos e Enter: "
-                                              "retângulo)"),
-    "vol_revolucao": ("Revolução de volumetria", "clique o ponto do eixo de giro (o perfil muda no painel)"),
+    "vol_extrusao": ("Extrusão de volumetria", "clique os vértices do contorno e Enter, na planta ou no 3D "
+                                              "(dois cantos opostos e Enter: retângulo)"),
+    "vol_revolucao": ("Revolução de volumetria", "clique o ponto do eixo de giro, na planta ou no 3D (o perfil muda no painel)"),
 }
 
 
@@ -172,6 +172,24 @@ class AtributosVolumetria:
             else:
                 campos[chave] = valor
         return campos
+
+
+TIPO_DO_COMANDO = {comando: tipo for tipo, comando in ICONES.items()}     # "vol_caixa" → "Caixa"
+
+
+def iniciar_no_3d(vistas, comando: str, ativa, ao_pedir) -> int:
+    """N.2b: o comando da planta também corre nas vistas 3D com edifício (cliques viram pontos do sólido). `ativa`:
+    se o comando continua; `ao_pedir(vista, tipo, pontos)`: cria o sólido. Devolve quantas vistas entraram."""
+    n = 0
+    for vista in vistas:
+        if vista.cena.edificio is None:
+            continue
+        if not getattr(vista, "_volumetria_ligada", False):
+            vista.volumetriaPedida.connect(lambda tipo, pontos, v=vista: ao_pedir(v, tipo, pontos))
+            vista._volumetria_ligada = True
+        vista.iniciar_volumetria(TIPO_DO_COMANDO[comando], ativa)
+        n += 1
+    return n
 
 
 def criar_pela_planta(edificio, pavimento_id: str, tipo: str, pontos):

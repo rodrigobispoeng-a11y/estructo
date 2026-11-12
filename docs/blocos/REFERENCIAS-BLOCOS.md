@@ -1,0 +1,51 @@
+# Referências bibliográficas da frente de blocos (D-208)
+
+Material enviado pelo Eng. Rodrigo em 12/11/2026. Os arquivos ficam na pasta privada do projeto
+(`privado/REF-BLOCOS/literatura/` e `privado/REF-BLOCOS/visual-allblock/`), **fora do repositório**: são obras com
+direitos autorais, material de curso pago ou documentos licenciados a terceiros. Aqui fica só a referência e o uso
+previsto. Nos testes, cita-se autor, obra, item e página, e o cálculo é refeito no próprio teste. Nenhum trecho dessas
+obras é copiado para cá.
+
+## Regra de uso (Eng. Rodrigo, 12/11/2026 09h04)
+
+Exemplo resolvido só vira oráculo se vier de **bibliografia técnica robusta**: norma, boletim técnico de instituição,
+livro técnico consagrado ou artigo revisado por pares, inclusive com dados de ensaio. Trabalho de graduação,
+monografia, dissertação, planilha e curso servem só de **conferência**. O resultado pode ser comparado e registrado,
+mas o oráculo do teste é sempre o cálculo manual passo a passo no próprio teste ou uma fonte robusta.
+
+## Bibliografia técnica robusta (pode ser oráculo)
+
+| Obra | O que tem | Uso |
+|---|---|---|
+| CRSI. *Design Guide for Pile Caps*. 1. ed. Concrete Reinforcing Steel Institute, 2015. | Seis exemplos completos pelo ACI 318: 16, 5, 6 e 7 estacas, com e sem simetria, alta carga e carga lateral, com bielas e tirantes 3D. | Oráculo do B3 em bloco assimétrico e com carga lateral. As unidades americanas são convertidas no teste, e o ACI 318 aparece separado da NBR. |
+| SANTOS, D. M.; CARVALHO, M. L.; STUCCHI, F. R. *Design of deep pile caps by strut-and-tie models*. Rev. IBRACON Estrut. Mater., v. 12, n. 4, p. 832–857, 2019. | Modelo de bielas e tirantes que liga o método de Blévot aos conceitos atuais (NBR 6118:2014), comparado com ensaios de blocos de 4 estacas (Blévot e Frémy, Clarke, Adebar et al., Suzuki et al.). | Oráculo experimental do B1 e do B3 (carga de ruptura × previsão) e critério da área do nó. |
+| CEB-FIP. *Recomendações especiais para lajes de fundação* (Bulletin 73, 1970), tradução de T. A. Macedo. | Seção de referência S1, cortante e punção. | Origem e oráculo do B2 e do bloco flexível (D-211). Antes do uso, a tradução é conferida contra o original. |
+| KAUFMANN, W. et al. *Compatible Stress Field Design of Structural Concrete*. ETH Zurich e IDEA StatiCa, 2020 (Bloco 1, caps. 1–3, tradução). | CSFM e otimização de armadura por programação linear. As validações estão nos caps. 4–6, que ainda não vieram. | Origem do Q.5h. As equações vêm da obra original. |
+
+## Só conferência (não é oráculo)
+
+| Obra | Uso |
+|---|---|
+| GOMES, S. M. *Análise tridimensional automática de blocos de coroamento*. Projeto de graduação, Poli/UFRJ, 2015. | Geração automática da treliça 3D (cap. 4) como ideia para o Q.5e. O item 5.1 dá a geometria do teste de 4 estacas com momento, cujo oráculo é o equilíbrio dos nós feito à mão no teste. A tabela 5.2 dele bate até 0,2 kN. |
+| MACEDO, T. A. *Análise e dimensionamento de blocos de coroamento com pilares associados*. Monografia, Brasília, 2022. | Comparação de Blévot, Fusco, CEB-FIP e Santos (item 6.1). Métodos para vários pilares: pilar fictício de inércia ou de área, viga equivalente, grelha e placas (item 6.2). Serve de lista de métodos do Q.5d e de conferência. |
+| BAVARESCO, D. *Análise e dimensionamento de blocos de fundação destinados ao apoio de pilares de geometria complexa*. Dissertação, UEM, 2016. | Pilares em L, U e seções compostas por MEF. Serve de referência da repartição da seção (D-204) e de conferência do R5. |
+| VAN DE GRAAF, A. V. *Structural design of reinforced concrete pile caps: the strut-and-tie method extended with the stringer-panel method*. Dissertação, TU Delft, 2006. | Método de comparação candidato (Q.5i). |
+| ARAÚJO, J. M. *Armaduras de pele para blocos de concreto armado*. | Ideia da verificação térmica da armadura de pele no Q.6. O critério normativo é o da NBR. |
+| Nota sobre a seção fictícia do CAD/Fundações do TQS (retângulo equivalente pelos momentos de inércia). | Mostra como o TQS trata pilar de seção qualquer ou vários pilares. Serve de referência de paridade no Q.5d. É documento licenciado a terceiro e fica só na pasta privada. |
+| Curso "Blocos de coroamento complexos" e planilha "Bloco sobre N estacas". | Conferência apenas. São material de terceiros e nunca fonte de texto. |
+| AZMAN, F. M.; AHMAD, A. *Pile cap eccentricity analysis for two columns combined pile cap*. UTM, 2018. | Apoio do Q.5d. |
+
+## Referência visual
+
+As telas do All-Block enviadas em 12/11/2026 ficam em `privado/REF-BLOCOS/visual-allblock/`. Elas são a referência de
+conteúdo da vista de resultados do Q.8 e incluem a "régua de validação" com ensaios de Delalibera, Miguel (2000) e
+Ohtsuki e Suzuki (1996). A tela mostra:
+
+- o concreto colorido por σ3, com escala lateral, a marca de fcm ou fcd e faixas que se apagam;
+- as tensões principais em traços, compressão em vermelho e tração em azul;
+- o botão "Barras", que deixa o concreto transparente e colore as barras pela tensão;
+- o corte, a malha e a deformada;
+- a leitura do valor no ponto clicado;
+- o tirante no corte comparado com o Blévot.
+
+As cores e a tipografia seguem o Conceito A, não as das capturas.

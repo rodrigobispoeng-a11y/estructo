@@ -50,12 +50,14 @@ A tela mostra força em tf (decisão de 05/11/2026). A conversão fica na borda,
 - **x local**: do nó i para o nó j (pelo trecho deformável, depois dos offsets). No pilar, o nó i é sempre o
   de baixo (x local para cima); na viga, o nó i é o do início do eixo (`Viga.pontos[0]`, no sentido da
   polilinha). Assim o sinal dos esforços não depende da ordem em que o gerador visitou os nós.
-- **Vetor de orientação** (`v_ref`), gravado em cada barra, que define o plano x–z local:
+- **Vetor de orientação** (`v_ref`), gravado em cada barra, que define o plano x–z local: em todas as barras ele é a
+  referência do z local (z = v_ref ortogonalizado em relação a x, y = z × x; ADR-0009, seção D, unificado no S.2b2):
   - viga (barra horizontal ou quase): z local = projeção do Z global no plano normal a x. Então y local
     fica horizontal, e z local aponta para cima;
   - pilar (barra vertical ou quase): y local = direção em planta em que se mede a dimensão `b` do lance
     (o "x local" da planta em `LancePilar`, girado de `Pilar.angulo` em torno de Z); z local = x × y.
-    Assim `b` é medida em y local da barra e `h` em z local da barra;
+    Assim `b` é medida em y local da barra e `h` em z local da barra; o gerador grava como `v_ref` a direção de
+    `h`, (−sen a, cos a, 0), que é esse z local;
   - barra inclinada (pilar inclinado ou viga em rampa): mesma regra da categoria física de origem, com o
     vetor de referência ortogonalizado em relação a x (Gram–Schmidt); "quase vertical" é ângulo entre x
     local e Z ≤ 1·10⁻⁶ rad;

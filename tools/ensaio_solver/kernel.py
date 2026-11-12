@@ -6,8 +6,8 @@ cortante: matriz de rigidez local de McGuire, Gallagher & Ziemian, *Matrix Struc
 transformação pelos cossenos diretores. Convenção proposta no ADR-0009 para unificar a D-92: o v_ref dá a referência
 do z local (MODELO-ANALITICO 2.3, plano x–z), em todas as barras: z = v_ref projetado no plano normal a x, y = z × x.
 Iy é a inércia em torno do y local e Iz em torno do z local, como em `geometria.secoes` (viga com v_ref = Z: Iy =
-b·h³/12 é a flexão vertical). Hoje o gerador do pilar grava em v_ref o y local (D-92); no S.2 ele passa a gravar o z
-local. Unidades do ADR-0001 (kN, m).
+b·h³/12 é a flexão vertical). O gerador do pilar grava em v_ref a direção de h, o z local (D-92, S.2b2b-1).
+Unidades do ADR-0001 (kN, m).
 """
 from __future__ import annotations
 

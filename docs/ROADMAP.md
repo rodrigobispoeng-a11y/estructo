@@ -344,10 +344,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] K.9a1 Domínio: `NivelAuxiliar` (número, desnível positivo para baixo) em `Pavimento.niveis_auxiliares`, `nivel_auxiliar` na laje e na viga (também por ocorrência), arquivo, validação, sólidos 3D na cota do nível, propriedade "Nível" no painel e coluna na aba Pavimentos dos Dados do edifício
   - [x] K.9a2 Pórtico com nó no pilar na cota do nível e grelha por nível auxiliar (sem mudar os elementos do nível 0)
   - [x] K.9a3 Importação do PAX do LDF (desnível do nível pelas cotas dos lances que chegam ao patamar, ou informado) e marca do nível na planta
-- [ ] K.9b (D-113 e D-114 respondidas; depois do K.9a) Escada (lance) como elemento próprio: planta, cota inicial e final, degraus, espessura e cargas; 3D; somatório com peso próprio do lance inclinado e dos degraus (oráculo à mão); carga nos apoios, com aviso (D-114); na grelha como barras inclinadas depois do "fora do plano" do K.3d; detalhamento no G10A (dividido em K.9b1 a K.9b3; fecha com eles)
+- [x] K.9b (D-113 e D-114 respondidas; depois do K.9a) Escada (lance) como elemento próprio: planta, cota inicial e final, degraus, espessura e cargas; 3D; somatório com peso próprio do lance inclinado e dos degraus (oráculo à mão); carga nos apoios, com aviso (D-114); na grelha como barras inclinadas depois do "fora do plano" do K.3d; detalhamento no G10A (dividido em K.9b1 a K.9b3; fecha com eles)
   - [x] K.9b1 Domínio: `Escada` (linha de subida, largura, espessura, espelho, piso, desníveis do pé e do topo, cargas) em `Pavimento.escadas`; arquivo, validação (espelhos fecham o desnível), comandos, sólidos 3D por degrau e somatório (peso próprio do lance inclinado e dos degraus, cargas em projeção horizontal) com oráculo à mão
-  - [ ] K.9b2 Carga nos apoios (D-114): reações do lance biapoiado às vigas ou lajes do pé e do topo, no pórtico e na grelha, com aviso; importação do LANCE do LDF
-  - [ ] K.9b3 Tela: ferramenta Escada na planta (dois cliques), desenho em planta (degraus, seta de subida), propriedades no painel e captura
+  - [x] K.9b2 Carga nos apoios (D-114): reações do lance biapoiado às vigas ou lajes do pé e do topo, no pórtico e na grelha, com aviso; importação do LANCE do LDF
+  - [x] K.9b3 Tela: ferramenta Escada na planta (dois cliques), desenho em planta (degraus, seta de subida), propriedades no painel e captura
+- [ ] K.9d (pedido de 12/11/2026 09h26; depois do G04 e do "fora do plano" do K.3d) Escadas especiais por MEF: lance em balanço com viga central, escada em L/U com patamar e helicoidal, modeladas em cascas (degraus como sólidos ou nervuras), com deslocamentos e esforços de casca (N11, M11...) na vista analítica: escala por faixas, valor no cursor, eixos locais, deformada com ampliação e marcadores com rótulo (a apresentação junta-se ao K.5b). Nenhum resultado na tela antes do oráculo independente (escada helicoidal com solução analítica de livro, balanço e L conferidos à mão). Referência visual (imagens de terceiros, fora do repositório) em `estructo/privado/REF-ESCADAS` da pasta do projeto
 - [ ] K.8 [validação] Aceite parcial do G05 (gerador e ações; vento fica para depois do G04). Exceção à regra de gate completo, a decidir pelo Eng. Rodrigo (G00-ACEITE seção 4)
 
 ## Fase S — G04: kernel linear de barras espaciais (PLANEJAMENTO, tabela de gates)
@@ -360,8 +361,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] S.2b1 Leitura do `AnalysisSnapshot` em `solver/snapshot.py` (Ecs e Gc pela NBR 6118 8.2.8 e 8.2.9,
   modificadores do conjunto do caso, eixos locais pela vista, offsets, liberações, vínculos e molas numéricas, GL
   inativos, cargas do caso; flexão restrita da viga T na grelha; tabela de capacidades que bloqueia o resto; D-183)
-- [ ] S.2b2 Elo rígido (ADR-0009 D), molas G7, G11 e P1 (espera D-183), diafragma mestre–escravo, seção com Iyz no pórtico (eixos principais)
-  e troca do v_ref do pilar no gerador (`portico.py`, depois do K.9a)
+- [x] S.2b2a Elo rígido e diafragma como ligações mestre–escravo no núcleo (eliminação u = T·u_r, sem penalidade) e no
+  adaptador (corpo rígido dos elos com raiz no nó apoiado; mestre do diafragma só com UX, UY e RZ)
+- [x] S.2b2b-1 v_ref do pilar e do elo vertical no gerador como referência do z local (ADR-0009, seção D; D-92), uma
+  regra só em `vista.eixos_locais`
+- [ ] S.2b2b Molas G7, G11 e P1 (espera D-183) e seção com Iyz no pórtico (eixos principais; viga T de borda)
 - [ ] S.2c CT-03 e CT-04 (pórticos, diafragma, liberações, apoio elástico) e PyNite (MIT) como segundo cálculo
 - [ ] S.3 Grelha resolvida e transferência das reações ao pórtico (ANA-02); primeira comparação com o TQS (K.7c)
 
@@ -495,8 +499,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     Detalhes típicos reabre o DXF do editor com os ferros
 - [ ] P.6 Aplicações da família e por elemento, cada uma com o DXF do app como referência (dados sintéticos,
   tolerância aprovada antes): P.6a sapata e viga alavanca (SapataCalc), P.6b estaca e bloco (FundaCalc), P.6c muro
-  de arrimo e cortina (MuroCalc), P.6d punção (CalcPunc), P.6e viga e protensão (VigaCalc), P.6f pilar (referência
-  Eberick); formulário e desenho sobre os mesmos dados, verificação quando houver esforços (G04T/G10A)
+  de arrimo e cortina (MuroCalc), P.6d punção (CalcPunc), P.6e viga e protensão (VigaCalc), P.6f pilar (pranchas de
+  pilares do escritório, D-231); formulário e desenho sobre os mesmos dados, verificação quando houver esforços (G04T/G10A)
 - [ ] P.7 Pranchas de armação com os detalhes editados (G11A, G.6)
 - A aplicação de lajes fica na Fase L (L.8), pelo tamanho da frente (pedido de 12/11/2026).
 
@@ -533,7 +537,8 @@ tirantes 3D gerados e editáveis, verificações, visualizador do bloco isolado 
 Dúvidas D-200 a D-219.
 - [x] Q.0a [validação] Ordem de entrega. VALIDADO por Eng. Rodrigo em 12/11/2026 08h38: "Bloco rígido completo
   primeiro" (o código começa pelo bloco rígido)
-- [ ] Q.0b [validação] Aprovação do ADR-0010 e respostas às D-200 a D-211 (D-209 respondida em 12/11/2026 08h40)
+- [ ] Q.0b [validação] Aprovação do ADR-0010 e respostas às D-200 a D-211 (D-209 respondida em 12/11/2026 08h40;
+  ADR-0010 APROVADO por Eng. Rodrigo em 12/11/2026 09h03; faltam as dúvidas)
 - [ ] Q.1 Referências: critérios de blocos do TQS V22 (prints das telas; os .DPS são cifrados), DXFs de blocos do
   escritório (D-209), prancha `Fun_4_4_Armacao_de_blocos.DWG` do TQS e livros com edição e página (D-208), resumidos
   como especificação de desenho e lista de oráculos, sem copiar arquivos
@@ -542,7 +547,9 @@ Dúvidas D-200 a D-219.
 - [ ] Q.2b Bloco e estacas como elementos do modelo: arquivo de projeto, comandos de domínio e critérios
 - [x] Q.3a R1 Nokkentved: método do FundaCalc `blocos/` reescrito em kN na convenção do contrato (a `Convencao` do
   TQS fica no leitor do Q.4); oráculos à mão no teste
-- [ ] Q.3a2 Oráculo de livro (edição e página) para 3 e 4 estacas no R1 e no R2, depois da D-208
+- [ ] Q.3a2 Oráculo de livro (edição e página) para 3 e 4 estacas no R1 e no R2, depois da D-208 (só bibliografia
+  técnica robusta, regra de 12/11/2026; trabalhos acadêmicos e cursos são só conferência; fontes em
+  `docs/blocos/REFERENCIAS-BLOCOS.md`)
 - [x] Q.3b R2 bloco rígido de 6 GL (Schiel): estacas inclinadas e de rigidez diferente, mola transversal na cabeça,
   carga sem rigidez declarada como não absorvida; teste R2 = R1 nas hipóteses do R1
 - [ ] Q.3b2 R2: cabeça engastada (rigidez à rotação) e estaca que não resiste à tração (iteração)
@@ -552,10 +559,16 @@ Dúvidas D-200 a D-219.
 - [ ] Q.3f Quadro comparativo de reações e convergência de malha (Richardson), com tolerâncias aprovadas antes
 - [ ] Q.4 Cargas: digitadas e importadas do TQS (leitor do `ESFORCOS-ATUANTES.TXT`), combinações ELU, características
   e de serviço à vista, peso próprio do bloco e do solo (D-205, D-206); envoltória do edifício depois do G04/G07
-- [ ] Q.5a B1 Blévot (2, 3 e 4 estacas) com oráculo de livro
+- [x] Q.5a B1 Blévot (2, 3 e 4 estacas); oráculo à mão no teste
+- [ ] Q.5a2 B1: oráculo de bibliografia técnica robusta com página (critério original do Q.5a e do G10B), depois
+  da D-208
 - [ ] Q.5b B2 CEB-70 (seções S1 e S2)
-- [ ] Q.5c B3 treliça espacial gerada, um pilar: sub-regiões, nós, bielas, tirantes, solução elástica e por mínimo
-  volume de aço; teste B3 = B1 no bloco simétrico (D-200, D-202, D-203)
+- [x] Q.5c B3 treliça espacial gerada, um pilar: sub-regiões, nós, bielas, tirantes, solução elástica e por mínimo
+  volume de aço; teste B3 = B1 no bloco simétrico (D-200, D-202, D-203); 4 estacas com momento por
+  equilíbrio dos nós à mão (geometria de Gomes 2015, que é só conferência); antecipa parte do Q.5d (dois
+  pilares com pilar-parede, tirante superior) sem cobri-lo
+- [ ] Q.5h CSFM (campos de tensão compatíveis, Kaufmann et al. 2020) como método de comparação: 2D primeiro, depois 3D
+- [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [ ] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204)
 - [ ] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio
 - [ ] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes
@@ -571,37 +584,38 @@ Dúvidas D-200 a D-219.
 
 ## Fase U — Pilares: solver, dimensionamento e detalhamento (PLANEJAMENTO 11.8, ADR-0011, gate G10P, pedido de 12/11/2026)
 Proposta em `docs/pilares/PROPOSTA-PILARES.md`. Núcleo de seção comum, 2ª ordem local por vários métodos com
-comparação e convergência, pilar-parede em três níveis, superfície e curvas de interação, detalhamento Eberick.
-Começa com esforços digitados. Dúvidas D-220 a D-239.
+comparação e convergência, pilar-parede em três níveis, superfície e curvas de interação, detalhamento pelas pranchas de pilares do escritório (D-231).
+Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de apostila só como comparação (D-235).
 - [ ] U.0 [validação] Aceite da proposta, do ADR-0011 e das D-220 a D-234 (método de projeto, alcance do método geral,
   pilar-parede, gráficos)
-- [ ] U.1 Referências: critérios de pilares do TQS V22 como lista de conferência (prints das telas), imagem Eberick e
-  pranchas de pilares do escritório (D-231), lista de oráculos de Kimura (2021) e dos Comentários da NB-1 com número e
-  página, sem copiar arquivos
+  (12/11/2026 09h11: D-220, D-221, D-225 e D-233 respondidas; faltam o aceite da proposta e do ADR-0011 e a D-231)
+- [ ] U.1 Referências: critérios de pilares do TQS V22 como lista de conferência (prints das telas), especificação de desenho a partir
+  das pranchas de pilares do escritório (D-231), lista de oráculos pela hierarquia da D-235 (livros consolidados e ensaios
+  publicados com autor, edição e página, aprovada pelo Eng. Rodrigo) e casos de comparação informativa (Kimura), sem copiar arquivos
 - [ ] U.2 Núcleo da seção em `estructo/concreto/secao/`: polígonos com furos, barras, concreto C20–C90 (8.2.10.1) nos
   diagramas de ELU e de 2ª ordem, aço; integração analítica com tangente e fibras de conferência; oráculos fechados
 - [ ] U.3 Equilíbrio e ELU da seção: plano de deformação para (N, Mx, My), domínios, superfície de interação, curvas
-  Mx-My e N-M, aproveitamento (D-224); Kimura Ex. 1 e 2, seção circular contra o FundaCalc
-- [ ] U.4 N-M-1/r em qualquer direção, EIsec e κ pela 15.3.1; Kimura Ex. 10 a 13
-- [ ] U.5 Lance isolado: le, λ, αb, λ1, M1d,mín e envoltória mínima, λ ≤ 200 (Emenda 1); Kimura Ex. 5 e 21 a 24
-- [ ] U.6a Curvatura aproximada (Kimura Ex. 6)
-- [ ] U.6b κ aproximado iterativo e direto (Kimura Ex. 8 e 9)
-- [ ] U.6c Pilar-padrão acoplado a N-M-1/r (Kimura Ex. 11 e 12)
-- [ ] U.6d Flexão oblíqua: 15.8.3.3.5 e 17.2.5 contra a superfície exata (Kimura Ex. 20, D-222)
+  Mx-My e N-M, aproveitamento (D-224); oráculos fechados; Kimura e FundaCalc só como comparação
+- [ ] U.4 N-M-1/r em qualquer direção, EIsec e κ pela 15.3.1; oráculo fechado (trecho elástico e pontos de domínio à mão)
+- [ ] U.5 Lance isolado: le, λ, αb, λ1, M1d,mín e envoltória mínima, λ ≤ 200 (Emenda 1); norma aplicada à mão no teste
+- [ ] U.6a Curvatura aproximada (norma aplicada à mão no teste)
+- [ ] U.6b κ aproximado iterativo e direto (norma aplicada à mão; direto = iterativo convergido)
+- [ ] U.6c Pilar-padrão acoplado a N-M-1/r (oráculo do U.4; consistência com o U.7)
+- [ ] U.6d Flexão oblíqua: 15.8.3.3.5 e 17.2.5 contra a superfície exata (D-222)
 - [ ] U.7 Método geral: barra NLFG própria, imperfeição ou M1d,mín, fluência (15.8.4), vínculos e molas, comprimento de
-  arco e carga-limite, convergência por refinamento; Euler e Kimura Ex. 14 a 16 (D-221, D-223, D-229)
+  arco e carga-limite, convergência por refinamento; Euler, viga-coluna elástica e ensaios publicados (D-221, D-223, D-229)
 - [ ] U.8 Quadro comparativo dos métodos e convergência, tolerâncias aprovadas antes (D-230)
 - [ ] U.9 Contrato `EsforcoPilar` e `PilarEntrada` (D-234): digitado, importado do TQS (G04T), do Estructo (G04/G06/G09);
   efeitos já cobertos; seções de verificação (D-226); saída para blocos e sapatas (Fase Q)
 - [ ] U.10 Dimensionamento: catálogo de arranjos, busca do arranjo de menor peso, seleção no lance (D-228), taxas,
   18.4, cortante e torção, dimensões mínimas e γn, "Por quê?"
 - [ ] U.11a Pilar-parede: lâminas automáticas e editáveis (`LaminaPilar`), dispensa da 15.9.2
-- [ ] U.11b Faixas da 15.9.3 (Kimura Ex. 25 e 26)
-- [ ] U.11c Modelo com malha (Kimura Ex. 27 e 28) e esforços transversais da 18.5 (D-225)
+- [ ] U.11b Faixas da 15.9.3 (norma aplicada à mão no teste)
+- [ ] U.11c Modelo com malha (consistência com faixas desacopladas e com a casca elástica) e esforços transversais da 18.5 (D-225)
 - [ ] U.11d Pilar-parede discretizado no pórtico, combinado com a frente Análise (D-232)
 - [ ] U.12 Visualizador: superfície 3D (VTK) com combinações e setas de 2ª ordem, curvas 2D (D-233), seção com tensões,
   deformada do método geral, lâminas em cores, quadro de métodos
-- [ ] U.13 Detalhamento Eberick com o ferro inteligente da Fase P: longitudinais, emendas, arranques, mudanças de
+- [ ] U.13 Detalhamento pelas pranchas do escritório com o ferro inteligente da Fase P: longitudinais, emendas, arranques, mudanças de
   seção, estribos e grampos, 3D e DXF (casos de pilar da 11.4)
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas
 - [ ] U.15 Memorial do pilar com o método de cada número

@@ -39,6 +39,7 @@ ABAS: dict[str, tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...]] = {
         ("laje.desniveis", "Desníveis hachurados", (("Laje", "desnivel_negativo"), ("Laje", "desnivel_positivo"))),
         ("laje.furos", "Furos e aberturas", (("Abertura", "contorno"), ("Abertura", "diagonais"))),
         ("laje.bordos", "Bordos", (("Bordo", "linha"),)),
+        ("laje.escadas", "Escadas", (("Escada", "contorno"), ("Escada", "degraus"))),   # K.9b3
     ),
     "Outros": (
         ("outros.eixos", "Eixos de locação", (("Eixo", "linha"), ("Eixo", "bolha"), ("Eixo", "texto"))),

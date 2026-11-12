@@ -80,6 +80,107 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - A P.4 foi quebrada em P.4a–P.4g. A P.4g para em AGUARDA VALIDAÇÃO (G03A). A frente segue pela P.4 por orientação do
   coordenador, enquanto o cartão P.6a / P.4 / L e a D-149 esperam o Eng. Rodrigo.
 
+## 12/11/2026 — K.9b3, ferramenta Escada na planta (fecha a K.9b)
+
+- Lajes › Criar › Escada: dois cliques (pé e topo da linha de subida, no meio da largura); o segundo lança e volta ao
+  Selecionar; U desfaz o pé; prévia com o retângulo do lance. O topo fica no nível da planta e o pé na planta de baixo
+  (planta que se repete: a altura dela); n = desnível / 17,5 cm arredondado, espelho = desnível / n (fecha exato) e piso
+  = comprimento / (n − 1) (`modelo/escadas.parametros_por_dois_pontos`). Criação pelo comando de domínio `criar`.
+- Planta: figura "Escada" com contorno, divisas dos degraus e seta de subida (`escadas.linhas_da_planta`), título ao
+  lado da seta; parte "Escada" no esquema de plotagem (contorno, degraus e seta) e item Escadas nos parâmetros de
+  visualização (aba Lajes).
+- Painel: nome, largura, espessura, espelho, piso, desníveis do pé e do topo, número de espelhos e linha de subida;
+  alterações pelo comando `alterar` (validação e Ctrl+Z do H.2, caminho do MCP). Seleção, apagar, selecionar
+  semelhantes e Copiar planta (grupo Escadas) incluem a escada.
+- Testes: `tests/test_escada_k9b3.py` (oráculos à mão no cabeçalho: 17 espelhos de 3/17 m e pisos de 0,30; Tipo
+  repetido com 16 de 0,18; divisas e seta do lance do K.9b2; figura; Copiar planta; tela por cliques, arquivo, Delete
+  e Ctrl+Z; painel pelo domínio, com a recusa do espelho que não fecha). Suíte: 2644 passam.
+- Capturas: `docs/capturas/K9b3-escada.png` e `K9b3-escada-painel.png`.
+- Pendências: a escada desenha só na planta ativa (sem vizinhos); patamar como elemento e escada em L/U ficam para depois
+  do K.3d.
+
+## 12/11/2026 — Q.5a e Q.5c: Blévot (B1) e treliça espacial gerada (B3), um pilar; ADR-0010 aprovado
+
+- VALIDADO por Eng. Rodrigo em 12/11/2026 09h03: "aceito o ADR" (ADR-0010 aprovado como proposto). Nota de
+  implementação no ADR: a treliça é resolvida pelo método das forças em `bielas.py`, não pelo kernel do ADR-0009.
+- `estructo/fundacoes/blocos/geometria.py`: integrais de polígono (área, momentos estáticos e de inércia), recorte por
+  semiplano, eixos principais e repartição da seção do pilar em quartos ou, em pilar-parede, em faixas (D-204).
+- `estructo/fundacoes/blocos/bielas.py`:
+  - B1 Blévot para 2, 3 e 4 estacas, com os limites de nó da 22.3.2.
+  - B3 em um pilar. A seção é dividida em sub-regiões pela σ linear, e as bielas entram na faixa 0,57 ≤ tg θ ≤ 2
+    (22.3.1). Uma estaca sem biela na faixa liga ao nó mais próximo, com aviso. Também entram as barras da região
+    nodal, os tirantes pelo contorno ou por Delaunay e o tirante superior entre pilares.
+  - Os nós das estacas ficam no eixo da estaca, na cota do tirante. O momento da mudança de cota dos cortantes volta
+    ao pilar, e assim a treliça fecha o equilíbrio de momentos.
+  - O cortante e a torção vão aos nós de modo que Σ r × f seja exato no ponto do pilar, e o equilíbrio dos nós é
+    conferido antes de resolver.
+  - Há duas soluções. A elástica é a energia complementar mínima com as bielas só comprimidas, um programa
+    quadrático no espaço nulo do equilíbrio (SLSQP). A de mínimo aço é uma programação linear (HiGHS) em que a tração
+    na região nodal entra como fendilhamento (D-213) e o tirante inferior comprimido é concreto (D-214).
+  - Recusa, com motivo: estaca tracionada, sub-região tracionada e topologia sem solução só com bielas comprimidas
+    (ficam para o Q.5d e o Q.5e).
+- `tests/test_blocos_bielas.py`, com 20 testes:
+  - geometria;
+  - Blévot de 2, 3 e 4 estacas à mão;
+  - B3 = Blévot no bloco simétrico (2 e 4 estacas);
+  - B3 com momento;
+  - 4 estacas com momento e topologia fixa, por equilíbrio dos nós à mão (geometria de Gomes 2015, só conferência);
+  - dois pilares com pilar-parede;
+  - recusas;
+  - equilíbrio aleatório nas duas soluções;
+  - cortante e torção com momento, com e sem mola transversal e com pilar excêntrico, pela soma das forças e dos
+    momentos dos nós.
+- Revisor, rodada 1: REPROVADO. O cortante e a torção não fechavam o momento dos nós, e o critério do Q.5a tinha sido
+  rebaixado. Ambos foram corrigidos: repartição pelo centro das forças, conferência do equilíbrio, recusa por resíduo
+  e o Q.5a2 com o critério original. Também entraram a lista fina, a dedução do Blévot de 3 estacas, a D-214 e a
+  elástica como programa quadrático. Rodada 2: APROVADO. Da lista fina, entraram o aviso de não convergência do SLSQP e a
+  limpeza do LP; a verificação da biela horizontal entre as estacas fica para o Q.5f.
+- Referências do Rodrigo (D-208, respondida em parte) catalogadas em `docs/blocos/REFERENCIAS-BLOCOS.md`. Os
+  arquivos ficam em `privado/REF-BLOCOS/`. Regra do Rodrigo (09h04): só bibliografia técnica robusta vira oráculo.
+- ROADMAP: novos Q.5h (CSFM) e Q.5i (stringer-panel). DUVIDAS: D-212 (cota do tirante) e D-213 (tração nodal).
+- Pendências: Q.0b (D-200 a D-214), Q.5a2, Q.3a2 com fonte robusta (CRSI 2015, Santos et al. 2019).
+
+## 12/11/2026 — S.2b2b-1: v_ref do pilar como referência do z local
+
+- `portico.py`: o pilar grava v_ref = (−sen a, cos a, 0), a direção de h (z local), e o elo vertical (0, 1, 0); antes
+  gravavam a direção de b (y local). `vista.eixos_locais` passa a ter uma regra só (z = v_ref ortogonalizado, y = z × x),
+  como o ADR-0009, seção D. Os eixos locais do pilar não mudam (b em y, h em z); só a forma de gravar.
+- MODELO-ANALITICO 2.3 e D-92 atualizados; testes do v_ref do pilar (`test_portico_espacial`, `test_vista_analitica`)
+  trocados para a convenção aprovada. Os testes do solver com pilar (balanço nas duas direções e girado) passam sem
+  mudança, o que confere que vista e solver continuam de acordo.
+## 12/11/2026 — K.9b2, escada como carga nos apoios e importação do LANCE
+
+- `analitico/escadas.py`: as duas pontas de cada escada de cada ocorrência (linha na largura, cota) e a grelha da cota
+  de cada uma (planta ou nível auxiliar de qualquer planta).
+- `analitico/cargas.py`: `carregar_grelha` põe metade de cada caso da escada em cada ponta, como carga linear na
+  grelha da cota dela (repartida como a parede sobre laje, D-111), com aviso K9-ESCADA-APOIO; ponta sem grelha:
+  K9-ESCADA-SEM-APOIO; ponta fora de viga e de laje: K9-ESCADA-LONGE. O pórtico avisa que a escada chega pela transferência da grelha (K.3d).
+- `tqs/importar_ldf.py`: o `LANCE` com os quatro cantos com DFS vira `Escada` (pé e topo pelos DFS, espelho e piso pelo
+  LANCE, espessura e cargas ADI como na laje). Mod-Padrão (privado): L8001 e L8002 importadas, pés e topos nas grelhas
+  certas (patamar, Tipo e Fundação), projeto sem erro.
+- Testes: `tests/test_escada_k9b2.py` (metade de 23,050 kN e de 4,80 kN em cada ponta, toda na VE1 e na V3; ponta sem
+  grelha; nada muda sem escada) e dois em `tests/test_importar_ldf.py`. Hipóteses na D-114.
+- Pendente: K.9b3 (tela).
+
+## 12/11/2026 — U.0 Respostas do Eng. Rodrigo às dúvidas de pilares
+- 09h11 (Cuiabá): D-220 aceita, com o método de projeto configurável nos critérios de pilares de forma clara (proposta,
+  4.2); D-221, D-225 e D-233 (pyqtgraph) aceitas. Antes, 09h04: exemplos resolvidos de apostila não são oráculo (D-235, #265).
+- Faltam o aceite da proposta e do ADR-0011 e a D-231 (imagem Eberick e pranchas). U.0 continua aberto.
+
+## 12/11/2026 — S.2b2a: elo rígido e diafragma no solver
+
+- `nucleo.Ligacao(mestre, escravo, gl)`: os GL escolhidos do escravo seguem o corpo rígido do mestre
+  (u_e = u_m + θ_m × d, só com os GL do mestre da mesma lista). Eliminação por transformação (u = T·u_r,
+  K_r = Tᵀ·K·T, F_r = Tᵀ·F; MGZ cap. 9, Cook et al. 9.2), sem barra de penalidade; cadeias resolvidas por substituição;
+  GL escravo de duas ligações, ciclo e apoio em GL escravo dão ValueError. Reações pelo sistema reduzido.
+- Adaptador: os elos ligados formam um corpo rígido com raiz no nó apoiado (dois apoiados: S2-ELO-APOIO); diafragma com
+  o mestre só em UX, UY e RZ; escravo do diafragma que segue um elo sai do diafragma quando a raiz do elo está nele
+  (senão S2-ELO-DIAFRAGMA). Elo com liberação, offset ou carga continua bloqueado. O elo não tem esforço no resultado.
+- Testes: `tests/test_solver_ligacoes.py` (7: braço rígido na ponta do balanço, PL³/3EI + PaL²/2EI; diafragma em
+  translação e giro de dois pilares, Mz = 2k(d/2)²θ + 2(GJ/h)θ; o diafragma não vincula UZ; cadeia; inválidos) e no
+  `test_solver_snapshot.py` o pilar de canto que muda de seção (δ + θ·3 no topo) e o pórtico com diafragma (escravos no
+  corpo rígido do mestre, equilíbrio).
+- Pendências: S.2b2b (D-183, Iyz no pórtico, v_ref no `portico.py` depois do K.9a).
 ## 12/11/2026 — P.6a preparo: padrão de detalhamento do SapataCalc levantado
 
 - `docs/desenho/REFERENCIA-SAPATACALC.md`: camadas, escala (1:25 até 2 m, senão 1:50), texto de 2 mm no papel, arranjo
@@ -178,7 +279,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   C-03 e a grelha do nível acusa depois); captura da lista de modelos com a grelha do nível fica para o próximo lote.
 
 ## 12/11/2026 — U.0 Pilares: análise do que existe e proposta (frente nova)
-- Pedido do Eng. Rodrigo (09h35): solver de pilares pelos métodos clássicos (curvatura e κ aproximados, N-M-1/r,
+- Pedido do Eng. Rodrigo (08h35): solver de pilares pelos métodos clássicos (curvatura e κ aproximados, N-M-1/r,
   método geral), esforços do pórtico, 2ª ordem, efeitos locais e localizados, dimensionamento, detalhamento,
   ferramentas de lâminas de pilar-parede e curvas e superfícies de interação em 2D e 3D.
 - Inventário: nenhum app da família dimensiona pilar; FundaCalc `armadura.py` (seção circular de estaca até C50) vira

@@ -331,3 +331,44 @@ def test_caso_total_inclui_o_peso_proprio_explicito():
              "CARGAS CASO 3\n  LQ ADI 0.30\nFIM\n")
     _, avisos = edificio_de_ldf("T", _plantas(t), 25.0)
     assert not any("caso 1" in a for a in avisos)
+
+
+ESCADA = """GEOMETRIA
+ 1 0.0, 0.0
+ 2 175.0, 0.0
+ 3 175.0, 100.0
+ 4 0.0, 100.0
+  LE 'E1' GRE LANCE 25.00 17.50 8 AREA 17500.0 -
+     INC 175.00 100.00 0.00 140.00 2 1 180.00    1 LIV DFS 140.00    2 -
+     LIV DFS 0.00    3 LIV DFS 0.00    4 LIV DFS 140.00 ANG 0.000
+FIM
+DIMENSOES
+  LE 12.000
+FIM
+CARGAS CASO 3
+   LE ADI 0.10
+FIM
+"""
+
+
+def test_lance_vira_escada():
+    """K.9b2 (D-115): cantos 1 e 4 com DFS 140 (pé, 1,40 abaixo da planta), 2 e 3 com DFS 0 (topo, na planta). Linha de
+    subida do meio do pé (0; 0,50) ao meio do topo (1,75; 0,50), largura 1,00, espelho 0,175, piso 0,25 (7 × 0,25 =
+    1,75 e 8 × 0,175 = 1,40, fecham), laje 12 cm; ADI 0,10 tf/m² do caso 3 = 0,980665 kN/m² permanente."""
+    plantas = [PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(ESCADA, FATOR))]
+    e, avisos = edificio_de_ldf("Teste", plantas, 25.0)
+    (esc,) = e.pavimentos[0].escadas
+    assert [c for q in esc.pontos for c in q] == pytest.approx([0.0, 0.5, 1.75, 0.5])
+    assert (esc.largura, esc.espelho, esc.piso, esc.espessura) == pytest.approx((1.0, 0.175, 0.25, 0.12))
+    assert (esc.desnivel_inicio, esc.desnivel_fim) == pytest.approx((1.40, 0.0))
+    assert [(c.natureza, round(c.valor, 6)) for c in esc.cargas] == [("Permanente", 0.980665)]
+    assert not any("LE: escada" in a for a in avisos)
+    assert not [p for p in validar(Projeto(obra=Obra("Teste"), edificios=[e])) if "escadas" in p.caminho]
+
+
+def test_lance_sem_dfs_fica_fora():
+    sem = ESCADA.replace(" DFS 140.00", "").replace(" DFS 0.00", "")
+    plantas = [PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(sem, FATOR))]
+    e, avisos = edificio_de_ldf("Teste", plantas, 25.0)
+    assert not e.pavimentos[0].escadas
+    assert any("LE: escada (LANCE/INC) não importada: contorno sem quatro vértices com DFS" in a for a in avisos)

@@ -1059,6 +1059,19 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   segundo ponto, o começo do traço sob o texto; a chamada sai da borda do círculo até ele, e o traço vai para o lado
   em que o texto foi. Largar o texto sobre o símbolo tira a chamada.
 
+## D-84 — Medir no 3D com captura (hipóteses adotadas, 11/11/2026 22h45, J.21)
+
+- Pedido (22h28): priorizar medidas ortogonais. Regra adotada para a distância:
+  - 1º ponto num vértice: o 2º num vértice dá a distância livre; numa face, o pé da perpendicular sobre ela.
+  - 1º ponto numa face: o 2º numa face dá a medida ao longo do eixo global (X, Y ou Z) mais próximo da normal dela,
+    até o plano dela. "Nas três direções ortogonais" foi lido como os eixos globais do edifício.
+  - Face com mais de 30° de todos os eixos (hipótese do limite): vale o pé da perpendicular.
+  - O 2º ponto num vértice depois de uma face também mede livre até o vértice.
+- "Ponto qualquer": Shift no clique (ou na prévia) mede até o ponto clicado, sem captura.
+- Captura de vértice: o vértice do triângulo sob o mouse a até 10 px na tela (já existia). Arestas e pontos médios
+  ficam para depois, se pedidos.
+- Rótulo: "(perp.)" e "(eixo Z)" no lugar do "⟂", que a fonte do VTK não tem; rótulo sempre à frente do modelo.
+
 ## D-83 — Pilar Em L e Em U pelas abas (hipóteses adotadas, 11/11/2026 22h35, K.2e3)
 
 - Decisão do Eng. Rodrigo (22h25): abas independentes. Em L: aba 1 ao longo do x local e aba 2 ao longo do y local,

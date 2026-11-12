@@ -331,6 +331,15 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Também: o snapshot leva só o fck do material; o agregado (αE) e o módulo dado pelo usuário ficam fora. O adaptador
   recebe o agregado como argumento, com o padrão do modelo (granito ou gnaisse, αE = 1,0); levar o agregado e o
   módulo do usuário ao contrato no S.2b2.
+- Resposta parcial do Eng. Rodrigo (12/11/2026 09h31, print da janela "Dados de pilares", aba Grelha/Pavimento do TQS
+  V22): o apoio do pilar na grelha tem cinco modelos (conforme critérios, articulado contínuo, articulado independente,
+  elástico contínuo, elástico independente). No elástico, as molas são dadas na própria janela: rotação em X e em Y
+  (tf·m/rad) e translação em Z (tf/m), com gap + e − (m), e valem para todas as plantas com a mesma seção ou só na
+  planta atual. "Vamos confirmar depois com testes" (CT-C1).
+- Consequências, a tratar no S.2b2b: (1) as molas do pilar (`Pilar.mola_rotacao`, `mola_translacao`, folgas) são do
+  apoio na grelha, por planta; hoje o gerador do pórtico as usa na base do pilar (hipótese da tabela 6.1, D-51) e o
+  da grelha não as lê. Converter tf·m/rad e tf/m para kN pelo fator da D-17. (2) A fórmula do "conforme critérios"
+  (pilar fictício do G7 e G11) continua aberta: o solver segue bloqueando esse caso.
 
 ## D-182 — Carga distribuída sobre o trecho rígido do offset (hipótese adotada, 12/11/2026, S.2a)
 

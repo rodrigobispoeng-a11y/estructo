@@ -69,7 +69,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Proposta: Com `pilar_parede = "Discretizado"`, o gerador troca a barra única por barras verticais por lâmina ligadas em cada nível (elos ou barras horizontais), e a geometria das lâminas é a mesma do dimensionamento (`LaminaPilar`). Até existir, decomposição linear dos esforços da barra única, marcada como aproximação.
 - Estado: Combinar com a frente Análise antes do U.11d.
 
-## D-231 — Referência de detalhamento: imagem Eberick e pranchas de pilares do escritório (em parte respondida, 12/11/2026, U.1, U.13)
+## D-231 — Referência de detalhamento: imagem Eberick e pranchas de pilares do escritório (respondida, 12/11/2026, U.1, U.13)
 
 - Data: 12/11/2026. Item: U.1, U.13 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: A imagem Eberick citada no PLANEJAMENTO (`design/referencias/eberick-detalhamento-pilar-referencia-v01.png`) não está no repositório. Pedir de novo a imagem e, se houver, DXFs ou PDFs de pranchas de pilares do escritório (bitolas preferidas, emendas por pavimento, arranques, grampos).
@@ -81,8 +81,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   variação de seção com engarrafamento ou com ancoragem de cima para baixo, estribos na interseção com vigas), notas,
   tabela de cobrimentos, tabela de ferros por elemento e resumo de aço. Linguagem gráfica do TQS (bloco `_PLWTQS`,
   camadas numeradas).
-- Estado: aberta: falta o Eng. Rodrigo dizer se os DXFs substituem a referência Eberick ou se somam a ela. A
-  especificação de desenho sai no U.1.
+- Estado: respondida em 12/11/2026 (09h21, Cuiabá): os DXFs do escritório **substituem** a referência Eberick no
+  detalhamento de pilares. PLANEJAMENTO, ROADMAP, padrão de desenho e ADR-0007 atualizados.
 
 ## D-230 — Tolerâncias de comparação entre métodos e com o TQS (aberta, 12/11/2026, U.8, U.16)
 
@@ -823,7 +823,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Resolve com: o Eng. Rodrigo confere no TQS.
 - RESPONDIDA pelo Eng. Rodrigo em 08/11/2026: vale a hipótese adotada. O Estructo não reproduz o campo `RD=`; o raio de dobra vem do diâmetro mínimo do pino da NBR 6118 por bitola e por aço (PLANEJAMENTO 11.2), a implementar com teste quando a geometria da barra entrar (G03).
 
-## D-08 — Escala do desenho de pilar (aberta)
+## D-08 — Escala do desenho de pilar (resolvida em 12/11/2026 pela D-231: seção 1:25 e elevação 1:50, como nas pranchas do escritório)
 - Data: 05/11/2026. Item: padrão de desenho de armação (seção 6).
 - Pergunta: no exemplo do TQS a seção do pilar sai em 1:20 e a elevação em 1:35. O pilar do Estructo segue a referência Eberick: qual escala ela usa para seção e elevações?
 - Hipótese adotada: escala por vista, escrita junto de cada vista; padrão a definir pela referência Eberick.

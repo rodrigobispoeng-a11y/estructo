@@ -12,6 +12,18 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-154 — Centro da faixa sob pilar não retangular (hipótese adotada, 12/11/2026, P.6a4a)
+
+- Data: 12/11/2026. Item: P.6a4a. Código: `estructo/aplicacoes/sapata.py` (`centro_pilar`, `_faixas`), marcado
+  "Hipótese D-154".
+- Pergunta: a faixa transversal sob o pilar da sapata associada fica centrada em qual ponto quando o pilar não é
+  retangular (L, U, poligonal)? O SapataCalc só tem pilar retangular.
+- Hipótese adotada: o centro da caixa envolvente do contorno (a faixa cobre a caixa toda, que contém o pilar). Para
+  pilar retangular é o próprio centro, igual ao SapataCalc.
+- Lado conservador: a faixa centrada na caixa cobre o pilar inteiro; centrar no centroide poderia deixar uma aba do
+  L fora da faixa. A largura da faixa (quantidade e espaçamento) continua sendo a do dimensionamento.
+- Estado: aberta (aguarda o aceite junto com a D-149).
+
 ## D-153 — Como a aplicação de sapata põe a posição no documento (hipótese adotada, 12/11/2026, P.6a2a)
 
 - Data: 12/11/2026. Item: P.6a2a. Código: `estructo/aplicacoes/sapata_desenho.py`, `distribuicao.Faixa.quantidade_fixa`.

@@ -279,3 +279,21 @@ def test_refazer_troca_so_o_que_a_aplicacao_gerou_e_desfaz():
     assert any(o.id == "MEU" for o in doc.objetos)
     with pytest.raises(cd.ComandoRecusado):
         sd.refazer(doc, _dados(B=-1.0))
+
+
+# --- P.6a4a: faixas sob os pilares no desenho ---------------------------------------------------------------------
+def test_faixas_no_desenho():
+    from tests.test_aplicacao_sapata import _associada
+    doc = sd.novo(_associada())
+    ps = rf.posicoes(doc, "S1")
+    assert [(p.marca, p.quantidade, p.comprimento_cm) for p in ps][2:] == [(3, 5, 288), (4, 5, 288)]
+    # barra representativa da faixa sob P1: a última (y = −1,00), de x = −0,95 a 0,95
+    linhas = [o.primitiva.pontos for o in doc.objetos if o.nivel == sd.N_BARRA and o.primitiva.tipo == "Linha"]
+    assert any(p == [pytest.approx((-0.95, -1.0)), pytest.approx((0.95, -1.0))] for p in linhas)
+    # A-A pelo meio dos dois pilares (y = 0): não corta as faixas; os U do A-A são só N1 → 1 U de 1,90 de largura
+    us = [p for p in _nivel(doc, sd.N_BARRA, "Polilinha") if len(p.pontos) == 4]
+    larg = sorted(round(max(x for x, _ in p.pontos) - min(x for x, _ in p.pontos), 6) for p in us)
+    assert larg.count(1.9) == 1
+    # B-B por x = 0 corta as faixas em ponto: 5 + 5 pontos de ø16, mais os 30 de N1
+    pontos = _nivel(doc, sd.N_BARRA_CORTE, "Círculo")
+    assert len(pontos) == 30 + 15 + 10

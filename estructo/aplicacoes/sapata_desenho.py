@@ -175,6 +175,8 @@ def representativa(pos: sp.Posicao, d: sp.SapataDados) -> int:
     fora dos pilares com 1 cm de folga (SapataCalc)."""
     meia = (d.L if pos.direcao == "x" else d.B) * 50
     alvo = (-0.5 if pos.face == "inferior" else 0.5) * meia
+    if pos.pilar is not None:                      # faixa sob pilar: a última barra (SapataCalc)
+        alvo = max(pos.coordenadas)
     faixas = _faixas_pilares(d, "y" if pos.direcao == "x" else "x")
     ordem = sorted(range(len(pos.coordenadas)), key=lambda i: abs(pos.coordenadas[i] - alvo))
     return next((i for i in ordem if not any(a - 1.0 < pos.coordenadas[i] < b + 1.0 for a, b in faixas)), ordem[0])
@@ -367,7 +369,8 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
     phi = {p.chave: p.phi / 1000 for p in arm.posicoes}
     nivel_z = {("inferior", "x"): c, ("inferior", "y"): c + phi.get("inferior_x", 0.0),
                ("superior", "x"): h - c, ("superior", "y"): h - c - phi.get("superior_x", 0.0)}
-    z_malha = c + phi.get("inferior_x", 0.0) + phi.get("inferior_y", 0.0)
+    z_malha = c + phi.get("inferior_x", 0.0) + phi.get("inferior_y", 0.0) + max(
+        [p.phi / 1000 for p in arm.posicoes if p.pilar is not None] or [0.0])
 
     trechos = [tr for tr in (intervalo_corte(cn, eixo, v) for _, cn in d.pilares) if tr]
     toco = max(0.8 * h, 6.0 * t)
@@ -397,6 +400,10 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
     for pos in arm.posicoes:
         z = nivel_z[(pos.face, pos.direcao)]
         if pos.direcao == eixo:
+            # faixa sob pilar: só se o corte passa por ela
+            if pos.pilar is not None and not (min(pos.coordenadas) / 100 - 1e-9 <= (xc if eixo == "y" else yc)
+                                              <= max(pos.coordenadas) / 100 + 1e-9):
+                continue
             a, b = -pos.reta / 200, pos.reta / 200
             ponta = hb - c if pos.face == "inferior" else h - c - pos.perna / 100
             f.prim(N_BARRA if pos.face == "inferior" else N_BARRA_SUP, "Polilinha",

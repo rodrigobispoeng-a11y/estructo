@@ -130,3 +130,77 @@ def test_hachura_de_arestas_retas_entra():
     det, rel = imp.importar(doc, "H", "Gerais")
     hach = next(a for a in det.anotacoes if a.tipo == "Hachura")
     assert hach.pontos == [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)]
+
+
+# --- J.20d (12/11/2026): biblioteca do escritório (DXFs do TQS) --------------------------------------------------------
+
+def test_solido_vira_hachura_solida_na_ordem_do_contorno():
+    """SOLID do DXF guarda os cantos na ordem 1, 2, 4, 3 (o 3º e o 4º trocados, como no AutoCAD). Oráculo à mão:
+    quadrado (100; 50)–(110; 60) cm gravado como (100;50), (110;50), (100;60), (110;60) vira o contorno
+    (0;0), (0,1;0), (0,1;0,1), (0;0,1) m. Triângulo (3º = 4º canto) fica com 3 pontos."""
+    doc = ezdxf.new("R2010")
+    msp = doc.modelspace()
+    msp.add_solid([(100, 50), (110, 50), (100, 60), (110, 60)])
+    msp.add_solid([(120, 50), (130, 50), (125, 60), (125, 60)])
+    msp.add_solid([(140, 50), (150, 50), (160, 50), (160, 50)])         # cantos alinhados: sem área, fica de fora
+    det, rel = imp.importar(doc, "Seta", "Gerais", escala=50, unidade="cm")
+    sol = [a for a in det.anotacoes if a.tipo == "Hachura"]
+    assert len(sol) == 2 and all(a.padrao_hachura == "Sólida" for a in sol)
+    quad = [tuple(round(c, 9) for c in p) for p in sol[0].pontos]
+    assert quad == [(0.0, 0.0), (0.1, 0.0), (0.1, 0.1), (0.0, 0.1)]
+    assert len(sol[1].pontos) == 3
+    assert rel.importados["sólido"] == 2 and rel.ignorados == {"SOLID (sem área)": 1}
+
+
+def test_codigos_de_texto_do_cad_viram_simbolos():
+    """%%c = Ø, %%d = °, %%p = ± (códigos de controle do DXF, como no AutoCAD e no TQS)."""
+    doc = ezdxf.new("R2010")
+    msp = doc.modelspace()
+    msp.add_line((0, 0), (10, 0))
+    msp.add_text("N1 4 %%c10 a 45%%d %%p1", height=5, dxfattribs={"insert": (0, 5)})
+    det, _rel = imp.importar(doc, "Texto", "Gerais", escala=50, unidade="cm")
+    assert det.anotacoes[0].texto == "N1 4 Ø10 a 45° ±1"
+
+
+def _pasta(tmp_path):
+    raiz = tmp_path / "biblioteca"
+    for pasta, nome, x in (("DETALHES-VIGAS", "GANCHO.DXF", 0), ("DETALHES-VIGAS", "furo.dxf", 5),
+                           ("DETALHES-LAJES", "corte.DXF", 9)):
+        doc = ezdxf.new("R2010")
+        doc.modelspace().add_line((x, 0), (x + 100, 0))
+        (raiz / pasta).mkdir(parents=True, exist_ok=True)
+        doc.saveas(raiz / pasta / nome)
+    (raiz / "DETALHES-PREO").mkdir()
+    (raiz / "DETALHES-PREO" / "CORTE-COPIA.DXF").write_bytes((raiz / "DETALHES-LAJES" / "corte.DXF").read_bytes())
+    (raiz / "DETALHES-VIGAS" / "quebrado.dxf").write_text("isto não é DXF")
+    (raiz / "DETALHES-VIGAS" / "GANCHO.DWG").write_bytes(b"AC1032")
+    return raiz
+
+
+def test_importar_pasta_categoria_por_subpasta_repetidos_e_erros(tmp_path):
+    """Oráculo: 5 DXFs em 3 subpastas; o da PREO é cópia byte a byte do de LAJES (fica de fora, repetido), um é
+    ilegível (erro, segue para o próximo); DWG não é lido. Categoria pelo nome da subpasta, pelo mapa quando dado."""
+    raiz = _pasta(tmp_path)
+    b = dt.BibliotecaDetalhes(categorias=[])
+    linhas = imp.importar_pasta(raiz, b, escala=50, unidade="cm", categorias={"DETALHES-VIGAS": "Vigas"})
+    por_arquivo = {l.arquivo: l for l in linhas}
+    assert set(por_arquivo) == {"DETALHES-LAJES/corte.DXF", "DETALHES-PREO/CORTE-COPIA.DXF",
+                                "DETALHES-VIGAS/GANCHO.DXF", "DETALHES-VIGAS/furo.dxf", "DETALHES-VIGAS/quebrado.dxf"}
+    assert [l.situacao for l in linhas].count("importado") == 3
+    assert por_arquivo["DETALHES-PREO/CORTE-COPIA.DXF"].situacao == "repetido"
+    assert "DETALHES-LAJES/corte.DXF" in por_arquivo["DETALHES-PREO/CORTE-COPIA.DXF"].resumo
+    assert por_arquivo["DETALHES-VIGAS/quebrado.dxf"].situacao == "erro"
+    assert sorted((d.categoria, d.nome) for d in b.detalhes) == [("Lajes", "corte"), ("Vigas", "GANCHO"),
+                                                                 ("Vigas", "furo")]
+    assert all(d.escala == 50 for d in b.detalhes)
+    assert b.detalhes[0].primitivas[0].pontos[1] == pytest.approx((1.0, 0.0))     # 100 cm → 1 m
+    # de novo: nada entra duas vezes (mesmo nome na mesma categoria)
+    linhas2 = imp.importar_pasta(raiz, b, escala=50, unidade="cm", categorias={"DETALHES-VIGAS": "Vigas"})
+    assert [l.situacao for l in linhas2].count("importado") == 0 and len(b.detalhes) == 3
+
+
+@pytest.mark.parametrize("pasta, categoria", [("DETALHES-LAJES", "Lajes"), ("DETALHES-MURO", "Muro"),
+                                              ("DET-PISO_2", "Piso"), ("detalhe-reservatórios", "Reservatórios"),
+                                              ("Escadas", "Escadas")])
+def test_categoria_da_pasta(pasta, categoria):
+    assert imp.categoria_da_pasta(pasta) == categoria

@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — J.20d, importar pasta de detalhes e áreas cheias do DXF
+
+- Pedido do Eng. Rodrigo: montar uma biblioteca semi configurada com os detalhes do escritório (WSE_DET-TÍPICOS_V0,
+  76 DXFs do TQS em 11 pastas). `importar_dxf_detalhe.importar_pasta` cadastra a pasta de uma vez (categoria pela
+  subpasta, repetidos e erros no relatório) e a janela ganhou o botão Importar pasta…. SOLID e TRACE entram como
+  hachura sólida (eram 4.942 áreas cheias de fora na biblioteca), sem área ficam de fora; %%c, %%d e %%p viram Ø, ° e ±.
+  D-92. A biblioteca montada fica fora do repositório (pasta privada do projeto): 73 detalhes, 3 repetidos.
+- Testes: 4 em `test_importar_dxf_detalhe.py` (SOLID com oráculo à mão, códigos de texto, pasta, nome da categoria) e
+  1 de tela. Captura `docs/capturas/J20d-importar-pasta.png` (dados de teste, sem os detalhes do escritório).
+- Pendência: conferir a escala de cada detalhe (lidos a 1:50); folhas inteiras (FUN-SAPATA2, PADRÃO-PENAS,
+  DET-PISO_10 e 11, FOR_ARRIMO-CONTENCAO) seguem como um detalhe só.
+
 ## 12/11/2026 — J.20, detalhes típicos
 
 - `estructo/desenho/detalhes_tipicos.py`: detalhe (geometria e anotações), biblioteca em categorias (arquivo JSON

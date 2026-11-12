@@ -8,6 +8,19 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-92 — Importar pasta de detalhes e áreas cheias do DXF (hipóteses adotadas, 12/11/2026, J.20d)
+
+- Importar pasta: cada DXF vira um detalhe com o nome do arquivo; a subpasta de 1º nível dá a categoria (sem o prefixo
+  DETALHES-/DET- nem número no fim, em caixa de frase); escala e unidade são as escolhidas na janela, iguais para
+  todos (corrigir detalhe a detalhe depois). Arquivo idêntico byte a byte a outro já lido fica de fora como repetido;
+  nome que já existe na categoria não é sobrescrito; DXF ilegível vira linha de erro e a leitura segue. DWG não é lido.
+- SOLID e TRACE entram como hachura sólida do contorno (cantos na ordem do AutoCAD, 3º e 4º trocados); área cheia sem
+  área (cantos alinhados) fica de fora e aparece no relatório, como a HATCH sem área.
+- Códigos de texto do CAD: %%c, %%d e %%p viram Ø, ° e ± (pelo texto puro do ezdxf).
+- Biblioteca do escritório (WSE_DET-TÍPICOS_V0): fica fora do repositório (material do escritório). Os DXFs do TQS não
+  têm $INSUNITS; foram lidos em cm e a 1:50 (as folhas inteiras da biblioteca medem A0 e A1 a 1:50 em cm). A escala de
+  cada detalhe é suposição até o Eng. Rodrigo conferir.
+
 ## D-91 — Malha da laje sobre a face do pilar e tocos G12 (hipóteses adotadas, 12/11/2026, K.3d1)
 
 - Data: 12/11/2026. Item: K.3d1. Código: `grelha.apoio_no_pilar` e `linha_de_laje`.

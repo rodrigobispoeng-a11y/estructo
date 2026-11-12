@@ -75,6 +75,8 @@ def resolver(elemento: Any, pavimento_id: str, indice: int) -> Any:
                 setattr(lance, nome, copy.deepcopy(valor))
         elif nome == "cargas" and isinstance(valor, list):     # K.4a: exceção lida do arquivo vem como dicionário
             setattr(copia, nome, [_carga(c) for c in valor])
+        elif nome == "cargas_lineares" and isinstance(valor, list):     # K.4d: idem, com os pontos em tuplas
+            setattr(copia, nome, [_carga_linear(c) for c in valor])
         else:
             setattr(copia, nome, copy.deepcopy(valor))
     return copia
@@ -84,6 +86,16 @@ def _carga(c: Any) -> Any:
     """Dicionário da exceção vira CargaAplicada; com campo desconhecido fica como está (a validação acusa)."""
     if isinstance(c, dict) and set(c) <= {f.name for f in dataclasses.fields(el.CargaAplicada)}:
         return el.CargaAplicada(**c)
+    return copy.deepcopy(c)
+
+
+def _carga_linear(c: Any) -> Any:
+    """K.4d: dicionário vira CargaLinearLaje; com campo desconhecido fica como está (a validação acusa)."""
+    if isinstance(c, dict) and set(c) <= {f.name for f in dataclasses.fields(el.CargaLinearLaje)}:
+        d = dict(c)
+        if isinstance(d.get("pontos"), list):
+            d["pontos"] = [tuple(q) for q in d["pontos"]]
+        return el.CargaLinearLaje(**d)
     return copy.deepcopy(c)
 
 

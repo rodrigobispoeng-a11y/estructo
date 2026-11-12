@@ -62,6 +62,18 @@ class CargaAplicada:
 
 
 @dataclass
+class CargaLinearLaje:
+    """K.4d: carga linear sobre a laje, ao longo de uma polilinha em planta (parede sobre laje; PLANEJAMENTO 4.4,
+    CAR-02, e MOD-14), em kN/m (unidade interna, ADR-0001). Mesmos campos da `CargaAplicada`, mais os `pontos` (m,
+    coordenadas da planta, como o contorno da laje). Total = valor × comprimento da polilinha (equilíbrio)."""
+    pontos: list[tuple[float, float]] = field(default_factory=list)
+    natureza: str = NATUREZAS_CARGA[0]
+    valor: float = 0.0
+    descricao: str = ""
+    origem: dict[str, Any] | None = None
+
+
+@dataclass
 class LancePilar:
     """Seção do pilar numa planta (lance entre esta planta e a de cima)."""
     pavimento_id: str
@@ -193,6 +205,7 @@ class Laje:
     espessura: float = 0.10            # m
     rebaixo: float = 0.0               # m, positivo para baixo
     cargas: list[CargaAplicada] = field(default_factory=list)       # K.4a: por área, kN/m² (além do peso próprio)
+    cargas_lineares: list[CargaLinearLaje] = field(default_factory=list)   # K.4d: paredes sobre a laje, kN/m
     vigas_contorno: list[str] = field(default_factory=list)                # IDs das vigas da planta
     # m, deslocamento do título em relação ao centroide (grip, PLA-37); None = automática
     deslocamento_titulo: tuple[float, float] | None = None
@@ -723,6 +736,26 @@ def _cargas_do_arquivo(bruto: Any, construir) -> Any:
     return bruto
 
 
+def _cargas_lineares_do_arquivo(bruto: Any, construir) -> Any:
+    """K.4d: `cargas_lineares` do JSON viram `CargaLinearLaje`, com os pontos em tuplas (no elemento e nas exceções)."""
+    if not isinstance(bruto, dict):
+        return bruto
+    if isinstance(bruto.get("cargas_lineares"), list):
+        lista = []
+        for i, c in enumerate(bruto["cargas_lineares"]):
+            if isinstance(c, dict):
+                c = dict(c)
+                if "pontos" in c:
+                    c["pontos"] = _pontos_do_arquivo(c["pontos"])
+                c = construir(CargaLinearLaje, c, f"cargas_lineares[{i}]")
+            lista.append(c)
+        bruto["cargas_lineares"] = lista
+    if isinstance(bruto.get("excecoes"), dict):
+        bruto["excecoes"] = {k: _cargas_lineares_do_arquivo(dict(v), construir) if isinstance(v, dict) else v
+                             for k, v in bruto["excecoes"].items()}
+    return bruto
+
+
 def construir_viga(dados: dict[str, Any], construir) -> Viga:
     return construir(Viga, _cargas_do_arquivo(_geometria_do_arquivo(dados), construir), "viga")
 
@@ -734,7 +767,7 @@ def construir_laje(dados: dict[str, Any], construir) -> Laje:
             bruto[campo] = tuple(bruto[campo])
     if isinstance(bruto, dict) and isinstance(bruto.get("marcas_nivel"), list):
         bruto["marcas_nivel"] = _pontos_do_arquivo(bruto["marcas_nivel"])
-    return construir(Laje, _cargas_do_arquivo(bruto, construir), "laje")
+    return construir(Laje, _cargas_lineares_do_arquivo(_cargas_do_arquivo(bruto, construir), construir), "laje")
 
 
 def construir_furo_viga(dados: dict[str, Any], construir) -> FuroViga:
@@ -992,6 +1025,57 @@ def problemas_das_cargas(obj: Any, base: str, nome: str) -> list:
     return p
 
 
+def problemas_das_cargas_lineares(laje: Any, base: str, nome: str) -> list:
+    """K.4d: natureza, valor e origem como na `CargaAplicada`; polilinha válida (2 pontos ou mais, sem trecho nulo,
+    sem se cruzar) e inteira sobre a laje: dentro do contorno ou na borda dele e fora dos furos. Hipótese conservadora
+    (D-111): parede que sai da laje é erro, porque a parte de fora não teria onde apoiar no modelo da laje."""
+    from estructo.modelo import AVISO, ERRO, Problema
+    p: list = []
+    lista = getattr(laje, "cargas_lineares", []) or []
+    if not isinstance(lista, list):
+        return [Problema(ERRO, f"{base}.cargas_lineares", f"{nome}: cargas lineares inválidas.")]
+    contorno = laje.contorno if _pontos_validos(laje.contorno) and len(laje.contorno) >= 3 else None
+    for i, c in enumerate(lista):
+        bc = f"{base}.cargas_lineares[{i}]"
+        if not isinstance(c, CargaLinearLaje):
+            p.append(Problema(ERRO, bc, f"{nome}: carga linear inválida."))
+            continue
+        if _fora_da_lista(c.natureza, NATUREZAS_CARGA):
+            p.append(Problema(ERRO, f"{bc}.natureza", f"{nome}: natureza de carga desconhecida ({c.natureza})."))
+        if not _finito(c.valor):
+            p.append(Problema(ERRO, f"{bc}.valor", f"{nome}: valor de carga linear inválido."))
+        elif c.valor < 0:
+            p.append(Problema(AVISO, f"{bc}.valor", f"{nome}: carga linear negativa (para cima)."))
+        if c.origem is not None and not isinstance(c.origem, dict):
+            p.append(Problema(ERRO, f"{bc}.origem", f"{nome}: origem da carga linear inválida."))
+        if not _pontos_validos(c.pontos):
+            p.append(Problema(ERRO, f"{bc}.pontos", f"{nome}: carga linear {i + 1} com coordenadas inválidas."))
+            continue
+        erros = pg.problemas_polilinha(c.pontos)
+        if erros:
+            p.extend(Problema(ERRO, f"{bc}.pontos", f"{nome}: carga linear {i + 1}: {m}.") for m in erros)
+            continue
+        if contorno is None:
+            continue                      # laje sem contorno: a validação do contorno já acusa
+        if not _linha_sobre_a_laje(c.pontos, contorno, [f for f in laje.furos if _pontos_validos(f) and len(f) >= 3]):
+            p.append(Problema(ERRO, f"{bc}.pontos", f"{nome}: carga linear {i + 1} sai da laje ou passa por um furo."))
+    return p
+
+
+def _linha_sobre_a_laje(pontos, contorno, furos, divisoes: int = 32) -> bool:
+    """Cada trecho, amostrado em `divisoes` partes iguais (pontas incluídas), fica dentro do contorno ou na borda e
+    fora do interior dos furos."""
+    for (xa, ya), (xb, yb) in zip(pontos, pontos[1:]):
+        for k in range(divisoes + 1):
+            t = k / divisoes
+            q = (xa + t * (xb - xa), ya + t * (yb - ya))
+            if pg.ponto_no_poligono(q, contorno) == pg.FORA:
+                return False
+            if any(pg.ponto_no_poligono(q, f) == pg.DENTRO for f in furos):
+                return False
+    return True
+
+
 def validar_laje(laje: Laje, base: str) -> list:
     from estructo.modelo import AVISO, ERRO, Problema
     p: list = []
@@ -1006,6 +1090,7 @@ def validar_laje(laje: Laje, base: str) -> list:
     if not _finito(laje.rebaixo):
         p.append(Problema(ERRO, f"{base}.rebaixo", f"{nome}: valor numérico inválido."))
     p.extend(problemas_das_cargas(laje, base, nome))
+    p.extend(problemas_das_cargas_lineares(laje, base, nome))
     if laje.ponto_titulo is not None and not _pontos_validos([laje.ponto_titulo]):
         p.append(Problema(ERRO, f"{base}.ponto_titulo", f"{nome}: posição do título inválida."))
         return p

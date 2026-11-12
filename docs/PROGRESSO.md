@@ -6,6 +6,27 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.4d, carga linear na laje (parede sobre laje)
+
+- `estructo/modelo/elementos.py`: `CargaLinearLaje` (polilinha, natureza, valor em kN/m, descrição, origem) e a lista
+  `Laje.cargas_lineares`, com leitura do arquivo (também nas exceções) e validação (dentro da laje ou na borda, fora
+  dos furos). `pavimento_tipo` lê a exceção por ocorrência. `comandos`: mover, esticar, espelhar, girar e a
+  transformação global levam a parede; "copiar propriedades" não a leva.
+- `estructo/cargas/somatorios.py`: parcela por linha (`parte` = "linear:<n>"), valor × comprimento.
+- `estructo/analitico/cargas.py`: entrega à grelha perto da linha, com a parede sobre a viga indo à viga e o fator
+  linear da D-59 preservando resultante e momentos. `grelha.py` e `portico.py` não mudaram.
+- Tela: tabela "Cargas lineares sobre a laje" na janela de cargas da laje (pontos em "x; y | x; y"), gravada pelo
+  comando `alterar` (Ctrl+Z desfaz). O somatório mostra a parcela em kN/m × m.
+- Testes: `tests/test_cargas_k4d.py`, com oráculos à mão. Parede reta de 6 kN com M_x = 7,5 e M_y = 6,0; parede em L
+  de 12 kN com M_x = 9,375 e M_y = 26,625; parede na borda que vai à V1. Também cobrem validação, arquivo com exceção
+  por ocorrência, transformações e tela. Captura `docs/capturas/K4d-paredes.png`.
+- Hipóteses em D-111. A importação do DIP na laje pelo LDF fica com a frente de Análise (K.7).
+- Revisor: aprovado. Pendências menores, em lista:
+  - mover, girar e espelhar não transformam a geometria das exceções por ocorrência, limitação que já existia e agora
+    alcança a parede;
+  - esticar não recusa na hora a parede que sai da laje (a validação acusa depois);
+  - parede na borda de laje sem barras é descartada com aviso;
+  - faltam testes do recuo K4-LINHA-MOMENTO e da laje sem barras.
 ## 12/11/2026 — K.7c (parte): viga de face a face do pilar no pórtico
 
 - `portico._saida_do_poligono`: ponto do eixo sobre a face do pilar (BORDA) não conta como dentro. A viga desenhada

@@ -4938,12 +4938,18 @@ class JanelaPrincipal(QMainWindow):
                                       pref.ler_biblioteca_cargas(self.configuracoes), self)
         if not janela.exec():
             return False
-        cargas = janela.cargas()
-        if cargas == list(elemento.cargas):
+        cargas, campos = janela.cargas(), {}
+        if cargas != list(elemento.cargas):
+            campos["cargas"] = cargas
+        if tipo == "Laje" and janela.cargas_lineares() != list(elemento.cargas_lineares):   # K.4d: paredes
+            campos["cargas_lineares"] = janela.cargas_lineares()
+        if not campos:
             return True
-        ok = self._executar_dominio(cm.alterar(e, elemento.id, cargas=cargas))
+        ok = self._executar_dominio(cm.alterar(e, elemento.id, **campos))
         if ok:
-            self.statusBar().showMessage(f"Cargas de {elemento.nome}: {len(cargas)} lançada(s)", 4000)
+            paredes = len(elemento.cargas_lineares) if tipo == "Laje" else 0
+            self.statusBar().showMessage(f"Cargas de {elemento.nome}: {len(cargas)} lançada(s)"
+                                         + (f", {paredes} parede(s)" if paredes else ""), 4000)
         return ok
 
     def abrir_modelo_analitico(self):

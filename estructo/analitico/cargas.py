@@ -15,7 +15,14 @@ Leva as parcelas do somatório (K.4a/K.4b, `cargas.somatorios`) às barras do sn
 - pilar (pórtico): γ × volume de cada lance (o sólido inteiro, como no somatório) nas barras do lance, na proporção da
   altura;
 - lajes no pórtico: chegam pela transferência da grelha (ANA-02, K.3d); até lá o pórtico só leva vigas e pilares, com
-  aviso.
+  aviso;
+- K.4d, carga linear na laje (parede; hipóteses em D-111): a linha é cortada em pedaços de até `PASSO_LINHA`; o peso de
+  cada pedaço vai às barras da própria laje e às barras de viga da planta (parede na borda fica sobre a viga) cujo
+  trecho fica a menos de R do meio do pedaço, com peso
+  (1 − d/R), R = comprimento mediano das barras da laje (o passo da malha); sem barra nesse raio, vai à mais próxima.
+  Como na carga por área, um fator linear f(x, y) = a + b·x + c·y corrige os pesos para que a resultante e os momentos
+  em torno dos dois eixos sejam os da carga uniforme na linha, exatamente; com malha degenerada ou fator negativo,
+  fica só a resultante, com aviso.
 """
 from __future__ import annotations
 
@@ -31,6 +38,7 @@ from estructo.modelo import pavimento_tipo as pt
 
 MOTIVO = {"PP": "peso_proprio", "Permanente": "cargas_lancadas", "Variável": "cargas_lancadas"}
 CORRECAO_GRANDE = 0.5        # |f − 1| acima disso, aviso (a malha cobre mal a laje)
+PASSO_LINHA = 0.05           # m, pedaço máximo da carga linear na laje (K.4d)
 
 
 def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str,
@@ -46,16 +54,21 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         ra = pt.ler(a, pavimento_id, ocorrencia)
         if len(ra.contorno) >= 3:
             aberturas[ra.laje_id].append([tuple(map(float, q)) for q in ra.contorno])
+    # K.4d: parede sobre a viga (na borda da laje): barras de viga da grelha e a meia largura de cada uma
+    largura = {v.id: float(pt.ler(v, pavimento_id, ocorrencia).b) for v in pav.vigas}
+    vigas_da_grelha = {b.id: largura.get(b.origem[0].elemento_id, 0.0) / 2 for b in snap.barras
+                       if b.tipo == "grelha_viga"}
     for laje in sorted(pav.lajes, key=lambda x: x.id):
-        if not any(e == laje.id for e, _c in totais):
-            continue
         r = pt.ler(laje, pavimento_id, ocorrencia)
+        if not any(e == laje.id for e, _c in totais) and not getattr(r, "cargas_lineares", None):
+            continue
         barras = [b for b in snap.barras if b.tipo == "grelha_laje" and b.origem[0].elemento_id == laje.id]
         partes, avisos = _partes_da_laje(geo, barras, [tuple(map(float, q)) for q in r.contorno],
                                          [[tuple(map(float, q)) for q in f] for f in r.furos if len(f) >= 3]
                                          + aberturas[laje.id], r.nome, laje.id)
         diag += avisos
         cargas += _distribuir(geo, laje, ocorrencia, partes, totais, r.nome, diag)
+        cargas += _distribuir_lineares(geo, laje, ocorrencia, barras, vigas_da_grelha, r, s, diag)
     for viga in sorted(pav.vigas, key=lambda x: x.id):
         barras = [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == viga.id]
         cargas += _distribuir(geo, viga, ocorrencia, _partes_por_intervalo(barras), totais, viga.nome, diag)
@@ -131,6 +144,8 @@ def _totais(s: som.Somatorio) -> dict[tuple[str, str], float]:
     """kN por (elemento, caso), das parcelas do somatório."""
     saida: dict[tuple[str, str], float] = defaultdict(float)
     for p in s.parcelas:
+        if getattr(p, "parte", ""):          # K.4d: a carga linear na laje vai às barras perto da linha, não à laje
+            continue
         saida[(p.elemento_id, p.caso)] += p.total
     return dict(saida)
 
@@ -186,6 +201,113 @@ def _partes_da_laje(geo, barras, contorno, vazios, nome, laje_id):
                                      "da laje; correção linear grande para preservar resultante e momento (D-59)",
                                      laje_id))
     return [(i, w * f / area) for i, w, f in sorted(fatores)], avisos
+
+
+def _distribuir_lineares(geo, laje, ocorrencia, barras, vigas, r, s: som.Somatorio,
+                         diag) -> list[ct.CargaBarra]:
+    """K.4d: as parcelas "linear:<n>" da laje, cada uma nas barras perto da linha dela: as da laje ou, no pedaço que
+    fica sobre uma viga (dentro da largura dela), as da viga (D-111). `vigas`: barra de viga → meia largura."""
+    saida = []
+    lineares = getattr(r, "cargas_lineares", []) or []
+    for p in s.parcelas:
+        if p.elemento_id != laje.id or not p.parte.startswith("linear:") or p.total == 0.0:
+            continue
+        k = int(p.parte.split(":")[1])
+        pontos = [tuple(map(float, q)) for q in lineares[k].pontos]
+        if not barras:
+            diag.append(ct.Diagnostico("aviso", "K4-SEM-BARRA", f"{r.nome}: sem barra no modelo; {p.total:g} kN da "
+                                       f"carga linear {k + 1} ({p.caso}) ficam fora do balanço", laje.id))
+            continue
+        partes, avisos = _partes_da_linha(geo, barras, vigas, pontos, f"{r.nome}, carga linear {k + 1}", laje.id)
+        diag += avisos
+        origem = (ct.OrigemAnalitica(laje.id, laje.revisao, "carga", None, ocorrencia, 1, MOTIVO[p.caso]),)
+        for barra_id, fracao in partes:
+            _a, _b, comp = geo.trecho(barra_id)
+            saida.append(ct.CargaBarra(ct.id_curto("C", p.caso, barra_id, laje.id, p.parte, ocorrencia), p.caso,
+                                       barra_id, (0.0, 0.0, -p.total * fracao / comp), origem))
+    return saida
+
+
+def _partes_da_linha(geo, barras, vigas, pontos, nome, laje_id):
+    """(barra, fração) da carga uniforme na polilinha: pesos pela distância de cada pedaço às barras (da laje e das
+    vigas), corrigidos pelo fator linear que preserva a resultante e os momentos estáticos da linha (D-111). O raio é o
+    passo da malha da laje (comprimento mediano das barras dela)."""
+    avisos = []
+    comps = sorted(geo.trecho(b.id)[2] for b in barras)
+    da_laje = {b.id: geo.trecho(b.id) for b in barras}
+    das_vigas = {bid: geo.trecho(bid) for bid in vigas}
+    trechos = {**da_laje, **das_vigas}
+    raio = comps[len(comps) // 2] if comps else 0.0
+    total = pg.comprimento(pontos)
+    pesos: dict[str, float] = defaultdict(float)
+    sx = sy = 0.0
+    for (xa, ya), (xb, yb) in zip(pontos, pontos[1:]):
+        lt = math.hypot(xb - xa, yb - ya)
+        n = max(1, math.ceil(lt / PASSO_LINHA))
+        for i in range(n):
+            t = (i + 0.5) / n
+            q = (xa + t * (xb - xa), ya + t * (yb - ya))
+            w = lt / n / total
+            sx, sy = sx + w * q[0], sy + w * q[1]
+            sobre = {bid: pg.distancia_ponto_segmento(q, a[:2], c[:2]) for bid, (a, c, _l) in das_vigas.items()}
+            sobre = {bid: d for bid, d in sobre.items() if d <= vigas[bid] + pg.TOL}
+            if sobre:                     # pedaço sobre a viga: vai só às barras dela (a viga é que apoia a parede)
+                alvo = {bid: das_vigas[bid] for bid in sobre}
+            else:
+                alvo = da_laje
+            dist = {bid: pg.distancia_ponto_segmento(q, a[:2], c[:2]) for bid, (a, c, _l) in alvo.items()}
+            if not dist:
+                dist = {bid: pg.distancia_ponto_segmento(q, a[:2], c[:2]) for bid, (a, c, _l) in trechos.items()}
+            perto = {bid: 1.0 - d / raio for bid, d in dist.items() if raio > 0.0 and d < raio}
+            if not perto:
+                perto = {min(dist, key=lambda b: (dist[b], b)): 1.0}
+            soma = sum(perto.values())
+            for bid, v in perto.items():
+                pesos[bid] += w * v / soma
+    meio = {bid: ((a[0] + c[0]) / 2 - sx, (a[1] + c[1]) / 2 - sy) for bid, (a, c, _l) in trechos.items()}
+    m = [[0.0] * 3 for _ in range(3)]
+    for bid, w in pesos.items():
+        v = (1.0, *meio[bid])
+        for i in range(3):
+            for j in range(3):
+                m[i][j] += w * v[i] * v[j]
+    fatores = None
+    for coef in (_resolver(m, [1.0, 0.0, 0.0]), *_resolver_reduzido(m)):
+        if coef is None:
+            continue
+        a, b_, c = coef
+        tentativa = {bid: a + b_ * meio[bid][0] + c * meio[bid][1] for bid in pesos}
+        if all(f > 0.0 for f in tentativa.values()) and _preserva(pesos, tentativa, meio):
+            fatores = tentativa
+            break
+    if fatores is None:
+        fatores = {bid: 1.0 for bid in pesos}
+        avisos.append(ct.Diagnostico("aviso", "K4-LINHA-MOMENTO", f"{nome}: a malha perto da linha não permite "
+                                     "preservar os momentos; a carga preserva só a resultante (D-111)", laje_id))
+    soma = sum(w * fatores[bid] for bid, w in pesos.items())
+    return [(bid, pesos[bid] * fatores[bid] / soma) for bid in sorted(pesos)], avisos
+
+
+def _resolver_reduzido(m):
+    """Malha degenerada (barras alinhadas numa direção, como as de uma viga): corrige só o momento possível, em x ou em
+    y; o outro já sai certo quando as barras estão na própria linha. 2 × 2 sobre (1, x) e (1, y)."""
+    saida = []
+    for k in (1, 2):
+        det = m[0][0] * m[k][k] - m[0][k] * m[k][0]
+        if abs(det) <= 1e-12 * max(abs(m[0][0] * m[k][k]), 1e-300):
+            continue
+        a = m[k][k] / det
+        b = -m[k][0] / det
+        saida.append((a, b, 0.0) if k == 1 else (a, 0.0, b))
+    return saida
+
+
+def _preserva(pesos, fatores, meio, tol: float = 1e-9) -> bool:
+    """Σ w·f = 1 e os momentos estáticos (em torno do centroide da linha) nulos, a menos de `tol`."""
+    f0 = sum(w * fatores[b] for b, w in pesos.items())
+    fx = sum(w * fatores[b] * meio[b][0] for b, w in pesos.items())
+    fy = sum(w * fatores[b] * meio[b][1] for b, w in pesos.items())
+    return abs(f0 - 1.0) <= tol and abs(fx) <= tol and abs(fy) <= tol
 
 
 def _resolver(m, alvo):

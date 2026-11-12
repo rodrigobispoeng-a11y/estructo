@@ -181,3 +181,23 @@ def test_grip_com_ortogonal_distancia_digitada_e_referencia_f(qtbot):
     assert planta.digitar("100;-300")
     assert _v1(tipo).pontos == [(0.0, 0.0), pytest.approx((15.0, 0.0))]
     assert planta.referencia is None and planta.auxiliar is None
+
+
+def test_arrastar_sobre_corte_escolhido_abre_a_caixa(qtbot):
+    """Revisão do J.17: com só um corte escolhido, o botão pressionado sobre a linha dele e arrastado abre a caixa de
+    seleção (o Mover não vale para corte) em vez de dar erro."""
+    from PySide6.QtCore import QPointF
+    from tests.test_cortes_edicao import _janela, _pixel
+    janela, planta, ed, tipo = _janela(qtbot)
+    planta.acoes_corte["edificio"].trigger()
+    for p in ((5.0, -2.0), (5.0, 12.0), (3.0, 4.0)):
+        planta.ponto_escolhido(p)
+    planta.cancelar()
+    planta.cancelar()
+    corte = ed.cortes[0]
+    janela._ao_clicar_no_3d(corte.id, False)
+    a = _pixel(planta, 5.0, -1.0)
+    assert planta.elemento_em(a) == corte.id
+    planta._caixa = (QPointF(a), False, corte.id)
+    planta.arrastar_caixa(a + QPointF(40, 40))
+    assert planta.comando is None and planta.caixa_selecao.isVisible() and planta._caixa is not None

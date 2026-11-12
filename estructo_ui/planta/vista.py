@@ -2565,9 +2565,11 @@ class VistaPlanta(QWidget):
         x;y digitado depois conta dele (sem F, o número digitado é o deslocamento na direção do mouse)."""
         if self.comando is not None:
             return False
+        anterior = (self._grip_pendente, self._arrasto_vertice)
         if self._arrasto_vertice is not None:            # o arrasto vira clique-clique: soltar o botão não aplica
             self._grip_pendente, self._arrasto_vertice = self._arrasto_vertice, None
         if not self._grip_pendente_vale():
+            self._grip_pendente, self._arrasto_vertice = anterior
             return False
         self.auxiliar, self.pontos_auxiliares, self.referencia = "referencia", [], None
         self.cursorMudou.emit("Referência: clique o ponto de referência")
@@ -3279,7 +3281,9 @@ class VistaPlanta(QWidget):
             return self.base
         if self.comando == "colar" and self.base_moveis is not None:
             return tuple(self.base_moveis)
-        grip = self._arrasto_vertice or self._grip_pendente if self.comando is None else None
+        grip = None
+        if self.comando is None:
+            grip = self._arrasto_vertice or (self._grip_pendente if self._grip_pendente_vale() else None)
         if grip is not None:                            # 11/11/2026 19h34: o grip anda com o ortogonal a partir dele
             return tuple(grip[2][grip[1]])
         return None
@@ -5006,12 +5010,14 @@ class VistaPlanta(QWidget):
         """Regra de 11/11/2026 19h08: o elemento selecionado se arrasta com o botão esquerdo pressionado sobre ele. É o
         Mover (o mesmo comando de domínio, um Ctrl+Z, com os eixos do grupo e a cadeia travada), preso pelo ponto onde
         o botão desceu; soltar o botão é a posição final (com snaps e ortogonal a partir dele)."""
-        self._caixa = None
-        self.caixa_selecao.setVisible(False)
+        if not self.elementos_escolhidos():              # só corte escolhido: o Mover não vale, a caixa segue
+            return False
         ponto, _snap = self.resolver_ponto(inicio)
         self.ponto_cursor, self.cursor_na_planta = ponto, True
         if not self.iniciar_mover():
             return False
+        self._caixa = None
+        self.caixa_selecao.setVisible(False)
         self._arrastando_selecao = True
         self.cursorMudou.emit("Arraste e solte na posição final (ortogonal e snaps valem); Esc cancela")
         return True

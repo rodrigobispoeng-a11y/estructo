@@ -50,6 +50,7 @@ class JanelaSepararFolha(QDialog):
         coluna.addWidget(self.resumo)
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         botoes.button(QDialogButtonBox.StandardButton.Ok).setText("Cadastrar os marcados")
+        botoes.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
         botoes.accepted.connect(self.accept)
         botoes.rejected.connect(self.reject)
         coluna.addWidget(botoes)

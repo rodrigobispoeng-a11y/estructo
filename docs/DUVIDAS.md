@@ -2157,7 +2157,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   - desnível acabado = desnível estrutural + c_topo − c_pé = n × espelho (fecha a 5 mm, como na D-115);
   - espelhos de concreto: primeiro = espelho + c_pé − c_d; do meio = espelho; último = espelho + c_d − c_topo (conta à
     mão: piso acabado de partida S0 + c_pé, degrau acabado k em S0 + c_pé + k·e, concreto em − c_d);
-  - a camada entra como carga de revestimento em projeção (γ da camada informado), não no peso próprio.
+  - o perfil de concreto dos degraus é o acabado descido de c_d e deslocado de c_pé − c_d em relação ao pé estrutural:
+    a espessura média em projeção (h/cos α + e/2, D-115) não muda e o peso próprio também não (as pontas ficam fora,
+    como na D-115); só o 3D sobe ou desce os degraus;
+  - as camadas não viram carga sozinhas: o revestimento continua como carga lançada da escada (sem γ inventado).
 - Resposta do Eng. Rodrigo em 12/11/2026 09h41 (cartão de decisão): na escada em balanço, até o K.3d a viga lateral
   recebe a carga linear dos degraus e o momento torçor distribuído (carga × braço até o centro do balanço), com aviso.
 - Pergunta aberta: limites de conforto do degrau (2e + p e faixas de espelho e piso) e a edição da norma de referência;

@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.9b4, degraus acabados e camadas da escada (pedido de 09h37)
+
+- `Escada` ganha `camada_degraus`, `camada_pe` e `camada_topo` (m, padrão 0); o espelho e o piso passam a ser os do degrau
+  acabado. `escadas.subida_acabada`, `espelhos_de_concreto` (1.º = e + c_pé − c_d; meio = e; último = e + c_d − c_topo) e
+  `deslocamento_do_concreto`; n e o fechamento a 5 mm pelo desnível acabado. Sem camadas, nada muda.
+- Validação: camada negativa e primeiro ou último espelho de concreto sem altura são erros. O 3D sobe ou desce os degraus
+  de c_pé − c_d; o peso próprio não muda (perfil deslocado, D-116).
+- Painel: grupo Camadas com as três espessuras e o 1.º e o último espelho de concreto calculados.
+- Testes: `tests/test_escada_k9b4.py` (casos A, B e C à mão no cabeçalho). Captura `docs/capturas/K9b4-escada-camadas.png`.
+- Pendências: limites de conforto do degrau aguardam o Eng. Rodrigo (D-116); a captura do 3D de perto fica para a K.9b5.
+
 ## 12/11/2026 — K.9a3b: C-03 (laje sem apoio) separado por nível auxiliar
 
 - `consistencia_planta.lajes_sem_apoio`: a laje só se apoia em viga do mesmo nível auxiliar e em pilar que passa pela

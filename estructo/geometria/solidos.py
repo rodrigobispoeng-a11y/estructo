@@ -370,7 +370,9 @@ def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
     for inst in _instancias(edificio, pavimento_id):
         r = pt.ler(escada, pavimento_id, inst.indice)
         try:
-            pe, e, h = inst.cota - float(r.desnivel_inicio), float(r.espelho), float(r.espessura) * esc.um_sobre_cos(r)
+            # K.9b4: os degraus de concreto ficam deslocados das camadas (c_pé − c_d)
+            pe = inst.cota - float(r.desnivel_inicio) + esc.deslocamento_do_concreto(r)
+            e, h = float(r.espelho), float(r.espessura) * esc.um_sobre_cos(r)
             degraus = esc.degraus(r)
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
             continue

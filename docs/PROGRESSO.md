@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.0, proposta do editor gráfico e de armaduras (ADR-0007)
+
+- Pedido do Eng. Rodrigo (00h04): editor gráfico como o editor de armaduras do TQS, reaproveitando as ferramentas da
+  planta, para os desenhos gerados e para os detalhes típicos. Leitura da documentação do TQS (EAG, AGC, ferro
+  inteligente, Editor Rápido de vigas, pilares e blocos) e das telas que ele enviou (fora do repositório). Proposta
+  em documento compartilhado; decisões respondidas às 00h30: editor único, dados como fonte, só DXF por enquanto,
+  ordem livre, aplicações da família na ordem sapata e estaca, muro e punção, viga com protensão.
+- Pedidos na mesma conversa: estilo de detalhamento dos apps da família como referência (00h17); ferros em 3D com
+  interferências e engarrafamento (00h19); textos de ferro em Romans, como no TQS (00h20).
+- ADR-0007 proposto, PLANEJAMENTO 11.5 (v0.12) e ROADMAP Fase P (P.0 a P.7).
+- AGUARDA VALIDAÇÃO: aceite do texto do ADR-0007 (P.0) pelo Eng. Rodrigo antes da P.1.
+
 ## 12/11/2026 — K.3d4, folga laje–viga como critério
 
 - A folga fixa de 2 cm (hipótese do K.3) virou o critério `grelha_folga_laje_viga` (Modelo de grelha, padrão 0,02 m,

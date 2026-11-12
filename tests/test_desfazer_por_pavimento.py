@@ -102,3 +102,21 @@ def test_sem_chave_continua_em_ordem(ctx):
     h.executar(cmd.criar(e, el.Viga("V4", pontos=[(0.0, 7.0), (3.0, 7.0)]), tipo.id), chave=tipo.id)
     h.desfazer()
     assert _vigas(e, "Tipo") == ["V1", "V2"] and _vigas(e, "Cobertura") == ["V3"]
+
+
+def test_refazer_depois_de_acao_em_outro_pavimento_recusa(ctx):
+    """Revisão do J.22: no Tipo, P1 vai +0,10 em x e é desfeito; na Cobertura, P1 vai +0,50 em y. Refazer no Tipo
+    poria P1 em (0,10; 0) e apagaria o movimento da Cobertura: recusa; P1 fica em (0; 0,50)."""
+    _, e, h = ctx
+    tipo, cob = _pav(e, "Tipo"), _pav(e, "Cobertura")
+    p1 = next(p for p in e.pilares if p.nome == "P1")
+    h.executar(cmd.alterar(e, p1.id, x=p1.x + 0.10), chave=tipo.id)
+    h.desfazer(tipo.id)
+    h.executar(cmd.alterar(e, p1.id, y=p1.y + 0.50), chave=cob.id)
+    assert "desfaça lá primeiro" in h.motivo_para_nao_mover(tipo.id, desfazendo=False)
+    with pytest.raises(cmd.ComandoRecusado):
+        h.refazer(tipo.id)
+    assert (p1.x, p1.y) == pytest.approx((0.0, 0.5))
+    h.desfazer(cob.id)                           # tirando o da Cobertura, o refazer do Tipo volta a valer
+    h.refazer(tipo.id)
+    assert (p1.x, p1.y) == pytest.approx((0.1, 0.0))

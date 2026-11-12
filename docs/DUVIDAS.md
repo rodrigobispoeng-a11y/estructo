@@ -1069,7 +1069,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   exatamente como ela os deixou e se voltar não cria erro novo na validação; senão, recusa e a barra de status diz
   por quê ("desfaça lá primeiro"). Hipótese conservadora: nunca restaura um estado velho por cima de uma mudança feita
   em outro pavimento (ex.: pilar comum às plantas alterado no Tipo e depois na Cobertura).
-- Ação nova num pavimento descarta só o refazer daquele pavimento.
+- Ação nova num pavimento descarta só o refazer daquele pavimento. Por isso o refazer, depois de qualquer ação nova
+  (em qualquer pavimento), também passa pela conferência de estado e pela validação.
+- Ação feita sem pavimento de trabalho (nenhuma planta no seletor) fica numa pilha do edifício, que só volta com o
+  seletor vazio; caso raro, registrado.
 - As configurações (seções, materiais, critérios, dados do edifício) continuam fora do Desfazer (MOD-21).
 
 ## D-84 — Medir no 3D com captura (hipóteses adotadas, 11/11/2026 22h45, J.21)

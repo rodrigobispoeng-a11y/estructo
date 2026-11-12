@@ -2206,6 +2206,7 @@ class JanelaPrincipal(QMainWindow):
         chave = self._chave_desfazer()
         pilha = self._pilhas_modelo.get(chave)
         if pilha is None:
+            # sem undoLimit: a pilha descartaria comandos que o Historico guarda e os dois sairiam de sincronia
             pilha = QUndoStack(self)
             self._pilhas_modelo[chave] = pilha
             self.grupo_desfazer.addStack(pilha)

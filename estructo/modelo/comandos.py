@@ -1529,6 +1529,8 @@ class Historico:
         self._estados: dict[int, tuple[dict, dict]] = {}   # id(dif) → (estado antes, estado depois) por elemento
         self.invalidacoes: list = []          # H.4b: uma por comando confirmado, desfeito ou refeito
         self._simulando = False
+        self._execucoes = 0                   # J.22: ações novas confirmadas (para o refazer fora de ordem)
+        self._desfeito_em: dict[int, int] = {}   # id(dif) → `_execucoes` quando foi desfeita
 
     def _edificio(self, dif: Diferenca):
         e = next((x for x in self.projeto.edificios if x.id == dif.edificio_id), None)
@@ -1563,6 +1565,7 @@ class Historico:
             raise ComandoRecusado("; ".join(novos), novos)
         self.desfazer_pilha.append(dif)
         self.chaves_desfazer.append(chave)
+        self._execucoes += 1
         if chave is None:
             for d in self.refazer_pilha:
                 self._estados.pop(id(d), None)
@@ -1609,7 +1612,11 @@ class Historico:
             raise ComandoRecusado("nada para desfazer" if desfazendo else "nada para refazer")
         dif = origem[k]
         edificio = self._edificio(dif)      # antes do pop: falha não perde a diferença
-        fora_de_ordem = k != len(origem) - 1
+        # Desfazer: o topo da pilha é sempre a última ação aplicada. Refazer: o topo só é "em ordem" se nenhuma ação nova
+        # foi confirmada depois que ele foi desfeito (com o J.22, uma ação noutro pavimento não esvazia o refazer;
+        # revisão do J.22)
+        fora_de_ordem = k != len(origem) - 1 or (
+            not desfazendo and self._execucoes > self._desfeito_em.get(id(dif), self._execucoes))
         if fora_de_ordem:
             antes_dif, depois_dif = self._estados.get(id(dif), ({}, {}))
             esperado = depois_dif if desfazendo else antes_dif
@@ -1631,6 +1638,8 @@ class Historico:
         else:
             reverter(edificio, dif) if desfazendo else aplicar(edificio, dif)
         del origem[k]
+        if desfazendo:
+            self._desfeito_em[id(dif)] = self._execucoes
         c = chaves_origem.pop(k)
         destino.append(dif)
         chaves_destino.append(c)
@@ -1652,6 +1661,7 @@ class Historico:
         mudar nada: simula e volta o modelo e as pilhas como estavam."""
         pilhas = (list(self.desfazer_pilha), list(self.chaves_desfazer), list(self.refazer_pilha),
                   list(self.chaves_refazer))
+        desfeito_em = dict(self._desfeito_em)
         instantaneos = [(e, _instantaneo(e)) for e in self.projeto.edificios]
         self._simulando = True
         try:
@@ -1665,6 +1675,7 @@ class Historico:
             for e, inst in instantaneos:
                 _restaurar(e, inst)
             self.desfazer_pilha, self.chaves_desfazer, self.refazer_pilha, self.chaves_refazer = pilhas
+            self._desfeito_em = desfeito_em
 
 
 def _containers(edificio) -> list[list]:

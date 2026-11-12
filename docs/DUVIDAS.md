@@ -213,6 +213,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   barras internas e de bordo). No .GRE do Mod-Padrão as seções do capitel trazem I = retângulo / 1,6 e o 6 na coluna
   da torção, conferido. Diferença que fica: o TQS põe linhas a meio intereixo dentro do capitel (156 barras de
   capitel contra 28 aqui); a regra "trecho maciço em 4 nervuras" ainda não foi entendida (K.3d8c2).
+- K.3d8c2, leitura do FOR0004M.GRE (capitel de baixo da L1 da Cobertura, 12/11/2026): na direção x as linhas do
+  capitel ficam a cada e/2 (0,325) e a largura das barras é a do capitel dividida pelo número de intervalos (2,02 / 6 =
+  0,3367; metade nas linhas de borda). Na direção y as linhas são 0,1782, 0,3564, 0,5364, 0,8614 e 1,1864: a meio
+  intereixo só depois da primeira nervura, e entre a viga e ela três intervalos quase iguais (0,1782; 0,1782; 0,18);
+  as larguras 0,2691 e 0,1345 não saem da mesma conta. Sem uma regra que explique as duas direções, o K.3d8c2 não
+  implementa as linhas do capitel (não inventar); falta outro .GRE com capitel ou a documentação do TQS.
 - Estado: aberta até o caso comparativo da grelha nervurada (K.3d8c2, K.7c).
 
 ## D-98 — Leitura do LDF do TQS (planta de fôrmas) (hipóteses adotadas, 12/11/2026, K.7a)
@@ -273,6 +279,10 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
     comprimento da barra de laje em apoio elástico independente 1,5 × espessura; fechamento de bordo livre articulado
     com largura relativa 0,05; precisão para igualar nós 2 mm e interseção próxima da ponta 5 cm; engaste parcial de
     lajes no lugar da barra rígida e nos pilares no meio da laje (0); Wood-Armer ligado.
+  - K.3d6a (12/11/2026): o máximo de 1 m vira `grelha_barra_maxima`; a barra mais longa é dividida em n = teto(L/1)
+    partes iguais, como no FOR0003M.GRE (trecho de 2,15 m em três de 0,717). Os .GRE com laje do Mod-Padrão não têm
+    barra acima de 1 m; os FOR000n.GRE sem laje têm vigas de até 4,1 m, que são de outro modelo (só vigas) e não
+    contrariam a regra. O mínimo de 30 cm não é corte de barra (o FOR0003M.GRE tem 109 barras menores): fica aberto.
   - Nervuradas (NERVURA.DAT): seção T; trecho maciço discretizado em 4 nervuras; capitel com divisor de torção 6
     (internas e de bordo) e de flexão 1,6; plastificação de extremos desligada; divisor especial 200 na treliçada.
 - K.3d7a (12/11/2026): inércia T das vigas na grelha aplicada (critério `grelha_secao_t`, padrão 1). Hipóteses: a mesa

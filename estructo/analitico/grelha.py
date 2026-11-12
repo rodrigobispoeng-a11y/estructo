@@ -22,6 +22,7 @@ depois do pórtico) e do mapa de calibração (G1, G2, G4, G5, G7 a G9, G11):
 - K.3d8b (D-99): laje nervurada com fôrma bidirecional e vazios: linhas nas nervuras (a meio intereixo do centro de
   um vazio inteiro, a cada intereixo); barra com vazio ao lado é nervura (T escalada pela largura tributária, divisor
   de torção das nervuras), a outra é trecho maciço (retângulo, G1).
+- K.3d6a (D-97): barra mais longa que `grelha_barra_maxima` (1 m) dividida em partes iguais.
 Pendentes (K.3d), declarados como aviso no snapshot: G10, rebaixo fora do plano, transferência ao
 pórtico, trecho maciço da nervurada em 4 nervuras e capitéis (NERVURA.DAT), lajes treliçadas. Cargas nas barras: `analitico.cargas` (K.4b2, D-59).
 """
@@ -53,7 +54,7 @@ _CRITERIOS = ("grelha_espacamento_macica", "grelha_divisor_torcao_lajes", "grelh
               "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol", "grelha_plastifica_lajes_vigas",
               "grelha_divisor_plastificacao", "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
               "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga", "grelha_secao_t",
-              "grelha_divisor_torcao_nervuras", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao")
+              "grelha_divisor_torcao_nervuras", "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao", "grelha_barra_maxima")
 
 
 class _Gerador:
@@ -324,7 +325,8 @@ class _Gerador:
         toco_a = plastifica and apoio_a == "viga" and t0 - ta > pg.TOL
         toco_b = plastifica and apoio_b == "viga" and tb - t1 > pg.TOL
         meio = [t for t in cruzam if t0 + pg.TOL < t < t1 - pg.TOL]
-        params = [t0 if toco_a else ta, *meio, t1 if toco_b else tb]
+        params = _divididos([t0 if toco_a else ta, *meio, t1 if toco_b else tb], self.p("grelha_barra_maxima"))
+        meio = params[1:-1]
         ponto = lambda t: self.no(p0[0] + t * d[0], p0[1] + t * d[1], origem_no)   # noqa: E731
         nos = [ponto(t0) if toco_a else na, *(ponto(t) for t in meio), ponto(t1) if toco_b else nb]
         larguras, secoes = [], []
@@ -591,11 +593,15 @@ class _Gerador:
                     avisadas.add(v.id)
                     self.aviso("K3-SECAO-T", f"{v.nome}: o pórtico não gerou barra para a viga; seção retangular na "
                                "grelha (sem a mesa colaborante)", v.id)
-                secao = self.secao_da_viga(r, mesas.get(v.id, ()), (sa + sb) / 2)
-                self.barra("grelha_viga", na, nb, secao, self.material,
-                           [ct.OrigemAnalitica(v.id, v.revisao, "barra", (ct.arred(sa), ct.arred(sb)), self.k, 1,
-                                               "trecho_viga")], fj,
-                           lib_i=ROTULA_Y if ra else LIVRE, lib_j=ROTULA_Y if rb else LIVRE)
+                cortes = _divididos([sa, sb], self.p("grelha_barra_maxima"))         # K.3d6a: partes iguais
+                nos_c = [na, *(self.no(*_ponto_em(eixo, s), origem_no) for s in cortes[1:-1]), nb]
+                for i, (s0, s1) in enumerate(zip(cortes, cortes[1:])):
+                    secao = self.secao_da_viga(r, mesas.get(v.id, ()), (s0 + s1) / 2)
+                    self.barra("grelha_viga", nos_c[i], nos_c[i + 1], secao, self.material,
+                               [ct.OrigemAnalitica(v.id, v.revisao, "barra", (ct.arred(s0), ct.arred(s1)), self.k, 1,
+                                                   "trecho_viga")], fj,
+                               lib_i=ROTULA_Y if ra and i == 0 else LIVRE,
+                               lib_j=ROTULA_Y if rb and i == len(cortes) - 2 else LIVRE)
 
     def mesas_do_portico(self) -> dict[str, list[tuple[float, float, ct.SecaoAnalitica]]]:
         """K.3d7a: seções T das vigas desta ocorrência pela regra do pórtico (P11, NBR 6118, item 14.6.2.2, D-53), para
@@ -724,6 +730,17 @@ def gerar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> ct.Analy
 # --- geometria ---------------------------------------------------------------------------------------------------
 def _chave_origem(o: ct.OrigemAnalitica):
     return (o.elemento_id, o.papel, o.intervalo or (), o.ocorrencia, o.motivo)
+
+
+def _divididos(params: list[float], maximo: float) -> list[float]:
+    """K.3d6a (D-97): cada intervalo mais longo que `maximo` vira n = teto(L / máximo) partes iguais (0 desliga)."""
+    if maximo <= 0.0:
+        return list(params)
+    saida = [params[0]]
+    for a, b in zip(params, params[1:]):
+        n = max(1, math.ceil((b - a) / maximo - 1e-9))
+        saida += [a + (b - a) * i / n for i in range(1, n)] + [b]
+    return saida
 
 
 def _linhas_de(minimo: float, maximo: float, origem: float, e: float) -> list[float]:

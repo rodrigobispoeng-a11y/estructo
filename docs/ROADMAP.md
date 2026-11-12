@@ -321,7 +321,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] K.3d3a Estrutura do catálogo de fôrmas de laje nervurada e treliçada e seção T da nervura, sem fôrmas de fabricante até o Eng. Rodrigo mandar a lista (D-95)
 - [x] K.3d3b Leitura dos catálogos de lajes do TQS da instalação do usuário (FABNER.DAT e ENCHTRE.DAT), com conferência da inércia (D-96)
 - [ ] K.3d5 Revisar G13 com G14 (os dois ligados no padrão do TQS; divisor próprio do G13), conferindo num .GRE de laje lisa com pilar no meio (D-97)
-- [ ] K.3d6 Regras de discretização do TQS (D-97): barra de laje mínima 30 cm e máxima 1 m, 5 cm ao contorno, barra de laje em apoio elástico até 1,5 × espessura, fechamento de bordo livre articulado, precisão de nós 2 mm
+- [x] K.3d6a Comprimento máximo das barras da grelha (critério `grelha_barra_maxima`, 1 m do CRITGRE): barra mais longa dividida em partes iguais, vigas e lajes (D-97)
+- [ ] K.3d6b Demais regras de discretização do TQS (D-97): barra de laje mínima 30 cm (no .GRE não é corte de barra), 5 cm ao contorno, barra de laje em apoio elástico até 1,5 × espessura, fechamento de bordo livre articulado, precisão de nós 2 mm
 - [x] K.3d7a Inércia T das vigas na grelha (critério `grelha_secao_t`, mesa do pórtico, torção da alma; CRITGRE, D-97)
 - [ ] K.3d7b Engaste parcial de vigas 0,9 (G10, CRITGRE, D-97): falta saber em que ligação o TQS aplica o fator
 - [x] K.3d8a Laje nervurada com fôrma, capa e vazios (`Laje.nervura`), peso próprio pelos vazios, importação do NERV e VNERV do LDF (D-99)

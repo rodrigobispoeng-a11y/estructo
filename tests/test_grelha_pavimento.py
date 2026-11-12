@@ -429,6 +429,7 @@ def test_viga_inclinada_recebe_as_barras_de_laje():
     proj = Projeto(edificios=[ed])
     fund, cob = ed.pavimentos
     proj.criterios.append(Criterio("grelha_espacamento_macica", 1.0, "edifício", ed.id))
+    proj.criterios.append(Criterio("grelha_barra_maxima", 0.0, "edifício", ed.id))   # K.3d6a dividiria a V4 (1,41)
     for i, (x, y) in enumerate(((0.0, 0.0), (4.0, 0.0), (6.5, 2.5), (0.0, 2.5)), start=1):
         _pilar(ed, f"P{i}", x, y, fund, fund)
     for nome, pts in (("V1", [(0.0, 0.0), (4.0, 0.0)]), ("V2", [(0.0, 2.5), (6.5, 2.5)]),

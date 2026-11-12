@@ -183,6 +183,12 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 6.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (TQS: NERVURA.DAT, divisor de torção das barras internas e de bordo do "
                       "capitel)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # K.3d6a: comprimento máximo das barras da grelha (TQS: CRITGRE, 1 m para vigas e lajes; D-97); a barra mais longa
+    # é dividida em partes iguais (FOR0003M.GRE do Mod-Padrão); 0 desliga
+    DefinicaoCriterio("grelha_barra_maxima", "Grelha: comprimento máximo das barras de viga e de laje (0 = sem limite)",
+                      "Modelo de grelha", 1.0, 0.0, 10.0, "comprimento",
+                      "critério de modelo (TQS: CRITGRE, comprimento máximo de barra 1 m, D-97)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
 )
 POR_CHAVE = {d.chave: d for d in CATALOGO}
 
@@ -224,6 +230,7 @@ _ELEMENTOS = {
     "grelha_divisor_torcao_nervuras": ("Análise", "Lajes"),
     "grelha_capitel_divisor_flexao": ("Análise", "Lajes"),
     "grelha_capitel_divisor_torcao": ("Análise", "Lajes"),
+    "grelha_barra_maxima": ("Análise", "Vigas", "Lajes"),
     "grelha_barras_rigidas_pilar": ("Análise", "Lajes"),
     "grelha_folga_laje_viga": ("Análise", "Lajes"),
     "formas_viga_viga_distancia_maxima": ("Formas", "Vigas"),   # J.15o

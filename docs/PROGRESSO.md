@@ -41,7 +41,8 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Conforto pela fórmula de Blondel, 2e + p no degrau acabado, aviso fora de 63 a 65 cm (NBR 9050, cartão de 15h01).
 - Testes: `tests/test_escada_k9b5.py` (volume maciço à mão, 12 cm, Blondel); dois testes antigos passam a esperar o aviso
   de Blondel nos seus casos (65,3 e 60,0 cm), sem mudar oráculo. Captura `docs/capturas/K9b5b-plissada-e-espinha-3d.png`.
-- Pendências: faixa de Blondel por projeto; longarina no pórtico e degrau do balanço (D-116).
+- Pendências: faixa de Blondel por projeto. Respondido às 15h41: a viga da espinha de peixe fica fora do pórtico e o
+  degrau do balanço segue como placa (D-116 fechada, sem mudança de código).
 
 ## 12/11/2026 — M.1 aceito
 

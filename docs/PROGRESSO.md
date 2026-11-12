@@ -81,6 +81,28 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Revisão: a viga T de borda (Iyz ≠ 0, D-53) segue bloqueando, porque girá-la daria flecha lateral sob carga vertical,
   que o TQS não mostra; conferir no CT-C. Testes de bloqueio por modificadores diferentes e por viga T.
 
+## 12/11/2026 — M.1 aceito
+
+- VALIDADO por Eng. Rodrigo em 12/11/2026: "aprovo o ADR 008". ADR-0008 passa a Aceito; as D-160 a D-163 ficam
+  respondidas pelas hipóteses do ADR (registro no arquivo do projeto, ações fora do domínio fora do MCP, proposta
+  obsoleta recusada, unidades fixas do perfil TQS). Próximo da Fase M: M.2.
+
+## 12/11/2026 — Q.2b1, bloco sobre estacas no modelo
+
+- `elementos.BlocoEstacas` na planta (`Pavimento.blocos`): origem, ângulo, contorno local, altura, desnível do topo,
+  embutimento, estacas do contrato (`contrato.Estaca`, sem cópia de campos), ids dos pilares e materiais (vazio = os do
+  edifício). Arquivo, ids no projeto, revisões, template, cópia de edifício e as listas da janela principal.
+- `modelo/blocos.py`: planta ↔ local, contorno e estacas na planta, `pilares_no_bloco`, `para_contrato` e
+  `validar_bloco` (geometria, estacas, materiais, pilares existentes que nascem na planta e dentro do bloco; pilar em
+  dois blocos e nome repetido na planta).
+- Comandos: criar, mover, girar, espelhar (local espelhado em v, azimute −β), apagar; apagar um pilar do bloco recusa ou,
+  propagando, tira o pilar do bloco. 3D: prisma do bloco e estacas verticais.
+- Testes: `tests/test_bloco_q2b1.py` (caso à mão no cabeçalho). Hipóteses na D-216.
+- Revisão: copiar e espelhar com cópia levavam a ligação com o pilar do original (erro "pilar já ligado a outro bloco");
+  agora a cópia só leva os pilares copiados junto, com os ids novos (testes acrescentados).
+- Pendências: Q.2b2 (tela, lançamento sob pilares, "selecionar semelhantes", captura); estaca inclinada no 3D; cor
+  própria do bloco e da estaca no estilo 3D (hoje a da viga).
+
 ## 12/11/2026 — Q.5f: nós (CCC, CCT, CTT) e ancoragem
 
 - `estructo/concreto/ancoragem.py`: fctd, fbd, ℓb e ℓb,nec (NBR 6118:2023, 8.2.5, 9.3.2.1, 9.4.2.4, 9.4.2.5; η1 da
@@ -325,6 +347,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   Excentricidade de 15 % lida como 15 % da dimensão perpendicular à força (4 m); o roteiro não diz a base. No CT-03
   plano, a deformada e os esforços ao longo das barras ficam conferidos pelo PyNite; à mão, reações e momento no nó.
 - As comparações com o TQS (oráculo duplo do roteiro) esperam as listagens do V22.
+
+## 12/11/2026 — U.6a e U.6b Pilar-padrão com curvatura aproximada e com κ aproximado
+- `estructo/pilares/pilar_padrao.py`: curvatura aproximada (15.8.3.3.2, 1/r = 0,005/[h(ν + 0,5)] ≤ 0,005/h,
+  Md,tot = αb·M1d,A + Nd·ℓe²/10·1/r ≥ M1d,A); κ aproximado (15.8.3.3.3) iterativo (dimensionamento, MRd,tot =
+  MSd,tot, com histórico) e direto (raiz da equação do 2º grau para o retângulo). Cada método recusa, com a razão,
+  λ > 90, seção ou armadura variável, armadura não simétrica e, no κ, seção não retangular (D-220).
+- Revisão (1ª rodada) REPROVOU o κ iterativo: a iteração simples M → κ → M oscilava ou acusava instabilidade falsa
+  para λ acima de ~65 (424 de 4224 casos). Agora o ponto fixo é achado com segurança (F(M) = M(x − L) − αb·M1d,A·x,
+  bisseção com secante); a varredura da revisão passa inteira. Também: Nd ≤ 0 recusado; λ do direto conferido com
+  ℓe·√12/h; αb·M1d,A = 0 não majora.
+- Testes (`tests/test_pilar_padrao.py`, 10): contas por extenso (ν, 1/r com e sem o limite, M2, Md,tot, mínimo;
+  coeficientes e raiz do 2º grau; iterativo = direto, inclusive λ de 66 a 87; ponto fixo satisfaz as duas
+  equações da norma; recusas).
+- Pendências: o κ em verificação (MRd,tot com a armadura conhecida) entra junto com o dimensionamento (U.10);
+  `iteracoes` conta passos do solver, não voltas do processo da norma (a tela não deve chamá-las assim); fcd em
+  kPa no pacote de pilares, como no núcleo de seção (anotar no ADR-0001).
 
 ## 12/11/2026 — U.5 Esbeltez, dispensa e momentos mínimos
 - Pacote novo `estructo/pilares/` (sem Qt). `esbeltez.py`: ℓe (15.6, balanço 2ℓ), i, λ, αb nos casos a) a d) da

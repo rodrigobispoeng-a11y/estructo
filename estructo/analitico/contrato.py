@@ -11,7 +11,7 @@ import json
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
-VERSAO_ESQUEMA = 3       # 2: casos e cargas nas barras (K.4b2), diafragma (K.2d); 3: cargas concentradas (S.3a)
+VERSAO_ESQUEMA = 4       # 2: cargas nas barras (K.4b2), diafragma (K.2d); 3: cargas concentradas (S.3a); 4: mola G7 (S.2b2b-4)
 GLS = ("UX", "UY", "UZ", "RX", "RY", "RZ")
 TODOS_GL = (True,) * 6
 CASAS = 9                 # arredondamento no JSON canônico e nos IDs (nm em m)
@@ -96,6 +96,11 @@ class MolaLigacao:
     redmol: float                                # divisor da mola de rotação
     a_conferir: bool = True
     redmol_z: float | None = None                # divisor da mola em Z (G11); None = Z preso pela restrição
+    # S.2b2b-4 (D-183, hipótese medida no Mod-Padrão): rigidez = E do material × coeficiente, por par de GL globais
+    # (a, b, coef; a = b na diagonal, a ≠ b acoplado e simétrico), coef em m³ (rotação) ou m (translação). Vazio: a
+    # regra ainda não tem fórmula e o solver bloqueia.
+    coeficientes: tuple[tuple[str, str, float], ...] = ()
+    material_id: str = ""
 
 
 @dataclass(frozen=True)

@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.9a3b: C-03 (laje sem apoio) separado por nível auxiliar
+
+- `consistencia_planta.lajes_sem_apoio`: a laje só se apoia em viga do mesmo nível auxiliar e em pilar que passa pela
+  cota do nível (`_secoes_no_nivel`), como o C-02, o C-04 e o C-06. Plantas sem nível auxiliar não mudam. Fecha a
+  pendência do K.9a3.
+- Testes: dois em `tests/test_nivel_auxiliar_k9a3.py` (viga de outro nível não apoia; pilar que passa pela cota apoia).
+  Mod-Padrão (privado) continua sem C-03.
+- Dois testes do K.9a (`test_nivel_por_comando_e_desfazer` e `test_nivel_na_excecao_da_ocorrencia`) levavam a VE1 ao
+  nível 0 com o patamar L9 no nível 1: agora o L9 fica sem apoio e a validação recusa. O primeiro passa a conferir a
+  recusa e depois muda o nível sem o patamar; o segundo tira o patamar. Os oráculos de cota não mudaram.
+
 ## 12/11/2026 — S.2c: CT-03 e CT-04 no solver, com PyNite como segundo cálculo
 
 - `tests/test_solver_ct03_ct04.py` (10 testes), geometria e cargas do roteiro (ROTEIROS-E8, seção 3): pilares 20 × 60,

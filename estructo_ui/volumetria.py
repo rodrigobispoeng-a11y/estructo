@@ -60,6 +60,8 @@ DESCRICAO_VOLUMETRIA = DescricaoObjeto("Volumetria", "vol_caixa", (
     Propriedade("tipo", "Sólido", "Identificação", CALCULADO, calcular=lambda o: o.get("tipo")),
     Propriedade("tamanho", "Tamanho", "Identificação", CALCULADO, calcular=lambda o: o.get("tamanho")),
     Propriedade("volume", "Volume (não estrutural)", "Identificação", CALCULADO, calcular=lambda o: o.get("volume")),
+    Propriedade("objeto_parametrico", "Objeto paramétrico", "Identificação", CALCULADO,       # N.4a
+                calcular=lambda o: o.get("objeto_parametrico") or "—"),
     *(Propriedade(c, r, "Geometria", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                   minimo_inclusivo=c == "raio_topo", casas=1) for c, r in _NOMES_GEOMETRIA.items()),
     Propriedade("contorno_texto", "Contorno (x;y em cm, | entre vértices)", "Geometria", TEXTO, obrigatorio=False),
@@ -167,7 +169,7 @@ class AtributosVolumetria:
                     k, v = parte.split("=", 1)
                     atributos[k.strip()] = v.strip()
                 campos["atributos"] = atributos
-            elif chave in ("tipo", "tamanho", "volume"):
+            elif chave in ("tipo", "tamanho", "volume", "objeto_parametrico"):
                 continue
             else:
                 campos[chave] = valor

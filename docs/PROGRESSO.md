@@ -36,6 +36,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   brilho e volta, snaps da linha temporária e do círculo, limpeza no Enquadrar).
 - Revisão aprovada sem correções.
 - Próximo: P.1d3.
+## 12/11/2026 — N.4a, objetos paramétricos de volumetria (domínio)
+
+- `estructo/modelo/parametricos.py`: `DefinicaoParametrica`, `Parametro`, `ParteParametrica`; `avaliar` (expressões
+  pela árvore sintática, sem eval); `contorno_da_secao` (retangular com chanfro, I, T, L); `instanciar` (posição,
+  ângulo e replicação em duas direções, rotação da inserção); `para_json`/`de_json`; comando `inserir_parametrico`.
+- `ObjetoVolumetria.grupo` e `objeto_parametrico` (gravados; arquivo antigo abre com eles vazios); o painel mostra o
+  objeto paramétrico de origem.
+- Testes: `tests/test_parametricos_n4.py` (áreas das seções e a mesa girada calculadas à mão no docstring).
+- N.4 dividido em N.4a (feito), N.4b (biblioteca) e N.4c (tela, depois do P.1). Hipóteses em D-104.
 
 ## 12/11/2026 — P.1d1 Comandos do documento de desenho
 - `estructo/desenho/comandos_documento.py` (sem Qt): planejadores criar, apagar, mover, copiar, espelhar (com ou sem
@@ -52,6 +61,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Revisão: 1 correção (volta do histórico quando a aplicação falha no meio, ação recusada fica na pilha, criados e
   apagados copiados na lista), com teste de cada uma.
 - Próximo: P.1d2.
+
 ## 12/11/2026 — N.2b, criar volumetria clicando no 3D
 
 - `volumetria.pavimento_da_cota`, `ponto_no_plano_horizontal`, `campos_do_3d` e `criar_pelo_3d` (domínio, sem Qt):

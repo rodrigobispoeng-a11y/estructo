@@ -354,6 +354,16 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
 - [ ] P.1 Núcleo 2D separado da planta: documento de desenho (tipo, escala, níveis, objetos), vista, snaps, seleção,
   comandos genéricos, grips, desfazer, estilos e modo de plotagem num pacote próprio; a planta de fôrmas passa a ser a
   primeira aplicação, sem mudar comportamento (suíte da Fase J verde)
+  - [x] P.1a Documento de desenho no domínio (`estructo/desenho/documento.py`: tipo que escolhe a tabela de camadas,
+    escala, níveis com visibilidade e trava, objetos com primitiva ou anotação, gravação estrita, detalhe típico de ida
+    e volta; D-134) e vista base do núcleo (`estructo_ui/desenho2d`: zoom no cursor, arrasto, Enquadrar, escala 1:N,
+    fator das anotações, grade e eixos da origem), de que a planta passa a herdar
+  - [ ] P.1b Seleção no núcleo: clique com raio, caixa de janela e de cruzamento, filtro e brilho
+  - [ ] P.1c Capturas no núcleo: snaps, ortogonal, sistema local e entrada digitada (distância, x;y, #x;y, r<ângulo)
+  - [ ] P.1d Comandos genéricos no núcleo (linha, mover, copiar, espelhar, rodar, escalar, estender), grips e linhas
+    temporárias, com o desfazer sobre o documento
+  - [ ] P.1e Anotações, cotas, hachuras, estilos e plotagem (penas) no núcleo; a planta como aplicação; medida de
+    desempenho com 16 mil traços (condição de revisão do ADR-0007: até 100 ms por edição)
 - [ ] P.2 Editor de detalhes típicos: abrir um detalhe da biblioteca no editor, editar com as ferramentas da planta,
   salvar e redefinir os já inseridos (opcional, com prévia); separar uma folha inteira em vários detalhes
 - [ ] P.3 Ferro inteligente (domínio com oráculo de comprimento e massa pela NBR 7480/6118): tipos reto, genérico,

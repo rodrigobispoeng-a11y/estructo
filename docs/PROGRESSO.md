@@ -18,6 +18,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 - Primeira geração analítica do Mod-Padrão: achados anotados no K.7c (barra curta no pórtico com viga terminando na
   face do pilar; contagens da grelha do Tipo diferentes das do TQS; escadas, patamar e parede na L4 fora).
 
+## 12/11/2026 — P.1a Documento de desenho e vista base do núcleo 2D
+- A P.1 foi quebrada em P.1a a P.1e no ROADMAP (seleção, capturas, comandos e grips, anotações e plotagem), para a
+  extração de `estructo_ui/planta/vista.py` andar sem regressão.
+- `estructo/desenho/documento.py` (sem Qt): `DocumentoDesenho` com tipo (escolhe a tabela de camadas "formas" ou
+  "armaduras"), escala 1:N, níveis (visível, travado), objetos (primitiva do detalhe típico ou `DesenhoPlanta`),
+  validação, gravação estrita, caixa (arco pelos quadrantes cruzados) e ida e volta do detalhe típico. D-134.
+- `estructo_ui/desenho2d/` (núcleo): `VistaDesenho2D` e `CanvasDesenho2D` com zoom no cursor, arrasto do meio,
+  Enquadrar, escala 1:N, fator das anotações, grade e eixos da origem. A `VistaPlanta` herda dela e o `_Canvas` do
+  canvas do núcleo; 20 métodos saíram da planta sem mudar o código deles.
+- Testes: `test_documento_desenho.py` (oráculos à mão: caixa do arco, validação, ida e volta) e
+  `test_nucleo_desenho2d.py` (aplicação mínima sem a planta: Enquadrar, zoom com o ponto parado, y para cima,
+  arrasto, estado da vista, 1:N só nas anotações, botão do meio; a planta é aplicação do núcleo). Suíte completa verde;
+  revisão aprovada, com a grade no papel testada e a validação do nome e dos identificadores.
+- Próximo: P.1b.
+
 ## 12/11/2026 — K.7a, leitor do LDF do TQS
 
 - `estructo/tqs/ldf.py` (`ler_ldf`): lê o LDF de cada planta (nós em cm → m; vigas com os apoios do eixo e as seções

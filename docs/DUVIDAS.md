@@ -12,6 +12,17 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-146 — Marca com ferros diferentes na tabela de ferros (hipótese adotada, 12/11/2026, P.3g1)
+
+- Data: 12/11/2026. Item: P.3g1. Código: `estructo/desenho/relacao_ferros.py`.
+- Pergunta: quando ferros diferentes (critério da D-144) levam a mesma marca, o que a tabela de ferros e o resumo de aço
+  mostram até o usuário renumerar? E como o TQS se comporta nesse caso?
+- Adotado (conservador): o resumo de aço soma ferro a ferro, cada um no seu aço e na sua bitola, então o peso é
+  sempre o do desenho; a linha da tabela é a do ferro de maior massa por barra, com a quantidade da marca toda; a
+  conferência avisa MARCA-DIVERGENTE com os objetos apontados. A chamada usa o espaçamento nominal da faixa (o que o
+  texto da faixa escreve) só quando todos os ferros da marca têm o mesmo; senão, aviso ESPACAMENTO-DIVERGENTE.
+- Estado: aberta (hipótese adotada).
+
 ## D-144 — Quando dois ferros são a mesma posição na renumeração (hipótese adotada, 12/11/2026, P.3f)
 
 - Data: 12/11/2026. Item: P.3f. Código: `comandos_documento.proposta_renumeracao`.

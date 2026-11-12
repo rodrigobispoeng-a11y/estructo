@@ -6,6 +6,22 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.3g1 Tabela, resumo e conferência pelos ferros do documento
+
+- `estructo/desenho/relacao_ferros.py`: `posicoes(doc, elemento)` (uma `ferros.Posicao` por marca, quantidade somada,
+  faixa pela `distribuicao`, comprimento pelas externas em cm, D-139), `tabela`, `resumo` (módulo `ferros` da F.3, perdas
+  de 7,5 % da D-06), `conferir` (MARCA-DIVERGENTE, MESMA-FORMA, ESTRIBO-SEM-GANCHOS, BARRA, INVALIDO, cada aviso com os
+  objetos; ESPACAMENTO-DIVERGENTE), `desenho_tabela` e `desenho_resumo` (grade e textos em Romans, cabeçalho 2,5 mm e corpo 2,0 mm do catálogo
+  de armação, âncora centro-baixo como os textos do ferro).
+- Nada é guardado: tudo sai dos ferros a cada pedido, então a tabela acompanha o desenho (a ligação no documento é a
+  P.3g2). D-146 (marca com ferros diferentes) aberta com hipótese conservadora.
+- Revisão: reprovado na 1ª rodada (marca com bitolas diferentes pesava tudo na bitola do ferro mais comprido e
+  subestimava o resumo: 37 kg contra 58 kg). Corrigido: resumo ferro a ferro, linha da tabela pelo ferro de maior
+  massa; espaçamento nominal da faixa; aviso de espaçamentos diferentes.
+- Teste: `tests/test_relacao_ferros.py` (13), oráculos à mão (faixa de 10 estribos, 122 cm pelas externas, massa
+  linear da NBR 7480, totais do resumo com perdas).
+- Próximo: P.3g2.
+
 ## 12/11/2026 — P.3f Renumerar com prévia
 - `comandos_documento.py`: `proposta_renumeracao` (ferros iguais com a mesma marca, na ordem do documento, D-144) e
   `renumerar_ferros` (todos ou só os escolhidos, num passo de desfazer; sem ferro é recusa, já numerado é vazio).

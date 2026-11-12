@@ -461,6 +461,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.3e Transformar linha em ferro
   - [x] P.3f Renumerar com prévia
   - [ ] P.3g Tabela de ferros e resumo de aço ligados e sempre atualizados; conferência contínua; textos em Romans
+    - [x] P.3g1 Tabela, resumo e conferência tirados dos ferros do documento; desenho das tabelas em Romans (D-146)
+    - [ ] P.3g2 Tabela de ferros e resumo de aço como objetos do documento, refeitos a cada mudança dos ferros
+    - [ ] P.3g3 Conferência contínua no editor: lista de avisos que seleciona os ferros apontados
 - [ ] P.4 [validação] Ferros em 3D e interferências (G03A): barra 3D com diâmetro envolvente e raio de dobra, seleção
   2D e 3D ligada, colisão C1 a C5 (PLANEJAMENTO 12), nó viga–pilar, engarrafamento proposto em pilares e vigas,
   resolução assistida; CT-20 a CT-23 com colisões plantadas e versão limpa

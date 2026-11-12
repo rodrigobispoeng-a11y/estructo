@@ -27,6 +27,7 @@ class TemporariasNucleo:
         self.curvas_temporarias: list[tuple[tuple[float, float], tuple[float, float]]] = []   # J.3g: sem snap nas pontas
         self.pontos_temporarios: list[tuple[float, float]] = []
         self.formas_temporarias = sn.Referencias()          # J.19: círculos, centros, quadrantes e polígonos das formas
+        self._itens_temporarios: list = []                  # P.1e3: os itens na cena, sem varrer a cena inteira
 
     @property
     def tem_temporarias(self) -> bool:
@@ -59,10 +60,18 @@ class TemporariasNucleo:
         item.setZValue(self.z_temporarias)
         item.setData(1, DADO_TEMPORARIA)
         self.cena.addItem(item)
+        self._itens_temporarios.append(item)
 
     def _remover_itens_temporarios(self) -> None:
-        for item in [i for i in self.cena.items() if i.data(1) == DADO_TEMPORARIA]:
-            self.cena.removeItem(item)
+        # P.1e3: pela lista dos itens criados (varrer a cena custava ~15 ms com 16 mil traços); o que já saiu da cena
+        # (a planta limpa a cena ao redesenhar) ou foi destruído pelo Qt só sai da lista
+        for item in self._itens_temporarios:
+            try:
+                if item.scene() is self.cena:
+                    self.cena.removeItem(item)
+            except RuntimeError:
+                pass
+        self._itens_temporarios = []
 
     def redesenhar_linhas(self) -> None:
         self._remover_itens_temporarios()

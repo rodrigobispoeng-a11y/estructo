@@ -6,6 +6,30 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.1e3 Desempenho do editor 2D com 16 mil traços
+- Condição de revisão do ADR-0007: até 100 ms por edição com 16 mil traços. Medida inicial: ~400 ms (cada edição
+  refazia a cena, validava o documento inteiro e refazia as referências de snap de todos os objetos).
+- `VistaDocumento._atualizar`: a edição (comando, desfazer, refazer, troca de seleção) refaz só os itens dos objetos
+  da diferença; o desenho inteiro só ao abrir, mudar de escala ou de estado de plotagem.
+- `estructo/desenho/indice_espacial.py` (novo, sem Qt): grade de caixas; o snap consulta só os objetos perto do
+  cursor (`referencias_perto`), com as referências refeitas sob demanda. `documento.caixa_objeto` (nova) dá a caixa.
+- `documento.validar(doc, objetos=)`: o histórico confere só os objetos tocados; as regras do documento inteiro
+  (níveis, IDs repetidos) continuam valendo sempre.
+- `snaps._candidatos_de_ponto`: a Interseção percorre os segmentos do mais perto ao mais longe e para quando nenhum
+  par pode bater o melhor candidato (o cruzamento fica a pelo menos a distância do segmento mais longe do par); o
+  resultado e o desempate são os do laço completo (teste com força bruta). A planta usa a mesma função.
+- `tools/medir_editor_2d.py`: 16 mil linhas em X (dois traços cruzados por célula de 10 cm), mede cada edição já
+  com o primeiro snap depois dela. Resultado na nuvem (Linux, offscreen, máximo de 5 repetições, depois da revisão):
+  selecionar 36 ms, mover 63 ms, desfazer 36 ms, refazer 50 ms; abrir ~340 ms. Falta medir no notebook do
+  Eng. Rodrigo (Windows).
+- Revisão (1ª rodada reprovada): o centro de um arco curto ficava fora da caixa do índice e saía do snap; agora o arco
+  entra com a caixa que inclui o centro (`caixa_do_snap`), com teste contra as referências completas. Menores
+  corrigidos: a ordem de desenho (z) segue a do documento (`_ordem`, com vão entre vizinhos e renumeração quando não
+  cabe mais), a seleção e o redesenho conferem o nível pelo mapa ID → objeto, sem percorrer o documento, e as linhas
+  temporárias saem por uma lista própria, sem varrer a cena.
+- Testes: `test_indice_espacial.py` (força bruta), validação parcial e caixa por objeto, itens não tocados ficam os
+  mesmos depois de mover, desfazer e selecionar, snap vê o objeto movido, Interseção igual à força bruta.
+- Próximo: P.2 (editor de detalhes típicos).
 ## 12/11/2026 — N.2c, extrusão ao longo de caminho (varredura)
 
 - `estructo/modelo/volumetria.py`: tipo "Varredura" com `caminho` (polilinha local) e `secao` (u, v), validação

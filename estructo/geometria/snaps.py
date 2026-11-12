@@ -376,8 +376,26 @@ def _candidatos_de_ponto(cursor: Ponto, refs: Referencias, raio: float, ativos: 
         # trechos vizinhos da mesma curva se tocam na ponta comum: isso não é interseção
         return i >= n_retos and j >= n_retos and bool({perto[i][0], perto[i][1]} & {perto[j][0], perto[j][1]})
     if "Interseção" in ativos and len(perto) > 1:
-        juntar("Interseção", (c for i in range(len(perto)) for j in range(i + 1, len(perto))
-                              if not _mesma_curva(i, j) and (c := intersecao(*perto[i], *perto[j])) is not None))
+        # P.1e3 (16 mil traços): o cruzamento de i e j fica a pelo menos max(dist i, dist j) do cursor, e só o candidato
+        # mais perto vale (`resolver`). Os segmentos vão do mais perto ao mais longe e param quando nenhum par pode
+        # bater o melhor já achado; os cruzamentos que sobram voltam na ordem dos pares (i, j) do laço completo, para
+        # o desempate entre distâncias iguais ser o mesmo de antes.
+        dist = [_distancia_segmento(cursor, a, b) for a, b in perto]
+        fila = sorted(range(len(perto)), key=dist.__getitem__)
+        melhor = min((c[0] for c in saida), default=raio)
+        achados = []
+        for jp, j in enumerate(fila):
+            if dist[j] > melhor + 1e-9:
+                break
+            for i in fila[:jp]:
+                a, b = (i, j) if i < j else (j, i)
+                if _mesma_curva(a, b) or (c := intersecao(*perto[a], *perto[b])) is None:
+                    continue
+                d = math.hypot(c[0] - cursor[0], c[1] - cursor[1])
+                if d <= raio:
+                    achados.append(((a, b), c))
+                    melhor = min(melhor, d)
+        juntar("Interseção", (c for _par, c in sorted(achados, key=lambda x: x[0])))
     if "Centro" in ativos:
         juntar("Centro", [c[0] for c in refs.circulos] + list(refs.centros))
     if "Quadrante" in ativos:

@@ -197,3 +197,74 @@ def test_pena_do_nivel_na_tela_e_nas_formas(qtbot):
     assert v.selecionados == []                              # fôrmas sem seleção nem edição
     qtbot.keyClick(v, Qt.Key.Key_P, Qt.KeyboardModifier.ControlModifier)
     assert not v.modo_plotagem and v.itens["L"].pen().isCosmetic()
+
+
+def test_edicao_refaz_so_os_itens_tocados(vista):
+    """P.1e3: mover, desfazer e trocar a seleção recriam só os itens dos objetos envolvidos; o índice acompanha."""
+    vista.selecionar(["P"])
+    outros = {k: vista.itens[k] for k in ("C", "A", "T")}
+    antigo_p = vista.itens["P"]
+    vista.comando(cd.mover, 10.0, 0.0)
+    assert all(vista.itens[k] is item for k, item in outros.items())
+    assert vista.itens["P"] is not antigo_p
+    assert "P" in vista.indice.consultar((11.9, -0.1, 12.1, 0.1)) and "P" not in vista.indice.consultar((1.9, -0.1, 2.1, 0.1))
+    vista.desfazer()
+    assert all(vista.itens[k] is item for k, item in outros.items())
+    assert "P" in vista.indice.consultar((1.9, -0.1, 2.1, 0.1))
+    item_c = vista.itens["C"]
+    vista.selecionar(["A"])                                  # P sai, A entra: C fica como estava
+    assert vista.itens["C"] is item_c
+    assert len(vista.indice) == len(vista.itens) == 5        # os visíveis, o travado inclusive (o escondido não)
+
+
+def test_snap_ve_o_objeto_movido_depois_da_edicao(vista):
+    """As referências se refazem sob demanda depois de cada edição: o snap acha a ponta nova, não a antiga."""
+    vista.selecionar(["P"])
+    vista.comando(cd.mover, 0.0, -1.0)                       # a ponta (2, 1) vai para (2, 0)
+    p = vista.ponto_do_cursor(_pixel(vista, 2.02, 0.02))
+    assert p[0] == pytest.approx((2.0, 0.0)) and p[1].tipo == "Extremidade"
+
+
+def test_centro_de_arco_curto_entra_no_snap_perto_do_cursor(qtbot):
+    """Revisão da P.1e3: arco de raio 1 em (0, 0), de 30° a 60°; os pontos do arco ficam longe do centro, mas o snap
+    perto do cursor tem de dar o mesmo das referências do documento inteiro: o Centro (0, 0)."""
+    from estructo.geometria import snaps as sn
+    doc = dd.DocumentoDesenho(objetos=[dd.ObjetoDesenho(1, Primitiva("Arco", [(0.0, 0.0)], raio=1.0, inicio=R(30),
+                                                                     varredura=R(30)), id="A")])
+    v = dv.VistaDocumento(doc)
+    qtbot.addWidget(v)
+    v.resize(800, 600)
+    v._aplicar_escala(100.0)
+    v._mover_centro(0.0, 0.0)
+    p = v.ponto_do_cursor(_pixel(v, 0.03, 0.02))
+    completo = sn.resolver((0.03, 0.02), dv.referencias_do_documento(doc), v.raio_snap_px / v._escala,
+                           ativos=v.snaps_ligados)
+    assert completo == sn.Snap("Centro", (0.0, 0.0))
+    assert p[1] == completo
+
+
+def _ordem_na_tela(v):
+    return [k for k, _z in sorted(((k, it.zValue()) for k, it in v.itens.items()), key=lambda c: c[1])]
+
+
+def test_ordem_de_desenho_segue_o_documento_depois_de_apagar_desfazer_e_copiar(vista):
+    """Revisão da P.1e3: a edição incremental mantém a ordem de desenho (z) igual à ordem do documento."""
+    def esperado():
+        return [o.id for o in vista.doc.visiveis() if o.id not in vista.selecionados]
+    vista.selecionar(["C"])
+    vista.comando(cd.apagar)
+    vista.selecionar(["A"])                                   # A é redesenhado depois do apagamento
+    vista.selecionar([])
+    vista.desfazer()                                          # C volta no meio da lista
+    assert _ordem_na_tela(vista) == [o.id for o in vista.doc.visiveis()]
+    vista.selecionar(["P"])
+    vista.comando(cd.copiar, 0.0, 5.0)                        # a cópia vai para o fim e fica selecionada
+    vista.selecionar([])
+    assert _ordem_na_tela(vista) == esperado()
+    # sem vão de ordem entre os vizinhos de um objeto que volta no meio: a vista renumera tudo
+    vista.selecionar(["C"])
+    vista.comando(cd.apagar)
+    vista._ordem["A"] = vista._ordem["P"] + 1e-7
+    vista.desfazer()
+    assert _ordem_na_tela(vista) == esperado()
+    assert [vista._ordem[k] for k in ("P", "C", "A")] == [0.0, 1.0, 2.0]

@@ -362,7 +362,7 @@ dimensionamento e dos quantitativos estruturais.
 Um núcleo 2D com aplicações, ferro inteligente como dado do modelo, 3D com interferências e o estilo de detalhamento
 dos apps da família como referência de aceite. Só DXF até o ADR da biblioteca DWG (G03). Textos de ferro em Romans.
 - [x] P.0 [validação] Aceite do ADR-0007 pelo Eng. Rodrigo (decisões 1 a 5 respondidas em 12/11/2026 00h30). VALIDADO por Eng. Rodrigo em 12/11/2026 (01h00)
-- [ ] P.1 Núcleo 2D separado da planta: documento de desenho (tipo, escala, níveis, objetos), vista, snaps, seleção,
+- [x] P.1 Núcleo 2D separado da planta: documento de desenho (tipo, escala, níveis, objetos), vista, snaps, seleção,
   comandos genéricos, grips, desfazer, estilos e modo de plotagem num pacote próprio; a planta de fôrmas passa a ser a
   primeira aplicação, sem mudar comportamento (suíte da Fase J verde)
   - [x] P.1a Documento de desenho no domínio (`estructo/desenho/documento.py`: tipo que escolhe a tabela de camadas,
@@ -386,14 +386,14 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.1d3 Vista do documento: desenha as primitivas e anotações do `DocumentoDesenho` por nível e executa os
       comandos da P.1d1 (com grips de vértice e linhas temporárias) pelo histórico do documento
       (`estructo_ui/desenho2d/documento_vista.py`; anotações em prévia simples até a P.1e)
-  - [ ] P.1e Anotações, cotas, hachuras, estilos e plotagem (penas) no núcleo; a planta como aplicação; medida de
+  - [x] P.1e Anotações, cotas, hachuras, estilos e plotagem (penas) no núcleo; a planta como aplicação; medida de
     desempenho com 16 mil traços (condição de revisão do ADR-0007: até 100 ms por edição)
     - [x] P.1e1 Anotações no núcleo (`estructo_ui/desenho2d/anotacoes.py`): texto, nível, inclinação, nota, título,
       hachura, nuvem, chamada, tag e cotas com o mesmo desenho da planta; a vista do documento passa a usá-lo
     - [x] P.1e2 Estilos e plotagem (penas por nível) no núcleo (`estructo_ui/desenho2d/estilos.py`): esquema, três
       estados, cor ACI na tela e pena impressa nas fôrmas; a planta herda e a vista do documento desenha cada objeto
       com a pena do nível (Ctrl+P); níveis do documento de 1 a 255 (D-136)
-    - [ ] P.1e3 Medida de desempenho com 16 mil traços (até 100 ms por edição; condição de revisão do ADR-0007)
+    - [x] P.1e3 Medida de desempenho com 16 mil traços (até 100 ms por edição; condição de revisão do ADR-0007)
 - [ ] P.2 Editor de detalhes típicos: abrir um detalhe da biblioteca no editor, editar com as ferramentas da planta,
   salvar e redefinir os já inseridos (opcional, com prévia); separar uma folha inteira em vários detalhes
 - [ ] P.3 Ferro inteligente (domínio com oráculo de comprimento e massa pela NBR 7480/6118): tipos reto, genérico,

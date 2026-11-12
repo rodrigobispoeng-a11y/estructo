@@ -15,7 +15,9 @@ concurrency:
 
 jobs:
   pytest:
-    runs-on: windows-latest
+    # Runner próprio no Predator do Eng. Rodrigo (Windows 11), decisão de 12/11/2026:
+    # a cota de minutos do GitHub esgotou com o volume das frentes.
+    runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 30
     env:
       QT_QPA_PLATFORM: offscreen

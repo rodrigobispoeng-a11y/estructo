@@ -6,6 +6,27 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — Q.4a, Q.4b e Q.4c: combinações do bloco, leitor do TQS e envoltória das reações
+
+- `estructo/fundacoes/blocos/cargas.py`: `CasoCarga` com tipo (permanente, variável, vento, desaprumo e o misto
+  permanente+variável do TQS) e ψ da tabela 11.2. `gerar` monta as combinações últimas normais (NBR 8681, 5.1.3.1,
+  com cada variável como principal por vez), as características (D-205), as frequentes e as quase permanentes. Para
+  cada principal, as permanentes (com o peso próprio) entram com 1,4 e com 1,0, e as demais variáveis entram com ψ0 ou
+  ficam fora (ação variável favorável não entra, 5.1.3.1). Vento e desaprumo seguem as três alternativas do
+  11.3.3.4.1 da NBR 6118:2023, pareados pela direção, e o desaprumo fica fora do serviço (D-215). Cada combinação guarda as parcelas, e
+  `explicar` dá o texto para a tela e o memorial.
+- `estructo/tqs/esforcos_fundacao.py`: o leitor do `ESFORCOS-ATUANTES.TXT`, reescrito do FundaCalc. Ele aceita
+  qualquer número de casos, Mz opcional e nomes de bloco compostos, e tira a direção do título do vento e do desaprumo. A `Convencao` de sinais fica ligada ao contrato,
+  e as forças passam de tf para kN com g = 9,80665.
+- `estructo/fundacoes/blocos/envoltoria.py`: a envoltória por estaca (máximo e mínimo, com a combinação de cada um)
+  e a verificação G1 nas características, com o fator para vento da D-201 (padrão 1,0) e a taxa crítica.
+- Testes (oráculos à mão): `test_blocos_cargas.py` (5), `test_tqs_esforcos_fundacao.py` (3) e
+  `test_blocos_envoltoria.py` (2). Nenhum arquivo do TQS no repositório: o texto dos testes é sintético.
+- Revisor: rodada 1 reprovou (faltava a combinação de G favorável com Q, a soma vento + desaprumo e a exclusão do
+  desaprumo no serviço); corrigido. Para a lista fina: a envoltória mistura finalidades (quem chama filtra), e se o
+  fator da D-201 vale também para tração fica na própria D-201.
+- D-215 aberta. Q.4d pendente (peso do solo; cargas do processamento do Estructo).
+
 ## 12/11/2026 — P.4d Propostas de resolução das colisões
 
 - `estructo/colisao/propostas.py` traz uma proposta por situação (PLANEJAMENTO 12.4). Cada uma tem nome de comando

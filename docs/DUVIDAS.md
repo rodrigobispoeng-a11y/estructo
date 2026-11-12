@@ -257,6 +257,24 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Estado: **RESPONDIDA em 12/11/2026 (08h40)**: quatro pranchas de blocos do escritório recebidas, guardadas em
   `privado/REF-BLOCOS/` (fora do repositório, obra de cliente); padrão resumido em `docs/blocos/PADRAO-DESENHO-BLOCOS.md`.
 
+## D-215 — Combinações do bloco: desaprumo, caso misto do TQS e sinal de Mz (aberta, 12/11/2026, Q.4)
+
+- Data: 12/11/2026. Itens: Q.4a e Q.4b.
+- Perguntas:
+  1. Com que γ e ψ o desaprumo entra nas combinações do bloco?
+  2. Como combinar o "Caso 1" do TQS, que já soma permanentes e acidentais?
+  3. Qual é o sinal do Mz exportado pelo TQS?
+- Hipóteses adotadas:
+  1. O desaprumo tem γ e ψ do vento. As três alternativas do 11.3.3.4.1 da NBR 6118:2023 são geradas: só vento, só
+     desaprumo e os dois somados como uma ação variável, pareados pela direção (todos os pares se a direção não vier).
+     Pela nota do item, o desaprumo fica fora das combinações de serviço. O critério de 30% do item não é aplicado
+     para descartar alternativas; gerar as três é o lado conservador.
+  2. O Caso 1 recebe γg = 1,4 sem ψ, o que é conservador para compressão. A combinação favorável (permanentes com
+     γ = 1,0) não é gerada quando há caso misto, nem para o peso próprio, e um aviso pede G e Q separados para verificar a tração nas estacas.
+  3. O Mz entra com o mesmo sinal (regra da mão direita), como entrada da `Convencao`, até ser conferido com um
+     arquivo do TQS.
+- Estado: aberta.
+
 ## D-214 — Hipóteses de barra da treliça B3 (aberta, 12/11/2026, Q.5c)
 
 - Data: 12/11/2026. Item: Q.5c.

@@ -70,6 +70,21 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   - `INC` da escada com 7 números (guardados sem uso); `LANCE` e `INC` marcam a laje como escada;
   - `GRE` na laje = processada pela grelha (a laje da Reserv não tem);
   - `RV<n>`/`AV<n>` no eixo da viga = recebe/apoia na viga V<n>; `NAS AP<x>` = nasce sobre <x>.
+- K.7b (montar o edifício, `estructo/tqs/importar_ldf.py`), hipóteses adotadas:
+  - a seção do pilar numa planta do TQS é a do lance que CHEGA a ela (a da Fundação, com HFUN, é o trecho sobre o
+    bloco); o lance do Estructo, que SAI da planta, usa a seção da planta de cima. Nasce no `NAS`, morre na planta
+    abaixo do `MOR`. Blocos (`FUNDACAO`) ficam fora; o pilar nasce "Pilar, bloco, sapata ou tubulão" com HFUN;
+    posição e ângulo vêm da seção do primeiro lance (o Estructo tem um ângulo por pilar: aviso se mudar);
+  - planta repetida: os n lances dela ficam com a seção da planta de cima (a que chega ao fim da repetição); a da
+    própria planta valeria para os lances internos, e a diferença sai como aviso;
+  - `PAX n` = elemento num nível auxiliar da planta (no Tipo, o patamar L9 e a viga VE1 que o apoia, na meia altura
+    da escada): fica fora, como as escadas (`LANCE`/`INC`) e a carga linear em laje (`DIP` na laje), com aviso;
+  - viga de seção variável é dividida onde a seção muda (V2 e V2-2), porque a viga do Estructo tem uma seção só;
+  - trecho de eixo com menos de 1 cm (no fim das vigas curvas da Cobertura, dentro do pilar) é descartado;
+  - caso 3 = permanentes e caso 4 = variáveis (comentários do próprio LDF); o caso 1 ("carregamentos 1 a 4") é
+    conferido contra a soma dos casos 2 (cargas explícitas do peso próprio, como as das escadas), 3 e 4.
+  - Cotas do Mod-Padrão pela tela de dados do edifício do TQS (print do Eng. Rodrigo em 12/11/2026 00h59):
+    Fundação 0, Tipo 2,8 (×2), Cobertura 8,4, Caixa d'água 10,7.
 - Estado: aberta até a conferência do Eng. Rodrigo ou do manual do TQS.
 
 ## D-97 — Critérios da grelha do TQS V22 (CRITGRE, LAJEPLAN, NERVURA) e o que muda no gerador (12/11/2026)

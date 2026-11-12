@@ -344,6 +344,14 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [ ] K.9b (proposto, aguarda D-113 e D-114; depois do K.9a) Escada (lance) como elemento: planta, cota inicial e final, degraus, espessura e cargas; 3D; somatório com peso próprio do lance inclinado e dos degraus (oráculo à mão); carga nos apoios; na grelha como barras inclinadas depois do "fora do plano" do K.3d; detalhamento no G10A
 - [ ] K.8 [validação] Aceite parcial do G05 (gerador e ações; vento fica para depois do G04). Exceção à regra de gate completo, a decidir pelo Eng. Rodrigo (G00-ACEITE seção 4)
 
+## Fase S — G04: kernel linear de barras espaciais (PLANEJAMENTO, tabela de gates)
+
+- [ ] S.1 [validação] ADR-0009 backend do solver (proposto em 12/11/2026: elemento e montagem próprios, scipy BSD
+  para a solução, PyNite MIT só nos testes; protótipo em `tools/ensaio_solver`; D-181)
+- [ ] S.2 Kernel de produção em `estructo/analitico/solver/` (elemento, offsets, liberações, molas, capacidades) com
+  os CT-01 a CT-04, depois do aceite do S.1
+- [ ] S.3 Grelha resolvida e transferência das reações ao pórtico (ANA-02); primeira comparação com o TQS (K.7c)
+
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
 - [ ] M.1 [validação] ADR do servidor MCP: SDK e licença, transporte local, níveis de permissão (Leitura, Proposta, Execução), mapeamento dos comandos de domínio e rastro na auditoria
   (12/11/2026: ADR-0008 proposto, D-160 a D-163; AGUARDA VALIDAÇÃO do Eng. Rodrigo)

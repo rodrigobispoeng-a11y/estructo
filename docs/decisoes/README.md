@@ -25,6 +25,8 @@ Aprovado em 12/11/2026: ADR-0007 editor gráfico e de armaduras (Fase P).
 
 Proposto em 12/11/2026 (M.1): ADR-0008 servidor MCP para controle por IA (Fase M).
 
+Proposto em 12/11/2026 (S.1): ADR-0009 backend do solver linear de barras espaciais (G04).
+
 Decisões previstas no PLANEJAMENTO: unidades canônicas e toolkit de interface (Fase A.3),
 formato de projeto (G01), renderer 3D (G02), motor vetorial 2D, kernel geométrico, biblioteca DWG
 e perfil IFC (G03), backend de solver (G04).

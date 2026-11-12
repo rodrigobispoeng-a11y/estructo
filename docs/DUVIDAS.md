@@ -12,6 +12,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-181 — Deformação por cortante no elemento de barra do pórtico (aberta, 12/11/2026, S.1)
+
+- O protótipo do ADR-0009 usa Euler-Bernoulli (sem deformação por cortante). Em vigas altas e pilares-parede a
+  cortante muda a rigidez; não se sabe se o pórtico e a grelha do TQS a consideram (o significado das colunas 2 e 3
+  das SECOES do .GRE, zeradas no Mod-Padrão, não está decifrado).
+- Hipótese até a resposta: sem cortante (como o protótipo), declarada nas capacidades do backend. Pergunta ao Eng.
+  Rodrigo junto do aceite do ADR-0009; conferir na primeira comparação com o TQS.
+
 ## D-180 — Constante de torção de pilar poligonal com lado inclinado (hipótese adotada, 12/11/2026, K.2e5a)
 
 - Antes: erro K2-SECAO ("sem regra de torção até a integração numérica"). Agora J sai da função de tensão de Prandtl
@@ -389,7 +397,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   (a maior do caso mede 0,6 m vezes o tamanho dos símbolos). Sem valores numéricos nas setas até o K.7.
 - Esforços, diagramas, escala de cores por direção (Fx, Fy, Fz, Mx, My, Mz), isocurvas e discretização ficam no K.5b,
   depois do solver (G04): nenhuma tela mostra esforço sem cálculo validado.
-- Estado: aberta (eixos locais do pilar para o ADR do solver).
+- Estado: aberta. Proposta no ADR-0009 (seção D, 12/11/2026): v_ref sempre como referência do z local; o gerador do
+  pilar passa a gravar (−sen a, cos a, 0). Aguarda o Eng. Rodrigo.
 
 ## D-91 — Malha da laje sobre a face do pilar e tocos G12 (hipóteses adotadas, 12/11/2026, K.3d1)
 

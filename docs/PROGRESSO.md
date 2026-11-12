@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.6a preparo: padrão de detalhamento do SapataCalc levantado
+
+- `docs/desenho/REFERENCIA-SAPATACALC.md`: camadas, escala (1:25 até 2 m, senão 1:50), texto de 2 mm no papel, arranjo
+  da folha (planta, cortes A-A e B-B, croquis, estribos, tabela, notas), chamadas, arredondamentos, tabela de aço com
+  grupo por sapata e resumo sem perdas; diferenças para o Estructo e proposta de formato e tolerâncias do P.6a.
+- Serve também à frente de blocos (Fase Q), que pediu o levantamento.
+- D-149 aberta.
+- AGUARDA VALIDAÇÃO: formato da aplicação de sapata e tolerâncias da comparação com o DXF do SapataCalc (seções 9 e 10).
+
 ## 12/11/2026 — P.5 DXF do editor: exportar por níveis e reabrir com os ferros
 
 - `estructo/desenho/dxf_documento.py`:

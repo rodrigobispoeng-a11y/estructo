@@ -12,6 +12,21 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-149 — Formato e tolerâncias da aplicação de sapata (aberta, aguarda validação, 12/11/2026, P.6a)
+
+- Data: 12/11/2026. Item: P.6a. Documento: `docs/desenho/REFERENCIA-SAPATACALC.md`.
+- Pergunta: o P.6a reproduz o padrão do SapataCalc, que difere do Estructo em símbolo (φ × ø), separador decimal
+  (vírgula × ponto), fonte (Arial × Romans), comprimento da barra (soma dos trechos × externas com correção de dobra),
+  perdas (0 × 7,5 %), nome do CA-60 (60B × 60A) e cabeçalho da tabela. Qual formato vale, e com que tolerâncias se
+  compara o DXF do Estructo com o do app?
+- Hipótese proposta (seções 9 e 10 do documento): conteúdo e números iguais aos do app (convenção `simples`, trechos
+  para cima em cm, espaçamento para baixo em 0,5 cm, perdas 0 % na aplicação de sapata), formato do Estructo com a
+  opção «formato da família»; quantidades, comprimentos e pesos exatos, geometria ±0,1 cm, arranjo da folha não
+  comparado.
+- Estado: aberta. AGUARDA VALIDAÇÃO do Eng. Rodrigo antes do primeiro caso comparativo.
+
+---
+
 ## D-148 — Camadas, anotações e edição no CAD do DXF do editor (hipótese adotada, 12/11/2026, P.5)
 
 - Data: 12/11/2026. Item: P.5. Código: `estructo/desenho/dxf_documento.py`.

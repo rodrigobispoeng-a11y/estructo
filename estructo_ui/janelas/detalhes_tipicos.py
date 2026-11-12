@@ -31,12 +31,61 @@ def _linha_da_cota(a) -> list:
     return [(a1, a2), ((x1, y1), a1), ((x2, y2), a2)]
 
 
+def desenhar_previa(cena, vista, d: dt.DetalheTipico) -> None:
+    """A prévia de um detalhe na cena (y para cima já na vista): geometria, contorno das hachuras, linhas das cotas e
+    textos, enquadrada na vista. Também serve à separação da folha (P.2d)."""
+    desenho = dt.desenho_de_insercao(d, (0.0, 0.0))
+    prims, anots = dt.expandir(desenho, d.escala)     # na escala do detalhe: f = 1
+    caneta = QPen(QColor("#1E2633"), 1.0)
+    caneta.setCosmetic(True)
+    caminho = QPainterPath()
+    for p in prims:
+        if p.tipo in ("Linha", "Polilinha"):
+            caminho.moveTo(*p.pontos[0])
+            for q in p.pontos[1:]:
+                caminho.lineTo(*q)
+            if p.fechada:
+                caminho.closeSubpath()
+        elif p.tipo == "Círculo":
+            caminho.addEllipse(QPointF(*p.pontos[0]), p.raio, p.raio)
+        else:
+            cx, cy = p.pontos[0]
+            caminho.moveTo(cx + p.raio * math.cos(p.inicio), cy + p.raio * math.sin(p.inicio))
+            caminho.arcTo(QRectF(cx - p.raio, cy - p.raio, 2 * p.raio, 2 * p.raio),
+                          -math.degrees(p.inicio), -math.degrees(p.varredura))
+    mm = d.escala / 1000.0                           # 1 mm de papel em m do detalhe
+    for a, _orig in anots:                           # prévia simples: contorno das hachuras, linhas das cotas
+        if a.tipo == "Hachura":
+            caminho.moveTo(*a.pontos[0])
+            for q in a.pontos[1:]:
+                caminho.lineTo(*q)
+            caminho.closeSubpath()
+        elif a.tipo in ("Cota linear", "Cota alinhada") and len(a.pontos) == 3:
+            for p, q in _linha_da_cota(a):
+                caminho.moveTo(*p)
+                caminho.lineTo(*q)
+        if a.tipo in ("Texto", "Nota", "Título") and a.texto:
+            t = cena.addSimpleText(a.texto.splitlines()[0])
+            altura = t.boundingRect().height() or 1.0
+            k = a.altura_texto * mm / altura
+            from PySide6.QtGui import QTransform
+            t.setTransform(QTransform().scale(k, -k).rotate(-math.degrees(a.angulo)))
+            t.setPos(*a.pontos[0])
+            t.setBrush(QColor("#1E2633"))
+    cena.addPath(caminho, caneta)
+    r = cena.itemsBoundingRect()
+    if r.isValid() and r.width() > 0 and r.height() > 0:
+        vista.fitInView(r.adjusted(-r.width() * 0.05, -r.height() * 0.05, r.width() * 0.05, r.height() * 0.05),
+                        Qt.AspectRatioMode.KeepAspectRatio)
+
+
 class JanelaDetalhesTipicos(QDialog):
     """`criar_da_selecao(nome, categoria, escala)` devolve o detalhe montado com o que está selecionado na planta (ou
     uma mensagem de erro); None deixa o botão desligado. `pode_inserir` liga o botão Inserir (planta no modo
-    fôrmas)."""
+    fôrmas). `redefinir(detalhe)`, depois de salvar no editor, oferece trocar o conteúdo dos já inseridos (P.2c)."""
 
-    def __init__(self, caminho: str | Path, criar_da_selecao=None, pode_inserir: bool = True, parent=None) -> None:
+    def __init__(self, caminho: str | Path, criar_da_selecao=None, pode_inserir: bool = True, parent=None,
+                 redefinir=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Detalhes típicos")
         self.setObjectName("janelaDetalhesTipicos")
@@ -44,6 +93,7 @@ class JanelaDetalhesTipicos(QDialog):
         self.caminho = Path(caminho)
         self.biblioteca = dt.abrir(self.caminho)
         self.criar_da_selecao = criar_da_selecao
+        self.redefinir = redefinir           # P.2c: redefinir(detalhe) → mensagem (ou None) sobre os já inseridos
         self.escolhido: dt.DetalheTipico | None = None
         coluna = QVBoxLayout(self)
         linha = QHBoxLayout()
@@ -121,12 +171,22 @@ class JanelaDetalhesTipicos(QDialog):
                                     "unidade escolhidas abaixo; arquivos repetidos ficam de fora")
         self.botao_pasta.clicked.connect(self.importar_pasta)
         self.ultimo_relatorio: list = []
+        self.botao_separar = QPushButton("Separar folha DXF…")
+        self.botao_separar.setObjectName("separarFolhaDxf")
+        self.botao_separar.setToolTip("Uma folha com vários detalhes lado a lado vira vários detalhes (pela distância "
+                                      "entre eles), com prévia e nomes; usa a escala e a unidade escolhidas abaixo")
+        self.botao_separar.clicked.connect(self.separar_folha)
         self.botao_selecao = QPushButton("Criar da seleção na planta")
         self.botao_selecao.setObjectName("detalheDaSelecao")
         self.botao_selecao.setToolTip("Textos, cotas, hachuras e notas selecionados e as linhas e formas de "
                                       "construção visíveis viram um detalhe na escala escolhida")
         self.botao_selecao.setEnabled(criar_da_selecao is not None)
         self.botao_selecao.clicked.connect(self.da_selecao)
+        self.botao_editar = QPushButton("Editar…")
+        self.botao_editar.setObjectName("editarDetalhe")
+        self.botao_editar.setToolTip("Abre o detalhe no editor (ferramentas de desenho, níveis, desfazer) e grava de "
+                                     "volta na biblioteca")
+        self.botao_editar.clicked.connect(self.editar)
         self.botao_apagar = QPushButton("Apagar detalhe")
         self.botao_apagar.setObjectName("apagarDetalhe")
         self.botao_apagar.clicked.connect(self.apagar_detalhe)
@@ -140,7 +200,8 @@ class JanelaDetalhesTipicos(QDialog):
         self.botao_inserir.clicked.connect(self.inserir)
         fechar = QPushButton("Fechar")
         fechar.clicked.connect(self.reject)
-        for b in (self.botao_importar, self.botao_pasta, self.botao_selecao, self.botao_apagar):
+        for b in (self.botao_importar, self.botao_pasta, self.botao_separar, self.botao_selecao, self.botao_editar,
+                  self.botao_apagar):
             rodape.addWidget(b)
         rodape.addStretch(1)
         rodape.addWidget(self.botao_inserir)
@@ -222,53 +283,12 @@ class JanelaDetalhesTipicos(QDialog):
         self.cena.clear()
         d = self.detalhe_atual()
         self.botao_apagar.setEnabled(d is not None)
+        self.botao_editar.setEnabled(d is not None)
         self.botao_inserir.setEnabled(d is not None and self.pode_inserir)
         if d is None:
             self.info.setText("Nenhum detalhe nesta categoria. Importe um DXF ou crie da seleção na planta.")
             return
-        desenho = dt.desenho_de_insercao(d, (0.0, 0.0))
-        prims, anots = dt.expandir(desenho, d.escala)     # na escala do detalhe: f = 1
-        caneta = QPen(QColor("#1E2633"), 1.0)
-        caneta.setCosmetic(True)
-        caminho = QPainterPath()
-        for p in prims:
-            if p.tipo in ("Linha", "Polilinha"):
-                caminho.moveTo(*p.pontos[0])
-                for q in p.pontos[1:]:
-                    caminho.lineTo(*q)
-                if p.fechada:
-                    caminho.closeSubpath()
-            elif p.tipo == "Círculo":
-                caminho.addEllipse(QPointF(*p.pontos[0]), p.raio, p.raio)
-            else:
-                cx, cy = p.pontos[0]
-                caminho.moveTo(cx + p.raio * math.cos(p.inicio), cy + p.raio * math.sin(p.inicio))
-                caminho.arcTo(QRectF(cx - p.raio, cy - p.raio, 2 * p.raio, 2 * p.raio),
-                              -math.degrees(p.inicio), -math.degrees(p.varredura))
-        mm = d.escala / 1000.0                           # 1 mm de papel em m do detalhe
-        for a, _orig in anots:                           # prévia simples: contorno das hachuras, linhas das cotas
-            if a.tipo == "Hachura":
-                caminho.moveTo(*a.pontos[0])
-                for q in a.pontos[1:]:
-                    caminho.lineTo(*q)
-                caminho.closeSubpath()
-            elif a.tipo in ("Cota linear", "Cota alinhada") and len(a.pontos) == 3:
-                for p, q in _linha_da_cota(a):
-                    caminho.moveTo(*p)
-                    caminho.lineTo(*q)
-            if a.tipo in ("Texto", "Nota", "Título") and a.texto:
-                t = self.cena.addSimpleText(a.texto.splitlines()[0])
-                altura = t.boundingRect().height() or 1.0
-                k = a.altura_texto * mm / altura
-                from PySide6.QtGui import QTransform
-                t.setTransform(QTransform().scale(k, -k).rotate(-math.degrees(a.angulo)))
-                t.setPos(*a.pontos[0])
-                t.setBrush(QColor("#1E2633"))
-        self.cena.addPath(caminho, caneta)
-        r = self.cena.itemsBoundingRect()
-        if r.isValid() and r.width() > 0 and r.height() > 0:
-            self.previa.fitInView(r.adjusted(-r.width() * 0.05, -r.height() * 0.05, r.width() * 0.05,
-                                             r.height() * 0.05), Qt.AspectRatioMode.KeepAspectRatio)
+        desenhar_previa(self.cena, self.previa, d)
         self.info.setText(f"{d.nome} — {d.categoria}, escala 1:{d.escala}; {len(d.primitivas)} traço(s) e "
                           f"{len(d.anotacoes)} anotação(ões). {d.descricao}")
 
@@ -381,6 +401,52 @@ class JanelaDetalhesTipicos(QDialog):
         self._listar_categorias()
         return True
 
+    def abrir_separacao(self, folha) -> list | None:
+        """Gancho dos testes (P.2d): os detalhes marcados na janela de separação, ou None se cancelou."""
+        from estructo_ui.janelas.separar_folha import JanelaSepararFolha
+        janela = JanelaSepararFolha(folha, self)
+        return janela.escolhidos() if janela.exec() else None
+
+    def separar_folha(self) -> bool:
+        """P.2d: importa uma folha DXF e cadastra cada detalhe dela na categoria escolhida (nome repetido ganha
+        " (2)", " (3)"…). Grava uma vez; falhou, a biblioteca volta como estava."""
+        from estructo.desenho import importar_dxf_detalhe as imp
+        cat = self.categoria_atual()
+        if cat is None:
+            self.mensagem.setText("Crie ou escolha uma categoria antes de separar a folha")
+            return False
+        caminho = self.perguntar_arquivo_dxf()
+        if not caminho:
+            return False
+        try:
+            folha, _rel = imp.importar(caminho, Path(caminho).stem, cat, self.escala.value(),
+                                       self.unidade.currentData())
+        except Exception as erro:                        # DXF ilegível: o ezdxf tem exceções próprias
+            self.mensagem.setText(f"Não foi possível ler a folha: {erro}")
+            return False
+        escolhidos = self.abrir_separacao(folha)
+        if not escolhidos:
+            return False
+        antes = list(self.biblioteca.detalhes), list(self.biblioteca.categorias)
+        usados = {d.nome.lower() for d in dt.da_categoria(self.biblioteca, cat)}
+        try:
+            for d in escolhidos:
+                base, k = d.nome, 2
+                while d.nome.lower() in usados:
+                    d.nome, k = f"{base} ({k})", k + 1
+                usados.add(d.nome.lower())
+                dt.adicionar(self.biblioteca, d)
+        except ValueError as erro:
+            self.biblioteca.detalhes[:], self.biblioteca.categorias[:] = antes
+            self.mensagem.setText(str(erro))
+            return False
+        if not self._gravar():
+            self.biblioteca.detalhes[:], self.biblioteca.categorias[:] = antes
+            return False
+        self.mensagem.setText(f"{len(escolhidos)} detalhe(s) da folha {folha.nome} cadastrados em {cat}")
+        self._listar_detalhes(escolhidos[0].id)
+        return True
+
     def da_selecao(self) -> bool:
         cat = self.categoria_atual()
         if cat is None or self.criar_da_selecao is None:
@@ -393,6 +459,29 @@ class JanelaDetalhesTipicos(QDialog):
             self.mensagem.setText(resultado)
             return False
         return self._cadastrar(resultado, f"{nome} criado com o que estava na planta")
+
+    def abrir_editor(self, detalhe: dt.DetalheTipico):
+        """Gancho dos testes: a janela do editor (P.2b)."""
+        from estructo_ui.janelas.editor_detalhe import JanelaEditorDetalhe
+        return JanelaEditorDetalhe(self.biblioteca, self.caminho, detalhe, self)
+
+    def editar(self) -> bool:
+        """P.2b: edita o detalhe escolhido; o que foi salvo aparece na lista e na prévia."""
+        d = self.detalhe_atual()
+        if d is None:
+            return False
+        editor = self.abrir_editor(d)
+        editor.exec()
+        if editor.salvo is None:
+            return False
+        texto = f"{editor.salvo.nome} editado"
+        if self.redefinir is not None:          # P.2c: os já inseridos no projeto, se o usuário quiser
+            aviso = self.redefinir(editor.salvo)
+            if aviso:
+                texto += f". {aviso}"
+        self.mensagem.setText(texto)
+        self._listar_detalhes(editor.salvo.id)
+        return True
 
     def apagar_detalhe(self) -> bool:
         d = self.detalhe_atual()

@@ -1274,6 +1274,57 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
         obj.marcas_nivel = [vetor(m) for m in obj.marcas_nivel]
 
 
+# --- P.2c: redefinir os detalhes típicos já inseridos ---------------------------------------------------------------
+def detalhes_inseridos(edificio, detalhe_id: str) -> list[tuple[str, el.DesenhoPlanta]]:
+    """(pavimento_id, desenho) de cada "Detalhe" inserido a partir do detalhe da biblioteca com esse id, na ordem dos
+    pavimentos e dos desenhos."""
+    saida = []
+    for pav in edificio.pavimentos:
+        for d in pav.desenhos:
+            if d.tipo == "Detalhe" and isinstance(d.conteudo, dict) and d.conteudo.get("id") == detalhe_id:
+                saida.append((pav.id, d))
+    return saida
+
+
+def _conteudo_normalizado(conteudo) -> dict | None:
+    """O conteúdo como `para_dict` o escreve: depois de salvar e abrir o projeto, os pontos voltam como listas (revisão
+    da P.2c); lido pelo `de_dict` e escrito de novo, os dois lados se comparam igual."""
+    from estructo.desenho import detalhes_tipicos as dt
+    try:
+        return dt.para_dict(dt.de_dict(conteudo) if isinstance(conteudo, dict) else conteudo)
+    except (dt.ArquivoInvalido, TypeError, ValueError):
+        return None
+
+
+def diferenca_do_inserido(desenho: el.DesenhoPlanta, detalhe) -> bool:
+    """True quando o conteúdo ou o texto do inserido não são os do detalhe (a prévia mostra só esses como "muda"). O
+    nome do inserido (DT1, DT2… da inserção) é dele e não entra na comparação."""
+    return _conteudo_normalizado(desenho.conteudo) != _conteudo_normalizado(detalhe) or desenho.texto != detalhe.nome
+
+
+def redefinir_detalhes(edificio, detalhe, ids: Iterable[str] | None = None) -> Diferenca:
+    """P.2c (opcional para o usuário, com prévia): o conteúdo novo do detalhe e o texto (nome do detalhe) entram nos
+    inseridos (todos ou os `ids`); nome do inserido, ponto de inserção, ângulo e o resto ficam. Um Ctrl+Z volta
+    todos."""
+    from estructo.desenho import detalhes_tipicos as dt
+    pedidos = None if ids is None else set(ids)
+    alvos = [(p, d) for p, d in detalhes_inseridos(edificio, detalhe.id) if pedidos is None or d.id in pedidos]
+    if not alvos:
+        raise ComandoRecusado(f"nenhum {detalhe.nome} inserido para redefinir")
+    conteudo = dt.para_dict(detalhe)
+    alterados = []
+    for pav_id, d in alvos:
+        if not diferenca_do_inserido(d, detalhe):
+            continue
+        depois = copy.deepcopy(d)
+        depois.conteudo = copy.deepcopy(conteudo)
+        depois.texto = detalhe.nome                     # o nome do inserido (DTn) fica
+        alterados.append(Entrada(d.id, "DesenhoPlanta", pav_id, antes=copy.deepcopy(d), depois=depois))
+    if not alterados:
+        raise ComandoRecusado(f"nada muda: os inseridos já têm o conteúdo de {detalhe.nome}")
+    return Diferenca(f"Redefinir {len(alterados)} {detalhe.nome}", edificio.id, alterados=tuple(alterados))
+
+
 def _juntar(descricao: str, edificio, difs: Iterable[Diferenca]) -> Diferenca:
     """Várias cópias numa diferença só (um Ctrl+Z). Os índices de inserção seguem o tamanho das listas."""
     criados, tamanhos = [], {}

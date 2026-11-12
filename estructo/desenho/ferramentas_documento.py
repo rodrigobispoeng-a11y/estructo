@@ -1,0 +1,299 @@
+"""Ferramentas de desenho e edição do documento de desenho (P.2a, ADR-0007). Sem Qt.
+
+Cada ferramenta recebe os cliques (já com snap, em m) e devolve a `DiferencaDocumento` a executar quando tem pontos
+suficientes, com o mesmo planejamento de `comandos_documento` (desfazer). A vista só liga o mouse e o teclado:
+- clique → `clicar(doc, selecionados, ponto)`; Enter ou botão direito → `concluir(doc)`; U → `desfazer_ponto()`;
+- `previa(cursor)` dá as primitivas da linha elástica; `pedido` é a dica da barra de comando;
+- `terminou` avisa que a vista volta ao Selecionar (regra de 11/11/2026: todo comando concluído volta ao Selecionar).
+
+Linha e Polilinha juntam os pontos e criam tudo no Enter, num passo só de desfazer (a prévia mostra os trechos).
+As de edição (Mover, Copiar, Rodar, Espelhar, Escalar) agem sobre a seleção e pedem os pontos como o AutoCAD:
+- Mover e Copiar: ponto base e destino;
+- Rodar: centro e um ponto na direção nova (o ângulo é o de +x até ele, anti-horário);
+- Espelhar: dois pontos do eixo (cópia espelhada; o original fica);
+- Escalar: centro, ponto de referência e ponto novo (fator = |novo − centro| / |referência − centro|).
+"""
+from __future__ import annotations
+
+import math
+
+from estructo.desenho import comandos_documento as cd
+from estructo.desenho import documento as dd
+from estructo.desenho.detalhes_tipicos import Primitiva
+
+TOLERANCIA = 1e-9
+
+
+def _ponto(p) -> tuple[float, float]:
+    return float(p[0]), float(p[1])
+
+
+class Ferramenta:
+    nome = ""
+    pedidos: tuple[str, ...] = ("Primeiro ponto", "Próximo ponto")
+    de_edicao = False
+    recusa_repetido = False
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO) -> None:
+        self.nivel = nivel
+        self.pontos: list[tuple[float, float]] = []
+        self.terminou = False
+
+    @property
+    def pedido(self) -> str:
+        return self.pedidos[min(len(self.pontos), len(self.pedidos) - 1)]
+
+    def desfazer_ponto(self) -> None:
+        if self.pontos:
+            self.pontos.pop()
+
+    def _novo(self, primitiva=None, anotacao=None) -> dd.ObjetoDesenho:
+        return dd.ObjetoDesenho(self.nivel, primitiva, anotacao)
+
+    def _criar(self, doc, *objetos) -> cd.DiferencaDocumento:
+        self.terminou = True
+        return cd.criar(doc, objetos)
+
+    def clicar(self, doc, selecionados, ponto) -> cd.DiferencaDocumento | None:
+        if self.de_edicao and not selecionados:
+            raise cd.ComandoRecusado("Selecione os objetos antes do comando")
+        ponto = _ponto(ponto)
+        if self.recusa_repetido and self.pontos and math.dist(self.pontos[-1], ponto) <= TOLERANCIA:
+            raise cd.ComandoRecusado("o ponto repete o anterior")      # duplo clique: sem trecho de comprimento zero
+        self.pontos.append(ponto)
+        return self._depois_do_clique(doc, list(selecionados))
+
+    def _depois_do_clique(self, doc, selecionados):
+        return None
+
+    def concluir(self, doc) -> cd.DiferencaDocumento | None:
+        """Enter ou botão direito: termina (as de vários pontos criam o que juntaram)."""
+        self.terminou = True
+        return None
+
+    def previa(self, cursor) -> list[Primitiva]:
+        """Linha elástica do último ponto até o cursor."""
+        if not self.pontos:
+            return []
+        return [Primitiva("Linha", [self.pontos[-1], _ponto(cursor)])]
+
+
+class _Linha(Ferramenta):
+    nome = "Linha"
+    recusa_repetido = True
+
+    def previa(self, cursor):
+        pts = [*self.pontos, _ponto(cursor)] if self.pontos else []
+        return [Primitiva("Linha", [a, b]) for a, b in zip(pts, pts[1:])]
+
+    def concluir(self, doc):
+        self.terminou = True
+        trechos = [(a, b) for a, b in zip(self.pontos, self.pontos[1:]) if math.dist(a, b) > TOLERANCIA]
+        if not trechos:
+            return None
+        return cd.criar(doc, [self._novo(Primitiva("Linha", [a, b])) for a, b in trechos])
+
+
+class _Polilinha(Ferramenta):
+    nome = "Polilinha"
+    recusa_repetido = True
+
+    def previa(self, cursor):
+        if not self.pontos:
+            return []
+        return [Primitiva("Polilinha", [*self.pontos, _ponto(cursor)])]
+
+    def _polilinha(self, doc, fechada: bool):
+        self.terminou = True
+        if len(self.pontos) < (3 if fechada else 2):
+            if fechada:
+                self.terminou = False
+                raise cd.ComandoRecusado("a polilinha fechada precisa de pelo menos três pontos")
+            return None
+        return cd.criar(doc, [self._novo(Primitiva("Polilinha", list(self.pontos), fechada=fechada))])
+
+    def concluir(self, doc):
+        return self._polilinha(doc, False)
+
+    def fechar(self, doc):
+        """C (fechar): liga o último ponto ao primeiro e termina."""
+        return self._polilinha(doc, True)
+
+
+class _Retangulo(Ferramenta):
+    nome = "Retângulo"
+    pedidos = ("Primeiro canto", "Canto oposto")
+
+    def previa(self, cursor):
+        if not self.pontos:
+            return []
+        return [Primitiva("Polilinha", self._cantos(self.pontos[0], _ponto(cursor)), fechada=True)]
+
+    @staticmethod
+    def _cantos(a, b):
+        return [a, (b[0], a[1]), b, (a[0], b[1])]
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) < 2:
+            return None
+        a, b = self.pontos
+        if abs(b[0] - a[0]) <= TOLERANCIA or abs(b[1] - a[1]) <= TOLERANCIA:
+            self.pontos.pop()
+            raise cd.ComandoRecusado("o retângulo precisa de largura e altura")
+        return self._criar(doc, self._novo(Primitiva("Polilinha", self._cantos(a, b), fechada=True)))
+
+
+class _Circulo(Ferramenta):
+    nome = "Círculo"
+    pedidos = ("Centro", "Ponto do círculo")
+
+    def previa(self, cursor):
+        if not self.pontos:
+            return []
+        return [Primitiva("Círculo", [self.pontos[0]], raio=math.dist(self.pontos[0], _ponto(cursor)))]
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) < 2:
+            return None
+        c, p = self.pontos
+        r = math.dist(c, p)
+        if r <= TOLERANCIA:
+            self.pontos.pop()
+            raise cd.ComandoRecusado("o raio do círculo deve ser positivo")
+        return self._criar(doc, self._novo(Primitiva("Círculo", [c], raio=r)))
+
+
+def arco_por_tres_pontos(a, b, c) -> Primitiva | None:
+    """Arco de a até c passando por b: centro = circuncentro do triângulo (mediatrizes); varredura anti-horária
+    (positiva) se a → b → c gira no sentido anti-horário (produto vetorial (b − a) × (c − a) > 0), horária se não.
+    None com os três pontos alinhados."""
+    (ax, ay), (bx, by), (cx, cy) = _ponto(a), _ponto(b), _ponto(c)
+    d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
+    escala = max(math.dist(a, b), math.dist(b, c), math.dist(a, c)) ** 2
+    if abs(d) <= 1e-12 * max(escala, TOLERANCIA):
+        return None
+    a2, b2, c2 = ax * ax + ay * ay, bx * bx + by * by, cx * cx + cy * cy
+    ox = (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / d
+    oy = (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / d
+    r = math.hypot(ax - ox, ay - oy)
+    t0 = math.atan2(ay - oy, ax - ox) % (2 * math.pi)
+    t2 = math.atan2(cy - oy, cx - ox)
+    anti = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) > 0
+    varr = (t2 - t0) % (2 * math.pi)
+    if not anti:
+        varr -= 2 * math.pi
+    return Primitiva("Arco", [(ox, oy)], raio=r, inicio=t0, varredura=varr)
+
+
+class _Arco(Ferramenta):
+    nome = "Arco"
+    pedidos = ("Início do arco", "Ponto do arco", "Fim do arco")
+
+    def previa(self, cursor):
+        if len(self.pontos) == 2:
+            arco = arco_por_tres_pontos(*self.pontos, cursor)
+            return [arco] if arco is not None else [Primitiva("Linha", [self.pontos[0], _ponto(cursor)])]
+        return super().previa(cursor)
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) < 3:
+            return None
+        arco = arco_por_tres_pontos(*self.pontos)
+        if arco is None:
+            self.pontos.pop()
+            raise cd.ComandoRecusado("os três pontos do arco estão alinhados")
+        return self._criar(doc, self._novo(arco))
+
+
+class _Texto(Ferramenta):
+    nome = "Texto"
+    pedidos = ("Ponto do texto",)
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, texto: str = "") -> None:
+        super().__init__(nivel)
+        if not texto.strip():
+            raise cd.ComandoRecusado("Escreva o texto antes de escolher o ponto")
+        self.texto = texto
+
+    def previa(self, cursor):
+        return []
+
+    def _depois_do_clique(self, doc, selecionados):
+        from estructo.modelo.elementos import DesenhoPlanta
+        return self._criar(doc, self._novo(anotacao=DesenhoPlanta(tipo="Texto", pontos=[self.pontos[0]],
+                                                                  texto=self.texto)))
+
+
+class _Edicao(Ferramenta):
+    de_edicao = True
+    n_pontos = 2
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) < self.n_pontos:
+            return None
+        try:
+            dif = self._planejar(doc, selecionados, *self.pontos)
+        except cd.ComandoRecusado:
+            self.pontos.pop()
+            raise
+        self.terminou = True
+        return dif
+
+
+class _Mover(_Edicao):
+    nome = "Mover"
+    pedidos = ("Ponto base", "Ponto de destino")
+
+    def _planejar(self, doc, ids, base, destino):
+        return cd.mover(doc, ids, destino[0] - base[0], destino[1] - base[1])
+
+
+class _Copiar(_Mover):
+    nome = "Copiar"
+
+    def _planejar(self, doc, ids, base, destino):
+        return cd.copiar(doc, ids, destino[0] - base[0], destino[1] - base[1])
+
+
+class _Rodar(_Edicao):
+    nome = "Rodar"
+    pedidos = ("Centro da rotação", "Direção nova")
+
+    def _planejar(self, doc, ids, centro, alvo):
+        if math.dist(centro, alvo) <= TOLERANCIA:
+            raise cd.ComandoRecusado("a direção precisa de um ponto fora do centro")
+        return cd.rodar(doc, ids, centro, math.atan2(alvo[1] - centro[1], alvo[0] - centro[0]))
+
+
+class _Espelhar(_Edicao):
+    nome = "Espelhar"
+    pedidos = ("Primeiro ponto do eixo", "Segundo ponto do eixo")
+
+    def _planejar(self, doc, ids, a, b):
+        return cd.espelhar(doc, ids, a, b)
+
+
+class _Escalar(_Edicao):
+    nome = "Escalar"
+    pedidos = ("Centro", "Ponto de referência", "Ponto novo")
+    n_pontos = 3
+
+    def previa(self, cursor):
+        if not self.pontos:
+            return []
+        return [Primitiva("Linha", [self.pontos[0], _ponto(cursor)])]
+
+    def _planejar(self, doc, ids, centro, ref, novo):
+        r = math.dist(centro, ref)
+        if r <= TOLERANCIA:
+            raise cd.ComandoRecusado("o ponto de referência precisa ficar fora do centro")
+        return cd.escalar(doc, ids, centro, math.dist(centro, novo) / r)
+
+
+FERRAMENTAS = {c.nome: c for c in (_Linha, _Polilinha, _Retangulo, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
+                                     _Espelhar, _Escalar)}
+
+
+def nova(nome: str, **opcoes) -> Ferramenta:
+    """A ferramenta pelo nome estável (o mesmo dos comandos da planta). Opções: `nivel`; Texto: `texto`."""
+    return FERRAMENTAS[nome](**opcoes)

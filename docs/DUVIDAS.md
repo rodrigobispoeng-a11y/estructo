@@ -11,6 +11,48 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-139 — Pino de dobra e convenção de comprimento do ferro (hipótese adotada, 12/11/2026, P.3a)
+
+- Data: 12/11/2026. Item: P.3a. Código: `estructo/desenho/barra.py`.
+- Pergunta: (1) os múltiplos de ø do pino mínimo (ganchos 9.4.2.3, estribos 9.4.6.1 da NBR 6118:2023) vieram da
+  tabela do SapataCalc; conferem com o texto da norma em vigor? (2) Qual comprimento vai para a tabela de ferros: a
+  soma das medidas externas (como o TQS escreve nas cotas do ferro), o eixo com as curvas, ou a poligonal simples?
+- Adotado: Tabelas 9.1 e 9.2, com o SapataCalc como conferência cruzada (CA-50: ganchos 5ø/8ø, estribos 3ø/5ø/8ø; CA-60: 6ø e 3ø, sem valor para ø maior,
+  o que vira aviso). Toda dobra de barra longitudinal usa o pino de gancho da Tabela 9.1; conferir se barras
+  dobradas e cavaletes têm exigência própria. Padrão do comprimento: soma das medidas externas (ø·tan(θ/2) por dobra sobre o eixo), com
+  "eixo" e "simples" disponíveis por parâmetro. Conferir os múltiplos no texto da norma da pasta privada e a convenção
+  numa tabela de ferros de DXF do TQS antes da P.3g (tabela ligada).
+- Estado: aberta (hipótese adotada).
+
+## D-138 — Como separar uma folha em detalhes e nomeá-los (hipótese adotada, 12/11/2026, P.2d)
+
+- Data: 12/11/2026. Item: P.2d. Código: `estructo/desenho/separar_folha.py`.
+- Pergunta: numa folha DXF com vários detalhes lado a lado, o que define onde um detalhe termina e qual é o nome de
+  cada um?
+- Adotado: dois objetos ficam juntos quando as caixas deles, aumentadas de metade da folga para cada lado, se tocam
+  (folga padrão 0,5 m do objeto, que a janela deixa trocar e mostra a prévia de novo). Nome: o texto de maior altura
+  do grupo (o título, no costume do escritório); sem texto, "<folha> – k". A ordem é a de leitura (de cima para baixo,
+  da esquerda para a direita). O usuário confere, renomeia e desmarca antes de cadastrar. Revisar com as folhas reais
+  do escritório (molduras e carimbos juntam tudo num grupo: apagar a moldura antes, ou um filtro por camada depois).
+- Estado: aberta (hipótese adotada).
+
+## D-137 — Níveis do detalhe típico na biblioteca (decisão técnica, 12/11/2026, P.2b)
+
+- Data: 12/11/2026. Item: P.2b. Código: `estructo/desenho/detalhes_tipicos.py` (`DetalheTipico.niveis`,
+  `nivel_objetos`, `_erros_dos_niveis`) e `estructo/desenho/documento.py` (`de_detalhe`, `para_detalhe`).
+- Pergunta: o arquivo da biblioteca (J.20) não tinha níveis, mas a pena impressa sai do nível do objeto (P.1e2). Como
+  guardar os níveis de um detalhe editado sem quebrar as bibliotecas já gravadas?
+- Adotado: dois campos opcionais no detalhe, a lista de níveis [número, nome] e o nível de cada objeto (primitivas,
+  depois anotações). Vazios = tudo no nível 1 "Geral", que é como os detalhes antigos abrem. Visível e travado não vão
+  para a biblioteca (são estado do editor). Na inserção na planta o nível ainda não muda a pena: o detalhe inserido
+  continua com a camada da planta. Revisar quando a inserção usar as penas do detalhe.
+- Níveis e nome no editor (P.2b2): criar, renomear, esconder, travar e apagar níveis e renomear o desenho são
+  comandos do documento com desfazer (`criar_nivel`, `renomear_nivel`, `definir_nivel`, `apagar_nivel`,
+  `renomear_documento`). Hipótese conservadora: só se apaga nível vazio, e nunca o último.
+- Limite conhecido: a biblioteca guarda as primitivas antes das anotações, então a ordem de desenho entre uma linha e
+  um texto não se mantém depois de salvar (vem da P.1a).
+- Estado: aberta (hipótese adotada).
+
 ## D-136 — Números de nível do documento de desenho (decisão técnica, 12/11/2026, P.1e2)
 
 - Data: 12/11/2026. Item: P.1e2. Código: `estructo/desenho/documento.py` (`NIVEL_PADRAO`, `NIVEL_MIN`, `NIVEL_MAX`).

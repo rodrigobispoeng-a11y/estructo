@@ -268,3 +268,66 @@ def test_ordem_de_desenho_segue_o_documento_depois_de_apagar_desfazer_e_copiar(v
     vista.desfazer()
     assert _ordem_na_tela(vista) == esperado()
     assert [vista._ordem[k] for k in ("P", "C", "A")] == [0.0, 1.0, 2.0]
+
+
+def test_ferramenta_linha_pelos_cliques_enter_e_volta_ao_selecionar(vista, qtbot):
+    """P.2a: Linha por cliques com snap (a ponta (2, 0) da polilinha P), prévia elástica, U e Enter num passo só de
+    desfazer; no fim, o Selecionar."""
+    pedidos = []
+    vista.pedidoMudou.connect(pedidos.append)
+    assert vista.iniciar_ferramenta("Linha", nivel=9)
+    vista.clique_esquerdo(_pixel(vista, 2.03, 0.02))                  # snap: Extremidade (2, 0)
+    vista.clique_esquerdo(_pixel(vista, 2.0, -1.0))
+    vista.clique_esquerdo(_pixel(vista, 3.0, -1.5))
+    qtbot.keyClick(vista, Qt.Key.Key_U)                                # tira o (3, −1,5)
+    vista.mover_cursor(_pixel(vista, 3.0, -1.0))
+    assert len(vista._itens_previa) == 2                               # trecho feito + elástico até o cursor
+    n = len(vista.doc.objetos)
+    qtbot.keyClick(vista, Qt.Key.Key_Return)
+    novos = vista.doc.objetos[n:]
+    assert [o.primitiva.pontos for o in novos] == [[pytest.approx((2.0, 0.0)), pytest.approx((2.0, -1.0))]]
+    assert vista.ferramenta is None and not vista._itens_previa and pedidos[-1] == "" and "Próximo ponto" in pedidos
+    vista.desfazer()
+    assert len(vista.doc.objetos) == n
+
+
+def test_ferramenta_de_edicao_pede_selecao_e_botao_direito_e_esc(vista, qtbot):
+    avisos = []
+    vista.comandoRecusado.connect(avisos.append)
+    assert not vista.iniciar_ferramenta("Mover") and "Selecione" in avisos[-1]
+    vista.selecionar(["C"])
+    assert vista.iniciar_ferramenta("Mover")
+    vista.clicar_ponto((4.0, 0.5))
+    vista.clicar_ponto((5.0, 1.5))
+    assert vista.doc.objetos[1].primitiva.pontos == [(5.0, 1.5)] and vista.ferramenta is None
+    vista.iniciar_ferramenta("Polilinha")
+    for p in [(0.0, 5.0), (1.0, 5.0), (1.0, 6.0)]:
+        vista.clicar_ponto(p)
+    n = len(vista.doc.objetos)
+    qtbot.mouseClick(vista.canvas.viewport(), Qt.MouseButton.RightButton, pos=_pixel(vista, 1.0, 6.0).toPoint())
+    assert len(vista.doc.objetos) == n + 1 and vista.ferramenta is None
+    assert vista.doc.objetos[-1].nivel == 9          # o nível 1 está escondido: vai para o primeiro livre
+    vista.iniciar_ferramenta("Círculo")
+    vista.clicar_ponto((0.0, 0.0))
+    qtbot.keyClick(vista, Qt.Key.Key_Escape)                           # Esc cancela sem criar
+    assert vista.ferramenta is None and len(vista.doc.objetos) == n + 1
+    vista.iniciar_ferramenta("Linha")
+    vista.alternar_plotagem()                                          # nas fôrmas não se desenha
+    assert vista.ferramenta is None
+    assert not vista.iniciar_ferramenta("Linha")
+
+
+def test_teclas_com_comando_em_curso(vista, qtbot):
+    """Revisão da P.2a: Ctrl+C não fecha a polilinha e Delete não apaga a seleção com um comando em curso."""
+    vista.selecionar(["C"])
+    vista.iniciar_ferramenta("Mover")
+    vista.setFocus()
+    qtbot.keyClick(vista, Qt.Key.Key_Delete)
+    assert any(o.id == "C" for o in vista.doc.objetos) and vista.ferramenta is not None
+    vista.iniciar_ferramenta("Polilinha")
+    for p in [(0.0, 5.0), (1.0, 5.0), (1.0, 6.0)]:
+        vista.clicar_ponto(p)
+    qtbot.keyClick(vista, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+    assert vista.ferramenta is not None
+    qtbot.keyClick(vista, Qt.Key.Key_C)
+    assert vista.ferramenta is None and vista.doc.objetos[-1].primitiva.fechada

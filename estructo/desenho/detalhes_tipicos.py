@@ -63,6 +63,10 @@ class DetalheTipico:
     primitivas: list = field(default_factory=list)    # Primitiva
     anotacoes: list = field(default_factory=list)     # elementos.DesenhoPlanta (pontos locais, m)
     id: str = field(default_factory=_novo_id)
+    # P.2b (D-137): níveis do editor, [número, nome], e o nível de cada objeto (primitivas, depois anotações); vazios =
+    # tudo no nível 1 "Geral" (os detalhes gravados antes da P.2b)
+    niveis: list = field(default_factory=list)
+    nivel_objetos: list = field(default_factory=list)
 
 
 @dataclass
@@ -116,11 +120,41 @@ def validar_detalhe(d: DetalheTipico) -> list[str]:
         erros.append(f"{d.nome}: detalhe vazio")
     for p in d.primitivas:
         erros.extend(f"{d.nome}: {m}" for m in validar_primitiva(p))
+    erros.extend(f"{d.nome}: {m}" for m in _erros_dos_niveis(d))
     for a in d.anotacoes:
         if not isinstance(a, DesenhoPlanta) or a.tipo == "Detalhe":
             erros.append(f"{d.nome}: anotação inválida (detalhe dentro de detalhe não entra)")
             continue
         erros.extend(f"{d.nome}: {pr.mensagem}" for pr in validar_desenho(a, "anotacao"))
+    return erros
+
+
+def _inteiro(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _erros_dos_niveis(d: DetalheTipico) -> list[str]:
+    erros = []
+    if not isinstance(d.niveis, list) or not isinstance(d.nivel_objetos, list):
+        return ["níveis devem ser listas"]
+    numeros = []
+    for n in d.niveis:
+        if not (isinstance(n, (list, tuple)) and len(n) == 2 and _inteiro(n[0]) and 1 <= n[0] <= 255
+                and isinstance(n[1], str)):
+            erros.append(f"nível inválido {n!r} (número de 1 a 255 e nome)")
+            continue
+        numeros.append(n[0])
+    if len(set(numeros)) != len(numeros):
+        erros.append("número de nível repetido")
+    validos = set(numeros) if d.niveis else {1}
+    if d.niveis and not d.nivel_objetos and 1 not in validos:
+        erros.append("sem o nível de cada objeto, tudo vai para o nível 1, que precisa existir")
+    if d.nivel_objetos:
+        if len(d.nivel_objetos) != len(d.primitivas) + len(d.anotacoes):
+            erros.append("os níveis dos objetos precisam de um nível por objeto")
+        for v in d.nivel_objetos:
+            if not _inteiro(v) or v not in validos:
+                erros.append(f"nível {v} de objeto não existe")
     return erros
 
 
@@ -162,6 +196,8 @@ def de_dict(dados: dict[str, Any], caminho: str = "detalhe") -> DetalheTipico:
         anots.append(an)
     d = _construir(DetalheTipico, dados, caminho)
     d.primitivas, d.anotacoes = prims, anots
+    if isinstance(d.niveis, list):
+        d.niveis = [list(n) if isinstance(n, (list, tuple)) else n for n in d.niveis]
     erros = validar_detalhe(d)
     if erros:
         raise ArquivoInvalido(f"{caminho}: " + "; ".join(erros))
@@ -259,6 +295,24 @@ def adicionar(biblioteca: BibliotecaDetalhes, detalhe: DetalheTipico) -> Detalhe
     if detalhe.categoria not in biblioteca.categorias:
         biblioteca.categorias.append(detalhe.categoria)
     biblioteca.detalhes.append(detalhe)
+    return detalhe
+
+
+def substituir(biblioteca: BibliotecaDetalhes, detalhe: DetalheTipico) -> DetalheTipico:
+    """P.2b: grava a edição de um detalhe que já está na biblioteca (pelo `id`), no mesmo lugar da lista."""
+    erros = validar_detalhe(detalhe)
+    if erros:
+        raise ValueError("; ".join(erros))
+    k = next((i for i, d in enumerate(biblioteca.detalhes) if d.id == detalhe.id), None)
+    if k is None:
+        raise ValueError(f"{detalhe.nome} não está na biblioteca")
+    outro = next((d for d in biblioteca.detalhes if d.id != detalhe.id and d.nome.lower() == detalhe.nome.lower()
+                  and d.categoria == detalhe.categoria), None)
+    if outro is not None:
+        raise ValueError(f"já existe {outro.nome} em {detalhe.categoria}")
+    if detalhe.categoria not in biblioteca.categorias:
+        biblioteca.categorias.append(detalhe.categoria)
+    biblioteca.detalhes[k] = detalhe
     return detalhe
 
 

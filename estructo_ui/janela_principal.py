@@ -3534,9 +3534,44 @@ class JanelaPrincipal(QMainWindow):
         janela = JanelaDetalhesTipicos(self.caminho_detalhes_tipicos(),
                                        (lambda n, c, k, p=planta: self.detalhe_da_selecao(p, n, c, k))
                                        if planta is not None else None,
-                                       pode_inserir=planta is not None and planta.modo_plotagem, parent=self)
+                                       pode_inserir=planta is not None and planta.modo_plotagem, parent=self,
+                                       redefinir=self.redefinir_detalhes_inseridos)
         janela.exec()
         return janela.escolhido
+
+    def perguntar_redefinicao(self, detalhe, inseridos) -> list[str] | None:
+        """Gancho dos testes (P.2c): os IDs que o usuário marcou, ou None se deixou como estão."""
+        from estructo_ui.janelas.redefinir_detalhes import JanelaRedefinirDetalhes
+        janela = JanelaRedefinirDetalhes(detalhe, inseridos, self)
+        return janela.escolhidos() if janela.exec() else None
+
+    def redefinir_detalhes_inseridos(self, detalhe) -> str | None:
+        """P.2c: depois de salvar um detalhe no editor, oferece levar o conteúdo novo aos já inseridos no projeto
+        (opcional, com a lista do que muda). Cada edifício é um comando de domínio com desfazer."""
+        from estructo.modelo import comandos as cm
+        if self.projeto is None:
+            return None
+        por_edificio = [(e, cm.detalhes_inseridos(e, detalhe.id)) for e in self.projeto.edificios]
+        por_edificio = [(e, ins) for e, ins in por_edificio if ins]
+        if not any(cm.diferenca_do_inserido(d, detalhe) for _e, ins in por_edificio for _p, d in ins):
+            return None
+        nomes = {p.id: f"{e.nome} › {p.nome}" for e, _ins in por_edificio for p in e.pavimentos}
+        lista = [(nomes.get(pav, pav), d) for _e, ins in por_edificio for pav, d in ins]
+        ids = self.perguntar_redefinicao(detalhe, lista)
+        if not ids:
+            return "Os inseridos ficaram como estavam"
+        feitos = 0
+        for e, ins in por_edificio:
+            meus = [d.id for _p, d in ins if d.id in ids]
+            if not meus:
+                continue
+            try:
+                dif = cm.redefinir_detalhes(e, detalhe, meus)
+            except cm.ComandoRecusado:
+                continue
+            if self._executar_dominio(dif):
+                feitos += len(dif.alterados)
+        return f"{feitos} inserido(s) redefinido(s)"
 
     def abrir_detalhes_tipicos(self) -> bool:
         """Desenho › Detalhes típicos: só com a planta no modo fôrmas, como a hachura (o detalhe é da plotagem). A

@@ -6,6 +6,90 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — P.3a Geometria da barra (ferro inteligente)
+- P.3 quebrado em P.3a–P.3g no ROADMAP.
+- `estructo/desenho/barra.py` (novo, sem Qt): `Barra` (eixo em poligonal aberta ou fechada, bitola nominal, aço,
+  uso, pino opcional), `pino_minimo` (NBR 6118:2023 9.4.2.3 e 9.4.6.1, múltiplos do SapataCalc), `raio_eixo`
+  (D/2 + ø/2), `comprimento` nas convenções eixo, externas e simples, `massa` (NBR 7480) e `verificar` (pino abaixo
+  do mínimo ou fora da tabela, trecho reto curto para as tangentes das dobras). D-139 aberta (conferir múltiplos e
+  convenção da tabela de ferros).
+- Testes: `test_barra.py` com oráculos à mão (barra em L ø10, estribo 20×50 ø5 CA-60, dobra de 45° ø12,5, pinos).
+- Revisão: reprovada na 1ª rodada por erro de transcrição meu (gancho do CA-60 em 5ø; o SapataCalc e a Tabela 9.1
+  dão 6ø); corrigidos a tabela e o oráculo transcrito errado (40 → 48 mm para ø8). Ponto não numérico agora dá
+  ValueError. Para a lista: o pino abaixo do mínimo é aviso de `verificar`, a mostrar na conferência da P.3g.
+- Próximo: P.3b (tipos paramétricos).
+
+## 12/11/2026 — P.2d Separar uma folha DXF em vários detalhes
+- `estructo/desenho/separar_folha.py` (novo, sem Qt): `separar(folha, folga)` agrupa os objetos pela proximidade das
+  caixas (varredura em x e união e busca), põe a origem de cada grupo no canto de baixo à esquerda e dá o nome pelo
+  texto mais alto (D-138); níveis vão junto.
+- `estructo_ui/janelas/separar_folha.py` (novo): grupos com prévia, folga ajustável, renomear e desmarcar. Botão
+  "Separar folha DXF…" na janela Detalhes típicos: nome repetido ganha " (2)"; grava uma vez, com volta se falhar.
+  A prévia da biblioteca virou a função `desenhar_previa`, usada pelas duas janelas.
+- Testes: `test_separar_folha.py` (três grupos com oráculo de posição e nome, folga menor e maior, níveis; tela com
+  um DXF em cm, folga, renomear, nome repetido e desmarcar). Captura: `docs/capturas/P2d-separar-folha.png`.
+- Revisão aprovada; corrigido: folga com vírgula decimal. Para a lista: o nome trocado na janela se perde quando a
+  folga muda; a caixa de texto é só o ponto de inserção (D-138); testes dos caminhos de falha da gravação.
+- P.2 concluído (P.2a–P.2d). Próximo: P.3 (ferro inteligente).
+
+## 12/11/2026 — P.2c Redefinir os detalhes já inseridos
+- `estructo/modelo/comandos.py`: `detalhes_inseridos` (os "Detalhe" do projeto vindos de um detalhe da biblioteca,
+  pelo id do conteúdo), `diferenca_do_inserido` e `redefinir_detalhes` (conteúdo e nome novos nos inseridos, todos ou
+  os escolhidos; ponto e ângulo ficam; um Ctrl+Z volta todos; recusa quando não há inserido ou nada muda).
+- `estructo_ui/janelas/redefinir_detalhes.py` (novo): a lista dos inseridos por pavimento com "muda" ou "já igual";
+  os que mudam vêm marcados. Depois de salvar no editor, a janela Detalhes típicos chama
+  `JanelaPrincipal.redefinir_detalhes_inseridos`, que só pergunta quando algum muda e executa pelo desfazer da janela.
+- Testes: dois em `test_detalhes_tipicos.py` (três inseridos em dois pavimentos, um de outro detalhe; escolhidos,
+  recusas, desfazer) e dois em `test_editor_detalhe.py` (janela principal com o Ctrl+Z; marcação da janela).
+- Revisão (1ª rodada reprovada): o nome do inserido (DT1, DT2… da inserção) era trocado pelo do detalhe e entrava na
+  comparação, e depois de salvar e abrir o projeto o conteúdo (pontos em listas) nunca batia. Agora a comparação lê e
+  escreve o conteúdo dos dois lados (`_conteudo_normalizado`) e olha o texto, e o nome do inserido fica. Testes novos:
+  salvar e abrir sem mudança (recusa "nada muda") e inserção pela tela com nomes DTn; a lista mostra o DTn.
+
+## 12/11/2026 — P.2b2 Níveis e nome do desenho por comando
+- `comandos_documento`: a diferença ganha `propriedades` (campo do documento, antes, depois) para "niveis" e "nome";
+  novos `criar_nivel` (sem número, o maior mais 1), `renomear_nivel`, `definir_nivel` (visível, travado),
+  `apagar_nivel` (só vazio e nunca o último) e `renomear_documento`. O histórico volta também os campos quando a ação
+  falha e, com campo do documento mudado, confere todos os objetos.
+- `VistaDocumento.comando_documento`; mudança de nível redesenha tudo. Editor: Visível, Travado, Novo nível,
+  Renomear, Apagar e Levar ao nível; o nome entra pelo histórico ao sair do campo (o desfazer volta o nome).
+- Testes: três em `test_comandos_documento.py` (criar e desfazer, recusas, nome e volta quando falha) e um em
+  `test_editor_detalhe.py` (níveis pela tela, gravação na biblioteca e nome desfeito).
+- Revisão aprovada; menores corrigidos: diferença só de propriedades iguais conta como vazia (não empilha) e
+  `criar_nivel` recusa booleano como número.
+
+## 12/11/2026 — P.2b Editor de detalhe típico
+- `estructo_ui/janelas/editor_detalhe.py` (novo): `JanelaEditorDetalhe` abre o detalhe no `VistaDocumento` com a barra
+  de ferramentas da P.2a, o nível corrente, a barra de comando com a dica, Desfazer, Refazer e Enquadrar; Salvar grava
+  no lugar do original (mesmo id e categoria) e a biblioteca vai para o disco na hora (falhou, volta como estava);
+  Fechar com mudança não salva pergunta antes de descartar. Botão "Editar…" na janela Detalhes típicos.
+- Domínio: `dt.substituir` (grava a edição pelo id, recusa nome repetido na categoria); níveis do detalhe na
+  biblioteca, opcionais (D-137): `de_detalhe` e `para_detalhe` levam os níveis e o nível de cada objeto.
+- Testes: `test_documento_desenho.py` (níveis vão e voltam, validação, `substituir`) e `test_editor_detalhe.py`
+  (desenhar círculo e texto, salvar e reabrir do disco; recusa sem seleção, fechar pergunta, nome vazio recusado;
+  janela da biblioteca mostra o salvo). Captura: `docs/capturas/P2b-editor-detalhe.png`.
+- Revisão aprovada; menores corrigidos: o botão do comando em curso fica marcado (QToolButton com o tema), detalhe
+  com níveis sem o nível 1 e sem o nível de cada objeto é recusado, captura refeita com o tema. Registrados na D-137:
+  o nome muda fora do histórico e a ordem primitivas/anotações não se mantém na biblioteca.
+- Pendente: P.2b2 (criar e renomear níveis no editor com desfazer).
+
+## 12/11/2026 — P.2a Ferramentas de desenho e edição do documento
+- `estructo/desenho/ferramentas_documento.py` (novo, sem Qt): cada ferramenta recebe os cliques (já com snap) e devolve
+  a diferença de `comandos_documento` a executar. Linha e Polilinha criam tudo no Enter (um passo de desfazer); C
+  fecha a polilinha; Retângulo por dois cantos; Círculo por centro e ponto; Arco por três pontos (circuncentro, sentido
+  pelo produto vetorial); Texto num clique; Mover, Copiar, Rodar (centro e direção nova), Espelhar (eixo por dois
+  pontos, cópia) e Escalar (centro, referência e ponto novo) sobre a seleção.
+- `VistaDocumento`: `iniciar_ferramenta`, prévia tracejada, clique com snap (o último ponto vira base do Ortogonal e
+  da Perpendicular), Enter e botão direito concluem, U tira o ponto, Esc cancela, Ctrl+P sai do comando; sinal
+  `pedidoMudou` com a dica da barra de comando; `nivel_corrente` (o nível corrente, ou o primeiro livre).
+- Testes: `test_ferramentas_documento.py` (oráculos à mão: raio 5 pelo 3-4-5, arcos de π e −π, quarto de arco fora da
+  origem, retângulo, transformações) e dois testes da vista (Linha com snap, U, Enter e desfazer; edição pede seleção,
+  botão direito, Esc e fôrmas).
+- Revisão aprovada; menores corrigidos: Ctrl+C e Ctrl+U não agem no comando, Delete não apaga com comando em curso,
+  Linha e Polilinha recusam ponto repetido (duplo clique) e a polilinha fechada pede três pontos. Fica para o manual:
+  o Rodar usa a direção absoluta (de +x), sem a opção de referência do AutoCAD.
+- P.2 dividido em P.2a–P.2d no ROADMAP. Próximo: P.2b (janela do editor de detalhe).
+
 ## 12/11/2026 — N.4c1, varredura por cliques na planta e no 3D
 
 - `estructo/modelo/volumetria.py`: `campos_dos_pontos` da varredura (caminho e seção padrão), `ATE_O_ENTER`.

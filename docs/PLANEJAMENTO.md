@@ -582,7 +582,7 @@ Anotações são preservadas por âncoras semânticas; se a barra ou face desapa
 Pilar (referência Eberick): lance simples, continuidade entre lances, mudança de seção com barra dobrada ou espera, emendas, distribuição variável de estribos, seção não retangular. Viga: contínua de três vãos com negativos, porta-estribos, estribos com trechos de espaçamento variável, ancoragem em apoio extremo, viga de transição. Laje: positivas e negativas com cortes, borda livre, furo ([v0.13] ampliado na 11.6: balanço, canto, lajes de vãos e espessuras diferentes, nervurada, treliçada, lisa com punção). Conferir correspondência de barras entre vistas, comprimentos, marcas, massa e ausência de sobreposição de textos em escalas diferentes.
 
 ### 11.5 Editor gráfico e de armaduras [v0.12]
-Pedido de 12/11/2026, decidido no ADR-0007 (decisões respondidas pelo Eng. Rodrigo às 00h30):
+Pedido de 12/11/2026, decidido no ADR-0007 (decisões respondidas pelo Eng. Rodrigo às 00h30; ADR aprovado à 01h00):
 
 - Editor único: núcleo 2D comum (o da planta, separado em pacote próprio) e uma aplicação por tipo de documento
   (planta de fôrmas, detalhe típico, armaduras por elemento, prancha), como o EAG do TQS.

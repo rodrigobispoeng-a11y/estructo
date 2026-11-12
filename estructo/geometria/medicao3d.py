@@ -1,9 +1,14 @@
 """Medição na vista 3D (pedidos do Eng. Rodrigo de 10/11/2026, 01h42–01h44). Só numpy: sem Qt e sem VTK.
 
 Modos:
-- Distância: do primeiro ponto (vértice ou ponto de uma face) até o segundo. Se o segundo clique cai numa face e não
-  num vértice, vale o pé da perpendicular baixada do primeiro ponto sobre o plano dessa face (a distância
-  perpendicular sai "fácil", sem caçar o ponto); num vértice, a distância inclinada de ponto a ponto.
+- Distância (captura do J.21, pedido de 11/11/2026 22h28, sempre priorizando a medida ortogonal; ver
+  `segundo_ponto_distancia`):
+  - primeiro ponto num vértice: o segundo num vértice dá a distância livre de vértice a vértice; numa face, o pé da
+    perpendicular baixada do vértice sobre o plano dela;
+  - primeiro ponto numa face: o segundo numa face dá a distância ao longo do eixo global (X, Y ou Z) mais próximo da
+    normal dela, até o plano dela (a medida ortogonal entre as duas faces); face muito inclinada (mais de
+    `ANGULO_EIXO_GRAUS` de todos os eixos): o pé da perpendicular;
+  - com Shift (ou sem face e sem vértice), o ponto clicado, livre.
 - Ponto único: as coordenadas do ponto (com magnetismo no vértice mais perto).
 - Ângulo: vértice e um ponto em cada lado; o ângulo entre as duas retas.
 - Inclinação: entre dois pontos, Δz sobre a distância horizontal, em % (negativa quando desce do primeiro para o
@@ -54,11 +59,56 @@ def inclinacao(p, q) -> tuple[float, float] | None:
     return 100.0 * dz / horizontal, math.degrees(math.atan2(dz, horizontal))
 
 
+ANGULO_EIXO_GRAUS = 30.0     # hipótese (D-84): face até 30° de um eixo global ainda mede ao longo desse eixo
+EIXOS = {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0), "Z": (0.0, 0.0, 1.0)}
+
+
+def eixo_da_normal(normal) -> str | None:
+    """Eixo global mais próximo da normal (X, Y ou Z), se a até ANGULO_EIXO_GRAUS dele; None se a face é inclinada."""
+    n = _v(normal)
+    norma = float(np.linalg.norm(n))
+    if norma < 1e-12:
+        return None
+    nome = max(EIXOS, key=lambda e: abs(float(n @ _v(EIXOS[e]))))
+    cosseno = abs(float(n @ _v(EIXOS[nome]))) / norma
+    return nome if cosseno >= math.cos(math.radians(ANGULO_EIXO_GRAUS)) - 1e-12 else None
+
+
+def ao_longo_do_eixo(p, eixo: str, ponto_plano, normal) -> Ponto3 | None:
+    """Ponto em que a reta por p na direção do eixo global encontra o plano (a, n): q = p + t·e, com
+    t = ((a − p)·n)/(e·n) (interseção reta–plano, geometria analítica elementar). None se a reta é paralela ao plano."""
+    p, a, n, e = _v(p), _v(ponto_plano), _v(normal), _v(EIXOS[eixo])
+    den = float(e @ n)
+    if abs(den) < 1e-12:
+        return None
+    q = p + (float((a - p) @ n) / den) * e
+    return tuple(float(c) for c in q)
+
+
+def segundo_ponto_distancia(primeiro, tipo1: str, segundo, tipo2: str, normal2=None,
+                            livre: bool = False) -> tuple[Ponto3, str]:
+    """J.21: o segundo ponto da distância e como ele foi capturado ("livre", "vertice", "perpendicular" ou
+    "ortogonal X/Y/Z"). tipo = "vertice", "face" ou "livre" (ponto sem face nem vértice)."""
+    segundo = tuple(float(c) for c in segundo)
+    if livre or tipo2 == "livre" or normal2 is None or float(np.linalg.norm(_v(normal2))) < 1e-12:
+        return segundo, "livre"
+    if tipo2 == "vertice":
+        return segundo, "vertice"
+    if tipo1 == "face":
+        eixo = eixo_da_normal(normal2)
+        if eixo is not None:
+            q = ao_longo_do_eixo(primeiro, eixo, segundo, normal2)
+            if q is not None:
+                return q, f"ortogonal {eixo}"
+    return pe_no_plano(primeiro, segundo, normal2), "perpendicular"
+
+
 @dataclass
 class Medicao:
     modo: str
     pontos: tuple[Ponto3, ...]
     perpendicular: bool = False      # distância: o segundo ponto é o pé da perpendicular numa face
+    como: str = ""                   # J.21: "ortogonal X/Y/Z" quando a distância seguiu um eixo global
 
     def valor(self) -> dict:
         """Grandezas da medição (comprimentos em m; o texto converte para cm)."""
@@ -82,7 +132,10 @@ class Medicao:
         def cm(m: float) -> str:
             return f"{m * 100:.1f}".replace(".", ",")
         if self.modo == "Distância":
-            return f"{cm(v['distancia'])} cm" + (" ⟂" if self.perpendicular else "")
+            if self.como.startswith("ortogonal"):
+                return f"{cm(v['distancia'])} cm (eixo {self.como[-1]})"
+            # J.21: sem o "⟂", que a fonte do VTK não tem (saía em branco na vista)
+            return f"{cm(v['distancia'])} cm" + (" (perp.)" if self.perpendicular else "")
         if self.modo == "Ponto único":
             return f"X {cm(v['x'])} cm | Y {cm(v['y'])} cm | Z {cm(v['z'])} cm"
         if self.modo == "Ângulo":

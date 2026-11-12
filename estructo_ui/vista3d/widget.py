@@ -254,8 +254,9 @@ class Vista3D(QWidget):
         self.medir = QToolButton()
         self.medir.setText("Medir")
         self.medir.setObjectName("vista3d_medir")
-        self.medir.setToolTip("Medir no 3D: distância (perpendicular à face ou até um vértice), coordenadas de um "
-                              "ponto, ângulo e inclinação; os pontos têm magnetismo nos vértices")
+        self.medir.setToolTip("Medir no 3D: distância, coordenadas de um ponto, ângulo e inclinação. Captura nos "
+                              "vértices; na distância, de vértice a vértice, de vértice perpendicular à face, ou de "
+                              "face a face ao longo do eixo X, Y ou Z; Shift mede até o ponto clicado, livre")
         self.medir.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu_medir = QMenu(self.medir)
         self.modos_medicao: dict[str, object] = {}
@@ -279,6 +280,8 @@ class Vista3D(QWidget):
         self.medicoes: list = []
         self._pontos_medicao: list = []
         self._atores_medicao: list = []
+        self._tipo_primeiro_ponto = "livre"         # J.21: "vertice", "face" ou "livre"
+        self._previa_medicao = None                 # J.21: (ponto, como) sob o mouse
         self.marcadores: list = []                 # J.6: (consistencia_planta.Marcador, ponto 3D)
         self._atores_marcadores: list = []
         self.separador_em_janela = self.barra.addSeparator()
@@ -508,6 +511,8 @@ class Vista3D(QWidget):
             # VIS-08: a rotação é a órbita com Z vertical, não o trackball livre (que inclina o prédio)
             if estilo.GetState() != 1:              # VTKIS_ROTATE
                 estilo.OnMouseMove()
+                if self.modo_medicao is not None and estilo.GetState() == 0:     # J.21: prévia da captura
+                    self.previa_de_medicao(*interator.GetEventPosition())
                 return
             x, y = interator.GetEventPosition()
             x0, y0 = interator.GetLastEventPosition()
@@ -769,41 +774,66 @@ class Vista3D(QWidget):
             acao.blockSignals(False)
         self.modo_medicao = modo
         self._pontos_medicao = []
+        self._previa_medicao = None
         self.medir.setText(f"Medir: {modo.lower()}" if modo else "Medir")
         self.medir.setDown(modo is not None)
         self.atalho_esc_medicao.setEnabled(modo is not None)
         self._desenhar_medicoes()
         self.desenhar()
 
-    def _clique_de_medicao(self, x: int, y: int) -> None:
+    def _captura_no_pixel(self, x: int, y: int):
+        """J.21: o que a medição captura sob o pixel: (ponto, normal, tipo) com tipo "vertice" (o vértice do
+        triângulo a até RAIO_VERTICE_PX na tela) ou "face" (o ponto da face); None no vazio."""
         achado = self.renderer.ponto_na_superficie(x, y)
         if achado is None:
-            return
+            return None
         ponto, normal, vertices = achado
-        # magnetismo: o vértice do triângulo mais perto do clique, se a até RAIO_VERTICE_PX na tela
         perto = min(vertices, key=lambda v: math.dist(self.renderer.ponto_na_tela(v), (x, y)), default=None)
         if perto is not None and math.dist(self.renderer.ponto_na_tela(perto), (x, y)) <= RAIO_VERTICE_PX:
-            self.registrar_ponto_medicao(perto, normal, vertice=True)
-        else:
-            self.registrar_ponto_medicao(ponto, normal, vertice=False)
+            return tuple(perto), normal, "vertice"
+        return tuple(ponto), normal, "face"
 
-    def registrar_ponto_medicao(self, ponto, normal=None, vertice: bool = False):
-        """Um ponto da medição em curso. Na distância, o segundo ponto numa face (não num vértice) vira o pé da
-        perpendicular baixada do primeiro sobre o plano dessa face. Devolve a medição pronta, ou None."""
+    @staticmethod
+    def _shift_apertado() -> bool:
+        from PySide6.QtWidgets import QApplication
+        return bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)
+
+    def _clique_de_medicao(self, x: int, y: int) -> None:
+        captura = self._captura_no_pixel(x, y)
+        if captura is None:
+            return
+        ponto, normal, tipo = captura
+        self.registrar_ponto_medicao(ponto, normal, vertice=tipo == "vertice", livre=self._shift_apertado())
+
+    def _segundo_ponto(self, ponto, normal, vertice: bool, livre: bool):
+        """J.21: o 2º ponto da distância pela captura do domínio (vértice, perpendicular, ortogonal ou livre)."""
+        from estructo.geometria import medicao3d as md
+        tipo1 = self._tipo_primeiro_ponto
+        tipo2 = "vertice" if vertice else ("face" if normal is not None else "livre")
+        return md.segundo_ponto_distancia(self._pontos_medicao[0], tipo1, ponto, tipo2, normal, livre)
+
+    def registrar_ponto_medicao(self, ponto, normal=None, vertice: bool = False, livre: bool = False):
+        """Um ponto da medição em curso. Na distância (J.21), o segundo ponto é capturado pela regra de
+        `medicao3d.segundo_ponto_distancia`: vértice → vértice livre; vértice → face, o pé da perpendicular;
+        face → face, ao longo do eixo global da normal da outra face; Shift, o ponto clicado. Devolve a medição
+        pronta, ou None."""
         from estructo.geometria import medicao3d as md
         if self.modo_medicao is None:
             return None
-        perpendicular = False
         ponto = tuple(float(c) for c in ponto)
-        if (self.modo_medicao == "Distância" and len(self._pontos_medicao) == 1 and not vertice
-                and normal is not None and math.hypot(*normal) > 1e-9):
-            ponto = md.pe_no_plano(self._pontos_medicao[0], ponto, normal)
-            perpendicular = True
+        como = ""
+        if self.modo_medicao == "Distância" and len(self._pontos_medicao) == 1:
+            ponto, como = self._segundo_ponto(ponto, normal, vertice, livre)
+        elif not self._pontos_medicao:
+            self._tipo_primeiro_ponto = ("vertice" if vertice else
+                                         ("face" if normal is not None and not livre else "livre"))
         self._pontos_medicao.append(ponto)
+        self._previa_medicao = None
         pronta = None
         if len(self._pontos_medicao) == md.PONTOS_POR_MODO[self.modo_medicao]:
             try:
-                pronta = md.Medicao(self.modo_medicao, tuple(self._pontos_medicao), perpendicular)
+                pronta = md.Medicao(self.modo_medicao, tuple(self._pontos_medicao),
+                                    como == "perpendicular" or como.startswith("ortogonal"), como)
                 pronta.texto()
                 self.medicoes.append(pronta)
             except ValueError:
@@ -813,16 +843,48 @@ class Vista3D(QWidget):
         self.desenhar()
         return pronta
 
+    def previa_de_medicao(self, x: int, y: int):
+        """J.21: ao passar o mouse medindo, o ponto que o clique capturaria (marca) e, na distância com o 1º ponto
+        dado, a linha até ele com o valor. Devolve (ponto, como) ou None."""
+        if self.modo_medicao is None:
+            return None
+        captura = self._captura_no_pixel(x, y)
+        previa = None
+        if captura is not None:
+            ponto, normal, tipo = captura
+            livre = self._shift_apertado()
+            como = "livre" if livre else tipo
+            if self.modo_medicao == "Distância" and len(self._pontos_medicao) == 1:
+                ponto, como = self._segundo_ponto(ponto, normal, tipo == "vertice", livre)
+            previa = (tuple(float(c) for c in ponto), como)
+        if previa != self._previa_medicao:
+            self._previa_medicao = previa
+            self._desenhar_medicoes()
+            self.desenhar()
+        return previa
+
     def limpar_medicoes(self) -> None:
         self.medicoes = []
         self._pontos_medicao = []
+        self._previa_medicao = None
         self._desenhar_medicoes()
         self.desenhar()
 
     def _desenhar_medicoes(self) -> None:
+        def _rotulo_por_cima(texto, posicao):
+            """J.21: rótulo da medição sempre à frente do modelo (texto 2D ancorado no ponto 3D), para não sumir atrás
+            de laje ou pilar como o texto em 3D sumia."""
+            from vtkmodules.vtkRenderingCore import vtkTextActor
+            rotulo = vtkTextActor()
+            rotulo.SetInput(texto)
+            rotulo.GetPositionCoordinate().SetCoordinateSystemToWorld()
+            rotulo.GetPositionCoordinate().SetValue(*posicao)
+            rotulo.PickableOff()
+            return rotulo
+
         from vtkmodules.vtkCommonCore import vtkPoints
         from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
-        from vtkmodules.vtkRenderingCore import vtkActor, vtkBillboardTextActor3D, vtkPolyDataMapper
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
         for ator in self._atores_medicao:
             self.renderer.ren.RemoveActor(ator)
         self._atores_medicao = []
@@ -854,10 +916,7 @@ class Vista3D(QWidget):
                         for t in np.linspace(0.0, 1.0, 17)]
                 for q0, q1 in zip(arco, arco[1:]):
                     linha(q0, q1)
-            rotulo = vtkBillboardTextActor3D()
-            rotulo.SetInput(m.texto())
-            rotulo.SetPosition(*m.posicao_do_texto())
-            rotulo.PickableOff()
+            rotulo = _rotulo_por_cima(m.texto(), m.posicao_do_texto())
             tp = rotulo.GetTextProperty()
             tp.SetFontSize(12)
             tp.BoldOn()
@@ -866,7 +925,7 @@ class Vista3D(QWidget):
             tp.SetBackgroundOpacity(1.0)
             if m.modo == "Ponto único":
                 tp.SetJustificationToLeft()
-                rotulo.SetDisplayOffset(10, 0)
+                rotulo.SetInput("   " + m.texto())          # afastado da marca do ponto
             else:
                 tp.SetJustificationToCentered()
             tp.SetVerticalJustificationToCentered()
@@ -874,6 +933,24 @@ class Vista3D(QWidget):
             self._atores_medicao.append(rotulo)
         for p in self._pontos_medicao:              # pontos da medição em curso
             marca(p)
+        previa = self._previa_medicao
+        if previa is not None:                      # J.21: o ponto capturado sob o mouse e a linha até ele
+            marca(previa[0])
+            if self.modo_medicao == "Distância" and len(self._pontos_medicao) == 1:
+                linha(self._pontos_medicao[0], previa[0])
+                from estructo.geometria import medicao3d as md
+                m = md.Medicao("Distância", (self._pontos_medicao[0], previa[0]),
+                               previa[1] == "perpendicular" or previa[1].startswith("ortogonal"), previa[1])
+                rotulo = _rotulo_por_cima(m.texto(), m.posicao_do_texto())
+                tp = rotulo.GetTextProperty()
+                tp.SetFontSize(12)
+                tp.SetColor(*COR_MEDICAO)
+                tp.SetBackgroundColor(1.0, 1.0, 1.0)
+                tp.SetBackgroundOpacity(0.85)
+                tp.SetJustificationToCentered()
+                tp.SetVerticalJustificationToCentered()
+                self.renderer.ren.AddActor(rotulo)
+                self._atores_medicao.append(rotulo)
         poly = vtkPolyData()
         poly.SetPoints(pts)
         poly.SetLines(linhas)

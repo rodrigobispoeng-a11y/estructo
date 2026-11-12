@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — N.4c3, editor dos paramétricos e grupo
+
+- `estructo_ui/volumetria_editor.py`: editor da definição (nome, categoria, descrição, parâmetros, partes em texto),
+  com o volume ao vivo e Gravar só se monta. Janela dos paramétricos com Novo, Editar e Apagar (escritório).
+- `estructo/modelo/volumetria.py`: `ids_do_grupo` e o comando `desagrupar_volumetria`; `comandos.copiar` dá grupo
+  novo às cópias. Aba Volumetria: Selecionar grupo e Desagrupar.
+- Testes: `tests/test_volumetria_n4c3.py` (prateleira 0,3 e 0,6 m³ à mão). Captura `docs/capturas/N4c3-editor.png`.
+- Hipóteses em D-110. Do N.4 falta só a biblioteca dentro do projeto (D-105, pergunta ao Eng. Rodrigo); N.5 e N.6
+  esperam o G03.
+
 ## 12/11/2026 — N.4c2, inserir objeto paramétrico
 
 - `estructo_ui/volumetria_parametricos.py`: janela com os exemplos e a biblioteca do escritório, parâmetros com

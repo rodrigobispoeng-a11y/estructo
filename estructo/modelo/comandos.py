@@ -621,7 +621,8 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
         novo = copy.deepcopy(obj)
         novo.id = mapa[obj.id]
         novo.revisao = 0
-        if isinstance(novo, el.Eixo) and novo.grupo:    # as cópias de um grupo formam um grupo novo
+        if isinstance(novo, (el.Eixo, ObjetoVolumetria)) and novo.grupo:   # as cópias de um grupo formam um grupo novo
+            # (N.4c3: também o objeto paramétrico inserido)
             novo.grupo = grupos_novos.setdefault(novo.grupo, el._novo_id())
         if isinstance(novo, el.DesenhoPlanta) and any(novo.ancoras):
             novo.pontos = _pontos_atuais_da_cota(edificio, pav_id, novo)

@@ -462,5 +462,31 @@ def apagar_volumetria(edificio, ids):
     return apagar(edificio, ids)
 
 
+def ids_do_grupo(edificio, ids) -> frozenset[str]:
+    """N.4c3: os ids com os sólidos dos mesmos grupos (objeto paramétrico inserido junto); o resto fica como veio."""
+    ids = frozenset(ids)
+    grupos = {o.grupo for p in edificio.pavimentos for o in p.volumetria if o.id in ids and o.grupo}
+    return ids | {o.id for p in edificio.pavimentos for o in p.volumetria if o.grupo in grupos}
+
+
+def desagrupar_volumetria(edificio, ids):
+    """Comando `desagrupar_volumetria` (N.4c3): os sólidos dos grupos tocados por `ids` deixam de andar juntos (o
+    grupo fica vazio; o nome da definição em `objeto_parametrico` fica como registro)."""
+    import copy
+
+    from estructo.modelo.comandos import ComandoRecusado, Diferenca, Entrada
+    todos = ids_do_grupo(edificio, [ids] if isinstance(ids, str) else ids)
+    alterados = []
+    for pav in edificio.pavimentos:
+        for o in pav.volumetria:
+            if o.id in todos and o.grupo:
+                depois = copy.deepcopy(o)
+                depois.grupo = ""
+                alterados.append(Entrada(o.id, "ObjetoVolumetria", pav.id, antes=copy.deepcopy(o), depois=depois))
+    if not alterados:
+        raise ComandoRecusado("nenhum sólido agrupado na seleção")
+    return Diferenca(f"Desagrupar {len(alterados)} sólidos", edificio.id, alterados=tuple(alterados))
+
+
 COMANDOS = {"criar_volumetria": criar_volumetria, "alterar_volumetria": alterar_volumetria,
-            "apagar_volumetria": apagar_volumetria}
+            "apagar_volumetria": apagar_volumetria, "desagrupar_volumetria": desagrupar_volumetria}

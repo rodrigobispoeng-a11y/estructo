@@ -5221,6 +5221,8 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("vigas.viga_viga", lambda: self.iniciar_anotacao("viga_viga"))         # J.15o
         for anotacao, ident in vol_ui.COMANDOS.items():                                  # N.2: volumetria
             r.definir_acao(ident, lambda a=anotacao: self.iniciar_anotacao(a))
+        for ident, acao in vol_ui.ACOES.items():                                         # N.4c3: grupo
+            r.definir_acao(ident, lambda a=acao: a(self))
         r.definir_acao("editar.colar", self.colar)
         r.definir_acao("ver.vista3d_janela", self.abrir_vista3d_em_janela)            # pedido de 11/11/2026 18h37
         r.definir_acao("modelagem.copiar_planta", self.copiar_planta)                  # pedido de 11/11/2026 19h14

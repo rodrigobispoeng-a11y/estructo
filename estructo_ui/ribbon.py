@@ -500,7 +500,11 @@ ETAPAS: tuple[Etapa, ...] = (
                                                 "corrimão", "rodapé")))),
             GrupoRibbon("Objetos", (_g("volumetria.parametrico", "Paramétrico", "vol_parametrico",     # N.4c2
                                        palavras=("volumetria", "objeto paramétrico", "biblioteca", "mesa",
-                                                 "reservatório", "guarda-corpo", "perfil metálico")),)))),
+                                                 "reservatório", "guarda-corpo", "perfil metálico")),
+                                    _p("volumetria.selecionar_grupo", "Selecionar grupo", "semelhantes",   # N.4c3
+                                       palavras=("grupo", "objeto paramétrico", "selecionar")),
+                                    _p("volumetria.desagrupar", "Desagrupar", "dividir",
+                                       palavras=("grupo", "desagrupar", "explodir")))))),
     )),
     # Etapas 9 e 10 (TIP-02, TIP-03; decisão do Eng. Rodrigo em 07/11/2026: sempre visíveis, ADR-0003 rev. 3).
     # Casca: os comandos avisam "em construção" até os motores do G13 (MuroCalc, FNSvigas/VigaCalc).

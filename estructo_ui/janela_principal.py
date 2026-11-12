@@ -3621,6 +3621,14 @@ class JanelaPrincipal(QMainWindow):
                 feitos += len(dif.alterados)
         return f"{feitos} inserido(s) redefinido(s)"
 
+    def abrir_sapata(self) -> bool:
+        """Armaduras › Sapata (P.6a3b): a aplicação de sapata no editor gráfico, numa janela própria."""
+        from estructo_ui.janelas.sapata import JanelaSapata
+        janela = JanelaSapata(parent=self)
+        janela.show()
+        self._janela_sapata = janela
+        return True
+
     def abrir_detalhes_tipicos(self) -> bool:
         """Desenho › Detalhes típicos: só com a planta no modo fôrmas, como a hachura (o detalhe é da plotagem). A
         biblioteca abre; o detalhe escolhido fica no cursor até o clique do ponto de inserção."""
@@ -5265,6 +5273,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("desenho.estilo_cota", self.editar_estilo_cota)
         r.definir_acao("desenho.estilos_anotacao", self.editar_estilos_anotacao)
         r.definir_acao("desenho.detalhes_tipicos", self.abrir_detalhes_tipicos)        # J.20
+        r.definir_acao("armaduras.sapata", self.abrir_sapata)                          # P.6a3b
         r.definir_acao("ferramentas.blocos", self.gerenciar_detalhes_tipicos)
         r.definir_acao("projeto.esquema_plotagem", self.editar_esquema_plotagem)  # J.14c
         r.definir_acao("projeto.config_dwg", self.editar_config_dwg)              # J.14d

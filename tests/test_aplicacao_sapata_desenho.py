@@ -240,3 +240,42 @@ def test_textos_das_cotas_nunca_de_cabeca_para_baixo(tmp_path):
         rot = [e.dxf.rotation % 360 for d in dxf.modelspace().query("DIMENSION")
                for e in d.get_geometry_block() if e.dxftype() in ("MTEXT", "TEXT")]
         assert rot and all(not (90 + 1e-6 < r < 270 - 1e-6) for r in rot)
+
+
+# --- P.6a3a: dados no documento e comando de refazer, com desfazer ------------------------------------------------
+def test_dados_da_sapata_gravados_no_documento():
+    from estructo.desenho import documento as dd_
+    d = _dados(fck=25.0)
+    doc = sd.novo(d)
+    assert doc.aplicacao["tipo"] == "sapata" and len(doc.aplicacao["objetos"]) == len(doc.objetos)
+    volta = dd_.de_dict(dd_.para_dict(doc))
+    assert sp.de_dict(volta.aplicacao["dados"]) == d
+    with pytest.raises(ValueError, match="desconhecidos"):
+        sp.de_dict({**sp.para_dict(d), "x": 1})
+    with pytest.raises(ValueError, match="ultrapassa"):
+        sp.para_dict(_dados(pilares=[("P1", [(0.9, 0.0), (1.1, 0.0), (1.1, 0.2)])]))
+
+
+def test_refazer_troca_so_o_que_a_aplicacao_gerou_e_desfaz():
+    from estructo.desenho import comandos_documento as cd
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    doc = sd.novo(_dados())
+    h = cd.HistoricoDocumento(doc)
+    # um traço do usuário no nível da forma fica
+    assert h.executar(cd.criar(doc, [dd.ObjetoDesenho(nivel=sd.N_FORMA, primitiva=Primitiva("Linha", [(5, 5), (6, 5)]),
+                                                      id="MEU")]))
+    # 2,00 → 2,40 m de lado: N1 passa a ter reta 230 e C = 330; L = 3,00 continua e a escala fica 1:50
+    assert h.executar(sd.refazer(doc, _dados(B=2.4)))
+    (p1, p2) = rf.posicoes(doc, "S1")
+    assert (p1.comprimento_cm, p2.comprimento_cm) == (330, 388)
+    assert any(o.id == "MEU" for o in doc.objetos) and doc.aplicacao["dados"]["B"] == 2.4
+    assert len(doc.objetos) == len(doc.aplicacao["objetos"]) + 1
+    # menor que 2 m de lado: a escala vai a 1:25
+    assert h.executar(sd.refazer(doc, _dados(B=1.6, L=1.8))) and doc.escala == 25
+    h.desfazer()
+    h.desfazer()
+    (p1, _) = rf.posicoes(doc, "S1")
+    assert p1.comprimento_cm == 290 and doc.escala == 50 and doc.aplicacao["dados"]["B"] == 2.0
+    assert any(o.id == "MEU" for o in doc.objetos)
+    with pytest.raises(cd.ComandoRecusado):
+        sd.refazer(doc, _dados(B=-1.0))

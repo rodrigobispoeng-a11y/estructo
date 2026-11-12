@@ -14,8 +14,8 @@ Leva as parcelas do somatório (K.4a/K.4b, `cargas.somatorios`) às barras do sn
   pórtico, e a carga dele vai às barras vizinhas: resultante exata, momento aproximado);
 - pilar (pórtico): γ × volume de cada lance (o sólido inteiro, como no somatório) nas barras do lance, na proporção da
   altura;
-- lajes no pórtico: chegam pela transferência da grelha (ANA-02, K.3d); até lá o pórtico só leva vigas e pilares, com
-  aviso;
+- lajes no pórtico: chegam pela transferência da grelha (ANA-02, `transferencia`, S.3b); sem ela o pórtico só leva
+  vigas e pilares, com aviso;
 - K.4d, carga linear na laje (parede; hipóteses em D-111): a linha é cortada em pedaços de até `PASSO_LINHA`; o peso de
   cada pedaço vai às barras da própria laje e às barras de viga da planta (parede na borda fica sobre a viga) cujo
   trecho fica a menos de R do meio do pedaço, com peso
@@ -200,7 +200,7 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
                                   diag)
     if any(p.lajes or getattr(p, "escadas", None) for p in edificio.pavimentos):
         diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes e das escadas chegam ao pórtico "
-                                   "pela transferência da grelha (ANA-02, K.3d); ainda não aplicadas no pórtico"))
+                                   "pela transferência da grelha (ANA-02, S.3b); ainda não aplicadas neste pórtico"))
     return _com_cargas(snap, cargas, diag, "ELU_vertical")
 
 

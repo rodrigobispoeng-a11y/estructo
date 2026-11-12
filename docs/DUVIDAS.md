@@ -24,6 +24,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   quantidade fixa vale para qualquer ferro: editar o espaçamento no editor volta à conta teto(L/s) + 1; editar só
   marca, bitola ou aço mantém n. Arrastar a ponta da faixa pelo grip mantém n e o espaçamento escrito (o comprimento
   é desenho; quem refaz a sapata é a aplicação, P.6a3).
+- Refazer a sapata pelo formulário (P.6a3) troca os objetos gerados pela aplicação: uma mudança feita à mão num
+  deles (mover um texto, editar o ferro) se perde; o que foi desenhado à mão no documento fica.
 - Lado conservador: a quantidade da tabela é sempre a do dimensionamento, nunca uma recontagem pelo desenho.
 - Formato dos textos (ponto decimal e ø nos ferros, cabeçalho de 1 linha) pelo padrão do Estructo até a D-149.
 - Estado: aberta (aguarda o aceite junto com a D-149).
@@ -203,6 +205,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - Data: 12/11/2026. Item: U.3 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Raio no plano Mx-My com N constante (uso corrente); os raios a partir da origem e do ponto de 1ª ordem mostrados como informação.
+- U.3: as três definições estão em `estructo/concreto/secao/elu.py` (`aproveitamento_n_constante`, padrão de
+  projeto, e `aproveitamento_radial` com origem ou ponto de 1ª ordem). Momentos em relação à origem das coordenadas
+  da seção (o eixo do pilar); num N em que nem M = 0 resiste (seção assimétrica, numa faixa que pode ser larga,
+  inclusive com tração moderada) o aproveitamento com N constante é infinito, e a tela deve avisar; o radial não
+  tem essa limitação (pertinência medida a partir do centro da curva Mx-My).
+- Hipótese conservadora do U.3: com armadura assimétrica, N(t) no pivô C tem pico antes da compressão uniforme
+  (cerca de 1 % acima no caso conferido); o N máximo adotado é o da compressão uniforme εc2. Perto do N máximo o
+  efeito no aproveitamento radial pode passar de 10 % (conservador; caso da revisão: 0,628 contra 0,566).
 - Estado: Aberta.
 
 ## D-223 — Diagrama tensão-deformação e γf3 na 2ª ordem (aberta, 12/11/2026, U.4, U.7)
@@ -384,6 +394,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
 - Pergunta: o TQS reparte o pilar em quartos. Para pilar de qualquer forma, pilar parede ou com seção parcialmente tracionada, como repartir?
 - Proposta (hipótese conservadora até a resposta): tensão linear da seção (N, Mx, My) integrada em quartos pelos eixos principais; pilar com lado maior que 5 vezes o menor é discretizado em trechos de comprimento ≤ 2,5 vezes a espessura; a parte tracionada vira força de arranque levada a tirante superior e vertical.
+- Implementado no Q.5d (12/11/2026): a seção é cortada pela linha neutra da tensão linear; a parte comprimida e a
+  tracionada são divididas cada uma pelos eixos principais (ou em faixas, se alongadas), e a tracionada vira nós de
+  arranque ancorados até a cota do tirante. A tensão linear supõe a seção não fissurada; com a seção fissurada a
+  tração seria menor e mais concentrada no aço. Fica para a resposta se o arranque deve vir do dimensionamento do
+  pilar (frente de pilares) em vez da tensão linear.
 - Estado: aberta.
 
 ## D-203 — Área da biela junto à estaca (aberta, 12/11/2026, Q.0)
@@ -476,6 +491,20 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   de 180° se cruzam, os de 90° ficam sobre os lados e os de 135° na mesma diagonal (comprimento certo); a
   representação se resolve na P.3d. Fecho num vértice côncavo pode cruzar outro lado: levar ao `verificar` na P.3d.
 - Estado: aberta (hipótese adotada).
+
+## D-184 — Carga de outro elemento na barra de viga da grelha, na transferência ao pórtico (hipótese adotada, 12/11/2026, S.3b)
+
+- A K.4d põe a parede que corre sobre a viga (e o S.3b trata do mesmo jeito a escada e qualquer carga de outro elemento
+  aplicada na barra de viga da grelha) como carga uniforme na barra de viga da grelha. Na transferência, essa carga
+  não passa por barra de laje: vai ao pórtico pela resultante, no meio do trecho deformável da barra da grelha, como
+  carga concentrada na barra da mesma viga.
+- Resultante e momento total ficam exatos (o balanço confere); a distribuição dentro da barra da grelha vira um ponto.
+  Com barras de grelha de no máximo `grelha_barra_maxima` (1 m pela D-18), o erro no momento da viga é pequeno, mas não
+  é nulo: hipótese marcada no aviso S3-TRANSFERIDA do pórtico.
+- Alternativa para depois, se o CT-C mostrar diferença: levar ao pórtico a carga uniforme no intervalo (o contrato só
+  tem uniforme na barra inteira; precisaria de carga parcial).
+- Pergunta ao Eng. Rodrigo (não urgente): como o TQS leva ao pórtico a parede lançada sobre a viga (carga linear na
+  viga do pórtico, ou pela grelha)?
 
 ## D-183 — Rigidez das molas de apoio G7, G11 e P1 e agregado do concreto no solver (aberta, 12/11/2026, S.2b1)
 

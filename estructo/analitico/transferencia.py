@@ -1,0 +1,344 @@
+"""S.3b: transferência das ações das lajes da grelha ao pórtico (ANA-02; MODELO-ANALITICO, seção 7). Sem Qt.
+
+No Modelo IV a laje entra só na grelha do pavimento; o pórtico espacial leva vigas e pilares. A grelha resolvida dá,
+em cada nó, a força e o momento que as barras de laje aplicam nele (o contrário dos esforços nas pontas delas). Esses
+valores viram cargas concentradas (`CargaConcentrada`, S.3a) no pórtico, no ponto correspondente, sem levar a rigidez
+da laje e sem repetir o peso das vigas (que o pórtico já recebe pelo `cargas.carregar_portico`):
+
+- nó ligado a um vínculo da grelha (o apoio no pilar, direto ou por elo rígido G14): carga na ponta da barra do pilar
+  no pórtico, na cota da grelha;
+- nó de barra de viga da grelha (ou ligado a uma por elo rígido): carga na barra da mesma viga e ocorrência no pórtico
+  cujo intervalo contém a abscissa do nó, no ponto do trecho deformável mais próximo dele;
+- carga de outro elemento (laje, parede da K.4d, escada) aplicada na barra de viga da grelha: a resultante, no meio
+  da barra da grelha (aproximação D-184: resultante e momento exatos, distribuição dentro da barra perdida; as barras
+  da grelha têm no máximo `grelha_barra_maxima`);
+- nó só de laje: a soma tem de ser nula (equilíbrio do nó); o que sobra é erro (a carga não pode sumir).
+A mesma grelha (pelo hash) não se transfere duas vezes ao mesmo pórtico: erro S3-REPETIDA.
+
+Mudar o ponto de aplicação de X para Q acrescenta o momento de transporte ΔM = (X − Q) × F (estática do corpo rígido;
+Beer e Johnston, *Mecânica Vetorial para Engenheiros: Estática*, 9.ª ed., seção 3.16, sistema força-binário). Assim a
+resultante e o momento total das cargas transferidas são os da laje, e o balanço (teste obrigatório do gerador,
+MODELO-ANALITICO seção 7) confere os dois.
+"""
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from dataclasses import dataclass, replace
+
+from estructo.analitico import cargas, grelha
+from estructo.analitico import contrato as ct
+from estructo.analitico.solver import snapshot as ss
+from estructo.normas import materiais_6118 as m6118
+
+MOTIVO = "transferencia_grelha"
+TOL_RELATIVA = 1e-9           # resíduo de nó só de laje acima de TOL × carga total: aviso
+
+
+@dataclass(frozen=True)
+class Transferencia:
+    portico: ct.AnalysisSnapshot
+    # (pavimento, ocorrência, nível auxiliar, caso) → ((F, ΣF·y, ΣF·x) da laje na grelha, (idem) recebido pelo pórtico);
+    # F para baixo, kN; momentos em kN·m, como `cargas.balanco`
+    balanco: dict[tuple[str, int, int, str], tuple[tuple[float, float, float], tuple[float, float, float]]]
+    diagnosticos: tuple[ct.Diagnostico, ...]
+
+
+def _soma(a, b):
+    return tuple(x + y for x, y in zip(a, b))
+
+
+def _sub(a, b):
+    return tuple(x - y for x, y in zip(a, b))
+
+
+def _vezes(a, k):
+    return tuple(x * k for x in a)
+
+
+def _vetorial(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _escalar(a, b):
+    return sum(x * y for x, y in zip(a, b))
+
+
+def _global(local, eixos):
+    x, y, z = eixos
+    return tuple(local[0] * x[k] + local[1] * y[k] + local[2] * z[k] for k in range(3))
+
+
+def _parametro(snap, chave, padrao=None):
+    return next((p.valor for p in snap.parametros if p.chave == chave), padrao)
+
+
+class _Portico:
+    """Pontos de aplicação no pórtico: barras de viga por (viga, ocorrência) e nós de pilar por (pilar, cota)."""
+
+    def __init__(self, snap: ct.AnalysisSnapshot) -> None:
+        self.nos = {n.id: n for n in snap.nos}
+        self.offsets = {o.id: o.vetor for o in snap.offsets}
+        self.vigas = defaultdict(list)
+        self.incidentes = defaultdict(list)
+        for b in snap.barras:
+            if b.tipo == "elo_rigido":
+                continue
+            self.incidentes[b.no_i].append(b)
+            self.incidentes[b.no_j].append(b)
+            o = b.origem[0] if b.origem else None
+            if o is not None and o.motivo == "trecho_viga" and o.intervalo is not None:
+                self.vigas[(o.elemento_id, o.ocorrencia)].append(b)
+        self.pilar_nos = defaultdict(list)
+        for n in snap.nos:
+            for o in n.origem:
+                self.pilar_nos[o.elemento_id].append(n)
+
+    def ponto(self, no_id):
+        n = self.nos[no_id]
+        return (n.x, n.y, n.z)
+
+    def trecho(self, b):
+        """Pontas do trecho deformável (nó + offset)."""
+        a = _soma(self.ponto(b.no_i), self.offsets[b.offset_i] if b.offset_i else (0.0, 0.0, 0.0))
+        c = _soma(self.ponto(b.no_j), self.offsets[b.offset_j] if b.offset_j else (0.0, 0.0, 0.0))
+        return a, c
+
+    def na_viga(self, viga_id, ocorrencia, s, x):
+        """(barra, posição, ponto Q) na viga do pórtico para a abscissa s e o ponto X; None se não há barra."""
+        candidatas = [b for b in self.vigas.get((viga_id, ocorrencia), ())
+                      if b.origem[0].intervalo[0] - 1e-6 <= s <= b.origem[0].intervalo[1] + 1e-6]
+        if not candidatas:
+            return None
+        b = min(candidatas, key=lambda b: (0 if b.origem[0].intervalo[0] < s < b.origem[0].intervalo[1] else 1, b.id))
+        a, c = self.trecho(b)
+        comp = math.dist(a, c)
+        u = _vezes(_sub(c, a), 1.0 / comp)
+        pos = min(max(_escalar(_sub(x, a), u), 0.0), comp)
+        return b, pos, _soma(a, _vezes(u, pos))
+
+    def no_pilar(self, pilar_id, z):
+        """(barra, posição, ponto Q) na ponta da barra do pilar que chega ao nó dele na cota z; prefere o lance de
+        baixo (o pilar que sustenta a planta)."""
+        opcoes = []
+        for n in self.pilar_nos.get(pilar_id, ()):
+            if abs(n.z - z) > 1e-6:
+                continue
+            for b in self.incidentes[n.id]:
+                outro = self.nos[b.no_j if b.no_i == n.id else b.no_i]
+                de_baixo = b.origem and b.origem[0].motivo == "lance_pilar" and outro.z < n.z
+                opcoes.append((0 if de_baixo else 1, b.id, b, n.id))
+        if not opcoes:
+            return None
+        _p, _i, b, no = min(opcoes, key=lambda t: t[:2])
+        a, c = self.trecho(b)
+        if b.no_i == no:
+            return b, 0.0, a
+        return b, math.dist(a, c), c
+
+
+class _Corpos:
+    """Nós ligados por elo rígido na grelha (união e busca)."""
+
+    def __init__(self, snap: ct.AnalysisSnapshot) -> None:
+        self.pai = {n.id: n.id for n in snap.nos}
+        for b in snap.barras:
+            if b.tipo == "elo_rigido":
+                self.pai[self.raiz(b.no_i)] = self.raiz(b.no_j)
+        self.membros = defaultdict(list)
+        for n in snap.nos:
+            self.membros[self.raiz(n.id)].append(n.id)
+
+    def raiz(self, n):
+        while self.pai[n] != n:
+            self.pai[n] = self.pai[self.pai[n]]
+            n = self.pai[n]
+        return n
+
+    def do_no(self, n):
+        return sorted(self.membros[self.raiz(n)])
+
+
+def transferir(portico: ct.AnalysisSnapshot, grelhas, *, agregado: str = m6118.AGREGADO_PADRAO,
+               metodo: str = "auto") -> Transferencia:
+    """Resolve cada grelha (todos os casos dela) e acrescenta ao pórtico as cargas concentradas das lajes. Grelha
+    bloqueada: `snapshot.Bloqueado`. Ponto sem correspondente no pórtico: diagnóstico de erro no pórtico devolvido (o
+    solver não o resolve)."""
+    pt = _Portico(portico)
+    casos_portico = {c.id for c in portico.casos}
+    novas: list[ct.CargaConcentrada] = []
+    diag: list[ct.Diagnostico] = []
+    balanco = {}
+    rastros = []
+    ja = {r[3] for r in _parametro(portico, "grelhas_transferidas", ())}
+    for g in grelhas:
+        pav, k = _parametro(g, "planta")
+        nivel = _parametro(g, "nivel_auxiliar", 0)
+        if g.hash in ja:
+            diag.append(ct.Diagnostico("erro", "S3-REPETIDA", f"grelha {pav} ({k}, nível {nivel}) já "
+                                       "transferida a este pórtico: as cargas dela não se somam de novo"))
+            continue
+        ja.add(g.hash)
+        rastros.append((pav, k, nivel, g.hash))
+        _transferir_grelha(g, pav, k, nivel, pt, casos_portico, novas, diag, balanco, agregado, metodo)
+    diagnosticos = tuple(sorted(set(portico.diagnosticos) | set(diag),
+                                key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem)))
+    anteriores = tuple(_parametro(portico, "grelhas_transferidas", ()))
+    parametros = tuple(p for p in portico.parametros if p.chave != "grelhas_transferidas") + (
+        ct.Parametro("grelhas_transferidas", tuple(sorted((*anteriores, *rastros))),
+                     "S.3b: grelhas (pavimento, ocorrência, nível auxiliar, hash) transferidas ao pórtico (ANA-02)"),)
+    concentradas = tuple(sorted((*portico.cargas_concentradas, *novas), key=lambda c: c.id))
+    novo = ct.com_hash(replace(portico, cargas_concentradas=concentradas, diagnosticos=diagnosticos,
+                               parametros=parametros))
+    return Transferencia(novo, balanco, tuple(diag))
+
+
+def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
+                        agregado: str = m6118.AGREGADO_PADRAO, metodo: str = "auto") -> Transferencia:
+    """O pórtico carregado (`cargas.carregar_portico`) com as lajes e escadas de todas as ocorrências e níveis
+    auxiliares: gera e carrega a grelha de cada planta que tem laje ou escada e transfere. O aviso K4-LAJES-PORTICO
+    sai (as lajes chegaram); fica o S3-TRANSFERIDA com a hipótese D-184."""
+    grelhas = []
+    for inst in edificio.instancias():
+        pav = next(p for p in edificio.pavimentos if p.id == inst.pavimento_id)
+        if not (pav.lajes or getattr(pav, "escadas", None)):
+            continue
+        for nivel in grelha.niveis_da_planta(edificio, pav.id, inst.indice):
+            g = grelha.gerar(projeto, edificio, pav.id, inst.indice, nivel)
+            grelhas.append(cargas.carregar_grelha(projeto, edificio, g, pav.id, inst.indice))
+    t = transferir(portico, grelhas, agregado=agregado, metodo=metodo)
+    aviso = ct.Diagnostico("aviso", "S3-TRANSFERIDA", "cargas das lajes e escadas transferidas da grelha ao pórtico "
+                           "(ANA-02, S.3b); carga de laje, parede ou escada na barra de viga da grelha vai pela "
+                           "resultante no meio da barra (D-184)")
+    diagnosticos = tuple(sorted({d for d in t.portico.diagnosticos if d.codigo != "K4-LAJES-PORTICO"} | {aviso},
+                                key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem)))
+    return replace(t, portico=ct.com_hash(replace(t.portico, diagnosticos=diagnosticos)))
+
+
+def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, diag, balanco, agregado, metodo):
+    nos = {n.id: n for n in g.nos}
+    barras = {b.id: b for b in g.barras}
+    corpos = _Corpos(g)
+    apoio = {v.no: v for v in g.vinculos}
+    da_viga = defaultdict(list)                      # nó → barras de viga da grelha que chegam nele
+    vigas_da_grelha = set()
+    for b in g.barras:
+        if b.tipo == "grelha_viga":
+            da_viga[b.no_i].append(b)
+            da_viga[b.no_j].append(b)
+            vigas_da_grelha.add(b.origem[0].elemento_id)
+    lajes = [b for b in g.barras if b.tipo == "grelha_laje"]
+    offsets = {o.id: o.vetor for o in g.offsets}
+
+    def ponto(no_id):
+        n = nos[no_id]
+        return (n.x, n.y, n.z)
+
+    def abscissa(b, no_id):
+        o = b.origem[0]
+        s0, s1 = o.intervalo
+        inicio = s0 if o.sentido >= 0 else s1
+        fim = s1 if o.sentido >= 0 else s0
+        return inicio if no_id == b.no_i else fim
+
+    def destino(no_id):
+        """('pilar', id) | ('viga', barra da grelha, nó da viga) | None."""
+        membros = corpos.do_no(no_id)
+        for m in membros:
+            if m in apoio:
+                return ("pilar", apoio[m].origem[0].elemento_id)
+        if da_viga.get(no_id):
+            return ("viga", sorted(da_viga[no_id], key=lambda b: b.id)[0], no_id)
+        for m in membros:
+            if da_viga.get(m):
+                return ("viga", sorted(da_viga[m], key=lambda b: b.id)[0], m)
+        return None
+
+    def aplicar(caso, alvo, x, f, m, ident, origem):
+        """Carga (f, m) no ponto x da grelha levada ao pórtico; devolve (F, M) aplicados (momento sobre a origem)."""
+        if alvo[0] == "pilar":
+            onde = pt.no_pilar(alvo[1], x[2])
+            texto = f"pilar {alvo[1]} sem nó no pórtico na cota {x[2]:g} m"
+        else:
+            b = alvo[1]
+            s = abscissa(b, alvo[2]) if alvo[2] is not None else sum(b.origem[0].intervalo) / 2
+            onde = pt.na_viga(b.origem[0].elemento_id, k, s, x)
+            texto = f"viga {b.origem[0].elemento_id} (ocorrência {k}) sem barra no pórtico na abscissa {s:g} m"
+        if onde is None:
+            diag.append(ct.Diagnostico("erro", "S3-SEM-DESTINO", f"transferência da grelha: {texto}",
+                                       alvo[1] if alvo[0] == "pilar" else alvo[1].origem[0].elemento_id))
+            return None
+        barra, pos, q = onde
+        m_total = _soma(m, _vetorial(_sub(x, q), f))          # ΔM = (X − Q) × F
+        novas.append(ct.CargaConcentrada(ct.id_curto("C", MOTIVO, caso, pav, k, nivel, ident), caso, barra.id,
+                                         ct.arred(pos), tuple(ct.arred(v) for v in f),
+                                         tuple(ct.arred(v) for v in m_total), origem))
+        return f, _soma(m_total, _vetorial(q, f))
+
+    def resumo(F, M):
+        # F vertical para baixo e os momentos dela como em `cargas.balanco`: ΣF·y = −Mx, ΣF·x = My (M sobre a origem)
+        return (float(-F[2]), float(-M[0]), float(M[1]))
+
+    for c in g.casos:
+        caso = c.id
+        if caso not in casos_portico:
+            diag.append(ct.Diagnostico("erro", "S3-CASO", f"caso {caso} da grelha não existe no pórtico"))
+            continue
+        r = ss.resolver_snapshot(g, caso, agregado=agregado, metodo=metodo)
+        forca = defaultdict(lambda: ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)))
+        origem_no = defaultdict(set)
+        entrada_f, entrada_m = (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)
+        for b in lajes:
+            e, eixos = r.esforcos[b.id], r.eixos[b.id]
+            for no_id, fl, ml, off in ((b.no_i, e[0:3], e[3:6], b.offset_i), (b.no_j, e[6:9], e[9:12], b.offset_j)):
+                f = _vezes(_global(fl, eixos), -1.0)           # a barra no nó: o contrário do esforço na ponta
+                m = _vezes(_global(ml, eixos), -1.0)
+                if off:
+                    m = _soma(m, _vetorial(offsets[off], f))
+                acc = forca[no_id]
+                forca[no_id] = (_soma(acc[0], f), _soma(acc[1], m))
+                o = b.origem[0]
+                origem_no[no_id].add((o.elemento_id, o.elemento_revisao))
+        cargas_viga = []
+        for cb in g.cargas:
+            if cb.caso != caso:
+                continue
+            b = barras[cb.barra_id]
+            a, d = _trecho(g, b, offsets)
+            comp = math.dist(a, d)
+            f = _vezes(cb.q, comp)
+            meio = _vezes(_soma(a, d), 0.5)
+            if b.tipo == "grelha_laje":
+                entrada_f, entrada_m = _soma(entrada_f, f), _soma(entrada_m, _vetorial(meio, f))
+            elif b.tipo == "grelha_viga" and cb.origem and cb.origem[0].elemento_id not in vigas_da_grelha:
+                entrada_f, entrada_m = _soma(entrada_f, f), _soma(entrada_m, _vetorial(meio, f))
+                cargas_viga.append((cb, b, meio, f))
+        saida_f, saida_m = (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)
+        total = max(abs(entrada_f[2]), 1.0)
+        for no_id in sorted(forca):
+            f, m = forca[no_id]
+            if max(map(abs, (*f, *m))) <= TOL_RELATIVA * total:
+                continue
+            alvo = destino(no_id)
+            if alvo is None:
+                diag.append(ct.Diagnostico("erro", "S3-RESIDUO", f"nó {no_id} só de laje com resultante "
+                                           f"{f[2]:.3g} kN no caso {caso}: não transferida"))
+                continue
+            origem = tuple(ct.OrigemAnalitica(e, rev, "carga", None, k, 1, MOTIVO)
+                           for e, rev in sorted(origem_no[no_id]))
+            feito = aplicar(caso, alvo, ponto(no_id), f, m, no_id, origem)
+            if feito:
+                saida_f, saida_m = _soma(saida_f, feito[0]), _soma(saida_m, feito[1])
+        for cb, b, meio, f in cargas_viga:                    # D-184: resultante no meio da barra da grelha
+            origem = tuple(replace(o, papel="carga", motivo=MOTIVO) for o in cb.origem)
+            feito = aplicar(caso, ("viga", b, None), meio, f, (0.0, 0.0, 0.0), cb.id, origem)
+            if feito:
+                saida_f, saida_m = _soma(saida_f, feito[0]), _soma(saida_m, feito[1])
+        balanco[(pav, k, nivel, caso)] = (resumo(entrada_f, entrada_m), resumo(saida_f, saida_m))
+
+
+def _trecho(g, b, offsets):
+    ni, nj = g.no(b.no_i), g.no(b.no_j)
+    a = _soma((ni.x, ni.y, ni.z), offsets[b.offset_i] if b.offset_i else (0.0, 0.0, 0.0))
+    d = _soma((nj.x, nj.y, nj.z), offsets[b.offset_j] if b.offset_j else (0.0, 0.0, 0.0))
+    return a, d

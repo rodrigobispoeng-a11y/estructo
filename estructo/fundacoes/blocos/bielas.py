@@ -11,8 +11,9 @@ Tensões nas bielas (Blévot): junto ao pilar Nd/(Ap·sen²θ); junto à estaca 
 
 B3 — treliça espacial gerada (NBR 6118:2023, 22.3.1 e 22.7.3: modelo biela-tirante tridimensional com as reações
 obtidas antes):
-1. a seção de cada pilar é dividida em sub-regiões (`geometria.dividir_secao`, D-204) e cada uma recebe a resultante
-   da tensão linear σ = c0 + c1·x + c2·y da flexão composta elástica (∫σ = N, ∫xσ = My, ∫yσ = −Mx); o nó superior fica
+1. a seção de cada pilar, de qualquer forma, é cortada pela linha neutra da tensão linear σ = c0 + c1·x + c2·y da
+   flexão composta elástica (∫σ = N, ∫xσ = My, ∫yσ = −Mx); a parte comprimida e a tracionada são divididas em
+   sub-regiões (`geometria.dividir_secao`, D-204) e cada uma recebe a resultante de σ; o nó superior fica
    no ponto de aplicação dessa resultante, na cota d' + β·d (β = 1 é Blévot; β = 0,85 é Montoya, D-202);
 2. nós inferiores no eixo de cada estaca, na cota d' do tirante; as reações das estacas (do método de reações, só
    com as cargas dos pilares) entram como forças nesses nós, e a treliça fica autoequilibrada (22.3.1);
@@ -22,14 +23,18 @@ obtidas antes):
 3. bielas de cada nó superior às estacas com tg θ entre 0,57 e 2 (22.3.1; D-200), ou à estaca mais próxima com a
    violação apontada; estaca comprimida sem biela na faixa liga ao nó superior mais próximo; barras horizontais entre os nós do mesmo pilar (região nodal) e entre pilares diferentes;
    tirantes inferiores pelo contorno convexo das estacas e pelas arestas de Delaunay das estacas internas;
+   Q.5d: a estaca tracionada recebe uma barra de suspensão vertical até um nó na cota do topo, ligado aos nós do pilar
+   (tirante superior) e com bielas até as estacas comprimidas; nenhuma biela chega à estaca tracionada. A sub-região
+   tracionada do pilar recebe uma barra de arranque vertical até um nó na cota do tirante, ligado por tirantes às
+   estacas e com bielas de todos os nós comprimidos do topo (a ancoragem do arranque é verificada no Q.5f);
 4. solução elástica pelo método das forças: mínimo de Σ t²·L/(EA) com B·t = −f (equilíbrio dos nós) e bielas só
    comprimidas (programa quadrático no espaço nulo de B, SLSQP); EA das bielas = Ec·Ae, dos tirantes = Es·As com
    As = |T|/fyd iterado (começa em 1 cm²); tirante superior comprimido também com EA do aço (D-214);
 5. alternativa por mínimo volume de aço: programação linear (scipy `linprog`, HiGHS) com bielas só comprimidas e
    custo L só na tração de tirantes, tirantes superiores e região nodal (Schlaich, Schäfer e Jennewein, 1987, caminho
    de carga); tirante inferior comprimido é o concreto entre as estacas (D-214).
-Recusa com motivo: estaca tracionada, sub-região do pilar tracionada, topologia sem solução só com bielas comprimidas
-ou mecanismo (resíduo); estes casos ficam para o Q.5d e o Q.5e.
+Recusa com motivo: topologia sem solução só com bielas comprimidas ou mecanismo (resíduo), que ficam para a edição da
+treliça (Q.5e). A estaca inclinada entra com o nó no eixo, na cota do tirante, e a força ao longo do eixo.
 As = T/fyd (22.3.3).
 """
 from __future__ import annotations
@@ -43,12 +48,13 @@ from scipy.optimize import linprog, minimize
 from scipy.spatial import ConvexHull, Delaunay
 
 from estructo.fundacoes.blocos.contrato import Bloco, Carregamento
-from estructo.fundacoes.blocos.geometria import dividir_secao, integrais
+from estructo.fundacoes.blocos.geometria import dividir_secao, integrais, recortar
 from estructo.fundacoes.blocos.reacoes import ForaDoDominio, ResultadoReacoes, rigido_6gl
 
 TG_MIN, TG_MAX = 0.57, 2.0          # NBR 6118:2023, 22.3.1 (tangente da inclinação das bielas)
 GAMA_C, GAMA_S = 1.4, 1.15          # NBR 6118:2023, 12.4.1 (combinações normais)
 ES = 210_000.0                       # MPa, NBR 6118:2023, 8.3.5
+ACO = ("tirante", "superior", "arranque", "suspensao")     # barras de aço (EA do aço e As = T/fyd)
 
 
 def alpha_v2(fck: float) -> float:
@@ -114,7 +120,8 @@ def blevot(n: int, Nd: float, e: float, ap: float, d: float, Ap: float, Ae: floa
 class No:
     id: str
     xyz: tuple[float, float, float]
-    tipo: str                        # "pilar" (superior) ou "estaca" (inferior)
+    tipo: str                        # "pilar" (superior), "estaca" (inferior), "suspensao" (topo sobre estaca
+                                     # tracionada) ou "arranque" (base sob a parte tracionada do pilar)
     dono: str                        # id do pilar ou da estaca
     forca: tuple[float, float, float] = (0.0, 0.0, 0.0)   # força externa (kN)
     area: float = 0.0                # m², área da sub-região do pilar ou da estaca
@@ -125,7 +132,8 @@ class Barra:
     i: int
     j: int
     tipo: str                        # "biela", "tirante" (inferior), "nodal" (compressão na região do pilar) ou
-                                     # "superior" (entre pilares: tirante superior se tracionada, biela se comprimida)
+                                     # "superior" (entre pilares: tirante superior se tracionada, biela se comprimida),
+                                     # "suspensao" (estaca tracionada até o topo) ou "arranque" (pilar até a base)
     ativa: bool = True
 
 
@@ -136,7 +144,7 @@ class BarraResultado:
     comprimento: float
     theta: float | None = None       # graus em relação à horizontal (bielas)
     as_nec: float = 0.0              # m², tirantes: |T|/fyd
-    sigma_topo: float | None = None  # kPa, biela junto ao pilar
+    sigma_topo: float | None = None  # kPa, biela junto ao pilar (None nos nós de arranque e suspensão, sem área)
     sigma_base: float | None = None  # kPa, biela junto à estaca
 
 
@@ -173,7 +181,7 @@ def _resultante(sub, c0, c1, c2) -> tuple[float, float, float, float]:
     F = c0 * g.a + c1 * g.sx + c2 * g.sy
     mx = c0 * g.sx + c1 * g.ixx + c2 * g.ixy
     my = c0 * g.sy + c1 * g.ixy + c2 * g.iyy
-    if F <= 1e-9:
+    if abs(F) <= 1e-12:
         return F, *g.centroide, g.a
     return F, mx / F, my / F, g.a
 
@@ -203,9 +211,6 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
     nos_est: list[No] = []
     for est in bloco.estacas:
         r = reacoes.reacao(est.id)
-        if r.normal < -1e-9:
-            raise ForaDoDominio(f"estaca {est.id} tracionada ({r.normal:.1f} kN): a treliça com tirante de suspensão "
-                                "até o topo é o Q.5d")
         d_eixo = np.array(est.eixo())
         f = -r.normal * d_eixo - np.array(r.transversal)                   # força da estaca no bloco
         if np.linalg.norm(fh) > 1e-9:
@@ -221,7 +226,9 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
     for no, est in zip(nos_est, bloco.estacas):
         cabeca = np.array([est.x, est.y, bloco.z_cabeca])
         erro += np.cross(np.array(no.xyz) - cabeca, np.array(no.forca))
-    n_tot = sum(max(e.N, 0.0) for e in carga.esforcos.values())
+    # pesos |N|/Σ|N| (somam 1 mesmo com pilar tracionado; iguais se todos os N forem nulos)
+    n_abs = sum(abs(e.N) for e in carga.esforcos.values())
+    pesos = {pid: (abs(e.N) / n_abs if n_abs > 0 else 1.0 / len(carga.esforcos)) for pid, e in carga.esforcos.items()}
     nos: list[No] = []
     for pid, e in carga.esforcos.items():
         p = pilares[pid]
@@ -229,40 +236,77 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
         Mx = e.Mx - e.Vy * (bloco.altura - z_top)       # cortante do topo (h) levado à cota z_top dos nós
         My = e.My + e.Vx * (bloco.altura - z_top)
         T = e.T
-        if n_tot > 0:
-            Mx, My, T = Mx - erro[0] * e.N / n_tot, My - erro[1] * e.N / n_tot, T - erro[2] * e.N / n_tot
+        w = pesos[pid]
+        Mx, My, T = Mx - erro[0] * w, My - erro[1] * w, T - erro[2] * w
         if any(reacoes.nao_absorvido_momento):          # um pilar: o que vai ao travamento sai da treliça (D-210)
             Mx -= reacoes.nao_absorvido_momento[0]
             My -= reacoes.nao_absorvido_momento[1]
             T -= reacoes.nao_absorvido_momento[2]
         c0, c1, c2, _, _ = _sigma_linear(poli, e.N, Mx, My)
-        partes = [_resultante(s, c0, c1, c2) for s in dividir_secao(poli)]
-        if any(F <= 1e-9 for F, *_ in partes):
-            raise ForaDoDominio(f"pilar {pid} com sub-região tracionada: a treliça com arranque tracionado é o Q.5d")
-        Ftot = sum(F for F, *_ in partes)
-        # cortantes repartidos pela força de cada sub-região: a resultante passa pelo centro das forças (xc, yc) e não
-        # pelo ponto do pilar, o que cria a torção Vy·xc − Vx·yc; o binário tangencial em torno de (xc, yc), de força
-        # líquida nula, leva o que falta para que Σ r × f = T no ponto do pilar (estática dos corpos rígidos)
-        xc = sum(x * F for F, x, _, _ in partes) / Ftot
-        yc = sum(y * F for F, _, y, _ in partes) / Ftot
+        # D-204: a parte comprimida (σ ≥ 0) e a tracionada da seção são divididas separadamente; a tracionada vira
+        # nós de arranque (força para cima), ancorados por barras verticais até a cota do tirante (Q.5d)
+        if abs(c1) + abs(c2) < 1e-12:
+            comp, trac = (poli, []) if c0 >= 0 else ([], poli)
+        else:
+            comp = recortar(poli, -c1, -c2, c0)               # c0 + c1·x + c2·y ≥ 0
+            trac = recortar(poli, c1, c2, -c0)
+        regioes = [s for p_ in (comp, trac) if len(p_) >= 3 and integrais(p_).a > 1e-12 for s in dividir_secao(p_)]
+        partes = [_resultante(s_, c0, c1, c2) for s_ in regioes]
+        partes = [pt for pt in partes if abs(pt[0]) > 1e-9]
+        if not partes:
+            raise ForaDoDominio(f"pilar {pid} sem carga axial na seção")
+        portadoras = [pt for pt in partes if pt[0] > 0] or partes
+        Ftot = sum(abs(F) for F, *_ in portadoras)
+        # cortantes repartidos pela força de cada sub-região comprimida: a resultante passa pelo centro das forças
+        # (xc, yc) e não pelo ponto do pilar, o que cria a torção Vy·xc − Vx·yc; o binário tangencial em torno de
+        # (xc, yc), de força líquida nula, leva o que falta para que Σ r × f = T no ponto do pilar (estática)
+        xc = sum(x * abs(F) for F, x, _, _ in portadoras) / Ftot
+        yc = sum(y * abs(F) for F, _, y, _ in portadoras) / Ftot
         T_bin = T - (e.Vy * xc - e.Vx * yc)
-        r2 = sum(((x - xc) ** 2 + (y - yc) ** 2) * F / Ftot for F, x, y, _ in partes)
+        r2 = sum(((x - xc) ** 2 + (y - yc) ** 2) * abs(F) / Ftot for F, x, y, _ in portadoras)
         for k, (F, x, y, a) in enumerate(partes):
-            fx, fy = e.Vx * F / Ftot, e.Vy * F / Ftot
-            if abs(T_bin) > 1e-12:
-                if r2 < 1e-12:
-                    raise ForaDoDominio(f"pilar {pid}: torção sem braço na seção")
-                fx += -T_bin * (y - yc) * (F / Ftot) / r2
-                fy += T_bin * (x - xc) * (F / Ftot) / r2
-            nos.append(No(f"{pid}.{k + 1}", (p.x + x, p.y + y, z_top), "pilar", pid, (fx, fy, -F), a))
+            fx = fy = 0.0
+            if any(pt is partes[k] for pt in portadoras):
+                w = abs(F) / Ftot
+                fx, fy = e.Vx * w, e.Vy * w
+                if abs(T_bin) > 1e-12:
+                    if r2 < 1e-12:
+                        raise ForaDoDominio(f"pilar {pid}: torção sem braço na seção")
+                    fx += -T_bin * (y - yc) * w / r2
+                    fy += T_bin * (x - xc) * w / r2
+            nos.append(No(f"{pid}.{k + 1}", (p.x + x, p.y + y, z_top), "pilar", pid, (fx, fy, -F), abs(a)))
     n_sup = len(nos)
     nos += nos_est
+    n_base = len(nos)
     _conferir_equilibrio(nos)
+    # Q.5d: estaca tracionada recebe barra de suspensão até um nó na cota z_top acima dela; nó de pilar tracionado
+    # recebe barra de arranque até um nó na cota do tirante abaixo dele (D-204)
+    susp, arr = [], []
+    for j in range(n_sup, n_base):
+        if nos[j].forca[2] < -1e-9:
+            x, y, _ = nos[j].xyz
+            susp.append((len(nos), j))
+            nos.append(No(f"S.{nos[j].id}", (x, y, z_top), "suspensao", nos[j].dono))
+    for i in range(n_sup):
+        if nos[i].forca[2] > 1e-9:
+            x, y, _ = nos[i].xyz
+            arr.append((len(nos), i))
+            nos.append(No(f"A.{nos[i].id}", (x, y, dl), "arranque", nos[i].dono))
+    if susp:
+        avisos.append("estaca tracionada: suspensão por barra vertical até o topo do bloco (Q.5d)")
+    if arr:
+        avisos.append("pilar com parte da seção tracionada: arranque ancorado até a cota do tirante (D-204, Q.5d)")
+    comprimidas = [j for j in range(n_sup, n_base) if nos[j].forca[2] > 1e-9]
+    if not comprimidas:
+        raise ForaDoDominio("nenhuma estaca comprimida: o bloco todo tracionado (arranque direto às estacas, sem "
+                            "bielas) fica para o Q.5d2")
+    topos = [i for i in range(n_sup) if nos[i].forca[2] < -1e-9] + [k for k, _ in susp]
     barras: list[Barra] = []
-    for i in range(n_sup):                                     # bielas dentro da faixa de ângulos (22.3.1)
+    fora_arr = 0
+    for i in topos:                                            # bielas dentro da faixa de ângulos (22.3.1)
         xi = np.array(nos[i].xyz)
         cand = []
-        for j in range(n_sup, len(nos)):
+        for j in comprimidas:
             dv = np.array(nos[j].xyz) - xi
             h = math.hypot(dv[0], dv[1])
             tg = math.inf if h < 1e-9 else -dv[2] / h
@@ -274,20 +318,36 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
             avisos.append(f"nó {nos[i].id}: nenhuma estaca com a biela dentro de 0,57 ≤ tg θ ≤ 2 (22.3.1); "
                           f"ligado à mais próxima (tg θ = {tg:.2f})")
         barras += [Barra(i, j, "biela") for j in ok]
-    for j in range(n_sup, len(nos)):                           # estaca sem biela: liga ao nó mais próximo do topo
-        if nos[j].forca[2] > 1e-9 and not any(b.j == j for b in barras):
+        for k, _ in arr:                                       # base dos arranques: bielas de todos os topos
+            dv = np.array(nos[k].xyz) - xi
+            h = math.hypot(dv[0], dv[1])
+            tg = math.inf if h < 1e-9 else -dv[2] / h
+            if tg > TG_MAX + 1e-9 or tg < tg_min - 1e-9:
+                fora_arr += 1
+            barras.append(Barra(i, k, "biela"))
+    if fora_arr:
+        avisos.append(f"{fora_arr} biela(s) até a base dos arranques fora de 0,57 ≤ tg θ ≤ 2 (22.3.1): a ancoragem do "
+                      "arranque é verificada no Q.5f")
+    for j in comprimidas:                                      # estaca sem biela: liga ao nó comprimido mais próximo
+        if not any(b.j == j for b in barras):
             dist = [(float(np.linalg.norm(np.array(nos[i].xyz[:2]) - np.array(nos[j].xyz[:2]))), i)
-                    for i in range(n_sup)]
+                    for i in topos]
             h, i = min(dist)
             barras.append(Barra(i, j, "biela"))
             dz = nos[i].xyz[2] - nos[j].xyz[2]
             tg = math.inf if h < 1e-9 else dz / h
             avisos.append(f"estaca {nos[j].id}: nenhuma biela dentro de 0,57 ≤ tg θ ≤ 2 (22.3.1); ligada ao nó "
                           f"{nos[i].id} (tg θ = {tg:.2f})" + (", carga quase direta sob o pilar" if tg > TG_MAX else ""))
-    for i in range(n_sup):                                     # região nodal (mesmo pilar) e tirante superior
-        for j in range(i + 1, n_sup):
-            barras.append(Barra(i, j, "nodal" if nos[i].dono == nos[j].dono else "superior"))
-    barras += [Barra(i, j, "tirante") for i, j in _arestas_estacas(nos[n_sup:], n_sup, tirantes)]
+    sup = list(range(n_sup)) + [k for k, _ in susp]
+    for a, i in enumerate(sup):                                # região nodal (mesmo pilar) e tirante superior
+        for j in sup[a + 1:]:
+            mesmo = nos[i].tipo == nos[j].tipo == "pilar" and nos[i].dono == nos[j].dono
+            barras.append(Barra(i, j, "nodal" if mesmo else "superior"))
+    barras += [Barra(i, j, "tirante") for i, j in _arestas_estacas(nos[n_sup:n_base], n_sup, tirantes)]
+    for a, (k, _) in enumerate(arr):                           # base dos arranques ligada às estacas e entre si
+        barras += [Barra(k, j, "tirante") for j in range(n_sup, n_base)]
+        barras += [Barra(k, k2, "tirante") for k2, _ in arr[a + 1:]]
+    barras += [Barra(k, j, "suspensao") for k, j in susp] + [Barra(i, k, "arranque") for k, i in arr]
     return ModeloBT(tuple(nos), tuple(barras), dl, beta * d, tuple(avisos))
 
 
@@ -366,7 +426,7 @@ def resolver(modelo: ModeloBT, bloco: Bloco, solucao: str = "elástica", iteraco
         # cabeças das estacas trabalhando como biela horizontal (cargas horizontais), hipótese da D-214
         cols, bounds, cst, mapa = [], [], [], []
         for k, b in enumerate(barras):
-            if b.tipo in ("tirante", "superior", "nodal"):
+            if b.tipo in ("tirante", "superior", "nodal", "arranque", "suspensao"):
                 cols += [B[:, k], -B[:, k]]
                 bounds += [(0, None), (0, None)]
                 cst += [L[k], 0.0]
@@ -398,7 +458,10 @@ def resolver(modelo: ModeloBT, bloco: Bloco, solucao: str = "elástica", iteraco
                 avisos.append(f"biela {modelo.nos[b.i].id}–{modelo.nos[b.j].id} tracionada ({t[k]:.1f} kN): "
                               "revisar a topologia")
             s_top, s_base = _tensoes_biela(modelo, barras, t, U, k)
-        as_nec = abs(t[k]) / fyd if b.tipo in ("tirante", "superior") and t[k] > 0 else 0.0
+        as_nec = abs(t[k]) / fyd if b.tipo in ACO and t[k] > 0 else 0.0
+        if b.tipo in ("arranque", "suspensao") and t[k] < -1e-6:
+            avisos.append(f"barra de {b.tipo} {modelo.nos[b.i].id}–{modelo.nos[b.j].id} comprimida ({t[k]:.1f} kN): "
+                          "revisar a topologia")
         if b.tipo == "nodal" and t[k] > 1e-6:
             avisos.append(f"região nodal {modelo.nos[b.i].id}–{modelo.nos[b.j].id} tracionada ({t[k]:.1f} kN): "
                           "fendilhamento sob o pilar, verificar pela 21.2 (22.7.3)")
@@ -440,7 +503,7 @@ def _elastica(B, f, L, barras, area_b, ec, fyd, iteracoes) -> tuple[np.ndarray, 
     convergiu = True
     As = np.full(len(barras), 1e-4)
     for _ in range(iteracoes):
-        ea = np.array([ES * 1000.0 * As[k] if b.tipo in ("tirante", "superior") else ec * area_b[k]
+        ea = np.array([ES * 1000.0 * As[k] if b.tipo in ACO else ec * area_b[k]
                        for k, b in enumerate(barras)])
         w = np.array(L) / ea
         w = w / w.mean()                                         # só a proporção entre as flexibilidades importa
@@ -455,7 +518,7 @@ def _elastica(B, f, L, barras, area_b, ec, fyd, iteracoes) -> tuple[np.ndarray, 
         else:
             y = np.linalg.solve(H, -g)
         t = t0 + Z @ y
-        novo = np.array([max(abs(t[k]) / fyd, 1e-5) if b.tipo in ("tirante", "superior") else As[k]
+        novo = np.array([max(abs(t[k]) / fyd, 1e-5) if b.tipo in ACO else As[k]
                          for k, b in enumerate(barras)])
         if np.allclose(novo, As, rtol=1e-6):
             break
@@ -476,7 +539,7 @@ def _tensoes_biela(modelo, barras, t, U, k) -> tuple[float | None, float | None]
                    if bb.tipo == "biela" and no in (bb.i, bb.j) and t[m] < 0)
         area = modelo.nos[no].area * (V / Vtot if Vtot > 0 else 1.0)
         res.append(V / (area * s2) if area > 0 else None)
-    topo, base = (res[0], res[1]) if modelo.nos[b.i].tipo == "pilar" else (res[1], res[0])
+    topo, base = (res[0], res[1]) if modelo.nos[b.i].xyz[2] > modelo.nos[b.j].xyz[2] else (res[1], res[0])
     return topo, base
 
 

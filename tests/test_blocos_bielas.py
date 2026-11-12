@@ -134,23 +134,24 @@ def test_b3_duas_estacas_igual_a_blevot():
 
 
 def test_b3_momento_no_bloco_de_quatro_estacas():
-    """Pilar quadrado 0,4 com N = 2000 e My = 200: σ linear dá nos quartos +x a força
-    N/4 + My·(∫x nos quartos)/... À mão: Iy = 0,4⁴/12 = 2,1333e-3; quarto +x (0 ≤ x ≤ 0,2, 0 ≤ y ≤ 0,2):
-    ∫σ = N/4 + (My/Iy)·∫x dA = 500 + (My/Iy = 93 750 kN/m³)·(∫x dA = 0,2²/2·0,2 = 0,004) = 500 + 375 = 875; lado −x: 125.
-    As reações do R2 (Nokkentved) com e = 1,5: 500 ± 200·0,75/(4·0,5625) = 500 ± 66,667.
+    """Pilar quadrado 0,4 com N = 2000 e My = 100 (seção toda comprimida: σ = 12 500 ± 46 875·0,2 = 12 500 ± 9375 kPa).
+    À mão: Iy = 0,4⁴/12 = 2,1333e-3; quarto +x (0 ≤ x ≤ 0,2, 0 ≤ y ≤ 0,2): ∫σ = N/4 + (My/Iy)·∫x dA =
+    500 + (My/Iy = 46 875 kN/m³)·(∫x dA = 0,2²/2·0,2 = 0,004) = 500 + 187,5 = 687,5; lado −x: 312,5.
+    As reações do R2 (Nokkentved) com e = 1,5: 500 ± 100·0,75/(4·0,5625) = 500 ± 33,333.
     A treliça tem de equilibrar (resíduo nulo) e a soma das componentes verticais das bielas de cada estaca é a
-    reação dela."""
+    reação dela. (Até o Q.5c o teste usava My = 200, com a seção parcialmente tracionada e o quarto −x com a resultante
+    líquida; desde o Q.5d a parte tracionada vira arranque, D-204, e esse caso está no teste do arranque.)"""
     b = bloco_quatro()
-    res = bt.calcular(b, so_n(2000, My=200), beta=1.0, d_linha=0.1)   # bielas cruzadas levam carga ao lado −x
+    res = bt.calcular(b, so_n(2000, My=100), beta=1.0, d_linha=0.1)   # bielas cruzadas levam carga ao lado −x
     assert res.residuo == pytest.approx(0, abs=1e-6)
     sup = {n.id: n for n in res.modelo.nos if n.tipo == "pilar"}
     forcas = sorted(-n.forca[2] for n in sup.values())
-    assert forcas == pytest.approx([125.0, 125.0, 875.0, 875.0])
+    assert forcas == pytest.approx([312.5, 312.5, 687.5, 687.5])
     for est in b.estacas:
         k = next(i for i, n in enumerate(res.modelo.nos) if n.id == est.id)
         v = sum(-r.forca * abs(np.array(res.modelo.nos[r.barra.i].xyz)[2] - np.array(res.modelo.nos[r.barra.j].xyz)[2])
                 / r.comprimento for r in res.barras if r.barra.tipo == "biela" and k in (r.barra.i, r.barra.j))
-        esperado = 500 + (66.667 if est.x > 0 else -66.667)
+        esperado = 500 + (33.333 if est.x > 0 else -33.333)
         assert v == pytest.approx(esperado, abs=1e-2)
 
 
@@ -173,15 +174,55 @@ def test_b3_dois_pilares_e_pilar_parede_equilibram():
     assert all(x.forca <= 1e-6 for x in mn.barras if x.barra.tipo in ("biela", "nodal"))
 
 
-def test_b3_recusa_peso_proprio_e_secao_tracionada():
+def test_b3_recusa_peso_proprio():
     b = bloco_quatro()
     with pytest.raises(ValueError, match="sem o peso próprio"):
         bt.montar(b, Carregamento("C", {"P1": Esforcos(N=10)}), None)
-    with pytest.raises(bt.ForaDoDominio, match="tracionada"):
-        bt.calcular(b, so_n(100, My=200))
 
 
-def test_b3_equilibrio_aleatorio():
+def bloco_duas(alfa=0.0):
+    est = (Estaca("E1", -0.6, 0, 0.4, inclinacao=alfa, azimute=180.0), Estaca("E2", 0.6, 0, 0.4, inclinacao=alfa))
+    return Bloco("B", ((-1, -0.4), (1, -0.4), (1, 0.4), (-1, 0.4)), 0.8, est,
+                 (PilarNoBloco("P1", 0, 0, retangulo(0.4, 0.4)),))
+
+
+@pytest.mark.parametrize("solucao", ["elástica", "mínimo aço"])
+def test_b3_estaca_tracionada_e_arranque(solucao):
+    """Q.5d: duas estacas a ±0,6, pilar 0,4 × 0,4 com N = 400 e My = 300. À mão:
+    reações R = N/2 ± My·0,6/(2·0,6²) = 200 ± 250 → E1 = −50 (tração), E2 = 450.
+    Seção do pilar (flexão composta elástica, D-204): A = 0,16, Iy = 0,4⁴/12 = 2,1333e-3, σ = 2500 + 140 625·x (kPa);
+    linha neutra em x0 = −2500/140 625 = −0,017778; σ na borda −x = 2500 − 28 125 = −25 625. Tração na seção =
+    ½·25 625·(0,2 − 0,017778)·0,4 = 933,89 kN; compressão = ½·30 625·(0,2 + 0,017778)·0,4 = 1333,89 (diferença 400).
+    Nó superior tracionado: a única barra vertical é a de arranque (as demais estão na mesma cota), então a soma das
+    forças de arranque é 933,89. Nó da estaca tracionada: a única barra vertical é a de suspensão (nenhuma biela chega a
+    estaca tracionada), então a suspensão vale 50. Resíduo nulo nos dois métodos."""
+    res = bt.calcular(bloco_duas(), so_n(400, My=300), solucao=solucao, beta=1.0, d_linha=0.1)
+    assert res.residuo == pytest.approx(0, abs=1e-6)
+    arr = [r for r in res.barras if r.barra.tipo == "arranque"]
+    susp = [r for r in res.barras if r.barra.tipo == "suspensao"]
+    assert sum(r.forca for r in arr) == pytest.approx(0.5 * 25625 * (0.2 - 2500 / 140625) * 0.4, rel=1e-6)
+    assert sum(r.forca for r in arr) == pytest.approx(933.89, abs=0.01)
+    assert len(susp) == 1 and susp[0].forca == pytest.approx(50.0, rel=1e-6)
+    assert all(r.as_nec == pytest.approx(r.forca / (500 / 1.15 * 1000)) for r in arr + susp)
+    assert all(r.forca <= 1e-6 for r in res.barras if r.barra.tipo == "biela")
+
+
+def test_b3_estaca_inclinada():
+    """Duas estacas a ±0,6 inclinadas 10° para fora, N = 1400, β = 1, d' = 0,1 (cabeça no fundo): por simetria
+    R·cos α = 700. O nó da estaca fica no eixo na cota do tirante: x = 0,6 − 0,1·tg 10° = 0,582367. Com tg θ mínima 1,2
+    só as bielas dos quartos do mesmo lado chegam à estaca (h = √(0,482367² + 0,1²), tg θ = 0,7/h = 1,42). Equilíbrio
+    do nó em x: as bielas empurram para fora 700·0,482367/0,7 = 482,367; a estaca empurra para dentro 700·tg 10° =
+    123,429; tirante = 358,94."""
+    res = bt.calcular(bloco_duas(10.0), so_n(1400), beta=1.0, d_linha=0.1, tg_min=1.2)
+    assert res.residuo == pytest.approx(0, abs=1e-6)
+    (t,) = tirantes(res)
+    xe = 0.6 - 0.1 * math.tan(math.radians(10))
+    assert t.forca == pytest.approx(700 * (xe - 0.1) / 0.7 - 700 * math.tan(math.radians(10)), rel=1e-6)
+    assert t.forca == pytest.approx(358.94, abs=0.01)
+
+
+@pytest.mark.parametrize("m", [50.0, 2500.0])         # 2500: estacas e pilar tracionados (suspensão e arranque, Q.5d)
+def test_b3_equilibrio_aleatorio(m):
     rnd = random.Random(3)
     feitos = recusas = 0
     for _ in range(12):
@@ -189,13 +230,8 @@ def test_b3_equilibrio_aleatorio():
         est = tuple(Estaca(f"E{i}", rnd.uniform(-1.8, 1.8), rnd.uniform(-1.8, 1.8), 0.4) for i in range(n))
         b = Bloco("B", ((-2.3, -2.3), (2.3, -2.3), (2.3, 2.3), (-2.3, 2.3)), 1.4, est,
                   (PilarNoBloco("P1", rnd.uniform(-.3, .3), rnd.uniform(-.3, .3), retangulo(.5, .3), rnd.uniform(0, 90)),))
-        c = so_n(3000, Mx=rnd.uniform(-50, 50), My=rnd.uniform(-50, 50), Vx=rnd.uniform(-30, 30),
+        c = so_n(3000, Mx=rnd.uniform(-m, m), My=rnd.uniform(-m, m), Vx=rnd.uniform(-30, 30),
                  Vy=rnd.uniform(-30, 30), T=rnd.uniform(-10, 10))
-        if any(r.normal < 0 for r in rigido_6gl(b, c).estacas):
-            with pytest.raises(bt.ForaDoDominio, match="tracionada"):   # estaca tracionada: Q.5d
-                bt.calcular(b, c)
-            recusas += 1
-            continue
         for sol in ("elástica", "mínimo aço"):
             try:
                 res = bt.calcular(b, c, sol)
@@ -206,7 +242,7 @@ def test_b3_equilibrio_aleatorio():
             assert res.residuo == pytest.approx(0, abs=1e-6)
             assert all(x.forca <= 1e-6 for x in res.barras if x.barra.tipo == "biela")
             feitos += 1
-    assert feitos >= 8 and recusas >= 1
+    assert feitos >= 8
 
 
 def test_b3_quatro_estacas_com_momento_topologia_fixa():
@@ -282,3 +318,49 @@ def test_b3_cortante_e_torcao_fecham_o_equilibrio(esf, molas, px):
     for sol in ("elástica", "mínimo aço"):
         res = bt.resolver(m, b, sol)
         assert res.residuo == pytest.approx(0, abs=1e-6)
+
+
+@pytest.mark.parametrize("solucao", ["elástica", "mínimo aço"])
+def test_b3_pilar_em_l_com_tracao(solucao):
+    """Pilar em L (0,6 × 0,6 com abas de 0,2) sobre 4 estacas, com momento que traciona parte da seção. As forças
+    verticais nos nós do pilar (comprimidos e de arranque) reproduzem, em relação ao ponto do pilar, N, My e −Mx
+    (∫σ = N, ∫xσ = My, ∫yσ = −Mx, cabeçalho de `bielas.py`), e a treliça fecha o equilíbrio."""
+    l = ((-0.3, -0.3), (0.3, -0.3), (0.3, -0.1), (-0.1, -0.1), (-0.1, 0.3), (-0.3, 0.3))
+    b = bloco_quatro()
+    b = Bloco("B", b.contorno, b.altura, b.estacas, (PilarNoBloco("P1", 0, 0, l),), embutimento=0.05)
+    N, Mx, My = 800.0, -150.0, 250.0
+    res = bt.calcular(b, Carregamento("C", {"P1": Esforcos(N=N, Mx=Mx, My=My)}, com_peso_proprio=False),
+                      solucao=solucao, beta=1.0, d_linha=0.1)
+    assert res.residuo == pytest.approx(0, abs=1e-6)
+    pil = [n for n in res.modelo.nos if n.tipo == "pilar"]
+    assert any(n.forca[2] > 0 for n in pil)                    # há arranque
+    fz = [-n.forca[2] for n in pil]
+    assert sum(fz) == pytest.approx(N)
+    assert sum(f * n.xyz[0] for f, n in zip(fz, pil)) == pytest.approx(My)
+    assert sum(f * n.xyz[1] for f, n in zip(fz, pil)) == pytest.approx(-Mx)
+    assert sum(r.forca for r in res.barras if r.barra.tipo == "arranque") == pytest.approx(
+        sum(n.forca[2] for n in pil if n.forca[2] > 0), rel=1e-6)
+
+
+@pytest.mark.parametrize("solucao", ["elástica", "mínimo aço"])
+def test_b3_dois_pilares_um_tracionado(solucao):
+    """P1 com N = 2000 e Vx = 30, P2 todo tracionado com N = −200 (6 estacas). À mão: σ de P2 é uniforme −200/0,16,
+    então a seção inteira é tracionada e a soma dos arranques é 200 (só os nós comprimidos recebem bielas, então
+    nenhuma biela chega a um nó tracionado e o arranque não é inflado). Resíduo nulo com o pilar de N < 0 na
+    correção de cota (pesos |N|/Σ|N|)."""
+    est = tuple(Estaca(f"E{i}", x, y, 0.4) for i, (x, y) in
+                enumerate(((-1.5, -0.6), (-1.5, 0.6), (0, -0.6), (0, 0.6), (1.5, -0.6), (1.5, 0.6)), 1))
+    b = Bloco("B", ((-2, -1), (2, -1), (2, 1), (-2, 1)), 1.1, est,
+              (PilarNoBloco("P1", -0.75, 0, retangulo(.4, .4)), PilarNoBloco("P2", 0.75, 0, retangulo(.4, .4))),
+              embutimento=0.05)
+    c = Carregamento("C", {"P1": Esforcos(N=2000, Vx=30), "P2": Esforcos(N=-200)}, com_peso_proprio=False)
+    res = bt.calcular(b, c, solucao)
+    assert res.residuo == pytest.approx(0, abs=1e-6)
+    assert sum(r.forca for r in res.barras if r.barra.tipo == "arranque") == pytest.approx(200.0, rel=1e-6)
+    tracionados = {k for k, n in enumerate(res.modelo.nos) if n.tipo == "pilar" and n.forca[2] > 0}
+    assert not any(r.barra.tipo == "biela" and {r.barra.i, r.barra.j} & tracionados for r in res.barras)
+
+
+def test_b3_bloco_todo_tracionado_recusado():
+    with pytest.raises(bt.ForaDoDominio, match="nenhuma estaca comprimida"):
+        bt.calcular(bloco_quatro(), so_n(-400, Vx=20))

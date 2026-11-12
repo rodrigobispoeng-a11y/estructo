@@ -1,0 +1,290 @@
+"""Estado-limite último da seção (U.3, ADR-0011, proposta 3.3).
+
+Planos de ruína pelos pivôs dos domínios (NBR 6118:2023, 17.2.2, com εc2 e εcu da 8.2.10.1 e alongamento
+último do aço de 10‰), superfície de interação (N, Mx, My), curva Mx-My num N dado, curva N-M numa direção de
+momento dada e o aproveitamento de uma solicitação pelas três definições da D-224.
+
+Parâmetro dos planos de ruína numa direção θ (compressão do lado de z = x·cosθ + y·sinθ máximo):
+- t ∈ [0, 1], pivô A: barra mais tracionada com −10‰; borda comprimida de −10‰ a εcu (domínios 1 e 2);
+- t ∈ [1, 2], pivô B: borda comprimida com εcu; a borda oposta do concreto vai até 0 (domínios 3, 4 e 4a);
+- t ∈ [2, 3], pivô C: ponto a (1 − εc2/εcu)·h da borda comprimida com εc2; a borda oposta vai de 0 a εc2
+  (domínio 5, compressão uniforme εc2 em t = 3).
+Os três trechos se emendam com continuidade (t = 1 e t = 2 dão o mesmo plano dos dois lados).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+from scipy.optimize import brentq
+
+from estructo.concreto.secao.geometria import SecaoConcreto
+from estructo.concreto.secao.integracao import PlanoDeformacao, esforcos
+
+EPS_SU = 10e-3          # alongamento último convencional do aço (17.2.2, pivô A)
+
+
+@dataclass(frozen=True)
+class _Faixa:
+    z_topo: float       # fibra de concreto mais comprimida
+    z_base: float       # fibra de concreto oposta
+    z_aco: float        # barra mais tracionada (sem barras: a fibra oposta)
+
+
+def _faixa(secao: SecaoConcreto, theta: float) -> _Faixa:
+    c, s = math.cos(theta), math.sin(theta)
+    v = secao.extremos()
+    z = v[:, 0] * c + v[:, 1] * s
+    zb = [b.x * c + b.y * s for b in secao.barras]
+    return _Faixa(float(z.max()), float(z.min()), float(min(zb)) if zb else float(z.min()))
+
+
+def _plano(theta: float, a: float, b: float) -> PlanoDeformacao:
+    """ε = a + b·z, z = x·cosθ + y·sinθ ⇒ ε0 = a, φy = b·cosθ (coeficiente de x), φx = b·sinθ (de y)."""
+    return PlanoDeformacao(a, phi_x=b * math.sin(theta), phi_y=b * math.cos(theta))
+
+
+def _pela_reta(z1: float, e1: float, z2: float, e2: float) -> tuple[float, float]:
+    b = (e1 - e2) / (z1 - z2)
+    return e1 - b * z1, b
+
+
+def plano_de_ruina(secao: SecaoConcreto, theta: float, t: float) -> PlanoDeformacao:
+    """Plano de ruína na direção θ (rad) com o parâmetro t ∈ [0, 3] (ver o cabeçalho do módulo)."""
+    if not 0.0 <= t <= 3.0:
+        raise ValueError("t fora de [0, 3]")
+    conc = secao.concreto
+    ecu, ec2 = conc.eps_cu, conc.eps_c2
+    f = _faixa(secao, theta)
+    h = f.z_topo - f.z_base
+    if t <= 1.0:                                           # pivô A
+        e_topo = -EPS_SU + t * (ecu + EPS_SU)
+        if f.z_topo - f.z_aco < 1e-12:                     # só uma linha de barras no topo: tração uniforme
+            return _plano(theta, e_topo, 0.0)
+        return _plano(theta, *_pela_reta(f.z_topo, e_topo, f.z_aco, -EPS_SU))
+    if t <= 2.0:                                           # pivô B
+        a1, b1 = _pela_reta(f.z_topo, ecu, f.z_aco, -EPS_SU) if f.z_topo - f.z_aco > 1e-12 else (-EPS_SU, 0.0)
+        e_base_ini = a1 + b1 * f.z_base
+        e_base = e_base_ini + (t - 1.0) * (0.0 - e_base_ini)
+        return _plano(theta, *_pela_reta(f.z_topo, ecu, f.z_base, e_base))
+    z_c = f.z_topo - (1.0 - ec2 / ecu) * h                 # pivô C
+    e_base = (t - 2.0) * ec2
+    if abs(e_base - ec2) < 1e-15:
+        return _plano(theta, ec2, 0.0)
+    return _plano(theta, *_pela_reta(z_c, ec2, f.z_base, e_base))
+
+
+def dominio(secao: SecaoConcreto, theta: float, t: float) -> str:
+    """Domínio de deformação (17.2.2) do plano de ruína (θ, t): '1', '2', '3', '4', '4a' ou '5'."""
+    p = plano_de_ruina(secao, theta, t)
+    f = _faixa(secao, theta)
+    c, s = math.cos(theta), math.sin(theta)
+
+    def eps(z):
+        return p.e0 + (p.phi_y * c + p.phi_x * s) * z
+
+    if t <= 1.0:
+        return "1" if eps(f.z_topo) <= 0.0 else "2"
+    if t <= 2.0:
+        e_aco = eps(f.z_aco)
+        eyd = min((b.aco.eps_yd for b in secao.barras), default=0.0)
+        if e_aco <= -eyd:
+            return "3"
+        return "4" if e_aco < 0.0 else "4a"
+    return "5"
+
+
+# --- superfície e curvas ------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class PontoRuina:
+    theta: float
+    t: float
+    n: float
+    mx: float
+    my: float
+    dominio: str
+
+
+def _ponto(secao, theta, t) -> PontoRuina:
+    r = esforcos(secao, plano_de_ruina(secao, theta, t))
+    return PontoRuina(theta, t, r.n, r.mx, r.my, dominio(secao, theta, t))
+
+
+def superficie_interacao(secao: SecaoConcreto, n_theta: int = 72, n_t: int = 61) -> np.ndarray:
+    """Malha (n_theta × n_t × 3) de pontos (N, Mx, My) da superfície de interação, θ de 0 a 2π (sem repetir)."""
+    out = np.empty((n_theta, n_t, 3))
+    for i, th in enumerate(np.linspace(0.0, 2.0 * math.pi, n_theta, endpoint=False)):
+        for j, t in enumerate(np.linspace(0.0, 3.0, n_t)):
+            r = esforcos(secao, plano_de_ruina(secao, th, t))
+            out[i, j] = (r.n, r.mx, r.my)
+    return out
+
+
+def limites_normal(secao: SecaoConcreto) -> tuple[float, float]:
+    """(N mínimo, N máximo) resistentes: tração uniforme de 10‰ e compressão uniforme εc2 (t = 0 e t = 3).
+    HIPÓTESE CONSERVADORA: com armadura assimétrica, N(t) no pivô C pode ter pico antes de t = 3 (até ~1 % acima
+    de N(3) nos casos conferidos); esse excesso é desprezado aqui e nas curvas (D-224)."""
+    return (esforcos(secao, plano_de_ruina(secao, 0.0, 0.0)).n, esforcos(secao, plano_de_ruina(secao, 0.0, 3.0)).n)
+
+
+def _t_para_normal(secao: SecaoConcreto, theta: float, n_alvo: float, amostras: int = 13) -> float | None:
+    """Parâmetro t do plano de ruína na direção θ com N = n_alvo (primeira troca de sinal a partir de t = 3,
+    o lado mais comprimido; N cresce com t salvo pequenas oscilações do aço acima do pivô C)."""
+    ts = np.linspace(0.0, 3.0, amostras)
+    ns = np.array([esforcos(secao, plano_de_ruina(secao, theta, t)).n for t in ts]) - n_alvo
+    if abs(ns[-1]) < 1e-9:
+        return 3.0
+    for k in range(amostras - 1, 0, -1):
+        if ns[k - 1] * ns[k] <= 0.0:
+            if ns[k - 1] == 0.0:
+                return float(ts[k - 1])
+            return brentq(lambda t: esforcos(secao, plano_de_ruina(secao, theta, t)).n - n_alvo,
+                          ts[k - 1], ts[k], xtol=1e-12)
+    return None
+
+
+def curva_mx_my(secao: SecaoConcreto, n: float, n_theta: int = 72) -> list[PontoRuina]:
+    """Curva Mx-My (contorno da superfície no plano N = n). Vazia se n fora de [N mín, N máx]."""
+    pts = []
+    for th in np.linspace(0.0, 2.0 * math.pi, n_theta, endpoint=False):
+        t = _t_para_normal(secao, float(th), n)
+        if t is not None:
+            pts.append(_ponto(secao, float(th), t))
+    return pts
+
+
+class ForaDaCurva(ValueError):
+    """Neste N, a seção não resiste nem a M = 0 em relação à origem das coordenadas (o ponto de referência dos
+    momentos, que deve ser o eixo do pilar), ou a direção pedida não existe na curva."""
+
+
+def _direcao(mx: float, my: float) -> float:
+    """Direção do vetor momento no plano (My, Mx), em rad: atan2(Mx, My)."""
+    return math.atan2(mx, my)
+
+
+def _varredura(secao: SecaoConcreto, n: float, n_theta: int = 24):
+    """Amostra grossa da curva Mx-My em N = n: θ de 0 a 2π (com o fecho) e os (Mx, My) correspondentes."""
+    ths = np.linspace(0.0, 2.0 * math.pi, n_theta + 1)
+    ms = []
+    for th in ths:
+        t = _t_para_normal(secao, float(th), n)
+        if t is None:
+            raise ForaDaCurva("N fora dos limites resistentes em alguma direção")
+        r = esforcos(secao, plano_de_ruina(secao, float(th), t))
+        ms.append((r.mx, r.my))
+    return ths, np.array(ms)
+
+
+def _theta_para_direcao(secao: SecaoConcreto, n: float, beta: float, centro: tuple[float, float] = (0.0, 0.0),
+                        varredura=None) -> tuple[float, float]:
+    """(θ, t) do ponto da curva Mx-My em N = n na direção β vista do `centro` (Mx, My)."""
+    ths, ms = _varredura(secao, n) if varredura is None else varredura
+    cmx, cmy = centro
+    ang = [_direcao(mx - cmx, my - cmy) for mx, my in ms]
+    m = len(ths) - 1
+
+    def dif(th):
+        t = _t_para_normal(secao, th, n)
+        r = esforcos(secao, plano_de_ruina(secao, th, t))
+        return math.remainder(_direcao(r.mx - cmx, r.my - cmy) - beta, 2.0 * math.pi)
+
+    giro = sum(math.remainder(ang[k + 1] - ang[k], 2.0 * math.pi) for k in range(m))
+    if abs(abs(giro) - 2.0 * math.pi) > 1e-6:
+        raise ForaDaCurva("a curva Mx-My neste N não envolve o centro (M = 0 fora do núcleo de resistência)")
+    d = [math.remainder(a - beta, 2.0 * math.pi) for a in ang]
+    for k in range(m):
+        if abs(d[k]) < 1e-12:
+            return float(ths[k]), _t_para_normal(secao, float(ths[k]), n)
+        if d[k] * d[k + 1] < 0.0 and abs(d[k] - d[k + 1]) < math.pi:
+            th = brentq(dif, ths[k], ths[k + 1], xtol=1e-12)
+            return th, _t_para_normal(secao, th, n)
+    raise ForaDaCurva("direção de momento não encontrada na curva")
+
+
+def _razao_ao_contorno(secao: SecaoConcreto, n: float, mx: float, my: float) -> float:
+    """|S − C| / |R − C| no plano N = n, com C o centro da amostra da curva Mx-My (interior, pela convexidade da
+    curva) e R o ponto da curva na direção de S vista de C. ≤ 1 dentro, 1 no contorno, > 1 fora; infinito se
+    nenhum momento resiste em alguma direção neste N. Não depende de a curva envolver M = 0."""
+    try:
+        v = _varredura(secao, n)
+    except ForaDaCurva:
+        return math.inf
+    c = v[1][:-1].mean(axis=0)
+    dm = math.hypot(mx - c[0], my - c[1])
+    if dm == 0.0:
+        return 0.0
+    try:
+        th, t = _theta_para_direcao(secao, n, _direcao(mx - c[0], my - c[1]), centro=(c[0], c[1]), varredura=v)
+    except ForaDaCurva:                          # curva degenerada junto de N máximo: tratado como fora (conservador)
+        return math.inf
+    r = esforcos(secao, plano_de_ruina(secao, th, t))
+    return dm / math.hypot(r.mx - c[0], r.my - c[1])
+
+
+def momento_resistente(secao: SecaoConcreto, n: float, beta: float) -> PontoRuina:
+    """Ponto da curva Mx-My em N = n com o momento na direção β (rad, medido de +My para +Mx)."""
+    th, t = _theta_para_direcao(secao, n, beta)
+    return _ponto(secao, th, t)
+
+
+def curva_n_m(secao: SecaoConcreto, beta: float, n_pontos: int = 41) -> list[PontoRuina]:
+    """Curva N-M com o momento na direção β, de N mínimo a N máximo (pontos internos). Os N em que a curva
+    Mx-My não envolve M = 0 (seção assimétrica perto dos limites de N) ficam de fora."""
+    n_min, n_max = limites_normal(secao)
+    pontos = []
+    for n in np.linspace(n_min, n_max, n_pontos + 2)[1:-1]:
+        try:
+            pontos.append(momento_resistente(secao, float(n), beta))
+        except ForaDaCurva:
+            pass
+    return pontos
+
+
+# --- aproveitamento (D-224) ---------------------------------------------------------------------------------
+def aproveitamento_n_constante(secao: SecaoConcreto, n: float, mx: float, my: float) -> float:
+    """|M| / |M resistente| na direção do momento solicitante, com N constante (definição de projeto, D-224).
+    Momentos em relação à origem das coordenadas da seção (o eixo do pilar). N fora dos limites resistentes, ou
+    um N em que nem M = 0 resiste, dá infinito."""
+    n_min, n_max = limites_normal(secao)
+    if not n_min < n < n_max:
+        return math.inf
+    m = math.hypot(mx, my)
+    try:
+        r = momento_resistente(secao, n, _direcao(mx, my) if m > 0.0 else 0.0)
+    except ForaDaCurva:
+        return math.inf                         # nem M = 0 resiste neste N: fora da superfície
+    if m == 0.0:
+        return 0.0
+    return m / math.hypot(r.mx, r.my)
+
+
+def dentro_da_superficie(secao: SecaoConcreto, n: float, mx: float, my: float) -> bool:
+    """Pertinência de (N, Mx, My) à superfície de interação (contorno incluído)."""
+    return _razao_ao_contorno(secao, n, mx, my) <= 1.0
+
+
+def aproveitamento_radial(secao: SecaoConcreto, n: float, mx: float, my: float,
+                          origem: tuple[float, float, float] = (0.0, 0.0, 0.0)) -> float:
+    """1/λ, com λ tal que origem + λ·(S − origem) está na superfície (D-224: raio da origem ou do ponto de 1ª
+    ordem). A origem tem de estar dentro da superfície. A pertinência usa `_razao_ao_contorno`, que vale para
+    seção assimétrica em que a curva Mx-My não envolve M = 0."""
+    o = np.asarray(origem, dtype=float)
+    d = np.array([n, mx, my]) - o
+    if not np.any(d):
+        return 0.0
+
+    def fora(lam: float) -> float:
+        return min(_razao_ao_contorno(secao, *(o + lam * d)), 2.0) - 1.0
+
+    if fora(0.0) > 0.0:
+        raise ValueError("a origem do raio está fora da superfície de interação")
+    hi = 1.0
+    while fora(hi) <= 0.0:
+        hi *= 2.0
+        if hi > 1e6:
+            return 0.0
+    lo = hi / 2.0 if hi > 1.0 else 0.0
+    lam = brentq(fora, lo, hi, xtol=1e-12, rtol=1e-12)
+    return 1.0 / lam

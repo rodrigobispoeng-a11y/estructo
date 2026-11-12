@@ -99,3 +99,11 @@ def test_dados_invalidos_recusados():
         sp.detalhar(_dados(malhas={"inferior_x": sp.Malha(11.0, 3, 0.1)}))
     with pytest.raises(ValueError):
         sp.detalhar(_dados(malhas={"inferior_x": sp.Malha(10.0, True, 0.1)}))
+
+
+def test_nome_e_fck_validados():
+    # revisão do P.6a3: dados lidos de arquivo passam por aqui
+    assert sp.validar(_dados(fck=25.0)) == []
+    for kw, trecho in ((dict(fck="x"), "fck"), (dict(fck=True), "fck"), (dict(fck=-5.0), "fck"),
+                       (dict(nome=5), "nome"), (dict(nome="  "), "nome"), (dict(B=True), "B")):
+        assert any(trecho in e for e in sp.validar(_dados(**kw))), kw

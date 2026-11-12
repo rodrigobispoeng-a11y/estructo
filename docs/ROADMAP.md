@@ -373,7 +373,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] S.2c CT-03 e CT-04 (pórticos, diafragma, liberações, apoio elástico) e PyNite (MIT) como segundo cálculo
 - [x] S.3a Carga concentrada na barra: `CargaConcentrada` no contrato (esquema 3) e forças nodais equivalentes no núcleo
   (funções de forma exatas), base da transferência
-- [ ] S.3b Grelha resolvida e transferência das reações ao pórtico (ANA-02); primeira comparação com o TQS (K.7c)
+- [x] S.3b Grelha resolvida e transferência das ações das lajes ao pórtico (ANA-02): `analitico.transferencia`, cargas
+  concentradas nas vigas e nos pilares do pórtico, com balanço de força e momento (D-184)
+- [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; depende das molas G7/G11 (D-183) ou de
+  uma rodada do TQS com o apoio no pilar articulado
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
 - [ ] M.1 [validação] ADR do servidor MCP: SDK e licença, transporte local, níveis de permissão (Leitura, Proposta, Execução), mapeamento dos comandos de domínio e rastro na auditoria
@@ -513,7 +516,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     posição, faixa com a quantidade da aplicação), tabela e resumo sem perdas, notas e título (D-153)
   - [x] P.6a2b Cortes A-A e B-B (barras em U e em ponto, toco do pilar, magro), cotas da planta e dos cortes, marcas
     de corte; croquis no arranjo final (B-B à direita, A-A embaixo)
-  - [ ] P.6a3 Formulário da sapata no editor, que refaz o documento a cada mudança, com desfazer
+  - [x] P.6a3a Dados da aplicação no documento (`DocumentoDesenho.aplicacao`) e comando `sapata_desenho.refazer`
+    (troca só os objetos gerados, escala e níveis junto, com desfazer)
+  - [x] P.6a3b Janela da sapata: formulário que refaz o documento a cada campo, desfazer/refazer, salvar e abrir,
+    exportar DXF; Armaduras › Editor › Sapata
   - [ ] P.6a4 Faixas sob pilares, sapata associada, plataforma da trapezoidal, estribos e viga alavanca
   - [ ] P.6a5 [validação] Caso comparativo com o DXF do SapataCalc nas tolerâncias aceitas (D-149)
 - [ ] P.6g (pedido de 12/11/2026 09h42) Aplicação Escadas: menu próprio de detalhamento e ajuste da armadura das
@@ -598,7 +604,10 @@ Dúvidas D-200 a D-219.
   seção do pilar (quadrado equivalente, retangular, nenhuma); oráculo só com o livro (D-208)
 - [ ] Q.5h CSFM (campos de tensão compatíveis, Kaufmann et al. 2020) como método de comparação: 2D primeiro, depois 3D
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
-- [ ] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204)
+- [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);
+  estaca tracionada com suspensão e parte tracionada do pilar com arranque (oráculos à mão no teste)
+- [ ] Q.5d2 Estaca de seção poligonal (contrato), bloco todo tracionado (arranque direto às estacas) e treliça com momento não absorvido em bloco de vários pilares
+  (hoje recusado; depende do travamento, D-210)
 - [ ] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio
 - [ ] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes
 - [ ] Q.5g B4 integração de tensões do sólido e B5 otimização topológica, para comparar e visualizar
@@ -623,9 +632,10 @@ Começa com esforços digitados. Dúvidas D-220 a D-239. Exemplos resolvidos de 
   pilares do TQS V22 (prints das telas, a pedir quando o U.10 chegar)
 - [x] U.2 Núcleo da seção em `estructo/concreto/secao/`: polígonos com furos, barras, concreto C20–C90 (8.2.10.1, com
   ηc da 2023) nos diagramas de ELU e de 2ª ordem (D-223), aço bilinear; integração analítica por Green com tangente e
-  fibras de conferência; 27 testes com oráculos fechados (bloco 17/21 e 99/238, quad do scipy para n fracionário)
-- [ ] U.3 Equilíbrio e ELU da seção: plano de deformação para (N, Mx, My), domínios, superfície de interação, curvas
+  fibras de conferência; 30 testes com oráculos fechados (bloco 17/21 e 99/238, quad do scipy para n fracionário)
+- [x] U.3 Equilíbrio e ELU da seção: plano de deformação para (N, Mx, My), domínios, superfície de interação, curvas
   Mx-My e N-M, aproveitamento (D-224); oráculos fechados; Kimura e FundaCalc só como comparação
+  (`elu.py`, `equilibrio.py`; 22 testes; comparação com Kimura e FundaCalc e desempenho ficam para o U.12)
 - [ ] U.4 N-M-1/r em qualquer direção, EIsec e κ pela 15.3.1; oráculo fechado (trecho elástico e pontos de domínio à mão)
 - [ ] U.5 Lance isolado: le, λ, αb, λ1, M1d,mín e envoltória mínima, λ ≤ 200 (Emenda 1); norma aplicada à mão no teste
 - [ ] U.6a Curvatura aproximada (norma aplicada à mão no teste)

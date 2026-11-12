@@ -99,11 +99,28 @@ def retangulo_pilar(x: float, y: float, b: float, h: float, angulo: float = 0.0,
     return tuple((x + u * c - v * s, y + u * s + v * c) for u, v in locais)
 
 
+LADOS_CIRCULO = 48        # K.2e1 (D-81): lados do polígono que desenha o pilar circular
+
+
+def circulo_pilar(cx: float, cy: float, diametro: float, angulo: float = 0.0) -> tuple[Ponto, ...]:
+    """Polígono regular de LADOS_CIRCULO lados com a mesma área do círculo (D-81): raio r·√(π / (n/2·sen(2π/n))), um
+    pouco maior que d/2; anti-horário, o primeiro vértice no x local."""
+    n = LADOS_CIRCULO
+    raio = diametro / 2 * math.sqrt(math.pi / (n / 2 * math.sin(2 * math.pi / n)))
+    return tuple((cx + raio * math.cos(angulo + 2 * math.pi * k / n), cy + raio * math.sin(angulo + 2 * math.pi * k / n))
+                 for k in range(n))
+
+
 def contorno_do_pilar(pilar, lance) -> tuple[Ponto, ...]:
-    """Seção do pilar em planta no lance: o polígono do lance (pilar poligonal, vértices relativos a x; y) ou o
-    retângulo b × h pelo ângulo e pela inserção."""
+    """Seção do pilar em planta no lance: o polígono do lance (pilar poligonal, vértices relativos a x; y), o círculo
+    de diâmetro b (pilar circular, K.2e1; o centro é o do quadrado b × b pela inserção) ou o retângulo b × h pelo
+    ângulo e pela inserção."""
     if lance.poligono:
         return tuple((pilar.x + u, pilar.y + v) for u, v in lance.poligono)
+    if getattr(pilar, "forma", "") == "Circular":
+        quadrado = retangulo_pilar(pilar.x, pilar.y, lance.b, lance.b, pilar.angulo, pilar.insercao)
+        cx, cy = sum(q[0] for q in quadrado) / 4, sum(q[1] for q in quadrado) / 4
+        return circulo_pilar(cx, cy, lance.b, pilar.angulo)
     return retangulo_pilar(pilar.x, pilar.y, lance.b, lance.h, pilar.angulo, pilar.insercao)
 
 

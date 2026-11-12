@@ -6,6 +6,17 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 11/11/2026 — K.2e1, pilar circular
+
+- O K.2e foi dividido: K.2e1 pilar circular (este), K.2e2 corpos pelas juntas, K.2e3 pilar Em L, Em U e Perfil (e o
+  poligonal com lado inclinado), K.2e4 mecanismo (com o solver).
+- `solidos.circulo_pilar` e `contorno_do_pilar`: o pilar Circular vira polígono de 48 lados com a área do círculo,
+  diâmetro = b, centro pela inserção (D-81). Planta, 3D, encontros, snaps e peso próprio usam esse contorno.
+- `portico.secao_circular`: seção exata do círculo (geometria.secoes); o K2-SECAO continua para Em L, Em U e Perfil.
+- Título "Ø40"; painel: "Dimensão b (Ø no circular)" e Forma Circular saindo do poligonal.
+- Testes: `tests/test_pilar_circular.py` (área do contorno = π·d²/4, centro pela inserção, seção A/I/J à mão, título,
+  Em L recusado, painel). Captura `docs/capturas/K2e1-pilar-circular.png`.
+
 ## 11/11/2026 — J.18d, fontes GOST e Romans como padrão
 
 - `estructo_ui/tema/fontes/`: OpenGost Type A TT e Type B TT (SIL OFL 1.1) com o `OFL.txt`; `tema.qt.registrar_fontes`

@@ -39,7 +39,7 @@ def descricao_pilar(edificio: Edificio) -> DescricaoObjeto:
         Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
         Propriedade("planta_secao", "Seção na planta", "Seção", CALCULADO, calcular=lambda o: o.get("planta_secao")),
         Propriedade("escopo", "Alterar a seção em", "Seção", ESCOLHA, opcoes=ESCOPOS),
-        Propriedade("b", "Dimensão b", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+        Propriedade("b", "Dimensão b (Ø no circular)", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                     minimo_inclusivo=False, casas=1),
         Propriedade("h", "Dimensão h", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                     minimo_inclusivo=False, casas=1),
@@ -252,10 +252,13 @@ class AtributosPilar(_NaOcorrencia):
             lance = self._lance()
             if lance is not None:
                 el.alterar_secao(self.pilar, lance.pavimento_id, escopo=self.escopo, **{chave: valor})
-        elif chave == "forma" and valor == "Retangular" and (self._lance() is not None and self._lance().poligono):
-            # 10/11/2026: com b e h travados no poligonal, a Forma Retangular volta a seção ao b × h guardado (D-42)
+        elif chave == "forma" and valor in ("Retangular", "Circular") and (self._lance() is not None
+                                                                         and self._lance().poligono):
+            # 10/11/2026: com b e h travados no poligonal, a Forma Retangular volta a seção ao b × h guardado (D-42);
+            # K.2e1: a Circular também sai do polígono, com o diâmetro = b guardado
             lance = self._lance()
             el.alterar_secao(self.pilar, lance.pavimento_id, escopo=self.escopo, b=lance.b)
+            self.pilar.forma = valor
         else:
             setattr(self.pilar, chave, valor)
             if chave in ("nasce_pavimento_id", "morre_pavimento_id"):

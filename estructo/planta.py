@@ -165,6 +165,15 @@ def _lance_que_chega(edificio, pilar, pavimento_id: str):
     return None if lance is None else (p, lance)
 
 
+def _dimensao_pilar(pilar, lance) -> str:
+    """Texto da seção no título: b/h, Ø do circular (K.2e1) ou a área do poligonal em cm²."""
+    if lance.poligono:
+        return f"A={abs(pg.area_assinada(lance.poligono)) * 1e4:.0f} cm²"
+    if getattr(pilar, "forma", "") == "Circular":
+        return f"Ø{_cm(lance.b)}"
+    return f"{_cm(lance.b)}/{_cm(lance.h)}"
+
+
 def _figuras_pilares(edificio, pavimento) -> list[Figura]:
     from estructo.modelo import pavimento_tipo as pt
     saida = []
@@ -179,8 +188,7 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
         if lance is None:
             continue
         base = _anti_horario(contorno_do_pilar(p, lance))
-        dimensao = (f"{_cm(lance.b)}/{_cm(lance.h)}" if not lance.poligono       # poligonal: área da seção em cm²
-                    else f"A={abs(pg.area_assinada(lance.poligono)) * 1e4:.0f} cm²")
+        dimensao = _dimensao_pilar(pilar, lance)
         abaixo, superior = (), ""
         if situacao == "passa":           # variação de seção: a do lance que chega e a do que sobe "(sup)"
             de_baixo = _lance_que_chega(edificio, pilar, pavimento.id)
@@ -189,7 +197,7 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
                 outra = _anti_horario(contorno_do_pilar(pb, lb))
                 if any(math.dist(a, b) > pg.TOL for a, b in zip(sorted(outra), sorted(base))):
                     abaixo, superior = outra, f"{dimensao} (sup)"
-                    dimensao = f"{_cm(lb.b)}/{_cm(lb.h)}"
+                    dimensao = _dimensao_pilar(pb, lb)
         pontos = base + abaixo
         posicao = (max(q[0] for q in pontos), min(q[1] for q in pontos))       # baixo à direita
         desl = pilar.deslocamento_titulo

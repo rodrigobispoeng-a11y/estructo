@@ -8,10 +8,12 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Um push novo no mesmo ramo/PR cancela a execução anterior ainda em curso.
+# Um push novo no mesmo PR cancela a execução anterior ainda em curso. No main a
+# execução em curso termina (senão, com merges frequentes, o main nunca fica verde);
+# só a pendente mais antiga é trocada pela mais nova.
 concurrency:
   group: testes-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   pytest:

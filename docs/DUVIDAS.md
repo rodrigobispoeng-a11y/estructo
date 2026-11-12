@@ -147,6 +147,19 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   ≥ 3φ no plano normal; e o arranque usa como comprimento disponível h − d' (da face superior até o tirante).
 - Estado: aberta.
 
+## D-241 — Armaduras complementares e pressão de contato no bloco rígido (aberta, 12/11/2026, Q.6a)
+
+- Data: 12/11/2026. Item: Q.6a. Código: `estructo/fundacoes/blocos/complementares.py`.
+- Lacunas: (1) a 22.7.4.1.3 exige suspensão nos casos que cita, mas não fixa a parcela da carga a equilibrar;
+  (2) a 22.7.4.1.5 torna obrigatórias as armaduras laterais e superior com estacas numa única linha, sem fixar a
+  quantidade; (3) a 21.2.1 pede reduzir a resistência com carga não uniforme, sem fixar quanto; (4) Ac1 com pilar
+  excêntrico ou de forma qualquer.
+- Hipóteses adotadas (conservadoras): (1) e (2) só se aponta a exigência, sem quantidade, até o Eng. Rodrigo definir o
+  critério do escritório; (3) a tensão comparada é a máxima da flexão composta elástica da seção do pilar;
+  (4) Ac1 é o pilar ampliado em torno do próprio centroide até tocar o contorno do bloco (homotética, Ac1/Ac0 = k²);
+  retângulo com lados em proporção maior que 2 fica sem aumento.
+- Estado: aberta.
+
 ## D-235 — Que fontes podem ser oráculo nos testes de pilares (respondida em parte, 12/11/2026, U.1)
 
 - Data: 12/11/2026. Item: U.1 (proposta em `docs/pilares/PROPOSTA-PILARES.md`, 1.6).
@@ -316,6 +329,24 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Proposta (hipótese conservadora até a resposta): até chegarem, o Q.9 não começa; o padrão provisório é o do SapataCalc (`armacao.py`) e a prancha de exemplo do TQS. Sugestão de pasta: `Estructo_v0.1\REF-BLOCOS` (fora do repositório, como os DXFs do TQS).
 - Estado: **RESPONDIDA em 12/11/2026 (08h40)**: quatro pranchas de blocos do escritório recebidas, guardadas em
   `privado/REF-BLOCOS/` (fora do repositório, obra de cliente); padrão resumido em `docs/blocos/PADRAO-DESENHO-BLOCOS.md`.
+
+## D-216 — Bloco no modelo: ponto do pilar, materiais padrão e o que fica fora (hipóteses adotadas, 12/11/2026, Q.2b1)
+
+- Data: 12/11/2026. Item: Q.2b1. Combinado com a frente de blocos: o elemento do modelo converte para o
+  `contrato.Bloco` sem duplicar campos (as estacas do modelo são as próprias `contrato.Estaca`).
+- Hipóteses adotadas:
+  - o bloco é da planta (normalmente a Fundação), com origem, ângulo e contorno locais (o sistema do contrato); o topo
+    fica na cota da planta menos o desnível do topo (positivo para baixo, como o DFS);
+  - pilar no bloco: o ponto onde chegam os esforços é o centroide da seção do pilar na planta do bloco; o polígono vai
+    já girado (rotação 0), para valer em qualquer forma de pilar. Se o pórtico (U.9) entregar os esforços em outro
+    ponto (o de inserção, por exemplo), a conversão translada os momentos; a combinar com a frente de pilares;
+  - fck vazio = fck das fundações do edifício; fyk vazio = 500 MPa (CA-50); cobrimento vazio = o do usuário no
+    edifício para "em contato com o solo" ou o nominal da NBR 6118, tabela 7.2, nessa linha, pela CAA e pela edição;
+  - o peso próprio do bloco não entra no somatório da planta: vai pelo `Carregamento` do contrato (D-206);
+  - 3D: estaca vertical como cilindro de mesma área (D-81), com o comprimento informado ou um toco de 1 m só para a
+    vista; estaca inclinada ainda não é desenhada.
+- Pergunta aberta: o pilar que nasce no bloco deve ter "Nasce em" = "Pilar, bloco, sapata ou tubulão" obrigatório
+  (hoje não há aviso) e a ligação deve ser automática ao lançar o bloco sob o pilar (Q.2b2)?
 
 ## D-215 — Combinações do bloco: desaprumo, caso misto do TQS e sinal de Mz (aberta, 12/11/2026, Q.4)
 
@@ -601,7 +632,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   trocar no caso comparativo do pórtico com o TQS, que diz qual dos dois o TQS usa).
 - Pilar Perfil (K.2e5b) continua erro: falta o catálogo de perfis (fonte, nomes e dimensões), que não se inventa.
 
-## D-160 — Onde guardar o registro de ações da IA (aberta, 12/11/2026, M.1)
+## D-160 — Onde guardar o registro de ações da IA (respondida, 12/11/2026, M.1)
+- RESPONDIDA pelo aceite do ADR-0008 pelo Eng. Rodrigo em 12/11/2026 ("aprovo o ADR 008"): vale a hipótese (registro dentro do arquivo do projeto, só acrescentando linhas).
 - Item: M.1 (ADR-0008, seção 6).
 - Pergunta: o registro de cada pedido da IA (cliente, nível, ferramenta, parâmetros, resultado, IDs, revisão) vai
   dentro do arquivo do projeto, junto com o modelo, ou num arquivo à parte ao lado dele?
@@ -609,7 +641,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   a trilha de auditoria da emissão (PLANEJAMENTO 7.5). O custo é o arquivo crescer com o uso.
 - Resolve com: decisão do Eng. Rodrigo na validação do ADR-0008.
 
-## D-161 — Ações que hoje não passam por comando de domínio (aberta, 12/11/2026, M.1)
+## D-161 — Ações que hoje não passam por comando de domínio (respondida, 12/11/2026, M.1)
+- RESPONDIDA pelo aceite do ADR-0008 pelo Eng. Rodrigo em 12/11/2026 ("aprovo o ADR 008"): vale a hipótese (fora do MCP até virarem comando de domínio).
 - Item: M.1. Pavimentos, critérios, materiais, seções, unidades, estilos e outras configurações mudam por
   `QUndoCommand` da interface (`SubstituirEdificio`, `SubstituirCriterios`, `SubstituirMateriais`... em
   `estructo_ui/janelas/`, e `AlterarValor`/`TrocarEstado` na janela principal). Têm desfazer, mas não passam pelo
@@ -619,7 +652,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   ROADMAP (princípio 1 do PLANEJAMENTO 10.1: um caminho só).
 - Resolve com: validação do ADR-0008.
 
-## D-162 — Proposta da IA quando o modelo mudou antes do aceite (aberta, 12/11/2026, M.1)
+## D-162 — Proposta da IA quando o modelo mudou antes do aceite (respondida, 12/11/2026, M.1)
+- RESPONDIDA pelo aceite do ADR-0008 pelo Eng. Rodrigo em 12/11/2026 ("aprovo o ADR 008"): vale a hipótese (proposta recusada como obsoleta; a IA planeja de novo).
 - Item: M.1 (ADR-0008, seção 4).
 - Pergunta: se o engenheiro mexe no modelo enquanto uma proposta da IA espera o aceite, a proposta é recusada como
   obsoleta ou é replanejada sozinha sobre o modelo novo?
@@ -627,7 +661,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   vê a nova prévia.
 - Resolve com: validação do ADR-0008.
 
-## D-163 — Unidades na borda MCP (aberta, 12/11/2026, M.1)
+## D-163 — Unidades na borda MCP (respondida, 12/11/2026, M.1)
+- RESPONDIDA pelo aceite do ADR-0008 pelo Eng. Rodrigo em 12/11/2026 ("aprovo o ADR 008"): vale a hipótese (unidades fixas do perfil TQS do ADR-0001, declaradas no esquema).
 - Item: M.1 (ADR-0008, seção 5).
 - Pergunta: a tela segue um perfil de apresentação configurável por projeto (ADR-0001). A borda MCP segue esse perfil
   em cada chamada, ou usa unidades fixas declaradas em cada parâmetro, independentes do perfil?

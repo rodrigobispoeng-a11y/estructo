@@ -26,6 +26,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from estructo import criterios as cr
+from estructo.analitico import checagem
 from estructo.analitico import contrato as ct
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
@@ -766,7 +767,8 @@ class _Gerador:
             tuple(sorted(self.offsets.values(), key=lambda x: x.id)), tuple(sorted(self.vinculos, key=lambda x: x.id)),
             conjuntos, tuple(sorted(set(self.diag), key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem))),
             diafragmas=tuple(sorted(self._diafragmas, key=lambda d: d.id)))
-        return ct.com_hash(snap)
+        # K.6: checagem sem solver; nó solto e grupo sem apoio o gerador já deu com os nomes dos elementos
+        return checagem.anexar(ct.com_hash(snap), omitir=("K6-NO-SOLTO", "K6-SEM-APOIO"))
 
 
 def gerar(projeto, edificio) -> ct.AnalysisSnapshot:

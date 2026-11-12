@@ -8,6 +8,31 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 ---
 
+## D-90 — Checagem do modelo analítico sem solver (hipóteses adotadas, 12/11/2026, K.6)
+
+- Data: 12/11/2026. Item: K.6. Código: `estructo/analitico/checagem.py`.
+- A checagem lê só o contrato do snapshot e roda no fim dos dois geradores (pórtico e grelha). Nó solto e grupo sem
+  apoio continuam com a mensagem do gerador (K2-/K3-, com os nomes dos elementos); os demais achados saem com o
+  código K6-.
+- Mecanismo previsível sem solver = nó em que todas as barras liberam as três rotações locais, sem mola, e nenhum
+  vínculo prende as rotações ativas do nó. Liberações parciais (por exemplo só RY e RZ, ou barras colineares rotuladas
+  que formam mecanismo geométrico) e mau condicionamento só aparecem com a matriz de rigidez, no G04. Hipótese
+  conservadora: o que a topologia não prova fica para o solver, que bloqueia matriz singular (nunca mola artificial).
+- Vários grupos conexos, todos apoiados, são aviso (pode ser intencional), não erro. Grupo sem apoio é erro.
+- Nós no mesmo ponto sem barra entre eles são aviso; não avisa quando os dois têm vínculo vindo do mesmo elemento,
+  porque na grelha com G7 cada viga tem nó e vínculo próprios no pilar (D-52). Achado da revisão: quando uma linha
+  da malha corre sobre a face de um pilar dentro da laje, a barra que chega à face termina no nó de apoio G11 e a
+  barra que passa ao longo da face tem nó próprio no mesmo ponto, sem ligação; o aviso aparece e fica até a pendência
+  "malha sobre a face do pilar" do K.3d.
+- Apoio só pelas barras: o diafragma liga os grupos (não são desconexos), mas não leva apoio, porque prende só o
+  plano (UX, UY, RZ), não o UZ nem a flexão vertical. Grupo ligado ao resto só pelo diafragma e sem vínculo é erro.
+- O elo rígido pode ter comprimento nulo (só une os nós); barra deformável com trecho entre offsets ≤ 1e-6 m ou com
+  os offsets cruzados é erro.
+- Mola num GL que o mesmo vínculo já prende, restrição em GL inativo do nó e vínculo vazio são aviso; dois vínculos
+  no mesmo nó, escravo de diafragma preso num GL do diafragma, escravo em dois diafragmas, escravo de outro corpo e
+  mestre com barra ou vínculo são erro (PLANEJAMENTO: impedir vínculos redundantes e mestres unindo torres).
+- Estado: aberta para conferência do Eng. Rodrigo. Edifício-exemplo: nenhum achado K6 (teste de integração).
+
 ## D-01 — Itens de materiais na NBR 6118:2026 (resolvida)
 - Data: 05/11/2026. Item: C.4.
 - Pergunta: as fórmulas de Eci, Ecs (8.2.8) e fct (8.2.5), o Es do aço (8.3.5) e os pesos específicos (8.2.2) mudaram na edição 2026? O agente não tem o texto da 2026.

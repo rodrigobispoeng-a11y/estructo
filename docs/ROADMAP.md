@@ -503,8 +503,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   pilares do escritório, D-231); formulário e desenho sobre os mesmos dados, verificação quando houver esforços (G04T/G10A)
   - [x] P.6a1 Sapata: dados da forma e arranjo das malhas; posições com as regras do SapataCalc (trechos para cima
     em cm, 2ª camada com perna menor de um ø, folga das dobras, espaçamento para baixo em 0,5 cm, avisos)
-  - [ ] P.6a2 Sapata no documento: planta com a barra representativa e a distribuição, cortes A-A e B-B, croquis,
-    tabela, notas e título (a vista do ferro em planta sem contar na tabela, D-153)
+  - [x] P.6a2a Sapata no documento: planta com a barra representativa e a faixa, croquis como ferros (um por
+    posição, faixa com a quantidade da aplicação), tabela e resumo sem perdas, notas e título (D-153)
+  - [ ] P.6a2b Cortes A-A e B-B (barras em U e em ponto, toco do pilar, magro), cotas da planta e dos cortes, marcas
+    de corte; croquis no arranjo final (B-B à direita, A-A embaixo)
   - [ ] P.6a3 Formulário da sapata no editor, que refaz o documento a cada mudança, com desfazer
   - [ ] P.6a4 Faixas sob pilares, sapata associada, plataforma da trapezoidal, estribos e viga alavanca
   - [ ] P.6a5 [validação] Caso comparativo com o DXF do SapataCalc nas tolerâncias aceitas (D-149)

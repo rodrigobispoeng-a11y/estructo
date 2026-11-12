@@ -32,10 +32,12 @@ def quantidade(comprimento: float, espacamento: float) -> int:
 
 @dataclass(frozen=True)
 class Faixa:
-    """Faixa de distribuição: segmento de `inicio` a `fim` (m) e espaçamento nominal (m)."""
+    """Faixa de distribuição: segmento de `inicio` a `fim` (m) e espaçamento nominal (m). `quantidade_fixa` (P.6a2,
+    D-153): quantidade dada pelo dimensionamento da aplicação (o espaçamento fica o escrito); sem ela, teto(L/s) + 1."""
     inicio: tuple
     fim: tuple
     espacamento: float
+    quantidade_fixa: int | None = None
 
     def __post_init__(self) -> None:
         for p in (self.inicio, self.fim):
@@ -45,6 +47,11 @@ class Faixa:
                 if not (isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c)):
                     raise ValueError("coordenada inválida")
         _num(self.espacamento, "espaçamento")
+        q = self.quantidade_fixa
+        if q is not None and not (isinstance(q, int) and not isinstance(q, bool) and q >= 1):
+            raise ValueError("quantidade fixa da faixa deve ser inteiro positivo")
+        if q == 1 and math.dist(self.inicio, self.fim) > _TOL:
+            raise ValueError("faixa com comprimento precisa de 2 barras ou mais")
         object.__setattr__(self, "inicio", (float(self.inicio[0]), float(self.inicio[1])))
         object.__setattr__(self, "fim", (float(self.fim[0]), float(self.fim[1])))
 
@@ -54,6 +61,8 @@ class Faixa:
 
     @property
     def quantidade(self) -> int:
+        if self.quantidade_fixa is not None:
+            return self.quantidade_fixa
         return quantidade(self.comprimento, self.espacamento)
 
     @property

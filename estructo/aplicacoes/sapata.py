@@ -87,6 +87,9 @@ class SapataDados:
     fck: float | None = None       # MPa
     malhas: dict = field(default_factory=dict)
     pilares: list = field(default_factory=list)    # [(id, contorno [(x, y)] m, origem no centro da base)]
+    # m, trapezoidal: a plataforma é a caixa dos pilares mais a folga, limitada à base (como o SapataCalc, que pede a
+    # folga sem valor padrão; o desenho recusa a trapezoidal com pilares e sem folga)
+    folga: float | None = None
 
 
 def validar(d: SapataDados) -> list[str]:
@@ -102,6 +105,8 @@ def validar(d: SapataDados) -> list[str]:
     hb = d.h0 if d.h0 is not None else d.h
     if d.cobrimento >= hb / 2:
         erros.append("cobrimento deve ser menor que a metade da altura na borda")
+    if d.folga is not None and not (isinstance(d.folga, (int, float)) and math.isfinite(d.folga) and d.folga >= 0):
+        erros.append("folga da plataforma deve ser zero ou positiva")
     if d.aco not in br.PINO_GANCHO:
         erros.append("aço deve ser 50A ou 60A")
     for chave, m in d.malhas.items():

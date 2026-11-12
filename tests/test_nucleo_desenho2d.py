@@ -113,9 +113,42 @@ def test_botao_do_meio_e_roda_no_canvas(editor, qtbot):
     assert editor.escala() == e0
 
 
-def test_grade_some_no_plotagem_e_passo_pelo_zoom(editor):
+class _Pintor:
+    """Conta as linhas que a grade pede (o QPainter de verdade não diz o que desenhou)."""
+
+    def __init__(self):
+        self.linhas = 0
+
+    def setPen(self, _caneta):  # noqa: N802
+        pass
+
+    def drawLine(self, _a, _b):  # noqa: N802
+        self.linhas += 1
+
+
+class _EditorNoPapel(_Editor):
+    @property
+    def modo_plotagem(self):
+        return True
+
+
+def test_grade_some_no_plotagem_e_passo_pelo_zoom(editor, qtbot):
+    from PySide6.QtCore import QRectF
     assert editor.passo_da_grade() == pl.passo_grade(1.0 / editor.escala())
     assert not editor.modo_plotagem and editor.cores["x"] == nv.CORES_APOIO[False]["x"]
+    retangulo = QRectF(0.0, 0.0, 10 * editor.passo_da_grade(), 10 * editor.passo_da_grade())
+    pintor = _Pintor()
+    editor.desenhar_grade(pintor, retangulo)
+    assert pintor.linhas > 2                        # grade e os dois eixos da origem
+    editor._definir_grade(False)
+    pintor = _Pintor()
+    editor.desenhar_grade(pintor, retangulo)
+    assert pintor.linhas == 2                       # só os eixos da origem
+    papel = _EditorNoPapel()
+    qtbot.addWidget(papel)
+    pintor = _Pintor()
+    papel.desenhar_grade(pintor, retangulo)
+    assert pintor.linhas == 0 and papel.fundo_pintado().name() == "#ffffff"
 
 
 def test_a_planta_e_uma_aplicacao_do_nucleo(qtbot):

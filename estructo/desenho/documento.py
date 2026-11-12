@@ -111,6 +111,8 @@ def validar(doc: DocumentoDesenho) -> list[str]:
     erros = []
     if doc.tipo not in TIPOS_DOCUMENTO:
         erros.append(f"tipo de documento desconhecido ({doc.tipo})")
+    if not isinstance(doc.nome, str) or not isinstance(doc.id, str) or not doc.id:
+        erros.append("nome e identificador do documento são texto")
     if not _inteiro(doc.escala) or not ESCALA_MIN <= doc.escala <= ESCALA_MAX:
         erros.append(f"escala de 1:{ESCALA_MIN} a 1:{ESCALA_MAX}")
     if not doc.niveis:
@@ -126,6 +128,8 @@ def validar(doc: DocumentoDesenho) -> list[str]:
         if not isinstance(n.visivel, bool) or not isinstance(n.travado, bool):
             erros.append(f"nível {n.numero}: visível e travado são sim ou não")
     ids = [o.id for o in doc.objetos]
+    if not all(isinstance(k, str) and k for k in ids):
+        erros.append("identificador de objeto deve ser texto")
     if len(set(ids)) != len(ids):
         erros.append("identificador de objeto repetido")
     validos = set(numeros)

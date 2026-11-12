@@ -31,6 +31,8 @@ def test_niveis_visiveis_e_travados():
 
 @pytest.mark.parametrize("mexer, trecho", [
     (lambda d: setattr(d, "escala", 0), "escala"),
+    (lambda d: setattr(d, "nome", 12), "são texto"),
+    (lambda d: d.objetos.append(dd.ObjetoDesenho(0, dt.Primitiva("Linha", [(0, 0), (1, 1)]), id=3)), "deve ser texto"),
     (lambda d: setattr(d, "escala", 20.0), "escala"),
     (lambda d: d.niveis.append(dd.NivelDesenho(0, "De novo")), "repetido"),
     (lambda d: setattr(d, "niveis", []), "ao menos um nível"),

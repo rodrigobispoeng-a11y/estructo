@@ -48,7 +48,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
     for chave in ("portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol", "portico_trecho_rigido",
                   "portico_trecho_rigido_fracao_h", "portico_mulaxi", "portico_divisor_torcao_vigas",
                   "portico_secao_t", "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
-                  "inercia_vigas", "inercia_pilares"):
+                  "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
     saida["P9_els"] = ct.Parametro("P9_els", 1.0, "padrão do perfil (rigidez integral no ELS)")
@@ -556,7 +556,8 @@ class _Gerador:
                 lados.append(None)
                 continue
             q_fim = (m[0] + n[0] * fim, m[1] + n[1] * fim)
-            vizinha = any(pg.distancia_ponto_segmento(q_fim, q0, q1) <= rr.b / 2 + gr.FOLGA + pg.TOL
+            folga = self.p_pav("grelha_folga_laje_viga", pav)
+            vizinha = any(pg.distancia_ponto_segmento(q_fim, q0, q1) <= rr.b / 2 + folga + pg.TOL
                           for rr, ee in outras for q0, q1 in zip(ee, ee[1:]))
             distancia = max(0.0, fim - r.b / 2)
             lados.append((distancia, vizinha, rl.espessura))

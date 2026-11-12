@@ -6,6 +6,15 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.3d4, folga laje–viga como critério
+
+- A folga fixa de 2 cm (hipótese do K.3) virou o critério `grelha_folga_laje_viga` (Modelo de grelha, padrão 0,02 m,
+  0 a 0,20 m), usado na ponta da barra de laje da grelha e na busca da vizinha da mesa T no pórtico.
+- Testes: `tests/test_grelha_folga.py` (V4 a 3 cm do bordo da laje: com 2 cm a laje fica livre; com 4 cm liga no eixo)
+  e `test_portico_espacial.py::test_mesa_vizinha_pela_folga_laje_viga` (vizinha da mesa T com 2 e 4 cm).
+- Nervuradas e treliçadas: aguardam as dimensões das fôrmas (catálogo do TQS ou lista do escritório), pedidas ao
+  Eng. Rodrigo em 12/11/2026.
+
 ## 12/11/2026 — K.3d2, laje sobre pilar: G11 desligado, G13 e G14
 
 - `grelha.py`: com `grelha_apoio_laje_pilar_independente` = 0, a laje que chega à face do pilar sem viga vai ao nó do

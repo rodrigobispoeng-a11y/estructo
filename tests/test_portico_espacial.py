@@ -729,3 +729,31 @@ def test_canto_em_l_obtuso_e_trinta_graus():
         if elo_esperado is not None:
             # os nós saem arredondados a 1e-9 m (ct.arred): o comprimento do elo carrega esse arredondamento
             assert math.dist(*pts) == pytest.approx(elo_esperado, abs=1e-8)
+
+
+def test_mesa_vizinha_pela_folga_laje_viga():
+    """K.3d4: a vizinha da mesa usa o critério `grelha_folga_laje_viga`. Vigas 15 × 50 de 12 m em y = 0 e y = 2,105; a
+    laje vai até y = 2,00, 3 cm antes da face da V2 (2,03). O fim da laje fica a 0,105 do eixo da V2.
+    Folga 0,02: 0,075 + 0,02 = 0,095 < 0,105, sem vizinha, bordo livre: b1 = min(0,1·12; 2,00 − 0,075) = 1,2.
+    Folga 0,04: 0,115 ≥ 0,105, vizinha: b2 = 2,00 − 0,075 = 1,925 e b1 = min(1,2; 0,5·1,925) = 0,9625.
+    O valor de edifício vai aos parâmetros do snapshot."""
+    def caso(folga=None):
+        proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+        fund, cob = ed.pavimentos
+        for i, (x, y) in enumerate(((0.0, 0.0), (12.0, 0.0), (0.0, 2.105), (12.0, 2.105)), start=1):
+            _pilar(ed, f"P{i}", x, y, 0.40, 0.20, fund, fund)
+        va = el.Viga("V1", b=0.15, h=0.50, pontos=[(0.0, 0.0), (12.0, 0.0)])
+        cob.vigas += [va, el.Viga("V2", b=0.15, h=0.50, pontos=[(0.0, 2.105), (12.0, 2.105)])]
+        cob.lajes.append(el.Laje("L1", contorno=[(0.0, 0.0), (12.0, 0.0), (12.0, 2.0), (0.0, 2.0)], espessura=0.10))
+        if folga is not None:
+            proj.criterios.append(Criterio("grelha_folga_laje_viga", folga, "edifício", ed.id))
+        s = portico.gerar(proj, ed)
+        (b,) = s.barras_de(va.id)
+        abas = dict(_secao(s, b).dimensoes)
+        return s, sorted((abas["b_esq"], abas["b_dir"]))
+    s, abas = caso()
+    assert abas == pytest.approx([0.0, 1.2])
+    assert {p.chave: p.valor for p in s.parametros}["grelha_folga_laje_viga"] == 0.02
+    s, abas = caso(0.04)
+    assert abas == pytest.approx([0.0, 0.9625])
+    assert {p.chave: p.valor for p in s.parametros}["grelha_folga_laje_viga"] == 0.04

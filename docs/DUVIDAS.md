@@ -791,7 +791,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Linhas a mais (revisão do K.3): pilar sem viga dentro da laje que nenhuma linha atravessa ganha uma linha pelo
   centroide em cada direção; laje em que nenhuma linha de uma direção cabe ganha uma pelo centroide dela. Laje sem
   barra nenhuma é erro (a carga se perderia).
-- Ponta da barra de laje: a até b/2 + 2 cm do eixo de uma viga (na perpendicular ao eixo), prolonga até o eixo (nó da
+- Ponta da barra de laje: a até b/2 + 2 cm do eixo de uma viga (desde o K.3d4, os 2 cm são o padrão do critério
+  `grelha_folga_laje_viga`) (na perpendicular ao eixo), prolonga até o eixo (nó da
   viga); com a viga inclinada, o prolongamento ao longo da linha vai até (b/2 + 2 cm)/sen θ; abaixo de 10° entre a
   linha e a viga, não prolonga. Na face de um pilar sem viga, apoio próprio (G11: UZ preso e mola de rotação; o divisor
   4 em Z fica só no texto da regra até o G04 ter o campo); no contorno sem viga, num furo ou numa abertura, livre.

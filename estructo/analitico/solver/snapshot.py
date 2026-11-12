@@ -9,7 +9,7 @@ Sem Qt. Um caso de carga do snapshot por chamada; o conjunto de rigidez é o do 
 - Eixos locais: o z local de cada barra sai de `vista.eixos_locais` (v_ref = referência do z local em todas as barras,
   ADR-0009, seção D; no pilar, a direção de h; D-92) e vai ao núcleo como v_ref; vista e solver usam a mesma conta.
 - Offsets rígidos pelo vetor global; liberações locais; vínculos (restrições e molas numéricas, kN/m e kN·m/rad);
-  graus de liberdade inativos (grelha: só UZ, RX e RY); cargas uniformes do caso no trecho deformável.
+  graus de liberdade inativos (grelha: só UZ, RX e RY); cargas uniformes e concentradas do caso no trecho deformável.
 - S.2b2: elo rígido e diafragma como ligações mestre–escravo do núcleo (`nucleo.Ligacao`). Os elos ligados entre si
   formam um corpo rígido com uma raiz (o nó com vínculo; senão o nó escravo de diafragma; senão o menor ID) e os
   outros nós seguem a raiz nos 6 GL. Diafragma: os escravos seguem o mestre em UX, UY e RZ; o mestre, sem rigidez

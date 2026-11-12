@@ -48,6 +48,48 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   maior ficaria concentrada no fim.
 - Estado: aberta.
 
+## D-97 — Critérios da grelha do TQS V22 (CRITGRE, LAJEPLAN, NERVURA) e o que muda no gerador (12/11/2026)
+
+- Arquivos de critério enviados pelo Eng. Rodrigo em 12/11/2026 (só na pasta privada). Mapeamento para o Estructo:
+  - Confirmados: G11 opção 0 = "laje apoia no CG do pilar" (a hipótese da D-94); modelo de apoio EI (G7), divisor de
+    mola 4 (G8), multiplicador da largura do pilar 1 (G9), G2 = 100, espaçamento 35 × 35 com origem (0, 0) e ângulo 0
+    (G4, G5), divisores 4 e 4 do apoio elástico independente (G11), G12 ligado com divisor 40.
+  - A revisar: G13 (plastificação sobre pilar no meio da laje) e G14 (barras rígidas dentro do pilar) vêm os DOIS
+    ligados no padrão do TQS, também com o G11 = 1, e o G13 tem divisor próprio (40). A D-94 trata G13 como
+    alternativa ao G14 e diz que, com G11 = 1, G13/G14 não entram: as duas leituras ficam em revisão até um .GRE com
+    laje lisa e pilar no meio (pedido ao Eng. Rodrigo), que mostra em que barras o TQS aplica cada um.
+  - G1 (torção das lajes 6) confere com o critério existente. Densidade do concreto 2,5 tf/m³ = 24,5 kN/m³ no TQS,
+    contra 25 kN/m³ do `peso_especifico_concreto_armado`: cerca de 2 % no peso próprio dos casos comparativos.
+  - Ainda sem uso, para avaliar: multiplicador de deformação lenta 2,5, Poisson 0,2, divisor de área axial 10 das
+    barras inclinadas, capitéis sem plastificação (divisor 2), "liga pilar isolado a barras próximas" ligado.
+  - Novos (K.3d): engaste parcial de vigas 0,9 (G10, CRITGRE); inércia T das vigas na grelha ligada; comprimento
+    mínimo de barra de laje 30 cm e máximo 1 m (vigas e lajes); distância mínima de barra ao contorno 5 cm; limite do
+    comprimento da barra de laje em apoio elástico independente 1,5 × espessura; fechamento de bordo livre articulado
+    com largura relativa 0,05; precisão para igualar nós 2 mm e interseção próxima da ponta 5 cm; engaste parcial de
+    lajes no lugar da barra rígida e nos pilares no meio da laje (0); Wood-Armer ligado.
+  - Nervuradas (NERVURA.DAT): seção T; trecho maciço discretizado em 4 nervuras; capitel com divisor de torção 6
+    (internas e de bordo) e de flexão 1,6; plastificação de extremos desligada; divisor especial 200 na treliçada.
+- Estado: aberta; cada regra vira um subitem do K.3d com teste.
+
+## D-96 — Leitura dos catálogos de lajes do TQS (FABNER.DAT e ENCHTRE.DAT) (hipóteses adotadas, 12/11/2026, K.3d3b)
+
+- Data: 12/11/2026. Item: K.3d3b. Código: `estructo/tqs/catalogo_lajes.py`. Arquivos enviados pelo Eng. Rodrigo
+  (instalação do TQS V22), guardados só na pasta privada do projeto; o repositório não leva arquivo do TQS.
+- FABNER: colunas lidas como capa, altura da nervura, peso do enchimento (tf/m³), e por direção TM (tamanho médio do
+  vazio), EI e ES (nervura embaixo e em cima), inércias (cm⁴) e volume da fôrma (cm³); intereixo = TM + (EI + ES)/2.
+  Conferência: a inércia da seção T calculada concorda com a coluna do catálogo (mediana da diferença ≈ 0); 57 de 342
+  fôrmas diferem mais de 1 % (Atex 685U, 600U e 900, Ulma, Astra): o Estructo mostra a diferença como aviso e usa a
+  geometria. ES = 0 (blocos de concreto) lido como nervura retangular, com aviso.
+- ENCHTRE: altura, largura inferior e superior, comprimento, coluna 5 (4,5 nos bidirecionais, sem uso até ser
+  entendida) e peso em kgf/m³. Nervura em cima = base da vigota − (largura superior − inferior), conferida com as telas
+  Treliçada (B = 13 → bl = 9) e Mista (base 14 → bl = 10) do TQS; intereixo = largura inferior + base da vigota.
+- Falta: catálogo de vigotas e perfis de laje mista (não achado em SUPORTE; ARMTRE.DAT tem as armações treliçadas) e as
+  regras de grelha das nervuradas (LAJEPLAN.DAT, NERVURA.DAT), pedidos ao Eng. Rodrigo.
+- O formato desses arquivos não é documentado pelo TQS: foi inferido das telas e conferido pela inércia. Fica para
+  o Eng. Rodrigo dar ciência (CLAUDE.md pede formatos textuais documentados). Os testes usam linhas inventadas no
+  mesmo formato, nenhum registro do catálogo do TQS.
+- Estado: aberta até o caso comparativo com nervurada.
+
 ## D-95 — Catálogo de fôrmas de laje nervurada e treliçada (aberta, 12/11/2026, K.3d3a)
 
 - Data: 12/11/2026. Item: K.3d3a. Código: `estructo/modelo/formas_nervura.py`.
@@ -74,7 +116,9 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Também a conferir: com o G7 ligado e o G11 desligado no mesmo pilar, ficam dois nós no centroide sem ligação entre si
   (o da mola G7 da viga e o apoio simples da laje). Sem o G14, a barra dentro do pilar é barra de laje com largura e
   recebe carga sobre a área do pilar (a resultante se mantém pela correção da D-59, como nos tocos G12).
-- Estado: aberta até o caso comparativo.
+- Estado: aberta. Atualização em 12/11/2026 (D-97): a opção G11 = 0 do TQS é "laje apoia no CG do pilar"
+  (confirma a hipótese); G13 e G14 vêm os dois ligados no TQS, então o G13 como alternativa ao G14 e a frase "com G11 ligado, G13/G14
+  não entram" ficam em revisão no K.3d5.
 
 ## D-93 — Importar pasta de detalhes e áreas cheias do DXF (hipóteses adotadas, 12/11/2026, J.20d)
 

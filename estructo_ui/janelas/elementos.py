@@ -101,6 +101,11 @@ def descricao_pilar(edificio: Edificio) -> DescricaoObjeto:
     ))
 
 
+# K.9a (D-112): nível auxiliar da planta (PAX do TQS); os desníveis dos níveis ficam nos Dados do edifício
+AJUDA_NIVEL_AUXILIAR = ("Nível auxiliar da planta onde o elemento fica, como o PAX do TQS (patamar de escada e a viga "
+                        "que o apoia). O desnível de cada nível é dado na aba Pavimentos dos Dados do edifício.")
+NIVEIS_AUXILIARES = (("No nível da planta", 0),) + tuple((f"Nível auxiliar {n}", n) for n in range(1, 10))
+
 DESCRICAO_VIGA = DescricaoObjeto("Viga", "viga", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
     Propriedade("alinhamento", "Alinhada pela", "Seção", ESCOLHA, opcoes=_opcoes(el.ALINHAMENTOS_VIGA)),
@@ -110,6 +115,7 @@ DESCRICAO_VIGA = DescricaoObjeto("Viga", "viga", (
                 casas=1),
     Propriedade("dfs", "DFS (desnível do topo)", "Seção", NUMERO, grandeza="dimensao_secao", casas=1,
                 ajuda=AJUDA_DESNIVEL, figura="desnivel"),
+    Propriedade("nivel_auxiliar", "Nível", "Seção", ESCOLHA, opcoes=NIVEIS_AUXILIARES, ajuda=AJUDA_NIVEL_AUXILIAR),
     Propriedade("excentricidade", "Excentricidade", "Seção", NUMERO, grandeza="dimensao_secao", casas=1),
     Propriedade("mesa", "Mesa colaborante", "Modelo", ESCOLHA, opcoes=_opcoes(el.MESA_COLABORANTE)),
     Propriedade("mesa_largura", "Largura da mesa (fixa)", "Modelo", NUMERO, grandeza="dimensao_secao", minimo=0.0,
@@ -315,6 +321,7 @@ DESCRICAO_LAJE = DescricaoObjeto("Laje", "laje", (
                 minimo_inclusivo=False, casas=1),
     Propriedade("rebaixo", "Rebaixo", "Seção", NUMERO, grandeza="dimensao_secao", casas=1, ajuda=AJUDA_REBAIXO,
                 figura="desnivel"),
+    Propriedade("nivel_auxiliar", "Nível", "Seção", ESCOLHA, opcoes=NIVEIS_AUXILIARES, ajuda=AJUDA_NIVEL_AUXILIAR),
 ))
 
 DESCRICAO_ABERTURA = DescricaoObjeto("Abertura", "abertura_laje", (

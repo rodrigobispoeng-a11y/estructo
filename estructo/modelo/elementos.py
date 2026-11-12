@@ -156,6 +156,7 @@ class Viga:
     # m, desnível do topo em relação ao nível do pavimento: positivo para baixo (a planta indica
     # −XX cm), negativo para cima (+XX cm), convenção do Eng. Rodrigo (07/11/2026)
     dfs: float = 0.0
+    nivel_auxiliar: int = 0            # K.9a (D-112): número do nível auxiliar da planta (PAX do TQS); 0 = a planta
     excentricidade: float = 0.0        # m
     mesa: str = MESA_COLABORANTE[0]
     mesa_largura: float | None = None  # m, só com mesa "Fixa"
@@ -231,6 +232,7 @@ class Laje:
     furos: list[list[tuple[float, float]]] = field(default_factory=list)    # m
     espessura: float = 0.10            # m
     rebaixo: float = 0.0               # m, positivo para baixo
+    nivel_auxiliar: int = 0            # K.9a (D-112): número do nível auxiliar da planta (PAX do TQS); 0 = a planta
     cargas: list[CargaAplicada] = field(default_factory=list)       # K.4a: por área, kN/m² (além do peso próprio)
     cargas_lineares: list[CargaLinearLaje] = field(default_factory=list)   # K.4d: paredes sobre a laje, kN/m
     nervura: NervuraLaje | None = None      # K.3d8a: fôrma, capa e vazios da nervurada (None: sem geometria de nervura)

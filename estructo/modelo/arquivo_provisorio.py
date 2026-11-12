@@ -27,7 +27,7 @@ from estructo.vistas import ModeloVista
 from estructo.estilo3d import construir_estilo
 from estructo.estilo_planta import construir_estilo_planta
 from estructo.modelo import (
-    CortePlanta, Corpo, Criterio, Edificio, Incendio, Junta, Material, Obra, Pavimento, Projeto, RegiaoDurabilidade, Secao,
+    CortePlanta, Corpo, Criterio, Edificio, Incendio, Junta, Material, NivelAuxiliar, Obra, Pavimento, Projeto, RegiaoDurabilidade, Secao,
 )
 
 FORMATO = "estructo-projeto-provisorio"
@@ -73,7 +73,9 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
             "volumetria": [construir_volumetria(o, construtor(f"volumetria[{j}]"))
                            for j, o in enumerate(pavimento.get("volumetria", []))],
             "cortes": [_construir(CortePlanta, _corte_do_arquivo(c), f"{caminho}.cortes[{j}]")
-                       for j, c in enumerate(pavimento.get("cortes", []))]}
+                       for j, c in enumerate(pavimento.get("cortes", []))],
+            "niveis_auxiliares": [_construir(NivelAuxiliar, n, f"{caminho}.niveis_auxiliares[{j}]")
+                                  for j, n in enumerate(pavimento.get("niveis_auxiliares", []))]}
 
 
 def _corte_do_arquivo(dados: Any) -> Any:

@@ -6,6 +6,16 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — Escada: respostas do Eng. Rodrigo às dúvidas da D-116 (14h58–15h01)
+
+- Plissada com espessura mínima de 12 cm (erro abaixo disso, `ESPESSURA_MINIMA_PLISSADA`).
+- Espinha de peixe com degraus maciços: cada degrau é um bloco cheio de espelho × piso × largura sobre a viga (volume
+  e × L × b mais a viga; 3D com o bloco e a viga logo abaixo). O balanço continua com a placa de espessura h.
+- Conforto pela fórmula de Blondel, 2e + p no degrau acabado, aviso fora de 63 a 65 cm (NBR 9050, cartão de 15h01).
+- Testes: `tests/test_escada_k9b5.py` (volume maciço à mão, 12 cm, Blondel); dois testes antigos passam a esperar o aviso
+  de Blondel nos seus casos (65,3 e 60,0 cm), sem mudar oráculo. Captura `docs/capturas/K9b5b-plissada-e-espinha-3d.png`.
+- Pendências: faixa de Blondel por projeto; longarina no pórtico e degrau do balanço (D-116).
+
 ## 12/11/2026 — M.1 aceito
 
 - VALIDADO por Eng. Rodrigo em 12/11/2026: "aprovo o ADR 008". ADR-0008 passa a Aceito; as D-160 a D-163 ficam

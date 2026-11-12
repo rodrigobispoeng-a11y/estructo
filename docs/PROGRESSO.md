@@ -23,7 +23,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   de bloqueio passaram a usar a viga inclinada (a laje lisa resolve agora).
 - Mod-Padrão: Tipo e Reserv resolvem; bloqueiam ainda a V5 curva da Cobertura (2 molas G7) e a Fundação (24 molas G7 sem
   lance abaixo; o .GRE usa um lance fictício de 1,0 m, regra a confirmar). Reserv comparado por pilar com o .Lst na pasta
-  privada (S3c-reserv.md): a divisão entre os pilares bate; o total do TQS é 1,9 % maior em permanente e acidental.
+  privada (S3c-reserv.md): a divisão entre os pilares bate a 0,02 tf; o total do TQS é 1,9 % maior em permanente e acidental.
 
 ## 12/11/2026 — S.2b2b-4: molas G7 pela fórmula medida no Mod-Padrão
 

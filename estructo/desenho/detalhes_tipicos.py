@@ -1,0 +1,380 @@
+"""Detalhes típicos (J.20, pedido do Eng. Rodrigo, 11/11/2026 20h22). Sem Qt.
+
+Um detalhe típico é um desenho guardado numa biblioteca do escritório, em categorias que o usuário cria, e inserido na
+planta como um bloco: um `DesenhoPlanta` do tipo "Detalhe" com o ponto de inserção, o ângulo e uma cópia do conteúdo
+(o projeto não depende do arquivo da biblioteca para abrir igual em outra máquina).
+
+O conteúdo tem duas partes (hipótese D-89):
+- geometria (linhas, polilinhas, círculos e arcos) em metros do objeto detalhado, desenhada na escala do detalhe
+  (1:`escala`, padrão 1:20);
+- anotações (textos, cotas, títulos, notas, hachuras…), que são `DesenhoPlanta` com pontos em metros do objeto e
+  tamanhos em mm de papel.
+
+Ao inserir numa planta impressa a 1:N, a geometria cresce pelo fator N/`escala`, para sair no papel no tamanho do
+detalhe (um detalhe a 1:20 numa planta a 1:50 fica 2,5 vezes maior no modelo). Textos e símbolos continuam em mm de
+papel e por isso acompanham a escala da planta, como os títulos; a cota mostra a medida do objeto detalhado, não a do
+modelo aumentado.
+
+Transformação de cada ponto local p (oráculo dos testes): P = base + R(θ)·(f·p), com f = N/escala e R a rotação
+anti-horária de θ.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import math
+import os
+import tempfile
+import uuid
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+from typing import Any
+
+FORMATO = "estructo-detalhes-tipicos"
+VERSAO_FORMATO = 1
+EXTENSAO = ".estructo-detalhes.json"
+TIPOS_PRIMITIVA = ("Linha", "Polilinha", "Círculo", "Arco")
+ESCALA_PADRAO = 20
+CATEGORIAS_PADRAO = ("Vigas", "Pilares", "Lajes", "Fundações", "Escadas", "Gerais")
+
+
+def _novo_id() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+@dataclass
+class Primitiva:
+    """Linha e Polilinha: `pontos` (m); a polilinha pode ser `fechada`. Círculo: `pontos` = [centro], `raio` (m). Arco:
+    `pontos` = [centro], `raio`, `inicio` e `varredura` (rad, anti-horário a partir de +x)."""
+    tipo: str = "Linha"
+    pontos: list = field(default_factory=list)
+    fechada: bool = False
+    raio: float = 0.0
+    inicio: float = 0.0
+    varredura: float = 0.0
+
+
+@dataclass
+class DetalheTipico:
+    nome: str = ""
+    categoria: str = "Gerais"
+    escala: int = ESCALA_PADRAO   # N de 1:N em que o detalhe foi desenhado
+    descricao: str = ""
+    primitivas: list = field(default_factory=list)    # Primitiva
+    anotacoes: list = field(default_factory=list)     # elementos.DesenhoPlanta (pontos locais, m)
+    id: str = field(default_factory=_novo_id)
+
+
+@dataclass
+class BibliotecaDetalhes:
+    categorias: list = field(default_factory=lambda: list(CATEGORIAS_PADRAO))
+    detalhes: list = field(default_factory=list)      # DetalheTipico
+
+
+class ArquivoInvalido(ValueError):
+    pass
+
+
+# --- validação ------------------------------------------------------------------------------------------------------
+def _finito(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _ponto_ok(p) -> bool:
+    return isinstance(p, (tuple, list)) and len(p) == 2 and all(_finito(c) for c in p)
+
+
+def validar_primitiva(p: Primitiva) -> list[str]:
+    if p.tipo not in TIPOS_PRIMITIVA:
+        return [f"tipo de primitiva desconhecido ({p.tipo})"]
+    if not isinstance(p.fechada, bool):
+        return [f"{p.tipo}: fechada deve ser sim ou não"]
+    if not all(_finito(v) for v in (p.raio, p.inicio, p.varredura)):
+        return [f"{p.tipo}: raio e ângulos devem ser números"]
+    if not isinstance(p.pontos, list) or not all(_ponto_ok(q) for q in p.pontos):
+        return [f"{p.tipo}: pontos inválidos"]
+    minimo = {"Linha": 2, "Polilinha": 2, "Círculo": 1, "Arco": 1}[p.tipo]
+    if len(p.pontos) < minimo or (p.tipo == "Linha" and len(p.pontos) != 2):
+        return [f"{p.tipo}: número de pontos inválido"]
+    if p.tipo in ("Círculo", "Arco") and (len(p.pontos) != 1 or not _finito(p.raio) or p.raio <= 0):
+        return [f"{p.tipo}: centro único e raio positivo"]
+    if p.tipo == "Arco" and not (_finito(p.inicio) and _finito(p.varredura) and abs(p.varredura) > 1e-12):
+        return ["Arco: ângulos inválidos"]
+    return []
+
+
+def validar_detalhe(d: DetalheTipico) -> list[str]:
+    from estructo.modelo.elementos import DesenhoPlanta, validar_desenho
+    erros = []
+    if not isinstance(d.nome, str) or not d.nome.strip():
+        erros.append("o detalhe precisa de nome")
+    if not isinstance(d.categoria, str) or not d.categoria.strip():
+        erros.append(f"{d.nome}: categoria vazia")
+    if not isinstance(d.escala, int) or isinstance(d.escala, bool) or not 1 <= d.escala <= 1000:
+        erros.append(f"{d.nome}: escala de 1:1 a 1:1000")
+    if not d.primitivas and not d.anotacoes:
+        erros.append(f"{d.nome}: detalhe vazio")
+    for p in d.primitivas:
+        erros.extend(f"{d.nome}: {m}" for m in validar_primitiva(p))
+    for a in d.anotacoes:
+        if not isinstance(a, DesenhoPlanta) or a.tipo == "Detalhe":
+            erros.append(f"{d.nome}: anotação inválida (detalhe dentro de detalhe não entra)")
+            continue
+        erros.extend(f"{d.nome}: {pr.mensagem}" for pr in validar_desenho(a, "anotacao"))
+    return erros
+
+
+# --- dicionário e arquivo -------------------------------------------------------------------------------------------
+def para_dict(d: DetalheTipico) -> dict[str, Any]:
+    return asdict(d)
+
+
+def _construir(classe, dados, caminho: str):
+    if not isinstance(dados, dict):
+        raise ArquivoInvalido(f"{caminho}: esperado objeto")
+    desconhecidos = set(dados) - {f.name for f in fields(classe)}
+    if desconhecidos:
+        raise ArquivoInvalido(f"{caminho}: campos desconhecidos {sorted(desconhecidos)}")
+    return classe(**dados)
+
+
+def _pontos(lista, caminho: str) -> list:
+    if not isinstance(lista, list):
+        raise ArquivoInvalido(f"{caminho}: esperada lista de pontos")
+    return [tuple(p) if isinstance(p, list) else p for p in lista]
+
+
+def de_dict(dados: dict[str, Any], caminho: str = "detalhe") -> DetalheTipico:
+    """Leitura estrita: campo desconhecido ou valor fora do lugar é erro (como o arquivo do projeto)."""
+    from estructo.modelo.elementos import DesenhoPlanta
+    if not isinstance(dados, dict):
+        raise ArquivoInvalido(f"{caminho}: esperado objeto")
+    dados = dict(dados)
+    prims = []
+    for k, p in enumerate(dados.pop("primitivas", []) or []):
+        prim = _construir(Primitiva, p, f"{caminho}.primitivas[{k}]")
+        prim.pontos = _pontos(prim.pontos, f"{caminho}.primitivas[{k}].pontos")
+        prims.append(prim)
+    anots = []
+    for k, a in enumerate(dados.pop("anotacoes", []) or []):
+        an = _construir(DesenhoPlanta, a, f"{caminho}.anotacoes[{k}]")
+        an.pontos = _pontos(an.pontos, f"{caminho}.anotacoes[{k}].pontos")
+        anots.append(an)
+    d = _construir(DetalheTipico, dados, caminho)
+    d.primitivas, d.anotacoes = prims, anots
+    erros = validar_detalhe(d)
+    if erros:
+        raise ArquivoInvalido(f"{caminho}: " + "; ".join(erros))
+    return d
+
+
+def gravar(biblioteca: BibliotecaDetalhes, caminho: str | Path) -> None:
+    """Grava a biblioteca de forma atômica (arquivo temporário e troca)."""
+    for d in biblioteca.detalhes:
+        erros = validar_detalhe(d)
+        if erros:
+            raise ValueError("; ".join(erros))
+    caminho = Path(caminho)
+    conteudo = {"formato": FORMATO, "versao_formato": VERSAO_FORMATO, "categorias": list(biblioteca.categorias),
+                "detalhes": [para_dict(d) for d in biblioteca.detalhes]}
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=caminho.parent, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(conteudo, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, caminho)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def abrir(caminho: str | Path) -> BibliotecaDetalhes:
+    """A biblioteca do arquivo; arquivo que ainda não existe é a biblioteca vazia com as categorias padrão."""
+    caminho = Path(caminho)
+    if not caminho.exists():
+        return BibliotecaDetalhes()
+    try:
+        dados = json.loads(caminho.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as erro:
+        raise ArquivoInvalido(f"{caminho.name}: {erro}") from erro
+    if not isinstance(dados, dict) or dados.get("formato") != FORMATO:
+        raise ArquivoInvalido(f"{caminho.name}: não é uma biblioteca de detalhes típicos do Estructo")
+    if dados.get("versao_formato") != VERSAO_FORMATO:
+        raise ArquivoInvalido(f"{caminho.name}: versão {dados.get('versao_formato')} não suportada")
+    desconhecidos = set(dados) - {"formato", "versao_formato", "categorias", "detalhes"}
+    if desconhecidos:
+        raise ArquivoInvalido(f"{caminho.name}: campos desconhecidos {sorted(desconhecidos)}")
+    if not isinstance(dados.get("detalhes", []), list):
+        raise ArquivoInvalido(f"{caminho.name}: detalhes inválidos")
+    categorias = dados.get("categorias", [])
+    if not isinstance(categorias, list) or not all(isinstance(c, str) and c.strip() for c in categorias):
+        raise ArquivoInvalido(f"{caminho.name}: categorias inválidas")
+    detalhes = [de_dict(d, f"detalhes[{k}]") for k, d in enumerate(dados.get("detalhes", []))]
+    for d in detalhes:                                   # categoria usada e não listada entra na lista
+        if d.categoria not in categorias:
+            categorias.append(d.categoria)
+    return BibliotecaDetalhes(categorias, detalhes)
+
+
+# --- biblioteca ------------------------------------------------------------------------------------------------------
+def da_categoria(biblioteca: BibliotecaDetalhes, categoria: str) -> list[DetalheTipico]:
+    return sorted((d for d in biblioteca.detalhes if d.categoria == categoria), key=lambda d: d.nome.lower())
+
+
+def criar_categoria(biblioteca: BibliotecaDetalhes, nome: str) -> str:
+    nome = (nome or "").strip()
+    if not nome:
+        raise ValueError("a categoria precisa de nome")
+    if nome.lower() in (c.lower() for c in biblioteca.categorias):
+        raise ValueError(f"a categoria {nome} já existe")
+    biblioteca.categorias.append(nome)
+    return nome
+
+
+def renomear_categoria(biblioteca: BibliotecaDetalhes, antigo: str, novo: str) -> None:
+    novo = (novo or "").strip()
+    if antigo not in biblioteca.categorias:
+        raise ValueError(f"categoria {antigo} não existe")
+    if not novo or (novo.lower() != antigo.lower() and novo.lower() in (c.lower() for c in biblioteca.categorias)):
+        raise ValueError("nome de categoria vazio ou repetido")
+    biblioteca.categorias[biblioteca.categorias.index(antigo)] = novo
+    for d in biblioteca.detalhes:
+        if d.categoria == antigo:
+            d.categoria = novo
+
+
+def apagar_categoria(biblioteca: BibliotecaDetalhes, nome: str) -> None:
+    """Só categoria vazia: apagar não leva detalhes junto sem querer."""
+    if any(d.categoria == nome for d in biblioteca.detalhes):
+        raise ValueError(f"a categoria {nome} tem detalhes; mova ou apague os detalhes antes")
+    biblioteca.categorias.remove(nome)
+
+
+def adicionar(biblioteca: BibliotecaDetalhes, detalhe: DetalheTipico) -> DetalheTipico:
+    erros = validar_detalhe(detalhe)
+    if erros:
+        raise ValueError("; ".join(erros))
+    if any(d.nome.lower() == detalhe.nome.lower() and d.categoria == detalhe.categoria for d in biblioteca.detalhes):
+        raise ValueError(f"já existe {detalhe.nome} em {detalhe.categoria}")
+    if detalhe.categoria not in biblioteca.categorias:
+        biblioteca.categorias.append(detalhe.categoria)
+    biblioteca.detalhes.append(detalhe)
+    return detalhe
+
+
+# --- do desenho da planta para o detalhe e de volta ----------------------------------------------------------------
+def caixa(detalhe: DetalheTipico) -> tuple[float, float, float, float] | None:
+    """Caixa envolvente (xmin, ymin, xmax, ymax) em m locais: pontos, círculos inteiros e arcos pela caixa do círculo
+    (hipótese simples, só para enquadrar a prévia)."""
+    xs, ys = [], []
+    for p in detalhe.primitivas:
+        for x, y in p.pontos:
+            r = p.raio if p.tipo in ("Círculo", "Arco") else 0.0
+            xs += [x - r, x + r]
+            ys += [y - r, y + r]
+    for a in detalhe.anotacoes:
+        for x, y in a.pontos:
+            xs.append(x)
+            ys.append(y)
+    return (min(xs), min(ys), max(xs), max(ys)) if xs else None
+
+
+def de_selecao(nome: str, categoria: str, escala_planta: int, base, primitivas_mundo=(), anotacoes_mundo=(),
+               escala: int = ESCALA_PADRAO) -> DetalheTipico:
+    """Detalhe a partir do que foi desenhado na planta com as ferramentas do Estructo: as formas (linhas, polilinhas,
+    círculos, arcos) e os desenhos selecionados. A planta está a 1:`escala_planta`; o detalhe guarda tudo em m do
+    objeto detalhado na escala 1:`escala`: p_local = (P − base)/f, f = escala_planta/escala. O raio divide por f."""
+    f = escala_planta / escala
+    bx, by = float(base[0]), float(base[1])
+
+    def local(p):
+        return ((p[0] - bx) / f, (p[1] - by) / f)
+    prims = []
+    for p in primitivas_mundo:
+        q = copy.deepcopy(p)
+        q.pontos = [local(x) for x in q.pontos]
+        q.raio = q.raio / f
+        prims.append(q)
+    anots = []
+    for a in anotacoes_mundo:
+        q = copy.deepcopy(a)
+        q.pontos = [local(x) for x in q.pontos]
+        q.id = _novo_id()
+        q.ancoras = []                  # sem elementos da planta dentro do detalhe: a cota vira solta
+        q.cadeia = ""
+        anots.append(q)
+    d = DetalheTipico(nome=nome, categoria=categoria, escala=escala, primitivas=prims, anotacoes=anots)
+    erros = validar_detalhe(d)
+    if erros:
+        raise ValueError("; ".join(erros))
+    return d
+
+
+def desenho_de_insercao(detalhe: DetalheTipico, ponto, angulo: float = 0.0):
+    """O `DesenhoPlanta` "Detalhe" que vai para a planta: ponto de inserção, ângulo e a cópia do conteúdo."""
+    from estructo.modelo.elementos import DesenhoPlanta
+    return DesenhoPlanta(tipo="Detalhe", nome=detalhe.nome, texto=detalhe.nome, pontos=[(float(ponto[0]),
+                         float(ponto[1]))], angulo=float(angulo), conteudo=para_dict(detalhe))
+
+
+def fator(escala_planta: float, escala_detalhe: float) -> float:
+    """f = N/escala: o mesmo tamanho no papel (detalhe a 1:20 numa planta a 1:50 → 2,5)."""
+    return escala_planta / escala_detalhe
+
+
+def _transformar(base, angulo: float, f: float):
+    c, s = math.cos(angulo), math.sin(angulo)
+    bx, by = float(base[0]), float(base[1])
+
+    def t(p):
+        x, y = f * p[0], f * p[1]
+        return (bx + c * x - s * y, by + s * x + c * y)
+    return t
+
+
+def expandir(desenho, escala_planta: float) -> tuple[list[Primitiva], list[tuple[Any, Any]]]:
+    """Conteúdo do "Detalhe" na posição da planta: primitivas em m do modelo e pares (anotação na planta, anotação
+    original). A original serve para a tela escrever na cota a medida do objeto (antes de aumentar). Cota linear
+    girada fora de múltiplo de 90° vira cota alinhada, para medir na direção certa."""
+    detalhe = de_dict(desenho.conteudo) if isinstance(desenho.conteudo, dict) else desenho.conteudo
+    f = fator(escala_planta, detalhe.escala)
+    ang = desenho.angulo
+    t = _transformar(desenho.pontos[0], ang, f)
+    prims = []
+    for p in detalhe.primitivas:
+        q = copy.deepcopy(p)
+        q.pontos = [t(x) for x in p.pontos]
+        q.raio = p.raio * f
+        if q.tipo == "Arco":
+            q.inicio = (p.inicio + ang) % (2 * math.pi)
+        prims.append(q)
+    anots = []
+    quartos = round(math.degrees(ang) / 90.0)
+    reto = abs(math.degrees(ang) - 90.0 * quartos) < 1e-6
+    for k, a in enumerate(detalhe.anotacoes):
+        q = copy.deepcopy(a)
+        q.id = f"{desenho.id}#{k}"
+        q.pontos = [t(x) for x in a.pontos]
+        if q.tipo in ("Texto", "Nota"):
+            q.angulo = (a.angulo + ang) % (2 * math.pi)
+        if q.tipo == "Cota linear":
+            if not reto:
+                q.tipo, q.orientacao = "Cota alinhada", ""
+                # a alinhada mede entre os dois pontos; para valer a medida da linear, os pontos medidos vão para a
+                # projeção na direção da cota (horizontal ou vertical no detalhe)
+                p1, p2, pos = a.pontos
+                o = a.orientacao or _orientacao_local(p1, p2, pos)
+                if o == "horizontal":
+                    p2 = (p2[0], p1[1])
+                else:
+                    p2 = (p1[0], p2[1])
+                q.pontos = [t(p1), t(p2), t(pos)]
+            elif a.orientacao and quartos % 2:
+                q.orientacao = "vertical" if a.orientacao == "horizontal" else "horizontal"
+        anots.append((q, a))
+    return prims, anots
+
+
+def _orientacao_local(p1, p2, pos) -> str:
+    from estructo.desenho.cotas import orientacao_linear
+    return orientacao_linear(p1, p2, pos)

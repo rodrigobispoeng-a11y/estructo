@@ -88,6 +88,7 @@ FORMAS_DESENHO = {"polilinha": ("Polilinha", "clique os vértices; clicar no pri
                   "elipse": ("Elipse", "clique o centro, a ponta do primeiro eixo e o outro semi-eixo (clique ou digite)")}
 # J.3h: texto e símbolos gravados da aba Desenho (comando da planta → nome e dica na barra de estado)
 ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de baixo à esquerda)"),
+                     "detalhes_tipicos": ("Detalhe típico", "clique o ponto de inserção (canto de baixo à esquerda do detalhe)"),
                      "nivel": ("Nível em planta", "clique o ponto do símbolo"),
                      "nivel_vista": ("Nível em vista", "clique o ponto do nível (ponta do triângulo)"),
                      "inclinacao": ("Inclinação", "clique o início e o fim da seta (a ponta indica a descida)"),
@@ -147,7 +148,7 @@ def _mesmo_editor(aberto, alvo) -> bool:
 AVISO_LAJE_PRESA = "As lajes de contorno por vigas ficaram no lugar: o contorno vem das vigas"   # pedido de 10/11/2026 00h00
 ALTURA_REVISAO_MM = 5.0          # número da revisão no meio da nuvem: maior que os textos comuns (2,5 mm)
 PREFIXO_DESENHO = {"Texto": "T", "Nível": "N", "Inclinação": "I", "Nota": "NT", "Título": "TP", "Nuvem": "R",
-                   "Chamada": "TC", "Tag": "TG", "Hachura": "HC", **{t: "CT" for t in ("Cota linear", "Cota alinhada", "Cota angular",
+                   "Chamada": "TC", "Tag": "TG", "Hachura": "HC", "Detalhe": "DT", **{t: "CT" for t in ("Cota linear", "Cota alinhada", "Cota angular",
                                                                       "Cota de arco", "Cota de raio",
                                                                       "Cota de diâmetro")}}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
@@ -3366,6 +3367,8 @@ class JanelaPrincipal(QMainWindow):
         from estructo.modelo import DesenhoPlanta
         from estructo.modelo import comandos as cm
         e, pav_id = planta.edificio, planta.pavimento_ativo
+        if tipo == "Detalhe":                                    # J.20: o detalhe típico escolhido na janela
+            return self._inserir_detalhe(planta, tuple(pontos[0]))
         if tipo == "NivelLaje" and e is not None:                # marca de nível da laje (10/11/2026)
             return self.adicionar_marca_nivel(planta, tuple(pontos[0]))
         if tipo == "FuroViga" and e is not None:                 # J.3b
@@ -3458,6 +3461,89 @@ class JanelaPrincipal(QMainWindow):
         while f"{prefixo}{n}" in usados:
             n += 1
         desenho = DesenhoPlanta(tipo, f"{prefixo}{n}", pontos=[tuple(q) for q in pontos], estilo=estilo, **campos)
+        return self._executar_dominio(cm.criar(e, desenho, pav_id))
+
+    # --- J.20 detalhes típicos (pedido de 11/11/2026 20h22) ------------------------------------------------------
+    _detalhe_a_inserir = None
+
+    def caminho_detalhes_tipicos(self) -> Path:
+        """A biblioteca do escritório fica na pasta das bibliotecas (Configurações); sem pasta, na de recuperação do
+        usuário, que sempre existe."""
+        from estructo.desenho import detalhes_tipicos as dt
+        pasta = self.preferencias.pasta_bibliotecas or self.preferencias.pasta_recuperacao_efetiva()
+        return Path(pasta) / ("detalhes-tipicos" + dt.EXTENSAO)
+
+    def perguntar_detalhe_tipico(self, planta=None):
+        """Abre a janela da biblioteca (gancho dos testes); devolve o detalhe escolhido para inserir, ou None."""
+        from estructo_ui.janelas.detalhes_tipicos import JanelaDetalhesTipicos
+        janela = JanelaDetalhesTipicos(self.caminho_detalhes_tipicos(),
+                                       (lambda n, c, k, p=planta: self.detalhe_da_selecao(p, n, c, k))
+                                       if planta is not None else None,
+                                       pode_inserir=planta is not None and planta.modo_plotagem, parent=self)
+        janela.exec()
+        return janela.escolhido
+
+    def abrir_detalhes_tipicos(self) -> bool:
+        """Desenho › Detalhes típicos: só com a planta no modo fôrmas, como a hachura (o detalhe é da plotagem). A
+        biblioteca abre; o detalhe escolhido fica no cursor até o clique do ponto de inserção."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            self.statusBar().showMessage("Abra o modelador na planta para inserir detalhes típicos", 4000)
+            return False
+        if not planta.modo_plotagem:
+            self.statusBar().showMessage("Detalhes típicos: só no modo fôrmas (Ctrl+P)", 5000)
+            return False
+        detalhe = self.perguntar_detalhe_tipico(planta)
+        if detalhe is None:
+            return False
+        self._detalhe_a_inserir = detalhe
+        planta.iniciar_anotacao("detalhes_tipicos")
+        self._ultimo_comando = "desenho.detalhes_tipicos"
+        self.statusBar().showMessage(f"{detalhe.nome}: {ANOTACOES_DESENHO['detalhes_tipicos'][1]}", 6000)
+        return True
+
+    def gerenciar_detalhes_tipicos(self) -> bool:
+        """Ferramentas › Blocos de detalhes: a mesma biblioteca, para cadastrar e organizar fora da planta."""
+        planta = self._planta_de_trabalho()
+        if planta is not None and planta.modo_plotagem:
+            return self.abrir_detalhes_tipicos()
+        self.perguntar_detalhe_tipico(planta)
+        return True
+
+    def detalhe_da_selecao(self, planta, nome: str, categoria: str, escala: int):
+        """O detalhe com o que está na planta: as anotações selecionadas (textos, cotas, hachuras, notas…) e as linhas
+        e formas de construção à vista. Base: o canto de baixo à esquerda de tudo. Devolve o detalhe ou a mensagem."""
+        from estructo.desenho import detalhes_tipicos as dt
+        pav = planta._pavimento_ativo_obj() if planta is not None else None
+        if pav is None:
+            return "Abra a planta do pavimento"
+        anots = [d for d in pav.desenhos if d.id in planta.selecao and d.tipo != "Detalhe"]
+        prims = [dt.Primitiva("Linha", [tuple(a), tuple(b)])
+                 for a, b in list(planta.linhas_temporarias) + list(planta.curvas_temporarias)
+                 if math.dist(a, b) > 1e-9]
+        if not anots and not prims:
+            return ("Nada para o detalhe: desenhe com Linha, Polilinha, Círculo… e selecione os textos, cotas e "
+                    "hachuras antes")
+        pontos = [q for p in prims for q in p.pontos] + [q for a in anots for q in a.pontos]
+        base = (min(x for x, _ in pontos), min(y for _, y in pontos))
+        try:
+            return dt.de_selecao(nome, categoria, int(round(planta.escala_vista)), base, prims, anots, escala)
+        except ValueError as erro:
+            return str(erro)
+
+    def _inserir_detalhe(self, planta, ponto) -> bool:
+        from estructo.desenho import detalhes_tipicos as dt
+        from estructo.modelo import comandos as cm
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
+        if pav is None or self._detalhe_a_inserir is None:
+            return False
+        desenho = dt.desenho_de_insercao(self._detalhe_a_inserir, ponto)
+        usados = {d.nome for d in pav.desenhos}
+        n = 1
+        while f"DT{n}" in usados:
+            n += 1
+        desenho.nome = f"DT{n}"
         return self._executar_dominio(cm.criar(e, desenho, pav_id))
 
     def perguntar_lados(self, atual: int) -> int | None:
@@ -4974,13 +5060,16 @@ class JanelaPrincipal(QMainWindow):
         for forma in FORMAS_DESENHO:
             r.definir_acao(f"desenho.{forma}", lambda f=forma: self.iniciar_forma(f))
         for anotacao in ANOTACOES_DESENHO:
-            if anotacao not in ("nivel_laje", "furo_viga", "dividir_viga", "ajustar_face", "viga_viga"):                    # esses são das abas Lajes e Vigas
+            if anotacao not in ("nivel_laje", "furo_viga", "dividir_viga", "ajustar_face", "viga_viga",
+                                "detalhes_tipicos"):        # J.20: o detalhe abre a biblioteca antes do clique                    # esses são das abas Lajes e Vigas
                 r.definir_acao(f"desenho.{anotacao}", lambda a=anotacao: self.iniciar_anotacao(a))
         r.definir_acao("desenho.cota_parametrica", self.alternar_cota_parametrica)   # 11/11/2026
         r.definir_acao("vigas.inverter", self.inverter_vigas)                      # J.15h
         r.definir_acao("vigas.unir", self.unir_vigas)                              # J.15j
         r.definir_acao("desenho.estilo_cota", self.editar_estilo_cota)
         r.definir_acao("desenho.estilos_anotacao", self.editar_estilos_anotacao)
+        r.definir_acao("desenho.detalhes_tipicos", self.abrir_detalhes_tipicos)        # J.20
+        r.definir_acao("ferramentas.blocos", self.gerenciar_detalhes_tipicos)
         r.definir_acao("projeto.esquema_plotagem", self.editar_esquema_plotagem)  # J.14c
         r.definir_acao("projeto.config_dwg", self.editar_config_dwg)              # J.14d
         r.definir_acao("desenho.malha_eixos", self.malha_de_eixos)                 # J.3i

@@ -1,0 +1,373 @@
+"""Janela Detalhes típicos (J.20, pedido do Eng. Rodrigo, 11/11/2026 20h22): a biblioteca do escritório em categorias
+próprias, a prévia do detalhe e os caminhos para cadastrar (importar DXF ou o que foi desenhado na planta) e para
+inserir na planta. Cada mudança grava a biblioteca na hora (estructo.desenho.detalhes_tipicos)."""
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QPainterPath, QPen
+from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QGraphicsScene, QGraphicsView,
+                               QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+                               QMessageBox, QPushButton, QSpinBox, QVBoxLayout)
+
+from estructo.desenho import detalhes_tipicos as dt
+
+
+def _linha_da_cota(a) -> list:
+    """Prévia da cota: a linha de cota na posição do terceiro ponto e as duas linhas de chamada."""
+    (x1, y1), (x2, y2), (px, py) = a.pontos
+    if a.tipo == "Cota linear":
+        o = a.orientacao or ("horizontal" if abs(x2 - x1) >= abs(y2 - y1) else "vertical")
+        a1, a2 = ((x1, py), (x2, py)) if o == "horizontal" else ((px, y1), (px, y2))
+    else:
+        dx, dy = x2 - x1, y2 - y1
+        n = math.hypot(dx, dy) or 1.0
+        nx, ny = -dy / n, dx / n
+        k = (px - x1) * nx + (py - y1) * ny
+        a1, a2 = (x1 + k * nx, y1 + k * ny), (x2 + k * nx, y2 + k * ny)
+    return [(a1, a2), ((x1, y1), a1), ((x2, y2), a2)]
+
+
+class JanelaDetalhesTipicos(QDialog):
+    """`criar_da_selecao(nome, categoria, escala)` devolve o detalhe montado com o que está selecionado na planta (ou
+    uma mensagem de erro); None deixa o botão desligado. `pode_inserir` liga o botão Inserir (planta no modo
+    fôrmas)."""
+
+    def __init__(self, caminho: str | Path, criar_da_selecao=None, pode_inserir: bool = True, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Detalhes típicos")
+        self.setObjectName("janelaDetalhesTipicos")
+        self.resize(900, 560)
+        self.caminho = Path(caminho)
+        self.biblioteca = dt.abrir(self.caminho)
+        self.criar_da_selecao = criar_da_selecao
+        self.escolhido: dt.DetalheTipico | None = None
+        coluna = QVBoxLayout(self)
+        linha = QHBoxLayout()
+        coluna.addLayout(linha, 1)
+
+        # categorias
+        esq = QVBoxLayout()
+        esq.addWidget(QLabel("Categorias"))
+        self.categorias = QListWidget()
+        self.categorias.setObjectName("categoriasDetalhes")
+        self.categorias.currentRowChanged.connect(lambda _r: self._listar_detalhes())
+        esq.addWidget(self.categorias, 1)
+        botoes_cat = QHBoxLayout()
+        for texto, nome, acao in (("Nova", "novaCategoria", self.nova_categoria),
+                                  ("Renomear", "renomearCategoria", self.renomear_categoria),
+                                  ("Apagar", "apagarCategoria", self.apagar_categoria)):
+            b = QPushButton(texto)
+            b.setObjectName(nome)
+            b.clicked.connect(acao)
+            botoes_cat.addWidget(b)
+        esq.addLayout(botoes_cat)
+        linha.addLayout(esq, 1)
+
+        # detalhes da categoria
+        meio = QVBoxLayout()
+        meio.addWidget(QLabel("Detalhes"))
+        self.detalhes = QListWidget()
+        self.detalhes.setObjectName("listaDetalhes")
+        self.detalhes.currentRowChanged.connect(lambda _r: self._mostrar())
+        self.detalhes.itemDoubleClicked.connect(lambda _i: self.inserir())
+        meio.addWidget(self.detalhes, 1)
+        linha.addLayout(meio, 1)
+
+        # prévia e dados
+        dir_ = QVBoxLayout()
+        self.cena = QGraphicsScene(self)
+        self.previa = QGraphicsView(self.cena)
+        self.previa.setObjectName("previaDetalhe")
+        self.previa.setMinimumSize(360, 280)
+        self.previa.scale(1, -1)                         # y do detalhe para cima, como na planta
+        self.previa.setBackgroundBrush(QBrush(QColor("#FFFFFF")))
+        dir_.addWidget(self.previa, 1)
+        self.info = QLabel("")
+        self.info.setObjectName("infoDetalhe")
+        self.info.setWordWrap(True)
+        dir_.addWidget(self.info)
+        linha.addLayout(dir_, 2)
+
+        # cadastro
+        form = QFormLayout()
+        self.nome = QLineEdit()
+        self.nome.setObjectName("nomeDetalhe")
+        self.nome.setPlaceholderText("Nome do detalhe novo (importar ou da seleção)")
+        form.addRow("Nome", self.nome)
+        self.escala = QSpinBox()
+        self.escala.setObjectName("escalaDetalhe")
+        self.escala.setRange(1, 1000)
+        self.escala.setValue(dt.ESCALA_PADRAO)
+        self.escala.setPrefix("1:")
+        form.addRow("Escala do detalhe", self.escala)
+        self.unidade = QComboBox()
+        self.unidade.setObjectName("unidadeDxf")
+        self.unidade.addItem("Do arquivo (sem unidade: cm)", None)
+        for u in ("cm", "mm", "m"):
+            self.unidade.addItem(u, u)
+        form.addRow("Unidade do DXF", self.unidade)
+        coluna.addLayout(form)
+        rodape = QHBoxLayout()
+        self.botao_importar = QPushButton("Importar DXF…")
+        self.botao_importar.setObjectName("importarDxfDetalhe")
+        self.botao_importar.clicked.connect(self.importar_dxf)
+        self.botao_selecao = QPushButton("Criar da seleção na planta")
+        self.botao_selecao.setObjectName("detalheDaSelecao")
+        self.botao_selecao.setToolTip("Textos, cotas, hachuras e notas selecionados e as linhas e formas de "
+                                      "construção visíveis viram um detalhe na escala escolhida")
+        self.botao_selecao.setEnabled(criar_da_selecao is not None)
+        self.botao_selecao.clicked.connect(self.da_selecao)
+        self.botao_apagar = QPushButton("Apagar detalhe")
+        self.botao_apagar.setObjectName("apagarDetalhe")
+        self.botao_apagar.clicked.connect(self.apagar_detalhe)
+        self.botao_inserir = QPushButton("Inserir na planta")
+        self.botao_inserir.setObjectName("inserirDetalhe")
+        self.botao_inserir.setDefault(True)
+        self.botao_inserir.setEnabled(False)
+        self.pode_inserir = pode_inserir
+        if not pode_inserir:
+            self.botao_inserir.setToolTip("Para inserir, abra a planta no modo fôrmas (Ctrl+P)")
+        self.botao_inserir.clicked.connect(self.inserir)
+        fechar = QPushButton("Fechar")
+        fechar.clicked.connect(self.reject)
+        for b in (self.botao_importar, self.botao_selecao, self.botao_apagar):
+            rodape.addWidget(b)
+        rodape.addStretch(1)
+        rodape.addWidget(self.botao_inserir)
+        rodape.addWidget(fechar)
+        coluna.addLayout(rodape)
+        self.mensagem = QLabel("")
+        self.mensagem.setObjectName("mensagemDetalhes")
+        coluna.addWidget(self.mensagem)
+        self._listar_categorias()
+
+    # --- ganchos dos testes --------------------------------------------------------------------------------------
+    def perguntar_texto(self, titulo: str, atual: str = "") -> str | None:
+        texto, ok = QInputDialog.getText(self, titulo, "Nome:", text=atual)
+        return texto.strip() if ok and texto.strip() else None
+
+    def perguntar_arquivo_dxf(self) -> str | None:
+        caminho, _ = QFileDialog.getOpenFileName(self, "Importar detalhe de DXF", str(self.caminho.parent),
+                                                 "Desenho DXF (*.dxf)")
+        return caminho or None
+
+    def confirmar(self, texto: str) -> bool:
+        return QMessageBox.question(self, "Detalhes típicos", texto) == QMessageBox.StandardButton.Yes
+
+    # --- listas ----------------------------------------------------------------------------------------------------
+    def categoria_atual(self) -> str | None:
+        item = self.categorias.currentItem()
+        return item.text() if item is not None else None
+
+    def detalhe_atual(self) -> dt.DetalheTipico | None:
+        item = self.detalhes.currentItem()
+        if item is None:
+            return None
+        ident = item.data(Qt.ItemDataRole.UserRole)
+        return next((d for d in self.biblioteca.detalhes if d.id == ident), None)
+
+    def _listar_categorias(self, escolher: str | None = None) -> None:
+        atual = escolher or self.categoria_atual()
+        self.categorias.blockSignals(True)
+        self.categorias.clear()
+        for c in self.biblioteca.categorias:
+            n = len(dt.da_categoria(self.biblioteca, c))
+            item = QListWidgetItem(c)
+            item.setToolTip(f"{n} detalhe(s)")
+            self.categorias.addItem(item)
+        nomes = list(self.biblioteca.categorias)
+        self.categorias.setCurrentRow(nomes.index(atual) if atual in nomes else (0 if nomes else -1))
+        self.categorias.blockSignals(False)
+        self._listar_detalhes()
+
+    def _listar_detalhes(self, escolher: str | None = None) -> None:
+        self.detalhes.blockSignals(True)
+        self.detalhes.clear()
+        cat = self.categoria_atual()
+        for d in dt.da_categoria(self.biblioteca, cat) if cat else []:
+            item = QListWidgetItem(f"{d.nome}  (1:{d.escala})")
+            item.setData(Qt.ItemDataRole.UserRole, d.id)
+            self.detalhes.addItem(item)
+            if d.id == escolher:
+                self.detalhes.setCurrentItem(item)
+        if self.detalhes.currentRow() < 0 and self.detalhes.count():
+            self.detalhes.setCurrentRow(0)
+        self.detalhes.blockSignals(False)
+        self._mostrar()
+
+    def _gravar(self) -> bool:
+        try:
+            dt.gravar(self.biblioteca, self.caminho)
+        except (OSError, ValueError) as erro:
+            self.mensagem.setText(f"Não foi possível gravar a biblioteca: {erro}")
+            return False
+        return True
+
+    # --- prévia ----------------------------------------------------------------------------------------------------
+    def _mostrar(self) -> None:
+        self.cena.clear()
+        d = self.detalhe_atual()
+        self.botao_apagar.setEnabled(d is not None)
+        self.botao_inserir.setEnabled(d is not None and self.pode_inserir)
+        if d is None:
+            self.info.setText("Nenhum detalhe nesta categoria. Importe um DXF ou crie da seleção na planta.")
+            return
+        desenho = dt.desenho_de_insercao(d, (0.0, 0.0))
+        prims, anots = dt.expandir(desenho, d.escala)     # na escala do detalhe: f = 1
+        caneta = QPen(QColor("#1E2633"), 1.0)
+        caneta.setCosmetic(True)
+        caminho = QPainterPath()
+        for p in prims:
+            if p.tipo in ("Linha", "Polilinha"):
+                caminho.moveTo(*p.pontos[0])
+                for q in p.pontos[1:]:
+                    caminho.lineTo(*q)
+                if p.fechada:
+                    caminho.closeSubpath()
+            elif p.tipo == "Círculo":
+                caminho.addEllipse(QPointF(*p.pontos[0]), p.raio, p.raio)
+            else:
+                cx, cy = p.pontos[0]
+                caminho.moveTo(cx + p.raio * math.cos(p.inicio), cy + p.raio * math.sin(p.inicio))
+                caminho.arcTo(QRectF(cx - p.raio, cy - p.raio, 2 * p.raio, 2 * p.raio),
+                              -math.degrees(p.inicio), -math.degrees(p.varredura))
+        mm = d.escala / 1000.0                           # 1 mm de papel em m do detalhe
+        for a, _orig in anots:                           # prévia simples: contorno das hachuras, linhas das cotas
+            if a.tipo == "Hachura":
+                caminho.moveTo(*a.pontos[0])
+                for q in a.pontos[1:]:
+                    caminho.lineTo(*q)
+                caminho.closeSubpath()
+            elif a.tipo in ("Cota linear", "Cota alinhada") and len(a.pontos) == 3:
+                for p, q in _linha_da_cota(a):
+                    caminho.moveTo(*p)
+                    caminho.lineTo(*q)
+            if a.tipo in ("Texto", "Nota", "Título") and a.texto:
+                t = self.cena.addSimpleText(a.texto.splitlines()[0])
+                altura = t.boundingRect().height() or 1.0
+                k = a.altura_texto * mm / altura
+                from PySide6.QtGui import QTransform
+                t.setTransform(QTransform().scale(k, -k).rotate(-math.degrees(a.angulo)))
+                t.setPos(*a.pontos[0])
+                t.setBrush(QColor("#1E2633"))
+        self.cena.addPath(caminho, caneta)
+        r = self.cena.itemsBoundingRect()
+        if r.isValid() and r.width() > 0 and r.height() > 0:
+            self.previa.fitInView(r.adjusted(-r.width() * 0.05, -r.height() * 0.05, r.width() * 0.05,
+                                             r.height() * 0.05), Qt.AspectRatioMode.KeepAspectRatio)
+        self.info.setText(f"{d.nome} — {d.categoria}, escala 1:{d.escala}; {len(d.primitivas)} traço(s) e "
+                          f"{len(d.anotacoes)} anotação(ões). {d.descricao}")
+
+    # --- categorias ------------------------------------------------------------------------------------------------
+    def nova_categoria(self) -> bool:
+        nome = self.perguntar_texto("Nova categoria")
+        if nome is None:
+            return False
+        try:
+            dt.criar_categoria(self.biblioteca, nome)
+        except ValueError as erro:
+            self.mensagem.setText(str(erro))
+            return False
+        self._gravar()
+        self._listar_categorias(nome)
+        return True
+
+    def renomear_categoria(self) -> bool:
+        cat = self.categoria_atual()
+        nome = self.perguntar_texto("Renomear categoria", cat or "") if cat else None
+        if nome is None:
+            return False
+        try:
+            dt.renomear_categoria(self.biblioteca, cat, nome)
+        except ValueError as erro:
+            self.mensagem.setText(str(erro))
+            return False
+        self._gravar()
+        self._listar_categorias(nome)
+        return True
+
+    def apagar_categoria(self) -> bool:
+        cat = self.categoria_atual()
+        if cat is None:
+            return False
+        try:
+            dt.apagar_categoria(self.biblioteca, cat)
+        except ValueError as erro:
+            self.mensagem.setText(str(erro))
+            return False
+        self._gravar()
+        self._listar_categorias()
+        return True
+
+    # --- detalhes --------------------------------------------------------------------------------------------------
+    def _nome_novo(self, sugestao: str) -> str | None:
+        return self.nome.text().strip() or self.perguntar_texto("Nome do detalhe", sugestao)
+
+    def _cadastrar(self, detalhe: dt.DetalheTipico, aviso: str) -> bool:
+        try:
+            dt.adicionar(self.biblioteca, detalhe)
+        except ValueError as erro:
+            self.mensagem.setText(str(erro))
+            return False
+        if not self._gravar():
+            self.biblioteca.detalhes.remove(detalhe)
+            return False
+        self.nome.clear()
+        self.mensagem.setText(aviso)
+        self._listar_detalhes(detalhe.id)
+        return True
+
+    def importar_dxf(self) -> bool:
+        from estructo.desenho import importar_dxf_detalhe as imp
+        cat = self.categoria_atual()
+        if cat is None:
+            self.mensagem.setText("Crie ou escolha uma categoria antes de importar")
+            return False
+        caminho = self.perguntar_arquivo_dxf()
+        if not caminho:
+            return False
+        nome = self._nome_novo(Path(caminho).stem)
+        if nome is None:
+            return False
+        try:
+            detalhe, rel = imp.importar(caminho, nome, cat, self.escala.value(), self.unidade.currentData())
+        except (OSError, ValueError, IOError) as erro:
+            self.mensagem.setText(f"Não foi possível importar: {erro}")
+            return False
+        except Exception as erro:                        # DXF corrompido: o ezdxf tem exceções próprias
+            self.mensagem.setText(f"DXF ilegível: {erro}")
+            return False
+        return self._cadastrar(detalhe, rel.resumo())
+
+    def da_selecao(self) -> bool:
+        cat = self.categoria_atual()
+        if cat is None or self.criar_da_selecao is None:
+            return False
+        nome = self._nome_novo("Detalhe")
+        if nome is None:
+            return False
+        resultado = self.criar_da_selecao(nome, cat, self.escala.value())
+        if isinstance(resultado, str):
+            self.mensagem.setText(resultado)
+            return False
+        return self._cadastrar(resultado, f"{nome} criado com o que estava na planta")
+
+    def apagar_detalhe(self) -> bool:
+        d = self.detalhe_atual()
+        if d is None or not self.confirmar(f"Apagar o detalhe {d.nome} da biblioteca?"):
+            return False
+        self.biblioteca.detalhes.remove(d)
+        self._gravar()
+        self._listar_detalhes()
+        return True
+
+    def inserir(self) -> bool:
+        d = self.detalhe_atual()
+        if d is None or not self.pode_inserir:
+            return False
+        self.escolhido = d
+        self.accept()
+        return True

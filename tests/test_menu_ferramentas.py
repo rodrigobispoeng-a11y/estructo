@@ -4,7 +4,8 @@ antes era um menu ao lado do Arquivo (D.2N).
 Oráculo: docs/interface/PEDIDOS-07-11-2026.md, linha FER-01 (pedido do Eng. Rodrigo): compactar e
 restaurar um modelo; editor de folhas do modelo; editor de listagens do modelo; editor de modelos
 de carimbo, de notas e de blocos de detalhes típicos. Compactar e restaurar funcionam desde o H.5
-(G.15); os outros informam "em construção" até os gates (G.6, G.10).
+(G.15) e Blocos de detalhes desde o J.20 (biblioteca de detalhes típicos); os outros informam "em construção"
+até os gates (G.6, G.10).
 """
 import pytest
 from PySide6.QtCore import QSettings
@@ -38,7 +39,8 @@ def test_ferramentas_e_etapa_da_ribbon_e_sai_da_barra_superior(janela):
 
 
 @pytest.mark.parametrize("id_", [i for i in MENU_FERRAMENTAS if i and i not in ("ferramentas.compactar",
-                                                                                "ferramentas.restaurar")])
+                                                                                "ferramentas.restaurar",
+                                                                                "ferramentas.blocos")])
 def test_cada_item_informa_em_construcao(janela, qtbot, id_):
     assert not janela.registro.implementado(id_)
     janela.registro.executar("etapa.11")
@@ -119,3 +121,8 @@ def test_compactar_abre_o_seletor_de_conteudo(janela, tmp_path, monkeypatch):
     monkeypatch.setattr(DialogoCompactar, "exec", lambda dialogo: False)     # Cancelar
     assert janela.compactar_modelo(str(tmp_path / "x.estr")) is None
     assert not (tmp_path / "x.estr").exists()
+
+
+def test_blocos_de_detalhes_abre_a_biblioteca_desde_o_j20(janela):
+    """Blocos de detalhes saiu do "em construção" no J.20: abre a biblioteca de detalhes típicos."""
+    assert janela.registro.implementado("ferramentas.blocos")

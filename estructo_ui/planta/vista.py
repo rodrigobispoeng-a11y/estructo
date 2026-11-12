@@ -48,6 +48,7 @@ COMANDOS_QUE_CONCLUEM = ("viga", "bordo", "abertura", "linha", "polilinha", "pil
 COMANDOS_ANOTACAO = {"texto": ("Texto", "planta", 1), "nivel": ("Nível", "planta", 1),
                      "nivel_vista": ("Nível", "vista", 1), "inclinacao": ("Inclinação", "planta", 2),
                      "nota": ("Nota", "planta", 1), "eixo": ("Eixo", "Inclinado", 2),
+                     "detalhes_tipicos": ("Detalhe", "", 1),          # J.20: ponto de inserção do detalhe típico escolhido
                      # pedido de 11/11/2026 09h04: três tipos de eixo; o estilo é a orientação
                      "eixo_horizontal": ("Eixo", "Horizontal", 2), "eixo_vertical": ("Eixo", "Vertical", 2),
                      "nivel_laje": ("NivelLaje", "", 1),       # 10/11/2026: marca de nível da laje no clique
@@ -4205,12 +4206,13 @@ class VistaPlanta(QWidget):
         self.pontos_auto_furo: dict[str, tuple[float, float]] = {}   # ponto automático do texto de cada furo (m)
         mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)     # noqa: E731 (mm de papel)
         cor_layer = QColor(self.cores["titulo"])
-        desenhos = self._desenhos_do_pavimento()
+        desenhos = self._expandir_detalhes(self._desenhos_do_pavimento(), cor_layer)
         from estructo.desenho.cotas import TIPOS_COTA
         mapa = self.mapa_de_ancoras() if any(getattr(d, "ancoras", None) for d in desenhos) else {}
         for d in desenhos:
             if not d.pontos:
                 continue
+            dono = getattr(d, "_dono", d.id)                         # J.20: parte de um detalhe típico
             familia, negrito_da_fonte = fonte_na_tela(getattr(d, "fonte", FONTE_PADRAO))   # 20h19: SHX → TrueType
             fonte = QFont(familia)                                   # estilo Standard (pedido de 23h08)
             fonte.setStyleHint(QFont.StyleHint.SansSerif)
@@ -4218,7 +4220,7 @@ class VistaPlanta(QWidget):
             fonte.setBold(bool(getattr(d, "negrito", False)) or negrito_da_fonte)   # pedido de 10/11/2026 04h59
             fonte.setItalic(bool(getattr(d, "italico", False)))
             raiz = QGraphicsPathItem()
-            raiz.setData(4, d.id)                                    # o clique escolhe o desenho (_ident_do_item)
+            raiz.setData(4, dono)                                    # o clique escolhe o desenho (_ident_do_item)
             raiz.setData(1, "desenho")
             cor = QColor(d.cor) if getattr(d, "cor", "") else cor_layer   # pedido de 11/11/2026 09h20
             if getattr(d, "cor", ""):
@@ -4247,7 +4249,7 @@ class VistaPlanta(QWidget):
             if d.tipo in TIPOS_COTA:                    # 11/11/2026: cotas (paramétricas resolvidas no modelo)
                 self._desenhar_cota(d, mapa, raiz, itens, fonte)
                 self.cena.addItem(raiz)
-                self.itens_desenho[d.id] = itens
+                self.itens_desenho.setdefault(dono, []).extend(itens)
                 continue
             x, y = d.pontos[0]
             caminho = QPainterPath()
@@ -4418,7 +4420,60 @@ class VistaPlanta(QWidget):
                     caminho.lineTo(*fim_linha)
             raiz.setPath(caminho)
             self.cena.addItem(raiz)
-            self.itens_desenho[d.id] = itens
+            self.itens_desenho.setdefault(dono, []).extend(itens)
+
+    def _expandir_detalhes(self, desenhos: list, cor_layer: QColor) -> list:
+        """J.20: cada detalhe típico desenha a geometria (linhas, polilinhas, círculos e arcos) aqui e devolve as
+        anotações dele, na posição da planta, para o laço dos desenhos; todas as partes respondem pelo ID do detalhe.
+        A geometria cresce com a escala da vista (estructo.desenho.detalhes_tipicos); textos e cotas ficam em mm de
+        papel, e a cota mostra a medida do objeto detalhado."""
+        from estructo.desenho import detalhes_tipicos as dt
+        saida = []
+        for d in desenhos:
+            if d.tipo != "Detalhe" or not d.pontos:
+                saida.append(d)
+                continue
+            try:
+                prims, anots = dt.expandir(d, self.escala_vista)
+            except (dt.ArquivoInvalido, TypeError, ValueError):
+                continue                                      # a validação do projeto acusa o conteúdo ruim
+            cor = QColor(d.cor) if d.cor else cor_layer
+            caminho = QPainterPath()
+            for p in prims:
+                if p.tipo in ("Linha", "Polilinha"):
+                    caminho.moveTo(*p.pontos[0])
+                    for q in p.pontos[1:]:
+                        caminho.lineTo(*q)
+                    if p.fechada:
+                        caminho.closeSubpath()
+                elif p.tipo == "Círculo":
+                    caminho.addEllipse(QPointF(*p.pontos[0]), p.raio, p.raio)
+                else:                                         # Arco: no Qt o y da cena cresce para cima (vista)
+                    cx, cy = p.pontos[0]
+                    caminho.moveTo(cx + p.raio * math.cos(p.inicio), cy + p.raio * math.sin(p.inicio))
+                    caminho.arcTo(QRectF(cx - p.raio, cy - p.raio, 2 * p.raio, 2 * p.raio),
+                                  -math.degrees(p.inicio), -math.degrees(p.varredura))
+            raiz = QGraphicsPathItem(caminho)
+            raiz.setData(4, d.id)
+            raiz.setData(1, "desenho")
+            if d.cor:
+                raiz.setData(6, d.cor)
+            caneta = QPen(cor, 1.0)
+            caneta.setCosmetic(True)
+            raiz.setPen(caneta)
+            raiz.setZValue(Z_ROTULO)
+            self.cena.addItem(raiz)
+            self.itens_desenho.setdefault(d.id, []).append(raiz)
+            for parte, original in anots:
+                if parte.tipo.startswith("Cota "):           # a medida do objeto, não a do modelo aumentado
+                    g = self.geometria_da_cota(original.tipo, original.pontos, original.orientacao, "")
+                    if g is not None:
+                        parte.texto = original.texto.replace("<>", g.texto) if original.texto else g.texto
+                if not parte.cor and d.cor:
+                    parte.cor = d.cor
+                parte._dono = d.id
+                saida.append(parte)
+        return saida
 
     def _desenhar_furos_viga(self) -> None:
         """J.3b (PLA-09): o quadro do furo com o X na faixa da viga e o título vermelho embaixo, em três linhas

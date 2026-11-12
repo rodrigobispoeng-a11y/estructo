@@ -6,6 +6,19 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — J.20, detalhes típicos
+
+- `estructo/desenho/detalhes_tipicos.py`: detalhe (geometria e anotações), biblioteca em categorias (arquivo JSON
+  estrito, gravação atômica), detalhe a partir da seleção e expansão na planta pela escala (D-89). `DesenhoPlanta`
+  ganha o tipo "Detalhe" e o campo `conteudo`; girar e espelhar levam o ângulo.
+- `estructo/desenho/importar_dxf_detalhe.py`: cadastro pela importação de DXF com relatório do que entrou e do que
+  ficou de fora. Dependência nova: ezdxf 1.4.5 (MIT), registrada em `requirements.txt` e em LICENCAS.
+- Tela: botão Desenho › Detalhes típicos (DT), só no modo fôrmas; Ferramentas › Blocos de detalhes abre a biblioteca;
+  janela com categorias, prévia, Importar DXF, Criar da seleção na planta, Apagar e Inserir; o detalhe se desenha na
+  planta e responde ao clique como um elemento só.
+- Testes: `tests/test_detalhes_tipicos.py`, `tests/test_importar_dxf_detalhe.py`, `tests/test_detalhes_tipicos_tela.py`.
+  Capturas `docs/capturas/J20-detalhe-na-planta.png` e `J20-biblioteca.png`.
+
 ## 12/11/2026 — K.3d1, malha sobre a face do pilar e testes dos tocos G12
 
 - `grelha.apoio_no_pilar` e `unir_nos_nos_apoios_g11`: o cruzamento da malha sobre a face do pilar, onde outra linha

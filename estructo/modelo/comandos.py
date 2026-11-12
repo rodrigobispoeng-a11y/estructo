@@ -1168,7 +1168,7 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         obj.pontos = [ponto(p) for p in obj.pontos]
         if obj.tipo == "Cota linear":                    # a reflexão leva a direção 0° para 2θ
             obj.orientacao = _orientacao_girada(obj.orientacao, math.degrees(2 * th))
-        if obj.tipo in ("Texto", "Nota"):                # a direção do texto é refletida: 2θ − α, virada 180° se
+        if obj.tipo in ("Texto", "Nota", "Detalhe"):     # a direção do texto é refletida: 2θ − α, virada 180° se
             a_ = (2 * th - obj.angulo) % (2 * math.pi)  # ficaria de cabeça para baixo; a âncora fica (D-46)
             if math.pi / 2 + 1e-9 < a_ < 3 * math.pi / 2 - 1e-9:
                 a_ = (a_ - math.pi) % (2 * math.pi)
@@ -1242,7 +1242,7 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
         obj.pontos = [ponto(p) for p in obj.pontos]
         if obj.tipo == "Cota linear":
             obj.orientacao = _orientacao_girada(obj.orientacao, math.degrees(angulo))
-        if girar_secao and obj.tipo in ("Texto", "Nota"):
+        if girar_secao and obj.tipo in ("Texto", "Nota", "Detalhe"):     # J.20: o detalhe gira inteiro
             obj.angulo = (obj.angulo + angulo) % (2 * math.pi)
     for campo in ("deslocamento_titulo", "deslocamento_dimensao"):
         d = getattr(obj, campo, None)

@@ -4,6 +4,9 @@ Normas ambíguas, dados faltando e bloqueios. Formato de cada entrada: data, ite
 pergunta, hipótese conservadora adotada (e onde ela está marcada no código), estado (aberta /
 respondida em <data>).
 
+Numeração por frente (12/11/2026): Análise D-90 a D-99, Volumetria D-100 a D-129, Fase J, desenho, editor e lajes
+D-130 em diante. Por isso os números não são contínuos.
+
 Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso à V25 do TQS (P13).
 
 ---

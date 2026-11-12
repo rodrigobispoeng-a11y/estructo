@@ -137,12 +137,13 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Proposta (hipótese conservadora até a resposta): o bloco calcula e entrega o momento e a força por direção como carga das vigas de travamento ou de equilíbrio; a viga é dimensionada pela frente de vigas. Bloco sem travamento lançado no modelo é erro, não aviso.
 - Estado: aberta.
 
-## D-209 — DXFs de blocos do escritório (aberta, 12/11/2026, Q.0)
+## D-209 — DXFs de blocos do escritório (respondida, 12/11/2026, Q.0)
 
 - Data: 12/11/2026. Item: Q.0 (proposta em `docs/blocos/PROPOSTA-BLOCOS.md`).
 - Pergunta: o Eng. Rodrigo vai fornecer DXFs de blocos para serem seguidos fielmente. Quais tipos (2, 3, 4, n estacas, vários pilares, divisa) e onde ficam?
 - Proposta (hipótese conservadora até a resposta): até chegarem, o Q.9 não começa; o padrão provisório é o do SapataCalc (`armacao.py`) e a prancha de exemplo do TQS. Sugestão de pasta: `Estructo_v0.1\REF-BLOCOS` (fora do repositório, como os DXFs do TQS).
-- Estado: aberta.
+- Estado: **RESPONDIDA em 12/11/2026 (08h40)**: quatro pranchas de blocos do escritório recebidas, guardadas em
+  `privado/REF-BLOCOS/` (fora do repositório, obra de cliente); padrão resumido em `docs/blocos/PADRAO-DESENHO-BLOCOS.md`.
 
 ## D-208 — Livros para os oráculos (aberta, 12/11/2026, Q.0)
 

@@ -510,15 +510,21 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
 Proposta em `docs/blocos/PROPOSTA-BLOCOS.md`. Reações por vários métodos com comparação e convergência, bielas e
 tirantes 3D gerados e editáveis, verificações, visualizador do bloco isolado em 2D e 3D, detalhamento em DXF.
 Dúvidas D-200 a D-219.
-- [ ] Q.0 [validação] Aceite da proposta, do ADR-0010 e das D-200 a D-211 (ordem de entrega e método de projeto)
+- [x] Q.0a [validação] Ordem de entrega. VALIDADO por Eng. Rodrigo em 12/11/2026 08h38: "Bloco rígido completo
+  primeiro" (o código começa pelo bloco rígido)
+- [ ] Q.0b [validação] Aprovação do ADR-0010 e respostas às D-200 a D-211 (D-209 respondida em 12/11/2026 08h40)
 - [ ] Q.1 Referências: critérios de blocos do TQS V22 (prints das telas; os .DPS são cifrados), DXFs de blocos do
   escritório (D-209), prancha `Fun_4_4_Armacao_de_blocos.DWG` do TQS e livros com edição e página (D-208), resumidos
   como especificação de desenho e lista de oráculos, sem copiar arquivos
-- [ ] Q.2 Domínio e contrato em `estructo/fundacoes/blocos/` (bloco, estacas, pilares, casos, critérios; kN e m),
-  arquivo de projeto e comandos de domínio
-- [ ] Q.3a R1 Nokkentved: porta do FundaCalc `blocos/` em kN com a `Convencao`, oráculo de livro para 3 e 4 estacas
-- [ ] Q.3b R2 bloco rígido de 6 GL (Schiel): estacas inclinadas e de rigidez diferente, cabeça articulada ou
-  engastada, estaca sem tração; teste R2 = R1 nas hipóteses do R1
+- [x] Q.2a Contrato de cálculo em `estructo/fundacoes/blocos/contrato.py` (bloco, estacas, pilares, esforços,
+  carregamento, peso próprio; kN e m; convenção igual à da frente de pilares)
+- [ ] Q.2b Bloco e estacas como elementos do modelo: arquivo de projeto, comandos de domínio e critérios
+- [x] Q.3a R1 Nokkentved: método do FundaCalc `blocos/` reescrito em kN na convenção do contrato (a `Convencao` do
+  TQS fica no leitor do Q.4); oráculos à mão no teste
+- [ ] Q.3a2 Oráculo de livro (edição e página) para 3 e 4 estacas no R1 e no R2, depois da D-208
+- [x] Q.3b R2 bloco rígido de 6 GL (Schiel): estacas inclinadas e de rigidez diferente, mola transversal na cabeça,
+  carga sem rigidez declarada como não absorvida; teste R2 = R1 nas hipóteses do R1
+- [ ] Q.3b2 R2: cabeça engastada (rigidez à rotação) e estaca que não resiste à tração (iteração)
 - [ ] Q.3c R3 grelha sobre molas no kernel do ADR-0009; molas das estacas (D-207)
 - [ ] Q.3d R4 placa sobre molas (porta do ACM do SapataCalc; MITC4 depois)
 - [ ] Q.3e R5 sólido 3D elástico próprio (patch test, cubo, viga) e estacas como barras ou molas

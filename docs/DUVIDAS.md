@@ -554,6 +554,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   apoio na grelha, por planta; hoje o gerador do pórtico as usa na base do pilar (hipótese da tabela 6.1, D-51) e o
   da grelha não as lê. Converter tf·m/rad e tf/m para kN pelo fator da D-17. (2) A fórmula do "conforme critérios"
   (pilar fictício do G7 e G11) continua aberta: o solver segue bloqueando esse caso.
+- S.2b2b-4 (12/11/2026, hipótese medida): a fórmula do G7 foi deduzida dos .GRE do Mod-Padrão (na pasta privada; a
+  thread dos roteiros CT-D a levantou e esta frente a conferiu nos arquivos) e entrou no gerador da grelha:
+  flexão da viga 4·E·(LEPMOL·bw)·d³/12·Σ(1/Lᵢ)/REDMOL (d = dimensão do pilar na direção da viga); giro em torno do eixo
+  da viga 4·E·I·Σ(1/Lᵢ)/REDMOL (I do pilar inteiro; com REDMOL = 4 igual a E·I·Σ); Z = E·A/L do lance de baixo;
+  Σ(1/Lᵢ) com o lance de baixo e o de cima. Com o G11 desligado, o nó da laje no centroide tem os giros do pilar inteiro
+  (4·E·I·Σ/4, em X e Y) e Z preso. Abertos, para o CT-D1: se o divisor do giro em torno da viga é o REDMOL ou um 4 fixo;
+  se LEPMOL·bw se limita à largura do pilar; a viga inclinada (no Mod-Padrão, as de 5° e 175° saem 1 a 1,5 % acima da
+  fórmula): sem regra, o solver bloqueia essa mola (aviso K3-G7-INCLINADA). Ainda sem fórmula: G11 ligado e P1.
 
 ## D-182 — Carga distribuída sobre o trecho rígido do offset (hipótese adotada, 12/11/2026, S.2a)
 

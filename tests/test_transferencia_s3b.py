@@ -147,9 +147,9 @@ def test_viga_sem_barra_no_portico_bloqueia():
 
 
 def test_grelha_bloqueada_propaga():
-    """Com o G7 ligado (padrão), a mola do pilar fictício não tem regra (D-183): a grelha não resolve e a transferência
-    não inventa resultado."""
-    proj, ed, cob, laje = _caso(plastifica=False)
+    """Laje lisa com o G11 ligado (padrão): a mola da laje no pilar ainda não tem fórmula (D-183): a grelha não resolve
+    e a transferência não inventa resultado."""
+    proj, ed, cob, laje = _caso(plastifica=False, vigas=())
     g = cargas.carregar_grelha(proj, ed, _gerar(proj, ed, cob), cob.id)
     p = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
     with pytest.raises(ss.Bloqueado):

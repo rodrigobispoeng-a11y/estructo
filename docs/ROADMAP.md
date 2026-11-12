@@ -372,8 +372,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   com as molas do pilar; elástico independente e folga bloqueiam; D-185)
 - [x] S.2b2b-3 Seção com Iyz no pórtico: eixos principais no núcleo e esforços de volta aos eixos locais (liberação só
   em y ou z, ou modificadores diferentes, bloqueiam)
-- [ ] S.2b2b Molas G7, G11 e P1 do "conforme critérios" (espera D-183), elástico independente e base do pórtico (espera
-  D-185)
+- [x] S.2b2b-4 Molas G7 e do centroide com G11 desligado pela fórmula medida no Mod-Padrão (hipótese medida, D-183);
+  mola acoplada no núcleo
+- [ ] S.2b2b Molas G11 ligado e P1 (espera D-183 e o CT-D1), G7 em viga inclinada, elástico independente e base do
+  pórtico (espera D-185)
 - [x] S.2c CT-03 e CT-04 (pórticos, diafragma, liberações, apoio elástico) e PyNite (MIT) como segundo cálculo
 - [x] S.3a Carga concentrada na barra: `CargaConcentrada` no contrato (esquema 3) e forças nodais equivalentes no núcleo
   (funções de forma exatas), base da transferência

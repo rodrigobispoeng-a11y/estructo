@@ -6,6 +6,21 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — S.2b2b-4: molas G7 pela fórmula medida no Mod-Padrão
+
+- Conferi nos .GRE do Mod-Padrão (pasta privada) a fórmula levantada pela thread dos roteiros CT-D: 35×14 e 40×19,
+  com e sem lance acima, giros e Z batem com o .GRE.
+- Contrato (esquema 4): `MolaLigacao.coeficientes` (rigidez = E do material × coeficiente, por par de GL globais) e
+  `material_id`. Grelha: G7 com a fórmula (D-183), Z também como mola; nó da laje no centroide com o G11 desligado com
+  os giros do pilar inteiro. Viga fora de X e Y fica sem fórmula (aviso K3-G7-INCLINADA, o solver bloqueia).
+- Núcleo: `Problema.molas_acopladas` (termos fora da diagonal da mola do nó, simétricos), com reação −K·u.
+- Adaptador: a regra com coeficientes vira mola com o E do material e aviso S2-MOLA-MEDIDA; sem coeficientes segue
+  bloqueando (G11 ligado, P1).
+- Testes (`test_mola_g7_s2b2b4.py`, 7): molas à mão para pilar 20 × 40 nas duas direções, soma dos lances de baixo e
+  de cima, LEPMOL e REDMOL dos critérios, grelha padrão resolvendo com equilíbrio e R = −k·u, centroide com G11
+  desligado, viga inclinada bloqueia, mola acoplada no núcleo (θ = K⁻¹·M). Testes de geometria da grelha que diziam
+  "UZ preso" e "centroide sem mola" passaram a dizer o que o .GRE do TQS mostra (sem mudar oráculo de cálculo).
+
 ## 12/11/2026 — S.2b2b-3: seção com produto de inércia no pórtico
 
 - `solver/snapshot.py`: barra com Iyz ≠ 0 (pilar em L, U ou poligonal assimétrico) entra no núcleo nos eixos

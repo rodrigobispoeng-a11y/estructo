@@ -52,6 +52,8 @@ CAPACIDADES: dict[str, tuple[str, str]] = {
     "vinculo_molas": ("resolve", "molas numéricas por GL global"),
     "vinculo_molas_a_conferir": ("aviso", "molas de unidade a conferir (P18, D-18) entram como kN/m e kN·m/rad"),
     "vinculo_mola_regra": ("bloqueia", "molas G7 e G11 (pilar fictício): falta a regra de rigidez (D-183)"),
+    "vinculo_mola_medida": ("aviso", "molas G7 e do centroide com G11 desligado pela fórmula medida no Mod-Padrão "
+                            "(E do material × coeficiente; hipótese medida, D-183, a confirmar no CT-D1)"),
     "barra_mola_ligacao": ("bloqueia", "flexibilização viga–pilar P1/P2: falta a regra de rigidez (D-183)"),
     "diafragma": ("resolve", "mestre–escravo em UX, UY e RZ (MODELO-ANALITICO 6.2, Q3 (a))"),
     "elo_rigido": ("resolve", "corpo rígido nos 6 GL (mudança de seção do pilar, encontro de vigas, laje até o pilar)"),
@@ -156,7 +158,14 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
         elif _com_iyz(s) and not _flexao_restrita(b, nos) and not _giravel(b, conjunto):
             erros.append(_erro("S2-SECAO-IYZ", f"barra {b.id}: {CAPACIDADES['secao_iyz_assimetrica'][1]}", elemento()))
     for v in snap.vinculos:
-        if v.mola_regra is not None:
+        if v.mola_regra is not None and v.mola_regra.coeficientes:
+            if v.mola_regra.material_id not in materiais:
+                erros.append(_erro("S2-MATERIAL", f"vínculo {v.id}: material {v.mola_regra.material_id!r} da mola "
+                                   "ausente"))
+            avisos.append(ct.Diagnostico("aviso", "S2-MOLA-MEDIDA", f"vínculo {v.id}: "
+                                         f"{CAPACIDADES['vinculo_mola_medida'][1]}",
+                                         v.origem[0].elemento_id if v.origem else ""))
+        elif v.mola_regra is not None:
             erros.append(_erro("S2-MOLA-REGRA", f"vínculo {v.id}: {CAPACIDADES['vinculo_mola_regra'][1]}",
                                v.origem[0].elemento_id if v.origem else ""))
         elif v.molas and v.a_conferir:
@@ -351,14 +360,25 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
                                      s.j * fj, v_ref=v_ref, lib_i=tuple(b.liberacoes_i), lib_j=tuple(b.liberacoes_j),
                                      offset_i=tuple(oi), offset_j=tuple(oj), q=tuple(q.get(b.id, (0.0, 0.0, 0.0))),
                                      pontuais=tuple(pontuais.get(b.id, ()))))
-    restricoes, molas = {}, {}
+    restricoes, molas, acopladas = {}, {}, {}
     for v in snap.vinculos:
         k = indice[v.no]
         restricoes[k] = tuple(bool(r) for r in v.restricoes)
-        if v.molas:
-            ks = [0.0] * 6
-            for gl, valor in v.molas:
-                ks[ct.GLS.index(gl)] += float(valor)
+        ks = [0.0] * 6
+        for gl, valor in v.molas:
+            ks[ct.GLS.index(gl)] += float(valor)
+        if v.mola_regra is not None and v.mola_regra.coeficientes:     # D-183: k = E × coeficiente
+            e_mola = mods[v.mola_regra.material_id][0]
+            termos = []
+            for a, b, coef in v.mola_regra.coeficientes:
+                ia, ib = ct.GLS.index(a), ct.GLS.index(b)
+                if ia == ib:
+                    ks[ia] += e_mola * coef
+                else:
+                    termos.append((ia, ib, e_mola * coef))
+            if termos:
+                acopladas[k] = tuple(termos)
+        if any(ks):
             molas[k] = tuple(ks)
     ativos = {indice[n.id]: tuple(n.gl_ativos) for n in snap.nos if not all(n.gl_ativos)}
     pares, mestres = _ligacoes(snap)
@@ -366,7 +386,7 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         base = ativos.get(indice[m], ct.TODOS_GL)
         ativos[indice[m]] = tuple(a and g for a, g in zip(base, gl))
     ligacoes = [nu.Ligacao(indice[m], indice[e], gl) for m, e, gl in pares]
-    r = nu.resolver(nu.Problema(pontos, elementos, restricoes, {}, molas, ativos, ligacoes), metodo)
+    r = nu.resolver(nu.Problema(pontos, elementos, restricoes, {}, molas, ativos, ligacoes, acopladas), metodo)
     vinculados = {v.no for v in snap.vinculos}
     return ResultadoSnapshot(
         snap.hash, caso, conjunto, r.metodo, mods,

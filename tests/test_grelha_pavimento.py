@@ -198,14 +198,16 @@ def test_laje_lisa_nao_plastifica_no_pilar():
 
 
 def test_apoio_elastico_independente_g7():
-    """G7 (padrão): cada viga tem nó e mola próprios em cada pilar: 8 vínculos, 2 em cada canto, UZ preso, giros pela
-    mola do pilar fictício (LEPMOL 1,0 e REDMOL 4,0, rigidez com o material no G04)."""
+    """G7 (padrão): cada viga tem nó e mola próprios em cada pilar: 8 vínculos, 2 em cada canto; UZ e giros pela
+    mola do pilar fictício (LEPMOL 1,0 e REDMOL 4,0; S.2b2b-4: a translação em Z também é mola, E·A/L, como no .GRE do
+    TQS; valores conferidos em test_mola_g7_s2b2b4)."""
     proj, ed, cob, _laje = _caso()
     s = _gerar(proj, ed, cob)
     assert len(s.vinculos) == 8
     for v in s.vinculos:
-        assert v.restricoes == (False, False, True, False, False, False)
+        assert v.restricoes == (False,) * 6
         assert v.mola_regra is not None and (v.mola_regra.lepmol, v.mola_regra.redmol) == (1.0, 4.0)
+        assert {(a, b) for a, b, _k in v.mola_regra.coeficientes} >= {("RX", "RX"), ("RY", "RY"), ("UZ", "UZ")}
     cantos = {}
     for v in s.vinculos:
         n = s.no(v.no)
@@ -601,7 +603,7 @@ def test_toco_g12_termina_no_no_da_mola_g7():
     no_eixo = next(n for n in (toco.no_i, toco.no_j) if abs(s.no(n).x - 4.0) < 1e-9)
     (v,) = [v for v in s.vinculos if v.no == no_eixo]
     assert v.origem[0].elemento_id == p5.id and v.origem[0].motivo == "apoio_viga_grelha"
-    assert v.mola_regra is not None and v.restricoes == (False, False, True, False, False, False)
+    assert v.mola_regra is not None and v.restricoes == (False,) * 6        # G7: Z também é mola (S.2b2b-4)
     assert {b.origem[0].elemento_id for b in _de_tipo(s, "grelha_viga") if no_eixo in (b.no_i, b.no_j)} == {v4.id}
     for lc in p5.lances:
         lc.b, lc.h = 0.30, 0.30

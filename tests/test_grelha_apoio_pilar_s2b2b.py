@@ -85,12 +85,13 @@ def test_elastico_independente_e_folga_bloqueiam():
 
 
 def test_um_pilar_articulado_os_outros_conforme_criterios():
-    """Só o P1 sai dos critérios: os outros seguem com o G7 (regra da mola, D-183) e a grelha continua bloqueada."""
+    """Só o P1 sai dos critérios: os outros seguem com o G7 (fórmula medida, S.2b2b-4, com aviso) e a grelha resolve."""
     g = _grelha("Articulado contínuo", so_p1=True)
     p1 = [v for v in g.vinculos if v.mola_regra is None]
     assert len(p1) == 1
-    with pytest.raises(ss.Bloqueado):
-        ss.resolver_snapshot(g, "PP")
+    r = ss.resolver_snapshot(g, "PP")
+    assert any(d.codigo == "S2-MOLA-MEDIDA" for d in r.avisos)
+    assert sum(v[2] for v in r.reacoes.values()) == pytest.approx(_carga_total(g), rel=1e-9)
 
 
 def test_laje_lisa_nos_modos_novos():

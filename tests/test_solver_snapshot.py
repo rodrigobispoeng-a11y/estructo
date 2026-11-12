@@ -152,9 +152,9 @@ def test_grelha_com_laje_equilibrio():
 
 
 def test_capacidades_bloqueiam_molas_g7():
-    """Padrão da grelha: G7 ligado, mola de pilar fictício sem regra de rigidez (D-183): sem resultado."""
-    proj, ed, cob, laje = _caso(vigas=("V1",), plastifica=False)
-    cob.lajes.remove(laje)
+    """G11 ligado (padrão): o apoio independente da laje no pilar ainda não tem fórmula (D-183): sem resultado. (O G7
+    passou a ter a fórmula medida no S.2b2b-4.)"""
+    proj, ed, cob, laje = _caso(vigas=(), plastifica=False)
     s = _gerar(proj, ed, cob)
     s = replace(s, casos=(ct.CasoAnalise("PP", "grelha"),))
     with pytest.raises(ss.Bloqueado) as erro:

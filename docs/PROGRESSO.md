@@ -6,6 +6,24 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — Q.8a: visualizador do bloco isolado (primeira versão)
+
+- `estructo/fundacoes/blocos/vista.py` (sem Qt): cena do bloco para a tela (sólidos, barras da treliça com força,
+  setas de cargas e reações, cores e espessuras, resumo das barras com As).
+- `estructo_ui/blocos/`: `vista3d_bloco.py` (VTK, órbita e zoom na tela; fora da tela devolve o quadro como imagem),
+  `planta_bloco.py` (QPainter) e `visualizador.py` (combinação, método de reações R1/R2, solução elástica ou mínimo
+  aço, camadas, tabelas de reações com envoltória e geotecnia, de barras e de avisos; faixa "não comparado com o TQS").
+  Nenhum cálculo na tela: tudo vem de `cargas`, `envoltoria`, `reacoes` e `bielas`.
+- `tools/capturar.py bloco`: a vista 3D desenhada fora da tela é colada na captura. Captura em
+  `docs/capturas/Q.8a-visualizador-bloco.png` (exemplo de 4 estacas, ELU5 com vento 0° principal; dados de exemplo).
+- Testes: `test_blocos_vista.py` (cena com reações do Nokkentved à mão, R = 300 ± 30, e a tela mostrando os mesmos
+  números; reação com peso próprio marcada "c/ PP").
+- Revisor: APROVADO; da lista fina entraram o "c/ PP" nos rótulos, a legenda pelas cores do domínio e a recusa do
+  método de reações tratada na tela; o resto foi para o Q.8b.
+- D-204 respondida pelo Eng. Rodrigo (arranques pelo dimensionamento do pilar): item Q.5d3, contrato combinado com a
+  frente de pilares (U.9, `ArranquePilar`); a tensão linear fica marcada como provisória nos avisos.
+
+
 ## 12/11/2026 — P.6a3 Formulário da sapata
 
 - P.6a3a: `DocumentoDesenho.aplicacao` guarda os dados da aplicação (JSON) e os IDs dos objetos que ela gerou;

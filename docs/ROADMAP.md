@@ -603,6 +603,8 @@ Dúvidas D-200 a D-219.
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);
   estaca tracionada com suspensão e parte tracionada do pilar com arranque (oráculos à mão no teste)
+- [ ] Q.5d3 Arranque do pilar pelo dimensionamento do pilar (D-204 respondida): força e posição das barras
+  tracionadas vindas da frente de pilares (Fase U) no lugar da tensão linear da seção não fissurada
 - [ ] Q.5d2 Estaca de seção poligonal (contrato), bloco todo tracionado (arranque direto às estacas) e treliça com momento não absorvido em bloco de vários pilares
   (hoje recusado; depende do travamento, D-210)
 - [ ] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio
@@ -611,8 +613,13 @@ Dúvidas D-200 a D-219.
 - [ ] Q.6 Verificações complementares: geotécnicas G1 a G4 (D-201), arranque do pilar, fendilhamento, distribuição,
   suspensão, laterais e superior, estaca tracionada, geometria mínima, travamento (D-210), fissuração
 - [ ] Q.7 Bloco flexível: classificação (D-211), flexão por faixas, cortante e punção (motor do CalcPunc)
-- [ ] Q.8 Visualizador do bloco isolado: planta e cortes 2D, 3D com bielas e tirantes em cores, painéis de
-  carregamentos, comparação e verificações
+- [x] Q.8a Visualizador do bloco isolado, primeira versão: 3D (VTK) e planta com bielas e tirantes em cores
+  (espessura ∝ |F|), cargas e reações, escolha de combinação, método de reações e solução da treliça, tabelas de
+  reações com envoltória e geotecnia, de barras com As e de avisos (captura em docs/capturas/Q.8a-visualizador-bloco.png)
+- [ ] Q.8b Visualizador: cortes 2D, comparação de métodos lado a lado, verificações (Q.5f/Q.6), campos de tensão no
+  visual do All-Block, ligação com a janela principal (bloco escolhido na planta de fundação); planta com o
+  aproveitamento das estacas em cor, cotas e troca combinação/envoltória; 3D com triedro, tipo dos nós (CCC/CCT/CTT,
+  com o Q.5f) e seleção de barra com o "Por quê?"; rótulos sem sobreposição; cores da vista em tokens do tema
 - [ ] Q.9 Solução de barras e DXF fiel aos do escritório, com as peças da Fase P (depois da P.3g e da P.5)
 - [ ] Q.10 Memorial do bloco com o método de cada número
 - [ ] Q.11 [validação] Aceite do G10B: livros e edifícios de teste com blocos do TQS V22, tolerâncias aprovadas antes

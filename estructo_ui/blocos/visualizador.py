@@ -1,0 +1,234 @@
+"""Q.8a: visualizador do bloco isolado (proposta, seção 7; ADR-0010, E).
+
+Uma tela, sem cálculo próprio: escolhe a combinação, o método das reações (R1 Nokkentved ou R2 rígido de 6 GL) e a
+solução da treliça (elástica ou mínimo aço), e mostra o 3D, a planta, a tabela de reações com a envoltória e a
+geotecnia (Q.4c), a tabela de barras com As (Q.5c/Q.5d) e os avisos do cálculo. Faixa permanente: resultado ainda não
+comparado com o TQS (a paridade é o Q.5j e o gate G10B).
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QListWidget, QSplitter,
+    QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+
+from estructo.fundacoes.blocos import bielas as bt
+from estructo.fundacoes.blocos import cargas as cg
+from estructo.fundacoes.blocos import envoltoria as ev
+from estructo.fundacoes.blocos import vista as vb
+from estructo.fundacoes.blocos.contrato import Bloco
+from estructo.fundacoes.blocos.reacoes import ForaDoDominio, nokkentved, rigido_6gl
+from estructo_ui.blocos.planta_bloco import PlantaBloco
+from estructo_ui.blocos.vista3d_bloco import Vista3DBloco
+from estructo_ui.tema import CORES
+
+METODOS = (("R2 — rígido de 6 GL (Schiel)", rigido_6gl), ("R1 — Nokkentved", nokkentved))
+SOLUCOES = (("Elástica (energia mínima)", "elástica"), ("Mínimo aço (caminho de carga)", "mínimo aço"))
+CAMADAS = (("bielas", "Bielas"), ("tirantes", "Tirantes, arranque e suspensão"), ("nodal", "Região nodal"),
+           ("rotulos", "Forças nas barras"), ("setas", "Cargas e reações (3D)"))
+AVISO_TQS = "Resultado ainda não comparado com o TQS (paridade no Q.5j e no gate G10B)."
+
+
+def _fmt(v: float, casas: int = 1) -> str:
+    return f"{v:,.{casas}f}".replace(",", " ").replace(".", ",")
+
+
+class VisualizadorBloco(QWidget):
+    def __init__(self, bloco: Bloco, combinacoes: list[cg.Combinacao], parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Bloco {bloco.id} — visualizador")
+        self.bloco = bloco
+        self.combinacoes = list(combinacoes)
+        self.envoltoria: ev.ResultadoEnvoltoria | None = None
+        self.resultado: bt.ResultadoBT | None = None
+
+        lateral = QWidget()
+        lateral.setFixedWidth(300)
+        col = QVBoxLayout(lateral)
+        col.setContentsMargins(8, 8, 8, 8)
+        grupo = QGroupBox("Carregamento e métodos")
+        form = QFormLayout(grupo)
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
+        self.combinacao = QComboBox()
+        for c in self.combinacoes:
+            self.combinacao.addItem(c.nome, c.nome)
+        self.explicacao = QLabel()
+        self.explicacao.setWordWrap(True)
+        self.explicacao.setObjectName("textoSecundario")
+        self.metodo = QComboBox()
+        for rot, f in METODOS:
+            self.metodo.addItem(rot, f)
+        self.solucao = QComboBox()
+        for rot, s in SOLUCOES:
+            self.solucao.addItem(rot, s)
+        form.addRow("Combinação", self.combinacao)
+        form.addRow(self.explicacao)
+        form.addRow("Reações", self.metodo)
+        form.addRow("Bielas e tirantes", self.solucao)
+        col.addWidget(grupo)
+        grupo_c = QGroupBox("Camadas")
+        cc = QVBoxLayout(grupo_c)
+        self.camadas: dict[str, QCheckBox] = {}
+        for k, rot in CAMADAS:
+            cb = QCheckBox(rot)
+            cb.setChecked(True)
+            cb.toggled.connect(self._camadas_mudaram)
+            cc.addWidget(cb)
+            self.camadas[k] = cb
+        self.transparente = QCheckBox("Bloco transparente")
+        self.transparente.setChecked(True)
+        self.transparente.toggled.connect(self._camadas_mudaram)
+        cc.addWidget(self.transparente)
+        col.addWidget(grupo_c)
+        hexa = lambda rgb: "#" + "".join(f"{int(round(c * 255)):02X}" for c in rgb)
+        legenda = QLabel(f"<span style='color:{hexa(vb.COMPRESSAO)}'>■</span> compressão (bielas tracejadas na planta)"
+                         f"<br><span style='color:{hexa(vb.TRACAO)}'>■</span> tração &nbsp; espessura ∝ |F|")
+        col.addWidget(legenda)
+        faixa = QLabel("⚠ " + AVISO_TQS)
+        faixa.setWordWrap(True)
+        faixa.setStyleSheet(f"background:{CORES.ambar_fundo}; border:1px solid {CORES.ambar}; padding:6px;")
+        col.addWidget(faixa)
+        col.addStretch(1)
+
+        self.vista3d = Vista3DBloco()
+        self.planta = PlantaBloco()
+        topo = QSplitter(Qt.Orientation.Horizontal)
+        topo.addWidget(self.vista3d)
+        topo.addWidget(self.planta)
+        topo.setSizes([620, 420])
+
+        self.abas = QTabWidget()
+        self.tab_reacoes = QTableWidget(0, 7)
+        self.tab_reacoes.setHorizontalHeaderLabels(
+            ["Estaca", "R nesta combinação, com peso próprio (kN)", "Máx. (kN)", "Comb. máx.", "Mín. (kN)", "Comb. mín.",
+             "Geotecnia (R/adm)"])
+        self.tab_barras = QTableWidget(0, 4)
+        self.tab_barras.setHorizontalHeaderLabels(["Tipo", "Barra (nós)", "Força (kN)", "As (cm²)"])
+        for t in (self.tab_reacoes, self.tab_barras):
+            t.verticalHeader().setVisible(False)
+            t.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+            t.setAlternatingRowColors(True)
+            t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+            t.horizontalHeader().setStretchLastSection(True)
+        self.lista_avisos = QListWidget()
+        self.abas.addTab(self.tab_reacoes, "Reações e envoltória")
+        self.abas.addTab(self.tab_barras, "Bielas e tirantes")
+        self.abas.addTab(self.lista_avisos, "Avisos")
+
+        centro = QSplitter(Qt.Orientation.Vertical)
+        centro.addWidget(topo)
+        centro.addWidget(self.abas)
+        centro.setSizes([560, 260])
+        linha = QHBoxLayout(self)
+        linha.setContentsMargins(0, 0, 0, 0)
+        linha.addWidget(lateral)
+        linha.addWidget(centro, 1)
+
+        self.combinacao.currentIndexChanged.connect(self.atualizar)
+        self.metodo.currentIndexChanged.connect(self._metodo_mudou)
+        self.solucao.currentIndexChanged.connect(self.atualizar)
+        self._metodo_mudou()
+
+    # ------------------------------------------------------------------ cálculo (só chama o domínio)
+    def _metodo_mudou(self) -> None:
+        try:
+            self.envoltoria = ev.calcular(self.bloco, self.combinacoes, metodo=self.metodo.currentData())
+        except ForaDoDominio as erro:
+            self.envoltoria = None
+            self.lista_avisos.clear()
+            self.lista_avisos.addItem(f"Reações: {erro}")
+            self.abas.setCurrentWidget(self.lista_avisos)
+            self.vista3d.mostrar(None)
+            self.planta.mostrar(None)
+            self.tab_reacoes.setRowCount(0)
+            self.tab_barras.setRowCount(0)
+            return
+        self.atualizar()
+
+    def combinacao_atual(self) -> cg.Combinacao:
+        return self.combinacoes[self.combinacao.currentIndex()]
+
+    def atualizar(self) -> None:
+        if self.envoltoria is None:
+            return
+        c = self.combinacao_atual()
+        self.explicacao.setText(cg.explicar(c))
+        metodo = self.metodo.currentData()
+        avisos = []
+        reac = self.envoltoria.por_combinacao[c.nome]
+        so_pilares = replace(c.carregamento, com_peso_proprio=False)
+        self.resultado = None
+        try:
+            r_bt = metodo(self.bloco, so_pilares)
+            self.resultado = bt.resolver(bt.montar(self.bloco, so_pilares, r_bt), self.bloco, self.solucao.currentData())
+            avisos += list(self.resultado.avisos)
+        except ForaDoDominio as erro:
+            avisos.append(f"Bielas e tirantes: {erro}")
+        avisos += [a for a in self.envoltoria.avisos if a.startswith(c.nome + ":")]
+        if c.finalidade != cg.ELU:
+            avisos.insert(0, "Bielas e tirantes dimensionam com as combinações ELU; esta é de serviço.")
+        cena = vb.montar(self.bloco, c.carregamento, self.resultado, reac, c.nome)
+        self.vista3d.mostrar(cena)
+        self.planta.sufixo_reacao = " (c/ PP)" if c.carregamento.com_peso_proprio else ""
+        self.planta.mostrar(cena, {r.id: r.normal for r in reac.estacas})
+        self._camadas_mudaram()
+        self._preencher_reacoes(reac)
+        self._preencher_barras()
+        self.lista_avisos.clear()
+        self.lista_avisos.addItems(avisos or ["Sem avisos."])
+        self.abas.setTabText(2, f"Avisos ({len(avisos)})")
+
+    def _camadas_mudaram(self) -> None:
+        ligadas = {k for k, cb in self.camadas.items() if cb.isChecked()}
+        self.vista3d.camadas = ligadas
+        self.vista3d.transparencia = 0.82 if self.transparente.isChecked() else 0.0
+        self.planta.camadas = ligadas
+        self.vista3d.redesenhar()
+        self.planta.update()
+
+    def _preencher_reacoes(self, reac) -> None:
+        t = self.tab_reacoes
+        t.setRowCount(len(self.bloco.estacas))
+        for k, est in enumerate(self.bloco.estacas):
+            env = self.envoltoria.estaca(est.id)
+            geo = "-" if env.taxa is None else f"{_fmt(env.taxa, 3)} em {env.comb_critica} — {env.situacao}"
+            valores = [est.id, _fmt(reac.reacao(est.id).normal), _fmt(env.r_max), env.comb_max, _fmt(env.r_min),
+                       env.comb_min, geo]
+            for j, v in enumerate(valores):
+                item = QTableWidgetItem(v)
+                if j in (1, 2, 4):
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                t.setItem(k, j, item)
+
+    def _preencher_barras(self) -> None:
+        t = self.tab_barras
+        linhas = vb.resumo_barras(self.resultado) if self.resultado is not None else []
+        t.setRowCount(len(linhas))
+        for k, (tipo, nome, f, As) in enumerate(linhas):
+            for j, v in enumerate((tipo, nome, _fmt(f), _fmt(As, 2) if As > 0 else "-")):
+                item = QTableWidgetItem(v)
+                if j >= 2:
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                t.setItem(k, j, item)
+
+
+def exemplo() -> VisualizadorBloco:
+    """Bloco de 4 estacas com G, Q e vento em duas direções (dados de exemplo, não de projeto), para captura e uso à
+    mão."""
+    from estructo.fundacoes.blocos.contrato import Esforcos, Estaca, PilarNoBloco, retangulo
+    a = 0.75
+    est = tuple(Estaca(f"E{i}", x, y, 0.4, adm_compressao=900.0, adm_tracao=150.0)
+                for i, (x, y) in enumerate(((-a, -a), (a, -a), (a, a), (-a, a)), 1))
+    b = Bloco("B1", ((-1.25, -1.25), (1.25, -1.25), (1.25, 1.25), (-1.25, 1.25)), 1.1, est,
+              (PilarNoBloco("P1", 0, 0, retangulo(0.6, 0.4)),), embutimento=0.05)
+    casos = [cg.CasoCarga("G", cg.PERMANENTE, {"P1": Esforcos(N=1100, My=30)}),
+             cg.CasoCarga("Q", cg.VARIAVEL, {"P1": Esforcos(N=400, My=10)}),
+             cg.CasoCarga("Vento 0°", cg.VENTO, {"P1": Esforcos(Vx=25, My=90)}, direcao=0),
+             cg.CasoCarga("Vento 90°", cg.VENTO, {"P1": Esforcos(Vy=25, Mx=-90)}, direcao=90)]
+    combs, _ = cg.gerar(casos, finalidades=(cg.ELU, cg.CARACTERISTICA))
+    v = VisualizadorBloco(b, combs)
+    k = next(i for i, c in enumerate(combs) if c.nome == "ELU5")     # vento 0° principal
+    v.combinacao.setCurrentIndex(k)
+    return v

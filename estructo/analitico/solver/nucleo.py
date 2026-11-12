@@ -78,6 +78,8 @@ class Problema:
     molas: dict[int, tuple[float, ...]] = field(default_factory=dict)       # rigidez por GL global
     gl_ativos: dict[int, tuple[bool, ...]] = field(default_factory=dict)    # GL inativos ficam presos, sem reação
     ligacoes: list[Ligacao] = field(default_factory=list)                   # mestre–escravo (elo, diafragma)
+    # termos fora da diagonal da mola do nó (GL a, GL b, k), simétricos: mola de eixo inclinado (G7 em viga inclinada)
+    molas_acopladas: dict[int, tuple[tuple[int, int, float], ...]] = field(default_factory=dict)
 
 
 @dataclass
@@ -219,6 +221,12 @@ def resolver(p: Problema, metodo: str = "auto") -> Resultado:
     linhas.append(idx)
     colunas.append(idx)
     valores.append(mola)
+    acop = [(6 * no + a, 6 * no + b, k) for no, termos in p.molas_acopladas.items() for a, b, k in termos if a != b]
+    if acop:
+        ga, gb, ka = (np.array(x) for x in zip(*acop))
+        linhas += [ga, gb]
+        colunas += [gb, ga]
+        valores += [ka, ka]
     K = sp.coo_matrix((np.concatenate(valores), (np.concatenate(linhas), np.concatenate(colunas))),
                       shape=(6 * n, 6 * n)).tocsr()
     for no, f in p.cargas.items():
@@ -232,7 +240,10 @@ def resolver(p: Problema, metodo: str = "auto") -> Resultado:
     # ADR-0009, seção C: nada do problema é ignorado em silêncio
     if np.any(inativo & (F != 0.0)):
         raise ValueError("carga ou carga distribuída em grau de liberdade inativo")
-    if np.any((preso | inativo) & (mola != 0.0)):
+    com_acop = np.zeros(6 * n, dtype=bool)
+    for a, b, _k in acop:
+        com_acop[[a, b]] = True
+    if np.any((preso | inativo) & ((mola != 0.0) | com_acop)):
         raise ValueError("mola em grau de liberdade preso ou inativo")
     T, ind = _transformacao(p, n, inativo)
     if np.any(preso[~np.isin(np.arange(6 * n), ind)]):
@@ -251,6 +262,9 @@ def resolver(p: Problema, metodo: str = "auto") -> Resultado:
     reacoes[ind[no_apoio]] = (Kr @ ur - Fr)[no_apoio]
     com_mola = (mola != 0.0) & ~preso & ~inativo
     reacoes[com_mola] = -(mola * u)[com_mola]     # molas: a força que a mola faz é −k·u
+    for a, b, k in acop:                          # termos acoplados: −k·u do outro GL
+        reacoes[a] -= k * u[b]
+        reacoes[b] -= k * u[a]
     esforcos, locais = [], []
     for d in dados:
         ul = d.locais(u[d.gl])

@@ -87,3 +87,25 @@ def test_pax_da_linha_de_comando():
     assert _pax("Térreo: A:2=0,7") == ("Térreo: A", 2, 0.7)
     with pytest.raises(SystemExit):
         _pax("Tipo=1.4")
+
+
+@pytest.mark.parametrize("nivel, sem_apoio", [(0, False), (1, True)])
+def test_c03_laje_so_se_apoia_em_viga_do_mesmo_nivel(nivel, sem_apoio):
+    """Pendência do K.9a3: laje (0; 0)–(4; 0)–(4; 2)–(0; 2) com o lado de baixo sobre a V1 (nível 0). No nível 0 apoia
+    na V1; no nível 1 a V1 não a apoia e, sem pilar no caso K.4a, fica sem apoio (C-03)."""
+    ed, tipo = _planta(nivel)
+    tipo.lajes.append(el.Laje("LX", id="LX", contorno=[(0.0, 0.0), (4.0, 0.0), (4.0, 2.0), (0.0, 2.0)],
+                              nivel_auxiliar=nivel))
+    assert ("LX" in cp.lajes_sem_apoio(ed, tipo)) is sem_apoio
+
+
+def test_c03_laje_do_nivel_apoia_no_pilar_que_passa_pela_cota():
+    """Caso do K.9a2: laje no nível 1 do Tipo (cota 1,60, dentro do lance dos pilares de 0 a 3,00) sobre o P1 em (0; 0),
+    sem viga do nível no contorno: apoia no pilar. Com desnível 3,00 (cota 0,00, fora de todo lance aberto): sem apoio."""
+    from test_nivel_auxiliar_k9a2 import _caso as caso_k9a2
+    _proj, ed, tipo = caso_k9a2()
+    tipo.lajes.append(el.Laje("LX", id="LX", contorno=[(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)],
+                              nivel_auxiliar=1))
+    assert "LX" not in cp.lajes_sem_apoio(ed, tipo)
+    tipo.niveis_auxiliares[0].desnivel = 3.0
+    assert "LX" in cp.lajes_sem_apoio(ed, tipo)

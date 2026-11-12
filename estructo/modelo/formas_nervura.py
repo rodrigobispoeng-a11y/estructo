@@ -114,3 +114,29 @@ def secao_da_nervura(forma: FormaNervura, direcao: str, capa: float) -> SecaoNer
     zc = (area_t * z_t + area_c * z_c) / area
     inercia = i_t + area_t * (zc - z_t) ** 2 + i_c + area_c * (z_c - zc) ** 2
     return SecaoNervura(direcao, b1, b2, h + capa, e, area, zc, inercia)
+
+
+def volume_do_vazio(forma: FormaNervura, medida_x: float = 0.0, medida_y: float = 0.0) -> float | None:
+    """K.3d8a: volume de um vazio da fôrma bidirecional (m³), sólido de bases retangulares vazio_inferior_x ×
+    vazio_inferior_y (embaixo) e vazio_superior_x × vazio_superior_y (em cima), altura da fôrma. Fórmula do
+    prismatoide, exata para esse sólido: V = h/6 · (A_inf + 4·A_meio + A_sup), A_meio com as medidas médias. None na
+    unidirecional (o vazio é uma faixa contínua, sem volume por vazio). Vazio cortado: `medida_x`/`medida_y` são as
+    larguras médias que ficam (0 = vazio inteiro); ver `larguras_cortadas`. O sólido continua um prismatoide."""
+    if forma.tipo != "bidirecional" or validar_forma(forma):
+        return None
+    (xi, xs), (yi, ys) = (larguras_cortadas(forma.vazio_inferior_x, forma.vazio_superior_x, medida_x),
+                          larguras_cortadas(forma.vazio_inferior_y, forma.vazio_superior_y, medida_y))
+    a_meio = (xi + xs) / 2 * (yi + ys) / 2
+    return forma.altura / 6 * (xi * yi + 4 * a_meio + xs * ys)
+
+
+def larguras_cortadas(inferior: float, superior: float, medida: float) -> tuple[float, float]:
+    """Larguras embaixo e em cima do vazio cortado por um plano vertical paralelo ao lado (vazio junto de viga): o lado
+    que fica mantém a inclinação e o corte é vertical, então ficam inferior/2 + d e superior/2 + d, com d a distância do
+    plano ao meio do vazio, achada pela largura média que fica: d = medida − (inferior + superior)/4. Medida 0 ou a
+    média inteira: o vazio inteiro."""
+    media = (inferior + superior) / 2
+    if not 0 < medida < media - 1e-9:
+        return inferior, superior
+    d = medida - media / 2
+    return inferior / 2 + d, superior / 2 + d

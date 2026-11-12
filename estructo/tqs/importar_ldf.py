@@ -24,7 +24,10 @@ import re
 from dataclasses import dataclass
 
 from estructo.modelo import Edificio, Pavimento
-from estructo.modelo.elementos import CargaAplicada, CargaLinearLaje, LancePilar, Laje, Pilar, Viga
+from estructo.geometria import poligonos as pg
+from estructo.modelo.elementos import CargaAplicada, CargaLinearLaje, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga
+from estructo.modelo.formas_nervura import FormaNervura
+from estructo.unidades import KN_POR_TF
 from estructo.tqs.ldf import PilarLDF, PlantaLDF
 
 CASO_PERMANENTE, CASO_VARIAVEL, CASO_TOTAL, CASO_PESO_PROPRIO = 3, 4, 1, 2
@@ -211,6 +214,7 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
 
 def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
     planta = pt.planta
+    usados: set[int] = set()
     for laje in planta.lajes:
         if laje.escada:
             avisos.append(f"{pt.nome} {laje.nome}: escada (LANCE/INC) não importada")
@@ -220,6 +224,8 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
             continue
         nova = Laje(laje.nome, tipo="Nervurada" if laje.nervura else "Maciça",
                     contorno=planta.contorno_laje(laje), espessura=laje.espessura, rebaixo=laje.dfs)
+        if laje.nervura:
+            nova.nervura = _nervura(laje, nova.contorno, planta, usados)
         for caso, natureza in ((CASO_PERMANENTE, "Permanente"), (CASO_VARIAVEL, "Variável")):
             for c in _cargas(planta, laje.nome, caso, "ADI"):
                 nova.cargas.append(CargaAplicada(natureza, c.valor, f"LDF caso {caso}"))
@@ -231,6 +237,36 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                 nova.cargas_lineares.append(CargaLinearLaje([planta.nos[n] for n in c.nos], natureza, c.valor,
                                                             f"LDF caso {caso}, nós {c.nos}"))
         pav.lajes.append(nova)
+    for k, v in enumerate(planta.vazios_nervura):
+        if k not in usados:
+            avisos.append(f"{pt.nome}: vazio de nervura em ({v.centro[0]:g}, {v.centro[1]:g}) fora de laje nervurada; "
+                          "não importado")
+
+
+def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje:
+    """K.3d8a (D-99): fôrma pelas medidas do NERV (nervura embaixo LN, vazio médio DN, nervura em cima LS por direção;
+    intereixo = DN + (LN + LS)/2, vazio embaixo = intereixo − LN, em cima = intereixo − LS), capa, ângulo da laje,
+    enchimento (ENCH lido como tf/m³, hipótese da D-99) e os vazios (VNERV) com o centro dentro do contorno."""
+    n = laje.nervura
+    medidas = {}
+    for d in ("x", "y"):
+        inf, _vazio, sup = getattr(n, d)
+        e = n.intereixo(d)
+        medidas[d] = (e, e - inf, e - sup)
+    forma = FormaNervura(f"LDF {laje.nome}", "TQS (LDF)", "bidirecional", n.altura, *medidas["x"], *medidas["y"])
+    proprios = [(k, v) for k, v in enumerate(planta.vazios_nervura)
+                if k not in usados and pg.ponto_no_poligono(tuple(v.centro), contorno) == pg.DENTRO]
+    angulo = proprios[0][1].angulo if proprios else laje.angulo       # eixos da fôrma: os do primeiro VNERV
+    medias = ((forma.vazio_inferior_x + forma.vazio_superior_x) / 2, (forma.vazio_inferior_y + forma.vazio_superior_y) / 2)
+    vazios = []
+    for k, v in proprios:
+        usados.add(k)
+        dx, dy = v.dx, v.dy
+        if round((v.angulo - angulo) / 90.0) % 2:                    # vazio girado de 90° em relação à fôrma
+            dx, dy = dy, dx
+        mx, my = (0.0 if abs(d - m) <= 1e-3 else d for d, m in zip((dx, dy), medias))   # inteiro: 0
+        vazios.append(VazioLaje(tuple(v.centro), mx, my))
+    return NervuraLaje(forma, n.capa, angulo, n.enchimento * KN_POR_TF, vazios)
 
 
 def _conferir_total(pt: PlantaTQS, avisos: list[str]) -> None:

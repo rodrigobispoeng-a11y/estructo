@@ -172,6 +172,29 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   maior ficaria concentrada no fim.
 - Estado: decidida em 12/11/2026 (00h51): o Eng. Rodrigo aceitou a proposta.
 
+## D-99 — Geometria da laje nervurada e peso próprio pelos vazios (hipóteses adotadas, 12/11/2026, K.3d8a)
+
+- `Laje.nervura` (`NervuraLaje`): fôrma do catálogo (K.3d3a), capa, ângulo, peso do enchimento (kN/m³) e os vazios
+  (`VazioLaje`: centro e larguras médias nos eixos da fôrma; 0 = inteiro). O vazio cortado junto da viga (o TQS grava
+  `VNERV` com 29 cm) é cortado por um plano vertical: o lado que fica mantém a inclinação
+  (`formas_nervura.larguras_cortadas`). Onde não há vazio a laje é maciça (como no TQS, que lista cada vazio no LDF com `VNERV`). Espessura =
+  capa + altura da fôrma (erro de validação se não bater).
+- Peso próprio: volume de maciça depois do recorte dos encontros menos os vazios com centro dentro do contorno; vazio
+  pela fórmula do prismatoide (bases retangulares embaixo e em cima). Hipótese: o vazio não invade a faixa de viga
+  nem de pilar: o vazio cuja base invade a planta de uma viga ou de um pilar não é descontado (o recorte já tirou esse
+  volume; descontar de novo seria contra a segurança), com aviso; vazio com centro fora do contorno avisa e não
+  desconta. Fôrma unidirecional e laje treliçada continuam com o peso de maciça (conservador, aviso) até o K.3d8b.
+- A fôrma pode variar por ocorrência (exceção H.3), lida do arquivo como `NervuraLaje`.
+- Importação do LDF: NERV dá, por direção, nervura embaixo (LN), vazio médio (DN) e nervura em cima (LS); intereixo
+  = DN + (LN + LS)/2, vazio embaixo = intereixo − LN, em cima = intereixo − LS. ENCH lido como tf/m³ (convertido
+  com 9,80665), sem caso com enchimento para conferir; no Mod-Padrão ENCH = 0. Cada `VNERV` vai para a nervurada
+  que contém o centro (fora de nervurada, aviso); os eixos da fôrma são os do primeiro `VNERV` da laje, e o vazio
+  girado de 90° em relação a eles troca ESX e ESY.
+- Evidência (Mod-Padrão, só na pasta privada): 129 vazios na Cobertura, 19 cortados; peso próprio de 46,79 para
+  25,44 tf; sem os pilares, 20,86 tf contra 20,72 do TQS (+0,7 %; 2 vazios de canto encostam num elemento inclinado e
+  não foram descontados). A grelha do TQS parece não levar o peso dos pilares; conferir no K.7c.
+- Estado: aberta até o caso comparativo da grelha nervurada (K.3d8b).
+
 ## D-98 — Leitura do LDF do TQS (planta de fôrmas) (hipóteses adotadas, 12/11/2026, K.7a)
 
 - LDF dos quatro pavimentos do Mod-Padrão enviados pelo Eng. Rodrigo em 12/11/2026 (só na pasta privada). O formato

@@ -6,6 +6,25 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.3d8a: laje nervurada com fôrma e vazios
+
+- `elementos.NervuraLaje`, `VazioLaje` e `Laje.nervura` (fôrma, capa, ângulo, enchimento, vazios inteiros ou cortados),
+  validação (`problemas_da_nervura`) e leitura do arquivo, também na exceção por ocorrência.
+  `formas_nervura.volume_do_vazio` (prismatoide) e `larguras_cortadas`.
+- `somatorios`: nervurada com vazios pesa o volume de maciça menos os vazios; enchimento em parcela própria; vazio que
+  invade viga ou pilar não desconta (aviso). Sem vazios, o peso de maciça de antes, com um aviso só.
+- `importar_ldf`: NERV vira a fôrma e os `VNERV` vão para a nervurada que os contém (aviso para os de fora).
+- Testes: `tests/test_laje_nervurada.py` (9: volume do vazio inteiro e cortado e peso à mão, exceção pelo arquivo,
+  vazio sobre viga) e `test_lajes_cargas_e_descartes` (fôrma da LT2 à mão, vazio fora de nervurada).
+- Revisor, rodada 1: REPROVADO (exceção H.3 com nervura voltava do arquivo como dicionário); corrigido, com teste. Na
+  mesma rodada: vazio em treliçada não desconta, vazio sobre viga/pilar não desconta duas vezes. Ao conferir no
+  Mod-Padrão apareceram os 19 vazios cortados (29 cm) do LDF: entrou o `VazioLaje` com a largura de cada vazio.
+- Mod-Padrão regenerado: Cobertura com 129 vazios, PP sem os pilares 20,86 tf contra 20,72 do TQS (D-99).
+- Revisor, rodada 2: APROVADO. Atendido: limite inferior da largura do vazio cortado na validação. Para a lista: base do
+  vazio cortado centrada na largura média (desloca uns 5 mm, a favor da segurança no teste de invasão); eixos da fôrma
+  pelo primeiro VNERV, conferir contra o ângulo da laje quando LNX ≠ LNY.
+- Interface para lançar a fôrma e os vazios fica para a frente J (a laje importada já traz tudo). Próximo: K.3d8b.
+
 ## 12/11/2026 — K.7c (parte): parede sobre laje do LDF como carga linear (K.4d)
 
 - `importar_ldf._lajes`: o `DIP` na laje vira `Laje.cargas_lineares` (reta entre os dois nós do LDF, natureza pelo

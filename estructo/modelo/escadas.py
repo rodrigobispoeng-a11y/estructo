@@ -80,3 +80,58 @@ def degraus(e) -> list[tuple[list[tuple[float, float]], int]]:
         saida.append(([(a[0] - nx, a[1] - ny), (b[0] - nx, b[1] - ny), (b[0] + nx, b[1] + ny), (a[0] + nx, a[1] + ny)],
                       k))
     return saida
+
+
+ESPELHO_ALVO = 0.175        # m: espelho de partida do lançamento por dois cliques (K.9b3), ajustado para fechar
+
+
+def desnivel_da_planta_abaixo(edificio, pavimento_id: str) -> float:
+    """m: o desnível do pé da escada lançada na planta, para chegar ao piso de baixo. Planta que se repete: a altura
+    dela (a ocorrência de baixo é ela mesma, da 2.ª em diante). Senão, da cota da planta à da ocorrência logo abaixo (a
+    altura do lance de baixo). Sem planta abaixo, a altura da própria planta (a ponta fica sem grelha e a K.9b2
+    avisa)."""
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    if pav is None:
+        raise ValueError(f"planta {pavimento_id} não existe")
+    if isinstance(pav.repeticoes, int) and pav.repeticoes > 1:
+        return float(pav.altura)
+    abaixo = [i.cota for i in edificio.instancias() if i.cota < pav.cota - 1e-9]
+    return float(pav.cota - max(abaixo)) if abaixo else float(pav.altura)
+
+
+def parametros_por_dois_pontos(edificio, pavimento_id: str, pe, topo, espelho_alvo: float = ESPELHO_ALVO) -> dict:
+    """K.9b3: campos da escada lançada por dois cliques (pé e topo da linha de subida). O topo fica no nível da planta e
+    o pé na planta de baixo (`desnivel_da_planta_abaixo`); n = desnível / `espelho_alvo` arredondado (pelo menos 2), o
+    espelho é o desnível / n (fecha exato) e o piso é o comprimento / (n − 1) (os n − 1 pisos cabem na linha). O
+    usuário corrige no painel."""
+    pe, topo = (float(pe[0]), float(pe[1])), (float(topo[0]), float(topo[1]))
+    if math.dist(pe, topo) <= 1e-6:
+        raise ValueError("o pé e o topo da escada precisam ser pontos distintos")
+    h = desnivel_da_planta_abaixo(edificio, pavimento_id)
+    n = max(2, int(round(h / espelho_alvo)))
+    return {"pontos": [pe, topo], "desnivel_inicio": h, "desnivel_fim": 0.0, "espelho": h / n,
+            "piso": math.dist(pe, topo) / (n - 1)}
+
+
+def linhas_da_planta(e, tamanho_seta: float | None = None) -> list[tuple[tuple[float, float], tuple[float, float]]]:
+    """K.9b3: o que a planta desenha dentro do contorno do lance: as divisas dos degraus (n − 2 linhas na largura) e a
+    seta de subida no meio da largura, do pé ao topo, com a ponta no topo (pernas a ±30°, de um quarto da largura,
+    no máximo um quarto do comprimento)."""
+    n = numero_de_espelhos(e)
+    (x0, y0), (x1, y1) = e.pontos
+    ux, uy = direcao(e)
+    comp = comprimento(e)
+    nx, ny = -uy * e.largura / 2, ux * e.largura / 2
+    saida = []
+    if n >= 3:
+        passo = comp / (n - 1)
+        for k in range(1, n - 1):
+            cx, cy = x0 + ux * passo * k, y0 + uy * passo * k
+            saida.append(((cx - nx, cy - ny), (cx + nx, cy + ny)))
+    saida.append(((x0, y0), (x1, y1)))
+    perna = tamanho_seta if tamanho_seta is not None else min(e.largura / 4, comp / 4)
+    for s in (1, -1):
+        c, si = math.cos(math.radians(30)), math.sin(math.radians(30)) * s
+        bx, by = -(ux * c - uy * si), -(uy * c + ux * si)           # a direção de volta, girada ±30°
+        saida.append(((x1, y1), (x1 + bx * perna, y1 + by * perna)))
+    return saida

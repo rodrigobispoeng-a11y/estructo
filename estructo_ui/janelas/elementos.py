@@ -330,6 +330,59 @@ DESCRICAO_ABERTURA = DescricaoObjeto("Abertura", "abertura_laje", (
 ))
 
 
+# K.9b3 (D-113, D-115): escada no painel. A linha de subida é editada na planta; os desníveis do pé e do topo são em
+# relação à cota da planta, positivos para baixo (como o DFS). Os campos calculados mostram o que a validação confere.
+AJUDA_DESNIVEL_ESCADA = ("Desnível em relação à cota da planta, <b>positivo para baixo</b>. O topo no nível da planta "
+                         "tem 0; o pé na planta de baixo tem a altura do lance de baixo.")
+DESCRICAO_ESCADA = DescricaoObjeto("Escada", "escada", (
+    Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
+    Propriedade("largura", "Largura", "Lance", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
+                casas=1),
+    Propriedade("espessura", "Espessura da laje (h)", "Lance", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                minimo_inclusivo=False, casas=1),
+    Propriedade("espelho", "Espelho", "Degraus", NUMERO, grandeza="dimensao_secao", minimo=0.0,
+                minimo_inclusivo=False, casas=2),
+    Propriedade("piso", "Piso", "Degraus", NUMERO, grandeza="dimensao_secao", minimo=0.0, minimo_inclusivo=False,
+                casas=2),
+    Propriedade("espelhos", "Espelhos", "Degraus", CALCULADO, calcular=lambda o: o.get("espelhos")),
+    Propriedade("desnivel_inicio", "Desnível do pé", "Níveis", NUMERO, grandeza="dimensao_secao", casas=1,
+                ajuda=AJUDA_DESNIVEL_ESCADA),
+    Propriedade("desnivel_fim", "Desnível do topo", "Níveis", NUMERO, grandeza="dimensao_secao", casas=1,
+                ajuda=AJUDA_DESNIVEL_ESCADA),
+    Propriedade("comprimento", "Linha de subida", "Níveis", CALCULADO, calcular=lambda o: o.get("comprimento")),
+))
+
+
+class AtributosEscada:
+    """K.9b3: adaptador do painel da escada. A janela aplica pelo comando de domínio `alterar` (diferença, validação e
+    desfazer do H.2; o caminho do MCP, PLANEJAMENTO 10.1), uma ação só no Ctrl+Z."""
+    tipo_titulo = "Escada"
+    dominio = True
+
+    def __init__(self, escada: el.Escada, pavimento: Pavimento | None = None) -> None:
+        self.obj, self.pavimento = escada, pavimento
+
+    def titulos_em_uso(self) -> list[str]:
+        return [x.nome for x in self.pavimento.escadas] if self.pavimento else [self.obj.nome]
+
+    def get(self, chave: str, padrao: Any = None) -> Any:
+        from estructo.modelo import escadas as esc
+        if chave == "espelhos":
+            try:
+                return str(esc.numero_de_espelhos(self.obj))
+            except (TypeError, ValueError, ZeroDivisionError):
+                return "—"
+        if chave == "comprimento":
+            return f"{esc.comprimento(self.obj):.2f} m".replace(".", ",")
+        return getattr(self.obj, chave, padrao)
+
+    def __getitem__(self, chave: str) -> Any:
+        return self.get(chave)
+
+    def campos_do_dominio(self, alteracoes: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in alteracoes.items() if k not in ("espelhos", "comprimento")}
+
+
 # J.3b: furo em viga no painel (medidas em cm, como a seção; a posição ao longo da viga em m)
 DESCRICAO_FURO_VIGA = DescricaoObjeto("Furo em viga", "furo_viga", (
     Propriedade("nome", "Nome", "Identificação", TEXTO),

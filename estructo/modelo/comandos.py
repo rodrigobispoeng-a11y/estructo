@@ -1850,7 +1850,8 @@ def _restaurar(edificio, instantaneo) -> None:
 # pedido de 11/11/2026 20h52: o Copiar planta não vale para pilares (o pilar continua pelo nasce/morre do editor)
 GRUPOS_COPIAR_PLANTA = {"Vigas": ("Viga",), "Lajes": ("Laje",),
                         "Aberturas e shafts": ("Abertura",), "Bordos": ("FechamentoBordo",),
-                        "Furos em vigas": ("FuroViga",), "Textos, cotas e desenhos": ("DesenhoPlanta",)}
+                        "Furos em vigas": ("FuroViga",), "Escadas": ("Escada",),      # K.9b3
+                        "Textos, cotas e desenhos": ("DesenhoPlanta",)}
 
 
 def pavimento_acima(edificio, pavimento_id: str):
@@ -1880,7 +1881,8 @@ def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str]) -> Diferen
         raise ComandoRecusado(f"{origem.nome} é a última planta: não há planta acima para receber a cópia")
     tipos = {t for g in grupos for t in GRUPOS_COPIAR_PLANTA[g]}
     criados = []
-    ordem = [t for t in ("Viga", "Laje", "Abertura", "FechamentoBordo", "FuroViga", "DesenhoPlanta") if t in tipos]
+    ordem = [t for t in ("Viga", "Laje", "Abertura", "FechamentoBordo", "FuroViga", "Escada", "DesenhoPlanta")
+             if t in tipos]
     objetos = [(t, o) for t in ordem for o in getattr(origem, LISTAS[t])]
     mapa = {o.id: el._novo_id() for _t, o in objetos}
     usados = {t: [x.nome for x in getattr(destino, LISTAS[t])] for t in ordem}

@@ -6,6 +6,18 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.9a2, pórtico e grelha no nível auxiliar
+
+- `analitico/portico.py`: as vigas de cada nível auxiliar são geradas à parte, na cota do nível (nós no meio da alma em
+  cota − desnível − DFS − h/2); o lance do pilar a que uma delas chega ganha nó na cota do nível (duas barras). Mesa
+  colaborante só com lajes do mesmo nível; patamar e viga do nível fora do diafragma. Nada muda nos elementos do
+  nível 0 (testes do pórtico, da grelha e das cargas sem alteração).
+- `analitico/grelha.py`: `gerar(..., nivel=n)` e `niveis_da_planta`; a grelha do nível 0 deixa de fora os elementos dos
+  níveis auxiliares. `analitico/cargas.carregar_grelha` só põe as cargas do nível da grelha (parâmetro do snapshot).
+- Testes: `tests/test_nivel_auxiliar_k9a2.py`, à mão: lances de P1 e P3 partidos em 1,60 (P2 e P4 inteiros), nós da
+  VE1 em 1,425, grelha do nível 1 só com a VE1 e PP de 4,90 kN (0,20 × 0,35 × 2,80 × 25).
+- Pendente (K.9a3): escolher a grelha do nível auxiliar na vista analítica e a importação do PAX do LDF.
+
 ## 12/11/2026 — K.9a1, nível auxiliar da planta (domínio, arquivo, 3D e telas)
 
 - `estructo/modelo/__init__.py`: `NivelAuxiliar` (número, desnível em m positivo para baixo, nome),

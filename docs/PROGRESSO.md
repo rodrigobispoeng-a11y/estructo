@@ -6,6 +6,20 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — K.9b2, escada como carga nos apoios e importação do LANCE
+
+- `analitico/escadas.py`: as duas pontas de cada escada de cada ocorrência (linha na largura, cota) e a grelha da cota
+  de cada uma (planta ou nível auxiliar de qualquer planta).
+- `analitico/cargas.py`: `carregar_grelha` põe metade de cada caso da escada em cada ponta, como carga linear na
+  grelha da cota dela (repartida como a parede sobre laje, D-111), com aviso K9-ESCADA-APOIO; ponta sem grelha:
+  K9-ESCADA-SEM-APOIO; ponta fora de viga e de laje: K9-ESCADA-LONGE. O pórtico avisa que a escada chega pela transferência da grelha (K.3d).
+- `tqs/importar_ldf.py`: o `LANCE` com os quatro cantos com DFS vira `Escada` (pé e topo pelos DFS, espelho e piso pelo
+  LANCE, espessura e cargas ADI como na laje). Mod-Padrão (privado): L8001 e L8002 importadas, pés e topos nas grelhas
+  certas (patamar, Tipo e Fundação), projeto sem erro.
+- Testes: `tests/test_escada_k9b2.py` (metade de 23,050 kN e de 4,80 kN em cada ponta, toda na VE1 e na V3; ponta sem
+  grelha; nada muda sem escada) e dois em `tests/test_importar_ldf.py`. Hipóteses na D-114.
+- Pendente: K.9b3 (tela).
+
 ## 12/11/2026 — K.9b1, escada (lance) no domínio
 
 - `estructo/modelo/elementos.py`: `Escada` (linha de subida do pé ao topo, largura, espessura perpendicular à rampa,

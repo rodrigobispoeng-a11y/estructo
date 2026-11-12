@@ -15,7 +15,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   D-92. A biblioteca montada fica fora do repositório (pasta privada do projeto): 73 detalhes, 3 repetidos.
 - Testes: 4 em `test_importar_dxf_detalhe.py` (SOLID com oráculo à mão, códigos de texto, pasta, nome da categoria) e
   1 de tela. Captura `docs/capturas/J20d-importar-pasta.png` (dados de teste, sem os detalhes do escritório).
-- Pendência: conferir a escala de cada detalhe (lidos a 1:50); folhas inteiras (FUN-SAPATA2, PADRÃO-PENAS,
+- Escala 1:50 em cm confirmada pelo Eng. Rodrigo. Pendência: folhas inteiras (FUN-SAPATA2, PADRÃO-PENAS,
   DET-PISO_10 e 11, FOR_ARRIMO-CONTENCAO) seguem como um detalhe só.
 
 ## 12/11/2026 — J.20, detalhes típicos

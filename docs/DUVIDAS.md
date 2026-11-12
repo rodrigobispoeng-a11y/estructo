@@ -19,7 +19,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Códigos de texto do CAD: %%c, %%d e %%p viram Ø, ° e ± (pelo texto puro do ezdxf).
 - Biblioteca do escritório (WSE_DET-TÍPICOS_V0): fica fora do repositório (material do escritório). Os DXFs do TQS não
   têm $INSUNITS; foram lidos em cm e a 1:50 (as folhas inteiras da biblioteca medem A0 e A1 a 1:50 em cm). A escala de
-  cada detalhe é suposição até o Eng. Rodrigo conferir.
+  confirmada pelo Eng. Rodrigo em 12/11/2026 00h (a maioria ou todos os detalhes estão em cm, configurados para 1:50 no TQS); os
+  textos de cerca de 1 mm (ARM-ARRIMO, ARM-PUNCAO) são do próprio desenho.
 
 ## D-91 — Malha da laje sobre a face do pilar e tocos G12 (hipóteses adotadas, 12/11/2026, K.3d1)
 

@@ -1484,6 +1484,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   recusada ao gravar. Quatro exemplos de fábrica: mesa, reservatório cilíndrico com tampa cônica, pilar metálico I com
   placa de base e guarda-corpo.
 
+## D-108 — Varredura por cliques (hipóteses adotadas, 12/11/2026, N.4c1)
+
+- Os pontos clicados são o caminho (dois ou mais, até o Enter), com a origem no primeiro, como a extrusão. A seção nasce
+  com 20 × 20 cm, centrada no caminho e com a base no ponto clicado; muda no painel (u; v em cm). No 3D, o primeiro
+  ponto dá o pavimento e a cota da base (D-103).
+- Botão "Caminho" no grupo Perfis da aba Volumetria (o nome curto cabe no botão grande; a busca acha também
+  "extrusão ao longo de caminho" e "varredura").
+
 ## D-107 — Varredura nos objetos paramétricos (hipóteses adotadas, 12/11/2026, N.4d)
 
 - Parte de forma "Varredura": o caminho é uma lista de pares de expressões (x; y, locais da parte). A seção vem da

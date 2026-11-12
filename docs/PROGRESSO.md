@@ -6,6 +6,13 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
 
 ---
 
+## 12/11/2026 — N.4c1, varredura por cliques na planta e no 3D
+
+- `estructo/modelo/volumetria.py`: `campos_dos_pontos` da varredura (caminho e seção padrão), `ATE_O_ENTER`.
+- Planta (`vol_varredura`, Enter conclui, prévia), 3D (Enter conclui), botão Caminho e ícone `vol_varredura`.
+- Testes: `tests/test_volumetria_n4c1.py` (0,28 m³ e 0,04·(2 + √13) m³ à mão). Captura `docs/capturas/N4c1-varredura.png`.
+- N.4c dividido: N.4c2 (inserir paramétrico) e N.4c3 (editor e grupo) a seguir. Hipóteses em D-108.
+
 ## 12/11/2026 — N.4d, varredura nos objetos paramétricos
 
 - `estructo/modelo/parametricos.py`: forma "Varredura" com `caminho` em expressões e seção padrão ou livre (perfil u; v);

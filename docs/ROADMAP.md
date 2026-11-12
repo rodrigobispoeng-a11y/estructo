@@ -346,7 +346,7 @@ dimensionamento e dos quantitativos estruturais.
 - [x] N.2c Extrusão ao longo de caminho (varredura, PLANEJAMENTO 15.4): seção (u, v) andando por uma polilinha em
   planta, juntas em meia-esquadria, volume exato, malha, projeção, transformações, arquivo e painel; D-106 (12/11/2026:
   domínio e painel; o comando de clique do caminho na planta e no 3D vem com o N.4c, depois do P.1)
-- [ ] N.4 Objetos paramétricos: composição de partes com parâmetros (seção, extrusão, chanfro), transformação e replicação; biblioteca do projeto e do escritório; inserção por ponto (dividido em N.4a a N.4d abaixo; fecha com eles)
+- [ ] N.4 Objetos paramétricos: composição de partes com parâmetros (seção, extrusão, chanfro), transformação e replicação; biblioteca do projeto e do escritório; inserção por ponto (dividido em N.4a a N.4d abaixo, com o N.4c em N.4c1 a N.4c3; fecha com eles)
 - [x] N.4a Domínio dos objetos paramétricos: definição com parâmetros e partes (caixa, cilindro, cone, revolução, seção
   retangular com chanfro, I, T e L extrudada na vertical), expressões seguras, replicação em até duas direções, inserção
   pelo comando `inserir_parametrico` (um desfazer, sólidos ligados por `grupo`), JSON; D-104
@@ -356,7 +356,12 @@ dimensionamento e dos quantitativos estruturais.
 - [x] N.4d Varredura como parte dos objetos paramétricos: caminho em expressões, seção padrão (retangular, I, T, L) ou
   livre (u; v); JSON e biblioteca aceitam arquivos de antes; D-107 (12/11/2026)
 - [ ] N.4c Tela dos paramétricos: editor da definição, escolha na biblioteca e inserção por ponto na planta e no 3D com
-  prévia; mover, girar e apagar o grupo junto (depois do P.1, que mexe na planta)
+  prévia; mover, girar e apagar o grupo junto (depois do P.1, que mexe na planta; fecha com o N.4c1 a N.4c3)
+- [x] N.4c1 Extrusão ao longo de caminho por cliques na planta e no 3D (pontos do caminho e Enter, seção padrão
+  20 × 20 cm que muda no painel), botão Caminho na aba Volumetria; D-108 (12/11/2026)
+- [ ] N.4c2 Inserir objeto paramétrico: escolher na biblioteca (exemplos e arquivo do escritório), valores dos
+  parâmetros, ponto e ângulo na planta e no 3D com prévia, pelo `inserir_parametrico`
+- [ ] N.4c3 Editor da definição (parâmetros e partes) e o grupo junto: selecionar, mover, girar e apagar
 - [ ] N.5 Operações booleanas (união, diferença, interseção), depois do ADR do kernel geométrico (G03)
 - [ ] N.6 Exportação IFC dos objetos de volumetria (classe, andar, Pset de atributos, geometria exata), depois do ADR do perfil IFC (G03); validação com IfcOpenShell e visualizador independente
 

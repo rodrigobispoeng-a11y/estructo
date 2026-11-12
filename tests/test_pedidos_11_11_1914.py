@@ -111,6 +111,7 @@ def test_copiar_cota_solta_no_ponto_atual_quando_o_medido_nao_vai():
     hist.executar(cm.copiar_planta(ed, tipo.id, ["Textos, cotas e desenhos"]))
     copia = next(d for d in cob.desenhos if d.nome == "CT1")
     assert copia.ancoras[0] == ""
+    assert copia.ancoras[1] == kp and kp in mapa_de_ancoras(ed, cob)   # o pilar morre na Cobertura: está lá
     assert copia.pontos[0] == pytest.approx(tuple(atuais[0]))
     assert copia.pontos[0][1] == pytest.approx(v1.pontos[0][1] + (atuais[0][1] - v1.pontos[0][1]))
     # Cobertura → Reservatório: o pilar do canto não sobe

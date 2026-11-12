@@ -1583,9 +1583,11 @@ def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str]) -> Diferen
     usados = {t: [x.nome for x in getattr(destino, LISTAS[t])] for t in ordem}
     tamanhos = {t: len(getattr(destino, LISTAS[t])) for t in ordem}
     # pilares que existem na planta de cima depois da cópia (a cota amarrada a eles continua amarrada)
+    # (o que sobe da planta de cima, o que morre nela e o que a cópia estende; a âncora tem de existir lá)
+    from estructo.desenho.cotas import mapa_de_ancoras
     estendidos = {e.id for e in alterados}
-    pilares_no_destino = {p.id for p in edificio.pilares
-                          if p.id in estendidos or destino.id in [q.id for q in el.plantas_do_pilar(edificio, p)]}
+    no_destino = set(mapa_de_ancoras(edificio, destino)) if any(
+        d.ancoras for t, d in objetos if t == "DesenhoPlanta") else set()
     for tipo, obj in objetos:
         if tipo == "FuroViga" and obj.viga_id not in mapa:
             continue
@@ -1609,8 +1611,10 @@ def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str]) -> Diferen
         elif isinstance(novo, el.DesenhoPlanta) and any(novo.ancoras):
             # amarrada a pilar que chega à planta de cima: continua; a elemento copiado junto: passa à cópia; ao que
             # fica (ou ao pilar que não sobe): solta-se no ponto em que ele está
-            novo.ancoras = [a if a and a.split("|", 1)[0] in pilares_no_destino else _ancora_copiada(a, mapa)
-                            for a in novo.ancoras]
+            pilares = {p.id for p in edificio.pilares}
+            novo.ancoras = [a if a and a.split("|", 1)[0] in pilares and (a in no_destino or a.split("|", 1)[0]
+                                                                          in estendidos)
+                            else _ancora_copiada(a, mapa) for a in novo.ancoras]
         if getattr(novo, "nome", ""):
             while novo.nome in usados[tipo]:
                 novo.nome += "'"

@@ -15,6 +15,7 @@ pendências. Itens `[validação]` terminam com `AGUARDA VALIDAÇÃO: ...`; a re
   nomes antigos (`_caminho_cruza`, `_descendentes`, `_pai_do_item`, `RAIO_CLIQUE_PX`) seguem valendo.
 - Teste `test_nucleo_selecao.py` (aplicação mínima, oráculos à mão: V aberto que o Qt fecharia, janela e cruzamento,
   raio de 5 px, distância 3-4-5 à ponta, direção da caixa, pinturas).
+- Suíte completa verde; revisão aprovada sem correções.
 - Próximo: P.1c.
 
 ## 12/11/2026 — P.1a Documento de desenho e vista base do núcleo 2D

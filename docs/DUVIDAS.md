@@ -1526,6 +1526,16 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   recusada ao gravar. Quatro exemplos de fábrica: mesa, reservatório cilíndrico com tampa cônica, pilar metálico I com
   placa de base e guarda-corpo.
 
+## D-110 — Editor dos paramétricos e grupo (hipóteses adotadas, 12/11/2026, N.4c3)
+
+- O editor trabalha na biblioteca do escritório. Editar um exemplo de fábrica cria um objeto novo no escritório (os
+  exemplos não mudam). Cada parte é uma linha de texto: dimensões `chave = expressão | …`, pontos `x; y | …`,
+  posição `dx; dy; dz`, replicação `n; px; py; pz`; o `;` dentro de parênteses é da função.
+- O grupo não se seleciona sozinho no clique (o sólido avulso continua editável); "Selecionar grupo" leva a seleção
+  ao grupo inteiro, e aí Mover, Girar, Copiar e Apagar da aba Modelo agem em todos. "Desagrupar" esvazia o grupo e
+  mantém o nome da definição como registro. A cópia de um grupo forma um grupo novo, como nos eixos.
+- Mudar a definição na biblioteca não muda os objetos já inseridos (são sólidos comuns, D-104).
+
 ## D-109 — Inserir objeto paramétrico (hipóteses adotadas, 12/11/2026, N.4c2)
 
 - A janela mostra os exemplos de fábrica e a biblioteca do escritório, que fica em

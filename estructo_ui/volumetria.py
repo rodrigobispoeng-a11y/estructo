@@ -227,3 +227,34 @@ def criar_pela_planta(edificio, pavimento_id: str, tipo: str, pontos):
     if campos is None:
         return None
     return vol.criar_volumetria(edificio, pavimento_id, tipo, **campos)
+
+
+# --- grupo do objeto paramétrico (N.4c3) -------------------------------------------------------------
+def selecionar_grupo(janela) -> bool:
+    """Volumetria › Selecionar grupo: a seleção leva junto os sólidos inseridos com ela (Mover, Girar, Copiar e
+    Apagar da aba Modelo agem no grupo inteiro)."""
+    e = janela._edificio_de_trabalho()
+    if e is None or not janela._selecao_3d:
+        janela.statusBar().showMessage("Selecione um sólido do objeto paramétrico", 4000)
+        return False
+    todos = vol.ids_do_grupo(e, janela._selecao_3d)
+    janela._selecionar_do_3d(todos)
+    return True
+
+
+def desagrupar(janela) -> bool:
+    """Volumetria › Desagrupar: os sólidos do grupo passam a ser avulsos, pelo comando de domínio."""
+    from estructo.modelo.comandos import ComandoRecusado
+    e = janela._edificio_de_trabalho()
+    if e is None:
+        return False
+    try:
+        dif = vol.desagrupar_volumetria(e, janela._selecao_3d)
+    except ComandoRecusado as recusa:
+        janela.statusBar().showMessage(f"Desagrupar: {recusa}", 5000)
+        return False
+    return janela._executar_dominio(dif)
+
+
+ACOES = {"volumetria.selecionar_grupo": selecionar_grupo, "volumetria.desagrupar": desagrupar}
+

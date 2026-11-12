@@ -67,6 +67,21 @@ class JanelaParametricos(QDialog):
         importar.clicked.connect(lambda: self.importar())
         importar.setEnabled(not self.erro_escritorio)
         self.botao_importar = importar
+        edicao = QHBoxLayout()                  # N.4c3: a biblioteca do escritório se edita aqui
+        self.botoes_edicao = {}
+        for texto, nome, acao, dica in (
+                ("Novo", "novoParametrico", self.novo, "Cria um objeto na biblioteca do escritório"),
+                ("Editar", "editarParametrico", self.editar,
+                 "Edita o objeto do escritório; o exemplo de fábrica é copiado para o escritório e editado"),
+                ("Apagar", "apagarParametrico", self.apagar, "Apaga o objeto da biblioteca do escritório")):
+            b = QPushButton(texto)
+            b.setObjectName(nome)
+            b.setToolTip(dica)
+            b.clicked.connect(lambda _c=False, a=acao: a())
+            b.setEnabled(not self.erro_escritorio)
+            self.botoes_edicao[texto] = b
+            edicao.addWidget(b)
+        esq.addLayout(edicao)
         esq.addWidget(importar)
         linha.addLayout(esq, 2)
 
@@ -187,6 +202,10 @@ class JanelaParametricos(QDialog):
                         cel.setFlags(cel.flags() & ~Qt.ItemIsEditable)
                     self.tabela.setItem(r, c, cel)
         self.tabela.blockSignals(False)
+        if hasattr(self, "botoes_edicao"):
+            livre = not self.erro_escritorio
+            self.botoes_edicao["Editar"].setEnabled(livre and d is not None)
+            self.botoes_edicao["Apagar"].setEnabled(livre and self._origem_atual() == ORIGEM_ESCRITORIO)
         self._conferir()
 
     # --- valores ---------------------------------------------------------------------------------------------------
@@ -228,6 +247,69 @@ class JanelaParametricos(QDialog):
         return True
 
     # --- importar --------------------------------------------------------------------------------------------------
+    # --- editar (N.4c3) ----------------------------------------------------------------------------------------------
+    def _gravar(self, nova: bp.BibliotecaParametrica, escolher: str = "") -> bool:
+        """Grava a biblioteca nova do escritório e só então troca a da janela."""
+        try:
+            bp.gravar(nova, self.caminho)
+        except (ValueError, OSError) as erro:
+            QMessageBox.warning(self, "Objetos paramétricos", f"Não foi possível gravar: {erro}")
+            return False
+        self.escritorio = nova
+        self._listar(escolher)
+        return True
+
+    def _copia_do_escritorio(self) -> bp.BibliotecaParametrica:
+        return bp.de_dados(json.loads(json.dumps(_dados(self.escritorio))))
+
+    def _origem_atual(self) -> str:
+        item = self.arvore.currentItem()
+        dado = item.data(0, Qt.UserRole) if item is not None else None
+        return dado[0] if dado else ""
+
+    def _categoria_atual(self) -> str:
+        d = self.definicao_atual()
+        bib = self.escritorio if self._origem_atual() == ORIGEM_ESCRITORIO else self.exemplos
+        return next((i.categoria for i in bib.itens if d is not None and i.definicao.nome == d.nome), "Gerais")
+
+    def novo(self) -> bool:
+        if self.erro_escritorio:
+            return False
+        from estructo_ui import volumetria_editor as ve
+        resultado = ve.editar(None, "Gerais", self.escritorio.categorias, self)
+        if resultado is None:
+            return False
+        nova = self._copia_do_escritorio()
+        item = bp.adicionar(nova, *resultado)
+        return self._gravar(nova, item.definicao.nome)
+
+    def editar(self) -> bool:
+        """Objeto do escritório: troca no lugar (mesmo nome ou nome novo livre). Exemplo de fábrica: vira um objeto
+        novo do escritório (os exemplos não mudam)."""
+        d = self.definicao_atual()
+        if d is None or self.erro_escritorio:
+            return False
+        from estructo_ui import volumetria_editor as ve
+        resultado = ve.editar(d, self._categoria_atual(), self.escritorio.categorias or bp.CATEGORIAS_PADRAO, self)
+        if resultado is None:
+            return False
+        nova = self._copia_do_escritorio()
+        if self._origem_atual() == ORIGEM_ESCRITORIO:
+            bp.remover(nova, d.nome)
+        item = bp.adicionar(nova, *resultado)
+        return self._gravar(nova, item.definicao.nome)
+
+    def apagar(self, confirmar: bool = True) -> bool:
+        d = self.definicao_atual()
+        if d is None or self._origem_atual() != ORIGEM_ESCRITORIO or self.erro_escritorio:
+            return False
+        if confirmar and QMessageBox.question(self, "Apagar", f"Apagar {d.nome} da biblioteca do escritório?") \
+                != QMessageBox.StandardButton.Yes:
+            return False
+        nova = self._copia_do_escritorio()
+        bp.remover(nova, d.nome)
+        return self._gravar(nova)
+
     def importar(self, caminho: str | Path | None = None) -> list[str]:
         """Junta a biblioteca do arquivo à do escritório e grava; devolve os nomes como ficaram."""
         if not caminho:
